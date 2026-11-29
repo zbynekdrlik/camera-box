@@ -635,7 +635,7 @@ fn restore_orchestrator_never_fails_the_caller_on_an_unreachable_box() {
 fn orchestrators_return_even_when_sshpass_ignores_sigterm() {
     for call in [
         "bkshading_e2e_pause_stop cam9 127.0.0.1 fakepw 1",
-        "bkshading_e2e_pause_stop cam2 127.0.0.1 fakepw 1",
+        "bkshading_e2e_pause_stop cam3 127.0.0.1 fakepw 1",
         "bkshading_e2e_pause_restore cam9 127.0.0.1 fakepw 1 1",
     ] {
         let body = format!(
