@@ -53,8 +53,13 @@ def ident(p):
     return ["%d:%d" % (st.st_dev, st.st_ino), st.st_size, "%d.%09d0" % divmod(st.st_mtime_ns, 10 ** 9)]
 
 
-def delete(p, i=None):
-    return run("delete", p.parent, p.name, *(i or ident(p)))
+def soon(seconds=30):
+    """A deadline like the script's: a whole second of the clock that also runs while the box is suspended."""
+    return str(int(time.clock_gettime(time.CLOCK_BOOTTIME)) + seconds)
+
+
+def delete(p, i=None, deadline=None):
+    return run("delete", p.parent, p.name, *(i or ident(p)), deadline or soon())
 
 
 HOLDER = r'''
@@ -177,7 +182,7 @@ def test_only_eagain_ever_means_in_use_and_nothing_else_means_free(tmp_path, mon
     guard = _module()
     p = make(tmp_path)
     for call in (lambda: guard.open_check(str(tmp_path)),
-                 lambda: guard.delete(str(tmp_path), NAME, *[str(x) for x in ident(p)])):
+                 lambda: guard.delete(str(tmp_path), NAME, *[str(x) for x in ident(p)], soon())):
         monkeypatch.setattr(guard.fcntl, "fcntl", FakeLease(*before, code))
         with pytest.raises(guard.Unproven, match="lease"):
             call()
@@ -188,7 +193,7 @@ def test_eagain_is_never_read_as_free(tmp_path, monkeypatch):
     guard = _module()
     p = make(tmp_path)
     for call in (lambda: guard.open_check(str(tmp_path)),
-                 lambda: guard.delete(str(tmp_path), NAME, *[str(x) for x in ident(p)])):
+                 lambda: guard.delete(str(tmp_path), NAME, *[str(x) for x in ident(p)], soon())):
         fake = FakeLease(errno.EAGAIN)
         monkeypatch.setattr(guard.fcntl, "fcntl", fake)
         with pytest.raises(guard.InUse):
@@ -203,7 +208,7 @@ def test_a_brief_writer_cannot_fake_the_self_test_before_a_delete(tmp_path, monk
     fake = FakeLease(errno.EAGAIN, "grant")
     monkeypatch.setattr(guard.fcntl, "fcntl", fake)
     with pytest.raises(guard.Unproven, match="does not count"):
-        guard.delete(str(tmp_path), NAME, *[str(x) for x in ident(p)])
+        guard.delete(str(tmp_path), NAME, *[str(x) for x in ident(p)], soon())
     assert p.exists() and fake.asked == 3         # self-test, lease, and the repeated self-test
 
 
@@ -212,7 +217,7 @@ def test_a_delete_proves_everything_twice(tmp_path, monkeypatch):
     p = make(tmp_path)
     fake = FakeLease(errno.EAGAIN, "grant", errno.EAGAIN, "grant")
     monkeypatch.setattr(guard.fcntl, "fcntl", fake)
-    guard.delete(str(tmp_path), NAME, *[str(x) for x in ident(p)])
+    guard.delete(str(tmp_path), NAME, *[str(x) for x in ident(p)], soon())
     assert fake.asked == 4 and not p.exists()
 
 
@@ -284,7 +289,7 @@ def test_a_name_that_leaves_the_directory_is_refused(tmp_path, name):
     (d / "sub").mkdir(parents=True)
     for p in (tmp_path / "x", d / "sub" / "x"):
         make(p.parent, "x", 10)
-    r = run("delete", d, name, *ident(tmp_path / "x"))
+    r = run("delete", d, name, *ident(tmp_path / "x"), soon())
     assert r.returncode == 1
     assert (tmp_path / "x").exists() and (d / "sub" / "x").exists()
 
@@ -292,7 +297,7 @@ def test_a_name_that_leaves_the_directory_is_refused(tmp_path, name):
 @pytest.mark.parametrize("bad", [["", "1", "1.0000000000"], ["1:1", "x", "1.0000000000"], ["1:1", "1", "now"]])
 def test_an_unreadable_identity_is_refused(tmp_path, bad):
     p = make(tmp_path)
-    assert run("delete", tmp_path, NAME, *bad).returncode == 1 and p.exists()
+    assert run("delete", tmp_path, NAME, *bad, soon()).returncode == 1 and p.exists()
 
 
 def test_the_file_is_still_leased_when_it_is_unlinked(tmp_path, monkeypatch):
@@ -308,8 +313,82 @@ def test_the_file_is_still_leased_when_it_is_unlinked(tmp_path, monkeypatch):
         seen.append(name)
         real(name, dir_fd=dir_fd)
     monkeypatch.setattr(guard.os, "unlink", unlink)
-    guard.delete(str(tmp_path), NAME, *[str(x) for x in ident(p)])
+    guard.delete(str(tmp_path), NAME, *[str(x) for x in ident(p)], soon())
     assert seen == [NAME] and not p.exists()
+
+
+# --- the turn's time limit: a run that was paused or suspended deletes nothing ------------------------------
+
+@pytest.mark.parametrize("deadline,rc", [(-1, 3), (-100000, 3), (33, 1), (100000, 1)])
+def test_a_deadline_that_has_passed_or_is_too_far_ahead_deletes_nothing(tmp_path, deadline, rc):
+    p = make(tmp_path)
+    r = delete(p, deadline=soon(deadline))
+    assert r.returncode == rc and p.exists(), r.stderr
+    assert ("paused or too slow" if rc == 3 else "deadline") in r.stderr
+    assert delete(p).returncode == 0 and not p.exists()
+
+
+@pytest.mark.parametrize("bad", ["", "x", "-5", "1e9", "1.5", "+30", " 30", "nan", "٣", "9" * 13])
+def test_an_odd_deadline_deletes_nothing(tmp_path, bad):
+    p = make(tmp_path)
+    r = run("delete", tmp_path, NAME, *ident(p), bad)
+    assert r.returncode == 1 and "deadline" in r.stderr and p.exists(), r.stderr
+
+
+@pytest.mark.parametrize("now,ok", [(969.999, False), (970.0, True), (1000.0, True), (1000.001, False)])
+def test_the_limits_of_the_deadline_to_the_fraction(tmp_path, monkeypatch, now, ok):
+    guard = _module()
+    p = make(tmp_path)
+    monkeypatch.setattr(guard, "_boottime", lambda: now)
+    if ok:
+        guard.delete(str(tmp_path), NAME, *[str(x) for x in ident(p)], "1000")
+    else:
+        with pytest.raises((guard.Late, guard.Unproven)):
+            guard.delete(str(tmp_path), NAME, *[str(x) for x in ident(p)], "1000")
+    assert p.exists() != ok
+
+
+def test_a_pause_after_the_last_proof_is_noticed_right_before_the_unlink(tmp_path, monkeypatch):
+    """Every proof has passed, then the time jumps: only the check next to the unlink can see it."""
+    guard = _module()
+    p = make(tmp_path)
+    clock = [980.0]
+    monkeypatch.setattr(guard, "_boottime", lambda: clock[0])
+    proven, real = [], guard._proven_lease
+
+    def proof(dirfd, name, want):
+        fd = real(dirfd, name, want)
+        proven.append(name)
+        if len(proven) == 2:
+            clock[0] = 1000.5
+        return fd
+    monkeypatch.setattr(guard, "_proven_lease", proof)
+    with pytest.raises(guard.Late):
+        guard.delete(str(tmp_path), NAME, *[str(x) for x in ident(p)], "1000")
+    assert proven == [NAME, NAME] and p.exists()
+    with open(p, "r+b"):        # its lease is gone
+        pass
+
+
+def test_a_passed_deadline_is_noticed_before_any_lease_is_taken(tmp_path, monkeypatch):
+    guard = _module()
+    p = make(tmp_path)
+    monkeypatch.setattr(guard, "_lease_if_unused", lambda *a: pytest.fail("took a lease"))
+    with pytest.raises(guard.Late):
+        guard.delete(str(tmp_path), NAME, *[str(x) for x in ident(p)], soon(-1))
+
+
+def test_the_clock_runs_while_the_box_is_suspended_and_is_the_scripts_own():
+    """/proc/uptime (what the script reads) is CLOCK_BOOTTIME, never CLOCK_MONOTONIC."""
+    guard = _module()
+    low = time.clock_gettime(time.CLOCK_BOOTTIME)
+    got = guard._boottime()
+    up = float(pathlib.Path("/proc/uptime").read_text().split()[0])
+    assert low <= got <= time.clock_gettime(time.CLOCK_BOOTTIME)
+    assert abs(up - got) < 5
+    assert "time.clock_gettime(time.CLOCK_BOOTTIME)" in GUARD.read_text()
+    limit = "MAX_TURN_S = 30 "
+    assert limit in GUARD.read_text() and "\nSRK_MAX_TURN_S=30 " in (REPO / "scripts" / "strih-recordings-keep.sh").read_text()
 
 
 def _around_lease(monkeypatch, guard, turn, before=lambda: None, after=lambda fd: None):
@@ -349,7 +428,7 @@ def test_the_name_is_checked_after_the_lease(tmp_path, monkeypatch, turn):
         twin.rename(p)
     calls = _around_lease(monkeypatch, guard, turn, after=swap)
     with pytest.raises(guard.Unproven, match="changed since the plan"):
-        guard.delete(str(tmp_path), NAME, *want)
+        guard.delete(str(tmp_path), NAME, *want, soon())
     assert len(calls) == turn
     assert p.exists() and (tmp_path / "planned").exists()
 
@@ -372,7 +451,7 @@ def test_the_leased_file_itself_is_checked(tmp_path, monkeypatch, turn):
         (tmp_path / "planned").rename(p)
     calls = _around_lease(monkeypatch, guard, turn, before=swap, after=back)
     with pytest.raises(guard.Unproven, match="changed since the plan"):
-        guard.delete(str(tmp_path), NAME, *want)
+        guard.delete(str(tmp_path), NAME, *want, soon())
     assert len(calls) == turn
     assert [str(x) for x in ident(p)] == want and twin.exists()
 
@@ -405,7 +484,7 @@ def test_an_open_that_waits_for_the_lease_is_noticed(tmp_path, monkeypatch, how,
     _around_lease(monkeypatch, guard, turn, after=start)
     try:
         with pytest.raises(guard.InUse, match="being opened"):
-            guard.delete(str(tmp_path), NAME, *want)
+            guard.delete(str(tmp_path), NAME, *want, soon())
         assert p.exists()
         assert child[0].stdout.readline() == "opened\n"     # the lease is gone, its open went through
     finally:
@@ -414,7 +493,7 @@ def test_an_open_that_waits_for_the_lease_is_noticed(tmp_path, monkeypatch, how,
 
 def test_bad_usage_is_rc_2_and_touches_nothing(tmp_path):
     p = make(tmp_path)
-    for args in ([], ["delete"], ["delete", tmp_path, NAME], ["open-check"], ["wipe", tmp_path], ["obs-state", "x"],
+    for args in ([], ["delete"], ["delete", tmp_path, NAME], ["delete", tmp_path, NAME, *ident(p)], ["open-check"], ["wipe", tmp_path], ["obs-state", "x"],
                  ["obs-record-dir"], ["import-check", "x"]):
         assert run(*args).returncode == 2, args
     assert p.exists()

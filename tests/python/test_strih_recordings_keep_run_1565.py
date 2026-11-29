@@ -523,6 +523,55 @@ def test_a_signal_during_a_guard_call_stops_before_the_next_delete(box, sig, gro
     assert box.left() == KEPT
 
 
+# --- a paused or suspended run --------------------------------------------------------------------------------
+
+def test_a_turn_that_takes_too_long_deletes_nothing(box):
+    r = box.run("--execute", hook="SRK_MAX_TURN_S=1; srk_open_check() { sleep 2.2; }")
+    assert r.returncode == 3 and "paused or too slow" in r.stderr and "longer than 1 s" in r.stderr, r.stderr
+    assert box.left() == NAMES
+
+
+def test_the_time_limit_starts_before_the_listing_of_each_turn(box):
+    """A pause in the listing of the second turn stops that delete: the time starts before it, per turn."""
+    hook = r'''
+SRK_MAX_TURN_S=2
+find() { echo x >> "$T_ROOT/lists"; if [ "$(wc -l < "$T_ROOT/lists")" -eq 3 ]; then sleep 3.2; fi; command find "$@"; }
+'''
+    r = box.run("--execute", hook=hook)
+    assert r.returncode == 3 and "paused or too slow" in r.stderr, r.stderr
+    assert box.left() == NAMES[1:]
+
+
+@pytest.mark.parametrize("pause,left", [(0, KEPT), (7, NAMES)])
+def test_a_run_that_is_stopped_and_resumed_deletes_nothing(box, pause, left):
+    """SIGSTOP is what Ctrl-Z (SIGTSTP) does to a shell. It is stopped after its last check, before the delete."""
+    hook = r'''
+SRK_MAX_TURN_S=5
+srk_open_check() { srk_guard open-check "$1" >/dev/null || return $?; if [ ! -e "$T_ROOT/go" ]; then : > "$T_ROOT/here"
+  while [ ! -e "$T_ROOT/go" ]; do sleep 0.05; done; fi; }
+'''
+    p = subprocess.Popen(["bash", "-c", HARNESS, "harness", "--execute"], env=box.env(hook), start_new_session=True,
+                         preexec_fn=_default_signals, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    end = time.time() + 30
+    while not (box.root / "here").exists() and p.poll() is None and time.time() < end:
+        time.sleep(0.02)
+    os.killpg(p.pid, signal.SIGSTOP)
+    (box.root / "go").write_text("")
+    time.sleep(pause)
+    os.killpg(p.pid, signal.SIGCONT)
+    out, err = p.communicate(timeout=60)
+    assert box.left() == left, (out, err)
+    assert p.returncode == (3 if pause else 0) and ("paused or too slow" in err) == bool(pause), (out, err)
+
+
+@pytest.mark.parametrize("hook", ["srk_boottime() { return 1; }", "srk_boottime() { echo soon; }", "srk_boottime() { :; }",
+                                  "srk_boottime() { echo 5; return 1; }"])
+def test_an_unreadable_boot_clock_deletes_nothing(box, hook):
+    r = box.run("--execute", hook=hook)
+    assert r.returncode == 1 and "boot clock" in r.stderr, r.stderr
+    assert box.left() == NAMES
+
+
 def test_exactly_one_hour_of_uptime_is_enough(box):
     assert box.run("--execute", hook="srk_uptime_s() { echo 3600; }").returncode == 0
     assert box.left() == KEPT
@@ -885,11 +934,12 @@ def test_without_bash_p_the_injected_code_would_run(box):
 
 
 def test_the_real_probes_read_this_machine():
-    r = subprocess.run(["bash", "-c", 'set -euo pipefail; . "$1"; srk_now; srk_uptime_s; srk_uid; srk_home; '
+    r = subprocess.run(["bash", "-c", 'set -euo pipefail; . "$1"; srk_now; srk_uptime_s; srk_boottime; srk_uid; srk_home; '
                                       'srk_fs_type /; srk_free_bytes /; srk_obs_count', "t", str(SCRIPT)],
                        capture_output=True, text=True, timeout=60)
     assert r.returncode == 0, r.stderr
-    now, up, uid, home, fs, free, obs = r.stdout.splitlines()
+    now, up, boot, uid, home, fs, free, obs = r.stdout.splitlines()
+    assert 0 <= int(time.clock_gettime(time.CLOCK_BOOTTIME)) - int(boot) < 60
     assert abs(int(now) - time.time()) < 60
     assert 0 < int(up) <= float(pathlib.Path("/proc/uptime").read_text().split()[0]) + 1
     assert int(uid) == os.getuid()
