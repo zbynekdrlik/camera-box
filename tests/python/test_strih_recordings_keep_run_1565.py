@@ -381,6 +381,12 @@ sys.exit(subprocess.run(["/usr/bin/python3", "-I", "-B", real] + sys.argv[1:]).r
 '''
 
 
+def _default_signals():
+    # a parent started with `&` or nohup ignores some of them, and bash can't trap what it inherits ignored
+    for s in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+        signal.signal(s, signal.SIG_DFL)
+
+
 @pytest.mark.parametrize("group", [False, True])
 @pytest.mark.parametrize("sig", [signal.SIGINT, signal.SIGTERM, signal.SIGHUP])
 @pytest.mark.parametrize("call", ["open-check", "delete"])
@@ -391,7 +397,8 @@ def test_a_signal_during_a_guard_call_stops_before_the_next_delete(box, sig, gro
     slow = box.root / "slow_guard.py"
     slow.write_text(SLOW_GUARD % (str(SCRIPT.parent / "strih_recordings_guard.py"), call))
     p = subprocess.Popen(["bash", "-c", HARNESS, "harness", "--execute"], env=box.env('SRK_GUARD="$T_ROOT/slow_guard.py"'),
-                         start_new_session=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+                         start_new_session=True, preexec_fn=_default_signals,
+                         stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     end = time.time() + 30
     while not (box.root / "in-guard").exists() and p.poll() is None and time.time() < end:
         time.sleep(0.02)
