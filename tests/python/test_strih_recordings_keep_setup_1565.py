@@ -394,13 +394,15 @@ def test_turning_it_on_with_an_unreadable_fact_turns_it_off(rig, key):
     rig.assert_off()
 
 
-def test_turning_it_on_checks_the_timer_with_verifys_own_row(rig):
-    """Enabled and started without an error, but systemd says something else: off again."""
+def test_turning_it_on_checks_the_timer_with_verifys_own_verdict(rig):
+    """Enabled and started without an error, but systemd says something else: off again. Verify's row and
+    this check use one verdict, and no row printer runs in a subshell (its FAIL would not be counted)."""
+    lib = LIB.read_text()
+    assert lib.count('"$(_strih_rec_keep_timer_verdict ') == 2
     rig.fact("STRIH_RECORDINGS_KEEP_TIMER", "enabled")
-    for pre in ('_strih_rec_keep_grade_timer() { bad "(rec-keep-timer) as verify would say"; }',
-                '_strih_rec_keep_grade_timer() { :; }', '_strih_rec_keep_grade_timer() { note "x"; }',
-                '_strih_rec_keep_grade_timer() { ok "x"; return 1; }',
-                '_strih_rec_keep_grade_timer() { ok "x"; bad "y"; }', '_strih_rec_keep_grade_timer() { [ "$1" = ready ] && ok x; }'):
+    for verdict in ('echo "FAIL (rec-keep-timer) as verify would say"', ':', 'echo "NOTE x"', 'echo "PASS x"; return 1',
+                    'echo "PASS x"; echo "FAIL y"', '[ "$1" = ready ] && echo "PASS x"', 'echo "PASSED x"', 'echo PASS'):
+        pre = "_strih_rec_keep_timer_verdict() { %s; }" % verdict
         r = rig.setup(pre=pre)
         assert r.returncode == 1 and "turned off again" in r.stderr, (pre, r.stdout, r.stderr)
         assert "setup complete" not in r.stdout
