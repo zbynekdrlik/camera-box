@@ -4,24 +4,24 @@
 # -euo pipefail: sourcing runs it in the CALLER's shell.
 #
 # scripts/lib/strih-recordings-keep.sh -- issue 1565 (owner 29.11.2026): the INSTALL and the GRADE of the
-# keep-last-two rule for operator recordings on the two strih boxes. The rule itself is
+# keep-last-two-services rule for operator recordings on the two strih boxes. The rule itself is
 # scripts/strih-recordings-keep.sh; this lib never deletes a recording. Details and the steps for
 # enabling it: .claude/rules/strih-recordings-keep.md.
 #
-#   * facts: STRIH_RECORDINGS_KEEP (2..99) and STRIH_RECORDINGS_KEEP_TIMER (disabled | enabled) on a
-#     strih box; both `none` on a stream box, which must have nothing of this installed;
-#   * strih_recordings_keep_install ROOT USER: the files, and the timer in its declared state. A run that
-#     changes nothing calls nothing. Any change is made with the timer AND a run stopped (a run that
-#     waits for its 30-minute retry too).
-#   * Persistent=true compares the timer's stamp file with the calendar when the timer STARTS: an old
-#     stamp means "a night was missed" and fires the service at once. So the stamp is set to now right
-#     before the start (never only removed: systemd then falls back to when the timer was last active).
-#     No stamp written = the timer is not started.
+#   * facts: STRIH_RECORDINGS_KEEP (2..99 service days) and STRIH_RECORDINGS_KEEP_TIMER (disabled |
+#     enabled) on a strih box; both `none` on a stream box, which must have nothing of this installed
+#     (scripts/lib/strih-box-recordings-facts.sh);
+#   * strih_recordings_keep_install ROOT USER: EVERY run first turns the rule OFF (strih_recordings_keep_off),
+#     before it reads a fact or renders a file. Only after everything else has worked it writes the keep
+#     count, enables the timer and starts it. So a run that fails, is killed, or is cut off by a power cut
+#     leaves the rule off, also after a reboot. Starting the timer runs nothing (Persistent=false).
+#   * TWO switches, because systemctl itself may be what fails: the timer, and the keep-count file. The
+#     script refuses to run without that file.
 #   * strih_recordings_keep_grade_report ROOT USER: verify-strih's rows.
 #
 # Seams (tests; the deleting script has none): STRIH_REC_KEEP_ROOT (a prefix of /usr/local and /etc),
-# STRIH_REC_KEEP_OWNER, STRIH_REC_KEEP_STAMP_DIR, STRIH_REC_KEEP_STATUS_CMD; systemctl from PATH.
-# Needs scripts/lib/obs-box-write.sh (sourced here when absent).
+# STRIH_REC_KEEP_OWNER, STRIH_REC_KEEP_PYTHON (the import check), STRIH_REC_KEEP_STATUS_CMD; systemctl
+# from PATH. Needs scripts/lib/obs-box-write.sh (sourced here when absent).
 
 if ! declare -F _obs_box_write_text >/dev/null; then
   # shellcheck source=/dev/null
@@ -31,14 +31,19 @@ fi
 STRIH_REC_KEEP_SERVICE=strih-recordings-keep.service
 STRIH_REC_KEEP_TIMER_UNIT=strih-recordings-keep.timer
 STRIH_REC_KEEP_DIR=/usr/local/lib/camera-box/recordings-keep
-# What is installed: <mode> <path>. Its content is strih_recordings_keep_render's.
+STRIH_REC_KEEP_CONF=/etc/camera-box/strih-recordings-keep.conf
+STRIH_REC_KEEP_WANTS="/etc/systemd/system/timers.target.wants/${STRIH_REC_KEEP_TIMER_UNIT}"
+# Our own directories; setup creates and repairs them. Their parents belong to the system: only checked.
+STRIH_REC_KEEP_OWN_DIRS=(/usr/local/lib/camera-box "$STRIH_REC_KEEP_DIR" /etc/camera-box)
+# What is installed: <mode> <path>, the keep count LAST: without it the script refuses to run. The content
+# is strih_recordings_keep_render's.
 STRIH_REC_KEEP_FILES=(
   "0755 ${STRIH_REC_KEEP_DIR}/strih-recordings-keep.sh"
   "0644 ${STRIH_REC_KEEP_DIR}/strih_recordings_guard.py"
   "0644 ${STRIH_REC_KEEP_DIR}/obs_phase2.py"
-  "0644 /etc/camera-box/strih-recordings-keep.conf"
   "0644 /etc/systemd/system/${STRIH_REC_KEEP_SERVICE}"
   "0644 /etc/systemd/system/${STRIH_REC_KEEP_TIMER_UNIT}"
+  "0644 ${STRIH_REC_KEEP_CONF}"
 )
 
 strih_recordings_keep_count() { strih_box_fact STRIH_RECORDINGS_KEEP; }
@@ -80,91 +85,6 @@ strih_recordings_keep_drift() {
   done
 }
 
-# _strih_rec_keep_idle UNIT -> 0 iff UNIT is provably not active and not waiting for a retry ("activating").
-_strih_rec_keep_idle() {
-  case "$(systemctl is-active "$1" 2>/dev/null || true)" in inactive | failed | unknown) return 0 ;; *) return 1 ;; esac
-}
-
-# strih_recordings_keep_remove -> a box without the rule: timer and service off, our files gone.
-strih_recordings_keep_remove() {
-  local entry dest gone=0
-  for entry in "${STRIH_REC_KEEP_FILES[@]}"; do
-    dest="${STRIH_REC_KEEP_ROOT:-}${entry#* }"
-    if [ -e "$dest" ] || [ -L "$dest" ]; then gone=1; fi
-  done
-  if [ "$gone" = 0 ]; then echo "  SKIP recordings keep: STRIH_RECORDINGS_KEEP none (issue 1565)"; return 0; fi
-  if [ -e "${STRIH_REC_KEEP_ROOT:-}/etc/systemd/system/${STRIH_REC_KEEP_TIMER_UNIT}" ]; then
-    systemctl stop "$STRIH_REC_KEEP_TIMER_UNIT" || { _strih_rec_keep_err "cannot stop the timer"; return 1; }
-    systemctl disable "$STRIH_REC_KEEP_TIMER_UNIT" || { _strih_rec_keep_err "cannot disable the timer"; return 1; }
-  fi
-  if [ -e "${STRIH_REC_KEEP_ROOT:-}/etc/systemd/system/${STRIH_REC_KEEP_SERVICE}" ]; then
-    systemctl stop "$STRIH_REC_KEEP_SERVICE" || { _strih_rec_keep_err "cannot stop the service"; return 1; }
-  fi
-  for entry in "${STRIH_REC_KEEP_FILES[@]}"; do
-    rm -f -- "${STRIH_REC_KEEP_ROOT:-}${entry#* }" || { _strih_rec_keep_err "cannot remove ${entry#* }"; return 1; }
-  done
-  systemctl daemon-reload || { _strih_rec_keep_err "daemon-reload failed"; return 1; }
-  echo "  recordings keep: removed (STRIH_RECORDINGS_KEEP none, issue 1565)"
-}
-
-# strih_recordings_keep_install ROOT USER -> setup-strih step 16m. rc 1 with a named reason on any
-# failure; a failure never leaves a timer running that this run has stopped.
-strih_recordings_keep_install() {
-  local root="${1:?root required}" user="${2-}" keep want drift entry mode path dest stamp owner="${STRIH_REC_KEEP_OWNER:-root:root}"
-  keep="$(strih_recordings_keep_count)" && want="$(strih_recordings_keep_timer)" \
-    || { _strih_rec_keep_err "the box facts STRIH_RECORDINGS_KEEP / _TIMER cannot be read"; return 1; }
-  if [ "$keep" = none ]; then strih_recordings_keep_remove; return; fi
-  drift="$(strih_recordings_keep_drift "$root" "$user" "$keep")" || return 1
-
-  if [ -z "$drift" ]; then
-    case "$want" in
-      enabled)
-        if systemctl is-enabled -q "$STRIH_REC_KEEP_TIMER_UNIT" && systemctl is-active -q "$STRIH_REC_KEEP_TIMER_UNIT"; then
-          echo "  recordings keep: unchanged (the newest ${keep} stay, timer enabled)"; return 0
-        fi ;;
-      disabled)
-        if ! systemctl is-enabled -q "$STRIH_REC_KEEP_TIMER_UNIT" && _strih_rec_keep_idle "$STRIH_REC_KEEP_TIMER_UNIT" \
-          && _strih_rec_keep_idle "$STRIH_REC_KEEP_SERVICE"; then
-          echo "  recordings keep: unchanged (the newest ${keep} would stay, timer disabled)"; return 0
-        fi ;;
-    esac
-  fi
-
-  # Something changes: first nothing may run, or fire, on half-replaced files.
-  if [ -e "${STRIH_REC_KEEP_ROOT:-}/etc/systemd/system/${STRIH_REC_KEEP_TIMER_UNIT}" ]; then
-    systemctl stop "$STRIH_REC_KEEP_TIMER_UNIT" "$STRIH_REC_KEEP_SERVICE" \
-      || { _strih_rec_keep_err "cannot stop the recordings timer and service"; return 1; }
-  fi
-  if [ -n "$drift" ]; then
-    for entry in "${STRIH_REC_KEEP_FILES[@]}"; do
-      mode="${entry%% *}"; path="${entry#* }"; dest="${STRIH_REC_KEEP_ROOT:-}${path}"
-      install -d -m 0755 -- "${dest%/*}" || { _strih_rec_keep_err "cannot create ${dest%/*}"; return 1; }
-      obs_box_write_if_changed_rendered "$dest" "$mode" "$owner" "recordings keep" \
-        strih_recordings_keep_render "$root" "$user" "$keep" "$path" || return 1
-    done
-    systemctl daemon-reload || { _strih_rec_keep_err "daemon-reload failed, the recordings timer stays stopped"; return 1; }
-  fi
-  if [ "$want" != enabled ]; then
-    if systemctl is-enabled -q "$STRIH_REC_KEEP_TIMER_UNIT"; then
-      systemctl disable "$STRIH_REC_KEEP_TIMER_UNIT" || { _strih_rec_keep_err "cannot disable the recordings timer"; return 1; }
-    fi
-    echo "  recordings keep: installed, timer disabled. Nothing is deleted (a dry run first, then STRIH_RECORDINGS_KEEP_TIMER, issue 1565)"
-    return 0
-  fi
-  stamp="${STRIH_REC_KEEP_STAMP_DIR:-/var/lib/systemd/timers}/stamp-${STRIH_REC_KEEP_TIMER_UNIT}"
-  if ! install -d -m 0755 -- "${stamp%/*}" || ! touch -- "$stamp"; then
-    _strih_rec_keep_err "cannot set the stamp ${stamp}, so the recordings timer is not started: it could fire at once"; return 1
-  fi
-  systemctl enable "$STRIH_REC_KEEP_TIMER_UNIT" || { _strih_rec_keep_err "cannot enable the recordings timer"; return 1; }
-  systemctl start "$STRIH_REC_KEEP_TIMER_UNIT" || { _strih_rec_keep_err "cannot start the recordings timer"; return 1; }
-  echo "  recordings keep: timer enabled, next run at 05:30 (the newest ${keep} operator recordings stay)"
-}
-
-# --- verify-strih item 50 ------------------------------------------------------------------------------
-# One directory listing, one statfs and a few systemctl reads: nothing here opens or walks recordings.
-STRIH_REC_KEEP_RESERVE=20000000000       # the free space on top of the largest operator recording
-STRIH_REC_KEEP_MIN_FREE=45000000000      # the free space needed on a box with no recording yet
-
 # _strih_rec_keep_value TEXT KEY -> KEY's value in KEY=value lines (empty when absent).
 _strih_rec_keep_value() {
   local line
@@ -172,6 +92,153 @@ _strih_rec_keep_value() {
     if [ "${line%%=*}" = "$2" ]; then printf '%s\n' "${line#*=}"; return 0; fi
   done <<<"$1"
 }
+
+# strih_recordings_keep_unsafe_dirs -> each directory from / down to our own ones that is missing, a
+# symlink, not the owner's (root's), or writable by its group or by others; one line each, none = safe.
+# Whoever can write to one of them could replace the deleting script or its keep count.
+strih_recordings_keep_unsafe_dirs() {
+  local root="${STRIH_REC_KEEP_ROOT:-}" owner="${STRIH_REC_KEEP_OWNER:-root:root}" target dir part st seen=" "
+  local -a parts=()
+  for target in "$STRIH_REC_KEEP_DIR" /etc/camera-box; do
+    dir=""
+    IFS=/ read -ra parts <<<"${target#/}"
+    for part in "" "${parts[@]}"; do
+      if [ -n "$part" ]; then dir="${dir}/${part}"; fi
+      case "$seen" in *" ${dir:-/} "*) continue ;; esac
+      seen="${seen}${dir:-/} "
+      if [ -L "${root}${dir}" ] || [ ! -d "${root}${dir:-/}" ]; then
+        echo "${root}${dir:-/} is missing or a symlink"
+        continue
+      fi
+      st="$(stat -c '%U %a' -- "${root}${dir:-/}" 2>/dev/null)" || st=""
+      if ! [[ "$st" =~ ^[^\ ]+\ [01234567]{3,4}$ ]] || [ "${st% *}" != "${owner%%:*}" ] || [ "$((8#${st#* } & 8#022))" -ne 0 ]; then
+        echo "${root}${dir:-/} is not ${owner%%:*}'s, or is writable by its group or others (${st:-unread})"
+      fi
+    done
+  done
+}
+
+# _strih_rec_keep_show UNIT -> "<LoadState> <ActiveState>", "unread unread" when systemd can't say.
+_strih_rec_keep_show() {
+  local out
+  out="$(systemctl show -p LoadState -p ActiveState "$1" 2>/dev/null)" || out=""
+  if [[ "$out" == *LoadState=?* ]] && [[ "$out" == *ActiveState=?* ]]; then
+    printf '%s %s\n' "$(_strih_rec_keep_value "$out" LoadState)" "$(_strih_rec_keep_value "$out" ActiveState)"
+  else
+    echo "unread unread"
+  fi
+}
+
+# strih_recordings_keep_off -> the rule is off now AND after a reboot: the timer disabled, its wants link
+# and the keep count gone (what outlives a reboot goes first), then the timer and the service stopped.
+# EVERY part is done even when another one fails. rc 0 only when all of it is proven.
+strih_recordings_keep_off() {
+  local root="${STRIH_REC_KEEP_ROOT:-}" rc=0 unit state
+  if [ -e "${root}/etc/systemd/system/${STRIH_REC_KEEP_TIMER_UNIT}" ]; then
+    systemctl disable "$STRIH_REC_KEEP_TIMER_UNIT" || { _strih_rec_keep_err "cannot disable the timer"; rc=1; }
+  fi
+  rm -f -- "${root}${STRIH_REC_KEEP_WANTS}" || { _strih_rec_keep_err "cannot remove ${STRIH_REC_KEEP_WANTS}"; rc=1; }
+  rm -f -- "${root}${STRIH_REC_KEEP_CONF}" || { _strih_rec_keep_err "cannot remove ${STRIH_REC_KEEP_CONF}"; rc=1; }
+  for unit in "$STRIH_REC_KEEP_TIMER_UNIT" "$STRIH_REC_KEEP_SERVICE"; do
+    state="$(_strih_rec_keep_show "$unit")"
+    [ "$state" != "not-found inactive" ] || continue
+    systemctl stop "$unit" || { _strih_rec_keep_err "cannot stop ${unit}"; rc=1; }
+    state="$(_strih_rec_keep_show "$unit")"
+    case "${state#* }" in
+      inactive | failed) ;;
+      *) _strih_rec_keep_err "${unit} is still '${state#* }' after its stop"; rc=1 ;;
+    esac
+  done
+  return "$rc"
+}
+
+# _strih_rec_keep_write ROOT USER KEEP MODE PATH -> one installed file. obs_box_write_if_changed_rendered ends the whole
+# setup through the caller's fail() when it can't write, so it runs in a subshell: the error comes back here.
+_strih_rec_keep_write() {
+  mkdir -p -- "${STRIH_REC_KEEP_ROOT:-}${5%/*}" || return 1
+  ( obs_box_write_if_changed_rendered "${STRIH_REC_KEEP_ROOT:-}$5" "$4" "${STRIH_REC_KEEP_OWNER:-root:root}" \
+      "recordings keep" strih_recordings_keep_render "$1" "$2" "$3" "$5" ) \
+    && [ -f "${STRIH_REC_KEEP_ROOT:-}$5" ] && [ ! -L "${STRIH_REC_KEEP_ROOT:-}$5" ]
+}
+
+# strih_recordings_keep_import_check -> the INSTALLED guard can import its OBS client the way the service
+# runs it (python3 -I, nothing is connected). rc 1 + the reason.
+strih_recordings_keep_import_check() {
+  local out rc=0
+  out="$(timeout 30 "${STRIH_REC_KEEP_PYTHON:-/usr/bin/python3}" -I -B \
+    "${STRIH_REC_KEEP_ROOT:-}${STRIH_REC_KEEP_DIR}/strih_recordings_guard.py" import-check 2>&1)" || rc=$?
+  if [ "$rc" = 0 ] && [ "$out" = ok ]; then return 0; fi
+  _strih_rec_keep_err "the installed guard can't import the OBS client (exit ${rc}: ${out:-no output}); the python3-websocket package comes with setup step 11"
+  return 1
+}
+
+# strih_recordings_keep_remove -> a box without the rule (it is off already): our files go.
+strih_recordings_keep_remove() {
+  local entry dest gone=0
+  for entry in "${STRIH_REC_KEEP_FILES[@]}"; do
+    dest="${STRIH_REC_KEEP_ROOT:-}${entry#* }"
+    if [ -e "$dest" ] || [ -L "$dest" ]; then
+      rm -f -- "$dest" || { _strih_rec_keep_err "cannot remove ${dest}"; return 1; }
+      gone=1
+    fi
+  done
+  if [ "$gone" = 0 ]; then echo "  SKIP recordings keep: STRIH_RECORDINGS_KEEP none (issue 1565)"; return 0; fi
+  systemctl daemon-reload || { _strih_rec_keep_err "daemon-reload failed"; return 1; }
+  echo "  recordings keep: removed (STRIH_RECORDINGS_KEEP none, issue 1565)"
+}
+
+# _strih_rec_keep_put ROOT USER KEEP -> everything but the keep count and the timer, checked.
+_strih_rec_keep_put() {
+  local root="$1" user="$2" keep="$3" drift entry dir unsafe owner="${STRIH_REC_KEEP_OWNER:-root:root}"
+  # every content is rendered once before anything is written
+  drift="$(strih_recordings_keep_drift "$root" "$user" "$keep")" || return 1
+  for dir in "${STRIH_REC_KEEP_OWN_DIRS[@]}"; do
+    dir="${STRIH_REC_KEEP_ROOT:-}${dir}"
+    if [ -L "$dir" ] || [ -L "${dir%/*}" ]; then _strih_rec_keep_err "${dir} or its parent is a symlink"; return 1; fi
+    install -d -m 0755 -o "${owner%%:*}" -g "${owner#*:}" -- "$dir" || { _strih_rec_keep_err "cannot create or repair ${dir}"; return 1; }
+  done
+  unsafe="$(strih_recordings_keep_unsafe_dirs)" || { _strih_rec_keep_err "the directories cannot be checked"; return 1; }
+  if [ -n "$unsafe" ]; then _strih_rec_keep_err "${unsafe//$'\n'/; }"; return 1; fi
+  for entry in "${STRIH_REC_KEEP_FILES[@]}"; do
+    [ "${entry#* }" != "$STRIH_REC_KEEP_CONF" ] || continue
+    _strih_rec_keep_write "$root" "$user" "$keep" "${entry%% *}" "${entry#* }" \
+      || { _strih_rec_keep_err "cannot write ${entry#* }"; return 1; }
+  done
+  if [ -n "$drift" ]; then
+    systemctl daemon-reload || { _strih_rec_keep_err "daemon-reload failed"; return 1; }
+  fi
+  strih_recordings_keep_import_check || return 1
+}
+
+# strih_recordings_keep_install ROOT USER -> setup-strih step 16m. rc 1 with a named reason on any
+# failure, and then the rule is off.
+strih_recordings_keep_install() {
+  local root="${1:?root required}" user="${2-}" keep want
+  # OFF first, before a fact is read or a file is rendered. Nothing turns it on again before the end.
+  strih_recordings_keep_off || { _strih_rec_keep_err "the recordings rule could not be turned off cleanly (above)"; return 1; }
+  if ! keep="$(strih_recordings_keep_count)" || ! want="$(strih_recordings_keep_timer)"; then
+    _strih_rec_keep_err "the box facts STRIH_RECORDINGS_KEEP / _TIMER cannot be read"; return 1
+  fi
+  if [ "$keep" = none ]; then strih_recordings_keep_remove; return; fi
+  _strih_rec_keep_put "$root" "$user" "$keep" || return 1
+  _strih_rec_keep_write "$root" "$user" "$keep" 0644 "$STRIH_REC_KEEP_CONF" \
+    || { strih_recordings_keep_off || true; _strih_rec_keep_err "cannot write ${STRIH_REC_KEEP_CONF}"; return 1; }
+  if [ "$want" != enabled ]; then
+    echo "  recordings keep: installed, timer disabled: nothing is deleted (the dry run first, issue 1565)"
+    return 0
+  fi
+  if ! systemctl enable "$STRIH_REC_KEEP_TIMER_UNIT" || ! systemctl start "$STRIH_REC_KEEP_TIMER_UNIT"; then
+    _strih_rec_keep_err "the timer could not be enabled and started, so it is turned off again"
+    strih_recordings_keep_off || true
+    return 1
+  fi
+  echo "  recordings keep: timer enabled, next run at 05:30 (the newest ${keep} service days stay)"
+}
+
+# --- verify-strih item 50 ------------------------------------------------------------------------------
+# One directory listing, one statfs and a few systemctl reads: nothing here opens or walks recordings.
+STRIH_REC_KEEP_RESERVE=20000000000       # the free space on top of the largest operator recording
+STRIH_REC_KEEP_MIN_FREE=45000000000      # the free space needed on a box with no recording yet
 
 # _strih_rec_keep_status USER -> the installed script's --status, run as USER (the recordings' owner).
 _strih_rec_keep_status() {

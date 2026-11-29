@@ -9,19 +9,16 @@ Description=Keep the newest operator recordings on this strih box (issue 1565)
 Documentation=https://github.com/zbynekdrlik/camera-box
 
 [Service]
-# exec, not oneshot: systemd refuses RestartForceExitStatus= on a oneshot.
-Type=exec
+Type=oneshot
 User=@USER@
 ExecStart=/usr/local/lib/camera-box/recordings-keep/strih-recordings-keep.sh --execute
-# Exit 3 = held by a normal state (the box just booted, OBS records or is off, a file is open or fresh):
-# no failure, and tried again in 30 min. The catch-up of a missed night starts at boot, when the script
-# holds itself, so without the retry a box that is off every night would never run the rule.
-# Any other failure stays failed until the next night, and verify-strih reports it.
+# Exit 3 = held by a normal state (OBS records or is off, a file is open or fresh, the box just booted,
+# outside 05:00-07:00): no failure. Any other failure stays failed, and verify-strih reports it. Nothing
+# is tried again before the next night.
 SuccessExitStatus=3
-RestartForceExitStatus=3
-RestartSec=30min
-# A killed run leaves whole files: a delete is one unlink call, done before or after the kill.
-RuntimeMaxSec=10min
+# The time limit = the script's SRK_WINDOW_MARGIN_S (a test compares them). A killed run leaves whole
+# files: a delete is one unlink call, done before or after the kill.
+TimeoutStartSec=600
 TimeoutStopSec=30
 Slice=rig-background.slice
 Nice=19

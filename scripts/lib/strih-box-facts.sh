@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
-# airuleset:script-ok source-only lib (defines the strih box-fact loader, no top-level statements
-# besides constants) -- matches the sibling scripts/lib/*.sh convention (strih-provision.sh,
-# obs-fleet.sh) of NOT setting `set -euo pipefail` here: sourcing runs in the CALLER's shell, so strict
-# mode here would leak into it. Each caller (setup-strih.sh / verify-strih.sh) sets its own.
+# airuleset:script-ok source-only lib (the strih box-fact loader; constants are its only top-level
+# statements): sourced in the CALLER's shell (setup-strih.sh / verify-strih.sh), so it sets no strict mode.
 #
 # scripts/lib/strih-box-facts.sh -- issue 1361: the ONE loader for the per-box strih FACT files
 # (`scripts/strih-boxes/<box>.env`). setup-strih.sh / verify-strih.sh select a box with `--box <name>`
@@ -30,6 +28,8 @@ STRIH_BOX_UNSAFE_CHARS='$`\"'"'"';|&<>*?!{}[]~#'
 # The Dante fact validators (_strih_box_dante_devices_ok / _strih_box_dante_terms_ok) live in their own lib.
 # shellcheck source=scripts/lib/strih-box-dante-facts.sh
 . "$(dirname "${BASH_SOURCE[0]}")/strih-box-dante-facts.sh"
+# shellcheck source=scripts/lib/strih-box-recordings-facts.sh
+. "$(dirname "${BASH_SOURCE[0]}")/strih-box-recordings-facts.sh"
 
 # _strih_box_nic_rename_ok NAME VALUE -> issue 1502: rc 0 for `none` or `<mac>=<name>`: a lower-case
 # unicast MAC (aa:bb:cc:dd:ee:ff, never all zero) and a name of 1-10 lower-case letters / digits starting
@@ -277,7 +277,7 @@ strih_box_validate() {
     || { echo "strih-box ${name}: STRIH_NIC_MIN_USB_MBPS '${f[STRIH_NIC_MIN_USB_MBPS]}' must be a speed in Mb/s (e.g. 10000 = USB 3.2 Gen 2) or none" >&2; bad=1; }
   [[ "${f[STRIH_NIC_MIN_LINK_MBPS]}" =~ ^[1-9][0-9]*$ ]] \
     || { echo "strih-box ${name}: STRIH_NIC_MIN_LINK_MBPS '${f[STRIH_NIC_MIN_LINK_MBPS]}' must be a speed in Mb/s (e.g. 5000)" >&2; bad=1; }
-  _strih_box_nic_rename_ok "$name" "${f[STRIH_NIC_RENAME]}" || bad=1; [[ "${f[STRIH_ROLE]}:${f[STRIH_RECORDINGS_KEEP]}:${f[STRIH_RECORDINGS_KEEP_TIMER]}" =~ ^(strih:([23456789]|[123456789][0123456789]):(enabled|disabled)|stream:none:none)$ ]] || { echo "strih-box ${name}: STRIH_RECORDINGS_KEEP '${f[STRIH_RECORDINGS_KEEP]}' / STRIH_RECORDINGS_KEEP_TIMER '${f[STRIH_RECORDINGS_KEEP_TIMER]}' must be 2..99 and enabled | disabled on the strih role, both none on the stream role (issue 1565)" >&2; bad=1; }
+  _strih_box_nic_rename_ok "$name" "${f[STRIH_NIC_RENAME]}" || bad=1; _strih_box_recordings_ok "$name" "${f[STRIH_ROLE]}" "${f[STRIH_RECORDINGS_KEEP]}" "${f[STRIH_RECORDINGS_KEEP_TIMER]}" || bad=1
   _strih_box_housekeeping_cpus_ok "$name" "${f[STRIH_HOUSEKEEPING_CPUS]}" || bad=1; [[ "${f[STRIH_EGRESS_PACING_RATE]}" == none || "${f[STRIH_EGRESS_PACING_RATE]}" =~ ^[123456789][0123456789]{0,5}(mbit|gbit)$ ]] || { echo "strih-box ${name}: STRIH_EGRESS_PACING_RATE '${f[STRIH_EGRESS_PACING_RATE]}' must be none or <N>mbit / <N>gbit: the rig NIC sender fq maxrate per flow (issue 1553)" >&2; bad=1; }
   for k in STRIH_OBS_PROFILE STRIH_OBS_COLLECTION; do
     [[ "${f[$k]}" =~ ^[A-Za-z0-9._\ -]+$ ]] \
