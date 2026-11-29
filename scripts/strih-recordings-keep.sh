@@ -1,36 +1,46 @@
 #!/bin/bash -p
-# strih-recordings-keep.sh (issue 1565) -- keep the newest N operator recordings on a strih box; header below.
+# strih-recordings-keep.sh (issue 1565) -- keep the newest N service days on a strih box; header below.
 set -euo pipefail
 #
-# Owner, 29.11.2026: both strih boxes (strih-pp, strih-snv) keep only the last two operator recordings.
+# Owner, 29.11.2026: both strih boxes (strih-pp, strih-snv) keep only the last two services.
 # This REPLACES the issue-1276 rule (never delete a file of 1 GiB or more) for the OPERATOR recordings of
 # a strih box only. The E2E sweep (strih-recordings-retention.sh) keeps its 1 GiB protection, and nothing
 # of this runs on a stream box. It runs ON the box, as the user that owns the recordings, never as root.
 #
 # Usage (as the operator; the keep count comes ONLY from /etc/camera-box/strih-recordings-keep.conf, which
 # setup-strih writes from the box fact STRIH_RECORDINGS_KEEP):
-#   strih-recordings-keep.sh             dry run: print the plan and what would stop a real run
-#   strih-recordings-keep.sh --execute   delete the DELETE rows, oldest first, every check before each one
-#   strih-recordings-keep.sh --status    key=value lines for verify-strih (read-only, one directory listing)
+#   strih-recordings-keep.sh                        dry run: the plan, and every check by name; exit 0 only
+#                                                   when every check passed (the time window is only shown)
+#   strih-recordings-keep.sh --execute              delete the DELETE rows, oldest first, every check before
+#                                                   each one, only from 05:00 to 07:00 (Bratislava)
+#   strih-recordings-keep.sh --execute --any-time   the same without the time window, and with every other
+#                                                   check: for a person, in an agreed off-air slot. No unit
+#                                                   may use it.
+#   strih-recordings-keep.sh --status               key=value lines for verify-strih (read-only, one listing)
 #
-# An OPERATOR RECORDING is a regular file directly in OBS's record directory, named
-# `YYYY-MM-DD HH-MM-SS.mkv|mp4|mov`, of at least 1 GiB. Everything else is IGNOREd: never deleted, never
-# counted as a kept one. The order is the timestamp in the NAME. The whole run refuses (nothing deleted)
-# when that order cannot be trusted: an impossible date, a name or mtime in the future, two recordings
-# with the same start, an mtime before the start or more than a day after it, any unreadable value.
+# THE RULE counts service days, never files. An OPERATOR RECORDING is a regular file directly in OBS's
+# record directory, named `YYYY-MM-DD HH-MM-SS.mkv|mp4|mov`, of at least 1 GiB. A date is a SERVICE DAY
+# when the recordings that STARTED in its service window (SRK_SERVICE_WINDOWS) total 10 GB. Only recordings
+# from dates before the Nth newest service day are deleted: every part of a kept day stays, and a test or
+# an event on another day can never push out a service. With fewer than N service days nothing is deleted.
+# Everything else in the directory is IGNOREd: it never counts and is never deleted.
+# The whole run refuses (nothing deleted) when the names can't be trusted: an impossible date, a name or
+# mtime in the future, two recordings with the same start, an mtime before the start or more than a day
+# after it, dates whose order by name and by mtime differs, or any unreadable value.
 #
-# Before EACH delete, from scratch: the box is up for 60 min; the plan is computed again from a new
-# listing and the file is still the same one and still a DELETE row; nothing in the directory changed for
-# 60 min; exactly one OBS runs and its websocket says it neither records nor streams; no process of ANY
-# user has a file in the directory open (strih_recordings_guard.py, a kernel write lease). The delete
-# itself happens while the lease on that file is held. "Cannot read it" always stops.
+# Before EACH delete, from scratch: the time window; the plan from a new listing, where the file is still
+# the same one and still a DELETE row; the box is up for 60 min; nothing in the directory changed for
+# 60 min; exactly one OBS runs, its websocket says that it doesn't record, stream or run a replay buffer,
+# and it records into this directory; no process of ANY user has a file in the directory open
+# (strih_recordings_guard.py, a kernel write lease). The delete itself happens while the lease on that
+# file is held. "Cannot read it" always stops. INT, TERM and HUP stop before the next delete.
 #
 # Exit: 0 done (or nothing to delete), 1 refused or failed, 2 usage, 3 held: a normal state stopped it
-# (recording, streaming, OBS off, an open or fresh file, just booted); the unit tries again later.
+# (outside the window, recording, streaming, OBS off, an open or fresh file, just booted, a signal).
 #
 # There is no test mode and no environment variable here: the tests SOURCE this file and replace the
 # probe functions (the "probes" section) in their own shell. `bash -p` ignores BASH_ENV and exported
-# functions, PATH is pinned below, and the python helper runs with -I.
+# functions, PATH is pinned below, and the python helper runs with -I and an empty environment.
 
 export LC_ALL=C PATH=/usr/sbin:/usr/bin:/sbin:/bin
 
@@ -47,9 +57,20 @@ SRK_SERVICE_DAY_BYTES=10000000000
 # recordings in it. Used by its file path, so neither TZ nor TZDIR of the caller can move it.
 SRK_ZONEFILE=/usr/share/zoneinfo/Europe/Bratislava
 SRK_QUIET_S=3600            # nothing in the directory may have changed for this long
-SRK_MIN_UPTIME_S=3600       # never soon after a boot (the timer catches up a missed night at boot)
+SRK_MIN_UPTIME_S=3600       # never soon after a boot
+SRK_DELETE_FROM=050000      # deletes only from here ...
+SRK_DELETE_TO=070000        # ... to here, local time, every day (--any-time skips only this)
+SRK_GUARD_TIMEOUT_S=60      # one guard call, then SRK_GUARD_KILL_S more before it is killed
+SRK_GUARD_KILL_S=5
+# No delete starts in the last SRK_WINDOW_MARGIN_S of the window. One turn makes four guard calls of at
+# most 65 s each (260 s); this is more than twice that, and equals the service's TimeoutStartSec.
+SRK_WINDOW_MARGIN_S=600
 SRK_MTIME_EARLY_S=60        # a recording's mtime may be this much before its start (a small clock step)
 SRK_MTIME_LATE_S=86400      # ... and at most this much after it
+# The state of a run. Set here, so nothing of it can come from the caller's environment.
+SRK_ANY_TIME=0 SRK_WHY="" SRK_NOW="" SRK_KEEP="" SRK_DIR="" SRK_ROW="" SRK_CURRENT="" SRK_DRY_RC=0
+SRK_CUTOFF="" SRK_SERVICE_DAYS=0 SRK_LARGEST_DAY=0
+SRK_RECS=() SRK_PLAN=()
 # Digit sets are spelled out: a bracket range follows the locale.
 SRK_NAME_RE='^([0123456789]{4}-[0123456789]{2}-[0123456789]{2}) ([0123456789]{2})-([0123456789]{2})-([0123456789]{2})\.(mkv|mp4|mov)$'
 # One listing record: <type> <dev>:<inode> <size> <mtime, 10 decimals> <name, any byte but NUL>.
@@ -269,8 +290,15 @@ srk_obs_count() {
   [ "$rc" -le 1 ] || return 1
   printf '%s\n' "$n"
 }
-srk_guard() { timeout -k 5 60 /usr/bin/python3 -I "$SRK_GUARD" "$@"; }
+# `timeout` puts itself and the guard into a process group of their own. So a Ctrl-C in the terminal
+# reaches only this script: the guard call finishes, then the trap stops the run. `env -i`: no proxy
+# variable may send the OBS question elsewhere.
+srk_guard() {
+  timeout -k "$SRK_GUARD_KILL_S" "$SRK_GUARD_TIMEOUT_S" \
+    env -i LC_ALL=C PATH="$PATH" /usr/bin/python3 -I -B "$SRK_GUARD" "$@" </dev/null
+}
 srk_obs_ws() { srk_guard obs-state; }
+srk_obs_dir() { srk_guard obs-record-dir "$1" >/dev/null; }
 srk_open_check() { srk_guard open-check "$1" >/dev/null; }
 srk_delete() { srk_guard delete "$@"; }
 
@@ -326,15 +354,40 @@ srk_scan() {
   wait "$!" || { SRK_RECS=(); srk_err "cannot list ${SRK_DIR}"; return 1; }
 }
 
+# srk_clock -> SRK_NOW, the ONE reading of the clock that a turn's plan and all of its checks use.
+srk_clock() {
+  SRK_NOW=""
+  SRK_NOW="$(srk_now)" || { SRK_NOW=""; srk_err "the clock cannot be read"; return 1; }
+  if ! [[ "$SRK_NOW" =~ ^[0123456789]{1,12}$ ]]; then
+    srk_err "the clock reads '${SRK_NOW}'"; SRK_NOW=""; return 1
+  fi
+}
+
 # srk_refresh -> SRK_NOW, SRK_RECS and SRK_PLAN, all read again.
 srk_refresh() {
   SRK_PLAN=()
-  SRK_NOW="$(srk_now)" || { srk_err "cannot read the clock"; return 1; }
+  srk_clock || return 1
   srk_scan || return 1
   srk_plan "$SRK_NOW" "$SRK_KEEP" ${SRK_RECS[@]+"${SRK_RECS[@]}"} || return 1
 }
 
 # The gates: rc 0 = go on, 3 = held by a normal state, 1 = not proven; SRK_WHY says why.
+# SRK_NOW must be in [SRK_DELETE_FROM, SRK_DELETE_TO) with SRK_WINDOW_MARGIN_S left, in the rig's zone.
+srk_gate_window() {
+  local out hms now_s from_s to_s
+  if ! out="$(srk_date -d "@${SRK_NOW}")" || [ "${out%% *}" != "$SRK_NOW" ]; then
+    SRK_WHY="the local time cannot be read"; return 1
+  fi
+  hms="${out##* }"
+  now_s=$((10#${hms:0:2} * 3600 + 10#${hms:3:2} * 60 + 10#${hms:6:2}))
+  from_s=$((10#${SRK_DELETE_FROM:0:2} * 3600 + 10#${SRK_DELETE_FROM:2:2} * 60 + 10#${SRK_DELETE_FROM:4:2}))
+  to_s=$((10#${SRK_DELETE_TO:0:2} * 3600 + 10#${SRK_DELETE_TO:2:2} * 60 + 10#${SRK_DELETE_TO:4:2}))
+  if [ "$now_s" -lt "$from_s" ] || [ "$((now_s + SRK_WINDOW_MARGIN_S))" -ge "$to_s" ]; then
+    SRK_WHY="it is ${hms//-/:}, and deletes run only from 05:00 to 07:00 (none starts in the last ${SRK_WINDOW_MARGIN_S} s)"
+    return 3
+  fi
+}
+
 srk_gate_uptime() {
   local up
   if ! up="$(srk_uptime_s)" || ! [[ "$up" =~ ^[0123456789]{1,12}$ ]]; then
@@ -375,9 +428,13 @@ srk_gate_obs() {
   state="$(srk_obs_ws)" || state="not proven"
   case "$state" in
     idle) ;;
-    recording | streaming) SRK_WHY="OBS is ${state}"; return 3 ;;
+    recording | streaming | replay-buffer) SRK_WHY="OBS is ${state}"; return 3 ;;
     *) SRK_WHY="the OBS state cannot be read"; return 1 ;;
   esac
+}
+
+srk_gate_obs_dir() {
+  srk_obs_dir "$SRK_DIR" || { SRK_WHY="it is not proven that the running OBS records into ${SRK_DIR}"; return 1; }
 }
 
 srk_gate_open() {
@@ -390,11 +447,25 @@ srk_gate_open() {
   esac
 }
 
-# Every gate in order. The open-file check is last, so it is the closest to the delete.
+# srk_lock -> the lock on the directory, through fd 9 (kept until this shell ends).
+srk_lock() {
+  local rc=0
+  exec 9<"$SRK_DIR" || { SRK_WHY="cannot open ${SRK_DIR} for the lock"; return 1; }
+  flock -n -E 75 9 || rc=$?
+  case "$rc" in
+    0) ;;
+    75) SRK_WHY="another run holds the lock on ${SRK_DIR}"; return 3 ;;
+    *) SRK_WHY="cannot lock ${SRK_DIR}"; return 1 ;;
+  esac
+}
+
+# Every gate in order. SRK_ANY_TIME=1 (--any-time) skips the time window and nothing else. The open-file
+# check is last, so it is the closest to the delete.
 srk_gates() {
   local gate rc
   SRK_WHY=""
-  for gate in srk_gate_uptime srk_gate_quiet srk_gate_obs srk_gate_open; do
+  for gate in srk_gate_window srk_gate_uptime srk_gate_quiet srk_gate_obs srk_gate_obs_dir srk_gate_open; do
+    if [ "$gate" = srk_gate_window ] && [ "$SRK_ANY_TIME" = 1 ]; then continue; fi
     rc=0
     "$gate" || rc=$?
     case "$rc" in 0) ;; 3) return 3 ;; *) return 1 ;; esac
@@ -412,8 +483,9 @@ srk_fields() {
 }
 
 srk_print_plan() {   # [all]: also the IGNOREd entries, which are only counted otherwise
-  local row others=0
-  echo "strih-recordings-keep: ${SRK_DIR}, keep the newest ${SRK_KEEP} operator recordings"
+  local row others=0 cutoff="$SRK_CUTOFF"
+  [ -n "$cutoff" ] || cutoff="none (fewer than ${SRK_KEEP} service days)"
+  echo "strih-recordings-keep: ${SRK_DIR}, keep the newest ${SRK_KEEP} service days: ${SRK_SERVICE_DAYS} service days, cutoff ${cutoff}"
   for row in ${SRK_PLAN[@]+"${SRK_PLAN[@]}"}; do
     srk_fields "$row"
     if [ "$R_KIND" = IGNORE ]; then
@@ -441,30 +513,100 @@ srk_stop() {   # RC: what stopped the run, the same way for every caller
   return 1
 }
 
+# srk_check NAME RC [WHY] -> one line of the dry run. SRK_DRY_RC gets the worst: 1 (failed or not run)
+# over 3 (held) over 0.
+srk_check() {
+  case "$2" in
+    0) echo "CHECK $1: ok" ;;
+    3) echo "CHECK $1: HELD (${3-})"; [ "$SRK_DRY_RC" != 0 ] || SRK_DRY_RC=3 ;;
+    skip) echo "CHECK $1: NOT RUN (${3-})"; SRK_DRY_RC=1 ;;
+    *) echo "CHECK $1: FAIL (${3-})"; SRK_DRY_RC=1 ;;
+  esac
+}
+
+# The dry run goes through EVERY check, also after one failed and with nothing to delete.
 srk_dry_run() {
-  local rc=0
-  srk_read_keep && srk_find_dir && srk_refresh && srk_print_plan all || return 1
+  local keep=0 clock=0 dir=0 scan=0 plan=0 rc
+  SRK_DRY_RC=0; SRK_RECS=(); SRK_PLAN=()
+  srk_read_keep || keep=1
+  srk_clock || clock=1
+  srk_find_dir || dir=1
+  if [ "$dir" = 0 ]; then srk_scan || scan=1; else scan=1; fi
+  if [ "$keep$clock$dir" != 000 ]; then
+    plan=skip
+  elif [ "$scan" != 0 ]; then
+    plan=1
+  else
+    srk_plan "$SRK_NOW" "$SRK_KEEP" ${SRK_RECS[@]+"${SRK_RECS[@]}"} || plan=1
+  fi
+  [ "$plan" != 0 ] || srk_print_plan all
+  srk_check keep-count "$keep" "see the ERROR line"
+  srk_check clock "$clock" "see the ERROR line"
+  srk_check directory "$dir" "see the ERROR line"
+  srk_check plan "$plan" "$([ "$plan" = skip ] && echo "a check above failed" || echo "see the ERROR line")"
+
+  if [ "$clock" != 0 ]; then
+    srk_check time-window skip "no clock"
+  else
+    rc=0; srk_gate_window || rc=$?
+    # a person reads the dry run in the daytime, so being outside the window is shown and is no failure
+    if [ "$rc" = 3 ]; then echo "CHECK time-window: outside (${SRK_WHY})"; else srk_check time-window "$rc" "$SRK_WHY"; fi
+  fi
+  rc=0; srk_gate_uptime || rc=$?; srk_check uptime "$rc" "$SRK_WHY"
+  if [ "$clock$scan" != 00 ]; then
+    srk_check quiet-hour skip "no clock or no listing"
+  else
+    rc=0; srk_gate_quiet || rc=$?; srk_check quiet-hour "$rc" "$SRK_WHY"
+  fi
+  rc=0; srk_gate_obs || rc=$?; srk_check obs "$rc" "$SRK_WHY"
+  if [ "$dir" != 0 ]; then
+    srk_check obs-record-dir skip "no directory"
+    srk_check open-files skip "no directory"
+    srk_check lock skip "no directory"
+  else
+    rc=0; srk_gate_obs_dir || rc=$?; srk_check obs-record-dir "$rc" "$SRK_WHY"
+    rc=0; srk_gate_open || rc=$?; srk_check open-files "$rc" "$SRK_WHY"
+    rc=0; srk_lock || rc=$?; srk_check lock "$rc" "$SRK_WHY"
+  fi
+
   srk_first_delete
-  if [ -z "$SRK_ROW" ]; then echo "DRY RUN: nothing to delete."; return 0; fi
-  srk_gates || rc=$?
-  if [ "$rc" = 0 ]; then echo "Checks: a real run would start now."; else echo "Checks: a real run would stop: ${SRK_WHY}"; fi
-  echo "DRY RUN: nothing deleted. --execute deletes the DELETE rows above."
+  if [ "$plan" = 0 ] && [ -z "$SRK_ROW" ]; then echo "The plan has nothing to delete."; fi
+  echo "DRY RUN: nothing deleted."
+  return "$SRK_DRY_RC"
+}
+
+# The trap for INT, TERM and HUP. bash runs it between two commands, and after a guard call that is still
+# running. It ends the run right there, so no delete can start after a signal: there is no flag that
+# could be read too early.
+srk_stopped() {
+  trap '' INT TERM HUP
+  if [ -n "$SRK_CURRENT" ]; then
+    if [ -e "${SRK_DIR}/${SRK_CURRENT}" ] || [ -L "${SRK_DIR}/${SRK_CURRENT}" ]; then
+      echo "${SRK_CURRENT} was not deleted" >&2
+    else
+      echo "${SRK_CURRENT} was deleted (its delete had already started)" >&2
+    fi
+  fi
+  echo "HELD: stopped by SIG$1 -- nothing more is deleted in this run" >&2
+  exit 3
 }
 
 srk_execute() {
   local rc row
   local -A planned=()
+  trap 'srk_stopped INT' INT
+  trap 'srk_stopped TERM' TERM
+  trap 'srk_stopped HUP' HUP
   srk_read_keep || return 1
-  rc=0; srk_gate_uptime || rc=$?
+  srk_clock || return 1
+  # Outside the window, or soon after a boot, not even the directory is listed.
+  rc=0
+  if [ "$SRK_ANY_TIME" != 1 ]; then srk_gate_window || rc=$?; fi
+  if [ "$rc" = 0 ]; then srk_gate_uptime || rc=$?; fi
   [ "$rc" = 0 ] || { srk_stop "$rc" || return $?; }
   srk_find_dir || return 1
-  exec 9<"$SRK_DIR" || { srk_err "cannot open ${SRK_DIR} for the lock"; return 1; }
-  rc=0; flock -n -E 75 9 || rc=$?
-  case "$rc" in
-    0) ;;
-    75) SRK_WHY="another run holds the lock on ${SRK_DIR}"; srk_stop 3 || return $? ;;
-    *) srk_err "cannot lock ${SRK_DIR}"; return 1 ;;
-  esac
+  rc=0; srk_lock || rc=$?
+  [ "$rc" = 0 ] || { srk_stop "$rc" || return $?; }
   srk_refresh && srk_print_plan || return 1
   for row in ${SRK_PLAN[@]+"${SRK_PLAN[@]}"}; do
     case "$row" in DELETE\ *) srk_fields "$row"; planned["$R_NAME"]="${R_ID} ${R_SIZE} ${R_MTIME}" ;; esac
@@ -482,7 +624,9 @@ srk_execute() {
     fi
     rc=0; srk_gates || rc=$?
     [ "$rc" = 0 ] || { srk_stop "$rc" || return $?; }
+    SRK_CURRENT="$R_NAME"
     rc=0; srk_delete "$SRK_DIR" "$R_NAME" "$R_ID" "$R_SIZE" "$R_MTIME" || rc=$?
+    SRK_CURRENT=""
     case "$rc" in
       0) ;;
       3) SRK_WHY="'${R_NAME}' is in use"; srk_stop 3 || return $? ;;
@@ -494,44 +638,47 @@ srk_execute() {
     echo "  deleted ${R_SIZE} bytes  ${R_NAME}"
     unset "planned[$R_NAME]"
   done
-  echo "done: the newest ${SRK_KEEP} operator recordings are kept"
+  echo "done: the newest ${SRK_KEEP} service days are kept"
 }
 
 srk_status() {
-  local rec free largest=0 count=0 deletes=0 plan=ok row
+  local free plan=ok deletes=0 row
   srk_read_keep && srk_find_dir || return 1
   free="$(srk_free_bytes "$SRK_DIR")" || { srk_err "the free space of ${SRK_DIR} cannot be read"; return 1; }
   [[ "$free" =~ ^[0123456789]{1,18}$ ]] || { srk_err "the free space of ${SRK_DIR} reads '${free}'"; return 1; }
-  if ! srk_refresh; then
-    plan=refused
-    srk_scan || return 1
-  fi
-  for rec in ${SRK_RECS[@]+"${SRK_RECS[@]}"}; do
-    [[ "$rec" =~ $SRK_REC_RE ]] || { srk_err "unreadable directory entry"; return 1; }
-    if [ "${BASH_REMATCH[1]}" != f ] || [ "${BASH_REMATCH[3]}" -lt "$SRK_FLOOR_BYTES" ]; then continue; fi
-    row="${BASH_REMATCH[3]}"
-    [[ "${BASH_REMATCH[5]}" =~ $SRK_NAME_RE ]] || continue
-    count=$((count + 1))
-    if [ "$row" -gt "$largest" ]; then largest="$row"; fi
-  done
+  srk_refresh || plan=refused
   for row in ${SRK_PLAN[@]+"${SRK_PLAN[@]}"}; do
     case "$row" in DELETE\ *) deletes=$((deletes + 1)) ;; esac
   done
-  printf 'dir=%s\nkeep=%s\nrecordings=%s\nlargest=%s\nplan=%s\ndelete=%s\nfree=%s\n' \
-    "$SRK_DIR" "$SRK_KEEP" "$count" "$largest" "$plan" "$deletes" "$free"
+  printf 'dir=%s\nkeep=%s\nservice_days=%s\nlargest_day=%s\nplan=%s\ndelete=%s\nfree=%s\n' \
+    "$SRK_DIR" "$SRK_KEEP" "$SRK_SERVICE_DAYS" "$SRK_LARGEST_DAY" "$plan" "$deletes" "$free"
+}
+
+srk_usage() {
+  echo "usage: strih-recordings-keep.sh [--execute [--any-time] | --status | --help]   (no argument = dry run)" >&2
+  return 2
 }
 
 srk_main() {
-  local rc=0
-  if [ "$#" -gt 1 ]; then echo "usage: strih-recordings-keep.sh [--execute | --status | --help]" >&2; return 2; fi
-  case "${1-dry-run}" in
-    dry-run) [ "$#" = 0 ] || { echo "unknown argument: $1" >&2; return 2; }; srk_dry_run || rc=$? ;;
-    --execute) srk_execute || rc=$? ;;
-    --status) srk_status || rc=$? ;;
-    -h | --help) awk 'NR <= 4 { next } /^$/ { exit } /^#/ { sub(/^# ?/, ""); print }' "${BASH_SOURCE[0]}" ;;
-    *) echo "unknown argument: $1 (--execute, --status, --help, or none for a dry run)" >&2; return 2 ;;
+  local arg mode="" any=0
+  SRK_ANY_TIME=0
+  for arg in "$@"; do
+    case "$arg" in
+      --execute | --status | --help | -h) [ -z "$mode" ] || { srk_usage || return $?; }; mode="$arg" ;;
+      --any-time) [ "$any" = 0 ] || { srk_usage || return $?; }; any=1 ;;
+      *) srk_usage || return $? ;;
+    esac
+  done
+  if [ "$any" = 1 ]; then
+    [ "$mode" = --execute ] || { srk_usage || return $?; }
+    SRK_ANY_TIME=1
+  fi
+  case "$mode" in
+    --execute) srk_execute || return $? ;;
+    --status) srk_status || return $? ;;
+    --help | -h) awk 'NR <= 4 { next } /^$/ { exit } /^#/ { sub(/^# ?/, ""); print }' "${BASH_SOURCE[0]}" ;;
+    *) srk_dry_run || return $? ;;
   esac
-  return "$rc"
 }
 
 # --- source guard ----------------------------------------------------------------------------------
