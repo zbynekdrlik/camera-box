@@ -1,0 +1,194 @@
+#!/usr/bin/python3 -I
+"""strih_recordings_guard (issue 1565): the reads and the one delete scripts/strih-recordings-keep.sh
+cannot do safely in bash. Run by that script only.
+
+  open-check DIR                          is any regular file directly in DIR open in ANY process?
+  delete DIR NAME DEV:INO SIZE MTIME      unlink DIR/NAME, only if it is exactly that file and unused
+  obs-state                               what the local OBS is doing: idle | recording | streaming
+
+Exit: 0 free / deleted / a state printed, 3 a file is open, 1 not proven (nothing deleted), 2 usage.
+
+HOW "NOBODY HAS IT OPEN" IS PROVEN. This runs as the recordings' owner, not as root, so it cannot read
+another user's /proc/<pid>/fd, and "nothing seen there" would prove nothing. It asks the kernel: a WRITE
+LEASE (fcntl F_SETLEASE, F_WRLCK) is granted on a file only when no other open of it exists, read or
+write, descriptor or mapping, whatever user, container or kernel service made it. It needs no privilege
+on a file we own; a file we do not own cannot be checked, so it stops the run.
+Counting READERS is a kernel build option. So every check first opens the file a second time itself:
+the lease must then be REFUSED. A kernel that grants it counts nothing, and the run stops.
+
+WHILE THE LEASE IS HELD nobody can open the file: an open waits until it is released. `delete` takes
+the lease, reads the identity again, unlinks, and only then lets go. unlink is one atomic call: a kill
+before it leaves the file whole, a kill after it leaves it gone, and the kernel drops the lease.
+"""
+import errno
+import fcntl
+import os
+import signal
+import stat
+import sys
+
+OBS_PORT = 4455           # the no-auth server setup-strih step 7 seeds, as every on-box tool dials it
+REQUEST_TIMEOUT_S = 5
+
+
+class Unproven(Exception):
+    """A check could not prove its answer: stop, delete nothing."""
+
+
+class InUse(Exception):
+    """A process has a file open."""
+
+
+def _open(dirfd, name):
+    # O_NONBLOCK: never wait for another process's lease, or on a fifo that just took the name
+    return os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC, dir_fd=dirfd)
+
+
+def _take_lease(fd):
+    """True = this process holds the write lease on fd; False = another open of the file exists."""
+    signal.signal(signal.SIGIO, signal.SIG_IGN)   # a waiting open signals the holder; the default kills
+    try:
+        fcntl.fcntl(fd, fcntl.F_SETLEASE, fcntl.F_WRLCK)
+        return True
+    except OSError as e:
+        if e.errno in (errno.EAGAIN, errno.EACCES) and os.fstat(fd).st_uid == os.geteuid():
+            return False
+        raise Unproven("no lease can be taken (%s)" % e) from e
+
+
+def _drop_lease(fd):
+    fcntl.fcntl(fd, fcntl.F_SETLEASE, fcntl.F_UNLCK)
+
+
+def _lease_if_unused(dirfd, name):
+    """-> an fd of the regular file NAME with the write lease HELD. InUse when anybody has it open."""
+    fd = second = -1
+    try:
+        fd = _open(dirfd, name)
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
+            raise Unproven("%r is not a regular file any more" % name)
+        second = _open(dirfd, name)
+        st2 = os.fstat(second)
+        if (st.st_dev, st.st_ino) != (st2.st_dev, st2.st_ino):
+            raise Unproven("%r was replaced during the check" % name)
+        if _take_lease(fd):
+            raise Unproven("this kernel does not count the readers of a file, so no check can prove %r unused" % name)
+        os.close(second)
+        second = -1
+        if not _take_lease(fd):
+            raise InUse("%r is open in another process" % name)
+        held, fd = fd, -1
+        return held
+    except BlockingIOError as e:
+        raise InUse("%r is leased by another process" % name) from e
+    except OSError as e:
+        raise Unproven("cannot check %r: %s" % (name, e)) from e
+    finally:
+        for f in (second, fd):
+            if f != -1:
+                os.close(f)
+
+
+def _open_dir(path):
+    try:
+        return os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
+    except OSError as e:
+        raise Unproven("cannot open the directory %r: %s" % (path, e)) from e
+
+
+def open_check(path):
+    """Every regular file directly in PATH, hidden ones included, one at a time. InUse on the first open one."""
+    dirfd = _open_dir(path)
+    try:
+        for name in sorted(os.listdir(dirfd)):
+            if stat.S_ISREG(os.stat(name, dir_fd=dirfd, follow_symlinks=False).st_mode):
+                fd = _lease_if_unused(dirfd, name)
+                _drop_lease(fd)
+                os.close(fd)
+    except OSError as e:
+        raise Unproven("the directory %r changed during the check: %s" % (path, e)) from e
+    finally:
+        os.close(dirfd)
+
+
+def _identity(st):
+    """The record format of the script's listing (find's %D:%i, %s, %T@)."""
+    return ("%d:%d" % (st.st_dev, st.st_ino), "%d" % st.st_size, "%d.%09d0" % divmod(st.st_mtime_ns, 10 ** 9))
+
+
+def delete(path, name, ident, size, mtime):
+    """Unlink PATH/NAME while its lease is held, only if it is still the planned file."""
+    if not name or name in (".", "..") or "/" in name:
+        raise Unproven("%r is not a name in the directory" % name)
+    want = (ident, size, mtime)
+    dirfd = _open_dir(path)
+    try:
+        fd = _lease_if_unused(dirfd, name)
+        try:
+            for st in (os.fstat(fd), os.stat(name, dir_fd=dirfd, follow_symlinks=False)):
+                if not stat.S_ISREG(st.st_mode) or _identity(st) != want:
+                    raise Unproven("%r changed since the plan (planned %s, now %s)" % (name, want, _identity(st)))
+            if fcntl.fcntl(fd, fcntl.F_GETLEASE) != fcntl.F_WRLCK:
+                raise InUse("%r is being opened by another process" % name)
+            os.unlink(name, dir_fd=dirfd)
+        finally:
+            os.close(fd)   # drops the lease
+    except OSError as e:
+        raise Unproven("%r could not be deleted: %s" % (name, e)) from e
+    finally:
+        os.close(dirfd)
+
+
+def _flag(data, key, default=None):
+    v = data.get(key, default) if isinstance(data, dict) else None
+    if not isinstance(v, bool):
+        raise Unproven("OBS answered %s=%r, not true or false" % (key, v))
+    return v
+
+
+def obs_state(port=OBS_PORT):
+    """idle | recording | streaming, from the local OBS. Anything but two clear answers is Unproven."""
+    here = os.path.dirname(os.path.abspath(__file__))
+    if here not in sys.path:
+        sys.path.append(here)   # -I drops the script's own directory; last, so it shadows nothing
+    try:
+        import obs_phase2       # the house obs-websocket client, installed next to this file
+        ws = obs_phase2._conn("127.0.0.1", port=port)
+        try:
+            rec = obs_phase2._rpc(ws, "GetRecordStatus", timeout_s=REQUEST_TIMEOUT_S)
+            stream = obs_phase2._rpc(ws, "GetStreamStatus", timeout_s=REQUEST_TIMEOUT_S)
+        finally:
+            ws.close()
+    except (Exception, SystemExit) as e:   # obs_phase2 exits when websocket-client is missing
+        raise Unproven("the OBS websocket on port %d cannot be read: %s" % (port, e)) from e
+    if _flag(rec, "outputActive") or _flag(rec, "outputPaused", False):
+        return "recording"
+    if _flag(stream, "outputActive") or _flag(stream, "outputReconnecting", False):
+        return "streaming"
+    return "idle"
+
+
+def main(argv):
+    try:
+        if len(argv) == 2 and argv[0] == "open-check":
+            open_check(argv[1])
+            print("free")
+        elif len(argv) == 6 and argv[0] == "delete":
+            delete(*argv[1:])
+        elif argv == ["obs-state"]:
+            print(obs_state())
+        else:
+            print(__doc__, file=sys.stderr)
+            return 2
+    except InUse as e:
+        print("IN USE: %s" % e, file=sys.stderr)
+        return 3
+    except Unproven as e:
+        print("NOT PROVEN: %s" % e, file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
