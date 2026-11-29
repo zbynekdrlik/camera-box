@@ -331,13 +331,19 @@ srk_fields() {
   R_NAME="${rest#* }"
 }
 
-srk_print_plan() {
-  local row
+srk_print_plan() {   # [all]: also the IGNOREd entries, which are only counted otherwise
+  local row ignored=0
   echo "strih-recordings-keep: ${SRK_DIR}, keep the newest ${SRK_KEEP} operator recordings"
   for row in ${SRK_PLAN[@]+"${SRK_PLAN[@]}"}; do
     srk_fields "$row"
-    printf '  %-6s %15s bytes  %s\n' "$R_KIND" "$R_SIZE" "$([ "$R_KIND" = IGNORE ] && printf '%q' "$R_NAME" || printf '%s' "$R_NAME")"
+    if [ "$R_KIND" = IGNORE ]; then
+      ignored=$((ignored + 1))
+      [ "${1-}" = all ] || continue
+      R_NAME="$(printf '%q' "$R_NAME")"
+    fi
+    printf '  %-6s %15s bytes  %s\n' "$R_KIND" "$R_SIZE" "$R_NAME"
   done
+  echo "  ${ignored} other entries are never touched"
 }
 
 # srk_first_delete -> the first DELETE row (the oldest recording) in SRK_ROW, "" when there is none.
@@ -357,7 +363,7 @@ srk_stop() {   # RC: what stopped the run, the same way for every caller
 
 srk_dry_run() {
   local rc=0
-  srk_read_keep && srk_find_dir && srk_refresh && srk_print_plan || return 1
+  srk_read_keep && srk_find_dir && srk_refresh && srk_print_plan all || return 1
   srk_first_delete
   if [ -z "$SRK_ROW" ]; then echo "DRY RUN: nothing to delete."; return 0; fi
   srk_gates || rc=$?
