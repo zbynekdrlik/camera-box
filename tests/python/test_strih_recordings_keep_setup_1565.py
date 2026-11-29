@@ -111,7 +111,7 @@ def rig(tmp_path):
 
 def test_both_strih_boxes_keep_two_with_the_timer_disabled_and_no_stream_box_has_the_rule(rig):
     for box in STRIH + STREAM:
-        r = rig.bash('strih_box_load "$1" >/dev/null; strih_recordings_keep_count; strih_recordings_keep_timer', box)
+        r = rig.bash('strih_box_load "$1" >/dev/null; strih_recordings_keep_count; echo; strih_recordings_keep_timer', box)
         assert r.returncode == 0, (box, r.stderr)
         assert r.stdout.split() == (["2", "disabled"] if box in STRIH else ["none", "none"]), box
 
