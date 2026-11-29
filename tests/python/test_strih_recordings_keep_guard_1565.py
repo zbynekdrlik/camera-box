@@ -8,6 +8,7 @@
     obs-websocket 5 handshake on a local ephemeral port, never a real OBS.
 """
 import errno
+import functools
 import importlib.util
 import json
 import os
@@ -24,6 +25,7 @@ NAME = "2026-11-01 09-58-00.mkv"
 GIB = 1 << 30
 
 
+@functools.lru_cache(maxsize=1)   # one module, so one Unproven class
 def _module():
     spec = importlib.util.spec_from_file_location("strih_recordings_guard_1565", GUARD)
     mod = importlib.util.module_from_spec(spec)
