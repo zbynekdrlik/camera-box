@@ -161,14 +161,14 @@ bkshading_e2e_pause_stop() {
     # the run leaves it running; "0" = nothing paused, the restore stays a no-op. The owner's rule is
     # that this relay always runs, so the run also clears any marker an earlier (cancelled) run left
     # and starts the relay unconditionally (a no-op when it already runs).
-    timeout "$timeout_s" sshpass -p "$pw" ssh -o StrictHostKeyChecking=no -o ConnectTimeout=8 root@"$ip" \
+    timeout -k 2 "$timeout_s" sshpass -p "$pw" ssh -o StrictHostKeyChecking=no -o ConnectTimeout=8 root@"$ip" \
       "rm -f $(bkshading_e2e_pause_marker_path) 2>/dev/null; systemctl start $(bkshading_relay_unit_name) 2>/dev/null" \
       >/dev/null 2>&1 || true
     echo "    bkshading-relay on $label: left running (REST relay v0.2.x, no PTP session -- issue 1452)" >&2
     printf '%s\n' 0
     return 0
   fi
-  out="$(timeout "$timeout_s" sshpass -p "$pw" ssh -o StrictHostKeyChecking=no -o ConnectTimeout=8 root@"$ip" \
+  out="$(timeout -k 2 "$timeout_s" sshpass -p "$pw" ssh -o StrictHostKeyChecking=no -o ConnectTimeout=8 root@"$ip" \
     "$(bkshading_e2e_pause_stop_cmds "$label")" 2>/dev/null)" || true
   bkshading_e2e_pause_parse_state "$label" "$out"
   return 0
@@ -182,7 +182,7 @@ bkshading_e2e_pause_stop() {
 # not-redirected convention.
 bkshading_e2e_pause_restore() {
   local label="$1" ip="$2" pw="$3" was_active="$4" timeout_s="${5:-8}"
-  timeout "$timeout_s" sshpass -p "$pw" ssh -o StrictHostKeyChecking=no -o ConnectTimeout=8 root@"$ip" \
+  timeout -k 2 "$timeout_s" sshpass -p "$pw" ssh -o StrictHostKeyChecking=no -o ConnectTimeout=8 root@"$ip" \
     "$(bkshading_e2e_pause_restore_cmds "$was_active" "$label")" || true
   return 0
 }
