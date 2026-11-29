@@ -14,6 +14,7 @@ import stat
 import subprocess
 import sys
 import time
+from zoneinfo import ZoneInfo
 
 import pytest
 
@@ -24,7 +25,15 @@ from test_strih_recordings_keep_guard_1565 import Holder  # noqa: E402
 REPO = HERE.parents[1]
 SCRIPT = REPO / "scripts" / "strih-recordings-keep.sh"
 GIB = 1 << 30
-NOW = int(datetime.datetime(2026, 11, 30, 5, 30).timestamp())
+BIG = 11 * 10 ** 9          # one recording of this size makes its Sunday / Wednesday a service day
+ZONE = ZoneInfo("Europe/Bratislava")
+
+
+def at(h, m=0, sec=0, day=30, month=11):
+    return int(datetime.datetime(2026, month, day, h, m, sec, tzinfo=ZONE).timestamp())
+
+
+NOW = at(5, 30)
 NAMES = ["2026-11-15 09-58-00.mkv", "2026-11-18 17-58-00.mkv", "2026-11-22 09-58-00.mkv",
          "2026-11-25 17-58-30.mkv", "2026-11-29 09-58-29.mkv"]
 OLD, KEPT = NAMES[:3], NAMES[3:]
@@ -32,22 +41,24 @@ OLD, KEPT = NAMES[:3], NAMES[3:]
 HARNESS = r'''
 set -euo pipefail
 . "$SCRIPT_UNDER_TEST"
+REAL_COUNT="$(declare -f srk_obs_count)"
 SRK_CONF="$T_ROOT/keep.conf"
 srk_now() { printf '%s\n' "$T_NOW"; }
 srk_uptime_s() { printf '7200\n'; }
 srk_home() { printf '%s\n' "$T_ROOT/home"; }
 srk_obs_count() { printf '1\n'; }
 srk_obs_ws() { echo ws >> "$T_ROOT/ws.log"; printf 'idle\n'; }
+srk_obs_dir() { [ "$1" = "$T_ROOT/_REC" ]; }
 eval "$T_HOOK"
 srk_main "$@"
 '''
 
 
 def _epoch(stem):
-    return int(datetime.datetime.strptime(stem, "%Y-%m-%d %H-%M-%S").timestamp())
+    return int(datetime.datetime.strptime(stem, "%Y-%m-%d %H-%M-%S").replace(tzinfo=ZONE).timestamp())
 
 
-def put(d, name, size=GIB, mtime=None):
+def put(d, name, size=BIG, mtime=None):
     p = d / name
     with open(p, "wb") as f:
         f.truncate(size)
@@ -82,7 +93,7 @@ class Box:
         (self.profile / "basic.ini").write_text("[Output]\nMode=Advanced\n[AdvOut]\nRecFilePath=%s\n" % value)
 
     def env(self, hook, now=NOW):
-        return dict(os.environ, SCRIPT_UNDER_TEST=str(SCRIPT), T_ROOT=str(self.root), T_NOW=str(now), T_HOOK=hook)
+        return dict(os.environ, TZ="America/New_York", TZDIR="/nowhere", SCRIPT_UNDER_TEST=str(SCRIPT), T_ROOT=str(self.root), T_NOW=str(now), T_HOOK=hook)
 
     def run(self, *args, hook="", now=NOW):
         return subprocess.run(["bash", "-c", HARNESS, "harness", *args], env=self.env(hook, now),
@@ -92,7 +103,7 @@ class Box:
         """The recordings still there; everything else must always be untouched."""
         got = set(os.listdir(self.rec))
         assert sorted(got - set(NAMES)) == self.other
-        assert (self.root / "2026-10-02 10-00-00.mkv").stat().st_size == GIB
+        assert (self.root / "2026-10-02 10-00-00.mkv").stat().st_size == BIG
         return [n for n in NAMES if n in got]
 
     def ws_reads(self):
@@ -107,6 +118,19 @@ def box(tmp_path):
 
 # --- dry run and execute -----------------------------------------------------------------------------------
 
+CHECKS = ["keep-count", "clock", "directory", "plan", "time-window", "uptime", "quiet-hour", "obs",
+          "obs-record-dir", "open-files", "lock"]
+
+
+def checks(r):
+    rows = re.findall(r"^CHECK ([a-z-]+): (ok|HELD|FAIL|NOT RUN|outside)(?: \((.*)\))?$", r.stdout, re.M)
+    assert [x[0] for x in rows] == CHECKS, r.stdout      # every check, by name, always
+    return {name: state for name, state, _ in rows}
+
+
+ALL_OK = dict.fromkeys(CHECKS, "ok")
+
+
 def test_the_default_is_a_dry_run_that_deletes_nothing(box):
     r = box.run()
     assert r.returncode == 0, r.stderr
@@ -115,15 +139,57 @@ def test_the_default_is_a_dry_run_that_deletes_nothing(box):
         assert re.search(r"^ *DELETE .*%s$" % re.escape(n), r.stdout, re.M), r.stdout
     for n in KEPT:
         assert re.search(r"^ *KEEP .*%s$" % re.escape(n), r.stdout, re.M), r.stdout
+    assert "5 service days" in r.stdout and "cutoff 2026-11-25" in r.stdout
     assert "DRY RUN" in r.stdout and "nothing deleted" in r.stdout
-    assert "a real run would start now" in r.stdout
+    assert checks(r) == ALL_OK
 
 
-def test_a_dry_run_names_what_would_stop_a_real_run(box):
-    r = box.run(hook="srk_obs_ws() { echo recording; }")
-    assert r.returncode == 0, r.stderr
-    assert "a real run would stop: OBS is recording" in r.stdout
-    assert box.left() == NAMES
+def test_a_dry_run_runs_every_check_even_with_nothing_to_delete(tmp_path):
+    box = Box(tmp_path, names=KEPT)
+    r = box.run()
+    assert r.returncode == 0 and checks(r) == ALL_OK and box.ws_reads() == 1
+    assert "nothing to delete" in r.stdout
+    with Holder("read", box.rec / KEPT[0]):
+        r = box.run()
+    assert r.returncode == 3 and checks(r) == dict(ALL_OK, **{"open-files": "HELD"}), r.stdout
+
+
+DRY = {
+    "keep-count": ('SRK_CONF="$T_ROOT/none"', {"keep-count": "FAIL", "plan": "NOT RUN"}, 1),
+    "clock": ("srk_now() { return 1; }", {"clock": "FAIL", "plan": "NOT RUN", "time-window": "NOT RUN", "quiet-hour": "NOT RUN"}, 1),
+    "directory": ("srk_fs_type() { echo nfs; }", {"directory": "FAIL", "plan": "NOT RUN", "quiet-hour": "NOT RUN",
+                                                  "obs-record-dir": "NOT RUN", "open-files": "NOT RUN", "lock": "NOT RUN"}, 1),
+    "listing": ("find() { return 1; }", {"plan": "FAIL", "quiet-hour": "NOT RUN"}, 1),
+    "plan": ('truncate -s 11GB "$T_ROOT/_REC/2026-11-29 09-58-29.mp4"; touch -d "@$((T_NOW - 70000))" "$T_ROOT/_REC/2026-11-29 09-58-29.mp4"',
+             {"plan": "FAIL"}, 1),
+    "time-window": ('SRK_ZONEFILE=/nowhere', {"plan": "FAIL", "time-window": "FAIL"}, 1),
+    "uptime": ("srk_uptime_s() { echo 5; }", {"uptime": "HELD"}, 3),
+    "quiet-hour": ('touch -d "@$((T_NOW - 5))" "$T_ROOT/_REC/.hidden"', {"quiet-hour": "HELD"}, 3),
+    "obs": ("srk_obs_ws() { return 1; }", {"obs": "FAIL"}, 1),
+    "obs-held": ("srk_obs_ws() { echo replay-buffer; }", {"obs": "HELD"}, 3),
+    "obs-record-dir": ("srk_obs_dir() { return 1; }", {"obs-record-dir": "FAIL"}, 1),
+    "open-files": ('chmod 0 "$T_ROOT/_REC/.hidden"', {"open-files": "FAIL"}, 1),
+    "lock": ("flock() { return 1; }", {"lock": "FAIL"}, 1),
+    "lock-held": ("flock() { return 75; }", {"lock": "HELD"}, 3),
+    "one-fails-one-is-held": ("srk_uptime_s() { echo 5; }; srk_obs_ws() { return 1; }", {"uptime": "HELD", "obs": "FAIL"}, 1),
+}
+
+
+@pytest.mark.parametrize("names", [NAMES, KEPT])
+@pytest.mark.parametrize("name", sorted(DRY))
+def test_a_dry_run_names_the_failed_check_runs_the_others_and_fails(tmp_path, name, names):
+    hook, want, rc = DRY[name]
+    box = Box(tmp_path, names=names)
+    r = box.run(hook=hook)
+    assert checks(r) == dict(ALL_OK, **want), (r.stdout, r.stderr)
+    assert r.returncode == rc
+    assert set(os.listdir(box.rec)) >= set(names)
+
+
+@pytest.mark.parametrize("now,state", [(at(4, 59, 59), "outside"), (at(12), "outside"), (at(5), "ok"), (at(7), "outside")])
+def test_a_dry_run_reports_the_window_but_a_run_at_noon_is_no_failure(box, now, state):
+    r = box.run(now=now)
+    assert r.returncode == 0 and checks(r) == dict(ALL_OK, **{"time-window": state}), (r.stdout, r.stderr)
 
 
 def test_execute_deletes_exactly_the_planned_files_oldest_first(box):
@@ -140,7 +206,7 @@ def test_execute_deletes_exactly_the_planned_files_oldest_first(box):
 def test_a_second_execute_has_nothing_to_do_and_asks_obs_nothing(box):
     assert box.run("--execute").returncode == 0
     before = box.ws_reads()
-    r = box.run("--execute", hook="srk_obs_count() { return 1; }")
+    r = box.run("--execute", hook="srk_obs_count() { echo no >> \"$T_ROOT/ws.log\"; return 1; }")
     assert r.returncode == 0 and "nothing to delete" in r.stdout, (r.stdout, r.stderr)
     assert box.left() == KEPT and box.ws_reads() == before
 
@@ -164,7 +230,10 @@ def test_a_missing_or_odd_keep_count_deletes_nothing(box, text):
     assert box.left() == NAMES
 
 
-@pytest.mark.parametrize("args", [("--delete",), ("--execute", "--execute"), ("--execute", "--status"), ("--keep", "2"), ("",)])
+@pytest.mark.parametrize("args", [
+    ("--delete",), ("--execute", "--execute"), ("--execute", "--status"), ("--keep", "2"), ("",), ("dry-run",),
+    ("--any-time",), ("--any-time", "--status"), ("--execute", "--any-time", "--any-time"), ("--any-time", "--help"),
+    ("--execute", "--any-time=1"), ("--execute", "--any"), ("--execute --any-time",)])
 def test_an_unknown_or_combined_argument_is_usage(box, args):
     r = box.run(*args)
     assert r.returncode == 2, (r.stdout, r.stderr)
@@ -176,6 +245,19 @@ def test_an_unknown_or_combined_argument_is_usage(box, args):
 STOPS = {
     "recording": ("srk_obs_ws() { echo recording; }", 3, "OBS is recording"),
     "streaming": ("srk_obs_ws() { echo streaming; }", 3, "OBS is streaming"),
+    "replay-buffer": ("srk_obs_ws() { echo replay-buffer; }", 3, "OBS is replay-buffer"),
+    "record-dir-differs": ("srk_obs_dir() { return 1; }", 1, "record"),
+    "lock-error": ("flock() { return 1; }", 1, "cannot lock"),
+    "lock-no-tool": ("flock() { return 127; }", 1, "cannot lock"),
+    "pgrep-usage-error": ("eval \"$REAL_COUNT\"; pgrep() { echo 1; return 2; }", 1, "OBS processes"),
+    "pgrep-fatal-error": ("eval \"$REAL_COUNT\"; pgrep() { echo 1; return 3; }", 1, "OBS processes"),
+    "pgrep-missing": ("eval \"$REAL_COUNT\"; pgrep() { echo 1; return 127; }", 1, "OBS processes"),
+    "pgrep-none": ("eval \"$REAL_COUNT\"; pgrep() { echo 0; return 1; }", 3, "OBS is not running"),
+    "zone-missing": ("SRK_ZONEFILE=/nowhere", 1, "time"),
+    "zone-is-utc": ("SRK_ZONEFILE=/usr/share/zoneinfo/UTC", 1, "time"),
+    "zone-date-failed": ("date() { return 1; }; srk_now() { echo \"$T_NOW\"; }", 1, "time"),
+    "zone-other-epoch": ("date() { echo '5 +0100 1 2026-11-30 05-30-00'; }; srk_now() { echo \"$T_NOW\"; }", 1, "time"),
+    "clock-odd": ("srk_now() { echo soon; }", 1, "clock"),
     "ws-unreadable": ("srk_obs_ws() { return 1; }", 1, "cannot be read"),
     "ws-empty": ("srk_obs_ws() { :; }", 1, "cannot be read"),
     "ws-odd": ("srk_obs_ws() { echo 'idle?'; }", 1, "cannot be read"),
@@ -207,6 +289,128 @@ def test_each_stop_condition_alone_deletes_nothing(box, name):
     assert why in r.stderr, r.stderr
 
 
+@pytest.mark.parametrize("name", sorted(STOPS))
+def test_any_time_skips_none_of_them(box, name):
+    """At noon, where --any-time is what lets the run start: every other condition still stops it."""
+    hook, rc, why = STOPS[name]
+    r = box.run("--execute", "--any-time", hook=hook, now=at(12))
+    assert box.left() == NAMES, name
+    assert r.returncode == rc and why in r.stderr, (r.returncode, r.stderr)
+
+
+# --- the time window -----------------------------------------------------------------------------------------
+
+WINDOW = [(at(4, 59, 59), False), (at(5), True), (at(5, 30), True), (at(6, 49, 59), True), (at(6, 50), False),
+          (at(6, 59, 59), False), (at(7), False), (at(12), False), (at(0), False), (at(23, 59, 59, day=29), False)]
+
+
+@pytest.mark.parametrize("now,inside", WINDOW)
+def test_a_run_deletes_only_from_five_to_seven_with_time_left_for_the_guard(box, now, inside):
+    r = box.run("--execute", now=now)
+    assert (r.returncode, box.left()) == ((0, KEPT) if inside else (3, NAMES)), r.stderr
+    assert inside or "05:00" in r.stderr
+
+
+def test_the_margin_covers_every_guard_call_of_one_turn_and_the_services_time_limit():
+    text = SCRIPT.read_text()
+    v = {k: int(re.search(r"^%s=(\d+)" % k, text, re.M).group(1))
+         for k in ("SRK_WINDOW_MARGIN_S", "SRK_GUARD_TIMEOUT_S", "SRK_GUARD_KILL_S")}
+    calls = len(re.findall(r"\{ srk_guard [a-z]", text))
+    assert calls == 4                              # obs-state, obs-record-dir, open-check, delete
+    assert v["SRK_WINDOW_MARGIN_S"] >= 2 * calls * (v["SRK_GUARD_TIMEOUT_S"] + v["SRK_GUARD_KILL_S"])
+    unit = (REPO / "systemd" / "strih-recordings-keep.service.in").read_text()
+    assert "TimeoutStartSec=%d\n" % v["SRK_WINDOW_MARGIN_S"] in unit
+
+
+@pytest.mark.parametrize("month,day", [(3, 29), (10, 25), (7, 5)])
+def test_the_window_is_local_time_in_summer_winter_and_on_both_dst_days(tmp_path, month, day):
+    """The five names are in the past only for the autumn dates, so the run starts with no recordings."""
+    box = Box(tmp_path, names=[])
+    for n in os.listdir(box.rec):
+        q = box.rec / n
+        if q.is_file() and not q.is_symlink():
+            q.unlink()
+    for (h, m, sec), rc in (((4, 59, 59), 3), ((5, 0, 0), 0), ((6, 49, 59), 0), ((6, 50, 0), 3)):
+        r = box.run("--execute", now=at(h, m, sec, day, month))
+        assert r.returncode == rc, (h, m, sec, r.stdout, r.stderr)
+
+
+def test_the_window_is_checked_again_before_every_delete(box):
+    """The clock passes 06:50 after the first delete."""
+    hook = r'''
+eval "$(declare -f srk_delete | sed '1s/srk_delete/real_delete/')"
+srk_delete() { real_delete "$@" || return $?; : > "$T_ROOT/late"; }
+srk_now() { if [ -e "$T_ROOT/late" ]; then echo $((T_NOW + 1)); else echo "$T_NOW"; fi; }
+'''
+    r = box.run("--execute", hook=hook, now=at(6, 49, 59))
+    assert r.returncode == 3 and "05:00" in r.stderr, r.stderr
+    assert box.left() == NAMES[1:]
+
+
+@pytest.mark.parametrize("args", [("--execute", "--any-time"), ("--any-time", "--execute")])
+def test_any_time_skips_the_window_and_only_with_execute(box, args):
+    assert box.run("--execute", now=at(12)).returncode == 3
+    assert box.left() == NAMES
+    assert box.run(*args, now=at(12)).returncode == 0
+    assert box.left() == KEPT
+
+
+def test_any_time_is_no_environment_variable_and_is_in_no_unit_and_no_install(box):
+    for var in ("SRK_ANY_TIME", "ANY_TIME", "any_time", "any"):
+        r = subprocess.run(["bash", "-c", HARNESS, "harness", "--execute"], env=dict(box.env("", at(12)), **{var: "1"}),
+                           capture_output=True, text=True, timeout=120)
+        assert r.returncode == 3 and box.left() == NAMES, var
+    users = [f for d in ("systemd", "scripts/lib", "scripts") for f in (REPO / d).iterdir()
+             if f.is_file() and f != SCRIPT and b"any-time" in f.read_bytes()]
+    assert users == []
+    assert "any-time" not in (REPO / "scripts" / "strih-boxes" / "strih-pp.env").read_text()
+
+
+# --- signals -------------------------------------------------------------------------------------------------
+
+SLOW_GUARD = r'''
+import os, subprocess, sys, time
+root, real = os.environ.get("T_ROOT") or os.path.dirname(os.path.abspath(__file__)), %r
+if sys.argv[1] == %r:
+    with open(root + "/in-guard", "a") as f:
+        f.write("x")
+    end = time.time() + 30
+    while not os.path.exists(root + "/go") and time.time() < end:
+        time.sleep(0.02)
+sys.exit(subprocess.run(["/usr/bin/python3", "-I", "-B", real] + sys.argv[1:]).returncode)
+'''
+
+
+@pytest.mark.parametrize("group", [False, True])
+@pytest.mark.parametrize("sig", [signal.SIGINT, signal.SIGTERM, signal.SIGHUP])
+@pytest.mark.parametrize("call", ["open-check", "delete"])
+def test_a_signal_during_a_guard_call_stops_before_the_next_delete(box, sig, group, call):
+    """A real signal while the real `timeout` waits for the guard: to bash alone (systemd, kill) or to its
+    whole process group (Ctrl-C in a terminal). `timeout` puts the guard into a group of its own, so the
+    guard always finishes: a delete that has started is completed, and nothing more is deleted."""
+    slow = box.root / "slow_guard.py"
+    slow.write_text(SLOW_GUARD % (str(SCRIPT.parent / "strih_recordings_guard.py"), call))
+    p = subprocess.Popen(["bash", "-c", HARNESS, "harness", "--execute"], env=box.env('SRK_GUARD="$T_ROOT/slow_guard.py"'),
+                         start_new_session=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    end = time.time() + 30
+    while not (box.root / "in-guard").exists() and p.poll() is None and time.time() < end:
+        time.sleep(0.02)
+    assert p.poll() is None, p.communicate()
+    (os.killpg if group else os.kill)(p.pid, sig)
+    time.sleep(0.3)
+    assert p.poll() is None, "bash left the guard running alone"
+    (box.root / "go").write_text("")
+    out, err = p.communicate(timeout=60)
+    assert p.returncode == 3 and "stopped by SIG%s" % sig.name[3:] in err, (p.returncode, out, err)
+    assert box.left() == (NAMES[1:] if call == "delete" else NAMES)
+    assert (box.root / "in-guard").read_text() == "x"
+    if call == "delete":
+        assert "%s was deleted" % NAMES[0] in err
+    (box.root / "go").unlink()
+    assert box.run("--execute").returncode == 0       # the lock is free again
+    assert box.left() == KEPT
+
+
 def test_exactly_one_hour_of_uptime_is_enough(box):
     assert box.run("--execute", hook="srk_uptime_s() { echo 3600; }").returncode == 0
     assert box.left() == KEPT
@@ -215,7 +419,7 @@ def test_exactly_one_hour_of_uptime_is_enough(box):
 @pytest.mark.parametrize("name", [".hidden", "strih700105.mkv", "2026-11-01 03-00-00.mkv", KEPT[-1]])
 def test_any_file_changed_within_the_hour_stops_the_run(box, name):
     p = box.rec / name
-    now = NOW if name != KEPT[-1] else _epoch(KEPT[-1][:19]) + 7200
+    now = NOW
     os.utime(p, (now - 3599,) * 2)
     r = box.run("--execute", now=now)
     assert r.returncode == 3 and "changed" in r.stderr, (r.stdout, r.stderr)
@@ -349,7 +553,7 @@ srk_delete() { real_delete "$@" || return $?; : > "$T_ROOT/_REC/new.mkv"; touch 
 
 
 @pytest.mark.parametrize("change", [
-    'mv "$f" "$T_ROOT/moved"; truncate -s 1G "$f"; touch -r "$T_ROOT/moved" "$f"',    # replaced, same size + mtime
+    'mv "$f" "$T_ROOT/moved"; truncate -r "$T_ROOT/moved" "$f"; touch -r "$T_ROOT/moved" "$f"',    # replaced, same size + mtime
     'touch -r "$f" "$T_ROOT/ref"; truncate -s +1 "$f"; touch -r "$T_ROOT/ref" "$f"',  # grown, same mtime
     'touch -d "$(stat -c %y "$f") + 1 second" "$f"',                                  # touched
 ])
@@ -369,7 +573,7 @@ def test_a_file_replaced_before_its_own_turn_is_never_deleted(box):
     f = '"$T_ROOT/_REC/%s"' % OLD[1]
     hook = r'''
 eval "$(declare -f srk_delete | sed '1s/srk_delete/real_delete/')"
-srk_delete() { real_delete "$@" || return $?; mv %s "$T_ROOT/moved"; truncate -s 1G %s; touch -r "$T_ROOT/moved" %s; }
+srk_delete() { real_delete "$@" || return $?; mv %s "$T_ROOT/moved"; truncate -r "$T_ROOT/moved" %s; touch -r "$T_ROOT/moved" %s; }
 ''' % (f, f, f)
     r = box.run("--execute", hook=hook)
     assert r.returncode == 1 and "not the planned file" in r.stderr, (r.stdout, r.stderr)
@@ -393,7 +597,7 @@ srk_delete() { mv "$T_ROOT/_REC/%s" "$T_ROOT/moved"; ln -s "$T_ROOT/moved" "$T_R
 ''' % (OLD[0], OLD[0])
     r = box.run("--execute", hook=hook)
     assert r.returncode == 1, (r.stdout, r.stderr)
-    assert box.left() == NAMES and (box.root / "moved").stat().st_size == GIB
+    assert box.left() == NAMES and (box.root / "moved").stat().st_size == BIG
 
 
 def test_a_delete_that_reports_success_but_left_the_file_is_an_error(box):
@@ -412,7 +616,7 @@ def test_a_killed_run_leaves_whole_files_and_no_lock(box):
     os.killpg(p.pid, signal.SIGKILL)
     assert p.wait() == -signal.SIGKILL
     assert box.left() == NAMES[1:]
-    assert all((box.rec / n).stat().st_size == GIB for n in NAMES[1:])
+    assert all((box.rec / n).stat().st_size == BIG for n in NAMES[1:])
     (box.root / "ws.log").unlink()
     assert box.run("--execute").returncode == 0
     assert box.left() == KEPT
@@ -425,14 +629,18 @@ def _status(r):
     return dict(line.split("=", 1) for line in r.stdout.splitlines())
 
 
-def test_status_reports_the_directory_the_largest_recording_and_the_free_space(box):
-    put(box.rec, OLD[0], size=7 * GIB)
-    put(box.rec, "bigger-but-foreign.mkv", size=9 * GIB, mtime=NOW - 90000)
-    box.other = sorted(box.other + ["bigger-but-foreign.mkv"])
+def test_status_reports_the_largest_service_day_with_all_its_parts_and_the_free_space(box):
+    put(box.rec, "bigger-but-foreign.mkv", size=90 * GIB, mtime=NOW - 90000)
+    put(box.rec, "2026-11-24 10-00-00.mkv", size=90 * GIB)          # a Tuesday is no service day
+    # the parts of 25.11.: one before the window, one in it, one below 1 GiB
+    put(box.rec, "2026-11-25 14-00-00.mkv", size=5 * GIB)
+    put(box.rec, "2026-11-25 20-00-00.mkv", size=7 * GIB)
+    put(box.rec, "2026-11-25 21-30-00.mkv", size=GIB - 1)
+    box.other = sorted(set(os.listdir(box.rec)) - set(NAMES))
     s = _status(box.run("--status"))
     assert s["dir"] == str(box.rec)
-    assert s["recordings"] == "5" and s["largest"] == str(7 * GIB)
-    assert s["plan"] == "ok" and s["delete"] == "3" and s["keep"] == "2"
+    assert s["service_days"] == "5" and s["largest_day"] == str(BIG + 12 * GIB)
+    assert s["plan"] == "ok" and s["delete"] == "4" and s["keep"] == "2"
     st = os.statvfs(box.rec)
     assert abs(int(s["free"]) - st.f_bavail * st.f_frsize) < 2 << 30
     assert box.left() == NAMES and box.ws_reads() == 0
@@ -442,15 +650,15 @@ def test_status_with_no_recording_and_with_a_plan_that_refuses(box):
     for n in NAMES:
         (box.rec / n).unlink()
     s = _status(box.run("--status"))
-    assert (s["recordings"], s["largest"], s["plan"]) == ("0", "0", "ok")
+    assert (s["service_days"], s["largest_day"], s["plan"], s["delete"]) == ("0", "0", "ok", "0")
     put(box.rec, KEPT[0])
     put(box.rec, KEPT[0][:-3] + "mp4")
     s = _status(box.run("--status"))
-    assert s["plan"] == "refused" and s["recordings"] == "2" and s["largest"] == str(GIB)
+    assert s["plan"] == "refused" and s["service_days"] == "0" and s["delete"] == "0"
 
 
 @pytest.mark.parametrize("hook", ["srk_free_bytes() { return 1; }", "srk_free_bytes() { echo lots; }",
-                                  "srk_home() { return 1; }", "find() { return 1; }"])
+                                  "srk_home() { return 1; }"])
 def test_status_fails_when_anything_is_unreadable(box, hook):
     r = box.run("--status", hook=hook)
     assert r.returncode == 1, r.stdout
@@ -468,7 +676,8 @@ def test_the_script_reads_no_environment_and_ignores_injected_functions(tmp_path
     read = set(re.findall(r"\$\{?#?([A-Z][A-Z0-9_]*)", code))
     assert read - assigned <= {"BASH_SOURCE", "BASH_REMATCH"}, read - assigned
     assert not re.findall(r"\$\{[A-Z][A-Z0-9_]*:?[-=+?]", code)   # no "from the environment, else a default"
-    assert "-I" in re.search(r"^srk_guard\(\).*", text, re.M).group(0)
+    guard = re.search(r"^srk_guard\(\) \{.*?^\}", text, re.M | re.S).group(0)
+    assert "env -i " in guard and "/usr/bin/python3 -I -B" in guard     # no proxy variable reaches the OBS client
     mark = tmp_path / "ran"
     (tmp_path / "env.sh").write_text("touch %s\n" % mark)
     for tool in ("date", "find", "python3", "stat", "flock"):
@@ -478,7 +687,7 @@ def test_the_script_reads_no_environment_and_ignores_injected_functions(tmp_path
     r = subprocess.run([str(SCRIPT), "--execute"], capture_output=True, text=True, timeout=60, env={
         "PATH": "%s:/usr/bin:/bin" % tmp_path, "HOME": str(tmp_path), "BASH_ENV": str(tmp_path / "env.sh"),
         "BASH_FUNC_srk_main%%": "() { touch %s; }" % mark, "BASH_FUNC_date%%": "() { touch %s; }" % mark,
-        "SRK_CONF": str(tmp_path / "keep.conf"), "SRK_QUIET_S": "0"})
+        "SRK_CONF": str(tmp_path / "keep.conf"), "SRK_QUIET_S": "0", "SRK_ANY_TIME": "1"})
     assert not mark.exists()
     assert r.returncode == 1 and "/etc/camera-box/strih-recordings-keep.conf" in r.stderr, (r.returncode, r.stderr)
 
@@ -496,8 +705,17 @@ def test_the_real_probes_read_this_machine():
     assert fs and int(free) > 0 and obs.isdigit()
 
 
-def test_help_names_the_three_modes(box):
+def test_the_guard_gets_no_environment(box):
+    (box.root / "env_guard.py").write_text("import os; print(sorted(os.environ))\n")
+    r = subprocess.run(["bash", "-c", 'set -euo pipefail; . "$1"; SRK_GUARD="$2"; srk_guard', "t", str(SCRIPT),
+                        str(box.root / "env_guard.py")], capture_output=True, text=True, timeout=60,
+                       env=dict(os.environ, http_proxy="http://127.0.0.1:1", no_proxy="x", PYTHONPATH="/x", OBS_OP_TIMEOUT_S="0"))
+    assert r.returncode == 0, r.stderr
+    assert set(eval(r.stdout)) <= {"LC_ALL", "PATH", "LC_CTYPE"}, r.stdout
+
+
+def test_help_names_the_modes(box):
     r = box.run("--help")
     assert r.returncode == 0
-    for word in ("--execute", "--status", "dry run"):
+    for word in ("--execute", "--status", "--any-time", "dry run", "service day"):
         assert word in r.stdout
