@@ -692,7 +692,7 @@ def test_the_rule_is_named_constants_in_one_place():
     # 070000 is also the end of the delete window, its own constant
     assert "SRK_CHAIN_MIN_S=4500 " in code and "SRK_CHAIN_GAP_S=120 " in code and "SRK_CHAIN_OVERLAP_S=30\n" in code
     for literal, n in (("070000", 2), ("140000", 1), ("150000", 1), ("210000", 1), ("10000000000", 1), ("4500", 1)):
-        assert code.count(literal) == n, literal
+        assert len(re.findall(r"(?<!\d)%s(?!\d)" % literal, code)) == n, literal      # whole numbers only
 
 
 # --- shared with the E2E executor: copies that cannot drift (that script runs as `bash -s` on the box) ----
