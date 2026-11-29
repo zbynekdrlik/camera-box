@@ -499,6 +499,37 @@ def test_a_trailing_slash_is_the_same_directory(box):
     assert box.left() == KEPT
 
 
+def test_the_listing_does_not_trust_bashs_wait(box):
+    """bash's `wait "$!"` returned -1 for 3 of 107600 fresh shells although find had exited 0 (dev1, loaded)."""
+    r = box.run("--execute", hook="wait() { return 255; }")
+    assert r.returncode == 0, r.stderr
+    assert box.left() == KEPT
+
+
+@pytest.mark.parametrize("find", [
+    'command find "$@"; return 1',                                        # complete, but failed
+    'command find "$@" | head -c -1; return 0',                           # the last record is cut off
+    'command find "$@" | head -c 60; return 0',
+    'kill -KILL "$BASHPID"',                                              # nothing at all, not even a status
+    'command find "$@"; kill -KILL "$BASHPID"',                           # every record, but no status
+    'command find "$@"; printf "rc=0\\0"; kill -KILL "$BASHPID"; ',
+])
+def test_a_failed_or_cut_off_listing_is_refused(box, find):
+    if "printf" in find:      # a file named like the status record can't stand in for it
+        find = find.replace('printf "rc=0\\0"', 'printf "f 1:1 5 5.0000000000 rc=0\\0"')
+    r = box.run("--execute", hook="find() { %s; }" % find.rstrip("; "))
+    assert r.returncode == 1 and "list" in r.stderr, (r.returncode, r.stderr)
+    assert box.left() == NAMES
+
+
+def test_a_file_named_like_the_listing_status_is_just_a_file(box):
+    put(box.rec, "rc=0", size=3, mtime=NOW - 90000)
+    put(box.rec, "rc=1", size=3, mtime=NOW - 90000)
+    box.other = sorted(box.other + ["rc=0", "rc=1"])
+    assert box.run("--execute").returncode == 0
+    assert box.left() == KEPT
+
+
 def test_an_unreadable_directory_is_refused(box):
     box.rec.chmod(0o300)
     try:
