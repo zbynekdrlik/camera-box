@@ -33,12 +33,19 @@ set -euo pipefail
 # functions, PATH is pinned below, and the python helper runs with -I.
 
 export LC_ALL=C PATH=/usr/sbin:/usr/bin:/sbin:/bin
-unset TZ   # a recording is named in the box's own local time
 
 SRK_CONF=/etc/camera-box/strih-recordings-keep.conf
 SRK_GUARD="$(dirname "${BASH_SOURCE[0]}")/strih_recordings_guard.py"
 # = RR_PRODUCTION_SIZE_FLOOR_BYTES of strih-recordings-retention.sh (1 GiB, issue 1276; a test pins them equal).
 SRK_FLOOR_BYTES=1073741824
+# THE RULE (ROZHODNUTE 29.11.2026). A service window is <weekday, 1 = Monday> [<from> <to>) as HHMMSS of
+# the START time in the name: Sunday 07-14 h, Wednesday 15-21 h. A date is a SERVICE DAY when the
+# recordings that started in that day's window total at least SRK_SERVICE_DAY_BYTES (10 GB, decimal).
+SRK_SERVICE_WINDOWS=("7 070000 140000" "3 150000 210000")
+SRK_SERVICE_DAY_BYTES=10000000000
+# The rig's one zone (RIG_TIMEZONE of scripts/lib/rig-timezone.sh, a test pins them equal): OBS names the
+# recordings in it. Used by its file path, so neither TZ nor TZDIR of the caller can move it.
+SRK_ZONEFILE=/usr/share/zoneinfo/Europe/Bratislava
 SRK_QUIET_S=3600            # nothing in the directory may have changed for this long
 SRK_MIN_UPTIME_S=3600       # never soon after a boot (the timer catches up a missed night at boot)
 SRK_MTIME_EARLY_S=60        # a recording's mtime may be this much before its start (a small clock step)
@@ -46,31 +53,67 @@ SRK_MTIME_LATE_S=86400      # ... and at most this much after it
 # Digit sets are spelled out: a bracket range follows the locale.
 SRK_NAME_RE='^([0123456789]{4}-[0123456789]{2}-[0123456789]{2}) ([0123456789]{2})-([0123456789]{2})-([0123456789]{2})\.(mkv|mp4|mov)$'
 # One listing record: <type> <dev>:<inode> <size> <mtime, 10 decimals> <name, any byte but NUL>.
-SRK_REC_RE='^([bcdflpsDU?]) ([0123456789]{1,20}:[0123456789]{1,20}) ([0123456789]{1,18}) ([0123456789]{1,12}\.[0123456789]{10}) (.+)$'
+SRK_REC_RE='^([bcdflpsDU?]) ([0123456789]{1,20}:[0123456789]{1,20}) ([0123456789]{1,15}) ([0123456789]{1,12}\.[0123456789]{10}) (.+)$'
 
 srk_err() { echo "ERROR: $*" >&2; }
 
 # srk_keep_ok N -> 0 iff N is a decimal 2..99 with no leading zero.
 srk_keep_ok() { [[ "${1-}" =~ ^([23456789]|[123456789][0123456789])$ ]]; }
 
-# srk_name_epoch DATE HH MM SS -> that LOCAL time as an epoch, or rc 1 when it is not a real calendar
-# time (the conversion is read back, so nothing is ever normalised silently).
-srk_name_epoch() {
+# srk_date ARGS... -> `date ARGS...` in the rig's zone, as "<epoch> <utc offset> <weekday> <Y-m-d> <H-M-S>".
+# rc 1 on a missing zone file (date would silently print UTC), a failed date, or an offset that isn't
+# Bratislava's +0100 / +0200. The ONE place that turns an epoch into local time, or back.
+srk_date() {
   local out
-  out="$(date -d "$1 $2:$3:$4" '+%s %Y-%m-%d %H-%M-%S' 2>/dev/null)" || return 1
-  [ "${out#* }" = "$1 $2-$3-$4" ] || return 1
-  [[ "${out%% *}" =~ ^[0123456789]{1,12}$ ]] || return 1
-  printf '%s\n' "${out%% *}"
+  if [ -z "$SRK_ZONEFILE" ] || [ ! -f "$SRK_ZONEFILE" ] || [ ! -r "$SRK_ZONEFILE" ]; then
+    srk_err "the time zone file '${SRK_ZONEFILE}' cannot be read"; return 1
+  fi
+  out="$(TZ=":${SRK_ZONEFILE}" date "$@" '+%s %z %u %Y-%m-%d %H-%M-%S' 2>/dev/null)" || return 1
+  if ! [[ "$out" =~ ^[0123456789]{1,12}\ [+-][0123456789]{4}\ [1234567]\ [0123456789]{4}(-[0123456789]{2}){2}\ [0123456789]{2}(-[0123456789]{2}){2}$ ]]; then
+    return 1
+  fi
+  case "$out" in
+    *\ +0100\ * | *\ +0200\ *) ;;
+    *) srk_err "the time zone gives a wrong offset: ${out}"; return 1 ;;
+  esac
+  printf '%s\n' "$out"
+}
+
+# srk_name_time DATE HH MM SS -> "<epoch> <weekday>" of that local time, or rc 1 when it isn't a real
+# calendar time (the conversion is read back, so nothing is ever normalised silently). In the repeated
+# hour of the autumn change date takes the SECOND pass; the skipped hour of the spring change is refused.
+srk_name_time() {
+  local out epoch weekday rest
+  out="$(srk_date -d "$1 $2:$3:$4")" || return 1
+  epoch="${out%% *}"; rest="${out#* }"; rest="${rest#* }"; weekday="${rest%% *}"
+  [ "${rest#* }" = "$1 $2-$3-$4" ] || return 1
+  printf '%s %s\n' "$epoch" "$weekday"
+}
+
+# srk_in_service_window WEEKDAY HHMMSS -> 0 iff that start time is in a service window.
+srk_in_service_window() {
+  local window day from to
+  for window in "${SRK_SERVICE_WINDOWS[@]}"; do
+    day="${window%% *}"; from="${window#* }"; to="${from#* }"; from="${from%% *}"
+    if [ "$1" = "$day" ] && [ "$((10#$2))" -ge "$((10#$from))" ] && [ "$((10#$2))" -lt "$((10#$to))" ]; then return 0; fi
+  done
+  return 1
 }
 
 # srk_plan NOW KEEP RECORD... -> the decision, as rows in SRK_PLAN: `KEEP|DELETE|IGNORE <dev:inode> <size>
 # <mtime> <name>` (the IGNOREs in listing order, then the KEEPs newest first, then the DELETEs oldest
-# first). Pure: no file, no clock. rc 1 and NO rows on anything odd. It is called as `srk_plan ... || ...`,
-# where bash ignores `set -e`: every command that can fail is checked here (recordings-retention.md).
+# first). Also SRK_CUTOFF (the date of the KEEPth newest service day, empty with fewer), SRK_SERVICE_DAYS
+# (how many) and SRK_LARGEST_DAY (the bytes of ALL recordings of the largest one). DELETE = a recording
+# whose DATE is before the cutoff; nothing of the cutoff date or later, and nothing without a cutoff.
+# Pure: no file but the zone's, no clock. rc 1 and NO rows on anything odd. It is called as
+# `srk_plan ... || ...`, where bash ignores `set -e`: every command that can fail is checked here
+# (recordings-retention.md).
 srk_plan() {
-  local now="${1-}" keep="${2-}" rec kind id size mtime name sec epoch i j n row
+  local now="${1-}" keep="${2-}" rec kind id size mtime name day hms when sec frac epoch i j n row date
+  local max_sec=-1 max_frac=0 floor_sec=-1 floor_frac=0   # -1: no earlier date yet
   local -a ops=() ignored=() kept=() gone=()
-  SRK_PLAN=()
+  local -A started=() total=()
+  SRK_PLAN=(); SRK_CUTOFF=""; SRK_SERVICE_DAYS=0; SRK_LARGEST_DAY=0
   [[ "$now" =~ ^[0123456789]{1,12}$ ]] || { srk_err "the clock reads '${now}', not an epoch"; return 1; }
   srk_keep_ok "$keep" || { srk_err "STRIH_RECORDINGS_KEEP must be a whole number 2..99, got '${keep}'"; return 1; }
   shift 2 || return 1
@@ -84,8 +127,10 @@ srk_plan() {
       ignored+=("IGNORE ${id} ${size} ${mtime} ${name}")
       continue
     fi
-    epoch="$(srk_name_epoch "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}" "${BASH_REMATCH[3]}" "${BASH_REMATCH[4]}")" \
-      || { srk_err "'${name}' is not a real calendar time"; return 1; }
+    date="${BASH_REMATCH[1]}"; hms="${BASH_REMATCH[2]}${BASH_REMATCH[3]}${BASH_REMATCH[4]}"
+    when="$(srk_name_time "$date" "${hms:0:2}" "${hms:2:2}" "${hms:4:2}")" \
+      || { srk_err "'${name}' is not a real calendar time in the rig's time zone"; return 1; }
+    epoch="${when% *}"; day="${when#* }"
     sec="${mtime%.*}"
     if [ "$((10#$epoch))" -gt "$((10#$now))" ] || [ "$((10#$sec))" -gt "$((10#$now))" ]; then
       srk_err "'${name}' is in the future (its name or its mtime): the clock or the name is wrong"; return 1
@@ -93,6 +138,10 @@ srk_plan() {
     if [ "$((10#$sec + SRK_MTIME_EARLY_S))" -lt "$((10#$epoch))" ] \
       || [ "$((10#$sec))" -gt "$((10#$epoch + SRK_MTIME_LATE_S))" ]; then
       srk_err "the mtime of '${name}' does not match its name: was it copied, renamed or edited?"; return 1
+    fi
+    total["$date"]=$((${total["$date"]:-0} + 10#$size))
+    if srk_in_service_window "$day" "$hms"; then
+      started["$date"]=$((${started["$date"]:-0} + 10#$size))
     fi
     ops+=("${name:0:19}|${id} ${size} ${mtime} ${name}")
   done
@@ -106,12 +155,43 @@ srk_plan() {
     done
     ops[j]="$rec"
   done
-  for ((i = 0; i < n; i++)); do
-    if ((i > 0)) && [ "${ops[i]:0:19}" = "${ops[i - 1]:0:19}" ]; then
-      srk_err "two recordings with the same start, ${ops[i]:0:19}: which one is newer is unknown"; return 1
+  for ((i = 1; i < n; i++)); do
+    if [ "${ops[i]:0:19}" = "${ops[i - 1]:0:19}" ]; then
+      srk_err "two recordings with the same start, ${ops[i]:0:19} (a remux?): both would count towards that day. Move the copy to another directory"
+      return 1
     fi
+  done
+  # Oldest first: every mtime must be later than every mtime of every EARLIER date. Inside one date the
+  # order decides nothing (a date always shares one fate), so it isn't compared.
+  date=""
+  for ((i = n - 1; i >= 0; i--)); do
+    if [ "${ops[i]:0:10}" != "$date" ]; then
+      # a new date: what was the highest mtime so far is the floor for all of its recordings
+      date="${ops[i]:0:10}"; floor_sec="$max_sec"; floor_frac="$max_frac"
+    fi
+    row="${ops[i]#*|}"; row="${row#* }"; row="${row#* }"; mtime="${row%% *}"
+    sec="$((10#${mtime%.*}))"; frac="$((10#${mtime#*.}))"
+    if [ "$sec" -lt "$floor_sec" ] || { [ "$sec" -eq "$floor_sec" ] && [ "$frac" -le "$floor_frac" ]; }; then
+      srk_err "the names and the mtimes give a different order for '${ops[i]#*|* * * }' and an earlier date: was the clock or a file changed?"
+      return 1
+    fi
+    if [ "$sec" -gt "$max_sec" ] || { [ "$sec" -eq "$max_sec" ] && [ "$frac" -gt "$max_frac" ]; }; then
+      max_sec="$sec"; max_frac="$frac"
+    fi
+  done
+  # The service days, newest first, and the cutoff.
+  date=""
+  for ((i = 0; i < n; i++)); do
+    [ "${ops[i]:0:10}" != "$date" ] || continue
+    date="${ops[i]:0:10}"
+    [ "${started["$date"]:-0}" -ge "$SRK_SERVICE_DAY_BYTES" ] || continue
+    SRK_SERVICE_DAYS=$((SRK_SERVICE_DAYS + 1))
+    if [ "$SRK_SERVICE_DAYS" -eq "$keep" ]; then SRK_CUTOFF="$date"; fi
+    if [ "${total["$date"]}" -gt "$SRK_LARGEST_DAY" ]; then SRK_LARGEST_DAY="${total["$date"]}"; fi
+  done
+  for ((i = 0; i < n; i++)); do
     row="${ops[i]#*|}"
-    if [ "$i" -ge "$keep" ] && [ "$n" -gt "$keep" ]; then
+    if [ "${#SRK_CUTOFF}" -eq 10 ] && [ "$SRK_SERVICE_DAYS" -ge "$keep" ] && [[ "${ops[i]:0:10}" < "$SRK_CUTOFF" ]]; then
       gone=("DELETE ${row}" ${gone[@]+"${gone[@]}"})
     else
       kept+=("KEEP ${row}")
