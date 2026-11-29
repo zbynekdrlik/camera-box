@@ -38,7 +38,7 @@ set -euo pipefail
 # 60 min; exactly one OBS runs, its websocket says that it doesn't record, stream or run a replay buffer,
 # and it records into this directory; no process of ANY user has a file in the directory open
 # (strih_recordings_guard.py, a kernel write lease). The delete itself happens while the lease on that
-# file is held, and at most SRK_MAX_TURN_S after the turn began, measured on a clock that also runs while
+# file is held. One run deletes at most SRK_MAX_DELETES recordings. Each delete comes at most SRK_MAX_TURN_S after its turn began, measured on a clock that also runs while
 # the box is suspended: a run that was paused deletes nothing more. "Cannot read it" always stops. INT, TERM and HUP stop before the next delete.
 #
 # Exit: 0 done (or nothing to delete), 1 refused or failed, 2 usage, 3 held: a normal state stopped it
@@ -72,6 +72,9 @@ SRK_QUIET_S=3600            # nothing in the directory may have changed for this
 SRK_MIN_UPTIME_S=3600       # never soon after a boot
 SRK_DELETE_FROM=050000      # deletes only from here ...
 SRK_DELETE_TO=070000        # ... to here, local time, every day (--any-time skips only these two)
+# One run deletes at most this many recordings, so a wrong plan can't empty the disk in one night. Single
+# recordings make two a week. Services split into 15 min parts make about 16 to 20 a week, of 21 a week.
+SRK_MAX_DELETES=3           # the rest wait for the next run, which checks everything again
 SRK_GUARD_TIMEOUT_S=60      # one guard call, then SRK_GUARD_KILL_S more before it is killed
 SRK_GUARD_KILL_S=5
 SRK_MAX_TURN_S=30           # from the listing of a turn to its unlink (= MAX_TURN_S of the guard)
@@ -656,7 +659,7 @@ srk_stopped() {
 }
 
 srk_execute() {
-  local rc row
+  local rc row done_n=0 waiting=0
   local -A planned=()
   trap 'srk_stopped INT' INT
   trap 'srk_stopped TERM' TERM
@@ -686,6 +689,13 @@ srk_execute() {
     srk_refresh || return 1
     srk_first_delete
     [ -n "$SRK_ROW" ] || break
+    if [ "$done_n" -ge "$SRK_MAX_DELETES" ]; then
+      for row in "${SRK_PLAN[@]}"; do
+        case "$row" in DELETE\ *) waiting=$((waiting + 1)) ;; esac
+      done
+      echo "one run deletes at most ${SRK_MAX_DELETES} recordings: ${waiting} recording(s) wait for the next run"
+      return 0
+    fi
     srk_fields "$SRK_ROW"
     if [ "${planned["$R_NAME"]-}" != "${R_ID} ${R_SIZE} ${R_MTIME}" ]; then
       SRK_WHY="'${R_NAME}' is not the planned file"; srk_stop 1 || return $?
@@ -705,6 +715,7 @@ srk_execute() {
     fi
     echo "  deleted ${R_SIZE} bytes  ${R_NAME}"
     unset "planned[$R_NAME]"
+    done_n=$((done_n + 1))
   done
   echo "done: the newest ${SRK_KEEP} service days are kept"
 }
