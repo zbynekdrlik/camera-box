@@ -19,7 +19,7 @@
 #       3. the final verify-strih.sh. setup gives it STRIH_REC_KEEP_SETUP=ready, which changes ONE row: a
 #          timer declared `enabled` must then be exactly OFF. Every other verify wants it enabled + active;
 #       4. strih_recordings_keep_turn_on, setup's last action, only after that verify has passed. It is the
-#          ONE place that enables and starts the timer, and it checks the result with verify's own row.
+#          ONE place that enables and starts the timer, and it checks the result with verify's own verdict.
 #     Starting the timer runs nothing (Persistent=false).
 #   * TWO switches, because systemctl itself may be what fails: the timer, and the keep-count file. The
 #     script refuses to run without that file.
@@ -238,7 +238,7 @@ strih_recordings_keep_install() {
 
 # strih_recordings_keep_turn_on -> turns the installed rule on when the box facts say so. The caller must
 # have a verify-strih.sh that has just PASSED with STRIH_REC_KEEP_SETUP=ready. Then it enables and starts
-# the timer, and checks it with verify's own row. rc 1 on any failure, and then the rule is off.
+# the timer, and checks it with verify's own timer verdict. rc 1 on any failure, and then the rule is off.
 strih_recordings_keep_turn_on() {
   local keep want show row
   if ! keep="$(strih_recordings_keep_count)" || ! want="$(strih_recordings_keep_timer)"; then
@@ -253,10 +253,8 @@ strih_recordings_keep_turn_on() {
     return 1
   fi
   show="$(systemctl show -p ActiveState "$STRIH_REC_KEEP_SERVICE" 2>/dev/null)" || show=""
-  # shellcheck disable=SC2329  # the row calls them
-  if ! row="$(ok() { echo "PASS $1"; }; bad() { echo "FAIL $1"; }; note() { echo "NOTE $1"; }
-      _strih_rec_keep_grade_timer enabled "$show")" || [[ "$row" != "PASS "* ]] || [[ "$row" == *$'\n'* ]]; then
-    _strih_rec_keep_err "verify's timer row does not pass (${row:-no row}), so it is turned off again"
+  if ! row="$(_strih_rec_keep_timer_verdict enabled "$show")" || [[ "$row" != "PASS "?* ]] || [[ "$row" == *$'\n'* ]]; then
+    _strih_rec_keep_err "verify's timer check does not pass (${row:-no answer}), so it is turned off again"
     strih_recordings_keep_off || true
     return 1
   fi
@@ -321,18 +319,31 @@ _strih_rec_keep_grade_client() {
   fi
 }
 
-_strih_rec_keep_grade_timer() {   # WANT (enabled | disabled | ready) SHOW
+# _strih_rec_keep_timer_verdict WANT SHOW -> one line, "PASS|NOTE|FAIL <row>", for WANT = enabled | disabled |
+# ready. It calls no row printer, so it may run in a subshell: verify's row and the turn-on share it.
+_strih_rec_keep_timer_verdict() {
   local enabled active svc
   enabled="$(systemctl is-enabled "$STRIH_REC_KEEP_TIMER_UNIT" 2>/dev/null || true)"
   active="$(systemctl is-active "$STRIH_REC_KEEP_TIMER_UNIT" 2>/dev/null || true)"
   svc="$(_strih_rec_keep_value "$2" ActiveState)"
   case "$1:${enabled%%$'\n'*}:${active%%$'\n'*}:${svc}" in
-    enabled:enabled:active:*) ok "(rec-keep-timer) enabled + active, as STRIH_RECORDINGS_KEEP_TIMER declares" ;;
+    enabled:enabled:active:*) echo "PASS (rec-keep-timer) enabled + active, as STRIH_RECORDINGS_KEEP_TIMER declares" ;;
     disabled:disabled:inactive:inactive | disabled:disabled:inactive:failed)
-      ok "(rec-keep-timer) disabled, as STRIH_RECORDINGS_KEEP_TIMER declares: nothing is deleted on this box" ;;
+      echo "PASS (rec-keep-timer) disabled, as STRIH_RECORDINGS_KEEP_TIMER declares: nothing is deleted on this box" ;;
     ready:disabled:inactive:inactive | ready:disabled:inactive:failed)
-      note "(rec-keep-timer) off and ready: setup turns it on after this verification has passed" ;;
-    *) bad "(rec-keep-timer) STRIH_RECORDINGS_KEEP_TIMER is $1, but the timer is '${enabled:-unread}' / '${active:-unread}' and the service '${svc:-unread}' -- re-run setup-strih.sh with OBS running: it turns the timer on only after its final verification has passed" ;;
+      echo "NOTE (rec-keep-timer) off and ready: setup turns it on after this verification has passed" ;;
+    *) echo "FAIL (rec-keep-timer) STRIH_RECORDINGS_KEEP_TIMER is $1, but the timer is '${enabled:-unread}' / '${active:-unread}' and the service '${svc:-unread}' -- re-run setup-strih.sh with OBS running: it turns the timer on only after its final verification has passed" ;;
+  esac
+}
+
+_strih_rec_keep_grade_timer() {   # WANT SHOW
+  local row
+  row="$(_strih_rec_keep_timer_verdict "$1" "$2")" || row=""
+  case "$row" in
+    "PASS "?*) ok "${row#PASS }" ;;
+    "NOTE "?*) note "${row#NOTE }" ;;
+    "FAIL "?*) bad "${row#FAIL }" ;;
+    *) bad "(rec-keep-timer) the timer cannot be checked (${row:-no answer})" ;;
   esac
 }
 

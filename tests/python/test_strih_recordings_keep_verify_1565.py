@@ -249,6 +249,13 @@ def test_an_unreadable_timer_state_fails(box, declared):
         assert box.kinds(FAKE_FAIL=verb)["rec-keep-timer"] == "FAIL", verb
 
 
+@pytest.mark.parametrize("verdict", [":", "echo odd", "echo PASS", 'echo "PASS x"; return 1', "return 1"])
+def test_a_timer_verdict_that_cannot_be_read_is_one_counted_fail(box, verdict):
+    r = box.bash('FAILS=0; ok() { echo "PASS $1"; }; note() { echo "NOTE $1"; }; bad() { echo "FAIL $1"; FAILS=$((FAILS + 1)); }\n'
+                 '_strih_rec_keep_timer_verdict() { %s; }\n_strih_rec_keep_grade_timer enabled x; echo "FAILS=$FAILS"' % verdict)
+    assert r.returncode == 0 and r.stdout.startswith("FAIL (rec-keep-timer)") and r.stdout.endswith("\nFAILS=1\n"), (r.stdout, r.stderr)
+
+
 def test_a_service_that_still_runs_fails_with_the_timer_disabled(box):
     box.show(**dict(RAN_OK, ActiveState="activating", SubState="start"))
     assert box.kinds()["rec-keep-timer"] == "FAIL"

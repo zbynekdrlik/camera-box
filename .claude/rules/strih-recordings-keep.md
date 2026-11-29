@@ -239,7 +239,7 @@ a check on a real box. Only the install and verify lib has seams, and it deletes
      timer declared `enabled` must then be exactly off (a NOTE), and one that is already on FAILs. Every
      other row, and every other verify, is graded as always. Never set it by hand.
   4. `strih_recordings_keep_turn_on`, setup's last action, only after that verify has passed. It's the
-     ONE function that enables and starts the timer. It then checks it with verify's own timer row, and
+     ONE function that enables and starts the timer. It then checks it with the timer verdict that verify's own row prints, and
      on any failure turns the rule off and fails setup.
 - **What a failed or killed setup leaves:** before step 16m has finished, both switches are off (the
   timer, and the keep-count file that the script needs). After it, also when the final verify fails,
