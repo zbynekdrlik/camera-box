@@ -269,7 +269,7 @@ def test_a_symlink_is_never_followed_or_deleted(tmp_path):
     planned = ident(target)
     link = tmp_path / NAME
     os.symlink(target, link)
-    r = run("delete", tmp_path, NAME, *planned)
+    r = run("delete", tmp_path, NAME, *planned, soon())
     assert r.returncode == 1, r.stderr
     assert link.is_symlink() and target.exists()
 
