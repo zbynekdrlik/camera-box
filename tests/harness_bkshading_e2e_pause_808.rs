@@ -628,6 +628,31 @@ fn restore_orchestrator_never_fails_the_caller_on_an_unreachable_box() {
     assert!(out.contains("AFTER"), "must return control: {out}");
 }
 
+/// sshpass can lose the one SIGTERM `timeout` sends; without a SIGKILL follow-up the call then
+/// never returns, which hung CI for 480 s (29.11.2026) and would hang the E2E cleanup. The shell
+/// function shadows `sshpass` through PATH with a process that ignores SIGTERM for 12 s.
+#[test]
+fn orchestrators_return_even_when_sshpass_ignores_sigterm() {
+    for call in [
+        "bkshading_e2e_pause_stop cam9 127.0.0.1 fakepw 1",
+        "bkshading_e2e_pause_stop cam2 127.0.0.1 fakepw 1",
+        "bkshading_e2e_pause_restore cam9 127.0.0.1 fakepw 1 1",
+    ] {
+        let body = format!(
+            r#"d=$(mktemp -d); trap 'rm -rf "$d"' EXIT
+printf '%s\n' '#!/usr/bin/env bash' 'set -euo pipefail' 'trap "" TERM' ': > "$0.ran"' 'exec sleep 12' > "$d/sshpass"
+chmod +x "$d/sshpass"; PATH="$d:$PATH"
+s=$SECONDS; {call} >/dev/null; e=$((SECONDS - s))
+[ -e "$d/sshpass.ran" ] && echo RAN
+[ "$e" -lt 9 ] && echo BOUNDED || echo "HUNG for ${{e}}s""#
+        );
+        let (rc, out, err) = run_sourced(&body);
+        assert_eq!(rc, 0, "{call}: {err}");
+        assert!(out.contains("RAN"), "{call}: the fake never ran: {out}");
+        assert!(out.contains("BOUNDED"), "{call}: {out}");
+    }
+}
+
 // ---------------------------------------------------------------------------------------------
 // review finding (issue 808, 🔴): scripts/recording-e2e.sh must install a TEMPORARY EXIT trap
 // right after the [0/8] pause calls, so the 30+ ordinary `exit 1` sites in the preflight gates
