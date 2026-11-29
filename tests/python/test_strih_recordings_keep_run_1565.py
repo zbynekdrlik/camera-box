@@ -132,6 +132,9 @@ def test_execute_deletes_exactly_the_planned_files_oldest_first(box):
     assert box.left() == KEPT
     assert re.findall(r"^ *deleted .*?(2026.*)$", r.stdout, re.M) == OLD
     assert box.ws_reads() == 3                # read again before every single delete
+    # the journal gets the recordings and a count, not every other file in each run (a held one repeats)
+    assert "IGNORE" not in r.stdout and "%d other entries" % len(box.other) in r.stdout
+    assert "IGNORE" in box.run().stdout
 
 
 def test_a_second_execute_has_nothing_to_do_and_asks_obs_nothing(box):
