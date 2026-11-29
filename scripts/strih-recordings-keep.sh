@@ -18,6 +18,10 @@ set -euo pipefail
 #                                                   Never in a service window or in the 10 min before one,
 #                                                   and nothing overrides that. No unit may use it.
 #   strih-recordings-keep.sh --status               key=value lines for verify-strih (read-only, one listing)
+#   strih-recordings-keep.sh --report               the same for a person, also on a box that is ready for a
+#                                                   service: the counted days, pending and overdue deletes,
+#                                                   free space. It ends with STATUS OK (exit 0), or with
+#                                                   STATUS PROBLEM or UNKNOWN (exit 1).
 #
 # THE RULE counts service days, never files. An OPERATOR RECORDING is a regular file directly in OBS's
 # record directory, named `YYYY-MM-DD HH-MM-SS.mkv|mp4|mov`, of at least 1 GiB. It starts at its name and
@@ -82,11 +86,17 @@ SRK_MAX_TURN_S=30           # from the listing of a turn to its unlink (= MAX_TU
 # and until it ends. One turn makes four guard calls of at
 # most 65 s each (260 s); this is more than twice that, and equals the service's TimeoutStartSec.
 SRK_WINDOW_MARGIN_S=600
+# --status and --report: the next service needs the largest service day (all its parts) + 20 GB, and at
+# least 45 GB. More than N + 2 service days = the deletes are overdue.
+SRK_RESERVE_BYTES=20000000000
+SRK_MIN_FREE_BYTES=45000000000
+SRK_OVERDUE_DAYS=2
 SRK_MTIME_LATE_S=86400      # a recording ends (its mtime) after its start, and at most this much after it
 # The state of a run. Set here, so nothing of it can come from the caller's environment.
 SRK_ANY_TIME=0 SRK_WHY="" SRK_NOW="" SRK_KEEP="" SRK_DIR="" SRK_ROW="" SRK_CURRENT="" SRK_DRY_RC=0 SRK_TURN=""
 SRK_CUTOFF="" SRK_SERVICE_DAYS=0 SRK_LARGEST_DAY=0
-SRK_RECS=() SRK_PLAN=()
+SRK_RECS=() SRK_PLAN=() SRK_DAYS=()
+SRK_FREE="" SRK_NEED="" SRK_OVERDUE="" SRK_PLAN_STATE="" SRK_DELETES=0
 # Digit sets are spelled out: a bracket range follows the locale.
 SRK_NAME_RE='^([0123456789]{4}-[0123456789]{2}-[0123456789]{2}) ([0123456789]{2})-([0123456789]{2})-([0123456789]{2})\.(mkv|mp4|mov)$'
 # One listing record: <type> <dev>:<inode> <size> <mtime, 10 decimals> <name, any byte but NUL>.
@@ -143,7 +153,8 @@ srk_in_service_window() {
 # (how many) and SRK_LARGEST_DAY (the bytes of ALL recordings of the largest one, and of what its chains
 # recorded after midnight). DELETE = a recording whose CHAIN is over before the cutoff: the date of the
 # chain's last part decides for all of it, so a chain over midnight is never cut in two. Nothing from the
-# cutoff date or later is a DELETE, and nothing without a cutoff.
+# cutoff date or later is a DELETE, and nothing without a cutoff. SRK_DAYS lists the service days with
+# their bytes, newest first.
 # Pure: no file but the zone's, no clock. rc 1 and NO rows on anything odd. It is called as
 # `srk_plan ... || ...`, where bash ignores `set -e`: every command that can fail is checked here
 # (recordings-retention.md).
@@ -152,7 +163,7 @@ srk_plan() {
   local end_sec=0 end_frac=0 before="" over first=0 bytes=0 from="" inside=0 chain=0   # the chain so far
   local -a ops=() ignored=() kept=() gone=() chain_last=()
   local -A start_of=() chain_of=() total=() service=()
-  SRK_PLAN=(); SRK_CUTOFF=""; SRK_SERVICE_DAYS=0; SRK_LARGEST_DAY=0
+  SRK_PLAN=(); SRK_DAYS=(); SRK_CUTOFF=""; SRK_SERVICE_DAYS=0; SRK_LARGEST_DAY=0
   [[ "$now" =~ ^[0123456789]{1,12}$ ]] || { srk_err "the clock reads '${now}', not an epoch"; return 1; }
   srk_keep_ok "$keep" || { srk_err "STRIH_RECORDINGS_KEEP must be a whole number 2..99, got '${keep}'"; return 1; }
   shift 2 || return 1
@@ -238,6 +249,7 @@ srk_plan() {
     date="${ops[i]:0:10}"
     [ "${service["$date"]:-0}" = 1 ] || continue
     SRK_SERVICE_DAYS=$((SRK_SERVICE_DAYS + 1))
+    SRK_DAYS+=("${date} ${total["$date"]}")
     if [ "$SRK_SERVICE_DAYS" -eq "$keep" ]; then SRK_CUTOFF="$date"; fi
     if [ "${total["$date"]}" -gt "$SRK_LARGEST_DAY" ]; then SRK_LARGEST_DAY="${total["$date"]}"; fi
   done
@@ -409,7 +421,7 @@ srk_clock() {
 
 # srk_refresh -> SRK_NOW, SRK_RECS and SRK_PLAN, all read again.
 srk_refresh() {
-  SRK_PLAN=()
+  SRK_PLAN=(); SRK_DAYS=()
   srk_clock || return 1
   srk_scan || return 1
   srk_plan "$SRK_NOW" "$SRK_KEEP" ${SRK_RECS[@]+"${SRK_RECS[@]}"} || return 1
@@ -720,21 +732,59 @@ srk_execute() {
   echo "done: the newest ${SRK_KEEP} service days are kept"
 }
 
-srk_status() {
-  local free plan=ok deletes=0 row
+# srk_need BYTES -> the free space the next service needs when the largest service day has BYTES.
+srk_need() {
+  local need=$((10#$1 + SRK_RESERVE_BYTES))
+  if [ "$need" -lt "$SRK_MIN_FREE_BYTES" ]; then need="$SRK_MIN_FREE_BYTES"; fi
+  printf '%s\n' "$need"
+}
+
+# srk_read_status -> what --status and --report show, from one listing and one statfs: no lease, no lock
+# and no question to OBS, so it's safe on a box that is ready for a service. rc 1 when the keep count, the
+# directory or the free space can't be read. A refused plan is SRK_PLAN_STATE=refused.
+srk_read_status() {
+  local row
+  SRK_PLAN_STATE=ok; SRK_DELETES=0; SRK_OVERDUE=no
   srk_read_keep && srk_find_dir || return 1
-  free="$(srk_free_bytes "$SRK_DIR")" || { srk_err "the free space of ${SRK_DIR} cannot be read"; return 1; }
-  [[ "$free" =~ ^[0123456789]{1,18}$ ]] || { srk_err "the free space of ${SRK_DIR} reads '${free}'"; return 1; }
-  srk_refresh || plan=refused
+  SRK_FREE="$(srk_free_bytes "$SRK_DIR")" || { srk_err "the free space of ${SRK_DIR} cannot be read"; return 1; }
+  [[ "$SRK_FREE" =~ ^[0123456789]{1,18}$ ]] || { srk_err "the free space of ${SRK_DIR} reads '${SRK_FREE}'"; return 1; }
+  srk_refresh || SRK_PLAN_STATE=refused
   for row in ${SRK_PLAN[@]+"${SRK_PLAN[@]}"}; do
-    case "$row" in DELETE\ *) deletes=$((deletes + 1)) ;; esac
+    case "$row" in DELETE\ *) SRK_DELETES=$((SRK_DELETES + 1)) ;; esac
   done
-  printf 'dir=%s\nkeep=%s\nservice_days=%s\nlargest_day=%s\nplan=%s\ndelete=%s\nfree=%s\n' \
-    "$SRK_DIR" "$SRK_KEEP" "$SRK_SERVICE_DAYS" "$SRK_LARGEST_DAY" "$plan" "$deletes" "$free"
+  SRK_NEED="$(srk_need "$SRK_LARGEST_DAY")" || return 1
+  if [ "$SRK_SERVICE_DAYS" -gt "$((SRK_KEEP + SRK_OVERDUE_DAYS))" ]; then SRK_OVERDUE=yes; fi
+}
+
+srk_status() {
+  srk_read_status || return 1
+  printf '%s=%s\n' dir "$SRK_DIR" keep "$SRK_KEEP" service_days "$SRK_SERVICE_DAYS" largest_day "$SRK_LARGEST_DAY" \
+    plan "$SRK_PLAN_STATE" delete "$SRK_DELETES" free "$SRK_FREE" need "$SRK_NEED" overdue "$SRK_OVERDUE"
+}
+
+srk_gb() { printf '%s.%s GB' "$((10#$1 / 1000000000))" "$((10#$1 % 1000000000 / 100000000))"; }
+
+srk_report() {
+  local row problem=""
+  if ! srk_read_status; then echo "STATUS UNKNOWN: something could not be read (see the ERROR line)"; return 1; fi
+  echo "strih-recordings-keep: ${SRK_DIR}, keep ${SRK_KEEP} service days, ${SRK_SERVICE_DAYS} counted"
+  for row in ${SRK_DAYS[@]+"${SRK_DAYS[@]}"}; do
+    echo "  service day ${row% *}  $(srk_gb "${row#* }")"
+  done
+  for row in ${SRK_PLAN[@]+"${SRK_PLAN[@]}"}; do
+    case "$row" in DELETE\ *) srk_fields "$row"; echo "  pending delete: ${R_NAME}  $(srk_gb "$R_SIZE")" ;; esac
+  done
+  echo "  ${SRK_DELETES} recording(s) wait for a delete, overdue: ${SRK_OVERDUE}"
+  echo "  free: $(srk_gb "$SRK_FREE"), needed for the next service: $(srk_gb "$SRK_NEED")"
+  if [ "$SRK_PLAN_STATE" != ok ]; then problem="; the plan refuses, so nothing would be deleted (see the ERROR line)"; fi
+  if [ "$SRK_OVERDUE" != no ]; then problem="${problem}; the deletes are overdue"; fi
+  if [ "$((10#$SRK_FREE))" -lt "$SRK_NEED" ]; then problem="${problem}; not enough free space for the next service"; fi
+  if [ -n "$problem" ]; then echo "STATUS PROBLEM: ${problem#; }"; return 1; fi
+  echo "STATUS OK"
 }
 
 srk_usage() {
-  echo "usage: strih-recordings-keep.sh [--execute [--any-time] | --status | --help]   (no argument = dry run)" >&2
+  echo "usage: strih-recordings-keep.sh [--execute [--any-time] | --status | --report | --help]   (no argument = dry run)" >&2
   return 2
 }
 
@@ -743,7 +793,7 @@ srk_main() {
   SRK_ANY_TIME=0
   for arg in "$@"; do
     case "$arg" in
-      --execute | --status | --help | -h) [ -z "$mode" ] || { srk_usage || return $?; }; mode="$arg" ;;
+      --execute | --status | --report | --help | -h) [ -z "$mode" ] || { srk_usage || return $?; }; mode="$arg" ;;
       --any-time) [ "$any" = 0 ] || { srk_usage || return $?; }; any=1 ;;
       *) srk_usage || return $? ;;
     esac
@@ -755,6 +805,7 @@ srk_main() {
   case "$mode" in
     --execute) srk_execute || return $? ;;
     --status) srk_status || return $? ;;
+    --report) srk_report || return $? ;;
     --help | -h) awk 'NR <= 4 { next } /^$/ { exit } /^#/ { sub(/^# ?/, ""); print }' "${BASH_SOURCE[0]}" ;;
     *) srk_dry_run || return $? ;;
   esac

@@ -237,9 +237,8 @@ strih_recordings_keep_install() {
 
 # --- verify-strih item 50 ------------------------------------------------------------------------------
 # One directory listing, one statfs and a few systemctl reads: nothing here opens or walks recordings.
-STRIH_REC_KEEP_RESERVE=20000000000       # the free space on top of the largest service day (all its parts)
-STRIH_REC_KEEP_MIN_FREE=45000000000      # never less free space than this
-STRIH_REC_KEEP_OVERDUE=2                 # more than N + this many service days = the deletes are overdue
+# The space needed and "overdue" are the installed script's own answers (srk_need, SRK_OVERDUE_DAYS), so
+# verify and the status command always agree.
 
 # _strih_rec_keep_status USER -> the installed script's --status, run as USER (the recordings' owner).
 _strih_rec_keep_status() {
@@ -333,7 +332,7 @@ _strih_rec_keep_grade_run() {   # SHOW
 
 # The free space and the overdue deletes, from ONE status read.
 _strih_rec_keep_grade_status() {   # USER KEEP
-  local out rc=0 err why dir keep days largest plan deletes free need what problem=""
+  local out rc=0 err why dir keep days largest plan deletes free need overdue problem=""
   err="$(mktemp)" || { bad "(rec-keep-space) no temp file for the status read"; bad "(rec-keep-overdue) no temp file for the status read"; return 0; }
   out="$(_strih_rec_keep_status "$1" 2>"$err")" || rc=$?
   why="$(tr '\n' ' ' < "$err" || true)"
@@ -341,9 +340,11 @@ _strih_rec_keep_grade_status() {   # USER KEEP
   dir="$(_strih_rec_keep_value "$out" dir)"; keep="$(_strih_rec_keep_value "$out" keep)"
   days="$(_strih_rec_keep_value "$out" service_days)"; largest="$(_strih_rec_keep_value "$out" largest_day)"
   plan="$(_strih_rec_keep_value "$out" plan)"; deletes="$(_strih_rec_keep_value "$out" delete)"
-  free="$(_strih_rec_keep_value "$out" free)"
+  free="$(_strih_rec_keep_value "$out" free)"; need="$(_strih_rec_keep_value "$out" need)"
+  overdue="$(_strih_rec_keep_value "$out" overdue)"
   if [ "$rc" != 0 ] || [ -z "$dir" ] || ! [[ "$days" =~ ^[0123456789]{1,6}$ ]] || ! [[ "$deletes" =~ ^[0123456789]{1,6}$ ]] \
-    || ! [[ "$largest" =~ ^[0123456789]{1,17}$ ]] || ! [[ "$free" =~ ^[0123456789]{1,17}$ ]]; then
+    || ! [[ "$largest" =~ ^[0123456789]{1,17}$ ]] || ! [[ "$free" =~ ^[0123456789]{1,17}$ ]] \
+    || ! [[ "$need" =~ ^[0123456789]{1,17}$ ]] || [ "$((10#$need))" -eq 0 ] || { [ "$overdue" != yes ] && [ "$overdue" != no ]; }; then
     problem="the recordings status cannot be read (exit ${rc}): ${why:-no output}"
   elif [ "$keep" != "$2" ]; then
     problem="the installed keep count is '${keep}', the fact says $2 -- re-run setup-strih.sh step 16m"
@@ -357,18 +358,15 @@ _strih_rec_keep_grade_status() {   # USER KEEP
     bad "(rec-keep-overdue) ${problem}"
     return 0
   fi
-  days=$((10#$days)); deletes=$((10#$deletes)); largest=$((10#$largest)); free=$((10#$free))
-
-  need=$((largest + STRIH_REC_KEEP_RESERVE)); what="the largest service day + $((STRIH_REC_KEEP_RESERVE / 1000000000)) GB"
-  if [ "$need" -lt "$STRIH_REC_KEEP_MIN_FREE" ]; then need="$STRIH_REC_KEEP_MIN_FREE"; what="the minimum"; fi
+  days=$((10#$days)); deletes=$((10#$deletes)); free=$((10#$free)); need=$((10#$need))
   if [ "$free" -ge "$need" ]; then
-    ok "(rec-keep-space) ${dir}: $((free / 1000000000)) GB free, the next service needs $((need / 1000000000)) GB (${what})"
+    ok "(rec-keep-space) ${dir}: $((free / 1000000000)) GB free, the next service needs $((need / 1000000000)) GB"
   else
-    bad "(rec-keep-space) ${dir}: only $((free / 1000000000)) GB free, the next service needs $((need / 1000000000)) GB (${what}) -- it may not fit"
+    bad "(rec-keep-space) ${dir}: only $((free / 1000000000)) GB free, the next service needs $((need / 1000000000)) GB -- it may not fit"
   fi
 
-  if [ "$days" -gt "$(($2 + STRIH_REC_KEEP_OVERDUE))" ]; then
-    bad "(rec-keep-overdue) ${dir} holds ${days} service days, more than $2 + ${STRIH_REC_KEEP_OVERDUE}: the deletes are overdue (${deletes} recordings). A box that is off at 05:30 needs a person's run in an agreed off-air slot: .claude/rules/strih-recordings-keep.md"
+  if [ "$overdue" = yes ]; then
+    bad "(rec-keep-overdue) ${dir} holds ${days} service days, too many for a keep count of $2: the deletes are overdue (${deletes} recordings). A box that is off at 05:30 needs a person's run in an agreed off-air slot: .claude/rules/strih-recordings-keep.md"
   elif [ "$deletes" -gt 0 ]; then
     note "(rec-keep-overdue) ${dir} holds ${days} service days; the next run would delete ${deletes} recording(s)"
   else
