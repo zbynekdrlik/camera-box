@@ -40,9 +40,14 @@ def on(unit): return os.path.exists(active(unit))
 files = sum(os.path.lexists(os.path.join(ROOT, f)) for f in os.environ["FAKE_FILES"].split(":"))
 with open(S + "/log", "a") as f: f.write(" ".join(sys.argv[1:]) + " files=%d\n" % files)
 calls = len(open(S + "/log").read().splitlines())
+def crash(when):
+    # the install's main shell, never the $( ) subshell a read runs in
+    if os.environ.get("FAKE_KILL_AT") == "%s-%d" % (when, calls):
+        os.kill(int(os.environ["FAKE_MAIN"]), signal.SIGKILL); sys.exit(1)
 def done(rc=0):
-    if os.environ.get("FAKE_KILL_AT") == str(calls): os.kill(os.getppid(), signal.SIGKILL)
+    crash("after")
     sys.exit(rc)
+crash("before")
 fail = os.environ.get("FAKE_FAIL") == a[0]
 if fail and not os.environ.get("FAKE_PARTIAL"): done(1)
 if a[0] == "is-enabled":
@@ -101,7 +106,7 @@ class Rig:
 
     def bash(self, body, *args, **env):
         return subprocess.run(
-            ["bash", "-c", 'set -euo pipefail\numask 022\nfail() { echo "FAIL: $1" >&2; exit 1; }\n. "$1"\n. "$2"\nshift 2\n' + body,
+            ["bash", "-c", 'set -euo pipefail\numask 022\nexport FAKE_MAIN=$$\nfail() { echo "FAIL: $1" >&2; exit 1; }\n. "$1"\n. "$2"\nshift 2\n' + body,
              "t", str(SCRIPTS / "lib" / "strih-box-facts.sh"), str(SCRIPTS / "lib" / "strih-provision.sh"),
              *[str(a) for a in args]], env=dict(self.env, **env), capture_output=True, text=True, timeout=120)
 
@@ -355,10 +360,12 @@ def test_a_file_that_cannot_be_written_ends_turned_off(rig, index):
     assert index == 5 or not (rig.root / CONF).exists()
 
 
-def test_a_crash_after_any_call_then_a_reboot_never_runs_half_an_install(tmp_path):
-    """Killed (SIGKILL) after each systemctl call of a run that replaces a file, then rebooted. Until
-    `disable` the old install is whole and unchanged; after `enable` the new one is. In between: off."""
-    count = None
+@pytest.mark.parametrize("when", ["before", "after"])
+def test_a_crash_at_any_call_then_a_reboot_never_runs_half_an_install(tmp_path, when):
+    """SIGKILL right before or after each systemctl call of a run that replaces a file, then a reboot.
+    Until `disable` has happened the old install is whole and unchanged; after `enable` the new one is
+    (everything has succeeded by then). In between: off."""
+    finished = False
     seen = set()
     for n in range(1, 40):
         d = tmp_path / str(n)
@@ -367,27 +374,27 @@ def test_a_crash_after_any_call_then_a_reboot_never_runs_half_an_install(tmp_pat
         rig.turned_on()
         (rig.root / FILES[0]).write_text("the old version\n")
         old = [(rig.root / f).read_bytes() for f in FILES]
-        new = [old[i] if i else (SCRIPTS / "strih-recordings-keep.sh").read_bytes() for i in range(6)]
-        r = rig.install(FAKE_KILL_AT=str(n))
-        log = rig.log()
+        new = [(SCRIPTS / "strih-recordings-keep.sh").read_bytes()] + old[1:]
+        r = rig.install(FAKE_KILL_AT="%s-%d" % (when, n))
         for flag in rig.s.glob("active-*"):     # the reboot
             flag.unlink()
         if r.returncode == 0:
-            count = n
+            finished = True
+            assert rig.enabled() and n == len(rig.log()) + 1
             break
         assert r.returncode == -signal.SIGKILL, (n, r.stderr)
-        done = {x.split()[0] for x in log}
+        happened = {x.split()[0] for x in (rig.log() if when == "after" else rig.log()[:-1])}
         now = [(rig.root / f).read_bytes() if (rig.root / f).is_file() else None for f in FILES]
-        if "enable" in done:
-            assert now == new and rig.enabled()
+        if "enable" in happened:
+            assert now == new and rig.enabled(), n
             seen.add("enabled")
-        elif "disable" in done:
-            assert not rig.enabled(), (n, log)
+        elif "disable" in happened:
+            assert not rig.enabled(), (n, rig.log())
             seen.add("off")
         else:
-            assert now == old, (n, log)
+            assert now == old and rig.enabled(), (n, rig.log())
             seen.add("before")
-    assert count and seen == {"before", "off", "enabled"}, (count, seen)
+    assert finished and seen == {"off", "enabled"} | ({"before"} if when == "before" else set()), seen
 
 
 def test_the_import_check_runs_the_installed_guard_isolated_before_the_keep_count_exists(rig):
