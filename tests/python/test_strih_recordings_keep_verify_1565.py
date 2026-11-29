@@ -130,7 +130,7 @@ def test_a_symlinked_directory_fails(box, part):
     d.rename(box.tmp / "real")
     d.symlink_to(box.tmp / "real")
     state, text = box.grade()["rec-keep-install"]
-    assert state == "FAIL" and "symlink" in text
+    assert state == "FAIL" and "%s is missing or a symlink" % d in text
 
 
 def test_a_directory_of_another_owner_fails_by_itself(box):
