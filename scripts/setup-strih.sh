@@ -971,15 +971,15 @@ else echo "  SKIP: ${WHY}"; fi
 # or a failed earlier run: the record of what it was started on) is try-restarted; an unchanged one never.
 if obs_box_step_applies 13-hub-live >/dev/null; then strih_intercom_hub_restart_if_changed "${IH_BEFORE:-}" || fail "intercom-hub.service did not come back from its restart on the new install (above) -- journalctl -u intercom-hub"; fi
 
-# ---------------------------------------------------------------------------------------------
 step "16j" "Restreamer control-room host (restreamer issue 388): Google Chrome from its signed repo + xvfb -- stream role"
 if WHY="$(obs_box_step_applies 16j-restreamer)"; then obs_box_stream_restreamer_host_provision || fail "the restreamer host packages could not be provisioned (above)"; else echo "  SKIP: ${WHY}"; fi
 
-# ---------------------------------------------------------------------------------------------
 step "16k" "Cambox log sink (issue 1394): journal-remote + the netconsole rsyslog instance, idle priority, enabled + running"
 if WHY="$(obs_box_step_applies 16k)"; then strih_cambox_log_sink_install || fail "issue 1394: the cambox log sink could not be provisioned (above)"; else echo "  SKIP: ${WHY}"; fi
 step "16l" "Rig-lease host (issue 1474): the dev1 line in /etc/hosts kept from dev1.local by a root timer -- stream role, snv"
 obs_box_lease_host_install || fail "issue 1474: the dev1 lease host line could not be provisioned (above)"
+step "16m" "Operator recordings (issue 1565): keep the newest STRIH_RECORDINGS_KEEP -- strih role, the timer only in its declared state"
+strih_recordings_keep_install "${HERE}/.." "$DESKTOP_USER" || fail "issue 1565: the recordings keep rule could not be provisioned (above)"
 
 # ---------------------------------------------------------------------------------------------
 step 17 "Final verification (verify-strih.sh acceptance gate)"

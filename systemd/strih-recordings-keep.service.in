@@ -1,0 +1,34 @@
+# issue 1565: keep the newest STRIH_RECORDINGS_KEEP operator recordings on a strih box. TEMPLATE:
+# scripts/lib/strih-recordings-keep.sh (setup-strih step 16m) fills the User= line with the operator and
+# installs it as /etc/systemd/system/strih-recordings-keep.service; verify-strih item 50 grades it. Only
+# strih-recordings-keep.timer starts it. A SYSTEM unit, because rig-background.slice (the CPUs OBS does
+# not use) belongs to the system manager and a --user unit cannot join it; it runs as the operator, who
+# owns the recordings, with no capability.
+[Unit]
+Description=Keep the newest operator recordings on this strih box (issue 1565)
+Documentation=https://github.com/zbynekdrlik/camera-box
+
+[Service]
+# exec, not oneshot: systemd refuses RestartForceExitStatus= on a oneshot.
+Type=exec
+User=@USER@
+ExecStart=/usr/local/lib/camera-box/recordings-keep/strih-recordings-keep.sh --execute
+# Exit 3 = held by a normal state (the box just booted, OBS records or is off, a file is open or fresh):
+# no failure, and tried again in 30 min. The catch-up of a missed night starts at boot, when the script
+# holds itself, so without the retry a box that is off every night would never run the rule.
+# Any other failure stays failed until the next night, and verify-strih reports it.
+SuccessExitStatus=3
+RestartForceExitStatus=3
+RestartSec=30min
+# A killed run leaves whole files: a delete is one unlink call, done before or after the kill.
+RuntimeMaxSec=10min
+TimeoutStopSec=30
+Slice=rig-background.slice
+Nice=19
+IOSchedulingClass=idle
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=full
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=strih-recordings-keep

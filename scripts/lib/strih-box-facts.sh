@@ -98,7 +98,7 @@ strih_box_fact_keys() {
     STRIH_DESKTOP \
     STRIH_DANTE_NETWORK_LATENCY_MS STRIH_DANTE_RECEIVE_BUFFER_MS STRIH_DANTE_TX STRIH_DANTE_TX_TRACK STRIH_DANTE_RX_STAMP_MARGIN_MS \
     STRIH_NIC_RENAME \
-    STRIH_HOUSEKEEPING_CPUS STRIH_DANTE_GM_ADDR STRIH_EGRESS_PACING_RATE
+    STRIH_HOUSEKEEPING_CPUS STRIH_DANTE_GM_ADDR STRIH_EGRESS_PACING_RATE STRIH_RECORDINGS_KEEP STRIH_RECORDINGS_KEEP_TIMER
 }
 
 # strih_box_repo_root -> the repo root this lib lives in (scripts/lib/../..).
@@ -277,7 +277,7 @@ strih_box_validate() {
     || { echo "strih-box ${name}: STRIH_NIC_MIN_USB_MBPS '${f[STRIH_NIC_MIN_USB_MBPS]}' must be a speed in Mb/s (e.g. 10000 = USB 3.2 Gen 2) or none" >&2; bad=1; }
   [[ "${f[STRIH_NIC_MIN_LINK_MBPS]}" =~ ^[1-9][0-9]*$ ]] \
     || { echo "strih-box ${name}: STRIH_NIC_MIN_LINK_MBPS '${f[STRIH_NIC_MIN_LINK_MBPS]}' must be a speed in Mb/s (e.g. 5000)" >&2; bad=1; }
-  _strih_box_nic_rename_ok "$name" "${f[STRIH_NIC_RENAME]}" || bad=1
+  _strih_box_nic_rename_ok "$name" "${f[STRIH_NIC_RENAME]}" || bad=1; [[ "${f[STRIH_ROLE]}:${f[STRIH_RECORDINGS_KEEP]}:${f[STRIH_RECORDINGS_KEEP_TIMER]}" =~ ^(strih:([23456789]|[123456789][0123456789]):(enabled|disabled)|stream:none:none)$ ]] || { echo "strih-box ${name}: STRIH_RECORDINGS_KEEP '${f[STRIH_RECORDINGS_KEEP]}' / STRIH_RECORDINGS_KEEP_TIMER '${f[STRIH_RECORDINGS_KEEP_TIMER]}' must be 2..99 and enabled | disabled on the strih role, both none on the stream role (issue 1565)" >&2; bad=1; }
   _strih_box_housekeeping_cpus_ok "$name" "${f[STRIH_HOUSEKEEPING_CPUS]}" || bad=1; [[ "${f[STRIH_EGRESS_PACING_RATE]}" == none || "${f[STRIH_EGRESS_PACING_RATE]}" =~ ^[123456789][0123456789]{0,5}(mbit|gbit)$ ]] || { echo "strih-box ${name}: STRIH_EGRESS_PACING_RATE '${f[STRIH_EGRESS_PACING_RATE]}' must be none or <N>mbit / <N>gbit: the rig NIC sender fq maxrate per flow (issue 1553)" >&2; bad=1; }
   for k in STRIH_OBS_PROFILE STRIH_OBS_COLLECTION; do
     [[ "${f[$k]}" =~ ^[A-Za-z0-9._\ -]+$ ]] \
