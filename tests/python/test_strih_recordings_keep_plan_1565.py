@@ -1,6 +1,6 @@
 """issue 1565 part 2: the delete DECISION of scripts/strih-recordings-keep.sh (owner 29.11.2026: both
 strih boxes keep only the last two operator recordings; ROZHODNUTE after the review the same day: count
-SERVICE DAYS, never files, so parts of one service and test recordings can't push out a service).
+SERVICE DAYS, never files. Second ROZHODNUTE: a service day needs one unbroken recording chain).
 
 `srk_plan NOW KEEP RECORD...` is the pure plan: one record per directory entry (`<type> <dev:ino>
 <size> <mtime> <name>`, what `find` prints), the rows in SRK_PLAN. A row is DELETE only on a positive
@@ -31,7 +31,7 @@ def _epoch(stem, fold=0):
 
 def rec(name, size=20 * GIB, mtime=None, kind="f", ident="1:1"):
     if mtime is None:
-        mtime = _epoch(name[:19]) + 3600
+        mtime = _epoch(name[:19]) + 5400      # 90 min
     return "%s %s %s %s.0000000000 %s" % (kind, ident, size, mtime, name)
 
 
@@ -92,9 +92,9 @@ def test_an_unreadable_clock_refuses(now):
 
 
 def test_the_cutoff_is_the_name_never_the_mtime():
-    # the mtimes keep the order of the names (anything else refuses), but put a kept day on another date
-    recs = [rec("2026-11-22 09-00-00.mkv"), rec("2026-11-25 20-00-00.mkv", mtime=_epoch("2026-11-26 12-00-00")),
-            rec("2026-11-26 08-00-00.mkv", size=2 * GIB, mtime=_epoch("2026-11-26 13-00-00")), rec(NINE[-1])]
+    # the recording of the cutoff day ends on the next date
+    recs = [rec("2026-11-22 09-00-00.mkv"), rec("2026-11-25 20-00-00.mkv", mtime=_epoch("2026-11-26 02-00-00")),
+            rec("2026-11-26 08-00-00.mkv", size=2 * GIB), rec(NINE[-1])]
     rc, got, err, _ = plan(recs)
     assert rc == 0, err
     assert list(got.values()).count("DELETE") == 1 and got["2026-11-22 09-00-00.mkv"] == "DELETE"
@@ -151,10 +151,12 @@ def test_the_three_containers_are_recordings(ext):
     (rec("2026-11-30 05-30-01.mkv", mtime=NOW), "future"),
     (rec("2026-11-29 12-00-00.mkv", mtime=NOW + 1), "future"),
     (rec("2026-11-01 09-58-00.mp4"), "same start"),
-    (rec("2026-11-13 10-00-00.mkv", mtime=_epoch("2026-11-13 10-00-00") - 61), "does not match"),
+    (rec("2026-11-13 10-00-00.mkv", mtime=_epoch("2026-11-13 10-00-00") - 61), "not after its start"),
+    (rec("2026-11-13 10-00-00.mkv", mtime=_epoch("2026-11-13 10-00-00") - 1), "not after its start"),
+    (rec("2026-11-13 10-00-00.mkv", mtime=_epoch("2026-11-13 10-00-00")), "not after its start"),
     (rec("2026-11-13 10-00-00.mkv", mtime=_epoch("2026-11-13 10-00-00") + 86401), "does not match"),
-    (rec("2026-11-28 12-00-00.mkv", mtime=_epoch("2026-11-29 11-00-00")), "different order"),
-    (rec("2026-11-28 12-00-00.mkv", mtime=_epoch(NINE[-1][:19]) + 3600), "different order"),
+    (rec("2026-11-28 12-00-00.mkv", mtime=_epoch("2026-11-29 11-00-00")), "overlap"),
+    (rec("2026-11-28 12-00-00.mkv", mtime=_epoch(NINE[-1][:19]) + 5400), "overlap"),
     ("f 1:1 notasize 5.0 2026-11-10 10-00-00.mkv", "unreadable"),
     ("f 1:1 5 2026-11-10 10-00-00.mkv", "unreadable"),
     ("f 1:1 99999999999999999999 5.0 x", "unreadable"),
@@ -170,7 +172,7 @@ def test_odd_input_refuses_the_whole_plan(bad, why):
 
 
 def test_the_mtime_limits_themselves_are_accepted():
-    for delta in (-60, 86400):
+    for delta in (1, 86400):
         n = "2026-11-13 10-00-00.mkv"
         rc, got, err, _ = plan([rec(n, mtime=_epoch(n[:19]) + delta)] + [rec(x) for x in NINE[-2:]])
         assert rc == 0 and got[n] == "DELETE", err
@@ -227,11 +229,12 @@ def deleted(records, keep="2", now=NOW):
     return sorted(n for n, k in got.items() if k == "DELETE")
 
 
-def parts(date, start, count, minutes=15, size=2 * GIB):
+def parts(date, start, count, minutes=15, size=2 * GIB, gap=0):
+    """COUNT recordings of MINUTES each; each one starts GAP seconds after the end of the one before."""
     t = datetime.datetime.strptime("%s %s" % (date, start), "%Y-%m-%d %H-%M-%S")
     out = []
     for i in range(count):
-        stem = (t + datetime.timedelta(minutes=minutes * i)).strftime("%Y-%m-%d %H-%M-%S")
+        stem = (t + datetime.timedelta(seconds=(minutes * 60 + gap) * i)).strftime("%Y-%m-%d %H-%M-%S")
         out.append(rec(stem + ".mkv", size=size, mtime=_epoch(stem) + minutes * 60))
     return out
 
@@ -255,10 +258,14 @@ def test_a_stopped_and_restarted_service_is_one_day_and_every_part_stays():
 
 
 def test_nothing_from_the_cutoff_date_is_deleted_whatever_its_time_or_size():
-    early = rec("2026-11-25 00-00-00.mkv", size=GIB, mtime=_epoch("2026-11-25 01-00-00"))
     late = rec("2026-11-25 23-59-59.mkv", size=GIB, mtime=_epoch("2026-11-26 01-00-00"))
-    before = rec("2026-11-24 23-59-59.mkv", size=GIB, mtime=_epoch("2026-11-25 00-30-00"))
-    assert deleted([before, early, service("2026-11-25"), late, service("2026-11-29")]) == ["2026-11-24 23-59-59.mkv"]
+    days = [service("2026-11-25"), late, service("2026-11-29")]
+    early = rec("2026-11-25 00-00-00.mkv", size=GIB, mtime=_epoch("2026-11-25 01-00-00"))
+    before = rec("2026-11-24 23-00-00.mkv", size=GIB, mtime=_epoch("2026-11-24 23-50-00"))
+    assert deleted([before, early] + days) == ["2026-11-24 23-00-00.mkv"]
+    early = rec("2026-11-25 00-10-00.mkv", size=GIB, mtime=_epoch("2026-11-25 01-00-00"))
+    before = rec("2026-11-24 23-59-59.mkv", size=GIB, mtime=_epoch("2026-11-25 00-00-00"))
+    assert deleted([before, early] + days) == ["2026-11-24 23-59-59.mkv"]
 
 
 def test_a_recording_over_midnight_belongs_to_the_day_it_started():
@@ -290,6 +297,155 @@ def test_a_bench_inside_a_service_window_is_too_small_to_count():
     assert deleted(base + parts("2026-11-29", "10-00-00", 4, minutes=5, size=1600 * 10 ** 6)) == ["2026-11-15 09-58-00.mkv"]
 
 
+BASE = ["2026-11-15", "2026-11-18", "2026-11-22"]
+
+
+def counts(records):
+    """Do these recordings (25.11. or 29.11.2026) make one more service day, and so push out 18.11.?"""
+    got = deleted([service(d) for d in BASE] + records)
+    assert got in (["2026-11-15 09-58-00.mkv"], ["2026-11-15 09-58-00.mkv", "2026-11-18 17-58-00.mkv"]), got
+    return len(got) == 2
+
+
+TEST_DAYS = [("2026-11-29", "07-30-00"), ("2026-11-25", "15-30-00")]     # a Sunday / Wednesday without a service
+
+
+@pytest.mark.parametrize("date,first", TEST_DAYS)
+@pytest.mark.parametrize("count,size,minutes,gap,want", [
+    # gaps above 120 s: never a chain, whatever the number, size and length of the parts
+    (8, 1600, 8, 121, False), (8, 1600, 14, 121, False),            # two VBAN benches of 4 x 1.6 GB
+    (5, 2240, 8, 121, False), (5, 2240, 14, 121, False),            # 5 x 2.24 GB
+    (17, 1100, 8, 121, False), (17, 1100, 14, 121, False),          # 17 x 1.1 GB
+    (4, 5000, 30, 121, False),                                      # 30 min E2E recordings
+    # gaps of 120 s or less: they COUNT as soon as 75 min and 10 GB are reached (accepted, documented)
+    # (a gap below 0 is an overlap)
+    (8, 1600, 14, -1, True), (8, 1600, 14, -30, True), (17, 1100, 8, -30, True), (4, 5000, 30, -30, True),
+    (8, 1600, 8, -30, False), (5, 2240, 14, -30, False),
+    (8, 1600, 8, 120, True), (8, 1600, 14, 120, True), (8, 1600, 14, 0, True),
+    (5, 2240, 14, 120, True), (17, 1100, 8, 120, True), (17, 1100, 14, 0, True), (4, 5000, 30, 120, True),
+    # ... and not before: too short, or too small
+    (8, 1600, 8, 0, False), (5, 2240, 8, 120, False), (5, 2240, 14, 0, False), (2, 6000, 30, 120, False),
+    (4, 1600, 30, 120, False),
+])
+def test_test_recordings_count_only_as_one_unbroken_chain(date, first, count, size, minutes, gap, want):
+    assert counts(parts(date, first, count, minutes=minutes, size=size * 10 ** 6, gap=gap)) is want
+
+
+@pytest.mark.parametrize("date,first", TEST_DAYS)
+def test_ACCEPTED_RISK_a_long_recording_without_a_service_counts_and_pushes_out_a_service(date, first):
+    """Accepted and documented (ROZHODNUTE 29.11.2026): one long forgotten recording, or a rehearsal of
+    11 GB, can't be told from a service. It counts, and the oldest kept service may then be deleted."""
+    start = _epoch("%s %s" % (date, first))
+    for size, minutes in ((60 * GB, 300), (11 * GB, 80)):
+        assert counts([rec("%s %s.mkv" % (date, first), size=size, mtime=start + minutes * 60)])
+
+
+@pytest.mark.parametrize("seconds,frac,want", [
+    (4499, "0000000000", False), (4499, "9999999999", False), (4500, "0000000000", True), (4501, "0000000000", True)])
+def test_a_chain_lasts_at_least_75_minutes_to_the_fraction(seconds, frac, want):
+    n = "2026-11-25 17-58-00.mkv"
+    end = _epoch(n[:19]) + seconds
+    assert counts(["f 1:1 %d %d.%s %s" % (20 * GB, end, frac, n)]) is want
+    # two parts with a gap: the length is the last end minus the first start, gaps included
+    a = rec(n, size=10 * GB, mtime=_epoch(n[:19]) + 1800)
+    assert counts([a, "f 1:1 %d %d.%s 2026-11-25 18-29-00.mkv" % (10 * GB, end, frac)]) is want
+
+
+@pytest.mark.parametrize("before,frac,want", [
+    (119, "0000000000", True), (120, "0000000000", True), (120, "0000000001", True),    # 119.99..9 s
+    (121, "0000000001", False), (121, "9999999999", False), (121, "0000000000", False)])
+def test_the_gap_in_a_chain_is_at_most_120_seconds_to_the_fraction(before, frac, want):
+    """The end is BEFORE seconds before the next name, plus the fraction: a gap of 120.0000000001 s or
+    more breaks the chain. 121 s minus any fraction is still more than 120."""
+    b = "2026-11-25 18-45-00.mkv"
+    a = "f 1:1 %d %d.%s 2026-11-25 18-00-00.mkv" % (6 * GB, _epoch(b[:19]) - before, frac)
+    assert counts([a, rec(b, size=6 * GB, mtime=_epoch(b[:19]) + 3600)]) is want
+
+
+@pytest.mark.parametrize("size,want", [(10 * GB - 1, False), (10 * GB, True)])
+def test_a_chain_has_at_least_ten_gigabytes_and_two_broken_chains_never_add_up(size, want):
+    n = "2026-11-25 17-00-00"
+    assert counts([rec(n + ".mkv", size=size)]) is want
+    # each half is long enough or big enough, but never both, and the break is 10 min
+    a = rec(n + ".mkv", size=size - 4 * GB)
+    assert not counts([a, rec("2026-11-25 18-40-00.mkv", size=9 * GB)])
+
+
+def test_a_file_below_one_gib_joins_no_chain():
+    a = rec("2026-11-25 17-00-00.mkv", size=6 * GB, mtime=_epoch("2026-11-25 17-40-00"))
+    b = rec("2026-11-25 17-50-00.mkv", size=6 * GB, mtime=_epoch("2026-11-25 18-40-00"))
+    for size, want in ((GIB - 1, False), (GIB, True)):
+        bridge = rec("2026-11-25 17-40-30.mkv", size=size, mtime=_epoch("2026-11-25 17-49-30"))
+        assert counts([a, bridge, b]) is want
+
+
+@pytest.mark.parametrize("start,want", [
+    ("14-59-59", False), ("15-00-00", True), ("20-59-59", True), ("21-00-00", False)])
+def test_the_first_part_of_the_whole_chain_must_start_in_the_window(start, want):
+    """A chain that starts just before the window doesn't count, although its later parts start inside.
+    One that starts inside counts, although it ends after the window."""
+    assert counts(parts("2026-11-25", start, 8, minutes=14, size=2 * GB, gap=60)) is want
+
+
+def test_a_chain_from_before_the_window_hides_nothing_of_another_chain_of_that_day():
+    early = parts("2026-11-29", "06-30-00", 6, minutes=20, size=2 * GB)
+    assert not counts(early)
+    assert counts(early + [rec("2026-11-29 09-58-00.mkv")])
+
+
+def test_a_service_split_by_a_longer_gap_does_not_count_and_more_is_kept():
+    a = rec("2026-11-25 17-58-00.mkv", size=8 * GB, mtime=_epoch("2026-11-25 18-40-00"))
+    for start, want in (("18-42-00", True), ("18-42-01", False)):
+        b = rec("2026-11-25 %s.mkv" % start, size=8 * GB, mtime=_epoch("2026-11-25 19-30-00"))
+        assert counts([a, b]) is want
+
+
+def test_a_chain_over_midnight_counts_for_its_first_date_and_is_never_cut_in_two():
+    # a Wednesday chain that ends on Thursday: the cutoff is Wednesday, and both dates stay
+    night = parts("2026-11-18", "20-30-00", 5, minutes=60, size=3 * GB)
+    assert [r.split(" ", 4)[4][:10] for r in night].count("2026-11-19") == 1
+    assert deleted(night + [service("2026-11-22")]) == []
+    assert deleted(night + [service("2026-11-15"), service("2026-11-22")]) == ["2026-11-15 09-58-00.mkv"]
+    # a Saturday chain that runs into the cutoff Sunday: its Saturday part stays with the Sunday part
+    for gap, want in ((0, []), (3600, ["2026-11-21 23-00-00.mkv"])):
+        chain = parts("2026-11-21", "23-00-00", 2, minutes=60, size=3 * GB, gap=gap)
+        assert deleted(chain + [service("2026-11-22"), service("2026-11-25")]) == want
+    # and all of it goes once its last part is older than the cutoff
+    chain = parts("2026-11-21", "23-00-00", 2, minutes=60, size=3 * GB)
+    assert len(deleted(chain + [service("2026-11-25"), service("2026-11-29")])) == 2
+
+
+def test_the_recordings_found_on_strih_pp_all_count():
+    """The issue's nine services, 1.11. to 29.11.2026. Wednesdays had 13.1 to 17.2 GB and Sundays 21.4 to
+    25.2 GB. Two names are exact; the others and all the ends are plausible, not read from the box."""
+    recs = []
+    for n in NINE:
+        sunday = n[:10] in SUN
+        size = {"2026-11-25": 17.2, "2026-11-29": 25.2}.get(n[:10], 21.4 if sunday else 13.1)
+        recs.append(rec(n, size=int(size * GB), mtime=_epoch(n[:19]) + (9000 if sunday else 6000)))
+    rc, got, err, _ = plan(recs, keep="9")
+    assert rc == 0 and set(got.values()) == {"KEEP"}, err
+    for keep in range(2, 9):
+        assert deleted(recs, keep=str(keep)) == NINE[:9 - keep]
+
+
+@pytest.mark.parametrize("start,first", [("2026-10-25 01-30-00", "+0200"), ("2026-03-29 01-30-00", "+0100")])
+def test_a_chain_over_the_clock_change_is_measured_in_real_seconds(start, first):
+    """01:30 to 04:00 local is 3.5 h in October and 1.5 h in March. The window is moved over it for this test."""
+    end = _epoch(start[:11] + "04-00-00")
+    assert end - _epoch(start) == (12600 if first == "+0200" else 5400)
+    later = datetime.date.fromisoformat(start[:10])
+    recs = [rec("%s 17-58-00.mkv" % (later - datetime.timedelta(days=4))), rec(start + ".mkv", mtime=end),
+            rec("%s 17-58-00.mkv" % (later + datetime.timedelta(days=3)))]
+    for limit, rows in ((end - _epoch(start), 1), (end - _epoch(start) + 1, 0)):
+        out, err = _with('SRK_SERVICE_WINDOWS=("7 000000 140000" "3 150000 210000"); SRK_CHAIN_MIN_S=%d\n'
+                         'trap \'printf "%%s\\n" ${SRK_PLAN[@]+"${SRK_PLAN[@]}"} | grep -c ^DELETE || true\' EXIT' % limit,
+                         recs, now=end + 10 * 86400)
+        # with the two 90 min recordings below a limit of 3.5 h only the long one could count
+        want = rows if limit <= 5400 else 0
+        assert out.splitlines() == ["rc=0 rows=3", str(want)], (out, err)
+
+
 def test_an_event_on_another_weekday_is_no_service_and_goes_once_it_is_older():
     event = rec("2026-11-20 18-00-00.mkv", size=40 * GIB)      # a Friday
     assert deleted([event, service("2026-11-22")]) == []
@@ -306,7 +462,7 @@ def test_with_fewer_than_n_service_days_nothing_is_deleted(days):
 @pytest.mark.parametrize("total,counts", [(10 * GB - 1, False), (10 * GB, True), (10 * GB + 1, True)])
 def test_a_service_day_needs_ten_decimal_gigabytes_started_in_the_window(total, counts):
     base = [service("2026-11-18"), service("2026-11-22")]
-    two = [rec("2026-11-25 17-00-00.mkv", size=4 * GB, mtime=_epoch("2026-11-25 17-50-00")),
+    two = [rec("2026-11-25 17-00-00.mkv", size=4 * GB, mtime=_epoch("2026-11-25 17-59-00")),
            rec("2026-11-25 18-00-00.mkv", size=total - 4 * GB)]
     want = ["2026-11-18 17-58-00.mkv"] if counts else []
     assert deleted(base + two) == want
@@ -342,41 +498,120 @@ def test_ignored_files_never_change_what_is_deleted():
     assert deleted(base + noise) == want
 
 
-def test_the_same_date_may_be_out_of_mtime_order():
-    """One date always shares one fate, so its order inside the day decides nothing."""
-    a = rec("2026-11-22 09-00-00.mkv", mtime=_epoch("2026-11-22 12-00-00"))
-    b = rec("2026-11-22 10-00-00.mkv", mtime=_epoch("2026-11-22 11-00-00"))
-    c = rec("2026-11-22 11-30-00.mkv", mtime=_epoch("2026-11-22 12-00-00"))
-    assert deleted([a, b, c, service("2026-11-25"), service("2026-11-29")]) == sorted(
-        r.split(" ", 4)[4] for r in (a, b, c))
-
-
-def test_two_dates_out_of_mtime_order_refuse_even_by_a_tenth_of_a_microsecond():
-    a, b = "2026-11-28 23-00-00.mkv", "2026-11-29 01-00-00.mkv"
-    t = _epoch("2026-11-29 02-00-00")
-    for fa, fb, ok in (("0000000001", "0000000000", False), ("0000000000", "0000000000", False), ("0000000000", "0000000001", True)):
-        recs = ["f 1:1 %d %d.%s %s" % (2 * GIB, t, fa, a), "f 1:1 %d %d.%s %s" % (2 * GIB, t, fb, b)]
+def test_an_overlap_of_more_than_30_seconds_refuses_to_the_fraction():
+    """The end (mtime) against the next NAME, which is a whole second. 30 s itself is still allowed."""
+    a, b = "2026-11-28 22-00-00.mkv", "2026-11-28 23-00-00.mkv"
+    t = _epoch(b[:19])
+    tail = rec(b, size=2 * GIB)
+    for sec, frac, ok in ((0, "0000000000", True), (0, "0000000001", True), (29, "9999999999", True), (30, "0000000000", True),
+                          (30, "0000000001", False), (31, "0000000000", False), (999, "0000000000", False)):
+        recs = ["f 1:1 %d %d.%s %s" % (2 * GIB, t + sec, frac, a), tail]
         for order in (recs, recs[::-1]):
             rc, got, err, _ = plan(order + [service("2026-11-15"), service("2026-11-18"), service("2026-11-22")])
-            assert (rc == 0) == ok, (fa, fb, err)
-    # dates that are not neighbours in the listing either: every older day against every newer one
-    far = rec("2026-11-27 23-00-00.mkv", size=2 * GIB, mtime=_epoch("2026-11-28 22-59-00"))
-    mid = rec("2026-11-28 08-00-00.mkv", size=2 * GIB, mtime=_epoch("2026-11-28 23-30-00"))
-    last = rec("2026-11-29 00-10-00.mkv", size=2 * GIB, mtime=_epoch("2026-11-28 22-59-30") + 4300)
-    assert plan([far, mid, last])[0] == 0
-    last = rec("2026-11-28 22-00-00.mkv", size=2 * GIB, mtime=_epoch("2026-11-28 22-58-00"))
-    assert plan([far, mid, last])[0] != 0
+            assert (rc == 0) == ok, (sec, frac, err)
+            assert ok or (got == {} and "overlap" in err and a in err and b in err), err
 
 
-def test_a_newer_date_must_be_later_than_every_file_of_an_older_one():
-    """The last file of the older date is early enough, its first file isn't."""
-    a1 = rec("2026-11-28 22-00-00.mkv", mtime=_epoch("2026-11-29 03-00-00"))
-    a2 = rec("2026-11-28 22-30-00.mkv", mtime=_epoch("2026-11-29 01-00-00"))
-    b = rec("2026-11-29 00-30-00.mkv", mtime=_epoch("2026-11-29 02-00-00"))
-    for recs in ([a1, a2, b], [b, a2, a1]):
-        rc, got, err, _ = plan(recs)
-        assert rc != 0 and got == {} and "different order" in err, err
-    assert plan([a2, b])[0] == 0
+def test_a_part_must_end_after_the_one_before_by_any_fraction():
+    """Also inside the 30 s, and an equal end refuses too: it can't be two parts of one recording."""
+    a, b = "2026-11-28 22-00-00.mkv", "2026-11-28 23-00-00.mkv"
+    t = _epoch(b[:19])
+    for sec, frac, ok in ((19, "9999999999", False), (20, "4999999999", False), (20, "5000000000", False),
+                          (20, "5000000001", True), (21, "0000000000", True)):
+        rc, got, err, _ = plan(["f 1:1 %d %d.5000000000 %s" % (2 * GIB, t + 20, a), "f 1:1 %d %d.%s %s" % (2 * GIB, t + sec, frac, b)])
+        assert (rc == 0) == ok, (sec, frac, err)
+        assert ok or (got == {} and "does not end after" in err and a in err and b in err), err
+
+
+def test_the_end_of_a_recording_must_be_after_its_start_by_any_fraction():
+    n = "2026-11-28 22-00-00.mkv"
+    for sec, frac, ok in ((0, "0000000000", False), (0, "0000000001", True), (-1, "9999999999", False)):
+        rc, got, err, _ = plan(["f 1:1 %d %d.%s %s" % (2 * GIB, _epoch(n[:19]) + sec, frac, n)])
+        assert (rc == 0) == ok, (sec, frac, err)
+        assert ok or (got == {} and "not after its start" in err), err
+
+
+def test_test_recordings_that_overlap_more_refuse():
+    for count, size, minutes in ((8, 1600, 14), (5, 2240, 14), (17, 1100, 8)):
+        rc, got, err, _ = plan([service(d) for d in BASE] + parts("2026-11-29", "07-30-00", count, minutes, size * 10 ** 6, gap=-31))
+        assert rc != 0 and got == {} and "overlap" in err, err
+
+
+def test_an_overlap_with_an_ignored_file_is_no_overlap():
+    small = rec("2026-11-29 10-30-00.mkv", size=GIB - 1)
+    assert deleted([service("2026-11-22"), service("2026-11-25"), service("2026-11-29"), small]) == ["2026-11-22 09-58-00.mkv"]
+
+
+def split(date, start, count, minutes, size, over):
+    """An auto-split recording: each part starts on time, and ends OVER seconds (a float) after the next start."""
+    out = []
+    for r in parts(date, start, count, minutes=minutes, size=size):
+        kind, ident, sz, mtime, name = r.split(" ", 4)
+        ns = int(mtime.split(".")[0]) * 10 ** 9 + int(over * 10 ** 9)
+        out.append("%s %s %s %d.%09d0 %s" % (kind, ident, sz, ns // 10 ** 9, ns % 10 ** 9, name))
+    return out
+
+
+@pytest.mark.parametrize("over", [0, 0.25, 1.75, 29.5, 30])
+def test_an_automatic_obs_split_counts_as_one_day_and_every_part_is_kept(over):
+    """OBS 32.2 names the next part BEFORE it closes the old one, so a small overlap is expected. That was
+    read in the upstream source, and not measured on a real split recording."""
+    for date, start in (("2026-11-25", "17-58-00"), ("2026-11-29", "09-58-00")):
+        for count, minutes in ((3, 30), (6, 15)):
+            assert counts(split(date, start, count, minutes, 12 * GB // count, over))
+    days = split("2026-11-25", "17-58-00", 6, 15, 3 * GB, over) + split("2026-11-29", "09-58-00", 10, 15, 3 * GB, over)
+    assert deleted(days) == []
+    assert deleted([service("2026-11-22")] + days) == ["2026-11-22 09-58-00.mkv"]
+
+
+def test_an_overlap_in_the_middle_of_a_split_still_refuses():
+    good = split("2026-11-25", "17-58-00", 6, 15, 3 * GB, 2)
+    bad = good[:3] + [split("2026-11-25", "17-58-00", 6, 15, 3 * GB, 30.5)[3]] + good[4:]
+    rc, got, err, _ = plan([service(d) for d in BASE] + bad)
+    assert rc != 0 and got == {} and "overlap" in err, err
+
+
+def test_the_overlap_is_not_counted_twice_in_the_length():
+    """Three parts that each last 25:20: added up they are 76 min, but first start to last end is 75:20 - 20 s."""
+    n = "2026-11-25 17-58-00"
+    for end, want in ((4499, False), (4500, True)):
+        recs = [rec(n + ".mkv", size=4 * GB, mtime=_epoch(n) + 1520), rec("2026-11-25 18-23-00.mkv", size=4 * GB, mtime=_epoch(n) + 3020),
+                rec("2026-11-25 18-48-00.mkv", size=4 * GB, mtime=_epoch(n) + end)]
+        assert counts(recs) is want
+
+
+def test_a_small_overlap_joins_across_a_window_edge_and_across_midnight():
+    """Joined parts are ONE chain, and its first part alone decides its window and its date."""
+    big = rec("2026-11-25 15-00-00.mkv")
+    for start, end, want in (("14-30-00", "15-00-20", False), ("14-30-00", "14-57-59", True)):
+        first = rec("2026-11-25 %s.mkv" % start, size=2 * GB, mtime=_epoch("2026-11-25 " + end))
+        assert counts([first, big]) is want
+    # a Saturday recording that ends 20 s into a Sunday one: both keep the Sunday's fate
+    sat = rec("2026-11-21 23-00-00.mkv", size=3 * GB, mtime=_epoch("2026-11-22 00-00-20"))
+    sun = rec("2026-11-22 00-00-00.mkv", size=3 * GB, mtime=_epoch("2026-11-22 01-00-00"))
+    assert deleted([sat, sun, service("2026-11-22"), service("2026-11-25")]) == []
+    assert deleted([sat, sun, service("2026-11-25"), service("2026-11-29")]) == [sat.split(" ", 4)[4], sun.split(" ", 4)[4]]
+
+
+def test_a_copied_or_restored_mtime_refuses():
+    """A restored or copied file gets the time of the copy, and reaches into a later recording."""
+    copied = rec("2026-11-25 17-58-00.mkv", mtime=_epoch("2026-11-26 10-00-00"))
+    other = rec("2026-11-26 09-00-00.mkv", size=2 * GIB)
+    rc, got, err, _ = plan([service("2026-11-18"), service("2026-11-22"), copied, other])
+    assert rc != 0 and got == {} and "overlap" in err, err
+    rc, got, err, _ = plan([service("2026-11-18"), service("2026-11-22"),
+                            rec("2026-11-25 17-58-00.mkv", mtime=_epoch("2026-11-29 10-00-00"))])
+    assert rc != 0 and got == {} and "does not match" in err, err
+
+
+def test_a_remux_alone_with_a_later_mtime_is_the_documented_gap():
+    """A remux whose original is gone, within a day and before any later recording: its length can't be
+    told from its name and mtime, so a 30 min recording of 11 GB reads as 3 h and COUNTS. Accepted and
+    documented (.claude/rules/strih-recordings-keep.md): a person compares the counted days."""
+    real = rec("2026-11-25 17-58-00.mkv", size=11 * GB, mtime=_epoch("2026-11-25 17-58-00") + 1800)
+    remux = rec("2026-11-25 17-58-00.mp4", size=11 * GB, mtime=_epoch("2026-11-25 17-58-00") + 10800)
+    assert not counts([real])
+    assert counts([remux])
 
 
 def test_a_remux_pair_refuses_because_it_would_count_twice():
@@ -415,7 +650,7 @@ def test_a_name_in_the_repeated_hour_is_read_as_the_second_pass():
     assert deleted([rec(n, mtime=second + 1200)] + later, now=now) == [n]
     assert deleted([rec(n, mtime=first + 5400)] + later, now=now) == [n]
     rc, got, err, _ = plan([rec(n, mtime=first + 1200)] + later, now=now)
-    assert rc != 0 and got == {} and "does not match" in err, err
+    assert rc != 0 and got == {} and "not after its start" in err, err
 
 
 # --- the time zone --------------------------------------------------------------------------------------------
@@ -455,7 +690,8 @@ def test_the_rule_is_named_constants_in_one_place():
     assert 'SRK_SERVICE_WINDOWS=("7 070000 140000" "3 150000 210000")' in code
     assert "SRK_SERVICE_DAY_BYTES=10000000000" in code
     # 070000 is also the end of the delete window, its own constant
-    for literal, n in (("070000", 2), ("140000", 1), ("150000", 1), ("210000", 1), ("10000000000", 1)):
+    assert "SRK_CHAIN_MIN_S=4500 " in code and "SRK_CHAIN_GAP_S=120 " in code and "SRK_CHAIN_OVERLAP_S=30\n" in code
+    for literal, n in (("070000", 2), ("140000", 1), ("150000", 1), ("210000", 1), ("10000000000", 1), ("4500", 1)):
         assert code.count(literal) == n, literal
 
 
