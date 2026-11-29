@@ -75,6 +75,7 @@ print(os.environ.get("FAKE_IMPORT", "ok"))
 
 class Rig:
     def __init__(self, tmp, box="strih-pp", timer="disabled"):
+        os.umask(0o022)      # like CI: the directory checks refuse what dev1's 002 makes group-writable
         self.tmp, self.box = tmp, box
         self.root, self.s, self.boxes, bindir = tmp / "root", tmp / "s", tmp / "boxes", tmp / "bin"
         for d in (self.root, self.s, bindir):
