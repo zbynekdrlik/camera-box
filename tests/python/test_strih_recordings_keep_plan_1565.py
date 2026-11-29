@@ -182,6 +182,15 @@ def test_a_failing_date_command_refuses():
     assert r.stdout.strip() == "rc=1 rows=0", r.stdout + r.stderr
 
 
+def test_a_date_command_that_normalises_an_impossible_date_refuses():
+    r = subprocess.run(
+        ["bash", "-c", 'set -euo pipefail; . "$1"; shift; date() { echo "%d 2026-03-02 10-00-00"; }; rc=0; '
+                       'srk_plan "$@" || rc=$?; echo "rc=$rc rows=${#SRK_PLAN[@]}"' % (NOW - 99999), "t",
+         str(SCRIPT), str(NOW), "2", rec("2026-02-30 10-00-00.mkv", mtime=NOW - 99999)],
+        capture_output=True, text=True, timeout=60)
+    assert r.stdout.strip() == "rc=1 rows=0", r.stdout + r.stderr
+
+
 # --- shared with the E2E executor: copies that cannot drift (that script runs as `bash -s` on the box) ----
 
 def _function(text, name):

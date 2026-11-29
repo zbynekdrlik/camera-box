@@ -467,6 +467,7 @@ def test_the_script_reads_no_environment_and_ignores_injected_functions(tmp_path
     assigned |= set(re.findall(r"\b((?:SRK|R)_[A-Z_]+)=", code))
     read = set(re.findall(r"\$\{?#?([A-Z][A-Z0-9_]*)", code))
     assert read - assigned <= {"BASH_SOURCE", "BASH_REMATCH"}, read - assigned
+    assert not re.findall(r"\$\{[A-Z][A-Z0-9_]*:?[-=+?]", code)   # no "from the environment, else a default"
     assert "-I" in re.search(r"^srk_guard\(\).*", text, re.M).group(0)
     mark = tmp_path / "ran"
     (tmp_path / "env.sh").write_text("touch %s\n" % mark)

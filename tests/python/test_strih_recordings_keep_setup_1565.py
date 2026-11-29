@@ -134,6 +134,14 @@ def test_the_loader_takes_only_valid_facts_for_the_role(rig, box, key, value, ok
     assert ok or key in r.stderr, r.stderr
 
 
+@pytest.mark.parametrize("timer", ["disabled", "enabled"])
+def test_a_complete_rule_on_a_stream_box_is_refused(rig, timer):
+    rig.fact("STRIH_RECORDINGS_KEEP", "2", "stream-snv")
+    rig.fact("STRIH_RECORDINGS_KEEP_TIMER", timer, "stream-snv")
+    r = rig.bash('strih_box_load "$1"', "stream-snv")
+    assert r.returncode != 0 and "STRIH_RECORDINGS_KEEP" in r.stderr, r.stderr
+
+
 # --- the units -----------------------------------------------------------------------------------------------
 
 def _ini(path):
