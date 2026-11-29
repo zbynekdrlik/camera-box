@@ -73,8 +73,10 @@ Its name and mtime agree, so nothing here can notice. dsync health is graded sep
 reads the first real plan on each box.
 
 **bash ignores `set -e` in `f || ...`.** Every command in the plan and the gates that can fail is
-checked by hand (`recordings-retention.md` has the lesson). The listing is NUL-separated, and
-`wait "$!"` reads `find`'s own exit status.
+checked by hand (`recordings-retention.md` has the lesson). The listing is NUL-separated,
+and `find`'s exit status is its last record (`rc=0`): a failed or cut-off listing is refused. **Never
+use `wait "$!"` for a process substitution:** bash 5.2 returned -1 for it in 3 of 107,600 fresh shells
+on a loaded dev1, although `find` had exited 0.
 
 ## Before EACH delete, everything is read again
 

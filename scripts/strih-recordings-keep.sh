@@ -345,13 +345,23 @@ srk_find_dir() {
   SRK_DIR="$dir"
 }
 
-# srk_scan -> SRK_RECS: one NUL-safe record per entry of SRK_DIR, never recursive; a failed listing is rc 1
-# (`wait` reads find's own status, which a process substitution otherwise loses).
+# srk_scan -> SRK_RECS: one NUL-safe record per entry of SRK_DIR, never recursive. find's exit status
+# comes as the LAST record, after all the others: a failed, killed or cut-off listing has no `rc=0` there
+# and is refused. (`wait "$!"` can't be used: bash 5.2 returned -1 for it in 3 of 107600 fresh shells
+# although find had exited 0.) `set +e`: the substitution inherits errexit, which would skip the status.
 srk_scan() {
+  local n
   SRK_RECS=()
-  mapfile -d '' -t SRK_RECS < <(find "${SRK_DIR}/" -mindepth 1 -maxdepth 1 -printf '%y %D:%i %s %T@ %f\0') \
-    || { srk_err "cannot list ${SRK_DIR}"; return 1; }
-  wait "$!" || { SRK_RECS=(); srk_err "cannot list ${SRK_DIR}"; return 1; }
+  mapfile -d '' -t SRK_RECS < <(
+    set +e
+    find "${SRK_DIR}/" -mindepth 1 -maxdepth 1 -printf '%y %D:%i %s %T@ %f\0'
+    printf 'rc=%s\0' "$?"
+  ) || { SRK_RECS=(); srk_err "cannot list ${SRK_DIR}"; return 1; }
+  n="${#SRK_RECS[@]}"
+  if [ "$n" -lt 1 ] || [ "${SRK_RECS[n - 1]}" != "rc=0" ]; then
+    SRK_RECS=(); srk_err "cannot list ${SRK_DIR} (the listing failed or is incomplete)"; return 1
+  fi
+  unset "SRK_RECS[n - 1]"
 }
 
 # srk_clock -> SRK_NOW, the ONE reading of the clock that a turn's plan and all of its checks use.
