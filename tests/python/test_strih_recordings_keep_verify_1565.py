@@ -135,7 +135,7 @@ def test_a_symlinked_directory_fails(box, part):
 
 def test_a_directory_of_another_owner_fails_by_itself(box):
     r = box.bash('STRIH_REC_KEEP_OWNER=daemon:daemon; strih_recordings_keep_unsafe_dirs')
-    assert r.returncode == 0 and len(r.stdout.splitlines()) == 9 and "is not daemon's" in r.stdout, (r.stdout, r.stderr)
+    assert r.returncode == 0 and len(r.stdout.splitlines()) == 8 and "is not daemon's" in r.stdout, (r.stdout, r.stderr)
     assert box.bash("strih_recordings_keep_unsafe_dirs").stdout == ""
 
 

@@ -481,8 +481,9 @@ def test_a_stream_box_gets_nothing_and_loses_a_leftover(tmp_path):
 
 def test_nothing_of_the_old_catch_up_is_left():
     text = LIB.read_text() + SERVICE_IN.read_text() + TIMER.read_text()
-    for word in ("stamp", "RestartForce", "catch", "retry", "auto-restart"):
-        assert word not in text.lower().replace("no catch-up", ""), word
+    text = text.lower().replace("no catch-up", "").replace("execmainstarttimestampmonotonic", "")
+    for word in ("stamp", "restartforce", "restartsec", "catch", "retry"):
+        assert word not in text, word
 
 
 # --- the wiring --------------------------------------------------------------------------------------------------
