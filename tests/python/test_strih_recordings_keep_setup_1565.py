@@ -610,7 +610,7 @@ def test_setup_turns_it_off_before_anything_else_and_on_as_its_last_action():
     # after it: the end of both ifs, the warning of the other branch, and the last line
     assert [x.split()[0] for x in code[on[0] + 1:]] == ["fi", "else", "warn", "fi", "echo"]
     assert s.count("STRIH_REC_KEEP_SETUP=ready ") == 2 and "export STRIH_REC_KEEP_SETUP" not in s
-    users = [f.name for f in (*SCRIPTS.glob("*.sh"), *(SCRIPTS / "lib").glob("*.sh")) if "STRIH_REC_KEEP_SETUP" in f.read_text()]
+    users = [f.name for f in SCRIPTS.rglob("*.sh") if "STRIH_REC_KEEP_SETUP" in f.read_text()]
     assert sorted(users) == ["setup-strih.sh", "strih-recordings-keep.sh"]
 
 
