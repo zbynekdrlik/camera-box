@@ -3,12 +3,15 @@
 cannot do safely in bash. Run by that script only.
 
   open-check DIR                          is any regular file directly in DIR open in ANY process?
-  delete DIR NAME DEV:INO SIZE MTIME      unlink DIR/NAME, only if it is exactly that file and unused
+  delete DIR NAME DEV:INO SIZE MTIME DEADLINE
+                                          unlink DIR/NAME, only if it is exactly that file and unused, and
+                                          only until DEADLINE (whole seconds of the boot clock)
   obs-state                               what the local OBS does: idle | recording | streaming | replay-buffer
   obs-record-dir DIR                      0 only when the running OBS records into exactly DIR
   import-check                            the OBS client can be imported here (nothing is connected)
 
-Exit: 0 free / deleted / answered, 3 a file is open, 1 not proven (nothing deleted), 2 usage.
+Exit: 0 free / deleted / answered, 3 a file is open or the deadline has passed, 1 not proven (nothing
+deleted), 2 usage.
 
 HOW "NOBODY HAS IT OPEN" IS PROVEN. This runs as the recordings' owner, not as root, so it cannot read
 another user's /proc/<pid>/fd, and "nothing seen there" would prove nothing. It asks the kernel: a WRITE
@@ -25,16 +28,26 @@ name, and F_GETLEASE (a waiting open shows there). The second one ends in the un
 held. Twice, because a writer that happens to be there only during the first self-test would cause the
 refusal that the self-test takes as proof. unlink is one atomic call: a kill before it leaves the file
 whole, a kill after it leaves it gone, and the kernel drops the lease.
+
+A PAUSED OR SUSPENDED RUN (Ctrl-Z, SIGSTOP, a suspended box) must not delete on old answers. The script
+gives each turn a deadline on CLOCK_BOOTTIME, which also runs while the box is suspended (/proc/uptime is
+the same clock). It is checked first, and again after the last proof, right before the unlink. The
+limit is below the kernel's lease-break time (45 s by default), after which an open that waits for our
+lease gets the file. NOT covered: a pause between that last check and the unlink, two calls in a row. If
+it lasts longer than the lease-break time, a process that opened the file meanwhile loses its name.
 """
 import errno
 import fcntl
 import os
+import re
 import signal
 import stat
 import sys
+import time
 
 OBS_PORT = 4455           # the no-auth server setup-strih step 7 seeds, as every on-box tool dials it
 REQUEST_TIMEOUT_S = 5
+MAX_TURN_S = 30           # = SRK_MAX_TURN_S of the script: no deadline may be further ahead than this
 
 
 class Unproven(Exception):
@@ -43,6 +56,24 @@ class Unproven(Exception):
 
 class InUse(Exception):
     """A process has a file open."""
+
+
+class Late(Exception):
+    """The turn took too long: its answers are old."""
+
+
+def _boottime():
+    return time.clock_gettime(time.CLOCK_BOOTTIME)
+
+
+def _check_deadline(deadline):
+    if not re.fullmatch("[0-9]{1,12}", deadline):
+        raise Unproven("the deadline reads %r" % deadline)
+    left = int(deadline) - _boottime()
+    if left > MAX_TURN_S:
+        raise Unproven("the deadline is %.1f s ahead, and at most %d s are allowed" % (left, MAX_TURN_S))
+    if left < 0:
+        raise Late("this run was paused or too slow: the deadline passed %.1f s ago" % -left)
 
 
 def _open(dirfd, name):
@@ -142,8 +173,9 @@ def _proven_lease(dirfd, name, want):
             os.close(fd)
 
 
-def delete(path, name, ident, size, mtime):
-    """Unlink PATH/NAME while its lease is held, only if it is still the planned file."""
+def delete(path, name, ident, size, mtime, deadline):
+    """Unlink PATH/NAME while its lease is held, only if it is still the planned file and in time."""
+    _check_deadline(deadline)
     if not name or name in (".", "..") or "/" in name:
         raise Unproven("%r is not a name in the directory" % name)
     want = (ident, size, mtime)
@@ -152,6 +184,7 @@ def delete(path, name, ident, size, mtime):
         os.close(_proven_lease(dirfd, name, want))   # the first proof; closing drops its lease
         fd = _proven_lease(dirfd, name, want)        # the second one, from scratch
         try:
+            _check_deadline(deadline)                # nothing may come between this and the unlink
             os.unlink(name, dir_fd=dirfd)
         finally:
             os.close(fd)
@@ -228,7 +261,7 @@ def main(argv):
         if len(argv) == 2 and argv[0] == "open-check":
             open_check(argv[1])
             print("free")
-        elif len(argv) == 6 and argv[0] == "delete":
+        elif len(argv) == 7 and argv[0] == "delete":
             delete(*argv[1:])
         elif argv == ["obs-state"]:
             print(obs_state())
@@ -243,6 +276,9 @@ def main(argv):
             return 2
     except InUse as e:
         print("IN USE: %s" % e, file=sys.stderr)
+        return 3
+    except Late as e:
+        print("TOO LATE: %s" % e, file=sys.stderr)
         return 3
     except Unproven as e:
         print("NOT PROVEN: %s" % e, file=sys.stderr)

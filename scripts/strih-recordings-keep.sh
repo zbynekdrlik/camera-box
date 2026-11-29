@@ -38,7 +38,8 @@ set -euo pipefail
 # 60 min; exactly one OBS runs, its websocket says that it doesn't record, stream or run a replay buffer,
 # and it records into this directory; no process of ANY user has a file in the directory open
 # (strih_recordings_guard.py, a kernel write lease). The delete itself happens while the lease on that
-# file is held. "Cannot read it" always stops. INT, TERM and HUP stop before the next delete.
+# file is held, and at most SRK_MAX_TURN_S after the turn began, measured on a clock that also runs while
+# the box is suspended: a run that was paused deletes nothing more. "Cannot read it" always stops. INT, TERM and HUP stop before the next delete.
 #
 # Exit: 0 done (or nothing to delete), 1 refused or failed, 2 usage, 3 held: a normal state stopped it
 # (outside the window, in a service window, recording, streaming, OBS off, an open or fresh file, just booted, a signal).
@@ -73,13 +74,14 @@ SRK_DELETE_FROM=050000      # deletes only from here ...
 SRK_DELETE_TO=070000        # ... to here, local time, every day (--any-time skips only these two)
 SRK_GUARD_TIMEOUT_S=60      # one guard call, then SRK_GUARD_KILL_S more before it is killed
 SRK_GUARD_KILL_S=5
+SRK_MAX_TURN_S=30           # from the listing of a turn to its unlink (= MAX_TURN_S of the guard)
 # No delete starts in the last SRK_WINDOW_MARGIN_S of that window, or this long before a service window
 # and until it ends. One turn makes four guard calls of at
 # most 65 s each (260 s); this is more than twice that, and equals the service's TimeoutStartSec.
 SRK_WINDOW_MARGIN_S=600
 SRK_MTIME_LATE_S=86400      # a recording ends (its mtime) after its start, and at most this much after it
 # The state of a run. Set here, so nothing of it can come from the caller's environment.
-SRK_ANY_TIME=0 SRK_WHY="" SRK_NOW="" SRK_KEEP="" SRK_DIR="" SRK_ROW="" SRK_CURRENT="" SRK_DRY_RC=0
+SRK_ANY_TIME=0 SRK_WHY="" SRK_NOW="" SRK_KEEP="" SRK_DIR="" SRK_ROW="" SRK_CURRENT="" SRK_DRY_RC=0 SRK_TURN=""
 SRK_CUTOFF="" SRK_SERVICE_DAYS=0 SRK_LARGEST_DAY=0
 SRK_RECS=() SRK_PLAN=()
 # Digit sets are spelled out: a bracket range follows the locale.
@@ -302,7 +304,9 @@ rr_obs_profile_record_dir() {
 srk_now() { date +%s; }
 srk_uid() { id -u; }
 srk_home() { getent passwd "$(srk_uid)" | cut -d: -f6; }
-srk_uptime_s() { local up; read -r up _ < /proc/uptime || return 1; printf '%s\n' "${up%%.*}"; }
+# /proc/uptime is CLOCK_BOOTTIME: it also runs while the box is suspended.
+srk_boottime() { local up; read -r up _ < /proc/uptime || return 1; printf '%s\n' "${up%%.*}"; }
+srk_uptime_s() { srk_boottime; }
 srk_fs_type() { stat -f -c %T -- "$1"; }
 srk_free_bytes() {
   local out
@@ -676,6 +680,9 @@ srk_execute() {
   # One file per turn, everything read again in each turn. A turn deletes a file only when the FIRST plan
   # (printed above) already named exactly that file, so a run never goes past what its log shows.
   while :; do
+    if ! SRK_TURN="$(srk_boottime)" || ! [[ "$SRK_TURN" =~ ^[0123456789]{1,12}$ ]]; then
+      SRK_WHY="the boot clock cannot be read"; srk_stop 1 || return $?
+    fi
     srk_refresh || return 1
     srk_first_delete
     [ -n "$SRK_ROW" ] || break
@@ -686,11 +693,11 @@ srk_execute() {
     rc=0; srk_gates || rc=$?
     [ "$rc" = 0 ] || { srk_stop "$rc" || return $?; }
     SRK_CURRENT="$R_NAME"
-    rc=0; srk_delete "$SRK_DIR" "$R_NAME" "$R_ID" "$R_SIZE" "$R_MTIME" || rc=$?
+    rc=0; srk_delete "$SRK_DIR" "$R_NAME" "$R_ID" "$R_SIZE" "$R_MTIME" "$((10#$SRK_TURN + SRK_MAX_TURN_S))" || rc=$?
     SRK_CURRENT=""
     case "$rc" in
       0) ;;
-      3) SRK_WHY="'${R_NAME}' is in use"; srk_stop 3 || return $? ;;
+      3) SRK_WHY="'${R_NAME}' is in use, or this turn took longer than ${SRK_MAX_TURN_S} s (named above)"; srk_stop 3 || return $? ;;
       *) SRK_WHY="'${R_NAME}' could not be deleted safely"; srk_stop 1 || return $? ;;
     esac
     if [ -e "${SRK_DIR}/${R_NAME}" ] || [ -L "${SRK_DIR}/${R_NAME}" ]; then
