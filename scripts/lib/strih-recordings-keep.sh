@@ -157,8 +157,8 @@ strih_recordings_keep_off() {
 _strih_rec_keep_write() {
   mkdir -p -- "${STRIH_REC_KEEP_ROOT:-}${5%/*}" || return 1
   ( obs_box_write_if_changed_rendered "${STRIH_REC_KEEP_ROOT:-}$5" "$4" "${STRIH_REC_KEEP_OWNER:-root:root}" \
-      "recordings keep" strih_recordings_keep_render "$1" "$2" "$3" "$5" ) \
-    && [ -f "${STRIH_REC_KEEP_ROOT:-}$5" ] && [ ! -L "${STRIH_REC_KEEP_ROOT:-}$5" ]
+      "recordings keep" strih_recordings_keep_render "$1" "$2" "$3" "$5" ) || return 1
+  [ -f "${STRIH_REC_KEEP_ROOT:-}$5" ] && [ ! -L "${STRIH_REC_KEEP_ROOT:-}$5" ]
 }
 
 # strih_recordings_keep_import_check -> the INSTALLED guard can import its OBS client the way the service
