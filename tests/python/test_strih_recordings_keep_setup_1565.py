@@ -78,6 +78,22 @@ print(os.environ.get("FAKE_IMPORT", "ok"))
 '''
 
 
+FAKE_VERIFY = r'''#!/bin/bash
+# the final verification: what it was told, and whether the rule was on while it ran
+echo "$* setup=${STRIH_REC_KEEP_SETUP-unset} on=$([ -L "$STRIH_REC_KEEP_ROOT/$FAKE_WANTS" ] || [ -e "$FAKE_S/active-strih-recordings-keep.timer" ] && echo yes || echo no) keep=$(cat "$STRIH_REC_KEEP_ROOT/$FAKE_CONF" 2>&1)" >> "$FAKE_S/verify"
+exit "${FAKE_VERIFY_RC:-0}"
+'''
+
+
+def setup_text():
+    """The REAL lines of setup-strih.sh: the first off, step 16m's call, and everything from step 17 on."""
+    s = (SCRIPTS / "setup-strih.sh").read_text()
+    off = [x for x in s.splitlines() if x.startswith("strih_recordings_keep_off || fail ")]
+    put = [x for x in s.splitlines() if x.startswith('strih_recordings_keep_install "${HERE}/.." "$DESKTOP_USER" || fail ')]
+    assert len(off) == len(put) == 1, (off, put)
+    return off[0], put[0], s[s.index("\nstep 17 ") + 1:]
+
+
 class Rig:
     def __init__(self, tmp, box="strih-pp", timer="disabled"):
         os.umask(0o022)      # like CI: the directory checks refuse what dev1's 002 makes group-writable
@@ -115,9 +131,39 @@ class Rig:
         return self.bash('strih_box_load "$1" >/dev/null; %s\nstrih_recordings_keep_install "$2" "$3" || exit 7' % pre,
                          self.box, repo, user, **env)
 
+    def checkout(self):
+        """A checkout with the real files of the rule, and the fake final verification."""
+        tree = self.tmp / "checkout"
+        if not tree.exists():
+            for d in ("scripts", "systemd"):
+                (tree / d).mkdir(parents=True)
+            for f in ("strih-recordings-keep.sh", "strih_recordings_guard.py", "obs_phase2.py"):
+                shutil.copy(SCRIPTS / f, tree / "scripts" / f)
+            for f in (SERVICE_IN, TIMER):
+                shutil.copy(f, tree / "systemd" / f.name)
+            f = tree / "scripts" / "verify-strih.sh"
+            f.write_text(FAKE_VERIFY)
+            f.chmod(0o755)
+        return tree
+
+    def setup(self, user="operator", repo=None, pre="", between="", **env):
+        """Setup's own lines, in setup's own order, under its own strict mode."""
+        off, put, final = setup_text()
+        for name in ("log", "verify"):
+            (self.s / name).unlink(missing_ok=True)
+        return self.bash('GREEN="" NC="" TOTAL_STEPS=17 HERE="$2/scripts" DESKTOP_USER="$3" STRIH_FACT_BOX="$1" BOX_NAME="$1"\n'
+                         'step() { echo "step $1"; }; warn() { echo "WARN $1"; }\n'
+                         'strih_lx_reboot_pending() { [ "${FAKE_PENDING:-}" = 1 ]; }\n'
+                         'strih_box_load "$1" >/dev/null\n%s\n%s\n%s\n%s\n%s' % (pre, off, between, put, final),
+                         self.box, repo or self.checkout(), user, FAKE_WANTS=WANTS, FAKE_CONF=CONF, **env)
+
+    def verified(self):
+        p = self.s / "verify"
+        return p.read_text() if p.exists() else ""
+
     def turned_on(self):
         self.fact("STRIH_RECORDINGS_KEEP_TIMER", "enabled")
-        r = self.install()
+        r = self.setup()
         assert r.returncode == 0, r.stderr
         assert self.is_on()
         return self
@@ -258,9 +304,9 @@ def test_a_fresh_install_writes_every_file_and_leaves_the_timer_disabled(rig):
 def test_an_unchanged_re_run_keeps_the_files_and_the_declared_state(rig):
     for timer in ("disabled", "enabled"):
         rig.fact("STRIH_RECORDINGS_KEEP_TIMER", timer)
-        assert rig.install().returncode == 0
+        assert rig.setup().returncode == 0
         before = [(rig.root / f).stat().st_mtime_ns for f in FILES[:5]]
-        assert rig.install().returncode == 0
+        assert rig.setup().returncode == 0
         assert [(rig.root / f).stat().st_mtime_ns for f in FILES[:5]] == before
         assert rig.is_on() if timer == "enabled" else not (rig.enabled() or rig.active())
         assert (rig.root / CONF).is_file()
@@ -268,19 +314,22 @@ def test_an_unchanged_re_run_keeps_the_files_and_the_declared_state(rig):
 
 
 @pytest.mark.parametrize("index", range(6))
-def test_every_run_turns_it_off_first_then_writes_then_enables_then_starts(rig, index):
+def test_every_run_turns_it_off_first_then_writes_then_verifies_then_turns_it_on(rig, index):
     rig.turned_on()
     f = rig.root / FILES[index]
     want = f.read_bytes()
     f.write_text("old\n")
-    r = rig.install(pre="real=\"$(declare -f strih_recordings_keep_render | sed '1s/.*/real_render()/')\"; eval \"$real\"; "
+    r = rig.setup(pre="real=\"$(declare -f strih_recordings_keep_render | sed '1s/.*/real_render()/')\"; eval \"$real\"; "
                         "strih_recordings_keep_render() { echo \"render ${4##*/}\" >> \"$FAKE_S/log\"; real_render \"$@\"; }")
     assert r.returncode == 0, r.stderr
     assert f.read_bytes() == want and rig.is_on()
+    assert rig.verified() == "--box strih-pp setup=ready on=no keep=STRIH_RECORDINGS_KEEP=2\n"
+    assert r.stdout.splitlines()[-1].endswith("setup complete ===") and "timer enabled" in r.stdout.splitlines()[-2]
     log = [x for x in rig.log() if not x.startswith(("is-", "show "))]
     first_render = next(i for i, x in enumerate(log) if x.startswith("render"))
     last_render = max(i for i, x in enumerate(log) if x.startswith("render"))
-    assert log[:first_render] == ["disable " + TMR, "stop " + TMR, "stop " + SVC], log
+    off = ["disable " + TMR, "stop " + TMR, "stop " + SVC]
+    assert log[:first_render] == off * 2, log          # before step 1, and again in step 16m
     assert log[last_render + 1:] == ["enable " + TMR, "start " + TMR], log
     assert "daemon-reload" in log[first_render:last_render] and log[last_render] == "render strih-recordings-keep.conf"
 
@@ -289,9 +338,66 @@ def test_the_disabled_fact_turns_a_running_timer_and_its_service_off(rig):
     rig.turned_on()
     (rig.s / ("active-" + SVC)).write_text("")
     rig.fact("STRIH_RECORDINGS_KEEP_TIMER", "disabled")
-    r = rig.install()
+    r = rig.setup()
     assert r.returncode == 0, r.stderr
     assert not (rig.enabled() or rig.active() or rig.active(SVC))
+    assert not [x for x in rig.changes() if x.split()[0] in ("enable", "start")] and (rig.root / CONF).is_file()
+
+
+def test_the_install_step_alone_never_turns_it_on(rig):
+    rig.fact("STRIH_RECORDINGS_KEEP_TIMER", "enabled")
+    r = rig.install()
+    assert r.returncode == 0 and "installed and off" in r.stdout, (r.stdout, r.stderr)
+    assert not rig.enabled() and not rig.active() and (rig.root / CONF).is_file()
+    assert not [x for x in rig.changes() if x.split()[0] in ("enable", "start")]
+
+
+@pytest.mark.parametrize("how", ["failed", "pending", "pending-failed", "missing", "not-executable"])
+def test_without_a_passed_final_verification_it_stays_off(rig, how):
+    """Off and proven off, and nothing enabled it since. The keep count stays, so verify and the status
+    command still work: a deploy runs setup with OBS stopped, where the verification can fail."""
+    rig.turned_on()
+    v = rig.checkout() / "scripts" / "verify-strih.sh"
+    env = {"FAKE_VERIFY_RC": "1"} if how.endswith("failed") else {}
+    if how.startswith("pending"):
+        env["FAKE_PENDING"] = "1"
+    if how == "missing":
+        v.unlink()
+    if how == "not-executable":
+        v.chmod(0o644)
+    r = rig.setup(**env)
+    assert r.returncode == (1 if how == "failed" else 0), (r.stdout, r.stderr)
+    assert ("verify-strih.sh acceptance gate did not pass" in r.stderr) == (how == "failed")
+    assert not rig.enabled() and not rig.active() and not rig.active(SVC)
+    assert not [x for x in rig.changes() if x.split()[0] in ("enable", "start")]
+    assert (rig.root / CONF).is_file()
+    if how != "failed":
+        assert "the recordings timer stays off" in r.stdout, r.stdout
+    if how.startswith(("failed", "pending")):
+        assert rig.verified() == "--box strih-pp setup=ready on=no keep=STRIH_RECORDINGS_KEEP=2\n"
+
+
+def test_a_failure_between_the_first_step_and_the_install_leaves_it_off(rig):
+    rig.turned_on()
+    r = rig.setup(between='fail "step 5 broke"')
+    assert r.returncode == 1 and "step 5 broke" in r.stderr and rig.verified() == ""
+    rig.assert_off()
+
+
+def test_turning_it_on_checks_the_timer_with_verifys_own_row(rig):
+    """Enabled and started without an error, but systemd says something else: off again."""
+    rig.fact("STRIH_RECORDINGS_KEEP_TIMER", "enabled")
+    for pre in ('_strih_rec_keep_grade_timer() { bad "(rec-keep-timer) as verify would say"; }',
+                '_strih_rec_keep_grade_timer() { :; }', '_strih_rec_keep_grade_timer() { note "x"; }',
+                '_strih_rec_keep_grade_timer() { ok "x"; return 1; }',
+                '_strih_rec_keep_grade_timer() { ok "x"; bad "y"; }', '_strih_rec_keep_grade_timer() { [ "$1" = ready ] && ok x; }'):
+        r = rig.setup(pre=pre)
+        assert r.returncode == 1 and "turned off again" in r.stderr, (pre, r.stdout, r.stderr)
+        assert "setup complete" not in r.stdout
+        assert [x for x in rig.changes() if x.startswith("start")]
+        rig.assert_off()
+    r = rig.setup(STRIH_REC_KEEP_SETUP="ready")        # setup's own word for its verify changes nothing here
+    assert r.returncode == 0 and rig.is_on(), r.stderr
 
 
 def test_a_wants_link_left_behind_by_a_deleted_unit_is_removed_before_anything_is_written(rig):
@@ -321,6 +427,8 @@ STEPS = {
     "import": dict(FAKE_IMPORT="fails"),
     "import-odd": dict(FAKE_IMPORT=""),
     "import-no-python": dict(STRIH_REC_KEEP_PYTHON="/nowhere/python3"),
+    "is-enabled": dict(FAKE_FAIL="is-enabled"),
+    "is-active": dict(FAKE_FAIL="is-active"),
     "enable": dict(FAKE_FAIL="enable"),
     "enable-half-done": dict(FAKE_FAIL="enable", FAKE_PARTIAL="1"),
     "start": dict(FAKE_FAIL="start"),
@@ -338,11 +446,11 @@ def test_a_failure_at_any_step_ends_turned_off(rig, step, was_on):
     kw = dict(STEPS[step])
     if kw.get("repo"):
         kw["repo"] = rig.tmp / kw["repo"]
-    r = rig.install(**kw)
+    r = rig.setup(**kw)
     if not was_on and step.split("-")[0] in ("disable", "stop"):
         assert r.returncode == 0       # a fresh box has nothing to disable or stop
         return
-    assert r.returncode == 7, (r.stdout, r.stderr)
+    assert r.returncode == 1, (r.stdout, r.stderr)
     assert "strih-recordings-keep" in r.stderr
     rig.assert_off(active_may_stay=step in ("stop", "show"))
 
@@ -354,7 +462,7 @@ def test_a_file_that_cannot_be_written_ends_turned_off(rig, index):
     f.unlink()
     f.mkdir()
     (f / "x").write_text("")
-    r = rig.install()
+    r = rig.setup()
     assert r.returncode != 0, r.stdout
     assert not rig.enabled() and not rig.active()
     assert index == 5 or not (rig.root / CONF).exists()
@@ -375,7 +483,7 @@ def test_a_crash_at_any_call_then_a_reboot_never_runs_half_an_install(tmp_path, 
         (rig.root / FILES[0]).write_text("the old version\n")
         old = [(rig.root / f).read_bytes() for f in FILES]
         new = [(SCRIPTS / "strih-recordings-keep.sh").read_bytes()] + old[1:]
-        r = rig.install(FAKE_KILL_AT="%s-%d" % (when, n))
+        r = rig.setup(FAKE_KILL_AT="%s-%d" % (when, n))
         for flag in rig.s.glob("active-*"):     # the reboot
             flag.unlink()
         if r.returncode == 0:
@@ -487,6 +595,31 @@ def test_nothing_of_the_old_catch_up_is_left():
 
 
 # --- the wiring --------------------------------------------------------------------------------------------------
+
+def test_setup_turns_it_off_before_anything_else_and_on_as_its_last_action():
+    s = (SCRIPTS / "setup-strih.sh").read_text()
+    off, _put, final = setup_text()
+    lines = [x for x in s.splitlines() if x.strip() and not x.lstrip().startswith("#")]
+    root = next(i for i, x in enumerate(lines) if x.startswith('[ "${EUID:-$(id -u)}" -eq 0 ] || fail'))
+    assert lines[root + 1] == off and s.index(off) < s.index("\nobs_box_apt_lock_timeout") < s.index("\nstep 1 ")
+    code = [x.strip() for x in final.splitlines() if x.strip() and not x.lstrip().startswith("#")]
+    on = [i for i, x in enumerate(code) if "strih_recordings_keep_turn_on" in x]
+    assert s.count("strih_recordings_keep_turn_on") == 1 and len(on) == 1
+    assert code[on[0]].startswith("strih_recordings_keep_turn_on || fail ")
+    assert 'verify-strih.sh" --box "$STRIH_FACT_BOX" || fail ' in code[on[0] - 1]
+    # after it: the end of both ifs, the warning of the other branch, and the last line
+    assert [x.split()[0] for x in code[on[0] + 1:]] == ["fi", "else", "warn", "fi", "echo"]
+    assert s.count("STRIH_REC_KEEP_SETUP=ready ") == 2 and "export STRIH_REC_KEEP_SETUP" not in s
+    users = [f.name for f in (*SCRIPTS.glob("*.sh"), *(SCRIPTS / "lib").glob("*.sh")) if "STRIH_REC_KEEP_SETUP" in f.read_text()]
+    assert sorted(users) == ["setup-strih.sh", "strih-recordings-keep.sh"]
+
+
+def test_only_one_function_enables_or_starts_the_timer():
+    code = "\n".join(x for x in LIB.read_text().splitlines() if not x.lstrip().startswith("#"))
+    on = re.search(r"^strih_recordings_keep_turn_on\(\) \{.*?^\}", code, re.M | re.S).group(0)
+    for verb in ("systemctl enable", "systemctl start"):
+        assert code.count(verb) == on.count(verb) == 1, verb
+
 
 def test_setup_runs_it_after_the_background_slice_and_before_the_verification():
     s = (SCRIPTS / "setup-strih.sh").read_text()

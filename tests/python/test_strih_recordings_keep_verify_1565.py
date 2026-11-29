@@ -46,6 +46,10 @@ class Box(S.Rig):
         r = self.install()
         assert r.returncode == 0, r.stderr
 
+    def on(self):
+        r = self.bash('strih_box_load "$1" >/dev/null; strih_recordings_keep_turn_on', self.box)
+        assert r.returncode == 0 and self.is_on(), r.stderr
+
     def show(self, **kv):
         (self.s / ("show-" + S.SVC)).write_text("".join("%s=%s\n" % i for i in kv.items()))
 
@@ -85,7 +89,45 @@ def test_a_healthy_box_passes_in_both_declared_states(box):
     assert box.kinds() == GOOD
     box.fact("STRIH_RECORDINGS_KEEP_TIMER", "enabled")
     assert box.install().returncode == 0
+    assert box.kinds() == dict(GOOD, **{"rec-keep-timer": "FAIL"})      # installed, but not turned on yet
+    box.on()
     assert box.kinds() == GOOD
+
+
+@pytest.mark.parametrize("word,off,on", [
+    ("ready", "NOTE", "FAIL"),          # setup: exactly off, never already on
+    (None, "FAIL", "PASS"), ("", "FAIL", "PASS"), ("yes", "FAIL", "PASS"), ("Ready", "FAIL", "PASS"), ("ready ", "FAIL", "PASS")])
+def test_only_setups_own_verification_wants_an_enabled_timer_to_be_off(box, word, off, on):
+    env = {} if word is None else {"STRIH_REC_KEEP_SETUP": word}
+    box.fact("STRIH_RECORDINGS_KEEP_TIMER", "enabled")
+    assert box.install().returncode == 0
+    state, text = box.grade(**env)["rec-keep-timer"]
+    assert state == off and ("off and ready" in text) == (word == "ready"), text
+    assert box.kinds(**env) == dict(GOOD, **{"rec-keep-timer": off})      # every other row is graded as always
+    box.on()
+    assert box.kinds(**env)["rec-keep-timer"] == on
+
+
+@pytest.mark.parametrize("enabled,active,service", [(True, False, False), (False, True, False), (False, False, True)])
+def test_in_setups_verification_half_off_still_fails(box, enabled, active, service):
+    box.fact("STRIH_RECORDINGS_KEEP_TIMER", "enabled")
+    assert box.install().returncode == 0
+    box.on()
+    if not enabled:
+        (box.root / S.WANTS).unlink()
+    if not active:
+        (box.s / ("active-" + S.TMR)).unlink()
+    if service:
+        box.show(**dict(RAN_OK, ActiveState="activating", SubState="start"))
+    assert box.kinds(STRIH_REC_KEEP_SETUP="ready")["rec-keep-timer"] == "FAIL"
+    for verb in ("is-enabled", "is-active"):
+        assert box.kinds(STRIH_REC_KEEP_SETUP="ready", FAKE_FAIL=verb)["rec-keep-timer"] == "FAIL", verb
+
+
+def test_the_word_of_setup_changes_nothing_for_a_disabled_timer_or_a_stream_box(box, tmp_path):
+    assert box.kinds(STRIH_REC_KEEP_SETUP="ready") == GOOD
+    (tmp_path / "stream").mkdir()
+    assert Box(tmp_path / "stream", box="stream-pp").kinds(STRIH_REC_KEEP_SETUP="ready") == {"rec-keep": "PASS"}
 
 
 # --- installed files -----------------------------------------------------------------------------------------
