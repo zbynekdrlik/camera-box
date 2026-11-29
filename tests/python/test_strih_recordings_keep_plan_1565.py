@@ -431,8 +431,9 @@ def test_the_rule_is_named_constants_in_one_place():
     code = "\n".join(x for x in SCRIPT.read_text().splitlines() if not x.lstrip().startswith("#"))
     assert 'SRK_SERVICE_WINDOWS=("7 070000 140000" "3 150000 210000")' in code
     assert "SRK_SERVICE_DAY_BYTES=10000000000" in code
-    for literal in ("070000", "140000", "150000", "210000", "10000000000"):
-        assert code.count(literal) == 1, literal
+    # 070000 is also the end of the delete window, its own constant
+    for literal, n in (("070000", 2), ("140000", 1), ("150000", 1), ("210000", 1), ("10000000000", 1)):
+        assert code.count(literal) == n, literal
 
 
 # --- shared with the E2E executor: copies that cannot drift (that script runs as `bash -s` on the box) ----
