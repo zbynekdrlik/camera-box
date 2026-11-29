@@ -196,9 +196,9 @@ def test_a_date_command_that_normalises_an_impossible_date_refuses():
     r = subprocess.run(
         ["bash", "-c", 'set -euo pipefail; . "$1"; shift; date() { echo "%d +0100 7 2026-03-02 10-00-00"; }; rc=0; '
                        'srk_plan "$@" || rc=$?; echo "rc=$rc rows=${#SRK_PLAN[@]}"' % (NOW - 99999), "t",
-         str(SCRIPT), str(NOW), "2", rec("2026-02-30 10-00-00.mkv", mtime=NOW - 99999)],
+         str(SCRIPT), str(NOW), "2", rec("2026-02-30 10-00-00.mkv", mtime=NOW - 90000)],     # ends after that start
         capture_output=True, text=True, timeout=60)
-    assert r.stdout.strip() == "rc=1 rows=0", r.stdout + r.stderr
+    assert r.stdout.strip() == "rc=1 rows=0" and "is not a real calendar time" in r.stderr, r.stdout + r.stderr
 
 
 def test_a_date_command_that_fails_after_a_good_answer_refuses():
@@ -406,6 +406,10 @@ def test_a_chain_over_midnight_counts_for_its_first_date_and_is_never_cut_in_two
     assert [r.split(" ", 4)[4][:10] for r in night].count("2026-11-19") == 1
     assert deleted(night + [service("2026-11-22")]) == []
     assert deleted(night + [service("2026-11-15"), service("2026-11-22")]) == ["2026-11-15 09-58-00.mkv"]
+    # it reaches 10 GB only after midnight: the service day, and so the cutoff, is still the Wednesday
+    late = parts("2026-11-18", "20-30-00", 5, minutes=60, size=2200 * 10 ** 6)
+    morning = rec("2026-11-18 08-00-00.mkv", size=2 * GIB)
+    assert deleted([rec("2026-11-17 08-00-00.mkv", size=2 * GIB), morning] + late + [service("2026-11-22")]) == ["2026-11-17 08-00-00.mkv"]
     # a Saturday chain that runs into the cutoff Sunday: its Saturday part stays with the Sunday part
     for gap, want in ((0, []), (3600, ["2026-11-21 23-00-00.mkv"])):
         chain = parts("2026-11-21", "23-00-00", 2, minutes=60, size=3 * GB, gap=gap)
