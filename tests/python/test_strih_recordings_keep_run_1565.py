@@ -461,7 +461,7 @@ def test_the_script_reads_no_environment_and_ignores_injected_functions(tmp_path
     assert SCRIPT.stat().st_mode & stat.S_IXUSR
     code = "\n".join(line for line in text.splitlines() if not line.lstrip().startswith("#"))
     assigned = set(re.findall(r"^(?:export )?([A-Z][A-Z0-9_]*)=", code, re.M)) | {"PATH"}
-    assigned |= set(re.findall(r"\b(SRK_[A-Z_]+)=", code))
+    assigned |= set(re.findall(r"\b((?:SRK|R)_[A-Z_]+)=", code))
     read = set(re.findall(r"\$\{?#?([A-Z][A-Z0-9_]*)", code))
     assert read - assigned <= {"BASH_SOURCE", "BASH_REMATCH"}, read - assigned
     assert "-I" in re.search(r"^srk_guard\(\).*", text, re.M).group(0)
