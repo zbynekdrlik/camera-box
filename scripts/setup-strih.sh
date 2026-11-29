@@ -978,7 +978,7 @@ step "16k" "Cambox log sink (issue 1394): journal-remote + the netconsole rsyslo
 if WHY="$(obs_box_step_applies 16k)"; then strih_cambox_log_sink_install || fail "issue 1394: the cambox log sink could not be provisioned (above)"; else echo "  SKIP: ${WHY}"; fi
 step "16l" "Rig-lease host (issue 1474): the dev1 line in /etc/hosts kept from dev1.local by a root timer -- stream role, snv"
 obs_box_lease_host_install || fail "issue 1474: the dev1 lease host line could not be provisioned (above)"
-step "16m" "Operator recordings (issue 1565): keep the newest STRIH_RECORDINGS_KEEP -- strih role, the timer only in its declared state"
+step "16m" "Operator recordings (issue 1565): keep the newest STRIH_RECORDINGS_KEEP service days -- strih role; off first, on only at the end"
 strih_recordings_keep_install "${HERE}/.." "$DESKTOP_USER" || fail "issue 1565: the recordings keep rule could not be provisioned (above)"
 
 # ---------------------------------------------------------------------------------------------

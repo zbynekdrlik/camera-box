@@ -1,11 +1,11 @@
-# issue 1565: keep the newest STRIH_RECORDINGS_KEEP operator recordings on a strih box. TEMPLATE:
+# issue 1565: keep the newest STRIH_RECORDINGS_KEEP service days on a strih box. TEMPLATE:
 # scripts/lib/strih-recordings-keep.sh (setup-strih step 16m) fills the User= line with the operator and
 # installs it as /etc/systemd/system/strih-recordings-keep.service; verify-strih item 50 grades it. Only
 # strih-recordings-keep.timer starts it. A SYSTEM unit, because rig-background.slice (the CPUs OBS does
 # not use) belongs to the system manager and a --user unit cannot join it; it runs as the operator, who
 # owns the recordings, with no capability.
 [Unit]
-Description=Keep the newest operator recordings on this strih box (issue 1565)
+Description=Keep the newest service days of recordings on this strih box (issue 1565)
 Documentation=https://github.com/zbynekdrlik/camera-box
 
 [Service]
