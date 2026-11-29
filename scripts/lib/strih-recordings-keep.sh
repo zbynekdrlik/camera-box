@@ -237,8 +237,9 @@ strih_recordings_keep_install() {
 
 # --- verify-strih item 50 ------------------------------------------------------------------------------
 # One directory listing, one statfs and a few systemctl reads: nothing here opens or walks recordings.
-STRIH_REC_KEEP_RESERVE=20000000000       # the free space on top of the largest operator recording
-STRIH_REC_KEEP_MIN_FREE=45000000000      # the free space needed on a box with no recording yet
+STRIH_REC_KEEP_RESERVE=20000000000       # the free space on top of the largest service day (all its parts)
+STRIH_REC_KEEP_MIN_FREE=45000000000      # never less free space than this
+STRIH_REC_KEEP_OVERDUE=2                 # more than N + this many service days = the deletes are overdue
 
 # _strih_rec_keep_status USER -> the installed script's --status, run as USER (the recordings' owner).
 _strih_rec_keep_status() {
@@ -266,7 +267,7 @@ _strih_rec_keep_grade_absent() {
 }
 
 _strih_rec_keep_grade_install() {   # ROOT USER KEEP
-  local drift unit f
+  local drift unit f unsafe
   if ! drift="$(strih_recordings_keep_drift "$1" "$2" "$3" 2>&1)"; then
     bad "(rec-keep-install) the wanted files cannot be rendered: ${drift//$'\n'/; }"; return 0
   fi
@@ -275,10 +276,21 @@ _strih_rec_keep_grade_install() {   # ROOT USER KEEP
       if [ -e "$f" ]; then drift="${drift:+$drift$'\n'}the drop-in ${f}"; fi
     done
   done
+  if ! unsafe="$(strih_recordings_keep_unsafe_dirs)"; then unsafe="the directories cannot be checked"; fi
+  if [ -n "$unsafe" ]; then drift="${drift:+$drift$'\n'}${unsafe}"; fi
   if [ -n "$drift" ]; then
-    bad "(rec-keep-install) missing, different or extra: ${drift//$'\n'/, } -- re-run setup-strih.sh step 16m (remove a drop-in by hand)"
+    bad "(rec-keep-install) missing, different, extra or unsafe: ${drift//$'\n'/, } -- re-run setup-strih.sh step 16m (a drop-in or a system directory's mode: by hand)"
   else
-    ok "(rec-keep-install) the script, its helpers, the keep count $3 and both units are this checkout's"
+    ok "(rec-keep-install) the script, its helpers, the keep count $3 and both units are this checkout's, and only root can change them"
+  fi
+}
+
+_strih_rec_keep_grade_client() {
+  local why
+  if why="$(strih_recordings_keep_import_check 2>&1)"; then
+    ok "(rec-keep-client) the installed guard can import its OBS client (python3 -I)"
+  else
+    bad "(rec-keep-client) ${why//$'\n'/; } -- re-run setup-strih.sh"
   fi
 }
 
@@ -303,15 +315,15 @@ _strih_rec_keep_grade_run() {   # SHOW
   result="$(_strih_rec_keep_value "$1" Result)"
   status="$(_strih_rec_keep_value "$1" ExecMainStatus)"
   mono="$(_strih_rec_keep_value "$1" ExecMainStartTimestampMonotonic)"
-  if [ -z "$state" ] || [ "$state" = failed ] || [ "$result" != success ] \
+  if [ -z "$state" ] || [ "$state" = failed ] || [ "$sub" = auto-restart ] || [ "$result" != success ] \
     || ! [[ "$mono" =~ ^[0123456789]+$ ]] || ! [[ "$status" =~ ^[0123456789]+$ ]]; then
     bad "(rec-keep-run) the last run failed or cannot be read (state '${state}', result '${result}', exit '${status}', start '${mono}') -- journalctl -u ${STRIH_REC_KEEP_SERVICE}"
-  elif [ "$sub" = running ]; then
+  elif [ "$state" = activating ] && [ "$sub" = start ]; then   # a oneshot that runs
     note "(rec-keep-run) it is running now -- journalctl -u ${STRIH_REC_KEEP_SERVICE}"
   elif [[ "$mono" =~ ^0+$ ]]; then
     note "(rec-keep-run) it has not run since this boot (an older run: journalctl -u ${STRIH_REC_KEEP_SERVICE})"
   elif [ "$status" = 3 ]; then
-    note "(rec-keep-run) the last run was held by a normal state and tries again every 30 min -- journalctl -u ${STRIH_REC_KEEP_SERVICE} says why"
+    note "(rec-keep-run) the last run was held by a normal state (nothing was deleted after that) -- journalctl -u ${STRIH_REC_KEEP_SERVICE} says why"
   elif [ "$status" = 0 ]; then
     ok "(rec-keep-run) the last run succeeded"
   else
@@ -319,38 +331,48 @@ _strih_rec_keep_grade_run() {   # SHOW
   fi
 }
 
-_strih_rec_keep_grade_space() {   # USER KEEP
-  local out rc=0 err dir keep n largest plan free need what
-  err="$(mktemp)" || { bad "(rec-keep-space) no temp file for the status read"; return 0; }
+# The free space and the overdue deletes, from ONE status read.
+_strih_rec_keep_grade_status() {   # USER KEEP
+  local out rc=0 err why dir keep days largest plan deletes free need what problem=""
+  err="$(mktemp)" || { bad "(rec-keep-space) no temp file for the status read"; bad "(rec-keep-overdue) no temp file for the status read"; return 0; }
   out="$(_strih_rec_keep_status "$1" 2>"$err")" || rc=$?
-  what="$(tr '\n' ' ' < "$err" || true)"
+  why="$(tr '\n' ' ' < "$err" || true)"
   rm -f -- "$err"
   dir="$(_strih_rec_keep_value "$out" dir)"; keep="$(_strih_rec_keep_value "$out" keep)"
-  n="$(_strih_rec_keep_value "$out" recordings)"; largest="$(_strih_rec_keep_value "$out" largest)"
-  plan="$(_strih_rec_keep_value "$out" plan)"; free="$(_strih_rec_keep_value "$out" free)"
-  if [ "$rc" != 0 ] || [ -z "$dir" ] || ! [[ "$n" =~ ^[0123456789]{1,6}$ ]] \
+  days="$(_strih_rec_keep_value "$out" service_days)"; largest="$(_strih_rec_keep_value "$out" largest_day)"
+  plan="$(_strih_rec_keep_value "$out" plan)"; deletes="$(_strih_rec_keep_value "$out" delete)"
+  free="$(_strih_rec_keep_value "$out" free)"
+  if [ "$rc" != 0 ] || [ -z "$dir" ] || ! [[ "$days" =~ ^[0123456789]{1,6}$ ]] || ! [[ "$deletes" =~ ^[0123456789]{1,6}$ ]] \
     || ! [[ "$largest" =~ ^[0123456789]{1,17}$ ]] || ! [[ "$free" =~ ^[0123456789]{1,17}$ ]]; then
-    bad "(rec-keep-space) the recordings status cannot be read (exit ${rc}): ${what:-no output}"; return 0
+    problem="the recordings status cannot be read (exit ${rc}): ${why:-no output}"
+  elif [ "$keep" != "$2" ]; then
+    problem="the installed keep count is '${keep}', the fact says $2 -- re-run setup-strih.sh step 16m"
+  elif [ "$plan" != ok ]; then
+    problem="the plan refuses on ${dir}, so nothing would ever be deleted (plan '${plan:-unread}'): ${why:-no reason given}"
+  elif [ "$((10#$days))" -gt 0 ] && [ "$((10#$largest))" -eq 0 ]; then
+    problem="${dir}: ${days} service days but their largest size reads 0, so the status can't be trusted"
   fi
-  n=$((10#$n)); largest=$((10#$largest)); free=$((10#$free))
-  if [ "$keep" != "$2" ]; then
-    bad "(rec-keep-space) the installed keep count is '${keep}', the fact says $2 -- re-run setup-strih.sh step 16m"; return 0
+  if [ -n "$problem" ]; then
+    bad "(rec-keep-space) ${problem}"
+    bad "(rec-keep-overdue) ${problem}"
+    return 0
   fi
-  if [ "$plan" != ok ]; then
-    bad "(rec-keep-space) the rule refuses to plan on ${dir}, so it would never delete (plan '${plan:-unread}'): ${what:-no reason given}"; return 0
-  fi
-  if [ "$n" -gt 0 ] && [ "$largest" -eq 0 ]; then
-    bad "(rec-keep-space) ${dir} has ${n} operator recordings but their largest size reads 0"; return 0
-  fi
-  if [ "$n" -gt 0 ]; then
-    need=$((largest + STRIH_REC_KEEP_RESERVE)); what="the largest of ${n} recordings + $((STRIH_REC_KEEP_RESERVE / 1000000000)) GB"
-  else
-    need="$STRIH_REC_KEEP_MIN_FREE"; what="no recording there yet"
-  fi
+  days=$((10#$days)); deletes=$((10#$deletes)); largest=$((10#$largest)); free=$((10#$free))
+
+  need=$((largest + STRIH_REC_KEEP_RESERVE)); what="the largest service day + $((STRIH_REC_KEEP_RESERVE / 1000000000)) GB"
+  if [ "$need" -lt "$STRIH_REC_KEEP_MIN_FREE" ]; then need="$STRIH_REC_KEEP_MIN_FREE"; what="the minimum"; fi
   if [ "$free" -ge "$need" ]; then
-    ok "(rec-keep-space) ${dir}: $((free / 1000000000)) GB free, the next recording needs $((need / 1000000000)) GB (${what})"
+    ok "(rec-keep-space) ${dir}: $((free / 1000000000)) GB free, the next service needs $((need / 1000000000)) GB (${what})"
   else
-    bad "(rec-keep-space) ${dir}: only $((free / 1000000000)) GB free, the next recording needs $((need / 1000000000)) GB (${what}) -- it may not fit"
+    bad "(rec-keep-space) ${dir}: only $((free / 1000000000)) GB free, the next service needs $((need / 1000000000)) GB (${what}) -- it may not fit"
+  fi
+
+  if [ "$days" -gt "$(($2 + STRIH_REC_KEEP_OVERDUE))" ]; then
+    bad "(rec-keep-overdue) ${dir} holds ${days} service days, more than $2 + ${STRIH_REC_KEEP_OVERDUE}: the deletes are overdue (${deletes} recordings). A box that is off at 05:30 needs a person's run in an agreed off-air slot: .claude/rules/strih-recordings-keep.md"
+  elif [ "$deletes" -gt 0 ]; then
+    note "(rec-keep-overdue) ${dir} holds ${days} service days; the next run would delete ${deletes} recording(s)"
+  else
+    ok "(rec-keep-overdue) ${dir} holds ${days} service days; nothing is due"
   fi
 }
 
@@ -365,8 +387,9 @@ strih_recordings_keep_grade_report() {
   show="$(systemctl show -p ActiveState -p SubState -p Result -p ExecMainStatus -p ExecMainStartTimestampMonotonic \
     "$STRIH_REC_KEEP_SERVICE" 2>/dev/null)" || show=""
   _strih_rec_keep_grade_install "$root" "$user" "$keep"
+  _strih_rec_keep_grade_client
   _strih_rec_keep_grade_timer "$want" "$show"
   _strih_rec_keep_grade_run "$show"
-  _strih_rec_keep_grade_space "$user" "$keep"
+  _strih_rec_keep_grade_status "$user" "$keep"
   return 0
 }
