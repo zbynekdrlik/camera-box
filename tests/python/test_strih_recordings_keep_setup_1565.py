@@ -206,7 +206,7 @@ def test_the_service_runs_as_the_operator_in_the_background_slice_with_a_time_li
     assert u["Slice"] == ["rig-background.slice"]
     assert u["Nice"] == ["19"] and u["IOSchedulingClass"] == ["idle"]
     assert u["TimeoutStartSec"] == ["600"]
-    assert u["NoNewPrivileges"] == ["yes"] and u["CapabilityBoundingSet"] == [""]
+    assert u["NoNewPrivileges"] == ["yes"] and u["CapabilityBoundingSet"] == [""] and u["ProtectSystem"] == ["full"]
     # a held run (exit 3) is no failure; nothing is ever tried again before the next night
     assert u["Type"] == ["oneshot"] and u["SuccessExitStatus"] == ["3"]
     assert not [k for k in u if k.startswith("Restart") or k.startswith("StartLimit")]

@@ -523,6 +523,55 @@ def test_a_signal_during_a_guard_call_stops_before_the_next_delete(box, sig, gro
     assert box.left() == KEPT
 
 
+# --- at most three deletes per run ----------------------------------------------------------------------------
+
+MORE = ["2026-11-01 09-58-00.mkv", "2026-11-04 17-58-00.mkv", "2026-11-08 09-58-00.mkv", "2026-11-11 17-58-00.mkv"]
+
+
+def _deletes(r):
+    return re.findall(r"^ *deleted .*?(2026.*)$", r.stdout, re.M)
+
+
+def test_one_run_deletes_at_most_three_and_says_how_many_wait(box):
+    for n in MORE:
+        put(box.rec, n)
+    gone = MORE + OLD                            # seven recordings to delete, oldest first
+    for batch, rest in ((gone[:3], 4), (gone[3:6], 1), (gone[6:], 0)):
+        assert "delete=%d\n" % (rest + len(batch)) in box.run("--status").stdout    # every pending one, not the limit
+        before = box.ws_reads()
+        r = box.run("--execute")
+        assert r.returncode == 0 and _deletes(r) == batch, (r.stdout, r.stderr)
+        assert box.ws_reads() - before == len(batch)        # nothing is asked for what must wait
+        assert ("%d recording(s) wait for the next run" % rest in r.stdout) == (rest > 0), r.stdout
+        assert ("wait for the next run" in r.stdout) == (rest > 0)
+    assert box.left() == KEPT
+
+
+def test_exactly_three_leave_nothing_waiting_and_any_time_has_the_same_limit(box):
+    put(box.rec, MORE[0])
+    r = box.run("--execute", "--any-time", now=at(12))
+    assert r.returncode == 0 and _deletes(r) == [MORE[0]] + OLD[:2] and "1 recording(s) wait" in r.stdout, r.stdout
+    assert box.left() == OLD[2:] + KEPT
+
+
+def test_the_limit_is_a_constant_and_fewer_is_fewer(box):
+    assert "\nSRK_MAX_DELETES=3 " in SCRIPT.read_text()
+    r = box.run("--execute", hook="SRK_MAX_DELETES=1")
+    assert r.returncode == 0 and _deletes(r) == OLD[:1] and "2 recording(s) wait" in r.stdout, r.stdout
+
+
+def test_a_partly_deleted_day_neither_moves_the_cutoff_nor_is_forgotten(tmp_path):
+    """Six parts of the oldest day: after three deletes it's no service day any more, and the rest still goes."""
+    names = ["2026-11-18 %s.mkv" % t for t in ("17-00-00", "17-15-00", "17-30-00", "17-45-00", "18-00-00", "18-15-00")]
+    box = Box(tmp_path, names=KEPT)
+    for n in names:
+        put(box.rec, n, size=2 * GIB, mtime=_epoch(n[:19]) + 900)
+    for batch, days in ((names[:3], 3), (names[3:], 2)):
+        assert "service_days=%d\n" % days in box.run("--status").stdout
+        assert _deletes(box.run("--execute")) == batch
+    assert box.left() == KEPT
+
+
 # --- a paused or suspended run --------------------------------------------------------------------------------
 
 def test_a_turn_that_takes_too_long_deletes_nothing(box):
@@ -684,13 +733,14 @@ def test_a_file_named_like_the_listing_status_is_just_a_file(box):
     assert box.left() == KEPT
 
 
-def test_an_unreadable_directory_is_refused(box):
-    box.rec.chmod(0o300)
+@pytest.mark.parametrize("mode", [0o300, 0o500, 0o600])
+def test_a_directory_without_full_access_is_refused_before_it_is_listed(box, mode):
+    box.rec.chmod(mode)
     try:
         r = box.run("--execute")
     finally:
         box.rec.chmod(0o755)
-    assert r.returncode == 1, (r.stdout, r.stderr)
+    assert r.returncode == 1 and "no full access" in r.stderr, (r.stdout, r.stderr)
     assert box.left() == NAMES
 
 
@@ -945,6 +995,45 @@ def test_the_real_probes_read_this_machine():
     assert int(uid) == os.getuid()
     assert home == __import__("pwd").getpwuid(os.getuid()).pw_dir
     assert fs and int(free) > 0 and obs.isdigit()
+
+
+def test_only_processes_named_exactly_obs_are_counted(tmp_path):
+    """Real processes with real names, as children of this test only."""
+    procs = []
+    count = 'set -euo pipefail; . "$1"; pgrep() { command pgrep -P "$KIDS_OF" "$@"; }; srk_obs_count'
+    try:
+        for name, want in (("obs-browser-pa", "0"), ("myobs", "0"), ("obs", "1"), ("obs", "2")):
+            exe = tmp_path / name
+            if not exe.exists():
+                exe.write_bytes(pathlib.Path("/usr/bin/sleep").resolve().read_bytes())
+                exe.chmod(0o755)
+            # argv[0] picks the applet where `sleep` is a multi-call binary
+            procs.append(subprocess.Popen(["sleep", "60"], executable=str(exe)))
+            assert pathlib.Path("/proc/%d/comm" % procs[-1].pid).read_text().strip() == name[:15]
+            r = subprocess.run(["bash", "-c", count, "t", str(SCRIPT)], capture_output=True, text=True, timeout=60,
+                               env=dict(os.environ, KIDS_OF=str(os.getpid())))
+            assert (r.returncode, r.stdout) == (0, want + "\n"), (name, r.stderr)
+    finally:
+        for p in procs:
+            p.kill()
+            p.wait()
+
+
+def test_a_guard_that_ignores_the_time_limit_is_killed(box):
+    (box.root / "stuck.py").write_text("import signal, time\nsignal.signal(signal.SIGTERM, signal.SIG_IGN)\ntime.sleep(60)\n")
+    start = time.time()
+    r = subprocess.run(["bash", "-c", 'set -euo pipefail; . "$1"; SRK_GUARD="$2"; SRK_GUARD_TIMEOUT_S=1; SRK_GUARD_KILL_S=1; '
+                                      'rc=0; srk_guard || rc=$?; echo "$rc"', "t", str(SCRIPT), str(box.root / "stuck.py")],
+                       capture_output=True, text=True, timeout=50)
+    assert r.stdout == "137\n" and time.time() - start < 30, (r.stdout, r.stderr)
+
+
+@pytest.mark.parametrize("out,want", [("10 4096", "40960"), ("010 4096", "40960"), ("0000000008 04096", "32768"),
+                                      ("09 1", "9"), ("0 4096", "0"), ("", None), ("10", None), ("-1 4096", None), ("0x10 4096", None)])
+def test_a_zero_padded_free_space_is_decimal_and_an_odd_one_is_refused(out, want):
+    r = subprocess.run(["bash", "-c", 'set -euo pipefail; . "$1"; a="$2"; stat() { printf "%s\\n" "$a"; }; srk_free_bytes /',
+                        "t", str(SCRIPT), out], capture_output=True, text=True, timeout=60)
+    assert (r.returncode == 0, r.stdout) == (want is not None, "%s\n" % want if want is not None else ""), r.stderr
 
 
 def test_the_guard_gets_no_environment(box):

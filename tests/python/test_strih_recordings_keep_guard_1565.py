@@ -603,6 +603,10 @@ def test_the_obs_state_is_read_from_both_outputs(rec, stream, want):
 def test_an_active_replay_buffer_is_not_idle_and_one_that_is_not_set_up_is():
     both = {"GetRecordStatus": IDLE, "GetStreamStatus": OFF}
     assert _state(dict(both, GetOutputList=_outputs(("ndi_output", True), ("replay_buffer", True))))[0] == "replay-buffer"
+    # first, in the middle, and one of two: never only the last output decides
+    for outputs in ((("replay_buffer", True), ("ndi_output", True)), (("replay_buffer", True), ("replay_buffer", False)),
+                    (("x", False), ("replay_buffer", True), ("ffmpeg_muxer", False))):
+        assert _state(dict(both, GetOutputList=_outputs(*outputs)))[0] == "replay-buffer", outputs
     assert _state(dict(both, GetOutputList=_outputs(("ndi_output", True))))[0] == "idle"
     assert _state(dict(both, GetOutputList=_outputs()))[0] == "idle"
 
