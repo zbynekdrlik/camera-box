@@ -1,24 +1,30 @@
-#!/usr/bin/python3 -I
+#!/usr/bin/python3 -IB
 """strih_recordings_guard (issue 1565): the reads and the one delete scripts/strih-recordings-keep.sh
 cannot do safely in bash. Run by that script only.
 
   open-check DIR                          is any regular file directly in DIR open in ANY process?
   delete DIR NAME DEV:INO SIZE MTIME      unlink DIR/NAME, only if it is exactly that file and unused
-  obs-state                               what the local OBS is doing: idle | recording | streaming
+  obs-state                               what the local OBS does: idle | recording | streaming | replay-buffer
+  obs-record-dir DIR                      0 only when the running OBS records into exactly DIR
+  import-check                            the OBS client can be imported here (nothing is connected)
 
-Exit: 0 free / deleted / a state printed, 3 a file is open, 1 not proven (nothing deleted), 2 usage.
+Exit: 0 free / deleted / answered, 3 a file is open, 1 not proven (nothing deleted), 2 usage.
 
 HOW "NOBODY HAS IT OPEN" IS PROVEN. This runs as the recordings' owner, not as root, so it cannot read
 another user's /proc/<pid>/fd, and "nothing seen there" would prove nothing. It asks the kernel: a WRITE
 LEASE (fcntl F_SETLEASE, F_WRLCK) is granted on a file only when no other open of it exists, read or
 write, descriptor or mapping, whatever user, container or kernel service made it. It needs no privilege
-on a file we own; a file we do not own cannot be checked, so it stops the run.
-Counting READERS is a kernel build option. So every check first opens the file a second time itself:
-the lease must then be REFUSED. A kernel that grants it counts nothing, and the run stops.
+on a file we own. Only EAGAIN means "refused because it is in use"; every other error is "not proven".
+Counting READERS is a kernel build option (CONFIG_IMA or CONFIG_FILE_LOCKING in Linux 6.8 and 6.17).
+So every check first opens the file a second time itself: the lease must then be REFUSED. A kernel that
+grants it counts nothing, and the run stops.
 
-WHILE THE LEASE IS HELD nobody can open the file: an open waits until it is released. `delete` takes
-the lease, reads the identity again, unlinks, and only then lets go. unlink is one atomic call: a kill
-before it leaves the file whole, a kill after it leaves it gone, and the kernel drops the lease.
+WHILE THE LEASE IS HELD nobody can open the file: an open waits until it is released. `delete` does the
+whole proof TWICE, each time from scratch: self-test, lease, the identity of the leased file and of the
+name, and F_GETLEASE (a waiting open shows there). The second one ends in the unlink, with its lease
+held. Twice, because a writer that happens to be there only during the first self-test would cause the
+refusal that the self-test takes as proof. unlink is one atomic call: a kill before it leaves the file
+whole, a kill after it leaves it gone, and the kernel drops the lease.
 """
 import errno
 import fcntl
@@ -51,7 +57,7 @@ def _take_lease(fd):
         fcntl.fcntl(fd, fcntl.F_SETLEASE, fcntl.F_WRLCK)
         return True
     except OSError as e:
-        if e.errno in (errno.EAGAIN, errno.EACCES) and os.fstat(fd).st_uid == os.geteuid():
+        if e.errno == errno.EAGAIN:
             return False
         raise Unproven("no lease can be taken (%s)" % e) from e
 
@@ -117,6 +123,25 @@ def _identity(st):
     return ("%d:%d" % (st.st_dev, st.st_ino), "%d" % st.st_size, "%d.%09d0" % divmod(st.st_mtime_ns, 10 ** 9))
 
 
+def _proven_lease(dirfd, name, want):
+    """-> an fd with the write lease held on NAME, which is exactly the planned file and unused."""
+    fd = _lease_if_unused(dirfd, name)
+    try:
+        leased = _identity(os.fstat(fd))
+        if leased != want:
+            raise Unproven("the leased %r changed since the plan (planned %s, now %s)" % (name, want, leased))
+        st = os.stat(name, dir_fd=dirfd, follow_symlinks=False)
+        if not stat.S_ISREG(st.st_mode) or _identity(st) != want:
+            raise Unproven("the name %r changed since the plan (planned %s, now %s)" % (name, want, _identity(st)))
+        if fcntl.fcntl(fd, fcntl.F_GETLEASE) != fcntl.F_WRLCK:
+            raise InUse("%r is being opened by another process" % name)
+        held, fd = fd, -1
+        return held
+    finally:
+        if fd != -1:
+            os.close(fd)
+
+
 def delete(path, name, ident, size, mtime):
     """Unlink PATH/NAME while its lease is held, only if it is still the planned file."""
     if not name or name in (".", "..") or "/" in name:
@@ -124,16 +149,12 @@ def delete(path, name, ident, size, mtime):
     want = (ident, size, mtime)
     dirfd = _open_dir(path)
     try:
-        fd = _lease_if_unused(dirfd, name)
+        os.close(_proven_lease(dirfd, name, want))   # the first proof; closing drops its lease
+        fd = _proven_lease(dirfd, name, want)        # the second one, from scratch
         try:
-            for st in (os.fstat(fd), os.stat(name, dir_fd=dirfd, follow_symlinks=False)):
-                if not stat.S_ISREG(st.st_mode) or _identity(st) != want:
-                    raise Unproven("%r changed since the plan (planned %s, now %s)" % (name, want, _identity(st)))
-            if fcntl.fcntl(fd, fcntl.F_GETLEASE) != fcntl.F_WRLCK:
-                raise InUse("%r is being opened by another process" % name)
             os.unlink(name, dir_fd=dirfd)
         finally:
-            os.close(fd)   # drops the lease
+            os.close(fd)
     except OSError as e:
         raise Unproven("%r could not be deleted: %s" % (name, e)) from e
     finally:
@@ -147,26 +168,59 @@ def _flag(data, key, default=None):
     return v
 
 
-def obs_state(port=OBS_PORT):
-    """idle | recording | streaming, from the local OBS. Anything but two clear answers is Unproven."""
+def _client():
+    """The house obs-websocket client, installed next to this file."""
     here = os.path.dirname(os.path.abspath(__file__))
     if here not in sys.path:
         sys.path.append(here)   # -I drops the script's own directory; last, so it shadows nothing
     try:
-        import obs_phase2       # the house obs-websocket client, installed next to this file
-        ws = obs_phase2._conn("127.0.0.1", port=port)
+        import obs_phase2
+    except (Exception, SystemExit) as e:   # obs_phase2 exits when websocket-client is missing
+        raise Unproven("the OBS client cannot be imported: %s" % e) from e
+    return obs_phase2
+
+
+def _ask_obs(port, *requests):
+    """-> the answers of the local OBS to these read requests, in order."""
+    client = _client()
+    try:
+        ws = client._conn("127.0.0.1", port=port)
         try:
-            rec = obs_phase2._rpc(ws, "GetRecordStatus", timeout_s=REQUEST_TIMEOUT_S)
-            stream = obs_phase2._rpc(ws, "GetStreamStatus", timeout_s=REQUEST_TIMEOUT_S)
+            return [client._rpc(ws, r, timeout_s=REQUEST_TIMEOUT_S) for r in requests]
         finally:
             ws.close()
-    except (Exception, SystemExit) as e:   # obs_phase2 exits when websocket-client is missing
+    except (Exception, SystemExit) as e:
         raise Unproven("the OBS websocket on port %d cannot be read: %s" % (port, e)) from e
+
+
+def obs_state(port=OBS_PORT):
+    """idle | recording | streaming | replay-buffer. Anything but three clear answers is Unproven.
+
+    The replay buffer is read from the output list: GetReplayBufferStatus fails the same way for "not set
+    up" and for a real error, while the list names every output that exists, with its state."""
+    rec, stream, listed = _ask_obs(port, "GetRecordStatus", "GetStreamStatus", "GetOutputList")
     if _flag(rec, "outputActive") or _flag(rec, "outputPaused", False):
         return "recording"
     if _flag(stream, "outputActive") or _flag(stream, "outputReconnecting", False):
         return "streaming"
-    return "idle"
+    outputs = listed.get("outputs") if isinstance(listed, dict) else None
+    if not isinstance(outputs, list):
+        raise Unproven("OBS answered no output list")
+    replay = False
+    for o in outputs:
+        active = _flag(o, "outputActive")
+        if not isinstance(o.get("outputKind"), str):
+            raise Unproven("OBS listed an output without a kind")
+        replay = replay or (active and o["outputKind"] == "replay_buffer")
+    return "replay-buffer" if replay else "idle"
+
+
+def obs_record_dir(want, port=OBS_PORT):
+    """Unproven unless the running OBS records into exactly WANT (a trailing / doesn't matter)."""
+    (answer,) = _ask_obs(port, "GetRecordDirectory")
+    live = answer.get("recordDirectory") if isinstance(answer, dict) else None
+    if not isinstance(live, str) or not want or live.rstrip("/") != want:
+        raise Unproven("the running OBS records into %r, the profile says %r" % (live, want))
 
 
 def main(argv):
@@ -178,6 +232,12 @@ def main(argv):
             delete(*argv[1:])
         elif argv == ["obs-state"]:
             print(obs_state())
+        elif len(argv) == 2 and argv[0] == "obs-record-dir":
+            obs_record_dir(argv[1])
+            print("same")
+        elif argv == ["import-check"]:
+            _client()
+            print("ok")
         else:
             print(__doc__, file=sys.stderr)
             return 2
