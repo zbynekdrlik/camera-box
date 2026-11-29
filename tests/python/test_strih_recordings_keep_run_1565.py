@@ -25,7 +25,7 @@ from test_strih_recordings_keep_guard_1565 import Holder  # noqa: E402
 REPO = HERE.parents[1]
 SCRIPT = REPO / "scripts" / "strih-recordings-keep.sh"
 GIB = 1 << 30
-BIG = 11 * 10 ** 9          # one recording of this size makes its Sunday / Wednesday a service day
+BIG = 11 * 10 ** 9          # with its 90 min, one recording of this size makes its Sunday / Wednesday a service day
 ZONE = ZoneInfo("Europe/Bratislava")
 
 
@@ -62,7 +62,7 @@ def put(d, name, size=BIG, mtime=None):
     p = d / name
     with open(p, "wb") as f:
         f.truncate(size)
-    m = mtime if mtime is not None else (_epoch(name[:19]) + 3600)
+    m = mtime if mtime is not None else (_epoch(name[:19]) + 5400)
     os.utime(p, (m, m))
     return p
 
@@ -118,7 +118,7 @@ def box(tmp_path):
 
 # --- dry run and execute -----------------------------------------------------------------------------------
 
-CHECKS = ["keep-count", "clock", "directory", "plan", "time-window", "uptime", "quiet-hour", "obs",
+CHECKS = ["keep-count", "clock", "directory", "plan", "service-window", "time-window", "uptime", "quiet-hour", "obs",
           "obs-record-dir", "open-files", "lock"]
 
 
@@ -156,13 +156,13 @@ def test_a_dry_run_runs_every_check_even_with_nothing_to_delete(tmp_path):
 
 DRY = {
     "keep-count": ('SRK_CONF="$T_ROOT/none"', {"keep-count": "FAIL", "plan": "NOT RUN"}, 1),
-    "clock": ("srk_now() { return 1; }", {"clock": "FAIL", "plan": "NOT RUN", "time-window": "NOT RUN", "quiet-hour": "NOT RUN"}, 1),
+    "clock": ("srk_now() { return 1; }", {"clock": "FAIL", "plan": "NOT RUN", "service-window": "NOT RUN", "time-window": "NOT RUN", "quiet-hour": "NOT RUN"}, 1),
     "directory": ("srk_fs_type() { echo nfs; }", {"directory": "FAIL", "plan": "NOT RUN", "quiet-hour": "NOT RUN",
                                                   "obs-record-dir": "NOT RUN", "open-files": "NOT RUN", "lock": "NOT RUN"}, 1),
     "listing": ("find() { return 1; }", {"plan": "FAIL", "quiet-hour": "NOT RUN"}, 1),
     "plan": ('truncate -s 11GB "$T_ROOT/_REC/2026-11-29 09-58-29.mp4"; touch -d "@$((T_NOW - 70000))" "$T_ROOT/_REC/2026-11-29 09-58-29.mp4"',
              {"plan": "FAIL"}, 1),
-    "time-window": ('SRK_ZONEFILE=/nowhere', {"plan": "FAIL", "time-window": "FAIL"}, 1),
+    "time-window": ('SRK_ZONEFILE=/nowhere', {"plan": "FAIL", "service-window": "FAIL", "time-window": "FAIL"}, 1),
     "uptime": ("srk_uptime_s() { echo 5; }", {"uptime": "HELD"}, 3),
     "quiet-hour": ('touch -d "@$((T_NOW - 5))" "$T_ROOT/_REC/.hidden"', {"quiet-hour": "HELD"}, 3),
     "obs": ("srk_obs_ws() { return 1; }", {"obs": "FAIL"}, 1),
@@ -377,6 +377,97 @@ def test_any_time_is_no_environment_variable_and_is_in_no_unit_and_no_install(bo
              if f.is_file() and f != SCRIPT and b"any-time" in f.read_bytes()]
     assert users == []
     assert "any-time" not in (REPO / "scripts" / "strih-boxes" / "strih-pp.env").read_text()
+
+
+# --- never in a service window, not even with --any-time -----------------------------------------------------
+
+# 29.11.2026 is a Sunday (07-14 h), 25.11. and 2.12. are Wednesdays (15-21 h). The margin before is 600 s.
+SERVICE = [(at(6, 49, 59, 29), False), (at(6, 50, 0, 29), True), (at(7, 0, 0, 29), True), (at(13, 59, 59, 29), True),
+           (at(14, 0, 0, 29), False), (at(14, 49, 59, 2, 12), False), (at(14, 50, 0, 2, 12), True),
+           (at(15, 0, 0, 2, 12), True), (at(20, 59, 59, 2, 12), True), (at(21, 0, 0, 2, 12), False),
+           (at(10, 0, 0, 2, 12), False), (at(18, 0, 0, 29), False), (at(10, 0, 0, 30), False), (at(18, 0, 0, 1, 12), False)]
+
+
+def _older(box):
+    """Only recordings from before all of these times: five service days, three of them to delete."""
+    for n in NAMES:
+        if n[:10] > "2026-11-25":
+            (box.rec / n).unlink()
+    put(box.rec, "2026-11-11 17-58-00.mkv")
+    return ["2026-11-11 17-58-00.mkv"] + NAMES[:4]
+
+
+@pytest.mark.parametrize("now,inside", SERVICE)
+def test_any_time_is_refused_in_a_service_window_and_shortly_before_it(box, now, inside):
+    before = _older(box)
+    assert len(before) == 5
+    r = box.run("--execute", "--any-time", now=now)
+    left = [n for n in before if (box.rec / n).exists()]
+    assert (r.returncode, left) == ((3, before) if inside else (0, before[-2:])), (r.stdout, r.stderr)
+    assert inside == ("service window" in r.stderr)
+
+
+def test_a_service_window_is_refused_before_anything_else_is_read(box):
+    """Not even the keep count, the uptime, the profile or the directory is read."""
+    (box.root / "keep.conf").unlink()
+    (box.profile / "basic.ini").unlink()
+    hook = 'for f in srk_uptime_s srk_home srk_uid srk_obs_count find flock; do eval "$f() { echo $f >> \\"$T_ROOT/read\\"; return 1; }"; done'
+    r = box.run("--execute", "--any-time", hook=hook, now=at(10, 0, 0, 29))
+    assert r.returncode == 3 and "service window" in r.stderr and "STRIH_RECORDINGS_KEEP" not in r.stderr, r.stderr
+    assert not (box.root / "read").exists()
+    (box.root / "keep.conf").write_text("STRIH_RECORDINGS_KEEP=2\n")
+    assert box.run("--execute", "--any-time", hook=hook, now=at(12)).returncode == 1
+    assert (box.root / "read").read_text() == "srk_uptime_s\n"
+
+
+@pytest.mark.parametrize("first,later", [(at(6, 49, 59, 29), at(6, 50, 0, 29)), (at(6, 40, 0, 29), at(8, 0, 0, 29)),
+                                         (at(14, 49, 59, 2, 12), at(14, 50, 0, 2, 12))])
+def test_a_run_that_reaches_a_service_window_stops_before_the_next_delete(box, first, later):
+    before = _older(box)
+    hook = r'''
+eval "$(declare -f srk_delete | sed '1s/srk_delete/real_delete/')"
+srk_delete() { real_delete "$@" || return $?; : > "$T_ROOT/late"; }
+srk_now() { if [ -e "$T_ROOT/late" ]; then echo %d; else echo "$T_NOW"; fi; }
+''' % later
+    r = box.run("--execute", "--any-time", hook=hook, now=first)
+    assert r.returncode == 3 and "service window" in r.stderr, (r.stdout, r.stderr)
+    assert [n for n in before if (box.rec / n).exists()] == before[1:]
+
+
+def _service_gate(now, hook=""):
+    r = subprocess.run(["bash", "-c", 'set -euo pipefail; . "$1"; SRK_NOW="$2"; ' + hook + '\nrc=0; srk_gate_service || rc=$?; echo "$rc"',
+                        "t", str(SCRIPT), str(now)], capture_output=True, text=True, timeout=60,
+                       env=dict(os.environ, TZ="America/New_York", TZDIR="/nowhere"))
+    return r.stdout.strip()
+
+
+@pytest.mark.parametrize("month,day", [(3, 29), (10, 25), (7, 5)])
+def test_the_service_windows_are_local_time_on_both_dst_sundays(month, day):
+    for (h, m, sec), rc in (((6, 49, 59), "0"), ((6, 50, 0), "3"), ((13, 59, 59), "3"), ((14, 0, 0), "0")):
+        assert _service_gate(at(h, m, sec, day, month)) == rc, (h, m, sec)
+
+
+def test_the_service_margin_is_real_time_over_a_clock_change():
+    """A window from 03:00 on both DST Sundays. In March the clock jumps from 02:00 to 03:00, so 01:50 is
+    10 min before it. In October 02:50 happens twice and only the second one is 10 min before it."""
+    hook = 'SRK_SERVICE_WINDOWS=("7 030000 140000")'
+    march, october = at(3, 0, 0, 29, 3), at(3, 0, 0, 25, 10)
+    for start in (march, october):
+        for before, rc in ((601, "0"), (600, "3"), (1, "3"), (0, "3"), (3600, "0")):
+            assert _service_gate(start - before, hook) == rc, (start, before)
+
+
+@pytest.mark.parametrize("hook", ["SRK_ZONEFILE=/nowhere", "date() { return 1; }", "date() { echo '5 +0100 1 2026-11-30 12-00-00'; }",
+                                  'date() { if [ "$2" = "@%d" ]; then command date "$@"; else return 1; fi; }' % NOW])
+def test_an_unreadable_local_time_is_never_outside_a_service_window(hook):
+    assert _service_gate(NOW, hook) == "1"
+
+
+def test_a_dry_run_in_a_service_window_says_so(box):
+    for n in NAMES[-1:]:
+        (box.rec / n).unlink()
+    r = box.run(now=at(10, 0, 0, 29))
+    assert r.returncode == 3 and checks(r) == dict(ALL_OK, **{"service-window": "HELD", "time-window": "outside"}), r.stdout
 
 
 # --- signals -------------------------------------------------------------------------------------------------
