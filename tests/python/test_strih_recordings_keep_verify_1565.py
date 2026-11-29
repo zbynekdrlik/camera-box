@@ -4,9 +4,11 @@ The box is the one the real install writes (test_strih_recordings_keep_setup_156
 fake plus canned `show` answers, and the --status read is either canned text or the REAL script on a
 real directory. Every unreadable value must be a FAIL.
 """
+import os
 import pathlib
 import re
 import shutil
+import subprocess
 import sys
 
 import pytest
@@ -20,7 +22,7 @@ GB = 10 ** 9
 RAN_OK = {"ActiveState": "inactive", "SubState": "dead", "Result": "success", "ExecMainStatus": "0",
           "ExecMainStartTimestampMonotonic": "123456"}
 STATUS = {"dir": "/srv/_REC", "keep": "2", "service_days": "2", "largest_day": str(25 * GB), "plan": "ok",
-          "delete": "0", "free": str(133 * GB)}
+          "delete": "0", "free": str(133 * GB), "need": str(45 * GB), "overdue": "no"}
 
 SHOW = r'''
 if a[0] == "show" and "FAKE_GRADE" in os.environ:
@@ -232,16 +234,20 @@ def test_an_unreadable_last_run_fails(box):
 # --- room for the next recording -----------------------------------------------------------------------------------
 
 @pytest.mark.parametrize("change,want", [
-    ({"free": str(45 * GB)}, "PASS"),                                            # max(45, 25 + 20)
+    ({"free": str(45 * GB)}, "PASS"),
     ({"free": str(45 * GB - 1)}, "FAIL"),
-    ({"largest_day": str(60 * GB), "free": str(80 * GB)}, "PASS"),
-    ({"largest_day": str(60 * GB), "free": str(80 * GB - 1)}, "FAIL"),
-    ({"largest_day": str(25 * GB + 1), "free": str(45 * GB)}, "FAIL"),
-    ({"largest_day": str(13 * GB), "free": str(45 * GB)}, "PASS"),               # never below 45 GB
-    ({"largest_day": str(13 * GB), "free": str(45 * GB - 1)}, "FAIL"),
-    ({"largest_day": str(13 * GB), "free": str(33 * GB)}, "FAIL"),
-    ({"service_days": "0", "largest_day": "0", "free": str(45 * GB)}, "PASS"),   # no service day: 45 GB
-    ({"service_days": "0", "largest_day": "0", "free": str(45 * GB - 1)}, "FAIL"),
+    ({"need": str(80 * GB), "free": str(80 * GB)}, "PASS"),
+    ({"need": str(80 * GB), "free": str(80 * GB - 1)}, "FAIL"),
+    ({"need": "0%d" % (80 * GB), "free": "00%d" % (80 * GB)}, "PASS"),            # zero-padded is decimal
+    ({"need": "080000000000", "free": "079999999999"}, "FAIL"),
+    ({"need": "0%d" % (80 * GB), "free": "00%d" % (80 * GB - 1)}, "FAIL"),
+    ({"service_days": "0", "largest_day": "0"}, "PASS"),
+    ({"service_days": "08", "largest_day": "0000000000"}, "FAIL"),
+    ({"need": ""}, "FAIL"),
+    ({"need": "some"}, "FAIL"),
+    ({"need": "0"}, "FAIL"),
+    ({"overdue": ""}, "FAIL"),
+    ({"overdue": "maybe"}, "FAIL"),
     ({"plan": "refused"}, "FAIL"),
     ({"plan": ""}, "FAIL"),
     ({"free": ""}, "FAIL"),
@@ -271,11 +277,11 @@ def test_the_free_space_must_hold_the_next_service(box, change, want):
     ("2", {"service_days": "3", "delete": "1"}, "NOTE", "1 recording"),
     ("2", {"service_days": "4", "delete": "17"}, "NOTE", "17 recording"),
     ("2", {"service_days": "2", "delete": "3"}, "NOTE", "3 recording"),     # tests older than the cutoff
-    ("2", {"service_days": "5", "delete": "3"}, "FAIL", "overdue"),
-    ("2", {"service_days": "5", "delete": "0"}, "FAIL", "overdue"),
-    ("2", {"service_days": "40", "delete": "90"}, "FAIL", "overdue"),
+    ("2", {"service_days": "5", "delete": "3", "overdue": "yes"}, "FAIL", "overdue"),
+    ("2", {"service_days": "5", "delete": "0", "overdue": "yes"}, "FAIL", "overdue"),
+    ("2", {"service_days": "40", "delete": "90", "overdue": "yes"}, "FAIL", "overdue"),
     ("5", {"service_days": "7", "delete": "2"}, "NOTE", "2 recording"),
-    ("5", {"service_days": "8", "delete": "3"}, "FAIL", "overdue"),
+    ("5", {"service_days": "8", "delete": "3", "overdue": "yes"}, "FAIL", "overdue"),
     ("2", {"plan": "refused", "service_days": "0", "largest_day": "0"}, "FAIL", "plan"),
     ("2", {"plan": ""}, "FAIL", "plan"),
     ("2", {"service_days": ""}, "FAIL", "read"),
@@ -323,6 +329,21 @@ def test_the_real_status_output_is_what_the_grader_reads(box, tmp_path):
     rows = box.grade()
     assert rows["rec-keep-space"][0] == "PASS"
     assert rows["rec-keep-overdue"][0] == "NOTE" and "2 recording" in rows["rec-keep-overdue"][1]
+
+
+def test_another_user_reads_the_status_through_a_bounded_sudo_that_never_asks(box):
+    """verify-strih runs as root, the recordings are the operator's: `sudo -n -u USER -- script --status`."""
+    del box.env["STRIH_REC_KEEP_STATUS_CMD"]
+    log = box.tmp / "called"
+    for tool in ("sudo", "timeout"):
+        f = box.tmp / "bin" / tool
+        f.write_text('#!/bin/sh\necho "%s $*" >> %s\n%s\n' % (tool, log, "exit 1" if tool == "sudo" else 'shift; exec "$@"'))
+        f.chmod(0o755)
+    rows = box.grade()                     # the user is `operator`, not the one who runs this test
+    script = "%s --status" % (box.root / S.FILES[0])
+    calls = [x for x in log.read_text().splitlines() if "--status" in x]
+    assert calls == ["timeout 30 sudo -n -u operator -- " + script, "sudo -n -u operator -- " + script]
+    assert rows["rec-keep-space"][0] == rows["rec-keep-overdue"][0] == "FAIL"
 
 
 def test_by_default_the_status_is_read_by_the_installed_script_as_the_operator(box):
@@ -388,3 +409,85 @@ def test_nothing_in_the_check_reads_recordings_or_walks_a_tree():
     status = script[script.index("srk_status() {"):script.index("srk_main() {")]
     assert "srk_gates" not in status and "srk_open_check" not in status and "srk_obs_ws" not in status
     assert "-maxdepth 1" in script and script.count("$(du") == 0
+
+
+# --- the status command on dev1 (scripts/strih-recordings-status.sh), never with a real box ---------------------
+
+STATUS_SH = S.SCRIPTS / "strih-recordings-status.sh"
+REPORT = "keep rule: /srv/_REC, keep 2\n  service day 2026-11-29  25.2 GB\n"
+
+
+def _remote(tmp, out="", rc=0, args=("--box", "strih-pp"), body="", **env):
+    """The wrapper with fake `sshpass`, `ssh` and `timeout`, which log how they were called."""
+    tools = tmp / "tools"
+    tools.mkdir(exist_ok=True)
+    (tmp / "out").write_text(out)
+    for name, text in (("sshpass", 'echo "sshpass $*" >> "$T/log"; echo "pw=$SSHPASS" >> "$T/log"; shift; exec "$@"'),
+                       ("timeout", 'echo "timeout $1 $2 $3" >> "$T/log"; shift 3; exec "$@"'),
+                       ("ssh", 'echo "ssh $*" >> "$T/log"; cat > "$T/stdin"; %s\ncat "$T/out"; exit %d' % (body, rc))):
+        f = tools / name
+        f.write_text("#!/bin/sh\n%s\n" % text)
+        f.chmod(0o755)
+    full = dict(os.environ, PATH="%s:%s" % (tools, os.environ["PATH"]), T=str(tmp), LINUX_BOX_PW="fake-box-word")
+    for k in ("LINUX_BOX_USER", "OBS_FLEET"):
+        full.pop(k, None)
+    full.update(env)
+    (tmp / "log").unlink(missing_ok=True)
+    r = subprocess.run(["bash", str(STATUS_SH), *args], env=full, capture_output=True, text=True, timeout=60)
+    return r, (tmp / "log").read_text() if (tmp / "log").exists() else ""
+
+
+def test_the_status_command_shows_the_report_of_the_right_box(tmp_path):
+    r, log = _remote(tmp_path, "strih-pp\n" + REPORT + "STATUS OK\n")
+    assert r.returncode == 0 and r.stdout.endswith(REPORT + "STATUS OK\n") and "strih-pp" in r.stdout, (r.stdout, r.stderr)
+    lines = log.splitlines()
+    assert lines[0].startswith("sshpass -e timeout -k 5 40 ssh ") and lines[1] == "pw=fake-box-word"
+    ssh = lines[-1]
+    for part in ("StrictHostKeyChecking=no", "UserKnownHostsFile=/dev/null", "LogLevel=ERROR", "ConnectTimeout=10",
+                 "newlevel@strih-pp.lan"):
+        assert part in ssh, ssh
+    assert ssh.endswith("hostname -s && exec /%s --report" % S.FILES[0]), ssh
+    assert "fake-box-word" not in "\n".join(x for x in lines if not x.startswith("pw="))      # never in argv
+    assert (tmp_path / "stdin").read_text() == ""
+    assert "--execute" not in STATUS_SH.read_text() and "any-time" not in STATUS_SH.read_text()
+
+
+def test_the_status_command_shows_a_problem_and_fails(tmp_path):
+    r, _ = _remote(tmp_path, "strih-pp\n" + REPORT + "STATUS PROBLEM: overdue\n", rc=1)
+    assert r.returncode == 1 and r.stdout.endswith("STATUS PROBLEM: overdue\n") and "OK" not in r.stdout, r.stdout
+
+
+@pytest.mark.parametrize("out,rc", [
+    ("", 255), ("", 124), ("", 137), ("", 5), ("", 0), ("", 1),                          # unreachable, timeout, bad password
+    ("strih-pp\n", 127), ("strih-pp\n", 0),                                             # not installed
+    ("strih-pp\n" + REPORT, 0), ("strih-pp\n" + REPORT, 1), ("strih-pp\n" + REPORT, 255),        # cut off
+    ("strih-pp\n" + REPORT + "STATUS OK\n", 255), ("strih-pp\n" + REPORT + "STATUS OK\n", 1),
+    ("strih-pp\n" + REPORT + "STATUS OK", 124), ("strih-pp\n" + REPORT + "STATUS PROBLEM: x\n", 0),
+    ("strih-pp\n" + REPORT + "STATUS OK\nmore\n", 0), ("strih-pp\nSTATUS UNKNOWN: no keep count\n", 1),
+    ("strih-snv\n" + REPORT + "STATUS OK\n", 0), ("stream-pp\n" + REPORT + "STATUS PROBLEM: x\n", 1),    # another box
+    (REPORT + "STATUS OK\n", 0), ("STRIH-PP\n" + REPORT + "STATUS OK\n", 0)])
+def test_an_unreachable_wrong_or_incomplete_answer_is_unknown_and_never_ok(tmp_path, out, rc):
+    r, _ = _remote(tmp_path, out, rc)
+    assert r.returncode == 3, (r.stdout, r.stderr)
+    assert "OK" not in r.stdout + r.stderr
+    assert r.stdout.splitlines()[-1].startswith("STATUS UNKNOWN: strih-pp"), r.stdout
+
+
+@pytest.mark.parametrize("args", [(), ("--box",), ("--box", ""), ("--box", "stream-pp"), ("--box", "stream-snv"),
+                                  ("--box", "resolume-snv"), ("--box", "imag"), ("--box", "strih-xx"), ("--box", "strih"),
+                                  ("--box", "strih-pp", "--execute"), ("strih-pp",), ("--box", "strih-pp;id"),
+                                  ("--box", "strih-pp", "--box", "strih-snv"), ("--host", "strih-pp")])
+def test_only_one_known_strih_box_is_asked(tmp_path, args):
+    r, log = _remote(tmp_path, "strih-pp\nSTATUS OK\n", args=args)
+    assert r.returncode == 2 and log == "" and "OK" not in r.stdout, (r.stdout, r.stderr)
+
+
+def test_the_password_must_come_from_the_environment(tmp_path):
+    r, log = _remote(tmp_path, "strih-pp\nSTATUS OK\n", LINUX_BOX_PW="")
+    assert r.returncode == 2 and log == "" and "LINUX_BOX_PW" in r.stderr, (r.stdout, r.stderr)
+
+
+def test_a_hung_box_is_given_up_on(tmp_path):
+    r, log = _remote(tmp_path, "strih-snv\nSTATUS OK\n", args=("--box", "strih-snv"), LINUX_BOX_USER="op",
+                     body='echo "args $*" > "$T/args"; exit 124')
+    assert r.returncode == 3 and "124" in r.stdout and " op@10.77.9.202 " in log, (r.stdout, log)

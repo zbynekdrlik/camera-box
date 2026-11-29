@@ -234,7 +234,8 @@ def test_a_missing_or_odd_keep_count_deletes_nothing(box, text):
 
 @pytest.mark.parametrize("args", [
     ("--delete",), ("--execute", "--execute"), ("--execute", "--status"), ("--keep", "2"), ("",), ("dry-run",),
-    ("--any-time",), ("--any-time", "--status"), ("--execute", "--any-time", "--any-time"), ("--any-time", "--help"),
+    ("--any-time",), ("--any-time", "--status"), ("--any-time", "--report"), ("--execute", "--report"),
+    ("--status", "--report"), ("--execute", "--any-time", "--any-time"), ("--any-time", "--help"),
     ("--execute", "--any-time=1"), ("--execute", "--any"), ("--execute --any-time",)])
 def test_an_unknown_or_combined_argument_is_usage(box, args):
     r = box.run(*args)
@@ -899,11 +900,88 @@ def test_status_with_no_recording_and_with_a_plan_that_refuses(box):
     assert s["plan"] == "refused" and s["service_days"] == "0" and s["delete"] == "0"
 
 
+@pytest.mark.parametrize("mode", ["--status", "--report"])
 @pytest.mark.parametrize("hook", ["srk_free_bytes() { return 1; }", "srk_free_bytes() { echo lots; }",
-                                  "srk_home() { return 1; }"])
-def test_status_fails_when_anything_is_unreadable(box, hook):
-    r = box.run("--status", hook=hook)
-    assert r.returncode == 1, r.stdout
+                                  "srk_home() { return 1; }", "srk_uid() { echo 0; }", 'SRK_CONF="$T_ROOT/none"'])
+def test_status_and_report_fail_when_anything_is_unreadable(box, hook, mode):
+    r = box.run(mode, hook=hook)
+    assert r.returncode == 1 and "STATUS OK" not in r.stdout, r.stdout
+    assert (r.stdout == "") if mode == "--status" else r.stdout.startswith("STATUS UNKNOWN"), r.stdout
+
+
+GB = 10 ** 9
+
+
+@pytest.mark.parametrize("largest,want", [
+    (0, 45 * GB), (13 * GB, 45 * GB), (25 * GB - 1, 45 * GB), (25 * GB, 45 * GB), (25 * GB + 1, 45 * GB + 1), (60 * GB, 80 * GB)])
+def test_the_space_needed_is_the_largest_day_plus_20_gb_and_at_least_45(largest, want):
+    r = subprocess.run(["bash", "-c", 'set -euo pipefail; . "$1"; srk_need "$2"', "t", str(SCRIPT), str(largest)],
+                       capture_output=True, text=True, timeout=60)
+    assert r.stdout == "%d\n" % want, r.stderr
+
+
+@pytest.mark.parametrize("names,keep,overdue", [
+    (4, 2, "no"), (5, 2, "yes"), (5, 3, "no"), (2, 2, "no"), (0, 2, "no")])
+def test_more_than_two_days_over_the_keep_count_are_overdue(tmp_path, names, keep, overdue):
+    box = Box(tmp_path, names=NAMES[5 - names:] if names else [])
+    (box.root / "keep.conf").write_text("STRIH_RECORDINGS_KEEP=%d\n" % keep)
+    assert _status(box.run("--status"))["overdue"] == overdue
+
+
+FREE = "srk_free_bytes() { echo %d; }"
+
+
+def test_the_report_shows_every_counted_day_and_is_ok(tmp_path):
+    box = Box(tmp_path, names=NAMES[1:])
+    put(box.rec, "2026-11-25 20-00-00.mkv", size=7 * GB)                # the same day
+    put(box.rec, "2026-11-28 10-00-00.mkv", size=30 * GB)               # a Saturday doesn't count
+    r = box.run("--report", hook=FREE % (45 * GB))
+    assert r.returncode == 0, (r.stdout, r.stderr)
+    lines = r.stdout.splitlines()
+    assert re.findall(r"^  service day (.*)$", r.stdout, re.M) == [
+        "2026-11-29  11.0 GB", "2026-11-25  18.0 GB", "2026-11-22  11.0 GB", "2026-11-18  11.0 GB"]
+    assert "keep 2" in lines[0] and str(box.rec) in lines[0]
+    assert re.findall(r"^  pending delete: (.*)$", r.stdout, re.M) == ["2026-11-18 17-58-00.mkv  11.0 GB", "2026-11-22 09-58-00.mkv  11.0 GB"]
+    assert "  2 recording(s) wait for a delete, overdue: no" in lines
+    assert "  free: 45.0 GB, needed for the next service: 45.0 GB" in lines
+    assert lines[-1] == "STATUS OK"
+
+
+def test_the_report_names_every_problem(box):
+    r = box.run("--report", hook=FREE % (45 * GB - 1))
+    assert r.returncode == 1 and r.stdout.count("STATUS") == 1, r.stdout
+    last = r.stdout.splitlines()[-1]
+    assert last.startswith("STATUS PROBLEM: ") and "overdue" in last and "free space" in last, last
+    (box.rec / NAMES[0]).unlink()
+    assert box.run("--report", hook=FREE % (45 * GB)).returncode == 0
+    for hook, words in ((FREE % (45 * GB - 1), ["free space"]), ("find() { return 1; }; " + FREE % (99 * GB), ["plan"])):
+        r = box.run("--report", hook=hook)
+        last = r.stdout.splitlines()[-1]
+        assert r.returncode == 1 and last.startswith("STATUS PROBLEM: "), r.stdout
+        assert [w for w in ("overdue", "free space", "plan") if w in last] == words, last
+
+
+@pytest.mark.parametrize("mode", ["--status", "--report"])
+def test_status_and_report_only_read_and_are_safe_next_to_a_running_service(box, mode):
+    """In a service window, with a recording that runs, right after a boot: no lease, no lock, no OBS."""
+    p = put(box.rec, "2026-12-02 17-58-00.mkv", size=2 * GIB, mtime=at(18, 30, 0, 2, 12))
+    bad = " ".join("%s() { echo %s >> \"$T_ROOT/used\"; return 1; };" % (f, f) for f in (
+        "srk_guard", "srk_obs_ws", "srk_obs_dir", "srk_obs_count", "srk_open_check", "srk_delete", "srk_lock", "flock",
+        "srk_uptime_s", "srk_gates", "pgrep"))
+    with Holder("write", p):
+        r = box.run(mode, hook=bad + FREE % (99 * GB), now=at(18, 31, 0, 2, 12))
+    assert not (box.root / "used").exists()
+    assert "largest_day=%d" % BIG in r.stdout if mode == "--status" else "STATUS PROBLEM: " in r.stdout, r.stdout
+    assert box.rec.exists() and all((box.rec / n).exists() for n in NAMES)
+
+
+def test_what_a_day_recorded_after_midnight_belongs_to_its_size(tmp_path):
+    box = Box(tmp_path, names=[])
+    put(box.rec, "2026-11-25 20-00-00.mkv", size=BIG, mtime=_epoch("2026-11-25 23-30-00"))
+    put(box.rec, "2026-11-25 23-30-00.mkv", size=3 * GB, mtime=_epoch("2026-11-26 00-10-00"))
+    put(box.rec, "2026-11-26 00-10-00.mkv", size=5 * GB, mtime=_epoch("2026-11-26 01-00-00"))
+    assert _status(box.run("--status"))["largest_day"] == str(BIG + 8 * GB)
+    assert "2026-11-25  19.0 GB" in box.run("--report").stdout
 
 
 # --- no way in from the environment --------------------------------------------------------------------------
@@ -1048,7 +1126,7 @@ def test_the_guard_gets_no_environment(box):
 def test_help_names_the_modes(box):
     r = box.run("--help")
     assert r.returncode == 0
-    for word in ("--execute", "--status", "--any-time", "dry run", "service day"):
+    for word in ("--execute", "--status", "--report", "--any-time", "dry run", "service day"):
         assert word in r.stdout
 
 
