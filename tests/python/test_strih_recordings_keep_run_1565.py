@@ -592,6 +592,17 @@ find() { echo x >> "$T_ROOT/lists"; if [ "$(wc -l < "$T_ROOT/lists")" -eq 3 ]; t
     assert box.left() == NAMES[1:]
 
 
+def test_each_turn_gets_its_own_start_time(box):
+    """Three deletes, plus the last turn that finds nothing to delete: four readings of the boot clock."""
+    hook = r'''
+eval "$(declare -f srk_boottime | sed '1s/srk_boottime/real_boottime/')"
+srk_boottime() { echo x >> "$T_ROOT/boot"; real_boottime; }
+'''
+    assert box.run("--execute", hook=hook).returncode == 0
+    assert box.left() == KEPT
+    assert (box.root / "boot").read_text() == "x\n" * 4
+
+
 @pytest.mark.parametrize("pause,left", [(0, KEPT), (7, NAMES)])
 def test_a_run_that_is_stopped_and_resumed_deletes_nothing(box, pause, left):
     """SIGSTOP is what Ctrl-Z (SIGTSTP) does to a shell. It is stopped after its last check, before the delete."""

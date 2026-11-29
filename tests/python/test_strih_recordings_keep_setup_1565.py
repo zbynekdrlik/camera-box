@@ -384,6 +384,16 @@ def test_a_failure_between_the_first_step_and_the_install_leaves_it_off(rig):
     rig.assert_off()
 
 
+@pytest.mark.parametrize("key", ["STRIH_RECORDINGS_KEEP", "STRIH_RECORDINGS_KEEP_TIMER"])
+def test_turning_it_on_with_an_unreadable_fact_turns_it_off(rig, key):
+    """Called alone, with the rule already on: in a whole setup run step 16m fails first."""
+    rig.turned_on()
+    fact = {"STRIH_RECORDINGS_KEEP": "strih_recordings_keep_count", "STRIH_RECORDINGS_KEEP_TIMER": "strih_recordings_keep_timer"}[key]
+    r = rig.bash('strih_box_load "$1" >/dev/null\n%s() { return 1; }\nstrih_recordings_keep_turn_on || exit 7' % fact, rig.box)
+    assert r.returncode == 7 and "cannot be read" in r.stderr, (r.stdout, r.stderr)
+    rig.assert_off()
+
+
 def test_turning_it_on_checks_the_timer_with_verifys_own_row(rig):
     """Enabled and started without an error, but systemd says something else: off again."""
     rig.fact("STRIH_RECORDINGS_KEEP_TIMER", "enabled")
