@@ -13,9 +13,10 @@ set -euo pipefail
 #                                                   when every check passed (the time window is only shown)
 #   strih-recordings-keep.sh --execute              delete the DELETE rows, oldest first, every check before
 #                                                   each one, only from 05:00 to 07:00 (Bratislava)
-#   strih-recordings-keep.sh --execute --any-time   the same without the time window, and with every other
-#                                                   check: for a person, in an agreed off-air slot. No unit
-#                                                   may use it.
+#   strih-recordings-keep.sh --execute --any-time   the same without the 05:00-07:00 window, and with every
+#                                                   other check: for a person, in an agreed off-air slot.
+#                                                   Never in a service window or in the 10 min before one,
+#                                                   and nothing overrides that. No unit may use it.
 #   strih-recordings-keep.sh --status               key=value lines for verify-strih (read-only, one listing)
 #
 # THE RULE counts service days, never files. An OPERATOR RECORDING is a regular file directly in OBS's
@@ -32,7 +33,7 @@ set -euo pipefail
 # more than a day after it, a recording that starts more than 30 s before the one before it ends, or that
 # doesn't end after it, or any unreadable value.
 #
-# Before EACH delete, from scratch: the time window; the plan from a new listing, where the file is still
+# Before EACH delete, from scratch: no service window (now, or within 10 min); the time window; the plan from a new listing, where the file is still
 # the same one and still a DELETE row; the box is up for 60 min; nothing in the directory changed for
 # 60 min; exactly one OBS runs, its websocket says that it doesn't record, stream or run a replay buffer,
 # and it records into this directory; no process of ANY user has a file in the directory open
@@ -40,7 +41,7 @@ set -euo pipefail
 # file is held. "Cannot read it" always stops. INT, TERM and HUP stop before the next delete.
 #
 # Exit: 0 done (or nothing to delete), 1 refused or failed, 2 usage, 3 held: a normal state stopped it
-# (outside the window, recording, streaming, OBS off, an open or fresh file, just booted, a signal).
+# (outside the window, in a service window, recording, streaming, OBS off, an open or fresh file, just booted, a signal).
 #
 # There is no test mode and no environment variable here: the tests SOURCE this file and replace the
 # probe functions (the "probes" section) in their own shell. `bash -p` ignores BASH_ENV and exported
@@ -69,10 +70,11 @@ SRK_ZONEFILE=/usr/share/zoneinfo/Europe/Bratislava
 SRK_QUIET_S=3600            # nothing in the directory may have changed for this long
 SRK_MIN_UPTIME_S=3600       # never soon after a boot
 SRK_DELETE_FROM=050000      # deletes only from here ...
-SRK_DELETE_TO=070000        # ... to here, local time, every day (--any-time skips only this)
+SRK_DELETE_TO=070000        # ... to here, local time, every day (--any-time skips only these two)
 SRK_GUARD_TIMEOUT_S=60      # one guard call, then SRK_GUARD_KILL_S more before it is killed
 SRK_GUARD_KILL_S=5
-# No delete starts in the last SRK_WINDOW_MARGIN_S of the window. One turn makes four guard calls of at
+# No delete starts in the last SRK_WINDOW_MARGIN_S of that window, or this long before a service window
+# and until it ends. One turn makes four guard calls of at
 # most 65 s each (260 s); this is more than twice that, and equals the service's TimeoutStartSec.
 SRK_WINDOW_MARGIN_S=600
 SRK_MTIME_LATE_S=86400      # a recording ends (its mtime) after its start, and at most this much after it
@@ -406,14 +408,35 @@ srk_refresh() {
   srk_plan "$SRK_NOW" "$SRK_KEEP" ${SRK_RECS[@]+"${SRK_RECS[@]}"} || return 1
 }
 
+# srk_local EPOCH -> that time in the rig's zone as "<weekday> <H-M-S>"; rc 1 unless date answered for EPOCH.
+srk_local() {
+  local out rest
+  out="$(srk_date -d "@$1")" || return 1
+  [ "${out%% *}" = "$1" ] || return 1
+  rest="${out#* * }"
+  printf '%s %s\n' "${rest%% *}" "${rest##* }"
+}
+
 # The gates: rc 0 = go on, 3 = held by a normal state, 1 = not proven; SRK_WHY says why.
+# Neither SRK_NOW nor the time SRK_WINDOW_MARGIN_S later may be in a service window. These two ends are
+# enough, because every window is longer than the margin. No option skips this.
+srk_gate_service() {
+  local at out hms
+  for at in "$SRK_NOW" "$((10#$SRK_NOW + SRK_WINDOW_MARGIN_S))"; do
+    out="$(srk_local "$at")" || { SRK_WHY="the local time cannot be read"; return 1; }
+    hms="${out#* }"
+    if srk_in_service_window "${out%% *}" "${hms//-/}"; then
+      SRK_WHY="it is in a service window, or less than ${SRK_WINDOW_MARGIN_S} s before one (Sunday 07:00-14:00, Wednesday 15:00-21:00)"
+      return 3
+    fi
+  done
+}
+
 # SRK_NOW must be in [SRK_DELETE_FROM, SRK_DELETE_TO) with SRK_WINDOW_MARGIN_S left, in the rig's zone.
 srk_gate_window() {
   local out hms now_s from_s to_s
-  if ! out="$(srk_date -d "@${SRK_NOW}")" || [ "${out%% *}" != "$SRK_NOW" ]; then
-    SRK_WHY="the local time cannot be read"; return 1
-  fi
-  hms="${out##* }"
+  out="$(srk_local "$SRK_NOW")" || { SRK_WHY="the local time cannot be read"; return 1; }
+  hms="${out#* }"
   now_s=$((10#${hms:0:2} * 3600 + 10#${hms:3:2} * 60 + 10#${hms:6:2}))
   from_s=$((10#${SRK_DELETE_FROM:0:2} * 3600 + 10#${SRK_DELETE_FROM:2:2} * 60 + 10#${SRK_DELETE_FROM:4:2}))
   to_s=$((10#${SRK_DELETE_TO:0:2} * 3600 + 10#${SRK_DELETE_TO:2:2} * 60 + 10#${SRK_DELETE_TO:4:2}))
@@ -494,12 +517,12 @@ srk_lock() {
   esac
 }
 
-# Every gate in order. SRK_ANY_TIME=1 (--any-time) skips the time window and nothing else. The open-file
+# Every gate in order. SRK_ANY_TIME=1 (--any-time) skips srk_gate_window and nothing else. The open-file
 # check is last, so it is the closest to the delete.
 srk_gates() {
   local gate rc
   SRK_WHY=""
-  for gate in srk_gate_window srk_gate_uptime srk_gate_quiet srk_gate_obs srk_gate_obs_dir srk_gate_open; do
+  for gate in srk_gate_service srk_gate_window srk_gate_uptime srk_gate_quiet srk_gate_obs srk_gate_obs_dir srk_gate_open; do
     if [ "$gate" = srk_gate_window ] && [ "$SRK_ANY_TIME" = 1 ]; then continue; fi
     rc=0
     "$gate" || rc=$?
@@ -581,8 +604,10 @@ srk_dry_run() {
   srk_check plan "$plan" "$([ "$plan" = skip ] && echo "a check above failed" || echo "see the ERROR line")"
 
   if [ "$clock" != 0 ]; then
+    srk_check service-window skip "no clock"
     srk_check time-window skip "no clock"
   else
+    rc=0; srk_gate_service || rc=$?; srk_check service-window "$rc" "$SRK_WHY"
     rc=0; srk_gate_window || rc=$?
     # a person reads the dry run in the daytime, so being outside the window is shown and is no failure
     if [ "$rc" = 3 ]; then echo "CHECK time-window: outside (${SRK_WHY})"; else srk_check time-window "$rc" "$SRK_WHY"; fi
@@ -632,13 +657,14 @@ srk_execute() {
   trap 'srk_stopped INT' INT
   trap 'srk_stopped TERM' TERM
   trap 'srk_stopped HUP' HUP
-  srk_read_keep || return 1
   srk_clock || return 1
-  # Outside the window, or soon after a boot, not even the directory is listed.
-  rc=0
-  if [ "$SRK_ANY_TIME" != 1 ]; then srk_gate_window || rc=$?; fi
+  # In a service window nothing else is read. Outside the 05:00-07:00 window, or soon after a boot, not
+  # even the directory is listed.
+  rc=0; srk_gate_service || rc=$?
+  if [ "$rc" = 0 ] && [ "$SRK_ANY_TIME" != 1 ]; then srk_gate_window || rc=$?; fi
   if [ "$rc" = 0 ]; then srk_gate_uptime || rc=$?; fi
   [ "$rc" = 0 ] || { srk_stop "$rc" || return $?; }
+  srk_read_keep || return 1
   srk_find_dir || return 1
   rc=0; srk_lock || rc=$?
   [ "$rc" = 0 ] || { srk_stop "$rc" || return $?; }
