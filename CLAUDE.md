@@ -183,7 +183,7 @@ Rules live in `.claude/rules/` and auto-load on their `paths:`. One short line p
 - The full-path E2E's BLOCKING YouTube stage → youtube-leg-e2e-stage.md
 - The CG segments' measurement clip, never … → measurement-clip.md
 - Pixel proof for merge-classified slots with … → missing-slot-pixels.md
-- E2E recordings retention → recordings-retention.md
+- Recordings: E2E / operator → recordings-retention.md + strih-recordings-keep.md
 - OBS deploy/backup DIRECTORY retention → obs-backup-retention.md
 - Absolute e2e latency + freeze bounds → e2e-latency-gate.md
 - The 8 h stream-output A/V soak → av-soak.md

@@ -36,6 +36,8 @@
 #                            plugin rows of item 47 run on every role)
 #   loudness-dock nothing    step 16g seeds the LUFS meter after it, item 47 grades it (issue 1436,
 #                            scripts/lib/obs-box-loudness-dock.sh)
+#   16m     keep-last-N      nothing (the facts are none), and a leftover is removed (issue 1565,
+#           recordings       scripts/lib/strih-recordings-keep.sh; verify item 50 FAILs a leftover)
 #   16i     HTTPS front      skipped (no intercom / shading page; the facts declare none, issue 1399)
 #   13-hub-live  verify item 16: an inactive hub FAILs   report-only (issue 1418)
 #

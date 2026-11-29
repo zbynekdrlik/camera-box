@@ -12,6 +12,14 @@ paths:
 
 # E2E recordings retention — dry-run-first sweep (#1122)
 
+**Operator recordings on the two strih boxes have their own tool since issue 1565** (owner
+29.11.2026): `scripts/strih-recordings-keep.sh`, a nightly timer on the box that keeps the newest two.
+There it replaces the "never delete 1 GiB or more" ruling below (issue 1276). Everything in THIS rule is
+unchanged: the sweep deletes only E2E files below 1 GiB, protects every file of 1 GiB or more on
+every box, and runs only by hand. Its resolver (`rr_ini_get`, `rr_obs_profile_record_dir`) and its 1 GiB
+constant are copied into that script and compared by a test, so change both sides together. Details
+and the steps for enabling it: `.claude/rules/strih-recordings-keep.md`.
+
 **strih-snv (Linux) has its own executor (issue 1317 part 5).** The Windows strih PC was RETIRED at
 the M4 cut-over; `10.77.9.202` is the Linux strih-snv, which records to **`/srv/_REC`** (its active OBS
 profile `strih-snv`, `[Output] Mode=Advanced` → `[AdvOut] RecFilePath`; read live 24.9.2026: 18
@@ -94,6 +102,8 @@ The **DELETE-set** computation below is UNCHANGED — the owner ruled only on th
 `--execute` deletion remains an owner-only step.
 
 ## Production recordings PROTECTED by SIZE (owner ruling #1276, 15.9.2026)
+
+(Since issue 1565 this covers THIS sweep only. Another tool deletes old operator recordings on the strih boxes.)
 
 The DELETE-set decision now ALSO protects production-shaped recordings by SIZE. Owner ruling (issue
 #1276 comment 5678041040): any recording at or above a size floor is PROTECTED, never deleted,
