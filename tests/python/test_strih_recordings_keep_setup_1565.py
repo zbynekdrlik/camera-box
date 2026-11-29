@@ -432,11 +432,11 @@ def test_a_symlinked_directory_is_refused(rig, part):
     d.parent.mkdir(parents=True, exist_ok=True)
     elsewhere = rig.tmp / "elsewhere"
     elsewhere.mkdir()
-    elsewhere.chmod(0o755)
+    elsewhere.chmod(0o750)
     d.symlink_to(elsewhere)
     r = rig.install()
     assert r.returncode == 7 and str(d) in r.stderr, r.stderr
-    assert list(elsewhere.rglob("*.sh")) == [] and list(elsewhere.rglob("*.conf")) == []
+    assert list(elsewhere.iterdir()) == [] and elsewhere.stat().st_mode & 0o7777 == 0o750   # its target is untouched
     rig.assert_off()
 
 

@@ -368,6 +368,17 @@ def test_two_dates_out_of_mtime_order_refuse_even_by_a_tenth_of_a_microsecond():
     assert plan([far, mid, last])[0] != 0
 
 
+def test_a_newer_date_must_be_later_than_every_file_of_an_older_one():
+    """The last file of the older date is early enough, its first file isn't."""
+    a1 = rec("2026-11-28 22-00-00.mkv", mtime=_epoch("2026-11-29 03-00-00"))
+    a2 = rec("2026-11-28 22-30-00.mkv", mtime=_epoch("2026-11-29 01-00-00"))
+    b = rec("2026-11-29 00-30-00.mkv", mtime=_epoch("2026-11-29 02-00-00"))
+    for recs in ([a1, a2, b], [b, a2, a1]):
+        rc, got, err, _ = plan(recs)
+        assert rc != 0 and got == {} and "different order" in err, err
+    assert plan([a2, b])[0] == 0
+
+
 def test_a_remux_pair_refuses_because_it_would_count_twice():
     half = rec("2026-11-29 10-00-00.mkv", size=6 * GB)
     rc, got, err, _ = plan([service("2026-11-18"), service("2026-11-22"), service("2026-11-25"), half,

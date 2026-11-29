@@ -171,6 +171,7 @@ DRY = {
     "open-files": ('chmod 0 "$T_ROOT/_REC/.hidden"', {"open-files": "FAIL"}, 1),
     "lock": ("flock() { return 1; }", {"lock": "FAIL"}, 1),
     "lock-held": ("flock() { return 75; }", {"lock": "HELD"}, 3),
+    "one-fails-then-one-is-held": ("srk_obs_ws() { return 1; }; flock() { return 75; }", {"obs": "FAIL", "lock": "HELD"}, 1),
     "one-fails-one-is-held": ("srk_uptime_s() { echo 5; }; srk_obs_ws() { return 1; }", {"uptime": "HELD", "obs": "FAIL"}, 1),
 }
 
@@ -309,6 +310,18 @@ def test_a_run_deletes_only_from_five_to_seven_with_time_left_for_the_guard(box,
     r = box.run("--execute", now=now)
     assert (r.returncode, box.left()) == ((0, KEPT) if inside else (3, NAMES)), r.stderr
     assert inside or "05:00" in r.stderr
+
+
+@pytest.mark.parametrize("date,rc", [
+    ("%d +0100 1 2026-11-30 05-30-00", 0), ("%d +0200 1 2026-11-30 05-30-00", 0),
+    ("%d +0000 1 2026-11-30 05-30-00", 1), ("5 +0100 1 2026-11-30 05-30-00", 1), ("", 1), ("%d +0100 1 2026-11-30 12-00-00", 3),
+])
+def test_the_window_check_alone_needs_an_answer_for_the_same_epoch(date, rc):
+    r = subprocess.run(["bash", "-c", 'set -euo pipefail; . "$1"; a="$2"; SRK_NOW="$3"; '
+                                      'date() { echo "$a"; }; rc=0; srk_gate_window || rc=$?; echo "$rc"',
+                        "t", str(SCRIPT), date % NOW if "%d" in date else date, str(NOW)],
+                       capture_output=True, text=True, timeout=60)
+    assert r.stdout == "%d\n" % rc, (r.stdout, r.stderr)
 
 
 def test_the_margin_covers_every_guard_call_of_one_turn_and_the_services_time_limit():
@@ -482,8 +495,8 @@ def test_a_symlinked_relative_missing_or_unresolvable_directory_is_refused(box):
     for value in (box.root / "link", box.root / "via" / "_REC", box.root / "none", "_REC", ".", box.root / "keep.conf",
                   "%s/../_REC" % box.rec):
         box.record_dir(value)
-        r = box.run("--execute")
-        assert r.returncode == 1 and "ERROR" in r.stderr, (value, r.stdout, r.stderr)
+        r = box.run("--execute", hook="srk_obs_dir() { :; }")    # the OBS check would refuse a symlink too
+        assert r.returncode == 1 and "record directory" in r.stderr, (value, r.stdout, r.stderr)
         assert box.left() == NAMES
     (box.profile / "basic.ini").unlink()
     assert box.run("--execute").returncode == 1
