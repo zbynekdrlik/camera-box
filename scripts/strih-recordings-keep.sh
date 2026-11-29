@@ -332,18 +332,18 @@ srk_fields() {
 }
 
 srk_print_plan() {   # [all]: also the IGNOREd entries, which are only counted otherwise
-  local row ignored=0
+  local row others=0
   echo "strih-recordings-keep: ${SRK_DIR}, keep the newest ${SRK_KEEP} operator recordings"
   for row in ${SRK_PLAN[@]+"${SRK_PLAN[@]}"}; do
     srk_fields "$row"
     if [ "$R_KIND" = IGNORE ]; then
-      ignored=$((ignored + 1))
+      others=$((others + 1))
       [ "${1-}" = all ] || continue
       R_NAME="$(printf '%q' "$R_NAME")"
     fi
     printf '  %-6s %15s bytes  %s\n' "$R_KIND" "$R_SIZE" "$R_NAME"
   done
-  echo "  ${ignored} other entries are never touched"
+  echo "  ${others} other entries are never touched"
 }
 
 # srk_first_delete -> the first DELETE row (the oldest recording) in SRK_ROW, "" when there is none.
@@ -418,7 +418,7 @@ srk_execute() {
 }
 
 srk_status() {
-  local rec free largest=0 count=0 gone=0 plan=ok row
+  local rec free largest=0 count=0 deletes=0 plan=ok row
   srk_read_keep && srk_find_dir || return 1
   free="$(srk_free_bytes "$SRK_DIR")" || { srk_err "the free space of ${SRK_DIR} cannot be read"; return 1; }
   [[ "$free" =~ ^[0123456789]{1,18}$ ]] || { srk_err "the free space of ${SRK_DIR} reads '${free}'"; return 1; }
@@ -435,10 +435,10 @@ srk_status() {
     if [ "$row" -gt "$largest" ]; then largest="$row"; fi
   done
   for row in ${SRK_PLAN[@]+"${SRK_PLAN[@]}"}; do
-    case "$row" in DELETE\ *) gone=$((gone + 1)) ;; esac
+    case "$row" in DELETE\ *) deletes=$((deletes + 1)) ;; esac
   done
   printf 'dir=%s\nkeep=%s\nrecordings=%s\nlargest=%s\nplan=%s\ndelete=%s\nfree=%s\n' \
-    "$SRK_DIR" "$SRK_KEEP" "$count" "$largest" "$plan" "$gone" "$free"
+    "$SRK_DIR" "$SRK_KEEP" "$count" "$largest" "$plan" "$deletes" "$free"
 }
 
 srk_main() {
