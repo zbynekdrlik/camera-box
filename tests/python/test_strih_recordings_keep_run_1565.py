@@ -5,6 +5,7 @@ uptime, the uid and home, the OBS process count, the OBS websocket read); the li
 the open-file check and the delete are the real ones, on sparse 1 GiB files. That is the only way in:
 the script reads no environment variable (last tests).
 """
+import ast
 import datetime
 import os
 import pathlib
@@ -808,7 +809,7 @@ def test_status_fails_when_anything_is_unreadable(box, hook):
 
 # --- no way in from the environment --------------------------------------------------------------------------
 
-def test_the_script_reads_no_environment_and_ignores_injected_functions(tmp_path):
+def test_the_script_reads_no_environment():
     text = SCRIPT.read_text()
     assert text.splitlines()[0] == "#!/bin/bash -p"
     assert SCRIPT.stat().st_mode & stat.S_IXUSR
@@ -820,18 +821,67 @@ def test_the_script_reads_no_environment_and_ignores_injected_functions(tmp_path
     assert not re.findall(r"\$\{[A-Z][A-Z0-9_]*:?[-=+?]", code)   # no "from the environment, else a default"
     guard = re.search(r"^srk_guard\(\) \{.*?^\}", text, re.M | re.S).group(0)
     assert "env -i " in guard and "/usr/bin/python3 -I -B" in guard     # no proxy variable reaches the OBS client
-    mark = tmp_path / "ran"
-    (tmp_path / "env.sh").write_text("touch %s\n" % mark)
-    for tool in ("date", "find", "python3", "stat", "flock"):
-        f = tmp_path / tool
-        f.write_text("#!/bin/sh\ntouch %s\n" % mark)
+
+
+# A COPY of the script that can't reach anything real: its own config path, its own guard, and its
+# own home. The REAL script and an installed one are never started with --execute (last test).
+COPIES = {
+    "SRK_CONF=/etc/camera-box/strih-recordings-keep.conf": 'SRK_CONF="@ROOT@/keep.conf"',
+    'SRK_GUARD="$(dirname "${BASH_SOURCE[0]}")/strih_recordings_guard.py"': 'SRK_GUARD="@ROOT@/no-guard.py"',
+    'srk_home() { getent passwd "$(srk_uid)" | cut -d: -f6; }': 'srk_home() { echo "@ROOT@/home"; }',
+    "srk_now() { date +%s; }": "srk_now() { date -d @@NOW@ +%s; }",
+}
+
+
+def _copy(box, change=lambda text: text):
+    text = SCRIPT.read_text()
+    for old, new in COPIES.items():
+        assert text.count(old) == 1, old
+        text = text.replace(old, new.replace("@ROOT@", str(box.root)).replace("@NOW@", str(NOW)))
+    assert "/etc/camera-box" not in "".join(x for x in text.splitlines() if not x.startswith("#"))
+    f = box.root / "copy.sh"
+    f.write_text(change(text))
+    f.chmod(0o755)
+    return f
+
+
+def _run_copy(box, change=lambda text: text):
+    """--execute with a fake of every tool the script calls FIRST on the caller's PATH, and with exported
+    functions. Each fake says that it ran. The PATH in the script must lead to the real tools instead."""
+    mark, fakes = box.root / "ran", box.root / "fakes"
+    fakes.mkdir()
+    (box.root / "env.sh").write_text("echo BASH_ENV >> %s\n" % mark)
+    for tool in ("date", "find", "stat", "flock", "realpath", "id", "awk", "cat", "timeout", "pgrep"):
+        f = fakes / tool
+        f.write_text('#!/bin/sh\necho %s >> %s\nPATH=/usr/sbin:/usr/bin:/sbin:/bin exec %s "$@"\n' % (tool, mark, tool))
         f.chmod(0o755)
-    r = subprocess.run([str(SCRIPT), "--execute"], capture_output=True, text=True, timeout=60, env={
-        "PATH": "%s:/usr/bin:/bin" % tmp_path, "HOME": str(tmp_path), "BASH_ENV": str(tmp_path / "env.sh"),
-        "BASH_FUNC_srk_main%%": "() { touch %s; }" % mark, "BASH_FUNC_date%%": "() { touch %s; }" % mark,
-        "SRK_CONF": str(tmp_path / "keep.conf"), "SRK_QUIET_S": "0", "SRK_ANY_TIME": "1"})
-    assert not mark.exists()
-    assert r.returncode == 1 and "/etc/camera-box/strih-recordings-keep.conf" in r.stderr, (r.returncode, r.stderr)
+    r = subprocess.run([str(_copy(box, change)), "--execute"], capture_output=True, text=True, timeout=60, env={
+        "PATH": "%s:/usr/bin:/bin" % fakes, "HOME": str(box.root), "BASH_ENV": str(box.root / "env.sh"),
+        "BASH_FUNC_srk_main%%": "() { echo srk_main >> " + str(mark) + "; }",
+        "BASH_FUNC_date%%": "() { echo function-date >> " + str(mark) + "; command date \"$@\"; }",
+        "SRK_CONF": "/nowhere", "SRK_QUIET_S": "0", "SRK_ANY_TIME": "1"})
+    return r, set(mark.read_text().split()) if mark.exists() else set()
+
+
+def test_a_run_uses_the_fixed_path_and_ignores_injected_functions(box):
+    """It gets as far as the OBS check, which can't pass on a machine without OBS or without the guard."""
+    r, ran = _run_copy(box)
+    assert ran == set(), ran
+    assert r.returncode in (1, 3) and "DELETE" in r.stdout and "OBS" in r.stderr, (r.stdout, r.stderr)
+    assert box.left() == NAMES
+
+
+def test_without_the_fixed_path_the_fakes_would_run(box):
+    """The test above must be able to fail: the same run without the PATH line, and below without -p."""
+    r, ran = _run_copy(box, lambda t: t.replace("export LC_ALL=C PATH=/usr/sbin:/usr/bin:/sbin:/bin\n", "export LC_ALL=C\n", 1))
+    assert {"date", "find", "stat", "flock", "realpath", "id", "awk", "cat", "pgrep"} <= ran, ran
+    assert box.left() == NAMES
+
+
+def test_without_bash_p_the_injected_code_would_run(box):
+    r, ran = _run_copy(box, lambda t: t.replace("#!/bin/bash -p\n", "#!/bin/bash\n", 1))
+    assert {"BASH_ENV", "function-date"} <= ran, ran
+    assert box.left() == NAMES
 
 
 def test_the_real_probes_read_this_machine():
@@ -861,3 +911,57 @@ def test_help_names_the_modes(box):
     assert r.returncode == 0
     for word in ("--execute", "--status", "--any-time", "dry run", "service day"):
         assert word in r.stdout
+
+
+# --- no test starts the real script with --execute -------------------------------------------------------------
+
+REAL = re.compile(r"\bSCRIPTS?\b|\bFILES\b|\bLIBDIR\b|strih-recordings-keep\.sh")
+SHELL = re.compile(r"'(/usr)?(/bin/)?(ba|da)?sh'")
+TEXT = re.compile(r"""(strih-recordings-keep\.sh|\$[1-9@]|\$\{?[A-Z_]+\}?)["']*[ ]+--execute""")
+
+
+def _starts_of_the_real_script(source):
+    """Every argument list whose PROGRAM (or whose file for a shell) is the repo's or an installed script,
+    with --execute or with arguments that can't be read here, and every shell text that starts it. The
+    harnesses only SOURCE it: that starts nothing, the source guard returns first."""
+    found = []
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, (ast.List, ast.Tuple)) and node.elts:
+            items = [ast.unparse(x) for x in node.elts]
+            while len(items) > 1 and (SHELL.fullmatch(items[0]) or items[0] in ("'env'", "'sudo'", "'timeout'", "'-n'")):
+                items = items[1:]
+            snippet = items[0][0] in "'\"" and "(" in items[0]      # a piece of code in a list, not a program
+            if not snippet and REAL.search(items[0]) and any("--execute" in x or x.startswith("*") for x in items[1:]):
+                found.append(ast.unparse(node))
+        elif isinstance(node, ast.Constant) and isinstance(node.value, str) and TEXT.search(node.value):
+            found.append(node.value)
+    return found
+
+
+def test_no_test_starts_the_real_or_an_installed_script_with_execute():
+    files = sorted(HERE.glob("test_strih_recordings_keep_*_1565.py"))
+    assert len(files) == 5
+    unit = "/%s/strih-recordings-keep.sh " + "--execute"      # what the unit's ExecStart must say; nothing runs it
+    for f in files:
+        assert [x for x in _starts_of_the_real_script(f.read_text()) if x != unit] == [], f.name
+
+
+BAD_TEXT = "--execute"
+
+
+@pytest.mark.parametrize("bad", [
+    'run([str(SCRIPT), "--execute"])', 'run((SCRIPT, "--execute", "--any-time"))', 'run(["bash", str(SCRIPT), "--execute"])',
+    'run(["/bin/sh", str(S.SCRIPTS / "x.sh"), "--execute"])', 'run([str(box.root / S.FILES[0]), "--execute"])',
+    'run([str(SCRIPT), *args])', 'run(["sudo", "-n", str(SCRIPT), "--execute"])', 'run(["sh", LIBDIR + "/x.sh", "--execute"])',
+    'run("scripts/strih-recordings-keep.sh %s", shell=True)' % BAD_TEXT,
+    """run(["bash", "-c", '"$1" %s', "t", str(SCRIPT)])""" % BAD_TEXT,
+    """run(["bash", "-c", 'true\\n"$SCRIPT_UNDER_TEST" %s', "t"])""" % BAD_TEXT])
+def test_the_guard_test_finds_each_way_to_start_it(bad):
+    assert _starts_of_the_real_script(bad), bad
+
+
+@pytest.mark.parametrize("good", [
+    'run(["bash", "-c", HARNESS, "harness", "--execute"])', 'run([str(_copy(box)), "--execute"])', 'box.run("--execute")',
+    'run([str(SCRIPT), "--help"])', """["run([SCRIPT, 1])", "--execute"]"""])
+def test_the_guard_test_allows_the_harness_and_the_copy(good):
+    assert _starts_of_the_real_script(good) == []
