@@ -8,14 +8,17 @@
     obs-websocket 5 handshake on a local ephemeral port, never a real OBS.
 """
 import errno
+import fcntl
 import functools
 import importlib.util
 import json
 import os
 import pathlib
+import shutil
 import subprocess
 import sys
 import threading
+import time
 
 import pytest
 
@@ -34,7 +37,7 @@ def _module():
 
 
 def run(*args):
-    return subprocess.run(["/usr/bin/python3", "-I", str(GUARD), *[str(a) for a in args]],
+    return subprocess.run(["/usr/bin/python3", "-I", "-B", str(GUARD), *[str(a) for a in args]],
                           capture_output=True, text=True, timeout=60)
 
 
@@ -146,6 +149,73 @@ def test_a_filesystem_without_leases_proves_nothing(tmp_path, monkeypatch):
         guard.open_check(str(tmp_path))
 
 
+class FakeLease:
+    """fcntl replaced: each F_SETLEASE/F_WRLCK takes the next answer ("grant" or an errno, the last one
+    repeats); everything else succeeds, and F_GETLEASE reads a held write lease."""
+
+    def __init__(self, *answers):
+        self.answers, self.asked = list(answers), 0
+
+    def __call__(self, fd, cmd, arg=0):
+        if cmd == fcntl.F_GETLEASE:
+            return fcntl.F_WRLCK
+        if cmd == fcntl.F_SETLEASE and arg == fcntl.F_WRLCK:
+            self.asked += 1
+            a = self.answers.pop(0) if len(self.answers) > 1 else self.answers[0]
+            if a != "grant":
+                raise OSError(a, os.strerror(a))
+        return 0
+
+
+OTHER_ERRNOS = [errno.EACCES, errno.EPERM, errno.EINVAL, errno.ENOMEM, errno.ENOTTY, errno.EBUSY, errno.EINTR]
+
+
+@pytest.mark.parametrize("code", OTHER_ERRNOS)
+@pytest.mark.parametrize("before", [[], [errno.EAGAIN]])
+def test_only_eagain_ever_means_in_use_and_nothing_else_means_free(tmp_path, monkeypatch, code, before):
+    """As the answer of the self-test, and as the answer of the real question after a good self-test."""
+    guard = _module()
+    p = make(tmp_path)
+    for call in (lambda: guard.open_check(str(tmp_path)),
+                 lambda: guard.delete(str(tmp_path), NAME, *[str(x) for x in ident(p)])):
+        monkeypatch.setattr(guard.fcntl, "fcntl", FakeLease(*before, code))
+        with pytest.raises(guard.Unproven, match="lease"):
+            call()
+        assert p.exists()
+
+
+def test_eagain_is_never_read_as_free(tmp_path, monkeypatch):
+    guard = _module()
+    p = make(tmp_path)
+    for call in (lambda: guard.open_check(str(tmp_path)),
+                 lambda: guard.delete(str(tmp_path), NAME, *[str(x) for x in ident(p)])):
+        fake = FakeLease(errno.EAGAIN)
+        monkeypatch.setattr(guard.fcntl, "fcntl", fake)
+        with pytest.raises(guard.InUse):
+            call()
+        assert fake.asked == 2 and p.exists()     # the self-test, then the real question
+
+
+def test_a_brief_writer_cannot_fake_the_self_test_before_a_delete(tmp_path, monkeypatch):
+    """A kernel that counts no readers, and a writer that is there only during the first self-test."""
+    guard = _module()
+    p = make(tmp_path)
+    fake = FakeLease(errno.EAGAIN, "grant")
+    monkeypatch.setattr(guard.fcntl, "fcntl", fake)
+    with pytest.raises(guard.Unproven, match="does not count"):
+        guard.delete(str(tmp_path), NAME, *[str(x) for x in ident(p)])
+    assert p.exists() and fake.asked == 3         # self-test, lease, and the repeated self-test
+
+
+def test_a_delete_proves_everything_twice(tmp_path, monkeypatch):
+    guard = _module()
+    p = make(tmp_path)
+    fake = FakeLease(errno.EAGAIN, "grant", errno.EAGAIN, "grant")
+    monkeypatch.setattr(guard.fcntl, "fcntl", fake)
+    guard.delete(str(tmp_path), NAME, *[str(x) for x in ident(p)])
+    assert fake.asked == 4 and not p.exists()
+
+
 # --- delete ----------------------------------------------------------------------------------------------
 
 @pytest.mark.parametrize("name", [NAME, "-rf", "*", "a b", "a\nb"])
@@ -242,9 +312,110 @@ def test_the_file_is_still_leased_when_it_is_unlinked(tmp_path, monkeypatch):
     assert seen == [NAME] and not p.exists()
 
 
+def _around_lease(monkeypatch, guard, turn, before=lambda: None, after=lambda fd: None):
+    """Run BEFORE / AFTER around the real lease call number TURN (1 = the first proof, 2 = the last)."""
+    real, calls = guard._lease_if_unused, []
+
+    def wrapped(dirfd, name):
+        calls.append(name)
+        if len(calls) == turn:
+            before()
+        fd = real(dirfd, name)
+        if len(calls) == turn:
+            after(fd)
+        return fd
+    monkeypatch.setattr(guard, "_lease_if_unused", wrapped)
+    return calls
+
+
+def _twin(d, name, like):
+    """Another file with the same size and mtime: only its inode differs."""
+    q = make(d, name, like.stat().st_size)
+    st = like.stat()
+    os.utime(q, ns=(st.st_mtime_ns, st.st_mtime_ns))
+    return q
+
+
+@pytest.mark.parametrize("turn", [1, 2])
+def test_the_name_is_checked_after_the_lease(tmp_path, monkeypatch, turn):
+    """The leased file IS the planned one; only the name was given to another file after the lease."""
+    guard = _module()
+    p = make(tmp_path)
+    want = [str(x) for x in ident(p)]
+    twin = _twin(tmp_path, "twin", p)
+
+    def swap(_fd):
+        p.rename(tmp_path / "planned")
+        twin.rename(p)
+    calls = _around_lease(monkeypatch, guard, turn, after=swap)
+    with pytest.raises(guard.Unproven, match="changed since the plan"):
+        guard.delete(str(tmp_path), NAME, *want)
+    assert len(calls) == turn
+    assert p.exists() and (tmp_path / "planned").exists()
+
+
+@pytest.mark.parametrize("turn", [1, 2])
+def test_the_leased_file_itself_is_checked(tmp_path, monkeypatch, turn):
+    """The name IS the planned file again when it is checked; only the lease is on another file, so
+    nothing proves the planned one unused."""
+    guard = _module()
+    p = make(tmp_path)
+    want = [str(x) for x in ident(p)]
+    twin = _twin(tmp_path, "twin", p)
+
+    def swap():
+        p.rename(tmp_path / "planned")
+        twin.rename(p)
+
+    def back(_fd):
+        p.rename(twin)
+        (tmp_path / "planned").rename(p)
+    calls = _around_lease(monkeypatch, guard, turn, before=swap, after=back)
+    with pytest.raises(guard.Unproven, match="changed since the plan"):
+        guard.delete(str(tmp_path), NAME, *want)
+    assert len(calls) == turn
+    assert [str(x) for x in ident(p)] == want and twin.exists()
+
+
+OPENER = r'''
+import os, sys
+fd = os.open(sys.argv[2], os.O_WRONLY if sys.argv[1] == "write" else os.O_RDONLY)
+print("opened", flush=True)
+sys.stdin.read()
+'''
+
+
+@pytest.mark.parametrize("how", ["read", "write"])
+@pytest.mark.parametrize("turn", [1, 2])
+def test_an_open_that_waits_for_the_lease_is_noticed(tmp_path, monkeypatch, how, turn):
+    """Another process starts to open the file after the lease and before F_GETLEASE. Its open waits, so
+    the file's identity is untouched: only F_GETLEASE shows it."""
+    guard = _module()
+    p = make(tmp_path)
+    want = [str(x) for x in ident(p)]
+    child = []
+
+    def start(fd):
+        child.append(subprocess.Popen([sys.executable, "-c", OPENER, how, str(p)],
+                                      stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True))
+        deadline = time.time() + 20
+        while fcntl.fcntl(fd, fcntl.F_GETLEASE) == fcntl.F_WRLCK and time.time() < deadline:
+            time.sleep(0.01)
+        assert fcntl.fcntl(fd, fcntl.F_GETLEASE) != fcntl.F_WRLCK
+    _around_lease(monkeypatch, guard, turn, after=start)
+    try:
+        with pytest.raises(guard.InUse, match="being opened"):
+            guard.delete(str(tmp_path), NAME, *want)
+        assert p.exists()
+        assert child[0].stdout.readline() == "opened\n"     # the lease is gone, its open went through
+    finally:
+        child[0].communicate("")
+
+
 def test_bad_usage_is_rc_2_and_touches_nothing(tmp_path):
     p = make(tmp_path)
-    for args in ([], ["delete"], ["delete", tmp_path, NAME], ["open-check"], ["wipe", tmp_path], ["obs-state", "x"]):
+    for args in ([], ["delete"], ["delete", tmp_path, NAME], ["open-check"], ["wipe", tmp_path], ["obs-state", "x"],
+                 ["obs-record-dir"], ["import-check", "x"]):
         assert run(*args).returncode == 2, args
     assert p.exists()
 
@@ -316,9 +487,19 @@ class FakeObs:
 
 
 IDLE = {"outputActive": False, "outputPaused": False}
+OFF = {"outputActive": False}
+
+
+def _outputs(*pairs):
+    return {"outputs": [{"outputName": "x", "outputKind": k, "outputActive": a} for k, a in pairs]}
+
+
+# what a strih box lists: the NDI output is always active and is no recording
+USUAL = _outputs(("ndi_output", True), ("ffmpeg_muxer", False), ("replay_buffer", False))
 
 
 def _state(answers, auth=False):
+    answers = dict({"GetOutputList": USUAL}, **answers)
     obs = FakeObs(answers, auth)
     guard = _module()
     try:
@@ -337,7 +518,70 @@ def _state(answers, auth=False):
 def test_the_obs_state_is_read_from_both_outputs(rec, stream, want):
     got, obs = _state({"GetRecordStatus": rec, "GetStreamStatus": stream})
     assert got == want
-    assert set(obs.asked) <= {"GetRecordStatus", "GetStreamStatus"}   # read-only
+    assert set(obs.asked) <= {"GetRecordStatus", "GetStreamStatus", "GetOutputList"}   # read-only
+
+
+def test_an_active_replay_buffer_is_not_idle_and_one_that_is_not_set_up_is():
+    both = {"GetRecordStatus": IDLE, "GetStreamStatus": OFF}
+    assert _state(dict(both, GetOutputList=_outputs(("ndi_output", True), ("replay_buffer", True))))[0] == "replay-buffer"
+    assert _state(dict(both, GetOutputList=_outputs(("ndi_output", True))))[0] == "idle"
+    assert _state(dict(both, GetOutputList=_outputs()))[0] == "idle"
+
+
+@pytest.mark.parametrize("answer", [
+    None, {}, [], {"outputs": None}, {"outputs": {}}, {"outputs": ["replay_buffer"]},
+    {"outputs": [{"outputKind": "replay_buffer"}]},
+    {"outputs": [{"outputKind": "replay_buffer", "outputActive": 0}]},
+    {"outputs": [{"outputActive": False}]},
+    {"outputs": [{"outputKind": None, "outputActive": False}]},
+])
+def test_an_unreadable_output_list_is_never_idle(answer):
+    guard = _module()
+    with pytest.raises(guard.Unproven):
+        _state({"GetRecordStatus": IDLE, "GetStreamStatus": OFF, "GetOutputList": answer})
+
+
+def _record_dir(answer, want):
+    obs = FakeObs({"GetRecordDirectory": answer})
+    try:
+        return _module().obs_record_dir(want, obs.port)
+    finally:
+        obs.sock.close()
+
+
+def test_the_live_record_directory_must_be_the_resolved_one():
+    for live in ("/srv/_REC", "/srv/_REC/", "/srv/_REC//"):
+        _record_dir({"recordDirectory": live}, "/srv/_REC")
+    guard = _module()
+    for live in ("/srv/_REC2", "/srv", "/home/newlevel", "/srv/_rec", "/srv/./_REC", "", "/", None, 5):
+        with pytest.raises(guard.Unproven, match="record"):
+            _record_dir({"recordDirectory": live}, "/srv/_REC")
+    for answer in (None, {}, []):
+        with pytest.raises(guard.Unproven):
+            _record_dir(answer, "/srv/_REC")
+
+
+def test_import_check_imports_the_client_next_to_it_without_connecting(tmp_path):
+    """Exactly what setup and verify run: the installed guard, python3 -I, no connection."""
+    shutil.copy(GUARD, tmp_path / "strih_recordings_guard.py")
+
+    def check(client):
+        (tmp_path / "obs_phase2.py").write_text(client)
+        return subprocess.run([sys.executable, "-I", "-B", str(tmp_path / "strih_recordings_guard.py"), "import-check"],
+                              capture_output=True, text=True, timeout=60)
+    used = "def _conn(*a, **k):\n    raise SystemExit('connected')\n"
+    r = check(used)
+    assert (r.returncode, r.stdout) == (0, "ok\n"), r.stderr
+    for broken in ("import sys\nsys.exit('missing dep: pip install websocket-client')\n", "import no_such_module_1565\n", "1/0\n"):
+        r = check(broken)
+        assert r.returncode == 1 and "NOT PROVEN" in r.stderr and r.stdout == "", r
+    assert not (tmp_path / "__pycache__").exists()
+
+
+def test_import_check_with_the_real_client_agrees_with_this_python():
+    has = subprocess.run([sys.executable, "-I", "-c", "import websocket"], capture_output=True).returncode == 0
+    r = subprocess.run([sys.executable, "-I", "-B", str(GUARD), "import-check"], capture_output=True, text=True, timeout=60)
+    assert r.returncode == (0 if has else 1), r.stderr
 
 
 @pytest.mark.parametrize("rec,stream", [
