@@ -13,7 +13,7 @@ Type=oneshot
 User=@USER@
 ExecStart=/usr/local/lib/camera-box/recordings-keep/strih-recordings-keep.sh --execute
 # Exit 3 = held by a normal state (OBS records or is off, a file is open or fresh, the box just booted,
-# outside 05:00-07:00): no failure. Any other failure stays failed, and verify-strih reports it. Nothing
+# outside 05:00-07:00, a run that was paused): no failure. Any other failure stays failed, and verify-strih reports it. Nothing
 # is tried again before the next night.
 SuccessExitStatus=3
 # The time limit = the script's SRK_WINDOW_MARGIN_S (a test compares them). A killed run leaves whole

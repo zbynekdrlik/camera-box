@@ -77,7 +77,7 @@ SRK_MIN_UPTIME_S=3600       # never soon after a boot
 SRK_DELETE_FROM=050000      # deletes only from here ...
 SRK_DELETE_TO=070000        # ... to here, local time, every day (--any-time skips only these two)
 # One run deletes at most this many recordings, so a wrong plan can't empty the disk in one night. Single
-# recordings make two a week. Services split into 15 min parts make about 16 to 20 a week, of 21 a week.
+# recordings make two a week. Services of 1.5 to 2.5 h in 15 min parts make about 16 to 20; 21 fit in a week.
 SRK_MAX_DELETES=3           # the rest wait for the next run, which checks everything again
 SRK_GUARD_TIMEOUT_S=60      # one guard call, then SRK_GUARD_KILL_S more before it is killed
 SRK_GUARD_KILL_S=5
