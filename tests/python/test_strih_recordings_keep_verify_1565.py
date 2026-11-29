@@ -4,12 +4,15 @@ The box is the one the real install writes (test_strih_recordings_keep_setup_156
 fake plus canned `show` answers, and the --status read is either canned text or the REAL script on a
 real directory. Every unreadable value must be a FAIL.
 """
+import atexit
+import functools
 import os
 import pathlib
 import re
 import shutil
 import subprocess
 import sys
+import tempfile
 
 import pytest
 
@@ -36,15 +39,27 @@ if a[0] == "show" and "FAKE_GRADE" in os.environ:
 '''
 
 
+@functools.lru_cache(maxsize=None)
+def _installed(box):
+    """The root that the REAL install writes for BOX, built once per test process: one install takes about
+    half a second, and almost every test here starts from the same one. Each test gets its own copy."""
+    tmp = pathlib.Path(tempfile.mkdtemp(prefix="keep-1565-"))
+    atexit.register(shutil.rmtree, tmp, ignore_errors=True)
+    rig = S.Rig(tmp, box=box)
+    r = rig.install()
+    assert r.returncode == 0, r.stderr
+    return rig.root
+
+
 class Box(S.Rig):
     def __init__(self, tmp, **kw):
         super().__init__(tmp, **kw)
+        self.root.rmdir()
+        shutil.copytree(_installed(self.box), self.root, symlinks=True)     # keeps the modes
         f = tmp / "bin" / "systemctl"
         f.write_text(f.read_text().replace('if a[0] == "is-enabled":', SHOW + 'if a[0] == "is-enabled":', 1))
         self.show(**RAN_OK)
         self.status(**STATUS)
-        r = self.install()
-        assert r.returncode == 0, r.stderr
 
     def on(self):
         r = self.bash('strih_box_load "$1" >/dev/null; strih_recordings_keep_turn_on', self.box)
@@ -186,7 +201,7 @@ def test_a_directory_of_another_owner_fails_by_itself(box):
 @pytest.mark.parametrize("env", [{"FAKE_IMPORT": "fails"}, {"FAKE_IMPORT": ""}, {"FAKE_IMPORT": "okay"},
                                  {"STRIH_REC_KEEP_PYTHON": "/nowhere"}])
 def test_a_guard_that_cannot_import_its_client_fails(box, env):
-    (box.s / "python").unlink()
+    (box.s / "python").unlink(missing_ok=True)
     state, text = box.grade(**env)["rec-keep-client"]
     assert state == "FAIL" and "python3-websocket" in text
     if "FAKE_IMPORT" in env:
