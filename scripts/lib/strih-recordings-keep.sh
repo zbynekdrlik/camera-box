@@ -11,17 +11,23 @@
 #   * facts: STRIH_RECORDINGS_KEEP (2..99 service days) and STRIH_RECORDINGS_KEEP_TIMER (disabled |
 #     enabled) on a strih box; both `none` on a stream box, which must have nothing of this installed
 #     (scripts/lib/strih-box-recordings-facts.sh);
-#   * strih_recordings_keep_install ROOT USER: EVERY run first turns the rule OFF (strih_recordings_keep_off),
-#     before it reads a fact or renders a file. Only after everything else has worked it writes the keep
-#     count, enables the timer and starts it. So a run that fails, is killed, or is cut off by a power cut
-#     leaves the rule off, also after a reboot. Starting the timer runs nothing (Persistent=false).
+#   * the ORDER in setup-strih.sh, so that a run that fails, is killed, or is cut off by a power cut leaves
+#     the rule off, also after a reboot:
+#       1. strih_recordings_keep_off, before step 1;
+#       2. strih_recordings_keep_install ROOT USER (step 16m): off again, then the files, the keep count
+#          last. It never enables anything;
+#       3. the final verify-strih.sh. setup gives it STRIH_REC_KEEP_SETUP=ready, which changes ONE row: a
+#          timer declared `enabled` must then be exactly OFF. Every other verify wants it enabled + active;
+#       4. strih_recordings_keep_turn_on, setup's last action, only after that verify has passed. It is the
+#          ONE place that enables and starts the timer, and it checks the result with verify's own row.
+#     Starting the timer runs nothing (Persistent=false).
 #   * TWO switches, because systemctl itself may be what fails: the timer, and the keep-count file. The
 #     script refuses to run without that file.
 #   * strih_recordings_keep_grade_report ROOT USER: verify-strih's rows.
 #
 # Seams (tests; the deleting script has none): STRIH_REC_KEEP_ROOT (a prefix of /usr/local and /etc),
 # STRIH_REC_KEEP_OWNER, STRIH_REC_KEEP_PYTHON (the import check), STRIH_REC_KEEP_STATUS_CMD; systemctl
-# from PATH. Needs scripts/lib/obs-box-write.sh (sourced here when absent).
+# from PATH. STRIH_REC_KEEP_SETUP is no seam (above). Needs scripts/lib/obs-box-write.sh (sourced here when absent).
 
 if ! declare -F _obs_box_write_text >/dev/null; then
   # shellcheck source=/dev/null
@@ -210,8 +216,8 @@ _strih_rec_keep_put() {
   strih_recordings_keep_import_check || return 1
 }
 
-# strih_recordings_keep_install ROOT USER -> setup-strih step 16m. rc 1 with a named reason on any
-# failure, and then the rule is off.
+# strih_recordings_keep_install ROOT USER -> setup-strih step 16m: installed and OFF, ready to be turned
+# on. rc 1 with a named reason on any failure, and then the rule is off too.
 strih_recordings_keep_install() {
   local root="${1:?root required}" user="${2-}" keep want
   # OFF first, before a fact is read or a file is rendered. Nothing turns it on again before the end.
@@ -225,10 +231,32 @@ strih_recordings_keep_install() {
     || { strih_recordings_keep_off || true; _strih_rec_keep_err "cannot write ${STRIH_REC_KEEP_CONF}"; return 1; }
   if [ "$want" != enabled ]; then
     echo "  recordings keep: installed, timer disabled: nothing is deleted (the dry run first, issue 1565)"
-    return 0
+  else
+    echo "  recordings keep: installed and off; the timer is turned on after the final verification has passed"
   fi
+}
+
+# strih_recordings_keep_turn_on -> turns the installed rule on when the box facts say so. The caller must
+# have a verify-strih.sh that has just PASSED with STRIH_REC_KEEP_SETUP=ready. Then it enables and starts
+# the timer, and checks it with verify's own row. rc 1 on any failure, and then the rule is off.
+strih_recordings_keep_turn_on() {
+  local keep want show row
+  if ! keep="$(strih_recordings_keep_count)" || ! want="$(strih_recordings_keep_timer)"; then
+    _strih_rec_keep_err "the box facts STRIH_RECORDINGS_KEEP / _TIMER cannot be read, so it is turned off again"
+    strih_recordings_keep_off || true
+    return 1
+  fi
+  if [ "$keep" = none ] || [ "$want" != enabled ]; then return 0; fi
   if ! systemctl enable "$STRIH_REC_KEEP_TIMER_UNIT" || ! systemctl start "$STRIH_REC_KEEP_TIMER_UNIT"; then
     _strih_rec_keep_err "the timer could not be enabled and started, so it is turned off again"
+    strih_recordings_keep_off || true
+    return 1
+  fi
+  show="$(systemctl show -p ActiveState "$STRIH_REC_KEEP_SERVICE" 2>/dev/null)" || show=""
+  # shellcheck disable=SC2329  # the row calls them
+  if ! row="$(ok() { echo "PASS $1"; }; bad() { echo "FAIL $1"; }; note() { echo "NOTE $1"; }
+      _strih_rec_keep_grade_timer enabled "$show")" || [[ "$row" != "PASS "* ]] || [[ "$row" == *$'\n'* ]]; then
+    _strih_rec_keep_err "verify's timer row does not pass (${row:-no row}), so it is turned off again"
     strih_recordings_keep_off || true
     return 1
   fi
@@ -293,7 +321,7 @@ _strih_rec_keep_grade_client() {
   fi
 }
 
-_strih_rec_keep_grade_timer() {   # WANT SHOW
+_strih_rec_keep_grade_timer() {   # WANT (enabled | disabled | ready) SHOW
   local enabled active svc
   enabled="$(systemctl is-enabled "$STRIH_REC_KEEP_TIMER_UNIT" 2>/dev/null || true)"
   active="$(systemctl is-active "$STRIH_REC_KEEP_TIMER_UNIT" 2>/dev/null || true)"
@@ -302,7 +330,9 @@ _strih_rec_keep_grade_timer() {   # WANT SHOW
     enabled:enabled:active:*) ok "(rec-keep-timer) enabled + active, as STRIH_RECORDINGS_KEEP_TIMER declares" ;;
     disabled:disabled:inactive:inactive | disabled:disabled:inactive:failed)
       ok "(rec-keep-timer) disabled, as STRIH_RECORDINGS_KEEP_TIMER declares: nothing is deleted on this box" ;;
-    *) bad "(rec-keep-timer) STRIH_RECORDINGS_KEEP_TIMER is $1, but the timer is '${enabled:-unread}' / '${active:-unread}' and the service '${svc:-unread}' -- re-run setup-strih.sh step 16m" ;;
+    ready:disabled:inactive:inactive | ready:disabled:inactive:failed)
+      note "(rec-keep-timer) off and ready: setup turns it on after this verification has passed" ;;
+    *) bad "(rec-keep-timer) STRIH_RECORDINGS_KEEP_TIMER is $1, but the timer is '${enabled:-unread}' / '${active:-unread}' and the service '${svc:-unread}' -- re-run setup-strih.sh with OBS running: it turns the timer on only after its final verification has passed" ;;
   esac
 }
 
@@ -382,6 +412,8 @@ strih_recordings_keep_grade_report() {
     bad "(rec-keep) the box facts STRIH_RECORDINGS_KEEP / _TIMER cannot be read"; return 0
   fi
   if [ "$keep" = none ]; then _strih_rec_keep_grade_absent; return 0; fi
+  # Only setup's own final verification: the timer must still be off (see the top of this file).
+  if [ "$want" = enabled ] && [ "${STRIH_REC_KEEP_SETUP:-}" = ready ]; then want=ready; fi
   show="$(systemctl show -p ActiveState -p SubState -p Result -p ExecMainStatus -p ExecMainStartTimestampMonotonic \
     "$STRIH_REC_KEEP_SERVICE" 2>/dev/null)" || show=""
   _strih_rec_keep_grade_install "$root" "$user" "$keep"

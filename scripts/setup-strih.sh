@@ -89,6 +89,7 @@ if [ "${BASH_SOURCE[0]}" != "${0}" ]; then
 fi
 
 [ "${EUID:-$(id -u)}" -eq 0 ] || fail "run as root (sudo)"
+strih_recordings_keep_off || fail "issue 1565: the recordings rule could not be turned off (above)"   # first; on again only as the last action
 
 # issue 1357: the FIRST action, before any apt-get -- apt-get waits up to 10 min for a background apt
 # run's dpkg lock instead of failing at once (the shared baseline drop-in; setup-imag.sh runs it too).
@@ -958,7 +959,6 @@ else echo "  SKIP: ${WHY}"; fi
 step "16g" "Operator surface (issue 1418): Multiview click + projector keys in user.ini, the second NIC off the rig subnet; issue 1470/1436: the A/V-sync dock + the LUFS meter in the saved OBS layout (stream role)"
 strih_operator_install "${OBS_CFG}/user.ini" "$DESKTOP_USER" "${OBS_CFG}/basic/scenes/$(strih_lx_obs_collection).json" || fail "issue 1418: the operator surface could not be provisioned (above)"; obs_box_avsync_dock_seed "${OBS_CFG}/user.ini" "$DESKTOP_USER"; obs_box_loudness_dock_seed "${OBS_CFG}/user.ini" "$DESKTOP_USER"
 
-# ---------------------------------------------------------------------------------------------
 step "16h" "Kiosk panel (issue 1420): tint2 taskbar + tray + clock -- --user unit, enable-only"
 if WHY="$(obs_box_step_applies 16h-panel)"; then obs_box_panel_install "${HERE}/.." "$USER_HOME" "$DESKTOP_USER" || fail "issue 1420: the kiosk panel could not be provisioned (above)"
 else echo "  SKIP: ${WHY}"; fi
@@ -981,20 +981,20 @@ obs_box_lease_host_install || fail "issue 1474: the dev1 lease host line could n
 step "16m" "Operator recordings (issue 1565): keep the newest STRIH_RECORDINGS_KEEP service days -- strih role; off first, on only at the end"
 strih_recordings_keep_install "${HERE}/.." "$DESKTOP_USER" || fail "issue 1565: the recordings keep rule could not be provisioned (above)"
 
-# ---------------------------------------------------------------------------------------------
 step 17 "Final verification (verify-strih.sh acceptance gate)"
 if [ -x "${HERE}/verify-strih.sh" ]; then
   if strih_lx_reboot_pending "$(cat /proc/cmdline 2>/dev/null || true)"; then
     # issue 1357: the baseline's kernel / PRIME / Xorg-kiosk changes only run after the next boot, so
     # the gate's baseline items are EXPECTED to report them pending on this run -- report, never fail
     # provisioning here; the post-reboot verify-strih.sh run is the acceptance gate.
-    warn "  the shared OBS-box baseline takes effect at the NEXT boot -- reboot ${BOX_NAME}, then run verify-strih.sh --box ${STRIH_FACT_BOX} (the run below only reports what is still pending)"
-    "${HERE}/verify-strih.sh" --box "$STRIH_FACT_BOX" || warn "  verify-strih.sh reports pending items -- expected before the reboot"
+    warn "  the shared OBS-box baseline takes effect at the NEXT boot -- reboot ${BOX_NAME}, then run verify-strih.sh --box ${STRIH_FACT_BOX} (the run below only reports what is still pending); issue 1565: the recordings timer stays off"
+    STRIH_REC_KEEP_SETUP=ready "${HERE}/verify-strih.sh" --box "$STRIH_FACT_BOX" || warn "  verify-strih.sh reports pending items -- expected before the reboot"
   else
-    "${HERE}/verify-strih.sh" --box "$STRIH_FACT_BOX" || fail "verify-strih.sh acceptance gate did not pass"
+    STRIH_REC_KEEP_SETUP=ready "${HERE}/verify-strih.sh" --box "$STRIH_FACT_BOX" || fail "verify-strih.sh acceptance gate did not pass"
+    strih_recordings_keep_turn_on || fail "issue 1565: the recordings timer could not be turned on, and is off (above)"
   fi
 else
-  warn "  verify-strih.sh not found/executable next to this script -- run it manually"
+  warn "  verify-strih.sh not found/executable next to this script -- run it manually (issue 1565: the recordings timer stays off)"
 fi
 
 echo -e "${GREEN}=== ${BOX_NAME} setup complete ===${NC}"
