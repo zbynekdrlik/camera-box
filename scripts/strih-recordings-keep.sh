@@ -19,14 +19,18 @@ set -euo pipefail
 #   strih-recordings-keep.sh --status               key=value lines for verify-strih (read-only, one listing)
 #
 # THE RULE counts service days, never files. An OPERATOR RECORDING is a regular file directly in OBS's
-# record directory, named `YYYY-MM-DD HH-MM-SS.mkv|mp4|mov`, of at least 1 GiB. A date is a SERVICE DAY
-# when the recordings that STARTED in its service window (SRK_SERVICE_WINDOWS) total 10 GB. Only recordings
-# from dates before the Nth newest service day are deleted: every part of a kept day stays, and a test or
-# an event on another day can never push out a service. With fewer than N service days nothing is deleted.
-# Everything else in the directory is IGNOREd: it never counts and is never deleted.
-# The whole run refuses (nothing deleted) when the names can't be trusted: an impossible date, a name or
-# mtime in the future, two recordings with the same start, an mtime before the start or more than a day
-# after it, dates whose order by name and by mtime differs, or any unreadable value.
+# record directory, named `YYYY-MM-DD HH-MM-SS.mkv|mp4|mov`, of at least 1 GiB. It starts at its name and
+# ends at its mtime. Recordings form a CHAIN while each one starts at most 30 s before and 120 s after the
+# end of the one before. A date is a SERVICE DAY when a chain whose FIRST part starts in its service window
+# (SRK_SERVICE_WINDOWS) lasts 75 min and has 10 GB. Only chains that are over before the date of the Nth
+# newest service day are deleted: every part of a kept day stays. With fewer than N service days nothing is
+# deleted. Everything else in the directory is IGNOREd: it never counts and is never deleted.
+# NOT COVERED (accepted, issue 1565): a long recording in a window that is no service (a rehearsal, a
+# forgotten recording, test recordings 120 s or less apart) counts as one, and can push out a real one.
+# The whole run refuses (nothing deleted) when the names or times can't be trusted: an impossible date, a
+# name or mtime in the future, two recordings with the same start, an end that isn't after its start or is
+# more than a day after it, a recording that starts more than 30 s before the one before it ends, or that
+# doesn't end after it, or any unreadable value.
 #
 # Before EACH delete, from scratch: the time window; the plan from a new listing, where the file is still
 # the same one and still a DELETE row; the box is up for 60 min; nothing in the directory changed for
@@ -49,10 +53,16 @@ SRK_GUARD="$(dirname "${BASH_SOURCE[0]}")/strih_recordings_guard.py"
 # = RR_PRODUCTION_SIZE_FLOOR_BYTES of strih-recordings-retention.sh (1 GiB, issue 1276; a test pins them equal).
 SRK_FLOOR_BYTES=1073741824
 # THE RULE (ROZHODNUTE 29.11.2026). A service window is <weekday, 1 = Monday> [<from> <to>) as HHMMSS of
-# the START time in the name: Sunday 07-14 h, Wednesday 15-21 h. A date is a SERVICE DAY when the
-# recordings that started in that day's window total at least SRK_SERVICE_DAY_BYTES (10 GB, decimal).
+# the START time in the name: Sunday 07-14 h, Wednesday 15-21 h. A date is a SERVICE DAY when one chain
+# that started in that day's window has at least SRK_SERVICE_DAY_BYTES (10 GB, decimal) and lasts at least
+# SRK_CHAIN_MIN_S, from the start of its first part to the end of its last one.
 SRK_SERVICE_WINDOWS=("7 070000 140000" "3 150000 210000")
 SRK_SERVICE_DAY_BYTES=10000000000
+SRK_CHAIN_MIN_S=4500        # 75 min
+SRK_CHAIN_GAP_S=120         # a part joins when it starts at most this long after the end of the one before
+# ... or at most this long BEFORE that end: when OBS splits a recording, it names the new file (rounded
+# down to the second) before it closes the old one (read in upstream 32.2.0, not measured here).
+SRK_CHAIN_OVERLAP_S=30
 # The rig's one zone (RIG_TIMEZONE of scripts/lib/rig-timezone.sh, a test pins them equal): OBS names the
 # recordings in it. Used by its file path, so neither TZ nor TZDIR of the caller can move it.
 SRK_ZONEFILE=/usr/share/zoneinfo/Europe/Bratislava
@@ -65,8 +75,7 @@ SRK_GUARD_KILL_S=5
 # No delete starts in the last SRK_WINDOW_MARGIN_S of the window. One turn makes four guard calls of at
 # most 65 s each (260 s); this is more than twice that, and equals the service's TimeoutStartSec.
 SRK_WINDOW_MARGIN_S=600
-SRK_MTIME_EARLY_S=60        # a recording's mtime may be this much before its start (a small clock step)
-SRK_MTIME_LATE_S=86400      # ... and at most this much after it
+SRK_MTIME_LATE_S=86400      # a recording ends (its mtime) after its start, and at most this much after it
 # The state of a run. Set here, so nothing of it can come from the caller's environment.
 SRK_ANY_TIME=0 SRK_WHY="" SRK_NOW="" SRK_KEEP="" SRK_DIR="" SRK_ROW="" SRK_CURRENT="" SRK_DRY_RC=0
 SRK_CUTOFF="" SRK_SERVICE_DAYS=0 SRK_LARGEST_DAY=0
@@ -124,16 +133,18 @@ srk_in_service_window() {
 # srk_plan NOW KEEP RECORD... -> the decision, as rows in SRK_PLAN: `KEEP|DELETE|IGNORE <dev:inode> <size>
 # <mtime> <name>` (the IGNOREs in listing order, then the KEEPs newest first, then the DELETEs oldest
 # first). Also SRK_CUTOFF (the date of the KEEPth newest service day, empty with fewer), SRK_SERVICE_DAYS
-# (how many) and SRK_LARGEST_DAY (the bytes of ALL recordings of the largest one). DELETE = a recording
-# whose DATE is before the cutoff; nothing of the cutoff date or later, and nothing without a cutoff.
+# (how many) and SRK_LARGEST_DAY (the bytes of ALL recordings of the largest one, and of what its chains
+# recorded after midnight). DELETE = a recording whose CHAIN is over before the cutoff: the date of the
+# chain's last part decides for all of it, so a chain over midnight is never cut in two. Nothing from the
+# cutoff date or later is a DELETE, and nothing without a cutoff.
 # Pure: no file but the zone's, no clock. rc 1 and NO rows on anything odd. It is called as
 # `srk_plan ... || ...`, where bash ignores `set -e`: every command that can fail is checked here
 # (recordings-retention.md).
 srk_plan() {
-  local now="${1-}" keep="${2-}" rec kind id size mtime name day hms when sec frac epoch i j n row date
-  local max_sec=-1 max_frac=0 floor_sec=-1 floor_frac=0   # -1: no earlier date yet
-  local -a ops=() ignored=() kept=() gone=()
-  local -A started=() total=()
+  local now="${1-}" keep="${2-}" rec kind id size mtime name day hms when sec frac epoch i j n row date stem
+  local end_sec=0 end_frac=0 before="" over first=0 bytes=0 from="" inside=0 chain=0   # the chain so far
+  local -a ops=() ignored=() kept=() gone=() chain_last=()
+  local -A start_of=() chain_of=() total=() service=()
   SRK_PLAN=(); SRK_CUTOFF=""; SRK_SERVICE_DAYS=0; SRK_LARGEST_DAY=0
   [[ "$now" =~ ^[0123456789]{1,12}$ ]] || { srk_err "the clock reads '${now}', not an epoch"; return 1; }
   srk_keep_ok "$keep" || { srk_err "STRIH_RECORDINGS_KEEP must be a whole number 2..99, got '${keep}'"; return 1; }
@@ -156,14 +167,14 @@ srk_plan() {
     if [ "$((10#$epoch))" -gt "$((10#$now))" ] || [ "$((10#$sec))" -gt "$((10#$now))" ]; then
       srk_err "'${name}' is in the future (its name or its mtime): the clock or the name is wrong"; return 1
     fi
-    if [ "$((10#$sec + SRK_MTIME_EARLY_S))" -lt "$((10#$epoch))" ] \
-      || [ "$((10#$sec))" -gt "$((10#$epoch + SRK_MTIME_LATE_S))" ]; then
+    if [ "$((10#$sec))" -lt "$((10#$epoch))" ] \
+      || { [ "$((10#$sec))" -eq "$((10#$epoch))" ] && [ "$((10#${mtime#*.}))" -eq 0 ]; }; then
+      srk_err "the end (mtime) of '${name}' is not after its start: was the clock or the file changed?"; return 1
+    fi
+    if [ "$((10#$sec))" -gt "$((10#$epoch + SRK_MTIME_LATE_S))" ]; then
       srk_err "the mtime of '${name}' does not match its name: was it copied, renamed or edited?"; return 1
     fi
-    total["$date"]=$((${total["$date"]:-0} + 10#$size))
-    if srk_in_service_window "$day" "$hms"; then
-      started["$date"]=$((${started["$date"]:-0} + 10#$size))
-    fi
+    start_of["${name:0:19}"]="$((10#$epoch)) ${day} ${hms}"
     ops+=("${name:0:19}|${id} ${size} ${mtime} ${name}")
   done
   # Newest first by the 19-character start time, which sorts as text in the C locale.
@@ -182,22 +193,35 @@ srk_plan() {
       return 1
     fi
   done
-  # Oldest first: every mtime must be later than every mtime of every EARLIER date. Inside one date the
-  # order decides nothing (a date always shares one fate), so it isn't compared.
-  date=""
+  # Oldest first: the chains. An end is whole seconds plus a fraction of ten digits, a start has no
+  # fraction. Every end must be later than the one before it, so one step back is always enough to check.
   for ((i = n - 1; i >= 0; i--)); do
-    if [ "${ops[i]:0:10}" != "$date" ]; then
-      # a new date: what was the highest mtime so far is the floor for all of its recordings
-      date="${ops[i]:0:10}"; floor_sec="$max_sec"; floor_frac="$max_frac"
-    fi
-    row="${ops[i]#*|}"; row="${row#* }"; row="${row#* }"; mtime="${row%% *}"
+    stem="${ops[i]:0:19}"; date="${stem:0:10}"
+    row="${ops[i]#*|}"; row="${row#* }"; size="$((10#${row%% *}))"; row="${row#* }"; mtime="${row%% *}"; name="${row#* }"
     sec="$((10#${mtime%.*}))"; frac="$((10#${mtime#*.}))"
-    if [ "$sec" -lt "$floor_sec" ] || { [ "$sec" -eq "$floor_sec" ] && [ "$frac" -le "$floor_frac" ]; }; then
-      srk_err "the names and the mtimes give a different order for '${ops[i]#*|* * * }' and an earlier date: was the clock or a file changed?"
-      return 1
+    when="${start_of["$stem"]}"; epoch="${when%% *}"; when="${when#* }"; day="${when% *}"; hms="${when#* }"
+    if [ -n "$before" ]; then
+      over=$((end_sec - epoch))
+      if [ "$over" -gt "$SRK_CHAIN_OVERLAP_S" ] || { [ "$over" -eq "$SRK_CHAIN_OVERLAP_S" ] && [ "$end_frac" -gt 0 ]; }; then
+        srk_err "'${before}' and '${name}' overlap by more than ${SRK_CHAIN_OVERLAP_S} s: was the clock or a file changed, or is one a copy?"
+        return 1
+      fi
+      if [ "$sec" -lt "$end_sec" ] || { [ "$sec" -eq "$end_sec" ] && [ "$frac" -le "$end_frac" ]; }; then
+        srk_err "'${name}' does not end after '${before}', which started before it: was the clock or a file changed?"
+        return 1
+      fi
     fi
-    if [ "$sec" -gt "$max_sec" ] || { [ "$sec" -eq "$max_sec" ] && [ "$frac" -gt "$max_frac" ]; }; then
-      max_sec="$sec"; max_frac="$frac"
+    # a gap of 120 s and any fraction has more than 120 whole seconds between the two, so it is a break
+    if [ -z "$before" ] || [ "$((epoch - end_sec))" -gt "$SRK_CHAIN_GAP_S" ]; then
+      chain=$((chain + 1)); first="$epoch"; bytes=0; from="$date"; inside=0
+      if srk_in_service_window "$day" "$hms"; then inside=1; fi
+    fi
+    before="$name"; end_sec="$sec"; end_frac="$frac"
+    bytes=$((bytes + size)); chain_of["$stem"]="$chain"; chain_last[chain]="$date"
+    total["$date"]=$((${total["$date"]:-0} + size))
+    if [ "$date" != "$from" ]; then total["$from"]=$((${total["$from"]:-0} + size)); fi
+    if [ "$inside" = 1 ] && [ "$bytes" -ge "$SRK_SERVICE_DAY_BYTES" ] && [ "$((sec - first))" -ge "$SRK_CHAIN_MIN_S" ]; then
+      service["$from"]=1
     fi
   done
   # The service days, newest first, and the cutoff.
@@ -205,14 +229,15 @@ srk_plan() {
   for ((i = 0; i < n; i++)); do
     [ "${ops[i]:0:10}" != "$date" ] || continue
     date="${ops[i]:0:10}"
-    [ "${started["$date"]:-0}" -ge "$SRK_SERVICE_DAY_BYTES" ] || continue
+    [ "${service["$date"]:-0}" = 1 ] || continue
     SRK_SERVICE_DAYS=$((SRK_SERVICE_DAYS + 1))
     if [ "$SRK_SERVICE_DAYS" -eq "$keep" ]; then SRK_CUTOFF="$date"; fi
     if [ "${total["$date"]}" -gt "$SRK_LARGEST_DAY" ]; then SRK_LARGEST_DAY="${total["$date"]}"; fi
   done
   for ((i = 0; i < n; i++)); do
-    row="${ops[i]#*|}"
-    if [ "${#SRK_CUTOFF}" -eq 10 ] && [ "$SRK_SERVICE_DAYS" -ge "$keep" ] && [[ "${ops[i]:0:10}" < "$SRK_CUTOFF" ]]; then
+    row="${ops[i]#*|}"; date="${chain_last[${chain_of["${ops[i]:0:19}"]}]}"
+    if [ "${#SRK_CUTOFF}" -eq 10 ] && [ "${#date}" -eq 10 ] && [ "$SRK_SERVICE_DAYS" -ge "$keep" ] \
+      && [[ "$date" < "$SRK_CUTOFF" ]]; then
       gone=("DELETE ${row}" ${gone[@]+"${gone[@]}"})
     else
       kept+=("KEEP ${row}")
