@@ -159,3 +159,147 @@ strih_recordings_keep_install() {
   systemctl start "$STRIH_REC_KEEP_TIMER_UNIT" || { _strih_rec_keep_err "cannot start the recordings timer"; return 1; }
   echo "  recordings keep: timer enabled, next run at 05:30 (the newest ${keep} operator recordings stay)"
 }
+
+# --- verify-strih item 50 ------------------------------------------------------------------------------
+# One directory listing, one statfs and a few systemctl reads: nothing here opens or walks recordings.
+STRIH_REC_KEEP_RESERVE=20000000000       # the free space on top of the largest operator recording
+STRIH_REC_KEEP_MIN_FREE=45000000000      # the free space needed on a box with no recording yet
+
+# _strih_rec_keep_value TEXT KEY -> KEY's value in KEY=value lines (empty when absent).
+_strih_rec_keep_value() {
+  local line
+  while IFS= read -r line; do
+    if [ "${line%%=*}" = "$2" ]; then printf '%s\n' "${line#*=}"; return 0; fi
+  done <<<"$1"
+}
+
+# _strih_rec_keep_status USER -> the installed script's --status, run as USER (the recordings' owner).
+_strih_rec_keep_status() {
+  if [ -n "${STRIH_REC_KEEP_STATUS_CMD:-}" ]; then "$STRIH_REC_KEEP_STATUS_CMD"; return; fi
+  local cmd=("${STRIH_REC_KEEP_ROOT:-}${STRIH_REC_KEEP_DIR}/strih-recordings-keep.sh" --status)
+  if [ "$(id -un)" = "$1" ]; then timeout 30 "${cmd[@]}"; else timeout 30 sudo -n -u "$1" -- "${cmd[@]}"; fi
+}
+
+# A stream box: no file of ours, and systemd knows neither unit. An unread LoadState is a FAIL.
+_strih_rec_keep_grade_absent() {
+  local entry dest unit state found=""
+  for entry in "${STRIH_REC_KEEP_FILES[@]}"; do
+    dest="${STRIH_REC_KEEP_ROOT:-}${entry#* }"
+    if [ -e "$dest" ] || [ -L "$dest" ]; then found="${found} ${dest}"; fi
+  done
+  for unit in "$STRIH_REC_KEEP_SERVICE" "$STRIH_REC_KEEP_TIMER_UNIT"; do
+    state="$(systemctl show -p LoadState "$unit" 2>/dev/null)" || state=""
+    [ "$state" = LoadState=not-found ] || found="${found} ${unit}(${state:-unread})"
+  done
+  if [ -n "$found" ]; then
+    bad "(rec-keep) this box must not delete recordings (STRIH_RECORDINGS_KEEP none), but has:${found} -- re-run setup-strih.sh step 16m"
+  else
+    ok "(rec-keep) no recordings keep rule here (STRIH_RECORDINGS_KEEP none)"
+  fi
+}
+
+_strih_rec_keep_grade_install() {   # ROOT USER KEEP
+  local drift unit f
+  if ! drift="$(strih_recordings_keep_drift "$1" "$2" "$3" 2>&1)"; then
+    bad "(rec-keep-install) the wanted files cannot be rendered: ${drift//$'\n'/; }"; return 0
+  fi
+  for unit in "$STRIH_REC_KEEP_SERVICE" "$STRIH_REC_KEEP_TIMER_UNIT"; do
+    for f in "${STRIH_REC_KEEP_ROOT:-}/etc/systemd/system/${unit}.d"/*; do
+      if [ -e "$f" ]; then drift="${drift:+$drift$'\n'}the drop-in ${f}"; fi
+    done
+  done
+  if [ -n "$drift" ]; then
+    bad "(rec-keep-install) missing, different or extra: ${drift//$'\n'/, } -- re-run setup-strih.sh step 16m (remove a drop-in by hand)"
+  else
+    ok "(rec-keep-install) the script, its helpers, the keep count $3 and both units are this checkout's"
+  fi
+}
+
+_strih_rec_keep_grade_timer() {   # WANT SHOW
+  local enabled active svc
+  enabled="$(systemctl is-enabled "$STRIH_REC_KEEP_TIMER_UNIT" 2>/dev/null || true)"
+  active="$(systemctl is-active "$STRIH_REC_KEEP_TIMER_UNIT" 2>/dev/null || true)"
+  svc="$(_strih_rec_keep_value "$2" ActiveState)"
+  case "$1:${enabled%%$'\n'*}:${active%%$'\n'*}:${svc}" in
+    enabled:enabled:active:*) ok "(rec-keep-timer) enabled + active, as STRIH_RECORDINGS_KEEP_TIMER declares" ;;
+    disabled:disabled:inactive:inactive | disabled:disabled:inactive:failed)
+      ok "(rec-keep-timer) disabled, as STRIH_RECORDINGS_KEEP_TIMER declares: nothing is deleted on this box" ;;
+    *) bad "(rec-keep-timer) STRIH_RECORDINGS_KEEP_TIMER is $1, but the timer is '${enabled:-unread}' / '${active:-unread}' and the service '${svc:-unread}' -- re-run setup-strih.sh step 16m" ;;
+  esac
+}
+
+# systemd keeps these per boot: 0 = the service has not run since the box booted.
+_strih_rec_keep_grade_run() {   # SHOW
+  local state sub result status mono
+  state="$(_strih_rec_keep_value "$1" ActiveState)"
+  sub="$(_strih_rec_keep_value "$1" SubState)"
+  result="$(_strih_rec_keep_value "$1" Result)"
+  status="$(_strih_rec_keep_value "$1" ExecMainStatus)"
+  mono="$(_strih_rec_keep_value "$1" ExecMainStartTimestampMonotonic)"
+  if [ -z "$state" ] || [ "$state" = failed ] || [ "$result" != success ] \
+    || ! [[ "$mono" =~ ^[0123456789]+$ ]] || ! [[ "$status" =~ ^[0123456789]+$ ]]; then
+    bad "(rec-keep-run) the last run failed or cannot be read (state '${state}', result '${result}', exit '${status}', start '${mono}') -- journalctl -u ${STRIH_REC_KEEP_SERVICE}"
+  elif [ "$sub" = running ]; then
+    note "(rec-keep-run) it is running now -- journalctl -u ${STRIH_REC_KEEP_SERVICE}"
+  elif [[ "$mono" =~ ^0+$ ]]; then
+    note "(rec-keep-run) it has not run since this boot (an older run: journalctl -u ${STRIH_REC_KEEP_SERVICE})"
+  elif [ "$status" = 3 ]; then
+    note "(rec-keep-run) the last run was held by a normal state and tries again every 30 min -- journalctl -u ${STRIH_REC_KEEP_SERVICE} says why"
+  elif [ "$status" = 0 ]; then
+    ok "(rec-keep-run) the last run succeeded"
+  else
+    bad "(rec-keep-run) the last run ended with exit ${status} -- journalctl -u ${STRIH_REC_KEEP_SERVICE}"
+  fi
+}
+
+_strih_rec_keep_grade_space() {   # USER KEEP
+  local out rc=0 err dir keep n largest plan free need what
+  err="$(mktemp)" || { bad "(rec-keep-space) no temp file for the status read"; return 0; }
+  out="$(_strih_rec_keep_status "$1" 2>"$err")" || rc=$?
+  what="$(tr '\n' ' ' < "$err" || true)"
+  rm -f -- "$err"
+  dir="$(_strih_rec_keep_value "$out" dir)"; keep="$(_strih_rec_keep_value "$out" keep)"
+  n="$(_strih_rec_keep_value "$out" recordings)"; largest="$(_strih_rec_keep_value "$out" largest)"
+  plan="$(_strih_rec_keep_value "$out" plan)"; free="$(_strih_rec_keep_value "$out" free)"
+  if [ "$rc" != 0 ] || [ -z "$dir" ] || ! [[ "$n" =~ ^[0123456789]{1,6}$ ]] \
+    || ! [[ "$largest" =~ ^[0123456789]{1,17}$ ]] || ! [[ "$free" =~ ^[0123456789]{1,17}$ ]]; then
+    bad "(rec-keep-space) the recordings status cannot be read (exit ${rc}): ${what:-no output}"; return 0
+  fi
+  n=$((10#$n)); largest=$((10#$largest)); free=$((10#$free))
+  if [ "$keep" != "$2" ]; then
+    bad "(rec-keep-space) the installed keep count is '${keep}', the fact says $2 -- re-run setup-strih.sh step 16m"; return 0
+  fi
+  if [ "$plan" != ok ]; then
+    bad "(rec-keep-space) the rule refuses to plan on ${dir}, so it would never delete (plan '${plan:-unread}'): ${what:-no reason given}"; return 0
+  fi
+  if [ "$n" -gt 0 ] && [ "$largest" -eq 0 ]; then
+    bad "(rec-keep-space) ${dir} has ${n} operator recordings but their largest size reads 0"; return 0
+  fi
+  if [ "$n" -gt 0 ]; then
+    need=$((largest + STRIH_REC_KEEP_RESERVE)); what="the largest of ${n} recordings + $((STRIH_REC_KEEP_RESERVE / 1000000000)) GB"
+  else
+    need="$STRIH_REC_KEEP_MIN_FREE"; what="no recording there yet"
+  fi
+  if [ "$free" -ge "$need" ]; then
+    ok "(rec-keep-space) ${dir}: $((free / 1000000000)) GB free, the next recording needs $((need / 1000000000)) GB (${what})"
+  else
+    bad "(rec-keep-space) ${dir}: only $((free / 1000000000)) GB free, the next recording needs $((need / 1000000000)) GB (${what}) -- it may not fit"
+  fi
+}
+
+# strih_recordings_keep_grade_report ROOT USER -> verify-strih item 50, through the caller's ok / bad /
+# note. Always rc 0. "Cannot read it" is always a FAIL.
+strih_recordings_keep_grade_report() {
+  local root="${1:?root required}" user="${2-}" keep want show
+  if ! keep="$(strih_recordings_keep_count)" || ! want="$(strih_recordings_keep_timer)"; then
+    bad "(rec-keep) the box facts STRIH_RECORDINGS_KEEP / _TIMER cannot be read"; return 0
+  fi
+  if [ "$keep" = none ]; then _strih_rec_keep_grade_absent; return 0; fi
+  show="$(systemctl show -p ActiveState -p SubState -p Result -p ExecMainStatus -p ExecMainStartTimestampMonotonic \
+    "$STRIH_REC_KEEP_SERVICE" 2>/dev/null)" || show=""
+  _strih_rec_keep_grade_install "$root" "$user" "$keep"
+  _strih_rec_keep_grade_timer "$want" "$show"
+  _strih_rec_keep_grade_run "$show"
+  _strih_rec_keep_grade_space "$user" "$keep"
+  return 0
+}
