@@ -714,7 +714,7 @@ def test_the_plan_leaves_the_tree_byte_identical(tmp_path, part):
                       for p in b.root.rglob("*"))
     before = tree()
     _ok(b.run(part))
-    _ok(b.run(part, "back"))
+    _refused(b.run(part, "back"), "no journal of an applied rename")   # no journal yet: refused, nothing made
     b.set(hostname="other")
     _refused(b.run(part), "this is not")
     assert tree() == before
