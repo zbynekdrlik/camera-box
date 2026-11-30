@@ -213,8 +213,27 @@ def ndi_twin(spec):
     return f"NDI cam{m.group(1)}" if m else None
 
 
+# The strih program input's old names (obs_collection_port.py renames them): doubt, never "absent".
+PROGRAM_TWIN_OLD_NAMES = tuple(f"NDI{sign} 2ME PGM" for sign in ("\u00ae", "\u00c2\u00ae", "(R)", "Ar"))
+
+
+def _item_shows(rpc, item, twin):
+    """True when the ENABLED scene item is `twin` or a group with an enabled `twin` in it; None = unreadable.
+    GetSceneItemList lists a group as one item, its children come from GetGroupSceneItemList (a group holds no
+    group; a nested scene is listed by GetSceneList itself)."""
+    if not item.get("sceneItemEnabled", True):
+        return False
+    if not item.get("isGroup"):
+        return item.get("sourceName") == twin
+    resp = rpc("GetGroupSceneItemList", {"sceneName": item.get("sourceName")}, ignore_err=True) or {}
+    inner = resp.get("sceneItems")
+    if not isinstance(inner, list):
+        return None
+    return any(i.get("sourceName") == twin and i.get("sceneItemEnabled", True) for i in inner)
+
+
 def _twin_shown_in(rpc, twin):
-    """The scenes with an ENABLED item of `twin`; None when the scenes or a scene's items can't be read."""
+    """The scenes that show `twin` (an enabled item, also inside a group); None when anything is unreadable."""
     resp = rpc("GetSceneList", {}, ignore_err=True) or {}
     if not isinstance(resp.get("scenes"), list):
         return None
@@ -223,7 +242,10 @@ def _twin_shown_in(rpc, twin):
         items = (rpc("GetSceneItemList", {"sceneName": sc.get("sceneName")}, ignore_err=True) or {}).get("sceneItems")
         if not isinstance(items, list):
             return None
-        if any(it.get("sourceName") == twin and it.get("sceneItemEnabled", True) for it in items):
+        shows = [_item_shows(rpc, it, twin) for it in items]
+        if None in shows:
+            return None
+        if any(shows):
             out.append(sc.get("sceneName"))
     return out
 
@@ -240,6 +262,9 @@ def twin_state(rpc, spec, twin):
     if not isinstance(inputs, list):
         return {}, "", "the input list can't be read"
     kinds = {i.get("inputName"): i.get("inputKind") for i in inputs}
+    old = [n for n in PROGRAM_TWIN_OLD_NAMES if program and n in kinds]
+    if old:
+        return {}, "", f"{', '.join(repr(n) for n in old)} is its old name and may still receive: rename it"
     if twin not in kinds:
         return {}, "", ""
     if kinds[twin] != "ndi_source":
@@ -253,13 +278,17 @@ def twin_state(rpc, spec, twin):
         want["ndi_audio"] = False
     if kinds.get(spec.name) != INPUT_KIND:
         return want, sender, f"'{spec.name}' isn't a usable {INPUT_KIND}, so nothing replaces this input"
+    # libobs keeps a placeholder under the id of a kind it has not registered: the kind's name proves nothing
+    loaded = (rpc("GetInputKindList", {"unversioned": True}, ignore_err=True) or {}).get("inputKinds")
+    if not isinstance(loaded, list) or INPUT_KIND not in loaded:
+        why = "can't be read" if not isinstance(loaded, list) else f"has no {INPUT_KIND}"
+        return want, sender, f"this OBS's input kind list {why}, so '{spec.name}' may not work"
     if program:
         shown = _twin_shown_in(rpc, twin)
         if shown is None:
             return want, sender, "the scenes can't be read"
         if shown:
-            return want, sender, (f"{', '.join(shown)} still shows it: show '{spec.name}' there instead, or disable "
-                                  f"this item")
+            return want, sender, f"{', '.join(shown)} still shows it: disable the item there"
     return want, sender, ""
 
 

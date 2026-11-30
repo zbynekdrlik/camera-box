@@ -1817,10 +1817,15 @@ the seeder clears the sender of `NDI 2ME PGM` AND sets `ndi_audio: false`, in on
   input. By the code, with no video measurement the offset is 0 minus the pin, and only over 33 ms is DEGRADED: a
   pin of about 1 s is over it, the 3 ms pin isn't. Once video was measured, the kept value is used instead. With
   `ndi_audio: false` the check skips the input.
-- Doubt is never a PASS or a write: an unreadable list, input or scene, a twin of another kind, an unusable
-  `JXS PGM src`, or a program twin a scene still shows (a fresh collection). Verify FAILs, the seeder refuses.
+- Doubt is never a PASS or a write: an unreadable list, input, scene or group, a twin of another kind, a JPEG XS
+  input that isn't usable (also when this OBS lacks its kind: libobs keeps a placeholder under the same id). For the
+  program twin also an old spelling of its name, or a scene that still shows it, also inside a group (a fresh
+  collection). Verify FAILs, the seeder refuses.
 - The E2E session gate grades inputs with audit lines. Turning a receiver off in a running OBS adds underruns
-  there; an input without a sender since the OBS start had none (strih-pp, 30.11.2026).
+  there; an input without a sender since the OBS start had none (strih-pp, 30.11.2026). The seeder itself can be
+  that stop, on the first start after the change or after a collection restore. When the launch log says it stopped
+  a twin, check its audit underruns before an E2E; if they grow, restart OBS cleanly off air (the saved sender is
+  empty by then).
 - Never use `obs_phase2.py idle-receiver` for this: it also turns `genlock_fifo` off, which `strih_scenes.py` FAILs.
   On stream-pp (30.11.2026, pin 3 ms), turning the FIFO back on with no sender after video had been received was
   followed by `DEGRADED / audio_pairing`
