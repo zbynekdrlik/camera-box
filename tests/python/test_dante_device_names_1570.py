@@ -356,3 +356,15 @@ def test_the_report_never_invents_a_device_name():
     for block, label in (({"device": "stream-pp-obs"}, "stream-pp-obs"), ({"verdict": "PASS"}, "?")):
         pa = {"verdict": "PASS", "pass": True, "stream_dante": block}
         assert "dante_input (%s) PASS" % label in rep.points_markdown({"program_audio_continuity": pa})
+
+
+def test_a_glob_in_another_boxs_raw_value_never_reads_as_a_name(tmp_path):
+    """Review round 1: the cross-box check reads the other fact files raw; a `*` there is no device name."""
+    d = _boxes(tmp_path, only=["strih-pp", "stream-pp"])
+    (d / "odd.env").write_text("STRIH_DANTE_DEVICES=*\n")
+    cwd = tmp_path / "cwd"
+    cwd.mkdir()
+    (cwd / "strih-pp-obs=4440:8800:4455").touch()   # what the `*` would expand to, unquoted
+    r = subprocess.run(["bash", "-c", 'set -euo pipefail\n. "%s"\nstrih_box_load strih-pp' % (LIB / "strih-provision.sh")],
+                       capture_output=True, text=True, env=_env({"STRIH_BOXES_DIR": d}), cwd=str(cwd), timeout=60)
+    assert r.returncode == 0 and "also in odd's facts" not in r.stderr, r.stderr

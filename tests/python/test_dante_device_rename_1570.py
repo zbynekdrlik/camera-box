@@ -430,3 +430,147 @@ def test_the_program_never_starts_stops_or_writes_through_systemctl(box):
         assert cmd in ("hostname", "pgrep", "systemctl"), line
         if cmd == "systemctl":
             assert ("show" in rest and "--value" in rest) or rest[-1] == "show-environment", line
+
+
+# --- review round 1 (issue 1570) -------------------------------------------------------------------------------
+
+KILL_WRAPPER = r'''
+import os, signal, sys, importlib.util
+spec = importlib.util.spec_from_file_location("ddr", sys.argv[1])
+m = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(m)
+at, sig, n = int(os.environ["KILL_AT"]), int(os.environ["KILL_SIG"]), [0]
+def hooked(real):
+    def f(*a, **k):
+        n[0] += 1
+        if n[0] == at + 1:
+            os.kill(os.getpid(), sig)
+        return real(*a, **k)
+    return f
+if os.environ.get("KILL_IN") == "journal":
+    real_j, calls = m.write_journal, [0]
+    def j(*a, **k):
+        calls[0] += 1
+        if calls[0] == 2:          # the `applied` mark, after every file
+            os.kill(os.getpid(), sig)
+        return real_j(*a, **k)
+    m.write_journal = j
+else:
+    m.write_atomic = hooked(m.write_atomic)
+    m.os.rename = hooked(m.os.rename)
+sys.exit(m.main(sys.argv[2:]))
+'''
+
+
+def _killed(box, part, at, sig, where="files"):
+    e = box.env()
+    e.update({"KILL_AT": str(at), "KILL_SIG": str(int(sig)), "KILL_IN": where})
+    return subprocess.run([sys.executable, "-c", KILL_WRAPPER, str(PROG)] + _args(box.box, part, "apply"),
+                          capture_output=True, text=True, env=e, timeout=60)
+
+
+@pytest.mark.parametrize("at,where", [(0, "files"), (1, "files"), (2, "files"), (0, "journal")])
+def test_a_crash_between_files_is_restored_by_the_way_back(box, at, where):
+    import signal
+    _ok(box.run(action="apply"))
+    before = box.snapshot()
+    r = _killed(box, "system", at, signal.SIGKILL, where)
+    assert r.returncode == -signal.SIGKILL, r.stdout + r.stderr
+    half = box.snapshot()
+    if at or where == "journal":
+        assert half != before
+        _refused(box.run("system", "apply"), "")          # never applied on top of a half rename
+    out = _ok(box.run("system", "back"))
+    assert "did not complete" in out or "PLAN restore" in out, out
+    assert box.snapshot() == half                          # the plan changes nothing
+    out = _ok(box.run("system", "back-apply"))
+    assert "restored itself" not in out
+    assert box.snapshot() == before, out
+    _ok(box.run("system", "apply"))                        # and the rename can run again
+
+
+def test_a_half_run_with_a_file_changed_by_someone_else_is_refused(box):
+    import signal
+    _ok(box.run(action="apply"))
+    _killed(box, "system", 1, signal.SIGKILL)
+    rec = box.root / "usr/local/share/dtray/devices"
+    rec.write_text("someone else\n")
+    _refused(box.run("system", "back-apply"), "changed since the rename")
+
+
+@pytest.mark.parametrize("signame", ["SIGINT", "SIGTERM", "SIGHUP"])
+def test_a_signal_during_the_apply_restores_the_run(box, signame):
+    import signal
+    _ok(box.run(action="apply"))
+    before = box.snapshot()
+    r = _killed(box, "system", 1, getattr(signal, signame))
+    assert r.returncode == 1, r.stdout + r.stderr
+    assert "INTERRUPTED" in r.stdout and "RESTORED: every file is as it was" in r.stdout, r.stdout
+    assert box.snapshot() == before
+    _refused(box.run("system", "back-apply"), "no journal of an applied rename")
+    _ok(box.run("system", "apply"))
+
+
+@pytest.mark.parametrize("change,why", [
+    ("release", "checked by dstack"),
+    ("manager_home", "the user manager's HOME"),
+    ("wrapper", "the HOME / user OBS starts with is not shown"),
+])
+def test_the_second_read_repeats_the_release_and_home_checks(box, monkeypatch, capsys, change, why):
+    mod = _module()
+    orig, calls = mod.home_plan, []
+
+    def late(a, home):
+        calls.append(1)
+        if len(calls) == 2:
+            if change == "release":
+                (box.root / "opt/obs-genlock/OBS_RELEASE.txt").write_text("tag=v0.4.65\n")
+            elif change == "manager_home":
+                box.set(manager_home="/srv/other")
+            else:
+                w = box.root / "usr/local/bin/strih-obs-start.sh"
+                w.write_text(w.read_text() + "\nexport HOME=/srv/other\n")
+        return orig(a, home)
+    monkeypatch.setattr(mod, "home_plan", late)
+    before = box.toml.read_bytes()
+    assert _in_process(box, mod, monkeypatch, "apply") == 2
+    out = capsys.readouterr().out
+    assert len(calls) == 2 and why in out, out
+    assert box.toml.read_bytes() == before
+
+
+@pytest.mark.parametrize("part,base", [("home", "home"), ("system", "system"), ("system", "home")])
+def test_a_second_run_at_the_same_time_is_refused(box, part, base):
+    import fcntl
+    if part == "system":
+        _ok(box.run(action="apply"))
+    d = (box.home / ".camera-box/dante-device-rename") if base == "home" else (box.root / "var/lib/camera-box/dante-device-rename")
+    d.mkdir(parents=True, exist_ok=True)
+    before = box.snapshot()
+    with open(d / ".lock", "a") as f:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        for action in ("plan", "apply"):
+            _refused(box.run(part, action), "another rename runs")
+    assert box.snapshot() == before
+    _ok(box.run(part))
+
+
+def test_unexpected_errors_and_bad_arguments_have_their_own_code(box, monkeypatch, capsys):
+    r = subprocess.run([sys.executable, str(PROG), "--part", "home"], capture_output=True, text=True, env=box.env())
+    assert r.returncode == 4, r.stderr
+    a = _args(box.box, "home")
+    a[a.index("--new") + 1] = "not a name"
+    r = subprocess.run([sys.executable, str(PROG)] + a, capture_output=True, text=True, env=box.env())
+    assert r.returncode == 4 and "not a program Dante device name" in r.stderr, r.stderr
+    mod = _module()
+    monkeypatch.setattr(mod, "home_plan", lambda a, h: {}["boom"])
+    assert _in_process(box, mod, monkeypatch, "apply") == 4
+    assert "ERROR: unexpected" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("broken", ["strih_dante_input_terms_toml", "strih_dante_input_ports"])
+def test_the_command_is_never_rendered_without_every_facts_line(broken):
+    r = subprocess.run(["bash", "-c", 'set -euo pipefail\n. "%s"\n%s() { return 1; }\ndante_device_rename_cmd strih-pp home'
+                        % (LIB, broken)], capture_output=True, text=True, cwd=str(REPO), timeout=60,
+                       env={k: v for k, v in os.environ.items() if not k.startswith(("STRIH_", "DANTE_"))})
+    assert r.returncode != 0 and r.stdout == "", r.stdout
