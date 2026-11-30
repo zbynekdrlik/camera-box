@@ -267,7 +267,7 @@ proof took one 10-min capture, and nothing else would have shown it:
 
 ## Router entry (moved from CLAUDE.md, issue 1552)
 
-- strih-snv + stream-snv program audio over Dante (issue 1485 / 1495: the obs release's `dante_input` source, device = the one `*-obs` of STRIH_DANTE_DEVICES (issue 1570: `strih-obs`, `strih-pp-obs`, ...) (`strih-obs`, `stream-obs`; stream-snv keeps the input name `mbc`) from STRIH_DANTE_DEVICES, `~/.camera-box/dante-input.toml` from the facts + the untracked site file `/etc/camera-box/dante-input.site.conf`, the seed switch, verify item 9 `(program-dante)`, the E2E continuity fold) -> `.claude/rules/strih-dante-input.md` (auto-loads on its `paths:`)
+- The Linux OBS boxes' program audio over Dante (issues 1485 / 1495 / 1536 / 1570: the obs release's `dante_input` source; the device is the one `*-obs` entry of STRIH_DANTE_DEVICES, `<role>-obs` or `<box>-obs` (strih-snv `strih-obs`, stream-snv `stream-obs`, strih-pp `strih-pp-obs`, stream-pp `stream-pp-obs`; stream-snv keeps the input name `mbc`), `~/.camera-box/dante-input.toml` from the facts + the untracked site file `/etc/camera-box/dante-input.site.conf`, the seed switch, verify item 9 `(program-dante)`, the E2E continuity fold, the one-box live rename) -> `.claude/rules/strih-dante-input.md` (auto-loads on its `paths:`)
 
 ## Renaming a live box's device (issue 1570): `scripts/dante_device_rename.py`
 
@@ -303,9 +303,13 @@ prints the plan and changes nothing. Tell dcontroller before any OBS restart aft
 - **System part (sudo, after the home part):** `/opt/camera-box/strih-seed.json`'s label, dtray's
   `/etc/dstack/devices/<old>.device` -> `<new>.device` and its record `/usr/local/share/dtray/devices` (refused
   when they are not ours or not exactly that shape).
+- One run at a time: a lock in the journal dir for the whole run, the plan included (the system part also
+  takes the home part's). Everything above is checked again right before the write.
 - Each file: backed up into a journal dir (`~/.camera-box/dante-device-rename/`, `/var/lib/camera-box/dante-device-rename/`),
   replaced atomically with its owner and mode, read back; a failed step restores this run's files (rc 1; a
-  failed restore rc 3, loud, the backups kept). The way back (`--back`, system first) refuses while OBS runs, when
+  failed restore rc 3, loud, the backups kept); a SIGINT / SIGTERM / SIGHUP during the writes restores too (rc 1);
+  after a SIGKILL or a power loss `--back` restores the files that run changed, accepts the ones it never
+  reached and refuses anything else; rc 4 = bad arguments or an unexpected error. The way back (`--back`, system first) refuses while OBS runs, when
   a file changed since, or when dlink's state is not as it was. It never starts or stops anything.
 - **Proof after the next OBS start** (dstack): the `dante-input start: config=... name=<new>` line in the OBS log,
   plus the device's ARC and mDNS names read in dcontroller and dtray. With no state file there is no
