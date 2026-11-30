@@ -8,9 +8,10 @@
 # dlink's Dante device). The plugin reads ~/.camera-box/dante-input.toml of the OBS user ONCE at module
 # load (no file = no device and no source kind); the format is the release's dante-input.example.toml.
 #
-# Which box: one whose fact STRIH_DANTE_DEVICES names the program device `<STRIH_ROLE>-obs` (its ports
-# arc:cmc:flows, issue 1519): `strih-obs` on a strih box (strih-snv), `stream-obs` on a stream box
-# (stream-snv since issue 1495, distinct from mbc's own Dante device `mbc-snv`). Such a box takes its program
+# Which box: one whose fact STRIH_DANTE_DEVICES names a program device, its ONE `*-obs` device (its ports
+# arc:cmc:flows, issue 1519). The loader allows two names (issue 1570): `<STRIH_ROLE>-obs` (SNV: `strih-obs`,
+# `stream-obs`) or `<box name>-obs` (PP: `strih-pp-obs`, `stream-pp-obs`), and no name in two boxes' facts.
+# Every reader takes the name from strih_dante_input_device, never a literal. Such a box takes its program
 # from Dante: the loader then refuses the VBAN program facts (STRIH_PROGRAM_VBAN_STREAMS / _PORT /
 # _RESERVE_MS none) and keeps STRIH_PROGRAM_AUDIO_INPUT as the input's name (`ASIO zvuk`, `mbc`). Every
 # other box gets no file (a stale one we wrote is removed) and keeps obs-vban.
@@ -46,17 +47,25 @@ if ! declare -F strih_dante_ptp_pin_ready >/dev/null; then
   . "$(dirname "${BASH_SOURCE[0]}")/strih-dante-ptp.sh"   # in-process PTP: the 319 bind right + the media clock row
 fi
 
-# The strih role's device name (issue 1485); the loaded box's own is strih_dante_input_device.
-STRIH_DANTE_INPUT_DEVICE="strih-obs"
 STRIH_DANTE_INPUT_SOURCE_KIND="dante_input"
 STRIH_DANTE_INPUT_NETWORK_RATE=96000
 STRIH_DANTE_INPUT_HEADER="# ~/.camera-box/dante-input.toml -- written by camera-box setup-strih step 13 (issue 1485); every run rewrites it"
 
-# strih_dante_input_device -> the loaded box's program Dante device: `<STRIH_ROLE>-obs` (issue 1495).
+# strih_dante_input_device -> the loaded box's program Dante device: the ONE `*-obs` device of its fact
+# STRIH_DANTE_DEVICES (issue 1570). Nothing on stdout + rc 1 + a stderr line when the facts cannot be read or
+# name none or several: never a name guessed from the role.
 strih_dante_input_device() {
-  local role
-  role="$(strih_box_role 2>/dev/null)" || role=strih
-  case "$role" in stream) printf 'stream-obs\n' ;; *) printf '%s\n' "$STRIH_DANTE_INPUT_DEVICE" ;; esac
+  local v got n=0
+  if ! v="$(strih_lx_dante_devices)"; then
+    echo "dante-input: the box facts cannot be read -- no program Dante device name" >&2; return 1
+  fi
+  got="$(strih_box_obs_devices "$v")"
+  [ -z "$got" ] || n="$(printf '%s\n' "$got" | wc -l)"
+  if [ "$n" != 1 ]; then
+    echo "dante-input: STRIH_DANTE_DEVICES names ${n} '*-obs' devices, the program needs exactly one" >&2
+    return 1
+  fi
+  printf '%s\n' "$got"
 }
 
 # strih_dante_input_ports DEVICES [NAME] -> `arc cmc flows` of the program device NAME (default the loaded
@@ -64,7 +73,7 @@ strih_dante_input_device() {
 # device. Issue 1519: no rx_port_base -- the flow ports are the fixed block of the ARC port's slot.
 strih_dante_input_ports() {
   local d name="${2-}"
-  [ -n "$name" ] || name="$(strih_dante_input_device)"
+  [ -n "$name" ] || name="$(strih_dante_input_device)" || return 1
   for d in ${1:-}; do
     case "$d" in
       "${name}="*)
@@ -80,7 +89,7 @@ strih_dante_input_ports() {
 strih_program_dante_declared() {
   local v
   v="$(strih_lx_dante_devices 2>/dev/null)" || return 1
-  strih_dante_input_ports "$v" >/dev/null
+  [ -n "$(strih_box_obs_devices "$v")" ]   # the loader allows one at most, by its allowed names only
 }
 
 strih_dante_input_site_file() { printf '%s' "${STRIH_DANTE_INPUT_SITE_FILE:-/etc/camera-box/dante-input.site.conf}"; }
@@ -129,7 +138,8 @@ strih_dante_input_site_rows() {
 # 48 kHz), no sample_rate (OBS's own), the facts' latency terms + TX (strih_dante_input_terms_toml).
 strih_dante_input_toml() {
   local iface="${1:?iface required}" ports="${2:?ports required}" chans="${3:?rows required}"
-  local arc cmc flows label dev chan rx="" i=0 subs=""
+  local arc cmc flows label dev chan rx="" i=0 subs="" name
+  name="$(strih_dante_input_device)" || return 1   # a failed name read never writes `name = ""`
   read -r arc cmc flows <<<"$ports"
   while IFS=$'\t' read -r label dev chan; do
     [ -n "$label" ] || continue
@@ -139,7 +149,7 @@ strih_dante_input_toml() {
   done <<<"$chans"
   printf '%s\n\n' "$STRIH_DANTE_INPUT_HEADER"
   printf 'name = "%s"\niface = "%s"\nnetwork_rate = %s\nrx = [%s]\n' \
-    "$(strih_dante_input_device)" "$iface" "$STRIH_DANTE_INPUT_NETWORK_RATE" "$rx"
+    "$name" "$iface" "$STRIH_DANTE_INPUT_NETWORK_RATE" "$rx"
   # issue 1519 (obs v0.4.28 / dstack 0.6.117): no rx_port_base and never a tx_port_base -- unset = the slot's
   # fixed block in 29800-31847 from the ARC port (the loader keeps it in 4440-4471)
   printf 'arc_port = %s\ncmc_port = %s\nflows_port = %s\n' "$arc" "$cmc" "$flows"
@@ -315,32 +325,35 @@ _strih_dante_input_iface() {
 }
 
 # strih_dante_input_install USER HOME -> setup-strih step 13. A Dante box: the file from the facts + the
-# site file, written as USER 0644 when it differs (obs_box_write_if_changed); a missing / malformed site
-# file or an unresolvable leg fails (rc 1, named). Any other box: a file carrying our header is removed
+# site file, written as USER 0644 when it differs (obs_box_write_if_changed); unreadable facts (issue 1570: they
+# once read as "another box" and removed the file), a missing / malformed site file or an unresolvable leg fail
+# (rc 1, named). Any other box: a file carrying our header is removed
 # (an operator's own file is left, named). OBS reads it at its next start. Every box first loses the
 # removed CPU reservation's leftovers (strih_dante_cpu_leftovers_remove).
 strih_dante_input_install() {
-  local user="${1:?desktop user required}" home="${2:?home required}" dest ports chans iface group
+  local user="${1:?desktop user required}" home="${2:?home required}" dest ports chans iface group none dev
   dest="$(_strih_dante_input_dest "$home")"
   strih_dante_cpu_leftovers_remove "$user" || { echo "dante-input: the removed CPU reservation's leftovers (above)" >&2; return 1; }
+  { strih_lx_dante_devices >/dev/null && none="$(strih_box_role)-obs"; } \
+    || { echo "dante-input: the box facts cannot be read -- ${dest} left untouched" >&2; return 1; }
   if ! strih_program_dante_declared; then
     if [ -f "$dest" ] && head -n 1 "$dest" 2>/dev/null | grep -qxF "$STRIH_DANTE_INPUT_HEADER"; then
       rm -f "$dest" && echo "  dante-input: removed ${dest} (this box takes no Dante program)"
     elif [ -f "$dest" ]; then
-      echo "  WARNING: ${dest} exists but this box's facts declare no $(strih_dante_input_device) Dante device -- not ours, left alone" >&2
+      echo "  WARNING: ${dest} exists but this box's facts declare no ${none} Dante device -- not ours, left alone" >&2
     else
-      echo "  dante-input: no $(strih_dante_input_device) Dante device on this box (STRIH_DANTE_DEVICES) -- no ${dest}"
+      echo "  dante-input: no ${none} Dante device on this box (STRIH_DANTE_DEVICES) -- no ${dest}"
     fi
     strih_dante_ptp_port_remove || return 1
     return 0
   fi
-  ports="$(strih_dante_input_ports "$(strih_lx_dante_devices)")" || return 1
+  dev="$(strih_dante_input_device)" && ports="$(strih_dante_input_ports "$(strih_lx_dante_devices)" "$dev")" || return 1
   chans="$(strih_dante_input_site_rows "$(strih_dante_input_site_file)")" || return 1
   iface="$(_strih_dante_input_iface)" || { echo "dante-input: the Dante interface (the leg's, or the rig NIC without a leg) cannot be resolved (above)" >&2; return 1; }
   group="$(id -gn "$user" 2>/dev/null)" || { echo "dante-input: no user ${user}" >&2; return 1; }
   install -d -m 0755 -o "$user" -g "$group" "$(dirname "$dest")" || return 1
   obs_box_write_if_changed_rendered "$dest" 0644 "${user}:${group}" "dante-input" strih_dante_input_toml "$iface" "$ports" "$chans" || return 1
-  echo "  dante-input: $(strih_dante_input_device) on ${iface}, $(printf '%s\n' "$chans" | wc -l) RX channel(s) from $(strih_dante_input_site_file) -- OBS loads it at its next start"
+  echo "  dante-input: ${dev} on ${iface}, $(printf '%s\n' "$chans" | wc -l) RX channel(s) from $(strih_dante_input_site_file) -- OBS loads it at its next start"
   strih_dante_ptp_port_install || { echo "dante-input: the right to bind UDP 319 for the in-process PTP follower failed (above)" >&2; return 1; }
 }
 
@@ -390,8 +403,9 @@ strih_dante_input_grade() {
   user="${STRIH_LX_USER:-newlevel}"
   home="$(getent passwd "$user" 2>/dev/null | cut -d: -f6 || true)"; home="${home:-/home/${user}}"
   dest="$(_strih_dante_input_dest "$home")"
-  dev="$(strih_dante_input_device)"
-  if [ -f "$dest" ] && grep -q "^name = \"${dev}\"$" "$dest" 2>/dev/null; then
+  if ! dev="$(strih_dante_input_device)"; then
+    bad "(program-dante) the box facts give no program device name (the line above) -- ${dest} is not graded"
+  elif [ -f "$dest" ] && grep -q "^name = \"${dev}\"$" "$dest" 2>/dev/null; then
     ok "(program-dante) ${dest} declares the ${dev} device ($(grep -c '^\[\[subscribe\]\]' "$dest") subscription(s))"
   else
     bad "(program-dante) ${dest} is missing or names no ${dev} device -- re-run setup-strih.sh step 13 (the site file $(strih_dante_input_site_file) must exist), then restart OBS"

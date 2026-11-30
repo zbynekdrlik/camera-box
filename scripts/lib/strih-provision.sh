@@ -128,7 +128,7 @@ if ! declare -F obs_release_bundle >/dev/null; then
   # shellcheck source=scripts/lib/obs-release.sh
   . "$(dirname "${BASH_SOURCE[0]}")/obs-release.sh"
 fi
-# issue 1485: the strih-obs Dante device's dante-input.toml (step 13) + verify item 9's Dante grade.
+# issue 1485: the program Dante device's dante-input.toml (step 13) + verify item 9's Dante grade.
 if ! declare -F strih_dante_input_install >/dev/null; then
   # shellcheck source=scripts/lib/strih-dante-input.sh
   . "$(dirname "${BASH_SOURCE[0]}")/strih-dante-input.sh"
@@ -391,13 +391,13 @@ strih_lx_seed_manifest_json() {
   # issue 1439 phase 2: a strih box whose facts declare the console's VBAN program (strih-snv, strih-pp)
   # carries the program-audio input + its obs-vban source settings, which strih_scenes.py --bootstrap
   # switches (keeping the operator's mixer state); a hub-fed strih carries neither, byte-identical.
-  local vban ai
+  local vban ai dev
   if strih_program_dante_declared; then
-    # issue 1485: the program from the Dante device strih-obs -- the seed switches the input to dante_input
-    ai="$(strih_lx_program_audio_input)" || return 1
+    # issue 1485: the program from the box's Dante device -- the seed switches the input to dante_input
+    ai="$(strih_lx_program_audio_input)" && dev="$(strih_dante_input_device)" || return 1
     printf '  "camera_latency_ms": %s,\n' "$lat"
     printf '  "program_audio_input": "%s",\n' "$ai"
-    printf '  "program_audio_dante": {"device": "%s"}\n' "$(strih_dante_input_device)"
+    printf '  "program_audio_dante": {"device": "%s"}\n' "$dev"
   elif vban="$(strih_lx_program_audio_vban_json)"; then
     ai="$(strih_lx_program_audio_input)" || return 1
     printf '  "camera_latency_ms": %s,\n' "$lat"

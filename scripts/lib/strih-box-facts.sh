@@ -326,12 +326,11 @@ strih_box_validate() {
   # (phase 2, addendum 6338457001) declares all four -- one stream on its own port, the hub keeps 6980 --
   # or all four `none`: a hub-fed strih (none deployed since strih-pp took lv1's `strih-obs`, 24.10.2026).
   local vs="${f[STRIH_PROGRAM_VBAN_STREAMS]}" vp="${f[STRIH_PROGRAM_VBAN_PORT]}" vr="${f[STRIH_PROGRAM_VBAN_RESERVE_MS]}"
-  local ai="${f[STRIH_PROGRAM_AUDIO_INPUT]}"
-  if [[ " ${f[STRIH_DANTE_DEVICES]} " == *" ${f[STRIH_ROLE]}-obs="* ]]; then
-    # issue 1485 / 1495: the program from the Dante device <role>-obs (strih-obs on a strih box, stream-obs on
-    # a stream box; the obs release's dante_input source): no VBAN program, the input name kept (one source)
+  local ai="${f[STRIH_PROGRAM_AUDIO_INPUT]}" pd   # pd = the allowed program device's name, issue 1570
+  pd="$(_strih_box_program_device "$name" "${f[STRIH_ROLE]}" "${f[STRIH_DANTE_DEVICES]}")" || bad=1
+  if [ -n "$pd" ]; then   # issue 1485 / 1495 / 1570: the `*-obs` Dante device (dante_input): no VBAN program, the input name kept
     [ "${vs}:${vp}:${vr}" = none:none:none ] && [ "$ai" != none ] \
-      || { echo "strih-box ${name}: a ${f[STRIH_ROLE]}-obs Dante device (STRIH_DANTE_DEVICES) is the program source: STRIH_PROGRAM_VBAN_STREAMS / _PORT / _RESERVE_MS none, STRIH_PROGRAM_AUDIO_INPUT the input name (issue 1485)" >&2; bad=1; }
+      || { echo "strih-box ${name}: a ${pd} Dante device (STRIH_DANTE_DEVICES) is the program source: STRIH_PROGRAM_VBAN_STREAMS / _PORT / _RESERVE_MS none, STRIH_PROGRAM_AUDIO_INPUT the input name (issue 1485)" >&2; bad=1; }
     _strih_box_obs_input_name "$ai" \
       || { echo "strih-box ${name}: STRIH_PROGRAM_AUDIO_INPUT '${ai}' must be the OBS program-audio input's name (1..64 letters, digits, space, . _ - ( ), no space first or last)" >&2; bad=1; }
   elif [ "${f[STRIH_ROLE]}" = strih ] && [ "${vs}:${vp}:${vr}:${ai}" = none:none:none:none ]; then
@@ -352,7 +351,8 @@ strih_box_validate() {
     fi
   fi
   _strih_box_dante_devices_ok "$name" "${f[STRIH_DANTE_DEVICES]}" "${f[STRIH_PROGRAM_VBAN_LEG]}" "${f[STRIH_PROGRAM_VBAN_SENDER]}" || bad=1
-  v=0; [[ " ${f[STRIH_DANTE_DEVICES]} " != *" ${f[STRIH_ROLE]}-obs="* ]] || v=1   # issues 1510 + 1513
+  _strih_box_dante_names_unique "$name" "${f[STRIH_DANTE_DEVICES]}" || bad=1   # issue 1570: across the venues
+  v=0; [ -z "$pd" ] || v=1   # issues 1510 + 1513
   _strih_box_dante_terms_ok "$name" "$v" "${f[STRIH_DANTE_NETWORK_LATENCY_MS]}" "${f[STRIH_DANTE_RECEIVE_BUFFER_MS]}" "${f[STRIH_DANTE_TX]}" "${f[STRIH_DANTE_TX_TRACK]}" || bad=1
   _strih_box_dante_margin_ok "$name" "$v" "${f[STRIH_DANTE_RX_STAMP_MARGIN_MS]}" || bad=1   # issue 1425
   # issue 1439 (ROZHODNUTÉ 6360417876, owner 23.10.2026): the VBAN-only leg on the console's audio VLAN

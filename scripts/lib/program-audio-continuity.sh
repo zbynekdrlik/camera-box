@@ -28,13 +28,13 @@
 # the block says the obs-vban check is n/a). The transport is stream_box_exec (bash over plain ssh on
 # Linux, PowerShell through win_ssh_run on Windows), bounded by `timeout`.
 #
-# issue 1485: a strih box whose facts take the program from the Dante device `strih-obs` (the obs
+# issue 1485: a strih box whose facts take the program from its Dante device (issue 1570: its own name; the obs
 # release's dante_input source, strih-snv) is graded too, over the SAME window on its OWN OBS log: the
 # marks also record the strih log's line count (program-audio-continuity-strih-<label>.mark, through the
 # ONE strih log reader strih-log-read.sh), and the gate folds scripts/dante_input_continuity.py's result
 # into the block (`strih_dante`, the worse verdict wins, so the report needs no second key). The strih
 # host is $STRIH (recording-e2e.sh's), its facts by its obs-fleet row; a box without the Dante program
-# is not graded here. Seam: PROGRAM_AUDIO_CONTINUITY_STRIH_READ_CMD (`CMD count|since HOST FROM`).
+# is not graded here, one whose facts do not load reads UNKNOWN (fails). Seam: PROGRAM_AUDIO_CONTINUITY_STRIH_READ_CMD (`CMD count|since HOST FROM`).
 #
 # Knobs: PROGRAM_AUDIO_CONTINUITY_LOOKBACK (2000 lines before the start mark: the opening status line
 # is at most 10 s back, the ASRC line 60 s), _WAIT_S (90 s for the closing lines) / _STEP_S (10 s),
@@ -45,8 +45,9 @@ _PROGRAM_AUDIO_CONTINUITY_LIB="${BASH_SOURCE[0]%/*}"
 command -v stream_box_platform >/dev/null 2>&1 || . "$_PROGRAM_AUDIO_CONTINUITY_LIB/stream-box.sh"
 command -v strih_log_line_count >/dev/null 2>&1 || . "$_PROGRAM_AUDIO_CONTINUITY_LIB/strih-log-read.sh"
 
-# _program_audio_continuity_strih_dante HOST -> rc 0 when the obs-fleet box at HOST is a strih whose box
-# facts take the program from the Dante device strih-obs (issue 1485). Facts load in a SUBSHELL.
+# _program_audio_continuity_strih_dante HOST -> the program Dante device's name + rc 0 when the obs-fleet box at
+# HOST has facts that take the program from one (issue 1485); rc 1 when they do not (or HOST has no fact file);
+# the box name + rc 2 when its facts do not load or give no name (issue 1570). Facts load in a SUBSHELL.
 _program_audio_continuity_strih_dante() {
   local host="${1-}" name lib="$_PROGRAM_AUDIO_CONTINUITY_LIB"
   [ -n "$host" ] || return 1
@@ -55,7 +56,9 @@ _program_audio_continuity_strih_dante() {
   (
     command -v strih_box_load >/dev/null 2>&1 || . "${lib}/strih-box-facts.sh"
     command -v strih_program_dante_declared >/dev/null 2>&1 || . "${lib}/strih-dante-input.sh"
-    strih_box_load "$name" >/dev/null 2>&1 && strih_program_dante_declared
+    strih_box_load "$name" >/dev/null 2>&1 || { printf '%s\n' "$name"; exit 2; }
+    strih_program_dante_declared || exit 1
+    strih_dante_input_device 2>/dev/null || { printf '%s\n' "$name"; exit 2; }
   )
 }
 
@@ -78,13 +81,19 @@ _program_audio_continuity_strih_read() {
 # _program_audio_continuity_strih_gate DIR BLOCK -> fold the strih Dante grade into BLOCK (issue 1485).
 _program_audio_continuity_strih_gate() {
   local dir="$1" block="$2" host="${STRIH:-}" py="${_PROGRAM_AUDIO_CONTINUITY_LIB}/../dante_input_continuity.py"
-  local s="" e="" from slog="$dir/program-audio-continuity-strih-log.txt" tries step i rc
-  _program_audio_continuity_strih_dante "$host" || return 0
-  echo "    [program-audio] issue 1485: the strih ${host} takes the program from the Dante device strih-obs -- graded on its own OBS log"
+  local s="" e="" from slog="$dir/program-audio-continuity-strih-log.txt" tries step i rc=0 dev
+  dev="$(_program_audio_continuity_strih_dante "$host")" || rc=$?
+  if [ "$rc" = 2 ]; then
+    echo "    [program-audio] issue 1570: the box facts of the strih ${dev} (${host}) do not load -- its Dante program cannot be graded" >&2
+    python3 "$py" --device unknown --unknown "the box facts of ${dev} do not load: whether its program is a Dante device is unknown" \
+      --fold-into "$block" 2>&1 | sed 's/^/    /' || true
+  fi
+  [ "$rc" = 0 ] || return 0
+  echo "    [program-audio] issue 1485: the strih ${host} takes the program from the Dante device ${dev} -- graded on its own OBS log"
   read -r s <"$dir/program-audio-continuity-strih-start.mark" 2>/dev/null || true
   read -r e <"$dir/program-audio-continuity-strih-stop.mark" 2>/dev/null || true
   if ! _program_audio_continuity_count_ok "$s" || ! _program_audio_continuity_count_ok "$e" || [ "$e" -lt "$s" ]; then
-    python3 "$py" --unknown "no strih OBS log window marks (start '${s}', stop '${e}'), or the log restarted inside the window" \
+    python3 "$py" --device "$dev" --unknown "no strih OBS log window marks (start '${s}', stop '${e}'), or the log restarted inside the window" \
       --fold-into "$block" 2>&1 | sed 's/^/    /' || true
     return 0
   fi
@@ -98,23 +107,23 @@ _program_audio_continuity_strih_gate() {
   for ((i = 1; i <= tries; i++)); do
     if _program_audio_continuity_strih_read since "$host" "$from" 2>/dev/null | tr -d '\r' >"$slog" && [ -s "$slog" ]; then
       rc=0
-      python3 "$py" --log "$slog" --first-line "$((from + 1))" --start-line "$s" --end-line "$e" \
+      python3 "$py" --device "$dev" --log "$slog" --first-line "$((from + 1))" --start-line "$s" --end-line "$e" \
         --out "$dir/program-audio-continuity-strih.json" >/dev/null 2>&1 || rc=$?
       if [ "$rc" = 2 ] && [ "$i" -lt "$tries" ] && python3 -c 'import json,sys; sys.exit(0 if json.load(open(sys.argv[1])).get("retryable") else 1)' \
            "$dir/program-audio-continuity-strih.json" 2>/dev/null; then
         sleep "$step"; continue
       fi
-      python3 "$py" --log "$slog" --first-line "$((from + 1))" --start-line "$s" --end-line "$e" \
+      python3 "$py" --device "$dev" --log "$slog" --first-line "$((from + 1))" --start-line "$s" --end-line "$e" \
         --fold-into "$block" 2>&1 | sed 's/^/    /' || true
       return 0
     fi
     [ "$i" -lt "$tries" ] && sleep "$step"
   done
-  python3 "$py" --unknown "the strih OBS log could not be read from ${host} (${tries} tries)" --fold-into "$block" 2>&1 | sed 's/^/    /' || true
+  python3 "$py" --device "$dev" --unknown "the strih OBS log could not be read from ${host} (${tries} tries)" --fold-into "$block" 2>&1 | sed 's/^/    /' || true
 }
 
 # _program_audio_continuity_stream_dante HERE DEVICE LOG FROM START END BLOCK HOST NAME -> issue 1495: fold the
-# stream box's own Dante device (stream-obs) into BLOCK, graded on the SAME stream OBS log slice the mix checks
+# stream box's own Dante device (DEVICE) into BLOCK, graded on the SAME stream OBS log slice the mix checks
 # read. The mix's closing ASRC / telemetry lines come every 60 s, so they can be in the log before the device's
 # SECOND status line after the stop (10-20 s): a retryable result reads the slice again, bounded like the mix
 # (_WAIT_S / _STEP_S). A slice that never came is UNKNOWN.
@@ -214,7 +223,7 @@ _program_audio_continuity_read() {
 }
 
 program_audio_continuity_mark() {
-  local label="${1-}" dir="${2-}" host="${3:-${STREAM:-}}" out="" name="" count=""
+  local label="${1-}" dir="${2-}" host="${3:-${STREAM:-}}" out="" name="" count="" dev="" rc=0
   [ -n "$label" ] && [ -n "$dir" ] || return 0
   rm -f "$dir/program-audio-continuity-${label}.mark" 2>/dev/null || true
   out="$(_program_audio_continuity_read mark "$host" 2>/dev/null | tr -d '\r' | head -n 1)" || out=""
@@ -226,12 +235,15 @@ program_audio_continuity_mark() {
     echo "    WARNING: [program-audio] issue 1439: no window ${label} mark from the stream box ${host} (read: '${out}') -- the program-audio continuity gate will read UNKNOWN and fail the run" >&2
   fi
   # issue 1485: the strih Dante program's window on the strih OBS log
-  if _program_audio_continuity_strih_dante "${STRIH:-}"; then
+  dev="$(_program_audio_continuity_strih_dante "${STRIH:-}")" || rc=$?
+  if [ "$rc" = 2 ]; then
+    echo "    WARNING: [program-audio] issue 1570: no window ${label} mark: the box facts of the strih ${dev} do not load -- the Dante program grade will read UNKNOWN and fail the run" >&2
+  elif [ "$rc" = 0 ]; then
     rm -f "$dir/program-audio-continuity-strih-${label}.mark" 2>/dev/null || true
     count="$(_program_audio_continuity_strih_read count "$STRIH" 2>/dev/null | tr -d '\r' | head -n 1)" || count=""
     if _program_audio_continuity_count_ok "$count"; then
       printf '%s\n' "$count" >"$dir/program-audio-continuity-strih-${label}.mark" 2>/dev/null || true
-      echo "    [program-audio] issue 1485: window ${label} mark = line ${count} of the strih OBS log (Dante strih-obs)"
+      echo "    [program-audio] issue 1485: window ${label} mark = line ${count} of the strih OBS log (Dante ${dev})"
     else
       echo "    WARNING: [program-audio] issue 1485: no window ${label} mark from the strih ${STRIH} -- the Dante program grade will read UNKNOWN and fail the run" >&2
     fi
