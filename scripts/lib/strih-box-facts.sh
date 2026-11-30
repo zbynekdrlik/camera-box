@@ -417,8 +417,8 @@ strih_box_validate() {
   esac
   [[ "${f[STRIH_VENUE]}" =~ ^[a-z][a-z0-9]*$ ]] \
     || { echo "strih-box ${name}: STRIH_VENUE '${f[STRIH_VENUE]}' must be a lower-case venue name (snv, pp)" >&2; bad=1; }
-  if [ "${f[STRIH_ROLE]}" = stream ] && [ "${f[STRIH_CAMERAS]}" = none ]; then
-    :  # a stream box receives no camera
+  if [ "${f[STRIH_CAMERAS]}" = none ]; then  # a stream box, or a strih in the joint rig layout (issue 1569): then every camera fact is none
+    for k in STRIH_CAMERA_DEV1_NET STRIH_JXS_CAMERAS STRIH_JXS_CAMERA_PIN_MS STRIH_BKSHADING_RELAYS; do [ "${f[$k]}" = none ] || { echo "strih-box ${name}: ${k} '${f[$k]}' must be none while STRIH_CAMERAS is none" >&2; bad=1; }; done
   elif [[ ! "${f[STRIH_CAMERAS]}" =~ ^[1-9][0-9]*( [1-9][0-9]*)*$ ]]; then
     echo "strih-box ${name}: STRIH_CAMERAS '${f[STRIH_CAMERAS]}' must be space-separated camera numbers (1, 2, ... no leading zero)" >&2; bad=1
   elif [ "$(tr ' ' '\n' <<<"${f[STRIH_CAMERAS]}" | sort -u | wc -l)" -ne "$(wc -w <<<"${f[STRIH_CAMERAS]}")" ]; then

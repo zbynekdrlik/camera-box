@@ -655,12 +655,16 @@ jobs:
           . scripts/lib/deploy-set.sh
           # Effective offline-ack = rig-fleet.txt default (the automatic push carries no override).
           ack="$(cambox_offline_ack_effective "${CAMBOX_OFFLINE_ACK:-}" rig-fleet.txt)"
-          deploy_set="$(deploy_set_active_minus_acked "$CAMERA_ACTIVE_SET" "$ack")"
+          # issue 1569: the joint rig layout has cameras on the home rig that the E2E does not measure;
+          # they are deployed here too (no away venue lists them then; none in `separate`).
+          # shellcheck source=scripts/lib/dantesync-fleet.sh
+          home_extra="$(. scripts/lib/dantesync-fleet.sh && dantesync_fleet_home_unmeasured)"
+          deploy_set="$(deploy_set_active_minus_acked "$CAMERA_ACTIVE_SET${home_extra:+ $home_extra}" "$ack")"
           if [ -z "$deploy_set" ]; then
             echo "::error::no active cam box to deploy to (every box in CAMERA_ACTIVE_SET is acked-offline in rig-fleet.txt) — refusing a vacuous deploy"
             exit 1
           fi
-          echo "Active set: [$CAMERA_ACTIVE_SET]  ->  deploy set (minus acked): [$deploy_set]"
+          echo "Active set: [$CAMERA_ACTIVE_SET], home rig outside it: [${home_extra:-none}]  ->  deploy set (minus acked): [$deploy_set]"
           CAMERA_SET="$deploy_set" scripts/deploy-fleet.sh --binary dist/camera-box --frame-probe dist-probe/frame-probe
 
       # issue 1432: release the SNV rig lease right after the SNV deploy (also on a failure or a

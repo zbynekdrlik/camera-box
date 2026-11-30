@@ -74,6 +74,7 @@ Rules live in `.claude/rules/` and auto-load on their `paths:`. One short line p
 - ANY new dev1 `--user` systemd unit's … → dev1-systemd-user-unit-hardening.md
 - CI/workflow concurrency-cancel risk … → ci-testing-gotchas.md
 - `CAMERA_ACTIVE_SET` fleet-enumeration … → camera-active-set.md
+- Rig layout switch → rig-layout.md
 - `OBS_FLEET` → obs-fleet-list.md
 - Editing `targets.md` → targets-md-editing.md
 - imag-nb SSH-remote tool preflight → imag-ssh-remote-tool-preflight.md

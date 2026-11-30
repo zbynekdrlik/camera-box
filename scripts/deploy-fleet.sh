@@ -29,7 +29,8 @@
 #   scripts/deploy-fleet.sh --frame-probe ./dist-probe/frame-probe   # ALSO deploy the cam2-painter
 #                                                 # (frame-probe) binary to cam2 with #1138 #892
 #                                                 # enable-state-preserving lifecycle (opt-in)
-#   CAMERA_SET="cam2" scripts/deploy-fleet.sh     # restrict to a subset (default: $CAMERA_ACTIVE_SET, camera-set.sh; today cam1-4, #827)
+#   CAMERA_SET="cam2" scripts/deploy-fleet.sh     # restrict to a subset (default: $CAMERA_ACTIVE_SET, camera-set.sh, + the home
+#                                                 # rig's cameras outside it in the joint layout, issue 1569)
 #   scripts/deploy-fleet.sh --binary ./dist/camera-box --venue pp   # issue 1413: ANOTHER venue's
 #                                                 # camboxes (its strih fact file's STRIH_CAMERAS) at
 #                                                 # their dev1 address; one that does not answer ssh
@@ -62,6 +63,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # issue 1413: the operator's own CAMERA_SET, read before camera-set.sh fills in its default
 # (--venue derives its set from the venue's fact file and refuses an explicit one).
 USER_CAMERA_SET="${CAMERA_SET:-}"
+USER_CAMERA_ACTIVE_SET="${CAMERA_ACTIVE_SET:-}"   # issue 1569: an operator's own set is taken as it is
 # shellcheck source=scripts/camera-set.sh
 . "$HERE/camera-set.sh"   # camera_resolve(), CAMERA_SET, GENLOCK_FPS
 # shellcheck source=scripts/lib/ndi-alive.sh
@@ -155,6 +157,16 @@ if [ -n "$VENUE" ]; then
     VENUE_GATE["$v_cam"]="$v_gate"
     SET="${SET:+$SET }$v_cam"
   done <<<"$venue_rows"
+elif [ -z "$USER_CAMERA_SET" ] && [ -z "$USER_CAMERA_ACTIVE_SET" ]; then
+  # issue 1569: in the joint rig layout the home rig also has cameras the E2E does not measure. No
+  # --venue covers them, so the default deploy takes them too (none in `separate`).
+  # shellcheck source=scripts/lib/dantesync-fleet.sh
+  . "$HERE/lib/dantesync-fleet.sh"
+  home_extra="$(dantesync_fleet_home_unmeasured)" || {
+    err "the strih fact files do not resolve cleanly (the line above names it) -- nothing deployed"
+    exit 1
+  }
+  SET="${SET}${home_extra:+ $home_extra}"
 fi
 
 # SSH_SESSION is empty on the normal path and `setsid -w` inside the EXIT trap: the trap's ro close

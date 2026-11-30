@@ -21,9 +21,11 @@ from __future__ import annotations
 
 import argparse
 import os
+import shutil
 import signal
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 SNV, PP = "strih-snv", "strih-pp"
@@ -145,19 +147,142 @@ def expected_rows(layout: str) -> dict:
 
 
 def problems_of(layout: str, rows: list) -> list:
-    raise LayoutError("not implemented yet")
+    """The reasons gather()'s output is not LAYOUT; [] = fine. ROWS are its tab-separated lines:
+    `ip BOX IP`, `target camN IP:PORT` (the JPEG XS lookup), `sink camN IP` (the log sink lookup) and
+    `row camN` (the dsync fleet). Every camera needs exactly one of each, and no target is shared."""
+    ips = {r[1]: r[2] for r in rows if r[0] == "ip"}
+    want = expected_rows(layout)
+    out = []
+    for kind in ("target", "sink", "row"):
+        names = [r[1] for r in rows if r[0] == kind]
+        if sorted(names) != sorted(want):
+            out.append(f"the {kind} rows name {sorted(names)}, not each of {sorted(want)} once")
+    for kind, cam, *value in rows:
+        if cam not in want or kind not in ("target", "sink"):
+            continue
+        box, port = want[cam]
+        expect = f"{ips.get(box)}:{port}" if kind == "target" else ips.get(box)
+        if value != [expect]:
+            out.append(f"{cam}: the {kind} is {value}, not {expect} ({box})")
+    targets = [r[2] for r in rows if r[0] == "target"]
+    if len(set(targets)) != len(targets):
+        out.append(f"two cameras share one JPEG XS target: {sorted(targets)}")
+    return out
+
+
+# --- the repository's own tools on a candidate (local processes only) ------------------------------------
+
+_GATHER = r"""set -euo pipefail
+cd "$1"
+shift
+. scripts/lib/strih-box-facts.sh
+for box in $(strih_box_known); do
+  (strih_box_load "$box" && printf 'ip\t%s\t%s\n' "$box" "$(strih_box_fact STRIH_IP)")
+done
+. scripts/lib/cambox-jxs-target.sh
+. scripts/lib/dantesync-fleet.sh
+for cam in "$@"; do
+  target="$(cambox_jxs_target "$cam")"
+  sink="$(remote_log_sink_ip "$cam")"
+  printf 'target\t%s\t%s\nsink\t%s\t%s\n' "$cam" "$target" "$cam" "$sink"
+done
+rows="$(_dantesync_fleet_camera_rows)"
+printf '%s\n' "$rows" | while IFS='|' read -r cam _; do printf 'row\t%s\n' "$cam"; done
+"""
+
+_RENDER = ("import sys; sys.path.insert(0, sys.argv[1]); import video_nodes as v; "
+           "sys.stdout.write(v.render(v.build()))")
+
+
+def _run(argv: list, boxes: Path) -> str:
+    """A local command's stdout. Only PATH, HOME and the locale are inherited, so no STRIH_* / OBS_FLEET /
+    CAMERA_* override of the caller can change what the tools read."""
+    env = {k: os.environ[k] for k in ("PATH", "HOME", "LANG", "LC_ALL") if k in os.environ}
+    env.update(STRIH_BOXES_DIR=str(boxes), DANTESYNC_FLEET_STRIH_BOXES_DIR=str(boxes))
+    r = subprocess.run(argv, capture_output=True, text=True, env=env, stdin=subprocess.DEVNULL, timeout=120)
+    if r.returncode != 0:
+        raise LayoutError("the result does not validate:\n" + (r.stderr.strip() or f"{argv[0]} exited {r.returncode}"))
+    return r.stdout
 
 
 def gather(root: Path, boxes: Path, cams: list) -> list:
-    raise LayoutError("not implemented yet")
+    """The tab-separated rows problems_of judges: every fact file through the real loader, then the real
+    lookups (which refuse a camera two strih files list)."""
+    out = _run(["bash", "-c", _GATHER, "rig-layout", str(root), *cams], boxes)
+    return [line.split("\t") for line in out.splitlines()]
 
 
 def validated_nodes(root: Path, layout: str, texts: dict) -> bytes:
-    raise LayoutError("not implemented yet")
+    """Check TEXTS as LAYOUT on a temporary copy of the fact directory and return the video node module
+    generated from that copy. Raises LayoutError with every reason."""
+    with tempfile.TemporaryDirectory(prefix="rig-layout-") as tmp:
+        boxes = Path(tmp) / "strih-boxes"
+        shutil.copytree(_boxes(root), boxes)
+        for box, text in texts.items():
+            (boxes / f"{box}.env").write_bytes(text)
+        problems = problems_of(layout, gather(root, boxes, sorted(expected_rows(layout))))
+        if problems:
+            raise LayoutError("the result does not validate:\n" + "\n".join(problems))
+        return _run([sys.executable, "-B", "-c", _RENDER, str(root / "scripts")], boxes).encode()
+
+
+# --- the files ---------------------------------------------------------------------------------------------
+
+def _boxes(root: Path) -> Path:
+    return root / "scripts" / "strih-boxes"
+
+
+def _nodes_path(root: Path) -> Path:
+    return root / "scripts" / "bundle_state_video_nodes.py"
 
 
 def read_texts(root: Path) -> dict:
-    return {box: (root / "scripts" / "strih-boxes" / f"{box}.env").read_bytes() for box in (SNV, PP)}
+    return {box: (_boxes(root) / f"{box}.env").read_bytes() for box in (SNV, PP)}
+
+
+def _replace(path: Path, data: bytes) -> None:
+    """Replace PATH with DATA in one rename, keeping its mode. A failure leaves PATH as it was."""
+    fd, tmp = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
+    try:
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(data)
+            fh.flush()
+            os.fsync(fh.fileno())
+        shutil.copymode(path, tmp)
+        os.replace(tmp, path)
+    except BaseException:
+        Path(tmp).unlink(missing_ok=True)  # gone when the interrupt came right after the rename
+        raise
+
+
+def apply_files(old: dict, new: dict) -> None:
+    """Replace every file ({path: bytes}) whose bytes change. Refuses when a file no longer holds its OLD
+    bytes. If a replacement fails, every file already replaced gets its old bytes back."""
+    changed = [p for p in new if new[p] != old[p]]
+    for path in changed:
+        if path.read_bytes() != old[path]:
+            raise LayoutError(f"{path} changed while the switch was being checked -- nothing was written")
+    done = []
+    try:
+        for path in changed:
+            done.append(path)  # before the write: an interrupt right after the rename is undone too
+            _replace(path, new[path])
+    except BaseException as e:
+        for sig in _STOP_SIGNALS:
+            signal.signal(sig, signal.SIG_IGN)  # a second Ctrl-C must not stop the undo halfway
+        lost = []
+        for path in done:
+            try:
+                if path.read_bytes() != old[path]:
+                    _replace(path, old[path])
+            except OSError as undo:
+                lost.append(f"{path}: {undo}")
+        if lost:
+            raise LayoutError(f"the write failed ({e}) and these files could NOT be put back "
+                              "(restore them with git):\n" + "\n".join(lost)) from e
+        if isinstance(e, OSError):
+            raise LayoutError(f"the write failed ({e}) -- every file has its old content again") from e
+        raise
 
 
 def _known_layout(texts: dict) -> str:
@@ -169,11 +294,30 @@ def _known_layout(texts: dict) -> str:
 
 
 def check(root: Path, texts: dict) -> str:
-    raise LayoutError("not implemented yet")
+    """The layout's name when the repository is exactly that layout and everything validates."""
+    name = _known_layout(texts)
+    if validated_nodes(root, name, texts) != _nodes_path(root).read_bytes():
+        raise LayoutError(f"{_nodes_path(root).name} is not what the fact files give "
+                          "(scripts/video_nodes.py --write regenerates it)")
+    return name
 
 
 def set_layout(root: Path, target: str) -> str:
-    raise LayoutError("not implemented yet")
+    """Switch the repository to TARGET; returns the line to print."""
+    texts = read_texts(root)
+    current = check(root, texts)
+    if current == target:
+        return f"already {target}, nothing changed"
+    new_texts = plan(texts, target)
+    nodes = _nodes_path(root)
+    old = {_boxes(root) / f"{box}.env": text for box, text in texts.items()}
+    new = {_boxes(root) / f"{box}.env": text for box, text in new_texts.items()}
+    old[nodes] = nodes.read_bytes()
+    new[nodes] = validated_nodes(root, target, new_texts)
+    apply_files(old, new)
+    files = "\n".join(f"  {p.relative_to(root)}" for p in new if new[p] != old[p])
+    return (f"{current} -> {target}, changed:\n{files}\n"
+            "Only the repository changed: no box was contacted and nothing was committed.")
 
 
 def main(argv=None) -> int:

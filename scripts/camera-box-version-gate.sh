@@ -562,8 +562,9 @@ frame_probe_pin_gate() {
   return "$worst"
 }
 
-# camera_box_other_venue_report PIN -> REPORT-ONLY (issue 1413): one row per camera of every venue
-# other than the home rig, from the dantesync fleet's venue camera rows (the ONE place a venue's
+# camera_box_other_venue_report PIN [GATED_NAME ...] -> REPORT-ONLY (issue 1413): one row per camera of every venue
+# other than the home rig, and (issue 1569) of the home rig outside the default measured set unless it
+# is a GATED_NAME (a --linux node), from the dantesync fleet's venue camera rows (the ONE place a venue's
 # STRIH_CAMERA_DEV1_NET is resolved). A `reach` camera that does not answer ssh :22
 # (dantesync_fleet_present) is SKIPPED; a read one is graded against PIN (main's release, which the
 # ci.yml deploy-fleet job deploys to every venue). A drift or an unread camera SCREAMS on stderr.
@@ -573,7 +574,8 @@ frame_probe_pin_gate() {
 # the home E2E. Always returns 0: the gate's exit stays the --linux nodes' (the E2E measures the home
 # rig only).
 camera_box_other_venue_report() {
-  local pin="$1" venues venue rows rc name addr gate version vrc bound
+  local gated=" ${*:2} " extra="" venues venue rows rc name addr gate version vrc bound names only redeploy
+  local pin="$1"
   # GNU `timeout 0` means NO bound: anything but a positive whole number of seconds falls back to 20.
   bound="${CAMERA_BOX_VERSION_GATE_VENUE_READ_TIMEOUT:-20}"
   [[ "$bound" =~ ^[123456789][0123456789]*$ ]] || bound=20
@@ -583,18 +585,26 @@ camera_box_other_venue_report() {
   fi
   echo "-- camera-box on the other venues' camboxes (issue 1413, report-only: never changes this gate's exit) --"
   venues="$(dantesync_fleet_away_venues)"
-  if [ -z "$venues" ]; then
-    echo "  (no other venue lists a camera)"
-    return 0
-  fi
-  for venue in $venues; do
-    rc=0
+  [ -n "$venues" ] || echo "  (no other venue lists a camera)"
+  # issue 1569: in the joint rig layout the home rig has cameras the E2E does not measure, so no --linux
+  # node covers them: their rows are read here too (none in `separate`).
+  names="$(dantesync_fleet_home_unmeasured)" || {
+    names=""
+    echo "!! CAMERA-BOX VENUE REPORT: the home rig's cameras outside the measured set are unknown (the line above names why) -- report-only." >&2
+  }
+  for name in $names; do
+    case "$gated" in *" $name "*) ;; *) extra="${extra:+$extra }$name" ;; esac
+  done
+  for venue in $venues ${extra:+"$DANTESYNC_FLEET_HOME_VENUE"}; do
+    rc=0 only="" redeploy="scripts/deploy-fleet.sh --venue $venue"
+    [ "$venue" != "$DANTESYNC_FLEET_HOME_VENUE" ] || { only=" $extra "; redeploy="scripts/deploy-fleet.sh"; }
     rows="$(dantesync_fleet_venue_camera_rows "$venue")" || rc=$?
     [ "$rc" -eq 0 ] || echo "!! CAMERA-BOX VENUE REPORT: the venue $venue camera list is incomplete (a strih fact-file error, named above) -- report-only." >&2
     # issue 1553: the rows come on fd 3, never stdin -- the per-camera ssh read consumes stdin, and a
     # here-string on stdin left every row after the first unread (25.11.2026: cam1 only of four).
     while IFS='|' read -r -u 3 name addr gate; do
       [ -n "$name" ] || continue
+      case "${only:- $name }" in *" $name "*) ;; *) continue ;; esac
       if cambox_offline_ack_is_acked "$name"; then
         printf '  %-14s %-16s EXCLUDED (acked offline: %s; venue %s, not read)\n' "$name" "-" \
           "$(cambox_offline_ack_reason "$name")" "$venue"
@@ -610,7 +620,7 @@ camera_box_other_venue_report() {
       vrc=0
       camera_box_venue_verdict "$name" "$version" "$pin" "$venue" || vrc=$?
       case "$vrc" in
-        20) echo "!! CAMERA-BOX VENUE ALARM: $name (venue $venue, $addr) runs camera-box $version, not main's $pin -- redeploy it: scripts/deploy-fleet.sh --venue $venue (report-only, does NOT block this run)." >&2 ;;
+        20) echo "!! CAMERA-BOX VENUE ALARM: $name (venue $venue, $addr) runs camera-box $version, not main's $pin -- redeploy it: $redeploy (report-only, does NOT block this run)." >&2 ;;
         11) echo "!! CAMERA-BOX VENUE ALARM: $name (venue $venue, $addr) answers ssh but its camera-box version was not read (report-only, does NOT block this run)." >&2 ;;
       esac
     done 3<<<"$rows"
@@ -747,7 +757,7 @@ main() {
   if [ "$no_main_pin" = "1" ]; then
     echo "[camera-box-version-gate] PIN layer DISABLED (--no-main-pin) — relative cross-box parity only (#875)." >&2
     camera_box_fleet_report "${entries[@]}" || rc=$?
-    if [ "$other_venues" = "1" ]; then camera_box_other_venue_report ""; fi
+    if [ "$other_venues" = "1" ]; then camera_box_other_venue_report "" "${linux_pairs[@]%%=*}"; fi
     frame_probe_pin_report "$fp_expected" "${linux_pairs[@]}"
     exit "$rc"
   fi
@@ -774,7 +784,7 @@ main() {
       rc=0
     fi
   fi
-  if [ "$other_venues" = "1" ]; then camera_box_other_venue_report "$pin"; fi
+  if [ "$other_venues" = "1" ]; then camera_box_other_venue_report "$pin" "${linux_pairs[@]%%=*}"; fi
   frame_probe_pin_report "$fp_expected" "${linux_pairs[@]}"
   exit "$rc"
 }

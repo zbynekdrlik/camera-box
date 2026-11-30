@@ -190,7 +190,8 @@
 # so the SNV E2E, the CI auto-deploy and deploy-fleet no longer dial four cameras in another town.
 # This default is the SNV venue's camera list, `scripts/strih-boxes/strih-snv.env` STRIH_CAMERAS, as
 # cam names; tests/harness_camera_set.rs pins the two EQUAL, so a camera moved between venues is one
-# fact-file edit + this line. The source box derives to cam3 (the first strih-routable member), the
+# fact-file edit + this line (issue 1569: except in the `joint` rig layout, which never changes this
+# set -- .claude/rules/rig-layout.md). The source box derives to cam3 (the first strih-routable member), the
 # box whose bkshading relay carries the test camera's USB. The PP cameras keep every fact below
 # (camera_resolve / camera_strih_route); they are maintained through the dantesync fleet's PP rows
 # (scripts/lib/dantesync-fleet.sh), never through this SNV measurement set.

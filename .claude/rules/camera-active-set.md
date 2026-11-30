@@ -31,6 +31,10 @@ opened elsewhere cut at the switch schedule's start, where the frames before the
 every window, and the strih burn counter jump of that cut was charged as one real drop in every
 run (`tests/python/test_sweep_starts_at_source_1413.py`). Everything below is the history before it.
 
+**Rig layouts (issue 1569, rig-layout.md):** the pin above has one exception. In the `joint` layout strih-snv lists all
+seven cameras and the default stays `cam2 cam3 cam5`. A tool for every camera ON the home rig (deploy, verify,
+version report) adds `dantesync_fleet_home_unmeasured` to this set.
+
 `CAMERA_ACTIVE_SET` (`scripts/camera-set.sh`, #827) is the ONE declared list of cameras physically
 installed and MEASURED TODAY (default `cam1 cam2 cam3 cam4 cam5 cam6 cam7` — the FULL seven-camera
 fleet, for the first time simultaneously — cam1+cam2 restored issue 1198 2026-08-27 — the owner
