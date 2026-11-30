@@ -339,7 +339,10 @@ def _run_bc(tmp_path, block, rc=0, pre=""):
     # HERE/.. must be a tree: verify reads the test-build declaration there
     root = tmp_path / "tree"
     (root / "scripts").mkdir(parents=True, exist_ok=True)
-    stub = (f'_bc_n=0\nssh_box() {{ _bc_n=$((_bc_n + 1)); _i=$(( _bc_n < {len(blocks)} ? _bc_n : {len(blocks)} ));'
+    # the read count lives in a file: the reads run inside command substitutions
+    (tmp_path / "reads").write_text("0")
+    stub = (f'ssh_box() {{ _bc_n=$(( $(cat "{tmp_path}/reads") + 1 )); echo "$_bc_n" > "{tmp_path}/reads";'
+            f' _i=$(( _bc_n < {len(blocks)} ? _bc_n : {len(blocks)} ));'
             f' _r=({" ".join(map(str, rcs))}); cat "{tmp_path}/block.$_i";'
             f' return "${{_r[$(( _bc_n <= {len(rcs)} ? _bc_n - 1 : {len(rcs)} - 1 ))]}}"; }}\n'
             f'sleep() {{ echo "$*" >> "{tmp_path}/sleeps"; }}\n')
