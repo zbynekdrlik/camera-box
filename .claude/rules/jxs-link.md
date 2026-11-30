@@ -1805,8 +1805,8 @@ line-rate ~8-12 ms. `first_arrival_ms` should stop wandering. The latency p50 sh
 
 ## One camera, one receive (owner 1.11.2026)
 
-"musi byt bud jedno alebo druhe a nie ze obdiva": a camera in `STRIH_JXS_CAMERAS` has no NDI receive, there is no backup
-receiver. `obs_jxs_inputs.py --bootstrap` (every OBS start) clears `NDI cam<N>`'s `ndi_source_name`, never on air
+"musi byt bud jedno alebo druhe a nie ze obdiva": a camera in `STRIH_JXS_CAMERAS` normally has no NDI receive, there is
+no standing backup receiver (a shown one is the exception, below). `obs_jxs_inputs.py --bootstrap` (every OBS start) clears `NDI cam<N>`'s `ndi_source_name`, never on air
 and never while a scene shows that input (the owner's 30.11.2026 decision below);
 `--verify` FAILs a twin that still receives (`(jxs-one-input)`, verify item 49); `set-ndi-mapping.py` drops those
 cameras from its default map by the box facts, so no mapping, heal or rig-mode run re-arms them. Measured: the three
@@ -1818,10 +1818,11 @@ the seeder clears the sender of `NDI 2ME PGM` AND sets `ndi_audio: false`, in on
   input. By the code, with no video measurement the offset is 0 minus the pin, and only over 33 ms is DEGRADED: a
   pin of about 1 s is over it, the 3 ms pin isn't. Once video was measured, the kept value is used instead. With
   `ndi_audio: false` the check skips the input.
-- Doubt is never a PASS or a write: an unreadable list, input, scene or group, a twin of another kind, a JPEG XS
-  input that isn't usable (also when this OBS lacks its kind: libobs keeps a placeholder under the same id), or a
-  scene that shows the twin, also inside a group. For the program twin also an old spelling of its name. Verify
-  FAILs, the seeder refuses.
+- Doubt is never a PASS or a write: an unreadable list or input, a twin of another kind, or a JPEG XS input that
+  isn't usable (also when this OBS lacks its kind: libobs keeps a placeholder under the same id). For the program
+  twin and for a camera twin with a sender also an unreadable scene or group, or a scene that shows the twin, also
+  inside a group. For the program twin also an old spelling of its name. Verify FAILs, the seeder refuses. The
+  handover check has its own advice for a shown input, because an OBS start and rig-mode keep it.
 - **NDI stays usable (owner 30.11.2026, "A").** A camera's NDI input that has a sender and that a scene shows
   (enabled) is the operator's emergency source: an OBS start keeps it, and verify FAILs so it isn't forgotten. The
   camera may then be received both ways. A camera's NDI input no scene shows is stopped; a shown one without a

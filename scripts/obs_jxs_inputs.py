@@ -17,7 +17,8 @@ runs `--bootstrap` after the strih_scenes seed:
     the operator's, and the production scene PRO is never written by a tool;
   * `genlock_burn` is never written (the burn sweeps own it), nor any other key of a JPEG XS input;
   * the NDI twin of a declared input is stopped: its sender is cleared, and the stream program's twin
-    `NDI 2ME PGM` also has its `ndi_audio` turned off. It is left alone, and verify FAILs, on any doubt (twin_state, issue 1553);
+    `NDI 2ME PGM` also has its `ndi_audio` turned off. It is left alone, and verify FAILs, on
+    any doubt or while a scene shows it (a camera's: only when it has a sender) (twin_state, issue 1553);
   * nothing at all is written while OBS streams or records (or when that cannot be read): the owner's
     rule is that a latency never changes on air. At the launch nothing is live yet.
 
