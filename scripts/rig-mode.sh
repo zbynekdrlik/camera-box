@@ -1817,6 +1817,10 @@ do_event() {
   _cam_restore_rc=0
   cam_ssh "$(rig_test_feed_painter_dropin_clear_cmds)" || _cam_restore_rc=$?   # issue 1482: before the camera-box restart
   cam_ssh "$(painter_stop_remote "$PAINTER_PIDFILE")" || _cam_restore_rc=$?
+  # issue 1566: only on a cam2 whose declared intercom is the service. Empty otherwise: nothing is sent.
+  local _service_resume
+  _service_resume="$(rig_test_feed_service_resume_cmds)" || _cam_restore_rc=$?
+  if [ -n "$_service_resume" ]; then cam_ssh "$_service_resume" || _cam_restore_rc=$?; fi
   if [ "$_cam_restore_rc" -ne 0 ]; then
     echo "WARNING #868: cam-side restore FAILED (rc=$_cam_restore_rc) — continuing to the OBS burn-clear so no burn is stranded ON; EVENT mode will still exit non-zero." >&2
   fi

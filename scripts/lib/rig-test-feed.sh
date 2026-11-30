@@ -18,6 +18,10 @@
 #          it (FRAME_PROBE_AUDIO_MARKER_DEVICE); optical removes both drop-ins.
 #   EVENT  removes both drop-ins before its camera-box restart, so cam2 is back
 #          to its configured intercom and the painter unit to its live HDMI resolution.
+# The stop is temporary and never changes cam2's declared intercom mode (issue 1566,
+# scripts/lib/cambox-intercom.sh). On a cam2 declared `service`, TEST direct also stops that service and
+# proves it let go of the card, and EVENT starts it again after the camera-box restart. On in-program and
+# off, every command is unchanged.
 # Both drop-ins are PERSISTENT, in /etc/systemd/system (issue 1482, 30.10.2026): the painter unit is enabled and
 # survives a reboot, so its marker device must too. Live 29.10.2026 18:58 cam2 rebooted with them in /run: the
 # painter came back on the HDMI PCM, the intercom took the jack, the program-audio guard read FOREIGN and the E2E
@@ -32,6 +36,31 @@ RIG_TEST_FEED_PAINTER_DROPIN="${RIG_TEST_FEED_PAINTER_DROPIN:-/etc/systemd/syste
 RIG_TEST_FEED_INTERCOM_DROPIN="${RIG_TEST_FEED_INTERCOM_DROPIN:-/etc/systemd/system/camera-box.service.d/zz-rig-direct-intercom-off.conf}"
 RIG_TEST_FEED_PAINTER_DROPIN_LEGACY="${RIG_TEST_FEED_PAINTER_DROPIN_LEGACY:-/run/systemd/system/cam2-painter.service.d/zz-rig-direct-marker.conf}"
 RIG_TEST_FEED_INTERCOM_DROPIN_LEGACY="${RIG_TEST_FEED_INTERCOM_DROPIN_LEGACY:-/run/systemd/system/camera-box.service.d/zz-rig-direct-intercom-off.conf}"
+
+# The box this whole file is about: the painter box.
+RIG_TEST_FEED_BOX="cam2"
+
+# _rig_test_feed_service_cmds pause|resume -> remote bash for a cam2 declared `service` (issue 1566);
+# NOTHING for in-program and off. Without a valid declaration the remote script FAILs (no default).
+_rig_test_feed_service_cmds() {
+  local mode
+  if ! declare -F cambox_intercom_rig_cmds >/dev/null; then
+    # shellcheck source=scripts/lib/cambox-intercom-switch.sh
+    . "${BASH_SOURCE[0]%/*}/cambox-intercom-switch.sh"
+  fi
+  if ! mode="$(cambox_intercom_mode "$RIG_TEST_FEED_BOX")"; then
+    printf 'echo "FAIL: [issue 1566] no valid intercom mode is declared for %s" >&2; exit 1;\n' "$RIG_TEST_FEED_BOX"
+    return 0
+  fi
+  [ "$mode" = service ] || return 0
+  cambox_intercom_rig_cmds "$1"
+}
+
+# rig_test_feed_service_resume_cmds -> EVENT, after the painter stopped and camera-box restarted: cam2's
+# declared service back. Empty for in-program and off, and then rig-mode sends nothing.
+rig_test_feed_service_resume_cmds() {
+  _rig_test_feed_service_cmds resume
+}
 
 # rig_test_feed_dropin_paths -> every direct-feed drop-in path, one per line (the /etc pair, then the legacy /run
 # pair): the EVENT contract's item 8 lists them as cam2 test artifacts, so a drop-in a failed EVENT removal left
@@ -122,8 +151,10 @@ rig_test_feed_intercom_dropin_cmds() {
     _rig_test_feed_persist_cmds "write the intercom-off drop-in" \
       "$RIG_TEST_FEED_INTERCOM_DROPIN" $'[Service]\nEnvironment=CAMERA_BOX_INTERCOM=off\n'
     printf 'echo "[issue 1482] direct feed: cam2 camera-box runs no intercom (the jack belongs to the QPSK marker)";\n'
+    _rig_test_feed_service_cmds pause
   else
     _rig_test_feed_persist_cmds "remove the intercom-off drop-in" "$RIG_TEST_FEED_INTERCOM_DROPIN" ""
+    _rig_test_feed_service_cmds resume
   fi
 }
 

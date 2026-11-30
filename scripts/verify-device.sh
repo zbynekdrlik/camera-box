@@ -266,6 +266,12 @@
 #        system.gm_allowlist is exactly [the camera's venue grandmaster] (STRIH_DANTE_GM of the venue's
 #        NTP-master fact file: video-clock.lan at SNV, 10.77.7.200 at PP; 22.11.2026 the PP cameras
 #        carried the SNV name and locked to nothing).
+#   (bc) the declared intercom mode (issue 1566) -- HARD FAIL: the camera's mode (CAMERA_INTERCOM_MODES
+#        in scripts/camera-set.sh) is what runs: the mode drop-in, the loaded and the running camera-box
+#        value, the intercom-cambox unit (absent, or disabled and inactive) and the owners of the
+#        headset card and UDP 6980 (in-program: camera-box alone, both; off: nothing). An unreadable
+#        fact FAILs, `service` FAILs until stage 2, and a declared TEST build is named. cam2 in the
+#        rig's TEST direct feed passes with its intercom stopped (scripts/lib/cambox-intercom.sh).
 #
 # Exit: 0 iff every check passes. Non-zero if ANY check FAILs or is UNREADABLE (test-strictness --
 # an unreachable/unreadable check is a FAIL, never a silent pass).
@@ -329,6 +335,10 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$HERE/lib/strih-follow.sh"  # strih_follow_gather_remote_snippet/strih_follow_verdict -- the (ax) check (issue 1431)
 # shellcheck source=scripts/lib/cambox-jxs-target.sh
 . "$HERE/lib/cambox-jxs-target.sh"  # cambox_jxs_target/_gather_remote_snippet/_verdict -- the (ay) check (issue 1387)
+# shellcheck source=scripts/lib/cambox-intercom.sh
+. "$HERE/lib/cambox-intercom.sh"  # cambox_intercom_mode/_gather_remote_snippet/_verdict -- the (bc) check (issue 1566)
+# shellcheck source=scripts/lib/cambox-intercom-release.sh
+. "$HERE/lib/cambox-intercom-release.sh"  # cambox_intercom_test_note -- (bc) names a TEST build (issue 1566)
 # shellcheck source=scripts/lib/dantesync-fleet.sh
 . "$HERE/lib/dantesync-fleet.sh"  # dantesync_fleet_camera_gm_host / _gm_allowlist_verdict -- the (ba) check (issue 1553)
 # shellcheck source=scripts/lib/remote-logging.sh
@@ -1054,6 +1064,9 @@ Checks:
       video=1920x1080@60 and fb0 is at most 1920x1080 (a 4K-preferring monitor read "no signal")
   (ba) dsync grandmaster allowlist (issue 1553): gm_allowlist in /etc/dsync/config.json is exactly
       [the camera's venue grandmaster] (the venue fact files), never another venue's name
+  (bc) the declared intercom mode (issue 1566): the mode drop-in, the loaded and running camera-box
+      value, the intercom-cambox unit and the owners of the headset card and UDP 6980 fit the mode in
+      scripts/camera-set.sh; service FAILs until stage 2, a declared TEST build is named
   (aw) fleet kernel line (issue 1446): linux-lowlatency-hwe-24.04 installed (held reads installed),
       the running kernel booted with preempt=full, and uname -r = the image the installed
       linux-image-generic-hwe-24.04 meta depends on; a box off the line is moved by
@@ -1946,6 +1959,29 @@ elif [ "$REMOTELOG_VERDICT" != "ok" ]; then
   fail "off-box remote logging not provisioned: $(printf '%s' "$REMOTELOG_VERDICT" | tr '\n' ' ' | sed 's/FAIL: //g')"
 else
   ok "off-box remote logging live: netconsole armed -> ${REMOTELOG_SINK}:${REMOTE_LOG_NETCONSOLE_PORT} + systemd-journal-upload -> $(remote_log_journal_url "$REMOTELOG_SINK") (this box's venue strih; the next #1309 stick death ships its kernel+journal off-box, #1311, issue 1394)"
+fi
+
+# (bc) the declared intercom mode (issue 1566) -- HARD FAIL --------------------------------------------
+# What runs must be the camera's declared mode: one read-only ssh gather (the mode drop-in, the loaded
+# and running camera-box value, the intercom-cambox unit, the owners of the card and UDP 6980), graded
+# by the lib. Inserted after the (ak) check and before the (bb) one, outside the slices other tests
+# EXECUTE. No comment line here may start with a check marker (the slice tests cut at one).
+bcrc=0
+BC_MODE="$(cambox_intercom_mode "$CAMERA_NAME")" || BC_MODE=""   # the reason goes to stderr
+BC_BLOCK="$(ssh_box "$(cambox_intercom_gather_remote_snippet)")" || bcrc=$?
+BC_V="$(cambox_intercom_verdict "$BC_BLOCK" "$BC_MODE" "$CAMERA_NAME")"
+BC_NOTE="$(cambox_intercom_test_note "$HERE/.." "$CAMERA_NAME")" \
+  || fail "the intercom TEST build declaration is not valid (${CAMBOX_INTERCOM_TEST_PIN}, the reason is above, issue 1566)"
+if [ "$bcrc" -ne 0 ]; then
+  fail "could not read the intercom state (ssh rc=$bcrc, issue 1566)"
+elif [ "$BC_V" = ok ]; then
+  ok "intercom mode ${BC_MODE}: the drop-in, camera-box, the service unit and the owners of the card and UDP ${CAMBOX_INTERCOM_PORT} fit it${BC_NOTE:+ (${BC_NOTE}; this mode does not run it)} (issue 1566)"
+elif [ "$BC_V" = ok-rig ]; then
+  ok "intercom mode ${BC_MODE}, stopped for now by the rig's TEST direct feed; rig-mode.sh event brings the declared mode back${BC_NOTE:+ (${BC_NOTE})} (issue 1566)"
+else
+  while IFS= read -r _reason; do
+    [ -n "$_reason" ] && fail "intercom mode ${BC_MODE:-<none>}: ${_reason#FAIL: }${BC_NOTE:+ (${BC_NOTE})} (issue 1566)"
+  done <<< "$BC_V"
 fi
 
 # (bb) the camera's USB-C link file (issue 1452) -- HARD FAIL ------------------------------------------
