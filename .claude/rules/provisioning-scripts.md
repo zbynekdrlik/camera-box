@@ -223,8 +223,10 @@ sits after `(ak)`, before `(az)` (`tests/python/test_cambox_dsync_interface_1439
 the next marker, so its comment lines never START with `# (`: a parenthesised aside cut the first
 draft's slice). `(bb)` (issue 1452, the camera's USB-C link file + networkd + no route/DNS on an enx*
 link, `scripts/lib/bkshading-camera-link.sh`) sits after `(ak)`, before `(ba)`
-(`tests/python/test_shading_rest_1452.py` executes `(bb)` up to the next marker); the next free letter
-is `(bc)`.
+(`tests/python/test_shading_rest_1452.py` executes `(bb)` up to the next marker). `(bc)` (issue 1566,
+the declared intercom mode, `scripts/lib/cambox-intercom.sh`) sits after `(ak)`, before `(bb)`
+(`tests/python/test_cambox_intercom_1566.py` executes `(bc)` up to the next marker); the next free
+letter is `(bd)`.
 
 ## Every cambox flow sets the rig time zone through ONE lib, never timedatectl (issue 1415)
 

@@ -20,6 +20,7 @@ Rules live in `.claude/rules/` and auto-load on their `paths:`. One short line p
 - Audio clock-domain + latency map → audio-clock-map.md
 - Deploying a HISTORICAL camera-box build → historical-build-bisect.md
 - camera-box version-parity treadmill + the … → version-parity-treadmill-align.md
+- Cambox intercom → cambox-intercom-service.md
 - The cambox JPEG XS link beside NDI → jxs-link.md
 - Cambox video counters (`:8896/video.json`) → cambox-video-stats.md
 - The forked OBS on the Linux AND Windows OBS … → obs-pinned-release.md
