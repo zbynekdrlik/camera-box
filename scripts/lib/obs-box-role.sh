@@ -218,7 +218,7 @@ obs_box_role_apply() {
 # `<prefix> (stream)`, the program audio input name (the box fact, issue 1462), and (issue 1439) the
 # console's VBAN stream that input receives: "program_audio_vban" = the obs-vban source's settings
 # from the box facts (strih_scenes.py switches that input to the source, keeping its mixer state), or
-# (issue 1495) on a box whose facts declare the Dante device stream-obs, "program_audio_dante" = that
+# (issue 1495) on a box whose facts declare a program Dante device, "program_audio_dante" = that
 # input becomes the obs release's dante_input (the strih role's issue-1485 switch, role-free).
 obs_box_stream_seed_manifest_json() {
   local sender prefix vban ai
@@ -226,7 +226,8 @@ obs_box_stream_seed_manifest_json() {
   ai="$(strih_lx_program_audio_input)" || return 1
   prefix="$(strih_lx_ndi_prefix)" || return 1
   if strih_program_dante_declared; then
-    vban="$(printf '{"device": "%s"}' "$(strih_dante_input_device)")"
+    vban="$(strih_dante_input_device)" || return 1
+    vban="$(printf '{"device": "%s"}' "$vban")"
   else
     vban="$(strih_lx_program_audio_vban_json)" || return 1
   fi

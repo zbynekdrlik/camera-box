@@ -83,14 +83,14 @@ SITE = "# test site file (fake names)\nRX1=Program L|foh-tx|MASTER-L\nRX2=Progra
 # --- facts --------------------------------------------------------------------------------------------
 
 def test_only_the_snv_boxes_take_the_program_from_dante():
-    # issue 1495: stream-snv too, through its own device stream-obs (`<STRIH_ROLE>-obs`)
+    # issue 1495: stream-snv too, through its own device stream-obs (`<STRIH_ROLE>-obs`; issue 1570: `<box>-obs` on PP)
     r = _bash('for b in strih-snv strih-pp stream-snv stream-pp; do (strih_box_load "$b" >/dev/null; '
               'if strih_program_dante_declared; then echo "$b yes $(strih_dante_input_device)"; '
               'else echo "$b no"; fi); done')
     assert r.returncode == 0, r.stderr
     # issue 1536 (18.11.2026): the PP boxes take their program over Dante too (dsg on VLAN 70)
-    assert r.stdout.split("\n")[:4] == ["strih-snv yes strih-obs", "strih-pp yes strih-obs",
-                                        "stream-snv yes stream-obs", "stream-pp yes stream-obs"]
+    assert r.stdout.split("\n")[:4] == ["strih-snv yes strih-obs", "strih-pp yes strih-pp-obs",
+                                        "stream-snv yes stream-obs", "stream-pp yes stream-pp-obs"]
 
 
 def test_strih_snv_has_no_vban_program_and_keeps_its_input_name():

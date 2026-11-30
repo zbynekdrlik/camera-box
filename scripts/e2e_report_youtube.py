@@ -248,7 +248,7 @@ def points_markdown(verdict, run_url=None, stage_attempted=False):
     t_ok, t_txt = _node_loss(verdict, "stream")
     pa = verdict.get("program_audio_continuity") if isinstance(verdict.get("program_audio_continuity"), dict) else None
     # issue 1495: a stream box on Dante grades its dante_input device, not an obs-vban receiver
-    rx = (f"dante_input ({(pa.get('stream_dante') or {}).get('device') or 'stream-obs'})"
+    rx = (f"dante_input ({(pa.get('stream_dante') or {}).get('device') or '?'})"
           if pa and isinstance(pa.get("stream_dante"), dict) else "prijímač obs-vban")
     pa_cell = (f"{_glyph(pa.get('pass') is True)} {rx} {pa.get('verdict')} (počítadlá; vzorková kontrola "
                "nahrávky zatiaľ nie)") if pa else "❔ nemerané"

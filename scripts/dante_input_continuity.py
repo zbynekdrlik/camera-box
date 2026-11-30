@@ -2,7 +2,7 @@
 """issue 1485: the Dante program input's continuity over the E2E recording window (strih-snv).
 
 The strih program audio comes into OBS through the `dante_input` source (the obs release's
-dante-input.so, a dstack dlink device named `strih-obs`). The device logs one status line every 10 s
+dante-input.so, a dstack dlink device; its name is the box fact, issue 1570). The device logs one status line every 10 s
 (`plugins/dante-input/ffi/src/status.rs` in zbynekdrlik/obs, the obs#1 log contract):
 
   dante-input status: clock=media holdover=0 gm=<hex>|none polls=N re_anchors=N rx_packets=N rx_loss=N
@@ -28,9 +28,10 @@ The verdict folds into the E2E's `program_audio_continuity` block (scripts/lib/p
 so the report and the gate need no second key: `--fold-into BLOCK` writes the Dante result under
 `strih_dante` and makes the block's verdict the worse of the two.
 
-issue 1495: the stream box (stream-snv) takes its program from its own Dante device `stream-obs` the
-same way; `--box stream --device stream-obs` grades the STREAM OBS log slice and folds the result under
-`stream_dante` with `stream Dante:` reasons. The defaults (`strih`, `strih-obs`) are the issue-1485 run.
+issue 1495: the stream box (stream-snv) takes its program from its own Dante device the
+same way; `--box stream --device NAME` grades the STREAM OBS log slice and folds the result under
+`stream_dante` with `stream Dante:` reasons. The defaults (`strih`, `strih-obs`) are
+the issue-1485 run (strih-snv); the E2E always passes `--device` from the box facts, a label only.
 """
 import argparse
 import json
