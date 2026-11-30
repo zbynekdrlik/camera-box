@@ -617,3 +617,10 @@ def test_the_advice_for_a_shown_program_twin_works_in_every_scene_1553():
     obs.scenes["Development"] = [("NDI 2ME PGM", True)]
     text = _one_input_rows(obs.rpc, specs)[0][1]
     assert "disable the item" in text and "instead" not in text
+
+
+def test_the_old_names_are_the_porting_scripts_own_spellings_1553():
+    spec = importlib.util.spec_from_file_location("obs_collection_port", REPO / "scripts" / "obs_collection_port.py")
+    ocp = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(ocp)
+    assert set(oji.PROGRAM_TWIN_OLD_NAMES) == set(ocp.source_name_spellings("NDI\u00ae 2ME PGM"))
