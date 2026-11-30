@@ -1806,7 +1806,8 @@ line-rate ~8-12 ms. `first_arrival_ms` should stop wandering. The latency p50 sh
 ## One camera, one receive (owner 1.11.2026)
 
 "musi byt bud jedno alebo druhe a nie ze obdiva": a camera in `STRIH_JXS_CAMERAS` has no NDI receive, there is no backup
-receiver. `obs_jxs_inputs.py --bootstrap` (every OBS start) clears `NDI cam<N>`'s `ndi_source_name`, never on air;
+receiver. `obs_jxs_inputs.py --bootstrap` (every OBS start) clears `NDI cam<N>`'s `ndi_source_name`, never on air
+and never while a scene shows that input (the owner's 30.11.2026 decision below);
 `--verify` FAILs a twin that still receives (`(jxs-one-input)`, verify item 49); `set-ndi-mapping.py` drops those
 cameras from its default map by the box facts, so no mapping, heal or rig-mode run re-arms them. Measured: the three
 idle receivers cost 4.3 ms of the 33 ms render budget (26.7 -> 22.4 ms, 1.11.2026).
@@ -1818,9 +1819,13 @@ the seeder clears the sender of `NDI 2ME PGM` AND sets `ndi_audio: false`, in on
   pin of about 1 s is over it, the 3 ms pin isn't. Once video was measured, the kept value is used instead. With
   `ndi_audio: false` the check skips the input.
 - Doubt is never a PASS or a write: an unreadable list, input, scene or group, a twin of another kind, a JPEG XS
-  input that isn't usable (also when this OBS lacks its kind: libobs keeps a placeholder under the same id). For the
-  program twin also an old spelling of its name, or a scene that still shows it, also inside a group (a fresh
-  collection). Verify FAILs, the seeder refuses.
+  input that isn't usable (also when this OBS lacks its kind: libobs keeps a placeholder under the same id), or a
+  scene that shows the twin, also inside a group. For the program twin also an old spelling of its name. Verify
+  FAILs, the seeder refuses.
+- **NDI stays usable (owner 30.11.2026, "A").** A camera's NDI input that has a sender and that a scene shows
+  (enabled) is the operator's emergency source: an OBS start keeps it, and verify FAILs so it isn't forgotten. The
+  camera may then be received both ways. A camera's NDI input no scene shows is stopped; a shown one without a
+  sender is fine.
 - The E2E session gate grades inputs with audit lines. Turning a receiver off in a running OBS adds underruns
   there; an input without a sender since the OBS start had none (strih-pp, 30.11.2026). The seeder itself can be
   that stop, on the first start after the change or after a collection restore. When the launch log says it stopped

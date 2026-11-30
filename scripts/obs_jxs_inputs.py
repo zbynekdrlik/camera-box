@@ -204,7 +204,7 @@ def obs_live(rpc):
 def ndi_twin(spec):
     """The NDI input of the picture `spec` carries, or None. A picture is received once, JPEG XS or NDI:
       * a strih camera (owner 1.11.2026: "bud jedno alebo druhe a nie ze obdiva"): the three idle NDI
-        receivers cost 4.3 ms of the 33 ms strih render budget;
+        receivers cost 4.3 ms of the 33 ms strih render budget. A shown one is kept (twin_state);
       * the stream box's program (owner 31.10.2026, issue 1387 comment 6543644987; issue 1553): the input
         stays in the collection as the backup, without a sender."""
     if spec.name == "JXS PGM src":
@@ -256,7 +256,8 @@ def twin_state(rpc, spec, twin):
     error under ignore_err reads {}, so only a list that was really read makes a twin absent. The program twin's
     NDI audio is off too: the certified table (genlock-forced-table-audit.sh) wants every NDI input of a stream
     box silent, ndi_audio defaults to TRUE, and the genlock LOCK check pairs the audio of every audio-enabled
-    input. A program twin a scene still shows isn't stopped: the stream would lose that picture."""
+    input. A twin a scene still shows isn't stopped: that picture would be lost. For a camera that is the
+    operator's emergency NDI source (owner 30.11.2026, "A"); verify FAILs so it isn't forgotten."""
     program = spec.name == "JXS PGM src"
     inputs = (rpc("GetInputList", {}, ignore_err=True) or {}).get("inputs")
     if not isinstance(inputs, list):
@@ -283,7 +284,7 @@ def twin_state(rpc, spec, twin):
     if not isinstance(loaded, list) or INPUT_KIND not in loaded:
         why = "can't be read" if not isinstance(loaded, list) else f"has no {INPUT_KIND}"
         return want, sender, f"this OBS's input kind list {why}, so '{spec.name}' may not work"
-    if program:
+    if program or sender:  # a camera twin without a sender shows nothing: nothing to keep, nothing to report
         shown = _twin_shown_in(rpc, twin)
         if shown is None:
             return want, sender, "the scenes can't be read"
