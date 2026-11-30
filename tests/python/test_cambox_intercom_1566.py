@@ -329,13 +329,70 @@ def _bc_block():
 
 
 def _run_bc(tmp_path, block, rc=0, pre=""):
-    (tmp_path / "block").write_text(block)
+    """Run the real (bc) block. BLOCK is one gather output, or a list: read k gets item k (the last
+    one repeats), and RC the same. Every `sleep` is logged to tmp_path/sleeps, never slept."""
+    blocks = block if isinstance(block, list) else [block]
+    rcs = rc if isinstance(rc, list) else [rc]
+    for i, b in enumerate(blocks):
+        (tmp_path / f"block.{i + 1}").write_text(b)
+    (tmp_path / "sleeps").write_text("")
     # HERE/.. must be a tree: verify reads the test-build declaration there
     root = tmp_path / "tree"
     (root / "scripts").mkdir(parents=True, exist_ok=True)
+    stub = (f'_bc_n=0\nssh_box() {{ _bc_n=$((_bc_n + 1)); _i=$(( _bc_n < {len(blocks)} ? _bc_n : {len(blocks)} ));'
+            f' _r=({" ".join(map(str, rcs))}); cat "{tmp_path}/block.$_i";'
+            f' return "${{_r[$(( _bc_n <= {len(rcs)} ? _bc_n - 1 : {len(rcs)} - 1 ))]}}"; }}\n'
+            f'sleep() {{ echo "$*" >> "{tmp_path}/sleeps"; }}\n')
     return _bash(f'. "{REPO}/scripts/lib/cambox-intercom-release.sh"\nHERE="{root}/scripts"\nCAMERA_NAME=cam7\n'
-                 'ok() { echo "OK $1"; }\nfail() { echo "FAIL $1"; }\n'
-                 f'ssh_box() {{ cat "{tmp_path}/block"; return {rc}; }}\n{pre}\n' + _bc_block())
+                 'ok() { echo "OK $1"; }\nfail() { echo "FAIL $1"; }\n' + stub + f'{pre}\n' + _bc_block())
+
+
+def _sleeps(tmp_path):
+    return (tmp_path / "sleeps").read_text().split()
+
+
+def _bad_block(tmp_path, name, change):
+    d = tmp_path / name
+    d.mkdir()
+    box = Box(d)
+    box.sim(change)
+    return _gather(box)
+
+
+def test_bc_passes_a_box_that_recovers_within_the_retry(tmp_path):
+    # Review 1566 (yellow 2): a self-heal re-open, the 2 s restart or a DNS wait is a short gap
+    (tmp_path / "good").mkdir()
+    good = _gather(Box(tmp_path / "good"))
+    waiting = _bad_block(tmp_path, "waiting", "m['c'] = m['p'] = m['port'] = 0")
+    r = _run_bc(tmp_path, [waiting, good])
+    assert r.returncode == 0 and r.stdout.startswith("OK intercom mode in-program:"), r.stdout
+    assert "read 2 of 3" in r.stdout and "FAIL" not in r.stdout
+    assert _sleeps(tmp_path) == ["3"]
+    r = _run_bc(tmp_path, ["", good], rc=[255, 0])
+    assert r.stdout.startswith("OK intercom mode in-program:") and "read 2 of 3" in r.stdout, r.stdout
+
+
+def test_bc_fails_a_box_that_stays_wrong_and_reports_every_read(tmp_path):
+    waiting = _bad_block(tmp_path, "waiting", "m['c'] = m['p'] = m['port'] = 0")
+    other = _bad_block(tmp_path, "other", "m['port'] = spawn('other', {'A': '1'})")
+    r = _run_bc(tmp_path, [waiting, other, waiting])
+    lines = r.stdout.splitlines()
+    assert all(ln.startswith("FAIL ") for ln in lines), r.stdout
+    assert _sleeps(tmp_path) == ["3", "3"], "3 reads over about 6 s"
+    for k in (1, 2, 3):
+        assert sum(f"read {k} of 3:" in ln for ln in lines) == 1, r.stdout
+    assert "only owner of UDP 6980; it is held" in next(ln for ln in lines if "read 2 of 3:" in ln)
+    assert "not steadily running" in r.stdout
+    r = _run_bc(tmp_path, "", rc=255)
+    assert r.stdout.startswith("FAIL could not read the intercom state (ssh rc=255") and _sleeps(tmp_path) == ["3", "3"]
+
+
+def test_bc_never_retries_a_refused_mode(tmp_path):
+    (tmp_path / "good").mkdir()
+    good = _gather(Box(tmp_path / "good"))
+    for pre in ("cambox_intercom_mode() { echo service; }", "cambox_intercom_mode() { return 1; }"):
+        r = _run_bc(tmp_path, good, pre=pre)
+        assert r.stdout.startswith("FAIL") and _sleeps(tmp_path) == [], (pre, r.stdout)
 
 
 def test_verify_device_documents_places_and_runs_bc(tmp_path):
@@ -475,6 +532,11 @@ def test_no_camera_gets_hubs_addresses_or_priorities_from_here():
 def test_the_rule_is_path_scoped_and_has_a_router_entry():
     text = RULE.read_text()
     assert text.startswith("---\npaths:\n") and "## Router entry" in text and "Stage 2" in text
+    assert "not steadily running" in text and "unplugged" not in text
+    ro = (REPO / ".claude/rules/ro-window.md").read_text().split("---")[1]
+    assert "  - scripts/lib/cambox-intercom-switch.sh\n" in ro
+    head = VERIFY.read_text()[:VERIFY.read_text().index("set -euo pipefail")]
+    assert "not steadily running" in head
     assert not re.search(r"\b\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}\b", text)
     for path in re.findall(r'(?m)^  - "?([^"\n*]+)"?$', text.split("---")[1]):
         assert (REPO / path).exists() or path.endswith(".pin"), path

@@ -274,13 +274,14 @@ with open(os.path.join(st, "log"), "a") as f:
 if touch and mode != "rw":
     sys.stderr.write(f"{tool}: Read-only file system: {touch[0]}\n")
     sys.exit(1)
-want = os.environ.get("FAKE_TOOL_FAIL", "").split(" ", 1)
-mark = os.path.join(st, "tool-failed")
-if len(want) == 2 and want[0] == tool and any(want[1] in a for a in args):
-    if os.environ.get("FAKE_TOOL_ONCE") != "1" or not os.path.exists(mark):
-        open(mark, "w").close()
-        sys.stderr.write(f"{tool}: Input/output error\n")
-        sys.exit(1)
+for knob in ("FAKE_TOOL_FAIL", "FAKE_TOOL_FAIL2"):  # FAKE_TOOL_FAIL2 always fails (no ONCE)
+    want = os.environ.get(knob, "").split(" ", 1)
+    mark = os.path.join(st, "tool-failed")
+    if len(want) == 2 and want[0] == tool and any(want[1] in a for a in args):
+        if knob == "FAKE_TOOL_FAIL2" or os.environ.get("FAKE_TOOL_ONCE") != "1" or not os.path.exists(mark):
+            open(mark, "w").close()
+            sys.stderr.write(f"{tool}: Input/output error\n")
+            sys.exit(1)
 os.execv("/bin/" + tool, [tool] + args)
 '''
 

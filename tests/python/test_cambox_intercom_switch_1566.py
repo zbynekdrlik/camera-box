@@ -181,6 +181,12 @@ def test_a_wrong_or_missing_staged_file_is_refused(tmp_path, name):
     ("intercom-cambox.service", UNIT_TEXT + "ExecStart=/opt/other\n", "more than one ExecStart"),
     ("intercom-cambox.service", "[Service]\n", "does not run /usr/local/bin/intercom-cambox"),
     ("intercom-cambox.service", UNIT_TEXT + "CPUSchedulingPolicy=fifo\n", "real-time priority"),
+    ("intercom-cambox.service", UNIT_TEXT + "CPUSchedulingPolicy= RR\n", "real-time priority"),
+    ("intercom-cambox.service", UNIT_TEXT + "CPUSchedulingPriority=50\n", "real-time priority"),
+    ("intercom-cambox.service", UNIT_TEXT + "LimitRTPRIO=99\n", "real-time priority"),
+    ("intercom-cambox.service", UNIT_TEXT + "AmbientCapabilities=CAP_NET_RAW CAP_SYS_NICE\n", "real-time priority"),
+    ("intercom-cambox.service", UNIT_TEXT + "CapabilityBoundingSet=cap_sys_nice\nAmbientCapabilities=~\n",
+     "real-time priority"),
     ("intercom-cambox", "#!/bin/sh\nexit 78\n", "--check-config refused the config"),
 ])
 def test_a_bad_staged_file_is_refused(tmp_path, name, text, why):
@@ -303,6 +309,38 @@ def test_a_failed_systemd_step_goes_back(tmp_path, start, to, knobs, why):
     r = box.switch(to, knobs)
     assert why in r.stderr, r.stderr
     _rolled_back(box, r, before, start)
+
+
+def test_a_failed_save_leaves_no_partial_copy(tmp_path):
+    box = Box(tmp_path, "off")  # a file to copy (an in-program camera saves only markers)
+    before = box.files()
+    r = box.switch("in-program", FAKE_TOOL_FAIL="cp previous.new")
+    assert r.returncode == 1 and "nothing was changed" in r.stderr, r.stderr
+    assert box.files() == before and box.root() == "ro"
+    saved = box.fs / "usr/local/lib/intercom-cambox"
+    assert not (saved / "previous.new").exists() and not (saved / "previous").exists(), "no partial copy is left"
+
+
+def test_a_failed_save_that_cannot_be_cleaned_up_says_so(tmp_path):
+    box = Box(tmp_path, "off")
+    r = box.switch("in-program", FAKE_TOOL_FAIL="cp previous.new", FAKE_TOOL_FAIL2="rm previous.new")
+    assert r.returncode == 1, r.stderr
+    assert "nothing was changed" not in r.stderr, "a leftover is a change"
+    assert "previous.new is left behind" in r.stderr, r.stderr
+    assert (box.fs / "usr/local/lib/intercom-cambox/previous.new").exists()
+    assert box.root() == "ro" and box.calls() == []
+
+
+def test_a_failed_save_puts_the_older_copy_back(tmp_path):
+    # the older copy was moved aside, and the new one could not take its place
+    box = Box(tmp_path, "off")
+    _done(box, box.switch("in-program"), "in-program")
+    saved = box.fs / "usr/local/lib/intercom-cambox"
+    old = (saved / "previous" / "state").read_text()
+    r = box.switch("off", FAKE_TOOL_FAIL="mv previous.new")
+    assert r.returncode == 1 and "nothing was changed" in r.stderr, r.stderr
+    assert (saved / "previous" / "state").read_text() == old
+    assert not (saved / "previous.new").exists() and not (saved / "previous.old").exists()
 
 
 def test_a_refused_rw_window_changes_nothing_and_a_stopped_service_comes_back(tmp_path):

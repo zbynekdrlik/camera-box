@@ -140,11 +140,17 @@ def test_the_test_build_is_only_for_its_camera(tmp_path):
         t.refused(FETCH.format(f"cam{n}"), "no intercom-cambox release is pinned")
     assert not t.gh.exists(), "no download was tried for another camera"
     t.refused(FOR.format("cam99"), "no known camera")
-    # next to a release pin, the fleet keeps the release
+
+
+def test_a_test_build_and_a_release_pin_together_are_refused_for_every_camera(tmp_path):
+    # Review 1566 (blue 5): a TEST build must never silently win over the fleet's release.
+    t = Tree(tmp_path)
     t.pin()
-    assert t.run(FOR.format("cam7")).stdout.startswith("test ")
-    for n in range(1, 7):
-        assert t.run(FOR.format(f"cam{n}")).stdout == f"release v1.2.3 {SHA}\n"
+    t.test()
+    for n in range(1, 8):
+        t.refused(FOR.format(f"cam{n}"), "both a release pin and a TEST build declaration exist")
+        t.refused(FETCH.format(f"cam{n}"), "both a release pin and a TEST build declaration exist")
+    assert not t.gh.exists()
 
 
 @pytest.mark.parametrize("kw, why", [
