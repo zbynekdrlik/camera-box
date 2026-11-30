@@ -32,14 +32,17 @@ _strih_box_program_device() {
 _strih_box_dante_names_unique() {
   local name="$1" file other v d rc=0 LC_ALL=C
   local -A mine=()
-  for d in $2; do case "$d" in *=*) mine["${d%%=*}"]=1 ;; esac; done
+  local -a words=()
+  read -r -a words <<<"${2-}"   # split on whitespace, never globbed
+  for d in "${words[@]}"; do case "$d" in *=*) mine["${d%%=*}"]=1 ;; esac; done
   [ "${#mine[@]}" -gt 0 ] || return 0
   for file in "$(strih_box_dir)"/*.env; do
     other="${file##*/}"; other="${other%.env}"
     if [ ! -f "$file" ] || [ "$other" = "$name" ]; then continue; fi
     v="$(sed -n 's/^STRIH_DANTE_DEVICES=//p' "$file" 2>/dev/null)" \
       || { echo "strih-box ${name}: cannot read ${file}: whether its Dante device names are used twice is unknown (issue 1570)" >&2; rc=1; continue; }
-    for d in $v; do
+    read -r -a words <<<"$v"   # another box's RAW value: never globbed (review round 1)
+    for d in "${words[@]}"; do
       case "$d" in *=*) d="${d%%=*}" ;; *) continue ;; esac
       [ -z "${mine[$d]:-}" ] \
         || { echo "strih-box ${name}: the Dante device name '${d}' is also in ${other}'s facts -- one network could show two devices with one name (issue 1570)" >&2; rc=1; }
