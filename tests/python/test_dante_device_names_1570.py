@@ -368,3 +368,12 @@ def test_a_glob_in_another_boxs_raw_value_never_reads_as_a_name(tmp_path):
     r = subprocess.run(["bash", "-c", 'set -euo pipefail\n. "%s"\nstrih_box_load strih-pp' % (LIB / "strih-provision.sh")],
                        capture_output=True, text=True, env=_env({"STRIH_BOXES_DIR": d}), cwd=str(cwd), timeout=60)
     assert r.returncode == 0 and "also in odd's facts" not in r.stderr, r.stderr
+
+
+def test_the_cross_box_check_splits_on_whitespace_whatever_the_callers_ifs(tmp_path):
+    d = _boxes(tmp_path, "stream-pp", {"STRIH_DANTE_DEVICES": "strih-pp-obs=4440:8800:4455"})
+    r = _bash("IFS=$'\\n'\nrc=0; _strih_box_dante_names_unique strih-pp "
+              "'strih-pp-intercom=4442:8802:4457 strih-pp-obs=4440:8800:4455' || rc=$?\necho rc=$rc",
+              env={"STRIH_BOXES_DIR": d})
+    assert r.stdout.strip() == "rc=1", r.stdout + r.stderr
+    assert "the Dante device name 'strih-pp-obs' is also in stream-pp's facts" in r.stderr, r.stderr

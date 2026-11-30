@@ -75,6 +75,7 @@ class Box:
             f = self.root / p
             f.parent.mkdir(parents=True, exist_ok=True)
             f.write_text(text)
+        (self.root / "var" / "lib" / "camera-box").mkdir(parents=True)   # setup-strih makes it on every box
         (self.home / ".config" / "obs-studio" / "basic" / "scenes").mkdir(parents=True)
         (self.home / ".config" / "obs-studio" / "basic" / "scenes" / "strih-pp.json").write_text('{"sources": []}')
         self.log = tmp / "calls.log"
@@ -575,3 +576,157 @@ def test_the_command_is_never_rendered_without_every_facts_line(broken):
                         % (LIB, broken)], capture_output=True, text=True, cwd=str(REPO), timeout=60,
                        env={k: v for k, v in os.environ.items() if not k.startswith(("STRIH_", "DANTE_"))})
     assert r.returncode != 0 and r.stdout == "", r.stdout
+
+
+# --- review round 2 (issue 1570) -------------------------------------------------------------------------------
+
+POINT_WRAPPER = r'''
+import os, signal, sys, importlib.util, pty
+spec = importlib.util.spec_from_file_location("ddr", sys.argv[1])
+m = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(m)
+at, when, mode = int(os.environ["AT"]), os.environ["WHEN"], os.environ["MODE"]
+sig = getattr(signal, os.environ.get("SIG", "SIGTERM"))
+n = [0]
+def fire():
+    if mode == "eio":                      # the ssh session is gone: every write to stdout is EIO
+        master, slave = pty.openpty()
+        os.close(master)
+        os.dup2(slave, 1)
+    os.kill(os.getpid(), sig)
+def hooked(real):
+    def f(*a, **k):
+        n[0] += 1
+        hit = n[0] == at or (mode == "storm" and n[0] >= at)
+        if hit and when == "before":
+            fire()
+        r = real(*a, **k)
+        if hit and when == "after":
+            fire()
+        return r
+    return f
+for name in ("write_atomic", "read_back", "say", "write_journal", "restore"):
+    setattr(m, name, hooked(getattr(m, name)))
+for name in ("rename", "replace", "fsync", "unlink"):
+    setattr(m.os, name, hooked(getattr(m.os, name)))
+rc = m.main(sys.argv[2:])
+open(os.environ["COUNT_FILE"], "w").write(str(n[0]))
+sys.exit(rc)
+'''
+
+
+def _at(box, part, at, when, mode="once", sig="SIGTERM"):
+    e = box.env()
+    count = box.root.parent / "count"
+    e.update({"AT": str(at), "WHEN": when, "MODE": mode, "SIG": sig, "COUNT_FILE": str(count)})
+    r = subprocess.run([sys.executable, "-c", POINT_WRAPPER, str(PROG)] + _args(box.box, part, "apply"),
+                       capture_output=True, text=True, env=e, timeout=60)
+    return r, int(count.read_text()) if count.exists() else None
+
+
+def _fresh(tmp_path, i, part):
+    (tmp_path / str(i)).mkdir()
+    b = Box(tmp_path / str(i))
+    if part == "system":
+        _ok(b.run(action="apply"))
+    return b
+
+
+@pytest.mark.parametrize("part", ["home", "system"])
+@pytest.mark.parametrize("when,mode", [("before", "once"), ("after", "once"), ("before", "storm")])
+def test_a_signal_at_every_point_never_leaves_the_box_stuck(tmp_path, part, when, mode):
+    """At every hooked step of every file (a write, a rename, an fsync, a read-back, a print, the journal, the
+    restore itself) a real SIGTERM ends in exactly one of two states: everything applied (rc 0), or everything
+    as before (rc 1). Either way the box is not stuck: the way back or a new apply works."""
+    first = _fresh(tmp_path, "count", part)
+    _, total = _at(first, part, 10 ** 6, when)
+    assert total and total > 10, total
+    for at in range(1, total + 1):
+        b = _fresh(tmp_path, at, part)
+        before = b.snapshot()
+        r, _ = _at(b, part, at, when, mode)
+        where = "%s %s at %d/%d: %s" % (mode, when, at, total, r.stdout + r.stderr)
+        assert "Traceback" not in r.stderr, where
+        if r.returncode == 0:
+            assert "APPLIED" in r.stdout and b.snapshot() != before, where
+            _ok(b.run(part, "back-apply"))
+        else:
+            assert r.returncode == 1 and ("RESTORED" in r.stdout or "nothing was changed" in r.stdout), where
+        assert b.snapshot() == before, where
+        _ok(b.run(part, "apply"))
+        _ok(b.run(part, "back-apply"))
+        assert b.snapshot() == before, where
+
+
+@pytest.mark.parametrize("at", [3, 12, 20])
+def test_a_sighup_with_a_dead_terminal_still_restores(box, at):
+    _ok(box.run(action="apply"))
+    before = box.snapshot()
+    r, _ = _at(box, "system", at, "before", "eio", "SIGHUP")
+    assert r.returncode in (0, 1) and "Traceback" not in r.stderr, r.stderr
+    if r.returncode == 0:
+        _ok(box.run("system", "back-apply"))
+    assert box.snapshot() == before
+
+
+def test_every_backup_and_the_journal_dirs_are_on_disk_before_the_first_write(box, monkeypatch, capsys):
+    """What a power loss would cut cannot be simulated here; the order of the fsync calls can."""
+    mod = _module()
+    _ok(box.run(action="apply"))
+    synced, first = [], []
+    real_fsync, real_wa, real_rename = os.fsync, mod.write_atomic, mod.os.rename
+
+    def fsync(fd):
+        synced.append(os.path.realpath("/proc/self/fd/%d" % fd))
+        return real_fsync(fd)
+
+    def mark(real):
+        def f(*a, **k):
+            first.append(len(synced)) if not first else None
+            return real(*a, **k)
+        return f
+    monkeypatch.setattr(mod.os, "fsync", fsync)
+    monkeypatch.setattr(mod, "write_atomic", mark(real_wa))
+    monkeypatch.setattr(mod.os, "rename", mark(real_rename))
+    assert _in_process(box, mod, monkeypatch, "apply", "system") == 0, capsys.readouterr().out
+    early = synced[:first[0]]
+    jbase = str(box.root / "var/lib/camera-box/dante-device-rename")
+    jdir = [p for p in early if p.startswith(jbase + "/") and p.count("/") == jbase.count("/") + 1 and "." not in p[len(jbase):]]
+    assert len(jdir) == 1, early
+    for i in range(3):
+        assert "%s/%d.bak" % (jdir[0], i) in early, early
+    assert jdir[0] + "/journal.json.new" in early or jdir[0] + "/journal.json" in early, early
+    assert jbase in early and str(Path(jbase).parent) in early, early
+
+
+@pytest.mark.parametrize("part", ["home", "system"])
+def test_the_plan_leaves_the_tree_byte_identical(tmp_path, part):
+    b = Box(tmp_path)
+    if part == "system":
+        _ok(b.run(action="apply"))
+        for d in (b.home / ".camera-box/dante-device-rename",):
+            for p in sorted(d.rglob("*"), reverse=True):
+                p.unlink() if p.is_file() else p.rmdir()
+            d.rmdir()
+
+    def tree():
+        return sorted((str(p.relative_to(tmp_path)), p.is_dir(), p.read_bytes() if p.is_file() else b"")
+                      for p in b.root.rglob("*"))
+    before = tree()
+    _ok(b.run(part))
+    _ok(b.run(part, "back"))
+    b.set(hostname="other")
+    _refused(b.run(part), "this is not")
+    assert tree() == before
+
+
+def test_a_killed_runs_temp_file_is_cleaned_at_the_next_apply(box):
+    _ok(box.run(action="apply"))
+    d = box.root / "opt/camera-box"
+    ours, other = d / ".strih-seed.json.rename-99999", d / ".strih-seed.json.rename-99999.keep"
+    ours.write_text("half")
+    other.write_text("not ours")
+    (d / ".strih-seed.json.rename-x1").write_text("not ours either")
+    out = _ok(box.run("system", "apply"))
+    assert not ours.exists() and other.exists() and (d / ".strih-seed.json.rename-x1").exists(), out
+    assert "removed a killed run's temp file %s" % ours in out, out
