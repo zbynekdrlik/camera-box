@@ -651,7 +651,9 @@ def test_a_signal_at_every_point_never_leaves_the_box_stuck(tmp_path, part, when
             assert "APPLIED" in r.stdout and b.snapshot() != before, where
             _ok(b.run(part, "back-apply"))
         else:
-            assert r.returncode == 1 and ("RESTORED" in r.stdout or "nothing was changed" in r.stdout), where
+            # 1 = interrupted while files changed, restored; 2 = stopped before any change (refused)
+            assert (r.returncode == 1 and "RESTORED" in r.stdout) or \
+                (r.returncode == 2 and "nothing was changed" in r.stdout), where
         assert b.snapshot() == before, where
         _ok(b.run(part, "apply"))
         _ok(b.run(part, "back-apply"))
@@ -730,3 +732,65 @@ def test_a_killed_runs_temp_file_is_cleaned_at_the_next_apply(box):
     out = _ok(box.run("system", "apply"))
     assert not ours.exists() and other.exists() and (d / ".strih-seed.json.rename-x1").exists(), out
     assert "removed a killed run's temp file %s" % ours in out, out
+
+
+# --- review round 3 (issue 1570) -------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("sig", ["SIGINT", "SIGTERM"])
+def test_a_signal_during_the_checks_refuses_with_rc_2(box, sig):
+    before = box.snapshot()
+    r, _ = _at(box, "home", 1, "after", "once", sig)
+    assert r.returncode == 2 and "STOPPED (%s): nothing was changed" % sig in r.stdout, r.stdout + r.stderr
+    assert box.snapshot() == before
+
+
+def test_the_system_part_creates_its_known_journal_parent_only_to_change(tmp_path):
+    b = Box(tmp_path)
+    _ok(b.run(action="apply"))
+    parent = b.root / "var/lib/camera-box"
+    parent.rmdir()                            # stream-pp has no intercom hub: maybe no /var/lib/camera-box
+    _ok(b.run("system"))
+    assert not parent.exists(), "a plan creates nothing"
+    old = os.umask(0o077)
+    try:
+        _ok(b.run("system", "apply"))
+    finally:
+        os.umask(old)
+    st = parent.stat()
+    assert stat.S_IMODE(st.st_mode) == 0o755 and st.st_uid == os.geteuid()   # root's, run as root on the box
+    _ok(b.run("system", "back-apply"))
+
+
+def test_any_other_missing_journal_parent_is_still_refused(tmp_path):
+    b = Box(tmp_path)
+    for p in sorted((b.home / ".camera-box").rglob("*"), reverse=True):
+        p.unlink() if p.is_file() else p.rmdir()
+    (b.home / ".camera-box").rmdir()
+    _refused(b.run(action="apply"), "does not exist")
+    assert not (b.home / ".camera-box").exists()
+
+
+@pytest.mark.parametrize("held", [False, True])
+def test_two_first_ever_applies_racing_for_the_journal_dir(box, monkeypatch, capsys, held):
+    import fcntl
+    mod = _module()
+    real, keep = os.mkdir, []
+    jbase = str(box.home / ".camera-box/dante-device-rename")
+
+    def other_run_first(path, *a, **k):
+        if str(path) == jbase:
+            real(path, *a, **k)                       # the other run made it a moment earlier
+            if held:
+                f = open(os.path.join(jbase, ".lock"), "a")
+                fcntl.flock(f, fcntl.LOCK_EX)
+                keep.append(f)
+            raise FileExistsError(17, "File exists", path)
+        return real(path, *a, **k)
+    monkeypatch.setattr(mod.os, "mkdir", other_run_first)
+    rc = _in_process(box, mod, monkeypatch, "apply")
+    out = capsys.readouterr().out
+    if held:
+        assert rc == 2 and "another rename runs" in out, out
+        assert box.toml.read_text() == _toml("strih-obs")
+    else:
+        assert rc == 0 and "APPLIED" in out, out

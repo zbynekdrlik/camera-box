@@ -377,3 +377,9 @@ def test_the_cross_box_check_splits_on_whitespace_whatever_the_callers_ifs(tmp_p
               env={"STRIH_BOXES_DIR": d})
     assert r.stdout.strip() == "rc=1", r.stdout + r.stderr
     assert "the Dante device name 'strih-pp-obs' is also in stream-pp's facts" in r.stderr, r.stderr
+
+
+def test_dtray_splits_the_devices_on_whitespace_whatever_the_callers_ifs():
+    r = _bash("IFS=$'\\n'\ndtray_expected_devices", env={"DTRAY_DANTE_DEVICES": "strih-pp-intercom=4442:8802:4457 strih-pp-obs=4440:8800:4455"},
+              libs=("dtray.sh",))
+    assert r.returncode == 0 and r.stdout == "strih-pp-intercom\nstrih-pp-obs\n", r.stdout + r.stderr
