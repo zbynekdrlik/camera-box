@@ -13,10 +13,11 @@ never write it by hand. Two parts, one box each time, the home part first and ba
 Before any change, and all of it again right before the write: the hostname, no `obs` process, the OBS user
 unit neither active nor activating (unreadable = running), the installed obs release one of ALLOWED_OBS_TAGS,
 the HOME OBS gets (home part), every file exactly the expected shape with the old name, and no other place
-holding it. One run at a time (a lock held for the whole run, the plan included). Each changed file is backed
-up, replaced atomically with its owner and mode, read back; a failed step or a SIGINT / SIGTERM / SIGHUP
-restores this run's own files. After a crash (SIGKILL, power) `--back` restores what changed and accepts what
-did not. Exit codes: 0 done, 1 failed or interrupted and restored, 2 refused (nothing changed), 3 a restore
+holding it. One run at a time (a lock held for the whole run, the plan included; the plan creates nothing).
+Each changed file is backed up (fsynced, with its journal dirs, before the first write), replaced atomically
+with its owner and mode, read back; a failed step or a SIGINT / SIGTERM / SIGHUP restores this run's own files.
+A signal is only recorded: the run stops at its next step boundary, never inside a step or a restore. After a
+crash (SIGKILL, power) `--back` restores what changed and accepts what did not. Exit codes: 0 done, 1 failed or interrupted and restored, 2 refused (nothing changed), 3 a restore
 failed (the backups kept), 4 bad arguments or an unexpected error. It never starts or stops anything, never runs setup-strih, never touches the network, DHCP, the
 intercom, dsync or dlink's state file. Seam: DANTE_RENAME_ROOT (tests) prefixes every absolute path.
 """
@@ -70,12 +71,31 @@ class Interrupted(BaseException):
 STOP_SIGNALS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
 
 
-def _interrupt(signum, _frame):
-    raise Interrupted(signal.Signals(signum).name)
+STOP = []   # the stop signals received, in order; the handler only records (never raises mid-step)
+
+
+def _record(signum, _frame):
+    STOP.append(signal.Signals(signum).name)
+
+
+def stop_point():
+    """A step boundary: stop here when a signal came."""
+    if STOP:
+        raise Interrupted(STOP[0])
 
 
 def say(msg):
-    print(msg, flush=True)
+    """Print; a gone terminal (EIO after the ssh session dropped, a closed pipe) never stops the run."""
+    try:
+        print(msg, flush=True)
+    except OSError:
+        try:
+            fd = os.open(os.devnull, os.O_WRONLY)
+            os.dup2(fd, sys.stdout.fileno())
+            os.close(fd)
+            sys.stdout.flush()
+        except (OSError, ValueError):
+            pass
 
 
 def root_path(p):
@@ -336,7 +356,7 @@ def system_plan(a, home):
 
 def write_atomic(path, data, st):
     d = os.path.dirname(path)
-    tmp = os.path.join(d, f".{os.path.basename(path)}.rename-{os.getpid()}")
+    tmp = tmp_name(path, os.getpid())
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     try:
         with os.fdopen(fd, "wb") as f:
@@ -366,44 +386,71 @@ def read_back(path, data, st):
         raise OSError(f"the read-back of {path} differs (content, owner or mode)")
 
 
+def fsync_dir(d):
+    fd = os.open(d, os.O_RDONLY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def tmp_name(path, pid):
+    return os.path.join(os.path.dirname(path), f".{os.path.basename(path)}.rename-{pid}")
+
+
+def clean_strays(changes):
+    """A killed run's temp files of exactly these files (`.<name>.rename-<pid>`, a regular file) are removed."""
+    for _kind, path, _before, _after in changes:
+        d, pat = os.path.dirname(path), re.compile(r"^\." + re.escape(os.path.basename(path)) + r"\.rename-[0-9]+$")
+        for f in sorted(os.listdir(d)):
+            p = os.path.join(d, f)
+            if pat.match(f) and os.path.isfile(p) and not os.path.islink(p):
+                os.unlink(p)
+                say(f"     removed a killed run's temp file {p}")
+
+
 def apply(changes, jdir, extra):
-    os.makedirs(jdir, mode=0o700)
     journal, done = {"files": [], "extra": extra, "pid": os.getpid(), "applied": False}, []
+    clean_strays(changes)
+    os.mkdir(jdir, mode=0o700)
     for kind, path, before, after in changes:
         st = os.lstat(path)
         bak = os.path.join(jdir, f"{len(journal['files'])}.bak")
         with open(bak, "wb") as f:
             f.write(before)
+            f.flush()
+            os.fsync(f.fileno())
         journal["files"].append({"kind": kind, "path": path, "to": after if kind == "rename" else None,
                                  "backup": bak, "before": sha(before),
                                  "after": sha(before if kind == "rename" else after),
                                  "mode": st.st_mode, "uid": st.st_uid, "gid": st.st_gid})
     write_journal(jdir, journal)
-    old = {s: signal.signal(s, _interrupt) for s in STOP_SIGNALS}
+    for d in (jdir, os.path.dirname(jdir), os.path.dirname(os.path.dirname(jdir))):
+        fsync_dir(d)   # the backups and the journal survive a power loss before the first write
     try:
+        stop_point()
         for kind, path, before, after in changes:
             st = os.lstat(path)
             if kind == "rename":
+                done.append((kind, path, before, after, st))   # first: the restore handles a rename that never ran
                 os.rename(path, after)
                 read_back(after, before, st)
-                done.append((kind, path, before, after, st))
             else:
                 done.append((kind, path, before, after, st))
                 write_atomic(path, after, st)
                 read_back(path, after, st)
             say(f"DONE {path}{' -> ' + after if kind == 'rename' else ''}")
+            stop_point()
         journal["applied"] = True
         write_journal(jdir, journal)
     except BaseException as e:
-        for sg in STOP_SIGNALS:
-            signal.signal(sg, signal.SIG_IGN)   # a second signal never stops the restore
+        failed = restore(done)   # before any print: a gone terminal must not cost the restore
         if isinstance(e, Interrupted):
-            say(f"INTERRUPTED ({e}) -- restoring this run's files")
+            say(f"INTERRUPTED ({e}) -- this run's files restored")
         elif isinstance(e, OSError):
-            say(f"FAIL {e} -- restoring this run's files")
+            say(f"FAIL {e} -- this run's files restored")
         else:
-            say(f"ERROR: unexpected {type(e).__name__}: {e} -- restoring this run's files")
-        failed = restore(done)
+            say(f"ERROR: unexpected {type(e).__name__}: {e} -- this run's files restored")
         if failed:
             say(f"RESTORE FAILED for {failed}: the backups are in {jdir}")
             return 3
@@ -412,9 +459,6 @@ def apply(changes, jdir, extra):
         if isinstance(e, (Interrupted, OSError)):
             return 1
         raise
-    finally:
-        for sg, h in old.items():
-            signal.signal(sg, h)
     say(f"APPLIED (journal + backups: {jdir})")
     return 0
 
@@ -498,6 +542,7 @@ def go_back(jbase, a):
     if not a.apply_back:
         say("PLAN only: run again with --back --apply to restore")
         return 0
+    stop_point()   # the last point a signal stops the way back; the restore itself always completes
     done = [(e["kind"], e["path"], bak, e["to"], os.stat_result((e["mode"], 0, 0, 0, e["uid"], e["gid"], 0, 0, 0, 0)))
             for e, bak in plan]
     failed = restore(done)
@@ -505,7 +550,7 @@ def go_back(jbase, a):
         say(f"RESTORE FAILED for {failed}: the backups stay in {jdir}")
         return 3
     for e in j["files"]:   # a killed run's own temp files (its pid in their names)
-        tmp = os.path.join(os.path.dirname(e["path"]), f".{os.path.basename(e['path'])}.rename-{j.get('pid')}")
+        tmp = tmp_name(e["path"], j.get("pid"))
         if os.path.lexists(tmp):
             os.unlink(tmp)
             say(f"     removed the killed run's temp file {tmp}")
@@ -531,10 +576,11 @@ class _Args(argparse.ArgumentParser):
         self.exit(4, f"{self.prog}: error: {message}\n")
 
 
-def lock(path, write=True):
-    """An exclusive lock on PATH for the rest of the process (fd kept open); Refuse while another run holds it."""
+def lock(path, create):
+    """An exclusive lock on PATH until main ends (fd kept open); None when PATH is absent and not CREATEd; Refuse
+    while another run holds it."""
     try:
-        fd = os.open(path, (os.O_RDWR | os.O_CREAT) if write else os.O_RDONLY, 0o600)
+        fd = os.open(path, (os.O_RDWR | os.O_CREAT) if create else os.O_RDONLY, 0o600)
     except FileNotFoundError:
         return None
     try:
@@ -569,6 +615,8 @@ def parse(argv):
 def main(argv=None):
     a = parse(argv)
     locks = []
+    STOP.clear()
+    old = {sg: signal.signal(sg, _record) for sg in STOP_SIGNALS}   # from here a signal only stops at a boundary
     try:
         pw = pwd.getpwuid(os.geteuid())
         if a.part == "home":
@@ -580,17 +628,24 @@ def main(argv=None):
         as_root = a.part == "system"
         home_jbase = os.path.join(home, HOME_JOURNALS)
         jbase = home_jbase if a.part == "home" else root_path(SYSTEM_JOURNALS)
-        os.makedirs(jbase, mode=0o700, exist_ok=True)
-        locks.append(lock(os.path.join(jbase, ".lock")))
-        if a.part == "system":   # the home part's lock too, when it ever ran (read only: it is the user's file)
-            locks.append(lock(os.path.join(home_jbase, ".lock"), write=False))
         say(f"issue 1570: rename the Dante device {a.old} -> {a.new} on {a.host}, {a.part} part"
             f"{' (the way back)' if a.back else ''} -- {'CHANGES' if a.apply else 'plan only, nothing changes'}")
         check_host(a.host)
+        stop_point()
+        # one run at a time: a change creates the journal dir (its parent must exist: no guessed tree) and the lock;
+        # a plan creates nothing and takes the lock only when one exists
+        if a.apply and not os.path.isdir(jbase):
+            if not os.path.isdir(os.path.dirname(jbase)):
+                raise Refuse(f"{os.path.dirname(jbase)} does not exist: not the box this rename knows")
+            os.mkdir(jbase, mode=0o700)
+        locks.append(lock(os.path.join(jbase, ".lock"), create=a.apply))
+        if a.part == "system":   # the home part's lock too, when it ever ran (read only: it is the user's file)
+            locks.append(lock(os.path.join(home_jbase, ".lock"), create=False))
         check_obs_stopped(a.obs_user, a.unit, as_root)
         check_obs_release()
         if a.part == "home":
             check_home(pw.pw_dir, a.unit)
+        stop_point()
         if a.back:
             if a.part == "home" and os.path.lexists(os.path.join(root_path(DTRAY_DEVICES_DIR), a.new + ".device")):
                 raise Refuse("the system part is still applied (dtray's marker of the new name): go back there first")
@@ -611,7 +666,11 @@ def main(argv=None):
         again, extra2 = (home_plan if a.part == "home" else system_plan)(a, home)
         if again != changes or extra2 != extra:
             raise Refuse("a file or dlink's saved state changed between the two reads: nothing is changed")
+        stop_point()
         return apply(changes, os.path.join(jbase, f"{a.new}-{time.strftime('%Y%m%d-%H%M%S')}-{os.getpid()}"), extra)
+    except Interrupted as e:   # at a boundary before apply: nothing was changed
+        say(f"STOPPED ({e}): nothing was changed")
+        return 1
     except Refuse as e:
         say(f"REFUSED: {e}")
         return 2
@@ -622,6 +681,8 @@ def main(argv=None):
         for fd in locks:   # held for the whole run, released only here
             if fd is not None:
                 os.close(fd)
+        for sg, h in old.items():
+            signal.signal(sg, h)
 
 
 if __name__ == "__main__":
