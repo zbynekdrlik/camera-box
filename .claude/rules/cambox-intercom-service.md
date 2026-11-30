@@ -99,7 +99,9 @@ Neither file exists yet, and then everything refuses. Never commit a placeholder
   the program and its path, the `--check-config` arguments, the config path, the service's exit codes
 - [ ] unpack the package, check `--version` (with the commit for a TEST build), stage the files in an
   exec-capable tmpfs (`/run` is noexec) and pass their sha256 to the program
-- [ ] write the config from box facts and declare the status port (checked free on the whole fleet)
+- [ ] write the config from box facts and declare the status port (checked free on the whole fleet).
+  Each camera has exactly ONE configured hub and sends no duplicate traffic (owner, 30.11.2026): no hub
+  list, no normal/joint distinction in verify. Code the fields only from intercom's final schema
 - [ ] setup and the CLI for `service`, then remove the refusal in `cambox_intercom_mode_available`
 - [ ] verify (bc) for `service`: the version and sha256, the config check, the unit (CPU set, nice, user,
   no real-time priority), the owners, the status JSON. The program's read-back needs the status too
