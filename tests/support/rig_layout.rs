@@ -22,16 +22,19 @@ if name == "joint":
 print(name)
 "#;
 
-fn state() -> &'static (String, PathBuf) {
-    static STATE: OnceLock<(String, PathBuf)> = OnceLock::new();
+/// The layout's name, the fact directory and the temporary directory that holds it on `joint`. A static
+/// is never dropped, so that directory stays until the process ends.
+type State = (String, PathBuf, Option<tempfile::TempDir>);
+
+fn state() -> &'static State {
+    static STATE: OnceLock<State> = OnceLock::new();
     STATE.get_or_init(|| {
         let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
         let tmp = tempfile::Builder::new()
             .prefix("separate-layout-")
             .tempdir_in(env!("CARGO_TARGET_TMPDIR"))
-            .expect("create temp dir")
-            .keep(); // used until the process ends
-        let copy = tmp.join("strih-boxes");
+            .expect("create temp dir");
+        let copy = tmp.path().join("strih-boxes");
         let out = Command::new("python3")
             .args(["-B", "-c", PROGRAM])
             .args([&root, &copy])
@@ -44,13 +47,11 @@ fn state() -> &'static (String, PathBuf) {
             String::from_utf8_lossy(&out.stderr)
         );
         // Neither layout: the committed files, and tests/python/test_rig_layout_1569.py fails on them.
-        let boxes = if name == "joint" {
-            copy
+        if name == "joint" {
+            (name, copy, Some(tmp))
         } else {
-            std::fs::remove_dir(&tmp).expect("remove the unused temp dir");
-            root.join("scripts/strih-boxes")
-        };
-        (name, boxes)
+            (name, root.join("scripts/strih-boxes"), None)
+        }
     })
 }
 
