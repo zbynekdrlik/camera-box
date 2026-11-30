@@ -665,7 +665,7 @@ def test_a_sighup_with_a_dead_terminal_still_restores(box, at):
     _ok(box.run(action="apply"))
     before = box.snapshot()
     r, _ = _at(box, "system", at, "before", "eio", "SIGHUP")
-    assert r.returncode in (0, 1) and "Traceback" not in r.stderr, r.stderr
+    assert r.returncode in (0, 1, 2) and "Traceback" not in r.stderr, r.stderr   # 2: stopped before any change
     if r.returncode == 0:
         _ok(box.run("system", "back-apply"))
     assert box.snapshot() == before
