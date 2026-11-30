@@ -13,6 +13,8 @@
 #     the program as `JXS PGM src` (strih_jxs_input_name, the one naming rule);
 #   * neither box declares any JPEG XS -> the NDI path, byte-identical to before (`NDI camN`,
 #     `NDI 2ME PGM`, the callers' own defaults);
+#   * a strih without cameras (STRIH_CAMERAS none, strih-pp in the joint rig layout) is refused, whatever
+#     the stream box declares: never read as an NDI rig (issue 1569);
 #   * anything in between (some cameras on NDI, a strih on JPEG XS with a stream that receives no
 #     JPEG XS program, ...) is a MIXED venue: refused, naming the cameras / the box.
 #
@@ -53,7 +55,7 @@ _program_inputs_box_of() {
 # _program_inputs_facts STRIH STREAM -> the two boxes' JPEG XS facts as KEY=VALUE lines on stdout:
 # path= (jxs|ndi), cams= (the strih's JPEG XS cameras as cam names), pin= (the stream program pin),
 # strih_box= / stream_box= (the fact-file boxes, empty for none). Runs in a SUBSHELL so the caller
-# never gets a loaded box. rc 2 = a mixed venue (the reason on stderr), rc 3 = a fact file that does
+# never gets a loaded box. rc 2 = a mixed venue or a strih without cameras (the reason on stderr), rc 3 = a fact file that does
 # not load (the loader's own line says why).
 _program_inputs_facts() {
   local strih="${1-}" stream="${2-}" dir
@@ -69,6 +71,11 @@ _program_inputs_facts() {
       strih_box_load "$sbox" >/dev/null || exit 3
       jc="$(strih_box_fact STRIH_JXS_CAMERAS)" || exit 3
       sc="$(strih_box_fact STRIH_CAMERAS)" || exit 3
+      srole="$(strih_box_fact STRIH_ROLE)" || exit 3
+      if [ "${srole}:${sc}" = strih:none ]; then
+        echo "program-inputs: the strih '${sbox}' (${strih}) has no camera (STRIH_CAMERAS none) -- there is nothing to measure on it, over JPEG XS or NDI (issue 1569)" >&2
+        exit 2
+      fi
       if [ "$jc" != none ]; then
         for e in $jc; do jcams="${jcams:+${jcams} }cam${e%%:*}"; done
         if [ "$sc" != none ]; then

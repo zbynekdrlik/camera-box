@@ -332,9 +332,12 @@ Options:
                     strih fact file other than the home rig's, e.g. Poprad), each read at its dev1
                     address (bounded by CAMERA_BOX_VERSION_GATE_VENUE_READ_TIMEOUT, default 20 s);
                     one that does not answer ssh :22 is SKIPPED, an acked-offline one EXCLUDED.
-                    Not with --frame-probe-only. Never changes the exit:
-                    the gate's verdict stays the --linux nodes'. A drift names the redeploy
-                    (scripts/deploy-fleet.sh --venue <venue>).
+                    A drift names the redeploy (scripts/deploy-fleet.sh --venue <venue>). Also a
+                    section for the home rig's cameras outside the measured set (the joint rig
+                    layout, issue 1569), none in \`separate\`: read without a probe, a --linux node
+                    never twice, a drift names CAMERA_SET=camN scripts/deploy-fleet.sh.
+                    Never changes the exit: the gate's verdict stays the --linux nodes'.
+                    Not with --frame-probe-only.
   --frame-probe-only  run ONLY the #1138 frame-probe (cam2 painter) sha-pin over the --linux nodes
                     (skip the camera-box parity read). Report-only (exit 0) unless --frame-probe-hard.
   --frame-probe-hard  (issue 1235) flip --frame-probe-only into a HARD, fail-closed gate: exit
@@ -574,7 +577,7 @@ frame_probe_pin_gate() {
 # the home E2E. Always returns 0: the gate's exit stays the --linux nodes' (the E2E measures the home
 # rig only).
 camera_box_other_venue_report() {
-  local gated=" ${*:2} " extra="" venues venue rows rc name addr gate version vrc bound names only redeploy
+  local gated=" ${*:2} " extra="" venues venue rows rc name addr gate version vrc bound names only redeploy unread
   local pin="$1"
   # GNU `timeout 0` means NO bound: anything but a positive whole number of seconds falls back to 20.
   bound="${CAMERA_BOX_VERSION_GATE_VENUE_READ_TIMEOUT:-20}"
@@ -596,8 +599,11 @@ camera_box_other_venue_report() {
     case "$gated" in *" $name "*) ;; *) extra="${extra:+$extra }$name" ;; esac
   done
   for venue in $venues ${extra:+"$DANTESYNC_FLEET_HOME_VENUE"}; do
-    rc=0 only="" redeploy="scripts/deploy-fleet.sh --venue $venue"
-    [ "$venue" != "$DANTESYNC_FLEET_HOME_VENUE" ] || { only=" $extra "; redeploy="scripts/deploy-fleet.sh"; }
+    rc=0 only=""
+    if [ "$venue" = "$DANTESYNC_FLEET_HOME_VENUE" ]; then
+      only=" $extra "
+      echo "-- camera-box on the home rig's cameras outside the measured set (issue 1569, report-only: never changes this gate's exit) --"
+    fi
     rows="$(dantesync_fleet_venue_camera_rows "$venue")" || rc=$?
     [ "$rc" -eq 0 ] || echo "!! CAMERA-BOX VENUE REPORT: the venue $venue camera list is incomplete (a strih fact-file error, named above) -- report-only." >&2
     # issue 1553: the rows come on fd 3, never stdin -- the per-camera ssh read consumes stdin, and a
@@ -617,11 +623,14 @@ camera_box_other_venue_report() {
       fi
       version="$(camera_box_version_from_version_output "$(read_camera_box_version_output "$name" "root@$addr" \
         "$bound")")"
+      # A `reach` camera was probed just above; a home camera is read without a probe.
+      redeploy="scripts/deploy-fleet.sh --venue $venue" unread="answers ssh but its camera-box version was not read"
+      [ -z "$only" ] || { redeploy="CAMERA_SET=$name scripts/deploy-fleet.sh"; unread="its camera-box version was not read (unreachable, or the read failed)"; }
       vrc=0
       camera_box_venue_verdict "$name" "$version" "$pin" "$venue" || vrc=$?
       case "$vrc" in
         20) echo "!! CAMERA-BOX VENUE ALARM: $name (venue $venue, $addr) runs camera-box $version, not main's $pin -- redeploy it: $redeploy (report-only, does NOT block this run)." >&2 ;;
-        11) echo "!! CAMERA-BOX VENUE ALARM: $name (venue $venue, $addr) answers ssh but its camera-box version was not read (report-only, does NOT block this run)." >&2 ;;
+        11) echo "!! CAMERA-BOX VENUE ALARM: $name (venue $venue, $addr) $unread (report-only, does NOT block this run)." >&2 ;;
       esac
     done 3<<<"$rows"
   done

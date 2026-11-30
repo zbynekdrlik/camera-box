@@ -138,10 +138,10 @@ if [ -n "$VENUE" ]; then
   # shellcheck source=scripts/lib/dantesync-fleet.sh
   . "$HERE/lib/dantesync-fleet.sh"
   if [ "$VENUE" = "$DANTESYNC_FLEET_HOME_VENUE" ]; then
-    err "--venue $VENUE is the home rig: deploy it with the default path (CAMERA_ACTIVE_SET minus the offline acks)"
+    err "--venue $VENUE is the home rig: deploy it with the default path (CAMERA_ACTIVE_SET plus the home rig's other cameras minus the offline acks)"
     exit 2
   fi
-  # The same offline acks the home-rig deploy honours (a staged / repaired box is never redeployed
+  # The same offline acks the CI's home-rig deploy honours (a staged / repaired box is never redeployed
   # over): the explicit CAMBOX_OFFLINE_ACK wins, else rig-fleet.txt.
   # shellcheck source=scripts/lib/cambox-offline-ack.sh
   . "$HERE/lib/cambox-offline-ack.sh"
@@ -166,7 +166,18 @@ elif [ -z "$USER_CAMERA_SET" ] && [ -z "$USER_CAMERA_ACTIVE_SET" ]; then
     err "the strih fact files do not resolve cleanly (the line above names it) -- nothing deployed"
     exit 1
   }
-  SET="${SET}${home_extra:+ $home_extra}"
+  # They honour the offline acks like a --venue deploy. CAMERA_ACTIVE_SET is dialled as it always was (the
+  # ci.yml step takes the acks out before it calls this script).
+  # shellcheck source=scripts/lib/deploy-set.sh
+  . "$HERE/lib/deploy-set.sh"
+  CAMBOX_OFFLINE_ACK="$(cambox_offline_ack_effective "${CAMBOX_OFFLINE_ACK:-}" "$HERE/../rig-fleet.txt")"
+  home_deploy="$(deploy_set_active_minus_acked "$home_extra")"
+  for v_cam in $home_extra; do
+    case " $home_deploy " in *" $v_cam "*) ;; *)
+      warn "$v_cam: acked offline ($(cambox_offline_ack_reason "$v_cam")) -- SKIPPED, not dialled" ;;
+    esac
+  done
+  SET="${SET}${home_deploy:+ $home_deploy}"
 fi
 
 # SSH_SESSION is empty on the normal path and `setsid -w` inside the EXIT trap: the trap's ro close
