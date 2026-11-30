@@ -17,7 +17,7 @@ holding it. One run at a time (a lock held for the whole run, the plan included;
 Each changed file is backed up (fsynced, with its journal dirs, before the first write), replaced atomically
 with its owner and mode, read back; a failed step or a SIGINT / SIGTERM / SIGHUP restores this run's own files.
 A signal is only recorded: the run stops at its next step boundary, never inside a step or a restore. After a
-crash (SIGKILL, power) `--back` restores what changed and accepts what did not. Exit codes: 0 done, 1 failed or interrupted and restored, 2 refused (nothing changed), 3 a restore
+crash (SIGKILL, power) `--back` restores what changed and accepts what did not. Exit codes: 0 done, 1 failed or interrupted and restored, 2 refused or stopped (nothing changed), 3 a restore
 failed (the backups kept), 4 bad arguments or an unexpected error. It never starts or stops anything, never runs setup-strih, never touches the network, DHCP, the
 intercom, dsync or dlink's state file. Seam: DANTE_RENAME_ROOT (tests) prefixes every absolute path.
 """
@@ -42,7 +42,7 @@ WRAPPER = "/usr/local/bin/strih-obs-start.sh"
 SEED_MANIFEST = "/opt/camera-box/strih-seed.json"
 DTRAY_DEVICES_DIR = "/etc/dstack/devices"
 DTRAY_RECORD = "/usr/local/share/dtray/devices"
-SYSTEM_JOURNALS = "/var/lib/camera-box/dante-device-rename"
+SYSTEM_JOURNALS = "/var/lib/camera-box/dante-device-rename"   # its parent: setup-strih makes it, the system part may
 HOME_JOURNALS = ".camera-box/dante-device-rename"
 TOML_REL = ".camera-box/dante-input.toml"
 STATE_NAME = "dante-input.state.toml"   # dstack: the default, next to the TOML, when `state_file` is unset
@@ -576,6 +576,28 @@ class _Args(argparse.ArgumentParser):
         self.exit(4, f"{self.prog}: error: {message}\n")
 
 
+def make_dir(path, mode):
+    """mkdir PATH with exactly MODE (never the umask's); an existing one (another run made it first) is fine."""
+    try:
+        os.mkdir(path, mode)
+    except FileExistsError:
+        return
+    os.chmod(path, mode)
+
+
+def make_jbase(jbase, part):
+    """The journal dir of a change. Its parent must exist, except the system part's own /var/lib/camera-box (root's,
+    0755, the path setup-strih makes; a box without the intercom hub may lack it). Anything else: refused."""
+    parent = os.path.dirname(jbase)
+    if not os.path.isdir(parent):
+        if part != "system" or parent != root_path(os.path.dirname(SYSTEM_JOURNALS)) \
+                or not os.path.isdir(os.path.dirname(parent)):
+            raise Refuse(f"{parent} does not exist: not the box this rename knows")
+        make_dir(parent, 0o755)
+        say(f"     created {parent} (0755, the system part's journal parent)")
+    make_dir(jbase, 0o700)
+
+
 def lock(path, create):
     """An exclusive lock on PATH until main ends (fd kept open); None when PATH is absent and not CREATEd; Refuse
     while another run holds it."""
@@ -634,10 +656,8 @@ def main(argv=None):
         stop_point()
         # one run at a time: a change creates the journal dir (its parent must exist: no guessed tree) and the lock;
         # a plan creates nothing and takes the lock only when one exists
-        if a.apply and not os.path.isdir(jbase):
-            if not os.path.isdir(os.path.dirname(jbase)):
-                raise Refuse(f"{os.path.dirname(jbase)} does not exist: not the box this rename knows")
-            os.mkdir(jbase, mode=0o700)
+        if a.apply:
+            make_jbase(jbase, a.part)
         locks.append(lock(os.path.join(jbase, ".lock"), create=a.apply))
         if a.part == "system":   # the home part's lock too, when it ever ran (read only: it is the user's file)
             locks.append(lock(os.path.join(home_jbase, ".lock"), create=False))
@@ -668,9 +688,9 @@ def main(argv=None):
             raise Refuse("a file or dlink's saved state changed between the two reads: nothing is changed")
         stop_point()
         return apply(changes, os.path.join(jbase, f"{a.new}-{time.strftime('%Y%m%d-%H%M%S')}-{os.getpid()}"), extra)
-    except Interrupted as e:   # at a boundary before apply: nothing was changed
+    except Interrupted as e:   # at a boundary before apply: nothing was changed, so a refusal
         say(f"STOPPED ({e}): nothing was changed")
-        return 1
+        return 2
     except Refuse as e:
         say(f"REFUSED: {e}")
         return 2
