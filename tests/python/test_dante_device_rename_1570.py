@@ -636,8 +636,9 @@ def _fresh(tmp_path, i, part):
 @pytest.mark.parametrize("when,mode", [("before", "once"), ("after", "once"), ("before", "storm")])
 def test_a_signal_at_every_point_never_leaves_the_box_stuck(tmp_path, part, when, mode):
     """At every hooked step of every file (a write, a rename, an fsync, a read-back, a print, the journal, the
-    restore itself) a real SIGTERM ends in exactly one of two states: everything applied (rc 0), or everything
-    as before (rc 1). Either way the box is not stuck: the way back or a new apply works."""
+    restore itself) a real SIGTERM ends in exactly one of three states: everything applied (rc 0), everything
+    restored as before (rc 1), or stopped during the checks before any change (rc 2, nothing was changed).
+    In every case the box is not stuck: the way back or a new apply works."""
     first = _fresh(tmp_path, "count", part)
     _, total = _at(first, part, 10 ** 6, when)
     assert total and total > 10, total
