@@ -424,7 +424,7 @@ def test_a_box_without_a_jpeg_xs_program_keeps_its_ndi_program_1553():
     obs.inputs["NDI 2ME PGM"] = ("ndi_source", {"ndi_source_name": "STRIH-SNV (2ME PGM)"})
     assert oji.bootstrap(obs.rpc, _cam2_spec())[1]
     assert obs.inputs["NDI 2ME PGM"][1]["ndi_source_name"] == "STRIH-SNV (2ME PGM)"
-    assert not any("2ME PGM" in t for _, t in oji.verify_rows(_two_receives().rpc, _cam2_spec()))
+    assert not any("2ME PGM" in t for _, t in oji.verify_rows(obs.rpc, _cam2_spec()))
 
 
 @pytest.mark.parametrize("audio", [None, True])
@@ -452,3 +452,83 @@ def test_a_camera_twin_keeps_its_audio_setting_1553():
     obs = _two_receives()
     oji.bootstrap(obs.rpc, _cam2_spec())
     assert obs.inputs["NDI cam2"][1] == {"ndi_source_name": ""}
+
+
+# Issue 1553, review round 1: doubt is never a PASS and never a write.
+def _without(obs, req, name=None):
+    """`obs.rpc` with `req` (for the input / scene `name`) answering {} like strih_scenes.Obs on an RPC error."""
+    def rpc(r, data=None, ignore_err=False):
+        d = data or {}
+        if r == req and (name is None or name in (d.get("inputName"), d.get("sceneName"))):
+            obs.log.append((r, dict(d)))
+            return {}
+        return obs.rpc(r, data, ignore_err)
+    return rpc
+
+
+def _one_input_rows(rpc, specs):
+    return [(lv, t) for lv, t in oji.verify_rows(rpc, specs) if "(jxs-one-input)" in t]
+
+
+@pytest.mark.parametrize("case", ["program", "camera"])
+def test_a_twin_that_cannot_be_read_fails_verify_and_is_not_written_1553(case):
+    if case == "program":
+        obs, specs, twin = _program_received_twice(), oji.parse_manifest(_manifest(PGM)), "NDI 2ME PGM"
+    else:
+        obs, specs, twin = _two_receives(), _cam2_spec(), "NDI cam2"
+    rpc = _without(obs, "GetInputSettings", twin)
+    rows = _one_input_rows(rpc, specs)
+    assert [lv for lv, _ in rows] == ["FAIL"] and twin in rows[0][1] and "read" in rows[0][1]
+    lines, ok = oji.bootstrap(rpc, specs)
+    assert not ok and any(twin in ln and "REFUSED" in ln for ln in lines)
+    assert not [w for w in obs.writes() if w[1].get("inputName") == twin]
+
+
+def test_an_unreadable_input_list_is_never_an_absent_twin_1553():
+    obs, specs = _program_received_twice(), oji.parse_manifest(_manifest(PGM))
+    rows = _one_input_rows(_without(obs, "GetInputList"), specs)
+    assert [lv for lv, _ in rows] == ["FAIL"]
+    lines, ok = oji.stop_ndi_twins(_without(obs, "GetInputList"), specs)
+    assert not ok and lines and not obs.writes()
+
+
+def test_a_twin_of_another_kind_is_never_written_and_fails_verify_1553():
+    obs, specs = _program_received_twice(), oji.parse_manifest(_manifest(PGM))
+    obs.inputs["NDI 2ME PGM"] = ("ffmpeg_source", {"local_file": "x"})
+    rows = _one_input_rows(obs.rpc, specs)
+    assert [lv for lv, _ in rows] == ["FAIL"] and "ffmpeg_source" in rows[0][1]
+    lines, ok = oji.bootstrap(obs.rpc, specs)
+    assert not ok and any("ffmpeg_source" in ln for ln in lines)
+    assert obs.inputs["NDI 2ME PGM"][1] == {"local_file": "x"}
+
+
+def test_the_twin_of_an_unusable_jpeg_xs_input_keeps_receiving_1553():
+    obs, specs = _program_received_twice(), oji.parse_manifest(_manifest(PGM))
+    obs.inputs["JXS PGM src"] = ("ffmpeg_source", {})
+    _, ok = oji.bootstrap(obs.rpc, specs)
+    assert not ok and obs.inputs["NDI 2ME PGM"][1]["ndi_source_name"] == "STRIH-PP (2ME PGM)"
+    assert [lv for lv, _ in _one_input_rows(obs.rpc, specs)] == ["FAIL"]
+
+
+def test_a_program_twin_a_scene_still_shows_keeps_receiving_and_fails_verify_1553():
+    # a fresh or restored collection: PRO still shows the NDI program, the JPEG XS input is new
+    obs, specs = _program_received_twice(), oji.parse_manifest(_manifest(PGM))
+    del obs.inputs["JXS PGM src"]
+    obs.scenes = {"PRO": [("NDI 2ME PGM", True)]}
+    lines, ok = oji.bootstrap(obs.rpc, specs)
+    assert not ok and any("PRO" in ln and "REFUSED" in ln for ln in lines)
+    assert obs.inputs["NDI 2ME PGM"][1]["ndi_source_name"] == "STRIH-PP (2ME PGM)"
+    rows = _one_input_rows(obs.rpc, specs)
+    assert [lv for lv, _ in rows] == ["FAIL"] and "PRO" in rows[0][1]
+    obs.inputs["NDI 2ME PGM"][1].update(ndi_source_name="", ndi_audio=False)  # stopped, yet a scene shows it: black
+    rows = _one_input_rows(obs.rpc, specs)
+    assert [lv for lv, _ in rows] == ["FAIL"] and "PRO" in rows[0][1]
+
+
+@pytest.mark.parametrize("req,name", [("GetSceneList", None), ("GetSceneItemList", "PRO")])
+def test_unreadable_scenes_never_stop_the_program_twin_1553(req, name):
+    obs, specs = _program_received_twice(), oji.parse_manifest(_manifest(PGM))
+    rpc = _without(obs, req, name)
+    _, ok = oji.stop_ndi_twins(rpc, specs)
+    assert not ok and not obs.writes()
+    assert [lv for lv, _ in _one_input_rows(rpc, specs)] == ["FAIL"]
