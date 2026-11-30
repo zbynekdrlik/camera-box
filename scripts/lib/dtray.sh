@@ -190,7 +190,7 @@ dtray_name_ok() {
 # `name=arc:cmc:flows:rx ...`), one per line; nothing on a box without one. rc 1 when unreadable or a name
 # is not a plain device name (dtray_name_ok, a stderr line).
 dtray_expected_devices() {
-  local spec d
+  local spec d IFS=$' \t\n'   # read -a splits on whitespace whatever the caller's IFS (issue 1570)
   local -a words=()
   if [ -n "${DTRAY_DANTE_DEVICES+set}" ]; then
     spec="$DTRAY_DANTE_DEVICES"
