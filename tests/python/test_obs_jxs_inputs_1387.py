@@ -46,6 +46,8 @@ class FakeObs:
         self.scenes = {k: list(v) for k, v in (scenes or {}).items()}
         self.streaming, self.recording = streaming, recording
         self.output = output  # None = no such output, else (active, settings)
+        self.groups = {}  # {group: [(source, enabled)]}; a group is an item of a scene, never in GetSceneList
+        self.input_kinds = [oji.INPUT_KIND, "ndi_source", "ffmpeg_source"]
         self.log = []
 
     def rpc(self, req, data=None, ignore_err=False):
@@ -65,8 +67,13 @@ class FakeObs:
         if req == "GetSceneList":
             return {"scenes": [{"sceneName": s} for s in self.scenes]}
         if req == "GetSceneItemList":
-            return {"sceneItems": [{"sourceName": s, "sceneItemEnabled": e}
+            return {"sceneItems": [{"sourceName": s, "sceneItemEnabled": e, "isGroup": s in self.groups}
                                    for s, e in self.scenes.get(data["sceneName"], [])]}
+        if req == "GetGroupSceneItemList":
+            return {"sceneItems": [{"sourceName": s, "sceneItemEnabled": e, "isGroup": None}
+                                   for s, e in self.groups[data["sceneName"]]]}
+        if req == "GetInputKindList":
+            return {"inputKinds": list(self.input_kinds)}
         if req == "GetInputSettings":
             if data["inputName"] not in self.inputs:
                 return {}
@@ -532,3 +539,81 @@ def test_unreadable_scenes_never_stop_the_program_twin_1553(req, name):
     _, ok = oji.stop_ndi_twins(rpc, specs)
     assert not ok and not obs.writes()
     assert [lv for lv, _ in _one_input_rows(rpc, specs)] == ["FAIL"]
+
+
+# Issue 1553, review round 2.
+def test_a_program_twin_shown_inside_a_group_keeps_receiving_and_fails_verify_1553():
+    obs, specs = _program_received_twice(), oji.parse_manifest(_manifest(PGM))
+    obs.scenes["PRO"] = [("JXS PGM src", False), ("Group 1", True)]
+    obs.groups["Group 1"] = [("NDI 2ME PGM", True)]
+    _, ok = oji.bootstrap(obs.rpc, specs)
+    assert not ok and obs.inputs["NDI 2ME PGM"][1]["ndi_source_name"] == "STRIH-PP (2ME PGM)"
+    rows = _one_input_rows(obs.rpc, specs)
+    assert [lv for lv, _ in rows] == ["FAIL"] and "PRO" in rows[0][1]
+    # a disabled group, or a disabled item in it, shows nothing
+    for group_on, item_on in ((False, True), (True, False)):
+        obs.scenes["PRO"] = [("JXS PGM src", True), ("Group 1", group_on)]
+        obs.groups["Group 1"] = [("NDI 2ME PGM", item_on)]
+        assert oji.twin_state(obs.rpc, specs[0], "NDI 2ME PGM")[2] == ""
+
+
+def test_an_unreadable_group_never_stops_the_program_twin_1553():
+    obs, specs = _program_received_twice(), oji.parse_manifest(_manifest(PGM))
+    obs.scenes["PRO"].append(("Group 1", True))
+    obs.groups["Group 1"] = []
+    rpc = _without(obs, "GetGroupSceneItemList", "Group 1")
+    assert not oji.stop_ndi_twins(rpc, specs)[1] and not obs.writes()
+    assert [lv for lv, _ in _one_input_rows(rpc, specs)] == ["FAIL"]
+
+
+@pytest.mark.parametrize("case", ["program", "camera"])
+@pytest.mark.parametrize("how", ["not registered", "unreadable"])
+def test_a_jpeg_xs_kind_this_obs_lacks_never_stops_a_twin_1553(case, how):
+    # libobs keeps a placeholder under an unregistered kind's id, so the input's kind alone proves nothing
+    if case == "program":
+        obs, specs, twin = _program_received_twice(), oji.parse_manifest(_manifest(PGM)), "NDI 2ME PGM"
+    else:
+        obs, specs, twin = _two_receives(), _cam2_spec(), "NDI cam2"
+    sender = obs.inputs[twin][1]["ndi_source_name"]
+    rpc = obs.rpc
+    if how == "unreadable":
+        rpc = _without(obs, "GetInputKindList")
+    else:
+        obs.input_kinds.remove(oji.INPUT_KIND)
+    assert not oji.stop_ndi_twins(rpc, specs)[1]
+    assert obs.inputs[twin][1]["ndi_source_name"] == sender and not obs.writes()
+    assert [lv for lv, _ in _one_input_rows(rpc, specs)] == ["FAIL"]
+
+
+def test_the_camera_twin_of_an_input_of_another_kind_keeps_receiving_1553():
+    obs = _two_receives()
+    obs.inputs["JXS cam2 src"] = ("ffmpeg_source", {})
+    assert not oji.stop_ndi_twins(obs.rpc, _cam2_spec())[1]
+    assert obs.inputs["NDI cam2"][1]["ndi_source_name"] == "CAM2 (usb)" and not obs.writes()
+    assert [lv for lv, _ in _one_input_rows(obs.rpc, _cam2_spec())] == ["FAIL"]
+
+
+def test_an_enabled_camera_twin_is_still_stopped_1553():
+    # the scene check is the program's alone: a camera is received once, whatever the scenes hold
+    obs = _two_receives()
+    obs.scenes["Cam 2"] = [("JXS cam2 src", True), ("NDI cam2", True)]
+    assert oji.bootstrap(obs.rpc, _cam2_spec())[1] and obs.inputs["NDI cam2"][1]["ndi_source_name"] == ""
+    assert [lv for lv, _ in _one_input_rows(obs.rpc, _cam2_spec())] == ["PASS"]
+
+
+@pytest.mark.parametrize("old", ["NDI\u00ae 2ME PGM", "NDIAr 2ME PGM"])
+def test_an_old_spelling_of_the_program_twin_is_doubt_not_absence_1553(old):
+    obs, specs = _program_received_twice(), oji.parse_manifest(_manifest(PGM))
+    obs.inputs[old] = obs.inputs.pop("NDI 2ME PGM")
+    before = dict(obs.inputs[old][1])
+    assert not oji.stop_ndi_twins(obs.rpc, specs)[1] and not obs.writes() and obs.inputs[old][1] == before
+    rows = _one_input_rows(obs.rpc, specs)
+    assert [lv for lv, _ in rows] == ["FAIL"] and old in rows[0][1]
+
+
+def test_the_advice_for_a_shown_program_twin_works_in_every_scene_1553():
+    # in the clip Development scene the seed removes `JXS PGM src` again, so disabling the item always works
+    obs, specs = _program_received_twice(), oji.parse_manifest(_manifest(PGM))
+    obs.scenes["Development"] = [("NDI 2ME PGM", True)]
+    text = _one_input_rows(obs.rpc, specs)[0][1]
+    assert "disable the item" in text and "instead" not in text
