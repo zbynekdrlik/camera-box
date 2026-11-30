@@ -12,6 +12,8 @@ import os
 import subprocess
 from pathlib import Path
 
+import pytest
+
 SCRIPTS = Path(__file__).resolve().parents[2] / "scripts"
 
 
@@ -43,6 +45,7 @@ def test_default_sweep_keeps_every_active_camera_once():
     assert labels == sorted(c.upper() for c in active), (pairs, active)
 
 
+@pytest.mark.separate_layout  # issue 1569: the default set is strih-snv's cameras
 def test_rotation_keeps_the_set_order_after_the_source():
     # cam2 cam3 cam5 with cam5 as source: cam5 first, then wrap to cam2, cam3.
     assert _bash('printf %s "$(camera_active_sweep_pairs)"') == \

@@ -29,8 +29,7 @@
 #   scripts/deploy-fleet.sh --frame-probe ./dist-probe/frame-probe   # ALSO deploy the cam2-painter
 #                                                 # (frame-probe) binary to cam2 with #1138 #892
 #                                                 # enable-state-preserving lifecycle (opt-in)
-#   CAMERA_SET="cam2" scripts/deploy-fleet.sh     # restrict to a subset (default: $CAMERA_ACTIVE_SET, camera-set.sh, + the home
-#                                                 # rig's cameras outside it in the joint layout, issue 1569)
+#   CAMERA_SET="cam2" scripts/deploy-fleet.sh     # restrict to a subset (default: $CAMERA_ACTIVE_SET, camera-set.sh; today cam1-4, #827)
 #   scripts/deploy-fleet.sh --binary ./dist/camera-box --venue pp   # issue 1413: ANOTHER venue's
 #                                                 # camboxes (its strih fact file's STRIH_CAMERAS) at
 #                                                 # their dev1 address; one that does not answer ssh
@@ -63,7 +62,6 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # issue 1413: the operator's own CAMERA_SET, read before camera-set.sh fills in its default
 # (--venue derives its set from the venue's fact file and refuses an explicit one).
 USER_CAMERA_SET="${CAMERA_SET:-}"
-USER_CAMERA_ACTIVE_SET="${CAMERA_ACTIVE_SET:-}"   # issue 1569: an operator's own set is taken as it is
 # shellcheck source=scripts/camera-set.sh
 . "$HERE/camera-set.sh"   # camera_resolve(), CAMERA_SET, GENLOCK_FPS
 # shellcheck source=scripts/lib/ndi-alive.sh
@@ -138,10 +136,10 @@ if [ -n "$VENUE" ]; then
   # shellcheck source=scripts/lib/dantesync-fleet.sh
   . "$HERE/lib/dantesync-fleet.sh"
   if [ "$VENUE" = "$DANTESYNC_FLEET_HOME_VENUE" ]; then
-    err "--venue $VENUE is the home rig: deploy it with the default path (CAMERA_ACTIVE_SET plus the home rig's other cameras minus the offline acks)"
+    err "--venue $VENUE is the home rig: deploy it with the default path (CAMERA_ACTIVE_SET minus the offline acks)"
     exit 2
   fi
-  # The same offline acks the CI's home-rig deploy honours (a staged / repaired box is never redeployed
+  # The same offline acks the home-rig deploy honours (a staged / repaired box is never redeployed
   # over): the explicit CAMBOX_OFFLINE_ACK wins, else rig-fleet.txt.
   # shellcheck source=scripts/lib/cambox-offline-ack.sh
   . "$HERE/lib/cambox-offline-ack.sh"
@@ -157,27 +155,6 @@ if [ -n "$VENUE" ]; then
     VENUE_GATE["$v_cam"]="$v_gate"
     SET="${SET:+$SET }$v_cam"
   done <<<"$venue_rows"
-elif [ -z "$USER_CAMERA_SET" ] && [ -z "$USER_CAMERA_ACTIVE_SET" ]; then
-  # issue 1569: in the joint rig layout the home rig also has cameras the E2E does not measure. No
-  # --venue covers them, so the default deploy takes them too (none in `separate`).
-  # shellcheck source=scripts/lib/dantesync-fleet.sh
-  . "$HERE/lib/dantesync-fleet.sh"
-  home_extra="$(dantesync_fleet_home_unmeasured)" || {
-    err "the strih fact files do not resolve cleanly (the line above names it) -- nothing deployed"
-    exit 1
-  }
-  # They honour the offline acks like a --venue deploy. CAMERA_ACTIVE_SET is dialled as it always was (the
-  # ci.yml step takes the acks out before it calls this script).
-  # shellcheck source=scripts/lib/deploy-set.sh
-  . "$HERE/lib/deploy-set.sh"
-  CAMBOX_OFFLINE_ACK="$(cambox_offline_ack_effective "${CAMBOX_OFFLINE_ACK:-}" "$HERE/../rig-fleet.txt")"
-  home_deploy="$(deploy_set_active_minus_acked "$home_extra")"
-  for v_cam in $home_extra; do
-    case " $home_deploy " in *" $v_cam "*) ;; *)
-      warn "$v_cam: acked offline ($(cambox_offline_ack_reason "$v_cam")) -- SKIPPED, not dialled" ;;
-    esac
-  done
-  SET="${SET}${home_deploy:+ $home_deploy}"
 fi
 
 # SSH_SESSION is empty on the normal path and `setsid -w` inside the EXIT trap: the trap's ro close

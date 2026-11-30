@@ -76,6 +76,8 @@ import re
 import sys
 import time
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # issue 1569: camera_active_default
+
 PORT = 4455
 
 # #399/#312/#753 — the FULL strih NDI mapping FACT table (Claude-owned; never a user question) --
@@ -98,17 +100,8 @@ FULL_MAP = [
 # place "which pins are ENFORCED today" is decided.
 DEFAULT_MAP = FULL_MAP
 
-# #827: the ACTIVE camera set default -- mirrors scripts/camera-set.sh's CAMERA_ACTIVE_SET
-# exactly (this module is invoked as a standalone subprocess, so it reads the SAME env var rather
-# than re-declaring its own separate default; when unset, falls back to the identical literal
-# camera-set.sh itself defaults to, so the two can never silently disagree). issue 1216
-# (2026-08-28): bigger splitter fitted, cam5/cam6/cam7 back in. issue 1217 (same day): cam5 OUT
-# again -- a DEAD_PORT leg on the new splitter (flat static frame, siblings cam6/cam7 read
-# colour). issue 1216 completion (2026-08-30, owner directive "kamery od 1-7 bezia" after a
-# physical cable reseat): cam4 (#947) and cam5 (DEAD_PORT) BOTH rejoin -- the full
-# seven-camera fleet is active, for the first time simultaneously. issue 1413 (2026-10-12):
-# cam1/cam4/cam6/cam7 moved to Poprad, the SNV rig keeps cam2/cam3/cam5.
-DEFAULT_ACTIVE_SET = os.environ.get("CAMERA_ACTIVE_SET", "cam2 cam3 cam5")
+# #827: the ACTIVE camera set default is $CAMERA_ACTIVE_SET, else the home strih's cameras from its fact
+# file (scripts/camera_active_default.py, the SAME read camera-set.sh makes -- issue 1569), see active_map.
 
 
 def _camera_name_of(ndi_input):
@@ -120,11 +113,14 @@ def _camera_name_of(ndi_input):
 
 def active_map(active_set=None):
     """FULL_MAP filtered down to only the cameras named in `active_set` (space/comma-separated
-    string, or an iterable of names). Defaults to DEFAULT_ACTIVE_SET. This is THE single place
+    string, or an iterable of names). Defaults to $CAMERA_ACTIVE_SET, else the home strih's cameras
+    (camera_active_default, issue 1569), read at call time. This is THE single place
     "which pins are enforced today" is decided -- #827's whole point: change what's active by
     changing the SET passed in, never by editing FULL_MAP."""
     if active_set is None:
-        active_set = DEFAULT_ACTIVE_SET
+        import camera_active_default  # issue 1569: lazy, so a caller's later env/STRIH_BOXES_DIR counts
+
+        active_set = camera_active_default.active_set_from_env()
     if isinstance(active_set, str):
         names = set(active_set.replace(",", " ").split())
     else:

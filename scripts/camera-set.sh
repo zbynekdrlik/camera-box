@@ -190,8 +190,9 @@
 # so the SNV E2E, the CI auto-deploy and deploy-fleet no longer dial four cameras in another town.
 # This default is the SNV venue's camera list, `scripts/strih-boxes/strih-snv.env` STRIH_CAMERAS, as
 # cam names; tests/harness_camera_set.rs pins the two EQUAL, so a camera moved between venues is one
-# fact-file edit + this line (issue 1569: except in the `joint` rig layout, which never changes this
-# set -- .claude/rules/rig-layout.md). The source box derives to cam3 (the first strih-routable member), the
+# fact-file edit (issue 1569: the default is READ from that fact file by _camera_set_home_cameras
+# below, so the rig layout, `separate` or `joint`, decides it -- .claude/rules/rig-layout.md; the five
+# python mirrors read it through scripts/camera_active_default.py). The source box derives to cam3 (the first strih-routable member), the
 # box whose bkshading relay carries the test camera's USB. The PP cameras keep every fact below
 # (camera_resolve / camera_strih_route); they are maintained through the dantesync fleet's PP rows
 # (scripts/lib/dantesync-fleet.sh), never through this SNV measurement set.
@@ -200,12 +201,35 @@
 # the E2E source, the relay pause and the issue-1371 shutter/ISO step all land on the box that holds
 # the camera. It belongs to the SNV DEFAULT set only: an explicit CAMERA_ACTIVE_SET (a legacy or test
 # set) keeps the first-strih-routable derivation. Moving the camera's USB-C = this one word.
+# _camera_set_home_cameras -> the home strih's STRIH_CAMERAS as cam names on stdout (issue 1569), from
+# ${STRIH_BOXES_DIR:-scripts/strih-boxes}/strih-snv.env (the strih-box-facts.sh test seam). rc 1 + a stderr
+# line for a missing file, a missing or repeated line, `none` or a word that is no camera number: a default
+# measured set is never guessed: the source goes on with an EMPTY CAMERA_ACTIVE_SET (most callers of this file
+# never use it), and every consumer that does refuses an empty set by name (camera_source_box, deploy-fleet,
+# verify-fleet, the ci.yml deploy). A plain line read, no loader: this file is sourced everywhere.
+_camera_set_home_cameras() {
+  local dir="${STRIH_BOXES_DIR:-}" f line value="" n=0 w out=""
+  [ -n "$dir" ] || dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/strih-boxes"
+  f="${dir%/}/strih-snv.env"
+  [ -r "$f" ] || { echo "camera-set: cannot read ${f} -- no default CAMERA_ACTIVE_SET (issue 1569)" >&2; return 1; }
+  while IFS= read -r line || [ -n "$line" ]; do
+    case "$line" in STRIH_CAMERAS=*) value="${line#STRIH_CAMERAS=}"; n=$((n + 1)) ;; esac
+  done <"$f"
+  [ "$n" -eq 1 ] || { echo "camera-set: ${f} has ${n} STRIH_CAMERAS lines, not 1 (issue 1569)" >&2; return 1; }
+  for w in $value; do
+    [[ "$w" =~ ^[123456789][0123456789]?$ ]] || { out=""; break; }
+    out="${out:+$out }cam${w}"
+  done
+  [ -n "$out" ] || { echo "camera-set: ${f} STRIH_CAMERAS '${value}' names no camera -- no default CAMERA_ACTIVE_SET (issue 1569)" >&2; return 1; }
+  printf '%s' "$out"
+}
+
 _camera_set_default=0
 if [ -z "${CAMERA_ACTIVE_SET:-}" ]; then
   _camera_set_default=1
   CAMERA_TEST_CAMERA_BOX="${CAMERA_TEST_CAMERA_BOX:-cam5}"
+  CAMERA_ACTIVE_SET="$(_camera_set_home_cameras)" || { CAMERA_ACTIVE_SET=""; unset CAMERA_TEST_CAMERA_BOX; }
 fi
-CAMERA_ACTIVE_SET="${CAMERA_ACTIVE_SET:-cam2 cam3 cam5}"
 # issue 1547 (owner 21.11.2026): CAMERA_MEASURE_EXCLUDE (space-separated camera names) takes cameras
 # with no picture out of the DEFAULT measured set for now, never out of an explicit CAMERA_ACTIVE_SET.
 # It is set in ONE place, the Full-path E2E workflow, next to its open ticket, and every source prints

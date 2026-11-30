@@ -371,28 +371,6 @@ dantesync_fleet_venue_camera_rows() {
   return "$rc"
 }
 
-# dantesync_fleet_home_unmeasured -> the space-separated HOME-venue cameras the fact files list that
-# camera-set.sh's DEFAULT measured set does not name (issue 1569). Empty in the `separate` rig layout,
-# where the two are the same cameras; in `joint` the cameras that came from the other venue: the E2E does
-# not measure them, the deploy and the version report still cover them. The default set is read with no
-# CAMERA_ACTIVE_SET / CAMERA_MEASURE_EXCLUDE from the caller, so a one-off measurement set never changes
-# the answer. A fact-file error is printed on stderr and returns 1 with nothing on stdout (a caller that
-# deploys refuses then).
-dantesync_fleet_home_unmeasured() {
-  local rows measured name out=""
-  rows="$(dantesync_fleet_venue_camera_rows "$DANTESYNC_FLEET_HOME_VENUE")" || return 1
-  # shellcheck disable=SC2016  # expanded by the clean child shell
-  measured="$(env -u CAMERA_ACTIVE_SET -u CAMERA_MEASURE_EXCLUDE bash -c \
-    '. "$1" && printf "%s" "$CAMERA_ACTIVE_SET"' _ "${BASH_SOURCE[0]%/*}/../camera-set.sh")" \
-    && [ -n "$measured" ] || { echo "dantesync-fleet: camera-set.sh gave no default measured set" >&2; return 1; }
-  while IFS='|' read -r name _; do
-    [ -n "$name" ] || continue
-    case " $measured " in *" $name "*) continue ;; esac
-    out="${out:+$out }$name"
-  done <<<"$rows"
-  printf '%s' "$out"
-}
-
 # dantesync_fleet_away_venues -> the space-separated venues OTHER than the home venue whose strih
 # fact files list cameras (sorted, each once): today `pp`. A third venue joins with its fact file.
 # A STRIH_VENUE that is not a venue name (the row builder's grammar in _dantesync_fleet_camera_rows:

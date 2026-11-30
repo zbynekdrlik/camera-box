@@ -286,12 +286,19 @@ fn every_python_camera_active_set_default_mirror_matches_camera_set_sh_1134() {
     // completion (2026-08-30, owner directive "kamery od 1-7 bezia"): cam4 (#947) and cam5
     // (DEAD_PORT) both rejoin. issue 1413 (2026-10-12): cam1/cam4/cam6/cam7 moved to Poprad --
     // the shared literal is now the SNV rig's "cam2 cam3 cam5".
+    // issue 1569: no literal any more -- camera-set.sh READS the default from strih-snv.env
+    // (_camera_set_home_cameras) and every python mirror reads the same file through ONE module,
+    // scripts/camera_active_default.py, so none can diverge. tests/python/test_rig_layout_1569.py runs
+    // all five against camera-set.sh in both rig layouts.
     let sh = read("scripts/camera-set.sh");
     assert!(
-        sh.contains("CAMERA_ACTIVE_SET=\"${CAMERA_ACTIVE_SET:-cam2 cam3 cam5}\""),
-        "camera-set.sh must default CAMERA_ACTIVE_SET to \"cam2 cam3 cam5\""
+        sh.contains("CAMERA_ACTIVE_SET=\"$(_camera_set_home_cameras)\""),
+        "issue 1569: camera-set.sh must derive its default from the home strih's fact file"
     );
-    let fallback = r#"os.environ.get("CAMERA_ACTIVE_SET", "cam2 cam3 cam5")"#;
+    assert!(
+        !sh.contains("CAMERA_ACTIVE_SET=\"${CAMERA_ACTIVE_SET:-cam"),
+        "issue 1569: no second, literal default in camera-set.sh"
+    );
     for py in [
         "scripts/set-ndi-mapping.py",
         "scripts/phase_sync_calibrate.py",
@@ -299,12 +306,14 @@ fn every_python_camera_active_set_default_mirror_matches_camera_set_sh_1134() {
         "scripts/phase_sync_reanchor.py",
         "scripts/latency_pins_snapshot.py",
     ] {
+        let text = read(py);
         assert!(
-            read(py).contains(fallback),
-            "#1134/issue 1198/#1216/#1217: {py} must mirror camera-set.sh's CAMERA_ACTIVE_SET \
-             default via the identical env-fallback os.environ.get(\"CAMERA_ACTIVE_SET\", \
-             \"cam2 cam3 cam5\") -- a diverged fallback silently re-selects a camera that is not \
-             at the SNV rig in a standalone run"
+            text.contains("camera_active_default.active_set_from_env()"),
+            "issue 1569: {py} must read the default through scripts/camera_active_default.py"
+        );
+        assert!(
+            !text.contains(r#"os.environ.get("CAMERA_ACTIVE_SET", ""#),
+            "issue 1569: {py} must carry no literal CAMERA_ACTIVE_SET fallback of its own"
         );
     }
 }

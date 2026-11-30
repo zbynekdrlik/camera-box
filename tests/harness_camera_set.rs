@@ -29,6 +29,15 @@ fn manifest_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
 }
 
+/// issue 1569: the default measured set is strih-snv's cameras (camera-set.sh reads its fact file), so every
+/// default this file pins is the `separate` layout's: each child bash reads the `separate` fact directory.
+/// The committed layout's default is pinned by `camera_active_set_default_is_the_home_strihs_cameras_1569`.
+fn bash() -> Command {
+    let mut c = Command::new("bash");
+    c.env("STRIH_BOXES_DIR", rig_layout::separate_boxes());
+    c
+}
+
 fn read(rel: &str) -> String {
     let p = manifest_dir().join(rel);
     std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("read {}: {e}", p.display()))
@@ -53,7 +62,7 @@ else
 fi
 "#;
 
-    let out = Command::new("bash")
+    let out = bash()
         .arg("-c")
         .arg(harness)
         .env("SCRIPT", &script)
@@ -126,7 +135,7 @@ set -uo pipefail
 camera_resolve "$CAM" >/dev/null 2>&1 || true
 "#;
 
-    let _ = Command::new("bash")
+    let _ = bash()
         .arg("-c")
         .arg(harness)
         .env("SCRIPT", &script)
@@ -238,40 +247,14 @@ fn camera_active_set_default_is_exactly_all_seven_cameras_1216() {
 /// STRIH_CAMERAS (which strih-snv's NDI inputs and the dantesync fleet's home camera rows read).
 /// They must never drift apart: a camera moved between venues is an edit of BOTH, in one change.
 ///
-/// issue 1569: the rig layout (scripts/rig-layout.sh) never changes what the E2E measures. In `joint`,
-/// and only there, strih-snv lists all seven cameras while the default stays the cameras it lists in
-/// `separate`. In any other state the two must be equal in the committed files.
+/// issue 1569: camera-set.sh READS that fact file, so the two cannot drift; the layout (`separate`,
+/// `joint`) decides both. Pinned here for `separate`; the committed facts below.
 #[test]
 fn camera_active_set_default_is_the_snv_venue_cameras_1413() {
-    let cams_of = |env: String| -> Vec<String> {
-        env.lines()
-            .find_map(|l| l.strip_prefix("STRIH_CAMERAS="))
-            .expect("strih-snv.env must carry STRIH_CAMERAS")
-            .split_whitespace()
-            .map(|n| format!("cam{n}"))
-            .collect()
-    };
-    let committed = cams_of(read("scripts/strih-boxes/strih-snv.env"));
-    let cams = if rig_layout::committed_layout() == "joint" {
-        assert_eq!(
-            committed.join(" "),
-            "cam1 cam2 cam3 cam4 cam5 cam6 cam7",
-            "issue 1569: in the joint layout strih-snv lists all seven cameras"
-        );
-        let separate = PathBuf::from(rig_layout::separate_boxes()).join("strih-snv.env");
-        cams_of(std::fs::read_to_string(separate).expect("read the separate strih-snv.env"))
-    } else {
-        committed
-    };
     assert_eq!(
         active_excluding(None, ""),
-        cams.join(" "),
-        "issue 1413: the default CAMERA_ACTIVE_SET must equal the SNV venue's STRIH_CAMERAS"
-    );
-    assert_eq!(
-        cams.join(" "),
         "cam2 cam3 cam5",
-        "issue 1413: SNV keeps cam2/cam3/cam5"
+        "issue 1413: SNV keeps cam2/cam3/cam5 in the separate layout"
     );
     for gone in ["cam1", "cam4", "cam6", "cam7"] {
         let (ok, _, _) = resolve(gone);
@@ -283,6 +266,40 @@ fn camera_active_set_default_is_the_snv_venue_cameras_1413() {
             !is_active(gone, None),
             "issue 1413: {gone} is in Poprad -- never in the SNV default set"
         );
+    }
+}
+
+#[test]
+fn camera_active_set_default_is_the_home_strihs_cameras_1569() {
+    let cams: Vec<String> = read("scripts/strih-boxes/strih-snv.env")
+        .lines()
+        .find_map(|l| l.strip_prefix("STRIH_CAMERAS="))
+        .expect("strih-snv.env must carry STRIH_CAMERAS")
+        .split_whitespace()
+        .map(|n| format!("cam{n}"))
+        .collect();
+    let out = Command::new("bash")
+        .arg("-c")
+        .arg(r#"set -euo pipefail; . "$1"; printf '%s' "$CAMERA_ACTIVE_SET""#)
+        .arg("harness")
+        .arg(manifest_dir().join("scripts/camera-set.sh"))
+        .env_remove("CAMERA_ACTIVE_SET")
+        .env_remove("STRIH_BOXES_DIR")
+        .env_remove("CAMERA_MEASURE_EXCLUDE")
+        .output()
+        .expect("run bash");
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout),
+        cams.join(" "),
+        "issue 1569: the default CAMERA_ACTIVE_SET is the committed strih-snv STRIH_CAMERAS"
+    );
+    if rig_layout::committed_layout() == "joint" {
+        assert_eq!(cams.join(" "), "cam1 cam2 cam3 cam4 cam5 cam6 cam7");
     }
 }
 
@@ -349,7 +366,7 @@ set -uo pipefail
 . "$SCRIPT"
 camera_active_secondary_set
 "#;
-    let mut cmd = Command::new("bash");
+    let mut cmd = bash();
     cmd.arg("-c").arg(harness).env("SCRIPT", &script);
     if let Some(v) = active_set_override {
         cmd.env("CAMERA_ACTIVE_SET", v);
@@ -414,7 +431,7 @@ set -uo pipefail
 . "$SCRIPT"
 camera_is_active "$NAME" && echo YES || echo NO
 "#;
-    let mut cmd = Command::new("bash");
+    let mut cmd = bash();
     cmd.arg("-c")
         .arg(harness)
         .env("SCRIPT", &script)
@@ -477,7 +494,7 @@ if camera_resolve "$CAM" 2>/dev/null; then
   printf 'FPS\t%s\n' "$CAMERA_GENLOCK_FPS"
 fi
 "#;
-    let out = Command::new("bash")
+    let out = bash()
         .arg("-c")
         .arg(harness)
         .env("SCRIPT", &script)
@@ -526,7 +543,7 @@ else
   printf 'REJECT\n'
 fi
 "#;
-    let out = Command::new("bash")
+    let out = bash()
         .arg("-c")
         .arg(harness)
         .env("SCRIPT", &script)
@@ -597,7 +614,7 @@ set -uo pipefail
 . "$SCRIPT"
 camera_active_excluding "$EXCLUDED"
 "#;
-    let mut cmd = Command::new("bash");
+    let mut cmd = bash();
     cmd.arg("-c")
         .arg(harness)
         .env("SCRIPT", &script)
@@ -676,7 +693,7 @@ set -uo pipefail
 . "$SCRIPT"
 camera_active_ndi_sources_excluding_csv "$EXCLUDED"
 "#;
-    let mut cmd = Command::new("bash");
+    let mut cmd = bash();
     cmd.arg("-c")
         .arg(harness)
         .env("SCRIPT", &script)
@@ -778,7 +795,7 @@ printf 'ALIGN\t%s\n' "$CAMERA_ALIGN_SET"
 printf 'SECONDARY\t%s\n' "$(camera_active_secondary_set)"
 printf 'SOURCE\t%s\n' "$(camera_source_box)"
 "#;
-    let out = Command::new("bash")
+    let out = bash()
         .arg("-c")
         .arg(harness)
         .env("SCRIPT", &script)

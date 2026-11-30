@@ -11,6 +11,9 @@ use std::fs;
 use std::path::PathBuf;
 use std::process::Command;
 
+#[path = "support/rig_layout.rs"]
+mod rig_layout;
+
 fn manifest_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
 }
@@ -94,9 +97,11 @@ print("OK")
 "#,
         p = manifest_dir().display()
     );
+    // issue 1569: the default set is strih-snv's cameras; every default here is the `separate` layout's.
     let out = Command::new("python3")
         .arg("-c")
         .arg(&script)
+        .env("STRIH_BOXES_DIR", rig_layout::separate_boxes())
         .output()
         .expect("run python");
     (
@@ -190,18 +195,17 @@ assert ("NDI cam4", "CAM4 (usb)") not in want_shrunk, want_shrunk
 
 #[test]
 fn default_active_set_env_var_matches_camera_set_sh_exactly() {
-    // #827: set-ndi-mapping.py is invoked as a standalone subprocess (not sourced) -- its
-    // DEFAULT_ACTIVE_SET fallback must read the SAME env var name camera-set.sh exports
-    // (CAMERA_ACTIVE_SET) and the SAME literal default, so the two can never silently disagree.
+    // #827: set-ndi-mapping.py is invoked as a standalone subprocess (not sourced) -- it reads the SAME env
+    // var camera-set.sh exports (CAMERA_ACTIVE_SET) and, unset, the SAME default: issue 1569, both read the
+    // home strih's fact file (camera_active_default.py / _camera_set_home_cameras), so they cannot disagree.
     let py = read("scripts/set-ndi-mapping.py");
     let sh = read("scripts/camera-set.sh");
     assert!(
-        py.contains(r#"os.environ.get("CAMERA_ACTIVE_SET", "cam2 cam3 cam5")"#),
-        "issue 1413: set-ndi-mapping.py must read $CAMERA_ACTIVE_SET with the identical literal \
-         fallback camera-set.sh itself defaults to (the SNV rig's cam2/cam3/cam5)"
+        py.contains("camera_active_default.active_set_from_env()"),
+        "issue 1569: set-ndi-mapping.py must read $CAMERA_ACTIVE_SET, else the home strih's cameras"
     );
     assert!(
-        sh.contains(r#"CAMERA_ACTIVE_SET="${CAMERA_ACTIVE_SET:-cam2 cam3 cam5}""#),
-        "issue 1413: camera-set.sh must default CAMERA_ACTIVE_SET to the identical literal"
+        sh.contains(r#"CAMERA_ACTIVE_SET="$(_camera_set_home_cameras)""#),
+        "issue 1569: camera-set.sh must derive the same default from the home strih's fact file"
     );
 }

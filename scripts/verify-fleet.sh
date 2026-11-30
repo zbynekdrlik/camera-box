@@ -39,7 +39,6 @@
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-USER_CAMERA_SETS="${CAMERA_SET:-}${CAMERA_ACTIVE_SET:-}"   # issue 1569: the caller's own set, before camera-set.sh's default
 # shellcheck source=scripts/camera-set.sh
 . "$HERE/camera-set.sh"   # camera_resolve() -- NAME -> IP (#24/#451)
 
@@ -145,15 +144,6 @@ if [ -n "$VENUE" ]; then
     exit 2
   fi
   SET="${VENUE_NAMES[*]}"
-elif [ -z "$USER_CAMERA_SETS" ]; then
-  # issue 1569: the home rig's cameras outside the measured set too (the joint layout; none in `separate`)
-  # shellcheck source=scripts/lib/dantesync-fleet.sh
-  . "$HERE/lib/dantesync-fleet.sh"
-  home_extra="$(dantesync_fleet_home_unmeasured)" || {
-    err "the strih fact files do not resolve cleanly (the line above names it) -- nothing was verified"
-    exit 2
-  }
-  SET="${SET}${home_extra:+ $home_extra}"
 fi
 
 log "Verifying fleet: $SET${VENUE:+ (venue $VENUE)}"

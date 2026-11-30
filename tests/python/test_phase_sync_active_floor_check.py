@@ -37,6 +37,7 @@ class FakeWS:
 # ---------------------------------------------------------------------------
 
 class TestActiveCameraNames:
+    @pytest.mark.separate_layout  # issue 1569: the default set is strih-snv's cameras
     def test_default_is_cam1_cam2_cam3(self, monkeypatch):
         # issue 1198 (2026-08-27, owner ruling): cam1 + cam2 RESTORED -- both cards confirmed
         # healthy on a live journal check, owner refused the physical swap. issue 1216

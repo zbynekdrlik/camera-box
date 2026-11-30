@@ -1,6 +1,7 @@
 ---
 paths:
   - "scripts/camera-set.sh"
+  - "scripts/camera_active_default.py"
   - "scripts/recording-e2e.sh"
   - "scripts/rig-mode.sh"
   - "scripts/set-ndi-mapping.py"
@@ -20,8 +21,8 @@ venue's `STRIH_CAMERAS` (strih-snv.env `2 3 5`) as cam names, pinned EQUAL by
 cam5, the SNV box whose USB-C carries the test camera (`CAMERA_TEST_CAMERA_BOX`, set only for the
 default set, 14.10.2026 -- the release E2E aborted at the issue-1371 step with the camera on cam5
 and the derived source on cam3; an explicit set keeps the first-routable derivation); `CAMERA_ALIGN_SET` is cam3 + every strih-routable active camera (`camera_align_default`,
-SNV `cam3 cam5`, the unconditional cam4 is gone); the five python mirrors + the
-`rig-dev-handover-check.sh` fallback carry `cam2 cam3 cam5`. The PP cameras keep every fact and are
+SNV `cam3 cam5`, the unconditional cam4 is gone); the five python mirrors read the same fact file (issue 1569,
+below). The PP cameras keep every fact and are
 maintained through the dantesync fleet's PP `reach` rows (`.claude/rules/dantesync-fleet.md`), never
 through this SNV measurement set: dantesync, and the camera-box binary through
 `deploy-fleet.sh --venue <name>` + the ci.yml away-venue step + the version gate's report-only
@@ -31,9 +32,10 @@ opened elsewhere cut at the switch schedule's start, where the frames before the
 every window, and the strih burn counter jump of that cut was charged as one real drop in every
 run (`tests/python/test_sweep_starts_at_source_1413.py`). Everything below is the history before it.
 
-**Rig layouts (issue 1569, rig-layout.md):** the pin above has one exception. In the `joint` layout strih-snv lists all
-seven cameras and the default stays `cam2 cam3 cam5`. A tool for every camera ON the home rig (deploy, verify,
-version report) adds `dantesync_fleet_home_unmeasured` to this set.
+**Rig layouts (issue 1569, rig-layout.md):** the default is READ from strih-snv.env (`_camera_set_home_cameras`;
+the five python mirrors through `scripts/camera_active_default.py`), so there is no literal to keep in step any
+more: `separate` = `cam2 cam3 cam5`, `joint` = `cam1 ... cam7`. A test that pins the `separate` default carries
+`@pytest.mark.separate_layout`, or in Rust passes `rig_layout::separate_boxes()` as `STRIH_BOXES_DIR`.
 
 `CAMERA_ACTIVE_SET` (`scripts/camera-set.sh`, #827) is the ONE declared list of cameras physically
 installed and MEASURED TODAY (default `cam1 cam2 cam3 cam4 cam5 cam6 cam7` — the FULL seven-camera

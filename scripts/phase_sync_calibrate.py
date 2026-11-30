@@ -59,6 +59,7 @@ from pathlib import Path
 # Reuse the proven obs-websocket v5 connection + RPC helpers (obs_burn_filter.py convention,
 # same as av_sync_calibrate.py).
 from obs_phase2 import _conn, _rpc  # noqa: E402
+import camera_active_default  # noqa: E402  issue 1569: the default measured set, from the home strih facts
 # issue 1317 part 4: the ONE fleet list (scripts/lib/obs-fleet.sh) decides the push destination.
 import obs_fleet_table  # noqa: E402
 
@@ -250,7 +251,7 @@ def compute_phase_sync_offsets(measured: dict, gate_bin: "str | None" = None) ->
 
 def active_ndi_sources() -> set:
     """#893 -- the 'NDI camN' strih source names for every camera currently in
-    CAMERA_ACTIVE_SET (env var, default "cam2 cam3 cam5" -- issue 1413 (2026-10-12): the SNV rig shrank to cam2/cam3/cam5, cam1/cam4/cam6/cam7 moved to Poprad; the history before it: issue 1198
+    CAMERA_ACTIVE_SET (env var, default = the home strih's cameras, camera_active_default.py, issue 1569; under `separate` "cam2 cam3 cam5" -- issue 1413 (2026-10-12): the SNV rig shrank to cam2/cam3/cam5, cam1/cam4/cam6/cam7 moved to Poprad; the history before it: issue 1198
     (2026-08-27): cam1 + cam2 RESTORED, both healthy on a live journal check, owner refused the
     physical card swap; issue 1216 (2026-08-28): cam5/cam6/cam7 also restored, bigger splitter
     fitted; issue 1217 (same day): cam5 OUT again -- a DEAD_PORT leg on the new splitter (flat
@@ -269,7 +270,7 @@ def active_ndi_sources() -> set:
     retired camera could otherwise corrupt the whole formula's notion of "slowest", and
     --apply could write a pin to a camera that isn't even installed.
     """
-    raw = os.environ.get("CAMERA_ACTIVE_SET", "cam2 cam3 cam5")
+    raw = camera_active_default.active_set_from_env()
     return {f"NDI {tok.strip()}" for tok in raw.replace(",", " ").split() if tok.strip()}
 
 

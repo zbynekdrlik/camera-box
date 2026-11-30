@@ -100,6 +100,7 @@ def test_the_only_fact_that_differs_between_the_venues_devices_is_the_name():
         assert snv == pp == ["4440:8800:4455"], role
 
 
+@pytest.mark.separate_layout  # issue 1569: the default set is strih-snv's cameras
 @pytest.mark.parametrize("box", ["strih-snv", "stream-snv"])
 def test_the_snv_output_is_byte_identical_to_origin_dev(tmp_path, box):
     r = subprocess.run(["bash", str(FIX / "render.sh"), str(REPO), box, str(tmp_path)], capture_output=True,

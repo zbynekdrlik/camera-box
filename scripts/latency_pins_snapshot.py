@@ -47,6 +47,7 @@ if _HERE not in sys.path:
     sys.path.insert(0, _HERE)
 
 from obs_phase2 import _conn, _rpc  # noqa: E402
+import camera_active_default  # noqa: E402  issue 1569: the default measured set, from the home strih facts
 from phase_sync_calibrate import compute_phase_sync_offsets  # noqa: E402
 
 GENLOCK_SRC_LATENCY_KEY = "genlock_latency_ms_src"
@@ -54,7 +55,7 @@ GENLOCK_SRC_LATENCY_KEY = "genlock_latency_ms_src"
 
 def active_camera_numbers() -> tuple:
     """#893 -- the camera numbers to sweep, derived from CAMERA_ACTIVE_SET (env var, default
-    "cam2 cam3 cam5" -- issue 1413 (2026-10-12): the SNV rig shrank to cam2/cam3/cam5, cam1/cam4/cam6/cam7
+    the home strih's cameras (camera_active_default.py, issue 1569; under `separate` "cam2 cam3 cam5") -- issue 1413 (2026-10-12): the SNV rig shrank to cam2/cam3/cam5, cam1/cam4/cam6/cam7
     moved to Poprad; the history before it: issue 1198 (2026-08-27): cam1 + cam2 RESTORED, both
     healthy on a live journal check, owner refused the physical card swap; issue 1216
     (2026-08-28): cam5/cam6/cam7 also restored, bigger splitter fitted; issue 1217 (same day):
@@ -71,7 +72,7 @@ def active_camera_numbers() -> tuple:
     upward). Read FRESH on every call (never cached at import time) so a caller/test can
     override the env var per-invocation.
     """
-    raw = os.environ.get("CAMERA_ACTIVE_SET", "cam2 cam3 cam5")
+    raw = camera_active_default.active_set_from_env()
     out = []
     for tok in raw.replace(",", " ").split():
         tok = tok.strip()
