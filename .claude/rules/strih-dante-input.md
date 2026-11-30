@@ -304,7 +304,10 @@ prints the plan and changes nothing. Tell dcontroller before any OBS restart aft
   `/etc/dstack/devices/<old>.device` -> `<new>.device` and its record `/usr/local/share/dtray/devices` (refused
   when they are not ours or not exactly that shape).
 - One run at a time: a lock in the journal dir for the whole run, the plan included (the system part also
-  takes the home part's). Everything above is checked again right before the write.
+  takes the home part's); a plan creates nothing on the box. Everything above is checked again right before the
+  write. A signal is only recorded and stops the run at its next step boundary, never inside a step or a
+  restore (a dropped ssh session's EIO never stops a restore). Backups, the journal and its two parent dirs are
+  fsynced before the first write; a killed run's own temp files are removed by the next apply or the way back.
 - Each file: backed up into a journal dir (`~/.camera-box/dante-device-rename/`, `/var/lib/camera-box/dante-device-rename/`),
   replaced atomically with its owner and mode, read back; a failed step restores this run's files (rc 1; a
   failed restore rc 3, loud, the backups kept); a SIGINT / SIGTERM / SIGHUP during the writes restores too (rc 1);
