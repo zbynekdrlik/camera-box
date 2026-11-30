@@ -593,12 +593,48 @@ def test_the_camera_twin_of_an_input_of_another_kind_keeps_receiving_1553():
     assert [lv for lv, _ in _one_input_rows(obs.rpc, _cam2_spec())] == ["FAIL"]
 
 
-def test_an_enabled_camera_twin_is_still_stopped_1553():
-    # the scene check is the program's alone: a camera is received once, whatever the scenes hold
+def _camera_shown(in_group):
     obs = _two_receives()
-    obs.scenes["Cam 2"] = [("JXS cam2 src", True), ("NDI cam2", True)]
+    if in_group:
+        obs.scenes["Cam 2"] = [("JXS cam2 src", False), ("Group 1", True)]
+        obs.groups["Group 1"] = [("NDI cam2", True)]
+    else:
+        obs.scenes["Cam 2"] = [("JXS cam2 src", False), ("NDI cam2", True)]
+    return obs
+
+
+@pytest.mark.parametrize("in_group", [False, True])
+def test_a_camera_twin_a_scene_shows_keeps_receiving_and_fails_verify_1553(in_group):
+    # owner 30.11.2026 ("A"): the operator's emergency NDI camera survives an OBS start; verify keeps it visible
+    obs = _camera_shown(in_group)
+    lines, ok = oji.bootstrap(obs.rpc, _cam2_spec())
+    assert not ok and any("NDI cam2" in ln and "Cam 2" in ln and "REFUSED" in ln for ln in lines)
+    assert obs.inputs["NDI cam2"][1] == {"ndi_source_name": "CAM2 (usb)"}
+    rows = _one_input_rows(obs.rpc, _cam2_spec())
+    assert [lv for lv, _ in rows] == ["FAIL"] and "Cam 2" in rows[0][1] and "CAM2 (usb)" in rows[0][1]
+
+
+def test_a_camera_twin_only_a_disabled_item_holds_is_stopped_1553():
+    obs = _camera_shown(False)
+    obs.scenes["Cam 2"] = [("JXS cam2 src", True), ("NDI cam2", False)]
     assert oji.bootstrap(obs.rpc, _cam2_spec())[1] and obs.inputs["NDI cam2"][1]["ndi_source_name"] == ""
     assert [lv for lv, _ in _one_input_rows(obs.rpc, _cam2_spec())] == ["PASS"]
+
+
+def test_a_shown_camera_twin_without_a_sender_is_fine_1553():
+    obs = _camera_shown(False)  # nothing is received and nothing would be lost: no false FAIL
+    obs.inputs["NDI cam2"][1]["ndi_source_name"] = ""
+    _, ok = oji.bootstrap(obs.rpc, _cam2_spec())
+    assert ok and not [w for w in obs.writes() if w[1].get("inputName") == "NDI cam2"]
+    assert [lv for lv, _ in _one_input_rows(obs.rpc, _cam2_spec())] == ["PASS"]
+
+
+@pytest.mark.parametrize("req,name", [("GetSceneList", None), ("GetSceneItemList", "Cam 2")])
+def test_unreadable_scenes_never_stop_a_receiving_camera_twin_1553(req, name):
+    obs = _two_receives()
+    rpc = _without(obs, req, name)
+    assert not oji.stop_ndi_twins(rpc, _cam2_spec())[1] and not obs.writes()
+    assert [lv for lv, _ in _one_input_rows(rpc, _cam2_spec())] == ["FAIL"]
 
 
 @pytest.mark.parametrize("old", ["NDI\u00ae 2ME PGM", "NDIAr 2ME PGM"])
