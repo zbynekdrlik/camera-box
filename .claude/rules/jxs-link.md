@@ -556,8 +556,8 @@ rig-mode TEST and the soak measure the JPEG XS path" below); `AV_SOAK_STRIH_INPU
 
 ## Slice 3: the strih program -> stream over JPEG XS (design 6504997031)
 
-The strih PROGRAM goes to stream-snv at JPEG XS quality BESIDE `NDI 2ME PGM` (owner decision 5:
-NDI stays). One sender, one receiver: the cambox sender and the slice-2 source, nothing new on the
+The strih PROGRAM goes to stream-snv at JPEG XS quality; it was first sent BESIDE `NDI 2ME PGM` (owner decision 5:
+NDI stays), superseded by the owner decision of 31.10.2026 ("One camera, one receive" below). One sender, one receiver: the cambox sender and the slice-2 source, nothing new on the
 wire.
 
 ### The codec takes 4:2:0 and 4:4:4 (shared code, not a copy)
@@ -1810,6 +1810,14 @@ receiver. `obs_jxs_inputs.py --bootstrap` (every OBS start) clears `NDI cam<N>`'
 `--verify` FAILs a twin that still receives (`(jxs-one-input)`, verify item 49); `set-ndi-mapping.py` drops those
 cameras from its default map by the box facts, so no mapping, heal or rig-mode run re-arms them. Measured: the three
 idle receivers cost 4.3 ms of the 33 ms render budget (26.7 -> 22.4 ms, 1.11.2026).
+
+**The stream program too (owner 31.10.2026, issue 1387 comment 6543644987; issue 1553).** With `JXS PGM src` declared,
+the seeder clears the sender of `NDI 2ME PGM` AND sets `ndi_audio: false`, in one write; the input stays as the backup.
+- The audio key matters: it defaults to true, and the genlock LOCK check pairs the audio of every audio-enabled input.
+  By the code, an input that never gets audio has a hold of 0 against its own latency, so it would read DEGRADED.
+- Never use `obs_phase2.py idle-receiver` for this: it also turns `genlock_fifo` off, which `strih_scenes.py` FAILs.
+  On stream-pp (30.11.2026), turning the FIFO back on with no sender was followed by `DEGRADED / audio_pairing`
+  until the sender was restored.
 
 ## The StopRecord frame (owner 2.11.2026)
 
