@@ -10,19 +10,24 @@ never write it by hand. Two parts, one box each time, the home part first and ba
   --part system  as root (sudo): the seed manifest's `program_audio_dante` label and dtray's device marker +
                  record. Only after the home part (the TOML must already carry the new name).
 
-Before any change (and again right before the write): the hostname, no `obs` process, the OBS user unit
-neither active nor activating (unreadable = running), the installed obs release one of ALLOWED_OBS_TAGS,
-every file exactly the expected shape with the old name, and no other place holding it. Each changed file is
-backed up, replaced atomically with its owner and mode, read back; a failed step restores this run's own
-files. It never starts or stops anything, never runs setup-strih, never touches the network, DHCP, the
+Before any change, and all of it again right before the write: the hostname, no `obs` process, the OBS user
+unit neither active nor activating (unreadable = running), the installed obs release one of ALLOWED_OBS_TAGS,
+the HOME OBS gets (home part), every file exactly the expected shape with the old name, and no other place
+holding it. One run at a time (a lock held for the whole run, the plan included). Each changed file is backed
+up, replaced atomically with its owner and mode, read back; a failed step or a SIGINT / SIGTERM / SIGHUP
+restores this run's own files. After a crash (SIGKILL, power) `--back` restores what changed and accepts what
+did not. Exit codes: 0 done, 1 failed or interrupted and restored, 2 refused (nothing changed), 3 a restore
+failed (the backups kept), 4 bad arguments or an unexpected error. It never starts or stops anything, never runs setup-strih, never touches the network, DHCP, the
 intercom, dsync or dlink's state file. Seam: DANTE_RENAME_ROOT (tests) prefixes every absolute path.
 """
 import argparse
+import fcntl
 import hashlib
 import json
 import os
 import pwd
 import re
+import signal
 import subprocess
 import sys
 import time
@@ -56,6 +61,17 @@ NAME_RE = re.compile(r"^[a-z][a-z0-9-]{0,62}$")
 
 class Refuse(Exception):
     """A precondition failed: nothing (more) is changed."""
+
+
+class Interrupted(BaseException):
+    """A SIGINT / SIGTERM / SIGHUP while files change: this run's files are restored."""
+
+
+STOP_SIGNALS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
+
+
+def _interrupt(signum, _frame):
+    raise Interrupted(signal.Signals(signum).name)
 
 
 def say(msg):
@@ -352,7 +368,7 @@ def read_back(path, data, st):
 
 def apply(changes, jdir, extra):
     os.makedirs(jdir, mode=0o700)
-    journal, done = {"files": [], "extra": extra}, []
+    journal, done = {"files": [], "extra": extra, "pid": os.getpid(), "applied": False}, []
     for kind, path, before, after in changes:
         st = os.lstat(path)
         bak = os.path.join(jdir, f"{len(journal['files'])}.bak")
@@ -363,6 +379,7 @@ def apply(changes, jdir, extra):
                                  "after": sha(before if kind == "rename" else after),
                                  "mode": st.st_mode, "uid": st.st_uid, "gid": st.st_gid})
     write_journal(jdir, journal)
+    old = {s: signal.signal(s, _interrupt) for s in STOP_SIGNALS}
     try:
         for kind, path, before, after in changes:
             st = os.lstat(path)
@@ -375,16 +392,29 @@ def apply(changes, jdir, extra):
                 write_atomic(path, after, st)
                 read_back(path, after, st)
             say(f"DONE {path}{' -> ' + after if kind == 'rename' else ''}")
-    except OSError as e:
-        say(f"FAIL {e} -- restoring this run's files")
+        journal["applied"] = True
+        write_journal(jdir, journal)
+    except BaseException as e:
+        for sg in STOP_SIGNALS:
+            signal.signal(sg, signal.SIG_IGN)   # a second signal never stops the restore
+        if isinstance(e, Interrupted):
+            say(f"INTERRUPTED ({e}) -- restoring this run's files")
+        elif isinstance(e, OSError):
+            say(f"FAIL {e} -- restoring this run's files")
+        else:
+            say(f"ERROR: unexpected {type(e).__name__}: {e} -- restoring this run's files")
         failed = restore(done)
         if failed:
             say(f"RESTORE FAILED for {failed}: the backups are in {jdir}")
             return 3
-        say(f"RESTORED: every file is as it was (journal {jdir})")
-        return 1
-    journal["applied"] = True
-    write_journal(jdir, journal)
+        os.rename(jdir, jdir + ".restored")
+        say(f"RESTORED: every file is as it was (journal {jdir}.restored)")
+        if isinstance(e, (Interrupted, OSError)):
+            return 1
+        raise
+    finally:
+        for sg, h in old.items():
+            signal.signal(sg, h)
     say(f"APPLIED (journal + backups: {jdir})")
     return 0
 
@@ -415,8 +445,22 @@ def write_journal(jdir, journal):
     os.replace(tmp, os.path.join(jdir, "journal.json"))
 
 
+def entry_now(e):
+    """`changed` (the file is what the run wrote), `unchanged` (still as before it) or None (anything else)."""
+    if e["kind"] == "rename":
+        at_to, at_path = os.path.lexists(e["to"]), os.path.lexists(e["path"])
+        if at_to and not at_path and sha(read_bytes(e["to"], "the changed file")) == e["after"]:
+            return "changed"
+        if at_path and not at_to and sha(read_bytes(e["path"], "the file")) == e["before"]:
+            return "unchanged"
+        return None
+    now = sha(read_bytes(e["path"], "the changed file"))
+    return "changed" if now == e["after"] else "unchanged" if now == e["before"] else None
+
+
 def go_back(jbase, a):
-    runs = sorted(d for d in (os.listdir(jbase) if os.path.isdir(jbase) else []) if d.startswith(a.new + "-"))
+    runs = sorted(d for d in (os.listdir(jbase) if os.path.isdir(jbase) else [])
+                  if d.startswith(a.new + "-") and not d.endswith(".restored"))
     if not runs:
         raise Refuse(f"no journal of an applied rename to {a.new} in {jbase}")
     jdir = os.path.join(jbase, runs[-1])
@@ -425,18 +469,23 @@ def go_back(jbase, a):
             j = json.load(f)
     except (OSError, ValueError) as e:
         raise Refuse(f"the journal in {jdir} is unreadable ({e})") from None
-    if not j.get("applied"):
-        raise Refuse(f"the journal in {jdir} is of a run that did not complete (it restored itself)")
+    complete = bool(j.get("applied"))
     plan = []
     for e in j["files"]:
-        cur = e["to"] if e["kind"] == "rename" else e["path"]
-        data = read_bytes(cur, "the changed file")
+        now = entry_now(e)
         bak = read_bytes(e["backup"], "the backup")
-        if sha(data) != e["after"] or sha(bak) != e["before"]:
-            raise Refuse(f"{cur} (or its backup) changed since the rename: nothing is restored")
-        if e["kind"] == "rename" and os.path.lexists(e["path"]):
-            raise Refuse(f"{e['path']} exists again: nothing is restored")
-        plan.append((e, bak))
+        if sha(bak) != e["before"]:
+            raise Refuse(f"the backup {e['backup']} changed: nothing is restored")
+        if now is None or (complete and now != "changed"):
+            raise Refuse(f"{e['path']} changed since the rename (neither what it wrote nor what was before): "
+                         "nothing is restored")
+        if now == "changed":
+            plan.append((e, bak))
+        else:
+            say(f"OK   {e['path']}: never changed by that run")
+    if not complete:
+        say(f"the run in {jdir} did not complete (killed?): {len(plan)} of {len(j['files'])} file(s) changed, "
+            "the rest never were")
     state = j["extra"].get("state")
     if state:
         if state_fingerprint(state[0]) != tuple(state[1]):
@@ -444,6 +493,8 @@ def go_back(jbase, a):
                          "under the new name): ask dstack before going back")
     for e, bak in plan:
         say(f"PLAN restore {e['path']}" + (f" (from {e['to']})" if e["kind"] == "rename" else ""))
+    if not plan:
+        say("PLAN nothing to restore")
     if not a.apply_back:
         say("PLAN only: run again with --back --apply to restore")
         return 0
@@ -453,6 +504,11 @@ def go_back(jbase, a):
     if failed:
         say(f"RESTORE FAILED for {failed}: the backups stay in {jdir}")
         return 3
+    for e in j["files"]:   # a killed run's own temp files (its pid in their names)
+        tmp = os.path.join(os.path.dirname(e["path"]), f".{os.path.basename(e['path'])}.rename-{j.get('pid')}")
+        if os.path.lexists(tmp):
+            os.unlink(tmp)
+            say(f"     removed the killed run's temp file {tmp}")
     os.rename(jdir, jdir + ".restored")
     say("RESTORED")
     return 0
@@ -469,8 +525,28 @@ def state_fingerprint(path):
 
 # --- main -----------------------------------------------------------------------------------------------------
 
+class _Args(argparse.ArgumentParser):
+    def error(self, message):
+        self.print_usage(sys.stderr)
+        self.exit(4, f"{self.prog}: error: {message}\n")
+
+
+def lock(path, write=True):
+    """An exclusive lock on PATH for the rest of the process (fd kept open); Refuse while another run holds it."""
+    try:
+        fd = os.open(path, (os.O_RDWR | os.O_CREAT) if write else os.O_RDONLY, 0o600)
+    except FileNotFoundError:
+        return None
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        os.close(fd)
+        raise Refuse(f"another rename runs on this box (it holds {path})") from None
+    return fd
+
+
 def parse(argv):
-    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap = _Args(description=__doc__.split("\n")[0])
     ap.add_argument("--part", choices=("home", "system"), required=True)
     ap.add_argument("--host", required=True, help="the box (its hostname)")
     ap.add_argument("--old", required=True)
@@ -492,6 +568,7 @@ def parse(argv):
 
 def main(argv=None):
     a = parse(argv)
+    locks = []
     try:
         pw = pwd.getpwuid(os.geteuid())
         if a.part == "home":
@@ -501,6 +578,12 @@ def main(argv=None):
         else:
             home = root_path(pwd.getpwnam(a.obs_user).pw_dir)
         as_root = a.part == "system"
+        home_jbase = os.path.join(home, HOME_JOURNALS)
+        jbase = home_jbase if a.part == "home" else root_path(SYSTEM_JOURNALS)
+        os.makedirs(jbase, mode=0o700, exist_ok=True)
+        locks.append(lock(os.path.join(jbase, ".lock")))
+        if a.part == "system":   # the home part's lock too, when it ever ran (read only: it is the user's file)
+            locks.append(lock(os.path.join(home_jbase, ".lock"), write=False))
         say(f"issue 1570: rename the Dante device {a.old} -> {a.new} on {a.host}, {a.part} part"
             f"{' (the way back)' if a.back else ''} -- {'CHANGES' if a.apply else 'plan only, nothing changes'}")
         check_host(a.host)
@@ -508,9 +591,6 @@ def main(argv=None):
         check_obs_release()
         if a.part == "home":
             check_home(pw.pw_dir, a.unit)
-            jbase = os.path.join(home, HOME_JOURNALS)
-        else:
-            jbase = root_path(SYSTEM_JOURNALS)
         if a.back:
             if a.part == "home" and os.path.lexists(os.path.join(root_path(DTRAY_DEVICES_DIR), a.new + ".device")):
                 raise Refuse("the system part is still applied (dtray's marker of the new name): go back there first")
@@ -522,9 +602,12 @@ def main(argv=None):
         if not changes:
             say("nothing to change")
             return 0
-        # again right before the write: the box, OBS, every file and dlink's state as first read
+        # all of it again right before the write: the box, OBS, the release, HOME, every file and dlink's state
         check_host(a.host)
         check_obs_stopped(a.obs_user, a.unit, as_root)
+        check_obs_release()
+        if a.part == "home":
+            check_home(pw.pw_dir, a.unit)
         again, extra2 = (home_plan if a.part == "home" else system_plan)(a, home)
         if again != changes or extra2 != extra:
             raise Refuse("a file or dlink's saved state changed between the two reads: nothing is changed")
@@ -532,6 +615,13 @@ def main(argv=None):
     except Refuse as e:
         say(f"REFUSED: {e}")
         return 2
+    except Exception as e:   # noqa: BLE001 -- a bug or an unreadable place: its own exit code, never "refused"
+        say(f"ERROR: unexpected {type(e).__name__}: {e}")
+        return 4
+    finally:
+        for fd in locks:   # held for the whole run, released only here
+            if fd is not None:
+                os.close(fd)
 
 
 if __name__ == "__main__":
