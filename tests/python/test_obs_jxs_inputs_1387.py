@@ -377,9 +377,14 @@ def test_verify_fails_a_camera_received_both_ways():
 
 # Issue 1553: the stream box's program. The owner (31.10.2026, issue 1387): with PRO on `JXS PGM src` the
 # `NDI 2ME PGM` receiver is off and the input stays, disabled, as the backup.
-def _program_received_twice(name="STRIH-PP (2ME PGM)", **over):
+# Its NDI audio goes off in the same write (the certified table: every stream NDI input is silent; the plugin
+# default is ON): the genlock LOCK check pairs the audio of every audio-enabled input.
+def _program_received_twice(name="STRIH-PP (2ME PGM)", audio=None, **over):
+    ndi = {"ndi_source_name": name, "genlock_latency_ms_src": 1019}
+    if audio is not None:
+        ndi["ndi_audio"] = audio
     inputs = {"JXS PGM src": (oji.INPUT_KIND, dict(PGM["settings"])),
-              "NDI 2ME PGM": ("ndi_source", {"ndi_source_name": name, "genlock_latency_ms_src": 1019}),
+              "NDI 2ME PGM": ("ndi_source", ndi),
               "NDI 2ME PGM (mv)": ("ndi_source", {"ndi_source_name": "STRIH-PP (2ME PGM)"})}
     return FakeObs(inputs=inputs, scenes={"PRO": [("JXS PGM src", True), ("NDI 2ME PGM", False)]}, **over)
 
@@ -388,7 +393,11 @@ def test_the_bootstrap_stops_the_ndi_receive_of_the_jpeg_xs_program_and_keeps_th
     obs = _program_received_twice()
     lines, ok = oji.bootstrap(obs.rpc, oji.parse_manifest(_manifest(PGM)))
     assert ok and any("NDI 2ME PGM" in ln and "JXS PGM src" in ln for ln in lines)
-    assert obs.inputs["NDI 2ME PGM"] == ("ndi_source", {"ndi_source_name": "", "genlock_latency_ms_src": 1019})
+    assert obs.inputs["NDI 2ME PGM"] == ("ndi_source", {"ndi_source_name": "", "genlock_latency_ms_src": 1019,
+                                                         "ndi_audio": False})
+    writes = [w[1] for w in obs.writes() if w[1].get("inputName") == "NDI 2ME PGM"]
+    assert writes == [{"inputName": "NDI 2ME PGM", "overlay": True,
+                       "inputSettings": {"ndi_source_name": "", "ndi_audio": False}}]  # ONE write, two keys
     assert obs.inputs["NDI 2ME PGM (mv)"][1]["ndi_source_name"] == "STRIH-PP (2ME PGM)"
     assert obs.scenes["PRO"] == [("JXS PGM src", True), ("NDI 2ME PGM", False)]
 
@@ -405,7 +414,7 @@ def test_verify_fails_a_program_received_both_ways_1553():
     specs = oji.parse_manifest(_manifest(PGM))
     rows = [t for lv, t in oji.verify_rows(_program_received_twice().rpc, specs) if lv == "FAIL"]
     assert len(rows) == 1 and "(jxs-one-input) 'NDI 2ME PGM' still receives 'STRIH-PP (2ME PGM)'" in rows[0]
-    rows = oji.verify_rows(_program_received_twice(name="").rpc, specs)
+    rows = oji.verify_rows(_program_received_twice(name="", audio=False).rpc, specs)
     assert any(lv == "PASS" and "(jxs-one-input) 'NDI 2ME PGM' receives nothing" in t for lv, t in rows)
     assert not any(lv == "FAIL" for lv, _ in rows)
 
@@ -416,3 +425,30 @@ def test_a_box_without_a_jpeg_xs_program_keeps_its_ndi_program_1553():
     assert oji.bootstrap(obs.rpc, _cam2_spec())[1]
     assert obs.inputs["NDI 2ME PGM"][1]["ndi_source_name"] == "STRIH-SNV (2ME PGM)"
     assert not any("2ME PGM" in t for _, t in oji.verify_rows(_two_receives().rpc, _cam2_spec()))
+
+
+@pytest.mark.parametrize("audio", [None, True])
+def test_a_stopped_program_receive_with_its_ndi_audio_on_is_healed_and_fails_verify_1553(audio):
+    specs = oji.parse_manifest(_manifest(PGM))
+    obs = _program_received_twice(name="", audio=audio)
+    rows = [t for lv, t in oji.verify_rows(obs.rpc, specs) if lv == "FAIL"]
+    assert len(rows) == 1 and "'NDI 2ME PGM'" in rows[0] and "ndi_audio" in rows[0]
+    assert not oji.bootstrap(obs.rpc, specs, live=True)[1] and not obs.writes()
+    assert oji.bootstrap(obs.rpc, specs)[1]
+    assert obs.inputs["NDI 2ME PGM"][1]["ndi_audio"] is False
+    assert not [t for lv, t in oji.verify_rows(obs.rpc, specs) if lv == "FAIL"]
+
+
+def test_a_stopped_silent_or_absent_program_twin_is_no_write_1553():
+    specs = oji.parse_manifest(_manifest(PGM))
+    obs = _program_received_twice(name="", audio=False)
+    assert oji.bootstrap(obs.rpc, specs)[1] and not obs.writes()
+    del obs.inputs["NDI 2ME PGM"]
+    assert oji.bootstrap(obs.rpc, specs)[1] and not obs.writes()
+    assert not [t for lv, t in oji.verify_rows(obs.rpc, specs) if lv == "FAIL"]
+
+
+def test_a_camera_twin_keeps_its_audio_setting_1553():
+    obs = _two_receives()
+    oji.bootstrap(obs.rpc, _cam2_spec())
+    assert obs.inputs["NDI cam2"][1] == {"ndi_source_name": ""}
