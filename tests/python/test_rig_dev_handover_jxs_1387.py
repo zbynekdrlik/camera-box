@@ -130,6 +130,43 @@ def test_a_fail_row_is_forgot_by_owner_naming_the_input():
     assert "launch seed" not in e["message"], "the English remedy tail stays in the capture"
 
 
+def _shown_row(twin="NDI cam2", spec="JXS cam2 src", scene="Cam 2"):
+    """The REAL seeder's row for a twin a scene still shows, so the two texts can't drift apart."""
+    import importlib.util as iu
+    sp = iu.spec_from_file_location("oji", REPO / "scripts" / "obs_jxs_inputs.py")
+    oji = iu.module_from_spec(sp)
+    sp.loader.exec_module(oji)
+
+    def rpc(req, data=None, ignore_err=False):
+        return {"GetInputList": {"inputs": [{"inputName": twin, "inputKind": "ndi_source"},
+                                            {"inputName": spec, "inputKind": oji.INPUT_KIND}]},
+                "GetInputKindList": {"inputKinds": [oji.INPUT_KIND]},
+                "GetInputSettings": {"inputSettings": {"ndi_source_name": "CAM2 (usb)"}},
+                "GetSceneList": {"scenes": [{"sceneName": scene}]},
+                "GetSceneItemList": {"sceneItems": [{"sourceName": twin, "sceneItemEnabled": True}]}}[req]
+    settings = {"jxs_port": 7002, "jxs_camera": 2, "jxs_max_bpp": 0, "genlock_fifo": True,
+                "genlock_latency_ms_src": 36, "genlock_grid": True}
+    specs = oji.parse_manifest(json.dumps({"issue": 1387, "inputs": [
+        {"name": spec, "scene": spec[:-4], "settings": settings}]}))
+    rows = [t for lv, t in oji.verify_rows(rpc, specs) if lv == "FAIL" and "(jxs-one-input)" in t]
+    assert len(rows) == 1, rows
+    return "FAIL %s\n" % rows[0]
+
+
+def test_a_shown_ndi_input_gets_its_own_advice_not_a_restart_1553():
+    # an OBS start and rig-mode keep a shown NDI input (owner 30.11.2026), so they can't be its fix
+    e = _decide(STRIH_ROWS + _shown_row(), STREAM_ROWS, LIVE_OK)
+    assert e["status"] == d.FORGOT and "NDI cam2" in e["message"] and "Cam 2" in e["message"], e
+    assert "vypni položku NDI" in e["message"] and "rig-mode.sh test" not in e["message"], e
+
+
+def test_a_shown_ndi_input_beside_another_input_fault_gets_both_advices_1553():
+    bad = "FAIL (jxs-inputs) 'JXS cam3 src': jxs_port 7009 != 7003 -- the launch seed heals it (issue 1387)\n"
+    for strih in (STRIH_ROWS + _shown_row() + bad, STRIH_ROWS + bad + _shown_row()):
+        e = _decide(strih, STREAM_ROWS, LIVE_OK)
+        assert "vypni položku NDI" in e["message"] and "rig-mode.sh test" in e["message"], e
+
+
 def test_a_stopped_program_output_is_forgot_by_owner():
     strih = STRIH_ROWS.replace(
         "PASS (jxs-output-live) 'camera-box JPEG XS program' running: the program to 10.77.9.204:7100 (stream id 100)",
