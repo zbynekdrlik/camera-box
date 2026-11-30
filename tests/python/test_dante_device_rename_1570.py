@@ -1,0 +1,432 @@
+"""Issue 1570: scripts/dante_device_rename.py, the live rename of ONE box's program Dante device, on fake boxes.
+
+A fake box = a root dir (DANTE_RENAME_ROOT) holding the box files at their real paths (the home under the test
+user's passwd home), plus stand-ins for `hostname`, `pgrep` and `systemctl` on PATH. The files are the shapes
+read on strih-pp / stream-pp at 20:36-20:39 on 30.11.2026. The command lines come from the box facts
+(dante_device_rename_cmd). Nothing here reaches a box.
+"""
+import importlib.util
+import json
+import os
+import pwd
+import shlex
+import stat
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+REPO = Path(__file__).resolve().parent.parent.parent
+PROG = REPO / "scripts" / "dante_device_rename.py"
+LIB = REPO / "scripts" / "lib" / "dante-device-rename.sh"
+ME = pwd.getpwuid(os.geteuid())
+HEADER = ("# ~/.camera-box/dante-input.toml -- written by camera-box setup-strih step 13 (issue 1485); "
+          "every run rewrites it")
+
+
+def _toml(name, margin=True, extra=""):
+    return (HEADER + "\n\n" + 'name = "%s"\n' % name + 'iface = "enp5s0f1.70"\nnetwork_rate = 96000\n'
+            'rx = ["Program L", "Program R"]\narc_port = 4440\ncmc_port = 8800\nflows_port = 4455\n'
+            "network_latency_ms = 1.0\nreceive_buffer_ms = 12.041666\n" + ("rx_stamp_margin_ms = 10.0\n" if margin else "")
+            + extra + '\n[[subscribe]]\nrx = 1\ntx_channel = "STREAM master L"\ntx_device = "dsg"\n\n'
+            '[[subscribe]]\nrx = 2\ntx_channel = "STREAM master R"\ntx_device = "dsg"\n')
+
+
+def _seed(name):
+    return ('{\n  "mode": "update-only",\n  "camera_latency_ms": 3,\n  "program_audio_input": "ASIO zvuk",\n'
+            '  "program_audio_dante": {"device": "%s"}\n}\n' % name)
+
+
+def _args(box, part, action="plan"):
+    r = subprocess.run(["bash", "-c", 'set -euo pipefail\n. "%s"\ndante_device_rename_cmd "$@"' % LIB, "h", box, part,
+                        action], capture_output=True, text=True, cwd=str(REPO), timeout=60,
+                       env={k: v for k, v in os.environ.items() if not k.startswith(("STRIH_", "DANTE_"))})
+    assert r.returncode == 0, r.stderr
+    argv = shlex.split(r.stdout)
+    i = argv.index("--obs-user")
+    argv[i + 1] = ME.pw_name         # the box's OBS user is the user who runs these tests
+    j = 2 if argv[0] == "sudo" else 1
+    return argv[j + 1:]
+
+
+class Box:
+    def __init__(self, tmp, box="strih-pp", old="strih-obs"):
+        self.root, self.box, self.old = tmp / "root", box, old
+        self.new = box + "-obs"
+        self.home = self.root / ME.pw_dir.lstrip("/")
+        self.bin = tmp / "bin"
+        self.bin.mkdir()
+        self.state = {"hostname": box, "pgrep": "1", "active": "inactive", "env": "STRIH_OBS_PROFILE=strih-pp "
+                      "STRIH_OBS_COLLECTION=strih-pp STRIH_RIG_IP=10.0.0.2", "workdir": "!" + ME.pw_dir,
+                      "envfiles": "", "user": "", "manager_home": ME.pw_dir, "load": "loaded"}
+        cb = self.home / ".camera-box"
+        cb.mkdir(parents=True)
+        self.toml = cb / "dante-input.toml"
+        self.toml.write_text(_toml(old, margin=box.startswith("strih")))
+        self.toml.chmod(0o644)
+        self.statef = cb / "dante-input.state.toml"
+        for p, text in (("opt/obs-genlock/OBS_RELEASE.txt", "tag=v0.4.64\ncommit=0f908d9\nversion=0.4.64\n"),
+                        ("usr/local/bin/strih-obs-start.sh", (REPO / "scripts" / "strih-obs-start.sh").read_text()),
+                        ("opt/camera-box/strih-seed.json", _seed(old)),
+                        ("etc/dstack/devices/%s.device" % old, ""),
+                        ("etc/dstack/devices/strih-pp-intercom.device", ""),
+                        ("usr/local/share/dtray/devices", "strih-pp-intercom\n%s" % old)):
+            f = self.root / p
+            f.parent.mkdir(parents=True, exist_ok=True)
+            f.write_text(text)
+        (self.home / ".config" / "obs-studio" / "basic" / "scenes").mkdir(parents=True)
+        (self.home / ".config" / "obs-studio" / "basic" / "scenes" / "strih-pp.json").write_text('{"sources": []}')
+        self.log = tmp / "calls.log"
+        self._stubs()
+
+    def _stubs(self):
+        sf = self.bin / "state.json"
+        sf.write_text(json.dumps(self.state))
+        py = sys.executable
+        stub = ('#!%s\nimport json, sys\ns = json.load(open(%r))\na = sys.argv[1:]\nopen(%r, "a").write("%s " + " ".join(a) + "\\n")\n'
+                % (py, str(sf), str(self.log), "%s"))
+        (self.bin / "hostname").write_text(stub % "hostname" + 'print(s["hostname"])\n')
+        (self.bin / "pgrep").write_text(stub % "pgrep" + 'rc = int(s["pgrep"])\nprint("4242") if rc == 0 else None\nsys.exit(rc)\n')
+        (self.bin / "systemctl").write_text(stub % "systemctl" + '''
+if "show-environment" in a:
+    if s["manager_home"] is None: sys.exit(1)
+    print("LANG=C\\nSECRET_TOKEN=hunter2\\nHOME=" + s["manager_home"]); sys.exit(0)
+assert "show" in a and "--value" in a, a
+p = a[a.index("-p") + 1]
+v = {"ActiveState": s["active"], "Environment": s["env"], "EnvironmentFiles": s["envfiles"], "UnsetEnvironment": "",
+     "User": s["user"], "Group": "", "RootDirectory": "", "WorkingDirectory": s["workdir"], "LoadState": s["load"],
+     "ExecStart": "{ path=/usr/local/bin/strih-obs-start.sh ; argv[]=/usr/local/bin/strih-obs-start.sh ; ignore_errors=no }"}[p]
+if v is None: sys.exit(1)
+print(v)
+''')
+        for n in ("hostname", "pgrep", "systemctl"):
+            (self.bin / n).chmod(0o755)
+
+    def set(self, **kw):
+        self.state.update(kw)
+        self._stubs()
+
+    def env(self):
+        e = {k: v for k, v in os.environ.items() if not k.startswith(("STRIH_", "DANTE_"))}
+        e.update({"DANTE_RENAME_ROOT": str(self.root), "HOME": ME.pw_dir, "PATH": "%s:%s" % (self.bin, os.environ["PATH"])})
+        return e
+
+    def run(self, part="home", action="plan"):
+        return subprocess.run([sys.executable, str(PROG)] + _args(self.box, part, action), capture_output=True,
+                              text=True, env=self.env(), timeout=60)
+
+    def snapshot(self):
+        out = {}
+        for p in sorted(self.root.rglob("*")):
+            if p.is_file() and "dante-device-rename" not in str(p):
+                st = p.lstat()
+                out[str(p.relative_to(self.root))] = (p.read_bytes(), stat.S_IMODE(st.st_mode), st.st_uid, st.st_gid)
+        return out
+
+
+@pytest.fixture
+def box(tmp_path):
+    return Box(tmp_path)
+
+
+def _ok(r):
+    assert r.returncode == 0, r.stdout + r.stderr
+    return r.stdout
+
+
+def _refused(r, why):
+    assert r.returncode == 2 and "REFUSED: " in r.stdout and why in r.stdout, r.stdout + r.stderr
+
+
+# --- the plan -------------------------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("name,old", [("strih-pp", "strih-obs"), ("stream-pp", "stream-obs")])
+def test_the_plan_changes_nothing_and_names_the_state(tmp_path, name, old):
+    b = Box(tmp_path, name, old)
+    before = b.snapshot()
+    out = _ok(b.run())
+    assert b.snapshot() == before
+    assert 'name = "%s" -> "%s-obs", no other line changes' % (old, name) in out, out
+    assert "dante-input.state.toml: absent (the config decides the name" in out
+    assert "PLAN only" in out and "hunter2" not in out and "10.0.0.2" not in out, out
+
+
+def test_the_generated_command_carries_the_facts_lines():
+    a = _args("strih-pp", "home")
+    exp = [a[i + 1] for i, x in enumerate(a) if x == "--expect"]
+    assert exp == ["arc_port = 4440", "cmc_port = 8800", "flows_port = 4455", "network_rate = 96000",
+                   "network_latency_ms = 1.0", "receive_buffer_ms = 12.041666", "rx_stamp_margin_ms = 10.0"]
+    assert a[:10] == ["--part", "home", "--host", "strih-pp", "--old", "strih-obs", "--new", "strih-pp-obs",
+                      "--obs-user", ME.pw_name]
+
+
+def test_no_command_for_a_box_whose_name_does_not_change():
+    r = subprocess.run(["bash", "-c", '. "%s"\ndante_device_rename_cmd strih-snv home' % LIB], capture_output=True,
+                       text=True, cwd=str(REPO), timeout=60)
+    assert r.returncode == 1 and r.stdout == "" and "nothing to rename" in r.stderr, r.stderr
+
+
+# --- refusals before any change ---------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("change,why", [
+    (dict(hostname="strih-snv"), "this is not strih-pp"),
+    (dict(pgrep="0"), "OBS is running"),
+    (dict(pgrep="3"), "counted as running"),
+    (dict(active="active"), "is 'active'"),
+    (dict(active="activating"), "is 'activating'"),
+    (dict(active=None), "is 'unreadable'"),
+    (dict(env="STRIH_OBS_PROFILE=x HOME=/root"), "sets one of HOME"),
+    (dict(envfiles="/etc/obs.env (ignore_errors=no)"), "EnvironmentFiles is set"),
+    (dict(user="root"), "User is set"),
+    (dict(workdir="/tmp"), "WorkingDirectory is set"),
+    (dict(manager_home="/srv/other"), "the user manager's HOME"),
+    (dict(manager_home=None), "the user manager's HOME"),
+    (dict(load="not-found"), "not loaded"),
+])
+def test_it_refuses_a_box_it_cannot_prove(box, change, why):
+    box.set(**change)
+    before = box.snapshot()
+    for action in ("plan", "apply"):
+        _refused(box.run(action=action), why)
+    assert box.snapshot() == before
+    assert "hunter2" not in box.run().stdout
+
+
+@pytest.mark.parametrize("text,why", [
+    ("tag=v0.4.65\n", "this rename is checked by dstack for v0.4.64 / v0.4.68 only"),
+    ("tag=v0.4.64\ntag=v0.4.68\n", "checked by dstack"),
+    ("version=0.4.64\n", "checked by dstack"),
+    (None, "cannot be read"),
+])
+def test_it_refuses_an_obs_release_dstack_did_not_check(box, text, why):
+    f = box.root / "opt/obs-genlock/OBS_RELEASE.txt"
+    if text is None:
+        f.unlink()
+    else:
+        f.write_text(text)
+    _refused(box.run(action="apply"), why)
+
+
+def test_v0_4_68_is_allowed(box):
+    (box.root / "opt/obs-genlock/OBS_RELEASE.txt").write_text("tag=v0.4.68\nversion=0.4.68\n")
+    assert "obs release v0.4.68" in _ok(box.run())
+
+
+def test_a_wrapper_that_changes_the_user_is_refused(box):
+    w = box.root / "usr/local/bin/strih-obs-start.sh"
+    w.write_text(w.read_text() + '\nexec runuser -u other -- "$OBS_BIN"\n')
+    _refused(box.run(), "the HOME / user OBS starts with is not shown")
+
+
+@pytest.mark.parametrize("edit,why", [
+    (lambda t: t.replace('name = "strih-obs"', 'name = "strih-other"'), 'exactly one line name = "strih-obs"'),
+    (lambda t: t + 'state_file = "/tmp/x.toml"\n', "it sets state_file"),
+    (lambda t: t.replace("arc_port = 4440", "arc_port = 4441"), "'arc_port = 4440'"),
+    (lambda t: t.replace("rx_stamp_margin_ms = 10.0\n", ""), "'rx_stamp_margin_ms = 10.0'"),
+    (lambda t: t.replace(HEADER, "# my own file"), "header"),
+    (lambda t: t.replace("iface =", "latency_ms = 5.0\niface ="), "keys this rename does not know"),
+    (lambda t: t + "[[subscribe]]\nrx = 3\ntx_channel = \"x\"\ntx_device = \"strih-obs\"\n", "more than once"),
+    (lambda t: t + "rx = [", "not TOML"),
+])
+def test_an_unexpected_toml_is_refused(box, edit, why):
+    box.toml.write_text(edit(box.toml.read_text()))
+    _refused(box.run(action="apply"), why)
+
+
+def test_tx_lines_are_kept_and_listed(tmp_path):
+    b = Box(tmp_path, "stream-pp", "stream-obs")
+    b.toml.write_text(_toml("stream-obs", margin=False, extra='tx = ["L", "R"]\ntx_track = 1\n'))
+    out = _ok(b.run())
+    assert """tx lines (kept as they are): ['tx = ["L", "R"]', 'tx_track = 1']""" in out, out
+
+
+def test_a_missing_toml_is_refused(box):
+    box.toml.unlink()
+    _refused(box.run(action="apply"), "cannot be read")
+
+
+def test_another_file_with_the_old_name_is_refused(box):
+    f = box.home / ".config" / "dlink" / "devices.toml"
+    f.parent.mkdir(parents=True)
+    f.write_text('device = "strih-obs"\n')
+    _refused(box.run(action="apply"), str(f))
+    f.write_text('device = "strih-obs-2"\n')   # another name that only starts the same
+    _ok(box.run())
+
+
+@pytest.mark.parametrize("text,why", [
+    ('config_name = ""\n', "config_name ''"),
+    ("rx = 1\n", "config_name None"),
+    ('config_name = "strih-snv-obs"\n', "config_name 'strih-snv-obs'"),
+    ('config_name = "strih-obs"\nconfig_name = "strih-obs"\n', "unreadable"),
+    (b"\xff\xfe", "unreadable"),
+])
+def test_dlink_state_that_could_keep_the_old_name_is_refused(box, text, why):
+    box.statef.write_bytes(text if isinstance(text, bytes) else text.encode())
+    before = box.statef.read_bytes()
+    _refused(box.run(action="apply"), why)
+    assert box.statef.read_bytes() == before
+
+
+def test_dlink_state_with_the_old_config_name_is_allowed_and_never_touched(box):
+    box.statef.write_text('config_name = "strih-obs"\n[[subscription]]\nrx = 1\n')
+    st = box.statef.stat()
+    out = _ok(box.run(action="apply"))
+    assert "config_name = 'strih-obs' (the new config name wins" in out and "APPLIED" in out, out
+    assert box.statef.read_text() == 'config_name = "strih-obs"\n[[subscription]]\nrx = 1\n'
+    assert box.statef.stat().st_mtime_ns == st.st_mtime_ns
+
+
+def test_a_state_file_that_appears_between_the_reads_is_refused(box, monkeypatch):
+    mod = _module()
+    orig, calls = mod.state_check, []
+
+    def late(path, old):
+        calls.append(path)
+        if len(calls) == 2:
+            Path(path).write_text('config_name = "strih-obs"\n')
+        return orig(path, old)
+    monkeypatch.setattr(mod, "state_check", late)
+    before = box.toml.read_bytes()
+    r = _in_process(box, mod, monkeypatch, "apply")
+    assert r == 2 and box.toml.read_bytes() == before
+
+
+# --- apply, read back, restore -----------------------------------------------------------------------------------
+
+def test_apply_changes_only_the_name_and_keeps_owner_and_mode(box):
+    box.toml.chmod(0o640)
+    before = box.snapshot()
+    out = _ok(box.run(action="apply"))
+    after = box.snapshot()
+    rel = str(box.toml.relative_to(box.root))
+    assert after[rel][0] == before[rel][0].replace(b'name = "strih-obs"', b'name = "strih-pp-obs"')
+    assert after[rel][1:] == before[rel][1:] == (0o640, ME.pw_uid, ME.pw_gid)
+    assert {k: v for k, v in after.items() if k != rel} == {k: v for k, v in before.items() if k != rel}
+    assert "DONE" in out and "APPLIED" in out
+    _refused(box.run(action="apply"), 'exactly one line name = "strih-obs"')   # never twice
+
+
+def test_the_system_part_waits_for_the_home_part_and_then_renames_the_rest(box):
+    _refused(box.run("system", "apply"), "run the home part first")
+    _ok(box.run(action="apply"))
+    out = _ok(box.run("system", "apply"))
+    assert json.loads((box.root / "opt/camera-box/strih-seed.json").read_text())["program_audio_dante"] == \
+        {"device": "strih-pp-obs"}
+    assert sorted(p.name for p in (box.root / "etc/dstack/devices").iterdir()) == \
+        ["strih-pp-intercom.device", "strih-pp-obs.device"]
+    assert (box.root / "usr/local/share/dtray/devices").read_text() == "strih-pp-intercom\nstrih-pp-obs"
+    assert "APPLIED" in out
+
+
+def test_the_system_part_refuses_a_marker_that_is_not_ours(box):
+    _ok(box.run(action="apply"))
+    (box.root / "usr/local/share/dtray/devices").write_text("strih-pp-intercom\n")
+    _refused(box.run("system", "apply"), "does not list strih-obs exactly once")
+
+
+def _module():
+    spec = importlib.util.spec_from_file_location("dante_device_rename_1570", PROG)
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    return m
+
+
+def _in_process(box, mod, monkeypatch, action, part="home"):
+    for k, v in box.env().items():
+        monkeypatch.setenv(k, v)
+    return mod.main(_args(box.box, part, action))
+
+
+def test_a_failed_write_restores_every_file_of_the_run(box, monkeypatch, capsys):
+    mod = _module()
+    _ok(box.run(action="apply"))
+    before = box.snapshot()
+    real = mod.write_atomic
+    n = []
+
+    def fail_second(path, data, st):
+        n.append(path)
+        if len(n) == 2:
+            raise OSError("disk full (test)")
+        return real(path, data, st)
+    monkeypatch.setattr(mod, "write_atomic", fail_second)
+    rc = _in_process(box, mod, monkeypatch, "apply", "system")
+    out = capsys.readouterr().out
+    assert rc == 1 and "FAIL disk full (test)" in out and "RESTORED: every file is as it was" in out, out
+    assert box.snapshot() == before
+
+
+def test_a_failed_restore_is_loud_and_keeps_the_backups(box, monkeypatch, capsys):
+    mod = _module()
+    real = mod.write_atomic
+    n = []
+
+    def fail(path, data, st):
+        n.append(path)
+        if len(n) == 1:
+            real(path, data, st)
+            raise OSError("read-only file system (test)")
+        raise OSError("still read-only (test)")
+    monkeypatch.setattr(mod, "write_atomic", fail)
+    rc = _in_process(box, mod, monkeypatch, "apply")
+    out = capsys.readouterr().out
+    assert rc == 3 and "RESTORE FAILED for" in out and "the backups are in" in out, out
+    jdir = out.split("the backups are in ")[1].split()[0]
+    assert (Path(jdir) / "0.bak").read_text() == _toml("strih-obs")
+
+
+def test_a_failed_read_back_restores(box, monkeypatch, capsys):
+    mod = _module()
+    before = box.snapshot()
+    real = mod.read_back
+    monkeypatch.setattr(mod, "read_back", lambda p, d, s: (_ for _ in ()).throw(OSError("bad read-back (test)"))
+                        if b"strih-pp-obs" in d else real(p, d, s))
+    assert _in_process(box, mod, monkeypatch, "apply") == 1
+    assert box.snapshot() == before and "RESTORED" in capsys.readouterr().out
+
+
+# --- the way back ---------------------------------------------------------------------------------------------
+
+def test_the_way_back_restores_exactly_and_refuses_while_obs_runs(box):
+    before = box.snapshot()
+    _ok(box.run(action="apply"))
+    _ok(box.run("system", "apply"))
+    _refused(box.run(action="back-apply"), "the system part is still applied")
+    box.set(pgrep="0")
+    _refused(box.run("system", "back-apply"), "OBS is running")
+    box.set(pgrep="1")
+    assert "PLAN restore" in _ok(box.run("system", "back"))
+    _ok(box.run("system", "back-apply"))
+    _ok(box.run(action="back-apply"))
+    assert box.snapshot() == before
+
+
+def test_the_way_back_refuses_a_file_changed_since(box):
+    _ok(box.run(action="apply"))
+    box.toml.write_text(box.toml.read_text() + "\n")
+    _refused(box.run(action="back-apply"), "changed since the rename")
+
+
+def test_the_way_back_refuses_when_dlink_saved_state_since(box):
+    _ok(box.run(action="apply"))
+    box.statef.write_text('config_name = "strih-pp-obs"\n')
+    _refused(box.run(action="back-apply"), "ask dstack before going back")
+    assert box.statef.read_text() == 'config_name = "strih-pp-obs"\n'
+
+
+def test_the_way_back_without_an_apply_is_refused(box):
+    _refused(box.run(action="back-apply"), "no journal of an applied rename")
+
+
+def test_the_program_never_starts_stops_or_writes_through_systemctl(box):
+    _ok(box.run(action="apply"))
+    _ok(box.run("system", "apply"))
+    _ok(box.run("system", "back-apply"))
+    _ok(box.run(action="back-apply"))
+    for line in box.log.read_text().splitlines():
+        cmd, *rest = line.split()
+        assert cmd in ("hostname", "pgrep", "systemctl"), line
+        if cmd == "systemctl":
+            assert ("show" in rest and "--value" in rest) or rest[-1] == "show-environment", line
