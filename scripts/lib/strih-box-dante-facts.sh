@@ -30,7 +30,7 @@ _strih_box_program_device() {
 # program device and the intercom's) is in another box's fact file (strih_box_dir). rc 1 + one line per shared
 # name, or when a fact file cannot be read (never "no collision"). A collision stops only the boxes in it.
 _strih_box_dante_names_unique() {
-  local name="$1" file other v d rc=0 LC_ALL=C
+  local name="$1" file other v d rc=0 LC_ALL=C IFS=$' \t\n'   # read -a splits on whitespace whatever the caller's IFS
   local -A mine=()
   local -a words=()
   read -r -a words <<<"${2-}"   # split on whitespace, never globbed
