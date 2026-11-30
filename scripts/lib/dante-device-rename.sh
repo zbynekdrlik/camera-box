@@ -16,7 +16,7 @@ _DANTE_DEVICE_RENAME_LIB="${BASH_SOURCE[0]%/*}"
 command -v strih_dante_input_device >/dev/null 2>&1 || . "${_DANTE_DEVICE_RENAME_LIB}/strih-provision.sh"
 
 dante_device_rename_cmd() {
-  local box="${1-}" part="${2-}" action="${3:-plan}" old new user line
+  local box="${1-}" part="${2-}" action="${3:-plan}" old new user line ports terms arc cmc flows
   local -a cmd=()
   case "$part" in home | system) ;; *) echo "dante-device-rename: PART must be home or system" >&2; return 1 ;; esac
   strih_box_load "$box" >/dev/null || return 1
@@ -27,11 +27,14 @@ dante_device_rename_cmd() {
   [ "$part" = home ] || cmd=(sudo)
   cmd+=(python3 "${DANTE_DEVICE_RENAME_BIN:-./dante_device_rename.py}" --part "$part" --host "$(strih_lx_hostname)" --old "$old"
     --new "$new" --obs-user "$user")
+  # rendered first, each read checked: a failed facts read never passes a shorter --expect list
+  ports="$(strih_dante_input_ports "$(strih_lx_dante_devices)" "$new")" || return 1
+  terms="$(strih_dante_input_terms_toml)" || return 1
+  read -r arc cmc flows <<<"$ports"
+  [ -n "$flows" ] || { echo "dante-device-rename: ${box}'s ports of ${new} cannot be read" >&2; return 1; }
   while IFS= read -r line; do
     [ -z "$line" ] || cmd+=(--expect "$line")
-  done < <(strih_dante_input_ports "$(strih_lx_dante_devices)" "$new" | {
-    read -r a c f; printf 'arc_port = %s\ncmc_port = %s\nflows_port = %s\n' "$a" "$c" "$f"; }
-    printf 'network_rate = %s\n' "$STRIH_DANTE_INPUT_NETWORK_RATE"; strih_dante_input_terms_toml)
+  done <<<"arc_port = ${arc}"$'\n'"cmc_port = ${cmc}"$'\n'"flows_port = ${flows}"$'\n'"network_rate = ${STRIH_DANTE_INPUT_NETWORK_RATE}"$'\n'"${terms}"
   case "$action" in
     plan) ;; apply) cmd+=(--apply) ;; back) cmd+=(--back) ;; back-apply) cmd+=(--back --apply) ;;
     *) echo "dante-device-rename: ACTION must be plan, apply, back or back-apply" >&2; return 1 ;;
