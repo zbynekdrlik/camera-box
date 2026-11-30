@@ -521,8 +521,9 @@ def test_the_second_read_repeats_the_release_and_home_checks(box, monkeypatch, c
     orig, calls = mod.home_plan, []
 
     def late(a, home):
+        out = orig(a, home)
         calls.append(1)
-        if len(calls) == 2:
+        if len(calls) == 1:   # between the two blocks: after the first plan, before the second block's checks
             if change == "release":
                 (box.root / "opt/obs-genlock/OBS_RELEASE.txt").write_text("tag=v0.4.65\n")
             elif change == "manager_home":
@@ -530,12 +531,12 @@ def test_the_second_read_repeats_the_release_and_home_checks(box, monkeypatch, c
             else:
                 w = box.root / "usr/local/bin/strih-obs-start.sh"
                 w.write_text(w.read_text() + "\nexport HOME=/srv/other\n")
-        return orig(a, home)
+        return out
     monkeypatch.setattr(mod, "home_plan", late)
     before = box.toml.read_bytes()
     assert _in_process(box, mod, monkeypatch, "apply") == 2
     out = capsys.readouterr().out
-    assert len(calls) == 2 and why in out, out
+    assert len(calls) == 1 and why in out, out   # refused before the second plan
     assert box.toml.read_bytes() == before
 
 
