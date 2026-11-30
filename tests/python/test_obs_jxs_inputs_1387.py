@@ -373,3 +373,46 @@ def test_verify_fails_a_camera_received_both_ways():
     assert any(lv == "FAIL" and "NDI cam2" in t for lv, t in rows)
     rows = oji.verify_rows(_two_receives(name="").rpc, _cam2_spec())
     assert any(lv == "PASS" and "NDI cam2" in t for lv, t in rows)
+
+
+# Issue 1553: the stream box's program. The owner (31.10.2026, issue 1387): with PRO on `JXS PGM src` the
+# `NDI 2ME PGM` receiver is off and the input stays, disabled, as the backup.
+def _program_received_twice(name="STRIH-PP (2ME PGM)", **over):
+    inputs = {"JXS PGM src": (oji.INPUT_KIND, dict(PGM["settings"])),
+              "NDI 2ME PGM": ("ndi_source", {"ndi_source_name": name, "genlock_latency_ms_src": 1019}),
+              "NDI 2ME PGM (mv)": ("ndi_source", {"ndi_source_name": "STRIH-PP (2ME PGM)"})}
+    return FakeObs(inputs=inputs, scenes={"PRO": [("JXS PGM src", True), ("NDI 2ME PGM", False)]}, **over)
+
+
+def test_the_bootstrap_stops_the_ndi_receive_of_the_jpeg_xs_program_and_keeps_the_rest_1553():
+    obs = _program_received_twice()
+    lines, ok = oji.bootstrap(obs.rpc, oji.parse_manifest(_manifest(PGM)))
+    assert ok and any("NDI 2ME PGM" in ln and "JXS PGM src" in ln for ln in lines)
+    assert obs.inputs["NDI 2ME PGM"] == ("ndi_source", {"ndi_source_name": "", "genlock_latency_ms_src": 1019})
+    assert obs.inputs["NDI 2ME PGM (mv)"][1]["ndi_source_name"] == "STRIH-PP (2ME PGM)"
+    assert obs.scenes["PRO"] == [("JXS PGM src", True), ("NDI 2ME PGM", False)]
+
+
+def test_the_program_receive_is_never_stopped_on_air_1553():
+    obs = _program_received_twice()
+    lines, ok = oji.bootstrap(obs.rpc, oji.parse_manifest(_manifest(PGM)), live=True)
+    assert not ok and obs.inputs["NDI 2ME PGM"][1]["ndi_source_name"] == "STRIH-PP (2ME PGM)"
+    assert any("NDI 2ME PGM" in ln and "REFUSED" in ln for ln in lines)
+    assert not obs.writes()
+
+
+def test_verify_fails_a_program_received_both_ways_1553():
+    specs = oji.parse_manifest(_manifest(PGM))
+    rows = [t for lv, t in oji.verify_rows(_program_received_twice().rpc, specs) if lv == "FAIL"]
+    assert len(rows) == 1 and "(jxs-one-input) 'NDI 2ME PGM' still receives 'STRIH-PP (2ME PGM)'" in rows[0]
+    rows = oji.verify_rows(_program_received_twice(name="").rpc, specs)
+    assert any(lv == "PASS" and "(jxs-one-input) 'NDI 2ME PGM' receives nothing" in t for lv, t in rows)
+    assert not any(lv == "FAIL" for lv, _ in rows)
+
+
+def test_a_box_without_a_jpeg_xs_program_keeps_its_ndi_program_1553():
+    obs = _two_receives()
+    obs.inputs["NDI 2ME PGM"] = ("ndi_source", {"ndi_source_name": "STRIH-SNV (2ME PGM)"})
+    assert oji.bootstrap(obs.rpc, _cam2_spec())[1]
+    assert obs.inputs["NDI 2ME PGM"][1]["ndi_source_name"] == "STRIH-SNV (2ME PGM)"
+    assert not any("2ME PGM" in t for _, t in oji.verify_rows(_two_receives().rpc, _cam2_spec()))
