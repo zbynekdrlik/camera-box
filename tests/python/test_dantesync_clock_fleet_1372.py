@@ -19,6 +19,8 @@ import re
 import stat
 import subprocess
 
+import pytest
+
 _ROOT = pathlib.Path(__file__).resolve().parents[2]
 _WATCHDOG = _ROOT / "scripts" / "dantesync-clock-alert-watchdog.sh"
 _NOW = 1790349506
@@ -45,6 +47,7 @@ def _source_var(var, **env):
     return r.stdout
 
 
+@pytest.mark.separate_layout
 def test_roster_defaults_come_from_the_dantesync_fleet():
     # issue 1413: the CAM arm is the HOME venue's cameras (strih-snv.env STRIH_CAMERAS); the Poprad
     # cameras are `reach` rows, watched once through the REACH arm (test_dantesync_fleet_pp_cams_1413.py).

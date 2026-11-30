@@ -23,6 +23,8 @@ import stat
 import subprocess
 import sys
 
+import pytest
+
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from ro_window_fakes_1407 import log, make_box, root, starts_on_rw  # noqa: E402
 from test_ro_window_sites_1407 import (  # noqa: E402
@@ -36,6 +38,9 @@ _GATE = _ROOT / "scripts" / "camera-box-version-gate.sh"
 _CI = _ROOT / ".github" / "workflows" / "ci.yml"
 _E2E = _ROOT / "scripts" / "recording-e2e.sh"
 _BOXES = _ROOT / "scripts" / "strih-boxes"
+
+# issue 1569: this whole file is about the `separate` rig layout's venue cameras.
+pytestmark = pytest.mark.separate_layout
 
 _CLEAN_PREFIXES = ("DANTESYNC_", "OBS_FLEET", "CAMBOX_OFFLINE_ACK", "CAMERA_", "FRAME_PROBE_")
 

@@ -16,6 +16,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 REPO = Path(__file__).resolve().parents[2]
 SCRIPTS = REPO / "scripts"
 LIB = SCRIPTS / "lib" / "program-inputs.sh"
@@ -79,6 +81,7 @@ def _snv_jxs_cams():
 # the resolver
 
 
+@pytest.mark.separate_layout
 def test_the_snv_venue_resolves_to_the_jpeg_xs_path_from_the_facts():
     r = _bash(f'program_inputs_resolve "$1" "$2" cam5\n{RESOLVED}', SNV_STRIH, SNV_STREAM)
     assert r.returncode == 0, r.stderr
@@ -92,6 +95,7 @@ def test_the_snv_venue_resolves_to_the_jpeg_xs_path_from_the_facts():
     assert "[program-inputs] issue 1387: the jxs path" in r.stderr
 
 
+@pytest.mark.separate_layout
 def test_the_pp_venue_resolves_to_the_jpeg_xs_path_from_the_facts():
     # issue 1535 (owner 18.11.2026): PP on the JPEG XS link like SNV
     r = _bash(f'program_inputs_resolve "$1" "$2" cam1\n{RESOLVED}', "strih-pp.lan", "stream-pp.lan")
@@ -148,6 +152,7 @@ def _boxes_copy(tmp_path, edits):
     return d
 
 
+@pytest.mark.separate_layout
 def test_a_venue_with_ndi_cameras_beside_jpeg_xs_ones_refuses_naming_them(tmp_path):
     d = _boxes_copy(tmp_path, [("strih-snv.env", "STRIH_JXS_CAMERAS", "2:7002 3:7003")])
     r = _bash('program_inputs_resolve "$1" "$2" cam5 || echo "RC=$?"\n echo "PATH=${E2E_PROGRAM_PATH:-unset}"',
@@ -350,6 +355,7 @@ def _preflight(tmp_path, rows, measure=None, env=None):
     return r, calls, out
 
 
+@pytest.mark.separate_layout
 def test_the_jpeg_xs_step_grades_both_boxes_against_the_facts_and_measures_report_only(tmp_path):
     measure = {"JXS cam2 src": 0, "JXS cam3 src": 0, "JXS cam5 src": 0, "spread_frames": 0,
                "rounds_used": 5, "converged": True}

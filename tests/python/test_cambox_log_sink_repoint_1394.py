@@ -16,6 +16,8 @@ import re
 import sys
 from pathlib import Path
 
+import pytest
+
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from ro_window_fakes_1407 import build, index, log, root, run_text, starts_on_rw  # noqa: E402
 from test_cambox_ro_units_1394 import UNITS, _box, _cli  # noqa: E402
@@ -138,6 +140,7 @@ def test_without_a_sink_the_program_touches_no_logging_file(tmp_path):
 
 # --- the CLI ---------------------------------------------------------------------------------------------
 
+@pytest.mark.separate_layout
 def test_cli_plan_names_each_boxs_own_venue_sink(tmp_path):
     r, sshdir = _cli(tmp_path, "--plan", "--box", "cam1", "--box", "cam5")
     assert r.returncode == 0, r.stderr
@@ -147,6 +150,7 @@ def test_cli_plan_names_each_boxs_own_venue_sink(tmp_path):
     assert os.listdir(sshdir) == []
 
 
+@pytest.mark.separate_layout
 def test_cli_venue_dials_the_venue_cameras_at_their_dev1_address(tmp_path):
     r, _ = _cli(tmp_path, "--plan", "--venue", "pp")
     assert r.returncode == 0, r.stderr
@@ -160,6 +164,7 @@ def test_cli_venue_dials_the_venue_cameras_at_their_dev1_address(tmp_path):
     assert hosts == ["root@10.76.9.61", "root@10.76.9.64", "root@10.76.9.66", "root@10.76.9.67"], hosts
 
 
+@pytest.mark.separate_layout
 def test_cli_a_box_named_by_box_and_venue_is_applied_once(tmp_path):
     r, _ = _cli(tmp_path, "--plan", "--box", "cam4", "--venue", "pp")
     assert r.returncode == 0, r.stderr

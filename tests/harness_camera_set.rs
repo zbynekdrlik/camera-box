@@ -22,6 +22,9 @@
 use std::path::PathBuf;
 use std::process::Command;
 
+#[path = "support/rig_layout.rs"]
+mod rig_layout;
+
 fn manifest_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
 }
@@ -234,16 +237,32 @@ fn camera_active_set_default_is_exactly_all_seven_cameras_1216() {
 /// places -- camera-set.sh's CAMERA_ACTIVE_SET default and scripts/strih-boxes/strih-snv.env's
 /// STRIH_CAMERAS (which strih-snv's NDI inputs and the dantesync fleet's home camera rows read).
 /// They must never drift apart: a camera moved between venues is an edit of BOTH, in one change.
+///
+/// issue 1569: the rig layout (scripts/rig-layout.sh) never changes what the E2E measures. In `joint`,
+/// and only there, strih-snv lists all seven cameras while the default stays the cameras it lists in
+/// `separate`. In any other state the two must be equal in the committed files.
 #[test]
 fn camera_active_set_default_is_the_snv_venue_cameras_1413() {
-    let env = read("scripts/strih-boxes/strih-snv.env");
-    let cams: Vec<String> = env
-        .lines()
-        .find_map(|l| l.strip_prefix("STRIH_CAMERAS="))
-        .expect("strih-snv.env must carry STRIH_CAMERAS")
-        .split_whitespace()
-        .map(|n| format!("cam{n}"))
-        .collect();
+    let cams_of = |env: String| -> Vec<String> {
+        env.lines()
+            .find_map(|l| l.strip_prefix("STRIH_CAMERAS="))
+            .expect("strih-snv.env must carry STRIH_CAMERAS")
+            .split_whitespace()
+            .map(|n| format!("cam{n}"))
+            .collect()
+    };
+    let committed = cams_of(read("scripts/strih-boxes/strih-snv.env"));
+    let cams = if rig_layout::committed_layout() == "joint" {
+        assert_eq!(
+            committed.join(" "),
+            "cam1 cam2 cam3 cam4 cam5 cam6 cam7",
+            "issue 1569: in the joint layout strih-snv lists all seven cameras"
+        );
+        let separate = PathBuf::from(rig_layout::separate_boxes()).join("strih-snv.env");
+        cams_of(std::fs::read_to_string(separate).expect("read the separate strih-snv.env"))
+    } else {
+        committed
+    };
     assert_eq!(
         active_excluding(None, ""),
         cams.join(" "),

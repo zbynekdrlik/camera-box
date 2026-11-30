@@ -19,6 +19,8 @@ import pathlib
 import re
 import subprocess
 
+import pytest
+
 REPO = pathlib.Path(__file__).resolve().parents[2]
 LIB = REPO / "scripts" / "lib" / "remote-logging.sh"
 SETUP = REPO / "scripts" / "setup-device.sh"
@@ -59,14 +61,18 @@ def _fact(name, key):
 
 
 def test_every_camera_resolves_to_its_own_venue_strih_from_the_fact_files():
+    seen = []
     for box in ("strih-snv", "strih-pp"):
         assert _fact(box, "STRIH_ROLE") == "strih"
-        for n in _fact(box, "STRIH_CAMERAS").split():
+        for n in _fact(box, "STRIH_CAMERAS").replace("none", "").split():  # a strih may have none (issue 1569)
+            seen.append(n)
             r = _bash('remote_log_sink_ip "$1"', f"cam{n}")
             assert r.returncode == 0, r.stderr
             assert r.stdout == _fact(box, "STRIH_IP") + "\n", (n, r.stdout)
+    assert sorted(seen) == list("1234567")  # every camera once, whichever strih has it
 
 
+@pytest.mark.separate_layout
 def test_the_live_fleet_today():
     want = {"cam1": "10.77.8.202", "cam2": "10.77.9.202", "cam3": "10.77.9.202", "cam4": "10.77.8.202",
             "cam5": "10.77.9.202", "cam6": "10.77.8.202", "cam7": "10.77.8.202"}

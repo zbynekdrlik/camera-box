@@ -127,6 +127,7 @@ def test_stream_pp_loads_with_every_fact_answered():
     ("strih-snv", "STRIH_HDMI_OUTPUT_BACKEND=vk-direct", "STRIH_HDMI_OUTPUT_BACKEND=none", "STRIH_HDMI_OUTPUT_BACKEND"),
     ("strih-snv", "STRIH_VENUE=snv", "STRIH_VENUE=SNV", "STRIH_VENUE"),
 ])
+@pytest.mark.separate_layout
 def test_a_role_mismatched_fact_refuses_by_name(boxes, box, old, new, word):
     f = boxes / ("%s.env" % box)
     body = f.read_text()
@@ -227,6 +228,7 @@ def test_the_stream_manifest_is_one_genlocked_program_input(boxes):
     assert s.input_classes_summary(inputs) == "0 camera, 0 feedback, 1 program (STRIH-PP (2ME PGM)=program)"
 
 
+@pytest.mark.separate_layout
 def test_a_strih_manifest_is_unchanged_by_the_class_key(boxes):
     s = _scenes()
     text = _manifest(boxes, "strih-snv")

@@ -27,6 +27,8 @@ import subprocess
 import sys
 import time
 
+import pytest
+
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from ro_window_fakes_1407 import log, make_box, root, starts_on_rw  # noqa: E402
 from shading_release_fake_1487 import fake_release_env  # noqa: E402
@@ -321,6 +323,7 @@ def test_deploy_relay_accepts_only_the_callers_own_lease():
 # ---- review round 1 ------------------------------------------------------------------------------ #
 
 
+@pytest.mark.separate_layout
 def test_an_away_venue_relay_is_gated_on_its_own_obs_boxes_and_its_own_cameras_lease(tmp_path):
     # restreamer holds the SNV cameras (issue-1450 resources) while the post-merge job deploys PP:
     # the PP relay goes through, and the busy guard reads the PP strih/stream, never SNV's
@@ -340,6 +343,7 @@ def test_an_away_venue_relay_is_gated_on_its_own_obs_boxes_and_its_own_cameras_l
     assert "VENUE pp ALIGNED" in _summary(proc) and "cam7 camera-box=9.9.9-test relay=9.9.9-test" in _summary(proc)
 
 
+@pytest.mark.separate_layout
 def test_an_away_venue_relay_is_refused_by_a_lease_that_holds_its_cameras(tmp_path):
     lease = tmp_path / "lease"
     _write_lease(lease, "zbynekdrlik/restreamer", "4242", resources=["pp-cams"])

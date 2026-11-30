@@ -56,13 +56,20 @@ def _exceptions():
     return out
 
 
+def _no_camera_fact(key, facts):
+    """issue 1569 (the joint rig layout): a strih without cameras has no camera pin to compare. Only that one
+    fact, and only as the `none` the loader requires together with STRIH_CAMERAS=none."""
+    return (key == "STRIH_JXS_CAMERA_PIN_MS" and facts["STRIH_ROLE"] == "strih"
+            and facts["STRIH_CAMERAS"] == "none" and facts[key] == "none")
+
+
 def test_every_hardening_fact_is_the_same_at_both_venues_or_has_a_reason():
     exc = _exceptions()
     bad = []
     for role, boxes in _boxes_by_role().items():
         keys = set().union(*(f.keys() for _, f in boxes))
         for key in sorted(keys - IDENTITY_KEYS):
-            values = {b: f.get(key) for b, f in boxes}
+            values = {b: f.get(key) for b, f in boxes if not _no_camera_fact(key, f)}
             if len(set(values.values())) > 1 and (role, key) not in exc:
                 bad.append(f"{role} {key}: {values}")
     assert not bad, "facts that differ between the venues with no recorded reason:\n  " + "\n  ".join(bad)

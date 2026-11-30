@@ -20,6 +20,8 @@ import sys
 
 import vstack_src
 
+import pytest
+
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from ro_window_fakes_1407 import build, index, log, make_box, root, run_text, starts_on_rw  # noqa: E402
@@ -66,17 +68,21 @@ def _ndi_only_pp(tmp_path):
 # --- the target, from the venue fact files ----------------------------------------------------------
 
 def test_every_camera_resolves_its_declared_target_or_none():
+    seen = []
     for box in ("strih-snv", "strih-pp"):
         ip = _fact(box, "STRIH_IP")
         jxs = dict(e.split(":") for e in _fact(box, "STRIH_JXS_CAMERAS").split()) \
             if _fact(box, "STRIH_JXS_CAMERAS") != "none" else {}
-        for n in _fact(box, "STRIH_CAMERAS").split():
+        for n in _fact(box, "STRIH_CAMERAS").replace("none", "").split():  # a strih may have none (issue 1569)
+            seen.append(n)
             r = _bash('cambox_jxs_target "$1"', f"cam{n}")
             assert r.returncode == 0, r.stderr
             want = f"{ip}:{jxs[n]}" if n in jxs else "none"
             assert r.stdout == want + "\n", (n, r.stdout)
+    assert sorted(seen) == list("1234567")  # every camera once, whichever strih has it
 
 
+@pytest.mark.separate_layout
 def test_the_live_snv_ports_of_31_10_are_kept_and_the_pp_cameras_target_strih_pp():
     # issue 1535 (owner 18.11.2026): the PP cameras on the JPEG XS link, port 7000+N on strih-pp
     want = {"cam2": "10.77.9.202:7002", "cam3": "10.77.9.202:7003", "cam5": "10.77.9.202:7000",
@@ -86,6 +92,7 @@ def test_the_live_snv_ports_of_31_10_are_kept_and_the_pp_cameras_target_strih_pp
         assert _bash('cambox_jxs_target "$1"', cam).stdout.strip() == t, cam
 
 
+@pytest.mark.separate_layout
 def test_a_camera_its_venue_strih_does_not_declare_targets_none(tmp_path):
     d = _ndi_only_pp(tmp_path)
     want = {"cam2": "10.77.9.202:7002", "cam3": "10.77.9.202:7003", "cam5": "10.77.9.202:7000",

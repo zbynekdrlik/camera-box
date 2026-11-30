@@ -111,6 +111,7 @@ EXPECTED_PP = {
 }
 
 
+@pytest.mark.separate_layout
 def test_strih_pp_with_the_peer_answered_loads_the_recon_facts(tmp_path):
     r = _bash("strih_box_load strih-pp || exit 9\n"
               'for k in $(strih_box_fact_keys); do printf "%s=%s\\n" "$k" "$(strih_box_fact "$k")"; done\n'
@@ -123,6 +124,7 @@ def test_strih_pp_with_the_peer_answered_loads_the_recon_facts(tmp_path):
     assert got["HOST"] == "strih-pp.lan"
 
 
+@pytest.mark.separate_layout
 def test_strih_pp_seed_manifest_takes_cameras_1_4_6_7_and_the_pp_cg(tmp_path):
     r = _bash("strih_box_load strih-pp || exit 9\nstrih_lx_seed_manifest_json", env=_pp_filled(tmp_path),
               sources=(FACTS, PROVISION))

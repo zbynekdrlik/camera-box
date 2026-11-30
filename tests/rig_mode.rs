@@ -23,6 +23,9 @@ use std::fs;
 use std::path::PathBuf;
 use std::process::Command;
 
+#[path = "support/rig_layout.rs"]
+mod rig_layout;
+
 fn manifest_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
 }
@@ -920,6 +923,11 @@ fn imag_prog_constants_derive_off_source_box_1135() {
 /// a cam1-retired "cam2 cam3" set resolves cam3.
 #[test]
 fn source_role_derives_off_camera_source_box_1135() {
+    // issue 1569: in the joint rig layout strih-snv takes cam1 over JPEG XS too.
+    let cam1_input = match rig_layout::committed_layout() {
+        "joint" => "STRIH=JXS cam1 src",
+        _ => "STRIH=NDI cam1",
+    };
     // cam1-first legacy set: source=cam1 (full back-compat with the old hard-pin).
     let cam1first = run_sourced_with_active_set(
         "cam1 cam2 cam3",
@@ -928,8 +936,8 @@ fn source_role_derives_off_camera_source_box_1135() {
     assert!(
         cam1first.contains("BOX=cam1")
             && cam1first.contains("IP=10.77.9.61")
-            && cam1first.contains("STRIH=NDI cam1"),
-        "#1135: a cam1-first set must resolve source=cam1 / 10.77.9.61 / 'NDI cam1'. got=\n{cam1first}"
+            && cam1first.contains(cam1_input),
+        "#1135: a cam1-first set must resolve source=cam1 / 10.77.9.61 / '{cam1_input}'. got=\n{cam1first}"
     );
     // cam1 retired: source moves to cam3 (the next strih-routable member), and every derived value
     // follows — this is the whole point of the ticket.

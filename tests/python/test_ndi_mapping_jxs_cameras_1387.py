@@ -2,6 +2,8 @@
 import importlib.util
 import pathlib
 
+from rig_layout_tree_1569 import committed_layout
+
 _SCRIPTS = pathlib.Path(__file__).resolve().parents[2] / "scripts"
 spec = importlib.util.spec_from_file_location("set_ndi_mapping_jxs", _SCRIPTS / "set-ndi-mapping.py")
 m = importlib.util.module_from_spec(spec)
@@ -9,9 +11,12 @@ spec.loader.exec_module(m)
 
 
 def test_the_box_facts_name_the_jpeg_xs_cameras_by_address():
-    assert m.jxs_cameras_of("10.77.9.202") == {"cam2", "cam3", "cam5"}
-    # issue 1535 (owner 18.11.2026): strih-pp takes cam1/4/6/7 over JPEG XS
-    assert m.jxs_cameras_of("10.77.8.202") == {"cam1", "cam4", "cam6", "cam7"}
+    # issue 1535 (owner 18.11.2026): strih-pp takes cam1/4/6/7 over JPEG XS; issue 1569: in `joint` strih-snv does
+    snv, pp = {"cam2", "cam3", "cam5"}, {"cam1", "cam4", "cam6", "cam7"}
+    if committed_layout() == "joint":
+        snv, pp = snv | pp, set()
+    assert m.jxs_cameras_of("10.77.9.202") == snv
+    assert m.jxs_cameras_of("10.77.8.202") == pp
     assert m.jxs_cameras_of("10.77.8.204") == set(), "stream-pp is no strih: it declares no camera"
     assert m.jxs_cameras_of("192.0.2.1") == set()
 

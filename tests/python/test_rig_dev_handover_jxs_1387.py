@@ -28,6 +28,8 @@ import shutil
 import subprocess
 import sys
 
+import pytest
+
 _ROOT = pathlib.Path(__file__).resolve().parents[2]
 _SCRIPTS = _ROOT / "scripts"
 if str(_SCRIPTS) not in sys.path:
@@ -266,6 +268,7 @@ def _rows(tmp_path, here, host, role, env=None):
     return r.stdout.replace("RC=0\n", "")
 
 
+@pytest.mark.separate_layout
 def test_the_lib_runs_the_verifier_against_the_facts_render_with_the_program_output_on_the_strih(tmp_path):
     here, log = _fake_seeder(tmp_path, {SNV_STRIH: STRIH_ROWS, SNV_STREAM: STREAM_ROWS})
     assert _rows(tmp_path, here, SNV_STRIH, "strih") == STRIH_ROWS

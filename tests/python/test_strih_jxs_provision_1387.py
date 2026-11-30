@@ -78,6 +78,7 @@ def _ndi_only_pp(tmp_path):
 
 # --- the facts ----------------------------------------------------------------------------------------
 
+@pytest.mark.separate_layout
 def test_the_four_fact_files_declare_the_live_snv_path_and_the_pp_path_of_issue_1535():
     assert _fact("strih-snv", "STRIH_JXS_CAMERAS") == "2:7002 3:7003 5:7000"
     assert _fact("strih-snv", "STRIH_JXS_CAMERA_PIN_MS") == "36"
@@ -149,6 +150,7 @@ def test_the_jxs_facts_validator(args, ok, why):
         assert why in r.stderr, r.stderr
 
 
+@pytest.mark.separate_layout
 def test_a_fact_file_with_a_bad_jxs_fact_refuses_to_load(tmp_path):
     for f in FACTS_DIR.glob("*.env"):
         shutil.copy(f, tmp_path)
@@ -172,6 +174,7 @@ def _manifest(box, env=None):
     return r.stdout
 
 
+@pytest.mark.separate_layout
 def test_strih_snv_declares_its_three_camera_inputs():
     specs = oji.parse_manifest(_manifest("strih-snv"))
     assert [(s.name, s.scene) for s in specs] == [("JXS cam2 src", "JXS cam2"), ("JXS cam3 src", "JXS cam3"),
@@ -191,6 +194,7 @@ def test_stream_snv_declares_its_program_input_on_the_programs_stream_id():
                           "genlock_fifo": True, "genlock_grid": False}
 
 
+@pytest.mark.separate_layout
 def test_the_pp_boxes_declare_their_four_camera_inputs_and_the_program_input():
     specs = oji.parse_manifest(_manifest("strih-pp"))
     assert [(s.name, s.scene) for s in specs] == [(f"JXS cam{n} src", f"JXS cam{n}") for n in (1, 4, 6, 7)]
@@ -285,6 +289,7 @@ def test_step6_on_the_stream_box_writes_its_manifest_and_no_output_file(tmp_path
     assert not (home / ".config/obs-studio/plugin_config").exists()
 
 
+@pytest.mark.separate_layout
 def test_step6_on_strih_pp_writes_its_manifest_and_the_output_file_to_stream_pp(tmp_path):
     r, home = _provision(tmp_path, "strih-pp")
     assert r.returncode == 0, r.stdout + r.stderr
@@ -405,6 +410,7 @@ def test_verify_on_a_box_of_a_venue_without_jpeg_xs_notes_and_fails_a_hand_enabl
     assert "FAIL (jxs-output)" in _verify(tmp_path, "strih-pp", home, env=ndi).stdout
 
 
+@pytest.mark.separate_layout
 def test_verify_passes_a_provisioned_strih_pp_with_obs_down(tmp_path):
     _, home = _provision(tmp_path, "strih-pp")
     lines = _verify(tmp_path, "strih-pp", home).stdout.splitlines()

@@ -167,6 +167,7 @@ def test_an_unknown_obs_fleet_name_fails_loudly(tmp_path):
 # consumer helpers
 # ---------------------------------------------------------------------------------------------
 
+@pytest.mark.separate_layout
 def test_version_gate_arms(tmp_path):
     r = _bash(tmp_path, 'echo "L=$(dantesync_fleet_spec linux op)"; echo "W=$(dantesync_fleet_spec win op)";'
                         ' echo "D=$(dantesync_fleet_spec local op)"')

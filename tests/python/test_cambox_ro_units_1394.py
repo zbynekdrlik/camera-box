@@ -670,6 +670,7 @@ def _cli_env(tmp_path, env=None):
     return e, sshdir
 
 
+@pytest.mark.separate_layout
 def test_cli_plan_prints_the_program_and_touches_nothing(tmp_path):
     r, sshdir = _cli(tmp_path, "--plan", "--box", "cam1")
     assert r.returncode == 0, r.stderr
@@ -678,6 +679,7 @@ def test_cli_plan_prints_the_program_and_touches_nothing(tmp_path):
     assert os.listdir(sshdir) == [], "--plan never connects"
 
 
+@pytest.mark.separate_layout
 def test_cli_apply_feeds_the_program_to_bash_on_the_box(tmp_path):
     r, sshdir = _cli(tmp_path, "--apply", "--box", "cam1")
     assert r.returncode == 0, r.stdout + r.stderr

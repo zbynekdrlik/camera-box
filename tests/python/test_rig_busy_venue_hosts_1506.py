@@ -10,6 +10,8 @@ import os
 import pathlib
 import subprocess
 
+import pytest
+
 REPO = pathlib.Path(__file__).resolve().parents[2]
 LIB = REPO / "scripts" / "lib"
 
@@ -23,6 +25,7 @@ def hosts(cam: str) -> subprocess.CompletedProcess:
                           env={**os.environ, "REMOTE_LOG_LIB_DIR": str(LIB)})
 
 
+@pytest.mark.separate_layout
 def test_a_pp_camera_is_guarded_by_the_pp_strih_and_stream():
     r = hosts("cam1")
     assert r.returncode == 0, r.stderr

@@ -130,6 +130,7 @@ def test_no_watchdog_default_roster_grades_a_dsync_graded_node(var):
     assert not set(_source_watchdog(var).split()) & set(_DSYNC_GRADED)
 
 
+@pytest.mark.separate_layout
 def test_the_reach_roster_keeps_every_other_reach_node():
     assert _source_watchdog("DANTE_CLOCK_REACH_NODES") == "cam1 cam4 cam6 cam7 strih-pp stream-pp"
 

@@ -16,6 +16,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from test_obs_jxs_inputs_1387 import CAM2, DEFAULTS, FakeObs, _live_cam2, _manifest, oji  # noqa: E402
 from test_rig_mode_relay_rc_1407 import _at, _run  # noqa: E402
@@ -322,6 +324,7 @@ def test_a_strih_that_declares_no_jpeg_xs_camera_or_no_fact_file_is_a_note(tmp_p
         assert "NOTE" in proc.stdout and "issue 1387" in proc.stdout, proc.stdout
 
 
+@pytest.mark.separate_layout
 def test_strih_pp_enforces_its_four_declared_cameras(tmp_path):
     # issue 1535: the real strih-pp facts declare cam1/4/6/7, so its mapping is enforced like SNV's
     proc, log = _lib(tmp_path, "10.77.8.202")

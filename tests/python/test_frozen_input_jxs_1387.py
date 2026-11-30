@@ -23,6 +23,8 @@ import os
 import pathlib
 import subprocess
 
+import pytest
+
 _ROOT = pathlib.Path(__file__).resolve().parents[2]
 WATCHDOG = _ROOT / "scripts" / "frozen-input-alert-watchdog.sh"
 HEALTH = _ROOT / "scripts" / "lib" / "frozen-input-health.sh"
@@ -158,6 +160,7 @@ def test_a_resolve_the_facts_refuse_warns_and_keeps_the_ndi_default(tmp_path):
 # --- the strih instance (enumerate mode) ---------------------------------------------------------
 
 
+@pytest.mark.separate_layout
 def test_the_strih_instance_always_watches_every_declared_jpeg_xs_camera_beside_the_enumeration(tmp_path):
     rig = Rig(tmp_path, STRIH_LOG)
     rig.run(STRIH_SNV)

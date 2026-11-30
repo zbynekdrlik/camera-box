@@ -16,6 +16,8 @@ import stat
 import re
 import subprocess
 
+import pytest
+
 _ROOT = pathlib.Path(__file__).resolve().parents[2]
 _GATE = _ROOT / "scripts" / "dantesync-version-gate.sh"
 _UPGRADE = _ROOT / "scripts" / "dantesync-fleet-upgrade.sh"
@@ -91,6 +93,7 @@ def _all_on_pin(**over):
 _PP_CAMS = ("cam1", "cam4", "cam6", "cam7")
 
 
+@pytest.mark.separate_layout
 def test_gate_fleet_reads_every_node_including_the_audio_vlan(tmp_path):
     r, _ = _gate(tmp_path, _all_on_pin(), "--fleet")
     assert r.returncode == 0, r.stdout + r.stderr
