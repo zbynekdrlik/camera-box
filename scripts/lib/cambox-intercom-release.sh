@@ -88,12 +88,17 @@ cambox_intercom_test_build() {
 }
 
 # cambox_intercom_build_for ROOT CAMERA -> the ONE build CAMERA may get: `test <run id> <commit>
-# <sha256>` for the test build's own camera, else `release <tag> <sha256>`. rc 1 + the reason otherwise.
+# <sha256>` for the test build's own camera, else `release <tag> <sha256>`. rc 1 + the reason otherwise,
+# and for EVERY camera while both files exist.
 cambox_intercom_build_for() {
   local root="${1:?tree required}" camera="${2:?camera required}" test pin known
   known="$(_cambox_intercom_known)" || return 1
   case " $known " in *" $camera "*) ;; *) _cambox_intercom_pin_err "'${camera}' is no known camera"; return 1 ;; esac
   test="$(cambox_intercom_test_build "$root")" || return 1
+  if [ -n "$test" ] && [ -e "${root%/}/${CAMBOX_INTERCOM_RELEASE_PIN}" ]; then
+    _cambox_intercom_pin_err "both a release pin and a TEST build declaration exist (${CAMBOX_INTERCOM_RELEASE_PIN}, ${CAMBOX_INTERCOM_TEST_PIN}): a TEST build never wins silently, remove one of them"
+    return 1
+  fi
   if [ -n "$test" ] && [ "${test%% *}" = "$camera" ]; then
     printf 'test %s\n' "${test#* }"
     return 0

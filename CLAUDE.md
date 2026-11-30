@@ -26,7 +26,7 @@ Rules live in `.claude/rules/` and auto-load on their `paths:`. One short line p
 - The forked OBS on the Linux AND Windows OBS … → obs-pinned-release.md
 - strih-snv + stream-snv program audio over … → strih-dante-input.md
 - Pinned vstack tag → vstack-pin.md
-- Provisioning / new cam box (USB → setup-device.sh → verify-device.sh) → load `.claude/skills/provision`
+- New cam box provisioning (USB → setup-device.sh → verify-device.sh) → load `.claude/skills/provision`
 - V4L2 capture controls (colour/sharp sets, persistence, chroma metric) → load `.claude/skills/capture`
 - Head-end OPTICAL blur/shutter `[0/8]` … → optical-head-end-preflight.md
 - Genlock OBS (deployed state, monorepo direction, NDI input mapping, timecode lag) → load `.claude/skills/genlock`
@@ -41,7 +41,7 @@ Rules live in `.claude/rules/` and auto-load on their `paths:`. One short line p
 - Rig TEST/EVENT mode switch (#247 `scripts/rig-mode.sh`: pinned QR/burns/genlock per mode, the #246 burn-leak guard) → load `.claude/skills/e2e`
 - The stream box is the Linux stream-snv since … → stream-box-linux.md
 - Stream OBS `Development` scene → stream-development-scene.md
-- Recording-verdict QR decode path (fast/robust gate — the core is `src/probe/recording_decode.rs` since issue 1374, `qr.rs` keeps the primitives and re-exports it; per-recording burn sets, #186 fixtures) → load `.claude/skills/recording-decode`
+- Recording-verdict QR decode path (fast/robust gate; core `src/probe/recording_decode.rs`, `qr.rs` keeps the primitives and re-exports it; per-recording burn sets, #186 fixtures) → load `.claude/skills/recording-decode`
 - Burn-isolated slot recovery in the recording … → burn-region-recovery.md
 - CG-chain receiver-side verdict → cg-chain-verify.md
 - RESOLUME-SNV cg OBS on the genlock fleet → resolume-cg-obs.md

@@ -15,6 +15,7 @@ paths:
   - scripts/lib/cambox-ro-units.sh
   - scripts/cambox-ro-units-apply.sh
   - scripts/lib/cambox-jxs-target.sh
+  - scripts/lib/cambox-intercom-switch.sh
   - tests/python/test_cambox_ro_units_1394.py
   - tests/python/ro_window_fakes_1407.py
   - tests/python/test_rig_mode_relay_rc_1407.py

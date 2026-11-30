@@ -49,7 +49,7 @@ _cic_need=6
 _cic_items="bin unit conf cond drop"
 # The on-box globals, empty here: the printed program sets them.
 _cic_phase="" _cic_camera="" _cic_mode="" _cic_want_enabled="" _cic_stage="" _cic_status_port=""
-_cic_drop_text="" _cic_drop_sha="" _cic_cond_text="" _cic_cond_sha="" _cic_cam="" _cic_id=""
+_cic_drop_text="" _cic_drop_sha="" _cic_cond_text="" _cic_cond_sha="" _cic_cam="" _cic_id="" _cic_left=""
 
 # --- the on-box steps -------------------------------------------------------------------------------
 # Globals: _cic_phase _cic_camera _cic_mode, _cic_prev[]/_cic_want[] (sha per item), _cic_prev_mode,
@@ -338,7 +338,7 @@ _cic_set_enabled() {
 # it is whole.
 _cic_save() {
   local dir="$CAMBOX_INTERCOM_FS$CAMBOX_INTERCOM_SAVED" item ok=1
-  rm -rf "$dir.new" && mkdir -p "$dir.new" || { _cic_why="could not make $dir.new"; return 1; }
+  { [ ! -e "$dir.new" ] || rm -rf "$dir.new"; } && mkdir -p "$dir.new" || { _cic_save_failed "could not make $dir.new"; return 1; }
   for item in $_cic_items; do
     if [ "${_cic_prev[$item]}" = __ABSENT__ ]; then
       : >"$dir.new/$item.absent" || ok=0
@@ -352,8 +352,22 @@ _cic_save() {
     _cic_saved=1
     return 0
   fi
-  _cic_why="could not save the current files to $dir"
+  _cic_save_failed "could not save the current files to $dir"
   return 1
+}
+
+# _cic_save_failed REASON -> after a failed save: the older copy back where it was, the partial one
+# removed. Anything that cannot be cleaned up is named in _cic_why and _cic_left: a leftover is a change,
+# so the refusal then never says "nothing was changed".
+_cic_save_failed() {
+  local dir="$CAMBOX_INTERCOM_FS$CAMBOX_INTERCOM_SAVED" left=""
+  if [ -e "$dir.old" ] && [ ! -e "$dir" ]; then
+    mv "$dir.old" "$dir" || left="$dir.old (the older saved copy, moved aside)"
+  fi
+  if [ -e "$dir.new" ]; then rm -rf "$dir.new" || true; fi
+  if [ -e "$dir.new" ]; then left="${left:+$left and }$dir.new"; fi
+  _cic_left="$left"
+  _cic_why="$1${left:+; $left is left behind}"
 }
 
 # _cic_write -> the files and the enabled state of _cic_mode. The service is disabled BEFORE the camera-box
@@ -474,7 +488,11 @@ _cic_fail() {
   _cic_err "FAIL: [issue 1566] $_cic_box: $1"
   if [ "$_cic_touched" = 0 ]; then
     if _cic_window_close; then
-      _cic_err "REFUSED: [issue 1566] $_cic_box: nothing was changed"
+      if [ -n "$_cic_left" ]; then
+        _cic_err "REFUSED: [issue 1566] $_cic_box: the intercom files and units are as before, only $_cic_left is left behind"
+      else
+        _cic_err "REFUSED: [issue 1566] $_cic_box: nothing was changed"
+      fi
       exit 1
     fi
   else
@@ -528,7 +546,9 @@ _cic_staged_ok() {
     "ExecStart=$CAMBOX_INTERCOM_BIN" | "ExecStart=$CAMBOX_INTERCOM_BIN "*) ;;
     *) _cic_why="the staged unit does not run $CAMBOX_INTERCOM_BIN"; return 1 ;;
   esac
-  if grep -qE '^[[:space:]]*CPUSchedulingPolicy=[[:space:]]*(fifo|rr)' "$_cic_stage/intercom-cambox.service"; then
+  # every way a unit can give its program a real-time priority (packaged drop-ins are a stage-2 check)
+  if grep -qiE '^[[:space:]]*(CPUSchedulingPolicy=[[:space:]]*(fifo|rr)|CPUSchedulingPriority=|LimitRTPRIO=|AmbientCapabilities=[[:space:]]*(~|.*cap_sys_nice))' \
+    "$_cic_stage/intercom-cambox.service"; then
     _cic_why="the staged unit asks for a real-time priority"
     return 1
   fi
@@ -595,7 +615,7 @@ _cic_main() {
   local item change=0 loaded
   _cic_box="$(hostname 2>/dev/null || echo "this camera")"
   declare -gA _cic_prev=()
-  _cic_open=0 _cic_touched=0 _cic_saved=0 _cic_finished=0 _cic_why="" _cic_id=""
+  _cic_open=0 _cic_touched=0 _cic_saved=0 _cic_finished=0 _cic_why="" _cic_id="" _cic_left=""
   trap '' PIPE
   trap _cic_on_exit EXIT
   trap '_cic_fail "interrupted by a signal"' HUP INT TERM
@@ -675,7 +695,7 @@ _cic_resume() {
 _CAMBOX_INTERCOM_STEPS="_cic_say _cic_err _cic_path _cic_enabled _cic_label _cic_who _cic_service_is_down
   _cic_free _cic_owned_by _cic_hold _cic_stopped _cic_service_down _cic_camera_runs _cic_camera_proven
   _cic_camera_to _cic_service_proven _cic_rig_free _cic_service_up _cic_window_open _cic_window_close
-  _cic_put _cic_put_text _cic_set_enabled _cic_save _cic_write _cic_restore _cic_reload _cic_root_mode
+  _cic_put _cic_put_text _cic_set_enabled _cic_save _cic_save_failed _cic_write _cic_restore _cic_reload _cic_root_mode
   _cic_value _cic_readback _cic_refuse _cic_rollback _cic_fail _cic_on_exit _cic_only_known
   _cic_staged_ok _cic_preflight _cic_main _cic_pause _cic_resume"
 

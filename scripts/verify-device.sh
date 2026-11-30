@@ -269,9 +269,12 @@
 #   (bc) the declared intercom mode (issue 1566) -- HARD FAIL: the camera's mode (CAMERA_INTERCOM_MODES
 #        in scripts/camera-set.sh) is what runs: the mode drop-in, the loaded and the running camera-box
 #        value, the intercom-cambox unit (absent, or disabled and inactive) and the owners of the
-#        headset card and UDP 6980 (in-program: camera-box alone, both; off: nothing). An unreadable
-#        fact FAILs, `service` FAILs until stage 2, and a declared TEST build is named. cam2 in the
-#        rig's TEST direct feed passes with its intercom stopped (scripts/lib/cambox-intercom.sh).
+#        headset card and UDP 6980 (in-program: camera-box alone, both; off: nothing). A box that does
+#        not fit is read 3 times 3 s apart; one fitting read passes. So it FAILs when the in-program
+#        intercom is not steadily running, a wait for the headset card or for DNS included, and each
+#        read is reported. An unreadable fact FAILs, `service` FAILs until stage 2, and a declared TEST
+#        build is named. cam2 in the rig's TEST direct feed passes with its intercom stopped
+#        (scripts/lib/cambox-intercom.sh).
 #
 # Exit: 0 iff every check passes. Non-zero if ANY check FAILs or is UNREADABLE (test-strictness --
 # an unreachable/unreadable check is a FAIL, never a silent pass).
@@ -1066,7 +1069,8 @@ Checks:
       [the camera's venue grandmaster] (the venue fact files), never another venue's name
   (bc) the declared intercom mode (issue 1566): the mode drop-in, the loaded and running camera-box
       value, the intercom-cambox unit and the owners of the headset card and UDP 6980 fit the mode in
-      scripts/camera-set.sh; service FAILs until stage 2, a declared TEST build is named
+      scripts/camera-set.sh, on one of 3 reads 3 s apart (it FAILs when the in-program intercom is not
+      steadily running, a card or DNS wait included); service FAILs until stage 2, a TEST build is named
   (aw) fleet kernel line (issue 1446): linux-lowlatency-hwe-24.04 installed (held reads installed),
       the running kernel booted with preempt=full, and uname -r = the image the installed
       linux-image-generic-hwe-24.04 meta depends on; a box off the line is moved by
@@ -1966,23 +1970,25 @@ fi
 # and running camera-box value, the intercom-cambox unit, the owners of the card and UDP 6980), graded
 # by the lib. Inserted after the (ak) check and before the (bb) one, outside the slices other tests
 # EXECUTE. No comment line here may start with a check marker (the slice tests cut at one).
-bcrc=0
 BC_MODE="$(cambox_intercom_mode "$CAMERA_NAME")" || BC_MODE=""   # the reason goes to stderr
-BC_BLOCK="$(ssh_box "$(cambox_intercom_gather_remote_snippet)")" || bcrc=$?
-BC_V="$(cambox_intercom_verdict "$BC_BLOCK" "$BC_MODE" "$CAMERA_NAME")"
+cambox_intercom_read_box() { ssh_box "$(cambox_intercom_gather_remote_snippet)"; }
+BC_V="$(cambox_intercom_verify_reads "$BC_MODE" "$CAMERA_NAME")"
 BC_NOTE="$(cambox_intercom_test_note "$HERE/.." "$CAMERA_NAME")" \
   || fail "the intercom TEST build declaration is not valid (${CAMBOX_INTERCOM_TEST_PIN}, the reason is above, issue 1566)"
-if [ "$bcrc" -ne 0 ]; then
-  fail "could not read the intercom state (ssh rc=$bcrc, issue 1566)"
-elif [ "$BC_V" = ok ]; then
-  ok "intercom mode ${BC_MODE}: the drop-in, camera-box, the service unit and the owners of the card and UDP ${CAMBOX_INTERCOM_PORT} fit it${BC_NOTE:+ (${BC_NOTE}; this mode does not run it)} (issue 1566)"
-elif [ "$BC_V" = ok-rig ]; then
-  ok "intercom mode ${BC_MODE}, stopped for now by the rig's TEST direct feed; rig-mode.sh event brings the declared mode back${BC_NOTE:+ (${BC_NOTE})} (issue 1566)"
-else
-  while IFS= read -r _reason; do
-    [ -n "$_reason" ] && fail "intercom mode ${BC_MODE:-<none>}: ${_reason#FAIL: }${BC_NOTE:+ (${BC_NOTE})} (issue 1566)"
-  done <<< "$BC_V"
-fi
+BC_READ="${BC_V##* }"
+if [ "$BC_READ" -gt 1 ] 2>/dev/null; then BC_READ=" (on read ${BC_READ} of ${CAMBOX_INTERCOM_VERIFY_READS})"; else BC_READ=""; fi
+case "$BC_V" in
+  "ok "*)
+    ok "intercom mode ${BC_MODE}: the drop-in, camera-box, the service unit and the owners of the card and UDP ${CAMBOX_INTERCOM_PORT} fit it${BC_READ}${BC_NOTE:+ (${BC_NOTE}; this mode does not run it)} (issue 1566)" ;;
+  "ok-rig "*)
+    ok "intercom mode ${BC_MODE}, stopped for now by the rig's TEST direct feed; rig-mode.sh event brings the declared mode back${BC_READ}${BC_NOTE:+ (${BC_NOTE})} (issue 1566)" ;;
+  "FAIL: could not read the intercom state "*)
+    fail "${BC_V#FAIL: } (issue 1566)" ;;
+  *)
+    while IFS= read -r _reason; do
+      [ -n "$_reason" ] && fail "intercom mode ${BC_MODE:-<none>}: ${_reason#FAIL: }${BC_NOTE:+ (${BC_NOTE})} (issue 1566)"
+    done <<< "$BC_V" ;;
+esac
 
 # (bb) the camera's USB-C link file (issue 1452) -- HARD FAIL ------------------------------------------
 # shading v0.2.x drives the camera over REST on its USB CDC-NCM link; the relay reads the camera's address

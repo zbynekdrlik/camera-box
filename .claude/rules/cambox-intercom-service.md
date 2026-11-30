@@ -43,6 +43,10 @@ by setup and the CLI before any write, and verify FAILs on it, whatever is pinne
 - "Owns it" means the port, and playback and capture both open, by that one process.
 - `ss` must print its header, or an `ss` that failed would read as a free port.
 - Anything unreadable or in an unknown format is a failure, never "free".
+- **verify (bc)** reads a box that doesn't fit its mode 3 times, 3 s apart, and one fitting read passes.
+  So a short gap (a playback self-heal re-open, the 2 s restart, a DNS wait that ends) passes, and
+  (bc) FAILs when the in-program intercom is not steadily running, including while camera-box waits for
+  the headset card or for DNS. Every read is reported. A mode it can't grade is read once.
 - **A free read proves nothing while the service's unit is active or activating.** It holds neither
   during its 2 s retry wait and can take both again at any moment. Order: stop the unit, prove its process
   GONE (PID + start time, so a reused PID doesn't count), then check. To `service`, camera-box's
@@ -69,13 +73,16 @@ copy, then the files), reload, camera-box proven, then the service proven, then 
   to go back to.
 - **The way back needs a working hub name.** The in-program intercom resolves its target before it
   opens the card. If DNS fails, it can't own the card, and the way back to `in-program` rolls back.
+- A failed saved copy is cleaned up (the older one put back). Whatever can't be is named, and the
+  refusal then never says "nothing was changed".
 - It refuses when camera-box isn't running (an E2E or a deploy may have it stopped), when the root is
   writable, and while the rig's direct feed is on.
 
 ## The rig's TEST direct feed (issue 1482)
 
 It's a temporary stop and never changes the mode. On a cam2 declared `in-program` or `off`, rig-mode's
-commands are byte-identical to before. On `service`:
+commands are byte-identical to before. TEST decides the mode FIRST: an invalid table, or `service` in
+stage 1, ends the remote script before anything is written or removed. On `service` (stage 2):
 - TEST writes its usual drop-in, then stops the service and proves both are released. The service stays
   enabled; its own condition drop-in (`intercom-cambox.service.d/camera-box-rig-direct.conf`) keeps it
   stopped, even after a reboot, while the rig's file exists.
@@ -89,8 +96,8 @@ commands are byte-identical to before. On `service`:
 Neither file exists yet, and then everything refuses. Never commit a placeholder.
 - `scripts/cambox-intercom-release.pin`: the exact tag + sha256. The release's own `.sha256` must match.
 - `scripts/cambox-intercom-test-build.pin`: ONE camera, the GitHub run id, the full commit, the sha256
-  (owner 30.11.2026: a pre-release build for one camera). Only that camera gets it, all others keep the
-  release. The run must be a successful run of exactly that commit. A bad file is refused for every
+  (owner 30.11.2026: a pre-release build for one camera). Only that camera may get it. While BOTH files
+  exist every camera is refused, so a TEST build never wins silently over the release. The run must be a successful run of exactly that commit. A bad file is refused for every
   camera. verify and the plan name it as a TEST build.
 
 ## Stage 2 (waits for intercom's final schema, status JSON, vectors and build)
@@ -105,6 +112,11 @@ Neither file exists yet, and then everything refuses. Never commit a placeholder
 - [ ] setup and the CLI for `service`, then remove the refusal in `cambox_intercom_mode_available`
 - [ ] verify (bc) for `service`: the version and sha256, the config check, the unit (CPU set, nice, user,
   no real-time priority), the owners, the status JSON. The program's read-back needs the status too
+- [ ] the real-time check of the unit covers `CPUSchedulingPolicy=fifo|rr`, `CPUSchedulingPriority=`,
+  `LimitRTPRIO=` and `AmbientCapabilities` with `CAP_SYS_NICE` (or `~`) in the unit file only. Also check
+  the drop-ins the package ships and the merged unit on the box (`systemctl show`)
+- [ ] TEST on the optical feed resumes the service inside the camera-box switch, BEFORE the painter
+  launch: check that order (the marker plays on HDMI there) before a `service` cam2 is used in TEST
 - [ ] **the E2E burn units:** a transient `camera-box-burn-*` unit doesn't read camera-box's drop-ins, so
   it would start the in-program intercom beside the service. Every burn site in `recording-e2e.sh` and
   `loopback-e2e.sh` must pass `CAMERA_BOX_INTERCOM=off` on a camera that isn't `in-program` (today only

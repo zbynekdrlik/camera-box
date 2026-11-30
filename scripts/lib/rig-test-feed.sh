@@ -40,19 +40,27 @@ RIG_TEST_FEED_INTERCOM_DROPIN_LEGACY="${RIG_TEST_FEED_INTERCOM_DROPIN_LEGACY:-/r
 # The box this whole file is about: the painter box.
 RIG_TEST_FEED_BOX="cam2"
 
-# _rig_test_feed_service_cmds pause|resume -> remote bash for a cam2 declared `service` (issue 1566);
-# NOTHING for in-program and off. Without a valid declaration the remote script FAILs (no default).
+# _rig_test_feed_service_cmds gate|pause|resume -> remote bash for cam2's declared intercom mode (issue
+# 1566); NOTHING for in-program and off, so their commands stay byte-identical. A table without a valid
+# mode, or a mode this checkout cannot run (`service` until stage 2), is one statement that ends the
+# remote script (exit 1): `gate` goes FIRST in TEST, so the refusal comes before any write. `gate` prints
+# nothing for a mode that can run; pause / resume then print its step.
 _rig_test_feed_service_cmds() {
-  local mode
+  local mode why
   if ! declare -F cambox_intercom_rig_cmds >/dev/null; then
     # shellcheck source=scripts/lib/cambox-intercom-switch.sh
     . "${BASH_SOURCE[0]%/*}/cambox-intercom-switch.sh"
   fi
-  if ! mode="$(cambox_intercom_mode "$RIG_TEST_FEED_BOX")"; then
-    printf 'echo "FAIL: [issue 1566] no valid intercom mode is declared for %s" >&2; exit 1;\n' "$RIG_TEST_FEED_BOX"
+  if ! mode="$(cambox_intercom_mode "$RIG_TEST_FEED_BOX" 2>/dev/null)"; then
+    printf 'echo %q >&2; exit 1;\n' "FAIL: [issue 1566] no valid intercom mode is declared for ${RIG_TEST_FEED_BOX} (CAMERA_INTERCOM_MODES in scripts/camera-set.sh); nothing was changed"
     return 0
   fi
-  [ "$mode" = service ] || return 0
+  case "$mode" in in-program | off) return 0 ;; esac
+  if ! why="$(cambox_intercom_mode_available "$mode" 2>&1)"; then
+    printf 'echo %q >&2; exit 1;\n' "FAIL: [issue 1566] ${RIG_TEST_FEED_BOX} is declared ${mode}: ${why#cambox-intercom: }; nothing was changed"
+    return 0
+  fi
+  [ "$1" = gate ] && return 0
   cambox_intercom_rig_cmds "$1"
 }
 
@@ -145,6 +153,7 @@ rig_test_feed_marker_device() {
 rig_test_feed_intercom_dropin_cmds() {
   local f q
   f="$(rig_test_feed)" || return 2
+  _rig_test_feed_service_cmds gate
   q="$(printf '%q' "$RIG_TEST_FEED_INTERCOM_DROPIN_LEGACY")"
   printf 'rm -f %s;\n' "$q"
   if [ "$f" = direct ]; then

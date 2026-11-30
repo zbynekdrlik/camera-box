@@ -359,6 +359,12 @@ _cambox_intercom_emit() {
 
 # --- verify-device (bc) ---------------------------------------------------------------------------
 
+# The (bc) reads: a box that does not fit its mode is read again, so a short gap (a playback self-heal
+# re-open, the in-program intercom's 2 s restart, a DNS wait that ends) does not FAIL it. One fitting
+# read passes. A mode that cannot be graded (none, or `service` until stage 2) is read once.
+CAMBOX_INTERCOM_VERIFY_READS=3
+CAMBOX_INTERCOM_VERIFY_GAP=3
+
 # cambox_intercom_gather_remote_snippet -> the read-only bash verify-device runs on the box. One
 # KEY=VALUE line per fact; an unreadable fact is __UNREAD__, and IC_END=1 proves the block is whole.
 # An owner that changes during a read is read again, at most 3 times in all.
@@ -467,4 +473,49 @@ cambox_intercom_verdict() {
   if [ "${v[IC_CARD]}" = unread ]; then fails="${fails}FAIL: the owner of the card could not be read: ${v[IC_CARD_WHY]-}${nl}"; fi
   if [ "${v[IC_PORT]}" = unread ]; then fails="${fails}FAIL: the owner of UDP ${CAMBOX_INTERCOM_PORT} could not be read: ${v[IC_PORT_WHY]-}${nl}"; fi
   if [ -n "$fails" ]; then printf '%s' "$fails"; elif [ -n "$rig" ]; then printf 'ok-rig\n'; else printf 'ok\n'; fi
+}
+
+# _cambox_intercom_oneline TEXT -> the FAIL lines of a verdict joined by `; `, the prefixes cut.
+_cambox_intercom_oneline() {
+  local line out=""
+  while IFS= read -r line; do
+    [ -n "$line" ] || continue
+    out="${out:+$out; }${line#FAIL: }"
+  done <<<"${1-}"
+  printf '%s\n' "$out"
+}
+
+# cambox_intercom_verify_reads MODE CAMERA -> verify-device (bc). The caller defines
+# cambox_intercom_read_box (prints one gather; its rc is the transport's). Prints `ok K` / `ok-rig K`
+# (read K fitted), or FAIL lines: for a mode read once, its verdict; after the retries, a first line
+# saying the mode did not hold, then `FAIL: read K of N: ...` with what each read saw. Always rc 0.
+cambox_intercom_verify_reads() {
+  local mode="${1-}" camera="${2-}" n="$CAMBOX_INTERCOM_VERIFY_READS" k=0 rc block v seen="" transport=0 last=""
+  while [ "$k" -lt "$n" ]; do
+    k=$((k + 1))
+    rc=0
+    block="$(cambox_intercom_read_box)" || rc=$?
+    if [ "$rc" != 0 ]; then
+      v="FAIL: could not read the intercom state (ssh rc=$rc)"
+      transport=$((transport + 1)) last="$rc"
+    else
+      v="$(cambox_intercom_verdict "$block" "$mode" "$camera")"
+    fi
+    case "$v" in ok | ok-rig) printf '%s %s\n' "$v" "$k"; return 0 ;; esac
+    seen="${seen}FAIL: read $k of $n: $(_cambox_intercom_oneline "$v")"$'\n'
+    if ! cambox_intercom_mode_ok "$mode" || [ "$mode" = service ]; then
+      printf '%s\n' "$v"
+      return 0
+    fi
+    if [ "$k" -lt "$n" ]; then sleep "$CAMBOX_INTERCOM_VERIFY_GAP"; fi
+  done
+  if [ "$transport" = "$n" ]; then
+    printf 'FAIL: could not read the intercom state (ssh rc=%s) on %s reads %s s apart\n' "$last" "$n" "$CAMBOX_INTERCOM_VERIFY_GAP"
+  elif [ "$mode" = in-program ]; then
+    printf 'FAIL: the in-program intercom is not steadily running: camera-box did not alone hold the headset card both ways and UDP %s on any of %s reads %s s apart (it may be waiting for the card or for DNS)\n' \
+      "$CAMBOX_INTERCOM_PORT" "$n" "$CAMBOX_INTERCOM_VERIFY_GAP"
+  else
+    printf 'FAIL: the mode %s did not hold on any of %s reads %s s apart\n' "$mode" "$n" "$CAMBOX_INTERCOM_VERIFY_GAP"
+  fi
+  printf '%s' "$seen"
 }
