@@ -36,8 +36,12 @@ TARGETS = {
 
 
 def _env(boxes=None, **over):
+    """No STRIH_* / OBS_FLEET* / ... of the caller. A `reach` camera is probed for real (a name lookup, then a
+    connection to its port 22) unless a test says otherwise, so every process here starts with both of those
+    seams stubbed to fail. An EMPTY OBS_FLEET_HOME is the same as an unset one, it never turns the probe off."""
     drop = ("STRIH_", "DANTESYNC_", "OBS_FLEET", "CAMERA_", "CAMBOX_", "FRAME_PROBE_", "VERIFY_")
     env = {k: v for k, v in os.environ.items() if not k.startswith(drop)}
+    env.update(OBS_FLEET_RESOLVE_CMD="/bin/false", OBS_FLEET_STATUS_PROBE_CMD="/bin/false")
     if boxes:
         env.update(STRIH_BOXES_DIR=str(boxes), DANTESYNC_FLEET_STRIH_BOXES_DIR=str(boxes))
     env.update(over)
@@ -379,13 +383,25 @@ def _fake_bin(tmp_path, body="exit 255"):
     return f"{b}:{os.environ['PATH']}", log
 
 
+def _fake_probes(tmp_path):
+    """(env, log): the reachability seams as recorders. A host resolves to itself, no port answers."""
+    log = tmp_path / "probes"
+    log.write_text("")
+    resolve, probe = tmp_path / "resolve", tmp_path / "probe"
+    resolve.write_text(f'#!/bin/sh\necho "resolve $1" >>"{log}"\necho "$1"\n')
+    probe.write_text(f'#!/bin/sh\necho "probe $1:$2" >>"{log}"\nexit 1\n')
+    for f in (resolve, probe):
+        f.chmod(0o755)
+    return {"OBS_FLEET_RESOLVE_CMD": str(resolve), "OBS_FLEET_STATUS_PROBE_CMD": str(probe)}, log
+
+
 @pytest.mark.parametrize("script,args", [("deploy-fleet.sh", ["--binary", "/bin/true", "--no-relay"]),
                                          ("verify-fleet.sh", []),
                                          ("cambox-ro-units-apply.sh", ["--plan"])])
 def test_a_venue_without_cameras_is_refused_by_name(joint, tmp_path, script, args):
     path, log = _fake_bin(tmp_path)
     r = subprocess.run(["bash", str(SCRIPTS / script), *args, "--venue", "pp"], capture_output=True, text=True,
-                       stdin=subprocess.DEVNULL, env=_env(joint, PATH=path, OBS_FLEET_HOME="", RIG_LEASE_DIR=str(tmp_path)))
+                       stdin=subprocess.DEVNULL, env=_env(joint, PATH=path, OBS_FLEET_HOME="none", RIG_LEASE_DIR=str(tmp_path)))
     assert r.returncode in (1, 2), r.stdout + r.stderr
     assert "venue 'pp' lists no camera" in r.stdout + r.stderr
     assert log.read_text() == "", "no box was dialled, of any venue"
@@ -467,14 +483,19 @@ def test_the_version_report_covers_the_cameras_the_e2e_does_not_measure(layout, 
     acks.write_text("cam7:a test ack\n")
     gate = [str(SCRIPTS / "camera-box-version-gate.sh"), "--fleet-file", str(acks), "--main-pin", "9.9.9",
             "--candidate-pin", "9.9.8", "--other-venues", "--linux"]
-    env = _env(boxes, PATH=path, OBS_FLEET_HOME="")
+    seams, probes = _fake_probes(tmp_path)
+    env = _env(boxes, PATH=path, **seams)
     r = subprocess.run([*gate, "cam2=root@192.0.2.62"], capture_output=True, text=True, env=env)
     report = _ok(r).split("-- camera-box on the other venues")[1]
     dialled = log.read_text().split()
     if name == "separate":
         assert dialled == ["192.0.2.62"] and "venue snv" not in report
         assert all(f"  {c} " in report for c in PP_PORTS), report
+        assert report.count("SKIPPED (unreachable") == 3 and "EXCLUDED (acked offline" in report
+        away = ("10.76.9.61", "10.76.9.64", "10.76.9.66")  # cam7 is acked offline: not even probed
+        assert probes.read_text().splitlines() == [ln for h in away for ln in (f"resolve {h}", f"probe {h}:22")]
         return
+    assert probes.read_text() == "", "a home camera is never probed first"
     assert dialled == ["192.0.2.62", "10.77.9.61", "10.77.9.64", "10.77.9.66"], "cam7 is acked offline"
     assert report.count("PIN-DRIFT (report-only, venue snv") == 3 and "EXCLUDED (acked offline" in report
     assert "redeploy it: scripts/deploy-fleet.sh (report-only" in r.stderr
