@@ -133,7 +133,7 @@ def test_a_fail_row_is_forgot_by_owner_naming_the_input():
 def _shown_row(twin="NDI cam2", spec="JXS cam2 src", scene="Cam 2"):
     """The REAL seeder's row for a twin a scene still shows, so the two texts can't drift apart."""
     import importlib.util as iu
-    sp = iu.spec_from_file_location("oji", REPO / "scripts" / "obs_jxs_inputs.py")
+    sp = iu.spec_from_file_location("oji", _SCRIPTS / "obs_jxs_inputs.py")
     oji = iu.module_from_spec(sp)
     sp.loader.exec_module(oji)
 
@@ -141,6 +141,7 @@ def _shown_row(twin="NDI cam2", spec="JXS cam2 src", scene="Cam 2"):
         return {"GetInputList": {"inputs": [{"inputName": twin, "inputKind": "ndi_source"},
                                             {"inputName": spec, "inputKind": oji.INPUT_KIND}]},
                 "GetInputKindList": {"inputKinds": [oji.INPUT_KIND]},
+                "GetInputDefaultSettings": {"defaultInputSettings": {}},
                 "GetInputSettings": {"inputSettings": {"ndi_source_name": "CAM2 (usb)"}},
                 "GetSceneList": {"scenes": [{"sceneName": scene}]},
                 "GetSceneItemList": {"sceneItems": [{"sourceName": twin, "sceneItemEnabled": True}]}}[req]
