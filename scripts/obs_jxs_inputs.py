@@ -17,7 +17,7 @@ runs `--bootstrap` after the strih_scenes seed:
     the operator's, and the production scene PRO is never written by a tool;
   * `genlock_burn` is never written (the burn sweeps own it), nor any other key of a JPEG XS input;
   * the NDI twin of a declared input is stopped: its sender is cleared, and the stream program's twin
-    `NDI 2ME PGM` also has its `ndi_audio` turned off (twin_diffs, issue 1553);
+    `NDI 2ME PGM` also has its `ndi_audio` turned off. It is left alone, and verify FAILs, on any doubt (twin_state, issue 1553);
   * nothing at all is written while OBS streams or records (or when that cannot be read): the owner's
     rule is that a latency never changes on air. At the launch nothing is live yet.
 
@@ -213,28 +213,70 @@ def ndi_twin(spec):
     return f"NDI cam{m.group(1)}" if m else None
 
 
-def twin_diffs(rpc, spec, twin):
-    """(the settings to write onto `twin`, the sender it still receives). Nothing to write = ({}, "").
-    An absent twin needs nothing. The program twin's NDI audio is off too (issue 1553): the certified table
-    (genlock-forced-table-audit.sh) wants every NDI input of a stream box silent, ndi_audio defaults to TRUE,
-    and the genlock LOCK check pairs the audio of every audio-enabled input."""
+def _twin_shown_in(rpc, twin):
+    """The scenes with an ENABLED item of `twin`; None when the scenes or a scene's items can't be read."""
+    resp = rpc("GetSceneList", {}, ignore_err=True) or {}
+    if not isinstance(resp.get("scenes"), list):
+        return None
+    out = []
+    for sc in resp["scenes"]:
+        items = (rpc("GetSceneItemList", {"sceneName": sc.get("sceneName")}, ignore_err=True) or {}).get("sceneItems")
+        if not isinstance(items, list):
+            return None
+        if any(it.get("sourceName") == twin and it.get("sceneItemEnabled", True) for it in items):
+            out.append(sc.get("sceneName"))
+    return out
+
+
+def twin_state(rpc, spec, twin):
+    """(want, sender, problem): the settings to write onto `twin`, the sender it receives, and why it must be left
+    alone and fail verify ("" = no problem). Doubt is always a problem, never "nothing to do" (issue 1553): an RPC
+    error under ignore_err reads {}, so only a list that was really read makes a twin absent. The program twin's
+    NDI audio is off too: the certified table (genlock-forced-table-audit.sh) wants every NDI input of a stream
+    box silent, ndi_audio defaults to TRUE, and the genlock LOCK check pairs the audio of every audio-enabled
+    input. A program twin a scene still shows isn't stopped: the stream would lose that picture."""
+    program = spec.name == "JXS PGM src"
+    inputs = (rpc("GetInputList", {}, ignore_err=True) or {}).get("inputs")
+    if not isinstance(inputs, list):
+        return {}, "", "the input list can't be read"
+    kinds = {i.get("inputName"): i.get("inputKind") for i in inputs}
+    if twin not in kinds:
+        return {}, "", ""
+    if kinds[twin] != "ndi_source":
+        return {}, "", f"it is a {kinds[twin]}, not an ndi_source"
     st = (rpc("GetInputSettings", {"inputName": twin}, ignore_err=True) or {}).get("inputSettings")
-    if st is None:
-        return {}, ""
+    if not isinstance(st, dict):
+        return {}, "", "its settings can't be read"
     sender = st.get("ndi_source_name") or ""
     want = {"ndi_source_name": ""} if sender else {}
-    if spec.name == "JXS PGM src" and st.get("ndi_audio", True) is not False:
+    if program and st.get("ndi_audio", True) is not False:
         want["ndi_audio"] = False
-    return want, sender
+    if kinds.get(spec.name) != INPUT_KIND:
+        return want, sender, f"'{spec.name}' isn't a usable {INPUT_KIND}, so nothing replaces this input"
+    if program:
+        shown = _twin_shown_in(rpc, twin)
+        if shown is None:
+            return want, sender, "the scenes can't be read"
+        if shown:
+            return want, sender, (f"{', '.join(shown)} still shows it: show '{spec.name}' there instead, or disable "
+                                  f"this item")
+    return want, sender, ""
 
 
 def stop_ndi_twins(rpc, specs, live=False):
     """Stop the NDI twin of every JPEG XS input (an empty sender stops its receiver, overlay keeps the rest;
-    twin_diffs). Returns (lines, ok); with `live` nothing is written and a needed write is refused by name."""
+    twin_state). Returns (lines, ok); a twin with a problem is never written, and with `live` nothing is:
+    each refusal names the twin."""
     lines, ok = [], True
     for spec in specs:
         twin = ndi_twin(spec)
-        want = twin_diffs(rpc, spec, twin)[0] if twin else {}
+        if twin is None:
+            continue
+        want, _, problem = twin_state(rpc, spec, twin)
+        if problem:
+            ok = False
+            lines.append(f"jxs inputs: REFUSED to stop '{twin}': {problem}")
+            continue
         if not want:
             continue
         what = ", ".join(f"{k}={_fmt(v)}" for k, v in want.items())
@@ -349,8 +391,11 @@ def verify_rows(rpc, specs):
         twin = ndi_twin(spec)
         if twin is None:
             continue
-        want, sender = twin_diffs(rpc, spec, twin)
-        if sender:
+        want, sender, problem = twin_state(rpc, spec, twin)
+        if problem:
+            got = f" (it receives '{sender}')" if sender else ""
+            rows.append(("FAIL", f"(jxs-one-input) '{twin}'{got}: {problem} (issue 1553)"))
+        elif sender:
             rows.append(("FAIL", f"(jxs-one-input) '{twin}' still receives '{sender}' beside '{spec.name}': a picture "
                                  f"is received once (the next OBS start stops it, issue 1387)"))
         elif want:

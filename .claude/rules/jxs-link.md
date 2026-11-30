@@ -556,7 +556,7 @@ rig-mode TEST and the soak measure the JPEG XS path" below); `AV_SOAK_STRIH_INPU
 
 ## Slice 3: the strih program -> stream over JPEG XS (design 6504997031)
 
-The strih PROGRAM goes to stream-snv at JPEG XS quality; it was first sent BESIDE `NDI 2ME PGM` (owner decision 5:
+The strih PROGRAM goes to stream-snv at JPEG XS quality; the stream box first received it BESIDE `NDI 2ME PGM` (owner decision 5:
 NDI stays), superseded by the owner decision of 31.10.2026 ("One camera, one receive" below). One sender, one receiver: the cambox sender and the slice-2 source, nothing new on the
 wire.
 
@@ -1813,10 +1813,17 @@ idle receivers cost 4.3 ms of the 33 ms render budget (26.7 -> 22.4 ms, 1.11.202
 
 **The stream program too (owner 31.10.2026, issue 1387 comment 6543644987; issue 1553).** With `JXS PGM src` declared,
 the seeder clears the sender of `NDI 2ME PGM` AND sets `ndi_audio: false`, in one write; the input stays as the backup.
-- The audio key matters: it defaults to true, and the genlock LOCK check pairs the audio of every audio-enabled input.
-  By the code, an input that never gets audio has a hold of 0 against its own latency, so it would read DEGRADED.
+- The audio key matters: it defaults to true, and the genlock LOCK check pairs the audio of every audio-enabled
+  input. By the code, with no video measurement the offset is 0 minus the pin, and only over 33 ms is DEGRADED: a
+  pin of about 1 s is over it, the 3 ms pin isn't. Once video was measured, the kept value is used instead. With
+  `ndi_audio: false` the check skips the input.
+- Doubt is never a PASS or a write: an unreadable list, input or scene, a twin of another kind, an unusable
+  `JXS PGM src`, or a program twin a scene still shows (a fresh collection). Verify FAILs, the seeder refuses.
+- The E2E session gate grades inputs with audit lines. Turning a receiver off in a running OBS adds underruns
+  there; an input without a sender since the OBS start had none (strih-pp, 30.11.2026).
 - Never use `obs_phase2.py idle-receiver` for this: it also turns `genlock_fifo` off, which `strih_scenes.py` FAILs.
-  On stream-pp (30.11.2026), turning the FIFO back on with no sender was followed by `DEGRADED / audio_pairing`
+  On stream-pp (30.11.2026, pin 3 ms), turning the FIFO back on with no sender after video had been received was
+  followed by `DEGRADED / audio_pairing`
   until the sender was restored.
 
 ## The StopRecord frame (owner 2.11.2026)
