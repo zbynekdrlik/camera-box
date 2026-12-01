@@ -73,7 +73,9 @@ def _merged(*values: str) -> str:
 # Owner 1.12.2026 ("odober jednu kameru!"): strih-snv cannot decode 7 JPEG XS cameras (issue 1569 audit),
 # so the joint layout leaves these cameras out of every list: no strih lists them, their cambox gets no
 # JPEG XS target and the E2E does not measure them. Empty it to bring a camera back with its port.
-JOINT_OFF = ("7",)
+# Owner 1.12.2026 ~17:20: "Na zajtra musia byt funkcne kamery 13467" -- the joint rig is cam1 cam3 cam4 cam6
+# cam7 on strih-snv; cam2 (the painter box, its painter role keyed off PAINTER_IP stays) and cam5 are left out.
+JOINT_OFF = ("2", "5")
 
 
 def _without(value: str, off: tuple) -> str:

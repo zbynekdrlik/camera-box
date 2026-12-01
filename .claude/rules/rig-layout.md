@@ -22,8 +22,11 @@ strih-snv and strih-pp as one reversible change. It changes only the repository,
 - `joint` = the cameras are on strih-snv and strih-pp has none. Every joint camera reaches strih-snv over
   JPEG XS (owner 1.12.2026, "AKE NDI KAMERY!!!": no joint camera over NDI, and one camera = one input): the
   moved cameras keep their ports (1:7001 4:7004 6:7006) and their camboxes send to strih-snv 10.77.9.202.
-- `JOINT_OFF` in `scripts/rig_layout.py` (`("7",)` since 1.12.2026, "odober jednu kameru!": strih-snv cannot
-  decode seven JPEG XS cameras) = the cameras `joint` leaves out of EVERY list of both boxes. Such a camera is
+- `JOINT_OFF` in `scripts/rig_layout.py` (`("2", "5")` since 1.12.2026 ~17:20, owner: "Na zajtra musia byt funkcne
+  kamery 13467" -- the joint rig is cam1 cam3 cam4 cam6 cam7; before that `("7",)`, "odober jednu kameru!": strih-snv
+  cannot decode seven JPEG XS cameras) = the cameras `joint` leaves out of EVERY list of both boxes. cam2's PAINTER
+  role (the direct test feed into the splitter, keyed off `PAINTER_IP`) does not need strih, so the E2E source
+  becomes the first active strih-routable camera (cam1). Such a camera is
   on no strih: `cambox_jxs_target` gives `none` (no drop-in), the log-sink / venue / grandmaster lookups refuse
   it by name, it is no dsync fleet row and nothing measures or deploys it. Empty the tuple to bring it back
   with its relay and its JPEG XS port.
