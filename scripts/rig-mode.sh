@@ -296,6 +296,7 @@ CAM7_IP="${CAM7_IP:-10.77.9.67}"
 # recording-e2e.sh's camera_secondary_ip() shape (single lookup site, same facts).
 rig_mode_secondary_ip() {
   case "$1" in
+    cam1) printf '%s' "${CAM1_FIXED_IP:-10.77.9.61}" ;;
     cam3) printf '%s' "$CAM3_IP" ;;
     cam4) printf '%s' "$CAM4_IP" ;;
     cam5) printf '%s' "$CAM5_IP" ;;

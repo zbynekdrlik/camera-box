@@ -511,6 +511,7 @@ CAM7_IP="${CAM7_IP:-10.77.9.67}"
 # a second hand-maintained name->IP table.
 camera_secondary_ip() {
   case "$1" in
+    cam1) printf '%s' "${CAM1_FIXED_IP:-10.77.9.61}" ;;
     cam3) printf '%s' "$CAM3_IP" ;;
     cam4) printf '%s' "$CAM4_IP" ;;
     cam5) printf '%s' "$CAM5_IP" ;;
@@ -696,6 +697,7 @@ BURN_CAM7_RUN_ID="${BURN_CAM7_RUN_ID:-911012}"
 # name -- mirrors camera_secondary_ip's shape, single lookup site.
 camera_secondary_burn_run_id() {
   case "$1" in
+    cam1) printf '%s' "$BURN_CAM1_RUN_ID" ;;
     cam3) printf '%s' "$BURN_CAM3_RUN_ID" ;;
     cam4) printf '%s' "$BURN_CAM4_RUN_ID" ;;
     cam5) printf '%s' "$BURN_CAM5_RUN_ID" ;;
