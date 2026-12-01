@@ -106,7 +106,7 @@ def test_the_report_names_an_idle_input_and_does_not_block_on_it():
     blk = gsc.combine([decide(session())])
     verdict = {"genlock_session_continuity": blk}
     assert not rep.blocks(verdict)
-    text = "\n".join(rep.section(verdict))
+    text = rep.section(verdict)
     line = next(x for x in text.split("\n") if "'JXS cam5 src'" in x)
     assert "nečinný" in line and "len informatívne" in line, line
     assert "❌" not in line, line
