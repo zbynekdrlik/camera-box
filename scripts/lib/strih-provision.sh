@@ -244,8 +244,8 @@ strih_lx_camera_latency_ms() { printf '3'; }
 
 # strih_lx_ndi_output_ini_cmds USER_INI -> print the idempotent bash command that seeds DistroAV's
 # `[NDIPlugin]` program/preview OUTPUT identity into USER_INI (issue 1352): the BARE names
-# `MainOutputName=2ME PGM` / `PreviewOutputName=2ME PVW` + `MainOutputEnabled`/`PreviewOutputEnabled`
-# =true. DistroAV PREPENDS the box hostname -> announced `STRIH-SNV (2ME PGM)` / `(2ME PVW)`; a name
+# `MainOutputName=2ME PGM` / `PreviewOutputName=2ME PVW` + `MainOutputEnabled=true` / `PreviewOutputEnabled`
+# =false (issue 1569). DistroAV PREPENDS the box hostname -> announced `STRIH-SNV (2ME PGM)` / `(2ME PVW)`; a name
 # that ALREADY carried `STRIH-SNV ` here would double it (the `STRIH-SNV (STRIH-SNV (2ME PGM))` bug).
 # MUST run with OBS STOPPED (OBS rewrites user.ini on exit) -- setup-strih is enable-only, so step 7
 # runs before any launch. python3 RawConfigParser upsert (optionxform=str, strict=False): idempotent,

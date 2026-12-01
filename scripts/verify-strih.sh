@@ -666,7 +666,7 @@ command -v avahi-browse >/dev/null 2>&1 \
   || bad "(avahi) avahi-browse MISSING -- install avahi-utils (re-run setup-strih.sh step 4b)"
 
 # 25) DistroAV [NDIPlugin] output identity in user.ini (issue 1352): the BARE names
-#     MainOutputName=2ME PGM / PreviewOutputName=2ME PVW + both Enabled=true (DistroAV prepends the
+#     MainOutputName=2ME PGM / PreviewOutputName=2ME PVW + Main on / Preview OFF (issue 1569) (DistroAV prepends the
 #     hostname -> announced STRIH-SNV (2ME PGM)/(2ME PVW); a namespaced name here would double it).
 #     FAIL loud.
 NDI_USER_INI="${USER_HOME}/.config/obs-studio/user.ini"
