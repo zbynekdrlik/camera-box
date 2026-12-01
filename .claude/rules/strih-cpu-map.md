@@ -1,0 +1,53 @@
+---
+paths:
+  - "scripts/lib/strih-housekeeping.sh"
+  - "scripts/strih-boxes/strih-snv.env"
+  - "systemd/strih-nic-irq-*"
+---
+
+# strih-snv CPU map: the ONE placement plan (issue 1569, owner 1.12.2026)
+
+The owner, 1.12.2026: for weeks the cores have been moved back and forth as if each move started from zero. Each move fixed one thing and broke another. So:
+
+- This file is the only source for CPU / IRQ / thread placement on strih-snv.
+- Read it before any placement change, including a live `taskset`.
+- A move that repeats a failed row below is not made.
+- Every move adds a row here with its date, ticket, reason and the measured effect before and after.
+- dstack takes no placement decision for this box without this map.
+
+## Router entry
+
+strih-snv CPU map -> strih-cpu-map.md
+
+## The box
+
+AMD Ryzen 7 250 (Zen 4, Hawk Point), 8 cores / 16 threads. The SMT pairs are (0,1) (2,3) ... (14,15). Kernel cmdline isolation: see realtime-isolation.md.
+
+## Current map (1.12.2026, 6 JPEG XS cameras)
+
+| CPUs | Role | Measured load |
+|---|---|---|
+| 0 | Task CPU: rustdesk, display watch, OBS launcher, rig-background.slice, intercom-hub (drop-in `intercom-hub.service.d/60-camera-box-cpu.conf` CPUAffinity=0, live 1.12), nvidia-powerd / systemd-logind / dbus-daemon (live `taskset`, NOT persisted yet), dstack's reads (SCHED_IDLE, nice 19, idle I/O) | ~67 % |
+| 1-3 | IRQ-only: the rig NIC enp7s0's 9 vectors, placed by load (strih-housekeeping.md) | 40-55 % softirq each |
+| 4-15 | OBS, plus the program-audio sampler at nice 10 (by design) | ~65 % busy |
+
+Known misfit, still open: the jxs-output program encoder threads run on cores 2-14, which overlap the IRQ CPUs 2-3.
+
+## Attempt history
+
+| Date | Ticket | Change | Effect |
+|---|---|---|---|
+| <=23.11 | 1425 | Everything on 0-1 | Dante rx holes: the RX softirq ran beside the program-audio sampler |
+| 23.11 | 1425 | All NIC IRQs alone on CPU 1 | CPU 1 at 86 % softirq, InDroppedDma 3146, dlink rx_loss 528 -> 800 in 2 min |
+| 24.11 | 1425 | Housekeeping 0-3, IRQs spread by load including task CPU 0 | CPU 0 at 43 % softirq beside the tasks, ~750 InDroppedDma / 25 min |
+| 24.11 | 1425 | Live `ethtool -G enp7s0 rx 8184` | The NIC did not come back. Never again live |
+| 26.11 | 1425 | IRQ-only CPUs 1-3, plus a re-place after every OBS start | Current IRQ placement |
+| 27.11 | 1425 | Weight by per-queue packets, not IRQ rate | cpu3 50.8 % softirq stack-up fixed |
+| 28.11 | 1425 | Periodic skew check (every 5 min, 25 %) | time_squeeze +44577 -> +4911 / 10 min |
+| 28.11 | 1425 | netdev_budget 300 -> 600 A/B | No gain, reverted (the squeeze follows the softirq load) |
+| 16.-19.11 | dstack#326 | The pump drains the sockets itself (no RX thread). No pin, no RT | strih-obs rx_written_late=0, rx_holes flat 18.11 14:34 -> 19.11 13:01. Cost (#526): the drain is long when it shares CPUs with the softirq |
+| 23.11 | dstack#302 | 200 us EEVDF slice on the media threads (stream-snv) | Held on stream-snv. strih-snv: not read |
+| 1.12 07:38 | 1569, dstack#526 | intercom-hub from floating 0-15 (so also 1-3) to CPU 0 | Before: late packets in each of 14 hours (pump 10-46 ms behind). After: 0 late packets 07:38-09:02. Not yet proven under service load |
+| 1.12 07:38 | 1569 | nvidia-powerd, logind, dbus to CPU 0 (taskset) | OBS CPUs 4-15 idle 31.6 -> ~35 % |
+
+Capacity fact, not a placement: 7 JPEG XS cameras do not fit (CPU-bound, issue 1569 audit). The joint rig runs 6.
