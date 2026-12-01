@@ -1404,6 +1404,8 @@ do_test() {
   # rig_heartbeat_write. It only needs require_sshpass above (its drift-guard --check-imag ssh'es imag).
   echo "[obs] #789 TEST-entry HARD-BLOCK: imag genlock build must be current before any measurement (owner 2026-08-19 — gates maximalne striktne, no WARN-and-proceed):"
   require_imag_genlock_current
+  # issue 1566: cam2's declared intercom mode is decided here too, before the first rig change.
+  rig_test_feed_intercom_precheck || exit 1
   # issue 1171: resolve the imag offline-leg decision ONCE so every imag OBS leg below (toggle_burn,
   # set_imag_test_program) skips a legitimately-absent (acked-offline+unreachable) imag instead of
   # aborting the whole TEST switch on 'No route to host'.
