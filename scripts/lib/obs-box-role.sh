@@ -271,18 +271,14 @@ obs_box_seed_manifest_json() {
 }
 
 # obs_box_ndi_output_kvs [ROLE] -> the DistroAV [NDIPlugin] user.ini key=value lines of ROLE (default
-# the loaded box's), one per line: the strih's program output (its preview output named but OFF), or
-# the stream's ONE output. issue 1569 (1.12.2026): the DistroAV preview output stages + memcpys the
-# preview frame on the graphics thread every tick; on strih-snv that made the render miss ticks and
-# every JPEG XS camera repeat/skip in the same second. Its only consumer was the box's own multiview
-# cell (shading, intercom and the cambox HDMI preview never receive it), so it ships disabled.
+# the loaded box's), one per line: the strih's program + preview outputs, or the stream's ONE output.
 obs_box_ndi_output_kvs() {
   local role="${1:-}"
   [ -n "$role" ] || role="$(strih_box_role 2>/dev/null || echo strih)"
   if [ "$role" = stream ]; then
     printf '%s\n' "MainOutputName=${OBS_BOX_STREAM_OUTPUT_NAME}" "MainOutputEnabled=true" "PreviewOutputEnabled=false"
   else
-    printf '%s\n' "MainOutputName=2ME PGM" "PreviewOutputName=2ME PVW" "MainOutputEnabled=true" "PreviewOutputEnabled=false"
+    printf '%s\n' "MainOutputName=2ME PGM" "PreviewOutputName=2ME PVW" "MainOutputEnabled=true" "PreviewOutputEnabled=true"
   fi
 }
 

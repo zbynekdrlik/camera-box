@@ -435,7 +435,7 @@ echo "  obs-websocket :4455 no-auth pre-seeded; Studio Mode is enforced by the s
 USER_INI="${OBS_CFG}/user.ini"
 
 # issue 1352: seed DistroAV's [NDIPlugin] program/preview OUTPUT identity -- the BARE names
-# MainOutputName=2ME PGM / PreviewOutputName=2ME PVW + Main on / Preview OFF (issue 1569). DistroAV PREPENDS the box
+# MainOutputName=2ME PGM / PreviewOutputName=2ME PVW + both Enabled=true. DistroAV PREPENDS the box
 # hostname -> announced STRIH-SNV (2ME PGM) / (2ME PVW); a name that already carried STRIH-SNV here
 # doubles it (the STRIH-SNV (STRIH-SNV (2ME PGM)) bug). Runs with OBS STOPPED (this is enable-only,
 # before any launch; OBS rewrites user.ini on exit). Idempotent RawConfigParser upsert via the ONE
