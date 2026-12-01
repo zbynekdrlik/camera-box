@@ -24,6 +24,17 @@
 use std::path::PathBuf;
 use std::process::Command;
 
+#[path = "support/rig_layout.rs"]
+mod rig_layout;
+
+/// issue 1569: the default measured set is strih-snv's cameras (camera-set.sh reads its fact file), and the
+/// defaults this file pins are the `separate` layout's, so every child bash reads that fact directory.
+fn bash() -> Command {
+    let mut c = Command::new("bash");
+    c.env("STRIH_BOXES_DIR", rig_layout::separate_boxes());
+    c
+}
+
 fn manifest_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
 }
@@ -46,7 +57,7 @@ printf 'ACTIVE\t%s\n' "$CAMERA_ACTIVE_SET"
 printf 'ALIGN\t%s\n' "$CAMERA_ALIGN_SET"
 printf 'SWEEP\t%s\n' "$(camera_active_sweep_pairs)"
 "#;
-    let mut cmd = Command::new("bash");
+    let mut cmd = bash();
     cmd.arg("-c").arg(harness).env("SCRIPT", &script);
     // An override MUST be honoured; the DEFAULT case must NOT inherit this test process's own env.
     match active_override {

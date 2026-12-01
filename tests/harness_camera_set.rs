@@ -234,11 +234,12 @@ fn camera_active_set_default_is_exactly_all_seven_cameras_1216() {
     // regardless of membership. RE-RETIRE either again ONLY if a fresh episode reproduces.
     // issue 1413 (owner 12.10.2026): cam1/cam4/cam6/cam7 moved to Poprad, so the SNV default is
     // the three cameras still at SNV. The venue pin is camera_active_set_default_is_the_snv_venue_cameras_1413.
-    let s = read("scripts/camera-set.sh");
-    assert!(
-        s.contains("CAMERA_ACTIVE_SET=\"${CAMERA_ACTIVE_SET:-cam2 cam3 cam5}\""),
-        "issue 1413: CAMERA_ACTIVE_SET default must be exactly \"cam2 cam3 cam5\" -- the SNV rig's \
-         cameras since cam1/cam4/cam6/cam7 moved to Poprad."
+    // issue 1569: the default is read from strih-snv.env; in the `separate` layout it is the SNV rig's three.
+    assert_eq!(
+        active_excluding(None, ""),
+        "cam2 cam3 cam5",
+        "issue 1413: CAMERA_ACTIVE_SET default must be exactly \"cam2 cam3 cam5\" in the separate layout -- \
+         the SNV rig's cameras since cam1/cam4/cam6/cam7 moved to Poprad."
     );
 }
 
