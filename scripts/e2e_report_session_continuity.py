@@ -55,6 +55,8 @@ def summary_label(verdict):
 
 
 def _glyph(v):
+    if v == "IDLE":
+        return "➖"
     return "✅" if v == "PASS" else ("❌" if v == "FAIL" else "❌ neoverené")
 
 
@@ -68,7 +70,9 @@ def _input_line(box, i):
         parts.append(f"informatívne: dropped_due +{d}")
     if i.get("first_growth"):
         parts.append(f"prvý nárast {i['first_growth']}")
-    if i.get("excluded"):
+    if i.get("idle"):
+        parts.append("nečinný vstup mimo rozloženia rigu, žiadna snímka v celej session: len informatívne")
+    elif i.get("excluded"):
         parts.append("kamera kvitovaná offline: len informatívne")
     elif i.get("report_only"):
         parts.append("CG z resolume (minimálna priorita, rozhodnutie 20.11.2026): len informatívne")
