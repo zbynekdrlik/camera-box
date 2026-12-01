@@ -447,6 +447,9 @@ IMAG_OFFLINE_ACK_REASON="$(cambox_offline_ack_reason "imag")"
 # issue 1534: the BLOCKING whole-session video gate (a repeated frame or lost slice since the OBS start = RED).
 # shellcheck source=scripts/lib/genlock-session-continuity.sh
 . "$HERE/lib/genlock-session-continuity.sh"
+# issue 1569: the event load (cambox monitors, phones, the shading panel + active shading) during the recording.
+# shellcheck source=scripts/lib/e2e-production-load.sh
+. "$HERE/lib/e2e-production-load.sh"
 # #1134: the SOURCE-camera role (the "cam1 role") is no longer hard-pinned to cam1 -- it is the
 # first strih-routable member of CAMERA_ACTIVE_SET (camera_source_box, scripts/camera-set.sh), so
 # retiring cam1 from the active set (its USB grabber hw-faulted -- #1110 -EPROTO, owner order
@@ -2063,6 +2066,7 @@ cleanup() {
   # issue 1485: an abort before [7/8] never reached the normal-path disarm; the background watch loop
   # then held the job open ~50 min. An instant kill, a no-op when it was never armed.
   live_freeze_watch_stop "${FREEZE_WATCH_PID_FILE:-}"
+  e2e_production_load_stop "${OUTDIR:-}"   # issue 1569: an abort before [7/8] never stopped the event load
   # #281 Fix#3: clear the rig-active heartbeat + stop its refresher — before the cam/OBS
   # restores (which may hang). Once the heartbeat lapses, the rig-restore watchdog is free to
   # recover prod if this run left the rig stranded (e.g. the trap itself is interrupted).
@@ -4641,6 +4645,7 @@ fi
 # unreadable/absent tail leaves no file and the report simply omits the genlock-conveyor section.
 # Placed here so the delta spans EXACTLY the recording window -- the [4i/8align] + [4j/8settle]
 # transients are already over (design Prístup 3 rejection).
+e2e_production_load_start "$OUTDIR" "$STRIH" "$STREAM" "$PROBE_BIN_DIR" "$((DURATION + 900))" || exit 1   # issue 1569: the event load
 genlock_audit_snapshot_capture before "$OUTDIR/genlock-audit-before-${RUN_ID}.txt" || true
 program_audio_continuity_mark start "$OUTDIR" "$STREAM" || true   # issue 1439: program-audio window START (stream OBS log line count)
 jxs_link_continuity_mark start "$OUTDIR" "$STRIH" "$STREAM" || true   # issue 1387: JPEG XS link window START (byte marks)
@@ -4927,6 +4932,7 @@ genlock_audit_snapshot_capture after "$OUTDIR/genlock-audit-after-${RUN_ID}.txt"
 program_audio_continuity_mark stop "$OUTDIR" "$STREAM" || true   # issue 1439: program-audio window END (graded after the merge)
 jxs_link_continuity_mark stop "$OUTDIR" "$STRIH" "$STREAM" || true   # issue 1387: JPEG XS link window END (graded after the merge)
 genlock_session_continuity_mark stop "$OUTDIR" "$STRIH" "$STREAM" || true   # issue 1534: whole-session video, window END
+e2e_production_load_stop "$OUTDIR"   # issue 1569: the event load ends with the recording window
 
 # #1124 item 3 — POST-record stomp re-check (profile mode only, report-only). Runs HERE, right
 # after StopRecord while the measurement pins/hold are STILL in force (cleanup()'s teardown
