@@ -21,8 +21,19 @@ from a release before v0.3.0 has no rx_holes and reads UNKNOWN. A status line FA
 device left the media clock), and a `dante-input error:` line in the window. UNKNOWN fails too: no
 opening line, a counter that went backwards or a `dante-input start:` inside the window (the device
 restarted), delivered_frames that did not move (no audio reached OBS). Owner 18.11.2026: a gated counter
-already above 0 on the opening line = a loss EARLIER in this OBS session, FAIL too (`session`). Pure; the
-CLI reads a log slice.
+already above 0 on the opening line = a loss EARLIER in this OBS session, FAIL too (`session`).
+
+Owner 1.12.2026 (issue 1569): an OBS START is not counted, only the stabilised working state. The
+`session` check measures from the END of the OBS start settle, not from the device start: its baseline is
+the gated counters on the first status line at or after the device start (the last `dante-input start:`
+line at or before the window) + SETTLE_S (the whole-session video gate's 60 s,
+scripts/genlock_session_continuity.py). A loss inside the settle is reported (`start_settle`, "in the OBS
+start settle (not graded, owner 1.12.2026)"), never graded; a loss after it FAILs as before. The start
+comes from the slice or from `--head-log` (the log's first `dante-input start:` / `status:` lines,
+`grep -n` numbered, read by the gate because the slice starts 2000 lines before the window). No start
+line, no settle line in the reads, or a settle counter above the opening line (an unseen restart) =
+today's strict device-start baseline, named in `start_settle.strict`; a window opening inside the settle
+(the E2E never does) = UNKNOWN. Pure; the CLI reads a log slice.
 
 The verdict folds into the E2E's `program_audio_continuity` block (scripts/lib/program-audio-continuity.sh),
 so the report and the gate need no second key: `--fold-into BLOCK` writes the Dante result under
@@ -35,8 +46,12 @@ the issue-1485 run (strih-snv); the E2E always passes `--device` from the box fa
 """
 import argparse
 import json
+import os
 import re
 import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from genlock_session_continuity import SETTLE_S  # noqa: E402  the ONE OBS start settle (owner 1.12.2026)
 
 STATUS_MARKER = "dante-input status:"
 # Report-only timing signals (issue 1485): the device's re-anchor after a late wake, and dlink's
@@ -53,6 +68,9 @@ NAMED = ("rx_late", "overruns", "late_blocks", "rx_packets", "blocks", "delivere
 OPTIONAL = ("rx_reordered", "start_holes")
 _FIELD_RE = re.compile(r"(?:^|\s)([a-z_]+)=(\S+)")
 _TS_RE = re.compile(r"^\d\d:\d\d:\d\d\.\d\d\d: ")
+_CLOCK_RE = re.compile(r"^(\d\d):(\d\d):(\d\d\.\d\d\d): ")
+_NUMBERED_RE = re.compile(r"^(\d+):(\d\d:\d\d:\d\d\.\d\d\d: .*)$")
+START_MARKER = "dante-input start:"
 
 
 def parse_status(line):
@@ -72,14 +90,64 @@ def _text(line):
     return (line[m.end():] if m else line).rstrip("\r\n")
 
 
+def _secs(line):
+    m = _CLOCK_RE.match(line)
+    return int(m.group(1)) * 3600 + int(m.group(2)) * 60 + float(m.group(3)) if m else None
+
+
+def _clock(line):
+    return line[:12] if _CLOCK_RE.match(line) else "?"
+
+
+def start_settle(known, opening_abs):
+    """owner 1.12.2026: the session baseline at the end of the OBS start settle. `known` = {log line number:
+    text} of the `dante-input start:` / `status:` lines read; `opening_abs` = the window's opening status
+    line. -> (settle_abs, fields, None) | (None, None, why strict) | ("inside", None, why UNKNOWN)."""
+    starts = [a for a, t in known.items() if START_MARKER in t and a <= opening_abs]
+    if not starts:
+        return None, None, "no `dante-input start:` line at or before the window in the read"
+    s_abs = max(starts)
+    # one device start prints several `start:` lines: the start is the first of the last run of them
+    status_before = [a for a, t in known.items() if STATUS_MARKER in t and a < s_abs]
+    prev = max(status_before) if status_before else 0
+    s_abs = min(a for a in starts if a > prev)
+    t0 = _secs(known[s_abs])
+    if t0 is None:
+        return None, None, f"the `dante-input start:` line has no time stamp: {_text(known[s_abs])}"
+    for a in sorted(k for k in known if k > s_abs):
+        f = parse_status(known[a])
+        ts = _secs(known[a])
+        if f is None or ts is None or (ts - t0) % 86400 < SETTLE_S:
+            continue
+        if a > opening_abs:
+            break
+        return a, f, None
+    o_t = _secs(known.get(opening_abs, ""))
+    if o_t is not None and (o_t - t0) % 86400 < SETTLE_S:
+        return "inside", None, (f"the window opens inside the OBS start settle ({SETTLE_S:.0f} s after "
+                                f"{_clock(known[s_abs])}): the E2E never starts a window there")
+    return None, None, f"no status line {SETTLE_S:.0f} s after the device start ({_clock(known[s_abs])}) in the read"
+
+
+def parse_head(lines):
+    """`grep -n` lines (`N:HH:MM:SS.mmm: text`) -> {N: text}; anything else is ignored."""
+    out = {}
+    for l in lines or ():
+        m = _NUMBERED_RE.match(l.rstrip("\r\n"))
+        if m and (STATUS_MARKER in m.group(2) or START_MARKER in m.group(2)):
+            out[int(m.group(1))] = m.group(2)
+    return out
+
+
 def unknown_block(reason, retryable=False, device="strih-obs"):
     return {"verdict": "UNKNOWN", "pass": False, "device": device, "counters": {}, "failures": [],
             "unknown_reasons": [reason], "retryable": retryable, "error_lines": []}
 
 
-def decide(lines, start_idx, end_idx, device="strih-obs"):
-    """`lines`: the log text from some line on; `start_idx` / `end_idx`: the index of the first line
-    written after the window START / STOP mark (the marks are line counts)."""
+def decide(lines, start_idx, end_idx, device="strih-obs", first_line=1, head=None):
+    """`lines`: the log text from some line on (log line `first_line`); `start_idx` / `end_idx`: the index of
+    the first line written after the window START / STOP mark (the marks are line counts); `head`: the
+    log's first start / status lines, `grep -n` numbered (owner 1.12.2026: the OBS start settle)."""
     status = [(i, parse_status(l)) for i, l in enumerate(lines) if STATUS_MARKER in l]
     status = [(i, f) for i, f in status if f is not None]
     opening = [(i, f) for i, f in status if i < start_idx]
@@ -129,10 +197,40 @@ def decide(lines, start_idx, end_idx, device="strih-obs"):
     # owner 18.11.2026: the counters are totals since the device started (0 at an OBS start), so a loss
     # EARLIER in this OBS session shows on the opening line -- a rig that lost audio between two E2E
     # windows is not a green rig. Counted once: a window delta is graded above, the session part here.
+    # owner 1.12.2026: an OBS START is not counted -- the baseline is the end of the start settle.
     res["session"] = {}
+    known = parse_head(head)
+    known.update({first_line + i: l for i, l in enumerate(lines) if STATUS_MARKER in l or START_MARKER in l})
+    o_abs = first_line + o_i
+    s_abs, settle, why = start_settle(known, o_abs)
+    st = res["start_settle"] = {"settle_s": SETTLE_S, "counters": {}}
+    if s_abs == "inside":
+        res["unknown_reasons"].append(why)
+        settle = None
+    elif settle is not None:
+        burst = {k: _int(settle.get(k)) for k in GATED}
+        back = [k for k in GATED if burst[k] is not None and _int(before.get(k)) is not None
+                and burst[k] > _int(before.get(k))]
+        if back:
+            why = (f"`{back[0]}` went backwards from the settle line to the window's opening line "
+                   f"({burst[back[0]]} -> {_int(before.get(back[0]))}): the device restarted unseen")
+            settle = None
+        else:
+            st["settle_line"] = _clock(known[s_abs])
+            st["counters"] = {k: v for k, v in burst.items() if v}
+    if settle is None:
+        st["strict"] = why
     for k in GATED:
         b = _int(before.get(k))
-        if b:
+        if not b:
+            continue
+        if settle is not None:
+            d = b - (_int(settle.get(k)) or 0)
+            if d > 0:
+                res["session"][k] = d
+                res["failures"].append(f"{k} +{d} earlier in this OBS session, after its start settle "
+                                       f"({st['settle_line']} .. {_clock(lines[o_i])})")
+        else:
             res["session"][k] = b
             res["failures"].append(f"{k}={b} earlier in this OBS session (the device's total since it started)")
     for k in OPTIONAL:
@@ -179,6 +277,12 @@ def summary_lines(res, box="strih"):
         out.append("  deltas: " + " ".join(f"{k}={v['delta']}" for k, v in c.items()))
     if res.get("session"):
         out.append("  earlier in this OBS session: " + " ".join(f"{k}={v}" for k, v in res["session"].items()))
+    ss = res.get("start_settle") or {}
+    if ss.get("counters"):
+        out.append("  in the OBS start settle (not graded, owner 1.12.2026): "
+                   + " ".join(f"{k}={v}" for k, v in ss["counters"].items()))
+    if ss.get("strict") and res.get("session"):   # named where it decides: a strict session loss
+        out.append(f"  session measured from the device start (strict): {ss['strict']}")
     ro = res.get("report_only")
     if ro:
         out.append(f"  timing (report-only): {ro.get('timing_lines', 0)} `dante-input timing:` line(s), "
@@ -194,6 +298,8 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--log", help="the strih OBS log slice (a file)")
     ap.add_argument("--first-line", type=int, default=1, help="the log line number of the slice's first line")
+    ap.add_argument("--head-log", help="the log's first `dante-input start:` / `status:` lines, `grep -n` numbered "
+                    "(owner 1.12.2026: the OBS start settle); absent = the slice only")
     ap.add_argument("--start-line", type=int, help="the log's line count at the window start")
     ap.add_argument("--end-line", type=int, help="the log's line count at the window end")
     ap.add_argument("--unknown", help="an UNKNOWN result with this reason (no log read)")
@@ -216,8 +322,15 @@ def main(argv=None):
         else:
             if lines and lines[-1] == "":
                 lines.pop()
+            head = None
+            if args.head_log:
+                try:
+                    with open(args.head_log, encoding="utf-8", errors="replace") as f:
+                        head = f.read().split("\n")
+                except OSError:
+                    head = None   # strict, named by start_settle.strict
             res = decide(lines, args.start_line - args.first_line + 1, args.end_line - args.first_line + 1,
-                         device=args.device)
+                         device=args.device, first_line=args.first_line, head=head)
     if args.out:
         with open(args.out, "w", encoding="utf-8") as f:
             json.dump(res, f, indent=2)

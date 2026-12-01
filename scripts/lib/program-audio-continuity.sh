@@ -62,8 +62,9 @@ _program_audio_continuity_strih_dante() {
   )
 }
 
-# _program_audio_continuity_strih_read MODE HOST [FROM] -> the strih log's line count (count) or every
-# line after the first FROM lines (since).
+# _program_audio_continuity_strih_read MODE HOST [FROM] -> the strih log's line count (count), every
+# line after the first FROM lines (since) or its first `dante-input start:` / `status:` lines, `grep -n`
+# numbered (dantehead: owner 1.12.2026, the OBS start settle lies before the 2000-line lookback).
 _program_audio_continuity_strih_read() {
   local mode="$1" host="$2" from="${3-}" t="${PROGRAM_AUDIO_CONTINUITY_READ_TIMEOUT_S:-60}"
   _program_audio_continuity_count_ok "$t" || t=60
@@ -73,6 +74,8 @@ _program_audio_continuity_strih_read() {
   fi
   if [ "$mode" = count ]; then
     strih_log_line_count "$host" "${STRIH_USER:-newlevel}" "${STRIH_PW:-newlevel}" "$t"
+  elif [ "$mode" = dantehead ]; then
+    strih_log_dante_head "$host" "${STRIH_USER:-newlevel}" "${STRIH_PW:-newlevel}" "$t"
   else
     strih_log_since_line "$host" "${STRIH_USER:-newlevel}" "${STRIH_PW:-newlevel}" "$from" "$t"
   fi
@@ -82,6 +85,7 @@ _program_audio_continuity_strih_read() {
 _program_audio_continuity_strih_gate() {
   local dir="$1" block="$2" host="${STRIH:-}" py="${_PROGRAM_AUDIO_CONTINUITY_LIB}/../dante_input_continuity.py"
   local s="" e="" from slog="$dir/program-audio-continuity-strih-log.txt" tries step i rc=0 dev
+  local shead="$dir/program-audio-continuity-strih-dante-head.txt"
   dev="$(_program_audio_continuity_strih_dante "$host")" || rc=$?
   if [ "$rc" = 2 ]; then
     echo "    [program-audio] issue 1570: the box facts of the strih ${dev} (${host}) do not load -- its Dante program cannot be graded" >&2
@@ -104,16 +108,20 @@ _program_audio_continuity_strih_gate() {
   step="${PROGRAM_AUDIO_CONTINUITY_STEP_S:-10}"
   _program_audio_continuity_count_ok "$step" || step=10
   tries=$(( ${PROGRAM_AUDIO_CONTINUITY_WAIT_S:-90} / (step > 0 ? step : 1) + 1 ))
+  # owner 1.12.2026 (issue 1569): the session check measures from the end of the OBS start settle -- the
+  # device start is at the log's head, far before the lookback: read its first start / status lines once.
+  # An empty read leaves the grade strict (named in its start_settle), never a silent pass.
+  _program_audio_continuity_strih_read dantehead "$host" 2>/dev/null | tr -d '\r' >"$shead" || true
   for ((i = 1; i <= tries; i++)); do
     if _program_audio_continuity_strih_read since "$host" "$from" 2>/dev/null | tr -d '\r' >"$slog" && [ -s "$slog" ]; then
       rc=0
-      python3 "$py" --device "$dev" --log "$slog" --first-line "$((from + 1))" --start-line "$s" --end-line "$e" \
+      python3 "$py" --device "$dev" --log "$slog" --head-log "$shead" --first-line "$((from + 1))" --start-line "$s" --end-line "$e" \
         --out "$dir/program-audio-continuity-strih.json" >/dev/null 2>&1 || rc=$?
       if [ "$rc" = 2 ] && [ "$i" -lt "$tries" ] && python3 -c 'import json,sys; sys.exit(0 if json.load(open(sys.argv[1])).get("retryable") else 1)' \
            "$dir/program-audio-continuity-strih.json" 2>/dev/null; then
         sleep "$step"; continue
       fi
-      python3 "$py" --device "$dev" --log "$slog" --first-line "$((from + 1))" --start-line "$s" --end-line "$e" \
+      python3 "$py" --device "$dev" --log "$slog" --head-log "$shead" --first-line "$((from + 1))" --start-line "$s" --end-line "$e" \
         --fold-into "$block" 2>&1 | sed 's/^/    /' || true
       return 0
     fi
@@ -129,18 +137,20 @@ _program_audio_continuity_strih_gate() {
 # (_WAIT_S / _STEP_S). A slice that never came is UNKNOWN.
 _program_audio_continuity_stream_dante() {
   local here="$1" dev="$2" log="$3" from="$4" s="$5" e="$6" block="$7" host="${8-}" name="${9-}"
-  local py="${1}/dante_input_continuity.py" res="${3}.dante.json" raw step tries i
+  local py="${1}/dante_input_continuity.py" res="${3}.dante.json" head="${3}.dante-head.txt" raw step tries i
   if [ ! -s "$log" ] || ! _program_audio_continuity_count_ok "$from" || ! _program_audio_continuity_count_ok "$s" \
      || ! _program_audio_continuity_count_ok "$e"; then
     python3 "$py" --box stream --device "$dev" --unknown "the stream OBS log slice was not read (see the line above)" \
       --fold-into "$block" 2>&1 | sed 's/^/    /' || true
     return 0
   fi
+  # owner 1.12.2026 (issue 1569): the device start (the OBS start settle) is at the log's head, before the slice
+  _program_audio_continuity_read dantehead "$host" "$name" 2>/dev/null | tr -d '\r' >"$head" || true
   step="${PROGRAM_AUDIO_CONTINUITY_STEP_S:-10}"
   _program_audio_continuity_count_ok "$step" || step=10
   tries=$(( ${PROGRAM_AUDIO_CONTINUITY_WAIT_S:-90} / (step > 0 ? step : 1) + 1 ))
   for ((i = 1; i < tries; i++)); do
-    python3 "$py" --box stream --device "$dev" --log "$log" --first-line "$from" --start-line "$s" --end-line "$e" \
+    python3 "$py" --box stream --device "$dev" --log "$log" --head-log "$head" --first-line "$from" --start-line "$s" --end-line "$e" \
       --out "$res" >/dev/null 2>&1 || true
     python3 -c 'import json,sys; sys.exit(0 if json.load(open(sys.argv[1])).get("retryable") else 1)' "$res" 2>/dev/null \
       || break
@@ -151,7 +161,7 @@ _program_audio_continuity_stream_dante() {
     fi
   done
   rm -f "$res"
-  python3 "$py" --box stream --device "$dev" --log "$log" --first-line "$from" --start-line "$s" --end-line "$e" \
+  python3 "$py" --box stream --device "$dev" --log "$log" --head-log "$head" --first-line "$from" --start-line "$s" --end-line "$e" \
     --fold-into "$block" 2>&1 | sed 's/^/    /' || true
 }
 
@@ -177,6 +187,8 @@ _program_audio_continuity_sh() {
   local newest='n="$(ls -t -- "$d"/*.txt 2>/dev/null | head -n 1)"; '
   if [ "$mode" = mark ]; then
     printf '%s' "${d}${newest}"'[ -n "$n" ] || exit 3; printf '"'"'%s\t%s\n'"'"' "${n##*/}" "$(wc -l < "$n")"'
+  elif [ "$mode" = dantehead ]; then
+    printf '%s' "${d}"'nice -n 19 grep -a -n -m 60 -e '"'"'dante-input start:'"'"' -e '"'"'dante-input status:'"'"' -- "$d"/'"'${name}'"
   else
     printf '%s' "${d}${newest}"'printf '"'"'#newest\t%s\n'"'"' "${n##*/}"; tail -n +'"${from}"' -- "$d"/'"'${name}'"
   fi
@@ -189,7 +201,10 @@ $dir = Join-Path $env:APPDATA "obs-studio\logs"
 $f = Get-ChildItem -LiteralPath $dir -Filter "*.txt" | Sort-Object LastWriteTime -Descending | Select-Object -First 1
 if (-not $f) { exit 3 }
 '
-  if [ "$mode" = mark ]; then
+  if [ "$mode" = dantehead ]; then
+    printf '%s' "$head"'Select-String -LiteralPath (Join-Path $dir "'"${name}"'") -SimpleMatch -Pattern "dante-input start:", "dante-input status:" |
+  Select-Object -First 60 | ForEach-Object { Write-Output ("{0}:{1}" -f $_.LineNumber, $_.Line) }'
+  elif [ "$mode" = mark ]; then
     printf '%s' "$head"'$fs = [System.IO.FileStream]::new($f.FullName, "Open", "Read", "ReadWrite")
 $r = [System.IO.StreamReader]::new($fs)
 $n = 0

@@ -134,6 +134,17 @@ Dante device `strih-obs` that the obs release's `dante-input.so` runs (dstack's 
   no rx_holes and reads UNKNOWN; in v0.2.0 `underruns` mixed late blocks with skips, so it proves nothing), clock=free or holdover=1, or a `dante-input error:` in the window = FAIL; no
   opening line, a restart, a counter backwards, no delivered frames = UNKNOWN = FAIL. The closing line is
   the second status line after the stop.
+- **Session check from the end of the OBS start settle (owner 1.12.2026, issue 1569):** an OBS START is not
+  counted, only the stabilised working state. The `session` check (owner 18.11.2026: a gated counter that
+  grew before the window FAILs) takes its baseline from the first status line at or after the device start
+  (the first `dante-input start:` line of the last start run at or before the window) + `SETTLE_S`,
+  imported from `genlock_session_continuity.py` (the ONE 60 s settle, pinned equal by a test). The start is
+  at the log's head, far before the 2000-line lookback, so both gates (strih + `stream_dante`) read it once
+  more (`dantehead`: `grep -a -n -m 60` of the start / status lines, `strih_log_dante_head`) and pass it as
+  `--head-log`. The settle burst is `start_settle.counters`, report-only ("in the OBS start settle (not
+  graded, owner 1.12.2026)"); no start line, no settle line in the reads, or a settle counter above the
+  opening line (an unseen restart) = the strict device-start baseline, named in `start_settle.strict`
+  (never a silent pass); a window opening inside the settle = UNKNOWN.
 - **Timing signals, report-only (issue 1485, 12.11.2026):** the window grade counts `dante-input timing:`
   lines and dlink's `engine pump lost or overran blocks` WARN inside the same window as the counters (it
   opens at the last status line BEFORE the start mark, so a line between that and the mark is inside):

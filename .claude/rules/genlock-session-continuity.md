@@ -13,8 +13,9 @@ paths:
 Owner ROZHODNUTÉ 18.11.2026 (repeated since the project start): the full-path E2E is a STRICT zero
 frame / zero sample loss gate for the WHOLE OBS session. A 4-5 min recording window is a sample; a
 frame repeated or a slice lost between two runs made every run green while the rig was not. The audio
-half is `dante_input_continuity.py`'s `session` check (a gated counter above 0 on the opening status
-line FAILs). This is the video half, BLOCKING.
+half is `dante_input_continuity.py`'s `session` check (a gated counter that grew between the end of
+the OBS start settle -- this gate's `SETTLE_S`, owner 1.12.2026 -- and the opening status line FAILs).
+This is the video half, BLOCKING.
 
 ## The decision (`scripts/genlock_session_continuity.py`, pure)
 
