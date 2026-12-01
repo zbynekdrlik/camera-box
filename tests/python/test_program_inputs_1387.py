@@ -77,6 +77,13 @@ def _snv_jxs_cams():
     return " ".join(f"cam{e.split(':')[0]}" for e in _fact("strih-snv", "STRIH_JXS_CAMERAS").split())
 
 
+def _source_of(cams):
+    """The E2E source among CAMS (issue 1569: the committed layout decides them): cam5 (the test camera's
+    USB-C) while it is one of them, else the first strih-routable one (cam2, the painter, never is)."""
+    cams = cams.split()
+    return "cam5" if "cam5" in cams else next(c for c in cams if c != "cam2")
+
+
 # ---------------------------------------------------------------------------------------------------
 # the resolver
 
@@ -355,10 +362,11 @@ def _preflight(tmp_path, rows, measure=None, env=None):
     here, log = _fake_here(tmp_path, rows, measure)
     out = tmp_path / "out"
     out.mkdir()
-    e = {"ALL_CAMBOX": "1", "CAMERA_ACTIVE_SET": "cam2 cam3 cam5"}
+    cams = _snv_jxs_cams()  # the home rig's JPEG XS cameras of the committed layout (cam2 cam3 cam5 in `separate`)
+    e = {"ALL_CAMBOX": "1", "CAMERA_ACTIVE_SET": cams}
     e.update(env or {})
-    r = _bash('program_inputs_resolve "$1" "$2" cam5\nprogram_inputs_jxs_preflight "$3" "$1" "$2" "$4" 77 || echo "RC=$?"',
-              SNV_STRIH, SNV_STREAM, str(here), str(out), env=e)
+    r = _bash('program_inputs_resolve "$1" "$2" "$5"\nprogram_inputs_jxs_preflight "$3" "$1" "$2" "$4" 77 || echo "RC=$?"',
+              SNV_STRIH, SNV_STREAM, str(here), str(out), _source_of(cams), env=e)
     calls = log.read_text().splitlines() if log.exists() else []
     return r, calls, out
 
@@ -415,10 +423,12 @@ def test_a_single_camera_run_skips_the_measure(tmp_path):
 
 
 def test_an_acked_offline_camera_is_left_out_of_the_measure(tmp_path):
+    cams = _snv_jxs_cams().split()
+    assert "cam3" in cams and len(cams) > 1, cams
     _r, calls, _out = _preflight(tmp_path, {SNV_STRIH: GOOD_STRIH, SNV_STREAM: GOOD_STREAM},
                                  env={"PREFLIGHT_EXCLUDED_CAMS": "cam3"})
     m = json.loads(calls[2].split(" ", 1)[1])
-    assert m[m.index("--sources") + 1] == "JXS cam2 src,JXS cam5 src"
+    assert m[m.index("--sources") + 1] == ",".join(f"JXS {c} src" for c in cams if c != "cam3")
 
 
 def test_the_ndi_path_runs_none_of_the_jpeg_xs_step(tmp_path):
@@ -778,14 +788,16 @@ def test_rig_mode_test_burns_follow_the_jpeg_xs_inputs_on_the_snv_venue():
     r = _rig()
     assert r.returncode == 0, r.stderr
     lines = r.stdout.splitlines()
-    assert lines[:3] == ["path=jxs", "strih=JXS cam5 src", "stream=JXS PGM src"]
-    assert f"{SNV_STRIH}|JXS cam5 src|strih" in lines and f"{SNV_STREAM}|JXS PGM src|stream" in lines
+    src = _source_of(" ".join(f"cam{n}" for n in _fact("strih-snv", "STRIH_CAMERAS").split()))  # the default set
+    assert lines[:3] == ["path=jxs", f"strih=JXS {src} src", "stream=JXS PGM src"]
+    assert f"{SNV_STRIH}|JXS {src} src|strih" in lines and f"{SNV_STREAM}|JXS PGM src|stream" in lines
 
 
 def test_rig_mode_on_a_venue_without_facts_keeps_the_ndi_defaults():
     r = _rig({"STRIH_IP": NOWHERE_A, "STREAM_IP": NOWHERE_B})
     assert r.returncode == 0, r.stderr
-    assert r.stdout.splitlines()[:3] == ["path=ndi", "strih=NDI cam5", "stream=NDI 2ME PGM"]
+    src = _source_of(" ".join(f"cam{n}" for n in _fact("strih-snv", "STRIH_CAMERAS").split()))  # the default set
+    assert r.stdout.splitlines()[:3] == ["path=ndi", f"strih=NDI {src}", "stream=NDI 2ME PGM"]
 
 
 def test_rig_mode_resolves_between_the_hosts_and_the_burn_targets_above_the_source_guard():

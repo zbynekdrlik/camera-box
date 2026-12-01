@@ -48,6 +48,13 @@ def _fact(box, key):
     raise KeyError(key)
 
 
+def _snv_jxs_camera():
+    """(camN, target) of the first JPEG XS camera strih-snv lists in the committed layout (issue 1569: which
+    cameras that is follows rig_layout, cam5 is on no strih in `joint` since 1.12.2026)."""
+    n, port = _fact("strih-snv", "STRIH_JXS_CAMERAS").split()[0].split(":")
+    return f"cam{n}", f"{_fact('strih-snv', 'STRIH_IP')}:{port}"
+
+
 JXS_KEYS = ("STRIH_JXS_CAMERAS", "STRIH_JXS_CAMERA_PIN_MS", "STRIH_JXS_CAMERA_MAX_BPP", "STRIH_JXS_PROGRAM_PORT",
             "STRIH_JXS_PROGRAM_PIN_MS")
 
@@ -124,7 +131,8 @@ def test_a_camera_no_venue_lists_has_no_target():
 
 def test_the_venue_lookup_keeps_its_two_old_answers(tmp_path):
     # the third field must not leak into the venue (remote_log_camera_venue) or the sink
-    r = _bash('remote_log_camera_venue cam5; remote_log_sink_ip cam5')
+    cam, _ = _snv_jxs_camera()
+    r = _bash('remote_log_camera_venue "$1"; remote_log_sink_ip "$1"', cam)
     assert r.stdout.splitlines() == ["snv", "10.77.9.202"], r.stdout
     # a synthetic venue file without the JPEG XS fact (an older checkout) reads none
     (tmp_path / "strih-aa.env").write_text("STRIH_ROLE=strih\nSTRIH_IP=10.0.0.1\nSTRIH_VENUE=aa\nSTRIH_CAMERAS=2\n")
@@ -484,10 +492,12 @@ def test_apply_refuses_a_bad_target():
 
 
 def test_the_cli_prints_the_target_and_the_program():
-    r = subprocess.run(["bash", str(LIB), "--target", "cam5"], capture_output=True, text=True, timeout=60)
-    assert r.returncode == 0 and r.stdout == "10.77.9.202:7000\n", r.stderr
-    r = subprocess.run(["bash", str(LIB), "--apply-program", "cam5"], capture_output=True, text=True, timeout=60)
-    assert r.returncode == 0 and "_cjx_want=10.77.9.202:7000" in r.stdout and "_cjx_main </dev/null" in r.stdout
+    cam, target = _snv_jxs_camera()
+    assert target.startswith("10.77.9.202:"), target
+    r = subprocess.run(["bash", str(LIB), "--target", cam], capture_output=True, text=True, timeout=60)
+    assert r.returncode == 0 and r.stdout == target + "\n", r.stderr
+    r = subprocess.run(["bash", str(LIB), "--apply-program", cam], capture_output=True, text=True, timeout=60)
+    assert r.returncode == 0 and f"_cjx_want={target}" in r.stdout and "_cjx_main </dev/null" in r.stdout
     assert subprocess.run(["bash", "-n"], input=r.stdout, text=True).returncode == 0
     r = subprocess.run(["bash", str(LIB), "--target", "cam9"], capture_output=True, text=True, timeout=60)
     assert r.returncode == 0 and r.stdout == "none\n", "no venue lists cam9 (issue 1569)"

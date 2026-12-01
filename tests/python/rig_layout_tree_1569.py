@@ -29,7 +29,7 @@ def committed_layout():
 
 def committed_off():
     """The cameras (camN) the committed layout leaves on no strih: rig_layout.JOINT_OFF in `joint`, none in
-    `separate` (issue 1569, owner 1.12.2026: cam7 off for the joint rig)."""
+    `separate` (issue 1569, owner 1.12.2026: the joint rig is cameras 1 3 4 6 7, so cam2 and cam5 are off)."""
     return [f"cam{n}" for n in rig_layout.JOINT_OFF] if committed_layout() == "joint" else []
 
 

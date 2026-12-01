@@ -134,9 +134,10 @@ def test_the_address_check_does_not_depend_on_the_callers_ifs():
 
 def test_the_resolver_leaves_the_callers_shell_alone_and_survives_noglob():
     # setup-device / verify-device run under set -euo pipefail; the version gates build specs under -f.
-    r = _bash('set -f\nshopt -s failglob\nx="$(remote_log_sink_ip cam5)"\necho "sink=$x"\n'
+    cam = "cam" + _fact("strih-snv", "STRIH_CAMERAS").split()[0]  # an SNV camera of the committed layout
+    r = _bash('set -f\nshopt -s failglob\nx="$(remote_log_sink_ip "$1")"\necho "sink=$x"\n'
               'declare -F strih_box_parse_file >/dev/null && echo LEAKED || echo clean\n'
-              '[[ $- == *f* ]] && echo noglob-kept')
+              '[[ $- == *f* ]] && echo noglob-kept', cam)
     assert r.returncode == 0, r.stderr
     assert r.stdout.splitlines() == ["sink=10.77.9.202", "clean", "noglob-kept"], r.stdout
 

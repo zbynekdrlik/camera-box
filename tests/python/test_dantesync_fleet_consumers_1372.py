@@ -113,8 +113,12 @@ def test_gate_fleet_a_credvar_row_is_dialled_with_its_own_credential(tmp_path):
     assert r.returncode == 0, r.stdout + r.stderr
     dials = dict(line.split(" ", 1) for line in log.splitlines())
     assert dials["master@10.77.7.31"] == "cred-secret"
-    assert dials["root@10.77.9.62"] == "fleet-default"
+    from rig_layout_tree_1569 import committed_off
+    cam = next(c for c in ("cam2", "cam3", "cam5") if c not in committed_off())  # an SNV camera row (issue 1569)
+    assert dials[f"root@{_IPS[cam]}"] == "fleet-default"
     assert dials["alexnb@10.77.7.109"] == "fleet-default"
+    for off in committed_off():  # on no strih, so no fleet row: never dialled
+        assert f"root@{_IPS[off]}" not in dials, off
 
 
 def test_gate_fleet_missing_credvar_value_is_unknown_never_the_default(tmp_path):

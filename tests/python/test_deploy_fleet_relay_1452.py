@@ -35,6 +35,7 @@ from shading_release_fake_1487 import fake_release_env  # noqa: E402
 from test_ro_window_sites_1407 import (  # noqa: E402
     _DEPLOY, _OLD_CAMERA_BOX, _camera_box_artifact, _dev1_bin, _log_file_tools,
 )
+from rig_layout_tree_1569 import committed_off  # noqa: E402
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 LIB = ROOT / "scripts" / "lib" / "bkshading-relay-version.sh"
@@ -45,6 +46,10 @@ ALIGN = ROOT / "scripts" / "lib" / "camera-box-parity-align.sh"
 DEPLOY_RELAY = ROOT / "scripts" / "bkshading-deploy-relay.sh"
 
 _OLD_RELAY = b"#!/bin/bash\necho 'bkshading-relay 1.7.0-dev.810'\n"
+# The home-rig box the deploys run on: an SNV camera that a strih lists in the committed layout (issue 1569:
+# `joint` leaves cam2 and cam5 out, and the relay deploy of a camera on no strih is refused, its venue's
+# strih/stream guard cannot be resolved).
+_CAM = next(c for c in ("cam2", "cam3") if c not in committed_off())
 
 
 def _relay_artifact(tmp_path, version="9.9.9-test"):
@@ -78,8 +83,8 @@ def _live(box, name):
 
 
 def _deploy_with_relay(tmp_path, args, relay_live=_OLD_RELAY, relay_active=False, gh_dir=None,
-                       camera_set="cam2", **extra):
-    """Run the REAL deploy-fleet.sh over CAMERA_SET=cam2 against the issue-1407 fake box (the
+                       camera_set=_CAM, **extra):
+    """Run the REAL deploy-fleet.sh over CAMERA_SET=_CAM against the issue-1407 fake box (the
     _deploy harness of test_ro_window_sites_1407.py), with an old camera-box and, unless relay_live
     is None, an old relay already on the box. GH_DIR goes first on PATH (a fake gh)."""
     box = make_box(tmp_path, root="ro")
@@ -136,7 +141,7 @@ def test_fleet_upgrade_swaps_an_old_relay_to_the_pin_and_names_both_versions(tmp
     assert root(box) == "ro"
     line = _summary(proc)
     assert "FLEET ALIGNED" in line, line
-    assert "cam2 camera-box=9.9.9-test relay=9.9.9-test" in line, line
+    assert f"{_CAM} camera-box=9.9.9-test relay=9.9.9-test" in line, line
 
 
 def test_an_active_relay_is_stopped_for_the_swap_and_started_again_on_a_read_only_root(tmp_path):
@@ -159,7 +164,7 @@ def test_a_box_without_a_relay_is_reported_not_installed_never_a_failure(tmp_pat
     assert not _live(box, "bkshading-relay").exists(), "a relay is never installed where none was"
     assert "[bkshading-deploy-relay]" not in out, out
     line = _summary(proc)
-    assert "FLEET ALIGNED" in line and "cam2 camera-box=9.9.9-test relay=not installed" in line, line
+    assert "FLEET ALIGNED" in line and f"{_CAM} camera-box=9.9.9-test relay=not installed" in line, line
 
 
 def test_no_relay_leaves_the_relay_alone_and_still_names_its_version(tmp_path):
@@ -191,7 +196,7 @@ def test_a_relay_refused_by_a_foreign_rig_lease_is_named_and_camera_box_still_al
         RIG_LEASE_DIR=str(lease), RIG_LEASE_REPO="", RIG_LEASE_RUN_ID="", GITHUB_REPOSITORY="", GITHUB_RUN_ID="")
     out = proc.stdout + proc.stderr
     assert proc.returncode == 1, out
-    assert "cam2-relay(rig lease held" in out, out
+    assert f"{_CAM}-relay(rig lease held" in out, out
     assert _live(box, "bkshading-relay").read_bytes() == _OLD_RELAY
     assert _live(box, "camera-box").read_bytes() == _camera_box_artifact(tmp_path).read_bytes()
 
@@ -219,7 +224,7 @@ def test_a_box_whose_camera_box_close_left_the_root_writable_gets_no_relay_deplo
     assert "[bkshading-deploy-relay]" not in out, out
     assert _live(box, "bkshading-relay").read_bytes() == _OLD_RELAY
     assert "relay not deployed: the root is not verified read-only" in out, out
-    assert "cam2-relay(not deployed: the root is not verified read-only)" in out, out
+    assert f"{_CAM}-relay(not deployed: the root is not verified read-only)" in out, out
 
 
 def _fake_gh(tmp_path, cb, rl):
@@ -378,7 +383,7 @@ def test_a_box_already_on_the_pin_is_left_alone(tmp_path):
     assert "[bkshading-deploy-relay]" not in out, out
     assert "already on the pin (9.9.9-test)" in out, out
     assert not any("stop bkshading-relay" in c for c in log(box)), "\n".join(log(box))
-    assert "cam2 camera-box=9.9.9-test relay=9.9.9-test" in _summary(proc)
+    assert f"{_CAM} camera-box=9.9.9-test relay=9.9.9-test" in _summary(proc)
 
 
 def test_the_relay_version_has_nothing_to_do_with_camera_box(tmp_path):

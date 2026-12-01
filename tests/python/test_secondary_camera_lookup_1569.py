@@ -1,6 +1,6 @@
 """issue 1569 -- every camera the joint rig measures resolves in the E2E's per-camera lookups.
 
-In the joint layout the source box is cam5, so cam1 becomes a SECONDARY camera. The E2E run of
+In the joint layout of that night the source box was cam5, so cam1 became a SECONDARY camera. The E2E run of
 1.12.2026 03:04 (run 46548658427) stopped at its [0/8] dantesync version gate with
 `camera_secondary_ip: unknown secondary camera 'cam1'`: the secondary lookups listed cam3..cam7
 only. This test cuts each lookup function out of its script and runs it for every camera the
@@ -75,8 +75,24 @@ def test_rig_mode_resolves_every_secondary_camera_ip():
         assert r.stdout == _fact_ip(cam), (cam, r.stdout)
 
 
-def test_the_joint_default_secondary_set_needs_cam1():
-    """The case the run hit: the joint default (source cam5) puts cam1 into the secondary set."""
-    r = _bash('. "$1"; camera_active_secondary_set', str(CAMSET))
-    assert r.returncode == 0, r.stderr
-    assert "cam1" in r.stdout.split(), r.stdout
+def test_every_camera_of_the_default_secondary_set_resolves():
+    """The case the run hit: the joint default (source cam5 then) put cam1 into the secondary set. Whichever
+    source the committed layout gives (cam1 since cam5 left the joint rig, owner 1.12.2026), every camera of
+    the default secondary set resolves, and cam1 is a secondary camera as soon as another camera is the
+    source."""
+    head = _assignments(E2E, r"^CAM[0-9]+(_[A-Z]+)?_IP=")
+    fn = _function(E2E, "camera_secondary_ip")
+    active = _bash('. "$1"; printf %s "$CAMERA_ACTIVE_SET"', str(CAMSET)).stdout.split()
+    others = [c for c in active if c not in ("cam1", "cam2")]
+    for source in [""] + (others[:1] if "cam1" in active else []):
+        r = _bash('[ -z "$2" ] || export CAMERA_SOURCE_BOX="$2"\n. "$1"; camera_active_secondary_set',
+                  str(CAMSET), source)
+        assert r.returncode == 0, r.stderr
+        secondary = r.stdout.split()
+        assert secondary and "cam2" not in secondary, (source, r.stdout)
+        if source:
+            assert "cam1" in secondary and source not in secondary, (source, r.stdout)
+        for cam in secondary:
+            assert cam in SECONDARY_CANDIDATES, cam
+            r = _bash('. "$1"\n' + head + fn + 'camera_secondary_ip "$2"', str(CAMSET), cam)
+            assert r.returncode == 0 and r.stdout == _fact_ip(cam), (cam, r.stdout, r.stderr)

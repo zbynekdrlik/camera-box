@@ -143,13 +143,14 @@ def test_deploy_fleet_brings_a_mapped_box_onto_its_own_pin(tmp_path):
     mapdir = tmp_path / "map"
     mapdir.mkdir()
     (mapdir / "rest.pin").write_text(pin_text("9.9.8-rest", {"bkshading-relay-linux-amd64": _sha(rest)}))
-    (mapdir / "boxes.txt").write_text("cam2 rest.pin\n")
+    cam = fleet._CAM  # the deploy harness's box, a camera of the committed layout (issue 1569)
+    (mapdir / "boxes.txt").write_text(f"{cam} rest.pin\n")
     proc, box = fleet._deploy_with_relay(tmp_path, ["--binary", str(fleet._camera_box_artifact(tmp_path))],
                                          SHADING_RELEASE_BOXES_FILE=str(mapdir / "boxes.txt"))
     out = proc.stdout + proc.stderr
     assert proc.returncode == 0, out
     assert fleet._live(box, "bkshading-relay").read_bytes() == rest.read_bytes(), out
-    assert "cam2=9.9.8-rest" in out and "cam2 camera-box=9.9.9-test relay=9.9.8-rest" in fleet._summary(proc)
+    assert f"{cam}=9.9.8-rest" in out and f"{cam} camera-box=9.9.9-test relay=9.9.8-rest" in fleet._summary(proc)
 
 
 def _deploy_relay(tmp_path, name, args, env_extra=None, rest_bytes_pinned=False):

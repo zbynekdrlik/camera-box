@@ -43,7 +43,10 @@ def test_a_pp_camera_gets_the_pp_grandmaster():
 
 
 def test_an_snv_camera_gets_the_snv_grandmaster():
-    for cam in ("cam2", "cam3", "cam5"):
+    from rig_layout_tree_1569 import committed_off
+    snv = [c for c in ("cam2", "cam3", "cam5") if c not in committed_off()]  # issue 1569: the rest has none
+    assert snv, "an SNV camera is on a strih in either layout"
+    for cam in snv:
         r = _bash(f"dantesync_fleet_camera_gm_host {cam}")
         assert r.returncode == 0, r.stderr
         assert r.stdout.strip() == _fact("strih-snv", "STRIH_DANTE_GM") == "video-clock.lan"

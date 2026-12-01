@@ -3,9 +3,9 @@
 `separate` (today: strih-snv has cameras 2 3 5, strih-pp 1 4 6 7) and `joint` (all seven on strih-snv, none on
 strih-pp). The switch edits the camera facts and the generated node list in the repository, nothing else. In
 `joint` every camera reaches strih-snv over JPEG XS (owner 1.12.2026, no joint camera over NDI): the moved 1, 4,
-6, 7 keep their ports and their camboxes send to strih-snv. The cameras in rig_layout.JOINT_OFF (cam7 since
-1.12.2026: strih-snv cannot decode seven JPEG XS cameras) are on no strih in `joint`: no list names them, their
-cambox gets no JPEG XS target and nothing measures them.
+6, 7 keep their ports and their camboxes send to strih-snv. The cameras in rig_layout.JOINT_OFF (cam2 and cam5
+since 1.12.2026 ~17:20, owner: "Na zajtra musia byt funkcne kamery 13467"; cam7 before that) are on no strih in
+`joint`: no list names them, their cambox gets no JPEG XS target and nothing measures them.
 The default measured set (CAMERA_ACTIVE_SET) is strih-snv's cameras, so it follows the layout.
 Every run of it here works on a temporary copy of scripts/. The consumers of the facts are read in both
 layouts through the repository's real code, with the fact directory of that layout.
@@ -39,14 +39,17 @@ JOINT_CAMS = [c for c in CAMS if c not in OFF]
 TARGETS = {
     "separate": SNV_TARGETS | {c: f"10.77.8.202:{p}" for c, p in PP_PORTS.items()},
     # every joint camera over JPEG XS; a camera left out is on no venue, so its cambox targets none
-    "joint": SNV_TARGETS | {c: "none" if c in OFF else f"10.77.9.202:{p}" for c, p in PP_PORTS.items()},
+    "joint": {c: "none" if c in OFF else t
+              for c, t in (SNV_TARGETS | {c: f"10.77.9.202:{p}" for c, p in PP_PORTS.items()}).items()},
 }
 DEFAULT_SET = {"separate": "cam2 cam3 cam5", "joint": " ".join(JOINT_CAMS)}
 
 
-def test_the_joint_layout_leaves_cam7_out():
-    assert rig_layout.JOINT_OFF == ("7",), "owner 1.12.2026: cam7 off, the other six on strih-snv"
-    assert JOINT_CAMS == ["cam1", "cam2", "cam3", "cam4", "cam5", "cam6"]
+def test_the_joint_layout_leaves_cam2_and_cam5_out():
+    assert rig_layout.JOINT_OFF == ("2", "5"), (
+        'owner 1.12.2026 ~17:20, "Na zajtra musia byt funkcne kamery 13467": cam2 and cam5 off, '
+        "cam1 cam3 cam4 cam6 cam7 on strih-snv")
+    assert JOINT_CAMS == ["cam1", "cam3", "cam4", "cam6", "cam7"]
 
 
 def _env(boxes=None, **over):
@@ -100,13 +103,13 @@ def test_the_layouts_declare_the_approved_values(layout):
             "strih-pp": ("1 4 6 7", "10.76.9", PP_RELAYS, "1:7001 4:7004 6:7006 7:7007", "36", "0"),
         },
         "joint": {
-            # Owner 1.12.2026: every joint camera on JPEG XS ("AKE NDI KAMERY!!!"), cam7 off
-            # ("odober jednu kameru!": strih-snv cannot decode 7 JPEG XS cameras, issue 1569 audit).
+            # Owner 1.12.2026: every joint camera on JPEG XS ("AKE NDI KAMERY!!!"), and the joint rig is
+            # cameras 1 3 4 6 7 ("Na zajtra musia byt funkcne kamery 13467"): cam2 and cam5 off.
             "strih-snv": (
-                "1 2 3 4 5 6", "direct",
+                "1 3 4 6 7", "direct",
                 "1=sbc-relay@register:cam1-shading 3=sbc-relay@register:cam3-shading "
-                "4=sbc-relay@register:cam4-shading 6=cambox-relay@10.77.9.66:8771",
-                "1:7001 2:7002 3:7003 4:7004 5:7000 6:7006", "36", "4"),
+                "4=sbc-relay@register:cam4-shading 6=cambox-relay@10.77.9.66:8771 7=cambox-relay@10.77.9.67:8771",
+                "1:7001 3:7003 4:7004 6:7006 7:7007", "36", "4"),
             "strih-pp": ("none",) * 6,
         },
     }[name]
@@ -149,7 +152,10 @@ def test_a_camera_left_out_is_on_no_list_of_either_box_and_comes_back_with_its_p
         for key in ("STRIH_CAMERAS", "STRIH_BKSHADING_RELAYS", "STRIH_JXS_CAMERAS"):
             assert cut[key] == [e for e in full[key] if e.replace("=", ":").split(":")[0] not in off], key
     committed = rig_layout.LAYOUTS["joint"]["strih-snv"]
-    assert "7" not in committed["STRIH_CAMERAS"].split() and "7:7007" not in committed["STRIH_JXS_CAMERAS"]
+    for n in rig_layout.JOINT_OFF:  # the owner's ruling (test_the_joint_layout_leaves_cam2_and_cam5_out)
+        assert n not in committed["STRIH_CAMERAS"].split(), n
+        for key in ("STRIH_BKSHADING_RELAYS", "STRIH_JXS_CAMERAS"):
+            assert n not in [e.replace("=", ":").split(":")[0] for e in committed[key].split()], (n, key)
     back = rig_layout.joint_of(rig_layout.SEPARATE, off=())["strih-snv"]
     assert back["STRIH_JXS_CAMERAS"] == "1:7001 2:7002 3:7003 4:7004 5:7000 6:7006 7:7007"
     assert back["STRIH_BKSHADING_RELAYS"].endswith(" 7=cambox-relay@10.77.9.67:8771")
@@ -288,17 +294,32 @@ def test_the_grandmaster_of_each_camera_follows_its_strih(layout):
         assert r.returncode != 0 and r.stdout == "", cam
 
 
+def _source(name):
+    """The E2E source of the layout's default set: cam5 (the test camera's USB-C, CAMERA_TEST_CAMERA_BOX) while
+    it is measured, else the first strih-routable camera of the set (cam2, the painter, never is one)."""
+    cams = DEFAULT_SET[name].split()
+    return "cam5" if "cam5" in cams else next(c for c in cams if c != "cam2")
+
+
 def test_the_default_measured_set_is_the_home_strihs_cameras(layout):
     """CAMERA_ACTIVE_SET defaults to strih-snv's STRIH_CAMERAS: the E2E, the CI deploy, deploy-fleet and
-    verify-fleet cover exactly the cameras on the home rig. The source stays cam5 (the test camera's USB-C),
-    and the sweep opens on it."""
+    verify-fleet cover exactly the cameras on the home rig. The source is cam5 (the test camera's USB-C) while
+    the layout measures it, else the first strih-routable camera (`joint` leaves cam5 out since 1.12.2026), and
+    the sweep opens on it."""
     name, boxes = layout
     out = _ok(_bash('. scripts/camera-set.sh\necho "$CAMERA_ACTIVE_SET|$CAMERA_ALIGN_SET|$(camera_source_box)|'
                     '$(camera_active_secondary_set)|$(camera_active_sweep_pairs)"', boxes=boxes))
+    src, at = _source("joint"), JOINT_CAMS.index(_source("joint"))
+    joint = [
+        " ".join(JOINT_CAMS),
+        " ".join(c for c in CAMS if c in JOINT_CAMS + ["cam3"] and c != "cam2"),  # cam3 + every routable camera
+        src,
+        " ".join(c for c in JOINT_CAMS if c not in (src, "cam2")),  # the secondary cameras
+        " ".join(f"Cam {c[3:]}:CAM{c[3:]}" for c in JOINT_CAMS[at:] + JOINT_CAMS[:at]),  # the sweep opens on src
+    ]
     want = {
         "separate": "cam2 cam3 cam5|cam3 cam5|cam5|cam3|Cam 5:CAM5 Cam 2:CAM2 Cam 3:CAM3",
-        "joint": "cam1 cam2 cam3 cam4 cam5 cam6|cam1 cam3 cam4 cam5 cam6|cam5|cam1 cam3 cam4 cam6|"
-                 "Cam 5:CAM5 Cam 6:CAM6 Cam 1:CAM1 Cam 2:CAM2 Cam 3:CAM3 Cam 4:CAM4",
+        "joint": "|".join(joint),
     }[name]
     assert out == want + "\n"
     out = _ok(_bash('. scripts/lib/dantesync-fleet.sh\necho "[$(dantesync_fleet_away_venues)]"', boxes=boxes))
@@ -363,7 +384,7 @@ def test_the_video_node_list(layout):
 def test_the_measured_inputs_resolve_on_strih_snv(layout):
     name, boxes = layout
     out = _ok(_bash('. scripts/camera-set.sh\n. scripts/lib/program-inputs.sh\n'
-                    'program_inputs_resolve 10.77.9.202 10.77.9.204 cam5\n'
+                    'program_inputs_resolve 10.77.9.202 10.77.9.204 "$(camera_source_box)"\n'
                     'echo "$E2E_PROGRAM_PATH|$STRIH_PROG_SOURCE|$CAMERA_STRIH_JXS_SET|$(camera_active_ndi_sources_csv)"',
                     boxes=boxes))
     srcs = "JXS cam2 src,JXS cam3 src,JXS cam5 src"
@@ -372,7 +393,7 @@ def test_the_measured_inputs_resolve_on_strih_snv(layout):
         srcs = ",".join(f"JXS {c} src" for c in JOINT_CAMS)
         jxs_set = " ".join(JOINT_CAMS)
     assert "NDI cam" not in srcs
-    assert out == f"jxs|JXS cam5 src|{jxs_set}|{srcs}\n"
+    assert out == f"jxs|JXS {_source(name)} src|{jxs_set}|{srcs}\n"
 
 
 @pytest.mark.parametrize("stream_jxs", [True, False])
@@ -465,8 +486,12 @@ def test_the_shading_panel_lists_the_boxs_cameras_and_none_on_a_strih_without_th
     assert list(cams) == JOINT_CAMS and not any(c.get("visiting") for c in cams.values())
     assert {c: cams[c]["address"] for c in ("cam1", "cam3", "cam4")} == {
         c: f"register:{c}-shading" for c in ("cam1", "cam3", "cam4")}
-    assert {c: cams[c]["fallback_address"] for c in ("cam2", "cam5", "cam6")} == {
-        "cam2": "cam2.lan:8771", "cam5": "cam5.lan:8771", "cam6": "10.77.9.66:8771"}
+    relays = dict(e.split("=", 1) for e in rig_layout.LAYOUTS["joint"]["strih-snv"]["STRIH_BKSHADING_RELAYS"].split())
+    boxed = [c for c in JOINT_CAMS if not relays.get(c[3:], "").startswith("sbc-relay@")]  # a relay on the cambox
+    assert boxed, "a joint camera on its own cambox relay"
+    assert {c: cams[c]["fallback_address"] for c in boxed} == {
+        c: relays[c[3:]].split("@", 1)[1] if c[3:] in relays else f"{c}.lan:8771" for c in boxed}
+    assert not set(OFF) & set(cams), "a camera the layout leaves out has no panel row"
     empty = _panel("strih-pp", joint)
     assert "camera" not in empty
     assert empty["bind"] == "0.0.0.0:8770" and empty["tally"], "the service and the tally stay"
@@ -528,7 +553,7 @@ def test_a_venue_without_cameras_is_refused_by_name(joint, tmp_path, script, arg
 
 
 def _home_ips(name):
-    """The default set's cameras, as dialled: cam2 cam3 cam5, or strih-snv's six in `joint` (cam7 left out)."""
+    """The default set's cameras, as dialled: cam2 cam3 cam5, or strih-snv's in `joint` (JOINT_OFF left out)."""
     return [f"10.77.9.6{c[-1]}" for c in DEFAULT_SET[name].split()]
 
 
@@ -596,8 +621,9 @@ def test_ci_deploys_every_camera_once_in_both_layouts(layout, tmp_path):
     home = "--binary dist/camera-box --frame-probe dist-probe/frame-probe"
     if name == "separate":
         assert calls == [f"[cam2 cam3 cam5] {home}", "[] --binary dist/camera-box --venue pp"]
-    else:  # cam6 is acked offline in this tree, cam7 is on no strih; no other venue lists a camera
-        assert calls == [f"[cam1 cam2 cam3 cam4 cam5] {home}"]
+    else:  # cam6 is acked offline in this tree, JOINT_OFF is on no strih; no other venue lists a camera
+        assert "cam6" in JOINT_CAMS
+        assert calls == [f"[{' '.join(c for c in JOINT_CAMS if c != 'cam6')}] {home}"]
 
 
 def test_the_version_report_reads_only_the_other_venues(layout, tmp_path):
@@ -820,7 +846,8 @@ def test_the_verdict_names_every_wrong_row():
         assert rig_layout.problems_of("joint", good + [good[i]]), f"twice {good[i]}"
     for cam in OFF:  # a camera the layout leaves out must not show up in any lookup
         assert rig_layout.problems_of("joint", good + [["row", cam]]), cam
-    shared = [["target", "cam1", "10.77.9.202:7002"] if r[:2] == ["target", "cam1"] else r for r in good]
+    one, other = [c for c in TARGETS["joint"] if c not in OFF][:2]
+    shared = [["target", one, TARGETS["joint"][other]] if r[:2] == ["target", one] else r for r in good]
     assert any("share one" in p for p in rig_layout.problems_of("joint", shared))
 
 

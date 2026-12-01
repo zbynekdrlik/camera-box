@@ -147,14 +147,17 @@ def test_the_drift_check_never_reads_a_dsync_graded_node(tmp_path):
     stub.chmod(0o755)
     fleet = tmp_path / "rig-fleet.txt"
     fleet.write_text("")
-    r = subprocess.run(["bash", str(_DRIFT_SH), "--fleet-file", str(fleet), "--only", "cam2 alex-nb resolume-pp mbc fohabl"],
+    from rig_layout_tree_1569 import committed_off
+    cam = next(c for c in ("cam2", "cam3") if c not in committed_off())  # a camera row of the layout (issue 1569)
+    r = subprocess.run(["bash", str(_DRIFT_SH), "--fleet-file", str(fleet),
+                        "--only", f"{cam} alex-nb resolume-pp mbc fohabl"],
                        capture_output=True, text=True,
                        env=_env(DANTESYNC_CONFIG_DRIFT_FETCH_CMD=str(stub), OBS_FLEET_HOME="alex-nb resolume-pp",
                                 DANTESYNC_FLEET_CRED_FILE=str(tmp_path / "none.env")))
     assert "node=alex-nb role=audio verdict=SKIPPED (graded by dsync" in r.stdout, r.stdout + r.stderr
     assert "node=resolume-pp" not in r.stdout, r.stdout  # 15.11.2026: no row, handed over to dsync
     assert "node=mbc" not in r.stdout and "node=fohabl" not in r.stdout, r.stdout
-    assert log.read_text().split() == ["cam2"], log.read_text()
+    assert log.read_text().split() == [cam], log.read_text()
 
 
 # --- the roll keeps them ----------------------------------------------------------------------------

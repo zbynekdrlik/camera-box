@@ -78,16 +78,20 @@ A layout that passes `check` says nothing about whether the rig works.
 
 `CAMERA_ACTIVE_SET` defaults to strih-snv's `STRIH_CAMERAS` (as cam names), READ from the fact file:
 `_camera_set_home_cameras` in `scripts/camera-set.sh`, `scripts/camera_active_default.py` for the five standalone
-python scripts. So `separate` measures cam2 cam3 cam5 and `joint` strih-snv's cameras (cam1..cam6 while
-`JOINT_OFF` is 7), with cam5 (the test camera's USB-C) as the source in both; the E2E, the ci.yml deploy,
+python scripts. So `separate` measures cam2 cam3 cam5 and `joint` strih-snv's cameras (cam1 cam3 cam4 cam6
+cam7 while `JOINT_OFF` is 2 5). The source is cam5 (the test camera's USB-C) while it is measured, else the
+first strih-routable camera (cam1 in today's `joint`), and a test derives it the same way; the E2E, the ci.yml deploy,
 `deploy-fleet.sh` and `verify-fleet.sh` cover exactly the home rig's cameras. In `joint` no other venue lists a camera, so the away-venue deploy and the version
 gate's `--other-venues` rows have nothing to do.
 
 - A missing or malformed home fact file leaves the default EMPTY with a `camera-set:` line (most code that
   sources camera-set.sh never uses the set); every consumer of the set refuses an empty one by name.
 - A camera that has no picture leaves the measured set through `CAMERA_MEASURE_EXCLUDE` (issue 1547), never
-  by a layout edit. `JOINT_OFF` is for an owner ruling that a camera is not part of the joint rig (cam7,
-  1.12.2026): a healthy reachable box cannot be acked offline in `rig-fleet.txt` (the ack reads stale).
+  by a layout edit. `JOINT_OFF` is for an owner ruling that a camera is not part of the joint rig (cam2 and
+  cam5, 1.12.2026): a healthy reachable box cannot be acked offline in `rig-fleet.txt` (the ack reads stale).
+- In `joint` the cam2 PAINTER is outside the default set, so the post-merge `deploy-fleet.sh --frame-probe`
+  skips it ("cam2 not in set") and the E2E neither version-gates nor redeploys cam2's camera-box: the painter
+  stays on the build the fleet last gave it.
 - **The E2E on the `jxs` path** (`scripts/lib/program-inputs.sh`): the strih declares JPEG XS cameras and the
   stream a JPEG XS program, so the path is `jxs`; `CAMERA_STRIH_JXS_SET` names the strih's JPEG XS cameras
   (cam2 cam3 cam5 in `separate`, every listed camera in `joint`) and `camera_strih_input` gives a camera the

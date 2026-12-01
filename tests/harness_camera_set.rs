@@ -300,8 +300,15 @@ fn camera_active_set_default_is_the_home_strihs_cameras_1569() {
         "issue 1569: the default CAMERA_ACTIVE_SET is the committed strih-snv STRIH_CAMERAS"
     );
     if rig_layout::committed_layout() == "joint" {
-        // Owner 1.12.2026: cam7 is left out of the joint layout (rig_layout.JOINT_OFF).
-        assert_eq!(cams.join(" "), "cam1 cam2 cam3 cam4 cam5 cam6");
+        // Owner 1.12.2026: the joint layout is every camera but rig_layout.JOINT_OFF (cam2 and cam5,
+        // "Na zajtra musia byt funkcne kamery 13467").
+        let off = rig_layout::joint_off();
+        assert!(!off.is_empty(), "the joint rig leaves a camera out");
+        let want: Vec<String> = (1..=7)
+            .map(|n| format!("cam{n}"))
+            .filter(|c| !off.contains(c))
+            .collect();
+        assert_eq!(cams, want, "the joint default is every camera but {off:?}");
     }
 }
 

@@ -111,7 +111,12 @@ class Box:
 STRIH_SNV = {"FROZEN_INPUT_RECEIVER": "strih|10.77.9.202", "FROZEN_INPUT_SENDER": "strih",
              "FROZEN_INPUT_ENUMERATE": "1", "FROZEN_INPUT_ALERT_TAG": "#1069"}
 STREAM_SNV = {"FROZEN_INPUT_RECEIVER": "stream|10.77.9.204", "FROZEN_INPUT_SENDER": "strih"}
-ON_AIR = ("JXS cam2 src", "JXS cam3 src", "JXS cam5 src", "NDI cam3")
+# strih-snv's declared JPEG XS camera inputs, from the committed fact file (issue 1569: which cameras that is
+# follows the rig layout), and one input only the log enumeration finds
+_JXS_LINE = next(ln for ln in (_ROOT / "scripts" / "strih-boxes" / "strih-snv.env").read_text().splitlines()
+                 if ln.startswith("STRIH_JXS_CAMERAS="))
+DECLARED = tuple(f"JXS cam{e.split(':')[0]} src" for e in _JXS_LINE.split("=", 1)[1].split())
+ON_AIR = (*DECLARED, "NDI cam3")
 
 
 def test_a_strih_pass_logs_in_once_for_the_enumeration_and_every_watched_input(tmp_path):
@@ -141,13 +146,14 @@ def test_a_frozen_input_still_pages_from_the_shared_read(tmp_path):
     box = Box(tmp_path)
     box.write_log(ON_AIR)
     box.run(STRIH_SNV)
-    # every input advances except JXS cam3 src, whose counter stays where the first pass left it
+    # every input advances except the first declared one, whose counter stays where the first pass left it
+    frozen = DECLARED[0]
     box.counter += 500
-    body = "".join(_audit(s, box.counter if s != "JXS cam3 src" else 1500) for s in ON_AIR)
+    body = "".join(_audit(s, box.counter if s != frozen else 1500) for s in ON_AIR)
     (box.logs / "2026-11-01 12-00-00.txt").write_text(body)
     r = box.run(STRIH_SNV)
-    assert "'JXS cam3 src' on strih: prev=1500 curr=1500 live=1 sender_reachable=1 -> FROZEN" in r.stderr
-    assert "frozen-input-strih-JXS cam3 src" in box.notify_log.read_text()
+    assert f"'{frozen}' on strih: prev=1500 curr=1500 live=1 sender_reachable=1 -> FROZEN" in r.stderr
+    assert f"frozen-input-strih-{frozen}" in box.notify_log.read_text()
 
 
 def test_the_stream_instance_reads_once_too(tmp_path):
@@ -168,7 +174,8 @@ def test_a_failed_read_leaves_every_input_unknown_without_a_retry_per_input(tmp_
     assert box.logins() == 1, r.stderr
     assert "FROZEN" not in r.stderr and box.notify_log.read_text() == "", r.stderr
     # the enumeration found nothing, so only the declared JPEG XS inputs are graded -- all UNKNOWN
-    for src in ("JXS cam2 src", "JXS cam3 src", "JXS cam5 src"):
+    assert DECLARED, "strih-snv declares JPEG XS cameras"
+    for src in DECLARED:
         assert f"'{src}' on strih: prev=1500 curr=<none> " in r.stderr and "-> UNKNOWN" in r.stderr, r.stderr
 
 

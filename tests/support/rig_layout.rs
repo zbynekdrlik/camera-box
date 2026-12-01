@@ -66,3 +66,26 @@ pub fn committed_layout() -> &'static str {
 pub fn separate_boxes() -> &'static str {
     state().1.to_str().expect("a UTF-8 path")
 }
+
+/// The cameras (`camN`) the `joint` layout leaves on no strih: `rig_layout.JOINT_OFF`, read by python from
+/// scripts/rig_layout.py (issue 1569; cam2 and cam5 since 1.12.2026).
+#[allow(dead_code)]
+pub fn joint_off() -> Vec<String> {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    const OFF: &str = "import sys\nsys.path.insert(0, sys.argv[1])\nimport rig_layout\n\
+                       print(' '.join(rig_layout.JOINT_OFF))";
+    let out = Command::new("python3")
+        .args(["-B", "-c", OFF])
+        .arg(root.join("scripts"))
+        .output()
+        .expect("run python3");
+    assert!(
+        out.status.success(),
+        "rig_layout.py: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    String::from_utf8_lossy(&out.stdout)
+        .split_whitespace()
+        .map(|n| format!("cam{n}"))
+        .collect()
+}

@@ -33,9 +33,13 @@ def _first(**env_over):
 
 
 def test_default_sweep_opens_on_the_default_source_camera():
+    # the default source: cam5 (the test camera's USB-C) while the committed layout measures it, else the first
+    # strih-routable camera of the set (issue 1569: the joint rig of 1.12.2026 leaves cam5 out, so cam1)
+    active = _bash('printf %s "$CAMERA_ACTIVE_SET"').split()
+    want = "cam5" if "cam5" in active else next(c for c in active if c != "cam2")
     source = _bash("camera_source_box")
-    assert source == "cam5", source
-    assert _first() == "Cam 5:CAM5"
+    assert source == want, (source, active)
+    assert _first() == f"Cam {want[3:]}:CAM{want[3:]}"
 
 
 def test_default_sweep_keeps_every_active_camera_once():
