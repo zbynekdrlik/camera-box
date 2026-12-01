@@ -154,6 +154,8 @@ const FACT_KEYS: &[&str] = &[
     // port + its pin (the PP pair since issue 1535, 18.11.2026).
     "STRIH_JXS_CAMERAS",
     "STRIH_JXS_CAMERA_PIN_MS",
+    // issue 1569 audit (owner 1.12.2026): the receiver bpp cap of the strih's JPEG XS camera inputs.
+    "STRIH_JXS_CAMERA_MAX_BPP",
     "STRIH_JXS_PROGRAM_PORT",
     "STRIH_JXS_PROGRAM_PIN_MS",
     // issue 1466: the operator desktop session (openbox | xfce).
@@ -251,6 +253,7 @@ fn loader_loads_strih_lx_facts() {
         // issue 1387: cam2/3/5 on the JPEG XS link at their live ports, the 100 ms grid-age pin.
         "STRIH_JXS_CAMERAS=2:7002 3:7003 5:7000",
         "STRIH_JXS_CAMERA_PIN_MS=36",
+        "STRIH_JXS_CAMERA_MAX_BPP=4",
         "STRIH_JXS_PROGRAM_PORT=none",
         "STRIH_JXS_PROGRAM_PIN_MS=none",
         // issue 1466: strih-snv stays on the openbox kiosk until its turn.

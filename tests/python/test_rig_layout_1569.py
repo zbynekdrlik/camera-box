@@ -96,8 +96,8 @@ def test_the_layouts_declare_the_approved_values(layout):
     facts = {b: rig_layout.fact_values((boxes / f"{b}.env").read_bytes(), b) for b in ("strih-snv", "strih-pp")}
     want = {
         "separate": {
-            "strih-snv": ("2 3 5", "direct", "3=sbc-relay@register:cam3-shading", "2:7002 3:7003 5:7000", "36"),
-            "strih-pp": ("1 4 6 7", "10.76.9", PP_RELAYS, "1:7001 4:7004 6:7006 7:7007", "36"),
+            "strih-snv": ("2 3 5", "direct", "3=sbc-relay@register:cam3-shading", "2:7002 3:7003 5:7000", "36", "4"),
+            "strih-pp": ("1 4 6 7", "10.76.9", PP_RELAYS, "1:7001 4:7004 6:7006 7:7007", "36", "0"),
         },
         "joint": {
             # Owner 1.12.2026: every joint camera on JPEG XS ("AKE NDI KAMERY!!!"), cam7 off
@@ -106,8 +106,8 @@ def test_the_layouts_declare_the_approved_values(layout):
                 "1 2 3 4 5 6", "direct",
                 "1=sbc-relay@register:cam1-shading 3=sbc-relay@register:cam3-shading "
                 "4=sbc-relay@register:cam4-shading 6=cambox-relay@10.77.9.66:8771",
-                "1:7001 2:7002 3:7003 4:7004 5:7000 6:7006", "36"),
-            "strih-pp": ("none",) * 5,
+                "1:7001 2:7002 3:7003 4:7004 5:7000 6:7006", "36", "4"),
+            "strih-pp": ("none",) * 6,
         },
     }[name]
     assert facts == {box: dict(zip(rig_layout.KEYS, values)) for box, values in want.items()}
@@ -125,7 +125,7 @@ def test_joint_puts_every_camera_on_jpeg_xs_with_the_port_it_has():
     assert joined["STRIH_CAMERAS"] == "1 2 3 4 5 6 7"
     assert [e.split(":")[0] for e in joined["STRIH_JXS_CAMERAS"].split()] == joined["STRIH_CAMERAS"].split(), (
         "every camera on strih-snv has a JPEG XS input, none is left on NDI")
-    for key in ("STRIH_JXS_CAMERA_PIN_MS", "STRIH_CAMERA_DEV1_NET"):
+    for key in ("STRIH_JXS_CAMERA_PIN_MS", "STRIH_JXS_CAMERA_MAX_BPP", "STRIH_CAMERA_DEV1_NET"):
         assert joined[key] == rig_layout.SEPARATE["strih-snv"][key], key
 
 
@@ -242,7 +242,7 @@ def test_each_camera_has_one_strih_one_target_and_one_port(layout):
 def test_a_camera_on_two_strih_boxes_is_refused_by_every_lookup(joint):
     relays = "1=sbc-relay@register:cam1-shading"
     _with(joint, "strih-pp", STRIH_CAMERAS="1", STRIH_CAMERA_DEV1_NET="10.76.9", STRIH_JXS_CAMERAS="1:7001",
-          STRIH_JXS_CAMERA_PIN_MS="36", STRIH_BKSHADING_RELAYS=relays)
+          STRIH_JXS_CAMERA_PIN_MS="36", STRIH_JXS_CAMERA_MAX_BPP="0", STRIH_BKSHADING_RELAYS=relays)
     _ok(_bash(LOAD, "strih-pp", boxes=joint))  # each file on its own is fine
     for fn in ("cambox_jxs_target", "remote_log_sink_ip", "remote_log_camera_venue"):
         r = _bash('. scripts/lib/cambox-jxs-target.sh\n"$1" cam1', fn, boxes=joint)

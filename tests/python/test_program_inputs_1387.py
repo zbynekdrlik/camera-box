@@ -114,7 +114,8 @@ def _ndi_only_pp(tmp_path):
     JPEG XS (PP until issue 1535)."""
     return _boxes_copy(tmp_path, [(f"{box}.env", key, "none") for box in ("strih-pp", "stream-pp")
                                   for key in ("STRIH_JXS_CAMERAS", "STRIH_JXS_CAMERA_PIN_MS",
-                                              "STRIH_JXS_PROGRAM_PORT", "STRIH_JXS_PROGRAM_PIN_MS")])
+                                              "STRIH_JXS_CAMERA_MAX_BPP", "STRIH_JXS_PROGRAM_PORT",
+                                              "STRIH_JXS_PROGRAM_PIN_MS")])
 
 
 @pytest.mark.separate_layout  # issue 1569: strih-pp has cameras only in `separate`
@@ -178,7 +179,8 @@ def test_a_jpeg_xs_strih_with_a_stream_that_receives_no_jpeg_xs_program_refuses(
 
 def test_a_jpeg_xs_stream_with_an_ndi_strih_refuses(tmp_path):
     d = _boxes_copy(tmp_path, [("strih-snv.env", "STRIH_JXS_CAMERAS", "none"),
-                               ("strih-snv.env", "STRIH_JXS_CAMERA_PIN_MS", "none")])
+                               ("strih-snv.env", "STRIH_JXS_CAMERA_PIN_MS", "none"),
+                               ("strih-snv.env", "STRIH_JXS_CAMERA_MAX_BPP", "none")])
     r = _bash('program_inputs_resolve "$1" "$2" cam5 || echo "RC=$?"', SNV_STRIH, SNV_STREAM,
               env={"STRIH_BOXES_DIR": str(d)})
     assert "RC=1" in r.stdout, r.stderr

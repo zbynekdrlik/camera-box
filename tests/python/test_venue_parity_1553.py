@@ -59,7 +59,7 @@ def _exceptions():
 def _no_camera_fact(key, facts):
     """issue 1569 (the joint rig layout): a strih without cameras has no camera pin to compare. Only that one
     fact, and only as the `none` the loader requires together with STRIH_CAMERAS=none."""
-    return (key == "STRIH_JXS_CAMERA_PIN_MS" and facts["STRIH_ROLE"] == "strih"
+    return (key in ("STRIH_JXS_CAMERA_PIN_MS", "STRIH_JXS_CAMERA_MAX_BPP") and facts["STRIH_ROLE"] == "strih"
             and facts["STRIH_CAMERAS"] == "none" and facts[key] == "none")
 
 

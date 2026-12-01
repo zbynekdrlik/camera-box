@@ -59,7 +59,8 @@ def _fact(box, key):
     raise KeyError(key)
 
 
-JXS_KEYS = ("STRIH_JXS_CAMERAS", "STRIH_JXS_CAMERA_PIN_MS", "STRIH_JXS_PROGRAM_PORT", "STRIH_JXS_PROGRAM_PIN_MS")
+JXS_KEYS = ("STRIH_JXS_CAMERAS", "STRIH_JXS_CAMERA_PIN_MS", "STRIH_JXS_CAMERA_MAX_BPP", "STRIH_JXS_PROGRAM_PORT",
+            "STRIH_JXS_PROGRAM_PIN_MS")
 
 
 def _ndi_only_pp(tmp_path):
@@ -86,10 +87,12 @@ def test_the_four_fact_files_declare_the_live_snv_path_and_the_pp_path_of_issue_
     # issue 1535 (owner 18.11.2026): PP moves to the JPEG XS link like SNV
     assert _fact("strih-pp", "STRIH_JXS_CAMERAS") == "1:7001 4:7004 6:7006 7:7007"
     assert _fact("strih-pp", "STRIH_JXS_CAMERA_PIN_MS") == "36"
+    # issue 1569 audit (owner 1.12.2026): strih-snv caps its cameras at 4 bpp; strih-pp has no cap
+    assert (_fact("strih-snv", "STRIH_JXS_CAMERA_MAX_BPP"), _fact("strih-pp", "STRIH_JXS_CAMERA_MAX_BPP")) == ("4", "0")
     assert (_fact("stream-pp", "STRIH_JXS_PROGRAM_PORT"), _fact("stream-pp", "STRIH_JXS_PROGRAM_PIN_MS")) == ("7100", "3")
     # the program facts stay none on a strih, the camera facts none on a stream
-    for box, keys in (("strih-snv", JXS_KEYS[2:]), ("strih-pp", JXS_KEYS[2:]),
-                      ("stream-snv", JXS_KEYS[:2]), ("stream-pp", JXS_KEYS[:2])):
+    for box, keys in (("strih-snv", JXS_KEYS[3:]), ("strih-pp", JXS_KEYS[3:]),
+                      ("stream-snv", JXS_KEYS[:3]), ("stream-pp", JXS_KEYS[:3])):
         for key in keys:
             assert _fact(box, key) == "none", (box, key)
     for box in ("strih-snv", "strih-pp"):
@@ -144,10 +147,62 @@ def test_the_pin_range_is_the_jxs_source_clamp():
     (("strih", "2 3 5", "2:1024", "36", "none", "none"), True, ""),
 ])
 def test_the_jxs_facts_validator(args, ok, why):
-    r = _bash('strih_box_jxs_facts_ok "$1" "$2" "$3" "$4" "$5" "$6" "T: "', *args)
+    role, cams, jc, cpin, pport, ppin = args
+    cbpp = "none" if jc == "none" else "4"
+    r = _bash('strih_box_jxs_facts_ok "$1" "$2" "$3" "$4" "$5" "$6" "$7" "T: "', role, cams, jc, cpin, cbpp, pport,
+              ppin)
     assert (r.returncode == 0) == ok, (args, r.stderr)
     if why:
         assert why in r.stderr, r.stderr
+
+
+# --- the receiver bpp cap of the camera inputs (issue 1569 audit, 1.12.2026) ---------------------------
+
+def test_the_bpp_cap_range_is_the_jxs_source_limit():
+    # a cap above CB_JXS_MAX_BPP_LIMIT would read as "no limit" in jxs-source (cb_jxs_max_bpp), so refuse it
+    lim = re.search(r"#define CB_JXS_MAX_BPP_LIMIT (\d+)", SRC_DECIDE.read_text()).group(1)
+    assert _bash('printf "%s\\n" "$STRIH_BOX_JXS_MAX_BPP_MAX"').stdout.strip() == lim
+
+
+@pytest.mark.parametrize("cbpp, ok", [("0", True), ("4", True), ("12", True), ("x", False), ("-1", False),
+                                      ("33", False), ("13", False), ("04", False), ("", False), ("none", False),
+                                      ("\u0664", False)])
+def test_the_camera_bpp_cap_is_a_whole_number_0_to_12_while_cameras_are_declared(cbpp, ok):
+    r = _bash('strih_box_jxs_facts_ok strih "2 3 5" "2:7002" 36 "$1" none none "T: "', cbpp,
+              env={"LC_ALL": "en_US.UTF-8"})
+    assert (r.returncode == 0) == ok, (cbpp, r.stderr)
+    if not ok:
+        assert "STRIH_JXS_CAMERA_MAX_BPP" in r.stderr, r.stderr
+
+
+@pytest.mark.parametrize("cbpp, ok", [("none", True), ("0", False), ("4", False)])
+def test_the_camera_bpp_cap_is_none_while_no_camera_is_declared(cbpp, ok):
+    for role, cams in (("strih", "2 3 5"), ("stream", "none")):
+        r = _bash('strih_box_jxs_facts_ok "$1" "$2" none none "$3" none none "T: "', role, cams, cbpp)
+        assert (r.returncode == 0) == ok, (role, cbpp, r.stderr)
+        if not ok:
+            assert "STRIH_JXS_CAMERA_MAX_BPP" in r.stderr and "must be none" in r.stderr, r.stderr
+
+
+def test_strih_snv_caps_every_camera_input_at_4_bpp_and_the_program_input_stays_uncapped():
+    specs = oji.parse_manifest(_manifest("strih-snv"))
+    assert specs and all(s.name.startswith("JXS cam") for s in specs)
+    assert {s.name: s.settings["jxs_max_bpp"] for s in specs} == {s.name: 4 for s in specs}
+    (s,) = oji.parse_manifest(_manifest("stream-snv"))
+    assert s.name == "JXS PGM src" and s.settings["jxs_max_bpp"] == 0
+    (s,) = oji.parse_manifest(_manifest("stream-pp"))
+    assert s.name == "JXS PGM src" and s.settings["jxs_max_bpp"] == 0
+
+
+def test_a_bad_bpp_cap_in_a_fact_file_refuses_to_load(tmp_path):
+    for f in FACTS_DIR.glob("*.env"):
+        shutil.copy(f, tmp_path)
+    p = tmp_path / "strih-snv.env"
+    t = p.read_text()
+    assert t.count("\nSTRIH_JXS_CAMERA_MAX_BPP=4\n") == 1
+    p.write_text(t.replace("\nSTRIH_JXS_CAMERA_MAX_BPP=4\n", "\nSTRIH_JXS_CAMERA_MAX_BPP=33\n"))
+    r = _bash('strih_box_load strih-snv', env={"STRIH_BOXES_DIR": str(tmp_path)})
+    assert r.returncode != 0 and "STRIH_JXS_CAMERA_MAX_BPP '33'" in r.stderr, r.stderr
 
 
 @pytest.mark.separate_layout
@@ -182,7 +237,7 @@ def test_strih_snv_declares_its_three_camera_inputs():
     assert [(s.settings["jxs_port"], s.settings["jxs_camera"]) for s in specs] == [(7002, 2), (7003, 3), (7000, 5)]
     for s in specs:
         assert s.settings["genlock_latency_ms_src"] == 36 and s.settings["genlock_grid"] is True
-        assert s.settings["genlock_fifo"] is True and s.settings["jxs_max_bpp"] == 0
+        assert s.settings["genlock_fifo"] is True and s.settings["jxs_max_bpp"] == 4
 
 
 def test_stream_snv_declares_its_program_input_on_the_programs_stream_id():
