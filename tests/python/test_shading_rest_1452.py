@@ -195,9 +195,11 @@ def test_deploy_relay_with_box_takes_that_boxs_pin_and_refuses_bytes_of_another(
 
 
 def test_deploy_relay_on_a_default_box_names_its_pin_and_deploys(tmp_path):
-    r, calls = _deploy_relay(tmp_path, "cam7", ["--box", "cam7"])
+    # cam6, not cam7: the joint rig layout leaves cam7 on no strih (issue 1569), and the deploy's venue
+    # preflight (issue 1506) rightly refuses a box no venue lists
+    r, calls = _deploy_relay(tmp_path, "cam6", ["--box", "cam6"])
     assert r.returncode == 0, r.stdout + r.stderr
-    assert "box 10.0.0.9 names itself 'cam7': pin default.pin" in r.stdout
+    assert "box 10.0.0.9 names itself 'cam6': pin default.pin" in r.stdout
     assert "SCP" in calls
     # the name is read BEFORE anything changes on the box
     assert calls.index("uname -n") < calls.index("remount,rw")
@@ -217,7 +219,7 @@ def test_deploy_relay_on_a_rest_pin_puts_the_camera_link_in_place_after_the_swap
 
 
 def test_deploy_relay_on_the_default_pin_never_writes_the_link(tmp_path):
-    r, calls = _deploy_relay(tmp_path, "cam7", ["--box", "cam7"])
+    r, calls = _deploy_relay(tmp_path, "cam6", ["--box", "cam6"])  # cam6: see the test above
     assert r.returncode == 0, r.stdout + r.stderr
     assert "05-bkshading-camera.network" not in calls
 

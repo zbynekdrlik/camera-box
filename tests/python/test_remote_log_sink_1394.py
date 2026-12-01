@@ -69,7 +69,12 @@ def test_every_camera_resolves_to_its_own_venue_strih_from_the_fact_files():
             r = _bash('remote_log_sink_ip "$1"', f"cam{n}")
             assert r.returncode == 0, r.stderr
             assert r.stdout == _fact(box, "STRIH_IP") + "\n", (n, r.stdout)
-    assert sorted(seen) == list("1234567")  # every camera once, whichever strih has it
+    from rig_layout_tree_1569 import committed_off
+    off = committed_off()  # issue 1569: a camera the joint layout leaves out is on no strih
+    assert sorted(seen) == [n for n in "1234567" if f"cam{n}" not in off]  # every other camera once
+    for cam in off:
+        r = _bash('remote_log_sink_ip "$1"', cam)
+        assert r.returncode == 1 and r.stdout == "" and f"lists {cam} in STRIH_CAMERAS" in r.stderr, cam
 
 
 @pytest.mark.separate_layout

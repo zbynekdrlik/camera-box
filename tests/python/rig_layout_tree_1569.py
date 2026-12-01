@@ -27,6 +27,12 @@ def committed_layout():
     return rig_layout.layout_of(rig_layout.read_texts(REPO))
 
 
+def committed_off():
+    """The cameras (camN) the committed layout leaves on no strih: rig_layout.JOINT_OFF in `joint`, none in
+    `separate` (issue 1569, owner 1.12.2026: cam7 off for the joint rig)."""
+    return [f"cam{n}" for n in rig_layout.JOINT_OFF] if committed_layout() == "joint" else []
+
+
 def boxes_as(layout, dest):
     """DEST = a copy of the committed fact directory, switched to LAYOUT by the real planner."""
     shutil.copytree(BOXES, dest)

@@ -71,7 +71,9 @@ def test_the_fleet_carries_every_dantesync_node_including_the_audio_vlan(tmp_pat
     r = _bash(tmp_path, "dantesync_fleet_rows")
     assert r.returncode == 0, r.stderr
     names = [ln.split("|")[0] for ln in r.stdout.split()]
-    assert names == ["cam1", "cam2", "cam3", "cam4", "cam5", "cam6", "cam7", "dev1", "strih-snv",
+    from rig_layout_tree_1569 import committed_off  # issue 1569: a camera on no strih is no fleet row
+    cams = [c for c in ("cam1", "cam2", "cam3", "cam4", "cam5", "cam6", "cam7") if c not in committed_off()]
+    assert names == [*cams, "dev1", "strih-snv",
                      "stream-snv", "resolume-snv",
                      "strih-pp", "stream-pp", "alex-nb"]  # issue 1487: resolume-pp, mbc, fohabl are dsync's
     rows = {ln.split("|")[0]: ln for ln in r.stdout.split()}
@@ -113,7 +115,8 @@ def test_cameras_come_from_the_camera_resolve_walk_not_a_literal_range(tmp_path)
     assert [n for n in r.stdout.split() if n.startswith("cam")] == [a for a in arms if a[3:] in home]
     assert [n for n in r.stdout.split() if not n.startswith("cam")] == []
     rows = _bash(tmp_path, "dantesync_fleet_rows").stdout.split()
-    assert [ln.split("|")[0] for ln in rows if ln.startswith("cam")] == arms  # every camera has a venue today
+    from rig_layout_tree_1569 import committed_off  # issue 1569: every camera but those left out has a venue
+    assert [ln.split("|")[0] for ln in rows if ln.startswith("cam")] == [a for a in arms if a not in committed_off()]
     assert "cam1 cam2 cam3" not in _LIB.read_text()  # no literal camera range in the lib
 
 
@@ -343,8 +346,12 @@ def test_orchestrator_reports_the_live_audio_drift(tmp_path):
     assert "system.gm_allowlist: missing" in r.stdout
     assert "DANTESYNC CONFIG DRIFT on: alex-nb" in r.stdout
     assert "node=mbc" not in r.stdout and "node=fohabl" not in r.stdout
-    for name in ("cam1", "cam7", "dev1", "strih-snv", "stream-snv", "resolume-snv"):
+    from rig_layout_tree_1569 import committed_off
+    last = [c for c in ("cam7", "cam6") if c not in committed_off()][0]  # issue 1569: a camera left out is no node
+    for name in ("cam1", last, "dev1", "strih-snv", "stream-snv", "resolume-snv"):
         assert f"node={name} " in r.stdout and f"node={name} role=" in r.stdout
+    for name in committed_off():
+        assert f"node={name} " not in r.stdout, name
 
 
 def test_orchestrator_clean_fleet_exits_0(tmp_path):

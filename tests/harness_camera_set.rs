@@ -300,7 +300,8 @@ fn camera_active_set_default_is_the_home_strihs_cameras_1569() {
         "issue 1569: the default CAMERA_ACTIVE_SET is the committed strih-snv STRIH_CAMERAS"
     );
     if rig_layout::committed_layout() == "joint" {
-        assert_eq!(cams.join(" "), "cam1 cam2 cam3 cam4 cam5 cam6 cam7");
+        // Owner 1.12.2026: cam7 is left out of the joint layout (rig_layout.JOINT_OFF).
+        assert_eq!(cams.join(" "), "cam1 cam2 cam3 cam4 cam5 cam6");
     }
 }
 

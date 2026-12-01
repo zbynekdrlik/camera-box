@@ -10,8 +10,9 @@
 #
 #   * the strih box declares STRIH_JXS_CAMERAS and the stream box a STRIH_JXS_PROGRAM_PORT -> the JPEG XS
 #     path: the program arrives as `JXS PGM src` (strih_jxs_input_name, the one naming rule), each JPEG XS
-#     camera as `JXS camN src`, and each of the strih's OTHER cameras on its NDI input `NDI camN` (issue
-#     1569, the joint rig: every camera is measured on the ONE input it reaches the strih on, never both);
+#     camera as `JXS camN src`, and each of the strih's OTHER cameras on its NDI input `NDI camN` (every
+#     camera is measured on the ONE input it reaches the strih on, never both; in the issue-1569 joint
+#     layout every camera is on JPEG XS, owner 1.12.2026);
 #   * neither box declares any JPEG XS -> the NDI path, byte-identical to before (`NDI camN`,
 #     `NDI 2ME PGM`, the callers' own defaults);
 #   * a strih without cameras (STRIH_CAMERAS none, strih-pp in the joint rig layout) is refused, whatever

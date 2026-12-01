@@ -68,15 +68,27 @@ def _merged(*values: str) -> str:
     return " ".join(sorted(entries, key=lambda e: int(e.replace("=", ":").split(":")[0]))) or NONE
 
 
-def joint_of(separate: dict) -> dict:
-    """Every camera on strih-snv with its relay; strih-pp has none. A camera keeps the INPUT it reaches
-    strih-snv on today (issue 1569, the joint rig of 2.12.2026): strih-snv's own cameras stay on JPEG XS
-    (its STRIH_JXS_CAMERAS, pin and dev1 network are unchanged), the moved cameras arrive over NDI, so
-    their JPEG XS entries do not move and their camboxes get no JPEG XS target. One camera = one input."""
+# Owner 1.12.2026 ("odober jednu kameru!"): strih-snv cannot decode 7 JPEG XS cameras (issue 1569 audit),
+# so the joint layout leaves these cameras out of every list: no strih lists them, their cambox gets no
+# JPEG XS target and the E2E does not measure them. Empty it to bring a camera back with its port.
+JOINT_OFF = ("7",)
+
+
+def _without(value: str, off: tuple) -> str:
+    """A list fact (`N`, `N:PORT`, `N=RELAY`) without the entries of the cameras in `off`."""
+    keep = [e for e in value.split() if e.replace("=", ":").split(":")[0] not in off] if value != NONE else []
+    return " ".join(keep) or NONE
+
+
+def joint_of(separate: dict, off: tuple = JOINT_OFF) -> dict:
+    """Every camera on strih-snv with its relay and its JPEG XS input; strih-pp has none (issue 1569, the
+    joint rig of 2.12.2026). Owner 1.12.2026: no joint camera arrives over NDI, so the moved cameras keep
+    their JPEG XS port and their camboxes send to strih-snv. Both boxes declare pin 36. The cameras in
+    `off` are left out of every list."""
     snv, pp = separate[SNV], separate[PP]
     joined = dict(snv)
-    for key in ("STRIH_CAMERAS", "STRIH_BKSHADING_RELAYS"):
-        joined[key] = _merged(snv[key], pp[key])
+    for key in ("STRIH_CAMERAS", "STRIH_BKSHADING_RELAYS", "STRIH_JXS_CAMERAS"):
+        joined[key] = _without(_merged(snv[key], pp[key]), off)
     return {SNV: joined, PP: {key: NONE for key in KEYS}}
 
 

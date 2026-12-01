@@ -79,7 +79,15 @@ def test_every_camera_resolves_its_declared_target_or_none():
             assert r.returncode == 0, r.stderr
             want = f"{ip}:{jxs[n]}" if n in jxs else "none"
             assert r.stdout == want + "\n", (n, r.stdout)
-    assert sorted(seen) == list("1234567")  # every camera once, whichever strih has it
+    assert sorted(seen) == sorted(set(seen)), "every listed camera once, whichever strih has it"
+    sys.path.insert(0, str(REPO / "scripts"))
+    import rig_layout
+    from rig_layout_tree_1569 import committed_layout
+    off = set("1234567") - set(seen)
+    assert off == (set(rig_layout.JOINT_OFF) if committed_layout() == "joint" else set()), off
+    for n in sorted(off):  # left out of the joint layout (issue 1569): on no strih, so no JPEG XS target
+        r = _bash('cambox_jxs_target "$1"', f"cam{n}")
+        assert r.returncode == 0 and r.stdout == "none\n", (n, r.stdout, r.stderr)
 
 
 @pytest.mark.separate_layout
@@ -102,8 +110,15 @@ def test_a_camera_its_venue_strih_does_not_declare_targets_none(tmp_path):
 
 
 def test_a_camera_no_venue_lists_has_no_target():
+    """Issue 1569: a camera no strih lists (the joint layout's JOINT_OFF) is `none`, so its cambox carries no
+    drop-in; it is said on stderr. A name that is no camera, or one two venues list, is still refused."""
     r = _bash('cambox_jxs_target "$1"', "cam8")
-    assert r.returncode == 1 and r.stdout == "" and "STRIH_CAMERAS" in r.stderr
+    assert r.returncode == 0 and r.stdout == "none\n" and "no venue lists cam8" in r.stderr, r.stderr
+    for bad in ("camx", "cam0", "8", ""):
+        r = _bash('cambox_jxs_target "$1"', bad)
+        assert r.returncode == 1 and r.stdout == "" and "not a camera name" in r.stderr, bad
+    r = _bash('remote_log_sink_ip "$1"', "cam8")
+    assert r.returncode == 1 and r.stdout == "" and "STRIH_CAMERAS" in r.stderr, "a camera on no strih has no log sink"
 
 
 def test_the_venue_lookup_keeps_its_two_old_answers(tmp_path):
@@ -474,4 +489,6 @@ def test_the_cli_prints_the_target_and_the_program():
     assert r.returncode == 0 and "_cjx_want=10.77.9.202:7000" in r.stdout and "_cjx_main </dev/null" in r.stdout
     assert subprocess.run(["bash", "-n"], input=r.stdout, text=True).returncode == 0
     r = subprocess.run(["bash", str(LIB), "--target", "cam9"], capture_output=True, text=True, timeout=60)
-    assert r.returncode != 0
+    assert r.returncode == 0 and r.stdout == "none\n", "no venue lists cam9 (issue 1569)"
+    r = subprocess.run(["bash", str(LIB), "--target", "camx"], capture_output=True, text=True, timeout=60)
+    assert r.returncode != 0 and r.stdout == ""
