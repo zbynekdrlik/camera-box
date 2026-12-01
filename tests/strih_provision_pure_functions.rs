@@ -2181,10 +2181,7 @@ fn ndi_output_ini_cmds_upserts_the_bare_distroav_output_names_idempotently() {
         "MainOutputName=2ME PGM",
         "PreviewOutputName=2ME PVW",
         "MainOutputEnabled=true",
-        // issue 1569 (1.12.2026): the preview output's per-frame stage + memcpy ran on the strih
-        // graphics thread and made the render miss ticks (every JXS camera repeat/skip at once);
-        // its only consumer was the box's own multiview cell, so the strih role ships it OFF.
-        "PreviewOutputEnabled=false",
+        "PreviewOutputEnabled=true",
     ] {
         assert!(out.contains(kv), "printer must carry {kv}: {out}");
     }
@@ -2196,7 +2193,7 @@ eval "$(strih_lx_ndi_output_ini_cmds "$tmp")"
 echo "MAIN=$(grep -c 'MainOutputName=2ME PGM' "$tmp")"
 echo "PREVN=$(grep -c 'PreviewOutputName=2ME PVW' "$tmp")"
 echo "MAINEN=$(grep -c 'MainOutputEnabled=true' "$tmp")"
-echo "PREVEN=$(grep -c 'PreviewOutputEnabled=false' "$tmp")"
+echo "PREVEN=$(grep -c 'PreviewOutputEnabled=true' "$tmp")"
 echo "KEPT=$(grep -c 'Foo=bar' "$tmp")"
 rm -f "$tmp"
 "#;
@@ -2208,7 +2205,7 @@ rm -f "$tmp"
     );
     assert!(o.contains("PREVN=1"), "one PreviewOutputName: {o}");
     assert!(o.contains("MAINEN=1"), "MainOutputEnabled=true: {o}");
-    assert!(o.contains("PREVEN=1"), "PreviewOutputEnabled=false: {o}");
+    assert!(o.contains("PREVEN=1"), "PreviewOutputEnabled=true: {o}");
     assert!(
         o.contains("KEPT=1"),
         "other sections preserved (never clobbered): {o}"

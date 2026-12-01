@@ -287,7 +287,7 @@ def test_the_program_class_is_healed_without_touching_the_pin():
 # --- the [NDIPlugin] output identity --------------------------------------------------------------------
 
 OLD_STRIH_LINE = ('for kv in ("MainOutputName=2ME PGM", "PreviewOutputName=2ME PVW", "MainOutputEnabled=true", '
-                  '"PreviewOutputEnabled=false"):')
+                  '"PreviewOutputEnabled=true"):')
 
 
 def test_the_strih_ini_printer_is_byte_identical_and_the_stream_one_has_one_output(tmp_path):
