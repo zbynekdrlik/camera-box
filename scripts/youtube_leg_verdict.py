@@ -100,9 +100,12 @@ AV_MIN_MARKER_FRACTION = 0.5  # of the clip's expected markers (one per 0.5 s)
 # markers 0.56 ms away in 61 s (run 40110304642, tests/fixtures/youtube_leg_1404/run40110304642-*).
 AV_READ_HEIGHT = 1080
 AV_MARKER_PERIOD_S = 0.5
-# A scaled read must pair every audio marker IT decoded (but one at the clip's edge), else that
-# window's A/V is UNKNOWN: a scale only loses VIDEO ticks (the audio is the same track), and it is never
-# re-read at 4K silently. A theoretical count (dur / 0.5) is the wrong bar: markers that straddle the
+# A scaled read must find a video tick for every audio marker IT decoded (but one at the clip's edge),
+# else that window's A/V is UNKNOWN: a scale can lose VIDEO ticks (the audio is the same track), and it
+# is never re-read at 4K silently. The count is the probe's `candidates` (markers paired to a tick), not
+# `matched`: the +-25 ms cluster also rejects real program frame slips (repeat-then-skip) as outliers,
+# which a scale did not cause (issue 1569: 50 candidates of 50, 48 matched); those are reported as
+# `rejected_outliers`. An older probe without `candidates` falls back to `matched`. A theoretical count (dur / 0.5) is the wrong bar: markers that straddle the
 # cut are lost at both ends (base-rec-B: 79 decoded, 78 paired, unscaled, 40 s). Without the audio
 # count (an older probe) the bar is the window's markers minus one at each edge.
 AV_SCALED_MARKER_SLACK = 1
@@ -217,12 +220,14 @@ def av_from_outputs(rec_j, vod_j, dur_s=AV_CLIP_S, scaled=(), heights=None):
             raise ValueError(f"{name}: no A/V offset measured")
         matched = j.get("matched") or 0
         if name in scaled:
+            # markers that found a video tick; the cluster's outliers are not markers the scale lost
+            found = j["candidates"] if j.get("candidates") is not None else matched
             src = f"{(heights or {}).get(name, '?')}p"
             audio = j.get("audio_markers_decoded")
             # audio can decode a marker at either edge of the cut that no frame of the clip shows
             fits = int(dur_s / AV_MARKER_PERIOD_S)
-            if audio is not None and matched < min(audio, fits) - AV_SCALED_MARKER_SLACK:
-                raise ValueError(f"the {AV_READ_HEIGHT}p read of the {src} {name} matched {matched} of the {audio} "
+            if audio is not None and found < min(audio, fits) - AV_SCALED_MARKER_SLACK:
+                raise ValueError(f"the {AV_READ_HEIGHT}p read of the {src} {name} matched {found} of the {audio} "
                                  f"audio markers it decoded (a scaled read is never re-read at {src}: A/V not "
                                  "measured)")
             holds = int(dur_s / AV_MARKER_PERIOD_S) - 2 * AV_SCALED_MARKER_SLACK
@@ -235,7 +240,16 @@ def av_from_outputs(rec_j, vod_j, dur_s=AV_CLIP_S, scaled=(), heights=None):
     return {"rec_ms": round(rec_j["av_offset_ms"], 1), "vod_ms": round(vod_j["av_offset_ms"], 1),
             "delta_ms": round(vod_j["av_offset_ms"] - rec_j["av_offset_ms"], 1),
             "markers_rec": rec_j.get("matched"), "markers_vod": vod_j.get("matched"),
-            "mad_rec_ms": round(rec_j.get("mad_ms") or 0.0, 1), "mad_vod_ms": round(vod_j.get("mad_ms") or 0.0, 1)}
+            "mad_rec_ms": round(rec_j.get("mad_ms") or 0.0, 1), "mad_vod_ms": round(vod_j.get("mad_ms") or 0.0, 1),
+            "rejected_outliers": {k: _rejected_outliers(j) for k, j in (("rec", rec_j), ("vod", vod_j))}}
+
+
+def _rejected_outliers(j):
+    """`candidates - matched` of one --av-sync read: paired markers the cluster rejected; None
+    without `candidates` (an older probe)."""
+    if j.get("candidates") is None or j.get("matched") is None:
+        return None
+    return j["candidates"] - j["matched"]
 
 
 def av_window(rec_file, vod_file, rec_start_s, vod_start_s, markers_csv, probe_bin, dur_s=AV_CLIP_S, workdir=None,
