@@ -30,6 +30,9 @@
 #   * CPUAffinity= + Nice=10 drop-ins for rustdesk.service (system) and strih-display-watch.service (the
 #     operator's --user unit); a running unit whose drop-in changed is restarted (a stopped one is never
 #     started);
+#   * issue 1569: CPUAffinity= drop-ins (NO Nice, NEVER a restart) for intercom-hub, nvidia-powerd,
+#     systemd-logind and dbus on the task CPU; a changed one moves the running unit in place (taskset -a over
+#     its cgroup); verify `(hk-pin)`;
 #   * a udev rule that sets the RSS channel count at `add`, before the link is up, so the boot oneshot's
 #     `ethtool -L` (a ring re-init = a link drop) never runs after network-online (review round 1);
 #   * a NetworkManager dispatcher hook that re-runs the oneshot's script on the rig NIC's `up`: a link
@@ -561,6 +564,8 @@ strih_housekeeping_install() {
       echo "  WARN: ${unit}: the restart failed -- restart it by hand ($([ "$scope" = user ] && printf 'systemctl --user' || printf 'systemctl') restart ${unit}); verify item 16 FAILs it until then"
     fi
   done
+  # issue 1569: the task-CPU pins (affinity only, moved in place, never restarted).
+  strih_housekeeping_pin_install "$owner" "$task"
 }
 
 # strih_housekeeping_remove USER HOME -> a box with STRIH_HOUSEKEEPING_CPUS=none: our files go (header-
@@ -587,7 +592,7 @@ strih_housekeeping_remove() {
     _strih_housekeeping_systemctl "$scope" "$user" daemon-reload \
       || echo "  WARN: ${unit}: daemon-reload failed after removing its drop-in -- run it by hand"
   done
-  return 0
+  strih_housekeeping_pin_remove
 }
 
 # strih_housekeeping_proc_placement PID -> `<Cpus_allowed_list> <nice>` of a running process (rc 1 when
@@ -629,6 +634,129 @@ _strih_housekeeping_unit_row() {
   else
     bad "(hk-unit) ${label}: pid ${pid} runs on CPUs ${cpus} at nice ${nice}, want ${hk} at nice ${STRIH_HOUSEKEEPING_NICE} -- restart it ($([ "$scope" = user ] && printf 'systemctl --user' || printf 'systemctl') restart ${unit})"
   fi
+}
+
+# --- issue 1569: the task-CPU pins of the strih-cpu-map (live on strih-snv since 1.12.2026 07:38) ---------
+# System units placed on the task CPU by CPUAffinity= ALONE: no Nice (logind and dbus serve the operator
+# session, the hub carries the intercom audio; nice was never measured for them) and NEVER restarted (a dbus
+# or logind restart ends the operator session, a hub restart drops the intercom). A changed drop-in moves the
+# running unit in place: every pid of its cgroup, every thread (`taskset -a -cp`). A stopped unit takes the
+# drop-in when it starts; a unit that is not installed (nvidia-powerd on a box without NVIDIA) leaves an
+# inert drop-in. Evidence: the hub floating over the IRQ-only CPUs had late packets every hour, 0 on CPU 0
+# (dstack#526); nvidia-powerd / logind / dbus off the OBS CPUs took OBS idle 31.6 -> ~35 %.
+STRIH_HOUSEKEEPING_PIN_UNITS=(intercom-hub.service nvidia-powerd.service systemd-logind.service dbus.service)
+# The hand drop-in of 1.12.2026 that the hub's pin replaces: setup removes it when its first line starts so.
+STRIH_HOUSEKEEPING_PIN_LEGACY="intercom-hub.service.d/60-camera-box-cpu.conf"
+STRIH_HOUSEKEEPING_PIN_LEGACY_HEAD="# camera-box issue 1569 (1.12.2026): the hub on the housekeeping task CPU"
+
+strih_housekeeping_pin_legacy_path() { printf '%s/etc/systemd/system/%s\n' "${STRIH_HOUSEKEEPING_ROOT:-}" "$STRIH_HOUSEKEEPING_PIN_LEGACY"; }
+
+# strih_housekeeping_pin_legacy_ours FILE -> rc 0 when FILE is the 1.12.2026 hand drop-in (its first line).
+strih_housekeeping_pin_legacy_ours() {
+  local l1=""
+  [ -f "$1" ] && [ ! -L "$1" ] || return 1
+  IFS= read -r l1 < "$1" || [ -n "$l1" ] || return 1
+  case "$l1" in "$STRIH_HOUSEKEEPING_PIN_LEGACY_HEAD"*) return 0 ;; *) return 1 ;; esac
+}
+
+# strih_housekeeping_pin_dropin_text CPUS -> the [Service] drop-in placing a unit on CPUS (no Nice).
+strih_housekeeping_pin_dropin_text() {
+  printf '%s\n' "$STRIH_HOUSEKEEPING_HEADER"
+  printf '[Service]\nCPUAffinity=%s\n' "${1:?cpus required}"
+}
+
+# strih_housekeeping_pin_move UNIT CPUS -> every pid of UNIT's cgroup (seam STRIH_HOUSEKEEPING_CGROUP, default
+# /sys/fs/cgroup), every thread, onto CPUS. One line; rc 0 always: a failed move is a WARN (verify `(hk-pin)`
+# FAILs it until the unit's next start). A pid gone between the read and the move is no failure.
+strih_housekeeping_pin_move() {
+  local unit="$1" cpus="$2" cg procs pid moved=0 failed=""
+  cg="$(systemctl show -p ControlGroup --value "$unit" 2>/dev/null || true)"
+  procs="${STRIH_HOUSEKEEPING_CGROUP:-/sys/fs/cgroup}${cg}/cgroup.procs"
+  if [ -z "$cg" ] || ! [ -r "$procs" ]; then
+    echo "  housekeeping: ${unit} drop-in written; ${unit} is not running -- it starts on CPU ${cpus}"
+    return 0
+  fi
+  while IFS= read -r pid || [ -n "$pid" ]; do
+    case "$pid" in ''|*[!0123456789]*) continue ;; esac
+    if taskset -a -cp "$cpus" "$pid" >/dev/null 2>&1; then moved=$((moved + 1))
+    elif [ -d "${STRIH_HOUSEKEEPING_PROC:-/proc}/${pid}" ]; then failed="${failed} ${pid}"; fi
+  done < "$procs"
+  if [ -n "$failed" ]; then
+    echo "  WARN: ${unit}: taskset -a -cp ${cpus} failed for pid(s)${failed} -- they keep their CPUs until the unit's next start; verify item 16 FAILs it"
+  else
+    echo "  housekeeping: ${unit} drop-in changed -- ${moved} running process(es) moved onto CPU ${cpus} in place (never restarted)"
+  fi
+  return 0
+}
+
+# strih_housekeeping_pin_install OWNER CPUS -> the pin drop-ins + the removal of the 1.12.2026 hand drop-in;
+# ONE daemon-reload when anything changed, then each changed unit moved in place. rc 1 on a failed write.
+strih_housekeeping_pin_install() {
+  local owner="$1" cpus="$2" unit dest rc changed="" legacy reload=0
+  for unit in "${STRIH_HOUSEKEEPING_PIN_UNITS[@]}"; do
+    dest="$(strih_housekeeping_dropin_path system "$unit")"
+    install -d -m 0755 "${dest%/*}" || { echo "housekeeping: cannot create ${dest%/*}" >&2; return 1; }
+    rc=0; _strih_housekeeping_put "$dest" 0644 "$owner" housekeeping strih_housekeeping_pin_dropin_text "$cpus" || rc=$?
+    [ "$rc" != 1 ] || return 1
+    [ "$rc" != 0 ] || changed="${changed} ${unit}"
+  done
+  legacy="$(strih_housekeeping_pin_legacy_path)"
+  if strih_housekeeping_pin_legacy_ours "$legacy"; then
+    rm -f "$legacy" || { echo "housekeeping: cannot remove ${legacy}" >&2; return 1; }
+    echo "  housekeeping: removed the 1.12.2026 hand drop-in ${legacy} (the hub's pin is ours now)"
+    reload=1
+  fi
+  [ -n "$changed" ] || [ "$reload" = 1 ] || return 0
+  if ! systemctl daemon-reload; then
+    echo "  WARN: daemon-reload failed after the pin drop-ins -- run it by hand; the units take their CPUs at their next start"
+    return 0
+  fi
+  for unit in $changed; do strih_housekeeping_pin_move "$unit" "$cpus"; done
+  return 0
+}
+
+# strih_housekeeping_pin_remove -> a `none` box: our pin drop-ins go (header-checked), ONE daemon-reload when
+# one went. The running units keep their CPUs until their next start (never restarted).
+strih_housekeeping_pin_remove() {
+  local unit f gone=0
+  for unit in "${STRIH_HOUSEKEEPING_PIN_UNITS[@]}"; do
+    f="$(strih_housekeeping_dropin_path system "$unit")"
+    [ -e "$f" ] || continue
+    if [ -L "${f%/*}" ] || [ -L "$f" ]; then echo "  WARNING: ${f} (or its directory) is a symlink -- left alone" >&2; continue; fi
+    if ! strih_housekeeping_ours "$f"; then echo "  WARNING: ${f} is not ours (no camera-box header) -- left alone" >&2; continue; fi
+    rm -f "$f" || return 1
+    echo "  housekeeping: removed ${f} (${unit} keeps its CPUs until its next start)"
+    gone=1
+  done
+  [ "$gone" = 0 ] || systemctl daemon-reload || echo "  WARN: daemon-reload failed after removing the pin drop-ins -- run it by hand"
+  return 0
+}
+
+# strih_housekeeping_pin_rows CPUS -> one `(hk-pin)` row per pinned unit: the drop-in as rendered (missing or
+# drifted FAILs), then the RUNNING main process on CPUS (any nice); a unit that does not run is a NOTE. The
+# 1.12.2026 hand drop-in still present FAILs (setup removes it).
+strih_housekeeping_pin_rows() {
+  local cpus="$1" unit dest pid pl legacy
+  for unit in "${STRIH_HOUSEKEEPING_PIN_UNITS[@]}"; do
+    dest="$(strih_housekeeping_dropin_path system "$unit")"
+    if ! [ -f "$dest" ] || ! cmp -s "$dest" <(strih_housekeeping_pin_dropin_text "$cpus"); then
+      bad "(hk-pin) ${unit}: ${dest} missing or drifted -- re-run setup-strih.sh step 11b"
+      continue
+    fi
+    pid="$(systemctl show -p MainPID --value "$unit" 2>/dev/null || true)"
+    if ! pl="$(strih_housekeeping_proc_placement "$pid")"; then
+      note "(hk-pin) ${unit}: not running (MainPID '${pid}') -- it starts on CPU ${cpus}"
+    elif strih_housekeeping_same_cpus "${pl% *}" "$cpus"; then
+      ok "(hk-pin) ${unit}: pid ${pid} runs on CPUs ${pl% *}"
+    else
+      bad "(hk-pin) ${unit}: pid ${pid} runs on CPUs ${pl% *}, want ${cpus} -- re-run setup-strih.sh step 11b (moves it in place)"
+    fi
+  done
+  legacy="$(strih_housekeeping_pin_legacy_path)"
+  if strih_housekeeping_pin_legacy_ours "$legacy"; then
+    bad "(hk-pin) ${legacy}: the 1.12.2026 hand drop-in is still there -- re-run setup-strih.sh step 11b"
+  fi
+  return 0
 }
 
 # strih_housekeeping_slice_row EXCLUDE -> one `(hk-slice)` row: the AllowedCPUs systemd holds for
@@ -819,6 +947,8 @@ strih_housekeeping_grade_report() {
   _strih_housekeeping_unit_row user strih-display-watch.service "$user" "$task" "$home" strih-display-watch.service 1
   _strih_housekeeping_unit_row user strih-obs.service "$user" "$task" "$home" launcher 0
   _strih_housekeeping_unit_row user "${STRIH_PROGRAM_AUDIO_UNIT:-program-audio-sampler.service}" "$user" "${iso:-unread}" "$home" sampler 0
+  # (hk-pin) issue 1569: the hub, nvidia-powerd, logind and dbus on the task CPU (affinity only).
+  strih_housekeeping_pin_rows "$task"
   # (hk-rebalance) the delayed re-balance after boot: units as rendered, timer enabled, this boot's run.
   strih_housekeeping_rebalance_row
   # (hk-rebalance-check) the periodic skew check (design 7235012847).

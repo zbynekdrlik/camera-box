@@ -263,7 +263,7 @@ the NIC's `InDroppedDma` increase from `ethtool -S`, named "not exposed" when th
 rig-background.slice` names no IRQ-only CPU; empty / unread FAILs), `(hk-unit)` for rustdesk, the display watch
 and the launcher: the RUNNING main process's `Cpus_allowed_list` = the task CPUs + nice (`/proc/<pid>/stat` field 19, read after the last `) `). A unit not running
 FAILs; OBS down is a NOTE for the launcher row. `(hk-unit) sampler`: the running program-audio sampler on
-the OBS mask at nice 10; not running (EVENT mode) is a NOTE. `(hk-rebalance)`: both re-balance units as rendered
+the OBS mask at nice 10; not running (EVENT mode) is a NOTE. `(hk-pin)` (issue 1569): intercom-hub, nvidia-powerd, systemd-logind and dbus each carry `50-camera-box-housekeeping.conf` = our header + `CPUAffinity=<task CPU>` (no Nice; missing or drifted FAILs) and the running main process sits on the task CPU (any nice; not running is a NOTE); the 1.12.2026 hand drop-in `intercom-hub.service.d/60-camera-box-cpu.conf` still present FAILs. Setup never restarts these four (a dbus/logind restart ends the operator session, a hub restart drops the intercom): a changed drop-in moves every pid of the unit's cgroup in place (`taskset -a -cp`, seam `STRIH_HOUSEKEEPING_CGROUP`). `(hk-rebalance)`: both re-balance units as rendered
 (drift FAILs), the timer enabled (FAILs otherwise), and the service's run this boot from `systemctl show -p
 ExecMainStartTimestampMonotonic -p Result -p ExecMainStatus` (systemd keeps it per boot): success + exit 0 =
 PASS, a failed run FAILs naming `journalctl -b -u strih-nic-irq-rebalance.service`; not run yet (0) is

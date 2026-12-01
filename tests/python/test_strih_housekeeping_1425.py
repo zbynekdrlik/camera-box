@@ -32,7 +32,10 @@ BOXES = SCRIPTS / "strih-boxes"
 LEAKY = ("STRIH_LX_IP", "STRIH_NIC_IFACE", "STRIH_BOXES_DIR", "OBS_FLEET", "STRIH_HOUSEKEEPING_CPUS",
          "STRIH_HOUSEKEEPING_IRQ_CPUS", "STRIH_HOUSEKEEPING_IRQ_ONLY_CPUS", "OBS_BOX_ONLINE_CPUS", "STRIH_PROGRAM_AUDIO_SYSFS",
          "STRIH_PROGRAM_AUDIO_ISOLATED_CONF",
-         "STRIH_HOUSEKEEPING_ROOT", "STRIH_HOUSEKEEPING_SYS", "STRIH_HOUSEKEEPING_PROC", "ETHTOOL")
+         "STRIH_HOUSEKEEPING_ROOT", "STRIH_HOUSEKEEPING_SYS", "STRIH_HOUSEKEEPING_PROC", "STRIH_HOUSEKEEPING_CGROUP",
+         "ETHTOOL")
+# issue 1569: the system units pinned to the task CPU by affinity alone (strih-cpu-map 1.12.2026)
+PIN_UNITS = ("intercom-hub.service", "nvidia-powerd.service", "systemd-logind.service", "dbus.service")
 ME = subprocess.run(["id", "-un"], capture_output=True, text=True, check=True).stdout.strip()
 MYGRP = subprocess.run(["id", "-gn"], capture_output=True, text=True, check=True).stdout.strip()
 
@@ -490,6 +493,9 @@ if args[:1] == ["show"] and "SubState" in args:
     sys.exit(0)
 if args[:3] == ["show", "-p", "AllowedCPUs"]:
     print(os.environ.get("FAKE_ALLOWED_CPUS", "0"))
+elif args[:3] == ["show", "-p", "ControlGroup"]:
+    # issue 1569: a running unit's cgroup (empty = not running, as systemd reads an inactive unit)
+    print(os.environ.get("FAKE_CG_" + args[-1].replace("-", "_").replace(".", "_"), ""))
 elif args[:1] == ["show"]:
     unit = args[-1]
     print(os.environ.get("FAKE_PID_" + unit.replace("-", "_").replace(".", "_"), "0"))
@@ -550,7 +556,10 @@ def test_setup_writes_the_sysctl_the_two_dropins_the_launcher_file_and_restarts_
                      "enable --now strih-nic-irq-rebalance-check.timer",
                      "daemon-reload", "is-active -q rustdesk.service", "restart rustdesk.service",
                      "--user daemon-reload", "--user is-active -q strih-display-watch.service",
-                     "--user restart strih-display-watch.service"], calls
+                     "--user restart strih-display-watch.service",
+                     # issue 1569: the four pin drop-ins, ONE reload, each unit's cgroup read (none runs
+                     # here), never a restart
+                     "daemon-reload"] + ["show -p ControlGroup --value " + u for u in PIN_UNITS], calls
 
 
 def test_a_second_setup_run_touches_no_unit(tmp_path):
@@ -604,7 +613,11 @@ def test_a_box_with_none_removes_ours_and_keeps_a_foreign_file(tmp_path):
     assert calls == ["disable --now strih-nic-irq-rebalance-check.timer",
                      "stop strih-nic-irq-rebalance-obs.timer", "disable --now strih-nic-irq-rebalance.timer", "daemon-reload",
                      "reset-failed strih-nic-irq-rebalance.service",
-                     "daemon-reload", "--user daemon-reload"], calls
+                     "daemon-reload", "--user daemon-reload",
+                     # issue 1569: the four pin drop-ins go with ONE reload
+                     "daemon-reload"], calls
+    for u in PIN_UNITS:
+        assert not (root / "etc" / "systemd" / "system" / (u + ".d") / "50-camera-box-housekeeping.conf").exists()
 
 
 def test_a_none_box_with_nothing_of_ours_is_silent(tmp_path):
@@ -636,13 +649,14 @@ def _grade_env(tmp_path, irq_aff=("1", "1", "1"), combined=2, nice=10, cpus="0",
     proc.mkdir()
     (proc / "irq").symlink_to(irq_dir)
     for i, unit in enumerate(("rustdesk.service", "strih-display-watch.service", "strih-obs.service",
-                              "program-audio-sampler.service")):
+                              "program-audio-sampler.service") + PIN_UNITS):
         pid = str(4000 + i)
         sampler = unit.startswith("program-audio")
+        pinned = unit in PIN_UNITS   # issue 1569: on the task CPU at their own nice (0 here)
         env["FAKE_PID_" + unit.replace("-", "_").replace(".", "_")] = pid if running else "0"
         (proc / pid).mkdir()
         (proc / pid / "status").write_text("Name:\tx\nCpus_allowed_list:\t%s\n" % (sampler_cpus if sampler else cpus))
-        fields = ["S"] + ["0"] * 15 + [str(sampler_nice if sampler else nice)] + ["1"] * 30
+        fields = ["S"] + ["0"] * 15 + [str(sampler_nice if sampler else 0 if pinned else nice)] + ["1"] * 30
         (proc / pid / "stat").write_text("%s (a b) %s\n" % (pid, " ".join(fields)))
     (proc / "net").mkdir()
     (proc / "net" / "softnet_stat").write_text(SOFTNET_BEFORE)
@@ -1604,3 +1618,128 @@ def test_the_check_timer_first_runs_relative_to_its_own_start_not_to_boot():
     t = CHECK_TIMER.read_text()
     assert "OnActiveSec=10min\n" in t, t
     assert "OnBootSec" not in t, t
+
+
+# --- issue 1569: the task-CPU pins (intercom-hub, nvidia-powerd, logind, dbus; affinity only) --------------
+
+def _pin_dropin(root, unit):
+    return root / "etc" / "systemd" / "system" / (unit + ".d") / "50-camera-box-housekeeping.conf"
+
+
+def _fake_taskset(bin_dir, rc=0):
+    _exe(bin_dir / "taskset", '#!/bin/sh\necho "taskset $*" >> "$FAKE_SYSTEMCTL_LOG"\nexit %d\n' % rc)
+
+
+def test_the_pin_units_get_cpu_affinity_only_no_nice_and_are_never_restarted(tmp_path):
+    root, home, bin_dir, env = _install_env(tmp_path)
+    env["FAKE_ACTIVE"] += " " + " ".join(PIN_UNITS)
+    r = _run('strih_box_load strih-snv; strih_housekeeping_install "$1" "$2"', ME, str(home), env=env, path_prefix=bin_dir)
+    assert r.returncode == 0, r.stderr + r.stdout
+    for u in PIN_UNITS:
+        t = _pin_dropin(root, u).read_text().splitlines()
+        assert t[0].startswith("# camera-box issue 1425") and t[1:] == ["[Service]", "CPUAffinity=0"], (u, t)
+    calls = (tmp_path / "systemctl.log").read_text().splitlines()
+    assert not [c for c in calls if any(u in c for u in PIN_UNITS) and ("restart" in c or "start" in c)], calls
+    # the four drop-ins share ONE reload after the two restart-class units' own reloads
+    assert calls.count("daemon-reload") == 3, calls
+
+
+def test_a_running_pin_unit_is_moved_in_place_every_pid_of_its_cgroup(tmp_path):
+    root, home, bin_dir, env = _install_env(tmp_path)
+    _fake_taskset(bin_dir)
+    cg = tmp_path / "cgroup"
+    (cg / "system.slice" / "dbus.service").mkdir(parents=True)
+    (cg / "system.slice" / "dbus.service" / "cgroup.procs").write_text("2134\n2140\n")
+    env.update({"STRIH_HOUSEKEEPING_CGROUP": str(cg), "FAKE_CG_dbus_service": "/system.slice/dbus.service"})
+    r = _run('strih_box_load strih-snv; strih_housekeeping_install "$1" "$2"', ME, str(home), env=env, path_prefix=bin_dir)
+    assert r.returncode == 0, r.stderr + r.stdout
+    calls = (tmp_path / "systemctl.log").read_text().splitlines()
+    assert "taskset -a -cp 0 2134" in calls and "taskset -a -cp 0 2140" in calls, calls
+    assert calls.index("taskset -a -cp 0 2134") > len(calls) - 1 - calls[::-1].index("daemon-reload"), calls
+    assert not [c for c in calls if "dbus.service" in c and "restart" in c], calls
+    assert "dbus.service drop-in changed -- 2 running process(es) moved onto CPU 0 in place (never restarted)" in r.stdout
+    assert "intercom-hub.service is not running -- it starts on CPU 0" in r.stdout
+    # a second run with the drop-ins in place moves nothing
+    (tmp_path / "systemctl.log").write_text("")
+    r = _run('strih_box_load strih-snv; strih_housekeeping_install "$1" "$2"', ME, str(home), env=env, path_prefix=bin_dir)
+    assert r.returncode == 0 and "taskset" not in (tmp_path / "systemctl.log").read_text()
+
+
+def test_a_failed_move_is_one_warn_and_a_pid_gone_meanwhile_is_no_failure(tmp_path):
+    root, home, bin_dir, env = _install_env(tmp_path)
+    _fake_taskset(bin_dir, rc=1)
+    cg = tmp_path / "cgroup"
+    (cg / "system.slice" / "intercom-hub.service").mkdir(parents=True)
+    (cg / "system.slice" / "intercom-hub.service" / "cgroup.procs").write_text("602186\n602190\n")
+    proc = tmp_path / "proc"
+    (proc / "602186").mkdir(parents=True)   # still alive; 602190 exited between the read and the move
+    env.update({"STRIH_HOUSEKEEPING_CGROUP": str(cg), "STRIH_HOUSEKEEPING_PROC": str(proc),
+                "FAKE_CG_intercom_hub_service": "/system.slice/intercom-hub.service"})
+    r = _run('strih_box_load strih-snv; strih_housekeeping_install "$1" "$2"', ME, str(home), env=env, path_prefix=bin_dir)
+    assert r.returncode == 0, r.stderr + r.stdout
+    assert ("WARN: intercom-hub.service: taskset -a -cp 0 failed for pid(s) 602186 -- they keep their CPUs until "
+            "the unit's next start; verify item 16 FAILs it") in r.stdout
+    assert "602190" not in r.stdout
+
+
+def test_the_hand_drop_in_of_1_12_is_removed_and_a_foreign_one_is_kept(tmp_path):
+    root, home, bin_dir, env = _install_env(tmp_path)
+    d = root / "etc" / "systemd" / "system" / "intercom-hub.service.d"
+    d.mkdir(parents=True)
+    hand = d / "60-camera-box-cpu.conf"
+    hand.write_text("# camera-box issue 1569 (1.12.2026): the hub on the housekeeping task CPU 0, off the OBS "
+                    "CPUs 4-15 and the NIC IRQ CPUs 1-3 (dstack#526).\n[Service]\nCPUAffinity=0\n")
+    body = 'strih_box_load strih-snv; strih_housekeeping_install "$1" "$2"'
+    r = _run(body, ME, str(home), env=env, path_prefix=bin_dir)
+    assert r.returncode == 0, r.stderr + r.stdout
+    assert not hand.exists() and "removed the 1.12.2026 hand drop-in" in r.stdout
+    # a file of that name without the hand header is not ours: left alone, and nothing reloads for it
+    hand.write_text("[Service]\nCPUAffinity=0-15\n")
+    (tmp_path / "systemctl.log").write_text("")
+    r = _run(body, ME, str(home), env=env, path_prefix=bin_dir)
+    assert r.returncode == 0 and hand.exists()
+    assert "daemon-reload" not in (tmp_path / "systemctl.log").read_text()
+
+
+def test_a_none_box_removes_our_pin_drop_ins_and_keeps_a_foreign_one(tmp_path):
+    root, home, bin_dir, env = _install_env(tmp_path)
+    assert _run('strih_box_load strih-snv; strih_housekeeping_install "$1" "$2"', ME, str(home), env=env,
+                path_prefix=bin_dir).returncode == 0
+    _pin_dropin(root, "dbus.service").write_text("[Service]\nCPUAffinity=0\n")   # someone else's now
+    env.update(_box_with(tmp_path, "none"))
+    r = _run('strih_box_load strih-snv; strih_housekeeping_install "$1" "$2"', ME, str(home), env=env, path_prefix=bin_dir)
+    assert r.returncode == 0, r.stderr
+    for u in PIN_UNITS:
+        assert _pin_dropin(root, u).exists() == (u == "dbus.service"), u
+    assert "not ours" in r.stderr
+
+
+def test_a_placed_box_passes_every_pin_row(tmp_path):
+    out = _grade(tmp_path)
+    for i, u in enumerate(PIN_UNITS):
+        assert "PASS (hk-pin) %s: pid %d runs on CPUs 0" % (u, 4004 + i) in out, out
+
+
+def test_a_pin_unit_off_the_task_cpu_or_a_drifted_drop_in_fails(tmp_path):
+    home, path, env = _grade_env(tmp_path)
+    proc = pathlib.Path(env["STRIH_HOUSEKEEPING_PROC"])
+    (proc / "4007" / "status").write_text("Name:\tx\nCpus_allowed_list:\t0-15\n")   # dbus floating again
+    root = pathlib.Path(env["STRIH_HOUSEKEEPING_ROOT"])
+    _pin_dropin(root, "systemd-logind.service").write_text("[Service]\nCPUAffinity=0\nNice=10\n")
+    r = _run('strih_box_load strih-snv; strih_housekeeping_grade_report "$1" "$2"', str(home), ME, env=env, path_prefix=path)
+    assert r.returncode == 0, r.stderr
+    assert "FAIL (hk-pin) dbus.service: pid 4007 runs on CPUs 0-15, want 0" in r.stdout, r.stdout
+    assert "FAIL (hk-pin) systemd-logind.service: " in r.stdout and "missing or drifted" in r.stdout
+    assert "PASS (hk-pin) intercom-hub.service: pid 4004 runs on CPUs 0" in r.stdout
+
+
+def test_a_pin_unit_not_running_is_a_note_and_the_hand_drop_in_fails(tmp_path):
+    home, path, env = _grade_env(tmp_path, running=False)
+    root = pathlib.Path(env["STRIH_HOUSEKEEPING_ROOT"])
+    d = root / "etc" / "systemd" / "system" / "intercom-hub.service.d"
+    (d / "60-camera-box-cpu.conf").write_text("# camera-box issue 1569 (1.12.2026): the hub on the housekeeping "
+                                              "task CPU 0\n[Service]\nCPUAffinity=0\n")
+    r = _run('strih_box_load strih-snv; strih_housekeeping_grade_report "$1" "$2"', str(home), ME, env=env, path_prefix=path)
+    assert r.returncode == 0, r.stderr
+    assert "NOTE (hk-pin) nvidia-powerd.service: not running (MainPID '0') -- it starts on CPU 0" in r.stdout, r.stdout
+    assert "FAIL (hk-pin) " in r.stdout and "the 1.12.2026 hand drop-in is still there" in r.stdout
