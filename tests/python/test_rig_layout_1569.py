@@ -89,11 +89,13 @@ def test_the_layouts_declare_the_approved_values(layout):
             "strih-pp": ("1 4 6 7", "10.76.9", PP_RELAYS, "1:7001 4:7004 6:7006 7:7007", "36"),
         },
         "joint": {
+            # Owner 1.12.2026: every joint camera on JPEG XS ("AKE NDI KAMERY!!!"), cam7 off
+            # ("odober jednu kameru!": strih-snv cannot decode 7 JPEG XS cameras, issue 1569 audit).
             "strih-snv": (
-                "1 2 3 4 5 6 7", "direct",
+                "1 2 3 4 5 6", "direct",
                 "1=sbc-relay@register:cam1-shading 3=sbc-relay@register:cam3-shading "
-                "4=sbc-relay@register:cam4-shading 6=cambox-relay@10.77.9.66:8771 7=cambox-relay@10.77.9.67:8771",
-                "2:7002 3:7003 5:7000", "36"),
+                "4=sbc-relay@register:cam4-shading 6=cambox-relay@10.77.9.66:8771",
+                "1:7001 2:7002 3:7003 4:7004 5:7000 6:7006", "36"),
             "strih-pp": ("none",) * 5,
         },
     }[name]
