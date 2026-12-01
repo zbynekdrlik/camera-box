@@ -1,7 +1,9 @@
 """Issue 1569: scripts/rig-layout.sh, the switch between the two rig layouts.
 
 `separate` (today: strih-snv has cameras 2 3 5, strih-pp 1 4 6 7) and `joint` (all seven on strih-snv, none on
-strih-pp). The switch edits the camera facts and the generated node list in the repository, nothing else.
+strih-pp). The switch edits the camera facts and the generated node list in the repository, nothing else. In
+`joint` a camera keeps the input it reaches strih-snv on: cameras 2, 3 and 5 JPEG XS, the moved 1, 4, 6, 7 NDI.
+The default measured set (CAMERA_ACTIVE_SET) is strih-snv's cameras, so it follows the layout.
 Every run of it here works on a temporary copy of scripts/. The consumers of the facts are read in both
 layouts through the repository's real code, with the fact directory of that layout.
 
@@ -31,8 +33,9 @@ SNV_TARGETS = {"cam2": "10.77.9.202:7002", "cam3": "10.77.9.202:7003", "cam5": "
 PP_PORTS = {"cam1": 7001, "cam4": 7004, "cam6": 7006, "cam7": 7007}
 TARGETS = {
     "separate": SNV_TARGETS | {c: f"10.77.8.202:{p}" for c, p in PP_PORTS.items()},
-    "joint": SNV_TARGETS | {c: f"10.77.9.202:{p}" for c, p in PP_PORTS.items()},
+    "joint": SNV_TARGETS | {c: "none" for c in PP_PORTS},  # the moved cameras arrive over NDI
 }
+DEFAULT_SET = {"separate": "cam2 cam3 cam5", "joint": " ".join(CAMS)}
 
 
 def _env(boxes=None, **over):
@@ -90,18 +93,21 @@ def test_the_layouts_declare_the_approved_values(layout):
                 "1 2 3 4 5 6 7", "direct",
                 "1=sbc-relay@register:cam1-shading 3=sbc-relay@register:cam3-shading "
                 "4=sbc-relay@register:cam4-shading 6=cambox-relay@10.77.9.66:8771 7=cambox-relay@10.77.9.67:8771",
-                "1:7001 2:7002 3:7003 4:7004 5:7000 6:7006 7:7007", "36"),
+                "2:7002 3:7003 5:7000", "36"),
             "strih-pp": ("none",) * 5,
         },
     }[name]
     assert facts == {box: dict(zip(rig_layout.KEYS, values)) for box, values in want.items()}
 
 
-def test_joint_never_changes_a_pin():
+def test_joint_keeps_every_camera_on_the_input_it_has_today():
+    """One camera = one input: strih-snv's JPEG XS cameras, port and pin stay, a moved camera brings no JPEG XS
+    entry (it reaches strih-snv over NDI). A different strih-pp pin is irrelevant then, never refused."""
     other = {box: dict(facts) for box, facts in rig_layout.SEPARATE.items()}
     other["strih-pp"]["STRIH_JXS_CAMERA_PIN_MS"] = "37"
-    with pytest.raises(rig_layout.LayoutError, match="change a pin"):
-        rig_layout.joint_of(other)
+    joined = rig_layout.joint_of(other)["strih-snv"]
+    for key in ("STRIH_JXS_CAMERAS", "STRIH_JXS_CAMERA_PIN_MS", "STRIH_CAMERA_DEV1_NET"):
+        assert joined[key] == rig_layout.SEPARATE["strih-snv"][key], key
 
 
 def test_only_the_declared_values_differ_between_the_layouts(tmp_path):
@@ -116,7 +122,7 @@ def test_only_the_declared_values_differ_between_the_layouts(tmp_path):
                 assert x.split(b"=")[0] == y.split(b"=")[0]
                 changed.add((f.stem, x.split(b"=")[0].decode()))
     assert changed == {("strih-pp", k) for k in rig_layout.KEYS} | {
-        ("strih-snv", k) for k in ("STRIH_CAMERAS", "STRIH_JXS_CAMERAS", "STRIH_BKSHADING_RELAYS")}
+        ("strih-snv", k) for k in ("STRIH_CAMERAS", "STRIH_BKSHADING_RELAYS")}
 
 
 # --- the loader -------------------------------------------------------------------------------------------
@@ -167,9 +173,12 @@ def test_each_camera_has_one_strih_one_target_and_one_port(layout):
                     '$(remote_log_camera_venue "$c")"; done', *CAMS, boxes=boxes))
     rows = {c: rest for c, *rest in (line.split() for line in out.splitlines())}
     assert {c: r[0] for c, r in rows.items()} == TARGETS[name]
-    assert len({r[0] for r in rows.values()}) == 7, "no two cameras share a target"
+    jxs = [r[0] for r in rows.values() if r[0] != "none"]
+    assert len(set(jxs)) == len(jxs), "no two cameras share a target"
     for cam, (target, sink, venue) in rows.items():
-        assert sink == target.split(":")[0], "one strih: the log sink is the JPEG XS target's box"
+        if target != "none":
+            assert sink == target.split(":")[0], "one strih: the log sink is the JPEG XS target's box"
+        assert sink == ("10.77.9.202" if name == "joint" or cam in SNV_TARGETS else "10.77.8.202"), cam
         assert venue == {"10.77.9.202": "snv", "10.77.8.202": "pp"}[sink], cam
     listed = [n for f in ("strih-snv", "strih-pp")
               for n in rig_layout.fact_values((boxes / f"{f}.env").read_bytes(), f)["STRIH_CAMERAS"].split()
@@ -221,23 +230,65 @@ def test_the_grandmaster_of_each_camera_follows_its_strih(layout):
     assert out == [moved if c in PP_PORTS else snv.split("=")[1] for c in CAMS]
 
 
-def test_the_home_cameras_outside_the_measured_set(layout):
-    """The measured (E2E) set is not part of the layout. The four moved cameras must still reach the deploy
-    and the version report, and a one-off measured set never changes which they are."""
+def test_the_default_measured_set_is_the_home_strihs_cameras(layout):
+    """CAMERA_ACTIVE_SET defaults to strih-snv's STRIH_CAMERAS: the E2E, the CI deploy, deploy-fleet and
+    verify-fleet cover exactly the cameras on the home rig. The source stays cam5 (the test camera's USB-C),
+    and the sweep opens on it."""
     name, boxes = layout
-    body = ". scripts/lib/dantesync-fleet.sh\ndantesync_fleet_home_unmeasured; echo; dantesync_fleet_away_venues"
-    for over in ({}, {"CAMERA_ACTIVE_SET": "cam3"}, {"CAMERA_MEASURE_EXCLUDE": "cam2"}):
-        out = _ok(_bash(body, boxes=boxes, **over)).split("\n")
-        assert out[:2] == (["", "pp"] if name == "separate" else ["cam1 cam4 cam6 cam7", ""]), over
-    _with(boxes, "strih-pp", STRIH_CAMERAS="2")
-    r = _bash(". scripts/lib/dantesync-fleet.sh\ndantesync_fleet_home_unmeasured", boxes=boxes)
-    assert r.returncode != 0 and r.stdout == "" and "cam2" in r.stderr
+    out = _ok(_bash('. scripts/camera-set.sh\necho "$CAMERA_ACTIVE_SET|$CAMERA_ALIGN_SET|$(camera_source_box)|'
+                    '$(camera_active_secondary_set)|$(camera_active_sweep_pairs)"', boxes=boxes))
+    want = {
+        "separate": "cam2 cam3 cam5|cam3 cam5|cam5|cam3|Cam 5:CAM5 Cam 2:CAM2 Cam 3:CAM3",
+        "joint": "cam1 cam2 cam3 cam4 cam5 cam6 cam7|cam1 cam3 cam4 cam5 cam6 cam7|cam5|cam1 cam3 cam4 cam6 cam7|"
+                 "Cam 5:CAM5 Cam 6:CAM6 Cam 7:CAM7 Cam 1:CAM1 Cam 2:CAM2 Cam 3:CAM3 Cam 4:CAM4",
+    }[name]
+    assert out == want + "\n"
+    out = _ok(_bash('. scripts/lib/dantesync-fleet.sh\necho "[$(dantesync_fleet_away_venues)]"', boxes=boxes))
+    assert out == ("[pp]\n" if name == "separate" else "[]\n"), "no other venue has a camera in joint"
 
 
-def test_the_measured_set_is_the_same_in_both_layouts(layout):
-    out = _ok(_bash('. scripts/camera-set.sh\necho "$CAMERA_ACTIVE_SET|$CAMERA_ALIGN_SET|$(camera_source_box)"',
-                    boxes=layout[1]))
-    assert out == "cam2 cam3 cam5|cam3 cam5|cam5\n"
+def test_the_python_mirrors_read_the_same_default(layout):
+    """The five standalone python scripts that self-default CAMERA_ACTIVE_SET read it through
+    camera_active_default, from the same fact file camera-set.sh reads."""
+    name, boxes = layout
+    prog = ("import importlib.util, sys; sys.path.insert(0, 'scripts')\n"
+            "def load(f):\n"
+            "    spec = importlib.util.spec_from_file_location(f.replace('-', '_'), 'scripts/' + f + '.py')\n"
+            "    m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m); return m\n"
+            "print(' '.join(sorted({snd.split()[0].lower() for _, snd in load('set-ndi-mapping').active_map()})))\n"
+            "print(' '.join(f'cam{n}' for n in load('latency_pins_snapshot').active_camera_numbers()))\n"
+            "print(' '.join(load('phase_sync_active_floor_check').active_camera_names()))\n"
+            "print(' '.join(sorted(s.split()[1] for s in load('phase_sync_calibrate').active_ndi_sources())))\n"
+            "print(' '.join(sorted(s.split()[1] for s in load('phase_sync_reanchor')._active_sources(None))))\n")
+    r = subprocess.run([sys.executable, "-B", "-c", prog], cwd=REPO, env=_env(boxes), capture_output=True, text=True)
+    assert _ok(r).splitlines() == [DEFAULT_SET[name]] * 5
+    r = subprocess.run([sys.executable, "-B", "-c", prog], cwd=REPO, env=_env(boxes, CAMERA_ACTIVE_SET="cam3"),
+                       capture_output=True, text=True)
+    assert _ok(r).splitlines() == ["cam3"] * 5, "an exported set still wins"
+
+
+@pytest.mark.parametrize("value", [None, "none", "", "2 x", "2 2"])
+def test_no_default_measured_set_is_guessed(joint, value):
+    """A missing file, `none`, an empty or malformed list: camera-set.sh leaves the set EMPTY and says why (it is
+    sourced by much code that never uses the set), the deploy refuses an empty set, the python reader raises,
+    and a caller's own set still works."""
+    f = joint / "strih-snv.env"
+    if value is None:
+        f.unlink()
+    elif value == "2 2":
+        f.write_text(f.read_text() + "STRIH_CAMERAS=2\n")  # a second line
+    else:
+        _with(joint, "strih-snv", STRIH_CAMERAS=value)
+    r = _bash('. scripts/camera-set.sh\necho "set=[$CAMERA_ACTIVE_SET] box=[${CAMERA_TEST_CAMERA_BOX:-}]"\n'
+              'camera_source_box || echo "no source"', boxes=joint)
+    assert r.stdout == "set=[] box=[]\nno source\n" and "camera-set: " in r.stderr, r.stdout + r.stderr
+    r = _bash("scripts/deploy-fleet.sh --binary /bin/true --no-relay", boxes=joint)
+    assert r.returncode == 1 and "no camera to deploy" in r.stderr, r.stdout + r.stderr
+    py = subprocess.run([sys.executable, "-B", str(SCRIPTS / "camera_active_default.py")], env=_env(joint),
+                        capture_output=True, text=True)
+    assert py.returncode != 0 and py.stdout == "", py.stdout
+    assert _ok(_bash('. scripts/camera-set.sh\necho "$CAMERA_ACTIVE_SET"', boxes=joint,
+                     CAMERA_ACTIVE_SET="cam3")) == "cam3\n"
 
 
 def test_the_video_node_list(layout):
@@ -257,8 +308,10 @@ def test_the_measured_inputs_resolve_on_strih_snv(layout):
                     'program_inputs_resolve 10.77.9.202 10.77.9.204 cam5\n'
                     'echo "$E2E_PROGRAM_PATH|$STRIH_PROG_SOURCE|$CAMERA_STRIH_JXS_SET|$(camera_active_ndi_sources_csv)"',
                     boxes=boxes))
-    jxs = " ".join(CAMS) if name == "joint" else "cam2 cam3 cam5"
-    assert out == f"jxs|JXS cam5 src|{jxs}|JXS cam2 src,JXS cam3 src,JXS cam5 src\n"
+    srcs = "JXS cam2 src,JXS cam3 src,JXS cam5 src"
+    if name == "joint":  # every camera on its one input: the moved ones over NDI
+        srcs = "NDI cam1,JXS cam2 src,JXS cam3 src,NDI cam4,JXS cam5 src,NDI cam6,NDI cam7"
+    assert out == f"jxs|JXS cam5 src|cam2 cam3 cam5|{srcs}\n"
 
 
 @pytest.mark.parametrize("stream_jxs", [True, False])
@@ -413,14 +466,17 @@ def test_a_venue_without_cameras_is_refused_by_name(joint, tmp_path, script, arg
     assert log.read_text() == "", "no box was dialled, of any venue"
 
 
+def _home_ips(name):
+    """The default set's cameras, as dialled: cam2 cam3 cam5, or all seven in `joint`."""
+    return [f"10.77.9.6{c[-1]}" for c in DEFAULT_SET[name].split()]
+
+
 def test_the_default_verify_covers_every_home_camera(layout, tmp_path):
     name, boxes = layout
     path, log = _fake_bin(tmp_path)
     run = [str(SCRIPTS / "verify-fleet.sh")]
     _ok(subprocess.run(run, capture_output=True, text=True, env=_env(boxes, PATH=path, VERIFY_CMD="/bin/false")))
-    home = ["10.77.9.62", "10.77.9.63", "10.77.9.65"]
-    moved = ["10.77.9.61", "10.77.9.64", "10.77.9.66", "10.77.9.67"] if name == "joint" else []
-    assert log.read_text().split() == home + moved
+    assert log.read_text().split() == _home_ips(name)
     for own in ({"CAMERA_SET": "cam3"}, {"CAMERA_ACTIVE_SET": "cam3"}):
         log.write_text("")
         _ok(subprocess.run(run, capture_output=True, text=True,
@@ -435,54 +491,19 @@ def test_the_default_deploy_covers_every_home_camera(layout, tmp_path):
     binary.write_text("#!/bin/sh\necho camera-box 9.9.9\n")
     binary.chmod(0o755)
     run = [str(SCRIPTS / "deploy-fleet.sh"), "--binary", str(binary), "--no-relay"]
-    home = ["10.77.9.62", "10.77.9.63", "10.77.9.65"]
-    moved = ["10.77.9.61", "10.77.9.64", "10.77.9.66", "10.77.9.67"] if name == "joint" else []
-    for own, want in (({}, home + moved), ({"CAMERA_SET": "cam3"}, home[1:2]), ({"CAMERA_ACTIVE_SET": "cam3"}, home[1:2])):
+    for own, want in (({}, _home_ips(name)), ({"CAMERA_SET": "cam3"}, ["10.77.9.63"]),
+                      ({"CAMERA_ACTIVE_SET": "cam3"}, ["10.77.9.63"])):
         log.write_text("")
         r = subprocess.run(run, capture_output=True, text=True, stdin=subprocess.DEVNULL,
                            env=_env(boxes, PATH=path, **own), timeout=300)
         assert r.returncode == 1, "every box refuses ssh, so the deploy fails: " + r.stdout + r.stderr
         assert list(dict.fromkeys(log.read_text().split())) == want, own
-    _with(boxes, "strih-pp", STRIH_CAMERAS="2")
-    log.write_text("")
-    r = subprocess.run(run, capture_output=True, text=True, stdin=subprocess.DEVNULL, env=_env(boxes, PATH=path))
-    assert r.returncode == 1 and "nothing deployed" in r.stdout + r.stderr and log.read_text() == ""
 
 
-def _camera_box(tmp_path):
-    binary = tmp_path / "camera-box"
-    binary.write_text("#!/bin/sh\necho camera-box 9.9.9\n")
-    binary.chmod(0o755)
-    return binary
-
-
-@pytest.mark.parametrize("where", ["env", "rig-fleet.txt"])
-def test_the_default_deploy_never_dials_an_acked_moved_camera(tmp_path, where):
-    """A moved camera that is acked offline (cam4) is left out by name, like in the CI and --venue deploys. The
-    default deploy has never read the acks for the measured cameras (the CI step does that before it calls
-    the script), and that stays: cam3 is acked too and still dialled, in both layouts."""
-    root = tmp_path / "root"
-    shutil.copytree(SCRIPTS, root / "scripts", ignore=shutil.ignore_patterns("__pycache__"))
-    acks = "cam3:a test ack\ncam4:a test ack\n"
-    (root / "rig-fleet.txt").write_text(acks if where == "rig-fleet.txt" else "")
-    over = {"CAMBOX_OFFLINE_ACK": acks.strip().replace("\n", ",")} if where == "env" else {}
-    path, log = _fake_bin(tmp_path)
-    home = ["10.77.9.62", "10.77.9.63", "10.77.9.65"]
-    for name, moved in (("separate", []), ("joint", ["10.77.9.61", "10.77.9.66", "10.77.9.67"])):
-        boxes = boxes_as(name, tmp_path / name)
-        log.write_text("")
-        r = subprocess.run([str(root / "scripts" / "deploy-fleet.sh"), "--binary", str(_camera_box(tmp_path)),
-                            "--no-relay"], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300,
-                           env=_env(boxes, PATH=path, **over))
-        assert list(dict.fromkeys(log.read_text().split())) == home + moved, (name, r.stdout, r.stderr)
-        assert ("cam4: acked offline (a test ack)" in r.stdout + r.stderr) is (name == "joint"), r.stdout + r.stderr
-
-
-def test_the_home_venue_refusal_says_what_the_default_deploy_really_takes(joint):
+def test_the_home_venue_refusal_names_the_default_path(joint):
     r = _bash('scripts/deploy-fleet.sh --binary /bin/true --no-relay --venue snv', boxes=joint)
     assert r.returncode == 2
-    assert "CAMERA_ACTIVE_SET minus the offline acks" not in r.stderr + r.stdout, "it never applied them"
-    assert "CAMERA_ACTIVE_SET plus the home rig's other cameras minus the offline acks" in r.stderr + r.stdout
+    assert "the default path (CAMERA_ACTIVE_SET; the ci.yml deploy takes the offline acks out of it)" in r.stderr
 
 
 def _ci_steps(tmp_path, boxes):
@@ -514,66 +535,30 @@ def test_ci_deploys_every_camera_once_in_both_layouts(layout, tmp_path):
     home = "--binary dist/camera-box --frame-probe dist-probe/frame-probe"
     if name == "separate":
         assert calls == [f"[cam2 cam3 cam5] {home}", "[] --binary dist/camera-box --venue pp"]
-    else:  # cam6 is acked offline in this tree: an ack still keeps a moved camera out
-        assert calls == [f"[cam2 cam3 cam5 cam1 cam4 cam7] {home}"]
+    else:  # cam6 is acked offline in this tree; no other venue lists a camera, so no --venue call
+        assert calls == [f"[cam1 cam2 cam3 cam4 cam5 cam7] {home}"]
 
 
-def test_the_version_report_covers_the_cameras_the_e2e_does_not_measure(layout, tmp_path):
+def test_the_version_report_reads_only_the_other_venues(layout, tmp_path):
+    """--other-venues reports the cameras of a venue other than the home rig: PP's four in `separate`, none in
+    `joint` (every camera is a --linux node of the gate there, the E2E measures all seven)."""
     name, boxes = layout
     path, log = _fake_bin(tmp_path, 'echo "camera-box 9.9.8"')
     acks = tmp_path / "rig-fleet.txt"
     acks.write_text("cam7:a test ack\n")
     gate = [str(SCRIPTS / "camera-box-version-gate.sh"), "--fleet-file", str(acks), "--main-pin", "9.9.9",
-            "--candidate-pin", "9.9.8", "--other-venues", "--linux"]
+            "--candidate-pin", "9.9.8", "--other-venues", "--linux", "cam2=root@192.0.2.62"]
     seams, probes = _fake_probes(tmp_path)
-    env = _env(boxes, PATH=path, **seams)
-    r = subprocess.run([*gate, "cam2=root@192.0.2.62"], capture_output=True, text=True, env=env)
+    r = subprocess.run(gate, capture_output=True, text=True, env=_env(boxes, PATH=path, **seams))
     report = _ok(r).split("-- camera-box on the other venues")[1]
-    dialled = log.read_text().split()
-    if name == "separate":
-        assert dialled == ["192.0.2.62"] and "venue snv" not in report
-        assert all(f"  {c} " in report for c in PP_PORTS), report
-        assert report.count("SKIPPED (unreachable") == 3 and "EXCLUDED (acked offline" in report
-        away = ("10.76.9.61", "10.76.9.64", "10.76.9.66")  # cam7 is acked offline: not even probed
-        assert probes.read_text().splitlines() == [ln for h in away for ln in (f"resolve {h}", f"probe {h}:22")]
+    assert log.read_text().split() == ["192.0.2.62"], "only the gated node is read"
+    if name == "joint":
+        assert "(no other venue lists a camera)" in report and probes.read_text() == ""
         return
-    assert probes.read_text() == "", "a home camera is never probed first"
-    assert dialled == ["192.0.2.62", "10.77.9.61", "10.77.9.64", "10.77.9.66"], "cam7 is acked offline"
-    assert report.count("PIN-DRIFT (report-only, venue snv") == 3 and "EXCLUDED (acked offline" in report
-    assert "redeploy it: CAMERA_SET=cam4 scripts/deploy-fleet.sh (report-only" in r.stderr, (
-        "one drifted camera: never a redeploy of the whole home rig")
-    assert report.count("-- camera-box on the home rig's cameras outside the measured set") == 1
-    log.write_text("")
-    _ok(subprocess.run([*gate, "cam1=root@192.0.2.61 cam4=root@192.0.2.64"], capture_output=True, text=True, env=env))
-    assert log.read_text().split() == ["192.0.2.61", "192.0.2.64", "10.77.9.66"], "a gated camera is read once"
-
-
-@pytest.mark.parametrize("name", ["separate", "joint"])
-def test_an_unread_camera_is_reported_for_what_was_checked(tmp_path, name):
-    """A `reach` camera is probed first, so it did answer ssh. A home camera is read directly, so nothing is
-    known about whether it answers."""
-    boxes = boxes_as(name, tmp_path / "boxes")
-    path, _ = _fake_bin(tmp_path, 'case "$*" in *192.0.2.62*) echo "camera-box 9.9.9" ;; *) exit 255 ;; esac')
-    seams, _ = _fake_probes(tmp_path)
-    (tmp_path / "rig-fleet.txt").write_text("")
-    env = _env(boxes, PATH=path, OBS_FLEET_HOME="cam1", **seams)
-    r = subprocess.run([str(SCRIPTS / "camera-box-version-gate.sh"), "--fleet-file", str(tmp_path / "rig-fleet.txt"),
-                        "--main-pin", "9.9.9", "--other-venues", "--linux", "cam2=root@192.0.2.62"],
-                       capture_output=True, text=True, env=env)
-    _ok(r)
-    alarm = next(ln for ln in r.stderr.splitlines() if "ALARM: cam1 " in ln)
-    if name == "separate":
-        assert "answers ssh but its camera-box version was not read" in alarm
-    else:
-        assert "answers ssh" not in alarm
-        assert "its camera-box version was not read (unreachable, or the read failed)" in alarm
-
-
-def test_the_gate_help_names_the_home_cameras_it_reports():
-    out = _ok(_bash("scripts/camera-box-version-gate.sh --help"))
-    text = " ".join(out[out.index("--other-venues"):out.index("--frame-probe-only")].split())
-    assert "the home rig's cameras outside the measured set (the joint rig layout, issue 1569)" in text
-    assert "CAMERA_SET=camN scripts/deploy-fleet.sh" in text
+    assert all(f"  {c} " in report for c in PP_PORTS), report
+    assert report.count("SKIPPED (unreachable") == 3 and "EXCLUDED (acked offline" in report
+    away = ("10.76.9.61", "10.76.9.64", "10.76.9.66")  # cam7 is acked offline: not even probed
+    assert probes.read_text().splitlines() == [ln for h in away for ln in (f"resolve {h}", f"probe {h}:22")]
 
 
 # --- the switch, on a copy -------------------------------------------------------------------------------
@@ -688,7 +673,8 @@ def test_a_camera_a_third_strih_lists_is_refused(tree):
     d = tree / "scripts" / "strih-boxes"
     text = (d / "strih-pp.env").read_text()
     for old, new in (("STRIH_HOSTNAME=strih-pp", "STRIH_HOSTNAME=strih-ke"), ("=STRIH-PP\n", "=STRIH-KE\n"),
-                     ("STRIH_VENUE=pp", "STRIH_VENUE=ke")):
+                     ("STRIH_VENUE=pp", "STRIH_VENUE=ke"), ("strih-pp-obs=", "strih-ke-obs="),
+                     ("strih-pp-intercom=", "strih-ke-intercom=")):  # issue 1570: Dante names are unique
         text = text.replace(old, new)
     (d / "strih-ke.env").write_text(text)
     before = _snapshot(tree)

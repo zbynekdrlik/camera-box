@@ -14,8 +14,9 @@ from it (joint_of), so a port, a pin, a relay or a dev1 network exists once and 
 scripts/bundle_state_video_nodes.py is generated from the fact files (scripts/video_nodes.py) and deployed
 to the OBS boxes, so a switch rewrites it together with them.
 
-Nothing here contacts a box or runs git. Not part of a layout: the cameras the E2E measures
-(CAMERA_ACTIVE_SET in scripts/camera-set.sh), see .claude/rules/rig-layout.md.
+Nothing here contacts a box or runs git. The cameras the E2E measures by default follow the layout through
+the fact files: CAMERA_ACTIVE_SET defaults to strih-snv's STRIH_CAMERAS (scripts/camera-set.sh,
+scripts/camera_active_default.py), see .claude/rules/rig-layout.md.
 """
 from __future__ import annotations
 
@@ -68,13 +69,13 @@ def _merged(*values: str) -> str:
 
 
 def joint_of(separate: dict) -> dict:
-    """Every camera on strih-snv with the entries it has today; strih-pp has none. strih-snv's own pin and
-    dev1 network stay. The moved cameras must already have the same pin: a switch never changes a pin."""
+    """Every camera on strih-snv with its relay; strih-pp has none. A camera keeps the INPUT it reaches
+    strih-snv on today (issue 1569, the joint rig of 2.12.2026): strih-snv's own cameras stay on JPEG XS
+    (its STRIH_JXS_CAMERAS, pin and dev1 network are unchanged), the moved cameras arrive over NDI, so
+    their JPEG XS entries do not move and their camboxes get no JPEG XS target. One camera = one input."""
     snv, pp = separate[SNV], separate[PP]
-    if snv["STRIH_JXS_CAMERA_PIN_MS"] != pp["STRIH_JXS_CAMERA_PIN_MS"]:
-        raise LayoutError("the two boxes' STRIH_JXS_CAMERA_PIN_MS differ, so moving the cameras would change a pin")
     joined = dict(snv)
-    for key in ("STRIH_CAMERAS", "STRIH_BKSHADING_RELAYS", "STRIH_JXS_CAMERAS"):
+    for key in ("STRIH_CAMERAS", "STRIH_BKSHADING_RELAYS"):
         joined[key] = _merged(snv[key], pp[key])
     return {SNV: joined, PP: {key: NONE for key in KEYS}}
 
@@ -133,7 +134,7 @@ def plan(texts: dict, target: str) -> dict:
 # --- pure: the verdict over what the real tools printed ---------------------------------------------------
 
 def expected_rows(layout: str) -> dict:
-    """{camN: (box, port)} of a layout, from its STRIH_CAMERAS and STRIH_JXS_CAMERAS."""
+    """{camN: (box, port)} of a layout, from its STRIH_CAMERAS and STRIH_JXS_CAMERAS; port None = NDI."""
     out = {}
     for box, facts in LAYOUTS[layout].items():
         ports = dict(e.split(":") for e in facts["STRIH_JXS_CAMERAS"].split() if e != NONE)
@@ -161,10 +162,13 @@ def problems_of(layout: str, rows: list) -> list:
         if cam not in want or kind not in ("target", "sink"):
             continue
         box, port = want[cam]
-        expect = f"{ips.get(box)}:{port}" if kind == "target" else ips.get(box)
+        if kind == "target":
+            expect = NONE if port is None else f"{ips.get(box)}:{port}"  # NONE: an NDI camera
+        else:
+            expect = ips.get(box)
         if value != [expect]:
             out.append(f"{cam}: the {kind} is {value}, not {expect} ({box})")
-    targets = [r[2] for r in rows if r[0] == "target"]
+    targets = [r[2] for r in rows if r[0] == "target" and r[2:] != [NONE]]
     if len(set(targets)) != len(targets):
         out.append(f"two cameras share one JPEG XS target: {sorted(targets)}")
     return out

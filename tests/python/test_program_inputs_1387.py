@@ -117,6 +117,7 @@ def _ndi_only_pp(tmp_path):
                                               "STRIH_JXS_PROGRAM_PORT", "STRIH_JXS_PROGRAM_PIN_MS")])
 
 
+@pytest.mark.separate_layout  # issue 1569: strih-pp has cameras only in `separate`
 def test_a_venue_that_declares_no_jpeg_xs_stays_on_the_ndi_path_and_presets_nothing(tmp_path):
     d = _ndi_only_pp(tmp_path)
     r = _bash(f'program_inputs_resolve "$1" "$2" cam1\n{RESOLVED}', "strih-pp.lan", "stream-pp.lan",
@@ -153,13 +154,17 @@ def _boxes_copy(tmp_path, edits):
 
 
 @pytest.mark.separate_layout
-def test_a_venue_with_ndi_cameras_beside_jpeg_xs_ones_refuses_naming_them(tmp_path):
+def test_a_venue_with_ndi_cameras_beside_jpeg_xs_ones_measures_each_on_its_one_input(tmp_path):
+    """Issue 1569 (the joint rig): a camera NOT in STRIH_JXS_CAMERAS reaches the strih over NDI only, so the
+    venue resolves the JPEG XS path and that camera is measured on `NDI camN` (one camera = one input)."""
     d = _boxes_copy(tmp_path, [("strih-snv.env", "STRIH_JXS_CAMERAS", "2:7002 3:7003")])
-    r = _bash('program_inputs_resolve "$1" "$2" cam5 || echo "RC=$?"\n echo "PATH=${E2E_PROGRAM_PATH:-unset}"',
+    r = _bash(f'program_inputs_resolve "$1" "$2" cam5\n{RESOLVED}\necho "IN5=$(camera_strih_input cam5)"',
               SNV_STRIH, SNV_STREAM, env={"STRIH_BOXES_DIR": str(d)})
     assert r.returncode == 0, r.stderr
-    assert "RC=1" in r.stdout and "PATH=unset" in r.stdout, "a refusal sets nothing"
-    assert "MIXED venue" in r.stderr and "cam2 cam3 over JPEG XS but cam5 over NDI" in r.stderr
+    got = _resolved(r.stdout)
+    assert got["path"] == "jxs" and got["set"] == "cam2 cam3" and got["strih"] == "NDI cam5"
+    assert "IN5=NDI cam5" in r.stdout
+    assert "MIXED" not in r.stderr and "NDI cameras 'cam5'" in r.stderr, r.stderr
 
 
 def test_a_jpeg_xs_strih_with_a_stream_that_receives_no_jpeg_xs_program_refuses(tmp_path):
@@ -203,6 +208,7 @@ def test_an_empty_source_camera_leaves_the_strih_input_to_the_caller():
     assert got["strih"] == "<unset>" and got["stream"] == "JXS PGM src"
 
 
+@pytest.mark.separate_layout  # issue 1569: strih-pp has cameras only in `separate`
 def test_the_ndi_only_opt_ins_refuse_on_jpeg_xs_and_pass_on_ndi(tmp_path):
     ndi = _ndi_only_pp(tmp_path)
     for var, val in (("MEASUREMENT_EQ", "1"), ("PRERECORD_PHASE_CALIBRATE", "1"), ("COLD_CUT_BYPASS_CAM", "CAM5")):

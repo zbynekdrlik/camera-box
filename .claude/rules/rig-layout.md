@@ -5,6 +5,7 @@ paths:
   - "scripts/strih-boxes/strih-*.env"
   - "scripts/bundle_state_video_nodes.py"
   - "scripts/camera-set.sh"
+  - "scripts/camera_active_default.py"
   - "tests/python/rig_layout_tree_1569.py"
   - "tests/python/test_rig_layout_1569.py"
   - "tests/support/rig_layout.rs"
@@ -18,7 +19,10 @@ Rig layout switch: `scripts/rig-layout.sh show|check|set separate|joint` moves t
 strih-snv and strih-pp as one reversible change. It changes only the repository, never a box.
 
 - `separate` = each strih has its own venue's cameras (strih-snv 2 3 5, strih-pp 1 4 6 7).
-- `joint` = all seven cameras are on strih-snv and strih-pp has none.
+- `joint` = all seven cameras are on strih-snv and strih-pp has none. Every camera keeps the ONE input it
+  reaches strih-snv on (owner 1.11.2026, "one camera = one input"): cameras 2, 3 and 5 over JPEG XS, the moved
+  cameras 1, 4, 6 and 7 over NDI (the live rig of 30.11.2026), so their JPEG XS entries do not move and their
+  camboxes get no JPEG XS target (setup-device removes the drop-in).
 
 ## The switch changes ONLY the repository
 
@@ -38,9 +42,8 @@ A layout that passes `check` says nothing about whether the rig works.
 
 ## How it works
 
-- **One table:** `SEPARATE` in `scripts/rig_layout.py`. `joint` is computed from it: every entry moves
-  unchanged, so a port, a relay, an address or a pin exists once. `joint_of` refuses when the two boxes' camera
-  pins differ, because the move would then change a pin.
+- **One table:** `SEPARATE` in `scripts/rig_layout.py`. `joint` is computed from it: the cameras and their relays
+  move unchanged, strih-snv keeps its own JPEG XS cameras, pin and dev1 network, so nothing exists twice.
 - **A camera fact changed by hand** (a port, a relay, a camera moved for good) changes the table in the
   same commit. Otherwise the files are neither layout, `set` refuses and
   `test_the_committed_facts_are_exactly_one_layout_and_check_passes` fails. In `joint`, change the
@@ -63,18 +66,24 @@ A layout that passes `check` says nothing about whether the rig works.
 - The boxes keep some seeds they already have, for example `/etc/bkshading/bkshading.toml`. A switch never rewrites
   them, and neither does setup.
 
-## The measured set is NOT part of the layout
+## The measured set follows the layout
 
-`CAMERA_ACTIVE_SET` (camera-set.sh and its mirrors) stays `cam2 cam3 cam5` in both layouts. The E2E measures
-the cameras on the splitter, and which ones those are on the joint rig is a separate decision. The pin test
-(`camera_active_set_default_is_the_snv_venue_cameras_1413`) makes one exception: in exactly `joint`, the
-default equals strih-snv's `separate` cameras.
+`CAMERA_ACTIVE_SET` defaults to strih-snv's `STRIH_CAMERAS` (as cam names), READ from the fact file:
+`_camera_set_home_cameras` in `scripts/camera-set.sh`, `scripts/camera_active_default.py` for the five standalone
+python scripts. So `separate` measures cam2 cam3 cam5 and `joint` all seven, with cam5 (the test camera's
+USB-C) as the source in both; the E2E, the ci.yml deploy, `deploy-fleet.sh` and `verify-fleet.sh` cover exactly
+the home rig's cameras. In `joint` no other venue lists a camera, so the away-venue deploy and the version
+gate's `--other-venues` rows have nothing to do.
 
-So in `joint` four cameras are on the home rig but outside the measured set, and no `--venue` covers them.
-`dantesync_fleet_home_unmeasured` names them (none in `separate`). The ci.yml deploy, the default
-`deploy-fleet.sh` and `verify-fleet.sh`, and the version gate's report-only rows add them. A caller's own
-`CAMERA_SET` / `CAMERA_ACTIVE_SET` is used as given. A new tool that means "every camera on the home rig"
-uses this helper too, never `CAMERA_ACTIVE_SET` alone.
+- A missing or malformed home fact file leaves the default EMPTY with a `camera-set:` line (most code that
+  sources camera-set.sh never uses the set); every consumer of the set refuses an empty one by name.
+- A camera that has no picture leaves the measured set through `CAMERA_MEASURE_EXCLUDE` (issue 1547), never
+  by a layout edit.
+- **The E2E on a mixed venue** (`scripts/lib/program-inputs.sh`): the strih declares JPEG XS cameras and the
+  stream a JPEG XS program, so the path is `jxs`; `CAMERA_STRIH_JXS_SET` names cam2 cam3 cam5 and
+  `camera_strih_input` gives every other camera `NDI camN`. The NDI-only pin steps (the #900 re-anchor, the
+  floor-3 align) are skipped on the `jxs` path, so the NDI cameras keep the pins they have (a latency never
+  changes at run time either).
 
 ## Tests
 

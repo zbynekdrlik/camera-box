@@ -11,10 +11,10 @@ spec.loader.exec_module(m)
 
 
 def test_the_box_facts_name_the_jpeg_xs_cameras_by_address():
-    # issue 1535 (owner 18.11.2026): strih-pp takes cam1/4/6/7 over JPEG XS; issue 1569: in `joint` strih-snv does
+    # issue 1535 (owner 18.11.2026): strih-pp takes cam1/4/6/7 over JPEG XS; issue 1569: in `joint` strih-pp has none
     snv, pp = {"cam2", "cam3", "cam5"}, {"cam1", "cam4", "cam6", "cam7"}
-    if committed_layout() == "joint":
-        snv, pp = snv | pp, set()
+    if committed_layout() == "joint":  # the moved cameras reach strih-snv over NDI: only 2, 3, 5 on JPEG XS
+        pp = set()
     assert m.jxs_cameras_of("10.77.9.202") == snv
     assert m.jxs_cameras_of("10.77.8.202") == pp
     assert m.jxs_cameras_of("10.77.8.204") == set(), "stream-pp is no strih: it declares no camera"
