@@ -1545,7 +1545,9 @@ assert m.parse_seed_mode(text) == "update-only", "mode"
 by = {p["input"]: p for p in m.seed_inputs(inputs, latency)}
 assert by["NDI 2ME PVW"]["settings"]["genlock_fifo"] is False, "2ME PVW must be feedback"
 assert by["NDI 2ME PGM (mv)"]["settings"]["genlock_fifo"] is False, "2ME PGM must be feedback"
-assert by["NDI cam2"]["settings"]["genlock_fifo"] is True, "cam must be genlock"
+cams = [k for k in by if k.startswith("NDI cam")]
+assert cams, "the strih box declares camera inputs"
+assert all(by[k]["settings"]["genlock_fifo"] is True for k in cams), "every cam must be genlock"
 assert by["cg"]["settings"]["genlock_fifo"] is True, "cg is a genlocked sender"
 print("OK")
 '"#,
