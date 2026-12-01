@@ -1457,9 +1457,14 @@ Typed inline in a worktree lane, the isolation guard REFUSES that command ("runs
 `bash /abs/nonet.sh` as its own call. The run is the same, and a test that needed the network now
 fails instead of passing.
 
-**No pytest-xdist inside `unshare -n`** (issue 1485): `-n 4` there dies with `INTERNALERROR> KeyError:
-<WorkerController gw0>` and runs nothing (its workers need the network namespace's loopback). Run the
-no-network check serially on the files that matter; xdist stays for the normal full run.
+**pytest-xdist inside `unshare -n` needs loopback UP** (issue 1485; fixed issue 1569): `-n 4` in a bare
+`unshare -n` dies with `INTERNALERROR> KeyError: <WorkerController gw0>` (the new namespace's `lo` is down).
+Bring it up as root before dropping to the user, and xdist works with no external network, so the whole
+python suite can run while an E2E holds the rig:
+`sudo -n unshare -n -- bash -c 'ip link set lo up && exec sudo -u "$1" env HOME="$2" PATH="$3" "${@:4}"' x "$USER" "$HOME" "$PATH" nice -n 19 python3 -m pytest -n 8 ...`
+(from a script file in a worktree lane). The same wrapper runs `cargo test --offline`. Expected failures
+there are only the tests that fetch a GitHub release (`test_shading_seed_check_config_1487.py`,
+`obs_pin_1487`, `shading_pin_1487`): rerun those with the network.
 
 **`unshare -n` takes loopback down too** (issue 1404, the CG arm): a test that serves on
 `127.0.0.1` (the guard's `_Fake` HTTP server) fails there with `Network is unreachable`, which is not
