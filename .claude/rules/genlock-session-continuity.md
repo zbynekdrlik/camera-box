@@ -49,6 +49,11 @@ Input = one box's whole-session read (below). Per input:
   is the day before). The decision uses `day x 86400 + time`; the heuristic is kept only for a dense read
   without stamps (the tests' raw grep). The settle base is the last line before the FIRST line past the
   settle, in file order, never "any line at or before it".
+- **An IDLE input (issue 1569):** an UNDECLARED input with only `frames=0` JPEG XS windows and no
+  genlock audit line in the whole session (the rig layout leaves its camera out, so nobody sends to
+  it: the joint layout 1 3 4 6 7 left `JXS cam2 src` / `JXS cam5 src` in strih OBS) is graded and
+  shown as `IDLE` (`idle`, the report says `nečinný vstup`), never gating. A DECLARED camera with no
+  frame stays UNKNOWN; an undeclared input that ever had a frame, or has an audit line, is graded.
 - **A camera the run acked offline** (`PREFLIGHT_EXCLUDED_CAMS` -> `camera_strih_input`, `--exclude`) is
   graded and shown, never gating (`excluded`, the report says `kamera kvitovaná offline`).
 - **The strih `CG-obs` input is report-only** (owner ROZHODNUTÉ 20.11.2026: the cg feed from the
