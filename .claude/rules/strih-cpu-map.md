@@ -49,6 +49,6 @@ Known misfit, still open: the jxs-output program encoder threads run on cores 2-
 | 23.11 | dstack#302 | 200 us EEVDF slice on the media threads (stream-snv) | Held on stream-snv. strih-snv: not read |
 | 1.12 07:38 | 1569, dstack#526 | intercom-hub from floating 0-15 (so also 1-3) to CPU 0 | Before: late packets in each of 14 hours (pump 10-46 ms behind). After: 0 late packets 07:38-09:02. Not yet proven under service load |
 | 1.12 07:38 | 1569 | nvidia-powerd, logind, dbus to CPU 0 (taskset) | OBS CPUs 4-15 idle 31.6 -> ~35 % |
-| 1.12 16:30 | 1569 | The four CPU-0 pins persisted (housekeeping lib, not a new placement) | The same placement survives a reboot / a unit restart; the hand hub drop-in `60-camera-box-cpu.conf` is replaced |
+| 1.12 16:15 | 1569 | The four CPU-0 pins persisted (housekeeping lib, not a new placement) | The same placement survives a reboot / a unit restart; the hand hub drop-in `60-camera-box-cpu.conf` is replaced |
 
 Capacity fact, not a placement: 7 JPEG XS cameras do not fit (CPU-bound, issue 1569 audit). The joint rig runs 6.
