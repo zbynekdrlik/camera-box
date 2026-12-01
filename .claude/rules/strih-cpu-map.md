@@ -31,7 +31,7 @@ AMD Ryzen 7 250 (Zen 4, Hawk Point), 8 cores / 16 threads. The SMT pairs are (0,
 | 1-3 | IRQ-only: the rig NIC enp7s0's 9 vectors, placed by load (strih-housekeeping.md) | 40-55 % softirq each |
 | 4-15 | OBS, plus the program-audio sampler at nice 10 (by design) | ~65 % busy |
 
-Known misfit, still open: the jxs-output program encoder threads run on cores 2-14, which overlap the IRQ CPUs 2-3.
+The jxs-output program encoder threads run on the OBS mask 4-15 (`jxs_cores`, setup step 6 + verify `(jxs-cores)` since 1.12.2026; before: 2-14, on the IRQ CPUs 2-3).
 
 ## Attempt history
 
@@ -49,6 +49,7 @@ Known misfit, still open: the jxs-output program encoder threads run on cores 2-
 | 23.11 | dstack#302 | 200 us EEVDF slice on the media threads (stream-snv) | Held on stream-snv. strih-snv: not read |
 | 1.12 07:38 | 1569, dstack#526 | intercom-hub from floating 0-15 (so also 1-3) to CPU 0 | Before: late packets in each of 14 hours (pump 10-46 ms behind). After: 0 late packets 07:38-09:02. Not yet proven under service load |
 | 1.12 07:38 | 1569 | nvidia-powerd, logind, dbus to CPU 0 (taskset) | OBS CPUs 4-15 idle 31.6 -> ~35 % |
+| 1.12 16:21 | 1569 | jxs-output `jxs_cores` 2-14 -> 4-15 (off the IRQ-only CPUs 2-3) | dropped_busy 60 / 21 min -> 1 / 10 min, first_slice_ms 11.0 -> 4.3, encode_ms 42.2 -> 33.8; CPUs 2-3 softirq unchanged ~39 % |
 | 1.12 16:15 | 1569 | The four CPU-0 pins persisted (housekeeping lib, not a new placement) | The same placement survives a reboot / a unit restart; the hand hub drop-in `60-camera-box-cpu.conf` is replaced |
 
 Capacity fact, not a placement: 7 JPEG XS cameras do not fit (CPU-bound, issue 1569 audit). The joint rig runs 6.

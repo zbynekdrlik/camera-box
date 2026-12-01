@@ -312,9 +312,15 @@ def test_the_render_keeps_the_operators_keys_and_refuses_garbage(tmp_path):
 
 # --- setup-strih step 6, end to end on temp paths -------------------------------------------------------
 
-def _seams(tmp_path):
+def _seams(tmp_path, mask=None):
+    # issue 1569: the OBS mask file the encoder cores follow; absent by default (a box before step 11)
+    mf = tmp_path / "etc" / "strih-isolated-cpus.conf"
+    if mask is not None:
+        mf.parent.mkdir(parents=True, exist_ok=True)
+        mf.write_text(mask + "\n")
     return {"STRIH_JXS_SEED_MANIFEST": str(tmp_path / "opt" / "jxs-seed.json"),
-            "STRIH_JXS_SEEDER_BIN": str(tmp_path / "bin" / "obs_jxs_inputs.py")}
+            "STRIH_JXS_SEEDER_BIN": str(tmp_path / "bin" / "obs_jxs_inputs.py"),
+            "STRIH_JXS_OBS_MASK_FILE": str(mf)}
 
 
 def _provision(tmp_path, box, env=None):
@@ -513,3 +519,63 @@ def test_the_launcher_runs_the_jxs_seed_after_the_scene_seed_only_with_a_manifes
     assert 'STRIH_JXS_SEED_MANIFEST="${STRIH_JXS_SEED_MANIFEST:-/opt/camera-box/jxs-seed.json}"' in lib
     assert 'STRIH_JXS_SEEDER_BIN="${STRIH_JXS_SEEDER_BIN:-/usr/local/bin/obs_jxs_inputs.py}"' in lib
     assert oji.MANIFEST_PATH == "/opt/camera-box/jxs-seed.json"
+
+
+# --- issue 1569: the program encoder's cores follow the OBS mask (the strih CPU map) ---------------------
+
+def test_the_render_puts_the_given_cores_over_the_operators_and_disable_keeps_them(tmp_path):
+    f = tmp_path / "jxs-output.json"
+    f.write_text(LIVE_OUTPUT.replace('"jxs_cores": ""', '"jxs_cores": "2-14"'))
+    out = json.loads(_bash('strih_jxs_output_render "$1" 10.77.9.204:7100 100 "" 4-15', f).stdout)
+    assert out["jxs_cores"] == "4-15", out
+    out = json.loads(_bash('strih_jxs_output_render "$1" none 0 disable 4-15', f).stdout)
+    assert out["jxs_cores"] == "2-14" and out["enabled"] is False, out
+
+
+def test_step6_writes_the_obs_mask_as_the_encoder_cores_and_a_rerun_is_quiet(tmp_path):
+    env = _seams(tmp_path, mask="4-15")
+    home = tmp_path / "home"
+    out = home / ".config/obs-studio/plugin_config/distroav/jxs-output.json"
+    out.parent.mkdir(parents=True)
+    out.write_text(LIVE_OUTPUT.replace('"jxs_cores": ""', '"jxs_cores": "2-14"'))   # the live 1.12 state
+    r, home = _provision(tmp_path, "strih-snv", env=env)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert json.loads(out.read_text())["jxs_cores"] == "4-15"
+    assert "jxs_cores = the OBS mask 4-15" in r.stdout, r.stdout
+    r, _ = _provision(tmp_path, "strih-snv", env=env)
+    assert r.returncode == 0 and "written" not in r.stdout, r.stdout
+
+
+def test_step6_without_a_mask_file_keeps_the_operators_cores_and_says_so(tmp_path):
+    home = tmp_path / "home"
+    out = home / ".config/obs-studio/plugin_config/distroav/jxs-output.json"
+    out.parent.mkdir(parents=True)
+    out.write_text(LIVE_OUTPUT.replace('"jxs_cores": ""', '"jxs_cores": "2-14"'))
+    r, _ = _provision(tmp_path, "strih-snv")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert json.loads(out.read_text())["jxs_cores"] == "2-14"
+    assert "no OBS mask in" in r.stdout and "jxs_cores kept" in r.stdout, r.stdout
+
+
+def _cores_row(tmp_path, cores, mask):
+    tmp_path.mkdir(parents=True, exist_ok=True)
+    f = tmp_path / "jxs-output.json"
+    f.write_text(LIVE_OUTPUT.replace('"jxs_cores": ""', '"jxs_cores": "%s"' % cores))
+    return _bash('ok() { echo "OK $*"; }; bad() { echo "BAD $*"; }; _strih_jxs_cores_row "$1"', f,
+                 env=_seams(tmp_path, mask=mask)).stdout
+
+
+@pytest.mark.parametrize("cores", ["", "2-14", "0-15", "4-14"])
+def test_verify_fails_encoder_cores_that_are_not_the_obs_mask(tmp_path, cores):
+    out = _cores_row(tmp_path, cores, "4-15")
+    assert out.startswith("BAD (jxs-cores)") and "is not the OBS mask 4-15" in out, out
+
+
+def test_verify_passes_the_mask_and_does_not_grade_without_a_mask_file(tmp_path):
+    assert _cores_row(tmp_path, "4-15", "4-15").startswith("OK (jxs-cores)")
+    assert _cores_row(tmp_path / "b", "2-14", None).startswith("OK (jxs-cores)")
+
+
+def test_a_mask_file_that_is_not_a_cpulist_reads_as_no_mask(tmp_path):
+    assert _bash('strih_jxs_obs_mask', env=_seams(tmp_path, mask="4-15; rm -rf x")).stdout == ""
+    assert _bash('strih_jxs_obs_mask', env=_seams(tmp_path / "b", mask=" 4-15 ")).stdout == "4-15\n"

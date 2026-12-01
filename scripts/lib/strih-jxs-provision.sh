@@ -27,10 +27,17 @@
 #     (obs_jxs_inputs.py --verify against the facts' render and the derived target; an unreachable
 #     websocket FAILs while an obs process runs), `(jxs-output)` (the file the output is made from),
 #     and `(jxs-cores)`: a `jxs_cores_derived` record left by the removed issue-1485 Dante CPU reservation
-#     FAILs (step 6 removes it; jxs_cores is the operator's value, empty = every online CPU).
+#     FAILs (step 6 removes it), and so does a jxs_cores that is not the OBS mask (issue 1569, below).
+#   issue 1569 (the strih CPU map, 1.12.2026): the program encoder's threads take jxs_cores, and the sender
+#     reads an empty value as EVERY online CPU, so they escaped OBS's own mask onto the NIC IRQ CPUs (live
+#     strih-snv: jxs-send on CPU 2-3 at ~39 % softirq, the paced send slowed, dropped_busy up to 430 program
+#     frames per 10 min). Step 6 writes jxs_cores = the OBS mask (/etc/strih-isolated-cpus.conf, the file the
+#     launcher's taskset reads); verify FAILs any other value. A box whose mask file does not exist yet (a
+#     first setup run: step 11 writes it) keeps the operator's value and is not graded on it.
 # Tests: tests/python/test_strih_jxs_provision_1387.py, tests/python/test_obs_jxs_inputs_1387.py.
 
 # Overridable (test seams); the defaults are the box paths.
+STRIH_JXS_OBS_MASK_FILE="${STRIH_JXS_OBS_MASK_FILE:-/etc/strih-isolated-cpus.conf}"
 STRIH_JXS_SEED_MANIFEST="${STRIH_JXS_SEED_MANIFEST:-/opt/camera-box/jxs-seed.json}"
 STRIH_JXS_SEEDER_BIN="${STRIH_JXS_SEEDER_BIN:-/usr/local/bin/obs_jxs_inputs.py}"
 # The program link's stream id: the strih output's jxs_stream_id AND the stream input's jxs_camera
@@ -116,7 +123,16 @@ strih_jxs_program_target() {
   )
 }
 
-# strih_jxs_output_render FILE TARGET STREAM_ID [disable] -> the jxs-output.json text (+ newline) with
+# strih_jxs_obs_mask -> the OBS mask (the first line of STRIH_JXS_OBS_MASK_FILE, whitespace dropped), or
+# nothing when the file is absent / unreadable / not a cpulist (issue 1569).
+strih_jxs_obs_mask() {
+  local m=""
+  m="$(head -n 1 "$STRIH_JXS_OBS_MASK_FILE" 2>/dev/null | tr -d '[:space:]' || true)"
+  case "$m" in ''|*[!0123456789,-]*) return 0 ;; esac
+  printf '%s\n' "$m"
+}
+
+# strih_jxs_output_render FILE TARGET STREAM_ID [disable] [CORES] -> the jxs-output.json text (+ newline) with
 # enabled, jxs_target and jxs_stream_id set, every other key of the existing FILE kept (the operator's
 # bpp / cores / pace), the plugin's keys defaulted when absent; the plugin's key order first, then any
 # other key. `disable` keeps every other key and sets enabled false. setup runs as root in the desktop
@@ -125,10 +141,11 @@ strih_jxs_program_target() {
 # jxs_cores is the operator's (empty = every online CPU). The issue-1485 Dante CPU reservation (removed:
 # no CPU pinning since dstack v0.6.28) wrote a derived value + a `jxs_cores_derived` record: a value that
 # still equals its record is reset to "", and the record is always dropped (in `disable` mode too).
+# CORES (issue 1569, not in `disable` mode) replaces jxs_cores: step 6 passes the OBS mask.
 strih_jxs_output_render() {
-  python3 - "${1-}" "${2-}" "${3-}" "${4-}" <<'PY'
+  python3 - "${1-}" "${2-}" "${3-}" "${4-}" "${5-}" <<'PY'
 import json, os, stat, sys
-path, target, mode = sys.argv[1], sys.argv[2], sys.argv[4]
+path, target, mode, cores = sys.argv[1], sys.argv[2], sys.argv[4], sys.argv[5]
 sid = int(sys.argv[3] or 0)
 
 
@@ -167,6 +184,8 @@ else:
     for k, v in old.items():
         out.setdefault(k, v)
 out = drop_derived(out, old)
+if cores and mode != "disable":
+    out["jxs_cores"] = cores
 print(json.dumps(out))
 PY
 }
@@ -175,7 +194,7 @@ PY
 # named line on a failed step; the caller fails the run.
 strih_jxs_provision() {
   local cfg="${1:?OBS config dir required}" user="${2:?desktop user required}" home="${3:?user home required}"
-  local src="${4:?checkout dir required}/scripts/obs_jxs_inputs.py" man target out rc st file
+  local src="${4:?checkout dir required}/scripts/obs_jxs_inputs.py" man target out rc st file mask
   [ -f "$src" ] || { echo "strih-jxs: ${src} not found next to the scripts (issue 1387)" >&2; return 1; }
   mkdir -p "$(dirname "$STRIH_JXS_SEEDER_BIN")" "$(dirname "$STRIH_JXS_SEED_MANIFEST")" || return 1
   st="$(strih_session_apps_put "$src" "$STRIH_JXS_SEEDER_BIN" 0755)" || return 1
@@ -214,14 +233,20 @@ strih_jxs_provision() {
     return 0
   fi
   strih_user_home_dir "$home" "$user" "${file%/*}" || return 1
+  mask="$(strih_jxs_obs_mask)"
+  if [ -n "$mask" ]; then
+    echo "  JPEG XS program output: jxs_cores = the OBS mask ${mask} (issue 1569; the running output takes it at its next start)"
+  else
+    echo "  JPEG XS program output: no OBS mask in ${STRIH_JXS_OBS_MASK_FILE} yet -- jxs_cores kept; the next setup run sets it (issue 1569)"
+  fi
   rc=0
-  out="$(strih_jxs_output_render "$file" "$target" "$STRIH_JXS_PROGRAM_STREAM_ID")" || rc=$?
+  out="$(strih_jxs_output_render "$file" "$target" "$STRIH_JXS_PROGRAM_STREAM_ID" "" "$mask")" || rc=$?
   if [ "$rc" = 3 ]; then
     # moved aside (a rename never follows a link at the destination; -T never moves INTO a directory)
     mv -T "$file" "${file}.bak-$(date +%Y%m%dT%H%M%S)" || return 1
     echo "  WARN: ${file} is not a JSON object -- moved aside, rewritten"
     rc=0
-    out="$(strih_jxs_output_render "$file" "$target" "$STRIH_JXS_PROGRAM_STREAM_ID")" || rc=$?
+    out="$(strih_jxs_output_render "$file" "$target" "$STRIH_JXS_PROGRAM_STREAM_ID" "" "$mask")" || rc=$?
   fi
   [ "$rc" = 0 ] && [ -n "$out" ] || { echo "strih-jxs: cannot render ${file} (rc ${rc}: 4 = not a regular file)" >&2; return 1; }
   printf '%s\n' "$out" | obs_box_write_if_changed "$file" 0644 "${user}:$(id -gn "$user")" "JPEG XS program output (-> ${target})" || return 1
@@ -325,11 +350,19 @@ strih_jxs_config_verify_row() {
 
 # _strih_jxs_cores_row FILE -> verify item 49's `(jxs-cores)` row (issue 1485): a `jxs_cores_derived` record
 # left by the removed Dante CPU reservation FAILs (setup-strih step 6 resets the derived value and drops it).
+# Issue 1569: with an OBS mask file, a jxs_cores other than the mask FAILs (empty = every CPU, so the
+# encoder threads run on the NIC IRQ CPUs too); no mask file = not graded on it.
 _strih_jxs_cores_row() {
-  local file="${1-}" rec
+  local file="${1-}" rec cores mask
   rec="$(_strih_jxs_output_key "$file" jxs_cores_derived)"
+  cores="$(_strih_jxs_output_key "$file" jxs_cores)"
+  mask="$(strih_jxs_obs_mask)"
   if [ -n "$rec" ]; then
     bad "(jxs-cores) ${file}: jxs_cores_derived '${rec}' is a leftover of the removed Dante CPU reservation -- re-run setup-strih.sh step 6 (it resets jxs_cores to every CPU), then Stop/StartOutput (issue 1485)"
+  elif [ -n "$mask" ] && [ "$cores" != "$mask" ]; then
+    bad "(jxs-cores) ${file}: jxs_cores '${cores}' is not the OBS mask ${mask} (${STRIH_JXS_OBS_MASK_FILE}): the program encoder's threads may run on the housekeeping / NIC IRQ CPUs (issue 1569, strih-cpu-map.md) -- re-run setup-strih.sh step 6, then Stop/StartOutput"
+  elif [ -n "$mask" ]; then
+    ok "(jxs-cores) ${file}: jxs_cores '${cores}' = the OBS mask, no derived record"
   else
     ok "(jxs-cores) ${file}: jxs_cores '$(_strih_jxs_output_key "$file" jxs_cores)' is the operator's (empty = every online CPU), no derived record"
   fi

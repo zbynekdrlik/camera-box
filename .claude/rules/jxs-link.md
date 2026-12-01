@@ -889,6 +889,18 @@ link never had the 60 % headroom to climb past 6-7. An encoder slower than the l
 fallback for a frame with no packet. Test: `the_codec_time_counts_only_the_waits_for_the_encoder_never_the_send_work`.
 
 
+## The program encoder runs on the OBS mask (issue 1569, the strih CPU map)
+
+- The output's threads (jxe-pack x4, jxs-send, jxs-feed, jxe-init, jxe-final) take `jxs_cores`, and the sender
+  reads an EMPTY value as every online CPU, so they escape OBS's own taskset. Live strih-snv 1.12.2026 with
+  `2-14`: jxs-send ran on the IRQ-only CPUs 2-3 (~39 % softirq), the paced send (~94 % of the 33.3 ms
+  interval) slowed, `first_slice_ms_avg` 57 vs 10 ms, and `dropped_busy` lost 6-430 program frames per 10 min.
+  On `4-15` (16:21, a Stop/StartOutput): 1 in 10 min, first slice 4.3 ms.
+- setup-strih step 6 writes `jxs_cores` = the first line of `/etc/strih-isolated-cpus.conf` (seam
+  `STRIH_JXS_OBS_MASK_FILE`, `strih_jxs_obs_mask`; `strih_jxs_output_render`'s 5th argument). No mask file yet
+  (a first run: step 11 writes it) keeps the operator's value. verify `(jxs-cores)` FAILs any other value while
+  the mask file exists. The running output takes it at its next start.
+
 ## The automatic bpp (issue 1387, owner decision 6495938345)
 
 - **The back channel: ONE 56-byte receiver report per second** (`jxs_link::ReceiverReport`,
@@ -1247,7 +1259,8 @@ cameras and program together, a mixed venue is refused everywhere.
   - strih role: upserts `~/.config/obs-studio/plugin_config/distroav/jxs-output.json` = enabled +
     `jxs_target` = the VENUE's stream box (the stream-role fact file of the same `STRIH_VENUE`: its
     `STRIH_IP` + `STRIH_JXS_PROGRAM_PORT`, `strih_jxs_program_target`) + `jxs_stream_id` 100. The
-    operator's `jxs_bpp_*` / `jxs_cores` / `jxs_pace_mbps` and any other key are KEPT; the render of the
+    operator's `jxs_bpp_*` / `jxs_pace_mbps` and any other key are KEPT (`jxs_cores` = the OBS mask since issue 1569,
+    below); the render of the
     live file is the live file byte-for-byte (147 bytes). A `jxs_cores` the removed issue-1485 Dante CPU
     reservation derived (it still equals its `jxs_cores_derived` record) is reset to `""` and the record
     dropped (`strih-dante-input.md`). Root works in the user's tree, so a symlinked
