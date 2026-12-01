@@ -550,7 +550,9 @@ def _section_latency_pins(verdict, meta):
     is the measured stream input, its truth is the box fact STRIH_JXS_PROGRAM_PIN_MS
     (meta["inputs"]["stream_pin_fact_ms"]), never av-sync-last.json (the NDI pin's record). The
     per-camera strih cell is labelled the NDI backup there: the snapshot reads the `NDI camN` inputs,
-    and the JPEG XS camera pin is the one box fact STRIH_JXS_CAMERA_PIN_MS.
+    and the JPEG XS camera pin is the one box fact STRIH_JXS_CAMERA_PIN_MS. Issue 1569 (a venue with
+    cameras on both transports, the joint rig): with the JPEG XS cameras known (`jxs_cameras`), only
+    those are the backup; a camera measured on its `NDI camN` input keeps the plain `strih` label.
     """
     pins = meta.get("pins")
     if not pins:
@@ -564,9 +566,11 @@ def _section_latency_pins(verdict, meta):
 
     inputs = _inputs(meta)
     jxs = inputs.get("path") == "jxs"
-    strih_label = "strih NDI záloha" if jxs else "strih"
+    jxs_cams = inputs.get("jxs_cameras")  # None = not handed over: every camera is on JPEG XS (slice 3)
     lines = ["**Nastavené latencie per kamera (živé z WS, nie napevno) + odporúčanie**"]
     for cam in cams:
+        backup = jxs and (jxs_cams is None or cam in jxs_cams)
+        strih_label = "strih NDI záloha" if backup else "strih"
         s_main = (strih_pins.get(cam) or {}).get("main_ms")
         p50 = _g(delivery, cam, "p50_ms")
         rec = recommended.get(cam)
@@ -1513,6 +1517,9 @@ def main(argv=None):
                     help="issue 1387: the path the run measured (E2E_PROGRAM_PATH)")
     ap.add_argument("--strih-input", default=None, help="issue 1387: the strih program input measured")
     ap.add_argument("--stream-input", default=None, help="issue 1387: the stream program input measured")
+    ap.add_argument("--jxs-cameras", default=None,
+                    help="issue 1569: the strih's JPEG XS cameras (CAMERA_STRIH_JXS_SET, space-separated "
+                         "camN); the others were measured on NDI")
     ap.add_argument("--stream-pin-fact", default=None,
                     help="issue 1387: STRIH_JXS_PROGRAM_PIN_MS of the stream box (a non-number is left out)")
     ap.add_argument(
@@ -1553,6 +1560,8 @@ def main(argv=None):
                                 ("stream", args.stream_input)) if v}
     if re.fullmatch(r"[0-9]{1,6}", args.stream_pin_fact or ""):
         inputs["stream_pin_fact_ms"] = int(args.stream_pin_fact)
+    if args.jxs_cameras is not None:
+        inputs["jxs_cameras"] = [c for c in args.jxs_cameras.split() if re.fullmatch(r"cam[0-9]{1,2}", c)]
 
     meta = {
         "run_id": args.run_id,

@@ -259,7 +259,7 @@ def active_ndi_sources() -> set:
     directive "kamery od 1-7 bezia" after a physical cable reseat): cam4 (#947) and cam5
     (DEAD_PORT) BOTH rejoin -- the full seven-camera fleet -- same
     read convention set-ndi-mapping.py's
-    DEFAULT_ACTIVE_SET already uses). Mirrors
+    active_map already uses, camera_active_default.py since issue 1569). Mirrors
     scripts/camera-set.sh's camera_active_ndi_sources_excluding_csv naming convention
     ("NDI {cam}") exactly.
 

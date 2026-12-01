@@ -40,8 +40,8 @@ inactive — they carry no live camera feed anyway.
 cam3's grabber card was physically destroyed (moved into cam1 during the #728/#688 power-supply
 recovery), leaving cam3 with zero capture hardware. Retired via the exact same reversible
 `CAMERA_ACTIVE_SET` membership mechanism as #827 above — `FULL_MAP`'s "NDI cam3"→"CAM3 (usb)"
-pin stays a FACT, never deleted; DEFAULT_ACTIVE_SET's fallback literal moved from
-"cam1 cam2 cam3 cam4" to "cam1 cam2 cam4". Re-enable procedure: once a replacement grabber card
+pin stays a FACT, never deleted; the default set's fallback literal moved from
+"cam1 cam2 cam3 cam4" to "cam1 cam2 cam4" (since issue 1569 it is read from the home strih's fact file). Re-enable procedure: once a replacement grabber card
 is fitted, add "cam3" back to CAMERA_ACTIVE_SET — nothing here needs to change.
 
 Pre-2026-07-14 HISTORY (superseded, kept for context only — do NOT use): the mapping used to be

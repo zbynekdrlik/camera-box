@@ -134,7 +134,7 @@ assert m.duplicates({"NDI cam1": "CAM4 (usb)", "NDI cam2": "CAM4 (usb)"}), "must
 fn active_map_defaults_to_exactly_the_full_seven_camera_fleet_1216() {
     // #827/issue 947/issue 939/#1110/issue 1170/issue 1198/issue 1216/issue 1217: with no
     // override, active_map() (and therefore parse_map_args(None), the no-`--map` path main()
-    // takes) must resolve to the DEFAULT_ACTIVE_SET fallback. issue 1198 (2026-08-27): cam1 +
+    // takes) must resolve to the default set (issue 1569: the separate strih-snv facts). issue 1198 (2026-08-27): cam1 +
     // cam2 RESTORED. issue 1216 (2026-08-28): cam5/cam6/cam7 RESTORED (bigger splitter fitted);
     // cam5 dropped back out the SAME day (issue 1217, a DEAD_PORT splitter leg). issue 1216
     // completion (2026-08-30, owner directive "kamery od 1-7 bezia" after a physical cable

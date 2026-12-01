@@ -73,6 +73,9 @@ _e2e_discord_report_send_inner() {
   [ -z "$strih_input" ] || inputs_arg+=(--strih-input "$strih_input")
   [ -z "$stream_input" ] || inputs_arg+=(--stream-input "$stream_input")
   [ -z "$stream_pin_fact" ] || inputs_arg+=(--stream-pin-fact "$stream_pin_fact")
+  # issue 1569: the JPEG XS cameras the resolver set in the caller's shell (this lib runs there), so the
+  # report labels only those cameras' NDI pins as the backup; only on the JPEG XS path.
+  [ "$program_path" != jxs ] || [ -z "${CAMERA_STRIH_JXS_SET+x}" ] || inputs_arg+=(--jxs-cameras "$CAMERA_STRIH_JXS_SET")
   local here
   here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 

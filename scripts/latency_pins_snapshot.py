@@ -62,8 +62,8 @@ def active_camera_numbers() -> tuple:
     cam5 OUT again -- a DEAD_PORT leg on the new splitter (flat static frame, siblings cam6/cam7
     read colour); issue 1216 completion (2026-08-30, owner directive "kamery od 1-7 bezia" after
     a physical cable reseat): cam4 (#947) and cam5 (DEAD_PORT) BOTH rejoin -- the full
-    seven-camera fleet -- same read convention set-ndi-mapping.py's DEFAULT_ACTIVE_SET already
-    uses), NEVER a literal N=1..7 range (.claude/rules/camera-active-set.md).
+    seven-camera fleet -- same read convention set-ndi-mapping.py's active_map already
+    uses, camera_active_default.py since issue 1569), NEVER a literal N=1..7 range (.claude/rules/camera-active-set.md).
 
     This used to be a hardcoded `CAMERAS = (1, 2, 3, 4, 5, 6, 7)` tuple -- the exact bug shape
     that let this script sweep+report RETIRED cameras' pins (cam5/6/7) as if they meant
