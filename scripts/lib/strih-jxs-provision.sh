@@ -46,28 +46,31 @@ strih_jxs_checkout() {
 
 # strih_jxs_input_name (the input naming rule) lives in strih-box-facts.sh (issue 1387 slice 1b).
 
-# _strih_jxs_entry NAME PORT CAMERA PIN GRID -> one manifest entry (JSON object, one line).
+# _strih_jxs_entry NAME PORT CAMERA PIN GRID MAX_BPP -> one manifest entry (JSON object, one line).
+# MAX_BPP = the receiver bpp cap the input reports (0 = none): STRIH_JXS_CAMERA_MAX_BPP on a camera input
+# (issue 1569 audit), always 0 on the program input.
 _strih_jxs_entry() {
-  printf '{"name": "%s", "scene": "%s", "settings": {"jxs_port": %s, "jxs_camera": %s, "jxs_max_bpp": 0, "genlock_fifo": true, "genlock_latency_ms_src": %s, "genlock_grid": %s}}' \
-    "$1" "${1% src}" "$2" "$3" "$4" "$5"
+  printf '{"name": "%s", "scene": "%s", "settings": {"jxs_port": %s, "jxs_camera": %s, "jxs_max_bpp": %s, "genlock_fifo": true, "genlock_latency_ms_src": %s, "genlock_grid": %s}}' \
+    "$1" "${1% src}" "$2" "$3" "$6" "$4" "$5"
 }
 
 # strih_jxs_seed_manifest_json -> the loaded box's declared JPEG XS inputs as the jxs-seed.json text
 # obs_jxs_inputs.py reads; NOTHING (rc 0) when the box declares none. rc 1 when the facts do not load.
 strih_jxs_seed_manifest_json() {
-  local jc pin pport ppin e n port ents=""
+  local jc pin cbpp pport ppin e n port ents=""
   jc="$(strih_box_fact STRIH_JXS_CAMERAS)" || return 1
   pin="$(strih_box_fact STRIH_JXS_CAMERA_PIN_MS)" || return 1
+  cbpp="$(strih_box_fact STRIH_JXS_CAMERA_MAX_BPP)" || return 1
   pport="$(strih_box_fact STRIH_JXS_PROGRAM_PORT)" || return 1
   ppin="$(strih_box_fact STRIH_JXS_PROGRAM_PIN_MS)" || return 1
   if [ "$jc" != none ]; then
     for e in $jc; do
       n="${e%%:*}"; port="${e#*:}"
-      ents="${ents:+${ents}, }$(_strih_jxs_entry "$(strih_jxs_input_name "$n")" "$port" "$n" "$pin" true)"
+      ents="${ents:+${ents}, }$(_strih_jxs_entry "$(strih_jxs_input_name "$n")" "$port" "$n" "$pin" true "$cbpp")"
     done
   fi
   if [ "$pport" != none ]; then
-    ents="${ents:+${ents}, }$(_strih_jxs_entry "$(strih_jxs_input_name PGM)" "$pport" "$STRIH_JXS_PROGRAM_STREAM_ID" "$ppin" false)"
+    ents="${ents:+${ents}, }$(_strih_jxs_entry "$(strih_jxs_input_name PGM)" "$pport" "$STRIH_JXS_PROGRAM_STREAM_ID" "$ppin" false 0)"
   fi
   [ -n "$ents" ] || return 0
   printf '{"issue": 1387, "inputs": [%s]}\n' "$ents"

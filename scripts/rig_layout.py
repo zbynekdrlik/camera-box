@@ -34,7 +34,7 @@ NONE = "none"
 
 # The facts a camera's strih decides. A layout fixes every one of them, on both boxes.
 KEYS = ("STRIH_CAMERAS", "STRIH_CAMERA_DEV1_NET", "STRIH_BKSHADING_RELAYS", "STRIH_JXS_CAMERAS",
-        "STRIH_JXS_CAMERA_PIN_MS")
+        "STRIH_JXS_CAMERA_PIN_MS", "STRIH_JXS_CAMERA_MAX_BPP")
 
 SEPARATE = {
     SNV: {
@@ -43,6 +43,7 @@ SEPARATE = {
         "STRIH_BKSHADING_RELAYS": "3=sbc-relay@register:cam3-shading",
         "STRIH_JXS_CAMERAS": "2:7002 3:7003 5:7000",
         "STRIH_JXS_CAMERA_PIN_MS": "36",
+        "STRIH_JXS_CAMERA_MAX_BPP": "4",
     },
     PP: {
         "STRIH_CAMERAS": "1 4 6 7",
@@ -51,6 +52,7 @@ SEPARATE = {
                                   "6=cambox-relay@10.77.9.66:8771 7=cambox-relay@10.77.9.67:8771",
         "STRIH_JXS_CAMERAS": "1:7001 4:7004 6:7006 7:7007",
         "STRIH_JXS_CAMERA_PIN_MS": "36",
+        "STRIH_JXS_CAMERA_MAX_BPP": "0",
     },
 }
 

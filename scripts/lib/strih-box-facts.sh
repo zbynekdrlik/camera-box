@@ -93,7 +93,7 @@ strih_box_fact_keys() {
     STRIH_STREAM_DEV_SCENE \
     STRIH_BKSHADING_RELAYS \
     STRIH_AUDIO_BUFFERING_MS \
-    STRIH_JXS_CAMERAS STRIH_JXS_CAMERA_PIN_MS \
+    STRIH_JXS_CAMERAS STRIH_JXS_CAMERA_PIN_MS STRIH_JXS_CAMERA_MAX_BPP \
     STRIH_JXS_PROGRAM_PORT STRIH_JXS_PROGRAM_PIN_MS \
     STRIH_DESKTOP \
     STRIH_DANTE_NETWORK_LATENCY_MS STRIH_DANTE_RECEIVE_BUFFER_MS STRIH_DANTE_TX STRIH_DANTE_TX_TRACK STRIH_DANTE_RX_STAMP_MARGIN_MS \
@@ -418,7 +418,7 @@ strih_box_validate() {
   [[ "${f[STRIH_VENUE]}" =~ ^[a-z][a-z0-9]*$ ]] \
     || { echo "strih-box ${name}: STRIH_VENUE '${f[STRIH_VENUE]}' must be a lower-case venue name (snv, pp)" >&2; bad=1; }
   if [ "${f[STRIH_CAMERAS]}" = none ]; then  # a stream box, or a strih in the joint rig layout (issue 1569): then every camera fact is none
-    for k in STRIH_CAMERA_DEV1_NET STRIH_JXS_CAMERAS STRIH_JXS_CAMERA_PIN_MS STRIH_BKSHADING_RELAYS; do [ "${f[$k]}" = none ] || { echo "strih-box ${name}: ${k} '${f[$k]}' must be none while STRIH_CAMERAS is none" >&2; bad=1; }; done
+    for k in STRIH_CAMERA_DEV1_NET STRIH_JXS_CAMERAS STRIH_JXS_CAMERA_PIN_MS STRIH_JXS_CAMERA_MAX_BPP STRIH_BKSHADING_RELAYS; do [ "${f[$k]}" = none ] || { echo "strih-box ${name}: ${k} '${f[$k]}' must be none while STRIH_CAMERAS is none" >&2; bad=1; }; done
   elif [[ ! "${f[STRIH_CAMERAS]}" =~ ^[1-9][0-9]*( [1-9][0-9]*)*$ ]]; then
     echo "strih-box ${name}: STRIH_CAMERAS '${f[STRIH_CAMERAS]}' must be space-separated camera numbers (1, 2, ... no leading zero)" >&2; bad=1
   elif [ "$(tr ' ' '\n' <<<"${f[STRIH_CAMERAS]}" | sort -u | wc -l)" -ne "$(wc -w <<<"${f[STRIH_CAMERAS]}")" ]; then
@@ -496,7 +496,7 @@ strih_box_validate() {
     echo "strih-box ${name}: STRIH_AUDIO_BUFFERING_MS '${f[STRIH_AUDIO_BUFFERING_MS]}' must be the box's fixed OBS audio buffering in ms (an integer 0..960)" >&2; bad=1
   fi
   strih_box_jxs_facts_ok "${f[STRIH_ROLE]}" "${f[STRIH_CAMERAS]}" "${f[STRIH_JXS_CAMERAS]}" "${f[STRIH_JXS_CAMERA_PIN_MS]}" \
-    "${f[STRIH_JXS_PROGRAM_PORT]}" "${f[STRIH_JXS_PROGRAM_PIN_MS]}" "strih-box ${name}: " || bad=1
+    "${f[STRIH_JXS_CAMERA_MAX_BPP]}" "${f[STRIH_JXS_PROGRAM_PORT]}" "${f[STRIH_JXS_PROGRAM_PIN_MS]}" "strih-box ${name}: " || bad=1
   # issue 1466 (ROZHODNUTE 6737530836, the gradual move to XFCE): the operator desktop session the box
   # boots into -- openbox (the kiosk + tint2) or xfce (xfwm4 + xfce4-panel); moving a box = this line.
   case "${f[STRIH_DESKTOP]}" in
@@ -511,13 +511,13 @@ strih_box_validate() {
 #   STRIH_JXS_CAMERAS (strih role) = `N:PORT` per camera on the link: N one of STRIH_CAMERAS, PORT the
 #     UDP port its `JXS camN src` input listens on (the camera's CAMERA_BOX_JXS_TARGET port); each N and
 #     each port once. STRIH_JXS_CAMERA_PIN_MS = their genlock pin (ROZHODNUTE 6546700019: 36 ms, the
-#     fixed 100 ms grid age).
+#     fixed 100 ms grid age). STRIH_JXS_CAMERA_MAX_BPP = their inputs' receiver bpp cap (0 = none, at most CB_JXS_MAX_BPP_LIMIT; issue 1569).
 #   STRIH_JXS_PROGRAM_PORT (stream role) = the UDP port `JXS PGM src` receives the venue strih's program
 #     on; STRIH_JXS_PROGRAM_PIN_MS = its genlock pin (the stream A/V pin: a re-calibration is this line).
 # A pin is the jxs-source clamp range (vendor/distroav/src/jxs-source-decide.h CB_JXS_LATENCY_MS_MIN /
 # _MAX), a port 1024..65535; a value is none exactly when its partner is none. Digit sets spelled out.
 STRIH_BOX_JXS_PIN_MS_MIN=3
-STRIH_BOX_JXS_PIN_MS_MAX=2000
+STRIH_BOX_JXS_PIN_MS_MAX=2000 STRIH_BOX_JXS_MAX_BPP_MAX=12
 
 # _strih_box_jxs_port VALUE -> 0 iff VALUE is a UDP port 1024..65535 (no leading zero).
 _strih_box_jxs_port() {
@@ -530,13 +530,12 @@ _strih_box_jxs_pin() {
     && [ "$1" -le "$STRIH_BOX_JXS_PIN_MS_MAX" ]
 }
 
-# strih_box_jxs_facts_ok ROLE CAMERAS JXS_CAMERAS CAM_PIN PROG_PORT PROG_PIN PREFIX -> 0 iff the four
-# JPEG XS facts hold together (above); one `PREFIX...` stderr line per problem.
+# strih_box_jxs_facts_ok ROLE CAMERAS JXS_CAMERAS CAM_PIN CAM_MAX_BPP PROG_PORT PROG_PIN PREFIX -> 0 iff the JPEG XS facts hold together (above); one `PREFIX...` stderr line per problem.
 strih_box_jxs_facts_ok() {
-  local role="${1-}" cams="${2-}" jc="${3-}" cpin="${4-}" pport="${5-}" ppin="${6-}" p="${7-}" e n port bad=0
+  local role="${1-}" cams="${2-}" jc="${3-}" cpin="${4-}" cbpp="${5-}" pport="${6-}" ppin="${7-}" p="${8-}" e n port bad=0
   local seen_n=" " seen_p=" " pins="${STRIH_BOX_JXS_PIN_MS_MIN}..${STRIH_BOX_JXS_PIN_MS_MAX}"
   if [ "$jc" = none ]; then
-    [ "$cpin" = none ] || { echo "${p}STRIH_JXS_CAMERA_PIN_MS '${cpin}' must be none while STRIH_JXS_CAMERAS is none" >&2; bad=1; }
+    for e in "STRIH_JXS_CAMERA_PIN_MS:$cpin" "STRIH_JXS_CAMERA_MAX_BPP:$cbpp"; do [ "${e#*:}" = none ] || { echo "${p}${e%%:*} '${e#*:}' must be none while STRIH_JXS_CAMERAS is none" >&2; bad=1; }; done
   elif [ "$role" != strih ]; then
     echo "${p}STRIH_JXS_CAMERAS '${jc}' must be none on the ${role} role (the cameras arrive on the strih)" >&2; bad=1
   else
@@ -552,6 +551,7 @@ strih_box_jxs_facts_ok() {
       seen_n="${seen_n}${n} "; seen_p="${seen_p}${port} "
     done
     _strih_box_jxs_pin "$cpin" || { echo "${p}STRIH_JXS_CAMERA_PIN_MS '${cpin}' must be the JPEG XS cameras' genlock pin in ms (${pins})" >&2; bad=1; }
+    [[ "$cbpp" =~ ^(0|[123456789][0123456789]?)$ ]] && [ "$cbpp" -le "$STRIH_BOX_JXS_MAX_BPP_MAX" ] || { echo "${p}STRIH_JXS_CAMERA_MAX_BPP '${cbpp}' must be the camera inputs' receiver bpp cap (a whole number 0..${STRIH_BOX_JXS_MAX_BPP_MAX}, 0 = no cap)" >&2; bad=1; }
   fi
   if [ "$pport" = none ]; then
     [ "$ppin" = none ] || { echo "${p}STRIH_JXS_PROGRAM_PIN_MS '${ppin}' must be none while STRIH_JXS_PROGRAM_PORT is none" >&2; bad=1; }
