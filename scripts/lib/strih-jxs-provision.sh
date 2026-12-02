@@ -53,14 +53,47 @@ strih_jxs_checkout() {
 
 # strih_jxs_input_name (the input naming rule) lives in strih-box-facts.sh (issue 1387 slice 1b).
 
-# _strih_jxs_entry NAME PORT CAMERA PIN GRID MAX_BPP HOLD -> one manifest entry (JSON object, one line).
+# _strih_jxs_entry NAME PORT CAMERA PIN GRID MAX_BPP HOLD [LABEL] -> one manifest entry (JSON object, one line).
 # MAX_BPP = the receiver bpp cap the input reports (0 = none): STRIH_JXS_CAMERA_MAX_BPP on a camera input
 # (issue 1569 audit), always 0 on the program input. HOLD = jxs_hold_ms, the receiver's hold for the
 # sender's resends (issue 1553): strih_jxs_program_resend_hold on the program input, strih_jxs_camera_resend_hold
 # on a camera input (vstack#64: the cambox sender resends since vstack v0.1.40; 0 = the switch off).
+# LABEL (issue 1561) = what the input receives, by name (the program input: `<venue strih prefix> program`, which
+# the obs Kamera list shows since obs#134); no LABEL = no key (the camera entries).
 _strih_jxs_entry() {
-  printf '{"name": "%s", "scene": "%s", "settings": {"jxs_port": %s, "jxs_camera": %s, "jxs_max_bpp": %s, "jxs_hold_ms": %s, "genlock_fifo": true, "genlock_latency_ms_src": %s, "genlock_grid": %s}}' \
-    "$1" "${1% src}" "$2" "$3" "$6" "$7" "$4" "$5"
+  printf '{"name": "%s", "scene": "%s", ' "$1" "${1% src}"
+  [ -z "${8-}" ] || printf '"label": "%s", ' "$8"
+  printf '"settings": {"jxs_port": %s, "jxs_camera": %s, "jxs_max_bpp": %s, "jxs_hold_ms": %s, "genlock_fifo": true, "genlock_latency_ms_src": %s, "genlock_grid": %s}}' \
+    "$2" "$3" "$6" "$7" "$4" "$5"
+}
+
+# strih_jxs_program_label -> `<STRIH_NDI_PREFIX> program` of the ONE strih-role fact file of the loaded box's
+# STRIH_VENUE (issue 1561: the stream's program input names its sender, never "cam100"); nothing (rc 0) when
+# the venue has no strih or two. Runs in a subshell (the loader's globals stay as they are).
+strih_jxs_program_label() {
+  local venue
+  venue="$(strih_box_fact STRIH_VENUE)" || return 1
+  (
+    set +f
+    shopt -u nullglob failglob 2>/dev/null || true
+    hits=0 prefix=""
+    for f in "$(strih_box_dir)"/*.env; do
+      [ -f "$f" ] || continue
+      parsed="$(strih_box_parse_file "$f" 2>/dev/null)" || continue
+      frole="" fvenue="" fprefix=""
+      while IFS= read -r line; do
+        case "$line" in
+          STRIH_ROLE=*) frole="${line#*=}" ;;
+          STRIH_VENUE=*) fvenue="${line#*=}" ;;
+          STRIH_NDI_PREFIX=*) fprefix="${line#*=}" ;;
+        esac
+      done <<<"$parsed"
+      [ "$frole" = strih ] && [ "$fvenue" = "$venue" ] || continue
+      hits=$((hits + 1)) prefix="$fprefix"
+    done
+    [ "$hits" = 1 ] && [ -n "$prefix" ] && printf '%s program\n' "$prefix"
+    exit 0
+  )
 }
 
 # strih_jxs_seed_manifest_json -> the loaded box's declared JPEG XS inputs as the jxs-seed.json text
@@ -82,7 +115,7 @@ strih_jxs_seed_manifest_json() {
   if [ "$pport" != none ]; then
     phold="$(strih_jxs_program_resend_hold)" || return 1
     [ "$phold" != none ] || phold=0
-    ents="${ents:+${ents}, }$(_strih_jxs_entry "$(strih_jxs_input_name PGM)" "$pport" "$STRIH_JXS_PROGRAM_STREAM_ID" "$ppin" false 0 "$phold")"
+    ents="${ents:+${ents}, }$(_strih_jxs_entry "$(strih_jxs_input_name PGM)" "$pport" "$STRIH_JXS_PROGRAM_STREAM_ID" "$ppin" false 0 "$phold" "$(strih_jxs_program_label)")"
   fi
   [ -n "$ents" ] || return 0
   printf '{"issue": 1387, "inputs": [%s]}\n' "$ents"

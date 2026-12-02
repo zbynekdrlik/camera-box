@@ -1312,6 +1312,11 @@ cameras and program together, a mixed venue is refused everywhere.
   - installs `scripts/obs_jxs_inputs.py` to `/usr/local/bin` and renders `/opt/camera-box/jxs-seed.json`
     (`strih_jxs_seed_manifest_json`): `JXS camN src` per camera (scene `JXS camN`, port, camera N, the
     camera pin, `genlock_fifo` + `genlock_grid` ON, `jxs_max_bpp` 0 = full quality) on the strih role,
+    (issue 1561: the program entry also carries `"label": "<venue strih STRIH_NDI_PREFIX> program"`,
+    `strih_jxs_program_label`; the obs Kamera list shows it (obs#134, `STRIH-SNV program (UDP 7100)`), the
+    seeder ignores it, the bundle-state node read reports it as the connection's `label` beside `source` =
+    the venue strih NODE (issue 1569: dcontroller draws the map line from `source`, so a label there would
+    be a phantom node, like `cam100` was); camera entries carry none)
     `JXS PGM src` (scene `JXS PGM`, the program port, camera = `STRIH_JXS_PROGRAM_STREAM_ID` 100 =
     `CB_JXS_OUT_STREAM_ID_DEFAULT`, the program pin, grid OFF) on the stream role; none declared = no
     manifest;
