@@ -88,6 +88,23 @@ project; camera-box moves the pin. Only imag still runs camera-box's own `linux-
 - **Still on the vendor build:** imag (`linux-genlock.yml`) and the `vendor/**` tests below. The
   vendored OBS is removed only after a green E2E on the pin, in a separate change.
 
+## The Windows half may lag: its own tag + commit (issue 1569, owner 1.12.2026)
+
+Owner: the Linux OBS release must not wait on the Windows build (the Windows CI run attaches its zip
+later). The pin may carry `OBS_RELEASE_WINDOWS_TAG` + `OBS_RELEASE_WINDOWS_COMMIT` (a PAIR, or neither):
+- `obs_pin_windows_tag` / `obs_pin_windows_commit` (`scripts/lib/obs-release.sh`) read them; without the
+  pair they are the Linux tag + commit (every pin before this change). Half a pair or a malformed value
+  is rc 1 by name, never the Linux value.
+- `obs_release_windows_bundle` fetches, caches (`obs-release/<windows tag>/`) and verifies the zip under
+  the Windows release (`_obs_release_get`'s optional TAG argument); the deploy planner writes the Windows
+  commit into a Windows box's markers and stage dir (`win_sha` in deploy-genlock-fleet.sh), and the note,
+  bundle label/source and fleet log line of `genlock-windows-pin.sh` name the Windows release.
+- `OBS_RELEASE_WINDOWS_SHA256` / `_MANIFEST_SHA256` stay the hashes of THAT release's assets.
+- `tests/obs_pin_1487.rs` reads the Windows assets from the Windows tag; `tests/python/test_obs_pin_split_1569.py`.
+- **Bump the Linux half alone:** add the pair with the OLD tag + commit (keep the two Windows sha256),
+  then change the Linux keys. When the Windows zip of the new release is out, set the pair to the new
+  tag + commit (or drop it) with its two sha256, and deploy the Windows boxes.
+
 ## Bumping the pin
 
 1. The tag, the commit, the two strih sha256 (`.sha256` of the tarball, `sha256sum BUNDLE_MANIFEST.json`),
