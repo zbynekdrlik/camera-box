@@ -82,8 +82,8 @@ def _ndi_only_pp(tmp_path):
 @pytest.mark.separate_layout
 def test_the_four_fact_files_declare_the_live_snv_path_and_the_pp_path_of_issue_1535():
     assert _fact("strih-snv", "STRIH_JXS_CAMERAS") == "2:7002 3:7003 5:7000"
-    assert _fact("strih-snv", "STRIH_JXS_CAMERA_PIN_MS") == "36"
-    assert (_fact("stream-snv", "STRIH_JXS_PROGRAM_PORT"), _fact("stream-snv", "STRIH_JXS_PROGRAM_PIN_MS")) == ("7100", "1019")
+    assert _fact("strih-snv", "STRIH_JXS_CAMERA_PIN_MS") == "70"
+    assert (_fact("stream-snv", "STRIH_JXS_PROGRAM_PORT"), _fact("stream-snv", "STRIH_JXS_PROGRAM_PIN_MS")) == ("7100", "985")
     # issue 1535 (owner 18.11.2026): PP moves to the JPEG XS link like SNV
     assert _fact("strih-pp", "STRIH_JXS_CAMERAS") == "1:7001 4:7004 6:7006 7:7007"
     assert _fact("strih-pp", "STRIH_JXS_CAMERA_PIN_MS") == "36"
@@ -106,12 +106,13 @@ def test_every_fact_file_loads():
         assert r.returncode == 0, (box, r.stderr)
 
 
-def test_the_camera_pin_is_the_owners_100_ms_grid_age():
-    # ROZHODNUTE 6546700019: pin_for_frames(3, 1, 33.3 ms) = 36, present_age_ms(36) = 100.0
+def test_the_camera_pin_is_the_owners_grid_age_plus_one_frame_of_reserve():
+    # ROZHODNUTE 6546700019: pin_for_frames(3, 1, 33.3 ms) = 36, present_age_ms(36) = 100.0; issue 1569
+    # (2.12.2026): one more frame of fixed reserve, pin_for_frames(3, 2, 33.3 ms) = 70, a 133.3 ms grid age.
     g = _load("genlock_n2_grid", SCRIPTS / "genlock_n2_grid.py")
     si = g.source_interval_ns(g.canvas_interval_from_fps(30), 1)
     pin = int(_fact("strih-snv", "STRIH_JXS_CAMERA_PIN_MS"))
-    assert g.pin_for_frames(3, 1, si) == pin and g.present_age_ms(pin, si) == 100.0
+    assert g.pin_for_frames(3, 2, si) == pin and abs(g.present_age_ms(pin, si) - 133.333333) < 1e-6
 
 
 def test_the_pin_range_is_the_jxs_source_clamp():
@@ -236,7 +237,7 @@ def test_strih_snv_declares_its_three_camera_inputs():
                                                   ("JXS cam5 src", "JXS cam5")]
     assert [(s.settings["jxs_port"], s.settings["jxs_camera"]) for s in specs] == [(7002, 2), (7003, 3), (7000, 5)]
     for s in specs:
-        assert s.settings["genlock_latency_ms_src"] == 36 and s.settings["genlock_grid"] is True
+        assert s.settings["genlock_latency_ms_src"] == 70 and s.settings["genlock_grid"] is True
         assert s.settings["genlock_fifo"] is True and s.settings["jxs_max_bpp"] == 4
 
 
@@ -245,7 +246,7 @@ def test_stream_snv_declares_its_program_input_on_the_programs_stream_id():
     assert _bash('printf "%s\\n" "$STRIH_JXS_PROGRAM_STREAM_ID"').stdout.strip() == str(sid)
     (s,) = oji.parse_manifest(_manifest("stream-snv"))
     assert s.name == "JXS PGM src" and s.scene == "JXS PGM"
-    assert s.settings == {"jxs_port": 7100, "jxs_camera": sid, "jxs_max_bpp": 0, "genlock_latency_ms_src": 1019,
+    assert s.settings == {"jxs_port": 7100, "jxs_camera": sid, "jxs_max_bpp": 0, "genlock_latency_ms_src": 985,
                           "genlock_fifo": True, "genlock_grid": False}
 
 
@@ -456,7 +457,7 @@ def test_verify_fails_a_hand_state_strih(tmp_path):
 def test_verify_fails_a_stale_installed_manifest(tmp_path):
     _, home = _provision(tmp_path, "strih-snv")
     m = tmp_path / "opt" / "jxs-seed.json"
-    m.write_text(m.read_text().replace('"genlock_latency_ms_src": 36', '"genlock_latency_ms_src": 3'))
+    m.write_text(m.read_text().replace('"genlock_latency_ms_src": 70', '"genlock_latency_ms_src": 3'))
     assert "FAIL (jxs-seed)" in _verify(tmp_path, "strih-snv", home).stdout
 
 

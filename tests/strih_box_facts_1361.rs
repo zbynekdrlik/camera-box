@@ -250,9 +250,9 @@ fn loader_loads_strih_lx_facts() {
         "STRIH_BKSHADING_RELAYS=3=sbc-relay@register:cam3-shading",
         // issue 1425: strih-snv drew 0 ms on its last 10 launches; the fact fixes it there.
         "STRIH_AUDIO_BUFFERING_MS=0",
-        // issue 1387: cam2/3/5 on the JPEG XS link at their live ports, the 100 ms grid-age pin.
+        // issue 1387: cam2/3/5 on the JPEG XS link at their live ports; issue 1569: two frames of grid age (70).
         "STRIH_JXS_CAMERAS=2:7002 3:7003 5:7000",
-        "STRIH_JXS_CAMERA_PIN_MS=36",
+        "STRIH_JXS_CAMERA_PIN_MS=70",
         "STRIH_JXS_CAMERA_MAX_BPP=4",
         "STRIH_JXS_PROGRAM_PORT=none",
         "STRIH_JXS_PROGRAM_PIN_MS=none",
