@@ -193,6 +193,40 @@ CPU could not carry them: CPU 1 ~86 % softirq (ksoftirqd/1 ~67 %), `time_squeeze
   (`LOWPRIO_SNIPPET`, `.claude/rules/recording-verdict-on-strih-snv.md`); the slice's one task CPU gave it
   one CPU beside the RX softirq.
 
+## The reserved Dante RX queue (issue 1569, dstack#526, 2.12.2026)
+
+dstack measured the dsg flows into strih-snv (intercom, strih-obs) 2-4 ms late at the kernel receive stamp
+whenever a JPEG XS camera queue shared the Dante queue's CPU. The camera senders use ephemeral UDP source
+ports, so every camera restart re-hashes a camera onto any RSS queue, and no load-based placement can keep
+it off. atlantic has no L3/L4 ntuple (`ethtool -N ... flow-type udp4` = EOPNOTSUPP, read 2.12.2026), but it
+takes a VLAN filter rule with a queue action, and every Dante flow arrives on the leg VLAN.
+
+- **The oneshot step (3b)** runs on a PCIe rig NIC when the box's leg is `vlan:N`
+  (`STRIH_PROGRAM_VBAN_LEG`, rendered into `@STRIH_DANTE_RX_VLAN@` by `_strih_nic_irq_dante_vlan_of_leg`;
+  override `STRIH_DANTE_RX_VLAN`, 1..4094 or `none`, anything else FATAL):
+  - `ethtool -N <nic> flow-type ether vlan N m 0xf000 action 1 loc 0`, only when `ethtool -n` lists no
+    such rule; a FOREIGN rule at location 0 is left alone (no reservation);
+  - `ethtool -X <nic> weight 1 0 1 1 ...` (one weight per ring from the `-x` header), only when the RSS
+    table lists queue 1;
+  - queue 1's IRQ (MSI order: IRQ 134+i = queue i on atlantic) goes alone on the FIRST placement CPU
+    (strih-snv CPU 1); every other IRQ is placed by load over the rest (2-3), also in the idle branch;
+  - the skew check re-places when the Dante IRQ is not on its CPU or another IRQ shares it, whatever the
+    load numbers say (a balanced-by-load map that breaks the reservation is still wrong).
+  - Both NIC writes are register writes in the aq driver (no ring re-init; applied live 2.12.2026
+    01:55 while the rig ran). Never `-G` (the 24.11 GOTCHA below).
+- **Refusals keep the plain placement:** one placement CPU (stream-pp), a USB NIC (no msi_irqs), fewer
+  rings than queue 1 needs, a refused/unread rule or table. Each is one log line and the state below.
+- **The outcome file** `/run/strih-nic-dante-queue.state` (seam `STRIH_NIC_DANTE_STATE`):
+  `reserved vlan=70 queue=1 irq=135 cpu=1` or `none <why>`. verify item 16 `(hk-dante-queue)`
+  (`strih_housekeeping_dante_queue_row`): reserved = the rule listed, queue 1 out of RSS, its IRQ alone on
+  its CPU (PASS, else FAIL naming which); `none` = NOTE; no file = FAIL (the oneshot did not run this boot).
+  verify writes nothing.
+- **Boot order:** the VLAN interface may come up after the parent's NM `up` hook ran; a refused rule then
+  heals at the next run (the 5-min skew check, the OBS-start re-place), which re-runs step (3b).
+- Tests: `tests/python/test_strih_nic_dante_queue_1569.py` (an atlantic model of `-n/-N/-x/-X`).
+- The strih-pp ixgbe and the stream boxes run the same code; whether their driver takes the VLAN rule is
+  read from their state file after the next deploy, never assumed.
+
 ## What moves, and how
 
 - **Which NIC: the ONE rule of `strih_lx_rig_nic`, in the oneshot too (strih-pp 27.11.2026).** Override,

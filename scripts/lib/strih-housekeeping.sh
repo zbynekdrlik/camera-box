@@ -852,6 +852,50 @@ strih_housekeeping_rx_note() {
   return 0
 }
 
+# strih_housekeeping_dante_queue_row NIC "IRQS" -> the `(hk-dante-queue)` row (issue 1569, dstack#526): the
+# placement oneshot's outcome file (STRIH_NIC_DANTE_STATE, /run) graded against the live NIC. `reserved`: the
+# VLAN rule to the queue is listed (`ethtool -n`), the RSS table leaves the queue out (`ethtool -x`), its IRQ is
+# alone on its CPU -- else FAIL. `none <why>` (no leg, a driver that refuses, a USB NIC) is a NOTE; no file
+# (the oneshot never ran this boot) FAILs. Fixes are register writes, no link drop.
+strih_housekeeping_dante_queue_row() {
+  local nic="${1:?nic}" irqs="${2:-}" f st vlan q ri rc others="" n aff e="${ETHTOOL:-ethtool}" proc="${STRIH_HOUSEKEEPING_PROC:-/proc}"
+  local fix="systemctl restart strih-nic-irq-affinity.service (register writes only, no link drop)"
+  f="${STRIH_NIC_DANTE_STATE:-/run/strih-nic-dante-queue.state}"
+  st="$(head -n 1 "$f" 2>/dev/null || true)"
+  case "$st" in
+    'none '*) note "(hk-dante-queue) ${nic}: no reserved Dante queue: ${st#none } -- plain placement"; return 0 ;;
+    'reserved '*) ;;
+    *) bad "(hk-dante-queue) ${nic}: no Dante queue outcome in ${f} (the placement did not run this boot) -- ${fix}"; return 0 ;;
+  esac
+  vlan="$(sed -n 's/.* vlan=\([0123456789]*\).*/\1/p' <<<"$st")"; q="$(sed -n 's/.* queue=\([0123456789]*\).*/\1/p' <<<"$st")"
+  ri="$(sed -n 's/.* irq=\([0123456789]*\).*/\1/p' <<<"$st")"; rc="$(sed -n 's/.* cpu=\([0123456789]*\).*/\1/p' <<<"$st")"
+  if [ -z "$vlan" ] || [ -z "$q" ] || [ -z "$ri" ] || [ -z "$rc" ]; then
+    bad "(hk-dante-queue) ${nic}: ${f} is malformed ('${st}') -- ${fix}"; return 0
+  fi
+  if ! { "$e" -n "$nic" 2>/dev/null || true; } | awk -v v="$(printf '0x%x' "$vlan")" -v q="$q" '
+      /^Filter:/ { if (h && a) ok = 1; h = 0; a = 0 }
+      /^[[:space:]]*VLAN:/ { if (tolower($2) == v && tolower($4) == "0xf000") h = 1 }
+      $0 ~ ("^[[:space:]]*Action: Direct to queue " q "[[:space:]]*$") { a = 1 }
+      END { if (h && a) ok = 1; exit !ok }'; then
+    bad "(hk-dante-queue) ${nic}: no filter rule VLAN ${vlan} -> queue ${q} (ethtool -n) -- ${fix}"; return 0
+  fi
+  if [[ " $({ "$e" -x "$nic" 2>/dev/null || true; } | awk '/^RSS hash key/ { exit } /^[[:space:]]*[0123456789]+:/ { sub(/^[^:]*:/, ""); printf "%s ", $0 }') " == *" ${q} "* ]]; then
+    bad "(hk-dante-queue) ${nic}: the RSS table still spreads flows onto the Dante queue ${q} (ethtool -x) -- ${fix}"; return 0
+  fi
+  aff="$(tr -d '[:space:]' < "${proc}/irq/${ri}/smp_affinity_list" 2>/dev/null || true)"
+  if [ "$aff" != "$rc" ]; then
+    bad "(hk-dante-queue) ${nic}: the Dante queue's IRQ ${ri} is on cpu '${aff:-unreadable}', not ${rc} -- ${fix}"; return 0
+  fi
+  for n in $irqs; do
+    [ "$n" != "$ri" ] || continue
+    [ "$(tr -d '[:space:]' < "${proc}/irq/${n}/smp_affinity_list" 2>/dev/null || true)" != "$rc" ] || others="${others:+$others }${n}"
+  done
+  if [ -n "$others" ]; then
+    bad "(hk-dante-queue) ${nic}: IRQ(s) ${others} share the Dante cpu ${rc} with IRQ ${ri} -- ${fix}"; return 0
+  fi
+  ok "(hk-dante-queue) ${nic}: VLAN ${vlan} on queue ${q} (out of RSS), its IRQ ${ri} alone on cpu ${rc}"
+}
+
 # strih_housekeeping_grade_report HOME USER -> verify-strih item 16 on a box with housekeeping CPUs: the
 # fact vs the OBS mask, every rig-NIC IRQ on exactly one housekeeping CPU (placement only: the balance is the
 # oneshot's, traffic-dependent), the RSS channel count, the softirq budget, rig-background.slice off the IRQ-only
@@ -916,6 +960,7 @@ strih_housekeeping_grade_report() {
     if [ -n "$ontask" ] && [ -n "$irqonly" ] && [ "$irqonly" != none ]; then
       note "(hk-irq-task) ${nic}: IRQ(s) on the task CPU ${task} while the IRQ-only CPUs ${irqonly} exist: ${ontask} -- the next placement run under load moves them (off-production: systemctl restart strih-nic-irq-affinity.service)"
     fi
+    strih_housekeeping_dante_queue_row "$nic" "$irqs"
   fi
   # (hk-hooks) the udev RSS rule + the NetworkManager re-place hook as rendered.
   f="$(strih_lx_nic_driver 2>/dev/null || true)"

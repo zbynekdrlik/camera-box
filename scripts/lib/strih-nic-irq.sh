@@ -240,18 +240,37 @@ strih_nic_irq_affinity_script_text() {
   # scripts/lib/strih-housekeeping.sh: every CPU of it, design 7119179275), `none` without housekeeping CPUs,
   # and @STRIH_HOUSEKEEPING_IRQ_ONLY_CPUS@ = the IRQ CPUs that are not task CPUs (strih_housekeeping_slice_exclude,
   # strih-snv 1-3; `none` for a one-CPU set): the placement uses only those (finding 26.11.2026).
-  local ip drv box irq irqonly body
+  # issue 1569 adds @STRIH_DANTE_RX_VLAN@ = the VLAN id of the box's Dante leg (STRIH_PROGRAM_VBAN_LEG
+  # `vlan:N`), `none` for a second-NIC or no leg: the oneshot reserves one RX queue + CPU for it.
+  local ip drv box irq irqonly leg vlan body
   ip="$(strih_lx_ip)" || return 1
   drv="$(strih_lx_nic_driver)" || return 1
   box="$(strih_lx_hostname)" || return 1
   irq="$(strih_housekeeping_irq_cpus)" || return 1
   irqonly="$(strih_housekeeping_slice_exclude)" || return 1
+  leg="$(strih_lx_program_vban_leg)" || return 1
+  vlan="$(_strih_nic_irq_dante_vlan_of_leg "$leg")" || return 1
   body="$(_strih_nic_irq_affinity_script_template)" || return 1
   body="${body//@STRIH_TARGET_IP@/"$ip"}"
   body="${body//@STRIH_BOX@/"$box"}"
+  body="${body//@STRIH_DANTE_RX_VLAN@/"$vlan"}"
   body="${body//@STRIH_HOUSEKEEPING_IRQ_ONLY_CPUS@/"$irqonly"}"
   body="${body//@STRIH_HOUSEKEEPING_IRQ_CPUS@/"$irq"}"
   printf '%s\n' "${body//@STRIH_NIC_DRIVER@/"$drv"}"
+}
+
+# _strih_nic_irq_dante_vlan_of_leg LEG -> the VLAN id of a `vlan:N` leg, `none` for `none` / `mac:<MAC>`;
+# rc 1 on anything else (issue 1569). The box-facts check already refuses a malformed leg.
+_strih_nic_irq_dante_vlan_of_leg() {
+  local leg="${1:-}"
+  case "$leg" in
+    vlan:*)
+      local LC_ALL=C v="${leg#vlan:}"
+      [[ $v =~ ^[123456789][0123456789]{0,3}$ ]] && [ "$v" -le 4094 ] || { echo "strih-nic-irq: leg '${leg}': not a VLAN id" >&2; return 1; }
+      printf '%s\n' "$v" ;;
+    none | mac:*) printf 'none\n' ;;
+    *) echo "strih-nic-irq: STRIH_PROGRAM_VBAN_LEG '${leg}' is not vlan:<id>, mac:<MAC> or none" >&2; return 1 ;;
+  esac
 }
 
 # _strih_nic_irq_affinity_script_template -> the boot oneshot body with the box facts as placeholders.
@@ -301,6 +320,12 @@ TARGET_IP="${STRIH_LX_TARGET_IP:-@STRIH_TARGET_IP@}"
 IRQ_CPUS="${STRIH_HOUSEKEEPING_IRQ_CPUS:-@STRIH_HOUSEKEEPING_IRQ_CPUS@}"
 # a hand run that overrides STRIH_HOUSEKEEPING_IRQ_CPUS overrides STRIH_HOUSEKEEPING_IRQ_ONLY_CPUS with it
 IRQ_ONLY_CPUS="${STRIH_HOUSEKEEPING_IRQ_ONLY_CPUS:-@STRIH_HOUSEKEEPING_IRQ_ONLY_CPUS@}"
+# issue 1569 (dstack#526): the Dante leg's VLAN (box fact STRIH_PROGRAM_VBAN_LEG vlan:N), `none` = no
+# reserved queue. Every Dante flow arrives on it; it gets RX queue 1 and the first placement CPU alone.
+DANTE_VLAN="${STRIH_DANTE_RX_VLAN:-@STRIH_DANTE_RX_VLAN@}"
+DANTE_QUEUE=1
+# the outcome for verify item 16 `(hk-dante-queue)`: `reserved vlan=N queue=Q irq=I cpu=C` or `none <why>`
+DANTE_STATE_FILE="${STRIH_NIC_DANTE_STATE:-/run/strih-nic-dante-queue.state}"
 
 log() { printf 'strih-nic-irq-affinity: %s\n' "$*"; }
 die() { printf 'strih-nic-irq-affinity: FATAL: %s\n' "$*" >&2; exit 1; }
@@ -354,7 +379,8 @@ if [ -z "$iface" ]; then
 fi
 [ -n "$iface" ] || die "could not resolve the NIC iface (no @STRIH_NIC_DRIVER@, no ${TARGET_IP} address; set STRIH_NIC_IFACE)"
 
-irqs=""; src=""
+irqs=""; src=""; resv_irq=""; resv_cpu=""; dante_why="no Dante VLAN leg (STRIH_DANTE_RX_VLAN none)"
+[ "$DANTE_VLAN" = none ] || [ "$IRQ_CPUS" != none ] || dante_why="no housekeeping CPUs (STRIH_HOUSEKEEPING_IRQ_CPUS none)"
 msi_dir="${SYS_ROOT}/class/net/${iface}/device/msi_irqs"
 if [ "$IRQ_CPUS" != none ]; then
   hk="$(cpulist_canon "$IRQ_CPUS")"
@@ -370,6 +396,10 @@ if [ "$IRQ_CPUS" != none ]; then
   fi
   [[ $IRQ_RATE_SAMPLE_S =~ ^[0123456789]{1,4}$ ]] || die "IRQ_RATE_SAMPLE_S '${IRQ_RATE_SAMPLE_S}' is not a whole number of seconds"
   [[ $IRQ_LOAD_MIN_PER_S =~ ^[0123456789]{1,9}$ ]] || die "IRQ_LOAD_MIN_PER_S '${IRQ_LOAD_MIN_PER_S}' is not a whole number of interrupts per second"
+fi
+if [ "$DANTE_VLAN" != none ]; then
+  { [[ $DANTE_VLAN =~ ^[123456789][0123456789]{0,3}$ ]] && [ "$DANTE_VLAN" -le 4094 ]; } \
+    || die "STRIH_DANTE_RX_VLAN '${DANTE_VLAN}' is not a VLAN id (1..4094) or none"
 fi
 
 if [ "$IRQ_CPUS" != none ] && [ -d "$msi_dir" ]; then
@@ -409,8 +439,71 @@ if [ "$IRQ_CPUS" != none ] && [ -d "$msi_dir" ]; then
   [ -n "$irqs" ] || die "no IRQ listed in ${msi_dir}"
   irqs="$(printf '%s\n' $irqs | sort -n | tr '\n' ' ' | sed 's/ $//')"
   src="msi ${iface}"
+  # (3b) issue 1569 (dstack#526, 2.12.2026): every Dante flow arrives on the leg's VLAN, and a JPEG XS camera
+  # re-hashed onto the Dante queue's CPU (ephemeral source ports: every restart re-hashes) made the dsg flows
+  # 2-4 ms late at the kernel stamp. So: a VLAN filter rule sends the VLAN to queue DANTE_QUEUE, the RSS table
+  # keeps that queue out, and its IRQ (MSI order: IRQ k = queue k, the link vector last) goes ALONE on the
+  # FIRST placement CPU; the other IRQs are placed by load over the rest. Each NIC write only when it differs
+  # (a filter rule + an RSS table are register writes on the 10 GbE AQC113, no ring re-init). A driver that refuses
+  # either, a foreign rule at location 0, too few queues or one placement CPU keeps the plain placement.
+  if [ "$DANTE_VLAN" != none ]; then
+    read -ra _pl <<<"$place"; read -ra _rv <<<"$irqs"
+    _dv="Dante VLAN ${DANTE_VLAN}"
+    rings="$({ "$ETHTOOL" -x "$iface" 2>/dev/null || true; } | sed -n 's/.* with \([0123456789][0123456789]*\) RX ring(s):.*/\1/p' | head -n 1)"
+    rss_tbl() { { "$ETHTOOL" -x "$iface" 2>/dev/null || true; } | awk '/^RSS hash key/ { exit } /^[[:space:]]*[0123456789]+:/ { sub(/^[^:]*:/, ""); printf "%s ", $0 }'; }
+    vlan_rule() {
+      { "$ETHTOOL" -n "$iface" 2>/dev/null || true; } | awk -v v="$(printf '0x%x' "$DANTE_VLAN")" -v q="$DANTE_QUEUE" '
+        /^Filter:/ { if (hit && act) ok = 1; hit = 0; act = 0; if ($2 == "0") zero = 1 }
+        /^[[:space:]]*VLAN:/ { if (tolower($2) == v && tolower($4) == "0xf000") hit = 1 }
+        $0 ~ ("^[[:space:]]*Action: Direct to queue " q "[[:space:]]*$") { act = 1 }
+        END { if (hit && act) ok = 1; print (ok ? "ok" : (zero ? "taken" : "absent")) }'
+    }
+    if [ "${#_pl[@]}" -lt 2 ]; then
+      dante_why="one placement cpu (${place})"; log "${_dv}: ${dante_why} -- no reserved queue"
+    elif [ -z "$rings" ] || [ "$rings" -le "$DANTE_QUEUE" ] || [ "${#_rv[@]}" -lt "$rings" ]; then
+      dante_why="${rings:-no} RX ring(s) readable for ${#_rv[@]} IRQ(s)"; log "${_dv}: ${dante_why} -- no reserved queue"
+    else
+      _ok=1
+      case "$(vlan_rule)" in
+        ok) log "${_dv}: the filter rule to queue ${DANTE_QUEUE} is in place -- unchanged" ;;
+        taken) dante_why="rule location 0 holds another rule"; log "${_dv}: ${dante_why} -- left alone, no reserved queue"; _ok="" ;;
+        *)
+          if ! "$ETHTOOL" -N "$iface" flow-type ether vlan "$DANTE_VLAN" m 0xf000 action "$DANTE_QUEUE" loc 0; then
+            dante_why="the driver refused the VLAN filter rule"; log "${_dv}: ${dante_why} -- no reserved queue"; _ok=""
+          elif [ "$(vlan_rule)" != ok ]; then
+            dante_why="the VLAN filter rule does not read back"; log "${_dv}: ${dante_why} -- no reserved queue"; _ok=""
+          else
+            log "${_dv}: filter rule added (VLAN ${DANTE_VLAN} -> queue ${DANTE_QUEUE}, location 0)"
+          fi ;;
+      esac
+      if [ -n "$_ok" ]; then
+        _t=" $(rss_tbl)"
+        if [ "$_t" = " " ]; then
+          dante_why="the RSS table is not readable"; log "${_dv}: ${dante_why} -- no reserved queue"; _ok=""
+        elif [[ "$_t" != *" ${DANTE_QUEUE} "* ]]; then
+          log "${_dv}: RSS table already keeps queue ${DANTE_QUEUE} out -- unchanged"
+        else
+          _w=""
+          for ((_q = 0; _q < rings; _q++)); do if [ "$_q" = "$DANTE_QUEUE" ]; then _w="$_w 0"; else _w="$_w 1"; fi; done
+          # shellcheck disable=SC2086  # the weights are one word per ring
+          if ! "$ETHTOOL" -X "$iface" weight $_w; then
+            dante_why="the driver refused the RSS table"; log "${_dv}: ${dante_why} -- no reserved queue"; _ok=""
+          elif [[ " $(rss_tbl)" == *" ${DANTE_QUEUE} "* ]]; then
+            dante_why="the RSS table still lists queue ${DANTE_QUEUE} after the write"; log "${_dv}: ${dante_why} -- no reserved queue"; _ok=""
+          else
+            log "${_dv}: RSS table set to weight${_w} (queue ${DANTE_QUEUE} out)"
+          fi
+        fi
+      fi
+      if [ -n "$_ok" ]; then
+        resv_irq="${_rv[$DANTE_QUEUE]}"; resv_cpu="${_pl[0]}"; dante_why=""
+        log "${_dv}: queue ${DANTE_QUEUE} (IRQ ${resv_irq}) reserved alone on cpu ${resv_cpu}, the other IRQs over the rest of ${place}"
+      fi
+    fi
+  fi
 else
   [ "$IRQ_CPUS" = none ] || log "${iface}: no msi_irqs (not a PCIe NIC) -- RSS left alone, its xhci IRQ goes to the placement CPUs"
+  [ "$DANTE_VLAN" = none ] || dante_why="${iface} is not a PCIe NIC (one xhci IRQ)"
   # (2) xhci host controller PCI function = walk the device symlink up to the usbN root.
   dev="$(readlink -f "${SYS_ROOT}/class/net/${iface}/device" 2>/dev/null || true)"
   [ -n "$dev" ] || die "no /sys device node for iface ${iface}"
@@ -460,6 +553,11 @@ irq_count() {
   printf '%s\n' "$tot"
 }
 
+# (3c) issue 1569: the Dante queue outcome for verify (a failed write is logged, never fatal)
+if [ -n "$resv_irq" ]; then _dst="reserved vlan=${DANTE_VLAN} queue=${DANTE_QUEUE} irq=${resv_irq} cpu=${resv_cpu}"
+else _dst="none ${dante_why}"; fi
+{ printf '%s\n' "$_dst" > "$DANTE_STATE_FILE"; } 2>/dev/null || log "cannot write ${DANTE_STATE_FILE} (verify item 16 reads it)"
+
 # (4) each IRQ's target CPU. Housekeeping CPUs: ONE placement CPU per IRQ (the IRQ-only CPUs, else the whole
 # set), by the measured rate (greedy: heaviest
 # first to the CPU with the least assigned rate, ties to the lower CPU; a total under IRQ_LOAD_MIN_PER_S =
@@ -469,6 +567,14 @@ irq_count() {
 declare -A tgt=() rate=()
 if [ "$IRQ_CPUS" != none ]; then
   read -ra cpus <<<"$place"
+  # issue 1569: the reserved Dante IRQ sits alone on its CPU; every other IRQ is placed over the rest
+  others="$irqs"
+  if [ -n "$resv_irq" ]; then
+    read -ra cpus <<<"$(for c in $place; do [ "$c" = "$resv_cpu" ] || printf '%s ' "$c"; done)"
+    others="$(for irq in $irqs; do [ "$irq" = "$resv_irq" ] || printf '%s ' "$irq"; done)"
+    others="${others% }"
+    tgt[$resv_irq]="$resv_cpu"
+  fi
   declare -A c0=() load=()
   for irq in $irqs; do c0[$irq]="$(irq_count "$irq")"; done
   # design 7228337095: a queue busy in NAPI polling raises few IRQs for many packets, so where the driver
@@ -517,7 +623,7 @@ if [ "$IRQ_CPUS" != none ]; then
     declare -A nirq=()
     for c in "${cpus[@]}"; do nirq[$c]=0; done
     pending=""
-    for irq in $irqs; do
+    for irq in $others; do
       curc="$(cpulist_canon "$({ tr -d '[:space:]' < "${IRQ_DIR}/${irq}/smp_affinity_list"; } 2>/dev/null || true)")"
       if [ -n "$curc" ] && [ -n "${nirq[$curc]+x}" ]; then
         tgt[$irq]="$curc"; nirq[$curc]=$((nirq[$curc] + 1))
@@ -540,7 +646,7 @@ if [ "$IRQ_CPUS" != none ]; then
         if [ -z "$best" ] || [ "${load[$c]}" -lt "${load[$best]}" ]; then best="$c"; fi
       done
       tgt[$irq]="$best"; load[$best]=$((load[$best] + r))
-    done < <(for irq in $irqs; do printf '%s %s\n' "${rate[$irq]}" "$irq"; done | sort -k1,1nr -k2,2n)
+    done < <(for irq in $others; do printf '%s %s\n' "${rate[$irq]}" "$irq"; done | sort -k1,1nr -k2,2n)
     summary=""
     for c in "${cpus[@]}"; do summary="${summary:+$summary, }cpu ${c} ${load[$c]}/s"; done
     log "rig NIC IRQ rates measured over ${IRQ_RATE_SAMPLE_S} s, assigned load: ${summary}"
@@ -550,21 +656,30 @@ if [ "$IRQ_CPUS" != none ]; then
       [[ $IRQ_SKEW_PCT =~ ^[0123456789]{1,3}$ ]] || die "IRQ_SKEW_PCT '${IRQ_SKEW_PCT}' is not a whole percent"
       declare -A curload=()
       for c in "${cpus[@]}"; do curload[$c]=0; done
-      off=""; curmax=0; tmax=0
-      for irq in $irqs; do
+      off=""; shared=""; resv_off=""; curmax=0; tmax=0
+      for irq in $others; do
         curc="$(cpulist_canon "$({ tr -d '[:space:]' < "${IRQ_DIR}/${irq}/smp_affinity_list"; } 2>/dev/null || true)")"
-        if [ -n "$curc" ] && [ -n "${curload[$curc]+x}" ]; then curload[$curc]=$((curload[$curc] + rate[$irq]))
+        if [ -n "$resv_cpu" ] && [ "$curc" = "$resv_cpu" ]; then shared="${shared:+$shared }${irq}"
+        elif [ -n "$curc" ] && [ -n "${curload[$curc]+x}" ]; then curload[$curc]=$((curload[$curc] + rate[$irq]))
         else off="${off:+$off }${irq}"; fi
       done
+      if [ -n "$resv_irq" ]; then
+        curc="$(cpulist_canon "$({ tr -d '[:space:]' < "${IRQ_DIR}/${resv_irq}/smp_affinity_list"; } 2>/dev/null || true)")"
+        [ "$curc" = "$resv_cpu" ] || resv_off="${curc:-unreadable}"
+      fi
       for c in "${cpus[@]}"; do
         [ "${curload[$c]}" -le "$curmax" ] || curmax="${curload[$c]}"
         [ "${load[$c]}" -le "$tmax" ] || tmax="${load[$c]}"
       done
-      if [ -z "$off" ] && [ $((curmax * 100)) -le $((tmax * (100 + IRQ_SKEW_PCT))) ]; then
+      if [ -z "$off$shared$resv_off" ] && [ $((curmax * 100)) -le $((tmax * (100 + IRQ_SKEW_PCT))) ]; then
         log "skew check: the current map's busiest cpu carries ${curmax}${unit}, the target's ${tmax}${unit}: within ${IRQ_SKEW_PCT} % -- kept, nothing moved"
         exit 0
       fi
-      if [ -n "$off" ]; then
+      if [ -n "$resv_off" ]; then
+        log "skew check: the Dante queue's IRQ ${resv_irq} is on cpu ${resv_off}, not alone on cpu ${resv_cpu} -- re-placing"
+      elif [ -n "$shared" ]; then
+        log "skew check: IRQ(s) ${shared} share the reserved Dante cpu ${resv_cpu} -- re-placing"
+      elif [ -n "$off" ]; then
         log "skew check: IRQ(s) ${off} not on one housekeeping cpu -- re-placing"
       else
         log "skew check: the current map's busiest cpu carries ${curmax}${unit}, the target's ${tmax}${unit}: over ${IRQ_SKEW_PCT} % -- re-placing"
