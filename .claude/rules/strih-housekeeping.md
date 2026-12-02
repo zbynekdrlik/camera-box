@@ -246,6 +246,13 @@ graphics loop at 05:26:53.500. That loop took 112 ms wall, 100.82 ms of it in th
   - Its `ExecStartPost=-/bin/bash -c 'exec -a "/usr/bin/rustdesk --cm-hold" /bin/sleep infinity & disown'`
     keeps such a line in the unit's own cgroup, so the hold starts and stops with the unit.
   - The leading `-` means a failed hold never fails the RustDesk start.
+  - **GOTCHA, the same drop-in resets `PIDFile=`.** The .deb unit sets `PIDFile=/run/rustdesk.pid` on a
+    `Type=simple` service, and RustDesk never writes that file. With any `ExecStartPost`, systemd then
+    waits in start-post for the file until the start timeout and kills the unit.
+    - Live: the first deploy, 2.12.2026 06:42:50-06:44:20, logged "start-post operation timed out" and
+      remote access was down ~2 min. It was restored by removing the drop-in.
+    - Reproduced on a user unit of the same shape: `failed` with the ExecStartPost alone, `active` with
+      `PIDFile=` reset.
 - **It changes nothing else in RustDesk.** RustDesk kills processes by pattern only for `--cm-no-ui` and
   `--server`, and finds its own processes by their real exe. A display change still restarts the server.
   The one cost: a closed session no longer triggers the 60 s cleanup restart either.
@@ -254,8 +261,9 @@ graphics loop at 05:26:53.500. That loop took 112 ms wall, 100.82 ms of it in th
   file, but only when it is ours (header-checked).
 - **verify `(hk-rustdesk-hold)`** (`strih_housekeeping_rustdesk_hold_row`) checks:
   - the file is present and as rendered;
-  - the RUNNING service's real exe (`/proc/<MainPID>/exe`) plus ` --cm` appears in some process's
-    `cmdline`, read with one `grep -alF`;
+  - the RUNNING service's real exe (`/proc/<MainPID>/exe`) plus ` --cm` starts some process's argv[0]
+    (bash `read -d ''`, no fork per pid). A whole-cmdline grep counts ITSELF: the string is in its own
+    arguments. The first deploy's check read its own grep as the hold;
   - rustdesk.service down reads as a NOTE.
 - **Tests:** `tests/python/test_strih_rustdesk_hold_1569.py`.
 - **This is a mitigation, not the fix.** Any X client can stall the program the same way; the fix is

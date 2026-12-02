@@ -476,15 +476,18 @@ strih_housekeeping_rustdesk_hold_path() {
 strih_housekeeping_rustdesk_hold_text() {
   printf '%s\n' "$STRIH_HOUSEKEEPING_HEADER"
   printf '%s\n' "# issue 1569: hold RustDesk's hourly --server restart (it stalls X and the strih OBS program)"
-  # the single quotes are systemd's, around the bash -c text; '-': a failed hold never fails the unit start
-  printf '[Service]\nExecStartPost=-/bin/bash -c '\''exec -a "%s" /bin/sleep infinity & disown'\''\n' \
+  # PIDFile= reset: the .deb unit names /run/rustdesk.pid on a Type=simple service and RustDesk never writes
+  # it; with an ExecStartPost systemd waits in start-post for that file until the start timeout and kills
+  # the unit (strih-snv 2.12.2026 06:42-06:44). The single quotes are systemd's, around the bash -c text;
+  # '-': a failed hold never fails the unit start.
+  printf '[Service]\nPIDFile=\nExecStartPost=-/bin/bash -c '\''exec -a "%s" /bin/sleep infinity & disown'\''\n' \
     "$STRIH_HOUSEKEEPING_RUSTDESK_HOLD"
 }
 
 # strih_housekeeping_rustdesk_hold_row -> the (hk-rustdesk-hold) row: the drop-in as rendered, and a running
 # process line holding "<the running service's exe> --cm" (what RustDesk's get_cm() looks for).
 strih_housekeeping_rustdesk_hold_row() {
-  local dest pid exe hit proc="${STRIH_HOUSEKEEPING_PROC:-/proc}"
+  local dest pid exe c a0 hit="" line="" proc="${STRIH_HOUSEKEEPING_PROC:-/proc}"
   dest="$(strih_housekeeping_rustdesk_hold_path)"
   if ! [ -f "$dest" ]; then
     bad "(hk-rustdesk-hold) ${dest} missing -- re-run setup-strih.sh step 11b (RustDesk restarts its server every hour and stalls the OBS program, issue 1569)"
@@ -503,9 +506,15 @@ strih_housekeeping_rustdesk_hold_row() {
     bad "(hk-rustdesk-hold) the exe of rustdesk.service (pid ${pid}) is unreadable"
     return 0
   fi
-  hit="$(grep -alF -- "${exe} --cm" "$proc"/[0123456789]*/cmdline 2>/dev/null | head -n 1 || true)"
+  # argv[0] only (bash builtins, no fork per pid): a reader that greps every cmdline for the string carries
+  # it as an ARGUMENT and would count itself; `exec -a` puts it in argv[0], where RustDesk's ps line starts.
+  for c in "$proc"/[0123456789]*/cmdline; do
+    a0=""
+    { IFS= read -r -d '' a0 < "$c"; } 2>/dev/null || true   # a pid that exited meanwhile reads empty
+    case "$a0" in "${exe} --cm"*) hit="${c%/cmdline}"; line="$a0"; break ;; esac
+  done
   if [ -n "$hit" ]; then
-    ok "(hk-rustdesk-hold) RustDesk's hourly server restart is held: pid $(basename "$(dirname "$hit")") shows '$(tr '\000' ' ' < "$hit" 2>/dev/null | sed 's/ *$//' || true)'"
+    ok "(hk-rustdesk-hold) RustDesk's hourly server restart is held: pid ${hit##*/} runs as '${line}'"
   else
     bad "(hk-rustdesk-hold) no process shows '${exe} --cm': RustDesk restarts its server every hour and stalls the OBS program (issue 1569) -- systemctl restart rustdesk.service"
   fi
