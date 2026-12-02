@@ -1184,6 +1184,17 @@ item 49 read as PASS.
   names the link (`strih: 'JXS cam5 src' 0 snimok`).
 - Do not grade the `jxs-state:` indicator line here: it is logged only on a CHANGE, so a bounded tail
   usually does not hold it.
+- **Only the links the box facts declare are graded (issue 1569, 2.12.2026).** The joint rig's EVENT
+  contract read FAILED on `JXS cam2 src` / `JXS cam5 src` 0 frames: the inputs of the cameras JOINT_OFF
+  leaves out, idle by design. rig-mode passes the facet through `event_jxs_declared_add JSON STRIH_IP
+  STREAM_IP` (dev1, this checkout's facts, no box contacted): each box a fact file of its role declares at
+  that address gains `declared` = its `JXS camN src` inputs (+ the strih's program output when it has a
+  target; the name read from `obs_jxs_inputs.OUTPUT_NAME`) or `JXS PGM src`. `jxs_live_ok` then grades
+  exactly those: an undeclared idle input passes, a declared link with no window line FAILS by name
+  (`bez okna (ziadny riadok v logu)`), a malformed list fails closed. No fact file at the address, or a
+  render error, leaves the facet as it was (the stricter grade-every-link rule). Replayed offline on the
+  live facet of 2.12.2026 15:1x: old rule FAIL on cam2/cam5, new rule PASS on the five cameras + output +
+  `JXS PGM src`.
 - Tests: `tests/python/test_event_assert_jxs_1387.py` (the decision, the gather with a fake
   sshpass, the remote command run against a 1.2 MB fake log).
 
