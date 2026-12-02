@@ -194,6 +194,20 @@ def test_verify_reads_the_exe_of_the_running_service_not_a_constant(tmp_path):
     assert "/usr/share/rustdesk/rustdesk --cm" in rows[0]
 
 
+def test_verify_run_as_the_operator_reads_the_root_service_exe_through_sudo(tmp_path):
+    # verify-strih also runs as the operator: /proc/<root pid>/exe is then unreadable (live on strih-snv
+    # 06:49, "the exe ... is unreadable" with the hold running). The row falls back to `sudo -n readlink`,
+    # the repo's read-else-sudo pattern; the stub stands in for root reading the link.
+    home, path, env = hk._grade_env(tmp_path)
+    (pathlib.Path(env["STRIH_HOUSEKEEPING_PROC"]) / "4000" / "exe").unlink()
+    stub = tmp_path / "rootbin"
+    stub.mkdir()
+    hk._exe(stub / "sudo", '#!/bin/sh\n[ "$1" = -n ] && [ "$2" = readlink ] && { echo /usr/bin/rustdesk; exit 0; }\nexit 1\n')
+    r = hk._run(GRADE, str(home), hk.ME, env=env, path_prefix="%s:%s" % (stub, path))
+    rows = _rows(r.stdout)
+    assert len(rows) == 1 and rows[0].startswith("PASS (hk-rustdesk-hold)"), rows
+
+
 def test_verify_fails_a_missing_or_drifted_hold_file(tmp_path):
     home, path, env = hk._grade_env(tmp_path)
     f = _hold_file(env["STRIH_HOUSEKEEPING_ROOT"])
