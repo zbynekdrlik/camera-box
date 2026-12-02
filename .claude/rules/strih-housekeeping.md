@@ -243,8 +243,12 @@ graphics loop at 05:26:53.500. That loop took 112 ms wall, 100.82 ms of it in th
 - **The hold.** `should_start_server` skips the restart while `ps aux` shows a line holding
   "`<its exe> --cm`". setup step 11b therefore writes a second drop-in,
   `rustdesk.service.d/51-camera-box-rustdesk-hold.conf` (`strih_housekeeping_rustdesk_hold_text`).
-  - Its `ExecStartPost=-/bin/bash -c 'exec -a "/usr/bin/rustdesk --cm-hold" /bin/sleep infinity & disown'`
+  - Its `ExecStartPost=-/bin/bash -c 'exec -a "/usr/share/rustdesk/rustdesk --cm-hold" /bin/sleep infinity & disown'`
     keeps such a line in the unit's own cgroup, so the hold starts and stops with the unit.
+  - **GOTCHA, name the RESOLVED binary.** `get_cm()` formats `current_exe` (`/proc/self/exe`).
+    `/usr/bin/rustdesk` is the .deb's symlink to `/usr/share/rustdesk/rustdesk`, so a hold named after
+    the symlink is never seen. The first deploy named the symlink, and verify (reading the real exe)
+    failed it. Reading `/proc/<root pid>/exe` needs root: a non-root `readlink` prints nothing.
   - The leading `-` means a failed hold never fails the RustDesk start.
   - **GOTCHA, the same drop-in resets `PIDFile=`.** The .deb unit sets `PIDFile=/run/rustdesk.pid` on a
     `Type=simple` service, and RustDesk never writes that file. With any `ExecStartPost`, systemd then

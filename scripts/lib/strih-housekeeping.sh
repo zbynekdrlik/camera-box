@@ -469,7 +469,9 @@ strih_housekeeping_dropin_text() {
 # kills by pattern only `--cm-no-ui` and `--server`, and finds its own processes by their real exe, so the
 # hold touches nothing else; a display change still restarts the server. verify (hk-rustdesk-hold) reads the
 # running service's real exe and the hold line.
-STRIH_HOUSEKEEPING_RUSTDESK_HOLD="/usr/bin/rustdesk --cm-hold"
+# The RESOLVED binary: get_cm() formats current_exe (/proc/self/exe), and /usr/bin/rustdesk is the .deb's
+# symlink to /usr/share/rustdesk/rustdesk (strih-snv 2.12.2026); a hold named after the symlink is never seen.
+STRIH_HOUSEKEEPING_RUSTDESK_HOLD="/usr/share/rustdesk/rustdesk --cm-hold"
 strih_housekeeping_rustdesk_hold_path() {
   printf '%s/etc/systemd/system/rustdesk.service.d/51-camera-box-rustdesk-hold.conf\n' "${STRIH_HOUSEKEEPING_ROOT:-}"
 }
