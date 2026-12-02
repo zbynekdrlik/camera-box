@@ -68,6 +68,32 @@ def test_the_hold_line_is_what_rustdesk_matches_and_nothing_it_kills():
     assert "& disown" in argv[2] and "sleep infinity" in argv[2]
 
 
+def test_the_hold_resets_the_pid_file_rustdesk_never_writes():
+    # rustdesk.service (the .deb's unit) sets PIDFile=/run/rustdesk.pid on a Type=simple service and RustDesk
+    # never writes it. With an ExecStartPost, systemd then waits in start-post for that file until
+    # TimeoutStartSec and kills the unit (live on strih-snv 2.12.2026 06:42:50-06:44:20: rustdesk.service
+    # "start-post operation timed out", remote access down). Reproduced on a user unit of the same shape:
+    # failed with the ExecStartPost alone, active with `PIDFile=` reset in the same drop-in.
+    r = hk._run("strih_housekeeping_rustdesk_hold_text")
+    lines = r.stdout.splitlines()
+    assert "PIDFile=" in lines, r.stdout
+    assert lines.index("[Service]") < lines.index("PIDFile=")
+
+
+def test_verify_counts_only_a_process_whose_argv0_is_the_hold(tmp_path):
+    # verify's own reader (a grep of every cmdline for the string) carries that string as an ARGUMENT, so a
+    # whole-cmdline match passes on the reader itself with no hold running (the first deploy read its own
+    # grep as the hold). Only argv[0] counts, which is what `exec -a` sets and what RustDesk's ps line starts with.
+    home, path, env = hk._grade_env(tmp_path)
+    proc = pathlib.Path(env["STRIH_HOUSEKEEPING_PROC"])
+    (proc / "4999" / "cmdline").write_bytes(b"/bin/sleep\0infinity\0")
+    (proc / "4998").mkdir()
+    (proc / "4998" / "cmdline").write_bytes(b"grep\0-alF\0--\0/usr/bin/rustdesk --cm\0/proc/1/cmdline\0")
+    r = hk._run(GRADE, str(home), hk.ME, env=env, path_prefix=path)
+    rows = _rows(r.stdout)
+    assert len(rows) == 1 and rows[0].startswith("FAIL (hk-rustdesk-hold)"), rows
+
+
 def test_the_hold_command_really_leaves_that_process_line(tmp_path):
     r = hk._run("strih_housekeeping_rustdesk_hold_text")
     argv = shlex.split(_exec_start_post(r.stdout)[1:])
