@@ -291,3 +291,14 @@ def test_ci_ships_ndi_recv_probe_with_the_probe_tools():
     up = up[:up.index("\n\n")]
     assert "target/release/ndi-recv-probe" in up, up
     assert "--bin ndi-recv-probe" in ci
+
+
+def test_the_local_build_path_builds_ndi_recv_probe():
+    # E2E 46789771750 attempt 2 (2.12.2026 04:02): the Full-path E2E workflow takes the local-build
+    # path of [1/8] (no USE_PREBUILT_PROBE_DIR), so the load step found no ndi-recv-probe in
+    # target/release and aborted the run. The default-feature build line must build it.
+    s = E2E.read_text()
+    block = s[s.index('echo "[1/8] build frame-probe + recording-verdict + camera-box'):]
+    block = block[:block.index("\nfi\n")]
+    builds = [l for l in block.splitlines() if l.strip().startswith("cargo build --release")]
+    assert any("--bin ndi-recv-probe" in l and "--features" not in l for l in builds), builds
