@@ -28,8 +28,8 @@ AMD Ryzen 7 250 (Zen 4, Hawk Point), 8 cores / 16 threads. The SMT pairs are (0,
 | CPUs | Role | Measured load |
 |---|---|---|
 | 0 | Task CPU: rustdesk, display watch, OBS launcher, rig-background.slice, intercom-hub + nvidia-powerd + systemd-logind + dbus (the issue-1569 pins: `50-camera-box-housekeeping.conf` CPUAffinity=0 only, no Nice, never restarted; setup step 11b moves a running unit in place, verify `(hk-pin)`), dstack's reads (SCHED_IDLE, nice 19, idle I/O) | ~67 % |
-| 1 | Dante RX alone: VLAN 70 -> queue 1 (IRQ 135), out of RSS (issue 1569, strih-housekeeping.md "The reserved Dante RX queue") | read after the next E2E |
-| 2-3 | IRQ-only: the other 8 vectors of the rig NIC enp7s0, placed by load | read after the next E2E |
+| 1 | Dante RX alone: VLAN 70 -> queue 1 (IRQ 135, ~19k pkt/s), out of RSS (issue 1569, strih-housekeeping.md "The reserved Dante RX queue") | read after the next E2E |
+| 2-3 | IRQ-only: the other 8 vectors of the rig NIC enp7s0, placed by load (02:17: ~80k + ~68k pkt/s) | read after the next E2E |
 | 4-15 | OBS, plus the program-audio sampler at nice 10 (by design) | ~65 % busy |
 
 The jxs-output program encoder threads run on the OBS mask 4-15 (`jxs_cores`, setup step 6 + verify `(jxs-cores)` since 1.12.2026; before: 2-14, on the IRQ CPUs 2-3).
@@ -53,6 +53,6 @@ The jxs-output program encoder threads run on the OBS mask 4-15 (`jxs_cores`, se
 | 1.12 16:21 | 1569 | jxs-output `jxs_cores` 2-14 -> 4-15 (off the IRQ-only CPUs 2-3) | dropped_busy 60 / 21 min -> 1 / 10 min, first_slice_ms 11.0 -> 4.3, encode_ms 42.2 -> 33.8; CPUs 2-3 softirq unchanged ~39 % |
 | 1.12 16:15 | 1569 | The four CPU-0 pins persisted (housekeeping lib, not a new placement) | The same placement survives a reboot / a unit restart; the hand hub drop-in `60-camera-box-cpu.conf` is replaced |
 | 2.12 (before 01:55) | 1569, dstack#526 | ntuple udp4 dst-port rules per camera | Refused: atlantic has no L3/L4 ntuple (EOPNOTSUPP). Nothing changed |
-| 2.12 01:55 | 1569, dstack#526 | VLAN 70 -> queue 1 (filter rule), RSS weight `1 0 1 1 1 1 1 1`, IRQ 135 alone on CPU 1, the rest over 2-3 | Applied live. Before: dsg flows 2-4 ms late at the kernel stamp while a camera queue shared the Dante CPU. After: dstack reads from 01:57:40. The 01:55:29 skew check moved it back (by load), so the timer was stopped until the code (this row's PR) reserves the queue |
+| 2.12 01:55 | 1569, dstack#526 | VLAN 70 -> queue 1 (filter rule), RSS weight `1 0 1 1 1 1 1 1`, IRQ 135 alone on CPU 1, the rest over 2-3 | Applied live. Before: dsg flows 2-4 ms late at the kernel stamp while a camera queue shared the Dante CPU. After (dstack, quiet minutes 01:43-01:55 vs 01:59-02:22, network_latency p99 / max in us): hub<-dsg 740-1080 / 1773-2553 -> 680-700 / 1132-1772, hub<-band 240-740 / 1923-3178 -> 200 / 882-1328, strih-obs<-dsg 760-1080 / 1754-2644 -> 680-700 / 1001-1769; 0 loss, no holes, no rx_late. Not yet read through a camera reconnect burst. The 01:55:29 skew check moved it back (by load), so the timer was stopped until the code reserved the queue (3dd2355230, installed 02:17, timer back on) |
 
 Capacity fact, not a placement: 7 JPEG XS cameras do not fit (CPU-bound, issue 1569 audit). The joint rig runs 6.
