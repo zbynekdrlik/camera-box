@@ -662,9 +662,9 @@ def _grade_env(tmp_path, irq_aff=("1", "1", "1"), combined=2, nice=10, cpus="0",
         (proc / pid / "stat").write_text("%s (a b) %s\n" % (pid, " ".join(fields)))
     # issue 1569: the (hk-rustdesk-hold) row reads the service's real exe and a process line holding
     # "<exe> --cm" (the hold the rustdesk.service drop-in starts; test_strih_rustdesk_hold_1569.py)
-    (proc / "4000" / "exe").symlink_to("/usr/bin/rustdesk")
+    (proc / "4000" / "exe").symlink_to("/usr/share/rustdesk/rustdesk")   # the real exe; /usr/bin/rustdesk links it
     (proc / "4999").mkdir()
-    (proc / "4999" / "cmdline").write_bytes(b"/usr/bin/rustdesk --cm-hold\0infinity\0")
+    (proc / "4999" / "cmdline").write_bytes(b"/usr/share/rustdesk/rustdesk --cm-hold\0infinity\0")
     (proc / "net").mkdir()
     (proc / "net" / "softnet_stat").write_text(SOFTNET_BEFORE)
     stats = sysr / "class" / "net" / "enp7s0" / "statistics"

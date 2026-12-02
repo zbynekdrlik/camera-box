@@ -8,7 +8,7 @@ the CAM4 window's copies=2 gaps=2. The same happened at 01:26:46 and at 06:26:53
 
 The same function skips the hourly restart while `ps aux` shows a line containing "<its exe> --cm" (an open
 connection manager). Setup step 11b's housekeeping keeps such a line: a second rustdesk.service drop-in starts
-a `sleep` named "/usr/bin/rustdesk --cm-hold" in the unit's own cgroup, so it lives and dies with the unit.
+a `sleep` named "/usr/share/rustdesk/rustdesk --cm-hold" in the unit's own cgroup, so it lives and dies with the unit.
 RustDesk kills processes by pattern only for `--cm-no-ui` and `--server`, and finds its own processes by
 their real exe, so the hold touches nothing else. Verify grades it as `(hk-rustdesk-hold)`.
 
@@ -24,7 +24,7 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import test_strih_housekeeping_1425 as hk  # noqa: E402
 
-HOLD = "/usr/bin/rustdesk --cm-hold"
+HOLD = "/usr/share/rustdesk/rustdesk --cm-hold"
 INSTALL = 'strih_box_load strih-snv; strih_housekeeping_install "$1" "$2"'
 GRADE = 'strih_box_load strih-snv; strih_housekeeping_grade_report "$1" "$2"'
 
@@ -61,8 +61,9 @@ def test_the_hold_line_is_what_rustdesk_matches_and_nothing_it_kills():
     m = re.search(r'exec -a "([^"]+)" ', argv[2])
     assert m, argv
     name = m.group(1)
-    # get_cm(): a `ps aux` line containing format!("{} --cm", current_exe) -- the service runs /usr/bin/rustdesk
-    assert "/usr/bin/rustdesk --cm" in name
+    # get_cm(): a `ps aux` line containing format!("{} --cm", current_exe). current_exe is /proc/self/exe, the
+    # RESOLVED binary: /usr/bin/rustdesk is the .deb's symlink to /usr/share/rustdesk/rustdesk (live strih-snv)
+    assert "/usr/share/rustdesk/rustdesk --cm" in name
     # stop_subprocess() / stop_rustdesk_servers() kill `rustdesk +--cm-no-ui` and `rustdesk +--server`
     assert not re.search(r"rustdesk +--cm-no-ui", name) and not re.search(r"rustdesk +--server", name)
     assert "& disown" in argv[2] and "sleep infinity" in argv[2]
@@ -88,7 +89,7 @@ def test_verify_counts_only_a_process_whose_argv0_is_the_hold(tmp_path):
     proc = pathlib.Path(env["STRIH_HOUSEKEEPING_PROC"])
     (proc / "4999" / "cmdline").write_bytes(b"/bin/sleep\0infinity\0")
     (proc / "4998").mkdir()
-    (proc / "4998" / "cmdline").write_bytes(b"grep\0-alF\0--\0/usr/bin/rustdesk --cm\0/proc/1/cmdline\0")
+    (proc / "4998" / "cmdline").write_bytes(b"grep\0-alF\0--\0/usr/share/rustdesk/rustdesk --cm\0/proc/1/cmdline\0")
     r = hk._run(GRADE, str(home), hk.ME, env=env, path_prefix=path)
     rows = _rows(r.stdout)
     assert len(rows) == 1 and rows[0].startswith("FAIL (hk-rustdesk-hold)"), rows
@@ -114,7 +115,7 @@ def test_the_hold_command_really_leaves_that_process_line(tmp_path):
     try:
         assert found, "no process shows " + HOLD
         line = " ".join(pathlib.Path("/proc", found[0], "cmdline").read_bytes().decode().split("\0")).strip()
-        assert "/usr/bin/rustdesk --cm" in line, line
+        assert "/usr/share/rustdesk/rustdesk --cm" in line, line
     finally:
         for pid in found:
             subprocess.run(["kill", pid], check=False)
@@ -180,18 +181,18 @@ def test_verify_fails_when_no_process_holds_the_restart(tmp_path):
     r = hk._run(GRADE, str(home), hk.ME, env=env, path_prefix=path)
     rows = _rows(r.stdout)
     assert len(rows) == 1 and rows[0].startswith("FAIL (hk-rustdesk-hold)"), rows
-    assert "/usr/bin/rustdesk --cm" in rows[0] and "every hour" in rows[0]
+    assert "/usr/share/rustdesk/rustdesk --cm" in rows[0] and "every hour" in rows[0]
 
 
 def test_verify_reads_the_exe_of_the_running_service_not_a_constant(tmp_path):
     home, path, env = hk._grade_env(tmp_path)
     exe = pathlib.Path(env["STRIH_HOUSEKEEPING_PROC"]) / "4000" / "exe"
     exe.unlink()
-    exe.symlink_to("/usr/share/rustdesk/rustdesk")   # a different binary: the hold no longer matches get_cm()
+    exe.symlink_to("/opt/rustdesk/rustdesk")   # a different binary: the hold no longer matches get_cm()
     r = hk._run(GRADE, str(home), hk.ME, env=env, path_prefix=path)
     rows = _rows(r.stdout)
     assert len(rows) == 1 and rows[0].startswith("FAIL (hk-rustdesk-hold)"), rows
-    assert "/usr/share/rustdesk/rustdesk --cm" in rows[0]
+    assert "/opt/rustdesk/rustdesk --cm" in rows[0]
 
 
 def test_verify_run_as_the_operator_reads_the_root_service_exe_through_sudo(tmp_path):
@@ -202,7 +203,7 @@ def test_verify_run_as_the_operator_reads_the_root_service_exe_through_sudo(tmp_
     (pathlib.Path(env["STRIH_HOUSEKEEPING_PROC"]) / "4000" / "exe").unlink()
     stub = tmp_path / "rootbin"
     stub.mkdir()
-    hk._exe(stub / "sudo", '#!/bin/sh\n[ "$1" = -n ] && [ "$2" = readlink ] && { echo /usr/bin/rustdesk; exit 0; }\nexit 1\n')
+    hk._exe(stub / "sudo", '#!/bin/sh\n[ "$1" = -n ] && [ "$2" = readlink ] && { echo /usr/share/rustdesk/rustdesk; exit 0; }\nexit 1\n')
     r = hk._run(GRADE, str(home), hk.ME, env=env, path_prefix="%s:%s" % (stub, path))
     rows = _rows(r.stdout)
     assert len(rows) == 1 and rows[0].startswith("PASS (hk-rustdesk-hold)"), rows
