@@ -501,7 +501,8 @@ strih_housekeeping_rustdesk_hold_row() {
   case "$pid" in
     ''|0|*[!0123456789]*) note "(hk-rustdesk-hold) rustdesk.service is not running -- the hold is graded once it runs"; return 0 ;;
   esac
-  exe="$(readlink "${proc}/${pid}/exe" 2>/dev/null || true)"
+  # a root service's exe link needs root; verify also runs as the operator (read, else a non-interactive sudo)
+  exe="$(readlink "${proc}/${pid}/exe" 2>/dev/null || sudo -n readlink "${proc}/${pid}/exe" 2>/dev/null || true)"
   if [ -z "$exe" ]; then
     bad "(hk-rustdesk-hold) the exe of rustdesk.service (pid ${pid}) is unreadable"
     return 0
