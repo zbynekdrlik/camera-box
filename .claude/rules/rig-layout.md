@@ -22,9 +22,15 @@ strih-snv and strih-pp as one reversible change. It changes only the repository,
 - `joint` = the cameras are on strih-snv and strih-pp has none. Every joint camera reaches strih-snv over
   JPEG XS (owner 1.12.2026, "AKE NDI KAMERY!!!": no joint camera over NDI, and one camera = one input): the
   moved cameras keep their ports (1:7001 4:7004 6:7006) and their camboxes send to strih-snv 10.77.9.202.
-- `JOINT_OFF` in `scripts/rig_layout.py` (`("2", "5")` since 1.12.2026 ~17:20, owner: "Na zajtra musia byt funkcne
-  kamery 13467" -- the joint rig is cam1 cam3 cam4 cam6 cam7; before that `("7",)`, "odober jednu kameru!": strih-snv
-  cannot decode seven JPEG XS cameras) = the cameras `joint` leaves out of EVERY list of both boxes. cam2's PAINTER
+- `JOINT_OFF` in `scripts/rig_layout.py` = the cameras `joint` leaves out of EVERY list of both boxes. Its
+  values so far:
+  - `("2",)` since 2.12.2026. Owner: the 5.12 Christmas concert runs 134567, and the rig is packed after the 2.12
+    event, so the six cameras are proven before that.
+  - `("2", "5")` before that. Owner 1.12.2026 ~17:20: "Na zajtra musia byt funkcne kamery 13467".
+  - `("7",)` before that, "odober jednu kameru!": strih-snv cannot decode seven JPEG XS cameras.
+- **To change `JOINT_OFF` on a joint tree**, go through `separate`. `set` refuses a tree that matches neither
+  layout, which is what a joint tree becomes once the tuple changes. So: with the OLD tuple run
+  `set separate`, then edit the tuple, then run `set joint`. cam2's PAINTER
   role (the direct test feed into the splitter, keyed off `PAINTER_IP`) does not need strih, so the E2E source
   becomes the first active strih-routable camera (cam1). Such a camera is
   on no strih: `cambox_jxs_target` gives `none` (no drop-in), the log-sink / venue / grandmaster lookups refuse
@@ -78,9 +84,10 @@ A layout that passes `check` says nothing about whether the rig works.
 
 `CAMERA_ACTIVE_SET` defaults to strih-snv's `STRIH_CAMERAS` (as cam names), READ from the fact file:
 `_camera_set_home_cameras` in `scripts/camera-set.sh`, `scripts/camera_active_default.py` for the five standalone
-python scripts. So `separate` measures cam2 cam3 cam5 and `joint` strih-snv's cameras (cam1 cam3 cam4 cam6
-cam7 while `JOINT_OFF` is 2 5). The source is cam5 (the test camera's USB-C) while it is measured, else the
-first strih-routable camera (cam1 in today's `joint`), and a test derives it the same way; the E2E, the ci.yml deploy,
+python scripts. So `separate` measures cam2 cam3 cam5 and `joint` strih-snv's cameras (cam1 cam3 cam4 cam5
+cam6 cam7 while `JOINT_OFF` is 2). The source is cam5 (the test camera's USB-C) while it is measured, so the
+6-camera `joint` sources cam5, else the first strih-routable camera (cam1 while cam5 was off), and a test
+derives it the same way; the E2E, the ci.yml deploy,
 `deploy-fleet.sh` and `verify-fleet.sh` cover exactly the home rig's cameras. In `joint` no other venue lists a camera, so the away-venue deploy and the version
 gate's `--other-venues` rows have nothing to do.
 
