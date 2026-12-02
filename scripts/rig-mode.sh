@@ -1742,6 +1742,7 @@ event_mode_assert() {
   jxs_json="$(event_jxs_windows_json "${STRIH_LX_USER:-newlevel}" "${STRIH_LX_PW:-newlevel}" strih "$STRIH_IP" \
     "$STREAM_USER" "$STREAM_PW" stream "$STREAM_IP" 2>/dev/null)" || jxs_json=""
   [ -n "$jxs_json" ] || jxs_json="null"
+  jxs_json="$(event_jxs_declared_add "$jxs_json" "$STRIH_IP" "$STREAM_IP")"
   echo "    [jpeg-xs] $jxs_json"
 
   # --- assemble the facts JSON + decide -------------------------------------------------------
