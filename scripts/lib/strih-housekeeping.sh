@@ -465,10 +465,12 @@ strih_housekeeping_dropin_text() {
 # at 05:26:53 one loop took 112 ms (88 ms off CPU in the display stage) and the program lagged 2 frames; the
 # same at 01:26:46, and 50 ms at 06:26:53. should_start_server skips the restart while `ps aux` shows a line
 # holding "<its exe> --cm" (an open connection manager). This second rustdesk.service drop-in keeps such a
-# line: a sleep named "<exe> --cm-hold" in the unit's own cgroup, so it lives and dies with the unit. RustDesk
-# kills by pattern only `--cm-no-ui` and `--server`, and finds its own processes by their real exe, so the
+# line: a sleep named "<exe> --cm-hold" in the unit's own cgroup, so it lives and dies with the unit (the
+# unit's own ExecStop `pkill -f "rustdesk --"` ends it on a stop, as intended). RustDesk's code kills by
+# pattern only `--cm-no-ui`, `--server` and `--tray`, and finds its own processes by their real exe, so the
 # hold touches nothing else; a display change still restarts the server. verify (hk-rustdesk-hold) reads the
-# running service's real exe and the hold line.
+# running service's real exe and the hold line. The hold reads RustDesk 1.4.9's code: a pin bump
+# (strih_rustdesk_version) must re-read get_cm() + should_start_server (a test pins the two together).
 # The RESOLVED binary: get_cm() formats current_exe (/proc/self/exe), and /usr/bin/rustdesk is the .deb's
 # symlink to /usr/share/rustdesk/rustdesk (strih-snv 2.12.2026); a hold named after the symlink is never seen.
 STRIH_HOUSEKEEPING_RUSTDESK_HOLD="/usr/share/rustdesk/rustdesk --cm-hold"
@@ -506,7 +508,7 @@ strih_housekeeping_rustdesk_hold_row() {
   # a root service's exe link needs root; verify also runs as the operator (read, else a non-interactive sudo)
   exe="$(readlink "${proc}/${pid}/exe" 2>/dev/null || sudo -n readlink "${proc}/${pid}/exe" 2>/dev/null || true)"
   if [ -z "$exe" ]; then
-    bad "(hk-rustdesk-hold) the exe of rustdesk.service (pid ${pid}) is unreadable"
+    bad "(hk-rustdesk-hold) cannot read the exe of rustdesk.service (pid ${pid}): a root process's link needs root -- run verify as root or with a non-interactive sudo; the hold is not graded"
     return 0
   fi
   # argv[0] only (bash builtins, no fork per pid): a reader that greps every cmdline for the string carries
@@ -646,7 +648,7 @@ strih_housekeeping_install() {
 # checked; the conf file is a bare list, always ours by its name), units are reloaded only when a drop-in
 # went. The live netdev_budget_usecs is left as it runs (the kernel default comes back at the next boot).
 strih_housekeeping_remove() {
-  local user="$1" home="$2" f h entry scope unit
+  local user="$1" home="$2" f h hgone entry scope unit
   f="$(strih_housekeeping_conf_path)"
   [ ! -e "$f" ] || { rm -f "$f" && echo "  housekeeping: removed ${f} (STRIH_HOUSEKEEPING_CPUS=none)"; } || return 1
   for f in "$(strih_housekeeping_sysctl_path)" "$(strih_housekeeping_udev_path)" "$(strih_housekeeping_hook_path)"; do
@@ -658,14 +660,24 @@ strih_housekeeping_remove() {
   for entry in "${STRIH_HOUSEKEEPING_UNITS[@]}"; do
     scope="${entry%%:*}"; unit="${entry#*:}"
     f="$(strih_housekeeping_dropin_path "$scope" "$unit" "$home")"
+    hgone=0
     if [ "$unit" = rustdesk.service ]; then   # issue 1569: the hold goes with the CPU drop-in's reload
       h="$(strih_housekeeping_rustdesk_hold_path)"
       if [ -e "$h" ] && ! strih_housekeeping_ours "$h"; then echo "  WARNING: ${h} is not ours (no camera-box header) -- left alone" >&2
-      elif [ -e "$h" ]; then rm -f "$h" && echo "  housekeeping: removed ${h}" || return 1; fi
+      elif [ -e "$h" ]; then
+        rm -f "$h" || return 1
+        hgone=1
+        echo "  housekeeping: removed ${h} (the running hold lasts until rustdesk.service next restarts)"
+      fi
     fi
-    [ -e "$f" ] || continue
-    if [ -L "${f%/*}" ] || [ -L "$f" ]; then echo "  WARNING: ${f} (or its directory) is a symlink -- left alone" >&2; continue; fi
-    if ! strih_housekeeping_ours "$f"; then echo "  WARNING: ${f} is not ours (no camera-box header) -- left alone" >&2; continue; fi
+    # a CPU drop-in that is absent / a symlink / foreign is left alone, but a removed hold still needs its reload
+    if ! [ -e "$f" ] || [ -L "${f%/*}" ] || [ -L "$f" ] || ! strih_housekeeping_ours "$f"; then
+      if [ -e "$f" ] && { [ -L "${f%/*}" ] || [ -L "$f" ]; }; then echo "  WARNING: ${f} (or its directory) is a symlink -- left alone" >&2
+      elif [ -e "$f" ]; then echo "  WARNING: ${f} is not ours (no camera-box header) -- left alone" >&2; fi
+      [ "$hgone" = 0 ] || _strih_housekeeping_systemctl "$scope" "$user" daemon-reload \
+        || echo "  WARN: ${unit}: daemon-reload failed after removing the hold -- run it by hand"
+      continue
+    fi
     rm -f "$f" || return 1
     echo "  housekeeping: removed ${f}"
     _strih_housekeeping_systemctl "$scope" "$user" daemon-reload \

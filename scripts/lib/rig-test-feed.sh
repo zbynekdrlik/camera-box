@@ -32,6 +32,28 @@ RIG_TEST_FEED_PAINTER_DROPIN="${RIG_TEST_FEED_PAINTER_DROPIN:-/etc/systemd/syste
 RIG_TEST_FEED_INTERCOM_DROPIN="${RIG_TEST_FEED_INTERCOM_DROPIN:-/etc/systemd/system/camera-box.service.d/zz-rig-direct-intercom-off.conf}"
 RIG_TEST_FEED_PAINTER_DROPIN_LEGACY="${RIG_TEST_FEED_PAINTER_DROPIN_LEGACY:-/run/systemd/system/cam2-painter.service.d/zz-rig-direct-marker.conf}"
 RIG_TEST_FEED_INTERCOM_DROPIN_LEGACY="${RIG_TEST_FEED_INTERCOM_DROPIN_LEGACY:-/run/systemd/system/camera-box.service.d/zz-rig-direct-intercom-off.conf}"
+# issue 1569 (owner 2.12.2026: strih-pp, which fed the program to an HDMI output, stays off): in EVENT the free
+# painter box cam2 is the PROGRAM MONITOR. Its camera-box shows the strih program NDI output on its HDMI; it sends
+# nothing to strih (cam2 is on no strih list). TEST removes this drop-in before its camera-box restart, so the
+# painter owns the HDMI again; EVENT writes it in the same verified rw window that removes the direct-feed drop-ins.
+RIG_EVENT_PROGRAM_DISPLAY_DROPIN="${RIG_EVENT_PROGRAM_DISPLAY_DROPIN:-/etc/systemd/system/camera-box.service.d/zz-event-program-display.conf}"
+RIG_EVENT_PROGRAM_SOURCE="${RIG_EVENT_PROGRAM_SOURCE:-STRIH-SNV (2ME PGM)}"
+RIG_EVENT_CAMERA_BOX_BIN="${RIG_EVENT_CAMERA_BOX_BIN:-/usr/local/bin/camera-box}"
+
+# rig_event_program_display_text -> the EVENT drop-in: the provisioned cam2-no-display.conf opt-out is unset
+# (camera-box reads ANY value of CAMERA_BOX_NO_DISPLAY as "off") and camera-box runs with the program source as
+# an explicit --display, which it takes by exact name (src/ndi_display.rs follows_strih_lan: only the default
+# cameraman preview follows strih.lan's interkom). rc 2 for a source with a quote, `$`, `%` or `\` (systemd
+# expands `$`/`%` and the line quotes the source).
+rig_event_program_display_text() {
+  local src="$RIG_EVENT_PROGRAM_SOURCE"
+  case "$src" in
+    "" | *'"'* | *'$'* | *'%'* | *'\'*) echo "rig-test-feed: RIG_EVENT_PROGRAM_SOURCE='${src}' must be a plain NDI name (issue 1569)" >&2; return 2 ;;
+  esac
+  printf '%s\n' "[Service]" \
+    "# camera-box issue 1569: EVENT shows the strih program on cam2's HDMI (TEST removes this file)" \
+    "UnsetEnvironment=CAMERA_BOX_NO_DISPLAY" "ExecStart=" "ExecStart=${RIG_EVENT_CAMERA_BOX_BIN} --display \"${src}\""
+}
 
 # rig_test_feed_dropin_paths -> every direct-feed drop-in path, one per line (the /etc pair, then the legacy /run
 # pair): the EVENT contract's item 8 lists them as cam2 test artifacts, so a drop-in a failed EVENT removal left
@@ -118,12 +140,15 @@ rig_test_feed_intercom_dropin_cmds() {
   f="$(rig_test_feed)" || return 2
   q="$(printf '%q' "$RIG_TEST_FEED_INTERCOM_DROPIN_LEGACY")"
   printf 'rm -f %s;\n' "$q"
+  # issue 1569: the EVENT program-monitor drop-in goes in the same window (the painter owns the HDMI in TEST)
   if [ "$f" = direct ]; then
     _rig_test_feed_persist_cmds "write the intercom-off drop-in" \
-      "$RIG_TEST_FEED_INTERCOM_DROPIN" $'[Service]\nEnvironment=CAMERA_BOX_INTERCOM=off\n'
+      "$RIG_TEST_FEED_INTERCOM_DROPIN" $'[Service]\nEnvironment=CAMERA_BOX_INTERCOM=off\n' \
+      "$RIG_EVENT_PROGRAM_DISPLAY_DROPIN" ""
     printf 'echo "[issue 1482] direct feed: cam2 camera-box runs no intercom (the jack belongs to the QPSK marker)";\n'
   else
-    _rig_test_feed_persist_cmds "remove the intercom-off drop-in" "$RIG_TEST_FEED_INTERCOM_DROPIN" ""
+    _rig_test_feed_persist_cmds "remove the intercom-off drop-in" "$RIG_TEST_FEED_INTERCOM_DROPIN" "" \
+      "$RIG_EVENT_PROGRAM_DISPLAY_DROPIN" ""
   fi
 }
 
@@ -187,12 +212,17 @@ EOF
 # copies), then daemon-reload (the restart brings cam2's configured intercom back). A failed window exits 1, which
 # rig-mode.sh records (#868) and folds into the EVENT exit.
 rig_test_feed_painter_dropin_clear_cmds() {
-  local l i
+  local l i p
+  p="$(rig_event_program_display_text)" || return 2
   l="$(printf '%q' "$RIG_TEST_FEED_PAINTER_DROPIN_LEGACY")"
   i="$(printf '%q' "$RIG_TEST_FEED_INTERCOM_DROPIN_LEGACY")"
   printf 'rm -f %s %s; rmdir "$(dirname %s)" 2>/dev/null || true;\n' "$l" "$i" "$l"
-  _rig_test_feed_persist_cmds "remove the direct-feed drop-ins" \
-    "$RIG_TEST_FEED_PAINTER_DROPIN" "" "$RIG_TEST_FEED_INTERCOM_DROPIN" ""
+  # issue 1569: in the same window, cam2 becomes the program monitor (its camera-box restart follows)
+  _rig_test_feed_persist_cmds "remove the direct-feed drop-ins and write the program-monitor drop-in" \
+    "$RIG_TEST_FEED_PAINTER_DROPIN" "" "$RIG_TEST_FEED_INTERCOM_DROPIN" "" \
+    "$RIG_EVENT_PROGRAM_DISPLAY_DROPIN" "$p"$'\n'
+  printf 'echo "[issue 1569] cam2 is the program monitor: its HDMI shows %s after the camera-box restart";\n' \
+    "$RIG_EVENT_PROGRAM_SOURCE"
   printf 'systemctl daemon-reload || true;\n'
 }
 

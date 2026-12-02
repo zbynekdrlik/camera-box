@@ -47,8 +47,8 @@ DEFAULT_SET = {"separate": "cam2 cam3 cam5", "joint": " ".join(JOINT_CAMS)}
 
 def test_the_joint_layout_leaves_cam2_and_cam5_out():
     assert rig_layout.JOINT_OFF == ("2", "5"), (
-        'owner 1.12.2026 ~17:20, "Na zajtra musia byt funkcne kamery 13467": cam2 and cam5 off, '
-        "cam1 cam3 cam4 cam6 cam7 on strih-snv")
+        'owner 1.12.2026 ~17:20, "Na zajtra musia byt funkcne kamery 13467": cam2 and cam5 off, cam1 cam3 cam4 '
+        "cam6 cam7 on strih-snv; the 2.12.2026 6-camera measurement (E2E 46836302239) failed under the event load")
     assert JOINT_CAMS == ["cam1", "cam3", "cam4", "cam6", "cam7"]
 
 

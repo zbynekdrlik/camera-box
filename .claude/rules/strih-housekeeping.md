@@ -257,9 +257,18 @@ graphics loop at 05:26:53.500. That loop took 112 ms wall, 100.82 ms of it in th
       remote access was down ~2 min. It was restored by removing the drop-in.
     - Reproduced on a user unit of the same shape: `failed` with the ExecStartPost alone, `active` with
       `PIDFile=` reset.
-- **It changes nothing else in RustDesk.** RustDesk kills processes by pattern only for `--cm-no-ui` and
-  `--server`, and finds its own processes by their real exe. A display change still restarts the server.
-  The one cost: a closed session no longer triggers the 60 s cleanup restart either.
+- **It changes nothing else in RustDesk.** RustDesk's code kills processes by pattern only for `--cm-no-ui`,
+  `--server` and `--tray`, and finds its own processes by their real exe. A display change still restarts
+  the server.
+  - The unit's own `ExecStop` (`pkill -f "rustdesk --"`) ends the hold on a stop, as intended.
+  - The one cost: a closed session no longer triggers the 60 s cleanup restart either.
+- **The hold is tied to the pin.** It reads 1.4.9's `get_cm()` and `should_start_server`.
+  `test_the_hold_is_pinned_together_with_the_rustdesk_release_it_reads` fails on a `strih_rustdesk_version`
+  bump: re-read both at the new tag, then move the pin there.
+- **No `$` or `%` in the ExecStartPost line.** systemd expands both before bash runs the line, while the
+  tests' `shlex` parse does not. A test refuses either character.
+- **Removing the hold** (a `none` box) reloads even when the CPU drop-in is absent or foreign. The running
+  hold then lasts until rustdesk.service next restarts.
 - **Setup:** the hold rides the CPU drop-in's reload and restart. One `restart rustdesk.service` is what
   RustDesk did every hour anyway; it drops a connected remote session once. A `none` box removes the
   file, but only when it is ours (header-checked).

@@ -68,7 +68,9 @@ def _run_remote(tmp_path, text, aplay=APLAY):
 def _env(tmp_path, feed="direct"):
     return {"RIG_TEST_FEED": feed,
             "RIG_TEST_FEED_PAINTER_DROPIN": str(tmp_path / "run/cam2-painter.service.d/zz-rig-direct-marker.conf"),
-            "RIG_TEST_FEED_INTERCOM_DROPIN": str(tmp_path / "run/camera-box.service.d/zz-rig-direct-intercom-off.conf")}
+            "RIG_TEST_FEED_INTERCOM_DROPIN": str(tmp_path / "run/camera-box.service.d/zz-rig-direct-intercom-off.conf"),
+            # issue 1569: the EVENT program-monitor drop-in (never the real /etc in a test)
+            "RIG_EVENT_PROGRAM_DISPLAY_DROPIN": str(tmp_path / "run/camera-box.service.d/zz-event-program-display.conf")}
 
 
 def test_test_mode_writes_both_drop_ins_and_event_removes_them(tmp_path):

@@ -69,6 +69,37 @@ def test_the_hold_line_is_what_rustdesk_matches_and_nothing_it_kills():
     assert "& disown" in argv[2] and "sleep infinity" in argv[2]
 
 
+def test_the_hold_is_pinned_together_with_the_rustdesk_release_it_reads():
+    # The hold relies on RustDesk 1.4.9's get_cm() + should_start_server (src/platform/linux.rs). A pin bump
+    # must re-read both and then move this pin; until then the verify row would still print "held".
+    r = hk._run("strih_rustdesk_version")
+    assert r.returncode == 0 and r.stdout.strip() == "1.4.9", (
+        "RustDesk pin moved: re-read get_cm() and should_start_server at the new tag before keeping the hold")
+
+
+def test_the_hold_line_carries_no_systemd_specifier_or_variable():
+    # systemd expands `$VAR` and `%x` in an ExecStartPost before bash sees it; shlex in these tests does not,
+    # so a later `$!` or `%h` would pass here and break live. Keep the rendered line free of both.
+    r = hk._run("strih_housekeeping_rustdesk_hold_text")
+    cmd = _exec_start_post(r.stdout)
+    assert "$" not in cmd and "%" not in cmd, cmd
+
+
+def test_removing_the_hold_without_its_cpu_dropin_still_reloads(tmp_path):
+    root, home, bin_dir, env = hk._install_env(tmp_path)
+    assert hk._run(INSTALL, hk.ME, str(home), env=env, path_prefix=bin_dir).returncode == 0
+    (_hold_file(root).parent / "50-camera-box-housekeeping.conf").unlink()
+    env.update(hk._box_with(tmp_path, "none"))
+    (tmp_path / "systemctl.log").write_text("")
+    r = hk._run(INSTALL, hk.ME, str(home), env=env, path_prefix=bin_dir)
+    assert r.returncode == 0, r.stderr
+    assert not _hold_file(root).exists()
+    assert "until rustdesk.service next restarts" in r.stdout
+    calls = (tmp_path / "systemctl.log").read_text().splitlines()
+    # one reload for rustdesk (the hold), one for the display watch, one for the four pins
+    assert calls.count("daemon-reload") >= 2 and calls.index("daemon-reload") < calls.index("--user daemon-reload"), calls
+
+
 def test_the_hold_resets_the_pid_file_rustdesk_never_writes():
     # rustdesk.service (the .deb's unit) sets PIDFile=/run/rustdesk.pid on a Type=simple service and RustDesk
     # never writes it. With an ExecStartPost, systemd then waits in start-post for that file until

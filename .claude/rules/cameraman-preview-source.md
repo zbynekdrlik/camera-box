@@ -20,6 +20,9 @@ is RESOLVED on every (re)connect by the pure `vstack:av/ndi/src/preview_source.r
    name. A `strih.lan` that does not resolve, or an IP no strih interkom output is published from,
    leaves rules 1-4 unchanged. Journal: `NDI display: strih.lan resolves to <ip> ...` once per
    change, then `preview source resolved to '<name>', the strih behind strih.lan (<ip>) (#1431)`.
+   **Only the default preview follows strih.lan** (issue 1569, `follows_strih_lan` in
+   `src/ndi_display.rs`). An explicit other `--display` source skips rule 0 and is taken by its exact name.
+   Example: cam2's EVENT program monitor, `STRIH-SNV (2ME PGM)`. Rule 0 would replace it with the interkom.
 1. The **preferred** name (`DEFAULT_PREVIEW_SOURCE` = `STRIH-SNV (interkom)`, or an explicit
    `--display` / `[display]` source) wins **the moment it is announced**, matched by exact name.
 2. Otherwise the **ONE** discovered `STRIH-<box> (interkom)` output is used. The match is exact

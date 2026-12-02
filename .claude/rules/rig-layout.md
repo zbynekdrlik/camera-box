@@ -22,9 +22,20 @@ strih-snv and strih-pp as one reversible change. It changes only the repository,
 - `joint` = the cameras are on strih-snv and strih-pp has none. Every joint camera reaches strih-snv over
   JPEG XS (owner 1.12.2026, "AKE NDI KAMERY!!!": no joint camera over NDI, and one camera = one input): the
   moved cameras keep their ports (1:7001 4:7004 6:7006) and their camboxes send to strih-snv 10.77.9.202.
-- `JOINT_OFF` in `scripts/rig_layout.py` (`("2", "5")` since 1.12.2026 ~17:20, owner: "Na zajtra musia byt funkcne
-  kamery 13467" -- the joint rig is cam1 cam3 cam4 cam6 cam7; before that `("7",)`, "odober jednu kameru!": strih-snv
-  cannot decode seven JPEG XS cameras) = the cameras `joint` leaves out of EVERY list of both boxes. cam2's PAINTER
+- `JOINT_OFF` in `scripts/rig_layout.py` = the cameras `joint` leaves out of EVERY list of both boxes. Its
+  values so far:
+  - `("2", "5")` now. Owner 1.12.2026 ~17:20: "Na zajtra musia byt funkcne kamery 13467".
+  - `("2",)`, six cameras for the 5.12 concert's 134567, was MEASURED on 2.12.2026 and failed under the event
+    load. E2E 46836302239 read, on strih-snv:
+    - program avg_frame_ms 28.4 (18.8 with five) and 209 lagged frames in 6 min;
+    - ~2400 genlock FIFO underruns per JPEG XS input, and copies/gaps ~230 per 30 s window;
+    - jxs-output encode 67 ms (34 with five), multiview 7 fps;
+    - an 18.7 ms program-audio gap (the Dante pump starved).
+    Six cameras need strih-snv's load cut first (issue 1569).
+  - `("7",)` before both, "odober jednu kameru!": strih-snv cannot decode seven JPEG XS cameras.
+- **To change `JOINT_OFF` on a joint tree**, go through `separate`. `set` refuses a tree that matches neither
+  layout, which is what a joint tree becomes once the tuple changes. So: with the OLD tuple run
+  `set separate`, then edit the tuple, then run `set joint`. cam2's PAINTER
   role (the direct test feed into the splitter, keyed off `PAINTER_IP`) does not need strih, so the E2E source
   becomes the first active strih-routable camera (cam1). Such a camera is
   on no strih: `cambox_jxs_target` gives `none` (no drop-in), the log-sink / venue / grandmaster lookups refuse
