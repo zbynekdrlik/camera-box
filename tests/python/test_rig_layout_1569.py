@@ -45,11 +45,11 @@ TARGETS = {
 DEFAULT_SET = {"separate": "cam2 cam3 cam5", "joint": " ".join(JOINT_CAMS)}
 
 
-def test_the_joint_layout_leaves_only_cam2_out():
-    assert rig_layout.JOINT_OFF == ("2",), (
-        "owner 2.12.2026: the 5.12 Christmas concert runs 134567, proven before the 2.12 event packs the rig "
-        "(the 2.12 rig was 13467, JOINT_OFF 2 5): cam2 off, cam1 cam3 cam4 cam5 cam6 cam7 on strih-snv")
-    assert JOINT_CAMS == ["cam1", "cam3", "cam4", "cam5", "cam6", "cam7"]
+def test_the_joint_layout_leaves_cam2_and_cam5_out():
+    assert rig_layout.JOINT_OFF == ("2", "5"), (
+        'owner 1.12.2026 ~17:20, "Na zajtra musia byt funkcne kamery 13467": cam2 and cam5 off, cam1 cam3 cam4 '
+        "cam6 cam7 on strih-snv; the 2.12.2026 6-camera measurement (E2E 46836302239) failed under the event load")
+    assert JOINT_CAMS == ["cam1", "cam3", "cam4", "cam6", "cam7"]
 
 
 def _env(boxes=None, **over):
@@ -103,13 +103,13 @@ def test_the_layouts_declare_the_approved_values(layout):
             "strih-pp": ("1 4 6 7", "10.76.9", PP_RELAYS, "1:7001 4:7004 6:7006 7:7007", "36", "0"),
         },
         "joint": {
-            # Owner 1.12.2026: every joint camera on JPEG XS ("AKE NDI KAMERY!!!"). Owner 2.12.2026: the
-            # 5.12 concert runs cameras 134567, so only cam2 is off; cam5 has no shading relay (as in separate).
+            # Owner 1.12.2026: every joint camera on JPEG XS ("AKE NDI KAMERY!!!"), and the joint rig is
+            # cameras 1 3 4 6 7 ("Na zajtra musia byt funkcne kamery 13467"): cam2 and cam5 off.
             "strih-snv": (
-                "1 3 4 5 6 7", "direct",
+                "1 3 4 6 7", "direct",
                 "1=sbc-relay@register:cam1-shading 3=sbc-relay@register:cam3-shading "
                 "4=sbc-relay@register:cam4-shading 6=cambox-relay@10.77.9.66:8771 7=cambox-relay@10.77.9.67:8771",
-                "1:7001 3:7003 4:7004 5:7000 6:7006 7:7007", "36", "4"),
+                "1:7001 3:7003 4:7004 6:7006 7:7007", "36", "4"),
             "strih-pp": ("none",) * 6,
         },
     }[name]

@@ -73,11 +73,13 @@ def _merged(*values: str) -> str:
 # Owner 1.12.2026 ("odober jednu kameru!"): strih-snv cannot decode 7 JPEG XS cameras (issue 1569 audit),
 # so the joint layout leaves these cameras out of every list: no strih lists them, their cambox gets no
 # JPEG XS target and the E2E does not measure them. Empty it to bring a camera back with its port.
-# Owner 1.12.2026 ~17:20: "Na zajtra musia byt funkcne kamery 13467" -- the joint rig of 2.12 was cam1 cam3
-# cam4 cam6 cam7. Owner 2.12.2026: the Christmas concert of Saturday 5.12 has one camera more, 134567, and the
-# equipment is packed after the 2.12 event, so the 6-camera rig is proven before that. cam2 (the painter box,
-# its painter role keyed off PAINTER_IP stays) is the one camera left out.
-JOINT_OFF = ("2",)
+# Owner 1.12.2026 ~17:20: "Na zajtra musia byt funkcne kamery 13467": the joint rig is cam1 cam3 cam4 cam6
+# cam7; cam2 (the painter box, its painter role keyed off PAINTER_IP stays) and cam5 are left out.
+# 2.12.2026 the 6-camera rig (JOINT_OFF ("2",), for the 5.12 concert's 134567) was MEASURED and failed under
+# the event load: E2E 46836302239, strih program avg_frame_ms 28.4 (18.8 with 5), 209 lagged frames in 6 min,
+# ~2400 FIFO underruns per JPEG XS input, copies/gaps ~230 per 30 s window, an 18.7 ms program-audio gap.
+# So the rig stays at five until strih-snv's load is cut (issue 1569).
+JOINT_OFF = ("2", "5")
 
 
 def _without(value: str, off: tuple) -> str:
