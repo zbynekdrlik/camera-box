@@ -26,7 +26,7 @@ LEAKY = ("STRIH_LX_IP", "STRIH_LX_HOST", "STRIH_NIC_IFACE", "STRIH_BOXES_DIR", "
          "STRIH_DANTE_AVAHI_CONF", "OBS_BOX_ONLINE_CPUS")
 GRADE_FNS = 'ok() { printf "OK|%s\\n" "$*"; }\nbad() { printf "BAD|%s\\n" "$*"; }\nnote() { printf "NOTE|%s\\n" "$*"; }\n'
 SITE = "# test site file (fake names)\nRX1=Program L|foh-tx|MASTER-L\nRX2=Program R|foh-tx|MASTER-R\n"
-DEVICES = "strih-obs=4440:8800:4455"
+DEVICES = "strih-pp-obs=4440:8800:4455"
 
 
 def _bash(body, *args, env=None):
@@ -168,8 +168,8 @@ def test_install_writes_the_toml_on_the_rig_nic(tmp_path):
               user, tmp_path / "home", env=env)
     assert r.returncode == 0, r.stdout + r.stderr
     t = tomllib.loads(dest.read_text())
-    assert t["iface"] == "enp5s0f1" and t["name"] == "strih-obs", t
-    assert "strih-obs on enp5s0f1" in r.stdout
+    assert t["iface"] == "enp5s0f1" and t["name"] == "strih-pp-obs", t
+    assert "strih-pp-obs on enp5s0f1" in r.stdout
 
 
 # --- no leg filter on the shared NIC ------------------------------------------------------------------

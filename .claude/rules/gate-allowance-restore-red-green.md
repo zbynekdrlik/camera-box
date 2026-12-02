@@ -132,6 +132,15 @@ design — a strict-zero bar on the RAW counter double-reds what the presented l
   band-consumed `zero_loss=true` auto-drops out of the blocker list, while `_stream_drop_total`
   keeps counting the raw `v4l2_dropped` honestly. Verified against the sweep.
 
+- **The count the band sees is the RECORDING WINDOW's (issue 1482, `scripts/capture_drop_window.py`):**
+  it rewrites the sidecar from the persisted burn log's `capture device dropped N frame(s) ... (total
+  dropped N)` lines, and keeps the whole-run count (fail-safe) when the log's last total disagrees with
+  the sidecar. On the direct feed every painter start and stop drops 4-8 frames on EVERY cambox, outside
+  the recording, so a whole-run count fails the band on every run. Since issue 1487 those lines come from
+  `av_capture::capture`, a target the binary's filter must name (`src/log_filter.rs`, issue 1569: it did
+  not, the scope read "last total 0" and E2E 46715972235 failed 8 > 2). Any vstack crate the binary
+  links and logs through goes into that filter (`tests/log_filter_vstack_1569.rs`).
+
 This one is the RAW capture-leg counter path in `recording-verdict.rs`; distinct from seam 1
 (per-segment copies/gaps in `window_gate.rs`) and seam 2 (per-node `real_drops` delivery counter in
 `recording-verdict.rs`). All three share the ticket + the single re-tighten trail (issue 1169 stays

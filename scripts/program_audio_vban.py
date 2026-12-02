@@ -94,8 +94,8 @@ DANTE_SEED = {"__kind__": DANTE_SOURCE_KIND}
 
 
 def parse_program_audio_dante(text):
-    """issue 1485: True when the manifest declares `program_audio_dante` (the strih box whose program is
-    the Dante device strih-obs), else False. A block that is present but not an object raises ValueError:
+    """issue 1485: True when the manifest declares `program_audio_dante` (a box whose program is its
+    own Dante device), else False. A block that is present but not an object raises ValueError:
     the caller must leave the input alone rather than turn it into another kind."""
     try:
         d = json.loads(text)
@@ -158,7 +158,7 @@ def mbc_vban_transport_problem(kind, settings, muted, want_stream, want_port):
 
 def mbc_dante_transport_problem(kind, muted):
     """Pure (issue 1495): rig-mode TEST's #901 item-2 decision for a Linux stream box whose program-audio
-    input (`mbc` on stream-snv) is the obs release's dante_input source (the box's Dante device stream-obs,
+    input (`mbc` on stream-snv) is the obs release's dante_input source (the box's own Dante device,
     which subscribes mbc-snv's stream mix). A short problem string, or None when the input is that source,
     unmuted. Mute is named FIRST and alone, like the other two checks. The source has no settings: which
     transmitter it hears is the device's dante-input.toml (verify-strih item 9 grades it)."""

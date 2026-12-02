@@ -157,6 +157,8 @@ remote_log_camera_venue() {
 # that lists CAMERA (the lookup + checks remote_log_sink_ip documents above). The third field is the UDP
 # port that file's STRIH_JXS_CAMERAS gives the camera, or `none` (issue 1387: the cambox JPEG XS target of
 # scripts/lib/cambox-jxs-target.sh is the same venue strih -- ONE camera -> venue-strih lookup).
+# rc 3 = no strih file lists the camera (a camera the joint layout leaves out, issue 1569); rc 1 = every
+# other refusal (a bad name, two files, a file that does not parse, a bad STRIH_IP).
 _remote_log_strih_row() {
   (
     set +f
@@ -196,7 +198,7 @@ _remote_log_strih_row() {
       jxs="$(strih_box_jxs_port_of "$fjxs" "$n")"
     done
     case "$hits" in
-      "") echo "remote-logging: no strih fact file in ${dir} lists ${cam} in STRIH_CAMERAS -- no log sink (issue 1394)" >&2; exit 1 ;;
+      "") echo "remote-logging: no strih fact file in ${dir} lists ${cam} in STRIH_CAMERAS -- no log sink (issue 1394)" >&2; exit 3 ;;
       *" "*) echo "remote-logging: ${cam} is listed by two strih fact files (${hits}) -- a camera is in one venue (issue 1394)" >&2; exit 1 ;;
     esac
     remote_log_ipv4_ok "$sink" \

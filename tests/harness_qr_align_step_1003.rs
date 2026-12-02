@@ -11,6 +11,17 @@ use std::fs;
 use std::path::Path;
 use std::process::Command;
 
+#[path = "support/rig_layout.rs"]
+mod rig_layout;
+
+/// issue 1569: the default measured set is strih-snv's cameras (camera-set.sh reads its fact file), and the
+/// defaults this file pins are the `separate` layout's, so every child bash reads that fact directory.
+fn bash() -> Command {
+    let mut c = Command::new("bash");
+    c.env("STRIH_BOXES_DIR", rig_layout::separate_boxes());
+    c
+}
+
 fn read(p: &str) -> String {
     let path = format!("{}/{}", env!("CARGO_MANIFEST_DIR"), p);
     fs::read_to_string(&path).unwrap_or_else(|e| panic!("read {path}: {e}"))
@@ -22,7 +33,7 @@ fn read(p: &str) -> String {
 /// the resolved value, not the source text.
 fn resolved_align_set(active_override: Option<&str>) -> String {
     let script = format!("{}/scripts/camera-set.sh", env!("CARGO_MANIFEST_DIR"));
-    let mut cmd = Command::new("bash");
+    let mut cmd = bash();
     cmd.arg("-c")
         .arg("set -uo pipefail\n. \"$SCRIPT\"\nprintf '%s' \"$CAMERA_ALIGN_SET\"")
         .env("SCRIPT", &script);

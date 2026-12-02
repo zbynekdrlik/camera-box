@@ -57,7 +57,7 @@ Rules live in `.claude/rules/` and auto-load on their `paths:`. One short line p
 - Stream-box headphone monitor → stream-headphone-monitor.md
 - The A/V-sync dock on the Linux OBS boxes → av-sync-dock-linux.md
 - The stream operator's headphones through a … → stream-operator-audio.md
-- Housekeeping off the OBS CPUs on a strih box → strih-housekeeping.md
+- strih CPU placement → strih-housekeeping.md + strih-cpu-map.md (the ONE map)
 - PipeWire OUT of the strih role → strih-pipewire-purge.md
 - The operator desktop = box fact … → obs-box-xfce.md
 - The kiosk panel of the Linux OBS boxes → obs-box-panel.md
@@ -74,6 +74,7 @@ Rules live in `.claude/rules/` and auto-load on their `paths:`. One short line p
 - ANY new dev1 `--user` systemd unit's … → dev1-systemd-user-unit-hardening.md
 - CI/workflow concurrency-cancel risk … → ci-testing-gotchas.md
 - `CAMERA_ACTIVE_SET` fleet-enumeration … → camera-active-set.md
+- Rig layout switch → rig-layout.md
 - `OBS_FLEET` → obs-fleet-list.md
 - Editing `targets.md` → targets-md-editing.md
 - imag-nb SSH-remote tool preflight → imag-ssh-remote-tool-preflight.md

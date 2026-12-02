@@ -8,13 +8,17 @@
 # and WHICH stream program input the full-path E2E, rig-mode TEST and the A/V soak measure, resolved
 # ONCE from the box FACTS (scripts/strih-boxes/<box>.env, the ONE loader strih-box-facts.sh):
 #
-#   * the strih box's STRIH_JXS_CAMERAS covers every one of its STRIH_CAMERAS and the stream box
-#     declares a STRIH_JXS_PROGRAM_PORT -> the JPEG XS path: the cameras arrive as `JXS camN src`,
-#     the program as `JXS PGM src` (strih_jxs_input_name, the one naming rule);
+#   * the strih box declares STRIH_JXS_CAMERAS and the stream box a STRIH_JXS_PROGRAM_PORT -> the JPEG XS
+#     path: the program arrives as `JXS PGM src` (strih_jxs_input_name, the one naming rule), each JPEG XS
+#     camera as `JXS camN src`, and each of the strih's OTHER cameras on its NDI input `NDI camN` (every
+#     camera is measured on the ONE input it reaches the strih on, never both; in the issue-1569 joint
+#     layout every camera is on JPEG XS, owner 1.12.2026);
 #   * neither box declares any JPEG XS -> the NDI path, byte-identical to before (`NDI camN`,
 #     `NDI 2ME PGM`, the callers' own defaults);
-#   * anything in between (some cameras on NDI, a strih on JPEG XS with a stream that receives no
-#     JPEG XS program, ...) is a MIXED venue: refused, naming the cameras / the box.
+#   * a strih without cameras (STRIH_CAMERAS none, strih-pp in the joint rig layout) is refused, whatever
+#     the stream box declares: never read as an NDI rig (issue 1569);
+#   * a strih on JPEG XS with a stream that receives no JPEG XS program, or the reverse, is a MIXED
+#     venue: refused, naming the box.
 #
 # A host no obs-fleet row names, or a box with no fact file (a Windows box), declares no JPEG XS.
 #
@@ -51,9 +55,10 @@ _program_inputs_box_of() {
 }
 
 # _program_inputs_facts STRIH STREAM -> the two boxes' JPEG XS facts as KEY=VALUE lines on stdout:
-# path= (jxs|ndi), cams= (the strih's JPEG XS cameras as cam names), pin= (the stream program pin),
+# path= (jxs|ndi), cams= (the strih's JPEG XS cameras as cam names), ndi= (its cameras on NDI on the JPEG XS
+# path, issue 1569), pin= (the stream program pin),
 # strih_box= / stream_box= (the fact-file boxes, empty for none). Runs in a SUBSHELL so the caller
-# never gets a loaded box. rc 2 = a mixed venue (the reason on stderr), rc 3 = a fact file that does
+# never gets a loaded box. rc 2 = a mixed venue or a strih without cameras (the reason on stderr), rc 3 = a fact file that does
 # not load (the loader's own line says why).
 _program_inputs_facts() {
   local strih="${1-}" stream="${2-}" dir
@@ -69,6 +74,11 @@ _program_inputs_facts() {
       strih_box_load "$sbox" >/dev/null || exit 3
       jc="$(strih_box_fact STRIH_JXS_CAMERAS)" || exit 3
       sc="$(strih_box_fact STRIH_CAMERAS)" || exit 3
+      srole="$(strih_box_fact STRIH_ROLE)" || exit 3
+      if [ "${srole}:${sc}" = strih:none ]; then
+        echo "program-inputs: the strih '${sbox}' (${strih}) has no camera (STRIH_CAMERAS none) -- there is nothing to measure on it, over JPEG XS or NDI (issue 1569)" >&2
+        exit 2
+      fi
       if [ "$jc" != none ]; then
         for e in $jc; do jcams="${jcams:+${jcams} }cam${e%%:*}"; done
         if [ "$sc" != none ]; then
@@ -86,11 +96,8 @@ _program_inputs_facts() {
     path=""
     if [ -z "$jcams" ] && [ "$pport" = none ]; then
       path=ndi
-    elif [ -n "$jcams" ] && [ -z "$ndicams" ] && [ "$pport" != none ]; then
+    elif [ -n "$jcams" ] && [ "$pport" != none ]; then
       path=jxs
-    elif [ -n "$ndicams" ]; then
-      echo "program-inputs: the strih '${sbox}' (${strih}) is a MIXED venue: ${jcams} over JPEG XS but ${ndicams} over NDI (scripts/strih-boxes/${sbox}.env STRIH_JXS_CAMERAS vs STRIH_CAMERAS) -- the E2E measures one path, never both (issue 1387)" >&2
-      exit 2
     elif [ -n "$jcams" ]; then
       echo "program-inputs: the strih '${sbox}' (${strih}) takes ${jcams} over JPEG XS, but the stream '${pbox:-<no fact file>}' (${stream}) declares no JPEG XS program (STRIH_JXS_PROGRAM_PORT none) -- a MIXED venue, the E2E measures one path (issue 1387)" >&2
       exit 2
@@ -98,7 +105,7 @@ _program_inputs_facts() {
       echo "program-inputs: the stream '${pbox}' (${stream}) receives the program over JPEG XS (STRIH_JXS_PROGRAM_PORT ${pport}), but the strih '${sbox:-<no fact file>}' (${strih}) declares no JPEG XS camera -- a MIXED venue, the E2E measures one path (issue 1387)" >&2
       exit 2
     fi
-    printf 'path=%s\ncams=%s\npin=%s\nstrih_box=%s\nstream_box=%s\n' "$path" "$jcams" "$ppin" "$sbox" "$pbox"
+    printf 'path=%s\ncams=%s\nndi=%s\npin=%s\nstrih_box=%s\nstream_box=%s\n' "$path" "$jcams" "$ndicams" "$ppin" "$sbox" "$pbox"
   )
 }
 
@@ -108,7 +115,7 @@ _program_inputs_facts() {
 # E2E_PROGRAM_PATH override the facts contradict; nothing is set then.
 program_inputs_resolve() {
   local strih="${1-}" stream="${2-}" src="${3-${CAMERA_NAME:-}}" out rc=0 line
-  local path="" cams="" pin="" sbox="" pbox=""
+  local path="" cams="" ndi="" pin="" sbox="" pbox=""
   out="$(_program_inputs_facts "$strih" "$stream")" || rc=$?
   if [ "$rc" != 0 ]; then
     echo "program-inputs: REFUSED (rc ${rc}) -- cannot tell which inputs to measure on strih ${strih} / stream ${stream} (the line above says why) (issue 1387)" >&2
@@ -118,6 +125,7 @@ program_inputs_resolve() {
     case "$line" in
       path=*) path="${line#path=}" ;;
       cams=*) cams="${line#cams=}" ;;
+      ndi=*) ndi="${line#ndi=}" ;;
       pin=*) pin="${line#pin=}" ;;
       strih_box=*) sbox="${line#strih_box=}" ;;
       stream_box=*) pbox="${line#stream_box=}" ;;
@@ -141,7 +149,7 @@ program_inputs_resolve() {
       STREAM_PROG_SOURCE="$(_program_inputs_jxs_name PGM)" || return 1
     fi
   fi
-  echo "[program-inputs] issue 1387: the ${path} path (strih '${sbox:-<no facts>}': JPEG XS cameras '${CAMERA_STRIH_JXS_SET:-}'; stream '${pbox:-<no facts>}') -- measured inputs: strih '${STRIH_PROG_SOURCE:-<caller default>}', stream '${STREAM_PROG_SOURCE:-<caller default>}'" >&2
+  echo "[program-inputs] issue 1387: the ${path} path (strih '${sbox:-<no facts>}': JPEG XS cameras '${CAMERA_STRIH_JXS_SET:-}'${ndi:+, NDI cameras '${ndi}'}; stream '${pbox:-<no facts>}') -- measured inputs: strih '${STRIH_PROG_SOURCE:-<caller default>}', stream '${STREAM_PROG_SOURCE:-<caller default>}'" >&2
   return 0
 }
 

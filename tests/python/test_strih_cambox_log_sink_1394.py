@@ -53,7 +53,7 @@ def test_the_rsyslog_instance_writes_one_file_per_camera_of_the_box(box):
     conf = _bash("strih_cambox_log_sink_rsyslog_conf", box=box).stdout
     assert 'module(load="imudp")' in conf and 'input(type="imudp" port="514" ruleset="cambox_netconsole")' in conf
     pairs = re.findall(r'if \$fromhost-ip == "([\d.]+)" then \{\n\s+action\(type="omfile" file="/var/log/cambox/(cam\d)-kernel\.log"', conf)
-    want = [(f"10.77.9.6{n}", f"cam{n}") for n in _fact(box, "STRIH_CAMERAS").split()]
+    want = [(f"10.77.9.6{n}", f"cam{n}") for n in _fact(box, "STRIH_CAMERAS").split() if n != "none"]
     assert pairs == want, conf
     assert conf.count("stop") == len(want)
     assert conf.rstrip().endswith('action(type="omfile" file="/var/log/cambox/other-senders.log" template="camboxKernelLine")\n}')

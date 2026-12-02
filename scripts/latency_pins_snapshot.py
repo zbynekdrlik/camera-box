@@ -47,6 +47,7 @@ if _HERE not in sys.path:
     sys.path.insert(0, _HERE)
 
 from obs_phase2 import _conn, _rpc  # noqa: E402
+import camera_active_default  # noqa: E402  issue 1569: the default measured set, from the home strih facts
 from phase_sync_calibrate import compute_phase_sync_offsets  # noqa: E402
 
 GENLOCK_SRC_LATENCY_KEY = "genlock_latency_ms_src"
@@ -54,15 +55,15 @@ GENLOCK_SRC_LATENCY_KEY = "genlock_latency_ms_src"
 
 def active_camera_numbers() -> tuple:
     """#893 -- the camera numbers to sweep, derived from CAMERA_ACTIVE_SET (env var, default
-    "cam2 cam3 cam5" -- issue 1413 (2026-10-12): the SNV rig shrank to cam2/cam3/cam5, cam1/cam4/cam6/cam7
+    the home strih's cameras (camera_active_default.py, issue 1569; under `separate` "cam2 cam3 cam5") -- issue 1413 (2026-10-12): the SNV rig shrank to cam2/cam3/cam5, cam1/cam4/cam6/cam7
     moved to Poprad; the history before it: issue 1198 (2026-08-27): cam1 + cam2 RESTORED, both
     healthy on a live journal check, owner refused the physical card swap; issue 1216
     (2026-08-28): cam5/cam6/cam7 also restored, bigger splitter fitted; issue 1217 (same day):
     cam5 OUT again -- a DEAD_PORT leg on the new splitter (flat static frame, siblings cam6/cam7
     read colour); issue 1216 completion (2026-08-30, owner directive "kamery od 1-7 bezia" after
     a physical cable reseat): cam4 (#947) and cam5 (DEAD_PORT) BOTH rejoin -- the full
-    seven-camera fleet -- same read convention set-ndi-mapping.py's DEFAULT_ACTIVE_SET already
-    uses), NEVER a literal N=1..7 range (.claude/rules/camera-active-set.md).
+    seven-camera fleet -- same read convention set-ndi-mapping.py's active_map already
+    uses, camera_active_default.py since issue 1569), NEVER a literal N=1..7 range (.claude/rules/camera-active-set.md).
 
     This used to be a hardcoded `CAMERAS = (1, 2, 3, 4, 5, 6, 7)` tuple -- the exact bug shape
     that let this script sweep+report RETIRED cameras' pins (cam5/6/7) as if they meant
@@ -71,7 +72,7 @@ def active_camera_numbers() -> tuple:
     upward). Read FRESH on every call (never cached at import time) so a caller/test can
     override the env var per-invocation.
     """
-    raw = os.environ.get("CAMERA_ACTIVE_SET", "cam2 cam3 cam5")
+    raw = camera_active_default.active_set_from_env()
     out = []
     for tok in raw.replace(",", " ").split():
         tok = tok.strip()

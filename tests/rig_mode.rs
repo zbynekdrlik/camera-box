@@ -925,11 +925,22 @@ fn source_role_derives_off_camera_source_box_1135() {
         "cam1 cam2 cam3",
         "printf 'BOX=%s\\nIP=%s\\nSTRIH=%s\\n' \"$RIG_SOURCE_BOX\" \"$RIG_SOURCE_IP\" \"$STRIH_PROG_SOURCE\"",
     );
+    // issue 1569 (owner 1.12.2026): cam1's strih input follows the committed facts -- `JXS cam1 src` when
+    // strih-snv takes it over JPEG XS (the joint layout), `NDI cam1` otherwise.
+    let snv = fs::read_to_string(manifest_dir().join("scripts/strih-boxes/strih-snv.env"))
+        .expect("read strih-snv.env");
+    let jxs = snv
+        .lines()
+        .find_map(|l| l.strip_prefix("STRIH_JXS_CAMERAS="))
+        .expect("strih-snv.env declares STRIH_JXS_CAMERAS");
+    let want = if jxs.split_whitespace().any(|e| e.starts_with("1:")) {
+        "STRIH=JXS cam1 src"
+    } else {
+        "STRIH=NDI cam1"
+    };
     assert!(
-        cam1first.contains("BOX=cam1")
-            && cam1first.contains("IP=10.77.9.61")
-            && cam1first.contains("STRIH=NDI cam1"),
-        "#1135: a cam1-first set must resolve source=cam1 / 10.77.9.61 / 'NDI cam1'. got=\n{cam1first}"
+        cam1first.contains("BOX=cam1") && cam1first.contains("IP=10.77.9.61") && cam1first.contains(want),
+        "#1135: a cam1-first set must resolve source=cam1 / 10.77.9.61 / {want:?}. got=\n{cam1first}"
     );
     // cam1 retired: source moves to cam3 (the next strih-routable member), and every derived value
     // follows — this is the whole point of the ticket.

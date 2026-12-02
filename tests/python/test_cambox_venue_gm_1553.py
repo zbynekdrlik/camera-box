@@ -32,14 +32,21 @@ def _bash(body, **env):
 
 
 def test_a_pp_camera_gets_the_pp_grandmaster():
-    for cam in ("cam1", "cam4", "cam6", "cam7"):
+    from rig_layout_tree_1569 import committed_off
+    for cam in committed_off():  # issue 1569: on no strih, so no grandmaster: refused, never a guess
+        r = _bash(f"dantesync_fleet_camera_gm_host {cam}")
+        assert r.returncode != 0 and r.stdout == "", cam
+    for cam in [c for c in ("cam1", "cam4", "cam6", "cam7") if c not in committed_off()]:
         r = _bash(f"dantesync_fleet_camera_gm_host {cam}")
         assert r.returncode == 0, r.stderr
         assert r.stdout.strip() == _fact("strih-pp", "STRIH_DANTE_GM") == "video-clock.lan"  # ROZHODNUTÉ 7163831021
 
 
 def test_an_snv_camera_gets_the_snv_grandmaster():
-    for cam in ("cam2", "cam3", "cam5"):
+    from rig_layout_tree_1569 import committed_off
+    snv = [c for c in ("cam2", "cam3", "cam5") if c not in committed_off()]  # issue 1569: the rest has none
+    assert snv, "an SNV camera is on a strih in either layout"
+    for cam in snv:
         r = _bash(f"dantesync_fleet_camera_gm_host {cam}")
         assert r.returncode == 0, r.stderr
         assert r.stdout.strip() == _fact("strih-snv", "STRIH_DANTE_GM") == "video-clock.lan"

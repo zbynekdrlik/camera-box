@@ -11,6 +11,17 @@
 use std::fs;
 use std::process::Command;
 
+#[path = "support/rig_layout.rs"]
+mod rig_layout;
+
+/// issue 1569: the default measured set is strih-snv's cameras (camera-set.sh reads its fact file), and the
+/// defaults this file pins are the `separate` layout's, so every child bash reads that fact directory.
+fn bash() -> Command {
+    let mut c = Command::new("bash");
+    c.env("STRIH_BOXES_DIR", rig_layout::separate_boxes());
+    c
+}
+
 fn read(p: &str) -> String {
     let path = format!("{}/{}", env!("CARGO_MANIFEST_DIR"), p);
     fs::read_to_string(&path).unwrap_or_else(|e| panic!("read {path}: {e}"))
@@ -24,7 +35,7 @@ fn urlencode_name(arg: &str) -> String {
         "{}/scripts/recording-fetch-windows.sh",
         env!("CARGO_MANIFEST_DIR")
     );
-    let out = Command::new("bash")
+    let out = bash()
         .arg("-c")
         .arg(". \"$1\"; urlencode_name \"$2\"")
         .arg("bash") // $0
@@ -204,7 +215,7 @@ set -e
 REACHED=yes
 echo "REACHED_VERDICT args=${#VERDICT_ARGS[@]}"
 "#;
-    let out = Command::new("bash")
+    let out = bash()
         .arg("-c")
         .arg(script)
         .output()
@@ -371,7 +382,7 @@ if burn_gate_ok "$1"; then echo PROCEED; else echo ABORT; fi
         ),
     ];
     for (chk, expect_ok) in cases {
-        let out = Command::new("bash")
+        let out = bash()
             .arg("-c")
             .arg(gate)
             .arg("bash") // $0
@@ -466,7 +477,7 @@ echo "CONTINUED"
         ),
     ];
     for (chk, expect_normalized) in cases {
-        let out = Command::new("bash")
+        let out = bash()
             .arg("-c")
             .arg(gate)
             .arg("bash") // $0
@@ -869,7 +880,7 @@ printf '%s\n' "${BURN_TARGETS[@]}"
 "#;
     // Default path (ALL_CAMBOX unset) — unchanged, exactly 3 targets (strih/stream/imag),
     // regardless of CAMERA_ACTIVE_SET.
-    let out = Command::new("bash")
+    let out = bash()
         .arg("-c")
         .arg(snippet)
         .arg("bash")
@@ -892,7 +903,7 @@ printf '%s\n' "${BURN_TARGETS[@]}"
     // ALL_CAMBOX=1, default STRIH_PROG_SOURCE ("NDI cam1", cam1, #753 1:1 pivot), default
     // CAMERA_ACTIVE_SET (cam1-4, #827) — gains the OTHER 3 strih inputs (6 total: the original 3
     // + 3 more), and does NOT duplicate "NDI cam1" itself.
-    let out = Command::new("bash")
+    let out = bash()
         .arg("-c")
         .arg(snippet)
         .arg("bash")
@@ -928,7 +939,7 @@ printf '%s\n' "${BURN_TARGETS[@]}"
 
     // A NON-default STRIH_PROG_SOURCE (e.g. CAM=cam3 selects 'NDI cam3') is correctly excluded
     // from the additional set instead of the wrong (still-default) one.
-    let out = Command::new("bash")
+    let out = bash()
         .arg("-c")
         .arg(snippet)
         .arg("bash")
@@ -962,7 +973,7 @@ printf '%s\n' "${BURN_TARGETS[@]}"
 
     // #827 REVERSIBILITY PROOF: widening CAMERA_ACTIVE_SET to include a retired camera (cam5)
     // makes BURN_TARGETS cover it too -- zero code changes beyond the env var.
-    let out = Command::new("bash")
+    let out = bash()
         .arg("-c")
         .arg(snippet)
         .arg("bash")
@@ -1186,7 +1197,7 @@ fn on_stream_planner_builds_a_valid_windows_command() {
         "{}/scripts/recording-verdict-on-stream.sh",
         env!("CARGO_MANIFEST_DIR")
     );
-    let out = Command::new("bash")
+    let out = bash()
         .arg("-c")
         .arg(". \"$1\"; build_onbox_command \"$2\" --stream \"$3\" --min-secs 300")
         .arg("bash") // $0
@@ -1668,7 +1679,7 @@ fn resolve_cambox_sweep_default(active_set_override: Option<&str>) -> String {
     let camera_set_sh = format!("{}/scripts/camera-set.sh", env!("CARGO_MANIFEST_DIR"));
     let harness =
         format!("set -euo pipefail\n. {camera_set_sh:?}\n{line}\nprintf '%s' \"$CAMBOX_SWEEP\"\n");
-    let mut cmd = Command::new("bash");
+    let mut cmd = bash();
     cmd.arg("-c").arg(&harness);
     if let Some(v) = active_set_override {
         cmd.env("CAMERA_ACTIVE_SET", v);

@@ -25,6 +25,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 HERE = Path(__file__).parent
 SCRIPTS = HERE.parent.parent / "scripts"
 
@@ -135,6 +137,7 @@ def test_cambox_sweep_default_covers_every_camera_in_the_canonical_active_mappin
     )
 
 
+@pytest.mark.separate_layout  # issue 1569: the default set is strih-snv's cameras
 def test_default_active_set_is_exactly_the_full_seven_camera_fleet_1216():
     """#827: cam5/cam6/cam7 were retired. #947: cam4 retired. #939 (2026-08-13): cam3
     re-activated. issue 1198 (2026-08-27, owner ruling): cam1 (#1110 "hardware-defective") and

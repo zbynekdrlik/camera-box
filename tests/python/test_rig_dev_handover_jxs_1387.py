@@ -28,6 +28,8 @@ import shutil
 import subprocess
 import sys
 
+import pytest
+
 _ROOT = pathlib.Path(__file__).resolve().parents[2]
 _SCRIPTS = _ROOT / "scripts"
 if str(_SCRIPTS) not in sys.path:
@@ -47,7 +49,8 @@ _SCRUB = ("E2E_PROGRAM_PATH", "CAMERA_STRIH_JXS_SET", "STRIH_PROG_SOURCE", "STRE
           "STREAM_PW", "EVENT_JXS_SSH_TIMEOUT")
 
 
-JXS_KEYS = ("STRIH_JXS_CAMERAS", "STRIH_JXS_CAMERA_PIN_MS", "STRIH_JXS_PROGRAM_PORT", "STRIH_JXS_PROGRAM_PIN_MS")
+JXS_KEYS = ("STRIH_JXS_CAMERAS", "STRIH_JXS_CAMERA_PIN_MS", "STRIH_JXS_CAMERA_MAX_BPP", "STRIH_JXS_PROGRAM_PORT",
+            "STRIH_JXS_PROGRAM_PIN_MS")
 
 
 def _ndi_only_pp(tmp_path):
@@ -128,6 +131,44 @@ def test_a_fail_row_is_forgot_by_owner_naming_the_input():
     assert e["status"] == d.FORGOT, e
     assert "stream 'JXS PGM src': genlock_latency_ms_src 987 != 1054" in e["message"]
     assert "launch seed" not in e["message"], "the English remedy tail stays in the capture"
+
+
+def _shown_row(twin="NDI cam2", spec="JXS cam2 src", scene="Cam 2"):
+    """The REAL seeder's row for a twin a scene still shows, so the two texts can't drift apart."""
+    import importlib.util as iu
+    sp = iu.spec_from_file_location("oji", _SCRIPTS / "obs_jxs_inputs.py")
+    oji = iu.module_from_spec(sp)
+    sp.loader.exec_module(oji)
+
+    def rpc(req, data=None, ignore_err=False):
+        return {"GetInputList": {"inputs": [{"inputName": twin, "inputKind": "ndi_source"},
+                                            {"inputName": spec, "inputKind": oji.INPUT_KIND}]},
+                "GetInputKindList": {"inputKinds": [oji.INPUT_KIND]},
+                "GetInputDefaultSettings": {"defaultInputSettings": {}},
+                "GetInputSettings": {"inputSettings": {"ndi_source_name": "CAM2 (usb)"}},
+                "GetSceneList": {"scenes": [{"sceneName": scene}]},
+                "GetSceneItemList": {"sceneItems": [{"sourceName": twin, "sceneItemEnabled": True}]}}[req]
+    settings = {"jxs_port": 7002, "jxs_camera": 2, "jxs_max_bpp": 0, "genlock_fifo": True,
+                "genlock_latency_ms_src": 36, "genlock_grid": True}
+    specs = oji.parse_manifest(json.dumps({"issue": 1387, "inputs": [
+        {"name": spec, "scene": spec[:-4], "settings": settings}]}))
+    rows = [t for lv, t in oji.verify_rows(rpc, specs) if lv == "FAIL" and "(jxs-one-input)" in t]
+    assert len(rows) == 1, rows
+    return "FAIL %s\n" % rows[0]
+
+
+def test_a_shown_ndi_input_gets_its_own_advice_not_a_restart_1553():
+    # an OBS start and rig-mode keep a shown NDI input (owner 30.11.2026), so they can't be its fix
+    e = _decide(STRIH_ROWS + _shown_row(), STREAM_ROWS, LIVE_OK)
+    assert e["status"] == d.FORGOT and "NDI cam2" in e["message"] and "Cam 2" in e["message"], e
+    assert "vypni položku NDI" in e["message"] and "rig-mode.sh test" not in e["message"], e
+
+
+def test_a_shown_ndi_input_beside_another_input_fault_gets_both_advices_1553():
+    bad = "FAIL (jxs-inputs) 'JXS cam3 src': jxs_port 7009 != 7003 -- the launch seed heals it (issue 1387)\n"
+    for strih in (STRIH_ROWS + _shown_row() + bad, STRIH_ROWS + bad + _shown_row()):
+        e = _decide(strih, STREAM_ROWS, LIVE_OK)
+        assert "vypni položku NDI" in e["message"] and "rig-mode.sh test" in e["message"], e
 
 
 def test_a_stopped_program_output_is_forgot_by_owner():
@@ -228,6 +269,7 @@ def _rows(tmp_path, here, host, role, env=None):
     return r.stdout.replace("RC=0\n", "")
 
 
+@pytest.mark.separate_layout
 def test_the_lib_runs_the_verifier_against_the_facts_render_with_the_program_output_on_the_strih(tmp_path):
     here, log = _fake_seeder(tmp_path, {SNV_STRIH: STRIH_ROWS, SNV_STREAM: STREAM_ROWS})
     assert _rows(tmp_path, here, SNV_STRIH, "strih") == STRIH_ROWS

@@ -57,6 +57,9 @@ def _env(**over):
     env.update(over)
     return env
 
+# issue 1569: this whole file is about the `separate` rig layout's venue cameras.
+pytestmark = pytest.mark.separate_layout
+
 
 def _bash(tmp_path, body, **env):
     """Source the lib under the callers' strict mode and run BODY."""

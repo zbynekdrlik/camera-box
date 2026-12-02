@@ -252,6 +252,11 @@ def classify_exposure(text, mode_text=""):
 _JXS_TAG_RE = re.compile(r"^\((jxs-[a-z-]+|jxs)\)\s*")
 _JXS_INPUT_FIX = ("spusti `scripts/rig-mode.sh test` (vráti kamery na ich JPEG XS vstupy); nastavenia vstupov "
                   "a JPEG XS výstup obnoví štart OBS zo seedu faktov, keď sa nevysiela")
+# A `(jxs-one-input)` row for an input a scene still shows (obs_jxs_inputs.py twin_state): the seed and rig-mode
+# keep that input on purpose (owner 30.11.2026), so neither can be its fix.
+_JXS_SHOWN_MARK = "still shows it"
+_JXS_SHOWN_FIX = ("v tej scéne zapni JPEG XS vstup a vypni položku NDI (v scéne Development na stream-pp iba vypni "
+                  "položku NDI), potom reštartuj OBS, keď sa nevysiela ani nenahráva")
 _JXS_LINK_FIX = ("over camera-box na tej kamere (CAMERA_BOX_JXS_TARGET, verify-device (ay)) a JPEG XS výstup "
                  "strihu")
 
@@ -260,6 +265,18 @@ def _jxs_row_text(rest):
     """`(jxs-inputs) 'JXS PGM src': pin 987 != 1054 -- <English remedy>` -> `'JXS PGM src': pin 987 != 1054`."""
     t = _JXS_TAG_RE.sub("", (rest or "").strip())
     return t.split(" -- ", 1)[0].split(", the operator", 1)[0].strip()
+
+
+def _jxs_is_shown_row(line):
+    return line.startswith("FAIL (jxs-one-input)") and _JXS_SHOWN_MARK in line
+
+
+def _jxs_input_fixes(*texts):
+    """The advices the boxes' off-facts rows need: the shown-NDI one and / or the input one (each once)."""
+    rows = [ln.strip() for t in texts for ln in (t or "").splitlines()]
+    bad = [ln for ln in rows if ln.startswith("FAIL") or (ln.startswith("NOTE") and "(jxs-pick)" in ln)]
+    shown = [ln for ln in bad if _jxs_is_shown_row(ln)]
+    return ([_JXS_SHOWN_FIX] if shown else []) + ([_JXS_INPUT_FIX] if len(bad) > len(shown) else [])
 
 
 def classify_jxs_box(role, text):
@@ -347,7 +364,8 @@ def classify_jxs(strih_text, stream_text, live_text):
     unknown += u
     link_forgot = st == FORGOT
     if forgot:
-        fixes = [fix for cond, fix in ((input_forgot, _JXS_INPUT_FIX), (link_forgot, _JXS_LINK_FIX)) if cond]
+        fixes = (_jxs_input_fixes(strih_text, stream_text) if input_forgot else []) + (
+            [_JXS_LINK_FIX] if link_forgot else [])
         return {"status": FORGOT, "message": "JPEG XS nesedí: %s — %s" % ("; ".join(forgot), "; ".join(fixes))}
     if unknown:
         return {"status": UNKNOWN, "message": "JPEG XS sa nepodarilo overiť: %s" % "; ".join(unknown)}

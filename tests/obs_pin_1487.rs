@@ -24,6 +24,16 @@ fn pin(key: &str) -> String {
         .to_string()
 }
 
+/// Issue 1569: the Windows half may name its own release (OBS_RELEASE_WINDOWS_TAG + _COMMIT, a pair);
+/// without the pair it is the Linux release.
+fn windows_pin(key: &str, linux_key: &str) -> String {
+    read("scripts/obs-release.pin")
+        .lines()
+        .find_map(|l| l.strip_prefix(&format!("{key}=")))
+        .map(str::to_string)
+        .unwrap_or_else(|| pin(linux_key))
+}
+
 fn fetch(url: &str) -> Vec<u8> {
     let out = Command::new("curl")
         .args(["-fsSL", "--max-time", "120", url])
@@ -38,9 +48,12 @@ fn fetch(url: &str) -> Vec<u8> {
 }
 
 fn asset(name: &str) -> Vec<u8> {
+    asset_of(&pin("OBS_RELEASE_TAG"), name)
+}
+
+fn asset_of(tag: &str, name: &str) -> Vec<u8> {
     fetch(&format!(
-        "https://github.com/zbynekdrlik/obs/releases/download/{}/{name}",
-        pin("OBS_RELEASE_TAG")
+        "https://github.com/zbynekdrlik/obs/releases/download/{tag}/{name}"
     ))
 }
 
@@ -138,21 +151,22 @@ fn the_pinned_manifest_is_the_releases_and_carries_the_pinned_versions() {
 /// block names the tag + commit and lists the files the Windows deploy program byte-verifies.
 #[test]
 fn the_pinned_windows_zip_and_manifest_are_the_releases() {
-    let tag = pin("OBS_RELEASE_TAG");
+    let tag = windows_pin("OBS_RELEASE_WINDOWS_TAG", "OBS_RELEASE_TAG");
+    let commit = windows_pin("OBS_RELEASE_WINDOWS_COMMIT", "OBS_RELEASE_COMMIT");
     let name = format!("obs-windows-x64-{tag}.zip");
-    let side = String::from_utf8(asset(&format!("{name}.sha256"))).unwrap();
+    let side = String::from_utf8(asset_of(&tag, &format!("{name}.sha256"))).unwrap();
     assert_eq!(
         side.trim(),
         format!("{} *{name}", pin("OBS_RELEASE_WINDOWS_SHA256")),
         "refresh OBS_RELEASE_WINDOWS_SHA256"
     );
-    let bytes = asset("WINDOWS_MANIFEST.json");
+    let bytes = asset_of(&tag, "WINDOWS_MANIFEST.json");
     assert_eq!(
         sha256(&bytes),
         pin("OBS_RELEASE_WINDOWS_MANIFEST_SHA256"),
         "refresh OBS_RELEASE_WINDOWS_MANIFEST_SHA256"
     );
-    let man_side = String::from_utf8(asset("WINDOWS_MANIFEST.json.sha256")).unwrap();
+    let man_side = String::from_utf8(asset_of(&tag, "WINDOWS_MANIFEST.json.sha256")).unwrap();
     assert_eq!(
         man_side.trim(),
         format!(
@@ -163,7 +177,7 @@ fn the_pinned_windows_zip_and_manifest_are_the_releases() {
     let v: serde_json::Value = serde_json::from_slice(&bytes).expect("json");
     let rel = &v["release"];
     assert_eq!(rel["obs_tag"], tag.as_str());
-    assert_eq!(rel["obs_commit"], pin("OBS_RELEASE_COMMIT").as_str());
+    assert_eq!(rel["obs_commit"], commit.as_str());
     assert_eq!(
         rel["versions"]["obs-studio"],
         pin("OBS_RELEASE_OBS_STUDIO_VERSION").as_str()

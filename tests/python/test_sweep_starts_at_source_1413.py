@@ -12,6 +12,8 @@ import os
 import subprocess
 from pathlib import Path
 
+import pytest
+
 SCRIPTS = Path(__file__).resolve().parents[2] / "scripts"
 
 
@@ -31,9 +33,13 @@ def _first(**env_over):
 
 
 def test_default_sweep_opens_on_the_default_source_camera():
+    # the default source: cam5 (the test camera's USB-C) while the committed layout measures it, else the first
+    # strih-routable camera of the set (issue 1569: the joint rig of 1.12.2026 leaves cam5 out, so cam1)
+    active = _bash('printf %s "$CAMERA_ACTIVE_SET"').split()
+    want = "cam5" if "cam5" in active else next(c for c in active if c != "cam2")
     source = _bash("camera_source_box")
-    assert source == "cam5", source
-    assert _first() == "Cam 5:CAM5"
+    assert source == want, (source, active)
+    assert _first() == f"Cam {want[3:]}:CAM{want[3:]}"
 
 
 def test_default_sweep_keeps_every_active_camera_once():
@@ -43,6 +49,7 @@ def test_default_sweep_keeps_every_active_camera_once():
     assert labels == sorted(c.upper() for c in active), (pairs, active)
 
 
+@pytest.mark.separate_layout  # issue 1569: the default set is strih-snv's cameras
 def test_rotation_keeps_the_set_order_after_the_source():
     # cam2 cam3 cam5 with cam5 as source: cam5 first, then wrap to cam2, cam3.
     assert _bash('printf %s "$(camera_active_sweep_pairs)"') == \

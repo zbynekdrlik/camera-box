@@ -251,6 +251,7 @@ def test_present_drops_an_unreachable_pp_node_from_every_arm(tmp_path):
     assert "alex-nb=alexnb@10.77.7.109" in out["AW"].split()
 
 
+@pytest.mark.separate_layout
 def test_the_pp_nodes_are_never_fixed_or_obsfleet_nodes(tmp_path):
     r = _bash(tmp_path, 'echo "F=$(dantesync_fleet_fixed_names)"; echo "O=$(dantesync_fleet_names homegate=obsfleet)";'
                         ' echo "R=$(dantesync_fleet_names homegate=reach)"; echo "M=$(dantesync_fleet_master_names)"')
@@ -300,6 +301,7 @@ def _gate(tmp_path, versions, home):
                           capture_output=True, text=True, env=env)
 
 
+@pytest.mark.separate_layout
 def test_version_gate_fleet_reads_the_pp_boxes_while_they_are_reachable(tmp_path):
     r = _gate(tmp_path, {h: _PIN for h in _HOSTS}, PP_HOME)
     assert r.returncode == 0, r.stdout + r.stderr
@@ -322,6 +324,7 @@ def test_version_gate_fleet_a_stale_pp_box_drifts(tmp_path):
     assert "stream-pp" in r.stdout and "1.8.10" in r.stdout
 
 
+@pytest.mark.separate_layout
 def test_version_gate_fleet_skips_unreachable_pp_boxes_and_still_passes(tmp_path):
     r = _gate(tmp_path, {h: _PIN for h in _HOSTS}, "strih-snv stream-snv resolume-snv")
     assert r.returncode == 0, r.stdout + r.stderr
@@ -406,6 +409,7 @@ def _watchdog(tmp_path, by_host, home, **over):
     return r.stderr
 
 
+@pytest.mark.separate_layout
 def test_watchdog_reach_roster_default_is_the_pp_fleet():
     script = f'set -uo pipefail\n. "{_WATCHDOG}"\nprintf "%s" "$DANTE_CLOCK_REACH_NODES"\n'
     r = subprocess.run(["bash", "-c", script], capture_output=True, text=True, env=_env())
@@ -414,6 +418,7 @@ def test_watchdog_reach_roster_default_is_the_pp_fleet():
     assert r.stdout == "cam1 cam4 cam6 cam7 strih-pp stream-pp"
 
 
+@pytest.mark.separate_layout
 def test_watchdog_grades_the_pp_nodes_against_the_pp_grandmaster(tmp_path):
     err = _watchdog(tmp_path, {"strih-pp.lan": PP_GM_IP, "stream-pp.lan": PP_GM_IP}, PP_HOME)
     assert "reach='cam1 cam4 cam6 cam7 strih-pp stream-pp'" in err, err  # issue 1413 + issue 1487
@@ -423,6 +428,7 @@ def test_watchdog_grades_the_pp_nodes_against_the_pp_grandmaster(tmp_path):
     assert "WOULD alert" not in err, err
 
 
+@pytest.mark.separate_layout
 def test_watchdog_grades_alex_nb_again_once_dsync_no_longer_does(tmp_path):
     """issue 1487: an empty DSYNC_GRADED_NODES puts the dsync-graded rows back on the reach roster;
     resolume-pp is no row at all since 15.11.2026, so it never comes back."""

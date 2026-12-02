@@ -50,11 +50,19 @@ cambox_jxs_target_ok() {
 }
 
 # cambox_jxs_target CAMERA -> `<venue strih STRIH_IP>:<port>` or `none` on stdout, rc 0; rc 1 + the
-# lookup's own stderr line when no venue (or two) lists the camera, a fact file does not parse or the
-# result is malformed. Never a guess.
+# lookup's own stderr line when two venues list the camera, the name is not camN, a fact file does not
+# parse or the result is malformed. Never a guess. A camera NO venue lists (issue 1569: the joint layout
+# leaves cam7 out, rig_layout.JOINT_OFF) is `none`: no strih receives its JPEG XS, so its cambox carries no
+# target (setup-device removes the drop-in, verify-device (ay) grades none).
 cambox_jxs_target() {
-  local row port ip t
-  row="$(_remote_log_strih_row "${1-}")" || return 1
+  local row port ip t rc=0
+  row="$(_remote_log_strih_row "${1-}")" || rc=$?
+  if [ "$rc" = 3 ]; then
+    echo "cambox-jxs: no venue lists ${1-} -- no JPEG XS target, none (issue 1569)" >&2
+    printf 'none\n'
+    return 0
+  fi
+  [ "$rc" = 0 ] || return 1
   ip="${row%%$'\t'*}"
   port="${row##*$'\t'}"
   if [ "$port" = none ]; then

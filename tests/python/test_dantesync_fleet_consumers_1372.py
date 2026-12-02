@@ -16,6 +16,8 @@ import stat
 import re
 import subprocess
 
+import pytest
+
 _ROOT = pathlib.Path(__file__).resolve().parents[2]
 _GATE = _ROOT / "scripts" / "dantesync-version-gate.sh"
 _UPGRADE = _ROOT / "scripts" / "dantesync-fleet-upgrade.sh"
@@ -91,6 +93,7 @@ def _all_on_pin(**over):
 _PP_CAMS = ("cam1", "cam4", "cam6", "cam7")
 
 
+@pytest.mark.separate_layout
 def test_gate_fleet_reads_every_node_including_the_audio_vlan(tmp_path):
     r, _ = _gate(tmp_path, _all_on_pin(), "--fleet")
     assert r.returncode == 0, r.stdout + r.stderr
@@ -110,8 +113,12 @@ def test_gate_fleet_a_credvar_row_is_dialled_with_its_own_credential(tmp_path):
     assert r.returncode == 0, r.stdout + r.stderr
     dials = dict(line.split(" ", 1) for line in log.splitlines())
     assert dials["master@10.77.7.31"] == "cred-secret"
-    assert dials["root@10.77.9.62"] == "fleet-default"
+    from rig_layout_tree_1569 import committed_off
+    cam = next(c for c in ("cam2", "cam3", "cam5") if c not in committed_off())  # an SNV camera row (issue 1569)
+    assert dials[f"root@{_IPS[cam]}"] == "fleet-default"
     assert dials["alexnb@10.77.7.109"] == "fleet-default"
+    for off in committed_off():  # on no strih, so no fleet row: never dialled
+        assert f"root@{_IPS[off]}" not in dials, off
 
 
 def test_gate_fleet_missing_credvar_value_is_unknown_never_the_default(tmp_path):

@@ -59,7 +59,8 @@ def _fact(box, key):
     raise KeyError(key)
 
 
-JXS_KEYS = ("STRIH_JXS_CAMERAS", "STRIH_JXS_CAMERA_PIN_MS", "STRIH_JXS_PROGRAM_PORT", "STRIH_JXS_PROGRAM_PIN_MS")
+JXS_KEYS = ("STRIH_JXS_CAMERAS", "STRIH_JXS_CAMERA_PIN_MS", "STRIH_JXS_CAMERA_MAX_BPP", "STRIH_JXS_PROGRAM_PORT",
+            "STRIH_JXS_PROGRAM_PIN_MS")
 
 
 def _ndi_only_pp(tmp_path):
@@ -78,6 +79,7 @@ def _ndi_only_pp(tmp_path):
 
 # --- the facts ----------------------------------------------------------------------------------------
 
+@pytest.mark.separate_layout
 def test_the_four_fact_files_declare_the_live_snv_path_and_the_pp_path_of_issue_1535():
     assert _fact("strih-snv", "STRIH_JXS_CAMERAS") == "2:7002 3:7003 5:7000"
     assert _fact("strih-snv", "STRIH_JXS_CAMERA_PIN_MS") == "36"
@@ -85,10 +87,12 @@ def test_the_four_fact_files_declare_the_live_snv_path_and_the_pp_path_of_issue_
     # issue 1535 (owner 18.11.2026): PP moves to the JPEG XS link like SNV
     assert _fact("strih-pp", "STRIH_JXS_CAMERAS") == "1:7001 4:7004 6:7006 7:7007"
     assert _fact("strih-pp", "STRIH_JXS_CAMERA_PIN_MS") == "36"
+    # issue 1569 audit (owner 1.12.2026): strih-snv caps its cameras at 4 bpp; strih-pp has no cap
+    assert (_fact("strih-snv", "STRIH_JXS_CAMERA_MAX_BPP"), _fact("strih-pp", "STRIH_JXS_CAMERA_MAX_BPP")) == ("4", "0")
     assert (_fact("stream-pp", "STRIH_JXS_PROGRAM_PORT"), _fact("stream-pp", "STRIH_JXS_PROGRAM_PIN_MS")) == ("7100", "3")
     # the program facts stay none on a strih, the camera facts none on a stream
-    for box, keys in (("strih-snv", JXS_KEYS[2:]), ("strih-pp", JXS_KEYS[2:]),
-                      ("stream-snv", JXS_KEYS[:2]), ("stream-pp", JXS_KEYS[:2])):
+    for box, keys in (("strih-snv", JXS_KEYS[3:]), ("strih-pp", JXS_KEYS[3:]),
+                      ("stream-snv", JXS_KEYS[:3]), ("stream-pp", JXS_KEYS[:3])):
         for key in keys:
             assert _fact(box, key) == "none", (box, key)
     for box in ("strih-snv", "strih-pp"):
@@ -143,12 +147,65 @@ def test_the_pin_range_is_the_jxs_source_clamp():
     (("strih", "2 3 5", "2:1024", "36", "none", "none"), True, ""),
 ])
 def test_the_jxs_facts_validator(args, ok, why):
-    r = _bash('strih_box_jxs_facts_ok "$1" "$2" "$3" "$4" "$5" "$6" "T: "', *args)
+    role, cams, jc, cpin, pport, ppin = args
+    cbpp = "none" if jc == "none" else "4"
+    r = _bash('strih_box_jxs_facts_ok "$1" "$2" "$3" "$4" "$5" "$6" "$7" "T: "', role, cams, jc, cpin, cbpp, pport,
+              ppin)
     assert (r.returncode == 0) == ok, (args, r.stderr)
     if why:
         assert why in r.stderr, r.stderr
 
 
+# --- the receiver bpp cap of the camera inputs (issue 1569 audit, 1.12.2026) ---------------------------
+
+def test_the_bpp_cap_range_is_the_jxs_source_limit():
+    # a cap above CB_JXS_MAX_BPP_LIMIT would read as "no limit" in jxs-source (cb_jxs_max_bpp), so refuse it
+    lim = re.search(r"#define CB_JXS_MAX_BPP_LIMIT (\d+)", SRC_DECIDE.read_text()).group(1)
+    assert _bash('printf "%s\\n" "$STRIH_BOX_JXS_MAX_BPP_MAX"').stdout.strip() == lim
+
+
+@pytest.mark.parametrize("cbpp, ok", [("0", True), ("4", True), ("12", True), ("x", False), ("-1", False),
+                                      ("33", False), ("13", False), ("04", False), ("", False), ("none", False),
+                                      ("\u0664", False)])
+def test_the_camera_bpp_cap_is_a_whole_number_0_to_12_while_cameras_are_declared(cbpp, ok):
+    r = _bash('strih_box_jxs_facts_ok strih "2 3 5" "2:7002" 36 "$1" none none "T: "', cbpp,
+              env={"LC_ALL": "en_US.UTF-8"})
+    assert (r.returncode == 0) == ok, (cbpp, r.stderr)
+    if not ok:
+        assert "STRIH_JXS_CAMERA_MAX_BPP" in r.stderr, r.stderr
+
+
+@pytest.mark.parametrize("cbpp, ok", [("none", True), ("0", False), ("4", False)])
+def test_the_camera_bpp_cap_is_none_while_no_camera_is_declared(cbpp, ok):
+    for role, cams in (("strih", "2 3 5"), ("stream", "none")):
+        r = _bash('strih_box_jxs_facts_ok "$1" "$2" none none "$3" none none "T: "', role, cams, cbpp)
+        assert (r.returncode == 0) == ok, (role, cbpp, r.stderr)
+        if not ok:
+            assert "STRIH_JXS_CAMERA_MAX_BPP" in r.stderr and "must be none" in r.stderr, r.stderr
+
+
+def test_strih_snv_caps_every_camera_input_at_4_bpp_and_the_program_input_stays_uncapped():
+    specs = oji.parse_manifest(_manifest("strih-snv"))
+    assert specs and all(s.name.startswith("JXS cam") for s in specs)
+    assert {s.name: s.settings["jxs_max_bpp"] for s in specs} == {s.name: 4 for s in specs}
+    (s,) = oji.parse_manifest(_manifest("stream-snv"))
+    assert s.name == "JXS PGM src" and s.settings["jxs_max_bpp"] == 0
+    (s,) = oji.parse_manifest(_manifest("stream-pp"))
+    assert s.name == "JXS PGM src" and s.settings["jxs_max_bpp"] == 0
+
+
+def test_a_bad_bpp_cap_in_a_fact_file_refuses_to_load(tmp_path):
+    for f in FACTS_DIR.glob("*.env"):
+        shutil.copy(f, tmp_path)
+    p = tmp_path / "strih-snv.env"
+    t = p.read_text()
+    assert t.count("\nSTRIH_JXS_CAMERA_MAX_BPP=4\n") == 1
+    p.write_text(t.replace("\nSTRIH_JXS_CAMERA_MAX_BPP=4\n", "\nSTRIH_JXS_CAMERA_MAX_BPP=33\n"))
+    r = _bash('strih_box_load strih-snv', env={"STRIH_BOXES_DIR": str(tmp_path)})
+    assert r.returncode != 0 and "STRIH_JXS_CAMERA_MAX_BPP '33'" in r.stderr, r.stderr
+
+
+@pytest.mark.separate_layout
 def test_a_fact_file_with_a_bad_jxs_fact_refuses_to_load(tmp_path):
     for f in FACTS_DIR.glob("*.env"):
         shutil.copy(f, tmp_path)
@@ -172,6 +229,7 @@ def _manifest(box, env=None):
     return r.stdout
 
 
+@pytest.mark.separate_layout
 def test_strih_snv_declares_its_three_camera_inputs():
     specs = oji.parse_manifest(_manifest("strih-snv"))
     assert [(s.name, s.scene) for s in specs] == [("JXS cam2 src", "JXS cam2"), ("JXS cam3 src", "JXS cam3"),
@@ -179,7 +237,7 @@ def test_strih_snv_declares_its_three_camera_inputs():
     assert [(s.settings["jxs_port"], s.settings["jxs_camera"]) for s in specs] == [(7002, 2), (7003, 3), (7000, 5)]
     for s in specs:
         assert s.settings["genlock_latency_ms_src"] == 36 and s.settings["genlock_grid"] is True
-        assert s.settings["genlock_fifo"] is True and s.settings["jxs_max_bpp"] == 0
+        assert s.settings["genlock_fifo"] is True and s.settings["jxs_max_bpp"] == 4
 
 
 def test_stream_snv_declares_its_program_input_on_the_programs_stream_id():
@@ -191,6 +249,7 @@ def test_stream_snv_declares_its_program_input_on_the_programs_stream_id():
                           "genlock_fifo": True, "genlock_grid": False}
 
 
+@pytest.mark.separate_layout
 def test_the_pp_boxes_declare_their_four_camera_inputs_and_the_program_input():
     specs = oji.parse_manifest(_manifest("strih-pp"))
     assert [(s.name, s.scene) for s in specs] == [(f"JXS cam{n} src", f"JXS cam{n}") for n in (1, 4, 6, 7)]
@@ -253,9 +312,15 @@ def test_the_render_keeps_the_operators_keys_and_refuses_garbage(tmp_path):
 
 # --- setup-strih step 6, end to end on temp paths -------------------------------------------------------
 
-def _seams(tmp_path):
+def _seams(tmp_path, mask=None):
+    # issue 1569: the OBS mask file the encoder cores follow; absent by default (a box before step 11)
+    mf = tmp_path / "etc" / "strih-isolated-cpus.conf"
+    if mask is not None:
+        mf.parent.mkdir(parents=True, exist_ok=True)
+        mf.write_text(mask + "\n")
     return {"STRIH_JXS_SEED_MANIFEST": str(tmp_path / "opt" / "jxs-seed.json"),
-            "STRIH_JXS_SEEDER_BIN": str(tmp_path / "bin" / "obs_jxs_inputs.py")}
+            "STRIH_JXS_SEEDER_BIN": str(tmp_path / "bin" / "obs_jxs_inputs.py"),
+            "STRIH_JXS_OBS_MASK_FILE": str(mf)}
 
 
 def _provision(tmp_path, box, env=None):
@@ -285,6 +350,7 @@ def test_step6_on_the_stream_box_writes_its_manifest_and_no_output_file(tmp_path
     assert not (home / ".config/obs-studio/plugin_config").exists()
 
 
+@pytest.mark.separate_layout
 def test_step6_on_strih_pp_writes_its_manifest_and_the_output_file_to_stream_pp(tmp_path):
     r, home = _provision(tmp_path, "strih-pp")
     assert r.returncode == 0, r.stdout + r.stderr
@@ -405,6 +471,7 @@ def test_verify_on_a_box_of_a_venue_without_jpeg_xs_notes_and_fails_a_hand_enabl
     assert "FAIL (jxs-output)" in _verify(tmp_path, "strih-pp", home, env=ndi).stdout
 
 
+@pytest.mark.separate_layout
 def test_verify_passes_a_provisioned_strih_pp_with_obs_down(tmp_path):
     _, home = _provision(tmp_path, "strih-pp")
     lines = _verify(tmp_path, "strih-pp", home).stdout.splitlines()
@@ -452,3 +519,63 @@ def test_the_launcher_runs_the_jxs_seed_after_the_scene_seed_only_with_a_manifes
     assert 'STRIH_JXS_SEED_MANIFEST="${STRIH_JXS_SEED_MANIFEST:-/opt/camera-box/jxs-seed.json}"' in lib
     assert 'STRIH_JXS_SEEDER_BIN="${STRIH_JXS_SEEDER_BIN:-/usr/local/bin/obs_jxs_inputs.py}"' in lib
     assert oji.MANIFEST_PATH == "/opt/camera-box/jxs-seed.json"
+
+
+# --- issue 1569: the program encoder's cores follow the OBS mask (the strih CPU map) ---------------------
+
+def test_the_render_puts_the_given_cores_over_the_operators_and_disable_keeps_them(tmp_path):
+    f = tmp_path / "jxs-output.json"
+    f.write_text(LIVE_OUTPUT.replace('"jxs_cores": ""', '"jxs_cores": "2-14"'))
+    out = json.loads(_bash('strih_jxs_output_render "$1" 10.77.9.204:7100 100 "" 4-15', f).stdout)
+    assert out["jxs_cores"] == "4-15", out
+    out = json.loads(_bash('strih_jxs_output_render "$1" none 0 disable 4-15', f).stdout)
+    assert out["jxs_cores"] == "2-14" and out["enabled"] is False, out
+
+
+def test_step6_writes_the_obs_mask_as_the_encoder_cores_and_a_rerun_is_quiet(tmp_path):
+    env = _seams(tmp_path, mask="4-15")
+    home = tmp_path / "home"
+    out = home / ".config/obs-studio/plugin_config/distroav/jxs-output.json"
+    out.parent.mkdir(parents=True)
+    out.write_text(LIVE_OUTPUT.replace('"jxs_cores": ""', '"jxs_cores": "2-14"'))   # the live 1.12 state
+    r, home = _provision(tmp_path, "strih-snv", env=env)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert json.loads(out.read_text())["jxs_cores"] == "4-15"
+    assert "jxs_cores = the OBS mask 4-15" in r.stdout, r.stdout
+    r, _ = _provision(tmp_path, "strih-snv", env=env)
+    assert r.returncode == 0 and "written" not in r.stdout, r.stdout
+
+
+def test_step6_without_a_mask_file_keeps_the_operators_cores_and_says_so(tmp_path):
+    home = tmp_path / "home"
+    out = home / ".config/obs-studio/plugin_config/distroav/jxs-output.json"
+    out.parent.mkdir(parents=True)
+    out.write_text(LIVE_OUTPUT.replace('"jxs_cores": ""', '"jxs_cores": "2-14"'))
+    r, _ = _provision(tmp_path, "strih-snv")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert json.loads(out.read_text())["jxs_cores"] == "2-14"
+    assert "no OBS mask in" in r.stdout and "jxs_cores kept" in r.stdout, r.stdout
+
+
+def _cores_row(tmp_path, cores, mask):
+    tmp_path.mkdir(parents=True, exist_ok=True)
+    f = tmp_path / "jxs-output.json"
+    f.write_text(LIVE_OUTPUT.replace('"jxs_cores": ""', '"jxs_cores": "%s"' % cores))
+    return _bash('ok() { echo "OK $*"; }; bad() { echo "BAD $*"; }; _strih_jxs_cores_row "$1"', f,
+                 env=_seams(tmp_path, mask=mask)).stdout
+
+
+@pytest.mark.parametrize("cores", ["", "2-14", "0-15", "4-14"])
+def test_verify_fails_encoder_cores_that_are_not_the_obs_mask(tmp_path, cores):
+    out = _cores_row(tmp_path, cores, "4-15")
+    assert out.startswith("BAD (jxs-cores)") and "is not the OBS mask 4-15" in out, out
+
+
+def test_verify_passes_the_mask_and_does_not_grade_without_a_mask_file(tmp_path):
+    assert _cores_row(tmp_path, "4-15", "4-15").startswith("OK (jxs-cores)")
+    assert _cores_row(tmp_path / "b", "2-14", None).startswith("OK (jxs-cores)")
+
+
+def test_a_mask_file_that_is_not_a_cpulist_reads_as_no_mask(tmp_path):
+    assert _bash('strih_jxs_obs_mask', env=_seams(tmp_path, mask="4-15; rm -rf x")).stdout == ""
+    assert _bash('strih_jxs_obs_mask', env=_seams(tmp_path / "b", mask=" 4-15 ")).stdout == "4-15\n"

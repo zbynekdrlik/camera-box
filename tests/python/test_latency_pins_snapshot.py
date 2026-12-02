@@ -98,6 +98,7 @@ class TestReadPin:
 # ---------------------------------------------------------------------------
 
 class TestActiveCameraNumbers:
+    @pytest.mark.separate_layout  # issue 1569: the default set is strih-snv's cameras
     def test_default_is_cam1_cam2_cam3(self, monkeypatch):
         # issue 1198 (2026-08-27, owner ruling): cam1 + cam2 RESTORED -- both cards confirmed
         # healthy on a live journal check, the owner refused the physical swap outright. issue
@@ -165,6 +166,7 @@ class TestSnapshotBoxPins:
         assert calls["10.77.9.202"] == ("NDI cam{n}", None)
         assert calls["10.77.9.182"] == ("NDI CAM{n}", "MV CAM{n}")
 
+    @pytest.mark.separate_layout  # issue 1569: the default set is strih-snv's cameras
     def test_reads_main_and_mv_for_each_camera_in_the_default_active_set(self, monkeypatch):
         # issue 1198 (2026-08-27, owner ruling): cam1 + cam2 RESTORED. issue 1216 (2026-08-28): a
         # bigger splitter is fitted and cam5/cam6/cam7 are back too. issue 1217 (same day): cam5

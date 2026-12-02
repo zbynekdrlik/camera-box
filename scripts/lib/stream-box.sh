@@ -143,7 +143,7 @@ stream_box_obs_restart_hint() {
 }
 
 # stream_program_dante_input HOST -> issue 1495: on a Linux stream box whose facts take the program from its
-# Dante device (STRIH_DANTE_DEVICES names `stream-obs`, the obs release's dante_input source), print
+# Dante device (the `*-obs` one of STRIH_DANTE_DEVICES, the obs release's dante_input source), print
 # `<device> <input>` (the input name may hold spaces: `read -r device input`), rc 0. rc 1, nothing printed,
 # on any other box (a Windows one, a VBAN-fed one) or when the facts do not load (the VBAN reader then names
 # why). Facts load in a SUBSHELL, like stream_mbc_vban_expect.

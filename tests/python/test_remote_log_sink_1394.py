@@ -19,6 +19,8 @@ import pathlib
 import re
 import subprocess
 
+import pytest
+
 REPO = pathlib.Path(__file__).resolve().parents[2]
 LIB = REPO / "scripts" / "lib" / "remote-logging.sh"
 SETUP = REPO / "scripts" / "setup-device.sh"
@@ -59,14 +61,23 @@ def _fact(name, key):
 
 
 def test_every_camera_resolves_to_its_own_venue_strih_from_the_fact_files():
+    seen = []
     for box in ("strih-snv", "strih-pp"):
         assert _fact(box, "STRIH_ROLE") == "strih"
-        for n in _fact(box, "STRIH_CAMERAS").split():
+        for n in _fact(box, "STRIH_CAMERAS").replace("none", "").split():  # a strih may have none (issue 1569)
+            seen.append(n)
             r = _bash('remote_log_sink_ip "$1"', f"cam{n}")
             assert r.returncode == 0, r.stderr
             assert r.stdout == _fact(box, "STRIH_IP") + "\n", (n, r.stdout)
+    from rig_layout_tree_1569 import committed_off
+    off = committed_off()  # issue 1569: a camera the joint layout leaves out is on no strih
+    assert sorted(seen) == [n for n in "1234567" if f"cam{n}" not in off]  # every other camera once
+    for cam in off:
+        r = _bash('remote_log_sink_ip "$1"', cam)
+        assert r.returncode == 1 and r.stdout == "" and f"lists {cam} in STRIH_CAMERAS" in r.stderr, cam
 
 
+@pytest.mark.separate_layout
 def test_the_live_fleet_today():
     want = {"cam1": "10.77.8.202", "cam2": "10.77.9.202", "cam3": "10.77.9.202", "cam4": "10.77.8.202",
             "cam5": "10.77.9.202", "cam6": "10.77.8.202", "cam7": "10.77.8.202"}
@@ -123,9 +134,10 @@ def test_the_address_check_does_not_depend_on_the_callers_ifs():
 
 def test_the_resolver_leaves_the_callers_shell_alone_and_survives_noglob():
     # setup-device / verify-device run under set -euo pipefail; the version gates build specs under -f.
-    r = _bash('set -f\nshopt -s failglob\nx="$(remote_log_sink_ip cam5)"\necho "sink=$x"\n'
+    cam = "cam" + _fact("strih-snv", "STRIH_CAMERAS").split()[0]  # an SNV camera of the committed layout
+    r = _bash('set -f\nshopt -s failglob\nx="$(remote_log_sink_ip "$1")"\necho "sink=$x"\n'
               'declare -F strih_box_parse_file >/dev/null && echo LEAKED || echo clean\n'
-              '[[ $- == *f* ]] && echo noglob-kept')
+              '[[ $- == *f* ]] && echo noglob-kept', cam)
     assert r.returncode == 0, r.stderr
     assert r.stdout.splitlines() == ["sink=10.77.9.202", "clean", "noglob-kept"], r.stdout
 

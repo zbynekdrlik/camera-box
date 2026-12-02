@@ -11,6 +11,9 @@ use std::fs;
 use std::path::PathBuf;
 use std::process::Command;
 
+#[path = "support/rig_layout.rs"]
+mod rig_layout;
+
 fn manifest_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
 }
@@ -94,9 +97,11 @@ print("OK")
 "#,
         p = manifest_dir().display()
     );
+    // issue 1569: the default set is strih-snv's cameras; every default here is the `separate` layout's.
     let out = Command::new("python3")
         .arg("-c")
         .arg(&script)
+        .env("STRIH_BOXES_DIR", rig_layout::separate_boxes())
         .output()
         .expect("run python");
     (
@@ -129,7 +134,7 @@ assert m.duplicates({"NDI cam1": "CAM4 (usb)", "NDI cam2": "CAM4 (usb)"}), "must
 fn active_map_defaults_to_exactly_the_full_seven_camera_fleet_1216() {
     // #827/issue 947/issue 939/#1110/issue 1170/issue 1198/issue 1216/issue 1217: with no
     // override, active_map() (and therefore parse_map_args(None), the no-`--map` path main()
-    // takes) must resolve to the DEFAULT_ACTIVE_SET fallback. issue 1198 (2026-08-27): cam1 +
+    // takes) must resolve to the default set (issue 1569: the separate strih-snv facts). issue 1198 (2026-08-27): cam1 +
     // cam2 RESTORED. issue 1216 (2026-08-28): cam5/cam6/cam7 RESTORED (bigger splitter fitted);
     // cam5 dropped back out the SAME day (issue 1217, a DEAD_PORT splitter leg). issue 1216
     // completion (2026-08-30, owner directive "kamery od 1-7 bezia" after a physical cable
@@ -190,18 +195,17 @@ assert ("NDI cam4", "CAM4 (usb)") not in want_shrunk, want_shrunk
 
 #[test]
 fn default_active_set_env_var_matches_camera_set_sh_exactly() {
-    // #827: set-ndi-mapping.py is invoked as a standalone subprocess (not sourced) -- its
-    // DEFAULT_ACTIVE_SET fallback must read the SAME env var name camera-set.sh exports
-    // (CAMERA_ACTIVE_SET) and the SAME literal default, so the two can never silently disagree.
+    // #827: set-ndi-mapping.py is invoked as a standalone subprocess (not sourced) -- it reads the SAME env
+    // var camera-set.sh exports (CAMERA_ACTIVE_SET) and, unset, the SAME default: issue 1569, both read the
+    // home strih's fact file (camera_active_default.py / _camera_set_home_cameras), so they cannot disagree.
     let py = read("scripts/set-ndi-mapping.py");
     let sh = read("scripts/camera-set.sh");
     assert!(
-        py.contains(r#"os.environ.get("CAMERA_ACTIVE_SET", "cam2 cam3 cam5")"#),
-        "issue 1413: set-ndi-mapping.py must read $CAMERA_ACTIVE_SET with the identical literal \
-         fallback camera-set.sh itself defaults to (the SNV rig's cam2/cam3/cam5)"
+        py.contains("camera_active_default.active_set_from_env()"),
+        "issue 1569: set-ndi-mapping.py must read $CAMERA_ACTIVE_SET, else the home strih's cameras"
     );
     assert!(
-        sh.contains(r#"CAMERA_ACTIVE_SET="${CAMERA_ACTIVE_SET:-cam2 cam3 cam5}""#),
-        "issue 1413: camera-set.sh must default CAMERA_ACTIVE_SET to the identical literal"
+        sh.contains(r#"CAMERA_ACTIVE_SET="$(_camera_set_home_cameras)""#),
+        "issue 1569: camera-set.sh must derive the same default from the home strih's fact file"
     );
 }

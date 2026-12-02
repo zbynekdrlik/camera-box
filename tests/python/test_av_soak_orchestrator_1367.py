@@ -512,6 +512,7 @@ def test_an_acked_camera_is_removed_even_from_an_explicit_camera_set(rig):
 # --- one full window with fakes -------------------------------------------------------------------
 
 
+@pytest.mark.separate_layout
 def test_one_window_end_to_end(rig):
     env, p = rig
     r = _soak(env, "--run")

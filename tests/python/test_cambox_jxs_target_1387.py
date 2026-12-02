@@ -20,6 +20,8 @@ import sys
 
 import vstack_src
 
+import pytest
+
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from ro_window_fakes_1407 import build, index, log, make_box, root, run_text, starts_on_rw  # noqa: E402
@@ -46,7 +48,15 @@ def _fact(box, key):
     raise KeyError(key)
 
 
-JXS_KEYS = ("STRIH_JXS_CAMERAS", "STRIH_JXS_CAMERA_PIN_MS", "STRIH_JXS_PROGRAM_PORT", "STRIH_JXS_PROGRAM_PIN_MS")
+def _snv_jxs_camera():
+    """(camN, target) of the first JPEG XS camera strih-snv lists in the committed layout (issue 1569: which
+    cameras that is follows rig_layout, cam5 is on no strih in `joint` since 1.12.2026)."""
+    n, port = _fact("strih-snv", "STRIH_JXS_CAMERAS").split()[0].split(":")
+    return f"cam{n}", f"{_fact('strih-snv', 'STRIH_IP')}:{port}"
+
+
+JXS_KEYS = ("STRIH_JXS_CAMERAS", "STRIH_JXS_CAMERA_PIN_MS", "STRIH_JXS_CAMERA_MAX_BPP", "STRIH_JXS_PROGRAM_PORT",
+            "STRIH_JXS_PROGRAM_PIN_MS")
 
 
 def _ndi_only_pp(tmp_path):
@@ -66,17 +76,29 @@ def _ndi_only_pp(tmp_path):
 # --- the target, from the venue fact files ----------------------------------------------------------
 
 def test_every_camera_resolves_its_declared_target_or_none():
+    seen = []
     for box in ("strih-snv", "strih-pp"):
         ip = _fact(box, "STRIH_IP")
         jxs = dict(e.split(":") for e in _fact(box, "STRIH_JXS_CAMERAS").split()) \
             if _fact(box, "STRIH_JXS_CAMERAS") != "none" else {}
-        for n in _fact(box, "STRIH_CAMERAS").split():
+        for n in _fact(box, "STRIH_CAMERAS").replace("none", "").split():  # a strih may have none (issue 1569)
+            seen.append(n)
             r = _bash('cambox_jxs_target "$1"', f"cam{n}")
             assert r.returncode == 0, r.stderr
             want = f"{ip}:{jxs[n]}" if n in jxs else "none"
             assert r.stdout == want + "\n", (n, r.stdout)
+    assert sorted(seen) == sorted(set(seen)), "every listed camera once, whichever strih has it"
+    sys.path.insert(0, str(REPO / "scripts"))
+    import rig_layout
+    from rig_layout_tree_1569 import committed_layout
+    off = set("1234567") - set(seen)
+    assert off == (set(rig_layout.JOINT_OFF) if committed_layout() == "joint" else set()), off
+    for n in sorted(off):  # left out of the joint layout (issue 1569): on no strih, so no JPEG XS target
+        r = _bash('cambox_jxs_target "$1"', f"cam{n}")
+        assert r.returncode == 0 and r.stdout == "none\n", (n, r.stdout, r.stderr)
 
 
+@pytest.mark.separate_layout
 def test_the_live_snv_ports_of_31_10_are_kept_and_the_pp_cameras_target_strih_pp():
     # issue 1535 (owner 18.11.2026): the PP cameras on the JPEG XS link, port 7000+N on strih-pp
     want = {"cam2": "10.77.9.202:7002", "cam3": "10.77.9.202:7003", "cam5": "10.77.9.202:7000",
@@ -86,6 +108,7 @@ def test_the_live_snv_ports_of_31_10_are_kept_and_the_pp_cameras_target_strih_pp
         assert _bash('cambox_jxs_target "$1"', cam).stdout.strip() == t, cam
 
 
+@pytest.mark.separate_layout
 def test_a_camera_its_venue_strih_does_not_declare_targets_none(tmp_path):
     d = _ndi_only_pp(tmp_path)
     want = {"cam2": "10.77.9.202:7002", "cam3": "10.77.9.202:7003", "cam5": "10.77.9.202:7000",
@@ -95,13 +118,21 @@ def test_a_camera_its_venue_strih_does_not_declare_targets_none(tmp_path):
 
 
 def test_a_camera_no_venue_lists_has_no_target():
+    """Issue 1569: a camera no strih lists (the joint layout's JOINT_OFF) is `none`, so its cambox carries no
+    drop-in; it is said on stderr. A name that is no camera, or one two venues list, is still refused."""
     r = _bash('cambox_jxs_target "$1"', "cam8")
-    assert r.returncode == 1 and r.stdout == "" and "STRIH_CAMERAS" in r.stderr
+    assert r.returncode == 0 and r.stdout == "none\n" and "no venue lists cam8" in r.stderr, r.stderr
+    for bad in ("camx", "cam0", "8", ""):
+        r = _bash('cambox_jxs_target "$1"', bad)
+        assert r.returncode == 1 and r.stdout == "" and "not a camera name" in r.stderr, bad
+    r = _bash('remote_log_sink_ip "$1"', "cam8")
+    assert r.returncode == 1 and r.stdout == "" and "STRIH_CAMERAS" in r.stderr, "a camera on no strih has no log sink"
 
 
 def test_the_venue_lookup_keeps_its_two_old_answers(tmp_path):
     # the third field must not leak into the venue (remote_log_camera_venue) or the sink
-    r = _bash('remote_log_camera_venue cam5; remote_log_sink_ip cam5')
+    cam, _ = _snv_jxs_camera()
+    r = _bash('remote_log_camera_venue "$1"; remote_log_sink_ip "$1"', cam)
     assert r.stdout.splitlines() == ["snv", "10.77.9.202"], r.stdout
     # a synthetic venue file without the JPEG XS fact (an older checkout) reads none
     (tmp_path / "strih-aa.env").write_text("STRIH_ROLE=strih\nSTRIH_IP=10.0.0.1\nSTRIH_VENUE=aa\nSTRIH_CAMERAS=2\n")
@@ -461,10 +492,14 @@ def test_apply_refuses_a_bad_target():
 
 
 def test_the_cli_prints_the_target_and_the_program():
-    r = subprocess.run(["bash", str(LIB), "--target", "cam5"], capture_output=True, text=True, timeout=60)
-    assert r.returncode == 0 and r.stdout == "10.77.9.202:7000\n", r.stderr
-    r = subprocess.run(["bash", str(LIB), "--apply-program", "cam5"], capture_output=True, text=True, timeout=60)
-    assert r.returncode == 0 and "_cjx_want=10.77.9.202:7000" in r.stdout and "_cjx_main </dev/null" in r.stdout
+    cam, target = _snv_jxs_camera()
+    assert target.startswith("10.77.9.202:"), target
+    r = subprocess.run(["bash", str(LIB), "--target", cam], capture_output=True, text=True, timeout=60)
+    assert r.returncode == 0 and r.stdout == target + "\n", r.stderr
+    r = subprocess.run(["bash", str(LIB), "--apply-program", cam], capture_output=True, text=True, timeout=60)
+    assert r.returncode == 0 and f"_cjx_want={target}" in r.stdout and "_cjx_main </dev/null" in r.stdout
     assert subprocess.run(["bash", "-n"], input=r.stdout, text=True).returncode == 0
     r = subprocess.run(["bash", str(LIB), "--target", "cam9"], capture_output=True, text=True, timeout=60)
-    assert r.returncode != 0
+    assert r.returncode == 0 and r.stdout == "none\n", "no venue lists cam9 (issue 1569)"
+    r = subprocess.run(["bash", str(LIB), "--target", "camx"], capture_output=True, text=True, timeout=60)
+    assert r.returncode != 0 and r.stdout == ""

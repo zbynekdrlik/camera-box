@@ -48,8 +48,14 @@ def _check(service, path):
 @pytest.mark.parametrize("box", ["strih-snv", "strih-pp"])
 def test_the_pinned_service_reads_every_camera_of_the_seed(box, service, tmp_path):
     text = _seed(box, tmp_path)
-    cams = tomllib.loads(text)["camera"]
-    assert len(cams) == 7, "the seed declares all seven cameras (issue 1431)"
+    cams = tomllib.loads(text).get("camera", [])
+    # issue 1569: a strih with no camera at all (strih-pp in the joint rig layout) seeds no block, and the
+    # pinned service must still read that config. Any other strih still declares all seven, but the cameras
+    # the joint layout leaves out (owner 1.12.2026: cam7) are on no strih and in no seed.
+    from rig_layout_tree_1569 import committed_off
+    none = "\nSTRIH_CAMERAS=none\n" in (BOXES / f"{box}.env").read_text()
+    assert len(cams) == (0 if none else 7 - len(committed_off())), "the seed declares every camera (issue 1431)"
+    assert not {c["id"] for c in cams} & set(committed_off())
     f = tmp_path / "bkshading.toml"
     f.write_text(text)
     r = _check(service, f)

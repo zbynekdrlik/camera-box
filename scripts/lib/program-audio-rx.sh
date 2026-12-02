@@ -11,7 +11,7 @@
 #     `obs-vban:<STRIH_PROGRAM_AUDIO_INPUT>`  STRIH_PROGRAM_VBAN_STREAMS != none (the obs-vban source,
 #                                             issue 1439: stream-pp `Zvuk z mixu`, strih-pp `ASIO zvuk`)
 #     `dante`                                 a declared Dante program device (issue 1485 / 1495:
-#                                             strih-snv `strih-obs`, stream-snv `stream-obs`)
+#                                             the `*-obs` one of STRIH_DANTE_DEVICES)
 #     nothing, rc 0                           the box has no fact file (resolume: no program receiver)
 #                                             or its facts declare neither
 #     nothing, rc 1                           the box HAS a fact file that does not load (never read as

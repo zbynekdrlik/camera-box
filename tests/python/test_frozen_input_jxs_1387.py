@@ -23,6 +23,8 @@ import os
 import pathlib
 import subprocess
 
+import pytest
+
 _ROOT = pathlib.Path(__file__).resolve().parents[2]
 WATCHDOG = _ROOT / "scripts" / "frozen-input-alert-watchdog.sh"
 HEALTH = _ROOT / "scripts" / "lib" / "frozen-input-health.sh"
@@ -158,21 +160,32 @@ def test_a_resolve_the_facts_refuse_warns_and_keeps_the_ndi_default(tmp_path):
 # --- the strih instance (enumerate mode) ---------------------------------------------------------
 
 
+@pytest.mark.separate_layout
 def test_the_strih_instance_always_watches_every_declared_jpeg_xs_camera_beside_the_enumeration(tmp_path):
     rig = Rig(tmp_path, STRIH_LOG)
     rig.run(STRIH_SNV)
     assert rig.probed() == ["JXS cam2 src", "JXS cam3 src", "JXS cam5 src", "NDI cam3"]
 
 
+def _snv_jxs_inputs():
+    """strih-snv's declared JPEG XS camera inputs, from the committed fact file (issue 1569: which cameras that
+    is follows the rig layout)."""
+    line = next(ln for ln in (_ROOT / "scripts" / "strih-boxes" / "strih-snv.env").read_text().splitlines()
+                if ln.startswith("STRIH_JXS_CAMERAS="))
+    return [f"JXS cam{e.split(':')[0]} src" for e in line.split("=", 1)[1].split()]
+
+
 def test_the_strih_instance_pages_a_frozen_jpeg_xs_camera_its_log_never_enumerated(tmp_path):
+    *others, frozen = _snv_jxs_inputs()
+    assert others, "a declared camera beside the frozen one"
     rig = Rig(tmp_path, STRIH_LOG)
-    env = dict(STRIH_SNV, FROZEN_SOURCES="JXS cam5 src")
+    env = dict(STRIH_SNV, FROZEN_SOURCES=frozen)
     rig.run(env)
     rig.run(env)
     log = rig.notify_log.read_text()
-    assert "#1069" in log and "JXS cam5 src: received=5000 not advancing" in log
-    for other in ("JXS cam2 src: received", "JXS cam3 src: received", "NDI cam3: received"):
-        assert other not in log
+    assert "#1069" in log and f"{frozen}: received=5000 not advancing" in log
+    for other in [*others, "NDI cam3"]:
+        assert f"{other}: received" not in log
 
 
 def test_the_strih_instance_on_an_ndi_venue_watches_only_what_it_enumerates(tmp_path):
