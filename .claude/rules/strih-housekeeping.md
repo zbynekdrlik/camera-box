@@ -227,6 +227,41 @@ takes a VLAN filter rule with a queue action, and every Dante flow arrives on th
 - The strih-pp ixgbe and the stream boxes run the same code; whether their driver takes the VLAN rule is
   read from their state file after the next deploy, never assumed.
 
+## RustDesk's hourly server restart is held (issue 1569, E2E 46799934329, 2.12.2026)
+
+The finding that started it: in E2E 46799934329, the CAM4 window's copies=2 gaps=2 came from ONE strih
+graphics loop at 05:26:53.500. That loop took 112 ms wall, 100.82 ms of it in the display stage, and
+88 ms off CPU, so `lagged=2` and the program lost 2 frames.
+
+- **The cause is RustDesk's hourly restart.** RustDesk 1.4.9's service restarts its `--server` (and with
+  it the `--tray`) every 3600 s. This is hard-coded in `src/platform/linux.rs` `should_start_server`, and
+  no option turns it off. The restart before that stall was at 05:26:48.8.
+- **The same signature, three times on 2.12.2026:**
+  - 01:26:46, a lag (restart at 01:26:42);
+  - 05:26:53, a 2-frame lag under the event load;
+  - 06:26:53, a 50 ms loop without load.
+- **The hold.** `should_start_server` skips the restart while `ps aux` shows a line holding
+  "`<its exe> --cm`". setup step 11b therefore writes a second drop-in,
+  `rustdesk.service.d/51-camera-box-rustdesk-hold.conf` (`strih_housekeeping_rustdesk_hold_text`).
+  - Its `ExecStartPost=-/bin/bash -c 'exec -a "/usr/bin/rustdesk --cm-hold" /bin/sleep infinity & disown'`
+    keeps such a line in the unit's own cgroup, so the hold starts and stops with the unit.
+  - The leading `-` means a failed hold never fails the RustDesk start.
+- **It changes nothing else in RustDesk.** RustDesk kills processes by pattern only for `--cm-no-ui` and
+  `--server`, and finds its own processes by their real exe. A display change still restarts the server.
+  The one cost: a closed session no longer triggers the 60 s cleanup restart either.
+- **Setup:** the hold rides the CPU drop-in's reload and restart. One `restart rustdesk.service` is what
+  RustDesk did every hour anyway; it drops a connected remote session once. A `none` box removes the
+  file, but only when it is ours (header-checked).
+- **verify `(hk-rustdesk-hold)`** (`strih_housekeeping_rustdesk_hold_row`) checks:
+  - the file is present and as rendered;
+  - the RUNNING service's real exe (`/proc/<MainPID>/exe`) plus ` --cm` appears in some process's
+    `cmdline`, read with one `grep -alF`;
+  - rustdesk.service down reads as a NOTE.
+- **Tests:** `tests/python/test_strih_rustdesk_hold_1569.py`.
+- **This is a mitigation, not the fix.** Any X client can stall the program the same way; the fix is
+  obs's. With v0.4.75 the stall-probe names the blocking call, and the follow-up is to present the
+  displays off the graphics thread (obs#132).
+
 ## What moves, and how
 
 - **Which NIC: the ONE rule of `strih_lx_rig_nic`, in the oneshot too (strih-pp 27.11.2026).** Override,

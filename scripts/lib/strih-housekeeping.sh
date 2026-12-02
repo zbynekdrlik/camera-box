@@ -458,6 +458,59 @@ strih_housekeeping_dropin_text() {
   printf '[Service]\nCPUAffinity=%s\nNice=%s\n' "${1:?cpus required}" "$STRIH_HOUSEKEEPING_NICE"
 }
 
+# --- issue 1569: RustDesk's hourly server restart, held (E2E 46799934329, 2.12.2026) ----------------------
+# RustDesk 1.4.9's service kills and restarts its --server (and with it the --tray) every 3600 s. This is
+# hard-coded in src/platform/linux.rs should_start_server ("a workaround for SpotUdp and x server get displays
+# failure"); no option turns it off. Each restart stalls X, and the strih OBS graphics thread waits with it:
+# at 05:26:53 one loop took 112 ms (88 ms off CPU in the display stage) and the program lagged 2 frames; the
+# same at 01:26:46, and 50 ms at 06:26:53. should_start_server skips the restart while `ps aux` shows a line
+# holding "<its exe> --cm" (an open connection manager). This second rustdesk.service drop-in keeps such a
+# line: a sleep named "<exe> --cm-hold" in the unit's own cgroup, so it lives and dies with the unit. RustDesk
+# kills by pattern only `--cm-no-ui` and `--server`, and finds its own processes by their real exe, so the
+# hold touches nothing else; a display change still restarts the server. verify (hk-rustdesk-hold) reads the
+# running service's real exe and the hold line.
+STRIH_HOUSEKEEPING_RUSTDESK_HOLD="/usr/bin/rustdesk --cm-hold"
+strih_housekeeping_rustdesk_hold_path() {
+  printf '%s/etc/systemd/system/rustdesk.service.d/51-camera-box-rustdesk-hold.conf\n' "${STRIH_HOUSEKEEPING_ROOT:-}"
+}
+strih_housekeeping_rustdesk_hold_text() {
+  printf '%s\n' "$STRIH_HOUSEKEEPING_HEADER"
+  printf '%s\n' "# issue 1569: hold RustDesk's hourly --server restart (it stalls X and the strih OBS program)"
+  # the single quotes are systemd's, around the bash -c text; '-': a failed hold never fails the unit start
+  printf '[Service]\nExecStartPost=-/bin/bash -c '\''exec -a "%s" /bin/sleep infinity & disown'\''\n' \
+    "$STRIH_HOUSEKEEPING_RUSTDESK_HOLD"
+}
+
+# strih_housekeeping_rustdesk_hold_row -> the (hk-rustdesk-hold) row: the drop-in as rendered, and a running
+# process line holding "<the running service's exe> --cm" (what RustDesk's get_cm() looks for).
+strih_housekeeping_rustdesk_hold_row() {
+  local dest pid exe hit proc="${STRIH_HOUSEKEEPING_PROC:-/proc}"
+  dest="$(strih_housekeeping_rustdesk_hold_path)"
+  if ! [ -f "$dest" ]; then
+    bad "(hk-rustdesk-hold) ${dest} missing -- re-run setup-strih.sh step 11b (RustDesk restarts its server every hour and stalls the OBS program, issue 1569)"
+    return 0
+  fi
+  if ! cmp -s "$dest" <(strih_housekeeping_rustdesk_hold_text); then
+    bad "(hk-rustdesk-hold) ${dest} drifted from the rendered text -- re-run setup-strih.sh step 11b"
+    return 0
+  fi
+  pid="$(systemctl show -p MainPID --value rustdesk.service 2>/dev/null || true)"
+  case "$pid" in
+    ''|0|*[!0123456789]*) note "(hk-rustdesk-hold) rustdesk.service is not running -- the hold is graded once it runs"; return 0 ;;
+  esac
+  exe="$(readlink "${proc}/${pid}/exe" 2>/dev/null || true)"
+  if [ -z "$exe" ]; then
+    bad "(hk-rustdesk-hold) the exe of rustdesk.service (pid ${pid}) is unreadable"
+    return 0
+  fi
+  hit="$(grep -alF -- "${exe} --cm" "$proc"/[0123456789]*/cmdline 2>/dev/null | head -n 1 || true)"
+  if [ -n "$hit" ]; then
+    ok "(hk-rustdesk-hold) RustDesk's hourly server restart is held: pid $(basename "$(dirname "$hit")") shows '$(tr '\000' ' ' < "$hit" 2>/dev/null | sed 's/ *$//' || true)'"
+  else
+    bad "(hk-rustdesk-hold) no process shows '${exe} --cm': RustDesk restarts its server every hour and stalls the OBS program (issue 1569) -- systemctl restart rustdesk.service"
+  fi
+}
+
 # strih_housekeeping_ours FILE -> rc 0 when FILE carries our header on its first line (its second after a
 # shebang).
 strih_housekeeping_ours() {
@@ -505,7 +558,7 @@ _strih_housekeeping_put() {
 # strih_housekeeping_install USER HOME -> setup-strih step 11b's housekeeping half. rc 1 named on a failure
 # (a unit restart that fails is a WARN: the unit keeps running on its old placement, verify FAILs it).
 strih_housekeeping_install() {
-  local user="${1:?user required}" home="${2:?home required}" hk irq task owner rc entry scope unit dest live proc drv
+  local user="${1:?user required}" home="${2:?home required}" hk irq task owner rc hrc entry scope unit dest live proc drv
   owner="${STRIH_HOUSEKEEPING_OWNER:-root:root}"
   hk="$(strih_lx_housekeeping_cpus)" || { echo "housekeeping: the box fact STRIH_HOUSEKEEPING_CPUS cannot be read" >&2; return 1; }
   if [ "$hk" = none ]; then
@@ -551,6 +604,15 @@ strih_housekeeping_install() {
       rc=0; _strih_housekeeping_put "$dest" 0644 "$owner" housekeeping strih_housekeeping_dropin_text "$task" || rc=$?
     fi
     [ "$rc" != 1 ] || return 1
+    if [ "$unit" = rustdesk.service ]; then
+      # issue 1569: the hold rides the same reload + restart as the CPU drop-in (the restart starts it)
+      hrc=0; _strih_housekeeping_put "$(strih_housekeeping_rustdesk_hold_path)" 0644 "$owner" housekeeping strih_housekeeping_rustdesk_hold_text || hrc=$?
+      [ "$hrc" != 1 ] || return 1
+      if [ "$hrc" = 0 ]; then
+        rc=0
+        echo "  housekeeping: issue 1569: RustDesk's hourly server restart held (it stalls X and the OBS program)"
+      fi
+    fi
     [ "$rc" = 0 ] || continue
     # a unit that is not running (or not installed yet: rustdesk is step 16b, the display watch 16d) is
     # never started; it takes the drop-in when it starts.
@@ -572,7 +634,7 @@ strih_housekeeping_install() {
 # checked; the conf file is a bare list, always ours by its name), units are reloaded only when a drop-in
 # went. The live netdev_budget_usecs is left as it runs (the kernel default comes back at the next boot).
 strih_housekeeping_remove() {
-  local user="$1" home="$2" f entry scope unit
+  local user="$1" home="$2" f h entry scope unit
   f="$(strih_housekeeping_conf_path)"
   [ ! -e "$f" ] || { rm -f "$f" && echo "  housekeeping: removed ${f} (STRIH_HOUSEKEEPING_CPUS=none)"; } || return 1
   for f in "$(strih_housekeeping_sysctl_path)" "$(strih_housekeeping_udev_path)" "$(strih_housekeeping_hook_path)"; do
@@ -584,6 +646,11 @@ strih_housekeeping_remove() {
   for entry in "${STRIH_HOUSEKEEPING_UNITS[@]}"; do
     scope="${entry%%:*}"; unit="${entry#*:}"
     f="$(strih_housekeeping_dropin_path "$scope" "$unit" "$home")"
+    if [ "$unit" = rustdesk.service ]; then   # issue 1569: the hold goes with the CPU drop-in's reload
+      h="$(strih_housekeeping_rustdesk_hold_path)"
+      if [ -e "$h" ] && ! strih_housekeeping_ours "$h"; then echo "  WARNING: ${h} is not ours (no camera-box header) -- left alone" >&2
+      elif [ -e "$h" ]; then rm -f "$h" && echo "  housekeeping: removed ${h}" || return 1; fi
+    fi
     [ -e "$f" ] || continue
     if [ -L "${f%/*}" ] || [ -L "$f" ]; then echo "  WARNING: ${f} (or its directory) is a symlink -- left alone" >&2; continue; fi
     if ! strih_housekeeping_ours "$f"; then echo "  WARNING: ${f} is not ours (no camera-box header) -- left alone" >&2; continue; fi
@@ -989,6 +1056,8 @@ strih_housekeeping_grade_report() {
   # (hk-unit) each placed unit's RUNNING process, and the OBS launcher (its shutdown watch), on the task CPU;
   # the program-audio sampler (TEST mode only: down is a NOTE) on the OBS mask, off every IRQ CPU.
   _strih_housekeeping_unit_row system rustdesk.service "$user" "$task" "$home" rustdesk.service 1
+  # (hk-rustdesk-hold) issue 1569: RustDesk's hourly server restart held (it stalls the OBS program).
+  strih_housekeeping_rustdesk_hold_row
   _strih_housekeeping_unit_row user strih-display-watch.service "$user" "$task" "$home" strih-display-watch.service 1
   _strih_housekeeping_unit_row user strih-obs.service "$user" "$task" "$home" launcher 0
   _strih_housekeeping_unit_row user "${STRIH_PROGRAM_AUDIO_UNIT:-program-audio-sampler.service}" "$user" "${iso:-unread}" "$home" sampler 0
