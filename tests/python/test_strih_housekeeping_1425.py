@@ -33,7 +33,7 @@ LEAKY = ("STRIH_LX_IP", "STRIH_NIC_IFACE", "STRIH_BOXES_DIR", "OBS_FLEET", "STRI
          "STRIH_HOUSEKEEPING_IRQ_CPUS", "STRIH_HOUSEKEEPING_IRQ_ONLY_CPUS", "OBS_BOX_ONLINE_CPUS", "STRIH_PROGRAM_AUDIO_SYSFS",
          "STRIH_PROGRAM_AUDIO_ISOLATED_CONF",
          "STRIH_HOUSEKEEPING_ROOT", "STRIH_HOUSEKEEPING_SYS", "STRIH_HOUSEKEEPING_PROC", "STRIH_HOUSEKEEPING_CGROUP",
-         "ETHTOOL")
+         "ETHTOOL", "STRIH_NIC_DANTE_STATE", "STRIH_DANTE_RX_VLAN")
 # issue 1569: the system units pinned to the task CPU by affinity alone (strih-cpu-map 1.12.2026)
 PIN_UNITS = ("intercom-hub.service", "nvidia-powerd.service", "systemd-logind.service", "dbus.service")
 ME = subprocess.run(["id", "-un"], capture_output=True, text=True, check=True).stdout.strip()
@@ -185,6 +185,8 @@ def _render_and_run(tmp_path, sysr, irq_dir, bin_dir, env, render_env=None, real
     assert r.returncode == 0, r.stderr
     full = {k: v for k, v in os.environ.items() if k not in LEAKY}
     full["STRIH_HOUSEKEEPING_IRQ_ONLY_CPUS"] = "none"
+    # issue 1569: the oneshot's Dante-queue outcome file goes to the test dir, never /run
+    full["STRIH_NIC_DANTE_STATE"] = str(tmp_path / "dante.state")
     full.update(env)
     full.update({"SYS_ROOT": str(sysr), "IRQ_DIR": str(irq_dir), "PATH": "%s:%s" % (bin_dir, full["PATH"]),
                  "CARRIER_WAIT_S": env.get("CARRIER_WAIT_S", "0"),
@@ -664,7 +666,9 @@ def _grade_env(tmp_path, irq_aff=("1", "1", "1"), combined=2, nice=10, cpus="0",
     stats.mkdir()
     (stats / "rx_missed_errors").write_text("7\n")
     (stats / "rx_dropped").write_text("0\n")
-    env.update({"STRIH_HOUSEKEEPING_SYS": str(sysr), "STRIH_HOUSEKEEPING_PROC": str(proc), "STRIH_NIC_IFACE": "enp7s0",
+    # issue 1569: the placement oneshot's Dante-queue outcome; these fakes list no filter rule, so `none`
+    (tmp_path / "dante.state").write_text("none the driver refused the VLAN filter rule\n")
+    env.update({"STRIH_NIC_DANTE_STATE": str(tmp_path / "dante.state"), "STRIH_HOUSEKEEPING_SYS": str(sysr), "STRIH_HOUSEKEEPING_PROC": str(proc), "STRIH_NIC_IFACE": "enp7s0",
                 "STRIH_HOUSEKEEPING_IPADDR": "", "STRIH_HOUSEKEEPING_SAMPLE_S": "0",
                 "FAKE_REBALANCE_SHOW": REBALANCE_RAN_OK, "FAKE_OBS_SHOW": OBS_STARTED,
                 "FAKE_CHECK_SHOW": REBALANCE_RAN_OK})
@@ -696,8 +700,9 @@ SOFTNET_AFTER = ("0000aa10 00000000 00000012 " + "00000000 " * 9 + "00000000\n"
 def test_a_placed_box_passes_every_row(tmp_path):
     out = _grade(tmp_path)
     rows = out.splitlines()
+    # issue 1569: the fixture's NIC lists no filter rule, so its Dante-queue row is the `none` NOTE
     assert all(r.startswith("PASS") or r.startswith("NOTE (hk-rx)") or r.startswith("NOTE (hk-softnet)")
-               for r in rows), out
+               or r.startswith("NOTE (hk-dante-queue)") for r in rows), out
     assert "NOTE (hk-rx) enp7s0: rx_missed_errors +0, rx_dropped +0 over 0 s, total missed 7 (report-only)" in out
     assert "PASS (hk-cpus) housekeeping CPUs 0-1 = online 0-15 minus the OBS mask 2-15: rig NIC IRQs on 0-1, tasks on 0" in out
     assert "PASS (hk-irq) enp7s0: every IRQ on one housekeeping CPU of 0-1: 134->1 135->1 136->1" in out
@@ -705,7 +710,7 @@ def test_a_placed_box_passes_every_row(tmp_path):
     assert "PASS (hk-unit) sampler: pid 4003 runs on CPUs 2-15 at nice 10" in out
     for tag in ("(hk-cpus)", "(hk-rss)", "(hk-irq)", "(hk-hooks)", "(hk-sysctl)", "(hk-slice)", "(hk-unit) rustdesk.service",
                 "(hk-unit) strih-display-watch.service", "(hk-unit) launcher", "(hk-softnet)", "(hk-unit) sampler",
-                "(hk-rebalance)", "(hk-obs-rebalance)", "(hk-rebalance-check)"):
+                "(hk-rebalance)", "(hk-obs-rebalance)", "(hk-rebalance-check)", "(hk-dante-queue)"):
         assert any(tag in r for r in rows), (tag, out)
 
 
