@@ -2633,7 +2633,7 @@ else
   # by #757's new step 4f (a pre-record phase auto-pin, see further down this file)
   # pre-record phase auto-pin step (phase-sync-gate computes the offsets, genlock-jitter-report
   # parses the calibration window's audit log).
-  cargo build --release --bin frozen-camera-gate --bin render-budget-gate --bin mv-fps-gate --bin av-restart-sync-gate --bin zero-loss-restart-gate --bin phase-sync-gate --bin genlock-jitter-report --bin phase-sync-active-floor-gate  # airuleset:build-ok
+  cargo build --release --bin frozen-camera-gate --bin render-budget-gate --bin mv-fps-gate --bin av-restart-sync-gate --bin zero-loss-restart-gate --bin phase-sync-gate --bin genlock-jitter-report --bin phase-sync-active-floor-gate --bin ndi-recv-probe  # airuleset:build-ok
 fi
 
 # [1/8] frame-probe (cam2 painter) sha-pin — the PIN that CONFIRMS the [0/8] frame-probe auto-align
