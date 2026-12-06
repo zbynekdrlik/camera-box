@@ -173,6 +173,7 @@ const FACT_KEYS: &[&str] = &[
     "STRIH_HOUSEKEEPING_CPUS",
     "STRIH_DANTE_GM_ADDR", // issue 1553: the address dev1 grades the venue against
     "STRIH_EGRESS_PACING_RATE", // issue 1553: the rig NIC sender egress pacing (none | <N>mbit | <N>gbit)
+    "STRIH_PROGRAM_AUDIO_SYNC_MS", // issue 1569: the program audio OBS sync offset (none | ms)
 ];
 
 // ---------------------------------------------------------------------------------------------
@@ -271,6 +272,7 @@ fn loader_loads_strih_lx_facts() {
         "STRIH_HOUSEKEEPING_CPUS=0-3",
         // issue 1553: the sender egress pacing, one value on every box.
         "STRIH_EGRESS_PACING_RATE=900mbit",
+        "STRIH_PROGRAM_AUDIO_SYNC_MS=none",
         "LOADED=strih-snv",
     ] {
         assert!(

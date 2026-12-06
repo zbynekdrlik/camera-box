@@ -245,6 +245,10 @@ obs_box_stream_seed_manifest_json() {
   # issue 1436 (owner 25.10.2026): the Audio Monitor plugin's filter on the program input plays it to the
   # operator's locked headphone sink, as on the Windows stream box (seeded only when the input has none)
   printf '  "program_audio_monitor_filter": "%s",\n' "$OBS_BOX_STREAM_AUDIO_MONITOR_FILTER_DEVICE"
+  # issue 1569: the program audio's OBS sync offset (box fact STRIH_PROGRAM_AUDIO_SYNC_MS, the loader made it an
+  # integer on the stream role); the seeder sets it on that input at the OBS start
+  local _sync_ms; _sync_ms="$(strih_lx_program_audio_sync_ms)"
+  [ "$_sync_ms" = none ] || printf '  "program_audio_sync_ms": %s,\n' "$_sync_ms"
   # issue 1465 item 3: no pulse capture input may capture the operator's headphone mix into the program
   printf '  "pulse_capture": "forbid",\n'
   # issue 1462: ONE Development design per box (fact STRIH_STREAM_DEV_SCENE). clip = the stream-pp
@@ -423,6 +427,33 @@ obs_box_stream_dev_grade() {
       *) bad "(dev-scene) unexpected verifier output: ${line}" ;;
     esac
   done <<<"$out"
+  return 0
+}
+
+# obs_box_stream_audio_sync_grade SCRIPTS_DIR -> verify-strih's (audio-sync) row of issue 1569: the program
+# audio's OBS sync offset in the running OBS equals the box fact STRIH_PROGRAM_AUDIO_SYNC_MS (the stream A/V
+# alignment the seeder sets at each OBS start; program_audio_vban.py --sync-offset). OBS not answering is a NOTE. Uses the caller's ok/bad/note; rc 0.
+obs_box_stream_audio_sync_grade() {
+  local here="${1:?scripts dir required}" want name out rc=0
+  want="$(strih_lx_program_audio_sync_ms 2>/dev/null)" || want=""
+  name="$(strih_lx_program_audio_input 2>/dev/null)" || name="the program-audio input"
+  if [ -z "$want" ] || [ "$want" = none ]; then
+    note "(audio-sync) not graded: the box declares no STRIH_PROGRAM_AUDIO_SYNC_MS (issue 1569)"; return 0
+  fi
+  out="$(timeout 20 python3 "${OBS_BOX_AUDIO_SYNC_READER:-${here}/program_audio_vban.py}" --sync-offset \
+    --host "${OBS_WS_HOST:-127.0.0.1}" --manifest "${OBS_BOX_AUDIO_SYNC_MANIFEST:-/opt/camera-box/strih-seed.json}" 2>&1)" || rc=$?
+  out="${out##*$'\n'}"
+  if [ "$rc" = 2 ] || [ "$rc" = 124 ]; then
+    note "(audio-sync) OBS websocket not answering (${out}) -- the sync offset of ${name} is graded while OBS runs"
+  elif [ "$rc" != 0 ]; then
+    bad "(audio-sync) the sync-offset reader failed (rc ${rc}: ${out}) -- run program_audio_vban.py --sync-offset by hand"
+  elif [ "$out" = "$want" ]; then
+    ok "(audio-sync) ${name} sync offset ${out} ms = the box fact STRIH_PROGRAM_AUDIO_SYNC_MS"
+  elif [ "$out" = absent ]; then
+    bad "(audio-sync) the program-audio input ${name} is absent from the OBS collection"
+  else
+    bad "(audio-sync) ${name} sync offset reads ${out} ms, the box fact says ${want} ms -- the seeder sets it at the next OBS start (strih-obs-start.sh runs strih_scenes.py --bootstrap); a new measured value is a fact change (issue 1569)"
+  fi
   return 0
 }
 

@@ -195,7 +195,7 @@ def _lines(path):
 # --- the fact --------------------------------------------------------------------------------------------
 
 def test_the_fact_is_the_last_key_and_every_box_paces_at_900mbit():
-    r = _run("strih_box_fact_keys | tail -n 1")
+    r = _run("strih_box_fact_keys | tail -n 2 | head -n 1")  # issue 1569 appended STRIH_PROGRAM_AUDIO_SYNC_MS
     assert r.returncode == 0, r.stderr
     assert r.stdout.strip() == "STRIH_EGRESS_PACING_RATE"
     for box in BOX_NAMES:

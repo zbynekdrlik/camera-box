@@ -118,3 +118,25 @@ _strih_box_dante_margin_ok() {
     echo "$n STRIH_DANTE_RX_STAMP_MARGIN_MS '${m}' must be none or ms 0..50, up to 6 decimals (obs#96, issue 1425)" >&2; return 1; fi
   return 0
 }
+
+# _strih_box_audio_sync_ok NAME ROLE VALUE -> issue 1569: STRIH_PROGRAM_AUDIO_SYNC_MS = the OBS Sync Offset of
+# the program-audio input (ms, POSITIVE delays the audio), the box's stream A/V alignment: the launch seeder
+# sets it (program_audio_vban.ensure_audio_sync_offset), verify reads it back. The stream role declares it,
+# the strih role may keep none (its input is left as it is). OBS's range is -950..20000 ms; the digit set is
+# spelled out (a bracket range follows the locale). rc 1 with the reason on stderr.
+_strih_box_audio_sync_ok() {
+  local name="$1" role="$2" v="$3"
+  if [ "$v" = none ]; then
+    [ "$role" != stream ] && return 0
+    echo "strih-box ${name}: STRIH_PROGRAM_AUDIO_SYNC_MS must be the program audio's OBS sync offset in ms on the stream role, not none (issue 1569)" >&2
+    return 1
+  fi
+  if [[ ! "$v" =~ ^-?(0|[123456789][0123456789]{0,4})$ ]] || [ "$v" -lt -950 ] || [ "$v" -gt 20000 ]; then
+    echo "strih-box ${name}: STRIH_PROGRAM_AUDIO_SYNC_MS '${v}' must be none or the OBS sync offset in ms (an integer -950..20000)" >&2
+    return 1
+  fi
+  return 0
+}
+
+# strih_lx_program_audio_sync_ms -> the loaded box's STRIH_PROGRAM_AUDIO_SYNC_MS (issue 1569).
+strih_lx_program_audio_sync_ms() { strih_box_fact STRIH_PROGRAM_AUDIO_SYNC_MS; }
