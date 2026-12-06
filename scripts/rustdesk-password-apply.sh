@@ -13,7 +13,7 @@ set -euo pipefail
 # the deploy arm's defaults) and run `sudo -n rustdesk --password` there. The value travels on the ssh
 # STDIN only, never in an argv on dev1 (RustDesk 1.4.x has no other way to set it, so the `rustdesk`
 # process on the box sees it in its own argv for the moment it runs: a CLI limit, local to the box). Its
-# output is discarded (never echoed). A box name without a dot that does not resolve is tried as <box>.lan.
+# output is discarded (never echoed). A box name without a dot that does not resolve is tried as <box>.remote.lan (router_snv: resolves at either venue, mikrotik-nlm#1).
 # Exit 0 only when every box applied; each box prints one `<box>: applied` / `<box>: FAILED (...)` line.
 #
 # Seams for the tests: RUSTDESK_APPLY_SSHPASS (default sshpass), RUSTDESK_APPLY_RESOLVE (default getent hosts).
@@ -32,7 +32,7 @@ for box in "$@"; do
   host="$box"
   case "$box" in
     *.*) ;;
-    *) $RESOLVE "$box" >/dev/null 2>&1 || host="${box}.lan" ;;
+    *) $RESOLVE "$box" >/dev/null 2>&1 || host="${box}.remote.lan" ;;
   esac
   if printf '%s\n' "$RUSTDESK_PERMANENT_PASSWORD" | "$SSHPASS_BIN" -p "${STRIH_LX_PW:-newlevel}" timeout 40 ssh \
       -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR "${USER_NAME}@${host}" "$REMOTE"; then

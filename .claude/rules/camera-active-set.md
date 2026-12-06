@@ -1,6 +1,7 @@
 ---
 paths:
   - "scripts/camera-set.sh"
+  - "scripts/camera_active_default.py"
   - "scripts/recording-e2e.sh"
   - "scripts/rig-mode.sh"
   - "scripts/set-ndi-mapping.py"
@@ -15,13 +16,13 @@ paths:
 
 **CURRENT (issue 1413, owner 12.10.2026): the SNV rig SHRANK to `cam2 cam3 cam5`** — cam1/cam4/cam6/cam7
 moved to Poprad (`scripts/strih-boxes/strih-pp.env` `STRIH_CAMERAS=1 4 6 7`). The default is the SNV
-venue's `STRIH_CAMERAS` (strih-snv.env `2 3 5`) as cam names, pinned EQUAL by
-`harness_camera_set.rs::camera_active_set_default_is_the_snv_venue_cameras_1413`; the source box is
+venue's `STRIH_CAMERAS` as cam names, READ from strih-snv.env since issue 1569 (`2 3 5` in the `separate`
+layout, all seven in `joint`); the source box is
 cam5, the SNV box whose USB-C carries the test camera (`CAMERA_TEST_CAMERA_BOX`, set only for the
 default set, 14.10.2026 -- the release E2E aborted at the issue-1371 step with the camera on cam5
 and the derived source on cam3; an explicit set keeps the first-routable derivation); `CAMERA_ALIGN_SET` is cam3 + every strih-routable active camera (`camera_align_default`,
-SNV `cam3 cam5`, the unconditional cam4 is gone); the five python mirrors + the
-`rig-dev-handover-check.sh` fallback carry `cam2 cam3 cam5`. The PP cameras keep every fact and are
+SNV `cam3 cam5`, the unconditional cam4 is gone); the five python mirrors read the same fact file (issue 1569,
+below). The PP cameras keep every fact and are
 maintained through the dantesync fleet's PP `reach` rows (`.claude/rules/dantesync-fleet.md`), never
 through this SNV measurement set: dantesync, and the camera-box binary through
 `deploy-fleet.sh --venue <name>` + the ci.yml away-venue step + the version gate's report-only
@@ -30,6 +31,11 @@ through this SNV measurement set: dantesync, and the camera-box binary through
 opened elsewhere cut at the switch schedule's start, where the frames before the cut sit outside
 every window, and the strih burn counter jump of that cut was charged as one real drop in every
 run (`tests/python/test_sweep_starts_at_source_1413.py`). Everything below is the history before it.
+
+**Rig layouts (issue 1569, rig-layout.md):** the default is READ from strih-snv.env (`_camera_set_home_cameras`;
+the five python mirrors through `scripts/camera_active_default.py`), so there is no literal to keep in step any
+more: `separate` = `cam2 cam3 cam5`, `joint` = `cam1 ... cam7`. A test that pins the `separate` default carries
+`@pytest.mark.separate_layout`, or in Rust passes `rig_layout::separate_boxes()` as `STRIH_BOXES_DIR`.
 
 `CAMERA_ACTIVE_SET` (`scripts/camera-set.sh`, #827) is the ONE declared list of cameras physically
 installed and MEASURED TODAY (default `cam1 cam2 cam3 cam4 cam5 cam6 cam7` — the FULL seven-camera
@@ -185,6 +191,11 @@ The verdict needs NO change either way: per-node analysis is scoped to each node
 window, so a camera dropped from the sweep is never analysed/gated (identical to retired cam5/6/7).
 
 ## Retiring a camera — the default LITERAL is independently duplicated in FIVE standalone Python scripts, grep the whole repo before trusting one file's change is enough
+
+**History since issue 1569:** there is no literal any more. camera-set.sh and the five scripts read the
+home strih's `STRIH_CAMERAS` (`_camera_set_home_cameras`, `scripts/camera_active_default.py`), and the two
+lock tests below pin that ONE reader. A retirement is `CAMERA_MEASURE_EXCLUDE` or a fact edit. The
+resolved-shape tests named below still matter: they now run against the `separate` fact directory.
 
 Changing which cameras are in the default `CAMERA_ACTIVE_SET` is NOT a one-file edit, even though
 `camera-set.sh` is the "ONE declared list" for every SOURCED bash consumer. FIVE standalone Python

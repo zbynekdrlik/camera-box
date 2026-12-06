@@ -13,8 +13,9 @@ paths:
 Owner ROZHODNUTÉ 18.11.2026 (repeated since the project start): the full-path E2E is a STRICT zero
 frame / zero sample loss gate for the WHOLE OBS session. A 4-5 min recording window is a sample; a
 frame repeated or a slice lost between two runs made every run green while the rig was not. The audio
-half is `dante_input_continuity.py`'s `session` check (a gated counter above 0 on the opening status
-line FAILs). This is the video half, BLOCKING.
+half is `dante_input_continuity.py`'s `session` check (a gated counter that grew between the end of
+the OBS start settle -- this gate's `SETTLE_S`, owner 1.12.2026 -- and the opening status line FAILs).
+This is the video half, BLOCKING.
 
 ## The decision (`scripts/genlock_session_continuity.py`, pure)
 
@@ -48,6 +49,11 @@ Input = one box's whole-session read (below). Per input:
   is the day before). The decision uses `day x 86400 + time`; the heuristic is kept only for a dense read
   without stamps (the tests' raw grep). The settle base is the last line before the FIRST line past the
   settle, in file order, never "any line at or before it".
+- **An IDLE input (issue 1569):** an UNDECLARED input with only `frames=0` JPEG XS windows and no
+  genlock audit line in the whole session (the rig layout leaves its camera out, so nobody sends to
+  it: the joint layout 1 3 4 6 7 left `JXS cam2 src` / `JXS cam5 src` in strih OBS) is graded and
+  shown as `IDLE` (`idle`, the report says `nečinný vstup`), never gating. A DECLARED camera with no
+  frame stays UNKNOWN; an undeclared input that ever had a frame, or has an audit line, is graded.
 - **A camera the run acked offline** (`PREFLIGHT_EXCLUDED_CAMS` -> `camera_strih_input`, `--exclude`) is
   graded and shown, never gating (`excluded`, the report says `kamera kvitovaná offline`).
 - **The strih `CG-obs` input is report-only** (owner ROZHODNUTÉ 20.11.2026: the cg feed from the

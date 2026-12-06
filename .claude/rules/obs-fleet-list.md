@@ -281,10 +281,10 @@ Per-facet decision (by each facet's PREMISE — a platform-neutral read joins, a
 
 ## The Poprad rows (issue 1412)
 
-`strih-pp|strih-pp.lan|linux-genlock|traveling` and `stream-pp|stream-pp.lan|linux-genlock|traveling`:
+`strih-pp|strih-pp.remote.lan|linux-genlock|traveling` and `stream-pp|stream-pp.remote.lan|linux-genlock|traveling`:
 NAME rows (dev1 reaches the PP LAN as 10.76.8.x through the companion-pp subnet router, the boxes
 carry 10.77.8.x, so an IP row could never equal `STRIH_IP`). issue 1426 added
-`resolume-pp|resolume-pp.lan|windows-genlock|traveling` (the PP CG PC) the same way, and all three
+`resolume-pp|resolume-pp.remote.lan|windows-genlock|traveling` (the PP CG PC) the same way, and all three
 are in `build-parity`. **issue 1441: strih-pp + stream-pp are also in genlock-lock, render-freeze,
 audio-mixer and obs-handles** (they serve every :8899 facet those read; read 18.10.2026). Each
 watchdog reads a traveling row only while it is home (`obs_fleet_is_home` / `obs_fleet_poll_now`;

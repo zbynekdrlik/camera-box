@@ -32,7 +32,7 @@ Rules live in `.claude/rules/` and auto-load on their `paths:`. One short line p
   - Genlock latency is ONE user knob in MS (#235): `OBS_GENLOCK_LATENCY_MS=N` (canonical; `OBS_GENLOCK_RESERVE_MS` is the back-compat alias; prod=3ms). Setting it implies ts-align on; preload is internal/auto-derived. Display: `latency = N ms (≈ M frames)`.
 - OBS launch/recovery on strih/stream → load `.claude/skills/obs-ops`
 - OBS launch-path contract → obs-launch-paths.md
-- `--display` HDMI path (connector/phantom-fb detect, upscale cap, capture-dropped counter) → load `.claude/skills/display`
+- `--display` HDMI path (connector/phantom-fb, upscale cap, capture-dropped) → load `.claude/skills/display`
 - Linux OBS boxes without / after plugging / … → display-hotplug.md
 - Cameraman HDMI preview SOURCE resolution → cameraman-preview-source.md
 - CI artifacts, Discord notify, probe binary flow → load `.claude/skills/ci`
@@ -57,7 +57,7 @@ Rules live in `.claude/rules/` and auto-load on their `paths:`. One short line p
 - Stream-box headphone monitor → stream-headphone-monitor.md
 - The A/V-sync dock on the Linux OBS boxes → av-sync-dock-linux.md
 - The stream operator's headphones through a … → stream-operator-audio.md
-- Housekeeping off the OBS CPUs on a strih box → strih-housekeeping.md
+- strih CPU placement → strih-housekeeping.md + strih-cpu-map.md (the ONE map)
 - PipeWire OUT of the strih role → strih-pipewire-purge.md
 - The operator desktop = box fact … → obs-box-xfce.md
 - The kiosk panel of the Linux OBS boxes → obs-box-panel.md
@@ -74,6 +74,7 @@ Rules live in `.claude/rules/` and auto-load on their `paths:`. One short line p
 - ANY new dev1 `--user` systemd unit's … → dev1-systemd-user-unit-hardening.md
 - CI/workflow concurrency-cancel risk … → ci-testing-gotchas.md
 - `CAMERA_ACTIVE_SET` fleet-enumeration … → camera-active-set.md
+- Rig layout switch → rig-layout.md
 - `OBS_FLEET` → obs-fleet-list.md
 - Editing `targets.md` → targets-md-editing.md
 - imag-nb SSH-remote tool preflight → imag-ssh-remote-tool-preflight.md
@@ -183,7 +184,7 @@ Rules live in `.claude/rules/` and auto-load on their `paths:`. One short line p
 - The full-path E2E's BLOCKING YouTube stage → youtube-leg-e2e-stage.md
 - The CG segments' measurement clip, never … → measurement-clip.md
 - Pixel proof for merge-classified slots with … → missing-slot-pixels.md
-- Recordings: E2E / operator → recordings-retention.md + strih-recordings-keep.md
+- Recordings → recordings-retention.md + strih-recordings-keep.md
 - OBS deploy/backup DIRECTORY retention → obs-backup-retention.md
 - Absolute e2e latency + freeze bounds → e2e-latency-gate.md
 - The 8 h stream-output A/V soak → av-soak.md

@@ -22,6 +22,8 @@ import subprocess
 import sys
 import threading
 
+import pytest
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from bkshading_sbc_fakes_808 import _run_provision, _sbc_paths  # noqa: E402
@@ -96,6 +98,7 @@ def test_every_live_board_resolves_to_the_strih_boxes_that_name_it():
         assert r.stdout.split() == _expected_sinks(board), board
 
 
+@pytest.mark.separate_layout
 def test_each_board_gets_the_venue_that_lists_it():
     snv = _facts("strih-snv.env")["STRIH_IP"]
     pp = _facts("strih-pp.env")["STRIH_IP"]

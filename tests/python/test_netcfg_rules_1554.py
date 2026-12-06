@@ -437,7 +437,7 @@ def _with_export_lines(raw, extra):
 
 def test_what_the_router_changes_by_itself_is_no_drift_but_a_real_change_is():
     v = _venue("snv", ("router_snv",))
-    dns = '/ip dns static add address=10.76.8.202 comment="pp-dns-switch 202" name=strih-pp.lan ttl=30s type=A'
+    dns = '/ip dns static add address=10.76.8.202 comment="pp-dns-switch 202" name=strih-pp.remote.lan ttl=30s type=A'
     route = "/ip route add check-gateway=ping comment=nlvpn-dns dst-address=8.8.8.8/32 gateway=10.255.255.2"
     mangle = "/ip firewall mangle add action=mark-routing chain=prerouting comment=nlvpn disabled=yes"
     good = _with_export_lines(_raw("snv", "router_snv"), [dns, route, mangle])
@@ -448,7 +448,7 @@ def test_what_the_router_changes_by_itself_is_no_drift_but_a_real_change_is():
                                   mangle.replace(" disabled=yes", "")])
     assert not any(s == "DRIFT" for s, _, _ in _check(v, {"router_snv": flipped}, base)[0])
     renamed = _with_export_lines(_raw("snv", "router_snv"),
-                                 [dns.replace("name=strih-pp.lan", "name=strih-xx.lan"), route, mangle])
+                                 [dns.replace("name=strih-pp.remote.lan", "name=strih-xx.lan"), route, mangle])
     assert any(s == "DRIFT" and h for s, h, _ in _check(v, {"router_snv": renamed}, base)[0])
 
 

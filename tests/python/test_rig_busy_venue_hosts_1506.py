@@ -10,6 +10,8 @@ import os
 import pathlib
 import subprocess
 
+import pytest
+
 REPO = pathlib.Path(__file__).resolve().parents[2]
 LIB = REPO / "scripts" / "lib"
 
@@ -23,16 +25,24 @@ def hosts(cam: str) -> subprocess.CompletedProcess:
                           env={**os.environ, "REMOTE_LOG_LIB_DIR": str(LIB)})
 
 
+@pytest.mark.separate_layout
 def test_a_pp_camera_is_guarded_by_the_pp_strih_and_stream():
     r = hosts("cam1")
     assert r.returncode == 0, r.stderr
-    assert r.stdout.split() == ["strih-pp.lan", "stream-pp.lan"]
+    assert r.stdout.split() == ["strih-pp.remote.lan", "stream-pp.remote.lan"]
 
 
 def test_an_snv_camera_is_guarded_by_the_snv_strih_and_stream():
-    r = hosts("cam5")
-    assert r.returncode == 0, r.stderr
-    assert r.stdout.split() == ["10.77.9.202", "10.77.9.204"]
+    from rig_layout_tree_1569 import committed_off
+    cams = [c for c in ("cam2", "cam3", "cam5") if c not in committed_off()]  # issue 1569: on a strih
+    assert cams
+    for cam in cams:
+        r = hosts(cam)
+        assert r.returncode == 0, r.stderr
+        assert r.stdout.split() == ["10.77.9.202", "10.77.9.204"], cam
+    for cam in committed_off():  # on no strih: no venue, so the guard refuses, never an SNV fallback
+        r = hosts(cam)
+        assert r.returncode != 0 and r.stdout.strip() == "", cam
 
 
 def test_a_camera_with_no_venue_refuses_never_an_snv_fallback():

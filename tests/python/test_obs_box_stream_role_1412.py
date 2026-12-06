@@ -95,11 +95,12 @@ def test_the_program_sender_and_venue_close_the_fact_list():
     assert keys[i + 3:] == ["STRIH_HTTPS_INTERKOM_HOSTS", "STRIH_HTTPS_SHADING_HOST", "STRIH_HDMI_OUTPUTS",
                             "STRIH_HTTPS_PUBLIC", "STRIH_STREAM_DEV_SCENE", "STRIH_BKSHADING_RELAYS",
                             "STRIH_AUDIO_BUFFERING_MS", "STRIH_JXS_CAMERAS", "STRIH_JXS_CAMERA_PIN_MS",
+                            "STRIH_JXS_CAMERA_MAX_BPP",
                             "STRIH_JXS_PROGRAM_PORT", "STRIH_JXS_PROGRAM_PIN_MS",
                             "STRIH_DESKTOP", "STRIH_DANTE_NETWORK_LATENCY_MS", "STRIH_DANTE_RECEIVE_BUFFER_MS", "STRIH_DANTE_TX", "STRIH_DANTE_TX_TRACK", "STRIH_DANTE_RX_STAMP_MARGIN_MS",
                             "STRIH_NIC_RENAME", "STRIH_HOUSEKEEPING_CPUS", "STRIH_DANTE_GM_ADDR",
-                            "STRIH_EGRESS_PACING_RATE",  # issue 1553: the sender egress pacing
-                            "STRIH_RECORDINGS_KEEP", "STRIH_RECORDINGS_KEEP_TIMER"]  # issue 1565
+                            "STRIH_EGRESS_PACING_RATE", "STRIH_PROGRAM_AUDIO_SYNC_MS",
+                            "STRIH_RECORDINGS_KEEP", "STRIH_RECORDINGS_KEEP_TIMER"]  # issues 1553 pacing, 1569 audio sync offset, 1565 recordings keep
 
 
 def test_stream_pp_loads_as_the_stream_role(boxes):
@@ -128,6 +129,7 @@ def test_stream_pp_loads_with_every_fact_answered():
     ("strih-snv", "STRIH_HDMI_OUTPUT_BACKEND=vk-direct", "STRIH_HDMI_OUTPUT_BACKEND=none", "STRIH_HDMI_OUTPUT_BACKEND"),
     ("strih-snv", "STRIH_VENUE=snv", "STRIH_VENUE=SNV", "STRIH_VENUE"),
 ])
+@pytest.mark.separate_layout
 def test_a_role_mismatched_fact_refuses_by_name(boxes, box, old, new, word):
     f = boxes / ("%s.env" % box)
     body = f.read_text()
@@ -228,6 +230,7 @@ def test_the_stream_manifest_is_one_genlocked_program_input(boxes):
     assert s.input_classes_summary(inputs) == "0 camera, 0 feedback, 1 program (STRIH-PP (2ME PGM)=program)"
 
 
+@pytest.mark.separate_layout
 def test_a_strih_manifest_is_unchanged_by_the_class_key(boxes):
     s = _scenes()
     text = _manifest(boxes, "strih-snv")

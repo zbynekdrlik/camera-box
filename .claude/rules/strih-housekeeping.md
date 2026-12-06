@@ -193,6 +193,96 @@ CPU could not carry them: CPU 1 ~86 % softirq (ksoftirqd/1 ~67 %), `time_squeeze
   (`LOWPRIO_SNIPPET`, `.claude/rules/recording-verdict-on-strih-snv.md`); the slice's one task CPU gave it
   one CPU beside the RX softirq.
 
+## The reserved Dante RX queue (issue 1569, dstack#526, 2.12.2026)
+
+dstack measured the dsg flows into strih-snv (intercom, strih-obs) 2-4 ms late at the kernel receive stamp
+whenever a JPEG XS camera queue shared the Dante queue's CPU. The camera senders use ephemeral UDP source
+ports, so every camera restart re-hashes a camera onto any RSS queue, and no load-based placement can keep
+it off. atlantic has no L3/L4 ntuple (`ethtool -N ... flow-type udp4` = EOPNOTSUPP, read 2.12.2026), but it
+takes a VLAN filter rule with a queue action, and every Dante flow arrives on the leg VLAN.
+
+- **The oneshot step (3b)** runs on a PCIe rig NIC when the box's leg is `vlan:N`
+  (`STRIH_PROGRAM_VBAN_LEG`, rendered into `@STRIH_DANTE_RX_VLAN@` by `_strih_nic_irq_dante_vlan_of_leg`;
+  override `STRIH_DANTE_RX_VLAN`, 1..4094 or `none`, anything else FATAL):
+  - `ethtool -N <nic> flow-type ether vlan N m 0xf000 action 1 loc 0`, only when `ethtool -n` lists no
+    such rule; a FOREIGN rule at location 0 is left alone (no reservation);
+  - `ethtool -X <nic> weight 1 0 1 1 ...` (one weight per ring from the `-x` header), only when the RSS
+    table lists queue 1;
+  - queue 1's IRQ (MSI order: IRQ 134+i = queue i on atlantic) goes alone on the FIRST placement CPU
+    (strih-snv CPU 1); every other IRQ is placed by load over the rest (2-3), also in the idle branch;
+  - the skew check re-places when the Dante IRQ is not on its CPU or another IRQ shares it, whatever the
+    load numbers say (a balanced-by-load map that breaks the reservation is still wrong).
+  - Both NIC writes are register writes in the aq driver (no ring re-init; applied live 2.12.2026
+    01:55 while the rig ran). Never `-G` (the 24.11 GOTCHA below).
+- **Refusals keep the plain placement:** one placement CPU (stream-pp), a USB NIC (no msi_irqs), fewer
+  rings than queue 1 needs, a refused/unread rule or table. Each is one log line and the state below.
+- **The outcome file** `/run/strih-nic-dante-queue.state` (seam `STRIH_NIC_DANTE_STATE`):
+  `reserved vlan=70 queue=1 irq=135 cpu=1` or `none <why>`. verify item 16 `(hk-dante-queue)`
+  (`strih_housekeeping_dante_queue_row`): reserved = the rule listed, queue 1 out of RSS, its IRQ alone on
+  its CPU (PASS, else FAIL naming which); `none` = NOTE; no file = FAIL (the oneshot did not run this boot).
+  verify writes nothing.
+- **Boot order:** the VLAN interface may come up after the parent's NM `up` hook ran; a refused rule then
+  heals at the next run (the 5-min skew check, the OBS-start re-place), which re-runs step (3b).
+- Tests: `tests/python/test_strih_nic_dante_queue_1569.py` (an atlantic model of `-n/-N/-x/-X`).
+- The strih-pp ixgbe and the stream boxes run the same code; whether their driver takes the VLAN rule is
+  read from their state file after the next deploy, never assumed.
+
+## RustDesk's hourly server restart is held (issue 1569, E2E 46799934329, 2.12.2026)
+
+The finding that started it: in E2E 46799934329, the CAM4 window's copies=2 gaps=2 came from ONE strih
+graphics loop at 05:26:53.500. That loop took 112 ms wall, 100.82 ms of it in the display stage, and
+88 ms off CPU, so `lagged=2` and the program lost 2 frames.
+
+- **The cause is RustDesk's hourly restart.** RustDesk 1.4.9's service restarts its `--server` (and with
+  it the `--tray`) every 3600 s. This is hard-coded in `src/platform/linux.rs` `should_start_server`, and
+  no option turns it off. The restart before that stall was at 05:26:48.8.
+- **The same signature, three times on 2.12.2026:**
+  - 01:26:46, a lag (restart at 01:26:42);
+  - 05:26:53, a 2-frame lag under the event load;
+  - 06:26:53, a 50 ms loop without load.
+- **The hold.** `should_start_server` skips the restart while `ps aux` shows a line holding
+  "`<its exe> --cm`". setup step 11b therefore writes a second drop-in,
+  `rustdesk.service.d/51-camera-box-rustdesk-hold.conf` (`strih_housekeeping_rustdesk_hold_text`).
+  - Its `ExecStartPost=-/bin/bash -c 'exec -a "/usr/share/rustdesk/rustdesk --cm-hold" /bin/sleep infinity & disown'`
+    keeps such a line in the unit's own cgroup, so the hold starts and stops with the unit.
+  - **GOTCHA, name the RESOLVED binary.** `get_cm()` formats `current_exe` (`/proc/self/exe`).
+    `/usr/bin/rustdesk` is the .deb's symlink to `/usr/share/rustdesk/rustdesk`, so a hold named after
+    the symlink is never seen. The first deploy named the symlink, and verify (reading the real exe)
+    failed it. Reading `/proc/<root pid>/exe` needs root: a non-root `readlink` prints nothing.
+  - The leading `-` means a failed hold never fails the RustDesk start.
+  - **GOTCHA, the same drop-in resets `PIDFile=`.** The .deb unit sets `PIDFile=/run/rustdesk.pid` on a
+    `Type=simple` service, and RustDesk never writes that file. With any `ExecStartPost`, systemd then
+    waits in start-post for the file until the start timeout and kills the unit.
+    - Live: the first deploy, 2.12.2026 06:42:50-06:44:20, logged "start-post operation timed out" and
+      remote access was down ~2 min. It was restored by removing the drop-in.
+    - Reproduced on a user unit of the same shape: `failed` with the ExecStartPost alone, `active` with
+      `PIDFile=` reset.
+- **It changes nothing else in RustDesk.** RustDesk's code kills processes by pattern only for `--cm-no-ui`,
+  `--server` and `--tray`, and finds its own processes by their real exe. A display change still restarts
+  the server.
+  - The unit's own `ExecStop` (`pkill -f "rustdesk --"`) ends the hold on a stop, as intended.
+  - The one cost: a closed session no longer triggers the 60 s cleanup restart either.
+- **The hold is tied to the pin.** It reads 1.4.9's `get_cm()` and `should_start_server`.
+  `test_the_hold_is_pinned_together_with_the_rustdesk_release_it_reads` fails on a `strih_rustdesk_version`
+  bump: re-read both at the new tag, then move the pin there.
+- **No `$` or `%` in the ExecStartPost line.** systemd expands both before bash runs the line, while the
+  tests' `shlex` parse does not. A test refuses either character.
+- **Removing the hold** (a `none` box) reloads even when the CPU drop-in is absent or foreign. The running
+  hold then lasts until rustdesk.service next restarts.
+- **Setup:** the hold rides the CPU drop-in's reload and restart. One `restart rustdesk.service` is what
+  RustDesk did every hour anyway; it drops a connected remote session once. A `none` box removes the
+  file, but only when it is ours (header-checked).
+- **verify `(hk-rustdesk-hold)`** (`strih_housekeeping_rustdesk_hold_row`) checks:
+  - the file is present and as rendered;
+  - the RUNNING service's real exe (`/proc/<MainPID>/exe`) plus ` --cm` starts some process's argv[0]
+    (bash `read -d ''`, no fork per pid). A whole-cmdline grep counts ITSELF: the string is in its own
+    arguments. The first deploy's check read its own grep as the hold;
+  - rustdesk.service down reads as a NOTE.
+- **Tests:** `tests/python/test_strih_rustdesk_hold_1569.py`.
+- **This is a mitigation, not the fix.** Any X client can stall the program the same way; the fix is
+  obs's. With v0.4.75 the stall-probe names the blocking call, and the follow-up is to present the
+  displays off the graphics thread (obs#132).
+
 ## What moves, and how
 
 - **Which NIC: the ONE rule of `strih_lx_rig_nic`, in the oneshot too (strih-pp 27.11.2026).** Override,
@@ -263,7 +353,7 @@ the NIC's `InDroppedDma` increase from `ethtool -S`, named "not exposed" when th
 rig-background.slice` names no IRQ-only CPU; empty / unread FAILs), `(hk-unit)` for rustdesk, the display watch
 and the launcher: the RUNNING main process's `Cpus_allowed_list` = the task CPUs + nice (`/proc/<pid>/stat` field 19, read after the last `) `). A unit not running
 FAILs; OBS down is a NOTE for the launcher row. `(hk-unit) sampler`: the running program-audio sampler on
-the OBS mask at nice 10; not running (EVENT mode) is a NOTE. `(hk-rebalance)`: both re-balance units as rendered
+the OBS mask at nice 10; not running (EVENT mode) is a NOTE. `(hk-pin)` (issue 1569): intercom-hub, nvidia-powerd, systemd-logind and dbus each carry `50-camera-box-housekeeping.conf` = our header + `CPUAffinity=<task CPU>` (no Nice; missing or drifted FAILs) and the running main process sits on the task CPU (any nice; not running is a NOTE); the 1.12.2026 hand drop-in `intercom-hub.service.d/60-camera-box-cpu.conf` still present FAILs. Setup never restarts these four (a dbus/logind restart ends the operator session, a hub restart drops the intercom): a changed drop-in moves every pid of the unit's cgroup in place (`taskset -a -cp`, seam `STRIH_HOUSEKEEPING_CGROUP`). `(hk-rebalance)`: both re-balance units as rendered
 (drift FAILs), the timer enabled (FAILs otherwise), and the service's run this boot from `systemctl show -p
 ExecMainStartTimestampMonotonic -p Result -p ExecMainStatus` (systemd keeps it per boot): success + exit 0 =
 PASS, a failed run FAILs naming `journalctl -b -u strih-nic-irq-rebalance.service`; not run yet (0) is

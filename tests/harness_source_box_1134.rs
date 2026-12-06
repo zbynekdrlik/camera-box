@@ -14,6 +14,17 @@
 use std::path::PathBuf;
 use std::process::Command;
 
+#[path = "support/rig_layout.rs"]
+mod rig_layout;
+
+/// issue 1569: the default measured set is strih-snv's cameras (camera-set.sh reads its fact file), and the
+/// defaults this file pins are the `separate` layout's, so every child bash reads that fact directory.
+fn bash() -> Command {
+    let mut c = Command::new("bash");
+    c.env("STRIH_BOXES_DIR", rig_layout::separate_boxes());
+    c
+}
+
 fn manifest_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
 }
@@ -25,6 +36,19 @@ fn read(rel: &str) -> String {
 
 /// Source `camera-set.sh` with an optional `CAMERA_ACTIVE_SET` / `CAMERA_SOURCE_BOX` override and
 /// run `camera_source_box`, returning `(ok, stdout_trimmed)`.
+/// issue 1569: camera-set.sh's default, read from the `separate` fact directory.
+fn separate_default_set() -> String {
+    let out = bash()
+        .arg("-c")
+        .arg(r#"set -euo pipefail; . "$1"; printf '%s' "$CAMERA_ACTIVE_SET""#)
+        .arg("harness")
+        .arg(manifest_dir().join("scripts/camera-set.sh"))
+        .env_remove("CAMERA_ACTIVE_SET")
+        .output()
+        .expect("run bash");
+    String::from_utf8_lossy(&out.stdout).to_string()
+}
+
 fn source_box(active_set: Option<&str>, source_box_env: Option<&str>) -> (bool, String) {
     let script = manifest_dir().join("scripts/camera-set.sh");
     let harness = r#"
@@ -32,7 +56,7 @@ set -uo pipefail
 . "$SCRIPT"
 if out="$(camera_source_box 2>/dev/null)"; then printf 'OK\t%s' "$out"; else printf 'REJECT'; fi
 "#;
-    let mut cmd = Command::new("bash");
+    let mut cmd = bash();
     cmd.arg("-c").arg(harness).env("SCRIPT", &script);
     if let Some(v) = active_set {
         cmd.env("CAMERA_ACTIVE_SET", v);
@@ -150,7 +174,7 @@ CAMERA_STRIH_SOURCE=SENTINEL_SOURCE
 camera_source_box >/dev/null
 printf 'SCENE=%s\nSOURCE=%s\n' "${CAMERA_STRIH_SCENE:-}" "${CAMERA_STRIH_SOURCE:-}"
 "#;
-    let out = Command::new("bash")
+    let out = bash()
         .arg("-c")
         .arg(harness)
         .env("SCRIPT", &script)
@@ -229,11 +253,11 @@ fn recording_e2e_fleet_preflight_labels_the_source_with_camera_name() {
 fn camera_active_set_default_keeps_cam2_and_moves_cam1_to_poprad_1413() {
     // issue 1198 restored cam1 + cam2; issue 1413 (12.10.2026) moved cam1 (with cam4/cam6/cam7)
     // to Poprad, so the SNV default keeps cam2 and drops cam1.
-    let s = read("scripts/camera-set.sh");
-    assert!(
-        s.contains("CAMERA_ACTIVE_SET=\"${CAMERA_ACTIVE_SET:-cam2 cam3 cam5}\""),
-        "issue 1413: the camera-set.sh default must be the SNV rig's \"cam2 cam3 cam5\" -- \
-         cam1/cam4/cam6/cam7 moved to Poprad on 11.10.2026."
+    assert_eq!(
+        separate_default_set(),
+        "cam2 cam3 cam5",
+        "issue 1413: the camera-set.sh default must be the SNV rig's \"cam2 cam3 cam5\" in the separate \
+         layout -- cam1/cam4/cam6/cam7 moved to Poprad on 11.10.2026."
     );
 }
 
@@ -261,8 +285,7 @@ fn restoration_procedure_reverses_the_original_retirement_membership_plus_ack_11
     // issue 1413: cam1 has since moved to Poprad -- out of the SNV default set, its facts still
     // resolvable, and (a box outside the active set) no ack line is needed for it.
     assert!(
-        cs.contains("CAMERA_ACTIVE_SET=\"${CAMERA_ACTIVE_SET:-cam2 cam3 cam5}\"")
-            && cs.contains("cam1) CAMERA_IP=10.77.9.61"),
+        separate_default_set() == "cam2 cam3 cam5" && cs.contains("cam1) CAMERA_IP=10.77.9.61"),
         "issue 1413: cam1 must be out of the SNV default active set AND still fully resolvable \
          (its case arm intact) -- membership-only, never a deleted fact."
     );
@@ -286,12 +309,19 @@ fn every_python_camera_active_set_default_mirror_matches_camera_set_sh_1134() {
     // completion (2026-08-30, owner directive "kamery od 1-7 bezia"): cam4 (#947) and cam5
     // (DEAD_PORT) both rejoin. issue 1413 (2026-10-12): cam1/cam4/cam6/cam7 moved to Poprad --
     // the shared literal is now the SNV rig's "cam2 cam3 cam5".
+    // issue 1569: no literal any more -- camera-set.sh READS the default from strih-snv.env
+    // (_camera_set_home_cameras) and every python mirror reads the same file through ONE module,
+    // scripts/camera_active_default.py, so none can diverge. tests/python/test_rig_layout_1569.py runs
+    // all five against camera-set.sh in both rig layouts.
     let sh = read("scripts/camera-set.sh");
     assert!(
-        sh.contains("CAMERA_ACTIVE_SET=\"${CAMERA_ACTIVE_SET:-cam2 cam3 cam5}\""),
-        "camera-set.sh must default CAMERA_ACTIVE_SET to \"cam2 cam3 cam5\""
+        sh.contains("CAMERA_ACTIVE_SET=\"$(_camera_set_home_cameras)\""),
+        "issue 1569: camera-set.sh must derive its default from the home strih's fact file"
     );
-    let fallback = r#"os.environ.get("CAMERA_ACTIVE_SET", "cam2 cam3 cam5")"#;
+    assert!(
+        !sh.contains("CAMERA_ACTIVE_SET=\"${CAMERA_ACTIVE_SET:-cam"),
+        "issue 1569: no second, literal default in camera-set.sh"
+    );
     for py in [
         "scripts/set-ndi-mapping.py",
         "scripts/phase_sync_calibrate.py",
@@ -299,12 +329,14 @@ fn every_python_camera_active_set_default_mirror_matches_camera_set_sh_1134() {
         "scripts/phase_sync_reanchor.py",
         "scripts/latency_pins_snapshot.py",
     ] {
+        let text = read(py);
         assert!(
-            read(py).contains(fallback),
-            "#1134/issue 1198/#1216/#1217: {py} must mirror camera-set.sh's CAMERA_ACTIVE_SET \
-             default via the identical env-fallback os.environ.get(\"CAMERA_ACTIVE_SET\", \
-             \"cam2 cam3 cam5\") -- a diverged fallback silently re-selects a camera that is not \
-             at the SNV rig in a standalone run"
+            text.contains("camera_active_default.active_set_from_env()"),
+            "issue 1569: {py} must read the default through scripts/camera_active_default.py"
+        );
+        assert!(
+            !text.contains(r#"os.environ.get("CAMERA_ACTIVE_SET", ""#),
+            "issue 1569: {py} must carry no literal CAMERA_ACTIVE_SET fallback of its own"
         );
     }
 }

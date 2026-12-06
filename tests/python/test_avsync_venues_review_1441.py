@@ -174,7 +174,7 @@ def test_snv_report_reads_the_old_day_log_too(tmp_path):
 
 def test_a_table_without_the_legacy_venue_pages(tmp_path):
     d = Dev2(tmp_path)
-    p = d.run(_HB, extra={"AVSYNC_VENUE_TABLE": "pp|stream-pp|stream-pp.lan|stream-pp\n"})
+    p = d.run(_HB, extra={"AVSYNC_VENUE_TABLE": "pp|stream-pp|stream-pp.remote.lan|stream-pp\n"})
     assert p.returncode == 0, p.stderr
     calls = [c for c in d.notifies() if "--dedup-key avsync-venue-table" in c]
     assert len(calls) == 1, d.notifies()
@@ -292,7 +292,7 @@ def test_an_inherited_cache_is_never_trusted():
     assert p.returncode == 0, p.stderr
     assert "evil" not in p.stdout
     assert p.stdout.splitlines() == [
-        "pp|stream-pp|stream-pp.lan|stream-pp",
+        "pp|stream-pp|stream-pp.remote.lan|stream-pp",
         "snv|stream-snv|10.77.9.204|stream-snv",
     ]
 
@@ -303,7 +303,7 @@ def test_assert_is_no_go_when_the_table_lost_the_legacy_venue(tmp_path):
     systemctl = _exe(d.stub / "systemctl", "#!/bin/sh\nexit 0\n")
     p = d.run(
         _LINEUP, ["--assert"], home_boxes="stream-pp",
-        extra={"AVSYNC_VENUE_TABLE": "pp|stream-pp|stream-pp.lan|stream-pp\n",
+        extra={"AVSYNC_VENUE_TABLE": "pp|stream-pp|stream-pp.remote.lan|stream-pp\n",
                "AVSYNC_LINEUP_SYSTEMCTL": str(systemctl)},
     )
     assert p.returncode == 1, p.stdout + p.stderr

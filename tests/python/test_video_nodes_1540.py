@@ -34,6 +34,7 @@ def _names(nodes):
     return [n["name"] for n in nodes]
 
 
+@pytest.mark.separate_layout
 def test_the_real_repo_facts_give_both_venues():
     venues = video_nodes.build()
     assert sorted(venues) == ["pp", "snv"]

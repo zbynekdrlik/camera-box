@@ -159,7 +159,7 @@ until the fleet-parity watchdog. Now:
 - **Order + default:** `fleet_deploy_order` = the setup-strih boxes in fleet row order, then
   stream-snv, imag, resolume-snv, resolume-pp, grading-pp. The default `--boxes` stays
   `strih-snv,stream-snv`; the PP boxes are named explicitly (`--boxes strih-pp,stream-pp`).
-- **The PP Windows boxes (issue 1505):** resolume-pp (`win-resolume-pp`, `resolume-pp.lan`, AHK `guard`,
+- **The PP Windows boxes (issue 1505):** resolume-pp (`win-resolume-pp`, `resolume-pp.remote.lan`, AHK `guard`,
   title profile `cg`) and grading-pp (`win-grading-pp`, the PP grading notebook, computer name
   NOTEBOOKASUS, no DNS name from dev1 so its fleet row dials `10.76.8.62`, AHK `0`, NO title check: its
   obs64 title reads the projector `Projektor - Program`). Both are explicit-only, take the pinned zip
@@ -170,7 +170,7 @@ until the fleet-parity watchdog. Now:
   **grading-pp loads DistroAV from `Program Files\obs-plugins\64bit`** (no ProgramData copy, read
   15.11.2026). The program handles that on any Windows box (next section's step 6e).
 - **Dial the fleet NAME, never the venue IP.** A PP box is dialled at its obs-fleet row host
-  (`strih-pp.lan` / `stream-pp.lan`, which dev1 reaches through companion-pp), via `fleet_box_ip`. The
+  (`strih-pp.remote.lan` / `stream-pp.remote.lan`, which dev1 reaches through companion-pp), via `fleet_box_ip`. The
   fact file's `STRIH_IP` (10.77.8.x) is the box's address on its own venue LAN and is not routable from
   dev1 (the avsync-venues rule). A `traveling` row must dial a plain DNS name that is NOT an
   address (`strih_lx_dial_host_check` / `strih_lx_is_dns_name`, spelled-out ASCII sets): a row that
@@ -186,8 +186,8 @@ until the fleet-parity watchdog. Now:
   strih-snv override is read where it is dialled), else the venue's one strih-role fact file
   (`strih_lx_venue_strih_box`) at its fleet host; its stream is the ONE venue table's
   `avsync_venue_host` (a stream-role fact file, else the declared Windows stream-snv). strih-snv reads
-  exactly what it read before (its dial IP + 10.77.9.204); both PP boxes read `strih-pp.lan` +
-  `stream-pp.lan`. Every fact read goes through `strih_box_parse_file` (`strih_lx_fact`, also used by
+  exactly what it read before (its dial IP + 10.77.9.204); both PP boxes read `strih-pp.remote.lan` +
+  `stream-pp.remote.lan`. Every fact read goes through `strih_box_parse_file` (`strih_lx_fact`, also used by
   `strih_lx_tree_check`); the plan and the execute arm read the same checkout's fact files.
 - **Plan == execute routing:** both pick the Linux arm with `fleet_box_runs_setup_strih` first, so a
   box that later gains a fact file can never get the Windows plan and the Linux execute.

@@ -104,10 +104,8 @@ from program_audio_vban import (  # noqa: E402,F401
     parse_program_audio_monitor_filter, seed_audio_monitor_filter,
     VBAN_SOURCE_KIND, DANTE_SOURCE_KIND, program_audio_want, kind_missing_text,   # issue 1485
     aside_inputs, replace_keeping_state, resumable_aside, settle_aside_inputs,   # issue 1495
-    browser_audio_report,
-    drop_pulse_capture_inputs,
-    input_create_verified,
-    input_recreate,
+    browser_audio_report, drop_pulse_capture_inputs, input_create_verified, input_recreate,
+    parse_program_audio_sync_ms, ensure_audio_sync_offset,   # issue 1569
     input_state_read,
     kind_available,
     listed_text,
@@ -704,7 +702,7 @@ def ensure_program_audio_in_every_scene(obs, plan, name=AUDIO_INPUT_NAME):
 
 
 def bootstrap(obs, plan, studio=True, update_only=False, audio_name=AUDIO_INPUT_NAME, audio_monitor=None,
-              audio_vban=None, pulse_capture=None, browser_audio=None, audio_monitor_filter=None):
+              audio_vban=None, pulse_capture=None, browser_audio=None, audio_monitor_filter=None, audio_sync_ms=None):
     """Seed the collection from `plan` (seed_inputs output). Two modes:
 
     CREATE (default, the parallel/imag shape): idempotent CreateScene/CreateInput (ignore "already
@@ -802,6 +800,8 @@ def bootstrap(obs, plan, studio=True, update_only=False, audio_name=AUDIO_INPUT_
             audio_status += "; audio monitor filter " + seed_audio_monitor_filter(obs, audio_name, audio_monitor_filter)
         if audio_monitor == "off":
             audio_status += "; " + ensure_audio_monitor_off(obs, audio_name)
+        if audio_sync_ms is not None:   # issue 1569: the stream A/V alignment (box fact STRIH_PROGRAM_AUDIO_SYNC_MS)
+            audio_status += "; " + ensure_audio_sync_offset(obs, audio_name, audio_sync_ms)
     result[audio_name] = audio_status
     if pulse_capture == "forbid":
         result["pulse capture"] = drop_pulse_capture_inputs(obs, keep=audio_name)
@@ -969,6 +969,7 @@ def main():
                          pulse_capture=parse_pulse_capture_rule(manifest_text),
                          browser_audio=parse_browser_audio_rule(manifest_text),
                          audio_monitor_filter=parse_program_audio_monitor_filter(manifest_text),
+                         audio_sync_ms=parse_program_audio_sync_ms(manifest_text),
                          audio_vban=audio_vban)
     print("strih seed (%s): %d inputs, latency %d ms; ndi names: %s"
           % (mode, len(plan), latency,

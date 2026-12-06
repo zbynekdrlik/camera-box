@@ -107,7 +107,7 @@ hand (25.9.2026). Adding a node is now ONE row; every consumer picks it up. Sinc
 - **The Poprad (PP) venue rows (issue 1412).** `strih-pp|obs:strih-pp|linux|ntp-master-pp|reach|-|`
   (the PP NTP master) and `stream-pp|obs:stream-pp|linux|video-pp|reach|-|`. Owner (11.10.2026): "a
   tiez tam nie je dantesync tam nie je updatnuty cize potrebujes zaradit tento pc do updatovania".
-  resolume-pp was a row too (`resolume-pp.lan`, `video-pp`, `reach`) until 15.11.2026, when dsync took
+  resolume-pp was a row too (`resolume-pp.remote.lan`, `video-pp`, `reach`) until 15.11.2026, when dsync took
   it over (below). dev1 reaches the PP LAN (10.77.8.0/23) as 10.76.8.x through the
   companion-pp subnet router, so every PP row dials a NAME.
   - **GM per venue.** A venue role `video-<venue>` / `ntp-master-<venue>` (venue = lower-case ASCII
@@ -118,7 +118,7 @@ hand (25.9.2026). Adding a node is now ONE row; every consumer picks it up. Sinc
     Never a second literal, never moved by `RIG_GRANDMASTER_IP` (the home rig's override). The plain
     roles stay the home venue (SNV, video-clock.lan). The canonical config has `video-pp` /
     `ntp-master-pp` templates; `@video_gm` resolves to the role's venue grandmaster. A `video-pp`
-    client's `ntp_server` is `$optional` `strih-pp.lan` (the stream-pp fact upstream).
+    client's `ntp_server` is `$optional` `strih-pp.remote.lan` (the stream-pp fact upstream).
   - **The `reach` homegate.** Present iff the address resolves AND ssh (`DANTESYNC_FLEET_REACH_PORT`,
     22) answers. The PP boxes are reachable only while the PP link is up, and ssh (not OBS-WS) is the
     box-up signal: a box with OBS off is still version-gated and rolled, and a dead dantesync on a
@@ -156,7 +156,7 @@ hand (25.9.2026). Adding a node is now ONE row; every consumer picks it up. Sinc
   explicit override (`DSYNC_GRADED_NODES=""`) grades it against that GM again.
 - **resolume-pp is NOT a row (issue 1487, 15.11.2026).** dsync grades it and, since 15.11.2026, also
   upgrades it over MCP; dsync is the only writer there. It joined `DSYNC_FLEET_HANDED_OVER` as
-  `resolume-pp.lan`. Its obs-fleet row (issue 1426, the build-parity facet) and the genlock deploy are
+  `resolume-pp.remote.lan`. Its obs-fleet row (issue 1426, the build-parity facet) and the genlock deploy are
   unrelated and unchanged.
 - **lv1 (10.77.7.100) is deliberately absent** (owner ROZHODNUTÉ 25.9.2026: an operational PC, on the
   network temporarily).
@@ -206,7 +206,7 @@ dsync completely: a node now goes from graded-by-dsync straight to handed over.
 | list (default) | what dsync does | camera-box |
 |---|---|---|
 | `DSYNC_GRADED_NODES` (`alex-nb`; resolume-pp until 15.11.2026), `dantesync_fleet_dsync_graded` | grades (dsync#179) | rolls + pins (dsync cannot log in there until airuleset#1311); NEVER grades: `dantesync_fleet_graded_here "<names>"` filters every clock-watchdog default roster (CAM / OBS / FIXED / REACH / LOCAL; an explicit `DANTE_CLOCK_*_NODES` override is kept byte for byte), so the handover clock item never sees them either; the drift check prints `verdict=SKIPPED (graded by dsync` and fetches nothing |
-| `DSYNC_FLEET_HANDED_OVER` (`iem-snv.lan companion-snv.lan resolume-pp.lan 10.77.7.232 10.77.7.30`), `dantesync_fleet_handed_over` | grades + upgrades | no row at all; the version gate's outside-fleet scan passes these hosts (+ their resolved IPs) as known, and an answering node whose PTR name matches one (same name or first label, case-insensitive, trailing dot ignored) prints `HANDED-OVER`, never `OUTSIDE-FLEET` / an ALARM |
+| `DSYNC_FLEET_HANDED_OVER` (`iem-snv.lan companion-snv.lan resolume-pp.remote.lan 10.77.7.232 10.77.7.30`), `dantesync_fleet_handed_over` | grades + upgrades | no row at all; the version gate's outside-fleet scan passes these hosts (+ their resolved IPs) as known, and an answering node whose PTR name matches one (same name or first label, case-insensitive, trailing dot ignored) prints `HANDED-OVER`, never `OUTSIDE-FLEET` / an ALARM |
 
 One grader per node: a node graded by both dsync and camera-box pages twice (the reason for the split).
 Moving a node to dsync is one word in one list; tests:

@@ -159,7 +159,7 @@ def test_stream_pp_is_a_dante_stream_box_since_1536(tmp_path):
     p, _ = _run(tmp_path, 'if out="$(stream_program_dante_input 10.77.8.204)"; then echo "OK[$out]"; else echo "RC=$?"; fi',
                 env={"OBS_FLEET": "stream-pp|10.77.8.204|linux-genlock|always"})
     assert p.returncode == 0, p.stderr
-    assert p.stdout.strip() == "OK[stream-obs Zvuk z mixu]"
+    assert p.stdout.strip() == "OK[stream-pp-obs Zvuk z mixu]"   # issue 1570: its own name
 
 
 def test_the_pre_1495_stream_snv_is_no_dante_stream_box(tmp_path):

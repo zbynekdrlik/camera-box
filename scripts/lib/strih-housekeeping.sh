@@ -30,6 +30,9 @@
 #   * CPUAffinity= + Nice=10 drop-ins for rustdesk.service (system) and strih-display-watch.service (the
 #     operator's --user unit); a running unit whose drop-in changed is restarted (a stopped one is never
 #     started);
+#   * issue 1569: CPUAffinity= drop-ins (NO Nice, NEVER a restart) for intercom-hub, nvidia-powerd,
+#     systemd-logind and dbus on the task CPU; a changed one moves the running unit in place (taskset -a over
+#     its cgroup); verify `(hk-pin)`;
 #   * a udev rule that sets the RSS channel count at `add`, before the link is up, so the boot oneshot's
 #     `ethtool -L` (a ring re-init = a link drop) never runs after network-online (review round 1);
 #   * a NetworkManager dispatcher hook that re-runs the oneshot's script on the rig NIC's `up`: a link
@@ -455,6 +458,73 @@ strih_housekeeping_dropin_text() {
   printf '[Service]\nCPUAffinity=%s\nNice=%s\n' "${1:?cpus required}" "$STRIH_HOUSEKEEPING_NICE"
 }
 
+# --- issue 1569: RustDesk's hourly server restart, held (E2E 46799934329, 2.12.2026) ----------------------
+# RustDesk 1.4.9's service kills and restarts its --server (and with it the --tray) every 3600 s. This is
+# hard-coded in src/platform/linux.rs should_start_server ("a workaround for SpotUdp and x server get displays
+# failure"); no option turns it off. Each restart stalls X, and the strih OBS graphics thread waits with it:
+# at 05:26:53 one loop took 112 ms (88 ms off CPU in the display stage) and the program lagged 2 frames; the
+# same at 01:26:46, and 50 ms at 06:26:53. should_start_server skips the restart while `ps aux` shows a line
+# holding "<its exe> --cm" (an open connection manager). This second rustdesk.service drop-in keeps such a
+# line: a sleep named "<exe> --cm-hold" in the unit's own cgroup, so it lives and dies with the unit (the
+# unit's own ExecStop `pkill -f "rustdesk --"` ends it on a stop, as intended). RustDesk's code kills by
+# pattern only `--cm-no-ui`, `--server` and `--tray`, and finds its own processes by their real exe, so the
+# hold touches nothing else; a display change still restarts the server. verify (hk-rustdesk-hold) reads the
+# running service's real exe and the hold line. The hold reads RustDesk 1.4.9's code: a pin bump
+# (strih_rustdesk_version) must re-read get_cm() + should_start_server (a test pins the two together).
+# The RESOLVED binary: get_cm() formats current_exe (/proc/self/exe), and /usr/bin/rustdesk is the .deb's
+# symlink to /usr/share/rustdesk/rustdesk (strih-snv 2.12.2026); a hold named after the symlink is never seen.
+STRIH_HOUSEKEEPING_RUSTDESK_HOLD="/usr/share/rustdesk/rustdesk --cm-hold"
+strih_housekeeping_rustdesk_hold_path() {
+  printf '%s/etc/systemd/system/rustdesk.service.d/51-camera-box-rustdesk-hold.conf\n' "${STRIH_HOUSEKEEPING_ROOT:-}"
+}
+strih_housekeeping_rustdesk_hold_text() {
+  printf '%s\n' "$STRIH_HOUSEKEEPING_HEADER"
+  printf '%s\n' "# issue 1569: hold RustDesk's hourly --server restart (it stalls X and the strih OBS program)"
+  # PIDFile= reset: the .deb unit names /run/rustdesk.pid on a Type=simple service and RustDesk never writes
+  # it; with an ExecStartPost systemd waits in start-post for that file until the start timeout and kills
+  # the unit (strih-snv 2.12.2026 06:42-06:44). The single quotes are systemd's, around the bash -c text;
+  # '-': a failed hold never fails the unit start.
+  printf '[Service]\nPIDFile=\nExecStartPost=-/bin/bash -c '\''exec -a "%s" /bin/sleep infinity & disown'\''\n' \
+    "$STRIH_HOUSEKEEPING_RUSTDESK_HOLD"
+}
+
+# strih_housekeeping_rustdesk_hold_row -> the (hk-rustdesk-hold) row: the drop-in as rendered, and a running
+# process line holding "<the running service's exe> --cm" (what RustDesk's get_cm() looks for).
+strih_housekeeping_rustdesk_hold_row() {
+  local dest pid exe c a0 hit="" line="" proc="${STRIH_HOUSEKEEPING_PROC:-/proc}"
+  dest="$(strih_housekeeping_rustdesk_hold_path)"
+  if ! [ -f "$dest" ]; then
+    bad "(hk-rustdesk-hold) ${dest} missing -- re-run setup-strih.sh step 11b (RustDesk restarts its server every hour and stalls the OBS program, issue 1569)"
+    return 0
+  fi
+  if ! cmp -s "$dest" <(strih_housekeeping_rustdesk_hold_text); then
+    bad "(hk-rustdesk-hold) ${dest} drifted from the rendered text -- re-run setup-strih.sh step 11b"
+    return 0
+  fi
+  pid="$(systemctl show -p MainPID --value rustdesk.service 2>/dev/null || true)"
+  case "$pid" in
+    ''|0|*[!0123456789]*) note "(hk-rustdesk-hold) rustdesk.service is not running -- the hold is graded once it runs"; return 0 ;;
+  esac
+  # a root service's exe link needs root; verify also runs as the operator (read, else a non-interactive sudo)
+  exe="$(readlink "${proc}/${pid}/exe" 2>/dev/null || sudo -n readlink "${proc}/${pid}/exe" 2>/dev/null || true)"
+  if [ -z "$exe" ]; then
+    bad "(hk-rustdesk-hold) cannot read the exe of rustdesk.service (pid ${pid}): a root process's link needs root -- run verify as root or with a non-interactive sudo; the hold is not graded"
+    return 0
+  fi
+  # argv[0] only (bash builtins, no fork per pid): a reader that greps every cmdline for the string carries
+  # it as an ARGUMENT and would count itself; `exec -a` puts it in argv[0], where RustDesk's ps line starts.
+  for c in "$proc"/[0123456789]*/cmdline; do
+    a0=""
+    { IFS= read -r -d '' a0 < "$c"; } 2>/dev/null || true   # a pid that exited meanwhile reads empty
+    case "$a0" in "${exe} --cm"*) hit="${c%/cmdline}"; line="$a0"; break ;; esac
+  done
+  if [ -n "$hit" ]; then
+    ok "(hk-rustdesk-hold) RustDesk's hourly server restart is held: pid ${hit##*/} runs as '${line}'"
+  else
+    bad "(hk-rustdesk-hold) no process shows '${exe} --cm': RustDesk restarts its server every hour and stalls the OBS program (issue 1569) -- systemctl restart rustdesk.service"
+  fi
+}
+
 # strih_housekeeping_ours FILE -> rc 0 when FILE carries our header on its first line (its second after a
 # shebang).
 strih_housekeeping_ours() {
@@ -502,7 +572,7 @@ _strih_housekeeping_put() {
 # strih_housekeeping_install USER HOME -> setup-strih step 11b's housekeeping half. rc 1 named on a failure
 # (a unit restart that fails is a WARN: the unit keeps running on its old placement, verify FAILs it).
 strih_housekeeping_install() {
-  local user="${1:?user required}" home="${2:?home required}" hk irq task owner rc entry scope unit dest live proc drv
+  local user="${1:?user required}" home="${2:?home required}" hk irq task owner rc hrc entry scope unit dest live proc drv
   owner="${STRIH_HOUSEKEEPING_OWNER:-root:root}"
   hk="$(strih_lx_housekeeping_cpus)" || { echo "housekeeping: the box fact STRIH_HOUSEKEEPING_CPUS cannot be read" >&2; return 1; }
   if [ "$hk" = none ]; then
@@ -548,6 +618,15 @@ strih_housekeeping_install() {
       rc=0; _strih_housekeeping_put "$dest" 0644 "$owner" housekeeping strih_housekeeping_dropin_text "$task" || rc=$?
     fi
     [ "$rc" != 1 ] || return 1
+    if [ "$unit" = rustdesk.service ]; then
+      # issue 1569: the hold rides the same reload + restart as the CPU drop-in (the restart starts it)
+      hrc=0; _strih_housekeeping_put "$(strih_housekeeping_rustdesk_hold_path)" 0644 "$owner" housekeeping strih_housekeeping_rustdesk_hold_text || hrc=$?
+      [ "$hrc" != 1 ] || return 1
+      if [ "$hrc" = 0 ]; then
+        rc=0
+        echo "  housekeeping: issue 1569: RustDesk's hourly server restart held (it stalls X and the OBS program)"
+      fi
+    fi
     [ "$rc" = 0 ] || continue
     # a unit that is not running (or not installed yet: rustdesk is step 16b, the display watch 16d) is
     # never started; it takes the drop-in when it starts.
@@ -561,13 +640,15 @@ strih_housekeeping_install() {
       echo "  WARN: ${unit}: the restart failed -- restart it by hand ($([ "$scope" = user ] && printf 'systemctl --user' || printf 'systemctl') restart ${unit}); verify item 16 FAILs it until then"
     fi
   done
+  # issue 1569: the task-CPU pins (affinity only, moved in place, never restarted).
+  strih_housekeeping_pin_install "$owner" "$task"
 }
 
 # strih_housekeeping_remove USER HOME -> a box with STRIH_HOUSEKEEPING_CPUS=none: our files go (header-
 # checked; the conf file is a bare list, always ours by its name), units are reloaded only when a drop-in
 # went. The live netdev_budget_usecs is left as it runs (the kernel default comes back at the next boot).
 strih_housekeeping_remove() {
-  local user="$1" home="$2" f entry scope unit
+  local user="$1" home="$2" f h hgone entry scope unit
   f="$(strih_housekeeping_conf_path)"
   [ ! -e "$f" ] || { rm -f "$f" && echo "  housekeeping: removed ${f} (STRIH_HOUSEKEEPING_CPUS=none)"; } || return 1
   for f in "$(strih_housekeeping_sysctl_path)" "$(strih_housekeeping_udev_path)" "$(strih_housekeeping_hook_path)"; do
@@ -579,15 +660,30 @@ strih_housekeeping_remove() {
   for entry in "${STRIH_HOUSEKEEPING_UNITS[@]}"; do
     scope="${entry%%:*}"; unit="${entry#*:}"
     f="$(strih_housekeeping_dropin_path "$scope" "$unit" "$home")"
-    [ -e "$f" ] || continue
-    if [ -L "${f%/*}" ] || [ -L "$f" ]; then echo "  WARNING: ${f} (or its directory) is a symlink -- left alone" >&2; continue; fi
-    if ! strih_housekeeping_ours "$f"; then echo "  WARNING: ${f} is not ours (no camera-box header) -- left alone" >&2; continue; fi
+    hgone=0
+    if [ "$unit" = rustdesk.service ]; then   # issue 1569: the hold goes with the CPU drop-in's reload
+      h="$(strih_housekeeping_rustdesk_hold_path)"
+      if [ -e "$h" ] && ! strih_housekeeping_ours "$h"; then echo "  WARNING: ${h} is not ours (no camera-box header) -- left alone" >&2
+      elif [ -e "$h" ]; then
+        rm -f "$h" || return 1
+        hgone=1
+        echo "  housekeeping: removed ${h} (the running hold lasts until rustdesk.service next restarts)"
+      fi
+    fi
+    # a CPU drop-in that is absent / a symlink / foreign is left alone, but a removed hold still needs its reload
+    if ! [ -e "$f" ] || [ -L "${f%/*}" ] || [ -L "$f" ] || ! strih_housekeeping_ours "$f"; then
+      if [ -e "$f" ] && { [ -L "${f%/*}" ] || [ -L "$f" ]; }; then echo "  WARNING: ${f} (or its directory) is a symlink -- left alone" >&2
+      elif [ -e "$f" ]; then echo "  WARNING: ${f} is not ours (no camera-box header) -- left alone" >&2; fi
+      [ "$hgone" = 0 ] || _strih_housekeeping_systemctl "$scope" "$user" daemon-reload \
+        || echo "  WARN: ${unit}: daemon-reload failed after removing the hold -- run it by hand"
+      continue
+    fi
     rm -f "$f" || return 1
     echo "  housekeeping: removed ${f}"
     _strih_housekeeping_systemctl "$scope" "$user" daemon-reload \
       || echo "  WARN: ${unit}: daemon-reload failed after removing its drop-in -- run it by hand"
   done
-  return 0
+  strih_housekeeping_pin_remove
 }
 
 # strih_housekeeping_proc_placement PID -> `<Cpus_allowed_list> <nice>` of a running process (rc 1 when
@@ -629,6 +725,129 @@ _strih_housekeeping_unit_row() {
   else
     bad "(hk-unit) ${label}: pid ${pid} runs on CPUs ${cpus} at nice ${nice}, want ${hk} at nice ${STRIH_HOUSEKEEPING_NICE} -- restart it ($([ "$scope" = user ] && printf 'systemctl --user' || printf 'systemctl') restart ${unit})"
   fi
+}
+
+# --- issue 1569: the task-CPU pins of the strih-cpu-map (live on strih-snv since 1.12.2026 07:38) ---------
+# System units placed on the task CPU by CPUAffinity= ALONE: no Nice (logind and dbus serve the operator
+# session, the hub carries the intercom audio; nice was never measured for them) and NEVER restarted (a dbus
+# or logind restart ends the operator session, a hub restart drops the intercom). A changed drop-in moves the
+# running unit in place: every pid of its cgroup, every thread (`taskset -a -cp`). A stopped unit takes the
+# drop-in when it starts; a unit that is not installed (nvidia-powerd on a box without NVIDIA) leaves an
+# inert drop-in. Evidence: the hub floating over the IRQ-only CPUs had late packets every hour, 0 on CPU 0
+# (dstack#526); nvidia-powerd / logind / dbus off the OBS CPUs took OBS idle 31.6 -> ~35 %.
+STRIH_HOUSEKEEPING_PIN_UNITS=(intercom-hub.service nvidia-powerd.service systemd-logind.service dbus.service)
+# The hand drop-in of 1.12.2026 that the hub's pin replaces: setup removes it when its first line starts so.
+STRIH_HOUSEKEEPING_PIN_LEGACY="intercom-hub.service.d/60-camera-box-cpu.conf"
+STRIH_HOUSEKEEPING_PIN_LEGACY_HEAD="# camera-box issue 1569 (1.12.2026): the hub on the housekeeping task CPU"
+
+strih_housekeeping_pin_legacy_path() { printf '%s/etc/systemd/system/%s\n' "${STRIH_HOUSEKEEPING_ROOT:-}" "$STRIH_HOUSEKEEPING_PIN_LEGACY"; }
+
+# strih_housekeeping_pin_legacy_ours FILE -> rc 0 when FILE is the 1.12.2026 hand drop-in (its first line).
+strih_housekeeping_pin_legacy_ours() {
+  local l1=""
+  [ -f "$1" ] && [ ! -L "$1" ] || return 1
+  IFS= read -r l1 < "$1" || [ -n "$l1" ] || return 1
+  case "$l1" in "$STRIH_HOUSEKEEPING_PIN_LEGACY_HEAD"*) return 0 ;; *) return 1 ;; esac
+}
+
+# strih_housekeeping_pin_dropin_text CPUS -> the [Service] drop-in placing a unit on CPUS (no Nice).
+strih_housekeeping_pin_dropin_text() {
+  printf '%s\n' "$STRIH_HOUSEKEEPING_HEADER"
+  printf '[Service]\nCPUAffinity=%s\n' "${1:?cpus required}"
+}
+
+# strih_housekeeping_pin_move UNIT CPUS -> every pid of UNIT's cgroup (seam STRIH_HOUSEKEEPING_CGROUP, default
+# /sys/fs/cgroup), every thread, onto CPUS. One line; rc 0 always: a failed move is a WARN (verify `(hk-pin)`
+# FAILs it until the unit's next start). A pid gone between the read and the move is no failure.
+strih_housekeeping_pin_move() {
+  local unit="$1" cpus="$2" cg procs pid moved=0 failed=""
+  cg="$(systemctl show -p ControlGroup --value "$unit" 2>/dev/null || true)"
+  procs="${STRIH_HOUSEKEEPING_CGROUP:-/sys/fs/cgroup}${cg}/cgroup.procs"
+  if [ -z "$cg" ] || ! [ -r "$procs" ]; then
+    echo "  housekeeping: ${unit} drop-in written; ${unit} is not running -- it starts on CPU ${cpus}"
+    return 0
+  fi
+  while IFS= read -r pid || [ -n "$pid" ]; do
+    case "$pid" in ''|*[!0123456789]*) continue ;; esac
+    if taskset -a -cp "$cpus" "$pid" >/dev/null 2>&1; then moved=$((moved + 1))
+    elif [ -d "${STRIH_HOUSEKEEPING_PROC:-/proc}/${pid}" ]; then failed="${failed} ${pid}"; fi
+  done < "$procs"
+  if [ -n "$failed" ]; then
+    echo "  WARN: ${unit}: taskset -a -cp ${cpus} failed for pid(s)${failed} -- they keep their CPUs until the unit's next start; verify item 16 FAILs it"
+  else
+    echo "  housekeeping: ${unit} drop-in changed -- ${moved} running process(es) moved onto CPU ${cpus} in place (never restarted)"
+  fi
+  return 0
+}
+
+# strih_housekeeping_pin_install OWNER CPUS -> the pin drop-ins + the removal of the 1.12.2026 hand drop-in;
+# ONE daemon-reload when anything changed, then each changed unit moved in place. rc 1 on a failed write.
+strih_housekeeping_pin_install() {
+  local owner="$1" cpus="$2" unit dest rc changed="" legacy reload=0
+  for unit in "${STRIH_HOUSEKEEPING_PIN_UNITS[@]}"; do
+    dest="$(strih_housekeeping_dropin_path system "$unit")"
+    install -d -m 0755 "${dest%/*}" || { echo "housekeeping: cannot create ${dest%/*}" >&2; return 1; }
+    rc=0; _strih_housekeeping_put "$dest" 0644 "$owner" housekeeping strih_housekeeping_pin_dropin_text "$cpus" || rc=$?
+    [ "$rc" != 1 ] || return 1
+    [ "$rc" != 0 ] || changed="${changed} ${unit}"
+  done
+  legacy="$(strih_housekeeping_pin_legacy_path)"
+  if strih_housekeeping_pin_legacy_ours "$legacy"; then
+    rm -f "$legacy" || { echo "housekeeping: cannot remove ${legacy}" >&2; return 1; }
+    echo "  housekeeping: removed the 1.12.2026 hand drop-in ${legacy} (the hub's pin is ours now)"
+    reload=1
+  fi
+  [ -n "$changed" ] || [ "$reload" = 1 ] || return 0
+  if ! systemctl daemon-reload; then
+    echo "  WARN: daemon-reload failed after the pin drop-ins -- run it by hand; the units take their CPUs at their next start"
+    return 0
+  fi
+  for unit in $changed; do strih_housekeeping_pin_move "$unit" "$cpus"; done
+  return 0
+}
+
+# strih_housekeeping_pin_remove -> a `none` box: our pin drop-ins go (header-checked), ONE daemon-reload when
+# one went. The running units keep their CPUs until their next start (never restarted).
+strih_housekeeping_pin_remove() {
+  local unit f gone=0
+  for unit in "${STRIH_HOUSEKEEPING_PIN_UNITS[@]}"; do
+    f="$(strih_housekeeping_dropin_path system "$unit")"
+    [ -e "$f" ] || continue
+    if [ -L "${f%/*}" ] || [ -L "$f" ]; then echo "  WARNING: ${f} (or its directory) is a symlink -- left alone" >&2; continue; fi
+    if ! strih_housekeeping_ours "$f"; then echo "  WARNING: ${f} is not ours (no camera-box header) -- left alone" >&2; continue; fi
+    rm -f "$f" || return 1
+    echo "  housekeeping: removed ${f} (${unit} keeps its CPUs until its next start)"
+    gone=1
+  done
+  [ "$gone" = 0 ] || systemctl daemon-reload || echo "  WARN: daemon-reload failed after removing the pin drop-ins -- run it by hand"
+  return 0
+}
+
+# strih_housekeeping_pin_rows CPUS -> one `(hk-pin)` row per pinned unit: the drop-in as rendered (missing or
+# drifted FAILs), then the RUNNING main process on CPUS (any nice); a unit that does not run is a NOTE. The
+# 1.12.2026 hand drop-in still present FAILs (setup removes it).
+strih_housekeeping_pin_rows() {
+  local cpus="$1" unit dest pid pl legacy
+  for unit in "${STRIH_HOUSEKEEPING_PIN_UNITS[@]}"; do
+    dest="$(strih_housekeeping_dropin_path system "$unit")"
+    if ! [ -f "$dest" ] || ! cmp -s "$dest" <(strih_housekeeping_pin_dropin_text "$cpus"); then
+      bad "(hk-pin) ${unit}: ${dest} missing or drifted -- re-run setup-strih.sh step 11b"
+      continue
+    fi
+    pid="$(systemctl show -p MainPID --value "$unit" 2>/dev/null || true)"
+    if ! pl="$(strih_housekeeping_proc_placement "$pid")"; then
+      note "(hk-pin) ${unit}: not running (MainPID '${pid}') -- it starts on CPU ${cpus}"
+    elif strih_housekeeping_same_cpus "${pl% *}" "$cpus"; then
+      ok "(hk-pin) ${unit}: pid ${pid} runs on CPUs ${pl% *}"
+    else
+      bad "(hk-pin) ${unit}: pid ${pid} runs on CPUs ${pl% *}, want ${cpus} -- re-run setup-strih.sh step 11b (moves it in place)"
+    fi
+  done
+  legacy="$(strih_housekeeping_pin_legacy_path)"
+  if strih_housekeeping_pin_legacy_ours "$legacy"; then
+    bad "(hk-pin) ${legacy}: the 1.12.2026 hand drop-in is still there -- re-run setup-strih.sh step 11b"
+  fi
+  return 0
 }
 
 # strih_housekeeping_slice_row EXCLUDE -> one `(hk-slice)` row: the AllowedCPUs systemd holds for
@@ -724,6 +943,50 @@ strih_housekeeping_rx_note() {
   return 0
 }
 
+# strih_housekeeping_dante_queue_row NIC "IRQS" -> the `(hk-dante-queue)` row (issue 1569, dstack#526): the
+# placement oneshot's outcome file (STRIH_NIC_DANTE_STATE, /run) graded against the live NIC. `reserved`: the
+# VLAN rule to the queue is listed (`ethtool -n`), the RSS table leaves the queue out (`ethtool -x`), its IRQ is
+# alone on its CPU -- else FAIL. `none <why>` (no leg, a driver that refuses, a USB NIC) is a NOTE; no file
+# (the oneshot never ran this boot) FAILs. Fixes are register writes, no link drop.
+strih_housekeeping_dante_queue_row() {
+  local nic="${1:?nic}" irqs="${2:-}" f st vlan q ri rc others="" n aff e="${ETHTOOL:-ethtool}" proc="${STRIH_HOUSEKEEPING_PROC:-/proc}"
+  local fix="systemctl restart strih-nic-irq-affinity.service (register writes only, no link drop)"
+  f="${STRIH_NIC_DANTE_STATE:-/run/strih-nic-dante-queue.state}"
+  st="$(head -n 1 "$f" 2>/dev/null || true)"
+  case "$st" in
+    'none '*) note "(hk-dante-queue) ${nic}: no reserved Dante queue: ${st#none } -- plain placement"; return 0 ;;
+    'reserved '*) ;;
+    *) bad "(hk-dante-queue) ${nic}: no Dante queue outcome in ${f} (the placement did not run this boot) -- ${fix}"; return 0 ;;
+  esac
+  vlan="$(sed -n 's/.* vlan=\([0123456789]*\).*/\1/p' <<<"$st")"; q="$(sed -n 's/.* queue=\([0123456789]*\).*/\1/p' <<<"$st")"
+  ri="$(sed -n 's/.* irq=\([0123456789]*\).*/\1/p' <<<"$st")"; rc="$(sed -n 's/.* cpu=\([0123456789]*\).*/\1/p' <<<"$st")"
+  if [ -z "$vlan" ] || [ -z "$q" ] || [ -z "$ri" ] || [ -z "$rc" ]; then
+    bad "(hk-dante-queue) ${nic}: ${f} is malformed ('${st}') -- ${fix}"; return 0
+  fi
+  if ! { "$e" -n "$nic" 2>/dev/null || true; } | awk -v v="$(printf '0x%x' "$vlan")" -v q="$q" '
+      /^Filter:/ { if (h && a) ok = 1; h = 0; a = 0 }
+      /^[[:space:]]*VLAN:/ { if (tolower($2) == v && tolower($4) == "0xf000") h = 1 }
+      $0 ~ ("^[[:space:]]*Action: Direct to queue " q "[[:space:]]*$") { a = 1 }
+      END { if (h && a) ok = 1; exit !ok }'; then
+    bad "(hk-dante-queue) ${nic}: no filter rule VLAN ${vlan} -> queue ${q} (ethtool -n) -- ${fix}"; return 0
+  fi
+  if [[ " $({ "$e" -x "$nic" 2>/dev/null || true; } | awk '/^RSS hash key/ { exit } /^[[:space:]]*[0123456789]+:/ { sub(/^[^:]*:/, ""); printf "%s ", $0 }') " == *" ${q} "* ]]; then
+    bad "(hk-dante-queue) ${nic}: the RSS table still spreads flows onto the Dante queue ${q} (ethtool -x) -- ${fix}"; return 0
+  fi
+  aff="$(tr -d '[:space:]' < "${proc}/irq/${ri}/smp_affinity_list" 2>/dev/null || true)"
+  if [ "$aff" != "$rc" ]; then
+    bad "(hk-dante-queue) ${nic}: the Dante queue's IRQ ${ri} is on cpu '${aff:-unreadable}', not ${rc} -- ${fix}"; return 0
+  fi
+  for n in $irqs; do
+    [ "$n" != "$ri" ] || continue
+    [ "$(tr -d '[:space:]' < "${proc}/irq/${n}/smp_affinity_list" 2>/dev/null || true)" != "$rc" ] || others="${others:+$others }${n}"
+  done
+  if [ -n "$others" ]; then
+    bad "(hk-dante-queue) ${nic}: IRQ(s) ${others} share the Dante cpu ${rc} with IRQ ${ri} -- ${fix}"; return 0
+  fi
+  ok "(hk-dante-queue) ${nic}: VLAN ${vlan} on queue ${q} (out of RSS), its IRQ ${ri} alone on cpu ${rc}"
+}
+
 # strih_housekeeping_grade_report HOME USER -> verify-strih item 16 on a box with housekeeping CPUs: the
 # fact vs the OBS mask, every rig-NIC IRQ on exactly one housekeeping CPU (placement only: the balance is the
 # oneshot's, traffic-dependent), the RSS channel count, the softirq budget, rig-background.slice off the IRQ-only
@@ -788,6 +1051,7 @@ strih_housekeeping_grade_report() {
     if [ -n "$ontask" ] && [ -n "$irqonly" ] && [ "$irqonly" != none ]; then
       note "(hk-irq-task) ${nic}: IRQ(s) on the task CPU ${task} while the IRQ-only CPUs ${irqonly} exist: ${ontask} -- the next placement run under load moves them (off-production: systemctl restart strih-nic-irq-affinity.service)"
     fi
+    strih_housekeeping_dante_queue_row "$nic" "$irqs"
   fi
   # (hk-hooks) the udev RSS rule + the NetworkManager re-place hook as rendered.
   f="$(strih_lx_nic_driver 2>/dev/null || true)"
@@ -816,9 +1080,13 @@ strih_housekeeping_grade_report() {
   # (hk-unit) each placed unit's RUNNING process, and the OBS launcher (its shutdown watch), on the task CPU;
   # the program-audio sampler (TEST mode only: down is a NOTE) on the OBS mask, off every IRQ CPU.
   _strih_housekeeping_unit_row system rustdesk.service "$user" "$task" "$home" rustdesk.service 1
+  # (hk-rustdesk-hold) issue 1569: RustDesk's hourly server restart held (it stalls the OBS program).
+  strih_housekeeping_rustdesk_hold_row
   _strih_housekeeping_unit_row user strih-display-watch.service "$user" "$task" "$home" strih-display-watch.service 1
   _strih_housekeeping_unit_row user strih-obs.service "$user" "$task" "$home" launcher 0
   _strih_housekeeping_unit_row user "${STRIH_PROGRAM_AUDIO_UNIT:-program-audio-sampler.service}" "$user" "${iso:-unread}" "$home" sampler 0
+  # (hk-pin) issue 1569: the hub, nvidia-powerd, logind and dbus on the task CPU (affinity only).
+  strih_housekeeping_pin_rows "$task"
   # (hk-rebalance) the delayed re-balance after boot: units as rendered, timer enabled, this boot's run.
   strih_housekeeping_rebalance_row
   # (hk-rebalance-check) the periodic skew check (design 7235012847).

@@ -320,8 +320,18 @@ def decide_box(box, text, declared, *, log_name, start_byte, stop_byte, excluded
             else:
                 r["unknown_reasons"].append(f"'{inp}': no `jxs-source` window line in this OBS session")
         r.pop("_jxs_total", None)
+        idle = (not r["declared"] and not audit and bool(jxs)
+                and not any(e["f"].get("frames", 0) > 0 for e in jxs))
+        if idle:
+            # issue 1569: an input outside this rig layout that no sender ever reached in the whole
+            # session (frames=0 windows only, no genlock audit) cannot have lost a frame
+            r["unknown_reasons"] = []
         _finish(r)
         res["inputs"].append(r)
+        if idle:
+            r["verdict"], r["idle"] = "IDLE", True
+            r["note"] = "no sender in this OBS session and not a camera of this run: idle, report-only"
+            continue
         if r["excluded"]:
             r["note"] = "the run acked this camera offline: report-only"
             continue
@@ -363,7 +373,7 @@ def summary_lines(blk):
                 parts.append(f"dropped_due +{ctx['dropped_due']} (context)")
             if i.get("first_growth"):
                 parts.append(f"first growth {i['first_growth']}")
-            if i.get("report_only") or i.get("excluded"):
+            if i.get("report_only") or i.get("excluded") or i.get("idle"):
                 parts.append(i.get("note") or "report-only")
             out.append(f"    '{i['input']}': {i.get('verdict')} -- {', '.join(parts) or 'no counters'}")
     out += [f"  FAIL: {f}" for f in blk.get("failures") or []]

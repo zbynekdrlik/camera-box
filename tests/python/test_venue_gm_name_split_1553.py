@@ -57,7 +57,10 @@ def test_dev1_grades_snv_by_resolving_the_name(tmp_path):
 
 
 def test_a_pp_camera_allows_the_name(tmp_path):
-    r = _bash("dantesync_fleet_camera_gm_host cam7", tmp_path)
+    from rig_layout_tree_1569 import committed_off
+    # issue 1569: the joint layout leaves cam7 on no strih, so it has no grandmaster at all
+    cam = [c for c in ("cam7", "cam6") if c not in committed_off()][0]
+    r = _bash(f"dantesync_fleet_camera_gm_host {cam}", tmp_path)
     assert r.returncode == 0, r.stderr
     assert r.stdout.strip() == "video-clock.lan"
 

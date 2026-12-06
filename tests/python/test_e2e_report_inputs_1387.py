@@ -112,6 +112,16 @@ def test_the_per_camera_strih_pins_are_labelled_as_the_ndi_backup_on_the_jpeg_xs
     assert "cam5: strih=3ms" in ndi
 
 
+def test_on_a_mixed_venue_only_the_jpeg_xs_cameras_pins_are_the_backup():
+    # issue 1569 (the joint rig): cam1 is measured on `NDI cam1`, cam5 on `JXS cam5 src`
+    pins = {"strih": {"cam1": {"main_ms": 7}, "cam5": {"main_ms": 3}}}
+    inputs = dict(JXS_INPUTS, jxs_cameras=["cam2", "cam3", "cam5"])
+    report = edr.compose_report(_delivery({"cam1": 41.0, "cam5": 40.0}),
+                                {"run_id": "7", "pins": pins, "inputs": inputs})
+    assert "cam5: strih NDI záloha=3ms" in report
+    assert "cam1: strih=7ms" in report and "cam1: strih NDI záloha" not in report
+
+
 def test_the_phone_summary_pass_shape_never_changes():
     plain = edr.compose_summary(_clean(), {"run_id": "7"})
     assert edr.compose_summary(_clean(), {"run_id": "7", "inputs": JXS_INPUTS}) == plain
@@ -139,6 +149,13 @@ def test_the_cli_takes_the_resolved_inputs(tmp_path):
     assert r.returncode == 0, r.stderr
     assert "Merané vstupy (cesta JPEG XS): strih program 'JXS cam5 src', stream 'JXS PGM src'" in r.stdout
     assert "box fakt STRIH_JXS_PROGRAM_PIN_MS=1054ms" in r.stdout
+
+
+def test_the_cli_takes_the_jpeg_xs_cameras(tmp_path):
+    pins = {"strih": {"cam5": {"main_ms": 3}}}
+    r = _cli(tmp_path, "--program-path", "jxs", "--jxs-cameras", "cam2 cam3", pins=pins)
+    assert r.returncode == 0, r.stderr
+    assert "cam5: strih=3ms" in r.stdout, "cam5 is not a JPEG XS camera here: measured on NDI"
 
 
 def test_a_fact_that_is_not_a_number_is_left_out(tmp_path):
@@ -192,7 +209,7 @@ def test_the_snapshot_defaults_to_the_ndi_program_and_says_so(monkeypatch, tmp_p
 # --- the sender forwards what recording-e2e.sh resolved ------------------------------------------
 
 
-def _send(tmp_path, *args):
+def _send(tmp_path, *args, env_over=None):
     bindir = tmp_path / "bin"
     bindir.mkdir(exist_ok=True)
     log = tmp_path / "python.log"
@@ -205,7 +222,7 @@ def _send(tmp_path, *args):
     verdict.write_text("{}", encoding="utf-8")
     env = {"PATH": f"{bindir}:{os.environ['PATH']}", "HOME": str(tmp_path),
            "DISCORD_BOT_TOKEN": "fake-token-of-the-test", "DISCORD_NOTIFICATION_CHANNEL_ZBYNEK": "1",
-           "DISCORD_MENTION_ZBYNEK": "2"}
+           "DISCORD_MENTION_ZBYNEK": "2", **(env_over or {})}
     r = subprocess.run(["bash", "-c", f'set -euo pipefail\n. "{_SENDER}"\ne2e_discord_report_send "$@"\necho RC=$?',
                         "harness", str(verdict), "77", "0", "300", "", "", "", *args],
                        capture_output=True, text=True, env=env, timeout=60)
@@ -218,6 +235,16 @@ def test_the_sender_forwards_the_resolved_inputs_to_the_composer(tmp_path):
     for flag, value in (("--program-path", "jxs"), ("--strih-input", "JXS cam5 src"),
                         ("--stream-input", "JXS PGM src"), ("--stream-pin-fact", "1054")):
         assert argv[argv.index(flag) + 1] == value, argv
+
+
+def test_the_sender_forwards_the_jpeg_xs_cameras_on_the_jpeg_xs_path_only(tmp_path):
+    r, argv = _send(tmp_path, "jxs", "JXS cam5 src", "JXS PGM src", "1054",
+                    env_over={"CAMERA_STRIH_JXS_SET": "cam2 cam3 cam5"})
+    assert "RC=0" in r.stdout, r.stderr
+    assert argv[argv.index("--jxs-cameras") + 1] == "cam2 cam3 cam5"
+    (tmp_path / "python.log").unlink()
+    r, argv = _send(tmp_path, "ndi", "NDI cam5", "NDI 2ME PGM", "", env_over={"CAMERA_STRIH_JXS_SET": ""})
+    assert "RC=0" in r.stdout and "--jxs-cameras" not in argv, argv
 
 
 def test_the_sender_forwards_nothing_it_was_not_given_and_never_a_bad_path(tmp_path):

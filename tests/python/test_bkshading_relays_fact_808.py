@@ -26,6 +26,9 @@ REPO = Path(__file__).resolve().parent.parent.parent
 BOXES = REPO / "scripts" / "strih-boxes"
 SETUP = REPO / "scripts" / "setup-strih.sh"
 
+# issue 1569: this whole file is about the `separate` rig layout's venue cameras.
+pytestmark = pytest.mark.separate_layout
+
 
 @pytest.fixture
 def boxes(tmp_path):

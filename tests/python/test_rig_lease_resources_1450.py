@@ -365,6 +365,7 @@ def _ro_units_declared(tmp_path, *args):
     return json.loads((sshdir / "lease-0").read_text())["resources"]
 
 
+@pytest.mark.separate_layout
 def test_the_ro_units_apply_holds_the_cams_of_the_venue_it_touches(tmp_path):
     """The apply declares the `<venue>-cams` atom of every box it is given (the venue of the strih
     fact file that lists the camera, the same lookup as its log sink): an SNV box holds snv-cams, a

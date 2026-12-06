@@ -83,14 +83,14 @@ SITE = "# test site file (fake names)\nRX1=Program L|foh-tx|MASTER-L\nRX2=Progra
 # --- facts --------------------------------------------------------------------------------------------
 
 def test_only_the_snv_boxes_take_the_program_from_dante():
-    # issue 1495: stream-snv too, through its own device stream-obs (`<STRIH_ROLE>-obs`)
+    # issue 1495: stream-snv too, through its own device stream-obs (`<STRIH_ROLE>-obs`; issue 1570: `<box>-obs` on PP)
     r = _bash('for b in strih-snv strih-pp stream-snv stream-pp; do (strih_box_load "$b" >/dev/null; '
               'if strih_program_dante_declared; then echo "$b yes $(strih_dante_input_device)"; '
               'else echo "$b no"; fi); done')
     assert r.returncode == 0, r.stderr
     # issue 1536 (18.11.2026): the PP boxes take their program over Dante too (dsg on VLAN 70)
-    assert r.stdout.split("\n")[:4] == ["strih-snv yes strih-obs", "strih-pp yes strih-obs",
-                                        "stream-snv yes stream-obs", "stream-pp yes stream-obs"]
+    assert r.stdout.split("\n")[:4] == ["strih-snv yes strih-obs", "strih-pp yes strih-pp-obs",
+                                        "stream-snv yes stream-obs", "stream-pp yes stream-pp-obs"]
 
 
 def test_strih_snv_has_no_vban_program_and_keeps_its_input_name():
@@ -606,3 +606,114 @@ def test_a_loss_inside_the_window_is_not_counted_twice_as_session():
     w = _window(rx_loss="2")
     r = CONT.decide(w, 1, 3)
     assert r["failures"] == ["rx_loss +2"] and r["session"] == {}, r
+
+
+# owner 1.12.2026 (issue 1569): an OBS START is not counted, only the stabilised working state. The session check
+# measures from the end of the OBS start settle (the device start + the whole-session video gate's SETTLE_S),
+# never from the device start; the settle burst is reported, never graded.
+def _ts(s):
+    return "12:%02d:%02d.000" % (s // 60, s % 60)
+
+
+def _session(burst=None, later=None, later_at=180, window_at=300, start=True):
+    """A device start at 12:00:00, a status line every 10 s, the window opening at `window_at` s.
+    `burst`: gated counters from 10 s on (inside the settle); `later`: their values from `later_at` s on."""
+    out = [l for l in START.split("\n")] if start else []
+    f = 0
+    for s in range(10, window_at + 31, 10):
+        k = dict(burst or {})
+        if later and s >= later_at:
+            k.update(later)
+        f += 100
+        out.append(_status(_ts(s), f, **k))
+        if s == window_at:
+            out.append("mark")
+            mark = len(out)
+        if s == window_at + 10:
+            out.append("stop")
+            stop = len(out)
+    return out, mark, stop
+
+
+def test_a_loss_inside_the_obs_start_settle_is_reported_not_graded_1569():
+    w, s, e = _session(burst={"rx_holes": "128"})
+    r = CONT.decide(w, s, e)
+    assert r["verdict"] == "PASS", r
+    assert r["session"] == {} and r["start_settle"]["counters"] == {"rx_holes": 128}, r
+    assert r["start_settle"]["settle_line"].startswith("12:01:00.000"), r
+    assert any("in the OBS start settle (not graded, owner 1.12.2026): rx_holes=128" in l
+               for l in CONT.summary_lines(r)), CONT.summary_lines(r)
+
+
+def test_a_loss_after_the_settle_before_the_window_fails_as_session_1569():
+    w, s, e = _session(burst={"rx_holes": "128"}, later={"rx_holes": "192"}, later_at=180)
+    r = CONT.decide(w, s, e)
+    assert r["verdict"] == "FAIL" and r["session"] == {"rx_holes": 64}, r
+    assert r["failures"] == ["rx_holes +64 earlier in this OBS session, after its start settle "
+                             "(12:01:00.000 .. 12:05:00.000)"], r
+
+
+def test_without_a_visible_start_line_the_session_stays_strict_1569():
+    w, s, e = _session(burst={"rx_holes": "128"}, start=False)
+    r = CONT.decide(w, s, e)
+    assert r["verdict"] == "FAIL", r
+    assert r["failures"] == ["rx_holes=128 earlier in this OBS session (the device's total since it started)"], r
+    assert "no `dante-input start:` line" in r["start_settle"]["strict"], r
+
+
+def test_the_start_from_the_head_read_sets_the_settle_for_a_mid_session_slice_1569():
+    w, s, e = _session(burst={"rx_holes": "128"})
+    numbered = ["%d:%s" % (i + 1, l) for i, l in enumerate(w) if "dante-input " in l]
+    cut = 20   # the slice starts at log line 21: no start line in it
+    r = CONT.decide(w[cut:], s - cut, e - cut, first_line=cut + 1, head=numbered[:12])
+    assert r["verdict"] == "PASS" and r["start_settle"]["counters"] == {"rx_holes": 128}, r
+    assert CONT.decide(w[cut:], s - cut, e - cut, first_line=cut + 1)["verdict"] == "FAIL"   # no head: strict
+
+
+def test_a_window_opening_inside_the_settle_is_unknown_1569():
+    w, s, e = _session(window_at=40)
+    r = CONT.decide(w, s, e)
+    assert r["verdict"] == "UNKNOWN" and any("inside the OBS start settle" in u for u in r["unknown_reasons"]), r
+
+
+def test_a_settle_counter_above_the_opening_line_is_strict_1569():
+    # the device restarted between the head read and the slice (no start line seen for it): never a negative session
+    w, s, e = _session(burst={"rx_holes": "128"})
+    numbered = ["%d:%s" % (i + 1, l) for i, l in enumerate(w) if "dante-input " in l]
+    w2 = [l.replace("rx_holes=128", "rx_holes=0") for l in w]
+    r = CONT.decide(w2[20:], s - 20, e - 20, first_line=21, head=numbered[:12])
+    assert r["verdict"] == "PASS" and "went backwards" in r["start_settle"]["strict"], r
+
+
+def test_the_settle_constant_is_the_whole_session_video_gates_1569():
+    gsc = _load("genlock_session_continuity_1569", SCRIPTS / "genlock_session_continuity.py")
+    assert CONT.SETTLE_S == gsc.SETTLE_S == 60.0
+
+
+def test_the_gate_reads_the_start_settle_through_its_seam_1569(tmp_path):
+    log = tmp_path / "strih.log"
+    w, s, e = _session(burst={"rx_holes": "128"})   # the start lies before the lookback (5 lines here)
+    log.write_text("\n".join(w[:s]) + "\n")
+    reader = tmp_path / "reader"
+    reader.write_text("#!/bin/bash\nset -euo pipefail\nf=%s\ncase \"$1\" in count) wc -l < \"$f\" ;;\n"
+                      "dantehead) grep -a -n -m 60 -e 'dante-input start:' -e 'dante-input status:' \"$f\" || true ;;\n"
+                      "*) tail -n +\"$(( $3 + 1 ))\" \"$f\" ;; esac\n" % log)
+    reader.chmod(0o755)
+    block = tmp_path / "program-audio-continuity.json"
+    block.write_text(json.dumps({"verdict": "PASS", "pass": True, "gates_overall_pass": True, "failures": []}))
+    env = {"PROGRAM_AUDIO_CONTINUITY_STRIH_READ_CMD": str(reader), "STRIH": "10.77.9.202",
+           "PROGRAM_AUDIO_CONTINUITY_STEP_S": "0", "PROGRAM_AUDIO_CONTINUITY_WAIT_S": "0",
+           "PROGRAM_AUDIO_CONTINUITY_LOOKBACK": "5"}
+    lib = 'set -euo pipefail\n. "%s"\n' % CONT_LIB
+    en = {k: v for k, v in os.environ.items() if k not in LEAKY}
+    en.update(env)
+    run = lambda body: subprocess.run(["bash", "-c", lib + body, "h", str(tmp_path), str(block)],
+                                      capture_output=True, text=True, env=en, cwd=str(REPO), timeout=60)
+    run('program_audio_continuity_mark start "$1" 127.0.0.9 >/dev/null 2>&1 || true')
+    log.write_text("\n".join(w[:e]) + "\n")
+    run('program_audio_continuity_mark stop "$1" 127.0.0.9 >/dev/null 2>&1 || true')
+    log.write_text("\n".join(w) + "\n")
+    r = run('_program_audio_continuity_strih_gate "$1" "$2"')
+    assert r.returncode == 0, r.stderr
+    b = json.loads(block.read_text())
+    assert b["verdict"] == "PASS" and b["strih_dante"]["start_settle"]["counters"] == {"rx_holes": 128}, b

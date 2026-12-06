@@ -13,7 +13,7 @@
 # issue 1426: the arm is per BOX. Every obs-fleet linux-genlock box with a scripts/strih-boxes/<box>.env
 # fact file (strih-snv, strih-pp, stream-pp; fleet_box_runs_setup_strih) runs it with its own name:
 # `setup-strih.sh --box <box>`, `verify-strih.sh --box <box>`, errors as `[<box> <step>]`. A traveling
-# box is dialled by its obs-fleet NAME (strih-pp.lan: dev1 reaches the PP LAN through companion-pp),
+# box is dialled by its obs-fleet NAME (strih-pp.remote.lan: dev1 reaches the PP LAN through companion-pp),
 # never its fact file's STRIH_IP; one that does not answer over ssh is AWAY (strih_lx_apply rc 6, one
 # line, nothing changed, never a failure). The rig-busy guard reads the box's venue (strih_lx_guard_hosts).
 # strih_lx_apply_all rolls the boxes in order: an acceptance failure stops only that box (exit 5).
@@ -504,7 +504,7 @@ strih_lx_venue_strih_box() {
 # it is dialled), else the venue's one strih fact file (strih_lx_venue_strih_box) at its fleet host. Its
 # stream is the ONE venue table's stream host (avsync_venue_host: a stream-role fact file, else the
 # declared Windows stream-snv). strih-snv -> "<its dial IP> 10.77.9.204" exactly as before; stream-pp ->
-# "strih-pp.lan stream-pp.lan". rc 2 + one stderr line naming the venue and the missing piece. The venue
+# "strih-pp.remote.lan stream-pp.remote.lan". rc 2 + one stderr line naming the venue and the missing piece. The venue
 # table is read with its watchdog seams (AVSYNC_VENUE_TABLE, STRIH_BOXES_DIR) unset, so a test override
 # exported in the operator's shell can never retarget the guard before the OBS stop. Pure.
 strih_lx_guard_hosts() {
@@ -931,7 +931,7 @@ _strih_lx_verify() {
 # --- plan arm -------------------------------------------------------------------------------------
 
 # strih_lx_plan_steps LOCAL_STAGE SHA HOST RUN_ID [BOX] -> the BOX part of `--plan` (default strih-snv;
-# issue 1426: any setup-strih box, e.g. strih-pp at strih-pp.lan): the SAME remote commands the execute
+# issue 1426: any setup-strih box, e.g. strih-pp at strih-pp.remote.lan): the SAME remote commands the execute
 # arm runs (built by the builders above), every line a #-comment so a saved whole-plan .ps1 still parses
 # (the issue-1295 file-mode rule). A traveling box's plan states the AWAY skip. Pure.
 strih_lx_plan_steps() {

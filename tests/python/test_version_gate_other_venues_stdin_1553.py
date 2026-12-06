@@ -12,11 +12,14 @@ import pathlib
 import stat
 import subprocess
 
+import pytest
+
 _ROOT = pathlib.Path(__file__).resolve().parents[2]
 _GATE = _ROOT / "scripts" / "camera-box-version-gate.sh"
 _PP = {"cam1": "10.76.9.61", "cam4": "10.76.9.64", "cam6": "10.76.9.66", "cam7": "10.76.9.67"}
 
 
+@pytest.mark.separate_layout
 def test_every_reachable_away_camera_gets_its_row(tmp_path):
     b = tmp_path / "gbin"
     b.mkdir()

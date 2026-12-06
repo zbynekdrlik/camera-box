@@ -159,3 +159,33 @@ def test_the_server_serves_the_route(tmp_path):
 def test_the_module_is_in_both_deployed_file_lists():
     assert "bundle_state_video.py" in (REPO / "scripts" / "lib" / "bundle-state-files.txt").read_text().split()
     assert "bundle_state_video.py" in (REPO / "scripts" / "lib" / "bundle-state-files.sh").read_text()
+
+
+def test_a_camera_input_of_the_other_venue_is_not_reported_1569(tmp_path):
+    """Owner 6.12.2026: strih-snv keeps the joint rig's JPEG XS inputs of the PP cameras (ready for the
+    next joint event), but the map must show only this venue's cameras. A `JXS camN src` whose camN is
+    not a node of this box's venue is left out; this venue's camera and non-camera inputs stay."""
+    p = _log(tmp_path)
+    _append(p, SRC.format(t="08:00:00.000", l=0, c=0))
+    _append(p, SRC.replace("cam3", "cam1").format(t="08:00:00.000", l=0, c=0))
+    _append(p, AUD.replace("JXS cam3 src", "CG-obs").format(t="08:00:00.000", r=10, u=0))
+    f = bsv.VideoFollower("strih-snv")
+    f.update(str(tmp_path))
+    names = sorted(c["sink_input"] for c in f.snapshot()["connections"])
+    assert names == ["CG-obs", "JXS cam3 src"], names
+    g = bsv.VideoFollower("strih-pp")
+    g.update(str(tmp_path))
+    names = sorted(c["sink_input"] for c in g.snapshot()["connections"])
+    assert names == ["CG-obs", "JXS cam1 src"], names
+
+
+def test_the_program_input_names_the_venue_strih_as_its_source_1569(tmp_path):
+    """dcontroller 6.12.2026: the stream box's `JXS PGM src` carries camera=100 (the program id),
+    which the map drew as a node "cam100". Its source is the venue's strih, the box that sends it."""
+    p = _log(tmp_path)
+    _append(p, SRC.replace("JXS cam3 src", "JXS PGM src").replace("camera=3", "camera=100")
+            .format(t="08:00:00.000", l=0, c=0))
+    for stream, strih in (("stream-snv", "strih-snv"), ("stream-pp", "strih-pp")):
+        f = bsv.VideoFollower(stream)
+        f.update(str(tmp_path))
+        assert _conn(f.snapshot(), "JXS PGM src")["source"] == strih

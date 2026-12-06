@@ -11,6 +11,8 @@ import tempfile
 import time
 from pathlib import Path
 
+import pytest
+
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_bkshading_deploy_relay_808 import _local_sha, _rig_env, _run_script  # noqa: E402
 
@@ -43,6 +45,7 @@ def _deploy(box, resources):
     return r, r.stdout + r.stderr, calls
 
 
+@pytest.mark.separate_layout  # issue 1569: cam6 is a PP camera only in `separate`
 def test_a_lease_holding_only_resolume_snv_lets_a_pp_camera_deploy():
     r, out, calls = _deploy("cam6", ["resolume-snv"])
     assert r.returncode == 0, out
@@ -50,6 +53,7 @@ def test_a_lease_holding_only_resolume_snv_lets_a_pp_camera_deploy():
     assert "SCP" in calls, calls
 
 
+@pytest.mark.separate_layout  # issue 1569: cam6 is a PP camera only in `separate`
 def test_a_lease_holding_the_pp_cameras_refuses_a_pp_camera():
     r, out, calls = _deploy("cam6", ["pp-cams"])
     assert r.returncode == 6, out
@@ -57,6 +61,7 @@ def test_a_lease_holding_the_pp_cameras_refuses_a_pp_camera():
     assert calls == "", calls
 
 
+@pytest.mark.separate_layout  # issue 1569: cam6 is a PP camera only in `separate`
 def test_a_lease_holding_the_snv_cameras_refuses_an_snv_camera_but_not_a_pp_one():
     r, out, _ = _deploy("cam3", ["snv-cams"])
     assert r.returncode == 6, out

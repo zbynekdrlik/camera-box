@@ -94,8 +94,8 @@ DANTE_SEED = {"__kind__": DANTE_SOURCE_KIND}
 
 
 def parse_program_audio_dante(text):
-    """issue 1485: True when the manifest declares `program_audio_dante` (the strih box whose program is
-    the Dante device strih-obs), else False. A block that is present but not an object raises ValueError:
+    """issue 1485: True when the manifest declares `program_audio_dante` (a box whose program is its
+    own Dante device), else False. A block that is present but not an object raises ValueError:
     the caller must leave the input alone rather than turn it into another kind."""
     try:
         d = json.loads(text)
@@ -158,7 +158,7 @@ def mbc_vban_transport_problem(kind, settings, muted, want_stream, want_port):
 
 def mbc_dante_transport_problem(kind, muted):
     """Pure (issue 1495): rig-mode TEST's #901 item-2 decision for a Linux stream box whose program-audio
-    input (`mbc` on stream-snv) is the obs release's dante_input source (the box's Dante device stream-obs,
+    input (`mbc` on stream-snv) is the obs release's dante_input source (the box's own Dante device,
     which subscribes mbc-snv's stream mix). A short problem string, or None when the input is that source,
     unmuted. Mute is named FIRST and alone, like the other two checks. The source has no settings: which
     transmitter it hears is the device's dante-input.toml (verify-strih item 9 grades it)."""
@@ -721,3 +721,95 @@ def seed_audio_monitor_filter(obs, name, device):
         return "create FAILED: OBS lists no '%s' filter on '%s' (the Audio Monitor plugin not loaded? issue 1436)" \
             % (AUDIO_MONITOR_FILTER_NAME, name)
     return "added '%s' -> %s" % (AUDIO_MONITOR_FILTER_NAME, device)
+
+
+# --- issue 1569: the program audio's OBS sync offset, a box fact (STRIH_PROGRAM_AUDIO_SYNC_MS) ------------------------
+# The stream A/V alignment: the seed manifest's `program_audio_sync_ms` (an int, absent on the strih role); the
+# launch seeder (strih_scenes.py --bootstrap, at the OBS start, before the stream syncs) sets it on the program-audio
+# input, and verify-strih's (audio-sync) row reads it back (this file's own --sync-offset reader).
+
+def parse_program_audio_sync_ms(text):
+    """issue 1569: `program_audio_sync_ms` from the manifest TEXT (an int), else None (never touch the offset).
+    Lenient, never raises; a bool or a non-integer reads None."""
+    try:
+        d = json.loads(text)
+    except ValueError:
+        return None
+    v = d.get("program_audio_sync_ms") if isinstance(d, dict) else None
+    return v if isinstance(v, int) and not isinstance(v, bool) else None
+
+
+def _sync_of(obs, name):
+    cur = (obs.req("GetInputAudioSyncOffset", {"inputName": name}, ignore_err=True) or {}).get("inputAudioSyncOffset")
+    return cur if isinstance(cur, int) and not isinstance(cur, bool) else None
+
+
+def audio_sync_offset_of(obs, name):
+    """issue 1569: the OBS sync offset (ms) of the input NAME as a string, `absent` when no such input exists,
+    `unreadable` when OBS answers without an offset."""
+    inputs = (obs.req("GetInputList", ignore_err=True) or {}).get("inputs", [])
+    if not any(i.get("inputName") == name for i in inputs or []):
+        return "absent"
+    cur = _sync_of(obs, name)
+    return "unreadable" if cur is None else str(cur)
+
+
+def ensure_audio_sync_offset(obs, name, want_ms):
+    """issue 1569, update-only: set the existing input NAME's OBS sync offset to WANT_MS when it differs, read it
+    back. Returns the seed-line status: `sync <ms> ms`, `sync <ms> ms (was <old>)`, or what OBS still reports."""
+    cur = _sync_of(obs, name)
+    if cur is None:
+        return "sync unreadable"
+    if cur == want_ms:
+        return "sync %d ms" % want_ms
+    obs.req("SetInputAudioSyncOffset", {"inputName": name, "inputAudioSyncOffset": want_ms}, ignore_err=True)
+    back = _sync_of(obs, name)
+    if back == want_ms:
+        return "sync %d ms (was %d)" % (want_ms, cur)
+    return "sync still %s ms, wanted %d (SetInputAudioSyncOffset refused)" % (cur if back is None else back, want_ms)
+
+
+class _WsObs:
+    """The `obs.req` shape over obs_phase2's client (the --sync-offset reader runs from a checkout)."""
+
+    def __init__(self, host, port):
+        import obs_phase2
+        self._p = obs_phase2
+        self.ws = obs_phase2._conn(host, port=port)
+
+    def req(self, rtype, data=None, ignore_err=False):
+        return self._p._rpc(self.ws, rtype, data, ignore_err=ignore_err)
+
+
+def _sync_reader_main(argv):
+    """--sync-offset --host H [--port P] --manifest M: print the program-audio input's OBS sync offset (`absent` /
+    `unreadable`), rc 2 + `unreachable: <why>` when OBS does not answer. Read-only (verify's (audio-sync) row)."""
+    import argparse
+    import sys
+    ap = argparse.ArgumentParser(description="issue 1569: read the program audio's OBS sync offset")
+    ap.add_argument("--sync-offset", action="store_true", required=True)
+    ap.add_argument("--host", default="127.0.0.1")
+    ap.add_argument("--port", type=int, default=4455)
+    ap.add_argument("--manifest", default="/opt/camera-box/strih-seed.json")
+    args = ap.parse_args(argv)
+    name = "ASIO zvuk"
+    try:
+        with open(args.manifest) as fh:
+            d = json.loads(fh.read())
+        if isinstance(d, dict) and isinstance(d.get("program_audio_input"), str) and d["program_audio_input"]:
+            name = d["program_audio_input"]
+    except (OSError, ValueError):
+        pass
+    try:
+        obs = _WsObs(args.host, args.port)
+    except Exception as e:  # noqa: BLE001 -- refused / reset / handshake: any of them = OBS not answering
+        print("unreachable: %s: %s" % (type(e).__name__, e))
+        sys.exit(2)
+    print(audio_sync_offset_of(obs, name))
+
+
+if __name__ == "__main__":
+    import os
+    import sys
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    _sync_reader_main(sys.argv[1:])

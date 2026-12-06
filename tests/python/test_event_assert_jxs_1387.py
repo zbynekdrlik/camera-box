@@ -194,3 +194,82 @@ def test_rig_mode_gathers_the_facet_into_the_contract():
     assert "jxs_windows: $jxs_windows" in body
     assert "jxs_state_lines" not in body
     assert '. "$RIG_MODE_DIR/lib/event-jxs-facet.sh"' in s
+
+
+# --- issue 1569 (2.12.2026): only the links the box facts declare are graded ---------------------------
+# The EVENT contract of the joint rig read FAILED on 'JXS cam2 src' / 'JXS cam5 src' 0 frames: the inputs of
+# the two cameras the joint rig leaves out (JOINT_OFF), which no sender reaches by design. A box facet that
+# carries "declared" (the facts' render, added on dev1 by event_jxs_declared_add) is graded on exactly those
+# links: an undeclared idle input is not a failure, a declared link without a window line is.
+
+def _declared(box, names):
+    return dict(box, declared=list(names))
+
+
+def test_an_undeclared_idle_input_is_not_graded_1569():
+    strih = _declared(dict(STRIH_OK, lines=STRIH_OK["lines"] + [src("13:30:08.000", "JXS cam7 src", 0, "0.00")]),
+                      ["JXS cam5 src", "JXS cam2 src", "JXS cam3 src", "camera-box JPEG XS program"])
+    stream = _declared(STREAM_OK, ["JXS PGM src"])
+    assert ea.jxs_live_ok({"strih": strih, "stream": stream}) is True
+    assert ea.jxs_live_detail({"strih": strih, "stream": stream}) == ""
+
+
+def test_a_declared_link_without_a_window_fails_and_is_named_1569():
+    strih = _declared(STRIH_OK, ["JXS cam5 src", "JXS cam2 src", "JXS cam3 src", "JXS cam4 src",
+                                 "camera-box JPEG XS program"])
+    assert ea.jxs_live_ok({"strih": strih}) is False
+    assert "'JXS cam4 src'" in ea.jxs_live_detail({"strih": strih})
+
+
+def test_a_declared_dead_link_still_fails_1569():
+    dead = _declared(dict(STRIH_OK, lines=STRIH_OK["lines"] + [src("13:30:08.000", "JXS cam5 src", 0, "0.00")]),
+                     ["JXS cam5 src", "JXS cam2 src", "JXS cam3 src", "camera-box JPEG XS program"])
+    assert ea.jxs_live_ok({"strih": dead}) is False
+    assert "'JXS cam5 src' 0 snimok" in ea.jxs_live_detail({"strih": dead})
+
+
+def test_a_box_declaring_nothing_with_no_line_is_not_a_pass_by_accident_1569():
+    # "declared": [] with no window line: nothing is graded there, but an unread box is still unknown
+    assert ea.jxs_live_ok({"strih": _declared({"head": "13:30:00.000", "lines": []}, [])}) is True
+    assert ea.jxs_live_ok({"strih": None}) is False
+    assert ea.jxs_live_ok({"strih": _declared(STRIH_OK, "JXS cam5 src")}) is False, "a malformed list fails closed"
+
+
+def _facts_cameras(box):
+    for line in (SCRIPTS / "strih-boxes" / f"{box}.env").read_text().splitlines():
+        if line.startswith("STRIH_JXS_CAMERAS="):
+            v = line.split("=", 1)[1]
+            return [] if v == "none" else [e.split(":")[0] for e in v.split()]
+    raise AssertionError(box)
+
+
+def test_the_declared_links_come_from_the_box_facts_1569():
+    gathered = {"strih": STRIH_OK, "stream": STREAM_OK, "gone": None}
+    script = '. "$1"\nevent_jxs_declared_add "$2" 10.77.9.202 10.77.9.204'
+    r = subprocess.run(["bash", "-c", "set -euo pipefail\n" + script, "harness", str(LIB), json.dumps(gathered)],
+                       capture_output=True, text=True, timeout=60)
+    assert r.returncode == 0, r.stderr
+    got = json.loads(r.stdout)
+    want_strih = [f"JXS cam{n} src" for n in _facts_cameras("strih-snv")] + ["camera-box JPEG XS program"]
+    assert got["strih"]["declared"] == want_strih
+    assert got["stream"]["declared"] == ["JXS PGM src"]
+    assert got["gone"] is None
+    assert {k: v for k, v in got["strih"].items() if k != "declared"} == STRIH_OK
+
+
+def test_an_address_no_fact_file_declares_keeps_the_old_grade_1569():
+    gathered = {"strih": STRIH_OK, "stream": STREAM_OK}
+    script = 'set -euo pipefail\n. "$1"\nevent_jxs_declared_add "$2" 10.9.9.1 10.9.9.2'
+    r = subprocess.run(["bash", "-c", script, "harness", str(LIB), json.dumps(gathered)],
+                       capture_output=True, text=True, timeout=60)
+    assert r.returncode == 0, r.stderr
+    assert json.loads(r.stdout) == gathered
+
+
+def test_rig_mode_adds_the_declared_links_before_the_contract_1569():
+    s = RIG_MODE.read_text()
+    start = s.index("event_mode_assert() {")
+    body = s[start:s.index("\n}\n", start)]
+    i = body.index("event_jxs_windows_json")
+    j = body.index('jxs_json="$(event_jxs_declared_add "$jxs_json" "$STRIH_IP" "$STREAM_IP")"')
+    assert i < j < body.index('--argjson jxs_windows "$jxs_json"')

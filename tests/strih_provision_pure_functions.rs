@@ -14,6 +14,14 @@
 use std::path::PathBuf;
 use std::process::Command;
 
+#[path = "support/rig_layout.rs"]
+mod rig_layout;
+
+/// issue 1569: for the tests of the `separate` rig layout's cameras, whichever layout is committed.
+fn separate_layout() -> [(&'static str, &'static str); 1] {
+    [("STRIH_BOXES_DIR", rig_layout::separate_boxes())]
+}
+
 fn manifest_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
 }
@@ -58,7 +66,7 @@ fn lib_is_source_only_and_defines_the_pure_functions() {
 fn ndi_inputs_are_the_ten_role_inputs() {
     // issue 1413: the inputs follow strih-snv.env's STRIH_CAMERAS (the SNV venue now has cam2/cam3/
     // cam5; cam1/cam4/cam6/cam7 moved to Poprad) -- one per camera + the 2ME pair + the CG sender.
-    let (code, out, _e) = run_sourced(&[], "strih_lx_ndi_inputs");
+    let (code, out, _e) = run_sourced(&separate_layout(), "strih_lx_ndi_inputs");
     assert_eq!(code, 0);
     let lines: Vec<&str> = out.lines().filter(|l| !l.is_empty()).collect();
     assert_eq!(lines.len(), 6, "3 cameras + 2ME PGM/PVW + CG, got: {out}");
@@ -1474,7 +1482,7 @@ fn verify_strih_carries_perf_and_companion_items() {
 /// entries (NDI camN / NDI 2ME PVW / NDI 2ME PGM (mv) / cg / CG-obs), with the outputs unchanged.
 #[test]
 fn seed_manifest_json_is_update_only_with_the_explicit_operator_names() {
-    let (code, out, err) = run_sourced(&[], "strih_lx_seed_manifest_json");
+    let (code, out, err) = run_sourced(&separate_layout(), "strih_lx_seed_manifest_json");
     assert_eq!(code, 0, "manifest emitter must succeed; stderr={err}");
     assert!(
         out.contains("\"mode\": \"update-only\""),
@@ -1537,7 +1545,9 @@ assert m.parse_seed_mode(text) == "update-only", "mode"
 by = {p["input"]: p for p in m.seed_inputs(inputs, latency)}
 assert by["NDI 2ME PVW"]["settings"]["genlock_fifo"] is False, "2ME PVW must be feedback"
 assert by["NDI 2ME PGM (mv)"]["settings"]["genlock_fifo"] is False, "2ME PGM must be feedback"
-assert by["NDI cam2"]["settings"]["genlock_fifo"] is True, "cam must be genlock"
+cams = [k for k in by if k.startswith("NDI cam")]
+assert cams, "the strih box declares camera inputs"
+assert all(by[k]["settings"]["genlock_fifo"] is True for k in cams), "every cam must be genlock"
 assert by["cg"]["settings"]["genlock_fifo"] is True, "cg is a genlocked sender"
 print("OK")
 '"#,
@@ -2864,7 +2874,7 @@ fn committed_bkshading_unit_matches_the_printer() {
 /// overrides: tests/python/test_bkshading_relays_fact_808.py.
 #[test]
 fn bkshading_config_text_seeds_the_venue_cameras_and_is_valid_toml() {
-    let (code, cfg, _e) = run_sourced(&[], "strih_bkshading_config_text");
+    let (code, cfg, _e) = run_sourced(&separate_layout(), "strih_bkshading_config_text");
     assert_eq!(code, 0);
     assert!(
         cfg.contains("bind = \"0.0.0.0:8770\""),

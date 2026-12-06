@@ -61,7 +61,7 @@ fleet_boxes_swap_obs_dll() {
 # live). imag keeps its ssh alias `imag`; strih-snv dials STRIH_LX_IP else the fleet host
 # (a fixed box dials its address, never a DNS name). Every other setup-strih box (issue 1426:
 # strih-pp, stream-pp) dials its obs-fleet row host, the NAME dev1 reaches the venue by
-# (strih-pp.lan through companion-pp), never its fact file's STRIH_IP (the venue address, not
+# (strih-pp.remote.lan through companion-pp), never its fact file's STRIH_IP (the venue address, not
 # routable from dev1). rc 2 for an unknown name.
 fleet_box_ip() {
   local b; b="$(_fleet_box "${1:-}")"

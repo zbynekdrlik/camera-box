@@ -372,7 +372,7 @@ pripajat na shading bridge a nie bridge na shading pc".
   `STRIH_BKSHADING_RELAYS` takes `N=sbc-relay@register:<id>` (sbc-relay only); both venues name
   the one travelling handheld `register:handheld-1`.
 - **Reaching the PP handheld from dev1:** dev1's own 10.77.8.0/23 route is the SNV LAN, so go through
-  strih-pp: `ssh -o ProxyCommand='sshpass -p <pw> ssh -W %h:%p newlevel@strih-pp.lan' root@<ip>`.
+  strih-pp: `ssh -o ProxyCommand='sshpass -p <pw> ssh -W %h:%p newlevel@strih-pp.remote.lan' root@<ip>`.
 - **The SBC journal is RAM-only** (`Storage=volatile`), so since issue 808's off-box section below it
   is SHIPPED to the venue strih; before that a pre-reboot outage left no trace (the 28.10. case).
 - **The panel shows the registration** (`CameraView.registration`, `RegistrationView`: relay id, the

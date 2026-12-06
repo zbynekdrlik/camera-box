@@ -128,7 +128,7 @@ if ! declare -F obs_release_bundle >/dev/null; then
   # shellcheck source=scripts/lib/obs-release.sh
   . "$(dirname "${BASH_SOURCE[0]}")/obs-release.sh"
 fi
-# issue 1485: the strih-obs Dante device's dante-input.toml (step 13) + verify item 9's Dante grade.
+# issue 1485: the program Dante device's dante-input.toml (step 13) + verify item 9's Dante grade.
 if ! declare -F strih_dante_input_install >/dev/null; then
   # shellcheck source=scripts/lib/strih-dante-input.sh
   . "$(dirname "${BASH_SOURCE[0]}")/strih-dante-input.sh"
@@ -391,13 +391,13 @@ strih_lx_seed_manifest_json() {
   # issue 1439 phase 2: a strih box whose facts declare the console's VBAN program (strih-snv, strih-pp)
   # carries the program-audio input + its obs-vban source settings, which strih_scenes.py --bootstrap
   # switches (keeping the operator's mixer state); a hub-fed strih carries neither, byte-identical.
-  local vban ai
+  local vban ai dev
   if strih_program_dante_declared; then
-    # issue 1485: the program from the Dante device strih-obs -- the seed switches the input to dante_input
-    ai="$(strih_lx_program_audio_input)" || return 1
+    # issue 1485: the program from the box's Dante device -- the seed switches the input to dante_input
+    ai="$(strih_lx_program_audio_input)" && dev="$(strih_dante_input_device)" || return 1
     printf '  "camera_latency_ms": %s,\n' "$lat"
     printf '  "program_audio_input": "%s",\n' "$ai"
-    printf '  "program_audio_dante": {"device": "%s"}\n' "$(strih_dante_input_device)"
+    printf '  "program_audio_dante": {"device": "%s"}\n' "$dev"
   elif vban="$(strih_lx_program_audio_vban_json)"; then
     ai="$(strih_lx_program_audio_input)" || return 1
     printf '  "camera_latency_ms": %s,\n' "$lat"
@@ -1651,6 +1651,8 @@ EOF
 # RELAYS (default: the loaded box's fact STRIH_BKSHADING_RELAYS) is `none` or `N=<transport>@<host>:<port>`
 # overrides of the default cambox-relay at camN.lan:8771; an sbc-relay override is written as it is. A wrong
 # RELAYS prints nothing and returns 1, never a partial config.
+# A strih without cameras (STRIH_CAMERAS none, the joint rig layout, issue 1569) gets no camera block at all:
+# every camera is on the other strih, and the panel service reads an empty list (its --check-config says 0).
 # Seeded ONLY IF absent (setup-strih step 16c [ ! -f ] guard) so the operator's live edits are kept.
 # strih_bkshading_tally_url -> the strih tally service's /state on this box (issue 1417, port 9240).
 strih_bkshading_tally_url() { printf '%s' "http://127.0.0.1:9240/state"; }
@@ -1659,12 +1661,14 @@ strih_bkshading_config_text() {
   local bind="${1:-0.0.0.0:8770}" relays cams fleet n e transport address
   if [ "$#" -ge 2 ]; then relays="$2"; else relays="$(strih_lx_bkshading_relays)" || return 1; fi
   if [ "$#" -ge 3 ]; then cams="$3"; else cams="$(strih_box_fact STRIH_CAMERAS)" || return 1; fi
-  if [[ ! "$cams" =~ ^[1234567]( [1234567])*$ ]]; then
+  if [ "$cams" != none ] && [[ ! "$cams" =~ ^[1234567]( [1234567])*$ ]]; then
     echo "strih_bkshading_config_text: no venue cameras to list ('${cams}')" >&2; return 1
   fi
   strih_box_bkshading_relays_ok "$relays" "strih_bkshading_config_text: " "$cams" || return 1
   # issue 1431: the visiting blocks are every other venue's cameras, read from the strih fact files.
   fleet="$(strih_box_fleet_cameras)" || return 1
+  # issue 1569: a strih without cameras (the joint rig layout) lists none, visiting ones included.
+  [ "$cams" != none ] || { cams=""; fleet=""; }
   local -A tr=() ad=()
   if [ "$relays" != none ]; then
     for e in $relays; do
@@ -1674,7 +1678,7 @@ strih_bkshading_config_text() {
   fi
   cat <<EOF
 # bkshading service config (issue 808 / issue 1353), seeded by setup-strih step 16c. The panel lists
-# this venue's cameras (STRIH_CAMERAS: ${cams}), one block per cambox; a handheld SBC relay controls the
+# this venue's cameras (STRIH_CAMERAS: ${cams:-none}), one block per cambox; a handheld SBC relay controls the
 # block of the cambox its video reaches (owner ruling 5977504457). Edit the live camera/relay set on the box.
 # Issue 1431: every cambox relay registers itself as camN with the strih behind strih.lan. A venue camera is
 # reached through that registration, else its fallback_address; a visiting camera (the other venue's) is

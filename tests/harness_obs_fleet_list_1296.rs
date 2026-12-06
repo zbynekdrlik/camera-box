@@ -143,7 +143,7 @@ fn fleet_boxes_reproduces_the_legacy_byte_exact_defaults_1296() {
     // issue 1460: + the PP Linux boxes (traveling, read only while home).
     assert_eq!(
         boxes("audio-lag"),
-        "strih-snv|10.77.9.202 stream-snv|10.77.9.204 strih-pp|strih-pp.lan stream-pp|stream-pp.lan"
+        "strih-snv|10.77.9.202 stream-snv|10.77.9.204 strih-pp|strih-pp.remote.lan stream-pp|stream-pp.remote.lan"
     );
     assert_eq!(boxes("vb-matrix"), "stream-snv|10.77.9.204");
     // av-step: stream only (the av-sync dock box, #1267).
@@ -183,7 +183,7 @@ fn fleet_boxes_genlock_lock_excludes_retired_imag_1316() {
     // issue 1441: the PP Linux OBS boxes (traveling, paged only while home) follow resolume.
     assert_eq!(
         boxes("genlock-lock"),
-        "strih-snv|10.77.9.202 stream-snv|10.77.9.204 resolume-snv|resolume.lan strih-pp|strih-pp.lan stream-pp|stream-pp.lan"
+        "strih-snv|10.77.9.202 stream-snv|10.77.9.204 resolume-snv|resolume.lan strih-pp|strih-pp.remote.lan stream-pp|stream-pp.remote.lan"
     );
     // A retired imag must not appear in ANY facet roster.
     for facet in [
@@ -542,7 +542,7 @@ fn sourced_boxes_default_is_byte_exact_for_the_legacy_facets_1296() {
     // The three pre-#1296 facets reproduce their exact legacy literal when sourced with no override.
     assert_eq!(
         watchdog_var("audio-lag-alert-watchdog.sh", "BOXES", &[]),
-        "strih-snv|10.77.9.202 stream-snv|10.77.9.204 strih-pp|strih-pp.lan stream-pp|stream-pp.lan"
+        "strih-snv|10.77.9.202 stream-snv|10.77.9.204 strih-pp|strih-pp.remote.lan stream-pp|stream-pp.remote.lan"
     );
     assert_eq!(
         watchdog_var("av-step-alert-watchdog.sh", "BOXES", &[]),

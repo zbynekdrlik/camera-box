@@ -508,7 +508,7 @@ def test_the_status_command_shows_the_report_of_the_right_box(tmp_path):
     assert lines[0].startswith("sshpass -e timeout -k 5 40 ssh ") and lines[1] == "pw=fake-box-word"
     ssh = lines[-1]
     for part in ("StrictHostKeyChecking=no", "UserKnownHostsFile=/dev/null", "LogLevel=ERROR", "ConnectTimeout=10",
-                 "newlevel@strih-pp.lan"):
+                 "newlevel@strih-pp.remote.lan"):
         assert part in ssh, ssh
     assert ssh.endswith("hostname -s && exec /%s --report" % S.FILES[0]), ssh
     assert "fake-box-word" not in "\n".join(x for x in lines if not x.startswith("pw="))      # never in argv

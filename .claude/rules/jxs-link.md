@@ -556,8 +556,8 @@ rig-mode TEST and the soak measure the JPEG XS path" below); `AV_SOAK_STRIH_INPU
 
 ## Slice 3: the strih program -> stream over JPEG XS (design 6504997031)
 
-The strih PROGRAM goes to stream-snv at JPEG XS quality BESIDE `NDI 2ME PGM` (owner decision 5:
-NDI stays). One sender, one receiver: the cambox sender and the slice-2 source, nothing new on the
+The strih PROGRAM goes to stream-snv at JPEG XS quality; the stream box first received it BESIDE `NDI 2ME PGM` (owner decision 5:
+NDI stays), superseded by the owner decision of 31.10.2026 ("One camera, one receive" below). One sender, one receiver: the cambox sender and the slice-2 source, nothing new on the
 wire.
 
 ### The codec takes 4:2:0 and 4:4:4 (shared code, not a copy)
@@ -889,6 +889,18 @@ link never had the 60 % headroom to climb past 6-7. An encoder slower than the l
 fallback for a frame with no packet. Test: `the_codec_time_counts_only_the_waits_for_the_encoder_never_the_send_work`.
 
 
+## The program encoder runs on the OBS mask (issue 1569, the strih CPU map)
+
+- The output's threads (jxe-pack x4, jxs-send, jxs-feed, jxe-init, jxe-final) take `jxs_cores`, and the sender
+  reads an EMPTY value as every online CPU, so they escape OBS's own taskset. Live strih-snv 1.12.2026 with
+  `2-14`: jxs-send ran on the IRQ-only CPUs 2-3 (~39 % softirq), the paced send (~94 % of the 33.3 ms
+  interval) slowed, `first_slice_ms_avg` 57 vs 10 ms, and `dropped_busy` lost 6-430 program frames per 10 min.
+  On `4-15` (16:21, a Stop/StartOutput): 1 in 10 min, first slice 4.3 ms.
+- setup-strih step 6 writes `jxs_cores` = the first line of `/etc/strih-isolated-cpus.conf` (seam
+  `STRIH_JXS_OBS_MASK_FILE`, `strih_jxs_obs_mask`; `strih_jxs_output_render`'s 5th argument). No mask file yet
+  (a first run: step 11 writes it) keeps the operator's value. verify `(jxs-cores)` FAILs any other value while
+  the mask file exists. The running output takes it at its next start.
+
 ## The automatic bpp (issue 1387, owner decision 6495938345)
 
 - **The back channel: ONE 56-byte receiver report per second** (`jxs_link::ReceiverReport`,
@@ -1172,6 +1184,17 @@ item 49 read as PASS.
   names the link (`strih: 'JXS cam5 src' 0 snimok`).
 - Do not grade the `jxs-state:` indicator line here: it is logged only on a CHANGE, so a bounded tail
   usually does not hold it.
+- **Only the links the box facts declare are graded (issue 1569, 2.12.2026).** The joint rig's EVENT
+  contract read FAILED on `JXS cam2 src` / `JXS cam5 src` 0 frames: the inputs of the cameras JOINT_OFF
+  leaves out, idle by design. rig-mode passes the facet through `event_jxs_declared_add JSON STRIH_IP
+  STREAM_IP` (dev1, this checkout's facts, no box contacted): each box a fact file of its role declares at
+  that address gains `declared` = its `JXS camN src` inputs (+ the strih's program output when it has a
+  target; the name read from `obs_jxs_inputs.OUTPUT_NAME`) or `JXS PGM src`. `jxs_live_ok` then grades
+  exactly those: an undeclared idle input passes, a declared link with no window line FAILS by name
+  (`bez okna (ziadny riadok v logu)`), a malformed list fails closed. No fact file at the address, or a
+  render error, leaves the facet as it was (the stricter grade-every-link rule). Replayed offline on the
+  live facet of 2.12.2026 15:1x: old rule FAIL on cam2/cam5, new rule PASS on the five cameras + output +
+  `JXS PGM src`.
 - Tests: `tests/python/test_event_assert_jxs_1387.py` (the decision, the gather with a fake
   sshpass, the remote command run against a 1.2 MB fake log).
 
@@ -1205,6 +1228,7 @@ everything else is derived.
 |---|---|---|---|
 | `STRIH_JXS_CAMERAS` | strih: `N:PORT` per camera on the link, N in STRIH_CAMERAS, each N and port once | `2:7002 3:7003 5:7000` (the live ports, kept) | strih-pp `1:7001 4:7004 6:7006 7:7007` |
 | `STRIH_JXS_CAMERA_PIN_MS` | strih: their genlock pin, 3..2000 (the jxs-source clamp) | `36` (ROZHODNUTE 6546700019: the fixed 100 ms grid age) | strih-pp `36` (one design) |
+| `STRIH_JXS_CAMERA_MAX_BPP` | strih: the camera inputs' receiver bpp cap (`jxs_max_bpp` in the seed manifest, sent in every receiver report), 0 = no cap, at most 12 (`CB_JXS_MAX_BPP_LIMIT`: above it jxs-source reads "no limit"); `none` exactly when `STRIH_JXS_CAMERAS` is; the program input always 0 | `4` (issue 1569 audit, owner 1.12.2026: six cameras climbed to 5-8 bpp, which strih-snv's CPU cannot decode; at 4 they hold 4.00 with 0 slice loss) | strih-pp `0` in `separate`, `none` in `joint` (no cameras) |
 | `STRIH_JXS_PROGRAM_PORT` | stream: the UDP port `JXS PGM src` listens on | `7100` | stream-pp `7100` |
 | `STRIH_JXS_PROGRAM_PIN_MS` | stream: its genlock pin = the stream A/V pin | `1054` on stream-snv (read live 1.11.2026; re-measured values are this one line) | stream-pp `3` (its NDI program pin, read 18.11.2026: PP aligns A/V by a faster picture) |
 
@@ -1246,7 +1270,8 @@ cameras and program together, a mixed venue is refused everywhere.
   - strih role: upserts `~/.config/obs-studio/plugin_config/distroav/jxs-output.json` = enabled +
     `jxs_target` = the VENUE's stream box (the stream-role fact file of the same `STRIH_VENUE`: its
     `STRIH_IP` + `STRIH_JXS_PROGRAM_PORT`, `strih_jxs_program_target`) + `jxs_stream_id` 100. The
-    operator's `jxs_bpp_*` / `jxs_cores` / `jxs_pace_mbps` and any other key are KEPT; the render of the
+    operator's `jxs_bpp_*` / `jxs_pace_mbps` and any other key are KEPT (`jxs_cores` = the OBS mask since issue 1569,
+    below); the render of the
     live file is the live file byte-for-byte (147 bytes). A `jxs_cores` the removed issue-1485 Dante CPU
     reservation derived (it still equals its `jxs_cores_derived` record) is reset to `""` and the record
     dropped (`strih-dante-input.md`). Root works in the user's tree, so a symlinked
@@ -1805,11 +1830,37 @@ line-rate ~8-12 ms. `first_arrival_ms` should stop wandering. The latency p50 sh
 
 ## One camera, one receive (owner 1.11.2026)
 
-"musi byt bud jedno alebo druhe a nie ze obdiva": a camera in `STRIH_JXS_CAMERAS` has no NDI receive, there is no backup
-receiver. `obs_jxs_inputs.py --bootstrap` (every OBS start) clears `NDI cam<N>`'s `ndi_source_name`, never on air;
+"musi byt bud jedno alebo druhe a nie ze obdiva": a camera in `STRIH_JXS_CAMERAS` normally has no NDI receive, there is
+no standing backup receiver (a shown one is the exception, below). `obs_jxs_inputs.py --bootstrap` (every OBS start) clears `NDI cam<N>`'s `ndi_source_name`, never on air
+and never while a scene shows that input (the owner's 30.11.2026 decision below);
 `--verify` FAILs a twin that still receives (`(jxs-one-input)`, verify item 49); `set-ndi-mapping.py` drops those
 cameras from its default map by the box facts, so no mapping, heal or rig-mode run re-arms them. Measured: the three
 idle receivers cost 4.3 ms of the 33 ms render budget (26.7 -> 22.4 ms, 1.11.2026).
+
+**The stream program too (owner 31.10.2026, issue 1387 comment 6543644987; issue 1553).** With `JXS PGM src` declared,
+the seeder clears the sender of `NDI 2ME PGM` AND sets `ndi_audio: false`, in one write; the input stays as the backup.
+- The audio key matters: it defaults to true, and the genlock LOCK check pairs the audio of every audio-enabled
+  input. By the code, with no video measurement the offset is 0 minus the pin, and only over 33 ms is DEGRADED: a
+  pin of about 1 s is over it, the 3 ms pin isn't. Once video was measured, the kept value is used instead. With
+  `ndi_audio: false` the check skips the input.
+- Doubt is never a PASS or a write: an unreadable list or input, a twin of another kind, or a JPEG XS input that
+  isn't usable (also when this OBS lacks its kind: libobs keeps a placeholder under the same id). For the program
+  twin and for a camera twin with a sender also an unreadable scene or group, or a scene that shows the twin, also
+  inside a group. For the program twin also an old spelling of its name. Verify FAILs, the seeder refuses. The
+  handover check has its own advice for a shown input, because an OBS start and rig-mode keep it.
+- **NDI stays usable (owner 30.11.2026, "A").** A camera's NDI input that has a sender and that a scene shows
+  (enabled) is the operator's emergency source: an OBS start keeps it, and verify FAILs so it isn't forgotten. The
+  camera may then be received both ways. A camera's NDI input no scene shows is stopped; a shown one without a
+  sender is fine.
+- The E2E session gate grades inputs with audit lines. Turning a receiver off in a running OBS adds underruns
+  there; an input without a sender since the OBS start had none (strih-pp, 30.11.2026). The seeder itself can be
+  that stop, on the first start after the change or after a collection restore. When the launch log says it stopped
+  a twin, check its audit underruns before an E2E; if they grow, restart OBS cleanly off air (the saved sender is
+  empty by then).
+- Never use `obs_phase2.py idle-receiver` for this: it also turns `genlock_fifo` off, which `strih_scenes.py` FAILs.
+  On stream-pp (30.11.2026, pin 3 ms), turning the FIFO back on with no sender after video had been received was
+  followed by `DEGRADED / audio_pairing`
+  until the sender was restored.
 
 ## The StopRecord frame (owner 2.11.2026)
 

@@ -796,7 +796,7 @@ main() {
   local anchor_rest win_boxes win_split win_sha="" win_abi=""
   win_split="$(fleet_win_split "$HERE/.." "$rest")" || exit 3
   { read -r anchor_rest || true; read -r win_boxes || true; } <<<"$win_split"   # $() ate the empty 2nd line
-  [ -z "$win_boxes" ] || { fleet_win_pin_mode_ok "$mode" || exit 2; win_sha="$lx_sha"; }
+  [ -z "$win_boxes" ] || { fleet_win_pin_mode_ok "$mode" || exit 2; win_sha="$(obs_pin_windows_commit "$HERE/..")" || exit 3; }
   [ -n "$run_id" ] || [ -n "$anchor_rest" ] || run_id="obs-$(obs_pin_tag "$HERE/..")"
   [ -n "$run_id" ] || { echo "ERROR: --run-id is required (imag is in the list)" >&2; usage >&2; exit 2; }
 

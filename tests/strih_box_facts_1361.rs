@@ -18,6 +18,9 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+#[path = "support/rig_layout.rs"]
+mod rig_layout;
+
 fn root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
 }
@@ -79,10 +82,11 @@ impl TmpDir {
     }
 }
 
-/// strih-snv.env's facts, as a fixture body we can mutate one line at a time.
+/// strih-snv.env's facts, as a fixture body we can mutate one line at a time (in the `separate` rig
+/// layout, whichever one is committed: issue 1569).
 fn strih_lx_env() -> String {
-    std::fs::read_to_string(root().join("scripts/strih-boxes/strih-snv.env"))
-        .expect("scripts/strih-boxes/strih-snv.env must exist")
+    std::fs::read_to_string(Path::new(rig_layout::separate_boxes()).join("strih-snv.env"))
+        .expect("strih-snv.env must exist")
 }
 
 /// A fixture box named `name` whose facts are strih-snv's with `edit` applied (line-level replace).
@@ -150,6 +154,8 @@ const FACT_KEYS: &[&str] = &[
     // port + its pin (the PP pair since issue 1535, 18.11.2026).
     "STRIH_JXS_CAMERAS",
     "STRIH_JXS_CAMERA_PIN_MS",
+    // issue 1569 audit (owner 1.12.2026): the receiver bpp cap of the strih's JPEG XS camera inputs.
+    "STRIH_JXS_CAMERA_MAX_BPP",
     "STRIH_JXS_PROGRAM_PORT",
     "STRIH_JXS_PROGRAM_PIN_MS",
     // issue 1466: the operator desktop session (openbox | xfce).
@@ -167,6 +173,7 @@ const FACT_KEYS: &[&str] = &[
     "STRIH_HOUSEKEEPING_CPUS",
     "STRIH_DANTE_GM_ADDR", // issue 1553: the address dev1 grades the venue against
     "STRIH_EGRESS_PACING_RATE", // issue 1553: the rig NIC sender egress pacing (none | <N>mbit | <N>gbit)
+    "STRIH_PROGRAM_AUDIO_SYNC_MS", // issue 1569: the program audio OBS sync offset (none | ms)
     // issue 1565: how many operator recordings a strih box keeps, and its timer's declared state.
     "STRIH_RECORDINGS_KEEP",
     "STRIH_RECORDINGS_KEEP_TIMER",
@@ -186,8 +193,9 @@ fn loader_is_source_only_and_lists_the_fact_keys() {
 
 #[test]
 fn loader_loads_strih_lx_facts() {
+    // issue 1569: the values below are the `separate` rig layout's.
     let (c, out, err) = with_loader(
-        &[],
+        &[("STRIH_BOXES_DIR", rig_layout::separate_boxes())],
         "strih_box_load strih-snv || exit 9\n\
          for k in $(strih_box_fact_keys); do printf '%s=%s\\n' \"$k\" \"$(strih_box_fact \"$k\")\"; done\n\
          printf 'LOADED=%s\\n' \"$(strih_box_loaded_name)\"",
@@ -249,6 +257,7 @@ fn loader_loads_strih_lx_facts() {
         // issue 1387: cam2/3/5 on the JPEG XS link at their live ports, the 100 ms grid-age pin.
         "STRIH_JXS_CAMERAS=2:7002 3:7003 5:7000",
         "STRIH_JXS_CAMERA_PIN_MS=36",
+        "STRIH_JXS_CAMERA_MAX_BPP=4",
         "STRIH_JXS_PROGRAM_PORT=none",
         "STRIH_JXS_PROGRAM_PIN_MS=none",
         // issue 1466: strih-snv stays on the openbox kiosk until its turn.
@@ -266,6 +275,7 @@ fn loader_loads_strih_lx_facts() {
         "STRIH_HOUSEKEEPING_CPUS=0-3",
         // issue 1553: the sender egress pacing, one value on every box.
         "STRIH_EGRESS_PACING_RATE=900mbit",
+        "STRIH_PROGRAM_AUDIO_SYNC_MS=none",
         // issue 1565: the last two operator recordings; the timer waits for a read dry run.
         "STRIH_RECORDINGS_KEEP=2",
         "STRIH_RECORDINGS_KEEP_TIMER=disabled",
@@ -689,7 +699,8 @@ fn strih_lx_generated_output_is_byte_identical_to_the_pre_change_golden() {
         render.display(),
         root().display()
     );
-    let (c, out, err) = bash(&[], &body);
+    // issue 1569: the golden is the `separate` rig layout's output.
+    let (c, out, err) = bash(&[("STRIH_BOXES_DIR", rig_layout::separate_boxes())], &body);
     assert_eq!(c, 0, "render failed: {err}");
     if out != golden {
         let first = out

@@ -133,7 +133,7 @@ strih_log_remote_cmd() {
       n="$arg"
       ;;
     count) n="" ;;
-    ident | session) n="" ;;
+    ident | session | dantehead) n="" ;;
     *) return 0 ;;
   esac
   case "$platform" in
@@ -144,6 +144,9 @@ strih_log_remote_cmd() {
         # genlock filter (strih_log_session_filter_text). Linux only: a Windows box gets no command.
         ident) printf '%s' "${newest}"'printf "%s\t%s\n" "${F##*/}" "$(stat -c %s -- "$F")"'; return 0 ;;
         session) printf '%s' "${newest}$(strih_log_session_filter_text)"; return 0 ;;
+        # issue 1569 (owner 1.12.2026): the log's first Dante start / status lines, numbered -- the OBS
+        # start settle the program-audio gate measures its session from (grep -m stops at the head).
+        dantehead) printf '%s' "${newest}nice -n 19 grep -a -n -m 60 -e 'dante-input start:' -e 'dante-input status:' \"\$F\""; return 0 ;;
       esac
       case "$op" in
         tail) printf '%s' "${newest}nice -n 19 tail -n ${n} \"\$F\"" ;;
@@ -153,7 +156,7 @@ strih_log_remote_cmd() {
       esac
       ;;
     windows)
-      case "$op" in ident | session) return 0 ;; esac
+      case "$op" in ident | session | dantehead) return 0 ;; esac
       # Verbatim from the consumers that owned them: count/since = qr-align.sh's Get-ChildItem form;
       # tail = the gc/gci form mv-reverify-escalate.sh + ndi-cadence-heal.sh used; headtail =
       # rig-health-audit.py's _windows_obs_log_tail_cmd PowerShell.
@@ -207,6 +210,11 @@ strih_log_ident() {
 
 strih_log_session() {
   _strih_log_read "${1:-}" "${2:-}" "${3:-}" session "" "${4:-${STRIH_LOG_READ_TIMEOUT:-20}}"
+}
+
+# issue 1569: the newest log's first `dante-input start:` / `status:` lines, `grep -n` numbered (Linux only).
+strih_log_dante_head() {
+  _strih_log_read "${1:-}" "${2:-}" "${3:-}" dantehead "" "${4:-${STRIH_LOG_READ_TIMEOUT:-20}}"
 }
 
 strih_log_tail() {

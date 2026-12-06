@@ -1,9 +1,55 @@
 #!/usr/bin/env bash
 # airuleset:script-ok source-only lib (the Dante fact validators of the strih box-fact loader; no top-level
 # statements) -- the sibling scripts/lib/*.sh convention of NOT setting `set -euo pipefail` here: sourcing
-# runs in the CALLER's shell. scripts/lib/strih-box-facts.sh sources it and calls both validators from
+# runs in the CALLER's shell. scripts/lib/strih-box-facts.sh sources it and calls the validators from
 # strih_box_validate. Moved verbatim out of the loader (issue 1502) so the loader stays under its
 # 1000-line budget.
+
+# strih_box_obs_devices DEVICES -> the name of every `*-obs` device in DEVICES (STRIH_DANTE_DEVICES' value), one
+# per line; nothing without one. The ONE rule of what a program Dante device is (issue 1570). Pure.
+strih_box_obs_devices() {
+  local d
+  for d in ${1-}; do
+    case "$d" in *-obs=*) printf '%s\n' "${d%%=*}" ;; esac
+  done
+}
+
+# _strih_box_program_device NAME ROLE DEVICES -> issue 1570: the program device's name (nothing without one) +
+# rc 0 when DEVICES holds no `*-obs` device, or exactly one named `<role>-obs` or `<box name>-obs` (the box name
+# = NAME, the fact file's, which STRIH_HOSTNAME must equal). Any other name (another box's, the other role's),
+# or a second one, is no program device: no name, rc 1 + a line.
+_strih_box_program_device() {
+  local name="$1" role="$2" got
+  got="$(strih_box_obs_devices "$3")"
+  case "$got" in "" | "${role}-obs" | "${name}-obs") printf '%s' "$got"; return 0 ;; esac
+  echo "strih-box ${name}: STRIH_DANTE_DEVICES: the program device must be the one '*-obs' device, named ${role}-obs or ${name}-obs (found: ${got//$'\n'/ }) (issue 1570)" >&2
+  return 1
+}
+
+# _strih_box_dante_names_unique NAME DEVICES -> issue 1570: rc 0 when no Dante device name in DEVICES (the
+# program device and the intercom's) is in another box's fact file (strih_box_dir). rc 1 + one line per shared
+# name, or when a fact file cannot be read (never "no collision"). A collision stops only the boxes in it.
+_strih_box_dante_names_unique() {
+  local name="$1" file other v d rc=0 LC_ALL=C IFS=$' \t\n'   # read -a splits on whitespace whatever the caller's IFS
+  local -A mine=()
+  local -a words=()
+  read -r -a words <<<"${2-}"   # split on whitespace, never globbed
+  for d in "${words[@]}"; do case "$d" in *=*) mine["${d%%=*}"]=1 ;; esac; done
+  [ "${#mine[@]}" -gt 0 ] || return 0
+  for file in "$(strih_box_dir)"/*.env; do
+    other="${file##*/}"; other="${other%.env}"
+    if [ ! -f "$file" ] || [ "$other" = "$name" ]; then continue; fi
+    v="$(sed -n 's/^STRIH_DANTE_DEVICES=//p' "$file" 2>/dev/null)" \
+      || { echo "strih-box ${name}: cannot read ${file}: whether its Dante device names are used twice is unknown (issue 1570)" >&2; rc=1; continue; }
+    read -r -a words <<<"$v"   # another box's RAW value: never globbed (review round 1)
+    for d in "${words[@]}"; do
+      case "$d" in *=*) d="${d%%=*}" ;; *) continue ;; esac
+      [ -z "${mine[$d]:-}" ] \
+        || { echo "strih-box ${name}: the Dante device name '${d}' is also in ${other}'s facts -- one network could show two devices with one name (issue 1570)" >&2; rc=1; }
+    done
+  done
+  return "$rc"
+}
 
 # _strih_box_dante_devices_ok NAME VALUE LEG SENDER -> rc 0 for `none`, or for `name=arc:cmc:flows` devices
 # (space-joined) with no leg VBAN sender, every port 1024..65535, the ARC port in dstack's slot range 4440-4471
@@ -47,7 +93,7 @@ _strih_box_dante_terms_ok() {
   local n="strih-box $1:" prog="$2" net="$3" rb="$4" tx="$5" tr="$6" rc=0 d='[0123456789]' l r k
   if [ "$prog" = 0 ]; then
     for k in NETWORK_LATENCY_MS:"$net" RECEIVE_BUFFER_MS:"$rb" TX:"$tx" TX_TRACK:"$tr"; do
-      [ "${k#*:}" = none ] || { echo "$n STRIH_DANTE_${k%%:*} must be none: no <role>-obs program device in STRIH_DANTE_DEVICES" >&2; rc=1; }
+      [ "${k#*:}" = none ] || { echo "$n STRIH_DANTE_${k%%:*} must be none: no *-obs program device in STRIH_DANTE_DEVICES" >&2; rc=1; }
     done; return "$rc"; fi
   case "$net" in 0.25 | 0.5 | 1 | 2 | 5) ;; *) echo "$n STRIH_DANTE_NETWORK_LATENCY_MS '${net}' must be explicit for the program device: Dante Controller's 0.25, 0.5, 1, 2 or 5 ms (issue 1510)" >&2; rc=1 ;; esac
   if [[ ! "$rb" =~ ^(0|[123456789]${d}?)(\.${d}{1,6})?$ ]] || [[ "$rb" =~ ^[0.]+$ ]] || [ "$((10#${rb%%.*}))" -gt 50 ] || [[ "$rb" =~ ^50\.0*[123456789] ]]; then
@@ -67,8 +113,30 @@ _strih_box_dante_margin_ok() {
   local n="strih-box $1:" prog="$2" m="$3" d='[0123456789]'
   [ "$m" != none ] || return 0
   if [ "$prog" = 0 ]; then
-    echo "$n STRIH_DANTE_RX_STAMP_MARGIN_MS must be none: no <role>-obs program device in STRIH_DANTE_DEVICES" >&2; return 1; fi
+    echo "$n STRIH_DANTE_RX_STAMP_MARGIN_MS must be none: no *-obs program device in STRIH_DANTE_DEVICES" >&2; return 1; fi
   if [[ ! "$m" =~ ^(0|[123456789]${d}?)(\.${d}{1,6})?$ ]] || [ "$((10#${m%%.*}))" -gt 50 ] || [[ "$m" =~ ^50\.0*[123456789] ]]; then
     echo "$n STRIH_DANTE_RX_STAMP_MARGIN_MS '${m}' must be none or ms 0..50, up to 6 decimals (obs#96, issue 1425)" >&2; return 1; fi
   return 0
 }
+
+# _strih_box_audio_sync_ok NAME ROLE VALUE -> issue 1569: STRIH_PROGRAM_AUDIO_SYNC_MS = the OBS Sync Offset of
+# the program-audio input (ms, POSITIVE delays the audio), the box's stream A/V alignment: the launch seeder
+# sets it (program_audio_vban.ensure_audio_sync_offset), verify reads it back. The stream role declares it,
+# the strih role may keep none (its input is left as it is). OBS's range is -950..20000 ms; the digit set is
+# spelled out (a bracket range follows the locale). rc 1 with the reason on stderr.
+_strih_box_audio_sync_ok() {
+  local name="$1" role="$2" v="$3"
+  if [ "$v" = none ]; then
+    [ "$role" != stream ] && return 0
+    echo "strih-box ${name}: STRIH_PROGRAM_AUDIO_SYNC_MS must be the program audio's OBS sync offset in ms on the stream role, not none (issue 1569)" >&2
+    return 1
+  fi
+  if [[ ! "$v" =~ ^-?(0|[123456789][0123456789]{0,4})$ ]] || [ "$v" -lt -950 ] || [ "$v" -gt 20000 ]; then
+    echo "strih-box ${name}: STRIH_PROGRAM_AUDIO_SYNC_MS '${v}' must be none or the OBS sync offset in ms (an integer -950..20000)" >&2
+    return 1
+  fi
+  return 0
+}
+
+# strih_lx_program_audio_sync_ms -> the loaded box's STRIH_PROGRAM_AUDIO_SYNC_MS (issue 1569).
+strih_lx_program_audio_sync_ms() { strih_box_fact STRIH_PROGRAM_AUDIO_SYNC_MS; }

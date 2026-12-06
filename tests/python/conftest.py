@@ -39,3 +39,16 @@ os.environ["DSYNC_LEGACY_LINUX_STATE"] = "/nonexistent/etc-dantesync"
 # box's own avahi; no test reads dev1's live avahi (tests/python/test_program_audio_ndi_url_1404.py
 # turns it back on with its own resolver).
 os.environ["PROGRAM_AUDIO_NDI_PIN"] = "0"
+
+
+# issue 1569: `@pytest.mark.separate_layout` = the test fixes the cameras of the `separate` rig layout, so it
+# reads the fact files as `separate` whichever layout is committed (rig_layout_tree_1569.py).
+def pytest_configure(config):
+    config.addinivalue_line("markers", "separate_layout: reads the box facts as the `separate` rig layout (issue 1569)")
+
+
+@pytest.fixture(autouse=True)
+def _separate_layout_1569(request):
+    if request.node.get_closest_marker("separate_layout"):
+        from rig_layout_tree_1569 import use_separate_layout
+        use_separate_layout(request.module, request.getfixturevalue("monkeypatch"))

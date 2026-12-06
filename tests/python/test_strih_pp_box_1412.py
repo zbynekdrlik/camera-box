@@ -111,6 +111,7 @@ EXPECTED_PP = {
 }
 
 
+@pytest.mark.separate_layout
 def test_strih_pp_with_the_peer_answered_loads_the_recon_facts(tmp_path):
     r = _bash("strih_box_load strih-pp || exit 9\n"
               'for k in $(strih_box_fact_keys); do printf "%s=%s\\n" "$k" "$(strih_box_fact "$k")"; done\n'
@@ -120,9 +121,10 @@ def test_strih_pp_with_the_peer_answered_loads_the_recon_facts(tmp_path):
     for k, v in EXPECTED_PP.items():
         assert got[k] == v, (k, got[k])
     # the fleet row is a NAME: dev1 reaches the PP LAN as 10.76.8.x, the box carries 10.77.8.x
-    assert got["HOST"] == "strih-pp.lan"
+    assert got["HOST"] == "strih-pp.remote.lan"
 
 
+@pytest.mark.separate_layout
 def test_strih_pp_seed_manifest_takes_cameras_1_4_6_7_and_the_pp_cg(tmp_path):
     r = _bash("strih_box_load strih-pp || exit 9\nstrih_lx_seed_manifest_json", env=_pp_filled(tmp_path),
               sources=(FACTS, PROVISION))
@@ -175,7 +177,7 @@ def test_the_pp_boxes_are_traveling_linux_name_rows(name):
     r = _bash('printf "%%s|%%s|%%s\\n" "$(obs_fleet_host %s)" "$(obs_fleet_class %s)" "$(obs_fleet_home_check %s)"'
               % (name, name, name), sources=(FLEET,))
     assert r.returncode == 0, r.stderr
-    assert r.stdout.strip() == "%s.lan|linux-genlock|traveling" % name
+    assert r.stdout.strip() == "%s.remote.lan|linux-genlock|traveling" % name
 
 
 # issue 1441 (owner 15.10.2026, one solution for PP and SNV): the PP boxes join the four content
@@ -189,7 +191,7 @@ def test_the_pp_boxes_are_in_the_content_watchdog_facets(facet):
     assert r.returncode == 0, r.stderr
     members, boxes = r.stdout.splitlines()
     assert members.split()[-2:] == ["strih-pp", "stream-pp"], members
-    assert boxes.endswith(" strih-pp|strih-pp.lan stream-pp|stream-pp.lan"), boxes
+    assert boxes.endswith(" strih-pp|strih-pp.remote.lan stream-pp|stream-pp.remote.lan"), boxes
 
 
 def test_the_pp_boxes_are_in_no_other_facet():
@@ -203,13 +205,13 @@ def test_the_pp_boxes_are_in_no_other_facet():
 
 
 def test_a_pp_address_is_a_linux_box_for_the_class_gate():
-    r = _bash("obs_fleet_refuse_linux_target strih-pp.lan some-windows-tool; echo rc=$?", sources=(FLEET,))
+    r = _bash("obs_fleet_refuse_linux_target strih-pp.remote.lan some-windows-tool; echo rc=$?", sources=(FLEET,))
     assert "rc=1" in r.stdout
 
 
 def test_the_python_twin_reads_the_pp_rows():
     r = subprocess.run(["python3", "-c", "import sys; sys.path.insert(0, %r); import obs_fleet_table as t; "
-                        "print(t.fleet_name_for_host('stream-pp.lan'), t.fleet_class_for_host('strih-pp'))"
+                        "print(t.fleet_name_for_host('stream-pp.remote.lan'), t.fleet_class_for_host('strih-pp'))"
                         % str(SCRIPTS)], capture_output=True, text=True,
                        env={k: v for k, v in os.environ.items() if k not in LEAKY})
     assert r.returncode == 0, r.stderr

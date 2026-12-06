@@ -12,6 +12,13 @@ paths:
   - "scripts/strih-boxes/stream-snv.env"
   - "tests/python/test_strih_dante_terms_1513.py"
   - "tests/python/test_strih_dante_legless_1536.py"
+  - "scripts/lib/strih-box-dante-facts.sh"
+  - "scripts/strih-boxes/strih-pp.env"
+  - "scripts/strih-boxes/stream-pp.env"
+  - "scripts/dante_device_rename.py"
+  - "scripts/lib/dante-device-rename.sh"
+  - "tests/python/test_dante_device_names_1570.py"
+  - "tests/python/test_dante_device_rename_1570.py"
 ---
 
 # strih-snv's program audio over Dante: the obs release's `dante_input` source (issue 1485)
@@ -20,6 +27,17 @@ Owner 2.11.2026: each application is its own Dante device; strih-snv only, PP an
 obs-vban. The FOH program (TX `master-asio-dante`, stereo, L then R) reaches the strih OBS through the
 Dante device `strih-obs` that the obs release's `dante-input.so` runs (dstack's dlink).
 
+- **The name is a box fact (issue 1570, owner 30.11.2026; dcontroller#169 relayed the owner's "premenovat
+  teraz").** The program device is the ONE `*-obs` entry of `STRIH_DANTE_DEVICES` (`strih_box_obs_devices`, the
+  one rule); every reader takes the name from `strih_dante_input_device`, never a literal or the role. The loader
+  (`_strih_box_program_device`) allows exactly `<STRIH_ROLE>-obs` or `<box name>-obs` (the box name = the fact
+  file's name, which `STRIH_HOSTNAME` must equal) and refuses any other `*-obs` device (another box's, the other
+  role's) or a second one. `_strih_box_dante_names_unique` refuses a Dante device name (the intercom's too) that
+  another box's fact file also declares, or an unreadable fact file. Names: strih-snv `strih-obs`, stream-snv
+  `stream-obs`, strih-pp `strih-pp-obs`, stream-pp `stream-pp-obs`; no duplicate (test-pinned). Unreadable facts
+  give no name: no TOML, no manifest, the install fails instead of removing the TOML, verify names it, the E2E
+  reads UNKNOWN. The SNV output is byte-identical to dev before issue 1570 (`tests/fixtures/dante_names_1570`).
+  Names are dcontroller's (`dante-naming`): a new one comes from a dcontroller ticket, never a local choice.
 - **The stream role too (issue 1495, owner 9.11.2026: "prechod stream na dlink v obs"):** the program device
   is `<STRIH_ROLE>-obs` (`strih_dante_input_device`): `strih-obs` on a strih box, `stream-obs` on a stream
   box (stream-snv; dstack: distinct from mbc's own device `mbc-snv`). The loader takes it on either role.
@@ -79,13 +97,13 @@ Dante device `strih-obs` that the obs release's `dante-input.so` runs (dstack's 
   (printed only for a non-zero margin) against the fact: missing or another value = FAIL (restart OBS),
   a line on a `none` box = FAIL; a fact of `0` expects no line too (obs prints none for a zero margin). Term (d) in `audio-clock-map.md`. Tests:
   `tests/python/test_strih_dante_rx_margin_1425.py`.
-- **PP (issue 1536, 18.11.2026):** strih-pp `strih-obs` + stream-pp `stream-obs` on their VLAN 70 legs (the
+- **PP (issue 1536, 18.11.2026; the names since issue 1570):** strih-pp `strih-pp-obs` + stream-pp `stream-pp-obs` on their VLAN 70 legs (the
   transmitter is dsg, the SoundGrid<->Dante bridge), plus strih-pp's hub device `strih-pp-intercom` (slot 2); each box's site file is placed by the supervisor like SNV's.
 - **Site data is never in git (the repo is public):** the per-box untracked
   `/etc/camera-box/dante-input.site.conf` (`STRIH_DANTE_INPUT_SITE_FILE`), placed by the supervisor:
   `RX<n>=<rx label>|<tx device>|<tx channel>`, 1-6 or 8 channels, contiguous. Missing or malformed on a
   Dante box = setup fails by name.
-- **The seed:** the strih manifest carries `"program_audio_dante": {"device": "strih-obs"}`;
+- **The seed:** the strih manifest carries `"program_audio_dante": {"device": "<the device>"}` (a label: the seeder reads only the key);
   `strih_scenes.py` switches `ASIO zvuk` to `dante_input` (no settings) keeping the operator's mixer
   state; an OBS without the kind registered keeps the input.
 - **verify item 9** (`strih_program_audio_grade` dispatches): `(program-dante)` rows = the TOML, the OBS
@@ -116,6 +134,17 @@ Dante device `strih-obs` that the obs release's `dante-input.so` runs (dstack's 
   no rx_holes and reads UNKNOWN; in v0.2.0 `underruns` mixed late blocks with skips, so it proves nothing), clock=free or holdover=1, or a `dante-input error:` in the window = FAIL; no
   opening line, a restart, a counter backwards, no delivered frames = UNKNOWN = FAIL. The closing line is
   the second status line after the stop.
+- **Session check from the end of the OBS start settle (owner 1.12.2026, issue 1569):** an OBS START is not
+  counted, only the stabilised working state. The `session` check (owner 18.11.2026: a gated counter that
+  grew before the window FAILs) takes its baseline from the first status line at or after the device start
+  (the first `dante-input start:` line of the last start run at or before the window) + `SETTLE_S`,
+  imported from `genlock_session_continuity.py` (the ONE 60 s settle, pinned equal by a test). The start is
+  at the log's head, far before the 2000-line lookback, so both gates (strih + `stream_dante`) read it once
+  more (`dantehead`: `grep -a -n -m 60` of the start / status lines, `strih_log_dante_head`) and pass it as
+  `--head-log`. The settle burst is `start_settle.counters`, report-only ("in the OBS start settle (not
+  graded, owner 1.12.2026)"); no start line, no settle line in the reads, or a settle counter above the
+  opening line (an unseen restart) = the strict device-start baseline, named in `start_settle.strict`
+  (never a silent pass); a window opening inside the settle = UNKNOWN.
 - **Timing signals, report-only (issue 1485, 12.11.2026):** the window grade counts `dante-input timing:`
   lines and dlink's `engine pump lost or overran blocks` WARN inside the same window as the counters (it
   opens at the last status line BEFORE the start mark, so a line between that and the mark is inside):
@@ -249,4 +278,59 @@ proof took one 10-min capture, and nothing else would have shown it:
 
 ## Router entry (moved from CLAUDE.md, issue 1552)
 
-- strih-snv + stream-snv program audio over Dante (issue 1485 / 1495: the obs release's `dante_input` source, device `<STRIH_ROLE>-obs` (`strih-obs`, `stream-obs`; stream-snv keeps the input name `mbc`) from STRIH_DANTE_DEVICES, `~/.camera-box/dante-input.toml` from the facts + the untracked site file `/etc/camera-box/dante-input.site.conf`, the seed switch, verify item 9 `(program-dante)`, the E2E continuity fold) -> `.claude/rules/strih-dante-input.md` (auto-loads on its `paths:`)
+- The Linux OBS boxes' program audio over Dante (issues 1485 / 1495 / 1536 / 1570: the obs release's `dante_input` source; the device is the one `*-obs` entry of STRIH_DANTE_DEVICES, `<role>-obs` or `<box>-obs` (strih-snv `strih-obs`, stream-snv `stream-obs`, strih-pp `strih-pp-obs`, stream-pp `stream-pp-obs`; stream-snv keeps the input name `mbc`), `~/.camera-box/dante-input.toml` from the facts + the untracked site file `/etc/camera-box/dante-input.site.conf`, the seed switch, verify item 9 `(program-dante)`, the E2E continuity fold, the one-box live rename) -> `.claude/rules/strih-dante-input.md` (auto-loads on its `paths:`)
+
+## Renaming a live box's device (issue 1570): `scripts/dante_device_rename.py`
+
+**Never run setup-strih on the four Linux OBS boxes until their fixed Dante-VLAN addresses are fixed (issue 1569):
+strih-snv / strih-pp and stream-snv / stream-pp share one address each. Never start OBS on strih-pp while it is on
+the SNV network** (its old name was the SNV device's name; even renamed, the shared address stays).
+
+The rename on a box is this program only, one box at a time (strih-pp first), its command lines from the facts:
+`. scripts/lib/dante-device-rename.sh; dante_device_rename_cmd strih-pp home [apply|back|back-apply]`, then `... system`
+(sudo). Copy the program to the box as `DANTE_DEVICE_RENAME_BIN` (default `./dante_device_rename.py`). The default
+prints the plan and changes nothing. Tell dcontroller before any OBS restart after it.
+
+- **Home part (as the OBS user, never root):** `~/.camera-box/dante-input.toml`, its `name` line only. It checks the
+  hostname; no `obs` process and the user unit `inactive`/`failed` (anything else or unreadable = running); the obs
+  release from `/opt/obs-genlock/OBS_RELEASE.txt`, ONE `tag=` line in `ALLOWED_OBS_TAGS` (v0.4.64, v0.4.68: the
+  two dstack read); that the HOME OBS gets is the runner's passwd home (the program's HOME, the user manager's HOME
+  only, each unit property read on its own: Environment names, EnvironmentFiles, UnsetEnvironment, User, Group,
+  RootDirectory, WorkingDirectory, ExecStart = the wrapper alone, the wrapper's non-comment lines for HOME= /
+  `sudo -u` / runuser / `su -` / setpriv / pkexec / machinectl / `env -i` / chroot / systemd-run); the TOML = the
+  generated header, exactly one `name = "<old>"`, no `state_file`, known keys only, the facts' ports,
+  `network_rate` and terms (passed as `--expect`), the old name once; no other file under `~/.camera-box`,
+  `~/.config/obs-studio/basic`, `~/.config/dtray`, `~/.config/dlink` with the old name as a whole word. Values are
+  never printed, only names. tx / tx_track lines are kept and listed.
+- **dlink's saved state (dstack, from obs v0.4.64 plugin.c + config.rs, dlink v0.6.218; same config.rs in v0.4.68):**
+  OBS reads `$HOME/.camera-box/dante-input.toml` (the OBS process's HOME, no other lookup); without `state_file` the
+  state is `dante-input.state.toml` beside it (a set `state_file` is refused, a relative one depends on the cwd). No
+  state file: the config decides the name at the next start and nothing is written then (dlink writes it on a
+  controller change that must be saved, and may update an existing one at start); absent does not prove no
+  controller change was ever made. A present file: read only, allowed only with `config_name` exactly the old
+  name (the new name wins at the first start); missing, empty, other, duplicated or unreadable = refused. Read
+  again just before the write; a new or changed file refuses. Never edited, deleted, copied or created (it keeps
+  the subscriptions).
+- **System part (sudo, after the home part):** `/opt/camera-box/strih-seed.json`'s label, dtray's
+  `/etc/dstack/devices/<old>.device` -> `<new>.device` and its record `/usr/local/share/dtray/devices` (refused
+  when they are not ours or not exactly that shape).
+- One run at a time: a lock in the journal dir for the whole run, the plan included (the system part also
+  takes the home part's); a plan creates nothing on the box. Everything above is checked again right before the
+  write. A SIGINT / SIGTERM / SIGHUP is only recorded and stops the run at its next step boundary, never inside
+  a step or a restore (a dropped ssh session's EIO never stops a restore): during the checks it ends STOPPED with
+  rc 2 (nothing changed), during the writes the run's files are restored (rc 1). A step that hangs cannot be cut
+  short by them (SIGKILL can; the way back handles what it leaves). Every command it runs (hostname, pgrep,
+  systemctl) has a 30 s timeout; one that does not answer counts as unreadable and refuses. The system part
+  creates `/var/lib/camera-box` (0755, root's) itself when a box lacks it (stream-pp has no hub), only to change;
+  any other missing journal parent is refused. Backups, the journal and its two parent dirs are
+  fsynced before the first write; a killed run's own temp files are removed by the next apply or the way back.
+- Each file: backed up into a journal dir (`~/.camera-box/dante-device-rename/`, `/var/lib/camera-box/dante-device-rename/`),
+  replaced atomically with its owner and mode, read back; a failed step restores this run's files (rc 1; a
+  failed restore rc 3, loud, the backups kept); a SIGINT / SIGTERM / SIGHUP during the writes restores too (rc 1);
+  after a SIGKILL or a power loss `--back` restores the files that run changed, accepts the ones it never
+  reached and refuses anything else; rc 4 = bad arguments or an unexpected error. The way back (`--back`, system first) refuses while OBS runs, when
+  a file changed since, or when dlink's state is not as it was. It never starts or stops anything.
+- **Proof after the next OBS start** (dstack): the `dante-input start: config=... name=<new>` line in the OBS log,
+  plus the device's ARC and mDNS names read in dcontroller and dtray. With no state file there is no
+  `the config renamed the device (saved)` line (it appears only when an existing state file is updated).
+  Tests: `tests/python/test_dante_device_rename_1570.py`.

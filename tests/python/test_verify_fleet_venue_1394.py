@@ -13,6 +13,8 @@ import stat
 import subprocess
 from pathlib import Path
 
+import pytest
+
 REPO = Path(__file__).resolve().parents[2]
 FLEET = REPO / "scripts" / "verify-fleet.sh"
 DEVICE = REPO / "scripts" / "verify-device.sh"
@@ -53,6 +55,7 @@ def _fleet(tmp, *args, offline=()):
     return r, read(probe_log), read(verify_log)
 
 
+@pytest.mark.separate_layout
 def test_venue_dials_every_camera_of_the_venue_at_its_venue_address(tmp_path):
     rows = _venue_rows("pp")
     r, probes, verifies = _fleet(tmp_path, "--venue", "pp")
@@ -62,6 +65,7 @@ def test_venue_dials_every_camera_of_the_venue_at_its_venue_address(tmp_path):
     assert "FLEET CONVERGED" in r.stdout + r.stderr
 
 
+@pytest.mark.separate_layout
 def test_venue_reports_an_offline_box_skipped_and_never_verifies_it(tmp_path):
     rows = _venue_rows("pp")
     off_name, off_addr = rows[0]

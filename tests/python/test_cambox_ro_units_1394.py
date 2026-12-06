@@ -670,6 +670,7 @@ def _cli_env(tmp_path, env=None):
     return e, sshdir
 
 
+@pytest.mark.separate_layout
 def test_cli_plan_prints_the_program_and_touches_nothing(tmp_path):
     r, sshdir = _cli(tmp_path, "--plan", "--box", "cam1")
     assert r.returncode == 0, r.stderr
@@ -678,6 +679,7 @@ def test_cli_plan_prints_the_program_and_touches_nothing(tmp_path):
     assert os.listdir(sshdir) == [], "--plan never connects"
 
 
+@pytest.mark.separate_layout
 def test_cli_apply_feeds_the_program_to_bash_on_the_box(tmp_path):
     r, sshdir = _cli(tmp_path, "--apply", "--box", "cam1")
     assert r.returncode == 0, r.stdout + r.stderr
@@ -697,9 +699,16 @@ def test_cli_apply_runs_every_box_and_names_the_failed_ones(tmp_path):
 
 
 def test_cli_active_takes_the_boxes_from_camera_active_set(tmp_path):
-    r, _ = _cli(tmp_path, "--plan", "--active", env={"CAMERA_ACTIVE_SET": "cam3 cam5"})
+    from rig_layout_tree_1569 import committed_off
+    boxes = [c for c in ("cam3", "cam5", "cam6", "cam7") if c not in committed_off()][:2]  # on a strih (issue 1569)
+    r, _ = _cli(tmp_path, "--plan", "--active", env={"CAMERA_ACTIVE_SET": " ".join(boxes)})
     assert r.returncode == 0, r.stderr
-    assert re.findall(r"(?m)^== (cam\d) ", r.stdout) == ["cam3", "cam5"], r.stdout
+    assert re.findall(r"(?m)^== (cam\d) ", r.stdout) == boxes, r.stdout
+    for off in committed_off():  # on no strih: no log sink, so it is refused by name and nothing is touched
+        (tmp_path / off).mkdir()
+        r, sshdir = _cli(tmp_path / off, "--plan", "--active", env={"CAMERA_ACTIVE_SET": f"{boxes[0]} {off}"})
+        assert r.returncode != 0 and f"no log sink for {off}" in r.stdout + r.stderr, r.stdout + r.stderr
+        assert os.listdir(sshdir) == []
 
 
 @pytest.mark.parametrize("args", [(), ("--plan",), ("--box", "cam1"), ("--plan", "--apply", "--box", "cam1"),

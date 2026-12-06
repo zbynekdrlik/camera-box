@@ -71,7 +71,9 @@ def test_the_fleet_carries_every_dantesync_node_including_the_audio_vlan(tmp_pat
     r = _bash(tmp_path, "dantesync_fleet_rows")
     assert r.returncode == 0, r.stderr
     names = [ln.split("|")[0] for ln in r.stdout.split()]
-    assert names == ["cam1", "cam2", "cam3", "cam4", "cam5", "cam6", "cam7", "dev1", "strih-snv",
+    from rig_layout_tree_1569 import committed_off  # issue 1569: a camera on no strih is no fleet row
+    cams = [c for c in ("cam1", "cam2", "cam3", "cam4", "cam5", "cam6", "cam7") if c not in committed_off()]
+    assert names == [*cams, "dev1", "strih-snv",
                      "stream-snv", "resolume-snv",
                      "strih-pp", "stream-pp", "alex-nb"]  # issue 1487: resolume-pp, mbc, fohabl are dsync's
     rows = {ln.split("|")[0]: ln for ln in r.stdout.split()}
@@ -113,7 +115,8 @@ def test_cameras_come_from_the_camera_resolve_walk_not_a_literal_range(tmp_path)
     assert [n for n in r.stdout.split() if n.startswith("cam")] == [a for a in arms if a[3:] in home]
     assert [n for n in r.stdout.split() if not n.startswith("cam")] == []
     rows = _bash(tmp_path, "dantesync_fleet_rows").stdout.split()
-    assert [ln.split("|")[0] for ln in rows if ln.startswith("cam")] == arms  # every camera has a venue today
+    from rig_layout_tree_1569 import committed_off  # issue 1569: every camera but those left out has a venue
+    assert [ln.split("|")[0] for ln in rows if ln.startswith("cam")] == [a for a in arms if a not in committed_off()]
     assert "cam1 cam2 cam3" not in _LIB.read_text()  # no literal camera range in the lib
 
 
@@ -167,6 +170,7 @@ def test_an_unknown_obs_fleet_name_fails_loudly(tmp_path):
 # consumer helpers
 # ---------------------------------------------------------------------------------------------
 
+@pytest.mark.separate_layout
 def test_version_gate_arms(tmp_path):
     r = _bash(tmp_path, 'echo "L=$(dantesync_fleet_spec linux op)"; echo "W=$(dantesync_fleet_spec win op)";'
                         ' echo "D=$(dantesync_fleet_spec local op)"')
@@ -175,7 +179,7 @@ def test_version_gate_arms(tmp_path):
     assert out["L"].split() == [f"cam{n}=root@{'10.77.9' if n in (2, 3, 5) else '10.76.9'}.6{n}"
                                 for n in range(1, 8)] + [
         "strih-snv=op@10.77.9.202", "stream-snv=op@10.77.9.204",
-        "strih-pp=op@strih-pp.lan", "stream-pp=op@stream-pp.lan"]
+        "strih-pp=op@strih-pp.remote.lan", "stream-pp=op@stream-pp.remote.lan"]
     # issue 1462: stream-snv is a Linux box since 22.10.2026
     assert out["W"].split() == ["resolume-snv=op@resolume.lan", "alex-nb=alexnb@10.77.7.109"]
     assert out["D"] == "dev1"
@@ -342,8 +346,12 @@ def test_orchestrator_reports_the_live_audio_drift(tmp_path):
     assert "system.gm_allowlist: missing" in r.stdout
     assert "DANTESYNC CONFIG DRIFT on: alex-nb" in r.stdout
     assert "node=mbc" not in r.stdout and "node=fohabl" not in r.stdout
-    for name in ("cam1", "cam7", "dev1", "strih-snv", "stream-snv", "resolume-snv"):
+    from rig_layout_tree_1569 import committed_off
+    last = [c for c in ("cam7", "cam6") if c not in committed_off()][0]  # issue 1569: a camera left out is no node
+    for name in ("cam1", last, "dev1", "strih-snv", "stream-snv", "resolume-snv"):
         assert f"node={name} " in r.stdout and f"node={name} role=" in r.stdout
+    for name in committed_off():
+        assert f"node={name} " not in r.stdout, name
 
 
 def test_orchestrator_clean_fleet_exits_0(tmp_path):

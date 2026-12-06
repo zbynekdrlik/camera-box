@@ -72,12 +72,13 @@ obs_pin_tag_of_text() {
 
 _obs_release_sha() { sha256sum "$1" 2>/dev/null | cut -d' ' -f1; }
 
-# _obs_release_get ROOT ASSET WANT_SHA SIDE -> prints the cached path of ASSET, proved against WANT_SHA
+# _obs_release_get ROOT ASSET WANT_SHA SIDE [TAG] -> prints the cached path of ASSET, proved against WANT_SHA
 # (and, SIDE=1, the release's own <asset>.sha256). An asset already cached with the pinned bytes needs no
 # network. rc 1 + a named line otherwise; nothing unproved stays at that path.
 _obs_release_get() {
-  local root="$1" asset="$2" want="$3" side="$4" tag dir file part url said got
-  tag="$(obs_pin_tag "$root")" || return 1
+  local root="$1" asset="$2" want="$3" side="$4" tag="${5:-}" dir file part url said got
+  # TAG: the release the asset belongs to (the Windows half's own tag, issue 1569); default the pin's tag
+  [ -n "$tag" ] || { tag="$(obs_pin_tag "$root")" || return 1; }
   dir="${OBS_RELEASE_CACHE:-${root%/}/obs-release}/${tag}"
   file="${dir}/${asset}"
   if [ "$(_obs_release_sha "$file")" = "$want" ]; then printf '%s\n' "$file"; return 0; fi
@@ -203,6 +204,30 @@ obs_pin_has_windows() { [ -n "$(_obs_pin_field "${1:?tree required}" OBS_RELEASE
 obs_pin_windows_sha256() { _obs_pin_hex "${1:?tree required}" OBS_RELEASE_WINDOWS_SHA256 64; }
 obs_pin_windows_manifest_sha256() { _obs_pin_hex "${1:?tree required}" OBS_RELEASE_WINDOWS_MANIFEST_SHA256 64; }
 
+# obs_pin_windows_tag ROOT / obs_pin_windows_commit ROOT -> the release the Windows zip belongs to (issue
+# 1569, owner 1.12.2026: the Linux OBS release never waits on the Windows build). The pin may carry the
+# pair OBS_RELEASE_WINDOWS_TAG + OBS_RELEASE_WINDOWS_COMMIT, so the Linux boxes take a new release while
+# the Windows boxes stay on the one their zip came from; without the pair it is the Linux tag + commit.
+# Half a pair or a malformed value: nothing + rc 1 (a named line), never the Linux value.
+_obs_pin_windows_pair() {
+  local root="$1" t c
+  t="$(_obs_pin_field "$root" OBS_RELEASE_WINDOWS_TAG)"; c="$(_obs_pin_field "$root" OBS_RELEASE_WINDOWS_COMMIT)"
+  if [ -z "$t" ] && [ -z "$c" ]; then
+    t="$(obs_pin_tag "$root")" || return 1
+    c="$(obs_pin_commit "$root")" || return 1
+  elif [ -z "$t" ] || [ -z "$c" ]; then
+    echo "obs-release: ${root}/scripts/obs-release.pin carries only one of OBS_RELEASE_WINDOWS_TAG / OBS_RELEASE_WINDOWS_COMMIT (a pair, or neither)" >&2
+    return 1
+  fi
+  [[ "$t" =~ ^v[0123456789]+\.[0123456789]+\.[0123456789]+$ ]] \
+    || { echo "obs-release: no vX.Y.Z OBS_RELEASE_WINDOWS_TAG in ${root}/scripts/obs-release.pin" >&2; return 1; }
+  [ "${#c}" -ge 7 ] && [ "${#c}" -le 40 ] && [[ "$c" =~ ^[0123456789abcdef]+$ ]] \
+    || { echo "obs-release: no OBS_RELEASE_WINDOWS_COMMIT (7..40 hex) in ${root}/scripts/obs-release.pin" >&2; return 1; }
+  printf '%s %s\n' "$t" "$c"
+}
+obs_pin_windows_tag() { local p; p="$(_obs_pin_windows_pair "${1:?tree required}")" || return 1; printf '%s\n' "${p%% *}"; }
+obs_pin_windows_commit() { local p; p="$(_obs_pin_windows_pair "${1:?tree required}")" || return 1; printf '%s\n' "${p#* }"; }
+
 # obs_release_windows_zip_name TAG -> the Windows zip's asset name.
 obs_release_windows_zip_name() { printf 'obs-windows-x64-%s.zip\n' "${1:?tag required}"; }
 
@@ -211,16 +236,16 @@ obs_release_windows_zip_name() { printf 'obs-windows-x64-%s.zip\n' "${1:?tag req
 # file. rc 0, or rc 1 + named lines and DEST removed. The obs_release_bundle twin; no fallback, ever.
 obs_release_windows_bundle() {
   local root="${1:?tree required}" dest="${2:?destination required}" tag commit zipf man zsha msha
-  tag="$(obs_pin_tag "$root")" || return 1
-  commit="$(obs_pin_commit "$root")" || return 1
+  tag="$(obs_pin_windows_tag "$root")" || return 1
+  commit="$(obs_pin_windows_commit "$root")" || return 1
   zsha="$(obs_pin_windows_sha256 "$root")" || return 1
   msha="$(obs_pin_windows_manifest_sha256 "$root")" || return 1
   if [ -e "$dest" ] && [ -n "$(ls -A "$dest" 2>/dev/null)" ]; then
     echo "obs-release: ${dest} is not empty -- refusing to unzip over it" >&2; return 1
   fi
   command -v unzip >/dev/null 2>&1 || { echo "obs-release: unzip is required to unpack the ${tag} Windows bundle" >&2; return 1; }
-  zipf="$(_obs_release_get "$root" "$(obs_release_windows_zip_name "$tag")" "$zsha" 1)" || return 1
-  man="$(_obs_release_get "$root" "$OBS_RELEASE_WINDOWS_MANIFEST" "$msha" 0)" || return 1
+  zipf="$(_obs_release_get "$root" "$(obs_release_windows_zip_name "$tag")" "$zsha" 1 "$tag")" || return 1
+  man="$(_obs_release_get "$root" "$OBS_RELEASE_WINDOWS_MANIFEST" "$msha" 0 "$tag")" || return 1
   # A second copy of a name would make unzip ask `replace?` on the operator's terminal mid-deploy, and
   # which copy lands would depend on the answer: refuse it before anything is written (sha-pinned bytes,
   # so this is defence in depth).

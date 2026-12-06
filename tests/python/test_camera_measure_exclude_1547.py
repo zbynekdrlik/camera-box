@@ -9,6 +9,8 @@ import os
 import subprocess
 from pathlib import Path
 
+import pytest
+
 REPO = Path(__file__).resolve().parent.parent.parent
 CAMSET = REPO / "scripts" / "camera-set.sh"
 WORKFLOW = REPO / ".github" / "workflows" / "full-path-e2e.yml"
@@ -25,12 +27,14 @@ def _src(**env):
     return r.stdout.strip().split("|"), r.stderr
 
 
+@pytest.mark.separate_layout  # issue 1569: the default set is strih-snv's cameras
 def test_without_an_exclusion_the_default_is_unchanged():
     (active, test_box, cset), err = _src()
     assert active == "cam2 cam3 cam5" and test_box == "cam5" and cset == active
     assert "1547" not in err
 
 
+@pytest.mark.separate_layout  # issue 1569: the default set is strih-snv's cameras
 def test_an_excluded_camera_leaves_the_default_set_with_a_loud_note():
     (active, test_box, cset), err = _src(CAMERA_MEASURE_EXCLUDE="cam3")
     assert active == "cam2 cam5", active

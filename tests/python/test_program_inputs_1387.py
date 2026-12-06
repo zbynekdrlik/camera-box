@@ -16,6 +16,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 REPO = Path(__file__).resolve().parents[2]
 SCRIPTS = REPO / "scripts"
 LIB = SCRIPTS / "lib" / "program-inputs.sh"
@@ -75,10 +77,18 @@ def _snv_jxs_cams():
     return " ".join(f"cam{e.split(':')[0]}" for e in _fact("strih-snv", "STRIH_JXS_CAMERAS").split())
 
 
+def _source_of(cams):
+    """The E2E source among CAMS (issue 1569: the committed layout decides them): cam5 (the test camera's
+    USB-C) while it is one of them, else the first strih-routable one (cam2, the painter, never is)."""
+    cams = cams.split()
+    return "cam5" if "cam5" in cams else next(c for c in cams if c != "cam2")
+
+
 # ---------------------------------------------------------------------------------------------------
 # the resolver
 
 
+@pytest.mark.separate_layout
 def test_the_snv_venue_resolves_to_the_jpeg_xs_path_from_the_facts():
     r = _bash(f'program_inputs_resolve "$1" "$2" cam5\n{RESOLVED}', SNV_STRIH, SNV_STREAM)
     assert r.returncode == 0, r.stderr
@@ -92,15 +102,16 @@ def test_the_snv_venue_resolves_to_the_jpeg_xs_path_from_the_facts():
     assert "[program-inputs] issue 1387: the jxs path" in r.stderr
 
 
+@pytest.mark.separate_layout
 def test_the_pp_venue_resolves_to_the_jpeg_xs_path_from_the_facts():
     # issue 1535 (owner 18.11.2026): PP on the JPEG XS link like SNV
-    r = _bash(f'program_inputs_resolve "$1" "$2" cam1\n{RESOLVED}', "strih-pp.lan", "stream-pp.lan")
+    r = _bash(f'program_inputs_resolve "$1" "$2" cam1\n{RESOLVED}', "strih-pp.remote.lan", "stream-pp.remote.lan")
     assert r.returncode == 0, r.stderr
     got = _resolved(r.stdout)
     assert got["path"] == "jxs"
     assert got["set"] == "cam1 cam4 cam6 cam7"
     assert got["strih"] == "JXS cam1 src" and got["stream"] == "JXS PGM src"
-    assert got["pin"] == _fact("stream-pp", "STRIH_JXS_PROGRAM_PIN_MS") == "3"
+    assert got["pin"] == _fact("stream-pp", "STRIH_JXS_PROGRAM_PIN_MS") == "100"
     assert got["boxes"] == "strih-pp/stream-pp"
     assert "[program-inputs] issue 1387: the jxs path" in r.stderr
 
@@ -110,12 +121,14 @@ def _ndi_only_pp(tmp_path):
     JPEG XS (PP until issue 1535)."""
     return _boxes_copy(tmp_path, [(f"{box}.env", key, "none") for box in ("strih-pp", "stream-pp")
                                   for key in ("STRIH_JXS_CAMERAS", "STRIH_JXS_CAMERA_PIN_MS",
-                                              "STRIH_JXS_PROGRAM_PORT", "STRIH_JXS_PROGRAM_PIN_MS")])
+                                              "STRIH_JXS_CAMERA_MAX_BPP", "STRIH_JXS_PROGRAM_PORT",
+                                              "STRIH_JXS_PROGRAM_PIN_MS")])
 
 
+@pytest.mark.separate_layout  # issue 1569: strih-pp has cameras only in `separate`
 def test_a_venue_that_declares_no_jpeg_xs_stays_on_the_ndi_path_and_presets_nothing(tmp_path):
     d = _ndi_only_pp(tmp_path)
-    r = _bash(f'program_inputs_resolve "$1" "$2" cam1\n{RESOLVED}', "strih-pp.lan", "stream-pp.lan",
+    r = _bash(f'program_inputs_resolve "$1" "$2" cam1\n{RESOLVED}', "strih-pp.remote.lan", "stream-pp.remote.lan",
               env={"STRIH_BOXES_DIR": str(d)})
     assert r.returncode == 0, r.stderr
     got = _resolved(r.stdout)
@@ -148,13 +161,18 @@ def _boxes_copy(tmp_path, edits):
     return d
 
 
-def test_a_venue_with_ndi_cameras_beside_jpeg_xs_ones_refuses_naming_them(tmp_path):
+@pytest.mark.separate_layout
+def test_a_venue_with_ndi_cameras_beside_jpeg_xs_ones_measures_each_on_its_one_input(tmp_path):
+    """Issue 1569 (the joint rig): a camera NOT in STRIH_JXS_CAMERAS reaches the strih over NDI only, so the
+    venue resolves the JPEG XS path and that camera is measured on `NDI camN` (one camera = one input)."""
     d = _boxes_copy(tmp_path, [("strih-snv.env", "STRIH_JXS_CAMERAS", "2:7002 3:7003")])
-    r = _bash('program_inputs_resolve "$1" "$2" cam5 || echo "RC=$?"\n echo "PATH=${E2E_PROGRAM_PATH:-unset}"',
+    r = _bash(f'program_inputs_resolve "$1" "$2" cam5\n{RESOLVED}\necho "IN5=$(camera_strih_input cam5)"',
               SNV_STRIH, SNV_STREAM, env={"STRIH_BOXES_DIR": str(d)})
     assert r.returncode == 0, r.stderr
-    assert "RC=1" in r.stdout and "PATH=unset" in r.stdout, "a refusal sets nothing"
-    assert "MIXED venue" in r.stderr and "cam2 cam3 over JPEG XS but cam5 over NDI" in r.stderr
+    got = _resolved(r.stdout)
+    assert got["path"] == "jxs" and got["set"] == "cam2 cam3" and got["strih"] == "NDI cam5"
+    assert "IN5=NDI cam5" in r.stdout
+    assert "MIXED" not in r.stderr and "NDI cameras 'cam5'" in r.stderr, r.stderr
 
 
 def test_a_jpeg_xs_strih_with_a_stream_that_receives_no_jpeg_xs_program_refuses(tmp_path):
@@ -168,7 +186,8 @@ def test_a_jpeg_xs_strih_with_a_stream_that_receives_no_jpeg_xs_program_refuses(
 
 def test_a_jpeg_xs_stream_with_an_ndi_strih_refuses(tmp_path):
     d = _boxes_copy(tmp_path, [("strih-snv.env", "STRIH_JXS_CAMERAS", "none"),
-                               ("strih-snv.env", "STRIH_JXS_CAMERA_PIN_MS", "none")])
+                               ("strih-snv.env", "STRIH_JXS_CAMERA_PIN_MS", "none"),
+                               ("strih-snv.env", "STRIH_JXS_CAMERA_MAX_BPP", "none")])
     r = _bash('program_inputs_resolve "$1" "$2" cam5 || echo "RC=$?"', SNV_STRIH, SNV_STREAM,
               env={"STRIH_BOXES_DIR": str(d)})
     assert "RC=1" in r.stdout, r.stderr
@@ -198,6 +217,7 @@ def test_an_empty_source_camera_leaves_the_strih_input_to_the_caller():
     assert got["strih"] == "<unset>" and got["stream"] == "JXS PGM src"
 
 
+@pytest.mark.separate_layout  # issue 1569: strih-pp has cameras only in `separate`
 def test_the_ndi_only_opt_ins_refuse_on_jpeg_xs_and_pass_on_ndi(tmp_path):
     ndi = _ndi_only_pp(tmp_path)
     for var, val in (("MEASUREMENT_EQ", "1"), ("PRERECORD_PHASE_CALIBRATE", "1"), ("COLD_CUT_BYPASS_CAM", "CAM5")):
@@ -206,7 +226,7 @@ def test_the_ndi_only_opt_ins_refuse_on_jpeg_xs_and_pass_on_ndi(tmp_path):
         assert "RC=1" in r.stdout, (var, r.stderr)
         assert f"{var}=" in r.stderr and "NDI-only measurement opt-in on the JPEG XS path" in r.stderr
         r = _bash('program_inputs_resolve "$1" "$2" cam1 && program_inputs_refuse_ndi_only_optins && echo OK',
-                  "strih-pp.lan", "stream-pp.lan", env={var: val, "STRIH_BOXES_DIR": str(ndi)})
+                  "strih-pp.remote.lan", "stream-pp.remote.lan", env={var: val, "STRIH_BOXES_DIR": str(ndi)})
         assert r.stdout.strip() == "OK", (var, r.stderr)
 
 
@@ -342,14 +362,16 @@ def _preflight(tmp_path, rows, measure=None, env=None):
     here, log = _fake_here(tmp_path, rows, measure)
     out = tmp_path / "out"
     out.mkdir()
-    e = {"ALL_CAMBOX": "1", "CAMERA_ACTIVE_SET": "cam2 cam3 cam5"}
+    cams = _snv_jxs_cams()  # the home rig's JPEG XS cameras of the committed layout (cam2 cam3 cam5 in `separate`)
+    e = {"ALL_CAMBOX": "1", "CAMERA_ACTIVE_SET": cams}
     e.update(env or {})
-    r = _bash('program_inputs_resolve "$1" "$2" cam5\nprogram_inputs_jxs_preflight "$3" "$1" "$2" "$4" 77 || echo "RC=$?"',
-              SNV_STRIH, SNV_STREAM, str(here), str(out), env=e)
+    r = _bash('program_inputs_resolve "$1" "$2" "$5"\nprogram_inputs_jxs_preflight "$3" "$1" "$2" "$4" 77 || echo "RC=$?"',
+              SNV_STRIH, SNV_STREAM, str(here), str(out), _source_of(cams), env=e)
     calls = log.read_text().splitlines() if log.exists() else []
     return r, calls, out
 
 
+@pytest.mark.separate_layout
 def test_the_jpeg_xs_step_grades_both_boxes_against_the_facts_and_measures_report_only(tmp_path):
     measure = {"JXS cam2 src": 0, "JXS cam3 src": 0, "JXS cam5 src": 0, "spread_frames": 0,
                "rounds_used": 5, "converged": True}
@@ -401,10 +423,12 @@ def test_a_single_camera_run_skips_the_measure(tmp_path):
 
 
 def test_an_acked_offline_camera_is_left_out_of_the_measure(tmp_path):
+    cams = _snv_jxs_cams().split()
+    assert "cam3" in cams and len(cams) > 1, cams
     _r, calls, _out = _preflight(tmp_path, {SNV_STRIH: GOOD_STRIH, SNV_STREAM: GOOD_STREAM},
                                  env={"PREFLIGHT_EXCLUDED_CAMS": "cam3"})
     m = json.loads(calls[2].split(" ", 1)[1])
-    assert m[m.index("--sources") + 1] == "JXS cam2 src,JXS cam5 src"
+    assert m[m.index("--sources") + 1] == ",".join(f"JXS {c} src" for c in cams if c != "cam3")
 
 
 def test_the_ndi_path_runs_none_of_the_jpeg_xs_step(tmp_path):
@@ -764,14 +788,16 @@ def test_rig_mode_test_burns_follow_the_jpeg_xs_inputs_on_the_snv_venue():
     r = _rig()
     assert r.returncode == 0, r.stderr
     lines = r.stdout.splitlines()
-    assert lines[:3] == ["path=jxs", "strih=JXS cam5 src", "stream=JXS PGM src"]
-    assert f"{SNV_STRIH}|JXS cam5 src|strih" in lines and f"{SNV_STREAM}|JXS PGM src|stream" in lines
+    src = _source_of(" ".join(f"cam{n}" for n in _fact("strih-snv", "STRIH_CAMERAS").split()))  # the default set
+    assert lines[:3] == ["path=jxs", f"strih=JXS {src} src", "stream=JXS PGM src"]
+    assert f"{SNV_STRIH}|JXS {src} src|strih" in lines and f"{SNV_STREAM}|JXS PGM src|stream" in lines
 
 
 def test_rig_mode_on_a_venue_without_facts_keeps_the_ndi_defaults():
     r = _rig({"STRIH_IP": NOWHERE_A, "STREAM_IP": NOWHERE_B})
     assert r.returncode == 0, r.stderr
-    assert r.stdout.splitlines()[:3] == ["path=ndi", "strih=NDI cam5", "stream=NDI 2ME PGM"]
+    src = _source_of(" ".join(f"cam{n}" for n in _fact("strih-snv", "STRIH_CAMERAS").split()))  # the default set
+    assert r.stdout.splitlines()[:3] == ["path=ndi", f"strih=NDI {src}", "stream=NDI 2ME PGM"]
 
 
 def test_rig_mode_resolves_between_the_hosts_and_the_burn_targets_above_the_source_guard():

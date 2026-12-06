@@ -136,7 +136,7 @@ if [ -n "$VENUE" ]; then
   # shellcheck source=scripts/lib/dantesync-fleet.sh
   . "$HERE/lib/dantesync-fleet.sh"
   if [ "$VENUE" = "$DANTESYNC_FLEET_HOME_VENUE" ]; then
-    err "--venue $VENUE is the home rig: deploy it with the default path (CAMERA_ACTIVE_SET minus the offline acks)"
+    err "--venue $VENUE is the home rig: deploy it with the default path (CAMERA_ACTIVE_SET; the ci.yml deploy takes the offline acks out of it)"
     exit 2
   fi
   # The same offline acks the home-rig deploy honours (a staged / repaired box is never redeployed
@@ -155,6 +155,12 @@ if [ -n "$VENUE" ]; then
     VENUE_GATE["$v_cam"]="$v_gate"
     SET="${SET:+$SET }$v_cam"
   done <<<"$venue_rows"
+fi
+
+# issue 1569: an empty set (no default measured set, camera-set.sh named why) deploys nothing, loudly.
+if [ -z "${SET//[[:space:]]/}" ]; then
+  err "no camera to deploy: CAMERA_SET / CAMERA_ACTIVE_SET is empty (the line above says why) -- nothing deployed"
+  exit 1
 fi
 
 # SSH_SESSION is empty on the normal path and `setsid -w` inside the EXIT trap: the trap's ro close

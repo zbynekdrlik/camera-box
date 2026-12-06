@@ -154,7 +154,7 @@ def test_the_guard_counts_against_the_reads_own_audio_markers_not_a_theoretical_
     b = ylv.parse_avsync_output((FIX / "base-rec-B.avsync.out").read_text())
     assert (b["audio_markers_decoded"], b["matched"]) == (79, 78)
     ylv.av_from_outputs(b, b, 40.0, scaled=("recording",), heights={"recording": 2160})
-    short = dict(b, matched=70)
+    short = dict(b, matched=70, candidates=70)  # 9 audio markers found no video tick: lost by the scale
     with pytest.raises(ValueError, match="matched 70 of the 79 audio markers it decoded"):
         ylv.av_from_outputs(short, b, 40.0, scaled=("recording",), heights={"recording": 2160})
     # without the audio count (an older probe): the window's markers minus one at each edge
@@ -242,4 +242,23 @@ def test_edge_markers_the_clip_has_no_frames_for_never_fail_a_scaled_read():
 def test_a_lost_video_tick_still_fails_with_edge_markers_around_it():
     j = {"av_offset_ms": -52.0, "matched": 48, "audio_markers_decoded": 52, "mad_ms": 5.0}
     with pytest.raises(ValueError, match="matched 48 of the 52"):
+        ylv.av_from_outputs(j, j, 25.097, scaled=("recording",), heights={"recording": 2160})
+
+
+# ---------------------------------------------------------------- issue 1569
+
+
+def test_cluster_outliers_of_a_scaled_read_are_not_lost_markers():
+    """issue 1569 (live): every decoded audio marker found a video tick (candidates 50 of 50); the
+    +-25 ms cluster then rejected 2 as outliers (matched 48): real program frame slips, not markers the
+    scale lost. The scaled guard counts candidates, so the window's A/V is measured, outliers reported."""
+    j = {"av_offset_ms": -52.0, "matched": 48, "candidates": 50, "audio_markers_decoded": 50, "mad_ms": 5.0}
+    av = ylv.av_from_outputs(j, j, 25.097, scaled=("recording",), heights={"recording": 2160})
+    assert av["markers_rec"] == 48 and av["rec_ms"] == -52.0
+    assert av["rejected_outliers"] == {"rec": 2, "vod": 2}
+
+
+def test_a_scaled_read_whose_markers_found_no_video_tick_still_fails():
+    j = {"av_offset_ms": -52.0, "matched": 40, "candidates": 40, "audio_markers_decoded": 50, "mad_ms": 5.0}
+    with pytest.raises(ValueError, match="matched 40 of the 50 audio markers it decoded"):
         ylv.av_from_outputs(j, j, 25.097, scaled=("recording",), heights={"recording": 2160})

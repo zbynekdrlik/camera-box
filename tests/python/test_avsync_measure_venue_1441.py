@@ -105,7 +105,7 @@ def _arg_after(argv, flag):
 def test_venue_pp_grabs_the_pp_stream_and_writes_its_own_heartbeat(tmp_path):
     proc, home, argv = _pass(tmp_path, ["--venue", "pp"])
     assert proc.returncode == 0, proc.stderr
-    assert _arg_after(argv, "-i") == "rtmp://stream-pp.lan:1234/live/stream-pp"
+    assert _arg_after(argv, "-i") == "rtmp://stream-pp.remote.lan:1234/live/stream-pp"
     assert argv[-1].endswith("/live-clip-pp.mp4")
     hb = home / ".camera-box" / "avsync-watchdog-heartbeat-pp.txt"
     assert hb.read_text().split("\t", 1)[1].startswith("no-signal: ")

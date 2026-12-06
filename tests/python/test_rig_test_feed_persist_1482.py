@@ -24,6 +24,10 @@ APLAY = ("card 0: C4K [CAM LINK 4K], device 0: USB Audio [USB Audio]\n"
          "card 2: PCH [HDA Intel PCH], device 3: HDMI 0 [GSV2K6 DEMO]\n")
 PAINTER_WANT = "[Service]\nEnvironment=FRAME_PROBE_AUDIO_MARKER_DEVICE=hw:CARD=HID,DEV=0\n"
 INTERCOM_WANT = "[Service]\nEnvironment=CAMERA_BOX_INTERCOM=off\n"
+# issue 1569: cam2's EVENT program-monitor drop-in (unset the provisioned no-display opt-out, show the program)
+PROGRAM_WANT = ("[Service]\n# camera-box issue 1569: EVENT shows the strih program on cam2's HDMI (TEST removes this file)\n"
+                "UnsetEnvironment=CAMERA_BOX_NO_DISPLAY\nExecStart=\n"
+                'ExecStart=/usr/local/bin/camera-box --display "STRIH-SNV (2ME PGM)"\n')
 
 # A write tool that refuses (and logs) any write under the fake box's /etc while its root reads ro. The `printf >
 # X.new` redirect is a shell builtin and is not intercepted; the drop-in itself only appears through the guarded
@@ -66,7 +70,9 @@ def _paths(tmp_path):
     return {"RIG_TEST_FEED_PAINTER_DROPIN": str(etc / "cam2-painter.service.d" / "zz-rig-direct-marker.conf"),
             "RIG_TEST_FEED_INTERCOM_DROPIN": str(etc / "camera-box.service.d" / "zz-rig-direct-intercom-off.conf"),
             "RIG_TEST_FEED_PAINTER_DROPIN_LEGACY": str(run / "cam2-painter.service.d" / "zz-rig-direct-marker.conf"),
-            "RIG_TEST_FEED_INTERCOM_DROPIN_LEGACY": str(run / "camera-box.service.d" / "zz-rig-direct-intercom-off.conf")}
+            "RIG_TEST_FEED_INTERCOM_DROPIN_LEGACY": str(run / "camera-box.service.d" / "zz-rig-direct-intercom-off.conf"),
+            # issue 1569: the EVENT program-monitor drop-in, a third persistent file in the same window
+            "RIG_EVENT_PROGRAM_DISPLAY_DROPIN": str(etc / "camera-box.service.d" / "zz-event-program-display.conf")}
 
 
 def _emit(fn, env):
@@ -153,10 +159,13 @@ def test_event_removes_the_etc_and_run_drop_ins_in_one_verified_window(tmp_path)
     r = _run(box, tmp_path, "rig_test_feed_painter_dropin_clear_cmds")
     assert r.returncode == 0, r.stdout + r.stderr
     for k in p:
-        assert not os.path.exists(p[k]), k
+        if k != "RIG_EVENT_PROGRAM_DISPLAY_DROPIN":
+            assert not os.path.exists(p[k]), k
+    # issue 1569: the same window WRITES the program-monitor drop-in (cam2's HDMI shows the strih program)
+    assert open(p["RIG_EVENT_PROGRAM_DISPLAY_DROPIN"]).read() == PROGRAM_WANT
     assert [m.split(" root=")[0] for m in _mounts(log(box)[before:])] == ["mount -o remount,rw /", "mount -o remount,ro /"]
     assert root(box) == "ro"
-    # nothing to remove: no window at all
+    # nothing to change: no window at all
     before = len(log(box))
     assert _run(box, tmp_path, "rig_test_feed_painter_dropin_clear_cmds").returncode == 0
     assert _mounts(log(box)[before:]) == []

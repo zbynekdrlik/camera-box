@@ -613,11 +613,11 @@ venue's stream, SNV and PP today, from ONE table.
   role; its fact file then wins and the stale declared row is named on stderr.
 - **The host is the obs-fleet row host, NOT `STRIH_IP`.** `stream-pp.env` `STRIH_IP=10.77.8.204` is
   the on-box address: :1234 / :4455 answer on it from neither dev1 nor dev2 (measured 15.10.2026),
-  while `stream-pp.lan` (10.76.8.204 through companion-pp) answers from both. The fleet row is the
+  while `stream-pp.remote.lan` (10.76.8.204 through companion-pp) answers from both. The fleet row is the
   repo's single "how a dev box dials a box" source (`.claude/rules/obs-fleet-list.md`).
 - RTMP endpoint convention `rtmp://<host>:1234/live/<key>` (`AVSYNC_RTMP_PORT` / `AVSYNC_RTMP_APP`):
   SNV = `rtmp://10.77.9.204:1234/live/obs-e2e-test` (byte-identical to the old fixed URL), PP =
-  `rtmp://stream-pp.lan:1234/live/stream-pp`.
+  `rtmp://stream-pp.remote.lan:1234/live/stream-pp`.
 - `AVSYNC_VENUE_TABLE` overrides the whole table (test / ops seam, like `OBS_FLEET`). Every row is
   validated with spelled-out ASCII sets; a malformed row is dropped with a named stderr line. A new
   venue = a stream-role fact file + an obs-fleet row, no edit here.

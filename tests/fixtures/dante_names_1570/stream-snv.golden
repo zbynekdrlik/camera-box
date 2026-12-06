@@ -1,0 +1,106 @@
+=== facts ===
+STRIH_DANTE_DEVICES=stream-obs=4440:8800:4455
+STRIH_DANTE_NETWORK_LATENCY_MS=1
+STRIH_DANTE_RECEIVE_BUFFER_MS=12.041666
+STRIH_DANTE_TX=OBS program L,OBS program R
+STRIH_DANTE_TX_TRACK=1
+STRIH_DANTE_RX_STAMP_MARGIN_MS=none
+=== device ===
+stream-obs
+4440 8800 4455
+=== seed-manifest ===
+{
+  "mode": "update-only",
+  "inputs": [
+    {"sender": "STRIH-SNV (2ME PGM)", "input": "NDI 2ME PGM", "scene": "PRO", "class": "program"}
+  ],
+  "outputs": [
+    "STREAM-SNV (stream)"
+  ],
+  "camera_latency_ms": 3,
+  "program_audio_input": "mbc",
+  "program_audio_monitor": "off",
+  "program_audio_dante": {"device": "stream-obs"},
+  "program_audio_monitor_filter": "stream-operator-headphones",
+  "program_audio_sync_ms": 123,
+  "pulse_capture": "forbid",
+  "dev_scene_nested": {"scene": "Development", "production": "PRO", "clip_input": "Merací klip"}
+}
+=== dante-input-toml ===
+# ~/.camera-box/dante-input.toml -- written by camera-box setup-strih step 13 (issue 1485); every run rewrites it
+
+name = "stream-obs"
+iface = "fake0.70"
+network_rate = 96000
+rx = ["Program L", "Program R"]
+arc_port = 4440
+cmc_port = 8800
+flows_port = 4455
+network_latency_ms = 1.0
+receive_buffer_ms = 12.041666
+tx = ["OBS program L", "OBS program R"]
+tx_track = 1
+
+[[subscribe]]
+rx = 1
+tx_channel = "MIX L"
+tx_device = "fake-tx"
+
+[[subscribe]]
+rx = 2
+tx_channel = "MIX R"
+tx_device = "fake-tx"
+=== dtray ===
+stream-obs
+  dtray expected devices in <WORK>/devices: stream-obs, 1 marker(s) written
+stream-obs
+=== purge ===
+keep|the stream role keeps its locked operator PipeWire for the headphones (issue 1465)
+=== rx-key ===
+dante
+=== verify-rows ===
+OK|(program-dante) <WORK>/good.toml declares the stream-obs device (2 subscription(s))
+OK|(program-dante) latency terms in <WORK>/good.toml: network_latency_ms = 1.0 receive_buffer_ms = 12.041666 tx = ["OBS program L", "OBS program R"] tx_track = 1
+OK|(program-dante) OBS 'mbc' is the dante_input source
+OK|(program-dante) both channels carry the program: both
+BAD|(program-dante) ptp-port: <WORK>/root/etc/sysctl.d/60-strih-dante-ptp-port.conf missing or drifted -- the OBS dante-input cannot bind UDP 319 for its in-process PTP follower; re-run setup-strih.sh step 13
+OK|(program-dante) started: device_rate=96000 converts=true sample_rate=48000 iface=fake0.70
+BAD|(program-dante) delivered_frames did not advance over the window (4800 -> 4800) -- no Dante audio reaches OBS (the FOH subscription, the leg filter, the clock)
+BAD|(program-dante) no 'dante-input start: latency split' line in <WORK>/obs.log (an obs release before v0.4.27, or the device did not start)
+OK|(program-dante) rx stamp margin: none (no start line, as the facts declare)
+BAD|(program-dante) no 'dante-input start: TX of OBS track 1' line in <WORK>/obs.log: the program TX did not start (the TOML's tx keys, then restart OBS)
+BAD|(program-dante) tx: tx_track=absent, the facts send track 1 (an obs release before v0.4.27, or OBS started without the tx keys)
+NOTE|(program-dante) network latency (report-only): no network_latency_p99_us field in <WORK>/obs.log
+NOTE|(program-dante) timing (report-only): 0 'dante-input timing:' line(s), 0 pump WARN line(s) in this OBS log
+BAD|(program-dante) <WORK>/wrong.toml is missing or names no stream-obs device -- re-run setup-strih.sh step 13 (the site file /etc/camera-box/dante-input.site.conf must exist), then restart OBS
+OK|(program-dante) latency terms in <WORK>/wrong.toml: network_latency_ms = 1.0 receive_buffer_ms = 12.041666 tx = ["OBS program L", "OBS program R"] tx_track = 1
+OK|(program-dante) OBS 'mbc' is the dante_input source
+OK|(program-dante) both channels carry the program: both
+BAD|(program-dante) ptp-port: <WORK>/root/etc/sysctl.d/60-strih-dante-ptp-port.conf missing or drifted -- the OBS dante-input cannot bind UDP 319 for its in-process PTP follower; re-run setup-strih.sh step 13
+OK|(program-dante) started: device_rate=96000 converts=true sample_rate=48000 iface=fake0.70
+BAD|(program-dante) delivered_frames did not advance over the window (4800 -> 4800) -- no Dante audio reaches OBS (the FOH subscription, the leg filter, the clock)
+BAD|(program-dante) no 'dante-input start: latency split' line in <WORK>/obs.log (an obs release before v0.4.27, or the device did not start)
+OK|(program-dante) rx stamp margin: none (no start line, as the facts declare)
+BAD|(program-dante) no 'dante-input start: TX of OBS track 1' line in <WORK>/obs.log: the program TX did not start (the TOML's tx keys, then restart OBS)
+BAD|(program-dante) tx: tx_track=absent, the facts send track 1 (an obs release before v0.4.27, or OBS started without the tx keys)
+NOTE|(program-dante) network latency (report-only): no network_latency_p99_us field in <WORK>/obs.log
+NOTE|(program-dante) timing (report-only): 0 'dante-input timing:' line(s), 0 pump WARN line(s) in this OBS log
+BAD|(program-dante) <WORK>/missing.toml is missing or names no stream-obs device -- re-run setup-strih.sh step 13 (the site file /etc/camera-box/dante-input.site.conf must exist), then restart OBS
+BAD|(program-dante) latency terms in <WORK>/missing.toml differ from the box facts (network_latency_ms; receive_buffer_ms; tx; tx_track) -- re-run setup-strih.sh step 13, then restart OBS
+OK|(program-dante) OBS 'mbc' is the dante_input source
+OK|(program-dante) both channels carry the program: both
+BAD|(program-dante) ptp-port: <WORK>/root/etc/sysctl.d/60-strih-dante-ptp-port.conf missing or drifted -- the OBS dante-input cannot bind UDP 319 for its in-process PTP follower; re-run setup-strih.sh step 13
+OK|(program-dante) started: device_rate=96000 converts=true sample_rate=48000 iface=fake0.70
+BAD|(program-dante) delivered_frames did not advance over the window (4800 -> 4800) -- no Dante audio reaches OBS (the FOH subscription, the leg filter, the clock)
+BAD|(program-dante) no 'dante-input start: latency split' line in <WORK>/obs.log (an obs release before v0.4.27, or the device did not start)
+OK|(program-dante) rx stamp margin: none (no start line, as the facts declare)
+BAD|(program-dante) no 'dante-input start: TX of OBS track 1' line in <WORK>/obs.log: the program TX did not start (the TOML's tx keys, then restart OBS)
+BAD|(program-dante) tx: tx_track=absent, the facts send track 1 (an obs release before v0.4.27, or OBS started without the tx keys)
+NOTE|(program-dante) network latency (report-only): no network_latency_p99_us field in <WORK>/obs.log
+NOTE|(program-dante) timing (report-only): 0 'dante-input timing:' line(s), 0 pump WARN line(s) in this OBS log
+=== e2e ===
+stream-obs mbc
+    stream Dante program input 'stream-obs': PASS (status lines dante-input  .. dante-input )
+      deltas: rx_loss=0 rx_holes=0 underruns=0 rx_gaps=0 socket_drops=0 rebootstraps=0 rx_written_late=0 re_anchors=0 obs_dropped=0 rx_late=0 overruns=0 late_blocks=0 rx_packets=0 blocks=0 delivered_frames=2000
+      timing (report-only): 0 `dante-input timing:` line(s), 0 pump WARN line(s)
+[('stream_dante', 'stream-obs', 'PASS')]

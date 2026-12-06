@@ -93,7 +93,7 @@ there until airuleset#1311), but `DSYNC_GRADED_NODES` drops them from every grad
 
 **15.11.2026: dsync upgrades resolume-pp itself** (over MCP, v1.35.4), on top of grading it; dsync is
 the only writer there. camera-box hands it over completely: no fleet row (no roll, no pin, no drift
-read, no clock watchdog), off `DSYNC_GRADED_NODES` (alex-nb stays), and `resolume-pp.lan` joined
+read, no clock watchdog), off `DSYNC_GRADED_NODES` (alex-nb stays), and `resolume-pp.remote.lan` joined
 `DSYNC_FLEET_HANDED_OVER`, so the version gate's outside-fleet scan names it `HANDED-OVER`. Its
 obs-fleet row (issue 1426) is unrelated and stays.
 

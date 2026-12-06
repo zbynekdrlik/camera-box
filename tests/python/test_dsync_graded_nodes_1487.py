@@ -59,7 +59,7 @@ def test_the_handed_over_nodes_are_no_rows_and_the_graded_one_stays(tmp_path):
 def test_the_defaults_of_the_dsync_lists(tmp_path):
     r = _bash(tmp_path, 'printf "%s|%s|%s" "${DSYNC_SELF_UPGRADED_NODES-unset}" "$DSYNC_GRADED_NODES" '
                         '"$DSYNC_FLEET_HANDED_OVER"')
-    assert r.stdout == ("unset|alex-nb|iem-snv.lan companion-snv.lan resolume-pp.lan 10.77.7.232 10.77.7.30"), r.stderr
+    assert r.stdout == ("unset|alex-nb|iem-snv.lan companion-snv.lan resolume-pp.remote.lan 10.77.7.232 10.77.7.30"), r.stderr
 
 
 def test_the_self_upgraded_mechanism_is_gone_with_its_consumers(tmp_path):
@@ -101,8 +101,8 @@ def test_an_empty_graded_list_grades_everything_here_again(tmp_path):
 
 
 @pytest.mark.parametrize("host,rc", [("iem-snv.lan", 0), ("IEM-SNV.LAN.", 0), ("iem-snv", 0),
-                                     ("companion-snv.lan", 0), ("resolume-pp.lan", 0),
-                                     ("RESOLUME-PP.lan.", 0), ("resolume-pp", 0), ("iem-snv-2.lan", 1), ("stray.lan", 1),
+                                     ("companion-snv.lan", 0), ("resolume-pp.remote.lan", 0),
+                                     ("RESOLUME-PP.REMOTE.LAN.", 0), ("resolume-pp", 0), ("iem-snv-2.lan", 1), ("stray.lan", 1),
                                      ("iem-snv.pp.lan", 1), ("?", 1), ("", 1)])
 def test_handed_over_matches_name_label_case_and_ptr_dot(tmp_path, host, rc):
     r = _bash(tmp_path, f'set +e; dantesync_fleet_handed_over "{host}"; echo "rc=$?"')
@@ -130,6 +130,7 @@ def test_no_watchdog_default_roster_grades_a_dsync_graded_node(var):
     assert not set(_source_watchdog(var).split()) & set(_DSYNC_GRADED)
 
 
+@pytest.mark.separate_layout
 def test_the_reach_roster_keeps_every_other_reach_node():
     assert _source_watchdog("DANTE_CLOCK_REACH_NODES") == "cam1 cam4 cam6 cam7 strih-pp stream-pp"
 
@@ -146,14 +147,17 @@ def test_the_drift_check_never_reads_a_dsync_graded_node(tmp_path):
     stub.chmod(0o755)
     fleet = tmp_path / "rig-fleet.txt"
     fleet.write_text("")
-    r = subprocess.run(["bash", str(_DRIFT_SH), "--fleet-file", str(fleet), "--only", "cam2 alex-nb resolume-pp mbc fohabl"],
+    from rig_layout_tree_1569 import committed_off
+    cam = next(c for c in ("cam2", "cam3") if c not in committed_off())  # a camera row of the layout (issue 1569)
+    r = subprocess.run(["bash", str(_DRIFT_SH), "--fleet-file", str(fleet),
+                        "--only", f"{cam} alex-nb resolume-pp mbc fohabl"],
                        capture_output=True, text=True,
                        env=_env(DANTESYNC_CONFIG_DRIFT_FETCH_CMD=str(stub), OBS_FLEET_HOME="alex-nb resolume-pp",
                                 DANTESYNC_FLEET_CRED_FILE=str(tmp_path / "none.env")))
     assert "node=alex-nb role=audio verdict=SKIPPED (graded by dsync" in r.stdout, r.stdout + r.stderr
     assert "node=resolume-pp" not in r.stdout, r.stdout  # 15.11.2026: no row, handed over to dsync
     assert "node=mbc" not in r.stdout and "node=fohabl" not in r.stdout, r.stdout
-    assert log.read_text().split() == ["cam2"], log.read_text()
+    assert log.read_text().split() == [cam], log.read_text()
 
 
 # --- the roll keeps them ----------------------------------------------------------------------------
@@ -174,8 +178,8 @@ def _stub_bin(tmp_path, versions):
 
 
 _HOSTS = ["10.77.9.6%d" % n for n in (2, 3, 5)] + ["10.77.9.202", "10.77.9.204", "resolume.lan",
-                                                   "10.77.7.232", "10.77.7.30", "resolume-pp.lan", "10.77.7.109"]
-_DSYNC_OWNED = ("resolume-pp.lan", "10.77.7.232", "10.77.7.30")
+                                                   "10.77.7.232", "10.77.7.30", "resolume-pp.remote.lan", "10.77.7.109"]
+_DSYNC_OWNED = ("resolume-pp.remote.lan", "10.77.7.232", "10.77.7.30")
 _HOME = "strih-snv stream-snv resolume-snv resolume-pp alex-nb"
 
 
