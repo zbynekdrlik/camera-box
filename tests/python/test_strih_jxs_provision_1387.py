@@ -89,7 +89,7 @@ def test_the_four_fact_files_declare_the_live_snv_path_and_the_pp_path_of_issue_
     assert _fact("strih-pp", "STRIH_JXS_CAMERA_PIN_MS") == "36"
     # issue 1569 audit (owner 1.12.2026): strih-snv caps its cameras at 4 bpp; strih-pp has no cap
     assert (_fact("strih-snv", "STRIH_JXS_CAMERA_MAX_BPP"), _fact("strih-pp", "STRIH_JXS_CAMERA_MAX_BPP")) == ("4", "0")
-    assert (_fact("stream-pp", "STRIH_JXS_PROGRAM_PORT"), _fact("stream-pp", "STRIH_JXS_PROGRAM_PIN_MS")) == ("7100", "3")
+    assert (_fact("stream-pp", "STRIH_JXS_PROGRAM_PORT"), _fact("stream-pp", "STRIH_JXS_PROGRAM_PIN_MS")) == ("7100", "100")
     # the program facts stay none on a strih, the camera facts none on a stream
     for box, keys in (("strih-snv", JXS_KEYS[3:]), ("strih-pp", JXS_KEYS[3:]),
                       ("stream-snv", JXS_KEYS[:3]), ("stream-pp", JXS_KEYS[:3])):
@@ -260,7 +260,7 @@ def test_the_pp_boxes_declare_their_four_camera_inputs_and_the_program_input():
     sid = int(re.search(r"#define CB_JXS_OUT_STREAM_ID_DEFAULT (\d+)u", OUT_DECIDE.read_text()).group(1))
     (s,) = oji.parse_manifest(_manifest("stream-pp"))
     assert s.name == "JXS PGM src" and s.scene == "JXS PGM"
-    assert s.settings == {"jxs_port": 7100, "jxs_camera": sid, "jxs_max_bpp": 0, "genlock_latency_ms_src": 3,
+    assert s.settings == {"jxs_port": 7100, "jxs_camera": sid, "jxs_max_bpp": 0, "genlock_latency_ms_src": 100,
                           "genlock_fifo": True, "genlock_grid": False}
 
 

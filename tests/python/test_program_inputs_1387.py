@@ -111,7 +111,7 @@ def test_the_pp_venue_resolves_to_the_jpeg_xs_path_from_the_facts():
     assert got["path"] == "jxs"
     assert got["set"] == "cam1 cam4 cam6 cam7"
     assert got["strih"] == "JXS cam1 src" and got["stream"] == "JXS PGM src"
-    assert got["pin"] == _fact("stream-pp", "STRIH_JXS_PROGRAM_PIN_MS") == "3"
+    assert got["pin"] == _fact("stream-pp", "STRIH_JXS_PROGRAM_PIN_MS") == "100"
     assert got["boxes"] == "strih-pp/stream-pp"
     assert "[program-inputs] issue 1387: the jxs path" in r.stderr
 
