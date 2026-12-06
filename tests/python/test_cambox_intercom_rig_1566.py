@@ -19,14 +19,13 @@ RIG_REL = "etc/systemd/system/camera-box.service.d/zz-rig-direct-intercom-off.co
 SVC = "intercom-cambox.service"
 
 
-def _emit(box, body, mode=None, feed="direct", stage2=False):
-    """STAGE2 simulates the stage-2 build, where `service` is available (stage 1 refuses it)."""
+def _emit(box, body, mode=None, feed="direct"):
+    """The rig-mode commands for cam2, its declared mode overridden by MODE (None = the repo's)."""
     paths = (f'RIG_TEST_FEED_INTERCOM_DROPIN="{box.fs}/{RIG_REL}"\n'
              f'RIG_TEST_FEED_INTERCOM_DROPIN_LEGACY="{box.fs}/run/{RIG_REL[4:]}"\n')
     declared = {None: "", "bad": "cambox_intercom_mode() { echo 'no entry' >&2; return 1; }\n"}.get(
         mode, f"cambox_intercom_mode() {{ echo {mode}; }}\n")
-    later = "cambox_intercom_mode_available() { return 0; }\n" if stage2 else ""
-    return box.lib(f'RIG_TEST_FEED={feed}\n. "{FEED}"\n. "{SWITCH}"\n{paths}{declared}{later}{body}')
+    return box.lib(f'RIG_TEST_FEED={feed}\n. "{FEED}"\n. "{SWITCH}"\n{paths}{declared}{body}')
 
 
 TEST, RESUME = "rig_test_feed_intercom_dropin_cmds", "rig_test_feed_service_resume_cmds"
@@ -40,11 +39,10 @@ def test_the_commands_of_in_program_and_off_are_unchanged(tmp_path, feed):
         assert _emit(box, TEST, mode, feed) == plain
         assert _emit(box, RESUME, mode, feed) == ""
     assert "intercom-cambox" not in plain
-    assert _emit(box, TEST, "service", feed, stage2=True) != plain
+    assert _emit(box, TEST, "service", feed) != plain
 
 
 @pytest.mark.parametrize("mode, why", [
-    ("service", "not available until the intercom release is pinned (issue 1566 stage 2)"),
     ("bad", "no valid intercom mode is declared for cam2"),
 ])
 @pytest.mark.parametrize("feed", ["direct", "optical"])
@@ -62,8 +60,9 @@ def test_a_refused_mode_stops_test_before_any_write(tmp_path, mode, why, feed):
 
 
 @pytest.mark.parametrize("mode, why", [
-    ("service", "not available until the intercom release is pinned (issue 1566 stage 2)"),
     ("bad", "no valid intercom mode is declared for cam2"),
+    # stage 2: `service` is a valid mode, but a box never switched to it is not resumed into it
+    ("service", "the declared mode is service, but this box was never switched to it"),
 ])
 def test_a_refused_mode_fails_the_event_resume_step(tmp_path, mode, why):
     box = Box(tmp_path)
@@ -74,7 +73,7 @@ def test_a_refused_mode_fails_the_event_resume_step(tmp_path, mode, why):
 def test_test_direct_stops_the_service_and_event_brings_it_back(tmp_path):
     box = Box(tmp_path, "service")
     before = box.files()
-    r = box.run("set -e\n" + _emit(box, TEST, "service", stage2=True) + "echo NEXT-STEP\n", stdin=False)
+    r = box.run("set -e\n" + _emit(box, TEST, "service") + "echo NEXT-STEP\n", stdin=False)
     assert r.returncode == 0 and r.stdout.endswith("NEXT-STEP\n"), r.stderr
     assert "stop the intercom service for the marker: done" in r.stdout
     assert box.owners() == ("-", "-", "-") and box.root() == "ro"
@@ -85,10 +84,10 @@ def test_test_direct_stops_the_service_and_event_brings_it_back(tmp_path):
     box.sim("service_up()")
     assert box.owners() == ("-", "-", "-") and "condition-failed" in "\n".join(box.log())
     # EVENT before the drop-in is gone is refused
-    r = box.run(_emit(box, RESUME, "service", stage2=True), stdin=False)
+    r = box.run(_emit(box, RESUME, "service"), stdin=False)
     assert r.returncode == 1 and "run rig-mode.sh event first" in r.stderr and box.owners() == ("-", "-", "-")
     (box.fs / RIG_REL).unlink()
-    r = box.run("set -e\n" + _emit(box, RESUME, "service", stage2=True) + "echo NEXT-STEP\n", stdin=False)
+    r = box.run("set -e\n" + _emit(box, RESUME, "service") + "echo NEXT-STEP\n", stdin=False)
     assert r.returncode == 0 and "bring the declared intercom service back: done" in r.stdout, r.stderr
     assert box.owners() == ("svc", "svc", "svc") and box.files() == before
     assert "CONFLICT" not in "\n".join(box.log())
@@ -96,7 +95,7 @@ def test_test_direct_stops_the_service_and_event_brings_it_back(tmp_path):
 
 def test_test_back_on_the_optical_feed_brings_the_service_back(tmp_path):
     box = Box(tmp_path, "service", rig=True)
-    r = box.run("set -e\n" + _emit(box, TEST, "service", "optical", stage2=True), stdin=False)
+    r = box.run("set -e\n" + _emit(box, TEST, "service", "optical"), stdin=False)
     assert r.returncode == 0 and box.owners() == ("svc", "svc", "svc"), r.stderr
     assert not (box.fs / RIG_REL).exists() and box.root() == "ro"
 
@@ -105,7 +104,7 @@ def test_event_never_starts_the_service_while_the_marker_holds_the_card(tmp_path
     box = Box(tmp_path, "service", rig=True)
     (box.fs / RIG_REL).unlink()
     box.sim("m['loaded'] = merged_env(); m['p'] = spawn('frame-probe', {'A': '1'})")
-    r = box.run(_emit(box, RESUME, "service", stage2=True), stdin=False)
+    r = box.run(_emit(box, RESUME, "service"), stdin=False)
     assert r.returncode == 1 and "not both free" in r.stderr and "frame-probe[" in r.stderr, r.stderr
     assert not [c for c in box.calls() if " start " in c]
 
@@ -114,7 +113,7 @@ def test_event_never_starts_the_service_while_the_marker_holds_the_card(tmp_path
 def test_event_never_switches_a_camera_to_a_mode_it_was_not_put_on(tmp_path, start):
     box = Box(tmp_path, start)
     before, owners = box.files(), box.owners()
-    r = box.run(_emit(box, RESUME, "service", stage2=True), stdin=False)
+    r = box.run(_emit(box, RESUME, "service"), stdin=False)
     assert r.returncode == 1 and "this box was never switched to it" in r.stderr, r.stderr
     assert box.calls() == [] and box.files() == before and box.owners() == owners
 
@@ -125,14 +124,14 @@ def test_event_never_switches_a_camera_to_a_mode_it_was_not_put_on(tmp_path, sta
 ])
 def test_test_fails_when_the_release_is_not_proven(tmp_path, knob, why):
     box = Box(tmp_path, "service")
-    r = box.run("set -e\n" + _emit(box, TEST, "service", stage2=True) + "echo NEXT-STEP\n", [knob], stdin=False)
+    r = box.run("set -e\n" + _emit(box, TEST, "service") + "echo NEXT-STEP\n", [knob], stdin=False)
     assert r.returncode == 1 and why in r.stderr and "NEXT-STEP" not in r.stdout, r.stderr
 
 
 def test_test_refuses_a_service_that_would_start_again(tmp_path):
     box = Box(tmp_path, "service")
     (box.fs / "etc/systemd/system/intercom-cambox.service.d/camera-box-rig-direct.conf").unlink()
-    r = box.run("set -e\n" + _emit(box, TEST, "service", stage2=True), stdin=False)
+    r = box.run("set -e\n" + _emit(box, TEST, "service"), stdin=False)
     assert r.returncode == 1 and "would start again during TEST" in r.stderr
     assert box.owners() == ("svc", "svc", "svc")
 

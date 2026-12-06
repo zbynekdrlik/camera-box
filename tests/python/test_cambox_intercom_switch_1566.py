@@ -177,9 +177,9 @@ def test_a_wrong_or_missing_staged_file_is_refused(tmp_path, name):
 
 @pytest.mark.parametrize("name, text, why", [
     ("config.toml", "bad = 1\n", "--check-config refused the config: config says bad"),
-    ("intercom-cambox.service", "[Service]\nExecStart=/opt/other\n", "does not run /usr/local/bin/intercom-cambox"),
+    ("intercom-cambox.service", "[Service]\nExecStart=/opt/other\n", "does not run exactly /usr/local/bin/intercom-cambox --config /etc/intercom-cambox/config.toml"),
     ("intercom-cambox.service", UNIT_TEXT + "ExecStart=/opt/other\n", "more than one ExecStart"),
-    ("intercom-cambox.service", "[Service]\n", "does not run /usr/local/bin/intercom-cambox"),
+    ("intercom-cambox.service", "[Service]\n", "does not run exactly /usr/local/bin/intercom-cambox --config /etc/intercom-cambox/config.toml"),
     ("intercom-cambox.service", UNIT_TEXT + "CPUSchedulingPolicy=fifo\n", "real-time priority"),
     ("intercom-cambox.service", UNIT_TEXT + "CPUSchedulingPolicy= RR\n", "real-time priority"),
     ("intercom-cambox.service", UNIT_TEXT + "CPUSchedulingPriority=50\n", "real-time priority"),
@@ -563,10 +563,17 @@ def test_the_generator_needs_a_stage_and_a_status_port(tmp_path, stage, port, wh
     assert r.returncode == 1 and r.stdout == "" and f"cambox-intercom: service needs {why}" in r.stderr, r.stderr
 
 
-def test_the_public_program_refuses_service_whatever_is_pinned(tmp_path):
+def test_the_public_program_takes_service_facts_only_for_a_service_camera(tmp_path):
+    """Stage 2: a `service` camera needs its staged facts; any other mode refuses them."""
     box = Box(tmp_path)
     r = box.lib("cambox_intercom_mode() { echo service; }\ncambox_intercom_program live cam7", check=False)
-    assert r.returncode == 1 and r.stdout == ""
-    assert "not available until the intercom release is pinned (issue 1566 stage 2)" in r.stderr
-    r = box.lib("cambox_intercom_mode() { echo service; }\ncambox_intercom_provision cam7", check=False)
-    assert r.returncode == 1 and box.calls() == [] and box.calls("mount") == []
+    assert r.returncode == 1 and r.stdout == "" and "cambox-intercom: service needs" in r.stderr, r.stderr
+    facts = "\n".join(f"{k}={box.sha(n)}" for k, n in (("bin", "intercom-cambox"), ("unit", "intercom-cambox.service"),
+                                                         ("conf", "config.toml")))
+    r = box.lib('cambox_intercom_mode() { echo service; }\ncambox_intercom_program live cam7 "$1" "$2"',
+                facts, str(box.stage), check=False)
+    assert r.returncode == 0 and box.sha("intercom-cambox") in r.stdout, r.stderr
+    r = box.lib('cambox_intercom_mode() { echo off; }\ncambox_intercom_program live cam7 "$1" "$2"',
+                facts, str(box.stage), check=False)
+    assert r.returncode == 1 and r.stdout == "" and "takes no service files" in r.stderr, r.stderr
+    assert box.calls() == [] and box.calls("mount") == []

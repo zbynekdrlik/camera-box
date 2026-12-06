@@ -47,6 +47,14 @@ CAMBOX_INTERCOM_UNIT_FILE="/etc/systemd/system/intercom-cambox.service"
 CAMBOX_INTERCOM_CONDITION="/etc/systemd/system/intercom-cambox.service.d/camera-box-rig-direct.conf"
 CAMBOX_INTERCOM_RIG_NAME="zz-rig-direct-intercom-off.conf"
 CAMBOX_INTERCOM_SAVED="/usr/local/lib/intercom-cambox/previous"
+# Stage 2 (the v1.9.43 release): the config camera-box renders for the service. The hub is the SAME
+# name the in-program intercom sends to (setup-device STEP 6 `target`), re-resolved by the service
+# every 10 s, so a camera follows the strih behind strih.lan (issue 1431). The status page is local
+# only; 8793 is no other port of this repo (8790 the hub, 8791 the tray).
+CAMBOX_INTERCOM_HUB="strih.lan"
+CAMBOX_INTERCOM_STATUS_PORT="8793"
+# What the released unit must say about priority (graded on the LOADED unit, drop-ins included).
+CAMBOX_INTERCOM_NICE="10"
 # The one test seam: a directory every on-box path (/etc, /run, /usr, /proc) is read under.
 CAMBOX_INTERCOM_FS="${CAMBOX_INTERCOM_FS:-}"
 }
@@ -117,16 +125,12 @@ cambox_intercom_mode() {
   cambox_intercom_mode_from "$table" "$known" "${1-}"
 }
 
-# cambox_intercom_mode_available MODE -> 0 when this checkout can apply MODE. `service` waits for
-# stage 2 whatever a pin or a test build says: the config, the status read-back and the latency are not
-# there yet. Every caller asks this BEFORE it writes anything.
+# cambox_intercom_mode_available MODE -> 0 when this checkout can apply MODE. Since stage 2 every mode
+# can; `service` still needs its pinned package, which cambox_intercom_build_for / _stage refuse
+# without (cambox-intercom-release.sh). Every caller asks this BEFORE it writes anything.
 cambox_intercom_mode_available() {
   case "${1-}" in
-    in-program | off) return 0 ;;
-    service)
-      echo "cambox-intercom: the service mode is not available until the intercom release is pinned (issue 1566 stage 2)" >&2
-      return 1
-      ;;
+    in-program | off | service) return 0 ;;
     *)
       echo "cambox-intercom: '${1-}' is no intercom mode (in-program, service or off, issue 1566)" >&2
       return 1
@@ -152,6 +156,21 @@ cambox_intercom_condition_content() {
   printf '%s\n%s\n%s' \
     "# issue 1566: the rig's direct feed (issue 1482) has the headset card; EVENT removes this file's target." \
     "[Unit]" "ConditionPathExists=!${CAMBOX_INTERCOM_DROPIN%/*}/${CAMBOX_INTERCOM_RIG_NAME}"
+}
+
+# cambox_intercom_config_content CAMERA -> the service's config (a writer adds one newline). Pure. The
+# keys are those of the release's intercom-cambox.example.toml; card and button are written although
+# they are the defaults, so the file says which card and button it takes. The gains are left to the
+# service's defaults, which are the in-program defaults (sidetone 100, mic 12, headphone 15).
+cambox_intercom_config_content() {
+  [[ "${1-}" =~ ^cam[123456789][0123456789]?$ ]] || { echo "cambox-intercom: bad camera '${1-}' (issue 1566)" >&2; return 1; }
+  printf '%s\n' \
+    "# issue 1566: written by camera-box (scripts/lib/cambox-intercom.sh); intercom-cambox belongs to the intercom project." \
+    "stream_name = \"$1\"" \
+    "hub = \"${CAMBOX_INTERCOM_HUB}\"" \
+    "status_bind = \"127.0.0.1:${CAMBOX_INTERCOM_STATUS_PORT}\"" \
+    "card = \"${CAMBOX_INTERCOM_CARD}\""
+  printf '%s' "button = true"
 }
 
 # cambox_intercom_text_sha TEXT -> the sha256 of TEXT plus one newline (what a writer leaves on disk).
@@ -350,7 +369,8 @@ _CAMBOX_INTERCOM_READERS="_cic_num _cic_unit_read _cic_is_down _cic_start _cic_g
 # _cambox_intercom_emit FUNCTION... -> the names above and the named functions, as text for a box.
 _cambox_intercom_emit() {
   local v
-  for v in FS UNIT BIN CONFIG CHECK_FLAG CAMERA_UNIT CARD PORT VAR DROPIN UNIT_FILE CONDITION RIG_NAME SAVED; do
+  for v in FS UNIT BIN CONFIG CHECK_FLAG CAMERA_UNIT CARD PORT VAR DROPIN UNIT_FILE CONDITION RIG_NAME SAVED \
+    STATUS_PORT; do
     v="CAMBOX_INTERCOM_$v"
     printf '%s=%q\n' "$v" "${!v}"
   done
@@ -393,32 +413,79 @@ echo "IC_CARD_WHY=$_cic_card_why"
 echo "IC_PORT=$_cic_port"
 echo "IC_PORT_PIDS=$_cic_port_pids"
 echo "IC_PORT_WHY=$_cic_port_why"
+# stage 2: what the service mode is graded on (read in every mode, graded only in `service`)
+for _ic_k in BIN:"$CAMBOX_INTERCOM_BIN" UNITF:"$CAMBOX_INTERCOM_UNIT_FILE" CONF:"$CAMBOX_INTERCOM_CONFIG" COND:"$CAMBOX_INTERCOM_CONDITION"; do
+  echo "IC_${_ic_k%%:*}=$(_cic_fsha "$CAMBOX_INTERCOM_FS${_ic_k#*:}" || echo __UNREAD__)"
+done
+if [ -x "$CAMBOX_INTERCOM_FS$CAMBOX_INTERCOM_BIN" ]; then
+  _ic_v="$(timeout 10 "$CAMBOX_INTERCOM_FS$CAMBOX_INTERCOM_BIN" --version 2>/dev/null | head -n 1)" || _ic_v=__UNREAD__
+  echo "IC_VERSION=${_ic_v:-__UNREAD__}"
+  _ic_rc=0
+  timeout 10 "$CAMBOX_INTERCOM_FS$CAMBOX_INTERCOM_BIN" "$CAMBOX_INTERCOM_CHECK_FLAG" --config "$CAMBOX_INTERCOM_FS$CAMBOX_INTERCOM_CONFIG" >/dev/null 2>&1 || _ic_rc=$?
+  echo "IC_CHECK=$_ic_rc"
+else
+  echo "IC_VERSION=__NONE__"
+  echo "IC_CHECK=__NONE__"
+fi
+_ic_p="$(timeout 10 systemctl show -p Nice -p CPUSchedulingPolicy -p LimitRTPRIO -p DynamicUser "$CAMBOX_INTERCOM_UNIT" 2>/dev/null)" || _ic_p=__UNREAD__
+echo "IC_PROPS=$(printf '%s' "$_ic_p" | sort | tr '\n' ' ')"
+_ic_svc_pid="${_ic_svc##*/}"
+_cic_num "$_ic_svc_pid" || _ic_svc_pid=0
+echo "IC_SVC_CPUS=$(awk '$1 == "Cpus_allowed_list:" { print $2 }' "$CAMBOX_INTERCOM_FS/proc/$_ic_svc_pid/status" 2>/dev/null || true)"
+echo "IC_PID1_CPUS=$(awk '$1 == "Cpus_allowed_list:" { print $2 }' "$CAMBOX_INTERCOM_FS/proc/1/status" 2>/dev/null || true)"
+_ic_st="$(timeout 10 python3 - "$CAMBOX_INTERCOM_STATUS_PORT" <<'PYST' 2>/dev/null
+import json, sys, urllib.request
+try:
+    d = json.load(urllib.request.urlopen("http://127.0.0.1:%s/api/status" % sys.argv[1], timeout=3))
+    print("schema=%s healthy=%s stream=%s version=%s reasons=%s" % (
+        d.get("schema_version"), str(d.get("healthy")).lower(), d.get("stream_name"), d.get("version"),
+        ",".join(str(r).replace(" ", "_") for r in (d.get("reasons") or [])) or "-"))
+except Exception as e:
+    print("__NONE__ " + type(e).__name__)
+PYST
+)" || _ic_st=""
+echo "IC_STATUS=${_ic_st:-__UNREAD__}"
 echo "IC_END=1"
 REMOTE
 }
 
-# cambox_intercom_verdict BLOCK MODE CAMERA -> `ok`, `ok-rig` (cam2 in the rig's TEST direct feed: the
-# intercom is stopped for now, the declared mode is unchanged) or one `FAIL: ...` line per broken fact.
-# Pure and fail-closed. `service` always FAILs until stage 2 can grade it.
+# cambox_intercom_verdict BLOCK MODE CAMERA [EXPECT] -> `ok`, `ok-rig` (cam2 in the rig's TEST direct
+# feed: the intercom is stopped for now, the declared mode is unchanged) or one `FAIL: ...` line per
+# broken fact. Pure and fail-closed. EXPECT (only `service`) = cambox_intercom_expect's lines: the
+# pinned program's, unit's and config's sha256 and the program's --version line.
 cambox_intercom_verdict() {
-  local block="${1-}" mode="${2-}" camera="${3-}" line key fails="" nl=$'\n' rig="" want pid="" have
-  local -A v=()
+  local block="${1-}" mode="${2-}" camera="${3-}" line key fails="" nl=$'\n' rig="" want pid="" have owner="" svc=""
+  local -A v=() e=()
   if ! cambox_intercom_mode_ok "$mode"; then
     printf "FAIL: no valid intercom mode is declared for this camera (got '%s')\n" "$mode"
-    return 0
-  fi
-  if [ "$mode" = service ]; then
-    printf 'FAIL: %s\n' "$(cambox_intercom_mode_available service 2>&1 || true)"
     return 0
   fi
   while IFS= read -r line; do
     case "$line" in IC_*=*) v["${line%%=*}"]="${line#*=}" ;; esac
   done <<<"$block"
-  for key in IC_DROPIN IC_SETTERS IC_LOADED IC_SVC IC_CAM IC_RUNNING IC_CARD IC_CARD_PIDS IC_CARD_OPEN \
-    IC_PORT IC_PORT_PIDS IC_END; do
+  # every key the gather prints must be there in every mode (a cut block never passes); the service
+  # facts must also be READ (not __UNREAD__) for `service`, where they are graded
+  local need="IC_DROPIN IC_SETTERS IC_LOADED IC_SVC IC_CAM IC_RUNNING IC_CARD IC_CARD_PIDS IC_CARD_OPEN IC_PORT IC_PORT_PIDS IC_END"
+  local svc_keys="IC_BIN IC_UNITF IC_CONF IC_COND IC_VERSION IC_CHECK IC_PROPS IC_STATUS"
+  local present="$svc_keys IC_SVC_CPUS IC_PID1_CPUS"
+  if [ "$mode" = service ]; then
+    key="$(_cambox_intercom_expect_missing "${4-}")"
+    if [ -n "$key" ]; then
+      printf 'FAIL: the pinned intercom-cambox package could not be read, so the service cannot be graded (%s)\n' "$key"
+      return 0
+    fi
+    while IFS= read -r line; do
+      case "$line" in bin=* | unit=* | conf=* | version=*) e["${line%%=*}"]="${line#*=}" ;; esac
+    done <<<"${4-}"
+    need="$need $svc_keys"
+  fi
+  for key in $need; do
     if [ -z "${v[$key]+set}" ] || [ "${v[$key]}" = __UNREAD__ ]; then
       fails="${fails}FAIL: ${key} could not be read${nl}"
     fi
+  done
+  for key in $present; do
+    if [ -z "${v[$key]+set}" ]; then fails="${fails}FAIL: ${key} could not be read${nl}"; fi
   done
   if [ -n "$fails" ]; then printf '%s' "$fails"; return 0; fi
 
@@ -431,21 +498,35 @@ cambox_intercom_verdict() {
   elif [ -n "${v[IC_SETTERS]}" ]; then
     fails="${fails}FAIL: another drop-in sets ${CAMBOX_INTERCOM_VAR}: ${v[IC_SETTERS]}${nl}"
   fi
-  if [ "$mode" = off ] || [ -n "$rig" ]; then want=off; else want=__NONE__; fi
+  if [ "$mode" = in-program ] && [ -z "$rig" ]; then want=__NONE__; else want=off; fi
   for key in LOADED RUNNING; do
     have="${v[IC_$key]}"
     if [ "$have" != "$want" ]; then
       fails="${fails}FAIL: the ${key,,} camera-box has ${CAMBOX_INTERCOM_VAR}=${have}, the mode ${mode} needs ${want}${nl}"
     fi
   done
-  case "${v[IC_SVC]}" in
-    not-found/inactive/none/0 | loaded/inactive/disabled/0) ;;
-    *) fails="${fails}FAIL: ${CAMBOX_INTERCOM_UNIT} reads ${v[IC_SVC]} (load/active/enabled/pid); in the mode ${mode} it must be absent, or disabled and inactive${nl}" ;;
-  esac
+  if [ "$mode" != service ]; then
+    case "${v[IC_SVC]}" in
+      not-found/inactive/none/0 | loaded/inactive/disabled/0) ;;
+      *) fails="${fails}FAIL: ${CAMBOX_INTERCOM_UNIT} reads ${v[IC_SVC]} (load/active/enabled/pid); in the mode ${mode} it must be absent, or disabled and inactive${nl}" ;;
+    esac
+  elif [ -n "$rig" ]; then
+    case "${v[IC_SVC]}" in
+      loaded/inactive/enabled/0) ;;
+      *) fails="${fails}FAIL: ${CAMBOX_INTERCOM_UNIT} reads ${v[IC_SVC]} (load/active/enabled/pid); in the rig's direct feed it must be enabled and stopped${nl}" ;;
+    esac
+  else
+    case "${v[IC_SVC]}" in
+      loaded/active/enabled/0) ;;
+      loaded/active/enabled/*) svc="${v[IC_SVC]##*/}" ;;
+    esac
+    [ -n "$svc" ] || fails="${fails}FAIL: ${CAMBOX_INTERCOM_UNIT} reads ${v[IC_SVC]} (load/active/enabled/pid); the mode service needs it enabled and running${nl}"
+  fi
   case "${v[IC_CAM]}" in
     active/running/0) ;;
     active/running/*) pid="${v[IC_CAM]##*/}" ;;
   esac
+  if [ "$mode" = in-program ]; then owner="$pid"; else owner="$svc"; fi
   if [ -z "$pid" ]; then
     fails="${fails}FAIL: camera-box is not running (${v[IC_CAM]})${nl}"
   elif [ "${v[IC_CARD]}" = unread ] || [ "${v[IC_PORT]}" = unread ]; then
@@ -461,18 +542,66 @@ cambox_intercom_verdict() {
     if [ "${v[IC_CARD]}" != free ] || [ "${v[IC_PORT]}" != free ]; then
       fails="${fails}FAIL: the mode off has no owner, but the card is ${v[IC_CARD]} (${v[IC_CARD_PIDS]}) and UDP ${CAMBOX_INTERCOM_PORT} is ${v[IC_PORT]} (${v[IC_PORT_PIDS]})${nl}"
     fi
-  else
+  elif [ -n "$owner" ]; then
+    if [ "$mode" = service ]; then have="${CAMBOX_INTERCOM_UNIT}"; else have="camera-box"; fi
     case "${v[IC_CARD]}/${v[IC_CARD_PIDS]}/${v[IC_CARD_OPEN]}" in
-      "held/${pid}/c p" | "held/${pid}/p c") ;;
-      *) fails="${fails}FAIL: camera-box (${pid}) must be the only owner of the card, both ways; it is ${v[IC_CARD]} (${v[IC_CARD_PIDS]}; open: ${v[IC_CARD_OPEN]})${nl}" ;;
+      "held/${owner}/c p" | "held/${owner}/p c") ;;
+      *) fails="${fails}FAIL: ${have} (${owner}) must be the only owner of the card, both ways; it is ${v[IC_CARD]} (${v[IC_CARD_PIDS]}; open: ${v[IC_CARD_OPEN]})${nl}" ;;
     esac
-    if [ "${v[IC_PORT]}/${v[IC_PORT_PIDS]}" != "held/${pid}" ]; then
-      fails="${fails}FAIL: camera-box (${pid}) must be the only owner of UDP ${CAMBOX_INTERCOM_PORT}; it is ${v[IC_PORT]} (${v[IC_PORT_PIDS]})${nl}"
+    if [ "${v[IC_PORT]}/${v[IC_PORT_PIDS]}" != "held/${owner}" ]; then
+      fails="${fails}FAIL: ${have} (${owner}) must be the only owner of UDP ${CAMBOX_INTERCOM_PORT}; it is ${v[IC_PORT]} (${v[IC_PORT_PIDS]})${nl}"
     fi
   fi
   if [ "${v[IC_CARD]}" = unread ]; then fails="${fails}FAIL: the owner of the card could not be read: ${v[IC_CARD_WHY]-}${nl}"; fi
   if [ "${v[IC_PORT]}" = unread ]; then fails="${fails}FAIL: the owner of UDP ${CAMBOX_INTERCOM_PORT} could not be read: ${v[IC_PORT_WHY]-}${nl}"; fi
+  if [ "$mode" = service ]; then
+    fails="${fails}$(_cambox_intercom_service_facts "$camera" "$rig" v e)"
+  fi
   if [ -n "$fails" ]; then printf '%s' "$fails"; elif [ -n "$rig" ]; then printf 'ok-rig\n'; else printf 'ok\n'; fi
+}
+
+# _cambox_intercom_service_facts CAMERA RIG VARR EARR -> the FAIL lines (each with its newline) of the
+# service's own facts: the installed files are the pinned ones, the program is the pinned version and
+# accepts its config, the LOADED unit has no real-time priority and runs on the housekeeping cpus
+# (PID 1's set, issue 1367: never the capture core), and its status page reads healthy for this camera.
+# The cpus and the status page are not read while the rig's direct feed has the service stopped.
+_cambox_intercom_service_facts() {
+  local camera="$1" rig="$2" p k want got
+  local -n _v="$3" _e="$4"
+  local -A pr=()
+  for k in BIN:bin:"$CAMBOX_INTERCOM_BIN" UNITF:unit:"$CAMBOX_INTERCOM_UNIT_FILE" CONF:conf:"$CAMBOX_INTERCOM_CONFIG"; do
+    IFS=: read -r p want got <<<"$k"
+    if [ "${_v[IC_$p]}" != "${_e[$want]}" ]; then
+      printf 'FAIL: %s is %s, the pinned one is %s\n' "$got" "${_v[IC_$p]}" "${_e[$want]}"
+    fi
+  done
+  want="$(cambox_intercom_text_sha "$(cambox_intercom_condition_content)")"
+  if [ "${_v[IC_COND]}" != "$want" ]; then
+    printf 'FAIL: %s is %s, not the rig condition (%s): the service could start during TEST\n' "$CAMBOX_INTERCOM_CONDITION" "${_v[IC_COND]}" "$want"
+  fi
+  if [ "${_v[IC_VERSION]}" != "${_e[version]}" ]; then
+    printf "FAIL: the installed program says '%s', the pinned one '%s'\n" "${_v[IC_VERSION]}" "${_e[version]}"
+  fi
+  if [ "${_v[IC_CHECK]}" != 0 ]; then
+    printf 'FAIL: %s %s --config %s refuses the config (rc %s)\n' "$CAMBOX_INTERCOM_BIN" "$CAMBOX_INTERCOM_CHECK_FLAG" "$CAMBOX_INTERCOM_CONFIG" "${_v[IC_CHECK]}"
+  fi
+  for k in ${_v[IC_PROPS]}; do pr["${k%%=*}"]="${k#*=}"; done
+  for k in Nice="$CAMBOX_INTERCOM_NICE" CPUSchedulingPolicy=0 LimitRTPRIO=0 DynamicUser=yes; do
+    if [ "${pr[${k%%=*}]-<none>}" != "${k#*=}" ]; then
+      printf "FAIL: the loaded %s has %s=%s, it must be %s (no real-time priority, no root)\n" "$CAMBOX_INTERCOM_UNIT" "${k%%=*}" "${pr[${k%%=*}]-<none>}" "${k#*=}"
+    fi
+  done
+  [ -z "$rig" ] || return 0
+  if [ -z "${_v[IC_SVC_CPUS]-}" ] || [ "${_v[IC_SVC_CPUS]}" != "${_v[IC_PID1_CPUS]-}" ]; then
+    printf "FAIL: %s runs on cpus '%s', the housekeeping cpus (PID 1) are '%s'\n" "$CAMBOX_INTERCOM_UNIT" "${_v[IC_SVC_CPUS]-}" "${_v[IC_PID1_CPUS]-}"
+  fi
+  want="${_e[version]#* }"
+  want="${want%% *}"
+  case "${_v[IC_STATUS]}" in
+    "schema=1 healthy=true stream=${camera} version=${want} "* | "schema=1 healthy=true stream=${camera} version=v${want} "*) ;;
+    *) printf 'FAIL: the status page (127.0.0.1:%s/api/status) reads %s; it must be schema 1, healthy, stream %s, version %s\n' \
+      "$CAMBOX_INTERCOM_STATUS_PORT" "${_v[IC_STATUS]}" "$camera" "$want" ;;
+  esac
 }
 
 # _cambox_intercom_oneline TEXT -> the FAIL lines of a verdict joined by `; `, the prefixes cut.
@@ -485,12 +614,31 @@ _cambox_intercom_oneline() {
   printf '%s\n' "$out"
 }
 
-# cambox_intercom_verify_reads MODE CAMERA -> verify-device (bc). The caller defines
+# _cambox_intercom_expect_missing EXPECT -> the first pinned-package fact (bin unit conf version) that
+# EXPECT lacks, or nothing when all four are there.
+_cambox_intercom_expect_missing() {
+  local line key
+  local -A e=()
+  while IFS= read -r line; do
+    case "$line" in bin=* | unit=* | conf=* | version=*) e["${line%%=*}"]="${line#*=}" ;; esac
+  done <<<"${1-}"
+  for key in bin unit conf version; do
+    if [ -z "${e[$key]:-}" ]; then printf '%s\n' "$key"; return 0; fi
+  done
+}
+
+# cambox_intercom_verify_reads MODE CAMERA [EXPECT] -> verify-device (bc). EXPECT = the service's
+# pinned facts (cambox_intercom_expect), only for `service`. The caller defines
 # cambox_intercom_read_box (prints one gather; its rc is the transport's). Prints `ok K` / `ok-rig K`
 # (read K fitted), or FAIL lines: for a mode read once, its verdict; after the retries, a first line
 # saying the mode did not hold, then `FAIL: read K of N: ...` with what each read saw. Always rc 0.
 cambox_intercom_verify_reads() {
-  local mode="${1-}" camera="${2-}" n="$CAMBOX_INTERCOM_VERIFY_READS" k=0 rc block v seen="" transport=0 last=""
+  local mode="${1-}" camera="${2-}" expect="${3-}" n="$CAMBOX_INTERCOM_VERIFY_READS" k=0 rc block v seen="" transport=0 last=""
+  # a refused mode, or a `service` with no pinned package to grade it against, cannot change between reads
+  if ! cambox_intercom_mode_ok "$mode" || { [ "$mode" = service ] && [ -n "$(_cambox_intercom_expect_missing "$expect")" ]; }; then
+    cambox_intercom_verdict "" "$mode" "$camera" "$expect"
+    return 0
+  fi
   while [ "$k" -lt "$n" ]; do
     k=$((k + 1))
     rc=0
@@ -499,18 +647,17 @@ cambox_intercom_verify_reads() {
       v="FAIL: could not read the intercom state (ssh rc=$rc)"
       transport=$((transport + 1)) last="$rc"
     else
-      v="$(cambox_intercom_verdict "$block" "$mode" "$camera")"
+      v="$(cambox_intercom_verdict "$block" "$mode" "$camera" "$expect")"
     fi
     case "$v" in ok | ok-rig) printf '%s %s\n' "$v" "$k"; return 0 ;; esac
     seen="${seen}FAIL: read $k of $n: $(_cambox_intercom_oneline "$v")"$'\n'
-    if ! cambox_intercom_mode_ok "$mode" || [ "$mode" = service ]; then
-      printf '%s\n' "$v"
-      return 0
-    fi
     if [ "$k" -lt "$n" ]; then sleep "$CAMBOX_INTERCOM_VERIFY_GAP"; fi
   done
   if [ "$transport" = "$n" ]; then
     printf 'FAIL: could not read the intercom state (ssh rc=%s) on %s reads %s s apart\n' "$last" "$n" "$CAMBOX_INTERCOM_VERIFY_GAP"
+  elif [ "$mode" = service ]; then
+    printf 'FAIL: the intercom service did not hold on any of %s reads %s s apart: it must alone hold the headset card both ways and UDP %s, run the pinned program and read healthy\n' \
+      "$n" "$CAMBOX_INTERCOM_VERIFY_GAP" "$CAMBOX_INTERCOM_PORT"
   elif [ "$mode" = in-program ]; then
     printf 'FAIL: the in-program intercom is not steadily running: camera-box did not alone hold the headset card both ways and UDP %s on any of %s reads %s s apart (it may be waiting for the card or for DNS)\n' \
       "$CAMBOX_INTERCOM_PORT" "$n" "$CAMBOX_INTERCOM_VERIFY_GAP"

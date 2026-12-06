@@ -19,7 +19,7 @@ CLI = REPO / "scripts" / "cambox-intercom.sh"
 RULE = REPO / ".claude" / "rules" / "cambox-intercom-service.md"
 RIG_DROPIN = "/etc/systemd/system/camera-box.service.d/zz-rig-direct-intercom-off.conf"
 CAMERAS = [f"cam{n}" for n in range(1, 8)]
-STAGE2 = "not available until the intercom release is pinned (issue 1566 stage 2)"
+NO_PACKAGE = "the pinned intercom-cambox package could not be read, so the service cannot be graded"
 
 
 def _bash(body, *args, env=None):
@@ -78,11 +78,9 @@ def test_the_table_is_assigned_once_and_unconditionally():
     assert '\nCAMERA_INTERCOM_MODES="\ncam1 in-program\n' in s
 
 
-def test_only_service_waits_for_stage_2():
-    for mode in ("in-program", "off"):
+def test_every_declared_mode_is_available_since_stage_2():
+    for mode in ("in-program", "off", "service"):
         assert _bash('cambox_intercom_mode_available "$1"', mode).returncode == 0
-    r = _bash("cambox_intercom_mode_available service")
-    assert r.returncode == 1 and STAGE2 in r.stderr
     for bad in ("", "on"):
         assert _bash('cambox_intercom_mode_available "$1"', bad).returncode == 1
 
@@ -263,10 +261,10 @@ def test_verify_passes_an_off_box_and_a_disabled_installed_service(tmp_path):
     assert _verdict(block, "off") == "ok"
 
 
-def test_verify_fails_service_explicitly_whatever_the_box_says(tmp_path):
+def test_verify_fails_service_without_its_pinned_package_whatever_the_box_says(tmp_path):
     good = _gather(Box(tmp_path, "service"))
     for block in (good, ""):
-        assert _verdict(block, "service") == f"FAIL: cambox-intercom: the service mode is {STAGE2}"
+        assert _verdict(block, "service") == f"FAIL: {NO_PACKAGE} (bin)"
     out = _verdict(good, "in-program")
     for text in ("does not match the mode", "the loaded camera-box", "the running camera-box",
                  "absent, or disabled and inactive", "only owner of the card", "only owner of UDP 6980"):
@@ -412,7 +410,8 @@ def test_verify_device_documents_places_and_runs_bc(tmp_path):
     assert _run_bc(tmp_path, "", rc=255).stdout.startswith("FAIL could not read the intercom state (ssh rc=255")
     assert "could not be read" in _run_bc(tmp_path, "IC_DROPIN=__ABSENT__\n").stdout
     r = _run_bc(tmp_path, good, pre="cambox_intercom_mode() { echo service; }")
-    assert r.stdout.startswith("FAIL intercom mode service:") and STAGE2 in r.stdout
+    assert r.stdout.startswith("FAIL intercom mode service:") and NO_PACKAGE in r.stdout
+    assert (tmp_path / "reads").read_text().strip() == "0", "nothing to grade against: the box is not read"
     r = _run_bc(tmp_path, good, pre="cambox_intercom_mode() { echo refused >&2; return 1; }")
     assert r.returncode == 0 and r.stdout.startswith("FAIL intercom mode <none>: no valid intercom mode")
 
@@ -449,7 +448,7 @@ def test_setup_device_decides_before_its_first_write_and_applies_in_step_7():
     assert "systemctl restart camera-box" not in step7 and "systemctl start" not in step7
 
 
-def _run_setup_gate(tmp_path, modes, knobs=(), start="in-program"):
+def _run_setup_gate(tmp_path, modes, knobs=(), start="in-program", here=REPO / "scripts"):
     s = SETUP.read_text()
     a = s.index('CAMBOX_INTERCOM_MODE="$(')
     block = s[a:s.index("\n\n", a)]
@@ -457,7 +456,7 @@ def _run_setup_gate(tmp_path, modes, knobs=(), start="in-program"):
     env = {**box.env(knobs), "CAMBOX_INTERCOM_FS": str(box.fs), "TABLE": modes}
     body = (f'set -euo pipefail\n. "{REPO}/scripts/lib/cambox-intercom-switch.sh"\n'
             '_cambox_intercom_known() { if [ "${1-}" = table ]; then printf "%s\\n" "$TABLE"; else echo "cam1 cam7"; fi; }\n'
-            'fail() { echo "FAIL: $1" >&2; exit 1; }\nCAMERA_NAME=cam7\n')
+            f'fail() {{ echo "FAIL: $1" >&2; exit 1; }}\nCAMERA_NAME=cam7\nHERE="{here}"\n')
     r = subprocess.run(["/bin/bash", "-c", body + block + "\necho GATE-PASSED\n"],
                        env=env, capture_output=True, text=True, timeout=60)
     assert box.calls() == [] and box.calls("mount") == []
@@ -465,12 +464,25 @@ def _run_setup_gate(tmp_path, modes, knobs=(), start="in-program"):
 
 
 @pytest.mark.parametrize("modes, why", [
-    ("cam1 off\ncam7 service", STAGE2), ("cam1 off", "has no entry for cam7"), ("cam1 off\ncam7 yes", "gives cam7 'yes'"),
+    ("cam1 off", "has no entry for cam7"), ("cam1 off\ncam7 yes", "gives cam7 'yes'"),
     ("cam1 off\ncam7 off\ncam7 off", "duplicate entry for cam7"),
 ])
 def test_setup_refuses_a_bad_mode_before_any_write(tmp_path, modes, why):
     r = _run_setup_gate(tmp_path, modes)
     assert r.returncode == 1 and "GATE-PASSED" not in r.stdout and why in r.stderr and "FAIL:" in r.stderr, r.stderr
+
+
+def test_setup_takes_a_service_camera_only_with_its_pinned_release(tmp_path):
+    """Stage 2: the precheck finds the pinned build in the tree (no network), before any write."""
+    (tmp_path / "ok").mkdir()
+    r = _run_setup_gate(tmp_path / "ok", "cam1 off\ncam7 service")
+    assert r.returncode == 0 and r.stdout == "GATE-PASSED\n", r.stderr
+    tree = tmp_path / "tree" / "scripts"
+    tree.mkdir(parents=True)
+    (tmp_path / "bare").mkdir()
+    r = _run_setup_gate(tmp_path / "bare", "cam1 off\ncam7 service", here=tree)
+    assert r.returncode == 1 and "GATE-PASSED" not in r.stdout and "cambox-intercom-release.pin" in r.stderr, r.stderr
+    assert "cannot be applied by setup" in r.stderr
 
 
 def test_setup_accepts_in_program_and_off_but_never_with_a_running_service(tmp_path):
@@ -525,11 +537,21 @@ def test_the_cli_only_prints(tmp_path):
 
 
 def test_no_camera_gets_hubs_addresses_or_priorities_from_here():
+    """Stage 2 writes ONE hub name into the service config: the same `strih.lan` camera-box's own
+    in-program intercom targets (setup-device's config.toml). No address, no hub list, no priority
+    or CPU set is typed here; the status page binds the loopback only."""
     for f in [CLI, *(REPO / "scripts" / "lib").glob("cambox-intercom*.sh")]:
         text = f.read_text()
-        assert not re.search(r"\b\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}\b", text), f.name
-        for word in ("hubs =", "strih", "Nice=", "CPUAffinity", "latency ="):
+        addrs = set(re.findall(r"\b\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}\b", text))
+        assert addrs <= {"127.0.0.1"}, (f.name, addrs)
+        code = [ln for ln in text.splitlines() if not ln.lstrip().startswith("#")]
+        strih = [ln for ln in code if "strih" in ln]
+        assert strih == (['CAMBOX_INTERCOM_HUB="strih.lan"'] if f == LIB else []), (f.name, strih)
+        assert not re.search(r"Nice=\s*-?\d", text), f.name
+        for word in ("hubs =", "CPUAffinity", "latency ="):
             assert word not in text, (f.name, word)
+    target = re.search(r'(?m)^\[intercom\]\n(?:.*\n)*?target = "([^"]+)"$', SETUP.read_text()).group(1)
+    assert target == "strih.lan" and _bash('printf %s "$CAMBOX_INTERCOM_HUB"').stdout == target
 
 
 def test_the_rule_is_path_scoped_and_has_a_router_entry():

@@ -37,6 +37,10 @@ if ! declare -F _cambox_intercom_emit >/dev/null; then
   # shellcheck source=scripts/lib/cambox-intercom.sh
   . "${BASH_SOURCE[0]%/*}/cambox-intercom.sh"
 fi
+if ! declare -F cambox_intercom_stage >/dev/null; then
+  # shellcheck source=scripts/lib/cambox-intercom-release.sh
+  . "${BASH_SOURCE[0]%/*}/cambox-intercom-release.sh"
+fi
 if ! declare -F ro_window_close_cmds >/dev/null; then
   # shellcheck source=scripts/lib/ro-window.sh
   . "${BASH_SOURCE[0]%/*}/ro-window.sh"
@@ -543,17 +547,18 @@ _cic_staged_ok() {
   out="$(grep -E '^[[:space:]]*ExecStart=' "$_cic_stage/intercom-cambox.service")" || out=""
   case "$out" in
     *$'\n'*) _cic_why="the staged unit has more than one ExecStart"; return 1 ;;
-    "ExecStart=$CAMBOX_INTERCOM_BIN" | "ExecStart=$CAMBOX_INTERCOM_BIN "*) ;;
-    *) _cic_why="the staged unit does not run $CAMBOX_INTERCOM_BIN"; return 1 ;;
+    "ExecStart=$CAMBOX_INTERCOM_BIN --config $CAMBOX_INTERCOM_CONFIG") ;;
+    *) _cic_why="the staged unit does not run exactly $CAMBOX_INTERCOM_BIN --config $CAMBOX_INTERCOM_CONFIG"; return 1 ;;
   esac
-  # every way a unit can give its program a real-time priority (packaged drop-ins are a stage-2 check)
-  if grep -qiE '^[[:space:]]*(CPUSchedulingPolicy=[[:space:]]*(fifo|rr)|CPUSchedulingPriority=|LimitRTPRIO=|AmbientCapabilities=[[:space:]]*(~|.*cap_sys_nice))' \
+  # every way a unit can give its program a real-time priority; `LimitRTPRIO=0` (the release's own
+  # line) forbids one, any other LimitRTPRIO allows one. The LOADED unit is graded by verify-device (bc).
+  if grep -qiE '^[[:space:]]*(CPUSchedulingPolicy=[[:space:]]*(fifo|rr)|CPUSchedulingPriority=|LimitRTPRIO=[[:space:]]*([^0[:space:]]|0[^[:space:]])|AmbientCapabilities=[[:space:]]*(~|.*cap_sys_nice))' \
     "$_cic_stage/intercom-cambox.service"; then
     _cic_why="the staged unit asks for a real-time priority"
     return 1
   fi
   [ -x "$_cic_stage/intercom-cambox" ] || { _cic_why="the staged program is not executable"; return 1; }
-  out="$(timeout 10 "$_cic_stage/intercom-cambox" "$CAMBOX_INTERCOM_CHECK_FLAG" "$_cic_stage/config.toml" 2>&1)" \
+  out="$(timeout 10 "$_cic_stage/intercom-cambox" "$CAMBOX_INTERCOM_CHECK_FLAG" --config "$_cic_stage/config.toml" 2>&1)" \
     || { _cic_why="$CAMBOX_INTERCOM_CHECK_FLAG refused the config: $out"; return 1; }
   out="$(timeout 10 ss -tlnp "sport = :$_cic_status_port" 2>/dev/null)" || { _cic_why="ss failed for the status port"; return 1; }
   _cic_port_rows "$out" "$_cic_status_port" || { _cic_why="the status port $_cic_status_port is unreadable: $_cic_rows_why"; return 1; }
@@ -588,6 +593,7 @@ _cic_preflight() {
 
   if [ "$_cic_phase" != live ]; then
     [ "$down" = 1 ] || _cic_refuse "$CAMBOX_INTERCOM_UNIT runs here; a running camera is switched with scripts/cambox-intercom.sh, not by setup"
+    if [ "$_cic_mode" = service ]; then _cic_staged_ok 0 || _cic_refuse "$_cic_why"; fi
     return 0
   fi
 
@@ -748,13 +754,24 @@ _cambox_intercom_build() {
   printf '}\n_cic_main </dev/null\n'
 }
 
-# cambox_intercom_program PHASE CAMERA -> the program for CAMERA's declared mode. Refuses (rc 1, nothing
-# printed) a camera without a valid declaration, and `service` until stage 2 adds its files.
+# cambox_intercom_program PHASE CAMERA [FACTS STAGE] -> the program for CAMERA's declared mode. Refuses
+# (rc 1, nothing printed) a camera without a valid declaration. `service` needs FACTS (what
+# cambox_intercom_stage printed: the bin/unit/conf sha256) and STAGE, the absolute directory those three
+# files are in ON THE BOX; any other mode refuses them.
 cambox_intercom_program() {
-  local mode
+  local mode="" line
+  local -A f=()
   mode="$(cambox_intercom_mode "${2-}")" || return 1
   cambox_intercom_mode_available "$mode" || return 1
-  _cambox_intercom_build "${1-}" "$2" "$mode"
+  if [ "$mode" != service ]; then
+    if [ "$#" -gt 2 ]; then echo "cambox-intercom: the mode $mode of $2 takes no service files (issue 1566)" >&2; return 1; fi
+    _cambox_intercom_build "${1-}" "$2" "$mode"
+    return
+  fi
+  while IFS= read -r line; do
+    case "$line" in bin=* | unit=* | conf=*) f["${line%%=*}"]="${line#*=}" ;; esac
+  done <<<"${3-}"
+  _cambox_intercom_build "${1-}" "$2" service "${4-}" "${f[bin]-}" "${f[unit]-}" "${f[conf]-}" "$CAMBOX_INTERCOM_STATUS_PORT"
 }
 
 # cambox_intercom_rig_cmds pause|resume -> one remote statement for rig-mode TEST / EVENT on a `service`
@@ -773,19 +790,39 @@ cambox_intercom_rig_cmds() {
   printf ') </dev/null || exit 1;\n'
 }
 
-# cambox_intercom_provision CAMERA -> setup-device.sh STEP 7, on the camera itself in setup's own rw
-# window: the same program in its `provision` phase (files and enable/disable only; nothing is started,
-# stopped or restarted, and the next boot takes it).
+# cambox_intercom_provision CAMERA [ROOT] -> setup-device.sh STEP 7, on the camera itself in setup's own
+# rw window: the same program in its `provision` phase (files and enable/disable only; nothing is
+# started, stopped or restarted, and the next boot takes it). ROOT = the camera-box tree; a `service`
+# camera fetches and stages its pinned package in ONE temporary directory (the download cache
+# included, so nothing is left in the tree), removed again.
 cambox_intercom_provision() {
-  local program
-  program="$(cambox_intercom_program provision "${1-}")" || return 1
+  local camera="${1-}" root="${2-}" mode program tmp="" facts rc=0
+  mode="$(cambox_intercom_mode "$camera")" || return 1
+  if [ "$mode" = service ]; then
+    [ -n "$root" ] || { echo "cambox-intercom: a service camera needs the camera-box tree to stage its package (issue 1566)" >&2; return 1; }
+    tmp="$(mktemp -d "${TMPDIR:-/tmp}/intercom-cambox-stage.XXXXXX")" || { echo "cambox-intercom: no stage directory (issue 1566)" >&2; return 1; }
+    if mkdir "$tmp/files" "$tmp/cache" \
+      && facts="$(CAMBOX_INTERCOM_CACHE="$tmp/cache" cambox_intercom_stage "$root" "$camera" "$tmp/files")" \
+      && program="$(cambox_intercom_program provision "$camera" "$facts" "$tmp/files")"; then
+      bash -c "$program" </dev/null || rc=$?
+    else
+      rc=1
+    fi
+    rm -rf -- "$tmp"
+    return "$rc"
+  fi
+  program="$(cambox_intercom_program provision "$camera")" || return 1
   bash -c "$program" </dev/null
 }
 
-# cambox_intercom_setup_precheck MODE -> setup-device.sh, before its first write: MODE can be applied
-# here, and no intercom service runs on this box. rc 1 + the reason otherwise.
+# cambox_intercom_setup_precheck MODE [ROOT CAMERA] -> setup-device.sh, before its first write: MODE can be applied
+# here (`service`: CAMERA has a pinned build in ROOT), and no intercom service runs on this box. rc 1 +
+# the reason otherwise.
 cambox_intercom_setup_precheck() {
   cambox_intercom_mode_available "${1-}" || return 1
+  if [ "${1-}" = service ]; then
+    cambox_intercom_build_for "${2:?tree required}" "${3:?camera required}" >/dev/null || return 1
+  fi
   _cic_unit_read "$CAMBOX_INTERCOM_UNIT" \
     || { echo "cambox-intercom: the state of ${CAMBOX_INTERCOM_UNIT} is unreadable (issue 1566)" >&2; return 1; }
   _cic_is_down \

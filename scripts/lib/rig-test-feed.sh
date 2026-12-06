@@ -73,7 +73,7 @@ _rig_test_feed_switch_lib() {
 
 # rig_test_feed_intercom_refusal -> rc 1 and the reason on stdout when cam2's declared intercom mode
 # cannot run from this checkout: no valid mode in the table, or a mode this checkout cannot apply
-# (`service` until stage 2). rc 0 and nothing printed when the mode can run. Pure: reads only the
+# (none since stage 2; the check stays for a future mode). rc 0 and nothing printed when it can run. Pure: reads only the
 # repo's table, touches no box. The ONE decision behind the dev1 precheck and the remote gate.
 rig_test_feed_intercom_refusal() {
   local mode why

@@ -586,7 +586,7 @@ CAMBOX_JXS_TARGET="$(cambox_jxs_target "$CAMERA_NAME")" \
 # issue 1566: the declared intercom mode, and whether setup can apply it, also before anything is written.
 CAMBOX_INTERCOM_MODE="$(cambox_intercom_mode "$CAMERA_NAME")" \
     || fail "no valid intercom mode is declared for ${CAMERA_NAME} (CAMERA_INTERCOM_MODES in scripts/camera-set.sh, issue 1566)"
-cambox_intercom_setup_precheck "$CAMBOX_INTERCOM_MODE" \
+cambox_intercom_setup_precheck "$CAMBOX_INTERCOM_MODE" "$HERE/.." "$CAMERA_NAME" \
     || fail "the intercom mode '${CAMBOX_INTERCOM_MODE}' of ${CAMERA_NAME} cannot be applied by setup (issue 1566)"
 
 case "$RIG_MODE_ARG" in
@@ -1082,7 +1082,7 @@ cambox_jxs_dropin_install "" "$CAMBOX_JXS_TARGET" \
 # issue 1566: the declared intercom mode -- the switch program's `provision` phase: files and
 # enable/disable only, the next boot takes it. verify-device.sh (bc) grades it; a running camera is
 # switched with scripts/cambox-intercom.sh.
-cambox_intercom_provision "$CAMERA_NAME" \
+cambox_intercom_provision "$CAMERA_NAME" "$HERE/.." \
     || fail "could not apply the intercom mode '${CAMBOX_INTERCOM_MODE}' (issue 1566)"
 # #772 -- ExecStartPre device-free bake-in: a small helper + drop-in so EVERY camera-box start
 # (the on-box dead-man, cleanup(), the next-run preflight, or a manual operator restart) first

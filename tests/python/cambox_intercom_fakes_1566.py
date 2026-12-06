@@ -22,9 +22,11 @@ REPO = pathlib.Path(__file__).resolve().parents[2]
 LIB = REPO / "scripts" / "lib" / "cambox-intercom.sh"
 SWITCH = REPO / "scripts" / "lib" / "cambox-intercom-switch.sh"
 
-UNIT_TEXT = "[Service]\nExecStart=/usr/local/bin/intercom-cambox /etc/intercom-cambox/config.toml\nNice=10\n"
-BIN_TEXT = ('#!/bin/sh\n[ "$1" = --check-config ] || exit 2\n'
-            'if grep -q bad "$2"; then echo "config says bad"; exit 1; fi\nexit 0\n')
+# The released v1.9.43 argv: `--config <file>` to run, `--check-config --config <file>` to check.
+UNIT_TEXT = ("[Service]\nExecStart=/usr/local/bin/intercom-cambox --config /etc/intercom-cambox/config.toml\n"
+             "Nice=10\nLimitRTPRIO=0\n")
+BIN_TEXT = ('#!/bin/sh\n[ "$1" = --check-config ] && [ "$2" = --config ] || exit 2\n'
+            'if grep -q bad "$3"; then echo "config says bad"; exit 1; fi\nexit 0\n')
 
 _SIM = r'''
 import json, os, sys
