@@ -89,7 +89,7 @@ def test_the_four_fact_files_declare_the_live_snv_path_and_the_pp_path_of_issue_
     assert _fact("strih-pp", "STRIH_JXS_CAMERA_PIN_MS") == "36"
     # issue 1569 audit (owner 1.12.2026): strih-snv caps its cameras at 4 bpp; strih-pp has no cap
     assert (_fact("strih-snv", "STRIH_JXS_CAMERA_MAX_BPP"), _fact("strih-pp", "STRIH_JXS_CAMERA_MAX_BPP")) == ("4", "0")
-    assert (_fact("stream-pp", "STRIH_JXS_PROGRAM_PORT"), _fact("stream-pp", "STRIH_JXS_PROGRAM_PIN_MS")) == ("7100", "3")
+    assert (_fact("stream-pp", "STRIH_JXS_PROGRAM_PORT"), _fact("stream-pp", "STRIH_JXS_PROGRAM_PIN_MS")) == ("7100", "100")
     # the program facts stay none on a strih, the camera facts none on a stream
     for box, keys in (("strih-snv", JXS_KEYS[3:]), ("strih-pp", JXS_KEYS[3:]),
                       ("stream-snv", JXS_KEYS[:3]), ("stream-pp", JXS_KEYS[:3])):
