@@ -32,7 +32,7 @@ constants named here. Never present a computed number as measured.
 | DANTE MEDIA (dlink) | The media time of a dstack device: PTP ns = `CLOCK_MONOTONIC` + k, k read from the system clocks (`crates/dstack/src/clock.rs`). So it is the FLEET clock, on the one grandmaster the fleet follows. Since ROZHODNUTÉ 6628785864 (owner 4.11.2026, dstack v0.6.23 `ClockSource::Linked`) each device follows Dante PTP IN PROCESS: dsync's follower on UDP 319/320 (the hub: its unit's CAP_NET_BIND_SERVICE; the strih OBS: the sysctl `ip_unprivileged_port_start = 319`), and falls back to the dsync service's clock when the follower is not locked or did not start. The dsync service stays the only writer of the system clock and the clock of the rest of the box. Graded: the `media clock` rows (`source=Internal`, `.claude/rules/strih-dante-input.md`). |
 | CARD | The cutters' USB card crystal: the MiniFuse 4 (strih-snv), the Yamaha MG-XU (strih-pp). |
 | HDMI | The HDMI audio clock of the strih-pp vestibule output (the GPU's HDA codec). |
-| BROWSER | A phone's WebRTC / Opus clock (Janus mixes on the box's own timer). |
+| BROWSER | A phone's WebRTC / Opus clock. Since intercom v1.9.43 (issue 1487) the phones join the hub's OWN WebRTC leg at both venues (`webrtc_leg` / `webrtc_room`, media on UDP 6992, Cloudflare TURN credentials from the hub's `/api/ice`); there is no Janus on any box. |
 
 ## The hub's crossings (`hub/` in the intercom repo, the mix runs on FLEET at 256 frames / 5.33 ms)
 
@@ -43,8 +43,8 @@ constants named here. Never present a computed number as measured.
 | Card PLAYBACK (the cutters' cans, aplay) | `asrc` egress resampler in `pipe_fill::PipeFillControl` + `EgressQueue`: each write renders the hub blocks to the card-clock frame count; the ratio = the inverse 64 s least-squares slope of aplay's consumed frames (written minus the measured fill), +-1000 ppm. | DONE (lane 2). Replaced the issue-1401 single-frame `pipe_drift_servo`. |
 | HDMI PLAYBACK (strih-pp vestibule, aplay) | The same egress resampler. | DONE (lane 2). |
 | `pw-cat` PLAYBACK (a hub `program_out` to OBS) | The same egress resampler (pw-cat reads 1024-frame graph quanta). The PipeWire graph is driven by the card or a dummy driver. | DONE (lane 2). No deployed box uses it since 24.10.2026: strih-pp's program goes obs-vban (issue 1439). |
-| Phones (Janus) egress | `janus_pacing::PacedRing` = a `NetworkFill` resampler leg (pushes timed before the lock, one 960-frame frame rendered per 20 ms tick). | DONE (lane 2). Replaced the 1 ms splices. |
-| Phones (Janus) ingress | `JitterBuffer::janus_capture`: the same resampler leg as a VBAN leg, the room mix stamped before the jitter lock. | DONE (lane 2). Replaced the trim-only `local_capture` ring. |
+| Phones (in-hub WebRTC) egress | `phone_pacing::PacedRing` (`RING_TARGET_FRAMES`, a `NetworkFill` resampler leg: pushes timed before the lock, one 960-frame frame rendered per 20 ms tick) -> Opus per phone. | DONE (lane 2; the Janus leg's ring, kept by v1.9.43). |
+| Phones (in-hub WebRTC) ingress | One `PacedRing` per phone's mic (`webrtc_room::PHONE_MIC_TARGET_FRAMES`, cap 120 ms, a mic silent 500 ms re-primes), mixed as the `phones` participant. | DONE (intercom v1.9.42/v1.9.43, replaced the Janus room mix). |
 | VBAN egress to the camboxes | No crossing at the hub: one packet per hub block. The cambox's own receive buffer (`src/intercom.rs`) crosses into its headset ADC clock. | Not mapped by this ticket (cambox side). |
 
 **The resampler leg's fixed latencies** (the hub's ingress, computed):
@@ -54,7 +54,7 @@ constants named here. Never present a computed number as measured.
 | cambox (cam1-7) | 768 frames = **16.0 ms** | 9 blocks | TOML `target_ms = 16.0` |
 | program feed (fohabl, lv1, mbc) | 1792 frames = **37.3 ms** | 13 blocks | TOML `target_ms = 37.33` |
 | card capture (cutters) | 2048 frames = **42.7 ms** | 32 blocks | TOML `target_ms = 42.67` |
-| phones (Janus room mix) | 2048 frames = **42.7 ms** | 32 blocks | default (TOML `target_ms` accepted) |
+| phones (each phone's mic ring) | 2048 frames = **42.7 ms** | 120 ms | `webrtc_room::PHONE_MIC_TARGET_FRAMES` / `PHONE_MIC_CAP_FRAMES` |
 
 **The resampler egress's fixed latencies** (computed; the setpoint is the pipe's 1 s
 time-weighted fill, plus the queue's 16-frame look-ahead, 0.33 ms):
@@ -63,7 +63,7 @@ time-weighted fill, plus the queue's 16-frame look-ahead, 0.33 ms):
 |---|---|---|---|---|
 | aplay card / HDMI pipe | 640 frames = **13.3 ms** | ALSA buffer kept full 1024 (21.3 ms) + the period aplay holds 256 (5.3 ms) | +-480 | `pipe_setpoint_for(256, 256)`, `alsa_card::ALSA_CARD_PERIODS`, `hdmi_audio::ALSA_HDMI_*` |
 | pw-cat pipe (a hub `program_out`; none deployed) | 1792 frames = **37.3 ms** | one graph quantum 1024 (21.3 ms) | +-448 | `pipe_setpoint(256)` |
-| Janus ring (phones egress) | 1920 frames = **40 ms** | the Janus audiobridge's own buffer | +-480 | `janus_pacing::RING_TARGET_FRAMES` |
+| phones egress ring | 1920 frames = **40 ms** | the browser's WebRTC jitter buffer | +-480 | `phone_pacing::RING_TARGET_FRAMES` |
 
 - A spawn keeps the depth its first read's phase and the walk before its first fit gave it
   (benches: within 133 frames of the setpoint for pw-cat, 183 for aplay) for its whole run, inside
@@ -77,7 +77,7 @@ time-weighted fill, plus the queue's 16-frame look-ahead, 0.33 ms):
   at 0 / +-50 / +-200 ppm.
 - CPU, measured on dev1 (24.10.2026, `-C opt-level=3`, load ~7): the 6-channel card playback 107 us
   per 5.33 ms block (2.0 % of one core, on its `alsa-play` thread), a 2-channel aplay / pw-cat pipe
-  37 us (0.7 %), the Janus ring 12 us per 20 ms pop.
+  37 us (0.7 %), the phones ring (then the Janus ring) 12 us per 20 ms pop.
 
 - The target is the pre-pop depth ahead of the read point: the time from a frame's arrival to its
   turn in the mix.
@@ -105,7 +105,7 @@ between the hub, the cutters' card and OBS can add a buffer or a crossing (`.cla
 | Program in the cutters' cans | `fohabl-strih` (96 kHz, decimated) and `lv1-strih` VBAN -> hub program legs (resampler) -> mix -> card playback pipe (egress resampler) -> MiniFuse | 37.3 ms + the aplay pipe 640 frames (13.3 ms) + the look-ahead 0.3 ms + the ALSA buffer kept full 1024 (21.3 ms) + the period aplay holds 256 (5.3 ms) = **~77.5 ms** |
 | Cameramen -> cutters' cans | cambox ADC VBAN -> hub cambox leg (resampler) -> mix -> card playback | 16 ms + ~40 ms = **~56 ms** (+ the cambox's own capture buffering, not mapped) |
 | Cutters' mics -> cameramen | MiniFuse capture (arecord, period 256) -> hub card leg (resampler) -> mix -> VBAN `camN` -> the cambox's receive buffer | 5.3 ms + 42.7 ms + the cambox side (not mapped) |
-| Phones <-> everyone | Janus (BROWSER) -> hub Janus leg (resampler, 2048 frames, 42.7 ms) -> mix; mix -> Janus ring (resampler, 1920 frames, 40 ms) -> Janus -> WebRTC jitter buffer | the hub's part: **42.7 ms** in, **40 ms** out (+ Janus's and the browser's buffers, not mapped) |
+| Phones <-> everyone | phone mic (BROWSER) -> the hub's own WebRTC leg (UDP 6992, TURN when needed) -> the phone's mic ring (2048 frames, 42.7 ms) -> mix; mix -> phones ring (1920 frames, 40 ms) -> Opus -> WebRTC jitter buffer | the hub's part: **42.7 ms** in, **40 ms** out (+ the browser's buffer and the network, not mapped) |
 | YouTube / recordings | Not on strih-snv: the stream box below. The strih OBS records its own program (the path above). | as above |
 
 ## strih-pp (the PP cutting box, `STRIH_ROLE=strih`)
@@ -272,8 +272,21 @@ negative = the card runs fast), `pipe_rate_fit_ppm` next to it, `pipe_setpoint_f
 or 1792 (pw-cat), `pipe_depth_frames` inside the dead band and not moving over the run,
 `pipe_refills` / `pipe_trims` flat, and no `pipe_servo_*` key left. The phones: the `phones`
 participant now carries a `jitter` facet (its ingress resampler leg) and an `asrc=phones:..`
-status-line group; the janus facet's `tx_underflows` / `tx_overflow_trims` stay flat.
+status-line group; the phones egress `tx_underflows` / `tx_overflow_trims` stay flat.
+
+## The alive pip (intercom v1.9.42+, intercom#36, owner 6.12.2026)
+
+The hub mixes a soft tone into every LISTENER leg so a cameraman hears that the intercom still runs
+(a suspended iPhone page or a dead cambox headphone output sounds like a quiet rig):
+
+- **Who gets it:** each cambox VBAN return and the `phones` participant only. The cutters, the
+  program, the HDMI leg, the Dante device and the speakers never do (`pip::is_listener`).
+- **Shape:** a 1 kHz sine, 60 ms long, 10 ms raised-cosine fades, -30 dBFS peak, every 10 s on the
+  hub block clock (1875 blocks of 256 frames); every listener gets the same samples in the same block.
+- **Switch:** `POST 127.0.0.1:8791/api/pip` (the cutters' level page, loopback only), stored beside the
+  level sliders, ON when nothing is stored. Turn it off there live; no restart.
+- It adds no latency and no crossing: it is summed into the listener's mix block.
 
 ## Router entry (moved from CLAUDE.md, issue 1552)
 
-- Audio clock-domain + latency map (issue 1461, owner 22.10.2026: genlock for every audio path): every path's source clock, each crossing and what does it (the hub's `asrc` resampler on the VBAN legs + the card capture: Kaiser sinc 32 taps x 128 phases, ratio = the 64 s least-squares rate of each packet's arrival on the hub clock, followed at 5 ppm/s, a phase term only outside +-1/4 of the fixed target, +-1000 ppm; since lane 2 also the egress pipes (aplay card + HDMI, pw-cat; the ratio from the reader's consumed frames, the dead band a quarter of setpoint + reader buffer) and the phones' Janus ring + ingress), each hop's fixed latency, the total at every listener per box (strih-snv, strih-pp, stream-snv, stream-pp) and the double-sound budget; computed vs measured named; every audio change states its clocks, crossings and latencies there first → `.claude/rules/audio-clock-map.md` (auto-loads on its `paths:`)
+- Audio clock-domain + latency map (issue 1461, owner 22.10.2026: genlock for every audio path): every path's source clock, each crossing and what does it (the hub's `asrc` resampler on the VBAN legs + the card capture: Kaiser sinc 32 taps x 128 phases, ratio = the 64 s least-squares rate of each packet's arrival on the hub clock, followed at 5 ppm/s, a phase term only outside +-1/4 of the fixed target, +-1000 ppm; since lane 2 also the egress pipes (aplay card + HDMI, pw-cat; the ratio from the reader's consumed frames, the dead band a quarter of setpoint + reader buffer) and the phones' rings, the hub's own WebRTC leg since intercom v1.9.43; the alive pip on listener legs), each hop's fixed latency, the total at every listener per box (strih-snv, strih-pp, stream-snv, stream-pp) and the double-sound budget; computed vs measured named; every audio change states its clocks, crossings and latencies there first → `.claude/rules/audio-clock-map.md` (auto-loads on its `paths:`)

@@ -13,7 +13,7 @@ paths:
 The intercom lives in `zbynekdrlik/intercom`: the hub, its unit, the routing TOMLs, the PWA, the
 converter, their tests and their rules (`strih-intercom*.md`). camera-box pins a release, installs it on
 the boxes and keeps the glue: `strih-intercom-hub-unit.sh`, `strih-interkom-public.sh`,
-`janus_turn_rest_cfg.py`, the interkom nginx conf. A hub or routing change goes to the intercom project.
+`strih-janus-remove.sh` (issue 1487: v1.9.43 removed Janus, step 14 takes it off a box), the interkom nginx conf. A hub or routing change goes to the intercom project.
 
 - **One pin:** `scripts/intercom-release.pin` (tag + tarball sha256). Root `Cargo.toml`'s `intercom-vban`
   git tag must equal it (`tests/intercom_pin_1487.rs`).

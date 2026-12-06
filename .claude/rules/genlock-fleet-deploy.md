@@ -250,8 +250,7 @@ of the fleet is logged at the end), so a later imag failure never hides the stri
    config — the same split as imag's `genlock-markers.sh`). Token: `STRIH_LX_GH_TOKEN` (read-only)
    else `gh auth token`.
 2. **preflight** — the box's `hostname` must equal the fact file's `STRIH_HOSTNAME` (a dial override
-   that reaches another box would otherwise be provisioned AS strih-snv: its hostname, IP, janus
-   `local_ip`, NTP-master role), and no previous `setup-strih.sh` may still run (`pgrep -x`): the sweep
+   that reaches another box would otherwise be provisioned AS strih-snv: its hostname, IP, NTP-master role), and no previous `setup-strih.sh` may still run (`pgrep -x`): the sweep
    would delete the stage it is reading and a second installer would race it. LAST, immediately
    before the first mutation: the shared rig-busy guard `stray_session_check_assert` at the strih-snv
    dial IP + the obs-fleet stream host — strih or stream streaming/recording = exit 4 naming what is

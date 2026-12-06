@@ -129,7 +129,7 @@ file, never a copy of the script (the unified-design ruling, umbrella issue 1357
   drop-in, historical `strih_lx_` names) live in the loader lib; `strih-provision.sh` sources it (a
   source-only lib) and each accessor loads the default box on first use — a test that sources
   `strih-provision.sh` alone still gets strih-snv.
-- **Generated files name the loaded box.** The janus jcfg / Companion conf / openbox autostart headers
+- **Generated files name the loaded box.** The Companion conf / openbox autostart headers
   and the IRQ oneshot's `@STRIH_BOX@` / `@STRIH_NIC_DRIVER@` comments follow the box, so a strih PP
   file never claims to be strih-snv; `every_fact_dependent_output_follows_a_different_box` renders a
   synthetic `strih-zz` and fails on ANY surviving strih-snv value or `@STRIH_` placeholder.
@@ -156,7 +156,7 @@ file, never a copy of the script (the unified-design ruling, umbrella issue 1357
   these tokens; any OTHER strih-snv identity value on a code line of the four scripts fails it.
 - **Byte-identity net.** `tests/fixtures/strih_box_1361/render.sh <root> <box>` sources
   `setup-strih.sh --box <box>` and prints every fact-dependent output (hostname/IP/host, NDI names,
-  seed manifest, dantesync unit, janus jcfgs, openbox autostart + menu, IRQ oneshot, intercom sha256,
+  seed manifest, dantesync unit, openbox autostart + menu, IRQ oneshot, intercom sha256,
   NDI peer, Companion conf/json); `strih-snv.golden` was captured from the PRE-1361 scripts run as
   `STRIH_LX_IP=10.77.9.202`. Any intentional change to one of those outputs must regenerate the golden
   in the SAME commit and say why — a drift there is a behaviour change on the live strih. A FACT
@@ -262,13 +262,20 @@ died 139, and one run failed outright with `Text file busy` (an executing ELF ca
   preview off. The strih printer text is byte-identical.
 - **verify item 9** grades `fohabl` when the hub has it (strih-snv), else every `program_ref`
   participant (resolume-pp on the PP boxes).
-- **The hub runs without the Janus credential on a box that skips step 14** (stream-pp 11.10.2026:
-  the base unit's `LoadCredential=janus-room.secret:...` failed 243/CREDENTIALS, 425 restarts, the
-  program audio path dead). Step 13 calls `strih_intercom_hub_cred_dropin_apply`
-  (`scripts/lib/strih-intercom-hub-unit.sh`) before its daemon-reload: on such a box it writes
-  `intercom-hub.service.d/20-no-janus-credential.conf` = `[Service]` + an empty `LoadCredential=`
-  (resets the list; the live workaround's name and content), on a Janus box it removes a leftover.
-  The gate is `obs_box_step_applies 14`, the step that creates the secret, so the two never disagree.
+- **Step 14 REMOVES Janus on every role (issue 1487, intercom v1.9.43 deleted the hub's Janus leg;
+  the phones join the hub's own WebRTC leg at both venues).** `strih_janus_remove`
+  (`scripts/lib/strih-janus-remove.sh`): `systemctl disable --now janus` when systemd knows the unit,
+  `apt-get purge -y janus` when dpkg has it installed or as config-files, then deletes the four jcfgs,
+  `/etc/intercom-hub/janus-room.secret`, the hub drop-in `20-no-janus-credential.conf` (the stream-pp
+  11.10.2026 credential reset, issue 1412, no longer needed: the v1.9.43 unit loads no Janus credential)
+  and an emptied `/etc/janus`, and daemon-reloads after a purge or a drop-in removal. Each action only
+  when present, so a clean box prints one "nothing to do" line; a failed step = rc 1, the files after it
+  stay for the re-run. Verify item 17 (`strih_janus_absent_grade`) FAILs any of it left (package,
+  active/enabled unit, any of those files). Step 14 is no longer role-gated (`obs_box_step_applies 14`
+  is gone). A hub that still ran with the drop-in keeps its loaded unit until its next restart.
+  Tests: `tests/python/test_strih_janus_remove_1487.py` (fake root + fake systemctl/apt-get/dpkg-query
+  under `set -euo pipefail`), `setup_strih_removes_janus_on_every_role_1487` in
+  `tests/intercom_hub_provisioning.rs`.
 - **verify item 16 FAILs a crash-looping hub** (`strih_intercom_hub_crash_loop`: two `systemctl show`
   samples 6 s apart -- longer than RestartSec=5 -- `failed`, `auto-restart` or a climbing NRestarts);
   since issue 1418 an inactive, disabled or missing hub FAILs on the strih role too (`13-hub-live`; setup
@@ -280,8 +287,8 @@ died 139, and one run failed outright with `Text file busy` (an executing ELF ca
   fingerprint taken before step 12; `strih_intercom_hub_restart_if_changed`; an unchanged running hub is
   never touched) and stays a NOTE on the
   stream role. Its
-  `(intercom-hub)` row grades the role drop-in (a
-  Janus-less box without it FAILs; a Janus box must have the secret file and no reset).
+  `(intercom-hub)` row no longer grades a Janus credential drop-in (issue 1487: item 17 grades it
+  absent).
 - **Open:** the strih-snv genlock deploy arm is not role-aware; a keeper-only box still installs the
   session-app packages; stream-pp's AMD power envelope and its 1920x1200 panel (autostart `--auto`
   fallback) are to be read on site.
@@ -1132,7 +1139,7 @@ new framework.
     lock-step) with no code change.
 
 Tests: pure fns + wiring anchors in `tests/strih_provision_pure_functions.rs`; the `TOTAL_STEPS=17`
-bump is reflected in both `tests/intercom_hub_provisioning.rs` and the janus test.
+bump is reflected in `tests/intercom_hub_provisioning.rs` and `setup_strih_keeps_17_steps_and_no_janus_install_1487`.
 
 ## GOTCHA — an emit-and-eval `_cmd`/`_install` helper that `exit 1`s needs `( eval … ) || fail`, never a bare `eval … || fail` (issue 1317 review)
 
@@ -1743,6 +1750,8 @@ sourced, so any item placed between 34 and 32 would break it. Item 32 closes the
 item 33 rtprio-off check is now the shared baseline `rtprio` row, issue 1357).
 
 ## 22.9.2026 live session — GPU, projector, Janus, NDI naming (issue 1352 + the #1317 findings comment)
+
+(The Janus items below are history: issue 1487 removed Janus from every box, `local_ip` included.)
 
 9. **OBS renders on the RTX 5050 via XWayland PRIME, NEVER on the Intel iGPU and NEVER native-Wayland NVIDIA.** Measured: the iGPU (Mesa) is saturated by OBS alone (`intel_gpu_top` render 85–90 % obs), program render lag 7–20 %, multiview 6–7 fps — no scene-graph trimming fixes it. Native Wayland + `__EGL_VENDOR_LIBRARY_FILENAMES=10_nvidia.json` crash-loops (`eglSwapBuffers failed` → `The Wayland connection experienced a fatal error: Protocol error`). The working env block in `strih-obs-start.sh` (line ~110): `QT_QPA_PLATFORM=xcb __NV_PRIME_RENDER_OFFLOAD=1 __GLX_VENDOR_LIBRARY_NAME=nvidia __EGL_VENDOR_LIBRARY_FILENAMES=/usr/share/glvnd/egl_vendor.d/10_nvidia.json` → `Loading up OpenGL on adapter NVIDIA GeForce RTX 5050`, program 9–23 ms, `lagged=0`, GPU ~22 %. `__GL_SYNC_TO_VBLANK=0` is irrelevant. **SUPERSEDED (issue 1357, 23.9.2026):** strih-snv now runs the plain Xorg openbox kiosk with NVIDIA as the primary provider, so OBS renders on the RTX with NO offload env; both launchers install verbatim (`obs-box-baseline.md`).
 10. **Under XWayland+PRIME a projector whose GL surface IS the X toplevel stalled the graphics thread ~0.5 s per present** (`OBSProjector` = `OBSQTDisplay(widget, Qt::Window)`): any MV projector open → avg render 513 ms, lag 93 %, MV 1.8 fps. It was worked around twice (the `strih-mv-host.service` X11 re-hosting helper and the vendored child-host projector, issue 1352). **Both are RETIRED (issue 1357, 24.9.2026):** the plain Xorg openbox kiosk with NVIDIA as the primary provider has no XWayland and no PRIME offload, and the hosted shape turned the projector black on a runtime always-on-top toggle. The stock toplevel projector runs on every box; setup step 8b now only REMOVES a leftover helper install and verify item 22 grades it absent (`.claude/rules/obs-projector-stock-toplevel.md`). If a present stall ever comes back, fix the box's display stack in the shared baseline — never re-add a per-OS projector host.
