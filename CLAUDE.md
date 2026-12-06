@@ -27,9 +27,9 @@ Rules live in `.claude/rules/` and auto-load on their `paths:`. One short line p
 - strih-snv + stream-snv program audio over … → strih-dante-input.md
 - Pinned vstack tag → vstack-pin.md
 - New cam box provisioning (USB → setup-device.sh → verify-device.sh) → load `.claude/skills/provision`
-- V4L2 capture controls (colour/sharp sets, persistence, chroma metric) → load `.claude/skills/capture`
+- V4L2 capture controls (colour/sharp sets, persistence, chroma) → load `.claude/skills/capture`
 - Head-end OPTICAL blur/shutter `[0/8]` … → optical-head-end-preflight.md
-- Genlock OBS (deployed state, monorepo direction, NDI input mapping, timecode lag) → load `.claude/skills/genlock`
+- Genlock OBS (deployed state, monorepo, NDI input mapping, timecode lag) → load `.claude/skills/genlock`
   - Genlock latency is ONE user knob in MS (#235): `OBS_GENLOCK_LATENCY_MS=N` (canonical; `OBS_GENLOCK_RESERVE_MS` is the back-compat alias; prod=3ms). Setting it implies ts-align on; preload is internal/auto-derived. Display: `latency = N ms (≈ M frames)`.
 - OBS launch/recovery on strih/stream → load `.claude/skills/obs-ops`
 - OBS launch-path contract → obs-launch-paths.md

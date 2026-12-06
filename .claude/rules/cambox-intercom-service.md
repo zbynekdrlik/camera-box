@@ -1,6 +1,8 @@
 ---
 paths:
   - "scripts/cambox-intercom.sh"
+  - "scripts/cambox-intercom-deploy.sh"
+  - "scripts/lib/cambox-intercom-burn.sh"
   - "scripts/lib/cambox-intercom.sh"
   - "scripts/lib/cambox-intercom-switch.sh"
   - "scripts/lib/cambox-intercom-release.sh"
@@ -18,8 +20,10 @@ code, tests, releases, config schema. camera-box only declares the mode, pins, i
 checks it. **No new intercom audio, VBAN or receiver code here.** The in-program intercom stays until the
 service is proven over several events.
 
-**Stage 1 (this code) changes nothing on a camera.** Every camera is `in-program`. `service` is refused
-by setup and the CLI before any write, and verify FAILs on it, whatever is pinned.
+**Stage 2 (owner approved the ~13 ms added latency, 6.12.2026):** `service` is available. The fleet
+pins intercom `v1.9.43` (`intercom-cambox-linux-amd64.tar.gz`). A camera goes to `service` only by its
+line in `CAMERA_INTERCOM_MODES` plus `scripts/cambox-intercom-deploy.sh --apply --box camN` (live) or
+setup-device (provision).
 
 ## The declared mode
 
@@ -56,8 +60,9 @@ by setup and the CLI before any write, and verify FAILs on it, whatever is pinne
 
 One generator with two phases. The on-box steps are real functions, emitted with `declare -f`, so the
 tests run what a camera runs.
-- `live`: `scripts/cambox-intercom.sh --program camN` prints it. The CLI never contacts a camera. Run it
-  off air in an agreed window: when the value changes, camera-box restarts and the picture drops.
+- `live`: `scripts/cambox-intercom-deploy.sh --plan|--apply --box camN` is the ONE live path (below).
+  `scripts/cambox-intercom.sh --program camN` prints the program for `in-program`/`off` only; for a
+  `service` camera it refuses and names the deploy script (the program needs the staged package).
 - `provision`: setup-device STEP 7 runs it in setup's own rw window. It only writes files and
   enables/disables; the next boot takes it. Setup refuses when the intercom service runs on the box.
 
@@ -81,8 +86,8 @@ copy, then the files), reload, camera-box proven, then the service proven, then 
 ## The rig's TEST direct feed (issue 1482)
 
 It's a temporary stop and never changes the mode. On a cam2 declared `in-program` or `off`, rig-mode's
-commands are byte-identical to before. TEST decides the mode FIRST: an invalid table, or `service` in
-stage 1, ends the remote script before anything is written or removed. On `service` (stage 2):
+commands are byte-identical to before. TEST decides the mode FIRST: an invalid table ends the remote script before anything is written or
+removed. On `service`:
 - TEST writes its usual drop-in, then stops the service and proves both are released. The service stays
   enabled; its own condition drop-in (`intercom-cambox.service.d/camera-box-rig-direct.conf`) keeps it
   stopped, even after a reboot, while the rig's file exists.
@@ -93,40 +98,64 @@ stage 1, ends the remote script before anything is written or removed. On `servi
 
 ## The pin and the TEST build (`scripts/lib/cambox-intercom-release.sh`)
 
-Neither file exists yet, and then everything refuses. Never commit a placeholder.
-- `scripts/cambox-intercom-release.pin`: the exact tag + sha256. The release's own `.sha256` must match.
+Without a pin everything refuses. Never commit a placeholder.
+- `scripts/cambox-intercom-release.pin`: the exact tag + sha256 (v1.9.43 since stage 2). The release's own
+  `.sha256` must match. Moving the pin = both lines, from the release's own `.sha256`, never typed.
 - `scripts/cambox-intercom-test-build.pin`: ONE camera, the GitHub run id, the full commit, the sha256
   (owner 30.11.2026: a pre-release build for one camera). Only that camera may get it. While BOTH files
   exist every camera is refused, so a TEST build never wins silently over the release. The run must be a successful run of exactly that commit. A bad file is refused for every
   camera. verify and the plan name it as a TEST build.
 
-## Stage 2 (waits for intercom's final schema, status JSON, vectors and build)
+## Staging the package (`cambox_intercom_stage`)
 
-- [ ] check every name at the top of `scripts/lib/cambox-intercom.sh` against the pinned build: the unit,
-  the program and its path, the `--check-config` arguments, the config path, the service's exit codes
-- [ ] unpack the package, check `--version` (with the commit for a TEST build), stage the files in an
-  exec-capable tmpfs (`/run` is noexec) and pass their sha256 to the program
-- [ ] write the config from box facts and declare the status port (checked free on the whole fleet).
-  Each camera has exactly ONE configured hub and sends no duplicate traffic (owner, 30.11.2026): no hub
-  list, no normal/joint distinction in verify. Code the fields only from intercom's final schema
-- [ ] setup and the CLI for `service`, then remove the refusal in `cambox_intercom_mode_available`
-- [ ] verify (bc) for `service`: the version and sha256, the config check, the unit (CPU set, nice, user,
-  no real-time priority), the owners, the status JSON. The program's read-back needs the status too
-- [ ] the real-time check of the unit covers `CPUSchedulingPolicy=fifo|rr`, `CPUSchedulingPriority=`,
-  `LimitRTPRIO=` and `AmbientCapabilities` with `CAP_SYS_NICE` (or `~`) in the unit file only. Also check
-  the drop-ins the package ships and the merged unit on the box (`systemctl show`)
-- [ ] TEST on the optical feed resumes the service inside the camera-box switch, BEFORE the painter
-  launch: check that order (the marker plays on HDMI there) before a `service` cam2 is used in TEST
-- [ ] **the E2E burn units:** a transient `camera-box-burn-*` unit doesn't read camera-box's drop-ins, so
-  it would start the in-program intercom beside the service. Every burn site in `recording-e2e.sh` and
-  `loopback-e2e.sh` must pass `CAMERA_BOX_INTERCOM=off` on a camera that isn't `in-program` (today only
-  cam2 in the direct feed does). **Needed before any measured camera is declared `service` or `off`**
+- The package must hold exactly `intercom-cambox` and `intercom-cambox.service`, flat regular files
+  (`./` prefix allowed); anything else (a directory, a symlink, a third member) is refused.
+- The unpacked program's `--version` must read `intercom-cambox <pin without v> (<commit>)` (a TEST build:
+  ends `(<commit>)`), and `--check-config --config <file>` must accept the camera's rendered config.
+- The released unit runs EXACTLY `/usr/local/bin/intercom-cambox --config /etc/intercom-cambox/config.toml`;
+  the switch program refuses a staged unit with any other `ExecStart`.
+- The config: `stream_name` = the camera, `hub = "strih.lan"` (the same target as camera-box's own
+  `[intercom] target`, a parity test pins both), the status page on the loopback port 8793, card `HID`, the
+  button on. ONE hub per camera, no hub list (owner, 30.11.2026).
+- Facts printed: `bin=`, `unit=`, `conf=` (sha256) and `version=`. verify (bc) and the switch program grade
+  against them; verify without them FAILs ("the pinned intercom-cambox package could not be read").
+
+## verify (bc) for `service`
+
+The installed program, unit and config match the staged sha256s; the rig condition drop-in is present;
+the program's version and config check; the loaded unit has `Nice=10`, `CPUSchedulingPolicy=0`,
+`LimitRTPRIO=0`, `DynamicUser=yes`; the service runs on PID 1's housekeeping CPUs (issue 1367); the status
+page reads schema 1, healthy, the camera's stream name and the pinned version; the service alone holds the
+card and UDP 6980 and camera-box runs with `CAMERA_BOX_INTERCOM=off`.
+
+## The live deploy (`scripts/cambox-intercom-deploy.sh`)
+
+- `--plan --box camN`: stages and checks the package HERE, prints the facts and the config, dials nothing.
+- `--apply --box camN [--ip ADDR] [--force-live]`: takes the rig lease (repo
+  `camera-box-intercom-deploy`), refuses on a held lease / fresh rig heartbeat / strih-stream recording,
+  copies the three files to `/tmp/intercom-cambox-stage.XXXXXX` on the camera, runs the switch program
+  (phase live) over `bash -s`, removes the stage on every exit. Exit codes = the program's (0/1/3/4), 2 =
+  usage or the package could not be staged (nothing dialed).
+- The way back: change the line to `in-program` and run `--apply` again.
+
+## The E2E burn units and loopback
+
+A transient `camera-box-burn-*` unit and loopback's manual camera-box read no camera-box.service.d
+drop-in. `scripts/lib/cambox-intercom-burn.sh` reads the LOADED unit's `CAMERA_BOX_INTERCOM` on the
+box and passes `off` on (both burn sites in `recording-e2e.sh`, loopback through its remote env), so a
+`service`/`off` camera (and cam2 in the TEST direct feed) never gets a second intercom. An unreadable
+unit reads as off.
+
+## Still open
+
+- [ ] the first camera (cam7) live: both directions, every rollback, the headset, the button, 0 lost
+  picture frames; then the others one by one
 - [ ] the preview button on intercom's vectors (the classifier is unchanged until then)
-- [ ] the measured added latency goes to the owner BEFORE any camera is switched
-- [ ] the first camera: both directions, every rollback, the headset, the button, 0 lost picture frames
+- [ ] remove the in-binary intercom from camera-box only AFTER the service is proven live over several
+  events (owner rule: camera-box only pins/installs/deploys)
 
 ## Router entry
 
 - Which program is a cambox's intercom: the declared mode per camera (in-program / service / off), the
-  switch program and its rollback, the pin and the one-camera TEST build, verify (bc), the rig's TEST
-  direct feed (issue 1566) → `.claude/rules/cambox-intercom-service.md` (auto-loads on its `paths:`)
+  switch program and its rollback, the pin and the one-camera TEST build, the package staging, verify
+  (bc), the live deploy, the burn units, the rig's TEST direct feed (issue 1566) → `.claude/rules/cambox-intercom-service.md` (auto-loads on its `paths:`)

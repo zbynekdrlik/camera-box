@@ -682,6 +682,15 @@ were the starts. With PID 1 off the core: 2 re-seeds in 9 min, none near a unit 
   PID 1's own work on a unit start, not the started service.
 - Tests: `tests/python/test_cambox_housekeeping_cpus_1367.py`.
 
+## The cambox intercom mode in setup/verify (issue 1566)
+
+setup-device's intercom STEP runs the provision phase of the cambox intercom switch: a `service` camera
+stages the pinned `intercom-cambox` package from the camera-box tree (`$HERE/..`), installs program,
+unit, config and the rig condition, enables the service and writes camera-box's `CAMERA_BOX_INTERCOM=off`
+drop-in, all inside setup's rw window, nothing started. verify (bc) grades the mode against the same
+staged facts. A LIVE camera goes through `scripts/cambox-intercom-deploy.sh`, never a setup re-run.
+Detail: `cambox-intercom-service.md`.
+
 ## Router entry (moved from CLAUDE.md, issue 1552)
 
 - `setup-device.sh`/`verify-device.sh` companion conventions (enable-only never live-start, the `(q)`-must-stay-last check ordering, cam2-painter display-ownership, #863; a provisioning fix is done only when `verify-fleet.sh` + `verify-fleet.sh --venue pp` pass on every box, issue 1394) → `.claude/rules/provisioning-scripts.md` (auto-loads on its `paths:`)
