@@ -403,7 +403,7 @@ def test_the_pp_matrix_satisfies_the_hub_load_rules():
     assert m["hub"]["sample_rate"] == 48000 and m["hub"]["block_frames"] > 0
     parts = m["participant"]
     assert len({p["name"] for p in parts}) == len(parts)
-    assert all(p["role"] in KNOWN_ROLES and p["adapter"] in {"vban", "none", "janus", "webrtc", "pipewire", "alsa_hdmi", "alsa", "dlink"} for p in parts)
+    assert all(p["role"] in KNOWN_ROLES and p["adapter"] in {"vban", "none", "webrtc", "pipewire", "alsa_hdmi", "alsa", "dlink"} for p in parts)
     assert not any(p["role"] == "program_out" or p["name"] == "program_out" for p in parts)
     assert not any(pt["src"] == "program_out" or pt["dst"] == "program_out" for pt in m["point"])
     assert not any(p["adapter"] == "pipewire" for p in parts), "nothing on strih-pp needs PipeWire (issue 1440)"
@@ -433,11 +433,11 @@ def test_the_pp_matrix_carries_the_camera_intercom():
     for n, p in cams.items():
         assert (p["adapter"], p["in_stream"], p["out_stream"]) == ("vban", n, n)
     # intercom v1.9.42: the strih-pp phones moved from Janus to the in-hub WebRTC (as strih-snv), media on
-    # UDP 6992 with Cloudflare TURN; the [janus] section stays until the intercom release that drops Janus
+    # UDP 6992 with Cloudflare TURN; v1.9.43 removed Janus (no [janus] section, no janus adapter)
     assert parts["phones"]["adapter"] == "webrtc" and parts["phones"]["role"] == "phones"
     assert (m["webrtc"]["udp_bind"], m["webrtc"]["turn"]) == ("0.0.0.0:6992", "cloudflare")
     assert parts["cutters"]["role"] == "cutters"
-    assert m["janus"]["room_secret_file"] == "/etc/intercom-hub/janus-room.secret"
+    assert "janus" not in m and all(p["adapter"] != "janus" for p in m["participant"])
     assert m["video"]["ndi_source_name"] == "STRIH-PP (interkom)" and m["video"]["enabled"] is True
     routes = {(pt["src"], pt["dst"]) for pt in m["point"]}
     talkers = set(cams) | {"phones", "cutters"}
