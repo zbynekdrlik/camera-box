@@ -109,6 +109,10 @@ STARTUP_S = 15.0
 HEARTBEAT_S = 5.0
 STATE_MAX_AGE_S = 30.0
 STATE_VERSION = 3
+# issue 1575: VLC's own receive counters, kept in the state file's `vlc_stats` while it plays; the :8899
+# stream-output collector grades their rise over its window (lost pictures / audio buffers, demux errors).
+VLC_STATS_FIELDS = ("decodedvideo", "displayedpictures", "lostpictures", "decodedaudio", "playedabuffers",
+                    "lostabuffers", "demuxcorrupted", "demuxdiscontinuity", "readbytes")
 
 # FAULT states verify FAILs; the rest (starting / waiting / playing / paused) are healthy
 FAULT_STATES = ("no-card", "busy", "vlc-failing", "no-sink")
@@ -417,16 +421,33 @@ class VlcHttp:
         self.base = "http://127.0.0.1:%d/requests/status.json" % port
         self.auth = "Basic " + base64.b64encode((":" + password).encode()).decode()
         self.timeout = timeout
+        self.stats = {}
 
     def call(self, command=None):
-        """The player state (playing / paused / stopped / ...), None when the interface does not answer."""
+        """The player state (playing / paused / stopped / ...), None when the interface does not answer.
+        Issue 1575: VLC's own loss counters of the same answer land in `stats` (VLC_STATS_FIELDS)."""
         url = self.base + ("?command=%s" % command if command else "")
         req = urllib.request.Request(url, headers={"Authorization": self.auth})
         try:
             with urllib.request.urlopen(req, timeout=self.timeout) as r:
-                return str(json.loads(r.read().decode("utf-8", "replace")).get("state") or "")
+                body = json.loads(r.read().decode("utf-8", "replace"))
         except (urllib.error.URLError, OSError, ValueError):
             return None
+        if not isinstance(body, dict):
+            return None
+        self.stats = vlc_stats(body.get("stats"))
+        return str(body.get("state") or "")
+
+
+def vlc_stats(stats):
+    """The VLC_STATS_FIELDS of VLC's status.json `stats` object as ints (a missing / bad one left out)."""
+    out = {}
+    for k in VLC_STATS_FIELDS:
+        try:
+            out[k] = int((stats or {})[k])
+        except (KeyError, TypeError, ValueError):
+            pass
+    return out
 
 
 class Monitor:
@@ -622,7 +643,8 @@ class Monitor:
         if st == "playing":
             self.paused_since = None
             self.set_state("playing", "", line="playing %s -> %s (start %d)" % (self.url, self.st["device"],
-                                                                                 self.st["starts"]))
+                                                                                 self.st["starts"]),
+                           vlc_stats=self.http.stats)
         elif st == "paused":
             if self.paused_since is None:
                 self.paused_since = now
