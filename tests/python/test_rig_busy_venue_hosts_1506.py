@@ -29,7 +29,7 @@ def hosts(cam: str) -> subprocess.CompletedProcess:
 def test_a_pp_camera_is_guarded_by_the_pp_strih_and_stream():
     r = hosts("cam1")
     assert r.returncode == 0, r.stderr
-    assert r.stdout.split() == ["strih-pp.lan", "stream-pp.lan"]
+    assert r.stdout.split() == ["strih-pp.remote.lan", "stream-pp.remote.lan"]
 
 
 def test_an_snv_camera_is_guarded_by_the_snv_strih_and_stream():

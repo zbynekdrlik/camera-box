@@ -92,8 +92,8 @@ def test_the_pp_boxes_are_fleet_rows(tmp_path):
     rows = {ln.split("|")[0]: ln for ln in r.stdout.split()}
     # strih-pp + stream-pp take their address from obs-fleet.sh (the NAME dev1 dials through the
     # companion-pp subnet router).
-    assert rows["strih-pp"] == "strih-pp|strih-pp.lan|linux|ntp-master-pp|reach|-|"
-    assert rows["stream-pp"] == "stream-pp|stream-pp.lan|linux|video-pp|reach|-|"
+    assert rows["strih-pp"] == "strih-pp|strih-pp.remote.lan|linux|ntp-master-pp|reach|-|"
+    assert rows["stream-pp"] == "stream-pp|stream-pp.remote.lan|linux|video-pp|reach|-|"
     assert "resolume-pp" not in rows  # issue 1487: dsync grades and upgrades it itself
 
 
@@ -102,8 +102,8 @@ def test_the_pp_rows_reach_the_python_twin_byte_identically(tmp_path, monkeypatc
     _with_env(monkeypatch)
     assert r.stdout.strip().split("\n") == df.rows()
     assert [x for x in df.rows() if x.split("|")[0].endswith("-pp")] == [
-        "strih-pp|strih-pp.lan|linux|ntp-master-pp|reach|-|",
-        "stream-pp|stream-pp.lan|linux|video-pp|reach|-|",
+        "strih-pp|strih-pp.remote.lan|linux|ntp-master-pp|reach|-|",
+        "stream-pp|stream-pp.remote.lan|linux|video-pp|reach|-|",
     ]
 
 
@@ -242,9 +242,9 @@ def test_present_drops_an_unreachable_pp_node_from_every_arm(tmp_path):
             'echo "AW=$(dantesync_fleet_spec win op)"\n')
     r = _bash(tmp_path, body, OBS_FLEET_HOME="strih-snv stream-snv resolume-snv stream-pp")
     out = dict(ln.split("=", 1) for ln in r.stdout.splitlines())
-    assert "stream-pp=op@stream-pp.lan" in out["L"].split()
-    assert "strih-pp=op@strih-pp.lan" not in out["L"].split()
-    assert out["AL"].split()[-2:] == ["strih-pp=op@strih-pp.lan", "stream-pp=op@stream-pp.lan"]
+    assert "stream-pp=op@stream-pp.remote.lan" in out["L"].split()
+    assert "strih-pp=op@strih-pp.remote.lan" not in out["L"].split()
+    assert out["AL"].split()[-2:] == ["strih-pp=op@strih-pp.remote.lan", "stream-pp=op@stream-pp.remote.lan"]
     assert "resolume-pp" not in out["AW"]  # issue 1487: no row, dsync's own
     # issue 1468: a switched-off alex-nb notebook drops out the same way, never dialled
     assert "alex-nb" not in out["W"]
@@ -283,7 +283,7 @@ def _stub_bin(tmp_path, versions):
 
 _PIN = re.search(r'DANTESYNC_VERSION_PIN="\$\{DANTESYNC_VERSION_PIN:-([0-9.]+)\}"', _GATE.read_text()).group(1)
 _HOSTS = ["10.77.9.6%d" % n for n in range(1, 8)] + ["10.77.9.202", "10.77.9.204", "resolume.lan",
-                                                   "strih-pp.lan", "stream-pp.lan", "resolume-pp.lan"]
+                                                   "strih-pp.remote.lan", "stream-pp.remote.lan", "resolume-pp.remote.lan"]
 
 
 def _gate(tmp_path, versions, home):
@@ -312,13 +312,13 @@ def test_version_gate_fleet_reads_the_pp_boxes_while_they_are_reachable(tmp_path
     # fohabl are dsync's.
     assert "GATE PASS — 9 box(es)" in r.stdout
     dials = (tmp_path / "dials.log").read_text().split()
-    assert {"newlevel@strih-pp.lan", "newlevel@stream-pp.lan"} <= set(dials)
-    assert "newlevel@resolume-pp.lan" not in dials
+    assert {"newlevel@strih-pp.remote.lan", "newlevel@stream-pp.remote.lan"} <= set(dials)
+    assert "newlevel@resolume-pp.remote.lan" not in dials
 
 
 def test_version_gate_fleet_a_stale_pp_box_drifts(tmp_path):
     v = {h: _PIN for h in _HOSTS}
-    v["stream-pp.lan"] = "1.8.10"
+    v["stream-pp.remote.lan"] = "1.8.10"
     r = _gate(tmp_path, v, PP_HOME)
     assert r.returncode == 20, r.stdout + r.stderr
     assert "stream-pp" in r.stdout and "1.8.10" in r.stdout
@@ -370,7 +370,7 @@ def test_upgrade_skips_an_unreachable_pp_node_and_rolls_a_reachable_one(tmp_path
 
 def test_upgrade_fleet_dry_run_lists_the_reachable_pp_boxes(tmp_path):
     v = {h: _PIN for h in _HOSTS}
-    v["stream-pp.lan"] = "1.8.10"
+    v["stream-pp.remote.lan"] = "1.8.10"
     b = _stub_bin(tmp_path, v)
     (b / "dantesync").write_text(f'#!/usr/bin/env bash\necho "dantesync {_PIN}"\n')
     (b / "dantesync").chmod(0o755)
@@ -420,10 +420,10 @@ def test_watchdog_reach_roster_default_is_the_pp_fleet():
 
 @pytest.mark.separate_layout
 def test_watchdog_grades_the_pp_nodes_against_the_pp_grandmaster(tmp_path):
-    err = _watchdog(tmp_path, {"strih-pp.lan": PP_GM_IP, "stream-pp.lan": PP_GM_IP}, PP_HOME)
+    err = _watchdog(tmp_path, {"strih-pp.remote.lan": PP_GM_IP, "stream-pp.remote.lan": PP_GM_IP}, PP_HOME)
     assert "reach='cam1 cam4 cam6 cam7 strih-pp stream-pp'" in err, err  # issue 1413 + issue 1487
     for name in ("strih-pp", "stream-pp"):
-        assert f"{name} ({name}.lan): reachable=1 verdict=OK" in err, err
+        assert f"{name} ({name}.remote.lan): reachable=1 verdict=OK" in err, err
     assert "resolume-pp" not in err, err  # issue 1487: dsync grades it
     assert "WOULD alert" not in err, err
 
@@ -433,7 +433,7 @@ def test_watchdog_grades_alex_nb_again_once_dsync_no_longer_does(tmp_path):
     """issue 1487: an empty DSYNC_GRADED_NODES puts the dsync-graded rows back on the reach roster;
     resolume-pp is no row at all since 15.11.2026, so it never comes back."""
     audio_gm = "10.77.7.104"
-    err = _watchdog(tmp_path, {"strih-pp.lan": PP_GM_IP, "stream-pp.lan": PP_GM_IP, "10.77.7.109": audio_gm},
+    err = _watchdog(tmp_path, {"strih-pp.remote.lan": PP_GM_IP, "stream-pp.remote.lan": PP_GM_IP, "10.77.7.109": audio_gm},
                     PP_HOME + " alex-nb", DSYNC_GRADED_NODES="", DANTESYNC_AUDIO_GM_HOST=audio_gm)
     assert "reach='cam1 cam4 cam6 cam7 strih-pp stream-pp alex-nb'" in err, err
     assert "alex-nb (10.77.7.109): reachable=1 verdict=OK" in err, err
@@ -441,20 +441,20 @@ def test_watchdog_grades_alex_nb_again_once_dsync_no_longer_does(tmp_path):
 
 
 def test_watchdog_pages_a_pp_node_locked_to_a_foreign_grandmaster_with_the_pp_remedy(tmp_path):
-    err = _watchdog(tmp_path, {"strih-pp.lan": PP_GM_IP, "stream-pp.lan": "10.77.9.230"}, PP_HOME)
-    assert "stream-pp (stream-pp.lan): reachable=1 verdict=NO_CLOCK reason=wrong_gm" in err, err
+    err = _watchdog(tmp_path, {"strih-pp.remote.lan": PP_GM_IP, "stream-pp.remote.lan": "10.77.9.230"}, PP_HOME)
+    assert "stream-pp (stream-pp.remote.lan): reachable=1 verdict=NO_CLOCK reason=wrong_gm" in err, err
     assert "WOULD alert" in err and "dante-clock-stream-pp-" in err
     assert f"grandmaster miesta pp ({PP_GM_IP})" in err, err
 
 
 def test_watchdog_skips_an_unreachable_pp_node_without_a_fetch(tmp_path):
-    err = _watchdog(tmp_path, {"strih-pp.lan": PP_GM_IP}, "strih-pp")
-    assert "strih-pp (strih-pp.lan): reachable=1 verdict=OK" in err, err
+    err = _watchdog(tmp_path, {"strih-pp.remote.lan": PP_GM_IP}, "strih-pp")
+    assert "strih-pp (strih-pp.remote.lan): reachable=1 verdict=OK" in err, err
     assert "stream-pp away (unreachable" in err, err
-    assert "stream-pp (stream-pp.lan): " not in err
+    assert "stream-pp (stream-pp.remote.lan): " not in err
     assert "resolume-pp" not in err, err  # issue 1487: dsync's own, not even a reach probe here
     fetched = (tmp_path / "fetched.log").read_text().split()
-    assert fetched == ["strih-pp.lan"]
+    assert fetched == ["strih-pp.remote.lan"]
     assert "WOULD alert" not in err
 
 

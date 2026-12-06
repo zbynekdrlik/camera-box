@@ -179,7 +179,7 @@ def test_version_gate_arms(tmp_path):
     assert out["L"].split() == [f"cam{n}=root@{'10.77.9' if n in (2, 3, 5) else '10.76.9'}.6{n}"
                                 for n in range(1, 8)] + [
         "strih-snv=op@10.77.9.202", "stream-snv=op@10.77.9.204",
-        "strih-pp=op@strih-pp.lan", "stream-pp=op@stream-pp.lan"]
+        "strih-pp=op@strih-pp.remote.lan", "stream-pp=op@stream-pp.remote.lan"]
     # issue 1462: stream-snv is a Linux box since 22.10.2026
     assert out["W"].split() == ["resolume-snv=op@resolume.lan", "alex-nb=alexnb@10.77.7.109"]
     assert out["D"] == "dev1"

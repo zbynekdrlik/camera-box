@@ -6,7 +6,7 @@ noticing until the fleet-parity watchdog. Now every obs-fleet `linux-genlock` bo
 `scripts/strih-boxes/<box>.env` fact file runs the SAME Linux execute arm
 (`scripts/lib/strih-snv-deploy.sh`) with its own box name:
 
-* the ssh host is the obs-fleet row's NAME (`strih-pp.lan` / `stream-pp.lan`, reached from dev1
+* the ssh host is the obs-fleet row's NAME (`strih-pp.remote.lan` / `stream-pp.remote.lan`, reached from dev1
   through companion-pp), never the fact file's venue STRIH_IP (10.77.8.x is not routable from dev1);
 * a `traveling` box that does not answer is reported AWAY by name and skipped, never failed;
 * a failed acceptance on one box stops only that box (exit 5 naming it);
@@ -72,12 +72,12 @@ def test_the_pp_plan_runs_the_setup_strih_arm_per_box_dialling_the_fleet_name():
     rc, out, err = _plan("stream-pp,strih-pp")
     assert rc == 0, err
     assert "boxes=strih-pp,stream-pp" in out, "canonical order: strih-pp before stream-pp"
-    head_strih = out.index("# ================= FLEET PLAN: box=strih-pp (ssh newlevel@strih-pp.lan, linux-genlock)")
-    head_stream = out.index("# ================= FLEET PLAN: box=stream-pp (ssh newlevel@stream-pp.lan, linux-genlock)")
+    head_strih = out.index("# ================= FLEET PLAN: box=strih-pp (ssh newlevel@strih-pp.remote.lan, linux-genlock)")
+    head_stream = out.index("# ================= FLEET PLAN: box=stream-pp (ssh newlevel@stream-pp.remote.lan, linux-genlock)")
     assert head_strih < head_stream
     strih, stream = out[head_strih:head_stream], out[head_stream:]
     for box, part in (("strih-pp", strih), ("stream-pp", stream)):
-        host = box + ".lan"
+        host = box + ".remote.lan"
         assert "scripts/deploy-genlock-fleet.sh --run-id 4242 --boxes %s" % box in part
         assert "'setup-strih.sh --box %s'" % box in part
         assert "repo/scripts/verify-strih.sh' --box %s" % box in part
@@ -88,7 +88,7 @@ def test_the_pp_plan_runs_the_setup_strih_arm_per_box_dialling_the_fleet_name():
         assert "genlock_forced_table_audit %s'" % box.split("-")[0] in part
         assert "AWAY" in part, "a traveling box's plan states the AWAY skip"
         # the venue's rig-busy guard reads the PP strih, never the SNV one
-        assert "reads strih strih-pp.lan" in part
+        assert "reads strih strih-pp.remote.lan" in part
         assert "--box strih-snv" not in part and "10.77.9.202" not in part
     assert "10.77.8." not in out, "never the fact file's venue STRIH_IP (not routable from dev1)"
     lines = [ln for ln in out.splitlines() if ln.strip()]
@@ -112,7 +112,7 @@ def test_the_default_box_set_is_unchanged():
 
 # issue 1505: resolume-pp is a deployable Windows box now (win-resolume-pp); the still-refused names
 # are an unknown box, a fleet HOST in place of a name, and a near-miss of the new PP box names.
-@pytest.mark.parametrize("bad", ["bogus", "strih-pp.lan", "grading", "resolume-pp.lan"])
+@pytest.mark.parametrize("bad", ["bogus", "strih-pp.remote.lan", "grading", "resolume-pp.remote.lan"])
 def test_an_unknown_or_undeployable_box_is_refused(bad):
     r = _sourced("fleet_normalize_boxes %s" % bad)
     assert r.returncode == 2 and bad in r.stderr
@@ -121,7 +121,7 @@ def test_an_unknown_or_undeployable_box_is_refused(bad):
 def test_the_dial_host_is_the_fleet_name_for_a_pp_box():
     r = _sourced("fleet_box_ip strih-pp; fleet_box_ip stream-pp; fleet_linux_bundle_artifact_for stream-pp")
     assert r.returncode == 0, r.stderr
-    assert r.stdout.split() == ["strih-pp.lan", "stream-pp.lan", "obs-genlock-linux-x86_64-strih"]
+    assert r.stdout.split() == ["strih-pp.remote.lan", "stream-pp.remote.lan", "obs-genlock-linux-x86_64-strih"]
 
 
 # --- execute (stubbed) -----------------------------------------------------------------------------
@@ -157,7 +157,7 @@ case " ${STUB_SSH_DOWN:-} " in *" $host "*) echo "ssh: Could not resolve hostnam
 case " ${STUB_SSH_HUNG:-} " in *" $host "*) exit 124 ;; esac
 case " ${STUB_SSH_DENIED:-} " in *" $host "*) echo "Permission denied" >&2; exit 5 ;; esac
 case "$cmd" in
-  hostname) h="${host%.lan}"; [ "$h" = 10.77.9.202 ] && h=strih-snv; echo "$h"; exit 0 ;;
+  hostname) h="${host%.lan}"; h="${h%.remote}"; [ "$h" = 10.77.9.202 ] && h=strih-snv; echo "$h"; exit 0 ;;
   *"acceptance gate did not pass"*) echo 1; exit 0 ;;
   *"repo/scripts/verify-strih.sh"*)
     cat > /dev/null
@@ -240,16 +240,16 @@ def test_execute_deploys_both_pp_boxes_through_their_fleet_names(tmp_path):
     r, calls, log = _execute(tmp_path, "strih-pp,stream-pp")
     assert r.returncode == 0, r.stdout + r.stderr + calls
     hosts = set(_ssh_hosts(calls))
-    assert hosts == {"strih-pp.lan", "stream-pp.lan"}, hosts
+    assert hosts == {"strih-pp.remote.lan", "stream-pp.remote.lan"}, hosts
     assert "10.77.8." not in calls and "10.77.9." not in calls
     # each box launched its own setup and ran the acceptance with its OWN box name
-    assert (tmp_path / "setup.strih-pp.lan.stdin").exists() and (tmp_path / "setup.stream-pp.lan.stdin").exists()
-    assert re.search(r"newlevel@strih-pp\.lan .*verify-strih\.sh' --box strih-pp$", calls, re.M)
-    assert re.search(r"newlevel@stream-pp\.lan .*verify-strih\.sh' --box stream-pp$", calls, re.M)
+    assert (tmp_path / "setup.strih-pp.remote.lan.stdin").exists() and (tmp_path / "setup.stream-pp.remote.lan.stdin").exists()
+    assert re.search(r"newlevel@strih-pp\.remote\.lan .*verify-strih\.sh' --box strih-pp$", calls, re.M)
+    assert re.search(r"newlevel@stream-pp\.remote\.lan .*verify-strih\.sh' --box stream-pp$", calls, re.M)
     # the rig-busy guard reads the PP venue (strih-pp + stream-pp) for both boxes
     guards = [ln for ln in calls.splitlines() if ln.startswith("obs_phase2 rig-busy-check")]
     assert len(guards) == 4, guards
-    assert all("--strih-host strih-pp.lan --stream-host stream-pp.lan" in g for g in guards), guards
+    assert all("--strih-host strih-pp.remote.lan --stream-host stream-pp.remote.lan" in g for g in guards), guards
     # one fleet-log line per verified box, the strih-pp one first
     boxes_logged = [ln.split("\t")[3] for ln in log.splitlines()]
     assert boxes_logged == ["strih-pp", "stream-pp"], log
@@ -257,16 +257,16 @@ def test_execute_deploys_both_pp_boxes_through_their_fleet_names(tmp_path):
 
 
 def test_an_unreachable_traveling_box_reads_away_and_never_fails_the_run(tmp_path):
-    r, calls, log = _execute(tmp_path, "strih-pp,stream-pp", {"STUB_SSH_DOWN": "strih-pp.lan"})
+    r, calls, log = _execute(tmp_path, "strih-pp,stream-pp", {"STUB_SSH_DOWN": "strih-pp.remote.lan"})
     assert r.returncode == 0, r.stdout + r.stderr + calls
     both = r.stdout + r.stderr
     assert re.search(r"AWAY.*strih-pp", both), both
     # strih-pp was only probed (the identity read), never staged/stopped
-    assert [h for h in _ssh_hosts(calls) if h == "strih-pp.lan"] == ["strih-pp.lan"]
-    assert "strih-pp.lan:/tmp/genlock-stage" not in calls
-    assert not (tmp_path / "setup.strih-pp.lan.stdin").exists()
+    assert [h for h in _ssh_hosts(calls) if h == "strih-pp.remote.lan"] == ["strih-pp.remote.lan"]
+    assert "strih-pp.remote.lan:/tmp/genlock-stage" not in calls
+    assert not (tmp_path / "setup.strih-pp.remote.lan.stdin").exists()
     # the other box went on and is logged; the AWAY box is not
-    assert (tmp_path / "setup.stream-pp.lan.stdin").exists()
+    assert (tmp_path / "setup.stream-pp.remote.lan.stdin").exists()
     assert [ln.split("\t")[3] for ln in log.splitlines()] == ["stream-pp"], log
 
 
@@ -279,10 +279,10 @@ def test_an_unreachable_always_box_still_fails_loud(tmp_path):
 
 
 def test_a_failed_acceptance_stops_only_that_box_and_names_it(tmp_path):
-    r, calls, log = _execute(tmp_path, "strih-pp,stream-pp", {"STUB_ACCEPT_FAIL": "strih-pp.lan"})
+    r, calls, log = _execute(tmp_path, "strih-pp,stream-pp", {"STUB_ACCEPT_FAIL": "strih-pp.remote.lan"})
     assert r.returncode == 5, r.stdout + r.stderr
     assert "ERROR: [strih-pp accept]" in r.stderr
-    assert (tmp_path / "setup.stream-pp.lan.stdin").exists(), "the other box still deploys"
+    assert (tmp_path / "setup.stream-pp.remote.lan.stdin").exists(), "the other box still deploys"
     assert [ln.split("\t")[3] for ln in log.splitlines()] == ["strih-pp:accept-failed", "stream-pp"], log
 
 
@@ -290,16 +290,16 @@ def test_a_failed_acceptance_stops_only_that_box_and_names_it(tmp_path):
 
 def test_a_traveling_box_bound_by_the_ssh_timeout_reads_away_too(tmp_path):
     """rc 124 (the per-command bound) is a box that does not answer, like rc 255."""
-    r, calls, log = _execute(tmp_path, "strih-pp,stream-pp", {"STUB_SSH_HUNG": "stream-pp.lan"})
+    r, calls, log = _execute(tmp_path, "strih-pp,stream-pp", {"STUB_SSH_HUNG": "stream-pp.remote.lan"})
     assert r.returncode == 0, r.stdout + r.stderr
     assert re.search(r"AWAY.*stream-pp", r.stdout + r.stderr)
-    assert not (tmp_path / "setup.stream-pp.lan.stdin").exists()
+    assert not (tmp_path / "setup.stream-pp.remote.lan.stdin").exists()
     assert [ln.split("\t")[3] for ln in log.splitlines()] == ["strih-pp"], log
 
 
 def test_a_traveling_box_that_answers_but_refuses_the_login_is_a_failure_not_away(tmp_path):
     """A wrong password (sshpass rc 5) means the box is there: a named exit 4, never AWAY."""
-    r, calls, log = _execute(tmp_path, "strih-pp", {"STUB_SSH_DENIED": "strih-pp.lan"})
+    r, calls, log = _execute(tmp_path, "strih-pp", {"STUB_SSH_DENIED": "strih-pp.remote.lan"})
     assert r.returncode == 4, r.stdout + r.stderr
     assert "ERROR: [strih-pp preflight]" in r.stderr
     assert "AWAY" not in r.stdout + r.stderr
@@ -311,8 +311,8 @@ PP_IP_FLEET = ("strih-snv|10.77.9.202|linux-genlock|always\n"
                "imag|10.77.9.182|linux-genlock|retired\n"
                "resolume-snv|resolume.lan|windows-genlock|traveling\n"
                "strih-pp|10.77.8.202|linux-genlock|traveling\n"
-               "stream-pp|stream-pp.lan|linux-genlock|traveling\n"
-               "resolume-pp|resolume-pp.lan|windows-genlock|traveling")
+               "stream-pp|stream-pp.remote.lan|linux-genlock|traveling\n"
+               "resolume-pp|resolume-pp.remote.lan|windows-genlock|traveling")
 
 
 def test_a_traveling_row_that_holds_an_address_is_refused_before_any_box_is_touched(tmp_path):
@@ -324,11 +324,11 @@ def test_a_traveling_row_that_holds_an_address_is_refused_before_any_box_is_touc
 
 
 def test_the_venue_guard_hosts_come_from_the_fact_files_and_the_venue_table():
-    r = _sourced('strih_lx_guard_hosts strih-snv 10.77.9.202; strih_lx_guard_hosts strih-pp strih-pp.lan; '
-                 'strih_lx_guard_hosts stream-pp stream-pp.lan; strih_lx_venue_strih_box pp')
+    r = _sourced('strih_lx_guard_hosts strih-snv 10.77.9.202; strih_lx_guard_hosts strih-pp strih-pp.remote.lan; '
+                 'strih_lx_guard_hosts stream-pp stream-pp.remote.lan; strih_lx_venue_strih_box pp')
     assert r.returncode == 0, r.stderr
-    assert r.stdout.splitlines() == ["10.77.9.202 10.77.9.204", "strih-pp.lan stream-pp.lan",
-                                     "strih-pp.lan stream-pp.lan", "strih-pp"]
+    assert r.stdout.splitlines() == ["10.77.9.202 10.77.9.204", "strih-pp.remote.lan stream-pp.remote.lan",
+                                     "strih-pp.remote.lan stream-pp.remote.lan", "strih-pp"]
 
 
 def test_the_plan_and_execute_route_a_box_by_the_same_predicate():
@@ -361,9 +361,9 @@ def test_a_fact_file_that_does_not_parse_is_named_as_such_by_the_tree_check(tmp_
 def test_the_venue_table_seams_never_retarget_the_deploy_guard():
     """AVSYNC_VENUE_TABLE / STRIH_BOXES_DIR are watchdog test seams; the deploy's guard ignores them."""
     r = _sourced("export AVSYNC_VENUE_TABLE='snv|stream-snv|10.9.9.9|k'; export STRIH_BOXES_DIR=/nonexistent; "
-                 "strih_lx_guard_hosts strih-snv 10.77.9.202; strih_lx_guard_hosts stream-pp stream-pp.lan")
+                 "strih_lx_guard_hosts strih-snv 10.77.9.202; strih_lx_guard_hosts stream-pp stream-pp.remote.lan")
     assert r.returncode == 0, r.stderr
-    assert r.stdout.splitlines() == ["10.77.9.202 10.77.9.204", "strih-pp.lan stream-pp.lan"]
+    assert r.stdout.splitlines() == ["10.77.9.202 10.77.9.204", "strih-pp.remote.lan stream-pp.remote.lan"]
 
 
 def test_an_unprepared_box_reaches_the_named_error_under_set_u(tmp_path):

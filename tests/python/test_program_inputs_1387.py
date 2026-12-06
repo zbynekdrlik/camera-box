@@ -105,7 +105,7 @@ def test_the_snv_venue_resolves_to_the_jpeg_xs_path_from_the_facts():
 @pytest.mark.separate_layout
 def test_the_pp_venue_resolves_to_the_jpeg_xs_path_from_the_facts():
     # issue 1535 (owner 18.11.2026): PP on the JPEG XS link like SNV
-    r = _bash(f'program_inputs_resolve "$1" "$2" cam1\n{RESOLVED}', "strih-pp.lan", "stream-pp.lan")
+    r = _bash(f'program_inputs_resolve "$1" "$2" cam1\n{RESOLVED}', "strih-pp.remote.lan", "stream-pp.remote.lan")
     assert r.returncode == 0, r.stderr
     got = _resolved(r.stdout)
     assert got["path"] == "jxs"
@@ -128,7 +128,7 @@ def _ndi_only_pp(tmp_path):
 @pytest.mark.separate_layout  # issue 1569: strih-pp has cameras only in `separate`
 def test_a_venue_that_declares_no_jpeg_xs_stays_on_the_ndi_path_and_presets_nothing(tmp_path):
     d = _ndi_only_pp(tmp_path)
-    r = _bash(f'program_inputs_resolve "$1" "$2" cam1\n{RESOLVED}', "strih-pp.lan", "stream-pp.lan",
+    r = _bash(f'program_inputs_resolve "$1" "$2" cam1\n{RESOLVED}', "strih-pp.remote.lan", "stream-pp.remote.lan",
               env={"STRIH_BOXES_DIR": str(d)})
     assert r.returncode == 0, r.stderr
     got = _resolved(r.stdout)
@@ -226,7 +226,7 @@ def test_the_ndi_only_opt_ins_refuse_on_jpeg_xs_and_pass_on_ndi(tmp_path):
         assert "RC=1" in r.stdout, (var, r.stderr)
         assert f"{var}=" in r.stderr and "NDI-only measurement opt-in on the JPEG XS path" in r.stderr
         r = _bash('program_inputs_resolve "$1" "$2" cam1 && program_inputs_refuse_ndi_only_optins && echo OK',
-                  "strih-pp.lan", "stream-pp.lan", env={var: val, "STRIH_BOXES_DIR": str(ndi)})
+                  "strih-pp.remote.lan", "stream-pp.remote.lan", env={var: val, "STRIH_BOXES_DIR": str(ndi)})
         assert r.stdout.strip() == "OK", (var, r.stderr)
 
 

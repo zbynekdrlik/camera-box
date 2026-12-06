@@ -51,7 +51,7 @@ DECLARED_SNV = {"AVSYNC_DECLARED_STREAM_VENUES": "snv|stream-snv|obs-e2e-test"}
 def test_default_table_has_both_venues_from_their_fact_files():
     p = _run("avsync_venue_table")
     assert p.stdout.splitlines() == [
-        "pp|stream-pp|stream-pp.lan|stream-pp",
+        "pp|stream-pp|stream-pp.remote.lan|stream-pp",
         "snv|stream-snv|10.77.9.204|stream-snv",
     ]
     assert p.stderr == ""
@@ -76,7 +76,7 @@ def test_pp_rtmp_url_uses_the_fleet_row_host_and_the_box_name_key():
     # stream-pp publishes rtmp://127.0.0.1:1234/live/stream-pp on the box (issue 1436); dev2 pulls it
     # through the fleet row host, never the unreachable on-box STRIH_IP.
     out = _run("avsync_venue_rtmp_url pp").stdout
-    assert out == "rtmp://stream-pp.lan:1234/live/stream-pp"
+    assert out == "rtmp://stream-pp.remote.lan:1234/live/stream-pp"
     assert "10.77.8.204" not in out
 
 
@@ -85,7 +85,7 @@ def test_box_host_and_ws_host_accessors():
         'printf "%s %s %s\\n" "$(avsync_venue_box pp)" "$(avsync_venue_host pp)" "$(avsync_venue_ws_host pp)"\n'
         'printf "%s %s %s\\n" "$(avsync_venue_box snv)" "$(avsync_venue_host snv)" "$(avsync_venue_ws_host snv)"'
     ).stdout.splitlines()
-    assert out == ["stream-pp stream-pp.lan stream-pp.lan", "stream-snv 10.77.9.204 10.77.9.204"]
+    assert out == ["stream-pp stream-pp.remote.lan stream-pp.remote.lan", "stream-snv 10.77.9.204 10.77.9.204"]
 
 
 def test_label_is_the_upper_case_venue():

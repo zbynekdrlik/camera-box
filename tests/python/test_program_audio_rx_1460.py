@@ -314,7 +314,7 @@ def _body(events, age=4, head=2, key="obs-vban:Zvuk z mixu", gap=10):
         "gap_max_s": gap, "age_s": age}}})
 
 
-def _run(tmp_path, body, state, box="stream-pp|stream-pp.lan", dry_run=True, notify=None, page="1",
+def _run(tmp_path, body, state, box="stream-pp|stream-pp.remote.lan", dry_run=True, notify=None, page="1",
          production=None, production_rc=1, extra_env=None):
     """`production` = the stuck-output probe's key=value lines for the venue's stream box (the SILENT
     page's production read); None = the stream OBS is absent (rc 1), never a live box."""

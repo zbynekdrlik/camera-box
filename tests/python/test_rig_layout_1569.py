@@ -402,10 +402,10 @@ def test_a_strih_without_cameras_is_no_rig_to_measure(joint, stream_jxs):
     if not stream_jxs:
         _with(joint, "stream-pp", STRIH_JXS_PROGRAM_PORT="none", STRIH_JXS_PROGRAM_PIN_MS="none")
     r = _bash('. scripts/camera-set.sh\n. scripts/lib/program-inputs.sh\n'
-              'program_inputs_resolve strih-pp.lan stream-pp.lan cam1 || echo "rc=$? ${E2E_PROGRAM_PATH:-unset}"',
+              'program_inputs_resolve strih-pp.remote.lan stream-pp.remote.lan cam1 || echo "rc=$? ${E2E_PROGRAM_PATH:-unset}"',
               boxes=joint)
     assert r.stdout == "rc=1 unset\n", r.stdout + r.stderr
-    assert "the strih 'strih-pp' (strih-pp.lan) has no camera (STRIH_CAMERAS none)" in r.stderr
+    assert "the strih 'strih-pp' (strih-pp.remote.lan) has no camera (STRIH_CAMERAS none)" in r.stderr
 
 
 PROVISION = '. scripts/lib/strih-box-facts.sh\n. scripts/lib/strih-provision.sh\nstrih_box_load "$1"\n'
@@ -511,7 +511,7 @@ def test_a_moved_camera_is_guarded_by_the_boxes_it_feeds(layout):
     name, boxes = layout
     out = _ok(_bash('. scripts/lib/remote-logging.sh\n. scripts/lib/obs-fleet.sh\n'
                     '. scripts/lib/stray-session-check.sh\nstray_session_hosts_for_camera cam1', boxes=boxes))
-    assert out == ("10.77.9.202 10.77.9.204\n" if name == "joint" else "strih-pp.lan stream-pp.lan\n")
+    assert out == ("10.77.9.202 10.77.9.204\n" if name == "joint" else "strih-pp.remote.lan stream-pp.remote.lan\n")
 
 
 # --- deploy, version report, verify: every camera exactly once, nothing dialled for a venue without cameras --------

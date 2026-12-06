@@ -202,7 +202,7 @@ def _stub_bin(tmp_path, versions):
 
 _HOSTS = (["10.77.9.6%d" % n for n in (2, 3, 5)] + ["10.76.9.6%d" % n for n in (1, 4, 6, 7)]
           + ["10.77.9.202", "10.77.9.204", "resolume.lan",
-             "strih-pp.lan", "stream-pp.lan", "resolume-pp.lan"])
+             "strih-pp.remote.lan", "stream-pp.remote.lan", "resolume-pp.remote.lan"])
 
 
 def _gate(tmp_path, versions, home):

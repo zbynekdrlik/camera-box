@@ -19,7 +19,7 @@ PRO_LIVE = "scene0=PRO\nscene1=PRO\nactive0=1\nactive1=1\nwindow_s=0.5\n"
 SNV_BOXES = "strih-snv|10.77.9.202 stream-snv|10.77.9.204"
 
 
-def _silent(tmp_path, state, production, box="stream-pp|stream-pp.lan", rc=1, key="obs-vban:Zvuk z mixu"):
+def _silent(tmp_path, state, production, box="stream-pp|stream-pp.remote.lan", rc=1, key="obs-vban:Zvuk z mixu"):
     return t._run(tmp_path, t._body(0, age=SILENT_AGE, head=2, key=key), state, box=box,
                   production=production, production_rc=rc)
 
@@ -103,7 +103,7 @@ def test_an_away_stream_box_is_never_probed(tmp_path):
     # review: an away PP stream box would make every SILENT pass wait up to the probe's 45 s bound.
     state = tmp_path / "state"
     log = t._run(tmp_path, t._body(0, age=SILENT_AGE, head=2, key="obs-vban:ASIO zvuk"), state,
-                 box="strih-pp|strih-pp.lan stream-pp|stream-pp.lan", production=PRO_LIVE,
+                 box="strih-pp|strih-pp.remote.lan stream-pp|stream-pp.remote.lan", production=PRO_LIVE,
                  extra_env={"OBS_FLEET_HOME": "strih-pp resolume-snv"})
     assert not (tmp_path / "production.args").exists(), log
     assert "production=unknown" in log, log
