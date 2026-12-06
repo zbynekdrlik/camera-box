@@ -21,7 +21,7 @@ checks it. **No new intercom audio, VBAN or receiver code here.** The in-program
 service is proven over several events.
 
 **Stage 2 (owner approved the ~13 ms added latency, 6.12.2026):** `service` is available. The fleet
-pins intercom `v1.9.43` (`intercom-cambox-linux-amd64.tar.gz`). A camera goes to `service` only by its
+pins intercom `v1.9.44` (`intercom-cambox-linux-amd64.tar.gz`; it replaced v1.9.43 before any camera ran it). A camera goes to `service` only by its
 line in `CAMERA_INTERCOM_MODES` plus `scripts/cambox-intercom-deploy.sh --apply --box camN` (live) or
 setup-device (provision).
 
@@ -99,7 +99,7 @@ removed. On `service`:
 ## The pin and the TEST build (`scripts/lib/cambox-intercom-release.sh`)
 
 Without a pin everything refuses. Never commit a placeholder.
-- `scripts/cambox-intercom-release.pin`: the exact tag + sha256 (v1.9.43 since stage 2). The release's own
+- `scripts/cambox-intercom-release.pin`: the exact tag + sha256 (v1.9.44 since 6.12.2026: only the binary changed vs v1.9.43; the unit, README, example config, status sample, button vectors and `--help` are byte-identical). The release's own
   `.sha256` must match. Moving the pin = both lines, from the release's own `.sha256`, never typed.
 - `scripts/cambox-intercom-test-build.pin`: ONE camera, the GitHub run id, the full commit, the sha256
   (owner 30.11.2026: a pre-release build for one camera). Only that camera may get it. While BOTH files

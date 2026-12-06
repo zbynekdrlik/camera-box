@@ -47,7 +47,7 @@ CAMBOX_INTERCOM_UNIT_FILE="/etc/systemd/system/intercom-cambox.service"
 CAMBOX_INTERCOM_CONDITION="/etc/systemd/system/intercom-cambox.service.d/camera-box-rig-direct.conf"
 CAMBOX_INTERCOM_RIG_NAME="zz-rig-direct-intercom-off.conf"
 CAMBOX_INTERCOM_SAVED="/usr/local/lib/intercom-cambox/previous"
-# Stage 2 (the v1.9.43 release): the config camera-box renders for the service. The hub is the SAME
+# Stage 2 (the v1.9.43 release, unchanged in v1.9.44): the config camera-box renders for the service. The hub is the SAME
 # name the in-program intercom sends to (setup-device STEP 6 `target`), re-resolved by the service
 # every 10 s, so a camera follows the strih behind strih.lan (issue 1431). The status page is local
 # only; 8793 is no other port of this repo (8790 the hub, 8791 the tray).

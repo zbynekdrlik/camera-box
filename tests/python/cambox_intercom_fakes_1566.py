@@ -22,7 +22,7 @@ REPO = pathlib.Path(__file__).resolve().parents[2]
 LIB = REPO / "scripts" / "lib" / "cambox-intercom.sh"
 SWITCH = REPO / "scripts" / "lib" / "cambox-intercom-switch.sh"
 
-# The released v1.9.43 argv: `--config <file>` to run, `--check-config --config <file>` to check.
+# The released v1.9.43 / v1.9.44 argv: `--config <file>` to run, `--check-config --config <file>` to check.
 UNIT_TEXT = ("[Service]\nExecStart=/usr/local/bin/intercom-cambox --config /etc/intercom-cambox/config.toml\n"
              "Nice=10\nLimitRTPRIO=0\n")
 BIN_TEXT = ('#!/bin/sh\n[ "$1" = --check-config ] && [ "$2" = --config ] || exit 2\n'
