@@ -129,7 +129,8 @@ class _Clock:
         self.days = 0
         self.last = None
 
-    def iso(self, line):
+    def when(self, line):
+        """The line's local datetime (aware), None for a line without a time or a log without a date."""
         m = _TS.match(line)
         if not m or self.base is None:
             return None
@@ -139,9 +140,60 @@ class _Clock:
         if self.last is not None and sod + 43200 < self.last:
             self.days += 1
         self.last = sod
-        t = _dt.datetime.combine(self.base + _dt.timedelta(days=self.days),
-                                 _dt.time(h, mi, s, frac)).astimezone()
-        return t.isoformat(timespec="milliseconds")
+        return _dt.datetime.combine(self.base + _dt.timedelta(days=self.days),
+                                    _dt.time(h, mi, s, frac)).astimezone()
+
+    def iso(self, line):
+        t = self.when(line)
+        return t.isoformat(timespec="milliseconds") if t is not None else None
+
+
+class LogCursor:
+    """The newest `*.txt` OBS log of a directory, read incrementally: `read(log_dir)` returns
+    `(new_run, lines)` -- the complete lines appended since the last call (the whole file on the first
+    call or after a new / truncated file, which is `new_run`). An unfinished last line waits for its
+    newline. Shared by the issue-1540 video follower and the issue-1575 output collector, so neither
+    ever reads a whole log twice. Not thread-safe: each owner holds its own lock.
+
+    `start_tail_bytes` (the output collector): the FIRST read of the log this cursor met at start starts
+    that many bytes before its end (the cut line is dropped), so a 100+ MB session log is never read
+    whole on a broadcast box; a log that appears later (an OBS restart) is read from its start."""
+
+    def __init__(self, start_tail_bytes=None):
+        self.path = None
+        self.offset = 0
+        self.partial = b""
+        self.start_tail_bytes = start_tail_bytes
+        self.started = False
+        self.drop_first = False
+
+    def read(self, log_dir):
+        try:
+            cands = glob.glob(os.path.join(log_dir, "*.txt"))
+            if not cands:
+                return False, []
+            newest = max(cands, key=os.path.getmtime)
+            new_run = newest != self.path
+            size = os.path.getsize(newest)
+            cut = False
+            if new_run or size < self.offset:  # a new log, or one truncated in place: start over
+                self.path, self.offset, self.partial, new_run = newest, 0, b"", True
+                if not self.started and self.start_tail_bytes is not None and size > self.start_tail_bytes:
+                    self.offset, cut = size - self.start_tail_bytes, True
+            self.started = True
+            with open(newest, "rb") as fh:
+                fh.seek(self.offset)
+                data = fh.read(size - self.offset)
+        except OSError:
+            return False, []
+        self.offset += len(data)
+        parts = (self.partial + data).split(b"\n")
+        self.partial = parts.pop()
+        self.drop_first = self.drop_first or cut
+        if self.drop_first and parts:
+            parts.pop(0)  # the line the tail start cut in half
+            self.drop_first = False
+        return new_run, [raw.decode("utf-8", errors="replace").rstrip("\r") for raw in parts]
 
 
 class VideoFollower:
@@ -153,9 +205,8 @@ class VideoFollower:
         self._reset(None)
 
     def _reset(self, path):
+        self.cursor = LogCursor()
         self.path = path
-        self.offset = 0
-        self.partial = b""
         self.clock = _Clock(path)
         self.conns = {}
 
@@ -222,33 +273,16 @@ class VideoFollower:
                 if k in f:
                     c["counters"][k] = f[k]
 
-    def feed_bytes(self, data):
-        buf = self.partial + data
-        lines = buf.split(b"\n")
-        self.partial = lines.pop()  # an unfinished last line waits for its newline
-        for raw in lines:
-            self.feed_line(raw.decode("utf-8", errors="replace").rstrip("\r"))
-
     def update(self, log_dir):
-        """Read the new bytes of the newest *.txt log in LOG_DIR; a new file = a new run."""
-        try:
-            cands = glob.glob(os.path.join(log_dir, "*.txt"))
-            if not cands:
-                return
-            newest = max(cands, key=os.path.getmtime)
-            with self.lock:
-                if newest != self.path:
-                    self._reset(newest)
-                size = os.path.getsize(newest)
-                if size < self.offset:  # truncated in place: start over
-                    self._reset(newest)
-                with open(newest, "rb") as fh:
-                    fh.seek(self.offset)
-                    data = fh.read(size - self.offset)
-                self.offset += len(data)
-                self.feed_bytes(data)
-        except OSError:
-            return
+        """Read the new lines of the newest *.txt log in LOG_DIR (LogCursor); a new file = a new run."""
+        with self.lock:
+            new_run, lines = self.cursor.read(log_dir)
+            if new_run:
+                cursor = self.cursor
+                self._reset(cursor.path)
+                self.cursor = cursor
+            for line in lines:
+                self.feed_line(line)
 
     def snapshot(self, now=None):
         now = now or _dt.datetime.now().astimezone()
