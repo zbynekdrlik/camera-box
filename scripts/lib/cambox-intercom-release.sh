@@ -4,8 +4,8 @@
 # shading-release.sh pattern). SOURCE-ONLY (no shebang, no strict mode of its own).
 #
 # The intercom project (zbynekdrlik/intercom) builds and releases it; camera-box only pins and fetches
-# it. NEITHER file below exists yet, and without one everything here refuses. There is no default,
-# no "latest" and no other build. Both files are strict: each key exactly once, no other line except
+# it. Without one of the two files below everything here refuses. There is no default, no "latest"
+# and no other build. Both files are strict: each key exactly once, no other line except
 # comments.
 #
 #   scripts/cambox-intercom-release.pin     the fleet's release:
@@ -19,8 +19,9 @@
 #       INTERCOM_CAMBOX_TEST_COMMIT      that run's exact 40-character source commit
 #       INTERCOM_CAMBOX_TEST_SHA256      of the package
 #
-# Stage 1 proves the PACKAGE. Unpacking it, and checking the program's --version (which carries the
-# commit) against the pin, need the final package and are stage 2.
+# cambox_intercom_fetch proves the PACKAGE; cambox_intercom_stage unpacks it, proves the PROGRAM (its
+# --version names the pinned tag, or carries the test build's commit) and renders + checks the camera's
+# config. Everything that installs or grades the service goes through cambox_intercom_stage.
 # Seams: CAMBOX_INTERCOM_RELEASE_URL = the download base (tests: file://), CAMBOX_INTERCOM_CACHE.
 
 CAMBOX_INTERCOM_REPO="zbynekdrlik/intercom"
@@ -173,4 +174,87 @@ cambox_intercom_fetch() {
   if ! mv -f "${found[0]}" "$file"; then rm -rf "$tmp"; _cambox_intercom_pin_err "cannot keep ${file}"; return 1; fi
   rm -rf "$tmp"
   printf '%s\n' "$file"
+}
+
+# cambox_intercom_stage ROOT CAMERA DIR -> DIR (empty, absolute) gets CAMERA's three files: the
+# program `intercom-cambox`, the unit `intercom-cambox.service` (both from the proved package) and
+# `config.toml` (cambox_intercom_config_content). Prints the facts the switch program and verify-device
+# grade against, one per line: `bin=`, `unit=`, `conf=` (sha256) and `version=` (the program's
+# --version line). rc 1 + the reason, and DIR emptied again, when the package holds anything but flat
+# regular files, lacks one of the two, the program is not the declared build, or refuses the config.
+cambox_intercom_stage() {
+  local root="${1:?tree required}" camera="${2:?camera required}" dir="${3:?stage directory required}"
+  local build kind a b pkg list line name version rc=0 bad="" n_bin=0 n_unit=0 f
+  case "$dir" in /*) ;; *) _cambox_intercom_pin_err "the stage directory must be absolute, not '${dir}'"; return 1 ;; esac
+  if [ ! -d "$dir" ] || [ -n "$(ls -A "$dir" 2>/dev/null)" ]; then
+    _cambox_intercom_pin_err "${dir} is no empty directory"
+    return 1
+  fi
+  build="$(cambox_intercom_build_for "$root" "$camera")" || return 1
+  read -r kind a b _ <<<"$build"
+  pkg="$(cambox_intercom_fetch "$root" "$camera")" || return 1
+  list="$(LC_ALL=C tar -tvzf "$pkg" 2>/dev/null)" || { _cambox_intercom_pin_err "${pkg} is no readable tar.gz"; return 1; }
+  while IFS= read -r line; do
+    [ -n "$line" ] || continue
+    name="${line%% -> *}"   # a symlink line ends `name -> target`: name the member, not its target
+    name="${name##* }"
+    name="${name#./}"
+    case "$line" in -*) ;; *) bad="'${name}' is no regular file"; break ;; esac
+    case "$name" in "" | */* | ..) bad="'${name}' is not a flat file name"; break ;; esac
+    case "$name" in intercom-cambox) n_bin=$((n_bin + 1)) ;; intercom-cambox.service) n_unit=$((n_unit + 1)) ;; esac
+  done <<<"$list"
+  if [ -z "$bad" ] && { [ "$n_bin" != 1 ] || [ "$n_unit" != 1 ]; }; then
+    bad="it must hold intercom-cambox and intercom-cambox.service once each (it holds ${n_bin} and ${n_unit})"
+  fi
+  if [ -n "$bad" ]; then _cambox_intercom_pin_err "the package ${pkg}: ${bad}"; return 1; fi
+  if ! _cambox_intercom_unpack "$pkg" "$dir"; then
+    _cambox_intercom_stage_fail "$dir" "cannot unpack ${pkg}"
+    return 1
+  fi
+  if ! chmod 0755 "$dir/intercom-cambox" || ! chmod 0644 "$dir/intercom-cambox.service"; then
+    _cambox_intercom_stage_fail "$dir" "cannot set the modes in ${dir}"
+    return 1
+  fi
+  version="$(timeout 10 "$dir/intercom-cambox" --version 2>/dev/null | head -n 1)" || version=""
+  if [ "$kind" = release ]; then
+    case "$version" in "intercom-cambox ${a#v} ("*")") ;; *) bad="says '${version}', the pin is ${a}" ;; esac
+  else
+    case "$version" in "intercom-cambox "*"(${b})") ;; *) bad="says '${version}', the declared test build is commit ${b}" ;; esac
+  fi
+  if [ -n "$bad" ]; then _cambox_intercom_stage_fail "$dir" "the unpacked program ${bad}"; return 1; fi
+  if ! { cambox_intercom_config_content "$camera" && printf '\n'; } >"$dir/config.toml" || ! chmod 0644 "$dir/config.toml"; then
+    _cambox_intercom_stage_fail "$dir" "cannot write ${dir}/config.toml"
+    return 1
+  fi
+  line="$(timeout 10 "$dir/intercom-cambox" "$CAMBOX_INTERCOM_CHECK_FLAG" --config "$dir/config.toml" 2>&1)" || rc=$?
+  if [ "$rc" != 0 ]; then _cambox_intercom_stage_fail "$dir" "the program refuses the config of ${camera} (rc ${rc}): ${line}"; return 1; fi
+  for f in intercom-cambox:bin intercom-cambox.service:unit config.toml:conf; do
+    name="$(_cambox_intercom_file_sha "$dir/${f%%:*}")"
+    [ -n "$name" ] || { _cambox_intercom_stage_fail "$dir" "cannot read ${dir}/${f%%:*}"; return 1; }
+    printf '%s=%s\n' "${f#*:}" "$name"
+  done
+  printf 'version=%s\n' "$version"
+}
+
+# _cambox_intercom_unpack PACKAGE DIR -> only the two members, flat names with or without `./`.
+_cambox_intercom_unpack() {
+  tar -xzf "$1" -C "$2" --no-same-owner --no-same-permissions intercom-cambox intercom-cambox.service 2>/dev/null \
+    || tar -xzf "$1" -C "$2" --no-same-owner --no-same-permissions ./intercom-cambox ./intercom-cambox.service 2>/dev/null
+}
+
+# _cambox_intercom_stage_fail DIR REASON -> empties what cambox_intercom_stage wrote and says why.
+_cambox_intercom_stage_fail() {
+  rm -f -- "$1/intercom-cambox" "$1/intercom-cambox.service" "$1/config.toml"
+  _cambox_intercom_pin_err "$2"
+}
+
+# cambox_intercom_expect ROOT CAMERA -> cambox_intercom_stage's facts, staged in a temporary directory
+# that is removed again (verify-device (bc) grades a `service` camera against them). rc 1 + the reason.
+cambox_intercom_expect() {
+  local tmp out rc=0
+  tmp="$(mktemp -d "${TMPDIR:-/tmp}/intercom-cambox-expect.XXXXXX")" || { _cambox_intercom_pin_err "cannot make a temporary directory"; return 1; }
+  out="$(cambox_intercom_stage "${1:?tree required}" "${2:?camera required}" "$tmp")" || rc=$?
+  rm -rf -- "$tmp"
+  [ "$rc" = 0 ] || return 1
+  printf '%s\n' "$out"
 }

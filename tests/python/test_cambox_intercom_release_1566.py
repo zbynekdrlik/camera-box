@@ -76,12 +76,21 @@ FETCH = 'cambox_intercom_fetch "$1" {0}'
 FOR = 'cambox_intercom_build_for "$1" {0}'
 
 
-def test_neither_file_exists_yet_so_every_camera_is_refused():
-    assert list((REPO / "scripts").glob("cambox-intercom*.pin")) == []
+# Stage 2: the ONE pinned release (owner approved the ~13 ms latency, 6.12.2026). No test build is
+# declared, so every camera resolves to it, decided from the tree alone (no network).
+PINNED_TAG = "v1.9.43"
+PINNED_SHA = "1925d6bb0fa1f156264f549b937eeef9b9c8fe3ce203291270ddc7dfd3f3105f"
+
+
+def test_the_fleet_pins_exactly_one_release_and_no_test_build():
+    assert [p.name for p in (REPO / "scripts").glob("cambox-intercom*.pin")] == ["cambox-intercom-release.pin"]
+    text = (REPO / "scripts" / "cambox-intercom-release.pin").read_text()
+    keys = [ln.split("=", 1)[0] for ln in text.splitlines() if ln and not ln.startswith("#")]
+    assert keys == ["INTERCOM_CAMBOX_RELEASE_TAG", "INTERCOM_CAMBOX_RELEASE_SHA256"]
     for n in range(1, 8):
-        r = subprocess.run(["/bin/bash", "-c", f'. "{LIB}"; cambox_intercom_fetch "{REPO}" cam{n}'],
+        r = subprocess.run(["/bin/bash", "-c", f'. "{LIB}"; cambox_intercom_build_for "{REPO}" cam{n}'],
                            env={"PATH": "/nonexistent:/usr/bin:/bin"}, capture_output=True, text=True, timeout=60)
-        assert r.returncode == 1 and r.stdout == "" and "no intercom-cambox release is pinned" in r.stderr
+        assert r.returncode == 0 and r.stdout == f"release {PINNED_TAG} {PINNED_SHA}\n", r.stderr
 
 
 def test_a_missing_pin_never_reaches_a_download(tmp_path):
