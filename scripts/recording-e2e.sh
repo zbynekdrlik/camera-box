@@ -445,6 +445,8 @@ IMAG_OFFLINE_ACK_REASON="$(cambox_offline_ack_reason "imag")"
 # JPEG XS), resolved once from the box facts below; the JPEG XS checks before the recording.
 # shellcheck source=scripts/lib/program-inputs.sh
 . "$HERE/lib/program-inputs.sh"
+# shellcheck source=scripts/lib/cambox-intercom-burn.sh
+. "$HERE/lib/cambox-intercom-burn.sh"  # issue 1566: the burn unit takes production's intercom value
 # issue 1387 slice 2: the BLOCKING JPEG XS link continuity gate (a lost or concealed slice in the window = RED).
 # shellcheck source=scripts/lib/jxs-link-continuity.sh
 . "$HERE/lib/jxs-link-continuity.sh"
@@ -2920,12 +2922,14 @@ sshpass -p "$CAM_PW" ssh -o StrictHostKeyChecking=no root@"$CAM1_IP" \
    $(v4l2_neutral_set_default_cmd) \
    $(cpu_affinity_burn_resolve_cmd) \
    $(cambox_jxs_burn_setenv_resolve_cmd) \
+   $(cambox_intercom_burn_setenv_resolve_cmd) \
    rm -f /tmp/cbox-burn.log; \
    systemd-run --unit=$CAM1_BURN_UNIT --collect \
      --property=Restart=on-failure --property=RestartSec=3 --property=StartLimitIntervalSec=0 \
      --property=StandardOutput=append:/tmp/cbox-burn.log --property=StandardError=append:/tmp/cbox-burn.log \
      \$CPU_AFFINITY_BURN_PROPERTY \
      \$CAMBOX_JXS_BURN_SETENV \
+     \$CAMBOX_INTERCOM_BURN_SETENV \
      --setenv=CAMERA_BOX_GRABBER_OVERRATE_SELFHEAL=1 --setenv=CAMERA_BOX_GENLOCK_FPS=$GENLOCK_FPS --setenv=CAMERA_BOX_BURN_RUN_ID=$SRC_BURN_RUN_ID \
      --setenv=CAMERA_BOX_CAPTURE_STATS=/tmp/cam1-capture-stats.txt --setenv=NDI_RUNTIME_DIR_V6=/usr/lib/ndi \
      $CAM1_BURN_BIN"
@@ -3013,12 +3017,14 @@ if [ "${ALL_CAMBOX:-0}" = "1" ]; then
        $(v4l2_neutral_set_default_cmd) \
        $(cpu_affinity_burn_resolve_cmd) \
        $(cambox_jxs_burn_setenv_resolve_cmd) \
+       $(cambox_intercom_burn_setenv_resolve_cmd) \
        rm -f /tmp/cbox-burn-${_cn}.log; \
        systemd-run --unit=$_cunit --collect \
          --property=Restart=on-failure --property=RestartSec=3 --property=StartLimitIntervalSec=0 \
          --property=StandardOutput=append:/tmp/cbox-burn-${_cn}.log --property=StandardError=append:/tmp/cbox-burn-${_cn}.log \
          \$CPU_AFFINITY_BURN_PROPERTY \
          \$CAMBOX_JXS_BURN_SETENV \
+         \$CAMBOX_INTERCOM_BURN_SETENV \
          ${_cnodisplay_setenv}--setenv=CAMERA_BOX_GRABBER_OVERRATE_SELFHEAL=1 --setenv=CAMERA_BOX_GENLOCK_FPS=$GENLOCK_FPS --setenv=CAMERA_BOX_BURN_RUN_ID=$_cburn \
          --setenv=NDI_RUNTIME_DIR_V6=/usr/lib/ndi \
          $_cbin"

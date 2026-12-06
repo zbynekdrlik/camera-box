@@ -1407,6 +1407,8 @@ do_test() {
   # rig_heartbeat_write. It only needs require_sshpass above (its drift-guard --check-imag ssh'es imag).
   echo "[obs] #789 TEST-entry HARD-BLOCK: imag genlock build must be current before any measurement (owner 2026-08-19 — gates maximalne striktne, no WARN-and-proceed):"
   require_imag_genlock_current
+  # issue 1566: cam2's declared intercom mode is decided here too, before the first rig change.
+  rig_test_feed_intercom_precheck || exit 1
   # issue 1171: resolve the imag offline-leg decision ONCE so every imag OBS leg below (toggle_burn,
   # set_imag_test_program) skips a legitimately-absent (acked-offline+unreachable) imag instead of
   # aborting the whole TEST switch on 'No route to host'.
@@ -1830,6 +1832,10 @@ do_event() {
   _cam_restore_rc=0
   cam_ssh "$(rig_test_feed_painter_dropin_clear_cmds)" || _cam_restore_rc=$?   # issue 1482: before the camera-box restart
   cam_ssh "$(painter_stop_remote "$PAINTER_PIDFILE")" || _cam_restore_rc=$?
+  # issue 1566: only on a cam2 whose declared intercom is the service. Empty otherwise: nothing is sent.
+  local _service_resume
+  _service_resume="$(rig_test_feed_service_resume_cmds)" || _cam_restore_rc=$?
+  if [ -n "$_service_resume" ]; then cam_ssh "$_service_resume" || _cam_restore_rc=$?; fi
   if [ "$_cam_restore_rc" -ne 0 ]; then
     echo "WARNING #868: cam-side restore FAILED (rc=$_cam_restore_rc) — continuing to the OBS burn-clear so no burn is stranded ON; EVENT mode will still exit non-zero." >&2
   fi
