@@ -64,6 +64,7 @@ import bundle_state_gather as bsg  # noqa: E402
 # never rebound.
 from bundle_state_serverlog import log  # noqa: E402
 import bundle_state_video  # noqa: E402  (issue 1540: the per-connection video counters)
+import bundle_state_output  # noqa: E402  (issue 1575: the stream-output zero-loss window)
 from bundle_state_windows import (  # noqa: E402
     _parse_tasklist_obs_process_names,
     gather_vb_matrix_facet,
@@ -519,6 +520,7 @@ class _State:
         self.lock = threading.Lock()
         self.last_record_dir = None
         self.video = bundle_state_video.VideoFollower(bundle_state_video.node_name())  # issue 1540
+        self.output = None  # issue 1575: the OutputCollector main() starts (None = not sampling)
 
 
 def make_handler(args, state):
@@ -539,6 +541,8 @@ def make_handler(args, state):
                 self._send_json(state.video.snapshot())
             elif path == "/video-nodes.json":  # issue 1540 slice 3: the venue's node list
                 self._serve_video_nodes()
+            elif path == "/stream-output.json":  # issue 1575: served from memory, no gather
+                self._serve_stream_output()
             else:
                 self._serve_record_file(path)
 
@@ -550,6 +554,13 @@ def make_handler(args, state):
                 self.end_headers()
                 return
             self._send_json(payload)
+
+        def _serve_stream_output(self):
+            if state.output is None:
+                self.send_response(503)
+                self.end_headers()
+                return
+            self._send_json(state.output.payload())
 
         def _send_json(self, payload):
             body = json.dumps(payload, indent=2).encode("utf-8")
@@ -691,6 +702,8 @@ def main(argv=None):
         args.obs_install_scan_root = list(DEFAULT_OBS_INSTALL_SCAN_ROOTS)
 
     state = _State()
+    state.output = bundle_state_output.OutputCollector(state.video.node, args.obs_log_dir)
+    state.output.start()
     handler = make_handler(args, state)
     httpd = ThreadingHTTPServer(("0.0.0.0", args.port), handler)
     log(
