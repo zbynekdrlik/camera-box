@@ -1,0 +1,31 @@
+# issue 1565: keep the newest STRIH_RECORDINGS_KEEP service days on a strih box. TEMPLATE:
+# scripts/lib/strih-recordings-keep.sh (setup-strih step 16m) fills the User= line with the operator and
+# installs it as /etc/systemd/system/strih-recordings-keep.service; verify-strih item 50 grades it. Only
+# strih-recordings-keep.timer starts it. A SYSTEM unit, because rig-background.slice (the CPUs OBS does
+# not use) belongs to the system manager and a --user unit cannot join it; it runs as the operator, who
+# owns the recordings, with no capability.
+[Unit]
+Description=Keep the newest service days of recordings on this strih box (issue 1565)
+Documentation=https://github.com/zbynekdrlik/camera-box
+
+[Service]
+Type=oneshot
+User=@USER@
+ExecStart=/usr/local/lib/camera-box/recordings-keep/strih-recordings-keep.sh --execute
+# Exit 3 = held by a normal state (OBS records or is off, a file is open or fresh, the box just booted,
+# outside 05:00-07:00, a run that was paused): no failure. Any other failure stays failed, and verify-strih reports it. Nothing
+# is tried again before the next night.
+SuccessExitStatus=3
+# The time limit = the script's SRK_WINDOW_MARGIN_S (a test compares them). A killed run leaves whole
+# files: a delete is one unlink call, done before or after the kill.
+TimeoutStartSec=600
+TimeoutStopSec=30
+Slice=rig-background.slice
+Nice=19
+IOSchedulingClass=idle
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=full
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=strih-recordings-keep

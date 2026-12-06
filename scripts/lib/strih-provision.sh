@@ -1756,6 +1756,11 @@ if ! declare -F strih_egress_pacing_install >/dev/null; then
   # shellcheck source=scripts/lib/strih-egress-pacing.sh
   . "$(dirname "${BASH_SOURCE[0]}")/strih-egress-pacing.sh"
 fi
+# --- issue 1565: keep the newest operator recordings on a strih box (setup step 16m + verify item 50) ----
+if ! declare -F strih_recordings_keep_install >/dev/null; then
+  # shellcheck source=scripts/lib/strih-recordings-keep.sh
+  . "$(dirname "${BASH_SOURCE[0]}")/strih-recordings-keep.sh"
+fi
 
 # --- issue 1357: strih-snv as the OBS-box appliance (the shared baseline's per-box facts) ------------
 # setup-strih.sh now runs the SAME appliance baseline as imag (scripts/lib/obs-box-baseline.sh: plain
