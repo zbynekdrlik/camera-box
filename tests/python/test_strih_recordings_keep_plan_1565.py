@@ -35,12 +35,13 @@ def rec(name, size=20 * GIB, mtime=None, kind="f", ident="1:1"):
     return "%s %s %s %s.0000000000 %s" % (kind, ident, size, mtime, name)
 
 
-def plan(records, keep="2", now=NOW):
-    """-> (rc, {name: row kind}, stderr, the raw rows)."""
+def plan(records, keep="2", now=NOW, setup=""):
+    """-> (rc, {name: row kind}, stderr, the raw rows). SETUP: bash run after the script is sourced."""
+    env = dict(os.environ, TZ="America/New_York", TZDIR="/nowhere")
     r = subprocess.run(
-        ["bash", "-c", 'set -euo pipefail; . "$1"; shift; rc=0; srk_plan "$@" || rc=$?; '
+        ["bash", "-c", 'set -euo pipefail; . "$1"; shift; ' + setup + '\nrc=0; srk_plan "$@" || rc=$?; '
                        'printf "%s\\0" "$rc" ${SRK_PLAN[@]+"${SRK_PLAN[@]}"}', "t", str(SCRIPT), str(now), keep, *records],
-        capture_output=True, timeout=60, env=dict(os.environ, TZ="America/New_York", TZDIR="/nowhere"))
+        capture_output=True, timeout=60, env=env)
     assert r.returncode == 0, r.stderr.decode()
     parts = r.stdout.decode("utf-8", "surrogateescape").split("\0")[:-1]
     rows = [p.split(" ", 4) for p in parts[1:]]
@@ -656,6 +657,39 @@ def test_a_name_in_the_repeated_hour_is_read_as_the_second_pass():
     rc, got, err, _ = plan([rec(n, mtime=first + 1200)] + later, now=now)
     assert rc != 0 and got == {} and "not after its start" in err, err
 
+
+
+# A `date` that reads an offset-less local time in the repeated hour as the FIRST pass (+0200), the way
+# the CI runner's date did (issue 1565, CI run 47665211638); every other call goes to the real date. A
+# function in the test's own shell (the script pins PATH), like the probe replacements of the run tests.
+FIRST_PASS_DATE = r'''
+date() {
+  local -a args=("$@"); local i s e
+  for i in "${!args[@]}"; do
+    if [ "${args[$i]}" = "-d" ]; then
+      s="${args[$((i + 1))]}"
+      if [[ "$s" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}\ [0-9]{2}:[0-9]{2}:[0-9]{2}$ ]]; then
+        e="$(command date -d "$s +0200" +%s)"
+        if [ "$(command date -d "@$e" '+%Y-%m-%d %H:%M:%S')" = "$s" ]; then args[$((i + 1))]="@$e"; fi
+      fi
+    fi
+  done
+  command date "${args[@]}"
+}
+'''
+
+
+def test_the_repeated_hour_is_the_second_pass_whatever_date_picks():
+    """date's own choice in the repeated hour differs between machines (dev1: the second pass, the CI
+    runner: the first). The plan must not depend on it: 02:30 on 25.10.2026 is ALWAYS the later pass."""
+    n = "2026-10-25 02-30-00.mkv"
+    now = _epoch("2026-11-05 05-30-00")
+    later = [rec("2026-10-28 17-58-00.mkv"), rec("2026-11-01 09-58-00.mkv")]
+    first = _epoch(n[:19], fold=0)
+    rc, got, err, _ = plan([rec(n, mtime=first + 1200)] + later, now=now, setup=FIRST_PASS_DATE)
+    assert rc != 0 and got == {} and "not after its start" in err, err
+    # the stand-in changes nothing outside the repeated hour
+    assert plan([rec(x) for x in NINE], setup=FIRST_PASS_DATE)[:2] == plan([rec(x) for x in NINE])[:2]
 
 # --- the time zone --------------------------------------------------------------------------------------------
 
