@@ -157,6 +157,10 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # strih_platform() above; the Windows path stays byte-identical (an empty prefix, no banner).
 # shellcheck source=scripts/lib/strih-snv-preflight.sh
 . "$HERE/lib/strih-snv-preflight.sh"
+# issue 1575: the live stream-output zero-loss window of strih + stream, read over HTTP (one GET per
+# box from its :8899 server, no ssh, no OBS-WebSocket) and graded by stream_output_verdict.py.
+# shellcheck source=scripts/lib/event-stream-output-facet.sh
+. "$HERE/lib/event-stream-output-facet.sh"
 # #863: WARN-only (never `exit`) verification that the PERMANENT cam2-painter.service genuinely
 # came back active + painting after cleanup() restarts it below -- a fire-and-forget restart call
 # that used to be a silent no-op (the permanent painter unit was never installed, see #863).
@@ -982,6 +986,9 @@ fi
 # per MikroTik; a FAIL here is a network problem to fix (or a deliberate change to --capture + PR).
 echo "[0/8] venue network rules gate -- the SNV MikroTiks must pass the network rules (issue 1554)"
 "$HERE/netcfg-rules.sh" --venue snv || exit 1
+
+echo "[0/8] stream output zero-loss window -- render, GPU, program input and consumers clean over minutes (issue 1575)"
+event_stream_output_gate "$HERE" strih "$STRIH" stream "$STREAM" || exit 1
 
 # DanteSync NTP+PTP precondition gate (#7) — THE FIRST hard step. The whole test is
 # worthless unless EVERY measured node (cam1, cam2, strih, stream) is BOTH NTP-synced

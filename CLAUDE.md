@@ -194,7 +194,7 @@ Rules live in `.claude/rules/` and auto-load on their `paths:`. One short line p
 - imag-nb power/thermal envelope → imag-power-envelope.md
 - imag display-path drift facets → imag-display-path.md
 - strih/stream :8899 BundleStateServer … → bundle-state-watchdog.md
-- bundle-state SERVER internals → bundle-state-gather-latency.md
+- bundle-state server, stream-output window → bundle-state-gather-latency.md + stream-output-verdict.md
 - non-60 source-cadence alert → cadence-watchdog.md
 - OBS audio-timeline-lag alert → audio-lag-watchdog.md
 - Render-freeze / relock-storm alert → render-freeze-watchdog.md
@@ -241,8 +241,6 @@ Rules live in `.claude/rules/` and auto-load on their `paths:`. One short line p
 **NEVER delete `targets.md`** — it contains IP addresses for all deployment targets (Windows and cameras). This file has been accidentally deleted multiple times during PR cleanup. DO NOT remove it.
 
 ## Every-ticket rules (full text in `.claude/rules/`, issue 1552)
-
-Pointers; the rule file holds the incidents and the full recipe.
 
 - a `fix: #N` / `close #N` substring in ANY commit, PR title or PR body auto-closes #N on merge (negation does not protect) — write `fix(#N):` or `issue N` → `commit-message-gotchas.md`
 - a commit message with a backtick, `$` or `%` goes through the quoted heredoc (`<<'EOF'`), never a double-quoted `-m` → `commit-message-gotchas.md`

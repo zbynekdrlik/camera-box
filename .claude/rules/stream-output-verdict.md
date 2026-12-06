@@ -1,0 +1,67 @@
+---
+paths:
+  - "scripts/stream_output_verdict.py"
+  - "scripts/bundle_state_output.py"
+  - "scripts/bundle-state-server.py"
+  - "scripts/lib/event-stream-output-facet.sh"
+  - "scripts/event_assert.py"
+  - "tests/python/test_stream_output_verdict_1575.py"
+  - "tests/python/test_bundle_state_output_1575.py"
+  - "tests/python/test_event_stream_output_1575.py"
+---
+
+# The live stream-output zero-loss verdict (issue 1575)
+
+Owner, 6.12.2026: on 5.12 the stream output stuttered ~18 min (render `lagged` 1831 frames, `JXS PGM src`
+relocked 174x and dropped 1920, the GPU capped at 780 MHz) while every check read the input side clean.
+"Clean" was claimed from inputs. The rule since: **never report the stream (or an event) clean without
+this verdict, and an end-to-end claim needs `scope: end_to_end`** (a box that streams nothing reads
+`box_only`).
+
+## Pieces
+
+- `scripts/stream_output_verdict.py` -- PURE grading (`grade(payload)`), the CLI `check --url` /
+  `grade PATH`. Exit 0 PASS, 1 FAIL, 2 UNKNOWN (and 2 for a box_only PASS under
+  `--require-end-to-end`). `--absent-ok`: a 404 reads `ABSENT`, exit 0 -- the E2E opt-in only.
+- `scripts/bundle_state_output.py` -- `OutputCollector`, a thread inside the `:8899` bundle-state server,
+  served at `/stream-output.json` (the window + the server's own verdict). Every 10 s: the NEW lines of
+  the newest OBS log (`bundle_state_video.LogCursor`, first read = the last 1 MiB), on the stream role
+  the restreamer's local `127.0.0.1:8910/api/v1/status` and the stream monitor's state file
+  (`%t/strih-stream-monitor.json`, its `vlc_stats`), and every 30 s one niced, 5 s-bounded `nvidia-smi`.
+  Window 300 s in memory. It reports its own cost (`collector.sample_ms_max`).
+- `scripts/lib/event-stream-output-facet.sh` -- dev1 side: one HTTP GET per box, graded by the same CLI.
+  `event_stream_output_json` feeds event_assert item `stream_output` (rig-mode.sh EVENT); the
+  `event_stream_output_gate` is the E2E `[0/8]` preflight after the netcfg gate.
+
+## Stages (FAIL on any lost/late frame or audio hole inside the window)
+
+- render: any `program-render-audit` window with `lagged` > 0, fps under target - 0.5, or avg frame time
+  over the frame budget.
+- gpu: an active throttle reason (`sw_power_cap`, thermal, `hw_slowdown`, power brake), or not P0 under
+  load (util >= 10 %). An unread nvidia-smi = unknown.
+- audio: `audio-telemetry #800 mix` `mixed_late` rising.
+- program_input (stream role): `JXS PGM src` / `NDI 2ME PGM` -- an input whose `received` rises is
+  active; relocks / underruns / dropped_due / late_holds / backward_regime_ticks rising, a counter
+  restart, or JPEG XS lost_slices / concealed / undecodable in a window. No active input = unknown.
+  Other inputs (the 60->30 backup camera drops by design) are never kept.
+- restreamer (stream role): `ingest_gaps` arrival_gaps / source_ts_jumps / dropped_frames rising, or a
+  publisher reconnect. Not connected now = idle.
+- vlc (stream role): lostpictures / lostabuffers / demuxcorrupted / demuxdiscontinuity rising between two
+  `playing` reads of the same VLC start. Not playing = idle.
+
+Verdict: any fault = FAIL; else any unknown, or a window covering < 120 s = UNKNOWN; else PASS. The
+first 60 s after an OBS start are not counted (`OBS_START_SETTLE_S`, owner 1.12.2026).
+
+## Gotchas
+
+- The cumulative counters (`relocks=2` since the OBS start) are graded as RISES inside the window,
+  never as absolute values; a value going DOWN is a restart (fault on an input, a new session for
+  mixed_late).
+- OBS log lines carry only HH:MM:SS: each row is dated to the day nearest the sampling wall clock, so a
+  tail-started cursor across midnight lands right.
+- A new OBS log = a new run: the input dicts are CLEARED (not their deques emptied), or a gone input
+  stays as an empty key.
+- PASSIVE by construction (pinned by tests): no ssh, no OBS-WebSocket, nothing written to OBS.
+- Rollout: a server tree not redeployed answers 404. The E2E gate reads that `ABSENT` as a loud NOTE
+  (opt-in); the EVENT contract never accepts it. Flip the gate to enforced (drop `--absent-ok`) once
+  strih-snv + stream-snv serve the route -- an open line on issue 1575.

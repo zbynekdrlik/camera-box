@@ -244,6 +244,8 @@ RIG_MODE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # Source-only lib, no side effects at source time.
 # shellcheck source=scripts/lib/event-jxs-facet.sh
 . "$RIG_MODE_DIR/lib/event-jxs-facet.sh"
+# shellcheck source=scripts/lib/event-stream-output-facet.sh
+. "$RIG_MODE_DIR/lib/event-stream-output-facet.sh"
 # issue 1387 (owner 1.11.2026): the operator picks the camera of a strih JPEG XS input in its Kamera list;
 # TEST and EVENT put the declared camera back next to the strih NDI mapping (the issue-399 parity), the
 # rc recorded and folded into the exit. Source-only lib, no side effects at source time.
@@ -1745,6 +1747,13 @@ event_mode_assert() {
   jxs_json="$(event_jxs_declared_add "$jxs_json" "$STRIH_IP" "$STREAM_IP")"
   echo "    [jpeg-xs] $jxs_json"
 
+  # --- issue 1575: the stream output zero-loss window (render, GPU, program input, consumers) ------
+  # Each OBS box's :8899 server keeps a window of minutes in memory; one HTTP GET per box, graded on
+  # dev1 by stream_output_verdict.py. No ssh, no OBS-WebSocket. Unread / UNKNOWN / FAIL fails closed.
+  local so_json
+  so_json="$(event_stream_output_json "$here" strih "$STRIH_IP" stream "$STREAM_IP")" || so_json="{}"
+  echo "    [stream-output] $so_json"
+
   # --- assemble the facts JSON + decide -------------------------------------------------------
   jq -n \
     --argjson fleet_paint_process_counts "$paint_json" \
@@ -1758,6 +1767,7 @@ event_mode_assert() {
     --argjson ndi_mismatches "$ndi_mismatches" \
     --argjson artifacts_existing "$artifacts_json" \
     --argjson jxs_windows "$jxs_json" \
+    --argjson stream_output "$so_json" \
     --arg latency_detail "$latency_detail" \
     '{
       fleet_paint_process_counts: $fleet_paint_process_counts,
@@ -1771,6 +1781,7 @@ event_mode_assert() {
       ndi_mismatches: $ndi_mismatches,
       artifacts_existing: $artifacts_existing,
       jxs_windows: $jxs_windows,
+      stream_output: $stream_output,
       details: {latency_calibrated: $latency_detail}
     }' > "$facts_json"
 

@@ -28,7 +28,7 @@ import json
 import re
 import sys
 
-# The contract items (8 since #722, + jxs_live since issue 1387), in a FIXED order -- both the
+# The contract items (8 since #722, + jxs_live since issue 1387, + stream_output since issue 1575), in a FIXED order -- both the
 # Slovak summary and the aggregate() failed-items list always follow this order, never
 # dict/insertion order (a missing/absent item must never silently vanish from the printed summary).
 ITEM_ORDER = [
@@ -41,6 +41,7 @@ ITEM_ORDER = [
     "ndi_mapping",
     "artifacts_cleared",
     "jxs_live",
+    "stream_output",
 ]
 
 ITEM_LABELS_SK = {
@@ -53,6 +54,7 @@ ITEM_LABELS_SK = {
     "ndi_mapping": "mapovanie kamier je spravne (#399)",
     "artifacts_cleared": "testovacie artefakty su vymazane",
     "jxs_live": "vsetky JPEG XS vstupy a vystupy prenasaju snimky",
+    "stream_output": "vystup strih/stream OBS bez straty za posledne minuty (render, GPU, vstup programu, odberatelia)",
 }
 
 
@@ -326,6 +328,43 @@ def jxs_live_detail(jxs_windows) -> str:
 
 
 # ---------------------------------------------------------------------------
+# Item 10 -- issue 1575: the stream output zero-loss window of every OBS box.
+# ---------------------------------------------------------------------------
+
+STREAM_OUTPUT_BOXES = ("strih", "stream")
+
+
+def stream_output_ok(stream_output) -> bool:
+    """stream_output: {box: <verdict of stream_output_verdict.py check> | None} from rig-mode.sh
+    (scripts/lib/event-stream-output-facet.sh). PASS iff BOTH OBS boxes (strih, stream) are present and
+    each verdict is PASS over its window of minutes -- a box_only PASS is enough before an event (nothing
+    streamed yet). A missing box, an unread box (None), a FAIL or an UNKNOWN (a short window, an unread
+    stage) fails CLOSED (#1225). A capped GPU or a lagged render is a FAIL here (issue 1569)."""
+    if not isinstance(stream_output, dict):
+        return False
+    for box in STREAM_OUTPUT_BOXES:
+        v = stream_output.get(box)
+        if not isinstance(v, dict) or v.get("verdict") != "PASS":
+            return False
+    return True
+
+
+def stream_output_detail(stream_output) -> str:
+    """Each box that is not PASS, with its verdict and first reasons; empty when both pass."""
+    if not isinstance(stream_output, dict):
+        return "stav vystupu OBS sa nepodarilo precitat"
+    parts = []
+    for box in STREAM_OUTPUT_BOXES:
+        v = stream_output.get(box)
+        if not isinstance(v, dict):
+            parts.append(f"{box}: necitatelne (:8899/stream-output.json)")
+        elif v.get("verdict") != "PASS":
+            reasons = [str(r) for r in (v.get("reasons") or [])][:2]
+            parts.append(f"{box}: {v.get('verdict') or '?'} -- {'; '.join(reasons) or 'bez dovodu'}")
+    return "; ".join(parts)
+
+
+# ---------------------------------------------------------------------------
 # Aggregation.
 # ---------------------------------------------------------------------------
 
@@ -391,6 +430,7 @@ def compute_item_results(facts: dict) -> dict:
         "ndi_mapping": ndi_mapping_ok(facts.get("ndi_mismatches", [])),
         "artifacts_cleared": artifacts_cleared_ok(facts.get("artifacts_existing", [])),
         "jxs_live": jxs_live_ok(facts.get("jxs_windows")),
+        "stream_output": stream_output_ok(facts.get("stream_output")),
     }
 
 
@@ -421,6 +461,9 @@ def main(argv=None):
     jxs_detail = jxs_live_detail(facts.get("jxs_windows"))
     if jxs_detail:
         details.setdefault("jxs_live", jxs_detail)
+    so_detail = stream_output_detail(facts.get("stream_output"))
+    if so_detail:
+        details.setdefault("stream_output", so_detail)
     summary = format_summary_sk(overall_pass, item_results, details)
     print(summary)
 
