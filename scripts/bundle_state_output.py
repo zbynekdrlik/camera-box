@@ -218,15 +218,24 @@ class OutputCollector:
     def sample(self, now=None):
         t0 = time.perf_counter()
         now = self.clock() if now is None else now
+        # The slow reads (restreamer HTTP up to 2 s, nvidia-smi up to 5 s) run OUTSIDE the lock, so a
+        # /stream-output.json request never waits on them; only the in-memory appends hold it.
+        consumers = None
+        if self.role == "stream":
+            consumers = (dict(t=now, **self.restreamer_reader(self.restreamer_url)),
+                         dict(t=now, **read_vlc(self.vlc_state_file, now)))
+        gpu = None
+        if self.last_gpu is None or now - self.last_gpu >= GPU_EVERY_S:
+            self.last_gpu = now
+            gpu = dict(t=now, **self.gpu_reader())
         with self.lock:
             self.sample_now = now
-            self._read_log()
-            if self.role == "stream":
-                self.series["restreamer"].append(dict(t=now, **self.restreamer_reader(self.restreamer_url)))
-                self.series["vlc"].append(dict(t=now, **read_vlc(self.vlc_state_file, now)))
-            if self.last_gpu is None or now - self.last_gpu >= GPU_EVERY_S:
-                self.last_gpu = now
-                self.series["gpu"].append(dict(t=now, **self.gpu_reader()))
+            self._read_log()  # the NEW bytes only (a tail cut on every new run), parsed into the deques
+            if consumers is not None:
+                self.series["restreamer"].append(consumers[0])
+                self.series["vlc"].append(consumers[1])
+            if gpu is not None:
+                self.series["gpu"].append(gpu)
             self._prune(now)
             self.samples += 1
             self.sample_ms_last = (time.perf_counter() - t0) * 1000.0

@@ -176,6 +176,29 @@ def test_a_publisher_reconnect_fails():
     assert "reconnected" in _grade(p)["stages"]["restreamer"]["detail"]
 
 
+def test_a_publisher_that_drops_and_stays_down_is_never_a_pass():
+    p = _clean(streaming=True)
+    for r in p["restreamer"][20:]:
+        r["connected"] = False
+    v = _grade(p)
+    assert v["verdict"] == "UNKNOWN" and v["stages"]["restreamer"]["status"] == "unknown", v
+
+
+def test_a_vlc_that_stops_while_the_stream_stays_published_fails():
+    p = _clean(streaming=True)
+    for r in p["vlc"][25:]:
+        r["state"] = "stopped"
+    v = _grade(p)
+    assert v["verdict"] == "FAIL" and "stopped or restarted while published +1" in v["stages"]["vlc"]["detail"], v
+
+
+def test_a_vlc_restart_while_the_stream_stays_published_fails():
+    p = _clean(streaming=True)
+    for r in p["vlc"][25:]:
+        r["starts"] = 3
+    assert _grade(p)["stages"]["vlc"]["status"] == "fault"
+
+
 def test_a_stream_that_only_starts_in_the_window_is_not_a_reconnect():
     p = _clean()
     for r in p["restreamer"][20:]:
@@ -198,7 +221,12 @@ def test_vlc_lost_pictures_while_playing_fail():
 
 
 def test_a_vlc_restart_resets_its_counters_without_a_fault():
+    # the operator closed VLC with nothing published: its counters start over, nothing was lost
     p = _clean(streaming=True)
+    for r in p["restreamer"][20:]:
+        r["connected"] = False
+    for r in p["restreamer"][27:]:
+        r["connected"] = True
     for r in p["vlc"][25:]:
         r["starts"] = 3
         r["stats"] = dict(r["stats"], lostpictures=0)

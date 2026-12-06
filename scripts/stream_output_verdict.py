@@ -194,25 +194,36 @@ def grade_restreamer(rows):
         dropped = dropped or (seen and not s)
     if faults:
         return _stage(FAULT, "; ".join(faults))
+    if any(states) and not states[-1]:
+        # a stop inside the window: a deliberate end or a loss -- never a pass until the window is clear
+        return _stage(UNKNOWN, "the publisher stopped inside the window (a deliberate stop or a loss)")
     if not states[-1]:
         return _stage(IDLE, "nothing is published to restreamer")
     return _stage(OK, f"{len(good)} reads, receiving, 0 gaps / jumps / dropped frames")
 
 
-def grade_vlc(rows):
+def grade_vlc(rows, restreamer_rows=()):
     good = [r for r in rows if r.get("ok")]
     if not good:
         err = next((r.get("error") for r in reversed(rows) if r.get("error")), "no read in the window")
         return _stage(UNKNOWN, f"VLC monitor state unread: {err}")
-    faults = {}
+    pub = [r for r in restreamer_rows if r.get("ok")]
+    published_throughout = bool(pub) and all(r.get("connected") for r in pub)
+    faults, broke = {}, 0
     for a, b in zip(good, good[1:]):
         if a.get("state") != "playing" or b.get("state") != "playing" or a.get("starts") != b.get("starts"):
-            continue  # a VLC (re)start or a pause is not a stream loss; only playing -> playing counts
+            # A VLC that leaves `playing` or restarts while the stream stayed published lost the stream
+            # (the operator hears the hole); with the publisher gone the restreamer stage owns it.
+            if a.get("state") == "playing" and published_throughout:
+                broke += 1
+            continue
         sa, sb = a.get("stats") or {}, b.get("stats") or {}
         for field in VLC_LOSS_FIELDS:
             d = _num(sb.get(field)) - _num(sa.get(field))
             if d > 0:
                 faults[field] = faults.get(field, 0) + int(d)
+    if broke:
+        faults["stopped or restarted while published"] = broke
     if faults:
         return _stage(FAULT, "VLC " + ", ".join(f"{k} +{v}" for k, v in sorted(faults.items())))
     if good[-1].get("state") != "playing":
@@ -239,7 +250,7 @@ def grade(payload, now=None):
         "audio": grade_audio(_rows(payload.get("mix"), settled)),
         "restreamer": (grade_restreamer(_rows(payload.get("restreamer"), lo))
                        if stream_role else _stage(NA, "not the stream box")),
-        "vlc": grade_vlc(_rows(payload.get("vlc"), lo)) if stream_role else _stage(NA, "not the stream box"),
+        "vlc": grade_vlc(_rows(payload.get("vlc"), lo), _rows(payload.get("restreamer"), lo)) if stream_role else _stage(NA, "not the stream box"),
     }
     faults = [f"{k}: {v['detail']}" for k, v in stages.items() if v["status"] == FAULT]
     unknowns = [f"{k}: {v['detail']}" for k, v in stages.items() if v["status"] == UNKNOWN]

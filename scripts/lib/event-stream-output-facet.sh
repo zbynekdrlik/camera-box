@@ -22,6 +22,8 @@
 #       (default 8899, the bundle-state server) is the test seam.
 #   event_stream_output_gate HERE NAME HOST [NAME HOST ...] -> the E2E preflight: one line per box,
 #       rc 0 iff every box reads PASS (box_only accepted: nothing is streamed before the run), else 1.
+#       While any box reads UNKNOWN (a window still filling after a restart) it re-reads every
+#       EVENT_STREAM_OUTPUT_POLL_S (20 s) for at most EVENT_STREAM_OUTPUT_SETTLE_S (240 s); FAIL is final.
 #       It reads with EVENT_STREAM_OUTPUT_ABSENT_OK=1: a box whose server predates the route (404, the
 #       tree not redeployed yet) reads ABSENT = a loud NOTE, not graded (the issue-756 opt-in step; the
 #       flip to enforced is an open line on issue 1575). The EVENT contract never sets it.
@@ -53,9 +55,25 @@ event_stream_output_json() {
   return 0
 }
 
+_event_stream_output_any_unknown() {
+  jq -e '[.[] | if type == "object" then .verdict else "UNREAD" end] | any(. == "UNKNOWN")' >/dev/null 2>&1 <<<"$1"
+}
+
 event_stream_output_gate() {
-  local here="$1" json name verdict rc=0
+  local here="$1" json name verdict rc=0 i
+  # A window that is still filling (the server or OBS restarted < ~3 min ago: 120 s of coverage, the 60 s
+  # OBS-start settle, two `#800 mix` lines) reads UNKNOWN; a loss is FAIL at once. So re-read every POLL_S
+  # while any box is UNKNOWN, at most SETTLE_S, then grade the last read (the genlock settle-wait shape).
+  local settle="${EVENT_STREAM_OUTPUT_SETTLE_S:-240}" poll="${EVENT_STREAM_OUTPUT_POLL_S:-20}"
+  [[ $settle =~ ^[0123456789]{1,4}$ ]] || settle=240
+  [[ $poll =~ ^[123456789][0123456789]{0,3}$ ]] || poll=20
   json="$(EVENT_STREAM_OUTPUT_ABSENT_OK=1 event_stream_output_json "$@")"
+  for ((i = 0; i * poll < settle; i++)); do
+    _event_stream_output_any_unknown "$json" || break
+    echo "    stream output window still filling (UNKNOWN) -- re-read in ${poll} s ($(( (i + 1) * poll ))/${settle} s)"
+    sleep "$poll"
+    json="$(EVENT_STREAM_OUTPUT_ABSENT_OK=1 event_stream_output_json "$@")"
+  done
   shift
   while [ "$#" -ge 2 ]; do
     name="$1"

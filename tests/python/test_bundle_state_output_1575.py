@@ -305,6 +305,37 @@ def test_the_server_serves_the_window_from_memory(tmp_path):
         proc.wait(timeout=10)
 
 
+def test_a_server_whose_collector_is_not_started_answers_503(tmp_path):
+    """The route before main() set the collector: 503, which the CLI reads as UNKNOWN (never a pass)."""
+    import importlib.util
+    import threading
+    from http.server import ThreadingHTTPServer
+    from types import SimpleNamespace
+    import urllib.error
+
+    spec = importlib.util.spec_from_file_location("bss_1575", _SCRIPTS / "bundle-state-server.py")
+    bss = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(bss)
+    state = bss._State()
+    assert state.output is None
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), bss.make_handler(SimpleNamespace(obs_log_dir=str(tmp_path)), state))
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        url = f"http://127.0.0.1:{srv.server_address[1]}/stream-output.json"
+        try:
+            urllib.request.urlopen(url, timeout=5)
+            code = 200
+        except urllib.error.HTTPError as e:
+            code = e.code
+        cli = subprocess.run([sys.executable, str(_SCRIPTS / "stream_output_verdict.py"), "check", "--url", url],
+                             capture_output=True, text=True, timeout=30)
+    finally:
+        srv.shutdown()
+        srv.server_close()
+    assert code == 503
+    assert cli.returncode == 2 and json.loads(cli.stdout)["verdict"] == "UNKNOWN"
+
+
 def test_the_log_cursor_reads_appended_lines_once(tmp_path):
     p = tmp_path / LOG_NAME
     p.write_text("a\nb")

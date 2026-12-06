@@ -178,7 +178,9 @@ class LogCursor:
             cut = False
             if new_run or size < self.offset:  # a new log, or one truncated in place: start over
                 self.path, self.offset, self.partial, new_run = newest, 0, b"", True
-                if not self.started and self.start_tail_bytes is not None and size > self.start_tail_bytes:
+                # Every new run, not only the first read: a log that is already past the tail when first
+                # seen (the newest file flipped back to an old session) is never read whole.
+                if self.start_tail_bytes is not None and size > self.start_tail_bytes:
                     self.offset, cut = size - self.start_tail_bytes, True
             self.started = True
             with open(newest, "rb") as fh:

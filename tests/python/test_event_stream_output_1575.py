@@ -90,9 +90,10 @@ def _window(**patch):
     return json.dumps(p).encode()
 
 
-def _lib(body, *args, port="9"):
+def _lib(body, *args, port="9", settle="0"):
     script = 'set -euo pipefail\n. "$1"\nshift\n' + body
-    env = dict(os.environ, EVENT_STREAM_OUTPUT_PORT=port, EVENT_STREAM_OUTPUT_TIMEOUT="20")
+    env = dict(os.environ, EVENT_STREAM_OUTPUT_PORT=port, EVENT_STREAM_OUTPUT_TIMEOUT="20",
+               EVENT_STREAM_OUTPUT_SETTLE_S=settle, EVENT_STREAM_OUTPUT_POLL_S="1")
     return subprocess.run(["bash", "-c", script, "harness", str(LIB), *args],
                           capture_output=True, text=True, timeout=60, env=env)
 
@@ -143,6 +144,87 @@ def test_the_gate_accepts_absent_only_as_a_loud_note_and_fails_unknown():
         srv.close()
     assert "RC=0" in absent.stdout and absent.stdout.count("NOTE -- opt-in step (issue 1575)") == 2, absent.stdout
     assert "strih: stream output UNKNOWN" in dead.stdout and "RC=1" in dead.stdout, dead.stdout
+
+
+class _Sequence:
+    """A :8899 server whose window FILLS: the first N answers are a short window, then a full one."""
+
+    def __init__(self, short, full, n_short):
+        outer = self
+        self.count = 0
+
+        class H(BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def do_GET(self):
+                outer.count += 1
+                body = short if outer.count <= n_short else full
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(body)
+
+        self.srv = HTTPServer(("127.0.0.1", 0), H)
+        self.port = str(self.srv.server_address[1])
+        threading.Thread(target=self.srv.serve_forever, daemon=True).start()
+
+    def close(self):
+        self.srv.shutdown()
+        self.srv.server_close()
+
+
+def _present(p):
+    """Shift a fixture window (ending at NOW) to the real present, so the CLI's own clock grades it."""
+    import time
+    shift = time.time() - NOW
+    for k in ("now_epoch", "collector_start_epoch", "run_start_epoch"):
+        p[k] += shift
+    for series in ("render", "mix", "gpu", "restreamer", "vlc"):
+        for r in p[series]:
+            r["t"] += shift
+    for per in (p["inputs"], p["jxs"]):
+        for rows in per.values():
+            for r in rows:
+                r["t"] += shift
+    return p
+
+
+def test_the_gate_waits_while_the_window_fills_then_grades():
+    full = _present(_clean())
+    short = json.loads(json.dumps(full))
+    short["collector_start_epoch"] = short["now_epoch"] - 30  # the server restarted 30 s ago
+    srv = _Sequence(json.dumps(short).encode(), json.dumps(full).encode(), n_short=2)
+    try:
+        r = _lib('if event_stream_output_gate "$1" stream 127.0.0.1; then echo RC=0; else echo "RC=$?"; fi\n',
+                 str(SCRIPTS), port=srv.port, settle="10")
+    finally:
+        srv.close()
+    assert "RC=0" in r.stdout and r.stdout.count("still filling (UNKNOWN)") == 2, r.stdout
+    assert srv.count == 3
+
+
+def test_the_gate_wait_is_bounded_and_a_lasting_unknown_fails():
+    short = _present(_clean())
+    short["collector_start_epoch"] = short["now_epoch"] - 30
+    srv = _Sequence(json.dumps(short).encode(), b"", n_short=10**6)
+    try:
+        r = _lib('if event_stream_output_gate "$1" stream 127.0.0.1; then echo RC=0; else echo "RC=$?"; fi\n',
+                 str(SCRIPTS), port=srv.port, settle="3")
+    finally:
+        srv.close()
+    assert "RC=1" in r.stdout and r.stdout.count("still filling") == 3 and srv.count == 4, r.stdout
+
+
+def test_a_fail_is_final_without_waiting():
+    bad = _present(_clean())
+    bad["render"][-1]["lagged"] = 1
+    srv = _Sequence(json.dumps(bad).encode(), b"", n_short=10**6)
+    try:
+        r = _lib('if event_stream_output_gate "$1" stream 127.0.0.1; then echo RC=0; else echo "RC=$?"; fi\n',
+                 str(SCRIPTS), port=srv.port, settle="30")
+    finally:
+        srv.close()
+    assert "RC=1" in r.stdout and "still filling" not in r.stdout and srv.count == 1, r.stdout
 
 
 def test_the_lib_survives_a_missing_verdict_script_as_null():

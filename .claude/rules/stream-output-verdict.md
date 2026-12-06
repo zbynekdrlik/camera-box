@@ -28,26 +28,34 @@ this verdict, and an end-to-end claim needs `scope: end_to_end`** (a box that st
   the newest OBS log (`bundle_state_video.LogCursor`, first read = the last 1 MiB), on the stream role
   the restreamer's local `127.0.0.1:8910/api/v1/status` and the stream monitor's state file
   (`%t/strih-stream-monitor.json`, its `vlc_stats`), and every 30 s one niced, 5 s-bounded `nvidia-smi`.
-  Window 300 s in memory. It reports its own cost (`collector.sample_ms_max`).
+  Window 300 s in memory. The slow reads run outside the collector lock, so a request never waits on
+  them. It reports its own cost (`collector.sample_ms_max`).
 - `scripts/lib/event-stream-output-facet.sh` -- dev1 side: one HTTP GET per box, graded by the same CLI.
   `event_stream_output_json` feeds event_assert item `stream_output` (rig-mode.sh EVENT); the
-  `event_stream_output_gate` is the E2E `[0/8]` preflight after the netcfg gate.
+  `event_stream_output_gate` is the E2E `[0/8]` preflight after the netcfg gate. It re-reads every 20 s
+  while a box is UNKNOWN (a window still filling after an OBS / server restart), at most 240 s; a FAIL is
+  final at once. The EVENT contract reads once (an event morning is long after any start).
+- Consumers read the SNV strih + stream pair only today (rig-mode / E2E IPs); the collector itself runs
+  on every OBS box of both venues. Grading the PP boxes and imag is an open line on issue 1575.
 
 ## Stages (FAIL on any lost/late frame or audio hole inside the window)
 
 - render: any `program-render-audit` window with `lagged` > 0, fps under target - 0.5, or avg frame time
   over the frame budget.
-- gpu: an active throttle reason (`sw_power_cap`, thermal, `hw_slowdown`, power brake), or not P0 under
-  load (util >= 10 %). An unread nvidia-smi = unknown.
+- gpu: ANY active throttle reason (`sw_power_cap`, thermal, `hw_slowdown`, power brake) at ANY load --
+  stricter than the issue-1569 "under load" wording on purpose: an OBS box GPU capped while idle is
+  capped the moment the load comes; or not P0 under load (util >= 10 %). An unread nvidia-smi = unknown.
 - audio: `audio-telemetry #800 mix` `mixed_late` rising.
 - program_input (stream role): `JXS PGM src` / `NDI 2ME PGM` -- an input whose `received` rises is
   active; relocks / underruns / dropped_due / late_holds / backward_regime_ticks rising, a counter
   restart, or JPEG XS lost_slices / concealed / undecodable in a window. No active input = unknown.
   Other inputs (the 60->30 backup camera drops by design) are never kept.
 - restreamer (stream role): `ingest_gaps` arrival_gaps / source_ts_jumps / dropped_frames rising, or a
-  publisher reconnect. Not connected now = idle.
+  publisher reconnect. A publisher that stopped inside the window = unknown (a deliberate stop or a loss,
+  never a pass); never connected in the window = idle.
 - vlc (stream role): lostpictures / lostabuffers / demuxcorrupted / demuxdiscontinuity rising between two
-  `playing` reads of the same VLC start. Not playing = idle.
+  `playing` reads of the same VLC start, or VLC leaving `playing` / restarting while restreamer read the
+  stream published for the whole window. Not playing = idle.
 
 Verdict: any fault = FAIL; else any unknown, or a window covering < 120 s = UNKNOWN; else PASS. The
 first 60 s after an OBS start are not counted (`OBS_START_SETTLE_S`, owner 1.12.2026).
