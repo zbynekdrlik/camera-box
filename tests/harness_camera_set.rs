@@ -851,8 +851,9 @@ printf 'SOURCE\t%s\n' "$(camera_source_box)"
 }
 
 /// issue 1566: `CAMERA_INTERCOM_MODES` holds exactly one line for every camera `camera_resolve`
-/// knows (walked cam1, cam2, ... to the first unknown name), each `in-program` in stage 1, and an
-/// environment value can neither replace nor extend it (it is assigned unconditionally).
+/// knows (walked cam1, cam2, ... to the first unknown name), cam7 `service` (the first camera on the
+/// intercom service, stage 2) and every other `in-program`, and an environment value can neither
+/// replace nor extend it (it is assigned unconditionally).
 #[test]
 fn camera_intercom_modes_declares_every_camera_once_and_ignores_the_environment_1566() {
     let script = manifest_dir().join("scripts/camera-set.sh");
@@ -867,7 +868,7 @@ printf '%s\n' "$CAMERA_INTERCOM_MODES" | sed '/^$/d; s/^/MODE /'
         .arg("-c")
         .arg(harness)
         .env("SCRIPT", &script)
-        .env("CAMERA_INTERCOM_MODES", "cam7 service\ncam8 off")
+        .env("CAMERA_INTERCOM_MODES", "cam7 off\ncam8 off")
         .env("CAMERA_ACTIVE_SET", "cam2")
         .output()
         .expect("failed to run bash");
@@ -886,9 +887,19 @@ printf '%s\n' "$CAMERA_INTERCOM_MODES" | sed '/^$/d; s/^/MODE /'
         .filter_map(|l| l.strip_prefix("MODE "))
         .collect();
     assert_eq!(known.len(), 7, "the seven cameras: {text}");
-    let want: Vec<String> = known.iter().map(|c| format!("{c} in-program")).collect();
+    let want: Vec<String> = known
+        .iter()
+        .map(|c| {
+            let mode = if *c == "cam7" {
+                "service"
+            } else {
+                "in-program"
+            };
+            format!("{c} {mode}")
+        })
+        .collect();
     assert_eq!(
         modes, want,
-        "issue 1566: one in-program line per camera, in order, and nothing from the environment"
+        "issue 1566: one line per camera, in order, and nothing from the environment"
     );
 }

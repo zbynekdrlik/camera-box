@@ -378,8 +378,9 @@ class Deploy:
         self.rel = Release(tmp, data, root=self.root)
         cs = self.root / "scripts" / "camera-set.sh"
         text = cs.read_text()
-        assert text.count("\ncam7 in-program\n") == 1
-        cs.write_text(text.replace("\ncam7 in-program\n", f"\ncam7 {mode}\n"))
+        text, n = re.subn(r"(?m)^cam7 (in-program|service|off)$", f"cam7 {mode}", text)  # whatever the repo declares
+        assert n == 1
+        cs.write_text(text)
         self.bin = tmp / "bin"
         self.bin.mkdir()
         (self.bin / "sshpass").write_text(f"#!{sys.executable}\n{_SSHPASS}")
