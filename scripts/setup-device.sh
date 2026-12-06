@@ -1081,7 +1081,7 @@ cambox_jxs_dropin_install "" "$CAMBOX_JXS_TARGET" \
     || fail "could not write the JPEG XS drop-in ${CAMBOX_JXS_DROPIN} (issue 1387)"
 # issue 1566: the declared intercom mode -- the switch program's `provision` phase: files and
 # enable/disable only, the next boot takes it. verify-device.sh (bc) grades it; a running camera is
-# switched with scripts/cambox-intercom.sh.
+# switched with scripts/cambox-intercom-deploy.sh (a service camera) or scripts/cambox-intercom.sh.
 cambox_intercom_provision "$CAMERA_NAME" "$HERE/.." \
     || fail "could not apply the intercom mode '${CAMBOX_INTERCOM_MODE}' (issue 1566)"
 # #772 -- ExecStartPre device-free bake-in: a small helper + drop-in so EVERY camera-box start

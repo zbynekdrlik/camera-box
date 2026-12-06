@@ -199,6 +199,7 @@ cambox_intercom_stage() {
     name="${line%% -> *}"   # a symlink line ends `name -> target`: name the member, not its target
     name="${name##* }"
     name="${name#./}"
+    case "$line" in d*) [ -n "$name" ] && [ "$name" != . ] || continue ;; esac   # the `./` root entry
     case "$line" in -*) ;; *) bad="'${name}' is no regular file"; break ;; esac
     case "$name" in "" | */* | ..) bad="'${name}' is not a flat file name"; break ;; esac
     case "$name" in intercom-cambox) n_bin=$((n_bin + 1)) ;; intercom-cambox.service) n_unit=$((n_unit + 1)) ;; esac

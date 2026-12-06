@@ -109,9 +109,12 @@ Without a pin everything refuses. Never commit a placeholder.
 ## Staging the package (`cambox_intercom_stage`)
 
 - The package must hold exactly `intercom-cambox` and `intercom-cambox.service`, flat regular files
-  (`./` prefix allowed); anything else (a directory, a symlink, a third member) is refused.
+  (`./` prefix allowed, and the `./` root entry of a `tar -C dir .` package is skipped); anything else (a
+  directory, a symlink, a hardlink, a third member) is refused.
 - The unpacked program's `--version` must read `intercom-cambox <pin without v> (<commit>)` (a TEST build:
   ends `(<commit>)`), and `--check-config --config <file>` must accept the camera's rendered config.
+  Both run the downloaded program HERE (dev1, or wherever verify/deploy runs), under `timeout 10`, only
+  after its package matched the pinned sha256.
 - The released unit runs EXACTLY `/usr/local/bin/intercom-cambox --config /etc/intercom-cambox/config.toml`;
   the switch program refuses a staged unit with any other `ExecStart`.
 - The config: `stream_name` = the camera, `hub = "strih.lan"` (the same target as camera-box's own
@@ -124,7 +127,9 @@ Without a pin everything refuses. Never commit a placeholder.
 
 The installed program, unit and config match the staged sha256s; the rig condition drop-in is present;
 the program's version and config check; the loaded unit has `Nice=10`, `CPUSchedulingPolicy=0`,
-`LimitRTPRIO=0`, `DynamicUser=yes`; the service runs on PID 1's housekeeping CPUs (issue 1367); the status
+`LimitRTPRIO=0`, `DynamicUser=yes`; the RUNNING process is SCHED_OTHER with rt_priority 0 (its
+`/proc/<pid>/stat` fields 40 and 41, so a unit property cannot hide a process that raised itself); the
+service runs on PID 1's housekeeping CPUs (issue 1367); the status
 page reads schema 1, healthy, the camera's stream name and the pinned version; the service alone holds the
 card and UDP 6980 and camera-box runs with `CAMERA_BOX_INTERCOM=off`.
 
@@ -136,6 +141,9 @@ card and UDP 6980 and camera-box runs with `CAMERA_BOX_INTERCOM=off`.
   copies the three files to `/tmp/intercom-cambox-stage.XXXXXX` on the camera, runs the switch program
   (phase live) over `bash -s`, removes the stage on every exit. Exit codes = the program's (0/1/3/4), 2 =
   usage or the package could not be staged (nothing dialed).
+- While the switch program runs, INT/TERM are ignored and its ssh runs in its own session (`setsid -w`):
+  a Ctrl-C there would otherwise end the deploy under a program that keeps switching the camera, free the
+  rig lease and delete its stage. The program always runs to its own end (done, refused or rolled back).
 - The way back: change the line to `in-program` and run `--apply` again.
 
 ## The E2E burn units and loopback
@@ -144,7 +152,8 @@ A transient `camera-box-burn-*` unit and loopback's manual camera-box read no ca
 drop-in. `scripts/lib/cambox-intercom-burn.sh` reads the LOADED unit's `CAMERA_BOX_INTERCOM` on the
 box and passes `off` on (both burn sites in `recording-e2e.sh`, loopback through its remote env), so a
 `service`/`off` camera (and cam2 in the TEST direct feed) never gets a second intercom. An unreadable
-unit reads as off.
+unit (systemctl fails, or an empty Environment of a unit that is not `loaded`) reads as off; a loaded unit
+with no Environment keeps camera-box's default.
 
 ## Still open
 

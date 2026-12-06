@@ -118,7 +118,8 @@ def render():
             os.makedirs(d)
             if not (task != int(pid) and "owner-exits" in KNOBS):
                 open(d + "/status", "w").write(f"Name:\t{name}\nTgid:\t{pid}\nPid:\t{task}\n")
-            rest = " ".join(["S"] + ["1"] * 18 + [str(q["start"])] + ["0"] * 10)
+            sched = ["50", "1"] if q["name"] == "intercom-cambox" and "svc-rt" in KNOBS else ["0", "0"]
+            rest = " ".join(["S"] + ["1"] * 18 + [str(q["start"])] + ["0"] * 17 + sched)  # 40 rt_priority, 41 policy
             open(d + "/stat", "w").write(f"{task} (a ) odd name) {rest}\n")
             open(d + "/comm", "w").write(name + "\n")
             open(d + "/environ", "w").write("".join(f"{k}={v}\0" for k, v in q["env"].items()))

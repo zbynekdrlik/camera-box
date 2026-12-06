@@ -433,6 +433,9 @@ _ic_svc_pid="${_ic_svc##*/}"
 _cic_num "$_ic_svc_pid" || _ic_svc_pid=0
 echo "IC_SVC_CPUS=$(awk '$1 == "Cpus_allowed_list:" { print $2 }' "$CAMBOX_INTERCOM_FS/proc/$_ic_svc_pid/status" 2>/dev/null || true)"
 echo "IC_PID1_CPUS=$(awk '$1 == "Cpus_allowed_list:" { print $2 }' "$CAMBOX_INTERCOM_FS/proc/1/status" 2>/dev/null || true)"
+# the live process's scheduling (proc(5) stat: field 40 rt_priority, 41 policy; counted after the
+# `) ` that ends comm, so a comm with spaces cannot shift them)
+echo "IC_SVC_SCHED=$(sed 's/.*) //' "$CAMBOX_INTERCOM_FS/proc/$_ic_svc_pid/stat" 2>/dev/null | awk 'NF >= 39 { print "policy=" $39 " rtprio=" $38 }' || true)"
 _ic_st="$(timeout 10 python3 - "$CAMBOX_INTERCOM_STATUS_PORT" <<'PYST' 2>/dev/null
 import json, sys, urllib.request
 try:
@@ -467,7 +470,7 @@ cambox_intercom_verdict() {
   # facts must also be READ (not __UNREAD__) for `service`, where they are graded
   local need="IC_DROPIN IC_SETTERS IC_LOADED IC_SVC IC_CAM IC_RUNNING IC_CARD IC_CARD_PIDS IC_CARD_OPEN IC_PORT IC_PORT_PIDS IC_END"
   local svc_keys="IC_BIN IC_UNITF IC_CONF IC_COND IC_VERSION IC_CHECK IC_PROPS IC_STATUS"
-  local present="$svc_keys IC_SVC_CPUS IC_PID1_CPUS"
+  local present="$svc_keys IC_SVC_CPUS IC_PID1_CPUS IC_SVC_SCHED"
   if [ "$mode" = service ]; then
     key="$(_cambox_intercom_expect_missing "${4-}")"
     if [ -n "$key" ]; then
@@ -563,8 +566,9 @@ cambox_intercom_verdict() {
 # _cambox_intercom_service_facts CAMERA RIG VARR EARR -> the FAIL lines (each with its newline) of the
 # service's own facts: the installed files are the pinned ones, the program is the pinned version and
 # accepts its config, the LOADED unit has no real-time priority and runs on the housekeeping cpus
-# (PID 1's set, issue 1367: never the capture core), and its status page reads healthy for this camera.
-# The cpus and the status page are not read while the rig's direct feed has the service stopped.
+# (PID 1's set, issue 1367: never the capture core), the RUNNING process is SCHED_OTHER with no
+# real-time priority, and its status page reads healthy for this camera. The process facts and the
+# status page are not read while the rig's direct feed has the service stopped.
 _cambox_intercom_service_facts() {
   local camera="$1" rig="$2" p k want got
   local -n _v="$3" _e="$4"
@@ -594,6 +598,9 @@ _cambox_intercom_service_facts() {
   [ -z "$rig" ] || return 0
   if [ -z "${_v[IC_SVC_CPUS]-}" ] || [ "${_v[IC_SVC_CPUS]}" != "${_v[IC_PID1_CPUS]-}" ]; then
     printf "FAIL: %s runs on cpus '%s', the housekeeping cpus (PID 1) are '%s'\n" "$CAMBOX_INTERCOM_UNIT" "${_v[IC_SVC_CPUS]-}" "${_v[IC_PID1_CPUS]-}"
+  fi
+  if [ "${_v[IC_SVC_SCHED]-}" != "policy=0 rtprio=0" ]; then
+    printf "FAIL: the running %s reads '%s', it must be policy=0 rtprio=0 (SCHED_OTHER, no real-time priority)\n" "$CAMBOX_INTERCOM_UNIT" "${_v[IC_SVC_SCHED]-}"
   fi
   want="${_e[version]#* }"
   want="${want%% *}"

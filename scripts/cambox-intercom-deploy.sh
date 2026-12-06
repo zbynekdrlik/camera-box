@@ -90,9 +90,10 @@ DIAL="${DIAL:-$CAMERA_IP}"
 MODE="$(cambox_intercom_mode "$CAMERA")" || exit 2
 
 LOCAL_TMP="" REMOTE_STAGE="" RIG_LEASE_OURS=""
+SSH_OPTS=(-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout="$SSH_TIMEOUT"
+  -o ServerAliveInterval=10 -o ServerAliveCountMax=6)
 ssh_cam() {
-  sshpass -p "$CAM_PW" ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
-    -o ConnectTimeout="$SSH_TIMEOUT" -o ServerAliveInterval=10 -o ServerAliveCountMax=6 "root@$DIAL" "$@"
+  sshpass -p "$CAM_PW" ssh "${SSH_OPTS[@]}" "root@$DIAL" "$@"
 }
 cleanup() {
   if [ -n "$REMOTE_STAGE" ]; then
@@ -179,7 +180,15 @@ fi
 
 echo "== $CAMERA ($DIAL): the intercom mode $MODE (issue 1566) =="
 _rc=0
-printf '%s\n' "$PROGRAM" | ssh_cam bash -s || _rc=$?
+# The switch program on the camera runs to its own end (it ignores SIGPIPE and rolls back itself), so
+# a Ctrl-C or TERM here must not end THIS run under it: the EXIT trap would remove its stage and free
+# the rig lease while camera-box is still being switched. INT/TERM are ignored for that one call, and
+# the ssh runs in its own session (setsid -w), outside the terminal's process group: sshpass installs
+# its own SIGINT handler, so an inherited SIG_IGN alone does not keep it alive.
+trap '' INT TERM
+printf '%s\n' "$PROGRAM" | setsid -w sshpass -p "$CAM_PW" ssh "${SSH_OPTS[@]}" "root@$DIAL" bash -s || _rc=$?
+trap 'exit 130' INT
+trap 'exit 143' TERM
 case "$_rc" in
   0) echo "RESULT: $CAMERA runs the intercom mode $MODE, read back. Grade it: scripts/verify-device.sh ${CAMERA^^} (check (bc))." ;;
   1) echo "RESULT: refused on $CAMERA, nothing was changed (the reason is above)." >&2 ;;

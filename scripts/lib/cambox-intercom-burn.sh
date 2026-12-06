@@ -14,13 +14,15 @@
 # through `$(...)`, the cambox_jxs_burn_setenv_resolve_cmd shape) that sets CAMBOX_INTERCOM_BURN_SETENV
 # to `--setenv=CAMERA_BOX_INTERCOM=off` when the LOADED camera-box unit's last CAMERA_BOX_INTERCOM= is
 # `off`, else empty (the burn keeps the in-program intercom, as production does). An unreadable unit
-# reads as off: a burn without an intercom is safe, two intercoms on one card are not. Any value other
+# (systemctl fails, or an empty Environment of a unit that is not `loaded`) reads as off: a burn
+# without an intercom is safe, two intercoms on one card are not. A LOADED unit with no Environment
+# runs camera-box's default (in-program) and so does the burn. Any value other
 # than off or none is refused loudly and treated as off. Every statement ends with `;` (the `$(...)`
 # trailing-newline gotcha).
 cambox_intercom_burn_setenv_resolve_cmd() {
   printf '%s\n' \
     '_cbic_e="$(systemctl show -p Environment --value camera-box 2>/dev/null)" || _cbic_e="__UNREAD__";' \
-    '[ -n "$_cbic_e" ] || _cbic_e="__UNREAD__";' \
+    '[ -n "$_cbic_e" ] || [ "$(systemctl show -p LoadState --value camera-box 2>/dev/null || true)" = loaded ] || _cbic_e="__UNREAD__";' \
     '_cbic_v="$(printf "%s\n" "$_cbic_e" | tr " " "\n" | tr -d "\"" | awk '"'"'index($0, "CAMERA_BOX_INTERCOM=") == 1 { v = substr($0, 21); f = 1 } END { if (f) print v; else print "__NONE__" }'"'"' || true)";' \
     'case "$_cbic_e/$_cbic_v" in __UNREAD__/*) CAMBOX_INTERCOM_BURN_SETENV="--setenv=CAMERA_BOX_INTERCOM=off"; echo "WARNING: [intercom-burn] $(hostname): the camera-box unit is unreadable -- the burn unit runs WITHOUT the intercom (issue 1566)" >&2;; */__NONE__) CAMBOX_INTERCOM_BURN_SETENV="";; */off) CAMBOX_INTERCOM_BURN_SETENV="--setenv=CAMERA_BOX_INTERCOM=off"; echo "    [intercom-burn] $(hostname): production runs without its own intercom -- so does the burn unit (issue 1566)";; *) CAMBOX_INTERCOM_BURN_SETENV="--setenv=CAMERA_BOX_INTERCOM=off"; echo "WARNING: [intercom-burn] $(hostname): CAMERA_BOX_INTERCOM=$_cbic_v is no known value -- the burn unit runs WITHOUT the intercom (issue 1566)" >&2;; esac;'
 }

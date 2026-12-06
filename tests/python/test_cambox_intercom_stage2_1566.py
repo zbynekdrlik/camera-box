@@ -116,6 +116,14 @@ def test_stage_puts_the_three_files_and_prints_their_facts(tmp_path, prefix):
     assert (d / "config.toml").read_text() == CONFIG_CAM7 and (d / "intercom-cambox.service").read_text() == UNIT
 
 
+def test_the_root_entry_of_a_dot_package_is_no_member(tmp_path):
+    d, r = Release(tmp_path, package([("./", None), *good(prefix="./")])).stage()
+    assert r.returncode == 0 and _facts(r.stdout)["version"] == VERSION, r.stderr
+    d, r = Release(tmp_path / "x" if (tmp_path / "x").mkdir() is None else None,
+                   package([("./", None), ("./sub", None), *good(prefix="./")])).stage()
+    assert r.returncode == 1 and "'sub/' is no regular file" in r.stderr, r.stderr
+
+
 def test_the_config_names_the_camera_the_hub_and_the_loopback_status_page(tmp_path):
     rel = Release(tmp_path)
     for n in range(1, 8):
@@ -200,6 +208,7 @@ def service_block(tmp_path_factory):
     r = box.run(box.lib("cambox_intercom_gather_remote_snippet"))
     assert r.returncode == 0, r.stderr
     cond = box.lib('cambox_intercom_text_sha "$(cambox_intercom_condition_content)"').strip()
+    assert "\nIC_SVC_SCHED=policy=0 rtprio=0\n" in r.stdout, "the real gather reads the fake's stat fields 40/41"
     return _set(r.stdout, BIN=EXPECT["bin"], UNITF=EXPECT["unit"], CONF=EXPECT["conf"], COND=cond,
                 VERSION=EXPECT["version"], CHECK="0",
                 PROPS="CPUSchedulingPolicy=0 DynamicUser=yes LimitRTPRIO=0 Nice=10 ",
@@ -225,6 +234,9 @@ def test_a_service_on_its_pinned_facts_passes(service_block):
     ({"PROPS": "Nice=10 "}, "has LimitRTPRIO=<none>"),
     ({"SVC_CPUS": "0-3"}, "runs on cpus '0-3', the housekeeping cpus (PID 1) are '0-1'"),
     ({"SVC_CPUS": ""}, "runs on cpus ''"),
+    ({"SVC_SCHED": "policy=1 rtprio=50"}, "the running intercom-cambox.service reads 'policy=1 rtprio=50'"),
+    ({"SVC_SCHED": "policy=0 rtprio=1"}, "it must be policy=0 rtprio=0"),
+    ({"SVC_SCHED": ""}, "the running intercom-cambox.service reads ''"),
     ({"STATUS": "schema=1 healthy=false stream=cam7 version=1.9.43 reasons=no_hub"}, "healthy=false"),
     ({"STATUS": "schema=1 healthy=true stream=cam6 version=1.9.43 reasons=-"}, "it must be schema 1, healthy, stream cam7"),
     ({"STATUS": "schema=1 healthy=true stream=cam7 version=1.9.42 reasons=-"}, "version 1.9.43"),
@@ -236,6 +248,12 @@ def test_each_service_facet_fails_on_its_own(service_block, change, why):
     out = _verdict(_set(service_block, **change))
     assert out.startswith("FAIL") and why in out, out
     assert all(ln.startswith("FAIL: ") for ln in out.splitlines()), out
+
+
+def test_the_gather_reads_a_real_time_service_process(tmp_path):
+    box = Box(tmp_path, "service")
+    r = box.run(box.lib("cambox_intercom_gather_remote_snippet"), knobs=("svc-rt",))
+    assert r.returncode == 0 and "\nIC_SVC_SCHED=policy=1 rtprio=50\n" in r.stdout, r.stdout
 
 
 def test_the_service_facts_are_never_graded_in_another_mode(tmp_path):
@@ -285,26 +303,29 @@ def test_provision_refuses_a_package_it_cannot_stage_and_writes_nothing(tmp_path
 
 # --- the E2E burn unit takes production's intercom value ---------------------------------------------------
 
-def _burn(environment, rc=0):
-    stub = f'systemctl() {{ printf "%s\\n" "$FAKE_ENV"; return {rc}; }}\nhostname() {{ echo cam7; }}\n'
+def _burn(environment, rc=0, load="loaded"):
+    stub = (f'systemctl() {{ case "$*" in *LoadState*) printf "%s\\n" "$FAKE_LOAD" ;; *) printf "%s\\n" "$FAKE_ENV" ;; esac;'
+            f' return {rc}; }}\nhostname() {{ echo cam7; }}\n')
     body = (f'. "{BURN}"\n{stub}CAMBOX_INTERCOM_BURN_SETENV=unset\n'
             # the caller embeds it mid-string through $(...): the next statement must stay its own
             'eval "$(cambox_intercom_burn_setenv_resolve_cmd) echo NEXT"\nprintf "SETENV=[%s]\\n" "$CAMBOX_INTERCOM_BURN_SETENV"\n')
-    return subprocess.run(["/bin/bash", "-c", "set -euo pipefail\n" + body], env={"PATH": "/usr/bin:/bin", "FAKE_ENV": environment},
+    return subprocess.run(["/bin/bash", "-c", "set -euo pipefail\n" + body], env={"PATH": "/usr/bin:/bin", "FAKE_ENV": environment, "FAKE_LOAD": load},
                           capture_output=True, text=True, timeout=30)
 
 
-@pytest.mark.parametrize("environment, rc, setenv, warn", [
-    ("CAMERA_BOX_GENLOCK_FPS=60", 0, "", False),
-    ("CAMERA_BOX_GENLOCK_FPS=60 CAMERA_BOX_INTERCOM=off", 0, "--setenv=CAMERA_BOX_INTERCOM=off", False),
-    ('"CAMERA_BOX_INTERCOM=off" CAMERA_BOX_X=1', 0, "--setenv=CAMERA_BOX_INTERCOM=off", False),
-    ("CAMERA_BOX_INTERCOM=on", 0, "--setenv=CAMERA_BOX_INTERCOM=off", True),
-    ("CAMERA_BOX_INTERCOM_TARGET=hub.example", 0, "", False),
-    ("", 0, "--setenv=CAMERA_BOX_INTERCOM=off", True),
-    ("CAMERA_BOX_INTERCOM=off", 1, "--setenv=CAMERA_BOX_INTERCOM=off", True),
+@pytest.mark.parametrize("environment, rc, load, setenv, warn", [
+    ("CAMERA_BOX_GENLOCK_FPS=60", 0, "loaded", "", False),
+    ("CAMERA_BOX_GENLOCK_FPS=60 CAMERA_BOX_INTERCOM=off", 0, "loaded", "--setenv=CAMERA_BOX_INTERCOM=off", False),
+    ('"CAMERA_BOX_INTERCOM=off" CAMERA_BOX_X=1', 0, "loaded", "--setenv=CAMERA_BOX_INTERCOM=off", False),
+    ("CAMERA_BOX_INTERCOM=on", 0, "loaded", "--setenv=CAMERA_BOX_INTERCOM=off", True),
+    ("CAMERA_BOX_INTERCOM_TARGET=hub.example", 0, "loaded", "", False),
+    ("", 0, "loaded", "", False),  # a loaded unit with no Environment: camera-box's default, in-program
+    ("", 0, "not-found", "--setenv=CAMERA_BOX_INTERCOM=off", True),
+    ("", 0, "", "--setenv=CAMERA_BOX_INTERCOM=off", True),
+    ("CAMERA_BOX_INTERCOM=off", 1, "loaded", "--setenv=CAMERA_BOX_INTERCOM=off", True),
 ])
-def test_the_burn_unit_runs_without_the_intercom_whenever_production_does(environment, rc, setenv, warn):
-    r = _burn(environment, rc)
+def test_the_burn_unit_runs_without_the_intercom_whenever_production_does(environment, rc, load, setenv, warn):
+    r = _burn(environment, rc, load)
     assert r.returncode == 0, r.stderr
     assert f"SETENV=[{setenv}]" in r.stdout and "NEXT" in r.stdout.splitlines(), r.stdout
     assert ("WARNING: [intercom-burn]" in r.stderr) is warn, r.stderr
@@ -361,6 +382,18 @@ if last == "mktemp -d /tmp/intercom-cambox-stage.XXXXXX":
     print(os.environ.get("FAKE_STAGE", "/tmp/intercom-cambox-stage.Ab12Cd"))
     sys.exit(0)
 if args[-2:] == ["bash", "-s"]:
+    open(st + "/session", "w").write("leader" if os.getsid(0) == os.getpid() else "inherited")
+    if os.environ.get("FAKE_SIGNAL_DEPLOY"):
+        import signal
+        pid = os.getppid()
+        while pid > 1:  # the deploy script's own bash, found by its command line
+            cmd = open(f"/proc/{pid}/cmdline", "rb").read().split(b"\0")
+            if any(c.endswith(b"cambox-intercom-deploy.sh") for c in cmd):
+                os.kill(pid, getattr(signal, os.environ["FAKE_SIGNAL_DEPLOY"]))
+                break
+            pid = int(open(f"/proc/{pid}/stat").read().rsplit(") ", 1)[1].split()[1])
+        else:
+            sys.exit(98)
     open(st + "/program", "w").write(sys.stdin.read())
     sys.exit(int(os.environ.get("FAKE_RC", "0")))
 sys.exit(0)
@@ -423,6 +456,15 @@ def test_deploy_apply_copies_the_staged_files_and_runs_the_switch_program(tmp_pa
     assert staged in prog and "/tmp/intercom-cambox-stage.Ab12Cd" in prog
     assert subprocess.run(["bash", "-n"], input=prog, text=True).returncode == 0
     assert list(tmp_path.glob("intercom-cambox-deploy.*")) == [] and "WARNING: --force-live" in r.stderr
+    assert (tmp_path / "session").read_text() == "leader", "the switch program's ssh runs in its own session"
+
+
+@pytest.mark.parametrize("sig", ["SIGINT", "SIGTERM"])
+def test_a_signal_during_the_switch_program_does_not_end_the_deploy_under_it(tmp_path, sig):
+    d = Deploy(tmp_path)
+    r = d.run("--apply", "--force-live", "--box", "cam7", FAKE_SIGNAL_DEPLOY=sig)
+    assert r.returncode == 0 and "RESULT: cam7 runs the intercom mode service, read back" in r.stdout, (r.stdout, r.stderr)
+    assert (tmp_path / "program").exists() and d.calls()[-1].endswith("rm -rf -- '/tmp/intercom-cambox-stage.Ab12Cd'")
 
 
 @pytest.mark.parametrize("rc, want", [(1, 1), (3, 3), (4, 4), (255, 4)])

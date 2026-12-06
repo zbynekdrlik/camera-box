@@ -592,7 +592,7 @@ _cic_preflight() {
   esac
 
   if [ "$_cic_phase" != live ]; then
-    [ "$down" = 1 ] || _cic_refuse "$CAMBOX_INTERCOM_UNIT runs here; a running camera is switched with scripts/cambox-intercom.sh, not by setup"
+    [ "$down" = 1 ] || _cic_refuse "$CAMBOX_INTERCOM_UNIT runs here; a running camera is switched with scripts/cambox-intercom-deploy.sh (a service camera) or scripts/cambox-intercom.sh, not by setup"
     if [ "$_cic_mode" = service ]; then _cic_staged_ok 0 || _cic_refuse "$_cic_why"; fi
     return 0
   fi
@@ -826,5 +826,5 @@ cambox_intercom_setup_precheck() {
   _cic_unit_read "$CAMBOX_INTERCOM_UNIT" \
     || { echo "cambox-intercom: the state of ${CAMBOX_INTERCOM_UNIT} is unreadable (issue 1566)" >&2; return 1; }
   _cic_is_down \
-    || { echo "cambox-intercom: ${CAMBOX_INTERCOM_UNIT} runs on this box; switch a running camera with scripts/cambox-intercom.sh (issue 1566)" >&2; return 1; }
+    || { echo "cambox-intercom: ${CAMBOX_INTERCOM_UNIT} runs on this box; switch a running camera with scripts/cambox-intercom-deploy.sh (a service camera) or scripts/cambox-intercom.sh (issue 1566)" >&2; return 1; }
 }
