@@ -54,8 +54,10 @@ def ident(p):
 
 
 def soon(seconds=30):
-    """A deadline like the script's: a whole second of the clock that also runs while the box is suspended."""
-    return str(int(time.clock_gettime(time.CLOCK_BOOTTIME)) + seconds)
+    """A deadline like the script's: a whole second of the clock that also runs while the box is suspended.
+    Never below 0: the guard reads a negative deadline as malformed (rc 1, see the odd deadlines), and a
+    machine booted less than |seconds| ago (a CI runner) would give one for a deadline long passed."""
+    return str(max(0, int(time.clock_gettime(time.CLOCK_BOOTTIME)) + seconds))
 
 
 def delete(p, i=None, deadline=None):
