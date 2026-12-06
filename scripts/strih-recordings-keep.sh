@@ -128,13 +128,17 @@ srk_date() {
 
 # srk_name_time DATE HH MM SS -> "<epoch> <weekday>" of that local time, or rc 1 when it isn't a real
 # calendar time (the conversion is read back, so nothing is ever normalised silently). In the repeated
-# hour of the autumn change date takes the SECOND pass; the skipped hour of the spring change is refused.
+# hour of the autumn change it is the SECOND pass; the skipped hour of the spring change is refused. The
+# offset is always given: date's own pick for a repeated hour differs between machines (issue 1565 CI).
+# +0100 first, because in the repeated hour it is the later pass; elsewhere only one offset reads back.
 srk_name_time() {
-  local out epoch weekday rest
-  out="$(srk_date -d "$1 $2:$3:$4")" || return 1
-  epoch="${out%% *}"; rest="${out#* }"; rest="${rest#* }"; weekday="${rest%% *}"
-  [ "${rest#* }" = "$1 $2-$3-$4" ] || return 1
-  printf '%s %s\n' "$epoch" "$weekday"
+  local out epoch weekday rest offset
+  for offset in +0100 +0200; do
+    out="$(srk_date -d "$1 $2:$3:$4 $offset")" || return 1
+    epoch="${out%% *}"; rest="${out#* }"; rest="${rest#* }"; weekday="${rest%% *}"
+    if [ "${rest#* }" = "$1 $2-$3-$4" ]; then printf '%s %s\n' "$epoch" "$weekday"; return 0; fi
+  done
+  return 1
 }
 
 # srk_in_service_window WEEKDAY HHMMSS -> 0 iff that start time is in a service window.
