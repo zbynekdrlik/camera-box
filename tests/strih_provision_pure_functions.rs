@@ -983,191 +983,30 @@ fn verify_strih_dantesync_and_sleep_items_are_fixed() {
     );
 }
 
-/// issue 1345 M3a: `strih_janus_audiobridge_jcfg_text ROOM SECRET_PATH` renders the interkom room
-/// jcfg (48 kHz, plain-RTP participants) with the secret as a PLACEHOLDER (never inlined), and names
-/// the secret path only in a provenance comment.
+/// issue 1487: intercom v1.9.43 removed Janus; step 14 is the removal, so setup-strih keeps 17 steps
+/// and never installs, enables or renders Janus any more (the jcfg renderers are deleted).
 #[test]
-fn janus_audiobridge_jcfg_renders_interkom_room_without_inlining_a_secret() {
-    let (code, out, err) = run_sourced(
-        &[],
-        "strih_janus_audiobridge_jcfg_text 1000 /etc/intercom-hub/janus-room.secret",
-    );
-    assert_eq!(code, 0, "renderer must succeed; stderr={err}");
-    assert!(
-        out.contains("room-1000:"),
-        "declares room-1000; got:\n{out}"
-    );
-    assert!(
-        out.contains("description = \"interkom\""),
-        "names the interkom room"
-    );
-    assert!(out.contains("sampling_rate = 48000"), "48 kHz room");
-    assert!(
-        out.contains("allow_rtp_participants = true"),
-        "plain-RTP allowed"
-    );
-    assert!(out.contains("record = false"), "recording off");
-    // The secret is a PLACEHOLDER, never a value; the path is only in a comment.
-    assert!(
-        out.contains("@JANUS_ROOM_SECRET@"),
-        "the secret is a placeholder"
-    );
-    assert!(
-        out.contains("/etc/intercom-hub/janus-room.secret"),
-        "the provenance comment names the secret path"
-    );
-    // No hex-looking secret leaked into the rendered text (only the placeholder line carries `secret`).
-    for line in out.lines() {
-        if line.trim_start().starts_with("secret") {
-            assert!(
-                line.contains("@JANUS_ROOM_SECRET@"),
-                "the secret line must be the placeholder, not a value: {line}"
-            );
-        }
-    }
-}
-
-/// issue 1345 M3a: `strih_janus_ws_jcfg_text` renders the WebSocket transport jcfg on :8188 with NO
-/// wss (TLS terminates on the box's nginx front) and the admin API off. Issue 1453: the WS is bound
-/// to LOOPBACK only. Phones reach Janus only through the intercom hub's `/janus` relay (the frame
-/// allowlist that refuses a plain-RTP join), so no client on the LAN or through the tunnel can
-/// talk to Janus directly; an argument (the old LAN IP) changes nothing.
-#[test]
-fn janus_ws_jcfg_binds_the_websocket_to_loopback_only_1453() {
-    for call in [
-        "strih_janus_ws_jcfg_text",
-        "strih_janus_ws_jcfg_text 10.77.9.203",
-    ] {
-        let (code, out, err) = run_sourced(&[], call);
-        assert_eq!(code, 0, "renderer must succeed; stderr={err}");
-        assert!(out.contains("ws = true"), "ws enabled; got:\n{out}");
-        assert!(out.contains("ws_port = 8188"), "ws on :8188");
-        assert!(out.contains("wss = false"), "no wss (TLS on the front)");
-        assert!(out.contains("admin_ws = false"), "admin API off");
-        assert!(
-            out.contains("    ws_ip = \"127.0.0.1\"\n"),
-            "WS must bind loopback only (issue 1453); got:\n{out}"
-        );
-        assert!(
-            !out.contains("10.77.9.203"),
-            "never the LAN IP: a LAN client would bypass the hub's relay; got:\n{out}"
-        );
-        assert!(out.contains("/janus relay"), "the jcfg names why: {out}");
-    }
-}
-
-/// issue 1345 M3 follow-up (d): `strih_janus_http_jcfg_text` renders the Janus HTTP transport jcfg
-/// bound to LOOPBACK 127.0.0.1 only (`ip = "127.0.0.1"`) — the hub's plain-RTP session + local
-/// probes use it; the phone never touches HTTP. NO https, admin API off, never a 0.0.0.0 bind.
-#[test]
-fn janus_http_jcfg_binds_loopback_only() {
-    let (code, out, err) = run_sourced(&[], "strih_janus_http_jcfg_text");
-    assert_eq!(code, 0, "renderer must succeed; stderr={err}");
-    assert!(out.contains("http = true"), "http enabled; got:\n{out}");
-    assert!(out.contains("port = 8088"), "http on :8088");
-    assert!(
-        out.contains("ip = \"127.0.0.1\""),
-        "HTTP API MUST bind loopback 127.0.0.1 only; got:\n{out}"
-    );
-    assert!(out.contains("https = false"), "no https (no TLS here)");
-    assert!(out.contains("admin_http = false"), "admin HTTP API off");
-    assert!(
-        !out.contains("0.0.0.0"),
-        "the HTTP API must never bind all interfaces; got:\n{out}"
-    );
-}
-
-/// issue 1345 M3a: `strih_janus_room_jcfg_ok ROOM` (stdin: jcfg) grades whether the interkom room is
-/// declared at 48 kHz with plain-RTP participants — a pure grep, no janus binary. A rendered jcfg for
-/// room 1000 passes for 1000 and fails for a different room id (fail-closed).
-#[test]
-fn janus_room_jcfg_ok_grades_the_rendered_room() {
-    let (c_ok, out_ok, _e) = run_sourced(
-        &[],
-        "if strih_janus_audiobridge_jcfg_text 1000 /x | strih_janus_room_jcfg_ok 1000; then echo OK; else echo BAD; fi",
-    );
-    assert_eq!(c_ok, 0);
-    assert!(
-        out_ok.contains("OK"),
-        "the rendered room 1000 jcfg must grade OK; got: {out_ok}"
-    );
-
-    let (_c, out_bad, _e) = run_sourced(
-        &[],
-        "if strih_janus_audiobridge_jcfg_text 1000 /x | strih_janus_room_jcfg_ok 9999; then echo OK; else echo BAD; fi",
-    );
-    assert!(
-        out_bad.contains("BAD"),
-        "a mismatched room id must fail-closed; got: {out_bad}"
-    );
-
-    // A jcfg missing the sampling_rate line fails.
-    let (_c2, out_missing, _e) = run_sourced(
-        &[],
-        "if printf 'room-1000:\\n    description = \"interkom\"\\n    allow_rtp_participants = true\\n' | strih_janus_room_jcfg_ok 1000; then echo OK; else echo BAD; fi",
-    );
-    assert!(
-        out_missing.contains("BAD"),
-        "a jcfg without sampling_rate = 48000 must fail; got: {out_missing}"
-    );
-}
-
-/// issue 1345 M3a: `setup-strih.sh` must apt-install janus + enable-only + write all three jcfg files
-/// (audiobridge room, WS transport, HTTP transport) and run BEFORE the final verify. The Janus step
-/// must run BEFORE the audio TODO gate so the audio `fail` (issue 1344) no longer blocks it (issue
-/// 1345 M3 follow-ups b/c/d). Mirrors the dantesync/NDI ordering anchors.
-#[test]
-fn setup_strih_installs_janus_enable_only_before_final_verify() {
+fn setup_strih_keeps_17_steps_and_no_janus_install_1487() {
     let s = read_script("scripts/setup-strih.sh");
-    let apt = s
-        .find("apt-get install -y janus")
-        .expect("setup-strih must apt-get install janus");
-    let enable = s
-        .find("systemctl enable janus")
-        .expect("setup-strih must enable janus");
-    let verify = s
-        .find("verify-strih.sh acceptance gate")
-        .expect("setup-strih must run the verify gate");
-    assert!(
-        apt < enable,
-        "install before enable (apt {apt} vs enable {enable})"
-    );
-    assert!(
-        enable < verify,
-        "janus enable must precede the final verify (enable {enable} vs verify {verify})"
-    );
-    // Never an UNCONDITIONAL start; a restart is allowed ONLY guarded by is-active (Ubuntu auto-
-    // starts janus on install before the jcfg exists — restart to load the fresh jcfg if running).
-    assert!(
-        !s.contains("systemctl start janus"),
-        "janus is never unconditionally started until the M4 cut-over"
-    );
-    if s.contains("systemctl restart janus") {
-        let restart = s.find("systemctl restart janus").unwrap();
-        let guard = s.find("systemctl is-active --quiet janus");
-        assert!(
-            guard.is_some_and(|g| g < restart && restart - g < 300),
-            "any `systemctl restart janus` must be guarded by a nearby `systemctl is-active --quiet janus`"
-        );
-    }
-    // The HTTP transport jcfg is written (loopback bind) alongside the audiobridge + WS jcfg.
-    assert!(
-        s.contains("strih_janus_http_jcfg_text")
-            && s.contains("/etc/janus/janus.transport.http.jcfg"),
-        "setup-strih must render + write the HTTP transport jcfg (loopback bind)"
-    );
-    // NOTE (issue 1345 M3 re-integration): the original M3 assertion here — "the janus step runs
-    // BEFORE the audio TODO gate" — is SUPERSEDED by the issue-1344 restructure. The program-audio
-    // step (12) is now the real PipeWire strih-program wiring, no longer a fail-loud `TODO(audio)`
-    // gate that could block provisioning, so there is nothing for the janus step to precede. The
-    // janus step keeps its own place (14) in the 17-step flow (audio 12 -> hub 13 -> janus 14).
-    assert!(
-        !s.contains("TODO(audio):"),
-        "the audio step is now the real PipeWire wiring (issue 1344), never a fail-loud TODO gate"
-    );
     assert!(
         s.contains("TOTAL_STEPS=17"),
-        "TOTAL_STEPS must be bumped for the janus step (17 after the issue-1317 perf + companion steps)"
+        "TOTAL_STEPS stays 17 (step 14 = the Janus removal)"
+    );
+    let lib = read_script("scripts/lib/strih-provision.sh");
+    for gone in [
+        "strih_janus_audiobridge_jcfg_text",
+        "strih_janus_ws_jcfg_text",
+        "strih_janus_http_jcfg_text",
+        "strih_janus_room_jcfg_ok",
+    ] {
+        assert!(
+            !s.contains(gone) && !lib.contains(gone),
+            "`{gone}` must be gone"
+        );
+    }
+    assert!(
+        !s.contains("TODO(audio):"),
+        "the audio step is the real PipeWire wiring (issue 1344), never a fail-loud TODO gate"
     );
 }
 
@@ -2167,7 +2006,7 @@ fn verify_strih_asserts_qt6_svg_and_usr_chrome_sandbox() {
 
 // =====================================================================================
 // issue 1352: strih-snv OBS on the RTX 5050 via XWayland PRIME -- provisioning bake
-// (helper + unit + Janus local_ip + DistroAV output names + self-loop seed; the GPU env printer went
+// (helper + unit + DistroAV output names + self-loop seed; the GPU env printer went
 // away with the XWayland session, issue 1357)
 // =====================================================================================
 
@@ -2211,30 +2050,6 @@ rm -f "$tmp"
     assert!(
         o.contains("KEPT=1"),
         "other sections preserved (never clobbered): {o}"
-    );
-}
-
-/// issue 1352 (d): `strih_janus_audiobridge_jcfg_text ROOM SECRET LOCAL_IP` pins `local_ip` inside
-/// `general` (before the room block); a blank/omitted LOCAL_IP omits the assignment (the ws_ip idiom).
-#[test]
-fn janus_audiobridge_jcfg_pins_local_ip_in_general_when_given() {
-    let (code, out, err) =
-        run_sourced(&[], "strih_janus_audiobridge_jcfg_text 1000 /x 10.77.9.202");
-    assert_eq!(code, 0, "renderer must succeed; stderr={err}");
-    let ip_at = out
-        .find("local_ip = \"10.77.9.202\"")
-        .expect("3-arg must pin local_ip in general");
-    let room_at = out.find("room-1000:").expect("must still render the room");
-    assert!(
-        ip_at < room_at,
-        "local_ip must be inside general (before the room block): {out}"
-    );
-    // 2-arg (blank): no local_ip ASSIGNMENT line (the doc comment mentions local_ip, the block does not).
-    let (c2, out2, _e) = run_sourced(&[], "strih_janus_audiobridge_jcfg_text 1000 /x");
-    assert_eq!(c2, 0);
-    assert!(
-        !out2.contains("local_ip = \""),
-        "a blank local_ip must omit the assignment: {out2}"
     );
 }
 
@@ -2286,21 +2101,6 @@ fn setup_strih_seeds_ndi_output_names_via_the_printer() {
     assert!(
         setup.contains("eval \"$(strih_lx_ndi_output_ini_cmds"),
         "setup step 7 must seed [NDIPlugin] via strih_lx_ndi_output_ini_cmds (eval-consumed)"
-    );
-}
-
-/// issue 1352 (d): the audiobridge jcfg call passes STATIC_IP (= strih_lx_ip, the ONE IP source of
-/// truth) as the LOCAL_IP arg so a renumber cannot strand the plain-RTP bind.
-#[test]
-fn setup_strih_pins_janus_local_ip_from_the_static_ip_source_of_truth() {
-    let setup = read_script("scripts/setup-strih.sh");
-    assert!(
-        setup.contains("strih_janus_audiobridge_jcfg_text \"$JANUS_ROOM\" \"$JANUS_SECRET_FILE\" \"$STATIC_IP\""),
-        "setup must pass STATIC_IP to the audiobridge jcfg (the renumber-proof local_ip pin)"
-    );
-    assert!(
-        setup.contains("STATIC_IP=\"$(strih_lx_ip)\""),
-        "STATIC_IP must be the single IP source of truth (strih_lx_ip)"
     );
 }
 
@@ -2372,7 +2172,7 @@ fn setup_strih_installs_avahi_utils_and_verify_greps_avahi_browse() {
 }
 
 /// issue 1352: verify-strih.sh gates the provisioned items that survive the issue-1357 Xorg kiosk
-/// (the retired mv-host helper graded absent, avahi, DistroAV output names, janus local_ip); the
+/// (the retired mv-host helper graded absent, avahi, DistroAV output names); the
 /// gpu-env item is gone.
 #[test]
 fn verify_strih_asserts_the_1352_provisioning_items() {
@@ -2388,10 +2188,6 @@ fn verify_strih_asserts_the_1352_provisioning_items() {
     assert!(
         v.contains("MainOutputName=2ME PGM"),
         "verify must assert the DistroAV output names in user.ini"
-    );
-    assert!(
-        v.contains("local_ip = \""),
-        "verify must grep the janus local_ip pin"
     );
 }
 
@@ -2446,20 +2242,6 @@ fn verify_strih_nvenc_gate_feeds_both_ffmpeg_and_the_obs_log() {
     assert!(
         line.contains("2>/dev/null; cat \"$LOG\"") && !line.contains("|| cat \"$LOG\""),
         "the NVENC gate must feed BOTH `ffmpeg -encoders` and the OBS log (`;`, not `||`): {line}"
-    );
-}
-
-/// issue 1352 acceptance run (22.9.2026): the janus audiobridge jcfg is root:root 0640 on the box, so
-/// verify-strih.sh run as the operator user could not read it (`Permission denied`) and reported
-/// `general.local_ip NOT pinned (or jcfg unreadable)` right after the pin was installed. The reads
-/// must fall back to `sudo -n cat` (non-interactive; a box without a cached sudo ticket still degrades
-/// to the honest "unreadable" note, never a false PASS) so a provisioned pin grades as pinned.
-#[test]
-fn verify_strih_reads_the_janus_jcfg_via_sudo_n_fallback() {
-    let v = read_script("scripts/verify-strih.sh");
-    assert!(
-        v.contains("sudo -n cat \"$JANUS_AB\""),
-        "verify-strih must read the root-only janus audiobridge jcfg via a `sudo -n cat` fallback"
     );
 }
 
@@ -2978,7 +2760,7 @@ fn setup_strih_installs_bkshading_service_in_step_16c_enable_only() {
 }
 
 /// verify-strih.sh has the bkshading-service acceptance item: an enabled-but-inactive unit is the
-/// CORRECT enable-only state (report-only, like intercom-hub/janus); an ACTIVE unit is asserted HARD
+/// CORRECT enable-only state (report-only); an ACTIVE unit is asserted HARD
 /// -- the :8770 listener OWNER must be the bkshading binary (the rule's "confirm the listener's
 /// owner" check via ss -tlnp) and /api/state must answer.
 #[test]
@@ -4122,7 +3904,7 @@ fn setup_strih_pins_umask_022_before_it_creates_any_file() {
 }
 
 /// Root cause of the 24.9.2026 intercom-hub outage: setup-strih.sh created `/etc/intercom-hub`
-/// with `install -d -m 700` (for the Janus room secret) on EVERY run, so the hub (User=newlevel)
+/// with `install -d -m 700` (for the old Janus room secret) on EVERY run, so the hub (User=newlevel)
 /// lost read access to its own `intercom.toml` after each deploy. The secret stays protected by its
 /// own 0600 file mode; the directory must be traversable (0755).
 #[test]

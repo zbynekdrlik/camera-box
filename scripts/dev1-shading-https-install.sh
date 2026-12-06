@@ -28,7 +28,7 @@ set -euo pipefail
 #                                         [--hostname H] [--upstream URL] [--lan-ip IP]
 #                                         [--alias NAME]... [--email ADDR] [--dry-run]
 #     --site       which front to provision (default shading = the bkshading panel; interkom = the
-#                  strih-snv intercom hub + phone PWA, issue 1345 M3b — adds the /janus WS proxy).
+#                  strih-snv intercom hub + phone PWA, issue 1345 M3b).
 #                  The per-site host/upstream/alias defaults apply unless overridden.
 #     --hostname   public DNS name (PRIMARY / cert-keyed) the panel is served at (default per --site)
 #     --upstream   the panel origin the proxy forwards to (default per --site)
@@ -84,8 +84,7 @@ DEPLOY_HOOK="${SHADING_HTTPS_DEPLOY_HOOK:-$(shading_https_deploy_hook_path)}"
 MODE="--check"
 DRY_RUN=0
 # issue 1345 M3b: which site to provision. `shading` (default) = the bkshading panel front, existing
-# behaviour unchanged; `interkom` = the strih-snv intercom hub + phone PWA front (adds the /janus WS
-# proxy). Explicit --hostname/--upstream still win over the per-site defaults.
+# behaviour unchanged; `interkom` = the strih-snv intercom hub + phone PWA front. Explicit --hostname/--upstream still win over the per-site defaults.
 SITE="shading"
 HOST_OVERRIDDEN=0
 UPSTREAM_OVERRIDDEN=0
@@ -179,10 +178,10 @@ while [ "$#" -gt 0 ]; do
 done
 
 # issue 1345 M3b: resolve per-site values. For `interkom`, adopt the interkom host/upstream/site
-# name (unless a flag overrode them) and the /janus extra-location block + accurate header labels;
+# name (unless a flag overrode them) and accurate header labels (issue 1487: no /janus location since
+# intercom v1.9.43 removed Janus);
 # for `shading` these stay empty so the renderer keeps the byte-identical default. `if` blocks (not
 # `[ ] && …`) because a false test under `set -e` would abort the script.
-EXTRA_LOCATIONS=""
 FRONTED=""
 SERVED=""
 if [ "$SITE" = "interkom" ]; then
@@ -190,7 +189,6 @@ if [ "$SITE" = "interkom" ]; then
   if [ "$UPSTREAM_OVERRIDDEN" = 0 ]; then UPSTREAM="$(interkom_https_upstream)"; fi
   # issue 1345 M4: default the crew production aliases only when none were given (flag or env).
   if [ "$ALIASES_FROM_FLAG" = 0 ] && [ -z "$ALIASES" ]; then ALIASES="$(interkom_https_aliases)"; fi
-  EXTRA_LOCATIONS="$(interkom_https_janus_location)"
   FRONTED="the strih-snv intercom hub + phone PWA (issue 1345)"
   SERVED="the strih-snv intercom hub"
   SITE_AVAILABLE="${SHADING_HTTPS_SITE_AVAILABLE:-/etc/nginx/sites-available/$(interkom_https_site_name)}"
@@ -339,7 +337,7 @@ PY
   echo "[5/6] nginx site -> $SITE_AVAILABLE, enable, remove default, reload"
   install -d -m 755 "$(dirname "$SITE_AVAILABLE")"
   install -d -m 755 "$(dirname "$SITE_ENABLED")"
-  shading_https_site_content "$SHADING_HOST" "$UPSTREAM" "$EXTRA_LOCATIONS" "$FRONTED" "$SERVED" "$ALIASES" > "$SITE_AVAILABLE"
+  shading_https_site_content "$SHADING_HOST" "$UPSTREAM" "" "$FRONTED" "$SERVED" "$ALIASES" > "$SITE_AVAILABLE"
   ln -sfn "$SITE_AVAILABLE" "$SITE_ENABLED"
   # The default nginx site would shadow our server_name-less :80 default — remove its symlink.
   rm -f "$DEFAULT_ENABLED"

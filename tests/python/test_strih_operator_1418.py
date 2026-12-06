@@ -1005,7 +1005,7 @@ def _item16(tmp_path, box, enabled, active, installed=True, env=None):
           '#!/bin/bash\ncase "$1" in\n  is-enabled) echo %s; [ %s = enabled ] ;;\n'
           '  is-active) echo %s; [ %s = active ] ;;\nesac\n' % (enabled, enabled, active, active))
     body = ('ok() { echo "PASS $1"; }\nbad() { echo "FAIL $1"; }\nnote() { echo "NOTE $1"; }\n'
-            'strih_intercom_hub_crash_loop() { return 1; }\nstrih_intercom_hub_cred_grade() { :; }\n'
+            'strih_intercom_hub_crash_loop() { return 1; }\n'
             'strih_intercom_hub_memlock_grade() { :; }\nstrih_intercom_hub_version_grade() { :; }\nstrih_intercom_hub_dante_rx_grade() { :; }\n'
             'WS_HOST=192.0.2.1\n' + item)
     r = _bash(body, box=box, env=dict(env or {}, PATH="%s:%s" % (stub, os.environ["PATH"])))
@@ -1093,8 +1093,8 @@ def test_setup_fails_a_hub_that_crash_loops_after_the_start(tmp_path):
     assert r.returncode == 1 and "FAIL" in r.stdout and "auto-restart" in r.stdout, r.stdout + r.stderr
 
 
-def test_the_hub_starts_only_after_step_14_wrote_its_room_secret():
-    """The unit's LoadCredential needs /etc/intercom-hub/janus-room.secret, which step 14 creates."""
+def test_the_hub_starts_after_step_14():
+    """The start stays after step 14 (issue 1487: step 14 now removes Janus and its old hub drop-in)."""
     s = SETUP.read_text()
     assert s.index("step 14 ") < s.index("systemctl start intercom-hub") < s.index("step 15 ")
 

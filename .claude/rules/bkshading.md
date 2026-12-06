@@ -153,7 +153,7 @@ the printer — parity-tested), `setup-strih.sh` step **"16c"** (lettered, TOTAL
   since a live read of `C:\bkshading\bkshading.toml` needs the Windows PC ON). No secret in the config.
 - **`systemctl enable` ONLY — never start from the installer** (the SUPERVISOR deploys the running
   service; the Windows service is the fallback until the owner accepts). So **`verify-strih.sh` must
-  NOT hard-FAIL an enabled-but-INACTIVE unit** — grade it like the `intercom-hub`/`janus` enable-only
+  NOT hard-FAIL an enabled-but-INACTIVE unit** — grade it like the `intercom-hub` enable-only
   items (report-only `note` on inactive; the unit-file ABSENT is a hard FAIL; an ACTIVE unit is
   asserted HARD). The active check is the same "confirm the LISTENER'S OWNER" rule as Windows: the
   `:8770` owner (via `ss -tlnp`) must be the `bkshading` binary AND `/api/version` must answer.

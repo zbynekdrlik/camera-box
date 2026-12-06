@@ -354,7 +354,6 @@ def test_below_the_threshold_the_capability_row_is_a_note(tmp_path, ambient, bou
 @pytest.mark.parametrize("render", [
     'strih_intercom_audio_dropin newlevel 1000 pipewire',
     'strih_intercom_audio_dropin newlevel 1000 no-pipewire',
-    'strih_intercom_hub_cred_dropin_text',
     'ndi_discovery_dropin_content',
     'strih_public_dropin_text',
 ])

@@ -8,13 +8,11 @@ hub/tests/turn_ice_1453.rs and the PWA's tests/e2e/ice.spec.js in the intercom r
 
   * the box fact STRIH_HTTPS_PUBLIC (yes on strih-snv + strih-pp, no on the stream role; `yes` needs an
     intercom site);
-  * scripts/janus_turn_rest_cfg.py: the managed TURN REST block in janus.jcfg's nat section -- only the
-    block is ever written or removed, a hand-set key is a conflict, the write keeps the file's mode;
   * setup-strih step 16i (`strih_interkom_public_install`): cloudflared from Cloudflare's repo with the
     signing key checked against its sha256 pin, the token written from CLOUDFLARE_TUNNEL_TOKEN (never
     printed, never in an argv), the unit written only on a difference and started only with a token, a
-    missing token / TURN key = ONE WARN each, the hub drop-in + the Janus block only with a TURN key, a
-    running hub never restarted;
+    missing token / TURN key = ONE WARN each, the hub drop-in only with a TURN key, a running hub never
+    restarted (issue 1487: intercom v1.9.43 removed Janus and its TURN REST block);
   * verify-strih item 45's two new rows (`strih_interkom_public_grade_rows`);
   * the cross-language pins: the hub's TURN credential name + default path + route = the lib's.
 
@@ -23,7 +21,6 @@ never inside the script text. Fake apt-get / dpkg-query / systemctl / curl on PA
 sha256sum. No root, no rig, no network.
 """
 import hashlib
-import importlib.util
 import os
 import re
 import stat
@@ -41,38 +38,11 @@ PROVISION = SCRIPTS / "lib" / "strih-provision.sh"
 SETUP = SCRIPTS / "setup-strih.sh"
 VERIFY = SCRIPTS / "verify-strih.sh"
 BOXES = SCRIPTS / "strih-boxes"
-TOOL = SCRIPTS / "janus_turn_rest_cfg.py"
 LEAKY = ("STRIH_LX_IP", "STRIH_LX_HOST", "STRIH_LX_DANTESYNC_ROLE", "STRIH_BOXES_DIR", "OBS_FLEET",
          "CLOUDFLARE_TUNNEL_TOKEN")
 FAKE_TOKEN = "fake-tunnel-token-of-the-1453-test"
 FAKE_KEY = b"fake cloudflare signing key of the issue 1453 test\n"
-TURN_REST = "http://127.0.0.1:8790/api/turn-rest"
-
-JANUS_JCFG = """general: {
-\tconfigs_folder = "/etc/janus"
-}
-
-nat: {
-\t#stun_server = "stun.voip.eutelia.it"
-\tnice_debug = false
-\t# The TURN REST API (draft-uberti), like the package's sample:
-\t#turn_rest_api = "http://yourbackend.com/path/to/api"
-\t#turn_rest_api_method = "GET"
-\t#ice_enforce_list = "eth0"
-}
-
-media: {
-\t#ipv6 = true
-}
-"""
-
-
-def _tool():
-    spec = importlib.util.spec_from_file_location("janus_turn_rest_cfg", TOOL)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
-
+ICE = "http://127.0.0.1:8790/api/ice"
 
 # --- the fakes ---------------------------------------------------------------------------------------------
 
@@ -169,7 +139,6 @@ class Rig:
         self.dropins = tmp / "intercom-hub.service.d"
         self.token = tmp / "cloudflared" / "interkom-tunnel.token"
         self.turn = tmp / "intercom-hub" / "turn.toml"
-        self.jcfg = tmp / "janus" / "janus.jcfg"
         for d in (self.bin, self.state, self.state / "http", self.units):
             d.mkdir(parents=True, exist_ok=True)
         for name, body in FAKES.items():
@@ -185,7 +154,6 @@ class Rig:
                  STRIH_PUBLIC_TOKEN_FILE=str(self.token), STRIH_PUBLIC_UNIT_DIR=str(self.units),
                  STRIH_PUBLIC_KEYRING_DIR=str(self.keyrings), STRIH_PUBLIC_APT_DIR=str(self.apt),
                  STRIH_PUBLIC_TURN_FILE=str(self.turn), STRIH_PUBLIC_HUB_DROPIN_DIR=str(self.dropins),
-                 STRIH_PUBLIC_JANUS_JCFG=str(self.jcfg),
                  STRIH_PUBLIC_OWNER=pwd.getpwuid(os.getuid()).pw_name,
                  STRIH_PUBLIC_KEY_SHA256=hashlib.sha256(FAKE_KEY).hexdigest())
         e.update(extra)
@@ -219,12 +187,6 @@ class Rig:
         self.turn.parent.mkdir(parents=True, exist_ok=True)
         self.turn.write_text('key_id = "fake-key-id-1453"\nkey_api_token = "fake-turn-api-token-of-the-test"\n')
         self.turn.chmod(mode)
-
-    def place_jcfg(self, text=JANUS_JCFG):
-        self.jcfg.parent.mkdir(parents=True, exist_ok=True)
-        self.jcfg.write_text(text)
-        self.jcfg.chmod(0o644)
-
 
 def _bash(script, *args, env=None):
     pre = "set -euo pipefail\n" + "".join('. "%s"\n' % s for s in (FACTS, LIB))
@@ -279,86 +241,7 @@ def test_a_wrong_public_fact_refuses_by_name(tmp_path, box, old, new, word):
     assert "STRIH_HTTPS_PUBLIC" in r.stderr and word in r.stderr, r.stderr
 
 
-# --- the Janus jcfg tool -----------------------------------------------------------------------------------
-
-def test_set_puts_the_managed_block_inside_nat_and_touches_nothing_else():
-    t = _tool()
-    new = t.apply(JANUS_JCFG, TURN_REST)
-    added = [ln for ln in new.splitlines() if ln not in JANUS_JCFG.splitlines()]
-    assert added == ["\t" + t.BEGIN, '\tturn_rest_api = "%s"' % TURN_REST, '\tturn_rest_api_method = "GET"',
-                     "\t" + t.END]
-    nat = new[new.index("nat: {"):new.index("media: {")]
-    assert 'turn_rest_api = "%s"' % TURN_REST in nat
-    assert t.check(new, TURN_REST) == "ok"
-    assert t.apply(new, TURN_REST) == new, "a second set changes nothing"
-    assert t.apply(new, None) == JANUS_JCFG, "clear gives the package file back byte-identical"
-    assert t.check(JANUS_JCFG, TURN_REST) == "absent"
-    assert t.check(t.apply(JANUS_JCFG, "http://127.0.0.1:9/x"), TURN_REST) == "differs"
-
-
-def test_a_hand_set_turn_rest_api_is_a_conflict_never_a_duplicate():
-    t = _tool()
-    hand = JANUS_JCFG.replace('\tnice_debug = false\n', '\tnice_debug = false\n\tturn_rest_api = "http://x/y"\n')
-    with pytest.raises(t.JcfgError):
-        t.apply(hand, TURN_REST)
-    with pytest.raises(t.JcfgError):
-        t.apply(hand.replace("turn_rest_api =", "turn_rest_api_method ="), None)
-
-
-def test_a_file_without_a_nat_section_gets_one():
-    t = _tool()
-    base = 'general: {\n\tconfigs_folder = "/etc/janus"\n}\n'
-    new = t.apply(base, TURN_REST)
-    assert new.startswith(base) and "\nnat: {\n" in new and new.endswith("}\n")
-    assert t.check(new, TURN_REST) == "ok"
-    assert t.apply(base, None) == base
-
-
-def test_an_unclosed_nat_section_or_a_half_block_is_refused():
-    t = _tool()
-    with pytest.raises(t.JcfgError):
-        t.apply("nat: {\n\tnice_debug = false\n", TURN_REST)
-    with pytest.raises(t.JcfgError):
-        t.apply("nat: {\n\t%s\n\tturn_rest_api = \"x\"\n}\n" % t.BEGIN, None)
-    with pytest.raises(t.JcfgError):
-        t.apply(JANUS_JCFG, 'http://x/"y')
-
-
-def test_the_cli_writes_atomically_keeps_the_mode_and_refuses_a_conflict(tmp_path):
-    f = tmp_path / "janus.jcfg"
-    f.write_text(JANUS_JCFG)
-    f.chmod(0o640)
-    run = lambda *a: subprocess.run([sys.executable, str(TOOL), "--file", str(f), *a],  # noqa: E731
-                                    capture_output=True, text=True)
-    r = run("--set", TURN_REST)
-    assert r.returncode == 0 and r.stdout.strip() == "changed", r.stderr
-    assert stat.S_IMODE(f.stat().st_mode) == 0o640
-    assert run("--set", TURN_REST).stdout.strip() == "unchanged"
-    r = run("--check", TURN_REST)
-    assert r.returncode == 0 and r.stdout.strip() == "ok"
-    assert run("--clear").stdout.strip() == "changed"
-    assert f.read_text() == JANUS_JCFG
-    assert run("--check", TURN_REST).returncode == 1
-    f.write_text(JANUS_JCFG.replace("nice_debug = false", 'nice_debug = false\n\tturn_rest_api = "x"'))
-    before = f.read_text()
-    r = run("--set", TURN_REST)
-    assert r.returncode == 2 and "by hand" in r.stderr
-    assert f.read_text() == before
-    assert not [p for p in tmp_path.iterdir() if p.name.startswith(".janus.jcfg.")], "no temp file left"
-
-
-def test_the_tool_parses_the_shipped_janus_package_shape():
-    """The Ubuntu janus 1.1.2 nat section carries comment lines with braces + quotes; none of them may
-    open or close the section."""
-    t = _tool()
-    text = JANUS_JCFG.replace('\t#ice_enforce_list = "eth0"\n',
-                              '\t# a comment with { braces } and "quotes"\n\t#ice_enforce_list = "eth0"\n')
-    new = t.apply(text, TURN_REST)
-    assert t.check(new, TURN_REST) == "ok"
-    assert new.index(t.BEGIN) < new.index("media: {")
-
-
-# --- setup-strih step 16i ----------------------------------------------------------------------------------
+# --- setup-strih step 16i ---------------------------------------------------------------------------------
 
 def test_a_fresh_box_installs_cloudflared_and_the_unit_and_warns_twice(tmp_path):
     rig = Rig(tmp_path)
@@ -458,54 +341,34 @@ def test_the_runbook_store_command_works_with_the_lib_alone_and_the_token_on_std
     assert FAKE_TOKEN not in r.stdout + r.stderr
 
 
-def test_a_turn_key_wires_the_hub_and_janus_and_never_restarts_a_running_hub(tmp_path):
+def test_a_turn_key_wires_the_hub_and_never_restarts_a_running_hub(tmp_path):
     rig = Rig(tmp_path)
     rig.place_token()
     rig.place_turn(mode=0o644)
-    rig.place_jcfg()
     rig.flag("active-intercom-hub")
-    rig.flag("active-janus")
     r = _install(rig)
     assert r.returncode == 0, r.stdout + r.stderr
     assert stat.S_IMODE(rig.turn.stat().st_mode) == 0o600
     dropin = (rig.dropins / "30-turn-credential.conf").read_text()
     assert "LoadCredential=turn.toml:%s" % rig.turn in dropin
-    assert _tool().check(rig.jcfg.read_text(), TURN_REST) == "ok"
     calls = rig.calls()
     assert "systemctl daemon-reload" in calls
-    assert "systemctl restart janus" in calls
+    assert not [c for c in calls if "janus" in c], "issue 1487: step 16i never touches Janus"
     assert not [c for c in calls if "intercom-hub" in c and re.match(r"systemctl (start|restart|stop)", c)], calls
     assert "systemctl restart intercom-hub" in r.stdout, "the restart the supervisor owes is named"
     assert not [ln for ln in r.stderr.splitlines() if "WARN" in ln]
-    rig.clear_calls()
-    r = _install(rig)
-    assert r.returncode == 0, r.stderr
-    assert "systemctl restart janus" not in rig.calls(), "an unchanged jcfg never restarts Janus"
+    assert "janus" not in (r.stdout + r.stderr).lower()
 
 
-def test_a_removed_turn_key_unwires_the_hub_and_janus(tmp_path):
+def test_a_removed_turn_key_unwires_the_hub(tmp_path):
     rig = Rig(tmp_path)
     rig.place_token()
     rig.place_turn()
-    rig.place_jcfg()
     assert _install(rig).returncode == 0
     rig.turn.unlink()
     r = _install(rig)
     assert r.returncode == 0, r.stderr
     assert not (rig.dropins / "30-turn-credential.conf").exists()
-    assert rig.jcfg.read_text() == JANUS_JCFG
-
-
-def test_a_hand_set_janus_key_fails_the_step_and_leaves_the_file(tmp_path):
-    rig = Rig(tmp_path)
-    rig.place_token()
-    rig.place_turn()
-    hand = JANUS_JCFG.replace("nice_debug = false", 'nice_debug = false\n\tturn_rest_api = "x"')
-    rig.place_jcfg(hand)
-    r = _install(rig)
-    assert r.returncode == 1
-    assert "by hand" in r.stderr
-    assert rig.jcfg.read_text() == hand
 
 
 def test_a_box_that_publishes_nothing_installs_nothing_and_unwires_turn(tmp_path):
@@ -513,14 +376,12 @@ def test_a_box_that_publishes_nothing_installs_nothing_and_unwires_turn(tmp_path
     d = _boxes_copy(tmp_path, "strih-pp", "STRIH_HTTPS_PUBLIC=yes\n", "STRIH_HTTPS_PUBLIC=no\n")
     rig.dropins.mkdir(parents=True)
     (rig.dropins / "30-turn-credential.conf").write_text("x\n")
-    rig.place_jcfg(_tool().apply(JANUS_JCFG, TURN_REST))
     r = _install(rig, box="strih-pp", STRIH_BOXES_DIR=str(d))
     assert r.returncode == 0, r.stderr
     assert "publishes nothing" in r.stdout
     assert not [c for c in rig.calls() if c.startswith(("apt-get", "curl"))]
     assert not (rig.units / "cloudflared-interkom.service").exists()
     assert not (rig.dropins / "30-turn-credential.conf").exists()
-    assert rig.jcfg.read_text() == JANUS_JCFG
 
 
 def test_the_unit_holds_no_token_and_runs_unprivileged():
@@ -543,14 +404,14 @@ def test_the_unit_holds_no_token_and_runs_unprivileged():
 # --- verify-strih item 45, the two new rows ----------------------------------------------------------------
 
 def _healthy(rig):
-    rig.place_jcfg()
     assert _install(rig, CLOUDFLARE_TUNNEL_TOKEN=FAKE_TOKEN).returncode == 0
     rig.place_turn()
     assert _install(rig).returncode == 0
     rig.flag("active-cloudflared-interkom.service")
     rig.http(20241, "/ready", 200, '{"status":200,"readyConnections":4,"connectorId":"x"}')
-    rig.http(8790, "/api/turn-rest", 200,
-             '{"username":"u","password":"p","ttl":86400,"uris":["turn:turn.cloudflare.com:3478?transport=udp"]}')
+    rig.http(8790, "/api/ice", 200,
+             '{"turn":"on","iceServers":[{"urls":["turn:turn.cloudflare.com:3478?transport=udp"],'
+             '"username":"u","credential":"p"}]}')
 
 
 def test_a_healthy_box_passes_both_rows(tmp_path):
@@ -573,9 +434,12 @@ def test_a_healthy_box_passes_both_rows(tmp_path):
     (lambda rig: rig.turn.unlink(), "(https-turn)"),
     (lambda rig: rig.turn.chmod(0o640), "(https-turn)"),
     (lambda rig: (rig.dropins / "30-turn-credential.conf").unlink(), "(https-turn)"),
-    (lambda rig: rig.jcfg.write_text(JANUS_JCFG), "(https-turn)"),
-    (lambda rig: rig.http(8790, "/api/turn-rest", 404, "TURN not configured: no TURN key file"), "(https-turn)"),
-    (lambda rig: rig.http(8790, "/api/turn-rest", 200, '{"uris":[]}'), "(https-turn)"),
+    (lambda rig: rig.http(8790, "/api/ice", 404, "not found"), "(https-turn)"),
+    (lambda rig: rig.http(8790, "/api/ice", 200, '{"turn":"off","reason":"no TURN key file","iceServers":[]}'),
+     "(https-turn)"),
+    (lambda rig: rig.http(8790, "/api/ice", 200, '{"turn":"error","reason":"mint failed","iceServers":[]}'),
+     "(https-turn)"),
+    (lambda rig: rig.http(8790, "/api/ice", 200, '{"turn":"on","iceServers":[]}'), "(https-turn)"),
 ])
 def test_each_row_fails_by_name(tmp_path, break_it, tag):
     rig = Rig(tmp_path)
@@ -587,12 +451,15 @@ def test_each_row_fails_by_name(tmp_path, break_it, tag):
     assert bad[0].startswith(tag), bad
 
 
-def test_a_hub_that_answers_turn_not_configured_names_the_reason(tmp_path):
+def test_a_hub_that_answers_turn_off_names_the_reason(tmp_path):
+    """/api/ice always answers 200 (the PWA logs every 4xx as a console error); `"turn":"off"` + its reason
+    is what a hub without the key says, and the FAIL text carries it."""
     rig = Rig(tmp_path)
     _healthy(rig)
-    rig.http(8790, "/api/turn-rest", 404, "TURN not configured: no TURN key file at /etc/intercom-hub/turn.toml")
+    rig.http(8790, "/api/ice", 200,
+             '{"turn":"off","reason":"no TURN key file at /etc/intercom-hub/turn.toml","iceServers":[]}')
     bad = [t for st, t in _rows(rig) if st == "FAIL"]
-    assert "404" in bad[0] and "TURN not configured" in bad[0] and "restart intercom-hub" in bad[0]
+    assert "/api/ice=200" in bad[0] and "no TURN key file" in bad[0] and "restart intercom-hub" in bad[0], bad
 
 
 def test_a_box_that_publishes_nothing_gets_two_notes(tmp_path):
@@ -643,8 +510,8 @@ def test_the_provision_lib_sources_the_public_lib():
 
 def test_our_side_of_the_turn_credential_contract():
     """The hub's side (its constants + route) is read at the pinned tag by tests/intercom_pin_1487.rs."""
-    r = _bash('printf "%s|%s|%s" "$STRIH_PUBLIC_TURN_CRED" "$(strih_public_turn_file)" "$(strih_public_turn_rest_url)"')
-    assert r.stdout == "turn.toml|/etc/intercom-hub/turn.toml|%s" % TURN_REST, r.stdout + r.stderr
+    r = _bash('printf "%s|%s|%s" "$STRIH_PUBLIC_TURN_CRED" "$(strih_public_turn_file)" "$(strih_public_ice_url)"')
+    assert r.stdout == "turn.toml|/etc/intercom-hub/turn.toml|%s" % ICE, r.stdout + r.stderr
 
 
 def test_the_lib_never_echoes_the_token():
