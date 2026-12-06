@@ -486,9 +486,9 @@ def test_missing_option_value_exits_2():
 
 
 # ============================================================================================
-# issue 1345 M3b — the SECOND site: interkom.newlevel.media (the phone PWA + the Janus /janus WS
-# proxy). The renderer is GENERALISED to take an extra-location block; the shading site (empty
-# extra) stays byte-identical, and the interkom site adds the `/janus` upgrade-passthrough block.
+# issue 1345 M3b — the SECOND site: interkom.newlevel.media (the phone PWA + the hub). The renderer
+# takes an extra-location block; both sites pass none since issue 1487 (intercom v1.9.43 removed Janus,
+# so the `/janus` location is gone: the phones' WebRTC signalling rides `location /`).
 # ============================================================================================
 
 INTERKOM_CONF = os.path.join(REPO, "scripts", "nginx", "interkom.newlevel.media.conf")
@@ -501,8 +501,6 @@ INTERKOM_HOST = "interkom-lx.newlevel.media"
 INTERKOM_ALIASES = ["interkom.newlevel.media", "interkom-snv.newlevel.media"]
 INTERKOM_PP = "interkom-pp.newlevel.media"
 INTERKOM_UPSTREAM = "http://strih.lan:8790"
-# issue 1453: /janus goes to the hub's relay (the frame allowlist), never to Janus directly.
-INTERKOM_JANUS = "http://strih.lan:8790"
 INTERKOM_SITE_NAME = "interkom"
 RETIRED_IPS = ("10.77.9.203", "10.77.9.202")
 
@@ -510,7 +508,6 @@ RETIRED_IPS = ("10.77.9.203", "10.77.9.202")
 def test_interkom_lib_constants():
     assert _bash("interkom_https_hostname").strip() == INTERKOM_HOST
     assert _bash("interkom_https_upstream").strip() == INTERKOM_UPSTREAM
-    assert _bash("interkom_https_janus_upstream").strip() == INTERKOM_JANUS
     assert _bash("interkom_https_site_name").strip() == INTERKOM_SITE_NAME
     # issue 1345 M4: the default alias set = the two crew production names, interkom-pp EXCLUDED.
     assert _bash("interkom_https_aliases").split() == INTERKOM_ALIASES
@@ -535,7 +532,7 @@ def test_interkom_committed_conf_equals_lib_render():
         assert f.read() == rendered, "scripts/nginx/interkom.newlevel.media.conf drifted from the lib"
 
 
-def test_interkom_site_has_janus_upgrade_block():
+def test_interkom_site_has_the_hub_upgrade_block_and_no_janus_1487():
     body = _bash("interkom_https_site_content")
     # issue 1345 M4: server_name (BOTH the :80 and :443 blocks) lists the primary + both crew aliases.
     expected_sn = "server_name %s;" % " ".join([INTERKOM_HOST] + INTERKOM_ALIASES)
@@ -544,17 +541,12 @@ def test_interkom_site_has_janus_upgrade_block():
     assert "ssl_certificate     /etc/letsencrypt/live/%s/fullchain.pem;" % INTERKOM_HOST in body, body
     # the hub upstream on `location /` — the strih.lan identity, never the retired .203 / a literal .202.
     assert "proxy_pass %s;" % INTERKOM_UPSTREAM in body, body
-    # the dedicated /janus location proxying to the Janus WS API with HTTP/1.1 Upgrade passthrough.
-    # It MUST be an EXACT match (`location = /janus`): a prefix `location /janus` also captures the
-    # PWA's vendored `/janus.js` and proxies it to the Janus WS server, which answers 403 to a plain
-    # GET -- the phone page then never loads janus.js (live 19.9.2026 on interkom-lx.newlevel.media).
-    assert re.search(r"(?m)^\s*location\s+=\s+/janus\s*\{", body), "an EXACT-match /janus location is present"
-    assert not re.search(r"(?m)^\s*location\s+/janus\b", body), "no prefix-match /janus location (it would swallow /janus.js)"
-    assert "proxy_pass %s;" % INTERKOM_JANUS in body, body
-    # WS upgrade passthrough must appear for BOTH the hub (/ + /ws) and Janus (/janus)
-    assert body.count("proxy_set_header Upgrade $http_upgrade;") >= 2, body
-    assert body.count("proxy_set_header Connection $http_connection;") >= 2, body
-    assert body.count("proxy_read_timeout 3600s;") >= 2, body
+    # issue 1487: no /janus location (intercom v1.9.43 removed Janus); the hub's own WebRTC signalling
+    # rides `location /`, so its WS upgrade passthrough + long read timeout must be there.
+    assert "/janus" not in body, body
+    assert body.count("proxy_set_header Upgrade $http_upgrade;") == 1, body
+    assert body.count("proxy_set_header Connection $http_connection;") == 1, body
+    assert body.count("proxy_read_timeout 3600s;") == 1, body
     # h2 flag rides on listen; never the `http2 on;` directive
     assert "listen 443 ssl http2;" in body, body
     assert re.search(r"(?m)^\s*http2 on;", body) is None, "must not use the `http2 on;` directive"
@@ -606,7 +598,7 @@ def test_install_site_interkom_writes_the_interkom_conf():
             site = f.read()
         with open(INTERKOM_CONF, encoding="utf-8") as f:
             assert site == f.read(), "installed interkom site != committed interkom conf"
-        assert "location = /janus" in site, "the exact-match /janus block must be in the installed interkom site"
+        assert "/janus" not in site, "issue 1487: no /janus location in the installed interkom site"
         # the DNS A record is for the interkom host (still dev1's LAN IP)
         import json
         with open(rec, encoding="utf-8") as f:
@@ -714,9 +706,9 @@ def test_no_retired_ip_in_generated_interkom_config():
         assert ip not in rendered, "retired IP %s in interkom render" % ip
         assert ip not in committed, "retired IP %s in committed interkom conf" % ip
     assert "proxy_pass http://strih.lan:8790;" in committed, committed
-    # issue 1453: nothing proxies to Janus's own WebSocket port; /janus goes to the hub's relay.
+    # issue 1487: only the hub's `location /` proxies; no Janus port, no /janus location.
     assert ":8188" not in committed, committed
-    assert committed.count("proxy_pass http://strih.lan:8790;") == 2, committed
+    assert committed.count("proxy_pass http://strih.lan:8790;") == 1, committed
 
 
 def test_committed_interkom_conf_has_all_three_server_names():

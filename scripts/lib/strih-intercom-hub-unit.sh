@@ -8,83 +8,14 @@
 # checkout + the decode_rejects note; issue 1438: verify item 9's grade of the hub's card leg (the
 # cutters' USB card opened through ALSA).
 #
-# The released intercom-hub.service loads the Janus room secret with an unconditional
-#   LoadCredential=janus-room.secret:/etc/intercom-hub/janus-room.secret
-# (issue 1345: DynamicUser cannot read the root 0600 file directly). setup-strih step 14 (Janus) creates
-# that file, but the stream role skips step 14 (obs_box_step_applies), so on stream-pp (11.10.2026) the
-# file never existed: `Failed to set up credentials` -> status 243/CREDENTIALS, 425 restarts, and the
-# resolume-pp VBAN -> strih-program sink -> OBS program audio path was dead. The hub of such a box has
-# no Janus participant and never reads the secret, so its role drop-in RESETS the credential list (an
-# empty LoadCredential= clears every earlier one; the live workaround that brought the hub up, NRestarts 0).
-# A box that runs step 14 keeps the base unit's credential and has the drop-in removed.
+# issue 1487: the role drop-in 20-no-janus-credential.conf this lib wrote (issue 1412: it reset the base
+# unit's Janus room credential on a stream box) is gone with intercom v1.9.43, whose unit loads no Janus
+# credential; setup-strih step 14 removes a leftover (scripts/lib/strih-janus-remove.sh).
 
 if ! declare -F strih_dante_ptp_pin_ready >/dev/null; then
   # shellcheck source=scripts/lib/strih-dante-ptp.sh
   . "$(dirname "${BASH_SOURCE[0]}")/strih-dante-ptp.sh"   # issue 1485: the in-process PTP pin threshold
 fi
-
-STRIH_HUB_CRED_DROPIN_NAME="20-no-janus-credential.conf"
-
-# strih_intercom_hub_cred_dropin_text -> the role drop-in for a box without the Janus phones leg.
-strih_intercom_hub_cred_dropin_text() {
-  cat <<'DROPIN'
-# intercom-hub on a box without the Janus phones leg (issue 1412) -- installed by setup-strih step 13.
-# This box runs no setup-strih step 14, so /etc/intercom-hub/janus-room.secret does not exist and the
-# base unit's LoadCredential= fails the start (243/CREDENTIALS). Its hub matrix has no Janus participant
-# and never reads the secret. The empty assignment resets the credential list. Do NOT edit by hand.
-[Service]
-LoadCredential=
-DROPIN
-}
-
-# strih_intercom_hub_cred_dropin_apply DROPIN_DIR -> write the drop-in on a box that skips step 14 (only
-# when its bytes differ, through a temp file + rename), remove a leftover on a box that runs it. Prints
-# one line. rc 1 + a stderr line on a failed write.
-strih_intercom_hub_cred_dropin_apply() {
-  local dir="${1:?drop-in dir required}" f tmp why
-  f="${dir%/}/${STRIH_HUB_CRED_DROPIN_NAME}"
-  if why="$(obs_box_step_applies 14)"; then
-    if [ -e "$f" ] || [ -L "$f" ]; then
-      rm -f "$f" || { echo "strih-intercom-hub-unit: cannot remove ${f}" >&2; return 1; }
-      echo "  removed ${f}: this box runs the Janus leg, the hub loads its room credential"
-    fi
-    return 0
-  fi
-  mkdir -p "$dir" || { echo "strih-intercom-hub-unit: cannot create ${dir}" >&2; return 1; }
-  if [ -f "$f" ] && [ ! -L "$f" ] && cmp -s "$f" <(strih_intercom_hub_cred_dropin_text); then
-    echo "  ${f} unchanged (${why})"
-    return 0
-  fi
-  tmp="$(mktemp "${dir%/}/.${STRIH_HUB_CRED_DROPIN_NAME}.XXXXXX")" || { echo "strih-intercom-hub-unit: cannot write into ${dir}" >&2; return 1; }
-  if ! { strih_intercom_hub_cred_dropin_text > "$tmp" && chmod 0644 "$tmp" && mv -f "$tmp" "$f"; }; then
-    rm -f "$tmp"
-    echo "strih-intercom-hub-unit: cannot write ${f}" >&2
-    return 1
-  fi
-  echo "  wrote ${f}: the hub runs without the Janus room credential (${why})"
-}
-
-# strih_intercom_hub_cred_grade DROPIN_DIR -> verify item 16's role row through the caller's ok / bad /
-# note: a box that skips step 14 must carry the drop-in byte-identical (else the hub cannot start); a box
-# that runs it must not carry it and must have the room secret file. Always rc 0.
-strih_intercom_hub_cred_grade() {
-  local dir="${1:?drop-in dir required}" f why
-  f="${dir%/}/${STRIH_HUB_CRED_DROPIN_NAME}"
-  if why="$(obs_box_step_applies 14)"; then
-    if [ -e "$f" ]; then
-      bad "(intercom-hub) ${f} resets the Janus credential on a box that runs the Janus leg -- re-run setup-strih.sh step 13"
-    elif [ -f "${STRIH_HUB_JANUS_SECRET:-/etc/intercom-hub/janus-room.secret}" ]; then
-      ok "(intercom-hub) the Janus room credential the unit loads is present"
-    else
-      bad "(intercom-hub) ${STRIH_HUB_JANUS_SECRET:-/etc/intercom-hub/janus-room.secret} missing -- the unit's LoadCredential= fails the hub (243/CREDENTIALS); re-run setup-strih.sh step 14"
-    fi
-  elif [ -f "$f" ] && cmp -s "$f" <(strih_intercom_hub_cred_dropin_text); then
-    ok "(intercom-hub) ${f} resets the Janus credential (${why})"
-  else
-    bad "(intercom-hub) ${f} missing or drifted (${why}) -- the base unit's LoadCredential= fails the hub (243/CREDENTIALS); re-run setup-strih.sh step 13"
-  fi
-  return 0
-}
 
 # _strih_hub_show_field TEXT KEY -> the value of KEY= in a `systemctl show` text ('' when absent).
 _strih_hub_show_field() {
@@ -138,8 +69,8 @@ strih_intercom_hub_crash_loop() {
 # strih_intercom_hub_install_fingerprint [BIN] [UNIT] [DROPIN_DIR] [TOML] -> one `<sha256|absent>  <path>`
 # line per file the hub loads at its start: the binary, the unit, every DROPIN_DIR/*.conf, the routing TOML
 # and every other *.toml beside it (turn.toml), defaults the installed paths, sorted by path. A missing file
-# reads `absent`, a removed drop-in leaves the list. Not covered (known limits): /etc/ndi's discovery
-# config and the Janus room secret. Read-only, always rc 0, also under the caller's failglob / nullglob.
+# reads `absent`, a removed drop-in leaves the list. Not covered (known limit): /etc/ndi's discovery
+# config. Read-only, always rc 0, also under the caller's failglob / nullglob.
 strih_intercom_hub_install_fingerprint() {
   local bin="${1:-/usr/local/bin/intercom-hub}" unit="${2:-/etc/systemd/system/intercom-hub.service}"
   local dir="${3:-/etc/systemd/system/intercom-hub.service.d}" toml="${4:-/etc/intercom-hub/intercom.toml}"

@@ -16,9 +16,9 @@
 #     STRIH_HTTPS_INTERKOM_HOSTS = the intercom certificate's first name + its SANs, STRIH_HTTPS_SHADING_HOST
 #     = the bkshading panel's name, `none` = no such site (the stream role declares none).
 #   * The sites (`strih_https_sites`), with LOCAL upstreams: interkom `/` -> the hub on 127.0.0.1:8790
-#     (the box's intercom matrix [http] bind) + `/janus` -> the same hub (issue 1453: its /janus relay
-#     forwards only the phone page's own frames to Janus, whose WebSocket listens on loopback only, so no
-#     client can send Janus a plain-RTP join); shading `/` -> bkshading on 127.0.0.1:8770. Written to
+#     (the box's intercom matrix [http] bind; the phones' WebRTC signalling rides it, issue 1487: the
+#     /janus location went with Janus in intercom v1.9.43); shading `/` -> bkshading on 127.0.0.1:8770.
+#     Written to
 #     /etc/nginx/sites-available/{interkom,shading} (the hot-fix names, so the hand sites are replaced
 #     in place) and enabled by a sites-enabled symlink.
 #   * The certificate per site: /etc/letsencrypt/live/<first name>/, issued by `certbot certonly
@@ -44,9 +44,8 @@
 #       (https-cert)     one row per declared NAME: the certificate nginx serves for that SNI on
 #                        127.0.0.1:443 covers the name, is valid for more than 14 days, and is the
 #                        /etc/letsencrypt/live one (a hand copy is a NOTE until migrated);
-#       (https-upstream) one row per site, through nginx: the hub /api/state = 200 and the /janus
-#                        WebSocket upgrade = 101 (the hub answers it only once it reached Janus), and
-#                        Janus's WebSocket (:8188) listening on loopback only; bkshading /api/version = 200;
+#       (https-upstream) one row per site, through nginx: the hub /api/state = 200; bkshading
+#                        /api/version = 200;
 #       (https-renewal)  certbot.timer enabled, the deploy hook in place, the ini present (stat only:
 #                        mode 600, owner root);
 #     a box that declares no site prints ONE NOTE row.
@@ -68,7 +67,6 @@ fi
 STRIH_HTTPS_PACKAGES=(nginx-light certbot python3-certbot-dns-cloudflare)
 STRIH_HTTPS_HUB_UPSTREAM="http://127.0.0.1:8790"
 STRIH_HTTPS_SHADING_UPSTREAM="http://127.0.0.1:8770"
-STRIH_HTTPS_JANUS_PORT=8188
 STRIH_HTTPS_MIN_DAYS=14
 
 strih_https_nginx_dir() { printf '%s' "${STRIH_HTTPS_NGINX_DIR:-/etc/nginx}"; }
@@ -82,10 +80,8 @@ strih_https_hook_text() {
     "setup-strih.sh step 16i (scripts/lib/strih-https.sh)" 1399
 }
 
-# strih_https_sites -> one line per declared site of the loaded box, `site|first|aliases|upstream|janus`
+# strih_https_sites -> one line per declared site of the loaded box, `site|first|aliases|upstream`
 # (interkom first, then shading); nothing when the box declares none. rc 1 when a fact is unreadable.
-# The interkom `janus` upstream is the hub itself (issue 1453): its /janus route relays the phone's
-# Janus WebSocket through the frame allowlist, and Janus's own WebSocket is never proxied to.
 strih_https_sites() {
   local hosts shading first aliases=""
   hosts="$(strih_lx_https_interkom_hosts)" || return 1
@@ -93,23 +89,23 @@ strih_https_sites() {
   if [ "$hosts" != none ]; then
     first="${hosts%% *}"
     [ "$hosts" = "$first" ] || aliases="${hosts#* }"
-    printf 'interkom|%s|%s|%s|%s\n' "$first" "$aliases" "$STRIH_HTTPS_HUB_UPSTREAM" "$STRIH_HTTPS_HUB_UPSTREAM"
+    printf 'interkom|%s|%s|%s\n' "$first" "$aliases" "$STRIH_HTTPS_HUB_UPSTREAM"
   fi
   if [ "$shading" != none ]; then
-    printf 'shading|%s||%s|\n' "$shading" "$STRIH_HTTPS_SHADING_UPSTREAM"
+    printf 'shading|%s||%s\n' "$shading" "$STRIH_HTTPS_SHADING_UPSTREAM"
   fi
   return 0
 }
 
-# strih_https_site_text SITE FIRST ALIASES UPSTREAM JANUS CERT KEY -> the nginx site of this box: the
+# strih_https_site_text SITE FIRST ALIASES UPSTREAM CERT KEY -> the nginx site of this box: the
 # shading-https renderer with the box's header, its local upstreams and the given certificate pair.
 strih_https_site_text() {
-  local site="$1" first="$2" aliases="$3" up="$4" janus="$5" cert="$6" key="$7"
-  local box ip fronted extra="" header
+  local site="$1" first="$2" aliases="$3" up="$4" cert="$5" key="$6"
+  local box ip fronted header
   box="$(strih_lx_hostname)" || return 1
   ip="$(strih_lx_ip)" || return 1
   case "$site" in
-    interkom) fronted="the intercom hub + phone PWA"; extra="$(interkom_https_janus_location "$janus")" ;;
+    interkom) fronted="the intercom hub + phone PWA" ;;
     shading) fronted="the bkshading shading panel" ;;
     *) echo "strih-https: unknown site '${site}'" >&2; return 1 ;;
   esac
@@ -120,7 +116,7 @@ strih_https_site_text() {
 #
 # Phone / PC on the venue LAN -> DNS ${first} = ${ip} (this box, DNS-only / not proxied) -> nginx :443
 # (Let's Encrypt cert, DNS-01, renewed on this box) -> ${up}. Nothing here depends on dev1."
-  shading_https_site_content "$first" "$up" "$extra" "$fronted" "$fronted" "$aliases" "$cert" "$key" "$header"
+  shading_https_site_content "$first" "$up" "" "$fronted" "$fronted" "$aliases" "$cert" "$key" "$header"
 }
 
 # strih_https_san_names (stdin: `openssl x509 -ext subjectAltName` output) -> the DNS names, one per line.
@@ -279,7 +275,7 @@ _strih_https_keep() {
 # will not install, a failed write, a failing `nginx -t` (the old sites restored) or a failed systemctl
 # call; a missing ini / certificate and a failing certbot are WARNs.
 strih_https_install() {
-  local sites ini hook nginx avail enabled tmp site first aliases up janus want have action w text
+  local sites ini hook nginx avail enabled tmp site first aliases up want have action w text
   local paths cert key origin dst link f h act en missing mode sites_changed=0 reload=0
   local -a argv hosts
   sites="$(strih_https_sites)" || return 1
@@ -327,7 +323,7 @@ strih_https_install() {
   echo "  ${hook} ${w} (reloads nginx after a renewal)"
 
   # The certificates: issued or re-issued only when missing or the SAN set differs.
-  while IFS='|' read -r site first aliases up janus; do
+  while IFS='|' read -r site first aliases up; do
     want="${first}${aliases:+ ${aliases}}"
     have="$(strih_https_live_names "$first")"
     action="$(strih_https_cert_action "$want" "$have")"
@@ -352,14 +348,14 @@ strih_https_install() {
 
   # The sites: written only on a difference, the old state kept until nginx -t passes.
   : > "${tmp}/changed"
-  while IFS='|' read -r site first aliases up janus; do
+  while IFS='|' read -r site first aliases up; do
     paths="$(strih_https_cert_paths "$site" "$first")"
     IFS='|' read -r cert key origin <<<"$paths"
     if [ "$origin" = none ]; then
       echo "  WARN: no certificate for ${first} yet (none in $(strih_https_le_dir)/live/${first}, no hand copy under ${nginx}/ssl) -- the ${site} site is not written" >&2
       continue
     fi
-    text="$(strih_https_site_text "$site" "$first" "$aliases" "$up" "$janus" "$cert" "$key")" || { rm -rf "$tmp"; return 1; }
+    text="$(strih_https_site_text "$site" "$first" "$aliases" "$up" "$cert" "$key")" || { rm -rf "$tmp"; return 1; }
     printf '%s\n' "$text" > "${tmp}/${site}.new" || { rm -rf "$tmp"; return 1; }
     dst="${avail}/${site}"
     if [ -f "$dst" ] && [ ! -L "$dst" ] && cmp -s "${tmp}/${site}.new" "$dst"; then
@@ -442,49 +438,12 @@ strih_https_status() {
   printf '%s' "${code:-000}"
 }
 
-# strih_https_hub_phone_transport -> `webrtc` | `janus`: the hub's phone transport from its own
-# `GET /api/phone` (intercom#42 phase 4: with webrtc phones the hub answers /janus 503). An unreadable or
-# unknown answer prints `janus`, so the /janus check runs as before and never silently skips. rc 0.
-strih_https_hub_phone_transport() {
-  local body
-  body="$( { curl -s --max-time 3 "${STRIH_HTTPS_HUB_URL:-http://127.0.0.1:8790}/api/phone" 2>/dev/null || true; } | tr -d ' \n' || true)"
-  case "$body" in
-    *'"transport":"webrtc"'*) printf 'webrtc' ;;
-    *) printf 'janus' ;;
-  esac
-}
-
-# strih_https_janus_ws_listeners -> where Janus's WebSocket (:STRIH_HTTPS_JANUS_PORT) listens, read
-# from `ss -ltnH`: `loopback <addrs>` when every listener is on 127.0.0.0/8 or [::1], `exposed <addrs>`
-# when any is not (the LAN IP, 0.0.0.0, [::], *), `not listening at all` when nothing does. Issue 1453:
-# Janus on loopback is what makes the hub's /janus relay the only way to Janus. Always rc 0.
-strih_https_janus_ws_listeners() {
-  local listen addr all="" exposed=0 _s _r _q
-  listen="$(ss -ltnH "sport = :${STRIH_HTTPS_JANUS_PORT}" 2>/dev/null || true)"
-  while read -r _s _r _q addr _; do
-    [ -n "${addr:-}" ] || continue
-    all="${all:+${all},}${addr}"
-    case "$addr" in
-      127.*:"${STRIH_HTTPS_JANUS_PORT}" | "[::1]"*":${STRIH_HTTPS_JANUS_PORT}") ;;
-      *) exposed=1 ;;
-    esac
-  done <<<"$listen"
-  if [ -z "$all" ]; then
-    printf 'not listening at all\n'
-  elif [ "$exposed" = 1 ]; then
-    printf 'exposed on %s\n' "$all"
-  else
-    printf 'loopback %s\n' "$all"
-  fi
-  return 0
-}
-
 strih_https_row_count() {
-  local sites n=0 site first aliases up janus
+  local sites n=0 site first aliases up
   local -a names
   sites="$(strih_https_sites 2>/dev/null)" || { printf '1'; return 0; }
   if [ -z "$sites" ]; then printf '1'; return 0; fi
-  while IFS='|' read -r site first aliases up janus; do
+  while IFS='|' read -r site first aliases up; do
     IFS=' ' read -r -a names <<<"${first} ${aliases}"
     n=$((n + 1 + ${#names[@]}))
   done <<<"$sites"
@@ -494,8 +453,8 @@ strih_https_row_count() {
 # strih_https_grade_rows -> verify-strih rows `OK|text`, `NOTE|text` or `FAIL|text`
 # (strih_https_row_count of them). Always rc 0.
 strih_https_grade_rows() {
-  local sites nginx avail enabled tmp site first aliases up janus paths cert key origin st act listen tr_
-  local problems="" names_ok="" pem sans end name h1 h2 jl te ini hook stat_line owner live fp_s fp_l
+  local sites nginx avail enabled tmp site first aliases up paths cert key origin st act listen
+  local problems="" names_ok="" pem sans end name h1 te ini hook stat_line owner live fp_s fp_l
   local -a names
   sites="$(strih_https_sites 2>/dev/null)" || { printf 'FAIL|(https) the box facts are unreadable\n'; return 0; }
   if [ -z "$sites" ]; then
@@ -515,12 +474,12 @@ strih_https_grade_rows() {
     problems="${problems} ${live}-unreadable-as-$(id -un 2>/dev/null || echo ?)(run verify-strih.sh as root)"
   fi
   tmp="$(mktemp -d)" || { problems="${problems} mktemp-failed"; tmp=""; }
-  while IFS='|' read -r site first aliases up janus; do
+  while IFS='|' read -r site first aliases up; do
     paths="$(strih_https_cert_paths "$site" "$first")"
     IFS='|' read -r cert key origin <<<"$paths"
     if [ "$origin" = none ]; then
       problems="${problems} ${site}=no-certificate"
-    elif [ -n "$tmp" ] && strih_https_site_text "$site" "$first" "$aliases" "$up" "$janus" "$cert" "$key" > "${tmp}/t" 2>/dev/null \
+    elif [ -n "$tmp" ] && strih_https_site_text "$site" "$first" "$aliases" "$up" "$cert" "$key" > "${tmp}/t" 2>/dev/null \
       && printf '%s\n' "$(cat "${tmp}/t")" > "${tmp}/site"; then
       st="$(strih_session_app_file_state "${avail}/${site}" "${tmp}/site")"
       [ "$st" = ok ] || problems="${problems} ${site}-site=${st}"
@@ -538,7 +497,7 @@ strih_https_grade_rows() {
     printf 'FAIL|(https-nginx)%s -- re-run setup-strih.sh step 16i (issue 1399); journalctl -u nginx\n' "$problems"
   fi
 
-  while IFS='|' read -r site first aliases up janus; do
+  while IFS='|' read -r site first aliases up; do
     paths="$(strih_https_cert_paths "$site" "$first")"
     IFS='|' read -r cert key origin <<<"$paths"
     IFS=' ' read -r -a names <<<"${first} ${aliases}"
@@ -573,30 +532,13 @@ strih_https_grade_rows() {
     done
   done <<<"$sites"
 
-  while IFS='|' read -r site first aliases up janus; do
+  while IFS='|' read -r site first aliases up; do
     if [ "$site" = interkom ]; then
       h1="$(strih_https_status "$first" /api/state)"
-      tr_="$(strih_https_hub_phone_transport)"
-      jl="$(strih_https_janus_ws_listeners)"
-      if [ "$tr_" = webrtc ]; then   # intercom#42 phase 4: the phones join the hub's WebRTC leg, /janus answers 503
-        if [ "$h1" != 200 ]; then
-          printf 'FAIL|(https-upstream) interkom through nginx: the hub /api/state %s (want 200) -- systemctl status intercom-hub\n' "$h1"
-        elif [ "${jl%% *}" = loopback ]; then
-          printf 'OK|(https-upstream) interkom through nginx: the hub /api/state 200, phones on the hub webrtc leg (/janus relay not graded), the fallback Janus WebSocket on loopback only (%s)\n' "${jl#* }"
-        else
-          printf 'FAIL|(https-upstream) interkom: the fallback Janus WebSocket :%s is %s, not loopback only -- re-run setup-strih.sh step 14 and restart janus (issue 1453)\n' "$STRIH_HTTPS_JANUS_PORT" "$jl"
-        fi
-        continue
-      fi
-      h2="$(strih_https_status "$first" /janus --http1.1 -H 'Connection: Upgrade' -H 'Upgrade: websocket' \
-        -H 'Sec-WebSocket-Version: 13' -H 'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==' \
-        -H 'Sec-WebSocket-Protocol: janus-protocol')"
-      if [ "$h1" != 200 ] || [ "$h2" != 101 ]; then
-        printf 'FAIL|(https-upstream) interkom through nginx: the hub /api/state %s (want 200), the /janus upgrade through the hub relay %s (want 101) -- systemctl status intercom-hub janus\n' "$h1" "$h2"
-      elif [ "${jl%% *}" = loopback ]; then
-        printf 'OK|(https-upstream) interkom through nginx: the hub /api/state 200, the /janus upgrade 101 through the hub relay (Janus reached), the Janus WebSocket on loopback only (%s)\n' "${jl#* }"
+      if [ "$h1" = 200 ]; then   # issue 1487: the phones' WebRTC signalling rides the same hub route, no /janus
+        printf 'OK|(https-upstream) interkom through nginx: the hub /api/state 200\n'
       else
-        printf 'FAIL|(https-upstream) interkom: the Janus WebSocket :%s is %s, not loopback only -- a client could go around the hub /janus relay (the plain-RTP join); re-run setup-strih.sh step 14 and restart janus (issue 1453)\n' "$STRIH_HTTPS_JANUS_PORT" "$jl"
+        printf 'FAIL|(https-upstream) interkom through nginx: the hub /api/state %s (want 200) -- systemctl status intercom-hub\n' "$h1"
       fi
     else
       h1="$(strih_https_status "$first" /api/version)"

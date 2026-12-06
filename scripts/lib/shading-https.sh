@@ -72,8 +72,8 @@ shading_https_cert_dir() { printf '%s\n' "/etc/letsencrypt/live/${1:-$(shading_h
 # --- Pure renderers ---
 
 # Render the nginx site file for <hostname> proxying to <upstream>, with an OPTIONAL extra-location
-# block appended inside the :443 server (issue 1345 M3b — the second interkom site adds a `/janus`
-# WebSocket proxy).
+# block appended inside the :443 server (issue 1345 M3b; no site passes one since issue 1487 removed
+# the interkom site's /janus location).
 #   $1 hostname (PRIMARY name — server_name-first + cert paths + certbot --cert-name)
 #   $2 upstream URL (proxy_pass)   $3 extra locations (opt)   $4 fronted label   $5 served label
 #   $6 aliases (opt, space-separated extra server_name SANs on the SAME cert — issue 1345 M4)
@@ -152,7 +152,7 @@ server {
         proxy_buffering off;
     }
 EOF
-  # Optional extra location stanzas (issue 1345 M3b — the interkom site's /janus WS proxy). Emitted
+  # Optional extra location stanzas (issue 1345 M3b). Emitted
   # via printf (not the heredoc) so its literal nginx `$vars` pass through untouched; the leading
   # blank line + the block appear only when $extra is non-empty (empty ⇒ byte-identical shading).
   if [ -n "$extra" ]; then
@@ -161,10 +161,10 @@ EOF
   printf '}\n'
 }
 
-# --- issue 1345 M3b: the SECOND site — interkom.newlevel.media (the phone PWA + the Janus /janus WS
-# proxy). Same dev1 nginx TLS front, DNS-only A record to the same dev1 LAN IP; the upstream is the
-# strih-snv intercom hub, and a dedicated /janus location proxies the phone's WebRTC signalling to
-# the Janus WebSocket API. KEEP IN SYNC with scripts/nginx/interkom.newlevel.media.conf (the python
+# --- issue 1345 M3b: the SECOND site — interkom.newlevel.media (the phone PWA). Same dev1 nginx TLS
+# front, DNS-only A record to the same dev1 LAN IP; the upstream is the strih-snv intercom hub (its
+# own WebRTC signalling rides `location /`; issue 1487: the /janus location went with Janus in
+# intercom v1.9.43). KEEP IN SYNC with scripts/nginx/interkom.newlevel.media.conf (the python
 # test cross-checks equality). ---
 
 # The PRIMARY (cert-keyed) DNS name of the interkom front (A record -> the same dev1 LAN IP as
@@ -185,47 +185,17 @@ interkom_https_aliases() { printf '%s\n' 'interkom.newlevel.media interkom-snv.n
 # today) so the upstream follows future box swaps without a code change — NEVER the retired 10.77.9.203.
 interkom_https_upstream() { printf '%s\n' http://strih.lan:8790; }
 
-# The upstream the `/janus` location forwards to -- the intercom hub's /janus relay (:8790, issue
-# 1453: it forwards only the phone page's own frames to Janus, whose WebSocket listens on loopback
-# only), via the same resolvable strih.lan identity (never the retired 10.77.9.203).
-interkom_https_janus_upstream() { printf '%s\n' http://strih.lan:8790; }
-
 # The nginx site name (basename under sites-available / sites-enabled) for the interkom front.
 interkom_https_site_name() { printf '%s\n' interkom; }
 
-# Render the extra `location /janus { ... }` block for the interkom site: the phone's janus.js
-# connects wss://<host>/janus and nginx proxies it to the hub's Janus relay with an HTTP/1.1 Upgrade
-# passthrough + a long read timeout for the persistent socket. $1 = janus upstream (default the
-# const above). Single-quoted heredoc so the literal nginx `$vars` pass through untouched.
-# shellcheck disable=SC2120  # the janus-upstream arg is optional (defaults to the const)
-interkom_https_janus_location() {
-  local janus="${1:-$(interkom_https_janus_upstream)}"
-  cat <<EOF
-    # Janus WebRTC signalling — the phone's janus.js connects wss://\$host/janus; nginx proxies it
-    # to the intercom hub's /janus relay, which forwards only the page's own frames to Janus (issue
-    # 1453). HTTP/1.1 Upgrade passthrough + a long read timeout for the WS.
-    location = /janus {
-        proxy_pass ${janus};
-        proxy_http_version 1.1;
-        proxy_set_header Host \$host;
-        proxy_set_header X-Forwarded-Proto https;
-        proxy_set_header X-Forwarded-For \$remote_addr;
-        proxy_set_header Upgrade \$http_upgrade;
-        proxy_set_header Connection \$http_connection;
-        proxy_read_timeout 3600s;
-        proxy_buffering off;
-    }
-EOF
-}
-
 # Render the whole interkom.newlevel.media site: the generic front (with the hub's /ws Upgrade
-# passthrough on `location /`) PLUS the /janus location. The committed
+# passthrough on `location /`), no extra location. The committed
 # scripts/nginx/interkom.newlevel.media.conf is exactly this — the python test asserts equality.
 interkom_https_site_content() {
   shading_https_site_content \
     "$(interkom_https_hostname)" \
     "$(interkom_https_upstream)" \
-    "$(interkom_https_janus_location)" \
+    "" \
     "the strih-snv intercom hub + phone PWA (issue 1345)" \
     "the strih-snv intercom hub" \
     "$(interkom_https_aliases)"
