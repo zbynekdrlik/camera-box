@@ -40,6 +40,40 @@ _FIELD = re.compile(r"(?:^|\s)([a-z_0-9]+)=(-?\d+(?:\.\d+)?)(?=\s|$)")
 _AUDIT = re.compile(r"genlock-fifo audit '([^']+)':")
 _JXS_SRC = re.compile(r"jxs-source '([^']+)':")
 _JXS_OUT = re.compile(r"jxs-output '([^']+)':")
+_CAM_INPUT = re.compile(r"^JXS (cam\d+) src$")
+
+
+def venue_cameras(node, venues=None):
+    """Issue 1569 (owner 6.12.2026): the camboxes of NODE's venue, or None when NODE is in no venue.
+    A strih keeps the other venue's JPEG XS inputs for the next joint event; they are not reported."""
+    venues = bundle_state_video_nodes.VENUES if venues is None else venues
+    for nodes in venues.values():
+        if any(n.get("name") == node for n in nodes):
+            return {n["name"] for n in nodes if n.get("kind") == "cambox"}
+    return None
+
+
+PROGRAM_CAMERA_ID = 100  # the strih program's JPEG XS id (port 7100), not a camera
+
+
+def source_of(node, camera, venues=None):
+    """The node a JPEG XS input comes from: camN, or for the program id the strih of NODE's venue
+    (dcontroller draws the line from this name; "cam100" was a phantom node, 6.12.2026)."""
+    if camera == PROGRAM_CAMERA_ID:
+        venues = bundle_state_video_nodes.VENUES if venues is None else venues
+        for nodes in venues.values():
+            if any(n.get("name") == node for n in nodes):
+                for n in nodes:
+                    if n.get("role") == "strih":
+                        return n["name"]
+    return f"cam{camera}"
+
+
+def reported(node, name, venues=None):
+    """False only for a `JXS camN src` input whose camN is not a cambox of NODE's venue."""
+    m = _CAM_INPUT.match(name)
+    cams = venue_cameras(node, venues)
+    return not (m and cams is not None and m.group(1) not in cams)
 _LOG_NAME = re.compile(r"(\d{4})-(\d\d)-(\d\d) (\d\d)-(\d\d)-(\d\d)")
 
 # The per-window JPEG XS counters that are summed since the connection's first window.
@@ -161,7 +195,7 @@ class VideoFollower:
             for k in JXS_SRC_SUMMED:
                 c["counters"]["jxs_" + k] = c["counters"].get("jxs_" + k, 0) + int(f.get(k, 0))
             if "camera" in f:
-                c["source"] = f"cam{int(f['camera'])}"
+                c["source"] = source_of(self.node, int(f["camera"]))
             if "decoder_opens" in f:
                 c["counters"]["decoder_opens"] = int(f["decoder_opens"])
             return
@@ -221,6 +255,8 @@ class VideoFollower:
         with self.lock:
             conns = []
             for (direction, name), c in sorted(self.conns.items()):
+                if not reported(self.node, name):
+                    continue
                 rec = {"id": f"{c['kind']}:{self.node}:{name}", "sink": self.node,
                        "sink_input": name, "kind": c["kind"], "direction": direction,
                        "counters_since": c.get("counters_since")}
