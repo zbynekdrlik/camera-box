@@ -36,6 +36,8 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # rig-mode.sh) — the remote cleanup clears any leftover drop-in before restarting camera-box.
 # shellcheck source=scripts/lib/rig-test-dropin.sh
 . "$HERE/lib/rig-test-dropin.sh"
+# shellcheck source=scripts/lib/cambox-intercom-burn.sh
+. "$HERE/lib/cambox-intercom-burn.sh"  # issue 1566: the manual camera-box takes production's intercom value
 camera_resolve "${CAM:-cam2}"
 
 CAM_IP="${CAM_IP:-$CAMERA_IP}"
@@ -78,8 +80,10 @@ build_remote_env() {
   # camera-box (else the restore would bring it back WITHOUT --display — dark interkom monitor).
   # %q-quoted like every other value, so the multi-line clear script is injection-safe on the ssh
   # command line (the #39 hardening).
-  printf 'MODE=%q DURATION=%q SOURCE=%q QR_SIZE=%q SETTLE_MS=%q CAPTURE_FPS=%q MAX_P99_MS=%q MAX_FREEZE_PERIODS=%q OUT=%q RIG_TEST_DROPIN_CLEAR=%q' \
-    "$MODE" "$DURATION_SECS" "$SOURCE" "$QR_SIZE" "$SETTLE_MS" "$CAPTURE_FPS" "$MAX_P99_MS" "$MAX_FREEZE_PERIODS" "$REMOTE_OUT" "$(rig_test_dropin_clear_cmds)"
+  # issue 1566: also the read of production camera-box's intercom value (%q-quoted the same way).
+  printf 'MODE=%q DURATION=%q SOURCE=%q QR_SIZE=%q SETTLE_MS=%q CAPTURE_FPS=%q MAX_P99_MS=%q MAX_FREEZE_PERIODS=%q OUT=%q RIG_TEST_DROPIN_CLEAR=%q CAMBOX_INTERCOM_RESOLVE=%q' \
+    "$MODE" "$DURATION_SECS" "$SOURCE" "$QR_SIZE" "$SETTLE_MS" "$CAPTURE_FPS" "$MAX_P99_MS" "$MAX_FREEZE_PERIODS" "$REMOTE_OUT" "$(rig_test_dropin_clear_cmds)" \
+    "$(cambox_intercom_burn_setenv_resolve_cmd)"
 }
 
 # When sourced (the #39 regression test exercises build_remote_env in isolation), stop
@@ -119,6 +123,11 @@ cleanup() {
 }
 trap cleanup EXIT HUP INT TERM
 
+# issue 1566: the manual camera-box below reads no camera-box.service.d drop-in, so read the LOADED
+# unit's intercom value first: on a `service` / `off` camera it runs without its own intercom, never a
+# second one next to intercom-cambox (cambox-intercom-burn.sh).
+CAMBOX_INTERCOM_BURN_SETENV=""
+eval "${CAMBOX_INTERCOM_RESOLVE:-}"
 echo ">> stop camera-box (release fb0 + video0)"
 systemctl stop camera-box
 # Sweep any orphaned manual camera-box (a broken earlier cleanup can leave one outside
@@ -143,6 +152,7 @@ echo ">> start camera-box with CAMERA_BOX_NO_DISPLAY=1 (capture->NDI only)"
 # requirement does not apply. Loopback deliberately exercises the raw ~60fps capture path
 # (CAPTURE_FPS=60). Do NOT add the genlock env here "to match the full-path run" — it would change
 # what loopback measures.
+if [ -n "$CAMBOX_INTERCOM_BURN_SETENV" ]; then export CAMERA_BOX_INTERCOM=off; fi
 CAMERA_BOX_NO_DISPLAY=1 nohup /usr/local/bin/camera-box >/tmp/cam-manual.log 2>&1 &
 MANUAL_PID=$!
 sleep 7
