@@ -18,6 +18,10 @@
 #          it (FRAME_PROBE_AUDIO_MARKER_DEVICE); optical removes both drop-ins.
 #   EVENT  removes both drop-ins before its camera-box restart, so cam2 is back
 #          to its configured intercom and the painter unit to its live HDMI resolution.
+# The stop is temporary and never changes cam2's declared intercom mode (issue 1566,
+# scripts/lib/cambox-intercom.sh). On a cam2 declared `service`, TEST direct also stops that service and
+# proves it let go of the card, and EVENT starts it again after the camera-box restart. On in-program and
+# off, every command is unchanged.
 # Both drop-ins are PERSISTENT, in /etc/systemd/system (issue 1482, 30.10.2026): the painter unit is enabled and
 # survives a reboot, so its marker device must too. Live 29.10.2026 18:58 cam2 rebooted with them in /run: the
 # painter came back on the HDMI PCM, the intercom took the jack, the program-audio guard read FOREIGN and the E2E
@@ -53,6 +57,75 @@ rig_event_program_display_text() {
   printf '%s\n' "[Service]" \
     "# camera-box issue 1569: EVENT shows the strih program on cam2's HDMI (TEST removes this file)" \
     "UnsetEnvironment=CAMERA_BOX_NO_DISPLAY" "ExecStart=" "ExecStart=${RIG_EVENT_CAMERA_BOX_BIN} --display \"${src}\""
+}
+
+# The box this whole file is about: the painter box.
+RIG_TEST_FEED_BOX="cam2"
+
+# _rig_test_feed_switch_lib -> loads the intercom switch lib into THIS shell. Every caller runs it
+# itself: a load inside a $(...) subshell would leave the caller without the functions.
+_rig_test_feed_switch_lib() {
+  if ! declare -F cambox_intercom_rig_cmds >/dev/null; then
+    # shellcheck source=scripts/lib/cambox-intercom-switch.sh
+    . "${BASH_SOURCE[0]%/*}/cambox-intercom-switch.sh"
+  fi
+}
+
+# rig_test_feed_intercom_refusal -> rc 1 and the reason on stdout when cam2's declared intercom mode
+# cannot run from this checkout: no valid mode in the table, or a mode this checkout cannot apply
+# (`service` until stage 2). rc 0 and nothing printed when the mode can run. Pure: reads only the
+# repo's table, touches no box. The ONE decision behind the dev1 precheck and the remote gate.
+rig_test_feed_intercom_refusal() {
+  local mode why
+  _rig_test_feed_switch_lib
+  if ! mode="$(cambox_intercom_mode "$RIG_TEST_FEED_BOX" 2>/dev/null)"; then
+    printf '%s' "no valid intercom mode is declared for ${RIG_TEST_FEED_BOX} (CAMERA_INTERCOM_MODES in scripts/camera-set.sh)"
+    return 1
+  fi
+  case "$mode" in in-program | off) return 0 ;; esac
+  if ! why="$(cambox_intercom_mode_available "$mode" 2>&1)"; then
+    printf '%s' "${RIG_TEST_FEED_BOX} is declared ${mode}: ${why#cambox-intercom: }"
+    return 1
+  fi
+  return 0
+}
+
+# rig_test_feed_intercom_precheck -> rig-mode TEST runs this on dev1 BEFORE its first state change
+# (next to the #789 gate): a refused mode ends TEST with rc 1 while the rig is still exactly as it was.
+# Review 1566 round 2: the remote gate alone came after the relay stop, the program-audio mode, the
+# painter stop and the no-display drop-in, so its "nothing was changed" was false.
+rig_test_feed_intercom_precheck() {
+  local why
+  if ! why="$(rig_test_feed_intercom_refusal)"; then
+    echo "FAIL: [issue 1566] ${why}; rig-mode TEST refused before any change on the rig" >&2
+    return 1
+  fi
+  return 0
+}
+
+# _rig_test_feed_service_cmds gate|pause|resume -> remote bash for cam2's declared intercom mode (issue
+# 1566); NOTHING for in-program and off, so their commands stay byte-identical. A refused mode is one
+# statement that ends the remote script (exit 1). In TEST it is only a BACKSTOP: the dev1 precheck
+# above already refused, and when this one fires, earlier TEST steps may have run, so its text says
+# only that THIS step wrote nothing. `gate` prints nothing for a mode that can run; pause / resume then
+# print its step.
+_rig_test_feed_service_cmds() {
+  local mode why
+  _rig_test_feed_switch_lib
+  if ! why="$(rig_test_feed_intercom_refusal)"; then
+    printf 'echo %q >&2; exit 1;\n' "FAIL: [issue 1566] ${why}; this step stopped before cam2's intercom drop-in was written or removed (earlier TEST steps may already have run)"
+    return 0
+  fi
+  mode="$(cambox_intercom_mode "$RIG_TEST_FEED_BOX" 2>/dev/null)"
+  case "$mode" in in-program | off) return 0 ;; esac
+  [ "$1" = gate ] && return 0
+  cambox_intercom_rig_cmds "$1"
+}
+
+# rig_test_feed_service_resume_cmds -> EVENT, after the painter stopped and camera-box restarted: cam2's
+# declared service back. Empty for in-program and off, and then rig-mode sends nothing.
+rig_test_feed_service_resume_cmds() {
+  _rig_test_feed_service_cmds resume
 }
 
 # rig_test_feed_dropin_paths -> every direct-feed drop-in path, one per line (the /etc pair, then the legacy /run
@@ -138,6 +211,7 @@ rig_test_feed_marker_device() {
 rig_test_feed_intercom_dropin_cmds() {
   local f q
   f="$(rig_test_feed)" || return 2
+  _rig_test_feed_service_cmds gate
   q="$(printf '%q' "$RIG_TEST_FEED_INTERCOM_DROPIN_LEGACY")"
   printf 'rm -f %s;\n' "$q"
   # issue 1569: the EVENT program-monitor drop-in goes in the same window (the painter owns the HDMI in TEST)
@@ -146,9 +220,11 @@ rig_test_feed_intercom_dropin_cmds() {
       "$RIG_TEST_FEED_INTERCOM_DROPIN" $'[Service]\nEnvironment=CAMERA_BOX_INTERCOM=off\n' \
       "$RIG_EVENT_PROGRAM_DISPLAY_DROPIN" ""
     printf 'echo "[issue 1482] direct feed: cam2 camera-box runs no intercom (the jack belongs to the QPSK marker)";\n'
+    _rig_test_feed_service_cmds pause
   else
     _rig_test_feed_persist_cmds "remove the intercom-off drop-in" "$RIG_TEST_FEED_INTERCOM_DROPIN" "" \
       "$RIG_EVENT_PROGRAM_DISPLAY_DROPIN" ""
+    _rig_test_feed_service_cmds resume
   fi
 }
 

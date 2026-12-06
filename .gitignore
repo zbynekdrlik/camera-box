@@ -5,6 +5,9 @@ Cargo.lock
 # Deploy-download staging dir (gh run download -n camera-box-linux-amd64 --dir ./dist)
 /dist/
 
+# Fetched intercom-cambox packages (scripts/lib/cambox-intercom-release.sh, issue 1566)
+/intercom-cambox-release/
+
 # IDE
 .idea/
 .vscode/
