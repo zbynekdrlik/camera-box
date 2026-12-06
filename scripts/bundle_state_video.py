@@ -53,6 +53,22 @@ def venue_cameras(node, venues=None):
     return None
 
 
+PROGRAM_CAMERA_ID = 100  # the strih program's JPEG XS id (port 7100), not a camera
+
+
+def source_of(node, camera, venues=None):
+    """The node a JPEG XS input comes from: camN, or for the program id the strih of NODE's venue
+    (dcontroller draws the line from this name; "cam100" was a phantom node, 6.12.2026)."""
+    if camera == PROGRAM_CAMERA_ID:
+        venues = bundle_state_video_nodes.VENUES if venues is None else venues
+        for nodes in venues.values():
+            if any(n.get("name") == node for n in nodes):
+                for n in nodes:
+                    if n.get("role") == "strih":
+                        return n["name"]
+    return f"cam{camera}"
+
+
 def reported(node, name, venues=None):
     """False only for a `JXS camN src` input whose camN is not a cambox of NODE's venue."""
     m = _CAM_INPUT.match(name)
@@ -179,7 +195,7 @@ class VideoFollower:
             for k in JXS_SRC_SUMMED:
                 c["counters"]["jxs_" + k] = c["counters"].get("jxs_" + k, 0) + int(f.get(k, 0))
             if "camera" in f:
-                c["source"] = f"cam{int(f['camera'])}"
+                c["source"] = source_of(self.node, int(f["camera"]))
             if "decoder_opens" in f:
                 c["counters"]["decoder_opens"] = int(f["decoder_opens"])
             return
