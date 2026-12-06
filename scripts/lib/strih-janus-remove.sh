@@ -38,29 +38,41 @@ strih_janus_remove_files() {
 }
 
 # strih_janus_package_state -> `installed` | `config-files` | `absent` (dpkg's view of the janus package).
+# Read by the STATUS letter (the 2nd of db:Status-Abbrev), never the desired action: a package marked
+# for remove/purge (`ri`, `pH`, ...) is still on disk. `n` = not installed, `c` = config files only,
+# every other status (half-installed, unpacked, triggers, installed) = installed.
 strih_janus_package_state() {
   local st
   st="$(dpkg-query -W -f='${db:Status-Abbrev}' janus 2>/dev/null || true)"
   case "$st" in
-    ii*|iU*|iF*|iH*|iW*|iT*|hi*) printf 'installed' ;;
+    "") printf 'absent' ;;
+    ?n*) printf 'absent' ;;
     ?c*) printf 'config-files' ;;
-    *) printf 'absent' ;;
+    *) printf 'installed' ;;
   esac
 }
 
-# strih_janus_unit_known -> rc 0 when systemd knows a janus unit (its file or a loaded unit).
-strih_janus_unit_known() {
+# strih_janus_unit_load -> systemd's LoadState of janus.service (`not-found` when systemd knows none).
+strih_janus_unit_load() {
   local load
   load="$(systemctl show -p LoadState --value janus.service 2>/dev/null || true)"
-  [ -n "$load" ] && [ "$load" != not-found ]
+  printf '%s' "${load:-not-found}"
 }
 
 # strih_janus_remove -> take Janus off this box. Prints one line per action (nothing to do = one line).
 # rc 1 + a stderr line when a step fails; the steps before it stay done, a re-run continues.
 strih_janus_remove() {
-  local f r did=0 reload=0 pkg
+  local f r did=0 reload=0 pkg load left
   r="$(_strih_janus_root)"
-  if strih_janus_unit_known; then
+  load="$(strih_janus_unit_load)"
+  if [ "$load" = masked ]; then
+    systemctl unmask janus.service >/dev/null 2>&1 \
+      || { echo "strih-janus-remove: systemctl unmask janus failed -- ls -l /etc/systemd/system/janus.service" >&2; return 1; }
+    echo "  janus.service unmasked (a masked unit would stay behind as a /dev/null link)"
+    did=1
+    load="$(strih_janus_unit_load)"
+  fi
+  if [ "$load" != not-found ]; then
     systemctl disable --now janus.service >/dev/null 2>&1 \
       || { echo "strih-janus-remove: systemctl disable --now janus failed -- systemctl status janus" >&2; return 1; }
     echo "  janus.service stopped + disabled (issue 1487: the hub has no Janus leg since intercom v1.9.43)"
@@ -81,8 +93,16 @@ strih_janus_remove() {
       case "$f" in *.service.d/*) reload=1 ;; esac
     fi
   done < <(strih_janus_remove_files)
-  if [ -d "${r}/etc/janus" ] && [ -z "$(ls -A "${r}/etc/janus" 2>/dev/null)" ]; then
-    rmdir -- "${r}/etc/janus" && echo "  removed the empty ${r}/etc/janus" && did=1
+  if [ -d "${r}/etc/janus" ]; then
+    left="$(ls -A "${r}/etc/janus" 2>/dev/null || true)"
+    if [ -z "$left" ]; then
+      rmdir -- "${r}/etc/janus" || { echo "strih-janus-remove: cannot remove the empty ${r}/etc/janus" >&2; return 1; }
+      echo "  removed the empty ${r}/etc/janus"
+      did=1
+    else
+      # not Janus's own files (the purge took its conffiles): never deleted blind, verify item 17 names them
+      echo "  ${r}/etc/janus still holds files setup never wrote, left for a look: $(printf '%s' "$left" | tr '\n' ' ')"
+    fi
   fi
   if [ "$reload" = 1 ]; then
     systemctl daemon-reload || { echo "strih-janus-remove: systemctl daemon-reload failed" >&2; return 1; }
@@ -93,9 +113,11 @@ strih_janus_remove() {
 
 # strih_janus_absent_grade -> verify item 17 through the caller's ok / bad: one row. Read-only, rc 0.
 strih_janus_absent_grade() {
-  local left="" f act en pkg
+  local left="" f act en pkg load
   pkg="$(strih_janus_package_state)"
   [ "$pkg" = absent ] || left="${left} package=${pkg}"
+  load="$(strih_janus_unit_load)"
+  [ "$load" = not-found ] || left="${left} janus.service=${load}"
   act="$(systemctl is-active janus.service 2>/dev/null || true)"
   [ "$act" = active ] && left="${left} janus.service=active"
   en="$(systemctl is-enabled janus.service 2>/dev/null || true)"
@@ -103,6 +125,7 @@ strih_janus_absent_grade() {
   while IFS= read -r f; do
     if [ -e "$f" ] || [ -L "$f" ]; then left="${left} ${f}"; fi
   done < <(strih_janus_remove_files)
+  [ -d "$(_strih_janus_root)/etc/janus" ] && left="${left} $(_strih_janus_root)/etc/janus"
   if [ -z "$left" ]; then
     ok "(janus) absent: no package, no unit, no jcfg, no room secret, no hub drop-in (intercom v1.9.43 removed Janus, issue 1487)"
   else

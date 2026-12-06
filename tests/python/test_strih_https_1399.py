@@ -779,8 +779,9 @@ def test_the_interkom_upstream_row_grades_the_hub_state_only_1487(tmp_path):
     alone (the phones' WebRTC signalling rides the same route); no /janus upgrade, no :8188 listener."""
     rig = Rig(tmp_path)
     _healthy(rig)
-    row = [t for st, t in _rows(rig) if t.startswith("(https-upstream) interkom")]
-    assert len(row) == 1 and "/api/state 200" in row[0], row
+    row = [(st, t) for st, t in _rows(rig) if t.startswith("(https-upstream) interkom")]
+    assert len(row) == 1 and row[0][0] == "OK" and "/api/state 200" in row[0][1], row
+    row = [t for _, t in row]
     assert "janus" not in row[0].lower(), row
 
 

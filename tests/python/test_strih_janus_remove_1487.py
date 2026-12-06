@@ -24,7 +24,8 @@ SECRET = "etc/intercom-hub/janus-room.secret"
 FAKE_SYSTEMCTL = r"""#!/bin/bash
 st="$FAKE_STATE"; echo "systemctl $*" >> "$st/calls"
 case "$*" in
-  "show -p LoadState --value janus.service") if [ -e "$st/unit" ]; then echo loaded; else echo not-found; fi ;;
+  "show -p LoadState --value janus.service") if [ -e "$st/masked" ]; then echo masked; elif [ -e "$st/unit" ]; then echo loaded; else echo not-found; fi ;;
+  "unmask janus.service") rm -f "$st/masked" ;;
   "disable --now janus.service") [ -e "$st/fail-disable" ] && exit 1; rm -f "$st/active" "$st/enabled" ;;
   "is-active janus.service") if [ -e "$st/active" ]; then echo active; else echo inactive; exit 3; fi ;;
   "is-enabled janus.service") if [ -e "$st/enabled" ]; then echo enabled; elif [ -e "$st/unit" ]; then echo disabled; exit 1; else echo not-found; exit 1; fi ;;
@@ -151,6 +152,39 @@ def test_only_the_stale_hub_dropin_reloads_systemd(tmp_path):
     assert box.left() == []
     assert box.calls()[-1] == "systemctl daemon-reload", box.calls()
     assert not [c for c in box.calls() if c.startswith("apt-get")]
+
+
+@pytest.mark.parametrize("abbrev,state", [
+    ("ii ", "installed"), ("iU ", "installed"), ("hi ", "installed"), ("ri ", "installed"),
+    ("pi ", "installed"), ("rH ", "installed"), ("pF ", "installed"), ("rc ", "config-files"),
+    ("pc ", "config-files"), ("un ", "absent"), ("pn ", "absent"), ("", "absent"),
+])
+def test_dpkg_status_is_read_by_its_status_letter(tmp_path, abbrev, state):
+    """A package marked for remove/purge (`ri`, `pH`) is still on disk: it must never read as absent."""
+    box = Box(tmp_path)
+    (box.st / "pkg").write_text(abbrev)
+    assert box.run("strih_janus_package_state").stdout == state
+
+
+def test_a_masked_unit_is_unmasked_then_graded_absent(tmp_path):
+    box = Box(tmp_path)
+    (box.st / "masked").write_text("")
+    assert "janus.service=masked" in box.run("strih_janus_absent_grade").stdout
+    r = box.run("strih_janus_remove")
+    assert r.returncode == 0 and "unmasked" in r.stdout, r.stdout + r.stderr
+    assert "systemctl unmask janus.service" in box.calls()
+    assert box.run("strih_janus_absent_grade").stdout.startswith("PASS"), box.calls()
+
+
+def test_foreign_files_in_etc_janus_stay_and_fail_the_grade(tmp_path):
+    box = Box(tmp_path)
+    box.janus_box()
+    box.put("etc/janus/hand-notes.txt")
+    r = box.run("strih_janus_remove")
+    assert r.returncode == 0 and "hand-notes.txt" in r.stdout, r.stdout + r.stderr
+    assert box.left() == ["etc/janus/hand-notes.txt"], "a file setup never wrote is never deleted"
+    g = box.run("strih_janus_absent_grade").stdout
+    assert g.startswith("FAIL") and "/etc/janus" in g, g
 
 
 @pytest.mark.parametrize("flag,word", [("fail-disable", "disable --now janus failed"),
