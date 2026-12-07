@@ -79,9 +79,29 @@ def parse_gpu_csv(text):
             "reasons": reasons}
 
 
-def read_gpu(run=subprocess.run):
+def has_nvidia_display(sysfs="/sys"):
+    """True when a PCI display-class device (class 0x03*) has the NVIDIA vendor id 0x10de."""
+    base = os.path.join(sysfs, "bus", "pci", "devices")
+    try:
+        names = os.listdir(base)
+    except OSError:
+        return True   # unreadable: never claim the GPU is absent
+    for name in names:
+        try:
+            with open(os.path.join(base, name, "vendor")) as v, open(os.path.join(base, name, "class")) as c:
+                if v.read().strip().lower() == "0x10de" and c.read().strip().lower().startswith("0x03"):
+                    return True
+        except OSError:
+            continue
+    return False
+
+
+def read_gpu(run=subprocess.run, sysfs="/sys"):
     exe = shutil.which("nvidia-smi")
     if not exe:
+        if os.name == "posix" and not has_nvidia_display(sysfs):
+            # issue 1575: an AMD-only stream box (stream-pp) has no GPU to grade -- n/a, never unread
+            return {"ok": False, "absent": True, "error": "no NVIDIA GPU on this box"}
         return {"ok": False, "error": "nvidia-smi not found"}
     cmd = [exe, "--query-gpu=" + ",".join(_GPU_FIELDS), "--format=csv,noheader,nounits"]
     if os.name == "posix" and shutil.which("nice"):

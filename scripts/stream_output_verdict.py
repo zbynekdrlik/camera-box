@@ -149,6 +149,8 @@ def grade_program_input(inputs, jxs, lo):
 
 def grade_gpu(rows):
     good = [r for r in rows if r.get("ok")]
+    if rows and all(r.get("absent") for r in rows):
+        return _stage(NA, "no NVIDIA GPU on this box")
     if not good:
         err = next((r.get("error") for r in reversed(rows) if r.get("error")), "no GPU read in the window")
         return _stage(UNKNOWN, f"GPU state unread: {err}")
