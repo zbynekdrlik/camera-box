@@ -69,7 +69,9 @@ def test_the_switch_still_refuses_every_other_real_time_grant(tmp_path, unit):
     r = box.switch("service")
     out = r.stdout + r.stderr
     assert r.returncode == 1 and "the staged unit asks for a real-time priority" in r.stderr, out
-    assert "SCHED_FIFO <= 10" in r.stderr, "the refusal names the allowance it holds the unit to"
+    # the program text never spells the scheduler constants (test_the_program_has_one_close_no_fixed_wait_and_
+    # nothing_forbidden bans them), so the refusal says "FIFO <= 10"
+    assert "LimitRTPRIO=0..10" in r.stderr and "FIFO <= 10" in r.stderr, "the refusal names the allowance it holds the unit to"
     assert box.files() == before and box.owners() == ("cam",) * 3, out
 
 
@@ -163,7 +165,8 @@ def test_the_threads_are_not_graded_while_the_rig_has_the_service_stopped(tmp_pa
     cond = box.lib('cambox_intercom_text_sha "$(cambox_intercom_condition_content)"').strip()
     assert "\nIC_SVC_TASKS=\n" in r.stdout, r.stdout
     block = _set(r.stdout, BIN=EXPECT["bin"], UNITF=EXPECT["unit"], CONF=EXPECT["conf"], COND=cond,
-                 VERSION=EXPECT["version"], CHECK="0", PROPS="CPUSchedulingPolicy=0 DynamicUser=yes LimitRTPRIO=10 Nice=10 ")
+                 VERSION=EXPECT["version"], CHECK="0", PROPS="CPUSchedulingPolicy=0 DynamicUser=yes LimitRTPRIO=10 Nice=10 ",
+                 STATUS="__NONE__ ConnectionRefusedError")  # stopped: no status page
     assert _verdict(block, cam="cam2") == "ok-rig"
 
 
