@@ -148,9 +148,9 @@
 #       cam1's grabber innocent (issue 1198). Checked fleet-wide like (x)/(x2), never cam2-only.
 #       FAILs loud, naming the missing package (v4l-utils) by name, never a silent measured zero.
 #   (ag) ethtool is installed (`command -v ethtool`) -- issue 1240: also in setup-device.sh STEP
-#       16's `|| true`-guarded apt-get line; dstack's NIC standard setter (issue 1577, graded by
-#       (bd)) needs it -- cam3 ran for years with NO ethtool at all and the NIC tuning silently
-#       never ran.
+#       16's `|| true`-guarded apt-get line, and setup-device.sh's OWN EEE/flow-control tuning
+#       calls (`ethtool --set-eee` / `ethtool -A`, STEP 2) are EACH individually `|| true`-guarded
+#       too -- cam3 ran for years with NO ethtool at all and the NIC tuning silently never ran.
 #       Checked fleet-wide like (x)/(x2)/(af), never cam2-only. FAILs loud, naming the missing
 #       package (ethtool) by name, never a silent measured zero.
 #   (ah) per-thread realtime policy (issue 899 defect 2) -- HARD FAIL: the appliance unit must set
@@ -1839,10 +1839,10 @@ fi
 # (ag) ethtool installed (NIC tuning runtime dependency, issue 1240) --------------------------------
 # setup-device.sh's STEP 16 apt-get line ALREADY lists ethtool, but that whole install line is
 # guarded by `2>/dev/null || true` -- the SAME silently-swallowed-apt-failure class as (af) v4l2-ctl
-# (issue 1213). Worse here: the NIC tuning (since issue 1577 dstack's NIC standard setter, graded by
-# (bd)) needs ethtool, and the old per-call `2>/dev/null || true` guards let a box missing ethtool run
-# with NO NIC tuning applied at all, with zero error anywhere -- cam3 was found live missing it
-# entirely, having run for years this way. `command -v` alone proves the binary is
+# (issue 1213). Worse here: setup-device.sh's OWN EEE/flow-control tuning calls (`ethtool --set-eee`
+# / `ethtool -A`, STEP 2) are EACH individually `2>/dev/null || true`-guarded too, so a box missing
+# ethtool silently ran with NO NIC tuning applied at all, with zero error anywhere -- cam3 was found
+# live missing it entirely, having run for years this way. `command -v` alone proves the binary is
 # present and on PATH, the same minimal probe (t) fuser already uses above. Fails loud NAMING the
 # missing package (ethtool), never a silent measured zero
 # (.claude/rules/imag-ssh-remote-tool-preflight.md's discipline, applied here to the
