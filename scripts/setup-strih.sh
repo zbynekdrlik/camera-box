@@ -647,6 +647,7 @@ if WHY="$(obs_box_step_applies 11b)"; then
 else
   echo "  SKIP: ${WHY}"; systemctl disable strih-nic-irq-affinity.service 2>/dev/null || true
 fi
+step "11d" "NVIDIA GPU at P0 under OBS load (issue 1569)"; obs_box_gpu_perf_install || fail "issue 1569: the GPU full-performance policy (above)"   # scripts/lib/obs-box-gpu-perf.sh: boot unit, powerd mask, driver hold; PowerMizer at every OBS start
 
 # ---------------------------------------------------------------------------------------------
 AUDIO_NAME="$(strih_lx_audio_input_name)"

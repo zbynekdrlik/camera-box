@@ -260,6 +260,14 @@ for DRM_CONNECTOR in $DRM_CONNECTORS; do
     || echo "WARN issue 1346: xrandr --output ${DRM_CONNECTOR} --off failed -- if ${DRM_CONNECTOR} is still active in X the in-OBS lease may fail (continuing, never aborting the unit)"
 done
 
+# issue 1569: the GPU at P0 while OBS runs -- PowerMizer = Prefer Maximum Performance on this X display (an X
+# attribute, lost with the X server, so every launch sets it). Never blocks OBS: a failure is a loud WARN.
+if [ -x /usr/local/bin/obs-box-gpu-perf ]; then
+  /usr/local/bin/obs-box-gpu-perf || echo "WARN issue 1569: obs-box-gpu-perf failed -- the GPU may idle below P0 under OBS load (verify-strih (gpu-powermizer))"
+else
+  echo "NOTE issue 1569: /usr/local/bin/obs-box-gpu-perf not installed (no discrete NVIDIA GPU, or setup-strih.sh step 11d not run)"
+fi
+
 if [ -n "$ISOLATED_CPUS" ]; then
   echo "launching: taskset -c ${ISOLATED_CPUS} ${OBS_BIN} ${OBS_ARGS[*]}"
   taskset -c "$ISOLATED_CPUS" "$OBS_BIN" "${OBS_ARGS[@]}" &
