@@ -595,3 +595,16 @@ def test_the_launcher_applies_powermizer_before_every_obs_launch_and_never_block
     assert s.index("SESSION_ENV=\"$(strih_resolve_session_env)\"") < call < launch
     assert s.index('"$OBS_BIN" "${OBS_ARGS[@]}" &') > call
     assert s.index("if [ -x /usr/local/bin/obs-box-gpu-perf ]; then") < call
+
+
+def test_the_dgpu_is_found_when_lspci_prints_on_after_the_nvidia_line(tmp_path):
+    """Live strih-snv 7.12.2026: lspci lists the NVIDIA GPU FIRST (01:00.0) and much after it. Under the
+    callers' `set -o pipefail`, `lspci | grep -q` exits at the first match, lspci dies on SIGPIPE and the
+    pipeline reads false, so step 11d printed "SKIP gpu perf: no discrete NVIDIA GPU" on a box with one."""
+    lines = ["01:00.0 VGA compatible controller [0300]: NVIDIA Corporation GB207M [GeForce RTX 5050 Max-Q / Mobile] [10de:2dd8] (rev a1)"]
+    lines += ["%02x:00.0 PCI bridge [0604]: Advanced Micro Devices, Inc. [AMD] Device [1022:14ee] padding-%s" % (i % 256, "x" * 200)
+              for i in range(2000)]
+    w = _world(tmp_path, lspci="\n".join(lines) + "\n")
+    r = _run(w, 'if obs_box_gpu_perf_has_dgpu; then echo DGPU; else echo NONE; fi\n')
+    assert r.returncode == 0, r.stderr
+    assert r.stdout.strip() == "DGPU", r.stdout + r.stderr
