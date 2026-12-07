@@ -145,7 +145,10 @@ dev1 and the VOD decode never finished inside the tool's 1500 s.
   `AV_SCALED_MARKER_SLACK` 1 at the clip's edge), capped at the markers the cut's length fits
   (`int(dur / 0.5)`: a 25.097 s cut decodes 50-52 and pairs its 50, E2E 41372661460 w05), else
   `ValueError` -> that window's A/V is UNKNOWN.
-  It is never re-read at the original size. A scale only loses VIDEO ticks, so the read's own audio
+  Since 7.12.2026 (release E2E 47904353395 w06: 48 of 51) such a window is read ONCE more at its
+  original size (`ScaledReadShort` -> `av_window` re-cuts it unscaled, judged by the unscaled floor, never
+  a third read); `rec_read` then names it, e.g. "2160p (the 1080p read paired 48 of 51 audio markers)".
+  The 4K cost bound was about reading EVERY window at 4K; one extra window is ~4 min. A scale only loses VIDEO ticks, so the read's own audio
   count is the right bar. A theoretical `dur / 0.5` is the wrong one (review round 3): markers that
   straddle the cut are lost at both ends, e.g. the committed 40 s base-rec-B decoded 79 and paired 78,
   unscaled. Without the audio count (an older probe) the bar is `dur / 0.5 - 2`. An unscaled read

@@ -102,7 +102,7 @@ AV_READ_HEIGHT = 1080
 AV_MARKER_PERIOD_S = 0.5
 # A scaled read must find a video tick for every audio marker IT decoded (but one at the clip's edge),
 # else that window's A/V is UNKNOWN: a scale can lose VIDEO ticks (the audio is the same track), and it
-# is never re-read at 4K silently. The count is the probe's `candidates` (markers paired to a tick), not
+# is re-read ONCE at its own height, logged (av_window, 7.12.2026). The count is the probe's `candidates` (markers paired to a tick), not
 # `matched`: the +-25 ms cluster also rejects real program frame slips (repeat-then-skip) as outliers,
 # which a scale did not cause (issue 1569: 50 candidates of 50, 48 matched); those are reported as
 # `rejected_outliers`. An older probe without `candidates` falls back to `matched`. A theoretical count (dur / 0.5) is the wrong bar: markers that straddle the
@@ -210,6 +210,10 @@ def _avsync(probe_bin, clip, markers_csv, av_run=None):
     return parse_avsync_output(text)
 
 
+class ScaledReadShort(ValueError):
+    """The scaled guard of av_from_outputs: a 1080p read lost markers (av_window re-reads it once)."""
+
+
 def av_from_outputs(rec_j, vod_j, dur_s=AV_CLIP_S, scaled=(), heights=None):
     """The window's A/V block from the two parsed --av-sync results (sign: video - audio). A read
     named in `scaled` ("recording" / "VOD") was cut down to AV_READ_HEIGHT: it must hold every marker
@@ -227,14 +231,12 @@ def av_from_outputs(rec_j, vod_j, dur_s=AV_CLIP_S, scaled=(), heights=None):
             # audio can decode a marker at either edge of the cut that no frame of the clip shows
             fits = int(dur_s / AV_MARKER_PERIOD_S)
             if audio is not None and found < min(audio, fits) - AV_SCALED_MARKER_SLACK:
-                raise ValueError(f"the {AV_READ_HEIGHT}p read of the {src} {name} matched {found} of the {audio} "
-                                 f"audio markers it decoded (a scaled read is never re-read at {src}: A/V not "
-                                 "measured)")
+                raise ScaledReadShort(f"the {AV_READ_HEIGHT}p read of the {src} {name} matched {found} of the {audio} "
+                                 f"audio markers it decoded (re-read once at {src})")
             holds = int(dur_s / AV_MARKER_PERIOD_S) - 2 * AV_SCALED_MARKER_SLACK
             if audio is None and matched < holds:
-                raise ValueError(f"the {AV_READ_HEIGHT}p read of the {src} {name} matched {matched} markers, the "
-                                 f"window holds {holds} (a scaled read is never re-read at {src}: A/V not "
-                                 "measured)")
+                raise ScaledReadShort(f"the {AV_READ_HEIGHT}p read of the {src} {name} matched {matched} markers, the "
+                                 f"window holds {holds} (re-read once at {src})")
         if matched < floor:
             raise ValueError(f"{name}: only {j.get('matched')} markers matched (< {floor:.0f})")
     return {"rec_ms": round(rec_j["av_offset_ms"], 1), "vod_ms": round(vod_j["av_offset_ms"], 1),
@@ -281,7 +283,26 @@ def av_window(rec_file, vod_file, rec_start_s, vod_start_s, markers_csv, probe_b
         finally:
             if os.path.exists(clip):
                 os.remove(clip)
-    av = av_from_outputs(results[0], results[1], dur_s, scaled=tuple(scaled), heights=heights)
+    try:
+        av = av_from_outputs(results[0], results[1], dur_s, scaled=tuple(scaled), heights=heights)
+    except ScaledReadShort as short:
+        if "recording" not in scaled:
+            raise
+        # issue 1404 (release E2E 47904353395 w06): a scale only loses VIDEO ticks, so the short recording
+        # read is read ONCE more at its own height and judged by the unscaled floor; never a third read
+        first = results[0]
+        found = first["candidates"] if first.get("candidates") is not None else first.get("matched")
+        print(f"youtube_leg_verdict: {short}; re-reading that window at {heights['recording']}p", file=sys.stderr)
+        clip = os.path.join(workdir, f"av-rec-{tag + '-' if tag else ''}{rec_start_s:.3f}-full.mp4")
+        try:
+            _cut_clip(rec_file, rec_start_s, dur_s, clip, scale_to=None)
+            results[0] = _avsync(probe_bin, clip, markers_csv, av_run)
+        finally:
+            if os.path.exists(clip):
+                os.remove(clip)
+        av = av_from_outputs(results[0], results[1], dur_s, scaled=(), heights=heights)
+        reads["rec"] = (f"{heights['recording']}p (the {AV_READ_HEIGHT}p read paired {found} of "
+                        f"{first.get('audio_markers_decoded')} audio markers)")
     av["rec_read"], av["vod_read"] = reads["rec"], reads["vod"]
     return av
 
