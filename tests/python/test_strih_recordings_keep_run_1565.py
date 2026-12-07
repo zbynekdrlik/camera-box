@@ -1018,6 +1018,9 @@ COPIES = {
     'SRK_GUARD="$(dirname "${BASH_SOURCE[0]}")/strih_recordings_guard.py"': 'SRK_GUARD="@ROOT@/no-guard.py"',
     'srk_home() { getent passwd "$(srk_uid)" | cut -d: -f6; }': 'srk_home() { echo "@ROOT@/home"; }',
     "srk_now() { date +%s; }": "srk_now() { date -d @@NOW@ +%s; }",
+    # the copy must not read the test machine's own uptime: a CI runner booted < 60 min ago is HELD there,
+    # before the OBS check these tests run up to (CI run 47764816645, uptime 3529 s)
+    "srk_uptime_s() { srk_boottime; }": "srk_uptime_s() { echo 7200; }",
 }
 
 
