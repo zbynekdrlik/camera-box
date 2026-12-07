@@ -7,8 +7,14 @@ set -euo pipefail
 # never a reboot.
 #   scripts/cambox-intercom-deploy.sh --plan  --box camN   what --apply does; touches nothing
 #   scripts/cambox-intercom-deploy.sh --apply --box camN   does it
-#   options: --force-live (skip the rig guard, supervisor only, logged), --ip ADDR (dial this address,
-#            e.g. a Poprad camera at 10.76.9.x; default: camera_resolve's address)
+#   options: --force-live (skip the rig guard, supervisor only, logged), --ip ADDR (dial this address
+#            instead of the camera's venue address)
+#
+# THE DIAL ADDRESS is the camera's venue address from dev1 (7.12.2026: cam7 was dialed at its SNV
+# 10.77.9.67, "No route to host"): its venue from the strih fact files (remote_log_camera_venue), its
+# address from dantesync_fleet_venue_camera_rows (a Poprad camera 10.76.9.x through companion-pp, a home
+# camera its camera_resolve address), the lookup cambox-ro-units-apply.sh --venue uses. A camera no venue
+# lists is refused (exit 2) before anything is dialed; --ip overrides the lookup.
 #
 # The mode comes ONLY from CAMERA_INTERCOM_MODES in scripts/camera-set.sh. `service` stages the pinned
 # intercom-cambox package here (scripts/lib/cambox-intercom-release.sh: the package sha256 against the
@@ -38,6 +44,8 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$HERE/lib/remote-logging.sh"   # remote_log_camera_venue: the lease's venue resource
 # shellcheck source=scripts/lib/obs-fleet.sh
 . "$HERE/lib/obs-fleet.sh"        # obs_fleet_host: the venue strih/stream for the rig-busy guard
+# shellcheck source=scripts/lib/dantesync-fleet.sh
+. "$HERE/lib/dantesync-fleet.sh"  # dantesync_fleet_venue_camera_rows: the camera's dev1 venue address
 # shellcheck source=scripts/lib/rig-heartbeat.sh
 . "$HERE/lib/rig-heartbeat.sh"    # rig_held_reason, the rig lease (rig-lease.sh)
 # shellcheck source=scripts/lib/stray-session-check.sh
@@ -56,7 +64,7 @@ Usage: scripts/cambox-intercom-deploy.sh --plan|--apply [--force-live] [--ip ADD
   --plan        what --apply does on that camera, the staged package included; touches nothing
   --apply       put the camera on its declared intercom mode (CAMERA_INTERCOM_MODES, camera-set.sh)
   --force-live  skip the rig guard (lease, heartbeat, rig-busy); supervisor only, logged
-  --ip          dial this address instead of camera_resolve's
+  --ip          dial this address instead of the camera's venue address (strih fact files)
 Env: CAM_PW (default newlevel), SSH_TIMEOUT (default 10). Exit 0 done, 1 refused, 2 usage/staging,
 3 failed and rolled back, 4 failed and NOT rolled back.
 EOF
@@ -87,7 +95,25 @@ done
 if [ -z "$ACTION" ] || [ -z "$BOX" ]; then usage >&2; exit 2; fi
 camera_resolve "$BOX" || exit 2
 CAMERA="$CAMERA_NAME"
-DIAL="${DIAL:-$CAMERA_IP}"
+
+# venue_dial CAMERA -> the camera's dev1 address in its venue (header), rc 1 when it cannot be read.
+venue_dial() {
+  local venue rows name addr
+  venue="$(remote_log_camera_venue "$1")" || return 1
+  rows="$(dantesync_fleet_venue_camera_rows "$venue")" || return 1
+  while IFS='|' read -r name addr _; do
+    if [ "$name" = "$1" ] && [ -n "$addr" ]; then
+      printf '%s\n' "$addr"
+      return 0
+    fi
+  done <<<"$rows"
+  echo "cambox-intercom-deploy: venue '$venue' lists no address for $1" >&2
+  return 1
+}
+if [ -z "$DIAL" ]; then
+  DIAL="$(venue_dial "$CAMERA")" \
+    || { echo "ERROR: ${CAMERA}'s venue address cannot be read from the strih fact files (the line above); give --ip ADDR -- nothing was touched" >&2; exit 2; }
+fi
 [[ "$DIAL" =~ ^[0123456789]{1,3}(\.[0123456789]{1,3}){3}$ ]] || { echo "ERROR: '$DIAL' is no IPv4 address" >&2; exit 2; }
 MODE="$(cambox_intercom_mode "$CAMERA")" || exit 2
 

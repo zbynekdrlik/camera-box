@@ -29,7 +29,7 @@ BIN_TEXT = ('#!/bin/sh\n[ "$1" = --check-config ] && [ "$2" = --config ] || exit
             'if grep -q bad "$3"; then echo "config says bad"; exit 1; fi\nexit 0\n')
 
 _SIM = r'''
-import json, os, sys
+import json, os, shutil, sys
 ST = os.environ["FAKE_STATE"]
 FS = os.path.join(ST, "fs")
 CAM, SVC = "camera-box.service", "intercom-cambox.service"
@@ -109,9 +109,7 @@ def render():
     p = FS + "/proc"
     for d in os.listdir(p):
         if d.isdigit():
-            for f in os.listdir(f"{p}/{d}"):
-                os.remove(f"{p}/{d}/{f}")
-            os.rmdir(f"{p}/{d}")
+            shutil.rmtree(f"{p}/{d}")
     for pid, q in m["procs"].items():
         for task, name in ((int(pid), q["name"]), (int(pid) + 3, "audio-thread")):
             d = f"{p}/{task}"
@@ -123,6 +121,7 @@ def render():
             open(d + "/stat", "w").write(f"{task} (a ) odd name) {rest}\n")
             open(d + "/comm", "w").write(name + "\n")
             open(d + "/environ", "w").write("".join(f"{k}={v}\0" for k, v in q["env"].items()))
+        write_tasks(p, int(pid), q)
     for k in ("c", "p"):
         text = "closed\n"
         if m[k]:
@@ -137,6 +136,37 @@ def render():
                 os.remove(f)
         else:
             open(f, "w").write(text)
+
+
+def write_tasks(p, pid, q):
+    """/proc/<pid>/task/<tid>/{stat,comm,status}: every thread of the process with its own scheduling and
+    cpus (issue 1566: the intercom-cambox `audio` thread may ask SCHED_FIFO <= 10). Knobs shape the
+    service's threads: svc-audio-fifo10 / -fifo11 / -rr10, svc-worker-fifo5 (a FIFO thread with another
+    name), svc-two-audio (a second FIFO `audio` thread), svc-audio-cpu3 (the audio thread off PID 1's cpus)."""
+    svc = q["name"] == "intercom-cambox"
+    main = ["50", "1"] if svc and "svc-rt" in KNOBS else ["0", "0"]
+    tname, tsched, tcpus = ("audio" if svc else "audio-thread"), ["0", "0"], "0-1"
+    extra = []
+    if svc:
+        if "svc-audio-fifo10" in KNOBS or "svc-two-audio" in KNOBS or "svc-audio-cpu3" in KNOBS:
+            tsched = ["10", "1"]
+        if "svc-audio-fifo11" in KNOBS:
+            tsched = ["11", "1"]
+        if "svc-audio-rr10" in KNOBS:
+            tsched = ["10", "2"]
+        if "svc-worker-fifo5" in KNOBS:
+            tname, tsched = "worker", ["5", "1"]
+        if "svc-audio-cpu3" in KNOBS:
+            tcpus = "3"
+        if "svc-two-audio" in KNOBS:
+            extra = [(pid + 5, "audio", ["10", "1"], "0-1")]
+    for tid, name, sched, cpus in [(pid, q["name"], main, "0-1"), (pid + 3, tname, tsched, tcpus)] + extra:
+        d = f"{p}/{pid}/task/{tid}"
+        os.makedirs(d)
+        rest = " ".join(["S"] + ["1"] * 18 + [str(q["start"])] + ["0"] * 17 + sched)
+        open(d + "/stat", "w").write(f"{tid} (a ) odd name) {rest}\n")
+        open(d + "/comm", "w").write(name + "\n")
+        open(d + "/status", "w").write(f"Name:\t{name}\nTgid:\t{pid}\nPid:\t{tid}\nCpus_allowed_list:\t{cpus}\n")
 
 
 def save():

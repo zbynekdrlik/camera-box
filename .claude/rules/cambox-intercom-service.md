@@ -21,7 +21,7 @@ checks it. **No new intercom audio, VBAN or receiver code here.** The in-program
 service is proven over several events.
 
 **Stage 2 (owner approved the ~13 ms added latency, 6.12.2026):** `service` is available. The fleet
-pins intercom `v1.9.44` (`intercom-cambox-linux-amd64.tar.gz`; it replaced v1.9.43 before any camera ran it). A camera goes to `service` only by its
+pins intercom `v1.9.46` (`intercom-cambox-linux-amd64.tar.gz`; `scripts/cambox-intercom-release.pin` is the truth). A camera goes to `service` only by its
 line in `CAMERA_INTERCOM_MODES` plus `scripts/cambox-intercom-deploy.sh --apply --box camN` (live) or
 setup-device (provision).
 
@@ -99,7 +99,7 @@ removed. On `service`:
 ## The pin and the TEST build (`scripts/lib/cambox-intercom-release.sh`)
 
 Without a pin everything refuses. Never commit a placeholder.
-- `scripts/cambox-intercom-release.pin`: the exact tag + sha256 (v1.9.44 since 6.12.2026: only the binary changed vs v1.9.43; the unit, README, example config, status sample, button vectors and `--help` are byte-identical). The release's own
+- `scripts/cambox-intercom-release.pin`: the exact tag + sha256 (v1.9.46 since 7.12.2026; its unit added `LimitRTPRIO=10`, the real-time allowance below). The release's own
   `.sha256` must match. Moving the pin = both lines, from the release's own `.sha256`, never typed.
 - `scripts/cambox-intercom-test-build.pin`: ONE camera, the GitHub run id, the full commit, the sha256
   (owner 30.11.2026: a pre-release build for one camera). Only that camera may get it. While BOTH files
@@ -132,15 +132,53 @@ Without a pin everything refuses. Never commit a placeholder.
 
 The installed program, unit and config match the staged sha256s; the rig condition drop-in is present;
 the program's version and config check; the loaded unit has `Nice=10`, `CPUSchedulingPolicy=0`,
-`LimitRTPRIO=0`, `DynamicUser=yes`; the RUNNING process is SCHED_OTHER with rt_priority 0 (its
-`/proc/<pid>/stat` fields 40 and 41, so a unit property cannot hide a process that raised itself); the
-service runs on PID 1's housekeeping CPUs (issue 1367); the status
+`LimitRTPRIO` 0..10, `DynamicUser=yes`; the RUNNING main thread is SCHED_OTHER with rt_priority 0 and EVERY
+thread (`/proc/<pid>/task/*`, stat fields 40 and 41, so a unit property cannot hide a thread that raised
+itself) is SCHED_OTHER or the one `audio` thread at SCHED_FIFO 1..10, each on PID 1's housekeeping CPUs
+(issue 1367); the status
 page reads schema 1, healthy, the camera's stream name and the pinned version; the service alone holds the
 card and UDP 6980 and camera-box runs with `CAMERA_BOX_INTERCOM=off`.
+
+## The real-time allowance: the `audio` thread at SCHED_FIFO <= 10 (7.12.2026)
+
+intercom v1.9.46's unit carries `LimitRTPRIO=10`: its ONE `audio` thread asks SCHED_FIFO 10 for itself.
+At nice 10 under SCHED_OTHER the held 128-frame sidetone lead underran the headset 0..50 times per 10 s
+(audible clicks; intercom#55, the owner wants his own voice back in ~10 ms). The supervisor agreed it
+with intercom as a BOUNDED, graded allowance, never a blanket opening:
+- **The ceiling is ONE constant:** `CAMBOX_INTERCOM_RTPRIO_MAX="10"` (and the thread name
+  `CAMBOX_INTERCOM_RT_THREAD="audio"`) in `scripts/lib/cambox-intercom.sh`; the switch and verify read
+  only that. 10 sits below every camera-box real-time thread (capture/emit FIFO 90, the painter 40,
+  `realtime-isolation.md`), and the thread runs on the housekeeping cpus, never the isolated capture core.
+- **The switch** (`_cic_unit_rt_ok`) reads the unit the way systemd does (a trailing `\` joins the next
+  line, blanks around `=` do not count), accepts a staged unit whose only grant is `LimitRTPRIO=` 0..10
+  (plain digits) and still refuses a fifo/rr `CPUSchedulingPolicy`, `CPUSchedulingPriority`,
+  `cap_sys_nice` / `~` ambient capabilities, and any other LimitRTPRIO (11+, `infinity`, `soft:hard`, a
+  leading zero, empty, a second line above 10).
+- **verify (bc)** grades the loaded `LimitRTPRIO` <= 10, no `cap_sys_nice` in the loaded
+  `AmbientCapabilities`, and every thread of the running service
+  (`IC_SVC_TASKS` = `tid|comm|policy|rtprio|cpus`, `_cambox_intercom_thread_facts`): at most one
+  real-time thread, named `audio`, SCHED_FIFO 1..10; a FIFO thread with another name, RR, above 10, two
+  of them, or any thread whose cpus differ from PID 1's FAILs (equality on purpose, like the service's own
+  `IC_SVC_CPUS` check: a thread pinned to a subset would be a new placement decision for this rule). An unreadable thread list never passes. Not graded while
+  the rig's direct feed has the service stopped.
+- **verify (ah)** counts the FIFO threads of camera-box's OWN process (`pgrep -x camera-box`, then
+  `ps -L -p <pid>`), so the intercom thread neither pushes it over `rt_fifo_thread_ceiling` nor stands in
+  for a camera-box thread that lost FIFO (pinned by `test_ah_counts_the_fifo_threads_of_camera_box_alone`).
+  Never widen that read to the whole box.
+- The generated switch program never spells the scheduler constants (a generator guard bans the
+  literal), so its refusal reads "FIFO <= 10".
+- Tests: `tests/python/test_cambox_intercom_rtprio_1566.py`; the fake camera models per-thread
+  `/proc/<pid>/task/` dirs with knobs (`svc-audio-fifo10`, `-fifo11`, `-rr10`, `svc-worker-fifo5`,
+  `svc-two-audio`, `svc-audio-cpu3`).
 
 ## The live deploy (`scripts/cambox-intercom-deploy.sh`)
 
 - `--plan --box camN`: stages and checks the package HERE, prints the facts and the config, dials nothing.
+- **The dial address is the camera's venue address** (7.12.2026: cam7 was dialed at its SNV address,
+  "No route to host"): the camera's venue from the strih fact files (`remote_log_camera_venue`), its dev1
+  address from `dantesync_fleet_venue_camera_rows` (a Poprad camera is `STRIH_CAMERA_DEV1_NET`.x =
+  10.76.9.x, a home camera its `camera_resolve` address), the lookup `cambox-ro-units-apply.sh --venue`
+  uses. A camera no venue lists is refused (exit 2) and names `--ip`; `--ip` overrides it.
 - `--apply --box camN [--ip ADDR] [--force-live]`: takes the rig lease (repo
   `camera-box-intercom-deploy`), refuses on a held lease / fresh rig heartbeat / strih-stream recording,
   copies the three files to `/tmp/intercom-cambox-stage.XXXXXX` on the camera, runs the switch program

@@ -31,7 +31,8 @@
 # back; 4 failed and NOT rolled back.
 #
 # Every wait is a bounded number of reads, never a fixed sleep. Never: a reboot, a USB or device reset, a
-# real-time priority, a start of a stopped camera-box outside a rollback, a retry of a failed close.
+# real-time priority beyond the service's one `audio` thread at SCHED_FIFO <= CAMBOX_INTERCOM_RTPRIO_MAX
+# (its unit's LimitRTPRIO), a start of a stopped camera-box outside a rollback, a retry of a failed close.
 
 if ! declare -F _cambox_intercom_emit >/dev/null; then
   # shellcheck source=scripts/lib/cambox-intercom.sh
@@ -534,6 +535,25 @@ _cic_only_known() {
   done
 }
 
+# _cic_unit_rt_ok UNITFILE -> 0 iff the unit gives its program no real-time priority beyond the one
+# allowance: no fifo/rr CPUSchedulingPolicy, no CPUSchedulingPriority, no cap_sys_nice (or `~`) ambient
+# capability, and every LimitRTPRIO line a plain 0..CAMBOX_INTERCOM_RTPRIO_MAX (_cambox_intercom_rtprio_ok).
+# Read the way systemd reads it: a line ending in a backslash is joined with the next one, and blanks
+# around `=` do not count. Keys are matched case-blind, so an odd spelling is refused, never overlooked.
+_cic_unit_rt_ok() {
+  local text line val
+  text="$(sed -e ':a' -e '/\\$/{N;s/\\\n//;ba' -e '}' "$1")" || return 1
+  if grep -qiE '^[[:space:]]*(CPUSchedulingPolicy[[:space:]]*=[[:space:]]*(fifo|rr)|CPUSchedulingPriority[[:space:]]*=|AmbientCapabilities[[:space:]]*=[[:space:]]*(~|.*cap_sys_nice))' <<<"$text"; then
+    return 1
+  fi
+  while IFS= read -r line; do
+    val="${line#*=}"
+    val="${val#"${val%%[![:space:]]*}"}"
+    val="${val%"${val##*[![:space:]]}"}"
+    _cambox_intercom_rtprio_ok "$val" || return 1
+  done < <(grep -iE '^[[:space:]]*LimitRTPRIO[[:space:]]*=' <<<"$text" || true)
+}
+
 # _cic_staged_ok SERVICEPID -> 0 iff the staged files are the pinned ones and usable, and the status
 # port is free (or the running service's own).
 _cic_staged_ok() {
@@ -550,11 +570,13 @@ _cic_staged_ok() {
     "ExecStart=$CAMBOX_INTERCOM_BIN --config $CAMBOX_INTERCOM_CONFIG") ;;
     *) _cic_why="the staged unit does not run exactly $CAMBOX_INTERCOM_BIN --config $CAMBOX_INTERCOM_CONFIG"; return 1 ;;
   esac
-  # every way a unit can give its program a real-time priority; `LimitRTPRIO=0` (the release's own
-  # line) forbids one, any other LimitRTPRIO allows one. The LOADED unit is graded by verify-device (bc).
-  if grep -qiE '^[[:space:]]*(CPUSchedulingPolicy=[[:space:]]*(fifo|rr)|CPUSchedulingPriority=|LimitRTPRIO=[[:space:]]*([^0[:space:]]|0[^[:space:]])|AmbientCapabilities=[[:space:]]*(~|.*cap_sys_nice))' \
-    "$_cic_stage/intercom-cambox.service"; then
-    _cic_why="the staged unit asks for a real-time priority"
+  # every way a unit can give its program a real-time priority. The ONE allowance (intercom v1.9.46):
+  # `LimitRTPRIO=` 0..CAMBOX_INTERCOM_RTPRIO_MAX, which lets its `audio` thread ask SCHED_FIFO up to that
+  # for itself; a fifo/rr policy, a CPUSchedulingPriority, cap_sys_nice or any other LimitRTPRIO
+  # (larger, `infinity`, `soft:hard`, empty) is refused. The LOADED unit and the running threads are
+  # graded by verify-device (bc).
+  if ! _cic_unit_rt_ok "$_cic_stage/intercom-cambox.service"; then
+    _cic_why="the staged unit asks for a real-time priority (allowed: only LimitRTPRIO=0..$CAMBOX_INTERCOM_RTPRIO_MAX, its $CAMBOX_INTERCOM_RT_THREAD thread FIFO <= $CAMBOX_INTERCOM_RTPRIO_MAX)"
     return 1
   fi
   [ -x "$_cic_stage/intercom-cambox" ] || { _cic_why="the staged program is not executable"; return 1; }
@@ -703,6 +725,7 @@ _CAMBOX_INTERCOM_STEPS="_cic_say _cic_err _cic_path _cic_enabled _cic_label _cic
   _cic_camera_to _cic_service_proven _cic_rig_free _cic_service_up _cic_window_open _cic_window_close
   _cic_put _cic_put_text _cic_set_enabled _cic_save _cic_save_failed _cic_write _cic_restore _cic_reload _cic_root_mode
   _cic_value _cic_readback _cic_refuse _cic_rollback _cic_fail _cic_on_exit _cic_only_known
+  _cic_unit_rt_ok _cambox_intercom_rtprio_ok
   _cic_staged_ok _cic_preflight _cic_main _cic_pause _cic_resume"
 
 # _cambox_intercom_onbox -> every function, name and expected text an on-box program needs.

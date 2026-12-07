@@ -445,12 +445,12 @@ def test_deploy_apply_copies_the_staged_files_and_runs_the_switch_program(tmp_pa
     r = d.run("--apply", "--force-live", "--box", "cam7")
     assert r.returncode == 0 and "RESULT: cam7 runs the intercom mode service, read back" in r.stdout, r.stderr
     calls = d.calls()
-    assert calls[0].endswith("root@10.77.9.67 mktemp -d /tmp/intercom-cambox-stage.XXXXXX")
+    assert calls[0].endswith("root@10.76.9.67 mktemp -d /tmp/intercom-cambox-stage.XXXXXX")
     scp = next(c for c in calls if " scp " in f" {c} ")
     for name in ("intercom-cambox", "intercom-cambox.service", "config.toml"):
         assert f"/files/{name} " in scp + " ", scp
-    assert scp.endswith("root@10.77.9.67:/tmp/intercom-cambox-stage.Ab12Cd/")
-    assert calls[-1].endswith("root@10.77.9.67 rm -rf -- '/tmp/intercom-cambox-stage.Ab12Cd'"), "the stage is removed"
+    assert scp.endswith("root@10.76.9.67:/tmp/intercom-cambox-stage.Ab12Cd/")
+    assert calls[-1].endswith("root@10.76.9.67 rm -rf -- '/tmp/intercom-cambox-stage.Ab12Cd'"), "the stage is removed"
     prog = (tmp_path / "program").read_text()
     staged = sha(program().encode())
     assert staged in prog and "/tmp/intercom-cambox-stage.Ab12Cd" in prog
