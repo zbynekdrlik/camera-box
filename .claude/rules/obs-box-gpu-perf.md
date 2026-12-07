@@ -11,6 +11,15 @@ paths:
 SW Power Cap and no Thermal Slowdown. Before this, strih-snv read P2 at 1462 MHz and stream-snv P8 at
 210 MHz, so the issue-1575 `[0/8]` GPU gate was RED.
 
+**7.12.2026 ROZHODNUTÉ: the gate grades REAL throttling, never the P-state label.** A laptop driver keeps
+P4 at low load with a high clock: strih-snv read P4 2107 of 3090 MHz at ~25 % and took P0 by itself at
+~30 % (measured 10:06, OBS lagged=0). So under load (util >= 10 %) the row FAILs an active throttle reason
+or a graphics clock below half of the GPU's own max (`GPU_MIN_CLOCK_FRACTION`, the read carries
+`clocks.max.gr`); 5.12 was 780 of 3105 MHz. A row without the max clock under load is UNKNOWN. A
+literal-P0 rule failed a healthy box and stopped the release with nothing wrong.
+**Why nvidia-powerd was there:** it ships enabled inside `nvidia-kernel-common-*`, pulled with the driver;
+setup never decided about it until step 11d. Any unit a driver package enables is ours to keep or mask.
+
 The lib is `scripts/lib/obs-box-gpu-perf.sh`, sourced by strih-provision.sh. It is used in three places:
 - setup-strih step 11d `obs_box_gpu_perf_install`;
 - verify-strih item 32b `obs_box_gpu_perf_grade_report`;
@@ -42,7 +51,7 @@ The lib is `scripts/lib/obs-box-gpu-perf.sh`, sourced by strih-provision.sh. It 
 ## Grading
 
 Row `gpu-pstate` reuses `bundle_state_output.read_gpu` + `stream_output_verdict.grade_gpu`
-(`GPU_OK_PSTATES=("P0",)`, load ≥ 10 %). The install row compares content AND mode (755 scripts, 644
+(`GPU_MIN_CLOCK_FRACTION=0.5` of the max clock, load ≥ 10 %). The install row compares content AND mode (755 scripts, 644
 unit). Measurements are one read per box, never a polling loop: a measurement must not load the box.
 
 ## Test gotcha

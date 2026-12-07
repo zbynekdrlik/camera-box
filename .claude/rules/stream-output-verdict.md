@@ -44,7 +44,9 @@ this verdict, and an end-to-end claim needs `scope: end_to_end`** (a box that st
   over the frame budget.
 - gpu: ANY active throttle reason (`sw_power_cap`, thermal, `hw_slowdown`, power brake) at ANY load --
   stricter than the issue-1569 "under load" wording on purpose: an OBS box GPU capped while idle is
-  capped the moment the load comes; or not P0 under load (util >= 10 %). An unread nvidia-smi = unknown.
+  capped the moment the load comes; or, under load (util >= 10 %), a graphics clock below half of the GPU's
+  own max (issue 1569, 7.12.2026: the P-state label is not graded). An unread nvidia-smi, or no max clock
+  under load, = unknown.
 - audio: `audio-telemetry #800 mix` `mixed_late` rising.
 - program_input (stream role): `JXS PGM src` / `NDI 2ME PGM` -- an input whose `received` rises is
   active; relocks / underruns / dropped_due / late_holds / backward_regime_ticks rising, a counter

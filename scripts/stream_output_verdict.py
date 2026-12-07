@@ -54,8 +54,11 @@ AUDIT_LOSS_FIELDS = ("relocks", "underruns", "dropped_due", "late_holds", "backw
 JXS_LOSS_FIELDS = ("lost_slices", "concealed", "undecodable")
 GPU_THROTTLE_REASONS = ("sw_power_cap", "sw_thermal_slowdown", "hw_slowdown", "hw_thermal_slowdown",
                         "hw_power_brake_slowdown")
-GPU_OK_PSTATES = ("P0",)
-GPU_LOAD_PCT = 10                # "under load": a P-state other than P0 is only graded above this
+# ROZHODNUTE 7.12.2026 (issue 1569): real throttling is graded, never the P-state label. A laptop driver keeps
+# P4 at low load with a high clock (strih-snv 2107 of 3090 MHz at 25 %) and takes P0 by itself at ~30 %; the
+# 5.12 failure was 780 of 3105 MHz under load (a quarter of the max).
+GPU_LOAD_PCT = 10                # "under load": the graphics clock is only graded above this
+GPU_MIN_CLOCK_FRACTION = 0.5     # under load, a graphics clock below this share of the GPU's own max = a fault
 RESTREAMER_LOSS_FIELDS = ("arrival_gaps", "source_ts_jumps", "dropped_frames")
 VLC_LOSS_FIELDS = ("lostpictures", "lostabuffers", "demuxcorrupted", "demuxdiscontinuity")
 STAGES = ("render", "program_input", "gpu", "audio", "restreamer", "vlc")
@@ -149,15 +152,23 @@ def grade_gpu(rows):
     if not good:
         err = next((r.get("error") for r in reversed(rows) if r.get("error")), "no GPU read in the window")
         return _stage(UNKNOWN, f"GPU state unread: {err}")
-    faults = []
+    faults, unproven = [], []
     for r in good:
         active = [x for x in (r.get("reasons") or []) if x in GPU_THROTTLE_REASONS]
+        clock, clock_max = _num(r.get("clock_mhz")), _num(r.get("clock_max_mhz"))
         if active:
             faults.append(f"{r.get('pstate')} {r.get('clock_mhz')} MHz capped by {'+'.join(active)}")
-        elif r.get("pstate") not in GPU_OK_PSTATES and _num(r.get("util_pct")) >= GPU_LOAD_PCT:
-            faults.append(f"{r.get('pstate')} {r.get('clock_mhz')} MHz under load ({r.get('util_pct')} %), not P0")
+        elif _num(r.get("util_pct")) < GPU_LOAD_PCT:
+            continue
+        elif clock_max <= 0:
+            unproven.append(f"{r.get('pstate')} {r.get('clock_mhz')} MHz under load, max clock unread")
+        elif clock < GPU_MIN_CLOCK_FRACTION * clock_max:
+            faults.append(f"{r.get('pstate')} {r.get('clock_mhz')} of {r.get('clock_max_mhz')} MHz under load "
+                          f"({r.get('util_pct')} %), below half of its max")
     if faults:
         return _stage(FAULT, f"{len(faults)}/{len(good)} reads: {faults[-1]}")
+    if unproven:
+        return _stage(UNKNOWN, f"{len(unproven)}/{len(good)} reads: {unproven[-1]}")
     last = good[-1]
     return _stage(OK, f"{len(good)} reads, {last.get('pstate')} {last.get('clock_mhz')} MHz, no throttle reason")
 

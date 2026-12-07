@@ -339,7 +339,7 @@ obs_box_gpu_perf_grade_report() {
   verdict="$(obs_box_gpu_perf_pstate_verdict "$scripts")"
   case "$verdict" in
     OK\ *) ok "(gpu-pstate) ${verdict#OK }" ;;
-    *) bad "(gpu-pstate) ${verdict} -- the issue-1575 GPU gate fails the same read (P0 under load, no throttle reason)" ;;
+    *) bad "(gpu-pstate) ${verdict} -- the issue-1575 GPU gate fails the same read (no throttle reason, under load at least half of its max clock)" ;;
   esac
   return 0
 }

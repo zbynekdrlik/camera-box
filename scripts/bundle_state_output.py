@@ -50,7 +50,7 @@ _RENDER = re.compile(r"program-render-audit: render_fps=([0-9.]+) target_fps=([0
 # The same line bundle_state_audio's _AUDIO_MIX_LATE_RE reads (issue 1460); the test pins both read it alike.
 _MIX = re.compile(r"audio-telemetry #800 mix: frozen=(\d) mixed_late=(\d+)")
 _AUDIT_KEPT = ("received",) + sov.AUDIT_LOSS_FIELDS
-_GPU_FIELDS = ("pstate", "clocks.gr", "utilization.gpu") + tuple(
+_GPU_FIELDS = ("pstate", "clocks.gr", "clocks.max.gr", "utilization.gpu") + tuple(
     "clocks_event_reasons." + r for r in sov.GPU_THROTTLE_REASONS)
 
 
@@ -70,12 +70,13 @@ def parse_gpu_csv(text):
     cells = [c.strip() for c in first.split(",")]
     if len(cells) != len(_GPU_FIELDS):
         return {"ok": False, "error": f"unexpected nvidia-smi output: {first[:120]!r}"}
-    reasons = [r for r, c in zip(sov.GPU_THROTTLE_REASONS, cells[3:]) if c.lower() == "active"]
+    reasons = [r for r, c in zip(sov.GPU_THROTTLE_REASONS, cells[4:]) if c.lower() == "active"]
     try:
-        clock, util = int(float(cells[1])), int(float(cells[2]))
+        clock, clock_max, util = int(float(cells[1])), int(float(cells[2])), int(float(cells[3]))
     except ValueError:
         return {"ok": False, "error": f"unexpected nvidia-smi output: {first[:120]!r}"}
-    return {"ok": True, "pstate": cells[0], "clock_mhz": clock, "util_pct": util, "reasons": reasons}
+    return {"ok": True, "pstate": cells[0], "clock_mhz": clock, "clock_max_mhz": clock_max, "util_pct": util,
+            "reasons": reasons}
 
 
 def read_gpu(run=subprocess.run):

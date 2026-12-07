@@ -71,7 +71,8 @@ def _vlc_file(d, now):
 
 
 def _collector(d, now, gpu=None, restreamer=None, vlc_file=None):
-    gpu = gpu or (lambda: {"ok": True, "pstate": "P0", "clock_mhz": 1950, "util_pct": 40, "reasons": []})
+    gpu = gpu or (lambda: {"ok": True, "pstate": "P0", "clock_mhz": 1950, "clock_max_mhz": 3105, "util_pct": 40,
+                           "reasons": []})
     restreamer = restreamer or (lambda url: {"ok": True, "connected": False, "arrival_gaps": 0,
                                              "source_ts_jumps": 0, "dropped_frames": 0})
     clock = {"now": now}
@@ -278,7 +279,7 @@ def test_the_server_serves_the_window_from_memory(tmp_path):
     _session(tmp_path, 0, 60)
     stub = tmp_path / "bin"
     stub.mkdir()
-    (stub / "nvidia-smi").write_text(f"#!{sys.executable}\nprint('P0, 1950, 40, Not Active, Not Active, "
+    (stub / "nvidia-smi").write_text(f"#!{sys.executable}\nprint('P0, 1950, 3105, 40, Not Active, Not Active, "
                                      "Not Active, Not Active, Not Active')\n")
     (stub / "nvidia-smi").chmod(0o755)
     port = _free_port()
