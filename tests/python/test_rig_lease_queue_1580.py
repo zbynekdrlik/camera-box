@@ -101,6 +101,7 @@ def test_the_gate_beats_the_ticket_while_it_waits_and_clears_it_once_it_holds():
     body = gate.split("rig_lease_acquire_or_wait() {", 1)[1].split("\n}\n", 1)[0]
     beat = body.find("rig_lease_queue.py\" beat")
     wait = body.find("-- waiting...")
-    assert 0 <= wait < beat < body.find('sleep "$SLEEP_SECS"'), "beat before every wait sleep"
+    # the function's own comment names the sleep earlier, so look for the wait sleep after the beat
+    assert 0 <= wait < beat < body.find('sleep "$SLEEP_SECS"', beat), "beat before every wait sleep"
     held = body.find('if [ "$acquire_rc" -eq 0 ]; then')
     assert held >= 0 and body.find("rig_lease_queue.py\" clear", held) < body.find("return 0", held)
