@@ -160,8 +160,8 @@ def grade_gpu(rows):
         clock, clock_max = _num(r.get("clock_mhz")), _num(r.get("clock_max_mhz"))
         if active:
             faults.append(f"{r.get('pstate')} {r.get('clock_mhz')} MHz capped by {'+'.join(active)}")
-        elif _num(r.get("util_pct")) < GPU_LOAD_PCT:
-            continue
+        elif r.get("idle") or _num(r.get("util_pct")) < GPU_LOAD_PCT:
+            continue   # the driver's own Idle reason (issue 1575, 7.12.2026): scanout only, not a load
         elif clock_max <= 0:
             unproven.append(f"{r.get('pstate')} {r.get('clock_mhz')} MHz under load, max clock unread")
         elif clock < GPU_MIN_CLOCK_FRACTION * clock_max:

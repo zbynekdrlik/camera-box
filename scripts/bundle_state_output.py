@@ -51,7 +51,7 @@ _RENDER = re.compile(r"program-render-audit: render_fps=([0-9.]+) target_fps=([0
 _MIX = re.compile(r"audio-telemetry #800 mix: frozen=(\d) mixed_late=(\d+)")
 _AUDIT_KEPT = ("received",) + sov.AUDIT_LOSS_FIELDS
 _GPU_FIELDS = ("pstate", "clocks.gr", "clocks.max.gr", "utilization.gpu") + tuple(
-    "clocks_event_reasons." + r for r in sov.GPU_THROTTLE_REASONS)
+    "clocks_event_reasons." + r for r in sov.GPU_THROTTLE_REASONS) + ("clocks_event_reasons.gpu_idle",)
 
 
 def node_role(node, venues=None):
@@ -68,15 +68,18 @@ def parse_gpu_csv(text):
     """One GPU row from `nvidia-smi --query-gpu=<_GPU_FIELDS> --format=csv,noheader,nounits`."""
     first = (text or "").strip().splitlines()[0] if (text or "").strip() else ""
     cells = [c.strip() for c in first.split(",")]
-    if len(cells) != len(_GPU_FIELDS):
+    # the trailing gpu_idle cell (issue 1575, 7.12.2026) is optional: a row without it is read as busy
+    if len(cells) not in (len(_GPU_FIELDS), len(_GPU_FIELDS) - 1):
         return {"ok": False, "error": f"unexpected nvidia-smi output: {first[:120]!r}"}
-    reasons = [r for r, c in zip(sov.GPU_THROTTLE_REASONS, cells[4:]) if c.lower() == "active"]
+    reasons = [r for r, c in zip(sov.GPU_THROTTLE_REASONS, cells[4:4 + len(sov.GPU_THROTTLE_REASONS)])
+               if c.lower() == "active"]
+    has_idle = len(cells) == len(_GPU_FIELDS)
     try:
         clock, clock_max, util = int(float(cells[1])), int(float(cells[2])), int(float(cells[3]))
     except ValueError:
         return {"ok": False, "error": f"unexpected nvidia-smi output: {first[:120]!r}"}
     return {"ok": True, "pstate": cells[0], "clock_mhz": clock, "clock_max_mhz": clock_max, "util_pct": util,
-            "reasons": reasons}
+            "reasons": reasons, **({"idle": cells[-1].lower() == "active"} if has_idle else {})}
 
 
 def has_nvidia_display(sysfs="/sys"):
