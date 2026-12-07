@@ -51,7 +51,7 @@ Rules live in `.claude/rules/` and auto-load on their `paths:`. One short line p
 - SRT A/V-sync tap safety → srt-tap-safety.md
 - Decode/recognition geometry or algorithm … → pattern-change-needs-decode-fixture.md
 - imag-nb swap → imag-nb-provisioning.md
-- The ONE shared OBS-box appliance baseline → obs-box-baseline.md
+- The ONE shared OBS-box appliance baseline → obs-box-baseline.md + obs-box-gpu-perf.md
 - The ONE Windows OBS-box baseline → obs-box-baseline-win.md
 - strih-snv Linux provisioning → strih-linux-provisioning.md
 - strih-snv session apps → strih-session-apps.md
