@@ -698,3 +698,36 @@ else:
     *) bad "(intercom-dante) the Dante channel grade printed nothing" ;;
   esac
 }
+
+# issue 1579 (intercom#69, 7.12.2026): hub >= v1.9.50 answers every PUT /api/config with 403 unless
+# /etc/intercom-hub/site.toml names the controllers allowed to write it = dcontroller's server, the venue
+# companion PC (the box fact STRIH_COMPANION_HOST). The file is kept out of the public intercom repo.
+# strih_intercom_hub_site_text CTRL -> the file; nothing + rc 1 unless CTRL is a dotted IPv4 address.
+strih_intercom_hub_site_text() {
+  local ctrl="${1-}" LC_ALL=C d='0123456789'
+  [[ $ctrl =~ ^[$d]{1,3}\.[$d]{1,3}\.[$d]{1,3}\.[$d]{1,3}$ ]] || { echo "hub site.toml: controller '${ctrl}' is not an IPv4 address" >&2; return 1; }
+  printf '[control]\ncontrollers = ["%s"]\n' "$ctrl"
+}
+
+# strih_intercom_hub_site_install CTRL [DST] [OWNER] -> setup-strih step 13: DST (default
+# /etc/intercom-hub/site.toml) 0644 through the compare-then-rewrite install. rc 1 on a bad CTRL or a failed write.
+strih_intercom_hub_site_install() {
+  local ctrl="${1-}" dst="${2:-/etc/intercom-hub/site.toml}" owner="${3:-root:root}"
+  obs_box_write_if_changed_rendered "$dst" 0644 "$owner" "hub site.toml" strih_intercom_hub_site_text "$ctrl"
+}
+
+# strih_intercom_hub_site_grade CTRL [DST] -> verify item 16's row through the caller's ok / bad: DST
+# byte-identical to the render for CTRL. Always rc 0.
+strih_intercom_hub_site_grade() {
+  local ctrl="${1-}" dst="${2:-/etc/intercom-hub/site.toml}" want have
+  if ! want="$(strih_intercom_hub_site_text "$ctrl" 2>/dev/null && printf x)"; then
+    bad "(hub-site) no controller to grade ${dst} against (STRIH_COMPANION_HOST '${ctrl}')"; return 0
+  fi
+  if [ ! -f "$dst" ]; then
+    bad "(hub-site) ${dst} missing -- every PUT /api/config from dcontroller gets 403 (issue 1579): setup-strih.sh step 13"; return 0
+  fi
+  have="$(cat -- "$dst" 2>/dev/null && printf x)" || have=""
+  if [ "$have" = "$want" ]; then ok "(hub-site) ${dst} names the controller ${ctrl}"
+  else bad "(hub-site) ${dst} does not name exactly the controller ${ctrl} (issue 1579): setup-strih.sh step 13"; fi
+  return 0
+}

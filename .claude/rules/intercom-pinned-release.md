@@ -46,6 +46,15 @@ the boxes and keeps the glue: `strih-intercom-hub-unit.sh`, `strih-interkom-publ
 - **`StateDirectory=intercom-hub`** in the released unit: `/var/lib/intercom-hub/dlink.toml` keeps what Dante
   Controller sets. The drop-in's `DynamicUser=no` + `User=` make it owned by the operator.
 
+## The hub's site.toml (issue 1579, intercom#69)
+
+Hub >= v1.9.50 answers every `PUT /api/config` with 403 unless `/etc/intercom-hub/site.toml` names the
+controllers allowed to write it: `[control] controllers = ["<dcontroller's server>"]` = the venue companion
+PC, the box fact `STRIH_COMPANION_HOST` (strih-snv 10.77.9.205, strih-pp 10.77.8.205). The file is kept out
+of the public intercom repo, so setup-strih step 13 writes it (`strih_intercom_hub_site_install`, 0644,
+compare-then-rewrite) and verify item 16's `(hub-site)` row FAILs a missing or different file. It is a
+`*.toml` beside the routing file, so the install fingerprint restarts a running hub when it changes.
+
 ## Bumping the pin
 
 1. `scripts/intercom-release.pin`: the tag and the new tarball's sha256, and `INTERCOM_RELEASE_DSTACK_VERSION`

@@ -704,6 +704,7 @@ if WHY="$(obs_box_step_applies 13)"; then   # issue 1439: the stream role runs n
   strih_intercom_audio_dropin "$DESKTOP_USER" "$DESKTOP_UID" "$(strih_pipewire_purge_dropin_mode)" > /etc/systemd/system/intercom-hub.service.d/10-local-audio.conf   # issue 1440: no pipewire group on a purged box
   [ -f "${IH_BUNDLE}/$(strih_lx_intercom_config)" ] || fail "no routing file $(strih_lx_intercom_config) (fact STRIH_INTERCOM_CONFIG) in the release ${IH_BUNDLE}"
   strih_intercom_hub_config_install "${IH_BUNDLE}/$(strih_lx_intercom_config)" /etc/intercom-hub/intercom.toml /usr/local/bin/intercom-hub || fail "intercom routing file install failed (above)"
+  strih_intercom_hub_site_install "$(strih_companion_satellite_host)" || fail "issue 1579: the hub site.toml (dcontroller may write the config) failed (above)"
   systemctl daemon-reload
   systemctl enable intercom-hub 2>/dev/null || warn "  could not enable intercom-hub.service"
   echo "  intercom-hub.service installed + enabled; /etc/intercom-hub/intercom.toml + its NDI_CONFIG_DIR and local-audio (User=${DESKTOP_USER}) drop-ins in place"
