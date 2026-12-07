@@ -1438,10 +1438,12 @@ The full-path E2E had never run on the JPEG XS rig: its burns, pins and checks n
     input (`obs_phase2.py program-rendered-input --scene`, which descends `Development` -> `PRO`);
     every scene is read before it fails;
   - the #856 A/V apply on JPEG XS is a RECOMMENDATION (`program_inputs_av_pin_hold`, right after the
-    issue-1482 feed hold in cleanup): `av_sync_calibrate.required_delay_ms(<the fact pin>, <offset>)`
-    printed as `STRIH_JXS_PROGRAM_PIN_MS=<new>` (stderr + `av-sync-jxs-pin-recommendation-<RUN>.txt`),
-    `AV_SYNC_APPLY_OFFSET_MS` cleared with a HOLD reason; never a runtime pin write. Applying it =
-    the fact change + setup-strih on the stream box + an OBS restart off air (runbook step 4 above);
+    issue-1482 feed hold in cleanup): the #1333 split of the FULL raw residual (gain 1.0) from the two
+    stream facts, printed as `STRIH_JXS_PROGRAM_PIN_MS=<whole frames>` + `STRIH_PROGRAM_AUDIO_SYNC_MS=<the
+    sub-frame rest>` (stderr + `av-sync-jxs-pin-recommendation-<RUN>.txt`), `AV_SYNC_APPLY_OFFSET_MS`
+    cleared with a HOLD reason; never a runtime pin OR mbc write (release E2E 47830510677, 7.12.2026,
+    wrote mbc 123 -> 94 through the old sub-frame branch). Applying it = the fact change + setup-strih
+    on the stream box + an OBS restart off air (runbook step 4 above);
   - the frozen-gate heredoc gets the measured CSV as a 5th argument; a JPEG XS input has no
     `ndi_source_name`, so the painter box is excluded by its CAMERA number (`CAM2 (usb)` -> cam2);
     `frozen-camera-gate.py` maps `JXS camN src` to `Cam N` for its warm-up.

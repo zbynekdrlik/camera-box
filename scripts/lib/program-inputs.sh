@@ -56,7 +56,8 @@ _program_inputs_box_of() {
 
 # _program_inputs_facts STRIH STREAM -> the two boxes' JPEG XS facts as KEY=VALUE lines on stdout:
 # path= (jxs|ndi), cams= (the strih's JPEG XS cameras as cam names), ndi= (its cameras on NDI on the JPEG XS
-# path, issue 1569), pin= (the stream program pin),
+# path, issue 1569), pin= (the stream program pin), audio= (the stream's STRIH_PROGRAM_AUDIO_SYNC_MS, empty
+# when the box declares none, issue 1482),
 # strih_box= / stream_box= (the fact-file boxes, empty for none). Runs in a SUBSHELL so the caller
 # never gets a loaded box. rc 2 = a mixed venue or a strih without cameras (the reason on stderr), rc 3 = a fact file that does
 # not load (the loader's own line says why).
@@ -69,7 +70,7 @@ _program_inputs_facts() {
     declare -F strih_box_load >/dev/null || . "${dir}/strih-box-facts.sh" || exit 3
     sbox="$(_program_inputs_box_of "$strih")"
     pbox="$(_program_inputs_box_of "$stream")"
-    jcams="" ndicams="" pport=none ppin=""
+    jcams="" ndicams="" pport=none ppin="" paudio=""
     if [ -n "$sbox" ]; then
       strih_box_load "$sbox" >/dev/null || exit 3
       jc="$(strih_box_fact STRIH_JXS_CAMERAS)" || exit 3
@@ -92,6 +93,7 @@ _program_inputs_facts() {
       strih_box_load "$pbox" >/dev/null || exit 3
       pport="$(strih_box_fact STRIH_JXS_PROGRAM_PORT)" || exit 3
       ppin="$(strih_box_fact STRIH_JXS_PROGRAM_PIN_MS)" || exit 3
+      paudio="$(strih_box_fact STRIH_PROGRAM_AUDIO_SYNC_MS 2>/dev/null)" || paudio=""
     fi
     path=""
     if [ -z "$jcams" ] && [ "$pport" = none ]; then
@@ -105,7 +107,7 @@ _program_inputs_facts() {
       echo "program-inputs: the stream '${pbox}' (${stream}) receives the program over JPEG XS (STRIH_JXS_PROGRAM_PORT ${pport}), but the strih '${sbox:-<no fact file>}' (${strih}) declares no JPEG XS camera -- a MIXED venue, the E2E measures one path (issue 1387)" >&2
       exit 2
     fi
-    printf 'path=%s\ncams=%s\nndi=%s\npin=%s\nstrih_box=%s\nstream_box=%s\n' "$path" "$jcams" "$ndicams" "$ppin" "$sbox" "$pbox"
+    printf 'path=%s\ncams=%s\nndi=%s\npin=%s\naudio=%s\nstrih_box=%s\nstream_box=%s\n' "$path" "$jcams" "$ndicams" "$ppin" "$paudio" "$sbox" "$pbox"
   )
 }
 
@@ -115,7 +117,7 @@ _program_inputs_facts() {
 # E2E_PROGRAM_PATH override the facts contradict; nothing is set then.
 program_inputs_resolve() {
   local strih="${1-}" stream="${2-}" src="${3-${CAMERA_NAME:-}}" out rc=0 line
-  local path="" cams="" ndi="" pin="" sbox="" pbox=""
+  local path="" cams="" ndi="" pin="" audio="" sbox="" pbox=""
   out="$(_program_inputs_facts "$strih" "$stream")" || rc=$?
   if [ "$rc" != 0 ]; then
     echo "program-inputs: REFUSED (rc ${rc}) -- cannot tell which inputs to measure on strih ${strih} / stream ${stream} (the line above says why) (issue 1387)" >&2
@@ -127,6 +129,7 @@ program_inputs_resolve() {
       cams=*) cams="${line#cams=}" ;;
       ndi=*) ndi="${line#ndi=}" ;;
       pin=*) pin="${line#pin=}" ;;
+      audio=*) audio="${line#audio=}" ;;
       strih_box=*) sbox="${line#strih_box=}" ;;
       stream_box=*) pbox="${line#stream_box=}" ;;
     esac
@@ -141,6 +144,7 @@ program_inputs_resolve() {
   PROGRAM_INPUTS_STRIH_BOX="$sbox"
   PROGRAM_INPUTS_STREAM_BOX="$pbox"
   PROGRAM_INPUTS_STREAM_PIN_MS="$pin"
+  PROGRAM_INPUTS_STREAM_AUDIO_SYNC_MS="$audio"
   if [ "$path" = jxs ]; then
     if [ -z "${STRIH_PROG_SOURCE:-}" ] && [ -n "$src" ]; then
       STRIH_PROG_SOURCE="$(camera_strih_input "$src")"
@@ -457,40 +461,45 @@ program_inputs_rendered_verify() {
 }
 
 # program_inputs_av_pin_hold -> the #856 A/V apply on the JPEG XS path: the stream program pin is the
-# box FACT STRIH_JXS_PROGRAM_PIN_MS (the launch seeder heals any WS write back, and a latency never
-# changes at run time), so the computed correction is a RECOMMENDATION: it prints
-# STRIH_JXS_PROGRAM_PIN_MS=<new> (av_sync_calibrate.required_delay_ms from the fact pin, the same rule
-# the NDI apply uses), saves it to $OUTDIR, and clears AV_SYNC_APPLY_OFFSET_MS with a HOLD reason (the
-# issue-1265 HOLD shape). Run in the caller's shell (it sets AV_SYNC_*). A no-op on NDI or with no
-# correction. Always rc 0.
+# box FACT STRIH_JXS_PROGRAM_PIN_MS and its mbc audio offset the fact STRIH_PROGRAM_AUDIO_SYNC_MS (the
+# launch seeder heals any WS write back, and nothing changes the A/V at run time), so the computed
+# correction is ALWAYS a RECOMMENDATION and the apply ALWAYS holds. With the raw residual (issue 1482) it
+# is the #1333 split of the FULL residual (gain 1.0: a fact change is applied once, never walked) from the
+# two facts: STRIH_JXS_PROGRAM_PIN_MS=<whole frames, phase-snapped> + STRIH_PROGRAM_AUDIO_SYNC_MS=<the
+# sub-frame remainder>; without it the pin from av_sync_calibrate.required_delay_ms. Printed on stderr,
+# saved to $OUTDIR, AV_SYNC_APPLY_OFFSET_MS cleared with a HOLD reason (the issue-1265 HOLD shape).
+# AV_SYNC_PIN_FACT_MS is never exported: release E2E 47830510677 (7.12.2026) wrote mbc 123 -> 94 through it.
+# Run in the caller's shell (it sets AV_SYNC_*). A no-op on NDI or with no correction. Always rc 0.
 program_inputs_av_pin_hold() {
-  local off="${AV_SYNC_APPLY_OFFSET_MS:-}" pin="${PROGRAM_INPUTS_STREAM_PIN_MS:-}" rec here
-  local raw="${AV_SYNC_COMBINED_OFFSET_MS_RAW:-}" gain="${AV_SYNC_LOOP_GAIN_VALUE:-}"
+  local off="${AV_SYNC_APPLY_OFFSET_MS:-}" pin="${PROGRAM_INPUTS_STREAM_PIN_MS:-}" rec="" here split
+  local raw="${AV_SYNC_COMBINED_OFFSET_MS_RAW:-}" audio="${PROGRAM_INPUTS_STREAM_AUDIO_SYNC_MS:-}" arec="" audio_line=""
   program_path_ndi && return 0
   [ -n "$off" ] || return 0
   here="$(_program_inputs_libdir)/.."
-  if [ -n "$raw" ] && [ -n "$gain" ]; then
-    # issue 1482: the pin holds whole frames, so the #1333 split decides. No whole-frame move = the
-    # sub-frame remainder goes to the mbc audio offset in the normal apply (the pin handed over as a
-    # fact, never written); a whole-frame move = the split's phase-snapped pin as the recommendation.
-    rec="$(python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import av_sync_calibrate as a; print(a.split_av_correction(float(sys.argv[3]), int(sys.argv[2]), 0.0, float(sys.argv[4]), audio_gain=a.AUDIO_TRIM_LOOP_GAIN)[0])' \
-      "$here" "$pin" "$raw" "$gain" 2>/dev/null || true)"
-    case "$rec" in '' | *[!0123456789]*) rec="" ;; esac
-    if [ -n "$rec" ] && [ "$rec" = "$pin" ]; then
-      export AV_SYNC_PIN_FACT_MS="$pin"
-      echo "[cleanup] the JPEG XS path: the residual ${raw} ms is under one frame of the pin fact STRIH_JXS_PROGRAM_PIN_MS=${pin} -- trimmed on the mbc audio offset by the #856 apply, the pin kept (issue 1482)" >&2
-      return 0
-    fi
+  case "$audio" in none) audio="" ;; esac
+  if [ -n "$raw" ]; then
+    split="$(python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import av_sync_calibrate as a
+audio = float(sys.argv[4]) if sys.argv[4] else 0.0
+p, au, _ = a.split_av_correction(float(sys.argv[3]), int(sys.argv[2]), audio, 1.0, audio_gain=1.0)
+print(p, int(round(au)) if sys.argv[4] else "")' "$here" "$pin" "$raw" "$audio" 2>/dev/null || true)"
+    rec="${split%% *}"
+    arec="${split#* }"
+    [ "$arec" != "$split" ] || arec=""
+    case "$arec" in '' | -) ;; *[!0123456789-]*) arec="" ;; esac
+    audio_line="STRIH_PROGRAM_AUDIO_SYNC_MS=${arec:-<not computable>}"
   else
     rec="$(python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import av_sync_calibrate as a; print(a.required_delay_ms(int(sys.argv[2]), float(sys.argv[3])))' \
       "$here" "$pin" "$off" 2>/dev/null || true)"
   fi
   case "$rec" in '' | *[!0123456789]*) rec="" ;; esac
-  AV_SYNC_HELD_REASON="the JPEG XS path: the stream pin is the box fact STRIH_JXS_PROGRAM_PIN_MS=${pin:-?} (never changed at run time); recommended STRIH_JXS_PROGRAM_PIN_MS=${rec:-<not computable>} for a measured offset ${off} ms"
-  echo "[cleanup] HOLD the A/V apply: ${AV_SYNC_HELD_REASON} -- RECOMMENDATION (a fact change, merged + set up on ${PROGRAM_INPUTS_STREAM_BOX:-the stream box} while it is off air): STRIH_JXS_PROGRAM_PIN_MS=${rec:-<not computable>} (issue 1387)" >&2
+  AV_SYNC_HELD_REASON="the JPEG XS path: the stream pin is the box fact STRIH_JXS_PROGRAM_PIN_MS=${pin:-?} and the mbc offset the fact STRIH_PROGRAM_AUDIO_SYNC_MS=${audio:-<none>} (never changed at run time); recommended STRIH_JXS_PROGRAM_PIN_MS=${rec:-<not computable>}${audio_line:+ ${audio_line}} for a measured offset ${off} ms${raw:+ (full residual ${raw} ms)}"
+  echo "[cleanup] HOLD the A/V apply: ${AV_SYNC_HELD_REASON} -- RECOMMENDATION (a fact change, merged + set up on ${PROGRAM_INPUTS_STREAM_BOX:-the stream box} while it is off air): STRIH_JXS_PROGRAM_PIN_MS=${rec:-<not computable>}${audio_line:+ ${audio_line}} (issue 1387, issue 1482)" >&2
   if [ -n "${OUTDIR:-}" ]; then
-    printf 'STRIH_JXS_PROGRAM_PIN_MS=%s\n# %s\n' "${rec:-}" "$AV_SYNC_HELD_REASON" \
-      >"${OUTDIR}/av-sync-jxs-pin-recommendation-${RUN_ID:-run}.txt" 2>/dev/null || true
+    {
+      printf 'STRIH_JXS_PROGRAM_PIN_MS=%s\n' "${rec:-}"
+      [ -z "$audio_line" ] || printf '%s\n' "$audio_line"
+      printf '# %s\n' "$AV_SYNC_HELD_REASON"
+    } >"${OUTDIR}/av-sync-jxs-pin-recommendation-${RUN_ID:-run}.txt" 2>/dev/null || true
   fi
   AV_SYNC_APPLY_OFFSET_MS=""
   return 0
