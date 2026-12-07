@@ -452,6 +452,22 @@ def test_what_the_router_changes_by_itself_is_no_drift_but_a_real_change_is():
     assert any(s == "DRIFT" and h for s, h, _ in _check(v, {"router_snv": renamed}, base)[0])
 
 
+def test_the_pp_dns_switch_disabling_an_absent_pp_device_is_no_drift_1554():
+    # mikrotik-nlm 7.12.2026: the pp-dns-switch-v4 scheduler flips the ADDRESS and the DISABLED flag of
+    # its entries with PP-device presence on the SNV LAN (disabled = NXDOMAIN when absent). Release E2E
+    # 47872638766 refused on exactly that flip (cam1/4/6/7, dsg, cg-pp, resolume-pp, songs-pp .lan).
+    v = _venue("snv", ("router_snv",))
+    dns = '/ip dns static add address=10.77.9.61 comment="pp-dns-switch 61" name=cam1.lan ttl=30s type=A'
+    present = _with_export_lines(_raw("snv", "router_snv"), [dns])
+    base = {"router_snv": nr.export_hash(nr.parse_device(present, "full")["export"],
+                                         v["devices"][0]["drift_ignore"])}
+    absent = _with_export_lines(_raw("snv", "router_snv"),
+                                [dns.replace("address=10.77.9.61 ", "address=10.76.9.61 disabled=yes ")])
+    assert not any(s == "DRIFT" for s, _, _ in _check(v, {"router_snv": absent}, base)[0])
+    renamed = _with_export_lines(_raw("snv", "router_snv"), [dns.replace("name=cam1.lan", "name=cam9.lan")])
+    assert any(s == "DRIFT" and h for s, h, _ in _check(v, {"router_snv": renamed}, base)[0])
+
+
 def test_an_export_that_no_longer_parses_is_drift_when_a_baseline_exists():
     v = _venue("pp", ("pp_foh_a",))
     good = _raw("pp", "pp_foh_a")
