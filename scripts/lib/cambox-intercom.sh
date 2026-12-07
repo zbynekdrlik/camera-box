@@ -55,6 +55,14 @@ CAMBOX_INTERCOM_HUB="strih.lan"
 CAMBOX_INTERCOM_STATUS_PORT="8793"
 # What the released unit must say about priority (graded on the LOADED unit, drop-ins included).
 CAMBOX_INTERCOM_NICE="10"
+# The ONE real-time allowance (7.12.2026, intercom v1.9.46, intercom#55): the service's `audio` thread
+# may ask SCHED_FIFO 1..CAMBOX_INTERCOM_RTPRIO_MAX for itself (at nice 10 under SCHED_OTHER the held
+# sidetone lead underran the headset). Below every camera-box real-time thread (capture/emit 90, the
+# painter 40) and on the housekeeping cpus, never the isolated capture core. The switch accepts only
+# `LimitRTPRIO=` 0..MAX in the staged unit; verify (bc) grades the loaded LimitRTPRIO <= MAX and every
+# thread of the running service. Cited by .claude/rules/cambox-intercom-service.md.
+CAMBOX_INTERCOM_RTPRIO_MAX="10"
+CAMBOX_INTERCOM_RT_THREAD="audio"
 # The one test seam: a directory every on-box path (/etc, /run, /usr, /proc) is read under.
 CAMBOX_INTERCOM_FS="${CAMBOX_INTERCOM_FS:-}"
 }
@@ -370,7 +378,7 @@ _CAMBOX_INTERCOM_READERS="_cic_num _cic_unit_read _cic_is_down _cic_start _cic_g
 _cambox_intercom_emit() {
   local v
   for v in FS UNIT BIN CONFIG CHECK_FLAG CAMERA_UNIT CARD PORT VAR DROPIN UNIT_FILE CONDITION RIG_NAME SAVED \
-    STATUS_PORT; do
+    STATUS_PORT RTPRIO_MAX RT_THREAD; do
     v="CAMBOX_INTERCOM_$v"
     printf '%s=%q\n' "$v" "${!v}"
   done
@@ -436,6 +444,26 @@ echo "IC_PID1_CPUS=$(awk '$1 == "Cpus_allowed_list:" { print $2 }' "$CAMBOX_INTE
 # the live process's scheduling (proc(5) stat: field 40 rt_priority, 41 policy; counted after the
 # `) ` that ends comm, so a comm with spaces cannot shift them)
 echo "IC_SVC_SCHED=$(sed 's/.*) //' "$CAMBOX_INTERCOM_FS/proc/$_ic_svc_pid/stat" 2>/dev/null | awk 'NF >= 39 { print "policy=" $39 " rtprio=" $38 }' || true)"
+# EVERY thread of the service (the v1.9.46 audio thread): `tid|comm|policy|rtprio|cpus`, the comm cut to
+# [A-Za-z0-9_.-]. A thread that exits between the listing and its read is skipped; any other unreadable
+# thread makes the whole list __UNREAD__. Empty when the service has no process.
+_ic_tasks=""
+if [ "$_ic_svc_pid" != 0 ]; then
+  for _ic_t in "$CAMBOX_INTERCOM_FS/proc/$_ic_svc_pid/task/"*; do
+    _ic_tid="${_ic_t##*/}"
+    _cic_num "$_ic_tid" || continue
+    _ic_ts="$(sed 's/.*) //' "$_ic_t/stat" 2>/dev/null | awk 'NF >= 39 { print $39 "|" $38 }' || true)"
+    _ic_tc="$(head -n 1 "$_ic_t/comm" 2>/dev/null | LC_ALL=C tr -c '[:alnum:]_.\n-' '_' || true)"
+    _ic_tu="$(awk '$1 == "Cpus_allowed_list:" { print $2 }' "$_ic_t/status" 2>/dev/null || true)"
+    if [ -z "$_ic_ts" ] || [ -z "$_ic_tc" ] || [ -z "$_ic_tu" ]; then
+      [ -d "$_ic_t" ] || continue
+      _ic_tasks=__UNREAD__
+      break
+    fi
+    _ic_tasks="$_ic_tasks $_ic_tid|$_ic_tc|$_ic_ts|$_ic_tu"
+  done
+fi
+echo "IC_SVC_TASKS=${_ic_tasks# }"
 _ic_st="$(timeout 10 python3 - "$CAMBOX_INTERCOM_STATUS_PORT" <<'PYST' 2>/dev/null
 import json, sys, urllib.request
 try:
@@ -470,7 +498,7 @@ cambox_intercom_verdict() {
   # facts must also be READ (not __UNREAD__) for `service`, where they are graded
   local need="IC_DROPIN IC_SETTERS IC_LOADED IC_SVC IC_CAM IC_RUNNING IC_CARD IC_CARD_PIDS IC_CARD_OPEN IC_PORT IC_PORT_PIDS IC_END"
   local svc_keys="IC_BIN IC_UNITF IC_CONF IC_COND IC_VERSION IC_CHECK IC_PROPS IC_STATUS"
-  local present="$svc_keys IC_SVC_CPUS IC_PID1_CPUS IC_SVC_SCHED"
+  local present="$svc_keys IC_SVC_CPUS IC_PID1_CPUS IC_SVC_SCHED IC_SVC_TASKS"
   if [ "$mode" = service ]; then
     key="$(_cambox_intercom_expect_missing "${4-}")"
     if [ -n "$key" ]; then
@@ -565,9 +593,10 @@ cambox_intercom_verdict() {
 
 # _cambox_intercom_service_facts CAMERA RIG VARR EARR -> the FAIL lines (each with its newline) of the
 # service's own facts: the installed files are the pinned ones, the program is the pinned version and
-# accepts its config, the LOADED unit has no real-time priority and runs on the housekeeping cpus
-# (PID 1's set, issue 1367: never the capture core), the RUNNING process is SCHED_OTHER with no
-# real-time priority, and its status page reads healthy for this camera. The process facts and the
+# accepts its config, the LOADED unit grants at most LimitRTPRIO=CAMBOX_INTERCOM_RTPRIO_MAX and no
+# real-time policy, the service runs on the housekeeping cpus (PID 1's set, issue 1367: never the capture
+# core), its main thread is SCHED_OTHER, every thread is SCHED_OTHER or the one `audio` thread at
+# SCHED_FIFO 1..MAX on those cpus (_cambox_intercom_thread_facts), and its status page reads healthy. The process facts and the
 # status page are not read while the rig's direct feed has the service stopped.
 _cambox_intercom_service_facts() {
   local camera="$1" rig="$2" p k want got
@@ -590,11 +619,15 @@ _cambox_intercom_service_facts() {
     printf 'FAIL: %s %s --config %s refuses the config (rc %s)\n' "$CAMBOX_INTERCOM_BIN" "$CAMBOX_INTERCOM_CHECK_FLAG" "$CAMBOX_INTERCOM_CONFIG" "${_v[IC_CHECK]}"
   fi
   for k in ${_v[IC_PROPS]}; do pr["${k%%=*}"]="${k#*=}"; done
-  for k in Nice="$CAMBOX_INTERCOM_NICE" CPUSchedulingPolicy=0 LimitRTPRIO=0 DynamicUser=yes; do
+  for k in Nice="$CAMBOX_INTERCOM_NICE" CPUSchedulingPolicy=0 DynamicUser=yes; do
     if [ "${pr[${k%%=*}]-<none>}" != "${k#*=}" ]; then
-      printf "FAIL: the loaded %s has %s=%s, it must be %s (no real-time priority, no root)\n" "$CAMBOX_INTERCOM_UNIT" "${k%%=*}" "${pr[${k%%=*}]-<none>}" "${k#*=}"
+      printf "FAIL: the loaded %s has %s=%s, it must be %s (no real-time policy, no root)\n" "$CAMBOX_INTERCOM_UNIT" "${k%%=*}" "${pr[${k%%=*}]-<none>}" "${k#*=}"
     fi
   done
+  if ! _cambox_intercom_rtprio_ok "${pr[LimitRTPRIO]-}"; then
+    printf "FAIL: the loaded %s has LimitRTPRIO=%s, it must be 0..%s (only its %s thread may run SCHED_FIFO, at most %s)\n" \
+      "$CAMBOX_INTERCOM_UNIT" "${pr[LimitRTPRIO]-<none>}" "$CAMBOX_INTERCOM_RTPRIO_MAX" "$CAMBOX_INTERCOM_RT_THREAD" "$CAMBOX_INTERCOM_RTPRIO_MAX"
+  fi
   [ -z "$rig" ] || return 0
   if [ -z "${_v[IC_SVC_CPUS]-}" ] || [ "${_v[IC_SVC_CPUS]}" != "${_v[IC_PID1_CPUS]-}" ]; then
     printf "FAIL: %s runs on cpus '%s', the housekeeping cpus (PID 1) are '%s'\n" "$CAMBOX_INTERCOM_UNIT" "${_v[IC_SVC_CPUS]-}" "${_v[IC_PID1_CPUS]-}"
@@ -602,6 +635,7 @@ _cambox_intercom_service_facts() {
   if [ "${_v[IC_SVC_SCHED]-}" != "policy=0 rtprio=0" ]; then
     printf "FAIL: the running %s reads '%s', it must be policy=0 rtprio=0 (SCHED_OTHER, no real-time priority)\n" "$CAMBOX_INTERCOM_UNIT" "${_v[IC_SVC_SCHED]-}"
   fi
+  _cambox_intercom_thread_facts "${_v[IC_SVC_TASKS]-}" "${_v[IC_PID1_CPUS]-}"
   want="${_e[version]#* }"
   want="${want%% *}"
   case "${_v[IC_STATUS]}" in
@@ -609,6 +643,50 @@ _cambox_intercom_service_facts() {
     *) printf 'FAIL: the status page (127.0.0.1:%s/api/status) reads %s; it must be schema 1, healthy, stream %s, version %s\n' \
       "$CAMBOX_INTERCOM_STATUS_PORT" "${_v[IC_STATUS]}" "$camera" "$want" ;;
   esac
+}
+
+# _cambox_intercom_rtprio_ok VALUE -> 0 iff VALUE is a whole number 0..CAMBOX_INTERCOM_RTPRIO_MAX written
+# plainly (no sign, no leading zero, no `soft:hard`, no `infinity`): the one real-time grant the service's
+# unit may carry. Shared by the switch program (the staged unit, on the camera) and verify (bc) (the
+# loaded unit).
+_cambox_intercom_rtprio_ok() {
+  local v="${1-}"
+  [[ "$v" =~ ^(0|[123456789][0123456789]{0,2})$ ]] && [ "$v" -le "$CAMBOX_INTERCOM_RTPRIO_MAX" ]
+}
+
+# _cambox_intercom_thread_facts TASKS PID1_CPUS -> the FAIL lines (each with its newline) of the running
+# service's threads (TASKS = the gather's IC_SVC_TASKS, `tid|comm|policy|rtprio|cpus` words): every thread
+# runs on PID 1's housekeeping cpus, and is SCHED_OTHER (policy 0, rtprio 0) or the ONE
+# CAMBOX_INTERCOM_RT_THREAD thread at SCHED_FIFO (policy 1) 1..CAMBOX_INTERCOM_RTPRIO_MAX. Nothing read is
+# a failure, never a pass.
+_cambox_intercom_thread_facts() {
+  local tasks="${1-}" pid1="${2-}" t tid comm pol prio cpus extra rt=0 rtnames=""
+  case "$tasks" in
+    __UNREAD__) printf 'FAIL: IC_SVC_TASKS could not be read (a thread of %s is unreadable)\n' "$CAMBOX_INTERCOM_UNIT"; return 0 ;;
+    "") printf 'FAIL: no thread of the running %s could be read\n' "$CAMBOX_INTERCOM_UNIT"; return 0 ;;
+  esac
+  for t in $tasks; do
+    tid="" comm="" pol="" prio="" cpus="" extra=""
+    IFS='|' read -r tid comm pol prio cpus extra <<<"$t"
+    if [ -n "$extra" ] || [[ ! "$tid" =~ ^[0123456789]+$ ]] || [[ ! "$pol" =~ ^[0123456789]+$ ]] \
+      || [[ ! "$prio" =~ ^[0123456789]+$ ]] || [ -z "$comm" ] || [ -z "$cpus" ]; then
+      printf "FAIL: an unreadable thread line of %s: '%s'\n" "$CAMBOX_INTERCOM_UNIT" "$t"
+      continue
+    fi
+    if [ "$cpus" != "$pid1" ]; then
+      printf "FAIL: %s thread %s[%s] runs on cpus '%s', the housekeeping cpus (PID 1) are '%s'\n" "$CAMBOX_INTERCOM_UNIT" "$comm" "$tid" "$cpus" "$pid1"
+    fi
+    if [ "$pol" = 0 ] && [ "$prio" = 0 ]; then continue; fi
+    if [ "$pol" = 1 ] && [ "$comm" = "$CAMBOX_INTERCOM_RT_THREAD" ] && [ "$prio" -ge 1 ] && [ "$prio" -le "$CAMBOX_INTERCOM_RTPRIO_MAX" ]; then
+      rt=$((rt + 1)) rtnames="${rtnames:+$rtnames }${comm}[${tid}]"
+      continue
+    fi
+    printf "FAIL: %s thread %s[%s] reads policy %s rtprio %s; it must be SCHED_OTHER (policy 0 rtprio 0), or the one %s thread at SCHED_FIFO 1..%s\n" \
+      "$CAMBOX_INTERCOM_UNIT" "$comm" "$tid" "$pol" "$prio" "$CAMBOX_INTERCOM_RT_THREAD" "$CAMBOX_INTERCOM_RTPRIO_MAX"
+  done
+  if [ "$rt" -gt 1 ]; then
+    printf 'FAIL: %s threads run real-time, at most 1 may (its %s thread): %s\n' "$rt" "$CAMBOX_INTERCOM_RT_THREAD" "$rtnames"
+  fi
 }
 
 # _cambox_intercom_oneline TEXT -> the FAIL lines of a verdict joined by `; `, the prefixes cut.
