@@ -220,7 +220,9 @@ obs_box_cpu_isolation_plan() {
 # replacement notebook is Intel-UHD-only). Match only real display-class devices so an NVIDIA
 # audio/USB function on the same card can never masquerade as a GPU.
 obs_box_has_discrete_nvidia() {
-    grep -Eiq '(vga compatible controller|3d controller|display controller).*nvidia'
+    # No `-q`: grep must read the WHOLE listing. `lspci | grep -q` under pipefail reads false when grep
+    # exits at an early match and lspci dies on SIGPIPE (strih-snv's NVIDIA GPU is its first line, 7.12.2026).
+    grep -Ei '(vga compatible controller|3d controller|display controller).*nvidia' >/dev/null
 }
 
 # obs_box_same_unit LINK UNIT -> exit 0 when LINK resolves to the SAME systemd unit file as UNIT.
