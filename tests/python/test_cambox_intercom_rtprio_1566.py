@@ -60,8 +60,15 @@ def test_the_switch_accepts_a_staged_unit_whose_only_grant_is_limitrtprio_up_to_
     UNIT_146 + "CPUSchedulingPriority=10\n",
     UNIT_146 + "AmbientCapabilities=CAP_SYS_NICE\n",
     UNIT_146 + "AmbientCapabilities=~\n",
+    # systemd strips the blanks around `=` and joins a line ending in a backslash with the next one
+    UNIT_146 + "CPUSchedulingPolicy = fifo\n",
+    UNIT_146 + "CPUSchedulingPriority =5\n",
+    UNIT_146 + "AmbientCapabilities = CAP_SYS_NICE\n",
+    UNIT_146 + "CPUSchedulingPolicy=\\\nfifo\n",
+    UNIT_146 + "LimitRTPRIO=1\\\n1\n",
 ], ids=["11", "99", "infinity", "soft-hard", "leading-zero", "negative", "empty", "a-second-line-50",
-        "fifo-policy", "rr-policy", "priority", "cap-sys-nice", "every-cap"])
+        "fifo-policy", "rr-policy", "priority", "cap-sys-nice", "every-cap", "spaced-policy",
+        "spaced-priority", "spaced-cap", "continued-policy", "continued-limit"])
 def test_the_switch_still_refuses_every_other_real_time_grant(tmp_path, unit):
     box = Box(tmp_path)
     before = box.files()
@@ -136,6 +143,28 @@ def test_anything_beyond_the_one_audio_thread_at_fifo_10_fails(tmp_path, knobs, 
     assert all(ln.startswith("FAIL: ") for ln in out.splitlines()), out
 
 
+@pytest.mark.parametrize("ambient", ["cap_sys_nice", "cap_net_raw cap_sys_nice", "CAP_SYS_NICE"])
+def test_a_loaded_unit_that_grants_cap_sys_nice_fails(tmp_path, ambient):
+    """The loaded unit is graded like the staged one: no cap_sys_nice ambient capability, even when no
+    thread uses it yet."""
+    block = _set(_gather(tmp_path, ("svc-audio-fifo10",)),
+                 PROPS=f"AmbientCapabilities={ambient} CPUSchedulingPolicy=0 DynamicUser=yes LimitRTPRIO=10 Nice=10 ")
+    out = _verdict(block)
+    assert out.startswith("FAIL") and "AmbientCapabilities" in out and "cap_sys_nice" in out.lower(), out
+
+
+def test_an_empty_ambient_set_passes(tmp_path):
+    block = _set(_gather(tmp_path, ("svc-audio-fifo10",)),
+                 PROPS="AmbientCapabilities= CPUSchedulingPolicy=0 DynamicUser=yes LimitRTPRIO=10 Nice=10 ")
+    assert _verdict(block) == "ok"
+
+
+def test_the_gather_reads_the_loaded_ambient_capabilities():
+    text = (REPO / "scripts" / "lib" / "cambox-intercom.sh").read_text()
+    line = next(ln for ln in text.splitlines() if ln.startswith("_ic_p=") and "systemctl show" in ln)
+    assert "-p AmbientCapabilities" in line, line
+
+
 def test_the_audio_threads_failure_names_the_ceiling(tmp_path):
     out = _verdict(_gather(tmp_path, ("svc-audio-fifo11",)))
     assert "SCHED_FIFO 1..10" in out, out
@@ -190,9 +219,9 @@ def _ah_remote():
 
 
 def test_ah_counts_the_fifo_threads_of_camera_box_alone(tmp_path):
-    """The box runs camera-box (2 FIFO threads) and intercom-cambox (its audio thread FIFO 10): (ah) reads 2,
-    so the intercom thread neither pushes it over the ceiling nor fills in for a camera-box thread that lost
-    its FIFO."""
+    """The box runs camera-box (2 FIFO threads) and another process with 3 FIFO threads: (ah) reads 2, so a
+    foreign FIFO thread (the intercom's audio thread) neither pushes it over the ceiling of 4 nor fills in for
+    a camera-box thread that lost its FIFO. A whole-box read would count 5 and fail this."""
     stub = tmp_path / "bin"
     stub.mkdir()
     (stub / "pgrep").write_text(f"#!{sys.executable}\nimport sys\n"
@@ -203,7 +232,7 @@ def test_ah_counts_the_fifo_threads_of_camera_box_alone(tmp_path):
                                 "sys.exit(1)\n")
     (stub / "ps").write_text(f"#!{sys.executable}\nimport sys\n"
                              "a = sys.argv[1:]\n"
-                             "threads = {'100': ['FF', 'FF', 'TS', 'TS'], '200': ['TS', 'FF']}\n"
+                             "threads = {'100': ['FF', 'FF', 'TS', 'TS'], '200': ['TS', 'FF', 'FF', 'FF']}\n"
                              "pids = a[a.index('-p') + 1].split(',') if '-p' in a else list(threads)\n"
                              "for p in pids: print('\\n'.join(threads.get(p, [])))\n")
     for name in ("pgrep", "ps"):
