@@ -1651,6 +1651,11 @@ if ! declare -F strih_egress_pacing_install >/dev/null; then
   # shellcheck source=scripts/lib/strih-egress-pacing.sh
   . "$(dirname "${BASH_SOURCE[0]}")/strih-egress-pacing.sh"
 fi
+# --- issue 1569: the NVIDIA GPU at P0 under OBS load (setup step 11d + verify item 32's line) ---------------
+if ! declare -F obs_box_gpu_perf_install >/dev/null; then
+  # shellcheck source=scripts/lib/obs-box-gpu-perf.sh
+  . "$(dirname "${BASH_SOURCE[0]}")/obs-box-gpu-perf.sh"
+fi
 # --- issue 1565: keep the newest operator recordings on a strih box (setup step 16m + verify item 50) ----
 if ! declare -F strih_recordings_keep_install >/dev/null; then
   # shellcheck source=scripts/lib/strih-recordings-keep.sh
