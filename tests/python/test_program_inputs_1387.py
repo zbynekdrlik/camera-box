@@ -39,7 +39,7 @@ _SCRUB = ("E2E_PROGRAM_PATH", "CAMERA_STRIH_JXS_SET", "STRIH_PROG_SOURCE", "STRE
           "STRIH_PROG_SCENE", "STREAM_PROG_SCENE", "CAMERA_ACTIVE_SET", "CAMERA_SOURCE_BOX",
           "CAMERA_ALIGN_SET", "STRIH_BOXES_DIR", "OBS_FLEET", "STRIH_LX_IP", "MEASUREMENT_EQ",
           "COLD_CUT_BYPASS_CAM", "PRERECORD_PHASE_CALIBRATE", "ALL_CAMBOX", "PREFLIGHT_EXCLUDED_CAMS",
-          "PROGRAM_INPUTS_STREAM_PIN_MS", "PROGRAM_INPUTS_STRIH_BOX", "PROGRAM_INPUTS_STREAM_BOX",
+          "PROGRAM_INPUTS_STREAM_PIN_MS", "PROGRAM_INPUTS_STREAM_AUDIO_SYNC_MS", "PROGRAM_INPUTS_STRIH_BOX", "PROGRAM_INPUTS_STREAM_BOX",
           "AV_SYNC_APPLY_OFFSET_MS", "AV_SYNC_HELD_REASON", "OUTDIR", "RUN_ID", "STRIH_IP", "STREAM_IP",
           "OBS_PASSWORD", "AV_SOAK_STRIH_INPUT_FMT")
 
@@ -536,45 +536,64 @@ def test_the_av_apply_on_jpeg_xs_prints_the_recommended_fact_and_holds(tmp_path)
             f"STRIH_JXS_PROGRAM_PIN_MS={want}"
 
 
-def _split(raw, pin, gain):
+def _split_full(raw, pin, audio):
     sys.path.insert(0, str(SCRIPTS))
     import av_sync_calibrate
-    return av_sync_calibrate.split_av_correction(raw, pin, 0.0, gain,
-                                                 audio_gain=av_sync_calibrate.AUDIO_TRIM_LOOP_GAIN)
+    p, a, _ = av_sync_calibrate.split_av_correction(raw, pin, audio, 1.0, audio_gain=1.0)
+    return p, int(round(a))
 
 
-def test_a_sub_frame_residual_on_jpeg_xs_goes_to_the_audio_trim_and_keeps_the_pin_fact_1482(tmp_path):
-    # issue 1482: the JPEG XS pin is frame-quantized (1054, 1060 and 1064 ms all hold 32 frames), so
-    # a residual under one frame can only be corrected on the mbc audio offset: the apply runs, with
-    # the fact pin exported so av_sync_calibrate.py never writes the pin.
-    r = _bash('program_inputs_av_pin_hold; printf "OFF=[%s]\\nFACT=[%s]\\nWHY=[%s]\\n" '
-              '"$AV_SYNC_APPLY_OFFSET_MS" "${AV_SYNC_PIN_FACT_MS:-}" "${AV_SYNC_HELD_REASON:-}"; '
-              'env | grep "^AV_SYNC_PIN_FACT_MS=" || true',
+_JXS_HOLD = ('program_inputs_av_pin_hold; printf "OFF=[%s]\\nFACT=[%s]\\nWHY=[%s]\\n" '
+             '"$AV_SYNC_APPLY_OFFSET_MS" "${AV_SYNC_PIN_FACT_MS:-}" "${AV_SYNC_HELD_REASON:-}"; '
+             'env | grep "^AV_SYNC_PIN_FACT_MS=" || true')
+
+
+def test_a_jxs_residual_never_writes_the_mbc_offset_at_run_time_it_recommends_both_facts_1482(tmp_path):
+    """Release E2E 47830510677 (7.12.2026): the gain-reduced split kept the pin, the apply then wrote
+    mbc 123 -> 94 against the box fact STRIH_PROGRAM_AUDIO_SYNC_MS=123. Owner rule: nothing changes the
+    A/V at run time. The JPEG XS path HOLDS and recommends the FULL-residual split as two facts."""
+    r = _bash(_JXS_HOLD,
+              env={"E2E_PROGRAM_PATH": "jxs", "PROGRAM_INPUTS_STREAM_PIN_MS": "860",
+                   "PROGRAM_INPUTS_STREAM_AUDIO_SYNC_MS": "123",
+                   "AV_SYNC_APPLY_OFFSET_MS": "-14.6", "AV_SYNC_COMBINED_OFFSET_MS_RAW": "-36.56",
+                   "AV_SYNC_LOOP_GAIN_VALUE": "0.4", "OUTDIR": str(tmp_path), "RUN_ID": "9",
+                   "PROGRAM_INPUTS_STREAM_BOX": "stream-snv"})
+    assert _split_full(-36.56, 860, 123.0) == (893, 120)
+    assert r.returncode == 0, r.stderr
+    assert "OFF=[]" in r.stdout and "FACT=[]" in r.stdout, r.stdout
+    assert "AV_SYNC_PIN_FACT_MS=" not in r.stdout.replace("FACT=[]", "")
+    assert "STRIH_JXS_PROGRAM_PIN_MS=893" in r.stdout and "STRIH_PROGRAM_AUDIO_SYNC_MS=120" in r.stdout
+    assert "STRIH_JXS_PROGRAM_PIN_MS=893" in r.stderr and "STRIH_PROGRAM_AUDIO_SYNC_MS=120" in r.stderr
+    lines = (tmp_path / "av-sync-jxs-pin-recommendation-9.txt").read_text().splitlines()
+    assert lines[:2] == ["STRIH_JXS_PROGRAM_PIN_MS=893", "STRIH_PROGRAM_AUDIO_SYNC_MS=120"]
+
+
+def test_a_sub_frame_jxs_residual_keeps_the_pin_and_recommends_only_an_audio_fact_change_1482(tmp_path):
+    r = _bash(_JXS_HOLD,
               env={"E2E_PROGRAM_PATH": "jxs", "PROGRAM_INPUTS_STREAM_PIN_MS": "1064",
+                   "PROGRAM_INPUTS_STREAM_AUDIO_SYNC_MS": "123",
                    "AV_SYNC_APPLY_OFFSET_MS": "-5.664", "AV_SYNC_COMBINED_OFFSET_MS_RAW": "-14.16",
                    "AV_SYNC_LOOP_GAIN_VALUE": "0.4", "OUTDIR": str(tmp_path), "RUN_ID": "9",
                    "PROGRAM_INPUTS_STREAM_BOX": "stream-snv"})
-    assert _split(-14.16, 1064, 0.4)[0] == 1064
-    assert r.returncode == 0, r.stderr
-    assert "OFF=[-5.664]" in r.stdout and "FACT=[1064]" in r.stdout and "WHY=[]" in r.stdout
-    assert "AV_SYNC_PIN_FACT_MS=1064" in r.stdout  # exported to the apply's child process
-    assert "mbc audio offset" in r.stderr
-    assert not list(tmp_path.iterdir())
-
-
-def test_a_whole_frame_residual_on_jpeg_xs_recommends_the_split_pin_fact_and_holds_1482(tmp_path):
-    r = _bash('program_inputs_av_pin_hold; printf "OFF=[%s]\\nFACT=[%s]\\n" '
-              '"$AV_SYNC_APPLY_OFFSET_MS" "${AV_SYNC_PIN_FACT_MS:-}"',
-              env={"E2E_PROGRAM_PATH": "jxs", "PROGRAM_INPUTS_STREAM_PIN_MS": "1064",
-                   "AV_SYNC_APPLY_OFFSET_MS": "-40", "AV_SYNC_COMBINED_OFFSET_MS_RAW": "-100",
-                   "AV_SYNC_LOOP_GAIN_VALUE": "0.4", "OUTDIR": str(tmp_path), "RUN_ID": "9",
-                   "PROGRAM_INPUTS_STREAM_BOX": "stream-snv"})
-    want = _split(-100.0, 1064, 0.4)[0]
-    assert want != 1064
+    assert _split_full(-14.16, 1064, 123.0) == (1064, 109)
     assert r.returncode == 0 and "OFF=[]" in r.stdout and "FACT=[]" in r.stdout, r.stderr
-    assert f"STRIH_JXS_PROGRAM_PIN_MS={want}" in r.stderr
-    assert (tmp_path / "av-sync-jxs-pin-recommendation-9.txt").read_text().splitlines()[0] == \
-        f"STRIH_JXS_PROGRAM_PIN_MS={want}"
+    assert "STRIH_JXS_PROGRAM_PIN_MS=1064" in r.stderr and "STRIH_PROGRAM_AUDIO_SYNC_MS=109" in r.stderr
+
+
+def test_a_jxs_box_without_an_audio_fact_names_the_audio_recommendation_not_computable_1482(tmp_path):
+    r = _bash(_JXS_HOLD,
+              env={"E2E_PROGRAM_PATH": "jxs", "PROGRAM_INPUTS_STREAM_PIN_MS": "860",
+                   "AV_SYNC_APPLY_OFFSET_MS": "-14.6", "AV_SYNC_COMBINED_OFFSET_MS_RAW": "-36.56",
+                   "AV_SYNC_LOOP_GAIN_VALUE": "0.4", "OUTDIR": str(tmp_path), "RUN_ID": "9"})
+    assert r.returncode == 0 and "OFF=[]" in r.stdout and "FACT=[]" in r.stdout, r.stderr
+    assert "STRIH_PROGRAM_AUDIO_SYNC_MS=<not computable>" in r.stderr
+
+
+def test_the_resolver_carries_the_stream_audio_fact_1482():
+    r = _bash('program_inputs_resolve "$1" "$2" cam5 >/dev/null; '
+              'printf "AUDIO=[%s]" "${PROGRAM_INPUTS_STREAM_AUDIO_SYNC_MS-unset}"', SNV_STRIH, SNV_STREAM)
+    want = _fact("stream-snv", "STRIH_PROGRAM_AUDIO_SYNC_MS").strip()
+    assert r.returncode == 0 and f"AUDIO=[{want}]" in r.stdout, (r.stdout, r.stderr)
 
 
 def test_the_av_apply_on_ndi_or_with_no_correction_is_untouched(tmp_path):
