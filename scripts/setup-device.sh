@@ -108,6 +108,8 @@ fail() {
                            # create-usb-linux.sh, single source of truth for the NTP-client DSCP
                            # nftables OUTPUT-mangle rule (udp dport 123 -> dscp ef) + its boot oneshot
 
+# shellcheck source=scripts/lib/nic-standard.sh
+. "$HERE/lib/nic-standard.sh"  # issue 1577: dstack's ONE NIC standard -- STEP 14 installs + applies it
 # shellcheck source=scripts/lib/cambox-egress-pacing.sh
 . "$HERE/lib/cambox-egress-pacing.sh"  # issue 1242: the ONE declaration of the NDI egress pacing
                                        # (fq maxrate) + the generated boot script the
@@ -1323,35 +1325,31 @@ net.ipv6.conf.default.disable_ipv6 = 1
 EOF
 sysctl -p /etc/sysctl.d/99-network-performance.conf 2>/dev/null || true
 
-# Disable EEE (Energy Efficient Ethernet / Green Ethernet); ADVERTISE flow control
-# (issue 1234: cam5/6/7 sit behind an unmanaged QNAP switch aggregator that needs to be
-# able to backpressure line-rate NDI bursts -- advertising pause is negotiated per-link, so
-# a direct CRS310 port still negotiates it off; only the aggregator link actually changes).
-cat > /etc/networkd-dispatcher/routable.d/optimize-nic << 'NICEOF'
+# dstack's NIC standard on EVERY wired NIC (issue 1577, dstack#465): camera-box holds no NIC value and no
+# setter. dstack's pinned standard, checker and setter, the cambox launcher (every onboard port passed as
+# --no-dante: a cambox carries no Dante leg, so an autonegotiated pause is kept there, dstack 7.12.2026 --
+# the issue-1234 QNAP aggregator behind cam5/6/7 keeps its backpressure; a FORCED pause is still turned
+# off), the udev add rule (every boot's coldplug and every USB re-attach, before the link is up), the
+# networkd-dispatcher hook for routable events, and an immediate apply. verify-device (bd) grades it with
+# dstack's own checker, the same --no-dante list.
+mkdir -p /etc/networkd-dispatcher/routable.d
+cat > /etc/networkd-dispatcher/routable.d/optimize-nic << NICEOF
 #!/bin/bash
-# Disable EEE (Green Ethernet); advertise flow control for low latency (issue 1234)
-IFACE="$IFACE"
-if [ -n "$IFACE" ] && [ "$IFACE" != "lo" ]; then
-    # Disable Energy Efficient Ethernet
-    ethtool --set-eee "$IFACE" eee off 2>/dev/null || true
-    # Advertise flow control (pause frames) -- negotiated per-link, see issue 1234
-    ethtool -A "$IFACE" rx on tx on 2>/dev/null || true
-fi
+# dstack's NIC standard (issue 1577) on this cambox, whenever an interface becomes routable.
+$(nic_standard_hook_cmd)
 NICEOF
 chmod +x /etc/networkd-dispatcher/routable.d/optimize-nic
-
-# Apply to current interface
-for iface in /sys/class/net/*/device; do
-    IFACE=$(basename "$(dirname "$iface")")
-    ethtool --set-eee "$IFACE" eee off 2>/dev/null || true
-    ethtool -A "$IFACE" rx on tx on 2>/dev/null || true
-done
+# dstack's setter reads and sets every NIC through ethtool; the image does not bake it in and STEP 16's
+# package line comes later, so the immediate apply below needs it now (else every read is empty, FAIL).
+command -v ethtool >/dev/null 2>&1 || { apt-get update -qq && apt-get install -y -qq ethtool --no-upgrade; } \
+  || fail "ethtool could not be installed -- dstack's NIC setter needs it (issue 1577)"
+nic_standard_install "$(_nic_standard_root)" cambox || fail "dstack's NIC standard could not be installed (above, issue 1577)"
+nic_standard_apply_now || fail "dstack's NIC standard is unusable (above, issue 1577)"
 
 echo "  Network buffers: optimized"
 echo "  TCP congestion: BBR"
 echo "  IPv6: disabled"
-echo "  EEE (Green Ethernet): disabled"
-echo "  Flow control: advertised"
+echo "  NIC: dstack's standard (EEE off; pause negotiated on the no-Dante onboard ports) installed + applied"
 
 # =============================================================================
 # STEP 15: Disable unnecessary services

@@ -16,7 +16,8 @@ def fake_dstack_leg_env(tmp_path):
     # issue 1577: dstack's pinned NIC standard + checker, staged by the same deploy step (tag read from its pin)
     pin = (REPO / "scripts" / "dstack-nic-standard.pin").read_text()
     tag = next(l.split("=", 1)[1].strip() for l in pin.splitlines() if l.startswith("DSTACK_NIC_STANDARD_TAG="))
-    for rel, f in (("docs", "nic-standard.json"), ("tools/linux", "nic-standard-check.py")):
+    for rel, f in (("docs", "nic-standard.json"), ("tools/linux", "nic-standard-check.py"),
+                   ("tools/linux", "nic-standard-apply.py")):
         n = base / tag / rel
         n.mkdir(parents=True, exist_ok=True)
         (n / f).write_bytes((REPO / "tests" / "fixtures" / "nic_standard_1577" / f).read_bytes())

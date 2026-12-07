@@ -26,8 +26,8 @@
 # panel-brightness keys),
 # autostart (the openbox autostart contract), power (thermald purged + PL1 envelope units), touchpad,
 # swap (a RAM-sized swapfile, active + in fstab, issue 1428), coredump (systemd-coredump capped so a crashing OBS
-# never freezes its box, issue 1441), nic-standard (dstack's ONE NIC standard: the pinned standard + checker,
-# camera-box's setter, the udev add rule, and dstack's checker exit 0 on this box, issue 1577).
+# never freezes its box, issue 1441), nic-standard (dstack's ONE NIC standard: the pinned standard, checker and
+# setter, the obs-box launcher, the udev add rule, and dstack's checker exit 0 on this box, issue 1577).
 # Fail-closed: a fact the gather could not read grades FAIL ("unreadable"), never a silent pass.
 
 # (the directory is a pure parameter expansion -- no dirname/cd -- like obs-box-baseline.sh's own)
@@ -151,9 +151,9 @@ obs_box_baseline_gather_snippet() {
         obs_box_background_run_path obs_box_background_memory_high obs_box_background_slice_text \
         obs_box_background_dropin_text obs_box_background_run_text \
         obs_box_coredump_size_max obs_box_coredump_dropin_path obs_box_coredump_dropin_text obs_box_coredump_effective
-    # issue 1577: the sha256 the box must carry (the pin + the repo's setter, read HERE) + dstack's gather
+    # issue 1577: the sha256 the box must carry (dstack's three pinned files, read HERE) + dstack's gather
     nic_standard_expected "$(_nic_standard_root)"
-    declare -f nic_standard_dir nic_standard_applier nic_standard_udev_rule nic_standard_gather
+    nic_standard_gather_functions
     cat <<'GATHER_EOF'
 set +e
 HOMEDIR="$(getent passwd "$U" 2>/dev/null | cut -d: -f6)"; [ -n "$HOMEDIR" ] || HOMEDIR="/home/$U"
@@ -167,7 +167,7 @@ echo "nic_hook=$(if [ -x /etc/networkd-dispatcher/routable.d/optimize-nic ]; the
 echo "cpu_perf_unit=$(systemctl is-enabled cpu-performance.service 2>/dev/null | first)"
 echo "rc_local_nicstd=$(if [ -x /etc/rc.local ] && grep -qF "$(nic_standard_applier)" /etc/rc.local 2>/dev/null; then echo 1; else echo 0; fi)"
 echo "rc_local_active=$(systemctl is-active rc-local.service 2>/dev/null | first)"
-nic_standard_gather
+nic_standard_gather obs-box
 echo "cpufreq_policies=$(ls /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor 2>/dev/null | wc -l)"
 echo "governors=$(cat /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor 2>/dev/null | sort -u | tr '\n' ' ' | sed 's/ $//')"
 echo "maxperf_active=$(systemctl is-active "${BOX}-maxperf.service" 2>/dev/null | first)"
@@ -541,8 +541,9 @@ obs_box_baseline_verdict() {
         [ "$(_obs_box_f coredump_dropin)" = 1 ] && ok=1 ;; esac
     _obs_box_item coredump "$ok" "drop-in=$(_obs_box_f coredump_dropin) effective Storage,ProcessSizeMax,ExternalSizeMax=$(_obs_box_f coredump_effective) (want external,${cd_want},${cd_want}) -- setup obs_box_coredump_bound, or a later drop-in overrides it: systemd-analyze cat-config systemd/coredump.conf (issue 1441)"
     # nic-standard -- issue 1577 (dstack#465, owner 20.11.2026: one NIC setting for every project): the pinned
-    # standard + checker, the repo's setter and the udev add rule installed, AND dstack's own checker exits 0
-    # (every wired NIC, up or down: EEE off, pause rx/tx off; an unreadable NIC is a checker FAIL)
+    # standard, checker and setter, the obs-box launcher and the udev add rule installed, AND dstack's own
+    # checker exits 0 (every wired NIC, up or down: EEE off, pause rx/tx off, the Realtek entries; an
+    # unreadable NIC is a checker FAIL)
     ok=0
     nic_standard_verdict "$(_obs_box_f nicstd_files)" "$(_obs_box_f nicstd_apply)" "$(_obs_box_f nicstd_udev)" \
         "$(_obs_box_f nicstd_check_rc)" "$(_obs_box_f nicstd_fail)" >/dev/null && ok=1

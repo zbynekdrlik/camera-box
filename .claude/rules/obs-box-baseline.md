@@ -432,12 +432,13 @@ sibling. The E-core pin of the decode is empty on AMD (no `cpu_atom`).
 
 ## dstack's NIC standard on every wired NIC (row `nic-standard`, issue 1577)
 
-The baseline holds NO NIC value (owner 20.11.2026, dstack#465): `obs_box_network_tuning` installs
-dstack's pinned standard + checker + the setter (`nic_standard_install`) and applies it at once
-(`nic_standard_apply_now`); the networkd-dispatcher hook and rc.local run the setter. v10 says EEE off and
-pause rx/tx off on every wired NIC, so the issue-1234 rig-NIC "pause advertised ON" is gone. Row
-`nic-standard` FAILs unless the pinned files, the repo's setter and the udev add rule are installed and
-dstack's checker exits 0. Full detail: `.claude/rules/nic-standard.md`.
+The baseline holds NO NIC value and no setter (owner 20.11.2026, dstack#465): `obs_box_network_tuning`
+installs dstack's pinned standard + checker + setter with the `obs-box` launcher
+(`nic_standard_install ROOT obs-box`) and applies it at once (`nic_standard_apply_now`, dry run first);
+the networkd-dispatcher hook and rc.local run the launcher (whole box). v11 says EEE off and pause rx/tx
+off on every wired NIC; an OBS box names no `--no-dante` NIC. Row `nic-standard` FAILs unless the pinned
+files, the obs-box launcher and the udev add rule are installed and dstack's checker exits 0. Full
+detail: `.claude/rules/nic-standard.md`.
 
 ## The rig time zone (item `obs_box_timezone`, grader row `timezone`, issue 1415)
 

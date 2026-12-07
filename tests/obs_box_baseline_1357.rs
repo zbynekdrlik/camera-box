@@ -1140,7 +1140,7 @@ fn gather_and_verdict_share_one_key_set() {
     // issue 1577: the gather calls nic_standard_gather (nic-standard.sh), whose ONE printf emits the
     // nicstd_* keys; read them from that printf, so a renamed key there fails here too
     assert!(
-        gather.contains("\nnic_standard_gather\n"),
+        gather.contains("\nnic_standard_gather obs-box\n"),
         "the gather runs nic_standard_gather"
     );
     let nic = read("scripts/lib/nic-standard.sh");
