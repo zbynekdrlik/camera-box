@@ -350,3 +350,29 @@ def test_the_log_cursor_reads_appended_lines_once(tmp_path):
         f.write("c\nd\n")
     assert cur.read(str(tmp_path)) == (False, ["bc", "d"])
     assert cur.read(str(tmp_path)) == (False, [])
+
+
+def _fake_pci(root, *devices):
+    """A /sys tree with one PCI device per (vendor, class) pair."""
+    for i, (vendor, cls) in enumerate(devices):
+        d = root / "bus" / "pci" / "devices" / f"0000:0{i}:00.0"
+        d.mkdir(parents=True)
+        (d / "vendor").write_text(vendor + "\n")
+        (d / "class").write_text(cls + "\n")
+    return str(root)
+
+
+def test_read_gpu_names_a_box_without_an_nvidia_gpu_absent(tmp_path, monkeypatch):
+    """stream-pp, 7.12.2026: AMD only, no nvidia-smi. That is no GPU to grade, never an unread one."""
+    monkeypatch.setenv("PATH", str(tmp_path / "empty-bin"))
+    sysfs = _fake_pci(tmp_path / "amd", ("0x1002", "0x030000"), ("0x10de", "0x040300"))   # an NVIDIA audio fn only
+    row = bso.read_gpu(sysfs=sysfs)
+    assert row["ok"] is False and row.get("absent") is True, row
+
+
+def test_read_gpu_without_nvidia_smi_on_an_nvidia_box_stays_an_error(tmp_path, monkeypatch):
+    """A lost driver package on an NVIDIA box is a fault to see, never a quiet n/a."""
+    monkeypatch.setenv("PATH", str(tmp_path / "empty-bin"))
+    sysfs = _fake_pci(tmp_path / "nv", ("0x1002", "0x030000"), ("0x10de", "0x030000"))
+    row = bso.read_gpu(sysfs=sysfs)
+    assert row["ok"] is False and not row.get("absent") and "nvidia-smi not found" in row["error"], row

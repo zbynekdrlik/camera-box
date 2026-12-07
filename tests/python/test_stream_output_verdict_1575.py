@@ -346,3 +346,18 @@ def test_a_404_is_unknown_and_absent_only_with_the_flag():
 def test_an_unreachable_server_is_unknown():
     r = _cli("check", "--url", "http://192.0.2.1:8899/stream-output.json", "--timeout", "1")
     assert r.returncode == 2 and json.loads(r.stdout)["verdict"] == "UNKNOWN"
+
+
+def test_a_box_without_an_nvidia_gpu_grades_the_gpu_n_a():
+    """stream-pp (AMD only): every read says absent, so the stage is n/a and never holds the verdict at UNKNOWN."""
+    p = _clean()
+    p["gpu"] = _series(10, 30, ok=False, absent=True, error="no NVIDIA GPU on this box")
+    v = _grade(p)
+    assert v["stages"]["gpu"]["status"] == "n/a", v
+    assert v["verdict"] == "PASS", v
+
+
+def test_one_absent_read_among_real_reads_is_not_n_a():
+    p = _clean()
+    p["gpu"][-1] = dict(t=NOW, ok=False, absent=True, error="no NVIDIA GPU on this box")
+    assert _grade(p)["stages"]["gpu"]["status"] == "ok"
