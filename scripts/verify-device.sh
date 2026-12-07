@@ -279,6 +279,10 @@
 #        is not steadily running, a wait for the headset card or for DNS included. An unreadable fact FAILs, and a declared
 #        TEST build is named. cam2 in the rig's TEST direct feed passes with its intercom stopped
 #        (scripts/lib/cambox-intercom.sh).
+#   (bd) dstack's NIC standard (issue 1577) -- HARD FAIL: the installed standard + checker carry the
+#        sha256 of scripts/dstack-nic-standard.pin, the installed setter and the udev add rule are
+#        byte-identical to the repo's, and dstack's pinned checker exits 0 on the box (every wired NIC
+#        EEE off + pause off). Its FAIL lines are the detail (scripts/lib/nic-standard.sh).
 #
 # Exit: 0 iff every check passes. Non-zero if ANY check FAILs or is UNREADABLE (test-strictness --
 # an unreachable/unreadable check is a FAIL, never a silent pass).
@@ -346,6 +350,8 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$HERE/lib/cambox-intercom.sh"  # cambox_intercom_mode/_gather_remote_snippet/_verdict -- the (bc) check (issue 1566)
 # shellcheck source=scripts/lib/cambox-intercom-release.sh
 . "$HERE/lib/cambox-intercom-release.sh"  # cambox_intercom_test_note -- (bc) names a TEST build (issue 1566)
+# shellcheck source=scripts/lib/nic-standard.sh
+. "$HERE/lib/nic-standard.sh"  # nic_standard_gather_snippet / nic_standard_verdict -- the (bd) check (issue 1577)
 # shellcheck source=scripts/lib/dantesync-fleet.sh
 . "$HERE/lib/dantesync-fleet.sh"  # dantesync_fleet_camera_gm_host / _gm_allowlist_verdict -- the (ba) check (issue 1553)
 # shellcheck source=scripts/lib/remote-logging.sh
@@ -1076,6 +1082,8 @@ Checks:
       scripts/camera-set.sh, on one of 3 reads 3 s apart (it FAILs when the in-program intercom is not
       steadily running, a card or DNS wait included); service also grades the pinned files, version,
       config check, no-RT priority, housekeeping cpus and a healthy status page; a TEST build is named
+  (bd) dstack's NIC standard (issue 1577): the pinned standard + checker, the repo's setter and udev
+      add rule installed, and dstack's checker exits 0 on the box (every wired NIC EEE off, pause off)
   (aw) fleet kernel line (issue 1446): linux-lowlatency-hwe-24.04 installed (held reads installed),
       the running kernel booted with preempt=full, and uname -r = the image the installed
       linux-image-generic-hwe-24.04 meta depends on; a box off the line is moved by
@@ -1968,6 +1976,24 @@ elif [ "$REMOTELOG_VERDICT" != "ok" ]; then
   fail "off-box remote logging not provisioned: $(printf '%s' "$REMOTELOG_VERDICT" | tr '\n' ' ' | sed 's/FAIL: //g')"
 else
   ok "off-box remote logging live: netconsole armed -> ${REMOTELOG_SINK}:${REMOTE_LOG_NETCONSOLE_PORT} + systemd-journal-upload -> $(remote_log_journal_url "$REMOTELOG_SINK") (this box's venue strih; the next #1309 stick death ships its kernel+journal off-box, #1311, issue 1394)"
+fi
+
+# (bd) dstack's NIC standard (issue 1577) -- HARD FAIL -------------------------------------------------
+# setup-device STEP 14 installs dstack's pinned standard + checker + camera-box's setter and applies it.
+# One read-only ssh gather (the expected sha256 computed here from the pin and the repo's setter, the
+# gather embedded by declare -f), graded by the lib's pure verdict. Inserted after the (ak) check and
+# before the (bc) one, outside the slices other tests EXECUTE. No comment line here may start with a
+# check marker (the slice tests cut at one).
+bdrc=0
+BD_BLOCK="$(ssh_box "$(nic_standard_gather_snippet "$HERE/..")")" || bdrc=$?
+bd_fact() { printf '%s\n' "$BD_BLOCK" | sed -n "s/^$1=//p" | tail -n 1; }
+if [ "$bdrc" -ne 0 ] || [ -z "$BD_BLOCK" ]; then
+  fail "could not read dstack's NIC standard state (ssh rc=$bdrc, issue 1577)"
+elif BD_V="$(nic_standard_verdict "$(bd_fact nicstd_files)" "$(bd_fact nicstd_apply)" "$(bd_fact nicstd_udev)" \
+    "$(bd_fact nicstd_check_rc)" "$(bd_fact nicstd_fail)")"; then
+  ok "dstack's NIC standard: ${BD_V}"
+else
+  fail "dstack's NIC standard: ${BD_V} -- re-run setup-device STEP 14, or on a live box install + apply it inside a verified rw window (issue 1577)"
 fi
 
 # (bc) the declared intercom mode (issue 1566) -- HARD FAIL --------------------------------------------

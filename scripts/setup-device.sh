@@ -109,6 +109,8 @@ fail() {
                            # nftables OUTPUT-mangle rule (udp dport 123 -> dscp ef) + its boot oneshot
 
 # shellcheck source=scripts/lib/cambox-egress-pacing.sh
+# shellcheck source=scripts/lib/nic-standard.sh
+. "$HERE/lib/nic-standard.sh"  # issue 1577: dstack's ONE NIC standard -- STEP 14 installs + applies it
 . "$HERE/lib/cambox-egress-pacing.sh"  # issue 1242: the ONE declaration of the NDI egress pacing
                                        # (fq maxrate) + the generated boot script the
                                        # [egress-pacing] sub-step installs -- also sourced by
@@ -1323,35 +1325,26 @@ net.ipv6.conf.default.disable_ipv6 = 1
 EOF
 sysctl -p /etc/sysctl.d/99-network-performance.conf 2>/dev/null || true
 
-# Disable EEE (Energy Efficient Ethernet / Green Ethernet); ADVERTISE flow control
-# (issue 1234: cam5/6/7 sit behind an unmanaged QNAP switch aggregator that needs to be
-# able to backpressure line-rate NDI bursts -- advertising pause is negotiated per-link, so
-# a direct CRS310 port still negotiates it off; only the aggregator link actually changes).
-cat > /etc/networkd-dispatcher/routable.d/optimize-nic << 'NICEOF'
+# dstack's NIC standard on EVERY wired NIC (issue 1577, dstack#465): camera-box holds no NIC value. The
+# pinned standard + dstack's checker + the setter that reads it, the udev add rule (every boot's coldplug
+# and every USB re-attach, before the link is up), the networkd-dispatcher hook for routable events, and
+# an immediate apply. This replaces the issue-1234 "advertise pause ON": the standard's every_nic rule
+# says pause rx/tx off on every wired NIC (the QNAP aggregator behind cam5/6/7 is a question for dstack
+# on issue 1577). verify-device (bd) grades it with dstack's own checker.
+mkdir -p /etc/networkd-dispatcher/routable.d
+cat > /etc/networkd-dispatcher/routable.d/optimize-nic << NICEOF
 #!/bin/bash
-# Disable EEE (Green Ethernet); advertise flow control for low latency (issue 1234)
-IFACE="$IFACE"
-if [ -n "$IFACE" ] && [ "$IFACE" != "lo" ]; then
-    # Disable Energy Efficient Ethernet
-    ethtool --set-eee "$IFACE" eee off 2>/dev/null || true
-    # Advertise flow control (pause frames) -- negotiated per-link, see issue 1234
-    ethtool -A "$IFACE" rx on tx on 2>/dev/null || true
-fi
+# dstack's NIC standard (issue 1577) on the interface that became routable.
+$(nic_standard_hook_cmd '"$IFACE"')
 NICEOF
 chmod +x /etc/networkd-dispatcher/routable.d/optimize-nic
-
-# Apply to current interface
-for iface in /sys/class/net/*/device; do
-    IFACE=$(basename "$(dirname "$iface")")
-    ethtool --set-eee "$IFACE" eee off 2>/dev/null || true
-    ethtool -A "$IFACE" rx on tx on 2>/dev/null || true
-done
+nic_standard_install "$(_nic_standard_root)" || fail "dstack's NIC standard could not be installed (above, issue 1577)"
+nic_standard_apply_now || fail "dstack's NIC standard is unusable (above, issue 1577)"
 
 echo "  Network buffers: optimized"
 echo "  TCP congestion: BBR"
 echo "  IPv6: disabled"
-echo "  EEE (Green Ethernet): disabled"
-echo "  Flow control: advertised"
+echo "  NIC: dstack's standard (EEE off, pause off) installed + applied"
 
 # =============================================================================
 # STEP 15: Disable unnecessary services
