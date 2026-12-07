@@ -1110,8 +1110,17 @@ fn setup_device_takes_its_nic_values_from_dstacks_standard_1577() {
         "1577: ethtool must be installed before dstack's setter can be installed and run"
     );
     assert!(
-        func.contains("nic_standard_dispatcher_hook_text"),
+        func.contains("nic_standard_hook_install \"this cambox\" || return 1"),
         "1577: the routable hook is written by the shared install"
+    );
+    let hook = lib
+        .split("nic_standard_hook_install() {")
+        .nth(1)
+        .and_then(|rest| rest.split("\n}\n").next())
+        .expect("nic_standard_hook_install's body");
+    assert!(
+        hook.contains("nic_standard_dispatcher_hook_text \"$where\""),
+        "1577: the ONE hook writer renders the hook text of nic_standard_dispatcher_hook_text"
     );
     assert!(
         lib.contains("apt-get install -y -qq ethtool --no-upgrade; } </dev/null"),
