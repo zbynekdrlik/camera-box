@@ -179,6 +179,8 @@ with intercom as a BOUNDED, graded allowance, never a blanket opening:
   address from `dantesync_fleet_venue_camera_rows` (a Poprad camera is `STRIH_CAMERA_DEV1_NET`.x =
   10.76.9.x, a home camera its `camera_resolve` address), the lookup `cambox-ro-units-apply.sh --venue`
   uses. A camera no venue lists is refused (exit 2) and names `--ip`; `--ip` overrides it.
+- The dial and the rig guard live in `scripts/lib/cambox-live-target.sh` (`cambox_venue_dial`,
+  `cambox_live_guard_take`, issue 1577), shared with `cambox-nic-standard-apply.sh`; never copy them.
 - `--apply --box camN [--ip ADDR] [--force-live]`: takes the rig lease (repo
   `camera-box-intercom-deploy`), refuses on a held lease / fresh rig heartbeat / strih-stream recording,
   copies the three files to `/tmp/intercom-cambox-stage.XXXXXX` on the camera, runs the switch program

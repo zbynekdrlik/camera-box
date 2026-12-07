@@ -55,6 +55,9 @@
 #   - scripts/cambox-ro-units-apply.sh --apply (issue 1394: holds it as camera-box-ro-units-apply
 #                                 for its whole run, beats only once per box, so its heartbeat can
 #                                 read minutes old while the apply is alive; releases on every exit)
+#   - scripts/cambox-intercom-deploy.sh --apply (issue 1566) and scripts/cambox-nic-standard-apply.sh
+#                                 --apply (issue 1577): one camera each, through cambox_live_guard_take
+#                                 (scripts/lib/cambox-live-target.sh); release on every exit
 #
 # Tunables (env, all optional):
 #   RIG_LEASE_DIR              lockdir path (default /var/tmp/rig-lease; tests override for isolation)

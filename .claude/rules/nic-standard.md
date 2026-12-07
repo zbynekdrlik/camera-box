@@ -7,6 +7,9 @@ paths:
   - "scripts/verify-device.sh"
   - "tests/python/*nic_standard*"
   - "tests/fixtures/nic_standard_1577/*"
+  - "scripts/cambox-nic-standard-apply.sh"
+  - "scripts/lib/cambox-nic-standard-live.sh"
+  - "scripts/lib/cambox-live-target.sh"
 ---
 
 # dstack's ONE NIC standard on every camera-box Linux box (issue 1577, dstack#465)
@@ -70,6 +73,40 @@ grade.
 setup-device STEP 14 installs `ethtool` before the immediate apply: the cambox image does not bake it in
 and STEP 16's package line runs later, and dstack's setter reads every NIC through it.
 
+## The cambox half: ONE install function, two callers (issue 1577 round 3)
+
+`nic_standard_cambox_install ROOT` (nic-standard.sh) is the whole cambox install: `nic_standard_ensure_ethtool`
+(STEP 14's apt line, stdin closed), `nic_standard_install ROOT cambox`, and the networkd-dispatcher routable
+hook (`nic_standard_dispatcher_hook_text`, byte-identical to the heredoc STEP 14 wrote; seam
+`NIC_STANDARD_DISPATCHER_HOOK`). setup-device STEP 14 calls it, then `nic_standard_apply_now`. The live
+apply below calls the same function inside its rw window. Never copy either step into a caller.
+
+## The live apply on a running cambox (`scripts/cambox-nic-standard-apply.sh`)
+
+A setup-device re-run must not run in place on a read-only appliance, so a LIVE cambox gets the standard
+through this narrow tool (the `cambox-intercom-deploy.sh` shape):
+- `--plan --box camN [--ip ADDR]`: dstack's setter `--dry-run` ON the camera, from a /tmp stage, with the
+  cambox `--no-dante` list; nothing written on the root, no lease, no NIC changed. Read its `WARN` lines.
+- `--apply --box camN [--ip ADDR] [--force-live]`: the rig lease (repo `camera-box-nic-standard-apply`) +
+  the rig heartbeat + the rig-busy guard, then the remote program (`cambox_nic_standard_program`,
+  `scripts/lib/cambox-nic-standard-live.sh`): ONE rw window for `nic_standard_cambox_install` (only when
+  something differs or the root does not read `ro`), the verified close (`ro_window_close_cmds`, also from
+  the EXIT trap), and only after it `nic_standard_apply_now`, a bounded wait (30 s) for every onboard port
+  that was up to read up again, the read-back `ethtool -a` + `--show-eee` per onboard port, and the
+  verify-device (bd) facts graded by `nic_standard_verdict`. Exit 0 only on that verdict.
+- The dial address and the rig guard are `cambox_venue_dial` / `cambox_live_guard_take`
+  (`scripts/lib/cambox-live-target.sh`), shared with the intercom deploy. PP cameras dial 10.76.9.x.
+- The stage is `git archive HEAD scripts/lib scripts/dstack-nic-standard.pin` + dstack's three pinned
+  files (fetched and proved on dev1), copied with one `tar` over ssh and removed on every exit; the camera
+  proves the sha256 again and never fetches. Uncommitted edits never reach a camera.
+- An unreachable camera is refused (exit 1) before anything is created; usage / stage errors exit 2.
+- ethtool missing: `--plan` says so and skips the dry run; `--apply` installs it inside the window.
+
+**Live sequence** (one camera at a time, read each plan first): SNV cam2, cam3, cam5; PP cam1, cam4,
+cam6, cam7:
+`scripts/cambox-nic-standard-apply.sh --plan --box camN`, then `--apply --box camN`, then
+`scripts/verify-device.sh CAMN` (check (bd)). The NDI/intercom link may blink once on the apply.
+
 ## Known gaps
 
 - A NetworkManager NIC gets no networkd-dispatcher call: only the udev add / boot / setup apply.
@@ -107,7 +144,11 @@ stateful fake ethtool: the `--no-dante` contract), `test_nic_standard_lib_1577.p
 role, launcher argv, gather, verdict, apply_now under `set -euo pipefail`),
 `test_verify_device_nic_standard_1577.py` (the real (bd) slice), the `nic-standard` rows in
 `tests/obs_box_baseline_1357.rs`, the wiring anchors in `setup_imag_guards.rs` and
-`setup_device_provisioner_hardening.rs`.
+`setup_device_provisioner_hardening.rs`. The live apply: `test_cambox_nic_standard_live_1577.py` (the
+remote program on the issue-1407 fake read-only box with dstack's REAL setter + checker through a `python3`
+shim, a guarded `mv`/`rm` that refuses a write while the root reads ro; `cambox_nic_standard_fakes_1577.py`)
+and `test_cambox_nic_standard_apply_cli_1577.py` (the CLI from a scratch git repo against a fake sshpass
+that runs every remote command on that box).
 
 ## Router entry
 

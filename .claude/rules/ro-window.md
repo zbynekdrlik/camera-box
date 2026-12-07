@@ -10,6 +10,7 @@ paths:
   - scripts/lib/bkshading-deploy-runtime.sh
   - scripts/lib/cam2-painter-ro-persist.sh
   - scripts/lib/ndi-discovery.sh
+  - scripts/lib/cambox-nic-standard-live.sh
   - scripts/lib/rt-kernel-plan.sh
   - scripts/rt-kernel-upgrade.sh
   - scripts/lib/cambox-ro-units.sh
@@ -116,6 +117,7 @@ Three dev1-side pure parsers:
 | `cambox-intercom-switch.sh` (`_cambox_intercom_build live`, issue 1566; `scripts/cambox-intercom.sh --program camN`; the service is stopped and its process gone BEFORE the window) | the saved copy, the mode drop-in, for `service` its files, `systemctl enable`/`disable --no-reload`; a rollback restores in a second window | `systemctl daemon-reload`, `systemctl restart camera-box` only when its value differs, `systemctl start` of the service once camera-box is proven off, the read-back |
 | `bkshading-camera-link.sh` apply (`bkshading_camera_link_apply_program`, issue 1452) | the camera link `.network` (temp file + rename), `systemctl enable systemd-networkd` | `networkctl reload` only when the file changed, the link list read back |
 | `cambox-zram.sh` apply (`cambox_zram_apply_program`, issue 1428) | the `systemd-zram-generator` apt install (dpkg file writes only: the package has no maintainer scripts; the .deb lands in the /var/cache tmpfs), the drop-in (temp file + rename) | daemon-reload, `modprobe zram`, `systemctl start dev-zram0.swap`, the swapon read-back |
+| `cambox-nic-standard-live.sh` apply (`cambox_nic_standard_program apply`, issue 1577; `scripts/cambox-nic-standard-apply.sh`) | `nic_standard_cambox_install`: the `ethtool` apt install when missing (stdin closed), dstack's three files, the launcher, the udev rule (each through `obs_box_write_if_changed`), the routable hook, the retired EEE rule removed, `udevadm control --reload-rules` on a change; NO window when all of it reads in place on a ro root | dstack's setter (`nic_standard_apply_now`, a link may reset), the bounded link wait, the `ethtool` read-back and dstack's checker |
 
 - **cambox-ro-units apply (issue 1394):** a cambox-only site, so a root found writable is also
   forced back read-only (the decision below).
