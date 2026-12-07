@@ -36,6 +36,8 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$HERE/lib/cambox-intercom-switch.sh"   # the switch program + (through it) the release lib
 # shellcheck source=scripts/lib/remote-logging.sh
 . "$HERE/lib/remote-logging.sh"   # remote_log_camera_venue: the lease's venue resource
+# shellcheck source=scripts/lib/obs-fleet.sh
+. "$HERE/lib/obs-fleet.sh"        # obs_fleet_host: the venue strih/stream for the rig-busy guard
 # shellcheck source=scripts/lib/rig-heartbeat.sh
 . "$HERE/lib/rig-heartbeat.sh"    # rig_held_reason, the rig lease (rig-lease.sh)
 # shellcheck source=scripts/lib/stray-session-check.sh

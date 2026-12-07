@@ -108,9 +108,14 @@ Without a pin everything refuses. Never commit a placeholder.
 
 ## Staging the package (`cambox_intercom_stage`)
 
-- The package must hold exactly `intercom-cambox` and `intercom-cambox.service`, flat regular files
-  (`./` prefix allowed, and the `./` root entry of a `tar -C dir .` package is skipped); anything else (a
-  directory, a symlink, a hardlink, a third member) is refused.
+- Every package member must be a flat regular file (`./` prefix allowed, and the `./` root entry of a
+  `tar -C dir .` package is skipped); a directory, a symlink or a hardlink is refused, and both
+  `intercom-cambox` and `intercom-cambox.service` must be there. Other flat files the release ships
+  (README.md, the example TOML, button-vectors.json, status-sample.json) are allowed; only the two are
+  unpacked and staged.
+- The deploy sources `obs-fleet.sh` + `remote-logging.sh`: the rig-busy guard dials the camera's own venue
+  strih/stream from the fleet list (`STRIH_HOST`/`STREAM_HOST` override it; without the fleet lib every
+  camera was refused, 7.12.2026).
 - The unpacked program's `--version` must read `intercom-cambox <pin without v> (<commit>)` (a TEST build:
   ends `(<commit>)`), and `--check-config --config <file>` must accept the camera's rendered config.
   Both run the downloaded program HERE (dev1, or wherever verify/deploy runs), under `timeout 10`, only
