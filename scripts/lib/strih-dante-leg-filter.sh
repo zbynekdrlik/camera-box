@@ -32,6 +32,11 @@ STRIH_DANTE_LEG_UNIT=dstack-dante-leg-filter.service
 STRIH_DANTE_LEG_FILES=(dante-leg.nft dante-leg-notrack.nft)
 STRIH_DANTE_LEG_TABLES=(dstack_dante_leg dstack_dante_leg_notrack)
 
+if ! declare -F dstack_pinned_fetch >/dev/null; then   # issue 1577: the ONE dstack fetch-and-prove
+  # shellcheck source=scripts/lib/dstack-pinned.sh
+  . "$(dirname "${BASH_SOURCE[0]}")/dstack-pinned.sh"
+fi
+
 _strih_dante_leg_root() { printf '%s' "${STRIH_DANTE_LEG_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)}"; }
 _strih_dante_leg_etc() { printf '%s' "${STRIH_DANTE_LEG_ETC:-/etc/dstack}"; }
 _strih_dante_leg_unit_file() { printf '%s' "${STRIH_DANTE_LEG_UNIT_FILE:-/etc/systemd/system/${STRIH_DANTE_LEG_UNIT}}"; }
@@ -39,10 +44,7 @@ _strih_dante_avahi_conf() { printf '%s' "${STRIH_DANTE_AVAHI_CONF:-/etc/avahi/av
 
 # _strih_dante_leg_pin ROOT KEY -> the pin's value of KEY (nothing + rc 1 + a named line when absent).
 _strih_dante_leg_pin() {
-  local v
-  v="$(sed -n "s/^${2}=//p" "${STRIH_DANTE_LEG_PIN_FILE:-${1}/scripts/dstack-leg-filter.pin}" 2>/dev/null | head -n 1)"
-  [ -n "$v" ] || { echo "dstack-leg-filter: no ${2} in ${1}/scripts/dstack-leg-filter.pin" >&2; return 1; }
-  printf '%s\n' "$v"
+  dstack_pinned_value "${STRIH_DANTE_LEG_PIN_FILE:-${1}/scripts/dstack-leg-filter.pin}" "$2" dstack-leg-filter
 }
 
 # strih_dante_leg_filter_tag ROOT -> the pinned dstack tag.
@@ -57,35 +59,20 @@ strih_dante_leg_file_sha() {
   esac
 }
 
-_strih_dante_leg_sha() { sha256sum "$1" 2>/dev/null | cut -d' ' -f1; }
+_strih_dante_leg_sha() { dstack_pinned_sha "$1"; }
 
 # strih_dante_leg_filter_ensure ROOT -> prints <cache>/<tag> once both files there carry the pinned sha256;
-# a missing or different file is fetched by the exact tag and proved. rc 1 + a named line otherwise, and no
-# unproved byte is left under the file's name.
+# a missing or different file is fetched by the exact tag and proved by dstack_pinned_fetch (the ONE
+# fetch-and-prove, shared with the NIC standard pin, issue 1577). rc 1 + a named line otherwise.
 strih_dante_leg_filter_ensure() {
-  local root="${1:?tree required}" tag dir f want got url
+  local root="${1:?tree required}" tag dir f want
   tag="$(strih_dante_leg_filter_tag "$root")" || return 1
   dir="${STRIH_DANTE_LEG_CACHE:-${root%/}/dstack-release}/${tag}"
   mkdir -p "$dir" || { echo "dstack-leg-filter: cannot create ${dir}" >&2; return 1; }
   for f in "${STRIH_DANTE_LEG_FILES[@]}"; do
     want="$(strih_dante_leg_file_sha "$root" "$f")" || return 1
-    [ "$(_strih_dante_leg_sha "${dir}/${f}")" != "$want" ] || continue
-    rm -f "${dir}/${f}"
-    url="${STRIH_DANTE_LEG_URL:-https://raw.githubusercontent.com/zbynekdrlik/dstack}/${tag}/tools/linux/${f}"
-    # a file:// base (a local mirror, the tests) is copied, never through curl (the deploy tests stub curl)
-    if ! case "$url" in file://*) cp -- "${url#file://}" "${dir}/${f}.part" 2>/dev/null ;;
-           *) curl -fsSL --max-time 60 -o "${dir}/${f}.part" "$url" ;; esac; then
-      rm -f "${dir}/${f}.part"
-      echo "dstack-leg-filter: cannot fetch ${url} (dstack ${tag}): never another filter" >&2; return 1
-    fi
-    got="$(_strih_dante_leg_sha "${dir}/${f}.part")"
-    if [ "$got" != "$want" ]; then
-      rm -f "${dir}/${f}.part"
-      echo "dstack-leg-filter: ${f} of dstack ${tag} has sha256 ${got:-unreadable}, the pin says ${want}" >&2; return 1
-    fi
-    mv -f "${dir}/${f}.part" "${dir}/${f}" || { echo "dstack-leg-filter: cannot keep ${dir}/${f}" >&2; return 1; }
-    # setup-strih runs as root inside the operator's staged tree: the next deploy's rsync must replace it
-    chown --reference="$dir" "${dir}/${f}" 2>/dev/null || true
+    dstack_pinned_fetch dstack-leg-filter "$dir" "${STRIH_DANTE_LEG_URL:-https://raw.githubusercontent.com/zbynekdrlik/dstack}" \
+      "$tag" "tools/linux/${f}" "$want" || return 1
   done
   printf '%s\n' "$dir"
 }
