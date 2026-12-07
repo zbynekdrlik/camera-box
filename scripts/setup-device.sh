@@ -1332,18 +1332,10 @@ sysctl -p /etc/sysctl.d/99-network-performance.conf 2>/dev/null || true
 # off), the udev add rule (every boot's coldplug and every USB re-attach, before the link is up), the
 # networkd-dispatcher hook for routable events, and an immediate apply. verify-device (bd) grades it with
 # dstack's own checker, the same --no-dante list.
-mkdir -p /etc/networkd-dispatcher/routable.d
-cat > /etc/networkd-dispatcher/routable.d/optimize-nic << NICEOF
-#!/bin/bash
-# dstack's NIC standard (issue 1577) on this cambox, whenever an interface becomes routable.
-$(nic_standard_hook_cmd)
-NICEOF
-chmod +x /etc/networkd-dispatcher/routable.d/optimize-nic
-# dstack's setter reads and sets every NIC through ethtool; the image does not bake it in and STEP 16's
-# package line comes later, so the immediate apply below needs it now (else every read is empty, FAIL).
-command -v ethtool >/dev/null 2>&1 || { apt-get update -qq && apt-get install -y -qq ethtool --no-upgrade; } \
-  || fail "ethtool could not be installed -- dstack's NIC setter needs it (issue 1577)"
-nic_standard_install "$(_nic_standard_root)" cambox || fail "dstack's NIC standard could not be installed (above, issue 1577)"
+# ethtool (dstack's setter reads and sets every NIC through it, and STEP 16's package line comes later), the
+# pinned files + launcher + udev rule, and the routable hook: ONE lib function, the same one the live apply
+# (scripts/cambox-nic-standard-apply.sh) runs inside its rw window.
+nic_standard_cambox_install "$(_nic_standard_root)" || fail "dstack's NIC standard could not be installed (above, issue 1577)"
 nic_standard_apply_now || fail "dstack's NIC standard is unusable (above, issue 1577)"
 
 echo "  Network buffers: optimized"
