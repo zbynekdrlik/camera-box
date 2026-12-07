@@ -713,7 +713,7 @@ strih_intercom_hub_site_text() {
 # /etc/intercom-hub/site.toml) 0644 through the compare-then-rewrite install. rc 1 on a bad CTRL or a failed write.
 strih_intercom_hub_site_install() {
   local ctrl="${1-}" dst="${2:-/etc/intercom-hub/site.toml}" owner="${3:-root:root}"
-  obs_box_write_if_changed_rendered "$dst" 0644 "$owner" "hub site.toml" strih_intercom_hub_site_text "$ctrl"
+  obs_box_write_if_changed_rendered "$dst" 0644 "$owner" "hub site.toml" strih_intercom_hub_site_text "$ctrl" || return 1
 }
 
 # strih_intercom_hub_site_grade CTRL [DST] -> verify item 16's row through the caller's ok / bad: DST
