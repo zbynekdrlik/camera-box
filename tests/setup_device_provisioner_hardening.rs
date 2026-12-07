@@ -1077,26 +1077,50 @@ fn setup_device_installs_mpv_for_lipsync_drm_playback_1187() {
 #[test]
 fn setup_device_takes_its_nic_values_from_dstacks_standard_1577() {
     let body = read_script();
-    let eth = body
-        .find("apt-get install -y -qq ethtool --no-upgrade")
-        .expect("STEP 14 installs ethtool for dstack's setter");
+    // issue 1577 round 3: STEP 14's install (ethtool, dstack's files + the cambox launcher + the udev
+    // rule, the routable hook) moved into ONE lib function the live apply
+    // (scripts/cambox-nic-standard-apply.sh) calls too; setup calls it before the immediate apply.
+    let install = body
+        .find("nic_standard_cambox_install \"$(_nic_standard_root)\" || fail")
+        .expect("STEP 14 installs the cambox half through the shared lib function");
     let apply = body
         .find("nic_standard_apply_now || fail")
         .expect("the immediate apply");
     assert!(
-        eth < apply,
-        "1577: ethtool must be installed before the immediate apply"
+        install < apply,
+        "1577: the cambox install (ethtool first) must run before the immediate apply"
     );
-    for needle in [
-        "nic_standard_install \"$(_nic_standard_root)\" cambox || fail",
-        "nic_standard_apply_now || fail",
-        "$(nic_standard_hook_cmd)",
-    ] {
-        assert!(
-            body.contains(needle),
-            "1577: STEP 14 must take its NIC values from dstack's standard: `{needle}`"
-        );
-    }
+    let lib = std::fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("scripts/lib/nic-standard.sh"),
+    )
+    .expect("scripts/lib/nic-standard.sh");
+    let func = lib
+        .split("nic_standard_cambox_install() {")
+        .nth(1)
+        .and_then(|rest| rest.split("\n}\n").next())
+        .expect("nic_standard_cambox_install's body");
+    let eth = func
+        .find("nic_standard_ensure_ethtool || return 1")
+        .expect("ethtool first");
+    let inst = func
+        .find("nic_standard_install \"$root\" cambox || return 1")
+        .expect("dstack's files + the cambox launcher");
+    assert!(
+        eth < inst,
+        "1577: ethtool must be installed before dstack's setter can be installed and run"
+    );
+    assert!(
+        func.contains("nic_standard_dispatcher_hook_text"),
+        "1577: the routable hook is written by the shared install"
+    );
+    assert!(
+        lib.contains("apt-get install -y -qq ethtool --no-upgrade; } </dev/null"),
+        "1577: the ethtool install keeps STEP 14's apt line and never reads the caller's stdin"
+    );
+    assert!(
+        lib.contains("\"$(nic_standard_hook_cmd)\""),
+        "1577: the routable hook runs the launcher line of nic_standard_hook_cmd"
+    );
     for banned in [
         "rx on tx on",
         "rx off tx off",
