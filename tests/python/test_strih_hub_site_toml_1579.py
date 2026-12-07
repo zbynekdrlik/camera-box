@@ -3,7 +3,9 @@
 companion PC, the box fact STRIH_COMPANION_HOST). The file is kept out of the public intercom repo, so
 setup-strih step 13 writes it and verify-strih item 16 grades it.
 """
+import grp
 import os
+import pwd
 import subprocess
 from pathlib import Path
 
@@ -33,7 +35,8 @@ def test_a_controller_that_is_not_an_ipv4_address_renders_nothing():
 
 def test_install_writes_0644_and_a_rerun_is_unchanged(tmp_path):
     dst = tmp_path / "site.toml"
-    owner = "%s:%s" % (os.getuid(), os.getgid())
+    # the writer compares the owner by NAME (stat %U:%G), so the fixture passes names
+    owner = "%s:%s" % (pwd.getpwuid(os.getuid()).pw_name, grp.getgrgid(os.getgid()).gr_name)
     body = 'strih_intercom_hub_site_install "$1" "$2" "$3"'
     r = _bash(body, "10.77.8.205", str(dst), owner)
     assert r.returncode == 0, r.stderr
