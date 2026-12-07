@@ -147,6 +147,44 @@ nic_standard_install() {
   fi
 }
 
+# nic_standard_ensure_ethtool -- dstack's setter reads and sets every NIC through ethtool. The cambox image
+# does not bake it in and setup-device STEP 16's package line comes later, so the cambox install installs it
+# first (else every read is empty, FAIL). stdin is closed: the live apply arrives on `bash -s` stdin, which
+# apt must never read. rc 1 + a named line.
+nic_standard_ensure_ethtool() {
+  command -v ethtool >/dev/null 2>&1 && return 0
+  { apt-get update -qq && apt-get install -y -qq ethtool --no-upgrade; } </dev/null \
+    || { echo "nic-standard: ethtool could not be installed -- dstack's NIC setter needs it (issue 1577)" >&2; return 1; }
+}
+
+# The networkd-dispatcher routable hook (the launcher on every routable event), ONE writer for every role:
+# nic_standard_dispatcher_hook_text [WHERE] (default "this cambox", the box name on an OBS box) and
+# nic_standard_hook_install [WHERE] (0755, written only when it differs). rc 1 + a named line.
+_nic_standard_hook_dest() { printf '%s' "${NIC_STANDARD_DISPATCHER_HOOK:-/etc/networkd-dispatcher/routable.d/optimize-nic}"; }
+nic_standard_dispatcher_hook_text() {
+  printf '%s\n' '#!/bin/bash' \
+    "# dstack's NIC standard (issue 1577) on ${1:-this cambox}, whenever an interface becomes routable." \
+    "$(nic_standard_hook_cmd)"
+}
+nic_standard_hook_install() {
+  local where="${1:-this cambox}" hook
+  hook="$(_nic_standard_hook_dest)"
+  mkdir -p "$(dirname "$hook")" || { echo "nic-standard: cannot create $(dirname "$hook")" >&2; return 1; }
+  obs_box_write_if_changed_rendered "$hook" 0755 "${NIC_STANDARD_OWNER:-root:root}" nic-standard-hook \
+    nic_standard_dispatcher_hook_text "$where" || return 1
+}
+
+# nic_standard_cambox_install ROOT -- the WHOLE cambox half, the ONE function setup-device STEP 14 and the live
+# apply (scripts/cambox-nic-standard-apply.sh, inside its rw window) both call: ethtool, dstack's pinned files
+# + the cambox launcher + the udev rule (nic_standard_install ROOT cambox), the routable hook. Files only;
+# nothing is applied here (nic_standard_apply_now does that). rc 1 + a named line.
+nic_standard_cambox_install() {
+  local root="${1:?tree required}"
+  nic_standard_ensure_ethtool || return 1
+  nic_standard_install "$root" cambox || return 1
+  nic_standard_hook_install "this cambox" || return 1
+}
+
 # nic_standard_apply_now -- run the installed launcher: dstack's dry run first (its plan, and a WARNING when it
 # names a change that may reset a link), then the apply. rc 1 when the standard is unusable (the setter's
 # exit 2) or nothing could run (126/127: the launcher or python3); a NIC it could not set is a WARNING here and a FAIL in verify (dstack's checker).
