@@ -518,3 +518,22 @@ def test_the_print_only_cli_sends_a_service_camera_to_the_deploy_path(tmp_path):
     assert r.returncode == 0 and "only by scripts/cambox-intercom-deploy.sh" in r.stdout, r.stderr
     r = subprocess.run([cli, "--program", "cam6"], env=env, capture_output=True, text=True, timeout=60)
     assert r.returncode == 0 and "_cic_main" in r.stdout, r.stderr
+
+
+def test_deploy_guard_resolves_the_venue_strih_and_stream_with_no_host_override(tmp_path):
+    """Issue 1566 live 7.12.2026: without STRIH_HOST/STREAM_HOST the deploy refused every camera
+    ("the strih/stream of cam7's venue cannot be resolved") because it never sourced obs-fleet.sh,
+    which stray_session_hosts_for_camera needs. The rig-busy guard must dial the camera's own venue
+    boxes from the declared fleet list."""
+    d = Deploy(tmp_path)
+    fake = tmp_path / "phase2"
+    fake.mkdir()
+    (fake / "obs_phase2.py").write_text(
+        "import json, os, sys\n"
+        "a = sys.argv[1:]\n"
+        "open(os.environ['FAKE_DIR'] + '/busy-hosts', 'w').write(a[a.index('--strih-host') + 1] + ' ' + a[a.index('--stream-host') + 1])\n"
+        "print(json.dumps({'busy': False, 'diagnostics': []}))\n")
+    r = d.run("--apply", "--box", "cam7", CAMBOX_INTERCOM_OBS_PHASE2_DIR=str(fake))
+    assert "cannot be resolved for the rig-busy guard" not in r.stderr, r.stderr
+    assert r.returncode == 0, r.stderr
+    assert (tmp_path / "busy-hosts").read_text() == "strih-pp.remote.lan stream-pp.remote.lan"
