@@ -68,12 +68,29 @@ def test_a_4k_recording_window_is_read_at_1080p_and_a_1080p_vod_as_it_is(tmp_pat
     assert av["delta_ms"] == 0.0 and av["markers_rec"] == 50
 
 
-def test_a_1080p_read_short_of_markers_is_an_error_never_a_4k_reread(tmp_path, monkeypatch):
-    cuts = _fake_reads(monkeypatch, {"rec.mp4": 2160, "vod.mp4": 1080}, matched={"rec": 48})
-    with pytest.raises(ValueError, match="1080p read of the 2160p recording matched 48 of the 50 audio markers"):
+def test_a_1080p_read_short_of_markers_is_re_read_once_at_the_original_size(tmp_path, monkeypatch):
+    """Release E2E 47904353395 (7.12.2026) w06-CAM1: the 1080p read paired 48 of 51 markers and the whole
+    YouTube stage read UNKNOWN. A scale can only lose VIDEO ticks, so the short window is read ONCE more
+    at its own height (logged in rec_read), and that read is judged by the unscaled floor."""
+    cuts = _fake_reads(monkeypatch, {"rec.mp4": 2160, "vod.mp4": 1080})
+    seq = iter([48, 50, 50])
+
+    def avsync(probe, clip, markers, av_run=None):
+        cuts.clips.append(pathlib.Path(clip).name)
+        return _probe_json(next(seq))
+
+    monkeypatch.setattr(ylv, "_avsync", avsync)
+    av = ylv.av_window(tmp_path / "rec.mp4", tmp_path / "vod.mp4", 10.0, 20.0, tmp_path / "m.csv",
+                       "probe", 25.0, str(tmp_path))
+    assert cuts == [("rec.mp4", 1080), ("vod.mp4", None), ("rec.mp4", None)]  # one re-read, at 2160p
+    assert av["rec_read"] == "2160p (the 1080p read paired 48 of 50 audio markers)"
+    assert av["markers_rec"] == 50
+    # a re-read that is short too stays UNKNOWN, never a third read
+    cuts = _fake_reads(monkeypatch, {"rec.mp4": 2160, "vod.mp4": 1080}, matched={"rec": 20})
+    with pytest.raises(ValueError, match="recording: only 20 markers matched"):
         ylv.av_window(tmp_path / "rec.mp4", tmp_path / "vod.mp4", 10.0, 20.0, tmp_path / "m.csv",
                       "probe", 25.0, str(tmp_path))
-    assert cuts == [("rec.mp4", 1080), ("vod.mp4", None)]  # no second, 4K cut
+    assert cuts == [("rec.mp4", 1080), ("vod.mp4", None), ("rec.mp4", None)]
     # one marker at the clip's edge is allowed: 25 s hold 50 markers, a read of 49 is whole
     cuts = _fake_reads(monkeypatch, {"rec.mp4": 2160, "vod.mp4": 1080}, matched={"rec": 49})
     assert ylv.av_window(tmp_path / "rec.mp4", tmp_path / "vod.mp4", 10.0, 20.0, tmp_path / "m.csv",
