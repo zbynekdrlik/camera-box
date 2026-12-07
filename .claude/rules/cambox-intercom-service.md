@@ -171,6 +171,11 @@ with intercom as a BOUNDED, graded allowance, never a blanket opening:
 ## The live deploy (`scripts/cambox-intercom-deploy.sh`)
 
 - `--plan --box camN`: stages and checks the package HERE, prints the facts and the config, dials nothing.
+- **The dial address is the camera's venue address** (7.12.2026: cam7 was dialed at its SNV address,
+  "No route to host"): the camera's venue from the strih fact files (`remote_log_camera_venue`), its dev1
+  address from `dantesync_fleet_venue_camera_rows` (a Poprad camera is `STRIH_CAMERA_DEV1_NET`.x =
+  10.76.9.x, a home camera its `camera_resolve` address), the lookup `cambox-ro-units-apply.sh --venue`
+  uses. A camera no venue lists is refused (exit 2) and names `--ip`; `--ip` overrides it.
 - `--apply --box camN [--ip ADDR] [--force-live]`: takes the rig lease (repo
   `camera-box-intercom-deploy`), refuses on a held lease / fresh rig heartbeat / strih-stream recording,
   copies the three files to `/tmp/intercom-cambox-stage.XXXXXX` on the camera, runs the switch program
