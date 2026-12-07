@@ -108,9 +108,9 @@ fail() {
                            # create-usb-linux.sh, single source of truth for the NTP-client DSCP
                            # nftables OUTPUT-mangle rule (udp dport 123 -> dscp ef) + its boot oneshot
 
-# shellcheck source=scripts/lib/cambox-egress-pacing.sh
 # shellcheck source=scripts/lib/nic-standard.sh
 . "$HERE/lib/nic-standard.sh"  # issue 1577: dstack's ONE NIC standard -- STEP 14 installs + applies it
+# shellcheck source=scripts/lib/cambox-egress-pacing.sh
 . "$HERE/lib/cambox-egress-pacing.sh"  # issue 1242: the ONE declaration of the NDI egress pacing
                                        # (fq maxrate) + the generated boot script the
                                        # [egress-pacing] sub-step installs -- also sourced by
