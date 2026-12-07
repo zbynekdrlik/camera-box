@@ -83,8 +83,11 @@ nic_standard_launcher_text() {
   if [ "$role" = cambox ]; then declare -f cambox_lan_nics || return 1; fi
   declare -f nic_standard_no_dante || return 1
   printf '%s\n' "d=$(printf '%q' "$(nic_standard_dir)")" \
-    "mapfile -t nd < <(nic_standard_no_dante ${role} \"\${NIC_STANDARD_SYS:-/sys}\")" \
-    'a=(); for n in "${nd[@]}"; do a+=(--no-dante "$n"); done' \
+    "mapfile -t nd < <(nic_standard_no_dante ${role} \"\${NIC_STANDARD_SYS:-/sys}\")"
+  if [ "$role" = cambox ]; then
+    printf '%s\n' '[ "${#nd[@]}" -gt 0 ] || echo "nic-standard-apply: no onboard enp* port found: no --no-dante, every pause is set off (issue 1577)" >&2'
+  fi
+  printf '%s\n' 'a=(); for n in "${nd[@]}"; do a+=(--no-dante "$n"); done' \
     'exec python3 -I "$d/nic-standard-apply.py" --standard "$d/nic-standard.json" "${a[@]}" "$@"'
 }
 
@@ -146,13 +149,16 @@ nic_standard_install() {
 
 # nic_standard_apply_now -- run the installed launcher: dstack's dry run first (its plan, and a WARNING when it
 # names a change that may reset a link), then the apply. rc 1 when the standard is unusable (the setter's
-# exit 2); a NIC it could not set is a WARNING here and a FAIL in verify (dstack's checker).
+# exit 2) or nothing could run (126/127: the launcher or python3); a NIC it could not set is a WARNING here and a FAIL in verify (dstack's checker).
 nic_standard_apply_now() {
   local app plan rc=0
   app="$(_nic_standard_applier_dest)"
   plan="$("$app" --dry-run 2>&1)" || rc=$?
   printf '%s\n' "$plan" | sed 's/^/  nic-standard (plan): /'
-  [ "$rc" != 2 ] || { echo "nic-standard: the installed standard is unusable (above): ask dstack" >&2; return 1; }
+  case "$rc" in
+    2) echo "nic-standard: the installed standard is unusable (above): ask dstack" >&2; return 1 ;;
+    126 | 127) echo "nic-standard: the launcher or python3 cannot run (rc=$rc, above)" >&2; return 1 ;;
+  esac
   case $'\n'"$plan" in *$'\nWARN'*)
     echo "  WARNING: nic-standard: the plan above changes an UP link, which may reset it (a short link drop; the atlantic NIC reset for ~8 s on a VLAN add, 23.10.2026)" ;;
   esac
@@ -162,6 +168,7 @@ nic_standard_apply_now() {
   case "$rc" in
     0) ;;
     2) echo "nic-standard: the installed standard is unusable: ask dstack" >&2; return 1 ;;
+    126 | 127) echo "nic-standard: the launcher or python3 cannot run (rc=$rc, above)" >&2; return 1 ;;
     *) echo "  WARNING: nic-standard: a NIC is still outside dstack's standard (above, rc=$rc) -- verify FAILs it" ;;
   esac
 }

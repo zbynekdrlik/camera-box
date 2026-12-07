@@ -1065,17 +1065,28 @@ fn setup_device_installs_mpv_for_lipsync_drm_playback_1187() {
 }
 
 // ============================================================================================
-// issue 1577 supersedes issue 1234 on the camboxes: the NIC values (EEE off, pause rx/tx off on
-// every wired NIC) are dstack's ONE standard, never a camera-box copy. Issue 1234 measured that
-// pause advertised ON helped cam5/6/7 behind the unmanaged QNAP aggregator; that measurement is a
-// question for dstack on issue 1577 -- this repo no longer sets any pause value itself.
+// issue 1577 supersedes issue 1234 on the camboxes: the NIC values are dstack's ONE standard and
+// dstack's own setter, never a camera-box copy. Issue 1234 measured that pause advertised ON helped
+// cam5/6/7 behind the unmanaged QNAP aggregator; dstack answered with `--no-dante` (v0.6.254): the
+// cambox launcher names every onboard port, so an autonegotiated pause is kept there.
 // ============================================================================================
 
-/// STEP 14 installs dstack's pinned standard + checker + the setter that reads it and applies it at
-/// once; the networkd-dispatcher hook runs that setter; no ethtool value literal of our own remains.
+/// STEP 14 installs dstack's pinned standard + checker + setter with the cambox launcher and applies
+/// it at once; the networkd-dispatcher hook runs the launcher; no ethtool value literal of our own
+/// remains. ethtool is installed before the immediate apply (the setter reads every NIC with it).
 #[test]
 fn setup_device_takes_its_nic_values_from_dstacks_standard_1577() {
     let body = read_script();
+    let eth = body
+        .find("apt-get install -y -qq ethtool --no-upgrade")
+        .expect("STEP 14 installs ethtool for dstack's setter");
+    let apply = body
+        .find("nic_standard_apply_now || fail")
+        .expect("the immediate apply");
+    assert!(
+        eth < apply,
+        "1577: ethtool must be installed before the immediate apply"
+    );
     for needle in [
         "nic_standard_install \"$(_nic_standard_root)\" cambox || fail",
         "nic_standard_apply_now || fail",

@@ -192,6 +192,13 @@ def test_the_cambox_launcher_with_no_onboard_port_passes_no_list(tmp_path):
     r, argv, d = _run_launcher(tmp_path, "cambox", {"enx001122": "wired"})
     assert r.returncode == 7, r.stderr
     assert "--no-dante" not in argv, argv
+    # the lost QNAP backpressure is never silent: one line to the journal (stderr) names it
+    assert "no onboard enp* port found: no --no-dante, every pause is set off" in r.stderr, r.stderr
+
+
+def test_the_cambox_launcher_with_an_onboard_port_says_nothing(tmp_path):
+    r, argv, d = _run_launcher(tmp_path, "cambox", {"enp1s0": "wired"})
+    assert r.stderr == "", r.stderr
 
 
 def test_the_obs_box_launcher_passes_no_no_dante(tmp_path):
@@ -396,6 +403,17 @@ def test_apply_now_fails_setup_when_the_apply_reads_the_standard_unusable(tmp_pa
     r, calls = _apply_now(tmp_path, 0, "plan", 2, "standard gone")
     assert r.stdout.rstrip().endswith("rc=1") and "unusable" in r.stderr, (r.stdout, r.stderr)
     assert len(calls) == 2
+
+
+def test_apply_now_fails_setup_when_the_launcher_or_python3_cannot_run(tmp_path):
+    """rc 126/127 is not "a NIC outside the standard": nothing ran, so setup stops naming it."""
+    for dry_rc, apply_rc, ncalls in ((127, 0, 1), (0, 126, 2)):
+        d = tmp_path / f"case{dry_rc}-{apply_rc}"
+        d.mkdir()
+        r, calls = _apply_now(d, dry_rc, "", apply_rc, "")
+        assert r.stdout.rstrip().endswith("rc=1"), r.stdout
+        assert "cannot run" in r.stderr and "outside dstack's standard" not in r.stdout, (r.stdout, r.stderr)
+        assert len(calls) == ncalls, calls
 
 
 def test_apply_now_warns_but_never_fails_setup_on_a_nic_it_could_not_set(tmp_path):

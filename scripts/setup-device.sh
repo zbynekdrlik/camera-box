@@ -1339,6 +1339,10 @@ cat > /etc/networkd-dispatcher/routable.d/optimize-nic << NICEOF
 $(nic_standard_hook_cmd)
 NICEOF
 chmod +x /etc/networkd-dispatcher/routable.d/optimize-nic
+# dstack's setter reads and sets every NIC through ethtool; the image does not bake it in and STEP 16's
+# package line comes later, so the immediate apply below needs it now (else every read is empty, FAIL).
+command -v ethtool >/dev/null 2>&1 || { apt-get update -qq && apt-get install -y -qq ethtool --no-upgrade; } \
+  || fail "ethtool could not be installed -- dstack's NIC setter needs it (issue 1577)"
 nic_standard_install "$(_nic_standard_root)" cambox || fail "dstack's NIC standard could not be installed (above, issue 1577)"
 nic_standard_apply_now || fail "dstack's NIC standard is unusable (above, issue 1577)"
 

@@ -50,22 +50,36 @@ by dstack with `--no-dante` (issuecomment-7469784221).
 
 ## What the setter changes beyond EEE + pause
 
-dstack's setter also sets the per-chip `adapters` entries of every Realtek NIC with an entry: rtl8168
-(cambox onboard `r8169`, `10ec:8168`) ring / coalesce / PCI power. Every `-A` / `-G` / `-C` /
-`--set-eee` may renegotiate or reset that link; the `--dry-run` prints a `WARN` per such step. Read it
-on a cambox before the first apply (the cambox carries NDI + intercom on that port).
+dstack's setter also sets the per-chip `adapters` entries of every UP Realtek NIC with an entry (without
+`--all` it skips a Realtek NIC that is down): rtl8168 (cambox onboard `r8169`, `10ec:8168`) ring /
+coalesce / PCI power. Every `-A` / `-G` / `-C` / `--set-eee` may renegotiate or reset that link; the
+`--dry-run` prints a `WARN` per such step. Read it on a cambox before the first apply (the cambox
+carries NDI + intercom on that port).
 
-It never runs `ethtool -C` on a running `r8152` link and does not write usbcore quirks: the r8152
-coalescing and `usbcore.quirks` (the strih USB NICs) stay in our own setup (`strih-nic-driver.sh`). So
-the checker can still FAIL an UP rtl8156b on coalesce / the quirk until that setup has run, and it grades
-the rtl8168 firmware, which nothing sets. Those FAILs are real deviations, never a reason to narrow the
+The r8152 (rtl8156b, the strih USB NICs) is shared with our own setup:
+- dstack's setter writes the `k` (no-LPM) flag into the RUNTIME `/sys/module/usbcore/parameters/quirks`
+  (keeping the other entries) and runs `ethtool -C` only on an r8152 with no carrier, never on a running
+  link.
+- `strih-nic-driver.sh` keeps owning the boot-time `usbcore.quirks` (grub drop-in) and the r8152
+  coalescing on a running link. Both keep each other's entries.
+
+The checker can still FAIL an UP rtl8156b on coalesce until that setup has run, and it grades the
+rtl8168 firmware, which nothing sets. Those FAILs are real deviations, never a reason to narrow the
 grade.
+
+setup-device STEP 14 installs `ethtool` before the immediate apply: the cambox image does not bake it in
+and STEP 16's package line runs later, and dstack's setter reads every NIC through it.
 
 ## Known gaps
 
 - A NetworkManager NIC gets no networkd-dispatcher call: only the udev add / boot / setup apply.
 - Coldplug can run the launcher once per NIC in parallel (each a whole-box run); the setter only sets a
   value that reads outside the standard, so a second run is a no-op.
+- The coldplug rename race (cambox): a run that reads sysfs while another onboard port still carries its
+  kernel `ethN` name leaves that port out of `--no-dante`, so its pause is set off; once renamed it reads
+  "pause off", which the checker accepts, and the QNAP backpressure is gone until the next boot or
+  setup. The window is small (the initramfs usually renames first). A cambox launcher that finds no
+  `enp*` port at all prints one stderr (journal) line saying every pause is set off.
 - A `--no-dante` name that is not a wired NIC makes dstack's setter FAIL and set nothing: the launcher
   derives the names from sysfs, so this only happens when a port vanishes between the read and the run.
 
