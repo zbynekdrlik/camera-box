@@ -12,6 +12,8 @@ import sys
 import tarfile
 
 import pytest
+# issue 1569: these tests fix the `separate` cameras (cam7 = a Poprad camera at 10.76.9.67)
+pytestmark = pytest.mark.separate_layout
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from cambox_intercom_fakes_1566 import Box  # noqa: E402

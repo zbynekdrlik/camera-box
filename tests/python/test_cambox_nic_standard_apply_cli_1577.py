@@ -13,6 +13,8 @@ import sys
 from pathlib import Path
 
 import pytest
+# issue 1569: these tests fix the `separate` cameras (cam7 = a Poprad camera at 10.76.9.67)
+pytestmark = pytest.mark.separate_layout
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))

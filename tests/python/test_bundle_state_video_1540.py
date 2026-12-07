@@ -164,19 +164,25 @@ def test_the_module_is_in_both_deployed_file_lists():
 def test_a_camera_input_of_the_other_venue_is_not_reported_1569(tmp_path):
     """Owner 6.12.2026: strih-snv keeps the joint rig's JPEG XS inputs of the PP cameras (ready for the
     next joint event), but the map must show only this venue's cameras. A `JXS camN src` whose camN is
-    not a node of this box's venue is left out; this venue's camera and non-camera inputs stay."""
+    not a node of this box's venue is left out; this venue's camera and non-camera inputs stay.
+    The generated node table follows the committed rig layout (issue 1569): in `separate` cam1 is a
+    Poprad camera, in `joint` strih-snv has cam1 and cam2 is on no strih."""
+    from rig_layout_tree_1569 import committed_layout
+    separate = committed_layout() == "separate"
+    foreign = "cam1" if separate else "cam2"
     p = _log(tmp_path)
     _append(p, SRC.format(t="08:00:00.000", l=0, c=0))
-    _append(p, SRC.replace("cam3", "cam1").format(t="08:00:00.000", l=0, c=0))
+    _append(p, SRC.replace("cam3", foreign).format(t="08:00:00.000", l=0, c=0))
     _append(p, AUD.replace("JXS cam3 src", "CG-obs").format(t="08:00:00.000", r=10, u=0))
     f = bsv.VideoFollower("strih-snv")
     f.update(str(tmp_path))
     names = sorted(c["sink_input"] for c in f.snapshot()["connections"])
     assert names == ["CG-obs", "JXS cam3 src"], names
-    g = bsv.VideoFollower("strih-pp")
-    g.update(str(tmp_path))
-    names = sorted(c["sink_input"] for c in g.snapshot()["connections"])
-    assert names == ["CG-obs", "JXS cam1 src"], names
+    if separate:
+        g = bsv.VideoFollower("strih-pp")
+        g.update(str(tmp_path))
+        names = sorted(c["sink_input"] for c in g.snapshot()["connections"])
+        assert names == ["CG-obs", "JXS cam1 src"], names
 
 
 def test_the_program_input_names_the_venue_strih_as_its_source_1569(tmp_path):

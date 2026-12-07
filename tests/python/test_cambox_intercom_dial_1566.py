@@ -9,6 +9,13 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from test_cambox_intercom_stage2_1566 import REPO, Deploy  # noqa: E402
+import shutil  # noqa: E402
+
+import pytest  # noqa: E402
+from rig_layout_tree_1569 import boxes_as  # noqa: E402
+
+# issue 1569: these tests fix the `separate` cameras (cam7 = a Poprad camera at 10.76.9.67)
+pytestmark = pytest.mark.separate_layout
 
 
 def _resolve_ip(cam):
@@ -53,9 +60,14 @@ def test_a_camera_no_venue_lists_is_refused_before_anything_is_dialed(tmp_path):
     """A camera no strih fact file lists has no venue address: the deploy says so and names --ip, never
     falling back to an address that may belong to the other venue."""
     d = Deploy(tmp_path)
-    for env in sorted((d.root / "scripts" / "strih-boxes").glob("strih-*.env")):
+    # the tree's own `separate` facts (the marker would point the run at another copy), minus cam7
+    boxes = d.root / "scripts" / "strih-boxes"
+    shutil.rmtree(boxes)
+    boxes_as("separate", boxes)
+    for env in sorted(boxes.glob("strih-*.env")):
         text = env.read_text()
         env.write_text(text.replace("STRIH_CAMERAS=1 4 6 7", "STRIH_CAMERAS=1 4 6"))
-    r = d.run("--apply", "--force-live", "--box", "cam7")
+    r = d.run("--apply", "--force-live", "--box", "cam7",
+              STRIH_BOXES_DIR=str(boxes), DANTESYNC_FLEET_STRIH_BOXES_DIR=str(boxes))
     assert r.returncode == 2 and "--ip" in r.stderr and "venue" in r.stderr, (r.stdout, r.stderr)
     assert d.calls() == []
