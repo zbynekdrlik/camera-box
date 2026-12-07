@@ -50,6 +50,7 @@ import stat
 import subprocess
 from datetime import datetime, timedelta, timezone
 
+import rig_lease_queue as rlq
 import rig_lease_resources as rlr
 import rig_lease_state as rls
 
@@ -191,6 +192,12 @@ def acquire(lease_dir: str, body: dict, stale_secs: int, now: datetime | None = 
     expected = _expected_secs(body)
     resources = _resources(body)
     now = now or datetime.now(timezone.utc)
+    queued = rlq.waiter(lease_dir, now)
+    if queued is not None and queued.get("repo") != repo:
+        # issue 1580: a waiting camera-box run is first in line; this acquirer retries later
+        state = rls.lease_state(lease_dir, now, stale_secs)
+        return Reply(409, {"acquired": False, "holder": state.get("holder"),
+                           "heartbeat_age_s": state.get("heartbeat_age_s"), "queued": queued})
     release_at = rls.format_ts(now + timedelta(seconds=min(expected, LOOKAHEAD_S)))
     lease_id = secrets.token_hex(16)
     r = _bash(
