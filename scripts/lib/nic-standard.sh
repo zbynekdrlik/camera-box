@@ -24,7 +24,7 @@ if ! declare -F dstack_pinned_fetch >/dev/null; then
   # shellcheck source=scripts/lib/dstack-pinned.sh
   if [ "${BASH_SOURCE[0]%/*}" != "${BASH_SOURCE[0]}" ]; then . "${BASH_SOURCE[0]%/*}/dstack-pinned.sh"; else . ./dstack-pinned.sh; fi
 fi
-if ! declare -F obs_box_write_if_changed >/dev/null; then
+if ! declare -F _obs_box_write_text >/dev/null; then
   # shellcheck source=scripts/lib/obs-box-write.sh
   if [ "${BASH_SOURCE[0]%/*}" != "${BASH_SOURCE[0]}" ]; then . "${BASH_SOURCE[0]%/*}/obs-box-write.sh"; else . ./obs-box-write.sh; fi
 fi
