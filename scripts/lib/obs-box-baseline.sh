@@ -318,18 +318,18 @@ EOF
 sysctl -p /etc/sysctl.d/99-network-performance.conf 2>/dev/null || true
 
 # dstack's NIC standard on EVERY wired NIC, up or down (issue 1577, dstack#465; owner 20.11.2026: one
-# setting for every project). camera-box holds no value: the pinned standard + checker, the setter that
-# reads it, the udev add rule (before the link is up), a networkd-dispatcher hook for routable events,
-# and an immediate apply (rc.local re-runs the setter at every boot). The rig NIC's issue-1234 "pause
-# advertised ON" is gone: the standard's every_nic rule says pause off on every wired NIC.
+# setting for every project). camera-box holds no value and no setter: dstack's pinned standard, checker
+# and setter, the obs-box launcher (no --no-dante: pause off on every OBS-box NIC), the udev add rule
+# (before the link is up), a networkd-dispatcher hook for routable events, and an immediate apply
+# (rc.local re-runs it at every boot). The rig NIC's issue-1234 "pause advertised ON" is gone.
 mkdir -p /etc/networkd-dispatcher/routable.d
 cat > /etc/networkd-dispatcher/routable.d/optimize-nic <<NICEOF
 #!/bin/bash
-# dstack's NIC standard (issue 1577) on the interface that became routable on ${BOX}.
-$(nic_standard_hook_cmd '"$IFACE"')
+# dstack's NIC standard (issue 1577) on ${BOX}, whenever an interface becomes routable.
+$(nic_standard_hook_cmd)
 NICEOF
 chmod +x /etc/networkd-dispatcher/routable.d/optimize-nic
-nic_standard_install "$(_nic_standard_root)" || return 1
+nic_standard_install "$(_nic_standard_root)" obs-box || return 1
 nic_standard_apply_now || return 1
 echo "  sysctl: buffers+BBR+nodelay+IPv6-off applied; dstack NIC standard applied (rig NIC $NIC)"
 }

@@ -4,20 +4,26 @@
 #
 # scripts/lib/nic-standard.sh -- dstack's ONE NIC standard on every camera-box Linux box (issue 1577,
 # dstack #465; the owner 20.11.2026: "mali by sme mat jednotne funkcne nastavenia a nie ze co projekt to
-# ine nastavenie"). camera-box keeps NO NIC value of its own:
-#   * the VALUES: dstack's docs/nic-standard.json at the tag of scripts/dstack-nic-standard.pin (v10: EEE
-#     off and pause rx/tx off on every wired NIC), fetched by the exact tag and sha256-proved
-#     (dstack_pinned_fetch), installed to /usr/local/lib/camera-box/nic-standard/;
-#   * the GRADE: dstack's read-only tools/linux/nic-standard-check.py from the same tag, installed beside
-#     it; exit 0 = every row PASS (verify-strih item 32 / verify-imag (bb) row `nic-standard`, verify-device);
-#   * the SETTER: camera-box's scripts/nic_standard_apply.py installed as /usr/local/sbin/nic-standard-apply,
-#     which reads the installed standard and changes only a NIC that reads outside it. It runs from the
-#     udev add rule (before the link is up), rc.local (boot), the networkd-dispatcher hook and setup.
+# ine nastavenie"). camera-box keeps NO NIC value and NO setter of its own:
+#   * the VALUES: dstack's docs/nic-standard.json at the tag of scripts/dstack-nic-standard.pin (v11: EEE
+#     off and pause rx/tx off on every wired NIC, the Realtek entries), fetched by the exact tag and
+#     sha256-proved (dstack_pinned_fetch), installed to /usr/local/lib/camera-box/nic-standard/;
+#   * the SETTER: dstack's tools/linux/nic-standard-apply.py from the same tag, installed in the SAME folder
+#     (it loads the checker from its own folder);
+#   * the GRADE: dstack's read-only tools/linux/nic-standard-check.py from the same tag; exit 0 = every row
+#     PASS (verify-strih item 32 / verify-imag (bb) row `nic-standard`, verify-device (bd));
+#   * the LAUNCHER /usr/local/sbin/nic-standard-apply, rendered per ROLE (nic_standard_launcher_text): it
+#     holds no value, it names the NICs with no Dante leg (`--no-dante`, nic_standard_no_dante) and execs
+#     dstack's setter on the installed standard. It runs from the udev add rule, rc.local (OBS boxes), the
+#     networkd-dispatcher hook and setup. The checker gets the SAME `--no-dante` list.
+# ROLE: `obs-box` (no --no-dante: dstack ruled pause off for atlantic / ixgbe, dstack#465) or `cambox`
+# (every onboard port, cambox_lan_nics: a cambox carries no Dante leg, dstack 7.12.2026).
 # A value change is a dstack change + a pin bump here, never an edit of this lib.
 #
 # Seams: NIC_STANDARD_ROOT (the checkout), NIC_STANDARD_PIN_FILE, NIC_STANDARD_CACHE (default
 # <root>/dstack-release), NIC_STANDARD_URL (the raw base; tests file://), NIC_STANDARD_DIR,
-# NIC_STANDARD_APPLIER, NIC_STANDARD_UDEV_RULE, NIC_STANDARD_LEGACY_UDEV_RULE, NIC_STANDARD_OWNER;
+# NIC_STANDARD_APPLIER, NIC_STANDARD_UDEV_RULE, NIC_STANDARD_LEGACY_UDEV_RULE, NIC_STANDARD_OWNER,
+# NIC_STANDARD_SYS (the sysfs root the launcher and the gather derive --no-dante from; tests only);
 # udevadm / python3 from PATH.
 
 if ! declare -F dstack_pinned_fetch >/dev/null; then
@@ -28,59 +34,103 @@ if ! declare -F _obs_box_write_text >/dev/null; then
   # shellcheck source=scripts/lib/obs-box-write.sh
   if [ "${BASH_SOURCE[0]%/*}" != "${BASH_SOURCE[0]}" ]; then . "${BASH_SOURCE[0]%/*}/obs-box-write.sh"; else . ./obs-box-write.sh; fi
 fi
+if ! declare -F cambox_lan_nics >/dev/null; then
+  # shellcheck source=scripts/lib/cambox-dsync-unit.sh
+  if [ "${BASH_SOURCE[0]%/*}" != "${BASH_SOURCE[0]}" ]; then . "${BASH_SOURCE[0]%/*}/cambox-dsync-unit.sh"; else . ./cambox-dsync-unit.sh; fi
+fi
 
 _nic_standard_root() { printf '%s' "${NIC_STANDARD_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)}"; }
 
-# nic_standard_pin ROOT KEY -> the pin's value of KEY (TAG | COMMIT | VERSION | JSON_SHA256 | CHECK_SHA256).
+# nic_standard_pin ROOT KEY -> the pin's value of KEY (TAG | COMMIT | VERSION | JSON_SHA256 | CHECK_SHA256 |
+# APPLY_SHA256).
 nic_standard_pin() {
   dstack_pinned_value "${NIC_STANDARD_PIN_FILE:-${1:?tree required}/scripts/dstack-nic-standard.pin}" \
     "DSTACK_NIC_STANDARD_${2:?key required}" dstack-nic-standard
 }
 
-# The installed paths. The applier path is a constant: the udev rule and the hooks name it.
+# The installed paths. The launcher path is a constant: the udev rule and the hooks name it.
 nic_standard_dir() { printf '%s' "${NIC_STANDARD_DIR:-/usr/local/lib/camera-box/nic-standard}"; }
 nic_standard_applier() { printf '%s' /usr/local/sbin/nic-standard-apply; }
 _nic_standard_applier_dest() { printf '%s' "${NIC_STANDARD_APPLIER:-$(nic_standard_applier)}"; }
 _nic_standard_udev_dest() { printf '%s' "${NIC_STANDARD_UDEV_RULE:-/etc/udev/rules.d/70-nic-standard.rules}"; }
 
-# nic_standard_udev_rule -- the rule that runs the setter on every wired NIC the moment the device is added,
-# before its link comes up (a set on an UP link renegotiates it; r8152 forgets its settings on every USB
-# re-attach; the networkd-dispatcher hook never fires for a NetworkManager NIC). It replaces the dstack#465
-# follow-up's EEE-only 70-obs-box-eee-off.rules. A failed run only logs.
-nic_standard_udev_rule() {
-  printf '%s\n' '# camera-box (issue 1577): dstack NIC standard (EEE off, pause off) on every wired NIC at add, before the link is up' \
-    "ACTION==\"add\", SUBSYSTEM==\"net\", TEST==\"device\", TEST!=\"wireless\", TEST!=\"phy80211\", RUN+=\"$(nic_standard_applier) \$name\""
+# nic_standard_no_dante ROLE SYSROOT -> the NICs with no Dante leg, one per line (dstack's `--no-dante`: an
+# autonegotiated pause is kept there, a forced one is still turned off). Derived ON the box at every run from
+# the box's own fact, never a literal list: a cambox = every onboard `enp*` port (cambox_lan_nics, the
+# netplan LAN rule; the cable sits in either port, issue 1439); an OBS box = none. An unknown role is rc 1.
+nic_standard_no_dante() {
+  local role="${1-}" sys="${2-}" list=""
+  case "$role" in
+    cambox) list="$(cambox_lan_nics "$sys" 2>/dev/null)" || list="" ;;
+    obs-box) ;;
+    *) echo "nic_standard_no_dante: unknown role '${role}' (cambox | obs-box)" >&2; return 1 ;;
+  esac
+  [ -z "$list" ] || printf '%s\n' "${list//,/$'\n'}"
 }
 
-# nic_standard_hook_cmd [IFACE_EXPR] -- the ONE line the boot / dispatcher hooks run (never fails its caller).
-nic_standard_hook_cmd() { printf '%s %s|| true\n' "$(nic_standard_applier)" "${1:+$1 }"; }
+# nic_standard_launcher_text ROLE -> /usr/local/sbin/nic-standard-apply for ROLE: dstack's setter on the
+# installed standard with the role's `--no-dante` list, plus the caller's arguments (`--dry-run`). Called
+# without an interface: dstack's setter walks every wired NIC for eee / pause anyway, and a positional
+# IFACE only narrows its Realtek pass (a named non-Realtek NIC is a FAIL there).
+nic_standard_launcher_text() {
+  local role="${1-}"
+  case "$role" in cambox | obs-box) ;; *)
+    echo "nic_standard_launcher_text: unknown role '${role}' (cambox | obs-box)" >&2; return 1 ;; esac
+  printf '%s\n' '#!/bin/bash' \
+    "# camera-box (issue 1577): dstack's pinned NIC-standard setter, role ${role}; rendered by scripts/lib/nic-standard.sh." \
+    "# It holds no NIC value: it names the NICs with no Dante leg (--no-dante) and runs dstack's setter." \
+    'set -euo pipefail'
+  if [ "$role" = cambox ]; then declare -f cambox_lan_nics || return 1; fi
+  declare -f nic_standard_no_dante || return 1
+  printf '%s\n' "d=$(printf '%q' "$(nic_standard_dir)")" \
+    "mapfile -t nd < <(nic_standard_no_dante ${role} \"\${NIC_STANDARD_SYS:-/sys}\")" \
+    'a=(); for n in "${nd[@]}"; do a+=(--no-dante "$n"); done' \
+    'exec python3 -I "$d/nic-standard-apply.py" --standard "$d/nic-standard.json" "${a[@]}" "$@"'
+}
 
-# nic_standard_ensure ROOT -> prints <cache>/<tag> once the standard and the checker there carry the pinned
-# sha256 (fetched by the exact tag when missing). rc 1 + a named line otherwise.
+# nic_standard_udev_rule -- the rule that runs the launcher the moment a wired NIC is added, before its link
+# comes up (a set on an UP link may reset it; r8152 forgets its settings on every USB re-attach; the
+# networkd-dispatcher hook never fires for a NetworkManager NIC). It replaces the dstack#465 follow-up's
+# EEE-only 70-obs-box-eee-off.rules. A failed run only logs.
+nic_standard_udev_rule() {
+  printf '%s\n' '# camera-box (issue 1577): dstack NIC standard on every wired NIC at add, before the link is up' \
+    "ACTION==\"add\", SUBSYSTEM==\"net\", TEST==\"device\", TEST!=\"wireless\", TEST!=\"phy80211\", RUN+=\"$(nic_standard_applier)\""
+}
+
+# nic_standard_hook_cmd -- the ONE line the boot / dispatcher hooks run (never fails its caller).
+nic_standard_hook_cmd() { printf '%s || true\n' "$(nic_standard_applier)"; }
+
+# nic_standard_ensure ROOT -> prints <cache>/<tag> once the standard, the checker and the setter there carry
+# the pinned sha256 (fetched by the exact tag when missing). rc 1 + a named line otherwise.
 nic_standard_ensure() {
-  local root="${1:?tree required}" tag dir json_sha check_sha base
+  local root="${1:?tree required}" tag dir json_sha check_sha apply_sha base
   tag="$(nic_standard_pin "$root" TAG)" || return 1
   json_sha="$(nic_standard_pin "$root" JSON_SHA256)" || return 1
   check_sha="$(nic_standard_pin "$root" CHECK_SHA256)" || return 1
+  apply_sha="$(nic_standard_pin "$root" APPLY_SHA256)" || return 1
   dir="${NIC_STANDARD_CACHE:-${root%/}/dstack-release}/${tag}"
   base="${NIC_STANDARD_URL:-https://raw.githubusercontent.com/zbynekdrlik/dstack}"
   dstack_pinned_fetch dstack-nic-standard "$dir" "$base" "$tag" docs/nic-standard.json "$json_sha" || return 1
   dstack_pinned_fetch dstack-nic-standard "$dir" "$base" "$tag" tools/linux/nic-standard-check.py "$check_sha" || return 1
+  dstack_pinned_fetch dstack-nic-standard "$dir" "$base" "$tag" tools/linux/nic-standard-apply.py "$apply_sha" || return 1
   printf '%s\n' "$dir"
 }
 
-# nic_standard_install ROOT -- the standard + checker (0644) and the setter (0755) installed, the udev rule
-# written (udev reloaded only on a change), the retired EEE-only rule removed. Every file through
-# obs_box_write_if_changed (compare, rewrite only on a difference, one rename). rc 1 + a named line.
+# nic_standard_install ROOT ROLE -- dstack's standard, checker and setter (0644, ONE folder) installed, the
+# ROLE's launcher (0755) and the udev rule written (udev reloaded only on a change), the retired EEE-only
+# rule removed. Every file through obs_box_write_if_changed (compare, rewrite only on a difference, one
+# rename). rc 1 + a named line.
 nic_standard_install() {
-  local root="${1:?tree required}" src dir owner out legacy changed=0
+  local root="${1:?tree required}" role="${2-}" src dir owner out legacy changed=0 f
+  nic_standard_launcher_text "$role" >/dev/null || return 1
   src="$(nic_standard_ensure "$root")" || return 1
   dir="$(nic_standard_dir)"; owner="${NIC_STANDARD_OWNER:-root:root}"
   mkdir -p "$dir" "$(dirname "$(_nic_standard_applier_dest)")" "$(dirname "$(_nic_standard_udev_dest)")" \
     || { echo "nic-standard: cannot create the install dirs" >&2; return 1; }
-  obs_box_write_if_changed "${dir}/nic-standard.json" 0644 "$owner" nic-standard <"${src}/nic-standard.json" || return 1
-  obs_box_write_if_changed "${dir}/nic-standard-check.py" 0644 "$owner" nic-standard <"${src}/nic-standard-check.py" || return 1
-  obs_box_write_if_changed "$(_nic_standard_applier_dest)" 0755 "$owner" nic-standard <"${root%/}/scripts/nic_standard_apply.py" || return 1
+  for f in nic-standard.json nic-standard-check.py nic-standard-apply.py; do
+    obs_box_write_if_changed "${dir}/${f}" 0644 "$owner" nic-standard <"${src}/${f}" || return 1
+  done
+  obs_box_write_if_changed_rendered "$(_nic_standard_applier_dest)" 0755 "$owner" nic-standard nic_standard_launcher_text "$role" || return 1
   out="$(obs_box_write_if_changed_rendered "$(_nic_standard_udev_dest)" 0644 "$owner" nic-standard-udev nic_standard_udev_rule)" || return 1
   printf '%s\n' "$out"
   case "$out" in *written*) changed=1 ;; esac
@@ -94,20 +144,20 @@ nic_standard_install() {
   fi
 }
 
-# nic_standard_apply_now -- run the installed setter on every wired NIC: the dry run first (what changes, and
-# a WARNING for an UP link a change renegotiates), then the apply. rc 1 when the standard is unusable
-# (the setter's exit 2); a NIC it could not set is a WARNING here and a FAIL in verify (dstack's checker).
+# nic_standard_apply_now -- run the installed launcher: dstack's dry run first (its plan, and a WARNING when it
+# names a change that may reset a link), then the apply. rc 1 when the standard is unusable (the setter's
+# exit 2); a NIC it could not set is a WARNING here and a FAIL in verify (dstack's checker).
 nic_standard_apply_now() {
   local app plan rc=0
   app="$(_nic_standard_applier_dest)"
-  plan="$("$app" --standard "$(nic_standard_dir)/nic-standard.json" --dry-run 2>&1)" || rc=$?
+  plan="$("$app" --dry-run 2>&1)" || rc=$?
   printf '%s\n' "$plan" | sed 's/^/  nic-standard (plan): /'
   [ "$rc" != 2 ] || { echo "nic-standard: the installed standard is unusable (above): ask dstack" >&2; return 1; }
-  case "$plan" in *"link UP"*)
-    echo "  WARNING: nic-standard: a pause/EEE change on an UP link renegotiates it (a short link drop; the atlantic NIC reset for ~8 s on a VLAN add, 23.10.2026)" ;;
+  case $'\n'"$plan" in *$'\nWARN'*)
+    echo "  WARNING: nic-standard: the plan above changes an UP link, which may reset it (a short link drop; the atlantic NIC reset for ~8 s on a VLAN add, 23.10.2026)" ;;
   esac
   rc=0
-  plan="$("$app" --standard "$(nic_standard_dir)/nic-standard.json" 2>&1)" || rc=$?
+  plan="$("$app" 2>&1)" || rc=$?
   printf '%s\n' "$plan" | sed 's/^/  nic-standard: /'
   case "$rc" in
     0) ;;
@@ -117,48 +167,60 @@ nic_standard_apply_now() {
 }
 
 # nic_standard_expected ROOT -> `NICSTD_JSON_SHA=.. NICSTD_CHECK_SHA=.. NICSTD_APPLY_SHA=..` shell assignments
-# for a gather (computed on the caller's side from the pin and the repo's setter; empty when unreadable,
-# which the verdict grades FAIL).
+# for a gather: the pin's sha256 of dstack's three files (empty when unreadable, which the verdict grades FAIL).
 nic_standard_expected() {
   local root="${1:?tree required}" j c a
   j="$(nic_standard_pin "$root" JSON_SHA256 2>/dev/null)" || j=""
   c="$(nic_standard_pin "$root" CHECK_SHA256 2>/dev/null)" || c=""
-  a="$(dstack_pinned_sha "${root%/}/scripts/nic_standard_apply.py")"
+  a="$(nic_standard_pin "$root" APPLY_SHA256 2>/dev/null)" || a=""
   printf 'NICSTD_JSON_SHA=%q\nNICSTD_CHECK_SHA=%q\nNICSTD_APPLY_SHA=%q\n' "$j" "$c" "$a"
 }
 
-# nic_standard_gather -- read-only, any user (the checker needs no root), ON the box; uses NICSTD_*_SHA.
-# Prints nicstd_files= (both dstack files carry the pinned sha256), nicstd_apply= (the setter is the repo's),
-# nicstd_udev= (the rule is byte-identical), nicstd_check_rc= (dstack's checker exit) and nicstd_fail= (its
-# FAIL lines, `; `-joined). A missing python3/timeout/file reads as a non-zero rc, never a pass.
+# nic_standard_gather ROLE -- read-only, any user (the checker needs no root), ON the box; uses NICSTD_*_SHA.
+# Prints nicstd_files= (dstack's three files carry the pinned sha256), nicstd_apply= (the launcher is ROLE's,
+# byte for byte), nicstd_udev= (the rule is byte-identical), nicstd_check_rc= (dstack's checker exit, run
+# with ROLE's --no-dante list) and nicstd_fail= (its FAIL lines, `; `-joined). A missing
+# python3/timeout/file reads as a non-zero rc, never a pass.
 nic_standard_gather() {
-  local d out rc=0 files=0 apply=0 udev=0 j c a
+  local role="${1-}" d out rc=0 files=0 apply=0 udev=0 j c s n
+  local -a nd=() a=()
   d="$(nic_standard_dir)"
   j="$(sha256sum "$d/nic-standard.json" 2>/dev/null | cut -d' ' -f1 || true)"
   c="$(sha256sum "$d/nic-standard-check.py" 2>/dev/null | cut -d' ' -f1 || true)"
-  a="$(sha256sum "${NIC_STANDARD_APPLIER:-$(nic_standard_applier)}" 2>/dev/null | cut -d' ' -f1 || true)"
-  [ -n "${NICSTD_JSON_SHA:-}" ] && [ "$j" = "$NICSTD_JSON_SHA" ] && [ -n "${NICSTD_CHECK_SHA:-}" ] && [ "$c" = "$NICSTD_CHECK_SHA" ] && files=1
-  [ -n "${NICSTD_APPLY_SHA:-}" ] && [ "$a" = "$NICSTD_APPLY_SHA" ] && apply=1
+  s="$(sha256sum "$d/nic-standard-apply.py" 2>/dev/null | cut -d' ' -f1 || true)"
+  [ -n "${NICSTD_JSON_SHA:-}" ] && [ "$j" = "$NICSTD_JSON_SHA" ] && [ -n "${NICSTD_CHECK_SHA:-}" ] \
+    && [ "$c" = "$NICSTD_CHECK_SHA" ] && [ -n "${NICSTD_APPLY_SHA:-}" ] && [ "$s" = "$NICSTD_APPLY_SHA" ] && files=1
+  cmp -s "${NIC_STANDARD_APPLIER:-$(nic_standard_applier)}" <(nic_standard_launcher_text "$role" 2>/dev/null) && apply=1
   cmp -s "${NIC_STANDARD_UDEV_RULE:-/etc/udev/rules.d/70-nic-standard.rules}" <(nic_standard_udev_rule) && udev=1
-  out="$(timeout 120 python3 -I "$d/nic-standard-check.py" --standard "$d/nic-standard.json" 2>&1)" || rc=$?
+  mapfile -t nd < <(nic_standard_no_dante "$role" "${NIC_STANDARD_SYS:-/sys}" 2>/dev/null || true)
+  for n in "${nd[@]}"; do [ -z "$n" ] || a+=(--no-dante "$n"); done
+  out="$(timeout 120 python3 -I "$d/nic-standard-check.py" --standard "$d/nic-standard.json" "${a[@]}" 2>&1)" || rc=$?
   printf 'nicstd_files=%s\nnicstd_apply=%s\nnicstd_udev=%s\nnicstd_check_rc=%s\nnicstd_fail=%s\n' \
     "$files" "$apply" "$udev" "$rc" "$(printf '%s\n' "$out" | { grep -E '^FAIL' || true; } | tr -s ' ' | tr '|' '/' | paste -sd ';' -)"
 }
 
-# nic_standard_gather_snippet ROOT -> a self-contained read-only bash text (for ssh / bash -c) printing the
-# nicstd_* facts: the expected sha256 from ROOT + the gather and its helpers embedded by `declare -f`.
-nic_standard_gather_snippet() {
-  nic_standard_expected "${1:?tree required}"
-  declare -f nic_standard_dir nic_standard_applier nic_standard_udev_rule nic_standard_gather
-  printf '%s\n' nic_standard_gather
+# nic_standard_gather_functions -- `declare -f` of every function nic_standard_gather needs on the box.
+nic_standard_gather_functions() {
+  declare -f nic_standard_dir nic_standard_applier cambox_lan_nics nic_standard_no_dante \
+    nic_standard_launcher_text nic_standard_udev_rule nic_standard_gather
 }
 
-# nic_standard_verdict FILES APPLY UDEV CHECK_RC FAIL_LINES -> one detail line; rc 0 iff the box carries the
-# pinned standard, the repo's setter, the rule, and dstack's checker exits 0. Pure.
+# nic_standard_gather_snippet ROOT ROLE -> a self-contained read-only bash text (for ssh / bash -c) printing
+# the nicstd_* facts: the expected sha256 from ROOT + the gather and its helpers embedded by `declare -f`.
+nic_standard_gather_snippet() {
+  local role="${2-}"
+  nic_standard_launcher_text "$role" >/dev/null || return 1
+  nic_standard_expected "${1:?tree required}"
+  nic_standard_gather_functions
+  printf 'nic_standard_gather %s\n' "$role"
+}
+
+# nic_standard_verdict FILES LAUNCHER UDEV CHECK_RC FAIL_LINES -> one detail line; rc 0 iff the box carries
+# dstack's pinned standard + checker + setter, the role's launcher, the rule, and dstack's checker exits 0. Pure.
 nic_standard_verdict() {
   local files="${1-}" apply="${2-}" udev="${3-}" rc="${4-}" failed="${5-}" ok=0
   [ "$files" = 1 ] && [ "$apply" = 1 ] && [ "$udev" = 1 ] && [ "$rc" = 0 ] && ok=1
-  printf 'dstack pinned standard+checker=%s setter=%s udev-add-rule=%s checker exit=%s%s -- setup installs them (nic_standard_install) and applies the standard (issue 1577)\n' \
+  printf 'dstack pinned standard+checker+setter=%s launcher=%s udev-add-rule=%s checker exit=%s%s -- setup installs them (nic_standard_install) and applies the standard (issue 1577)\n' \
     "$files" "$apply" "$udev" "${rc:-unread}" "${failed:+ FAIL: ${failed}}"
   [ "$ok" = 1 ]
 }

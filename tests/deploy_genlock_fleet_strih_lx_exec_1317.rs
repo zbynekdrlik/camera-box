@@ -334,6 +334,7 @@ fn dstack_leg_filter_mirror(dir: &Path) -> PathBuf {
     for (rel, f) in [
         ("docs", "nic-standard.json"),
         ("tools/linux", "nic-standard-check.py"),
+        ("tools/linux", "nic-standard-apply.py"),
     ] {
         let d = base.join(format!("{tag}/{rel}"));
         fs::create_dir_all(&d).unwrap();

@@ -1,10 +1,11 @@
 """Fakes for issue 1577 (dstack's NIC standard): a fake sysfs, a STATEFUL fake ethtool and a file://
 mirror of the pinned dstack tag built from fixture bytes.
 
-The fake ethtool keeps every NIC's EEE status and pause rows in a JSON state file: `--show-eee` and `-a`
-print them in ethtool 6.x's shape, `--set-eee IF eee off` / `-A IF rx off tx off` change them and are
-logged, so a re-read after a set sees the new value (the setter's own read-back). A NIC listed in
-`fail_set` refuses its sets (rc 75); one listed in `unreadable` answers nothing.
+The fake ethtool keeps every NIC's EEE status, pause rows and pause autonegotiation in a JSON state
+file: `--show-eee` and `-a` print them in ethtool 6.x's shape, `--set-eee IF eee off` /
+`-A IF autoneg off rx off tx off` change them and are logged, so a re-read after a set sees the new
+value (dstack's setter reads every change back). A NIC listed in `fail_set` refuses its sets (rc 75);
+one listed in `unreadable` answers nothing.
 """
 import json
 import os
@@ -14,7 +15,8 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent.parent
 FIXTURES = REPO / "tests" / "fixtures" / "nic_standard_1577"
-APPLIER = REPO / "scripts" / "nic_standard_apply.py"
+# dstack's own setter (issue 1577 round 2, dstack v0.6.254): camera-box ships no setter of its own.
+APPLIER = FIXTURES / "nic-standard-apply.py"
 LIB = REPO / "scripts" / "lib" / "nic-standard.sh"
 PIN = REPO / "scripts" / "dstack-nic-standard.pin"
 
@@ -41,7 +43,8 @@ elif args[0] == "-a":
     if n["pause"] == "not supported":
         sys.stderr.write("netlink error: Operation not supported\n"); sys.exit(75)
     rx, tx = n["pause"]
-    print(f"Pause parameters for {args[1]}:\nAutonegotiate:\ton\nRX:\t\t{rx}\nTX:\t\t{tx}\nRX negotiated: {rx}\nTX negotiated: {tx}")
+    an = n.get("autoneg", "on")
+    print(f"Pause parameters for {args[1]}:\nAutonegotiate:\t{an}\nRX:\t\t{rx}\nTX:\t\t{tx}\nRX negotiated: {rx}\nTX negotiated: {tx}")
 elif args[0] == "--set-eee":
     n = nic(args[1])
     if args[1] in st.get("fail_set", []):
@@ -54,6 +57,7 @@ elif args[0] == "-A":
     rx, tx = n["pause"]
     pairs = dict(zip(args[2::2], args[3::2]))
     n["pause"] = [pairs.get("rx", rx), pairs.get("tx", tx)]
+    n["autoneg"] = pairs.get("autoneg", n.get("autoneg", "on"))
 else:
     sys.exit(64)
 with open(state_path, "w") as f:
@@ -81,7 +85,8 @@ def make_sysfs(root, nics):
 
 
 def make_ethtool(tmp, nics, fail_set=(), unreadable=()):
-    """nics: name -> {'eee': 'enabled - inactive'|'disabled'|'not supported', 'pause': ['on','on']|'not supported'}."""
+    """nics: name -> {'eee': 'enabled - inactive'|'disabled'|'not supported', 'pause': ['on','on']|'not supported',
+    optional 'autoneg': 'on' (default) | 'off' (a FORCED pause)}."""
     tmp = Path(tmp)
     state = tmp / "ethtool-state.json"
     log = tmp / "ethtool.log"
@@ -104,10 +109,23 @@ def standard_path():
     return FIXTURES / "nic-standard.json"
 
 
+# dstack's setter takes its sysfs root and usbcore quirks path as main() arguments (no CLI flag): run
+# its pinned file as a module, in a fresh `python3 -I`, with those two pointed into the test dir.
+_RUN_SETTER = (
+    "import importlib.util, sys\n"
+    "spec = importlib.util.spec_from_file_location('nic_standard_apply', sys.argv[1])\n"
+    "m = importlib.util.module_from_spec(spec)\n"
+    "spec.loader.exec_module(m)\n"
+    "sys.exit(m.main(sys.argv[4:], sysfs=sys.argv[2], quirks_path=sys.argv[3]))\n"
+)
+
+
 def apply(args, bindir, sysfs, standard=None):
     env = dict(os.environ)
     env["PATH"] = f"{bindir}:{env['PATH']}"
-    cmd = ["python3", "-I", str(APPLIER), "--standard", str(standard or standard_path()), "--sysfs", str(sysfs), *args]
+    quirks = Path(sysfs).parent.parent / "usbcore-quirks"
+    cmd = ["python3", "-I", "-c", _RUN_SETTER, str(APPLIER), str(sysfs), str(quirks),
+           "--standard", str(standard or standard_path()), *args]
     return subprocess.run(cmd, capture_output=True, text=True, env=env)
 
 
@@ -120,11 +138,13 @@ def pin_value(key):
 
 
 def mirror(tmp):
-    """A file:// mirror of the pinned tag: <mirror>/<tag>/docs/nic-standard.json + tools/linux/nic-standard-check.py."""
+    """A file:// mirror of the pinned tag: <mirror>/<tag>/docs/nic-standard.json + tools/linux/nic-standard-check.py
+    + tools/linux/nic-standard-apply.py."""
     tag = pin_value("DSTACK_NIC_STANDARD_TAG")
     base = Path(tmp) / "mirror"
     (base / tag / "docs").mkdir(parents=True)
     (base / tag / "tools" / "linux").mkdir(parents=True)
     (base / tag / "docs" / "nic-standard.json").write_bytes((FIXTURES / "nic-standard.json").read_bytes())
     (base / tag / "tools" / "linux" / "nic-standard-check.py").write_bytes((FIXTURES / "nic-standard-check.py").read_bytes())
+    (base / tag / "tools" / "linux" / "nic-standard-apply.py").write_bytes((FIXTURES / "nic-standard-apply.py").read_bytes())
     return base, tag

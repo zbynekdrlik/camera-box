@@ -127,7 +127,7 @@ if ! declare -F strih_dante_leg_filter_ensure >/dev/null; then   # issue 1519: d
   # shellcheck source=scripts/lib/strih-dante-leg-filter.sh
   . "$(dirname "${BASH_SOURCE[0]}")/strih-dante-leg-filter.sh"
 fi
-if ! declare -F nic_standard_ensure >/dev/null; then   # issue 1577: dstack's pinned NIC standard + checker
+if ! declare -F nic_standard_ensure >/dev/null; then   # issue 1577: dstack's pinned NIC standard + checker + setter
   # shellcheck source=scripts/lib/nic-standard.sh
   . "$(dirname "${BASH_SOURCE[0]}")/nic-standard.sh"
 fi
@@ -700,7 +700,7 @@ strih_lx_prepare() {
   strih_dante_leg_filter_ensure "$w/repo" >/dev/null \
     || { _strih_lx_fail tree 1 3 "dstack's pinned Dante-leg filter, issue 1519 (above)"; return; }
   nic_standard_ensure "$w/repo" >/dev/null \
-    || { _strih_lx_fail tree 1 3 "dstack's pinned NIC standard + checker, issue 1577 (above)"; return; }
+    || { _strih_lx_fail tree 1 3 "dstack's pinned NIC standard + checker + setter, issue 1577 (above)"; return; }
   local hub_tag; hub_tag="$(strih_intercom_pin_tag "$w/repo")" || { _strih_lx_fail tree 1 3 "the intercom pin has no tag (above)"; return; }
   for b in "${box_list[@]}"; do
     STRIH_LX_BOX="$b"

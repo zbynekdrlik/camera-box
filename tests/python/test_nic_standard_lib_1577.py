@@ -1,4 +1,5 @@
-"""Issue 1577: scripts/lib/nic-standard.sh -- fetch by the pinned tag + sha256, install, gather, verdict.
+"""Issue 1577: scripts/lib/nic-standard.sh -- fetch by the pinned tag + sha256, install, the per-role
+launcher of dstack's setter, gather, verdict.
 
 Every bash run sources the lib under the CALLER's `set -euo pipefail` (setup-strih / verify-strih),
 values go in as positional arguments, never inside the script text.
@@ -47,43 +48,58 @@ def _install_env(tmp_path, base):
     }
 
 
+def _install(env, role="obs-box"):
+    return _bash('nic_standard_install "$1" "$2"', str(F.REPO), role, env=env)
+
+
 # ---- ensure: the exact tag, the pinned bytes, never another file -------------------------------
 
-def test_ensure_fetches_both_files_by_the_pinned_tag_and_proves_them(tmp_path):
+def _ensure_env(tmp_path, base):
+    return {"NIC_STANDARD_URL": f"file://{base}", "NIC_STANDARD_CACHE": str(tmp_path / "cache")}
+
+
+def test_ensure_fetches_all_three_files_by_the_pinned_tag_and_proves_them(tmp_path):
     base, tag = F.mirror(tmp_path)
-    r = _bash('nic_standard_ensure "$1"', str(F.REPO),
-              env={"NIC_STANDARD_URL": f"file://{base}", "NIC_STANDARD_CACHE": str(tmp_path / "cache")})
+    r = _bash('nic_standard_ensure "$1"', str(F.REPO), env=_ensure_env(tmp_path, base))
     assert r.returncode == 0, r.stderr
     d = Path(r.stdout.strip())
     assert d == tmp_path / "cache" / tag
     assert _sha(d / "nic-standard.json") == F.pin_value("DSTACK_NIC_STANDARD_JSON_SHA256")
     assert _sha(d / "nic-standard-check.py") == F.pin_value("DSTACK_NIC_STANDARD_CHECK_SHA256")
+    assert _sha(d / "nic-standard-apply.py") == F.pin_value("DSTACK_NIC_STANDARD_APPLY_SHA256")
 
 
 def test_ensure_refuses_bytes_that_are_not_the_pin_and_leaves_none(tmp_path):
     base, tag = F.mirror(tmp_path)
     (base / tag / "docs" / "nic-standard.json").write_text('{"schema": "tampered"}\n')
-    r = _bash('nic_standard_ensure "$1"', str(F.REPO),
-              env={"NIC_STANDARD_URL": f"file://{base}", "NIC_STANDARD_CACHE": str(tmp_path / "cache")})
+    r = _bash('nic_standard_ensure "$1"', str(F.REPO), env=_ensure_env(tmp_path, base))
     assert r.returncode == 1
     assert "the pin says" in r.stderr
     assert not (tmp_path / "cache" / tag / "nic-standard.json").exists()
     assert not list((tmp_path / "cache" / tag).glob("*.part"))
 
 
+def test_ensure_refuses_a_setter_that_is_not_the_pin(tmp_path):
+    base, tag = F.mirror(tmp_path)
+    (base / tag / "tools" / "linux" / "nic-standard-apply.py").write_text("print('other setter')\n")
+    r = _bash('nic_standard_ensure "$1"', str(F.REPO), env=_ensure_env(tmp_path, base))
+    assert r.returncode == 1
+    assert "tools/linux/nic-standard-apply.py" in r.stderr and "the pin says" in r.stderr
+    assert not (tmp_path / "cache" / tag / "nic-standard-apply.py").exists()
+
+
 def test_ensure_refuses_a_missing_tag(tmp_path):
     base, tag = F.mirror(tmp_path)
     pin = tmp_path / "pin"
     pin.write_text(F.PIN.read_text().replace(tag, "v0.0.1"))
-    r = _bash('nic_standard_ensure "$1"', str(F.REPO),
-              env={"NIC_STANDARD_URL": f"file://{base}", "NIC_STANDARD_CACHE": str(tmp_path / "cache"),
-                   "NIC_STANDARD_PIN_FILE": str(pin)})
+    env = dict(_ensure_env(tmp_path, base), NIC_STANDARD_PIN_FILE=str(pin))
+    r = _bash('nic_standard_ensure "$1"', str(F.REPO), env=env)
     assert r.returncode == 1 and "cannot fetch" in r.stderr and "never another file" in r.stderr
 
 
 def test_ensure_keeps_a_cached_file_and_never_refetches(tmp_path):
     base, tag = F.mirror(tmp_path)
-    env = {"NIC_STANDARD_URL": f"file://{base}", "NIC_STANDARD_CACHE": str(tmp_path / "cache")}
+    env = _ensure_env(tmp_path, base)
     assert _bash('nic_standard_ensure "$1"', str(F.REPO), env=env).returncode == 0
     (base / tag / "docs" / "nic-standard.json").unlink()   # the mirror is gone: the cache serves
     assert _bash('nic_standard_ensure "$1"', str(F.REPO), env=env).returncode == 0
@@ -99,27 +115,32 @@ def test_the_leg_filter_still_fetches_through_the_shared_helper(tmp_path):
     assert f"dstack-leg-filter: cannot fetch file://{tmp_path}/none/{tag}/tools/linux/dante-leg.nft" in r.stderr
 
 
-# ---- install --------------------------------------------------------------------------------
+# ---- install + the launcher ---------------------------------------------------------------------
 
-def test_install_writes_the_pinned_files_the_setter_and_the_rule_then_is_idempotent(tmp_path):
+def test_install_writes_dstacks_three_files_the_launcher_and_the_rule_then_is_idempotent(tmp_path):
     base, tag = F.mirror(tmp_path)
     env = _install_env(tmp_path, base)
     legacy = Path(env["NIC_STANDARD_LEGACY_UDEV_RULE"])
     legacy.parent.mkdir(parents=True)
     legacy.write_text("old EEE-only rule\n")
-    r = _bash('nic_standard_install "$1"', str(F.REPO), env=env)
+    r = _install(env)
     assert r.returncode == 0, r.stderr + r.stdout
     d = Path(env["NIC_STANDARD_DIR"])
     assert _sha(d / "nic-standard.json") == F.pin_value("DSTACK_NIC_STANDARD_JSON_SHA256")
     assert _sha(d / "nic-standard-check.py") == F.pin_value("DSTACK_NIC_STANDARD_CHECK_SHA256")
+    # dstack's setter sits in the checker's folder: it loads the checker from its own directory
+    assert _sha(d / "nic-standard-apply.py") == F.pin_value("DSTACK_NIC_STANDARD_APPLY_SHA256")
     app = Path(env["NIC_STANDARD_APPLIER"])
-    assert app.read_bytes() == F.APPLIER.read_bytes() and os.access(app, os.X_OK)
+    assert os.access(app, os.X_OK)
+    text = app.read_text()
+    assert 'exec python3 -I "$d/nic-standard-apply.py" --standard "$d/nic-standard.json"' in text
+    assert f"d={d}\n" in text
     rule = Path(env["NIC_STANDARD_UDEV_RULE"]).read_text()
-    assert 'RUN+="/usr/local/sbin/nic-standard-apply $name"' in rule
+    assert rule.rstrip().endswith('RUN+="/usr/local/sbin/nic-standard-apply"'), rule
     assert 'TEST!="wireless"' in rule and 'ACTION=="add"' in rule
     assert not legacy.exists() and "removed the retired EEE-only rule" in r.stdout
     assert (tmp_path / "udevadm.log").read_text() == "control --reload-rules\n"
-    again = _bash('nic_standard_install "$1"', str(F.REPO), env=env)
+    again = _install(env)
     assert again.returncode == 0 and "written" not in again.stdout
     assert (tmp_path / "udevadm.log").read_text() == "control --reload-rules\n"   # no second reload
 
@@ -128,17 +149,60 @@ def test_install_refuses_when_the_pin_cannot_be_met(tmp_path):
     base, tag = F.mirror(tmp_path)
     (base / tag / "tools" / "linux" / "nic-standard-check.py").write_text("print('other')\n")
     env = _install_env(tmp_path, base)
-    r = _bash('nic_standard_install "$1"', str(F.REPO), env=env)
-    assert r.returncode == 1
+    assert _install(env).returncode == 1
     assert not Path(env["NIC_STANDARD_APPLIER"]).exists()
 
 
-def test_hook_cmd_never_fails_its_caller():
-    r = _bash('nic_standard_hook_cmd; nic_standard_hook_cmd "\\$IFACE"')
-    assert r.stdout.splitlines() == [
-        "/usr/local/sbin/nic-standard-apply || true",
-        "/usr/local/sbin/nic-standard-apply $IFACE || true",
-    ]
+def test_install_refuses_an_unknown_role_before_touching_anything(tmp_path):
+    base, tag = F.mirror(tmp_path)
+    env = _install_env(tmp_path, base)
+    for role in ("", "strih"):
+        r = _install(env, role)
+        assert r.returncode == 1 and "unknown role" in r.stderr, role
+    assert not (tmp_path / "inst").exists()
+
+
+def _run_launcher(tmp_path, role, kinds, *args):
+    """Install ROLE's launcher, then run it on a fake sysfs with a python3 stub that logs its argv."""
+    base, tag = F.mirror(tmp_path)
+    env = _install_env(tmp_path, base)
+    assert _install(env, role).returncode == 0
+    sysfs = F.make_sysfs(tmp_path / "sys", kinds)
+    stub = tmp_path / "py"
+    stub.mkdir()
+    log = tmp_path / "python3.argv"
+    (stub / "python3").write_text(f'#!/bin/bash\nprintf "%s\\n" "$@" > "{log}"\nexit 7\n')
+    (stub / "python3").chmod(0o755)
+    e = dict(os.environ, PATH=f"{stub}:{os.environ['PATH']}", NIC_STANDARD_SYS=str(sysfs.parent.parent))
+    r = subprocess.run([env["NIC_STANDARD_APPLIER"], *args], capture_output=True, text=True, env=e)
+    return r, log.read_text().splitlines(), Path(env["NIC_STANDARD_DIR"])
+
+
+def test_the_cambox_launcher_names_every_onboard_port_no_dante(tmp_path):
+    """A cambox's onboard ports carry no Dante leg (dstack 7.12.2026): every `enp*` port with a device,
+    cabled or not, goes to dstack's setter as --no-dante; the USB camera link and a VLAN do not."""
+    kinds = {"enp1s0": "wired", "enp2s0": "wired-down", "enx001122": "wired", "enp1s0.70": "virtual"}
+    r, argv, d = _run_launcher(tmp_path, "cambox", kinds, "--dry-run")
+    assert r.returncode == 7, r.stderr   # the launcher execs the setter: its exit code is the setter's
+    assert argv == ["-I", str(d / "nic-standard-apply.py"), "--standard", str(d / "nic-standard.json"),
+                    "--no-dante", "enp1s0", "--no-dante", "enp2s0", "--dry-run"], argv
+
+
+def test_the_cambox_launcher_with_no_onboard_port_passes_no_list(tmp_path):
+    r, argv, d = _run_launcher(tmp_path, "cambox", {"enx001122": "wired"})
+    assert r.returncode == 7, r.stderr
+    assert "--no-dante" not in argv, argv
+
+
+def test_the_obs_box_launcher_passes_no_no_dante(tmp_path):
+    """dstack ruled pause off on the OBS boxes (atlantic, ixgbe, r8152): no NIC is --no-dante there."""
+    r, argv, d = _run_launcher(tmp_path, "obs-box", {"enp7s0": "wired", "enp56s0": "wired"})
+    assert argv == ["-I", str(d / "nic-standard-apply.py"), "--standard", str(d / "nic-standard.json")], argv
+
+
+def test_hook_cmd_runs_the_launcher_for_the_whole_box_and_never_fails_its_caller():
+    r = _bash('nic_standard_hook_cmd')
+    assert r.stdout.splitlines() == ["/usr/local/sbin/nic-standard-apply || true"]
 
 
 # ---- gather + verdict --------------------------------------------------------------------------
@@ -152,10 +216,10 @@ def _fake_checker_timeout(tmp_path, rc, out):
     return stub
 
 
-def _gather(tmp_path, env, rc, out):
+def _gather(tmp_path, env, rc, out, role="obs-box"):
     stub = _fake_checker_timeout(tmp_path, rc, out)
     e = dict(env, PATH=f"{stub}:{env['PATH']}")
-    snippet = _bash('nic_standard_gather_snippet "$1"', str(F.REPO), env=e)
+    snippet = _bash('nic_standard_gather_snippet "$1" "$2"', str(F.REPO), role, env=e)
     assert snippet.returncode == 0, snippet.stderr
     r = subprocess.run(["bash", "-c", "set -euo pipefail\n" + snippet.stdout], capture_output=True, text=True, env=e)
     assert r.returncode == 0, r.stderr
@@ -165,18 +229,19 @@ def _gather(tmp_path, env, rc, out):
 def test_gather_reads_ok_on_an_installed_box_whose_checker_passes(tmp_path):
     base, tag = F.mirror(tmp_path)
     env = _install_env(tmp_path, base)
-    assert _bash('nic_standard_install "$1"', str(F.REPO), env=env).returncode == 0
+    assert _install(env).returncode == 0
     facts = _gather(tmp_path, env, 0, "PASS  enp7s0  pause:rx")
     assert facts == {"nicstd_files": "1", "nicstd_apply": "1", "nicstd_udev": "1",
                      "nicstd_check_rc": "0", "nicstd_fail": ""}
     v = _bash('nic_standard_verdict "$@"', "1", "1", "1", "0", "")
     assert v.returncode == 0, v.stdout
+    assert "standard+checker+setter=1 launcher=1 udev-add-rule=1 checker exit=0" in v.stdout
 
 
 def test_gather_carries_the_checkers_fail_lines_and_rc(tmp_path):
     base, tag = F.mirror(tmp_path)
     env = _install_env(tmp_path, base)
-    assert _bash('nic_standard_install "$1"', str(F.REPO), env=env).returncode == 0
+    assert _install(env).returncode == 0
     out = "FAIL  enp7s0  pause:rx  expected=off|not supported  actual=on\nPASS  enp7s0  eee:status"
     facts = _gather(tmp_path, env, 1, out)
     assert facts["nicstd_check_rc"] == "1"
@@ -194,12 +259,57 @@ def test_gather_reads_a_box_without_the_install_as_not_ok(tmp_path):
     assert facts["nicstd_files"] == "0" and facts["nicstd_apply"] == "0" and facts["nicstd_udev"] == "0"
 
 
-def test_gather_reads_a_changed_setter_as_not_ok(tmp_path):
+def test_gather_reads_a_changed_launcher_as_not_ok(tmp_path):
     base, tag = F.mirror(tmp_path)
     env = _install_env(tmp_path, base)
-    assert _bash('nic_standard_install "$1"', str(F.REPO), env=env).returncode == 0
+    assert _install(env).returncode == 0
     Path(env["NIC_STANDARD_APPLIER"]).write_text("#!/bin/sh\nexit 0\n")
     assert _gather(tmp_path, env, 0, "")["nicstd_apply"] == "0"
+
+
+def test_gather_reads_a_changed_dstack_setter_as_not_ok(tmp_path):
+    base, tag = F.mirror(tmp_path)
+    env = _install_env(tmp_path, base)
+    assert _install(env).returncode == 0
+    (Path(env["NIC_STANDARD_DIR"]) / "nic-standard-apply.py").write_text("print('edited')\n")
+    assert _gather(tmp_path, env, 0, "")["nicstd_files"] == "0"
+
+
+def test_gather_reads_the_other_roles_launcher_as_not_ok(tmp_path):
+    """A cambox carrying the OBS-box launcher would turn its negotiated pause off: not the role's."""
+    base, tag = F.mirror(tmp_path)
+    env = _install_env(tmp_path, base)
+    assert _install(env, "obs-box").returncode == 0
+    assert _gather(tmp_path, env, 0, "", role="cambox")["nicstd_apply"] == "0"
+
+
+def test_gather_runs_dstacks_checker_with_the_roles_no_dante_list(tmp_path):
+    """The checker gets the SAME --no-dante list as the setter (derived on the box from its ports)."""
+    base, tag = F.mirror(tmp_path)
+    env = _install_env(tmp_path, base)
+    assert _install(env, "cambox").returncode == 0
+    sysfs = F.make_sysfs(tmp_path / "sys", {"enp1s0": "wired", "enp2s0": "wired-down", "enx0a": "wired"})
+    stub = tmp_path / "chk"
+    stub.mkdir()
+    log = tmp_path / "checker.argv"
+    (stub / "timeout").write_text(f'#!/bin/bash\nprintf "%s\\n" "$@" > "{log}"\nexit 0\n')
+    (stub / "timeout").chmod(0o755)
+    e = dict(env, PATH=f"{stub}:{env['PATH']}", NIC_STANDARD_SYS=str(sysfs.parent.parent))
+    snippet = _bash('nic_standard_gather_snippet "$1" cambox', str(F.REPO), env=e)
+    assert snippet.returncode == 0, snippet.stderr
+    r = subprocess.run(["bash", "-c", "set -euo pipefail\n" + snippet.stdout], capture_output=True, text=True, env=e)
+    assert r.returncode == 0, r.stderr
+    facts = dict(ln.split("=", 1) for ln in r.stdout.splitlines())
+    assert facts["nicstd_apply"] == "1" and facts["nicstd_files"] == "1", facts
+    d = Path(env["NIC_STANDARD_DIR"])
+    assert log.read_text().splitlines() == [
+        "120", "python3", "-I", str(d / "nic-standard-check.py"), "--standard", str(d / "nic-standard.json"),
+        "--no-dante", "enp1s0", "--no-dante", "enp2s0"]
+
+
+def test_gather_snippet_refuses_an_unknown_role():
+    r = _bash('nic_standard_gather_snippet "$1" ""', str(F.REPO))
+    assert r.returncode == 1 and "unknown role" in r.stderr
 
 
 def test_verdict_needs_every_fact():
@@ -208,7 +318,7 @@ def test_verdict_needs_every_fact():
         assert _bash('nic_standard_verdict "$@"', *args).returncode == 1, args
 
 
-def test_expected_shas_read_under_set_e_even_without_a_setter(tmp_path):
+def test_expected_shas_read_under_set_e_even_without_a_file(tmp_path):
     """nic_standard_expected runs in verify on dev1 under set -euo pipefail: an unreadable file is an
     empty sha (graded FAIL later), never an abort of the whole verify."""
     r = _bash('dstack_pinned_sha "$1"; echo "rc=$?"; v="$(dstack_pinned_sha "$1")"; echo "v=[$v]"',
@@ -216,53 +326,70 @@ def test_expected_shas_read_under_set_e_even_without_a_setter(tmp_path):
     assert r.returncode == 0 and r.stdout.splitlines() == ["rc=0", "v=[]"], r.stderr
 
 
+def test_expected_names_the_three_pinned_shas():
+    r = _bash('nic_standard_expected "$1"', str(F.REPO))
+    assert r.returncode == 0, r.stderr
+    assert r.stdout.splitlines() == [
+        f"NICSTD_JSON_SHA={F.pin_value('DSTACK_NIC_STANDARD_JSON_SHA256')}",
+        f"NICSTD_CHECK_SHA={F.pin_value('DSTACK_NIC_STANDARD_CHECK_SHA256')}",
+        f"NICSTD_APPLY_SHA={F.pin_value('DSTACK_NIC_STANDARD_APPLY_SHA256')}",
+    ]
+
+
 # ---- apply_now: the dry run first, then the apply; only an unusable standard fails setup ----------
 
 def _apply_now(tmp_path, dry_rc, dry_out, apply_rc, apply_out):
-    """Run the real nic_standard_apply_now against a fake setter that logs its argv and answers the
+    """Run the real nic_standard_apply_now against a fake launcher that logs its argv and answers the
     dry run and the apply with the given output + exit code."""
     app = tmp_path / "sbin" / "nic-standard-apply"
     app.parent.mkdir(parents=True)
     log = tmp_path / "setter.log"
+    (tmp_path / "dry.out").write_text(dry_out + "\n")
+    (tmp_path / "apply.out").write_text(apply_out + "\n")
     app.write_text(
         "#!/bin/bash\n"
         f'echo "$*" >> "{log}"\n'
         'case " $* " in\n'
-        f'  *" --dry-run "*) printf "%s\\n" "{dry_out}"; exit {dry_rc} ;;\n'
-        f'  *) printf "%s\\n" "{apply_out}"; exit {apply_rc} ;;\n'
+        f'  *" --dry-run "*) cat "{tmp_path}/dry.out"; exit {dry_rc} ;;\n'
+        f'  *) cat "{tmp_path}/apply.out"; exit {apply_rc} ;;\n'
         "esac\n")
     app.chmod(0o755)
-    env = {"NIC_STANDARD_APPLIER": str(app), "NIC_STANDARD_DIR": str(tmp_path / "lib")}
-    r = _bash('rc=0; nic_standard_apply_now || rc=$?; echo "rc=$rc"', env=env)
+    r = _bash('rc=0; nic_standard_apply_now || rc=$?; echo "rc=$rc"', env={"NIC_STANDARD_APPLIER": str(app)})
     calls = log.read_text().splitlines() if log.exists() else []
     return r, calls
 
 
 def test_apply_now_runs_the_dry_run_then_the_apply_and_passes_a_clean_box(tmp_path):
-    r, calls = _apply_now(tmp_path, 0, "enp3s0: in standard", 0, "enp3s0: in standard")
+    r, calls = _apply_now(tmp_path, 0, "0 change(s) planned, 0 FAIL", 0, "0 change(s) made")
     assert r.returncode == 0, r.stderr
     assert r.stdout.rstrip().endswith("rc=0"), r.stdout
-    assert len(calls) == 2 and "--dry-run" in calls[0] and "--dry-run" not in calls[1], calls
-    std = str(tmp_path / "lib" / "nic-standard.json")
-    assert all(f"--standard {std}" in c for c in calls), calls
+    # the launcher carries the standard and the --no-dante list: apply_now adds only --dry-run
+    assert calls == ["--dry-run", ""], calls
     assert "WARNING" not in r.stdout
 
 
-def test_apply_now_warns_before_changing_an_up_link(tmp_path):
-    r, calls = _apply_now(tmp_path, 0, "enp7s0: pause rx/tx on -> off (link UP)", 0, "enp7s0: set")
+def test_apply_now_warns_before_a_change_dstack_says_may_reset_a_link(tmp_path):
+    plan = "PLAN  enp7s0  pause  on -> off  (ethtool -A)\nWARN  enp7s0  pause: may renegotiate or reset the link"
+    r, calls = _apply_now(tmp_path, 0, plan, 0, "DONE  enp7s0  pause")
     assert r.returncode == 0, r.stderr
     out = r.stdout
-    assert out.index("nic-standard (plan): enp7s0") < out.index("WARNING: nic-standard: a pause/EEE change on an UP link") \
-        < out.index("nic-standard: enp7s0: set"), out
+    assert out.index("nic-standard (plan): PLAN  enp7s0") \
+        < out.index("WARNING: nic-standard: the plan above changes an UP link") \
+        < out.index("nic-standard: DONE  enp7s0"), out
     assert len(calls) == 2 and out.rstrip().endswith("rc=0")
 
 
+def test_apply_now_does_not_warn_on_a_plan_without_a_warn_line(tmp_path):
+    r, calls = _apply_now(tmp_path, 0, "INFO  enp1s0  pause  kept: negotiated", 0, "0 change(s) made")
+    assert "WARNING" not in r.stdout and r.stdout.rstrip().endswith("rc=0"), r.stdout
+
+
 def test_apply_now_fails_setup_on_an_unusable_standard_and_never_applies(tmp_path):
-    r, calls = _apply_now(tmp_path, 2, "unknown rule key pause:autoneg", 0, "")
+    r, calls = _apply_now(tmp_path, 2, "FAIL  cannot read the standard", 0, "")
     assert r.returncode == 0, r.stderr
     assert r.stdout.rstrip().endswith("rc=1"), r.stdout
     assert "unusable" in r.stderr
-    assert len(calls) == 1 and "--dry-run" in calls[0], calls
+    assert calls == ["--dry-run"], calls
 
 
 def test_apply_now_fails_setup_when_the_apply_reads_the_standard_unusable(tmp_path):
@@ -272,7 +399,8 @@ def test_apply_now_fails_setup_when_the_apply_reads_the_standard_unusable(tmp_pa
 
 
 def test_apply_now_warns_but_never_fails_setup_on_a_nic_it_could_not_set(tmp_path):
-    r, calls = _apply_now(tmp_path, 0, "plan", 1, "enp3s0: ethtool -A refused")
+    r, calls = _apply_now(tmp_path, 1, "FAIL  enp3s0  ring:rx  several values: not set", 1, "FAIL  enp3s0  pause")
     assert r.returncode == 0, r.stderr
     assert r.stdout.rstrip().endswith("rc=0"), r.stdout
+    assert len(calls) == 2
     assert "WARNING: nic-standard: a NIC is still outside dstack's standard (above, rc=1)" in r.stdout

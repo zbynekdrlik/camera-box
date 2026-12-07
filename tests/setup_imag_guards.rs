@@ -1343,9 +1343,9 @@ fn setup_imag_writes_scoped_network_performance_sysctl() {
 fn setup_imag_takes_its_nic_values_from_dstacks_standard_1577() {
     let body = read(SETUP);
     for needle in [
-        "nic_standard_install \"$(_nic_standard_root)\" || return 1",
+        "nic_standard_install \"$(_nic_standard_root)\" obs-box || return 1",
         "nic_standard_apply_now || return 1",
-        "$(nic_standard_hook_cmd '\"$IFACE\"')",
+        "$(nic_standard_hook_cmd)",
     ] {
         assert!(
             body.contains(needle),
