@@ -68,6 +68,12 @@ or the setter. Refresh the fixtures (`tests/fixtures/nic_standard_1577/`) from t
 - Issue 1234 measured pause ON 8-14x better for cam5/6/7 behind the unmanaged QNAP aggregator.
   `every_nic` says off; the cambox change is its own commit so it can be held until dstack rules.
 
+## Gotcha: a lib's source guard must name the PRIVATE write helper
+
+`if ! declare -F obs_box_write_if_changed` in a lib reads to the issue-1474 call check
+(`test_obs_box_write_rendered_1474.py`) as a call with no `|| return`. Guard on `_obs_box_write_text`, like
+strih-housekeeping.sh and strih-recordings-keep.sh.
+
 ## Tests
 
 `tests/python/test_nic_standard_apply_1577.py` (the setter on fake sysfs + ethtool),
