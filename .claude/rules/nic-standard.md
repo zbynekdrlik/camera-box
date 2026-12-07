@@ -38,6 +38,22 @@ two sha256). v10 (tag v0.6.253): EEE off and pause rx/tx off on EVERY wired NIC 
   (its FAIL lines are the detail, `|` mapped to `/`). OBS boxes: grader row `nic-standard` (verify-strih
   item 32, verify-imag (bb)). Camboxes: verify-device `(bd)`.
 
+## The checker grades more than the setter sets
+
+dstack's checker also grades the per-chip `adapters` entries for every Realtek NIC that is UP (Linux:
+rtl8156b `0bda:8156`, rtl8168 `10ec:8168`, rtl8125 `10ec:8125`): driver, firmware, ring, coalesce, USB
+power control, the usbcore no-LPM quirk; a Realtek chip with no entry FAILs. The setter sets only `eee`
+and `every_nic` (the design of issue 1577). So a box with an UP Realtek NIC can read the grade red after
+setup: that is a real deviation from dstack's standard, never a reason to narrow the grade. Who sets the
+adapter values on Linux is open with dstack (issue 1577).
+
+## Known gaps
+
+- A NetworkManager NIC gets no networkd-dispatcher call: a pause set the driver refused at udev add stays
+  out of the standard until the next add / boot / setup (the grade shows it).
+- `nic_standard_apply_now` applies on an UP link after the dry run (the design trade-off); the deploy
+  runs it with OBS stopped.
+
 ## A value change
 
 A value change is a dstack change + a pin bump here (tag, commit, both sha256), never an edit of the lib
@@ -48,6 +64,7 @@ or the setter. Refresh the fixtures (`tests/fixtures/nic_standard_1577/`) from t
 - Atlantic (strih-snv, 10 GbE AQC113) and ixgbe (strih-pp) have no NIC entry: only `every_nic` decides
   their pause. The atlantic NIC reset for ~8 s on its first VLAN filter add (23.10.2026); apply with OBS
   stopped and read `nic-standard-apply --dry-run` first.
+- The Realtek `adapters` values on Linux: the setter does not set them (above).
 - Issue 1234 measured pause ON 8-14x better for cam5/6/7 behind the unmanaged QNAP aggregator.
   `every_nic` says off; the cambox change is its own commit so it can be held until dstack rules.
 

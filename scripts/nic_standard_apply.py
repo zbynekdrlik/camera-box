@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/python3 -I
 """Apply dstack's ONE NIC standard to this box's wired NICs (camera-box issue 1577, dstack #465).
 
 The VALUES are dstack's: `docs/nic-standard.json` at the pinned tag (scripts/dstack-nic-standard.pin),

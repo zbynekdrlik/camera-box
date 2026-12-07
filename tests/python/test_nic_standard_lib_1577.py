@@ -214,3 +214,65 @@ def test_expected_shas_read_under_set_e_even_without_a_setter(tmp_path):
     r = _bash('dstack_pinned_sha "$1"; echo "rc=$?"; v="$(dstack_pinned_sha "$1")"; echo "v=[$v]"',
               str(tmp_path / "absent"))
     assert r.returncode == 0 and r.stdout.splitlines() == ["rc=0", "v=[]"], r.stderr
+
+
+# ---- apply_now: the dry run first, then the apply; only an unusable standard fails setup ----------
+
+def _apply_now(tmp_path, dry_rc, dry_out, apply_rc, apply_out):
+    """Run the real nic_standard_apply_now against a fake setter that logs its argv and answers the
+    dry run and the apply with the given output + exit code."""
+    app = tmp_path / "sbin" / "nic-standard-apply"
+    app.parent.mkdir(parents=True)
+    log = tmp_path / "setter.log"
+    app.write_text(
+        "#!/bin/bash\n"
+        f'echo "$*" >> "{log}"\n'
+        'case " $* " in\n'
+        f'  *" --dry-run "*) printf "%s\\n" "{dry_out}"; exit {dry_rc} ;;\n'
+        f'  *) printf "%s\\n" "{apply_out}"; exit {apply_rc} ;;\n'
+        "esac\n")
+    app.chmod(0o755)
+    env = {"NIC_STANDARD_APPLIER": str(app), "NIC_STANDARD_DIR": str(tmp_path / "lib")}
+    r = _bash('rc=0; nic_standard_apply_now || rc=$?; echo "rc=$rc"', env=env)
+    calls = log.read_text().splitlines() if log.exists() else []
+    return r, calls
+
+
+def test_apply_now_runs_the_dry_run_then_the_apply_and_passes_a_clean_box(tmp_path):
+    r, calls = _apply_now(tmp_path, 0, "enp3s0: in standard", 0, "enp3s0: in standard")
+    assert r.returncode == 0, r.stderr
+    assert r.stdout.rstrip().endswith("rc=0"), r.stdout
+    assert len(calls) == 2 and "--dry-run" in calls[0] and "--dry-run" not in calls[1], calls
+    std = str(tmp_path / "lib" / "nic-standard.json")
+    assert all(f"--standard {std}" in c for c in calls), calls
+    assert "WARNING" not in r.stdout
+
+
+def test_apply_now_warns_before_changing_an_up_link(tmp_path):
+    r, calls = _apply_now(tmp_path, 0, "enp7s0: pause rx/tx on -> off (link UP)", 0, "enp7s0: set")
+    assert r.returncode == 0, r.stderr
+    out = r.stdout
+    assert out.index("nic-standard (plan): enp7s0") < out.index("WARNING: nic-standard: a pause/EEE change on an UP link") \
+        < out.index("nic-standard: enp7s0: set"), out
+    assert len(calls) == 2 and out.rstrip().endswith("rc=0")
+
+
+def test_apply_now_fails_setup_on_an_unusable_standard_and_never_applies(tmp_path):
+    r, calls = _apply_now(tmp_path, 2, "unknown rule key pause:autoneg", 0, "")
+    assert r.returncode == 0, r.stderr
+    assert r.stdout.rstrip().endswith("rc=1"), r.stdout
+    assert "unusable" in r.stderr
+    assert len(calls) == 1 and "--dry-run" in calls[0], calls
+
+
+def test_apply_now_fails_setup_when_the_apply_reads_the_standard_unusable(tmp_path):
+    r, calls = _apply_now(tmp_path, 0, "plan", 2, "standard gone")
+    assert r.stdout.rstrip().endswith("rc=1") and "unusable" in r.stderr, (r.stdout, r.stderr)
+    assert len(calls) == 2
+
+
+def test_apply_now_warns_but_never_fails_setup_on_a_nic_it_could_not_set(tmp_path):
+    r, calls = _apply_now(tmp_path, 0, "plan", 1, "enp3s0: ethtool -A refused")
+    assert r.returncode == 0, r.stderr
+    assert r.stdout.rstrip().endswith("rc=0"), r.stdout
+    assert "WARNING: nic-standard: a NIC is still outside dstack's standard (above, rc=1)" in r.stdout
