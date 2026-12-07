@@ -1334,44 +1334,49 @@ fn setup_imag_writes_scoped_network_performance_sysctl() {
     }
 }
 
-/// #486's whole point is to scope the EEE/flow-control tuning to the ONE resolved NDI NIC — a
-/// for-every-interface loop (the setup-device.sh STEP 14 shape) would also hit imag's Wi-Fi/other
-/// adapters, which must stay untouched (imag is a notebook, unlike the single-NIC cam appliances).
+/// issue 1577: the NIC values are dstack's ONE standard (EEE off, pause rx/tx off on every wired NIC),
+/// never a camera-box copy. The network step installs the pinned standard + checker + the setter that
+/// reads it and applies it at once; the networkd-dispatcher hook runs that setter for the interface that
+/// became routable. No for-every-interface ethtool loop of our own (the setter enumerates the wired NICs
+/// itself and skips wireless/virtual ones), and no ethtool value literal anywhere.
 #[test]
-fn setup_imag_scopes_eee_flowcontrol_to_ndi_nic_not_every_interface() {
+fn setup_imag_takes_its_nic_values_from_dstacks_standard_1577() {
     let body = read(SETUP);
     for needle in [
-        // owner 20.11.2026 (dstack#465): EEE goes off on EVERY wired NIC, flow control stays on the NDI NIC
-        "bash -c \"$(obs_box_eee_off_cmds)\"",
-        "ethtool -A \"$NIC\" rx on tx on",
-        "if [ \"\\$IFACE\" = \"${NIC}\" ]; then",
+        "nic_standard_install \"$(_nic_standard_root)\" || return 1",
+        "nic_standard_apply_now || return 1",
+        "$(nic_standard_hook_cmd '\"$IFACE\"')",
     ] {
         assert!(
             body.contains(needle),
-            "{SETUP} must scope the EEE/flow-control tuning to `{needle}` — the ONE NDI NIC \
-             resolved in step 1, not every interface"
+            "{SETUP}: the network step must take its NIC values from dstack's standard: `{needle}`"
         );
     }
-    assert!(
-        !body.contains("for iface in /sys/class/net/*/device"),
-        "{SETUP} must NOT loop over every interface for EEE/flow-control tuning (that is the \
-         setup-device.sh STEP 14 shape) — imag also carries Wi-Fi/other adapters that a \
-         for-every-interface loop would wrongly touch"
-    );
+    for banned in [
+        "for iface in /sys/class/net/*/device",
+        "ethtool -A",
+        "ethtool --set-eee",
+        "obs_box_eee_off_cmds",
+    ] {
+        assert!(
+            !body.contains(banned),
+            "{SETUP} must not carry its own NIC value `{banned}` -- dstack's standard owns it (issue 1577)"
+        );
+    }
 }
 
-/// A networkd-dispatcher hook alone would miss a NIC that never re-fires the routable event
-/// (e.g. it was already up before the script ran) — the fix must ALSO apply immediately once at
-/// provision time AND persist across reboots via rc.local (belt-and-suspenders, some USB-ethernet
-/// chipsets reset EEE state on power cycle).
+/// The dispatcher hook alone would miss a NIC that never re-fires the routable event, so rc.local
+/// re-runs the setter on every boot (some USB-ethernet chipsets reset EEE/pause on power cycle).
 #[test]
-fn setup_imag_reapplies_eee_off_in_rc_local_for_boot_persistence() {
+fn setup_imag_reapplies_the_nic_standard_in_rc_local_for_boot_persistence() {
     let body = read(SETUP);
+    let rc = &body[body
+        .find("cat > /etc/rc.local <<EOF")
+        .expect("the rc.local heredoc")..];
+    let rc = &rc[..rc.find("\nEOF\n").expect("the rc.local heredoc end")];
     assert!(
-        body.contains("$(obs_box_eee_off_cmds)\nethtool -A ${NIC} rx on tx on"),
-        "{SETUP}: rc.local (re-run on every boot) must also carry the EEE/flow-control-off calls \
-         for the resolved NIC — a networkd-dispatcher hook alone is not guaranteed to re-fire on \
-         every boot"
+        rc.contains("$(nic_standard_hook_cmd)"),
+        "{SETUP}: rc.local (re-run on every boot) must re-run dstack's NIC standard setter (issue 1577)"
     );
 }
 
@@ -3867,25 +3872,16 @@ fn setup_imag_installs_obs_phase2_sibling_1218() {
 // boot-persistence reapply) -- all three must flip.
 // ============================================================================================
 
-/// RED before the fix: every one of setup-imag.sh's three flow-control call sites must now
-/// advertise pause ON, and none of the old disable-it literals may remain.
+/// issue 1577 supersedes issue 1234's "pause advertised ON" on the OBS boxes: dstack's NIC standard
+/// (every_nic, Linux) says pause rx/tx OFF on every wired NIC, and camera-box no longer sets any pause
+/// value itself -- neither the old on nor the even older off.
 #[test]
-fn setup_imag_advertises_flow_control_on_not_off_1234() {
+fn setup_imag_sets_no_pause_value_of_its_own_1577() {
     let body = read(SETUP);
-    for needle in [
-        "ethtool -A \"${NIC}\" rx on tx on",
-        "ethtool -A \"$NIC\" rx on tx on",
-        "ethtool -A ${NIC} rx on tx on",
-    ] {
+    for banned in ["rx on tx on", "rx off tx off"] {
         assert!(
-            body.contains(needle),
-            "{SETUP} must advertise flow control at `{needle}` (issue 1234) -- disabling it \
-             prevents the unmanaged QNAP aggregator behind cam5/6/7 from backpressuring the \
-             cameras, overflowing its egress buffer under 3x line-rate NDI load"
+            !body.contains(banned),
+            "{SETUP} must not set flow control `{banned}` itself -- dstack's NIC standard owns it (issue 1577)"
         );
     }
-    assert!(
-        !body.contains("rx off tx off"),
-        "{SETUP} must not disable flow control anywhere any more (issue 1234)"
-    );
 }

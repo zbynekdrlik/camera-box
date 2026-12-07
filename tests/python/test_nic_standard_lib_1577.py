@@ -180,7 +180,8 @@ def test_gather_carries_the_checkers_fail_lines_and_rc(tmp_path):
     out = "FAIL  enp7s0  pause:rx  expected=off|not supported  actual=on\nPASS  enp7s0  eee:status"
     facts = _gather(tmp_path, env, 1, out)
     assert facts["nicstd_check_rc"] == "1"
-    assert facts["nicstd_fail"] == "FAIL enp7s0 pause:rx expected=off|not supported actual=on"
+    # no `|` in the fact: the grader's rows are `item|OK|detail`
+    assert facts["nicstd_fail"] == "FAIL enp7s0 pause:rx expected=off/not supported actual=on"
     v = _bash('nic_standard_verdict "$@"', facts["nicstd_files"], facts["nicstd_apply"], facts["nicstd_udev"],
               facts["nicstd_check_rc"], facts["nicstd_fail"])
     assert v.returncode == 1 and "pause:rx" in v.stdout

@@ -66,6 +66,9 @@ if [ "${BASH_SOURCE[0]%/*}" != "${BASH_SOURCE[0]}" ]; then . "${BASH_SOURCE[0]%/
 # obs_box_write_if_changed + _rendered (issue 1474) live in their own file (this one is at the line budget).
 # shellcheck source=scripts/lib/obs-box-write.sh
 if [ "${BASH_SOURCE[0]%/*}" != "${BASH_SOURCE[0]}" ]; then . "${BASH_SOURCE[0]%/*}/obs-box-write.sh"; else . ./obs-box-write.sh; fi
+# dstack's ONE NIC standard (issue 1577): the pinned values, the setter, the udev rule, the grade.
+# shellcheck source=scripts/lib/nic-standard.sh
+if [ "${BASH_SOURCE[0]%/*}" != "${BASH_SOURCE[0]}" ]; then . "${BASH_SOURCE[0]%/*}/nic-standard.sh"; else . ./nic-standard.sh; fi
 
 # obs_box_apt_lock_timeout_conf -> the apt drop-in that makes every apt-get WAIT for the dpkg lock.
 #
@@ -279,7 +282,7 @@ safe_grub_regen() {
 }
 
 # obs_box_network_tuning NIC BOX -- the imag step 2 (#486) network tuning: sysctl buffers/BBR/nodelay/
-# IPv6-off + EEE off / flow control advertised on the ONE rig NDI NIC (never every interface).
+# IPv6-off + dstack's NIC standard on every wired NIC (issue 1577: EEE off, pause off -- dstack's values).
 obs_box_network_tuning() {
     local NIC="${1:?obs_box_network_tuning: NIC required}" BOX="${2:?obs_box_network_tuning: BOX required}"
 # imag aggregates 6x concurrent NDI 1080p60 streams over a single USB-ethernet NIC on stock
@@ -312,55 +315,25 @@ net.ipv6.conf.default.disable_ipv6 = 1
 EOF
 sysctl -p /etc/sysctl.d/99-network-performance.conf 2>/dev/null || true
 
-# EEE (Green Ethernet) off on EVERY wired NIC, up or down (owner 20.11.2026 via dstack#465: EEE enabled
-# on any rig device is a serious failure), flow-control ADVERTISED on $NIC only (issue 1234). Two
-# mechanisms, belt-and-suspenders (some USB-ethernet chipsets don't implement these ioctls at
-# all — `|| true` throughout): (1) a networkd-dispatcher hook for interface-routable/hotplug
-# events, and (2) an immediate one-time apply now (re-applied at every boot via the governor
-# step's rc.local).
+# dstack's NIC standard on EVERY wired NIC, up or down (issue 1577, dstack#465; owner 20.11.2026: one
+# setting for every project). camera-box holds no value: the pinned standard + checker, the setter that
+# reads it, the udev add rule (before the link is up), a networkd-dispatcher hook for routable events,
+# and an immediate apply (rc.local re-runs the setter at every boot). The rig NIC's issue-1234 "pause
+# advertised ON" is gone: the standard's every_nic rule says pause off on every wired NIC.
 mkdir -p /etc/networkd-dispatcher/routable.d
 cat > /etc/networkd-dispatcher/routable.d/optimize-nic <<NICEOF
 #!/bin/bash
-# EEE (Green Ethernet) off on every wired NIC (owner 20.11.2026); flow control advertised on ${BOX}'s NDI NIC (issue 1234).
-$(obs_box_eee_off_cmds)
-if [ "\$IFACE" = "${NIC}" ]; then
-    ethtool -A "${NIC}" rx on tx on 2>/dev/null || true
-fi
+# dstack's NIC standard (issue 1577) on the interface that became routable on ${BOX}.
+$(nic_standard_hook_cmd '"$IFACE"')
 NICEOF
 chmod +x /etc/networkd-dispatcher/routable.d/optimize-nic
-obs_box_eee_udev_install || return 1
-bash -c "$(obs_box_eee_off_cmds)"
-ethtool -A "$NIC" rx on tx on 2>/dev/null || true
-echo "  sysctl: buffers+BBR+nodelay+IPv6-off applied; EEE off, flow-control advertised on $NIC"
-}
-
-# obs_box_eee_off_cmds [SYSROOT] -- bash that turns EEE off on every wired NIC (a net entry with a device
-# link that is not wireless), up or down; a NIC without EEE support is skipped quietly (owner 20.11.2026).
-obs_box_eee_off_cmds() {
-    local sys="${1:-/sys}"
-    printf 'for _eee_d in %q/class/net/*; do _eee_n="${_eee_d##*/}"; ' "$sys"
-    printf '[ -e "$_eee_d/device" ] || continue; [ -e "$_eee_d/wireless" ] && continue; [ -e "$_eee_d/phy80211" ] && continue; '
-    printf 'ethtool --set-eee "$_eee_n" eee off 2>/dev/null || true; done\n'
-}
-
-# obs_box_eee_udev_rule -- the udev rule that turns EEE off on every wired NIC the moment the device is
-# added, before its link comes up (dstack#465 follow-up: r8152 forgets --set-eee on every USB re-attach,
-# and the networkd-dispatcher hook never fires for a NetworkManager NIC). A failed ethtool only logs.
-obs_box_eee_udev_rule() {
-    printf '%s\n' '# camera-box (dstack#465, owner 20.11.2026): EEE off on every wired NIC at add, before the link is up' \
-        'ACTION=="add", SUBSYSTEM=="net", TEST=="device", TEST!="wireless", TEST!="phy80211", RUN+="/usr/sbin/ethtool --set-eee $name eee off"'
-}
-
-# obs_box_eee_udev_install -- the rule through obs_box_write_if_changed_rendered; udev reloads only on a change.
-obs_box_eee_udev_install() {
-    local dest="${OBS_BOX_EEE_UDEV_RULE:-/etc/udev/rules.d/70-obs-box-eee-off.rules}" out
-    out="$(obs_box_write_if_changed_rendered "$dest" 0644 "${OBS_BOX_EEE_UDEV_OWNER:-root:root}" "eee-udev" obs_box_eee_udev_rule)" || return 1
-    printf '%s\n' "$out"
-    case "$out" in *written*) udevadm control --reload-rules || echo "WARNING: udevadm reload failed; the rule applies at the next boot" ;; esac
+nic_standard_install "$(_nic_standard_root)" || return 1
+nic_standard_apply_now || return 1
+echo "  sysctl: buffers+BBR+nodelay+IPv6-off applied; dstack NIC standard applied (rig NIC $NIC)"
 }
 
 # obs_box_max_performance NIC BOX -- the imag step 4 governor (cpu-performance.service) + rc.local boot
-# tuning: governor, USB autosuspend off (USB NIC), NIC powersave off, EEE/flow-control re-applied.
+# tuning: governor, USB autosuspend off (USB NIC), NIC powersave off, dstack's NIC standard re-applied.
 obs_box_max_performance() {
     local NIC="${1:?obs_box_max_performance: NIC required}" BOX="${2:?obs_box_max_performance: BOX required}"
 cat > /etc/systemd/system/cpu-performance.service <<'EOF'
@@ -379,11 +352,9 @@ cat > /etc/rc.local <<EOF
 for g in /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor; do echo performance > "\$g"; done
 for u in /sys/bus/usb/devices/*/power/control; do echo on > "\$u" 2>/dev/null; done
 for n in /sys/class/net/*/device/power/control; do echo on > "\$n" 2>/dev/null; done
-# #486/#1234: EEE off, flow-control advertised on the rig NDI NIC — reapplied every boot
-# (belt-and-suspenders alongside step 2's networkd-dispatcher hook; some USB-ethernet
-# chipsets reset EEE/pause state on power cycle).
-$(obs_box_eee_off_cmds)
-ethtool -A ${NIC} rx on tx on 2>/dev/null || true
+# issue 1577: dstack's NIC standard (EEE off, pause off) on every wired NIC, rig NIC ${NIC} included --
+# reapplied every boot (some USB-ethernet chipsets reset EEE/pause state on power cycle).
+$(nic_standard_hook_cmd)
 exit 0
 EOF
 chmod +x /etc/rc.local

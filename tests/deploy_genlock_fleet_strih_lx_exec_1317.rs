@@ -323,6 +323,28 @@ fn dstack_leg_filter_mirror(dir: &Path) -> PathBuf {
         )
         .unwrap();
     }
+    // issue 1577: dstack's pinned NIC standard + checker, staged into the tree by the same deploy step
+    let pin = fs::read_to_string(manifest_dir().join("scripts/dstack-nic-standard.pin")).unwrap();
+    let tag = pin
+        .lines()
+        .find_map(|l| l.strip_prefix("DSTACK_NIC_STANDARD_TAG="))
+        .expect("DSTACK_NIC_STANDARD_TAG in scripts/dstack-nic-standard.pin")
+        .trim()
+        .to_string();
+    for (rel, f) in [
+        ("docs", "nic-standard.json"),
+        ("tools/linux", "nic-standard-check.py"),
+    ] {
+        let d = base.join(format!("{tag}/{rel}"));
+        fs::create_dir_all(&d).unwrap();
+        fs::copy(
+            manifest_dir()
+                .join("tests/fixtures/nic_standard_1577")
+                .join(f),
+            d.join(f),
+        )
+        .unwrap();
+    }
     base
 }
 
@@ -516,6 +538,12 @@ fn run_exec_boxes(boxes: &str, extra_env: &[(&str, &str)]) -> Run {
             format!("file://{}", dstack_mirror.display()),
         )
         .env("STRIH_DANTE_LEG_CACHE", dir.path().join("dstack-cache"))
+        .env(
+            "NIC_STANDARD_URL",
+            format!("file://{}", dstack_mirror.display()),
+        )
+        .env("NIC_STANDARD_CACHE", dir.path().join("nic-standard-cache"))
+        .env_remove("NIC_STANDARD_PIN_FILE")
         .env(
             "STRIH_DANTE_LEG_PIN_FILE",
             manifest_dir().join("scripts/dstack-leg-filter.pin"),

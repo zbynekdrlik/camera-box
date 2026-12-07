@@ -22,11 +22,11 @@
 
 if ! declare -F dstack_pinned_fetch >/dev/null; then
   # shellcheck source=scripts/lib/dstack-pinned.sh
-  . "$(dirname "${BASH_SOURCE[0]}")/dstack-pinned.sh"
+  if [ "${BASH_SOURCE[0]%/*}" != "${BASH_SOURCE[0]}" ]; then . "${BASH_SOURCE[0]%/*}/dstack-pinned.sh"; else . ./dstack-pinned.sh; fi
 fi
 if ! declare -F obs_box_write_if_changed >/dev/null; then
   # shellcheck source=scripts/lib/obs-box-write.sh
-  . "$(dirname "${BASH_SOURCE[0]}")/obs-box-write.sh"
+  if [ "${BASH_SOURCE[0]%/*}" != "${BASH_SOURCE[0]}" ]; then . "${BASH_SOURCE[0]%/*}/obs-box-write.sh"; else . ./obs-box-write.sh; fi
 fi
 
 _nic_standard_root() { printf '%s' "${NIC_STANDARD_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)}"; }
@@ -142,7 +142,7 @@ nic_standard_gather() {
   cmp -s "${NIC_STANDARD_UDEV_RULE:-/etc/udev/rules.d/70-nic-standard.rules}" <(nic_standard_udev_rule) && udev=1
   out="$(timeout 120 python3 -I "$d/nic-standard-check.py" --standard "$d/nic-standard.json" 2>&1)" || rc=$?
   printf 'nicstd_files=%s\nnicstd_apply=%s\nnicstd_udev=%s\nnicstd_check_rc=%s\nnicstd_fail=%s\n' \
-    "$files" "$apply" "$udev" "$rc" "$(printf '%s\n' "$out" | { grep -E '^FAIL' || true; } | tr -s ' ' | paste -sd ';' -)"
+    "$files" "$apply" "$udev" "$rc" "$(printf '%s\n' "$out" | { grep -E '^FAIL' || true; } | tr -s ' ' | tr '|' '/' | paste -sd ';' -)"
 }
 
 # nic_standard_gather_snippet ROOT -> a self-contained read-only bash text (for ssh / bash -c) printing the

@@ -34,7 +34,7 @@ STRIH_DANTE_LEG_TABLES=(dstack_dante_leg dstack_dante_leg_notrack)
 
 if ! declare -F dstack_pinned_fetch >/dev/null; then   # issue 1577: the ONE dstack fetch-and-prove
   # shellcheck source=scripts/lib/dstack-pinned.sh
-  . "$(dirname "${BASH_SOURCE[0]}")/dstack-pinned.sh"
+  if [ "${BASH_SOURCE[0]%/*}" != "${BASH_SOURCE[0]}" ]; then . "${BASH_SOURCE[0]%/*}/dstack-pinned.sh"; else . ./dstack-pinned.sh; fi
 fi
 
 _strih_dante_leg_root() { printf '%s' "${STRIH_DANTE_LEG_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)}"; }
