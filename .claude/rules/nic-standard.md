@@ -18,7 +18,7 @@ Owner 20.11.2026: one NIC setting for every project ("nie ze co projekt to ine n
 holds NO NIC value and NO NIC setter of its own. The values are dstack's `docs/nic-standard.json`, the
 setter is dstack's `tools/linux/nic-standard-apply.py`, the grade is dstack's
 `tools/linux/nic-standard-check.py`; all three are pinned in `scripts/dstack-nic-standard.pin` (tag,
-commit, version, three sha256). v11 (tag v0.6.254): EEE off and pause rx/tx off on every wired NIC
+commit, version, three sha256). v11 (tag v0.6.255; a NIC with no carrier reads INFO "no link", the set applies at link up): EEE off and pause rx/tx off on every wired NIC
 (`every_nic`, Linux), except a NIC named `--no-dante` keeps an AUTONEGOTIATED pause (a forced pause is
 still turned off). The pause question of issue 1234 (cam5/6/7 behind the QNAP aggregator) was answered
 by dstack with `--no-dante` (issuecomment-7469784221).
