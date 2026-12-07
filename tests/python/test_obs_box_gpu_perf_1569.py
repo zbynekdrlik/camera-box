@@ -32,7 +32,7 @@ LSPCI_DGPU = ("00:02.0 VGA compatible controller [0300]: Intel Corporation Rapto
 LSPCI_IGPU = ("00:02.0 VGA compatible controller [0300]: Intel Corporation Alder Lake-UP3 GT2 [8086:46a8]\n"
               "02:00.0 Audio device [0403]: NVIDIA Corporation Device [10de:22be]\n")
 DPKG_NVIDIA = ("ii  nvidia-driver-595-open\nii  libnvidia-compute-595\nii  xserver-xorg-video-nvidia-595\n"
-               "un  nvidia-driver-570\nrc  libnvidia-gl-570\n")
+               "un  nvidia-driver-570\nrc  libnvidia-gl-570\nii  nvtop\nii  libnvidiaish-other\n")
 # `nvidia-smi --query-gpu=pstate,clocks.gr,utilization.gpu,clocks_event_reasons.<5 reasons> --format=csv,noheader,nounits`
 CSV_P0 = "P0, 2250, 21, Not Active, Not Active, Not Active, Not Active, Not Active\n"
 CSV_P8_LOAD = "P8, 210, 19, Not Active, Not Active, Not Active, Not Active, Not Active\n"   # stream-snv 7.12.2026
@@ -76,8 +76,15 @@ esac
 '''
 
 FAKE_DPKG_QUERY = r'''#!/bin/bash
-# the real one prints `<abbrev> <name>` per matched package; the fixture is that output
-cat "$FAKE_DPKG"
+# the real one prints `<abbrev> <name>` per package matching one of its glob arguments, in the asked format
+[ "$1" = -W ] && [ "$2" = -f ] && [ "$3" = '${db:Status-Abbrev} ${Package}\n' ] || { echo "fake dpkg-query: unexpected $*" >&2; exit 3; }
+shift 3
+while read -r st name; do
+  for g in "$@"; do
+    # shellcheck disable=SC2254
+    case "$name" in $g) printf '%s %s\n' "$st" "$name"; break ;; esac
+  done
+done < "$FAKE_DPKG"
 '''
 
 FAKE_NVIDIA_SMI = r'''#!/bin/bash
@@ -95,9 +102,13 @@ esac
 FAKE_NVIDIA_SETTINGS = r'''#!/bin/bash
 echo "nvidia-settings DISPLAY=${DISPLAY:-} $*" >> "$FAKE_LOG"
 case "$1" in
-  -a) [ -z "${FAKE_NVS_SET_FAIL:-}" ] || { echo "ERROR: Error assigning value" >&2; exit 1; }
+  -a) [ "${2%=*}" = "[gpu:0]/GPUPowerMizerMode" ] || { echo "fake nvidia-settings: unexpected $*" >&2; exit 3; }
+      [ -z "${FAKE_NVS_HANG:-}" ] || exec sleep.real 600
+      [ -z "${FAKE_NVS_SET_FAIL:-}" ] || { echo "ERROR: Error assigning value" >&2; exit 1; }
       [ -n "${FAKE_NVS_STUCK:-}" ] || printf '%s\n' "${2##*=}" > "$FAKE_NVS" ;;
-  -t) cat "$FAKE_NVS" ;;
+  -t) [ "$2" = -q ] && [ "$3" = "[gpu:0]/GPUPowerMizerMode" ] || { echo "fake nvidia-settings: unexpected $*" >&2; exit 3; }
+      [ -z "${FAKE_NVS_HANG:-}" ] || exec sleep.real 600
+      cat "$FAKE_NVS" ;;
   *) exit 3 ;;
 esac
 '''
@@ -147,6 +158,7 @@ def _world(tmp_path, lspci=LSPCI_DGPU, csv=CSV_P0, powermizer="2", powerd="enabl
         (sctl / "active-nvidia-powerd.service").write_text("")
     elif powerd == "masked":
         (sctl / "masked-nvidia-powerd.service").write_text("")
+    (bind / "sleep.real").symlink_to("/bin/sleep")
     (tmp_path / "lspci.txt").write_text(lspci)
     (tmp_path / "dpkg.txt").write_text(DPKG_NVIDIA)
     (tmp_path / "held.txt").write_text(held)
@@ -290,9 +302,55 @@ def test_a_failed_powerd_mask_fails_the_step_by_name(tmp_path):
 
 def test_a_failed_live_apply_fails_the_step_by_name(tmp_path):
     w = _world(tmp_path)
-    r = _install(w, extra={"FAKE_SMI_CC_FAIL": "1"})
+    r = _install(w, extra={"FAKE_SMI_DOWN": "1"})
     assert r.returncode != 0
     assert "live apply failed" in r.stderr
+
+
+def test_a_refused_cuda_clocks_override_is_a_warn_and_the_firmware_limits_still_apply(tmp_path):
+    # review finding 1: -cc is not accepted on every GPU / driver; a refusal must never fail the unit (and with
+    # it every setup-strih run), and the firmware limits after it must still be raised
+    w = _world(tmp_path, fw={"nv_dynamic_boost": (5, 15)})
+    r = _install(w, extra={"FAKE_SMI_CC_FAIL": "1"})
+    assert r.returncode == 0, r.stderr
+    assert "WARN nvidia-smi -cc 1" in r.stderr and "not supported" in r.stderr
+    fwd = w["sys"] / "class/firmware-attributes/asus-armoury/attributes"
+    assert (fwd / "nv_dynamic_boost/current_value").read_text().strip() == "15"
+    assert (w["sctl"] / "active-obs-box-gpu-boot.service").exists()
+
+
+def test_the_install_applies_powermizer_to_a_running_x_session_without_a_restart(tmp_path):
+    w = _world(tmp_path, powermizer="2")
+    r = _install(w)
+    assert r.returncode == 0, r.stderr
+    assert (tmp_path / "nvs.txt").read_text().strip() == "1"
+    assert "applied to the running X session :0" in r.stdout
+    assert any(re.match(r"sudo -u newlevel env DISPLAY=:0 XAUTHORITY=/home/newlevel/.Xauthority timeout 30 \S+/usr/local/bin/obs-box-gpu-perf$", line)
+               for line in _log(w)), _log(w)
+    assert not any(line.startswith(("restart strih-obs", "restart lightdm")) for line in _log(w))
+
+
+def test_a_refused_live_powermizer_at_install_is_a_warn(tmp_path):
+    w = _world(tmp_path)
+    r = _install(w, extra={"FAKE_NVS_SET_FAIL": "1"})
+    assert r.returncode == 0, r.stderr
+    assert "WARN gpu perf: PowerMizer could not be applied on :0" in r.stdout
+
+
+def test_no_x_display_at_install_names_the_next_obs_start(tmp_path):
+    w = _world(tmp_path, x=False)
+    r = _install(w)
+    assert r.returncode == 0, r.stderr
+    assert "no X display :0" in r.stdout
+    assert not any("nvidia-settings" in line for line in _log(w))
+
+
+def test_only_installed_nvidia_driver_packages_match_the_globs(tmp_path):
+    # nvtop / libnvidiaish-other are installed but are not driver packages: never held
+    w = _world(tmp_path)
+    assert _install(w).returncode == 0
+    held = (tmp_path / "held.txt").read_text().split()
+    assert "nvtop" not in held and "libnvidiaish-other" not in held
 
 
 # --- the generated boot script -----------------------------------------------------------------------------
@@ -338,19 +396,25 @@ def test_boot_script_fails_2_when_a_firmware_write_does_not_take(tmp_path):
     assert "FAILED" in r.stderr
 
 
-def test_the_unit_never_retries_exit_2_and_restarts_other_failures():
+def test_the_unit_never_retries_exit_2_and_bounds_other_restarts():
     r = subprocess.run(["bash", "-c", '. "$1"; obs_box_gpu_perf_unit_text', "h", str(LIB)],
                        capture_output=True, text=True, timeout=30)
     t = r.stdout
     assert "ExecStart=/usr/local/sbin/obs-box-gpu-boot\n" in t
     assert "Restart=on-failure\n" in t and "RestartPreventExitStatus=2\n" in t
+    # review finding 1: never an endless 30 s restart loop
+    assert "StartLimitIntervalSec=0" not in t
+    assert "StartLimitIntervalSec=900\n" in t and "StartLimitBurst=5\n" in t
     assert "WantedBy=multi-user.target\n" in t and "Type=oneshot\n" in t and "RemainAfterExit=yes\n" in t
 
 
 # --- the user-side PowerMizer script (run by strih-obs-start.sh) -------------------------------------------
 
 def _user(w, extra=None):
+    nvs = w["tmp"] / "nvs.txt"
+    before = nvs.read_text()
     assert _install(w).returncode == 0
+    nvs.write_text(before)   # the install applied PowerMizer to the live X session: start the script from the world's value
     full = {k: v for k, v in os.environ.items() if k not in LEAKY}
     full["PATH"] = "%s:%s" % (w["bin"], full["PATH"])
     full.update(w["env"])
@@ -365,6 +429,15 @@ def test_user_script_sets_prefer_maximum_performance_on_display_0_and_reads_it_b
     assert (tmp_path / "nvs.txt").read_text().strip() == "1"
     assert "nvidia-settings DISPLAY=:0 -a [gpu:0]/GPUPowerMizerMode=1" in _log(w)
     assert "Prefer Maximum Performance" in r.stdout
+
+
+def test_user_script_bounds_a_hung_x_server(tmp_path):
+    # review finding 4: an X server that never answers must not hold the OBS launch
+    w = _world(tmp_path)
+    t = _paths(w)
+    r = _user(w, extra={"FAKE_NVS_HANG": "1"})
+    assert r.returncode == 1 and "FAILED" in r.stderr
+    assert "timeout 10 nvidia-settings -a" in t["user"].read_text()
 
 
 def test_user_script_fails_when_the_set_is_refused_or_does_not_stick(tmp_path):
@@ -476,6 +549,10 @@ def test_a_drifted_or_stopped_install_fails(tmp_path):
     p = _paths(w)["boot"]
     p.write_text(p.read_text() + "# hand edit\n")
     assert _grade(w)["gpu-perf-install"][0] == "FAIL"
+    w = _healthy(tmp_path / "m")
+    _paths(w)["boot"].chmod(0o777)   # review finding 10: a world-writable root script is not the render
+    state, detail = _grade(w)["gpu-perf-install"]
+    assert state == "FAIL" and "(mode)" in detail
     w = _healthy(tmp_path / "b")
     (w["sctl"] / "active-obs-box-gpu-boot.service").unlink()
     state, detail = _grade(w)["gpu-perf-install"]
@@ -513,7 +590,7 @@ def test_strih_provision_sources_the_lib():
 
 def test_the_launcher_applies_powermizer_before_every_obs_launch_and_never_blocks_obs():
     s = LAUNCHER.read_text()
-    call = s.index("  /usr/local/bin/obs-box-gpu-perf || echo \"WARN issue 1569")
+    call = s.index("  timeout 30 /usr/local/bin/obs-box-gpu-perf || echo \"WARN issue 1569")
     launch = s.index('taskset -c "$ISOLATED_CPUS" "$OBS_BIN"')
     assert s.index("SESSION_ENV=\"$(strih_resolve_session_env)\"") < call < launch
     assert s.index('"$OBS_BIN" "${OBS_ARGS[@]}" &') > call

@@ -958,7 +958,7 @@ if [ "$CRASH_REPORTS_V" != 0 ]; then
   note "(crash-popup) ${CRASH_REPORTS_V} stale crash report(s) in ${CRASH_DIR_V} -- update-notifier re-raises the popup for them at login; inspect (coredumpctl list) and clear them (supervisor data action)"
 fi
 
-obs_box_gpu_perf_grade_report "${STRIH_LX_USER:-newlevel}" || bad "(gpu-perf) the grader did not print all of its rows"   # 32b) issue 1569: GPU at P0 under load (scripts/lib/obs-box-gpu-perf.sh)
+obs_box_gpu_perf_grade_report "${STRIH_LX_USER:-newlevel}"   # 32b) always rc 0, every row via ok/bad/note; issue 1569: GPU at P0 under load (scripts/lib/obs-box-gpu-perf.sh)
 # (item 33, the strih-only rtprio-off check, is the baseline `rtprio` row of item 32 now -- issue 1357.)
 echo ""
 if [ "$FAILS" -eq 0 ]; then
