@@ -149,14 +149,17 @@ with intercom as a BOUNDED, graded allowance, never a blanket opening:
   `CAMBOX_INTERCOM_RT_THREAD="audio"`) in `scripts/lib/cambox-intercom.sh`; the switch and verify read
   only that. 10 sits below every camera-box real-time thread (capture/emit FIFO 90, the painter 40,
   `realtime-isolation.md`), and the thread runs on the housekeeping cpus, never the isolated capture core.
-- **The switch** (`_cic_unit_rt_ok`) accepts a staged unit whose only grant is `LimitRTPRIO=` 0..10
+- **The switch** (`_cic_unit_rt_ok`) reads the unit the way systemd does (a trailing `\` joins the next
+  line, blanks around `=` do not count), accepts a staged unit whose only grant is `LimitRTPRIO=` 0..10
   (plain digits) and still refuses a fifo/rr `CPUSchedulingPolicy`, `CPUSchedulingPriority`,
   `cap_sys_nice` / `~` ambient capabilities, and any other LimitRTPRIO (11+, `infinity`, `soft:hard`, a
   leading zero, empty, a second line above 10).
-- **verify (bc)** grades the loaded `LimitRTPRIO` <= 10 and every thread of the running service
+- **verify (bc)** grades the loaded `LimitRTPRIO` <= 10, no `cap_sys_nice` in the loaded
+  `AmbientCapabilities`, and every thread of the running service
   (`IC_SVC_TASKS` = `tid|comm|policy|rtprio|cpus`, `_cambox_intercom_thread_facts`): at most one
   real-time thread, named `audio`, SCHED_FIFO 1..10; a FIFO thread with another name, RR, above 10, two
-  of them, or any thread off PID 1's cpus FAILs. An unreadable thread list never passes. Not graded while
+  of them, or any thread whose cpus differ from PID 1's FAILs (equality on purpose, like the service's own
+  `IC_SVC_CPUS` check: a thread pinned to a subset would be a new placement decision for this rule). An unreadable thread list never passes. Not graded while
   the rig's direct feed has the service stopped.
 - **verify (ah)** counts the FIFO threads of camera-box's OWN process (`pgrep -x camera-box`, then
   `ps -L -p <pid>`), so the intercom thread neither pushes it over `rt_fifo_thread_ceiling` nor stands in

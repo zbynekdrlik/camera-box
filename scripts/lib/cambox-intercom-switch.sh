@@ -538,10 +538,12 @@ _cic_only_known() {
 # _cic_unit_rt_ok UNITFILE -> 0 iff the unit gives its program no real-time priority beyond the one
 # allowance: no fifo/rr CPUSchedulingPolicy, no CPUSchedulingPriority, no cap_sys_nice (or `~`) ambient
 # capability, and every LimitRTPRIO line a plain 0..CAMBOX_INTERCOM_RTPRIO_MAX (_cambox_intercom_rtprio_ok).
-# Keys are matched case-blind, so an odd spelling is refused rather than overlooked.
+# Read the way systemd reads it: a line ending in a backslash is joined with the next one, and blanks
+# around `=` do not count. Keys are matched case-blind, so an odd spelling is refused, never overlooked.
 _cic_unit_rt_ok() {
-  local line val
-  if grep -qiE '^[[:space:]]*(CPUSchedulingPolicy=[[:space:]]*(fifo|rr)|CPUSchedulingPriority=|AmbientCapabilities=[[:space:]]*(~|.*cap_sys_nice))' "$1"; then
+  local text line val
+  text="$(sed -e ':a' -e '/\\$/{N;s/\\\n//;ba' -e '}' "$1")" || return 1
+  if grep -qiE '^[[:space:]]*(CPUSchedulingPolicy[[:space:]]*=[[:space:]]*(fifo|rr)|CPUSchedulingPriority[[:space:]]*=|AmbientCapabilities[[:space:]]*=[[:space:]]*(~|.*cap_sys_nice))' <<<"$text"; then
     return 1
   fi
   while IFS= read -r line; do
@@ -549,7 +551,7 @@ _cic_unit_rt_ok() {
     val="${val#"${val%%[![:space:]]*}"}"
     val="${val%"${val##*[![:space:]]}"}"
     _cambox_intercom_rtprio_ok "$val" || return 1
-  done < <(grep -iE '^[[:space:]]*LimitRTPRIO[[:space:]]*=' "$1" || true)
+  done < <(grep -iE '^[[:space:]]*LimitRTPRIO[[:space:]]*=' <<<"$text" || true)
 }
 
 # _cic_staged_ok SERVICEPID -> 0 iff the staged files are the pinned ones and usable, and the status

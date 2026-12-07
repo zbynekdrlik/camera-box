@@ -435,7 +435,7 @@ else
   echo "IC_VERSION=__NONE__"
   echo "IC_CHECK=__NONE__"
 fi
-_ic_p="$(timeout 10 systemctl show -p Nice -p CPUSchedulingPolicy -p LimitRTPRIO -p DynamicUser "$CAMBOX_INTERCOM_UNIT" 2>/dev/null)" || _ic_p=__UNREAD__
+_ic_p="$(timeout 10 systemctl show -p Nice -p CPUSchedulingPolicy -p LimitRTPRIO -p DynamicUser -p AmbientCapabilities "$CAMBOX_INTERCOM_UNIT" 2>/dev/null)" || _ic_p=__UNREAD__
 echo "IC_PROPS=$(printf '%s' "$_ic_p" | sort | tr '\n' ' ')"
 _ic_svc_pid="${_ic_svc##*/}"
 _cic_num "$_ic_svc_pid" || _ic_svc_pid=0
@@ -624,6 +624,11 @@ _cambox_intercom_service_facts() {
       printf "FAIL: the loaded %s has %s=%s, it must be %s (no real-time policy, no root)\n" "$CAMBOX_INTERCOM_UNIT" "${k%%=*}" "${pr[${k%%=*}]-<none>}" "${k#*=}"
     fi
   done
+  # AmbientCapabilities is a space-separated list, so it is read from the whole props text, case-blind
+  if [[ " ${_v[IC_PROPS],,} " == *cap_sys_nice* ]]; then
+    printf "FAIL: the loaded %s grants cap_sys_nice in AmbientCapabilities, it must not (its %s thread may only use LimitRTPRIO <= %s)\n" \
+      "$CAMBOX_INTERCOM_UNIT" "$CAMBOX_INTERCOM_RT_THREAD" "$CAMBOX_INTERCOM_RTPRIO_MAX"
+  fi
   if ! _cambox_intercom_rtprio_ok "${pr[LimitRTPRIO]-}"; then
     printf "FAIL: the loaded %s has LimitRTPRIO=%s, it must be 0..%s (only its %s thread may run SCHED_FIFO, at most %s)\n" \
       "$CAMBOX_INTERCOM_UNIT" "${pr[LimitRTPRIO]-<none>}" "$CAMBOX_INTERCOM_RTPRIO_MAX" "$CAMBOX_INTERCOM_RT_THREAD" "$CAMBOX_INTERCOM_RTPRIO_MAX"
