@@ -17,6 +17,16 @@
 #     the CALLER's shell before the acquire (the caller's EXIT trap releases it), "" when the acquire is
 #     refused. rc 0 = the rig is ours; rc 1 = refused, one `ERROR: refused -- ... Nothing was touched.` line.
 #     STRIH_HOST / STREAM_HOST (when both set) override the venue's strih/stream; RIG_LEASE_STALE_SECS.
+# And the live session both CLIs run (the caller sets CAMERA, DIAL, CAM_PW and SSH_TIMEOUT first):
+#   cambox_live_session_init -- LOCAL_TMP / REMOTE_STAGE / RIG_LEASE_OURS empty, the ssh options, and the
+#     caller's EXIT/INT/TERM traps (cambox_live_cleanup: the remote stage, LOCAL_TMP, the rig lease).
+#   cambox_live_ssh ARGS... -- one ssh to root@DIAL.
+#   cambox_live_stage_make NAME -- `mktemp -d /tmp/NAME.XXXXXX` on the camera; REMOTE_STAGE is set only
+#     to an answer that reads exactly /tmp/NAME.<6 ASCII letters or digits> (it is later quoted into
+#     remote text). rc 1 + a named ERROR line.
+#   cambox_live_run_program PROGRAM -- the program over `bash -s`, INT/TERM ignored for that call and the
+#     ssh in its own session (setsid -w): the caller's EXIT trap must not remove the stage and free the rig
+#     lease under a program that is still changing the camera. Returns the program's (or ssh's) rc.
 # The caller sources camera-set.sh; this lib sources what else it needs.
 
 _cambox_live_target_dir="${BASH_SOURCE[0]%/*}"
@@ -84,4 +94,48 @@ cambox_live_guard_take() {
   fi
   (stray_session_check_assert "$obs_dir" "$strih" "$stream" "$purpose") \
     || { echo "ERROR: refused -- strih or stream records or streams (the rig-busy guard above). Nothing was touched." >&2; return 1; }
+}
+
+cambox_live_session_init() {
+  LOCAL_TMP="" REMOTE_STAGE="" RIG_LEASE_OURS=""
+  CAMBOX_LIVE_SSH_OPTS=(-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null
+    -o ConnectTimeout="${SSH_TIMEOUT:-10}" -o ServerAliveInterval=10 -o ServerAliveCountMax=6)
+  trap cambox_live_cleanup EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+}
+
+cambox_live_ssh() {
+  sshpass -p "$CAM_PW" ssh "${CAMBOX_LIVE_SSH_OPTS[@]}" "root@$DIAL" "$@"
+}
+
+cambox_live_cleanup() {
+  if [ -n "${REMOTE_STAGE:-}" ]; then
+    cambox_live_ssh "rm -rf -- '$REMOTE_STAGE'" </dev/null >/dev/null 2>&1 \
+      || echo "WARNING: could not remove $REMOTE_STAGE on $CAMERA (tmpfs: gone at the next boot)" >&2
+  fi
+  if [ -n "${LOCAL_TMP:-}" ]; then rm -rf -- "$LOCAL_TMP"; fi
+  if [ -n "${RIG_LEASE_OURS:-}" ]; then rig_lease_release "$RIG_LEASE_OURS" >&2 || true; fi
+}
+
+cambox_live_stage_make() {
+  local name="${1:?stage name required}" answer re
+  local LC_ALL=C lower='abcdefghijklmnopqrstuvwxyz' upper='ABCDEFGHIJKLMNOPQRSTUVWXYZ' digit='0123456789'
+  answer="$(cambox_live_ssh "mktemp -d /tmp/${name}.XXXXXX" </dev/null)" \
+    || { echo "ERROR: cannot make a stage directory on $CAMERA ($DIAL) -- nothing was changed" >&2; return 1; }
+  re="^/tmp/${name}[.][${lower}${upper}${digit}]{6}\$"
+  if ! [[ $answer =~ $re ]]; then
+    echo "ERROR: $CAMERA answered '$answer' for its stage directory -- nothing was changed" >&2
+    return 1
+  fi
+  REMOTE_STAGE="$answer"
+}
+
+cambox_live_run_program() {
+  local program="${1:?program required}" rc=0
+  trap '' INT TERM
+  printf '%s\n' "$program" | setsid -w sshpass -p "$CAM_PW" ssh "${CAMBOX_LIVE_SSH_OPTS[@]}" "root@$DIAL" bash -s || rc=$?
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+  return "$rc"
 }

@@ -322,13 +322,7 @@ sysctl -p /etc/sysctl.d/99-network-performance.conf 2>/dev/null || true
 # and setter, the obs-box launcher (no --no-dante: pause off on every OBS-box NIC), the udev add rule
 # (before the link is up), a networkd-dispatcher hook for routable events, and an immediate apply
 # (rc.local re-runs it at every boot). The rig NIC's issue-1234 "pause advertised ON" is gone.
-mkdir -p /etc/networkd-dispatcher/routable.d
-cat > /etc/networkd-dispatcher/routable.d/optimize-nic <<NICEOF
-#!/bin/bash
-# dstack's NIC standard (issue 1577) on ${BOX}, whenever an interface becomes routable.
-$(nic_standard_hook_cmd)
-NICEOF
-chmod +x /etc/networkd-dispatcher/routable.d/optimize-nic
+nic_standard_hook_install "${BOX}" || return 1
 nic_standard_install "$(_nic_standard_root)" obs-box || return 1
 nic_standard_apply_now || return 1
 echo "  sysctl: buffers+BBR+nodelay+IPv6-off applied; dstack NIC standard applied (rig NIC $NIC)"

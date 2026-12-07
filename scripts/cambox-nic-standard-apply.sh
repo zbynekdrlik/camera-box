@@ -20,7 +20,7 @@ set -euo pipefail
 # with one tar over ssh and is removed on every exit. On the camera the program proves the three sha256
 # again and never fetches.
 #
-# THE PROGRAM (scripts/lib/cambox-nic-standard-live.sh) runs the SAME lib functions setup-device STEP 14
+# THE PROGRAM (scripts/lib/cambox-nic-standard-live.sh, built from its STAGED committed copy) runs the SAME lib functions setup-device STEP 14
 # runs: --plan runs dstack's setter --dry-run from the stage with the cambox --no-dante list and prints it;
 # --apply installs (ethtool, dstack's files, the cambox launcher, the udev rule, the routable hook) inside
 # ONE verified rw window, then -- only after the verified close -- applies (nic_standard_apply_now), waits
@@ -38,10 +38,8 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$HERE/camera-set.sh"
 # shellcheck source=scripts/lib/nic-standard.sh
 . "$HERE/lib/nic-standard.sh"         # nic_standard_ensure / nic_standard_pin: the pinned dstack files
-# shellcheck source=scripts/lib/cambox-nic-standard-live.sh
-. "$HERE/lib/cambox-nic-standard-live.sh"  # cambox_nic_standard_program: the remote program
 # shellcheck source=scripts/lib/cambox-live-target.sh
-. "$HERE/lib/cambox-live-target.sh"   # cambox_venue_dial + cambox_live_guard_take
+. "$HERE/lib/cambox-live-target.sh"   # cambox_venue_dial, cambox_live_guard_take, the live session
 
 CAM_PW="${CAM_PW:-newlevel}"
 SSH_TIMEOUT="${SSH_TIMEOUT:-10}"
@@ -92,23 +90,9 @@ if [ -z "$DIAL" ]; then
 fi
 [[ "$DIAL" =~ ^[0123456789]{1,3}(\.[0123456789]{1,3}){3}$ ]] || { echo "ERROR: '$DIAL' is no IPv4 address" >&2; exit 2; }
 
-LOCAL_TMP="" REMOTE_STAGE="" RIG_LEASE_OURS=""
-SSH_OPTS=(-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout="$SSH_TIMEOUT"
-  -o ServerAliveInterval=10 -o ServerAliveCountMax=6)
-ssh_cam() {
-  sshpass -p "$CAM_PW" ssh "${SSH_OPTS[@]}" "root@$DIAL" "$@"
-}
-cleanup() {
-  if [ -n "$REMOTE_STAGE" ]; then
-    ssh_cam "rm -rf -- '$REMOTE_STAGE'" </dev/null >/dev/null 2>&1 \
-      || echo "WARNING: could not remove $REMOTE_STAGE on $CAMERA (tmpfs: gone at the next boot)" >&2
-  fi
-  if [ -n "$LOCAL_TMP" ]; then rm -rf -- "$LOCAL_TMP"; fi
-  if [ -n "$RIG_LEASE_OURS" ]; then rig_lease_release "$RIG_LEASE_OURS" >&2 || true; fi
-}
-trap cleanup EXIT
-trap 'exit 130' INT
-trap 'exit 143' TERM
+# The live session (cambox-live-target.sh): the ssh options, and the EXIT/INT/TERM traps that remove the
+# remote stage and LOCAL_TMP and free the rig lease.
+cambox_live_session_init
 
 # --- the stage, here: committed bytes + dstack's pinned files -------------------------------------
 REPO_ROOT="$(cd "$HERE/.." && pwd)"
@@ -136,33 +120,29 @@ if [ "$ACTION" = apply ]; then
 fi
 
 command -v sshpass >/dev/null 2>&1 || { echo "ERROR: sshpass is required" >&2; exit 2; }
-ssh_cam true </dev/null >/dev/null 2>&1 \
+cambox_live_ssh true </dev/null >/dev/null 2>&1 \
   || { echo "ERROR: $CAMERA ($DIAL) is unreachable over ssh -- nothing was touched" >&2; exit 1; }
-REMOTE_STAGE="$(ssh_cam 'mktemp -d /tmp/nic-standard-stage.XXXXXX' </dev/null)" \
-  || { REMOTE_STAGE=""; echo "ERROR: cannot make a stage directory on $CAMERA ($DIAL) -- nothing was changed" >&2; exit 1; }
-case "$REMOTE_STAGE" in /tmp/nic-standard-stage.??????) ;; *)
-  echo "ERROR: $CAMERA answered '$REMOTE_STAGE' for its stage directory -- nothing was changed" >&2; REMOTE_STAGE=""; exit 1 ;;
-esac
-tar -C "$STAGE" -cz . | ssh_cam "tar -xz -C '$REMOTE_STAGE'" \
+cambox_live_stage_make nic-standard-stage || exit 1
+tar -C "$STAGE" -cz . | cambox_live_ssh "tar -xz -C '$REMOTE_STAGE'" \
   || { echo "ERROR: the copy of the stage to $CAMERA:$REMOTE_STAGE failed -- nothing was changed" >&2; exit 1; }
-PROGRAM="$(cambox_nic_standard_program "$ACTION" "$REMOTE_STAGE")"
+# The program comes from the STAGED (committed) copy of its builder, in a fresh bash: an uncommitted edit of
+# cambox-nic-standard-live.sh, ro-window.sh or ro-root.sh never reaches a camera either.
+PROGRAM="$(bash -c '. "$1" && cambox_nic_standard_program "$2" "$3"' cambox-nic-standard-apply \
+  "$STAGE/scripts/lib/cambox-nic-standard-live.sh" "$ACTION" "$REMOTE_STAGE")" \
+  || { echo "ERROR: the committed program builder could not build the $ACTION program (the line above) -- nothing was changed" >&2; exit 1; }
 
 if [ "$ACTION" = apply ]; then
   echo "WARNING: dstack's setter may renegotiate or reset an UP onboard link of $CAMERA for a moment (NDI, the intercom and dsync ride it); its dry run with the WARN lines prints first"
 fi
 _rc=0
 # The program on the camera opens and closes an rw window and then runs dstack's setter: a Ctrl-C or TERM
-# here must not end THIS run under it (the EXIT trap would remove its stage and free the rig lease while
-# the window is open). INT/TERM are ignored for that one call, and the ssh runs in its own session
-# (setsid -w): sshpass installs its own SIGINT handler, so an inherited SIG_IGN alone does not keep it alive.
-trap '' INT TERM
-printf '%s\n' "$PROGRAM" | setsid -w sshpass -p "$CAM_PW" ssh "${SSH_OPTS[@]}" "root@$DIAL" bash -s || _rc=$?
-trap 'exit 130' INT
-trap 'exit 143' TERM
+# here must not end THIS run under it (cambox_live_run_program: INT/TERM ignored, its own session).
+cambox_live_run_program "$PROGRAM" || _rc=$?
 case "$ACTION:$_rc" in
   plan:0) echo "RESULT: plan only on $CAMERA, nothing was written on its root (dstack's dry run above). Apply: scripts/cambox-nic-standard-apply.sh --apply --box $CAMERA" ;;
   apply:0) echo "RESULT: $CAMERA reads dstack's NIC standard $TAG, read back. Grade it: scripts/verify-device.sh ${CAMERA^^} (check (bd))." ;;
   *:1) echo "RESULT: FAILED on $CAMERA (the FAIL lines above name the step; a failed rw close names the writers)." >&2 ;;
+  apply:255) echo "RESULT: the ssh session to $CAMERA ended (rc 255, likely the link reset by dstack's setter). The program ignores the hang-up and runs to its end on the camera; its whole output is in /run/nic-standard-apply.<pid>.log there (the NOTE line above names it). Read it back, then grade: scripts/verify-device.sh ${CAMERA^^} (check (bd))." >&2; _rc=1 ;;
   *) echo "RESULT: the program on $CAMERA ended with rc $_rc (ssh or the program); read the output above." >&2; _rc=1 ;;
 esac
 exit "$_rc"

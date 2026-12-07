@@ -52,7 +52,7 @@ if args[-2:] == ["bash", "-s"]:
     open(fake + "/program", "w").write(prog)
     env = json.load(open(fake + "/box-env.json"))
     r = subprocess.run(["/bin/bash", "-s"], input=prog.replace(stage, mapped), env=env, text=True)
-    sys.exit(r.returncode)
+    sys.exit(int(os.environ.get("FAKE_SESSION_RC") or r.returncode))
 sys.stderr.write("fake sshpass: unexpected " + cmd + "\n")
 sys.exit(97)
 '''
@@ -119,10 +119,15 @@ def test_plan_runs_the_dry_run_takes_no_lease_and_writes_nothing(tmp_path):
     assert hold.returncode == 0
 
 
-def test_the_stage_carries_the_committed_bytes_only(tmp_path):
+@pytest.mark.parametrize("rel, tail", [
+    ("nic-standard.sh", "\nnic_standard_cambox_install() { echo UNCOMMITTED; return 1; }\n"),
+    ("cambox-nic-standard-live.sh", "\ncambox_nic_standard_program() { echo 'echo UNCOMMITTED; exit 1'; }\n"),
+    ("ro-window.sh", "\nro_window_close_cmds() { echo 'echo UNCOMMITTED;'; }\n"),
+])
+def test_the_stage_and_the_program_carry_the_committed_bytes_only(tmp_path, rel, tail):
     c = Cli(tmp_path)
-    lib = c.root / "scripts" / "lib" / "nic-standard.sh"
-    lib.write_text(lib.read_text() + "\nnic_standard_cambox_install() { echo UNCOMMITTED; return 1; }\n")
+    lib = c.root / "scripts" / "lib" / rel
+    lib.write_text(lib.read_text() + tail)
     r = c.run("--apply", "--force-live", "--box", "cam7")
     assert r.returncode == 0 and "UNCOMMITTED" not in r.stdout + r.stderr, r.stdout + r.stderr
 
@@ -134,11 +139,13 @@ def test_an_unreachable_camera_is_refused_and_nothing_is_touched(tmp_path):
     assert [ln.rsplit(" ", 1)[1] for ln in c.calls()] == ["true"] and c.leftovers() == []
 
 
-def test_a_strange_stage_answer_is_refused_before_any_copy(tmp_path):
+@pytest.mark.parametrize("answer", ["/root/elsewhere", "/tmp/nic-standard-stage.a'b;cd", "/tmp/nic-standard-stage.Ab12C",
+                                    "/tmp/nic-standard-stage.Ab12Cd/x", "/tmp/nic-standard-stage.Ab12C\u00e9"])
+def test_a_strange_stage_answer_is_refused_before_any_copy(tmp_path, answer):
     c = Cli(tmp_path)
-    r = c.run("--apply", "--force-live", "--box", "cam7", FAKE_STAGE="/root/elsewhere")
-    assert r.returncode == 1 and "for its stage directory" in r.stderr
-    assert not any("tar -xz" in ln or ln.endswith("bash -s") for ln in c.calls())
+    r = c.run("--apply", "--force-live", "--box", "cam7", FAKE_STAGE=answer, LC_ALL="C.UTF-8")
+    assert r.returncode == 1 and "for its stage directory" in r.stderr, r.stderr
+    assert not any("tar -xz" in ln or ln.endswith("bash -s") or "rm -rf" in ln for ln in c.calls())
 
 
 def test_a_failed_program_is_reported_and_the_stage_is_still_removed(tmp_path):
@@ -153,11 +160,39 @@ def test_a_failed_program_is_reported_and_the_stage_is_still_removed(tmp_path):
     assert c.box.sets() == []
 
 
+def test_a_dropped_session_names_the_run_log_on_the_camera(tmp_path):
+    c = Cli(tmp_path)
+    r = c.run("--apply", "--force-live", "--box", "cam7", FAKE_SESSION_RC="255")
+    assert r.returncode == 1, r.stdout + r.stderr
+    assert "RESULT: the ssh session to cam7 ended (rc 255" in r.stderr
+    assert "/run/nic-standard-apply.<pid>.log" in r.stderr and "verify-device.sh CAM7" in r.stderr
+
+
 def _hold_lease(c):
     return subprocess.run(["/bin/bash", "-c", f'set -euo pipefail\n. "{c.root}/scripts/lib/rig-heartbeat.sh"\n'
                            'rig_lease_acquire restreamer run1 "" job "$(date -u -d "+900 seconds" +%Y-%m-%dT%H:%M:%SZ)" 5400'],
                           env={"PATH": "/usr/bin:/bin", "RIG_LEASE_DIR": str(c.lease), "HOME": str(c.tmp)},
                           capture_output=True, text=True, timeout=60)
+
+
+def _busy_guard(c):
+    fake = c.tmp / "phase2"
+    fake.mkdir()
+    (fake / "obs_phase2.py").write_text("import json\nprint(json.dumps({'busy': False, 'diagnostics': []}))\n")
+    return str(fake)
+
+
+@pytest.mark.parametrize("ro_fail, rc", [("", 0), ("1", 1)])
+def test_apply_takes_the_rig_lease_and_frees_it_on_every_exit(tmp_path, ro_fail, rc):
+    c = Cli(tmp_path)
+    env = json.loads((tmp_path / "box-env.json").read_text())
+    env["FAKE_RO_FAIL"] = ro_fail
+    (tmp_path / "box-env.json").write_text(json.dumps(env))
+    r = c.run("--apply", "--box", "cam7", CAMBOX_NIC_STANDARD_OBS_PHASE2_DIR=_busy_guard(c))
+    assert r.returncode == rc, r.stdout + r.stderr
+    assert "[rig-lease] " in r.stdout and "as camera-box-nic-standard-apply#nic-standard-apply-" in r.stdout
+    assert not c.lease.exists() or list(c.lease.iterdir()) == [], list(c.lease.iterdir())
+    assert c.leftovers() == []
 
 
 def test_apply_takes_the_rig_lease_and_refuses_a_held_one_before_dialing(tmp_path):
@@ -189,10 +224,14 @@ def test_a_tree_that_is_not_a_checkout_is_refused(tmp_path):
     assert r.returncode == 2 and "no git checkout" in r.stderr and c.calls() == []
 
 
-def test_the_intercom_deploy_and_this_cli_share_one_dial_and_guard():
+def test_the_intercom_deploy_and_this_cli_share_one_dial_guard_and_session():
     for name in ("cambox-intercom-deploy.sh", "cambox-nic-standard-apply.sh"):
         s = "\n".join(ln for ln in (F.REPO / "scripts" / name).read_text().splitlines()
                       if not ln.lstrip().startswith("#"))
-        assert '. "$HERE/lib/cambox-live-target.sh"' in s and "cambox_venue_dial" in s and "cambox_live_guard_take" in s
-        assert "rig_lease_acquire" not in s and "dantesync_fleet_venue_camera_rows" not in s, name
+        for used in ('. "$HERE/lib/cambox-live-target.sh"', "cambox_venue_dial", "cambox_live_guard_take",
+                     "cambox_live_session_init", "cambox_live_stage_make ", "cambox_live_run_program "):
+            assert used in s, (name, used)
+        for copied in ("rig_lease_acquire", "dantesync_fleet_venue_camera_rows", "setsid -w sshpass", "mktemp -d /tmp/",
+                       "rig_lease_release", "SSH_OPTS=", "trap cleanup"):
+            assert copied not in s, (name, copied)
     assert os.access(F.REPO / "scripts" / "cambox-nic-standard-apply.sh", os.X_OK)

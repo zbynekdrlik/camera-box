@@ -77,9 +77,13 @@ and STEP 16's package line runs later, and dstack's setter reads every NIC throu
 
 `nic_standard_cambox_install ROOT` (nic-standard.sh) is the whole cambox install: `nic_standard_ensure_ethtool`
 (STEP 14's apt line, stdin closed), `nic_standard_install ROOT cambox`, and the networkd-dispatcher routable
-hook (`nic_standard_dispatcher_hook_text`, byte-identical to the heredoc STEP 14 wrote; seam
-`NIC_STANDARD_DISPATCHER_HOOK`). setup-device STEP 14 calls it, then `nic_standard_apply_now`. The live
-apply below calls the same function inside its rw window. Never copy either step into a caller.
+hook. setup-device STEP 14 calls it, then `nic_standard_apply_now`. The live apply below calls the same
+function inside its rw window. Never copy either step into a caller.
+
+The routable hook has ONE writer for every role: `nic_standard_hook_install WHERE` (0755, written only
+when it differs; seam `NIC_STANDARD_DISPATCHER_HOOK`), its text `nic_standard_dispatcher_hook_text WHERE`
+("this cambox" on a cambox, the box name on an OBS box), byte-identical to the heredocs setup-device STEP 14
+and obs-box-baseline.sh wrote before.
 
 ## The live apply on a running cambox (`scripts/cambox-nic-standard-apply.sh`)
 
@@ -98,9 +102,19 @@ through this narrow tool (the `cambox-intercom-deploy.sh` shape):
   (`scripts/lib/cambox-live-target.sh`), shared with the intercom deploy. PP cameras dial 10.76.9.x.
 - The stage is `git archive HEAD scripts/lib scripts/dstack-nic-standard.pin` + dstack's three pinned
   files (fetched and proved on dev1), copied with one `tar` over ssh and removed on every exit; the camera
-  proves the sha256 again and never fetches. Uncommitted edits never reach a camera.
+  proves the sha256 again and never fetches. The program itself is built from the STAGED builder in a
+  fresh bash, so an uncommitted edit (the lib, ro-window.sh, ro-root.sh) never reaches a camera.
+- **A lost ssh session ends nothing** (dstack's setter may reset the link the session rides): from the
+  apply section on, the program ignores HUP and PIPE (also inside the window, so its close always runs)
+  and tees its output (`tee -p`) to `/run/nic-standard-apply.<pid>.log` on the camera. The CLI's rc-255
+  RESULT names that log; read it back, then verify-device (bd). The CLI's lease is freed at that point
+  although the program may still finish on the camera (at most the link wait + one checker run).
+- After the link wait the read-back waits (same bound) until no `nic-standard-apply.py` runs: a link that
+  came back routable fires the routable hook, a second setter run, and a read in the middle of a set
+  can read a transient FAIL.
 - An unreachable camera is refused (exit 1) before anything is created; usage / stage errors exit 2.
-- ethtool missing: `--plan` says so and skips the dry run; `--apply` installs it inside the window.
+- ethtool missing: `--plan` says so and skips the dry run; `--apply` installs it inside the window with
+  apt, so the camera needs its apt sources reachable and the window stays open for apt's network time.
 
 **Live sequence** (one camera at a time, read each plan first): SNV cam2, cam3, cam5; PP cam1, cam4,
 cam6, cam7:

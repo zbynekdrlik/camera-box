@@ -25,8 +25,11 @@
 #      passes.
 # Everything runs in ONE function called with </dev/null: the program arrives on bash's stdin, and apt
 # (the ethtool install) must never read the rest of it (the rt-kernel-plan finding).
+# Apply also survives a lost ssh session (the setter may reset its link): HUP/PIPE ignored, the output teed to
+# /run/nic-standard-apply.<pid>.log; and it reads back only once no setter fired by the routable hook runs.
 # Seams (tests only): NIC_STANDARD_SYS (the sysfs root of the link wait and the port list),
-# CAMBOX_NIC_STANDARD_LINK_WAIT_S (default 30), and every NIC_STANDARD_* path seam of nic-standard.sh.
+# CAMBOX_NIC_STANDARD_LINK_WAIT_S (default 30), CAMBOX_NIC_STANDARD_LOG_DIR (default /run), and every
+# NIC_STANDARD_* path seam of nic-standard.sh.
 # Tests: tests/python/test_cambox_nic_standard_live_1577.py.
 
 if ! declare -F ro_window_close_cmds >/dev/null; then
@@ -86,7 +89,7 @@ echo "PLAN ($_cns_box): root $_cns_root; onboard ports ${_cns_ports:-none} (pass
 # --- 2. plan: dstack's dry run from the STAGED copy, nothing on the root written ---
 if [ "$_cns_mode" = plan ]; then
   if ! command -v ethtool >/dev/null 2>&1; then
-    echo "NOTE: ethtool is missing on $_cns_box: --apply installs it first (setup-device STEP 14's own step); no dry run reads a NIC without it"
+    echo "NOTE: ethtool is missing on $_cns_box: --apply installs it first (setup-device STEP 14's own apt step, inside the rw window: the camera needs its apt sources reachable); no dry run reads a NIC without it"
     echo "OK: [issue 1577] plan only -- nothing was written on $_cns_box"
     return 0
   fi
@@ -105,6 +108,13 @@ if [ "$_cns_mode" = plan ]; then
   return 0
 fi
 # --- 3. apply: ONE rw window for the files, closed by the ONE verified close ---
+# dstack's setter may reset the very link this ssh session rides. A lost session must end nothing here: HUP
+# and PIPE are ignored from now on (also inside the window, so its close always runs), and the output also
+# goes to a log on /run (tmpfs), written by `tee -p`, which keeps writing the log once the pipe is gone.
+_cns_log="${CAMBOX_NIC_STANDARD_LOG_DIR:-/run}/nic-standard-apply.$$.log"
+trap '' HUP PIPE
+exec > >(tee -p -a "$_cns_log") 2> >(tee -p -a "$_cns_log" >&2)
+echo "NOTE: [issue 1577] this run's output is also in $_cns_log on $_cns_box (read it back if the ssh session drops)"
 _cns_open=0
 _cns_close() {
   [ "$_cns_open" = 1 ] || return 0
@@ -151,6 +161,17 @@ for _cns_n in $_cns_up; do
     sleep 1
     _cns_i=$((_cns_i + 1))
   done
+done
+# A link that came back routable fires the routable hook: a second setter run. Read back only once no
+# setter runs (bounded by the same wait), so a read never lands in the middle of a set.
+_cns_i=0
+while pgrep -f 'nic-standard-apply[.]py' >/dev/null 2>&1; do
+  if [ "$_cns_i" -ge "$_cns_wait" ]; then
+    echo "WARNING: [issue 1577] a dstack setter still runs on $_cns_box after ${_cns_wait} s (the routable hook); the read-back below may catch it mid-set"
+    break
+  fi
+  sleep 1
+  _cns_i=$((_cns_i + 1))
 done
 for _cns_n in ${_cns_ports//,/ }; do
   echo "READBACK $_cns_n (ethtool -a):"

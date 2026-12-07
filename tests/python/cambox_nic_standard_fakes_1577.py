@@ -60,6 +60,15 @@ with open(os.path.join(st, "log"), "a") as f:
 if root != "rw" and "install" in sys.argv:
     sys.stderr.write("E: Could not open lock file /var/lib/dpkg/lock-frontend - open (30: Read-only file system)\n")
     sys.exit(100)
+if os.environ.get("FAKE_APT_SIGNAL") and "install" in sys.argv:
+    # a signal to the program's own bash (found by its cmdline, never by guessing a parent) inside the window
+    import signal
+    pid = os.getppid()
+    while pid > 1:
+        if open(f"/proc/{pid}/cmdline", "rb").read().split(b"\0")[:2] == [b"/bin/bash", b"-s"]:
+            os.kill(pid, getattr(signal, "SIG" + os.environ["FAKE_APT_SIGNAL"]))
+            break
+        pid = int(open(f"/proc/{pid}/stat").read().rsplit(")", 1)[1].split()[1])
 if os.environ.get("FAKE_APT_RC"):
     sys.stderr.write("E: Unable to locate package ethtool\n")
     sys.exit(int(os.environ["FAKE_APT_RC"]))
@@ -80,7 +89,7 @@ done
 exec {real} "$@"
 '''
 
-EXTRA_TOOLS = ("mkdir", "stat", "chown", "cut", "cmp", "paste", "timeout", "id", "tar", "gzip", "ls", "rmdir")
+EXTRA_TOOLS = ("mkdir", "stat", "chown", "cut", "cmp", "paste", "timeout", "id", "tar", "gzip", "ls", "rmdir", "tee")
 
 # One onboard port up (no Dante leg: --no-dante), one onboard port not cabled, the USB camera link.
 NICS = {"enp1s0": "wired", "enp2s0": "wired-down", "enx001122": "wired"}
@@ -125,6 +134,11 @@ class LiveBox:
         self._put("apt-get", f"#!{sys.executable}\n{_APT_GET}")
         self._put("udevadm", '#!/bin/bash\necho "udevadm $* root=$(/bin/cat "$FAKE_STATE/root")" >> "$FAKE_STATE/log"\n')
         self._put("hostname", "#!/bin/bash\necho cam7\n")
+        # pgrep: "a setter fired by the routable hook still runs" for FAKE_SETTER_BUSY reads, then none
+        # (never the host's own process table, where parallel test setters run).
+        self._put("pgrep", '#!/bin/bash\necho "pgrep $* root=$(/bin/cat "$FAKE_STATE/root")" >> "$FAKE_STATE/log"\n'
+                  'n=$(/bin/cat "$FAKE_STATE/pgrep-n" 2>/dev/null || echo 0); echo $((n + 1)) > "$FAKE_STATE/pgrep-n"\n'
+                  '[ "$n" -lt "${FAKE_SETTER_BUSY:-0}" ] && exit 0\nexit 1\n')
         for tool in EXTRA_TOOLS:
             real = shutil.which(tool, path="/usr/bin:/bin")
             assert real, f"{tool} not found on this host"
@@ -149,7 +163,7 @@ class LiveBox:
              "NIC_STANDARD_LEGACY_UDEV_RULE": str(self.fs / "etc/udev/rules.d/70-obs-box-eee-off.rules"),
              "NIC_STANDARD_DISPATCHER_HOOK": str(self.fs / "etc/networkd-dispatcher/routable.d/optimize-nic"),
              "NIC_STANDARD_OWNER": owner, "NIC_STANDARD_SYS": str(self.sysfs.parent.parent),
-             "CAMBOX_NIC_STANDARD_LINK_WAIT_S": "2"}
+             "CAMBOX_NIC_STANDARD_LINK_WAIT_S": "2", "CAMBOX_NIC_STANDARD_LOG_DIR": str(self.state)}
         e.update({k: v for k, v in more.items() if v is not None})
         return e
 

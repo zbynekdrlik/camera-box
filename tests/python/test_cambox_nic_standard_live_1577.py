@@ -9,6 +9,8 @@ fake sysfs and the stateful fake ethtool (cambox_nic_standard_fakes_1577). The i
 - the read-back is dstack's own checker with the cambox --no-dante list.
 """
 import json
+import os
+import signal
 import subprocess
 import sys
 from pathlib import Path
@@ -114,6 +116,59 @@ def test_an_old_routable_hook_is_rewritten(tmp_path):
     assert "ethtool -A" not in box.hook().read_text() and "nic-standard-apply || true" in box.hook().read_text()
 
 
+
+# ---- a lost ssh session or a signal never leaves the window open, never runs the setter under it ---------
+
+def test_a_lost_session_ends_nothing_the_program_finishes_into_its_run_log(tmp_path):
+    """The setter may reset the very link the ssh session rides: the camera hangs up and the pipe is gone."""
+    box, stage = _box(tmp_path)
+    p = subprocess.Popen(["/bin/bash", "-s"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                         stderr=subprocess.PIPE, env=box.env(), start_new_session=True)
+    p.stdin.write(C.program("apply", stage).encode())
+    p.stdin.close()
+    first = b""
+    while b"this run's output is also in" not in first:
+        line = p.stdout.readline()
+        assert line, first
+        first += line
+    p.stdout.close()
+    p.stderr.close()
+    os.killpg(p.pid, signal.SIGHUP)
+    assert p.wait(timeout=120) == 0
+    logs = list(box.state.glob("nic-standard-apply.*.log"))
+    assert len(logs) == 1, logs
+    text = logs[0].read_text()
+    assert "OK: [issue 1577] cam7 reads dstack's standard" in text, text
+    assert box.root() == "ro" and box.nics()["enp1s0"]["eee"] == "disabled"
+
+
+def test_a_term_inside_the_window_closes_it_and_never_runs_the_setter(tmp_path):
+    box, stage = _box(tmp_path, ethtool=False)
+    r = _apply(box, stage, FAKE_APT_SIGNAL="TERM")
+    assert r.returncode != 0, r.stdout + r.stderr
+    assert box.root() == "ro" and "remount,ro" in _mount_lines(box)[-1], box.log()
+    assert box.sets() == [] and "nic-standard (plan)" not in r.stdout
+
+
+def test_a_hangup_inside_the_window_is_ignored_and_the_apply_completes(tmp_path):
+    box, stage = _box(tmp_path, ethtool=False)
+    r = _apply(box, stage, FAKE_APT_SIGNAL="HUP")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert box.root() == "ro" and "cam7 reads dstack's standard" in r.stdout
+
+
+def test_the_read_back_waits_for_a_setter_the_routable_hook_fired(tmp_path):
+    box, stage = _box(tmp_path)
+    r = _apply(box, stage, FAKE_SETTER_BUSY="1")
+    assert r.returncode == 0, r.stdout + r.stderr
+    log = box.log()
+    pg = [i for i, ln in enumerate(log) if ln.startswith("pgrep -f nic-standard-apply[.]py")]
+    assert len(pg) == 2, log
+    assert "a dstack setter still runs" not in r.stdout
+    r = _apply(box, stage, FAKE_SETTER_BUSY="99")
+    assert "WARNING: [issue 1577] a dstack setter still runs on cam7 after 2 s" in r.stdout, r.stdout
+    assert r.stdout.index("a dstack setter still runs") < r.stdout.index("READBACK enp1s0")
+
 # ---- ethtool: installed inside the window, apt never reads the program --------------------------------
 
 def test_a_box_without_ethtool_gets_it_inside_the_window_and_apt_reads_no_stdin(tmp_path):
@@ -207,6 +262,7 @@ def test_plan_without_ethtool_says_apply_installs_it(tmp_path):
     r = box.run(C.program("plan", stage))
     assert r.returncode == 0, r.stdout + r.stderr
     assert "NOTE: ethtool is missing on cam7: --apply installs it first" in r.stdout
+    assert "the camera needs its apt sources reachable" in r.stdout
     assert [ln for ln in box.log() if ln.startswith(("mount ", "apt-get"))] == []
 
 
@@ -225,6 +281,29 @@ def test_program_parses_and_runs_in_one_function_with_stdin_closed(tmp_path):
 
 
 # ---- the shared install: setup-device STEP 14 and the live apply call ONE function -----------------------
+
+_OLD_OBS_HEREDOC = r'''
+mkdir -p "$(dirname "$out")"
+cat > "$out" << NICEOF
+#!/bin/bash
+# dstack's NIC standard (issue 1577) on ${BOX}, whenever an interface becomes routable.
+$(nic_standard_hook_cmd)
+NICEOF
+'''
+
+
+def test_the_obs_box_hook_is_the_same_writer_byte_identical_to_its_old_heredoc(tmp_path):
+    old = tmp_path / "old"
+    r = subprocess.run(["bash", "-c", f'set -euo pipefail\n. "{LIB}"\nout="$1"; BOX="$2"\n{_OLD_OBS_HEREDOC}', "h",
+                        str(old), "strih-snv"], capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    new = subprocess.run(["bash", "-c", f'set -euo pipefail\n. "{LIB}"\nnic_standard_dispatcher_hook_text "$1"', "h",
+                          "strih-snv"], capture_output=True, text=True)
+    assert new.returncode == 0 and new.stdout.encode() == old.read_bytes()
+    base = (F.REPO / "scripts" / "lib" / "obs-box-baseline.sh").read_text()
+    assert 'nic_standard_hook_install "${BOX}" || return 1' in base
+    assert "NICEOF" not in base and "routable.d/optimize-nic" not in base
+
 
 _OLD_HEREDOC = r'''
 mkdir -p "$(dirname "$out")"

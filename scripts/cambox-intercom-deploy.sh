@@ -93,23 +93,9 @@ fi
 [[ "$DIAL" =~ ^[0123456789]{1,3}(\.[0123456789]{1,3}){3}$ ]] || { echo "ERROR: '$DIAL' is no IPv4 address" >&2; exit 2; }
 MODE="$(cambox_intercom_mode "$CAMERA")" || exit 2
 
-LOCAL_TMP="" REMOTE_STAGE="" RIG_LEASE_OURS=""
-SSH_OPTS=(-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout="$SSH_TIMEOUT"
-  -o ServerAliveInterval=10 -o ServerAliveCountMax=6)
-ssh_cam() {
-  sshpass -p "$CAM_PW" ssh "${SSH_OPTS[@]}" "root@$DIAL" "$@"
-}
-cleanup() {
-  if [ -n "$REMOTE_STAGE" ]; then
-    ssh_cam "rm -rf -- '$REMOTE_STAGE'" </dev/null >/dev/null 2>&1 \
-      || echo "WARNING: could not remove $REMOTE_STAGE on $CAMERA (tmpfs: gone at the next boot)" >&2
-  fi
-  if [ -n "$LOCAL_TMP" ]; then rm -rf -- "$LOCAL_TMP"; fi
-  if [ -n "$RIG_LEASE_OURS" ]; then rig_lease_release "$RIG_LEASE_OURS" >&2 || true; fi
-}
-trap cleanup EXIT
-trap 'exit 130' INT
-trap 'exit 143' TERM
+# The live session (cambox-live-target.sh): the ssh options, and the EXIT/INT/TERM traps that remove the
+# remote stage and LOCAL_TMP and free the rig lease.
+cambox_live_session_init
 
 FACTS=""
 if [ "$MODE" = service ]; then
@@ -144,11 +130,7 @@ else
 fi
 
 if [ "$MODE" = service ]; then
-  REMOTE_STAGE="$(ssh_cam 'mktemp -d /tmp/intercom-cambox-stage.XXXXXX' </dev/null)" \
-    || { REMOTE_STAGE=""; echo "ERROR: cannot make a stage directory on $CAMERA ($DIAL) -- nothing was changed" >&2; exit 1; }
-  case "$REMOTE_STAGE" in /tmp/intercom-cambox-stage.??????) ;; *)
-    echo "ERROR: $CAMERA answered '$REMOTE_STAGE' for its stage directory -- nothing was changed" >&2; REMOTE_STAGE=""; exit 1 ;;
-  esac
+  cambox_live_stage_make intercom-cambox-stage || exit 1
   sshpass -p "$CAM_PW" scp -q -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout="$SSH_TIMEOUT" \
     "$LOCAL_TMP/files/intercom-cambox" "$LOCAL_TMP/files/intercom-cambox.service" "$LOCAL_TMP/files/config.toml" \
     "root@$DIAL:$REMOTE_STAGE/" \
@@ -160,15 +142,10 @@ fi
 
 echo "== $CAMERA ($DIAL): the intercom mode $MODE (issue 1566) =="
 _rc=0
-# The switch program on the camera runs to its own end (it ignores SIGPIPE and rolls back itself), so
-# a Ctrl-C or TERM here must not end THIS run under it: the EXIT trap would remove its stage and free
-# the rig lease while camera-box is still being switched. INT/TERM are ignored for that one call, and
-# the ssh runs in its own session (setsid -w), outside the terminal's process group: sshpass installs
-# its own SIGINT handler, so an inherited SIG_IGN alone does not keep it alive.
-trap '' INT TERM
-printf '%s\n' "$PROGRAM" | setsid -w sshpass -p "$CAM_PW" ssh "${SSH_OPTS[@]}" "root@$DIAL" bash -s || _rc=$?
-trap 'exit 130' INT
-trap 'exit 143' TERM
+# The switch program on the camera runs to its own end (it ignores SIGPIPE and rolls back itself), so a
+# Ctrl-C or TERM here must not end THIS run under it: cambox_live_run_program ignores INT/TERM for that
+# one call and runs the ssh in its own session (setsid -w).
+cambox_live_run_program "$PROGRAM" || _rc=$?
 case "$_rc" in
   0) echo "RESULT: $CAMERA runs the intercom mode $MODE, read back. Grade it: scripts/verify-device.sh ${CAMERA^^} (check (bc))." ;;
   1) echo "RESULT: refused on $CAMERA, nothing was changed (the reason is above)." >&2 ;;
