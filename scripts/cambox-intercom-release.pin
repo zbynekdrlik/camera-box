@@ -1,4 +1,4 @@
 # issue 1566: the ONE intercom-cambox release the fleet installs (zbynekdrlik/intercom, asset
 # intercom-cambox-linux-amd64.tar.gz). Read by scripts/lib/cambox-intercom-release.sh; each key once.
-INTERCOM_CAMBOX_RELEASE_TAG=v1.9.44
-INTERCOM_CAMBOX_RELEASE_SHA256=19fd24d1fde36dc8254e0e9c5ecfe3facac5a26ab2de491c7ca6663b008cb9af
+INTERCOM_CAMBOX_RELEASE_TAG=v1.9.45
+INTERCOM_CAMBOX_RELEASE_SHA256=c45535b9772929d9fabf5db4d3101058cdd5a6a5354e7942a3c83d375c522b88
