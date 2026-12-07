@@ -188,15 +188,18 @@ def test_a_strih_box_reads_no_consumer(tmp_path):
 
 
 def test_parse_gpu_csv_names_the_active_throttle_reasons():
-    row = bso.parse_gpu_csv("P2, 780, 97, Active, Not Active, Not Active, Not Active, Not Active\n")
-    assert row == {"ok": True, "pstate": "P2", "clock_mhz": 780, "util_pct": 97, "reasons": ["sw_power_cap"]}
+    row = bso.parse_gpu_csv("P2, 780, 3105, 97, Active, Not Active, Not Active, Not Active, Not Active\n")
+    assert row == {"ok": True, "pstate": "P2", "clock_mhz": 780, "clock_max_mhz": 3105, "util_pct": 97,
+                   "reasons": ["sw_power_cap"]}
+    # the old 8-column shape (no clocks.max.gr) is not read as a row
+    assert bso.parse_gpu_csv("P2, 780, 97, Active, Not Active, Not Active, Not Active, Not Active\n")["ok"] is False
     assert bso.parse_gpu_csv("garbage")["ok"] is False
     assert bso.parse_gpu_csv("")["ok"] is False
 
 
 def test_read_gpu_runs_a_bounded_niced_nvidia_smi(tmp_path, monkeypatch):
     fake = tmp_path / "nvidia-smi"
-    fake.write_text("#!/bin/sh\necho 'P0, 1950, 40, Not Active, Not Active, Not Active, Not Active, Not Active'\n")
+    fake.write_text("#!/bin/sh\necho 'P0, 1950, 3105, 40, Not Active, Not Active, Not Active, Not Active, Not Active'\n")
     fake.chmod(0o755)
     monkeypatch.setenv("PATH", f"{tmp_path}:{os.environ['PATH']}")
     seen = {}
@@ -208,6 +211,7 @@ def test_read_gpu_runs_a_bounded_niced_nvidia_smi(tmp_path, monkeypatch):
     row = bso.read_gpu(run=run)
     assert row["ok"] and row["pstate"] == "P0"
     assert seen["cmd"][:3] == ["nice", "-n", "19"] and seen["kw"]["timeout"] == bso.GPU_TIMEOUT_S
+    assert "--query-gpu=pstate,clocks.gr,clocks.max.gr,utilization.gpu," in seen["cmd"][4], seen["cmd"]
     fake.write_text("#!/bin/sh\necho 'Failed to initialize NVML: Driver/library version mismatch'\nexit 18\n")
     row = bso.read_gpu()
     assert row["ok"] is False and "version mismatch" in row["error"]

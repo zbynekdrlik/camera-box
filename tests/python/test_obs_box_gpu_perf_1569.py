@@ -33,11 +33,14 @@ LSPCI_IGPU = ("00:02.0 VGA compatible controller [0300]: Intel Corporation Alder
               "02:00.0 Audio device [0403]: NVIDIA Corporation Device [10de:22be]\n")
 DPKG_NVIDIA = ("ii  nvidia-driver-595-open\nii  libnvidia-compute-595\nii  xserver-xorg-video-nvidia-595\n"
                "un  nvidia-driver-570\nrc  libnvidia-gl-570\nii  nvtop\nii  libnvidiaish-other\n")
-# `nvidia-smi --query-gpu=pstate,clocks.gr,utilization.gpu,clocks_event_reasons.<5 reasons> --format=csv,noheader,nounits`
-CSV_P0 = "P0, 2250, 21, Not Active, Not Active, Not Active, Not Active, Not Active\n"
-CSV_P8_LOAD = "P8, 210, 19, Not Active, Not Active, Not Active, Not Active, Not Active\n"   # stream-snv 7.12.2026
-CSV_P2_LOAD = "P2, 1462, 20, Not Active, Not Active, Not Active, Not Active, Not Active\n"  # strih-snv 7.12.2026
-CSV_CAPPED = "P3, 780, 30, Active, Active, Not Active, Not Active, Not Active\n"            # stream-snv 5.12.2026
+# `nvidia-smi --query-gpu=pstate,clocks.gr,clocks.max.gr,utilization.gpu,clocks_event_reasons.<5 reasons>
+#  --format=csv,noheader,nounits`
+CSV_P0 = "P0, 2250, 3105, 21, Not Active, Not Active, Not Active, Not Active, Not Active\n"
+CSV_P8_LOAD = "P8, 210, 3105, 19, Not Active, Not Active, Not Active, Not Active, Not Active\n"   # stream-snv 7.12.2026
+CSV_P2_LOAD = "P2, 1462, 3090, 20, Not Active, Not Active, Not Active, Not Active, Not Active\n"  # strih-snv 7.12.2026
+CSV_CAPPED = "P3, 780, 3105, 30, Active, Active, Not Active, Not Active, Not Active\n"            # stream-snv 5.12.2026
+# strih-snv 7.12.2026 10:06 (issuecomment-7477135878): the driver's own low-load state, high clock, nothing caps it
+CSV_P4_LOW_LOAD = "P4, 2107, 3090, 25, Not Active, Not Active, Not Active, Not Active, Not Active\n"
 
 FAKE_SYSTEMCTL = r'''#!/bin/bash
 echo "$*" >> "$FAKE_LOG"
@@ -469,13 +472,21 @@ def test_a_healthy_box_passes_every_row(tmp_path):
                for line in _log(w)), _log(w)
 
 
-def test_the_7_12_reads_fail_the_pstate_row_like_the_release_gate(tmp_path):
+def test_the_7_12_low_clock_reads_fail_the_pstate_row_like_the_release_gate(tmp_path):
     for i, csv in enumerate((CSV_P8_LOAD, CSV_P2_LOAD)):
         w = _healthy(tmp_path / str(i))
         (tmp_path / str(i) / "smi.csv").write_text(csv)
         state, detail = _grade(w)["gpu-pstate"]
         assert state == "FAIL", csv
-        assert "not P0" in detail
+        assert "below half of its max" in detail, detail
+
+
+def test_a_low_load_p4_at_a_high_clock_passes_the_pstate_row(tmp_path):
+    """ROZHODNUTE 7.12.2026 (issuecomment-7477228961): real throttling is graded, never the P-state label."""
+    w = _healthy(tmp_path)
+    (tmp_path / "smi.csv").write_text(CSV_P4_LOW_LOAD)
+    state, detail = _grade(w)["gpu-pstate"]
+    assert state == "PASS" and "P4 2107 MHz" in detail, detail
 
 
 def test_a_power_capped_gpu_fails_the_pstate_row(tmp_path):
@@ -487,7 +498,7 @@ def test_a_power_capped_gpu_fails_the_pstate_row(tmp_path):
 
 def test_an_idle_gpu_below_p0_is_not_a_fault(tmp_path):
     w = _healthy(tmp_path)
-    (tmp_path / "smi.csv").write_text("P8, 210, 3, Not Active, Not Active, Not Active, Not Active, Not Active\n")
+    (tmp_path / "smi.csv").write_text("P8, 210, 3105, 3, Not Active, Not Active, Not Active, Not Active, Not Active\n")
     assert _grade(w)["gpu-pstate"][0] == "PASS"
 
 
@@ -495,7 +506,8 @@ def test_the_pstate_row_reads_through_the_release_gates_own_grade():
     s = LIB.read_text()
     assert "bundle_state_output as b, stream_output_verdict as s" in s
     assert "s.grade_gpu([b.read_gpu()])" in s
-    assert 'GPU_OK_PSTATES = ("P0",)' in VERDICT.read_text()
+    assert "GPU_MIN_CLOCK_FRACTION = 0.5" in VERDICT.read_text()
+    assert "GPU_OK_PSTATES" not in VERDICT.read_text()
 
 
 def test_powermizer_not_1_fails_naming_the_live_fix(tmp_path):

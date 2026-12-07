@@ -33,7 +33,7 @@ def _clean(role="stream", streaming=False):
          "collector_start_epoch": NOW - 3600, "run_start_epoch": NOW - 7200,
          "render": _series(60, 5, render_fps=60.0, target_fps=60.0, avg_frame_ms=4.1, lagged=0),
          "mix": _series(5, 60, frozen=0, mixed_late=3),
-         "gpu": _series(10, 30, ok=True, pstate="P0", clock_mhz=1950, util_pct=40, reasons=[]),
+         "gpu": _series(10, 30, ok=True, pstate="P0", clock_mhz=1950, clock_max_mhz=3105, util_pct=40, reasons=[]),
          "inputs": {}, "jxs": {}, "restreamer": [], "vlc": []}
     if role == "stream":
         p["inputs"] = {"JXS PGM src": _series(60, 5, received=lambda i: 1000 + 150 * i, relocks=2, underruns=0,
@@ -131,10 +131,30 @@ def test_a_capped_gpu_fails_1569():
     assert v["verdict"] == "FAIL" and "780 MHz capped by sw_power_cap" in v["stages"]["gpu"]["detail"], v
 
 
-def test_a_gpu_not_in_p0_under_load_fails():
+def test_a_gpu_at_a_low_clock_under_load_fails_with_no_reason_named():
+    """The 5.12.2026 shape without its reason bits: 780 MHz of 3105 at 30 % load."""
     p = _clean()
-    p["gpu"][3].update(pstate="P2", util_pct=55)
-    assert _grade(p)["stages"]["gpu"]["status"] == "fault"
+    p["gpu"][3].update(pstate="P3", clock_mhz=780, util_pct=30)
+    v = _grade(p)
+    assert v["stages"]["gpu"]["status"] == "fault", v
+    assert "780 of 3105 MHz under load (30 %), below half of its max" in v["stages"]["gpu"]["detail"], v
+
+
+def test_a_low_load_p4_at_a_high_clock_is_fine_1569():
+    """strih-snv 7.12.2026: P4 2107 of 3090 MHz at 25 %, nothing caps it (ROZHODNUTE issuecomment-7477228961)."""
+    p = _clean()
+    for r in p["gpu"]:
+        r.update(pstate="P4", clock_mhz=2107, clock_max_mhz=3090, util_pct=25)
+    assert _grade(p)["stages"]["gpu"]["status"] == "ok"
+
+
+def test_a_row_without_the_max_clock_under_load_is_unknown_never_ok():
+    """An old :8899 server (no clocks.max.gr) cannot prove the clock: never a pass."""
+    p = _clean()
+    for r in p["gpu"]:
+        r.pop("clock_max_mhz")
+    v = _grade(p)
+    assert v["stages"]["gpu"]["status"] == "unknown" and "max clock" in v["stages"]["gpu"]["detail"], v
 
 
 def test_an_idle_gpu_in_p8_is_fine():
