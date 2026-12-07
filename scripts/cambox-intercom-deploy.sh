@@ -40,22 +40,12 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$HERE/camera-set.sh"
 # shellcheck source=scripts/lib/cambox-intercom-switch.sh
 . "$HERE/lib/cambox-intercom-switch.sh"   # the switch program + (through it) the release lib
-# shellcheck source=scripts/lib/remote-logging.sh
-. "$HERE/lib/remote-logging.sh"   # remote_log_camera_venue: the lease's venue resource
-# shellcheck source=scripts/lib/obs-fleet.sh
-. "$HERE/lib/obs-fleet.sh"        # obs_fleet_host: the venue strih/stream for the rig-busy guard
-# shellcheck source=scripts/lib/dantesync-fleet.sh
-. "$HERE/lib/dantesync-fleet.sh"  # dantesync_fleet_venue_camera_rows: the camera's dev1 venue address
-# shellcheck source=scripts/lib/rig-heartbeat.sh
-. "$HERE/lib/rig-heartbeat.sh"    # rig_held_reason, the rig lease (rig-lease.sh)
-# shellcheck source=scripts/lib/stray-session-check.sh
-. "$HERE/lib/stray-session-check.sh"  # stray_session_check_assert: the shared rig-busy guard
+# shellcheck source=scripts/lib/cambox-live-target.sh
+. "$HERE/lib/cambox-live-target.sh"  # cambox_venue_dial + cambox_live_guard_take (the rig lease, the rig
+                                     # heartbeat, the rig-busy guard on the venue strih/stream), issue 1577
 
 CAM_PW="${CAM_PW:-newlevel}"
 SSH_TIMEOUT="${SSH_TIMEOUT:-10}"
-STRIH_HOST="${STRIH_HOST:-}"
-STREAM_HOST="${STREAM_HOST:-}"
-RIG_LEASE_STALE_SECS="${RIG_LEASE_STALE_SECS:-5400}"
 RIG_BUSY_HERE="${CAMBOX_INTERCOM_OBS_PHASE2_DIR:-$HERE}"
 
 usage() {
@@ -96,22 +86,8 @@ if [ -z "$ACTION" ] || [ -z "$BOX" ]; then usage >&2; exit 2; fi
 camera_resolve "$BOX" || exit 2
 CAMERA="$CAMERA_NAME"
 
-# venue_dial CAMERA -> the camera's dev1 address in its venue (header), rc 1 when it cannot be read.
-venue_dial() {
-  local venue rows name addr
-  venue="$(remote_log_camera_venue "$1")" || return 1
-  rows="$(dantesync_fleet_venue_camera_rows "$venue")" || return 1
-  while IFS='|' read -r name addr _; do
-    if [ "$name" = "$1" ] && [ -n "$addr" ]; then
-      printf '%s\n' "$addr"
-      return 0
-    fi
-  done <<<"$rows"
-  echo "cambox-intercom-deploy: venue '$venue' lists no address for $1" >&2
-  return 1
-}
 if [ -z "$DIAL" ]; then
-  DIAL="$(venue_dial "$CAMERA")" \
+  DIAL="$(cambox_venue_dial "$CAMERA")" \
     || { echo "ERROR: ${CAMERA}'s venue address cannot be read from the strih fact files (the line above); give --ip ADDR -- nothing was touched" >&2; exit 2; }
 fi
 [[ "$DIAL" =~ ^[0123456789]{1,3}(\.[0123456789]{1,3}){3}$ ]] || { echo "ERROR: '$DIAL' is no IPv4 address" >&2; exit 2; }
@@ -163,32 +139,8 @@ command -v sshpass >/dev/null 2>&1 || { echo "ERROR: sshpass is required for --a
 if [ "$FORCE_LIVE" = 1 ]; then
   echo "WARNING: --force-live -- SKIPPING the rig guard (lease, rig heartbeat, rig-busy) for the issue-1566 intercom deploy on $CAMERA" >&2
 else
-  _venue="$(remote_log_camera_venue "$CAMERA" 2>/dev/null)" || _venue=""
-  _res="all"
-  if [ -n "$_venue" ] && rig_lease_resources_resolve "${_venue}-cams" >/dev/null 2>&1; then _res="${_venue}-cams"; fi
-  # The look-ahead of cambox-ro-units-apply (review round 4 there): never a hold past rig-busy-gate's
-  # wait budget; one camera takes a few minutes at most.
-  RIG_LEASE_OURS="intercom-deploy-$(date -u +%Y%m%dT%H%M%SZ)-$$"
-  if _lease_out="$(RIG_LEASE_RESOURCES="$_res" rig_lease_acquire camera-box-intercom-deploy "$RIG_LEASE_OURS" "" intercom-deploy \
-    "$(date -u -d "+900 seconds" +%Y-%m-%dT%H:%M:%SZ)" "$RIG_LEASE_STALE_SECS")"; then
-    echo "[rig-lease] ${_lease_out} as camera-box-intercom-deploy#${RIG_LEASE_OURS}, held until this run ends"
-  else
-    RIG_LEASE_OURS=""
-    echo "ERROR: refused -- the rig lease is held: ${_lease_out#RIG_LEASE_HELD_BY=}. Nothing was touched." >&2
-    exit 1
-  fi
-  if _why="$(rig_held_reason "$RIG_LEASE_STALE_SECS" "$RIG_LEASE_OURS")"; then
-    echo "ERROR: refused -- ${_why}. Nothing was touched." >&2
-    exit 1
-  fi
-  _strih="$STRIH_HOST" _stream="$STREAM_HOST"
-  if [ -z "$_strih" ] || [ -z "$_stream" ]; then
-    _hosts="$(stray_session_hosts_for_camera "$CAMERA")" \
-      || { echo "ERROR: refused -- the strih/stream of ${CAMERA}'s venue cannot be resolved for the rig-busy guard. Nothing was touched." >&2; exit 1; }
-    _strih="${_hosts%% *}" _stream="${_hosts##* }"
-  fi
-  (stray_session_check_assert "$RIG_BUSY_HERE" "$_strih" "$_stream" "the issue-1566 intercom deploy on $CAMERA") \
-    || { echo "ERROR: refused -- strih or stream records or streams (the rig-busy guard above). Nothing was touched." >&2; exit 1; }
+  cambox_live_guard_take camera-box-intercom-deploy intercom-deploy "$CAMERA" \
+    "the issue-1566 intercom deploy on $CAMERA" "$RIG_BUSY_HERE" || exit 1
 fi
 
 if [ "$MODE" = service ]; then
