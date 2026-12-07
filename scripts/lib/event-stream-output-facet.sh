@@ -31,12 +31,12 @@
 _event_stream_output_one() {
   local here="$1" host="$2" t="${EVENT_STREAM_OUTPUT_TIMEOUT:-20}"
   [[ $t =~ ^[123456789][0123456789]*$ ]] || t=20
-  local -a extra=()
-  if [ "${EVENT_STREAM_OUTPUT_ABSENT_OK:-0}" = 1 ]; then extra=(--absent-ok); fi
+  local -a eso_extra=()
+  if [ "${EVENT_STREAM_OUTPUT_ABSENT_OK:-0}" = 1 ]; then eso_extra=(--absent-ok); fi
   local port="${EVENT_STREAM_OUTPUT_PORT:-8899}"
   [[ $port =~ ^[123456789][0123456789]{0,4}$ ]] || port=8899
   timeout "$t" python3 "$here/stream_output_verdict.py" check \
-    --url "http://${host}:${port}/stream-output.json" "${extra[@]}" 2>/dev/null || true
+    --url "http://${host}:${port}/stream-output.json" "${eso_extra[@]}" 2>/dev/null || true
 }
 
 event_stream_output_json() {
