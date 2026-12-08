@@ -55,17 +55,37 @@ def test_the_committed_declaration_is_empty_so_every_camera_keeps_1472():
 
 def test_a_listed_camera_may_try_jumbo_and_only_that_word_matches():
     env = {"CAMBOX_JXS_JUMBO_SET": "cam3 cam10"}
-    r = _bash('for c in cam1 cam3 cam10 cam31 cam; do printf "%s=%s " "$c" "$(cambox_jxs_datagram "$c")"; done',
+    r = _bash('for c in cam1 cam3 cam10 cam31; do printf "%s=%s " "$c" "$(cambox_jxs_datagram "$c")"; done',
               env=env)
     assert r.returncode == 0, r.stderr
-    assert r.stdout.split() == ["cam1=1472", "cam3=8972", "cam10=8972", "cam31=1472", "cam=1472"]
+    assert r.stdout.split() == ["cam1=1472", "cam3=8972", "cam10=8972", "cam31=1472"]
+
+
+# en_US.utf8: the locale where a `[0-9]` range would also match other digits (the issue-1302 gotcha), so
+# a range slipping back into the lib's patterns fails the Arabic-Indic digit case here.
+LOCALE = {"LC_ALL": "en_US.utf8"}
 
 
 def test_a_set_that_does_not_parse_refuses_never_guesses():
-    for bad in ("cam03", "CAM3", "cam3,cam4", "cam", "cam1x", "cam٣"):
-        r = _bash('cambox_jxs_datagram cam1', env={"CAMBOX_JXS_JUMBO_SET": bad, "LC_ALL": "C.UTF-8"})
+    for bad in ("cam03", "CAM3", "cam3,cam4", "cam", "cam1x", "cam٣", "cam1٣"):
+        r = _bash('cambox_jxs_datagram cam1', env={"CAMBOX_JXS_JUMBO_SET": bad, **LOCALE})
         assert r.returncode == 1 and r.stdout == "", (bad, r.stdout)
         assert "is no camN (issue 1543)" in r.stderr, bad
+
+
+def test_a_camera_argument_that_is_no_camn_refuses():
+    for bad in ("", "cam", "cam03", "CAM3", "strih-snv", "cam٣", "cam1٣"):
+        r = _bash('cambox_jxs_datagram "$1"', bad, env={"CAMBOX_JXS_JUMBO_SET": "cam1", **LOCALE})
+        assert r.returncode == 1 and r.stdout == "", (bad, r.stdout)
+        assert "is no camN (issue 1543)" in r.stderr, bad
+
+
+def test_the_camn_patterns_spell_their_digits_out():
+    s = LIB.read_text()
+    pats = re.findall(r"=~ (\S+) \]\]", s)
+    assert len(pats) >= 2, pats
+    for p in pats:
+        assert not re.search(r"\[[^]]*\d-\d", p), p
 
 
 def test_the_cli_prints_the_datagram():
@@ -217,7 +237,7 @@ def test_ay_fails_a_hand_jumbo_on_an_undeclared_camera(tmp_path):
     # the provisioned 1472 file, a hand /run drop-in permitting jumbo, camera-box restarted onto it
     box = _box(tmp_path, etc=_content(T), run=[JUMBO], running=[TGT, JUMBO])
     v = _verdict(_gather(box), T, "1472")
-    assert "loads CAMERA_BOX_JXS_DATAGRAM=8972, not 1472" in v, v
+    assert "loads CAMERA_BOX_JXS_DATAGRAM=8972, not 1472 (CAMBOX_JXS_JUMBO_SET='' declares it" in v, v
     assert "running camera-box has CAMERA_BOX_JXS_DATAGRAM=8972, not 1472" in v, v
     assert "a runtime drop-in sets CAMERA_BOX_JXS_TARGET or CAMERA_BOX_JXS_DATAGRAM" in v, v
     assert v.count("FAIL:") == 3, v
@@ -249,6 +269,7 @@ def test_ay_datagram_facets_fail_closed():
     assert "the loaded camera-box CAMERA_BOX_JXS_DATAGRAM was not read" in v
     assert "the running camera-box's CAMERA_BOX_JXS_DATAGRAM could not be read" in v
     v = _verdict(base + "JXS_LOADED_DGRAM=\nJXS_RUNNING_DGRAM=__UNREAD__\n", T, "1472")
+    assert "CAMBOX_JXS_JUMBO_SET=''" not in v, "the set is named only on a datagram mismatch"
     assert "CAMERA_BOX_JXS_DATAGRAM could not be read" in v
     # an unparsed declaration (verify-device passes `unparsed`) is one FAIL, never a guessed 1472
     assert _verdict(base, T, "unparsed").startswith("FAIL: no JPEG XS datagram size resolved")

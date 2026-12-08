@@ -859,3 +859,16 @@ def test_the_e2e_builds_its_burn_binary_with_the_jpeg_xs_link():
     assert builds, "the E2E build line"
     for ln in builds:
         assert "--features probe,jxs" in ln, ln
+
+
+def test_the_burn_unit_takes_a_jumbo_cameras_datagram_permission_too(tmp_path):
+    # issue 1543: an 8972 permission in the loaded unit rides as a second --setenv word
+    r = _burn_setenv(tmp_path, "CAMERA_BOX_JXS_TARGET=10.77.9.202:7003 CAMERA_BOX_JXS_DATAGRAM=8972")
+    assert r.stdout.endswith("[--setenv=CAMERA_BOX_JXS_TARGET=10.77.9.202:7003 "
+                             "--setenv=CAMERA_BOX_JXS_DATAGRAM=8972]"), r.stdout + r.stderr
+    assert "may try 8972-byte datagrams" in r.stdout
+    for env_line in ("CAMERA_BOX_JXS_TARGET=10.77.9.202:7003 CAMERA_BOX_JXS_DATAGRAM=1472",
+                     "CAMERA_BOX_JXS_TARGET=10.77.9.202:7003 CAMERA_BOX_JXS_DATAGRAM=8972;touch",
+                     "NDI_CONFIG_DIR=/etc/ndi CAMERA_BOX_JXS_DATAGRAM=8972"):
+        r = _burn_setenv(tmp_path, env_line)
+        assert "DATAGRAM" not in r.stdout.rsplit("[", 1)[1], (env_line, r.stdout)

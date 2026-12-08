@@ -42,9 +42,10 @@ CAMBOX_JXS_ENV="CAMERA_BOX_JXS_TARGET"
 CAMBOX_JXS_DGRAM_ENV="CAMERA_BOX_JXS_DATAGRAM"
 CAMBOX_JXS_DGRAM_DEFAULT=1472
 CAMBOX_JXS_DGRAM_JUMBO=8972
-# issue 1543: the cameras permitted to TRY jumbo datagrams (space-separated camN). Empty = none. An
-# environment value wins, for a one-camera A/B run of setup-device / --apply-program (the
-# CAMERA_ACTIVE_SET shape); the committed default is what every box gets otherwise.
+# issue 1543: the cameras permitted to TRY jumbo datagrams (space-separated camN). Empty = none. A
+# lasting choice edits the default inside the expansion below. An environment value wins, for a
+# one-camera A/B run of setup-device / --apply-program (the CAMERA_ACTIVE_SET shape) -- verify-device
+# must then run with the SAME value, or (ay) FAILs the camera as hand state (fail-closed by design).
 CAMBOX_JXS_JUMBO_SET="${CAMBOX_JXS_JUMBO_SET-}"
 # The persistent drop-in and the runtime drop-in dir. Overridable so a test points them at a temp tree.
 CAMBOX_JXS_DROPIN="${CAMBOX_JXS_DROPIN:-/etc/systemd/system/camera-box.service.d/jxs.conf}"
@@ -97,10 +98,14 @@ cambox_jxs_dgram_ok() {
 }
 
 # cambox_jxs_datagram CAMERA -> 8972 when CAMBOX_JXS_JUMBO_SET lists CAMERA, else 1472, rc 0. rc 1 + a
-# stderr line when the set holds anything but camN words (never a guess: a typo must not silently
-# drop a camera to 1472, nor put one on jumbo). The digit set is spelled out (the locale gotcha).
+# stderr line when CAMERA or the set holds anything but camN words (never a guess: a typo must not
+# silently drop a camera to 1472, nor put one on jumbo). The digit set is spelled out (the locale gotcha).
 cambox_jxs_datagram() {
   local cam="${1-}" w found=0
+  if ! [[ "$cam" =~ ^cam[123456789][0123456789]{0,2}$ ]]; then
+    echo "cambox-jxs: '${cam}' is no camN (issue 1543)" >&2
+    return 1
+  fi
   for w in $CAMBOX_JXS_JUMBO_SET; do
     if ! [[ "$w" =~ ^cam[123456789][0123456789]{0,2}$ ]]; then
       echo "cambox-jxs: CAMBOX_JXS_JUMBO_SET holds '${w}', which is no camN (issue 1543)" >&2
@@ -230,7 +235,7 @@ cambox_jxs_verdict() {
     return 0
   fi
   if ! cambox_jxs_dgram_ok "$wantd"; then
-    printf 'FAIL: no JPEG XS datagram size resolved for this box (got %s) -- CAMBOX_JXS_JUMBO_SET must hold camN words only (issue 1543)\n' "'${wantd}'"
+    printf 'FAIL: no JPEG XS datagram size resolved for this box (got %s) -- CAMBOX_JXS_JUMBO_SET (%s) must hold camN words only (issue 1543)\n' "'${wantd}'" "'${CAMBOX_JXS_JUMBO_SET}'"
     return 0
   fi
   [ "$want" != none ] || wantd="$CAMBOX_JXS_DGRAM_DEFAULT"
@@ -267,7 +272,7 @@ cambox_jxs_verdict() {
     if [ "$have_ldgram" = 0 ]; then
       fails="${fails}FAIL: the loaded camera-box ${CAMBOX_JXS_DGRAM_ENV} was not read (an old gather?); ${fix}${nl}"
     elif [ "$effl" != "$wantd" ]; then
-      fails="${fails}FAIL: camera-box.service loads ${CAMBOX_JXS_DGRAM_ENV}=${ldgram:-<unset>}, not ${wantd} (CAMBOX_JXS_JUMBO_SET declares it, issue 1543); ${fix}${nl}"
+      fails="${fails}FAIL: camera-box.service loads ${CAMBOX_JXS_DGRAM_ENV}=${ldgram:-<unset>}, not ${wantd} (CAMBOX_JXS_JUMBO_SET='${CAMBOX_JXS_JUMBO_SET}' declares it -- an A/B set through the environment needs the same value here, issue 1543); ${fix}${nl}"
     fi
   fi
   if [ "$have_running" = 1 ] && [ -n "$running" ] && [ "$running" != __UNREAD__ ]; then

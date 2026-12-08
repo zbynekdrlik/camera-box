@@ -89,7 +89,7 @@ through the DistroAV output `camera_box_jxs_output` (section "Slice 3" below). i
 - **Wire format: `vstack:jxs/link/src/jxs_link.rs` module doc is THE definition.** 16 bytes LE: magic `0x4A`,
   version 1, camera id (`CAM<N>`), timecode (56 bits, 100 ns since the epoch, the SAME genlock
   timecode the NDI frame carries), slice index (0 = the picture header packet), slice count, byte
-  offset in the slice (u16), slice length (u16). Datagrams <= 1472 bytes (no IP fragmentation).
+  offset in the slice (u16), slice length (u16). Datagrams <= 1472 bytes (no IP fragmentation; 8972 behind the jumbo permission, issue 1543).
   A 1080p frame = 69 packets (`packets_per_frame`: header + one per 16-line slice); the
   encoder's `slice_height` is set to the SAME 16 (`svt_jpegxs_sys::SLICE_HEIGHT_LINES`, pinned
   equal by `tests/jxs_loopback_1387.rs`).
@@ -1268,9 +1268,11 @@ cameras and program together, a mixed venue is refused everywhere.
   1472 on its own on a lost probe, EMSGSIZE or a loss (back-off 60 s .. 10 min). A receiver on an older
   ABI never answers, so the sender stays on 1472. The receiver needs no setting.
 - **The ONE declaration** is `CAMBOX_JXS_JUMBO_SET` in `scripts/lib/cambox-jxs-target.sh` (space-separated
-  `camN`, EMPTY committed: owner 8.12.2026, jumbo only where an A/B proved it helps). An environment value
-  wins, for a one-camera A/B through setup-device or `--apply-program`. `cambox_jxs_datagram camN` -> 8972
-  / 1472; anything but camN words in the set refuses (rc 1), never a guess.
+  `camN`, EMPTY committed: owner 8.12.2026, jumbo only where an A/B proved it helps). A lasting choice
+  edits the default inside `${CAMBOX_JXS_JUMBO_SET-...}`. An environment value wins, for a one-camera A/B
+  through setup-device or `--apply-program`; verify-device must then run with the SAME value, or `(ay)`
+  FAILs the camera as hand state (the FAIL line names the set it used). `cambox_jxs_datagram camN` -> 8972
+  / 1472; anything but camN words (in the set or as the argument) refuses (rc 1), never a guess.
 - The drop-in of a listed camera with a target gains `Environment=CAMERA_BOX_JXS_DATAGRAM=8972` (plus a
   comment line); a 1472 camera's drop-in is byte-identical to the issue-1387 one (no sha churn on the live
   boxes). A `none` camera wants 1472 whatever the set says.
@@ -1290,8 +1292,9 @@ cameras and program together, a mixed venue is refused everywhere.
 - **The receivers need the strih OBS fork on vstack v0.1.35 (recv C ABI 9)** for the probe answer, and
   `net.core.rmem_max` >= 16 MiB (already 128 MiB from the shared OBS-box tuning, pinned by
   `tests/python/test_jxs_receiver_rmem_1543.py`).
-- Known limit: the E2E burn unit takes only the TARGET from the loaded unit
-  (`cambox_jxs_burn_setenv_resolve_cmd`), so a burn run sends 1472 even from a jumbo camera.
+- The E2E burn unit (`cambox_jxs_burn_setenv_resolve_cmd`, scripts/lib/program-inputs.sh) copies an 8972
+  datagram from the loaded unit as a second `--setenv` word next to the target, so an E2E A/B measures
+  what production sends (tests/python/test_program_inputs_1387.py).
 - Tests: `tests/python/test_cambox_jxs_jumbo_1543.py` (the declaration, the drop-in, the gather + verdict
   and the apply on the fake read-only-root box whose systemctl models every Environment= assignment;
   each branch proved by a hand mutant).
