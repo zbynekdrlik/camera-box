@@ -420,7 +420,7 @@
         },
         "ether5": {
           "comment": "lan+dante-tag (+wifi 60/200 tag)",
-          "dq1": "3524",
+          "dq1": "4039",
           "fcs": "0",
           "fullduplex": "true",
           "rate": "1Gbps",

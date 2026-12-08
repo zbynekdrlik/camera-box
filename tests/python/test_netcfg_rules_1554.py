@@ -468,6 +468,21 @@ def test_the_pp_dns_switch_disabling_an_absent_pp_device_is_no_drift_1554():
     assert any(s == "DRIFT" and h for s, h, _ in _check(v, {"router_snv": renamed}, base)[0])
 
 
+def test_the_ft5000_dns_flip_is_no_drift_1554():
+    # mikrotik-nlm 8.12.2026: the ft5000-dns scheduler (30 s) points ft5000.home.newlevel.church at
+    # 10.77.9.196 when ft5000 is on router_snv, else 10.77.10.50.
+    v = _venue("snv", ("router_snv",))
+    dns = ('/ip dns static add address=10.77.9.196 comment="ft5000-dns" '
+           'name=ft5000.home.newlevel.church ttl=30s type=A')
+    here = _with_export_lines(_raw("snv", "router_snv"), [dns])
+    base = {"router_snv": nr.export_hash(nr.parse_device(here, "full")["export"],
+                                         v["devices"][0]["drift_ignore"])}
+    away = _with_export_lines(_raw("snv", "router_snv"), [dns.replace("10.77.9.196", "10.77.10.50")])
+    assert not any(s == "DRIFT" for s, _, _ in _check(v, {"router_snv": away}, base)[0])
+    renamed = _with_export_lines(_raw("snv", "router_snv"), [dns.replace("name=ft5000.", "name=ft9000.")])
+    assert any(s == "DRIFT" and h for s, h, _ in _check(v, {"router_snv": renamed}, base)[0])
+
+
 def test_an_export_that_no_longer_parses_is_drift_when_a_baseline_exists():
     v = _venue("pp", ("pp_foh_a",))
     good = _raw("pp", "pp_foh_a")
