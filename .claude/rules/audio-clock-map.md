@@ -188,7 +188,7 @@ The same design as strih-snv (the program device is `<STRIH_ROLE>-obs`: `stream-
   ~65 ms EARLIER than with VBAN (computed). The stream picture is unchanged, so the stream A/V offset moves
   by about that: the E2E A/V gate re-measures it after the switch, and the compensation is part of the
   change (owner 31.10.2026: an approved latency change includes its A/V alignment).
-- **Leg:** VLAN 70 tagged on the onboard r8169 rig NIC (`enp56s0.70`), 10.77.7.204/24 with
+- **Leg:** VLAN 70 tagged on the onboard r8169 rig NIC (`enp56s0.70`), a DHCP /24 lease (issue 1553) with
   `ipv4.route-table 70` (the Dante variant of `obs-vban-receive.md`); the USB-C NIC leg is retired by setup.
 - **Graded:** verify-strih item 9 `(program-dante)` (the device `stream-obs`), rig-mode TEST #901 item 2 (the
   `mbc` input is the `dante_input` kind, unmuted), and the E2E program-audio continuity gate folds the

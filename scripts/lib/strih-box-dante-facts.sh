@@ -140,3 +140,23 @@ _strih_box_audio_sync_ok() {
 
 # strih_lx_program_audio_sync_ms -> the loaded box's STRIH_PROGRAM_AUDIO_SYNC_MS (issue 1569).
 strih_lx_program_audio_sync_ms() { strih_box_fact STRIH_PROGRAM_AUDIO_SYNC_MS; }
+
+# _strih_box_dante_leg_addr_ok NAME DEVICES LEG_ADDR -> issue 1553 (owner HARD rule 30.11.2026, comments 7288560339 /
+# 7288585461): every PC's Dante leg is DHCP, never a fixed address. A Dante leg's STRIH_PROGRAM_VBAN_LEG_ADDR is
+# `dhcp:A.B.C.0/24` (the subnet the lease and the table-70 rule live in, never a host); a static IPv4 stays only on
+# the VBAN-only leg (the console unicasts VBAN to it), so `dhcp:` there is refused. rc 1 + one stderr line.
+_strih_box_dante_leg_addr_ok() {
+  local name="$1" dev="$2" la="$3" sub="${3#dhcp:}"
+  if [ "$dev" = none ]; then
+    echo "strih-box ${name}: STRIH_PROGRAM_VBAN_LEG_ADDR '${la}': dhcp: is a Dante leg's (STRIH_DANTE_DEVICES); a VBAN-only leg keeps the fixed IPv4 the console sends to (issue 1553)" >&2
+    return 1
+  fi
+  if [ "$sub" = "$la" ]; then
+    echo "strih-box ${name}: STRIH_PROGRAM_VBAN_LEG_ADDR '${la}': a Dante leg is DHCP, never a fixed address (owner 30.11.2026, issue 1553) -- write dhcp:<A.B.C>.0/24" >&2
+    return 1
+  fi
+  if [[ ! "$sub" =~ ^(.+)\.0/24$ ]] || ! _strih_box_ipv4 "${BASH_REMATCH[1]}.0"; then
+    echo "strih-box ${name}: STRIH_PROGRAM_VBAN_LEG_ADDR '${la}' must be dhcp:<A.B.C>.0/24 (the Dante leg's DHCP subnet, issue 1553)" >&2
+    return 1
+  fi
+}

@@ -116,6 +116,8 @@ strih_dantesync_rig_nic() {
     gm="$(strih_box_fact STRIH_DANTE_GM_ADDR 2>/dev/null || true)"
     leg="$(strih_box_fact STRIH_PROGRAM_VBAN_LEG 2>/dev/null || true)"
     addr="$(strih_box_fact STRIH_PROGRAM_VBAN_LEG_ADDR 2>/dev/null || true)"
+    # issue 1553: the leg address may be `dhcp:A.B.C.0/24` (the Dante leg is DHCP): compare the /24, never a host
+    case "$addr" in dhcp:*) addr="${addr#dhcp:}"; addr="${addr%/*}" ;; esac
     if [ "$gm" != none ] && [ -n "$gm" ] && [[ "$leg" == vlan:* ]] && [ "${addr%.*}" = "${gm%.*}" ]; then
       ptp="${nic}.${leg#vlan:}"
       [ "${#ptp}" -le 15 ] || return 1

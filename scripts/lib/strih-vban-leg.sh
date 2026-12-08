@@ -126,8 +126,9 @@ strih_vban_leg_kind() {
   case "$v" in mac:*) echo mac ;; vlan:*) echo vlan ;; *) echo none ;; esac
 }
 
-# strih_vban_leg_net ADDR -> the leg's /24 (A.B.C.0/24): the policy route for the ping replies.
-strih_vban_leg_net() { printf '%s.0/24' "${1%.*}"; }
+# strih_vban_leg_net ADDR -> the leg's /24 (A.B.C.0/24): the policy route for the ping replies. ADDR is the
+# fact STRIH_PROGRAM_VBAN_LEG_ADDR: a static IPv4 (the VBAN-only /32 leg) or `dhcp:A.B.C.0/24` (the Dante leg).
+strih_vban_leg_net() { case "$1" in dhcp:*) printf '%s' "${1#dhcp:}" ;; *) printf '%s.0/24' "${1%.*}" ;; esac; }
 
 # strih_vban_leg_iface SYSFS MAC -> the kernel name of the PHYSICAL interface (one with a device link)
 # whose address is MAC (rc 0); nothing + rc 1 when none has it; every name + rc 2 when several do.
@@ -287,15 +288,15 @@ strih_vban_leg_wsdd_remove() {
 }
 
 # _strih_vban_leg_wsdd_grade ADDR -> verify item 9's `(vban-leg) wsdd` row (issue 1507): no WS-Discovery
-# socket (UDP 3702) on the Dante address.
+# socket (UDP 3702) on the Dante address (issue 1553: the live DHCP lease; '' = no lease, only the wildcards).
 _strih_vban_leg_wsdd_grade() {
-  local hit
-  hit="$(ss -Hulnp 2>/dev/null | awk -v a="$1" '{ l = $4; sub(/%[^:]*:/, ":", l)
+  local hit a="${1:-the leg (no lease)}"
+  hit="$(ss -Hulnp 2>/dev/null | awk -v a="${1:-none}" '{ l = $4; sub(/%[^:]*:/, ":", l)
     if (l == a ":3702" || l == "0.0.0.0:3702" || l == "*:3702" || l == "[::]:3702") print }' || true)"
   if [ -n "$hit" ]; then
-    bad "(vban-leg) wsdd: UDP 3702 bound on ${1} ($(grep -oE 'pid=[0-9]+' <<<"$hit" | sort -u | tr '\n' ' ')) -- re-run setup-strih.sh step 13"
+    bad "(vban-leg) wsdd: UDP 3702 bound on ${a} ($(grep -oE 'pid=[0-9]+' <<<"$hit" | sort -u | tr '\n' ' ')) -- re-run setup-strih.sh step 13"
   else
-    ok "(vban-leg) wsdd: no WS-Discovery socket on ${1}"
+    ok "(vban-leg) wsdd: no WS-Discovery socket on ${a}"
   fi
 }
 
@@ -315,17 +316,20 @@ strih_vban_leg_nm_props() {
     routes=""
     printf '%s\t%s\n' ipv4.route-table "$STRIH_VBAN_LEG_ROUTE_TABLE" ipv4.route-metric 900
   fi
+  # issue 1553 (owner 30.11.2026): a Dante leg is DHCP, MAC client-id; its rule covers the subnet, any lease
+  local method=manual addrs="${addr}/${plen}" from="$addr"
+  if strih_vban_leg_is_dhcp "$addr"; then method=auto; addrs=""; from="$(strih_vban_leg_net "$addr")"; fi
+  printf '%s\t%s\n' connection.autoconnect yes ipv4.method "$method"
+  if [ "$method" = auto ]; then printf '%s\t%s\n' ipv4.dhcp-client-id mac; fi
   printf '%s\t%s\n' \
-    connection.autoconnect yes \
-    ipv4.method manual \
-    ipv4.addresses "${addr}/${plen}" \
+    ipv4.addresses "$addrs" \
     ipv4.gateway "" \
     ipv4.never-default yes \
     ipv4.ignore-auto-routes yes \
     ipv4.ignore-auto-dns yes \
     ipv4.dns "" \
     ipv4.routes "$routes" \
-    ipv4.routing-rules "priority ${STRIH_VBAN_LEG_RULE_PRIORITY} from ${addr} table ${STRIH_VBAN_LEG_ROUTE_TABLE}" \
+    ipv4.routing-rules "priority ${STRIH_VBAN_LEG_RULE_PRIORITY} from ${from} table ${STRIH_VBAN_LEG_ROUTE_TABLE}" \
     ipv4.dad-timeout 0 \
     ipv6.method disabled
 }
@@ -457,14 +461,18 @@ _strih_vban_leg_sysctl_apply() {
 # there is one, rc 1 when the leg is right): the addresses, a default route or a main-table route through
 # it, the policy rule, the table-70 route.
 _strih_vban_leg_live_problems() {
-  local ifc="$1" addr="$2" got net t n=0 line plen
+  local ifc="$1" addr="$2" got net t n=0 line plen from
   net="$(strih_vban_leg_net "$addr")"; plen="$(_strih_vban_leg_plen)"
   got=""
   while read -r line; do
     t="${line#*inet }"; [ "$t" != "$line" ] || continue
     got="${got}${got:+ }${t%% *}"
   done < <(ip -4 -o addr show dev "$ifc" 2>/dev/null || true)
-  if [ "$got" != "${addr}/${plen}" ]; then echo "the leg ${ifc} carries '${got:-no address}', not exactly ${addr}/${plen}"; n=1; fi
+  if strih_vban_leg_is_dhcp "$addr"; then   # issue 1553: exactly ONE /24 lease inside the declared subnet
+    if [ -z "$got" ] || [ "$got" != "${got%% *}" ] || [ "${got#*/}" != 24 ] || ! _strih_vban_leg_in_net "$addr" "${got%/*}"; then
+      echo "the leg ${ifc} carries '${got:-no address}', not exactly one DHCP /24 address in ${net} (is the audio VLAN's DHCP server answering?)"; n=1
+    fi
+  elif [ "$got" != "${addr}/${plen}" ]; then echo "the leg ${ifc} carries '${got:-no address}', not exactly ${addr}/${plen}"; n=1; fi
   # every read is captured first and grepped from a here-string: a grep -q on a pipe can SIGPIPE its
   # producer under the caller's pipefail and read as "no match"
   t="$(ip -4 route show default 2>/dev/null || true)"
@@ -473,8 +481,9 @@ _strih_vban_leg_live_problems() {
   t="$(ip -4 route show dev "$ifc" 2>/dev/null || true)"
   if [ -n "$t" ]; then echo "the main table routes through the leg ${ifc}: ${t%%$'\n'*}"; n=1; fi
   t="$(ip -4 rule show 2>/dev/null || true)"
-  if ! grep -E "^${STRIH_VBAN_LEG_RULE_PRIORITY}:[[:space:]]+from ${addr//./\\.} lookup ${STRIH_VBAN_LEG_ROUTE_TABLE}( |$)" <<<"$t" >/dev/null; then
-    echo "no policy rule '${STRIH_VBAN_LEG_RULE_PRIORITY}: from ${addr} lookup ${STRIH_VBAN_LEG_ROUTE_TABLE}' (the ping replies would leave through the rig NIC)"; n=1
+  from="$addr"; strih_vban_leg_is_dhcp "$addr" && from="$net"
+  if ! grep -E "^${STRIH_VBAN_LEG_RULE_PRIORITY}:[[:space:]]+from ${from//./\\.} lookup ${STRIH_VBAN_LEG_ROUTE_TABLE}( |$)" <<<"$t" >/dev/null; then
+    echo "no policy rule '${STRIH_VBAN_LEG_RULE_PRIORITY}: from ${from} lookup ${STRIH_VBAN_LEG_ROUTE_TABLE}' (the leg's replies would leave through the rig NIC)"; n=1
   fi
   t="$(ip -4 route show table "$STRIH_VBAN_LEG_ROUTE_TABLE" 2>/dev/null || true)"
   if ! grep -F -- "${net} dev ${ifc} " <<<"$t" >/dev/null; then
@@ -573,7 +582,8 @@ _strih_vban_leg_carrying_nic_leg() {
   legs="$(_strih_vban_leg_nic_legs 2>/dev/null)" || return 2
   while read -r u b act; do
     [ -n "$u" ] && [ "$act" = 1 ] && [ "$b" != "$parent" ] && [ "$b" != - ] || continue
-    if grep -F -- " inet ${addr}/" <<<"$(ip -4 -o addr show dev "$b" 2>/dev/null || true)" >/dev/null; then
+    if [ -n "$(_strih_vban_leg_live_addr "$b" "$addr")" ] && { strih_vban_leg_is_dhcp "$addr" \
+       || grep -F -- " inet ${addr}/" <<<"$(ip -4 -o addr show dev "$b" 2>/dev/null || true)" >/dev/null; }; then
       printf '%s\n' "$b"; return 0
     fi
   done <<<"$legs"
@@ -751,7 +761,7 @@ _strih_vban_leg_nm_apply() {
     [ "$created" = 0 ] || [ "$parent" = - ] || _strih_vban_leg_rollback_new_vlan "$keep" "$ifc" "$addr" "$parent"
     return 1
   fi
-  echo "  ${ifc}: ${addr}/$(_strih_vban_leg_plen), no route through it but the rule ${STRIH_VBAN_LEG_RULE_PRIORITY} -> table ${STRIH_VBAN_LEG_ROUTE_TABLE}"
+  echo "  ${ifc}: $(_strih_vban_leg_addr_words "$addr")$(strih_vban_leg_is_dhcp "$addr" && printf ' (lease %s)' "$(_strih_vban_leg_live_addr "$ifc" "$addr")"), no route through it but the rule ${STRIH_VBAN_LEG_RULE_PRIORITY} -> table ${STRIH_VBAN_LEG_ROUTE_TABLE}"
   # issue 1495: a changed leg is announced only now, once it reads back
   if [ "$touched" = 1 ]; then _strih_vban_leg_announce "$ifc" "$addr" "$parent"; fi
   if [ "$parent" != - ]; then
@@ -803,7 +813,7 @@ strih_vban_leg_install() {
     return 1
   fi
   read -r ifc parent id <<<"${res##*$'\n'}"
-  echo "  the leg ${leg}: ${ifc} -> ${addr}/$(_strih_vban_leg_plen), $(_strih_vban_leg_filter_words "$sender" "$port")"
+  echo "  the leg ${leg}: ${ifc} -> $(_strih_vban_leg_addr_words "$addr"), $(_strih_vban_leg_filter_words "$sender" "$port")"
   # issue 1495: an old NIC leg still carrying the address gets its own live table BEFORE the main table moves to
   # the VLAN, so it is never unfiltered; profiles that cannot be read refuse the step with nothing changed
   if [ "$parent" != - ]; then
@@ -848,7 +858,7 @@ _strih_vban_leg_leftover_grade() {
   t="$(ip -o -4 addr show 2>/dev/null || true)"
   while read -r line; do
     dev="$(awk '{print $2}' <<<"$line")"; a="${line#*inet }"; a="${a%% *}"
-    if [ "${a%/*}" = "$addr" ] && [ "$dev" != "$ifc" ]; then found="${found}${found:+, }${addr} on ${dev}"; fi
+    if _strih_vban_leg_in_net "$addr" "${a%/*}" && [ "$dev" != "$ifc" ]; then found="${found}${found:+, }${a%/*} on ${dev}"; fi
   done <<<"$t"
   if [ "$parent" != - ]; then
     # issue 1495: a retired NIC (the NetworkManager drop-in's, or a 9.11 parking profile's) must be link-DOWN, and
@@ -875,7 +885,7 @@ _strih_vban_leg_leftover_grade() {
   if [ -n "$found" ]; then
     bad "(vban-leg) leftover: ${found} -- the leg is ${ifc} now; re-run setup-strih.sh step 13 (it retires the old NIC leg once ${ifc} reads back)"
   else
-    ok "(vban-leg) leftover: ${addr} only on ${ifc}$([ "$parent" = - ] || echo ', no NIC leg profile left')${downs:+, the retired NIC ${downs} unmanaged + link down}"
+    ok "(vban-leg) leftover: $(if strih_vban_leg_is_dhcp "$addr"; then echo "no address of $(strih_vban_leg_net "$addr") but"; else echo "$addr only"; fi) on ${ifc}$([ "$parent" = - ] || echo ', no NIC leg profile left')${downs:+, the retired NIC ${downs} unmanaged + link down}"
   fi
 }
 
@@ -921,17 +931,17 @@ strih_vban_leg_grade() {
       if [ -n "$diff" ] || [ -n "$others" ]; then
         bad "(vban-leg) profile ${STRIH_VBAN_LEG_PROFILE}: $(tr '\n' ';' <<<"$diff")${others:+ other profiles on ${ifc}: ${others}} -- re-run setup-strih.sh step 13"
       else
-        ok "(vban-leg) profile ${STRIH_VBAN_LEG_PROFILE} for ${ifc}: ${addr}/$(_strih_vban_leg_plen), no gateway, never-default, its route in table ${STRIH_VBAN_LEG_ROUTE_TABLE}"
+        ok "(vban-leg) profile ${STRIH_VBAN_LEG_PROFILE} for ${ifc}: $(_strih_vban_leg_addr_words "$addr"), no gateway, never-default, its route in table ${STRIH_VBAN_LEG_ROUTE_TABLE}"
       fi
     fi
   fi
   _strih_vban_leg_leftover_grade "$ifc" "$addr" "$parent"
-  if [ "$(_strih_vban_leg_plen)" = 24 ]; then _strih_vban_leg_wsdd_grade "$addr"; fi
+  if [ "$(_strih_vban_leg_plen)" = 24 ]; then _strih_vban_leg_wsdd_grade "$(_strih_vban_leg_live_addr "$ifc" "$addr")"; fi
   # the kernel's view: the address, no route through the leg but the policy one
   if p="$(_strih_vban_leg_live_problems "$ifc" "$addr")"; then
     bad "(vban-leg) routes: $(tr '\n' ';' <<<"$p") -- only the leg's own traffic may use it (re-run setup-strih.sh step 13)"
   else
-    ok "(vban-leg) routes: ${ifc} = ${addr}/$(_strih_vban_leg_plen) only, no default or main-table route through it, rule ${STRIH_VBAN_LEG_RULE_PRIORITY} -> table ${STRIH_VBAN_LEG_ROUTE_TABLE}"
+    ok "(vban-leg) routes: ${ifc} = $(if strih_vban_leg_is_dhcp "$addr"; then printf '%s/24 only (the DHCP lease in %s)' "$(_strih_vban_leg_live_addr "$ifc" "$addr")" "$(strih_vban_leg_net "$addr")"; else printf '%s/%s only' "$addr" "$(_strih_vban_leg_plen)"; fi), no default or main-table route through it, rule ${STRIH_VBAN_LEG_RULE_PRIORITY} -> table ${STRIH_VBAN_LEG_ROUTE_TABLE}"
   fi
   # the ARP sysctls
   d="${STRIH_VBAN_LEG_PROC_SYS:-/proc/sys}/net/ipv4/conf/${ifc}"

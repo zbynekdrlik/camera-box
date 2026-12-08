@@ -593,7 +593,7 @@ VLAN 70 tagged, `frame-types=admit-all`; the switch side is the supervisor's, ne
 - **Facts** (`scripts/lib/strih-box-facts.sh`): `STRIH_PROGRAM_VBAN_LEG` = `mac:<MAC>` (a second NIC;
   stream-snv `mac:00:e0:4c:68:01:85`, the USB-C r8152 `enx00e04c680185`) | `vlan:<id>` (a tagged VLAN
   on the rig NIC; strih-snv `vlan:70` = `enp7s0.70`) | `none`; `STRIH_PROGRAM_VBAN_LEG_ADDR` = the box's
-  address on it, a /32 (stream-snv .204) or with Dante devices the /24 of the section below (strih-snv .202); `STRIH_PROGRAM_VBAN_SENDER` = the console (stream-snv
+  address on it, a /32 (stream-snv .204 before issue 1495) or with Dante devices `dhcp:<subnet>`, a DHCP /24 (issue 1553, the section below); `STRIH_PROGRAM_VBAN_SENDER` = the console (stream-snv
   mbc.lan 10.77.7.232) or `none` = the leg passes only ping (strih-snv until the phase-2 senders exist).
   The loader refuses a malformed MAC / VLAN id (1..4094), an address that is not IPv4 or is STRIH_IP, a
   sender outside the address's /24, and a sender without `STRIH_PROGRAM_VBAN_PORT`. Every role.
@@ -753,7 +753,7 @@ outside dstack's slots 4440-4471, and a leg VBAN sender on a Dante box. A box wi
   Moving to the VLAN later = only the leg facts (`vlan:<id>` + the /24 address). Tests:
   `tests/python/test_strih_dante_legless_1536.py`.
 - **PP on its new switch (issue 1536, 18.11.2026): VLAN 70 legs, SNV's shape.** strih-pp `vlan:70`
-  10.77.7.202 (`enp5s0f1.70`), stream-pp 10.77.7.204 (`rig0.70`: its USB RTL8156 `enx6c1ff7618e74` is renamed
+  (`enp5s0f1.70`), stream-pp (`rig0.70`: its USB RTL8156 `enx6c1ff7618e74` is renamed
   rig0 by the issue-1502 fact `STRIH_NIC_RENAME`, a 15-character name has no room for `.70`), one `<role>-obs`
   device each (the program from dsg, the SoundGrid<->Dante bridge), the terms 1 / 12.041666, no TX; strih-pp's
   hub also carries its own device `strih-pp-intercom=4442:8802:4457` (dstack slot 2, never SNV's slot 1;
@@ -766,9 +766,22 @@ outside dstack's slots 4440-4471, and a leg VBAN sender on a Dante box. A box wi
   shape (`vban_leg_fakes_1439.PP_PRE_1536`, `pp_pre_1536_boxes_dir`).
 
 - **The address:** a real `/24` with `ipv4.route-table=70`: NetworkManager puts the connected route in table
-  70, so only sockets bound to the leg's address reach it (`from <addr> lookup 70`), and main stays free of
+  70, so only sockets bound to the leg's address reach it (`from <subnet> lookup 70`), and main stays free of
   10.77.7.0/24. A plain /24 in main would pull the dantesync NTP replies to mbc and fohabl (source = the rig
   address) onto the leg, into the output drop. The explicit `ipv4.routes` goes.
+- **The address is a DHCP lease, never a fixed one (issue 1553, owner HARD rule 30.11.2026, comments 7288560339 /
+  7288585461: every PC's Dante leg is DHCP).** The fact `STRIH_PROGRAM_VBAN_LEG_ADDR` of a Dante box is
+  `dhcp:10.77.7.0/24` (the subnet, never a host; the loader refuses a static address there, and `dhcp:` on a
+  VBAN-only leg, whose console unicasts to a fixed /32). The profile: `ipv4.method auto`, no `ipv4.addresses`,
+  `ipv4.dhcp-client-id mac`, the rule `priority 100 from 10.77.7.0/24 table 70`; route-table 70, metric 900,
+  never-default, no auto routes / DNS, dad-timeout 0, IPv6 off unchanged. verify item 9 FAILs `manual` or a
+  static address (the profile row) and wants exactly one /24 lease in the subnet (the routes row names it). Every
+  consumer reads the lease or the subnet, never a fact host: the gratuitous ARP (no lease = a NOTE), the wsdd
+  row, the leftover row (any address of the subnet elsewhere), dsync's VLAN bind (the subnet vs the GM), the
+  program-vban hint (STRIH_IP). No lease = setup's read-back fails by name (`is the audio VLAN's DHCP server
+  answering?`). Tests: `tests/python/test_dante_leg_dhcp_1553.py`; the fake DHCP server of
+  `vban_leg_fakes_1439.py` gives a Dante leg 10.77.7.115/24 unless the test's `dhcp` state names another lease
+  (`""` = no answer).
 - **Applied live** by `connection modify` + `device reapply`, like every profile change: no VLAN create, no
   link change, a refused reapply fails by name (`test_the_live_32_moves_to_the_24_by_reapply_...`).
 - **The filter = dstack's GENERIC Dante-leg filter, a pinned artifact (issue 1519, dstack #264, the owner's

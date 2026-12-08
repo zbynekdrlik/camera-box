@@ -358,10 +358,9 @@ strih_box_validate() {
   # issue 1439 (ROZHODNUTÉ 6360417876, owner 23.10.2026): the VBAN-only leg on the console's audio VLAN
   # (scripts/lib/strih-vban-leg.sh). STRIH_PROGRAM_VBAN_LEG = `mac:<MAC>` (a second NIC, its MAC lower-case
   # as sysfs prints it; stream-snv) | `vlan:<id>` (a tagged VLAN 1..4094 on the rig NIC; strih-snv, the
-  # supervisor's 23.10.2026 10:31 scope) | none. _LEG_ADDR = the box's /32 on it. STRIH_PROGRAM_VBAN_SENDER =
-  # the console that sends (none = the leg passes only ping; a sender needs STRIH_PROGRAM_VBAN_PORT), in
-  # the address's /24 (the policy route for the ping replies covers that /24); neither is the rig address.
-  # Every role (the strih role's own VBAN program is phase 2).
+  # supervisor's 23.10.2026 10:31 scope) | none. _LEG_ADDR = the box's /32 on it (a Dante leg: dhcp:<subnet>,
+  # issue 1553). STRIH_PROGRAM_VBAN_SENDER = the console that sends (none = ping only; needs a port), in the
+  # address's /24 (the ping replies' policy route covers it); neither is the rig address. Every role.
   local lg="${f[STRIH_PROGRAM_VBAN_LEG]}" la="${f[STRIH_PROGRAM_VBAN_LEG_ADDR]}" ls="${f[STRIH_PROGRAM_VBAN_SENDER]}"
   local hx='[0123456789abcdef]' dg='[0123456789]' nz='[123456789]'
   if [ "$lg" = none ]; then
@@ -376,7 +375,8 @@ strih_box_validate() {
         fi ;;
       *) echo "strih-box ${name}: STRIH_PROGRAM_VBAN_LEG '${lg}' must be mac:<MAC> (a second NIC), vlan:<id> (a tagged VLAN on the rig NIC) or none" >&2; bad=1 ;;
     esac
-    if ! _strih_box_ipv4 "$la"; then
+    if [ "${la#dhcp:}" != "$la" ] || [ "${f[STRIH_DANTE_DEVICES]}" != none ]; then _strih_box_dante_leg_addr_ok "$name" "${f[STRIH_DANTE_DEVICES]}" "$la" || bad=1   # issue 1553
+    elif ! _strih_box_ipv4 "$la"; then
       echo "strih-box ${name}: STRIH_PROGRAM_VBAN_LEG_ADDR '${la}' must be the box's IPv4 address on the leg" >&2; bad=1
     elif [ "$la" = "${f[STRIH_IP]}" ]; then
       echo "strih-box ${name}: STRIH_PROGRAM_VBAN_LEG_ADDR '${la}' must not be the rig address STRIH_IP" >&2; bad=1

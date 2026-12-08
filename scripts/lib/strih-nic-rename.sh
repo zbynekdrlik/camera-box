@@ -196,6 +196,7 @@ strih_nic_rename_grade_rows() {
 }
 
 # strih_nic_rename_switch_program OLD NEW LAN_PROFILE LEG_PROFILE VLAN_ID GATEWAY PEER RIG_ADDR LEG_ADDR
+# (issue 1553: the Dante leg is DHCP, so LEG_ADDR is the leg's LIVE lease the operator reads, never a box fact)
 # [WAIT_S] -> a self-contained bash program (stdout) that moves the box's rig LAN profile
 # (connection.interface-name) and its VLAN leg profile (vlan.parent + connection.interface-name
 # NEW.VLAN_ID) from OLD onto NEW, takes NEW's MAC out of the issue-1495 retired-NIC drop-in, brings both
