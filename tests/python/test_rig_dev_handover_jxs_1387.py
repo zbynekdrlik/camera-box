@@ -148,7 +148,7 @@ def _shown_row(twin="NDI cam2", spec="JXS cam2 src", scene="Cam 2"):
                 "GetInputSettings": {"inputSettings": {"ndi_source_name": "CAM2 (usb)"}},
                 "GetSceneList": {"scenes": [{"sceneName": scene}]},
                 "GetSceneItemList": {"sceneItems": [{"sourceName": twin, "sceneItemEnabled": True}]}}[req]
-    settings = {"jxs_port": 7002, "jxs_camera": 2, "jxs_max_bpp": 0, "genlock_fifo": True,
+    settings = {"jxs_port": 7002, "jxs_camera": 2, "jxs_max_bpp": 0, "jxs_hold_ms": 0, "genlock_fifo": True,
                 "genlock_latency_ms_src": 36, "genlock_grid": True}
     specs = oji.parse_manifest(json.dumps({"issue": 1387, "inputs": [
         {"name": spec, "scene": spec[:-4], "settings": settings}]}))

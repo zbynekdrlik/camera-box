@@ -1932,6 +1932,30 @@ the start, on the UI thread) slows the render's own MakeCurrent and lagged 1 of 
 The libobs-side fix (keep a warm gpu-encode thread, run the gpu-encode free on the graphics thread)
 belongs to the obs project. Once a release E2E shows no stop drop, `stop_transient` can go.
 
+## The program link's resend reserve (issue 1553, ROZHODNUTE 7522032124)
+
+Owner rule 30.11.2026: lost data on a link with an approved reserve is re-requested and resent. The
+strih -> stream program link's reserve R lives INSIDE the stream box's program pin (the A/V alignment
+delay exists anyway), so it adds no latency.
+- **R is derived, never a fact:** `strih_jxs_resend_hold_from_pin` (scripts/lib/strih-box-jxs-resend-facts.sh)
+  = pin - one frame (33.333 ms) - decode + margin (60 ms), rounded, floor 0, cap 1000 (obs clamps
+  `resend_hold_ms` / `jxs_hold_ms` at 1000). stream-snv 893 -> 800, stream-pp 100 -> 7.
+- **ONE switch, on the stream box:** `STRIH_JXS_PROGRAM_RESEND` = on | off on the stream role, `none` on
+  the strih (the validator is role-aware). The strih reads the switch and the pin from its venue's stream
+  fact file (`strih_jxs_program_target resend` / `pin`), so the two ends can never hold different
+  reserves. `strih_jxs_program_resend_hold` gives R on both ends (`none` with no program link, 0 = off).
+- **Where it lands:** the strih's jxs-output.json `resend_hold_ms` R + `resend_cap` 64 (setup-strih
+  step 6); the stream's `JXS PGM src` `jxs_hold_ms` R (the seed manifest). Camera inputs stay at
+  `jxs_hold_ms` 0 until the cambox sender can resend.
+- **Off** writes `resend_hold_ms` 0 and REMOVES `resend_cap`: the render takes the value `drop` for a key
+  to delete (an empty / `none` value keeps the key as it is).
+- **verify item 49:** `(jxs-resend)` grades the strih's file (R + 64, or `0 -` when off: a cap left on an
+  off sender FAILs); `(jxs-hold)` grades the stream's running `JXS PGM src` `hold_ms=` and is silent on the
+  strih role.
+- The vendored jxs-source.cpp predates the pinned obs release's `jxs_hold_ms` (`NEWER_THAN_VENDOR` in
+  the key pin test); the release has it.
+- Tests: `tests/python/test_jxs_resend_1553.py`.
+
 ## Router entry (moved from CLAUDE.md, issue 1552)
 
 - The cambox JPEG XS link beside NDI (issue 1387 slice 1: the vendored SVT-JPEG-XS built by `vstack:jxs/sys` behind the `jxs` feature (cmake + nasm, the deployed artifact carries it), the off-by-default `jxs-send` thread fed after the NDI send (`CAMERA_BOX_JXS_TARGET`), the 16-byte UDP wire format in `vstack:jxs/link/src/jxs_link.rs`, slice-by-slice GSO sends, the `jxs-recv-probe` recvmmsg+GRO receiver with previous-frame concealment, the live acceptance runbook; the automatic bpp: the 32-byte 1/s receiver report + the pure `vstack:jxs/link/src/jxs_auto_bpp.rs` controller, a bpp change = a new session swapped at a frame boundary; `jxs-encode-bench` and the N150 encoder-cost table, the opt-in encoder SCHED_FIFO; slice 2: the strih OBS source `camera_box_jxs_source` in vendored DistroAV over the `vstack:jxs/recv-ffi` C ABI (the one receive loop `jxs_recv::JxsReceiver`), built only by the strih Linux variant, its live runbook; slice 3: the strih PROGRAM to stream-snv through the DistroAV output `camera_box_jxs_output` (the NDI output's one genlock emit stamp, the canvas coded as 4:2:0 / 4:4:4 as it is, the `vstack:jxs/send-ffi` C ABI over the one sender carried inside `libjxs_recv_ffi.a`, created from `jxs-output.json` and driven by obs-websocket Start/StopOutput), its live runbook) → `.claude/rules/jxs-link.md` (auto-loads on its `paths:`)

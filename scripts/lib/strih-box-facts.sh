@@ -18,18 +18,17 @@
 
 # The box a bare setup-strih.sh / verify-strih.sh (no --box) provisions -- today's production strih.
 STRIH_BOX_DEFAULT=strih-snv
-
 # The not-yet-decided marker a template fact carries until the owner answers it.
 STRIH_BOX_TODO=TODO_OWNER
-
 # Characters a fact value may never carry (see _strih_box_unsafe).
 STRIH_BOX_UNSAFE_CHARS='$`\"'"'"';|&<>*?!{}[]~#'
-
 # The Dante fact validators (_strih_box_dante_devices_ok / _strih_box_dante_terms_ok) live in their own lib.
 # shellcheck source=scripts/lib/strih-box-dante-facts.sh
 . "$(dirname "${BASH_SOURCE[0]}")/strih-box-dante-facts.sh"
 # shellcheck source=scripts/lib/strih-box-recordings-facts.sh
 . "$(dirname "${BASH_SOURCE[0]}")/strih-box-recordings-facts.sh"
+# shellcheck source=scripts/lib/strih-box-jxs-resend-facts.sh
+. "$(dirname "${BASH_SOURCE[0]}")/strih-box-jxs-resend-facts.sh"
 
 # _strih_box_nic_rename_ok NAME VALUE -> issue 1502: rc 0 for `none` or `<mac>=<name>`: a lower-case
 # unicast MAC (aa:bb:cc:dd:ee:ff, never all zero) and a name of 1-10 lower-case letters / digits starting
@@ -98,7 +97,7 @@ strih_box_fact_keys() {
     STRIH_DESKTOP \
     STRIH_DANTE_NETWORK_LATENCY_MS STRIH_DANTE_RECEIVE_BUFFER_MS STRIH_DANTE_TX STRIH_DANTE_TX_TRACK STRIH_DANTE_RX_STAMP_MARGIN_MS \
     STRIH_NIC_RENAME \
-    STRIH_HOUSEKEEPING_CPUS STRIH_DANTE_GM_ADDR STRIH_EGRESS_PACING_RATE STRIH_PROGRAM_AUDIO_SYNC_MS STRIH_RECORDINGS_KEEP STRIH_RECORDINGS_KEEP_TIMER
+    STRIH_HOUSEKEEPING_CPUS STRIH_DANTE_GM_ADDR STRIH_EGRESS_PACING_RATE STRIH_PROGRAM_AUDIO_SYNC_MS STRIH_RECORDINGS_KEEP STRIH_RECORDINGS_KEEP_TIMER STRIH_JXS_PROGRAM_RESEND
 }
 
 # strih_box_repo_root -> the repo root this lib lives in (scripts/lib/../..).
@@ -497,6 +496,7 @@ strih_box_validate() {
   fi
   strih_box_jxs_facts_ok "${f[STRIH_ROLE]}" "${f[STRIH_CAMERAS]}" "${f[STRIH_JXS_CAMERAS]}" "${f[STRIH_JXS_CAMERA_PIN_MS]}" \
     "${f[STRIH_JXS_CAMERA_MAX_BPP]}" "${f[STRIH_JXS_PROGRAM_PORT]}" "${f[STRIH_JXS_PROGRAM_PIN_MS]}" "strih-box ${name}: " || bad=1
+  strih_box_jxs_resend_facts_ok "${f[STRIH_JXS_PROGRAM_RESEND]}" "${f[STRIH_ROLE]}" "strih-box ${name}: " || bad=1
   # issue 1466 (ROZHODNUTE 6737530836, the gradual move to XFCE): the operator desktop session the box
   # boots into -- openbox (the kiosk + tint2) or xfce (xfwm4 + xfce4-panel); moving a box = this line.
   case "${f[STRIH_DESKTOP]}" in

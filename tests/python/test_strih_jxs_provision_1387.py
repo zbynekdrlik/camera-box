@@ -30,6 +30,9 @@ OUT_DECIDE = REPO / "vendor" / "distroav" / "src" / "jxs-output-decide.h"
 SRC_DECIDE = REPO / "vendor" / "distroav" / "src" / "jxs-source-decide.h"
 LIVE_OUTPUT = ('{"enabled": true, "jxs_target": "10.77.9.204:7100", "jxs_stream_id": 100, "jxs_bpp_min": 0, '
                '"jxs_bpp_max": 0, "jxs_cores": "", "jxs_pace_mbps": 0}\n')  # strih-snv, 31.10.2026, 147 bytes
+# issue 1553: step 6 adds the program link's resend reserve (stream-snv's pin 893 - one frame - 60 ms = 800)
+RESEND_OUTPUT = LIVE_OUTPUT.replace('"jxs_pace_mbps": 0}', '"jxs_pace_mbps": 0, "resend_hold_ms": 800, '
+                                    '"resend_cap": 64}')
 
 
 def _load(name, path):
@@ -246,7 +249,7 @@ def test_stream_snv_declares_its_program_input_on_the_programs_stream_id():
     (s,) = oji.parse_manifest(_manifest("stream-snv"))
     assert s.name == "JXS PGM src" and s.scene == "JXS PGM"
     assert s.settings == {"jxs_port": 7100, "jxs_camera": sid, "jxs_max_bpp": 0, "genlock_latency_ms_src": 893,
-                          "genlock_fifo": True, "genlock_grid": False}
+                          "genlock_fifo": True, "genlock_grid": False, "jxs_hold_ms": 800}
 
 
 @pytest.mark.separate_layout
@@ -261,7 +264,7 @@ def test_the_pp_boxes_declare_their_four_camera_inputs_and_the_program_input():
     (s,) = oji.parse_manifest(_manifest("stream-pp"))
     assert s.name == "JXS PGM src" and s.scene == "JXS PGM"
     assert s.settings == {"jxs_port": 7100, "jxs_camera": sid, "jxs_max_bpp": 0, "genlock_latency_ms_src": 100,
-                          "genlock_fifo": True, "genlock_grid": False}
+                          "genlock_fifo": True, "genlock_grid": False, "jxs_hold_ms": 7}
 
 
 def test_a_venue_that_declares_no_jpeg_xs_declares_nothing(tmp_path):
@@ -334,7 +337,7 @@ def test_step6_on_strih_snv_writes_the_manifest_the_seeder_and_the_live_output_f
     r, home = _provision(tmp_path, "strih-snv")
     assert r.returncode == 0, r.stdout + r.stderr
     out = home / ".config/obs-studio/plugin_config/distroav/jxs-output.json"
-    assert out.read_text() == LIVE_OUTPUT and oct(out.stat().st_mode & 0o777) == "0o644"
+    assert out.read_text() == RESEND_OUTPUT and oct(out.stat().st_mode & 0o777) == "0o644"
     assert (tmp_path / "opt" / "jxs-seed.json").read_text() == _manifest("strih-snv")
     seeder = tmp_path / "bin" / "obs_jxs_inputs.py"
     assert seeder.read_bytes() == (SCRIPTS / "obs_jxs_inputs.py").read_bytes() and os.access(seeder, os.X_OK)
@@ -372,7 +375,7 @@ def test_step6_moves_an_unparseable_output_file_aside(tmp_path):
     out.write_text("not json")
     r, _ = _provision(tmp_path, "strih-snv")
     assert r.returncode == 0, r.stderr
-    assert out.read_text() == LIVE_OUTPUT
+    assert out.read_text() == RESEND_OUTPUT
     assert [p.read_text() for p in out.parent.glob("jxs-output.json.bak-*")] == ["not json"]
 
 

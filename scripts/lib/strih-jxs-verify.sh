@@ -122,3 +122,31 @@ strih_jxs_verify_row() {
   fi
   return 0
 }
+
+# strih_jxs_hold_verify_row LOGFILE WANT [INPUT] -> verify-strih item 49's `(jxs-hold)` row (issue 1553): the
+# newest `jxs-source '<INPUT>'` window line (default `JXS PGM src`, the stream's program input) must carry
+# `hold_ms=WANT` (strih_jxs_program_resend_hold, the receiver's hold for the strih's resends); another value
+# FAILs, a line with no hold_ms (an OBS before v0.4.70) FAILs, no such line is a NOTE. WANT empty or none =
+# nothing graded, nothing printed. Calls the caller's ok / bad / note; always rc 0.
+strih_jxs_hold_verify_row() {
+  local log="${1-}" want="${2-}" input="${3:-JXS PGM src}" have
+  case "$want" in '' | none) return 0 ;; esac
+  [ "$(strih_box_fact STRIH_ROLE 2>/dev/null || true)" = strih ] && return 0  # its reserve: (jxs-resend)
+  if [ -z "$log" ] || [ ! -r "$log" ]; then
+    note "(jxs-hold) no OBS log to read '${input}' from (issue 1553)"
+    return 0
+  fi
+  have="$(awk -v N="jxs-source '${input}': fps=" '
+    index($0, N) { h = "-"; if (match($0, / hold_ms=[0-9]+/)) h = substr($0, RSTART + 9, RLENGTH - 9) }
+    END { print h }' "$log" 2>/dev/null || true)"
+  if [ -z "$have" ]; then
+    note "(jxs-hold) no '${input}' window line in the running OBS log -- the program input is not running, nothing to grade (issue 1553)"
+  elif [ "$have" = - ]; then
+    bad "(jxs-hold) '${input}': its window line carries no hold_ms= -- the running OBS predates the resend reserve (obs v0.4.70); deploy the pinned OBS (issue 1553)"
+  elif [ "$have" = "$want" ]; then
+    ok "(jxs-hold) '${input}': hold_ms=${have} = the derived resend hold (the receiver holds a frame for the strih's resends)"
+  else
+    bad "(jxs-hold) '${input}': hold_ms=${have}, not ${want} (the stream pin - one frame - 60 ms) -- the program link loses its resend reserve; restart OBS off air so the launch seeder writes jxs_hold_ms (issue 1553)"
+  fi
+  return 0
+}

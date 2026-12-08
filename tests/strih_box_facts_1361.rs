@@ -177,6 +177,8 @@ const FACT_KEYS: &[&str] = &[
     // issue 1565: how many operator recordings a strih box keeps, and its timer's declared state.
     "STRIH_RECORDINGS_KEEP",
     "STRIH_RECORDINGS_KEEP_TIMER",
+    // issue 1553: the strih -> stream JPEG XS program link's resend reserve (on | off; the hold is derived).
+    "STRIH_JXS_PROGRAM_RESEND",
 ];
 
 // ---------------------------------------------------------------------------------------------
@@ -279,6 +281,8 @@ fn loader_loads_strih_lx_facts() {
         // issue 1565: the last two operator recordings; the timer waits for a read dry run.
         "STRIH_RECORDINGS_KEEP=2",
         "STRIH_RECORDINGS_KEEP_TIMER=disabled",
+        // issue 1553: the program resend switch is the venue stream box's; the strih carries none.
+        "STRIH_JXS_PROGRAM_RESEND=none",
         "LOADED=strih-snv",
     ] {
         assert!(
