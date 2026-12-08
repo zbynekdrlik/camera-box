@@ -36,9 +36,9 @@ def _status_format():
     return out
 
 
-def window(t, name, lost, link=1000):
+def window(t, name, lost, link=1000, frames=150):
     """One window line as libobs + DistroAV write it (`HH:MM:SS.mmm: [distroav] <message>`)."""
-    vals = [name, 30.0, 150, lost, 1 if lost else 0, 0, 0, 0, 8, 0, 5, 0, 0, 0, 100, link, 0]
+    vals = [name, 30.0, frames, lost, 1 if lost else 0, 0, 0, 0, 8, 0, 5, 0, 0, 0, 100, link, 0]
     text = _status_format().replace("%.2f", "{:.2f}").replace("%llu", "{}").replace("%u", "{}").replace(
         "%s", "{}").replace("%02u", "{:02d}")
     return f"{t}: [distroav] " + text.format(*vals)
@@ -131,3 +131,26 @@ def test_verify_strih_carries_item_49_within_budget():
     assert len(v.splitlines()) <= 1000
     p = (SCRIPTS / "lib" / "strih-provision.sh").read_text()
     assert '. "$(dirname "${BASH_SOURCE[0]}")/strih-jxs-verify.sh"' in p
+
+
+def _row_declared(lines, declared):
+    body = ('ok() { echo "PASS $1"; }; bad() { echo "FAIL $1"; }; note() { echo "NOTE $1"; }\n'
+            'strih_jxs_verify_row "$1" "$2"')
+    r = _bash(body, _write(lines), declared)
+    assert r.returncode == 0, r.stderr
+    return r.stdout.splitlines()
+
+
+def test_a_silent_input_of_a_camera_the_box_does_not_declare_is_a_note():
+    # 8.12.2026 (obs v0.4.81 deploy): the joint layout leaves cam2 + cam5 out of strih-snv's
+    # STRIH_JXS_CAMERAS (JOINT_OFF), yet the operator's collection keeps their `JXS camN src` inputs,
+    # which receive nothing by design. A declared camera at frames=0 still FAILs; so does the program.
+    lines = [window(ts(50_000), "JXS cam5 src", 0, frames=0), window(ts(50_001), "JXS cam3 src", 0, frames=0),
+             window(ts(50_002), "JXS PGM src", 0, frames=0)]
+    rows = _row_declared(lines, "1:7001 3:7003 4:7004")
+    assert rows[0].startswith("NOTE (jxs) 'JXS cam5 src': frames=0"), rows
+    assert "not in this box's STRIH_JXS_CAMERAS" in rows[0], rows
+    assert rows[1].startswith("FAIL (jxs) 'JXS cam3 src': frames=0"), rows
+    assert rows[2].startswith("FAIL (jxs) 'JXS PGM src': frames=0"), rows
+    # no declaration passed (the old call shape): every silent source still FAILs
+    assert _row([window(ts(50_000), "JXS cam5 src", 0, frames=0)])[0].startswith("FAIL (jxs) 'JXS cam5 src'")
