@@ -398,9 +398,9 @@
           "comment": "lan+dante-tag (+wifi 60/200 tag)",
           "dq1": "0",
           "fcs": "0",
-          "fullduplex": "",
-          "rate": "",
-          "running": "false"
+          "fullduplex": "true",
+          "rate": "1Gbps",
+          "running": "true"
         },
         "ether3": {
           "comment": "lan+dante-tag (+wifi 60/200 tag)",
