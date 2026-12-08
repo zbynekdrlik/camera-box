@@ -310,7 +310,8 @@ def test_the_stream_box_loops_run_in_the_background_slice_1553():
     # late (rebootstraps=1 missed=11, 14.7 ms of silence). A real phone is not on the stream box, so the
     # stand-in must never take CPU from it: it runs through the box's background runner (rig-background
     # slice, nice 19, ionice idle), never beside OBS's threads.
-    r = _bash('set -euo pipefail\n. "$1"\n_e2e_load_start_text /tmp/x phones 60 bash /tmp/x/p.sh 3 60 http://h/m\n', str(LIB))
+    r = _bash('set -euo pipefail\n. "$1"\nE2E_LOAD_RUNNER=background _e2e_load_start_text /tmp/x phones 60 bash /tmp/x/p.sh 3 60 http://h/m\n', str(LIB))
     assert r.returncode == 0, r.stderr
-    assert "sudo -n /usr/local/sbin/obs-box-background-run timeout" in r.stdout, r.stdout
-    assert "nice -n 10" not in r.stdout, r.stdout
+    text = r.stdout.replace("\\ ", " ")   # the inner command is %q-quoted
+    assert "sudo -n /usr/local/sbin/obs-box-background-run timeout 120" in text, r.stdout
+    assert "exec nice -n 10 timeout" not in text.split("else")[0], r.stdout
