@@ -61,7 +61,9 @@ def _vban_era_boxes():
                      ("STRIH_DANTE_NETWORK_LATENCY_MS=1\n", "STRIH_DANTE_NETWORK_LATENCY_MS=none\n"),
                      ("STRIH_DANTE_RECEIVE_BUFFER_MS=12.041666\n", "STRIH_DANTE_RECEIVE_BUFFER_MS=none\n"),
                      # issue 1425: and the RX hand-off margin none
-                     ("STRIH_DANTE_RX_STAMP_MARGIN_MS=10\n", "STRIH_DANTE_RX_STAMP_MARGIN_MS=none\n")):
+                     ("STRIH_DANTE_RX_STAMP_MARGIN_MS=10\n", "STRIH_DANTE_RX_STAMP_MARGIN_MS=none\n"),
+                     # issue 1553: a VBAN-only leg keeps the fixed /32 the console unicasts to
+                     ("STRIH_PROGRAM_VBAN_LEG_ADDR=dhcp:10.77.7.0/24\n", "STRIH_PROGRAM_VBAN_LEG_ADDR=10.77.7.202\n")):
         assert t.count(old) == 1, old
         t = t.replace(old, new)
     f.write_text(t)

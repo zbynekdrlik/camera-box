@@ -167,6 +167,8 @@ const FACT_KEYS: &[&str] = &[
     "STRIH_DANTE_TX_TRACK",
     // issue 1425 (obs#96): the program device's RX hand-off margin.
     "STRIH_DANTE_RX_STAMP_MARGIN_MS",
+    // issue 1553 (dstack#524): the Dante devices the program device asks again (none | names).
+    "STRIH_DANTE_RESEND_FROM",
     // issue 1502: the rig NIC's stable short name (`<mac>=<name>` | none).
     "STRIH_NIC_RENAME",
     // issue 1425: the housekeeping CPUs (a cpulist | none).
@@ -177,6 +179,8 @@ const FACT_KEYS: &[&str] = &[
     // issue 1565: how many operator recordings a strih box keeps, and its timer's declared state.
     "STRIH_RECORDINGS_KEEP",
     "STRIH_RECORDINGS_KEEP_TIMER",
+    // issue 1553: the strih -> stream JPEG XS program link's resend reserve (on | off; the hold is derived).
+    "STRIH_JXS_PROGRAM_RESEND",
 ];
 
 // ---------------------------------------------------------------------------------------------
@@ -232,9 +236,9 @@ fn loader_loads_strih_lx_facts() {
         "STRIH_PROGRAM_VBAN_RESERVE_MS=none",
         "STRIH_PROGRAM_AUDIO_INPUT=ASIO zvuk",
         // issue 1439 (supervisor 23.10.2026 10:31): VLAN 70 tagged on the rig NIC. Issue 1519: VBAN on the
-        // Dante leg is retired (dstack's generic filter), so no sender.
+        // Dante leg is retired (dstack's generic filter), so no sender. Issue 1553: the Dante leg is DHCP.
         "STRIH_PROGRAM_VBAN_LEG=vlan:70",
-        "STRIH_PROGRAM_VBAN_LEG_ADDR=10.77.7.202",
+        "STRIH_PROGRAM_VBAN_LEG_ADDR=dhcp:10.77.7.0/24",
         "STRIH_PROGRAM_VBAN_SENDER=none",
         // issue 1485: the hub's Dante device + the OBS device; issue 1519: no RX range (the fixed slot blocks).
         "STRIH_DANTE_DEVICES=strih-snv-intercom=4441:8801:4456 strih-obs=4440:8800:4455",
@@ -269,6 +273,8 @@ fn loader_loads_strih_lx_facts() {
         "STRIH_DANTE_TX_TRACK=none",
         // issue 1425 (obs#96): strih-obs stamps every RX chunk 10 ms after dlink's play time.
         "STRIH_DANTE_RX_STAMP_MARGIN_MS=10",
+        // issue 1553: only stream-snv asks mbc-snv again.
+        "STRIH_DANTE_RESEND_FROM=none",
         // issue 1502: strih-snv's rig NIC keeps its kernel name.
         "STRIH_NIC_RENAME=none",
         // issue 1425: strih-snv's housekeeping (ROZHODNUTE 7183885100: 0-3, two whole cores, the OBS mask 4-15 follows it).
@@ -279,6 +285,8 @@ fn loader_loads_strih_lx_facts() {
         // issue 1565: the last two operator recordings; the timer waits for a read dry run.
         "STRIH_RECORDINGS_KEEP=2",
         "STRIH_RECORDINGS_KEEP_TIMER=disabled",
+        // issue 1553: the program resend switch is the venue stream box's; the strih carries none.
+        "STRIH_JXS_PROGRAM_RESEND=none",
         "LOADED=strih-snv",
     ] {
         assert!(

@@ -66,8 +66,13 @@ def deactivate(d):
         for dd, pr in s["applied"].items():
             if pr.get("ipv4.routing-rules") == gone["ipv4.routing-rules"]:
                 pr["ipv4.routing-rules"] = ""
+# issue 1553: the audio VLAN's DHCP server. A device listed in state "dhcp" gets that lease ("" = the server
+# does not answer); a Dante leg (route-table 70) not listed gets 10.77.7.115/24 (the owner's strih-snv lease, 30.11.2026).
+def lease(d, pr):
+    if d in s["dhcp"]: return s["dhcp"][d]
+    return "10.77.7.115/24" if pr.get("ipv4.route-table") == "70" else ""
 def addrs_of(pr, d):
-    if pr.get("ipv4.method") == "auto": return [s["dhcp"].get(d, "").split("/")[0]]
+    if pr.get("ipv4.method") == "auto": return [lease(d, pr).split("/")[0]] if lease(d, pr) else []
     if pr.get("ipv4.method") == "manual": return [v.split("/")[0] for v in pr.get("ipv4.addresses", "").split(",") if v]
     return []
 if a[:1] == ["--wait"]:
@@ -187,10 +192,15 @@ IP = r'''
 import json, os, sys
 p = os.environ["FAKE_STATE"]; s = json.load(open(p)); a = sys.argv[1:]
 s["log"].append(["ip"] + a); json.dump(s, open(p, "w"))
+# issue 1553: the audio VLAN's DHCP server. A device listed in state "dhcp" gets that lease ("" = the server
+# does not answer); a Dante leg (route-table 70) not listed gets 10.77.7.115/24 (the owner's strih-snv lease, 30.11.2026).
+def lease(d, pr):
+    if d in s["dhcp"]: return s["dhcp"][d]
+    return "10.77.7.115/24" if pr.get("ipv4.route-table") == "70" else ""
 def addrs(d):
     pr = s["applied"].get(d)
     if not pr: return []
-    if pr.get("ipv4.method") == "auto": return [s["dhcp"][d]]
+    if pr.get("ipv4.method") == "auto": return [lease(d, pr)] if lease(d, pr) else []
     if pr.get("ipv4.method") == "manual":
         return [x.strip() for x in pr.get("ipv4.addresses", "").split(",") if x.strip()]
     return []
@@ -210,6 +220,12 @@ if a == ["-o", "-4", "addr", "show"]:
     sys.exit(0)
 if a[:4] == ["-4", "-o", "addr", "show"]:
     d = a[a.index("dev") + 1]
+    # issue 1553 review: a DHCP server that answers late -- state "dhcp_after" {dev: N} = the first N address
+    # reads of dev find no lease yet (a `connection up` / `device reapply` returns before the DHCP answer)
+    if s.get("dhcp_after", {}).get(d, 0) > 0 and s["applied"].get(d, {}).get("ipv4.method") == "auto":
+        s["dhcp_after"][d] -= 1
+        json.dump(s, open(p, "w"))
+        sys.exit(0)
     for x in addrs(d):
         out("5: %s    inet %s scope global noprefixroute %s\\       valid_lft forever preferred_lft forever\n" % (d, x, d))
 elif a == ["-4", "route", "show", "default"]:
@@ -240,7 +256,9 @@ elif a[:4] == ["-4", "route", "show", "dev"]:
     d = a[4]
     for x in addrs(d):
         ip, plen = x.split("/")
-        if plen != "32" and s["applied"][d].get("ipv4.method") == "auto":
+        # issue 1553: ipv4.route-table holds a DHCP lease's connected route out of main, like a static /24's
+        if plen != "32" and s["applied"][d].get("ipv4.method") == "auto" \
+                and s["applied"][d].get("ipv4.route-table") != "70":
             out("10.77.7.0/%s proto kernel scope link src %s metric 101 \n" % (plen, ip))
 elif a == ["-4", "rule", "show"]:
     out("0:\tfrom all lookup local\n")
@@ -432,13 +450,23 @@ sys.exit(0 if a[-1] in s.get("procs", []) else 1)
 # issue 1495: stream-snv's facts before it moved to ONE NIC + Dante (9.11.2026): the USB-C NIC leg and
 # mbc.lan's VBAN `stream`. The tests that pin the `mac:` leg / the stream role's obs-vban source run on a
 # copy of the box facts with these lines (the rollback shape the fact file names).
+# issue 1553: the lease the fake DHCP server gives a Dante leg (route-table 70) the test's "dhcp" state does not
+# name (the IP / NMCLI fakes carry the same literal); the owner's live strih-snv lease, 30.11.2026
+DANTE_LEASE = "10.77.7.115/24"
+DANTE_LEASE_IP = DANTE_LEASE.split("/")[0]
+DANTE_SUBNET = "dhcp:10.77.7.0/24"
+DANTE_RULE = "priority 100 from 10.77.7.0/24 table 70"
+
 STREAM_SNV_PRE_1495 = {
     "STRIH_PROGRAM_VBAN_STREAMS": "stream", "STRIH_PROGRAM_VBAN_PORT": "6980", "STRIH_PROGRAM_VBAN_RESERVE_MS": "80",
     "STRIH_PROGRAM_VBAN_LEG": "mac:00:e0:4c:68:01:85", "STRIH_PROGRAM_VBAN_SENDER": "10.77.7.232",
+    # issue 1553: the VBAN-only /32 leg keeps the fixed address the console unicasts to (a Dante leg is DHCP)
+    "STRIH_PROGRAM_VBAN_LEG_ADDR": "10.77.7.204",
     "STRIH_DANTE_DEVICES": "none",
     # issues 1510 + 1513: no program Dante device = no latency terms and no TX
     "STRIH_DANTE_NETWORK_LATENCY_MS": "none", "STRIH_DANTE_RECEIVE_BUFFER_MS": "none",
     "STRIH_DANTE_TX": "none", "STRIH_DANTE_TX_TRACK": "none",
+    "STRIH_DANTE_RESEND_FROM": "none",   # issue 1553: no program device = no resend link
 }
 # issue 1502 moved stream-snv's rig NIC to a USB 2.5 GbE adapter renamed rig0; the issue-1439 / 1495 tests
 # replay the boxes BEFORE that move, on the onboard r8169 rig NIC enp56s0.

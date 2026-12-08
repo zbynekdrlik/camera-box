@@ -302,3 +302,16 @@ def test_the_local_build_path_builds_ndi_recv_probe():
     block = block[:block.index("\nfi\n")]
     builds = [l for l in block.splitlines() if l.strip().startswith("cargo build --release")]
     assert any("--bin ndi-recv-probe" in l and "--features" not in l for l in builds), builds
+
+
+def test_the_stream_box_loops_run_in_the_background_slice_1553():
+    # issue 1553 (release E2E 48129274705, 8.12.2026): the phone/shading loops started on stream-snv at
+    # 18:49:43.98Z under plain `nice -n 10` on any CPU, and 50 ms later stream-obs's Dante pump woke 14 ms
+    # late (rebootstraps=1 missed=11, 14.7 ms of silence). A real phone is not on the stream box, so the
+    # stand-in must never take CPU from it: it runs through the box's background runner (rig-background
+    # slice, nice 19, ionice idle), never beside OBS's threads.
+    r = _bash('set -euo pipefail\n. "$1"\nE2E_LOAD_RUNNER=background _e2e_load_start_text /tmp/x phones 60 bash /tmp/x/p.sh 3 60 http://h/m\n', str(LIB))
+    assert r.returncode == 0, r.stderr
+    text = r.stdout.replace("\\ ", " ")   # the inner command is %q-quoted
+    assert "sudo -n /usr/local/sbin/obs-box-background-run timeout 120" in text, r.stdout
+    assert "exec nice -n 10 timeout" not in text.split("else")[0], r.stdout

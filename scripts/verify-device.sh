@@ -242,6 +242,8 @@
 #        by display_gpu_verdict (scripts/lib/display-gpu.sh). An N150 GPU (8086:46d4) on 6.8.0-142
 #        has none, so its HDMI preview lights only when a monitor was on at power-on; the remedy is
 #        the HWE kernel through scripts/rt-kernel-upgrade.sh. No controller or a cut read FAILs.
+#   (be) tally light over USB (issue 1578) -- HARD FAIL: cambox-tally is this checkout's copy,
+#       enabled and active (scripts/lib/cambox-tally.sh).
 #   (aw) fleet kernel line (issue 1446) -- HARD FAIL: linux-lowlatency-hwe-24.04 installed (dpkg
 #        Status install|hold ok installed), the running kernel booted with preempt=full, and uname -r
 #        = the image the installed linux-image-generic-hwe-24.04 meta depends on. Read in one ssh
@@ -351,6 +353,8 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$HERE/lib/cambox-intercom.sh"  # cambox_intercom_mode/_gather_remote_snippet/_verdict -- the (bc) check (issue 1566)
 # shellcheck source=scripts/lib/cambox-intercom-release.sh
 . "$HERE/lib/cambox-intercom-release.sh"  # cambox_intercom_test_note -- (bc) names a TEST build (issue 1566)
+# shellcheck source=scripts/lib/cambox-tally.sh
+. "$HERE/lib/cambox-tally.sh"  # cambox_tally_gather_snippet / cambox_tally_verdict -- the (be) check (issue 1578)
 # shellcheck source=scripts/lib/nic-standard.sh
 . "$HERE/lib/nic-standard.sh"  # nic_standard_gather_snippet / nic_standard_verdict -- the (bd) check (issue 1577)
 # shellcheck source=scripts/lib/dantesync-fleet.sh
@@ -1085,6 +1089,8 @@ Checks:
       config check, no-RT priority, housekeeping cpus and a healthy status page; a TEST build is named
   (bd) dstack's NIC standard (issue 1577): the pinned standard, checker and setter, the cambox launcher
       and udev add rule installed, and dstack's checker exits 0 on the box (the onboard ports --no-dante)
+  (be) tally light over USB (issue 1578): /usr/local/sbin/cambox-tally equals this checkout's
+      scripts/cambox_tally.py and cambox-tally.service is enabled and active
   (aw) fleet kernel line (issue 1446): linux-lowlatency-hwe-24.04 installed (held reads installed),
       the running kernel booted with preempt=full, and uname -r = the image the installed
       linux-image-generic-hwe-24.04 meta depends on; a box off the line is moved by
@@ -1979,6 +1985,22 @@ else
   ok "off-box remote logging live: netconsole armed -> ${REMOTELOG_SINK}:${REMOTE_LOG_NETCONSOLE_PORT} + systemd-journal-upload -> $(remote_log_journal_url "$REMOTELOG_SINK") (this box's venue strih; the next #1309 stick death ships its kernel+journal off-box, #1311, issue 1394)"
 fi
 
+# (be) tally light over USB (issue 1578) -- HARD FAIL --------------------------------------------------
+# The service runs on every cambox (it waits quietly with no light plugged in), so it must be the
+# checkout's copy, enabled and active. Before (an), which a test runs from its marker to (q).
+berc=0
+TALLY_BLOCK="$(ssh_box "$(cambox_tally_gather_snippet)")" || berc=$?
+TALLY_WANT="$(sha256sum "$HERE/cambox_tally.py" | cut -d' ' -f1)"
+TALLY_FW_WANT="$(tr -d '[:space:]' < "$HERE/../tally/esp/FIRMWARE_VERSION")"
+TALLY_VERDICT="$(cambox_tally_verdict "$TALLY_BLOCK" "$TALLY_WANT" "$TALLY_FW_WANT")"
+if [ "$berc" -ne 0 ]; then
+  fail "could not read cambox-tally over SSH (rc=$berc, issue 1578)"
+elif [ "$TALLY_VERDICT" != "ok" ]; then
+  fail "tally light over USB: $TALLY_VERDICT -- re-run setup-device.sh (issue 1578)"
+else
+  ok "tally light over USB: cambox-tally installed, enabled and running, firmware v$TALLY_FW_WANT + flashers + 0600 credential (issue 1578)"
+fi
+
 # (bd) dstack's NIC standard (issue 1577) -- HARD FAIL -------------------------------------------------
 # setup-device STEP 14 installs dstack's pinned standard, checker and setter + the cambox launcher and
 # applies it. One read-only ssh gather (the expected sha256 computed here from the pin, the gather
@@ -2110,7 +2132,8 @@ fi
 ayrc=0
 JXS_BLOCK="$(ssh_box "$(cambox_jxs_gather_remote_snippet)")" || ayrc=$?
 JXS_WANT="$(cambox_jxs_target "$CAMERA_NAME")" || JXS_WANT=""   # the reason goes to stderr
-JXS_VERDICT="$(cambox_jxs_verdict "$JXS_BLOCK" "$JXS_WANT")"
+JXS_WANTD="$(cambox_jxs_datagram "$CAMERA_NAME")" || JXS_WANTD=""   # issue 1543; the reason goes to stderr
+JXS_VERDICT="$(cambox_jxs_verdict "$JXS_BLOCK" "$JXS_WANT" "${JXS_WANTD:-unparsed}")"
 if [ "$ayrc" -ne 0 ]; then
   fail "could not reach the box to read the JPEG XS link target (ssh rc=$ayrc, issue 1387)"
 elif [ "$JXS_VERDICT" != "ok" ]; then
@@ -2118,7 +2141,7 @@ elif [ "$JXS_VERDICT" != "ok" ]; then
 elif [ "$JXS_WANT" = none ]; then
   ok "JPEG XS link: none declared for this camera by its venue -- NDI only, no drop-in, no target loaded or running (issue 1387)"
 else
-  ok "JPEG XS link target ${JXS_WANT} (this box's venue strih): persistent drop-in, loaded and running (issue 1387)"
+  ok "JPEG XS link target ${JXS_WANT} (this box's venue strih), datagram ${JXS_WANTD}: persistent drop-in, loaded and running (issue 1387, 1543)"
 fi
 
 # (ax) which strih this cambox follows (issue 1431) -- HARD FAIL -------------------------------------

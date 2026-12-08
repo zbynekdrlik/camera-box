@@ -188,7 +188,7 @@ The same design as strih-snv (the program device is `<STRIH_ROLE>-obs`: `stream-
   ~65 ms EARLIER than with VBAN (computed). The stream picture is unchanged, so the stream A/V offset moves
   by about that: the E2E A/V gate re-measures it after the switch, and the compensation is part of the
   change (owner 31.10.2026: an approved latency change includes its A/V alignment).
-- **Leg:** VLAN 70 tagged on the onboard r8169 rig NIC (`enp56s0.70`), 10.77.7.204/24 with
+- **Leg:** VLAN 70 tagged on the onboard r8169 rig NIC (`enp56s0.70`), a DHCP /24 lease (issue 1553) with
   `ipv4.route-table 70` (the Dante variant of `obs-vban-receive.md`); the USB-C NIC leg is retired by setup.
 - **Graded:** verify-strih item 9 `(program-dante)` (the device `stream-obs`), rig-mode TEST #901 item 2 (the
   `mbc` input is the `dante_input` kind, unmuted), and the E2E program-audio continuity gate folds the
@@ -202,8 +202,8 @@ terms, and no buffer or latency change without consent. dstack 244 (owner-approv
 | Term | Who sets it | strih-obs (strih-snv) | stream-obs (stream-snv) |
 |---|---|---|---|
 | (a) network latency: Dante Controller's latency of the device's subscriptions | box fact `STRIH_DANTE_NETWORK_LATENCY_MS` -> TOML `network_latency_ms` | 1 ms | 1 ms |
-| (b) receive buffer: this PC's room for the RX thread's wake + pass | box fact `STRIH_DANTE_RECEIVE_BUFFER_MS` -> TOML `receive_buffer_ms` | 12.041666 ms | 12.041666 ms |
-| P = (a) + (b): the Dante latency (Dante Controller's column; (d) below is OBS-side, not part of P) | computed | **13.041666 ms** | **13.041666 ms** |
+| (b) receive buffer: this PC's room for the RX thread's wake + pass | box fact `STRIH_DANTE_RECEIVE_BUFFER_MS` -> TOML `receive_buffer_ms` | 12.041666 ms | **22.041666 ms** (issue 1553: +10 ms = the mbc-snv resend reserve, owner 8.12.2026) |
+| P = (a) + (b): the Dante latency (Dante Controller's column; (d) below is OBS-side, not part of P) | computed | **13.041666 ms** | **23.041666 ms** (issue 1553; its A/V compensation is the mbc sync offset 123 -> 113) |
 | (c) app hand-off RX: the 96 -> 48 converter + the OBS hand-off | computed by dlink (`rx_path_ns`) | converter 0.625 ms + the source's timeline | same |
 | (d) RX hand-off margin (issue 1425, obs#96, obs v0.4.61): every RX chunk stamped this much after dlink's play time, so a chunk handed late still makes OBS's FIXED 0 ms mix | box fact `STRIH_DANTE_RX_STAMP_MARGIN_MS` -> TOML `rx_stamp_margin_ms` | **10 ms** | none (0) |
 

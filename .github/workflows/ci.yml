@@ -464,6 +464,28 @@ jobs:
             target/release/jxs-recv-probe
             target/release/ndi-recv-probe
 
+  # Issue 1578: the ONE tally-light firmware, built WITHOUT any secret (the WiFi + OTA password reach a
+  # light over USB from its cambox), plus the pinned esp8266 core's own flashers (esptool.py / espota.py).
+  # setup-device, setup-strih and scripts/cambox-tally-deploy.sh fetch this artifact.
+  tally-firmware:
+    name: Tally firmware
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install arduino-cli (pinned + sha256-checked in scripts/lib/tally-firmware.sh)
+        run: bash scripts/lib/tally-firmware.sh --install-arduino-cli "$RUNNER_TEMP/acli"
+
+      - name: Build the firmware + flashers
+        run: ARDUINO_CLI="$RUNNER_TEMP/acli/arduino-cli" tally/esp/build-firmware.sh "$RUNNER_TEMP/tally-firmware"
+
+      - name: Upload tally-firmware
+        uses: actions/upload-artifact@v4
+        with:
+          name: tally-firmware
+          path: ${{ runner.temp }}/tally-firmware/
+          if-no-files-found: error
+
   windows-probe:
     name: Windows probe build (recording-verdict.exe + obs-watchdog-gate.exe + obs-self-heal-gate.exe)
     # #193: build recording-verdict for WINDOWS so the recording decode runs ON stream.lan
@@ -815,7 +837,7 @@ jobs:
     # (#notifications id). NOTE: the older n8n CLAUDE_DISCORD_WEBHOOK_URL relay
     # accepts POSTs (HTTP 200) but no longer DELIVERS to Discord, so the bot REST
     # API is used directly — Discord returns the created message object on success.
-    needs: [lint, test, coverage, mutants, python-tests, build, windows-probe, security, drift-guard, shellcheck, deploy-fleet, version-check, release-tag, release]
+    needs: [lint, test, coverage, mutants, python-tests, build, tally-firmware, windows-probe, security, drift-guard, shellcheck, deploy-fleet, version-check, release-tag, release]
     if: ${{ failure() }}
     runs-on: ubuntu-latest
     steps:

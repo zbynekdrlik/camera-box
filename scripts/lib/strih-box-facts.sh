@@ -18,18 +18,17 @@
 
 # The box a bare setup-strih.sh / verify-strih.sh (no --box) provisions -- today's production strih.
 STRIH_BOX_DEFAULT=strih-snv
-
 # The not-yet-decided marker a template fact carries until the owner answers it.
 STRIH_BOX_TODO=TODO_OWNER
-
 # Characters a fact value may never carry (see _strih_box_unsafe).
 STRIH_BOX_UNSAFE_CHARS='$`\"'"'"';|&<>*?!{}[]~#'
-
 # The Dante fact validators (_strih_box_dante_devices_ok / _strih_box_dante_terms_ok) live in their own lib.
 # shellcheck source=scripts/lib/strih-box-dante-facts.sh
 . "$(dirname "${BASH_SOURCE[0]}")/strih-box-dante-facts.sh"
 # shellcheck source=scripts/lib/strih-box-recordings-facts.sh
 . "$(dirname "${BASH_SOURCE[0]}")/strih-box-recordings-facts.sh"
+# shellcheck source=scripts/lib/strih-box-jxs-resend-facts.sh
+. "$(dirname "${BASH_SOURCE[0]}")/strih-box-jxs-resend-facts.sh"
 
 # _strih_box_nic_rename_ok NAME VALUE -> issue 1502: rc 0 for `none` or `<mac>=<name>`: a lower-case
 # unicast MAC (aa:bb:cc:dd:ee:ff, never all zero) and a name of 1-10 lower-case letters / digits starting
@@ -96,9 +95,9 @@ strih_box_fact_keys() {
     STRIH_JXS_CAMERAS STRIH_JXS_CAMERA_PIN_MS STRIH_JXS_CAMERA_MAX_BPP \
     STRIH_JXS_PROGRAM_PORT STRIH_JXS_PROGRAM_PIN_MS \
     STRIH_DESKTOP \
-    STRIH_DANTE_NETWORK_LATENCY_MS STRIH_DANTE_RECEIVE_BUFFER_MS STRIH_DANTE_TX STRIH_DANTE_TX_TRACK STRIH_DANTE_RX_STAMP_MARGIN_MS \
+    STRIH_DANTE_NETWORK_LATENCY_MS STRIH_DANTE_RECEIVE_BUFFER_MS STRIH_DANTE_TX STRIH_DANTE_TX_TRACK STRIH_DANTE_RX_STAMP_MARGIN_MS STRIH_DANTE_RESEND_FROM \
     STRIH_NIC_RENAME \
-    STRIH_HOUSEKEEPING_CPUS STRIH_DANTE_GM_ADDR STRIH_EGRESS_PACING_RATE STRIH_PROGRAM_AUDIO_SYNC_MS STRIH_RECORDINGS_KEEP STRIH_RECORDINGS_KEEP_TIMER
+    STRIH_HOUSEKEEPING_CPUS STRIH_DANTE_GM_ADDR STRIH_EGRESS_PACING_RATE STRIH_PROGRAM_AUDIO_SYNC_MS STRIH_RECORDINGS_KEEP STRIH_RECORDINGS_KEEP_TIMER STRIH_JXS_PROGRAM_RESEND
 }
 
 # strih_box_repo_root -> the repo root this lib lives in (scripts/lib/../..).
@@ -354,14 +353,13 @@ strih_box_validate() {
   _strih_box_dante_names_unique "$name" "${f[STRIH_DANTE_DEVICES]}" || bad=1   # issue 1570: across the venues
   v=0; [ -z "$pd" ] || v=1   # issues 1510 + 1513
   _strih_box_dante_terms_ok "$name" "$v" "${f[STRIH_DANTE_NETWORK_LATENCY_MS]}" "${f[STRIH_DANTE_RECEIVE_BUFFER_MS]}" "${f[STRIH_DANTE_TX]}" "${f[STRIH_DANTE_TX_TRACK]}" || bad=1
-  _strih_box_dante_margin_ok "$name" "$v" "${f[STRIH_DANTE_RX_STAMP_MARGIN_MS]}" || bad=1   # issue 1425
+  _strih_box_dante_margin_ok "$name" "$v" "${f[STRIH_DANTE_RX_STAMP_MARGIN_MS]}" || bad=1; _strih_box_dante_resend_ok "$name" "$v" "${f[STRIH_DANTE_RESEND_FROM]}" || bad=1   # issues 1425 + 1553
   # issue 1439 (ROZHODNUTÉ 6360417876, owner 23.10.2026): the VBAN-only leg on the console's audio VLAN
   # (scripts/lib/strih-vban-leg.sh). STRIH_PROGRAM_VBAN_LEG = `mac:<MAC>` (a second NIC, its MAC lower-case
   # as sysfs prints it; stream-snv) | `vlan:<id>` (a tagged VLAN 1..4094 on the rig NIC; strih-snv, the
-  # supervisor's 23.10.2026 10:31 scope) | none. _LEG_ADDR = the box's /32 on it. STRIH_PROGRAM_VBAN_SENDER =
-  # the console that sends (none = the leg passes only ping; a sender needs STRIH_PROGRAM_VBAN_PORT), in
-  # the address's /24 (the policy route for the ping replies covers that /24); neither is the rig address.
-  # Every role (the strih role's own VBAN program is phase 2).
+  # supervisor's 23.10.2026 10:31 scope) | none. _LEG_ADDR = the box's /32 on it (a Dante leg: dhcp:<subnet>,
+  # issue 1553). STRIH_PROGRAM_VBAN_SENDER = the console that sends (none = ping only; needs a port), in the
+  # address's /24 (the ping replies' policy route covers it); neither is the rig address. Every role.
   local lg="${f[STRIH_PROGRAM_VBAN_LEG]}" la="${f[STRIH_PROGRAM_VBAN_LEG_ADDR]}" ls="${f[STRIH_PROGRAM_VBAN_SENDER]}"
   local hx='[0123456789abcdef]' dg='[0123456789]' nz='[123456789]'
   if [ "$lg" = none ]; then
@@ -376,10 +374,9 @@ strih_box_validate() {
         fi ;;
       *) echo "strih-box ${name}: STRIH_PROGRAM_VBAN_LEG '${lg}' must be mac:<MAC> (a second NIC), vlan:<id> (a tagged VLAN on the rig NIC) or none" >&2; bad=1 ;;
     esac
-    if ! _strih_box_ipv4 "$la"; then
-      echo "strih-box ${name}: STRIH_PROGRAM_VBAN_LEG_ADDR '${la}' must be the box's IPv4 address on the leg" >&2; bad=1
-    elif [ "$la" = "${f[STRIH_IP]}" ]; then
-      echo "strih-box ${name}: STRIH_PROGRAM_VBAN_LEG_ADDR '${la}' must not be the rig address STRIH_IP" >&2; bad=1
+    if [ "${la#dhcp:}" != "$la" ] || [ "${f[STRIH_DANTE_DEVICES]}" != none ]; then _strih_box_dante_leg_addr_ok "$name" "${f[STRIH_DANTE_DEVICES]}" "$la" || bad=1   # issue 1553
+    elif ! _strih_box_ipv4 "$la"; then echo "strih-box ${name}: STRIH_PROGRAM_VBAN_LEG_ADDR '${la}' must be the box's IPv4 address on the leg" >&2; bad=1
+    elif [ "$la" = "${f[STRIH_IP]}" ]; then echo "strih-box ${name}: STRIH_PROGRAM_VBAN_LEG_ADDR '${la}' must not be the rig address STRIH_IP" >&2; bad=1
     fi
     if [ "$ls" != none ]; then
       # `IP` sends to STRIH_PROGRAM_VBAN_PORT; `IP:P1,P2` names its own UDP ports (1024..65535, comma-joined)
@@ -497,6 +494,7 @@ strih_box_validate() {
   fi
   strih_box_jxs_facts_ok "${f[STRIH_ROLE]}" "${f[STRIH_CAMERAS]}" "${f[STRIH_JXS_CAMERAS]}" "${f[STRIH_JXS_CAMERA_PIN_MS]}" \
     "${f[STRIH_JXS_CAMERA_MAX_BPP]}" "${f[STRIH_JXS_PROGRAM_PORT]}" "${f[STRIH_JXS_PROGRAM_PIN_MS]}" "strih-box ${name}: " || bad=1
+  strih_box_jxs_resend_facts_ok "${f[STRIH_JXS_PROGRAM_RESEND]}" "${f[STRIH_ROLE]}" "strih-box ${name}: " || bad=1
   # issue 1466 (ROZHODNUTE 6737530836, the gradual move to XFCE): the operator desktop session the box
   # boots into -- openbox (the kiosk + tint2) or xfce (xfwm4 + xfce4-panel); moving a box = this line.
   case "${f[STRIH_DESKTOP]}" in

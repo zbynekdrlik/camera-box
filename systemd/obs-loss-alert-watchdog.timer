@@ -1,0 +1,17 @@
+[Unit]
+# issue 1553: the OBS loss pass every 60 s (dev1-side), in BOTH rig modes. A loss episode pages
+# within ~1-2 min of onset; airuleset's page: class caps a check at one page per 10 min.
+Description=Run the camera-box OBS loss pager every 60s (issue 1553)
+Documentation=https://github.com/zbynekdrlik/camera-box
+
+[Timer]
+OnActiveSec=30s
+OnBootSec=2min
+OnUnitActiveSec=60s
+# issue 1387: never at one instant with the other dev1 watchdogs
+RandomizedDelaySec=20s
+AccuracySec=1s
+Persistent=false
+
+[Install]
+WantedBy=timers.target

@@ -202,6 +202,14 @@ _strih_vban_leg_mark() { STRIH_VBAN_LEG_CHANGED="${STRIH_VBAN_LEG_CHANGED:-}${ST
 _strih_vban_leg_announce() {
   local ifc="${1-}" addr="${2-}" parent="${3-}" rig v rc=0
   rig="$(strih_lx_ip 2>/dev/null || true)"
+  # issue 1553: a DHCP leg (`dhcp:<subnet>`) announces the lease it carries now; no lease = nothing to announce
+  if strih_vban_leg_is_dhcp "$addr"; then
+    addr="$(_strih_vban_leg_live_addr "$ifc" "$addr")"
+    if [ -z "$addr" ]; then
+      echo "  NOTE: no gratuitous ARP on ${ifc:-?}: the DHCP leg holds no lease yet"
+      return 0
+    fi
+  fi
   if [ -z "$ifc" ] || [ -z "$addr" ] || [ "$ifc" = "$parent" ] || [ "$addr" = "$rig" ]; then
     echo "  NOTE: no gratuitous ARP for ${addr:-?} on ${ifc:-?}: the rig NIC and the rig address are never announced by the leg"
     return 0

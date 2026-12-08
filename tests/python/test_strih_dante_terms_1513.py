@@ -76,9 +76,10 @@ def test_the_four_terms_are_required_facts_at_the_end_of_the_key_list():
     r = _bash("strih_box_fact_keys")
     assert r.returncode == 0, r.stderr
     # issue 1425 appended the RX hand-off margin after them, issue 1502 the rig-NIC rename, issue 1425 the housekeeping CPUs
-    assert r.stdout.split()[-12:] == list(TERMS) + ["STRIH_DANTE_RX_STAMP_MARGIN_MS", "STRIH_NIC_RENAME", "STRIH_HOUSEKEEPING_CPUS", "STRIH_DANTE_GM_ADDR",
+    assert r.stdout.split()[-14:] == list(TERMS) + ["STRIH_DANTE_RX_STAMP_MARGIN_MS", "STRIH_DANTE_RESEND_FROM", "STRIH_NIC_RENAME", "STRIH_HOUSEKEEPING_CPUS", "STRIH_DANTE_GM_ADDR",
                                                   "STRIH_EGRESS_PACING_RATE", "STRIH_PROGRAM_AUDIO_SYNC_MS",
-                                                  "STRIH_RECORDINGS_KEEP", "STRIH_RECORDINGS_KEEP_TIMER"]  # issues 1553, 1569, 1565
+                                                  "STRIH_RECORDINGS_KEEP", "STRIH_RECORDINGS_KEEP_TIMER",
+                                                  "STRIH_JXS_PROGRAM_RESEND"]  # issues 1553, 1569, 1565, 1553
 
 
 def test_every_dante_program_box_keeps_todays_latency_explicitly():
@@ -86,7 +87,8 @@ def test_every_dante_program_box_keeps_todays_latency_explicitly():
     for box in ("strih-snv", "stream-snv", "strih-pp", "stream-pp"):   # PP: issue 1536
         f = _facts(box)
         assert f["STRIH_DANTE_NETWORK_LATENCY_MS"] == "1", box
-        assert f["STRIH_DANTE_RECEIVE_BUFFER_MS"] == "12.041666", box
+        # issue 1553 (owner 8.12.2026, dstack#524): stream-snv +10 ms = the mbc-snv resend reserve, P 23.041666 ms
+        assert f["STRIH_DANTE_RECEIVE_BUFFER_MS"] == ("22.041666" if box == "stream-snv" else "12.041666"), box
 
 
 def test_only_stream_snv_sends_the_program_to_dante():
@@ -208,16 +210,17 @@ def test_a_failed_fact_read_fails_the_render(tmp_path):
     assert r.stdout.strip().endswith("rc=1"), r.stdout + r.stderr
 
 
-def test_stream_snv_toml_sends_the_program_and_keeps_the_rx_latency(tmp_path):
+def test_stream_snv_toml_sends_the_program_and_carries_the_resend_reserve(tmp_path):
     r = _render(tmp_path, "stream-snv", "enp56s0.70")
     assert r.returncode == 0, r.stderr
     d = tomllib.loads(r.stdout)
     assert d["tx"] == ["OBS program L", "OBS program R"] and d["tx_track"] == 1
-    assert d["network_latency_ms"] == 1.0 and d["receive_buffer_ms"] == 12.041666
+    # issue 1553 (owner 8.12.2026): +10 ms = the resend reserve of the program link, P 23.041666 ms
+    assert d["network_latency_ms"] == 1.0 and d["receive_buffer_ms"] == 22.041666
     assert d["rx"] == ["Program L", "Program R"] and len(d["subscribe"]) == 2
     # the keys sit before the first [[subscribe]] table (TOML: a key after it belongs to the table)
     head = r.stdout.split("[[subscribe]]", 1)[0]
-    assert "tx_track = 1" in head and "receive_buffer_ms = 12.041666" in head
+    assert "tx_track = 1" in head and "receive_buffer_ms = 22.041666" in head
 
 
 # --- verify item 9 -----------------------------------------------------------------------------------------
@@ -268,6 +271,11 @@ TOML_STREAM = ('name = "stream-obs"\nnetwork_latency_ms = 1.0\nreceive_buffer_ms
 TOML_STRIH = 'name = "strih-obs"\nnetwork_latency_ms = 1.0\nreceive_buffer_ms = 12.041666\nrx_stamp_margin_ms = 10.0\n[[subscribe]]\n'
 
 
+# issue 1553 moved stream-snv to P 23.041666 ms + a resend link (tests/python/test_dante_resend_1553.py); the TX /
+# latency rows here replay its pre-1553 shape (P 13.041666 ms, no link), the live v0.4.27 log lines above
+STREAM_SNV_PRE_1553 = {"STRIH_DANTE_RECEIVE_BUFFER_MS": "12.041666", "STRIH_DANTE_RESEND_FROM": "none"}
+
+
 def _grade(tmp_path, box, log_lines, nxt, toml):
     log = tmp_path / "obs.log"
     log.write_text("\n".join([MEDIA_CLOCK] + log_lines) + "\n")
@@ -289,8 +297,9 @@ def _grade(tmp_path, box, log_lines, nxt, toml):
     (root / "proc" / "sys" / "net" / "ipv4" / "ip_unprivileged_port_start").write_text("319\n")
     ch = tmp_path / "channels"
     ch.write_text("channel_verdict=ok\nchannel_detail=ch1 -40.0 dB ch2 -41.0 dB\n")
+    boxes = {"STRIH_BOXES_DIR": str(_boxes_with(tmp_path, box, STREAM_SNV_PRE_1553))} if box == "stream-snv" else {}
     return _bash(body, "scn", "127.0.0.1", "unused", log, box,
-                 env={"STRIH_DANTE_INPUT_KIND_FILE": str(kf), "STRIH_DANTE_INPUT_TOML": str(dest),
+                 env={**boxes, "STRIH_DANTE_INPUT_KIND_FILE": str(kf), "STRIH_DANTE_INPUT_TOML": str(dest),
                       "STRIH_PROGRAM_VBAN_CHANNELS_FILE": str(ch), "STRIH_DANTE_INPUT_WAIT_S": "0",
                       "STRIH_DANTE_RX_PIN_ROOT": str(root), "STRIH_DANTE_PTP_OBS_PIN": str(pin),
                       "STRIH_DANTE_PTP_INTERCOM_PIN": str(ic_pin)})

@@ -73,3 +73,17 @@ def test_tree_check_refuses_a_tree_without_the_sampler_files_1404(tmp_path):
     r = _bash(f". '{DEPLOY_LIB}' && strih_lx_tree_check '{tree}' strih-snv")
     assert r.returncode != 0, r.stdout
     assert "camera-box-audio.hpp" in r.stderr, r.stderr
+
+
+def test_tree_paths_carry_the_tally_firmware_version_verify_compares_1578():
+    # issue 1578 (live 8.12.2026): verify-strih item 42 compares the installed tally firmware with the
+    # checkout's tally/esp/FIRMWARE_VERSION; the staged tree lacked it, so the deploy's acceptance gate
+    # read "this checkout builds v" and FAILed on a box that held the right firmware.
+    roots = _tree_paths()
+    assert _covered("tally/esp/FIRMWARE_VERSION", roots), roots
+    tar_bytes = subprocess.run(
+        ["git", "-C", str(ROOT), "archive", "--format=tar", "HEAD", *roots],
+        capture_output=True, check=True,
+    ).stdout
+    with tarfile.open(fileobj=io.BytesIO(tar_bytes)) as t:
+        assert "tally/esp/FIRMWARE_VERSION" in t.getnames()

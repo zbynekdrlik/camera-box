@@ -455,7 +455,8 @@ def test_verify_strih_passes_a_strih_without_cameras(joint, tmp_path):
     home = tmp_path / "home"
     out = home / ".config" / "obs-studio" / "plugin_config" / "distroav" / "jxs-output.json"
     out.parent.mkdir(parents=True)
-    out.write_text('{"enabled": true, "jxs_target": "10.77.8.204:7100", "jxs_stream_id": 100, "jxs_cores": ""}')
+    out.write_text('{"enabled": true, "jxs_target": "10.77.8.204:7100", "jxs_stream_id": 100, "jxs_cores": "", '
+                   '"resend_hold_ms": 7, "resend_cap": 64}')  # issue 1553: step 6 writes the resend reserve
     man = tmp_path / "jxs-seed.json"
     body = (PROVISION + JXS + 'ok() { echo "OK $1"; }\nnote() { echo "NOTE $1"; }\nbad() { echo "BAD $1"; }\n'
             "strih_operator_obs_running() { return 1; }\nSTRIH_JXS_SEED_MANIFEST=$2\nWS_HOST=127.0.0.1\n"

@@ -26,6 +26,8 @@ paths:
   - "scripts/lib/strih-jxs-provision.sh"
   - "scripts/obs_jxs_inputs.py"
   - "tests/python/test_cambox_jxs_target_1387.py"
+  - "tests/python/test_cambox_jxs_jumbo_1543.py"
+  - "tests/python/test_jxs_receiver_rmem_1543.py"
   - "tests/python/test_strih_jxs_provision_1387.py"
   - "scripts/lib/event-jxs-facet.sh"
   - "tests/python/test_event_assert_jxs_1387.py"
@@ -87,7 +89,7 @@ through the DistroAV output `camera_box_jxs_output` (section "Slice 3" below). i
 - **Wire format: `vstack:jxs/link/src/jxs_link.rs` module doc is THE definition.** 16 bytes LE: magic `0x4A`,
   version 1, camera id (`CAM<N>`), timecode (56 bits, 100 ns since the epoch, the SAME genlock
   timecode the NDI frame carries), slice index (0 = the picture header packet), slice count, byte
-  offset in the slice (u16), slice length (u16). Datagrams <= 1472 bytes (no IP fragmentation).
+  offset in the slice (u16), slice length (u16). Datagrams <= 1472 bytes (no IP fragmentation; 8972 behind the jumbo permission, issue 1543).
   A 1080p frame = 69 packets (`packets_per_frame`: header + one per 16-line slice); the
   encoder's `slice_height` is set to the SAME 16 (`svt_jpegxs_sys::SLICE_HEIGHT_LINES`, pinned
   equal by `tests/jxs_loopback_1387.rs`).
@@ -1259,6 +1261,44 @@ cameras and program together, a mixed venue is refused everywhere.
   files, the drop-in, the gather + verdict on the fake box, `(ay)` executed, the apply on the issue-1407
   fake read-only-root box with a systemctl wrapper modelling the loaded and running environment).
 
+**The jumbo datagram permission (issue 1543, vstack v0.1.35 = vstack#58).**
+- `CAMERA_BOX_JXS_DATAGRAM` is a PERMISSION, not a setting: unset or 1472 = today's sender (1472-byte
+  datagrams, no probe, the wire byte-identical); 8972 = the sender may TRY 8972-byte datagrams behind a
+  DF probe ('P', answered 'A' by a receiver on recv C ABI 9; re-probed every 10 s) and falls back to
+  1472 on its own on a lost probe, EMSGSIZE or a loss (back-off 60 s .. 10 min). A receiver on an older
+  ABI never answers, so the sender stays on 1472. The receiver needs no setting.
+- **The ONE declaration** is `CAMBOX_JXS_JUMBO_SET` in `scripts/lib/cambox-jxs-target.sh` (space-separated
+  `camN`, EMPTY committed: owner 8.12.2026, jumbo only where an A/B proved it helps). A lasting choice
+  edits the default inside `${CAMBOX_JXS_JUMBO_SET-...}`. An environment value wins, for a one-camera A/B
+  through setup-device or `--apply-program`; verify-device must then run with the SAME value, or `(ay)`
+  FAILs the camera as hand state (the FAIL line names the set it used). `cambox_jxs_datagram camN` -> 8972
+  / 1472; anything but camN words (in the set or as the argument) refuses (rc 1), never a guess.
+- The drop-in of a listed camera with a target gains `Environment=CAMERA_BOX_JXS_DATAGRAM=8972` (plus a
+  comment line); a 1472 camera's drop-in is byte-identical to the issue-1387 one (no sha churn on the live
+  boxes). A `none` camera wants 1472 whatever the set says.
+- `(ay)` also grades the loaded and running datagram (unset reads as 1472): a hand 8972 on an undeclared
+  camera FAILs, and a runtime drop-in that sets either variable is hand state. `--apply-program` restarts
+  camera-box when only the datagram differs (`restarted camera-box (A -> A) (datagram 1472 -> 8972)`) and
+  reads both back.
+- `:8896/video.json`'s jxs record carries `datagram`, `jumbo_state` (off/try/on, the vstack status-line
+  words), `jumbo_ups`, `jumbo_downs`, `jumbo_down_last` (probe-lost / send-refused / loss),
+  `probes_sent`, `probes_answered` (`.claude/rules/cambox-video-stats.md`).
+- **Cost (vstack#58 table):** 8972-byte datagrams with the per-slice FEC cost +13 to 60 % wire bytes per
+  frame (fewer, bigger FEC groups); the packet rate falls ~4x. That is what the A/B must weigh against the
+  receivers' rx DMA drops.
+- **Needs end to end MTU 9000:** the cambox NIC, every switch on the path (l2mtu + interface/bridge mtu)
+  and the strih NIC. Read 8.12.2026: every NIC runs 1500 and no SNV switch sets an mtu (RouterOS CRS3xx
+  default l2mtu 1592), so today the probe fails and every camera stays on 1472 even if listed.
+- **The receivers need the strih OBS fork on vstack v0.1.35 (recv C ABI 9)** for the probe answer, and
+  `net.core.rmem_max` >= 16 MiB (already 128 MiB from the shared OBS-box tuning, pinned by
+  `tests/python/test_jxs_receiver_rmem_1543.py`).
+- The E2E burn unit (`cambox_jxs_burn_setenv_resolve_cmd`, scripts/lib/program-inputs.sh) copies an 8972
+  datagram from the loaded unit as a second `--setenv` word next to the target, so an E2E A/B measures
+  what production sends (tests/python/test_program_inputs_1387.py).
+- Tests: `tests/python/test_cambox_jxs_jumbo_1543.py` (the declaration, the drop-in, the gather + verdict
+  and the apply on the fake read-only-root box whose systemctl models every Environment= assignment;
+  each branch proved by a hand mutant).
+
 **The workstation boxes (`scripts/lib/strih-jxs-provision.sh`, sourced by strih-provision.sh).**
 - setup-strih step 6, ONE call (`strih_jxs_provision`, setup-strih is at its 1000-line budget):
   - installs `scripts/obs_jxs_inputs.py` to `/usr/local/bin` and renders `/opt/camera-box/jxs-seed.json`
@@ -1891,6 +1931,30 @@ the output's `copy_ms_avg` rose ~0.4 ms while recording. Left: the CUDA context 
 the start, on the UI thread) slows the render's own MakeCurrent and lagged 1 of 7 starts with no drop.
 The libobs-side fix (keep a warm gpu-encode thread, run the gpu-encode free on the graphics thread)
 belongs to the obs project. Once a release E2E shows no stop drop, `stop_transient` can go.
+
+## The program link's resend reserve (issue 1553, ROZHODNUTE 7522032124)
+
+Owner rule 30.11.2026: lost data on a link with an approved reserve is re-requested and resent. The
+strih -> stream program link's reserve R lives INSIDE the stream box's program pin (the A/V alignment
+delay exists anyway), so it adds no latency.
+- **R is derived, never a fact:** `strih_jxs_resend_hold_from_pin` (scripts/lib/strih-box-jxs-resend-facts.sh)
+  = pin - one frame (33.333 ms) - decode + margin (60 ms), rounded, floor 0, cap 1000 (obs clamps
+  `resend_hold_ms` / `jxs_hold_ms` at 1000). stream-snv 893 -> 800, stream-pp 100 -> 7.
+- **ONE switch, on the stream box:** `STRIH_JXS_PROGRAM_RESEND` = on | off on the stream role, `none` on
+  the strih (the validator is role-aware). The strih reads the switch and the pin from its venue's stream
+  fact file (`strih_jxs_program_target resend` / `pin`), so the two ends can never hold different
+  reserves. `strih_jxs_program_resend_hold` gives R on both ends (`none` with no program link, 0 = off).
+- **Where it lands:** the strih's jxs-output.json `resend_hold_ms` R + `resend_cap` 64 (setup-strih
+  step 6); the stream's `JXS PGM src` `jxs_hold_ms` R (the seed manifest). Camera inputs stay at
+  `jxs_hold_ms` 0 until the cambox sender can resend.
+- **Off** writes `resend_hold_ms` 0 and REMOVES `resend_cap`: the render takes the value `drop` for a key
+  to delete (an empty / `none` value keeps the key as it is).
+- **verify item 49:** `(jxs-resend)` grades the strih's file (R + 64, or `0 -` when off: a cap left on an
+  off sender FAILs); `(jxs-hold)` grades the stream's running `JXS PGM src` `hold_ms=` and is silent on the
+  strih role.
+- The vendored jxs-source.cpp predates the pinned obs release's `jxs_hold_ms` (`NEWER_THAN_VENDOR` in
+  the key pin test); the release has it.
+- Tests: `tests/python/test_jxs_resend_1553.py`.
 
 ## Router entry (moved from CLAUDE.md, issue 1552)
 

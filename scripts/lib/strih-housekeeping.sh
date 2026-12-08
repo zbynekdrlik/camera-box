@@ -736,6 +736,21 @@ _strih_housekeeping_unit_row() {
 # inert drop-in. Evidence: the hub floating over the IRQ-only CPUs had late packets every hour, 0 on CPU 0
 # (dstack#526); nvidia-powerd / logind / dbus off the OBS CPUs took OBS idle 31.6 -> ~35 %.
 STRIH_HOUSEKEEPING_PIN_UNITS=(intercom-hub.service nvidia-powerd.service systemd-logind.service dbus.service)
+
+# strih_housekeeping_pin_units -> the pin units THIS box runs, one per line: the intercom hub only where the
+# role runs one (obs_box_step_applies 13; the stream role runs none, issue 1439, and step 13 moves any
+# intercom-hub.service.d aside, so a pin written there would be gone again at verify). A role that cannot be
+# read keeps every unit. The removal of a `none` box still walks the whole list (header-checked).
+strih_housekeeping_pin_units() {
+  local unit
+  for unit in "${STRIH_HOUSEKEEPING_PIN_UNITS[@]}"; do
+    if [ "$unit" = intercom-hub.service ] && declare -F obs_box_step_applies >/dev/null \
+       && ! obs_box_step_applies 13 >/dev/null; then
+      continue
+    fi
+    printf '%s\n' "$unit"
+  done
+}
 # The hand drop-in of 1.12.2026 that the hub's pin replaces: setup removes it when its first line starts so.
 STRIH_HOUSEKEEPING_PIN_LEGACY="intercom-hub.service.d/60-camera-box-cpu.conf"
 STRIH_HOUSEKEEPING_PIN_LEGACY_HEAD="# camera-box issue 1569 (1.12.2026): the hub on the housekeeping task CPU"
@@ -784,7 +799,7 @@ strih_housekeeping_pin_move() {
 # ONE daemon-reload when anything changed, then each changed unit moved in place. rc 1 on a failed write.
 strih_housekeeping_pin_install() {
   local owner="$1" cpus="$2" unit dest rc changed="" legacy reload=0
-  for unit in "${STRIH_HOUSEKEEPING_PIN_UNITS[@]}"; do
+  for unit in $(strih_housekeeping_pin_units); do
     dest="$(strih_housekeeping_dropin_path system "$unit")"
     install -d -m 0755 "${dest%/*}" || { echo "housekeeping: cannot create ${dest%/*}" >&2; return 1; }
     rc=0; _strih_housekeeping_put "$dest" 0644 "$owner" housekeeping strih_housekeeping_pin_dropin_text "$cpus" || rc=$?
@@ -828,7 +843,7 @@ strih_housekeeping_pin_remove() {
 # 1.12.2026 hand drop-in still present FAILs (setup removes it).
 strih_housekeeping_pin_rows() {
   local cpus="$1" unit dest pid pl legacy
-  for unit in "${STRIH_HOUSEKEEPING_PIN_UNITS[@]}"; do
+  for unit in $(strih_housekeeping_pin_units); do
     dest="$(strih_housekeeping_dropin_path system "$unit")"
     if ! [ -f "$dest" ] || ! cmp -s "$dest" <(strih_housekeeping_pin_dropin_text "$cpus"); then
       bad "(hk-pin) ${unit}: ${dest} missing or drifted -- re-run setup-strih.sh step 11b"

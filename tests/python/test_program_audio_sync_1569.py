@@ -4,7 +4,7 @@ WHY (6.12.2026): stream-pp's JPEG XS program pin went 3 -> 100 ms (a resend rese
 `Zvuk z mixu` moved 180 -> 277 ms with it so the stream A/V stayed where it was. That 277 lived only in the
 running OBS (the saved collection still read 180), so an OBS crash would have put the A/V 97 ms off. Now:
 
-  * STRIH_PROGRAM_AUDIO_SYNC_MS (scripts/strih-boxes/*.env): stream-pp 277, stream-snv 123, the strih role none;
+  * STRIH_PROGRAM_AUDIO_SYNC_MS (scripts/strih-boxes/*.env): stream-pp 277, stream-snv 113 (issue 1553: 123 - 10 ms), the strih role none;
     the loader refuses anything but none / an integer -950..20000, and none on the stream role;
   * the stream seed manifest carries "program_audio_sync_ms"; strih_scenes.py --bootstrap sets it on the
     program-audio input (program_audio_vban.ensure_audio_sync_offset) (update-only, read back) and names it in the seed line;
@@ -63,14 +63,14 @@ def _boxes_with(tmp_path, box, value):
     lines = p.read_text().splitlines(keepends=True)
     out = [("STRIH_PROGRAM_AUDIO_SYNC_MS=%s\n" % value) if ln.startswith("STRIH_PROGRAM_AUDIO_SYNC_MS=") else ln
            for ln in lines]
-    assert out != lines or value in ("277", "123", "none")
+    assert out != lines or value in ("277", "113", "none")
     p.write_text("".join(out))
     return d
 
 
 # --- the fact --------------------------------------------------------------------------------------------------------
 
-@pytest.mark.parametrize("box,want", [("stream-pp", "277"), ("stream-snv", "123"), ("strih-pp", "none"),
+@pytest.mark.parametrize("box,want", [("stream-pp", "277"), ("stream-snv", "113"), ("strih-pp", "none"),
                                       ("strih-snv", "none")])
 def test_the_committed_facts(box, want):
     r = _bash('strih_box_load "$1" >/dev/null; strih_lx_program_audio_sync_ms', box)
