@@ -262,6 +262,8 @@ def _state_grade(tmp_path, box, text, version="v0.6.264"):
     state = tmp_path / "s.toml"
     if text is not None:
         state.write_text(text)
+    elif state.exists():
+        state.unlink()   # "no state file": a previous call in the same test may have written one
     env = {"STRIH_DANTE_INPUT_STATE": state, "STRIH_DANTE_PTP_OBS_PIN": _pin(tmp_path, version)}
     return _bash(GRADER + 'strih_box_load "$1" >/dev/null\nstrih_dante_input_resend_state_grade "$2"', box,
                  tmp_path / "dante-input.toml", env=env)
