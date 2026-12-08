@@ -72,11 +72,11 @@ DEFAULT_PILOT_HZ = 997.0   # prime, so 256 samples (one packet) is never a whole
 DEFAULT_LEVEL_DBFS = -12.0
 
 # The ports a real VBAN receiver on the rig listens on (the strih intercom hub + the stream-role
-# program input, the strih-role program input of the issue-1439 design, the hub's Janus RTP leg).
+# program input, the strih-role program input of the issue-1439 design, the hub's old Janus RTP port).
 RESERVED_PORTS = {
     6980: "the intercom hub / the stream-role OBS program input",
     6981: "the strih-role OBS program input (issue 1439 design 6338457001)",
-    6990: "the intercom hub's Janus RTP leg",
+    6990: "the intercom hub's old Janus RTP port (Janus gone since intercom v1.9.43, issue 1487; kept reserved)",
 }
 
 

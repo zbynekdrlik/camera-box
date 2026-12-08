@@ -36,7 +36,7 @@ designs 6338127636 and 6338457001.
   input feeds ONE dedicated track (default 6, 2..6 allowed). Never track 1, which is OBS mix 0: the
   program, the NDI output and the HDMI output audio. Never the stream track (`AdvOut TrackIndex`).
   Monitoring is off and read back. The emulator, the bench and `vban_bench_obs.py` refuse the ports
-  a real receiver listens on (6980 hub / stream-role program, 6981 strih-role program, 6990 Janus)
+  a real receiver listens on (6980 hub / stream-role program, 6981 strih-role program, 6990 the old Janus RTP port, kept reserved)
   through the ONE list, `vban_emulator_plan.port_refusal`, and an `--extra-setting` may never set
   `port` / `stream_name` / `ip_from`.
 - **Reads before writes.** `--run` refuses with exit 4 before any change when:

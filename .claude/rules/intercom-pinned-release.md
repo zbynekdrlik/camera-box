@@ -13,7 +13,7 @@ paths:
 The intercom lives in `zbynekdrlik/intercom`: the hub, its unit, the routing TOMLs, the PWA, the
 converter, their tests and their rules (`strih-intercom*.md`). camera-box pins a release, installs it on
 the boxes and keeps the glue: `strih-intercom-hub-unit.sh`, `strih-interkom-public.sh`,
-`janus_turn_rest_cfg.py`, the interkom nginx conf. A hub or routing change goes to the intercom project.
+`strih-janus-remove.sh` (issue 1487: v1.9.43 removed Janus, step 14 takes it off a box), the interkom nginx conf. A hub or routing change goes to the intercom project.
 
 - **One pin:** `scripts/intercom-release.pin` (tag + tarball sha256). Root `Cargo.toml`'s `intercom-vban`
   git tag must equal it (`tests/intercom_pin_1487.rs`).
@@ -46,6 +46,15 @@ the boxes and keeps the glue: `strih-intercom-hub-unit.sh`, `strih-interkom-publ
 - **`StateDirectory=intercom-hub`** in the released unit: `/var/lib/intercom-hub/dlink.toml` keeps what Dante
   Controller sets. The drop-in's `DynamicUser=no` + `User=` make it owned by the operator.
 
+## The hub's site.toml (issue 1579, intercom#69)
+
+Hub >= v1.9.50 answers every `PUT /api/config` with 403 unless `/etc/intercom-hub/site.toml` names the
+controllers allowed to write it: `[control] controllers = ["<dcontroller's server>"]` = the venue companion
+PC, the box fact `STRIH_COMPANION_HOST` (strih-snv 10.77.9.205, strih-pp 10.77.8.205). The file is kept out
+of the public intercom repo, so setup-strih step 13 writes it (`strih_intercom_hub_site_install`, 0644,
+compare-then-rewrite) and verify item 16's `(hub-site)` row FAILs a missing or different file. It is a
+`*.toml` beside the routing file, so the install fingerprint restarts a running hub when it changes.
+
 ## Bumping the pin
 
 1. `scripts/intercom-release.pin`: the tag and the new tarball's sha256, and `INTERCOM_RELEASE_DSTACK_VERSION`
@@ -54,8 +63,17 @@ the boxes and keeps the glue: `strih-intercom-hub-unit.sh`, `strih-interkom-publ
 2. Copy the four TOMLs and the unit into `tests/fixtures/intercom_pinned/`.
 3. `cargo test --test intercom_pin_1487`: it reads cargo's git checkout of the tag and fails until the
    copy, `src/drm_output_audio_match.rs` (apart from the hub's doc note), the TURN credential contract and
-   the Dante ports all hold at the tag. A routing change moves the golden's `intercom-toml` sha.
+   the Dante ports all hold at the tag. A routing change moves the golden's `intercom-toml` sha:
+   update `tests/fixtures/strih_box_1361/strih-snv.golden` IN THE SAME COMMIT and run
+   `cargo test --test strih_box_facts_1361` (the v1.9.43 pin commit missed it, issue 1487; the strih-pp
+   TOML's sha lives in `tests/python/test_intercom_tray_1542.py`).
 4. Python tests that grade camera-box logic against a routing file read that pinned copy.
+
+## The cambox intercom service is a SEPARATE pin (issue 1566)
+
+The camboxes' `intercom-cambox` service has its own pin, `scripts/cambox-intercom-release.pin`
+(`intercom-cambox-linux-amd64.tar.gz`, v1.9.44 since 6.12.2026), separate from this hub pin. Moving one
+never moves the other; its staging, deploy and verify are in `cambox-intercom-service.md`.
 
 ## Router entry (moved from CLAUDE.md, issue 1552)
 

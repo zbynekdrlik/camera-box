@@ -9,7 +9,7 @@
 # issuecomment-6250479059 (Approach 1). The venue uplink is mobile data behind CGNAT, so nothing at the
 # venue can accept an inbound connection:
 #
-#   * the page + the Janus WebSocket: an OUTBOUND Cloudflare Tunnel. `cloudflared-interkom.service` runs
+#   * the page + the phones' WebRTC signalling: an OUTBOUND Cloudflare Tunnel. `cloudflared-interkom.service` runs
 #     the official `cloudflared` package (Cloudflare's apt repo, its signing key pinned by sha256) with
 #     the tunnel's connector token from /etc/cloudflared/interkom-tunnel.token (0600 root, handed to the
 #     service as a systemd credential, never in argv, never printed, never committed). The tunnel's
@@ -18,32 +18,31 @@
 #     DNS for the names becomes the tunnel's CNAME; the venue routers keep answering the private
 #     address (split horizon), so a phone on the venue WiFi stays on the LAN.
 #   * the media: Cloudflare Realtime TURN. The intercom hub mints short-lived credentials from the key
-#     file /etc/intercom-hub/turn.toml (0600 root) on `/api/ice` (the PWA) and `/api/turn-rest` (Janus's
-#     `nat.turn_rest_api`). The hub runs as the operator, so the key file reaches it as the systemd
-#     credential `turn.toml` (the intercom-hub drop-in below), and janus.jcfg's nat section gets the
-#     managed TURN REST block (scripts/janus_turn_rest_cfg.py).
+#     file /etc/intercom-hub/turn.toml (0600 root) on `/api/ice` (the PWA). The hub runs as the operator,
+#     so the key file reaches it as the systemd credential `turn.toml` (the intercom-hub drop-in below).
+#     Issue 1487: intercom v1.9.43 removed Janus and its `/api/turn-rest`; step 14 removes the old
+#     janus.jcfg with its TURN REST block.
 #
 #   * strih_interkom_public_install -- setup-strih step 16i (as root), after strih_https_install, gated on
-#     the box fact STRIH_HTTPS_PUBLIC (`no` = the box publishes nothing: a turn drop-in / Janus block left
-#     from earlier is removed, a leftover tunnel unit is named). On `yes`: cloudflared from the official
+#     the box fact STRIH_HTTPS_PUBLIC (`no` = the box publishes nothing: a turn drop-in left from earlier
+#     is removed, a leftover tunnel unit is named). On `yes`: cloudflared from the official
 #     repo (only when missing; the key's sha256 checked before it is trusted); the token written from
 #     CLOUDFLARE_TUNNEL_TOKEN when the caller exports it (never argv); the unit written only on a
 #     difference, enabled, started / restarted only with a token present (a missing token = ONE WARN
-#     naming the supervisor step, never a failure of the rest of setup); the hub drop-in + the Janus
-#     block when the TURN key file exists (a missing key = ONE WARN). A running hub is never restarted
-#     (provisioning rule): a changed drop-in prints the restart the supervisor owes. A running Janus is
-#     restarted when its jcfg changed (step 14 restarts it on every run anyway).
+#     naming the supervisor step, never a failure of the rest of setup); the hub drop-in when the TURN
+#     key file exists (a missing key = ONE WARN). A running hub is never restarted here (provisioning
+#     rule): a changed drop-in prints the restart the supervisor owes.
 #   * strih_interkom_public_token_store -- the token on STDIN -> the token file (0600 root, compare-then-
 #     write). The supervisor's runbook pipes it from the secret store over ssh stdin.
 #   * strih_interkom_public_grade_rows / _report -- verify-strih item 45, two rows:
 #       (https-tunnel)  the token file (owner 600), the unit = its render, enabled + active, and
 #                       cloudflared's own metrics /ready = 200 with at least one connection;
-#       (https-turn)    the key file (owner 600), the hub drop-in = its render, janus.jcfg's managed
-#                       block, and the hub's /api/turn-rest = 200 with a turn: uri;
+#       (https-turn)    the key file (owner 600), the hub drop-in = its render, and the hub's /api/ice
+#                       = 200 with "turn":"on" and a turn: uri;
 #     both NOTE on a box whose fact is `no`.
 #
 # Test seams (tests/python/test_strih_interkom_public_1453.py): STRIH_PUBLIC_TOKEN_FILE, _UNIT_DIR,
-# _KEYRING_DIR, _APT_DIR, _TURN_FILE, _HUB_DROPIN_DIR, _JANUS_JCFG, _OWNER, _KEY_SHA256; apt-get,
+# _KEYRING_DIR, _APT_DIR, _TURN_FILE, _HUB_DROPIN_DIR, _OWNER, _KEY_SHA256; apt-get,
 # dpkg-query, systemctl, curl, python3 and sha256sum are looked up on PATH.
 
 if [ -z "${STRIH_HTTPS_HUB_UPSTREAM:-}" ]; then
@@ -69,9 +68,7 @@ strih_public_turn_file() { printf '%s' "${STRIH_PUBLIC_TURN_FILE:-/etc/intercom-
 strih_public_dropin_path() {
   printf '%s/%s' "${STRIH_PUBLIC_HUB_DROPIN_DIR:-/etc/systemd/system/intercom-hub.service.d}" "$STRIH_PUBLIC_DROPIN_NAME"
 }
-strih_public_janus_jcfg() { printf '%s' "${STRIH_PUBLIC_JANUS_JCFG:-/etc/janus/janus.jcfg}"; }
-strih_public_turn_rest_url() { printf '%s/api/turn-rest' "$STRIH_HTTPS_HUB_UPSTREAM"; }
-strih_public_janus_tool() { printf '%s/../janus_turn_rest_cfg.py' "$(dirname "${BASH_SOURCE[0]}")"; }
+strih_public_ice_url() { printf '%s/api/ice' "$STRIH_HTTPS_HUB_UPSTREAM"; }
 
 # strih_public_unit_text -> the cloudflared-interkom unit. The token reaches the process as a systemd
 # credential (%d = its credentials directory), so it is never in argv or in this file; the condition
@@ -215,37 +212,15 @@ _strih_public_install_cloudflared() {
     echo "strih-interkom-public: apt-get install cloudflared failed" >&2; return 1; }
 }
 
-# _strih_public_janus MODE [URL] -> run the jcfg tool (--set URL | --clear) on janus.jcfg when it exists.
-# Prints changed | unchanged | absent; rc 1 on a tool failure (a conflict included).
-_strih_public_janus() {
-  local jcfg out
-  jcfg="$(strih_public_janus_jcfg)"
-  if [ ! -f "$jcfg" ]; then printf 'absent'; return 0; fi
-  out="$(python3 "$(strih_public_janus_tool)" --file "$jcfg" "$@")" || return 1
-  printf '%s' "$out"
-}
-
-# _strih_public_turn_off -> remove the hub drop-in and the Janus block (a box without a TURN key, or a
-# box that publishes nothing). Prints one line per change; rc 1 on a failure.
+# _strih_public_turn_off -> remove the hub drop-in (a box without a TURN key, or a box that publishes
+# nothing). Prints one line per change; rc 1 on a failure.
 _strih_public_turn_off() {
-  local f j
+  local f
   f="$(strih_public_dropin_path)"
   if [ -e "$f" ] || [ -L "$f" ]; then
     rm -f "$f" || { echo "strih-interkom-public: cannot remove ${f}" >&2; return 1; }
     systemctl daemon-reload || { echo "strih-interkom-public: systemctl daemon-reload failed" >&2; return 1; }
     echo "  removed ${f} (no TURN key): the hub drops TURN at its next restart"
-  fi
-  j="$(_strih_public_janus --clear)" || { echo "strih-interkom-public: could not clear the Janus TURN REST block" >&2; return 1; }
-  [ "$j" = changed ] && echo "  janus.jcfg: the TURN REST block removed"
-  _strih_public_janus_reload "$j"
-}
-
-# _strih_public_janus_reload JANUS_STATE -> restart a running Janus when its jcfg changed.
-_strih_public_janus_reload() {
-  [ "${1-}" = changed ] || return 0
-  if systemctl is-active --quiet janus; then
-    systemctl restart janus || { echo "strih-interkom-public: systemctl restart janus failed" >&2; return 1; }
-    echo "  janus restarted to load the changed nat section"
   fi
   return 0
 }
@@ -253,7 +228,7 @@ _strih_public_janus_reload() {
 # strih_interkom_public_install -> see the header. rc 1 + a stderr line on a failure; a missing token /
 # TURN key is a WARN.
 strih_interkom_public_install() {
-  local fact tok unit turn w_tok="" w_unit w_drop tmp j f act
+  local fact tok unit turn w_tok="" w_unit w_drop tmp f act
   fact="$(strih_lx_https_public)" || return 1
   tok="$(strih_public_token_file)"
   unit="$(strih_public_unit_path)"
@@ -319,10 +294,6 @@ strih_interkom_public_install() {
       echo "  NOTE: the running intercom hub loads the TURN key at its restart: setup-strih try-restarts it right after this step (issue 1485); a single-step run: systemctl restart intercom-hub"
     fi
   fi
-  j="$(_strih_public_janus --set "$(strih_public_turn_rest_url)")" || {
-    echo "strih-interkom-public: could not write Janus's TURN REST setting (above)" >&2; return 1; }
-  echo "  janus.jcfg TURN REST block: ${j}"
-  _strih_public_janus_reload "$j"
 }
 
 # --- verify-strih item 45 -------------------------------------------------------------------------------
@@ -330,7 +301,7 @@ strih_interkom_public_install() {
 # strih_interkom_public_grade_rows -> two verify-strih rows `OK|text`, `NOTE|text` or `FAIL|text`.
 # Always rc 0.
 strih_interkom_public_grade_rows() {
-  local fact owner tok unit turn tmp st problems ready conns code body f j
+  local fact owner tok unit turn tmp st problems ready conns code body f
   fact="$(strih_lx_https_public 2>/dev/null)" || { printf 'FAIL|(https-tunnel) the box facts are unreadable\nFAIL|(https-turn) the box facts are unreadable\n'; return 0; }
   if [ "$fact" != yes ]; then
     st="$(systemctl is-enabled "$STRIH_PUBLIC_UNIT" 2>/dev/null | head -n 1 || true)/$(systemctl is-active "$STRIH_PUBLIC_UNIT" 2>/dev/null | head -n 1 || true)"
@@ -393,16 +364,14 @@ strih_interkom_public_grade_rows() {
     st=render-failed
   fi
   [ "$st" = ok ] || problems="${problems} hub-dropin=${st}"
-  j="$(python3 "$(strih_public_janus_tool)" --file "$(strih_public_janus_jcfg)" --check "$(strih_public_turn_rest_url)" 2>/dev/null || true)"
-  [ "$j" = ok ] || problems="${problems} janus.jcfg-turn-rest=${j:-unreadable}"
-  body="$(curl -s --max-time 10 -w '\n%{http_code}' "$(strih_public_turn_rest_url)" 2>/dev/null || true)"
+  body="$(curl -s --max-time 10 -w '\n%{http_code}' "$(strih_public_ice_url)" 2>/dev/null || true)"
   code="${body##*$'\n'}"
-  if [ "$code" != 200 ] || ! grep -q '"turns\{0,1\}:' <<<"$body"; then
-    problems="${problems} hub-/api/turn-rest=${code:-000}($(head -n 1 <<<"${body%$'\n'*}" | cut -c1-120))"
+  if [ "$code" != 200 ] || ! grep -q '"turn"[[:space:]]*:[[:space:]]*"on"' <<<"$body" || ! grep -q '"turns\{0,1\}:' <<<"$body"; then
+    problems="${problems} hub-/api/ice=${code:-000}($(head -n 1 <<<"${body%$'\n'*}" | cut -c1-120))"
   fi
   [ -z "$tmp" ] || rm -rf "$tmp"
   if [ -z "$problems" ]; then
-    printf 'OK|(https-turn) the TURN key present (%s 600) and handed to the hub, Janus asks the hub for TURN, the hub mints Cloudflare TURN credentials (/api/turn-rest 200)\n' "$owner"
+    printf 'OK|(https-turn) the TURN key present (%s 600) and handed to the hub, the hub mints Cloudflare TURN credentials for the phones (/api/ice 200, turn on)\n' "$owner"
   else
     printf 'FAIL|(https-turn)%s -- re-run setup-strih.sh step 16i, then systemctl restart intercom-hub (issue 1453)\n' "$problems"
   fi

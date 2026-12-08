@@ -119,7 +119,7 @@ fn the_hub_reads_the_same_turn_credential_name_path_and_route() {
     assert!(turn.contains("pub const TURN_CONFIG_CRED: &str = \"turn.toml\";"));
     assert!(turn.contains("pub const TURN_CONFIG_DEFAULT: &str = \"/etc/intercom-hub/turn.toml\";"));
     let http = read(&co.join("hub/src/http.rs"));
-    assert!(http.contains(".route(\"/api/turn-rest\", get(api_turn_rest))"));
+    assert!(http.contains(".route(\"/api/ice\", get(api_ice))"));
 }
 
 #[test]

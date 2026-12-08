@@ -181,7 +181,7 @@ ALIASES = [
     ("resolume.lan", "resolume-snv"),
     ("resolume-snv", "resolume-snv"),
     ("strih-pp", "strih-pp"),
-    ("stream-pp.lan", "stream-pp"),
+    ("stream-pp.remote.lan", "stream-pp"),
 ]
 
 

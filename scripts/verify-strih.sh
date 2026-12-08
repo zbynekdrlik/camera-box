@@ -382,7 +382,7 @@ if WHY="$(obs_box_step_applies 13)"; then
   strih_intercom_hub_hdmi_leg_grade "http://${WS_HOST}:8790/api/state"   # issue 1424: the hub's HDMI audio legs
   strih_intercom_hub_alsa_leg_grade "http://${WS_HOST}:8790/api/state"   # issue 1438: the cutters' card, opened through ALSA
 fi
-strih_vban_leg_grade; [ "$(strih_vban_leg_kind)" = none ] || strih_janus_ice_grade   # the leg (issue 1439) + Janus ICE on LAN only (issue 1499)
+strih_vban_leg_grade   # the leg (issue 1439)
 # 9b) MiniFuse period + quantum drop-ins (issue 1345, FAIL) + the live quantum (a NOTE); stream role: the locked PipeWire (1465).
 strih_pipewire_purge_grade_report "${HERE}/.." "$USER_HOME" "${STRIH_LX_USER:-newlevel}" || bad "(pipewire-purge) the grader did not print all of its rows"   # issue 1440: a box with no PipeWire
 if ! WHY="$(obs_box_step_applies 12-strih-audio)"; then
@@ -418,7 +418,7 @@ strih_home_ownership_grade "$USER_HOME"   # issue 1412: a root-owned ~/.config l
 # 10) NVENC encoder available.
 if WHY="$(obs_box_step_applies 3-nvenc)"; then   # issue 1412: the stream role grades its own encoder
 { ffmpeg -hide_banner -encoders 2>/dev/null; cat "$LOG" 2>/dev/null; } | strih_lx_nvenc_available_ok && ok "NVENC encoder available" || bad "NVENC encoder not available"; obs_box_strih_profile_grade "${USER_HOME}/.config/obs-studio/basic/profiles/$(strih_lx_obs_profile)"
-else obs_box_stream_encoder_grade "${USER_HOME}/.config/obs-studio/basic/profiles/$(strih_lx_obs_profile)"; obs_box_stream_dev_grade "$HERE"; obs_box_stream_restreamer_host_grade; fi
+else obs_box_stream_encoder_grade "${USER_HOME}/.config/obs-studio/basic/profiles/$(strih_lx_obs_profile)"; obs_box_stream_dev_grade "$HERE"; obs_box_stream_audio_sync_grade "$HERE"; obs_box_stream_restreamer_host_grade; fi
 obs_box_lease_host_grade   # issue 1474: dev1 (the rig-lease host) resolves on the box and answers 200
 
 # 12) single timesync authority (dantesync only).
@@ -503,46 +503,13 @@ elif [ -f /etc/systemd/system/intercom-hub.service ]; then
   elif [ "${IH_EN}/${IH_ACT}" = enabled/active ]; then ok "intercom-hub.service enabled + active"
   elif WHY="$(obs_box_step_applies 13-hub-live)"; then bad "intercom-hub.service enabled=${IH_EN:-unknown} active=${IH_ACT:-unknown} -- the interkom is down (issue 1418): systemctl enable --now intercom-hub; journalctl -u intercom-hub"
   else note "intercom-hub.service installed (enabled=${IH_EN:-unknown}, active=${IH_ACT:-unknown}) -- ${WHY}"; fi
-  strih_intercom_hub_cred_grade /etc/systemd/system/intercom-hub.service.d; strih_intercom_hub_memlock_grade "http://${WS_HOST}:8790/api/state"; strih_intercom_hub_dante_rx_grade "http://${WS_HOST}:8790/api/state"; strih_intercom_hub_version_grade "http://${WS_HOST}:8790" "$(strih_box_loaded_name)"; strih_intercom_hub_media_clock_grade   # issue 1412 role drop-in; issue 1401 memory lock; issue 1467 hub version; issue 1485 media clock
+  strih_intercom_hub_memlock_grade "http://${WS_HOST}:8790/api/state"; strih_intercom_hub_dante_rx_grade "http://${WS_HOST}:8790/api/state"; strih_intercom_hub_version_grade "http://${WS_HOST}:8790" "$(strih_box_loaded_name)"; strih_intercom_hub_media_clock_grade; strih_intercom_hub_site_grade "$(strih_companion_satellite_host)"   # issue 1579 site.toml; issue 1401 memory lock; issue 1467 hub version; issue 1485 media clock
 elif WHY="$(obs_box_step_applies 13-hub-live)"; then bad "intercom-hub.service not installed -- run setup-strih.sh step 13 (issue 1418: the interkom runs on it)"
 else note "intercom-hub.service not installed -- ${WHY}"; fi
 
-# 17) Janus audiobridge audio edge (issue 1345 M3a) -- REPORT-ONLY. Janus is installed ENABLE-ONLY
-#     while the phones leg is not yet cut over (the M4 cut-over starts it with the hub), so an
-#     installed + enabled but INACTIVE unit is CORRECT here, never a FAIL. Reports: package installed,
-#     unit enabled, and the audiobridge room jcfg declares the interkom room (a pure grep -- no janus
-#     binary invocation, per the design).
-if dpkg -s janus >/dev/null 2>&1 || command -v janus >/dev/null 2>&1; then
-  note "janus installed (audiobridge audio edge, issue 1345 M3a) -- report-only"
-else
-  note "janus NOT installed -- run setup-strih.sh step 14 before the M4 cut-over; report-only"
-fi
-JANUS_EN="$(systemctl is-enabled janus 2>/dev/null || echo unknown)"
-JANUS_ACT="$(systemctl is-active janus 2>/dev/null || echo inactive)"
-note "janus.service (enabled=${JANUS_EN}, active=${JANUS_ACT}) -- enable-only until the M4 cut-over (issue 1345 M3a); an inactive unit is correct while parallel, report-only"
-JANUS_AB="${JANUS_AUDIOBRIDGE_JCFG:-/etc/janus/janus.plugin.audiobridge.jcfg}"
-if [ -f "$JANUS_AB" ]; then
-  # The jcfg is root:root 0640 (it carries the room secret): read it as the operator user when
-  # possible, else through a NON-interactive sudo (a cached ticket / NOPASSWD); with neither the text
-  # is empty and the items below degrade to the honest "unreadable" note, never a false PASS
-  # (issue 1352 acceptance run: the pin was live and the gate said "NOT pinned (or unreadable)").
-  JANUS_AB_TEXT="$({ cat "$JANUS_AB" 2>/dev/null || sudo -n cat "$JANUS_AB" 2>/dev/null; } || true)"
-  if printf '%s\n' "$JANUS_AB_TEXT" | strih_janus_room_jcfg_ok "${JANUS_ROOM:-1000}"; then
-    note "janus audiobridge room jcfg declares the interkom room (48 kHz, plain-RTP participants) -- report-only"
-  else
-    note "janus audiobridge room jcfg present but does not declare room-${JANUS_ROOM:-1000} 'interkom' at 48 kHz (or unreadable) -- re-run setup-strih.sh step 14; report-only"
-  fi
-  # issue 1352: general.local_ip must pin the plain-RTP bind to the box's static IP (a renumber
-  # otherwise strands it EADDRNOTAVAIL and the hub cannot join the room). Report-only, like item 17.
-  JANUS_LOCAL_IP_LINE="$(printf '%s\n' "$JANUS_AB_TEXT" | grep -oE '^[[:space:]]*local_ip = "[^"]*"' | head -1 | sed -E 's/^[[:space:]]+//' || true)"
-  if [ -n "$JANUS_LOCAL_IP_LINE" ]; then
-    note "janus audiobridge general.local_ip pinned (${JANUS_LOCAL_IP_LINE}) -- renumber-proof RTP bind (issue 1352); report-only"
-  else
-    note "janus audiobridge general.local_ip NOT pinned (or jcfg unreadable) -- a renumber can strand the RTP bind (issue 1352); re-run setup-strih.sh step 14; report-only"
-  fi
-else
-  note "janus audiobridge jcfg absent (${JANUS_AB}) -- run setup-strih.sh step 14; report-only"
-fi
+# 17) Janus ABSENT (issue 1487): intercom v1.9.43 removed the hub's Janus leg (the phones join its WebRTC
+#     leg). The package, the unit, the jcfgs, the room secret or the hub's 20-no-janus drop-in left = FAIL.
+strih_janus_absent_grade
 
 # 19) Bitfocus Companion Satellite installed + desktop udev rule + kiosk start + controller
 #     host seeded (issue 1317 rework -- the (companion) item, DESKTOP tarball model). /opt binary +
@@ -806,7 +773,7 @@ fi
 
 # 31) bkshading shading-control service (issue 1353): the panel backend, provisioned ENABLE-ONLY by
 #     setup-strih.sh step 16c (the SUPERVISOR deploys the running service; the Windows service is the
-#     fallback until the owner accepts). Grade like intercom-hub/janus: an installed + enabled but
+#     fallback until the owner accepts). Grade like intercom-hub: an installed + enabled but
 #     INACTIVE unit is the CORRECT enable-only state (report-only); an ACTIVE unit is asserted HARD --
 #     the :8770 listener OWNER must be the bkshading binary (the rule's "confirm the listener's owner"
 #     check via ss -tlnp) AND /api/version must answer (the SERVICE's route -- /api/state is the
@@ -853,6 +820,7 @@ strih_operator_grade_report "${HERE}/.." "$USER_HOME" "${STRIH_LX_USER:-newlevel
 if WHY="$(obs_box_step_applies 16i)"; then strih_https_grade_report || bad "(https) the grader did not print all of its rows"; strih_interkom_public_grade_report || bad "(https-public) the grader did not print both rows"; else note "(https) not graded: ${WHY}"; fi
 if WHY="$(obs_box_step_applies 16k)"; then strih_cambox_log_sink_grade_report || bad "(log-sink) the grader did not print all of its rows"; else note "(log-sink) not graded: ${WHY}"; fi   # 46) issue 1394 cambox log sink (scripts/lib/strih-cambox-log-sink.sh: files, units, listeners)
 obs_box_avsync_dock_grade_report "${STRIH_LIBDIR:-/usr/lib/x86_64-linux-gnu}" "${STRIH_SHAREDIR:-/usr/share}" "${LOG:-}" "${USER_HOME}/.config/obs-studio/user.ini" || bad "(avsync-dock) the grader did not print all of its rows"; obs_box_loudness_dock_grade_report "${STRIH_LIBDIR:-/usr/lib/x86_64-linux-gnu}" "${STRIH_SHAREDIR:-/usr/share}" "${LOG:-}" "${USER_HOME}/.config/obs-studio/user.ini" || bad "(loudness-dock) the grader did not print all of its rows"   # 47) issue 1470 A/V-sync dock + issue 1436 LUFS meter (scripts/lib/obs-box-{avsync,loudness}-dock.sh: installed + loaded on every role, the saved layout on the stream role)
+strih_recordings_keep_grade_report "${HERE}/.." "${STRIH_LX_USER:-newlevel}" || bad "(rec-keep) the grader did not print all of its rows"   # 50) issue 1565: the keep-last-services rule, overdue deletes and the room for the next service (scripts/lib/strih-recordings-keep.sh)
 
 # 16) NIC IRQs off the OBS cores. issue 1425: with STRIH_HOUSEKEEPING_CPUS the housekeeping rows (scripts/lib/strih-housekeeping.sh).
 #     Else (issue 1317 item H) the USB NIC's xhci IRQ on a SINGLE E-core, its counter ADVANCING over a live 2-s window (never a static read).
@@ -990,6 +958,7 @@ if [ "$CRASH_REPORTS_V" != 0 ]; then
   note "(crash-popup) ${CRASH_REPORTS_V} stale crash report(s) in ${CRASH_DIR_V} -- update-notifier re-raises the popup for them at login; inspect (coredumpctl list) and clear them (supervisor data action)"
 fi
 
+obs_box_gpu_perf_grade_report "${STRIH_LX_USER:-newlevel}"   # 32b) always rc 0, every row via ok/bad/note; issue 1569: GPU at P0 under load (scripts/lib/obs-box-gpu-perf.sh)
 # (item 33, the strih-only rtprio-off check, is the baseline `rtprio` row of item 32 now -- issue 1357.)
 echo ""
 if [ "$FAILS" -eq 0 ]; then

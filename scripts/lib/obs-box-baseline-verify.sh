@@ -26,7 +26,8 @@
 # panel-brightness keys),
 # autostart (the openbox autostart contract), power (thermald purged + PL1 envelope units), touchpad,
 # swap (a RAM-sized swapfile, active + in fstab, issue 1428), coredump (systemd-coredump capped so a crashing OBS
-# never freezes its box, issue 1441).
+# never freezes its box, issue 1441), nic-standard (dstack's ONE NIC standard: the pinned standard, checker and
+# setter, the obs-box launcher, the udev add rule, and dstack's checker exit 0 on this box, issue 1577).
 # Fail-closed: a fact the gather could not read grades FAIL ("unreadable"), never a silent pass.
 
 # (the directory is a pure parameter expansion -- no dirname/cd -- like obs-box-baseline.sh's own)
@@ -129,25 +130,6 @@ obs_box_holds_generic_kernel() {
 # detectors it needs (obs_box_has_discrete_nvidia, obs_box_crash_popup_units) are embedded from THIS lib
 # via `declare -f` -- one source of truth on the provisioning AND the grading side. Every read is `|| true`
 # guarded: a missing tool/file yields an empty value, which the verdict grades FAIL (unreadable).
-# obs_box_eee_state [SYSROOT] -- owner 20.11.2026: `eee_on=` the wired NICs (up or down) whose
-# `ethtool --show-eee` reads enabled (also "enabled - inactive"), `eee_unread=` the ones whose state could
-# not be read; a NIC with no EEE support ("not supported") is fine. Wireless and virtual entries are skipped.
-obs_box_eee_state() {
-    local sys="${1:-/sys}" d n out on="" unread=""
-    for d in "$sys"/class/net/*; do
-        n="${d##*/}"
-        [ -e "$d/device" ] || continue
-        if [ -e "$d/wireless" ] || [ -e "$d/phy80211" ]; then continue; fi
-        out="$(ethtool --show-eee "$n" 2>&1)" || true
-        case "$out" in
-            *"EEE status: enabled"*) on="${on:+$on }$n" ;;
-            *"EEE status: disabled"* | *"EEE status: not supported"* | *"Operation not supported"*) ;;
-            *) unread="${unread:+$unread }$n" ;;
-        esac
-    done
-    printf 'eee_on=%s\neee_unread=%s\n' "$on" "$unread"
-}
-
 obs_box_baseline_gather_snippet() {
     # issue 1466: SESSION = the lightdm autologin session the kiosk wrote (openbox, imag's only value; a strih
     # box passes its STRIH_DESKTOP, openbox | xfce).
@@ -167,8 +149,11 @@ obs_box_baseline_gather_snippet() {
         obs_box_cpulist_expand obs_box_cpulist_compress obs_box_background_cpus obs_box_background_smt_shared \
         obs_box_background_slice_name obs_box_background_slice_path obs_box_background_dropin_path \
         obs_box_background_run_path obs_box_background_memory_high obs_box_background_slice_text \
-        obs_box_background_dropin_text obs_box_background_run_text obs_box_eee_state obs_box_eee_udev_rule \
+        obs_box_background_dropin_text obs_box_background_run_text \
         obs_box_coredump_size_max obs_box_coredump_dropin_path obs_box_coredump_dropin_text obs_box_coredump_effective
+    # issue 1577: the sha256 the box must carry (dstack's three pinned files, read HERE) + dstack's gather
+    nic_standard_expected "$(_nic_standard_root)"
+    nic_standard_gather_functions
     cat <<'GATHER_EOF'
 set +e
 HOMEDIR="$(getent passwd "$U" 2>/dev/null | cut -d: -f6)"; [ -n "$HOMEDIR" ] || HOMEDIR="/home/$U"
@@ -180,12 +165,9 @@ echo "sysctl_conf=$(fexists /etc/sysctl.d/99-network-performance.conf)"
 echo "rmem_max=$(sysctl -n net.core.rmem_max 2>/dev/null | first)"
 echo "nic_hook=$(if [ -x /etc/networkd-dispatcher/routable.d/optimize-nic ]; then echo 1; else echo 0; fi)"
 echo "cpu_perf_unit=$(systemctl is-enabled cpu-performance.service 2>/dev/null | first)"
-echo "rc_local_eee=$(if [ -x /etc/rc.local ] && grep -qF 'ethtool --set-eee' /etc/rc.local 2>/dev/null; then echo 1; else echo 0; fi)"
+echo "rc_local_nicstd=$(if [ -x /etc/rc.local ] && grep -qF "$(nic_standard_applier)" /etc/rc.local 2>/dev/null; then echo 1; else echo 0; fi)"
 echo "rc_local_active=$(systemctl is-active rc-local.service 2>/dev/null | first)"
-_eee_facts="$(obs_box_eee_state)"
-echo "eee_on=$(printf '%s\n' "$_eee_facts" | sed -n 's/^eee_on=//p')"
-echo "eee_unread=$(printf '%s\n' "$_eee_facts" | sed -n 's/^eee_unread=//p')"
-echo "eee_udev=$(if cmp -s /etc/udev/rules.d/70-obs-box-eee-off.rules <(obs_box_eee_udev_rule); then echo 1; else echo 0; fi)"
+nic_standard_gather obs-box
 echo "cpufreq_policies=$(ls /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor 2>/dev/null | wc -l)"
 echo "governors=$(cat /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor 2>/dev/null | sort -u | tr '\n' ' ' | sed 's/ $//')"
 echo "maxperf_active=$(systemctl is-active "${BOX}-maxperf.service" 2>/dev/null | first)"
@@ -389,7 +371,7 @@ obs_box_baseline_verdict() {
     }
     _obs_box_f() { _obs_box_fact "$1" "$facts"; }
     if [ "$(_obs_box_f gather_done)" != 1 ]; then
-        for v in timezone net perf cstate nosleep boot kernel affinity rtprio background gpu igpu-sink dejitter crash kiosk websocket brightness autostart power touchpad swap coredump eee; do
+        for v in timezone net perf cstate nosleep boot kernel affinity rtprio background gpu igpu-sink dejitter crash kiosk websocket brightness autostart power touchpad swap coredump nic-standard; do
             _obs_box_item "$v" 0 "unreadable (the baseline gather did not complete)"
         done
         return 1
@@ -400,23 +382,23 @@ obs_box_baseline_verdict() {
     # Set by setup step 1 (obs_box_timezone).
     ok=0; tz_verdict="$(rig_timezone_verdict "$(_obs_box_f timezone)")" && ok=1
     _obs_box_item timezone "$ok" "/etc/localtime -> '$(_obs_box_f timezone)' (rig zone ${RIG_TIMEZONE}): ${tz_verdict} -- setup step 1 sets it (obs_box_timezone)"
-    # net -- sysctl drop-in present AND live, EEE/flow-control dispatcher hook installed
+    # net -- sysctl drop-in present AND live, the NIC-standard dispatcher hook installed
     ok=0; [ "$(_obs_box_f sysctl_conf)" = 1 ] && [ "$(_obs_box_f rmem_max)" = 134217728 ] && [ "$(_obs_box_f nic_hook)" = 1 ] && ok=1
     _obs_box_item net "$ok" "sysctl_conf=$(_obs_box_f sysctl_conf) rmem_max=$(_obs_box_f rmem_max) nic_hook=$(_obs_box_f nic_hook)"
-    # perf -- cpu-performance.service enabled, every core performance, the rc.local boot hook (NIC EEE off),
+    # perf -- cpu-performance.service enabled, every core performance, the rc.local boot hook (dstack's NIC standard),
     # maxperf unit active + udev rule, power-profiles-daemon masked or absent (it resets the governor).
     # Whether rc-local.service ran it this boot is REPORTED (a release
-    # without the rc-local generator never runs it; the networkd-dispatcher hook still covers EEE).
+    # without the rc-local generator never runs it; the udev add rule still covers every NIC).
     # issue 1412: a box with NO cpufreq driver (cpufreq_policies=0, the firmware runs the cores) has no
     # governor or governor unit to grade; an unreadable count stays strict.
     local gov_ok=0
     if [ "$(_obs_box_f cpufreq_policies)" = 0 ]; then gov_ok=1
     elif [ "$(_obs_box_f cpu_perf_unit)" = enabled ] && obs_box_governor_ok "$(_obs_box_f governors)"; then gov_ok=1; fi
     ok=0; [ "$gov_ok" = 1 ] \
-        && [ "$(_obs_box_f rc_local_eee)" = 1 ] \
+        && [ "$(_obs_box_f rc_local_nicstd)" = 1 ] \
         && [ "$(_obs_box_f maxperf_active)" = active ] && [ "$(_obs_box_f maxperf_udev)" = 1 ] \
         && case "$(_obs_box_f ppd)" in masked|masked-runtime|not-found|'') true ;; *) false ;; esac && ok=1
-    _obs_box_item perf "$ok" "cpu-performance=$(_obs_box_f cpu_perf_unit) cpufreq-policies=$(_obs_box_f cpufreq_policies) governors=[$(_obs_box_f governors)] rc.local-eee=$(_obs_box_f rc_local_eee) rc-local.service=$(_obs_box_f rc_local_active) maxperf=$(_obs_box_f maxperf_active) udev=$(_obs_box_f maxperf_udev) power-profiles-daemon=$(_obs_box_f ppd)"
+    _obs_box_item perf "$ok" "cpu-performance=$(_obs_box_f cpu_perf_unit) cpufreq-policies=$(_obs_box_f cpufreq_policies) governors=[$(_obs_box_f governors)] rc.local-nic-standard=$(_obs_box_f rc_local_nicstd) rc-local.service=$(_obs_box_f rc_local_active) maxperf=$(_obs_box_f maxperf_active) udev=$(_obs_box_f maxperf_udev) power-profiles-daemon=$(_obs_box_f ppd)"
     # cstate -- the PM QoS idle wake-up latency bound (issue 1357): obs-box-cpu-latency.service enabled +
     # active with the baseline bound configured, at least one cpuidle state readable, and no state whose
     # exit latency exceeds the bound entered during the gather's 1 s sample (the kernel honours the held
@@ -558,9 +540,14 @@ obs_box_baseline_verdict() {
     case "$(_obs_box_f coredump_effective)" in "external,${cd_want},${cd_want}" | "none,${cd_want},${cd_want}")
         [ "$(_obs_box_f coredump_dropin)" = 1 ] && ok=1 ;; esac
     _obs_box_item coredump "$ok" "drop-in=$(_obs_box_f coredump_dropin) effective Storage,ProcessSizeMax,ExternalSizeMax=$(_obs_box_f coredump_effective) (want external,${cd_want},${cd_want}) -- setup obs_box_coredump_bound, or a later drop-in overrides it: systemd-analyze cat-config systemd/coredump.conf (issue 1441)"
-    # eee -- owner 20.11.2026 (dstack#465): EEE enabled on ANY wired NIC, up or down, is a serious failure;
-    # an unreadable NIC FAILs too. Setup turns it off on every wired NIC (obs_box_eee_off_cmds).
-    ok=0; [ -z "$(_obs_box_f eee_on)" ] && [ -z "$(_obs_box_f eee_unread)" ] && [ "$(_obs_box_f eee_udev)" = 1 ] && ok=1
-    _obs_box_item eee "$ok" "EEE enabled on=[$(_obs_box_f eee_on)] unreadable=[$(_obs_box_f eee_unread)] udev-add-rule=$(_obs_box_f eee_udev) -- setup obs_box_network_tuning turns it off on every wired NIC and installs the udev add rule"
+    # nic-standard -- issue 1577 (dstack#465, owner 20.11.2026: one NIC setting for every project): the pinned
+    # standard, checker and setter, the obs-box launcher and the udev add rule installed, AND dstack's own
+    # checker exits 0 (every wired NIC, up or down: EEE off, pause rx/tx off, the Realtek entries; an
+    # unreadable NIC is a checker FAIL)
+    ok=0
+    nic_standard_verdict "$(_obs_box_f nicstd_files)" "$(_obs_box_f nicstd_apply)" "$(_obs_box_f nicstd_udev)" \
+        "$(_obs_box_f nicstd_check_rc)" "$(_obs_box_f nicstd_fail)" >/dev/null && ok=1
+    _obs_box_item nic-standard "$ok" "$(nic_standard_verdict "$(_obs_box_f nicstd_files)" "$(_obs_box_f nicstd_apply)" \
+        "$(_obs_box_f nicstd_udev)" "$(_obs_box_f nicstd_check_rc)" "$(_obs_box_f nicstd_fail)" || true)"
     [ "$fails" -eq 0 ]
 }

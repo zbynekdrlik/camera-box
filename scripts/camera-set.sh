@@ -334,6 +334,23 @@ camera_resolve() {
   return 0
 }
 
+# issue 1566: which program is each camera's intercom -- in-program (camera-box itself), service
+# (intercom-cambox.service) or off. The ONE declaration, one line for EVERY camera camera_resolve knows,
+# read only through cambox_intercom_mode (scripts/lib/cambox-intercom.sh). There is no default: a
+# missing, unknown or duplicate line refuses setup-device and FAILs verify-device (bc). cam7 is the first
+# `service` camera (stage 2, 6.12.2026; scripts/cambox-intercom-deploy.sh puts a live box on its line).
+# Assigned unconditionally, so no environment can change it.
+# shellcheck disable=SC2034  # read in a subshell by scripts/lib/cambox-intercom.sh
+CAMERA_INTERCOM_MODES="
+cam1 in-program
+cam2 in-program
+cam3 in-program
+cam4 in-program
+cam5 in-program
+cam6 in-program
+cam7 service
+"
+
 # camera_is_active <name> -> returns 0 iff NAME is a word in CAMERA_ACTIVE_SET, 1 otherwise.
 # This is the ONLY place "is this camera currently part of the live fleet?" is decided — callers
 # NEVER re-derive it by checking CAMERA_ACTIVE_SET's text themselves (a substring check would

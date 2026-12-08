@@ -161,9 +161,9 @@ OBS_FLEET="${OBS_FLEET:-strih-snv|10.77.9.202|linux-genlock|always
 stream-snv|10.77.9.204|linux-genlock|always
 imag|10.77.9.182|linux-genlock|retired
 resolume-snv|resolume.lan|windows-genlock|traveling
-strih-pp|strih-pp.lan|linux-genlock|traveling
-stream-pp|stream-pp.lan|linux-genlock|traveling
-resolume-pp|resolume-pp.lan|windows-genlock|traveling
+strih-pp|strih-pp.remote.lan|linux-genlock|traveling
+stream-pp|stream-pp.remote.lan|linux-genlock|traveling
+resolume-pp|resolume-pp.remote.lan|windows-genlock|traveling
 grading-pp|10.76.8.62|windows-genlock|traveling}"
 
 # OBS_FLEET_ALIASES -- issue 1414 (box names carry the venue): the names the SNV rows had before the

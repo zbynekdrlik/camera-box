@@ -10,11 +10,13 @@ paths:
   - scripts/lib/bkshading-deploy-runtime.sh
   - scripts/lib/cam2-painter-ro-persist.sh
   - scripts/lib/ndi-discovery.sh
+  - scripts/lib/cambox-nic-standard-live.sh
   - scripts/lib/rt-kernel-plan.sh
   - scripts/rt-kernel-upgrade.sh
   - scripts/lib/cambox-ro-units.sh
   - scripts/cambox-ro-units-apply.sh
   - scripts/lib/cambox-jxs-target.sh
+  - scripts/lib/cambox-intercom-switch.sh
   - tests/python/test_cambox_ro_units_1394.py
   - tests/python/ro_window_fakes_1407.py
   - tests/python/test_rig_mode_relay_rc_1407.py
@@ -112,8 +114,10 @@ Three dev1-side pure parsers:
 | `cambox-egress-pacing.sh` apply (`cambox_egress_pacing_apply_program`, issue 1387) | the boot script (0755) and the unit (0644), each a temp file + rename, `systemctl enable` when not enabled | daemon-reload, `systemctl restart cambox-egress-pacing` (applies the tree), the `tc qdisc` + `tc filter` read-back graded by the lib's verdict |
 | `rig-test-feed.sh` direct-feed drop-ins (`_rig_test_feed_persist_cmds`, issue 1482; rig-mode TEST writes, the optical feed and EVENT remove) | mkdir, a `.new` temp file + `mv -f` rename, `rm` / `rmdir` of the `/etc/systemd/system` drop-ins; NO window when every drop-in already reads its wanted state | `systemctl daemon-reload` (the painter / EVENT builders), the caller's camera-box restart |
 | `cambox-jxs-target.sh` apply (`cambox_jxs_apply_program`, issue 1387; `--apply-program camN`) | the JPEG XS drop-in `camera-box.service.d/jxs.conf` (temp file + rename) or its removal for a camera the venue does not declare; NO window when it already reads its declared state on a ro root | the `/run` drop-ins that set the target removed (tmpfs), `systemctl daemon-reload`, `systemctl restart camera-box` ONLY when its running target differs and nothing above failed (never a start of a stopped camera-box), the loaded + running read-back |
+| `cambox-intercom-switch.sh` (`_cambox_intercom_build live`, issue 1566; `scripts/cambox-intercom.sh --program camN`; the service is stopped and its process gone BEFORE the window) | the saved copy, the mode drop-in, for `service` its files, `systemctl enable`/`disable --no-reload`; a rollback restores in a second window | `systemctl daemon-reload`, `systemctl restart camera-box` only when its value differs, `systemctl start` of the service once camera-box is proven off, the read-back |
 | `bkshading-camera-link.sh` apply (`bkshading_camera_link_apply_program`, issue 1452) | the camera link `.network` (temp file + rename), `systemctl enable systemd-networkd` | `networkctl reload` only when the file changed, the link list read back |
 | `cambox-zram.sh` apply (`cambox_zram_apply_program`, issue 1428) | the `systemd-zram-generator` apt install (dpkg file writes only: the package has no maintainer scripts; the .deb lands in the /var/cache tmpfs), the drop-in (temp file + rename) | daemon-reload, `modprobe zram`, `systemctl start dev-zram0.swap`, the swapon read-back |
+| `cambox-nic-standard-live.sh` apply (`cambox_nic_standard_program apply`, issue 1577; `scripts/cambox-nic-standard-apply.sh`) | `nic_standard_cambox_install`: the `ethtool` apt install when missing (stdin closed), dstack's three files, the launcher, the udev rule (each through `obs_box_write_if_changed`), the routable hook, the retired EEE rule removed, `udevadm control --reload-rules` on a change; NO window when all of it reads in place on a ro root | dstack's setter (`nic_standard_apply_now`, a link may reset), the bounded link wait, the `ethtool` read-back and dstack's checker |
 
 - **cambox-ro-units apply (issue 1394):** a cambox-only site, so a root found writable is also
   forced back read-only (the decision below).

@@ -40,6 +40,40 @@ _FIELD = re.compile(r"(?:^|\s)([a-z_0-9]+)=(-?\d+(?:\.\d+)?)(?=\s|$)")
 _AUDIT = re.compile(r"genlock-fifo audit '([^']+)':")
 _JXS_SRC = re.compile(r"jxs-source '([^']+)':")
 _JXS_OUT = re.compile(r"jxs-output '([^']+)':")
+_CAM_INPUT = re.compile(r"^JXS (cam\d+) src$")
+
+
+def venue_cameras(node, venues=None):
+    """Issue 1569 (owner 6.12.2026): the camboxes of NODE's venue, or None when NODE is in no venue.
+    A strih keeps the other venue's JPEG XS inputs for the next joint event; they are not reported."""
+    venues = bundle_state_video_nodes.VENUES if venues is None else venues
+    for nodes in venues.values():
+        if any(n.get("name") == node for n in nodes):
+            return {n["name"] for n in nodes if n.get("kind") == "cambox"}
+    return None
+
+
+PROGRAM_CAMERA_ID = 100  # the strih program's JPEG XS id (port 7100), not a camera
+
+
+def source_of(node, camera, venues=None):
+    """The node a JPEG XS input comes from: camN, or for the program id the strih of NODE's venue
+    (dcontroller draws the line from this name; "cam100" was a phantom node, 6.12.2026)."""
+    if camera == PROGRAM_CAMERA_ID:
+        venues = bundle_state_video_nodes.VENUES if venues is None else venues
+        for nodes in venues.values():
+            if any(n.get("name") == node for n in nodes):
+                for n in nodes:
+                    if n.get("role") == "strih":
+                        return n["name"]
+    return f"cam{camera}"
+
+
+def reported(node, name, venues=None):
+    """False only for a `JXS camN src` input whose camN is not a cambox of NODE's venue."""
+    m = _CAM_INPUT.match(name)
+    cams = venue_cameras(node, venues)
+    return not (m and cams is not None and m.group(1) not in cams)
 _LOG_NAME = re.compile(r"(\d{4})-(\d\d)-(\d\d) (\d\d)-(\d\d)-(\d\d)")
 
 # The per-window JPEG XS counters that are summed since the connection's first window.
@@ -95,7 +129,8 @@ class _Clock:
         self.days = 0
         self.last = None
 
-    def iso(self, line):
+    def when(self, line):
+        """The line's local datetime (aware), None for a line without a time or a log without a date."""
         m = _TS.match(line)
         if not m or self.base is None:
             return None
@@ -105,9 +140,62 @@ class _Clock:
         if self.last is not None and sod + 43200 < self.last:
             self.days += 1
         self.last = sod
-        t = _dt.datetime.combine(self.base + _dt.timedelta(days=self.days),
-                                 _dt.time(h, mi, s, frac)).astimezone()
-        return t.isoformat(timespec="milliseconds")
+        return _dt.datetime.combine(self.base + _dt.timedelta(days=self.days),
+                                    _dt.time(h, mi, s, frac)).astimezone()
+
+    def iso(self, line):
+        t = self.when(line)
+        return t.isoformat(timespec="milliseconds") if t is not None else None
+
+
+class LogCursor:
+    """The newest `*.txt` OBS log of a directory, read incrementally: `read(log_dir)` returns
+    `(new_run, lines)` -- the complete lines appended since the last call (the whole file on the first
+    call or after a new / truncated file, which is `new_run`). An unfinished last line waits for its
+    newline. Shared by the issue-1540 video follower and the issue-1575 output collector, so neither
+    ever reads a whole log twice. Not thread-safe: each owner holds its own lock.
+
+    `start_tail_bytes` (the output collector): the FIRST read of the log this cursor met at start starts
+    that many bytes before its end (the cut line is dropped), so a 100+ MB session log is never read
+    whole on a broadcast box; a log that appears later (an OBS restart) is read from its start."""
+
+    def __init__(self, start_tail_bytes=None):
+        self.path = None
+        self.offset = 0
+        self.partial = b""
+        self.start_tail_bytes = start_tail_bytes
+        self.started = False
+        self.drop_first = False
+
+    def read(self, log_dir):
+        try:
+            cands = glob.glob(os.path.join(log_dir, "*.txt"))
+            if not cands:
+                return False, []
+            newest = max(cands, key=os.path.getmtime)
+            new_run = newest != self.path
+            size = os.path.getsize(newest)
+            cut = False
+            if new_run or size < self.offset:  # a new log, or one truncated in place: start over
+                self.path, self.offset, self.partial, new_run = newest, 0, b"", True
+                # Every new run, not only the first read: a log that is already past the tail when first
+                # seen (the newest file flipped back to an old session) is never read whole.
+                if self.start_tail_bytes is not None and size > self.start_tail_bytes:
+                    self.offset, cut = size - self.start_tail_bytes, True
+            self.started = True
+            with open(newest, "rb") as fh:
+                fh.seek(self.offset)
+                data = fh.read(size - self.offset)
+        except OSError:
+            return False, []
+        self.offset += len(data)
+        parts = (self.partial + data).split(b"\n")
+        self.partial = parts.pop()
+        self.drop_first = self.drop_first or cut
+        if self.drop_first and parts:
+            parts.pop(0)  # the line the tail start cut in half
+            self.drop_first = False
+        return new_run, [raw.decode("utf-8", errors="replace").rstrip("\r") for raw in parts]
 
 
 class VideoFollower:
@@ -119,9 +207,8 @@ class VideoFollower:
         self._reset(None)
 
     def _reset(self, path):
+        self.cursor = LogCursor()
         self.path = path
-        self.offset = 0
-        self.partial = b""
         self.clock = _Clock(path)
         self.conns = {}
 
@@ -161,7 +248,7 @@ class VideoFollower:
             for k in JXS_SRC_SUMMED:
                 c["counters"]["jxs_" + k] = c["counters"].get("jxs_" + k, 0) + int(f.get(k, 0))
             if "camera" in f:
-                c["source"] = f"cam{int(f['camera'])}"
+                c["source"] = source_of(self.node, int(f["camera"]))
             if "decoder_opens" in f:
                 c["counters"]["decoder_opens"] = int(f["decoder_opens"])
             return
@@ -188,39 +275,24 @@ class VideoFollower:
                 if k in f:
                     c["counters"][k] = f[k]
 
-    def feed_bytes(self, data):
-        buf = self.partial + data
-        lines = buf.split(b"\n")
-        self.partial = lines.pop()  # an unfinished last line waits for its newline
-        for raw in lines:
-            self.feed_line(raw.decode("utf-8", errors="replace").rstrip("\r"))
-
     def update(self, log_dir):
-        """Read the new bytes of the newest *.txt log in LOG_DIR; a new file = a new run."""
-        try:
-            cands = glob.glob(os.path.join(log_dir, "*.txt"))
-            if not cands:
-                return
-            newest = max(cands, key=os.path.getmtime)
-            with self.lock:
-                if newest != self.path:
-                    self._reset(newest)
-                size = os.path.getsize(newest)
-                if size < self.offset:  # truncated in place: start over
-                    self._reset(newest)
-                with open(newest, "rb") as fh:
-                    fh.seek(self.offset)
-                    data = fh.read(size - self.offset)
-                self.offset += len(data)
-                self.feed_bytes(data)
-        except OSError:
-            return
+        """Read the new lines of the newest *.txt log in LOG_DIR (LogCursor); a new file = a new run."""
+        with self.lock:
+            new_run, lines = self.cursor.read(log_dir)
+            if new_run:
+                cursor = self.cursor
+                self._reset(cursor.path)
+                self.cursor = cursor
+            for line in lines:
+                self.feed_line(line)
 
     def snapshot(self, now=None):
         now = now or _dt.datetime.now().astimezone()
         with self.lock:
             conns = []
             for (direction, name), c in sorted(self.conns.items()):
+                if not reported(self.node, name):
+                    continue
                 rec = {"id": f"{c['kind']}:{self.node}:{name}", "sink": self.node,
                        "sink_input": name, "kind": c["kind"], "direction": direction,
                        "counters_since": c.get("counters_since")}

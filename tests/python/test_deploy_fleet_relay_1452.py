@@ -344,7 +344,7 @@ def test_an_away_venue_relay_is_gated_on_its_own_obs_boxes_and_its_own_cameras_l
     assert _live(box, "bkshading-relay").read_bytes() == rl.read_bytes(), out
     assert "for other resources, not pp-cams" in out, out
     args = (tmp_path / "obs-phase2" / "args.log").read_text()
-    assert "--strih-host strih-pp.lan" in args and "--stream-host stream-pp.lan" in args, args
+    assert "--strih-host strih-pp.remote.lan" in args and "--stream-host stream-pp.remote.lan" in args, args
     assert "VENUE pp ALIGNED" in _summary(proc) and "cam7 camera-box=9.9.9-test relay=9.9.9-test" in _summary(proc)
 
 

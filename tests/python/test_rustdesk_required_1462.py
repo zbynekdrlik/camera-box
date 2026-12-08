@@ -153,16 +153,16 @@ def test_apply_hands_the_value_on_stdin_only(tmp_path):
     assert got.read_text() == "s3cret value'x"           # the box got the exact value
     assert "s3cret" not in log.read_text()               # never in an argv
     assert "s3cret" not in r.stdout + r.stderr           # never in the output, rustdesk's own echo discarded
-    assert r.stdout.strip() == "stream-snv: applied (stream-snv.lan)"
+    assert r.stdout.strip() == "stream-snv: applied (stream-snv.remote.lan)"
 
 
 def test_apply_reports_each_box_and_fails_when_one_fails(tmp_path):
-    env, _, _ = _apply_env(tmp_path, fail_box="strih-pp.lan")
+    env, _, _ = _apply_env(tmp_path, fail_box="strih-pp.remote.lan")
     r = subprocess.run(["bash", str(APPLY), "known", "strih-pp"], capture_output=True, text=True, env=env, timeout=60)
     assert r.returncode == 1
     lines = r.stdout.splitlines()
     assert lines[0] == "known: applied (known)"         # a name that resolves is used as it is
-    assert lines[1].startswith("strih-pp: FAILED (strih-pp.lan")
+    assert lines[1].startswith("strih-pp: FAILED (strih-pp.remote.lan")
 
 
 def test_apply_refuses_without_the_credential_channel():

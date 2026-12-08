@@ -244,6 +244,8 @@ RIG_MODE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # Source-only lib, no side effects at source time.
 # shellcheck source=scripts/lib/event-jxs-facet.sh
 . "$RIG_MODE_DIR/lib/event-jxs-facet.sh"
+# shellcheck source=scripts/lib/event-stream-output-facet.sh
+. "$RIG_MODE_DIR/lib/event-stream-output-facet.sh"
 # issue 1387 (owner 1.11.2026): the operator picks the camera of a strih JPEG XS input in its Kamera list;
 # TEST and EVENT put the declared camera back next to the strih NDI mapping (the issue-399 parity), the
 # rc recorded and folded into the exit. Source-only lib, no side effects at source time.
@@ -1405,6 +1407,8 @@ do_test() {
   # rig_heartbeat_write. It only needs require_sshpass above (its drift-guard --check-imag ssh'es imag).
   echo "[obs] #789 TEST-entry HARD-BLOCK: imag genlock build must be current before any measurement (owner 2026-08-19 — gates maximalne striktne, no WARN-and-proceed):"
   require_imag_genlock_current
+  # issue 1566: cam2's declared intercom mode is decided here too, before the first rig change.
+  rig_test_feed_intercom_precheck || exit 1
   # issue 1171: resolve the imag offline-leg decision ONCE so every imag OBS leg below (toggle_burn,
   # set_imag_test_program) skips a legitimately-absent (acked-offline+unreachable) imag instead of
   # aborting the whole TEST switch on 'No route to host'.
@@ -1742,7 +1746,15 @@ event_mode_assert() {
   jxs_json="$(event_jxs_windows_json "${STRIH_LX_USER:-newlevel}" "${STRIH_LX_PW:-newlevel}" strih "$STRIH_IP" \
     "$STREAM_USER" "$STREAM_PW" stream "$STREAM_IP" 2>/dev/null)" || jxs_json=""
   [ -n "$jxs_json" ] || jxs_json="null"
+  jxs_json="$(event_jxs_declared_add "$jxs_json" "$STRIH_IP" "$STREAM_IP")"
   echo "    [jpeg-xs] $jxs_json"
+
+  # --- issue 1575: the stream output zero-loss window (render, GPU, program input, consumers) ------
+  # Each OBS box's :8899 server keeps a window of minutes in memory; one HTTP GET per box, graded on
+  # dev1 by stream_output_verdict.py. No ssh, no OBS-WebSocket. Unread / UNKNOWN / FAIL fails closed.
+  local so_json
+  so_json="$(event_stream_output_json "$here" strih "$STRIH_IP" stream "$STREAM_IP")" || so_json="{}"
+  echo "    [stream-output] $so_json"
 
   # --- assemble the facts JSON + decide -------------------------------------------------------
   jq -n \
@@ -1757,6 +1769,7 @@ event_mode_assert() {
     --argjson ndi_mismatches "$ndi_mismatches" \
     --argjson artifacts_existing "$artifacts_json" \
     --argjson jxs_windows "$jxs_json" \
+    --argjson stream_output "$so_json" \
     --arg latency_detail "$latency_detail" \
     '{
       fleet_paint_process_counts: $fleet_paint_process_counts,
@@ -1770,6 +1783,7 @@ event_mode_assert() {
       ndi_mismatches: $ndi_mismatches,
       artifacts_existing: $artifacts_existing,
       jxs_windows: $jxs_windows,
+      stream_output: $stream_output,
       details: {latency_calibrated: $latency_detail}
     }' > "$facts_json"
 
@@ -1818,6 +1832,10 @@ do_event() {
   _cam_restore_rc=0
   cam_ssh "$(rig_test_feed_painter_dropin_clear_cmds)" || _cam_restore_rc=$?   # issue 1482: before the camera-box restart
   cam_ssh "$(painter_stop_remote "$PAINTER_PIDFILE")" || _cam_restore_rc=$?
+  # issue 1566: only on a cam2 whose declared intercom is the service. Empty otherwise: nothing is sent.
+  local _service_resume
+  _service_resume="$(rig_test_feed_service_resume_cmds)" || _cam_restore_rc=$?
+  if [ -n "$_service_resume" ]; then cam_ssh "$_service_resume" || _cam_restore_rc=$?; fi
   if [ "$_cam_restore_rc" -ne 0 ]; then
     echo "WARNING #868: cam-side restore FAILED (rc=$_cam_restore_rc) — continuing to the OBS burn-clear so no burn is stranded ON; EVENT mode will still exit non-zero." >&2
   fi

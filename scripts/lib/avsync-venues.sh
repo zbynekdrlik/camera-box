@@ -13,7 +13,7 @@
 #   * box   -- the venue's stream box (its obs-fleet row name).
 #   * host  -- how dev1/dev2 dial that box: its obs-fleet row host (scripts/lib/obs-fleet.sh), never a
 #              hand-typed address. The PP boxes carry 10.77.8.x on the box but dev1/dev2 reach them as
-#              stream-pp.lan (10.76.8.x through companion-pp) -- measured on issue 1441.
+#              stream-pp.remote.lan (10.76.8.x through companion-pp) -- measured on issue 1441.
 #   * key   -- the RTMP stream key the box's local restreamer serves at rtmp://<host>:1234/live/<key>.
 #
 # Where the rows come from (derived, never typed):

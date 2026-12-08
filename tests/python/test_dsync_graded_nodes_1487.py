@@ -59,7 +59,7 @@ def test_the_handed_over_nodes_are_no_rows_and_the_graded_one_stays(tmp_path):
 def test_the_defaults_of_the_dsync_lists(tmp_path):
     r = _bash(tmp_path, 'printf "%s|%s|%s" "${DSYNC_SELF_UPGRADED_NODES-unset}" "$DSYNC_GRADED_NODES" '
                         '"$DSYNC_FLEET_HANDED_OVER"')
-    assert r.stdout == ("unset|alex-nb|iem-snv.lan companion-snv.lan resolume-pp.lan 10.77.7.232 10.77.7.30"), r.stderr
+    assert r.stdout == ("unset|alex-nb|iem-snv.lan companion-snv.lan resolume-pp.remote.lan 10.77.7.232 10.77.7.30"), r.stderr
 
 
 def test_the_self_upgraded_mechanism_is_gone_with_its_consumers(tmp_path):
@@ -101,8 +101,8 @@ def test_an_empty_graded_list_grades_everything_here_again(tmp_path):
 
 
 @pytest.mark.parametrize("host,rc", [("iem-snv.lan", 0), ("IEM-SNV.LAN.", 0), ("iem-snv", 0),
-                                     ("companion-snv.lan", 0), ("resolume-pp.lan", 0),
-                                     ("RESOLUME-PP.lan.", 0), ("resolume-pp", 0), ("iem-snv-2.lan", 1), ("stray.lan", 1),
+                                     ("companion-snv.lan", 0), ("resolume-pp.remote.lan", 0),
+                                     ("RESOLUME-PP.REMOTE.LAN.", 0), ("resolume-pp", 0), ("iem-snv-2.lan", 1), ("stray.lan", 1),
                                      ("iem-snv.pp.lan", 1), ("?", 1), ("", 1)])
 def test_handed_over_matches_name_label_case_and_ptr_dot(tmp_path, host, rc):
     r = _bash(tmp_path, f'set +e; dantesync_fleet_handed_over "{host}"; echo "rc=$?"')
@@ -178,8 +178,8 @@ def _stub_bin(tmp_path, versions):
 
 
 _HOSTS = ["10.77.9.6%d" % n for n in (2, 3, 5)] + ["10.77.9.202", "10.77.9.204", "resolume.lan",
-                                                   "10.77.7.232", "10.77.7.30", "resolume-pp.lan", "10.77.7.109"]
-_DSYNC_OWNED = ("resolume-pp.lan", "10.77.7.232", "10.77.7.30")
+                                                   "10.77.7.232", "10.77.7.30", "resolume-pp.remote.lan", "10.77.7.109"]
+_DSYNC_OWNED = ("resolume-pp.remote.lan", "10.77.7.232", "10.77.7.30")
 _HOME = "strih-snv stream-snv resolume-snv resolume-pp alex-nb"
 
 

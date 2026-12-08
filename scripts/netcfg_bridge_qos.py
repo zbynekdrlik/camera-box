@@ -183,10 +183,17 @@ def parse_detail(lines):
             tokens = shlex.split(props_text, posix=True)
         except ValueError as exc:
             raise ParseError("unbalanced quote: %s" % exc) from exc
+        last = None
         for tok in tokens:
             if "=" in tok:
                 k, _, v = tok.partition("=")
                 props[k] = v
+                last = k
+            elif last is not None:
+                # print detail prints a value with spaces UNQUOTED (a renamed port:
+                # `interface=sfp-sfpplus1 FOH1 audio bridge=...`, issue 1554 6.12.2026):
+                # a bare word continues the previous value
+                props[last] += " " + tok
         entries.append({"flags": "".join(flags), "comment": comment, "props": props})
     return entries
 

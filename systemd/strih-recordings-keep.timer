@@ -1,0 +1,20 @@
+# issue 1565: runs strih-recordings-keep.service once a night. Installed by setup-strih step 16m. Enabled and
+# started ONLY as setup's last action, after its final verification has passed, and only when the box fact
+# STRIH_RECORDINGS_KEEP_TIMER is `enabled` (after a read dry run).
+[Unit]
+Description=Nightly keep-the-newest-recordings run (issue 1565)
+Documentation=https://github.com/zbynekdrlik/camera-box
+
+[Timer]
+# 05:30 local: after the dsync date step (02:00 UTC = 03:00 or 04:00 local) and apt-daily-upgrade (04:00),
+# inside the script's own 05:00-07:00 window. A backup that still reads a recording holds the run (the
+# open-file check).
+OnCalendar=*-*-* 05:30:00
+# No catch-up: a box that is off at 05:30 deletes nothing that day. A run at boot could be right before a
+# service.
+Persistent=false
+AccuracySec=1min
+Unit=strih-recordings-keep.service
+
+[Install]
+WantedBy=timers.target

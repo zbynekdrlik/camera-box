@@ -223,8 +223,10 @@ sits after `(ak)`, before `(az)` (`tests/python/test_cambox_dsync_interface_1439
 the next marker, so its comment lines never START with `# (`: a parenthesised aside cut the first
 draft's slice). `(bb)` (issue 1452, the camera's USB-C link file + networkd + no route/DNS on an enx*
 link, `scripts/lib/bkshading-camera-link.sh`) sits after `(ak)`, before `(ba)`
-(`tests/python/test_shading_rest_1452.py` executes `(bb)` up to the next marker); the next free letter
-is `(bc)`.
+(`tests/python/test_shading_rest_1452.py` executes `(bb)` up to the next marker). `(bc)` (issue 1566,
+the declared intercom mode, `scripts/lib/cambox-intercom.sh`) sits after `(ak)`, before `(bb)`
+(`tests/python/test_cambox_intercom_1566.py` executes `(bc)` up to the next marker); the next free
+letter is `(bd)`.
 
 ## Every cambox flow sets the rig time zone through ONE lib, never timedatectl (issue 1415)
 
@@ -679,6 +681,15 @@ were the starts. With PID 1 off the core: 2 re-seeds in 9 min, none near a unit 
 - A runtime A/B of every SERVICE restricted to 0-1 (PID 1 left alone) changed nothing: the trigger is
   PID 1's own work on a unit start, not the started service.
 - Tests: `tests/python/test_cambox_housekeeping_cpus_1367.py`.
+
+## The cambox intercom mode in setup/verify (issue 1566)
+
+setup-device's intercom STEP runs the provision phase of the cambox intercom switch: a `service` camera
+stages the pinned `intercom-cambox` package from the camera-box tree (`$HERE/..`), installs program,
+unit, config and the rig condition, enables the service and writes camera-box's `CAMERA_BOX_INTERCOM=off`
+drop-in, all inside setup's rw window, nothing started. verify (bc) grades the mode against the same
+staged facts. A LIVE camera goes through `scripts/cambox-intercom-deploy.sh`, never a setup re-run.
+Detail: `cambox-intercom-service.md`.
 
 ## Router entry (moved from CLAUDE.md, issue 1552)
 

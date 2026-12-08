@@ -128,7 +128,7 @@ DSYNC_GRADED_NODES="${DSYNC_GRADED_NODES-alex-nb}"
 # mbc (10.77.7.232) + fohabl (10.77.7.30) the same day, by the address their rows dialled.
 # (The former DSYNC_SELF_UPGRADED_NODES middle state -- dsync upgrades, camera-box grades -- is gone:
 # its last nodes, mbc and fohabl, went to dsync completely.)
-DSYNC_FLEET_HANDED_OVER="${DSYNC_FLEET_HANDED_OVER-iem-snv.lan companion-snv.lan resolume-pp.lan 10.77.7.232 10.77.7.30}"
+DSYNC_FLEET_HANDED_OVER="${DSYNC_FLEET_HANDED_OVER-iem-snv.lan companion-snv.lan resolume-pp.remote.lan 10.77.7.232 10.77.7.30}"
 
 # The audio-VLAN PTP grandmaster: an Audinate device, locked to the same clock as the video
 # grandmaster video-clock.lan (#1367 comment 5832526338). Since 25.9.2026 ~21:07 the leader is

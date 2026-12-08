@@ -99,7 +99,8 @@ def test_the_program_sender_and_venue_close_the_fact_list():
                             "STRIH_JXS_PROGRAM_PORT", "STRIH_JXS_PROGRAM_PIN_MS",
                             "STRIH_DESKTOP", "STRIH_DANTE_NETWORK_LATENCY_MS", "STRIH_DANTE_RECEIVE_BUFFER_MS", "STRIH_DANTE_TX", "STRIH_DANTE_TX_TRACK", "STRIH_DANTE_RX_STAMP_MARGIN_MS",
                             "STRIH_NIC_RENAME", "STRIH_HOUSEKEEPING_CPUS", "STRIH_DANTE_GM_ADDR",
-                            "STRIH_EGRESS_PACING_RATE"]  # issue 1553: the sender egress pacing
+                            "STRIH_EGRESS_PACING_RATE", "STRIH_PROGRAM_AUDIO_SYNC_MS",
+                            "STRIH_RECORDINGS_KEEP", "STRIH_RECORDINGS_KEEP_TIMER"]  # issues 1553 pacing, 1569 audio sync offset, 1565 recordings keep
 
 
 def test_stream_pp_loads_as_the_stream_role(boxes):
@@ -150,7 +151,8 @@ def _steps(boxes, box):
 
 
 def test_the_stream_role_skips_the_strih_only_steps(boxes):
-    assert _steps(boxes, "stream-pp") == {"3-nvenc": "SKIP", "6-hdmi": "SKIP", "11b": "RUN", "14": "SKIP",
+    # issue 1487: step 14 (the Janus removal) runs on every role
+    assert _steps(boxes, "stream-pp") == {"3-nvenc": "SKIP", "6-hdmi": "SKIP", "11b": "RUN", "14": "RUN",
                                          "16": "SKIP", "16c": "SKIP", "16e": "SKIP", "4b": "RUN"}
 
 
@@ -417,7 +419,7 @@ def test_setup_strih_wires_the_stream_role_within_budget():
     assert len(s.splitlines()) <= 1000
     guard = s.index('if [ "${BASH_SOURCE[0]}" != "${0}" ]; then')
     assert s.index("obs_box_role_apply ||") < guard
-    for gate, step in (("3-nvenc", "step 3 "), ("14", "step 14 "), ("16", "step 16 "), ("16c", 'step "16c"')):
+    for gate, step in (("3-nvenc", "step 3 "), ("16", "step 16 "), ("16c", 'step "16c"')):
         g = s.index('if WHY="$(obs_box_step_applies %s)"; then' % gate)
         assert s.index(step) < g, gate
     assert 'obs_box_stream_encoder_provision "$OBS_CFG" "$DESKTOP_USER" "$(strih_lx_obs_profile)"' in s

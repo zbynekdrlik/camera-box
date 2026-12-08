@@ -216,7 +216,7 @@ outside the unit dir.
 
 ### Supervisor runbook (the live apply is not a lane's job)
 
-1. **strih-snv** (10.77.9.202) and **strih-pp** (10.77.8.202, dial `strih-pp.lan` from dev1): run
+1. **strih-snv** (10.77.9.202) and **strih-pp** (10.77.8.202, dial `strih-pp.remote.lan` from dev1): run
    setup-strih (`--box <box>`; the strih-snv genlock deploy runs it anyway), or only step 16k from a
    checkout (it enables and starts the three receivers); then
    `sudo ./scripts/verify-strih.sh --box <box>` -> item 46 = 3 PASS. Read back: `ss -lunp | grep ':514 '` names rsyslogd, `ss -ltnp | grep ':19532 '` names

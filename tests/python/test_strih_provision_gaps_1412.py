@@ -216,42 +216,16 @@ def test_verify_strih_runs_the_executables_row_and_setup_lists_the_helper():
     assert "obs-plugins/obs-browser-page" in lib
 
 
-# --- bug 3: the stream role has no Janus room credential, yet the hub unit demanded it ---------------
+# --- bug 3 (stream-pp 11.10.2026: the hub demanded the Janus room credential) is gone with Janus -------
+# issue 1487: the v1.9.43 unit loads no Janus credential, so step 13 writes no 20-no-janus-credential.conf
+# reset any more; step 14 (scripts/lib/strih-janus-remove.sh) deletes a leftover one.
 
-CRED_DROPIN = "20-no-janus-credential.conf"
-
-
-def test_the_base_hub_unit_still_loads_the_janus_credential():
-    """The strih role keeps the DynamicUser credential path (issue 1345); only the role drop-in resets it."""
+def test_the_hub_unit_and_step_13_carry_no_janus_credential_1487():
     unit = (REPO / "tests" / "fixtures" / "intercom_pinned" / "intercom-hub.service").read_text()
-    assert "LoadCredential=janus-room.secret:/etc/intercom-hub/janus-room.secret" in unit
-
-
-def test_a_box_without_janus_gets_the_credential_reset_dropin(tmp_path):
-    d = tmp_path / "intercom-hub.service.d"
-    r = _bash('strih_box_load stream-pp || exit 9\nstrih_intercom_hub_cred_dropin_apply "$1"', d)
-    assert r.returncode == 0, r.stderr
-    sec = _sections((d / CRED_DROPIN).read_text())
-    assert sec.get("Service") == ["LoadCredential="], sec
-    again = _bash('strih_box_load stream-pp || exit 9\nstrih_intercom_hub_cred_dropin_apply "$1"', d)
-    assert again.returncode == 0 and "unchanged" in again.stdout, again.stdout + again.stderr
-
-
-def test_a_janus_box_removes_a_leftover_credential_reset(tmp_path):
-    d = tmp_path / "intercom-hub.service.d"
-    d.mkdir()
-    (d / CRED_DROPIN).write_text("[Service]\nLoadCredential=\n")
-    r = _bash('strih_box_load strih-snv || exit 9\nstrih_intercom_hub_cred_dropin_apply "$1"', d)
-    assert r.returncode == 0, r.stderr
-    assert not (d / CRED_DROPIN).exists()
-
-
-def test_setup_step_13_applies_the_role_dropin_before_its_daemon_reload():
+    assert "LoadCredential=janus-room.secret" not in unit
     s = (REPO / "scripts" / "setup-strih.sh").read_text()
     step13 = s.split('step 13 "', 1)[1].split('step 14 "', 1)[0]
-    i = step13.find("strih_intercom_hub_cred_dropin_apply /etc/systemd/system/intercom-hub.service.d")
-    assert i >= 0, "step 13 must apply the hub's credential drop-in for the box role"
-    assert i < step13.find("systemctl daemon-reload"), "the drop-in must land before the daemon-reload"
+    assert "cred_dropin" not in step13 and "janus-room" not in step13, step13
 
 
 def _show(active, sub, nrestarts, result="success"):
@@ -300,16 +274,7 @@ def test_verify_item_16_fails_a_crash_looping_hub_and_grades_the_role_dropin():
     i = item.find("strih_intercom_hub_crash_loop")
     assert i >= 0
     assert "bad " in item[i:i + 300], "a crash-looping hub must be a FAIL, not a NOTE"
-    assert "strih_intercom_hub_cred_grade" in item
-
-
-def test_the_cred_grade_fails_a_janus_less_box_without_the_reset(tmp_path):
-    d = tmp_path / "intercom-hub.service.d"
-    body = ('ok() { echo "PASS $1"; }\nbad() { echo "FAIL $1"; }\nnote() { echo "NOTE $1"; }\n'
-            'strih_box_load stream-pp || exit 9\nstrih_intercom_hub_cred_grade "$1"')
-    assert _bash(body, d).stdout.startswith("FAIL")
-    _bash('strih_box_load stream-pp || exit 9\nstrih_intercom_hub_cred_dropin_apply "$1"', d)
-    assert _bash(body, d).stdout.startswith("PASS")
+    assert "strih_intercom_hub_cred_grade" not in item, "issue 1487: no Janus credential row any more"
 
 
 # --- bug 6: setup-strih (root) created the desktop user's ~/.config levels root-owned ---------------

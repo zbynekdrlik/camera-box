@@ -20,19 +20,20 @@ Rules live in `.claude/rules/` and auto-load on their `paths:`. One short line p
 - Audio clock-domain + latency map → audio-clock-map.md
 - Deploying a HISTORICAL camera-box build → historical-build-bisect.md
 - camera-box version-parity treadmill + the … → version-parity-treadmill-align.md
+- Cambox intercom → cambox-intercom-service.md
 - The cambox JPEG XS link beside NDI → jxs-link.md
 - Cambox video counters (`:8896/video.json`) → cambox-video-stats.md
 - The forked OBS on the Linux AND Windows OBS … → obs-pinned-release.md
 - strih-snv + stream-snv program audio over … → strih-dante-input.md
 - Pinned vstack tag → vstack-pin.md
-- Provisioning / new cam box (USB → setup-device.sh → verify-device.sh) → load `.claude/skills/provision`
-- V4L2 capture controls (colour/sharp sets, persistence, chroma metric) → load `.claude/skills/capture`
+- New cam box provisioning → load `.claude/skills/provision`
+- V4L2 capture controls → load `.claude/skills/capture`
 - Head-end OPTICAL blur/shutter `[0/8]` … → optical-head-end-preflight.md
-- Genlock OBS (deployed state, monorepo direction, NDI input mapping, timecode lag) → load `.claude/skills/genlock`
+- Genlock OBS (deployed state, monorepo, NDI input mapping, timecode lag) → load `.claude/skills/genlock`
   - Genlock latency is ONE user knob in MS (#235): `OBS_GENLOCK_LATENCY_MS=N` (canonical; `OBS_GENLOCK_RESERVE_MS` is the back-compat alias; prod=3ms). Setting it implies ts-align on; preload is internal/auto-derived. Display: `latency = N ms (≈ M frames)`.
 - OBS launch/recovery on strih/stream → load `.claude/skills/obs-ops`
 - OBS launch-path contract → obs-launch-paths.md
-- `--display` HDMI path (connector/phantom-fb detect, upscale cap, capture-dropped counter) → load `.claude/skills/display`
+- `--display` HDMI path (connector/phantom-fb, upscale cap, capture-dropped) → load `.claude/skills/display`
 - Linux OBS boxes without / after plugging / … → display-hotplug.md
 - Cameraman HDMI preview SOURCE resolution → cameraman-preview-source.md
 - CI artifacts, Discord notify, probe binary flow → load `.claude/skills/ci`
@@ -40,7 +41,7 @@ Rules live in `.claude/rules/` and auto-load on their `paths:`. One short line p
 - Rig TEST/EVENT mode switch (#247 `scripts/rig-mode.sh`: pinned QR/burns/genlock per mode, the #246 burn-leak guard) → load `.claude/skills/e2e`
 - The stream box is the Linux stream-snv since … → stream-box-linux.md
 - Stream OBS `Development` scene → stream-development-scene.md
-- Recording-verdict QR decode path (fast/robust gate — the core is `src/probe/recording_decode.rs` since issue 1374, `qr.rs` keeps the primitives and re-exports it; per-recording burn sets, #186 fixtures) → load `.claude/skills/recording-decode`
+- Recording-verdict QR decode path (fast/robust gate; core `src/probe/recording_decode.rs`, `qr.rs` keeps the primitives and re-exports it; per-recording burn sets, #186 fixtures) → load `.claude/skills/recording-decode`
 - Burn-isolated slot recovery in the recording … → burn-region-recovery.md
 - CG-chain receiver-side verdict → cg-chain-verify.md
 - RESOLUME-SNV cg OBS on the genlock fleet → resolume-cg-obs.md
@@ -50,7 +51,8 @@ Rules live in `.claude/rules/` and auto-load on their `paths:`. One short line p
 - SRT A/V-sync tap safety → srt-tap-safety.md
 - Decode/recognition geometry or algorithm … → pattern-change-needs-decode-fixture.md
 - imag-nb swap → imag-nb-provisioning.md
-- The ONE shared OBS-box appliance baseline → obs-box-baseline.md
+- OBS-box appliance baseline → obs-box-baseline.md + obs-box-gpu-perf.md
+- dstack NIC standard → nic-standard.md
 - The ONE Windows OBS-box baseline → obs-box-baseline-win.md
 - strih-snv Linux provisioning → strih-linux-provisioning.md
 - strih-snv session apps → strih-session-apps.md
@@ -184,7 +186,7 @@ Rules live in `.claude/rules/` and auto-load on their `paths:`. One short line p
 - The full-path E2E's BLOCKING YouTube stage → youtube-leg-e2e-stage.md
 - The CG segments' measurement clip, never … → measurement-clip.md
 - Pixel proof for merge-classified slots with … → missing-slot-pixels.md
-- E2E recordings retention → recordings-retention.md
+- Recordings → recordings-retention.md + strih-recordings-keep.md
 - OBS deploy/backup DIRECTORY retention → obs-backup-retention.md
 - Absolute e2e latency + freeze bounds → e2e-latency-gate.md
 - The 8 h stream-output A/V soak → av-soak.md
@@ -194,7 +196,7 @@ Rules live in `.claude/rules/` and auto-load on their `paths:`. One short line p
 - imag-nb power/thermal envelope → imag-power-envelope.md
 - imag display-path drift facets → imag-display-path.md
 - strih/stream :8899 BundleStateServer … → bundle-state-watchdog.md
-- bundle-state SERVER internals → bundle-state-gather-latency.md
+- bundle-state server, stream-output window → bundle-state-gather-latency.md + stream-output-verdict.md
 - non-60 source-cadence alert → cadence-watchdog.md
 - OBS audio-timeline-lag alert → audio-lag-watchdog.md
 - Render-freeze / relock-storm alert → render-freeze-watchdog.md
@@ -241,8 +243,6 @@ Rules live in `.claude/rules/` and auto-load on their `paths:`. One short line p
 **NEVER delete `targets.md`** — it contains IP addresses for all deployment targets (Windows and cameras). This file has been accidentally deleted multiple times during PR cleanup. DO NOT remove it.
 
 ## Every-ticket rules (full text in `.claude/rules/`, issue 1552)
-
-Pointers; the rule file holds the incidents and the full recipe.
 
 - a `fix: #N` / `close #N` substring in ANY commit, PR title or PR body auto-closes #N on merge (negation does not protect) — write `fix(#N):` or `issue N` → `commit-message-gotchas.md`
 - a commit message with a backtick, `$` or `%` goes through the quoted heredoc (`<<'EOF'`), never a double-quoted `-m` → `commit-message-gotchas.md`

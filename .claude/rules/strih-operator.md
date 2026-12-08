@@ -119,10 +119,11 @@ as frozen. The strih panel always has live Multiview tiles, so this has not happ
 
 Setup and verify agree on it: setup-strih STARTS a stopped hub on the strih role right after step 14
 (the same `13-hub-live` gate, `systemctl is-active` first; a running hub is restarted only when its
-install changed, issue 1485). It runs
-there because the unit's `LoadCredential` needs the room secret step 14 writes: a start in step 13 on
-a fresh Janus box looped on 243/CREDENTIALS while `systemctl start` (a simple service) returned 0. So
-the start is confirmed by `strih_intercom_hub_crash_loop`, and a loop fails setup by name. The old enable-only
+install changed, issue 1485). It ran there because the pre-1.9.43 unit's `LoadCredential` needed the
+Janus room secret the old step 14 wrote (a start in step 13 on a fresh Janus box looped on
+243/CREDENTIALS while `systemctl start` returned 0); since issue 1487 step 14 removes Janus and the
+unit loads no Janus credential, and the start stays after it. A simple service's start returns 0
+before an exec-time failure, so the start is confirmed by `strih_intercom_hub_crash_loop`, and a loop fails setup by name. The old enable-only
 rule was the parallel-run contract; `tests/intercom_hub_provisioning.rs` now pins the role split.
 
 **The X reads** go through ONE helper, `strih_kiosk_x_run EUID USER HOME SECONDS CMD...` in

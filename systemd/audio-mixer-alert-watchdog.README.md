@@ -112,7 +112,7 @@ logging) is machine-channel only -- paging silence needs a production gate, an o
 # 0. Redeploy the bundle-state server tree (every file of scripts/lib/bundle-state-files.txt, which
 #    now carries bundle_state_audio_rx.py) to strih-snv, stream-snv, strih-pp, stream-pp; restart
 #    strih-bundle-state-server.service; then read the facet (read-only):
-for h in 10.77.9.202 10.77.9.204 strih-pp.lan stream-pp.lan; do
+for h in 10.77.9.202 10.77.9.204 strih-pp.remote.lan stream-pp.remote.lan; do
   curl -s "http://$h:8899/bundle-state.json" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(json.dumps(d.get("audio_rx"), indent=1), d.get("audio_mix_session"))'
 done
 #    Expect one entry per box (`obs-vban:Zvuk z mixu` / `obs-vban:ASIO zvuk` / `dante`), pairs > 0

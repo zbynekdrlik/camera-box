@@ -1,0 +1,275 @@
+"""Issue 1569 -- the stream program audio's OBS sync offset is a BOX FACT, seeded at each OBS start and graded.
+
+WHY (6.12.2026): stream-pp's JPEG XS program pin went 3 -> 100 ms (a resend reserve), and the program audio
+`Zvuk z mixu` moved 180 -> 277 ms with it so the stream A/V stayed where it was. That 277 lived only in the
+running OBS (the saved collection still read 180), so an OBS crash would have put the A/V 97 ms off. Now:
+
+  * STRIH_PROGRAM_AUDIO_SYNC_MS (scripts/strih-boxes/*.env): stream-pp 277, stream-snv 123, the strih role none;
+    the loader refuses anything but none / an integer -950..20000, and none on the stream role;
+  * the stream seed manifest carries "program_audio_sync_ms"; strih_scenes.py --bootstrap sets it on the
+    program-audio input (program_audio_vban.ensure_audio_sync_offset) (update-only, read back) and names it in the seed line;
+  * verify-strih's (audio-sync) row reads the running OBS (program_audio_vban.py --sync-offset) against the fact.
+
+Tier-0: pytest + bash only.
+"""
+import importlib.util
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+REPO = Path(__file__).resolve().parent.parent.parent
+SCRIPTS = REPO / "scripts"
+FACTS = SCRIPTS / "lib" / "strih-box-facts.sh"
+PROVISION = SCRIPTS / "lib" / "strih-provision.sh"
+ROLE = SCRIPTS / "lib" / "obs-box-role.sh"
+BOXES = SCRIPTS / "strih-boxes"
+LEAKY = ("STRIH_LX_IP", "STRIH_LX_HOST", "STRIH_BOXES_DIR", "OBS_FLEET", "OBS_BOX_AUDIO_SYNC_READER",
+         "OBS_BOX_AUDIO_SYNC_MANIFEST", "OBS_WS_HOST")
+
+
+def _load(name):
+    spec = importlib.util.spec_from_file_location(name + "_1569", SCRIPTS / (name + ".py"))
+    m = importlib.util.module_from_spec(spec)
+    sys.path.insert(0, str(SCRIPTS))
+    spec.loader.exec_module(m)
+    return m
+
+
+def _scenes():
+    return _load("strih_scenes")
+
+
+def _pav():
+    return _load("program_audio_vban")
+
+
+def _bash(body, *args, env=None):
+    harness = "set -euo pipefail\n" + "".join('. "%s"\n' % s for s in (FACTS, PROVISION, ROLE)) + body
+    e = {k: v for k, v in os.environ.items() if k not in LEAKY}
+    if env:
+        e.update(env)
+    return subprocess.run(["bash", "-c", harness, "harness", *args], capture_output=True, text=True, env=e,
+                          cwd=str(REPO), timeout=60)
+
+
+def _boxes_with(tmp_path, box, value):
+    d = tmp_path / "boxes"
+    shutil.copytree(BOXES, d)
+    p = d / ("%s.env" % box)
+    lines = p.read_text().splitlines(keepends=True)
+    out = [("STRIH_PROGRAM_AUDIO_SYNC_MS=%s\n" % value) if ln.startswith("STRIH_PROGRAM_AUDIO_SYNC_MS=") else ln
+           for ln in lines]
+    assert out != lines or value in ("277", "123", "none")
+    p.write_text("".join(out))
+    return d
+
+
+# --- the fact --------------------------------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("box,want", [("stream-pp", "277"), ("stream-snv", "123"), ("strih-pp", "none"),
+                                      ("strih-snv", "none")])
+def test_the_committed_facts(box, want):
+    r = _bash('strih_box_load "$1" >/dev/null; strih_lx_program_audio_sync_ms', box)
+    assert r.returncode == 0, r.stderr
+    assert r.stdout == want
+
+
+@pytest.mark.parametrize("value", ["-950", "0", "20000", "-1"])
+def test_the_loader_takes_an_obs_range_integer(tmp_path, value):
+    d = _boxes_with(tmp_path, "stream-pp", value)
+    r = _bash('strih_box_load stream-pp >/dev/null; strih_lx_program_audio_sync_ms', env={"STRIH_BOXES_DIR": str(d)})
+    assert r.returncode == 0, r.stderr
+    assert r.stdout == value
+
+
+@pytest.mark.parametrize("value", ["-951", "20001", "277.5", "0277", "+277", "abc", "", "２７７", "-0x1"])
+def test_the_loader_refuses_anything_else(tmp_path, value):
+    d = _boxes_with(tmp_path, "stream-pp", value)
+    r = _bash('strih_box_load stream-pp >/dev/null', env={"STRIH_BOXES_DIR": str(d), "LC_ALL": "C.UTF-8"})
+    assert r.returncode != 0
+    assert "STRIH_PROGRAM_AUDIO_SYNC_MS" in r.stderr
+
+
+def test_the_stream_role_must_declare_it(tmp_path):
+    d = _boxes_with(tmp_path, "stream-snv", "none")
+    r = _bash('strih_box_load stream-snv >/dev/null', env={"STRIH_BOXES_DIR": str(d)})
+    assert r.returncode != 0
+    assert "on the stream role, not none" in r.stderr
+
+
+def test_the_strih_role_may_declare_an_offset(tmp_path):
+    d = _boxes_with(tmp_path, "strih-pp", "40")
+    r = _bash('strih_box_load strih-pp >/dev/null; strih_lx_program_audio_sync_ms', env={"STRIH_BOXES_DIR": str(d)})
+    assert r.returncode == 0, r.stderr
+    assert r.stdout == "40"
+
+
+# --- the manifest + the seeder -----------------------------------------------------------------------------------------
+
+def test_the_stream_manifest_carries_the_offset():
+    m = _scenes()
+    r = _bash('strih_box_load stream-pp >/dev/null; obs_box_stream_seed_manifest_json')
+    assert r.returncode == 0, r.stderr
+    assert m.parse_program_audio_sync_ms(r.stdout) == 277
+    assert m.parse_program_audio_input(r.stdout) == "Zvuk z mixu"
+
+
+@pytest.mark.parametrize("text,want", [('{"program_audio_sync_ms": 277}', 277), ('{"program_audio_sync_ms": -40}', -40),
+                                       ('{}', None), ('{"program_audio_sync_ms": true}', None),
+                                       ('{"program_audio_sync_ms": "277"}', None), ('{"program_audio_sync_ms": 2.5}', None),
+                                       ('not json', None), ('[277]', None)])
+def test_parse_program_audio_sync_ms(text, want):
+    assert _pav().parse_program_audio_sync_ms(text) == want
+
+
+class _FakeObs:
+    """A WS fake holding one input's sync offset; `refuse` makes SetInputAudioSyncOffset a no-op."""
+
+    def __init__(self, offset, name="Zvuk z mixu", refuse=False):
+        self.offset, self.name, self.refuse, self.calls = offset, name, refuse, []
+
+    def req(self, req_type, data=None, ignore_err=False):
+        self.calls.append((req_type, dict(data or {})))
+        if req_type == "GetInputList":
+            return {"inputs": [{"inputName": self.name, "inputKind": "dante_input"}]}
+        if req_type == "GetInputAudioSyncOffset":
+            return {"inputAudioSyncOffset": self.offset} if self.offset is not None else {}
+        if req_type == "SetInputAudioSyncOffset" and not self.refuse:
+            self.offset = data["inputAudioSyncOffset"]
+        return {}
+
+
+def _sets(obs):
+    return [d for t, d in obs.calls if t == "SetInputAudioSyncOffset"]
+
+
+def test_the_seeder_sets_a_differing_offset_and_reads_it_back():
+    obs = _FakeObs(180)
+    assert _pav().ensure_audio_sync_offset(obs, "Zvuk z mixu", 277) == "sync 277 ms (was 180)"
+    assert _sets(obs) == [{"inputName": "Zvuk z mixu", "inputAudioSyncOffset": 277}]
+    assert obs.offset == 277
+
+
+def test_the_seeder_leaves_a_matching_offset_untouched():
+    obs = _FakeObs(277)
+    assert _pav().ensure_audio_sync_offset(obs, "Zvuk z mixu", 277) == "sync 277 ms"
+    assert _sets(obs) == []
+
+
+def test_the_seeder_names_a_refused_write():
+    obs = _FakeObs(180, refuse=True)
+    st = _pav().ensure_audio_sync_offset(obs, "Zvuk z mixu", 277)
+    assert st == "sync still 180 ms, wanted 277 (SetInputAudioSyncOffset refused)"
+
+
+def test_the_seeder_never_writes_an_unreadable_offset():
+    obs = _FakeObs(None)
+    assert _pav().ensure_audio_sync_offset(obs, "Zvuk z mixu", 277) == "sync unreadable"
+    assert _sets(obs) == []
+
+
+@pytest.mark.parametrize("offset,name,want", [(277, "Zvuk z mixu", "277"), (-40, "Zvuk z mixu", "-40"),
+                                              (277, "other", "absent"), (None, "Zvuk z mixu", "unreadable")])
+def test_the_reader(offset, name, want):
+    assert _pav().audio_sync_offset_of(_FakeObs(offset, name=name), "Zvuk z mixu") == want
+
+
+def test_bootstrap_wires_the_offset_only_when_the_manifest_declares_it():
+    src = (SCRIPTS / "strih_scenes.py").read_text()
+    assert src.count("audio_sync_ms=parse_program_audio_sync_ms(manifest_text)") == 1
+    body = src.split("def bootstrap(", 1)[1].split("\ndef ", 1)[0]
+    assert "if audio_sync_ms is not None:" in body
+    assert "ensure_audio_sync_offset(obs, audio_name, audio_sync_ms)" in body
+
+
+# --- the verify row ------------------------------------------------------------------------------------------------------
+
+FAKE_READER = r'''
+import os, sys
+assert "--sync-offset" in sys.argv
+mode = os.environ["FAKE_MODE"]
+if mode == "unreachable":
+    print("unreachable: ConnectionRefusedError: [Errno 111] Connection refused")
+    sys.exit(2)
+if mode == "crash":
+    sys.stderr.write("Traceback: boom\n")
+    sys.exit(1)
+sys.stderr.write("DeprecationWarning: a library line first\n")
+print(mode)
+'''
+
+
+def _grade(tmp_path, mode, box="stream-pp"):
+    fake = tmp_path / "fake_reader.py"
+    fake.write_text(FAKE_READER)
+    body = ('ok() { echo "OK|$*"; }; bad() { echo "FAIL|$*"; }; note() { echo "NOTE|$*"; }\n'
+            'strih_box_load "$1" >/dev/null; obs_box_stream_audio_sync_grade "$2"')
+    r = _bash(body, box, str(SCRIPTS), env={"OBS_BOX_AUDIO_SYNC_READER": str(fake), "FAKE_MODE": mode,
+                                           "OBS_BOX_AUDIO_SYNC_MANIFEST": str(tmp_path / "seed.json")})
+    assert r.returncode == 0, r.stderr
+    lines = r.stdout.splitlines()
+    assert len(lines) == 1, lines
+    return lines[0].split("|", 1)
+
+
+def test_the_row_passes_the_fact_value(tmp_path):
+    st, text = _grade(tmp_path, "277")
+    assert st == "OK", text
+    assert "(audio-sync) Zvuk z mixu sync offset 277 ms" in text
+
+
+def test_the_row_fails_a_drifted_offset(tmp_path):
+    st, text = _grade(tmp_path, "180")
+    assert st == "FAIL"
+    assert "reads 180 ms, the box fact says 277 ms" in text
+
+
+def test_the_row_notes_an_obs_that_does_not_answer(tmp_path):
+    st, text = _grade(tmp_path, "unreachable")
+    assert st == "NOTE"
+    assert "graded while OBS runs" in text
+
+
+@pytest.mark.parametrize("mode,needle", [("absent", "absent from the OBS collection"), ("crash", "reader failed (rc 1")])
+def test_the_row_fails_a_missing_input_or_a_reader_failure(tmp_path, mode, needle):
+    st, text = _grade(tmp_path, mode)
+    assert st == "FAIL"
+    assert needle in text
+
+
+def test_the_row_is_a_note_on_a_box_without_the_fact(tmp_path):
+    st, text = _grade(tmp_path, "277", box="strih-pp")
+    assert st == "NOTE"
+    assert "declares no STRIH_PROGRAM_AUDIO_SYNC_MS" in text
+
+
+def test_verify_runs_the_row_on_the_stream_role_only():
+    line = [ln for ln in (SCRIPTS / "verify-strih.sh").read_text().splitlines()
+            if 'obs_box_stream_audio_sync_grade "$HERE"' in ln]
+    assert len(line) == 1
+    assert line[0].startswith("else obs_box_stream_encoder_grade")
+
+
+def test_the_strih_manifest_never_names_the_offset():
+    r = _bash('strih_box_load strih-pp >/dev/null; obs_box_stream_seed_manifest_json')
+    assert "program_audio_sync_ms" not in r.stdout
+
+
+def test_strih_scenes_re_exports_the_seeder_pieces():
+    m = _scenes()
+    obs = _FakeObs(180)
+    assert m.ensure_audio_sync_offset(obs, "Zvuk z mixu", 277) == "sync 277 ms (was 180)"
+    assert m.parse_program_audio_sync_ms('{"program_audio_sync_ms": 5}') == 5
+
+
+def test_the_reader_cli_is_unreachable_rc2_without_obs(tmp_path):
+    man = tmp_path / "seed.json"
+    man.write_text('{"program_audio_input": "x"}')
+    r = subprocess.run([sys.executable, str(SCRIPTS / "program_audio_vban.py"), "--sync-offset", "--host", "192.0.2.1",
+                        "--port", "4455", "--manifest", str(man)], capture_output=True, text=True, timeout=60)
+    assert r.returncode == 2, r.stdout + r.stderr
+    assert r.stdout.startswith("unreachable: ")

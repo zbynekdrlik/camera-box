@@ -430,18 +430,15 @@ sibling. The E-core pin of the decode is empty on AMD (no `cpu_atom`).
 - **Tests:** `tests/python/test_obs_box_background_1387.py` (stubs + moved paths, the real installer, runner
   and gather), the `background` row in `tests/obs_box_baseline_1357.rs`.
 
-## EEE off on every wired NIC (row `eee`, owner 20.11.2026 via dstack#465)
+## dstack's NIC standard on every wired NIC (row `nic-standard`, issue 1577)
 
-EEE enabled on ANY wired NIC of a rig box is a serious failure (owner). `obs_box_eee_off_cmds` turns it off on
-every `/sys/class/net` entry with a `device` link that is not wireless, up or down, from three places: the
-immediate apply, rc.local (boot) and the networkd-dispatcher hook. Flow control stays scoped to the rig NIC.
-**The follow-the-device half:** r8152 forgets `--set-eee` on every USB re-attach, and the networkd-dispatcher
-hook never fires for a NetworkManager NIC (stream-snv rig0 read `enabled - inactive` again after dstack's
-unbind/bind, 20.11.2026). `obs_box_eee_udev_install` writes `/etc/udev/rules.d/70-obs-box-eee-off.rules`
-(`ACTION=="add", SUBSYSTEM=="net"`, wired only, `RUN+=` ethtool), applied at add before the link comes up:
-a set on an UP link renegotiates it (a ~4 s outage). Row `eee` FAILs on any wired NIC reading enabled
-(also `enabled - inactive`) or unreadable, or a rule that is not byte-identical to `obs_box_eee_udev_rule`.
-dstack's `tools/linux/nic-standard-check.py` grades the same rule independently.
+The baseline holds NO NIC value and no setter (owner 20.11.2026, dstack#465): `obs_box_network_tuning`
+installs dstack's pinned standard + checker + setter with the `obs-box` launcher
+(`nic_standard_install ROOT obs-box`) and applies it at once (`nic_standard_apply_now`, dry run first);
+the networkd-dispatcher hook and rc.local run the launcher (whole box). v11 says EEE off and pause rx/tx
+off on every wired NIC; an OBS box names no `--no-dante` NIC. Row `nic-standard` FAILs unless the pinned
+files, the obs-box launcher and the udev add rule are installed and dstack's checker exits 0. Full
+detail: `.claude/rules/nic-standard.md`.
 
 ## The rig time zone (item `obs_box_timezone`, grader row `timezone`, issue 1415)
 
@@ -551,7 +548,7 @@ kiosk tests are scoped to `obs_box_kiosk` for exactly that reason).
 
 verify-imag check `(bb)` and verify-strih item 32 run the SAME `obs_box_baseline_verdict`, so a
 row that passes on one box means the same thing on the other. It grades what the baseline WRITES,
-not only what it says it did: the rc.local EEE hook, the apt kernel holds (a generic kernel package
+not only what it says it did: the rc.local NIC-standard hook, the apt kernel holds (a generic kernel package
 + `lowlatency-kernel`), the iGPU max-frequency pin unit on an iGPU-only box, OBS
 `ProcessPriority=High` in global.ini, every `obs_box_dejitter_user_units` member masked for the
 desktop user (a `--user` mask silently no-ops when the user bus is down, which is exactly why it is

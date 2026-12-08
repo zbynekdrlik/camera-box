@@ -1911,6 +1911,11 @@ The CI lint `shellcheck -S warning scripts/*.sh scripts/lib/*.sh` froze dev1 twi
   A killed run (exit 137 / signal 9) means a script's closure grew past the bound. Find it per file:
   `systemd-run --user --scope --collect -p MemoryMax=1500M -p MemorySwapMax=0 "$sc" -x -S warning <file>`
   under `/usr/bin/time -f %M`; the file over 1 GB needs the directive.
+  Not every file over 1 GB carries it: the single-camera live tools already read 2.1-3.0 GB under `-x`
+  (issue 1577, 7.12.2026: `scripts/lib/cambox-live-target.sh` 2.1 GB alone through its fleet/heartbeat
+  closure, `cambox-intercom-deploy.sh` 2.7 GB on origin/dev before that change, 3.0 GB after,
+  `cambox-nic-standard-apply.sh` 2.6 GB), so a per-file `-x` check of them needs `MemoryMax=5G`; without
+  `-x` each passes in the 3G scope.
 - **A comment line that starts with the word `shellcheck`** (`# shellcheck 0.10.0+ knows`,
   `#   shellcheck_pin_install DIR`) is parsed as a directive and fails SC1073 (an error). Reflow the
   comment so the word never starts it.

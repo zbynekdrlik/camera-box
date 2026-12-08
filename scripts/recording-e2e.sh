@@ -157,6 +157,10 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # strih_platform() above; the Windows path stays byte-identical (an empty prefix, no banner).
 # shellcheck source=scripts/lib/strih-snv-preflight.sh
 . "$HERE/lib/strih-snv-preflight.sh"
+# issue 1575: the live stream-output zero-loss window of strih + stream, read over HTTP (one GET per
+# box from its :8899 server, no ssh, no OBS-WebSocket) and graded by stream_output_verdict.py.
+# shellcheck source=scripts/lib/event-stream-output-facet.sh
+. "$HERE/lib/event-stream-output-facet.sh"
 # #863: WARN-only (never `exit`) verification that the PERMANENT cam2-painter.service genuinely
 # came back active + painting after cleanup() restarts it below -- a fire-and-forget restart call
 # that used to be a silent no-op (the permanent painter unit was never installed, see #863).
@@ -441,6 +445,8 @@ IMAG_OFFLINE_ACK_REASON="$(cambox_offline_ack_reason "imag")"
 # JPEG XS), resolved once from the box facts below; the JPEG XS checks before the recording.
 # shellcheck source=scripts/lib/program-inputs.sh
 . "$HERE/lib/program-inputs.sh"
+# shellcheck source=scripts/lib/cambox-intercom-burn.sh
+. "$HERE/lib/cambox-intercom-burn.sh"  # issue 1566: the burn unit takes production's intercom value
 # issue 1387 slice 2: the BLOCKING JPEG XS link continuity gate (a lost or concealed slice in the window = RED).
 # shellcheck source=scripts/lib/jxs-link-continuity.sh
 . "$HERE/lib/jxs-link-continuity.sh"
@@ -982,6 +988,9 @@ fi
 # per MikroTik; a FAIL here is a network problem to fix (or a deliberate change to --capture + PR).
 echo "[0/8] venue network rules gate -- the SNV MikroTiks must pass the network rules (issue 1554)"
 "$HERE/netcfg-rules.sh" --venue snv || exit 1
+
+echo "[0/8] stream output zero-loss window -- render, GPU, program input and consumers clean over minutes (issue 1575)"
+event_stream_output_gate "$HERE" strih "$STRIH" stream "$STREAM" || exit 1
 
 # DanteSync NTP+PTP precondition gate (#7) — THE FIRST hard step. The whole test is
 # worthless unless EVERY measured node (cam1, cam2, strih, stream) is BOTH NTP-synced
@@ -2913,12 +2922,14 @@ sshpass -p "$CAM_PW" ssh -o StrictHostKeyChecking=no root@"$CAM1_IP" \
    $(v4l2_neutral_set_default_cmd) \
    $(cpu_affinity_burn_resolve_cmd) \
    $(cambox_jxs_burn_setenv_resolve_cmd) \
+   $(cambox_intercom_burn_setenv_resolve_cmd) \
    rm -f /tmp/cbox-burn.log; \
    systemd-run --unit=$CAM1_BURN_UNIT --collect \
      --property=Restart=on-failure --property=RestartSec=3 --property=StartLimitIntervalSec=0 \
      --property=StandardOutput=append:/tmp/cbox-burn.log --property=StandardError=append:/tmp/cbox-burn.log \
      \$CPU_AFFINITY_BURN_PROPERTY \
      \$CAMBOX_JXS_BURN_SETENV \
+     \$CAMBOX_INTERCOM_BURN_SETENV \
      --setenv=CAMERA_BOX_GRABBER_OVERRATE_SELFHEAL=1 --setenv=CAMERA_BOX_GENLOCK_FPS=$GENLOCK_FPS --setenv=CAMERA_BOX_BURN_RUN_ID=$SRC_BURN_RUN_ID \
      --setenv=CAMERA_BOX_CAPTURE_STATS=/tmp/cam1-capture-stats.txt --setenv=NDI_RUNTIME_DIR_V6=/usr/lib/ndi \
      $CAM1_BURN_BIN"
@@ -3006,12 +3017,14 @@ if [ "${ALL_CAMBOX:-0}" = "1" ]; then
        $(v4l2_neutral_set_default_cmd) \
        $(cpu_affinity_burn_resolve_cmd) \
        $(cambox_jxs_burn_setenv_resolve_cmd) \
+       $(cambox_intercom_burn_setenv_resolve_cmd) \
        rm -f /tmp/cbox-burn-${_cn}.log; \
        systemd-run --unit=$_cunit --collect \
          --property=Restart=on-failure --property=RestartSec=3 --property=StartLimitIntervalSec=0 \
          --property=StandardOutput=append:/tmp/cbox-burn-${_cn}.log --property=StandardError=append:/tmp/cbox-burn-${_cn}.log \
          \$CPU_AFFINITY_BURN_PROPERTY \
          \$CAMBOX_JXS_BURN_SETENV \
+         \$CAMBOX_INTERCOM_BURN_SETENV \
          ${_cnodisplay_setenv}--setenv=CAMERA_BOX_GRABBER_OVERRATE_SELFHEAL=1 --setenv=CAMERA_BOX_GENLOCK_FPS=$GENLOCK_FPS --setenv=CAMERA_BOX_BURN_RUN_ID=$_cburn \
          --setenv=NDI_RUNTIME_DIR_V6=/usr/lib/ndi \
          $_cbin"

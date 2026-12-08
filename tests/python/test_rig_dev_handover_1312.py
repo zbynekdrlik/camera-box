@@ -300,7 +300,7 @@ def test_clock_obs_net_audiolag_genlock_items():
         "answer) -- reach-gated box, skipping this pass (no fetch, no page)\n")
     assert _item("clock").decide({"clock": (pp_away, 0)})["status"] == d.OK
     pp_lost = CLOCK_ALL_OK + (
-        "2026-10-11 [dantesync-clock-alert-watchdog] stream-pp (stream-pp.lan): reachable=1 verdict=NO_CLOCK "
+        "2026-10-11 [dantesync-clock-alert-watchdog] stream-pp (stream-pp.remote.lan): reachable=1 verdict=NO_CLOCK "
         "reason=wrong_gm\n")
     assert _item("clock").decide({"clock": (pp_lost, 0)})["status"] == d.FORGOT
 

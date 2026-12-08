@@ -1065,48 +1065,81 @@ fn setup_device_installs_mpv_for_lipsync_drm_playback_1187() {
 }
 
 // ============================================================================================
-// issue 1234 -- cam5/6/7 sit behind an unmanaged QNAP 2.5G switch that aggregates all three
-// onto one uplink. The `optimize-nic` networkd-dispatcher hook (STEP 14) blanket-disables
-// ethernet flow control (`ethtool -A "$IFACE" rx off tx off`) on EVERY interface, so the QNAP
-// has no way to backpressure the cameras and line-rate NDI bursts overflow its egress queue
-// (silent drop, no counter) -- measured live (iperf3 UDP loss 8-14x worse with pause off,
-// qr-align spread 163-219 ids with pause off vs 0-2 with pause on). Fix: ADVERTISE flow control
-// (`rx on tx on`) instead of forcing it off -- the actual negotiated result is decided by the
-// link partner, so a direct CRS310 link (which advertises pause off) still negotiates OFF; only
-// the cam5/6/7 links behind the unmanaged aggregator actually change behavior.
+// issue 1577 supersedes issue 1234 on the camboxes: the NIC values are dstack's ONE standard and
+// dstack's own setter, never a camera-box copy. Issue 1234 measured that pause advertised ON helped
+// cam5/6/7 behind the unmanaged QNAP aggregator; dstack answered with `--no-dante` (v0.6.254): the
+// cambox launcher names every onboard port, so an autonegotiated pause is kept there.
 // ============================================================================================
 
-/// RED before the fix: `setup-device.sh`'s `optimize-nic` hook must advertise flow control ON
-/// at BOTH call sites (the networkd-dispatcher hook body + the immediate current-interface
-/// apply loop), and must NOT contain the old disable-it-everywhere literal anywhere.
+/// STEP 14 installs dstack's pinned standard + checker + setter with the cambox launcher and applies
+/// it at once; the networkd-dispatcher hook runs the launcher; no ethtool value literal of our own
+/// remains. ethtool is installed before the immediate apply (the setter reads every NIC with it).
 #[test]
-fn setup_device_advertises_flow_control_on_not_off_1234() {
+fn setup_device_takes_its_nic_values_from_dstacks_standard_1577() {
     let body = read_script();
-    let on_count = body.matches(r#"ethtool -A "$IFACE" rx on tx on"#).count();
-    assert_eq!(
-        on_count, 2,
-        "1234: expected exactly 2 `ethtool -A \"$IFACE\" rx on tx on` call sites (the \
-         networkd-dispatcher hook body + the immediate current-interface apply loop), found {on_count}"
+    // issue 1577 round 3: STEP 14's install (ethtool, dstack's files + the cambox launcher + the udev
+    // rule, the routable hook) moved into ONE lib function the live apply
+    // (scripts/cambox-nic-standard-apply.sh) calls too; setup calls it before the immediate apply.
+    let install = body
+        .find("nic_standard_cambox_install \"$(_nic_standard_root)\" || fail")
+        .expect("STEP 14 installs the cambox half through the shared lib function");
+    let apply = body
+        .find("nic_standard_apply_now || fail")
+        .expect("the immediate apply");
+    assert!(
+        install < apply,
+        "1577: the cambox install (ethtool first) must run before the immediate apply"
+    );
+    let lib = std::fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("scripts/lib/nic-standard.sh"),
+    )
+    .expect("scripts/lib/nic-standard.sh");
+    let func = lib
+        .split("nic_standard_cambox_install() {")
+        .nth(1)
+        .and_then(|rest| rest.split("\n}\n").next())
+        .expect("nic_standard_cambox_install's body");
+    let eth = func
+        .find("nic_standard_ensure_ethtool || return 1")
+        .expect("ethtool first");
+    let inst = func
+        .find("nic_standard_install \"$root\" cambox || return 1")
+        .expect("dstack's files + the cambox launcher");
+    assert!(
+        eth < inst,
+        "1577: ethtool must be installed before dstack's setter can be installed and run"
     );
     assert!(
-        !body.contains(r#"ethtool -A "$IFACE" rx off tx off"#),
-        "1234: setup-device.sh must NOT disable flow control any more -- disabling it prevents \
-         the unmanaged QNAP aggregator behind cam5/6/7 from backpressuring the cameras, which \
-         overflows its egress buffer under 3x line-rate NDI load and destabilizes qr-align"
+        func.contains("nic_standard_hook_install \"this cambox\" || return 1"),
+        "1577: the routable hook is written by the shared install"
     );
-    // The EEE-off lines are UNCHANGED by this ticket -- only flow control flips.
-    let eee_count = body.matches(r#"eee off"#).count();
+    let hook = lib
+        .split("nic_standard_hook_install() {")
+        .nth(1)
+        .and_then(|rest| rest.split("\n}\n").next())
+        .expect("nic_standard_hook_install's body");
     assert!(
-        eee_count >= 2,
-        "1234: the EEE-off lines must stay untouched (still >= 2 `eee off` occurrences), found {eee_count}"
-    );
-    assert!(
-        body.contains("echo \"  Flow control: advertised\""),
-        "1234: the STEP 14 summary echo must say the flow-control line was flipped to advertised, \
-         not left claiming 'disabled'"
+        hook.contains("nic_standard_dispatcher_hook_text \"$where\""),
+        "1577: the ONE hook writer renders the hook text of nic_standard_dispatcher_hook_text"
     );
     assert!(
-        !body.contains("echo \"  Flow control: disabled\""),
-        "1234: the stale 'Flow control: disabled' summary echo must be gone"
+        lib.contains("apt-get install -y -qq ethtool --no-upgrade; } </dev/null"),
+        "1577: the ethtool install keeps STEP 14's apt line and never reads the caller's stdin"
     );
+    assert!(
+        lib.contains("\"$(nic_standard_hook_cmd)\""),
+        "1577: the routable hook runs the launcher line of nic_standard_hook_cmd"
+    );
+    for banned in [
+        "rx on tx on",
+        "rx off tx off",
+        "ethtool -A",
+        "ethtool --set-eee",
+        "echo \"  Flow control:",
+    ] {
+        assert!(
+            !body.contains(banned),
+            "1577: setup-device.sh must not carry its own NIC value `{banned}` -- dstack's standard owns it"
+        );
+    }
 }

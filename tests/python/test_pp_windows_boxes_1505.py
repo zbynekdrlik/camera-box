@@ -45,7 +45,7 @@ def _launch(*args):
 # --- the per-box table ------------------------------------------------------------------------------
 
 @pytest.mark.parametrize("box,mcp,host,ahk,profile", [
-    ("resolume-pp", "win-resolume-pp", "resolume-pp.lan", "guard", "cg"),
+    ("resolume-pp", "win-resolume-pp", "resolume-pp.remote.lan", "guard", "cg"),
     ("grading-pp", "win-grading-pp", "10.76.8.62", "0", ""),
 ])
 def test_each_pp_windows_box_has_its_mcp_address_ahk_mode_and_profile(box, mcp, host, ahk, profile):
@@ -121,7 +121,7 @@ def test_the_python_fleet_twin_reads_the_grading_pp_row(monkeypatch):
 
 @pytest.mark.parametrize("box,mcp,host,ident", [
     ("grading-pp", "win-grading-pp", "10.76.8.62", "NOTEBOOKASUS"),
-    ("resolume-pp", "win-resolume-pp", "resolume-pp.lan", "resolume-pp"),
+    ("resolume-pp", "win-resolume-pp", "resolume-pp.remote.lan", "resolume-pp"),
 ])
 def test_the_deploy_plan_names_the_box_mcp_host_identity_and_the_pinned_zip(tmp_path, box, mcp, host, ident):
     env = winrel._release(tmp_path)
@@ -164,7 +164,7 @@ def test_grading_pp_ahk_steps_are_noops_and_resolume_pp_ahk_is_guarded(tmp_path)
 # --- the launch planner -----------------------------------------------------------------------------
 
 @pytest.mark.parametrize("box,mcp,host", [("grading-pp", "win-grading-pp", "10.76.8.62"),
-                                          ("resolume-pp", "win-resolume-pp", "resolume-pp.lan")])
+                                          ("resolume-pp", "win-resolume-pp", "resolume-pp.remote.lan")])
 def test_the_launch_plan_names_the_box_mcp_and_host(box, mcp, host):
     r = _launch("--box", box, "--force")
     assert r.returncode == 0, r.stderr
@@ -185,7 +185,7 @@ def test_grading_pp_launch_has_no_title_check_and_names_its_missing_pin_baseline
 def test_resolume_pp_launch_checks_the_cg_title_and_uses_the_resolume_pin_baseline():
     out = _launch("--box", "resolume-pp").stdout
     assert "$wantProfile = 'cg'" in out
-    assert "latency_pins_verify.py --box resolume --host resolume-pp.lan" in out
+    assert "latency_pins_verify.py --box resolume --host resolume-pp.remote.lan" in out
     assert 'mark-imag-restart.sh --box resolume --reason "<why you relaunched>"' in out
     assert "NOT APPLICABLE" not in out
 

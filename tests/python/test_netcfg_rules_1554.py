@@ -437,7 +437,7 @@ def _with_export_lines(raw, extra):
 
 def test_what_the_router_changes_by_itself_is_no_drift_but_a_real_change_is():
     v = _venue("snv", ("router_snv",))
-    dns = '/ip dns static add address=10.76.8.202 comment="pp-dns-switch 202" name=strih-pp.lan ttl=30s type=A'
+    dns = '/ip dns static add address=10.76.8.202 comment="pp-dns-switch 202" name=strih-pp.remote.lan ttl=30s type=A'
     route = "/ip route add check-gateway=ping comment=nlvpn-dns dst-address=8.8.8.8/32 gateway=10.255.255.2"
     mangle = "/ip firewall mangle add action=mark-routing chain=prerouting comment=nlvpn disabled=yes"
     good = _with_export_lines(_raw("snv", "router_snv"), [dns, route, mangle])
@@ -448,7 +448,23 @@ def test_what_the_router_changes_by_itself_is_no_drift_but_a_real_change_is():
                                   mangle.replace(" disabled=yes", "")])
     assert not any(s == "DRIFT" for s, _, _ in _check(v, {"router_snv": flipped}, base)[0])
     renamed = _with_export_lines(_raw("snv", "router_snv"),
-                                 [dns.replace("name=strih-pp.lan", "name=strih-xx.lan"), route, mangle])
+                                 [dns.replace("name=strih-pp.remote.lan", "name=strih-xx.lan"), route, mangle])
+    assert any(s == "DRIFT" and h for s, h, _ in _check(v, {"router_snv": renamed}, base)[0])
+
+
+def test_the_pp_dns_switch_disabling_an_absent_pp_device_is_no_drift_1554():
+    # mikrotik-nlm 7.12.2026: the pp-dns-switch-v4 scheduler flips the ADDRESS and the DISABLED flag of
+    # its entries with PP-device presence on the SNV LAN (disabled = NXDOMAIN when absent). Release E2E
+    # 47872638766 refused on exactly that flip (cam1/4/6/7, dsg, cg-pp, resolume-pp, songs-pp .lan).
+    v = _venue("snv", ("router_snv",))
+    dns = '/ip dns static add address=10.77.9.61 comment="pp-dns-switch 61" name=cam1.lan ttl=30s type=A'
+    present = _with_export_lines(_raw("snv", "router_snv"), [dns])
+    base = {"router_snv": nr.export_hash(nr.parse_device(present, "full")["export"],
+                                         v["devices"][0]["drift_ignore"])}
+    absent = _with_export_lines(_raw("snv", "router_snv"),
+                                [dns.replace("address=10.77.9.61 ", "address=10.76.9.61 disabled=yes ")])
+    assert not any(s == "DRIFT" for s, _, _ in _check(v, {"router_snv": absent}, base)[0])
+    renamed = _with_export_lines(_raw("snv", "router_snv"), [dns.replace("name=cam1.lan", "name=cam9.lan")])
     assert any(s == "DRIFT" and h for s, h, _ in _check(v, {"router_snv": renamed}, base)[0])
 
 

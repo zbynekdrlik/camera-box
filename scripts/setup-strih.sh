@@ -89,6 +89,7 @@ if [ "${BASH_SOURCE[0]}" != "${0}" ]; then
 fi
 
 [ "${EUID:-$(id -u)}" -eq 0 ] || fail "run as root (sudo)"
+strih_recordings_keep_off || fail "issue 1565: the recordings rule could not be turned off (above)"   # first; on again only as the last action
 
 # issue 1357: the FIRST action, before any apt-get -- apt-get waits up to 10 min for a background apt
 # run's dpkg lock instead of failing at once (the shared baseline drop-in; setup-imag.sh runs it too).
@@ -544,7 +545,7 @@ if [ -n "${GH_TOKEN:-}" ]; then
   # issue 1386: the files come from origin dev, the list from this checkout -- prove the installed
   # tree is complete (the gather facade imports every facet module, bundle_state_windows the
   # server-side modules) before enabling the unit.
-  python3 -I -B -c 'import sys; sys.path.insert(0, "/opt/camera-box"); import bundle_state_gather, bundle_state_windows, bundle_state_video' \
+  python3 -I -B -c 'import sys; sys.path.insert(0, "/opt/camera-box"); import bundle_state_gather, bundle_state_windows, bundle_state_video, bundle_state_output' \
     || fail "issue 1386: /opt/camera-box holds a partial bundle-state server tree -- re-run from a current checkout"
   echo "  installed bundle-state server tree -> /opt/camera-box (${BUNDLE_STATE_SERVER_FILES[*]})"
   sudo -u "$DESKTOP_USER" XDG_RUNTIME_DIR="/run/user/$(id -u "$DESKTOP_USER")" sh -c 'systemctl --user enable strih-bundle-state-server.service && systemctl --user try-restart strih-bundle-state-server.service' 2>/dev/null \
@@ -646,6 +647,7 @@ if WHY="$(obs_box_step_applies 11b)"; then
 else
   echo "  SKIP: ${WHY}"; systemctl disable strih-nic-irq-affinity.service 2>/dev/null || true
 fi
+step "11d" "NVIDIA GPU at P0 under OBS load (issue 1569)"; obs_box_gpu_perf_install || fail "issue 1569: the GPU full-performance policy (above)"   # scripts/lib/obs-box-gpu-perf.sh: boot unit, powerd mask, driver hold; PowerMizer at every OBS start
 
 # ---------------------------------------------------------------------------------------------
 AUDIO_NAME="$(strih_lx_audio_input_name)"
@@ -689,18 +691,20 @@ if strih_program_dante_declared; then echo "  the OBS program-audio input = the 
 # ---------------------------------------------------------------------------------------------
 step 13 "Intercom hub unit + matrix (issue 1345; issue 1418: started on the strih role when stopped; issue 1485: restarted when its install changed)"
 # The strih intercom hub IS the interkom (the N-1 mix for the VBAN camboxes + the phones) since 20.9.2026:
-# unit + routing TOML + drop-ins, enabled; STARTED (stopped) or RESTARTED (its install changed) on the strih role after step 14.
+# unit + routing TOML + drop-ins, enabled; STARTED (stopped) or RESTARTED (its install changed) on the strih role after step 14
+# (issue 1487: v1.9.43 has no Janus leg; the old order only waited for the Janus room credential).
 if WHY="$(obs_box_step_applies 13)"; then   # issue 1439: the stream role runs no hub (lib: strih_intercom_hub_remove)
   # issue 1487: binary, unit and routing file come from the ONE bundle of the pinned intercom release.
   strih_intercom_hub_binary_install /usr/local/bin/intercom-hub "$IH_BUNDLE" "${HERE}/.." || fail "intercom-hub install from ${IH_BUNDLE} failed (above)"
   install -Dm644 "${IH_BUNDLE}/intercom-hub.service" /etc/systemd/system/intercom-hub.service
   # its drop-ins: NDI_CONFIG_DIR = /etc/ndi (step 4b, issue 1342) + run AS THE OPERATOR (step 12's PipeWire)
   mkdir -p "$(dirname "$NDI_DISCOVERY_INTERCOM_DROPIN")" /etc/systemd/system/intercom-hub.service.d
+  install -d -m 755 /etc/intercom-hub   # every run: the hub (User=operator) reads its TOML there (24.9.2026 outage)
   ndi_discovery_dropin_content > "$NDI_DISCOVERY_INTERCOM_DROPIN"
   strih_intercom_audio_dropin "$DESKTOP_USER" "$DESKTOP_UID" "$(strih_pipewire_purge_dropin_mode)" > /etc/systemd/system/intercom-hub.service.d/10-local-audio.conf   # issue 1440: no pipewire group on a purged box
   [ -f "${IH_BUNDLE}/$(strih_lx_intercom_config)" ] || fail "no routing file $(strih_lx_intercom_config) (fact STRIH_INTERCOM_CONFIG) in the release ${IH_BUNDLE}"
   strih_intercom_hub_config_install "${IH_BUNDLE}/$(strih_lx_intercom_config)" /etc/intercom-hub/intercom.toml /usr/local/bin/intercom-hub || fail "intercom routing file install failed (above)"
-  strih_intercom_hub_cred_dropin_apply /etc/systemd/system/intercom-hub.service.d || fail "intercom-hub role drop-in (issue 1412) failed (above)"
+  strih_intercom_hub_site_install "$(strih_companion_satellite_host)" || fail "issue 1579: the hub site.toml (dcontroller may write the config) failed (above)"
   systemctl daemon-reload
   systemctl enable intercom-hub 2>/dev/null || warn "  could not enable intercom-hub.service"
   echo "  intercom-hub.service installed + enabled; /etc/intercom-hub/intercom.toml + its NDI_CONFIG_DIR and local-audio (User=${DESKTOP_USER}) drop-ins in place"
@@ -713,69 +717,14 @@ strih_vban_leg_after_change "$DESKTOP_USER" || fail "issue 1495: the running int
 strih_dante_input_install "$DESKTOP_USER" "$USER_HOME" || fail "issue 1485: the program Dante device's ~/.camera-box/dante-input.toml (above; the site file $(strih_dante_input_site_file) must exist)"
 
 # ---------------------------------------------------------------------------------------------
-step 14 "Janus audiobridge audio edge (issue 1345 M3a: apt install janus + jcfg + ENABLE-ONLY)"
-if WHY="$(obs_box_step_applies 14)"; then   # issue 1412: scripts/lib/obs-box-role.sh
-# The phones intercom leg (the VDO.Ninja replacement) runs over a Janus audiobridge room the hub
-# joins as a plain-RTP PCMU participant (issue 1345 M3a). Install Janus (apt), generate the 0600 room
-# secret if absent (NEVER printed), write the audiobridge room jcfg (the secret is injected via a bash
-# var -- no argv exposure) + the WebSocket transport jcfg (ws on LOOPBACK :8188 only, issue 1453: phones
-# go through the hub's /janus relay) + the HTTP transport jcfg (bound loopback 127.0.0.1:8088 only), and
-# ENABLE the janus unit. NEVER unconditionally start it (the M4 cut-over starts it with the intercom
-# hub); Ubuntu's package auto-starts janus on install, so if it is ALREADY running we restart it to
-# load the freshly written jcfg (issue 1345 M3 follow-up: the WS bind + the loopback HTTP jcfg + the
-# is-active-guarded restart).
-DEBIAN_FRONTEND=noninteractive apt-get install -y janus \
-  || warn "  apt-get install janus failed -- install it before the M4 cut-over (the phones leg needs the audiobridge)"
-JANUS_ROOM="1000"
-JANUS_SECRET_FILE="/etc/intercom-hub/janus-room.secret"
-install -d -m 755 /etc/intercom-hub
-if [ ! -f "$JANUS_SECRET_FILE" ]; then
-  ( umask 077; openssl rand -hex 16 > "$JANUS_SECRET_FILE" ) \
-    || fail "could not generate the Janus room secret at ${JANUS_SECRET_FILE} (openssl present?)"
-  chmod 600 "$JANUS_SECRET_FILE"
-  echo "  generated the Janus room secret (${JANUS_SECRET_FILE}, 0600 -- value never printed)"
-else
-  echo "  Janus room secret already present (${JANUS_SECRET_FILE}) -- leaving it"
-fi
-if [ -d /etc/janus ] || command -v janus >/dev/null 2>&1; then
-  install -d -m 755 /etc/janus
-  # Read the secret into a var and substitute the placeholder with a bash expansion (never an argv,
-  # never an echo) before writing the audiobridge jcfg 0640.
-  JANUS_SECRET_VALUE="$(cat "$JANUS_SECRET_FILE")"
-  # issue 1352: pin the audiobridge plain-RTP bind to the box's static IP (STATIC_IP=$(strih_lx_ip),
-  # the same source of truth the netplan step uses) via `local_ip` in `general` -- so the .203->.202
-  # renumber can never strand the bind (EADDRNOTAVAIL) and block the hub from joining the room.
-  JANUS_AB_JCFG="$(strih_janus_audiobridge_jcfg_text "$JANUS_ROOM" "$JANUS_SECRET_FILE" "$STATIC_IP")"
-  JANUS_AB_JCFG="${JANUS_AB_JCFG//@JANUS_ROOM_SECRET@/$JANUS_SECRET_VALUE}"
-  # Create it 0640 FROM BIRTH (umask 027 in a subshell) so the secret-bearing file is never briefly
-  # world-readable between the write and a later chmod (F5); the chmod is belt-and-suspenders.
-  ( umask 027; printf '%s\n' "$JANUS_AB_JCFG" > /etc/janus/janus.plugin.audiobridge.jcfg )
-  chmod 640 /etc/janus/janus.plugin.audiobridge.jcfg
-  unset JANUS_SECRET_VALUE JANUS_AB_JCFG
-  strih_janus_ws_jcfg_text > /etc/janus/janus.transport.websockets.jcfg
-  chmod 644 /etc/janus/janus.transport.websockets.jcfg
-  strih_janus_http_jcfg_text > /etc/janus/janus.transport.http.jcfg
-  chmod 644 /etc/janus/janus.transport.http.jcfg
-  echo "  wrote /etc/janus/janus.plugin.audiobridge.jcfg (room ${JANUS_ROOM} 'interkom') + janus.transport.websockets.jcfg (ws :8188 loopback-only, no wss) + janus.transport.http.jcfg (loopback 127.0.0.1:8088)"
-  strih_janus_ice_apply || fail "issue 1499: janus.jcfg ICE enforce list (Janus must not offer the audio-VLAN address) -- above"
-  systemctl enable janus 2>/dev/null || warn "  could not enable janus.service (install janus first)"
-  # Ubuntu's janus package auto-STARTS the service on install (before these jcfg existed). If it is
-  # already running, restart it to load the freshly written room/ws/http jcfg; otherwise leave it
-  # enable-only (the M4 cut-over starts it with the hub). Never an UNCONDITIONAL start/restart.
-  if systemctl is-active --quiet janus; then
-    systemctl restart janus 2>/dev/null || warn "  could not restart janus to load the new jcfg"
-    echo "  janus was already running (apt auto-start) -- restarted to load the new jcfg"
-  else
-    echo "  janus.service ENABLED (NOT running -- the M4 cut-over starts it with the hub); HTTP loopback 127.0.0.1:8088"
-  fi
-else
-  warn "  /etc/janus absent and no janus binary -- install janus, then re-run this step to write the jcfg + enable"
-fi
+step 14 "Janus removed (issue 1487: intercom v1.9.43 dropped the hub's Janus leg; every role)"
+# The phones join the hub's own WebRTC leg at both venues. Take off what the old step 14 put on the box:
+# the janus unit + package, its jcfgs, the room secret and the hub's 20-no-janus-credential.conf drop-in
+# (scripts/lib/strih-janus-remove.sh). A box without them prints one "nothing to do" line.
+strih_janus_remove || fail "issue 1487: removing Janus failed (above)"
 
-else echo "  SKIP: ${WHY}"; fi
-
-# issue 1418: start a stopped hub on the strih role only now -- its LoadCredential needs the room secret
-# the Janus provisioning just wrote. `systemctl start` returns before that exec-time load, so the crash-loop probe
+# issue 1418: start a stopped hub on the strih role. `systemctl start` returns before the unit's exec-time
+# credential load (the TURN key, issue 1453), so the crash-loop probe
 # (verify item 16's) confirms it. A running hub is restarted only when its install changed (issue 1485).
 if WHY="$(obs_box_step_applies 13-hub-live)"; then
   if ! systemctl is-active --quiet intercom-hub; then
@@ -958,7 +907,6 @@ else echo "  SKIP: ${WHY}"; fi
 step "16g" "Operator surface (issue 1418): Multiview click + projector keys in user.ini, the second NIC off the rig subnet; issue 1470/1436: the A/V-sync dock + the LUFS meter in the saved OBS layout (stream role)"
 strih_operator_install "${OBS_CFG}/user.ini" "$DESKTOP_USER" "${OBS_CFG}/basic/scenes/$(strih_lx_obs_collection).json" || fail "issue 1418: the operator surface could not be provisioned (above)"; obs_box_avsync_dock_seed "${OBS_CFG}/user.ini" "$DESKTOP_USER"; obs_box_loudness_dock_seed "${OBS_CFG}/user.ini" "$DESKTOP_USER"
 
-# ---------------------------------------------------------------------------------------------
 step "16h" "Kiosk panel (issue 1420): tint2 taskbar + tray + clock -- --user unit, enable-only"
 if WHY="$(obs_box_step_applies 16h-panel)"; then obs_box_panel_install "${HERE}/.." "$USER_HOME" "$DESKTOP_USER" || fail "issue 1420: the kiosk panel could not be provisioned (above)"
 else echo "  SKIP: ${WHY}"; fi
@@ -971,30 +919,30 @@ else echo "  SKIP: ${WHY}"; fi
 # or a failed earlier run: the record of what it was started on) is try-restarted; an unchanged one never.
 if obs_box_step_applies 13-hub-live >/dev/null; then strih_intercom_hub_restart_if_changed "${IH_BEFORE:-}" || fail "intercom-hub.service did not come back from its restart on the new install (above) -- journalctl -u intercom-hub"; fi
 
-# ---------------------------------------------------------------------------------------------
 step "16j" "Restreamer control-room host (restreamer issue 388): Google Chrome from its signed repo + xvfb -- stream role"
 if WHY="$(obs_box_step_applies 16j-restreamer)"; then obs_box_stream_restreamer_host_provision || fail "the restreamer host packages could not be provisioned (above)"; else echo "  SKIP: ${WHY}"; fi
 
-# ---------------------------------------------------------------------------------------------
 step "16k" "Cambox log sink (issue 1394): journal-remote + the netconsole rsyslog instance, idle priority, enabled + running"
 if WHY="$(obs_box_step_applies 16k)"; then strih_cambox_log_sink_install || fail "issue 1394: the cambox log sink could not be provisioned (above)"; else echo "  SKIP: ${WHY}"; fi
 step "16l" "Rig-lease host (issue 1474): the dev1 line in /etc/hosts kept from dev1.local by a root timer -- stream role, snv"
 obs_box_lease_host_install || fail "issue 1474: the dev1 lease host line could not be provisioned (above)"
+step "16m" "Operator recordings (issue 1565): keep the newest STRIH_RECORDINGS_KEEP service days -- strih role; off first, on only at the end"
+strih_recordings_keep_install "${HERE}/.." "$DESKTOP_USER" || fail "issue 1565: the recordings keep rule could not be provisioned (above)"
 
-# ---------------------------------------------------------------------------------------------
 step 17 "Final verification (verify-strih.sh acceptance gate)"
 if [ -x "${HERE}/verify-strih.sh" ]; then
   if strih_lx_reboot_pending "$(cat /proc/cmdline 2>/dev/null || true)"; then
     # issue 1357: the baseline's kernel / PRIME / Xorg-kiosk changes only run after the next boot, so
     # the gate's baseline items are EXPECTED to report them pending on this run -- report, never fail
     # provisioning here; the post-reboot verify-strih.sh run is the acceptance gate.
-    warn "  the shared OBS-box baseline takes effect at the NEXT boot -- reboot ${BOX_NAME}, then run verify-strih.sh --box ${STRIH_FACT_BOX} (the run below only reports what is still pending)"
-    "${HERE}/verify-strih.sh" --box "$STRIH_FACT_BOX" || warn "  verify-strih.sh reports pending items -- expected before the reboot"
+    warn "  the shared OBS-box baseline takes effect at the NEXT boot -- reboot ${BOX_NAME}, then run verify-strih.sh --box ${STRIH_FACT_BOX} (the run below only reports what is still pending); issue 1565: the recordings timer stays off"
+    STRIH_REC_KEEP_SETUP=ready "${HERE}/verify-strih.sh" --box "$STRIH_FACT_BOX" || warn "  verify-strih.sh reports pending items -- expected before the reboot"
   else
-    "${HERE}/verify-strih.sh" --box "$STRIH_FACT_BOX" || fail "verify-strih.sh acceptance gate did not pass"
+    STRIH_REC_KEEP_SETUP=ready "${HERE}/verify-strih.sh" --box "$STRIH_FACT_BOX" || fail "verify-strih.sh acceptance gate did not pass"
+    strih_recordings_keep_turn_on || fail "issue 1565: the recordings timer could not be turned on, and is off (above)"
   fi
 else
-  warn "  verify-strih.sh not found/executable next to this script -- run it manually"
+  warn "  verify-strih.sh not found/executable next to this script -- run it manually (issue 1565: the recordings timer stays off)"
 fi
 
 echo -e "${GREEN}=== ${BOX_NAME} setup complete ===${NC}"

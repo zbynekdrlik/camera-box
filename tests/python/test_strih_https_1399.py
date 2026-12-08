@@ -7,8 +7,8 @@ them and nothing renews them. Pinned here:
   * the per-box facts STRIH_HTTPS_INTERKOM_HOSTS / STRIH_HTTPS_SHADING_HOST (the loader validates a DNS
     name list or `none`; the stream role declares none) with the values the design lists;
   * the SNV render keeps the routes of the live strih-snv hot-fix sites (issue body, 1.10.2026):
-    interkom `/` -> 127.0.0.1:8790 (hub) + `/janus` -> the same hub (issue 1453: its relay forwards only the
-    page's own frames to Janus, whose WebSocket listens on loopback only),
+    interkom `/` -> 127.0.0.1:8790 (hub; issue 1487: the phones' WebRTC signalling rides it, the /janus
+    location went with Janus in intercom v1.9.43),
     shading `/` -> 127.0.0.1:8770 (bkshading);
   * the cert decision (missing -> issue, SAN set differs -> reissue, current -> nothing) and the
     certbot argv (DNS-01 through /etc/letsencrypt/cloudflare.ini, --cert-name <first host>);
@@ -58,8 +58,8 @@ PP_SHADING = "shadingpp.newlevel.media"
 # The routes of the live strih-snv hot-fix sites (issue 1399 body, 1.10.2026: written by hand on the box
 # with the same routes as dev1's): location -> proxy_pass.
 HOTFIX_ROUTES = {
-    # issue 1453: /janus goes to the hub's frame-allowlist relay, never to Janus's WebSocket.
-    "interkom": {"/": "http://127.0.0.1:8790", "= /janus": "http://127.0.0.1:8790"},
+    # issue 1487: no /janus location since intercom v1.9.43 removed Janus.
+    "interkom": {"/": "http://127.0.0.1:8790"},
     "shading": {"/": "http://127.0.0.1:8770"},
 }
 
@@ -195,21 +195,14 @@ if "-D" in a and a[a.index("-D") + 1] == "-" and code:
 if "-w" in a:
     sys.stdout.write(code or "000")
 if plain and "-D" not in a and "-w" not in a:
-    sys.stdout.write(code)  # a plain-http read (the hub's /api/phone): the file is the body
+    sys.stdout.write(code)  # a plain-http read: the file is the body
 sys.exit(0 if code else 7)
 """)
 
-# ss: `sport = :443` answers when $FAKE_STATE/listen-443 exists; `sport = :8188` prints one LISTEN
-# line per local address in $FAKE_STATE/listen-8188 (issue 1453: where Janus's WebSocket listens).
+# ss: `sport = :443` answers when $FAKE_STATE/listen-443 exists.
 _FAKE_SS = _py("""import os, sys
 st = os.environ["FAKE_STATE"]
-args = " ".join(sys.argv[1:])
-if ":8188" in args:
-    p = os.path.join(st, "listen-8188")
-    if os.path.exists(p):
-        for local in open(p).read().split():
-            print("LISTEN 0 4096 %s 0.0.0.0:*" % local)
-elif os.path.exists(os.path.join(st, "listen-443")):
+if os.path.exists(os.path.join(st, "listen-443")):
     print("LISTEN 0 511 0.0.0.0:443 0.0.0.0:*")
 """)
 
@@ -327,14 +320,15 @@ def test_the_https_keys_close_the_fact_list():
     # issue 1462 the stream Development design.
     # issue 808 the shading relay overrides, issue 1425 the fixed OBS audio buffering, issue 1387 the
     # four JPEG XS link facts, issue 1466 the desktop session, issues 1510 + 1513 the four Dante latency / TX terms + issue 1425 the RX hand-off margin, issue 1502 the rig-NIC rename, issue 1425 the housekeeping CPUs.
-    assert r.stdout.split()[-22:] == ["STRIH_HTTPS_INTERKOM_HOSTS", "STRIH_HTTPS_SHADING_HOST", "STRIH_HDMI_OUTPUTS",
+    assert r.stdout.split()[-25:] == ["STRIH_HTTPS_INTERKOM_HOSTS", "STRIH_HTTPS_SHADING_HOST", "STRIH_HDMI_OUTPUTS",
                                       "STRIH_HTTPS_PUBLIC", "STRIH_STREAM_DEV_SCENE", "STRIH_BKSHADING_RELAYS",
                                       "STRIH_AUDIO_BUFFERING_MS", "STRIH_JXS_CAMERAS", "STRIH_JXS_CAMERA_PIN_MS",
                                       "STRIH_JXS_CAMERA_MAX_BPP",
                                       "STRIH_JXS_PROGRAM_PORT", "STRIH_JXS_PROGRAM_PIN_MS",
                             "STRIH_DESKTOP", "STRIH_DANTE_NETWORK_LATENCY_MS", "STRIH_DANTE_RECEIVE_BUFFER_MS", "STRIH_DANTE_TX", "STRIH_DANTE_TX_TRACK", "STRIH_DANTE_RX_STAMP_MARGIN_MS",
                             "STRIH_NIC_RENAME", "STRIH_HOUSEKEEPING_CPUS", "STRIH_DANTE_GM_ADDR",
-                            "STRIH_EGRESS_PACING_RATE"]  # issue 1553: the sender egress pacing
+                            "STRIH_EGRESS_PACING_RATE", "STRIH_PROGRAM_AUDIO_SYNC_MS",
+                            "STRIH_RECORDINGS_KEEP", "STRIH_RECORDINGS_KEEP_TIMER"]  # issues 1553 pacing, 1569 audio sync offset, 1565 recordings keep
 
 
 def test_strih_snv_declares_the_three_interkom_names_and_shading():
@@ -407,15 +401,15 @@ def _sites(box="strih-snv"):
 def test_strih_snv_sites_carry_local_upstreams():
     assert _sites("strih-snv") == [
         ["interkom", "interkom-lx.newlevel.media", "interkom.newlevel.media interkom-snv.newlevel.media",
-         "http://127.0.0.1:8790", "http://127.0.0.1:8790"],
-        ["shading", "shading.newlevel.media", "", "http://127.0.0.1:8770", ""],
+         "http://127.0.0.1:8790"],
+        ["shading", "shading.newlevel.media", "", "http://127.0.0.1:8770"],
     ]
 
 
 def test_strih_pp_sites_follow_the_pp_facts():
     assert _sites("strih-pp") == [
-        ["interkom", "interkom-pp.newlevel.media", "", "http://127.0.0.1:8790", "http://127.0.0.1:8790"],
-        ["shading", "shadingpp.newlevel.media", "", "http://127.0.0.1:8770", ""],
+        ["interkom", "interkom-pp.newlevel.media", "", "http://127.0.0.1:8790"],
+        ["shading", "shadingpp.newlevel.media", "", "http://127.0.0.1:8770"],
     ]
 
 
@@ -425,9 +419,9 @@ def test_the_stream_role_has_no_sites():
 
 def _render(site, box="strih-snv", cert="", key=""):
     r = _bash('strih_box_load "$1" || exit 9\n'
-              'while IFS="|" read -r s first aliases up janus; do\n'
+              'while IFS="|" read -r s first aliases up; do\n'
               '  [ "$s" = "$2" ] || continue\n'
-              '  strih_https_site_text "$s" "$first" "$aliases" "$up" "$janus" "$3" "$4"\n'
+              '  strih_https_site_text "$s" "$first" "$aliases" "$up" "$3" "$4"\n'
               'done < <(strih_https_sites)', box, site, cert or "/c/fullchain.pem", key or "/c/privkey.pem")
     assert r.returncode == 0, r.stderr
     return r.stdout
@@ -466,7 +460,7 @@ def test_the_upstream_ports_are_the_services_own_binds(box):
 
 def test_the_pp_render_follows_the_pp_box():
     text = _render("interkom", box="strih-pp")
-    assert _routes(text) == {"/": "http://127.0.0.1:8790", "= /janus": "http://127.0.0.1:8790"}
+    assert _routes(text) == {"/": "http://127.0.0.1:8790"}
     assert "10.77.9.202" not in text and "strih-snv" not in text
 
 
@@ -615,7 +609,7 @@ def test_a_missing_ini_is_one_warn_naming_the_supervisor_step_and_keeps_the_hand
     text = (rig.nginx / "sites-available" / "interkom").read_text()
     assert "ssl_certificate     %s/interkom.crt;" % ssl in text
     assert "ssl_certificate_key %s/interkom.key;" % ssl in text
-    assert _routes(text) == {"/": "http://127.0.0.1:8790", "= /janus": "http://127.0.0.1:8790"}
+    assert _routes(text) == {"/": "http://127.0.0.1:8790"}
 
 
 def test_a_hand_copy_outside_nginx_ssl_is_never_used(tmp_path):
@@ -766,9 +760,7 @@ def _healthy(rig):
         rig.serve(h, SNV_INTERKOM)
     rig.serve(SNV_SHADING, [SNV_SHADING])
     rig.http(SNV_INTERKOM[0], "/api/state", "200")
-    rig.http(SNV_INTERKOM[0], "/janus", "101")
     rig.http(SNV_SHADING, "/api/version", "200")
-    (rig.state / "listen-8188").write_text("127.0.0.1:8188\n")
 
 
 def test_a_healthy_box_passes_every_row(tmp_path):
@@ -782,23 +774,15 @@ def test_a_healthy_box_passes_every_row(tmp_path):
         assert h in joined
 
 
-def test_the_interkom_upstream_row_names_the_relay_and_the_loopback_janus_1453(tmp_path):
-    """issue 1453: the phones' /janus goes through the hub's frame allowlist, so the row proves BOTH
-    the upgrade through nginx (the hub answers 101 only after it reached Janus) and that Janus's own
-    WebSocket listens on loopback only (no LAN client can go around the relay). An IPv6 loopback
-    listener next to the IPv4 one is fine; the row count is unchanged."""
+def test_the_interkom_upstream_row_grades_the_hub_state_only_1487(tmp_path):
+    """issue 1487: intercom v1.9.43 has no Janus, so the row grades the hub's /api/state through nginx
+    alone (the phones' WebRTC signalling rides the same route); no /janus upgrade, no :8188 listener."""
     rig = Rig(tmp_path)
     _healthy(rig)
-    (rig.state / "listen-8188").write_text("127.0.0.1:8188 [::1]:8188\n")
-    rows = _rows(rig)
-    assert all(st == "OK" for st, _ in rows), rows
-    row = [t for _, t in rows if t.startswith("(https-upstream) interkom")]
-    assert len(row) == 1, rows
-    assert "relay" in row[0] and "loopback" in row[0], row
-    # a non-loopback listener is named in the FAIL text
-    (rig.state / "listen-8188").write_text("10.77.9.202:8188\n")
-    bad = [t for st, t in _rows(rig) if st == "FAIL"]
-    assert len(bad) == 1 and "10.77.9.202:8188" in bad[0] and "step 14" in bad[0], bad
+    row = [(st, t) for st, t in _rows(rig) if t.startswith("(https-upstream) interkom")]
+    assert len(row) == 1 and row[0][0] == "OK" and "/api/state 200" in row[0][1], row
+    row = [t for _, t in row]
+    assert "janus" not in row[0].lower(), row
 
 
 def test_the_row_count_matches_the_declared_sites(tmp_path):
@@ -818,13 +802,6 @@ def test_the_row_count_matches_the_declared_sites(tmp_path):
     (lambda rig: rig.serve(SNV_SHADING, [SNV_SHADING], end="soon"), "(https-cert) shading"),
     (lambda rig: (rig.state / "served" / SNV_SHADING).unlink(), "(https-cert) shading"),
     (lambda rig: rig.http(SNV_INTERKOM[0], "/api/state", "502"), "(https-upstream) interkom"),
-    (lambda rig: rig.http(SNV_INTERKOM[0], "/janus", "400"), "(https-upstream) interkom"),
-    # issue 1453: Janus's WebSocket reachable on a non-loopback address bypasses the hub's relay.
-    (lambda rig: (rig.state / "listen-8188").write_text("10.77.9.202:8188\n"), "(https-upstream) interkom"),
-    (lambda rig: (rig.state / "listen-8188").write_text("127.0.0.1:8188 0.0.0.0:8188\n"), "(https-upstream) interkom"),
-    (lambda rig: (rig.state / "listen-8188").write_text("127.0.0.1:8188 [::]:8188\n"), "(https-upstream) interkom"),
-    (lambda rig: (rig.state / "listen-8188").write_text("*:8188\n"), "(https-upstream) interkom"),
-    (lambda rig: (rig.state / "listen-8188").unlink(), "(https-upstream) interkom"),
     (lambda rig: rig.http(SNV_SHADING, "/api/version", "000"), "(https-upstream) shading"),
     (lambda rig: (rig.state / "enabled-certbot.timer").unlink(), "(https-renewal)"),
     (lambda rig: (rig.le / "cloudflare.ini").unlink(), "(https-renewal)"),

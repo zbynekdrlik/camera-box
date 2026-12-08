@@ -25,7 +25,7 @@
 #                            the seed manifest forbids pulse capture inputs (`"pulse_capture": "forbid"`)
 #   13      intercom hub     skipped, and a hub left on the box is moved aside (issue 1439: the console's
 #                            VBAN goes straight into OBS; 4b / 12 write no hub drop-in, verify 16 = no hub)
-#   14      Janus            skipped (no phones leg on a stream box)
+#   14      Janus            REMOVED on every role (issue 1487: intercom v1.9.43 dropped the Janus leg)
 #   16      Satellite        skipped (no Stream Deck)
 #   16c     bkshading        skipped (no shading panel)
 #   16d     4 session apps   the browser-source keeper, the headphone monitor of the outgoing stream
@@ -36,6 +36,8 @@
 #                            plugin rows of item 47 run on every role)
 #   loudness-dock nothing    step 16g seeds the LUFS meter after it, item 47 grades it (issue 1436,
 #                            scripts/lib/obs-box-loudness-dock.sh)
+#   16m     keep-last-N      nothing (the facts are none; setup turns a leftover off first), removed (issue 1565,
+#           recordings       scripts/lib/strih-recordings-keep.sh; verify item 50 FAILs a leftover)
 #   16i     HTTPS front      skipped (no intercom / shading page; the facts declare none, issue 1399)
 #   13-hub-live  verify item 16: an inactive hub FAILs   report-only (issue 1418)
 #
@@ -81,7 +83,7 @@ obs_box_stream_key() { strih_lx_hostname; }
 #          would fail the unit at every boot (gap G7).
 #   16e -- the YouTube-guard stream program-audio sampler (issue 1404) reads the SNV stream output, so
 #          only a box with STRIH_PROGRAM_AUDIO_SAMPLER=on runs it (gap G11).
-#   3-nvenc / 12-strih-audio / 13 / 14 / 16 / 16c / 16f / 16i / 13-hub-live -- the strih role only (the table above; 13 = the
+#   3-nvenc / 12-strih-audio / 13 / 16 / 16c / 16f / 16i / 13-hub-live -- the strih role only (the table above; 13 = the
 #          intercom hub itself, issue 1439; 16f = the camera tally, issue 1417; 16i = the box's own HTTPS
 #          front, issue 1399; 13-hub-live = verify item 16 FAILs an inactive or disabled hub, issue 1418;
 #          12-strih-audio = setup step 12's strih-program graph + MiniFuse drop-ins and verify item 9b's
@@ -107,14 +109,13 @@ obs_box_step_applies() {
         printf 'STRIH_PROGRAM_AUDIO_SAMPLER=%s -- this box runs no stream program-audio sampler' "$v"
         return 1
       fi ;;
-    3-nvenc | 12-strih-audio | 13 | 14 | 16 | 16c | 16f | 16i | 16k | 13-hub-live)
+    3-nvenc | 12-strih-audio | 13 | 16 | 16c | 16f | 16i | 16k | 13-hub-live)
       v="$(strih_box_role)" || return 0
       if [ "$v" = stream ]; then
         case "$step" in
           3-nvenc) printf 'the stream role encodes with the GPU it has (VAAPI without an NVIDIA dGPU), not the strih NVENC' ;;
           12-strih-audio) printf 'the stream role plays the operator headphones through a locked PipeWire (issue 1465 item 3), never the strih-program graph' ;;
           13) printf 'the stream role runs no intercom hub: the console VBAN goes straight into the OBS obs-vban source (issue 1439)' ;;
-          14) printf 'the stream role runs no Janus phones leg' ;;
           16) printf 'the stream role runs no Companion Satellite (no Stream Deck)' ;;
           16c) printf 'the stream role runs no bkshading shading service' ;;
           16f) printf 'the stream role runs no camera tally (no camera operators on stream-pp)' ;;
@@ -245,6 +246,10 @@ obs_box_stream_seed_manifest_json() {
   # issue 1436 (owner 25.10.2026): the Audio Monitor plugin's filter on the program input plays it to the
   # operator's locked headphone sink, as on the Windows stream box (seeded only when the input has none)
   printf '  "program_audio_monitor_filter": "%s",\n' "$OBS_BOX_STREAM_AUDIO_MONITOR_FILTER_DEVICE"
+  # issue 1569: the program audio's OBS sync offset (box fact STRIH_PROGRAM_AUDIO_SYNC_MS, the loader made it an
+  # integer on the stream role); the seeder sets it on that input at the OBS start
+  local _sync_ms; _sync_ms="$(strih_lx_program_audio_sync_ms)"
+  [ "$_sync_ms" = none ] || printf '  "program_audio_sync_ms": %s,\n' "$_sync_ms"
   # issue 1465 item 3: no pulse capture input may capture the operator's headphone mix into the program
   printf '  "pulse_capture": "forbid",\n'
   # issue 1462: ONE Development design per box (fact STRIH_STREAM_DEV_SCENE). clip = the stream-pp
@@ -423,6 +428,33 @@ obs_box_stream_dev_grade() {
       *) bad "(dev-scene) unexpected verifier output: ${line}" ;;
     esac
   done <<<"$out"
+  return 0
+}
+
+# obs_box_stream_audio_sync_grade SCRIPTS_DIR -> verify-strih's (audio-sync) row of issue 1569: the program
+# audio's OBS sync offset in the running OBS equals the box fact STRIH_PROGRAM_AUDIO_SYNC_MS (the stream A/V
+# alignment the seeder sets at each OBS start; program_audio_vban.py --sync-offset). OBS not answering is a NOTE. Uses the caller's ok/bad/note; rc 0.
+obs_box_stream_audio_sync_grade() {
+  local here="${1:?scripts dir required}" want name out rc=0
+  want="$(strih_lx_program_audio_sync_ms 2>/dev/null)" || want=""
+  name="$(strih_lx_program_audio_input 2>/dev/null)" || name="the program-audio input"
+  if [ -z "$want" ] || [ "$want" = none ]; then
+    note "(audio-sync) not graded: the box declares no STRIH_PROGRAM_AUDIO_SYNC_MS (issue 1569)"; return 0
+  fi
+  out="$(timeout 20 python3 "${OBS_BOX_AUDIO_SYNC_READER:-${here}/program_audio_vban.py}" --sync-offset \
+    --host "${OBS_WS_HOST:-127.0.0.1}" --manifest "${OBS_BOX_AUDIO_SYNC_MANIFEST:-/opt/camera-box/strih-seed.json}" 2>&1)" || rc=$?
+  out="${out##*$'\n'}"
+  if [ "$rc" = 2 ] || [ "$rc" = 124 ]; then
+    note "(audio-sync) OBS websocket not answering (${out}) -- the sync offset of ${name} is graded while OBS runs"
+  elif [ "$rc" != 0 ]; then
+    bad "(audio-sync) the sync-offset reader failed (rc ${rc}: ${out}) -- run program_audio_vban.py --sync-offset by hand"
+  elif [ "$out" = "$want" ]; then
+    ok "(audio-sync) ${name} sync offset ${out} ms = the box fact STRIH_PROGRAM_AUDIO_SYNC_MS"
+  elif [ "$out" = absent ]; then
+    bad "(audio-sync) the program-audio input ${name} is absent from the OBS collection"
+  else
+    bad "(audio-sync) ${name} sync offset reads ${out} ms, the box fact says ${want} ms -- the seeder sets it at the next OBS start (strih-obs-start.sh runs strih_scenes.py --bootstrap); a new measured value is a fact change (issue 1569)"
+  fi
   return 0
 }
 

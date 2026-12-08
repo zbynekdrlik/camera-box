@@ -4,8 +4,6 @@ paths:
   - "scripts/lib/strih-dante-leg-filter.sh"
   - "scripts/dstack-leg-filter.pin"
   - "tests/python/test_dante_leg_generic_filter_1519.py"
-  - "scripts/lib/strih-janus-ice.sh"
-  - "scripts/janus_ice_cfg.py"
   - "tests/python/test_vban_leg_nic_to_vlan_1495.py"
   - "tests/python/test_vban_leg_move_1495.py"
   - "scripts/lib/strih-vban-leg-move.sh"
@@ -871,12 +869,12 @@ outside dstack's slots 4440-4471, and a leg VBAN sender on a Dante box. A box wi
 - **Known limit, unmeasured:** libndi sends its own mDNS from every interface; with 5353 open it can reach
   the audio VLAN from the leg address (read with tcpdump on the leg). Its NDI TCP stays dropped.
 
-- **Janus offers the LAN address only (issue 1499, dstack two-networks section 4).** A box with a leg gets
-  janus.jcfg's managed `ice_enforce_list = "<STRIH_IP>"` block (`scripts/janus_ice_cfg.py`, through
-  `scripts/lib/strih-janus-ice.sh`, setup step 14 before its Janus restart); no leg = the block removed, so
-  strih-pp / stream-pp stay untouched. An enforce list makes Janus ignore the package's `ice_ignore_list =
-  "vmnet"` line, which stays as is. The grade (`(janus-ice)`, from verify item 9 for a declared leg only)
-  also FAILs a running Janus that started before the jcfg changed: it still gathers on every interface.
+- **The phones' ICE candidates on a box with a leg (issue 1499, then issue 1487).** Issue 1499 pinned
+  Janus to the LAN address with a managed `ice_enforce_list` block (`scripts/janus_ice_cfg.py`,
+  `(janus-ice)` row in item 9). Intercom v1.9.43 removed Janus; the phones now join the hub's own WebRTC
+  leg, which advertises only the host candidates of its own config (`webrtc_leg`, the intercom project's
+  TOML), never the leg VLAN. The tool, its lib and the row are gone; setup step 14 deletes the old
+  janus.jcfg (`scripts/lib/strih-janus-remove.sh`).
 
 ## Verify
 

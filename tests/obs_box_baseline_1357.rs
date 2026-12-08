@@ -704,11 +704,13 @@ sysctl_conf=1
 rmem_max=134217728
 nic_hook=1
 cpu_perf_unit=enabled
-rc_local_eee=1
+rc_local_nicstd=1
 rc_local_active=active
-eee_on=
-eee_unread=
-eee_udev=1
+nicstd_files=1
+nicstd_apply=1
+nicstd_udev=1
+nicstd_check_rc=0
+nicstd_fail=
 cpufreq_policies=16
 governors=performance
 maxperf_active=active
@@ -818,7 +820,7 @@ const ITEMS: [&str; 23] = [
     "touchpad",
     "swap",
     "coredump",
-    "eee",
+    "nic-standard",
 ];
 
 fn verdict(facts: &str) -> (i32, Vec<(String, String)>) {
@@ -947,12 +949,14 @@ fn verdict_fails_each_item_on_its_own_broken_fact() {
             "governors=performance powersave",
         ),
         ("perf", "maxperf_active=active", "maxperf_active=inactive"),
-        ("perf", "rc_local_eee=1", "rc_local_eee=0"),
-        // owner 20.11.2026: EEE enabled on ANY wired NIC of a rig box is a serious failure
-        ("eee", "eee_on=\n", "eee_on=enp56s0\n"),
-        ("eee", "eee_unread=\n", "eee_unread=enp2s0\n"),
-        // dstack#465 follow-up: r8152 forgets EEE on every USB re-attach; the udev add rule follows the device
-        ("eee", "eee_udev=1\n", "eee_udev=0\n"),
+        ("perf", "rc_local_nicstd=1", "rc_local_nicstd=0"),
+        // issue 1577: dstack's ONE NIC standard (EEE off, pause rx/tx off on every wired NIC) -- the
+        // pinned files, the repo's setter, the udev add rule, and dstack's own checker exit 0
+        ("nic-standard", "nicstd_files=1\n", "nicstd_files=0\n"),
+        ("nic-standard", "nicstd_apply=1\n", "nicstd_apply=0\n"),
+        ("nic-standard", "nicstd_udev=1\n", "nicstd_udev=0\n"),
+        ("nic-standard", "nicstd_check_rc=0\n", "nicstd_check_rc=1\n"),
+        ("nic-standard", "nicstd_check_rc=0\n", "nicstd_check_rc=\n"),
         ("perf", "ppd=masked", "ppd=enabled"),
         ("cstate", "cstate_active=active", "cstate_active=inactive"),
         ("cstate", "cstate_deep_delta=0", "cstate_deep_delta=5"),
@@ -1133,6 +1137,27 @@ fn gather_and_verdict_share_one_key_set() {
         .filter(|k| !k.is_empty() && k.chars().all(|c| c.is_ascii_lowercase() || c == '_'))
         .map(str::to_string)
         .collect();
+    // issue 1577: the gather calls nic_standard_gather (nic-standard.sh), whose ONE printf emits the
+    // nicstd_* keys; read them from that printf, so a renamed key there fails here too
+    assert!(
+        gather.contains("\nnic_standard_gather obs-box\n"),
+        "the gather runs nic_standard_gather"
+    );
+    let nic = read("scripts/lib/nic-standard.sh");
+    let g = &nic[nic.find("nic_standard_gather() {").unwrap()..];
+    let fmt = g
+        .split("printf '")
+        .nth(1)
+        .unwrap()
+        .split('\'')
+        .next()
+        .unwrap();
+    emitted.extend(
+        fmt.split("\\n")
+            .filter_map(|l| l.split('=').next())
+            .filter(|k| k.starts_with("nicstd_"))
+            .map(str::to_string),
+    );
     emitted.sort();
     emitted.dedup();
     let mut read_keys: Vec<String> = verdict
@@ -1644,6 +1669,8 @@ fn no_bare_apt_get_update_on_the_obs_box_provisioning_paths() {
         "scripts/lib/strih-box-facts.sh",
         // issue 1502: the Dante fact validators (sourced by the loader)
         "scripts/lib/strih-box-dante-facts.sh",
+        // issue 1565: the recordings fact validator (sourced by the loader)
+        "scripts/lib/strih-box-recordings-facts.sh",
         // issue 1415: the rig time zone (sourced by the kiosk half)
         "scripts/lib/rig-timezone.sh",
         // issue 1387: background work off the OBS cores (sourced by the system half)

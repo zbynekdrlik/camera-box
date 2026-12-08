@@ -80,7 +80,11 @@ class H(BaseHTTPRequestHandler):
         forced = os.path.join(d, "force-state")
         if os.path.exists(forced):
             state["s"] = open(forced).read().strip()
-        body = json.dumps({"state": state["s"], "version": "3.0.23"}).encode()
+        status = {"state": state["s"], "version": "3.0.23"}
+        stats = os.path.join(d, "stats.json")  # issue 1575: VLC's own loss counters
+        if os.path.exists(stats):
+            status["stats"] = json.load(open(stats))
+        body = json.dumps(status).encode()
         self.send_response(200); self.send_header("Content-Type", "application/json"); self.end_headers()
         self.wfile.write(body)
 def bye(*_):
@@ -336,6 +340,20 @@ def test_the_state_file_names_the_card_while_playing(tmp_path):
     rig.run(1.5)
     st = rig.st()
     assert st["device"] == "plughw:CARD=Generic_1,DEV=0" and st["card"] == 1 and st["pcm_device"] == 0, st
+
+
+def test_the_state_file_carries_vlcs_loss_counters_while_playing_1575(tmp_path):
+    """Issue 1575: the box's stream-output window reads VLC's lost pictures / audio buffers from this file."""
+    rig = Rig(tmp_path)
+    rig.publish()
+    (rig.dir / "stats.json").write_text(json.dumps({"lostpictures": 4, "lostabuffers": "2", "demuxcorrupted": 0,
+                                                     "displayedpictures": 900, "averagedemuxbitrate": 0.5,
+                                                     "demuxdiscontinuity": None}))
+    rig.run(1.5)
+    st = rig.st()
+    assert st["state"] == "playing", st
+    assert st["vlc_stats"] == {"lostpictures": 4, "lostabuffers": 2, "demuxcorrupted": 0,
+                               "displayedpictures": 900}, st
 
 
 # --- verify: --check-state with VLC on the card ----------------------------------------------------------------

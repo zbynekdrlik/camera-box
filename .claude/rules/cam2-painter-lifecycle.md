@@ -57,6 +57,31 @@ since #984, emitting the QPSK marker default-ON.
   present OR `cam2-painter.service` enabled) but strih's program reads black — so an enabled unit
   makes `painter_expected` correctly true in TEST mode.
 
+## EVENT makes cam2 the PROGRAM MONITOR (issue 1569, owner 2.12.2026)
+
+strih-pp used to feed the program to an HDMI output, and it stays off. So in EVENT the free painter box cam2
+shows the strih program on its HDMI. cam2 is on no strih camera list (`JOINT_OFF`), so it sends nothing to strih-obs.
+
+- **EVENT writes the drop-in.** `rig_test_feed_painter_dropin_clear_cmds` writes
+  `camera-box.service.d/zz-event-program-display.conf` (`rig_event_program_display_text`). This happens in the
+  SAME verified rw window that removes the direct-feed drop-ins, before the EVENT camera-box restart. The file:
+  - `UnsetEnvironment=CAMERA_BOX_NO_DISPLAY` (the provisioned `cam2-no-display.conf` opt-out; camera-box reads
+    ANY value as "off");
+  - `ExecStart=` reset, then `ExecStart=/usr/local/bin/camera-box --display "STRIH-SNV (2ME PGM)"`.
+  - The source comes from `RIG_EVENT_PROGRAM_SOURCE`. A quote, `$`, `%` or `\` is refused (rc 2).
+- **TEST removes it** in the window that writes the intercom-off drop-in, before the camera-box restart that
+  frees the framebuffer for the painter.
+  - It must go: `UnsetEnvironment` would also cancel TEST's own `/run` no-display drop-in.
+  - TEST's `Environment` check still reads `CAMERA_BOX_NO_DISPLAY=1` (the property lists assignments, not the
+    unset), so a leftover would show up only as the fb0-still-held FAIL.
+- **An explicit source is taken by its exact name.** `follows_strih_lan` in `src/ndi_display.rs` follows only
+  the default cameraman preview: the strih.lan rule picks a strih INTERKOM output, so a followed program monitor
+  would show the interkom.
+- **The cabling is physical and not ours to see.** cam2's HDMI must go to the program monitor, never into the
+  camera splitter, or every camera would capture the program.
+- Tests: `tests/python/test_cam2_program_monitor_1569.py` (fake ro-root box, `systemd-analyze verify`) and
+  `ndi_display::tests::*_1569`.
+
 ## The direct test feed's drop-ins are PERSISTENT like the unit (issue 1482, 30.10.2026)
 
 In the direct feed (`scripts/lib/rig-test-feed.sh`) TEST writes `cam2-painter.service.d/zz-rig-direct-marker.conf`

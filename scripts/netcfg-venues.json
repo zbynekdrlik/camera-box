@@ -6,7 +6,7 @@
       "devices": [
         {"name": "router_snv", "host": "10.77.8.1", "reads": "full", "qos": true, "dante_dhcp": true,
          "drift_ignore": [
-           {"path": "/ip dns static", "comment_prefix": "pp-dns-switch ", "props": ["address"]},
+           {"path": "/ip dns static", "comment_prefix": "pp-dns-switch ", "props": ["address", "disabled"]},
            {"path": "/ip route", "comment": "nlvpn-dns", "props": "*"},
            {"path": "/ip firewall mangle", "comment": "nlvpn", "props": ["disabled"]}]},
         {"name": "foh1_audio", "host": "10.77.9.2", "reads": "full", "qos": true},

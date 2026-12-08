@@ -108,6 +108,8 @@ fail() {
                            # create-usb-linux.sh, single source of truth for the NTP-client DSCP
                            # nftables OUTPUT-mangle rule (udp dport 123 -> dscp ef) + its boot oneshot
 
+# shellcheck source=scripts/lib/nic-standard.sh
+. "$HERE/lib/nic-standard.sh"  # issue 1577: dstack's ONE NIC standard -- STEP 14 installs + applies it
 # shellcheck source=scripts/lib/cambox-egress-pacing.sh
 . "$HERE/lib/cambox-egress-pacing.sh"  # issue 1242: the ONE declaration of the NDI egress pacing
                                        # (fq maxrate) + the generated boot script the
@@ -117,6 +119,10 @@ fail() {
 # shellcheck source=scripts/lib/cambox-jxs-target.sh
 . "$HERE/lib/cambox-jxs-target.sh"  # issue 1387: the JPEG XS link target from the venue fact files
                                     # (STEP 7's drop-in) -- also sourced by verify-device.sh's (ay) check
+
+# shellcheck source=scripts/lib/cambox-intercom-switch.sh
+. "$HERE/lib/cambox-intercom-switch.sh"  # issue 1566: the declared intercom mode and its ONE apply
+                                         # program (STEP 7 runs its `provision` phase)
 
 # shellcheck source=scripts/lib/ndi-discovery.sh
 . "$HERE/lib/ndi-discovery.sh"  # ndi_discovery_cambox_plan / ndi_discovery_cambox_apply_plan
@@ -579,6 +585,11 @@ REMOTE_LOG_SINK_IP="$(remote_log_sink_ip "$CAMERA_NAME")" \
 # port, or `none` (NDI only); STEP 7 writes / removes the drop-in from it.
 CAMBOX_JXS_TARGET="$(cambox_jxs_target "$CAMERA_NAME")" \
     || fail "no JPEG XS target resolves for ${CAMERA_NAME} from the venue fact files (issue 1387)"
+# issue 1566: the declared intercom mode, and whether setup can apply it, also before anything is written.
+CAMBOX_INTERCOM_MODE="$(cambox_intercom_mode "$CAMERA_NAME")" \
+    || fail "no valid intercom mode is declared for ${CAMERA_NAME} (CAMERA_INTERCOM_MODES in scripts/camera-set.sh, issue 1566)"
+cambox_intercom_setup_precheck "$CAMBOX_INTERCOM_MODE" "$HERE/.." "$CAMERA_NAME" \
+    || fail "the intercom mode '${CAMBOX_INTERCOM_MODE}' of ${CAMERA_NAME} cannot be applied by setup (issue 1566)"
 
 case "$RIG_MODE_ARG" in
     test | event) ;;
@@ -1070,6 +1081,11 @@ EOF
 # verify-device.sh (ay) grades it; a live box gets it from scripts/lib/cambox-jxs-target.sh --apply-program.
 cambox_jxs_dropin_install "" "$CAMBOX_JXS_TARGET" \
     || fail "could not write the JPEG XS drop-in ${CAMBOX_JXS_DROPIN} (issue 1387)"
+# issue 1566: the declared intercom mode -- the switch program's `provision` phase: files and
+# enable/disable only, the next boot takes it. verify-device.sh (bc) grades it; a running camera is
+# switched with scripts/cambox-intercom-deploy.sh (a service camera) or scripts/cambox-intercom.sh.
+cambox_intercom_provision "$CAMERA_NAME" "$HERE/.." \
+    || fail "could not apply the intercom mode '${CAMBOX_INTERCOM_MODE}' (issue 1566)"
 # #772 -- ExecStartPre device-free bake-in: a small helper + drop-in so EVERY camera-box start
 # (the on-box dead-man, cleanup(), the next-run preflight, or a manual operator restart) first
 # frees /dev/video from a killed E2E run's stray capture burn, instead of crash-looping on
@@ -1309,35 +1325,23 @@ net.ipv6.conf.default.disable_ipv6 = 1
 EOF
 sysctl -p /etc/sysctl.d/99-network-performance.conf 2>/dev/null || true
 
-# Disable EEE (Energy Efficient Ethernet / Green Ethernet); ADVERTISE flow control
-# (issue 1234: cam5/6/7 sit behind an unmanaged QNAP switch aggregator that needs to be
-# able to backpressure line-rate NDI bursts -- advertising pause is negotiated per-link, so
-# a direct CRS310 port still negotiates it off; only the aggregator link actually changes).
-cat > /etc/networkd-dispatcher/routable.d/optimize-nic << 'NICEOF'
-#!/bin/bash
-# Disable EEE (Green Ethernet); advertise flow control for low latency (issue 1234)
-IFACE="$IFACE"
-if [ -n "$IFACE" ] && [ "$IFACE" != "lo" ]; then
-    # Disable Energy Efficient Ethernet
-    ethtool --set-eee "$IFACE" eee off 2>/dev/null || true
-    # Advertise flow control (pause frames) -- negotiated per-link, see issue 1234
-    ethtool -A "$IFACE" rx on tx on 2>/dev/null || true
-fi
-NICEOF
-chmod +x /etc/networkd-dispatcher/routable.d/optimize-nic
-
-# Apply to current interface
-for iface in /sys/class/net/*/device; do
-    IFACE=$(basename "$(dirname "$iface")")
-    ethtool --set-eee "$IFACE" eee off 2>/dev/null || true
-    ethtool -A "$IFACE" rx on tx on 2>/dev/null || true
-done
+# dstack's NIC standard on EVERY wired NIC (issue 1577, dstack#465): camera-box holds no NIC value and no
+# setter. dstack's pinned standard, checker and setter, the cambox launcher (every onboard port passed as
+# --no-dante: a cambox carries no Dante leg, so an autonegotiated pause is kept there, dstack 7.12.2026 --
+# the issue-1234 QNAP aggregator behind cam5/6/7 keeps its backpressure; a FORCED pause is still turned
+# off), the udev add rule (every boot's coldplug and every USB re-attach, before the link is up), the
+# networkd-dispatcher hook for routable events, and an immediate apply. verify-device (bd) grades it with
+# dstack's own checker, the same --no-dante list.
+# ethtool (dstack's setter reads and sets every NIC through it, and STEP 16's package line comes later), the
+# pinned files + launcher + udev rule, and the routable hook: ONE lib function, the same one the live apply
+# (scripts/cambox-nic-standard-apply.sh) runs inside its rw window.
+nic_standard_cambox_install "$(_nic_standard_root)" || fail "dstack's NIC standard could not be installed (above, issue 1577)"
+nic_standard_apply_now || fail "dstack's NIC standard is unusable (above, issue 1577)"
 
 echo "  Network buffers: optimized"
 echo "  TCP congestion: BBR"
 echo "  IPv6: disabled"
-echo "  EEE (Green Ethernet): disabled"
-echo "  Flow control: advertised"
+echo "  NIC: dstack's standard (EEE off; pause negotiated on the no-Dante onboard ports) installed + applied"
 
 # =============================================================================
 # STEP 15: Disable unnecessary services

@@ -135,15 +135,15 @@ class Watchdog(unittest.TestCase):
 
     def test_an_idle_box_with_obs_stopped_is_still_compared(self):
         # stream-pp 26.10.2026: OBS not running (:4455 refused) while :8899 serves the installed build.
-        shas = dict(self.SNV, **{"stream-pp.lan": B})
-        r, read, _ = self.run_pass(shas, self.SNV_HOME, GATE_OK, 0, ports={"stream-pp.lan": [8899]})
+        shas = dict(self.SNV, **{"stream-pp.remote.lan": B})
+        r, read, _ = self.run_pass(shas, self.SNV_HOME, GATE_OK, 0, ports={"stream-pp.remote.lan": [8899]})
         self.assertIn("verdict=DRIFT", r.stderr)
         self.assertIn("stream-pp:" + B[:12], r.stderr)
         self.assertIn("away=strih-pp", r.stderr)
         self.assertNotIn("away=strih-pp,stream-pp", r.stderr)
 
     def test_a_box_that_answers_nothing_stays_away(self):
-        r, read, _ = self.run_pass(dict(self.SNV, **{"stream-pp.lan": B}), self.SNV_HOME, GATE_OK, 0)
+        r, read, _ = self.run_pass(dict(self.SNV, **{"stream-pp.remote.lan": B}), self.SNV_HOME, GATE_OK, 0)
         self.assertIn("verdict=OK", r.stderr)
         self.assertIn("away=strih-pp,stream-pp", r.stderr)
 
@@ -156,8 +156,8 @@ class Watchdog(unittest.TestCase):
         self.assertEqual(read("notify.log"), "")
 
     def test_a_returning_box_on_an_old_build_pages_after_the_confirm(self):
-        shas = dict(self.SNV, **{"stream-pp.lan": B})
-        up = {"stream-pp.lan": [4455, 8899]}
+        shas = dict(self.SNV, **{"stream-pp.remote.lan": B})
+        up = {"stream-pp.remote.lan": [4455, 8899]}
         r, read, d_ = self.run_pass(shas, self.SNV_HOME, GATE_OK, 0, dry=False, ports=up)
         self.assertIn("verdict=DRIFT", r.stderr)
         self.assertEqual(read("notify.log"), "", "one pass is not confirmed")
@@ -184,11 +184,11 @@ class Watchdog(unittest.TestCase):
 
     def test_an_away_venue_is_never_read_for_busy(self):
         r, read, _ = self.run_pass(self.SNV, self.SNV_HOME, GATE_DRIFT, 20, dry=False)
-        self.assertNotIn("strih-pp.lan", read("busy.log"))
+        self.assertNotIn("strih-pp.remote.lan", read("busy.log"))
 
     def test_dry_run_never_rolls_or_pages(self):
-        shas = dict(self.SNV, **{"stream-pp.lan": B})
-        up = {"stream-pp.lan": [4455, 8899]}
+        shas = dict(self.SNV, **{"stream-pp.remote.lan": B})
+        up = {"stream-pp.remote.lan": [4455, 8899]}
         r, read, d_ = self.run_pass(shas, self.SNV_HOME, GATE_DRIFT, 20, ports=up)
         self.run_pass(shas, self.SNV_HOME, GATE_DRIFT, 20, state=d_, ports=up)
         self.assertEqual(read("upgrade.log") + read("notify.log"), "")

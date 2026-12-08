@@ -9,13 +9,6 @@ vban_bind = "0.0.0.0:6980"
 sample_rate = 48000
 block_frames = 256
 
-[janus]
-api_url = "http://127.0.0.1:8088/janus"
-room = 1000
-room_secret_file = "/etc/intercom-hub/janus-room.secret"
-rtp_bind = "0.0.0.0:6990"
-codec = "opus"
-
 [webrtc]
 udp_bind = "0.0.0.0:6992"
 turn = "cloudflare"
@@ -132,16 +125,6 @@ out_stream = "cam7"
 target_ms = 16.0
 in_channels = 2
 out_channels = 2
-
-[[participant]]
-name = "fohabl"
-role = "program_ref"
-adapter = "vban"
-host = "fohabl.lan"
-in_stream = "fohabl-strih"
-target_ms = 37.33
-in_channels = 4
-out_channels = 0
 
 [[participant]]
 name = "lv1"

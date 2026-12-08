@@ -1184,6 +1184,17 @@ item 49 read as PASS.
   names the link (`strih: 'JXS cam5 src' 0 snimok`).
 - Do not grade the `jxs-state:` indicator line here: it is logged only on a CHANGE, so a bounded tail
   usually does not hold it.
+- **Only the links the box facts declare are graded (issue 1569, 2.12.2026).** The joint rig's EVENT
+  contract read FAILED on `JXS cam2 src` / `JXS cam5 src` 0 frames: the inputs of the cameras JOINT_OFF
+  leaves out, idle by design. rig-mode passes the facet through `event_jxs_declared_add JSON STRIH_IP
+  STREAM_IP` (dev1, this checkout's facts, no box contacted): each box a fact file of its role declares at
+  that address gains `declared` = its `JXS camN src` inputs (+ the strih's program output when it has a
+  target; the name read from `obs_jxs_inputs.OUTPUT_NAME`) or `JXS PGM src`. `jxs_live_ok` then grades
+  exactly those: an undeclared idle input passes, a declared link with no window line FAILS by name
+  (`bez okna (ziadny riadok v logu)`), a malformed list fails closed. No fact file at the address, or a
+  render error, leaves the facet as it was (the stricter grade-every-link rule). Replayed offline on the
+  live facet of 2.12.2026 15:1x: old rule FAIL on cam2/cam5, new rule PASS on the five cameras + output +
+  `JXS PGM src`.
 - Tests: `tests/python/test_event_assert_jxs_1387.py` (the decision, the gather with a fake
   sshpass, the remote command run against a 1.2 MB fake log).
 
@@ -1427,10 +1438,12 @@ The full-path E2E had never run on the JPEG XS rig: its burns, pins and checks n
     input (`obs_phase2.py program-rendered-input --scene`, which descends `Development` -> `PRO`);
     every scene is read before it fails;
   - the #856 A/V apply on JPEG XS is a RECOMMENDATION (`program_inputs_av_pin_hold`, right after the
-    issue-1482 feed hold in cleanup): `av_sync_calibrate.required_delay_ms(<the fact pin>, <offset>)`
-    printed as `STRIH_JXS_PROGRAM_PIN_MS=<new>` (stderr + `av-sync-jxs-pin-recommendation-<RUN>.txt`),
-    `AV_SYNC_APPLY_OFFSET_MS` cleared with a HOLD reason; never a runtime pin write. Applying it =
-    the fact change + setup-strih on the stream box + an OBS restart off air (runbook step 4 above);
+    issue-1482 feed hold in cleanup): the #1333 split of the FULL raw residual (gain 1.0) from the two
+    stream facts, printed as `STRIH_JXS_PROGRAM_PIN_MS=<whole frames>` + `STRIH_PROGRAM_AUDIO_SYNC_MS=<the
+    sub-frame rest>` (stderr + `av-sync-jxs-pin-recommendation-<RUN>.txt`), `AV_SYNC_APPLY_OFFSET_MS`
+    cleared with a HOLD reason; never a runtime pin OR mbc write (release E2E 47830510677, 7.12.2026,
+    wrote mbc 123 -> 94 through the old sub-frame branch). Applying it = the fact change + setup-strih
+    on the stream box + an OBS restart off air (runbook step 4 above);
   - the frozen-gate heredoc gets the measured CSV as a 5th argument; a JPEG XS input has no
     `ndi_source_name`, so the painter box is excluded by its CAMERA number (`CAM2 (usb)` -> cam2);
     `frozen-camera-gate.py` maps `JXS camN src` to `Cam N` for its warm-up.

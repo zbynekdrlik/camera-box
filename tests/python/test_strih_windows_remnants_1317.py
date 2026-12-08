@@ -78,7 +78,7 @@ def test_fleet_class_for_host_catches_every_alias_of_the_linux_strih(host):
         f"issue 1317: a Windows tool aimed at {host!r} (the Linux strih) must be refused: {r!r}")
 
 
-@pytest.mark.parametrize("host,want", [("resolume-pp.lan", "windows-genlock"),
+@pytest.mark.parametrize("host,want", [("resolume-pp.remote.lan", "windows-genlock"),
                                        ("resolume.lan", "windows-genlock"),
                                        ("RESOLUME.lan", "windows-genlock")])
 def test_fleet_class_for_host_keeps_the_windows_boxes(host, want):
@@ -115,7 +115,7 @@ def test_strih_platform_follows_the_fleet_class_not_a_hardcoded_name(monkeypatch
     table = ("strih-snv|10.77.9.202|linux-genlock|always\nstrih-pp|10.9.8.7|linux-genlock|always\n"
              "stream-snv|10.77.9.204|windows-genlock|always")
     assert _platform("strih_platform 10.9.8.7", {"OBS_FLEET": table}).stdout == "linux"
-    assert _platform("strih_platform strih-pp.lan", {"OBS_FLEET": table}).stdout == "linux"
+    assert _platform("strih_platform strih-pp.remote.lan", {"OBS_FLEET": table}).stdout == "linux"
     import importlib.util
     spec = importlib.util.spec_from_file_location("rha_1317", SCRIPTS / "rig-health-audit.py")
     rha = importlib.util.module_from_spec(spec)

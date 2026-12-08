@@ -62,69 +62,52 @@ fn setup_strih_installs_the_unit_and_toml_enable_only() {
     );
     assert!(
         s.contains("TOTAL_STEPS=17"),
-        "setup-strih TOTAL_STEPS must be bumped for the intercom + janus + issue-1317 perf/companion steps"
+        "setup-strih TOTAL_STEPS must be bumped for the intercom + issue-1317 perf/companion steps"
     );
 }
 
+/// Issue 1487: intercom v1.9.43 removed Janus. Step 14 no longer installs it: it calls the removal
+/// lib on every role, and nothing in setup-strih installs, enables or seeds Janus any more.
 #[test]
-fn setup_strih_installs_janus_enable_only() {
+fn setup_strih_removes_janus_on_every_role_1487() {
     let s = read("scripts/setup-strih.sh");
-    // apt install janus + write both jcfg files via the pure renderers.
+    let a = s.find("step 14 \"").expect("setup-strih step 14");
+    let b = s[a..].find("\nstep ").map(|i| a + i).unwrap_or(s.len());
+    let step = &s[a..b];
     assert!(
-        s.contains("apt-get install -y janus"),
-        "setup-strih must apt-get install janus (M3a)"
+        step.contains("strih_janus_remove || fail"),
+        "step 14 runs the Janus removal and fails loud: {step}"
     );
     assert!(
-        s.contains("strih_janus_audiobridge_jcfg_text")
-            && s.contains("/etc/janus/janus.plugin.audiobridge.jcfg"),
-        "setup-strih must render + write the audiobridge room jcfg"
+        !step.contains("obs_box_step_applies 14"),
+        "the removal runs on every role, never role-gated"
     );
-    assert!(
-        s.contains("strih_janus_ws_jcfg_text")
-            && s.contains("/etc/janus/janus.transport.websockets.jcfg"),
-        "setup-strih must render + write the WebSocket transport jcfg"
-    );
-    // The room secret is generated to a 0600 file and NEVER started/echoed.
-    assert!(
-        s.contains("/etc/intercom-hub/janus-room.secret") && s.contains("openssl rand -hex 16"),
-        "setup-strih must generate the 0600 room secret with openssl"
-    );
-    assert!(
-        s.contains("systemctl enable janus"),
-        "setup-strih must ENABLE janus"
-    );
-    // ENABLE-ONLY: never an UNCONDITIONAL start (the M4 cut-over starts it with the hub).
-    assert!(
-        !s.contains("systemctl start janus"),
-        "setup-strih must NOT start janus (enable-only until the M4 cut-over)"
-    );
-    // A restart is allowed ONLY guarded by `is-active` — Ubuntu's janus package auto-STARTS the
-    // service on install (before the jcfg exists), so if it is already running we restart it to load
-    // the freshly written room/ws/http jcfg; a not-running janus stays enable-only (issue 1345 M3
-    // follow-up c).
-    if s.contains("systemctl restart janus") {
-        let restart = s.find("systemctl restart janus").unwrap();
-        let guard = s.find("systemctl is-active --quiet janus");
+    for gone in [
+        "apt-get install -y janus",
+        "systemctl enable janus",
+        "openssl rand -hex 16",
+        "janus.plugin.audiobridge.jcfg",
+        "strih_intercom_hub_cred_dropin_apply",
+    ] {
         assert!(
-            guard.is_some_and(|g| g < restart && restart - g < 300),
-            "any `systemctl restart janus` must be guarded by a nearby `systemctl is-active --quiet janus`"
+            !s.contains(gone),
+            "setup-strih must not carry `{gone}` any more"
         );
     }
 }
 
+/// Issue 1487: the pinned v1.9.43 unit loads no Janus room credential any more (the hub has no Janus
+/// leg); it keeps DynamicUser=yes as its standalone default.
 #[test]
-fn systemd_unit_loads_the_room_secret_credential_and_keeps_dynamicuser() {
+fn systemd_unit_loads_no_janus_credential_and_keeps_dynamicuser_1487() {
     let unit = read("tests/fixtures/intercom_pinned/intercom-hub.service");
-    // The production unit runs DynamicUser=yes (unchanged) and reads the root-owned 0600 room secret
-    // through systemd's credential store — LoadCredential drops it 0400 owned by the dynamic user, so
-    // the hub can read it without dropping the sandbox (issue 1345 M3 follow-up b).
     assert!(
-        unit.contains("LoadCredential=janus-room.secret:/etc/intercom-hub/janus-room.secret"),
-        "the unit must LoadCredential the room secret from its 0600 file"
+        !unit.contains("janus-room.secret"),
+        "the v1.9.43 unit must not load the Janus room secret"
     );
     assert!(
         unit.contains("DynamicUser=yes"),
-        "the unit keeps DynamicUser=yes (the credential store makes the 0600 secret readable)"
+        "the unit keeps DynamicUser=yes (the step-12 drop-in runs it as the operator)"
     );
 }
 
@@ -159,7 +142,7 @@ fn the_real_hub_unit_lets_the_hub_mix_thread_run_sched_fifo_10() {
 
 /// Issue 1401, design 6265012279: the hub locks its memory and is never the OOM victim. The base
 /// unit grants both (`LimitMEMLOCK=infinity`, `OOMScoreAdjust=-900`), and no drop-in a provisioning
-/// lib writes (the step-12 local audio, the issue-1412 credential reset, the NDI discovery, the
+/// lib writes (the step-12 local audio, the NDI discovery, the
 /// public tunnel) may lower or reset either.
 #[test]
 fn the_real_hub_unit_grants_the_memory_lock_and_no_dropin_takes_it_back() {
@@ -195,31 +178,24 @@ fn the_real_hub_unit_grants_the_memory_lock_and_no_dropin_takes_it_back() {
     }
 }
 
+/// Issue 1487: verify item 17 FAILs any Janus left on the box (its report-only notes are gone).
 #[test]
-fn verify_strih_reports_janus_as_a_note_only() {
+fn verify_strih_grades_janus_absent_1487() {
     let v = read("scripts/verify-strih.sh");
-    // The janus items are NOTEs (report-only), never hard gate items while running parallel.
-    assert!(
-        v.contains("janus.service (enabled="),
-        "verify-strih must report the janus unit state"
-    );
-    assert!(
-        v.contains("strih_janus_room_jcfg_ok"),
-        "verify-strih must report the audiobridge room jcfg via the pure predicate"
-    );
-    let idx = v
-        .find("janus.service (enabled=")
-        .expect("verify-strih must carry the janus NOTE line");
-    let window = &v[idx.saturating_sub(400)..idx];
-    assert!(
-        window.contains("note "),
-        "the janus item must be a NOTE (report-only), not ok/bad"
-    );
-    // No hard FAIL on janus while parallel with the Windows strih.
-    assert!(
-        !v.contains("bad \"janus"),
-        "the janus items must never hard-FAIL (report-only until the M4 cut-over)"
-    );
+    let a = v.find("# 17) Janus ABSENT").expect("verify-strih item 17");
+    let b = v[a..].find("# 19)").map(|i| a + i).expect("item 19");
+    assert!(v[a..b].contains("strih_janus_absent_grade"));
+    for gone in [
+        "janus.service (enabled=",
+        "strih_janus_room_jcfg_ok",
+        "strih_janus_ice_grade",
+        "strih_intercom_hub_cred_grade",
+    ] {
+        assert!(
+            !v.contains(gone),
+            "verify-strih must not carry `{gone}` any more"
+        );
+    }
 }
 
 #[test]

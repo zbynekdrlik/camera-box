@@ -158,6 +158,8 @@ rig_lease_acquire_or_wait() {
     set -e
     echo "[rig-busy-gate] $acquire_out"
     if [ "$acquire_rc" -eq 0 ]; then
+      # issue 1580: holding now, so leave the line
+      python3 "$HERE/rig_lease_queue.py" clear "${RIG_LEASE_DIR:-/var/tmp/rig-lease}" "$RIG_LEASE_RUN_ID" || true
       return 0
     fi
     if [ "$acquire_rc" -eq 2 ]; then
@@ -191,6 +193,9 @@ rig_lease_acquire_or_wait() {
       exit 44
     fi
     echo "[rig-busy-gate] rig lease held by ${held_by} (expected free ~${exp_at}) -- waiting..."
+    # issue 1580: first in line -- the HTTP acquire refuses every other repo while this ticket is fresh
+    python3 "$HERE/rig_lease_queue.py" beat "${RIG_LEASE_DIR:-/var/tmp/rig-lease}" "$RIG_LEASE_REPO" \
+      "$RIG_LEASE_RUN_ID" "$RIG_LEASE_RUN_URL" "$RIG_LEASE_JOB" || true
     sleep "$SLEEP_SECS"
   done
 

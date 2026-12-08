@@ -173,6 +173,10 @@ const FACT_KEYS: &[&str] = &[
     "STRIH_HOUSEKEEPING_CPUS",
     "STRIH_DANTE_GM_ADDR", // issue 1553: the address dev1 grades the venue against
     "STRIH_EGRESS_PACING_RATE", // issue 1553: the rig NIC sender egress pacing (none | <N>mbit | <N>gbit)
+    "STRIH_PROGRAM_AUDIO_SYNC_MS", // issue 1569: the program audio OBS sync offset (none | ms)
+    // issue 1565: how many operator recordings a strih box keeps, and its timer's declared state.
+    "STRIH_RECORDINGS_KEEP",
+    "STRIH_RECORDINGS_KEEP_TIMER",
 ];
 
 // ---------------------------------------------------------------------------------------------
@@ -271,6 +275,10 @@ fn loader_loads_strih_lx_facts() {
         "STRIH_HOUSEKEEPING_CPUS=0-3",
         // issue 1553: the sender egress pacing, one value on every box.
         "STRIH_EGRESS_PACING_RATE=900mbit",
+        "STRIH_PROGRAM_AUDIO_SYNC_MS=none",
+        // issue 1565: the last two operator recordings; the timer waits for a read dry run.
+        "STRIH_RECORDINGS_KEEP=2",
+        "STRIH_RECORDINGS_KEEP_TIMER=disabled",
         "LOADED=strih-snv",
     ] {
         assert!(
@@ -1000,8 +1008,6 @@ fn every_fact_dependent_output_follows_a_different_box() {
         "{\"sender\": \"STRIH-ZZ (2ME PVW)\", \"input\": \"NDI 2ME PVW\", \"scene\": \"2ME PVW\"}",
         "{\"sender\": \"CAM3 (usb)\", \"input\": \"NDI cam3\", \"scene\": \"Cam 3\"}",
         "ExecStart=/usr/local/bin/dsync --ntp-server venue-ntp.lan --interface enp7s0\n",
-        "local_ip = \"10.0.0.5\"",
-        "ws_ip = \"127.0.0.1\"",
         "# strih-zz OBS kiosk boot",
         "label=\"strih-zz\"",
         "TARGET_IP=\"${STRIH_LX_TARGET_IP:-10.0.0.5}\"",
@@ -1018,6 +1024,8 @@ fn every_fact_dependent_output_follows_a_different_box() {
     // cameras 1 + 3 only, and no CG inputs (the fact is `none`).
     assert!(!out.contains("NDI cam2"), "{out}");
     assert!(!out.contains("\"input\": \"cg\""), "{out}");
+    // issue 1487: no Janus jcfg is rendered any more (intercom v1.9.43 removed Janus).
+    assert!(!out.contains("janus"), "{out}");
 }
 
 /// A value's safety must not depend on the caller's locale: a non-ASCII byte is refused under a

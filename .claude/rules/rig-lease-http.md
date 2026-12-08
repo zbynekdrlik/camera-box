@@ -273,6 +273,18 @@ the lease through the write routes below. The read contract above stays for any 
 - Live: the token install + restart is in `systemd/rig-lease-server.README.md`; restart only while
   `held=false`.
 
+### Since issue 1580: a waiting camera-box run is first in line
+
+Owner 7.12.2026: camera-box manages the rig. That day restreamer's HTTP acquire took the free rig
+twice within seconds (19:39:09, 21:02:31) while camera-box's release E2E had waited 10-30 min; both
+runs timed out untested. Now `rig-busy-gate.sh` beats a queue ticket (`scripts/rig_lease_queue.py`,
+`<lease dir>-queue.json`, beside the lease, never inside it) before every wait sleep, and clears it
+once it holds. `rig_lease_write.acquire` answers 409 with `queued: {repo, run_id, run_url, job,
+since, beat}` to every other repo while the ticket is fresh (`FRESH_S` 180 s); a dead gate stops
+beating and its ticket goes stale. Only the HTTP route (restreamer, songplayer) is refused: camera-box's
+own holders take the lockdir directly. The running server picks it up after a restart while `held=false`.
+Tests: `tests/python/test_rig_lease_queue_1580.py`.
+
 ### Since issue 1548: a re-run reclaims its own earlier attempt's lease
 
 A GitHub re-run keeps its run id. When the runner host dies mid-run (dev1 rebooted twice on

@@ -49,10 +49,6 @@ else
   DS_R=server; DS_A=""
 fi
 strih_dantesync_unit_text "$DS_R" "$DS_A" "${STRIH_NIC_IFACE:-enp7s0}"  # issue 1439: setup resolves the rig NIC on the box
-section janus-audiobridge
-strih_janus_audiobridge_jcfg_text 1000 /etc/intercom-hub/janus-room.secret "$(strih_lx_ip)"
-section janus-ws
-strih_janus_ws_jcfg_text
 section openbox-autostart
 strih_openbox_autostart_text
 section openbox-menu

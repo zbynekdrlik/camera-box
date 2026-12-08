@@ -23,7 +23,7 @@ def test_obs_fleet_audio_mixer_facet_is_every_obs_box_that_mixes_audio():
     # issue 1441: the PP Linux OBS boxes are watched too (traveling rows, polled while home)
     assert r.stdout == "strih-snv stream-snv resolume-snv strih-pp stream-pp"
     r = _bash(f'. "{_SCRIPTS}/lib/obs-fleet.sh"; obs_fleet_boxes audio-mixer')
-    assert r.stdout == "strih-snv|10.77.9.202 stream-snv|10.77.9.204 resolume-snv|resolume.lan strih-pp|strih-pp.lan stream-pp|stream-pp.lan"
+    assert r.stdout == "strih-snv|10.77.9.202 stream-snv|10.77.9.204 resolume-snv|resolume.lan strih-pp|strih-pp.remote.lan stream-pp|stream-pp.remote.lan"
 
 
 def test_obs_fleet_unknown_facet_message_names_audio_mixer():
