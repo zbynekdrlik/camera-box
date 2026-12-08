@@ -208,6 +208,9 @@ done
 for cam in "$@"; do
   target="$(cambox_jxs_target "$cam")"
   sink="$(remote_log_sink_ip "$cam")"
+  # issue 1569: the target names strih.lan, which the venue router resolves to the camera's own strih;
+  # judge it as that strih's address so a camera on the wrong strih still fails.
+  case "$target" in "$CAMBOX_STRIH_HOST":*) target="${sink}:${target#*:}" ;; esac
   printf 'target\t%s\t%s\nsink\t%s\t%s\n' "$cam" "$target" "$cam" "$sink"
 done
 rows="$(_dantesync_fleet_camera_rows)"

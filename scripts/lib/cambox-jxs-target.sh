@@ -58,12 +58,13 @@ if ! declare -F remote_log_sink_ip >/dev/null; then
   . "${BASH_SOURCE[0]%/*}/remote-logging.sh"
 fi
 
-# cambox_jxs_target_ok VALUE -> 0 iff VALUE is `none` or IPv4:PORT (PORT 1..65535). The digit set is
-# spelled out (a bracket range follows the locale).
+# cambox_jxs_target_ok VALUE -> 0 iff VALUE is `none` or HOST:PORT (PORT 1..65535), HOST an IPv4 or
+# exactly strih.lan (issue 1569, remote_log_sink_addr_ok). The digit set is spelled out (a bracket range
+# follows the locale).
 cambox_jxs_target_ok() {
   local v="${1-}"
   [ "$v" = none ] && return 0
-  remote_log_ipv4_ok "${v%:*}" || return 1
+  remote_log_sink_addr_ok "${v%:*}" || return 1
   [[ "${v##*:}" =~ ^[123456789][0123456789]{0,4}$ ]] && [ "${v##*:}" -le 65535 ] && [ "${v%:*}:${v##*:}" = "$v" ]
 }
 
@@ -83,12 +84,16 @@ cambox_jxs_target() {
   [ "$rc" = 0 ] || return 1
   ip="${row%%$'\t'*}"
   port="${row##*$'\t'}"
+  # Issue 1569 (owner ROZHODNUTE 8.12.2026): the venue strih by name (vstack's JxsSocket::connect resolves
+  # it, the cambox link retries a failed connect); the fact IP above only proves a venue lists the camera.
+  remote_log_ipv4_ok "$ip" || { echo "cambox-jxs: ${1-}: the venue STRIH_IP '${ip}' is not IPv4 (issue 1387)" >&2; return 1; }
+  ip="$CAMBOX_STRIH_HOST"
   if [ "$port" = none ]; then
     printf 'none\n'
     return 0
   fi
   t="${ip}:${port}"
-  cambox_jxs_target_ok "$t" || { echo "cambox-jxs: ${1-}: '${t}' is not IPv4:PORT (issue 1387)" >&2; return 1; }
+  cambox_jxs_target_ok "$t" || { echo "cambox-jxs: ${1-}: '${t}' is not HOST:PORT (issue 1387, issue 1569)" >&2; return 1; }
   printf '%s\n' "$t"
 }
 

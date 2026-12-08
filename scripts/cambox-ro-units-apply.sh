@@ -161,7 +161,8 @@ add_box() {  # add_box NAME DIAL_ADDRESS -> 0 added / 1 named before; exit 2 whe
       return 1
       ;;
   esac
-  sink="$(remote_log_sink_ip "$1")" || {
+  # issue 1569: the files carry the name strih.lan; the lookup still refuses an unlisted camera
+  sink="$(remote_log_sink_host "$1")" || {
     echo "ERROR: no log sink for $1 (the line above) -- nothing was touched" >&2
     exit 2
   }

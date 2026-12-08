@@ -1976,13 +1976,15 @@ fi
 akrc=0
 REMOTELOG_BLOCK="$(ssh_box "$(remote_log_gather_remote_snippet)")" || akrc=$?
 REMOTELOG_SINK="$(remote_log_sink_ip "$CAMERA_NAME")" || REMOTELOG_SINK=""   # the reason goes to stderr
-REMOTELOG_VERDICT="$(remote_log_verdict "$REMOTELOG_BLOCK" "$REMOTELOG_SINK")"
+# issue 1569: the files carry strih.lan, and the box must resolve it to the venue strih above
+REMOTELOG_HOST="$(remote_log_sink_host "$CAMERA_NAME")" || REMOTELOG_HOST=""
+REMOTELOG_VERDICT="$(remote_log_verdict "$REMOTELOG_BLOCK" "$REMOTELOG_SINK" "$REMOTELOG_HOST")"
 if [ "$akrc" -ne 0 ]; then
   fail "could not reach the box to read the netconsole + systemd-journal-upload state (ssh rc=$akrc, #1311)"
 elif [ "$REMOTELOG_VERDICT" != "ok" ]; then
   fail "off-box remote logging not provisioned: $(printf '%s' "$REMOTELOG_VERDICT" | tr '\n' ' ' | sed 's/FAIL: //g')"
 else
-  ok "off-box remote logging live: netconsole armed -> ${REMOTELOG_SINK}:${REMOTE_LOG_NETCONSOLE_PORT} + systemd-journal-upload -> $(remote_log_journal_url "$REMOTELOG_SINK") (this box's venue strih; the next #1309 stick death ships its kernel+journal off-box, #1311, issue 1394)"
+  ok "off-box remote logging live: netconsole armed -> ${REMOTELOG_SINK}:${REMOTE_LOG_NETCONSOLE_PORT} + systemd-journal-upload -> $(remote_log_journal_url "${REMOTELOG_HOST:-$REMOTELOG_SINK}") (${REMOTELOG_HOST:-the sink} = this box's venue strih; the next #1309 stick death ships its kernel+journal off-box, #1311, issue 1394)"
 fi
 
 # (be) tally light over USB (issue 1578) -- HARD FAIL --------------------------------------------------
