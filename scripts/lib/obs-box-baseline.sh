@@ -696,7 +696,7 @@ SVC_EOF
     systemctl enable --now "${BOX}-igpu-maxperf.service" >/dev/null 2>&1 \
         || echo "  WARNING: could not enable ${BOX}-igpu-maxperf.service"
     echo "  #841: iGPU max-frequency-pin service provisioned (no xorg.conf.d change -- TearFree does not exist on this driver, live-verified; Present+PageFlip already gives tear-free full-screen scanout without a compositor)"
-elif ! dpkg -s nvidia-driver-595-open 2>/dev/null | grep '^Status: install ok installed' >/dev/null; then
+elif ! dpkg -s nvidia-driver-595-open 2>/dev/null | grep -E '^Status: (install|hold) ok installed' >/dev/null; then  # held = installed (setup holds the NVIDIA packages)
     obs_box_apt_update
     DEBIAN_FRONTEND=noninteractive apt-get install -y nvidia-driver-595-open >/dev/null \
         || fail "nvidia-driver-595-open install failed"
