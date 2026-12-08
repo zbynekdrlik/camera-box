@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # tally-firmware: the tally-light firmware + its flashers on a cambox and a strih (issue 1578 v3).
-set -euo pipefail
+# airuleset:script-ok source-only lib (functions + constants only) -- the sibling scripts/lib/*.sh
+# convention of NOT setting `set -euo pipefail` here: sourcing runs in the CALLER's shell, so strict
+# mode would leak into it (issue 1578: it broke strih-provision.sh's callers). Callers set their own.
 # The ONE place that names:
 #   - where the CI artifact `tally-firmware` (tally/esp/build-firmware.sh: tally-firmware.bin,
 #     FIRMWARE_VERSION, flasher/ = esptool.py + espressif/ + flasher_stub/ + serial/ + espota.py) is

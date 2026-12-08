@@ -7,7 +7,9 @@
 # flashes an older light from it) and /etc/camera-box/tally-wifi.conf (root 0600, the unit's
 # LoadCredential=tally-wifi), both named in scripts/lib/tally-firmware.sh.
 # Sourced; defines functions only.
-set -euo pipefail
+# airuleset:script-ok source-only lib (functions + constants only) -- the sibling scripts/lib/*.sh
+# convention of NOT setting `set -euo pipefail` here: sourcing runs in the CALLER's shell, so strict
+# mode would leak into it (issue 1578: it broke strih-provision.sh's callers). Callers set their own.
 
 if ! declare -F tally_fw_install >/dev/null; then
     # shellcheck source=scripts/lib/tally-firmware.sh
