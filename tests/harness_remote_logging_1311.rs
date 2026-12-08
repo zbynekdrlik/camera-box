@@ -314,11 +314,11 @@ fn setup_device_installs_and_enables_both_transports() {
         "setup-device.sh must have the [remote-logging] install sub-step"
     );
     assert!(
-        s.contains("remote_log_netconsole_setup_script_content \"$REMOTE_LOG_SINK_IP\" > \"$REMOTE_LOG_NC_SCRIPT_PATH\""),
+        s.contains("remote_log_netconsole_setup_script_content \"$REMOTE_LOG_SINK_HOST\" > \"$REMOTE_LOG_NC_SCRIPT_PATH\""),
         "setup-device.sh must write the netconsole setup script"
     );
     assert!(
-        s.contains("remote_log_journal_upload_conf_content \"$REMOTE_LOG_SINK_IP\" > \"$REMOTE_LOG_JU_CONF_PATH\""),
+        s.contains("remote_log_journal_upload_conf_content \"$REMOTE_LOG_SINK_HOST\" > \"$REMOTE_LOG_JU_CONF_PATH\""),
         "setup-device.sh must write the journal-upload conf"
     );
     assert!(

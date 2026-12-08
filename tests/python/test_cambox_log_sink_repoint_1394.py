@@ -48,7 +48,7 @@ def _plant_old_logging(box, unit_dir, sink="10.77.9.200"):
     fs = _fs(box)
     (fs / SCRIPT[1:]).parent.mkdir(parents=True, exist_ok=True)
     (fs / SCRIPT[1:]).write_text(_gen("remote_log_netconsole_setup_script_content", "10.77.9.202")
-                                 .replace('SINK_IP="10.77.9.202"', f'DEV1_IP="{sink}"'))
+                                 .replace('SINK_HOST="10.77.9.202"', f'DEV1_IP="{sink}"'))
     (fs / SCRIPT[1:]).chmod(0o755)
     (fs / CONF[1:]).parent.mkdir(parents=True, exist_ok=True)
     (fs / CONF[1:]).write_text(f"[Upload]\nURL=http://{sink}:19532\n")
@@ -144,9 +144,10 @@ def test_without_a_sink_the_program_touches_no_logging_file(tmp_path):
 def test_cli_plan_names_each_boxs_own_venue_sink(tmp_path):
     r, sshdir = _cli(tmp_path, "--plan", "--box", "cam1", "--box", "cam5")
     assert r.returncode == 0, r.stderr
-    heads = re.findall(r"(?m)^== (cam\d) \(([\d.]+)\): .*log sink ([\d.]+);", r.stdout)
-    assert heads == [("cam1", "10.77.9.61", "10.77.8.202"), ("cam5", "10.77.9.65", "10.77.9.202")], r.stdout
-    assert "_rou_rl_sink=10.77.8.202" in r.stdout and "_rou_rl_sink=10.77.9.202" in r.stdout
+    # issue 1569 (owner 8.12.2026): every box's files carry strih.lan, which its venue router resolves
+    heads = re.findall(r"(?m)^== (cam\d) \(([\d.]+)\): .*log sink ([\w.]+);", r.stdout)
+    assert heads == [("cam1", "10.77.9.61", "strih.lan"), ("cam5", "10.77.9.65", "strih.lan")], r.stdout
+    assert r.stdout.count("_rou_rl_sink=strih.lan") == 2
     assert os.listdir(sshdir) == []
 
 
@@ -154,9 +155,9 @@ def test_cli_plan_names_each_boxs_own_venue_sink(tmp_path):
 def test_cli_venue_dials_the_venue_cameras_at_their_dev1_address(tmp_path):
     r, _ = _cli(tmp_path, "--plan", "--venue", "pp")
     assert r.returncode == 0, r.stderr
-    heads = re.findall(r"(?m)^== (cam\d) \(([\d.]+)\): .*log sink ([\d.]+);", r.stdout)
-    assert heads == [("cam1", "10.76.9.61", "10.77.8.202"), ("cam4", "10.76.9.64", "10.77.8.202"),
-                     ("cam6", "10.76.9.66", "10.77.8.202"), ("cam7", "10.76.9.67", "10.77.8.202")], r.stdout
+    heads = re.findall(r"(?m)^== (cam\d) \(([\d.]+)\): .*log sink ([\w.]+);", r.stdout)
+    assert heads == [("cam1", "10.76.9.61", "strih.lan"), ("cam4", "10.76.9.64", "strih.lan"),
+                     ("cam6", "10.76.9.66", "strih.lan"), ("cam7", "10.76.9.67", "strih.lan")], r.stdout  # issue 1569
     r, sshdir = _cli(tmp_path, "--apply", "--venue", "pp")
     assert r.returncode == 0, r.stdout + r.stderr
     hosts = sorted(next(a for a in (sshdir / f).read_text().splitlines() if a.startswith("root@"))

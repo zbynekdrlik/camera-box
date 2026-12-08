@@ -359,11 +359,11 @@ def test_verify_device_documents_places_and_runs_ay(tmp_path):
     block = s[ay:s.find("\n# (", ay + 10)]
     assert "fail " in block and 'warn "' not in block
     assert re.search(r'(?m)^\. "\$HERE/lib/cambox-jxs-target\.sh"', s)
-    box = _box(tmp_path, etc=_content("10.77.9.202:7003"), running="10.77.9.202:7003")
+    box = _box(tmp_path, etc=_content("strih.lan:7003"), running="strih.lan:7003")  # issue 1569
     canned = _gather(box)
     prelude = ('ok() { echo "OK $1"; }\nfail() { echo "FAIL $1"; }\n'
                'ssh_box() { printf "%s" "$AY_BLOCK"; return "${AY_RC:-0}"; }\nCAMERA_NAME=cam3\n')
-    for env, want in (({"AY_BLOCK": canned}, "OK JPEG XS link target 10.77.9.202:7003"),
+    for env, want in (({"AY_BLOCK": canned}, "OK JPEG XS link target strih.lan:7003"),
                       ({"AY_BLOCK": "JXS_DROPIN_SHA=__ABSENT__\n"}, "FAIL JPEG XS link target:"),
                       ({"AY_BLOCK": "", "AY_RC": "255"}, "FAIL could not reach the box")):
         r = _bash(prelude + block, env=env)
@@ -494,7 +494,7 @@ def test_apply_refuses_a_bad_target():
 
 def test_the_cli_prints_the_target_and_the_program():
     cam, target = _snv_jxs_camera()
-    assert target.startswith("10.77.9.202:"), target
+    assert target.startswith("strih.lan:"), target  # issue 1569: by name
     r = subprocess.run(["bash", str(LIB), "--target", cam], capture_output=True, text=True, timeout=60)
     assert r.returncode == 0 and r.stdout == target + "\n", r.stderr
     r = subprocess.run(["bash", str(LIB), "--apply-program", cam], capture_output=True, text=True, timeout=60)
