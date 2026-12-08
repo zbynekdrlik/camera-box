@@ -16,11 +16,13 @@ at its OBS_FLEET row host (PP: `*.remote.lan`, issue 1576). Override: `OBS_LOSS_
 - **Loss** = the DELTA since the previous pass of an INPUT connection's loss counters: JPEG XS
   `jxs_lost_slices` / `jxs_concealed` / `jxs_undecodable` / `jxs_dropped_unread`, Dante `rx_loss` /
   `rx_holes` / `rebootstraps`, genlock `relocks`. `underruns` (an input whose source is off) is not loss.
-- **One page per loss episode per box** (`page:obs-loss-<box>`); the episode closes after 10 quiet
-  minutes with a log-only RECOVERY line, so the next loss pages again.
-- **Unreachable**: an `always` box (strih-snv, stream-snv) that answered before and then fails 2
-  passes pages once (`page:obs-loss-<box>-unreachable`). A `traveling` PP box that does not answer is
-  AWAY, log only.
+- **Per loss episode per box** (`page:obs-loss-<box>`): the first loss pages, loss that goes on
+  pages again every 10 min; the episode closes after 10 quiet minutes with a log-only RECOVERY line,
+  so the next loss pages again.
+- **Unreadable**: an `always` box (strih-snv, stream-snv), or a `traveling` PP box that is home (its
+  OBS-WS :4455 answers), whose endpoint fails 2 passes pages once per outage
+  (`page:obs-loss-<box>-unreachable`; 10 passes for a box never seen answering). A PP box that is not
+  home is AWAY, log only. A read from another `node` than the box name is refused.
 - **Never counted**: a new OBS run (`run_id`) or a connection restart (`counters_since`, a counter
   going down) re-baselines; a delta measured from a read taken less than 60 s after the OBS start or
   the connection start is not counted (owner 1.12.2026).
@@ -34,10 +36,10 @@ Both rig modes; no EVENT gate.
 ln -sf ~/devel/camera-box/systemd/obs-loss-alert-watchdog.service ~/.config/systemd/user/
 ln -sf ~/devel/camera-box/systemd/obs-loss-alert-watchdog.timer ~/.config/systemd/user/
 systemctl --user daemon-reload
-~/devel/camera-box/scripts/obs-loss-alert-watchdog.py --dry-run     # one pass, sends nothing
+~/devel/camera-box/scripts/obs-loss-alert-watchdog.py --dry-run     # one pass, sends + writes nothing
 systemctl --user enable --now obs-loss-alert-watchdog.timer
 journalctl --user -u obs-loss-alert-watchdog.service --since -10min  # must show "pass end"
 ```
 
 State: `~/.local/state/camera-box/obs-loss-alert-watchdog.json` (delete it to re-baseline every box).
-Test: `python3 -m pytest tests/python/test_obs_loss_pager_1553.py`.
+Rules + rationale: `.claude/rules/obs-loss-watchdog.md`. Test: `python3 -m pytest tests/python/test_obs_loss_pager_1553.py`.

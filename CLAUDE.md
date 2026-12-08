@@ -204,6 +204,7 @@ Rules live in `.claude/rules/` and auto-load on their `paths:`. One short line p
 - Program-audio RECEIVE loss pager → program-audio-rx-watchdog.md
 - OBS process HANDLE-LEAK alert → obs-handles-watchdog.md
 - Stream OBS STUCK-OUTPUT page → stream-output-stuck-watchdog.md
+- OBS loss pager → obs-loss-watchdog.md
 - Upstream-audio-latency STEP detector → av-step-upstream-detector.md
 - Re-pinning a probe-gated `ReleaseCadence` … → probe-mirror-replica-testing.md
 - Cam2 optical-injection-leg health → optical-chain-health-watchdog.md

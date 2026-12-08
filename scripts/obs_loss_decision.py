@@ -16,17 +16,20 @@ bundle_state_video.py): cumulative per connection since `counters_since`, the OB
   * SETTLE (owner 1.12.2026: an OBS start is not counted, only the settled state): a delta counts
     only when the read it is measured FROM was taken at least SETTLE_S after the OBS run start and
     after the connection's own `counters_since` (box clock against box clock).
-  * EPISODE per box: the first loss opens one and pages ONCE; more loss while it is open is a log
-    line; QUIET_S without loss closes it with a machine-channel RECOVERY line (never a page,
-    .claude/rules/watchdog-notify-dedup.md rule 2). A page that could not be delivered is retried on
-    the next pass (`paged` stays false until the caller confirms the send).
-  * UNREACHABLE: an `always` box that answered before and then fails UNREACH_CONFIRM passes in a row
-    pages once; a `traveling` box (the PP venue, often powered off) that does not answer is AWAY,
-    log only (the obs-fleet convention, .claude/rules/obs-fleet-list.md).
+  * EPISODE per box: the first loss opens one and pages; loss that goes on pages again at most once
+    per REPAGE_S (production-critical: the owner hears it while it lasts, watchdog-notify-dedup.md);
+    QUIET_S without loss closes it with a machine-channel RECOVERY line (never a page, rule 2). A page
+    that could not be delivered is retried on the next pass (`last_page` moves only when the caller
+    confirms the send), and an episode whose first page never went out does not close.
+  * UNREACHABLE: a GRADED box (an `always` row, or a `traveling` row that is home -- its OBS-WS
+    answers) whose endpoint fails UNREACH_CONFIRM passes in a row pages once per outage; a box never
+    seen answering pages only after UNREACH_NEVER_SEEN passes. A traveling box that is not home is
+    AWAY, log only, and its failure count restarts (the obs-fleet convention, obs-fleet-list.md).
 
 `step()` returns (new_state, actions). An action is ("log", line) or ("page", kind, check, body):
-kind "loss" / "unreachable" names the state flag the caller sets once the send succeeded
-(`mark_paged`). The check is the airuleset `page:<check>` name ([a-z0-9][a-z0-9.-]*).
+kind "loss" / "unreachable" names what the caller records once the send succeeded
+(`mark_paged(state, kind, now)`). The check is the airuleset `page:<check>` name ([a-z0-9][a-z0-9.-]*).
+`valid_state()` tells a state entry this module wrote from a damaged one.
 """
 from __future__ import annotations
 
@@ -51,13 +54,33 @@ _CHECK_BAD = re.compile(r"[^abcdefghijklmnopqrstuvwxyz0123456789.-]+")
 class Config:
     settle_s: float = 60.0
     quiet_s: float = 600.0
+    repage_s: float = 600.0
     unreach_confirm: int = 2
+    unreach_never_seen: int = 10
 
 
 def fresh_state() -> dict:
     return {"run_id": None, "conns": {},
             "reach": {"ok_seen": False, "fails": 0, "down_since": None, "paged": False},
             "episode": None}
+
+
+def valid_state(st) -> bool:
+    """True when ST has the shape fresh_state() / step() write (a damaged entry is reset, not run)."""
+    try:
+        r, conns, ep = st["reach"], st["conns"], st["episode"]
+        ok = (isinstance(r, dict) and isinstance(r["fails"], int) and isinstance(r["ok_seen"], bool)
+              and isinstance(r["paged"], bool) and isinstance(conns, dict)
+              and all(isinstance(c, dict) and isinstance(c["counters"], dict) and "since" in c
+                      and "read_at" in c for c in conns.values()))
+        if ok and ep is not None:
+            ok = (isinstance(ep, dict) and isinstance(ep["totals"], dict) and isinstance(ep["labels"], dict)
+                  and isinstance(ep["kinds"], list) and all(k in _KIND_WORD for k in ep["kinds"])
+                  and all(isinstance(ep[k], (int, float)) for k in ("start", "last_loss"))
+                  and (ep["last_page"] is None or isinstance(ep["last_page"], (int, float))))
+        return bool(ok) and "run_id" in st
+    except (KeyError, TypeError, AttributeError):
+        return False
 
 
 def parse_ts(value):
@@ -74,9 +97,11 @@ def parse_ts(value):
 
 
 def check_name(box: str, suffix: str = "") -> str:
-    """The airuleset page check name for BOX: lower case, anything outside [a-z0-9.-] -> '-'."""
-    name = _CHECK_BAD.sub("-", f"obs-loss-{box}{suffix}".lower()).strip("-")
-    return name[:64]
+    """The airuleset page check name for BOX: lower case, anything outside [a-z0-9.-] -> '-', at
+    most 64 characters with SUFFIX kept whole (a long box name is cut, never the suffix)."""
+    room = 64 - len("obs-loss-") - len(suffix)
+    part = _CHECK_BAD.sub("-", box.lower()).strip("-")[:room].rstrip("-")
+    return f"obs-loss-{part}{suffix}"
 
 
 def _counters(conn: dict) -> dict:
@@ -109,17 +134,17 @@ def _clock(epoch: float, tz) -> str:
     return _dt.datetime.fromtimestamp(epoch, tz).strftime("%d.%m. %H:%M:%S")
 
 
-def mark_paged(state: dict, kind: str) -> None:
-    """Record a DELIVERED page so it is not sent again (the caller calls it after the send)."""
+def mark_paged(state: dict, kind: str, now: float) -> None:
+    """Record a DELIVERED page (the caller calls it after the send succeeded)."""
     if kind == "loss" and state.get("episode") is not None:
-        state["episode"]["paged"] = True
+        state["episode"]["last_page"] = now
     elif kind == "unreachable":
         state["reach"]["paged"] = True
 
 
 def _close_quiet_episode(st: dict, box: str, now: float, cfg: Config, tz, actions: list) -> None:
     ep = st["episode"]
-    if ep is not None and now - ep["last_loss"] >= cfg.quiet_s:
+    if ep is not None and ep["last_page"] is not None and now - ep["last_loss"] >= cfg.quiet_s:
         actions.append(("log", f"RECOVERY: {box} no loss for {int(now - ep['last_loss'])} s since "
                                f"{_clock(ep['last_loss'], tz)} -- episode from {_clock(ep['start'], tz)} "
                                f"closed, totals {_fmt_deltas(ep['totals'], ep.get('labels', {}))} "
@@ -127,25 +152,23 @@ def _close_quiet_episode(st: dict, box: str, now: float, cfg: Config, tz, action
         st["episode"] = None
 
 
-def _unreachable(st, box, home_check, error, now, cfg, tz, actions):
+def _unreachable(st, box, graded, error, now, cfg, tz, actions):
     r = st["reach"]
+    if not graded:
+        actions.append(("log", f"{box}: AWAY (traveling box not home: {error}) -- no page"))
+        r.update({"fails": 0, "down_since": None, "paged": False})
+        return
     r["fails"] += 1
     if r["down_since"] is None:
         r["down_since"] = now
-    if home_check != "always":
-        actions.append(("log", f"{box}: AWAY (traveling box not answering: {error}) -- no page"))
-        return
-    if not r["ok_seen"]:
-        actions.append(("log", f"{box}: unreachable since the state began ({error}) -- no page until "
-                               f"it answered once"))
-        return
-    if r["fails"] < cfg.unreach_confirm:
-        actions.append(("log", f"{box}: unreachable pass {r['fails']}/{cfg.unreach_confirm} ({error})"))
+    need = cfg.unreach_confirm if r["ok_seen"] else cfg.unreach_never_seen
+    if r["fails"] < need:
+        actions.append(("log", f"{box}: unreadable pass {r['fails']}/{need} ({error})"))
         return
     if r["paged"]:
         actions.append(("log", f"{box}: still unreachable ({error}), already paged"))
         return
-    body = (f"🚨 {box}: :8899/video-connections.json neodpovedá od {_clock(r['down_since'], tz)} "
+    body = (f"🚨 {box}: :8899/video-connections.json sa nedá prečítať od {_clock(r['down_since'], tz)} "
             f"({error}) -- stráženie strát obrazu a zvuku tohto boxu je slepé (issue 1553)")
     actions.append(("page", "unreachable", check_name(box, "-unreachable"), body))
 
@@ -178,7 +201,9 @@ def _diff_connections(st, box, read, cfg, actions):
             actions.append(("log", f"{box}: {cid} restarted (counters_since {base['since']} -> {since}) "
                                    f"-- re-baselined"))
             continue
-        d = {f: v - base["counters"].get(f, 0) for f, v in cur.items() if v - base["counters"].get(f, 0) > 0}
+        # a field absent from the base (first seen now) becomes its base, never a whole-run delta
+        d = {f: v - base["counters"][f] for f, v in cur.items()
+             if f in base["counters"] and v - base["counters"][f] > 0}
         if not d:
             continue
         base_at = parse_ts(base["read_at"])
@@ -197,13 +222,14 @@ def _diff_connections(st, box, read, cfg, actions):
     return deltas, labels, kinds
 
 
-def step(prev, read, error, now: float, box: str, home_check: str, cfg: Config, tz) -> tuple:
+def step(prev, read, error, now: float, box: str, graded: bool, cfg: Config, tz) -> tuple:
     """One pass for one box. READ is the parsed endpoint JSON, or None with ERROR (a reason string)
-    when it could not be read. Returns (new_state, actions); PREV is never modified."""
+    when it could not be read; GRADED says an unreadable box pages (an `always` row, or a traveling
+    row that is home). Returns (new_state, actions); PREV is never modified."""
     st = copy.deepcopy(prev) if prev else fresh_state()
     actions: list = []
     if read is None:
-        _unreachable(st, box, home_check, error, now, cfg, tz, actions)
+        _unreachable(st, box, graded, error, now, cfg, tz, actions)
         return st, actions
     r = st["reach"]
     if r["paged"]:
@@ -215,7 +241,7 @@ def step(prev, read, error, now: float, box: str, home_check: str, cfg: Config, 
         ep = st["episode"]
         if ep is None:
             ep = st["episode"] = {"start": now, "last_loss": now, "totals": {}, "labels": {},
-                                  "kinds": [], "paged": False}
+                                  "kinds": [], "last_page": None}
         else:
             actions.append(("log", f"{box}: loss continues in the episode from {_clock(ep['start'], tz)}: "
                                    f"{_fmt_deltas(deltas, labels)}"))
@@ -229,8 +255,9 @@ def step(prev, read, error, now: float, box: str, home_check: str, cfg: Config, 
     else:
         _close_quiet_episode(st, box, now, cfg, tz, actions)
     ep = st["episode"]
-    if ep is not None and not ep["paged"]:
-        body = (f"🚨 {box}: strata {_what(set(ep['kinds']))} od {_clock(ep['start'], tz)} -- "
-                f"{_fmt_deltas(ep['totals'], ep['labels'])} (issue 1553)")
+    if ep is not None and (ep["last_page"] is None or (deltas and now - ep["last_page"] >= cfg.repage_s)):
+        again = "" if ep["last_page"] is None else f"stále trvá, posledná strata {_clock(ep['last_loss'], tz)}; "
+        body = (f"🚨 {box}: strata {_what(set(ep['kinds']))} od {_clock(ep['start'], tz)} -- {again}"
+                f"spolu {_fmt_deltas(ep['totals'], ep['labels'])} (issue 1553)")
         actions.append(("page", "loss", check_name(box), body))
     return st, actions
