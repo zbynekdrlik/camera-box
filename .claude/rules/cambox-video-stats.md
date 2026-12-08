@@ -4,6 +4,7 @@ paths:
   - "src/cambox_video_http.rs"
   - "tests/cambox_video_stats_1540.rs"
   - "tests/harness_cambox_video_wiring_1540.rs"
+  - "tests/cambox_video_jumbo_1543.rs"
 ---
 
 # The cambox video counters endpoint `:8896/video.json` (issue 1540 slice 2)
@@ -32,6 +33,11 @@ issue 1540 comment 7034656554, the slice-2 decisions comment 7126682640). The OB
 - **Known limits:** burn (probe/E2E) mode moves the JPEG XS link to the burn thread, so its record
   stays `connected: false`; the jxs record is listed only when the sender started; the bind is
   0.0.0.0 without auth (rig LAN only, read-only).
+- **The jumbo keys (issue 1543, vstack#58)** on the `jxs` record: `datagram` (1472/8972 in force),
+  `jumbo_state` (`off` = not permitted, `try` = permitted on 1472, `on` = 8972; the vstack status-line
+  words), `jumbo_ups`, `jumbo_downs`, `jumbo_down_last` (`probe-lost`/`send-refused`/`loss`),
+  `probes_sent`, `probes_answered`. vstack's `JumboWindow` is CUMULATIVE since the link opened, so
+  the fold STORES it (summing would double-count every window). Additive keys: schema stays 1.
 - `CAMERA_BOX_VIDEO_STATS_PORT` (default 8896, `0` = off). A bind failure is one WARN.
 - **Local `cargo mutants` on these files is impractical** (each mutant rebuilds every binary:
   ~5 min per mutant here); rely on the CI diff gate and prove a test bites with a hand mutant.
