@@ -1991,13 +1991,14 @@ fi
 berc=0
 TALLY_BLOCK="$(ssh_box "$(cambox_tally_gather_snippet)")" || berc=$?
 TALLY_WANT="$(sha256sum "$HERE/cambox_tally.py" | cut -d' ' -f1)"
-TALLY_VERDICT="$(cambox_tally_verdict "$TALLY_BLOCK" "$TALLY_WANT")"
+TALLY_FW_WANT="$(tr -d '[:space:]' < "$HERE/../tally/esp/FIRMWARE_VERSION")"
+TALLY_VERDICT="$(cambox_tally_verdict "$TALLY_BLOCK" "$TALLY_WANT" "$TALLY_FW_WANT")"
 if [ "$berc" -ne 0 ]; then
   fail "could not read cambox-tally over SSH (rc=$berc, issue 1578)"
 elif [ "$TALLY_VERDICT" != "ok" ]; then
   fail "tally light over USB: $TALLY_VERDICT -- re-run setup-device.sh (issue 1578)"
 else
-  ok "tally light over USB: cambox-tally installed, enabled and running (issue 1578)"
+  ok "tally light over USB: cambox-tally installed, enabled and running, firmware v$TALLY_FW_WANT + flashers + 0600 credential (issue 1578)"
 fi
 
 # (bd) dstack's NIC standard (issue 1577) -- HARD FAIL -------------------------------------------------
