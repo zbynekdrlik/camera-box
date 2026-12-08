@@ -72,9 +72,27 @@ strih_jxs_lost_summary() {
     }'
 }
 
-# strih_jxs_verify_row LOGFILE -> verify-strih item 49: one row per JPEG XS source (or one NOTE).
+# _strih_jxs_camera_of NAME -> N for a `JXS camN src` input name (rc 1 for any other name).
+_strih_jxs_camera_of() {
+  case "$1" in
+    "JXS cam"*" src") local n="${1#JXS cam}"; n="${n% src}"
+      case "$n" in ''|*[!0-9]*) return 1 ;; esac
+      printf '%s' "$n" ;;
+    *) return 1 ;;
+  esac
+}
+
+# _strih_jxs_declares "N:PORT N:PORT ..." N -> rc 0 when camera N is declared.
+_strih_jxs_declares() {
+  local e
+  for e in $1; do [ "${e%%:*}" = "$2" ] && return 0; done
+  return 1
+}
+
+# strih_jxs_verify_row LOGFILE [STRIH_JXS_CAMERAS] -> verify-strih item 49: one row per JPEG XS source
+# (or one NOTE). With the box's declaration, a silent input of a camera it does not declare is a NOTE.
 strih_jxs_verify_row() {
-  local log="${1-}" state name windows lost frames any=0
+  local log="${1-}" declared="${2-}" state name windows lost frames any=0 cam
   if [ -z "$log" ] || [ ! -r "$log" ]; then
     note "(jxs) no OBS log to read the JPEG XS sources from (issue 1387)"
     return 0
@@ -84,6 +102,11 @@ strih_jxs_verify_row() {
     any=1
     if [ "$state" != running ]; then
       note "(jxs) '${name}': no window line in the last ${STRIH_JXS_RUNNING_S} s of the OBS log -- the source is not running (issue 1387)"
+    elif [ "${frames:-0}" = 0 ] && [ -n "$declared" ] && cam="$(_strih_jxs_camera_of "$name")" \
+         && ! _strih_jxs_declares "$declared" "$cam"; then
+      # 8.12.2026: a rig layout (joint: JOINT_OFF) takes a camera off this box, the operator's collection
+      # keeps its input, and it receives nothing by design.
+      note "(jxs) '${name}': frames=0 -- camera ${cam} is not in this box's STRIH_JXS_CAMERAS (${declared}): its sender targets no input here by design (rig layout, issue 1569)"
     elif [ "${frames:-0}" = 0 ]; then
       # 4.11.2026: the stream's 'JXS PGM src' wrote fps=0.00 frames=0 windows for ~30 min while the strih
       # program output was dead (it never started after a reboot); lost_slices=0 read that as a PASS.
