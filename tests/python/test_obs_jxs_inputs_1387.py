@@ -23,13 +23,13 @@ oji = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(oji)
 
 CAM2 = {"name": "JXS cam2 src", "scene": "JXS cam2",
-        "settings": {"jxs_port": 7002, "jxs_camera": 2, "jxs_max_bpp": 0, "genlock_fifo": True,
+        "settings": {"jxs_port": 7002, "jxs_camera": 2, "jxs_max_bpp": 0, "jxs_hold_ms": 0, "genlock_fifo": True,
                      "genlock_latency_ms_src": 36, "genlock_grid": True}}
 PGM = {"name": "JXS PGM src", "scene": "JXS PGM",
-       "settings": {"jxs_port": 7100, "jxs_camera": 100, "jxs_max_bpp": 0, "genlock_fifo": True,
+       "settings": {"jxs_port": 7100, "jxs_camera": 100, "jxs_max_bpp": 0, "jxs_hold_ms": 800, "genlock_fifo": True,
                     "genlock_latency_ms_src": 1087, "genlock_grid": False}}
 # The kind's defaults as the shipped jxs-source.cpp getdefaults sets them (GetInputDefaultSettings).
-DEFAULTS = {"jxs_port": 7000, "jxs_camera": 0, "jxs_max_bpp": 0, "genlock_fifo": True,
+DEFAULTS = {"jxs_port": 7000, "jxs_camera": 0, "jxs_max_bpp": 0, "jxs_hold_ms": 0, "genlock_fifo": True,
             "genlock_latency_ms_src": 3, "genlock_burn": False, "genlock_grid": True}
 
 
@@ -327,11 +327,21 @@ def test_cli_output_target_needs_its_stream_id(tmp_path):
 
 # --- pinned to the shipped DistroAV source --------------------------------------------------------------
 
+# issue 1553: keys the pinned obs release (scripts/obs-release.pin, v0.4.81) defines but the vendored
+# jxs-source.cpp does not yet: `#define PROP_JXS_HOLD_MS "jxs_hold_ms"`, default 0, clamp cb_jxs_hold_ms.
+NEWER_THAN_VENDOR = {"jxs_hold_ms"}
+
+
 def test_the_kind_and_every_declared_key_are_the_shipped_sources():
     src = SOURCE.read_text()
     assert f'#define JXS_SOURCE_ID "{oji.INPUT_KIND}"' in src
     for key in oji.DECLARED_KEYS:
+        if key in NEWER_THAN_VENDOR:
+            # the vendored copy predates it: the exception ends the day vendor/ catches up
+            assert not re.search(r'#define PROP_\w+ "%s"' % re.escape(key), src), key
+            continue
         assert re.search(r'#define PROP_\w+ "%s"' % re.escape(key), src), key
+    assert NEWER_THAN_VENDOR <= set(oji.DECLARED_KEYS)
     # the defaults this test's fake OBS answers with are the shipped getdefaults
     assert "obs_data_set_default_bool(settings, PROP_GENLOCK_GRID, true);" in src
     assert "obs_data_set_default_int(settings, PROP_JXS_MAX_BPP, 0);" in src
@@ -348,7 +358,7 @@ def _two_receives(name="CAM2 (usb)", **over):
 
 def _cam2_spec():
     return oji.parse_manifest(_manifest({"name": "JXS cam2 src", "scene": "JXS cam2", "settings": {
-        "jxs_port": 7002, "jxs_camera": 2, "jxs_max_bpp": 0, "genlock_latency_ms_src": 36,
+        "jxs_port": 7002, "jxs_camera": 2, "jxs_max_bpp": 0, "jxs_hold_ms": 0, "genlock_latency_ms_src": 36,
         "genlock_fifo": True, "genlock_grid": True}}))
 
 

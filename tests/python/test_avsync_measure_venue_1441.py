@@ -250,6 +250,7 @@ def test_installer_ships_the_venue_table_libs_and_fact_files():
     assert set(out.split()) == {
         "avsync-measure.sh", "avsync-venues.sh", "obs-fleet.sh", "strih-box-facts.sh", "strih-box-dante-facts.sh",
         "strih-box-recordings-facts.sh",   # issue 1565: the loader sources it too
+        "strih-box-jxs-resend-facts.sh",   # issue 1553: the loader sources it too
     }
     src = _DEV2_INSTALL.read_text()
     assert "scripts/strih-boxes/" in src

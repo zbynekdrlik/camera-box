@@ -49,7 +49,7 @@ import sys
 INPUT_KIND = "camera_box_jxs_source"
 OUTPUT_NAME = "camera-box JPEG XS program"
 MANIFEST_PATH = "/opt/camera-box/jxs-seed.json"
-INT_KEYS = ("jxs_port", "jxs_camera", "jxs_max_bpp", "genlock_latency_ms_src")
+INT_KEYS = ("jxs_port", "jxs_camera", "jxs_max_bpp", "jxs_hold_ms", "genlock_latency_ms_src")
 BOOL_KEYS = ("genlock_fifo", "genlock_grid")
 DECLARED_KEYS = INT_KEYS + BOOL_KEYS
 # the camera an input shows: the operator's pick (the input's "Kamera" list writes both)
