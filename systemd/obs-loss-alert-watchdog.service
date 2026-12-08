@@ -1,0 +1,21 @@
+[Unit]
+# issue 1553: dev1-side OBS LOSS pager. ONE read -> diff -> page pass over every OBS box of both
+# venues (scripts/strih-boxes/*.env): GET :8899/video-connections.json over HTTP only (never ssh to a
+# broadcast box, issue 1567), page the delta of the JPEG XS / Dante / genlock loss counters through
+# the airuleset page: class. Runs without any interactive session (the 22.11.2026 service lost its
+# hand-run monitor when the session ran out). Install: obs-loss-alert-watchdog.README.md.
+Description=camera-box OBS loss pager (issue 1553) — one read/diff/page pass
+Documentation=https://github.com/zbynekdrlik/camera-box
+
+[Service]
+Type=oneshot
+# %h = the installing user's home on dev1. Adjust if the checkout lives elsewhere.
+ExecStart=%h/devel/camera-box/scripts/obs-loss-alert-watchdog.py
+# 4 HTTP reads (5 s each), a home probe per unreadable PP box (4 s), notify calls (20 s each) and a
+# state write per box. The state is saved after each box and the pass holds an flock, so a kill
+# loses at most one box's pass.
+TimeoutStartSec=150
+# issue 1399: a per-minute pass logs every box; keep the journal to notice and above
+LogLevelMax=notice
+SyslogLevel=notice
+NoNewPrivileges=yes
