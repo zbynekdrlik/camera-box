@@ -204,7 +204,8 @@ strih_tally_install() {
 strih_tally_firmware_install() {
   local repo="${1:?repo root required}" root="${STRIH_TALLY_FW_ROOT:-}" out tmp
   STRIH_TALLY_CONF_CHANGED=0
-  out="$(tally_fw_conf_write "$root")" || { echo "strih-tally: ${root}${TALLY_FW_CONF} could not be written (issue 1578)" >&2; return 1; }
+  # the strih needs only OTA=: the venue WiFi never lands here, whatever the caller's env holds
+  out="$(unset CAMBOX_TALLY_WIFI_SSID CAMBOX_TALLY_WIFI_PASSWORD; tally_fw_conf_write "$root")" || { echo "strih-tally: ${root}${TALLY_FW_CONF} could not be written (issue 1578)" >&2; return 1; }
   echo "  ${out}"
   [[ "$out" == *" updated: "* ]] && STRIH_TALLY_CONF_CHANGED=1
   tmp="$(mktemp -d)" || { echo "strih-tally: mktemp failed" >&2; return 1; }

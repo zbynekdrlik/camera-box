@@ -100,12 +100,16 @@ for k, env in keys:
 d = os.path.dirname(path)
 os.makedirs(d, mode=0o755, exist_ok=True)
 fd, tmp = tempfile.mkstemp(dir=d, prefix=".tally-wifi.")
-with os.fdopen(fd, "w", encoding="utf-8") as f:
-    for k, _ in keys:
-        if k in cur:
-            f.write("%s=%s\n" % (k, cur[k]))
-os.chmod(tmp, 0o600)
-os.replace(tmp, path)
+try:
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        for k, _ in keys:
+            if k in cur:
+                f.write("%s=%s\n" % (k, cur[k]))
+    os.chmod(tmp, 0o600)
+    os.replace(tmp, path)
+except BaseException:
+    os.unlink(tmp)
+    raise
 print("tally-firmware: %s %s (keys %s)" % (path, "updated: " + ",".join(changed) if changed else "kept", ",".join(k for k, _ in keys if k in cur) or "none"))
 '
 }

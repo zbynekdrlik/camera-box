@@ -123,8 +123,8 @@ PROG
     ro_window_close_cmds "issue 1578" "\$(hostname)" "cambox-tally was NOT started (the light runs on its WiFi)." \
         "find the writer above, stop it, remount ro until findmnt reads ro, then re-run scripts/cambox-tally-deploy.sh"
     cat <<PROG
-systemctl daemon-reload
-systemctl start $CAMBOX_TALLY_SERVICE_NAME
+systemctl daemon-reload || { echo "FAIL: [issue 1578] systemctl daemon-reload failed after the ro close; cambox-tally was NOT started" >&2; exit 1; }
+systemctl start $CAMBOX_TALLY_SERVICE_NAME || { echo "FAIL: [issue 1578] systemctl start $CAMBOX_TALLY_SERVICE_NAME failed (journalctl -u $CAMBOX_TALLY_SERVICE_NAME)" >&2; exit 1; }
 if [ "\$_ct_rc" != 0 ]; then
     echo "FAIL: [issue 1578] the install failed (rc=\$_ct_rc, the line above); the root is read-only again and cambox-tally was started on what is installed" >&2
     exit 1
