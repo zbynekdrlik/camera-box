@@ -242,6 +242,8 @@
 #        by display_gpu_verdict (scripts/lib/display-gpu.sh). An N150 GPU (8086:46d4) on 6.8.0-142
 #        has none, so its HDMI preview lights only when a monitor was on at power-on; the remedy is
 #        the HWE kernel through scripts/rt-kernel-upgrade.sh. No controller or a cut read FAILs.
+#   (be) tally light over USB (issue 1578) -- HARD FAIL: cambox-tally is this checkout's copy,
+#       enabled and active (scripts/lib/cambox-tally.sh).
 #   (aw) fleet kernel line (issue 1446) -- HARD FAIL: linux-lowlatency-hwe-24.04 installed (dpkg
 #        Status install|hold ok installed), the running kernel booted with preempt=full, and uname -r
 #        = the image the installed linux-image-generic-hwe-24.04 meta depends on. Read in one ssh
@@ -351,6 +353,8 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$HERE/lib/cambox-intercom.sh"  # cambox_intercom_mode/_gather_remote_snippet/_verdict -- the (bc) check (issue 1566)
 # shellcheck source=scripts/lib/cambox-intercom-release.sh
 . "$HERE/lib/cambox-intercom-release.sh"  # cambox_intercom_test_note -- (bc) names a TEST build (issue 1566)
+# shellcheck source=scripts/lib/cambox-tally.sh
+. "$HERE/lib/cambox-tally.sh"  # cambox_tally_gather_snippet / cambox_tally_verdict -- the (be) check (issue 1578)
 # shellcheck source=scripts/lib/nic-standard.sh
 . "$HERE/lib/nic-standard.sh"  # nic_standard_gather_snippet / nic_standard_verdict -- the (bd) check (issue 1577)
 # shellcheck source=scripts/lib/dantesync-fleet.sh
@@ -1085,6 +1089,8 @@ Checks:
       config check, no-RT priority, housekeeping cpus and a healthy status page; a TEST build is named
   (bd) dstack's NIC standard (issue 1577): the pinned standard, checker and setter, the cambox launcher
       and udev add rule installed, and dstack's checker exits 0 on the box (the onboard ports --no-dante)
+  (be) tally light over USB (issue 1578): /usr/local/sbin/cambox-tally equals this checkout's
+      scripts/cambox_tally.py and cambox-tally.service is enabled and active
   (aw) fleet kernel line (issue 1446): linux-lowlatency-hwe-24.04 installed (held reads installed),
       the running kernel booted with preempt=full, and uname -r = the image the installed
       linux-image-generic-hwe-24.04 meta depends on; a box off the line is moved by
@@ -1977,6 +1983,21 @@ elif [ "$REMOTELOG_VERDICT" != "ok" ]; then
   fail "off-box remote logging not provisioned: $(printf '%s' "$REMOTELOG_VERDICT" | tr '\n' ' ' | sed 's/FAIL: //g')"
 else
   ok "off-box remote logging live: netconsole armed -> ${REMOTELOG_SINK}:${REMOTE_LOG_NETCONSOLE_PORT} + systemd-journal-upload -> $(remote_log_journal_url "$REMOTELOG_SINK") (this box's venue strih; the next #1309 stick death ships its kernel+journal off-box, #1311, issue 1394)"
+fi
+
+# (be) tally light over USB (issue 1578) -- HARD FAIL --------------------------------------------------
+# The service runs on every cambox (it waits quietly with no light plugged in), so it must be the
+# checkout's copy, enabled and active. Before (an), which a test runs from its marker to (q).
+berc=0
+TALLY_BLOCK="$(ssh_box "$(cambox_tally_gather_snippet)")" || berc=$?
+TALLY_WANT="$(sha256sum "$HERE/cambox_tally.py" | cut -d' ' -f1)"
+TALLY_VERDICT="$(cambox_tally_verdict "$TALLY_BLOCK" "$TALLY_WANT")"
+if [ "$berc" -ne 0 ]; then
+  fail "could not read cambox-tally over SSH (rc=$berc, issue 1578)"
+elif [ "$TALLY_VERDICT" != "ok" ]; then
+  fail "tally light over USB: $TALLY_VERDICT -- re-run setup-device.sh (issue 1578)"
+else
+  ok "tally light over USB: cambox-tally installed, enabled and running (issue 1578)"
 fi
 
 # (bd) dstack's NIC standard (issue 1577) -- HARD FAIL -------------------------------------------------

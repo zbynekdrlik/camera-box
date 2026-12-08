@@ -120,6 +120,8 @@ fail() {
 . "$HERE/lib/cambox-jxs-target.sh"  # issue 1387: the JPEG XS link target from the venue fact files
                                     # (STEP 7's drop-in) -- also sourced by verify-device.sh's (ay) check
 
+# shellcheck source=scripts/lib/cambox-tally.sh
+. "$HERE/lib/cambox-tally.sh"  # issue 1578: the [tally-usb] sub-step (tally light over USB, WiFi fallback)
 # shellcheck source=scripts/lib/cambox-intercom-switch.sh
 . "$HERE/lib/cambox-intercom-switch.sh"  # issue 1566: the declared intercom mode and its ONE apply
                                          # program (STEP 7 runs its `provision` phase)
@@ -1817,6 +1819,18 @@ EGRESS_PACING_ENABLED_STATE="$(systemctl is-enabled "$CAMBOX_EGRESS_PACING_SERVI
     || fail "${CAMBOX_EGRESS_PACING_SERVICE_NAME}.service is not enabled (is-enabled='${EGRESS_PACING_ENABLED_STATE:-<none>}') after install -- the NDI egress would be UNPACED after the next reboot (issue 1242)"
 echo "  Installed: $CAMBOX_EGRESS_PACING_SCRIPT_PATH + ${CAMBOX_EGRESS_PACING_SERVICE_NAME}.service (enabled; paces the default-route interface at next boot, fq maxrate ${CAMBOX_EGRESS_PACING_RATE} flow_limit ${CAMBOX_EGRESS_PACING_FLOW_LIMIT} limit ${CAMBOX_EGRESS_PACING_LIMIT})"
 
+
+# =============================================================================
+# [tally-usb]: the camera's tally light over this box's USB (issue 1578, unnumbered sub-step, ENABLE-only)
+# =============================================================================
+# Owner 8.12.2026: a tally light plugged into its cambox's USB runs over USB, its WiFi only the
+# fallback (hand cameras on a Teradek keep WiFi). cambox-tally joins the venue relay (tally.lan:9240)
+# and forwards each frame to the light's serial port; no light plugged in = it waits quietly.
+# Enable-only, in the rw window before STEP 18; verify-device.sh (be) grades it after the reboot.
+echo ""
+echo -e "${GREEN}[tally-usb] Installing cambox-tally (tally light over USB, WiFi fallback, issue 1578)...${NC}"
+cambox_tally_install "$HERE" || fail "cambox-tally could not be installed (above, issue 1578)"
+echo "  Installed: $CAMBOX_TALLY_BIN_PATH + ${CAMBOX_TALLY_SERVICE_NAME}.service (enabled; starts at next boot)"
 
 # =============================================================================
 # [zram-swap]: swap on compressed RAM (issue 1428, unnumbered sub-step, ENABLE-only)
