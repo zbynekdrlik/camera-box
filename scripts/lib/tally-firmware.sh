@@ -116,9 +116,10 @@ tally_fw_gather_snippet() {
     printf '%s' "v=\$(tr -d '[:space:]' < $TALLY_FW_DIR/FIRMWARE_VERSION 2>/dev/null); echo \"FWVER \${v:-none}\"; b=\$(stat -c %s $TALLY_FW_DIR/tally-firmware.bin 2>/dev/null); echo \"FWBIN \${b:-none}\"; if [ -f $TALLY_FW_DIR/flasher/esptool.py ] && [ -f $TALLY_FW_DIR/flasher/espota.py ] && [ -f $TALLY_FW_DIR/flasher/serial/__init__.py ]; then echo 'FLASHER ok'; else echo 'FLASHER missing'; fi; c=\$(stat -c %a:%U $TALLY_FW_CONF 2>/dev/null); echo \"CONF \${c:-none}\";"
 }
 
-# tally_fw_verdict <gathered block> <expected FIRMWARE_VERSION> -- "ok" or one reason line.
+# tally_fw_verdict <gathered block> <expected FIRMWARE_VERSION> [OWNER] -- "ok" or one reason line.
+# OWNER (root) is the conf's owner the grade wants; only a test passes another.
 tally_fw_verdict() {
-    local block="$1" want="$2" ver bin flasher conf
+    local block="$1" want="$2" owner="${3:-root}" ver bin flasher conf
     ver="$(printf '%s\n' "$block" | sed -n 's/^FWVER //p' | head -n 1)"
     bin="$(printf '%s\n' "$block" | sed -n 's/^FWBIN //p' | head -n 1)"
     flasher="$(printf '%s\n' "$block" | sed -n 's/^FLASHER //p' | head -n 1)"
@@ -131,8 +132,8 @@ tally_fw_verdict() {
         echo "$TALLY_FW_DIR/tally-firmware.bin missing or empty"
     elif [ "$flasher" != "ok" ]; then
         echo "the flashers under $TALLY_FW_DIR/flasher are incomplete"
-    elif [ "$conf" != "600:root" ]; then
-        echo "$TALLY_FW_CONF is '${conf:-none}', want 600:root"
+    elif [ "$conf" != "600:$owner" ]; then
+        echo "$TALLY_FW_CONF is '${conf:-none}', want 600:$owner"
     else
         echo "ok"
     fi

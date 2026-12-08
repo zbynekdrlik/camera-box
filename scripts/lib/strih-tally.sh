@@ -25,16 +25,27 @@
 #     try-restart of a unit whose files changed (a running one moves onto them, a stopped one is not
 #     started by it), and `enable --now` of a unit not yet enabled / `start` of an enabled one. Tally is
 #     production function with no TEST/EVENT dependency, so this step is NOT enable-only.
-#   * strih_tally_grade_rows / _report -- verify-strih item 42, 4 rows:
+#     Issue 1578 v3: then the tally firmware -- /etc/camera-box/tally-wifi.conf (root 0600, its OTA=
+#     the password the service pushes updates with; the unit reads it as the credential `tally-wifi`,
+#     the value from the env CAMBOX_TALLY_WIFI_OTA through `sudo --preserve-env=...`, an unset one keeps
+#     the box's) ALWAYS, then the CI artifact tally-firmware (TALLY_FIRMWARE_DIR, else gh) into
+#     /usr/local/lib/camera-box/tally: a fetch failure is a WARNING (the lights work, they are only not
+#     updated), item 42's (tally-firmware) row fails it. A conf change restarts the service.
+#   * strih_tally_grade_rows / _report -- verify-strih item 42, 6 rows:
 #       (tally-units) both units enabled + active, the installed files equal to the checkout;
 #       (tally-port)  GET :9240/state answers with obs_connected=true and at least one camera input
 #                     mapped by its NDI source name (none mapped = the lights can never light);
 #       (tally-mdns)  atemrpi.local resolves to this box's STRIH_IP and nothing else (avahi-resolve
 #                     returns one answer: another device answering the name shows as its address);
 #       (tally-obs)   the service's program SCENE equals the strih OBS's own (GetCurrentProgramScene);
-#                     the camera that scene lights is the service's own decision, pinned by its tests.
+#                     the camera that scene lights is the service's own decision, pinned by its tests;
+#       (tally-firmware) the installed artifact = this checkout's FIRMWARE_VERSION, flashers complete,
+#                     the conf root 0600 (tally_fw_verdict, the cambox (be) grade);
+#       (tally-lights) /state lists the joined lights: FAIL when two lights claim one tally id (both
+#                     show the same camera), else OK naming each light and its firmware.
 #
-# Test seams (tests/python/test_strih_tally_install_1417.py): STRIH_TALLY_PREFIX
+# Test seams (tests/python/test_strih_tally_install_1417.py): STRIH_TALLY_FW_ROOT (a prefix for the
+# firmware dir + conf, empty), STRIH_TALLY_PREFIX
 # (/usr/local/lib/camera-box), STRIH_TALLY_UNIT_DIR (/etc/systemd/system), STRIH_TALLY_DEFAULT_FILE
 # (/etc/default/strih-tally), STRIH_TALLY_SYSTEMCTL (systemctl), STRIH_TALLY_PYTHON (/usr/bin/python3,
 # the interpreter the unit runs), STRIH_TALLY_STATE_URL (http://127.0.0.1:9240/state),
@@ -46,6 +57,14 @@
 if ! declare -F strih_session_apps_put >/dev/null; then
   # shellcheck source=scripts/lib/strih-session-apps.sh
   . "$(dirname "${BASH_SOURCE[0]}")/strih-session-apps.sh"
+fi
+if ! declare -F tally_fw_install >/dev/null; then
+  # shellcheck source=scripts/lib/tally-firmware.sh
+  . "$(dirname "${BASH_SOURCE[0]}")/tally-firmware.sh"
+fi
+if ! declare -F ci_run_latest_success >/dev/null; then
+  # shellcheck source=scripts/lib/ci-run-resolve.sh
+  . "$(dirname "${BASH_SOURCE[0]}")/ci-run-resolve.sh"
 fi
 
 STRIH_TALLY_UNIT="strih-tally.service"
@@ -146,6 +165,9 @@ strih_tally_install() {
   echo "  ${deffile} ${w} (${text})"
   [ "$w" = written ] && mdns_changed=1
 
+  strih_tally_firmware_install "$repo" || return 1
+  [ "${STRIH_TALLY_CONF_CHANGED:-0}" = 1 ] && tally_changed=1
+
   if [ "$tally_changed" = 1 ] || [ "$mdns_changed" = 1 ]; then
     strih_tally_systemctl daemon-reload || { echo "strih-tally: systemctl daemon-reload failed" >&2; return 1; }
     [ "$tally_changed" = 1 ] && restart+=("$STRIH_TALLY_UNIT")
@@ -176,6 +198,26 @@ strih_tally_install() {
   return 0
 }
 
+# strih_tally_firmware_install REPO -> issue 1578 v3: the conf (always: the unit's LoadCredential=
+# needs it), then the artifact. Sets STRIH_TALLY_CONF_CHANGED=1 when the conf's values changed. rc 1
+# only when the conf cannot be written or a fetched artifact cannot be installed.
+strih_tally_firmware_install() {
+  local repo="${1:?repo root required}" root="${STRIH_TALLY_FW_ROOT:-}" out tmp
+  STRIH_TALLY_CONF_CHANGED=0
+  out="$(tally_fw_conf_write "$root")" || { echo "strih-tally: ${root}${TALLY_FW_CONF} could not be written (issue 1578)" >&2; return 1; }
+  echo "  ${out}"
+  [[ "$out" == *" updated: "* ]] && STRIH_TALLY_CONF_CHANGED=1
+  tmp="$(mktemp -d)" || { echo "strih-tally: mktemp failed" >&2; return 1; }
+  if ! tally_fw_fetch "$tmp/fw" zbynekdrlik/camera-box "${CAMERA_BOX_CI_BRANCH:-main}" "${TALLY_FIRMWARE_RUN:-}"; then
+    rm -rf "$tmp"
+    echo "  WARNING: no tally-firmware artifact fetched (give TALLY_FIRMWARE_DIR or a gh login); the lights work but are never updated -- item 42 (tally-firmware) fails (issue 1578)"
+    return 0
+  fi
+  tally_fw_install "$tmp/fw" "$root" || { rm -rf "$tmp"; echo "strih-tally: the tally firmware could not be installed" >&2; return 1; }
+  rm -rf "$tmp"
+  echo "  tally firmware v$(tr -d '[:space:]' < "${root}${TALLY_FW_DIR}/FIRMWARE_VERSION") -> ${root}${TALLY_FW_DIR} (issue 1578)"
+}
+
 # --- verify-strih item 42 -------------------------------------------------------------------------------
 
 # strih_tally_state_read URL -> two lines from GET URL: `<obs_connected> <pgm> <pvw> <tallies>
@@ -196,6 +238,28 @@ c = j.get("camera_inputs")
 print("true" if j.get("obs_connected") is True else "false", j.get("pgm"), j.get("pvw"),
       len(t) if isinstance(t, list) else 0, c if isinstance(c, int) and not isinstance(c, bool) else 0)
 print(str(j.get("program_scene") or "").replace("\n", " "))' "$url" 2>/dev/null || true
+}
+
+# strih_tally_lights_row URL -> the (tally-lights) row from GET URL's lights + duplicate_ids (issue
+# 1578 v3). Always rc 0.
+strih_tally_lights_row() {
+  python3 -c 'import json, sys, urllib.request
+try:
+    with urllib.request.urlopen(sys.argv[1], timeout=3) as r:
+        j = json.loads(r.read().decode("utf-8", "replace"))
+    lights, dups = j.get("lights"), j.get("duplicate_ids")
+    assert isinstance(lights, list) and isinstance(dups, dict)
+except Exception:
+    print("FAIL|(tally-lights) %s carries no light list: the installed strih_tally.py predates issue 1578 v3" % sys.argv[1])
+    sys.exit(0)
+def name(lt):
+    return "%s id=%s fw=%s %s" % (lt.get("name"), lt.get("id"), lt.get("fw") or "1/2", lt.get("src") or "?")
+if dups:
+    print("FAIL|(tally-lights) duplicate tally id(s): %s -- those lights show the same camera; set the DIP switches or plug each into its own cambox (issue 1578)"
+          % "; ".join("id %s on %s" % (k, ", ".join(v)) for k, v in sorted(dups.items())))
+else:
+    print("OK|(tally-lights) %d light(s), no duplicate id%s" % (len(lights), (": " + "; ".join(name(lt) for lt in lights)) if lights else ""))
+' "$1" 2>/dev/null || printf 'FAIL|(tally-lights) the light list could not be read\n'
 }
 
 # strih_tally_resolve -> the addresses the resolver answers for atemrpi.local, one per line. Always rc 0.
@@ -235,7 +299,7 @@ ws.close()' ws://127.0.0.1:4455 2>/dev/null || true
 strih_tally_grade_rows() {
   local repo="${1:?repo root required}" user="${2:?desktop user required}"
   local prefix unitdir deffile rel st bad_files="" tmp u en act units_ok=1 states="" ip url state head scene text
-  local obs_program addrs n i
+  local obs_program addrs n i fwroot
   prefix="$(strih_tally_prefix)"
   unitdir="$(strih_tally_unit_dir)"
   deffile="$(strih_tally_default_file)"
@@ -307,10 +371,22 @@ strih_tally_grade_rows() {
       "$STRIH_TALLY_NAME" "${addrs//$'\n'/ + }" "${ip:-STRIH_IP unreadable}"
   fi
 
+  fwroot="${STRIH_TALLY_FW_ROOT:-}"
+  st="$(tally_fw_verdict "$(bash -c "$(TALLY_FW_DIR="${fwroot}${TALLY_FW_DIR}" TALLY_FW_CONF="${fwroot}${TALLY_FW_CONF}" \
+    tally_fw_gather_snippet)" 2>/dev/null || true)" \
+    "$(tr -d '[:space:]' < "${repo}/tally/esp/FIRMWARE_VERSION" 2>/dev/null || true)" "${STRIH_TALLY_FW_OWNER:-root}")"
+  if [ "$st" = ok ]; then
+    printf 'OK|(tally-firmware) tally firmware v%s + flashers + the OTA credential installed\n' \
+      "$(tr -d '[:space:]' < "${fwroot}${TALLY_FW_DIR}/FIRMWARE_VERSION")"
+  else
+    printf 'FAIL|(tally-firmware) %s -- re-run setup-strih.sh step 16f with TALLY_FIRMWARE_DIR or a gh login (issue 1578)\n' "$st"
+  fi
   if [ -z "$state" ]; then
+    printf 'FAIL|(tally-lights) not graded: %s does not answer\n' "$url"
     printf 'FAIL|(tally-obs) not graded: %s does not answer\n' "$url"
     return 0
   fi
+  strih_tally_lights_row "$url"
   obs_program="$(strih_tally_obs_program)"
   if [ -n "$obs_program" ] && [ "$obs_program" != "$scene" ]; then
     # a cut between the two reads: read both once more
@@ -331,7 +407,7 @@ strih_tally_grade_rows() {
   return 0
 }
 
-strih_tally_row_count() { printf '4'; }
+strih_tally_row_count() { printf '6'; }
 
 # strih_tally_grade_report REPO DESKTOP_USER -> print the rows through the CALLER's ok / note / bad
 # functions (verify-strih). rc 1 unless the grader printed every row.
