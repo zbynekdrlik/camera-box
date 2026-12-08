@@ -401,8 +401,14 @@ SWITCH_ARGS = ["enp56s0", "rig0", "stream-lan", "vban-dante70", "70", "10.77.8.1
                "10.77.9.204", "10.77.7.204"]
 
 
+# issue 1553: the VLAN's address after the switch, read live (a DHCP lease may differ from LEG_ADDR)
+IP_STUB = ('printf "%s\\n" "$*" >> "$FAKE_NM/ip.log"\n'
+           'case "$*" in "-4 -o addr show dev rig0.70") [ -z "$FAKE_LEASE" ] || '
+           'echo "9: rig0.70    inet $FAKE_LEASE brd 10.77.7.255 scope global dynamic rig0.70\\       valid_lft 86000sec" ;; esac\n')
+
+
 def _switch(tmp_path, healthy, new_present=True, retired=None, wait="1", arping=ARPING,
-            fail_ups_after=None, ping_works=True):
+            fail_ups_after=None, ping_works=True, lease="10.77.7.115/24"):
     state = tmp_path / "nm"
     state.mkdir()
     if fail_ups_after is not None:
@@ -415,7 +421,7 @@ def _switch(tmp_path, healthy, new_present=True, retired=None, wait="1", arping=
     _stub(bin_dir, "nmcli", NMCLI)
     _stub(bin_dir, "ping", '[ "$FAKE_HEALTHY" = 1 ]\n' if ping_works else 'exit 1\n')
     _stub(bin_dir, "arping", arping)
-    _stub(bin_dir, "ip", 'printf "%s\\n" "$*" >> "$FAKE_NM/ip.log"\n')
+    _stub(bin_dir, "ip", IP_STUB)
     conf = tmp_path / "90-retired.conf"
     if retired is not None:
         conf.write_text(retired)
@@ -427,7 +433,7 @@ def _switch(tmp_path, healthy, new_present=True, retired=None, wait="1", arping=
     env = dict(os.environ, PATH="%s:%s" % (bin_dir, os.environ["PATH"]), FAKE_NM=str(state),
                FAKE_HEALTHY="1" if healthy else "0",
                RIG_NIC_SWITCH_RESULT=str(tmp_path / "result"), RIG_NIC_SWITCH_RETIRED=str(conf),
-               RIG_NIC_SWITCH_SYSROOT=str(sysroot))
+               RIG_NIC_SWITCH_SYSROOT=str(sysroot), FAKE_LEASE=lease)
     r = subprocess.run(["bash", str(prog)], capture_output=True, text=True, env=env, timeout=60)
     return r, state, conf, (tmp_path / "result")
 
@@ -462,9 +468,18 @@ def test_a_successful_switch_downs_the_old_nic_and_announces_both_addresses(tmp_
     r, st, _, _ = _switch(tmp_path, healthy=True)
     assert r.returncode == 0, r.stdout + r.stderr
     assert "device disconnect enp56s0" in _log(st, "nmcli.log")
-    assert _log(st, "ip.log") == ["link set dev enp56s0 down"]
+    assert [x for x in _log(st, "ip.log") if x.startswith("link ")] == ["link set dev enp56s0 down"]
     announces = [x for x in _log(st, "arping.log") if " -U " in " %s " % x]
-    assert announces == ["-q -U -c 2 -I rig0 10.77.9.204", "-q -U -c 2 -I rig0.70 10.77.7.204"]
+    # issue 1553: the leg announces the lease rig0.70 holds now (DHCP), never the LEG_ADDR argument (.204)
+    assert announces == ["-q -U -c 2 -I rig0 10.77.9.204", "-q -U -c 2 -I rig0.70 10.77.7.115"]
+
+
+def test_a_switch_whose_leg_has_no_lease_yet_announces_nothing_there(tmp_path):
+    r, st, _, res = _switch(tmp_path, healthy=True, lease="")
+    assert r.returncode == 0, r.stdout + r.stderr
+    announces = [x for x in _log(st, "arping.log") if " -U " in " %s " % x]
+    assert announces == ["-q -U -c 2 -I rig0 10.77.9.204"], announces
+    assert "no leg address" in res.read_text()
 
 
 def test_switch_rolls_back_when_the_new_nic_does_not_answer(tmp_path):

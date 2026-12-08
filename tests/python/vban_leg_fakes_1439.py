@@ -220,6 +220,12 @@ if a == ["-o", "-4", "addr", "show"]:
     sys.exit(0)
 if a[:4] == ["-4", "-o", "addr", "show"]:
     d = a[a.index("dev") + 1]
+    # issue 1553 review: a DHCP server that answers late -- state "dhcp_after" {dev: N} = the first N address
+    # reads of dev find no lease yet (a `connection up` / `device reapply` returns before the DHCP answer)
+    if s.get("dhcp_after", {}).get(d, 0) > 0 and s["applied"].get(d, {}).get("ipv4.method") == "auto":
+        s["dhcp_after"][d] -= 1
+        json.dump(s, open(p, "w"))
+        sys.exit(0)
     for x in addrs(d):
         out("5: %s    inet %s scope global noprefixroute %s\\       valid_lft forever preferred_lft forever\n" % (d, x, d))
 elif a == ["-4", "route", "show", "default"]:

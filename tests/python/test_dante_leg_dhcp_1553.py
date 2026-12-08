@@ -117,9 +117,31 @@ def test_setup_moves_the_manual_leg_to_dhcp_by_reapply_never_a_link_change(tmp_p
 
 def test_setup_fails_by_name_when_no_lease_comes(tmp_path):
     b = t39._strih_box(tmp_path, t39.VLAN_PROPS, dhcp={t39.STRIH_VLAN_IF: ""})   # no DHCP answer
+    b.env["STRIH_VBAN_LEG_LEASE_WAIT_S"] = "1"   # the bounded wait, kept short here
     r = b.run("strih_vban_leg_install", box="strih-snv")
     assert r.returncode != 0
     assert "DHCP" in r.stderr and "10.77.7.0/24" in r.stderr, r.stderr
+
+
+def test_setup_waits_for_a_lease_that_comes_after_the_reapply(tmp_path):
+    """Review round 1: `device reapply` returns before the DHCP answer. The read-back must wait for the lease
+    (bounded), never fail a healthy leg on its first run."""
+    b = t39._strih_box(tmp_path, t39.VLAN_PROPS, dhcp_after={t39.STRIH_VLAN_IF: 2})
+    b.env["STRIH_VBAN_LEG_LEASE_WAIT_S"] = "10"
+    r = b.run("strih_vban_leg_install", box="strih-snv")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "the DHCP lease came after" in r.stdout, r.stdout
+    assert "10.77.7.115" in r.stdout, r.stdout
+
+
+def test_the_lease_wait_is_bounded_and_gives_up_to_the_read_back(tmp_path):
+    b = t39._strih_box(tmp_path, t39.VLAN_PROPS, dhcp_after={t39.STRIH_VLAN_IF: 50})
+    b.env["STRIH_VBAN_LEG_LEASE_WAIT_S"] = "2"
+    r = b.run("strih_vban_leg_install", box="strih-snv")
+    assert r.returncode != 0
+    assert "DHCP" in r.stderr, r.stderr
+    reads = [c for c in b.st()["log"] if c[:5] == ["ip", "-4", "-o", "addr", "show"] and t39.STRIH_VLAN_IF in c]
+    assert 2 <= len(reads) <= 8, reads   # the wait's 2 looks + the read-back, never an unbounded poll
 
 
 # --- verify --------------------------------------------------------------------------------------------------
