@@ -137,11 +137,12 @@ if ! declare -p STRIH_PROGRAM_AUDIO_FILES >/dev/null 2>&1; then
 fi
 
 # strih_lx_tree_paths -> the repo paths the provisioning tree archives, one per line: the dirs
-# setup-strih.sh / verify-strih.sh read (scripts/ systemd/ + the vendored rig NIC driver)
+# setup-strih.sh / verify-strih.sh read (scripts/ systemd/ + the vendored rig NIC driver + issue 1578: the
+# tally firmware version verify item 42 compares)
 # plus every STRIH_PROGRAM_AUDIO_FILES entry outside them (issue 1404: the decoder shim's vendored
 # av-sync-dock headers). Live 8.10.2026: a tree without them failed setup-strih step 16e.
 strih_lx_tree_paths() {
-  local base=(scripts systemd vendor/realtek-r8152 Cargo.toml) f d covered
+  local base=(scripts systemd vendor/realtek-r8152 Cargo.toml tally/esp/FIRMWARE_VERSION) f d covered
   printf '%s\n' "${base[@]}"
   for f in "${STRIH_PROGRAM_AUDIO_FILES[@]}"; do
     covered=0
