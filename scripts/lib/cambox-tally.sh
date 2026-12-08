@@ -13,6 +13,10 @@ if ! declare -F tally_fw_install >/dev/null; then
     # shellcheck source=scripts/lib/tally-firmware.sh
     . "$(dirname "${BASH_SOURCE[0]}")/tally-firmware.sh"
 fi
+if ! declare -F ro_window_close_cmds >/dev/null; then
+    # shellcheck source=scripts/lib/ro-window.sh
+    . "$(dirname "${BASH_SOURCE[0]}")/ro-window.sh"
+fi
 
 CAMBOX_TALLY_BIN_PATH="/usr/local/sbin/cambox-tally"
 CAMBOX_TALLY_SERVICE_NAME="cambox-tally"
@@ -79,4 +83,52 @@ cambox_tally_verdict() {
         [ -z "$fwwant" ] || fw="$(tally_fw_verdict "$block" "$fwwant")"
         echo "$fw"
     fi
+}
+
+# cambox_tally_live_program STAGE -- the remote program (over `bash -s` stdin) of
+# scripts/cambox-tally-deploy.sh --apply on a LIVE read-only cambox. STAGE on the camera holds
+# cambox_tally.py, cambox-tally.service and fw/ (the tally-firmware artifact). The service is stopped
+# BEFORE the window; inside ONE rw window only file writes + `systemctl enable` (the copy, the unit,
+# the firmware swap, the credential); the verified close (ro_window_close_cmds, issue 1407); only
+# after it daemon-reload + start. The credential values come from THIS shell's env
+# (CAMBOX_TALLY_WIFI_SSID / _PASSWORD / _OTA) as %q-quoted exports inside the program text: stdin,
+# never argv, never echoed. An unset one keeps the camera's value. CAMBOX_TALLY_ROOT on the camera is
+# the test seam (a file-tree prefix). Exit 0 = installed and started; 1 = failed by name.
+cambox_tally_live_program() {
+    local stage="${1:?stage required}" k
+    printf 'set -euo pipefail\n'
+    # shellcheck disable=SC2016  # remote text: expands on the camera
+    printf '%s\n' '_ct_root="${CAMBOX_TALLY_ROOT:-}"'
+    for k in CAMBOX_TALLY_WIFI_SSID CAMBOX_TALLY_WIFI_PASSWORD CAMBOX_TALLY_WIFI_OTA; do
+        if [ -n "${!k:-}" ]; then printf 'export %s=%q\n' "$k" "${!k}"; else printf 'unset %s\n' "$k"; fi
+    done
+    printf 'TALLY_FW_DIR=%q\nTALLY_FW_CONF=%q\n_ct_stage=%q\n' "$TALLY_FW_DIR" "$TALLY_FW_CONF" "$stage"
+    declare -f tally_fw_src_ok tally_fw_install tally_fw_conf_write ro_root_mount_mode
+    cat <<PROG
+_ct_work() {
+    install -D -m 0755 "\$_ct_stage/cambox_tally.py" "\$_ct_root$CAMBOX_TALLY_BIN_PATH" || return 1
+    install -D -m 0644 "\$_ct_stage/cambox-tally.service" "\$_ct_root$CAMBOX_TALLY_SERVICE_PATH" || return 1
+    tally_fw_install "\$_ct_stage/fw" "\$_ct_root" || return 1
+    tally_fw_conf_write "\$_ct_root" || return 1
+    systemctl enable $CAMBOX_TALLY_SERVICE_NAME || return 1
+}
+systemctl stop $CAMBOX_TALLY_SERVICE_NAME || { echo "FAIL: [issue 1578] systemctl stop $CAMBOX_TALLY_SERVICE_NAME failed; nothing was changed" >&2; exit 1; }
+_ct_mode="\$(ro_root_mount_mode "\$(findmnt -no OPTIONS / 2>/dev/null || true)")"
+if [ "\$_ct_mode" = ro ]; then
+    mount -o remount,rw / || { echo "FAIL: [issue 1578] the rw remount was refused; nothing was changed" >&2; systemctl start $CAMBOX_TALLY_SERVICE_NAME; exit 1; }
+fi
+_ct_rc=0
+_ct_work </dev/null || _ct_rc=\$?
+PROG
+    ro_window_close_cmds "issue 1578" "\$(hostname)" "cambox-tally was NOT started (the light runs on its WiFi)." \
+        "find the writer above, stop it, remount ro until findmnt reads ro, then re-run scripts/cambox-tally-deploy.sh"
+    cat <<PROG
+systemctl daemon-reload
+systemctl start $CAMBOX_TALLY_SERVICE_NAME
+if [ "\$_ct_rc" != 0 ]; then
+    echo "FAIL: [issue 1578] the install failed (rc=\$_ct_rc, the line above); the root is read-only again and cambox-tally was started on what is installed" >&2
+    exit 1
+fi
+echo "OK: [issue 1578] cambox-tally + tally firmware v\$(tr -d '[:space:]' < "\$_ct_root\$TALLY_FW_DIR/FIRMWARE_VERSION") installed, the root read-only (\$_row_opts), the service started"
+PROG
 }

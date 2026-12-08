@@ -54,19 +54,20 @@ tally_fw_fetch() {
 }
 
 # tally_fw_install SRC [ROOT] -- swaps ROOT/usr/local/lib/camera-box/tally for SRC's artifact
-# (dirs 0755, files 0644: the flashers run as `python3 <file>`).
+# (dirs 0755, files 0644: the flashers run as `python3 <file>`). Every step checks its own rc: the
+# live program (cambox_tally_live_program) calls it in an `||` list, where `set -e` is off.
 tally_fw_install() {
     local src="$1" root="${2:-}" dest why
     dest="$root$TALLY_FW_DIR"
     why="$(tally_fw_src_ok "$src")" || { echo "tally-firmware: $why" >&2; return 1; }
-    rm -rf "$dest.new" "$dest.old"
-    mkdir -p "$dest.new"
-    cp -r "$src/tally-firmware.bin" "$src/FIRMWARE_VERSION" "$src/flasher" "$dest.new/"
-    find "$dest.new" -type d -exec chmod 0755 {} +
-    find "$dest.new" -type f -exec chmod 0644 {} +
-    if [ -d "$dest" ]; then mv "$dest" "$dest.old"; fi
-    mv "$dest.new" "$dest"
-    rm -rf "$dest.old"
+    rm -rf "$dest.new" "$dest.old" || return 1
+    mkdir -p "$dest.new" || return 1
+    cp -r "$src/tally-firmware.bin" "$src/FIRMWARE_VERSION" "$src/flasher" "$dest.new/" || return 1
+    find "$dest.new" -type d -exec chmod 0755 {} + || return 1
+    find "$dest.new" -type f -exec chmod 0644 {} + || return 1
+    if [ -d "$dest" ]; then mv "$dest" "$dest.old" || return 1; fi
+    mv "$dest.new" "$dest" || return 1
+    rm -rf "$dest.old" || return 1
 }
 
 # tally_fw_conf_write [ROOT] -- the secrets file, root 0600, written atomically. Reads the values
