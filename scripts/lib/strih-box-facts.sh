@@ -496,7 +496,7 @@ strih_box_validate() {
   fi
   strih_box_jxs_facts_ok "${f[STRIH_ROLE]}" "${f[STRIH_CAMERAS]}" "${f[STRIH_JXS_CAMERAS]}" "${f[STRIH_JXS_CAMERA_PIN_MS]}" \
     "${f[STRIH_JXS_CAMERA_MAX_BPP]}" "${f[STRIH_JXS_PROGRAM_PORT]}" "${f[STRIH_JXS_PROGRAM_PIN_MS]}" "strih-box ${name}: " || bad=1
-  strih_box_jxs_resend_facts_ok "${f[STRIH_JXS_PROGRAM_RESEND]}" "strih-box ${name}: " || bad=1
+  strih_box_jxs_resend_facts_ok "${f[STRIH_JXS_PROGRAM_RESEND]}" "${f[STRIH_ROLE]}" "strih-box ${name}: " || bad=1
   # issue 1466 (ROZHODNUTE 6737530836, the gradual move to XFCE): the operator desktop session the box
   # boots into -- openbox (the kiosk + tint2) or xfce (xfwm4 + xfce4-panel); moving a box = this line.
   case "${f[STRIH_DESKTOP]}" in

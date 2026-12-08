@@ -13,20 +13,27 @@
 #   cb_jxs_out_resend_hold_ms / cb_jxs_hold_ms). stream-snv's pin 893 gives 800; stream-pp's 100 gives 7.
 # The SAME R goes to the strih's jxs-output.json resend_hold_ms (the sender's datagram history) and to the
 # stream's `JXS PGM src` jxs_hold_ms (how long the receiver waits for the resends); resend_cap = 64, vstack#38's
-# default. STRIH_JXS_PROGRAM_RESEND = on | off is the ONE fact: off writes R = 0 on both ends (resend off).
+# default. STRIH_JXS_PROGRAM_RESEND = on | off on the STREAM box (the receiver) is the ONE switch: off writes
+# R = 0 on both ends (resend off). The strih carries `none` and reads its venue stream box's switch the way it
+# reads that box's pin (strih_jxs_program_target resend), so the two ends can never disagree.
 STRIH_JXS_RESEND_FRAME_US=33333
 STRIH_JXS_RESEND_MARGIN_MS=60
 STRIH_JXS_RESEND_HOLD_MAX_MS=1000
 # shellcheck disable=SC2034  # read by strih-jxs-provision.sh (step 6 + the verify row)
 STRIH_JXS_RESEND_CAP=64
 
-# strih_box_jxs_resend_facts_ok VALUE PREFIX -> 0 iff STRIH_JXS_PROGRAM_RESEND is on or off; one
-# `PREFIX...` stderr line otherwise.
+# strih_box_jxs_resend_facts_ok VALUE ROLE PREFIX -> 0 iff STRIH_JXS_PROGRAM_RESEND is on or off on a stream
+# box, none on any other role (the strih follows its venue stream box's switch); one `PREFIX...` stderr line
+# otherwise.
 strih_box_jxs_resend_facts_ok() {
-  case "${1-}" in
-    on|off) return 0 ;;
+  local want="none"
+  [ "${2-}" = stream ] && want="on or off"
+  case "${2-}:${1-}" in
+    stream:on|stream:off) return 0 ;;
+    stream:*) ;;
+    *:none) return 0 ;;
   esac
-  echo "${2-}STRIH_JXS_PROGRAM_RESEND '${1-}' must be on or off (the program link's resend reserve, issue 1553)" >&2
+  echo "${3-}STRIH_JXS_PROGRAM_RESEND '${1-}' must be ${want} on the ${2:-unknown} role (the program link's resend reserve: one switch, on the stream box, issue 1553)" >&2
   return 1
 }
 

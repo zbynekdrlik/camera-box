@@ -131,6 +131,7 @@ strih_jxs_verify_row() {
 strih_jxs_hold_verify_row() {
   local log="${1-}" want="${2-}" input="${3:-JXS PGM src}" have
   case "$want" in '' | none) return 0 ;; esac
+  [ "$(strih_box_fact STRIH_ROLE 2>/dev/null || true)" = strih ] && return 0  # its reserve: (jxs-resend)
   if [ -z "$log" ] || [ ! -r "$log" ]; then
     note "(jxs-hold) no OBS log to read '${input}' from (issue 1553)"
     return 0

@@ -90,7 +90,8 @@ strih_jxs_seed_manifest_json() {
 # strih_jxs_program_target [pin] -> where the loaded STRIH box sends its JPEG XS program: `<STRIH_IP>:<port>` of
 # the ONE stream-role fact file of the same STRIH_VENUE that declares STRIH_JXS_PROGRAM_PORT, or `none`
 # (the stream role; a venue with no stream box, or one that declares none). With `pin` (issue 1553): that
-# stream box's STRIH_JXS_PROGRAM_PIN_MS instead (`none` where the target is none). rc 1 + a stderr line for
+# stream box's STRIH_JXS_PROGRAM_PIN_MS instead; with `resend`: its STRIH_JXS_PROGRAM_RESEND switch (both
+# `none` where the target is none). rc 1 + a stderr line for
 # two stream boxes in one venue or a fact file that does not parse. Runs in a subshell (the loader's
 # globals stay as they are).
 strih_jxs_program_target() {
@@ -104,11 +105,11 @@ strih_jxs_program_target() {
   (
     set +f
     shopt -u nullglob failglob 2>/dev/null || true
-    hits="" target=none pin=none
+    hits="" target=none pin=none resend=none
     for f in "$(strih_box_dir)"/*.env; do
       [ -f "$f" ] || continue
       parsed="$(strih_box_parse_file "$f")" || { echo "strih-jxs: ${f} does not parse (issue 1387)" >&2; exit 1; }
-      frole="" fvenue="" fip="" fport="" fpin=""
+      frole="" fvenue="" fip="" fport="" fpin="" fresend=""
       while IFS= read -r line; do
         case "$line" in
           STRIH_ROLE=*) frole="${line#*=}" ;;
@@ -116,33 +117,38 @@ strih_jxs_program_target() {
           STRIH_IP=*) fip="${line#*=}" ;;
           STRIH_JXS_PROGRAM_PORT=*) fport="${line#*=}" ;;
           STRIH_JXS_PROGRAM_PIN_MS=*) fpin="${line#*=}" ;;
+          STRIH_JXS_PROGRAM_RESEND=*) fresend="${line#*=}" ;;
         esac
       done <<<"$parsed"
       [ "$frole" = stream ] && [ "$fvenue" = "$venue" ] || continue
       hits="${hits:+${hits} }${f##*/}"
-      case "${fport:-none}" in none) target=none pin=none ;; *) target="${fip}:${fport}" pin="${fpin:-none}" ;; esac
+      case "${fport:-none}" in
+        none) target=none pin=none resend=none ;;
+        *) target="${fip}:${fport}" pin="${fpin:-none}" resend="${fresend:-none}" ;;
+      esac
     done
     case "$hits" in
       *" "*) echo "strih-jxs: venue ${venue} has two stream boxes (${hits}) -- the program link has one target (issue 1387)" >&2; exit 1 ;;
     esac
-    if [ "$want" = pin ]; then printf '%s\n' "$pin"; else printf '%s\n' "$target"; fi
+    case "$want" in pin) printf '%s\n' "$pin" ;; resend) printf '%s\n' "$resend" ;; *) printf '%s\n' "$target" ;; esac
   )
 }
 
 # strih_jxs_program_resend_hold -> the loaded box's program-link resend reserve R in ms (issue 1553,
-# ROZHODNUTE 7522032124): STRIH_JXS_PROGRAM_RESEND off = 0; on = strih_jxs_resend_hold_from_pin of the
-# stream box's program pin (the strih reads its venue's stream fact file, the stream box its own); `none`
+# ROZHODNUTE 7522032124): the stream box's STRIH_JXS_PROGRAM_RESEND off = 0; on = strih_jxs_resend_hold_from_pin
+# of its program pin (the strih reads both from its venue's stream fact file, the stream box its own); `none`
 # where no program link exists (no port / no pin). The SAME R on both ends. rc 1 when the facts do not load.
 strih_jxs_program_resend_hold() {
-  local resend role pin
-  resend="$(strih_box_fact STRIH_JXS_PROGRAM_RESEND)" || return 1
+  local resend=none role pin
   role="$(strih_box_fact STRIH_ROLE)" || return 1
   if [ "$role" = strih ]; then
     pin="$(strih_jxs_program_target pin)" || return 1
+    resend="$(strih_jxs_program_target resend)" || return 1
   elif [ "$(strih_box_fact STRIH_JXS_PROGRAM_PORT)" = none ]; then
     pin=none
   else
     pin="$(strih_box_fact STRIH_JXS_PROGRAM_PIN_MS)" || return 1
+    resend="$(strih_box_fact STRIH_JXS_PROGRAM_RESEND)" || return 1
   fi
   if [ "$pin" = none ]; then
     printf 'none\n'
@@ -174,13 +180,15 @@ strih_jxs_obs_mask() {
 # CORES (issue 1569, not in `disable` mode) replaces jxs_cores: step 6 passes the OBS mask.
 # HOLD CAP (issue 1553, not in `disable` mode) = the derived R (strih_jxs_program_resend_hold) and
 # STRIH_JXS_RESEND_CAP: written as resend_hold_ms / resend_cap (the sender's resend reserve); an empty or
-# `none` value leaves that key as it is (step 6 passes an empty cap with the resend off: hold 0 = off).
+# `none` value leaves that key as it is, `drop` removes it (step 6 drops the cap with the resend off: hold 0).
 strih_jxs_output_render() {
   python3 - "${1-}" "${2-}" "${3-}" "${4-}" "${5-}" "${6-}" "${7-}" <<'PY'
 import json, os, stat, sys
 path, target, mode, cores = sys.argv[1], sys.argv[2], sys.argv[4], sys.argv[5]
 resend = [(k, v) for k, v in (("resend_hold_ms", sys.argv[6]), ("resend_cap", sys.argv[7]))
           if v not in ("", "none")]
+drop = [k for k, v in resend if v == "drop"]
+resend = [(k, v) for k, v in resend if v != "drop"]
 sid = int(sys.argv[3] or 0)
 
 
@@ -224,6 +232,8 @@ if cores and mode != "disable":
 if mode != "disable":
     for k, v in resend:
         out[k] = int(v)
+    for k in drop:
+        out.pop(k, None)
 print(json.dumps(out))
 PY
 }
@@ -273,7 +283,7 @@ strih_jxs_provision() {
   strih_user_home_dir "$home" "$user" "${file%/*}" || return 1
   mask="$(strih_jxs_obs_mask)"
   rhold="$(strih_jxs_program_resend_hold)" || return 1
-  case "$rhold" in none|0) rcap="" ;; *) rcap="$STRIH_JXS_RESEND_CAP" ;; esac
+  case "$rhold" in none) rcap="" ;; 0) rcap=drop ;; *) rcap="$STRIH_JXS_RESEND_CAP" ;; esac
   echo "  JPEG XS program output: resend_hold_ms = ${rhold} (the stream pin's A/V slack, issue 1553; the running output takes it at its next start)"
   if [ -n "$mask" ]; then
     echo "  JPEG XS program output: jxs_cores = the OBS mask ${mask} (issue 1569; the running output takes it at its next start)"
@@ -391,7 +401,8 @@ strih_jxs_config_verify_row() {
 
 # _strih_jxs_resend_row FILE -> verify item 49's `(jxs-resend)` row (issue 1553): the program output's
 # resend_hold_ms = the derived R (strih_jxs_program_resend_hold) and resend_cap = STRIH_JXS_RESEND_CAP (whole
-# numbers); with STRIH_JXS_PROGRAM_RESEND off only resend_hold_ms 0 is graded. Absent or another value FAILs
+# numbers); with the stream box's STRIH_JXS_PROGRAM_RESEND off: resend_hold_ms 0 and no resend_cap. Absent or
+# another value FAILs
 # (setup-strih step 6 writes them, the output takes them at its next start).
 _strih_jxs_resend_row() {
   local file="${1-}" hold cap have
@@ -401,6 +412,7 @@ _strih_jxs_resend_row() {
     return 0
   fi
   cap="$STRIH_JXS_RESEND_CAP"
+  [ "$hold" != 0 ] || cap=-  # off: no resend_cap at all
   have="$(python3 - "$file" <<'PY' 2>/dev/null || true
 import json, os, stat, sys
 try:
@@ -415,8 +427,8 @@ if isinstance(d, dict):
     print(" ".join(str(v) if type(v) is int else "-" for v in (d.get("resend_hold_ms"), d.get("resend_cap"))))
 PY
 )"
-  if [ "$hold" = 0 ] && [ "${have%% *}" = 0 ]; then
-    ok "(jxs-resend) ${file}: resend_hold_ms 0 -- the resend is switched off (STRIH_JXS_PROGRAM_RESEND off)"
+  if [ "$hold" = 0 ] && [ "$have" = "0 -" ]; then
+    ok "(jxs-resend) ${file}: resend_hold_ms 0, no resend_cap -- the resend is switched off (the stream box's STRIH_JXS_PROGRAM_RESEND off)"
   elif [ "$have" = "${hold} ${cap}" ]; then
     ok "(jxs-resend) ${file}: resend_hold_ms ${hold}, resend_cap ${cap} = the stream pin's A/V slack (the program link's resend reserve)"
   else

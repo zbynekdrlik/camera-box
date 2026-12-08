@@ -281,8 +281,8 @@ fn loader_loads_strih_lx_facts() {
         // issue 1565: the last two operator recordings; the timer waits for a read dry run.
         "STRIH_RECORDINGS_KEEP=2",
         "STRIH_RECORDINGS_KEEP_TIMER=disabled",
-        // issue 1553: the program link's resend reserve is on.
-        "STRIH_JXS_PROGRAM_RESEND=on",
+        // issue 1553: the program resend switch is the venue stream box's; the strih carries none.
+        "STRIH_JXS_PROGRAM_RESEND=none",
         "LOADED=strih-snv",
     ] {
         assert!(
