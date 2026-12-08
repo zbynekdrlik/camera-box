@@ -52,7 +52,7 @@ def _snv_jxs_camera():
     """(camN, target) of the first JPEG XS camera strih-snv lists in the committed layout (issue 1569: which
     cameras that is follows rig_layout, cam5 is on no strih in `joint` since 1.12.2026)."""
     n, port = _fact("strih-snv", "STRIH_JXS_CAMERAS").split()[0].split(":")
-    return f"cam{n}", f"{_fact('strih-snv', 'STRIH_IP')}:{port}"
+    return f"cam{n}", f"strih.lan:{port}"  # issue 1569 (owner 8.12.2026): the name, never the fact IP
 
 
 JXS_KEYS = ("STRIH_JXS_CAMERAS", "STRIH_JXS_CAMERA_PIN_MS", "STRIH_JXS_CAMERA_MAX_BPP", "STRIH_JXS_PROGRAM_PORT",
@@ -85,7 +85,7 @@ def test_every_camera_resolves_its_declared_target_or_none():
             seen.append(n)
             r = _bash('cambox_jxs_target "$1"', f"cam{n}")
             assert r.returncode == 0, r.stderr
-            want = f"{ip}:{jxs[n]}" if n in jxs else "none"
+            want = f"strih.lan:{jxs[n]}" if n in jxs else "none"  # issue 1569: by name; ip still lists the venue
             assert r.stdout == want + "\n", (n, r.stdout)
     assert sorted(seen) == sorted(set(seen)), "every listed camera once, whichever strih has it"
     sys.path.insert(0, str(REPO / "scripts"))
@@ -101,9 +101,10 @@ def test_every_camera_resolves_its_declared_target_or_none():
 @pytest.mark.separate_layout
 def test_the_live_snv_ports_of_31_10_are_kept_and_the_pp_cameras_target_strih_pp():
     # issue 1535 (owner 18.11.2026): the PP cameras on the JPEG XS link, port 7000+N on strih-pp
-    want = {"cam2": "10.77.9.202:7002", "cam3": "10.77.9.202:7003", "cam5": "10.77.9.202:7000",
-            "cam1": "10.77.8.202:7001", "cam4": "10.77.8.202:7004", "cam6": "10.77.8.202:7006",
-            "cam7": "10.77.8.202:7007"}
+    # issue 1569 (owner 8.12.2026): every camera addresses its venue strih as strih.lan
+    want = {"cam2": "strih.lan:7002", "cam3": "strih.lan:7003", "cam5": "strih.lan:7000",
+            "cam1": "strih.lan:7001", "cam4": "strih.lan:7004", "cam6": "strih.lan:7006",
+            "cam7": "strih.lan:7007"}
     for cam, t in want.items():
         assert _bash('cambox_jxs_target "$1"', cam).stdout.strip() == t, cam
 
@@ -111,7 +112,7 @@ def test_the_live_snv_ports_of_31_10_are_kept_and_the_pp_cameras_target_strih_pp
 @pytest.mark.separate_layout
 def test_a_camera_its_venue_strih_does_not_declare_targets_none(tmp_path):
     d = _ndi_only_pp(tmp_path)
-    want = {"cam2": "10.77.9.202:7002", "cam3": "10.77.9.202:7003", "cam5": "10.77.9.202:7000",
+    want = {"cam2": "strih.lan:7002", "cam3": "strih.lan:7003", "cam5": "strih.lan:7000",
             "cam1": "none", "cam4": "none", "cam6": "none", "cam7": "none"}
     for cam, t in want.items():
         assert _bash('cambox_jxs_target "$1"', cam, env={"STRIH_BOXES_DIR": str(d)}).stdout.strip() == t, cam
