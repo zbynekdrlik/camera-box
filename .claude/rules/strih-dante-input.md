@@ -83,11 +83,30 @@ Dante device `strih-obs` that the obs release's `dante-input.so` runs (dstack's 
   (`_strih_box_dante_terms_ok`): a program device needs (a) and (b) explicit; a TX needs both labels, a
   track and an explicit (b) (without it dlink lowers P to 8.365 ms); a box without a program device sets all
   four `none` (so a VBAN rollback of stream-snv is the three VBAN facts + `STRIH_DANTE_DEVICES=none` + these
-  four `none`). strih-snv + stream-snv: (a) 1 + (b) 12.041666 = P 13.041666 ms, exactly the earlier default
+  four `none`). strih-snv (stream-snv until issue 1553 added its +10 ms resend reserve, P 23.041666 ms): (a) 1 + (b) 12.041666 = P 13.041666 ms, exactly the earlier default
   (no latency change, owner rule); only stream-snv sends `OBS program L,OBS program R` track 1 (mbc Live RX
   5/6, owner yes on issue 1513). A change of (a) or (b) is an owner decision. Clocks + latencies:
   `.claude/rules/audio-clock-map.md` ("The named Dante latency terms"). Tests:
   `tests/python/test_strih_dante_terms_1513.py`.
+- **Resend on request (issue 1553, dstack#524, owner 8.12.2026 08:15 CET, dstack issuecomment-7509292167).** dstack
+  v0.6.264 (obs v0.4.82) asks a source device again for a lost packet when the device's STATE file
+  `~/.camera-box/dante-input.state.toml` (beside the TOML; `deny_unknown_fields`, `name` / `rx` / `tx` required, rewritten
+  whole by dlink on a controller change) names it in `resend_from`; an older dstack REFUSES a state file holding the key.
+  - The fact `STRIH_DANTE_RESEND_FROM` (right after `STRIH_DANTE_RX_STAMP_MARGIN_MS`; `none` or Dante device names,
+    `none` without a program device): stream-snv `mbc-snv` (mbc-snv serves resends since 8.12.2026), every other box `none`.
+    The link costs stream-snv +10 ms of (b) (P 23.041666 ms); its A/V compensation is the mbc sync offset (123 -> 113),
+    never the program pin (whole frames, issue 1482).
+  - Step 13 (`strih_dante_input_state_install`, after the TOML, through `scripts/dante_state_resend.py`): no file + a link =
+    the file dlink derives with no file (`name`, `config_name`, `rx`, `tx`) + `resend_from`, our header first (dlink's
+    save drops comments, so a header-first file is ours and is re-rendered from the config; with `none` it is removed);
+    a dlink-owned file gets ONLY the key upserted / removed, re-parsed and refused unless nothing else changed; a symlink,
+    a non-regular or unparseable file is refused; an already-matching file is never touched (mode / owner kept). The
+    fact on while the obs pin's `OBS_RELEASE_DSTACK_VERSION` is below v0.6.264 refuses (rc 1): the pin must move first.
+  - Verify item 9: `(program-dante) resend state` (the file against the fact) and `resend links` (dlink's start line
+    `resend: links on, ... links=[...]` must name every declared device; none = no such line; the low_latency
+    `every link off` WARN FAILs), plus a report-only `resend counters` NOTE from the newest `resend: a link's last minute`
+    line (state, asked, lost, recovered, duplicated, too_late, nacks, nack_errors, dropped, granted, refused).
+  - Seam `STRIH_DANTE_INPUT_STATE`; tests `tests/python/test_dante_resend_1553.py`.
 - **The RX hand-off margin (issue 1425, design 7107436350, obs#96, obs v0.4.61):** the fact
   `STRIH_DANTE_RX_STAMP_MARGIN_MS` (right after `STRIH_DANTE_TX_TRACK` in the key list; `none` or ms 0..50,
   up to 6 decimals, no leading zero; `none` on a box without a program device) -> `rx_stamp_margin_ms`

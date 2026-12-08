@@ -87,6 +87,9 @@ def test_stream_snv_is_one_nic_and_dante():
     # issue 1502: the ONE rig NIC is now the USB 2.5 GbE adapter (r8152) renamed rig0; still one NIC
     assert f["STRIH_NIC_DRIVER"] == "r8152" and f["STRIH_NIC_RENAME"] == "00:e0:4c:68:01:85=rig0"
     text = (BOXES / "stream-snv.env").read_text()
+    # issue 1553 (dstack#524): the resend link names its source device, the fact's value only; the subscriptions
+    # (which channel of which transmitter) stay in the untracked site file
+    text = text.replace("\nSTRIH_DANTE_RESEND_FROM=mbc-snv\n", "\n")
     for site in ("mbc-snv", "STREAM master"):
         assert site not in text, "the Dante transmitter names live only in the untracked site file"
 
@@ -119,7 +122,8 @@ def test_the_vban_rollback_is_the_three_program_facts_and_no_device(tmp_path):
                                              "STRIH_DANTE_NETWORK_LATENCY_MS": "none", "STRIH_DANTE_RECEIVE_BUFFER_MS": "none",
                                              "STRIH_DANTE_TX": "none", "STRIH_DANTE_TX_TRACK": "none",
                                              # issue 1553: a VBAN-only leg is a fixed /32 again
-                                             "STRIH_PROGRAM_VBAN_LEG_ADDR": "10.77.7.204"})
+                                             "STRIH_PROGRAM_VBAN_LEG_ADDR": "10.77.7.204",
+                                             "STRIH_DANTE_RESEND_FROM": "none"})   # issue 1553
     r = _bash('strih_box_load stream-snv >/dev/null; if strih_program_dante_declared; then echo dante; else echo vban; fi; '
               'strih_lx_program_vban_leg', env={"STRIH_BOXES_DIR": str(d)})
     assert r.returncode == 0, r.stderr
@@ -152,7 +156,8 @@ def test_the_stream_box_toml_names_its_own_device_on_the_vlan(tmp_path):
     assert [x["tx_channel"] for x in d["subscribe"]] == ["MIX-L", "MIX-R"]
     assert "sample_rate" not in d and "latency_ms" not in d
     # issues 1510 + 1513: the named terms (P kept at 13.041666 ms) + the program TX to mbc
-    assert (d["network_latency_ms"], d["receive_buffer_ms"]) == (1.0, 12.041666)
+    # issue 1553 (owner 8.12.2026): +10 ms = the resend reserve, P 23.041666 ms
+    assert (d["network_latency_ms"], d["receive_buffer_ms"]) == (1.0, 22.041666)
     assert (d["tx"], d["tx_track"]) == (["OBS program L", "OBS program R"], 1)
 
 
@@ -161,7 +166,10 @@ def test_the_install_writes_the_stream_toml(tmp_path):
     s.write_text(SITE)
     dest = tmp_path / "home" / ".camera-box" / "dante-input.toml"
     env = {"STRIH_DANTE_INPUT_SITE_FILE": str(s), "STRIH_DANTE_INPUT_TOML": str(dest),
-           "STRIH_DANTE_INPUT_IFACE": "enp56s0.70", "STRIH_DANTE_RX_PIN_ROOT": str(tmp_path / "root")}
+           "STRIH_DANTE_INPUT_IFACE": "enp56s0.70", "STRIH_DANTE_RX_PIN_ROOT": str(tmp_path / "root"),
+           # issue 1553: stream-snv's resend link needs the obs pin on dstack >= v0.6.264 (obs v0.4.82)
+           "STRIH_DANTE_PTP_OBS_PIN": str(tmp_path / "obs.pin")}
+    (tmp_path / "obs.pin").write_text("OBS_RELEASE_DSTACK_VERSION=v0.6.264\n")
     user = subprocess.run(["id", "-un"], capture_output=True, text=True).stdout.strip()
     dest.parent.mkdir(parents=True)
     r = _bash('strih_box_load stream-snv >/dev/null\n'
@@ -172,6 +180,7 @@ def test_the_install_writes_the_stream_toml(tmp_path):
     assert r.returncode == 0, r.stdout + r.stderr
     assert tomllib.loads(dest.read_text())["name"] == "stream-obs"
     assert "stream-obs on enp56s0.70" in r.stdout
+    assert tomllib.loads((dest.parent / "dante-input.state.toml").read_text())["resend_from"] == ["mbc-snv"]
 
 
 # --- rig-mode #901 item 2: the Dante stream box ---------------------------------------------------------------------

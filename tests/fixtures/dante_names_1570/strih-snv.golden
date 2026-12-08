@@ -5,6 +5,7 @@ STRIH_DANTE_RECEIVE_BUFFER_MS=12.041666
 STRIH_DANTE_TX=none
 STRIH_DANTE_TX_TRACK=none
 STRIH_DANTE_RX_STAMP_MARGIN_MS=10
+STRIH_DANTE_RESEND_FROM=none
 === device ===
 strih-obs
 4440 8800 4455
@@ -68,6 +69,7 @@ dante
 === verify-rows ===
 OK|(program-dante) <WORK>/good.toml declares the strih-obs device (2 subscription(s))
 OK|(program-dante) latency terms in <WORK>/good.toml: network_latency_ms = 1.0 receive_buffer_ms = 12.041666 rx_stamp_margin_ms = 10.0
+OK|(program-dante) resend state: no state file: every link off, as the facts declare
 OK|(program-dante) OBS 'ASIO zvuk' is the dante_input source
 OK|(program-dante) both channels carry the program: both
 BAD|(program-dante) ptp-port: <WORK>/root/etc/sysctl.d/60-strih-dante-ptp-port.conf missing or drifted -- the OBS dante-input cannot bind UDP 319 for its in-process PTP follower; re-run setup-strih.sh step 13
@@ -77,9 +79,11 @@ BAD|(program-dante) no 'dante-input start: latency split' line in <WORK>/obs.log
 BAD|(program-dante) no 'dante-input start: every RX chunk is stamped' line in <WORK>/obs.log: OBS started without the 10.000 ms margin (an obs release before v0.4.61, or the TOML lacked it) -- restart OBS
 NOTE|(program-dante) tx: the status line carries no tx_track (an obs release before v0.4.27)
 NOTE|(program-dante) network latency (report-only): no network_latency_p99_us field in <WORK>/obs.log
+OK|(program-dante) resend links: off, as the facts declare
 NOTE|(program-dante) timing (report-only): 0 'dante-input timing:' line(s), 0 pump WARN line(s) in this OBS log
 BAD|(program-dante) <WORK>/wrong.toml is missing or names no strih-obs device -- re-run setup-strih.sh step 13 (the site file /etc/camera-box/dante-input.site.conf must exist), then restart OBS
 OK|(program-dante) latency terms in <WORK>/wrong.toml: network_latency_ms = 1.0 receive_buffer_ms = 12.041666 rx_stamp_margin_ms = 10.0
+OK|(program-dante) resend state: no state file: every link off, as the facts declare
 OK|(program-dante) OBS 'ASIO zvuk' is the dante_input source
 OK|(program-dante) both channels carry the program: both
 BAD|(program-dante) ptp-port: <WORK>/root/etc/sysctl.d/60-strih-dante-ptp-port.conf missing or drifted -- the OBS dante-input cannot bind UDP 319 for its in-process PTP follower; re-run setup-strih.sh step 13
@@ -89,9 +93,11 @@ BAD|(program-dante) no 'dante-input start: latency split' line in <WORK>/obs.log
 BAD|(program-dante) no 'dante-input start: every RX chunk is stamped' line in <WORK>/obs.log: OBS started without the 10.000 ms margin (an obs release before v0.4.61, or the TOML lacked it) -- restart OBS
 NOTE|(program-dante) tx: the status line carries no tx_track (an obs release before v0.4.27)
 NOTE|(program-dante) network latency (report-only): no network_latency_p99_us field in <WORK>/obs.log
+OK|(program-dante) resend links: off, as the facts declare
 NOTE|(program-dante) timing (report-only): 0 'dante-input timing:' line(s), 0 pump WARN line(s) in this OBS log
 BAD|(program-dante) <WORK>/missing.toml is missing or names no strih-obs device -- re-run setup-strih.sh step 13 (the site file /etc/camera-box/dante-input.site.conf must exist), then restart OBS
 BAD|(program-dante) latency terms in <WORK>/missing.toml differ from the box facts (network_latency_ms; receive_buffer_ms; rx_stamp_margin_ms) -- re-run setup-strih.sh step 13, then restart OBS
+OK|(program-dante) resend state: no state file: every link off, as the facts declare
 OK|(program-dante) OBS 'ASIO zvuk' is the dante_input source
 OK|(program-dante) both channels carry the program: both
 BAD|(program-dante) ptp-port: <WORK>/root/etc/sysctl.d/60-strih-dante-ptp-port.conf missing or drifted -- the OBS dante-input cannot bind UDP 319 for its in-process PTP follower; re-run setup-strih.sh step 13
@@ -101,6 +107,7 @@ BAD|(program-dante) no 'dante-input start: latency split' line in <WORK>/obs.log
 BAD|(program-dante) no 'dante-input start: every RX chunk is stamped' line in <WORK>/obs.log: OBS started without the 10.000 ms margin (an obs release before v0.4.61, or the TOML lacked it) -- restart OBS
 NOTE|(program-dante) tx: the status line carries no tx_track (an obs release before v0.4.27)
 NOTE|(program-dante) network latency (report-only): no network_latency_p99_us field in <WORK>/obs.log
+OK|(program-dante) resend links: off, as the facts declare
 NOTE|(program-dante) timing (report-only): 0 'dante-input timing:' line(s), 0 pump WARN line(s) in this OBS log
 === e2e ===
     [program-audio] issue 1485: window start mark = line 3 of the strih OBS log (Dante strih-obs)

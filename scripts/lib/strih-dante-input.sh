@@ -344,6 +344,7 @@ strih_dante_input_install() {
     else
       echo "  dante-input: no ${none} Dante device on this box (STRIH_DANTE_DEVICES) -- no ${dest}"
     fi
+    _strih_dante_input_state_remove_ours "$dest" || return 1   # issue 1553
     strih_dante_ptp_port_remove || return 1
     return 0
   fi
@@ -351,10 +352,134 @@ strih_dante_input_install() {
   chans="$(strih_dante_input_site_rows "$(strih_dante_input_site_file)")" || return 1
   iface="$(_strih_dante_input_iface)" || { echo "dante-input: the Dante interface (the leg's, or the rig NIC without a leg) cannot be resolved (above)" >&2; return 1; }
   group="$(id -gn "$user" 2>/dev/null)" || { echo "dante-input: no user ${user}" >&2; return 1; }
+  strih_dante_input_resend_precheck "$dest and its state file" || return 1   # issue 1553: before anything is written
   install -d -m 0755 -o "$user" -g "$group" "$(dirname "$dest")" || return 1
   obs_box_write_if_changed_rendered "$dest" 0644 "${user}:${group}" "dante-input" strih_dante_input_toml "$iface" "$ports" "$chans" || return 1
+  strih_dante_input_state_install "$user" "$group" "$dest" "$dev" "$chans" || return 1   # issue 1553: dstack#524 resend links
   echo "  dante-input: ${dev} on ${iface}, $(printf '%s\n' "$chans" | wc -l) RX channel(s) from $(strih_dante_input_site_file) -- OBS loads it at its next start"
   strih_dante_ptp_port_install || { echo "dante-input: the right to bind UDP 319 for the in-process PTP follower failed (above)" >&2; return 1; }
+}
+
+# --- issue 1553 (dstack#524): resend on request -----------------------------------------------------------------
+# dstack v0.6.264 (obs v0.4.82) asks a source device again for a lost packet when the receiving device's STATE file
+# (`dante-input.state.toml` beside the TOML, obs `ffi/src/config.rs`) names it in `resend_from`; an older dstack
+# refuses a state file holding that key (`deny_unknown_fields`: the device does not start). The box fact
+# STRIH_DANTE_RESEND_FROM (`none` or device names) decides; camera-box owns ONLY that key of dlink's file
+# (scripts/dante_state_resend.py). Seam: STRIH_DANTE_INPUT_STATE (the state file).
+STRIH_DANTE_RESEND_FIRST_DSTACK=v0.6.264
+
+# strih_dante_input_state_file TOML -> the state file dlink reads beside TOML.
+strih_dante_input_state_file() { printf '%s' "${STRIH_DANTE_INPUT_STATE:-${1%/*}/dante-input.state.toml}"; }
+
+# strih_dante_resend_pin_ready -> rc 0 iff the obs pin's dstack is at or above STRIH_DANTE_RESEND_FIRST_DSTACK (the
+# repo's one version rule, strih-dante-ptp.sh; an unreadable version reads as below).
+strih_dante_resend_pin_ready() {
+  strih_dante_ptp_version_ge "$(strih_dante_ptp_pin_dstack obs)" "$STRIH_DANTE_RESEND_FIRST_DSTACK"
+}
+
+# _strih_dante_input_state_py -> the helper in scripts/, next to this lib's directory.
+_strih_dante_input_state_py() { printf '%s/../dante_state_resend.py' "$(dirname "${BASH_SOURCE[0]}")"; }
+
+# _strih_dante_input_state_render STATE DEV RESEND ROWS -> the helper's render (its stdout, its rc).
+_strih_dante_input_state_render() {
+  local state="$1" dev="$2" res="$3" rows="$4" label _d _c tx a=()
+  while IFS=$'\t' read -r label _d _c; do [ -z "$label" ] || a+=(--rx "$label"); done <<<"$rows"
+  tx="$(strih_box_fact STRIH_DANTE_TX)" || return 1
+  [ "$tx" = none ] || a+=(--tx "${tx%%,*}" --tx "${tx#*,}")
+  python3 "$(_strih_dante_input_state_py)" render "$state" --name "$dev" --resend "$res" "${a[@]}"
+}
+
+# strih_dante_input_resend_precheck WHAT -> rc 1 + a named stderr line when the fact cannot be read, or names a link
+# while the obs pin's dstack is below v0.6.264 (an older dlink refuses a state file holding resend_from: the device would
+# not start). Step 13 runs it BEFORE the TOML, so a refusal writes nothing (review round 1).
+strih_dante_input_resend_precheck() {
+  local res
+  res="$(strih_box_fact STRIH_DANTE_RESEND_FROM)" || { echo "dante-input: STRIH_DANTE_RESEND_FROM unreadable -- ${1} left untouched" >&2; return 1; }
+  [ "$res" != none ] && ! strih_dante_resend_pin_ready || return 0
+  echo "dante-input: STRIH_DANTE_RESEND_FROM=${res} needs dstack >= ${STRIH_DANTE_RESEND_FIRST_DSTACK} (obs v0.4.82), the obs pin carries $(strih_dante_ptp_pin_dstack obs || true) -- ${1} left untouched (an older dlink refuses a state file holding resend_from: the device would not start)" >&2
+  return 1
+}
+
+# strih_dante_input_state_install USER GROUP TOML DEV ROWS -> step 13's state writer (after the TOML). A link and no
+# file: the file dlink would derive + resend_from; a dlink-owned file: only the key upserted / removed (verified);
+# our own file with none: removed; nothing to do: silent. The fact on below dstack v0.6.264 refuses (rc 1, named).
+strih_dante_input_state_install() {
+  local user="$1" group="$2" state res want rc=0
+  state="$(strih_dante_input_state_file "$3")"
+  strih_dante_input_resend_precheck "$state" || return 1
+  res="$(strih_box_fact STRIH_DANTE_RESEND_FROM)" || return 1
+  want="$(_strih_dante_input_state_render "$state" "$4" "$res" "$5" && printf x)" || rc=$?
+  case "$rc" in
+    0) obs_box_write_if_changed_rendered "$state" 0644 "${user}:${group}" "dante-input state" printf '%s' "${want%x}" || return 1
+       echo "  dante-input: resend_from = ${res} in ${state} -- OBS loads it at its next start (a Dante Controller change saved by an OBS started before this run drops the key: verify item 9 names it)" ;;
+    10) rm -f -- "$state" || return 1
+        echo "  dante-input: removed ${state} (ours, made for resend_from; the facts declare none)" ;;
+    11) echo "  dante-input: ${state} unchanged (resend_from: ${res})" ;;
+    12) ;;
+    *) echo "dante-input: the state file ${state} (above) -- left untouched" >&2; return 1 ;;
+  esac
+}
+
+# _strih_dante_input_state_remove_ours TOML -> a box without a program device: the state file WE made (our header first)
+# is removed; dlink's own file is left (it holds the Controller's settings).
+_strih_dante_input_state_remove_ours() {
+  local state
+  state="$(strih_dante_input_state_file "$1")"
+  [ -f "$state" ] && [ ! -L "$state" ] && head -n 1 "$state" 2>/dev/null | grep -q '^# ~/.camera-box/dante-input.state.toml -- created by camera-box' || return 0
+  rm -f -- "$state" && echo "  dante-input: removed ${state} (ours; this box takes no Dante program)"
+}
+
+# strih_dante_input_resend_state_grade TOML -> verify item 9's `(program-dante) resend state` row: the state file
+# against the fact (through the caller's ok / bad).
+strih_dante_input_resend_state_grade() {
+  local state res v
+  state="$(strih_dante_input_state_file "$1")"
+  res="$(strih_box_fact STRIH_DANTE_RESEND_FROM)" || { bad "(program-dante) resend state: the box facts are unreadable"; return 0; }
+  if [ "$res" != none ] && ! strih_dante_resend_pin_ready; then
+    bad "(program-dante) resend state: STRIH_DANTE_RESEND_FROM=${res} needs dstack >= ${STRIH_DANTE_RESEND_FIRST_DSTACK}, the obs pin carries $(strih_dante_ptp_pin_dstack obs || true)"; return 0
+  fi
+  v="$(python3 "$(_strih_dante_input_state_py)" check "$state" --resend "$res" 2>&1)" || v="bad the check failed: ${v}"
+  case "$v" in
+    ok\ *) ok "(program-dante) resend state: ${v#ok }" ;;
+    *) bad "(program-dante) resend state: ${v#bad }" ;;
+  esac
+}
+
+# strih_dante_input_resend_log_grade LOG -> verify item 9's `(program-dante) resend links` row from dlink's start
+# line `resend: links on, ... links=[...]` (dstack daemon/media/resend.rs), and a report-only NOTE with the newest
+# `resend: a link's last minute` counters (resend/run.rs). Fact on: the line must name every declared device;
+# the low_latency WARN (`every link off`) FAILs. Fact none: no such line.
+strih_dante_input_resend_log_grade() {
+  local log="$1" res on low dead d miss="" cnt line k out=""
+  res="$(strih_box_fact STRIH_DANTE_RESEND_FROM)" || { bad "(program-dante) resend links: the box facts are unreadable"; return 0; }
+  on="$(LC_ALL=C grep -a 'resend: links on' "$log" | tail -n 1 || true)"
+  low="$(LC_ALL=C grep -a -c 'low_latency device never asks' "$log" || true)"
+  dead="$(LC_ALL=C grep -a -E 'has no resend port|resend server: its port cannot be bound' "$log" | tail -n 1 || true)"
+  if [ "$res" = none ]; then
+    if [ -n "$on" ]; then bad "(program-dante) resend links: dlink runs links on (${on##*links=}) while the facts declare none -- restart OBS (setup-strih step 13 removed the key)"
+    else ok "(program-dante) resend links: off, as the facts declare"; fi
+  elif [ "${low:-0}" != 0 ]; then
+    bad "(program-dante) resend links: dlink says a low_latency device never asks (every link off) -- the device must run the normal profile"
+  elif [ -n "$on" ] && [ -n "$dead" ]; then
+    bad "(program-dante) resend links: on, but dlink asks nothing: ${dead#*WARN } -- the device's resend port (slot / leg filter 31848+)"
+  elif [ -z "$on" ]; then
+    bad "(program-dante) resend links: no 'resend: links on' line in ${log} while the facts declare ${res} -- restart OBS (it reads the state file at start; obs >= v0.4.82)"
+  else
+    for d in $res; do [[ "${on,,}" == *"\"${d,,}\""* ]] || miss="${miss}${miss:+ }${d}"; done
+    if [ -n "$miss" ]; then bad "(program-dante) resend links: dlink's links (${on##*links=}) miss ${miss} -- re-run setup-strih.sh step 13, restart OBS"
+    else ok "(program-dante) resend links: ${res} (dlink: ${on##*links=})"; fi
+  fi
+  line="$(LC_ALL=C grep -a "resend: a link's last minute" "$log" | tail -n 1 || true)"
+  cnt="$(LC_ALL=C grep -a -c 'resend: sends failed or resends were dropped' "$log" || true)"
+  if [ -n "$line" ]; then
+    for k in state asked lost recovered duplicated too_late nacks nack_errors dropped granted refused; do
+      out="${out}${out:+ }${k}=$(strih_dante_input_field "$line" "$k")"
+    done
+    note "(program-dante) resend counters (report-only, the newest minute line): ${out}; $(LC_ALL=C grep -a -c 'resend: lease granted' "$log" || true) lease-granted line(s), ${cnt:-0} send-failed WARN line(s), $(LC_ALL=C grep -a -c 'no WELCOME within a lease time' "$log" || true) no-WELCOME line(s), $(LC_ALL=C grep -a -c 'the source does not serve this flow' "$log" || true) not-served line(s)"
+  elif [ "$res" != none ]; then
+    note "(program-dante) resend counters (report-only): no 'resend: a link's last minute' line yet (one per minute with traffic)"
+  fi
+  return 0
 }
 
 # strih_dante_input_field LINE KEY -> the value of KEY=<value> in a dante-input line.
@@ -411,6 +536,7 @@ strih_dante_input_grade() {
     bad "(program-dante) ${dest} is missing or names no ${dev} device -- re-run setup-strih.sh step 13 (the site file $(strih_dante_input_site_file) must exist), then restart OBS"
   fi
   strih_dante_input_terms_toml_grade "$dest"   # issues 1510 + 1513: the named latency terms + the program TX
+  strih_dante_input_resend_state_grade "$dest"   # issue 1553: the state file's resend_from against the fact
   if [ -n "${STRIH_DANTE_INPUT_KIND_FILE:-}" ]; then kind="$(cat "$STRIH_DANTE_INPUT_KIND_FILE" 2>/dev/null || true)"
   else kind="$(python3 "$scn" --host "$ws" --audio-input-kind 2>/dev/null || echo absent)"; fi
   if [ "$kind" = "$STRIH_DANTE_INPUT_SOURCE_KIND" ]; then
@@ -452,6 +578,7 @@ strih_dante_input_grade() {
   esac
   strih_dante_media_clock_grade "(program-dante)" obs < "$log"
   strih_dante_input_tx_grade "$log" "$l1" "$l2"   # issues 1510 + 1513: the dante latency, the TX tokens, the network-latency NOTE
+  strih_dante_input_resend_log_grade "$log"   # issue 1553: dlink's resend links line + the counters NOTE
   # issue 1485: timing signals, report-only (a pump WARN that lost blocks also raises the gated rebootstraps)
   local tl pw
   tl="$(LC_ALL=C grep -a -c 'dante-input timing:' "$log" || true)"
