@@ -234,9 +234,9 @@ fn loader_loads_strih_lx_facts() {
         "STRIH_PROGRAM_VBAN_RESERVE_MS=none",
         "STRIH_PROGRAM_AUDIO_INPUT=ASIO zvuk",
         // issue 1439 (supervisor 23.10.2026 10:31): VLAN 70 tagged on the rig NIC. Issue 1519: VBAN on the
-        // Dante leg is retired (dstack's generic filter), so no sender.
+        // Dante leg is retired (dstack's generic filter), so no sender. Issue 1553: the Dante leg is DHCP.
         "STRIH_PROGRAM_VBAN_LEG=vlan:70",
-        "STRIH_PROGRAM_VBAN_LEG_ADDR=10.77.7.202",
+        "STRIH_PROGRAM_VBAN_LEG_ADDR=dhcp:10.77.7.0/24",
         "STRIH_PROGRAM_VBAN_SENDER=none",
         // issue 1485: the hub's Dante device + the OBS device; issue 1519: no RX range (the fixed slot blocks).
         "STRIH_DANTE_DEVICES=strih-snv-intercom=4441:8801:4456 strih-obs=4440:8800:4455",

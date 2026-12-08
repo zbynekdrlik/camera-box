@@ -79,7 +79,7 @@ def _facts(box):
 def test_stream_snv_is_one_nic_and_dante():
     f = _facts("stream-snv")
     assert f["STRIH_PROGRAM_VBAN_LEG"] == "vlan:70", "the USB-C NIC leg is retired"
-    assert f["STRIH_PROGRAM_VBAN_LEG_ADDR"] == "10.77.7.204"
+    assert f["STRIH_PROGRAM_VBAN_LEG_ADDR"] == "dhcp:10.77.7.0/24", "issue 1553: the Dante leg is DHCP"
     assert (f["STRIH_PROGRAM_VBAN_STREAMS"], f["STRIH_PROGRAM_VBAN_PORT"], f["STRIH_PROGRAM_VBAN_RESERVE_MS"]) == ("none",) * 3
     assert f["STRIH_PROGRAM_AUDIO_INPUT"] == "mbc", "the SNV stream tooling keys on the name"
     assert f["STRIH_DANTE_DEVICES"] == "stream-obs=4440:8800:4455"   # issue 1519: no RX range
@@ -117,7 +117,9 @@ def test_the_vban_rollback_is_the_three_program_facts_and_no_device(tmp_path):
                                              "STRIH_PROGRAM_VBAN_RESERVE_MS": "80", "STRIH_DANTE_DEVICES": "none",
                                              # issues 1510 + 1513: the four Dante terms go none with the device
                                              "STRIH_DANTE_NETWORK_LATENCY_MS": "none", "STRIH_DANTE_RECEIVE_BUFFER_MS": "none",
-                                             "STRIH_DANTE_TX": "none", "STRIH_DANTE_TX_TRACK": "none"})
+                                             "STRIH_DANTE_TX": "none", "STRIH_DANTE_TX_TRACK": "none",
+                                             # issue 1553: a VBAN-only leg is a fixed /32 again
+                                             "STRIH_PROGRAM_VBAN_LEG_ADDR": "10.77.7.204"})
     r = _bash('strih_box_load stream-snv >/dev/null; if strih_program_dante_declared; then echo dante; else echo vban; fi; '
               'strih_lx_program_vban_leg', env={"STRIH_BOXES_DIR": str(d)})
     assert r.returncode == 0, r.stderr
@@ -125,11 +127,13 @@ def test_the_vban_rollback_is_the_three_program_facts_and_no_device(tmp_path):
 
 
 def test_the_leg_is_the_dante_24_on_the_rig_nics_vlan():
-    r = _bash('strih_box_load stream-snv >/dev/null; . "%s"; strih_vban_leg_nm_props enp56s0.70 10.77.7.204 enp56s0 70'
+    # issue 1553: the leg's fact is the DHCP subnet, the profile asks DHCP for it
+    r = _bash('strih_box_load stream-snv >/dev/null; . "%s"; '
+              'strih_vban_leg_nm_props enp56s0.70 dhcp:10.77.7.0/24 enp56s0 70'
               % (SCRIPTS / "lib" / "strih-vban-leg.sh"))
     assert r.returncode == 0, r.stderr
     props = dict(line.split("\t", 1) for line in r.stdout.splitlines())
-    assert props["ipv4.addresses"] == "10.77.7.204/24" and props["ipv4.route-table"] == "70"
+    assert props["ipv4.method"] == "auto" and props["ipv4.addresses"] == "" and props["ipv4.route-table"] == "70"
     assert props["vlan.parent"] == "enp56s0" and props["vlan.id"] == "70" and props["ipv4.never-default"] == "yes"
 
 

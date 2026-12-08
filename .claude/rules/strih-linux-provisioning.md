@@ -1502,6 +1502,8 @@ Keep the onboard cable plugged in until step 6 (the rollback needs it); off-prod
    `cat /sys/class/net/rig0/address` = `00:e0:4c:68:01:85`.
 3. **Generate the switch program:** `bash scripts/lib/strih-nic-rename.sh --switch-program enp56s0 rig0
    stream-lan vban-dante70 70 10.77.8.1 10.77.7.232 10.77.9.204 10.77.7.204 60 | sudo tee /root/rig-nic-switch.sh >/dev/null`.
+   Since issue 1553 the Dante leg is DHCP: LEG_ADDR is only named in the log; the program announces the address
+   `<new>.<vid>` holds after the switch (a new MAC may get another lease), or nothing there when it holds none.
    It refuses (nothing changed) unless `rig0` exists, arping is iputils' and the retired drop-in has one
    `match-device=` line; it takes the adapter out of that drop-in (a backup beside it), points `stream-lan`
    at `rig0` and `vban-dante70` at `rig0` / `rig0.70`, brings both up, then waits up to 60 s for
