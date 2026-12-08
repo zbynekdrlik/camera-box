@@ -320,7 +320,7 @@ def test_the_https_keys_close_the_fact_list():
     # issue 1462 the stream Development design.
     # issue 808 the shading relay overrides, issue 1425 the fixed OBS audio buffering, issue 1387 the
     # four JPEG XS link facts, issue 1466 the desktop session, issues 1510 + 1513 the four Dante latency / TX terms + issue 1425 the RX hand-off margin, issue 1502 the rig-NIC rename, issue 1425 the housekeeping CPUs.
-    assert r.stdout.split()[-26:] == ["STRIH_HTTPS_INTERKOM_HOSTS", "STRIH_HTTPS_SHADING_HOST", "STRIH_HDMI_OUTPUTS",
+    assert r.stdout.split()[-27:] == ["STRIH_HTTPS_INTERKOM_HOSTS", "STRIH_HTTPS_SHADING_HOST", "STRIH_HDMI_OUTPUTS",
                                       "STRIH_HTTPS_PUBLIC", "STRIH_STREAM_DEV_SCENE", "STRIH_BKSHADING_RELAYS",
                                       "STRIH_AUDIO_BUFFERING_MS", "STRIH_JXS_CAMERAS", "STRIH_JXS_CAMERA_PIN_MS",
                                       "STRIH_JXS_CAMERA_MAX_BPP",
