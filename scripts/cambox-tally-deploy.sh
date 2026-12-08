@@ -1,0 +1,130 @@
+#!/usr/bin/env bash
+# scripts/cambox-tally-deploy.sh -- issue 1578: put ONE live cambox on this checkout's cambox-tally + tally firmware (header below).
+set -euo pipefail
+#
+# The narrow live path (the cambox-intercom-deploy.sh shape) for what setup-device [tally-usb] installs:
+# /usr/local/sbin/cambox-tally, cambox-tally.service, the tally-firmware artifact under
+# /usr/local/lib/camera-box/tally and /etc/camera-box/tally-wifi.conf (root 0600). Never a setup-device
+# re-run, never a reboot.
+#   scripts/cambox-tally-deploy.sh --plan  --box camN   what --apply does; touches nothing
+#   scripts/cambox-tally-deploy.sh --apply --box camN   does it
+#   options: --ip ADDR (dial this address instead of the camera's venue address), --run ID (the ci.yml
+#            run carrying the tally-firmware artifact; default the newest successful one on
+#            CAMERA_BOX_CI_BRANCH, main), TALLY_FIRMWARE_DIR (an already-fetched artifact dir).
+#
+# THE SECRETS: the env CAMBOX_TALLY_WIFI_SSID / _PASSWORD / _OTA of this shell (each unset one keeps the
+# camera's value), set through `airuleset.py secret exec --file ~/.secrets/<file> --env <NAME> -- ...`
+# (one exec per file, nested). They travel inside the program text on ssh STDIN, never argv, never a
+# log line; --plan names only which keys are set.
+#
+# THE STAGE: the committed HEAD copy of scripts/cambox_tally.py + systemd/cambox-tally.service (an
+# uncommitted edit never reaches a camera) and the artifact, copied with one tar over ssh to a /tmp
+# (tmpfs) directory on the camera that is removed on every exit. The remote program
+# (cambox_tally_live_program, scripts/lib/cambox-tally.sh) stops the service, writes inside ONE rw
+# window, closes it the verified way (ro_window_close_cmds) and starts the service only after that.
+# The read-back is the verify-device (be) gather + verdict.
+#
+# NO rig lease: this restarts only cambox-tally. camera-box, the picture and the intercom are never
+# touched; while the service is down the light falls back to its own WiFi. The service flashes an
+# older light only while that camera is gray (owner 8.12.2026), in TEST and EVENT alike.
+# Exit: 0 installed + read back; 1 refused or failed (the reason is above); 2 usage or staging.
+
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=scripts/camera-set.sh
+. "$HERE/camera-set.sh"
+# shellcheck source=scripts/lib/ci-run-resolve.sh
+. "$HERE/lib/ci-run-resolve.sh"   # ci_run_latest_success for the artifact
+# shellcheck source=scripts/lib/cambox-tally.sh
+. "$HERE/lib/cambox-tally.sh"     # the live program, the gather + verdict, (through it) tally-firmware.sh
+# shellcheck source=scripts/lib/cambox-live-target.sh
+. "$HERE/lib/cambox-live-target.sh"  # cambox_venue_dial + the live session (ssh, stage, cleanup trap)
+
+CAM_PW="${CAM_PW:-newlevel}"
+SSH_TIMEOUT="${SSH_TIMEOUT:-10}"
+GITHUB_REPO="zbynekdrlik/camera-box"
+CI_BRANCH="${CAMERA_BOX_CI_BRANCH:-main}"
+
+usage() {
+  cat <<'EOF'
+Usage: scripts/cambox-tally-deploy.sh --plan|--apply [--ip ADDR] [--run ID] --box camN
+  --plan   what --apply does on that camera (the staged firmware version, the secret keys set); touches nothing
+  --apply  install cambox-tally + the tally firmware + the credential on the camera, start the service
+  --ip     dial this address instead of the camera's venue address (strih fact files)
+  --run    the ci.yml run id carrying the tally-firmware artifact
+Env: CAMBOX_TALLY_WIFI_SSID / _PASSWORD / _OTA (via airuleset.py secret exec), TALLY_FIRMWARE_DIR,
+CAMERA_BOX_CI_BRANCH (main), CAM_PW, SSH_TIMEOUT. Exit 0 done, 1 refused/failed, 2 usage/staging.
+EOF
+}
+
+ACTION="" BOX="" DIAL="" RUN=""
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --plan | --apply)
+      [ -z "$ACTION" ] || { echo "ERROR: give --plan or --apply, not both" >&2; usage >&2; exit 2; }
+      ACTION="${1#--}" ;;
+    --box | --ip | --run)
+      [ "$#" -ge 2 ] || { echo "ERROR: $1 needs a value" >&2; usage >&2; exit 2; }
+      case "$1" in
+        --box) BOX="${2,,}" ;;
+        --ip) DIAL="$2" ;;
+        --run) RUN="$2" ;;
+      esac
+      shift ;;
+    -h | --help) usage; exit 0 ;;
+    *) echo "ERROR: unknown argument '$1'" >&2; usage >&2; exit 2 ;;
+  esac
+  shift
+done
+if [ -z "$ACTION" ] || [ -z "$BOX" ]; then usage >&2; exit 2; fi
+camera_resolve "$BOX" || exit 2
+CAMERA="$CAMERA_NAME"
+if [ -z "$DIAL" ]; then
+  DIAL="$(cambox_venue_dial "$CAMERA")" \
+    || { echo "ERROR: ${CAMERA}'s venue address cannot be read from the strih fact files (the line above); give --ip ADDR -- nothing was touched" >&2; exit 2; }
+fi
+[[ "$DIAL" =~ ^[0123456789]{1,3}(\.[0123456789]{1,3}){3}$ ]] || { echo "ERROR: '$DIAL' is no IPv4 address" >&2; exit 2; }
+
+cambox_live_session_init
+LOCAL_TMP="$(mktemp -d "${TMPDIR:-/tmp}/cambox-tally-deploy.XXXXXX")"
+mkdir "$LOCAL_TMP/stage"
+git -C "$HERE/.." show HEAD:scripts/cambox_tally.py > "$LOCAL_TMP/stage/cambox_tally.py" \
+  || { echo "ERROR: cannot read the committed scripts/cambox_tally.py -- nothing was touched" >&2; exit 2; }
+git -C "$HERE/.." show HEAD:systemd/cambox-tally.service > "$LOCAL_TMP/stage/cambox-tally.service" \
+  || { echo "ERROR: cannot read the committed systemd/cambox-tally.service -- nothing was touched" >&2; exit 2; }
+tally_fw_fetch "$LOCAL_TMP/stage/fw" "$GITHUB_REPO" "$CI_BRANCH" "$RUN" \
+  || { echo "ERROR: the tally-firmware artifact could not be staged (the line above) -- nothing was touched" >&2; exit 2; }
+FW_VER="$(tr -d '[:space:]' < "$LOCAL_TMP/stage/fw/FIRMWARE_VERSION")"
+WANT_SHA="$(sha256sum "$LOCAL_TMP/stage/cambox_tally.py" | cut -d' ' -f1)"
+KEYS=""
+for k in CAMBOX_TALLY_WIFI_SSID CAMBOX_TALLY_WIFI_PASSWORD CAMBOX_TALLY_WIFI_OTA; do
+  [ -z "${!k:-}" ] || KEYS="${KEYS:+$KEYS,}${k#CAMBOX_TALLY_WIFI_}"
+done
+
+if [ "$ACTION" = plan ]; then
+  echo "== $CAMERA ($DIAL): nothing was touched =="
+  echo "staged: cambox_tally.py sha ${WANT_SHA:0:12} (HEAD), tally firmware v$FW_VER"
+  echo "credential keys set here: ${KEYS:-none (the camera keeps its tally-wifi.conf values)}"
+  echo "--apply: copies the stage to a temporary directory on $CAMERA, stops cambox-tally, ONE rw window (the program, the unit, the firmware dir, the credential, enable), the verified ro close, daemon-reload + start, then the verify-device (be) read-back."
+  exit 0
+fi
+
+command -v sshpass >/dev/null 2>&1 || { echo "ERROR: sshpass is required for --apply" >&2; exit 2; }
+cambox_live_stage_make cambox-tally-stage || exit 1
+tar -C "$LOCAL_TMP/stage" -cf - . | cambox_live_ssh "tar -C '$REMOTE_STAGE' -xf -" \
+  || { echo "ERROR: the copy to $CAMERA:$REMOTE_STAGE failed -- nothing was changed" >&2; exit 1; }
+
+echo "== $CAMERA ($DIAL): cambox-tally + tally firmware v$FW_VER (issue 1578; credential keys: ${KEYS:-none}) =="
+_rc=0
+cambox_live_run_program "$(cambox_tally_live_program "$REMOTE_STAGE")" || _rc=$?
+if [ "$_rc" != 0 ]; then
+  echo "RESULT: FAILED on $CAMERA (rc $_rc, the reason is above)." >&2
+  exit 1
+fi
+BLOCK="$(cambox_live_ssh "$(cambox_tally_gather_snippet)" </dev/null)" \
+  || { echo "RESULT: installed, but the read-back over ssh failed: run scripts/verify-device.sh ${CAMERA^^} (check (be))" >&2; exit 1; }
+VERDICT="$(cambox_tally_verdict "$BLOCK" "$WANT_SHA" "$FW_VER")"
+if [ "$VERDICT" != ok ]; then
+  echo "RESULT: the read-back FAILS on $CAMERA: $VERDICT" >&2
+  exit 1
+fi
+echo "RESULT: $CAMERA runs cambox-tally ${WANT_SHA:0:12} with tally firmware v$FW_VER, read back. A plugged light is updated the moment its camera is gray: journalctl -u cambox-tally on the camera."

@@ -1830,6 +1830,11 @@ echo "  Installed: $CAMBOX_EGRESS_PACING_SCRIPT_PATH + ${CAMBOX_EGRESS_PACING_SE
 echo ""
 echo -e "${GREEN}[tally-usb] Installing cambox-tally (tally light over USB, WiFi fallback, issue 1578)...${NC}"
 cambox_tally_install "$HERE" || fail "cambox-tally could not be installed (above, issue 1578)"
+# v3: the firmware it flashes an older light with + the tally-wifi credential (always written; a
+# firmware that cannot be fetched is a WARNING here, verify-device (be) fails it)
+tfrc=0
+cambox_tally_firmware_install "$GITHUB_REPO" "$CI_BRANCH" "$CI_RUN_ID_ARG" || tfrc=$?
+[ "$tfrc" = 0 ] || [ "$tfrc" = 2 ] || fail "cambox-tally firmware / credential could not be installed (above, issue 1578)"
 echo "  Installed: $CAMBOX_TALLY_BIN_PATH + ${CAMBOX_TALLY_SERVICE_NAME}.service (enabled; starts at next boot)"
 
 # =============================================================================
