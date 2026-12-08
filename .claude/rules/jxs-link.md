@@ -26,6 +26,8 @@ paths:
   - "scripts/lib/strih-jxs-provision.sh"
   - "scripts/obs_jxs_inputs.py"
   - "tests/python/test_cambox_jxs_target_1387.py"
+  - "tests/python/test_cambox_jxs_jumbo_1543.py"
+  - "tests/python/test_jxs_receiver_rmem_1543.py"
   - "tests/python/test_strih_jxs_provision_1387.py"
   - "scripts/lib/event-jxs-facet.sh"
   - "tests/python/test_event_assert_jxs_1387.py"
@@ -1258,6 +1260,41 @@ cameras and program together, a mixed venue is refused everywhere.
 - Tests: `tests/python/test_cambox_jxs_target_1387.py` (the resolver over the real and synthetic fact
   files, the drop-in, the gather + verdict on the fake box, `(ay)` executed, the apply on the issue-1407
   fake read-only-root box with a systemctl wrapper modelling the loaded and running environment).
+
+**The jumbo datagram permission (issue 1543, vstack v0.1.35 = vstack#58).**
+- `CAMERA_BOX_JXS_DATAGRAM` is a PERMISSION, not a setting: unset or 1472 = today's sender (1472-byte
+  datagrams, no probe, the wire byte-identical); 8972 = the sender may TRY 8972-byte datagrams behind a
+  DF probe ('P', answered 'A' by a receiver on recv C ABI 9; re-probed every 10 s) and falls back to
+  1472 on its own on a lost probe, EMSGSIZE or a loss (back-off 60 s .. 10 min). A receiver on an older
+  ABI never answers, so the sender stays on 1472. The receiver needs no setting.
+- **The ONE declaration** is `CAMBOX_JXS_JUMBO_SET` in `scripts/lib/cambox-jxs-target.sh` (space-separated
+  `camN`, EMPTY committed: owner 8.12.2026, jumbo only where an A/B proved it helps). An environment value
+  wins, for a one-camera A/B through setup-device or `--apply-program`. `cambox_jxs_datagram camN` -> 8972
+  / 1472; anything but camN words in the set refuses (rc 1), never a guess.
+- The drop-in of a listed camera with a target gains `Environment=CAMERA_BOX_JXS_DATAGRAM=8972` (plus a
+  comment line); a 1472 camera's drop-in is byte-identical to the issue-1387 one (no sha churn on the live
+  boxes). A `none` camera wants 1472 whatever the set says.
+- `(ay)` also grades the loaded and running datagram (unset reads as 1472): a hand 8972 on an undeclared
+  camera FAILs, and a runtime drop-in that sets either variable is hand state. `--apply-program` restarts
+  camera-box when only the datagram differs (`restarted camera-box (A -> A) (datagram 1472 -> 8972)`) and
+  reads both back.
+- `:8896/video.json`'s jxs record carries `datagram`, `jumbo_state` (off/try/on, the vstack status-line
+  words), `jumbo_ups`, `jumbo_downs`, `jumbo_down_last` (probe-lost / send-refused / loss),
+  `probes_sent`, `probes_answered` (`.claude/rules/cambox-video-stats.md`).
+- **Cost (vstack#58 table):** 8972-byte datagrams with the per-slice FEC cost +13 to 60 % wire bytes per
+  frame (fewer, bigger FEC groups); the packet rate falls ~4x. That is what the A/B must weigh against the
+  receivers' rx DMA drops.
+- **Needs end to end MTU 9000:** the cambox NIC, every switch on the path (l2mtu + interface/bridge mtu)
+  and the strih NIC. Read 8.12.2026: every NIC runs 1500 and no SNV switch sets an mtu (RouterOS CRS3xx
+  default l2mtu 1592), so today the probe fails and every camera stays on 1472 even if listed.
+- **The receivers need the strih OBS fork on vstack v0.1.35 (recv C ABI 9)** for the probe answer, and
+  `net.core.rmem_max` >= 16 MiB (already 128 MiB from the shared OBS-box tuning, pinned by
+  `tests/python/test_jxs_receiver_rmem_1543.py`).
+- Known limit: the E2E burn unit takes only the TARGET from the loaded unit
+  (`cambox_jxs_burn_setenv_resolve_cmd`), so a burn run sends 1472 even from a jumbo camera.
+- Tests: `tests/python/test_cambox_jxs_jumbo_1543.py` (the declaration, the drop-in, the gather + verdict
+  and the apply on the fake read-only-root box whose systemctl models every Environment= assignment;
+  each branch proved by a hand mutant).
 
 **The workstation boxes (`scripts/lib/strih-jxs-provision.sh`, sourced by strih-provision.sh).**
 - setup-strih step 6, ONE call (`strih_jxs_provision`, setup-strih is at its 1000-line budget):

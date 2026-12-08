@@ -2131,7 +2131,8 @@ fi
 ayrc=0
 JXS_BLOCK="$(ssh_box "$(cambox_jxs_gather_remote_snippet)")" || ayrc=$?
 JXS_WANT="$(cambox_jxs_target "$CAMERA_NAME")" || JXS_WANT=""   # the reason goes to stderr
-JXS_VERDICT="$(cambox_jxs_verdict "$JXS_BLOCK" "$JXS_WANT")"
+JXS_WANTD="$(cambox_jxs_datagram "$CAMERA_NAME")" || JXS_WANTD=""   # issue 1543; the reason goes to stderr
+JXS_VERDICT="$(cambox_jxs_verdict "$JXS_BLOCK" "$JXS_WANT" "${JXS_WANTD:-unparsed}")"
 if [ "$ayrc" -ne 0 ]; then
   fail "could not reach the box to read the JPEG XS link target (ssh rc=$ayrc, issue 1387)"
 elif [ "$JXS_VERDICT" != "ok" ]; then
@@ -2139,7 +2140,7 @@ elif [ "$JXS_VERDICT" != "ok" ]; then
 elif [ "$JXS_WANT" = none ]; then
   ok "JPEG XS link: none declared for this camera by its venue -- NDI only, no drop-in, no target loaded or running (issue 1387)"
 else
-  ok "JPEG XS link target ${JXS_WANT} (this box's venue strih): persistent drop-in, loaded and running (issue 1387)"
+  ok "JPEG XS link target ${JXS_WANT} (this box's venue strih), datagram ${JXS_WANTD}: persistent drop-in, loaded and running (issue 1387, 1543)"
 fi
 
 # (ax) which strih this cambox follows (issue 1431) -- HARD FAIL -------------------------------------
