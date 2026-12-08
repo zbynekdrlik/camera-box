@@ -26,6 +26,7 @@ RIG_IF, NIC_IF, VLAN_IF, ADDR, OLD_UUID = t95.RIG_IF, t95.NIC_IF, t95.VLAN_IF, t
 NIC_MAC = t39.LEG_MAC
 RIG_MAC = "e8:9c:25:ce:b6:ea"
 RETIRED = "vban-dante70-retired"
+LEASE_IP = fk.DANTE_LEASE_IP   # issue 1553: the VLAN leg announces its DHCP lease, never a fact address
 
 
 def _box(tmp_path, **over):
@@ -185,7 +186,7 @@ def test_the_moved_leg_is_announced_after_it_reads_back_and_after_the_retirement
     assert r.returncode == 0, r.stdout + r.stderr
     s = b.st()
     ann = _arp_announces(s)
-    assert ann == [["-q", "-U", "-c", "2", "-I", VLAN_IF, ADDR]] * 2, ann
+    assert ann == [["-q", "-U", "-c", "2", "-I", VLAN_IF, LEASE_IP]] * 2, ann
     full = s["log"]
     first_read = next(i for i, c in enumerate(full) if c[0] == "ip" and c[1:5] == ["-4", "-o", "addr", "show"]
                       and VLAN_IF in c)
@@ -218,7 +219,7 @@ def test_a_reapplied_leg_is_announced_once(tmp_path):
     assert r.returncode == 0, r.stdout + r.stderr
     s = b.st()
     assert fk.calls(s, "nmcli", "device", "reapply", VLAN_IF)
-    assert _arp_announces(s) == [["-q", "-U", "-c", "2", "-I", VLAN_IF, ADDR]]
+    assert _arp_announces(s) == [["-q", "-U", "-c", "2", "-I", VLAN_IF, LEASE_IP]]
 
 
 def test_the_rig_address_and_the_rig_nic_are_never_announced(tmp_path):
@@ -316,12 +317,14 @@ def test_setup_strih_restarts_after_the_leg_and_before_the_dante_toml():
 def test_a_failed_link_down_still_restores_the_leg_before_it_fails(tmp_path):
     """The old profile is already gone when the link-down fails: the shared rule it took must come back and the
     retiring filter go before setup fails, never a leg without its policy rule."""
-    b = _box(tmp_path, delete_drops_shared_rules=True, link_set_fails=True)
+    b = t95._shared_rule_box(tmp_path, link_set_fails=True)   # issue 1553: the NIC leg shares the subnet rule
+    b.nm_conf = tmp_path / "etc" / "NetworkManager" / "conf.d" / "90-vban-dante70-retired.conf"
+    b.env["STRIH_VBAN_LEG_NM_CONF_FILE"] = str(b.nm_conf)
     r = b.run("strih_vban_leg_install")
     assert r.returncode != 0 and NIC_IF in r.stderr and "link" in r.stderr, r.stdout + r.stderr
     s = b.st()
     assert fk.calls(s, "nmcli", "device", "reapply", VLAN_IF), "the rule came back"
-    assert s["applied"][VLAN_IF]["ipv4.routing-rules"] == "priority 100 from %s table 70" % ADDR
+    assert s["applied"][VLAN_IF]["ipv4.routing-rules"] == fk.DANTE_RULE
     assert "vban_dante70_retiring" not in s.get("nft_other", {}), "the retiring filter went"
     assert _arp_announces(s), "the leg still announced"
 
@@ -340,7 +343,7 @@ def test_the_9_11_cleanup_announces_the_leg_once(tmp_path):
     b.nm_conf.unlink()
     r = b.run("strih_vban_leg_install && printf 'CHANGED=%s\\n' \"$STRIH_VBAN_LEG_CHANGED\"")
     assert r.returncode == 0, r.stdout + r.stderr
-    assert _arp_announces(b.st()) == [["-q", "-U", "-c", "2", "-I", VLAN_IF, ADDR]]
+    assert _arp_announces(b.st()) == [["-q", "-U", "-c", "2", "-I", VLAN_IF, LEASE_IP]]
     # review round 2: the cleanup never touches the leg address or its rule, so no running Dante device stalls
     # and the hub is NOT restarted for it
     assert "CHANGED=\n" in r.stdout, r.stdout

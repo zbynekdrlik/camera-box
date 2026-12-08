@@ -52,7 +52,8 @@ RIG_IF = "enp56s0"
 RIG_UUID = "872cb3ca-c619-31f0-b224-66ef70bbeab0"
 STRIH_RIG = "enp7s0"
 STRIH_VLAN_IF = "enp7s0.70"
-STRIH_LEG_ADDR = "10.77.7.202"
+STRIH_LEG_ADDR = "10.77.7.202"          # strih-snv's VBAN rollback /32 (its Dante leg is DHCP, issue 1553)
+DANTE_SUBNET = fk.DANTE_SUBNET          # issue 1553: every Dante leg's fact
 # issue 1519: no RX range (the fixed slot blocks), and no VBAN on a Dante leg
 STRIH_DEVICES = "strih-snv-intercom=4441:8801:4456 strih-obs=4440:8800:4455"
 STRIH_SENDER = "none"
@@ -120,12 +121,12 @@ LEG_BODY = ('strih_box_load "$1" || exit 9\n'
 def test_stream_snv_and_strih_snv_have_the_vlan_leg_every_other_box_none():
     # the REAL facts: issue 1495 put stream-snv's leg on VLAN 70 of its rig NIC (the USB-C NIC retired)
     real = {"STRIH_BOXES_DIR": str(BOXES)}
-    assert _bash(LEG_BODY, "stream-snv", env=real).stdout.strip() == "vlan:70|%s|none" % LEG_ADDR   # issue 1519
-    assert _bash(LEG_BODY, "strih-snv", env=real).stdout.strip() == "vlan:70|%s|%s" % (STRIH_LEG_ADDR, STRIH_SENDER)
+    assert _bash(LEG_BODY, "stream-snv", env=real).stdout.strip() == "vlan:70|%s|none" % DANTE_SUBNET   # 1519, 1553
+    assert _bash(LEG_BODY, "strih-snv", env=real).stdout.strip() == "vlan:70|%s|%s" % (DANTE_SUBNET, STRIH_SENDER)
     # the pre-1495 shape the `mac:` tests below run on
     assert _bash(LEG_BODY, "stream-snv").stdout.strip() == "mac:%s|%s|%s" % (LEG_MAC, LEG_ADDR, SENDER)
     # issue 1536 (18.11.2026): the PP boxes on VLAN 70 of their rig NIC too, no VBAN sender (a Dante leg)
-    pp = {"strih-pp": "vlan:70|10.77.7.202|none", "stream-pp": "vlan:70|10.77.7.204|none"}
+    pp = {"strih-pp": "vlan:70|%s|none" % DANTE_SUBNET, "stream-pp": "vlan:70|%s|none" % DANTE_SUBNET}   # issue 1553
     for box in sorted(p.stem for p in BOXES.glob("*.env")):
         if box in ("stream-snv", "strih-snv"):
             continue
@@ -167,7 +168,7 @@ def test_the_strih_role_takes_a_leg_of_either_kind(tmp_path):
     d = _boxes_with(tmp_path, "strih-snv", [("STRIH_PROGRAM_VBAN_LEG=vlan:70", "STRIH_PROGRAM_VBAN_LEG=mac:" + LEG_MAC)])
     r = _bash(LEG_BODY, "strih-snv", env={"STRIH_BOXES_DIR": str(d)})
     assert r.returncode == 0, r.stderr
-    assert r.stdout.strip() == "mac:%s|%s|%s" % (LEG_MAC, STRIH_LEG_ADDR, STRIH_SENDER)
+    assert r.stdout.strip() == "mac:%s|%s|%s" % (LEG_MAC, DANTE_SUBNET, STRIH_SENDER)   # a Dante leg: DHCP
 
 
 def test_a_sender_may_name_its_own_ports_and_the_filter_matches_them_as_a_set(tmp_path):
@@ -542,7 +543,9 @@ def _strih_vban_rollback(tmp_path):
         ("STRIH_PROGRAM_VBAN_RESERVE_MS=none", "STRIH_PROGRAM_VBAN_RESERVE_MS=30"),
         ("STRIH_DANTE_NETWORK_LATENCY_MS=1", "STRIH_DANTE_NETWORK_LATENCY_MS=none"),
         ("STRIH_DANTE_RECEIVE_BUFFER_MS=12.041666", "STRIH_DANTE_RECEIVE_BUFFER_MS=none"),
-        ("STRIH_DANTE_RX_STAMP_MARGIN_MS=10", "STRIH_DANTE_RX_STAMP_MARGIN_MS=none")])   # issue 1425
+        ("STRIH_DANTE_RX_STAMP_MARGIN_MS=10", "STRIH_DANTE_RX_STAMP_MARGIN_MS=none"),   # issue 1425
+        # issue 1553: a VBAN-only leg keeps the fixed /32 the console unicasts to (only a Dante leg is DHCP)
+        ("STRIH_PROGRAM_VBAN_LEG_ADDR=" + DANTE_SUBNET, "STRIH_PROGRAM_VBAN_LEG_ADDR=" + STRIH_LEG_ADDR)])
 
 
 def _mutations(s):
@@ -601,8 +604,10 @@ def test_the_live_32_moves_to_the_24_by_reapply_never_a_link_change(tmp_path):
         assert not fk.calls(s, "nmcli", "connection", verb), verb
     assert "WARNING" not in r.stdout
     ap = s["applied"][STRIH_VLAN_IF]
-    assert ap["ipv4.addresses"] == "10.77.7.202/24" and ap["ipv4.route-table"] == "70" and ap["ipv4.routes"] == ""
-    assert ap["ipv4.routing-rules"] == "priority 100 from 10.77.7.202 table 70" and ap["ipv4.never-default"] == "yes"
+    # issue 1553: the converged Dante leg is DHCP (no fixed address), its rule covers the subnet
+    assert ap["ipv4.method"] == "auto" and ap["ipv4.addresses"] == ""
+    assert ap["ipv4.route-table"] == "70" and ap["ipv4.routes"] == ""
+    assert ap["ipv4.routing-rules"] == fk.DANTE_RULE and ap["ipv4.never-default"] == "yes"
 
 
 def test_the_grade_passes_the_converged_dante_leg_and_fails_the_old_32(tmp_path):
@@ -615,7 +620,7 @@ def test_the_grade_passes_the_converged_dante_leg_and_fails_the_old_32(tmp_path)
     old = _strih_box(tmp_path / "b", VLAN_PROPS_1439)
     fk.write_proc(old.proc, STRIH_VLAN_IF, 1, 2)
     rows = _rows(old.run("strih_vban_leg_grade", box="strih-snv"))
-    assert any("(vban-leg) routes" in x and "10.77.7.202/24" in x for x in rows if x.startswith("BAD|")), rows
+    assert any("(vban-leg) routes" in x and "10.77.7.0/24" in x for x in rows if x.startswith("BAD|")), rows
     assert any("(vban-leg) dante" in x and "rp_filter" in x for x in rows if x.startswith("BAD|")), rows
 
 
@@ -657,7 +662,8 @@ def test_vlan_first_creation_warns_of_the_link_reset_and_activates_once(tmp_path
     assert cc == "6", cc
     made = [p for p in s["profiles"] if p["props"].get("connection.id") == "vban-dante70"][0]
     assert made["props"]["connection.autoconnect"] == "yes"
-    assert s["applied"][STRIH_VLAN_IF]["ipv4.addresses"] == "10.77.7.202/24"
+    assert s["applied"][STRIH_VLAN_IF]["ipv4.method"] == "auto"   # issue 1553: created as the DHCP leg
+    assert s["applied"][STRIH_VLAN_IF]["ipv4.addresses"] == ""
     assert not fk.calls(s, "nmcli", "connection", "delete")
 
 

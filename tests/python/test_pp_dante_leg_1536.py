@@ -92,8 +92,9 @@ STRIH_PP_ADDRS = ("1: lo    inet 127.0.0.1/8 scope host lo\\       valid_lft for
 
 # intercom#32 (owner: PP at SNV's level): the strih-pp hub carries its own Dante device in dstack slot 2 (never
 # SNV's slot 1), strih-pp-obs (issue 1570) keeps slot 0; the hub's TOML / subscriptions are the intercom project's
-@pytest.mark.parametrize("box,addr,device", [("strih-pp", "10.77.7.202", "strih-pp-intercom=4442:8802:4457 strih-pp-obs=4440:8800:4455"),
-                                             ("stream-pp", "10.77.7.204", "stream-pp-obs=4440:8800:4455")])
+# issue 1553: both PP legs are DHCP (the subnet, never a host address)
+@pytest.mark.parametrize("box,addr,device", [("strih-pp", "dhcp:10.77.7.0/24", "strih-pp-intercom=4442:8802:4457 strih-pp-obs=4440:8800:4455"),
+                                             ("stream-pp", "dhcp:10.77.7.0/24", "stream-pp-obs=4440:8800:4455")])
 def test_the_pp_fact_files_are_the_snv_shape(box, addr, device):
     f = _facts(box)
     assert f["STRIH_PROGRAM_VBAN_LEG"] == "vlan:70"

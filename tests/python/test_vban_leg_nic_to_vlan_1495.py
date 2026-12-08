@@ -27,7 +27,7 @@ RIG_IF = t39.RIG_IF                   # enp56s0, the onboard RTL8168 (r8169)
 RIG_UUID = t39.RIG_UUID
 NIC_IF = t39.LEG_IF                   # enx00e04c680185, the retired USB-C leg
 VLAN_IF = RIG_IF + ".70"
-ADDR = t39.LEG_ADDR                   # 10.77.7.204 on both, never on two at the end
+ADDR = t39.LEG_ADDR                   # 10.77.7.204 on the old NIC leg; the VLAN takes a DHCP lease (issue 1553)
 OLD_UUID = "565ed2bb-cc72-31b4-88bb-d937e55c3c2d"
 
 
@@ -82,7 +82,12 @@ def _rig_touched(s):
 
 
 def _carriers_of_addr(s):
-    return sorted(d for d, p in s["applied"].items() if (p.get("ipv4.addresses") or "").startswith(ADDR + "/"))
+    """The interfaces carrying a leg address: the old NIC leg's static ADDR, or (issue 1553) a DHCP lease of the
+    leg's subnet -- never two at the end."""
+    def lease(d, p):
+        return s["dhcp"].get(d, fk.DANTE_LEASE if p.get("ipv4.route-table") == "70" else "")
+    return sorted(d for d, p in s["applied"].items() if (p.get("ipv4.addresses") or "").startswith(ADDR + "/")
+                  or (p.get("ipv4.method") == "auto" and lease(d, p).startswith("10.77.7.")))
 
 
 def test_the_nic_leg_is_retired_only_after_the_vlan_came_up_and_read_back(tmp_path):
@@ -230,18 +235,30 @@ def test_the_retired_nic_is_never_parked_under_a_profile(tmp_path):
     assert not [p for p in b.st()["profiles"] if p["props"].get("connection.interface-name") == NIC_IF]
 
 
+def _shared_rule_box(tmp_path, **over):
+    """issue 1553: the old NIC leg carrying the same subnet rule as the DHCP VLAN (the shared-rule hazard)."""
+    b = _box(tmp_path, delete_drops_shared_rules=True, **over)
+    s = b.st()
+    for p in s["profiles"]:
+        if p["uuid"] == OLD_UUID:
+            p["props"]["ipv4.routing-rules"] = fk.DANTE_RULE
+    s["applied"][NIC_IF]["ipv4.routing-rules"] = fk.DANTE_RULE
+    b.state.write_text(json.dumps(s))
+    return b
+
+
 def test_a_rule_the_old_leg_took_with_it_comes_back_by_one_reapply(tmp_path):
-    b = _box(tmp_path, delete_drops_shared_rules=True)
+    b = _shared_rule_box(tmp_path)
     r = b.run("strih_vban_leg_install")
     assert r.returncode == 0, r.stdout + r.stderr
     s = b.st()
     assert fk.calls(s, "nmcli", "device", "reapply", VLAN_IF)
     assert "reapplied once" in r.stdout
-    assert s["applied"][VLAN_IF]["ipv4.routing-rules"] == "priority 100 from %s table 70" % ADDR
+    assert s["applied"][VLAN_IF]["ipv4.routing-rules"] == fk.DANTE_RULE   # issue 1553: the subnet
 
 
 def test_a_rule_that_does_not_come_back_fails_by_name(tmp_path):
-    b = _box(tmp_path, delete_drops_shared_rules=True, reapply_fails=True)
+    b = _shared_rule_box(tmp_path, reapply_fails=True)
     r = b.run("strih_vban_leg_install")
     assert r.returncode != 0
     assert "after retiring the NIC leg" in r.stderr and "policy rule" in r.stderr, r.stderr
