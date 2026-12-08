@@ -44,6 +44,10 @@ loss on its own, in both rig modes. Install steps: `systemd/obs-loss-alert-watch
   the moment it comes home. A read whose `node` is not the box name is unreadable (a DNS name on
   the wrong machine), as is a schema other than 1. The unreadable page overlaps the bundle-state
   (#732) / network-reach (#1001) pages for a box that is down: accepted, it says THIS pager is blind.
+- **Residuals (stated):** the home rule is the obs-fleet TCP probe only, with no identity read, so
+  another machine answering :4455 at a PP name grades the box home (the read path still refuses a
+  wrong `node`). An episode whose page could not be delivered stays open across any outage and pages
+  once notify works, naming its real start time: late, never lost.
 
 ## Delivery
 

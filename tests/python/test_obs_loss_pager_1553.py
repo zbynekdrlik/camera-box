@@ -277,7 +277,9 @@ def test_valid_state_refuses_a_damaged_entry():
     assert dec.valid_state(st)
     assert dec.valid_state(dec.fresh_state())
     for broken in ({}, {"run_id": None, "conns": [], "reach": st["reach"], "episode": None},
-                   dict(st, reach={"fails": "x"}), dict(st, episode={"start": 1})):
+                   dict(st, reach={"fails": "x"}), dict(st, episode={"start": 1}),
+                   dict(st, reach={"ok_seen": True, "fails": 2, "down_since": None, "paged": False}),
+                   dict(st, conns={"c": {"since": None, "read_at": None, "counters": {"rx_loss": "5"}}})):
         assert not dec.valid_state(broken), broken
 
 
@@ -363,6 +365,27 @@ def test_cli_resets_a_damaged_box_state_and_exits_1(tmp_path):
     assert "ERROR: state of strih-snv is damaged" in r.stdout
     r = _cli(tmp_path, T0 + 660)
     assert r.returncode == 0, r.stdout
+
+
+def test_cli_pages_an_unreadable_traveling_box_that_is_home(tmp_path):
+    _put(tmp_path, "strih-pp", dict(read(T0 + 600), node="strih-pp"))
+    _put(tmp_path, "strih-snv", read(T0 + 600))
+    home = {"OBS_FLEET_HOME": "strih-snv strih-pp"}
+    _cli(tmp_path, T0 + 600, home)
+    (tmp_path / "reads" / "strih-pp.json").unlink()
+    _cli(tmp_path, T0 + 660, home)
+    r = _cli(tmp_path, T0 + 720, home)
+    sent = (tmp_path / "sent.txt").read_text()
+    assert f"--dedup-key page:obs-loss-strih-pp-unreachable:{int(T0 + 660)}" in sent, r.stdout
+    # the same outage with strih-pp not home: AWAY, nothing sent
+    (tmp_path / "sent.txt").unlink()
+    (tmp_path / "state.json").unlink()
+    _put(tmp_path, "strih-pp", dict(read(T0 + 600), node="strih-pp"))
+    _cli(tmp_path, T0 + 600)
+    (tmp_path / "reads" / "strih-pp.json").unlink()
+    _cli(tmp_path, T0 + 660)
+    _cli(tmp_path, T0 + 720)
+    assert not (tmp_path / "sent.txt").exists()
 
 
 def test_cli_refuses_a_read_from_another_node(tmp_path):

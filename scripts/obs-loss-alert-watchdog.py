@@ -113,7 +113,7 @@ def _valid(box: str, doc) -> str | None:
         return "not a JSON object"
     if doc.get("schema") != 1:
         return f"schema {doc.get('schema')!r}, expected 1"
-    if doc.get("node") != box:
+    if str(doc.get("node", "")).casefold() != box.casefold():
         return f"answered as node {doc.get('node')!r}, not {box!r}"
     if not isinstance(doc.get("connections"), list):
         return "no connections list"

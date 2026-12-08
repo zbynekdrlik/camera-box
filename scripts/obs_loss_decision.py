@@ -69,10 +69,13 @@ def valid_state(st) -> bool:
     """True when ST has the shape fresh_state() / step() write (a damaged entry is reset, not run)."""
     try:
         r, conns, ep = st["reach"], st["conns"], st["episode"]
+        down = r["down_since"]
         ok = (isinstance(r, dict) and isinstance(r["fails"], int) and isinstance(r["ok_seen"], bool)
               and isinstance(r["paged"], bool) and isinstance(conns, dict)
+              and (isinstance(down, (int, float)) if (r["fails"] > 0 or r["paged"]) else down is None)
               and all(isinstance(c, dict) and isinstance(c["counters"], dict) and "since" in c
-                      and "read_at" in c for c in conns.values()))
+                      and "read_at" in c
+                      and all(type(v) is int for v in c["counters"].values()) for c in conns.values()))
         if ok and ep is not None:
             ok = (isinstance(ep, dict) and isinstance(ep["totals"], dict) and isinstance(ep["labels"], dict)
                   and isinstance(ep["kinds"], list) and all(k in _KIND_WORD for k in ep["kinds"])
