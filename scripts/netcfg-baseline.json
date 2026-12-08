@@ -1,5 +1,5 @@
 {
-  "_captured": "2026-11-29",
+  "_captured": "2026-12-08",
   "_comment": "#797 venue MikroTik switch-chain config baseline. REPORT-ONLY source of truth: scripts/netcfg-audit.sh --check diffs the live chain vs this and reports drift LOUD; it NEVER overwrites (a legitimate re-config is recorded by updating this file in a PR, exactly like scripts/latency-pins-baseline.json). Seeded from a live read-only snapshot. See .claude/rules/netcfg-audit.md.",
   "nodes": {
     "foh1_audio": {
@@ -25,7 +25,7 @@
         },
         "ether2": {
           "disabled": "no",
-          "frame-types": "admit-all",
+          "frame-types": "admit-only-untagged-and-priority-tagged",
           "ingress-filtering": "yes",
           "mvrp-applicant-state": "non-participant",
           "mvrp-registrar-state": "normal",
@@ -107,8 +107,7 @@
         "89": {
           "disabled": "no",
           "tagged": [
-            "bridge",
-            "ether2"
+            "bridge"
           ],
           "untagged": []
         }
@@ -119,13 +118,13 @@
         "ether1": {
           "comment": "dante",
           "dq1": "0",
-          "fcs": "3",
+          "fcs": "0",
           "fullduplex": "true",
           "rate": "1Gbps",
           "running": "true"
         },
         "ether2": {
-          "comment": "dante+lan-tag dsg",
+          "comment": "dante",
           "dq1": "0",
           "fcs": "0",
           "fullduplex": "",
@@ -152,9 +151,9 @@
           "comment": "dante",
           "dq1": "0",
           "fcs": "0",
-          "fullduplex": "",
-          "rate": "",
-          "running": "false"
+          "fullduplex": "true",
+          "rate": "1Gbps",
+          "running": "true"
         },
         "ether6": {
           "comment": "dante",
@@ -165,7 +164,7 @@
           "running": "false"
         },
         "ether7": {
-          "comment": "basic",
+          "comment": "dante",
           "dq1": "0",
           "fcs": "0",
           "fullduplex": "",
@@ -173,7 +172,7 @@
           "running": "false"
         },
         "ether8": {
-          "comment": "basic",
+          "comment": "dante",
           "dq1": "0",
           "fcs": "0",
           "fullduplex": "",
@@ -181,7 +180,7 @@
           "running": "false"
         },
         "sfp-sfpplus1": {
-          "comment": "stage",
+          "comment": "uplink router",
           "dq1": "0",
           "fcs": "0",
           "fullduplex": "true",
@@ -189,7 +188,7 @@
           "running": "true"
         },
         "sfp-sfpplus2": {
-          "comment": "trunk::video",
+          "comment": "unused",
           "dq1": "0",
           "fcs": "0",
           "fullduplex": "",
@@ -388,7 +387,7 @@
       "ip": "10.77.9.4",
       "port": {
         "ether1": {
-          "comment": "basic",
+          "comment": "lan+dante-tag (+wifi 60/200 tag)",
           "dq1": "0",
           "fcs": "0",
           "fullduplex": "true",
@@ -396,7 +395,7 @@
           "running": "true"
         },
         "ether2": {
-          "comment": "dante",
+          "comment": "lan+dante-tag (+wifi 60/200 tag)",
           "dq1": "0",
           "fcs": "0",
           "fullduplex": "",
@@ -404,15 +403,15 @@
           "running": "false"
         },
         "ether3": {
-          "comment": "basic",
-          "dq1": "70037",
-          "fcs": "59",
+          "comment": "lan+dante-tag (+wifi 60/200 tag)",
+          "dq1": "11504",
+          "fcs": "0",
           "fullduplex": "true",
           "rate": "1Gbps",
           "running": "true"
         },
         "ether4": {
-          "comment": "basic",
+          "comment": "lan+dante-tag (+wifi 60/200 tag)",
           "dq1": "0",
           "fcs": "0",
           "fullduplex": "",
@@ -420,15 +419,15 @@
           "running": "false"
         },
         "ether5": {
-          "comment": "basic",
-          "dq1": "10332",
+          "comment": "lan+dante-tag (+wifi 60/200 tag)",
+          "dq1": "3524",
           "fcs": "0",
           "fullduplex": "true",
           "rate": "1Gbps",
           "running": "true"
         },
         "ether6": {
-          "comment": "dante",
+          "comment": "lan+dante-tag (+wifi 60/200 tag)",
           "dq1": "0",
           "fcs": "0",
           "fullduplex": "",
@@ -436,15 +435,15 @@
           "running": "false"
         },
         "ether7": {
-          "comment": "basic",
-          "dq1": "61",
+          "comment": "lan+dante-tag (+wifi 60/200 tag)",
+          "dq1": "0",
           "fcs": "0",
-          "fullduplex": "",
-          "rate": "",
-          "running": "false"
+          "fullduplex": "true",
+          "rate": "2.5Gbps",
+          "running": "true"
         },
         "ether8": {
-          "comment": "basic",
+          "comment": "lan+dante-tag (+wifi 60/200 tag)",
           "dq1": "0",
           "fcs": "0",
           "fullduplex": "",
@@ -452,15 +451,15 @@
           "running": "false"
         },
         "sfp-sfpplus1": {
-          "comment": "trunk",
+          "comment": "uplink router",
           "dq1": "0",
-          "fcs": "0",
+          "fcs": "1",
           "fullduplex": "true",
           "rate": "10Gbps",
           "running": "true"
         },
         "sfp-sfpplus2": {
-          "comment": "trunk",
+          "comment": "lan+dante-tag (+wifi 60/200 tag)",
           "dq1": "0",
           "fcs": "0",
           "fullduplex": "",
@@ -603,11 +602,11 @@
         },
         "ether8": {
           "disabled": "no",
-          "frame-types": "admit-only-untagged-and-priority-tagged",
+          "frame-types": "admit-all",
           "ingress-filtering": "yes",
           "mvrp-applicant-state": "non-participant",
           "mvrp-registrar-state": "normal",
-          "pvid": "70"
+          "pvid": "89"
         },
         "sfp-sfpplus1": {
           "disabled": "no",
@@ -636,6 +635,7 @@
             "ether4",
             "ether5",
             "ether6",
+            "ether8",
             "sfp-sfpplus1",
             "sfp-sfpplus2"
           ],
@@ -650,6 +650,7 @@
             "ether4",
             "ether5",
             "ether6",
+            "ether8",
             "sfp-sfpplus1",
             "sfp-sfpplus2"
           ],
@@ -659,12 +660,7 @@
           "disabled": "no",
           "tagged": [
             "bridge",
-            "ether1",
-            "ether2",
-            "ether3",
-            "ether4",
-            "ether5",
-            "ether6",
+            "ether8",
             "sfp-sfpplus2"
           ],
           "untagged": []
@@ -681,63 +677,63 @@
       "ip": "10.77.9.5",
       "port": {
         "ether1": {
-          "comment": "lan+dante-tag",
+          "comment": "lan (+wifi 60/200 tag)",
           "dq1": "0",
           "fcs": "0",
-          "fullduplex": "true",
-          "rate": "2.5Gbps",
-          "running": "true"
+          "fullduplex": "",
+          "rate": "",
+          "running": "false"
         },
         "ether2": {
-          "comment": "lan+dante-tag",
+          "comment": "lan (+wifi 60/200 tag)",
           "dq1": "0",
-          "fcs": "31",
+          "fcs": "0",
           "fullduplex": "true",
           "rate": "1Gbps",
           "running": "true"
         },
         "ether3": {
-          "comment": "lan+dante-tag",
-          "dq1": "2842",
-          "fcs": "18",
+          "comment": "lan (+wifi 60/200 tag)",
+          "dq1": "0",
+          "fcs": "0",
           "fullduplex": "true",
           "rate": "1Gbps",
           "running": "true"
         },
         "ether4": {
-          "comment": "lan+dante-tag",
-          "dq1": "52142",
-          "fcs": "12",
+          "comment": "lan (+wifi 60/200 tag)",
+          "dq1": "0",
+          "fcs": "0",
+          "fullduplex": "true",
+          "rate": "1Gbps",
+          "running": "true"
+        },
+        "ether5": {
+          "comment": "lan (+wifi 60/200 tag)",
+          "dq1": "0",
+          "fcs": "0",
+          "fullduplex": "true",
+          "rate": "1Gbps",
+          "running": "true"
+        },
+        "ether6": {
+          "comment": "lan (+wifi 60/200 tag)",
+          "dq1": "0",
+          "fcs": "35",
+          "fullduplex": "true",
+          "rate": "1Gbps",
+          "running": "true"
+        },
+        "ether7": {
+          "comment": "dante",
+          "dq1": "0",
+          "fcs": "0",
           "fullduplex": "true",
           "rate": "2.5Gbps",
           "running": "true"
         },
-        "ether5": {
-          "comment": "lan+dante-tag",
-          "dq1": "0",
-          "fcs": "0",
-          "fullduplex": "",
-          "rate": "",
-          "running": "false"
-        },
-        "ether6": {
-          "comment": "lan+dante-tag",
-          "dq1": "0",
-          "fcs": "0",
-          "fullduplex": "",
-          "rate": "",
-          "running": "false"
-        },
-        "ether7": {
-          "comment": "basic",
-          "dq1": "161",
-          "fcs": "0",
-          "fullduplex": "",
-          "rate": "",
-          "running": "false"
-        },
         "ether8": {
-          "comment": "basic",
+          "comment": "lan+dante-tag (+wifi 60/200 tag)",
           "dq1": "0",
           "fcs": "0",
           "fullduplex": "true",
@@ -745,15 +741,15 @@
           "running": "true"
         },
         "sfp-sfpplus1": {
-          "comment": "trunk::foh1",
+          "comment": "uplink router",
           "dq1": "0",
-          "fcs": "1807",
+          "fcs": "0",
           "fullduplex": "true",
           "rate": "10Gbps",
           "running": "true"
         },
         "sfp-sfpplus2": {
-          "comment": "basic",
+          "comment": "lan+dante-tag (+wifi 60/200 tag)",
           "dq1": "0",
           "fcs": "0",
           "fullduplex": "true",
@@ -835,7 +831,7 @@
       "bridge_port": {
         "ether1": {
           "disabled": "no",
-          "frame-types": "admit-only-untagged-and-priority-tagged",
+          "frame-types": "admit-all",
           "ingress-filtering": "yes",
           "mvrp-applicant-state": "non-participant",
           "mvrp-registrar-state": "normal",
@@ -847,11 +843,11 @@
           "ingress-filtering": "yes",
           "mvrp-applicant-state": "non-participant",
           "mvrp-registrar-state": "normal",
-          "pvid": "89"
+          "pvid": "60"
         },
         "ether3": {
           "disabled": "no",
-          "frame-types": "admit-only-untagged-and-priority-tagged",
+          "frame-types": "admit-all",
           "ingress-filtering": "yes",
           "mvrp-applicant-state": "non-participant",
           "mvrp-registrar-state": "normal",
@@ -859,7 +855,7 @@
         },
         "ether4": {
           "disabled": "no",
-          "frame-types": "admit-only-untagged-and-priority-tagged",
+          "frame-types": "admit-all",
           "ingress-filtering": "yes",
           "mvrp-applicant-state": "non-participant",
           "mvrp-registrar-state": "normal",
@@ -867,7 +863,7 @@
         },
         "ether5": {
           "disabled": "no",
-          "frame-types": "admit-only-untagged-and-priority-tagged",
+          "frame-types": "admit-all",
           "ingress-filtering": "yes",
           "mvrp-applicant-state": "non-participant",
           "mvrp-registrar-state": "normal",
@@ -875,7 +871,7 @@
         },
         "ether6": {
           "disabled": "no",
-          "frame-types": "admit-only-untagged-and-priority-tagged",
+          "frame-types": "admit-all",
           "ingress-filtering": "yes",
           "mvrp-applicant-state": "non-participant",
           "mvrp-registrar-state": "normal",
@@ -919,7 +915,6 @@
           "disabled": "no",
           "tagged": [
             "ether1",
-            "ether2",
             "ether3",
             "ether4",
             "ether5",
@@ -934,7 +929,6 @@
           "disabled": "no",
           "tagged": [
             "ether1",
-            "ether2",
             "ether3",
             "ether4",
             "ether5",
@@ -949,6 +943,11 @@
           "disabled": "no",
           "tagged": [
             "bridge",
+            "ether1",
+            "ether3",
+            "ether4",
+            "ether5",
+            "ether6",
             "ether7",
             "sfp-sfpplus2"
           ],
@@ -966,7 +965,7 @@
       "ip": "10.77.9.3",
       "port": {
         "ether1": {
-          "comment": "",
+          "comment": "lan+dante-tag (+wifi 60/200 tag)",
           "dq1": "0",
           "fcs": "0",
           "fullduplex": "",
@@ -974,7 +973,7 @@
           "running": "false"
         },
         "ether2": {
-          "comment": "",
+          "comment": "lv1 vlan60",
           "dq1": "0",
           "fcs": "0",
           "fullduplex": "",
@@ -982,7 +981,7 @@
           "running": "false"
         },
         "ether3": {
-          "comment": "",
+          "comment": "lan+dante-tag (+wifi 60/200 tag)",
           "dq1": "0",
           "fcs": "0",
           "fullduplex": "",
@@ -990,7 +989,7 @@
           "running": "false"
         },
         "ether4": {
-          "comment": "",
+          "comment": "lan+dante-tag (+wifi 60/200 tag)",
           "dq1": "0",
           "fcs": "0",
           "fullduplex": "",
@@ -998,23 +997,23 @@
           "running": "false"
         },
         "ether5": {
-          "comment": "",
+          "comment": "lan+dante-tag (+wifi 60/200 tag)",
           "dq1": "0",
-          "fcs": "2",
+          "fcs": "1",
           "fullduplex": "true",
           "rate": "1Gbps",
           "running": "true"
         },
         "ether6": {
-          "comment": "",
+          "comment": "lan+dante-tag (+wifi 60/200 tag)",
           "dq1": "0",
-          "fcs": "0",
+          "fcs": "2",
           "fullduplex": "",
           "rate": "",
           "running": "false"
         },
         "ether7": {
-          "comment": "",
+          "comment": "lan+dante-tag (+wifi 60/200 tag)",
           "dq1": "0",
           "fcs": "0",
           "fullduplex": "true",
@@ -1022,23 +1021,23 @@
           "running": "true"
         },
         "ether8": {
-          "comment": "",
-          "dq1": "42",
-          "fcs": "7",
+          "comment": "dante",
+          "dq1": "0",
+          "fcs": "0",
           "fullduplex": "true",
           "rate": "1Gbps",
           "running": "true"
         },
         "sfp-sfpplus1": {
-          "comment": "trunk::foh1",
+          "comment": "uplink router",
           "dq1": "0",
-          "fcs": "14",
+          "fcs": "0",
           "fullduplex": "true",
           "rate": "10Gbps",
           "running": "true"
         },
         "sfp-sfpplus2": {
-          "comment": "basic",
+          "comment": "lan+dante-tag (+wifi 60/200 tag)",
           "dq1": "0",
           "fcs": "0",
           "fullduplex": "",
