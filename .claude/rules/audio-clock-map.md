@@ -202,8 +202,8 @@ terms, and no buffer or latency change without consent. dstack 244 (owner-approv
 | Term | Who sets it | strih-obs (strih-snv) | stream-obs (stream-snv) |
 |---|---|---|---|
 | (a) network latency: Dante Controller's latency of the device's subscriptions | box fact `STRIH_DANTE_NETWORK_LATENCY_MS` -> TOML `network_latency_ms` | 1 ms | 1 ms |
-| (b) receive buffer: this PC's room for the RX thread's wake + pass | box fact `STRIH_DANTE_RECEIVE_BUFFER_MS` -> TOML `receive_buffer_ms` | 12.041666 ms | 12.041666 ms |
-| P = (a) + (b): the Dante latency (Dante Controller's column; (d) below is OBS-side, not part of P) | computed | **13.041666 ms** | **13.041666 ms** |
+| (b) receive buffer: this PC's room for the RX thread's wake + pass | box fact `STRIH_DANTE_RECEIVE_BUFFER_MS` -> TOML `receive_buffer_ms` | 12.041666 ms | **22.041666 ms** (issue 1553: +10 ms = the mbc-snv resend reserve, owner 8.12.2026) |
+| P = (a) + (b): the Dante latency (Dante Controller's column; (d) below is OBS-side, not part of P) | computed | **13.041666 ms** | **23.041666 ms** (issue 1553; its A/V compensation is the mbc sync offset 123 -> 113) |
 | (c) app hand-off RX: the 96 -> 48 converter + the OBS hand-off | computed by dlink (`rx_path_ns`) | converter 0.625 ms + the source's timeline | same |
 | (d) RX hand-off margin (issue 1425, obs#96, obs v0.4.61): every RX chunk stamped this much after dlink's play time, so a chunk handed late still makes OBS's FIXED 0 ms mix | box fact `STRIH_DANTE_RX_STAMP_MARGIN_MS` -> TOML `rx_stamp_margin_ms` | **10 ms** | none (0) |
 

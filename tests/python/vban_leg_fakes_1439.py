@@ -439,6 +439,7 @@ STREAM_SNV_PRE_1495 = {
     # issues 1510 + 1513: no program Dante device = no latency terms and no TX
     "STRIH_DANTE_NETWORK_LATENCY_MS": "none", "STRIH_DANTE_RECEIVE_BUFFER_MS": "none",
     "STRIH_DANTE_TX": "none", "STRIH_DANTE_TX_TRACK": "none",
+    "STRIH_DANTE_RESEND_FROM": "none",   # issue 1553: no program device = no resend link
 }
 # issue 1502 moved stream-snv's rig NIC to a USB 2.5 GbE adapter renamed rig0; the issue-1439 / 1495 tests
 # replay the boxes BEFORE that move, on the onboard r8169 rig NIC enp56s0.

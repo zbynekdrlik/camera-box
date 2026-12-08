@@ -119,6 +119,28 @@ _strih_box_dante_margin_ok() {
   return 0
 }
 
+# _strih_box_dante_resend_ok NAME PROG RESEND -> issue 1553 (dstack#524, the receiver half in dstack v0.6.264): the source
+# devices the program device asks again for a lost packet, `none` or space-separated Dante device names (dstack's
+# valid_device_name: 1..31 of letters, digits and `-`, no `-` first or last; each once, case ignored); PROG=0 none. The
+# set is spelled out under LC_ALL=C (a bracket range follows the locale, issue 1302).
+_strih_box_dante_resend_ok() {
+  local n="strih-box $1:" prog="$2" v="$3" d seen=" " lc LC_ALL=C
+  local al='abcdefghijklmnopqrstuvwxyz' au='ABCDEFGHIJKLMNOPQRSTUVWXYZ' dg='0123456789'
+  [ "$v" != none ] || return 0
+  if [ "$prog" = 0 ]; then
+    echo "$n STRIH_DANTE_RESEND_FROM must be none: no *-obs program device in STRIH_DANTE_DEVICES" >&2; return 1; fi
+  [ -n "$v" ] || { echo "$n STRIH_DANTE_RESEND_FROM is empty: none or Dante device names" >&2; return 1; }
+  for d in $v; do
+    lc="${d,,}"
+    if [ "${#d}" -gt 31 ] || ! [[ "$d" =~ ^[${al}${au}${dg}]([${al}${au}${dg}-]*[${al}${au}${dg}])?$ ]]; then
+      echo "$n STRIH_DANTE_RESEND_FROM '${d}' is not a Dante device name (1..31 letters, digits, -; no - first or last; dstack#524)" >&2; return 1; fi
+    [ "$lc" != none ] || { echo "$n STRIH_DANTE_RESEND_FROM mixes none into a device list" >&2; return 1; }
+    case "$seen" in *" ${lc} "*) echo "$n STRIH_DANTE_RESEND_FROM names ${d} twice" >&2; return 1 ;; esac
+    seen="${seen}${lc} "
+  done
+  return 0
+}
+
 # _strih_box_audio_sync_ok NAME ROLE VALUE -> issue 1569: STRIH_PROGRAM_AUDIO_SYNC_MS = the OBS Sync Offset of
 # the program-audio input (ms, POSITIVE delays the audio), the box's stream A/V alignment: the launch seeder
 # sets it (program_audio_vban.ensure_audio_sync_offset), verify reads it back. The stream role declares it,

@@ -167,6 +167,8 @@ const FACT_KEYS: &[&str] = &[
     "STRIH_DANTE_TX_TRACK",
     // issue 1425 (obs#96): the program device's RX hand-off margin.
     "STRIH_DANTE_RX_STAMP_MARGIN_MS",
+    // issue 1553 (dstack#524): the Dante devices the program device asks again (none | names).
+    "STRIH_DANTE_RESEND_FROM",
     // issue 1502: the rig NIC's stable short name (`<mac>=<name>` | none).
     "STRIH_NIC_RENAME",
     // issue 1425: the housekeeping CPUs (a cpulist | none).
@@ -269,6 +271,8 @@ fn loader_loads_strih_lx_facts() {
         "STRIH_DANTE_TX_TRACK=none",
         // issue 1425 (obs#96): strih-obs stamps every RX chunk 10 ms after dlink's play time.
         "STRIH_DANTE_RX_STAMP_MARGIN_MS=10",
+        // issue 1553: only stream-snv asks mbc-snv again.
+        "STRIH_DANTE_RESEND_FROM=none",
         // issue 1502: strih-snv's rig NIC keeps its kernel name.
         "STRIH_NIC_RENAME=none",
         // issue 1425: strih-snv's housekeeping (ROZHODNUTE 7183885100: 0-3, two whole cores, the OBS mask 4-15 follows it).

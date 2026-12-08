@@ -246,6 +246,59 @@ def test_an_unparseable_state_file_is_refused_never_rewritten(tmp_path):
     assert r.returncode == 1 and state.read_text() == 'name = "stream-obs\n', r.stderr
 
 
+def test_a_key_already_as_wanted_is_never_rewritten_whatever_its_layout(tmp_path):
+    state = tmp_path / "home" / ".camera-box" / "dante-input.state.toml"
+    state.parent.mkdir(parents=True)
+    text = 'resend_from = [\n  "MBC-SNV",\n]\n' + DLINK_STATE
+    state.write_text(text)
+    os.chmod(state, 0o664)
+    before = state.stat().st_mtime_ns
+    r, _ = _install(tmp_path, "stream-snv")
+    assert r.returncode == 0 and "unchanged" in r.stdout, r.stdout + r.stderr
+    assert state.read_text() == text and state.stat().st_mtime_ns == before
+    assert oct(state.stat().st_mode & 0o777) == "0o664"
+
+
+def test_the_refusal_comes_before_the_toml_is_written(tmp_path):
+    site = tmp_path / "site.conf"
+    site.write_text("RX1=Program L|mix-tx|MIX-L\nRX2=Program R|mix-tx|MIX-R\n")
+    dest = tmp_path / "home" / ".camera-box" / "dante-input.toml"
+    env = {"STRIH_DANTE_INPUT_SITE_FILE": site, "STRIH_DANTE_INPUT_TOML": dest, "STRIH_DANTE_INPUT_IFACE": "rig0.70",
+           "STRIH_DANTE_RX_PIN_ROOT": tmp_path / "root", "STRIH_DANTE_PTP_OBS_PIN": _pin(tmp_path, "v0.6.247")}
+    user, _ = _user()
+    r = _bash('strih_box_load stream-snv >/dev/null\nstrih_dante_cpu_leftovers_remove() { :; }\n'
+              'strih_dante_ptp_port_install() { echo PORT; }\nstrih_dante_input_install "$1" "$2"',
+              user, tmp_path / "home", env=env)
+    assert r.returncode == 1 and "v0.6.264" in r.stderr, r.stdout + r.stderr
+    assert not dest.exists() and not dest.parent.exists() and "PORT" not in r.stdout, "a refusal writes nothing"
+
+
+def test_a_box_that_leaves_dante_removes_only_our_state_file(tmp_path):
+    r, state = _install(tmp_path, "stream-snv")
+    assert state.exists()
+    boxes = tmp_path / "boxes"
+    boxes.mkdir()
+    for f in BOXES.glob("*.env"):
+        t = f.read_text()
+        if f.stem == "stream-snv":   # its VBAN rollback shape: no program device, every Dante term none
+            for k, v in (("STRIH_DANTE_DEVICES", "none"), ("STRIH_PROGRAM_VBAN_STREAMS", "stream"),
+                         ("STRIH_PROGRAM_VBAN_PORT", "6980"), ("STRIH_PROGRAM_VBAN_RESERVE_MS", "80"),
+                         ("STRIH_DANTE_NETWORK_LATENCY_MS", "none"), ("STRIH_DANTE_RECEIVE_BUFFER_MS", "none"),
+                         ("STRIH_DANTE_TX", "none"), ("STRIH_DANTE_TX_TRACK", "none"), ("STRIH_DANTE_RESEND_FROM", "none")):
+                lines = [("%s=%s" % (k, v)) if ln.startswith(k + "=") else ln for ln in t.splitlines()]
+                t = "\n".join(lines) + "\n"
+        (boxes / f.name).write_text(t)
+    env = {"STRIH_BOXES_DIR": boxes, "STRIH_DANTE_INPUT_TOML": state.parent / "dante-input.toml",
+           "STRIH_DANTE_RX_PIN_ROOT": tmp_path / "root"}
+    body = ('strih_box_load stream-snv >/dev/null\nstrih_dante_cpu_leftovers_remove() { :; }\n'
+            'strih_dante_ptp_port_remove() { :; }\nstrih_dante_input_install "$(id -un)" "$1"')
+    r = _bash(body, tmp_path / "home", env=env)
+    assert r.returncode == 0 and not state.exists() and "removed" in r.stdout, r.stdout + r.stderr
+    state.write_text(DLINK_STATE)
+    r = _bash(body, tmp_path / "home", env=env)
+    assert r.returncode == 0 and state.read_text() == DLINK_STATE, "dlink's own file is left"
+
+
 def test_step13_writes_the_state_after_the_toml():
     s = (SCRIPTS / "lib" / "strih-dante-input.sh").read_text()
     body = s[s.index("strih_dante_input_install() {"):]
@@ -323,6 +376,23 @@ def test_verify_fails_a_low_latency_device_that_never_asks(tmp_path):
     assert "BAD|(program-dante) resend links" in r.stdout and "low_latency" in r.stdout, r.stdout
 
 
+@pytest.mark.parametrize("warn", [
+    "12:00:01.001: dante-input dlink:  WARN dstack::daemon::media::resend: resend: a link is on but the device has no "
+    "resend port (no slot, no resend_port): nothing is asked (dstack #524)\n",
+    "12:00:01.001: dante-input dlink:  WARN dstack::daemon::media::resend: resend server: its port cannot be bound, no "
+    "resends served (dstack #524) port=31848 error=Address in use\n"])
+def test_verify_fails_a_link_on_that_asks_nothing(tmp_path, warn):
+    r = _log_grade(tmp_path, "stream-snv", LINKS_ON + warn)
+    assert "BAD|(program-dante) resend links: on, but dlink asks nothing" in r.stdout, r.stdout
+
+
+def test_verify_counts_the_source_side_refusals(tmp_path):
+    r = _log_grade(tmp_path, "stream-snv", LINKS_ON + LAST_MINUTE
+                   + "12:02:00.000: dante-input dlink:  INFO dstack::resend::run: resend: no WELCOME within a lease time "
+                     "(or the lease ran out): no resends, normal audio goes on; still asking (dstack #524)\n")
+    assert "OK|(program-dante) resend links: mbc-snv" in r.stdout and "1 no-WELCOME line(s)" in r.stdout, r.stdout
+
+
 def test_verify_fails_links_on_where_the_fact_says_none(tmp_path):
     r = _log_grade(tmp_path, "strih-snv", LINKS_ON)
     assert "BAD|(program-dante) resend links" in r.stdout, r.stdout
@@ -335,3 +405,18 @@ def test_item9_runs_both_resend_rows():
     body = s[s.index("strih_dante_input_grade() {"):]
     body = body[:body.index("\n}\n")]
     assert "strih_dante_input_resend_state_grade" in body and "strih_dante_input_resend_log_grade" in body
+
+
+def test_an_edit_that_would_touch_another_key_is_refused(tmp_path, monkeypatch):
+    """The line edit is verified by re-parsing: a scanner bug that drops or changes any other key refuses."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("dante_state_resend_1553", SCRIPTS / "dante_state_resend.py")
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    state = tmp_path / "s.toml"
+    state.write_text(DLINK_STATE)
+    real = m.upsert
+    monkeypatch.setattr(m, "upsert", lambda text, names: real(text, names).replace("latency_ns = 5000000\n", ""))
+    rc = m.main(["render", str(state), "--name", "stream-obs", "--rx", "Program L", "--rx", "Program R",
+                 "--resend", "mbc-snv"])
+    assert rc == 1 and state.read_text() == DLINK_STATE
