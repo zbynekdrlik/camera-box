@@ -68,7 +68,17 @@ _e2e_load_start_text() {
   local dir="$1" name="$2" secs="$3"
   shift 3
   local pid="$dir/e2e-load-$name.pid" log="$dir/e2e-load-$name.log" inner
-  inner="echo \$\$ > $(printf '%q' "$pid"); exec nice -n 10 timeout $((secs + 60)) $(printf '%q ' "$@")"
+  local cmd
+  cmd="timeout $((secs + 60)) $(printf '%q ' "$@")"
+  # issue 1553: E2E_LOAD_RUNNER=background (the stream-box stand-ins) runs through the box's background
+  # runner (rig-background.slice, nice 19, ionice idle): a phone's stand-in must never take CPU from OBS
+  # (live 8.12.2026: nice 10 on any CPU made stream-obs's Dante pump 14 ms late). A box without the runner
+  # (a test fake) keeps nice 10.
+  if [ "${E2E_LOAD_RUNNER:-}" = background ]; then
+    inner="echo \$\$ > $(printf '%q' "$pid"); R=/usr/local/sbin/obs-box-background-run; if [ -x \$R ]; then exec sudo -n /usr/local/sbin/obs-box-background-run $cmd; else exec nice -n 10 $cmd; fi"
+  else
+    inner="echo \$\$ > $(printf '%q' "$pid"); exec nice -n 10 $cmd"
+  fi
   printf 'p="$(cat %q 2>/dev/null || true)"; [ -z "$p" ] || kill -- "-$p" 2>/dev/null || true\n' "$pid"
   printf 'rm -f %q; setsid -f bash -c %q > %q 2>&1 < /dev/null\n' "$pid" "$inner" "$log"
 }
@@ -77,7 +87,7 @@ _e2e_load_start_text() {
 # NEEDLE, its log already holds that text), else `down NAME <last log line>`.
 _e2e_load_check_text() {
   printf 'p="$(cat %q 2>/dev/null || true)"; l=%q\n' "$1/e2e-load-$2.pid" "$1/e2e-load-$2.log"
-  printf 'if [ -n "$p" ] && kill -0 "$p" 2>/dev/null && { [ -z %q ] || grep -aqF -- %q "$l"; }; then echo "ok %s"; else echo "down %s $(tail -n 1 "$l" 2>/dev/null)"; fi\n' \
+  printf 'if [ -n "$p" ] && [ -d "/proc/$p" ] && { [ -z %q ] || grep -aqF -- %q "$l"; }; then echo "ok %s"; else echo "down %s $(tail -n 1 "$l" 2>/dev/null)"; fi\n' \
     "${3-}" "${3-}" "$2" "$2"
 }
 
@@ -131,8 +141,8 @@ e2e_production_load_start() {
       || { echo "ERROR: [5/8 load] could not copy the $c loop to the stream box" >&2; return 1; }
   done
   # shellcheck disable=SC2086  # the camera names are single words by construction (camera-set.sh)
-  { [ "$phones" = 0 ] || _e2e_load_start_text "$st_dir" phones "$secs" bash "$st_dir/e2e-load-phones.sh" "$phones" "$secs" "http://${strih}:8790/interkom.mjpeg"
-    _e2e_load_start_text "$st_dir" shading "$secs" bash "$st_dir/e2e-load-shading.sh" "$secs" "$panel" $cams
+  { [ "$phones" = 0 ] || E2E_LOAD_RUNNER=background _e2e_load_start_text "$st_dir" phones "$secs" bash "$st_dir/e2e-load-phones.sh" "$phones" "$secs" "http://${strih}:8790/interkom.mjpeg"
+    E2E_LOAD_RUNNER=background _e2e_load_start_text "$st_dir" shading "$secs" bash "$st_dir/e2e-load-shading.sh" "$secs" "$panel" $cams
   } | _e2e_load_ssh "${STREAM_PW:-}" "$st_dest" \
     || { echo "ERROR: [5/8 load] could not start the phone / shading loops on the stream box" >&2; return 1; }
   sleep "$settle"
