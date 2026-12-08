@@ -1753,3 +1753,21 @@ def test_a_pin_unit_not_running_is_a_note_and_the_hand_drop_in_fails(tmp_path):
     assert r.returncode == 0, r.stderr
     assert "NOTE (hk-pin) nvidia-powerd.service: not running (MainPID '0') -- it starts on CPU 0" in r.stdout, r.stdout
     assert "FAIL (hk-pin) " in r.stdout and "the 1.12.2026 hand drop-in is still there" in r.stdout
+
+
+def test_the_stream_role_pins_no_intercom_hub_1425(tmp_path):
+    # issue 1425 / 1439: the stream role runs no intercom hub (setup step 13 moves the whole
+    # intercom-hub.service.d aside). Step 11b wrote the hub's pin drop-in on stream-snv anyway, step 13
+    # moved it aside again, and verify-strih FAILed `(hk-pin) intercom-hub.service ... missing` after
+    # every deploy (8.12.2026, obs v0.4.80 to stream-snv). The hub pin belongs to the strih role only.
+    root, home, bin_dir, env = _install_env(tmp_path)
+    r = _run('strih_box_load stream-snv; strih_housekeeping_install "$1" "$2"', ME, str(home), env=env,
+             path_prefix=bin_dir, real_boxes=True)
+    assert r.returncode == 0, r.stderr + r.stdout
+    assert not _pin_dropin(root, "intercom-hub.service").exists(), r.stdout
+    for u in PIN_UNITS[1:]:
+        assert _pin_dropin(root, u).exists(), u
+    rows = _run('strih_box_load stream-snv; strih_housekeeping_pin_rows 0-1,12-19', env=env, path_prefix=bin_dir,
+                real_boxes=True)
+    assert "(hk-pin) intercom-hub.service" not in rows.stdout, rows.stdout
+    assert "(hk-pin) dbus.service" in rows.stdout, rows.stdout
