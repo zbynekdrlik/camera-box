@@ -781,7 +781,22 @@ outside dstack's slots 4440-4471, and a leg VBAN sender on a Dante box. A box wi
   program-vban hint (STRIH_IP). No lease = setup's read-back fails by name (`is the audio VLAN's DHCP server
   answering?`). Tests: `tests/python/test_dante_leg_dhcp_1553.py`; the fake DHCP server of
   `vban_leg_fakes_1439.py` gives a Dante leg 10.77.7.115/24 unless the test's `dhcp` state names another lease
-  (`""` = no answer).
+  (`""` = no answer), and `dhcp_after {dev: N}` = the first N address reads find no lease yet.
+  - **The lease wait (review round 1):** `connection up` / `device reapply` return before the DHCP answer, so
+    both read-backs (after the apply, after a NIC-leg retirement) first run `_strih_vban_leg_await_lease`
+    (`strih-dante-leg.sh`, bounded by `STRIH_VBAN_LEG_LEASE_WAIT_S`, 30 s; a test that wants no lease sets it
+    to 1 or 2). A test without it would read every healthy first migration as "no lease".
+  - **The address can change.** The first reapply moves the leg from its old fixed .202 / .204 to a lease
+    (another address); a later lease may differ too (`dhcp-client-id mac`: a new NIC = a new client). The
+    reapply is a leg change, so `strih_vban_leg_after_change` restarts a running hub and WARNs to restart OBS
+    (the Dante devices stall on an address change, section below). Nothing keys on the address: Dante
+    discovers by mDNS.
+  - **The whole subnet belongs to the leg:** the leftover row FAILs any 10.77.7.x address on another
+    interface of a DHCP-leg box.
+  - **The NIC-switch program** (`strih_nic_rename_switch_program`) announces the address `NEW.VLAN_ID` holds
+    after the switch, read live; its LEG_ADDR argument is only named in the log.
+  - **A VBAN-rollback test shape** (no Dante devices) must set `STRIH_PROGRAM_VBAN_LEG_ADDR` back to a /32
+    (the loader refuses `dhcp:` there), next to `STRIH_DANTE_DEVICES=none`.
 - **Applied live** by `connection modify` + `device reapply`, like every profile change: no VLAN create, no
   link change, a refused reapply fails by name (`test_the_live_32_moves_to_the_24_by_reapply_...`).
 - **The filter = dstack's GENERIC Dante-leg filter, a pinned artifact (issue 1519, dstack #264, the owner's

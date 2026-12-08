@@ -376,10 +376,8 @@ strih_box_validate() {
       *) echo "strih-box ${name}: STRIH_PROGRAM_VBAN_LEG '${lg}' must be mac:<MAC> (a second NIC), vlan:<id> (a tagged VLAN on the rig NIC) or none" >&2; bad=1 ;;
     esac
     if [ "${la#dhcp:}" != "$la" ] || [ "${f[STRIH_DANTE_DEVICES]}" != none ]; then _strih_box_dante_leg_addr_ok "$name" "${f[STRIH_DANTE_DEVICES]}" "$la" || bad=1   # issue 1553
-    elif ! _strih_box_ipv4 "$la"; then
-      echo "strih-box ${name}: STRIH_PROGRAM_VBAN_LEG_ADDR '${la}' must be the box's IPv4 address on the leg" >&2; bad=1
-    elif [ "$la" = "${f[STRIH_IP]}" ]; then
-      echo "strih-box ${name}: STRIH_PROGRAM_VBAN_LEG_ADDR '${la}' must not be the rig address STRIH_IP" >&2; bad=1
+    elif ! _strih_box_ipv4 "$la"; then echo "strih-box ${name}: STRIH_PROGRAM_VBAN_LEG_ADDR '${la}' must be the box's IPv4 address on the leg" >&2; bad=1
+    elif [ "$la" = "${f[STRIH_IP]}" ]; then echo "strih-box ${name}: STRIH_PROGRAM_VBAN_LEG_ADDR '${la}' must not be the rig address STRIH_IP" >&2; bad=1
     fi
     if [ "$ls" != none ]; then
       # `IP` sends to STRIH_PROGRAM_VBAN_PORT; `IP:P1,P2` names its own UDP ports (1024..65535, comma-joined)

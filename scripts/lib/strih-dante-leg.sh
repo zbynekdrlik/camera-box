@@ -68,3 +68,39 @@ _strih_vban_leg_addr_words() {
   if strih_vban_leg_is_dhcp "$1"; then printf 'DHCP in %s' "$(strih_vban_leg_net "$1")"
   else printf '%s/%s' "$1" "$(_strih_vban_leg_plen)"; fi
 }
+
+# _strih_vban_leg_await_lease IF ADDR -> on a DHCP leg, wait for IF to hold a lease of the fact's subnet,
+# bounded by STRIH_VBAN_LEG_LEASE_WAIT_S (30 s): `connection up` and `device reapply` return before the
+# DHCP answer, so a read-back right after them would see no address (issue 1553 review round 1). rc 0
+# always: the read-back grades what it finds. A static leg returns at once.
+_strih_vban_leg_await_lease() {
+  strih_vban_leg_is_dhcp "${2-}" || return 0
+  local max="${STRIH_VBAN_LEG_LEASE_WAIT_S:-30}" i
+  [[ "$max" =~ ^[0123456789]{1,4}$ ]] || max=30
+  for ((i = 0; i < max; i++)); do
+    if [ -n "$(_strih_vban_leg_live_addr "$1" "$2")" ]; then
+      [ "$i" = 0 ] || echo "  ${1}: the DHCP lease came after ~${i} s"
+      return 0
+    fi
+    sleep 1
+  done
+  return 0
+}
+
+# _strih_vban_leg_wsdd_stop -> a wsdd still running (gvfsd starts it; its package purged or not) is
+# stopped and waited for: it catches SIGTERM and needs a few seconds (live stream-snv 12.11.2026), so
+# SIGTERM, up to 10 s, then SIGKILL. rc 0 always; one line when it stopped one.
+_strih_vban_leg_wsdd_stop() {
+  local pids i
+  pids="$(pgrep -f '/usr/bin/wsdd( |$)' 2>/dev/null | tr '\n' ' ' || true)"
+  [ -n "${pids// /}" ] || return 0
+  # shellcheck disable=SC2086  # the pids, one word each
+  env kill $pids 2>/dev/null || true
+  for ((i = 0; i < 20; i++)); do
+    pgrep -f '/usr/bin/wsdd( |$)' >/dev/null 2>&1 || break
+    sleep 0.5
+  done
+  # shellcheck disable=SC2086
+  if pgrep -f '/usr/bin/wsdd( |$)' >/dev/null 2>&1; then env kill -KILL $pids 2>/dev/null || true; fi
+  echo "  wsdd stopped (pid ${pids% }): nothing but Dante on the Dante leg (issue 1507)"
+}

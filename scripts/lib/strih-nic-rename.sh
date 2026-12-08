@@ -196,7 +196,8 @@ strih_nic_rename_grade_rows() {
 }
 
 # strih_nic_rename_switch_program OLD NEW LAN_PROFILE LEG_PROFILE VLAN_ID GATEWAY PEER RIG_ADDR LEG_ADDR
-# (issue 1553: the Dante leg is DHCP, so LEG_ADDR is the leg's LIVE lease the operator reads, never a box fact)
+# (issue 1553: the Dante leg is DHCP and its address may change with the new MAC, so LEG_ADDR -- the leg's
+# address before the switch -- is only named in the log; the program announces what NEW.VLAN_ID holds after it)
 # [WAIT_S] -> a self-contained bash program (stdout) that moves the box's rig LAN profile
 # (connection.interface-name) and its VLAN leg profile (vlan.parent + connection.interface-name
 # NEW.VLAN_ID) from OLD onto NEW, takes NEW's MAC out of the issue-1495 retired-NIC drop-in, brings both
@@ -300,8 +301,10 @@ while :; do
     nmcli device disconnect "$OLD" </dev/null >/dev/null 2>&1 || log "WARNING: nmcli could not disconnect ${OLD}"
     ip link set dev "$OLD" down || log "WARNING: could not take ${OLD}'s link down -- it may still answer ARP for ${RIG_ADDR}"
     announce "$NEW" "$RIG_ADDR"
-    announce "$NEW.$VID" "$LEG_ADDR"
-    finish "ok ${LAN} on ${NEW}, ${LEG} on ${NEW}.${VID}: ${GW} pings, ${PEER} answers ARP; ${OLD} down, ${RIG_ADDR} + ${LEG_ADDR} announced" 0
+    # issue 1553: the leg's address as it reads NOW (a DHCP lease may differ from LEG_ADDR), never the argument
+    leg_now="$(ip -4 -o addr show dev "$NEW.$VID" 2>/dev/null | sed -n 's|.* inet \([0123456789.]*\)/.*|\1|p' | sed -n 1p)"
+    if [ -n "$leg_now" ]; then announce "$NEW.$VID" "$leg_now"; else log "NOTE: ${NEW}.${VID} holds no address yet (no DHCP lease) -- nothing announced there (was ${LEG_ADDR})"; fi
+    finish "ok ${LAN} on ${NEW}, ${LEG} on ${NEW}.${VID}: ${GW} pings, ${PEER} answers ARP; ${OLD} down, ${RIG_ADDR} + ${leg_now:-no leg address} announced" 0
   fi
   [ "$(date +%s)" -lt "$end" ] || break
   sleep 2
