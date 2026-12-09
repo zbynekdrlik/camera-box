@@ -583,6 +583,9 @@ resolve_device_name "$DEVICE_NAME_ARG"
 # (scripts/lib/remote-logging.sh remote_log_sink_ip), resolved before anything is written.
 REMOTE_LOG_SINK_IP="$(remote_log_sink_ip "$CAMERA_NAME")" \
     || fail "no venue log sink for ${CAMERA_NAME} -- a strih fact file in scripts/strih-boxes/ must list it in STRIH_CAMERAS (issue 1394)"
+# issue 1569 (owner 8.12.2026): the logging files carry the venue-local name, never the fact IP above.
+REMOTE_LOG_SINK_HOST="$(remote_log_sink_host "$CAMERA_NAME")" \
+    || fail "no venue log sink name for ${CAMERA_NAME} (issue 1569)"
 # issue 1387: the JPEG XS link target = the same venue strih's STRIH_IP + this camera's STRIH_JXS_CAMERAS
 # port, or `none` (NDI only); STEP 7 writes / removes the drop-in from it.
 CAMBOX_JXS_TARGET="$(cambox_jxs_target "$CAMERA_NAME")" \
@@ -1891,13 +1894,13 @@ echo -e "${GREEN}[remote-logging] Installing off-box kernel(netconsole)+journal(
 # netconsole (kernel path): the boot oneshot + the generated setup script that arms the dynamic
 # configfs target (resolving the sink's next-hop MAC at boot).
 mkdir -p "$(dirname "$REMOTE_LOG_NC_SCRIPT_PATH")" "$(dirname "$REMOTE_LOG_NC_SERVICE_PATH")"
-remote_log_netconsole_setup_script_content "$REMOTE_LOG_SINK_IP" > "$REMOTE_LOG_NC_SCRIPT_PATH"
+remote_log_netconsole_setup_script_content "$REMOTE_LOG_SINK_HOST" > "$REMOTE_LOG_NC_SCRIPT_PATH"
 chmod +x "$REMOTE_LOG_NC_SCRIPT_PATH"
 remote_log_netconsole_service_unit_content > "$REMOTE_LOG_NC_SERVICE_PATH"
 # journal-upload (rich path): the URL conf + the ro-root cursor-redirect drop-in. The
 # systemd-journal-upload.service unit itself ships in the systemd-journal-remote package (STEP 16).
 mkdir -p "$(dirname "$REMOTE_LOG_JU_CONF_PATH")" "$(dirname "$REMOTE_LOG_JU_DROPIN_PATH")"
-remote_log_journal_upload_conf_content "$REMOTE_LOG_SINK_IP" > "$REMOTE_LOG_JU_CONF_PATH"
+remote_log_journal_upload_conf_content "$REMOTE_LOG_SINK_HOST" > "$REMOTE_LOG_JU_CONF_PATH"
 remote_log_journal_upload_dropin_content > "$REMOTE_LOG_JU_DROPIN_PATH"
 systemctl daemon-reload
 systemctl enable "$REMOTE_LOG_NC_SERVICE_NAME"   # fail-loud (set -e) -- a freshly-written+reloaded unit must enable cleanly
@@ -1908,7 +1911,7 @@ systemctl enable "$REMOTE_LOG_JU_SERVICE_NAME" 2>/dev/null || true
 JU_ENABLED_STATE="$(systemctl is-enabled "$REMOTE_LOG_JU_SERVICE_NAME" 2>/dev/null || true)"
 [ "$JU_ENABLED_STATE" = "enabled" ] \
     || fail "${REMOTE_LOG_JU_SERVICE_NAME}.service is not enabled (is-enabled='${JU_ENABLED_STATE:-<none>}') after install -- the box would not upload its journal to its venue strih (#1311)"
-echo "  #1311: netconsole (kernel printk -> ${REMOTE_LOG_SINK_IP}:${REMOTE_LOG_NETCONSOLE_PORT}) + systemd-journal-upload (-> $(remote_log_journal_url "$REMOTE_LOG_SINK_IP")) installed + enabled; both apply at next boot, proven live by verify-device.sh (ak)"
+echo "  #1311: netconsole (kernel printk -> ${REMOTE_LOG_SINK_HOST}:${REMOTE_LOG_NETCONSOLE_PORT}, the venue strih ${REMOTE_LOG_SINK_IP}) + systemd-journal-upload (-> $(remote_log_journal_url "$REMOTE_LOG_SINK_HOST")) installed + enabled; both apply at next boot, proven live by verify-device.sh (ak)"
 
 
 # =============================================================================

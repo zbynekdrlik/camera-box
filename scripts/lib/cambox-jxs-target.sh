@@ -58,12 +58,13 @@ if ! declare -F remote_log_sink_ip >/dev/null; then
   . "${BASH_SOURCE[0]%/*}/remote-logging.sh"
 fi
 
-# cambox_jxs_target_ok VALUE -> 0 iff VALUE is `none` or IPv4:PORT (PORT 1..65535). The digit set is
-# spelled out (a bracket range follows the locale).
+# cambox_jxs_target_ok VALUE -> 0 iff VALUE is `none` or HOST:PORT (PORT 1..65535), HOST an IPv4 or
+# exactly strih.lan (issue 1569, remote_log_sink_addr_ok). The digit set is spelled out (a bracket range
+# follows the locale).
 cambox_jxs_target_ok() {
   local v="${1-}"
   [ "$v" = none ] && return 0
-  remote_log_ipv4_ok "${v%:*}" || return 1
+  remote_log_sink_addr_ok "${v%:*}" || return 1
   [[ "${v##*:}" =~ ^[123456789][0123456789]{0,4}$ ]] && [ "${v##*:}" -le 65535 ] && [ "${v%:*}:${v##*:}" = "$v" ]
 }
 
@@ -83,12 +84,16 @@ cambox_jxs_target() {
   [ "$rc" = 0 ] || return 1
   ip="${row%%$'\t'*}"
   port="${row##*$'\t'}"
+  # Issue 1569 (owner ROZHODNUTE 8.12.2026): the venue strih by name (vstack's JxsSocket::connect resolves
+  # it, the cambox link retries a failed connect); the fact IP above (already IPv4-checked by the row
+  # lookup) only proves a venue lists the camera.
+  ip="$CAMBOX_STRIH_HOST"
   if [ "$port" = none ]; then
     printf 'none\n'
     return 0
   fi
   t="${ip}:${port}"
-  cambox_jxs_target_ok "$t" || { echo "cambox-jxs: ${1-}: '${t}' is not IPv4:PORT (issue 1387)" >&2; return 1; }
+  cambox_jxs_target_ok "$t" || { echo "cambox-jxs: ${1-}: '${t}' is not HOST:PORT (issue 1387, issue 1569)" >&2; return 1; }
   printf '%s\n' "$t"
 }
 
@@ -147,7 +152,7 @@ cambox_jxs_sha() {
 # start takes it. rc 1 + a stderr line on a bad target / datagram or a failed write.
 cambox_jxs_dropin_install() {
   local path="${1:-}${CAMBOX_JXS_DROPIN}" t="${2-}" d="${3:-$CAMBOX_JXS_DGRAM_DEFAULT}" c
-  cambox_jxs_target_ok "$t" || { echo "FAIL: [issue 1387] '${t}' is not a JPEG XS target (IPv4:PORT or none)" >&2; return 1; }
+  cambox_jxs_target_ok "$t" || { echo "FAIL: [issue 1387] '${t}' is not a JPEG XS target (strih.lan:PORT, IPv4:PORT or none)" >&2; return 1; }
   cambox_jxs_dgram_ok "$d" || { echo "FAIL: [issue 1543] '${d}' is not a JPEG XS datagram size (1472 or 8972)" >&2; return 1; }
   if [ "$t" = none ]; then
     if [ -e "$path" ] || [ -L "$path" ]; then
@@ -323,7 +328,7 @@ cambox_jxs_verdict_oneline() {
 # rc 1 (nothing printed) for a malformed TARGET or DATAGRAM.
 cambox_jxs_apply_program() {
   local t="${1-}" d="${2:-$CAMBOX_JXS_DGRAM_DEFAULT}" body=""
-  cambox_jxs_target_ok "$t" || { echo "FAIL: [issue 1387] '${t}' is not a JPEG XS target (IPv4:PORT or none)" >&2; return 1; }
+  cambox_jxs_target_ok "$t" || { echo "FAIL: [issue 1387] '${t}' is not a JPEG XS target (strih.lan:PORT, IPv4:PORT or none)" >&2; return 1; }
   cambox_jxs_dgram_ok "$d" || { echo "FAIL: [issue 1543] '${d}' is not a JPEG XS datagram size (1472 or 8972)" >&2; return 1; }
   [ "$t" != none ] || d="$CAMBOX_JXS_DGRAM_DEFAULT"
   if ! command -v ro_window_close_cmds >/dev/null 2>&1; then

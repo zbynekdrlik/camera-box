@@ -256,8 +256,8 @@
 #        use), is the STRIH_IP of a strih-role fact file (scripts/strih-boxes/*.env); the OK line names
 #        the box. No answer, a stream box or any other address FAILs naming it (the router record decides
 #        the venue at a joint event, scripts/lib/strih-follow.sh).
-#   (ay) the JPEG XS link target (issue 1387) -- HARD FAIL: the target its venue declares (the venue
-#        strih's STRIH_IP + the camera's STRIH_JXS_CAMERAS port, or none) is the persistent drop-in
+#   (ay) the JPEG XS link target (issue 1387) -- HARD FAIL: the target its venue declares (strih.lan,
+#        issue 1569, + the camera's STRIH_JXS_CAMERAS port, or none) is the persistent drop-in
 #        camera-box.service.d/jxs.conf, the LOADED unit environment and the RUNNING camera-box's
 #        environ; a target on a camera its venue does not declare, and a runtime (/run) drop-in that
 #        sets it, FAIL (scripts/lib/cambox-jxs-target.sh, whose --apply-program fixes a live box).
@@ -1976,13 +1976,15 @@ fi
 akrc=0
 REMOTELOG_BLOCK="$(ssh_box "$(remote_log_gather_remote_snippet)")" || akrc=$?
 REMOTELOG_SINK="$(remote_log_sink_ip "$CAMERA_NAME")" || REMOTELOG_SINK=""   # the reason goes to stderr
-REMOTELOG_VERDICT="$(remote_log_verdict "$REMOTELOG_BLOCK" "$REMOTELOG_SINK")"
+# issue 1569: the files carry strih.lan, and the box must resolve it to the venue strih above
+REMOTELOG_HOST="$(remote_log_sink_host "$CAMERA_NAME")" || REMOTELOG_HOST="<unresolved>"   # never empty: that is the IPv4-only verdict
+REMOTELOG_VERDICT="$(remote_log_verdict "$REMOTELOG_BLOCK" "$REMOTELOG_SINK" "$REMOTELOG_HOST")"
 if [ "$akrc" -ne 0 ]; then
   fail "could not reach the box to read the netconsole + systemd-journal-upload state (ssh rc=$akrc, #1311)"
 elif [ "$REMOTELOG_VERDICT" != "ok" ]; then
   fail "off-box remote logging not provisioned: $(printf '%s' "$REMOTELOG_VERDICT" | tr '\n' ' ' | sed 's/FAIL: //g')"
 else
-  ok "off-box remote logging live: netconsole armed -> ${REMOTELOG_SINK}:${REMOTE_LOG_NETCONSOLE_PORT} + systemd-journal-upload -> $(remote_log_journal_url "$REMOTELOG_SINK") (this box's venue strih; the next #1309 stick death ships its kernel+journal off-box, #1311, issue 1394)"
+  ok "off-box remote logging live: netconsole armed -> ${REMOTELOG_SINK}:${REMOTE_LOG_NETCONSOLE_PORT} + systemd-journal-upload -> $(remote_log_journal_url "${REMOTELOG_HOST:-$REMOTELOG_SINK}") (${REMOTELOG_HOST:-the sink} = this box's venue strih; the next #1309 stick death ships its kernel+journal off-box, #1311, issue 1394)"
 fi
 
 # (be) tally light over USB (issue 1578) -- HARD FAIL --------------------------------------------------

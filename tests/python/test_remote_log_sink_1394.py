@@ -147,7 +147,7 @@ def test_the_resolver_leaves_the_callers_shell_alone_and_survives_noglob():
 def test_the_generators_bake_the_given_sink_and_refuse_none():
     r = _bash('remote_log_netconsole_setup_script_content "$1"', "10.77.8.202")
     assert r.returncode == 0, r.stderr
-    assert 'SINK_IP="10.77.8.202"' in r.stdout and "DEV1" not in r.stdout and "dev1" not in r.stdout
+    assert 'SINK_HOST="10.77.8.202"' in r.stdout  # issue 1569: the script resolves a name into SINK_IP and "DEV1" not in r.stdout and "dev1" not in r.stdout
     r2 = subprocess.run(["bash", "-n"], input=r.stdout, capture_output=True, text=True)
     assert r2.returncode == 0, r2.stderr
     r = _bash('remote_log_journal_upload_conf_content "$1"', "10.77.8.202")
@@ -187,8 +187,9 @@ def test_setup_device_resolves_the_sink_right_after_the_box_name_and_writes_with
     sink = s.index('REMOTE_LOG_SINK_IP="$(remote_log_sink_ip "$CAMERA_NAME")"')
     assert name < sink < s.index("\nensure_root_writable\n") < s.index("# STEP 1: Set hostname")
     assert "|| fail \"no venue log sink for" in s[sink:sink + 300]
-    assert 'remote_log_netconsole_setup_script_content "$REMOTE_LOG_SINK_IP" > "$REMOTE_LOG_NC_SCRIPT_PATH"' in s
-    assert 'remote_log_journal_upload_conf_content "$REMOTE_LOG_SINK_IP" > "$REMOTE_LOG_JU_CONF_PATH"' in s
+    # issue 1569 (owner 8.12.2026): the files carry the name strih.lan; the fact IP stays the venue check
+    assert 'remote_log_netconsole_setup_script_content "$REMOTE_LOG_SINK_HOST" > "$REMOTE_LOG_NC_SCRIPT_PATH"' in s
+    assert 'remote_log_journal_upload_conf_content "$REMOTE_LOG_SINK_HOST" > "$REMOTE_LOG_JU_CONF_PATH"' in s
     assert "REMOTE_LOG_DEV1_IP" not in s and "REMOTE_LOG_JOURNAL_URL" not in s
 
 
@@ -197,7 +198,7 @@ def test_verify_device_ak_grades_against_the_boxs_own_sink():
     ak = s.index("\n# (ak) off-box remote logging")
     block = s[ak:s.index("\n# (", ak + 10)]
     assert 'REMOTELOG_SINK="$(remote_log_sink_ip "$CAMERA_NAME")"' in block
-    assert 'remote_log_verdict "$REMOTELOG_BLOCK" "$REMOTELOG_SINK"' in block
+    assert 'remote_log_verdict "$REMOTELOG_BLOCK" "$REMOTELOG_SINK" "$REMOTELOG_HOST"' in block  # issue 1569
     assert "dev1:" not in block and "REMOTE_LOG_JOURNAL_URL" not in block
 
 

@@ -52,7 +52,7 @@ def _snv_jxs_camera():
     """(camN, target) of the first JPEG XS camera strih-snv lists in the committed layout (issue 1569: which
     cameras that is follows rig_layout, cam5 is on no strih in `joint` since 1.12.2026)."""
     n, port = _fact("strih-snv", "STRIH_JXS_CAMERAS").split()[0].split(":")
-    return f"cam{n}", f"{_fact('strih-snv', 'STRIH_IP')}:{port}"
+    return f"cam{n}", f"strih.lan:{port}"  # issue 1569 (owner 8.12.2026): the name, never the fact IP
 
 
 JXS_KEYS = ("STRIH_JXS_CAMERAS", "STRIH_JXS_CAMERA_PIN_MS", "STRIH_JXS_CAMERA_MAX_BPP", "STRIH_JXS_PROGRAM_PORT",
@@ -85,7 +85,7 @@ def test_every_camera_resolves_its_declared_target_or_none():
             seen.append(n)
             r = _bash('cambox_jxs_target "$1"', f"cam{n}")
             assert r.returncode == 0, r.stderr
-            want = f"{ip}:{jxs[n]}" if n in jxs else "none"
+            want = f"strih.lan:{jxs[n]}" if n in jxs else "none"  # issue 1569: by name; ip still lists the venue
             assert r.stdout == want + "\n", (n, r.stdout)
     assert sorted(seen) == sorted(set(seen)), "every listed camera once, whichever strih has it"
     sys.path.insert(0, str(REPO / "scripts"))
@@ -101,9 +101,10 @@ def test_every_camera_resolves_its_declared_target_or_none():
 @pytest.mark.separate_layout
 def test_the_live_snv_ports_of_31_10_are_kept_and_the_pp_cameras_target_strih_pp():
     # issue 1535 (owner 18.11.2026): the PP cameras on the JPEG XS link, port 7000+N on strih-pp
-    want = {"cam2": "10.77.9.202:7002", "cam3": "10.77.9.202:7003", "cam5": "10.77.9.202:7000",
-            "cam1": "10.77.8.202:7001", "cam4": "10.77.8.202:7004", "cam6": "10.77.8.202:7006",
-            "cam7": "10.77.8.202:7007"}
+    # issue 1569 (owner 8.12.2026): every camera addresses its venue strih as strih.lan
+    want = {"cam2": "strih.lan:7002", "cam3": "strih.lan:7003", "cam5": "strih.lan:7000",
+            "cam1": "strih.lan:7001", "cam4": "strih.lan:7004", "cam6": "strih.lan:7006",
+            "cam7": "strih.lan:7007"}
     for cam, t in want.items():
         assert _bash('cambox_jxs_target "$1"', cam).stdout.strip() == t, cam
 
@@ -111,7 +112,7 @@ def test_the_live_snv_ports_of_31_10_are_kept_and_the_pp_cameras_target_strih_pp
 @pytest.mark.separate_layout
 def test_a_camera_its_venue_strih_does_not_declare_targets_none(tmp_path):
     d = _ndi_only_pp(tmp_path)
-    want = {"cam2": "10.77.9.202:7002", "cam3": "10.77.9.202:7003", "cam5": "10.77.9.202:7000",
+    want = {"cam2": "strih.lan:7002", "cam3": "strih.lan:7003", "cam5": "strih.lan:7000",
             "cam1": "none", "cam4": "none", "cam6": "none", "cam7": "none"}
     for cam, t in want.items():
         assert _bash('cambox_jxs_target "$1"', cam, env={"STRIH_BOXES_DIR": str(d)}).stdout.strip() == t, cam
@@ -358,11 +359,11 @@ def test_verify_device_documents_places_and_runs_ay(tmp_path):
     block = s[ay:s.find("\n# (", ay + 10)]
     assert "fail " in block and 'warn "' not in block
     assert re.search(r'(?m)^\. "\$HERE/lib/cambox-jxs-target\.sh"', s)
-    box = _box(tmp_path, etc=_content("10.77.9.202:7003"), running="10.77.9.202:7003")
+    box = _box(tmp_path, etc=_content("strih.lan:7003"), running="strih.lan:7003")  # issue 1569
     canned = _gather(box)
     prelude = ('ok() { echo "OK $1"; }\nfail() { echo "FAIL $1"; }\n'
                'ssh_box() { printf "%s" "$AY_BLOCK"; return "${AY_RC:-0}"; }\nCAMERA_NAME=cam3\n')
-    for env, want in (({"AY_BLOCK": canned}, "OK JPEG XS link target 10.77.9.202:7003"),
+    for env, want in (({"AY_BLOCK": canned}, "OK JPEG XS link target strih.lan:7003"),
                       ({"AY_BLOCK": "JXS_DROPIN_SHA=__ABSENT__\n"}, "FAIL JPEG XS link target:"),
                       ({"AY_BLOCK": "", "AY_RC": "255"}, "FAIL could not reach the box")):
         r = _bash(prelude + block, env=env)
@@ -493,7 +494,7 @@ def test_apply_refuses_a_bad_target():
 
 def test_the_cli_prints_the_target_and_the_program():
     cam, target = _snv_jxs_camera()
-    assert target.startswith("10.77.9.202:"), target
+    assert target.startswith("strih.lan:"), target  # issue 1569: by name
     r = subprocess.run(["bash", str(LIB), "--target", cam], capture_output=True, text=True, timeout=60)
     assert r.returncode == 0 and r.stdout == target + "\n", r.stderr
     r = subprocess.run(["bash", str(LIB), "--apply-program", cam], capture_output=True, text=True, timeout=60)

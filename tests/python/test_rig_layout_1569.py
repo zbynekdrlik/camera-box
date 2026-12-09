@@ -223,7 +223,9 @@ def test_each_camera_has_one_strih_one_target_and_one_port(layout):
                     'for c in "$@"; do echo "$c $(cambox_jxs_target "$c") $(remote_log_sink_ip "$c") '
                     '$(remote_log_camera_venue "$c")"; done', *CAMS, boxes=boxes))
     rows = {c: rest for c, *rest in (line.split() for line in out.splitlines())}
-    assert {c: r[0] for c, r in rows.items()} == TARGETS[name]
+    # issue 1569: the cambox target names strih.lan; TARGETS keeps which venue strih (by its IP) resolves it
+    assert {c: r[0] for c, r in rows.items()} == {
+        c: (t if t == "none" else "strih.lan:" + t.split(":")[1]) for c, t in TARGETS[name].items()}
     off = OFF if name == "joint" else []
     for cam in off:  # on no strih: no JPEG XS target, and the log lookups refuse it by name
         assert rows.pop(cam) == ["none"], cam
@@ -234,7 +236,8 @@ def test_each_camera_has_one_strih_one_target_and_one_port(layout):
     assert len(set(jxs)) == len(jxs), "no two cameras share a target"
     for cam, (target, sink, venue) in rows.items():
         if target != "none":
-            assert sink == target.split(":")[0], "one strih: the log sink is the JPEG XS target's box"
+            assert target.split(":")[0] == "strih.lan", "issue 1569: the target names the venue strih by name"
+            assert sink == TARGETS[name][cam].split(":")[0], "one strih: the log sink is the JPEG XS target's box"
         assert sink == ("10.77.9.202" if name == "joint" or cam in SNV_TARGETS else "10.77.8.202"), cam
         assert venue == {"10.77.9.202": "snv", "10.77.8.202": "pp"}[sink], cam
     listed = [n for f in ("strih-snv", "strih-pp")
