@@ -1977,7 +1977,7 @@ akrc=0
 REMOTELOG_BLOCK="$(ssh_box "$(remote_log_gather_remote_snippet)")" || akrc=$?
 REMOTELOG_SINK="$(remote_log_sink_ip "$CAMERA_NAME")" || REMOTELOG_SINK=""   # the reason goes to stderr
 # issue 1569: the files carry strih.lan, and the box must resolve it to the venue strih above
-REMOTELOG_HOST="$(remote_log_sink_host "$CAMERA_NAME")" || REMOTELOG_HOST=""
+REMOTELOG_HOST="$(remote_log_sink_host "$CAMERA_NAME")" || REMOTELOG_HOST="<unresolved>"   # never empty: that is the IPv4-only verdict
 REMOTELOG_VERDICT="$(remote_log_verdict "$REMOTELOG_BLOCK" "$REMOTELOG_SINK" "$REMOTELOG_HOST")"
 if [ "$akrc" -ne 0 ]; then
   fail "could not reach the box to read the netconsole + systemd-journal-upload state (ssh rc=$akrc, #1311)"

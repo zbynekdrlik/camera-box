@@ -85,8 +85,8 @@ cambox_jxs_target() {
   ip="${row%%$'\t'*}"
   port="${row##*$'\t'}"
   # Issue 1569 (owner ROZHODNUTE 8.12.2026): the venue strih by name (vstack's JxsSocket::connect resolves
-  # it, the cambox link retries a failed connect); the fact IP above only proves a venue lists the camera.
-  remote_log_ipv4_ok "$ip" || { echo "cambox-jxs: ${1-}: the venue STRIH_IP '${ip}' is not IPv4 (issue 1387)" >&2; return 1; }
+  # it, the cambox link retries a failed connect); the fact IP above (already IPv4-checked by the row
+  # lookup) only proves a venue lists the camera.
   ip="$CAMBOX_STRIH_HOST"
   if [ "$port" = none ]; then
     printf 'none\n'
