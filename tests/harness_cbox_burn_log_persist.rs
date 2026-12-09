@@ -247,3 +247,78 @@ fn recording_e2e_persists_burn_logs_before_the_verdict_step() {
          on the default VERDICT_ON_STREAM path), while the boxes are still reachable"
     );
 }
+
+// --- issue 1569 audit (1.12.2026): the burn-log path follows the ROLE, the file name the REAL box ---
+//
+// With cam5 as the SOURCE and cam1 as an ALL_CAMBOX secondary, the source was persisted under
+// the label `cam1` (bare /tmp/cbox-burn.log) and the secondary loop then persisted the real cam1
+// to the SAME `cam1-cbox-burn-<RUN>.log` from the bare path, while cam1's secondary unit writes
+// /tmp/cbox-burn-cam1.log. capture_drop_window.py and the attribution tools read the wrong log.
+
+#[test]
+fn remote_path_follows_the_role_not_the_camera_name_1569() {
+    let (ok, src) = run("cbox_burn_log_remote_path cam5 source");
+    assert!(ok);
+    assert_eq!(
+        src, "/tmp/cbox-burn.log",
+        "issue 1569: the SOURCE camera's burn unit writes the bare log whatever its name"
+    );
+    let (ok, sec) = run("cbox_burn_log_remote_path cam1 secondary");
+    assert!(ok);
+    assert_eq!(
+        sec, "/tmp/cbox-burn-cam1.log",
+        "issue 1569: cam1 as a SECONDARY writes /tmp/cbox-burn-cam1.log, never the bare log"
+    );
+}
+
+#[test]
+fn persist_secondary_cam1_pulls_its_infixed_log_1569() {
+    let dir = scratch("sec-cam1");
+    install_fake_sshpass(&dir);
+    let (ok, argv, _stderr) = persist(&dir, "pw 10.0.0.61 cam1 55 /o secondary", "0");
+    assert!(ok);
+    assert!(
+        argv.contains("root@10.0.0.61:/tmp/cbox-burn-cam1.log"),
+        "issue 1569: a secondary cam1 is pulled from its own infixed log: {argv}"
+    );
+    assert!(argv.contains("/o/cam1-cbox-burn-55.log"), "{argv}");
+}
+
+#[test]
+fn persist_source_cam5_lands_under_its_real_name_1569() {
+    let dir = scratch("src-cam5");
+    install_fake_sshpass(&dir);
+    let (ok, argv, _stderr) = persist(&dir, "pw 10.0.0.65 cam5 55 /o source", "0");
+    assert!(ok);
+    assert!(argv.contains("root@10.0.0.65:/tmp/cbox-burn.log"), "{argv}");
+    assert!(
+        argv.contains("/o/cam5-cbox-burn-55.log"),
+        "issue 1569: the source is persisted under its REAL name, so it never collides with a \
+         secondary cam1: {argv}"
+    );
+}
+
+#[test]
+fn recording_e2e_persists_the_source_under_camera_name_with_roles_1569() {
+    let s = recording_e2e_text();
+    let block_start = s
+        .find("#716: persist each cam-box burn-run fps log")
+        .expect("persist block");
+    let block = &s[block_start..block_start + 2500];
+    assert!(
+        block.contains(
+            "cbox_burn_log_persist \"$CAM_PW\" \"$CAM1_IP\" \"$CAMERA_NAME\" \"$RUN_ID\" \"$OUTDIR\" source"
+        ),
+        "issue 1569: the source is persisted under $CAMERA_NAME with the source role"
+    );
+    assert!(
+        block.contains(
+            "cbox_burn_log_persist \"$CAM_PW\" \"$_bl_ip\" \"$_bl_cn\" \"$RUN_ID\" \"$OUTDIR\" secondary"
+        ),
+        "issue 1569: every secondary is persisted with the secondary role"
+    );
+    assert!(
+        block.contains("cbox_burn_log_dest_name \"$CAMERA_NAME\" \"$RUN_ID\""),
+        "issue 1569: the capture-drop window reads the SOURCE camera's persisted log"
+    );
+}
