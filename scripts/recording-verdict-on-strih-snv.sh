@@ -100,7 +100,10 @@ strih_lx_lowprio_prefix() {
 # calling build_onstrihlx_command / strih_lx_lowprio_prefix) does NOT trigger arg-parsing / ssh
 # against the sourcing shell's $@.
 main() {
-  local STRIH_LX_BOX="${STRIH_LX_BOX:-$(obs_fleet_host strih-snv)}"
+  # issue 1584 review: STRIH_LX_BOX, else strih-snv's fleet address; a fleet list without the row stops here
+  # by name, before any copy (a `local X="$(...)"` would have hidden the miss and dialled `newlevel@`)
+  local STRIH_LX_BOX="${STRIH_LX_BOX:-}"
+  [ -n "$STRIH_LX_BOX" ] || STRIH_LX_BOX="$(obs_fleet_host_required strih-snv recording-verdict-on-strih-snv.sh STRIH_LX_BOX)" || exit 2
   local STRIH_USER="${STRIH_USER:-newlevel}"
   local STRIH_PW="${STRIH_PW:-newlevel}"
   local VERDICT_BIN=""                                 # the dev1 recording-verdict the E2E downloaded

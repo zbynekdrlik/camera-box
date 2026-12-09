@@ -374,7 +374,7 @@ strih_box_validate() {
         fi ;;
       *) echo "strih-box ${name}: STRIH_PROGRAM_VBAN_LEG '${lg}' must be mac:<MAC> (a second NIC), vlan:<id> (a tagged VLAN on the rig NIC) or none" >&2; bad=1 ;;
     esac
-    if [ "${la#dhcp:}" != "$la" ] || [ "${la#static:}" != "$la" ] || [ "${f[STRIH_DANTE_DEVICES]}" != none ]; then _strih_box_dante_leg_addr_ok "$name" "${f[STRIH_DANTE_DEVICES]}" "$la" "${f[STRIH_VENUE]}" || bad=1   # issues 1553 + 1584
+    if [ "${la#dhcp:}" != "$la" ] || [ "${la#static:}" != "$la" ] || [ "${f[STRIH_DANTE_DEVICES]}" != none ]; then _strih_box_dante_leg_addr_ok "$name" "${f[STRIH_DANTE_DEVICES]}" "$la" "${f[STRIH_VENUE]}" "${f[STRIH_IP]}" || bad=1   # issues 1553 + 1584
     elif ! _strih_box_ipv4 "$la"; then echo "strih-box ${name}: STRIH_PROGRAM_VBAN_LEG_ADDR '${la}' must be the box's IPv4 address on the leg" >&2; bad=1
     elif [ "$la" = "${f[STRIH_IP]}" ]; then echo "strih-box ${name}: STRIH_PROGRAM_VBAN_LEG_ADDR '${la}' must not be the rig address STRIH_IP" >&2; bad=1
     fi

@@ -634,10 +634,12 @@ REMOTE
 #
 # The per-box burn targets (host=ip, input=the program-feeding NDI source the recording captures).
 # Overridable; defaults mirror the recording-e2e BURN_TARGETS (the prod program inputs).
-# issue 1584: the defaults are the fleet facts; a fleet table without the row (a test override) leaves
-# the address empty, so its first dial fails by name instead of reaching a guessed box
+# issue 1584: the defaults are the fleet facts. A fleet table without the row (an OBS_FLEET override) and no
+# explicit address stops the switch right here by name, before anything is dialled (never an empty host).
 STRIH_IP="${STRIH_IP:-$(obs_fleet_host strih-snv || true)}"
 STREAM_IP="${STREAM_IP:-$(obs_fleet_host stream-snv || true)}"
+: "${STRIH_IP:?is unset and the fleet list has no strih-snv row (scripts/lib/obs-fleet.sh, or the OBS_FLEET override) -- rig-mode refuses an empty host (issue 1584)}"
+: "${STREAM_IP:?is unset and the fleet list has no stream-snv row (scripts/lib/obs-fleet.sh, or the OBS_FLEET override) -- rig-mode refuses an empty host (issue 1584)}"
 # issue 1387 slice 1b: on a JPEG XS venue (the box facts) the TEST burns follow the measured JPEG XS
 # inputs: this presets STRIH_PROG_SOURCE / STREAM_PROG_SOURCE (the defaults below then never fire).
 # A venue it cannot resolve keeps the NDI defaults with a WARNING (an EVENT switch must still run).

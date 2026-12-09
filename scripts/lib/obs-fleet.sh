@@ -237,6 +237,19 @@ obs_fleet_host() {
   local e; e="$(_obs_fleet_entry "${1:-}")" || return 1
   e="${e#*|}"; printf '%s' "${e%%|*}"
 }
+# obs_fleet_host_required <name> <tool> [override-var] -> the row's host, rc 0; rc 1 + ONE named stderr line
+# when the list has no row for <name> (an OBS_FLEET override without it) or the row's host is empty. The
+# caller stops by name instead of handing an empty host on (issue 1584 review: a `$(obs_fleet_host X)`
+# default turned a missing row into ssh `newlevel@`, a silent alarm, a plan for no box).
+obs_fleet_host_required() {
+  local name="${1:-}" tool="${2:-this tool}" var="${3:-}" h=""
+  h="$(obs_fleet_host "$name")" || h=""
+  if [ -z "$h" ]; then
+    echo "ERROR: ${tool}: the fleet list has no '${name}' row (scripts/lib/obs-fleet.sh, or the OBS_FLEET override)${var:+ and ${var} is unset} -- no address to dial, refusing an empty host (issue 1584)" >&2
+    return 1
+  fi
+  printf '%s' "$h"
+}
 obs_fleet_class() {
   local e; e="$(_obs_fleet_entry "${1:-}")" || return 1
   e="${e#*|}"; e="${e#*|}"; printf '%s' "${e%%|*}"
@@ -435,9 +448,14 @@ obs_fleet_class_for_host() {
 # NOT a linux-genlock fleet box; returns 1 with a named error on stderr when it IS -- the one-line
 # class gate every Windows-only dev1 tool (a .ps1 driver, a schtasks install, a PowerShell planner)
 # calls before touching HOST, so a Windows action can never be emitted for a Linux box (issue 1317
-# part 3). An address the fleet list does not know passes (an explicit ops target is authoritative).
+# part 3). An address the fleet list does not know passes (an explicit ops target is authoritative); an EMPTY
+# one never does (issue 1584 review: a caller whose own lookup missed must not read as "not a Linux box").
 obs_fleet_refuse_linux_target() {
   local host="${1:-}" tool="${2:-this tool}" cls
+  if [ -z "$host" ]; then
+    echo "ERROR: ${tool}: no target address (empty) -- refusing; an empty host is never 'not a Linux box' (issue 1584)" >&2
+    return 1
+  fi
   cls="$(obs_fleet_class_for_host "$host")" || return 0
   [ "$cls" = "linux-genlock" ] || return 0
   echo "ERROR: ${tool} is Windows-only, but ${host} is a linux-genlock fleet box (scripts/lib/obs-fleet.sh) -- refusing to emit a Windows action for a Linux box (issue 1317)" >&2

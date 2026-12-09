@@ -194,8 +194,7 @@ EOF
 # dev2 because the stream box's ML load caused OBS render lag during live). Prints the schtasks
 # commands (single-sourced in avsync_disable_stream_tasks_cmds) for the win-stream-snv MCP Shell.
 retire_plan() {
-  local mcp="win-stream-snv" box_ip
-  box_ip="$(obs_fleet_host stream-snv)"
+  local mcp="win-stream-snv" box_ip="${1:?retire_plan needs the stream box address}"
   cat <<PLAN
 # ===== #1331 avsync stream-box RETIREMENT plan (${mcp}, ${box_ip}) =====
 # The A/V-sync (SyncNet) measurement moved OFF this encoding box onto dev2 (scripts/
@@ -228,11 +227,12 @@ main() {
       *) echo "unknown arg: $1" >&2; usage >&2; exit 2 ;;
     esac
   done
-  obs_fleet_refuse_linux_target "$(obs_fleet_host stream-snv)" avsync-watchdog-install.sh || exit 2
-  if [ "$mode" = "retire" ]; then retire_plan; return 0; fi
-
+  # issue 1584 review: the address is resolved ONCE, and a fleet list without the row stops here by name
   local mcp="win-stream-snv" box_ip
-  box_ip="$(obs_fleet_host stream-snv)"
+  box_ip="$(obs_fleet_host_required stream-snv avsync-watchdog-install.sh)" || exit 2
+  obs_fleet_refuse_linux_target "$box_ip" avsync-watchdog-install.sh || exit 2
+  if [ "$mode" = "retire" ]; then retire_plan "$box_ip"; return 0; fi
+
   local vlc_monitor_xml keepalive_xml
   vlc_monitor_xml="$(build_boot_task_xml "avsync-vlc-monitor" 'C:\avsync\avsync-vlc-monitor.ps1' \
     "#807 camera-box avsync-vlc-monitor -- self-verifying VLC program-audio babysitter")"

@@ -169,7 +169,11 @@ avsync_heartbeat_ssh_prefix_argv() {
       printf '%s\n' ssh -o StrictHostKeyChecking=no -o ConnectTimeout=8 "${AVSYNC_HB_DEV2_SSH:-newlevel@dev2}"
       ;;
     stream)
-      printf '%s\n' sshpass -p "${STREAM_PW:-newlevel}" ssh -o StrictHostKeyChecking=no -o ConnectTimeout=8 "${STREAM_USER:-newlevel}@${STREAM_IP:-$(obs_fleet_host stream-snv 2>/dev/null)}"
+      # issue 1584 review: STREAM_IP, else stream-snv's fleet address; a fleet list without the row is a
+      # named rc 1 with no argv (the callers read no argv as "no transport"), never an ssh to `newlevel@`
+      local ip="${STREAM_IP:-}"
+      [ -n "$ip" ] || ip="$(obs_fleet_host_required stream-snv avsync-heartbeat STREAM_IP)" || return 1
+      printf '%s\n' sshpass -p "${STREAM_PW:-newlevel}" ssh -o StrictHostKeyChecking=no -o ConnectTimeout=8 "${STREAM_USER:-newlevel}@${ip}"
       ;;
     *) return 1 ;;
   esac

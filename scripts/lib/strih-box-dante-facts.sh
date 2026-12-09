@@ -169,23 +169,24 @@ _strih_box_audio_sync_ok() {
 # strih_lx_program_audio_sync_ms -> the loaded box's STRIH_PROGRAM_AUDIO_SYNC_MS (issue 1569).
 strih_lx_program_audio_sync_ms() { strih_box_fact STRIH_PROGRAM_AUDIO_SYNC_MS; }
 
-# _strih_box_dante_leg_addr_ok NAME DEVICES LEG_ADDR [VENUE] -> a Dante leg's STRIH_PROGRAM_VBAN_LEG_ADDR is one of
+# _strih_box_dante_leg_addr_ok NAME DEVICES LEG_ADDR [VENUE] [RIG_IP] -> a Dante leg's STRIH_PROGRAM_VBAN_LEG_ADDR is one of
 # two forms, never a bare address (a bare IPv4 stays the VBAN-only leg's, the console unicasts VBAN to it, so both
 # forms are refused there):
 #   * `dhcp:A.B.C.0/24` -- issue 1553 (owner HARD rule 30.11.2026, comments 7288560339 / 7288585461): the subnet the
 #     lease and the table-70 rule live in, never a host;
 #   * `static:A.B.C.D/24` -- issue 1584 (owner 9.12.2026, comment 7561943431: the SNV PCs take a static address in
 #     the OS on both legs, so the rig survives a router / DHCP outage). SNV only (VENUE `snv`): PP stays DHCP.
-#     A.B.C.D is a host of its /24 (1..254), ASCII digits, no leading zero.
+#     A.B.C.D is a host of its /24 (1..254), ASCII digits, no leading zero, and neither the rig address RIG_IP
+#     (STRIH_IP) nor a host of its /24 (the bare VBAN-leg address's rule, issue 1584 review).
 # rc 1 + one stderr line.
 _strih_box_dante_leg_addr_ok() {
-  local name="$1" dev="$2" la="$3" venue="${4-}" sub="${3#dhcp:}"
+  local name="$1" dev="$2" la="$3" venue="${4-}" rig="${5-}" sub="${3#dhcp:}"
   if [ "$dev" = none ]; then
     echo "strih-box ${name}: STRIH_PROGRAM_VBAN_LEG_ADDR '${la}': dhcp: / static: are a Dante leg's (STRIH_DANTE_DEVICES); a VBAN-only leg keeps the fixed IPv4 the console sends to (issue 1553)" >&2
     return 1
   fi
   if [ "${la#static:}" != "$la" ]; then
-    _strih_box_static_leg_ok "$name" "$la" "$venue"
+    _strih_box_static_leg_ok "$name" "$la" "$venue" "$rig"
     return
   fi
   if [ "$sub" = "$la" ]; then
@@ -198,12 +199,12 @@ _strih_box_dante_leg_addr_ok() {
   fi
 }
 
-# _strih_box_static_leg_ok NAME LEG_ADDR VENUE -> rc 0 iff LEG_ADDR is `static:A.B.C.D/24` on an `snv` box (issue
+# _strih_box_static_leg_ok NAME LEG_ADDR VENUE [RIG_IP] -> rc 0 iff LEG_ADDR is `static:A.B.C.D/24` on an `snv` box (issue
 # 1584): four octets of ASCII digits (spelled out, never a locale range: ci-testing-gotchas.md), no leading zero,
 # each <= 255, the host part 1..254, the prefix exactly 24 (the leg's route lives in table 70 as one /24). rc 1 +
 # one stderr line otherwise.
 _strih_box_static_leg_ok() {
-  local name="$1" la="$2" venue="${3-}" a o n=0 LC_ALL=C
+  local name="$1" la="$2" venue="${3-}" rig="${4-}" a o n=0 LC_ALL=C
   local oct='(0|[123456789][0123456789]{0,2})'
   if [ "$venue" != snv ]; then
     echo "strih-box ${name}: STRIH_PROGRAM_VBAN_LEG_ADDR '${la}': static: is for the SNV boxes only (owner 9.12.2026, issue 1584); venue '${venue}' keeps dhcp:<A.B.C>.0/24" >&2
@@ -224,6 +225,15 @@ _strih_box_static_leg_ok() {
   done
   if [ "$n" -ne 4 ] || [ "${a##*.}" -lt 1 ] || [ "${a##*.}" -gt 254 ]; then
     echo "strih-box ${name}: STRIH_PROGRAM_VBAN_LEG_ADDR '${la}': the address must be a host of its /24 (1..254, issue 1584)" >&2
+    return 1
+  fi
+  # the leg's address is never the rig's: the table-70 rule `from <addr>` would claim the box's rig traffic
+  if [ -n "$rig" ] && [ "$a" = "$rig" ]; then
+    echo "strih-box ${name}: STRIH_PROGRAM_VBAN_LEG_ADDR '${la}' must not be the rig address STRIH_IP (${rig}) (issue 1584)" >&2
+    return 1
+  fi
+  if [ -n "$rig" ] && [ "${a%.*}" = "${rig%.*}" ]; then
+    echo "strih-box ${name}: STRIH_PROGRAM_VBAN_LEG_ADDR '${la}' must not be in the rig address's /24 (STRIH_IP ${rig}): the leg is another network (issue 1584)" >&2
     return 1
   fi
 }

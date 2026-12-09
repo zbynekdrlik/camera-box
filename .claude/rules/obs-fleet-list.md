@@ -389,6 +389,17 @@ lives on ONE fact line and every consumer reads it:
   code path that needs it: `obs_phase2.py`'s `fleet:<box>` argparse default). A dev1 unit names the BOX
   (`FROZEN_INPUT_RECEIVER=strih|strih-snv`, resolved every pass), so a flip needs no unit reinstall.
   Docstrings / `--help` / README examples write `<strih-snv>` (the box's fleet address).
+- **A missing row fails BY NAME, never as an empty host (the lane review).** `OBS_FLEET` replaces the
+  whole table, so an override can lack the row, and a bare `$(obs_fleet_host X)` default then hands `""`
+  on (ssh `newlevel@`, a mbc alarm on `:4455` that never fires, a Windows plan for no box). Resolve a
+  default that must exist through `obs_fleet_host_required <box> <tool> [OVERRIDE_VAR]`: the host, or
+  rc 1 + one stderr line naming the box and the variable. A fatal consumer stops (`|| exit 2`; rig-mode
+  `: "${STRIH_IP:?...}"` right after its lookup; the measurement-audio watchdog's `require_tools`); a
+  report-only or watchdog consumer names it and reads nothing (the genlock audit snapshot, frozen-input
+  keeps its NDI defaults). Never `local X="${X:-$(...)}"` (it masks the status) and never
+  `2>/dev/null || true` on a lookup a consumer dials. `obs_fleet_refuse_linux_target ""` refuses (an
+  empty host is never "not a Linux box"). Pinned by `tests/python/test_fleet_host_fail_closed_1584.py`;
+  a test override that runs one of these consumers carries the row (`test_stream_box_consumers_1462.py`).
 - **The guard** `tests/python/test_fleet_address_literals_1584.py`: every address of the renumber table
   (old AND new) may appear only on its fact line, in `targets.md`, in an artifact generated from the
   facts (`scripts/ndi-discovery/ndi-config.v1.json`, the `.ps1` `-Ips` default, `bundle_state_video_nodes.py`,

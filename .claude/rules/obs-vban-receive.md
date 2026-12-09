@@ -771,7 +771,8 @@ outside dstack's slots 4440-4471, and a leg VBAN sender on a Dante box. A box wi
   address) onto the leg, into the output drop. The explicit `ipv4.routes` goes.
 - **SNV: a STATIC address in the OS (issue 1584, owner 9.12.2026, comment 7561943431; PP stays DHCP).** The fact's
   third form `static:<A.B.C.D>/24` (the loader: a Dante leg of an `snv` box only, ASCII digits, no leading zero, a
-  host of its /24; a bare address stays refused, so a grep tells the two forms apart). `strih_vban_leg_addr_norm`
+  host of its /24, never the rig address `STRIH_IP` nor a host of its /24; a bare address stays refused, so a grep
+  tells the two forms apart). `strih_vban_leg_addr_norm`
   turns it into the bare address for every leg reader, so the leg takes the static branch of the profile:
   `ipv4.method manual`, exactly `<addr>/24`, the rule `from <addr> table 70`, route-table 70, metric 900,
   never-default, no routes / DNS, dad-timeout 0, IPv6 off; verify item 9 grades that address (a DHCP leg or another

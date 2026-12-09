@@ -81,7 +81,10 @@ build_onbox_command() {
 # Parse flags + emit the full plan. Wrapped in a function so SOURCING the script (a unit test
 # calling build_onbox_command) does NOT trigger arg-parsing against the sourcing shell's $@.
 main() {
-  local STREAM_BOX="${STREAM_BOX:-$(obs_fleet_host stream-snv)}"
+  # issue 1584 review: STREAM_BOX, else stream-snv's fleet address; a fleet list without the row stops here
+  # by name (a `local X="$(...)"` would have hidden the miss and planned for an empty box)
+  local STREAM_BOX="${STREAM_BOX:-}"
+  [ -n "$STREAM_BOX" ] || STREAM_BOX="$(obs_fleet_host_required stream-snv recording-verdict-on-stream.sh STREAM_BOX)" || exit 2
   local STREAM_USER="${STREAM_USER:-newlevel}"
   local STREAM_PW="${STREAM_PW:-newlevel}"
   local VERDICT_EXE='C:\camera-box\recording-verdict.exe'
