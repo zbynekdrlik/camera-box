@@ -751,7 +751,7 @@ def _edit(root, name, old, new):
     ("strih-boxes/strih-snv.env", "\nSTRIH_CAMERAS=2 3 5\n", "\nSTRIH_CAMERAS=2 3\n", "STRIH_CAMERAS is '2 3'"),
     ("strih-boxes/strih-pp.env", "7=cambox-relay@10.77.9.67:8771", "7=cambox-relay@10.77.9.67:8772",
      "STRIH_BKSHADING_RELAYS"),
-    ("strih-boxes/strih-pp.env", "\nSTRIH_JXS_CAMERA_PIN_MS=36\n", "\nSTRIH_JXS_CAMERA_PIN_MS=37\n", "PIN_MS is '37'"),
+    ("strih-boxes/strih-pp.env", "\nSTRIH_JXS_CAMERA_PIN_MS=70\n", "\nSTRIH_JXS_CAMERA_PIN_MS=71\n", "PIN_MS is '71'"),
     ("strih-boxes/strih-pp.env", "\nSTRIH_CAMERA_DEV1_NET=10.76.9\n", "\n", "no STRIH_CAMERA_DEV1_NET"),
     ("strih-boxes/strih-pp.env", "\nSTRIH_CAMERAS=1 4 6 7\n", "\nSTRIH_CAMERAS=1 4 6 7\nSTRIH_CAMERAS=1 4 6 7\n",
      "STRIH_CAMERAS twice"),
@@ -813,10 +813,10 @@ def test_a_camera_a_third_strih_lists_is_refused(tree):
 
 def _paths(root):
     return [root / "scripts" / "strih-boxes" / "strih-snv.env", root / "scripts" / "strih-boxes" / "strih-pp.env",
-            root / "scripts" / "bundle_state_video_nodes.py"]
+            root / "scripts" / "strih-boxes" / "stream-pp.env", root / "scripts" / "bundle_state_video_nodes.py"]
 
 
-@pytest.mark.parametrize("fail_at", [1, 2, 3])
+@pytest.mark.parametrize("fail_at", [1, 2, 3, 4])
 @pytest.mark.parametrize("error", [OSError("no space"), KeyboardInterrupt()])
 @pytest.mark.parametrize("after", [False, True])
 def test_a_failed_write_puts_every_file_back(tree, monkeypatch, fail_at, error, after):
