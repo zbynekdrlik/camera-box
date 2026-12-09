@@ -24,19 +24,16 @@
 #       rc 0 iff every box reads PASS (box_only accepted: nothing is streamed before the run), else 1.
 #       While any box reads UNKNOWN (a window still filling after a restart) it re-reads every
 #       EVENT_STREAM_OUTPUT_POLL_S (20 s) for at most EVENT_STREAM_OUTPUT_SETTLE_S (240 s); FAIL is final.
-#       It reads with EVENT_STREAM_OUTPUT_ABSENT_OK=1: a box whose server predates the route (404, the
-#       tree not redeployed yet) reads ABSENT = a loud NOTE, not graded (the issue-756 opt-in step; the
-#       flip to enforced is an open line on issue 1575). The EVENT contract never sets it.
+#       A box whose server answers 404 on the route (no live counter) reads FAIL at once (issue 1553,
+#       owner 8.12.2026); the issue-1575 rollout opt-in that read it as a NOTE is retired.
 
 _event_stream_output_one() {
   local here="$1" host="$2" t="${EVENT_STREAM_OUTPUT_TIMEOUT:-20}"
   [[ $t =~ ^[123456789][0123456789]*$ ]] || t=20
-  local -a eso_extra=()
-  if [ "${EVENT_STREAM_OUTPUT_ABSENT_OK:-0}" = 1 ]; then eso_extra=(--absent-ok); fi
   local port="${EVENT_STREAM_OUTPUT_PORT:-8899}"
   [[ $port =~ ^[123456789][0123456789]{0,4}$ ]] || port=8899
   timeout "$t" python3 "$here/stream_output_verdict.py" check \
-    --url "http://${host}:${port}/stream-output.json" "${eso_extra[@]}" 2>/dev/null || true
+    --url "http://${host}:${port}/stream-output.json" 2>/dev/null || true
 }
 
 event_stream_output_json() {
@@ -67,12 +64,12 @@ event_stream_output_gate() {
   local settle="${EVENT_STREAM_OUTPUT_SETTLE_S:-240}" poll="${EVENT_STREAM_OUTPUT_POLL_S:-20}"
   [[ $settle =~ ^[0123456789]{1,4}$ ]] || settle=240
   [[ $poll =~ ^[123456789][0123456789]{0,3}$ ]] || poll=20
-  json="$(EVENT_STREAM_OUTPUT_ABSENT_OK=1 event_stream_output_json "$@")"
+  json="$(event_stream_output_json "$@")"
   for ((i = 0; i * poll < settle; i++)); do
     _event_stream_output_any_unknown "$json" || break
     echo "    stream output window still filling (UNKNOWN) -- re-read in ${poll} s ($(( (i + 1) * poll ))/${settle} s)"
     sleep "$poll"
-    json="$(EVENT_STREAM_OUTPUT_ABSENT_OK=1 event_stream_output_json "$@")"
+    json="$(event_stream_output_json "$@")"
   done
   shift
   while [ "$#" -ge 2 ]; do
@@ -84,7 +81,6 @@ event_stream_output_gate() {
     echo "    ${name}: stream output ${verdict}"
     case "$verdict" in
       PASS*) ;;
-      ABSENT*) echo "    ${name}: NOTE -- opt-in step (issue 1575): not graded until the box's server serves the window" ;;
       *) rc=1 ;;
     esac
   done
