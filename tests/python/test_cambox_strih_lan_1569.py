@@ -231,3 +231,37 @@ def test_verify_device_never_hands_the_verdict_an_empty_name():
     assert '|| REMOTELOG_HOST="<unresolved>"' in block
     v = _verdict(_block(), host="<unresolved>")
     assert "FAIL: the wanted sink name '<unresolved>' is not strih.lan" in v
+
+
+# --- deep review 9.12.2026 --------------------------------------------------------------------------------
+
+PROGRAM_INPUTS = REPO / "scripts" / "lib" / "program-inputs.sh"
+
+
+def _burn_setenv(tmp_path, env_line):
+    b = tmp_path / "burnbin"
+    b.mkdir(exist_ok=True)
+    _exe(b / "systemctl", f"#!/bin/bash\nprintf '%s\\n' '{env_line}'\n")
+    _exe(b / "hostname", "#!/bin/bash\necho cam2\n")
+    return _bash(PROGRAM_INPUTS, 'eval "$(cambox_jxs_burn_setenv_resolve_cmd)"; printf "[%s]" "$CAMBOX_JXS_BURN_SETENV"',
+                 env={"PATH": f"{b}:{os.environ['PATH']}"})
+
+
+def test_the_e2e_burn_unit_takes_a_strih_lan_target(tmp_path):
+    """The E2E burn unit copies the loaded target: a strih.lan target must reach it, or the burned camera
+    sends NDI only and the JPEG XS inputs freeze."""
+    r = _burn_setenv(tmp_path, "CAMERA_BOX_JXS_TARGET=strih.lan:7002")
+    assert r.stdout.endswith("[--setenv=CAMERA_BOX_JXS_TARGET=strih.lan:7002]"), (r.stdout, r.stderr)
+    for bad in ("evil.lan:7002", "strih.lan", "strih.lan:", "strih.lan:7002;touch x", "strih.lan:7:2"):
+        r = _burn_setenv(tmp_path, f"CAMERA_BOX_JXS_TARGET={bad}")
+        assert r.stdout.endswith("[]") and "WARNING: [jxs-burn]" in r.stderr, bad
+
+
+def test_ak_fails_when_strih_lan_answers_ipv6_first():
+    """vstack's JxsSocket takes the FIRST address getaddrinfo returns; an IPv6 one fails and is not
+    retried, so the camera's JPEG XS stays off. The gather reads the first `getent ahosts` answer."""
+    s = _bash(RL, "remote_log_gather_remote_snippet").stdout
+    assert "STRIH_LAN_FIRST=$(getent ahosts strih.lan" in s
+    v = _verdict(_block() + "\nSTRIH_LAN_FIRST=fd00::202")
+    assert "FAIL: strih.lan answers IPv6 (fd00::202) first on this box" in v
+    assert _verdict(_block() + "\nSTRIH_LAN_FIRST=10.77.9.202") == "ok\n"
