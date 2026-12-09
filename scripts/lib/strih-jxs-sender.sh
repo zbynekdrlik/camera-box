@@ -17,7 +17,9 @@
 #   strih_jxs_program_sender       -> the program input's sender: the venue strih's STRIH_IP (the address its
 #                                     program output sends from).
 #   strih_jxs_camera_sender N      -> a camera input's sender: camN's address from camera_resolve
-#                                     (scripts/camera-set.sh, the static IP setup-device gives the box).
+#                                     (scripts/camera-set.sh, the static IP setup-device gives the box) while
+#                                     the box fact STRIH_JXS_CAMERA_SENDER_BIND is on; "" (any sender) while it
+#                                     is off (supervisor decision 10.12.2026, every box ships off).
 #   strih_jxs_sender_verify_row LOG -> verify item 49's `(jxs-sender)` rows: the live counter (the newest
 #                                     binding line names the sender the input must take) + the gate
 #                                     (foreign_sender summed over the last STRIH_JXS_WINDOWS windows is 0), read
@@ -83,7 +85,14 @@ strih_jxs_program_sender() {
 # (its datagrams count as foreign_sender, verify item 49's (jxs-sender) row FAILs) until the next OBS start
 # (the seeder gives a pick the picked camera's sender) or rig-mode TEST / EVENT (--enforce-mapping).
 strih_jxs_camera_sender() {
-  local n="${1-}"
+  local n="${1-}" bind
+  # supervisor decision 10.12.2026 (issue 1561): off until the obs Kamera pick writes jxs_sender. "" is a real
+  # value: the launch seed and rig-mode's enforce write it over a stale address, so an armed box disarms.
+  bind="$(strih_box_fact STRIH_JXS_CAMERA_SENDER_BIND)" || return 1
+  if [ "$bind" != on ]; then
+    printf '\n'
+    return 0
+  fi
   (
     if ! declare -F camera_resolve >/dev/null; then
       # shellcheck disable=SC2034  # read by camera-set.sh: a given set reads no fact file and prints no NOTE
@@ -111,6 +120,24 @@ for e in json.loads(sys.stdin.read())["inputs"]:
 ' <<<"$man"
 }
 
+# _strih_jxs_camera_bind_off_row NAME STATE BINDING -> the `(jxs-sender)` row of a strih camera input while the box
+# fact STRIH_JXS_CAMERA_SENDER_BIND is off (supervisor decision 10.12.2026): a NOTE, unless the running OBS still
+# takes one address only (a filter a seed armed before the switch), which is the black-on-pick risk the switch
+# removes: that FAILs until the launch seed writes jxs_sender "" over it.
+_strih_jxs_camera_bind_off_row() {
+  local name="${1-}" state="${2-}" bind="${3-}"
+  case "$bind" in
+    '' | - | any | refused) ;;
+    *)
+      if [ "$state" = running ]; then
+        bad "(jxs-sender) '${name}': camera sender binding off (fact STRIH_JXS_CAMERA_SENDER_BIND), but the running OBS still takes datagrams only from ${bind} -- a Kamera pick on it would stay black; the launch seed writes jxs_sender \"\" at the next OBS start (off air: obs_jxs_inputs.py --bootstrap now) (supervisor decision 10.12.2026, issue 1561)"
+        return 0
+      fi
+      ;;
+  esac
+  note "(jxs-sender) '${name}': camera sender binding off (fact STRIH_JXS_CAMERA_SENDER_BIND), obs Kamera pick does not write jxs_sender yet -- it takes datagrams from any sender (supervisor decision 10.12.2026, issue 1561)"
+}
+
 # strih_jxs_sender_verify_row LOG -> verify item 49's `(jxs-sender)` rows, one per JPEG XS input the box's facts
 # declare (owner 8.12.2026: a feature works only with a LIVE counter showing it ON and a gate that FAILs when it
 # is off). The ONE pass of strih_jxs_lost_summary (mode `sender`, strih-jxs-verify.sh) reads the log. A running
@@ -120,8 +147,9 @@ for e in json.loads(sys.stdin.read())["inputs"]:
 # wanted_settings), that camera's declared sender. An input that writes no window line is a NOTE (its sender is
 # off: the lost-slices row grades it). Calls the caller's ok / bad / note; always rc 0.
 strih_jxs_sender_verify_row() {
-  local log="${1-}" rows summary name dcam want shown pick want_eff state sname windows lost frames foreign bind
+  local log="${1-}" rows summary name dcam want shown pick want_eff state sname windows foreign bind bindoff=0
   local -A cam_sender=()
+  [ "$(strih_box_fact STRIH_JXS_CAMERA_SENDER_BIND 2>/dev/null || true)" = on ] || bindoff=1
   if ! rows="$(_strih_jxs_declared_senders)"; then
     bad "(jxs-sender) the box facts do not render the JPEG XS inputs' senders (above) (issue 1561)"
     return 0
@@ -138,10 +166,14 @@ strih_jxs_sender_verify_row() {
   while IFS=$'\t' read -r name dcam want; do
     [ -n "$name" ] || continue
     state="" windows="" foreign="" bind="" shown=""
-    while IFS='|' read -r state sname windows lost frames foreign bind shown; do
+    while IFS='|' read -r state sname windows _ _ foreign bind shown; do
       [ "$sname" = "$name" ] && break
       state=""
     done <<<"$summary"
+    if [ "$bindoff" = 1 ] && _strih_jxs_camera_of "$name" >/dev/null; then
+      _strih_jxs_camera_bind_off_row "$name" "${state:-absent}" "$bind"
+      continue
+    fi
     want_eff="$want" pick=""
     if [ -n "$shown" ] && [ "$shown" != - ] && [ "$shown" != "$dcam" ] && [ -n "${cam_sender[$shown]+set}" ]; then
       want_eff="${cam_sender[$shown]}" pick=" (it shows the operator's pick CAM${shown}, whose declared sender that is)"

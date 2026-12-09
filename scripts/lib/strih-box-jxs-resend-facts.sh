@@ -82,13 +82,19 @@ strih_box_jxs_resend_facts_ok() {
   return 1
 }
 
-# strih_box_jxs_link_facts_ok ROLE JXS_CAMERAS PROGRAM_RESEND CAMERA_RESEND SEND_NICE SEND_SLICE PREFIX -> 0 iff
-# every JPEG XS link fact this lib validates fits (the loader's one call; every refused fact is named).
+# strih_box_jxs_link_facts_ok ROLE JXS_CAMERAS PROGRAM_RESEND CAMERA_RESEND SEND_NICE SEND_SLICE CAMERA_SENDER_BIND
+# PREFIX -> 0 iff every JPEG XS link fact this lib validates fits (the loader's one call; every refused fact is named).
 strih_box_jxs_link_facts_ok() {
   local bad=0
-  strih_box_jxs_resend_facts_ok "${3-}" "${1-}" "${7-}" || bad=1
-  strih_box_jxs_camera_resend_facts_ok "${4-}" "${2-}" "${7-}" || bad=1
-  strih_box_jxs_send_facts_ok "${5-}" "${6-}" "${1-}" "${7-}" || bad=1
+  strih_box_jxs_resend_facts_ok "${3-}" "${1-}" "${8-}" || bad=1
+  strih_box_jxs_camera_resend_facts_ok "${4-}" "${2-}" "${8-}" || bad=1
+  strih_box_jxs_send_facts_ok "${5-}" "${6-}" "${1-}" "${8-}" || bad=1
+  # issue 1561 (supervisor decision 10.12.2026): the strih camera inputs' sender binding switch, on | off on
+  # every box (a stream box has no camera input, so its value changes nothing; every box ships off)
+  case "${7-}" in
+    on | off) ;;
+    *) echo "${8-}STRIH_JXS_CAMERA_SENDER_BIND '${7-}' must be on or off (the strih camera inputs' sender binding, issue 1561)" >&2; bad=1 ;;
+  esac
   return "$bad"
 }
 

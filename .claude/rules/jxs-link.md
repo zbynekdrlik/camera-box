@@ -1402,11 +1402,25 @@ counts it (`foreign_sender`); obs v0.4.77 hands it the source setting `jxs_sende
 - **The fact:** each seed manifest entry carries `settings.jxs_sender` (`_strih_jxs_entry`'s SENDER, from
   `scripts/lib/strih-jxs-sender.sh`): the program input = the venue strih's `STRIH_IP` (`strih_jxs_program_sender`
   over `strih_jxs_venue_strih_fact`, rc 1 by name for a venue with no strih or two: never a guessed sender); a camera
-  input = `strih_jxs_camera_sender` = its cambox's `camera_resolve` address (the static IP setup-device STEP 2 gives the
-  box; the PP LAN 10.77.8.0/23 holds the cameras' 10.77.9.6N too, dev1's 10.76.x is a NAT view), rc 1 by name for a
-  camera camera_resolve does not know. camera-set.sh is sourced in a subshell with an explicit set (no NOTE, no fact read). `obs_jxs_inputs.py` has one string key (`STRING_KEYS`): `parse_manifest`
+  input = `strih_jxs_camera_sender`, behind the switch below: with it `on` = its cambox's `camera_resolve` address (the
+  static IP setup-device STEP 2 gives the box; the PP LAN 10.77.8.0/23 holds the cameras' 10.77.9.6N too, dev1's
+  10.76.x is a NAT view), rc 1 by name for a camera camera_resolve does not know (camera-set.sh is sourced in a subshell
+  with an explicit set: no NOTE, no fact read); with it `off` = "" (any sender). `obs_jxs_inputs.py` has one string key (`STRING_KEYS`): `parse_manifest`
   takes an ASCII dotted IPv4 (not 0.0.0.0) or "", `setting_diffs` grades it, the launch seed heals it, `(jxs-inputs)`
   FAILs a missing or wrong one. The summary row ends `sender <ip>` / `any sender`.
+- **The camera binding ships OFF: the box fact `STRIH_JXS_CAMERA_SENDER_BIND` (supervisor decision 10.12.2026, before
+  the 12.12.2026 SNV service).** `on` | `off`, the last key of the fact list, validated in `strih_box_jxs_link_facts_ok`;
+  EVERY box ships `off`. Why: the known limit of the pick (next bullet) blacks a camera on an operator action during a
+  service, which is worse than the foreign-sender risk the binding guards. `off`: the strih camera inputs render
+  `jxs_sender: ""`, and since "" is a declared value the launch seed and rig-mode's `--enforce-mapping` write it over a
+  stale address, so a box a previous seed armed DISARMS; `(jxs-inputs)` grades "" like any value; the `(jxs-sender)`
+  row grades each camera input as a NOTE `camera sender binding off (fact STRIH_JXS_CAMERA_SENDER_BIND), obs Kamera
+  pick does not write jxs_sender yet`, and FAILs one whose running OBS still takes one address only (the
+  black-on-pick risk, until the next launch seed). `on`: exactly the camera binding below. The stream's program input
+  has no operator pick and keeps its binding whatever the fact says. Turn it `on` (all four fact files, setup-strih
+  step 6 + an OBS restart on the strih boxes) once an obs release makes the Kamera pick write the picked manifest
+  entry's `jxs_sender`. Tests: the switch section of `tests/python/test_jxs_sender_1561.py` (both states; the `on`
+  tests run on a fact copy switched on).
 - **The pick:** obs's Kamera list writes only `jxs_port` + `jxs_camera` (jxs-source.cpp `jxs_pick_modified`, read at
   v0.4.82). An input that shows another declared camera wants THAT camera's sender (`wanted_settings`), so the launch
   seed gives a pick the right sender, and `--enforce-mapping` (rig-mode TEST / EVENT) puts the declared triple back
@@ -1436,7 +1450,7 @@ counts it (`foreign_sender`); obs v0.4.77 hands it the source setting `jxs_sende
   1. **Prove each sender address BEFORE arming** (a filter armed with a wrong address blacks a broadcast input): on
      the stream box `sudo timeout 10 tcpdump -p -n -c1 -i <rig nic> udp dst port <STRIH_JXS_PROGRAM_PORT>` (`-p`: no
      promiscuous mode on a broadcast NIC, the datagrams are unicast to the box) must show the
-     source = its venue strih's `STRIH_IP`; on the strih the same per `STRIH_JXS_CAMERAS` port must show that
+     source = its venue strih's `STRIH_IP`; on the strih (only once the camera binding is switched `on`) the same per `STRIH_JXS_CAMERAS` port must show that
      cambox's `camera_resolve` address. A mismatch is a fact to fix first, never an armed filter.
   2. setup-strih step 6 on EVERY box (the stream boxes too), then an OBS restart there: the launch seed writes
      `jxs_sender`. rig-mode TEST / EVENT's `--enforce-mapping` writes it on the STRIH only (`jxs_mapping_enforce` dials
