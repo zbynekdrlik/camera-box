@@ -105,6 +105,7 @@ RIG_LEASE_MAX_WAIT_SECS="${RIG_LEASE_MAX_WAIT_SECS:-$((MAX_ITERATIONS * SLEEP_SE
 # and fail fast only beyond it.
 RIG_LEASE_FAILFAST_SLACK_SECS="${RIG_LEASE_FAILFAST_SLACK_SECS:-900}"
 case "$RIG_LEASE_FAILFAST_SLACK_SECS" in "" | *[!0123456789]*) RIG_LEASE_FAILFAST_SLACK_SECS=900 ;; esac
+RIG_LEASE_FAILFAST_SLACK_SECS=$((10#$RIG_LEASE_FAILFAST_SLACK_SECS))  # "0900" is octal to $(( )) otherwise
 
 # issue 1450: the boxes this run touches (RIG_LEASE_RESOURCES, a CSV of the atoms / groups of
 # scripts/rig-lease-resources.txt; each workflow step that runs this gate declares it). Every

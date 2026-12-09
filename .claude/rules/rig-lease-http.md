@@ -195,8 +195,11 @@ issue 1383 the holder keeps its own lease truthful from acquire to release:
 gate's keep-alive or the E2E refresher beats (≤ ~60 s while the gate is still in its busy-wait,
 which beats once per poll, `RIG_BUSY_GATE_SLEEP_SECS` 60 s). A holder that DECLARES its hold (issue
 1580: the full-path gate 5400 s, every HTTP holder) shows `declared_hold_s` + `reason`, an
-`expected_release_at` that never moves, and `ttl_s` counting down to 0, then `overdue: true` while it
-still beats. A holder that declares nothing (av-soak, ro-units-apply) shows the larger of its declared
+`expected_release_at` that never moves, and `ttl_s` counting down to 0. Past it, it reads
+`overdue: true` while its heartbeat ceiling still lets it beat: the gate's 6900 s, a legacy HTTP
+holder's own `expected_secs`. An HTTP holder that sent `max_hold_s` has its ceiling AT its declared
+hold: it must extend before the hold runs out, or its heartbeat answers 409 over_hold and its lease
+goes stale 180 s later. A holder that declares nothing (av-soak, ro-units-apply) shows the larger of its declared
 release and the rolling look-ahead (≈ 870-900 s once the look-ahead wins), NOT the run's end time. The
 run ends when `held` goes `false`. A held lease whose heartbeat is many minutes old is a dead holder
 or one past its hold ceiling — reclaimable once `stale` flips — not a long step; the one exception is
@@ -311,8 +314,8 @@ evening restreamer held the rig 65 min with an `expected_release_at` that slid o
   7.12, any other 900 s). A longer hold needs a BOOKING: `python3 scripts/rig_lease_booking.py grant
   --repo <owner/name> --max-hold-s N --reason "…" [--run-id ID] [--valid-for-s S]` on dev1 (`list`,
   `revoke <id>`). Never an HTTP grant route: the bearer token is shared with the peers. The side files
-  sit in the shared sticky `/var/tmp`, so a file, lock or symlink another dev1 account planted, or a
-  world-writable one, is never trusted (`scripts/rig_lease_sidecar.py`: read as empty, one stderr line;
+  sit in the shared sticky `/var/tmp`, so a file, lock, symlink or FIFO (opened `O_NONBLOCK`) another
+  dev1 account planted, or a world-writable one, is never trusted (`scripts/rig_lease_sidecar.py`: read as empty, one stderr line;
   a planted lock = no ticket, logged). The first run
   that uses a booking owns it (`used_by`); its own extends stay admitted. A refused acquire or extend
   is an ASK (repo, run, kind, wanted hold, reason), kept 1 h, shown on GET; a grant removes the asks

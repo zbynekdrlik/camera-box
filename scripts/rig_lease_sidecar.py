@@ -23,6 +23,9 @@ import sys
 import tempfile
 
 _NOFOLLOW = getattr(os, "O_NOFOLLOW", 0)
+# O_NONBLOCK: an open of a planted FIFO returns at once (then fails the regular-file check) instead of
+# blocking until a writer appears -- which would hang the server's write lock and the gate's beat.
+_OPEN_FLAGS = os.O_CLOEXEC | _NOFOLLOW | os.O_NONBLOCK
 
 
 def _trusted(fd: int) -> str:
@@ -45,7 +48,7 @@ def beside(lease_dir: str, suffix: str) -> str:
 @contextlib.contextmanager
 def locked(path: str):
     """Hold an exclusive flock on `<path>.lock` (created 0600) for the block."""
-    fd = os.open(path + ".lock", os.O_RDWR | os.O_CREAT | os.O_CLOEXEC | _NOFOLLOW, 0o600)
+    fd = os.open(path + ".lock", os.O_RDWR | os.O_CREAT | _OPEN_FLAGS, 0o600)
     try:
         why = _trusted(fd)
         if why:
@@ -60,7 +63,7 @@ def read_json(path: str, what: str):
     """The parsed object, or None when the file is absent. An unreadable or non-object file is one
     stderr line and None: a broken side file never takes the lease server or a gate down."""
     try:
-        fd = os.open(path, os.O_RDONLY | os.O_CLOEXEC | _NOFOLLOW)
+        fd = os.open(path, os.O_RDONLY | _OPEN_FLAGS)
     except FileNotFoundError:
         return None
     except OSError as exc:  # a symlink (ELOOP) or an unreadable file
