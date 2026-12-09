@@ -235,7 +235,10 @@ def test_deploy_default_path_still_dials_camera_resolve(tmp_path):
     proc, box, hosts = _venue_deploy(tmp_path, ["--binary", str(_camera_box_artifact(tmp_path))], home="cam7",
                                      extra_env={"CAMERA_SET": "cam2"})
     assert proc.returncode == 0, proc.stdout + proc.stderr
-    assert set(hosts) == {"root@10.77.9.62"}, hosts
+    # issue 1553: the home-rig deploy also reads the strih OBS log mark (newlevel@strih, read-only) to
+    # record its camera restarts for the whole-session video gate; the CAMERA dials are what this pins
+    assert {h for h in hosts if not h.startswith("newlevel@")} == {"root@10.77.9.62"}, hosts
+    assert {h for h in hosts if h.startswith("newlevel@")} <= {"newlevel@10.77.9.202"}, hosts
     assert "FLEET ALIGNED: all of [cam2]" in proc.stdout, proc.stdout
 
 
