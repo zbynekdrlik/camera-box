@@ -85,11 +85,12 @@ def _ndi_only_pp(tmp_path):
 @pytest.mark.separate_layout
 def test_the_four_fact_files_declare_the_live_snv_path_and_the_pp_path_of_issue_1535():
     assert _fact("strih-snv", "STRIH_JXS_CAMERAS") == "2:7002 3:7003 5:7000"
-    assert _fact("strih-snv", "STRIH_JXS_CAMERA_PIN_MS") == "36"
+    # issue 1553 (owner 2.12.2026 "zdvihni", issue 1569 comment 7350166274): one more frame of reserve, 36 -> 70
+    assert _fact("strih-snv", "STRIH_JXS_CAMERA_PIN_MS") == "70"
     assert (_fact("stream-snv", "STRIH_JXS_PROGRAM_PORT"), _fact("stream-snv", "STRIH_JXS_PROGRAM_PIN_MS")) == ("7100", "893")
     # issue 1535 (owner 18.11.2026): PP moves to the JPEG XS link like SNV
     assert _fact("strih-pp", "STRIH_JXS_CAMERAS") == "1:7001 4:7004 6:7006 7:7007"
-    assert _fact("strih-pp", "STRIH_JXS_CAMERA_PIN_MS") == "36"
+    assert _fact("strih-pp", "STRIH_JXS_CAMERA_PIN_MS") == "70"   # issue 1553: the same one-frame reserve at PP
     # issue 1569 audit (owner 1.12.2026): strih-snv caps its cameras at 4 bpp; strih-pp has no cap
     assert (_fact("strih-snv", "STRIH_JXS_CAMERA_MAX_BPP"), _fact("strih-pp", "STRIH_JXS_CAMERA_MAX_BPP")) == ("4", "0")
     assert (_fact("stream-pp", "STRIH_JXS_PROGRAM_PORT"), _fact("stream-pp", "STRIH_JXS_PROGRAM_PIN_MS")) == ("7100", "100")
@@ -109,12 +110,13 @@ def test_every_fact_file_loads():
         assert r.returncode == 0, (box, r.stderr)
 
 
-def test_the_camera_pin_is_the_owners_100_ms_grid_age():
-    # ROZHODNUTE 6546700019: pin_for_frames(3, 1, 33.3 ms) = 36, present_age_ms(36) = 100.0
+def test_the_camera_pin_is_the_owners_one_frame_reserve_at_a_133_ms_grid_age():
+    # ROZHODNUTE 6546700019 (pin_for_frames(3, 1, 33.3 ms) = 36, the 100 ms grid age) plus the owner's one more
+    # frame (issue 1569 comment 7350166274, 2.12.2026): pin_for_frames(3, 2, 33.3 ms) = 70, present_age_ms(70) = 133.3
     g = _load("genlock_n2_grid", SCRIPTS / "genlock_n2_grid.py")
     si = g.source_interval_ns(g.canvas_interval_from_fps(30), 1)
     pin = int(_fact("strih-snv", "STRIH_JXS_CAMERA_PIN_MS"))
-    assert g.pin_for_frames(3, 1, si) == pin and g.present_age_ms(pin, si) == 100.0
+    assert g.pin_for_frames(3, 2, si) == pin and round(g.present_age_ms(pin, si), 1) == 133.3
 
 
 def test_the_pin_range_is_the_jxs_source_clamp():
@@ -239,7 +241,7 @@ def test_strih_snv_declares_its_three_camera_inputs():
                                                   ("JXS cam5 src", "JXS cam5")]
     assert [(s.settings["jxs_port"], s.settings["jxs_camera"]) for s in specs] == [(7002, 2), (7003, 3), (7000, 5)]
     for s in specs:
-        assert s.settings["genlock_latency_ms_src"] == 36 and s.settings["genlock_grid"] is True
+        assert s.settings["genlock_latency_ms_src"] == 70 and s.settings["genlock_grid"] is True
         assert s.settings["genlock_fifo"] is True and s.settings["jxs_max_bpp"] == 4
 
 
@@ -259,7 +261,7 @@ def test_the_pp_boxes_declare_their_four_camera_inputs_and_the_program_input():
     assert [(s.settings["jxs_port"], s.settings["jxs_camera"]) for s in specs] == [(7001, 1), (7004, 4), (7006, 6),
                                                                                   (7007, 7)]
     for s in specs:
-        assert s.settings["genlock_latency_ms_src"] == 36 and s.settings["genlock_grid"] is True
+        assert s.settings["genlock_latency_ms_src"] == 70 and s.settings["genlock_grid"] is True
     sid = int(re.search(r"#define CB_JXS_OUT_STREAM_ID_DEFAULT (\d+)u", OUT_DECIDE.read_text()).group(1))
     (s,) = oji.parse_manifest(_manifest("stream-pp"))
     assert s.name == "JXS PGM src" and s.scene == "JXS PGM"
@@ -459,7 +461,10 @@ def test_verify_fails_a_hand_state_strih(tmp_path):
 def test_verify_fails_a_stale_installed_manifest(tmp_path):
     _, home = _provision(tmp_path, "strih-snv")
     m = tmp_path / "opt" / "jxs-seed.json"
-    m.write_text(m.read_text().replace('"genlock_latency_ms_src": 36', '"genlock_latency_ms_src": 3'))
+    old = m.read_text()
+    new = old.replace('"genlock_latency_ms_src": 70', '"genlock_latency_ms_src": 3')
+    assert new != old, "the edit must really make the installed manifest stale"
+    m.write_text(new)
     assert "FAIL (jxs-seed)" in _verify(tmp_path, "strih-snv", home).stdout
 
 

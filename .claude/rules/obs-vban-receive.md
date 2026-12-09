@@ -739,7 +739,7 @@ USB NIC stayed invisible; the lib now retires it (`_strih_vban_leg_nic_legs` / `
 
 Owner 2.11.2026: each application is its own Dante device; PP got no Dante then. Since issue 1536
 (18.11.2026, PP's new switch + dsg) every OBS box declares its program device: strih-snv (+ the hub's),
-stream-snv, strih-pp `strih-obs`, stream-pp `stream-obs` (`name=arc:cmc:flows`, space-joined; issue
+stream-snv, strih-pp, stream-pp (issue 1570: strih-snv-obs, stream-snv-obs, strih-pp-obs, stream-pp-obs; `name=arc:cmc:flows`, space-joined; issue
 1519 dropped the `rxfirst-rxlast` part). The loader refuses malformed ports, a port used twice, an ARC port
 outside dstack's slots 4440-4471, and a leg VBAN sender on a Dante box. A box with
 `none` renders byte-identically to the section above (pinned). `scripts/lib/strih-dante-leg.sh`.

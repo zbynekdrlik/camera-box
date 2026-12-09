@@ -67,9 +67,11 @@ A layout that passes `check` says nothing about whether the rig works.
   same commit. Otherwise the files are neither layout, `set` refuses and
   `test_the_committed_facts_are_exactly_one_layout_and_check_passes` fails. In `joint`, change the
   table, and make the same change in the fact files.
-- **What a switch writes:** the values of `KEYS` in the two fact files and the generated
-  `scripts/bundle_state_video_nodes.py`. Every other byte stays, comments too. A comment beside a
-  switched line describes `separate`.
+- **What a switch writes:** the values of `KEYS` in the two fact files, the program audio offset
+  `AUDIO_KEY` (`STRIH_PROGRAM_AUDIO_SYNC_MS`) of both strih boxes and of stream-pp (issue 1553: a strih
+  with cameras = 34, their pin's added frame; stream-pp 311 in `separate`, 277 in `joint`) and the
+  generated `scripts/bundle_state_video_nodes.py`. Every other byte stays, comments too. A comment
+  beside a switched line describes both layouts or `separate`.
 - **Order:** check the current state -> plan -> check the complete result with the repository's own tools on
   a temporary copy -> replace the files one by one. A failed write or an interrupt restores the old files. Only
   a kill -9 or a power loss can leave a mix: `show` then says neither, and git restores the files.

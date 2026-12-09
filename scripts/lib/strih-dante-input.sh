@@ -9,8 +9,9 @@
 # load (no file = no device and no source kind); the format is the release's dante-input.example.toml.
 #
 # Which box: one whose fact STRIH_DANTE_DEVICES names a program device, its ONE `*-obs` device (its ports
-# arc:cmc:flows, issue 1519). The loader allows two names (issue 1570): `<STRIH_ROLE>-obs` (SNV: `strih-obs`,
-# `stream-obs`) or `<box name>-obs` (PP: `strih-pp-obs`, `stream-pp-obs`), and no name in two boxes' facts.
+# arc:cmc:flows, issue 1519). The loader allows two names (issue 1570): `<STRIH_ROLE>-obs` (no box since the
+# SNV line: every name carries its venue) or `<box name>-obs` (`strih-snv-obs`, `stream-snv-obs`, `strih-pp-obs`,
+# `stream-pp-obs`), and no name in two boxes' facts.
 # Every reader takes the name from strih_dante_input_device, never a literal. Such a box takes its program
 # from Dante: the loader then refuses the VBAN program facts (STRIH_PROGRAM_VBAN_STREAMS / _PORT /
 # _RESERVE_MS none) and keeps STRIH_PROGRAM_AUDIO_INPUT as the input's name (`ASIO zvuk`, `mbc`). Every

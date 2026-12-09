@@ -4,13 +4,14 @@
 #
 # scripts/lib/dante-device-rename.sh -- issue 1570: the command lines of scripts/dante_device_rename.py for ONE
 # box, generated from its facts (never typed by hand). The old name is `<role>-obs` (what dev before issue 1570
-# rendered for every box), the new one the box's program device (strih_dante_input_device); the TOML must carry
+# rendered for every box), the new one the box's program device (strih_dante_input_device: `<box>-obs` on all
+# four boxes since the SNV line of issue 1570); the TOML must carry
 # the facts' ports, network_rate and named terms, so a file of another shape is refused on the box.
 #
 #   dante_device_rename_cmd BOX PART [ACTION]   PART home|system, ACTION plan (default) | apply | back | back-apply
 #       -> the command, one line, shell-quoted (the program copied to the box as DANTE_DEVICE_RENAME_BIN,
 #          default ./dante_device_rename.py; setup-strih does not install it and must not run on these boxes); rc 1 + a stderr line when BOX has nothing to rename (its name is
-#          still `<role>-obs`: SNV) or its facts do not load. Prints it, runs nothing.
+#          still `<role>-obs` in its facts: no box since the SNV line) or its facts do not load. Prints it, runs nothing.
 
 _DANTE_DEVICE_RENAME_LIB="${BASH_SOURCE[0]%/*}"
 command -v strih_dante_input_device >/dev/null 2>&1 || . "${_DANTE_DEVICE_RENAME_LIB}/strih-provision.sh"

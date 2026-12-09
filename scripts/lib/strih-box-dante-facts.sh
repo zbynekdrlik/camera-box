@@ -141,13 +141,15 @@ _strih_box_dante_resend_ok() {
   return 0
 }
 
-# _strih_box_audio_sync_ok NAME ROLE VALUE -> issue 1569: STRIH_PROGRAM_AUDIO_SYNC_MS = the OBS Sync Offset of
-# the program-audio input (ms, POSITIVE delays the audio), the box's stream A/V alignment: the launch seeder
-# sets it (program_audio_vban.ensure_audio_sync_offset), verify reads it back. The stream role declares it,
-# the strih role may keep none (its input is left as it is). OBS's range is -950..20000 ms; the digit set is
-# spelled out (a bracket range follows the locale). rc 1 with the reason on stderr.
+# _strih_box_audio_sync_ok NAME ROLE VALUE [AUDIO_INPUT] -> issue 1569: STRIH_PROGRAM_AUDIO_SYNC_MS = the OBS Sync
+# Offset of the program-audio input (ms, POSITIVE delays the audio), the box's A/V alignment: the launch seeder
+# sets it (program_audio_vban.ensure_audio_sync_offset), verify reads it back. The stream role declares it; a
+# strih may keep none (its input is left as it is) or, since issue 1553 (ROZHODNUTE 7553152348), declare the
+# camera pin's added frame, which needs a program-audio input to land on (STRIH_PROGRAM_AUDIO_INPUT, the 4th
+# argument; `none` = a hub-fed strih). OBS's range is -950..20000 ms; the digit set is spelled out (a bracket
+# range follows the locale). rc 1 with the reason on stderr.
 _strih_box_audio_sync_ok() {
-  local name="$1" role="$2" v="$3"
+  local name="$1" role="$2" v="$3" input="${4-}"
   if [ "$v" = none ]; then
     [ "$role" != stream ] && return 0
     echo "strih-box ${name}: STRIH_PROGRAM_AUDIO_SYNC_MS must be the program audio's OBS sync offset in ms on the stream role, not none (issue 1569)" >&2
@@ -155,6 +157,10 @@ _strih_box_audio_sync_ok() {
   fi
   if [[ ! "$v" =~ ^-?(0|[123456789][0123456789]{0,4})$ ]] || [ "$v" -lt -950 ] || [ "$v" -gt 20000 ]; then
     echo "strih-box ${name}: STRIH_PROGRAM_AUDIO_SYNC_MS '${v}' must be none or the OBS sync offset in ms (an integer -950..20000)" >&2
+    return 1
+  fi
+  if [ "$input" = none ]; then
+    echo "strih-box ${name}: STRIH_PROGRAM_AUDIO_SYNC_MS '${v}' needs a program-audio input, but STRIH_PROGRAM_AUDIO_INPUT is none: no program-audio input to set it on (issue 1553)" >&2
     return 1
   fi
   return 0

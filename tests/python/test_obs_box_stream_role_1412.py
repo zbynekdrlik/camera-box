@@ -101,7 +101,7 @@ def test_the_program_sender_and_venue_close_the_fact_list():
                             "STRIH_NIC_RENAME", "STRIH_HOUSEKEEPING_CPUS", "STRIH_DANTE_GM_ADDR",
                             "STRIH_EGRESS_PACING_RATE", "STRIH_PROGRAM_AUDIO_SYNC_MS",
                             "STRIH_RECORDINGS_KEEP", "STRIH_RECORDINGS_KEEP_TIMER",
-                            "STRIH_JXS_PROGRAM_RESEND"]  # issues 1553 pacing, 1569 audio sync offset, 1565 recordings keep, 1553 program resend
+                            "STRIH_JXS_PROGRAM_RESEND", "STRIH_JXS_CAMERA_RESEND"]  # issues 1553 pacing, 1569 audio sync offset, 1565 recordings keep, 1553 program + camera resend
 
 
 def test_stream_pp_loads_as_the_stream_role(boxes):

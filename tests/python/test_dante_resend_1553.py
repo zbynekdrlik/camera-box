@@ -93,7 +93,8 @@ def test_only_stream_snv_asks_mbc_snv_again():
 def test_stream_snv_takes_the_10_ms_reserve_and_moves_its_audio_offset_not_its_pin():
     f = _facts("stream-snv")
     assert f["STRIH_DANTE_RECEIVE_BUFFER_MS"] == "22.041666"   # P 13.041666 -> 23.041666 ms
-    assert f["STRIH_PROGRAM_AUDIO_SYNC_MS"] == "113"           # 123 - 10: the audio plays 10 ms later
+    # 123 - 10: the audio plays 10 ms later; + 34 = the strih camera pin's added frame (issue 1553, comment 7553152348)
+    assert f["STRIH_PROGRAM_AUDIO_SYNC_MS"] == "147"
     assert f["STRIH_JXS_PROGRAM_PIN_MS"] == "893"              # whole frames, phase kept (issue 1482)
     for box in ("strih-snv", "strih-pp", "stream-pp"):
         assert _facts(box)["STRIH_DANTE_RECEIVE_BUFFER_MS"] == "12.041666", box
@@ -137,7 +138,7 @@ def test_a_fresh_state_file_is_what_dlink_derives_plus_resend_from(tmp_path):
     text = state.read_text()
     assert text.startswith(HEADER_START), text
     d = tomllib.loads(text)
-    assert d == {"name": "stream-obs", "config_name": "stream-obs", "rx": ["Program L", "Program R"],
+    assert d == {"name": "stream-snv-obs", "config_name": "stream-snv-obs", "rx": ["Program L", "Program R"],
                  "tx": ["OBS program L", "OBS program R"], "resend_from": ["mbc-snv"]}
     assert oct(state.stat().st_mode & 0o777) == "0o644"
     r, _ = _install(tmp_path, "stream-snv")

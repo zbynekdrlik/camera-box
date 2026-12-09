@@ -1,9 +1,11 @@
-"""Issue 1570 (owner 30.11.2026): the PP OBS Dante devices are `strih-pp-obs` and `stream-pp-obs`.
+"""Issue 1570 (owner 30.11.2026): the PP OBS Dante devices are `strih-pp-obs` and `stream-pp-obs`; the SNV ones
+`strih-snv-obs` and `stream-snv-obs` (the SNV line: every Dante device name carries -snv or -pp, dcontroller#169).
 
 The program device's name is a box fact now: the ONE `*-obs` entry of STRIH_DANTE_DEVICES, read by the one
 function `strih_dante_input_device`. Pinned here:
   * the four boxes' names, and everything rendered from them on the two PP boxes;
-  * the SNV boxes' output, byte for byte against goldens captured from origin/dev before the change;
+  * the SNV boxes' output, byte for byte against goldens: the origin/dev 70bba4894c render with only the device
+    name changed to the SNV box name (the issue 1570 SNV line replaced "SNV byte-identical");
   * the loader: only `<role>-obs` or `<box name>-obs` (the box name = the fact file's name = STRIH_HOSTNAME),
     one at most, and no Dante device name (the intercom's too) in two boxes' facts;
   * no fallback: unreadable facts never give a name, a TOML, a manifest, or a deleted TOML;
@@ -26,7 +28,7 @@ SCRIPTS = REPO / "scripts"
 LIB = SCRIPTS / "lib"
 BOXES = SCRIPTS / "strih-boxes"
 FIX = REPO / "tests" / "fixtures" / "dante_names_1570"
-NAMES = {"strih-snv": "strih-obs", "stream-snv": "stream-obs",
+NAMES = {"strih-snv": "strih-snv-obs", "stream-snv": "stream-snv-obs",
          "strih-pp": "strih-pp-obs", "stream-pp": "stream-pp-obs"}
 LEAKY = ("STRIH_", "DTRAY_", "OBS_", "PROGRAM_AUDIO_", "RIG_", "STREAM_", "GH_TOKEN")
 ROWS = "Program L\tfake-tx\tMIX L\nProgram R\tfake-tx\tMIX R"
@@ -102,7 +104,8 @@ def test_the_only_fact_that_differs_between_the_venues_devices_is_the_name():
 
 @pytest.mark.separate_layout  # issue 1569: the default set is strih-snv's cameras
 @pytest.mark.parametrize("box", ["strih-snv", "stream-snv"])
-def test_the_snv_output_is_byte_identical_to_origin_dev(tmp_path, box):
+def test_the_snv_output_is_byte_identical_to_its_golden(tmp_path, box):
+    """The golden = the pre-1570 render with only the program device name renamed (`<role>-obs` -> `<box>-obs`)."""
     r = subprocess.run(["bash", str(FIX / "render.sh"), str(REPO), box, str(tmp_path)], capture_output=True,
                        text=True, env=_env(), cwd=str(REPO), timeout=120)
     assert r.returncode == 0, r.stdout + r.stderr
@@ -139,7 +142,8 @@ def test_an_extra_obs_device_is_refused_on_a_vban_program_box_too(tmp_path):
 
 
 @pytest.mark.parametrize("box,name", [("strih-snv", "strih-snv-obs"), ("strih-pp", "strih-obs"),
-                                      ("stream-pp", "stream-pp-obs")])
+                                      ("stream-pp", "stream-pp-obs"), ("strih-snv", "strih-obs"),
+                                      ("stream-snv", "stream-obs")])
 def test_both_allowed_names_work_in_every_rule(tmp_path, box, name):
     """Both forms are the program source: the Dante terms are required and the VBAN program is refused."""
     d = _boxes(tmp_path, box, {"STRIH_DANTE_DEVICES": name + "=4440:8800:4455"}, only=[box])
@@ -160,9 +164,11 @@ def test_no_dante_device_name_is_in_two_boxes_facts():
         for dev in _devices(f.stem):
             seen.setdefault(dev.split("=")[0], []).append(f.stem)
     assert {n: b for n, b in seen.items() if len(b) > 1} == {}
-    assert seen == {"strih-obs": ["strih-snv"], "strih-snv-intercom": ["strih-snv"],
+    assert seen == {"strih-snv-obs": ["strih-snv"], "strih-snv-intercom": ["strih-snv"],
                     "strih-pp-obs": ["strih-pp"], "strih-pp-intercom": ["strih-pp"],
-                    "stream-obs": ["stream-snv"], "stream-pp-obs": ["stream-pp"]}
+                    "stream-snv-obs": ["stream-snv"], "stream-pp-obs": ["stream-pp"]}
+    # issue 1570, SNV line (owner rule via dcontroller#169): every Dante device name carries its venue
+    assert all(n.split("-")[1] in ("snv", "pp") for n in seen), seen
 
 
 @pytest.mark.parametrize("devices,dup", [
@@ -171,6 +177,12 @@ def test_no_dante_device_name_is_in_two_boxes_facts():
 ])
 def test_the_loader_refuses_a_name_another_boxs_facts_use(tmp_path, devices, dup):
     d = _boxes(tmp_path, "strih-pp", {"STRIH_DANTE_DEVICES": devices})
+    # strih-snv as it stood on 30.11.2026, the role name `strih-obs` (still an allowed name, issue 1570)
+    snv = d / "strih-snv.env"
+    lines = snv.read_text().splitlines()
+    assert sum(x.startswith("STRIH_DANTE_DEVICES=") for x in lines) == 1
+    snv.write_text("\n".join("STRIH_DANTE_DEVICES=strih-snv-intercom=4441:8801:4456 strih-obs=4440:8800:4455"
+                             if x.startswith("STRIH_DANTE_DEVICES=") else x for x in lines) + "\n")
     for box, other in (("strih-pp", "strih-snv"), ("strih-snv", "strih-pp")):
         r = _bash('strih_box_load "$1"', box, env={"STRIH_BOXES_DIR": d})
         assert r.returncode != 0

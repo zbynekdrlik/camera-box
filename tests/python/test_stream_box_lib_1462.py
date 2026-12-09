@@ -136,10 +136,10 @@ def test_facts_that_do_not_load_are_named_apart_from_facts_that_declare_none(tmp
 
 # --- issue 1495: the stream box's program from its own Dante device --------------------------------------
 
-def test_the_real_stream_snv_takes_its_program_from_the_dante_device_stream_obs(tmp_path):
+def test_the_real_stream_snv_takes_its_program_from_its_dante_device(tmp_path):
     p, _ = _run(tmp_path, 'out="$(stream_program_dante_input 10.77.9.204)"; printf "[%s] loaded=[%s]\\n" "$out" "${STRIH_BOX_LOADED:-}"')
     assert p.returncode == 0, p.stderr
-    assert p.stdout.strip() == "[stream-obs mbc] loaded=[]", "read in a subshell, like the VBAN reader"
+    assert p.stdout.strip() == "[stream-snv-obs mbc] loaded=[]", "read in a subshell, like the VBAN reader"
 
 
 @pytest.mark.parametrize("host,fleet", [

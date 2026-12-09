@@ -244,11 +244,11 @@ def test_the_stream_manifest_carries_the_vban_source_settings():
 
 
 def test_the_stream_snv_manifest_switches_mbc_to_its_dante_device():
-    # issue 1495: the program over Dante (the device stream-obs), the input keeps its name `mbc`
+    # issue 1495: the program over Dante (the device stream-snv-obs, issue 1570), the input keeps its name `mbc`
     text = _manifest("stream-snv")
     d = json.loads(text)
     assert d["program_audio_input"] == "mbc"
-    assert d["program_audio_dante"] == {"device": "stream-obs"} and "program_audio_vban" not in d
+    assert d["program_audio_dante"] == {"device": "stream-snv-obs"} and "program_audio_vban" not in d
     assert PAV.parse_program_audio_vban(text) == PAV.DANTE_SEED
     assert PAV.program_audio_want(PAV.parse_program_audio_vban(text), "x", {})[0] == PAV.DANTE_SOURCE_KIND
 

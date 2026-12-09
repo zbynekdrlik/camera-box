@@ -3,7 +3,7 @@
 # the scripts/lib/*.sh convention: sourcing runs in the CALLER's shell, so strict mode here would leak.
 #
 # scripts/lib/strih-dante-ptp.sh -- issue 1485, ROZHODNUTE 6628785864 (owner 4.11.2026): every dstack
-# device on strih-snv (the intercom hub's `strih-snv-intercom`, the OBS dante-input's `strih-obs`) follows
+# device on strih-snv (the intercom hub's `strih-snv-intercom`, the OBS dante-input's `strih-snv-obs`) follows
 # Dante PTP IN PROCESS: dstack v0.6.23's `ClockSource::Linked` starts dsync's follower (dsync-ptp: UDP
 # 319 + 320 bound on INADDR_ANY, joined to 224.0.1.129 on the device's interface, receive only) and
 # falls back to the dsync service's clock when the follower cannot start. The dsync service stays the

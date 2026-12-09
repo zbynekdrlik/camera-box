@@ -123,6 +123,49 @@ strih_jxs_verify_row() {
   return 0
 }
 
+# strih_jxs_camera_hold_verify_row LOGFILE -> verify-strih item 49's `(jxs-hold)` rows of the CAMERA link (issue
+# 1553, vstack#64), strih role only: the newest window line of every declared `JXS camN src` input must carry
+# `hold_ms=R` (strih_jxs_camera_resend_hold, the reserve its camboxes resend into). Another value or a line with no
+# hold_ms FAILs, a camera with no window line in the running log is a NOTE (its cambox is off). No camera link
+# (none declared) = nothing printed. Calls the caller's ok / bad / note; always rc 0.
+strih_jxs_camera_hold_verify_row() {
+  local log="${1-}" want jc e n input have
+  [ "$(strih_box_fact STRIH_ROLE 2>/dev/null || true)" = strih ] || return 0
+  jc="$(strih_box_fact STRIH_JXS_CAMERAS 2>/dev/null || true)"
+  case "$jc" in '' | none) return 0 ;; esac
+  if ! want="$(strih_jxs_camera_resend_hold 2>/dev/null)"; then
+    bad "(jxs-hold) the camera link's resend reserve does not derive from the box facts (STRIH_JXS_CAMERA_PIN_MS + STRIH_JXS_CAMERA_RESEND, issue 1553)"
+    return 0
+  fi
+  if [ -z "$log" ] || [ ! -r "$log" ]; then
+    note "(jxs-hold) no OBS log to read the camera inputs' hold from (issue 1553)"
+    return 0
+  fi
+  for e in $jc; do
+    n="${e%%:*}"
+    input="$(strih_jxs_input_name "$n")"
+    have="$(_strih_jxs_window_hold "$log" "$input")"
+    if [ -z "$have" ]; then
+      note "(jxs-hold) no '${input}' window line in the running OBS log -- its camera sends nothing now, nothing to grade (issue 1553)"
+    elif [ "$have" = - ]; then
+      bad "(jxs-hold) '${input}': its window line carries no hold_ms= -- the running OBS predates the resend reserve (obs v0.4.70); deploy the pinned OBS (issue 1553)"
+    elif [ "$have" = "$want" ]; then
+      ok "(jxs-hold) '${input}': hold_ms=${have} = the camera link's derived resend reserve$([ "$want" = 0 ] && echo ' (the switch is off)')"
+    else
+      bad "(jxs-hold) '${input}': hold_ms=${have}, not ${want} (the camera pin's grid floor - one frame - 60 ms) -- the camera link loses its resend reserve; re-run setup-strih step 6 and restart OBS off air so the launch seeder writes jxs_hold_ms (issue 1553)"
+    fi
+  done
+  return 0
+}
+
+# _strih_jxs_window_hold LOGFILE INPUT -> the hold_ms= of INPUT's newest `jxs-source` window line, `-` for a line
+# without one, empty when INPUT wrote no window line.
+_strih_jxs_window_hold() {
+  awk -v N="jxs-source '${2-}': fps=" '
+    index($0, N) { h = "-"; if (match($0, / hold_ms=[0-9]+/)) h = substr($0, RSTART + 9, RLENGTH - 9) }
+    END { print h }' "${1-}" 2>/dev/null || true
+}
+
 # strih_jxs_hold_verify_row LOGFILE WANT [INPUT] -> verify-strih item 49's `(jxs-hold)` row (issue 1553): the
 # newest `jxs-source '<INPUT>'` window line (default `JXS PGM src`, the stream's program input) must carry
 # `hold_ms=WANT` (strih_jxs_program_resend_hold, the receiver's hold for the strih's resends); another value
@@ -136,9 +179,7 @@ strih_jxs_hold_verify_row() {
     note "(jxs-hold) no OBS log to read '${input}' from (issue 1553)"
     return 0
   fi
-  have="$(awk -v N="jxs-source '${input}': fps=" '
-    index($0, N) { h = "-"; if (match($0, / hold_ms=[0-9]+/)) h = substr($0, RSTART + 9, RLENGTH - 9) }
-    END { print h }' "$log" 2>/dev/null || true)"
+  have="$(_strih_jxs_window_hold "$log" "$input")"
   if [ -z "$have" ]; then
     note "(jxs-hold) no '${input}' window line in the running OBS log -- the program input is not running, nothing to grade (issue 1553)"
   elif [ "$have" = - ]; then

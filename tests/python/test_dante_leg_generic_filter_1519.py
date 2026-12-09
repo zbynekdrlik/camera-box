@@ -116,8 +116,8 @@ def test_the_snv_facts_carry_no_rx_range_and_no_leg_vban_sender():
     real = {"STRIH_BOXES_DIR": str(BOXES)}
     body = 'strih_box_load "$1" || exit 9\nprintf "%s|%s\\n" "$(strih_lx_dante_devices)" "$(strih_lx_program_vban_sender)"'
     assert _bash(body, "strih-snv", env=real).stdout.strip() == \
-        "strih-snv-intercom=4441:8801:4456 strih-obs=4440:8800:4455|none"
-    assert _bash(body, "stream-snv", env=real).stdout.strip() == "stream-obs=4440:8800:4455|none"
+        "strih-snv-intercom=4441:8801:4456 strih-snv-obs=4440:8800:4455|none"
+    assert _bash(body, "stream-snv", env=real).stdout.strip() == "stream-snv-obs=4440:8800:4455|none"
 
 
 @pytest.mark.parametrize("value,word", [
@@ -127,7 +127,7 @@ def test_the_snv_facts_carry_no_rx_range_and_no_leg_vban_sender():
     ("a=4440:8800:4455 b=4441:8800:4456", "used twice"),
 ])
 def test_the_loader_refuses_a_range_an_arc_outside_the_slots_or_a_shared_port(tmp_path, value, word):
-    d = _boxes_with(tmp_path, "strih-snv", [("STRIH_DANTE_DEVICES=strih-snv-intercom=4441:8801:4456 strih-obs=4440:8800:4455",
+    d = _boxes_with(tmp_path, "strih-snv", [("STRIH_DANTE_DEVICES=strih-snv-intercom=4441:8801:4456 strih-snv-obs=4440:8800:4455",
                                              "STRIH_DANTE_DEVICES=" + value)])
     r = _bash("strih_box_load strih-snv", env={"STRIH_BOXES_DIR": str(d)})
     assert r.returncode != 0 and word in r.stderr, r.stderr
@@ -252,7 +252,7 @@ def test_a_non_dante_leg_keeps_its_table_and_loses_a_leftover_generic_filter(tmp
     """A box that drops its Dante devices (a VBAN rollback) gets the issue-1439 table back and no dstack filter."""
     b = _dante_box(tmp_path, leftovers=False)
     b.env["STRIH_BOXES_DIR"] = str(_boxes_with(tmp_path, "strih-snv", [
-        ("STRIH_DANTE_DEVICES=strih-snv-intercom=4441:8801:4456 strih-obs=4440:8800:4455", "STRIH_DANTE_DEVICES=none"),
+        ("STRIH_DANTE_DEVICES=strih-snv-intercom=4441:8801:4456 strih-snv-obs=4440:8800:4455", "STRIH_DANTE_DEVICES=none"),
         ("STRIH_PROGRAM_VBAN_STREAMS=none", "STRIH_PROGRAM_VBAN_STREAMS=strih-obs"),
         ("STRIH_PROGRAM_VBAN_PORT=none", "STRIH_PROGRAM_VBAN_PORT=6981"),
         ("STRIH_PROGRAM_VBAN_RESERVE_MS=none", "STRIH_PROGRAM_VBAN_RESERVE_MS=30"),

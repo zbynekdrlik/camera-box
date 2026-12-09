@@ -391,19 +391,26 @@ strih_lx_seed_manifest_json() {
   # issue 1439 phase 2: a strih box whose facts declare the console's VBAN program (strih-snv, strih-pp)
   # carries the program-audio input + its obs-vban source settings, which strih_scenes.py --bootstrap
   # switches (keeping the operator's mixer state); a hub-fed strih carries neither, byte-identical.
-  local vban ai dev
+  # issue 1553 (ROZHODNUTE 7553152348): the program audio's OBS sync offset follows the cameras' added frame; the
+  # role-free seeder sets `program_audio_sync_ms` on the program-audio input at each OBS start (the loader refuses
+  # the fact on a strih with no such input, so the hub-fed branch below never has one).
+  local vban ai dev sync
+  sync="$(strih_lx_program_audio_sync_ms)" || return 1
   if strih_program_dante_declared; then
     # issue 1485: the program from the box's Dante device -- the seed switches the input to dante_input
     ai="$(strih_lx_program_audio_input)" && dev="$(strih_dante_input_device)" || return 1
     printf '  "camera_latency_ms": %s,\n' "$lat"
     printf '  "program_audio_input": "%s",\n' "$ai"
+    [ "$sync" = none ] || printf '  "program_audio_sync_ms": %s,\n' "$sync"
     printf '  "program_audio_dante": {"device": "%s"}\n' "$dev"
   elif vban="$(strih_lx_program_audio_vban_json)"; then
     ai="$(strih_lx_program_audio_input)" || return 1
     printf '  "camera_latency_ms": %s,\n' "$lat"
     printf '  "program_audio_input": "%s",\n' "$ai"
+    [ "$sync" = none ] || printf '  "program_audio_sync_ms": %s,\n' "$sync"
     printf '  "program_audio_vban": %s\n' "$vban"
   else
+    [ "$sync" = none ] || { echo "strih_lx_seed_manifest_json: STRIH_PROGRAM_AUDIO_SYNC_MS ${sync} on a box with no program-audio input (issue 1553)" >&2; return 1; }
     printf '  "camera_latency_ms": %s\n' "$lat"
   fi
   printf '}\n'

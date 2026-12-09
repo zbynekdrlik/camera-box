@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""issue 1570: rename ONE box's OBS program Dante device in place (`strih-obs` -> `strih-pp-obs`).
+"""issue 1570: rename ONE box's OBS program Dante device in place (`strih-obs` -> `strih-pp-obs` / `strih-snv-obs`).
 
 Prints the plan by default and changes nothing. `--apply` changes, `--back` restores what an apply wrote.
 The command line comes from the box facts (scripts/lib/dante-device-rename.sh: dante_device_rename_cmd);
@@ -34,9 +34,11 @@ import sys
 import time
 import tomllib
 
-# The two obs releases whose dante-input dstack read for this rename (plugin.c + config.rs, dlink v0.6.218; the
-# same config.rs in v0.4.68). Another release = ask dstack first.
-ALLOWED_OBS_TAGS = ("v0.4.64", "v0.4.68")
+# The obs releases whose dante-input dstack read for this rename (plugin.c + config.rs, dlink v0.6.218; the
+# same config.rs in v0.4.68; v0.4.82 = commit 91fbaaf, dlink v0.6.264, issue 1570 comment 7558904105: the same
+# config path, the state file beside it, the config name winning over a state whose config_name is the old one).
+# Another release = ask dstack first.
+ALLOWED_OBS_TAGS = ("v0.4.64", "v0.4.68", "v0.4.82")
 OBS_RELEASE_FILE = "/opt/obs-genlock/OBS_RELEASE.txt"
 WRAPPER = "/usr/local/bin/strih-obs-start.sh"
 SEED_MANIFEST = "/opt/camera-box/strih-seed.json"

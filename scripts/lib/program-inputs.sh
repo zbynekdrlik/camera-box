@@ -197,14 +197,19 @@ program_inputs_refuse_ndi_only_optins() {
 # Only an IPv4:port or strih.lan:port target (issue 1569) is passed (it lands unquoted on the systemd-run
 # line); anything else is refused with a WARNING. Issue 1543: a camera whose loaded unit carries CAMERA_BOX_JXS_DATAGRAM=8972
 # (the CAMBOX_JXS_JUMBO_SET permission) passes it as a second --setenv word, so an E2E A/B measures the
-# datagram production sends; any other value adds nothing (1472, camera-box's default). Every statement
+# datagram production sends; any other value adds nothing (1472, camera-box's default). Issue 1553: a
+# loaded CAMERA_BOX_JXS_RESEND_HOLD_MS (whole ms, not 0) + its CAMERA_BOX_JXS_RESEND_CAP ride along the
+# same way, so the burn unit resends into the strih's camera hold like production. Every statement
 # ends with `;` (the `$(...)` trailing-newline gotcha).
 cambox_jxs_burn_setenv_resolve_cmd() {
   printf '%s\n' \
     '_cbjxs_t="$(systemctl show -p Environment --value camera-box 2>/dev/null | tr " " "\n" | awk -F= '"'"'$1 == "CAMERA_BOX_JXS_TARGET" { v = substr($0, length($1) + 2) } END { print v }'"'"' || true)";' \
     'case "$_cbjxs_t" in "") CAMBOX_JXS_BURN_SETENV=""; echo "    [jxs-burn] $(hostname): no CAMERA_BOX_JXS_TARGET in the camera-box unit -- the burn unit sends NDI only (issue 1387)";; strih.lan:*[!0123456789]* | strih.lan:) CAMBOX_JXS_BURN_SETENV=""; echo "WARNING: [jxs-burn] $(hostname): CAMERA_BOX_JXS_TARGET=$_cbjxs_t is not strih.lan:port -- the burn unit sends NO JPEG XS (issue 1569)" >&2;; strih.lan:*) CAMBOX_JXS_BURN_SETENV="--setenv=CAMERA_BOX_JXS_TARGET=$_cbjxs_t"; echo "    [jxs-burn] $(hostname): the burn unit sends JPEG XS to $_cbjxs_t (issue 1569)";; *[!0123456789.:]* | *:*:* | :* | *:) CAMBOX_JXS_BURN_SETENV=""; echo "WARNING: [jxs-burn] $(hostname): CAMERA_BOX_JXS_TARGET=$_cbjxs_t is not IPv4:port -- the burn unit sends NO JPEG XS (issue 1387)" >&2;; *:*) CAMBOX_JXS_BURN_SETENV="--setenv=CAMERA_BOX_JXS_TARGET=$_cbjxs_t"; echo "    [jxs-burn] $(hostname): the burn unit sends JPEG XS to $_cbjxs_t (issue 1387)";; *) CAMBOX_JXS_BURN_SETENV=""; echo "WARNING: [jxs-burn] $(hostname): CAMERA_BOX_JXS_TARGET=$_cbjxs_t has no port -- the burn unit sends NO JPEG XS (issue 1387)" >&2;; esac;' \
     '_cbjxs_d="$(systemctl show -p Environment --value camera-box 2>/dev/null | tr " " "\n" | awk -F= '"'"'$1 == "CAMERA_BOX_JXS_DATAGRAM" { v = substr($0, length($1) + 2) } END { print v }'"'"' || true)";' \
-    'if [ -n "$CAMBOX_JXS_BURN_SETENV" ] && [ "$_cbjxs_d" = 8972 ]; then CAMBOX_JXS_BURN_SETENV="$CAMBOX_JXS_BURN_SETENV --setenv=CAMERA_BOX_JXS_DATAGRAM=8972"; echo "    [jxs-burn] $(hostname): the burn unit may try 8972-byte datagrams (issue 1543)"; fi;'
+    'if [ -n "$CAMBOX_JXS_BURN_SETENV" ] && [ "$_cbjxs_d" = 8972 ]; then CAMBOX_JXS_BURN_SETENV="$CAMBOX_JXS_BURN_SETENV --setenv=CAMERA_BOX_JXS_DATAGRAM=8972"; echo "    [jxs-burn] $(hostname): the burn unit may try 8972-byte datagrams (issue 1543)"; fi;' \
+    '_cbjxs_rh="$(systemctl show -p Environment --value camera-box 2>/dev/null | tr " " "\n" | awk -F= '"'"'$1 == "CAMERA_BOX_JXS_RESEND_HOLD_MS" { v = substr($0, length($1) + 2) } END { print v }'"'"' || true)";' \
+    '_cbjxs_rc="$(systemctl show -p Environment --value camera-box 2>/dev/null | tr " " "\n" | awk -F= '"'"'$1 == "CAMERA_BOX_JXS_RESEND_CAP" { v = substr($0, length($1) + 2) } END { print v }'"'"' || true)";' \
+    'if [ -n "$CAMBOX_JXS_BURN_SETENV" ]; then case "$_cbjxs_rh" in "" | 0 | *[!0123456789]*) ;; *) CAMBOX_JXS_BURN_SETENV="$CAMBOX_JXS_BURN_SETENV --setenv=CAMERA_BOX_JXS_RESEND_HOLD_MS=$_cbjxs_rh"; case "$_cbjxs_rc" in "" | *[!0123456789]*) ;; *) CAMBOX_JXS_BURN_SETENV="$CAMBOX_JXS_BURN_SETENV --setenv=CAMERA_BOX_JXS_RESEND_CAP=$_cbjxs_rc" ;; esac; echo "    [jxs-burn] $(hostname): the burn unit resends what the strih asks for (hold ${_cbjxs_rh} ms, issue 1553)" ;; esac; fi;'
 }
 
 # _program_inputs_box_render BOX manifest|target -> the box's JPEG XS seed manifest (the facts'

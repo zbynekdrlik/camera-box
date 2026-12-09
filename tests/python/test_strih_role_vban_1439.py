@@ -54,7 +54,7 @@ def _vban_era_boxes():
                      ("STRIH_PROGRAM_VBAN_PORT=none\n", "STRIH_PROGRAM_VBAN_PORT=6981\n"),
                      ("STRIH_PROGRAM_VBAN_RESERVE_MS=none\n", "STRIH_PROGRAM_VBAN_RESERVE_MS=30\n"),
                      # issue 1519: the VBAN rollback shape has no Dante device and the console's VBAN on the leg
-                     ("STRIH_DANTE_DEVICES=strih-snv-intercom=4441:8801:4456 strih-obs=4440:8800:4455\n",
+                     ("STRIH_DANTE_DEVICES=strih-snv-intercom=4441:8801:4456 strih-snv-obs=4440:8800:4455\n",
                       "STRIH_DANTE_DEVICES=none\n"),
                      ("STRIH_PROGRAM_VBAN_SENDER=none\n", "STRIH_PROGRAM_VBAN_SENDER=10.77.7.30:6980,6981\n"),
                      # issues 1510 + 1513: no program Dante device = the four latency / TX facts none

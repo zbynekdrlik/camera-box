@@ -181,6 +181,8 @@ const FACT_KEYS: &[&str] = &[
     "STRIH_RECORDINGS_KEEP_TIMER",
     // issue 1553: the strih -> stream JPEG XS program link's resend reserve (on | off; the hold is derived).
     "STRIH_JXS_PROGRAM_RESEND",
+    // issue 1553 (vstack#64): the camera -> strih link's resend switch (on | off | none; the hold is derived).
+    "STRIH_JXS_CAMERA_RESEND",
 ];
 
 // ---------------------------------------------------------------------------------------------
@@ -230,7 +232,7 @@ fn loader_loads_strih_lx_facts() {
         "STRIH_PROGRAM_AUDIO_SAMPLER=on",
         // issue 1439 phase 2: the FOH console's `strih-obs` VBAN straight into the OBS obs-vban source
         // `ASIO zvuk` on UDP 6981 (the hub keeps 6980), a low fixed Receive Buffer.
-        // issue 1485: the program comes over Dante (the strih-obs device below), no VBAN program
+        // issue 1485: the program comes over Dante (the strih-snv-obs device below, issue 1570), no VBAN program
         "STRIH_PROGRAM_VBAN_STREAMS=none",
         "STRIH_PROGRAM_VBAN_PORT=none",
         "STRIH_PROGRAM_VBAN_RESERVE_MS=none",
@@ -241,7 +243,8 @@ fn loader_loads_strih_lx_facts() {
         "STRIH_PROGRAM_VBAN_LEG_ADDR=dhcp:10.77.7.0/24",
         "STRIH_PROGRAM_VBAN_SENDER=none",
         // issue 1485: the hub's Dante device + the OBS device; issue 1519: no RX range (the fixed slot blocks).
-        "STRIH_DANTE_DEVICES=strih-snv-intercom=4441:8801:4456 strih-obs=4440:8800:4455",
+        // issue 1570 (SNV line, dcontroller#169): the OBS device carries the venue, `strih-snv-obs`.
+        "STRIH_DANTE_DEVICES=strih-snv-intercom=4441:8801:4456 strih-snv-obs=4440:8800:4455",
         "STRIH_PROGRAM_SENDER=none",
         "STRIH_VENUE=snv",
         "STRIH_CAMERA_DEV1_NET=direct",
@@ -258,20 +261,21 @@ fn loader_loads_strih_lx_facts() {
         "STRIH_BKSHADING_RELAYS=3=sbc-relay@register:cam3-shading",
         // issue 1425: strih-snv drew 0 ms on its last 10 launches; the fact fixes it there.
         "STRIH_AUDIO_BUFFERING_MS=0",
-        // issue 1387: cam2/3/5 on the JPEG XS link at their live ports, the 100 ms grid-age pin.
+        // issue 1387: cam2/3/5 on the JPEG XS link at their live ports; issue 1553: the pin with the
+        // owner's one more frame of reserve (2.12.2026), the 133.3 ms grid age.
         "STRIH_JXS_CAMERAS=2:7002 3:7003 5:7000",
-        "STRIH_JXS_CAMERA_PIN_MS=36",
+        "STRIH_JXS_CAMERA_PIN_MS=70",
         "STRIH_JXS_CAMERA_MAX_BPP=4",
         "STRIH_JXS_PROGRAM_PORT=none",
         "STRIH_JXS_PROGRAM_PIN_MS=none",
         // issue 1466: strih-snv stays on the openbox kiosk until its turn.
         "STRIH_DESKTOP=openbox",
-        // issues 1510 + 1513: P = 1 + 12.041666 ms, today's; strih-obs sends nothing.
+        // issues 1510 + 1513: P = 1 + 12.041666 ms, today's; strih-snv-obs sends nothing.
         "STRIH_DANTE_NETWORK_LATENCY_MS=1",
         "STRIH_DANTE_RECEIVE_BUFFER_MS=12.041666",
         "STRIH_DANTE_TX=none",
         "STRIH_DANTE_TX_TRACK=none",
-        // issue 1425 (obs#96): strih-obs stamps every RX chunk 10 ms after dlink's play time.
+        // issue 1425 (obs#96): strih-snv-obs stamps every RX chunk 10 ms after dlink's play time.
         "STRIH_DANTE_RX_STAMP_MARGIN_MS=10",
         // issue 1553: only stream-snv asks mbc-snv again.
         "STRIH_DANTE_RESEND_FROM=none",
@@ -281,12 +285,15 @@ fn loader_loads_strih_lx_facts() {
         "STRIH_HOUSEKEEPING_CPUS=0-3",
         // issue 1553: the sender egress pacing, one value on every box.
         "STRIH_EGRESS_PACING_RATE=900mbit",
-        "STRIH_PROGRAM_AUDIO_SYNC_MS=none",
+        // issue 1553: the program audio follows the cameras' added frame (pin 36 -> 70).
+        "STRIH_PROGRAM_AUDIO_SYNC_MS=34",
         // issue 1565: the last two operator recordings; the timer waits for a read dry run.
         "STRIH_RECORDINGS_KEEP=2",
         "STRIH_RECORDINGS_KEEP_TIMER=disabled",
         // issue 1553: the program resend switch is the venue stream box's; the strih carries none.
         "STRIH_JXS_PROGRAM_RESEND=none",
+        // issue 1553: the camera link's resend switch is the strih's own (its cameras arrive here).
+        "STRIH_JXS_CAMERA_RESEND=on",
         "LOADED=strih-snv",
     ] {
         assert!(
@@ -978,6 +985,11 @@ fn every_fact_dependent_output_follows_a_different_box() {
             (
                 "STRIH_JXS_CAMERAS=2:7002 3:7003 5:7000",
                 "STRIH_JXS_CAMERAS=3:7003",
+            ),
+            // issue 1570 (the SNV line): the program device carries the box name, so a new box names its own.
+            (
+                " strih-snv-obs=4440:8800:4455\n",
+                " strih-zz-obs=4440:8800:4455\n",
             ),
         ],
     );
