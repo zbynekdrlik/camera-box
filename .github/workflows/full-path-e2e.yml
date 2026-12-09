@@ -309,6 +309,11 @@ jobs:
           RIG_LEASE_RUN_ID: ${{ github.run_id }}
           RIG_LEASE_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           RIG_LEASE_JOB: ${{ github.job }}
+          # issue 1580 (owner 7.12.2026): the DECLARED hold + reason every other repo reads on
+          # :8890/rig-lease.json; the release is never slid. 5400 s = the gate's idle hold + the
+          # recording step (the green release runs of 9.12.2026 held the rig 79-84 min).
+          RIG_LEASE_HOLD_SECS: 5400
+          RIG_LEASE_REASON: camera-box full-path E2E, ${{ github.event_name }} run ${{ github.run_id }}
           # issue 1450: the rig resources this run touches (scripts/rig-lease-resources.txt): the SNV
           # cameras, strih-snv, stream-snv and imag, plus RESOLUME-SNV (cg OBS + SongPlayer) on every
           # recording (pull_request) run (issue 1509): its program-audio guard (issue 1421) fails the run

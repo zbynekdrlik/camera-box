@@ -1,28 +1,37 @@
 #!/usr/bin/env python3
-"""issue 1580 (owner 7.12.2026) -- camera-box manages the rig: a waiting camera-box run is first in line.
+"""issue 1580 (owner 7.12.2026) -- camera-box manages the rig: the FIFO line for the rig lease.
 
 On 7.12.2026 restreamer's HTTP acquire took the free rig twice within seconds while camera-box's
 release E2E had been waiting 10-30 min; both E2E runs timed out without a test. Whoever polled first
 won the rig.
 
-While `rig-busy-gate.sh` waits on a held lease it beats ONE queue ticket beside the lease
-(`<lease dir>-queue.json`, never inside the lease dir: the dir's mere existence reads held=true).
-`rig_lease_write.acquire` (the HTTP route restreamer and songplayer use) refuses every other repo
-with a 409 while that ticket is fresh (FRESH_S, three missed gate polls). The gate clears its ticket
-once it holds the lease; a gate that died stops beating and its ticket goes stale on its own.
+Every acquirer that waits holds ONE ticket in `<lease dir>-queue.json` (beside the lease, never inside
+it: the dir's mere existence reads held=true):
+  - `rig-busy-gate.sh` beats its ticket before every wait sleep (a camera-box ticket = `priority`);
+  - `rig_lease_write.acquire` (the HTTP route restreamer and songplayer use) beats the acquirer's own
+    ticket on every attempt, so a peer's 30 s retries keep it fresh.
+A ticket is FRESH for FRESH_S (three missed gate polls, six missed peer retries) after its last beat;
+a stale one is dropped at the next write. The line's order: camera-box tickets first, then each
+group by its first ask (`since`), ties in arrival order. The HTTP acquire lets only the HEAD through;
+the winner's ticket is removed, and an empty line removes the file.
+
+The file: `{"tickets": [...], <the head ticket's repo, run_id, run_url, job, since, beat>}`. The
+top-level fields keep the 7.12 single-ticket shape for a reader still on that code; a 7.12 file (no
+`tickets`) reads as one camera-box ticket. Writes go through scripts/rig_lease_sidecar.py (flock +
+atomic replace).
 
 CLI (called by rig-busy-gate.sh):
-  rig_lease_queue.py beat  <lease_dir> <repo> <run_id> <run_url> <job>
+  rig_lease_queue.py beat  <lease_dir> <repo> <run_id> <run_url> <job> [<reason> <max_hold_s>]
   rig_lease_queue.py clear <lease_dir> <run_id>
+  rig_lease_queue.py list  <lease_dir>
 """
 from __future__ import annotations
 
 import json
-import os
 import sys
-import tempfile
 from datetime import datetime, timezone
 
+import rig_lease_sidecar as rsc
 import rig_lease_state as rls
 
 FRESH_S = 180
@@ -30,65 +39,125 @@ _FIELDS = ("repo", "run_id", "run_url", "job", "since", "beat")
 
 
 def queue_path(lease_dir: str) -> str:
-    return lease_dir.rstrip("/") + "-queue.json"
+    return rsc.beside(lease_dir, "-queue.json")
 
 
-def _read(lease_dir: str):
+def _utcnow() -> datetime:
+    return datetime.now(timezone.utc).replace(microsecond=0)
+
+
+def _tickets(data) -> list:
+    """The stored tickets in stored order; a 7.12 single-ticket file is one camera-box ticket."""
+    if not isinstance(data, dict):
+        return []
+    stored = data.get("tickets")
+    if isinstance(stored, list):
+        return [t for t in stored if isinstance(t, dict) and t.get("repo") and t.get("run_id")]
+    if data.get("repo") and data.get("run_id"):
+        return [dict({k: data.get(k) for k in _FIELDS}, priority=True)]
+    return []
+
+
+def _fresh(ticket: dict, now: datetime) -> bool:
+    beat_at = rls.parse_ts(ticket.get("beat"))
+    return beat_at is not None and (now - beat_at).total_seconds() <= FRESH_S
+
+
+def ordered(tickets: list, now: datetime) -> list:
+    """The fresh tickets in admission order: camera-box (priority) first, then by first ask; a stable
+    sort keeps arrival order between tickets of the same second."""
+    def key(t):
+        since = rls.parse_ts(t.get("since")) or rls.parse_ts(t.get("beat")) or now
+        return (0 if t.get("priority") is True else 1, since)
+    return sorted((t for t in tickets if _fresh(t, now)), key=key)
+
+
+def _is(ticket: dict, repo, run_id) -> bool:
+    return ticket.get("run_id") == run_id and (repo is None or ticket.get("repo") == repo)
+
+
+def _store(lease_dir: str, tickets: list, now: datetime) -> None:
+    live = ordered(tickets, now)
     path = queue_path(lease_dir)
-    if not os.path.exists(path):
-        return None
-    try:
-        with open(path, encoding="utf-8") as f:
-            data = json.load(f)
-    except (OSError, ValueError) as exc:
-        print(f"[rig-lease-queue] unreadable ticket {path}: {exc} -- read as no waiter", file=sys.stderr)
-        return None
-    return data if isinstance(data, dict) else None
+    if not live:
+        rsc.remove(path)
+        return
+    data = {k: live[0].get(k) for k in _FIELDS}
+    data["tickets"] = live
+    rsc.write_json(path, data)
 
 
-def beat(lease_dir: str, repo: str, run_id: str, run_url: str, job: str, now: datetime | None = None) -> None:
-    """Write (or refresh) the waiting run's ticket atomically; the first `since` of the same run stays."""
-    now = now or datetime.now(timezone.utc)
-    old = _read(lease_dir)
-    since = old.get("since") if old and old.get("run_id") == run_id and old.get("repo") == repo else None
-    ticket = {"repo": repo, "run_id": run_id, "run_url": run_url, "job": job,
-              "since": since or rls.format_ts(now), "beat": rls.format_ts(now)}
+def beat(lease_dir: str, repo: str, run_id: str, run_url: str, job: str, now: datetime | None = None, *,
+         priority: bool = True, reason: str = "", max_hold_s: int | None = None) -> None:
+    """Write (or refresh) this run's ticket; the first `since` of the same run stays, and so does its
+    place among tickets of the same second."""
+    now = now or _utcnow()
     path = queue_path(lease_dir)
-    fd, tmp = tempfile.mkstemp(prefix=".rig-lease-queue.", dir=os.path.dirname(path) or ".")
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            json.dump(ticket, f)
-        os.replace(tmp, path)
-    finally:
-        if os.path.exists(tmp):
-            os.unlink(tmp)
+    with rsc.locked(path):
+        tickets = _tickets(rsc.read_json(path, "queue ticket"))
+        ticket = {"repo": repo, "run_id": run_id, "run_url": run_url, "job": job,
+                  "since": rls.format_ts(now), "beat": rls.format_ts(now), "priority": bool(priority)}
+        if reason:
+            ticket["reason"] = reason
+        if isinstance(max_hold_s, int) and not isinstance(max_hold_s, bool) and max_hold_s > 0:
+            ticket["max_hold_s"] = max_hold_s
+        for i, old in enumerate(tickets):
+            if _is(old, repo, run_id):
+                ticket["since"] = old.get("since") or ticket["since"]
+                tickets[i] = ticket
+                break
+        else:
+            tickets.append(ticket)
+        _store(lease_dir, tickets, now)
 
 
-def clear(lease_dir: str, run_id: str) -> None:
-    """Remove the ticket only when it is this run's own."""
-    old = _read(lease_dir)
-    if old and old.get("run_id") == run_id and os.path.exists(queue_path(lease_dir)):
-        os.unlink(queue_path(lease_dir))
+def clear(lease_dir: str, run_id: str, repo: str | None = None, now: datetime | None = None) -> None:
+    """Remove this run's ticket (of `repo` when given); another run's ticket is never touched."""
+    path = queue_path(lease_dir)
+    with rsc.locked(path):
+        tickets = _tickets(rsc.read_json(path, "queue ticket"))
+        keep = [t for t in tickets if not _is(t, repo, run_id)]
+        if len(keep) != len(tickets):
+            _store(lease_dir, keep, now or _utcnow())
+
+
+def _entry(position: int, t: dict) -> dict:
+    e = {"position": position}
+    e.update({k: t.get(k) for k in _FIELDS})
+    e.update({"priority": t.get("priority") is True, "reason": t.get("reason"), "max_hold_s": t.get("max_hold_s")})
+    return e
+
+
+def queue(lease_dir: str, now: datetime | None = None) -> list:
+    """The fresh line, head first: [{position, repo, run_id, run_url, job, since, beat, priority,
+    reason, max_hold_s}]. Read without the lock (the file is only ever replaced whole)."""
+    now = now or _utcnow()
+    line = ordered(_tickets(rsc.read_json(queue_path(lease_dir), "queue ticket")), now)
+    return [_entry(i + 1, t) for i, t in enumerate(line)]
 
 
 def waiter(lease_dir: str, now: datetime | None = None):
-    """The fresh waiting ticket ({repo, run_id, run_url, job, since, beat}) or None."""
-    now = now or datetime.now(timezone.utc)
-    t = _read(lease_dir)
-    if not t:
-        return None
-    beat_at = rls.parse_ts(t.get("beat"))
-    if beat_at is None or (now - beat_at).total_seconds() > FRESH_S:
-        return None
-    return {k: t.get(k) for k in _FIELDS}
+    """The head of the fresh line ({repo, run_id, run_url, job, since, beat}) or None."""
+    line = queue(lease_dir, now)
+    return {k: line[0][k] for k in _FIELDS} if line else None
+
+
+def position(line: list, repo: str, run_id: str):
+    """1-based place of (repo, run_id) in a `queue()` answer, or None."""
+    return next((e["position"] for e in line if e["repo"] == repo and e["run_id"] == run_id), None)
 
 
 def main(argv) -> int:
-    if len(argv) == 7 and argv[1] == "beat":
-        beat(argv[2], argv[3], argv[4], argv[5], argv[6])
+    if len(argv) in (7, 9) and argv[1] == "beat":
+        reason, hold = (argv[7], argv[8]) if len(argv) == 9 else ("", "")
+        beat(argv[2], argv[3], argv[4], argv[5], argv[6], reason=reason,
+             max_hold_s=int(hold) if hold.isascii() and hold.isdigit() else None)
         return 0
     if len(argv) == 4 and argv[1] == "clear":
         clear(argv[2], argv[3])
+        return 0
+    if len(argv) == 3 and argv[1] == "list":
+        print(json.dumps(queue(argv[2])))
         return 0
     print(__doc__.split("CLI (called by rig-busy-gate.sh):", 1)[1].rstrip(), file=sys.stderr)
     return 2

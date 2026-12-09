@@ -86,8 +86,11 @@ RIG_LEASE_RUN_URL="${RIG_LEASE_RUN_URL:-}"
 RIG_LEASE_JOB="${RIG_LEASE_JOB:-${GITHUB_JOB:-full-path}}"
 # How long we expect to HOLD the rig once acquired (this gate's own busy-wait budget PLUS the
 # recording step that follows it in the same CI job) -- written into holder.json so a foreign
-# gate can decide whether to wait us out or fail fast.
+# gate can decide whether to wait us out or fail fast. issue 1580 (owner 7.12.2026): it is a
+# DECLARED hold (holder.json `declared_hold_s` + `reason`), so no keep-alive beat ever moves the
+# release; full-path-e2e.yml declares its own (its green release runs held the rig 79-84 min).
 RIG_LEASE_HOLD_SECS="${RIG_LEASE_HOLD_SECS:-2700}"
+RIG_LEASE_REASON="${RIG_LEASE_REASON:-camera-box ${RIG_LEASE_JOB}}"
 # Stale threshold on the HEARTBEAT age: the keep-alive below beats it every 30 s for the whole hold
 # (issue 1383, up to the hold ceiling = full-path-e2e.yml's 115-min timeout since issue 1551), so a
 # genuinely-still-running holder is NEVER reclaimed on heartbeat age alone -- a dead/crashed
@@ -126,6 +129,9 @@ rig_lease_cleanup_on_exit() {
   if [ "$RIG_LEASE_PROCEEDING" -ne 1 ]; then
     rig_lease_release "$RIG_LEASE_RUN_ID"
   fi
+  # issue 1580: a gate that gave up (a fail-fast, a cancel) leaves the line at once, never keeping
+  # the other repos out until its ticket goes stale
+  python3 "$HERE/rig_lease_queue.py" clear "${RIG_LEASE_DIR:-/var/tmp/rig-lease}" "$RIG_LEASE_RUN_ID" || true
 }
 trap rig_lease_cleanup_on_exit EXIT
 
@@ -141,7 +147,6 @@ rig_lease_epoch_of() {
 # outlast it (the exact #830 complaint: 30 minutes burnt against a 45-minute restreamer soak).
 rig_lease_acquire_or_wait() {
   local expected_release_at
-  expected_release_at="$(date -u -d "+${RIG_LEASE_HOLD_SECS} seconds" +%Y-%m-%dT%H:%M:%SZ)"
   # Bounded by an explicit iteration count (never an unbounded while-true) -- one attempt per
   # sleep tick over the whole wait budget, plus one extra attempt for headroom. A zero SLEEP_SECS
   # (fast tests) would otherwise divide-by-zero; treat it as 1 tick's worth of spacing only for
@@ -151,8 +156,11 @@ rig_lease_acquire_or_wait() {
 
   for ((_lease_attempt = 0; _lease_attempt <= max_wait_attempts; _lease_attempt++)); do
     local acquire_out acquire_rc
+    # issue 1580: the declared release counts from THIS attempt, never from the start of a long wait
+    expected_release_at="$(date -u -d "+${RIG_LEASE_HOLD_SECS} seconds" +%Y-%m-%dT%H:%M:%SZ)"
     set +e
-    acquire_out=$(rig_lease_acquire "$RIG_LEASE_REPO" "$RIG_LEASE_RUN_ID" "$RIG_LEASE_RUN_URL" \
+    acquire_out=$(RIG_LEASE_HOLDER_DECLARED_HOLD_SECS="$RIG_LEASE_HOLD_SECS" RIG_LEASE_HOLDER_REASON="$RIG_LEASE_REASON" \
+      rig_lease_acquire "$RIG_LEASE_REPO" "$RIG_LEASE_RUN_ID" "$RIG_LEASE_RUN_URL" \
       "$RIG_LEASE_JOB" "$expected_release_at" "$RIG_LEASE_STALE_SECS")
     acquire_rc=$?
     set -e
@@ -195,7 +203,7 @@ rig_lease_acquire_or_wait() {
     echo "[rig-busy-gate] rig lease held by ${held_by} (expected free ~${exp_at}) -- waiting..."
     # issue 1580: first in line -- the HTTP acquire refuses every other repo while this ticket is fresh
     python3 "$HERE/rig_lease_queue.py" beat "${RIG_LEASE_DIR:-/var/tmp/rig-lease}" "$RIG_LEASE_REPO" \
-      "$RIG_LEASE_RUN_ID" "$RIG_LEASE_RUN_URL" "$RIG_LEASE_JOB" || true
+      "$RIG_LEASE_RUN_ID" "$RIG_LEASE_RUN_URL" "$RIG_LEASE_JOB" "$RIG_LEASE_REASON" "$RIG_LEASE_HOLD_SECS" || true
     sleep "$SLEEP_SECS"
   done
 
