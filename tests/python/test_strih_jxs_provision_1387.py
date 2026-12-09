@@ -30,8 +30,8 @@ OUT_DECIDE = REPO / "vendor" / "distroav" / "src" / "jxs-output-decide.h"
 SRC_DECIDE = REPO / "vendor" / "distroav" / "src" / "jxs-source-decide.h"
 LIVE_OUTPUT = ('{"enabled": true, "jxs_target": "10.77.9.204:7100", "jxs_stream_id": 100, "jxs_bpp_min": 0, '
                '"jxs_bpp_max": 0, "jxs_cores": "", "jxs_pace_mbps": 0}\n')  # strih-snv, 31.10.2026, 147 bytes
-# issue 1553: step 6 adds the program link's resend reserve (stream-snv's pin 860 - one frame - 60 ms = 767)
-RESEND_OUTPUT = LIVE_OUTPUT.replace('"jxs_pace_mbps": 0}', '"jxs_pace_mbps": 0, "resend_hold_ms": 767, '
+# issue 1553: step 6 adds the program link's resend reserve (stream-snv's pin 893 - one frame - 60 ms = 800)
+RESEND_OUTPUT = LIVE_OUTPUT.replace('"jxs_pace_mbps": 0}', '"jxs_pace_mbps": 0, "resend_hold_ms": 800, '
                                     '"resend_cap": 64}')
 
 
@@ -87,10 +87,10 @@ def test_the_four_fact_files_declare_the_live_snv_path_and_the_pp_path_of_issue_
     assert _fact("strih-snv", "STRIH_JXS_CAMERAS") == "2:7002 3:7003 5:7000"
     # issue 1553 (owner 2.12.2026 "zdvihni", issue 1569 comment 7350166274): one more frame of reserve, 36 -> 70
     assert _fact("strih-snv", "STRIH_JXS_CAMERA_PIN_MS") == "70"
-    assert (_fact("stream-snv", "STRIH_JXS_PROGRAM_PORT"), _fact("stream-snv", "STRIH_JXS_PROGRAM_PIN_MS")) == ("7100", "860")
+    assert (_fact("stream-snv", "STRIH_JXS_PROGRAM_PORT"), _fact("stream-snv", "STRIH_JXS_PROGRAM_PIN_MS")) == ("7100", "893")
     # issue 1535 (owner 18.11.2026): PP moves to the JPEG XS link like SNV
     assert _fact("strih-pp", "STRIH_JXS_CAMERAS") == "1:7001 4:7004 6:7006 7:7007"
-    assert _fact("strih-pp", "STRIH_JXS_CAMERA_PIN_MS") == "36"
+    assert _fact("strih-pp", "STRIH_JXS_CAMERA_PIN_MS") == "70"   # issue 1553: the same one-frame reserve at PP
     # issue 1569 audit (owner 1.12.2026): strih-snv caps its cameras at 4 bpp; strih-pp has no cap
     assert (_fact("strih-snv", "STRIH_JXS_CAMERA_MAX_BPP"), _fact("strih-pp", "STRIH_JXS_CAMERA_MAX_BPP")) == ("4", "0")
     assert (_fact("stream-pp", "STRIH_JXS_PROGRAM_PORT"), _fact("stream-pp", "STRIH_JXS_PROGRAM_PIN_MS")) == ("7100", "100")
@@ -250,8 +250,8 @@ def test_stream_snv_declares_its_program_input_on_the_programs_stream_id():
     assert _bash('printf "%s\\n" "$STRIH_JXS_PROGRAM_STREAM_ID"').stdout.strip() == str(sid)
     (s,) = oji.parse_manifest(_manifest("stream-snv"))
     assert s.name == "JXS PGM src" and s.scene == "JXS PGM"
-    assert s.settings == {"jxs_port": 7100, "jxs_camera": sid, "jxs_max_bpp": 0, "genlock_latency_ms_src": 860,
-                          "genlock_fifo": True, "genlock_grid": False, "jxs_hold_ms": 767}
+    assert s.settings == {"jxs_port": 7100, "jxs_camera": sid, "jxs_max_bpp": 0, "genlock_latency_ms_src": 893,
+                          "genlock_fifo": True, "genlock_grid": False, "jxs_hold_ms": 800}
 
 
 @pytest.mark.separate_layout
@@ -261,7 +261,7 @@ def test_the_pp_boxes_declare_their_four_camera_inputs_and_the_program_input():
     assert [(s.settings["jxs_port"], s.settings["jxs_camera"]) for s in specs] == [(7001, 1), (7004, 4), (7006, 6),
                                                                                   (7007, 7)]
     for s in specs:
-        assert s.settings["genlock_latency_ms_src"] == 36 and s.settings["genlock_grid"] is True
+        assert s.settings["genlock_latency_ms_src"] == 70 and s.settings["genlock_grid"] is True
     sid = int(re.search(r"#define CB_JXS_OUT_STREAM_ID_DEFAULT (\d+)u", OUT_DECIDE.read_text()).group(1))
     (s,) = oji.parse_manifest(_manifest("stream-pp"))
     assert s.name == "JXS PGM src" and s.scene == "JXS PGM"

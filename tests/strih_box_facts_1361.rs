@@ -282,7 +282,8 @@ fn loader_loads_strih_lx_facts() {
         "STRIH_HOUSEKEEPING_CPUS=0-3",
         // issue 1553: the sender egress pacing, one value on every box.
         "STRIH_EGRESS_PACING_RATE=900mbit",
-        "STRIH_PROGRAM_AUDIO_SYNC_MS=none",
+        // issue 1553: the program audio follows the cameras' added frame (pin 36 -> 70).
+        "STRIH_PROGRAM_AUDIO_SYNC_MS=34",
         // issue 1565: the last two operator recordings; the timer waits for a read dry run.
         "STRIH_RECORDINGS_KEEP=2",
         "STRIH_RECORDINGS_KEEP_TIMER=disabled",

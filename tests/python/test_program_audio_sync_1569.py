@@ -4,7 +4,9 @@ WHY (6.12.2026): stream-pp's JPEG XS program pin went 3 -> 100 ms (a resend rese
 `Zvuk z mixu` moved 180 -> 277 ms with it so the stream A/V stayed where it was. That 277 lived only in the
 running OBS (the saved collection still read 180), so an OBS crash would have put the A/V 97 ms off. Now:
 
-  * STRIH_PROGRAM_AUDIO_SYNC_MS (scripts/strih-boxes/*.env): stream-pp 277, stream-snv 113 (issue 1553: 123 - 10 ms), the strih role none;
+  * STRIH_PROGRAM_AUDIO_SYNC_MS (scripts/strih-boxes/*.env): stream-pp 277, stream-snv 147 (issue 1553: 123 - 10 ms,
+    + 34 for the strih camera pin's added frame), strih-snv 34 (its own program audio follows its cameras' 36 -> 70
+    pin, owner 9.12.2026 comment 7553152348), strih-pp none;
     the loader refuses anything but none / an integer -950..20000, and none on the stream role;
   * the stream seed manifest carries "program_audio_sync_ms"; strih_scenes.py --bootstrap sets it on the
     program-audio input (program_audio_vban.ensure_audio_sync_offset) (update-only, read back) and names it in the seed line;
@@ -21,12 +23,19 @@ from pathlib import Path
 
 import pytest
 
+from rig_layout_tree_1569 import committed_layout
+
 REPO = Path(__file__).resolve().parent.parent.parent
 SCRIPTS = REPO / "scripts"
 FACTS = SCRIPTS / "lib" / "strih-box-facts.sh"
 PROVISION = SCRIPTS / "lib" / "strih-provision.sh"
 ROLE = SCRIPTS / "lib" / "obs-box-role.sh"
 BOXES = SCRIPTS / "strih-boxes"
+# issue 1553 (owner 9.12.2026, comment 7553152348): the PP offsets follow the rig layout. In `separate` strih-pp
+# carries its cameras at pin 70, so strih-pp delays its own program audio by the added frame (34) and stream-pp
+# moves 277 -> 311; in `joint` strih-pp has no camera, so neither changes (scripts/rig_layout.py writes both).
+PP_SYNC = "311" if committed_layout() == "separate" else "277"
+STRIH_PP_SYNC = "34" if committed_layout() == "separate" else "none"
 LEAKY = ("STRIH_LX_IP", "STRIH_LX_HOST", "STRIH_BOXES_DIR", "OBS_FLEET", "OBS_BOX_AUDIO_SYNC_READER",
          "OBS_BOX_AUDIO_SYNC_MANIFEST", "OBS_WS_HOST")
 
@@ -63,15 +72,15 @@ def _boxes_with(tmp_path, box, value):
     lines = p.read_text().splitlines(keepends=True)
     out = [("STRIH_PROGRAM_AUDIO_SYNC_MS=%s\n" % value) if ln.startswith("STRIH_PROGRAM_AUDIO_SYNC_MS=") else ln
            for ln in lines]
-    assert out != lines or value in ("277", "113", "none")
+    assert out != lines or value in (PP_SYNC, "147", "34", STRIH_PP_SYNC)
     p.write_text("".join(out))
     return d
 
 
 # --- the fact --------------------------------------------------------------------------------------------------------
 
-@pytest.mark.parametrize("box,want", [("stream-pp", "277"), ("stream-snv", "113"), ("strih-pp", "none"),
-                                      ("strih-snv", "none")])
+@pytest.mark.parametrize("box,want", [("stream-pp", PP_SYNC), ("stream-snv", "147"), ("strih-pp", STRIH_PP_SYNC),
+                                      ("strih-snv", "34")])
 def test_the_committed_facts(box, want):
     r = _bash('strih_box_load "$1" >/dev/null; strih_lx_program_audio_sync_ms', box)
     assert r.returncode == 0, r.stderr
@@ -114,7 +123,7 @@ def test_the_stream_manifest_carries_the_offset():
     m = _scenes()
     r = _bash('strih_box_load stream-pp >/dev/null; obs_box_stream_seed_manifest_json')
     assert r.returncode == 0, r.stderr
-    assert m.parse_program_audio_sync_ms(r.stdout) == 277
+    assert m.parse_program_audio_sync_ms(r.stdout) == int(PP_SYNC)
     assert m.parse_program_audio_input(r.stdout) == "Zvuk z mixu"
 
 
@@ -203,13 +212,14 @@ print(mode)
 '''
 
 
-def _grade(tmp_path, mode, box="stream-pp"):
+def _grade(tmp_path, mode, box="stream-pp", boxes=None):
     fake = tmp_path / "fake_reader.py"
     fake.write_text(FAKE_READER)
     body = ('ok() { echo "OK|$*"; }; bad() { echo "FAIL|$*"; }; note() { echo "NOTE|$*"; }\n'
             'strih_box_load "$1" >/dev/null; obs_box_stream_audio_sync_grade "$2"')
     r = _bash(body, box, str(SCRIPTS), env={"OBS_BOX_AUDIO_SYNC_READER": str(fake), "FAKE_MODE": mode,
-                                           "OBS_BOX_AUDIO_SYNC_MANIFEST": str(tmp_path / "seed.json")})
+                                           "OBS_BOX_AUDIO_SYNC_MANIFEST": str(tmp_path / "seed.json"),
+                                           **({"STRIH_BOXES_DIR": str(boxes)} if boxes else {})})
     assert r.returncode == 0, r.stderr
     lines = r.stdout.splitlines()
     assert len(lines) == 1, lines
@@ -217,15 +227,15 @@ def _grade(tmp_path, mode, box="stream-pp"):
 
 
 def test_the_row_passes_the_fact_value(tmp_path):
-    st, text = _grade(tmp_path, "277")
+    st, text = _grade(tmp_path, PP_SYNC)
     assert st == "OK", text
-    assert "(audio-sync) Zvuk z mixu sync offset 277 ms" in text
+    assert f"(audio-sync) Zvuk z mixu sync offset {PP_SYNC} ms" in text
 
 
 def test_the_row_fails_a_drifted_offset(tmp_path):
     st, text = _grade(tmp_path, "180")
     assert st == "FAIL"
-    assert "reads 180 ms, the box fact says 277 ms" in text
+    assert f"reads 180 ms, the box fact says {PP_SYNC} ms" in text
 
 
 def test_the_row_notes_an_obs_that_does_not_answer(tmp_path):
@@ -242,16 +252,21 @@ def test_the_row_fails_a_missing_input_or_a_reader_failure(tmp_path, mode, needl
 
 
 def test_the_row_is_a_note_on_a_box_without_the_fact(tmp_path):
-    st, text = _grade(tmp_path, "277", box="strih-pp")
+    st, text = _grade(tmp_path, "34", box="strih-pp", boxes=_boxes_with(tmp_path, "strih-pp", "none"))
     assert st == "NOTE"
     assert "declares no STRIH_PROGRAM_AUDIO_SYNC_MS" in text
 
 
-def test_verify_runs_the_row_on_the_stream_role_only():
-    line = [ln for ln in (SCRIPTS / "verify-strih.sh").read_text().splitlines()
-            if 'obs_box_stream_audio_sync_grade "$HERE"' in ln]
-    assert len(line) == 1
-    assert line[0].startswith("else obs_box_stream_encoder_grade")
+def test_verify_runs_the_row_on_both_roles():
+    # issue 1553 (comment 7553152348): the strih's own program audio carries an offset too, so the row runs on
+    # the strih branch (obs_box_strih_profile_grade) AND the stream branch of the same item.
+    lines = [ln for ln in (SCRIPTS / "verify-strih.sh").read_text().splitlines()
+             if 'obs_box_stream_audio_sync_grade "$HERE"' in ln]
+    assert len(lines) == 1
+    line = lines[0]
+    assert line.startswith("else obs_box_stream_encoder_grade")
+    strih_part = (SCRIPTS / "verify-strih.sh").read_text().split(line, 1)[0].splitlines()[-1]
+    assert "obs_box_strih_profile_grade" in strih_part and 'obs_box_stream_audio_sync_grade "$HERE"' in strih_part
 
 
 def test_the_strih_manifest_never_names_the_offset():
@@ -273,3 +288,51 @@ def test_the_reader_cli_is_unreachable_rc2_without_obs(tmp_path):
                         "--port", "4455", "--manifest", str(man)], capture_output=True, text=True, timeout=60)
     assert r.returncode == 2, r.stdout + r.stderr
     assert r.stdout.startswith("unreachable: ")
+
+
+# --- issue 1553 (owner 9.12.2026, comment 7553152348): the strih's own program audio --------------------------------
+
+def _strih_manifest(box, env=None):
+    r = _bash('strih_box_load "$1" >/dev/null; strih_lx_seed_manifest_json', box, env=env)
+    return r
+
+
+def test_the_strih_snv_manifest_delays_its_program_audio_by_the_added_camera_frame():
+    import json
+    r = _strih_manifest("strih-snv")
+    assert r.returncode == 0, r.stderr
+    d = json.loads(r.stdout)
+    assert d["program_audio_input"] == "ASIO zvuk" and d["program_audio_sync_ms"] == 34, d
+    assert _pav().parse_program_audio_sync_ms(r.stdout) == 34
+
+
+def test_a_strih_without_the_fact_never_names_the_offset(tmp_path):
+    r = _strih_manifest("strih-pp", env={"STRIH_BOXES_DIR": str(_boxes_with(tmp_path, "strih-pp", "none"))})
+    assert r.returncode == 0, r.stderr
+    assert "program_audio_sync_ms" not in r.stdout
+
+
+def _hub_fed_strih_pp(tmp_path, sync):
+    """strih-pp as a hub-fed strih: no Dante program device and no program-audio input (the loader's own rules
+    for that shape), with STRIH_PROGRAM_AUDIO_SYNC_MS = SYNC."""
+    d = _boxes_with(tmp_path, "strih-pp", sync)
+    p = d / "strih-pp.env"
+    t = p.read_text()
+    for old, new in (("STRIH_DANTE_DEVICES=strih-pp-intercom=4442:8802:4457 strih-pp-obs=4440:8800:4455\n",
+                      "STRIH_DANTE_DEVICES=strih-pp-intercom=4442:8802:4457\n"),
+                     ("STRIH_PROGRAM_AUDIO_INPUT=ASIO zvuk\n", "STRIH_PROGRAM_AUDIO_INPUT=none\n"),
+                     ("STRIH_DANTE_RX_STAMP_MARGIN_MS=10\n", "STRIH_DANTE_RX_STAMP_MARGIN_MS=none\n"),
+                     ("STRIH_DANTE_NETWORK_LATENCY_MS=1\n", "STRIH_DANTE_NETWORK_LATENCY_MS=none\n"),
+                     ("STRIH_DANTE_RECEIVE_BUFFER_MS=12.041666\n", "STRIH_DANTE_RECEIVE_BUFFER_MS=none\n")):
+        assert t.count(old) == 1, old
+        t = t.replace(old, new)
+    p.write_text(t)
+    return d
+
+
+def test_a_strih_with_no_program_audio_input_refuses_an_offset(tmp_path):
+    # an offset with no program-audio input to land on is refused by the loader, by name, never dropped silently
+    ok = _bash('strih_box_load strih-pp', env={"STRIH_BOXES_DIR": str(_hub_fed_strih_pp(tmp_path / "a", "none"))})
+    assert ok.returncode == 0, ok.stderr   # the fixture itself is a valid hub-fed strih
+    r = _bash('strih_box_load strih-pp', env={"STRIH_BOXES_DIR": str(_hub_fed_strih_pp(tmp_path / "b", "34"))})
+    assert r.returncode != 0 and "STRIH_PROGRAM_AUDIO_SYNC_MS '34'" in r.stderr and "no program-audio input" in r.stderr, r.stderr
