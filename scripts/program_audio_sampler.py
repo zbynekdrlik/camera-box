@@ -2,7 +2,7 @@
 """issue 1404 -- the stream program-audio sampler (a long-running --user service on strih-snv).
 
 Receives the stream program's audio from stream OBS's own NDI program output (the
-`genlock-ndi-output 'stream'` sender, NDI name `STREAM-SNV (stream)` at 10.77.9.204 -- read live
+`genlock-ndi-output 'stream'` sender, NDI name `STREAM-SNV (stream)` on stream-snv -- read live
 with avahi on 6.10.2026), audio-only, read-only (a receiver like any NDI monitor; nothing on the
 rig changes). Every WINDOW_S (2 s) of audio it computes `rms_dbfs` + `outside_band_pct`, classifies
 MEASUREMENT | FOREIGN | SILENT | UNKNOWN (scripts/program_audio.py) and atomically rewrites

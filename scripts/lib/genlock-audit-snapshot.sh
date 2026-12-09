@@ -58,7 +58,14 @@ genlock_audit_snapshot_read() {
 genlock_audit_snapshot_capture() {
   local label="${1:-}" outfile="${2:-}"
   [ -n "$outfile" ] || return 0
-  local host="${STRIH:-10.77.9.202}" raw=""
+  local host="${STRIH:-}" raw=""
+  # issue 1584 review: STRIH, else strih-snv's fleet address; a fleet list without the row is named
+  # (the helper's line) and nothing is read -- never a read of an empty host. Fail-open like every path.
+  [ -n "$host" ] || host="$(obs_fleet_host_required strih-snv "[genlock-audit/$label] #1354" STRIH)" || host=""
+  if [ -z "$host" ]; then
+    echo "    [genlock-audit/$label] #1354 no strih address -- nothing read; the E2E report omits the genlock-conveyor section (fail-open)." >&2
+    return 0
+  fi
   if [ -n "${GENLOCK_AUDIT_SNAPSHOT_READER_CMD:-}" ]; then
     raw="$($GENLOCK_AUDIT_SNAPSHOT_READER_CMD "$host" "$label" 2>/dev/null || true)"
   else

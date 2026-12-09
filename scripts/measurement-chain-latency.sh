@@ -80,7 +80,9 @@ while [ $# -gt 0 ]; do
   shift
 done
 
-STREAM_HOST="${STREAM_HOST:-10.77.9.204}"
+# shellcheck source=scripts/lib/obs-fleet.sh
+command -v obs_fleet_host >/dev/null 2>&1 || . "$HERE/lib/obs-fleet.sh"  # issue 1584: box addresses = fleet facts
+STREAM_HOST="${STREAM_HOST:-$(obs_fleet_host stream-snv)}"
 CAM2_HOST="${CAM2_HOST:-10.77.9.62}"
 CAM_PW="${CAM_PW:-newlevel}"
 export OBS_PASSWORD="${OBS_PASSWORD:-}"

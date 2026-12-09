@@ -132,7 +132,7 @@ strih_nic_lpm_apply /sys "$(ip -o -4 addr show 2>/dev/null || true)" || fail "ri
 
 # ---------------------------------------------------------------------------------------------
 # issue 1317 (post-M4, 20.9.2026): the strih notebook IS the fleet's ONE NTP master (`strih.lan` ->
-# 10.77.9.202; the cam boxes take NTP from it), so strih-snv's dantesync ROLE is `server` (a bare
+# strih-snv; the cam boxes take NTP from it), so strih-snv's dantesync ROLE is `server` (a bare
 # `dantesync` daemon = NTP-master mode, ntp_server_mode in /etc/dsync/config.json). issue 1361: the
 # role + its upstream are box FACTS (STRIH_DANTESYNC_ROLE / STRIH_DANTESYNC_UPSTREAM), so a venue whose
 # strih is a CLIENT declares it in its fact file. The live box had a hand
@@ -218,7 +218,7 @@ if [ -d "${STRIH_LX_BUNDLE_SRC:-}" ]; then
   # issue 1317 slice: the Qt6 SVG icon-engine + image-format plugins live in the SEPARATE
   # qt6-svg-plugins package -- Ubuntu 26.04 split them out of libqt6svg6 (which carries only the
   # library). OBS 32's default Yami theme is SVG-based, so WITHOUT these plugins half the
-  # toolbar/dock/settings icons render BLANK (live-verified on strih-snv 10.77.9.202, 21.9.). Install
+  # toolbar/dock/settings icons render BLANK (live-verified on strih-snv, 21.9.). Install
   # it alongside the recorded OBS-runtime deps. Idempotent (apt-get is a no-op if already present);
   # fail-loud so a re-flash reproduces a working operator UI instead of silently blank icons.
   echo "  installing qt6-svg-plugins (OBS 32 SVG theme icon-engine + image-format plugins)"
@@ -765,7 +765,7 @@ step 16 "Bitfocus Companion Satellite (Stream Deck surface agent) -- desktop bui
 if WHY="$(obs_box_step_applies 16)"; then   # issue 1412: scripts/lib/obs-box-role.sh
 # issue 1317: the owner caught this missing live -- the notebook's locally-attached Stream Deck was
 # dead because Companion Satellite was never installed. Install the SATELLITE (NOT full Companion --
-# the venue runs the Companion CONTROLLER at 10.77.9.205, this box only exposes its local surface to
+# the venue runs the Companion CONTROLLER (STRIH_COMPANION_HOST), this box only exposes its local surface to
 # it) the DESKTOP way: a PINNED (never "latest") x64 tar.gz from the Bitfocus CDN, sha256-verified,
 # via its own idempotent `install.sh --system --force` (-> /opt + the desktop uaccess udev rule).
 # Then SEED the controller into the operator's app config.json (electron-store remoteIp/remotePort,

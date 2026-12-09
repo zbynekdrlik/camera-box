@@ -25,12 +25,14 @@
 #       -- --extract-partial strih --strih '/srv/_REC/2026-11-26 09-24-08.mkv' --capture-fps 30 \
 #          --out /home/newlevel/verdict-out/strih-partial-12345.json
 #
-# Env: STRIH_LX_BOX / STRIH_USER / STRIH_PW — the box (default 10.77.9.202 / newlevel / newlevel);
+# Env: STRIH_LX_BOX / STRIH_USER / STRIH_PW — the box (default strih-snv's fleet address / newlevel / newlevel);
 #      ONBOX_LABEL (the log tag, default strih-snv); REC_PULL_RATE_MBIT / REC_PULL_TIMEOUT.
 set -euo pipefail
 
 # shellcheck source=scripts/lib/rec-pull-paced.sh
 . "$(dirname "${BASH_SOURCE[0]}")/lib/rec-pull-paced.sh"
+# shellcheck source=scripts/lib/obs-fleet.sh
+command -v obs_fleet_host >/dev/null 2>&1 || . "$(dirname "${BASH_SOURCE[0]}")/lib/obs-fleet.sh"  # issue 1584
 
 # Pure-string function so a unit test can source the script and assert the command is well-formed
 # (%q-quoted, no unescaped argument) WITHOUT touching the network. RUST_LOG=info so the decode
@@ -98,7 +100,10 @@ strih_lx_lowprio_prefix() {
 # calling build_onstrihlx_command / strih_lx_lowprio_prefix) does NOT trigger arg-parsing / ssh
 # against the sourcing shell's $@.
 main() {
-  local STRIH_LX_BOX="${STRIH_LX_BOX:-10.77.9.202}"
+  # issue 1584 review: STRIH_LX_BOX, else strih-snv's fleet address; a fleet list without the row stops here
+  # by name, before any copy (a `local X="$(...)"` would have hidden the miss and dialled `newlevel@`)
+  local STRIH_LX_BOX="${STRIH_LX_BOX:-}"
+  [ -n "$STRIH_LX_BOX" ] || STRIH_LX_BOX="$(obs_fleet_host_required strih-snv recording-verdict-on-strih-snv.sh STRIH_LX_BOX)" || exit 2
   local STRIH_USER="${STRIH_USER:-newlevel}"
   local STRIH_PW="${STRIH_PW:-newlevel}"
   local VERDICT_BIN=""                                 # the dev1 recording-verdict the E2E downloaded

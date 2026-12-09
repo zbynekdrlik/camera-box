@@ -3,7 +3,7 @@
 set -euo pipefail
 #
 # issue 1462 (owner ROZHODNUTÉ 6377910161, "nikdy to nesmie byt skipped"): since 22.10.2026 the stream
-# box (10.77.9.204) is the Linux stream-snv, the same OBS appliance as strih-snv. The full-path E2E
+# box is the Linux stream-snv, the same OBS appliance as strih-snv. The full-path E2E
 # must keep its QR + audio-marker A/V measurement BLOCKING there, and that measurement rides the
 # stream partial: `recording-verdict --extract-partial stream --av-marker-log …` decodes the stream
 # recording (the one recording that holds the cam2 QR and the marker audio together). The Windows
@@ -24,7 +24,7 @@ set -euo pipefail
 # everything after `--`, which goes to recording-verdict verbatim) passes through unchanged.
 #
 # Usage (recording-e2e.sh run_stream_extract on a Linux stream box):
-#   STREAM_LX_BOX=10.77.9.204 recording-verdict-on-stream-snv.sh \
+#   STREAM_LX_BOX="$(obs_fleet_host stream-snv)" recording-verdict-on-stream-snv.sh \
 #       --verdict-bin <dev1 probe-tools recording-verdict> --out-dir /home/newlevel/verdict-out \
 #       --local-out-dir <run dir> --stream-rec '/home/newlevel/2026-10-24 02-58-45.mkv' \
 #       -- --extract-partial stream --stream '/home/newlevel/2026-10-24 02-58-45.mkv' ... \

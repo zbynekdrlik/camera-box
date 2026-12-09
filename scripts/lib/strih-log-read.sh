@@ -31,7 +31,7 @@
 #
 # TRANSPORT: ONE flat `sshpass -p PW timeout T ssh ...` -- `timeout` sits INSIDE sshpass so a test's
 # PATH- or function-stubbed sshpass stays the outermost command (the ci-testing-gotchas stub-bypass
-# rule), and the ssh itself is bounded. UserKnownHostsFile=/dev/null: 10.77.9.202 was the Windows
+# rule), and the ssh itself is bounded. UserKnownHostsFile=/dev/null: strih-snv's address was the Windows
 # STRIH-SNV address before M4, so a stale known_hosts key would otherwise make OpenSSH refuse
 # password auth to strih-snv. Any failure (unreachable, auth, no log, timeout) -> EMPTY output,
 # return 0 -- every consumer already treats empty as "unread", never as a measurement.

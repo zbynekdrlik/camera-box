@@ -47,6 +47,8 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # expected-by-design this window -> log only, never a page. No second busy-detector.
 # shellcheck source=scripts/lib/rig-heartbeat.sh
 . "$HERE/lib/rig-heartbeat.sh"
+# shellcheck source=scripts/lib/obs-fleet.sh
+command -v obs_fleet_host >/dev/null 2>&1 || . "$HERE/lib/obs-fleet.sh"  # issue 1584: box addresses = fleet facts
 
 DRY_RUN=0
 case "${1:-}" in
@@ -65,7 +67,7 @@ CAM_USER_SSH="${CAM_USER:-root}"
 CAM_PW_SSH="${CAM_PW:-newlevel}"
 PAINTER_PIDFILE="${PAINTER_PIDFILE:-/run/rig-painter.pid}"
 PAINTER_SERVICE="${PAINTER_SERVICE:-cam2-painter.service}"
-STRIH="${STRIH:-10.77.9.202}"                            # the box whose program renders the leg
+STRIH="${STRIH:-$(obs_fleet_host strih-snv)}"           # the box whose program renders the leg
 OBS_PW="${OBS_PASSWORD:-}"
 OPTICAL_SCENE="${OPTICAL_CHAIN_SCENE:-}"                  # "" -> the CURRENT program scene (#901)
 OPTICAL_PROBE_TIMEOUT="${OPTICAL_CHAIN_PROBE_TIMEOUT:-40}"

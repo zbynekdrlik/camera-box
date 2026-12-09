@@ -209,9 +209,14 @@ def test_unreachable_exits_2():
 
 def test_defaults_point_at_strih_lx():
     # issue 1404 ROZHODNUTE 6039368611: the sampler moved off dev1 to strih-snv and serves :8891 itself.
-    src = GUARD.read_text(encoding="utf-8")
-    assert 'DEFAULT_URL = "http://10.77.9.202:8891/program-audio.json"' in src
-    assert "DEFAULT_MAX_AGE_S = 10.0" in src
+    # issue 1584: pinned as the VALUE (strih-snv's fleet address), not the source text, so the
+    # address can move to its fleet fact; the repo-wide literal guard is test_fleet_address_literals_1584.
+    import importlib
+    import obs_fleet_table
+    guard = importlib.import_module("program_audio_guard")
+    url = getattr(guard, "DEFAULT_URL", None) or guard.default_url()
+    assert url == f"http://{obs_fleet_table.fleet_host('strih-snv')}:8891/program-audio.json"
+    assert "DEFAULT_MAX_AGE_S = 10.0" in GUARD.read_text(encoding="utf-8")
 
 
 def test_end_to_end_through_the_real_sampler_endpoint(tmp_path):

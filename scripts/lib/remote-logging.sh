@@ -233,7 +233,7 @@ _remote_log_strih_row() {
 
 # remote_log_mac_from_neigh NEIGH_TEXT -> the resolved lladdr MAC (lowercase colon form) iff the
 # neighbour entry is genuinely resolved, else EMPTY. `ip neigh show <ip>` yields a line like
-# `10.77.9.202 dev enp2s0 lladdr aa:bb:cc:dd:ee:ff REACHABLE`; an UNRESOLVED entry is
+# `192.0.2.10 dev enp2s0 lladdr aa:bb:cc:dd:ee:ff REACHABLE`; an UNRESOLVED entry is
 # `... FAILED` / `... INCOMPLETE` (no usable lladdr, or a stale one being probed). A pure, exhaustively
 # unit-testable parser: netconsole needs a CORRECT next-hop MAC, so a FAILED/INCOMPLETE state must
 # read as "not yet resolved" (empty) — the boot oneshot then keeps retrying rather than writing a

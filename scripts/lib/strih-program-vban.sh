@@ -128,7 +128,8 @@ strih_program_vban_grade() {
     # the console sends to the box's VBAN-only leg address when it declares one (issue 1439), else STRIH_IP
     to="$(strih_lx_program_vban_leg_addr 2>/dev/null || true)"
     # issue 1553: a DHCP (Dante) leg has no fixed target, so the hint names STRIH_IP
-    case "$to" in "" | none | dhcp:*) to="$(strih_lx_ip 2>/dev/null || echo this box)" ;; esac
+    case "$to" in "" | none | dhcp:*) to="$(strih_lx_ip 2>/dev/null || echo this box)" ;;
+      static:*) to="${to#static:}"; to="${to%/*}" ;; esac   # issue 1584: the SNV static Dante leg
     bad "(program-vban) no obs-vban receive status line for '${name}' in ${log:-<no OBS log>}: no VBAN packet reached OBS since it started -- is the console sending stream '${stream}' to ${to}:${port}?"
     return 0
   fi

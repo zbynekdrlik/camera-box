@@ -191,7 +191,7 @@ fleet_box_obs_profile() { case "$(_fleet_box "${1:-}")" in resolume-snv|resolume
 
 # fleet_resolume_identity_confirm_note -> the IDENTITY-CONFIRM preamble the resolume deploy plan
 # prints (issue 1295). RESOLUME-SNV is a TRAVELING box addressed by HOSTNAME, and resolume.lan
-# currently resolves to 10.77.9.201 -- the SAME IP `bridge` lists in targets.md (an event-LAN DHCP
+# currently resolves to the SAME IP `bridge` lists in targets.md (an event-LAN DHCP
 # collision) -- so before uploading/deploying to it the supervisor MUST resolve it live AND confirm
 # the box IDENTITY (its cg OBS profile), never "the shared OBS-WS password worked" (targets.md /
 # rig-state-inspection.md §2). The PLANNER only EMITS this step; the supervisor runs it in the
@@ -199,7 +199,7 @@ fleet_box_obs_profile() { case "$(_fleet_box "${1:-}")" in resolume-snv|resolume
 fleet_resolume_identity_confirm_note() {
   cat <<'NOTE'
 # STEP -1 (resolume ONLY -- box IDENTITY confirm, issue 1295): resolume.lan is a TRAVELING box on a
-#         DHCP lease that currently resolves to 10.77.9.201 -- the SAME IP `bridge` lists in
+#         DHCP lease that currently resolves to the SAME IP `bridge` lists in
 #         targets.md (event-LAN collision). Resolve it LIVE and confirm it is REALLY the CG box
 #         before touching it (never a pinned IP, never "the OBS-WS password worked" -- targets.md /
 #         rig-state-inspection.md §2):

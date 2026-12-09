@@ -1,5 +1,7 @@
 # obs-session-watchdog — install note (#979)
 
+> issue 1584: `<strih-snv>` / `<stream-snv>` = that box's address from its fleet fact (`. scripts/lib/obs-fleet.sh; obs_fleet_host strih-snv`), `<mbc>` = mbc's Dante address (`DSYNC_FLEET_HANDED_OVER`, scripts/lib/dantesync-fleet.sh); never a typed address.
+
 The obs64/AHK Windows-session-visibility watchdog (`scripts/obs-session-watchdog.sh`) is the
 CONTINUOUS sibling of #977's per-PR E2E gate preflight, and closes issue 958's real gap: a
 session-0 `obs64` (launched via ssh+`Invoke-CimMethod`) is fully healthy on OBS WebSocket, NDI, and
@@ -8,7 +10,7 @@ a push. The real incident sat like this for **~3.5 hours** before the user found
 watchdog polls each Windows genlock OBS box over `win_ssh_run` (`scripts/lib/win-ssh-exec.sh`, #703)
 on a **dev1 systemd --user timer**, reusing the SAME session-visibility probe #977/#978 use
 (`scripts/lib/obs-session-visibility.sh`). The roster is the `scripts/lib/obs-fleet.sh`
-`obs-session` facet = strih-snv 10.77.9.202 + stream-snv 10.77.9.204 + resolume `resolume.lan`
+`obs-session` facet = strih-snv <strih-snv> + stream-snv <stream-snv> + resolume `resolume.lan`
 while home. **Since issue 1474 the probe is picked by fleet class:** a linux-genlock box (strih-snv,
 stream-snv) gets the recording-e2e `[0/8]` Linux check instead -- `systemctl --user is-active
 strih-obs.service` over plain ssh plus a bounded obs-websocket round-trip
@@ -86,7 +88,7 @@ systemctl --user disable --now obs-session-watchdog.timer
 |---|---|---|
 | `OBS_SESSION_WATCHDOG_CONFIRM_THRESHOLD` | `2` | consecutive invisible readings before alerting |
 | `OBS_SESSION_WATCHDOG_ALERT_THROTTLE_PASSES` | `10` | passes between repeat alerts for the same condition |
-| `OBS_SESSION_WATCHDOG_BOXES` | the obs-fleet `obs-session` facet (`strih-snv\|10.77.9.202 stream-snv\|10.77.9.204 resolume-snv\|resolume.lan`) | roster override (`name\|host` pairs; a name with no windows-genlock / linux-genlock fleet row is skipped) |
+| `OBS_SESSION_WATCHDOG_BOXES` | the obs-fleet `obs-session` facet (`strih-snv\|<strih-snv> stream-snv\|<stream-snv> resolume-snv\|resolume.lan`) | roster override (`name\|host` pairs; a name with no windows-genlock / linux-genlock fleet row is skipped) |
 | `OBS_SESSION_LINUX_SSH_TIMEOUT` | `20` | the Linux unit probe's ssh bound (issue 1474) |
 | `OBS_SESSION_OBS_PHASE2_DIR` | the script's own dir | where `obs_phase2.py` (the Linux obs-websocket round-trip) is read from -- a test seam |
 | `<NAME>_HOST` (e.g. `STREAM_SNV_HOST`, `RESOLUME_SNV_HOST`; the names follow the issue-1414 box names) | the roster's host | per-box address override; `<NAME>` = the fleet name upper-cased, every non-alphanumeric turned into `_` |

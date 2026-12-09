@@ -4,7 +4,7 @@ that carries more than the measurement signal: every input with a level meter, i
 (the obs-websocket InputVolumeMeters event), its mute, its monitor type, and whether the program
 scene tree reaches it (nested scenes and groups, enabled items only). It never changes OBS.
 
-  stream_audio_inventory.py <stream host> [port]
+  stream_audio_inventory.py [<stream host>] [port]   (default: stream-snv's fleet address, issue 1584)
 """
 import json
 import math
@@ -13,10 +13,11 @@ import sys
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import obs_fleet_table  # noqa: E402
 import obs_phase2 as op  # noqa: E402
 import measurement_audio_meter_probe as mp  # noqa: E402
 
-HOST = sys.argv[1] if len(sys.argv) > 1 else "10.77.9.204"
+HOST = sys.argv[1] if len(sys.argv) > 1 else obs_fleet_table.fleet_host("stream-snv")
 PORT = int(sys.argv[2]) if len(sys.argv) > 2 else 4455
 ws = op._conn(HOST, "")  # the rig OBS boxes run without auth
 prog = op._rpc(ws, "GetCurrentProgramScene", {}, ignore_err=True).get("currentProgramSceneName")

@@ -20,17 +20,17 @@ raising — the watchdog must still gate the OTHER box.
 Usage (both boxes, WS-only pass — what a dev1 systemd timer runs; Topology v2, #459: strih is
 now cut-to-stream only at 30fps, the 60fps IMAG role moved to imag-nb):
   python3 scripts/obs-liveness-probe.py \\
-    --box strih=10.77.9.202:30 --box stream=10.77.9.204:30 --window-s 4
+    --box strih=<strih-snv>:30 --box stream=<stream-snv>:30 --window-s 4
 
 With agent/MCP-sampled process state layered in (repeatable, one per box):
-  python3 scripts/obs-liveness-probe.py --box stream=10.77.9.204:30 \\
+  python3 scripts/obs-liveness-probe.py --box stream=<stream-snv>:30 \\
     --process-state stream=count:1,responding:false,cpu:168.0
 
 With an agent/MCP-sampled OBS-log DXGI audit layered in (#89 — an agent reads the box's OBS
 log via the win-* MCP, runs the SAME matcher `camera_box::dxgi_device_lost::line_is_device_lost`
 uses, and passes the precomputed boolean here — never a raw log path, which would need a SECOND
 independently-drifting DXGI-code matcher reimplemented in Python):
-  python3 scripts/obs-liveness-probe.py --box stream=10.77.9.204:30 \\
+  python3 scripts/obs-liveness-probe.py --box stream=<stream-snv>:30 \\
     --log-audit stream=true
 
 Exit codes (propagated from the Rust binary):

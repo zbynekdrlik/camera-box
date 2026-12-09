@@ -4,7 +4,7 @@
 WHY: `scripts/lib/rig-lease.sh`'s lockdir contract (`/var/tmp/rig-lease/`) assumes both lease
 participants run ON dev1's local filesystem. That is true for camera-box's own
 full-path-e2e.yml runner, but FALSE for restreamer's OBS-driving E2E jobs, which run on the
-Windows STREAM box (10.77.9.204) as a SYSTEM-level self-hosted runner -- a completely different
+Windows STREAM box as a SYSTEM-level self-hosted runner -- a completely different
 host/filesystem that can never see dev1's local lockdir. This server is the read-only window onto
 that SAME lockdir restreamer's runner needs, reached over plain LAN/tailscale HTTP instead of a new
 SSH credential (see the issue's own design comment for the two rejected alternatives). Consumer

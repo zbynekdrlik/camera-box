@@ -646,16 +646,19 @@ fn network_reach_report_only_env_override_still_wins_1296() {
 }
 
 // ---------------------------------------------------------------------------------------------
-// obs-liveness: keeps its strih/stream IP literals (the #391 test anchors on them), derives the
-// box SET from obs_fleet_boxes, and polls resolume ONLY while obs_fleet_is_home holds.
+// obs-liveness: reads its strih/stream addresses from the fleet facts (issue 1584: no literal),
+// derives the box SET from obs_fleet_boxes, and polls resolume ONLY while obs_fleet_is_home holds.
 // ---------------------------------------------------------------------------------------------
 #[test]
 fn obs_liveness_keeps_strih_stream_ip_literals_1296() {
     let src = watchdog_src("obs-liveness-watchdog.sh");
-    assert!(src.contains("10.77.9.202"), "strih IP literal must remain");
     assert!(
-        src.contains("10.77.9.204"),
-        "stream-snv IP literal must remain"
+        src.contains("$(obs_fleet_host strih-snv)"),
+        "strih's address must be its fleet fact"
+    );
+    assert!(
+        src.contains("$(obs_fleet_host stream-snv)"),
+        "stream-snv's address must be its fleet fact"
     );
     assert!(
         src.contains("obs_fleet_boxes obs-liveness"),

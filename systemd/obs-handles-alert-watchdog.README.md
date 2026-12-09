@@ -1,5 +1,7 @@
 # obs-handles-alert-watchdog — install note (issue 1406)
 
+> issue 1584: `<strih-snv>` / `<stream-snv>` = that box's address from its fleet fact (`. scripts/lib/obs-fleet.sh; obs_fleet_host strih-snv`), `<mbc>` = mbc's Dante address (`DSYNC_FLEET_HANDED_OVER`, scripts/lib/dantesync-fleet.sh); never a typed address.
+
 The dev1-side alert watchdog (`scripts/obs-handles-alert-watchdog.sh`) pages when an **OBS process
 leaks handles**. On 5.10.2026 the stream obs64 held **4,066,772 handles** after ~22 h. The
 third-party Audio Monitor plugin's output listed an absent Focusrite endpoint, and every audio tick
@@ -81,8 +83,8 @@ bundle-state server carrying the facet is deployed to the boxes.
 #    - strih-snv: re-run setup-strih.sh step 9's install loop (or the whole setup-strih.sh --box
 #      strih-snv), then `systemctl --user restart strih-bundle-state-server.service` as newlevel.
 #    Then confirm the facet is served on each box:
-curl -s http://10.77.9.204:8899/bundle-state.json | python3 -m json.tool | grep obs_handles
-curl -s http://10.77.9.202:8899/bundle-state.json | python3 -m json.tool | grep obs_handles
+curl -s http://<stream-snv>:8899/bundle-state.json | python3 -m json.tool | grep obs_handles
+curl -s http://<strih-snv>:8899/bundle-state.json | python3 -m json.tool | grep obs_handles
 curl -s http://resolume.lan:8899/bundle-state.json | python3 -m json.tool | grep obs_handles
 #    HARD ACCEPTANCE before step 2, per box:
 #    - stream: obs_handles ~5,790 (the post-fix count), obs_handles_pid = the obs64 pid.
