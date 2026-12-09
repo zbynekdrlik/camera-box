@@ -1,6 +1,6 @@
 """issue 1553 (finding 7521634550; owner rule 30.11.2026; ROZHODNUTE 7522032124, 8.12.2026: the reserve uses
 the A/V-alignment slack) -- the strih -> stream JPEG XS program link's resend reserve, DERIVED from the stream
-box's program pin: R = pin - one frame - decode + margin (stream-snv 893 -> 800 ms), the same R on both
+box's program pin: R = pin - one frame - decode + margin (stream-snv 860 -> 767 ms), the same R on both
 ends, switched by the ONE box fact STRIH_JXS_PROGRAM_RESEND: on | off on the stream box (the receiver), `none`
 on the strih (it follows its venue stream box's switch the way it reads its pin, so the ends never disagree).
 
@@ -126,7 +126,7 @@ def _hold(box, env=None):
 
 
 def test_the_box_hold_follows_the_venue_stream_pin():
-    assert _hold("stream-snv") == "800" and _hold("strih-snv") == "800"
+    assert _hold("stream-snv") == "767" and _hold("strih-snv") == "767"
     assert _hold("stream-pp") == "7" and _hold("strih-pp") == "7"
 
 
@@ -142,7 +142,7 @@ def _boxes(tmp_path, edits):
 
 
 def test_the_strih_reads_the_hold_from_its_venue_stream_fact_file(tmp_path):
-    env = _boxes(tmp_path, [("stream-snv", "STRIH_JXS_PROGRAM_PIN_MS=893", "STRIH_JXS_PROGRAM_PIN_MS=493")])
+    env = _boxes(tmp_path, [("stream-snv", "STRIH_JXS_PROGRAM_PIN_MS=860", "STRIH_JXS_PROGRAM_PIN_MS=493")])
     assert _hold("strih-snv", env) == "400" and _hold("stream-snv", env) == "400"
 
 
@@ -156,7 +156,7 @@ def test_the_stream_switch_alone_turns_both_ends_off(tmp_path):
 
 def test_no_program_link_manages_nothing(tmp_path):
     env = _boxes(tmp_path, [("stream-snv", "STRIH_JXS_PROGRAM_PORT=7100", "STRIH_JXS_PROGRAM_PORT=none"),
-                            ("stream-snv", "STRIH_JXS_PROGRAM_PIN_MS=893", "STRIH_JXS_PROGRAM_PIN_MS=none")])
+                            ("stream-snv", "STRIH_JXS_PROGRAM_PIN_MS=860", "STRIH_JXS_PROGRAM_PIN_MS=none")])
     assert _hold("strih-snv", env) == "none" and _hold("stream-snv", env) == "none"
 
 
@@ -169,7 +169,7 @@ def _manifest(box):
 
 
 def test_the_program_input_holds_the_derived_reserve_for_the_senders_resends():
-    for box, hold in (("stream-snv", 800), ("stream-pp", 7)):
+    for box, hold in (("stream-snv", 767), ("stream-pp", 7)):
         (s,) = _manifest(box)
         assert s.name == "JXS PGM src" and s.settings["jxs_hold_ms"] == hold, (box, s.settings)
 
@@ -230,7 +230,7 @@ def test_step6_on_strih_snv_turns_the_sender_reserve_on(tmp_path):
     r, out = _provision(tmp_path, "strih-snv")
     assert r.returncode == 0, r.stdout + r.stderr
     d = json.loads(out.read_text())
-    assert (d["resend_hold_ms"], d["resend_cap"]) == (800, 64), d
+    assert (d["resend_hold_ms"], d["resend_cap"]) == (767, 64), d
     assert d["jxs_target"] == "10.77.9.204:7100"
     r, _ = _provision(tmp_path, "strih-snv")
     assert r.returncode == 0 and "written" not in r.stdout, r.stdout
@@ -281,7 +281,7 @@ def test_verify_fails_a_sender_file_without_the_resend_keys(tmp_path):
 def test_verify_fails_a_sender_file_with_another_hold(tmp_path):
     for hold in (0, 33):
         out = _resend_row(tmp_path, LIVE_OUTPUT.replace("}", f', "resend_hold_ms": {hold}, "resend_cap": 64}}'))
-        assert out.startswith("FAIL (jxs-resend)") and "800" in out, out
+        assert out.startswith("FAIL (jxs-resend)") and "767" in out, out
 
 
 def test_verify_fails_an_off_sender_that_still_carries_a_cap(tmp_path):
@@ -296,7 +296,7 @@ def test_verify_fails_an_off_sender_that_still_carries_a_cap(tmp_path):
 
 
 def test_verify_passes_the_derived_sender_reserve(tmp_path):
-    out = _resend_row(tmp_path, LIVE_OUTPUT.replace("}", ', "resend_hold_ms": 800, "resend_cap": 64}'))
+    out = _resend_row(tmp_path, LIVE_OUTPUT.replace("}", ', "resend_hold_ms": 767, "resend_cap": 64}'))
     assert out.startswith("PASS (jxs-resend)"), out
 
 
