@@ -1911,7 +1911,7 @@ systemctl enable "$REMOTE_LOG_JU_SERVICE_NAME" 2>/dev/null || true
 JU_ENABLED_STATE="$(systemctl is-enabled "$REMOTE_LOG_JU_SERVICE_NAME" 2>/dev/null || true)"
 [ "$JU_ENABLED_STATE" = "enabled" ] \
     || fail "${REMOTE_LOG_JU_SERVICE_NAME}.service is not enabled (is-enabled='${JU_ENABLED_STATE:-<none>}') after install -- the box would not upload its journal to its venue strih (#1311)"
-echo "  #1311: netconsole (kernel printk -> ${REMOTE_LOG_SINK_HOST}:${REMOTE_LOG_NETCONSOLE_PORT}) + systemd-journal-upload (-> $(remote_log_journal_url "$REMOTE_LOG_SINK_HOST")) installed + enabled; both apply at next boot, proven live by verify-device.sh (ak)"
+echo "  #1311: netconsole (kernel printk -> ${REMOTE_LOG_SINK_HOST}:${REMOTE_LOG_NETCONSOLE_PORT}, the venue strih ${REMOTE_LOG_SINK_IP}) + systemd-journal-upload (-> $(remote_log_journal_url "$REMOTE_LOG_SINK_HOST")) installed + enabled; both apply at next boot, proven live by verify-device.sh (ak)"
 
 
 # =============================================================================
