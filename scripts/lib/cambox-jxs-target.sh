@@ -152,7 +152,7 @@ cambox_jxs_sha() {
 # start takes it. rc 1 + a stderr line on a bad target / datagram or a failed write.
 cambox_jxs_dropin_install() {
   local path="${1:-}${CAMBOX_JXS_DROPIN}" t="${2-}" d="${3:-$CAMBOX_JXS_DGRAM_DEFAULT}" c
-  cambox_jxs_target_ok "$t" || { echo "FAIL: [issue 1387] '${t}' is not a JPEG XS target (IPv4:PORT or none)" >&2; return 1; }
+  cambox_jxs_target_ok "$t" || { echo "FAIL: [issue 1387] '${t}' is not a JPEG XS target (strih.lan:PORT, IPv4:PORT or none)" >&2; return 1; }
   cambox_jxs_dgram_ok "$d" || { echo "FAIL: [issue 1543] '${d}' is not a JPEG XS datagram size (1472 or 8972)" >&2; return 1; }
   if [ "$t" = none ]; then
     if [ -e "$path" ] || [ -L "$path" ]; then
@@ -328,7 +328,7 @@ cambox_jxs_verdict_oneline() {
 # rc 1 (nothing printed) for a malformed TARGET or DATAGRAM.
 cambox_jxs_apply_program() {
   local t="${1-}" d="${2:-$CAMBOX_JXS_DGRAM_DEFAULT}" body=""
-  cambox_jxs_target_ok "$t" || { echo "FAIL: [issue 1387] '${t}' is not a JPEG XS target (IPv4:PORT or none)" >&2; return 1; }
+  cambox_jxs_target_ok "$t" || { echo "FAIL: [issue 1387] '${t}' is not a JPEG XS target (strih.lan:PORT, IPv4:PORT or none)" >&2; return 1; }
   cambox_jxs_dgram_ok "$d" || { echo "FAIL: [issue 1543] '${d}' is not a JPEG XS datagram size (1472 or 8972)" >&2; return 1; }
   [ "$t" != none ] || d="$CAMBOX_JXS_DGRAM_DEFAULT"
   if ! command -v ro_window_close_cmds >/dev/null 2>&1; then

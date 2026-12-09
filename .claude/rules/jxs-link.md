@@ -1256,7 +1256,14 @@ cameras and program together, a mixed venue is refused everywhere.
   then after the close removes the `/run` drop-ins that set the variable, daemon-reloads, RESTARTS
   camera-box only when its running target differs (a ~3 s camera outage; never a start of a stopped
   camera-box) and reads back the loaded + running target. A busy root fails by name and reloads /
-  restarts nothing. On cam2/3/5 today the declared target equals the running one: no restart.
+  restarts nothing. Since issue 1569 (owner 8.12.2026) the declared target is `strih.lan:<port>`, so the first
+  apply on every live camera still running `10.77.x.202:<port>` restarts camera-box ONCE (~3 s without that
+  camera on the strih): roll it out with no E2E holding the rig lease, then verify-device (ay) + (ak).
+- **`strih.lan` must answer IPv4 first (issue 1569, deep review 9.12.2026).** vstack's `JxsSocket` connects
+  the FIRST getaddrinfo address and never retries an IPv6 one, so an AAAA answer ordered first keeps the
+  link off until camera-box restarts. verify-device (ak) reads `getent ahosts strih.lan` and FAILs it.
+- **The E2E burn unit copies the loaded target** (`cambox_jxs_burn_setenv_resolve_cmd`): it passes exactly
+  IPv4:port or `strih.lan:<digits>`; any other host is refused, so the burn unit would send NDI only.
 - Tests: `tests/python/test_cambox_jxs_target_1387.py` (the resolver over the real and synthetic fact
   files, the drop-in, the gather + verdict on the fake box, `(ay)` executed, the apply on the issue-1407
   fake read-only-root box with a systemctl wrapper modelling the loaded and running environment).

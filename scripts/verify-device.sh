@@ -256,8 +256,8 @@
 #        use), is the STRIH_IP of a strih-role fact file (scripts/strih-boxes/*.env); the OK line names
 #        the box. No answer, a stream box or any other address FAILs naming it (the router record decides
 #        the venue at a joint event, scripts/lib/strih-follow.sh).
-#   (ay) the JPEG XS link target (issue 1387) -- HARD FAIL: the target its venue declares (the venue
-#        strih's STRIH_IP + the camera's STRIH_JXS_CAMERAS port, or none) is the persistent drop-in
+#   (ay) the JPEG XS link target (issue 1387) -- HARD FAIL: the target its venue declares (strih.lan,
+#        issue 1569, + the camera's STRIH_JXS_CAMERAS port, or none) is the persistent drop-in
 #        camera-box.service.d/jxs.conf, the LOADED unit environment and the RUNNING camera-box's
 #        environ; a target on a camera its venue does not declare, and a runtime (/run) drop-in that
 #        sets it, FAIL (scripts/lib/cambox-jxs-target.sh, whose --apply-program fixes a live box).

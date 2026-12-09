@@ -641,6 +641,7 @@ echo "JU_SVC_ENABLED=$(systemctl is-enabled systemd-journal-upload 2>/dev/null)"
 echo "JU_URL=$(grep -E '^URL=' /etc/systemd/journal-upload.conf 2>/dev/null | head -1 | sed 's/^URL=//')"
 echo "JU_STATE_SAVE=$(grep -hE '^ExecStart=.*[-][-]save-state=' /etc/systemd/system/systemd-journal-upload.service.d/*.conf 2>/dev/null | grep -oE '[-][-]save-state=[^ ]+' | tail -1)"
 echo "STRIH_LAN_V4=$(getent ahostsv4 strih.lan 2>/dev/null | sed -n '1s/[[:space:]].*//p')"
+echo "STRIH_LAN_FIRST=$(getent ahosts strih.lan 2>/dev/null | sed -n '1s/[[:space:]].*//p')"
 echo "CONSOLE_LOGLEVEL=$(awk '{print $1}' /proc/sys/kernel/printk 2>/dev/null)"
 echo "KMSG_REDIRECT=$(LC_ALL=C perl -e 'use Fcntl; sysopen(my $t, "/dev/tty0", O_RDONLY | O_NOCTTY) or exit 1; my $g = pack("C", 17); defined(ioctl($t, 0x541C, $g)) or exit 1; print unpack("C", $g);' 2>/dev/null)"
 REMOTE
@@ -665,7 +666,7 @@ REMOTE
 # cambox is correctly provisioned even before the sink exists (netconsole is fire-and-forget and
 # needs no listener either). enabled + correct config is the cambox-side acceptance bar.
 remote_log_verdict() {
-  local block="$1" sink="${2-}" host="${3-}" url="" fails="" nl v4
+  local block="$1" sink="${2-}" host="${3-}" url="" fails="" nl v4 first
   nl=$'\n'
   local nc_enabled_svc nc_active nc_result nc_script_x nc_target nc_ip nc_port
   local ju_enabled ju_url ju_state cl kr
@@ -681,6 +682,12 @@ remote_log_verdict() {
         elif [ "$v4" != "$sink" ]; then
           fails="FAIL: ${host} resolves to ${v4} on this box, not its venue strih ${sink} -- the venue router's DNS points at another strih (issue 1569)"
         fi
+        # vstack's JxsSocket connects the FIRST getaddrinfo answer and does not retry an IPv6 one, so an
+        # AAAA answer ordered first keeps the camera's JPEG XS off (deep review 9.12.2026).
+        first="$(printf '%s\n' "$block" | sed -n 's/^STRIH_LAN_FIRST=//p' | tr -d '[:space:]')"
+        case "$first" in
+          *:*) fails="${fails:+$fails$nl}FAIL: ${host} answers IPv6 (${first}) first on this box -- vstack's JPEG XS link connects only the first address and stays off; the venue router must serve ${host} as IPv4 only (issue 1569)" ;;
+        esac
       else
         fails="FAIL: the wanted sink name '${host}' is not ${CAMBOX_STRIH_HOST} (issue 1569)"
       fi
