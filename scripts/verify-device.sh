@@ -261,6 +261,9 @@
 #        camera-box.service.d/jxs.conf, the LOADED unit environment and the RUNNING camera-box's
 #        environ; a target on a camera its venue does not declare, and a runtime (/run) drop-in that
 #        sets it, FAIL (scripts/lib/cambox-jxs-target.sh, whose --apply-program fixes a live box).
+#        Issue 1553: the camera link's resend reserve its venue strih derives (CAMERA_BOX_JXS_RESEND_HOLD_MS
+#        + _CAP) loaded and running, and the running camera-box's live `jxs send:` resend counters are
+#        numbers (resend ON); `-` (off) or no live line FAILs a camera whose venue declares the resend.
 #   (az) cameraman preview capped at 1080p (issue 1387) -- HARD FAIL: the running kernel's cmdline
 #        carries video=1920x1080@60 (setup-device STEP 10) and fb0 is no larger than 1920x1080. A
 #        monitor whose EDID prefers 4K60 otherwise reads "no signal"; no fb0 (no monitor at boot) is ok.
@@ -1077,7 +1080,8 @@ Checks:
       box's STRIH_IP (scripts/strih-boxes/*.env), named in the OK line
   (ay) the JPEG XS link target (issue 1387): the target the venue fact files declare (or none) is the
       persistent camera-box.service.d/jxs.conf, the loaded unit env and the running camera-box's
-      environ; no runtime drop-in sets it
+      environ; no runtime drop-in sets it; issue 1553: the declared resend reserve loaded + running
+      and the live 'jxs send:' resend counters ON (numbers, never a dash)
   (az) cameraman preview capped at 1080p (issue 1387): the kernel cmdline carries
       video=1920x1080@60 and fb0 is at most 1920x1080 (a 4K-preferring monitor read "no signal")
   (ba) dsync grandmaster allowlist (issue 1553): gm_allowlist in /etc/dsync/config.json is exactly
@@ -2135,7 +2139,8 @@ ayrc=0
 JXS_BLOCK="$(ssh_box "$(cambox_jxs_gather_remote_snippet)")" || ayrc=$?
 JXS_WANT="$(cambox_jxs_target "$CAMERA_NAME")" || JXS_WANT=""   # the reason goes to stderr
 JXS_WANTD="$(cambox_jxs_datagram "$CAMERA_NAME")" || JXS_WANTD=""   # issue 1543; the reason goes to stderr
-JXS_VERDICT="$(cambox_jxs_verdict "$JXS_BLOCK" "$JXS_WANT" "${JXS_WANTD:-unparsed}")"
+JXS_WANTR="$(cambox_jxs_resend_hold "$CAMERA_NAME")" || JXS_WANTR=""   # issue 1553; the reason goes to stderr
+JXS_VERDICT="$(cambox_jxs_verdict "$JXS_BLOCK" "$JXS_WANT" "${JXS_WANTD:-unparsed}" "${JXS_WANTR:-unparsed}")"
 if [ "$ayrc" -ne 0 ]; then
   fail "could not reach the box to read the JPEG XS link target (ssh rc=$ayrc, issue 1387)"
 elif [ "$JXS_VERDICT" != "ok" ]; then
@@ -2143,7 +2148,7 @@ elif [ "$JXS_VERDICT" != "ok" ]; then
 elif [ "$JXS_WANT" = none ]; then
   ok "JPEG XS link: none declared for this camera by its venue -- NDI only, no drop-in, no target loaded or running (issue 1387)"
 else
-  ok "JPEG XS link target ${JXS_WANT} (this box's venue strih), datagram ${JXS_WANTD}: persistent drop-in, loaded and running (issue 1387, 1543)"
+  ok "JPEG XS link target ${JXS_WANT} (this box's venue strih), datagram ${JXS_WANTD}, resend $([ "$JXS_WANTR" = 0 ] && echo off || echo "hold ${JXS_WANTR} ms, live counters on"): persistent drop-in, loaded and running (issue 1387, 1543, 1553)"
 fi
 
 # (ax) which strih this cambox follows (issue 1431) -- HARD FAIL -------------------------------------

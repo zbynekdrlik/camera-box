@@ -35,7 +35,7 @@ NONE = "none"
 
 # The facts a camera's strih decides. A layout fixes every one of them, on both boxes.
 KEYS = ("STRIH_CAMERAS", "STRIH_CAMERA_DEV1_NET", "STRIH_BKSHADING_RELAYS", "STRIH_JXS_CAMERAS",
-        "STRIH_JXS_CAMERA_PIN_MS", "STRIH_JXS_CAMERA_MAX_BPP")
+        "STRIH_JXS_CAMERA_PIN_MS", "STRIH_JXS_CAMERA_MAX_BPP", "STRIH_JXS_CAMERA_RESEND")
 
 # Issue 1553 (owner ROZHODNUTE 9.12.2026, issue 1553 comment 7553152348): a strih camera's one more frame of
 # fixed reserve (the pin 36 -> 70, pin_for_frames(3, 2, 33.3 ms), a 133.3 ms grid age) is aligned by moving
@@ -54,6 +54,8 @@ SEPARATE = {
         "STRIH_JXS_CAMERAS": "2:7002 3:7003 5:7000",
         "STRIH_JXS_CAMERA_PIN_MS": "70",
         "STRIH_JXS_CAMERA_MAX_BPP": "4",
+        # issue 1553 (vstack#64): the camera link resends, its reserve derived from the pin (70 -> 27 ms)
+        "STRIH_JXS_CAMERA_RESEND": "on",
         AUDIO_KEY: str(CAMERA_RESERVE_AUDIO_MS),
     },
     PP: {
@@ -65,6 +67,7 @@ SEPARATE = {
         # issue 1553: the same one-frame reserve as strih-snv (one PP/SNV design)
         "STRIH_JXS_CAMERA_PIN_MS": "70",
         "STRIH_JXS_CAMERA_MAX_BPP": "0",
+        "STRIH_JXS_CAMERA_RESEND": "on",
         AUDIO_KEY: str(CAMERA_RESERVE_AUDIO_MS),
     },
     # stream-pp: 277 (180 measured with the 3 ms program pin + 97 for its 100 ms resend reserve, issue 1569) + the

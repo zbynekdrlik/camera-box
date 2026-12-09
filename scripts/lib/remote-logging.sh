@@ -172,10 +172,12 @@ remote_log_camera_venue() {
   printf '%s\n' "$venue"
 }
 
-# _remote_log_strih_row CAMERA -> "<STRIH_IP><TAB><STRIH_VENUE><TAB><JXS port>" of the ONE strih fact file
-# that lists CAMERA (the lookup + checks remote_log_sink_ip documents above). The third field is the UDP
-# port that file's STRIH_JXS_CAMERAS gives the camera, or `none` (issue 1387: the cambox JPEG XS target of
-# scripts/lib/cambox-jxs-target.sh is the same venue strih -- ONE camera -> venue-strih lookup).
+# _remote_log_strih_row CAMERA -> "<STRIH_IP><TAB><STRIH_VENUE><TAB><JXS port><TAB><JXS pin><TAB><JXS resend>"
+# of the ONE strih fact file that lists CAMERA (the lookup + checks remote_log_sink_ip documents above). The third
+# field is the UDP port that file's STRIH_JXS_CAMERAS gives the camera, or `none` (issue 1387: the cambox JPEG XS
+# target of scripts/lib/cambox-jxs-target.sh is the same venue strih -- ONE camera -> venue-strih lookup); the
+# fourth and fifth are that file's STRIH_JXS_CAMERA_PIN_MS and STRIH_JXS_CAMERA_RESEND (issue 1553: the camera
+# link's resend reserve the cambox sender holds), `none` when absent.
 # rc 3 = no strih file lists the camera (a camera the joint layout leaves out, issue 1569); rc 1 = every
 # other refusal (a bad name, two files, a file that does not parse, a bad STRIH_IP).
 _remote_log_strih_row() {
@@ -194,12 +196,12 @@ _remote_log_strih_row() {
       . "${REMOTE_LOG_LIB_DIR}/strih-box-facts.sh" || exit 1
     fi
     dir="$(strih_box_dir)"
-    hits="" sink="" venue="" jxs=""
+    hits="" sink="" venue="" jxs="" jpin="" jres=""
     for f in "$dir"/*.env; do
       [ -f "$f" ] || continue
       parsed="$(strih_box_parse_file "$f")" \
         || { echo "remote-logging: ${f} does not parse -- no log sink for ${cam} (issue 1394)" >&2; exit 1; }
-      role="" cams="" ip="" fvenue="" fjxs=""
+      role="" cams="" ip="" fvenue="" fjxs="" fjpin="" fjres=""
       while IFS= read -r line; do
         case "$line" in
           STRIH_ROLE=*) role="${line#*=}" ;;
@@ -207,6 +209,8 @@ _remote_log_strih_row() {
           STRIH_IP=*) ip="${line#*=}" ;;
           STRIH_VENUE=*) fvenue="${line#*=}" ;;
           STRIH_JXS_CAMERAS=*) fjxs="${line#*=}" ;;
+          STRIH_JXS_CAMERA_PIN_MS=*) fjpin="${line#*=}" ;;
+          STRIH_JXS_CAMERA_RESEND=*) fjres="${line#*=}" ;;
         esac
       done <<<"$parsed"
       [ "$role" = strih ] || continue
@@ -215,6 +219,7 @@ _remote_log_strih_row() {
       sink="$ip"
       venue="$fvenue"
       jxs="$(strih_box_jxs_port_of "$fjxs" "$n")"
+      jpin="${fjpin:-none}" jres="${fjres:-none}"
     done
     case "$hits" in
       "") echo "remote-logging: no strih fact file in ${dir} lists ${cam} in STRIH_CAMERAS -- no log sink (issue 1394)" >&2; exit 3 ;;
@@ -222,7 +227,7 @@ _remote_log_strih_row() {
     esac
     remote_log_ipv4_ok "$sink" \
       || { echo "remote-logging: ${hits} STRIH_IP '${sink}' is not an IPv4 address -- no log sink for ${cam} (issue 1394)" >&2; exit 1; }
-    printf '%s\t%s\t%s\n' "$sink" "$venue" "$jxs"
+    printf '%s\t%s\t%s\t%s\t%s\n' "$sink" "$venue" "$jxs" "$jpin" "$jres"
   )
 }
 
