@@ -86,8 +86,10 @@ def _load(lease_dir: str) -> dict:
 
 
 def _live(booking: dict, now: datetime) -> bool:
+    granted = rls.parse_ts(booking.get("granted_at"))
     until = rls.parse_ts(booking.get("expires_at"))
-    return until is not None and now < until
+    return (granted is not None and until is not None and now < until
+            and (until - granted).total_seconds() <= MAX_VALID_S)
 
 
 def _usable(b: dict, repo: str, run_id: str, hold_s: int, now: datetime) -> bool:

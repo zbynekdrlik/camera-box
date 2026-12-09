@@ -191,21 +191,22 @@ issue 1383 the holder keeps its own lease truthful from acquire to release:
   the temp are defence in depth only (the same-name unlink just before the open masks them in a
   test).
 
-**What a consumer reads during a live run** (a holder that declares nothing; since issue 1580 the
-full-path gate declares 5400 s, so its `ttl_s` counts down from ~5400 and its `expected_release_at`
-never moves): `held=true` and `heartbeat_age_s` ≤ ~30 s once the
+**What a consumer reads during a live run:** `held=true` and `heartbeat_age_s` ≤ ~30 s once the
 gate's keep-alive or the E2E refresher beats (≤ ~60 s while the gate is still in its busy-wait,
-which beats once per poll, `RIG_BUSY_GATE_SLEEP_SECS` 60 s). `ttl_s` is the larger of the declared
-release and the rolling look-ahead: ≈ 1980-2700 s in the first ~30 min of a CI run (acquire +
-45 min still wins the max), ≈ 870-900 s after that — NOT the run's end time (the run ends when
-`held` goes `false`). A held lease whose heartbeat is many minutes old is a dead holder or one past
-its hold ceiling — reclaimable once `stale` flips — not a long step; the one exception is the
-`camera-box-ro-units-apply` holder above, which beats only once per box. Supervisor live check: during a
-release E2E, read `curl -s http://127.0.0.1:8890/rig-lease.json` twice ~40 s apart, once during the
-verdict-exe fetch step and once past minute 45 of the run: `heartbeat_age_s` < 60 and `ttl_s` > 0
-both times, and past minute 45 `ttl_s` ≈ 870-900 with `expected_release_at` moving forward between
-the two reads; the E2E job log carries the gate's `RIG_LEASE_KEEPALIVE=started pid=…` line and the
-refresher's `lease keep-alive …: RIG_LEASE_REFRESH=refreshed …` line.
+which beats once per poll, `RIG_BUSY_GATE_SLEEP_SECS` 60 s). A holder that DECLARES its hold (issue
+1580: the full-path gate 5400 s, every HTTP holder) shows `declared_hold_s` + `reason`, an
+`expected_release_at` that never moves, and `ttl_s` counting down to 0, then `overdue: true` while it
+still beats. A holder that declares nothing (av-soak, ro-units-apply) shows the larger of its declared
+release and the rolling look-ahead (≈ 870-900 s once the look-ahead wins), NOT the run's end time. The
+run ends when `held` goes `false`. A held lease whose heartbeat is many minutes old is a dead holder
+or one past its hold ceiling — reclaimable once `stale` flips — not a long step; the one exception is
+the `camera-box-ro-units-apply` holder above, which beats only once per box. Supervisor live check
+during a release E2E: read `curl -s http://127.0.0.1:8890/rig-lease.json` once right after the Rig-busy
+gate step (since issue 1580 the verdict-exe fetch step runs BEFORE it, outside the lease, so a read
+during the fetch is `held=false`) and once past minute 45: both reads show `declared_hold_s` 5400, the
+`reason`, the SAME `expected_release_at`, `heartbeat_age_s` < 60, `overdue` false, and `ttl_s` ≈ 5400
+minus the time since the acquire; the E2E job log carries the gate's `RIG_LEASE_KEEPALIVE=started
+pid=…` line and the refresher's `lease keep-alive …: RIG_LEASE_REFRESH=refreshed …` line.
 
 ## Consumer contract for restreamer#349 (the OTHER repo's own implementation)
 
@@ -309,7 +310,10 @@ evening restreamer held the rig 65 min with an `expected_release_at` that slid o
   (restreamer 4500 s = its own 75 min answer on the ticket, songplayer 1800 s = its 17-18 min holds of
   7.12, any other 900 s). A longer hold needs a BOOKING: `python3 scripts/rig_lease_booking.py grant
   --repo <owner/name> --max-hold-s N --reason "…" [--run-id ID] [--valid-for-s S]` on dev1 (`list`,
-  `revoke <id>`). Never an HTTP grant route: the bearer token is shared with the peers. The first run
+  `revoke <id>`). Never an HTTP grant route: the bearer token is shared with the peers. The side files
+  sit in the shared sticky `/var/tmp`, so a file, lock or symlink another dev1 account planted, or a
+  world-writable one, is never trusted (`scripts/rig_lease_sidecar.py`: read as empty, one stderr line;
+  a planted lock = no ticket, logged). The first run
   that uses a booking owns it (`used_by`); its own extends stay admitted. A refused acquire or extend
   is an ASK (repo, run, kind, wanted hold, reason), kept 1 h, shown on GET; a grant removes the asks
   it answers. File: `<lease dir>-bookings.json`.
@@ -317,9 +321,12 @@ evening restreamer held the rig 65 min with an `expected_release_at` that slid o
   Past the ceiling without a booking: 403 `{error: booking_required, ceiling_s, max_hold_s}` + an ask,
   nothing queued, nothing locked. **Legacy hand-over:** a body without `max_hold_s` (restreamer's
   `rig-lease-hold.ps1` and songplayer's `rig_lease_hold.py` both send `expected_secs` 5400 today) is
-  accepted, CLAMPED to the ceiling, reason `(legacy acquire: no reason declared)`, reply `legacy:
-  true`. Refusing it would fail every peer rig job (both fail hard on anything but 200 / 409). Drop
-  the legacy path once both peers send the new fields.
+  accepted: its DECLARED release is clamped to the ceiling, reason `(legacy acquire: no reason
+  declared)`, reply `legacy: true`, but its heartbeat ceiling (`max_hold_s`) stays the `expected_secs`
+  it sent, so a run past the ceiling reads `overdue` instead of losing its lease mid-stream
+  (restreamer's ci.yml budgets ~79 min in the lease for its worst case). Refusing it would fail every
+  peer rig job (both fail hard on anything but 200 / 409). Drop the legacy path once both peers send
+  the new fields.
 - **No sliding.** holder.json carries `declared_hold_s` + `reason` (`rig_lease_write_holder`'s
   `RIG_LEASE_HOLDER_DECLARED_HOLD_SECS` / `RIG_LEASE_HOLDER_REASON`); `scripts/rig_lease_refresh.py`
   beats such a holder (heartbeat mtime, the ceiling) but never moves its release. A holder that
@@ -329,22 +336,33 @@ evening restreamer held the rig 65 min with an `expected_release_at` that slid o
 - **Extend** `POST /rig-lease/extend {lease_id, max_hold_s (the new TOTAL from acquire), reason}`:
   200 `{extended: true, expected_release_at, max_hold_s}` inside the ceiling or with a booking (the
   release = acquired_at + the new hold, written by `rig_lease_refresh.set_hold` through the dir-FD
-  temp+rename writer), 200 `{extended: false}` for a hold not longer than the current one, 403
+  temp+rename writer; `max_hold_s` is never lowered), 200 `{extended: false}` for a hold not longer
+  than the current DECLARED one, 403
   `extend_not_granted` + an ask otherwise, 404 not_holder.
 - **The FIFO line** (`scripts/rig_lease_queue.py`, `<lease dir>-queue.json` under a flock on
   `<file>.lock`, written by `scripts/rig_lease_sidecar.py`): every HTTP acquire that cannot take the
   rig beats its own ticket (its 30 s retries keep it fresh, `FRESH_S` 180). Order: camera-box gate
   tickets (`priority`) first, then by first ask. Only the HEAD gets the free rig; a 409 carries
   `queue_position` + `queue` + `queued` (the head). The winner's ticket goes; an empty line removes
-  the file. The top-level fields mirror the head, so a server on the 7.12 code keeps refusing other
-  repos while camera-box waits. A running holder is never preempted.
+  the file. A 403 `booking_required` removes the acquirer's ticket (a peer stops on it). A beat more than
+  `SKEW_S` 30 s in the future is not fresh. The top-level fields mirror the head, so a server on the
+  7.12 code keeps refusing other repos while camera-box waits. The other way round does NOT hold: a
+  gate on the 7.12 code rewrites the whole file with its one ticket and drops the peers' tickets, so
+  the transition lasts until every gate runs this code. A running holder is never preempted. Two
+  waiting camera-box gates are both first in line, but between them the order is NOT enforced: a gate
+  takes the lockdir directly, so they race by poll (the jobs that run the gate rarely wait at once:
+  the hardware concurrency group serializes the E2E jobs, the deploy job runs after a merge).
 - **The camera-box gate** declares `RIG_LEASE_HOLD_SECS` + `RIG_LEASE_REASON` at each acquire attempt
   (never once before a long wait), beats its ticket with them and clears it on every exit (a
   fail-fast or a cancel no longer keeps the peers out for 180 s). `full-path-e2e.yml` declares 5400 s
   (its green release runs of 9.12.2026 held the rig 79-84 min) and takes the lease only AFTER the
-  windows-probe CI poll (the gate step follows the fetch step). Consequence: a full-path gate that
-  meets a peer whose declared release lies past its 1800 s wait budget fails fast (exit 44) with the
-  holder and the time, instead of waiting 30 min first.
+  windows-probe CI poll (the gate step follows the fetch step). A declared release is an UPPER bound
+  (a holder may free the rig earlier), so the gate waits its budget while the release lies within the
+  budget + `RIG_LEASE_FAILFAST_SLACK_SECS` (900 s), and fails fast (exit 44, the holder and the time)
+  only beyond it: against restreamer's clamped 75 min that is any gate that arrives after minute 30.
+  The POST log line names the requester (`by <repo>#<run_id> hold=<s>[ legacy]`).
+  No Discord path exists for an overdue holder or an ask yet: `overdue` and `asks` on the JSON are
+  the signal until a dev1 watchdog reads them.
 - Tests: `tests/python/test_rig_lease_booking_1580.py`, `…_fifo_1580.py`, `…_declared_hold_1580.py`,
   `tests/python/test_full_path_lease_after_ci_poll_1580.py`. Live: restart the server while
   `held=false` (`systemd/rig-lease-server.README.md`).

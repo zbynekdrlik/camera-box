@@ -107,10 +107,11 @@ _LEASE_ID = re.compile(r"[0-9a-f]{32}", re.ASCII)
 class Reply(Exception):
     """A finished HTTP answer: status + JSON payload."""
 
-    def __init__(self, status: int, payload: dict):
+    def __init__(self, status: int, payload: dict, note: str = ""):
         super().__init__(status)
         self.status = status
         self.payload = payload
+        self.note = note  # issue 1580: the requester, for the server's one log line per POST
 
 
 def default_token_file() -> str:
@@ -181,13 +182,17 @@ def _hold(body: dict) -> int:
 
 
 def _declared(body: dict, repo: str):
-    """issue 1580: -> (hold_s, reason, legacy). A body with `max_hold_s` must carry a reason; one
-    without it is a legacy acquire, clamped to the repo's ceiling."""
+    """issue 1580: -> (declared hold, heartbeat ceiling, reason, legacy). A body with `max_hold_s` must
+    carry a reason, and its hold is both. One without it is a LEGACY acquire: its declared release is
+    clamped to the repo's ceiling, but the heartbeat ceiling stays the `expected_secs` it sent, so a run
+    that outlives the ceiling reads overdue instead of losing its lease mid-stream (restreamer's own
+    ci.yml budgets ~79 min in the lease for its worst case)."""
     if body.get("max_hold_s") is not None:
-        return _hold(body), _reason(body), False
+        hold = _hold(body)
+        return hold, hold, _reason(body), False
     expected = _expected_secs(body)
     reason = _reason(body) if body.get("reason") is not None else rlb.LEGACY_REASON
-    return min(expected, rlb.ceiling_s(repo)), reason, True
+    return min(expected, rlb.ceiling_s(repo)), expected, reason, True
 
 
 def _resources(body: dict) -> str:
@@ -258,6 +263,17 @@ def _clear_ticket(lease_dir: str, repo: str, run_id: str) -> None:
         print(f"[rig-lease] queue ticket for {repo}#{run_id} not cleared: {exc}", file=sys.stderr)
 
 
+def _bind(lease_dir: str, repo: str, run_id: str, hold: int, now: datetime) -> None:
+    """Mark the booking that admitted this hold as used; the hold is already taken, so a failure here
+    is logged and never turns the answer into an error."""
+    try:
+        if not rlb.bind(lease_dir, repo, run_id, hold, now):
+            print(f"[rig-lease] WARNING: no booking left to bind to {repo}#{run_id} ({hold} s) -- "
+                  "revoked or used meanwhile; the hold stands", file=sys.stderr)
+    except OSError as exc:
+        print(f"[rig-lease] WARNING: booking for {repo}#{run_id} not bound: {exc}", file=sys.stderr)
+
+
 def _ask(lease_dir: str, **ask) -> None:
     try:
         rlb.record_ask(lease_dir, **ask)
@@ -286,21 +302,25 @@ def _acquire(lease_dir: str, body: dict, stale_secs: int, now: datetime | None) 
     run_id = _field(body, "run_id", _RUN_ID)
     run_url = _field(body, "run_url", _RUN_URL)
     job = _field(body, "job", _JOB)
-    hold, reason, legacy = _declared(body, repo)
+    hold, ceiling_hold, reason, legacy = _declared(body, repo)
     resources = _resources(body)
     now = now or datetime.now(timezone.utc)
+    note = f"by {repo}#{run_id} hold={hold}s{' legacy' if legacy else ''}"
     admission = rlb.admit(lease_dir, repo, run_id, hold, now)
     if not admission.ok:
         _ask(lease_dir, repo=repo, run_id=run_id, job=job, kind="acquire", max_hold_s=hold, reason=reason, now=now)
+        _clear_ticket(lease_dir, repo, run_id)  # a peer stops on a 403: its place must not block the line
         return Reply(403, {"acquired": False, "error": "booking_required", "ceiling_s": admission.ceiling_s,
-                           "max_hold_s": hold})
+                           "max_hold_s": hold}, note)
     line = _line(lease_dir, repo, run_id, run_url, job, hold, reason, now)
     head = line[0] if line else None
     if head is not None and (head["repo"], head["run_id"]) != (repo, run_id):
         # issue 1580: the head of the line gets the free rig, never whoever polls first; this
         # acquirer keeps its place and retries
-        return _refused(lease_dir, stale_secs, line, repo, run_id,
-                        queued={k: head[k] for k in ("repo", "run_id", "run_url", "job", "since", "beat")})
+        reply = _refused(lease_dir, stale_secs, line, repo, run_id,
+                         queued={k: head[k] for k in ("repo", "run_id", "run_url", "job", "since", "beat")})
+        reply.note = note
+        return reply
     release_at = rls.format_ts(now + timedelta(seconds=hold))
     lease_id = secrets.token_hex(16)
     r = _bash(
@@ -309,7 +329,7 @@ def _acquire(lease_dir: str, body: dict, stale_secs: int, now: datetime | None) 
         {
             "RIG_LEASE_HOLDER_LEASE_ID": lease_id,
             "RIG_LEASE_HOLDER_STALE_SECS": str(REMOTE_STALE_SECS),
-            "RIG_LEASE_HOLDER_MAX_HOLD_SECS": str(hold),
+            "RIG_LEASE_HOLDER_MAX_HOLD_SECS": str(ceiling_hold),
             "RIG_LEASE_HOLDER_DECLARED_HOLD_SECS": str(hold),
             "RIG_LEASE_HOLDER_REASON": reason,
             # always set: the server's own env must never declare for a remote holder
@@ -320,7 +340,7 @@ def _acquire(lease_dir: str, body: dict, stale_secs: int, now: datetime | None) 
     if r.returncode == 0 and holder is not None and holder.get("lease_id") == lease_id:
         _clear_ticket(lease_dir, repo, run_id)
         if admission.booking is not None:
-            rlb.bind(lease_dir, repo, run_id, hold, now)
+            _bind(lease_dir, repo, run_id, hold, now)
         return Reply(200, {
             "acquired": True,
             "lease_id": lease_id,
@@ -331,9 +351,11 @@ def _acquire(lease_dir: str, body: dict, stale_secs: int, now: datetime | None) 
             "max_hold_s": hold,
             "reason": reason,
             "legacy": legacy,
-        })
+        }, note)
     if r.returncode == 1 and "RIG_LEASE_HELD_BY=" in r.stdout:
-        return _refused(lease_dir, stale_secs, line, repo, run_id)
+        reply = _refused(lease_dir, stale_secs, line, repo, run_id)
+        reply.note = note
+        return reply
     raise Reply(503, {"error": "lease_io", "detail": "acquire rc=%d" % r.returncode})
 
 
@@ -384,26 +406,31 @@ def _extend(lease_dir: str, body: dict, now: datetime | None) -> Reply:
     if holder is None:
         return Reply(404, {"error": "not_holder"})
     repo, run_id = str(holder.get("repo", "")), str(holder.get("run_id", ""))
-    current = holder.get("max_hold_s")
+    note = f"by {repo}#{run_id} hold={hold}s"
+    # judged against the DECLARED hold (the release), never the heartbeat ceiling a legacy holder sent
+    current = holder.get("declared_hold_s")
+    if not (isinstance(current, int) and not isinstance(current, bool) and current > 0):
+        current = holder.get("max_hold_s")
     if isinstance(current, int) and not isinstance(current, bool) and hold <= current:
         return Reply(200, {"extended": False, "expected_release_at": holder.get("expected_release_at"),
-                           "max_hold_s": current})
+                           "max_hold_s": current}, note)
     now = now or datetime.now(timezone.utc)
     admission = rlb.admit(lease_dir, repo, run_id, hold, now)
     if not admission.ok:
         _ask(lease_dir, repo=repo, run_id=run_id, job=str(holder.get("job", "")), kind="extend",
              max_hold_s=hold, reason=reason, now=now)
         return Reply(403, {"extended": False, "error": "extend_not_granted", "ceiling_s": admission.ceiling_s,
-                           "max_hold_s": hold})
+                           "max_hold_s": hold}, note)
     rc, status = rlh.set_hold(lease_dir, repo, run_id, hold, lease_id=str(holder.get("lease_id", "")))
     if rc == rlh.RC_NOT_OURS:
-        return Reply(404, {"error": "not_holder"})
+        return Reply(404, {"error": "not_holder"}, note)
     if rc != rlh.RC_REFRESHED:
-        raise Reply(503, {"error": "lease_io", "detail": "extend %s" % status})
+        raise Reply(503, {"error": "lease_io", "detail": "extend %s" % status}, note)
     if admission.booking is not None:
-        rlb.bind(lease_dir, repo, run_id, hold, now)
+        _bind(lease_dir, repo, run_id, hold, now)
     after = _read_holder(lease_dir) or {}
-    return Reply(200, {"extended": True, "expected_release_at": after.get("expected_release_at"), "max_hold_s": hold})
+    return Reply(200, {"extended": True, "expected_release_at": after.get("expected_release_at"),
+                       "max_hold_s": hold}, note)
 
 
 def release(lease_dir: str, body: dict) -> Reply:

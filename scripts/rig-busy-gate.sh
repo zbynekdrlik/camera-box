@@ -100,6 +100,11 @@ RIG_LEASE_STALE_SECS="${RIG_LEASE_STALE_SECS:-5400}"
 # to this gate's own OBS-busy budget (MAX_ITERATIONS * SLEEP_SECS below) so both loops share one
 # mental model of "how long is this gate allowed to wait".
 RIG_LEASE_MAX_WAIT_SECS="${RIG_LEASE_MAX_WAIT_SECS:-$((MAX_ITERATIONS * SLEEP_SECS))}"
+# issue 1580: a declared release is an UPPER bound (a holder may free the rig earlier; it is never
+# rolled any more), so we still wait our budget while the release lies within budget + this slack,
+# and fail fast only beyond it.
+RIG_LEASE_FAILFAST_SLACK_SECS="${RIG_LEASE_FAILFAST_SLACK_SECS:-900}"
+case "$RIG_LEASE_FAILFAST_SLACK_SECS" in "" | *[!0123456789]*) RIG_LEASE_FAILFAST_SLACK_SECS=900 ;; esac
 
 # issue 1450: the boxes this run touches (RIG_LEASE_RESOURCES, a CSV of the atoms / groups of
 # scripts/rig-lease-resources.txt; each workflow step that runs this gate declares it). Every
@@ -189,8 +194,8 @@ rig_lease_acquire_or_wait() {
       remaining=0
     fi
 
-    if [ "$remaining" -gt "$RIG_LEASE_MAX_WAIT_SECS" ]; then
-      echo "::error title=RIG LEASE HELD (#830)::rig lease held by ${held_by}, expected free in ${remaining}s (~$(( remaining / 60 )) min) -- exceeds our max-wait budget (${RIG_LEASE_MAX_WAIT_SECS}s). Failing FAST rather than grinding a budget against a soak that will obviously outlast it."
+    if [ "$remaining" -gt "$(( RIG_LEASE_MAX_WAIT_SECS + RIG_LEASE_FAILFAST_SLACK_SECS ))" ]; then
+      echo "::error title=RIG LEASE HELD (#830)::rig lease held by ${held_by}, expected free in ${remaining}s (~$(( remaining / 60 )) min) -- exceeds our max-wait budget (${RIG_LEASE_MAX_WAIT_SECS}s) plus the ${RIG_LEASE_FAILFAST_SLACK_SECS}s slack for an early release. Failing FAST rather than grinding a budget against a soak that will obviously outlast it."
       report_outcome "OUTCOME=RIG_LEASE_HELD RIG_HELD_BY=${held_by} expected_release_at=${exp_at}"
       exit 44
     fi
@@ -341,7 +346,8 @@ for ((i = 1; i <= MAX_ITERATIONS; i++)); do
     # on cancellation.
     RIG_LEASE_PROCEEDING=1
     # issue 1383: keep the held lease visibly alive until the recording step's own heartbeat
-    # refresher takes over (the verdict-exe fetch step + the first preflight ran ~18 min unbeaten).
+    # refresher takes over (the first preflight ran unbeaten; since issue 1580 the verdict-exe fetch
+    # step runs before this gate, outside the lease).
     # Detached, all fds on /dev/null; it ends on release, a foreign holder or the hold ceiling.
     rig_lease_keepalive_spawn "$RIG_LEASE_REPO" "$RIG_LEASE_RUN_ID"
     report_outcome "OUTCOME=RIG_FREE"
@@ -351,7 +357,7 @@ for ((i = 1; i <= MAX_ITERATIONS; i++)); do
   # #830: keep our own lease heartbeat fresh across a long busy-wait (comfortably unnecessary at
   # the default budgets -- MAX_ITERATIONS*SLEEP_SECS <= RIG_LEASE_STALE_SECS -- but cheap and
   # correct regardless of overrides). issue 1383: through the one holder keep-alive, which never
-  # bumps a foreign holder's heartbeat and rolls the declared release time while we wait.
+  # bumps a foreign holder's heartbeat (and, since issue 1580, never moves our declared release).
   # issue 1404: never hold the lease while a box STREAMS (a foreign broadcast in progress, e.g.
   # restreamer's YouTube run, whose own restart refuses a held lease); it is taken again on the
   # next idle read, before the idle hold (issue 1432). A stray recording alone keeps it: the #657 self-heal below mutates the rig.

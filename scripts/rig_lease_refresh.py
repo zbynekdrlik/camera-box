@@ -38,7 +38,7 @@ Exit codes / status line (`RIG_LEASE_REFRESH=<status>`, exactly one line on stdo
 
 set_hold(lease_dir, repo, run_id, hold_s[, lease_id]) is the one other write: it sets a declared
 holder's release to acquired_at + hold_s (and its max_hold_s / declared_hold_s to hold_s) through the
-same dir-FD, O_EXCL temp + rename, re-read and same-directory checks.
+same dir-FD, O_EXCL temp + rename, re-read and same-directory checks; it never lowers max_hold_s.
 
 CLI: rig_lease_refresh.py <lease_dir> <repo> <run_id> <lookahead_s> <max_hold_s>
 """
@@ -209,7 +209,9 @@ def _set_hold_in(dfd: int, lease_dir: str, repo: str, run_id: str, hold_s: int, 
     if acquired is None:
         return RC_OVER_HOLD, "over-hold acquired_at=unparseable"
     data["expected_release_at"] = (acquired + timedelta(seconds=hold_s)).strftime(ISO)
-    data["max_hold_s"] = hold_s
+    ceiling = data.get("max_hold_s")
+    keep = isinstance(ceiling, int) and not isinstance(ceiling, bool) and ceiling > hold_s
+    data["max_hold_s"] = ceiling if keep else hold_s  # never lowered (a legacy holder sent a longer one)
     data["declared_hold_s"] = hold_s
     rc, why = _replace_holder(dfd, lease_dir, repo, run_id, data, before_rename)
     if rc != RC_REFRESHED:

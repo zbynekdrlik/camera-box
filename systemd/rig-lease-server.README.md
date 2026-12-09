@@ -110,10 +110,17 @@ curl -s http://127.0.0.1:8890/rig-lease.json | python3 -c 'import json,sys; prin
 systemctl --user restart rig-lease-server.service
 until curl -sf http://127.0.0.1:8890/healthz >/dev/null; do sleep 1; done   # Type=simple: wait for the bind
 curl -s http://127.0.0.1:8890/rig-lease.json | python3 -c 'import json,sys; d=json.load(sys.stdin); print([k for k in ("reason","declared_hold_s","overdue","queue","bookings","asks") if k in d])'
-# a booking for a hold past a repo's ceiling (camera-box only; never an HTTP route):
-python3 ~/devel/camera-box/scripts/rig_lease_booking.py grant --repo zbynekdrlik/restreamer --max-hold-s 6000 --reason "PR 451 release" --valid-for-s 14400
-python3 ~/devel/camera-box/scripts/rig_lease_booking.py list
+python3 ~/devel/camera-box/scripts/rig_lease_booking.py list   # {"bookings": [], "asks": [...]}
 ```
+
+A booking for a hold past a repo's ceiling is a camera-box decision, granted on dev1 only (never an
+HTTP route; the token is shared with the peers). Example, not part of the step above:
+`python3 ~/devel/camera-box/scripts/rig_lease_booking.py grant --repo <owner/name> --max-hold-s <s>
+--reason "<why>" [--run-id <run>] [--valid-for-s <s>]`; `revoke <id>` takes it back.
+
+Transition: a gate on the older code (a main-based checkout until the release carrying this change
+merges) rewrites the queue file with its one ticket and drops the peers' tickets; the new server
+reads that file as one camera-box ticket, so camera-box still goes first.
 
 ## What this does NOT do
 

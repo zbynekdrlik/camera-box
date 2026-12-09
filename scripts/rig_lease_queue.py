@@ -11,9 +11,11 @@ it: the dir's mere existence reads held=true):
   - `rig_lease_write.acquire` (the HTTP route restreamer and songplayer use) beats the acquirer's own
     ticket on every attempt, so a peer's 30 s retries keep it fresh.
 A ticket is FRESH for FRESH_S (three missed gate polls, six missed peer retries) after its last beat;
-a stale one is dropped at the next write. The line's order: camera-box tickets first, then each
-group by its first ask (`since`), ties in arrival order. The HTTP acquire lets only the HEAD through;
-the winner's ticket is removed, and an empty line removes the file.
+a stale one is dropped at the next write, and a beat more than SKEW_S in the future is not fresh.
+The line's order: camera-box tickets first, then each group by its first ask (`since`), ties in
+arrival order. The HTTP acquire lets only the HEAD through; the winner's ticket is removed, and an
+empty line removes the file. Between two waiting camera-box gates the order is display only: a gate
+takes the lockdir directly (rig_lease_acquire), so they race by poll.
 
 The file: `{"tickets": [...], <the head ticket's repo, run_id, run_url, job, since, beat>}`. The
 top-level fields keep the 7.12 single-ticket shape for a reader still on that code; a 7.12 file (no
@@ -35,6 +37,7 @@ import rig_lease_sidecar as rsc
 import rig_lease_state as rls
 
 FRESH_S = 180
+SKEW_S = 30   # a beat stamped further in the future than this is not fresh (the writers share dev1's clock)
 _FIELDS = ("repo", "run_id", "run_url", "job", "since", "beat")
 
 
@@ -60,7 +63,7 @@ def _tickets(data) -> list:
 
 def _fresh(ticket: dict, now: datetime) -> bool:
     beat_at = rls.parse_ts(ticket.get("beat"))
-    return beat_at is not None and (now - beat_at).total_seconds() <= FRESH_S
+    return beat_at is not None and -SKEW_S <= (now - beat_at).total_seconds() <= FRESH_S
 
 
 def ordered(tickets: list, now: datetime) -> list:

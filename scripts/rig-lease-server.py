@@ -215,7 +215,7 @@ class RigLeaseHandler(rsf.ReadOnlyHandler):
                                self.stale_secs, self.token_file or "")
         holder = reply.payload.get("holder") or {}
         log(f"POST {path} -> {reply.status} {reply.payload.get('error', '')} "
-            f"holder={holder.get('repo')}#{holder.get('run_id')}")
+            f"holder={holder.get('repo')}#{holder.get('run_id')} {getattr(reply, 'note', '')}".rstrip())
         self._send(reply.status, "application/json", json.dumps(reply.payload).encode("utf-8"),
                    no_store=True)
 
