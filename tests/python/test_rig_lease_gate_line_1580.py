@@ -104,3 +104,15 @@ def test_a_leading_zero_slack_is_read_in_base_ten(tmp_path):
     out = r.stdout + r.stderr
     assert r.returncode == 44 and "Failing FAST" in out and "-- waiting..." not in out, out
     assert "value too great" not in out
+
+
+
+def test_leading_zero_wait_knobs_never_skip_the_lease_wait(tmp_path):
+    """review round 2 (older than issue 1580, the same trap): "08" is an octal error in `$(( ))`, and
+    inside the wait function that abandoned it -- the gate went on to the OBS read without the lease."""
+    r, _lease, tickets = _run_gate(tmp_path, release_in_s=600, RIG_LEASE_MAX_WAIT_SECS="08",
+                                   RIG_BUSY_GATE_SLEEP_SECS="01", RIG_BUSY_GATE_ITERATIONS="03")
+    out = r.stdout + r.stderr
+    assert r.returncode == 44 and "-- waiting..." in out and "still held" in out, out
+    assert "value too great" not in out and "never-called.py" not in out
+    assert tickets, "the gate waited in the line"
