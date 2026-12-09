@@ -1431,6 +1431,37 @@ counts it (`foreign_sender`); obs v0.4.77 hands it the source setting `jxs_sende
   air), or rig-mode TEST's `--enforce-mapping`, has written it.
 - Tests: `tests/python/test_jxs_sender_1561.py`.
 
+## The program sender's priority + EEVDF slice (issue 1553, vstack#45 / obs#124)
+
+The strih's program output sends on ONE packet thread, `jxs-send`; on strih-snv it waited ~4.9 ms of every frame on the
+run queue (vstack#45; a manual `nice -5` cut the wait 14.6 % -> 7.9 %, dropped_busy 1 -> 0). Owner ROZHODNUTE
+1.12.2026: these boxes must get the most out of the hardware, so the box grants the privilege.
+`scripts/lib/strih-jxs-send-sched.sh`:
+
+- **Two facts** (strih role; `none` on the stream role, the same on SNV and PP): `STRIH_JXS_SEND_NICE=-5`,
+  `STRIH_JXS_SEND_SLICE_100US=3` (0.3 ms, vstack#45's suggested start). Validated by `strih_box_jxs_send_facts_ok`
+  (`scripts/lib/strih-box-jxs-resend-facts.sh`: nice -20..19, slice 0..255, digit sets spelled out).
+- **Step 6** writes `send_nice`, `send_slice_100us` and `send_fifo_prio: 0` into jxs-output.json
+  (`strih_jxs_output_render`'s 8th + 9th arguments; FIFO stays 0: issue 1357, rtprio OFF on every box; obs reads the
+  three keys at the output's start and names them on its `started --` line). Then `strih_jxs_send_nice_grant_apply`
+  (on EVERY role, so a stream box loses our file): `/etc/security/limits.d/95-<box>-jxs-send-nice.conf` =
+  `<user>   -   nice   -5` (soft = hard; never matches the retired `95-*-genlock-rtprio.conf` glob), and `prlimit
+  --pid <user@<uid> MainPID> --nice=25:25` (only UP, never down; a failure is a WARN). Why both: OBS is the `--user`
+  unit strih-obs.service, so it inherits `user@<uid>.service`'s limits, which pam_limits (the systemd-user PAM stack)
+  sets only when that manager starts (boot: the operator lingers, the strih-linux-provisioning GOTCHA 2); the prlimit
+  raise lets the next OBS start take it without a reboot. Seams `STRIH_JXS_LIMITS_DIR`, `STRIH_JXS_USER_MANAGER_PID`.
+- **Verify item 49** (`strih_jxs_send_sched_rows`, strih role with an enabled output, beside `(jxs-cores)` /
+  `(jxs-resend)`): `(jxs-send-sched)` the file's three keys = the facts / 0; `(jxs-send-grant)` the grant = its
+  render (for the home owner); `(jxs-send-live)` = the LIVE counter: the running OBS's `Max nice priority` >= 20 - nice,
+  and every `jxs-send` thread (`/proc/<obs>/task/*/comm`) at `policy 0`, `prio` 120 + nice and `se.slice` = slice x
+  100000 ns in its `sched` file. No jxs-send thread while OBS runs FAILs; no OBS is a NOTE. Seams `STRIH_JXS_PROC`,
+  `STRIH_JXS_OBS_PID`. The sender's own lines (`jxs-output: jxs send: jxs-send nice -5 (vstack#45)`, `... EEVDF slice
+  300 us (vstack#45)`, or a WARN naming a refusal) are in the OBS log for a human read.
+- **Supervisor apply (after the release, both strih boxes, off air):** setup-strih step 6 (prints the grant written
+  and `raised user@1000.service ... RLIMIT_NICE`), then restart strih-obs.service, then verify-strih item 49: the three
+  `(jxs-send-*)` rows PASS. An OBS restarted before the raise FAILs `(jxs-send-live)` with its RLIMIT_NICE named.
+- Tests: `tests/python/test_jxs_send_sched_1553.py` (fake id / systemctl / prlimit on PATH, a fake /proc tree).
+
 ## The Kamera list: the operator picks the camera (owner 1.11.2026, design 6558038959)
 
 Owner: "to co sa dalo povodne v obs vybrat ze ktory ndi stream do ktorej sceny tak teraz to uz nejde".

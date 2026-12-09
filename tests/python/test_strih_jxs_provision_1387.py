@@ -32,7 +32,7 @@ LIVE_OUTPUT = ('{"enabled": true, "jxs_target": "10.77.9.204:7100", "jxs_stream_
                '"jxs_bpp_max": 0, "jxs_cores": "", "jxs_pace_mbps": 0}\n')  # strih-snv, 31.10.2026, 147 bytes
 # issue 1553: step 6 adds the program link's resend reserve (stream-snv's pin 893 - one frame - 60 ms = 800)
 RESEND_OUTPUT = LIVE_OUTPUT.replace('"jxs_pace_mbps": 0}', '"jxs_pace_mbps": 0, "resend_hold_ms": 800, '
-                                    '"resend_cap": 64}')
+                                    '"resend_cap": 64, "send_nice": -5, "send_slice_100us": 3, "send_fifo_prio": 0}')
 
 
 def _load(name, path):
@@ -327,7 +327,9 @@ def _seams(tmp_path, mask=None):
         mf.write_text(mask + "\n")
     return {"STRIH_JXS_SEED_MANIFEST": str(tmp_path / "opt" / "jxs-seed.json"),
             "STRIH_JXS_SEEDER_BIN": str(tmp_path / "bin" / "obs_jxs_inputs.py"),
-            "STRIH_JXS_OBS_MASK_FILE": str(mf)}
+            "STRIH_JXS_OBS_MASK_FILE": str(mf),
+            # issue 1553: the sender's RLIMIT_NICE grant (a temp limits.d, no user manager to raise)
+            "STRIH_JXS_LIMITS_DIR": str(tmp_path / "limits.d"), "STRIH_JXS_USER_MANAGER_PID": "0"}
 
 
 def _provision(tmp_path, box, env=None):

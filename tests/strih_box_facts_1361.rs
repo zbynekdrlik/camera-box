@@ -183,6 +183,9 @@ const FACT_KEYS: &[&str] = &[
     "STRIH_JXS_PROGRAM_RESEND",
     // issue 1553 (vstack#64): the camera -> strih link's resend switch (on | off | none; the hold is derived).
     "STRIH_JXS_CAMERA_RESEND",
+    // issue 1553 (vstack#45): the JPEG XS program sender's nice + EEVDF slice (strih role; none on the stream).
+    "STRIH_JXS_SEND_NICE",
+    "STRIH_JXS_SEND_SLICE_100US",
 ];
 
 // ---------------------------------------------------------------------------------------------
@@ -294,6 +297,9 @@ fn loader_loads_strih_lx_facts() {
         "STRIH_JXS_PROGRAM_RESEND=none",
         // issue 1553: the camera link's resend switch is the strih's own (its cameras arrive here).
         "STRIH_JXS_CAMERA_RESEND=on",
+        // issue 1553 (vstack#45): the program sender's jxs-send at nice -5 and a 0.3 ms slice.
+        "STRIH_JXS_SEND_NICE=-5",
+        "STRIH_JXS_SEND_SLICE_100US=3",
         "LOADED=strih-snv",
     ] {
         assert!(

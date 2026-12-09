@@ -217,7 +217,9 @@ def test_disable_mode_does_not_write_the_resend_keys(tmp_path):
 def _seams(tmp_path):
     return {"STRIH_JXS_SEED_MANIFEST": str(tmp_path / "opt" / "jxs-seed.json"),
             "STRIH_JXS_SEEDER_BIN": str(tmp_path / "bin" / "obs_jxs_inputs.py"),
-            "STRIH_JXS_OBS_MASK_FILE": str(tmp_path / "etc" / "strih-isolated-cpus.conf")}
+            "STRIH_JXS_OBS_MASK_FILE": str(tmp_path / "etc" / "strih-isolated-cpus.conf"),
+            # issue 1553: the sender's RLIMIT_NICE grant (a temp limits.d, no user manager to raise)
+            "STRIH_JXS_LIMITS_DIR": str(tmp_path / "limits.d"), "STRIH_JXS_USER_MANAGER_PID": "0"}
 
 
 def _provision(tmp_path, box):

@@ -1,0 +1,273 @@
+"""Issue 1553, the line "OBS boxes grant RLIMIT_NICE, JXS sender priority + send slice (vstack#45)".
+
+The strih's JPEG XS program sender (`jxs-send`, one packet thread) waited ~4.9 ms of every frame on the run
+queue (vstack#45). vstack v0.1.27+ / obs v0.4.72+ (obs#124) take `send_nice`, `send_slice_100us`,
+`send_fifo_prio` from jxs-output.json. camera-box:
+- two box facts on the strih role, the same on SNV and PP: STRIH_JXS_SEND_NICE=-5, STRIH_JXS_SEND_SLICE_100US=3
+  (`none` on the stream role);
+- setup-strih step 6 writes them (+ send_fifo_prio 0: issue 1357, rtprio stays off), the RLIMIT_NICE grant
+  /etc/security/limits.d/95-<box>-jxs-send-nice.conf, and raises the RUNNING user manager with prlimit;
+- verify item 49 grades the file, the grant, and the LIVE counter (owner 8.12.2026): the running OBS's RLIMIT_NICE
+  and the running jxs-send thread's prio / policy / se.slice in /proc.
+The knob names are obs v0.4.82's (jxs-output.cpp PROP_SEND_*, read at the pinned tag 9.12.2026)."""
+import json
+import os
+import stat
+import subprocess
+from pathlib import Path
+
+import pytest
+
+REPO = Path(__file__).resolve().parent.parent.parent
+SCRIPTS = REPO / "scripts"
+BOXES = SCRIPTS / "strih-boxes"
+PROVISION = SCRIPTS / "lib" / "strih-provision.sh"
+BASELINE = SCRIPTS / "lib" / "obs-box-baseline.sh"
+SCHED = SCRIPTS / "lib" / "strih-jxs-send-sched.sh"
+USER = subprocess.run(["id", "-un"], capture_output=True, text=True).stdout.strip()
+
+
+def _fact(box, key):
+    for line in (BOXES / f"{box}.env").read_text().splitlines():
+        if line.startswith(key + "="):
+            return line.split("=", 1)[1]
+    raise KeyError(key)
+
+
+def _bash(body, *args, env=None, baseline=False):
+    pre = "set -euo pipefail\n" + f'. "{PROVISION}"\n'
+    if baseline:
+        pre += f'fail() {{ echo "FAIL: $*" >&2; exit 1; }}\n. "{BASELINE}"\n'
+    e = dict(os.environ)
+    e.update(env or {})
+    return subprocess.run(["bash", "-c", pre + body, "harness", *map(str, args)], capture_output=True, text=True,
+                          cwd=str(REPO), env=e, timeout=120)
+
+
+# --- the facts -----------------------------------------------------------------------------------------------
+
+def test_both_strihs_declare_the_same_sender_scheduling_and_the_streams_none():
+    for box in ("strih-snv", "strih-pp"):
+        assert (_fact(box, "STRIH_JXS_SEND_NICE"), _fact(box, "STRIH_JXS_SEND_SLICE_100US")) == ("-5", "3"), box
+    for box in ("stream-snv", "stream-pp"):
+        assert (_fact(box, "STRIH_JXS_SEND_NICE"), _fact(box, "STRIH_JXS_SEND_SLICE_100US")) == ("none", "none")
+
+
+@pytest.mark.parametrize("nice, sl, role, ok", [
+    ("-5", "3", "strih", True), ("0", "0", "strih", True), ("-20", "255", "strih", True), ("19", "1", "strih", True),
+    ("none", "none", "stream", True),
+    ("-21", "3", "strih", False), ("20", "3", "strih", False), ("-5", "256", "strih", False),
+    ("-05", "3", "strih", False), ("-5", "03", "strih", False), ("five", "3", "strih", False),
+    ("٥", "3", "strih", False), ("none", "3", "strih", False), ("-5", "none", "strih", False),
+    ("-5", "3", "stream", False), ("none", "0", "stream", False),
+])
+def test_the_validator(nice, sl, role, ok):
+    r = _bash('strih_box_jxs_send_facts_ok "$1" "$2" "$3" "p: "', nice, sl, role)
+    assert (r.returncode == 0) == ok, (nice, sl, role, r.stderr)
+    if not ok:
+        assert r.stderr.startswith("p: STRIH_JXS_SEND_"), r.stderr
+
+
+def test_a_fact_file_with_a_bad_value_refuses_to_load(tmp_path):
+    d = tmp_path / "boxes"
+    d.mkdir()
+    for f in BOXES.glob("*.env"):
+        (d / f.name).write_text(f.read_text())
+    t = (d / "strih-snv.env").read_text()
+    assert t.count("STRIH_JXS_SEND_NICE=-5\n") == 1
+    (d / "strih-snv.env").write_text(t.replace("STRIH_JXS_SEND_NICE=-5\n", "STRIH_JXS_SEND_NICE=-30\n"))
+    r = _bash('strih_box_load strih-snv', env={"STRIH_BOXES_DIR": str(d)})
+    assert r.returncode != 0 and "STRIH_JXS_SEND_NICE '-30'" in r.stderr, r.stderr
+
+
+# --- the grant ------------------------------------------------------------------------------------------------
+
+def test_the_grant_text_is_soft_and_hard_and_only_for_a_negative_nice():
+    r = _bash('strih_jxs_send_nice_grant_text newlevel -5')
+    assert r.stdout.splitlines()[-1] == "newlevel   -   nice   -5", r.stdout
+    assert "issue 1357" in r.stdout and "rtprio" not in r.stdout.splitlines()[-1]
+    for nice in ("0", "3", "none", ""):
+        assert _bash('strih_jxs_send_nice_grant_text newlevel "$1"', nice).stdout == "", nice
+
+
+def _fakes(tmp_path, have="0 0", pid="4242", prlimit_rc=0):
+    """A fake id / systemctl / prlimit on PATH: logs every prlimit call, answers MainPID PID and the limit HAVE."""
+    b = tmp_path / "fakebin"
+    b.mkdir(exist_ok=True)
+    log = tmp_path / "prlimit.log"
+    (b / "systemctl").write_text(f'#!/bin/bash\n[ "$*" = "show -p MainPID --value user@1000.service" ] && echo {pid}\n')
+    (b / "id").write_text('#!/bin/bash\n[ "$1" = -u ] && echo 1000\n')
+    (b / "prlimit").write_text(f'#!/bin/bash\necho "$*" >> {log}\ncase "$*" in *--output*) echo "   {have}" ;; '
+                               f'*) exit {prlimit_rc} ;; esac\n')
+    for f in b.iterdir():
+        f.chmod(0o755)
+    return {"PATH": f"{b}:{os.environ['PATH']}", "STRIH_JXS_LIMITS_DIR": str(tmp_path / "limits.d")}, log
+
+
+def _apply(tmp_path, box="strih-snv", **kw):
+    env, log = _fakes(tmp_path, **kw)
+    r = _bash('strih_box_load "$1" >/dev/null\nstrih_jxs_send_nice_grant_apply "$2"', box, "newlevel", env=env)
+    return r, tmp_path / "limits.d" / f"95-{box}-jxs-send-nice.conf", log
+
+
+def test_step6_writes_the_grant_and_raises_the_running_user_manager(tmp_path):
+    r, f, log = _apply(tmp_path)
+    assert r.returncode == 0, r.stderr
+    assert f.read_text().splitlines()[-1] == "newlevel   -   nice   -5"
+    assert stat.S_IMODE(f.stat().st_mode) == 0o644
+    calls = log.read_text().splitlines()
+    assert calls == ["--pid 4242 --nice --noheadings --output SOFT,HARD", "--pid 4242 --nice=25:25"], calls
+    assert "raised user@1000.service (pid 4242) RLIMIT_NICE" in r.stdout and "next start" in r.stdout
+    # a re-run: the file is unchanged and a manager that already holds it is never touched again
+    log.unlink()
+    r, f, log = _apply(tmp_path, have="25 25")
+    assert "unchanged" in r.stdout and "already holds RLIMIT_NICE 25/25" in r.stdout, r.stdout
+    assert log.read_text().splitlines() == ["--pid 4242 --nice --noheadings --output SOFT,HARD"]
+
+
+def test_a_manager_above_the_grant_is_never_lowered(tmp_path):
+    r, _, log = _apply(tmp_path, have="40 40")
+    assert r.returncode == 0 and "already holds" in r.stdout
+    assert not any("--nice=" in c for c in log.read_text().splitlines())
+
+
+def test_a_refused_raise_is_a_warning_and_the_file_still_lands(tmp_path):
+    r, f, _ = _apply(tmp_path, prlimit_rc=1)
+    assert r.returncode == 0 and "WARN: could not raise" in r.stdout and f.exists(), r.stdout
+
+
+def test_no_running_manager_is_a_note(tmp_path):
+    r, f, log = _apply(tmp_path, pid="0")
+    assert r.returncode == 0 and f.exists() and "runs no manager now" in r.stdout, r.stdout
+    assert not log.exists()
+
+
+def test_the_stream_box_gets_no_grant_and_loses_ours(tmp_path):
+    (tmp_path / "limits.d").mkdir()
+    ours = tmp_path / "limits.d" / "95-stream-snv-jxs-send-nice.conf"
+    ours.write_text("x\n")
+    other = tmp_path / "limits.d" / "90-other.conf"
+    other.write_text("y\n")
+    r, f, log = _apply(tmp_path, box="stream-snv")
+    assert r.returncode == 0 and not ours.exists() and other.exists() and "removed" in r.stdout, r.stdout
+    assert not log.exists()
+
+
+# --- the output file ------------------------------------------------------------------------------------------
+
+def test_the_render_writes_the_send_keys_and_fifo_stays_off(tmp_path):
+    f = tmp_path / "jxs-output.json"
+    f.write_text('{"send_fifo_prio": 50, "jxs_pace_mbps": 0}')
+    out = json.loads(_bash('strih_jxs_output_render "$1" 10.77.9.204:7100 100 "" "" 800 64 -5 3', f).stdout)
+    assert (out["send_nice"], out["send_slice_100us"], out["send_fifo_prio"]) == (-5, 3, 0), out
+    # without the facts (the stream role, an old caller) the keys stay as they are; disable never writes them
+    out = json.loads(_bash('strih_jxs_output_render "$1" 10.77.9.204:7100 100', f).stdout)
+    assert "send_nice" not in out and out["send_fifo_prio"] == 50
+    out = json.loads(_bash('strih_jxs_output_render "$1" none 0 disable "" "" "" -5 3', f).stdout)
+    assert "send_nice" not in out and out["send_fifo_prio"] == 50
+
+
+# --- the verify rows over a fake /proc -------------------------------------------------------------------------
+
+def _proc(tmp_path, nice_limit=25, threads=((7001, "jxs-send", 0, 115, 300000), (7002, "jxs-feed", 0, 120, 2800000))):
+    p = tmp_path / "proc" / "555"
+    (p / "task").mkdir(parents=True)
+    (p / "limits").write_text("Limit                     Soft Limit           Hard Limit           Units     \n"
+                              f"Max nice priority         {nice_limit}                   {nice_limit}                    \n")
+    for tid, comm, pol, prio, sl in threads:
+        t = p / "task" / str(tid)
+        t.mkdir()
+        (t / "comm").write_text(comm + "\n")
+        (t / "sched").write_text(f"{comm} ({tid}, #threads: 30)\n" + "-" * 60 + "\n"
+                                 f"policy                                       :                    {pol}\n"
+                                 f"prio                                         :                  {prio}\n"
+                                 f"se.slice                                     :              {sl}\n")
+    return tmp_path / "proc"
+
+
+def _rows(tmp_path, file_keys=(-5, 3, 0), grant=True, proc=None, pid="555"):
+    f = tmp_path / "jxs-output.json"
+    d = {"enabled": True, "jxs_target": "10.77.9.204:7100", "jxs_stream_id": 100}
+    if file_keys is not None:
+        d.update(zip(("send_nice", "send_slice_100us", "send_fifo_prio"), file_keys))
+    f.write_text(json.dumps(d))
+    lim = tmp_path / "limits.d"
+    lim.mkdir(exist_ok=True)
+    g = lim / "95-strih-snv-jxs-send-nice.conf"
+    if grant:
+        g.write_text(_bash('strih_jxs_send_nice_grant_text newlevel -5').stdout)
+    env = {"STRIH_JXS_LIMITS_DIR": str(lim), "STRIH_JXS_PROC": str(proc or _proc(tmp_path)),
+           "STRIH_JXS_OBS_PID": pid}
+    r = _bash('ok() { echo "PASS $1"; }\nbad() { echo "FAIL $1"; }\nnote() { echo "NOTE $1"; }\n'
+              'strih_box_load strih-snv >/dev/null\nstrih_jxs_send_sched_rows "$1" newlevel\necho DONE', f, env=env)
+    assert r.returncode == 0 and r.stdout.rstrip().endswith("DONE"), (r.stdout, r.stderr)
+    assert "unbound variable" not in r.stderr, r.stderr
+    return [ln for ln in r.stdout.splitlines() if ln != "DONE"]
+
+
+def test_a_provisioned_strih_with_the_live_sender_at_its_scheduling_passes(tmp_path):
+    rows = _rows(tmp_path)
+    assert [r.split(" ", 2)[:2] for r in rows] == [["PASS", "(jxs-send-sched)"], ["PASS", "(jxs-send-grant)"],
+                                                   ["PASS", "(jxs-send-live)"]], rows
+    assert "1 running jxs-send thread(s) at nice -5, EEVDF slice 300 us, SCHED_OTHER" in rows[2]
+
+
+@pytest.mark.parametrize("keys, why", [(None, "'- - -'"), ((-5, 3, 50), "'-5 3 50'"), ((0, 3, 0), "'0 3 0'"),
+                                       ((-5, 0, 0), "'-5 0 0'")])
+def test_the_file_row_fails_a_missing_or_other_value(tmp_path, keys, why):
+    rows = _rows(tmp_path, file_keys=keys)
+    assert rows[0].startswith("FAIL (jxs-send-sched)") and why in rows[0], rows
+
+
+def test_a_missing_grant_fails(tmp_path):
+    rows = _rows(tmp_path, grant=False)
+    assert rows[1].startswith("FAIL (jxs-send-grant)") and "missing or differs" in rows[1], rows
+
+
+def test_an_obs_started_before_the_grant_fails_the_live_row(tmp_path):
+    rows = _rows(tmp_path, proc=_proc(tmp_path, nice_limit=0))
+    assert any(r.startswith("FAIL (jxs-send-live) the running OBS (pid 555) holds RLIMIT_NICE '0', below 25")
+               for r in rows), rows
+
+
+@pytest.mark.parametrize("thread, why", [
+    ((7001, "jxs-send", 0, 120, 300000), "prio 120, not 115"),
+    ((7001, "jxs-send", 0, 115, 2800000), "se.slice 2800000 ns, not 300000"),
+    ((7001, "jxs-send", 1, 115, 300000), "policy 1, not SCHED_OTHER"),
+])
+def test_a_live_sender_off_its_scheduling_fails(tmp_path, thread, why):
+    rows = _rows(tmp_path, proc=_proc(tmp_path, threads=(thread,)))
+    assert rows[-1].startswith("FAIL (jxs-send-live)") and why in rows[-1], rows
+
+
+def test_no_sender_thread_fails_and_no_obs_is_a_note(tmp_path):
+    rows = _rows(tmp_path, proc=_proc(tmp_path, threads=((7002, "jxs-feed", 0, 120, 2800000),)))
+    assert rows[-1].startswith("FAIL (jxs-send-live)") and "no jxs-send thread" in rows[-1], rows
+    sub = tmp_path / "obs-down"
+    sub.mkdir()
+    rows = _rows(sub, pid="")
+    assert rows[-1].startswith("NOTE (jxs-send-live) no obs process"), rows
+
+
+def test_the_stream_box_is_not_graded():
+    r = _bash('ok() { echo "PASS $1"; }\nbad() { echo "FAIL $1"; }\nnote() { echo "NOTE $1"; }\n'
+              'strih_box_load stream-snv >/dev/null\nstrih_jxs_send_sched_rows /nonexistent newlevel')
+    assert r.stdout.startswith("NOTE (jxs-send-sched) this box declares no"), r.stdout
+
+
+# --- the wiring -----------------------------------------------------------------------------------------------
+
+def test_step6_and_item_49_call_the_lib_and_the_scripts_stay_within_budget():
+    prov = (SCRIPTS / "lib" / "strih-jxs-provision.sh").read_text()
+    assert prov.count('strih_jxs_send_nice_grant_apply "$user"') == 1
+    # the desktop user the grant names = the owner of its home (setup's DESKTOP_USER, whose home verify reads)
+    assert prov.count('strih_jxs_send_sched_rows "$file" "$(stat -c %U "$home" 2>/dev/null || true)"') == 1
+    body = prov[prov.index("strih_jxs_provision() {"):prov.index("_strih_jxs_output_state() {")]
+    assert body.index('strih_jxs_send_nice_grant_apply "$user"') < body.index('!= strih ]; then')
+    for name in ("setup-strih.sh", "verify-strih.sh"):
+        assert len((SCRIPTS / name).read_text().splitlines()) <= 1000, name
+    assert "shellcheck source=scripts/lib/strih-jxs-send-sched.sh" in prov
+    assert "obs_box_rtprio_off" not in SCHED.read_text()
+    # the grant never matches the retired rtprio grant's glob (obs_box_rtprio_off removes 95-*-genlock-rtprio.conf)
+    assert not _bash('strih_box_load strih-snv >/dev/null\nstrih_jxs_send_nice_grant_path').stdout.strip().endswith(
+        "-genlock-rtprio.conf")

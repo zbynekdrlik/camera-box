@@ -46,6 +46,11 @@ STRIH_JXS_PROGRAM_STREAM_ID=100
 # The strih output's settings file under the OBS config dir.
 STRIH_JXS_OUTPUT_REL="plugin_config/distroav/jxs-output.json"
 
+# issue 1553 (vstack#45): the program sender's nice + EEVDF slice, its RLIMIT_NICE grant and verify rows.
+if ! declare -F strih_jxs_send_sched_rows >/dev/null; then
+  # shellcheck source=scripts/lib/strih-jxs-send-sched.sh
+  . "$(dirname "${BASH_SOURCE[0]}")/strih-jxs-send-sched.sh"
+fi
 # issue 1561: each input's declared sender (jxs_sender) + verify item 49's `(jxs-sender)` rows.
 if ! declare -F strih_jxs_program_sender >/dev/null; then
   # shellcheck source=scripts/lib/strih-jxs-sender.sh
@@ -219,10 +224,13 @@ strih_jxs_obs_mask() {
 # HOLD CAP (issue 1553, not in `disable` mode) = the derived R (strih_jxs_program_resend_hold) and
 # STRIH_JXS_RESEND_CAP: written as resend_hold_ms / resend_cap (the sender's resend reserve); an empty or
 # `none` value leaves that key as it is, `drop` removes it (step 6 drops the cap with the resend off: hold 0).
+# NICE SLICE (issue 1553, vstack#45 / obs#124, not in `disable` mode) = STRIH_JXS_SEND_NICE / _SLICE_100US: written as
+# send_nice / send_slice_100us with send_fifo_prio 0 (issue 1357: rtprio stays off); empty or `none` = no change.
 strih_jxs_output_render() {
-  python3 - "${1-}" "${2-}" "${3-}" "${4-}" "${5-}" "${6-}" "${7-}" <<'PY'
+  python3 - "${1-}" "${2-}" "${3-}" "${4-}" "${5-}" "${6-}" "${7-}" "${8-}" "${9-}" <<'PY'
 import json, os, stat, sys
 path, target, mode, cores = sys.argv[1], sys.argv[2], sys.argv[4], sys.argv[5]
+sched = [(k, v) for k, v in (("send_nice", sys.argv[8]), ("send_slice_100us", sys.argv[9])) if v not in ("", "none")]
 resend = [(k, v) for k, v in (("resend_hold_ms", sys.argv[6]), ("resend_cap", sys.argv[7]))
           if v not in ("", "none")]
 drop = [k for k, v in resend if v == "drop"]
@@ -272,6 +280,10 @@ if mode != "disable":
         out[k] = int(v)
     for k in drop:
         out.pop(k, None)
+    for k, v in sched:
+        out[k] = int(v)
+    if sched:
+        out["send_fifo_prio"] = 0
 print(json.dumps(out))
 PY
 }
@@ -280,7 +292,7 @@ PY
 # named line on a failed step; the caller fails the run.
 strih_jxs_provision() {
   local cfg="${1:?OBS config dir required}" user="${2:?desktop user required}" home="${3:?user home required}"
-  local src="${4:?checkout dir required}/scripts/obs_jxs_inputs.py" man target out rc st file mask rhold rcap
+  local src="${4:?checkout dir required}/scripts/obs_jxs_inputs.py" man target out rc st file mask rhold rcap sfacts snice sslice
   [ -f "$src" ] || { echo "strih-jxs: ${src} not found next to the scripts (issue 1387)" >&2; return 1; }
   mkdir -p "$(dirname "$STRIH_JXS_SEEDER_BIN")" "$(dirname "$STRIH_JXS_SEED_MANIFEST")" || return 1
   st="$(strih_session_apps_put "$src" "$STRIH_JXS_SEEDER_BIN" 0755)" || return 1
@@ -298,6 +310,7 @@ strih_jxs_provision() {
     echo "  JPEG XS inputs: ${STRIH_JXS_SEED_MANIFEST} written (the next OBS start creates / heals them)"
   fi
   target="$(strih_jxs_program_target)" || return 1
+  strih_jxs_send_nice_grant_apply "$user" || return 1
   if [ "$(strih_box_fact STRIH_ROLE)" != strih ]; then
     return 0
   fi
@@ -323,19 +336,22 @@ strih_jxs_provision() {
   rhold="$(strih_jxs_program_resend_hold)" || return 1
   case "$rhold" in none) rcap="" ;; 0) rcap=drop ;; *) rcap="$STRIH_JXS_RESEND_CAP" ;; esac
   echo "  JPEG XS program output: resend_hold_ms = ${rhold} (the stream pin's A/V slack, issue 1553; the running output takes it at its next start)"
+  sfacts="$(strih_jxs_send_sched_facts)" || return 1
+  snice="${sfacts%% *}" sslice="${sfacts#* }"
+  echo "  JPEG XS program output: send_nice ${snice}, send_slice_100us ${sslice}, send_fifo_prio 0 (vstack#45, issue 1553; the running output takes them at its next start)"
   if [ -n "$mask" ]; then
     echo "  JPEG XS program output: jxs_cores = the OBS mask ${mask} (issue 1569; the running output takes it at its next start)"
   else
     echo "  JPEG XS program output: no OBS mask in ${STRIH_JXS_OBS_MASK_FILE} yet -- jxs_cores kept; the next setup run sets it (issue 1569)"
   fi
   rc=0
-  out="$(strih_jxs_output_render "$file" "$target" "$STRIH_JXS_PROGRAM_STREAM_ID" "" "$mask" "$rhold" "$rcap")" || rc=$?
+  out="$(strih_jxs_output_render "$file" "$target" "$STRIH_JXS_PROGRAM_STREAM_ID" "" "$mask" "$rhold" "$rcap" "$snice" "$sslice")" || rc=$?
   if [ "$rc" = 3 ]; then
     # moved aside (a rename never follows a link at the destination; -T never moves INTO a directory)
     mv -T "$file" "${file}.bak-$(date +%Y%m%dT%H%M%S)" || return 1
     echo "  WARN: ${file} is not a JSON object -- moved aside, rewritten"
     rc=0
-    out="$(strih_jxs_output_render "$file" "$target" "$STRIH_JXS_PROGRAM_STREAM_ID" "" "$mask" "$rhold" "$rcap")" || rc=$?
+    out="$(strih_jxs_output_render "$file" "$target" "$STRIH_JXS_PROGRAM_STREAM_ID" "" "$mask" "$rhold" "$rcap" "$snice" "$sslice")" || rc=$?
   fi
   [ "$rc" = 0 ] && [ -n "$out" ] || { echo "strih-jxs: cannot render ${file} (rc ${rc}: 4 = not a regular file)" >&2; return 1; }
   printf '%s\n' "$out" | obs_box_write_if_changed "$file" 0644 "${user}:$(id -gn "$user")" "JPEG XS program output (-> ${target})" || return 1
@@ -433,7 +449,7 @@ strih_jxs_config_verify_row() {
   else
     bad "(jxs-output) ${file} reads '${have:-unreadable}', not 'true ${target} ${STRIH_JXS_PROGRAM_STREAM_ID}' (enabled, target, stream id) -- re-run setup-strih.sh step 6, then restart OBS (issue 1387)"
   fi
-  case "$have" in "true "*) _strih_jxs_cores_row "$file"; _strih_jxs_resend_row "$file" ;; esac
+  case "$have" in "true "*) _strih_jxs_cores_row "$file"; _strih_jxs_resend_row "$file"; strih_jxs_send_sched_rows "$file" "$(stat -c %U "$home" 2>/dev/null || true)" ;; esac
   return 0
 }
 
