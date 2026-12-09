@@ -829,8 +829,8 @@ echo "    bkshading-relay pause (cam2/painter, $PAINTER_IP): was-active=$BKSH_PA
 # on the real install. Do NOT de-indent it. (Wording here also deliberately avoids the literal
 # keyword-plus-function-name adjacency other tests anchor on -- the CLAUDE.md anchor gotcha.)
  trap '
-  bkshading_e2e_pause_restore "$CAMERA_NAME" "$CAM1_IP" "$CAM_PW" "${BKSH_PAUSE_CAM1_WAS_ACTIVE:-0}"
-  bkshading_e2e_pause_restore cam2 "$PAINTER_IP" "$CAM_PW" "${BKSH_PAUSE_PAINTER_WAS_ACTIVE:-0}"
+  bkshading_e2e_pause_restore "$CAMERA_NAME" "$CAM1_IP" "$CAM_PW" "${BKSH_PAUSE_CAM1_WAS_ACTIVE:-0}" || bkshading_e2e_pause_record_not_restored "$CAMERA_NAME"
+  bkshading_e2e_pause_restore cam2 "$PAINTER_IP" "$CAM_PW" "${BKSH_PAUSE_PAINTER_WAS_ACTIVE:-0}" || bkshading_e2e_pause_record_not_restored cam2
 ' EXIT HUP INT TERM
 
 # issue 1371: read + ENFORCE the ONE test camera's shutter/ISO over the bkshading USB-PTP path
@@ -1387,14 +1387,14 @@ if [ "${ALL_CAMBOX:-0}" = "1" ]; then
     # STANDALONE: idempotent and cheap on an already-healthy box, a genuine restart+retry attempt
     # on one the previous run left down.
     echo "    restoring camera-box.service on every fleet box (idempotent restart+verify, #675/#684)"
-    timeout "$CLEANUP_SSH_TIMEOUT" sshpass -p "$CAM_PW" ssh -o StrictHostKeyChecking=no -o ConnectTimeout=8 root@"$CAM1_IP" \
+    timeout -k 5 "$CLEANUP_SSH_TIMEOUT" sshpass -p "$CAM_PW" ssh -o StrictHostKeyChecking=no -o ConnectTimeout=8 root@"$CAM1_IP" \
       "$(startup_self_heal_cambox_verify_cmds "$CAMERA_NAME (source, $CAM1_IP) STARTUP-#878")" || true
     for _shr_cn in $(camera_active_secondary_set); do
       _shr_cip="$(camera_secondary_ip "$_shr_cn")"
-      timeout "$CLEANUP_SSH_TIMEOUT" sshpass -p "$CAM_PW" ssh -o StrictHostKeyChecking=no -o ConnectTimeout=8 root@"$_shr_cip" \
+      timeout -k 5 "$CLEANUP_SSH_TIMEOUT" sshpass -p "$CAM_PW" ssh -o StrictHostKeyChecking=no -o ConnectTimeout=8 root@"$_shr_cip" \
         "$(startup_self_heal_cambox_verify_cmds "$_shr_cn ($_shr_cip) STARTUP-#878")" || true
     done
-    timeout "$CLEANUP_SSH_TIMEOUT" sshpass -p "$CAM_PW" ssh -o StrictHostKeyChecking=no -o ConnectTimeout=8 root@"$PAINTER_IP" \
+    timeout -k 5 "$CLEANUP_SSH_TIMEOUT" sshpass -p "$CAM_PW" ssh -o StrictHostKeyChecking=no -o ConnectTimeout=8 root@"$PAINTER_IP" \
       "$(startup_self_heal_cambox_verify_cmds "cam2/painter, $PAINTER_IP STARTUP-#878")
 $(startup_self_heal_painter_verify_cmds)" || true
     # #844: clear any genlock_burn leaked ON by a run that never reached cleanup(). obs_burn_filter.py
@@ -2131,7 +2131,7 @@ cleanup() {
   # cam3/4 and cam2/painter.
   (
     cambox_parallel_stagger
-    timeout "$CLEANUP_SSH_TIMEOUT" sshpass -p "$CAM_PW" ssh -o StrictHostKeyChecking=no -o ConnectTimeout=8 root@"$CAM1_IP" \
+    timeout -k 5 "$CLEANUP_SSH_TIMEOUT" sshpass -p "$CAM_PW" ssh -o StrictHostKeyChecking=no -o ConnectTimeout=8 root@"$CAM1_IP" \
       "systemctl stop camera-box-burn-${RUN_ID} 2>/dev/null; systemctl reset-failed camera-box-burn-${RUN_ID} 2>/dev/null; \
        pkill -9 -f 'camera-box-burn-[a-z0-9]' 2>/dev/null; pkill -x camera-box 2>/dev/null; sleep 1; \
        rm -f /tmp/camera-box-burn-* 2>/dev/null; systemctl restart camera-box 2>/dev/null; true
@@ -2157,7 +2157,7 @@ $(camera_box_verify_active_cmds "$CAMERA_NAME (source, $CAM1_IP)")"
       # #712: backgrounded ( ... ) & — every active secondary box restores IN PARALLEL, collected+waited below.
       (
         cambox_parallel_stagger
-        timeout "$CLEANUP_SSH_TIMEOUT" sshpass -p "$CAM_PW" ssh -o StrictHostKeyChecking=no -o ConnectTimeout=8 root@"$_cip" \
+        timeout -k 5 "$CLEANUP_SSH_TIMEOUT" sshpass -p "$CAM_PW" ssh -o StrictHostKeyChecking=no -o ConnectTimeout=8 root@"$_cip" \
           "systemctl stop camera-box-burn-${_ccn}-${RUN_ID} 2>/dev/null; systemctl reset-failed camera-box-burn-${_ccn}-${RUN_ID} 2>/dev/null; \
            pkill -9 -f 'camera-box-burn-[a-z0-9]' 2>/dev/null; pkill -x camera-box 2>/dev/null; sleep 1; \
            rm -f /tmp/camera-box-burn-* 2>/dev/null; systemctl restart camera-box 2>/dev/null; true
@@ -2180,7 +2180,7 @@ $(camera_box_verify_active_cmds "$_ccn ($_cip)")"
   # #713: backgrounded ( ... ) & -- collected+waited in the shared group, same as cam1/cam3-4.
   (
     cambox_parallel_stagger
-    timeout "$CLEANUP_SSH_TIMEOUT" sshpass -p "$CAM_PW" ssh -o StrictHostKeyChecking=no -o ConnectTimeout=8 root@"$PAINTER_IP" "pkill -x frame-probe 2>/dev/null || true
+    timeout -k 5 "$CLEANUP_SSH_TIMEOUT" sshpass -p "$CAM_PW" ssh -o StrictHostKeyChecking=no -o ConnectTimeout=8 root@"$PAINTER_IP" "pkill -x frame-probe 2>/dev/null || true
 systemctl stop camera-box-burn-cam2-${RUN_ID} 2>/dev/null || true
 systemctl reset-failed camera-box-burn-cam2-${RUN_ID} 2>/dev/null || true
 pkill -9 -f 'camera-box-burn-[a-z0-9]' 2>/dev/null || true
@@ -2402,24 +2402,24 @@ fi"
   # early restore missed gets a genuine INDEPENDENT restart attempt + the same loud #675 WARNING
   # if that ALSO fails, so it can never again go undetected until a human stumbles on it later.
   echo "[cleanup] #684 FINAL camera-box.service verify (every box this run touched, independent of the restore above)"
-  timeout "$CLEANUP_SSH_TIMEOUT" sshpass -p "$CAM_PW" ssh -o StrictHostKeyChecking=no -o ConnectTimeout=8 root@"$CAM1_IP" \
+  timeout -k 5 "$CLEANUP_SSH_TIMEOUT" sshpass -p "$CAM_PW" ssh -o StrictHostKeyChecking=no -o ConnectTimeout=8 root@"$CAM1_IP" \
     "$(camera_box_verify_active_cmds "$CAMERA_NAME (source, $CAM1_IP) FINAL")" || true
   if [ "${ALL_CAMBOX:-0}" = "1" ]; then
     for _cfcn in $(camera_active_secondary_set); do
       _cfip="$(camera_secondary_ip "$_cfcn")"
-      timeout "$CLEANUP_SSH_TIMEOUT" sshpass -p "$CAM_PW" ssh -o StrictHostKeyChecking=no -o ConnectTimeout=8 root@"$_cfip" \
+      timeout -k 5 "$CLEANUP_SSH_TIMEOUT" sshpass -p "$CAM_PW" ssh -o StrictHostKeyChecking=no -o ConnectTimeout=8 root@"$_cfip" \
         "$(camera_box_verify_active_cmds "$_cfcn ($_cfip) FINAL")" || true
     done
   fi
-  timeout "$CLEANUP_SSH_TIMEOUT" sshpass -p "$CAM_PW" ssh -o StrictHostKeyChecking=no -o ConnectTimeout=8 root@"$PAINTER_IP" \
+  timeout -k 5 "$CLEANUP_SSH_TIMEOUT" sshpass -p "$CAM_PW" ssh -o StrictHostKeyChecking=no -o ConnectTimeout=8 root@"$PAINTER_IP" \
     "$(camera_box_verify_active_cmds "cam2/painter, $PAINTER_IP FINAL")" || true
   # issue 808: RESTORE bkshading-relay on the two boxes the [0/8] pause step above stopped, but
   # ONLY where it found the relay genuinely ACTIVE beforehand -- never re-activates a relay the
   # operator deliberately silenced. Best-effort (never blocks the trap, #328/#649/#712/#713) and
   # placed LAST so this non-safety-critical restore never delays the device-restore phase above.
   echo "[cleanup] #808 bkshading-relay restore (was-active: $CAMERA_NAME=$BKSH_PAUSE_CAM1_WAS_ACTIVE, cam2=$BKSH_PAUSE_PAINTER_WAS_ACTIVE)"
-  bkshading_e2e_pause_restore "$CAMERA_NAME" "$CAM1_IP" "$CAM_PW" "${BKSH_PAUSE_CAM1_WAS_ACTIVE:-0}"
-  bkshading_e2e_pause_restore cam2 "$PAINTER_IP" "$CAM_PW" "${BKSH_PAUSE_PAINTER_WAS_ACTIVE:-0}"
+  bkshading_e2e_pause_restore "$CAMERA_NAME" "$CAM1_IP" "$CAM_PW" "${BKSH_PAUSE_CAM1_WAS_ACTIVE:-0}" || bkshading_e2e_pause_record_not_restored "$CAMERA_NAME"
+  bkshading_e2e_pause_restore cam2 "$PAINTER_IP" "$CAM_PW" "${BKSH_PAUSE_PAINTER_WAS_ACTIVE:-0}" || bkshading_e2e_pause_record_not_restored cam2
   genlock_session_touch end "$RUN_ID" "$STRIH" || true   # issue 1534: the run's own camera handling ends
 }
 # #657: a plain foreground `sleep N` defers ALL signal handling — trapped OR default — until
@@ -4736,7 +4736,7 @@ if [ "$TRANSPORT_SAMPLER" = "1" ]; then
   echo "[5b/8] transport sampler: arming ss/ip per-box counter sampler (~250ms, ${TS_MAX_SECS}s ceiling) on: $TRANSPORT_SAMPLER_BOXES"
   for _ts_ip in $TRANSPORT_SAMPLER_BOXES; do
     _ts_label="$(transport_sampler_box_label "$_ts_ip")"
-    timeout 15 sshpass -p "$CAM_PW" ssh -o StrictHostKeyChecking=no -o ConnectTimeout=8 "root@${_ts_ip}" \
+    timeout -k 5 15 sshpass -p "$CAM_PW" ssh -o StrictHostKeyChecking=no -o ConnectTimeout=8 "root@${_ts_ip}" \
       "$(transport_sampler_remote_start_cmd "$STRIH" 250 "$TS_REMOTE_CSV" "$TS_MAX_SECS" "$TS_REMOTE_PID")" \
       2>/dev/null | sed "s/^/    ${_ts_label}(${_ts_ip}): /" \
       || echo "    ${_ts_label}(${_ts_ip}): WARNING — transport sampler arm failed (continuing; diagnostics only)"
@@ -5057,11 +5057,11 @@ if [ "${TRANSPORT_SAMPLER:-1}" = "1" ] && [ -n "${TRANSPORT_SAMPLER_BOXES:-}" ];
   mkdir -p "$OUTDIR"
   for _ts_ip in $TRANSPORT_SAMPLER_BOXES; do
     _ts_label="$(transport_sampler_box_label "$_ts_ip")"
-    timeout 15 sshpass -p "$CAM_PW" ssh -o StrictHostKeyChecking=no -o ConnectTimeout=8 "root@${_ts_ip}" \
+    timeout -k 5 15 sshpass -p "$CAM_PW" ssh -o StrictHostKeyChecking=no -o ConnectTimeout=8 "root@${_ts_ip}" \
       "$(transport_sampler_remote_stop_cmd "$TS_REMOTE_PID")" >/dev/null 2>&1 \
       || echo "    ${_ts_label}(${_ts_ip}): WARNING — transport sampler stop returned non-zero (continuing)"
     _ts_local="$OUTDIR/transport-sampler-${_ts_label}-${RUN_ID}.csv"
-    if timeout 20 sshpass -p "$CAM_PW" scp -o StrictHostKeyChecking=no -o ConnectTimeout=8 \
+    if timeout -k 5 20 sshpass -p "$CAM_PW" scp -o StrictHostKeyChecking=no -o ConnectTimeout=8 \
         "root@${_ts_ip}:$TS_REMOTE_CSV" "$_ts_local" >/dev/null 2>&1; then
       echo "    ${_ts_label}(${_ts_ip}): transport CSV -> $_ts_local ($(wc -l < "$_ts_local" 2>/dev/null || echo 0) rows)"
     else
