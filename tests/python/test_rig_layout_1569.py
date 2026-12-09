@@ -99,7 +99,7 @@ def test_the_layouts_declare_the_approved_values(layout):
     facts = {b: rig_layout.fact_values((boxes / f"{b}.env").read_bytes(), b) for b in ("strih-snv", "strih-pp")}
     want = {
         "separate": {
-            "strih-snv": ("2 3 5", "direct", "3=sbc-relay@register:cam3-shading", "2:7002 3:7003 5:7000", "36", "4"),
+            "strih-snv": ("2 3 5", "direct", "3=sbc-relay@register:cam3-shading", "2:7002 3:7003 5:7000", "70", "4"),
             "strih-pp": ("1 4 6 7", "10.76.9", PP_RELAYS, "1:7001 4:7004 6:7006 7:7007", "36", "0"),
         },
         "joint": {
@@ -109,7 +109,7 @@ def test_the_layouts_declare_the_approved_values(layout):
                 "1 3 4 6 7", "direct",
                 "1=sbc-relay@register:cam1-shading 3=sbc-relay@register:cam3-shading "
                 "4=sbc-relay@register:cam4-shading 6=cambox-relay@10.77.9.66:8771 7=cambox-relay@10.77.9.67:8771",
-                "1:7001 3:7003 4:7004 6:7006 7:7007", "36", "4"),
+                "1:7001 3:7003 4:7004 6:7006 7:7007", "70", "4"),
             "strih-pp": ("none",) * 6,
         },
     }[name]
@@ -447,7 +447,8 @@ def test_the_jpeg_xs_seed_lists_exactly_the_boxs_cameras(layout):
             continue
         inputs = json.loads(text)["inputs"]
         assert {f"cam{i['settings']['jxs_camera']}": i["settings"]["jxs_port"] for i in inputs} == want
-        assert {i["settings"]["genlock_latency_ms_src"] for i in inputs} == {36}
+        # issue 1553: strih-snv carries the owner's one more frame of reserve (70), strih-pp the 36 of `separate`
+        assert {i["settings"]["genlock_latency_ms_src"] for i in inputs} == {{"strih-snv": 70, "strih-pp": 36}[box]}
     assert _ok(_bash(PROVISION + JXS + "strih_jxs_program_target", "strih-pp", boxes=boxes)) == "10.77.8.204:7100\n", (
         "strih-pp still sends its program to stream-pp")
 

@@ -94,7 +94,8 @@ def test_stream_snv_takes_the_10_ms_reserve_and_moves_its_audio_offset_not_its_p
     f = _facts("stream-snv")
     assert f["STRIH_DANTE_RECEIVE_BUFFER_MS"] == "22.041666"   # P 13.041666 -> 23.041666 ms
     assert f["STRIH_PROGRAM_AUDIO_SYNC_MS"] == "113"           # 123 - 10: the audio plays 10 ms later
-    assert f["STRIH_JXS_PROGRAM_PIN_MS"] == "893"              # whole frames, phase kept (issue 1482)
+    # whole frames, phase kept (issue 1482); 893 -> 860 is the strih camera pin's 36 -> 70 (issue 1553), never this reserve
+    assert f["STRIH_JXS_PROGRAM_PIN_MS"] == "860"
     for box in ("strih-snv", "strih-pp", "stream-pp"):
         assert _facts(box)["STRIH_DANTE_RECEIVE_BUFFER_MS"] == "12.041666", box
 

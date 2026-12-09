@@ -461,7 +461,10 @@ def test_verify_fails_a_hand_state_strih(tmp_path):
 def test_verify_fails_a_stale_installed_manifest(tmp_path):
     _, home = _provision(tmp_path, "strih-snv")
     m = tmp_path / "opt" / "jxs-seed.json"
-    m.write_text(m.read_text().replace('"genlock_latency_ms_src": 36', '"genlock_latency_ms_src": 3'))
+    old = m.read_text()
+    new = old.replace('"genlock_latency_ms_src": 70', '"genlock_latency_ms_src": 3')
+    assert new != old, "the edit must really make the installed manifest stale"
+    m.write_text(new)
     assert "FAIL (jxs-seed)" in _verify(tmp_path, "strih-snv", home).stdout
 
 
