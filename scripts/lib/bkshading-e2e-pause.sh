@@ -168,6 +168,24 @@ bkshading_e2e_pause_rc_note() {
 # Deliberately NOT unit tested beyond "the pure functions above are exercised directly" --
 # mirrors bkshading_preflight_report's own "the recording-e2e.sh step is a thin caller" note.
 
+# bkshading_e2e_pause_bounded_ssh <timeout_s> <ip> <pw> <remote cmd> -> the ssh's stdout on stdout,
+# its rc (124/137 on a timeout) as the return status; stderr is the ssh's own.
+#
+# issue 1553: the ssh's stdout goes to a temp FILE, never straight into the caller's `$(...)`. A
+# capture waits for EOF from every process that inherited its pipe, so a child that ignores HUP and
+# TERM (a nohup'd remote helper, an ssh mux) held it until that child exited. GNU `timeout -k`
+# SIGKILLs its whole process group, but uutils coreutils 0.10 (Ubuntu 26.04, the GitHub runner
+# image) kills the monitored child only: CI run 48328907350 waited the straggler's full 20 s. With
+# the file the caller waits for `timeout` itself, which returns after timeout_s + 2 on both.
+bkshading_e2e_pause_bounded_ssh() {
+  local timeout_s="$1" ip="$2" pw="$3" cmd="$4" tmp rc=0
+  tmp="$(mktemp "${TMPDIR:-/tmp}/bkshading-e2e-ssh.XXXXXX")" || return 1
+  timeout -k 2 "$timeout_s" sshpass -p "$pw" ssh -o StrictHostKeyChecking=no -o ConnectTimeout=8 root@"$ip" "$cmd" >"$tmp" || rc=$?
+  cat "$tmp"
+  rm -f "$tmp"
+  return "$rc"
+}
+
 # bkshading_e2e_pause_stop <label> <ip> <pw> [timeout_s=20] -> prints "0", "1" or "unknown" (the
 # box's PRIOR active state) on stdout; NEVER fails the caller (always returns 0).
 #
@@ -192,8 +210,7 @@ bkshading_e2e_pause_stop() {
     return 0
   fi
   rc=0
-  out="$(timeout -k 2 "$timeout_s" sshpass -p "$pw" ssh -o StrictHostKeyChecking=no -o ConnectTimeout=8 root@"$ip" \
-    "$(bkshading_e2e_pause_stop_cmds "$label")" 2>/dev/null)" || rc=$?
+  out="$(bkshading_e2e_pause_bounded_ssh "$timeout_s" "$ip" "$pw" "$(bkshading_e2e_pause_stop_cmds "$label")" 2>/dev/null)" || rc=$?
   if ! bkshading_e2e_pause_has_state "$label" "$out"; then
     echo "    WARNING issue 1553: bkshading-relay pause on $label ($ip) got no state from the box (ssh rc=$rc$(bkshading_e2e_pause_rc_note "$rc")) -- the relay may be stopped; cleanup will start it" >&2
     printf '%s\n' unknown
@@ -218,7 +235,7 @@ bkshading_e2e_pause_stop() {
 #
 # stdout is captured to read the success line and then printed, so it still reaches the CI log;
 # stderr (the remote WARNING) is not captured. A grandchild that keeps stdout open cannot hold the
-# capture: `timeout -k` SIGKILLs the whole process group.
+# capture: bkshading_e2e_pause_bounded_ssh reads the ssh's stdout from a file.
 bkshading_e2e_pause_restore() {
   local label="$1" ip="$2" pw="$3" was_active="$4"
   local timeout_s="${5:-${BKSHADING_E2E_RESTORE_TIMEOUT:-30}}"
@@ -228,8 +245,7 @@ bkshading_e2e_pause_restore() {
     return 0
   fi
   rc=0
-  out="$(timeout -k 2 "$timeout_s" sshpass -p "$pw" ssh -o StrictHostKeyChecking=no -o ConnectTimeout=8 root@"$ip" \
-    "$(bkshading_e2e_pause_restore_cmds "$was_active" "$label")")" || rc=$?
+  out="$(bkshading_e2e_pause_bounded_ssh "$timeout_s" "$ip" "$pw" "$(bkshading_e2e_pause_restore_cmds "$was_active" "$label")")" || rc=$?
   [ -z "$out" ] || printf '%s\n' "$out"
   if [ "$rc" -eq 0 ] && printf '%s\n' "$out" | grep -qF "bkshading-relay restore ($label): active"; then
     return 0
