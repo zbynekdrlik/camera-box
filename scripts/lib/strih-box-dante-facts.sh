@@ -169,22 +169,61 @@ _strih_box_audio_sync_ok() {
 # strih_lx_program_audio_sync_ms -> the loaded box's STRIH_PROGRAM_AUDIO_SYNC_MS (issue 1569).
 strih_lx_program_audio_sync_ms() { strih_box_fact STRIH_PROGRAM_AUDIO_SYNC_MS; }
 
-# _strih_box_dante_leg_addr_ok NAME DEVICES LEG_ADDR -> issue 1553 (owner HARD rule 30.11.2026, comments 7288560339 /
-# 7288585461): every PC's Dante leg is DHCP, never a fixed address. A Dante leg's STRIH_PROGRAM_VBAN_LEG_ADDR is
-# `dhcp:A.B.C.0/24` (the subnet the lease and the table-70 rule live in, never a host); a static IPv4 stays only on
-# the VBAN-only leg (the console unicasts VBAN to it), so `dhcp:` there is refused. rc 1 + one stderr line.
+# _strih_box_dante_leg_addr_ok NAME DEVICES LEG_ADDR [VENUE] -> a Dante leg's STRIH_PROGRAM_VBAN_LEG_ADDR is one of
+# two forms, never a bare address (a bare IPv4 stays the VBAN-only leg's, the console unicasts VBAN to it, so both
+# forms are refused there):
+#   * `dhcp:A.B.C.0/24` -- issue 1553 (owner HARD rule 30.11.2026, comments 7288560339 / 7288585461): the subnet the
+#     lease and the table-70 rule live in, never a host;
+#   * `static:A.B.C.D/24` -- issue 1584 (owner 9.12.2026, comment 7561943431: the SNV PCs take a static address in
+#     the OS on both legs, so the rig survives a router / DHCP outage). SNV only (VENUE `snv`): PP stays DHCP.
+#     A.B.C.D is a host of its /24 (1..254), ASCII digits, no leading zero.
+# rc 1 + one stderr line.
 _strih_box_dante_leg_addr_ok() {
-  local name="$1" dev="$2" la="$3" sub="${3#dhcp:}"
+  local name="$1" dev="$2" la="$3" venue="${4-}" sub="${3#dhcp:}"
   if [ "$dev" = none ]; then
-    echo "strih-box ${name}: STRIH_PROGRAM_VBAN_LEG_ADDR '${la}': dhcp: is a Dante leg's (STRIH_DANTE_DEVICES); a VBAN-only leg keeps the fixed IPv4 the console sends to (issue 1553)" >&2
+    echo "strih-box ${name}: STRIH_PROGRAM_VBAN_LEG_ADDR '${la}': dhcp: / static: are a Dante leg's (STRIH_DANTE_DEVICES); a VBAN-only leg keeps the fixed IPv4 the console sends to (issue 1553)" >&2
     return 1
   fi
+  if [ "${la#static:}" != "$la" ]; then
+    _strih_box_static_leg_ok "$name" "$la" "$venue"
+    return
+  fi
   if [ "$sub" = "$la" ]; then
-    echo "strih-box ${name}: STRIH_PROGRAM_VBAN_LEG_ADDR '${la}': a Dante leg is DHCP, never a fixed address (owner 30.11.2026, issue 1553) -- write dhcp:<A.B.C>.0/24" >&2
+    echo "strih-box ${name}: STRIH_PROGRAM_VBAN_LEG_ADDR '${la}': a Dante leg is DHCP (owner 30.11.2026, issue 1553) or, on SNV, static:<A.B.C.D>/24 (owner 9.12.2026, issue 1584), never a bare address -- write dhcp:<A.B.C>.0/24 or static:<A.B.C.D>/24" >&2
     return 1
   fi
   if [[ ! "$sub" =~ ^(.+)\.0/24$ ]] || ! _strih_box_ipv4 "${BASH_REMATCH[1]}.0"; then
     echo "strih-box ${name}: STRIH_PROGRAM_VBAN_LEG_ADDR '${la}' must be dhcp:<A.B.C>.0/24 (the Dante leg's DHCP subnet, issue 1553)" >&2
+    return 1
+  fi
+}
+
+# _strih_box_static_leg_ok NAME LEG_ADDR VENUE -> rc 0 iff LEG_ADDR is `static:A.B.C.D/24` on an `snv` box (issue
+# 1584): four octets of ASCII digits (spelled out, never a locale range: ci-testing-gotchas.md), no leading zero,
+# each <= 255, the host part 1..254, the prefix exactly 24 (the leg's route lives in table 70 as one /24). rc 1 +
+# one stderr line otherwise.
+_strih_box_static_leg_ok() {
+  local name="$1" la="$2" venue="${3-}" a o n=0 LC_ALL=C
+  local oct='(0|[123456789][0123456789]{0,2})'
+  if [ "$venue" != snv ]; then
+    echo "strih-box ${name}: STRIH_PROGRAM_VBAN_LEG_ADDR '${la}': static: is for the SNV boxes only (owner 9.12.2026, issue 1584); venue '${venue}' keeps dhcp:<A.B.C>.0/24" >&2
+    return 1
+  fi
+  a="${la#static:}"
+  if [[ ! "$a" =~ ^${oct}\.${oct}\.${oct}\.${oct}/24$ ]]; then
+    echo "strih-box ${name}: STRIH_PROGRAM_VBAN_LEG_ADDR '${la}' must be static:<A.B.C.D>/24 (ASCII digits, no leading zero; issue 1584)" >&2
+    return 1
+  fi
+  a="${a%/24}"
+  for o in ${a//./ }; do
+    n=$((n + 1))
+    if [ "$o" -gt 255 ]; then
+      echo "strih-box ${name}: STRIH_PROGRAM_VBAN_LEG_ADDR '${la}': octet ${o} is over 255 (issue 1584)" >&2
+      return 1
+    fi
+  done
+  if [ "$n" -ne 4 ] || [ "${a##*.}" -lt 1 ] || [ "${a##*.}" -gt 254 ]; then
+    echo "strih-box ${name}: STRIH_PROGRAM_VBAN_LEG_ADDR '${la}': the address must be a host of its /24 (1..254, issue 1584)" >&2
     return 1
   fi
 }

@@ -769,6 +769,15 @@ outside dstack's slots 4440-4471, and a leg VBAN sender on a Dante box. A box wi
   70, so only sockets bound to the leg's address reach it (`from <subnet> lookup 70`), and main stays free of
   10.77.7.0/24. A plain /24 in main would pull the dantesync NTP replies to mbc and fohabl (source = the rig
   address) onto the leg, into the output drop. The explicit `ipv4.routes` goes.
+- **SNV: a STATIC address in the OS (issue 1584, owner 9.12.2026, comment 7561943431; PP stays DHCP).** The fact's
+  third form `static:<A.B.C.D>/24` (the loader: a Dante leg of an `snv` box only, ASCII digits, no leading zero, a
+  host of its /24; a bare address stays refused, so a grep tells the two forms apart). `strih_vban_leg_addr_norm`
+  turns it into the bare address for every leg reader, so the leg takes the static branch of the profile:
+  `ipv4.method manual`, exactly `<addr>/24`, the rule `from <addr> table 70`, route-table 70, metric 900,
+  never-default, no routes / DNS, dad-timeout 0, IPv6 off; verify item 9 grades that address (a DHCP leg or another
+  address FAILs). dsync's VLAN bind and the program-vban hint read the /24 / the address. The SNV facts stay on
+  `dhcp:` until each PC's renumber window flips its one line; the flip is a profile change = a reapply = the hub
+  restart + the OBS-restart WARNING below. Tests: `tests/python/test_dante_leg_static_1584.py`.
 - **The address is a DHCP lease, never a fixed one (issue 1553, owner HARD rule 30.11.2026, comments 7288560339 /
   7288585461: every PC's Dante leg is DHCP).** The fact `STRIH_PROGRAM_VBAN_LEG_ADDR` of a Dante box is
   `dhcp:10.77.7.0/24` (the subnet, never a host; the loader refuses a static address there, and `dhcp:` on a
