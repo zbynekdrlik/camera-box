@@ -260,13 +260,15 @@ def test_the_row_is_a_note_on_a_box_without_the_fact(tmp_path):
 def test_verify_runs_the_row_on_both_roles():
     # issue 1553 (comment 7553152348): the strih's own program audio carries an offset too, so the row runs on
     # the strih branch (obs_box_strih_profile_grade) AND the stream branch of the same item.
-    lines = [ln for ln in (SCRIPTS / "verify-strih.sh").read_text().splitlines()
-             if 'obs_box_stream_audio_sync_grade "$HERE"' in ln]
-    assert len(lines) == 1
-    line = lines[0]
-    assert line.startswith("else obs_box_stream_encoder_grade")
-    strih_part = (SCRIPTS / "verify-strih.sh").read_text().split(line, 1)[0].splitlines()[-1]
-    assert "obs_box_strih_profile_grade" in strih_part and 'obs_box_stream_audio_sync_grade "$HERE"' in strih_part
+    text = (SCRIPTS / "verify-strih.sh").read_text()
+    lines = [ln for ln in text.splitlines() if 'obs_box_stream_audio_sync_grade "$HERE"' in ln]
+    assert len(lines) == 2, lines
+    strih, stream = lines
+    assert "obs_box_strih_profile_grade" in strih and not strih.startswith("else "), strih
+    assert stream.startswith("else obs_box_stream_encoder_grade"), stream
+    # both inside the same `if WHY="$(obs_box_step_applies 3-nvenc)"` item, the strih branch first
+    i = text.index('if WHY="$(obs_box_step_applies 3-nvenc)"')
+    assert i < text.index(strih) < text.index(stream)
 
 
 def test_the_strih_manifest_never_names_the_offset():
