@@ -219,3 +219,15 @@ def test_verify_device_ak_grades_the_name_against_the_venue_ip():
 def test_the_live_repoint_writes_the_name():
     s = RO_APPLY.read_text()
     assert 'remote_log_sink_host "$1"' in s
+
+
+def test_verify_device_never_hands_the_verdict_an_empty_name():
+    """Review 9.12.2026: an empty third argument is the IPv4-only mode of the verdict, so a failed name
+    lookup in verify-device must not turn into it (it must FAIL by name)."""
+    s = VERIFY.read_text()
+    ak = s.index("\n# (ak) off-box remote logging")
+    block = s[ak:s.index("\n# (", ak + 10)]
+    assert '|| REMOTELOG_HOST=""' not in block
+    assert '|| REMOTELOG_HOST="<unresolved>"' in block
+    v = _verdict(_block(), host="<unresolved>")
+    assert "FAIL: the wanted sink name '<unresolved>' is not strih.lan" in v
