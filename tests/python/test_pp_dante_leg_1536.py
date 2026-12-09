@@ -226,5 +226,5 @@ def test_the_strih_pp_hub_device_is_graded_like_strih_snvs():
     pp = _facts("strih-pp")["STRIH_DANTE_DEVICES"].split()
     # the hub's slot on PP differs from SNV's, the OBS device keeps slot 0 on both
     assert [d.split("=")[1] for d in pp if d.startswith("strih-pp-obs=")] == \
-        [d.split("=")[1] for d in snv if d.startswith("strih-obs=")] == ["4440:8800:4455"]
+        [d.split("=")[1] for d in snv if d.startswith("strih-snv-obs=")] == ["4440:8800:4455"]
     assert {d.split("=")[1] for d in pp if "-intercom=" in d}.isdisjoint({d.split("=")[1] for d in snv if "-intercom=" in d})

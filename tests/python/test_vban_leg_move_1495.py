@@ -300,7 +300,7 @@ def test_a_running_obs_on_a_dante_box_is_named_loudly(tmp_path):
     b = _dad_reapply_box(tmp_path, procs=["obs"])
     r = b.run(AFTER)
     assert r.returncode == 0, r.stdout + r.stderr
-    assert "WARNING" in r.stdout and "stream-obs" in r.stdout and "strih-obs.service" in r.stdout, r.stdout
+    assert "WARNING" in r.stdout and "stream-snv-obs" in r.stdout and "strih-obs.service" in r.stdout, r.stdout
     assert not [c for c in fk.calls(b.st(), "systemctl") if "strih-obs.service" in c], "OBS is never restarted here"
 
 

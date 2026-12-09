@@ -10,6 +10,7 @@ import json
 import os
 import pwd
 import shlex
+import shutil
 import stat
 import subprocess
 import sys
@@ -162,10 +163,75 @@ def test_the_generated_command_carries_the_facts_lines():
                       "--obs-user", ME.pw_name]
 
 
-def test_no_command_for_a_box_whose_name_does_not_change():
+def test_no_command_for_a_box_whose_name_does_not_change(tmp_path):
+    """A box whose program device still has the role name (strih-snv before the SNV line of issue 1570)."""
+    d = tmp_path / "boxes"
+    shutil.copytree(REPO / "scripts" / "strih-boxes", d)
+    snv = d / "strih-snv.env"
+    lines = snv.read_text().splitlines()
+    assert sum(x.startswith("STRIH_DANTE_DEVICES=") for x in lines) == 1
+    snv.write_text("\n".join("STRIH_DANTE_DEVICES=strih-snv-intercom=4441:8801:4456 strih-obs=4440:8800:4455"
+                             if x.startswith("STRIH_DANTE_DEVICES=") else x for x in lines) + "\n")
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("STRIH_", "DANTE_"))}
+    env["STRIH_BOXES_DIR"] = str(d)
     r = subprocess.run(["bash", "-c", '. "%s"\ndante_device_rename_cmd strih-snv home' % LIB], capture_output=True,
-                       text=True, cwd=str(REPO), timeout=60)
+                       text=True, cwd=str(REPO), timeout=60, env=env)
     assert r.returncode == 1 and r.stdout == "" and "nothing to rename" in r.stderr, r.stderr
+
+
+# --- the SNV boxes (issue 1570's SNV line: every Dante device name carries -snv or -pp, dcontroller#169) --------
+
+SNV_ROWS = "Program L\tfake-tx\tMIX L\nProgram R\tfake-tx\tMIX R"
+
+
+def _snv_box_toml(box, old):
+    """The TOML setup-strih step 13 renders from BOX's facts, with the name the live box still holds (OLD)."""
+    r = subprocess.run(["bash", "-c", 'set -euo pipefail\n. "%s"\nstrih_box_load "$1"\n'
+                        'strih_dante_input_toml fake0.70 "$(strih_dante_input_ports "$(strih_lx_dante_devices)")" "$2"'
+                        % (REPO / "scripts" / "lib" / "strih-provision.sh"), "h", box, SNV_ROWS],
+                       capture_output=True, text=True, cwd=str(REPO), timeout=60,
+                       env={k: v for k, v in os.environ.items() if not k.startswith(("STRIH_", "DANTE_"))})
+    assert r.returncode == 0, r.stderr
+    new = '\nname = "%s-obs"\n' % box
+    assert r.stdout.count(new) == 1, r.stdout
+    return r.stdout.replace(new, '\nname = "%s"\n' % old)
+
+
+def _snv_state(tmp_path, old):
+    """stream-snv's dlink state as setup-strih step 13 writes it for resend_from (issue 1553): config_name = OLD."""
+    r = subprocess.run([sys.executable, str(REPO / "scripts" / "dante_state_resend.py"), "render",
+                        str(tmp_path / "absent.state.toml"), "--name", old, "--rx", "Program L", "--rx", "Program R",
+                        "--tx", "OBS program L", "--tx", "OBS program R", "--resend", "mbc-snv"],
+                       capture_output=True, text=True, timeout=60)
+    assert r.returncode == 0 and 'config_name = "%s"' % old in r.stdout, r.stdout + r.stderr
+    return r.stdout
+
+
+@pytest.mark.parametrize("name,old", [("strih-snv", "strih-obs"), ("stream-snv", "stream-obs")])
+def test_the_snv_boxes_rename_to_their_venue_names(tmp_path, name, old):
+    """The SNV facts name strih-snv-obs / stream-snv-obs; the live boxes still hold the role names. The same
+    program renames them: stream-snv's step-13 state file (config_name = the old name) is read, never touched."""
+    a = _args(name, "home")
+    assert a[:8] == ["--part", "home", "--host", name, "--old", old, "--new", name + "-obs"], a
+    b = Box(tmp_path, name, old)
+    b.toml.write_text(_snv_box_toml(name, old))
+    state = None
+    if name == "stream-snv":
+        state = _snv_state(tmp_path, old)
+        b.statef.write_text(state)
+    out = _ok(b.run())
+    assert 'name = "%s" -> "%s-obs", no other line changes' % (old, name) in out, out
+    if state is not None:
+        assert "present, config_name = '%s' (the new config name wins" % old in out, out
+    before = b.toml.read_text()
+    _ok(b.run(action="apply"))
+    assert b.toml.read_text() == before.replace('name = "%s"' % old, 'name = "%s-obs"' % name, 1)
+    if state is not None:
+        assert b.statef.read_text() == state, "dlink's state file is never edited"
+    _ok(b.run("system", "apply"))
+    assert json.loads((b.root / "opt/camera-box/strih-seed.json").read_text())["program_audio_dante"] == \
+        {"device": name + "-obs"}
+    assert (b.root / "etc/dstack/devices" / (name + "-obs.device")).exists()
 
 
 # --- refusals before any change ---------------------------------------------------------------------------------
@@ -195,7 +261,8 @@ def test_it_refuses_a_box_it_cannot_prove(box, change, why):
 
 
 @pytest.mark.parametrize("text,why", [
-    ("tag=v0.4.65\n", "this rename is checked by dstack for v0.4.64 / v0.4.68 only"),
+    ("tag=v0.4.65\n", "this rename is checked by dstack for v0.4.64 / v0.4.68 / v0.4.82 only"),
+    ("tag=v0.4.81\n", "checked by dstack"),          # the release before the pin: dstack did not read it
     ("tag=v0.4.64\ntag=v0.4.68\n", "checked by dstack"),
     ("version=0.4.64\n", "checked by dstack"),
     (None, "cannot be read"),
@@ -212,6 +279,17 @@ def test_it_refuses_an_obs_release_dstack_did_not_check(box, text, why):
 def test_v0_4_68_is_allowed(box):
     (box.root / "opt/obs-genlock/OBS_RELEASE.txt").write_text("tag=v0.4.68\nversion=0.4.68\n")
     assert "obs release v0.4.68" in _ok(box.run())
+
+
+@pytest.mark.parametrize("action", ["plan", "apply"])
+def test_v0_4_82_the_pinned_release_is_allowed(box, action):
+    """dstack read obs v0.4.82 (commit 91fbaaf, dlink v0.6.264) for this rename (comment 7558904105): the same
+    config path, the state file beside it, the config name winning over a state whose config_name is the old one."""
+    (box.root / "opt/obs-genlock/OBS_RELEASE.txt").write_text("tag=v0.4.82\ncommit=91fbaaf\nversion=0.4.82\n")
+    out = _ok(box.run(action=action))
+    assert "obs release v0.4.82" in out, out
+    if action == "apply":
+        assert 'name = "strih-pp-obs"' in box.toml.read_text()
 
 
 def test_a_wrapper_that_changes_the_user_is_refused(box):

@@ -97,14 +97,14 @@ def test_rig_mode_grades_the_linux_stream_box_mbc_as_the_vban_source(tmp_path):
 
 
 def test_rig_mode_grades_a_dante_stream_box_mbc_as_the_dante_input(tmp_path):
-    # issue 1495: the real stream-snv takes its program from its Dante device stream-obs
+    # issue 1495: the real stream-snv takes its program from its Dante device (stream-snv-obs, issue 1570)
     rig = _rig(tmp_path)
     p = _rig_mode(tmp_path, rig, "verify_mbc_dante_transport; echo AFTER")
     assert p.returncode == 0, p.stderr
-    assert "AFTER" in p.stdout and "Dante-input check" in p.stdout and "'stream-obs'" in p.stdout
+    assert "AFTER" in p.stdout and "Dante-input check" in p.stdout and "'stream-snv-obs'" in p.stdout
     (argv,) = [c for c in _py_calls(rig) if c[:1] == ["mbc-input-check"]]
     assert argv[argv.index("--host") + 1] == "10.77.9.204" and argv[argv.index("--input") + 1] == "mbc"
-    assert argv[argv.index("--dante-device") + 1] == "stream-obs"
+    assert argv[argv.index("--dante-device") + 1] == "stream-snv-obs"
     assert "--vban-stream" not in argv and "--vban-port" not in argv
 
 

@@ -4,7 +4,7 @@ obs v0.4.27 (dlink v0.6.112, dstack 244) takes the device latency as two named k
 ~/.camera-box/dante-input.toml: `network_latency_ms` (a, Dante Controller's latency) + `receive_buffer_ms`
 (b, this PC's RX room) = the Dante latency P; `latency_ms` is refused. The owner (issue 1510): every term
 explicit per device in the box facts, no latency change (P stays 13.041666 ms = 1 + 12.041666). Issue 1513
-(owner yes): stream-snv's `stream-obs` also sends the OBS program (track 1) to Dante as `OBS program L/R`;
+(owner yes): stream-snv's `stream-snv-obs` (`stream-obs` until issue 1570) also sends the OBS program (track 1) to Dante as `OBS program L/R`;
 with a TX and no (b) dlink would lower P to 8.365 ms, so a TX without an explicit (b) is refused.
 
 Covers the four facts in the ONE loader, the TOML render, and verify item 9's new `(program-dante)` rows
@@ -83,7 +83,7 @@ def test_the_four_terms_are_required_facts_at_the_end_of_the_key_list():
 
 
 def test_every_dante_program_box_keeps_todays_latency_explicitly():
-    # P = (a) + (b) = 1 + 12.041666 = 13.041666 ms, today's P on strih-obs and stream-obs (no latency change)
+    # P = (a) + (b) = 1 + 12.041666 = 13.041666 ms, today's P on strih-snv-obs and stream-snv-obs (no latency change)
     for box in ("strih-snv", "stream-snv", "strih-pp", "stream-pp"):   # PP: issue 1536
         f = _facts(box)
         assert f["STRIH_DANTE_NETWORK_LATENCY_MS"] == "1", box
@@ -265,10 +265,10 @@ def _status(t, f, tx=True, **k):
     return "%s: dante-input status: %s" % (t, " ".join("%s=%s" % i for i in v.items() if i[1] is not None))
 
 
-TOML_STREAM = ('name = "stream-obs"\nnetwork_latency_ms = 1.0\nreceive_buffer_ms = 12.041666\n'
+TOML_STREAM = ('name = "stream-snv-obs"\nnetwork_latency_ms = 1.0\nreceive_buffer_ms = 12.041666\n'
                'tx = ["OBS program L", "OBS program R"]\ntx_track = 1\n[[subscribe]]\n')
 # issue 1425 (obs#96): strih-snv's facts declare the 10 ms RX hand-off margin
-TOML_STRIH = 'name = "strih-obs"\nnetwork_latency_ms = 1.0\nreceive_buffer_ms = 12.041666\nrx_stamp_margin_ms = 10.0\n[[subscribe]]\n'
+TOML_STRIH = 'name = "strih-snv-obs"\nnetwork_latency_ms = 1.0\nreceive_buffer_ms = 12.041666\nrx_stamp_margin_ms = 10.0\n[[subscribe]]\n'
 
 
 # issue 1553 moved stream-snv to P 23.041666 ms + a resend link (tests/python/test_dante_resend_1553.py); the TX /
@@ -306,7 +306,7 @@ def _grade(tmp_path, box, log_lines, nxt, toml):
 
 
 def _stream(tmp_path, l1_kw=None, l2_kw=None, extra=(SPLIT, TXLINE, NETLAT), toml=TOML_STREAM, start_track=1):
-    lines = [_start("stream-obs", start_track)] + list(extra) + [_status("12:00:10.000", 4800, **(l1_kw or {}))]
+    lines = [_start("stream-snv-obs", start_track)] + list(extra) + [_status("12:00:10.000", 4800, **(l1_kw or {}))]
     nxt = _status("12:00:20.000", 484800, **dict({"tx_played": "576000"}, **(l2_kw or {})))
     return _grade(tmp_path, "stream-snv", lines, nxt, toml)
 
@@ -352,7 +352,7 @@ def test_item9_notes_a_tx_rate_off_48000(tmp_path):
 
 def test_item9_takes_the_rate_across_midnight(tmp_path):
     # review round 1: 23:59:55 -> 00:00:05 is 10 s, 480000 frames = 48000/s, no rate NOTE
-    lines = [_start("stream-obs", 1), SPLIT, TXLINE, NETLAT, _status("23:59:55.000", 4800)]
+    lines = [_start("stream-snv-obs", 1), SPLIT, TXLINE, NETLAT, _status("23:59:55.000", 4800)]
     nxt = _status("00:00:05.000", 484800, tx_played="576000")
     r = _grade(tmp_path, "stream-snv", lines, nxt, TOML_STREAM)
     assert "BAD" not in r.stdout and "tx rate" not in r.stdout, r.stdout
@@ -411,7 +411,7 @@ def test_item9_notes_a_log_without_network_latency_fields(tmp_path):
 
 
 def _strih(tmp_path, l1_kw=None, l2_kw=None, tx=True, toml=TOML_STRIH):
-    lines = [_start("strih-obs", 0), SPLIT, MARGIN_LINE, NETLAT, _status("12:00:10.000", 4800, tx=tx, **dict({"tx_track": "0", "tx_played": "0"} if tx else {}, **(l1_kw or {})))]
+    lines = [_start("strih-snv-obs", 0), SPLIT, MARGIN_LINE, NETLAT, _status("12:00:10.000", 4800, tx=tx, **dict({"tx_track": "0", "tx_played": "0"} if tx else {}, **(l1_kw or {})))]
     nxt = _status("12:00:20.000", 484800, tx=tx, **dict({"tx_track": "0", "tx_played": "0"} if tx else {}, **(l2_kw or {})))
     return _grade(tmp_path, "strih-snv", lines, nxt, toml)
 

@@ -41,7 +41,7 @@ RESOLUME-SNV (SP-program)
   "camera_latency_ms": 3,
   "program_audio_input": "ASIO zvuk",
   "program_audio_sync_ms": 34,
-  "program_audio_dante": {"device": "strih-obs"}
+  "program_audio_dante": {"device": "strih-snv-obs"}
 }
 === profile-facts ===
 base_res=1920x1080

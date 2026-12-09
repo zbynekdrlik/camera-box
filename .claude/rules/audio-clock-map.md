@@ -100,7 +100,7 @@ between the hub, the cutters' card and OBS can add a buffer or a crossing (`.cla
 
 | Path | Source clock -> crossings -> listener | Fixed latency at the listener (computed) |
 |---|---|---|
-| Program into the strih OBS (issue 1485, from the pinned obs release v0.2.0 on; v0.3.0 since 3.11.2026) | FOH Dante TX (`master-asio-dante`, the stereo program; names in the untracked site file) at 96 kHz on DANTE -> dlink RX device `strih-obs` on VLAN 70 (`enp7s0.70`) on DANTE MEDIA = FLEET -> dlink 2:1 to 48 kHz -> `dante_input` source -> OBS mix (FLEET). No resampler: the same grandmaster on both ends (below) | dlink's DEFAULT device latency (the TOML writes no `latency_ms` since dstack v0.6.28: 15 ms, P = 13.042 ms RX-only 96/48 by dstack's notice; 10 ms on the releases before it) + the OBS genlock audio path. Before (VBAN): R = 30 ms |
+| Program into the strih OBS (issue 1485, from the pinned obs release v0.2.0 on; v0.3.0 since 3.11.2026) | FOH Dante TX (`master-asio-dante`, the stereo program; names in the untracked site file) at 96 kHz on DANTE -> dlink RX device `strih-snv-obs` on VLAN 70 (`enp7s0.70`) on DANTE MEDIA = FLEET -> dlink 2:1 to 48 kHz -> `dante_input` source -> OBS mix (FLEET). No resampler: the same grandmaster on both ends (below) | dlink's DEFAULT device latency (the TOML writes no `latency_ms` since dstack v0.6.28: 15 ms, P = 13.042 ms RX-only 96/48 by dstack's notice; 10 ms on the releases before it) + the OBS genlock audio path. Before (VBAN): R = 30 ms |
 | Program into the strih OBS (before issue 1485, rollback) | FOH console `strih-obs` VBAN (port 6981, VLAN 70) -> obs-vban receive timeline (sender rate fitted, fixed R) -> OBS mix (FLEET) | R = **30 ms** (`STRIH_PROGRAM_VBAN_RESERVE_MS`) + the OBS genlock audio path (`.claude/rules/obs-vban-receive.md`) |
 | Program in the cutters' cans | `fohabl-strih` (96 kHz, decimated) and `lv1-strih` VBAN -> hub program legs (resampler) -> mix -> card playback pipe (egress resampler) -> MiniFuse | 37.3 ms + the aplay pipe 640 frames (13.3 ms) + the look-ahead 0.3 ms + the ALSA buffer kept full 1024 (21.3 ms) + the period aplay holds 256 (5.3 ms) = **~77.5 ms** |
 | Cameramen -> cutters' cans | cambox ADC VBAN -> hub cambox leg (resampler) -> mix -> card playback | 16 ms + ~40 ms = **~56 ms** (+ the cambox's own capture buffering, not mapped) |
@@ -125,11 +125,11 @@ strih-snv since 24.10.2026). lv1 sends two streams: `strih-obs` to OBS on 6981, 
 
 | Path | Source clock -> crossings -> listener | Fixed latency (computed) |
 |---|---|---|
-| Program into the stream OBS (stream-snv, issue 1495, ONE NIC) | mbc-snv Dante TX (dstack 0.6.55, the stream mix, channels `STREAM master L 01` / `R 02`; names in the untracked site file) at 96 kHz on DANTE -> dlink RX device `stream-obs` on VLAN 70 TAGGED on the rig NIC (`enp56s0.70`) on DANTE MEDIA = FLEET (in-process PTP follower, the dsync service's clock as fallback) -> dlink `Rated` 96 -> 48 kHz -> the `dante_input` source `mbc` -> OBS mix (FLEET) -> YouTube + the recording. No ASRC crossing (one grandmaster both ends, computed as on strih-snv below) | The named terms (obs v0.4.27, issues 1510 + 1513, section below): (a) 1 ms + (b) 12.041666 ms = P **13.042 ms**, the same as before the terms + the source's timeline (stated by the obs project). Computed, not measured. No hub. |
+| Program into the stream OBS (stream-snv, issue 1495, ONE NIC) | mbc-snv Dante TX (dstack 0.6.55, the stream mix, channels `STREAM master L 01` / `R 02`; names in the untracked site file) at 96 kHz on DANTE -> dlink RX device `stream-snv-obs` on VLAN 70 TAGGED on the rig NIC (`enp56s0.70`) on DANTE MEDIA = FLEET (in-process PTP follower, the dsync service's clock as fallback) -> dlink `Rated` 96 -> 48 kHz -> the `dante_input` source `mbc` -> OBS mix (FLEET) -> YouTube + the recording. No ASRC crossing (one grandmaster both ends, computed as on strih-snv below) | The named terms (obs v0.4.27, issues 1510 + 1513, section below): (a) 1 ms + (b) 12.041666 ms = P **13.042 ms**, the same as before the terms + the source's timeline (stated by the obs project). Computed, not measured. No hub. |
 | Program into the stream OBS (stream-snv, before issue 1495, rollback) | mbc.lan VBAN `stream` (24-bit, 239-frame packets, USB-C NIC on VLAN 70 until 9.11.2026) -> obs-vban receive timeline -> OBS mix (FLEET) | R = **80 ms** (`STRIH_PROGRAM_VBAN_RESERVE_MS`). |
 | Program into the stream OBS (stream-pp, issue 1536) | dsg TX 1/2 (VLAN 70, DANTE) -> dlink RX `stream-obs` on the VLAN 70 leg (DANTE MEDIA = FLEET, dsync on the same GM over the LAN) -> 96 -> 48 kHz -> `dante_input` source `Zvuk z mixu` -> OBS -> YouTube + the recording. No ASRC crossing | P **13.042 ms** (1 + 12.041666) + the source's timeline, computed; ~27 ms earlier than VBAN R 40: the stream A/V re-read is part of the change |
 | Program into the stream OBS (stream-pp, before issue 1536, rollback) | lv1 VBAN `stream` -> obs-vban -> OBS -> YouTube + the recording | R = **40 ms** |
-| Program OUT to Dante (stream-snv, issue 1513, owner yes 12.11.2026) | OBS program mix track 1 (FLEET, the YouTube mix) -> the TX FIFO (the app buffer) -> dlink's ASRC player (OBS clock -> DANTE MEDIA, <= 300 ppm) -> dlink TX converter 48 -> 96 kHz -> `stream-obs` TX `OBS program L` / `R` on VLAN 70 (DANTE) -> mbc-snv RX 5/6 (mbc Live) | **~42.3 ms** to mbc's playout, computed by dstack, not measured (section below) |
+| Program OUT to Dante (stream-snv, issue 1513, owner yes 12.11.2026) | OBS program mix track 1 (FLEET, the YouTube mix) -> the TX FIFO (the app buffer) -> dlink's ASRC player (OBS clock -> DANTE MEDIA, <= 300 ppm) -> dlink TX converter 48 -> 96 kHz -> `stream-snv-obs` TX `OBS program L` / `R` on VLAN 70 (DANTE) -> mbc-snv RX 5/6 (mbc Live) | **~42.3 ms** to mbc's playout, computed by dstack, not measured (section below) |
 | Headphone monitor (stream role) | the restreamer's RTMP -> ffmpeg -> relay -> PipeWire `stream-operator-headphones` | not a fixed path (monitoring only; `.claude/rules/stream-headphone-monitor.md`) |
 
 The picture reaches YouTube over NDI from the strih box. The A/V alignment there is the genlock's
@@ -144,7 +144,7 @@ the obs release v0.2.0 deploy + the site file on strih-snv (issue 1487); live on
 | Path | Source clock -> crossings -> listener | Fixed latency (computed) |
 |---|---|---|
 | dasio TX -> hub device `strih-snv-intercom` (`foh_dante`) | DANTE -> dlink RX on DANTE MEDIA (= FLEET by the code above) -> hub resampler leg -> mix | device latency 10 ms (dlink's `LATENCY_NS`) + the hub's leg, stated by the intercom project |
-| FOH TX (`master-asio-dante`) -> OBS device `strih-obs` (obs release v0.4.28, `plugins/dante-input`, dstack v0.6.118: the RX flow ports the fixed block of the device slot in 29800-31847, issue 1519) | DANTE 96 kHz -> dlink RX on DANTE MEDIA (= FLEET) -> dlink `Rated` sinc 96 -> 48 kHz (dstack #90; `network_rate = 96000`, no `sample_rate`; the start line reads `device_rate=96000 converts=true`) -> the `dante_input` source on OBS's mix (FLEET) | Since obs v0.4.27 the NAMED terms from the box facts (section "The named Dante latency terms" below): (a) network 1 ms + (b) receive buffer 12.041666 ms = P **13.042 ms**, exactly the earlier default's P (15 ms budget - 1.333 ms block - 0.625 ms converter), the 96 -> 48 converter's RX delay **0.625 ms**; the start line `dante-input start: latency split dante_latency_ns=` reads the realized P (verify item 9 grades it against (a) + (b)). Before v0.4.27: no key, dlink's default (15 ms since dstack v0.6.28, 10 ms before). + the source's timeline, stated by the obs project |
+| FOH TX (`master-asio-dante`) -> OBS device `strih-snv-obs` (obs release v0.4.28, `plugins/dante-input`, dstack v0.6.118: the RX flow ports the fixed block of the device slot in 29800-31847, issue 1519) | DANTE 96 kHz -> dlink RX on DANTE MEDIA (= FLEET) -> dlink `Rated` sinc 96 -> 48 kHz (dstack #90; `network_rate = 96000`, no `sample_rate`; the start line reads `device_rate=96000 converts=true`) -> the `dante_input` source on OBS's mix (FLEET) | Since obs v0.4.27 the NAMED terms from the box facts (section "The named Dante latency terms" below): (a) network 1 ms + (b) receive buffer 12.041666 ms = P **13.042 ms**, exactly the earlier default's P (15 ms budget - 1.333 ms block - 0.625 ms converter), the 96 -> 48 converter's RX delay **0.625 ms**; the start line `dante-input start: latency split dante_latency_ns=` reads the realized P (verify item 9 grades it against (a) + (b)). Before v0.4.27: no key, dlink's default (15 ms since dstack v0.6.28, 10 ms before). + the source's timeline, stated by the obs project |
 
 - **The device's own PTP (ROZHODNUTÉ 6628785864, 4.11.2026, with the intercom + obs pins on dstack v0.6.23):**
   each device's media time comes from its in-process follower of the Dante grandmaster on the leg (UDP
@@ -179,9 +179,10 @@ the obs release v0.2.0 deploy + the site file on strih-snv (issue 1487); live on
 
 ## Dante on stream-snv (issue 1495, owner 9.11.2026: "prechod stream na dlink v obs" + "jeden ethernet")
 
-The same design as strih-snv (the program device is `<STRIH_ROLE>-obs`: `stream-obs`), no hub on the box.
+The same design as strih-snv (the program device is the box's one `*-obs` device: `stream-snv-obs`, `stream-obs`
+until the SNV line of issue 1570), no hub on the box.
 
-- **Clocks:** mbc-snv TX (DANTE, the audio grandmaster mbc follows) and the `stream-obs` RX (DANTE MEDIA =
+- **Clocks:** mbc-snv TX (DANTE, the audio grandmaster mbc follows) and the `stream-snv-obs` RX (DANTE MEDIA =
   FLEET by dstack's code) on one grandmaster: no clock domain crossed, only the exact 2:1 96 -> 48 kHz.
   Computed from the strih-snv analysis above, not measured on this box.
 - **Latency change:** obs-vban R = 80 ms -> dlink's default 15 ms: the program audio reaches the stream mix
@@ -190,16 +191,16 @@ The same design as strih-snv (the program device is `<STRIH_ROLE>-obs`: `stream-
   change (owner 31.10.2026: an approved latency change includes its A/V alignment).
 - **Leg:** VLAN 70 tagged on the onboard r8169 rig NIC (`enp56s0.70`), a DHCP /24 lease (issue 1553) with
   `ipv4.route-table 70` (the Dante variant of `obs-vban-receive.md`); the USB-C NIC leg is retired by setup.
-- **Graded:** verify-strih item 9 `(program-dante)` (the device `stream-obs`), rig-mode TEST #901 item 2 (the
+- **Graded:** verify-strih item 9 `(program-dante)` (the device `stream-snv-obs`), rig-mode TEST #901 item 2 (the
   `mbc` input is the `dante_input` kind, unmuted), and the E2E program-audio continuity gate folds the
   device's counters from the STREAM OBS log (`stream_dante`, `stream Dante:` reasons).
 
-## The named Dante latency terms + stream-obs's program TX (issues 1510 + 1513, obs v0.4.27 / dstack 244)
+## The named Dante latency terms + stream-snv-obs's program TX (issues 1510 + 1513, obs v0.4.27 / dstack 244)
 
 Owner (issue 1510, 12.11.2026): never one 15 ms black box; every Dante device states its latency as named
 terms, and no buffer or latency change without consent. dstack 244 (owner-approved model):
 
-| Term | Who sets it | strih-obs (strih-snv) | stream-obs (stream-snv) |
+| Term | Who sets it | strih-snv-obs (strih-snv) | stream-snv-obs (stream-snv) |
 |---|---|---|---|
 | (a) network latency: Dante Controller's latency of the device's subscriptions | box fact `STRIH_DANTE_NETWORK_LATENCY_MS` -> TOML `network_latency_ms` | 1 ms | 1 ms |
 | (b) receive buffer: this PC's room for the RX thread's wake + pass | box fact `STRIH_DANTE_RECEIVE_BUFFER_MS` -> TOML `receive_buffer_ms` | 12.041666 ms | **22.041666 ms** (issue 1553: +10 ms = the mbc-snv resend reserve, owner 8.12.2026) |
@@ -221,7 +222,7 @@ terms, and no buffer or latency change without consent. dstack 244 (owner-approv
   deadline, the late chunks were stamp-vs-tick. Graded by verify item 9: the TOML line vs the fact, and
   obs's start line `dante-input start: every RX chunk is stamped X ms after dlink's play time` (printed
   only for a non-zero margin) vs the fact; `none` = neither line, `0` = the TOML line and no start line.
-- **stream-obs's TX (issue 1513):** OBS's program mix (track 1, the YouTube mix, on FLEET) -> the TX
+- **stream-snv-obs's TX (issue 1513):** OBS's program mix (track 1, the YouTube mix, on FLEET) -> the TX
   FIFO = the app buffer **22.667 ms** (OBS's 1024-frame chunk 21.333 ms + one pump block 1.333 ms) ->
   dlink's ASRC player steers OBS's clock onto DANTE MEDIA (<= 300 ppm, <= 5 ppm/s: the one clock
   crossing of this path) -> the work margin W **6 ms** -> the TX converter 48 -> 96 kHz **0.635 ms** ->
@@ -232,9 +233,9 @@ terms, and no buffer or latency change without consent. dstack 244 (owner-approv
 - **Why (b) is written with the TX:** a device with a TX and no (b) is sized for both directions and
   dlink would lower P to 8.365 ms, an unapproved RX latency drop. The loader refuses a TX without (b).
 - **Graded** (verify item 9 `(program-dante)`): the TOML terms vs the facts, the `latency split
-  dante_latency_ns` vs (a) + (b) (within 1 us), on stream-obs the TX start line + `tx_priming=0`,
+  dante_latency_ns` vs (a) + (b) (within 1 us), on stream-snv-obs the TX start line + `tx_priming=0`,
   `tx_played` advancing (~48000/s; off-rate = NOTE), `tx_underruns` / `tx_recentres` / `tx_overflows`
-  flat over the window; on strih-obs `tx_track=0`.
+  flat over the window; on strih-snv-obs `tx_track=0`.
 
 ## Where two paths meet one listener (the double-sound budget)
 

@@ -1,13 +1,13 @@
 """issue 1495 (owner 9.11.2026: "prechod stream na dlink v obs" + "stream nb ... jeden ethernet"): stream-snv
-takes its program audio from its own Dante device `stream-obs` (the obs release's dante_input source, the
+takes its program audio from its own Dante device `stream-snv-obs` (`stream-obs` until issue 1570; the obs release's dante_input source, the
 strih-snv issue-1485 design parametrized by role) and its audio leg rides VLAN 70 on the rig NIC.
 
 Pinned here:
-  * the program device is `<STRIH_ROLE>-obs` (strih-obs unchanged on a strih box, stream-obs on a stream box),
+  * the program device is the box's one `*-obs` device (strih-snv-obs, stream-snv-obs since issue 1570),
     the loader takes it on either role and refuses a Dante program next to a VBAN one;
   * stream-snv's facts: VLAN 70, the /24 leg address, no VBAN program, the input name `mbc` kept, the
     device's ports, and no Dante transmitter name in the public repo (the untracked site file);
-  * the dante-input.toml for the stream box (name stream-obs, the leg's interface);
+  * the dante-input.toml for the stream box (name stream-snv-obs, the leg's interface);
   * rig-mode #901 item 2's pure decision + its obs_phase2 read for a Dante stream box;
   * dante_input_continuity.py's stream mode (`stream_dante`, `stream Dante:`), the strih defaults unchanged.
 """
@@ -82,7 +82,7 @@ def test_stream_snv_is_one_nic_and_dante():
     assert f["STRIH_PROGRAM_VBAN_LEG_ADDR"] == "dhcp:10.77.7.0/24", "issue 1553: the Dante leg is DHCP"
     assert (f["STRIH_PROGRAM_VBAN_STREAMS"], f["STRIH_PROGRAM_VBAN_PORT"], f["STRIH_PROGRAM_VBAN_RESERVE_MS"]) == ("none",) * 3
     assert f["STRIH_PROGRAM_AUDIO_INPUT"] == "mbc", "the SNV stream tooling keys on the name"
-    assert f["STRIH_DANTE_DEVICES"] == "stream-obs=4440:8800:4455"   # issue 1519: no RX range
+    assert f["STRIH_DANTE_DEVICES"] == "stream-snv-obs=4440:8800:4455"   # issue 1519: no RX range
     assert f["STRIH_PROGRAM_VBAN_SENDER"] == "none", "issue 1519: no VBAN on the Dante leg"
     # issue 1502: the ONE rig NIC is now the USB 2.5 GbE adapter (r8152) renamed rig0; still one NIC
     assert f["STRIH_NIC_DRIVER"] == "r8152" and f["STRIH_NIC_RENAME"] == "00:e0:4c:68:01:85=rig0"
@@ -97,7 +97,7 @@ def test_stream_snv_is_one_nic_and_dante():
 def test_the_device_follows_the_role():
     r = _bash('for b in strih-snv stream-snv; do (strih_box_load "$b" >/dev/null; echo "$b $(strih_dante_input_device)"); done')
     assert r.returncode == 0, r.stderr
-    assert r.stdout.split("\n")[:2] == ["strih-snv strih-obs", "stream-snv stream-obs"]
+    assert r.stdout.split("\n")[:2] == ["strih-snv strih-snv-obs", "stream-snv stream-snv-obs"]
 
 
 def test_a_device_of_the_other_role_is_no_program_device(tmp_path):
@@ -112,7 +112,7 @@ def test_a_dante_program_next_to_a_vban_program_is_refused(tmp_path):
     d = _boxes_with(tmp_path, "stream-snv", {"STRIH_PROGRAM_VBAN_STREAMS": "stream", "STRIH_PROGRAM_VBAN_PORT": "6980",
                                              "STRIH_PROGRAM_VBAN_RESERVE_MS": "80"})
     r = _bash('strih_box_load stream-snv', env={"STRIH_BOXES_DIR": str(d)})
-    assert r.returncode != 0 and "stream-obs Dante device" in r.stderr, r.stderr
+    assert r.returncode != 0 and "stream-snv-obs Dante device" in r.stderr, r.stderr
 
 
 def test_the_vban_rollback_is_the_three_program_facts_and_no_device(tmp_path):
@@ -150,7 +150,7 @@ def test_the_stream_box_toml_names_its_own_device_on_the_vlan(tmp_path):
               'strih_dante_input_toml enp56s0.70 "$(strih_dante_input_ports "$(strih_lx_dante_devices)")" "$rows"', s)
     assert r.returncode == 0, r.stderr
     d = tomllib.loads(r.stdout)
-    assert d["name"] == "stream-obs" and d["iface"] == "enp56s0.70" and d["network_rate"] == 96000
+    assert d["name"] == "stream-snv-obs" and d["iface"] == "enp56s0.70" and d["network_rate"] == 96000
     assert (d["arc_port"], d["cmc_port"], d["flows_port"]) == (4440, 8800, 4455)
     assert "rx_port_base" not in d and "tx_port_base" not in d   # issue 1519: the fixed slot block
     assert [x["tx_channel"] for x in d["subscribe"]] == ["MIX-L", "MIX-R"]
@@ -178,8 +178,8 @@ def test_the_install_writes_the_stream_toml(tmp_path):
               'strih_dante_ptp_port_install() { :; }\n'
               'strih_dante_input_install "$1" "$2"', user, tmp_path / "home", env=env)
     assert r.returncode == 0, r.stdout + r.stderr
-    assert tomllib.loads(dest.read_text())["name"] == "stream-obs"
-    assert "stream-obs on enp56s0.70" in r.stdout
+    assert tomllib.loads(dest.read_text())["name"] == "stream-snv-obs"
+    assert "stream-snv-obs on enp56s0.70" in r.stdout
     assert tomllib.loads((dest.parent / "dante-input.state.toml").read_text())["resend_from"] == ["mbc-snv"]
 
 

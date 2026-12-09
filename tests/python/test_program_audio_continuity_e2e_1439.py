@@ -276,7 +276,7 @@ def test_a_block_that_could_not_be_merged_is_named_loudly(tmp_path):
     assert "the E2E report will NOT show it" in r.stderr, r.stderr
 
 
-# --- issue 1495: a stream box whose program is its own Dante device (stream-obs) ---------------------------
+# --- issue 1495: a stream box whose program is its own Dante device (stream-snv-obs) -----------------------
 
 def _dante_status(t, delivered, rx_loss=0):
     v = dict(clock="media", holdover=0, gm="00aabb", polls=10, re_anchors=0, rx_packets=delivered // 48,
@@ -313,8 +313,8 @@ def test_a_dante_stream_box_folds_its_device_counters_into_the_block(tmp_path):
     assert "GATE=0" in r.stdout, r.stdout + r.stderr
     b = _block(tmp_path)
     assert b["input"] == "mbc" and b["vban"] is False and b["checks"]["obs_vban"].startswith("n/a"), b
-    assert b["stream_dante"]["verdict"] == "PASS" and b["stream_dante"]["device"] == "stream-obs", b
-    assert "stream Dante program input 'stream-obs': PASS" in r.stdout
+    assert b["stream_dante"]["verdict"] == "PASS" and b["stream_dante"]["device"] == "stream-snv-obs", b
+    assert "stream Dante program input 'stream-snv-obs': PASS" in r.stdout
 
 
 def test_a_dante_loss_in_the_window_fails_the_run_named_stream_dante(tmp_path):
