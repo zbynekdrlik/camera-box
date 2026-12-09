@@ -25,18 +25,29 @@
 # functions so it is Tier-0 unit-testable (tests/harness_cbox_burn_log_persist.rs); the
 # recording-e2e.sh step is a thin caller. Source-only: no side effects at source time.
 
-# cbox_burn_log_remote_path CAM -> the box's own /tmp burn-log path. cam1 (the source-camera burn,
-# whatever camera $CAMERA_NAME resolved to -- the file is named `cam1-*` by convention, like
-# cam1-capture-stats.txt) writes the BARE /tmp/cbox-burn.log; every ALL_CAMBOX secondary writes the
-# -<cn>-infixed /tmp/cbox-burn-<cn>.log -- matching recording-e2e.sh's own StandardOutput=append:
-# targets at the [2/8] / [2b/8] deploy sites.
+# cbox_burn_log_remote_path CAM [ROLE] -> the box's own /tmp burn-log path. The path follows the
+# box's ROLE in the run, never its name (issue 1569): the SOURCE camera (whatever $CAMERA_NAME
+# resolved to) writes the BARE /tmp/cbox-burn.log; every ALL_CAMBOX secondary -- cam1 included,
+# when another camera is the source -- writes the -<cn>-infixed /tmp/cbox-burn-<cn>.log, matching
+# recording-e2e.sh's StandardOutput=append: targets at the [2/8] / [2b/8] deploy sites. Without a
+# ROLE the legacy by-name mapping applies (cam1 bare, others infixed). An unknown ROLE fails.
 cbox_burn_log_remote_path() {
-  local cam="$1"
-  if [ "$cam" = "cam1" ]; then
-    printf '/tmp/cbox-burn.log\n'
-  else
-    printf '/tmp/cbox-burn-%s.log\n' "$cam"
-  fi
+  local cam="$1" role="${2:-}"
+  case "$role" in
+    source) printf '/tmp/cbox-burn.log\n' ;;
+    secondary) printf '/tmp/cbox-burn-%s.log\n' "$cam" ;;
+    "")
+      if [ "$cam" = "cam1" ]; then
+        printf '/tmp/cbox-burn.log\n'
+      else
+        printf '/tmp/cbox-burn-%s.log\n' "$cam"
+      fi
+      ;;
+    *)
+      echo "cbox_burn_log_remote_path: unknown role '$role' (source|secondary)" >&2
+      return 1
+      ;;
+  esac
 }
 
 # cbox_burn_log_dest_name CAM RUN_ID -> the per-run OUTDIR filename for that box's burn log,
@@ -45,15 +56,15 @@ cbox_burn_log_dest_name() {
   printf '%s-cbox-burn-%s.log\n' "$1" "$2"
 }
 
-# cbox_burn_log_persist CAM_PW CAM_IP CAM RUN_ID OUTDIR -> scp the box's burn-run fps log back to
+# cbox_burn_log_persist CAM_PW CAM_IP CAM RUN_ID OUTDIR [ROLE] -> scp the box's burn-run fps log back to
 # $OUTDIR/<cam>-cbox-burn-<run_id>.log on dev1. BEST-EFFORT: a missing/failed fetch only WARNs and
 # STILL returns 0. This runs this far into a real ~300s gate run (right beside the cam1-capture-stats
 # scp), where aborting on a transient scp failure would waste the whole cycle -- same tolerance as
 # the sidecar it sits beside. ConnectTimeout bounds a genuinely-dead box so it never hangs the run.
 cbox_burn_log_persist() {
-  local cam_pw="$1" cam_ip="$2" cam="$3" run_id="$4" outdir="$5"
+  local cam_pw="$1" cam_ip="$2" cam="$3" run_id="$4" outdir="$5" role="${6:-}"
   local remote dest
-  remote="$(cbox_burn_log_remote_path "$cam")"
+  remote="$(cbox_burn_log_remote_path "$cam" "$role")" || return 0
   dest="$outdir/$(cbox_burn_log_dest_name "$cam" "$run_id")"
   sshpass -p "$cam_pw" scp -o StrictHostKeyChecking=no -o ConnectTimeout=8 \
     root@"$cam_ip":"$remote" "$dest" 2>/dev/null \

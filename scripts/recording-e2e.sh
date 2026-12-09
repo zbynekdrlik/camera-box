@@ -5308,18 +5308,18 @@ sshpass -p "$CAM_PW" scp -o StrictHostKeyChecking=no \
 # by the NEXT run's deploy, so without this only the LATEST run's fps log ever survives — blocking
 # capture-rate forensics against any specific past recording window. Best-effort (WARN, never
 # abort); the scp lives in the sourced lib so it never disturbs a static-anchor test's own region.
-cbox_burn_log_persist "$CAM_PW" "$CAM1_IP" cam1 "$RUN_ID" "$OUTDIR"
+cbox_burn_log_persist "$CAM_PW" "$CAM1_IP" "$CAMERA_NAME" "$RUN_ID" "$OUTDIR" source
 if [ "${ALL_CAMBOX:-0}" = "1" ]; then
   for _bl_entry in "${CAMBOX_SECONDARY_DEPLOY[@]}"; do
     _bl_cn="${_bl_entry%%=*}"; _bl_rest="${_bl_entry#*=}"; _bl_ip="${_bl_rest%%=*}"
-    cbox_burn_log_persist "$CAM_PW" "$_bl_ip" "$_bl_cn" "$RUN_ID" "$OUTDIR"
+    cbox_burn_log_persist "$CAM_PW" "$_bl_ip" "$_bl_cn" "$RUN_ID" "$OUTDIR" secondary
   done
 fi
 # issue 1482: the sidecar counts the burn instance's whole life; keep only the drops inside the
 # recording window, read from the persisted burn log (an unprovable window keeps the whole count).
 if [ -f "$CAM1_CAPTURE_STATS" ]; then
   python3 "$HERE/capture_drop_window.py" --sidecar "$CAM1_CAPTURE_STATS" \
-    --burn-log "$OUTDIR/$(cbox_burn_log_dest_name cam1 "$RUN_ID")" \
+    --burn-log "$OUTDIR/$(cbox_burn_log_dest_name "$CAMERA_NAME" "$RUN_ID")" \
     --start "$CAPTURE_RATE_WINDOW_START_EPOCH" --end "$CAPTURE_RATE_WINDOW_END_EPOCH" \
     --switch-schedule "$SWITCH_SCHEDULE_JSON" \
     || echo "WARNING issue 1482: capture-drop window scope failed; whole-run count kept" >&2
