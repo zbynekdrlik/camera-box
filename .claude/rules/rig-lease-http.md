@@ -406,6 +406,18 @@ LAN address, then `systemctl --user enable rig-lease-server.service`. No Windows
 made by this ticket; restreamer's own runner implements the consumer-contract PowerShell above in
 ITS OWN repo (restreamer#349), not here.
 
+## Giving a peer (vstack, intercom, ...) a rig window: under camera-box's own lease, never on a free read
+
+9.12.2026 23:28: the lease read free and camera-box sent vstack "cam1 window open"; 23 s later
+restreamer's HTTP acquire took the whole rig (`e2e-obs-youtube-test`) and the window had to be
+withdrawn. A free read is no reservation. To give a window, take the lease first through the real
+gate, which queues camera-box ahead of the HTTP acquirers:
+`RIG_LEASE_REPO=zbynekdrlik/camera-box RIG_LEASE_RUN_ID=ops-<ticket>-<stamp> RIG_LEASE_RUN_URL=<ticket url>
+RIG_LEASE_JOB=<what> RIG_LEASE_RESOURCES=<atoms> RIG_BUSY_GATE_ITERATIONS=<minutes> bash scripts/rig-busy-gate.sh`
+(run in the background; its keep-alive holds the lease). Then tell the peer the holder
+(`camera-box#ops-...`) so its own lease check proceeds, and release with `RIG_LEASE_RUN_ID=<the same id> bash scripts/rig-lease-release.sh`
+once the peer reports "window closed".
+
 ## Testing note — a worktree worker cannot exercise the sourced-bash side locally
 
 `scripts/rig_lease_state.py`'s staleness mirror is verified against `scripts/lib/rig-lease.sh`'s
