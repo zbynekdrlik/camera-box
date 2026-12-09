@@ -74,6 +74,14 @@ Input = one box's whole-session read (below). Per input:
   (to the end of the read: its recording window is graded by the window gates), ANOTHER run's open
   range (it died before its cleanup) = `START-~` = one hour from its start, never more, so a run that
   never closed its range cannot hide a later production loss.
+- **A fleet deploy is camera handling too (issue 1553, E2E 48292428220):** the v1.8.27 main-CI
+  deploy restarted camera-box box by box at 10:02 and each strih JPEG XS camera input gained ~50
+  underruns, which the next release E2E read as a production loss. `scripts/deploy-fleet.sh`'s
+  home-rig path records its own range (`scripts/lib/deploy-session-touch.sh`, run id
+  `deploy-fleet-<GITHUB_RUN_ID>-<pid>`: begin before the first cambox, end after the last
+  camera-box / painter restart, cleanup() closes an interrupted one). Any NEW tool that restarts
+  camera-box on the home rig outside the E2E records a range the same way, or its restart fails
+  the next E2E.
 
 ## The box read (`strih_log_remote_cmd linux session`, the ONE strih log reader)
 
