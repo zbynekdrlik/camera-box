@@ -334,3 +334,54 @@ def test_the_node_read_sums_foreign_sender(tmp_path):
     (c,) = [x for x in f.snapshot()["connections"] if x["sink_input"] == "JXS PGM src"]
     assert c["jxs_foreign_sender"] == 7 and c["jxs_frames"] == 300, c
     assert "foreign_sender" in bsv.JXS_SRC_SUMMED
+
+
+# --- the camera inputs: each takes only its cambox -------------------------------------------------------------
+
+def _camera_ip(n):
+    r = subprocess.run(["bash", "-c", 'CAMERA_ACTIVE_SET=cam1\n. "$1/camera-set.sh"\ncamera_resolve "cam$2" >/dev/null\n'
+                        'printf "%s" "$CAMERA_IP"', "h", str(SCRIPTS), str(n)], capture_output=True, text=True, timeout=30)
+    assert r.returncode == 0, r.stderr
+    return r.stdout
+
+
+def test_every_strih_camera_input_takes_only_its_cambox():
+    r = _render("strih-snv")
+    assert r.returncode == 0, r.stderr
+    ents = json.loads(r.stdout)["inputs"]
+    assert ents, "strih-snv declares camera inputs"
+    for ent in ents:
+        n = ent["settings"]["jxs_camera"]
+        assert ent["settings"]["jxs_sender"] == _camera_ip(n), ent
+        # the cambox's own address (setup-device STEP 2's static IP), never dev1's 10.76.x NAT view
+        assert ent["settings"]["jxs_sender"].startswith("10.77.9.6"), ent
+    assert r.stderr == "", r.stderr  # camera-set.sh is sourced with an explicit set: no NOTE leaks into setup
+
+
+def test_a_camera_camera_resolve_does_not_know_has_no_sender():
+    r = subprocess.run(["bash", "-c", 'set -euo pipefail\n. "$1/lib/strih-box-facts.sh"\n. "$1/lib/strih-jxs-provision.sh"\n'
+                        'strih_jxs_camera_sender 99', "h", str(SCRIPTS)], capture_output=True, text=True, timeout=30)
+    assert r.returncode != 0 and r.stdout == "" and "cam99 is unknown to camera_resolve" in r.stderr, (r.stdout, r.stderr)
+
+
+CAMWIN = WIN.replace("'JXS PGM src'", "'JXS {cam} src'").replace("camera=100", "camera={n}")
+CAMONLY = ONLY.replace("'JXS PGM src'", "'JXS {cam} src'")
+
+
+def test_the_live_row_grades_every_strih_camera_against_its_cambox(tmp_path):
+    r = _render("strih-snv")
+    ents = json.loads(r.stdout)["inputs"]
+    lines = []
+    for ent in ents:
+        n = ent["settings"]["jxs_camera"]
+        lines.append(CAMONLY.format(t="09:59:59.000", cam=f"cam{n}", ip=_camera_ip(n)))
+    lines += [CAMWIN.format(t=f"10:00:{i * 5:02d}.000", fs=0, cam=f"cam{e['settings']['jxs_camera']}",
+                            n=e["settings"]["jxs_camera"]) for i in range(3) for e in ents]
+    rows = _row("strih-snv", _log(tmp_path, *lines))
+    assert len(rows) == len(ents) and all(r.startswith("PASS (jxs-sender)") for r in rows), rows
+    # a live pick of another camera: the input still takes its own cambox, so the picked camera's datagrams are
+    # foreign_sender and the gate FAILs (the obs Kamera list writes only the pair, obs v0.4.82)
+    first = ents[0]["settings"]["jxs_camera"]
+    lines.append(CAMWIN.format(t="10:00:20.000", fs=150, cam=f"cam{first}", n=first))
+    rows = _row("strih-snv", _log(tmp_path, *lines))
+    assert rows[0].startswith(f"FAIL (jxs-sender) 'JXS cam{first} src': foreign_sender=150"), rows

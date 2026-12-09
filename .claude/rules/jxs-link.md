@@ -1402,13 +1402,18 @@ counts it (`foreign_sender`); obs v0.4.77 hands it the source setting `jxs_sende
 - **The fact:** each seed manifest entry carries `settings.jxs_sender` (`_strih_jxs_entry`'s SENDER, from
   `scripts/lib/strih-jxs-sender.sh`): the program input = the venue strih's `STRIH_IP` (`strih_jxs_program_sender`
   over `strih_jxs_venue_strih_fact`, rc 1 by name for a venue with no strih or two: never a guessed sender); a camera
-  input = `strih_jxs_camera_sender` ("" = any sender). `obs_jxs_inputs.py` has one string key (`STRING_KEYS`): `parse_manifest`
+  input = `strih_jxs_camera_sender` = its cambox's `camera_resolve` address (the static IP setup-device STEP 2 gives the
+  box; the PP LAN 10.77.8.0/23 holds the cameras' 10.77.9.6N too, dev1's 10.76.x is a NAT view), rc 1 by name for a
+  camera camera_resolve does not know. camera-set.sh is sourced in a subshell with an explicit set (no NOTE, no fact read). `obs_jxs_inputs.py` has one string key (`STRING_KEYS`): `parse_manifest`
   takes an ASCII dotted IPv4 (not 0.0.0.0) or "", `setting_diffs` grades it, the launch seed heals it, `(jxs-inputs)`
   FAILs a missing or wrong one. The summary row ends `sender <ip>` / `any sender`.
 - **The pick:** obs's Kamera list writes only `jxs_port` + `jxs_camera` (jxs-source.cpp `jxs_pick_modified`, read at
   v0.4.82). An input that shows another declared camera wants THAT camera's sender (`wanted_settings`), so the launch
   seed gives a pick the right sender, and `--enforce-mapping` (rig-mode TEST / EVENT) puts the declared triple back
-  (`MAPPING_KEYS`, lines `... on CAM2 (UDP 7002) from 10.77.9.62`).
+  (`MAPPING_KEYS`, lines `... on CAM2 (UDP 7002) from 10.77.9.62`). **Known limit:** a LIVE pick in OBS (between two OBS
+  starts) takes the other camera's port with this input's own sender, so the input stays BLACK (the picked camera's
+  datagrams are `foreign_sender`, `(jxs-sender)` FAILs) until the next OBS start or rig-mode enforce. The cure is an obs
+  change (the pick also writes the manifest entry's `jxs_sender`), not done here.
 - **The live counter + gate (owner 8.12.2026: a feature works only with a live counter showing it ON and a gate that
   FAILs when it is off):** verify item 49's `(jxs-sender)` row per declared input (`strih_jxs_sender_verify_row`, on
   the item-49 config line). The newest `jxs-source '<name>': takes datagrams only from <ip> (vstack#47, obs#134)` line of

@@ -16,7 +16,8 @@
 #   strih_jxs_venue_strih_fact KEY -> the KEY of the ONE strih-role fact file of the loaded box's venue.
 #   strih_jxs_program_sender       -> the program input's sender: the venue strih's STRIH_IP (the address its
 #                                     program output sends from).
-#   strih_jxs_camera_sender N      -> a camera input's sender (`""` = any sender).
+#   strih_jxs_camera_sender N      -> a camera input's sender: camN's address from camera_resolve
+#                                     (scripts/camera-set.sh, the static IP setup-device gives the box).
 #   strih_jxs_sender_verify_row LOG -> verify item 49's `(jxs-sender)` rows: the live counter (the newest
 #                                     binding line names the declared sender) + the gate (foreign_sender
 #                                     summed over the last STRIH_JXS_WINDOWS windows is 0).
@@ -65,9 +66,27 @@ strih_jxs_program_sender() {
   strih_jxs_venue_strih_fact STRIH_IP
 }
 
-# strih_jxs_camera_sender N -> the sender a strih's `JXS camN src` takes (empty = any sender).
+# strih_jxs_camera_sender N -> the sender a strih's `JXS camN src` takes: camN's camera_resolve address, the static
+# IP setup-device STEP 2 gives the box (the same at both venues: the PP LAN 10.77.8.0/23 holds the cameras'
+# 10.77.9.6N; dev1's 10.76.x view is a NAT, never the box's own address). rc 1 + a named line for a camera
+# camera_resolve does not know. Runs in a subshell (camera-set.sh's globals stay out of the caller).
+#
+# Known limit (obs v0.4.82, jxs-source.cpp jxs_pick_modified): the Kamera list writes only jxs_port + jxs_camera,
+# so a LIVE pick of another camera takes that camera's port with this camera's sender, and the input stays black
+# (its datagrams count as foreign_sender, verify item 49's (jxs-sender) row FAILs) until the next OBS start
+# (the seeder gives a pick the picked camera's sender) or rig-mode TEST / EVENT (--enforce-mapping).
 strih_jxs_camera_sender() {
-  printf '\n'
+  local n="${1-}"
+  (
+    if ! declare -F camera_resolve >/dev/null; then
+      # shellcheck disable=SC2034  # read by camera-set.sh: a given set reads no fact file and prints no NOTE
+      CAMERA_ACTIVE_SET="cam${n}"
+      # shellcheck source=scripts/camera-set.sh
+      . "${BASH_SOURCE[0]%/*}/../camera-set.sh" || exit 1
+    fi
+    camera_resolve "cam${n}" >/dev/null 2>&1 || { echo "strih-jxs: camera cam${n} is unknown to camera_resolve -- its input has no sender to take (issue 1561)" >&2; exit 1; }
+    printf '%s\n' "$CAMERA_IP"
+  )
 }
 
 # _strih_jxs_declared_senders -> one `<input name>\t<sender>` line per JPEG XS input the loaded box's facts
