@@ -1229,7 +1229,7 @@ everything else is derived.
 | Fact | Role | strih-snv / stream-snv | PP boxes |
 |---|---|---|---|
 | `STRIH_JXS_CAMERAS` | strih: `N:PORT` per camera on the link, N in STRIH_CAMERAS, each N and port once | `2:7002 3:7003 5:7000` (the live ports, kept) | strih-pp `1:7001 4:7004 6:7006 7:7007` |
-| `STRIH_JXS_CAMERA_PIN_MS` | strih: their genlock pin, 3..2000 (the jxs-source clamp) | `36` (ROZHODNUTE 6546700019: the fixed 100 ms grid age) | strih-pp `36` (one design) |
+| `STRIH_JXS_CAMERA_PIN_MS` | strih: their genlock pin, 3..2000 (the jxs-source clamp) | `70` since 9.12.2026 (ROZHODNUTE 6546700019's 100 ms grid age `36` plus the owner's one more frame, 2.12.2026 "zdvihni", issue 1553: a 133.3 ms grid age; stream-snv's program pin dropped by that frame, 893 -> 860) | strih-pp `36` (a venue-parity exception: stream-pp's 100 ms program pin cannot give up a frame without losing its resend reserve) |
 | `STRIH_JXS_CAMERA_MAX_BPP` | strih: the camera inputs' receiver bpp cap (`jxs_max_bpp` in the seed manifest, sent in every receiver report), 0 = no cap, at most 12 (`CB_JXS_MAX_BPP_LIMIT`: above it jxs-source reads "no limit"); `none` exactly when `STRIH_JXS_CAMERAS` is; the program input always 0 | `4` (issue 1569 audit, owner 1.12.2026: six cameras climbed to 5-8 bpp, which strih-snv's CPU cannot decode; at 4 they hold 4.00 with 0 slice loss) | strih-pp `0` in `separate`, `none` in `joint` (no cameras) |
 | `STRIH_JXS_PROGRAM_PORT` | stream: the UDP port `JXS PGM src` listens on | `7100` | stream-pp `7100` |
 | `STRIH_JXS_PROGRAM_PIN_MS` | stream: its genlock pin = the stream A/V pin | `1054` on stream-snv (read live 1.11.2026; re-measured values are this one line) | stream-pp `3` (its NDI program pin, read 18.11.2026: PP aligns A/V by a faster picture) |
@@ -1946,14 +1946,16 @@ strih -> stream program link's reserve R lives INSIDE the stream box's program p
 delay exists anyway), so it adds no latency.
 - **R is derived, never a fact:** `strih_jxs_resend_hold_from_pin` (scripts/lib/strih-box-jxs-resend-facts.sh)
   = pin - one frame (33.333 ms) - decode + margin (60 ms), rounded, floor 0, cap 1000 (obs clamps
-  `resend_hold_ms` / `jxs_hold_ms` at 1000). stream-snv 893 -> 800, stream-pp 100 -> 7.
+  `resend_hold_ms` / `jxs_hold_ms` at 1000). stream-snv 860 -> 767, stream-pp 100 -> 7.
 - **ONE switch, on the stream box:** `STRIH_JXS_PROGRAM_RESEND` = on | off on the stream role, `none` on
   the strih (the validator is role-aware). The strih reads the switch and the pin from its venue's stream
   fact file (`strih_jxs_program_target resend` / `pin`), so the two ends can never hold different
   reserves. `strih_jxs_program_resend_hold` gives R on both ends (`none` with no program link, 0 = off).
 - **Where it lands:** the strih's jxs-output.json `resend_hold_ms` R + `resend_cap` 64 (setup-strih
   step 6); the stream's `JXS PGM src` `jxs_hold_ms` R (the seed manifest). Camera inputs stay at
-  `jxs_hold_ms` 0 until the cambox sender can resend.
+  `jxs_hold_ms` 0 until the cambox sender can resend: vstack's `JxsSender::start_from_env` (the cambox entry,
+  every tag up to v0.1.39) never calls `SenderOptions::with_resend`, so no env turns the cambox history on
+  (issue 1553, 9.12.2026: a vstack change, camera-box then only sets the env and pins the tag).
 - **Off** writes `resend_hold_ms` 0 and REMOVES `resend_cap`: the render takes the value `drop` for a key
   to delete (an empty / `none` value keeps the key as it is).
 - **verify item 49:** `(jxs-resend)` grades the strih's file (R + 64, or `0 -` when off: a cap left on an

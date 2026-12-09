@@ -508,7 +508,7 @@ strih_box_validate() {
 # is deferred by the owner, so every PP file declares none.
 #   STRIH_JXS_CAMERAS (strih role) = `N:PORT` per camera on the link: N one of STRIH_CAMERAS, PORT the
 #     UDP port its `JXS camN src` input listens on (the camera's CAMERA_BOX_JXS_TARGET port); each N and
-#     each port once. STRIH_JXS_CAMERA_PIN_MS = their genlock pin (ROZHODNUTE 6546700019: 36 ms, the
+#     each port once. STRIH_JXS_CAMERA_PIN_MS = their genlock pin (ROZHODNUTE 6546700019: 36 ms, strih-snv 70 since issue 1553, the
 #     fixed 100 ms grid age). STRIH_JXS_CAMERA_MAX_BPP = their inputs' receiver bpp cap (0 = none, at most CB_JXS_MAX_BPP_LIMIT; issue 1569).
 #   STRIH_JXS_PROGRAM_PORT (stream role) = the UDP port `JXS PGM src` receives the venue strih's program
 #     on; STRIH_JXS_PROGRAM_PIN_MS = its genlock pin (the stream A/V pin: a re-calibration is this line).

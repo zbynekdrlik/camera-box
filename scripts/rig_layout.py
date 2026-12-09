@@ -42,7 +42,7 @@ SEPARATE = {
         "STRIH_CAMERA_DEV1_NET": "direct",
         "STRIH_BKSHADING_RELAYS": "3=sbc-relay@register:cam3-shading",
         "STRIH_JXS_CAMERAS": "2:7002 3:7003 5:7000",
-        "STRIH_JXS_CAMERA_PIN_MS": "36",
+        "STRIH_JXS_CAMERA_PIN_MS": "70",
         "STRIH_JXS_CAMERA_MAX_BPP": "4",
     },
     PP: {
@@ -91,7 +91,8 @@ def _without(value: str, off: tuple) -> str:
 def joint_of(separate: dict, off: tuple = JOINT_OFF) -> dict:
     """Every camera on strih-snv with its relay and its JPEG XS input; strih-pp has none (issue 1569, the
     joint rig of 2.12.2026). Owner 1.12.2026: no joint camera arrives over NDI, so the moved cameras keep
-    their JPEG XS port and their camboxes send to strih-snv. Both boxes declare pin 36. The cameras in
+    their JPEG XS port and their camboxes send to strih-snv. strih-snv's pin (70, one more frame of reserve, issue
+    1553) is kept; strih-pp keeps 36 in `separate`. The cameras in
     `off` are left out of every list."""
     snv, pp = separate[SNV], separate[PP]
     joined = dict(snv)
