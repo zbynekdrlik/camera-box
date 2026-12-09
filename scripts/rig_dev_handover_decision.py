@@ -123,6 +123,9 @@ WD_MAX_AGE_S = 900
 #   watchdog <timer> scope=<core|imag> unit=<present|absent> enabled=<yes|no> active=<yes|no> age_s=<N|na>
 _WD_LINE_RE = re.compile(
     r"^watchdog\s+(\S+)\s+scope=(\S+)\s+unit=(\S+)\s+enabled=(\S+)\s+active=(\S+)\s+age_s=(\S+)")
+# issue 1553: a paging ARM a roster watchdog ships disabled behind a unit drop-in
+# (scripts/lib/watchdog-roster.sh `watchdog_arm_line`)
+_WD_ARM_RE = re.compile(r"^watchdog-arm\s+(\S+)\s+want=(\S+)\s+unit=(\S+)\s+armed=(\S+)")
 
 
 def _wd_reason(unit, enabled, active, age_s, max_age_s):
@@ -151,8 +154,22 @@ def classify_watchdogs(text, imag_retired=False, max_age_s=WD_MAX_AGE_S):
     `imag_retired` drops scope=imag timers (issue 1316) so a retired imag never forces a problem.
     Returns {status, message, off, missing, ok}."""
     off, missing, ok = [], [], []
+    arms_on = 0
     scanned = 0
     for line in (text or "").splitlines():
+        arm = _WD_ARM_RE.match(line.strip())
+        if arm:
+            # issue 1553: the timer may run while its paging arm only logs -- off = the supervisor's
+            svc, want, unit, armed = arm.groups()
+            scanned += 1
+            if unit != "present":
+                missing.append("%s (%s)" % (svc, want))
+            elif armed == "yes":
+                ok.append("%s %s" % (svc, want))
+                arms_on += 1
+            else:
+                off.append("%s (hlásenie vypnuté, chýba %s)" % (svc, want))
+            continue
         m = _WD_LINE_RE.match(line.strip())
         if not m:
             continue
@@ -182,7 +199,9 @@ def classify_watchdogs(text, imag_retired=False, max_age_s=WD_MAX_AGE_S):
         status = UNKNOWN
     else:
         msg = ("všetkých %d watchdog timerov beží (enabled+active, spustené za posledných 15 min)"
-               % len(ok))
+               % (len(ok) - arms_on))
+        if arms_on:
+            msg += ", %d hlásení zapnutých" % arms_on
         status = OK
     return {"status": status, "message": msg, "off": off, "missing": missing, "ok": ok}
 
