@@ -19,9 +19,16 @@
 #   strih_jxs_camera_sender N      -> a camera input's sender: camN's address from camera_resolve
 #                                     (scripts/camera-set.sh, the static IP setup-device gives the box).
 #   strih_jxs_sender_verify_row LOG -> verify item 49's `(jxs-sender)` rows: the live counter (the newest
-#                                     binding line names the declared sender) + the gate (foreign_sender
-#                                     summed over the last STRIH_JXS_WINDOWS windows is 0).
+#                                     binding line names the sender the input must take) + the gate
+#                                     (foreign_sender summed over the last STRIH_JXS_WINDOWS windows is 0), read
+#                                     through strih_jxs_lost_summary's one pass (strih-jxs-verify.sh).
 # Tests: tests/python/test_jxs_sender_1561.py.
+
+# the ONE pass over the OBS log's jxs-source lines (strih_jxs_lost_summary, mode `sender`)
+if ! declare -F strih_jxs_lost_summary >/dev/null; then
+  # shellcheck source=scripts/lib/strih-jxs-verify.sh
+  . "$(dirname "${BASH_SOURCE[0]}")/strih-jxs-verify.sh"
+fi
 
 # strih_jxs_venue_strih_fact KEY -> the value of KEY in the ONE strih-role fact file whose STRIH_VENUE is the
 # loaded box's venue. rc 1 + a named stderr line for none, two, a file that does not parse or an empty value:
@@ -89,8 +96,8 @@ strih_jxs_camera_sender() {
   )
 }
 
-# _strih_jxs_declared_senders -> one `<input name>\t<sender>` line per JPEG XS input the loaded box's facts
-# declare (the manifest's own render, so verify grades what setup wrote); nothing for none. rc 1 when the
+# _strih_jxs_declared_senders -> one `<input name>\t<camera>\t<sender>` line per JPEG XS input the loaded box's
+# facts declare (the manifest's own render, so verify grades what setup wrote); nothing for none. rc 1 when the
 # facts do not render.
 _strih_jxs_declared_senders() {
   local man
@@ -99,61 +106,22 @@ _strih_jxs_declared_senders() {
   python3 -c '
 import json, sys
 for e in json.loads(sys.stdin.read())["inputs"]:
-    print("%s\t%s" % (e["name"], e["settings"].get("jxs_sender", "-")))
+    st = e["settings"]
+    print("%s\t%s\t%s" % (e["name"], st["jxs_camera"], st.get("jxs_sender", "-")))
 ' <<<"$man"
-}
-
-# _strih_jxs_sender_state LOG NAME WINDOWS RUNNING_S -> `<state>|<binding>|<windows>|<foreign>` for the input NAME:
-# state running|stopped|absent (the issue-1387 rule: running = its newest window line at most RUNNING_S older
-# than the log's newest timestamped line); binding = the address of its newest `takes datagrams only from`
-# line, `any` for a `from any sender` line, `refused` when a refusal is newer than both, `-` for none;
-# foreign = foreign_sender summed over its last WINDOWS window lines (`-` when its newest window has no
-# foreign_sender key: an OBS before v0.4.77).
-_strih_jxs_sender_state() {
-  awk -v N="${2-}" -v W="${3:-12}" -v R="${4:-30}" '
-    function tod(s,   a) {
-      if (s !~ /^[0-9][0-9]:[0-9][0-9]:[0-9][0-9]/) return -1
-      split(substr(s, 1, 8), a, ":")
-      return a[1] * 3600 + a[2] * 60 + a[3]
-    }
-    BEGIN { tag = "jxs-source '\''" N "'\'': "; bind = "-"; n = 0; seen = -1 }
-    {
-      t = tod($0)
-      if (t >= 0) last = t
-      i = index($0, tag)
-      if (i == 0) next
-      rest = substr($0, i + length(tag))
-      if (index(rest, "takes datagrams only from ") == 1) {
-        b = substr(rest, 27); sub(/ .*/, "", b); bind = b; next
-      }
-      if (index(rest, "takes datagrams from any sender") == 1) { bind = "any"; next }
-      if (index(rest, "sender \"") == 1 && index(rest, "\" refused (") > 0) { bind = "refused"; next }
-      if (index(rest, "fps=") != 1) next
-      n++
-      seen = t
-      if (match(rest, / foreign_sender=[0-9]+/)) ring[n % W] = substr(rest, RSTART + 16, RLENGTH - 16) + 0
-      else ring[n % W] = "-"
-    }
-    END {
-      if (n == 0) { printf "absent|%s|0|0\n", bind; exit }
-      c = n < W ? n : W
-      sum = 0
-      if (ring[n % W] == "-") sum = "-"
-      else for (r = 0; r < c; r++) if (ring[(n - r) % W] != "-") sum += ring[(n - r) % W]
-      age = last - seen
-      if (seen < 0 || last < 0) age = 0
-      if (age < 0) age += 86400
-      printf "%s|%s|%d|%s\n", (age <= R ? "running" : "stopped"), bind, c, sum
-    }' "${1-}" 2>/dev/null || true
 }
 
 # strih_jxs_sender_verify_row LOG -> verify item 49's `(jxs-sender)` rows, one per JPEG XS input the box's facts
 # declare (owner 8.12.2026: a feature works only with a LIVE counter showing it ON and a gate that FAILs when it
-# is off). A running input PASSes only when its newest binding line names its declared sender AND no window of
-# its last minute counted a foreign_sender datagram. An input that writes no window line is a NOTE (its sender
-# is off: the lost-slices row grades it). Calls the caller's ok / bad / note; always rc 0.
+# is off). The ONE pass of strih_jxs_lost_summary (mode `sender`, strih-jxs-verify.sh) reads the log. A running
+# input PASSes only when its newest binding line names the sender it must take AND no window of its last minute
+# counted a foreign_sender datagram. The sender it must take is its own declared one, or, while its newest window
+# shows ANOTHER declared camera (the operator's Kamera pick, healed by the launch seed: obs_jxs_inputs.py
+# wanted_settings), that camera's declared sender. An input that writes no window line is a NOTE (its sender is
+# off: the lost-slices row grades it). Calls the caller's ok / bad / note; always rc 0.
 strih_jxs_sender_verify_row() {
-  local log="${1-}" rows name want state bind windows foreign
+  local log="${1-}" rows summary name dcam want shown pick want_eff state sname windows lost frames foreign bind
+  local -A cam_sender=()
   if ! rows="$(_strih_jxs_declared_senders)"; then
     bad "(jxs-sender) the box facts do not render the JPEG XS inputs' senders (above) (issue 1561)"
     return 0
@@ -163,26 +131,38 @@ strih_jxs_sender_verify_row() {
     note "(jxs-sender) no OBS log to read the JPEG XS inputs' sender binding from (issue 1561)"
     return 0
   fi
-  while IFS=$'\t' read -r name want; do
+  while IFS=$'\t' read -r name dcam want; do
+    [ -n "$name" ] && cam_sender["$dcam"]="$want"
+  done <<<"$rows"
+  summary="$(strih_jxs_lost_summary "${STRIH_JXS_WINDOWS:-12}" "${STRIH_JXS_RUNNING_S:-30}" sender < "$log" || true)"
+  while IFS=$'\t' read -r name dcam want; do
     [ -n "$name" ] || continue
-    IFS='|' read -r state bind windows foreign <<<"$(_strih_jxs_sender_state "$log" "$name" "${STRIH_JXS_WINDOWS:-12}" "${STRIH_JXS_RUNNING_S:-30}")"
-    if [ -z "$want" ]; then
+    state="" windows="" foreign="" bind="" shown=""
+    while IFS='|' read -r state sname windows lost frames foreign bind shown; do
+      [ "$sname" = "$name" ] && break
+      state=""
+    done <<<"$summary"
+    want_eff="$want" pick=""
+    if [ -n "$shown" ] && [ "$shown" != - ] && [ "$shown" != "$dcam" ] && [ -n "${cam_sender[$shown]+set}" ]; then
+      want_eff="${cam_sender[$shown]}" pick=" (it shows the operator's pick CAM${shown}, whose declared sender that is)"
+    fi
+    if [ -z "$want_eff" ]; then
       note "(jxs-sender) '${name}': the facts declare no sender for it -- it takes datagrams from any sender (issue 1561)"
     elif [ "${state:-absent}" != running ]; then
       note "(jxs-sender) '${name}': no window line in the last ${STRIH_JXS_RUNNING_S:-30} s of the OBS log -- not running, its binding is not graded (issue 1561)"
-    elif [ "$bind" = "$want" ] && [ "$foreign" = 0 ]; then
-      ok "(jxs-sender) '${name}': takes datagrams only from ${want} (the declared sender), foreign_sender=0 over its last ${windows} window(s)"
-    elif [ "$bind" != "$want" ]; then
+    elif [ "$bind" = "$want_eff" ] && [ "$foreign" = 0 ]; then
+      ok "(jxs-sender) '${name}': takes datagrams only from ${want_eff}${pick:- (the declared sender)}, foreign_sender=0 over its last ${windows} window(s)"
+    elif [ "$bind" != "$want_eff" ]; then
       case "$bind" in
         any) bind="any sender (the filter is OFF)" ;;
         refused) bind="a refused sender value (the filter kept its previous state)" ;;
-        -) bind="no binding line (the filter was never set: an OBS before v0.4.77, or the input runs with jxs_sender empty)" ;;
+        - | "") bind="no binding line (the filter was never set: an OBS before v0.4.77, or the input runs with jxs_sender empty)" ;;
       esac
-      bad "(jxs-sender) '${name}': the running OBS takes datagrams from ${bind}, not only from ${want} -- the launch seeder heals jxs_sender at the next OBS start (obs_jxs_inputs.py --bootstrap now when off air) (issue 1561)"
+      bad "(jxs-sender) '${name}': the running OBS takes datagrams from ${bind}, not only from ${want_eff}${pick} -- the launch seeder writes the right jxs_sender at the next OBS start (off air: obs_jxs_inputs.py --bootstrap now); a LIVE Kamera pick stays black until then, or until rig-mode TEST / EVENT puts the declared camera back (issue 1561)"
     elif [ "$foreign" = - ]; then
       bad "(jxs-sender) '${name}': its window line carries no foreign_sender= -- the running OBS predates the sender filter (obs v0.4.77); deploy the pinned OBS (issue 1561)"
     else
-      bad "(jxs-sender) '${name}': foreign_sender=${foreign} over its last ${windows} window(s) -- datagrams from another address than ${want} reached its port (dropped by the filter); find the host that sends there (issue 1561)"
+      bad "(jxs-sender) '${name}': foreign_sender=${foreign} over its last ${windows} window(s) -- datagrams from another address than ${want_eff}${pick} reached its port (dropped by the filter); find the host that sends there (issue 1561)"
     fi
   done <<<"$rows"
   return 0

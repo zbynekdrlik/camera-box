@@ -14,6 +14,7 @@ The obs log lines are the obs v0.4.82 format strings (jxs-source.cpp `jxs_apply_
 at the pinned tag 9.12.2026; the vendored copy predates obs#134, so they cannot be rendered from vendor/)."""
 import importlib.util
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -238,13 +239,14 @@ def _windows(n=12, fs=0, start=0):
     return [WIN.format(t=f"10:{(start + i * 5) // 60:02d}:{(start + i * 5) % 60:02d}.000", fs=fs) for i in range(n)]
 
 
-def _row(box, log, extra=""):
+def _row(box, log, extra="", boxes_dir=None):
     script = ('set -euo pipefail\n'
               'ok() { printf "PASS %s\\n" "$*"; }; bad() { printf "FAIL %s\\n" "$*"; }; note() { printf "NOTE %s\\n" "$*"; }\n'
               '. "$1/lib/strih-box-facts.sh"\n. "$1/lib/strih-jxs-provision.sh"\n'
               'strih_box_load "$2" >/dev/null\n' + extra + 'strih_jxs_sender_verify_row "$3"\necho DONE\n')
+    env = dict(os.environ, STRIH_BOXES_DIR=str(boxes_dir)) if boxes_dir is not None else None
     r = subprocess.run(["bash", "-c", script, "h", str(SCRIPTS), box, str(log)], capture_output=True, text=True,
-                       timeout=60)
+                       timeout=60, env=env)
     assert r.returncode == 0 and r.stdout.rstrip().endswith("DONE"), (r.stdout, r.stderr)
     assert "unbound variable" not in r.stderr, r.stderr
     return [ln for ln in r.stdout.splitlines() if "(jxs-sender)" in ln]
@@ -305,7 +307,9 @@ def test_an_input_that_writes_no_window_is_a_note(tmp_path):
 
 
 def test_a_box_without_jpeg_xs_inputs_prints_no_row(tmp_path):
-    assert _row("strih-pp", _log(tmp_path, *_windows())) == []
+    # strih-pp declares no JPEG XS input in the joint layout (its cameras move to strih-snv), in either committed one
+    from rig_layout_tree_1569 import boxes_as
+    assert _row("strih-pp", _log(tmp_path, *_windows()), boxes_dir=boxes_as("joint", tmp_path / "boxes")) == []
 
 
 def test_unrendered_facts_fail_the_row(tmp_path):
@@ -385,3 +389,54 @@ def test_the_live_row_grades_every_strih_camera_against_its_cambox(tmp_path):
     lines.append(CAMWIN.format(t="10:00:20.000", fs=150, cam=f"cam{first}", n=first))
     rows = _row("strih-snv", _log(tmp_path, *lines))
     assert rows[0].startswith(f"FAIL (jxs-sender) 'JXS cam{first} src': foreign_sender=150"), rows
+
+
+def _pick_log(tmp_path, bind_ip, fs):
+    """strih-snv's first camera input showing its SECOND declared camera (the operator's Kamera pick)."""
+    ents = json.loads(_render("strih-snv").stdout)["inputs"]
+    a, b = ents[0]["settings"]["jxs_camera"], ents[1]["settings"]["jxs_camera"]
+    lines = [CAMONLY.format(t="09:59:59.000", cam=f"cam{e['settings']['jxs_camera']}",
+                            ip=_camera_ip(e["settings"]["jxs_camera"])) for e in ents[1:]]
+    lines.append(CAMONLY.format(t="09:59:59.500", cam=f"cam{a}", ip=bind_ip))
+    for i in range(3):
+        t = f"10:00:{i * 5:02d}.000"
+        lines.append(CAMWIN.format(t=t, fs=fs, cam=f"cam{a}", n=b))  # the input shows camera b
+        lines += [CAMWIN.format(t=t, fs=0, cam=f"cam{e['settings']['jxs_camera']}", n=e["settings"]["jxs_camera"])
+                  for e in ents[1:]]
+    return _log(tmp_path, *lines), a, b
+
+
+def test_a_pick_the_launch_seed_healed_passes_on_the_picked_cameras_sender(tmp_path):
+    # the seeder gives a pick the picked camera's sender (obs_jxs_inputs.wanted_settings): the filter is ON and right
+    ents = json.loads(_render("strih-snv").stdout)["inputs"]
+    b = ents[1]["settings"]["jxs_camera"]
+    log, a, b = _pick_log(tmp_path, _camera_ip(b), 0)
+    rows = _row("strih-snv", log)
+    assert rows[0].startswith(f"PASS (jxs-sender) 'JXS cam{a} src': takes datagrams only from {_camera_ip(b)} "
+                              f"(it shows the operator's pick CAM{b}"), rows
+    assert all(r.startswith("PASS") for r in rows), rows
+
+
+def test_a_live_pick_that_kept_its_own_sender_fails_naming_the_pick(tmp_path):
+    # a pick made in OBS keeps the input's own sender (the Kamera list writes only the pair): the picture is black
+    log, a, b = _pick_log(tmp_path, _camera_ip(json.loads(_render("strih-snv").stdout)["inputs"][0]["settings"]
+                                               ["jxs_camera"]), 150)
+    rows = _row("strih-snv", log)
+    assert rows[0].startswith(f"FAIL (jxs-sender) 'JXS cam{a} src': the running OBS takes datagrams from "
+                              f"{_camera_ip(a)}, not only from {_camera_ip(b)} (it shows the operator's pick CAM{b}"), rows
+    assert "a LIVE Kamera pick stays black" in rows[0], rows
+
+
+def test_the_summarys_sender_mode_appends_foreign_binding_and_camera(tmp_path):
+    log = _log(tmp_path, ANY.format(t="09:59:58.000"), ONLY.format(t="09:59:59.000", ip="192.0.2.7"),
+               WIN.format(t="10:00:00.000", fs=2), WIN.format(t="10:00:05.000", fs=3),
+               "10:00:06.000: [distroav] jxs-source 'JXS cam9 src': fps=30.00 frames=150 lost_slices=1 camera=9 (issue 1387)")
+    r = subprocess.run(["bash", "-c", 'set -euo pipefail\n. "$1/lib/strih-jxs-verify.sh"\n'
+                        'strih_jxs_lost_summary 12 30 sender < "$2"\nstrih_jxs_lost_summary 12 30 frames < "$2"\n'
+                        'strih_jxs_lost_summary 12 30 < "$2"', "h", str(SCRIPTS), str(log)],
+                       capture_output=True, text=True, timeout=30)
+    assert r.returncode == 0, r.stderr
+    assert r.stdout.splitlines() == [
+        "running|JXS PGM src|2|0|150|5|192.0.2.7|100", "running|JXS cam9 src|1|1|150|-|-|9",
+        "running|JXS PGM src|2|0|150", "running|JXS cam9 src|1|1|150",  # the frames mode and the plain one unchanged
+        "running|JXS PGM src|2|0", "running|JXS cam9 src|1|1"], r.stdout

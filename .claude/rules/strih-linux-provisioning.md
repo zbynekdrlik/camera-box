@@ -76,11 +76,13 @@ file, never a copy of the script (the unified-design ruling, umbrella issue 1357
   companion-pp), or `none` exactly when `STRIH_CAMERAS` is `none`), `STRIH_BKSHADING_RELAYS` (issue
   808: the shading panel's per-cambox relay overrides, `none` on the stream role; `.claude/rules/bkshading.md`). **Run-time facts stay derived on
   the box** — PL1 watts, the CPU plan, the NIC interface name.
-- **Adding a NEW required fact has exactly three test consumers** (issue 1425 added
-  `STRIH_AUDIO_BUFFERING_MS`): append the key at the END of `strih_box_fact_keys`, then update
-  `tests/strih_box_facts_1361.rs` (`FACT_KEYS` + the strih-snv `KEY=value` list),
-  `tests/python/test_strih_https_1399.py` and `tests/python/test_obs_box_stream_role_1412.py` (both pin
-  the tail of the key list). Every other fixture copies the real `scripts/strih-boxes/*.env`, so the four
+- **Adding a NEW required fact at the end of the list has eight test consumers** (issue 1425 added
+  `STRIH_AUDIO_BUFFERING_MS` with three; issue 1553 counted eight when it appended the sender nice + slice):
+  append the key at the END of `strih_box_fact_keys`, then update `tests/strih_box_facts_1361.rs`
+  (`FACT_KEYS` + the strih-snv `KEY=value` list), and the tail pins of `tests/python/test_strih_https_1399.py`,
+  `test_obs_box_stream_role_1412.py`, `test_strih_dante_terms_1513.py`, `test_jxs_camera_resend_1553.py`,
+  `test_strih_egress_pacing_1553.py`, `test_strih_nic_rename_1502.py` and `test_obs_box_xfce_1466.py`
+  (each counts keys from the end; `grep -rn "strih_box_fact_keys" tests/` lists them). Every other fixture copies the real `scripts/strih-boxes/*.env`, so the four
   fact files carrying the key is enough; the 1361 golden renders no raw fact.
   - **A key placed mid-list (issue 1425: `STRIH_DANTE_RX_STAMP_MARGIN_MS` right after
     `STRIH_DANTE_TX_TRACK`, so a concurrent lane appending at the end merges clean) moves two more

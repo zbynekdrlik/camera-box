@@ -498,17 +498,21 @@ def test_verify_strih_passes_a_strih_without_cameras(joint, tmp_path):
     out = home / ".config" / "obs-studio" / "plugin_config" / "distroav" / "jxs-output.json"
     out.parent.mkdir(parents=True)
     out.write_text('{"enabled": true, "jxs_target": "10.77.8.204:7100", "jxs_stream_id": 100, "jxs_cores": "", '
-                   '"resend_hold_ms": 7, "resend_cap": 64}')  # issue 1553: step 6 writes the resend reserve
+                   '"resend_hold_ms": 7, "resend_cap": 64, '  # issue 1553: step 6 writes the resend reserve
+                   '"send_nice": -5, "send_slice_100us": 3, "send_fifo_prio": 0}')  # + the sender's nice / slice
     man = tmp_path / "jxs-seed.json"
+    # issue 1553: the sender's RLIMIT_NICE grant in a temp limits.d (never the host's /etc), no obs process (no /proc)
     body = (PROVISION + JXS + 'ok() { echo "OK $1"; }\nnote() { echo "NOTE $1"; }\nbad() { echo "BAD $1"; }\n'
             "strih_operator_obs_running() { return 1; }\nSTRIH_JXS_SEED_MANIFEST=$2\nWS_HOST=127.0.0.1\n"
+            'STRIH_JXS_LIMITS_DIR=$4\nSTRIH_JXS_OBS_PID=\nmkdir -p "$4"\n'
+            'strih_jxs_send_nice_grant_text "$(stat -c %U "$3")" -5 > "$(strih_jxs_send_nice_grant_path)"\n'
             "STRIH_JXS_OBS_PORT=1\nstrih_jxs_config_verify_row \"$3\"")
-    rows = _ok(_bash(body, "strih-pp", str(man), str(home), boxes=joint))
+    rows = _ok(_bash(body, "strih-pp", str(man), str(home), str(tmp_path / "limits.d"), boxes=joint))
     assert "BAD" not in rows, rows
     assert "NOTE (jxs-seed) this box's facts declare no JPEG XS input" in rows
     assert "OK (jxs-output)" in rows and "10.77.8.204:7100" in rows
     man.write_text("{}\n")
-    rows = _ok(_bash(body, "strih-pp", str(man), str(home), boxes=joint))
+    rows = _ok(_bash(body, "strih-pp", str(man), str(home), str(tmp_path / "limits.d"), boxes=joint))
     assert "BAD (jxs-seed)" in rows and "declare no JPEG XS input" in rows, rows
 
 

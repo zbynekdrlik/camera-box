@@ -25,6 +25,7 @@ PROVISION = SCRIPTS / "lib" / "strih-provision.sh"
 BASELINE = SCRIPTS / "lib" / "obs-box-baseline.sh"
 SCHED = SCRIPTS / "lib" / "strih-jxs-send-sched.sh"
 USER = subprocess.run(["id", "-un"], capture_output=True, text=True).stdout.strip()
+GROUP = subprocess.run(["id", "-gn"], capture_output=True, text=True).stdout.strip()
 
 
 def _fact(box, key):
@@ -101,12 +102,15 @@ def _fakes(tmp_path, have="0 0", pid="4242", prlimit_rc=0):
                                f'*) exit {prlimit_rc} ;; esac\n')
     for f in b.iterdir():
         f.chmod(0o755)
-    return {"PATH": f"{b}:{os.environ['PATH']}", "STRIH_JXS_LIMITS_DIR": str(tmp_path / "limits.d")}, log
+    # the grant is root:root on a box; a non-root test writes it as its own user through the same writer
+    return {"PATH": f"{b}:{os.environ['PATH']}", "STRIH_JXS_LIMITS_DIR": str(tmp_path / "limits.d"),
+            "STRIH_JXS_GRANT_OWNER": f"{USER}:{GROUP}"}, log
 
 
 def _apply(tmp_path, box="strih-snv", **kw):
     env, log = _fakes(tmp_path, **kw)
-    r = _bash('strih_box_load "$1" >/dev/null\nstrih_jxs_send_nice_grant_apply "$2"', box, "newlevel", env=env)
+    r = _bash('strih_box_load "$1" >/dev/null\nstrih_jxs_send_nice_grant_apply "$2"', box, "newlevel", env=env,
+              baseline=True)
     return r, tmp_path / "limits.d" / f"95-{box}-jxs-send-nice.conf", log
 
 
@@ -115,6 +119,7 @@ def test_step6_writes_the_grant_and_raises_the_running_user_manager(tmp_path):
     assert r.returncode == 0, r.stderr
     assert f.read_text().splitlines()[-1] == "newlevel   -   nice   -5"
     assert stat.S_IMODE(f.stat().st_mode) == 0o644
+    assert "written" in r.stdout, r.stdout
     calls = log.read_text().splitlines()
     assert calls == ["--pid 4242 --nice --noheadings --output SOFT,HARD", "--pid 4242 --nice=25:25"], calls
     assert "raised user@1000.service (pid 4242) RLIMIT_NICE" in r.stdout and "next start" in r.stdout
@@ -125,10 +130,19 @@ def test_step6_writes_the_grant_and_raises_the_running_user_manager(tmp_path):
     assert log.read_text().splitlines() == ["--pid 4242 --nice --noheadings --output SOFT,HARD"]
 
 
-def test_a_manager_above_the_grant_is_never_lowered(tmp_path):
-    r, _, log = _apply(tmp_path, have="40 40")
-    assert r.returncode == 0 and "already holds" in r.stdout
+@pytest.mark.parametrize("have", ["40 40", "unlimited unlimited", "25 unlimited"])
+def test_a_manager_at_or_above_the_grant_is_never_touched(tmp_path, have):
+    r, _, log = _apply(tmp_path, have=have)
+    assert r.returncode == 0 and "already holds" in r.stdout, r.stdout
     assert not any("--nice=" in c for c in log.read_text().splitlines())
+
+
+@pytest.mark.parametrize("have, raise_to", [("0 40", "25:40"), ("0 unlimited", "25:unlimited"), ("0 0", "25:25"),
+                                            ("garbage", "25:25")])
+def test_a_raise_lifts_the_soft_limit_and_never_lowers_the_hard_one(tmp_path, have, raise_to):
+    r, _, log = _apply(tmp_path, have=have)
+    assert r.returncode == 0 and f"-> {raise_to}" in r.stdout, r.stdout
+    assert log.read_text().splitlines()[-1] == f"--pid 4242 --nice={raise_to}"
 
 
 def test_a_refused_raise_is_a_warning_and_the_file_still_lands(tmp_path):
@@ -222,6 +236,26 @@ def test_the_file_row_fails_a_missing_or_other_value(tmp_path, keys, why):
 def test_a_missing_grant_fails(tmp_path):
     rows = _rows(tmp_path, grant=False)
     assert rows[1].startswith("FAIL (jxs-send-grant)") and "missing or differs" in rows[1], rows
+
+
+def test_an_unlimited_obs_limit_passes_the_live_row(tmp_path):
+    rows = _rows(tmp_path, proc=_proc(tmp_path, nice_limit="unlimited"))
+    assert rows[-1].startswith("PASS (jxs-send-live)") and not any(r.startswith("FAIL") for r in rows), rows
+
+
+def test_a_grant_with_the_right_text_but_another_mode_is_rewritten(tmp_path):
+    _, f, _ = _apply(tmp_path)
+    f.chmod(0o600)
+    r, f, _ = _apply(tmp_path, have="25 25")
+    assert "written" in r.stdout and stat.S_IMODE(f.stat().st_mode) == 0o644, r.stdout
+
+
+def test_the_loader_names_every_refused_link_fact_in_one_call():
+    r = _bash('strih_box_jxs_link_facts_ok stream "none" "maybe" "none" "-5" "3" "p: "')
+    assert r.returncode != 0
+    assert "p: STRIH_JXS_PROGRAM_RESEND 'maybe'" in r.stderr and "p: STRIH_JXS_SEND_NICE '-5'" in r.stderr, r.stderr
+    assert "p: STRIH_JXS_SEND_SLICE_100US '3'" in r.stderr, r.stderr
+    assert _bash('strih_box_jxs_link_facts_ok strih "1:7001" "none" "on" "-5" "3" "p: "').returncode == 0
 
 
 def test_an_obs_started_before_the_grant_fails_the_live_row(tmp_path):

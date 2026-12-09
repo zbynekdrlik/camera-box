@@ -27,9 +27,10 @@
 #                                               `(jxs-send-live)` rows (the caller's ok / bad / note)
 # Tests: tests/python/test_jxs_send_sched_1553.py.
 
-# Overridable (test seams); the defaults are the box paths. STRIH_JXS_USER_MANAGER_PID, when SET, replaces the
-# `systemctl show -p MainPID user@<uid>.service` read (0 = no manager runs).
-STRIH_JXS_LIMITS_DIR="${STRIH_JXS_LIMITS_DIR:-/etc/security/limits.d}"
+# Overridable (test seams); the defaults are the box paths (the limits dir follows the baseline's OBS_BOX_LIMITS_DIR).
+# STRIH_JXS_USER_MANAGER_PID, when SET, replaces the `systemctl show -p MainPID user@<uid>.service` read (0 = no
+# manager runs); STRIH_JXS_GRANT_OWNER the grant's owner (root:root).
+STRIH_JXS_LIMITS_DIR="${STRIH_JXS_LIMITS_DIR:-${OBS_BOX_LIMITS_DIR:-/etc/security/limits.d}}"
 STRIH_JXS_PROC="${STRIH_JXS_PROC:-/proc}"
 
 # strih_jxs_send_sched_facts -> `<nice> <slice>` of the loaded box (`none none` on the stream role). rc 1 when the
@@ -64,6 +65,18 @@ _strih_jxs_rlimit_nice_want() {
   printf '%s\n' $(( 20 + ${1#-} ))
 }
 
+# _strih_jxs_rlimit_at_least VALUE WANT -> rc 0 when a prlimit value (a whole number or `unlimited`) is >= WANT.
+_strih_jxs_rlimit_at_least() {
+  [ "${1-}" = unlimited ] && return 0
+  [[ "${1-}" =~ ^[0123456789]+$ ]] && [ "$1" -ge "${2:-0}" ]
+}
+
+# _strih_jxs_rlimit_raised HARD WANT -> the hard limit a raise sets: the current one when it already holds WANT (a
+# raise never lowers a limit), else WANT.
+_strih_jxs_rlimit_raised() {
+  if _strih_jxs_rlimit_at_least "${1-}" "${2:-0}"; then printf '%s\n' "$1"; else printf '%s\n' "${2:-0}"; fi
+}
+
 # strih_jxs_send_nice_grant_apply USER -> setup-strih step 6's grant: the limits.d file as its render (written
 # when it differs, 0644, removed when the box's nice needs none), then the RUNNING user manager raised to it with
 # prlimit (best effort: a failure is a WARN, the file applies at the next boot). rc 1 on a failed file write.
@@ -80,14 +93,10 @@ strih_jxs_send_nice_grant_apply() {
     fi
     return 0
   fi
-  if [ -f "$file" ] && [ ! -L "$file" ] && [ "$(cat "$file")" = "$text" ]; then
-    echo "  JPEG XS sender nice: ${file} unchanged (${user} may run at nice ${nice})"
-  else
-    mkdir -p "$STRIH_JXS_LIMITS_DIR" || return 1
-    printf '%s\n' "$text" >"${file}.new" && chmod 0644 "${file}.new" && mv -fT "${file}.new" "$file" \
-      || { rm -f "${file}.new"; echo "strih-jxs: cannot write ${file} (issue 1553)" >&2; return 1; }
-    echo "  JPEG XS sender nice: ${file} written (${user} may run at nice ${nice}; pam_limits applies it at the next user@ start)"
-  fi
+  mkdir -p "$STRIH_JXS_LIMITS_DIR" || return 1
+  # the ONE compare-then-write of the baseline (content, mode AND owner; root:root like every limits.d file)
+  printf '%s\n' "$text" | obs_box_write_if_changed "$file" 0644 "${STRIH_JXS_GRANT_OWNER:-root:root}" \
+    "JPEG XS sender nice grant (${user} may run at nice ${nice}; pam_limits applies it at the next user@ start)" || return 1
   want="$(_strih_jxs_rlimit_nice_want "$nice")"
   uid="$(id -u "$user" 2>/dev/null || true)"
   if [ -n "${STRIH_JXS_USER_MANAGER_PID+set}" ]; then
@@ -101,10 +110,10 @@ strih_jxs_send_nice_grant_apply() {
   esac
   have="$(prlimit --pid "$pid" --nice --noheadings --output SOFT,HARD 2>/dev/null || true)"
   read -r soft hard <<<"$have" || true
-  if [[ "${soft-}" =~ ^[0123456789]+$ ]] && [[ "${hard-}" =~ ^[0123456789]+$ ]] && [ "$soft" -ge "$want" ] && [ "$hard" -ge "$want" ]; then
+  if _strih_jxs_rlimit_at_least "${soft-}" "$want" && _strih_jxs_rlimit_at_least "${hard-}" "$want"; then
     echo "  JPEG XS sender nice: user@${uid}.service (pid ${pid}) already holds RLIMIT_NICE ${soft}/${hard} >= ${want}"
-  elif prlimit --pid "$pid" --nice="${want}:${want}" 2>/dev/null; then
-    echo "  JPEG XS sender nice: raised user@${uid}.service (pid ${pid}) RLIMIT_NICE ${have:-?} -> ${want}:${want}; OBS takes it at its next start (restart strih-obs.service off air)"
+  elif prlimit --pid "$pid" --nice="${want}:$(_strih_jxs_rlimit_raised "${hard-}" "$want")" 2>/dev/null; then
+    echo "  JPEG XS sender nice: raised user@${uid}.service (pid ${pid}) RLIMIT_NICE ${have:-?} -> ${want}:$(_strih_jxs_rlimit_raised "${hard-}" "$want"); OBS takes it at its next start (restart strih-obs.service off air)"
   else
     echo "  WARN: could not raise user@${uid}.service (pid ${pid}) RLIMIT_NICE to ${want} -- the grant applies at the next boot (issue 1553)"
   fi
@@ -202,7 +211,7 @@ strih_jxs_send_sched_rows() {
   if [ -n "$want" ]; then
     lim="$(awk '/^Max nice priority/ { print $4; exit }' "${STRIH_JXS_PROC}/${pid}/limits" 2>/dev/null || true)"
     soft="$lim"
-    if ! [[ "$soft" =~ ^[0123456789]+$ ]] || [ "$soft" -lt "$want" ]; then
+    if ! _strih_jxs_rlimit_at_least "$soft" "$want"; then
       bad "(jxs-send-live) the running OBS (pid ${pid}) holds RLIMIT_NICE '${lim:-unreadable}', below ${want}: the sender's nice ${nice} is refused -- it started before the grant; restart strih-obs.service off air (after setup-strih step 6 raised user@), or reboot (issue 1553)"
     fi
   fi
