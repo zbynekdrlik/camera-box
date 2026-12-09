@@ -1,5 +1,7 @@
 # ndi-halving-watchdog (#1203) — install / live-verify / arm / enable (SHIPS DISABLED)
 
+> issue 1584: `<strih-snv>` / `<stream-snv>` = that box's address from its fleet fact (`. scripts/lib/obs-fleet.sh; obs_fleet_host strih-snv`), `<mbc>` = mbc's Dante address (`DSYNC_FLEET_HANDED_OVER`, scripts/lib/dantesync-fleet.sh); never a typed address.
+
 DEV1-side NDI per-connection rate-halving auto-heal. A sibling of the dev1 alert-watchdog family
 (network-reach #1001 / frozen-input #1052 / bundle-state #732 / cadence #794 / asio-starve #1023) —
 but with a CURE arm none of the siblings has, shipping GATED OFF. The units are COMMITTED but NOT
@@ -43,7 +45,7 @@ safe) or confirm the restore's genlock_fifo default is right for it first. Read 
 their recv-timing lines:
 
 ```bash
-sshpass -p newlevel ssh -o StrictHostKeyChecking=no newlevel@10.77.9.204 \
+sshpass -p newlevel ssh -o StrictHostKeyChecking=no newlevel@<stream-snv> \
   'powershell -NoProfile -Command "gc (gci $env:APPDATA\obs-studio\logs\*.txt | sort LastWriteTime | select -last 1).FullName -Tail 400"' \
   | grep -oE "recv-timing #797 '[^']+'" | sort -u
 ```
@@ -102,7 +104,7 @@ persistent restore failure. This is why the cure ships OFF and is armed only del
 
 | Env | Default | Meaning |
 |---|---|---|
-| `NDI_HALVING_RECEIVER` | `stream\|10.77.9.204` | box whose OBS log carries recv-timing #797 + the cure target |
+| `NDI_HALVING_RECEIVER` | `stream\|<stream-snv>` | box whose OBS log carries recv-timing #797 + the cure target |
 | `NDI_HALVING_SENDER` | `strih` | 2ME PGM producer (no-double-page guard only) |
 | `NDI_HALVING_INPUTS` | `NDI 2ME PGM\|30` | `;`-list of `<input>\|<expected_fps>` (SET to the live set) |
 | `NDI_HALVING_SELFHEAL` | `0` | arm the reattach cure (1); default OFF = alert-only |

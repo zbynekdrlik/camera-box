@@ -1,5 +1,7 @@
 # mv-fps-alert-watchdog — install note (#1083, continuation of #771)
 
+> issue 1584: `<strih-snv>` / `<stream-snv>` = that box's address from its fleet fact (`. scripts/lib/obs-fleet.sh; obs_fleet_host strih-snv`), `<mbc>` = mbc's Dante address (`DSYNC_FLEET_HANDED_OVER`, scripts/lib/dantesync-fleet.sh); never a typed address.
+
 The Multiview-fps alert watchdog (`scripts/mv-fps-alert-watchdog.sh`) closes the LIVE half of #771:
 #771 shipped the observability CORE — vendored libobs `render_display()` emits
 `multiview-audit: monitor=N divisor=D rendered_fps=X target=Z floor=F cx=.. cy=..` ~every 5 s per
@@ -108,7 +110,7 @@ systemctl --user disable --now mv-fps-alert-watchdog.timer
 
 | Var | Default | Meaning |
 |---|---|---|
-| `MV_FPS_BOXES` | `strih\|10.77.9.202\|strih` | boxes to watch: `name\|ip\|os` (os = linux\|win\|strih; `strih` = platform resolved by `scripts/lib/strih-log-read.sh` `strih_log_os`, issue 1360) |
+| `MV_FPS_BOXES` | `strih\|<strih-snv>\|strih` | boxes to watch: `name\|ip\|os` (os = linux\|win\|strih; `strih` = platform resolved by `scripts/lib/strih-log-read.sh` `strih_log_os`, issue 1360) |
 | `MV_FPS_GATE_BIN` | `<repo>/target/release/mv-fps-gate` | the `mv-fps-gate` decision-engine binary |
 | `MV_FPS_ALERT_CONFIRM_THRESHOLD` | `2` | consecutive below-floor reads before paging |
 | `MV_FPS_ALERT_THROTTLE_PASSES` | `12` | passes between repeat alerts for the same collapse (~1h) |

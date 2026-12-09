@@ -3,7 +3,7 @@
 (`avlatency`: meracia zvuková cesta — latencia oproti baseline).
 
 WHY: after a production the mbc measurement-audio chain (cam2 painter QPSK marker → HDMI speaker →
-measurement mic → mbc Ableton on 10.77.7.232 → Dante → stream OBS ASIO input `mbc`) can pick up a DC
+measurement mic → mbc Ableton → Dante → stream OBS ASIO input `mbc`) can pick up a DC
 LATENCY step and NOTHING between productions catches it — the #748 preflight only runs IN a full
 ~300 s E2E, and the #1310 watchdog only proves the marker is AUDIBLE, not ALIGNED. The one
 always-available latency-ish signal, the stream dock `av_offset_recent_med_ms`, is PIN-RELATIVE (it

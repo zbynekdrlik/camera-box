@@ -152,7 +152,7 @@ LIPSYNC_ARRIVAL_READ_ATTEMPTS="${LIPSYNC_ARRIVAL_READ_ATTEMPTS:-4}"      # pull+
 LIPSYNC_ARRIVAL_READ_RETRY_SLEEP="${LIPSYNC_ARRIVAL_READ_RETRY_SLEEP:-3}" # settle between those retries
 # The stream OBS box that carries the mbc measurement audio (targets.md; env names match
 # scripts/recording-e2e.sh so an operator setting them once covers both scripts).
-STREAM="${STREAM:-10.77.9.204}"
+STREAM="${STREAM:-$(obs_fleet_host stream-snv)}"  # issue 1584: the fleet fact
 STREAM_USER="${STREAM_USER:-newlevel}"
 STREAM_PW="${STREAM_PW:-newlevel}"
 

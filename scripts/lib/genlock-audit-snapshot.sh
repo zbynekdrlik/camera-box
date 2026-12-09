@@ -58,7 +58,7 @@ genlock_audit_snapshot_read() {
 genlock_audit_snapshot_capture() {
   local label="${1:-}" outfile="${2:-}"
   [ -n "$outfile" ] || return 0
-  local host="${STRIH:-10.77.9.202}" raw=""
+  local host="${STRIH:-$(obs_fleet_host strih-snv 2>/dev/null)}" raw=""
   if [ -n "${GENLOCK_AUDIT_SNAPSHOT_READER_CMD:-}" ]; then
     raw="$($GENLOCK_AUDIT_SNAPSHOT_READER_CMD "$host" "$label" 2>/dev/null || true)"
   else

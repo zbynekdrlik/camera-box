@@ -85,7 +85,7 @@ esac
 # -- config (all env-overridable) ---------------------------------------------------------------
 # The box whose OBS log carries the per-camera `received=` counters, as "name|ip". strih receives the
 # RAW camera NDI at its native delivery rate; stream only sees 2ME PGM (30 fps) + interkom.
-CADENCE_BOX="${CADENCE_BOX:-strih|10.77.9.202}"
+CADENCE_BOX="${CADENCE_BOX:-strih|$(obs_fleet_host strih-snv)}"  # issue 1584: the fleet fact
 CADENCE_NAME="${CADENCE_BOX%%|*}"; CADENCE_IP="${CADENCE_BOX##*|}"
 # Watched source names on the box, ';'-separated (names contain spaces). SET THIS to the strih
 # labels of the currently-active cameras at enable time (like FROZEN_INPUT_SOURCES) -- the default is

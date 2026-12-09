@@ -194,7 +194,8 @@ EOF
 # dev2 because the stream box's ML load caused OBS render lag during live). Prints the schtasks
 # commands (single-sourced in avsync_disable_stream_tasks_cmds) for the win-stream-snv MCP Shell.
 retire_plan() {
-  local mcp="win-stream-snv" box_ip="10.77.9.204"
+  local mcp="win-stream-snv" box_ip
+  box_ip="$(obs_fleet_host stream-snv)"
   cat <<PLAN
 # ===== #1331 avsync stream-box RETIREMENT plan (${mcp}, ${box_ip}) =====
 # The A/V-sync (SyncNet) measurement moved OFF this encoding box onto dev2 (scripts/
@@ -213,7 +214,7 @@ PLAN
 
 main() {
   local interval_min=5 mode=install
-  # issue 1474: every plan here targets the stream box at 10.77.9.204 as a WINDOWS box (scheduled tasks,
+  # issue 1474: every plan here targets the stream box (stream-snv's fleet address) as a WINDOWS box (scheduled tasks,
   # C:\avsync). Since issue 1462 that address is the Linux stream-snv, so both modes refuse it through
   # the ONE class gate (the stream's SyncNet measurement runs on dev2, scripts/avsync-measure-dev2.sh).
   # shellcheck source=scripts/lib/obs-fleet.sh
@@ -227,10 +228,11 @@ main() {
       *) echo "unknown arg: $1" >&2; usage >&2; exit 2 ;;
     esac
   done
-  obs_fleet_refuse_linux_target 10.77.9.204 avsync-watchdog-install.sh || exit 2
+  obs_fleet_refuse_linux_target "$(obs_fleet_host stream-snv)" avsync-watchdog-install.sh || exit 2
   if [ "$mode" = "retire" ]; then retire_plan; return 0; fi
 
-  local mcp="win-stream-snv" box_ip="10.77.9.204"
+  local mcp="win-stream-snv" box_ip
+  box_ip="$(obs_fleet_host stream-snv)"
   local vlc_monitor_xml keepalive_xml
   vlc_monitor_xml="$(build_boot_task_xml "avsync-vlc-monitor" 'C:\avsync\avsync-vlc-monitor.ps1' \
     "#807 camera-box avsync-vlc-monitor -- self-verifying VLC program-audio babysitter")"

@@ -2612,6 +2612,28 @@ def _query_box_status(host, password):
     raise last_exc
 
 
+def _fleet_default_host(name):
+    """issue 1584: the address of fleet box NAME from the ONE fleet list (scripts/lib/obs-fleet.sh,
+    read by scripts/obs_fleet_table.py next to this script), never a literal here. Imported lazily:
+    obs_phase2.py is also installed ALONE on the OBS boxes, where no subcommand that reaches this
+    runs without an explicit host. A missing table or row exits 2 by name."""
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    try:
+        import obs_fleet_table
+        host = obs_fleet_table.fleet_host(name)
+    except (ImportError, OSError, RuntimeError) as exc:
+        sys.exit(f"obs_phase2: no host given and the fleet list is not readable ({exc}) -- pass the host")
+    if not host:
+        sys.exit(f"obs_phase2: no host given and the fleet list has no {name} row -- pass the host")
+    return host
+
+
+
+def _fleet_host_arg(value):
+    """argparse type: `fleet:<box>` -> that box's fleet address (_fleet_default_host), else VALUE as given."""
+    return _fleet_default_host(value[len("fleet:"):]) if value.startswith("fleet:") else value
+
+
 def rig_busy_check(a):
     """#406/#312 item5: query BOTH strih and stream OBS WebSocket for GetStreamStatus.outputActive
     and GetRecordStatus.outputActive (4 booleans total) and report whether the rig is genuinely busy
@@ -3460,8 +3482,12 @@ def main():
     # #406/#312 item5: `rig-busy-check` queries TWO hosts (strih + stream), not the single --host
     # every other subcommand takes above — its own parser, added separately.
     rbc = sub.add_parser("rig-busy-check")
-    rbc.add_argument("--strih-host", default=os.environ.get("STRIH_HOST", "10.77.9.202"))
-    rbc.add_argument("--stream-host", default=os.environ.get("STREAM_HOST", "10.77.9.204"))
+    # issue 1584: no address here; the default names the fleet BOX, resolved by _fleet_host_arg only
+    # when this subcommand runs without the flag (argparse converts a string default with `type`)
+    rbc.add_argument("--strih-host", type=_fleet_host_arg,
+                     default=os.environ.get("STRIH_HOST", "fleet:strih-snv"))
+    rbc.add_argument("--stream-host", type=_fleet_host_arg,
+                     default=os.environ.get("STREAM_HOST", "fleet:stream-snv"))
     rbc.add_argument("--password", default=os.environ.get("OBS_PASSWORD", ""))
     a = ap.parse_args()
     handler = {"setup": setup, "teardown": teardown, "record": record,

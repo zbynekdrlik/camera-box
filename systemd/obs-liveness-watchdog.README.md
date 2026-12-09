@@ -1,10 +1,12 @@
 # obs-liveness-watchdog — install note (#391)
 
+> issue 1584: `<strih-snv>` / `<stream-snv>` = that box's address from its fleet fact (`. scripts/lib/obs-fleet.sh; obs_fleet_host strih-snv`), `<mbc>` = mbc's Dante address (`DSYNC_FLEET_HANDED_OVER`, scripts/lib/dantesync-fleet.sh); never a typed address.
+
 The broadcast-OBS liveness watchdog (`scripts/obs-liveness-watchdog.sh`) is the safety net for
-#391: stream OBS (10.77.9.204) was hung "(Not Responding)" for **~25 HOURS** (obs64 pegged ~168%
+#391: stream OBS (stream-snv) was hung "(Not Responding)" for **~25 HOURS** (obs64 pegged ~168%
 CPU, `Responding=False`, 16.0% frames-missed-due-to-render-lag) and **nothing detected it** — the
 user found it manually a day later. The watchdog polls both broadcast OBS boxes (strih
-10.77.9.202, stream 10.77.9.204) over OBS WebSocket `GetStats` on a **dev1 systemd --user timer**,
+<strih-snv>, stream <stream-snv>) over OBS WebSocket `GetStats` on a **dev1 systemd --user timer**,
 runs the strict `camera_box::obs_watchdog::classify` verdict, and — once a wedge is **confirmed**
 over 2 consecutive passes — fires a Discord alert immediately. It is the Windows-OBS sibling of the
 #281/#350 `rig-restore-watchdog`.
@@ -99,7 +101,7 @@ systemctl --user disable --now obs-liveness-watchdog.timer
 | `OBS_WATCHDOG_CONFIRM_THRESHOLD` | `2` | consecutive wedge readings before alerting |
 | `OBS_WATCHDOG_ALERT_THROTTLE_PASSES` | `10` | passes between repeat alerts for the same condition |
 | `OBS_WATCHDOG_WINDOW_S` | `4` | GetStats delta measurement window (seconds) per pass |
-| `STRIH_HOST` / `STREAM_HOST` | `10.77.9.202` / `10.77.9.204` | broadcast box addresses |
+| `STRIH_HOST` / `STREAM_HOST` | `<strih-snv>` / `<stream-snv>` | broadcast box addresses |
 | `STRIH_TARGET_FPS` / `STREAM_TARGET_FPS` | `60` / `30` | final mixed 60+30 topology targets |
 | `OBS_PASSWORD_STRIH` | (empty) | strih OBS WS pw; stream is no-auth |
 | `PROBE_BIN_DIR` | (unset) | dir containing the `obs-watchdog-gate` CI artifact binary |

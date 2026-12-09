@@ -4,7 +4,7 @@
 # holds NOTHING big (#193).
 #
 # WHY (#193): OBS records the 0.7-6 GB program file on the powerful Windows stream box
-# (10.77.9.204 — strong CPU, lots of RAM, fast disks). The OLD harness DOWNLOADED that
+# (stream-snv — strong CPU, lots of RAM, fast disks). The OLD harness DOWNLOADED that
 # multi-GB file over the LAN to dev1 (a slow PC meant only to run Claude) and decoded +
 # rqrr'd it there — the root of the slow transfers, the dev1 OOM (#187), the 14GB+ disk fill,
 # and the repeated stalls. The FIX runs the decode IN PLACE on the box that holds the video.
@@ -39,13 +39,15 @@
 # default) is UNCHANGED — still the pure text-only plan for a human/MCP operator run.
 #
 # Env:
-#   STREAM_BOX (default 10.77.9.204) — ssh/MCP target.
+#   STREAM_BOX (default stream-snv's fleet address, issue 1584) — ssh/MCP target.
 #   STREAM_USER / STREAM_PW (default newlevel / newlevel, per targets.md) — --execute only.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=scripts/lib/win-ssh-exec.sh
 . "$HERE/lib/win-ssh-exec.sh"
+# shellcheck source=scripts/lib/obs-fleet.sh
+command -v obs_fleet_host >/dev/null 2>&1 || . "$HERE/lib/obs-fleet.sh"  # issue 1584: box addresses = fleet facts
 
 # Build the PowerShell command line that runs the verdict ON the stream box. RUST_LOG=info so
 # the per-recording decode progress is visible (the agent's liveness signal). The verdict
@@ -79,7 +81,7 @@ build_onbox_command() {
 # Parse flags + emit the full plan. Wrapped in a function so SOURCING the script (a unit test
 # calling build_onbox_command) does NOT trigger arg-parsing against the sourcing shell's $@.
 main() {
-  local STREAM_BOX="${STREAM_BOX:-10.77.9.204}"
+  local STREAM_BOX="${STREAM_BOX:-$(obs_fleet_host stream-snv)}"
   local STREAM_USER="${STREAM_USER:-newlevel}"
   local STREAM_PW="${STREAM_PW:-newlevel}"
   local VERDICT_EXE='C:\camera-box\recording-verdict.exe'

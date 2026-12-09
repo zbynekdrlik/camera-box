@@ -11,7 +11,7 @@ set -euo pipefail
 # any operator folder are always protected).
 #
 # Modes (issue 1317 part 3: there is NO default box -- name one; the old default was the Windows
-# strih PC at 10.77.9.202, RETIRED at the M4 cut-over, whose address is the Linux strih-snv now):
+# strih PC, RETIRED at the M4 cut-over, whose address is the Linux strih-snv now):
 #   --box <fleet-name>           the fleet-list way (scripts/lib/obs-fleet.sh): the box's host + CLASS
 #                                pick the driver -- windows-genlock -> the .ps1 driver below;
 #                                linux-genlock (strih-snv, imag) -> ssh + --local-sweep, like --imag.
@@ -34,7 +34,7 @@ set -euo pipefail
 # Usage:
 #   scripts/obs-backup-retention.sh --box strih-snv                     # dry-run on strih-snv (linux, bash)
 #   scripts/obs-backup-retention.sh --box stream                       # dry-run on stream (win .ps1)
-#   scripts/obs-backup-retention.sh --host 10.77.9.204                 # dry-run on stream (win), by address
+#   scripts/obs-backup-retention.sh --host <stream address>          # dry-run on stream (win), by address
 #   scripts/obs-backup-retention.sh --imag                             # dry-run on imag (bash)
 #   scripts/obs-backup-retention.sh --box strih-snv --execute           # SUPERVISOR only
 #   scripts/obs-backup-retention.sh --imag --execute                   # SUPERVISOR only

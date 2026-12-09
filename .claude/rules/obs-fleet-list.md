@@ -369,6 +369,36 @@ imag-nb was returned to the owner 16.9.2026 (10.77.9.182 dark). Its `OBS_FLEET` 
   `dantesync-clock` `DANTE_CLOCK_OBS_NODES` + `mv-fps` `MV_FPS_BOXES` + `deploy-genlock-fleet`'s
   empty `--boxes` default dropped imag (imag stays a valid EXPLICIT deploy target).
 
+## An SNV PC address is a FACT, never a literal (issue 1584, the SNV renumber)
+
+The owner gives the SNV PCs new fixed addresses one PC at a time (remoteos-mcp#162). So every address
+lives on ONE fact line and every consumer reads it:
+
+| Box | The fact | Mirror (pinned equal) |
+|---|---|---|
+| strih-snv / stream-snv LAN | `STRIH_IP` in `scripts/strih-boxes/<box>.env` | its `OBS_FLEET` row (the issue-1361 loader refuses a mismatch) |
+| strih-snv / stream-snv Dante leg | `STRIH_PROGRAM_VBAN_LEG_ADDR` (`dhcp:<subnet>` or `static:<addr>/24`, `obs-vban-receive.md`) | none |
+| resolume-snv LAN + Dante | its `win_net_layout_declared` block (`scripts/lib/win-net-layout.sh`; the NDI allow-list derives from the LAN value) | its `OBS_FLEET` row once it dials an address (today `resolume.lan`) |
+| companion-snv | `STRIH_COMPANION_HOST` in both SNV fact files | each other (one value per venue) |
+| mbc (Dante) | its entry in `DSYNC_FLEET_HANDED_OVER` (`scripts/lib/dantesync-fleet.sh`) | none |
+| dev1 | none: the lease host is resolved from `dev1.local` (`scripts/lib/obs-box-lease-host.sh`) | |
+
+- **Readers:** bash `obs_fleet_host <box>` (lazy-source `scripts/lib/obs-fleet.sh` with
+  `command -v obs_fleet_host || . .../obs-fleet.sh`); python `scripts/obs_fleet_table.py`
+  `fleet_host()` / `fleet_name_for_host()` (a file installed ALONE on a box imports it lazily, inside the
+  code path that needs it: `obs_phase2.py`'s `fleet:<box>` argparse default). A dev1 unit names the BOX
+  (`FROZEN_INPUT_RECEIVER=strih|strih-snv`, resolved every pass), so a flip needs no unit reinstall.
+  Docstrings / `--help` / README examples write `<strih-snv>` (the box's fleet address).
+- **The guard** `tests/python/test_fleet_address_literals_1584.py`: every address of the renumber table
+  (old AND new) may appear only on its fact line, in `targets.md`, in an artifact generated from the
+  facts (`scripts/ndi-discovery/ndi-config.v1.json`, the `.ps1` `-Ips` default, `bundle_state_video_nodes.py`,
+  `ndi-portmap-baseline.json`), the WoL table rows, or `tests/**`. Markdown + `docs/` are a ratchet: a
+  per-file count (`tests/fixtures/fleet_address_literals_1584/doc_baseline.txt`) that may only fall.
+- **Tests that pin today's VALUE** (a facet byte-pin, a parse default) move with the fact in the
+  window: run the suites after the flip and update them in the same change.
+- **Not covered by camera-box:** restreamer's own guard (`scripts/ci/program-audio-guard.ps1`) types the
+  sampler URL with strih-snv's address; tell restreamer before strih-snv's window.
+
 ## Router entry (moved from CLAUDE.md, issue 1552)
 
 - `OBS_FLEET` — the ONE declared managed-OBS-box list (`scripts/lib/obs-fleet.sh`, the camera-set.sh analogue): `obs_fleet_boxes <facet>` derives every watchdog's `BOXES=` default (byte-compatible env override); `obs_fleet_is_home` is the RESOLUME-SNV traveling-box gate (OBS-WS :4455 not dantesync :8898, issue 811); report-only in version-integrity/rig-health (issue 787 rate-exempt); the production strih is `strih-snv|10.77.9.202|linux-genlock|always` (Windows strih row REMOVED at M4), per-facet membership by premise + class-resolved Windows-only actions (bundle-state restart, obs-liveness recovery) — issue 1317; #1296 → `.claude/rules/obs-fleet-list.md` (auto-loads on its `paths:`)

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """#650 — the standing :8899 bundle-state/recording HTTP service for strih + stream.
 
-Runs ON each Windows OBS box (strih 10.77.9.202 / stream 10.77.9.204) as an auto-starting
+Runs ON each Windows OBS box (strih / stream, the obs-fleet rows) as an auto-starting
 background process (see scripts/run-bundle-state-server.ps1, the Scheduled-Task wrapper this
 deploys under). It serves TWO things on ONE port so both `scripts/version-integrity-gate.sh`'s
 `--win-state` fetch and `scripts/recording-fetch-windows.sh`'s recording download keep working

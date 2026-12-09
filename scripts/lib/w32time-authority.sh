@@ -4,8 +4,8 @@
 #
 # #591/#596/#597 made a 2nd timesync authority a hard FAIL on the LINUX cam appliances
 # (scripts/lib/timesync-authority.sh: dpkg-installed OR active OR enabled = FAIL, purge required).
-# The SAME desync class exists on the WINDOWS OBS boxes that do the genlock — strih (10.77.9.202)
-# and stream (10.77.9.204) are DanteSync slaves too, so the built-in Windows Time service
+# The SAME desync class exists on the WINDOWS OBS boxes that do the genlock — strih
+# and stream are DanteSync slaves too, so the built-in Windows Time service
 # (`W32Time`) must never be an ACTIVE (or latently-reviving) 2nd clock authority. Before this
 # ticket that was a manual, unverified invariant (see .claude/skills/ops/SKILL.md): both boxes were
 # fixed live 2026-07-07 (`W32Time` Stopped + Disabled), but nothing prevented drift back.

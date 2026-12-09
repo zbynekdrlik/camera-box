@@ -1,5 +1,7 @@
 # audio-mixer-alert-watchdog — install note (issue 1381)
 
+> issue 1584: `<strih-snv>` / `<stream-snv>` = that box's address from its fleet fact (`. scripts/lib/obs-fleet.sh; obs_fleet_host strih-snv`), `<mbc>` = mbc's Dante address (`DSYNC_FLEET_HANDED_OVER`, scripts/lib/dantesync-fleet.sh); never a typed address.
+
 The dev1-side alert watchdog (`scripts/audio-mixer-alert-watchdog.sh`) pages when an OBS **audio
 mixer leaves real time** or an **obs-vban sender loses audio**. On 27.9.2026 the resolume cg OBS
 mixer fell behind from 06:00 local and both VBAN outputs to FOH dropped audio for over an hour;
@@ -76,8 +78,8 @@ the new facets is deployed to the boxes.
 #    imports all of them -- + BundleStateServer task / unit restart), then confirm the facets
 #    are served:
 curl -s http://resolume.lan:8899/bundle-state.json | python3 -m json.tool | grep -E 'audio_mixer|vban_pacer|obs_log_head'
-curl -s http://10.77.9.204:8899/bundle-state.json | python3 -m json.tool | grep -E 'audio_mixer|obs_log_head'
-curl -s http://10.77.9.202:8899/bundle-state.json | python3 -m json.tool | grep -E 'audio_mixer|obs_log_head'
+curl -s http://<stream-snv>:8899/bundle-state.json | python3 -m json.tool | grep -E 'audio_mixer|obs_log_head'
+curl -s http://<strih-snv>:8899/bundle-state.json | python3 -m json.tool | grep -E 'audio_mixer|obs_log_head'
 #    issue 1385 HARD ACCEPTANCE before step 2: `obs_log_head_age_s` must read 0-15 s on EACH box
 #    (the STALLED proof). Near a whole number of hours = OBS and the gather disagree on the time
 #    zone: fix the service environment first (the watchdog would page CLOCK and stay blind).
@@ -112,7 +114,7 @@ logging) is machine-channel only -- paging silence needs a production gate, an o
 # 0. Redeploy the bundle-state server tree (every file of scripts/lib/bundle-state-files.txt, which
 #    now carries bundle_state_audio_rx.py) to strih-snv, stream-snv, strih-pp, stream-pp; restart
 #    strih-bundle-state-server.service; then read the facet (read-only):
-for h in 10.77.9.202 10.77.9.204 strih-pp.remote.lan stream-pp.remote.lan; do
+for h in <strih-snv> <stream-snv> strih-pp.remote.lan stream-pp.remote.lan; do
   curl -s "http://$h:8899/bundle-state.json" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(json.dumps(d.get("audio_rx"), indent=1), d.get("audio_mix_session"))'
 done
 #    Expect one entry per box (`obs-vban:Zvuk z mixu` / `obs-vban:ASIO zvuk` / `dante`), pairs > 0

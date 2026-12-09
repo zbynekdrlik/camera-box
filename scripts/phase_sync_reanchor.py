@@ -35,7 +35,7 @@ wall-clock TTL: physical transits do not drift hour-to-hour, and an age gate tha
 rig would re-introduce the very landmine this step removes.
 
 Usage:
-  python3 scripts/phase_sync_reanchor.py --host 10.77.9.202 [--password PW]
+  python3 scripts/phase_sync_reanchor.py --host <strih-snv> [--password PW]
       --active-set "cam2 cam3" [--persisted-json <path>] [--out-json <path>]
       [--gate-bin <phase-sync-gate>] [--apply]
 

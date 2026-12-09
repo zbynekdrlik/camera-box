@@ -16,7 +16,7 @@
 # tests/drift_guard.rs) — it does NOT reinvent any comparison. This script is the FLOW that gathers
 # each box's observed stack state and runs the engine per box, then rolls the verdicts up.
 #
-# BOX ACCESS (this rig): the Windows OBS boxes (strih 10.77.9.202, stream 10.77.9.204) DENY ssh/scp,
+# BOX ACCESS (this rig): the Windows OBS boxes (strih, stream) DENY ssh/scp,
 # so this script cannot read their live OBS state itself. Mirroring dantesync-gate.sh's --win-status:
 # the caller (the autopilot worker / operator, who HAS the win-* MCP) gathers each box's observed
 # drift-guard values (the SAME read-only PowerShell reads /drift-guard step 1 does) into a flat JSON

@@ -1,5 +1,7 @@
 # rig-restore-watchdog — install note (#281 Fix#3)
 
+> issue 1584: `<strih-snv>` / `<stream-snv>` = that box's address from its fleet fact (`. scripts/lib/obs-fleet.sh; obs_fleet_host strih-snv`), `<mbc>` = mbc's Dante address (`DSYNC_FLEET_HANDED_OVER`, scripts/lib/dantesync-fleet.sh); never a typed address.
+
 The rig auto-restore watchdog (`scripts/rig-restore-watchdog.sh`) is the safety net for #281:
 dispatched workers die mid-rig-task and leave the rig stranded in a TEST state (prod `camera-box`
 down while a manual `/tmp` probe holds the capture device, OBS program on a probe scene, burns
@@ -63,5 +65,5 @@ systemctl --user disable --now rig-restore-watchdog.timer
 | `RIG_KNOWN_TEST_SCENES` | `PHASE2-PROBE` | space-separated program scenes that prove a TEST state |
 | `CAM_PW` | `newlevel` | dev-rig root pw (same default as `recording-e2e.sh`) |
 | `OBS_WS_PASSWORD` | (empty) | strih OBS WS pw; stream is no-auth |
-| `RIG_WATCHDOG_OBS_BOXES` | the obs-fleet `rig-restore` facet (`strih-snv\|10.77.9.202 stream\|10.77.9.204`) | OBS roster override (`name\|host` pairs); `STRIH_HOST` / `STREAM_HOST` repoint strih-snv / stream |
+| `RIG_WATCHDOG_OBS_BOXES` | the obs-fleet `rig-restore` facet (`strih-snv\|<strih-snv> stream\|<stream-snv>`) | OBS roster override (`name\|host` pairs); `STRIH_HOST` / `STREAM_HOST` repoint strih-snv / stream |
 | `RIG_WATCHDOG_STATE_FILE` | `$XDG_RUNTIME_DIR/camera-box-rig-watchdog.state` | confirm-counter persistence |

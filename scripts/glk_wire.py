@@ -11,7 +11,7 @@ issue 1380: every scene selection goes through obs_phase2's production-scene gua
 production-scene target is refused before connecting (owner hard rule 27.9.2026).
 
 Usage:
-  glk_wire.py --host 10.77.9.202 --port 4471 --upstream "DEVELBOX (SYNTH)" \
+  glk_wire.py --host <strih-snv> --port 4471 --upstream "DEVELBOX (SYNTH)" \
               --canvas-w 1920 --canvas-h 1080
 """
 import argparse

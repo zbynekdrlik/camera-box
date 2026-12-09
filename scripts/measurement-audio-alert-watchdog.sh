@@ -15,7 +15,7 @@ set -uo pipefail
 # WHY (#1310, owner directive 2026-09-13 „stale nevidim qrkod a zvuk z cam2" + the #1308 class „veci
 # bez ktorych nevie produkcia bezat spravne musi notifikovat ... byt o tom dokolecka notifikovany"):
 # the mbc chain (cam2 HDMI monitor speaker plays the QPSK marker -> measurement mic -> mbc Ableton on
-# 10.77.7.232 -> Dante Virtual Soundcard -> stream OBS ASIO input `mbc`) is the instrument the whole
+# (mbc's Dante address) -> Dante Virtual Soundcard -> stream OBS ASIO input `mbc`) is the instrument the whole
 # A/V-sync leg reads. After a production it can go DIGITAL-SILENT (mic off, Ableton mbc channel muted,
 # Dante route dropped) and NOTHING pages it -- the only mbc-silence check today is the in-RUN #748
 # preflight (`recording-e2e.sh [4b2/8]`), so a silent chain is invisible until the next full ~300 s
@@ -75,7 +75,7 @@ esac
 
 # -- config (all env-overridable) ---------------------------------------------------------------
 # The mbc chain lives ONLY on the stream box; obs_fleet_host is the single IP source of truth.
-WS_HOST="${MEASUREMENT_AUDIO_WS_HOST:-$(obs_fleet_host stream-snv 2>/dev/null || echo 10.77.9.204)}"
+WS_HOST="${MEASUREMENT_AUDIO_WS_HOST:-$(obs_fleet_host stream-snv 2>/dev/null || true)}"  # issue 1584: no literal fallback
 WS_PORT="${MEASUREMENT_AUDIO_WS_PORT:-4455}"
 INPUT_NAME="${MEASUREMENT_AUDIO_INPUT:-mbc}"
 
@@ -293,7 +293,7 @@ main() {
       ;;
     SILENT)
       confirm_then_alert "stream" 1 "measurement-audio-stream" \
-        "🚨 Meracia audio ($REPO_SLUG): stream OBS vstup **$INPUT_NAME** číta DIGITÁLNE TICHO (peak ${peak} dB < ${threshold_db} dB; ticho je ~-91 dB, živý QPSK marker ~-5 dB). Meracia mbc cesta je mŕtva -- A/V-sync gate na nej stojí, takže ďalšia produkcia sa neoverí. Skontroluj v poradí: (1) je meracie mikrofón zapnutý pri reproduktore cam2 monitora? (2) je mbc kanál v Ableton Live na 10.77.7.232 ODMUTOVANÝ? (3) je Dante routing z mbc do DVS -> stream OBS v poriadku? (targets.md mbc riadok má checklist). Potvrdené počas ${CONFIRM_THRESHOLD} kontrol; re-ping každých ~$((REPING_INTERVAL_S/60)) min kým to trvá."
+        "🚨 Meracia audio ($REPO_SLUG): stream OBS vstup **$INPUT_NAME** číta DIGITÁLNE TICHO (peak ${peak} dB < ${threshold_db} dB; ticho je ~-91 dB, živý QPSK marker ~-5 dB). Meracia mbc cesta je mŕtva -- A/V-sync gate na nej stojí, takže ďalšia produkcia sa neoverí. Skontroluj v poradí: (1) je meracie mikrofón zapnutý pri reproduktore cam2 monitora? (2) je mbc kanál v Ableton Live na mbc ODMUTOVANÝ? (3) je Dante routing z mbc do DVS -> stream OBS v poriadku? (targets.md mbc riadok má checklist). Potvrdené počas ${CONFIRM_THRESHOLD} kontrol; re-ping každých ~$((REPING_INTERVAL_S/60)) min kým to trvá."
       ;;
     *)
       log "stream: unexpected verdict '${verdict:-<empty>}' from measurement_audio_decision.py (analyze failed?) -- holding, no page"

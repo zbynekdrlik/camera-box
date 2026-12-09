@@ -52,7 +52,7 @@ _e2e_linux_bytes_pinned_manifest() {
 # array (each only when obtained) and prints one line per box. ROLE is the gate's box label
 # (strih / stream), STATE_FILE the box's fetched bundle-state JSON (its genlock_build_sha keys the
 # manifest). Plain ssh with UserKnownHostsFile=/dev/null (dev1's known_hosts held the Windows keys of
-# 10.77.9.204, which with StrictHostKeyChecking=no disables password auth, issue 1462). Always rc 0.
+# stream-snv's address, which with StrictHostKeyChecking=no disables password auth, issue 1462). Always rc 0.
 e2e_linux_bytes_gather() {
   local role="$1" host="$2" user="$3" pw="$4" state="$5" outdir="$6" repo="$7"
   local tmo="${E2E_LINUX_BYTES_SSH_TIMEOUT:-30}" probe="" csv="" sha="" manifest=""

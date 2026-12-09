@@ -112,7 +112,7 @@
 # issue-811 deploy), but :8898 alone would read "home" with the cg OBS DOWN -- and every watchdog that
 # consults this gate cares about the OBS being up. So the home+serving signal is the genlock cg-obs's
 # OBS-WebSocket port :4455 (live when home, #1295), overridable via OBS_FLEET_HOME_PORT. CAVEAT: resolume.lan currently resolves to
-# 10.77.9.201, the SAME IP `bridge` lists in targets.md (event-LAN DHCP collision) -- if `bridge`
+# the SAME IP `bridge` lists in targets.md (event-LAN DHCP collision) -- if `bridge`
 # answers :4455 at .201 while resolume is off, is_home may read a FALSE home, but network-reach then
 # also classifies that address REACHABLE so it still never pages; always confirm box IDENTITY
 # (getent hosts resolume.lan + its OBS profile, rig-state-inspection.md §2) before a supervisor flips
@@ -129,11 +129,11 @@
 # OBS_FLEET -- the table (env-overridable as a whole for tests/ops). One row per line,
 # `name|host-or-ip|class|home-check`. Blank lines are ignored by the parser below.
 # issue 1317 (M4 cut-over 20.9.2026): strih-snv IS the production strih -- the Linux notebook that
-# took the strih cutter/mix role -- at its real address 10.77.9.202 and permanently home (`always`).
+# took the strih cutter/mix role -- at its real address (its row) and permanently home (`always`).
 # It dials the IP (a fixed box; the old `traveling` + `.lan` row read the production strih as AWAY,
 # leaving every dev1 watchdog blind to it). issue 1414: the SNV rows carry the venue -- strih-snv,
 # stream-snv, resolume-snv (OBS_FLEET_ALIASES below keeps the old names resolving).
-# The Windows strih PC (`strih|10.77.9.202|windows-genlock|always`) is RETIRED and its row REMOVED,
+# The Windows strih PC (its row `strih|<that address>|windows-genlock|always`) is RETIRED and its row REMOVED,
 # not flipped to `retired`: its address now belongs to strih-snv, so keeping the row would hand a
 # Linux box to any Windows-class caller naming `strih` (`obs_fleet_host strih` now fails closed like
 # any unknown name). Its history lives in targets.md. strih-snv keeps its own NAME (state files and
@@ -393,14 +393,14 @@ EOF
 # when no row does. The ONE alias-aware "which managed OBS box is this address" lookup (issue 1317
 # part 4) -- the authority both obs_fleet_class_for_host (the Windows-tool class gate) and
 # scripts/lib/strih-platform.sh `strih_platform` consult, so the two can never disagree. In order:
-#   1. exact: the row's name or host field, case-folded (`10.77.9.202`, `strih-snv`, `STRIH-SNV`).
+#   1. exact: the row's name or host field, case-folded (strih-snv's row address, `strih-snv`, `STRIH-SNV`).
 #   1b. an issue-1414 transition alias, case-folded (OBS_FLEET_ALIASES: the old name of a renamed row,
 #      `stream` -> `stream-snv`), also as a DNS name's first label.
 #   2. short name: a DNS-style name's first label vs the row NAME (`strih-snv.lan` -> `strih-snv`);
 #      never applied to an IPv4 literal.
 #   3. resolved: a non-IP name is resolved through the obs_fleet_resolve_host seam and its address
 #      compared with the row HOST fields -- this is what catches the retired Windows PC's own name
-#      `strih.lan`, which the rig DNS still points at 10.77.9.202 (the Linux strih-snv). An IPv4
+#      `strih.lan`, which the rig DNS still points at the Linux strih-snv's address. An IPv4
 #      literal is NEVER sent to the resolver.
 # An unknown name that does not resolve to a fleet address returns 1 (callers treat it as an
 # explicit, authoritative ops target -- the pre-existing contract).
@@ -421,7 +421,7 @@ obs_fleet_name_for_host() {
 
 # obs_fleet_class_for_host <host-or-ip> -> the CLASS (windows-genlock | linux-genlock) of the fleet
 # row HOST addresses (stdout), or return 1 when no row matches. The class gate a Windows-only planner
-# consults BEFORE emitting a Windows action against an address (issue 1317 part 3): 10.77.9.202 is
+# consults BEFORE emitting a Windows action against an address (issue 1317 part 3): strih-snv's row address is
 # the Linux strih-snv now, so a PowerShell/schtasks/C:\ tool aimed at it must refuse. Alias-aware via
 # obs_fleet_name_for_host (issue 1317 part 4), so `strih.lan` / `strih-snv.lan` / `STRIH-SNV` cannot
 # slip a Windows action past the gate.
@@ -456,7 +456,7 @@ obs_fleet_refuse_linux_target() {
 #
 # issue 1357 (follow-up 5866910703): a traveling box that is home is ALSO identity-checked before rc
 # 0 -- the computer name that answers at its host must be the one OBS_FLEET_IDENTITY declares
-# (resolume.lan resolves to 10.77.9.201, an address the `bridge` PC has also held). A different or
+# (resolume.lan resolves to an address the `bridge` PC has also held). A different or
 # unreadable name returns 2 (UNKNOWN: never poll, never copy) with OBS_FLEET_IDENTITY_REASON naming
 # the machine that answered, plus one stderr line, so every reader is guarded; a reader that only
 # tests `if ! obs_fleet_poll_now` skips it like an away box. rc: 0 poll / 1 away / 2 identity UNKNOWN.

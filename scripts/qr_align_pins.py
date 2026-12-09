@@ -45,8 +45,8 @@ _stable_tail / _stable_tail_start / measure_tail_status) do NO I/O and are unit-
 functions so the pure logic (and its tests) never need a display or a rig.
 
 CLI:
-    qr_align_pins.py --host 10.77.9.202 --sources "NDI cam1,NDI cam2,NDI cam3,NDI cam4"  # DRY-RUN
-    qr_align_pins.py --host 10.77.9.202 --sources "..." --execute                        # ALIGN
+    qr_align_pins.py --host <strih-snv> --sources "NDI cam1,NDI cam2,NDI cam3,NDI cam4" # DRY-RUN
+    qr_align_pins.py --host <strih-snv> --sources "..." --execute                       # ALIGN
 """
 from __future__ import annotations
 

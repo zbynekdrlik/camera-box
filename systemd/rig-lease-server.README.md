@@ -1,10 +1,12 @@
 # rig-lease-server — install note (#1277)
 
+> issue 1584: `<strih-snv>` / `<stream-snv>` = that box's address from its fleet fact (`. scripts/lib/obs-fleet.sh; obs_fleet_host strih-snv`), `<mbc>` = mbc's Dante address (`DSYNC_FLEET_HANDED_OVER`, scripts/lib/dantesync-fleet.sh); never a typed address.
+
 Read-only HTTP exposure of the #830 cross-repo rig lease (`/var/tmp/rig-lease/`) on dev1, port
 **8890**. It exists because `scripts/lib/rig-lease.sh`'s lockdir contract assumes both lease
 participants run ON dev1's local filesystem — true for camera-box's own `full-path-e2e.yml`
 runner, **false** for restreamer's OBS-driving E2E jobs, which run on the Windows **stream box**
-(10.77.9.204) as a SYSTEM-level self-hosted runner: a different host that can never see dev1's
+(stream-snv) as a SYSTEM-level self-hosted runner: a different host that can never see dev1's
 local lockdir at all. This server is the read-only window restreamer's pre-`StartStream` check
 needs (restreamer#349) — no new SSH credential, no new lease participant, GET-only.
 
@@ -92,7 +94,7 @@ unit writes that file (`rig-marker-mirror.README.md`).
 `/program-audio.json` is not served here any more: the dev1 route was retired on 8.10.2026, and the
 server answers 404 for it once it is restarted on that code (`program-audio-sampler.README.md`,
 the post-merge step). The program-audio sampler runs on strih-snv and serves
-`http://10.77.9.202:8891/program-audio.json` itself (`program-audio-sampler.README.md`).
+`http://<strih-snv>:8891/program-audio.json` itself (`program-audio-sampler.README.md`).
 
 Picking up a route change needs a `systemctl --user restart rig-lease-server.service`, done while
 `/rig-lease.json` reads `held=false`.
