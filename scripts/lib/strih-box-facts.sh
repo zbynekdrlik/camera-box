@@ -97,7 +97,7 @@ strih_box_fact_keys() {
     STRIH_DESKTOP \
     STRIH_DANTE_NETWORK_LATENCY_MS STRIH_DANTE_RECEIVE_BUFFER_MS STRIH_DANTE_TX STRIH_DANTE_TX_TRACK STRIH_DANTE_RX_STAMP_MARGIN_MS STRIH_DANTE_RESEND_FROM \
     STRIH_NIC_RENAME \
-    STRIH_HOUSEKEEPING_CPUS STRIH_DANTE_GM_ADDR STRIH_EGRESS_PACING_RATE STRIH_PROGRAM_AUDIO_SYNC_MS STRIH_RECORDINGS_KEEP STRIH_RECORDINGS_KEEP_TIMER STRIH_JXS_PROGRAM_RESEND
+    STRIH_HOUSEKEEPING_CPUS STRIH_DANTE_GM_ADDR STRIH_EGRESS_PACING_RATE STRIH_PROGRAM_AUDIO_SYNC_MS STRIH_RECORDINGS_KEEP STRIH_RECORDINGS_KEEP_TIMER STRIH_JXS_PROGRAM_RESEND STRIH_JXS_CAMERA_RESEND
 }
 
 # strih_box_repo_root -> the repo root this lib lives in (scripts/lib/../..).
@@ -349,7 +349,7 @@ strih_box_validate() {
       echo "strih-box ${name}: STRIH_PROGRAM_VBAN_RESERVE_MS '${vr}' must be the fixed Receive Buffer in ms (${STRIH_BOX_VBAN_RESERVE_MS_MIN}..${STRIH_BOX_VBAN_RESERVE_MS_MAX})" >&2; bad=1
     fi
   fi
-  _strih_box_dante_devices_ok "$name" "${f[STRIH_DANTE_DEVICES]}" "${f[STRIH_PROGRAM_VBAN_LEG]}" "${f[STRIH_PROGRAM_VBAN_SENDER]}" || bad=1; _strih_box_audio_sync_ok "$name" "${f[STRIH_ROLE]}" "${f[STRIH_PROGRAM_AUDIO_SYNC_MS]}" || bad=1   # issue 1569
+  _strih_box_dante_devices_ok "$name" "${f[STRIH_DANTE_DEVICES]}" "${f[STRIH_PROGRAM_VBAN_LEG]}" "${f[STRIH_PROGRAM_VBAN_SENDER]}" || bad=1; _strih_box_audio_sync_ok "$name" "${f[STRIH_ROLE]}" "${f[STRIH_PROGRAM_AUDIO_SYNC_MS]}" "${f[STRIH_PROGRAM_AUDIO_INPUT]}" || bad=1   # issues 1569 + 1553
   _strih_box_dante_names_unique "$name" "${f[STRIH_DANTE_DEVICES]}" || bad=1   # issue 1570: across the venues
   v=0; [ -z "$pd" ] || v=1   # issues 1510 + 1513
   _strih_box_dante_terms_ok "$name" "$v" "${f[STRIH_DANTE_NETWORK_LATENCY_MS]}" "${f[STRIH_DANTE_RECEIVE_BUFFER_MS]}" "${f[STRIH_DANTE_TX]}" "${f[STRIH_DANTE_TX_TRACK]}" || bad=1
@@ -415,7 +415,7 @@ strih_box_validate() {
   [[ "${f[STRIH_VENUE]}" =~ ^[a-z][a-z0-9]*$ ]] \
     || { echo "strih-box ${name}: STRIH_VENUE '${f[STRIH_VENUE]}' must be a lower-case venue name (snv, pp)" >&2; bad=1; }
   if [ "${f[STRIH_CAMERAS]}" = none ]; then  # a stream box, or a strih in the joint rig layout (issue 1569): then every camera fact is none
-    for k in STRIH_CAMERA_DEV1_NET STRIH_JXS_CAMERAS STRIH_JXS_CAMERA_PIN_MS STRIH_JXS_CAMERA_MAX_BPP STRIH_BKSHADING_RELAYS; do [ "${f[$k]}" = none ] || { echo "strih-box ${name}: ${k} '${f[$k]}' must be none while STRIH_CAMERAS is none" >&2; bad=1; }; done
+    for k in STRIH_CAMERA_DEV1_NET STRIH_JXS_CAMERAS STRIH_JXS_CAMERA_PIN_MS STRIH_JXS_CAMERA_MAX_BPP STRIH_JXS_CAMERA_RESEND STRIH_BKSHADING_RELAYS; do [ "${f[$k]}" = none ] || { echo "strih-box ${name}: ${k} '${f[$k]}' must be none while STRIH_CAMERAS is none" >&2; bad=1; }; done
   elif [[ ! "${f[STRIH_CAMERAS]}" =~ ^[1-9][0-9]*( [1-9][0-9]*)*$ ]]; then
     echo "strih-box ${name}: STRIH_CAMERAS '${f[STRIH_CAMERAS]}' must be space-separated camera numbers (1, 2, ... no leading zero)" >&2; bad=1
   elif [ "$(tr ' ' '\n' <<<"${f[STRIH_CAMERAS]}" | sort -u | wc -l)" -ne "$(wc -w <<<"${f[STRIH_CAMERAS]}")" ]; then
@@ -494,7 +494,7 @@ strih_box_validate() {
   fi
   strih_box_jxs_facts_ok "${f[STRIH_ROLE]}" "${f[STRIH_CAMERAS]}" "${f[STRIH_JXS_CAMERAS]}" "${f[STRIH_JXS_CAMERA_PIN_MS]}" \
     "${f[STRIH_JXS_CAMERA_MAX_BPP]}" "${f[STRIH_JXS_PROGRAM_PORT]}" "${f[STRIH_JXS_PROGRAM_PIN_MS]}" "strih-box ${name}: " || bad=1
-  strih_box_jxs_resend_facts_ok "${f[STRIH_JXS_PROGRAM_RESEND]}" "${f[STRIH_ROLE]}" "strih-box ${name}: " || bad=1
+  strih_box_jxs_resend_facts_ok "${f[STRIH_JXS_PROGRAM_RESEND]}" "${f[STRIH_ROLE]}" "strih-box ${name}: " || bad=1; strih_box_jxs_camera_resend_facts_ok "${f[STRIH_JXS_CAMERA_RESEND]}" "${f[STRIH_JXS_CAMERAS]}" "strih-box ${name}: " || bad=1
   # issue 1466 (ROZHODNUTE 6737530836, the gradual move to XFCE): the operator desktop session the box
   # boots into -- openbox (the kiosk + tint2) or xfce (xfwm4 + xfce4-panel); moving a box = this line.
   case "${f[STRIH_DESKTOP]}" in
@@ -509,7 +509,7 @@ strih_box_validate() {
 #   STRIH_JXS_CAMERAS (strih role) = `N:PORT` per camera on the link: N one of STRIH_CAMERAS, PORT the
 #     UDP port its `JXS camN src` input listens on (the camera's CAMERA_BOX_JXS_TARGET port); each N and
 #     each port once. STRIH_JXS_CAMERA_PIN_MS = their genlock pin (ROZHODNUTE 6546700019: 36 ms, the
-#     fixed 100 ms grid age). STRIH_JXS_CAMERA_MAX_BPP = their inputs' receiver bpp cap (0 = none, at most CB_JXS_MAX_BPP_LIMIT; issue 1569).
+#     fixed 100 ms grid age; 70 since issue 1553, one more frame). STRIH_JXS_CAMERA_MAX_BPP = their inputs' receiver bpp cap (0 = none, at most CB_JXS_MAX_BPP_LIMIT; issue 1569).
 #   STRIH_JXS_PROGRAM_PORT (stream role) = the UDP port `JXS PGM src` receives the venue strih's program
 #     on; STRIH_JXS_PROGRAM_PIN_MS = its genlock pin (the stream A/V pin: a re-calibration is this line).
 # A pin is the jxs-source clamp range (vendor/distroav/src/jxs-source-decide.h CB_JXS_LATENCY_MS_MIN /

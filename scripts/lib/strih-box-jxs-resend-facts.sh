@@ -22,6 +22,50 @@ STRIH_JXS_RESEND_HOLD_MAX_MS=1000
 # shellcheck disable=SC2034  # read by strih-jxs-provision.sh (step 6 + the verify row)
 STRIH_JXS_RESEND_CAP=64
 
+# issue 1553 (vstack#64, vstack v0.1.40: the cambox sender resends on CAMERA_BOX_JXS_RESEND_HOLD_MS): the camera ->
+# strih link's resend reserve, DERIVED from the strih's camera pin by the same rule. The program input runs the
+# genlock grid OFF, so its stamp-to-present budget is its pin. The camera inputs run the per-second grid
+# (genlock_grid on), whose floor is GENLOCK_N2_AGE_BASE_NS (50 ms, the vendored libobs define, pinned by pytest)
+# + the pin, before the grid rounds it up to a whole frame. So the camera reserve =
+# strih_jxs_resend_hold_from_pin (age base + STRIH_JXS_CAMERA_PIN_MS): strih-snv's 70 gives 27 ms
+# (120 - 33.333 - 60); the old 36 gave 0, so the owner's one more frame (2.12.2026) is this reserve.
+# STRIH_JXS_CAMERA_RESEND = on | off on a strih that declares STRIH_JXS_CAMERAS (the receiver, the program link's
+# rule), `none` otherwise. Off = 0 on both ends (resend off). The SAME value goes to the strih's `JXS camN src`
+# jxs_hold_ms and to each of its camboxes' CAMERA_BOX_JXS_RESEND_HOLD_MS (+ CAMERA_BOX_JXS_RESEND_CAP), which
+# scripts/lib/cambox-jxs-target.sh reads from the camera's venue strih fact file: the two ends never disagree.
+STRIH_JXS_CAMERA_AGE_BASE_MS=50
+
+# strih_box_jxs_camera_resend_facts_ok VALUE JXS_CAMERAS PREFIX -> 0 iff STRIH_JXS_CAMERA_RESEND is on or off
+# while STRIH_JXS_CAMERAS declares cameras, none while it is none; one `PREFIX...` stderr line otherwise.
+strih_box_jxs_camera_resend_facts_ok() {
+  case "${2-}:${1-}" in
+    none:none) return 0 ;;
+    none:*) echo "${3-}STRIH_JXS_CAMERA_RESEND '${1-}' must be none while STRIH_JXS_CAMERAS is none (no camera link to resend on, issue 1553)" >&2; return 1 ;;
+    *:on | *:off) return 0 ;;
+  esac
+  echo "${3-}STRIH_JXS_CAMERA_RESEND '${1-}' must be on or off while STRIH_JXS_CAMERAS declares cameras (the camera link's resend reserve: one switch, on the strih, issue 1553)" >&2
+  return 1
+}
+
+# strih_jxs_camera_resend_hold_of JXS_CAMERAS PIN RESEND -> the camera link's resend reserve in whole ms (above):
+# `none` when JXS_CAMERAS is none (no camera link), 0 when RESEND is off, else derived from PIN. rc 1 and no
+# output for another RESEND or a PIN that is not a whole number of at most 6 digits (digit sets spelled out).
+strih_jxs_camera_resend_hold_of() {
+  local LC_ALL=C jc="${1-}" pin="${2-}" sw="${3-}"
+  if [ "$jc" = none ]; then
+    printf 'none\n'
+    return 0
+  fi
+  case "$sw" in
+    off) printf '0\n'; return 0 ;;
+    on) ;;
+    *) echo "strih-jxs: STRIH_JXS_CAMERA_RESEND '${sw}' is not on or off -- no camera resend reserve (issue 1553)" >&2; return 1 ;;
+  esac
+  [[ "$pin" =~ ^(0|[123456789][0123456789]{0,5})$ ]] \
+    || { echo "strih-jxs: the camera pin '${pin}' derives no resend reserve (issue 1553)" >&2; return 1; }
+  strih_jxs_resend_hold_from_pin "$(( pin + STRIH_JXS_CAMERA_AGE_BASE_MS ))"
+}
+
 # strih_box_jxs_resend_facts_ok VALUE ROLE PREFIX -> 0 iff STRIH_JXS_PROGRAM_RESEND is on or off on a stream
 # box, none on any other role (the strih follows its venue stream box's switch); one `PREFIX...` stderr line
 # otherwise.

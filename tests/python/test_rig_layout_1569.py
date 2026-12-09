@@ -99,8 +99,9 @@ def test_the_layouts_declare_the_approved_values(layout):
     facts = {b: rig_layout.fact_values((boxes / f"{b}.env").read_bytes(), b) for b in ("strih-snv", "strih-pp")}
     want = {
         "separate": {
-            "strih-snv": ("2 3 5", "direct", "3=sbc-relay@register:cam3-shading", "2:7002 3:7003 5:7000", "36", "4"),
-            "strih-pp": ("1 4 6 7", "10.76.9", PP_RELAYS, "1:7001 4:7004 6:7006 7:7007", "36", "0"),
+            "strih-snv": ("2 3 5", "direct", "3=sbc-relay@register:cam3-shading", "2:7002 3:7003 5:7000", "70", "4",
+                          "on"),
+            "strih-pp": ("1 4 6 7", "10.76.9", PP_RELAYS, "1:7001 4:7004 6:7006 7:7007", "70", "0", "on"),
         },
         "joint": {
             # Owner 1.12.2026: every joint camera on JPEG XS ("AKE NDI KAMERY!!!"), and the joint rig is
@@ -109,11 +110,45 @@ def test_the_layouts_declare_the_approved_values(layout):
                 "1 3 4 6 7", "direct",
                 "1=sbc-relay@register:cam1-shading 3=sbc-relay@register:cam3-shading "
                 "4=sbc-relay@register:cam4-shading 6=cambox-relay@10.77.9.66:8771 7=cambox-relay@10.77.9.67:8771",
-                "1:7001 3:7003 4:7004 6:7006 7:7007", "36", "4"),
-            "strih-pp": ("none",) * 6,
+                "1:7001 3:7003 4:7004 6:7006 7:7007", "70", "4", "on"),
+            "strih-pp": ("none",) * 7,
         },
     }[name]
     assert facts == {box: dict(zip(rig_layout.KEYS, values)) for box, values in want.items()}
+
+
+AUDIO_OFFSETS = {
+    # issue 1553 (owner 9.12.2026, comment 7553152348): a strih camera's one more frame of reserve (pin 36 -> 70) is
+    # aligned by moving the AUDIO by the same 34 ms, never by shrinking a resend reserve: the strih's own program
+    # audio (its recording, its NDI outputs) and its venue stream box's program audio. A strih with no camera (strih-pp
+    # in `joint`) has nothing to compensate, so strih-pp keeps none and stream-pp its 277.
+    "separate": {"strih-snv": "34", "strih-pp": "34", "stream-snv": "147", "stream-pp": "311"},
+    "joint": {"strih-snv": "34", "strih-pp": "none", "stream-snv": "147", "stream-pp": "277"},
+}
+
+
+def _audio_offset(boxes, box):
+    lines = [ln for ln in (boxes / f"{box}.env").read_text().splitlines()
+             if ln.startswith("STRIH_PROGRAM_AUDIO_SYNC_MS=")]
+    assert len(lines) == 1, box
+    return lines[0].split("=", 1)[1]
+
+
+def test_the_layouts_declare_the_audio_offsets(layout):
+    name, boxes = layout
+    assert {box: _audio_offset(boxes, box) for box in AUDIO_OFFSETS[name]} == AUDIO_OFFSETS[name]
+    # the stream programs' picture pins and so their resend reserves never move with the layout
+    for box, pin in (("stream-snv", "893"), ("stream-pp", "100")):
+        assert [ln for ln in (boxes / f"{box}.env").read_text().splitlines()
+                if ln.startswith("STRIH_JXS_PROGRAM_PIN_MS=")] == [f"STRIH_JXS_PROGRAM_PIN_MS={pin}"], box
+
+
+def test_the_audio_moves_by_exactly_the_added_camera_frame():
+    reserve = int(rig_layout.SEPARATE["strih-pp"]["STRIH_JXS_CAMERA_PIN_MS"]) - 36   # pin_for_frames(3, 1) = 36
+    assert reserve == 34
+    sep, joint = AUDIO_OFFSETS["separate"], AUDIO_OFFSETS["joint"]
+    assert int(sep["stream-pp"]) - int(joint["stream-pp"]) == reserve
+    assert int(sep["strih-pp"]) == int(sep["strih-snv"]) == reserve
 
 
 def test_joint_puts_every_camera_on_jpeg_xs_with_the_port_it_has():
@@ -173,7 +208,9 @@ def test_only_the_declared_values_differ_between_the_layouts(tmp_path):
                 assert x.split(b"=")[0] == y.split(b"=")[0]
                 changed.add((f.stem, x.split(b"=")[0].decode()))
     assert changed == {("strih-pp", k) for k in rig_layout.KEYS} | {
-        ("strih-snv", k) for k in ("STRIH_CAMERAS", "STRIH_BKSHADING_RELAYS", "STRIH_JXS_CAMERAS")}
+        ("strih-snv", k) for k in ("STRIH_CAMERAS", "STRIH_BKSHADING_RELAYS", "STRIH_JXS_CAMERAS")} | {
+        # issue 1553: strih-pp's own program audio offset and stream-pp's follow strih-pp's cameras
+        ("strih-pp", rig_layout.AUDIO_KEY), ("stream-pp", rig_layout.AUDIO_KEY)}
 
 
 # --- the loader -------------------------------------------------------------------------------------------
@@ -251,7 +288,8 @@ def test_each_camera_has_one_strih_one_target_and_one_port(layout):
 def test_a_camera_on_two_strih_boxes_is_refused_by_every_lookup(joint):
     relays = "1=sbc-relay@register:cam1-shading"
     _with(joint, "strih-pp", STRIH_CAMERAS="1", STRIH_CAMERA_DEV1_NET="10.76.9", STRIH_JXS_CAMERAS="1:7001",
-          STRIH_JXS_CAMERA_PIN_MS="36", STRIH_JXS_CAMERA_MAX_BPP="0", STRIH_BKSHADING_RELAYS=relays)
+          STRIH_JXS_CAMERA_PIN_MS="36", STRIH_JXS_CAMERA_MAX_BPP="0", STRIH_JXS_CAMERA_RESEND="on",
+          STRIH_BKSHADING_RELAYS=relays)
     _ok(_bash(LOAD, "strih-pp", boxes=joint))  # each file on its own is fine
     for fn in ("cambox_jxs_target", "remote_log_sink_ip", "remote_log_camera_venue"):
         r = _bash('. scripts/lib/cambox-jxs-target.sh\n"$1" cam1', fn, boxes=joint)
@@ -447,7 +485,8 @@ def test_the_jpeg_xs_seed_lists_exactly_the_boxs_cameras(layout):
             continue
         inputs = json.loads(text)["inputs"]
         assert {f"cam{i['settings']['jxs_camera']}": i["settings"]["jxs_port"] for i in inputs} == want
-        assert {i["settings"]["genlock_latency_ms_src"] for i in inputs} == {36}
+        # issue 1553: every strih camera carries the owner's one more frame of reserve (70), both venues
+        assert {i["settings"]["genlock_latency_ms_src"] for i in inputs} == {70}
     assert _ok(_bash(PROVISION + JXS + "strih_jxs_program_target", "strih-pp", boxes=boxes)) == "10.77.8.204:7100\n", (
         "strih-pp still sends its program to stream-pp")
 
@@ -673,7 +712,7 @@ def _snapshot(root):
     return {p.relative_to(root): (p.read_bytes(), p.stat().st_mode) for p in root.rglob("*") if p.is_file()}
 
 
-def test_the_round_trip_is_byte_identical_and_touches_three_files(tree):
+def test_the_round_trip_is_byte_identical_and_touches_four_files(tree):
     before = _snapshot(tree)
     assert _ok(_switch(tree, "show")) == "separate\n"
     out = _ok(_switch(tree, "set", "joint"))
@@ -681,7 +720,7 @@ def test_the_round_trip_is_byte_identical_and_touches_three_files(tree):
     joint = _snapshot(tree)
     assert {str(p) for p in before | joint if before.get(p) != joint.get(p)} == {
         "scripts/strih-boxes/strih-snv.env", "scripts/strih-boxes/strih-pp.env",
-        "scripts/bundle_state_video_nodes.py"}
+        "scripts/strih-boxes/stream-pp.env", "scripts/bundle_state_video_nodes.py"}
     assert _ok(_switch(tree, "show")) == "joint\n"
     assert _ok(_switch(tree, "check")) == "joint: OK\n"
     nodes = subprocess.run([sys.executable, "-B", str(tree / "scripts" / "video_nodes.py"), "--check"],
@@ -714,7 +753,7 @@ def _edit(root, name, old, new):
     ("strih-boxes/strih-snv.env", "\nSTRIH_CAMERAS=2 3 5\n", "\nSTRIH_CAMERAS=2 3\n", "STRIH_CAMERAS is '2 3'"),
     ("strih-boxes/strih-pp.env", "7=cambox-relay@10.77.9.67:8771", "7=cambox-relay@10.77.9.67:8772",
      "STRIH_BKSHADING_RELAYS"),
-    ("strih-boxes/strih-pp.env", "\nSTRIH_JXS_CAMERA_PIN_MS=36\n", "\nSTRIH_JXS_CAMERA_PIN_MS=37\n", "PIN_MS is '37'"),
+    ("strih-boxes/strih-pp.env", "\nSTRIH_JXS_CAMERA_PIN_MS=70\n", "\nSTRIH_JXS_CAMERA_PIN_MS=71\n", "PIN_MS is '71'"),
     ("strih-boxes/strih-pp.env", "\nSTRIH_CAMERA_DEV1_NET=10.76.9\n", "\n", "no STRIH_CAMERA_DEV1_NET"),
     ("strih-boxes/strih-pp.env", "\nSTRIH_CAMERAS=1 4 6 7\n", "\nSTRIH_CAMERAS=1 4 6 7\nSTRIH_CAMERAS=1 4 6 7\n",
      "STRIH_CAMERAS twice"),
@@ -776,10 +815,10 @@ def test_a_camera_a_third_strih_lists_is_refused(tree):
 
 def _paths(root):
     return [root / "scripts" / "strih-boxes" / "strih-snv.env", root / "scripts" / "strih-boxes" / "strih-pp.env",
-            root / "scripts" / "bundle_state_video_nodes.py"]
+            root / "scripts" / "strih-boxes" / "stream-pp.env", root / "scripts" / "bundle_state_video_nodes.py"]
 
 
-@pytest.mark.parametrize("fail_at", [1, 2, 3])
+@pytest.mark.parametrize("fail_at", [1, 2, 3, 4])
 @pytest.mark.parametrize("error", [OSError("no space"), KeyboardInterrupt()])
 @pytest.mark.parametrize("after", [False, True])
 def test_a_failed_write_puts_every_file_back(tree, monkeypatch, fail_at, error, after):

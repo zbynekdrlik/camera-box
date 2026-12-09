@@ -23,7 +23,7 @@ stream-obs
   "program_audio_monitor": "off",
   "program_audio_dante": {"device": "stream-obs"},
   "program_audio_monitor_filter": "stream-operator-headphones",
-  "program_audio_sync_ms": 113,
+  "program_audio_sync_ms": 147,
   "pulse_capture": "forbid",
   "dev_scene_nested": {"scene": "Development", "production": "PRO", "clip_input": "Merací klip"}
 }

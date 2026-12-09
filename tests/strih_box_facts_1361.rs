@@ -181,6 +181,8 @@ const FACT_KEYS: &[&str] = &[
     "STRIH_RECORDINGS_KEEP_TIMER",
     // issue 1553: the strih -> stream JPEG XS program link's resend reserve (on | off; the hold is derived).
     "STRIH_JXS_PROGRAM_RESEND",
+    // issue 1553 (vstack#64): the camera -> strih link's resend switch (on | off | none; the hold is derived).
+    "STRIH_JXS_CAMERA_RESEND",
 ];
 
 // ---------------------------------------------------------------------------------------------
@@ -258,9 +260,10 @@ fn loader_loads_strih_lx_facts() {
         "STRIH_BKSHADING_RELAYS=3=sbc-relay@register:cam3-shading",
         // issue 1425: strih-snv drew 0 ms on its last 10 launches; the fact fixes it there.
         "STRIH_AUDIO_BUFFERING_MS=0",
-        // issue 1387: cam2/3/5 on the JPEG XS link at their live ports, the 100 ms grid-age pin.
+        // issue 1387: cam2/3/5 on the JPEG XS link at their live ports; issue 1553: the pin with the
+        // owner's one more frame of reserve (2.12.2026), the 133.3 ms grid age.
         "STRIH_JXS_CAMERAS=2:7002 3:7003 5:7000",
-        "STRIH_JXS_CAMERA_PIN_MS=36",
+        "STRIH_JXS_CAMERA_PIN_MS=70",
         "STRIH_JXS_CAMERA_MAX_BPP=4",
         "STRIH_JXS_PROGRAM_PORT=none",
         "STRIH_JXS_PROGRAM_PIN_MS=none",
@@ -281,12 +284,15 @@ fn loader_loads_strih_lx_facts() {
         "STRIH_HOUSEKEEPING_CPUS=0-3",
         // issue 1553: the sender egress pacing, one value on every box.
         "STRIH_EGRESS_PACING_RATE=900mbit",
-        "STRIH_PROGRAM_AUDIO_SYNC_MS=none",
+        // issue 1553: the program audio follows the cameras' added frame (pin 36 -> 70).
+        "STRIH_PROGRAM_AUDIO_SYNC_MS=34",
         // issue 1565: the last two operator recordings; the timer waits for a read dry run.
         "STRIH_RECORDINGS_KEEP=2",
         "STRIH_RECORDINGS_KEEP_TIMER=disabled",
         // issue 1553: the program resend switch is the venue stream box's; the strih carries none.
         "STRIH_JXS_PROGRAM_RESEND=none",
+        // issue 1553: the camera link's resend switch is the strih's own (its cameras arrive here).
+        "STRIH_JXS_CAMERA_RESEND=on",
         "LOADED=strih-snv",
     ] {
         assert!(

@@ -2,8 +2,9 @@
 """Issue 1569 -- the two rig layouts: the table, the planner and the validation behind rig-layout.sh.
 
 A LAYOUT says which strih has which camera. It is a fixed value for each KEYS line of the two strih fact
-files; the fact files stay the only source every consumer reads. SEPARATE is the table. JOINT is computed
-from it (joint_of), so a port, a pin, a relay or a dev1 network exists once and a switch only MOVES it.
+files, plus (issue 1553) the program audio offsets that follow those cameras (AUDIO_KEY on both strih boxes
+and on stream-pp); the fact files stay the only source every consumer reads. SEPARATE is the table. JOINT is
+computed from it (joint_of), so a port, a pin, a relay or a dev1 network exists once and a switch only MOVES it.
 
   * layout_of / differences / plan are pure: bytes in, bytes out. They touch only the VALUE of a declared
     line. Every other byte (comments, order, line ends) stays, so `separate` after `joint` is the same file.
@@ -29,12 +30,21 @@ import sys
 import tempfile
 from pathlib import Path
 
-SNV, PP = "strih-snv", "strih-pp"
+SNV, PP, STREAM_PP = "strih-snv", "strih-pp", "stream-pp"
 NONE = "none"
 
 # The facts a camera's strih decides. A layout fixes every one of them, on both boxes.
 KEYS = ("STRIH_CAMERAS", "STRIH_CAMERA_DEV1_NET", "STRIH_BKSHADING_RELAYS", "STRIH_JXS_CAMERAS",
-        "STRIH_JXS_CAMERA_PIN_MS", "STRIH_JXS_CAMERA_MAX_BPP")
+        "STRIH_JXS_CAMERA_PIN_MS", "STRIH_JXS_CAMERA_MAX_BPP", "STRIH_JXS_CAMERA_RESEND")
+
+# Issue 1553 (owner ROZHODNUTE 9.12.2026, issue 1553 comment 7553152348): a strih camera's one more frame of
+# fixed reserve (the pin 36 -> 70, pin_for_frames(3, 2, 33.3 ms), a 133.3 ms grid age) is aligned by moving
+# the AUDIO by the same 34 ms, never by shrinking a resend reserve: the strih's own program audio (its recording
+# and NDI outputs) and its venue stream box's program audio. So the offsets follow the cameras: a strih with
+# cameras declares 34, a strih without them none, and stream-pp's offset carries the 34 only while strih-pp has
+# its cameras. stream-snv's 147 is the same in both layouts (strih-snv has cameras in both) and is no layout fact.
+AUDIO_KEY = "STRIH_PROGRAM_AUDIO_SYNC_MS"
+CAMERA_RESERVE_AUDIO_MS = 34
 
 SEPARATE = {
     SNV: {
@@ -42,8 +52,11 @@ SEPARATE = {
         "STRIH_CAMERA_DEV1_NET": "direct",
         "STRIH_BKSHADING_RELAYS": "3=sbc-relay@register:cam3-shading",
         "STRIH_JXS_CAMERAS": "2:7002 3:7003 5:7000",
-        "STRIH_JXS_CAMERA_PIN_MS": "36",
+        "STRIH_JXS_CAMERA_PIN_MS": "70",
         "STRIH_JXS_CAMERA_MAX_BPP": "4",
+        # issue 1553 (vstack#64): the camera link resends, its reserve derived from the pin (70 -> 27 ms)
+        "STRIH_JXS_CAMERA_RESEND": "on",
+        AUDIO_KEY: str(CAMERA_RESERVE_AUDIO_MS),
     },
     PP: {
         "STRIH_CAMERAS": "1 4 6 7",
@@ -51,9 +64,15 @@ SEPARATE = {
         "STRIH_BKSHADING_RELAYS": "1=sbc-relay@register:cam1-shading 4=sbc-relay@register:cam4-shading "
                                   "6=cambox-relay@10.77.9.66:8771 7=cambox-relay@10.77.9.67:8771",
         "STRIH_JXS_CAMERAS": "1:7001 4:7004 6:7006 7:7007",
-        "STRIH_JXS_CAMERA_PIN_MS": "36",
+        # issue 1553: the same one-frame reserve as strih-snv (one PP/SNV design)
+        "STRIH_JXS_CAMERA_PIN_MS": "70",
         "STRIH_JXS_CAMERA_MAX_BPP": "0",
+        "STRIH_JXS_CAMERA_RESEND": "on",
+        AUDIO_KEY: str(CAMERA_RESERVE_AUDIO_MS),
     },
+    # stream-pp: 277 (180 measured with the 3 ms program pin + 97 for its 100 ms resend reserve, issue 1569) + the
+    # strih-pp cameras' added frame. Its program pin (100) and so its resend reserve stay.
+    STREAM_PP: {AUDIO_KEY: str(277 + CAMERA_RESERVE_AUDIO_MS)},
 }
 
 
@@ -91,13 +110,15 @@ def _without(value: str, off: tuple) -> str:
 def joint_of(separate: dict, off: tuple = JOINT_OFF) -> dict:
     """Every camera on strih-snv with its relay and its JPEG XS input; strih-pp has none (issue 1569, the
     joint rig of 2.12.2026). Owner 1.12.2026: no joint camera arrives over NDI, so the moved cameras keep
-    their JPEG XS port and their camboxes send to strih-snv. Both boxes declare pin 36. The cameras in
-    `off` are left out of every list."""
+    their JPEG XS port and their camboxes send to strih-snv. strih-snv keeps its pin (70) and its audio offset;
+    strih-pp has no camera, so no offset, and stream-pp's offset drops the strih-pp cameras' added frame (issue
+    1553). The cameras in `off` are left out of every list."""
     snv, pp = separate[SNV], separate[PP]
     joined = dict(snv)
     for key in ("STRIH_CAMERAS", "STRIH_BKSHADING_RELAYS", "STRIH_JXS_CAMERAS"):
         joined[key] = _without(_merged(snv[key], pp[key]), off)
-    return {SNV: joined, PP: {key: NONE for key in KEYS}}
+    stream = {AUDIO_KEY: str(int(separate[STREAM_PP][AUDIO_KEY]) - CAMERA_RESERVE_AUDIO_MS)}
+    return {SNV: joined, PP: {key: NONE for key in (*KEYS, AUDIO_KEY)}, STREAM_PP: stream}
 
 
 LAYOUTS = {"separate": SEPARATE, "joint": joint_of(SEPARATE)}
@@ -105,18 +126,19 @@ LAYOUTS = {"separate": SEPARATE, "joint": joint_of(SEPARATE)}
 
 # --- pure: the fact lines -----------------------------------------------------------------------------
 
-def fact_values(text: bytes, box: str) -> dict:
-    """{key: value} of the KEYS lines of one fact file. A missing or repeated line is refused."""
+def fact_values(text: bytes, box: str, keys: tuple = KEYS) -> dict:
+    """{key: value} of the lines named in KEYS (the camera facts by default) of one fact file. A missing or
+    repeated line is refused."""
     out = {}
     for line in text.split(b"\n"):
         key, sep, value = line.partition(b"=")
         name = key.decode("utf-8", "replace")
-        if not sep or name not in KEYS:
+        if not sep or name not in keys:
             continue
         if name in out:
             raise LayoutError(f"{box}.env has {name} twice")
         out[name] = value.decode("utf-8", "backslashreplace")
-    missing = [k for k in KEYS if k not in out]
+    missing = [k for k in keys if k not in out]
     if missing:
         raise LayoutError(f"{box}.env has no {', '.join(missing)}")
     return out
@@ -126,8 +148,8 @@ def differences(texts: dict, layout: str) -> list:
     """What keeps the fact files ({box: bytes}) from being LAYOUT, one line per fact; [] = they are it."""
     out = []
     for box, facts in LAYOUTS[layout].items():
-        have = fact_values(texts[box], box)
-        out += [f"{box}.env {k} is '{have[k]}', not '{facts[k]}'" for k in KEYS if have[k] != facts[k]]
+        have = fact_values(texts[box], box, tuple(facts))
+        out += [f"{box}.env {k} is '{have[k]}', not '{facts[k]}'" for k in facts if have[k] != facts[k]]
     return out
 
 
@@ -157,6 +179,8 @@ def expected_rows(layout: str) -> dict:
     """{camN: (box, port)} of a layout, from its STRIH_CAMERAS and STRIH_JXS_CAMERAS; port None = NDI."""
     out = {}
     for box, facts in LAYOUTS[layout].items():
+        if "STRIH_CAMERAS" not in facts:
+            continue  # stream-pp: only its audio offset follows the layout
         ports = dict(e.split(":") for e in facts["STRIH_JXS_CAMERAS"].split() if e != NONE)
         for n in facts["STRIH_CAMERAS"].split():
             if n == NONE:
@@ -264,7 +288,7 @@ def _nodes_path(root: Path) -> Path:
 
 
 def read_texts(root: Path) -> dict:
-    return {box: (_boxes(root) / f"{box}.env").read_bytes() for box in (SNV, PP)}
+    return {box: (_boxes(root) / f"{box}.env").read_bytes() for box in SEPARATE}
 
 
 def _replace(path: Path, data: bytes) -> None:

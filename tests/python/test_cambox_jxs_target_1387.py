@@ -363,10 +363,19 @@ def test_verify_device_documents_places_and_runs_ay(tmp_path):
     canned = _gather(box)
     prelude = ('ok() { echo "OK $1"; }\nfail() { echo "FAIL $1"; }\n'
                'ssh_box() { printf "%s" "$AY_BLOCK"; return "${AY_RC:-0}"; }\nCAMERA_NAME=cam3\n')
+    # issue 1553: this fake box models the target only; the camera link's resend (on in the committed facts)
+    # is graded by tests/python/test_jxs_camera_resend_1553.py on a box that models it, so here its venue
+    # strih switches it off.
+    facts = tmp_path / "facts"
+    facts.mkdir()
+    for f in FACTS.glob("*.env"):
+        t = f.read_text()
+        (facts / f.name).write_text(t.replace("STRIH_JXS_CAMERA_RESEND=on", "STRIH_JXS_CAMERA_RESEND=off")
+                                    if " 3:7003" in t or "=3:7003" in t else t)
     for env, want in (({"AY_BLOCK": canned}, "OK JPEG XS link target strih.lan:7003"),
                       ({"AY_BLOCK": "JXS_DROPIN_SHA=__ABSENT__\n"}, "FAIL JPEG XS link target:"),
                       ({"AY_BLOCK": "", "AY_RC": "255"}, "FAIL could not reach the box")):
-        r = _bash(prelude + block, env=env)
+        r = _bash(prelude + block, env=dict(env, STRIH_BOXES_DIR=str(facts)))
         assert r.returncode == 0 and r.stdout.startswith(want), (env, r.stdout, r.stderr)
 
 

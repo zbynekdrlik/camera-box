@@ -56,8 +56,8 @@ strih_jxs_checkout() {
 # _strih_jxs_entry NAME PORT CAMERA PIN GRID MAX_BPP HOLD -> one manifest entry (JSON object, one line).
 # MAX_BPP = the receiver bpp cap the input reports (0 = none): STRIH_JXS_CAMERA_MAX_BPP on a camera input
 # (issue 1569 audit), always 0 on the program input. HOLD = jxs_hold_ms, the receiver's hold for the
-# sender's resends (issue 1553): strih_jxs_program_resend_hold on the program input, 0 on a camera input
-# (the cambox sender has no resend yet).
+# sender's resends (issue 1553): strih_jxs_program_resend_hold on the program input, strih_jxs_camera_resend_hold
+# on a camera input (vstack#64: the cambox sender resends since vstack v0.1.40; 0 = the switch off).
 _strih_jxs_entry() {
   printf '{"name": "%s", "scene": "%s", "settings": {"jxs_port": %s, "jxs_camera": %s, "jxs_max_bpp": %s, "jxs_hold_ms": %s, "genlock_fifo": true, "genlock_latency_ms_src": %s, "genlock_grid": %s}}' \
     "$1" "${1% src}" "$2" "$3" "$6" "$7" "$4" "$5"
@@ -66,16 +66,17 @@ _strih_jxs_entry() {
 # strih_jxs_seed_manifest_json -> the loaded box's declared JPEG XS inputs as the jxs-seed.json text
 # obs_jxs_inputs.py reads; NOTHING (rc 0) when the box declares none. rc 1 when the facts do not load.
 strih_jxs_seed_manifest_json() {
-  local jc pin cbpp pport ppin phold e n port ents=""
+  local jc pin cbpp chold pport ppin phold e n port ents=""
   jc="$(strih_box_fact STRIH_JXS_CAMERAS)" || return 1
   pin="$(strih_box_fact STRIH_JXS_CAMERA_PIN_MS)" || return 1
   cbpp="$(strih_box_fact STRIH_JXS_CAMERA_MAX_BPP)" || return 1
   pport="$(strih_box_fact STRIH_JXS_PROGRAM_PORT)" || return 1
   ppin="$(strih_box_fact STRIH_JXS_PROGRAM_PIN_MS)" || return 1
   if [ "$jc" != none ]; then
+    chold="$(strih_jxs_camera_resend_hold)" || return 1
     for e in $jc; do
       n="${e%%:*}"; port="${e#*:}"
-      ents="${ents:+${ents}, }$(_strih_jxs_entry "$(strih_jxs_input_name "$n")" "$port" "$n" "$pin" true "$cbpp" 0)"
+      ents="${ents:+${ents}, }$(_strih_jxs_entry "$(strih_jxs_input_name "$n")" "$port" "$n" "$pin" true "$cbpp" "$chold")"
     done
   fi
   if [ "$pport" != none ]; then
@@ -157,6 +158,19 @@ strih_jxs_program_resend_hold() {
   else
     strih_jxs_resend_hold_from_pin "$pin" || { echo "strih-jxs: the program pin '${pin}' derives no resend hold (issue 1553)" >&2; return 1; }
   fi
+}
+
+# strih_jxs_camera_resend_hold -> the loaded box's camera-link resend reserve R in ms (issue 1553, vstack#64):
+# strih_jxs_camera_resend_hold_of over its STRIH_JXS_CAMERAS, STRIH_JXS_CAMERA_PIN_MS and STRIH_JXS_CAMERA_RESEND:
+# `none` with no camera link (a stream box, a strih without cameras), 0 with the switch off, else derived from the
+# camera pin (strih-snv 70 -> 27). Each of its camboxes reads the SAME value from this fact file
+# (cambox_jxs_resend_hold). rc 1 when the facts do not load or derive nothing.
+strih_jxs_camera_resend_hold() {
+  local jc pin sw
+  jc="$(strih_box_fact STRIH_JXS_CAMERAS)" || return 1
+  pin="$(strih_box_fact STRIH_JXS_CAMERA_PIN_MS)" || return 1
+  sw="$(strih_box_fact STRIH_JXS_CAMERA_RESEND)" || return 1
+  strih_jxs_camera_resend_hold_of "$jc" "$pin" "$sw"
 }
 
 # strih_jxs_obs_mask -> the OBS mask (the first line of STRIH_JXS_OBS_MASK_FILE, whitespace dropped), or

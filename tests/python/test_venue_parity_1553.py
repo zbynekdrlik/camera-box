@@ -57,9 +57,12 @@ def _exceptions():
 
 
 def _no_camera_fact(key, facts):
-    """issue 1569 (the joint rig layout): a strih without cameras has no camera pin to compare. Only that one
-    fact, and only as the `none` the loader requires together with STRIH_CAMERAS=none."""
-    return (key in ("STRIH_JXS_CAMERA_PIN_MS", "STRIH_JXS_CAMERA_MAX_BPP") and facts["STRIH_ROLE"] == "strih"
+    """issue 1569 (the joint rig layout): a strih without cameras has no camera pin to compare, and (issue 1553)
+    no camera reserve for its program audio offset to compensate. Only those facts, and only as `none` while
+    STRIH_CAMERAS is none (the loader requires it for the pin and the bpp; rig_layout.py writes it for the offset)."""
+    return (key in ("STRIH_JXS_CAMERA_PIN_MS", "STRIH_JXS_CAMERA_MAX_BPP", "STRIH_PROGRAM_AUDIO_SYNC_MS",
+                    "STRIH_JXS_CAMERA_RESEND")
+            and facts["STRIH_ROLE"] == "strih"
             and facts["STRIH_CAMERAS"] == "none" and facts[key] == "none")
 
 
