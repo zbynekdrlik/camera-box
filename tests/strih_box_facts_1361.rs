@@ -455,10 +455,7 @@ fn malformed_fact_files_are_refused() {
         ),
         (
             "Companion host that is a flag, not a host",
-            vec![(
-                "STRIH_COMPANION_HOST=10.77.9.25",
-                "STRIH_COMPANION_HOST=-x",
-            )],
+            vec![("STRIH_COMPANION_HOST=10.77.9.25", "STRIH_COMPANION_HOST=-x")],
             "STRIH_COMPANION_HOST",
         ),
         (
