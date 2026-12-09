@@ -416,3 +416,74 @@ fn pause_capture_closes_when_a_child_ignores_hup_and_term() {
     assert!(out.contains("RESULT:unknown"), "{out}");
     assert!(secs < 9, "the capture stayed open {secs}s");
 }
+
+/// A `timeout` that behaves like uutils coreutils 0.10 (Ubuntu 26.04, the GitHub `ubuntu-latest`
+/// runner since late 2026): on `-k` it SIGKILLs the monitored child ONLY, never its process group.
+/// GNU coreutils (dev1, Ubuntu 24.04) kills the whole group, which is why the HUP/TERM test above
+/// passed on dev1 and held its capture 20 s on CI run 48328907350.
+fn write_child_only_timeout(f: &Fakes) {
+    write_exe(
+        &f.bin().join("timeout"),
+        "#!/usr/bin/env bash\n\
+         k=0\n\
+         if [ \"$1\" = -k ]; then k=\"$2\"; shift 2; fi\n\
+         d=\"$1\"; shift\n\
+         \"$@\" &\n\
+         c=$!\n\
+         ( sleep \"$d\"; kill -TERM \"$c\" 2>/dev/null; sleep \"$k\"; kill -KILL \"$c\" 2>/dev/null ) >/dev/null 2>&1 &\n\
+         w=$!\n\
+         wait \"$c\"; rc=$?\n\
+         kill \"$w\" 2>/dev/null\n\
+         exit \"$rc\"\n",
+    );
+}
+
+/// The sshpass of the nohup case: a child that ignores HUP and TERM keeps the inherited stdout open
+/// 20 s, and the sshpass itself ignores TERM.
+fn write_nohup_child_sshpass(f: &Fakes) {
+    write_exe(
+        &f.bin().join("sshpass"),
+        "#!/usr/bin/env bash\n\
+         : > \"$0.ran\"\n\
+         ( trap '' HUP TERM; exec sleep 20 ) &\n\
+         trap '' TERM\n\
+         exec sleep 20\n",
+    );
+}
+
+/// issue 1553: the pause's capture must close when `timeout` returns, whatever `timeout` does with
+/// the process group. A `$(...)` capture waits for EOF on its pipe, so a straggler that inherited
+/// the pipe held it to the end of its own 20 s.
+#[test]
+fn pause_capture_closes_when_timeout_kills_only_its_child() {
+    let f = Fakes::new("eval");
+    write_nohup_child_sshpass(&f);
+    write_child_only_timeout(&f);
+    let (_rc, out, _err, secs) = run(
+        &pause_lib(),
+        &f,
+        "r=\"$(bkshading_e2e_pause_stop cam9 192.0.2.1 pw 1)\"; echo \"RESULT:$r\"",
+        &[],
+    );
+    assert!(f.ran(), "the fake sshpass never ran");
+    assert!(out.contains("RESULT:unknown"), "{out}");
+    assert!(secs < 9, "the pause capture stayed open {secs}s");
+}
+
+/// The restore captures stdout the same way (to read its success line), so the same straggler held
+/// it too; the restore must still return non-zero and loud, in bounded time.
+#[test]
+fn restore_capture_closes_when_timeout_kills_only_its_child() {
+    let f = Fakes::new("eval");
+    write_nohup_child_sshpass(&f);
+    write_child_only_timeout(&f);
+    let (_rc, out, _err, secs) = run(
+        &pause_lib(),
+        &f,
+        "r=\"$(bkshading_e2e_pause_restore cam9 192.0.2.1 pw 1 1 2>/dev/null)\" && echo RC:0 || echo RC:$?",
+        &[],
+    );
+    assert!(f.ran(), "the fake sshpass never ran");
+    assert!(out.contains("RC:1"), "{out}");
+    assert!(secs < 9, "the restore capture stayed open {secs}s");
+}
