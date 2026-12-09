@@ -387,7 +387,9 @@ def test_the_switch_is_on_or_off_and_a_bad_value_refuses_to_load(tmp_path, value
                        env=dict(os.environ, STRIH_BOXES_DIR=str(d)))
     assert (r.returncode == 0) == ok, (value, r.stderr)
     if not ok:
-        assert f"{BIND} '{value}' must be on or off" in r.stderr, r.stderr
+        # an empty value is refused by the loader's own generic check first, which names the key the same way
+        want = f"{BIND} is empty" if value == "" else f"{BIND} '{value}' must be on or off"
+        assert want in r.stderr, r.stderr
 
 
 def test_off_gives_the_camera_inputs_no_sender_and_keeps_the_program_binding():
