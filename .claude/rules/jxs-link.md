@@ -1434,7 +1434,8 @@ counts it (`foreign_sender`); obs v0.4.77 hands it the source setting `jxs_sende
 - **Rollout (supervisor, off air, one box at a time):** the live inputs carry no `jxs_sender` until the launch seed
   runs with the new manifest, so after the merge `(jxs-inputs)` and the E2E `[4i/8jxs]` preflight FAIL until it has.
   1. **Prove each sender address BEFORE arming** (a filter armed with a wrong address blacks a broadcast input): on
-     the stream box `sudo timeout 10 tcpdump -n -c1 -i <rig nic> udp dst port <STRIH_JXS_PROGRAM_PORT>` must show the
+     the stream box `sudo timeout 10 tcpdump -p -n -c1 -i <rig nic> udp dst port <STRIH_JXS_PROGRAM_PORT>` (`-p`: no
+     promiscuous mode on a broadcast NIC, the datagrams are unicast to the box) must show the
      source = its venue strih's `STRIH_IP`; on the strih the same per `STRIH_JXS_CAMERAS` port must show that
      cambox's `camera_resolve` address. A mismatch is a fact to fix first, never an armed filter.
   2. setup-strih step 6 on EVERY box (the stream boxes too), then an OBS restart there: the launch seed writes
