@@ -8,6 +8,8 @@ set -euo pipefail
 # dante-input.toml and seed manifest, the dtray names, the verify rows (good, wrong and missing TOML), the
 # E2E marks / labels / folded block. The committed strih-snv.golden / stream-snv.golden were captured from
 # origin/dev 70bba4894c (before the name came from the facts); the test renders today's tree against them.
+# The SNV line of issue 1570 (9.12.2026) regenerated both from the new facts: the same text with only the
+# device name renamed (strih-obs -> strih-snv-obs, stream-obs -> stream-snv-obs), checked word for word.
 # WORKDIR is an empty scratch dir; its path is printed as <WORK>.
 
 ROOT="${1:?repo root required}"

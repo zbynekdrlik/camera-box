@@ -1,5 +1,5 @@
 === facts ===
-STRIH_DANTE_DEVICES=strih-snv-intercom=4441:8801:4456 strih-obs=4440:8800:4455
+STRIH_DANTE_DEVICES=strih-snv-intercom=4441:8801:4456 strih-snv-obs=4440:8800:4455
 STRIH_DANTE_NETWORK_LATENCY_MS=1
 STRIH_DANTE_RECEIVE_BUFFER_MS=12.041666
 STRIH_DANTE_TX=none
@@ -7,7 +7,7 @@ STRIH_DANTE_TX_TRACK=none
 STRIH_DANTE_RX_STAMP_MARGIN_MS=10
 STRIH_DANTE_RESEND_FROM=none
 === device ===
-strih-obs
+strih-snv-obs
 4440 8800 4455
 === seed-manifest ===
 {
@@ -31,12 +31,12 @@ strih-obs
   ],
   "camera_latency_ms": 3,
   "program_audio_input": "ASIO zvuk",
-  "program_audio_dante": {"device": "strih-obs"}
+  "program_audio_dante": {"device": "strih-snv-obs"}
 }
 === dante-input-toml ===
 # ~/.camera-box/dante-input.toml -- written by camera-box setup-strih step 13 (issue 1485); every run rewrites it
 
-name = "strih-obs"
+name = "strih-snv-obs"
 iface = "fake0.70"
 network_rate = 96000
 rx = ["Program L", "Program R"]
@@ -58,16 +58,16 @@ tx_channel = "MIX R"
 tx_device = "fake-tx"
 === dtray ===
 strih-snv-intercom
-strih-obs
-  dtray expected devices in <WORK>/devices: strih-snv-intercom strih-obs, 2 marker(s) written
+strih-snv-obs
+  dtray expected devices in <WORK>/devices: strih-snv-intercom strih-snv-obs, 2 marker(s) written
 strih-snv-intercom
-strih-obs
+strih-snv-obs
 === purge ===
-purge|strih role, the console program as VBAN (STRIH_PROGRAM_VBAN_STREAMS=dante:strih-obs) and no pipewire participant in hub.toml: nothing on this box needs PipeWire (issue 1440)
+purge|strih role, the console program as VBAN (STRIH_PROGRAM_VBAN_STREAMS=dante:strih-snv-obs) and no pipewire participant in hub.toml: nothing on this box needs PipeWire (issue 1440)
 === rx-key ===
 dante
 === verify-rows ===
-OK|(program-dante) <WORK>/good.toml declares the strih-obs device (2 subscription(s))
+OK|(program-dante) <WORK>/good.toml declares the strih-snv-obs device (2 subscription(s))
 OK|(program-dante) latency terms in <WORK>/good.toml: network_latency_ms = 1.0 receive_buffer_ms = 12.041666 rx_stamp_margin_ms = 10.0
 OK|(program-dante) resend state: no state file: every link off, as the facts declare
 OK|(program-dante) OBS 'ASIO zvuk' is the dante_input source
@@ -81,7 +81,7 @@ NOTE|(program-dante) tx: the status line carries no tx_track (an obs release bef
 NOTE|(program-dante) network latency (report-only): no network_latency_p99_us field in <WORK>/obs.log
 OK|(program-dante) resend links: off, as the facts declare
 NOTE|(program-dante) timing (report-only): 0 'dante-input timing:' line(s), 0 pump WARN line(s) in this OBS log
-BAD|(program-dante) <WORK>/wrong.toml is missing or names no strih-obs device -- re-run setup-strih.sh step 13 (the site file /etc/camera-box/dante-input.site.conf must exist), then restart OBS
+BAD|(program-dante) <WORK>/wrong.toml is missing or names no strih-snv-obs device -- re-run setup-strih.sh step 13 (the site file /etc/camera-box/dante-input.site.conf must exist), then restart OBS
 OK|(program-dante) latency terms in <WORK>/wrong.toml: network_latency_ms = 1.0 receive_buffer_ms = 12.041666 rx_stamp_margin_ms = 10.0
 OK|(program-dante) resend state: no state file: every link off, as the facts declare
 OK|(program-dante) OBS 'ASIO zvuk' is the dante_input source
@@ -95,7 +95,7 @@ NOTE|(program-dante) tx: the status line carries no tx_track (an obs release bef
 NOTE|(program-dante) network latency (report-only): no network_latency_p99_us field in <WORK>/obs.log
 OK|(program-dante) resend links: off, as the facts declare
 NOTE|(program-dante) timing (report-only): 0 'dante-input timing:' line(s), 0 pump WARN line(s) in this OBS log
-BAD|(program-dante) <WORK>/missing.toml is missing or names no strih-obs device -- re-run setup-strih.sh step 13 (the site file /etc/camera-box/dante-input.site.conf must exist), then restart OBS
+BAD|(program-dante) <WORK>/missing.toml is missing or names no strih-snv-obs device -- re-run setup-strih.sh step 13 (the site file /etc/camera-box/dante-input.site.conf must exist), then restart OBS
 BAD|(program-dante) latency terms in <WORK>/missing.toml differ from the box facts (network_latency_ms; receive_buffer_ms; rx_stamp_margin_ms) -- re-run setup-strih.sh step 13, then restart OBS
 OK|(program-dante) resend state: no state file: every link off, as the facts declare
 OK|(program-dante) OBS 'ASIO zvuk' is the dante_input source
@@ -110,14 +110,14 @@ NOTE|(program-dante) network latency (report-only): no network_latency_p99_us fi
 OK|(program-dante) resend links: off, as the facts declare
 NOTE|(program-dante) timing (report-only): 0 'dante-input timing:' line(s), 0 pump WARN line(s) in this OBS log
 === e2e ===
-    [program-audio] issue 1485: window start mark = line 3 of the strih OBS log (Dante strih-obs)
-    [program-audio] issue 1485: window stop mark = line 3 of the strih OBS log (Dante strih-obs)
-    [program-audio] issue 1485: the strih <HOST> takes the program from the Dante device strih-obs -- graded on its own OBS log
-    strih Dante program input 'strih-obs': PASS (status lines dante-input  .. dante-input )
+    [program-audio] issue 1485: window start mark = line 3 of the strih OBS log (Dante strih-snv-obs)
+    [program-audio] issue 1485: window stop mark = line 3 of the strih OBS log (Dante strih-snv-obs)
+    [program-audio] issue 1485: the strih <HOST> takes the program from the Dante device strih-snv-obs -- graded on its own OBS log
+    strih Dante program input 'strih-snv-obs': PASS (status lines dante-input  .. dante-input )
       deltas: rx_loss=0 rx_holes=0 underruns=0 rx_gaps=0 socket_drops=0 rebootstraps=0 rx_written_late=0 re_anchors=0 obs_dropped=0 rx_late=0 overruns=0 late_blocks=0 rx_packets=0 blocks=0 delivered_frames=2000
       timing (report-only): 0 `dante-input timing:` line(s), 0 pump WARN line(s)
-[('strih_dante', 'strih-obs', 'PASS')]
-    [program-audio] issue 1485: the strih <HOST> takes the program from the Dante device strih-obs -- graded on its own OBS log
-    strih Dante program input 'strih-obs': UNKNOWN
+[('strih_dante', 'strih-snv-obs', 'PASS')]
+    [program-audio] issue 1485: the strih <HOST> takes the program from the Dante device strih-snv-obs -- graded on its own OBS log
+    strih Dante program input 'strih-snv-obs': UNKNOWN
       UNKNOWN: no strih OBS log window marks (start '', stop ''), or the log restarted inside the window
-[('strih_dante', 'strih-obs', 'UNKNOWN')]
+[('strih_dante', 'strih-snv-obs', 'UNKNOWN')]

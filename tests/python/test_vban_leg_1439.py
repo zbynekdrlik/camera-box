@@ -55,7 +55,7 @@ STRIH_VLAN_IF = "enp7s0.70"
 STRIH_LEG_ADDR = "10.77.7.202"          # strih-snv's VBAN rollback /32 (its Dante leg is DHCP, issue 1553)
 DANTE_SUBNET = fk.DANTE_SUBNET          # issue 1553: every Dante leg's fact
 # issue 1519: no RX range (the fixed slot blocks), and no VBAN on a Dante leg
-STRIH_DEVICES = "strih-snv-intercom=4441:8801:4456 strih-obs=4440:8800:4455"
+STRIH_DEVICES = "strih-snv-intercom=4441:8801:4456 strih-snv-obs=4440:8800:4455"
 STRIH_SENDER = "none"
 # the two-port sender of the VBAN era (owner 23.10.2026: Ableton-FOH feeds the hub 6980 + the OBS 6981)
 FOH_SENDER = "10.77.7.30:6980,6981"
@@ -556,9 +556,9 @@ def _mutations(s):
 
 
 def test_only_the_snv_boxes_declare_dante_devices():
-    """Owner 2.11.2026: PP got no Dante then. issue 1495: stream-snv's own device stream-obs. issue 1536
+    """Owner 2.11.2026: PP got no Dante then. issue 1495: stream-snv's own device (stream-snv-obs, issue 1570). issue 1536
     (18.11.2026, PP's new switch + dsg): the PP boxes take their program over Dante too (no intercom device)."""
-    want = {"strih-snv": STRIH_DEVICES, "stream-snv": "stream-obs=4440:8800:4455",
+    want = {"strih-snv": STRIH_DEVICES, "stream-snv": "stream-snv-obs=4440:8800:4455",
             "strih-pp": "strih-pp-intercom=4442:8802:4457 strih-pp-obs=4440:8800:4455",
             "stream-pp": "stream-pp-obs=4440:8800:4455"}   # intercom#32; issue 1570: the PP names
     for box in sorted(p.stem for p in BOXES.glob("*.env")):
@@ -587,7 +587,8 @@ def test_the_loader_takes_devices_without_a_leg_but_never_beside_a_vban_program(
     """issue 1536 (dstack 18.11.2026, PP's flat network): a Dante box may run on its rig NIC with no leg
     (tests/python/test_strih_dante_legless_1536.py); strih-pp still declares its VBAN program, so the one
     program source rule refuses it -- never a "needs a leg" refusal any more."""
-    d = _boxes_with(tmp_path, "strih-pp", [("STRIH_DANTE_DEVICES=none", "STRIH_DANTE_DEVICES=" + STRIH_DEVICES)])
+    # strih-pp's own program device (issue 1570: SNV's devices are another box's names, refused before this rule)
+    d = _boxes_with(tmp_path, "strih-pp", [("STRIH_DANTE_DEVICES=none", "STRIH_DANTE_DEVICES=strih-pp-obs=4440:8800:4455")])
     r = _bash('strih_box_load strih-pp', env={"STRIH_BOXES_DIR": str(d)})
     assert r.returncode != 0 and "needs a leg" not in r.stderr, r.stderr
     assert "is the program source" in r.stderr, r.stderr

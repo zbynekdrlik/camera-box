@@ -282,10 +282,10 @@ def test_the_markers_follow_the_strih_snv_fact_file():
     r = F.bash('unset DTRAY_DANTE_DEVICES; strih_box_load strih-snv >/dev/null || exit 9; dtray_expected_devices',
                sources=(F.SCRIPTS / "lib" / "strih-box-facts.sh", DTRAY_LIB))
     assert r.returncode == 0, r.stderr
-    assert r.stdout.split() == ["strih-snv-intercom", "strih-obs"]
+    assert r.stdout.split() == ["strih-snv-intercom", "strih-snv-obs"]
     r = F.bash('unset DTRAY_DANTE_DEVICES; strih_box_load stream-snv >/dev/null || exit 9; dtray_expected_devices',
                sources=(F.SCRIPTS / "lib" / "strih-box-facts.sh", DTRAY_LIB))
-    assert r.returncode == 0 and r.stdout.split() == ["stream-obs"], r.stderr   # issue 1495
+    assert r.returncode == 0 and r.stdout.split() == ["stream-snv-obs"], r.stderr   # issue 1495
     # issue 1536: the PP boxes carry their program devices too (no PP intercom device)
     for box, want in (("strih-pp", ["strih-pp-intercom", "strih-pp-obs"]), ("stream-pp", ["stream-pp-obs"])):   # + intercom#32
         r = F.bash('unset DTRAY_DANTE_DEVICES; strih_box_load %s >/dev/null || exit 9; dtray_expected_devices' % box,

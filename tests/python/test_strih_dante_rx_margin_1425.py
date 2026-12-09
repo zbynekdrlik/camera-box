@@ -107,7 +107,7 @@ def test_item9_fails_a_margin_the_facts_do_not_declare(tmp_path):
 
 
 def _strih_log(tmp_path, margin_line):
-    lines = [t._start("strih-obs", 0), t.SPLIT] + ([margin_line] if margin_line else []) + [
+    lines = [t._start("strih-snv-obs", 0), t.SPLIT] + ([margin_line] if margin_line else []) + [
         t.NETLAT, t._status("12:00:10.000", 4800, tx_track="0", tx_played="0")]
     nxt = t._status("12:00:20.000", 484800, tx_track="0", tx_played="0")
     return t._grade(tmp_path, "strih-snv", lines, nxt, t.TOML_STRIH)
@@ -141,7 +141,7 @@ def _zero_margin_grade(tmp_path, monkeypatch, margin_line):
     d = t._boxes_with(tmp_path, "strih-snv", {KEY: "0"})
     orig = t._bash
     monkeypatch.setattr(t, "_bash", lambda body, *a, env=None: orig(body, *a, env=dict(env or {}, STRIH_BOXES_DIR=str(d))))
-    lines = [t._start("strih-obs", 0), t.SPLIT] + ([margin_line] if margin_line else []) + [
+    lines = [t._start("strih-snv-obs", 0), t.SPLIT] + ([margin_line] if margin_line else []) + [
         t.NETLAT, t._status("12:00:10.000", 4800, tx_track="0", tx_played="0")]
     nxt = t._status("12:00:20.000", 484800, tx_track="0", tx_played="0")
     toml = t.TOML_STRIH.replace("rx_stamp_margin_ms = 10.0", "rx_stamp_margin_ms = 0.0")

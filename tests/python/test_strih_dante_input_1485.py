@@ -1,4 +1,5 @@
-"""Issue 1485: strih-snv takes its program from the Dante device strih-obs (the obs release's dante_input).
+"""Issue 1485: strih-snv takes its program from the Dante device strih-snv-obs (the obs release's dante_input;
+`strih-obs` until the SNV line of issue 1570).
 
 Covers the facts (the loader's one-program-source rule), the seed manifest + the seeder's switch to the
 dante_input kind (operator state kept), the ~/.camera-box/dante-input.toml render from the facts + the
@@ -83,21 +84,21 @@ SITE = "# test site file (fake names)\nRX1=Program L|foh-tx|MASTER-L\nRX2=Progra
 # --- facts --------------------------------------------------------------------------------------------
 
 def test_only_the_snv_boxes_take_the_program_from_dante():
-    # issue 1495: stream-snv too, through its own device stream-obs (`<STRIH_ROLE>-obs`; issue 1570: `<box>-obs` on PP)
+    # issue 1495: stream-snv too, through its own device (issue 1570: `<box>-obs` on every box since the SNV line)
     r = _bash('for b in strih-snv strih-pp stream-snv stream-pp; do (strih_box_load "$b" >/dev/null; '
               'if strih_program_dante_declared; then echo "$b yes $(strih_dante_input_device)"; '
               'else echo "$b no"; fi); done')
     assert r.returncode == 0, r.stderr
     # issue 1536 (18.11.2026): the PP boxes take their program over Dante too (dsg on VLAN 70)
-    assert r.stdout.split("\n")[:4] == ["strih-snv yes strih-obs", "strih-pp yes strih-pp-obs",
-                                        "stream-snv yes stream-obs", "stream-pp yes stream-pp-obs"]
+    assert r.stdout.split("\n")[:4] == ["strih-snv yes strih-snv-obs", "strih-pp yes strih-pp-obs",
+                                        "stream-snv yes stream-snv-obs", "stream-pp yes stream-pp-obs"]
 
 
 def test_strih_snv_has_no_vban_program_and_keeps_its_input_name():
     f = dict(l.split("=", 1) for l in (BOXES / "strih-snv.env").read_text().splitlines() if l and l[0] != "#")
     assert (f["STRIH_PROGRAM_VBAN_STREAMS"], f["STRIH_PROGRAM_VBAN_PORT"], f["STRIH_PROGRAM_VBAN_RESERVE_MS"]) == ("none",) * 3
     assert f["STRIH_PROGRAM_AUDIO_INPUT"] == "ASIO zvuk"
-    assert "strih-obs=4440:8800:4455" in f["STRIH_DANTE_DEVICES"].split()   # issue 1519: no RX range
+    assert "strih-snv-obs=4440:8800:4455" in f["STRIH_DANTE_DEVICES"].split()   # issue 1519: no RX range
     assert "master-asio-dante" not in (BOXES / "strih-snv.env").read_text(), "site data never in the public repo"
 
 
@@ -105,7 +106,7 @@ def test_a_dante_program_with_a_vban_program_too_is_refused(tmp_path):
     d = _boxes_with(tmp_path, "strih-snv", {"STRIH_PROGRAM_VBAN_STREAMS": "strih-obs", "STRIH_PROGRAM_VBAN_PORT": "6981",
                                            "STRIH_PROGRAM_VBAN_RESERVE_MS": "30"})
     r = _bash('strih_box_load "$1"', "strih-snv", env={"STRIH_BOXES_DIR": str(d)})
-    assert r.returncode != 0 and "strih-obs Dante device" in r.stderr, r.stderr
+    assert r.returncode != 0 and "strih-snv-obs Dante device" in r.stderr, r.stderr
 
 
 def test_a_dante_program_needs_its_input_name(tmp_path):
@@ -118,7 +119,7 @@ def test_the_seed_manifest_declares_the_dante_program():
     r = _bash('strih_box_load strih-snv >/dev/null; strih_lx_seed_manifest_json')
     assert r.returncode == 0, r.stderr
     m = json.loads(r.stdout)
-    assert m["program_audio_input"] == "ASIO zvuk" and m["program_audio_dante"] == {"device": "strih-obs"}
+    assert m["program_audio_input"] == "ASIO zvuk" and m["program_audio_dante"] == {"device": "strih-snv-obs"}
     assert "program_audio_vban" not in m
 
 
@@ -133,7 +134,7 @@ def test_the_purge_condition_counts_a_dante_program(tmp_path):
     toml = tmp_path / "hub.toml"
     toml.write_text('[[participants]]\nname = "x"\nadapter = "alsa"\n')
     r = _bash('strih_box_load strih-snv >/dev/null; strih_pipewire_purge_why', env={"STRIH_PW_PURGE_TOML": str(toml)})
-    assert r.stdout.startswith("purge|") and "dante:strih-obs" in r.stdout, r.stdout + r.stderr
+    assert r.stdout.startswith("purge|") and "dante:strih-snv-obs" in r.stdout, r.stdout + r.stderr
 
 
 # --- the toml -----------------------------------------------------------------------------------------
@@ -149,7 +150,7 @@ def test_the_toml_is_the_example_format_from_the_facts_and_the_site_file(tmp_pat
     r = _render(tmp_path)
     assert r.returncode == 0, r.stderr
     d = tomllib.loads(r.stdout)
-    assert d == {"name": "strih-obs", "iface": "enp7s0.70", "network_rate": 96000,
+    assert d == {"name": "strih-snv-obs", "iface": "enp7s0.70", "network_rate": 96000,
                  "rx": ["Program L", "Program R"], "arc_port": 4440, "cmc_port": 8800, "flows_port": 4455,
                  # issue 1519: no rx_port_base (obs v0.4.28: unset = the slot's fixed block)
                  # issues 1510 + 1513: the named latency terms, P = 1 + 12.041666 = today's 13.041666 ms
@@ -159,7 +160,7 @@ def test_the_toml_is_the_example_format_from_the_facts_and_the_site_file(tmp_pat
                  "subscribe": [{"rx": 1, "tx_channel": "MASTER-L", "tx_device": "foh-tx"},
                                {"rx": 2, "tx_channel": "MASTER-R", "tx_device": "foh-tx"}]}
     assert "sample_rate" not in d and "latency_ms" not in d   # obs v0.4.27 refuses latency_ms
-    assert "tx" not in d and "tx_track" not in d   # strih-obs sends nothing (issue 1513 is stream-snv's)
+    assert "tx" not in d and "tx_track" not in d   # strih-snv-obs sends nothing (issue 1513 is stream-snv's)
 
 
 @pytest.mark.parametrize("site,why", [
@@ -237,7 +238,7 @@ def _status(t, f, **k):
     return "%s: dante-input status: %s" % (t, " ".join("%s=%s" % i for i in v.items()))
 
 
-START = ("12:00:00.000: dante-input start: config=/home/newlevel/.camera-box/dante-input.toml name=strih-obs "
+START = ("12:00:00.000: dante-input start: config=/home/newlevel/.camera-box/dante-input.toml name=strih-snv-obs "
          "iface=enp7s0.70 latency_ms=10 obs_rate=48000 sample_rate=48000 device_rate=96000 halved=true rx=[] "
          "ports=Some(4440)/Some(8800)/Some(4455) rx_port_base=Some(47200) subscriptions=2 state_file=x\n"
          # issues 1510 + 1513: the obs v0.4.27 split line, item 9 grades it against the facts' (a) + (b)
@@ -259,7 +260,7 @@ def _grade(tmp_path, log_lines, kind="dante_input", toml=True, grow=True, nxt=No
     dest = tmp_path / "dante-input.toml"
     if toml:
         # issues 1510 + 1513: the facts' named latency terms, as step 13 writes them
-        dest.write_text('name = "strih-obs"\nnetwork_latency_ms = 1.0\nreceive_buffer_ms = 12.041666\nrx_stamp_margin_ms = 10.0\n[[subscribe]]\n')
+        dest.write_text('name = "strih-snv-obs"\nnetwork_latency_ms = 1.0\nreceive_buffer_ms = 12.041666\nrx_stamp_margin_ms = 10.0\n[[subscribe]]\n')
     # the "live window": a sleep stand-in that appends one more status line
     nxt = nxt or _status("12:00:20.000", 999999)
     sleep_fn = ('sleep() { printf "%%s\\n" %s >> %s; }' % (json.dumps(nxt), json.dumps(str(log)))) if grow else 'sleep() { :; }'
@@ -336,7 +337,7 @@ def test_item9_fails_each_fault_by_name(tmp_path):
     r = _grade(tmp_path, ["x", "12:00:01.000: dante-input error: the device did not start from x: boom"], kind="absent",
                toml=False, grow=False)
     out = r.stdout
-    assert "BAD (program-dante) " in out and "is missing or names no strih-obs" in out
+    assert "BAD (program-dante) " in out and "is missing or names no strih-snv-obs" in out
     assert "is 'absent', not the dante_input source" in out
     assert "no 'dante-input start: config=' line" in out
     assert "1 'dante-input error:' line(s)" in out and "boom" in out

@@ -137,7 +137,7 @@ def test_a_fresh_state_file_is_what_dlink_derives_plus_resend_from(tmp_path):
     text = state.read_text()
     assert text.startswith(HEADER_START), text
     d = tomllib.loads(text)
-    assert d == {"name": "stream-obs", "config_name": "stream-obs", "rx": ["Program L", "Program R"],
+    assert d == {"name": "stream-snv-obs", "config_name": "stream-snv-obs", "rx": ["Program L", "Program R"],
                  "tx": ["OBS program L", "OBS program R"], "resend_from": ["mbc-snv"]}
     assert oct(state.stat().st_mode & 0o777) == "0o644"
     r, _ = _install(tmp_path, "stream-snv")
