@@ -394,7 +394,9 @@ fn parallel_restore_retry_returns_when_sshpass_ignores_sigterm() {
 }
 
 /// The nohup case from the ticket: sshpass's child ignores HUP and TERM and keeps the `$(...)`
-/// stdout open. `timeout -k` SIGKILLs the whole process group, so the capture still closes.
+/// stdout open. The capture closes because the pause reads the ssh's stdout from a file
+/// (`bkshading_e2e_pause_bounded_ssh`); the host's own `timeout` is used here, the uutils-style
+/// one in `pause_capture_closes_when_timeout_kills_only_its_child` below.
 #[test]
 fn pause_capture_closes_when_a_child_ignores_hup_and_term() {
     let f = Fakes::new("eval");
