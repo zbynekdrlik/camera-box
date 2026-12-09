@@ -49,7 +49,7 @@ pins the shape.
   No committed hash = report-only UNKNOWN. **What a device changes by itself is left out** through
   the device's facts `drift_ignore` (path + `comment` / `comment_prefix` + the props, or `*` for the
   entry): router_snv's `pp-dns-switch` scheduler rewrites the address of the `pp-dns-switch NNN`
-  DNS entries every 30 s, and the `nlvpn-route-up/down` scripts add/remove the `nlvpn-dns` routes and
+  DNS entries every 30 s, and the `cudy-dns` scheduler (every 1 min, mikrotik-nlm#1, 9.12.2026) moves the address of the `Cudy ` / `cudy-dns:` DNS entries after the antennas, and the `nlvpn-route-up/down` scripts add/remove the `nlvpn-dns` routes and
   enable/disable the `nlvpn` mangle rule. A new on-device script that edits config needs its own
   entry, or every E2E run after its next flip FAILs.
 - 2 IGMP: SNV (`igmp: off`) any bridge `igmp-snooping=yes`; PP (`querier`) snooping with
