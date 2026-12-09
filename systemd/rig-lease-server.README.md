@@ -99,6 +99,31 @@ the post-merge step). The program-audio sampler runs on strih-snv and serves
 Picking up a route change needs a `systemctl --user restart rig-lease-server.service`, done while
 `/rig-lease.json` reads `held=false`.
 
+## Issue 1580: consent, declared hold, the FIFO line -- the post-merge step
+
+The acquire declares `max_hold_s` + `reason` (a legacy `expected_secs` body is clamped to the repo's
+ceiling), a heartbeat never moves the release, `POST /rig-lease/extend` is the fourth write route,
+and the GET appends `reason`, `declared_hold_s`, `overdue`, `queue`, `bookings`, `asks`
+(`.claude/rules/rig-lease-http.md`, "Since issue 1580 (part 2)"). No new token, no unit change.
+
+```bash
+# on dev1, once the merge is in ~/devel/camera-box, while held=false:
+curl -s http://127.0.0.1:8890/rig-lease.json | python3 -c 'import json,sys; print(json.load(sys.stdin)["held"])'  # False
+systemctl --user restart rig-lease-server.service
+until curl -sf http://127.0.0.1:8890/healthz >/dev/null; do sleep 1; done   # Type=simple: wait for the bind
+curl -s http://127.0.0.1:8890/rig-lease.json | python3 -c 'import json,sys; d=json.load(sys.stdin); print([k for k in ("reason","declared_hold_s","overdue","queue","bookings","asks") if k in d])'
+python3 ~/devel/camera-box/scripts/rig_lease_booking.py list   # {"bookings": [], "asks": [...]}
+```
+
+A booking for a hold past a repo's ceiling is a camera-box decision, granted on dev1 only (never an
+HTTP route; the token is shared with the peers). Example, not part of the step above:
+`python3 ~/devel/camera-box/scripts/rig_lease_booking.py grant --repo <owner/name> --max-hold-s <s>
+--reason "<why>" [--run-id <run>] [--valid-for-s <s>]`; `revoke <id>` takes it back.
+
+Transition: a gate on the older code (a main-based checkout until the release carrying this change
+merges) rewrites the queue file with its one ticket and drops the peers' tickets; the new server
+reads that file as one camera-box ticket, so camera-box still goes first.
+
 ## What this does NOT do
 
 - It does **not** write anything — no lease acquire/release/reclaim. `scripts/lib/rig-lease.sh`

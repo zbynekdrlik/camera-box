@@ -12,7 +12,10 @@ One refresh, ONLY when holder.json names exactly (repo, run_id):
   - past acquired_at + max_hold_s (the hold CEILING, default = the full-path job timeout) nothing
     is written: a stuck-but-alive holder must still age into the heartbeat-stale reclaim;
   - bump the heartbeat mtime;
-  - roll expected_release_at to max(current, now + lookahead_s) -- never backward.
+  - roll expected_release_at to max(current, now + lookahead_s) -- never backward -- UNLESS the
+    holder declared its hold (`declared_hold_s`, issue 1580, owner 7.12.2026): then the release is
+    acquired_at + that hold and a beat never moves it (a holder that needs longer asks first:
+    set_hold() below, behind the dev1 server's POST /rig-lease/extend).
 
 Safety (every file operation goes through a directory FD of the lease dir):
   - a missing lease dir, a missing/corrupt holder.json, a foreign holder or an empty identity is a
@@ -32,6 +35,10 @@ Exit codes / status line (`RIG_LEASE_REFRESH=<status>`, exactly one line on stdo
     | released-during-refresh
   2 error <what>          (an unexpected filesystem error -- the lease may still be ours)
   3 over-hold ...         (ours, but past the hold ceiling or with no parseable acquired_at)
+
+set_hold(lease_dir, repo, run_id, hold_s[, lease_id]) is the one other write: it sets a declared
+holder's release to acquired_at + hold_s (and its max_hold_s / declared_hold_s to hold_s) through the
+same dir-FD, O_EXCL temp + rename, re-read and same-directory checks; it never lowers max_hold_s.
 
 CLI: rig_lease_refresh.py <lease_dir> <repo> <run_id> <lookahead_s> <max_hold_s>
 """
@@ -101,6 +108,33 @@ def _unlink_if_present(name: str, dfd: int) -> bool:
     return True
 
 
+def _declared(data: dict) -> bool:
+    """issue 1580: the holder declared its hold (a positive JSON integer `declared_hold_s`)."""
+    v = data.get("declared_hold_s")
+    return isinstance(v, int) and not isinstance(v, bool) and v > 0
+
+
+def _replace_holder(dfd: int, lease_dir: str, repo: str, run_id: str, data: dict,
+                    before_rename: Optional[Callable[[], None]]):
+    """Replace holder.json with `data` unless a concurrent reclaim or release won meanwhile."""
+    tmp = "holder.json.refresh.%d" % os.getpid()
+    _unlink_if_present(tmp, dfd)  # a leftover of a refresh killed mid-write under a recycled pid
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | _NOFOLLOW, 0o666, dir_fd=dfd)
+    with os.fdopen(fd, "w") as f:
+        json.dump(data, f)
+    if before_rename is not None:
+        before_rename()  # test seam: where a concurrent release/reclaim lands
+    again, _ = _read_holder(dfd)
+    if again is None or _owner(again) != (repo, run_id):
+        _unlink_if_present(tmp, dfd)
+        return RC_NOT_OURS, "not-mine holder=changed-before-the-rename"
+    if not _same_dir(lease_dir, dfd):
+        _unlink_if_present(tmp, dfd)
+        return RC_NOT_OURS, "released-during-refresh"
+    os.replace(tmp, "holder.json", src_dir_fd=dfd, dst_dir_fd=dfd)
+    return RC_REFRESHED, ""
+
+
 def _refresh_in(dfd: int, lease_dir: str, repo: str, run_id: str, lookahead_s: int,
                 max_hold_s: int, now: datetime,
                 before_rename: Optional[Callable[[], None]]):
@@ -123,27 +157,19 @@ def _refresh_in(dfd: int, lease_dir: str, repo: str, run_id: str, lookahead_s: i
     finally:
         os.close(hb)
 
+    if _declared(data):
+        # issue 1580: a declared release is the holder's word; a beat never slides it
+        return RC_REFRESHED, "refreshed expected_release_at=%s" % data.get("expected_release_at")
+
     target = now + timedelta(seconds=lookahead_s)
     current = parse_iso(data.get("expected_release_at", ""))
     if current is not None and current >= target:
         return RC_REFRESHED, "refreshed expected_release_at=%s" % data["expected_release_at"]
 
     data["expected_release_at"] = target.strftime(ISO)
-    tmp = "holder.json.refresh.%d" % os.getpid()
-    _unlink_if_present(tmp, dfd)  # a leftover of a refresh killed mid-write under a recycled pid
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | _NOFOLLOW, 0o666, dir_fd=dfd)
-    with os.fdopen(fd, "w") as f:
-        json.dump(data, f)
-    if before_rename is not None:
-        before_rename()  # test seam: where a concurrent release/reclaim lands
-    again, _ = _read_holder(dfd)
-    if again is None or _owner(again) != (repo, run_id):
-        _unlink_if_present(tmp, dfd)
-        return RC_NOT_OURS, "not-mine holder=changed-before-the-rename"
-    if not _same_dir(lease_dir, dfd):
-        _unlink_if_present(tmp, dfd)
-        return RC_NOT_OURS, "released-during-refresh"
-    os.replace(tmp, "holder.json", src_dir_fd=dfd, dst_dir_fd=dfd)
+    rc, why = _replace_holder(dfd, lease_dir, repo, run_id, data, before_rename)
+    if rc != RC_REFRESHED:
+        return rc, why
     return RC_REFRESHED, "refreshed expected_release_at=%s" % data["expected_release_at"]
 
 
@@ -164,6 +190,49 @@ def refresh(lease_dir: str, repo: str, run_id: str, lookahead_s: int = DEFAULT_L
     try:
         return _refresh_in(dfd, lease_dir, repo, run_id, lookahead_s, max_hold_s, now,
                            before_rename)
+    except OSError as e:
+        return RC_ERROR, "error %s" % e
+    finally:
+        os.close(dfd)
+
+
+def _set_hold_in(dfd: int, lease_dir: str, repo: str, run_id: str, hold_s: int, lease_id: str,
+                 before_rename: Optional[Callable[[], None]]):
+    data, why = _read_holder(dfd)
+    if data is None:
+        return RC_NOT_OURS, why
+    if _owner(data) != (repo, run_id):
+        return RC_NOT_OURS, "not-mine holder=%s#%s" % _owner(data)
+    if lease_id and str(data.get("lease_id", "")) != lease_id:
+        return RC_NOT_OURS, "not-mine lease_id=other"
+    acquired = parse_iso(data.get("acquired_at", ""))
+    if acquired is None:
+        return RC_OVER_HOLD, "over-hold acquired_at=unparseable"
+    data["expected_release_at"] = (acquired + timedelta(seconds=hold_s)).strftime(ISO)
+    ceiling = data.get("max_hold_s")
+    keep = isinstance(ceiling, int) and not isinstance(ceiling, bool) and ceiling > hold_s
+    data["max_hold_s"] = ceiling if keep else hold_s  # never lowered (a legacy holder sent a longer one)
+    data["declared_hold_s"] = hold_s
+    rc, why = _replace_holder(dfd, lease_dir, repo, run_id, data, before_rename)
+    if rc != RC_REFRESHED:
+        return rc, why
+    return RC_REFRESHED, "extended expected_release_at=%s" % data["expected_release_at"]
+
+
+def set_hold(lease_dir: str, repo: str, run_id: str, hold_s: int, *, lease_id: str = "",
+             before_rename: Optional[Callable[[], None]] = None):
+    """issue 1580: make (repo, run_id)'s declared hold hold_s seconds from its acquired_at (the dev1
+    server's granted extend) -> (exit code, status). With lease_id, the holder's lease_id must match."""
+    if not repo or not run_id or isinstance(hold_s, bool) or not isinstance(hold_s, int) or hold_s <= 0:
+        return RC_NOT_OURS, "no-identity"
+    try:
+        dfd = os.open(lease_dir, os.O_RDONLY | os.O_DIRECTORY)
+    except (FileNotFoundError, NotADirectoryError):
+        return RC_NOT_OURS, "no-lease"
+    except OSError as e:
+        return RC_ERROR, "error %s" % e
+    try:
+        return _set_hold_in(dfd, lease_dir, repo, run_id, hold_s, lease_id, before_rename)
     except OSError as e:
         return RC_ERROR, "error %s" % e
     finally:

@@ -20,7 +20,8 @@ name: Full-path E2E (recording-based · hardware · self-hosted dev1)
 # The rig-based E2E is now an ACTUAL BLOCKING merge gate on dev->main PRs (see the branch
 # protection required-status-check on the `full-path` job), automatically triggered by
 # `pull_request` below. The automated-streaming-guard gap this closes is filled by
-# scripts/rig-busy-gate.sh (the FIRST step of the job): it polls OBS WebSocket on strih+stream
+# scripts/rig-busy-gate.sh (the first rig-touching step of the job, right after the CI poll for
+# the verdict binary, issue 1580): it polls OBS WebSocket on strih+stream
 # for GetStreamStatus/GetRecordStatus and refuses to reroute the production program scenes while
 # a REAL broadcast is live — polling up to a 30-minute budget, failing CLOSED (never proceeding
 # as "free") if the rig is unreachable. `workflow_dispatch` remains available for an operator-run
@@ -228,34 +229,6 @@ jobs:
           . scripts/lib/cold-cut-bypass-guard.sh
           cold_cut_bypass_arm_check
 
-      - name: Rig-busy gate — refuse to reroute prod OBS while a REAL broadcast is live (#406/#312)
-        # Polls OBS WebSocket on strih+stream (GetStreamStatus/GetRecordStatus) for up to 30 min.
-        # Distinct exit codes: 0 = free (proceed), 42 = still busy after the budget, 43 = rig
-        # unreachable (fails CLOSED, never assumes "free"), 44 = the #830 shared cross-repo rig
-        # lease is held by a LIVE foreign holder (e.g. restreamer's own CI) -- named explicitly
-        # instead of an ambiguous RIG_BUSY, 45 = RIG_LEASE_RESOURCES below does not resolve (issue
-        # 1450). See scripts/rig-busy-gate.sh + scripts/lib/rig-lease.sh.
-        # #646: SKIPPED (reported skipped, not silently absent) on a confirmed docs-only PR;
-        # always runs for workflow_dispatch (manual soak) regardless.
-        if: github.event_name == 'workflow_dispatch' || steps.docs-only.outputs.docs_only != 'true'
-        env:
-          # #830: identify THIS run to the shared rig lease so a foreign gate (restreamer,
-          # zbynekdrlik/restreamer#349) can name us instead of guessing from OBS state alone.
-          RIG_LEASE_REPO: ${{ github.repository }}
-          RIG_LEASE_RUN_ID: ${{ github.run_id }}
-          RIG_LEASE_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-          RIG_LEASE_JOB: ${{ github.job }}
-          # issue 1450: the rig resources this run touches (scripts/rig-lease-resources.txt): the SNV
-          # cameras, strih-snv, stream-snv and imag, plus RESOLUME-SNV (cg OBS + SongPlayer) on every
-          # recording (pull_request) run (issue 1509): its program-audio guard (issue 1421) fails the run
-          # on SP-program audio in the stream mix, so SongPlayer must stay silent for the whole run, CG
-          # chain profile or not. A workflow_dispatch run records nothing and keeps the video set.
-          # Accepted exception: every run's cg OBS burn backstop (cg_chain_backstop_sweep_off, issue
-          # 1302) may remove a LEFTOVER measurement burn on the cg OBS while it is home, outside the
-          # claim -- an idempotent cleanup, never a scene/program change and never SongPlayer itself.
-          RIG_LEASE_RESOURCES: ${{ github.event_name == 'pull_request' && 'snv-video,resolume-snv' || 'snv-video' }}
-        run: bash scripts/rig-busy-gate.sh
-
       - name: Fetch the matching Windows recording-verdict.exe for THIS commit (#703)
         # #703: E2E_EXECUTE_VERDICT=1 (below) makes recording-e2e.sh ACTUALLY DECODE strih+stream
         # over ssh instead of merely printing a plan for a human to paste — it needs a REAL
@@ -270,6 +243,9 @@ jobs:
         # runner (no Windows cross-compile). workflow_dispatch (manual operator soak) does NOT
         # need this — it stays in plan-print mode (E2E_EXECUTE_VERDICT stays 0), so this step is
         # scoped to `pull_request` only (same docs-only skip as the sibling steps).
+        # issue 1580 (owner 7.12.2026): this CI poll runs BEFORE the Rig-busy gate step, which takes
+        # the shared rig lease. A poll under the lease held the rig while nothing ran on it, and every
+        # other repo was refused meanwhile; the lease belongs to the steps that drive the rig.
         if: (github.event_name == 'pull_request' || inputs.measure) && steps.docs-only.outputs.docs_only != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
@@ -315,6 +291,39 @@ jobs:
           gh run download "$FOUND_RUN_ID" -n probe-tools-windows-amd64 --dir "$RUNNER_TEMP/win-probe-tools"
           test -f "$RUNNER_TEMP/win-probe-tools/recording-verdict.exe"
           echo "WIN_VERDICT_EXE_LOCAL=$RUNNER_TEMP/win-probe-tools/recording-verdict.exe" >> "$GITHUB_ENV"
+
+      - name: Rig-busy gate — refuse to reroute prod OBS while a REAL broadcast is live (#406/#312)
+        # Polls OBS WebSocket on strih+stream (GetStreamStatus/GetRecordStatus) for up to 30 min.
+        # Distinct exit codes: 0 = free (proceed), 42 = still busy after the budget, 43 = rig
+        # unreachable (fails CLOSED, never assumes "free"), 44 = the #830 shared cross-repo rig
+        # lease is held by a LIVE foreign holder (e.g. restreamer's own CI) -- named explicitly
+        # instead of an ambiguous RIG_BUSY, 45 = RIG_LEASE_RESOURCES below does not resolve (issue
+        # 1450). See scripts/rig-busy-gate.sh + scripts/lib/rig-lease.sh.
+        # #646: SKIPPED (reported skipped, not silently absent) on a confirmed docs-only PR;
+        # always runs for workflow_dispatch (manual soak) regardless.
+        if: github.event_name == 'workflow_dispatch' || steps.docs-only.outputs.docs_only != 'true'
+        env:
+          # #830: identify THIS run to the shared rig lease so a foreign gate (restreamer,
+          # zbynekdrlik/restreamer#349) can name us instead of guessing from OBS state alone.
+          RIG_LEASE_REPO: ${{ github.repository }}
+          RIG_LEASE_RUN_ID: ${{ github.run_id }}
+          RIG_LEASE_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          RIG_LEASE_JOB: ${{ github.job }}
+          # issue 1580 (owner 7.12.2026): the DECLARED hold + reason every other repo reads on
+          # :8890/rig-lease.json; the release is never slid. 5400 s = the gate's idle hold + the
+          # recording step (the green release runs of 9.12.2026 held the rig 79-84 min).
+          RIG_LEASE_HOLD_SECS: 5400
+          RIG_LEASE_REASON: camera-box full-path E2E, ${{ github.event_name }} run ${{ github.run_id }}
+          # issue 1450: the rig resources this run touches (scripts/rig-lease-resources.txt): the SNV
+          # cameras, strih-snv, stream-snv and imag, plus RESOLUME-SNV (cg OBS + SongPlayer) on every
+          # recording (pull_request) run (issue 1509): its program-audio guard (issue 1421) fails the run
+          # on SP-program audio in the stream mix, so SongPlayer must stay silent for the whole run, CG
+          # chain profile or not. A workflow_dispatch run records nothing and keeps the video set.
+          # Accepted exception: every run's cg OBS burn backstop (cg_chain_backstop_sweep_off, issue
+          # 1302) may remove a LEFTOVER measurement burn on the cg OBS while it is home, outside the
+          # claim -- an idempotent cleanup, never a scene/program change and never SongPlayer itself.
+          RIG_LEASE_RESOURCES: ${{ github.event_name == 'pull_request' && 'snv-video,resolume-snv' || 'snv-video' }}
+        run: bash scripts/rig-busy-gate.sh
 
       - name: Recording-based 4-node cam2→cam1→strih→stream zero-loss E2E (HARD GATE)
         # recording-e2e.sh runs recording-verdict with the strict any-drop-fails verdict

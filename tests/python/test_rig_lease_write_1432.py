@@ -167,10 +167,11 @@ def test_acquire_takes_the_lease_and_records_the_remote_holder(tmp_path):
     assert h["stale_secs"] == 180
     assert h["max_hold_s"] == 2700
     assert h["run_id"] == "38632386935"
-    # declared release = the rolling look-ahead (<= 900 s), never the whole run
+    # issue 1580 (owner 7.12.2026): the declared release is the declared hold (expected_secs here,
+    # under restreamer's ceiling), never the issue-1432 rolling look-ahead of <= 900 s
     rel = rls.parse_ts(h["expected_release_at"])
     acq = rls.parse_ts(h["acquired_at"])
-    assert 0 < (rel - acq).total_seconds() <= 905
+    assert 2698 <= (rel - acq).total_seconds() <= 2701
     assert payload["expected_release_at"] == h["expected_release_at"]
 
 
@@ -245,7 +246,9 @@ def test_unknown_write_path_is_404(tmp_path):
 
 # --- heartbeat ----------------------------------------------------------------------------------
 
-def test_heartbeat_rolls_the_release_and_bumps_the_heartbeat(tmp_path):
+def test_heartbeat_bumps_the_heartbeat_and_never_moves_the_release(tmp_path):
+    # issue 1580 (owner 7.12.2026): a heartbeat no longer rolls the release forward; a holder that
+    # needs longer asks for it (POST /rig-lease/extend)
     lease = tmp_path / "rig-lease"
     with _Server(lease, _token_file(tmp_path)) as s:
         _, acq = s.post("/rig-lease/acquire", _acquire_body(expected_secs=120))
@@ -255,8 +258,7 @@ def test_heartbeat_rolls_the_release_and_bumps_the_heartbeat(tmp_path):
     assert status == 200, payload
     assert payload["refreshed"] is True
     h = _holder(lease)
-    rel = rls.parse_ts(h["expected_release_at"])
-    assert (rel - rls.parse_ts(acq["expected_release_at"])).total_seconds() > 600
+    assert h["expected_release_at"] == acq["expected_release_at"]
     assert payload["expected_release_at"] == h["expected_release_at"]
     assert os.stat(lease / "heartbeat").st_mtime > old - 50
 

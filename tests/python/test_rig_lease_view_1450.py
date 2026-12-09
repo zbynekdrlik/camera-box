@@ -81,7 +81,9 @@ def test_schema_stays_1_restreamer_fails_open_on_any_other():
 def test_a_free_rig_appends_the_model_resources_and_groups_after_the_v1_keys(tmp_path):
     v = _view(tmp_path / "rig-lease")
     assert list(v)[:8] == V1_KEYS
-    assert list(v)[8:] == ["lease_model", "resources", "groups"]
+    # issue 1580: the holder's reason / declared hold / overdue follow lease_model (null when free)
+    assert list(v)[8:] == ["lease_model", "reason", "declared_hold_s", "overdue", "resources", "groups"]
+    assert (v["reason"], v["declared_hold_s"], v["overdue"]) == (None, None, None)
     assert {k: v[k] for k in V1_KEYS} == rls.lease_state(str(tmp_path / "rig-lease"), NOW, 5400)
     assert list(v["resources"]) == ATOMS
     assert all(e == {"held": False, "via": None, "holder": None, "declared": None, "heartbeat_age_s": None,

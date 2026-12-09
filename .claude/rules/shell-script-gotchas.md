@@ -63,3 +63,17 @@ a marker file a "next" command must remove) and assert the following command act
 own statement — see `tests/harness_v4l2_neutral_744.rs`'s
 `set_default_cmd_embedding_never_glues_the_following_command_746` /
 `resolve_node_cmd_embedding_never_glues_the_following_command_746` for the pattern.
+
+## GOTCHA — a numeric env knob with a leading zero is OCTAL in `$(( ))`, and in a function it can skip a guard
+
+`RIG_LEASE_MAX_WAIT_SECS=08` (or `0900`) passes a digits-only `case` check. Then `$(( X / 1 + 2 ))`
+fails with `value too great for base (error token is "08")`. In `scripts/rig-busy-gate.sh` that
+error inside `rig_lease_acquire_or_wait` ended the FUNCTION, not the script, and the gate went on to
+the OBS read WITHOUT the rig lease (exit 43 in the issue-1580 RED run). `[ -lt ]` / `[ -gt ]` compare
+in base 10. Only `$(( ))` reads the leading zero as octal.
+
+Fix: after the all-digits check, convert every env-supplied number once, e.g.
+`X=$((10#$X))`, or `printf -v "$name" '%d' "$((10#${!name}))"` for a list of knobs. Pin it with a run
+that sets the knob to `08` and asserts the guarded path still ran
+(`tests/python/test_rig_lease_gate_line_1580.py`). The same trap on a parsed counter:
+`.claude/rules/imag-obs-supervision.md`.
