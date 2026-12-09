@@ -1086,7 +1086,7 @@ strih_install_bundle_prefix() {
 }
 
 # --- issue 1317 (this lane): dantesync ROLE-aware systemd unit ----------------------------------------
-# Post-M4 (20.9.2026) the strih notebook IS the fleet's ONE NTP master (`strih.lan` -> 10.77.9.202),
+# Post-M4 (20.9.2026) the strih notebook IS the fleet's ONE NTP master (`strih.lan` -> strih-snv),
 # so the unit now carries a ROLE: `server` (the M4 default) renders the bare NTP-master daemon; the
 # historical `client` role (the dead parallel-run shape) renders `--ntp-server <host>`. setup-strih.sh
 # step 2 installs the unit + removes any stale `dsync.service.d/*.conf` drop-in (the live box had a
@@ -1338,7 +1338,7 @@ strih_rustdesk_grade_row() {
 
 # --- issue 1317 (this lane): Bitfocus Companion Satellite (the Stream Deck surface agent) ----------
 # The strih-snv notebook exposes its locally-attached Stream Deck to the VENUE's Companion CONTROLLER
-# (10.77.9.205, the strih-autorecord-coupling box) as a headless SATELLITE -- NOT a second full
+# (STRIH_COMPANION_HOST, the strih-autorecord-coupling box) as a headless SATELLITE -- NOT a second full
 # Bitfocus Companion (a second controller would fork the venue's button/page state and fight the
 # real one). The owner caught the missing step live (no Companion Satellite -> dead Stream Deck).
 #

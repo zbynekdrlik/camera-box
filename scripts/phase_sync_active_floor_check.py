@@ -11,7 +11,7 @@ pins had all drifted away from it) -- and shells the result to the compiled
 re-derived here).
 
 Usage:
-  python3 scripts/phase_sync_active_floor_check.py --host 10.77.9.202 [--password PW]
+  python3 scripts/phase_sync_active_floor_check.py --host <strih-snv> [--password PW]
       [--gate-bin path/to/phase-sync-active-floor-gate]
 
 Exit codes (mirrors the gate binary exactly):

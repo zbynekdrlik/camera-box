@@ -26,8 +26,8 @@ A verify is a different, simpler operation than a gather, so it is its own scrip
 separation imag_latency_enforce.py keeps from phase_sync_calibrate.py).
 
 Usage:
-    latency_pins_verify.py --box strih  --host 10.77.9.202 [--password P] [--baseline PATH]
-    latency_pins_verify.py --box stream --host 10.77.9.204
+    latency_pins_verify.py --box strih  --host <strih-snv> [--password P] [--baseline PATH]
+    latency_pins_verify.py --box stream --host <stream-snv>
     latency_pins_verify.py --box imag   --host 10.77.9.182
 """
 from __future__ import annotations

@@ -30,7 +30,7 @@ mirrors set-ndi-mapping.py / phase_sync_calibrate.py's own honesty conventions.
 
 Usage:
   python3 scripts/latency_pins_snapshot.py \
-      --strih-host 10.77.9.202 --imag-host 10.77.9.182 --stream-host 10.77.9.204 \
+      --strih-host <strih-snv> --imag-host 10.77.9.182 --stream-host <stream-snv> \
       --verdict-json path/to/verdict-<run_id>.json --out path/to/pins-<run_id>.json \
       [--password PW] [--gate-bin path/to/phase-sync-gate]
 """

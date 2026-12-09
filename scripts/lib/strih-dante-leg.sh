@@ -10,7 +10,8 @@
 # that table and only sockets bound to the leg's address reach it (`from <subnet> lookup <table>`). A
 # plain /24 in main would pull everything this box sends to the audio VLAN from its rig address (the
 # dantesync NTP replies to mbc and fohabl) onto the leg. Issue 1553 (owner HARD rule 30.11.2026): the
-# address is a DHCP lease (fact `dhcp:<subnet>`), never a fixed one; the helpers below read the lease live.
+# address is a DHCP lease (fact `dhcp:<subnet>`); the helpers below read the lease live. Issue 1584 (owner
+# 9.12.2026, SNV only): or a static address in the OS (fact `static:<addr>/24`, strih_vban_leg_addr_norm).
 #
 # The filter (issue 1519, dstack #264): dstack's GENERIC Dante-leg filter, a pinned artifact
 # (scripts/lib/strih-dante-leg-filter.sh), never a per-box ruleset of ours. Every dstack device binds fixed
@@ -36,6 +37,14 @@ strih_dante_leg_declared() {
 # strih_vban_leg_is_dhcp ADDR -> rc 0 when the leg takes its address by DHCP (issue 1553, owner HARD rule
 # 30.11.2026: every PC's Dante leg is DHCP, never a fixed address; the fact is `dhcp:<subnet>`).
 strih_vban_leg_is_dhcp() { [[ "${1-}" == dhcp:* ]]; }
+
+# strih_vban_leg_addr_norm FACT -> the leg address every reader of this lib works with: `static:A.B.C.D/24` (issue
+# 1584, the SNV static Dante leg) becomes the bare `A.B.C.D` (the static branch: ipv4.method manual + that address
+# at the Dante leg's /24, the rule from it), `dhcp:<subnet>` and a bare VBAN-only address pass unchanged. Pure.
+strih_vban_leg_addr_norm() {
+  local v="${1-}"
+  case "$v" in static:*) v="${v#static:}"; printf '%s' "${v%/*}" ;; *) printf '%s' "$v" ;; esac
+}
 
 # _strih_vban_leg_in_net ADDR IP -> rc 0 when IP is the leg's address: the fact's own IPv4 (static), or any host
 # of the fact's /24 (DHCP).

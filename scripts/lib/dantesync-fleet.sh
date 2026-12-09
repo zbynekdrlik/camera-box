@@ -9,7 +9,7 @@
 #
 # WHY: before this list, "which boxes run dantesync" was answered separately by each consumer, from
 # the two VIDEO-fleet lists only (camera-set.sh + obs-fleet.sh), plus literals. The audio-VLAN PCs
-# mbc (10.77.7.232) and fohabl (10.77.7.30) run dantesync too, yet no gate, upgrader or watchdog read
+# mbc and fohabl (10.77.7.30) run dantesync too, yet no gate, upgrader or watchdog read
 # them. On 25.9.2026 mbc was one release behind the pin and both carried a different config (no
 # gm_allowlist; fohabl without phase_slew), and the owner found it by hand again. Owner (verbatim,
 # 25.9.2026): "chcem aby si prevzal ... zodpovednost za vsetky stroje kde bezi dantesync ... teda aj
@@ -125,7 +125,8 @@ DSYNC_GRADED_NODES="${DSYNC_GRADED_NODES-alex-nb}"
 # issue 1487: hosts that run dsync but are dsync's own (graded + upgraded by it, no row here). The
 # version gate's outside-fleet scan names them as handed over, never as an OUTSIDE-FLEET alarm.
 # resolume-pp joined on 15.11.2026 (dsync upgrades it over MCP; dsync is the only writer there), and
-# mbc (10.77.7.232) + fohabl (10.77.7.30) the same day, by the address their rows dialled.
+# mbc + fohabl (10.77.7.30) the same day, by the address their rows dialled (mbc's entry below is its Dante
+# address fact, issue 1584).
 # (The former DSYNC_SELF_UPGRADED_NODES middle state -- dsync upgrades, camera-box grades -- is gone:
 # its last nodes, mbc and fohabl, went to dsync completely.)
 DSYNC_FLEET_HANDED_OVER="${DSYNC_FLEET_HANDED_OVER-iem-snv.lan companion-snv.lan resolume-pp.remote.lan 10.77.7.232 10.77.7.30}"

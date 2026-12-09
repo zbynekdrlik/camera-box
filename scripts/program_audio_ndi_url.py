@@ -2,12 +2,12 @@
 """issue 1404 -- connect each sampler NDI receiver to an address this box can actually reach.
 
 WHY (read live on strih-snv 3.11.2026): avahi lists every RESOLUME-SNV source twice, on the rig NIC
-(enp7s0, 10.77.9.201) and on the issue-1485 audio-VLAN leg (enp7s0.70, 10.77.7.107). The leg keeps
-10.77.7.0/24 in routing table 70 only (`ip route get 10.77.7.107` = via 10.77.8.1 on enp7s0), so a TCP
+(enp7s0, its LAN address) and on the issue-1485 audio-VLAN leg (enp7s0.70, its Dante address). The leg keeps
+10.77.7.0/24 in routing table 70 only (`ip route get <its Dante address>` = via 10.77.8.1 on enp7s0), so a TCP
 connect to the VLAN address goes to the router and never completes. libndi (mDNS through avahi) takes
 one of the two addresses when the receiver is created and never takes the other: the sampler's
-`RESOLUME-SNV (SP-program)` receiver sat in SYN-SENT to 10.77.7.107:5961 for 3 h (connections 0, the
-CG arm UNKNOWN), while fresh probes got 10.77.9.201 four times out of five.
+`RESOLUME-SNV (SP-program)` receiver sat in SYN-SENT to the Dante address :5961 for 3 h (connections 0, the
+CG arm UNKNOWN), while fresh probes got the LAN address four times out of five.
 
 So the sampler names the address itself: `pick_url` takes the source's avahi records
 (`avahi-browse -tpr _ndi._tcp`, the box's own daemon, read-only) and keeps an address the MAIN

@@ -86,7 +86,7 @@ esac
 # -- config (all env-overridable) ---------------------------------------------------------------
 # The RECEIVER box whose OBS log carries the recv-timing #797 lines AND whose receiver we reattach,
 # as "name|ip". stream receives 2ME PGM from strih; the halving is a receiver-side pull defect.
-NDI_HALVING_RECEIVER="${NDI_HALVING_RECEIVER:-stream|10.77.9.204}"
+NDI_HALVING_RECEIVER="${NDI_HALVING_RECEIVER:-stream|$(obs_fleet_host stream-snv)}"  # issue 1584: the fleet fact
 RECV_NAME="${NDI_HALVING_RECEIVER%%|*}"; RECV_IP="${NDI_HALVING_RECEIVER##*|}"
 # The SENDER box (for the no-double-page guard only): 2ME PGM is produced by strih.
 SENDER_NAME="${NDI_HALVING_SENDER:-strih}"

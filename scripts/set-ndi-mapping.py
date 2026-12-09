@@ -61,8 +61,8 @@ Exit codes:
   2  ERROR — OBS WS connection / request failure
 
 Usage:
-  python3 scripts/set-ndi-mapping.py --host 10.77.9.202 [--password PW]
-  python3 scripts/set-ndi-mapping.py --host 10.77.9.202 --verify-only   # check, do not set
+  python3 scripts/set-ndi-mapping.py --host <strih-snv> [--password PW]
+  python3 scripts/set-ndi-mapping.py --host <strih-snv> --verify-only  # check, do not set
   python3 scripts/set-ndi-mapping.py --map "NDI cam1=CAM1 (usb)" ...     # override the pins
   python3 scripts/set-ndi-mapping.py --active "cam1 cam2 cam4 cam5" ...  # reactivate cam5
 """

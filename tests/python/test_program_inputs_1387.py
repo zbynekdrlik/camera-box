@@ -823,7 +823,7 @@ def test_rig_mode_on_a_venue_without_facts_keeps_the_ndi_defaults():
 def test_rig_mode_resolves_between_the_hosts_and_the_burn_targets_above_the_source_guard():
     s = RIG.read_text()
     call = s.index('program_inputs_resolve "$STRIH_IP" "$STREAM_IP" "$RIG_SOURCE_BOX"')
-    assert s.index('STREAM_IP="${STREAM_IP:-10.77.9.204}"') < call
+    assert s.index('STREAM_IP="${STREAM_IP:-') < call   # issue 1584: the default is the fleet fact
     assert call < s.index('STRIH_PROG_SOURCE="${STRIH_PROG_SOURCE:-$RIG_SOURCE_STRIH_SOURCE}"')
     assert call < s.index('if [ "${BASH_SOURCE[0]}" != "${0}" ]; then')
     assert s.count('. "$RIG_MODE_DIR/lib/program-inputs.sh"') == 1

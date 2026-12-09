@@ -43,6 +43,8 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$HERE/lib/watchdog-common.sh"
 # shellcheck source=scripts/lib/cg-bridge-health.sh
 . "$HERE/lib/cg-bridge-health.sh"
+# shellcheck source=scripts/lib/obs-fleet.sh
+command -v obs_fleet_host >/dev/null 2>&1 || . "$HERE/lib/obs-fleet.sh"  # issue 1584: box addresses = fleet facts
 
 DRY_RUN=0
 case "${1:-}" in
@@ -56,7 +58,7 @@ case "${1:-}" in
 esac
 
 # -- config (all env-overridable) ---------------------------------------------------------------
-STRIH="${STRIH:-10.77.9.202}"                          # the box whose program renders the leg
+STRIH="${STRIH:-$(obs_fleet_host strih-snv)}"         # the box whose program renders the leg
 OBS_PW="${OBS_PASSWORD:-}"
 REFERENCE="${CG_BRIDGE_REFERENCE:-cg}"                  # the upstream NDI input (RESOLUME-SNV (cg-obs))
 SUBJECT="${CG_BRIDGE_SUBJECT:-spout CG}"                # its Spout republish (sender "Arena - cg-bridge")

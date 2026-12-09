@@ -2,7 +2,7 @@
 """#1310 — PURE decision core for the dev1 measurement-audio presence watchdog.
 
 WHY: the mbc measurement-audio chain (cam2 HDMI monitor speaker plays the QPSK marker → measurement
-mic → mbc Ableton on 10.77.7.232 → Dante Virtual Soundcard → stream OBS ASIO input `mbc`) is the
+mic → mbc Ableton (mbc's Dante address) → Dante Virtual Soundcard → stream OBS ASIO input `mbc`) is the
 instrument the whole A/V-sync leg reads. After a production it can read DIGITAL SILENCE — the mic
 switched off, the Ableton mbc channel muted, the Dante route dropped — and NOTHING pages it: the only
 code that judges mbc silence is `scripts/lib/audio-presence-preflight.sh::audio_preflight_is_silent`

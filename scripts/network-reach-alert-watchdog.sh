@@ -18,7 +18,7 @@
 # checkout + Discord credentials (the SAME topology as imag-obs-alert-watchdog.sh #882 /
 # imag-power-envelope-alert-watchdog.sh #1040 / optical-chain-alert-watchdog.sh #860).
 #
-# A DEV1 systemd --user timer probes strih (10.77.9.202) + stream (10.77.9.204) from dev1 with a
+# A DEV1 systemd --user timer probes strih + stream (their fleet rows) from dev1 with a
 # MULTI-SIGNAL check -- ping OR the OBS-WS :4455 TCP port OR the bundle-state :8899 TCP port (both
 # ports live on both boxes) -- so a single dropped ping or a Windows box that firewalls ICMP but
 # answers TCP is never a false outage. A box is UNREACHABLE only when ALL THREE fail. The shared PURE
@@ -71,7 +71,7 @@ esac
 # below) so it is watched without false-paging while powered off/away between events. Default
 # DERIVED from the ONE declared fleet list (scripts/lib/obs-fleet.sh, #1296): strih, stream AND
 # resolume. The fleet list carries resolume's HOST as the HOSTNAME `resolume.lan` (not a pinned IP):
-# it currently resolves to 10.77.9.201 (event-LAN DHCP -- may drift, and collides with `bridge`, an
+# it currently resolves to one event-LAN DHCP address (DHCP -- may drift, and collides with `bridge`, an
 # ACTIVE box, in targets.md) -- harmless for a report-only node: a wrong/colliding IP may LOG a
 # FALSE reachable (e.g. bridge answering at .201 while resolume is off) or a false unreachable, but
 # NEVER pages while report-only. Always confirm box identity with `getent hosts resolume.lan` + its

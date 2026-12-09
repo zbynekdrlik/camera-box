@@ -1,6 +1,6 @@
 [Unit]
 # issue 1399 -- Bitfocus Companion Satellite, the agent that drives the strih Stream Deck XL for the venue
-# Companion (10.77.9.205:16622), as a supervised session app. It used to be launched by a bare kiosk
+# Companion (STRIH_COMPANION_HOST:16622), as a supervised session app. It used to be launched by a bare kiosk
 # autostart line with its output discarded: a crash left the deck dead, with no log, until the next
 # login (owner 4.10.2026). The program is the Electron desktop build setup-strih.sh step 16 installs
 # (/opt/companion-satellite/companion-satellite, strih_companion_satellite_bin). Installed by step 16d

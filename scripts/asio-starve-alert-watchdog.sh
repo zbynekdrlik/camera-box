@@ -85,7 +85,7 @@ esac
 # -- config (all env-overridable) ---------------------------------------------------------------
 # The box whose OBS log carries the per-source `asrc: … starved_blocks=` lines, as "name|ip". The
 # ASIO inputs ('mbc' on Dante VSC, 'ASIO Input Capture' on VB-Matrix VASIO-8) live on the STREAM box.
-ASIO_STARVE_BOX="${ASIO_STARVE_BOX:-stream|10.77.9.204}"
+ASIO_STARVE_BOX="${ASIO_STARVE_BOX:-stream|$(obs_fleet_host stream-snv)}"  # issue 1584: the fleet fact
 ASIO_STARVE_NAME="${ASIO_STARVE_BOX%%|*}"; ASIO_STARVE_IP="${ASIO_STARVE_BOX##*|}"
 # Watched REAL ASIO source names, ';'-separated (names contain spaces). Default = the two real inputs;
 # the synthetic asrc repro sources ('test-audio' / 'fallback repro', which also starve by design) are

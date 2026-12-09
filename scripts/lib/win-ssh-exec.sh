@@ -5,8 +5,8 @@ set -euo pipefail
 #
 # WHY THIS EXISTS: the historical "scp/ssh to Windows is DENIED on this rig" premise (baked
 # into recording-verdict-on-strih.sh / recording-verdict-on-stream.sh as pure PLANNERS that
-# print a command for a human/MCP operator to paste) is STALE for strih (10.77.9.202) and
-# stream (10.77.9.204) specifically -- #701 proved plain OpenSSH+password scp/ssh works
+# print a command for a human/MCP operator to paste) is STALE for strih and
+# stream specifically -- #701 proved plain OpenSSH+password scp/ssh works
 # cleanly with the targets.md creds (newlevel/newlevel, Win32-OpenSSH server already
 # installed on both boxes). #703 needs the REQUIRED CI merge gate to actually EXECUTE the
 # decode-in-place + merge, not just print a plan nobody runs -- this library is that

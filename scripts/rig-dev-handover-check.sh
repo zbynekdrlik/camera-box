@@ -60,9 +60,11 @@ while [ $# -gt 0 ]; do
   shift
 done
 
-# --- box addresses (env-overridable) ------------------------------------------------------------
-STRIH_HOST="${STRIH_HOST:-10.77.9.202}"
-STREAM_HOST="${STREAM_HOST:-10.77.9.204}"
+# --- box addresses (env-overridable; issue 1584: the strih / stream ones are their fleet facts) ---
+# shellcheck source=scripts/lib/obs-fleet.sh
+command -v obs_fleet_host >/dev/null 2>&1 || . "$HERE/lib/obs-fleet.sh"  # issue 1584: box addresses = fleet facts
+STRIH_HOST="${STRIH_HOST:-$(obs_fleet_host strih-snv)}"
+STREAM_HOST="${STREAM_HOST:-$(obs_fleet_host stream-snv)}"
 IMAG_HOST="${IMAG_HOST:-10.77.9.182}"
 CAM2_HOST="${CAM2_HOST:-10.77.9.62}"
 CAM_PW="${CAM_PW:-newlevel}"

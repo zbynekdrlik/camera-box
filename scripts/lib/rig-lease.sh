@@ -7,7 +7,7 @@
 # scripts/lib/rig-lease.sh -- the CAMERA-BOX half of the #830 shared cross-repo rig lease.
 #
 # WHY: camera-box's full-path-e2e.yml and restreamer's Rust CI both drive the SAME physical rig
-# (strih 10.77.9.202 / stream 10.77.9.204 OBS) from the SAME self-hosted dev1 runner, with no
+# (the strih / stream OBS) from the SAME self-hosted dev1 runner, with no
 # mutual exclusion. Live collision (2026-07-27, gh issue #830): our gate burnt its full 30-minute
 # rig-busy budget and died OUTCOME=RIG_BUSY while restreamer's soak held stream OBS -- and the
 # REVERSE direction was entirely unguarded (our harness could reroute program scenes underneath a
@@ -37,7 +37,7 @@
 #
 # PREMISE CORRECTION (#1277): the "both runners are literally the same machine" premise above is
 # TRUE for camera-box's own full-path-e2e.yml runner, but FALSE for restreamer's OBS-driving E2E
-# jobs, which run on the Windows STREAM BOX (10.77.9.204, SYSTEM-level self-hosted runner) -- a
+# jobs, which run on the Windows STREAM BOX (SYSTEM-level self-hosted runner) -- a
 # different host that can never see this lockdir on dev1's local filesystem. restreamer's
 # pre-StartStream check reads the SAME lockdir over LAN HTTP instead: scripts/rig-lease-server.py
 # (:8890/rig-lease.json), a read-only window with zero write surface and zero new credentials.

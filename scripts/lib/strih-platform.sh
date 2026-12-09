@@ -5,7 +5,7 @@
 #
 # scripts/lib/strih-platform.sh -- issue 1351: resolve the strih box's OBS PLATFORM
 # (windows | linux) after the M4 cut-over (strih role moved from the Windows STRIH-SNV PC to the
-# Linux notebook strih-snv, 10.77.9.202, running OBS under `strih-obs.service` on GNOME/Wayland),
+# Linux notebook strih-snv, running OBS under `strih-obs.service` on GNOME/Wayland),
 # plus the Linux-side operator-session-visibility predicate that replaces the Windows-only
 # obs64/AHK CIM probe (scripts/lib/obs-session-visibility.sh, #977/#958) for a Linux strih.
 #
@@ -27,8 +27,8 @@ command -v obs_fleet_name_for_host >/dev/null 2>&1 \
 #   2. HOST equal to STRIH_LX_HOST (when the operator sets it -- an explicit ops/test override for
 #      a strih-snv at another address) -> "linux".
 #   3. HOST addressing a fleet row whose CLASS is linux-genlock (issue 1317 part 4:
-#      `obs_fleet_class_for_host` -- 10.77.9.202, `strih-snv`, `STRIH-SNV`, `strih-snv.lan`, and
-#      `strih.lan`, the retired Windows PC's own name that the rig DNS points at 10.77.9.202) ->
+#      `obs_fleet_class_for_host` -- its row address, `strih-snv`, `STRIH-SNV`, `strih-snv.lan`, and
+#      `strih.lan`, the retired Windows PC's own name that the rig DNS points at strih-snv) ->
 #      "linux". The SAME alias-aware lookup the Windows-tool class gate uses, so the two resolvers
 #      cannot disagree; keyed on the row's CLASS, never a literal box name, so the next strih (a Linux
 #      strih-pp) is one OBS_FLEET row with no code edit. A non-IP name is resolved through the fleet

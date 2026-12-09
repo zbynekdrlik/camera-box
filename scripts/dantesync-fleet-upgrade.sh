@@ -71,7 +71,7 @@ set -euo pipefail
 # Usage:
 #   scripts/dantesync-fleet-upgrade.sh [--target VERSION] \
 #       --linux "cam1=root@10.77.9.61 cam2=root@10.77.9.62 imag-nb=newlevel@10.77.9.182" \
-#       --win "strih=newlevel@10.77.9.202 stream=newlevel@10.77.9.204" \
+#       --win "strih=newlevel@<strih-snv> stream=newlevel@<stream-snv>" \
 #       [--local dev1] [--canary "cam1 strih"] [--dry-run] [--force]
 #   scripts/dantesync-fleet-upgrade.sh --fleet [--dry-run]   # issue 1372: the ONE declared fleet
 #   scripts/dantesync-fleet-upgrade.sh --help
@@ -89,10 +89,10 @@ set -euo pipefail
 # changes nothing. --force allows a downgrade (target OLDER than installed).
 #
 # TRAVELING CG box RESOLUME-SNV (issue 1297): it is a windows-class obs-fleet member whose DHCP
-# lease drifts (resolume.lan, colliding with `bridge` on 10.77.9.201 -- targets.md), so resolve +
+# lease drifts (resolume.lan, colliding with `bridge` on one address -- targets.md), so resolve +
 # identity-confirm it live and format its --win spec with `dantesync_resolume_win_spec "$(getent
 # hosts resolume.lan | awk 'NR==1{print $1}')"`, e.g.
-#   scripts/dantesync-fleet-upgrade.sh --win "strih=newlevel@10.77.9.202 $(...)"
+#   scripts/dantesync-fleet-upgrade.sh --win "strih=newlevel@$(obs_fleet_host strih-snv) $(...)"
 # A traveling box that is currently AWAY (obs_fleet_is_home false, #1296) is SKIPPED from the roll
 # -- never a failed node -- so a fleet roll may always list it; it joins only while home.
 #
@@ -325,7 +325,7 @@ dantesync_is_ntp_master() {
 # --- traveling CG box (RESOLUME-SNV) support (issue 1297) -------------------------------------
 
 # dantesync_resolume_win_spec IP -> the `--win` node spec "resolume=<user>@IP" for the CG box.
-# resolume.lan's DHCP lease drifts and COLLIDES with `bridge` on 10.77.9.201 (targets.md), so the
+# resolume.lan's DHCP lease drifts and COLLIDES with `bridge` on one address (targets.md), so the
 # CALLER resolves it live (`getent hosts resolume.lan`) and confirms the box IDENTITY before passing
 # the IP here; this helper only formats the spec so the drifting IP + the newlevel@ user are never
 # hand-typed into a roll. Empty IP -> empty output (the caller then knows resolume was unresolvable

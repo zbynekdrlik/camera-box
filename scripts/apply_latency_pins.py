@@ -33,9 +33,9 @@ rig (tests/python/test_apply_latency_pins_1003.py); the live apply uses this mod
 (imported from obs_phase2) so a test monkeypatches ONE point (the latency_pins_verify convention).
 
 Usage:
-    apply_latency_pins.py --box strih  --host 10.77.9.202                # DRY-RUN plan (default)
-    apply_latency_pins.py --box strih  --host 10.77.9.202 --execute      # APPLY
-    apply_latency_pins.py --box stream --host 10.77.9.204 --execute
+    apply_latency_pins.py --box strih  --host <strih-snv>               # DRY-RUN plan (default)
+    apply_latency_pins.py --box strih  --host <strih-snv> --execute     # APPLY
+    apply_latency_pins.py --box stream --host <stream-snv> --execute   (<box> = its fleet address, scripts/lib/obs-fleet.sh)
     (OBS_PASSWORD env, or --password; --baseline overrides the committed baseline path)
 """
 from __future__ import annotations

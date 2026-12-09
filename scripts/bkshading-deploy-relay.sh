@@ -34,7 +34,7 @@ set -euo pipefail
 #
 # Usage:  scripts/bkshading-deploy-relay.sh --host <ip> [--box <name>] [--arch amd64|arm64]
 #                                           [--binary <path>] [--dry-run] [--force-live]
-#   --host <ip>       (required) the cambox/SBC to deploy the relay to (e.g. 10.77.9.201).
+#   --host <ip>       (required) the cambox/SBC to deploy the relay to (e.g. 10.77.9.63).
 #   --box <name>      issue 1452: the box's name (camN, or the SBC's hostname) -- picks ITS pin from
 #                     scripts/shading-release-boxes.txt (the REST relay v0.2.x only where its camera
 #                     serves REST); none = the fleet default pin. Before anything changes, the box's own
@@ -59,7 +59,7 @@ set -euo pipefail
 # SBC/handheld example: scripts/bkshading-deploy-relay.sh --host <sbc> --arch arm64
 #
 # Env: SSH_PASS (default newlevel), STRIH_HOST/STREAM_HOST (rig-busy OBS-WS hosts, default
-#      10.77.9.202/.204), OBS_PASSWORD (default ""). Overridable for Tier-0 tests (inject fakes):
+#      the strih-snv / stream-snv fleet facts), OBS_PASSWORD (default ""). Overridable for Tier-0 tests (inject fakes):
 #      BKSHADING_DEPLOY_SSH, BKSHADING_DEPLOY_SCP, BKSHADING_DEPLOY_SSHPASS_PREFIX,
 #      BKSHADING_DEPLOY_OBS_PHASE2_DIR (dir holding obs_phase2.py for the rig-busy guard).
 #

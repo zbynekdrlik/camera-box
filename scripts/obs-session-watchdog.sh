@@ -231,7 +231,7 @@ obs_session_box_env() {
 # is ENABLED on dev1, and its promotion signal (is_home = OBS-WS :4455 answers at resolume.lan)
 # differs from its page condition (obs64/AHK in session 0 over ssh). If resolume.lan ever resolved to
 # a DIFFERENT Windows box running OBS in session 0, it could page "resolume INVISIBLE" for that box.
-# Identity read 23.9.2026: resolume.lan -> 10.77.9.201 = `resolume-snv.lan`, the ssh `hostname` reads
+# Identity read 23.9.2026: resolume.lan -> `resolume-snv.lan`'s address, the ssh `hostname` reads
 # `resolume-snv`, and the probe sees its AHK watcher in session 1 -- so today the address IS
 # RESOLUME-SNV. Narrow (needs a foreign Windows OBS at the address AND a session-0 fault), same
 # residual obs-liveness documents; confirm identity again if the event-LAN DHCP lease moves.

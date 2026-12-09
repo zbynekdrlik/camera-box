@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # scripts/obs-liveness-watchdog.sh — #391 broadcast-OBS liveness/wedge watchdog.
 #
-# WHY (#391): stream OBS (10.77.9.204) was hung "(Not Responding)" for ~25 HOURS — obs64 pegged
+# WHY (#391): stream OBS was hung "(Not Responding)" for ~25 HOURS — obs64 pegged
 # ~168% CPU, Responding=False, 16.0% frames-missed-due-to-render-lag — and NOTHING detected it. The
 # user found it manually a day later. This watchdog is the Windows-OBS sibling of the #281/#350
 # rig-restore-watchdog: it runs on a **dev1 systemd --user timer**, polls the broadcast OBS boxes
-# (the obs-fleet `obs-liveness` facet: strih-snv 10.77.9.202 -- the Linux production strih since the
-# issue-1317 M4 cut-over --, stream 10.77.9.204, resolume while home) over OBS WebSocket `GetStats` (always network-reachable,
+# (the obs-fleet `obs-liveness` facet: strih-snv -- the Linux production strih since the
+# issue-1317 M4 cut-over --, stream-snv, resolume while home) over OBS WebSocket `GetStats` (always network-reachable,
 # no ssh/MCP needed), runs the strict `obs_watchdog::classify` verdict (via `obs-watchdog-gate`),
 # and — once a wedge is CONFIRMED across 2 consecutive passes — fires a Discord alert IMMEDIATELY.
 #
@@ -59,8 +59,9 @@ case "${1:-}" in
 esac
 
 # ── config (all env-overridable) ─────────────────────────────────────────────
-STRIH_HOST="${STRIH_HOST:-10.77.9.202}"
-STREAM_HOST="${STREAM_HOST:-10.77.9.204}"
+# issue 1584: the box addresses are their fleet facts (scripts/lib/obs-fleet.sh), never a literal
+STRIH_HOST="${STRIH_HOST:-$(obs_fleet_host strih-snv)}"
+STREAM_HOST="${STREAM_HOST:-$(obs_fleet_host stream-snv)}"
 # Topology v2 (#459, EPIC #466, was 60 pre-#459 -- final mixed 60+30 topology, #11): strih is now
 # cut-to-stream only at 30fps; the 60fps low-latency IMAG role moved to the new imag-nb box
 # (#458/#463). stream is unaffected, still 30fps.
@@ -119,7 +120,7 @@ measure_boxes() {
         # RESIDUAL (#1296 review): unlike network-reach (whose promotion AND page condition are BOTH
         # keyed on .201 liveness, so they cannot contradict), THIS is a PAGING watchdog whose
         # promotion signal (is_home = OBS-WS :4455 answers) DIFFERS from its page condition (render
-        # wedged). resolume.lan currently resolves to 10.77.9.201 — the SAME IP `bridge` lists in
+        # wedged). resolume.lan currently resolves to the SAME IP `bridge` lists in
         # targets.md (event-LAN DHCP collision) — so if a render-wedged, password-authenticating OBS
         # answered :4455 at .201 while resolume is off, this could page "resolume WEDGED" for a box
         # that is not resolume. NARROW (needs .201 to be an authenticating OBS-WS that is

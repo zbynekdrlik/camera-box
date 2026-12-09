@@ -127,7 +127,8 @@ strih_vban_leg_kind() {
 }
 
 # strih_vban_leg_net ADDR -> the leg's /24 (A.B.C.0/24): the policy route for the ping replies. ADDR is the
-# fact STRIH_PROGRAM_VBAN_LEG_ADDR: a static IPv4 (the VBAN-only /32 leg) or `dhcp:A.B.C.0/24` (the Dante leg).
+# fact STRIH_PROGRAM_VBAN_LEG_ADDR, normalized (strih_vban_leg_addr_norm): a static IPv4 (the VBAN-only /32 leg, or
+# the SNV static Dante leg's /24 address, issue 1584) or `dhcp:A.B.C.0/24` (the Dante leg by DHCP).
 strih_vban_leg_net() { case "$1" in dhcp:*) printf '%s' "${1#dhcp:}" ;; *) printf '%s.0/24' "${1%.*}" ;; esac; }
 
 # strih_vban_leg_iface SYSFS MAC -> the kernel name of the PHYSICAL interface (one with a device link)
@@ -778,7 +779,7 @@ strih_vban_leg_install() {
     echo "  SKIP: no VBAN-only leg declared (STRIH_PROGRAM_VBAN_LEG=none) -- no audio-VLAN leg on this box"
     return 0
   fi
-  leg="$(strih_lx_program_vban_leg)"; addr="$(strih_lx_program_vban_leg_addr)"
+  leg="$(strih_lx_program_vban_leg)"; addr="$(strih_vban_leg_addr_norm "$(strih_lx_program_vban_leg_addr)")"   # issue 1584
   read -r sender port <<<"$(_strih_vban_leg_sender)"
   [ "${leg%%:*}" != mac ] || mac="${leg#mac:}"
   # an unplugged leg NIC never aborts setup (it runs inside a genlock deploy after OBS stopped): a WARN
@@ -881,7 +882,7 @@ strih_vban_leg_grade() {
     note "(vban-leg) no VBAN-only leg declared (STRIH_PROGRAM_VBAN_LEG=none): no audio-VLAN leg on this box"
     return 0
   fi
-  leg="$(strih_lx_program_vban_leg)"; addr="$(strih_lx_program_vban_leg_addr)"
+  leg="$(strih_lx_program_vban_leg)"; addr="$(strih_vban_leg_addr_norm "$(strih_lx_program_vban_leg_addr)")"   # issue 1584
   read -r sender port <<<"$(_strih_vban_leg_sender)"
   stream="$(strih_lx_program_vban_streams)"
   [ "${leg%%:*}" != mac ] || mac="${leg#mac:}"

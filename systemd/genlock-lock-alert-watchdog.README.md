@@ -1,5 +1,7 @@
 # genlock-lock-alert-watchdog — install note (#1299)
 
+> issue 1584: `<strih-snv>` / `<stream-snv>` = that box's address from its fleet fact (`. scripts/lib/obs-fleet.sh; obs_fleet_host strih-snv`), `<mbc>` = mbc's Dante address (`DSYNC_FLEET_HANDED_OVER`, scripts/lib/dantesync-fleet.sh); never a typed address.
+
 The dev1-side alert watchdog (`scripts/genlock-lock-alert-watchdog.sh`) makes the in-OBS genlock
 LOCK state (#1298) **fleet-visible**: the #1298 indicator is seen only by an operator standing at
 each box's statusbar, so a box that silently leaves LOCKED (clock undisciplined, a genlock NDI
@@ -69,7 +71,7 @@ cat > /tmp/unlocked.json <<'JSON'
 {"obs_version":"32.1.2","genlock_lock":{"state":"UNLOCKED","reason":"clock","n_inputs":7,"n_locked":0,"source":"log"}}
 JSON
 printf '#!/usr/bin/env bash\ncat /tmp/unlocked.json\n' > /tmp/fetch.sh ; chmod +x /tmp/fetch.sh
-GENLOCK_LOCK_FETCH_CMD=/tmp/fetch.sh GENLOCK_LOCK_BOXES="strih|10.77.9.202" \
+GENLOCK_LOCK_FETCH_CMD=/tmp/fetch.sh GENLOCK_LOCK_BOXES="strih|<strih-snv>" \
   scripts/genlock-lock-alert-watchdog.sh --dry-run   # must log "WOULD alert: strih genlock CONFIRMED UNLOCKED"
 #    (run it twice so the 2-pass confirm is satisfied; the dry-run uses a separate state file)
 

@@ -529,7 +529,7 @@ camera_secondary_ip() {
     *) echo "camera_secondary_ip: unknown secondary camera '$1'" >&2; return 1 ;;
   esac
 }
-STRIH=10.77.9.202
+STRIH="$(obs_fleet_host strih-snv)"
 # issue 1317 part 3: the Windows strih verdict planner has NO default box any more (its old default
 # was this same address, now the Linux strih-snv), so hand it the harness's own strih explicitly --
 # it then refuses a Linux strih by platform, and only a STRIH_PLATFORM=windows run reaches it.
@@ -537,7 +537,7 @@ export STRIH_BOX="$STRIH"
 # issue 1317 part 3: the opt-in restart-survival mode plans the Windows per-box decode and has no
 # strih-snv port yet -- refuse it HERE, before any rig mutation, never after the whole preflight.
 strih_zero_loss_restart_preflight "$STRIH" || exit 2
-STREAM=10.77.9.204
+STREAM="$(obs_fleet_host stream-snv)"
 # #462 (EPIC #466 Topology v2): imag-nb — the NEW 60fps low-latency IMAG cutter of all 6 NDI
 # cameras (Linux, own recorded program). A THIRD recorded+decoded node alongside strih+stream —
 # its zero-loss proof is the cam2 OPTICAL tick's own contiguity (60fps, no beat) ANDed with its
@@ -563,7 +563,7 @@ STRIH_PW="${STRIH_PW:-newlevel}"
 STREAM_USER="${STREAM_USER:-newlevel}"
 STREAM_PW="${STREAM_PW:-newlevel}"
 # issue 1351: bound every strih-touching [0/8] gate on the Linux-strih path (strih-snv = the M4
-# notebook, 10.77.9.202) with `timeout`, so a wedged strih call fails FAST with a named
+# notebook) with `timeout`, so a wedged strih call fails FAST with a named
 # [0/8] strih-snv banner instead of a ~23-min silent [0/8] hang that aborts before RUN_ID is exported
 # below (the #703 fail-closed guard then reporting "no verdict" with NO named stage). Resolved ONCE
 # here (before any [0/8] gate the static-anchor tests slice) via the strih-snv-preflight lib; a
@@ -1257,7 +1257,7 @@ if [ "$IMAG_OFFLINE_ACKED" = 1 ]; then
 else
   DANTESYNC_VERSION_LINUX="$DANTESYNC_VERSION_LINUX imag-nb=${IMAG_USER:-newlevel}@$IMAG_IP"
 fi
-# issue 1351: on the M4 Linux strih (strih-snv, 10.77.9.202) the --win arm reads dantesync via the
+# issue 1351: on the M4 Linux strih (strih-snv) the --win arm reads dantesync via the
 # Windows quoted-exe-path ssh call, which returns nothing on Linux -> strih UNKNOWN -> the gate
 # refuses (exit 11). strih-snv answers `dsync --version` on the bare command line (the --linux
 # arm's read, .claude/rules/dantesync-version-reading.md), so route strih through the --linux node
