@@ -314,7 +314,9 @@ def test_the_touch_calls_sit_before_the_first_camera_mutation_and_end_cleanup():
     assert begin < s.find('stray_session_check_assert "$HERE" "$STRIH" "$STREAM" "the camera-box + painter parity auto-align"')
     end = s.find('genlock_session_touch end "$RUN_ID" "$STRIH"')
     assert s.count('genlock_session_touch end "$RUN_ID" "$STRIH"') == 1
-    tail = ('  bkshading_e2e_pause_restore cam2 "$PAINTER_IP" "$CAM_PW" "${BKSH_PAUSE_PAINTER_WAS_ACTIVE:-0}"\n'
+    # issue 1553: the restore line ends in the caller's record of a relay that did not come back.
+    tail = ('  bkshading_e2e_pause_restore cam2 "$PAINTER_IP" "$CAM_PW" "${BKSH_PAUSE_PAINTER_WAS_ACTIVE:-0}"'
+            ' || bkshading_e2e_pause_record_not_restored cam2\n'
             '  genlock_session_touch end "$RUN_ID" "$STRIH" || true')
     assert s.count(tail) == 1, "the end call must be the last line of cleanup()"
     at = s.find(tail)
