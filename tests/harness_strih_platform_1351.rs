@@ -245,8 +245,8 @@ fn recording_verdict_on_strih_lx_script_exists_and_is_executable() {
 fn on_strih_lx_helper_targets_plain_ssh_never_mcp() {
     let s = read("scripts/recording-verdict-on-strih-snv.sh");
     assert!(
-        s.contains("10.77.9.202"),
-        "issue 1351: the on-strih-snv helper must reference the strih-snv box IP 10.77.9.202."
+        s.contains("${STRIH_LX_BOX:-$(obs_fleet_host strih-snv)}"),
+        "issue 1351 + 1584: the on-strih-snv helper must default to strih-snv's fleet address."
     );
     assert!(
         s.contains("sshpass") && s.contains("ssh"),
