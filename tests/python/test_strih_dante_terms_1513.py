@@ -76,11 +76,12 @@ def test_the_four_terms_are_required_facts_at_the_end_of_the_key_list():
     r = _bash("strih_box_fact_keys")
     assert r.returncode == 0, r.stderr
     # issue 1425 appended the RX hand-off margin after them, issue 1502 the rig-NIC rename, issue 1425 the housekeeping CPUs
-    assert r.stdout.split()[-17:] == list(TERMS) + ["STRIH_DANTE_RX_STAMP_MARGIN_MS", "STRIH_DANTE_RESEND_FROM", "STRIH_NIC_RENAME", "STRIH_HOUSEKEEPING_CPUS", "STRIH_DANTE_GM_ADDR",
+    assert r.stdout.split()[-18:] == list(TERMS) + ["STRIH_DANTE_RX_STAMP_MARGIN_MS", "STRIH_DANTE_RESEND_FROM", "STRIH_NIC_RENAME", "STRIH_HOUSEKEEPING_CPUS", "STRIH_DANTE_GM_ADDR",
                                                   "STRIH_EGRESS_PACING_RATE", "STRIH_PROGRAM_AUDIO_SYNC_MS",
                                                   "STRIH_RECORDINGS_KEEP", "STRIH_RECORDINGS_KEEP_TIMER",
                                                   "STRIH_JXS_PROGRAM_RESEND", "STRIH_JXS_CAMERA_RESEND",
-                                                  "STRIH_JXS_SEND_NICE", "STRIH_JXS_SEND_SLICE_100US"]  # issues 1553, 1569, 1565, 1553, 1553, 1553
+                                                  "STRIH_JXS_SEND_NICE", "STRIH_JXS_SEND_SLICE_100US",
+                                                  "STRIH_JXS_CAMERA_SENDER_BIND"]  # issues 1553, 1569, 1565, 1553, 1553, 1553, 1561
 
 
 def test_every_dante_program_box_keeps_todays_latency_explicitly():

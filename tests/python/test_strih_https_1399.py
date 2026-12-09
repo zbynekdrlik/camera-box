@@ -320,7 +320,7 @@ def test_the_https_keys_close_the_fact_list():
     # issue 1462 the stream Development design.
     # issue 808 the shading relay overrides, issue 1425 the fixed OBS audio buffering, issue 1387 the
     # four JPEG XS link facts, issue 1466 the desktop session, issues 1510 + 1513 the four Dante latency / TX terms + issue 1425 the RX hand-off margin, issue 1502 the rig-NIC rename, issue 1425 the housekeeping CPUs.
-    assert r.stdout.split()[-30:] == ["STRIH_HTTPS_INTERKOM_HOSTS", "STRIH_HTTPS_SHADING_HOST", "STRIH_HDMI_OUTPUTS",
+    assert r.stdout.split()[-31:] == ["STRIH_HTTPS_INTERKOM_HOSTS", "STRIH_HTTPS_SHADING_HOST", "STRIH_HDMI_OUTPUTS",
                                       "STRIH_HTTPS_PUBLIC", "STRIH_STREAM_DEV_SCENE", "STRIH_BKSHADING_RELAYS",
                                       "STRIH_AUDIO_BUFFERING_MS", "STRIH_JXS_CAMERAS", "STRIH_JXS_CAMERA_PIN_MS",
                                       "STRIH_JXS_CAMERA_MAX_BPP",
@@ -330,7 +330,8 @@ def test_the_https_keys_close_the_fact_list():
                             "STRIH_EGRESS_PACING_RATE", "STRIH_PROGRAM_AUDIO_SYNC_MS",
                             "STRIH_RECORDINGS_KEEP", "STRIH_RECORDINGS_KEEP_TIMER",
                             "STRIH_JXS_PROGRAM_RESEND", "STRIH_JXS_CAMERA_RESEND",
-                            "STRIH_JXS_SEND_NICE", "STRIH_JXS_SEND_SLICE_100US"]  # issues 1553 pacing, 1569 audio sync offset, 1565 recordings keep, 1553 program + camera resend, 1553 sender nice + slice
+                            "STRIH_JXS_SEND_NICE", "STRIH_JXS_SEND_SLICE_100US",
+                            "STRIH_JXS_CAMERA_SENDER_BIND"]  # issues 1553 pacing, 1569 audio sync offset, 1565 recordings keep, 1553 program + camera resend, 1553 sender nice + slice, 1561 camera sender bind
 
 
 def test_strih_snv_declares_the_three_interkom_names_and_shading():

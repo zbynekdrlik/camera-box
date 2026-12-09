@@ -186,6 +186,8 @@ const FACT_KEYS: &[&str] = &[
     // issue 1553 (vstack#45): the JPEG XS program sender's nice + EEVDF slice (strih role; none on the stream).
     "STRIH_JXS_SEND_NICE",
     "STRIH_JXS_SEND_SLICE_100US",
+    // issue 1561 (supervisor decision 10.12.2026): the camera inputs' sender binding switch (on | off).
+    "STRIH_JXS_CAMERA_SENDER_BIND",
 ];
 
 // ---------------------------------------------------------------------------------------------
@@ -300,6 +302,8 @@ fn loader_loads_strih_lx_facts() {
         // issue 1553 (vstack#45): the program sender's jxs-send at nice -5 and a 0.3 ms slice.
         "STRIH_JXS_SEND_NICE=-5",
         "STRIH_JXS_SEND_SLICE_100US=3",
+        // issue 1561: the camera sender binding ships off until the obs Kamera pick writes jxs_sender.
+        "STRIH_JXS_CAMERA_SENDER_BIND=off",
         "LOADED=strih-snv",
     ] {
         assert!(

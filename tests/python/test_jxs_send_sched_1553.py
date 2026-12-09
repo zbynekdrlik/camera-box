@@ -251,11 +251,12 @@ def test_a_grant_with_the_right_text_but_another_mode_is_rewritten(tmp_path):
 
 
 def test_the_loader_names_every_refused_link_fact_in_one_call():
-    r = _bash('strih_box_jxs_link_facts_ok stream "none" "maybe" "none" "-5" "3" "p: "')
+    r = _bash('strih_box_jxs_link_facts_ok stream "none" "maybe" "none" "-5" "3" "sometimes" "p: "')
     assert r.returncode != 0
     assert "p: STRIH_JXS_PROGRAM_RESEND 'maybe'" in r.stderr and "p: STRIH_JXS_SEND_NICE '-5'" in r.stderr, r.stderr
     assert "p: STRIH_JXS_SEND_SLICE_100US '3'" in r.stderr, r.stderr
-    assert _bash('strih_box_jxs_link_facts_ok strih "1:7001" "none" "on" "-5" "3" "p: "').returncode == 0
+    assert "p: STRIH_JXS_CAMERA_SENDER_BIND 'sometimes'" in r.stderr, r.stderr  # issue 1561
+    assert _bash('strih_box_jxs_link_facts_ok strih "1:7001" "none" "on" "-5" "3" "off" "p: "').returncode == 0
 
 
 def test_an_obs_started_before_the_grant_fails_the_live_row(tmp_path):
