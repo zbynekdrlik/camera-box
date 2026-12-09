@@ -82,7 +82,12 @@ file, never a copy of the script (the unified-design ruling, umbrella issue 1357
   (`FACT_KEYS` + the strih-snv `KEY=value` list), and the tail pins of `tests/python/test_strih_https_1399.py`,
   `test_obs_box_stream_role_1412.py`, `test_strih_dante_terms_1513.py`, `test_jxs_camera_resend_1553.py`,
   `test_strih_egress_pacing_1553.py`, `test_strih_nic_rename_1502.py` and `test_obs_box_xfce_1466.py`
-  (each counts keys from the end; `grep -rn "strih_box_fact_keys" tests/` lists them). Every other fixture copies the real `scripts/strih-boxes/*.env`, so the four
+  (each counts keys from the end; `grep -rn "strih_box_fact_keys" tests/` lists them).
+- **A new function that walks every `scripts/strih-boxes/*.env` must not parse each file** (issue 1561): the
+  pipefail SIGPIPE test (`test_a_fact_box_is_never_lost_to_sigpipe_under_pipefail`, test_program_inputs_1387.py) pads
+  the directory with 8000 empty names, and one more `strih_box_parse_file` per name in the manifest render pushed it
+  past its 180 s bound under `-n 16`. Prefilter with ONE `grep -lx 'STRIH_ROLE=strih' "$(strih_box_dir)"/*.env` (the
+  role line the walk needs) and parse only the hits (`strih_jxs_venue_strih_fact`, scripts/lib/strih-jxs-sender.sh). Every other fixture copies the real `scripts/strih-boxes/*.env`, so the four
   fact files carrying the key is enough; the 1361 golden renders no raw fact.
   - **A key placed mid-list (issue 1425: `STRIH_DANTE_RX_STAMP_MARGIN_MS` right after
     `STRIH_DANTE_TX_TRACK`, so a concurrent lane appending at the end merges clean) moves two more
