@@ -105,6 +105,8 @@ systemctl --user disable --now genlock-lock-alert-watchdog.timer
 | `GENLOCK_LOCK_CONFIRM_THRESHOLD` | `2` | consecutive UNLOCKED/DEGRADED passes before paging |
 | `GENLOCK_LOCK_ALERT_THROTTLE_PASSES` | `12` | passes (~1h) between repeat pages of the same verdict |
 | `GENLOCK_LOCK_CURL_TIMEOUT` | `10` | `:8899` HTTP fetch timeout (s) |
+| `GENLOCK_LOCK_DECIDE_TIMEOUT` | `5` | bound on the local decision module (s, issue 1553) |
+| `GENLOCK_LOCK_NOTIFY_TIMEOUT` | `20` | bound on one airuleset notify (s, issue 1553); the unit's `TimeoutStartSec` covers the worst pass over the roster (`tests/python/test_watchdog_pass_bound_1553.py`) |
 | `GENLOCK_LOCK_FETCH_CMD` | (unset) | Tier-0 seam: `<cmd> <ip>`-prints-the-body replaces the live curl (dry-run against a fixture) |
 | `GENLOCK_LOCK_DECIDE` | `scripts/genlock_lock_decision.py` | the pure decision module |
 | `GENLOCK_LOCK_ALERT_STATE_FILE` | `$XDG_RUNTIME_DIR/camera-box-genlock-lock-alert.state` | per-box confirm/throttle/latch state |

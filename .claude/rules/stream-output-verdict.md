@@ -22,7 +22,7 @@ this verdict, and an end-to-end claim needs `scope: end_to_end`** (a box that st
 
 - `scripts/stream_output_verdict.py` -- PURE grading (`grade(payload)`), the CLI `check --url` /
   `grade PATH`. Exit 0 PASS, 1 FAIL, 2 UNKNOWN (and 2 for a box_only PASS under
-  `--require-end-to-end`). `--absent-ok`: a 404 reads `ABSENT`, exit 0 -- the E2E opt-in only.
+  `--require-end-to-end`). A 404 (no window served = no live counter) is `FAIL`, exit 1 (issue 1553).
 - `scripts/bundle_state_output.py` -- `OutputCollector`, a thread inside the `:8899` bundle-state server,
   served at `/stream-output.json` (the window + the server's own verdict). Every 10 s: the NEW lines of
   the newest OBS log (`bundle_state_video.LogCursor`, first read = the last 1 MiB), on the stream role
@@ -72,6 +72,6 @@ first 60 s after an OBS start are not counted (`OBS_START_SETTLE_S`, owner 1.12.
 - A new OBS log = a new run: the input dicts are CLEARED (not their deques emptied), or a gone input
   stays as an empty key.
 - PASSIVE by construction (pinned by tests): no ssh, no OBS-WebSocket, nothing written to OBS.
-- Rollout: a server tree not redeployed answers 404. The E2E gate reads that `ABSENT` as a loud NOTE
-  (opt-in); the EVENT contract never accepts it. Flip the gate to enforced (drop `--absent-ok`) once
-  strih-snv + stream-snv serve the route -- an open line on issue 1575.
+- A server tree not redeployed answers 404: that is a FAIL in the E2E gate and the EVENT contract alike,
+  final at once (issue 1553, owner 8.12.2026: a feature counts only with its live counter present). The
+  issue-1575 rollout opt-in (`--absent-ok` / ABSENT NOTE) is retired; both SNV boxes serve the route.

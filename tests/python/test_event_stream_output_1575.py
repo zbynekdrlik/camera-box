@@ -133,16 +133,9 @@ def test_the_lib_reads_each_box_over_http_into_one_json(tmp_path):
     assert ea.stream_output_ok({"strih": out["strih"], "stream": out["strih"]}) is True
 
 
-def test_the_gate_accepts_absent_only_as_a_loud_note_and_fails_unknown():
-    srv = _Serve({})  # a server tree that predates the route: 404
-    try:
-        absent = _lib('event_stream_output_gate "$1" strih 127.0.0.1 stream 127.0.0.1\necho "RC=0"\n', str(SCRIPTS),
-                      port=srv.port)
-        dead = _lib('if event_stream_output_gate "$1" strih 192.0.2.1; then echo RC=0; else echo "RC=$?"; fi\n',
-                    str(SCRIPTS))
-    finally:
-        srv.close()
-    assert "RC=0" in absent.stdout and absent.stdout.count("NOTE -- opt-in step (issue 1575)") == 2, absent.stdout
+def test_the_gate_fails_an_unreachable_box():
+    dead = _lib('if event_stream_output_gate "$1" strih 192.0.2.1; then echo RC=0; else echo "RC=$?"; fi\n',
+                str(SCRIPTS))
     assert "strih: stream output UNKNOWN" in dead.stdout and "RC=1" in dead.stdout, dead.stdout
 
 

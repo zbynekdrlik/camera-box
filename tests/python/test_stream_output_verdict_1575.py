@@ -332,17 +332,6 @@ def test_the_check_cli_regrades_the_fetched_window():
     assert r.returncode == 1 and json.loads(r.stdout)["verdict"] == "FAIL", (r.stdout, r.stderr)
 
 
-def test_a_404_is_unknown_and_absent_only_with_the_flag():
-    s = _Serve(404, b"")
-    try:
-        strict = _cli("check", "--url", s.url)
-        opt_in = _cli("check", "--url", s.url, "--absent-ok")
-    finally:
-        s.close()
-    assert strict.returncode == 2 and json.loads(strict.stdout)["verdict"] == "UNKNOWN"
-    assert opt_in.returncode == 0 and json.loads(opt_in.stdout)["verdict"] == "ABSENT"
-
-
 def test_an_unreachable_server_is_unknown():
     r = _cli("check", "--url", "http://192.0.2.1:8899/stream-output.json", "--timeout", "1")
     assert r.returncode == 2 and json.loads(r.stdout)["verdict"] == "UNKNOWN"

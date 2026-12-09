@@ -13,7 +13,10 @@ Documentation=https://github.com/zbynekdrlik/camera-box
 Type=oneshot
 # %h = the installing user's home on dev1. Adjust if the checkout lives elsewhere.
 ExecStart=%h/devel/camera-box/scripts/genlock-lock-alert-watchdog.sh
-# Per pass: up to 4 boxes (resolume gated on is-home) x one :8899 curl (GENLOCK_LOCK_CURL_TIMEOUT,
-# default 10 s each) + a local python decision. Generous ceiling so a slow event-day link never
-# hangs the timer.
-TimeoutStartSec=60
+# issue 1553: the ceiling covers the WORST pass over the current roster, never killed by systemd
+# (a killed oneshot is a failed unit and a pass that pages nothing; 60 s did that on 8.12.2026 16:46
+# once issue 1441 grew the roster to 5 boxes, 3 of them traveling). Per box: the :8899 curl 10 s +
+# the decision 5 s + one notify 20 s = 35 s; a traveling box adds its home probe (resolve 2 s +
+# OBS-WS connect 4 s). 5 boxes, 3 traveling: 5 x 35 + 3 x 6 = 193 s.
+# tests/python/test_watchdog_pass_bound_1553.py recomputes it from the scripts' own defaults.
+TimeoutStartSec=240
