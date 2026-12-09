@@ -143,7 +143,8 @@ def test_recording_e2e_scopes_the_sidecar_after_persisting_the_burn_log_1482():
     assert '--sidecar "$CAM1_CAPTURE_STATS"' in block
     assert '--start "$CAPTURE_RATE_WINDOW_START_EPOCH"' in block
     assert '--end "$CAPTURE_RATE_WINDOW_END_EPOCH"' in block
-    assert "cbox_burn_log_dest_name cam1" in block
+    # issue 1569: the source camera's log is persisted under its real name ($CAMERA_NAME)
+    assert 'cbox_burn_log_dest_name "$CAMERA_NAME"' in block
     # the verdict reads the scoped sidecar: the scope step runs before VERDICT_ARGS takes it
     assert pos < s.find("VERDICT_ARGS+=(--cam1-capture-stats")
 
