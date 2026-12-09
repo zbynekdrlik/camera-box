@@ -156,3 +156,18 @@ def test_the_gate_clears_its_own_ticket_on_every_exit():
     trap_fn = gate.split("rig_lease_cleanup_on_exit() {", 1)[1].split("\n}\n", 1)[0]
     assert 'rig_lease_queue.py" clear' in trap_fn, \
         "a gate that gave up (fail-fast, cancel) must not keep other repos out for FRESH_S"
+
+
+def test_a_ticket_beaten_in_the_future_is_not_fresh_for_ever(tmp_path):
+    lease = str(tmp_path / "rig-lease")
+    now = _now()
+    rlq.beat(lease, *RS, "https://x", "e2e", now=now + timedelta(days=365), priority=False)
+    assert rlq.queue(lease, now) == []
+
+
+def test_a_planted_lock_link_never_stops_an_acquire(tmp_path):
+    lease = tmp_path / "rig-lease"
+    os.symlink(tmp_path / "elsewhere", rlq.queue_path(str(lease)) + ".lock")
+    reply = rlw.acquire(str(lease), _body(*RS), 5400)
+    assert reply.status == 200, reply.payload
+    assert not (tmp_path / "elsewhere").exists(), "the lock is never opened through a link"

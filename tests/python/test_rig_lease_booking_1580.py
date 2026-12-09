@@ -378,3 +378,83 @@ def test_a_holder_that_declares_nothing_reads_a_null_declared_hold(tmp_path):
     (lease / "heartbeat").write_text("")
     _status, v = _get(lease)
     assert v["held"] is True and v["reason"] is None and v["declared_hold_s"] is None and v["overdue"] is False
+
+
+# --- review round 1 -------------------------------------------------------------------------------
+
+def test_a_legacy_hold_keeps_the_heartbeat_ceiling_it_sent_and_reads_overdue_past_the_ceiling(tmp_path):
+    """The clamp sets the DECLARED release only: restreamer's in-lease worst case runs past 75 min
+    (its ci.yml budgets ~79 min), and a heartbeat refused at 4500 s would turn its lease stale mid-stream
+    and let anyone reclaim it. Past the ceiling it reads overdue instead, still beaten."""
+    lease = tmp_path / "rig-lease"
+    acq = rlw.acquire(str(lease), _legacy(), 5400).payload
+    h = _holder(lease)
+    assert h["max_hold_s"] == 5400 and h["declared_hold_s"] == 4500
+    h["acquired_at"] = rls.format_ts(_now() - timedelta(seconds=4600))
+    h["expected_release_at"] = rls.format_ts(_now() - timedelta(seconds=100))
+    (lease / "holder.json").write_text(json.dumps(h))
+    assert rlw.heartbeat(str(lease), {"lease_id": acq["lease_id"]}).status == 200
+    _status, v = _get(lease)
+    assert v["overdue"] is True and v["stale"] is False and v["declared_hold_s"] == 4500
+
+
+def test_an_extend_of_a_legacy_holder_is_judged_against_its_declared_hold(tmp_path):
+    lease = tmp_path / "rig-lease"
+    acq = rlw.acquire(str(lease), _legacy(), 5400).payload
+    body = {"lease_id": acq["lease_id"], "max_hold_s": 5000, "reason": "the VOD wait ran long"}
+    assert rlw.extend(str(lease), body).status == 403, "past the 4500 s ceiling it needs a booking"
+    rlb.grant(str(lease), repo=RESTREAMER, run_id="47863950221", max_hold_s=5000, reason="ok",
+              valid_for_s=3600, now=_now())
+    reply = rlw.extend(str(lease), body)
+    assert reply.status == 200 and reply.payload["extended"] is True, reply.payload
+    h = _holder(lease)
+    assert h["declared_hold_s"] == 5000 and 4998 <= _span_s(h) <= 5001
+    assert h["max_hold_s"] == 5400, "an extend never lowers the heartbeat ceiling"
+
+
+def test_a_bookings_file_anyone_may_write_is_never_consent(tmp_path):
+    lease = str(tmp_path / "rig-lease")
+    rlb.grant(lease, repo=RESTREAMER, max_hold_s=6000, reason="PR 451", valid_for_s=3600, now=_now())
+    assert rlb.admit(lease, RESTREAMER, "1", 6000, _now()).ok
+    os.chmod(rlb.bookings_path(lease), 0o666)
+    assert not rlb.admit(lease, RESTREAMER, "1", 6000, _now()).ok, "a group/world-writable file is refused"
+
+
+def test_a_symlinked_bookings_file_is_never_consent(tmp_path):
+    lease = str(tmp_path / "rig-lease")
+    elsewhere = tmp_path / "planted.json"
+    rlb.grant(str(tmp_path / "other"), repo=RESTREAMER, max_hold_s=6000, reason="x", valid_for_s=3600, now=_now())
+    os.rename(rlb.bookings_path(str(tmp_path / "other")), elsewhere)
+    os.symlink(elsewhere, rlb.bookings_path(lease))
+    assert not rlb.admit(lease, RESTREAMER, "1", 6000, _now()).ok
+
+
+def test_a_booking_longer_lived_than_any_grant_is_not_live(tmp_path):
+    lease = str(tmp_path / "rig-lease")
+    rlb.grant(lease, repo=RESTREAMER, max_hold_s=6000, reason="x", valid_for_s=3600, now=_now())
+    path = rlb.bookings_path(lease)
+    data = json.loads(open(path).read())
+    data["bookings"][0]["expires_at"] = "2099-01-01T00:00:00Z"
+    with open(path, "w") as f:
+        json.dump(data, f)
+    os.chmod(path, 0o600)
+    assert not rlb.admit(lease, RESTREAMER, "1", 6000, _now()).ok
+
+
+def test_a_refused_booking_leaves_the_line(tmp_path):
+    lease = tmp_path / "rig-lease"
+    lease.mkdir()
+    (lease / "holder.json").write_text(json.dumps({
+        "repo": "zbynekdrlik/camera-box", "run_id": "555", "run_url": "", "job": "full-path",
+        "acquired_at": rls.format_ts(_now()), "expected_release_at": rls.format_ts(_now() + timedelta(hours=1))}))
+    (lease / "heartbeat").write_text("")
+    assert rlw.acquire(str(lease), _body(), 5400).status == 409
+    assert [q["run_id"] for q in rlq.queue(str(lease), _now())] == ["47863950221"]
+    assert rlw.acquire(str(lease), _body(max_hold_s=6000), 5400).status == 403
+    assert rlq.queue(str(lease), _now()) == [], "a peer stops on a 403; its ticket must not block the line"
+
+
+def test_the_post_log_names_the_requester_and_a_legacy_acquire(tmp_path):
+    reply = rlw.acquire(str(tmp_path / "rig-lease"), _legacy(run_id="1x"), 5400)
+    assert reply.status == 200
+    assert "zbynekdrlik/restreamer#1x" in reply.note and "legacy" in reply.note
