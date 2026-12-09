@@ -32,15 +32,15 @@
 # ALL_CAMBOX loop, and cam2/painter all append into ONE shared pair of arrays):
 #   CAMBOX_PARALLEL_PIDS=()
 #   CAMBOX_PARALLEL_LABELS=()
-#   ( timeout "$CLEANUP_SSH_TIMEOUT" sshpass ... ssh ... root@"$CAM1_IP" "..." ) &
+#   ( timeout -k 5 "$CLEANUP_SSH_TIMEOUT" sshpass ... ssh ... root@"$CAM1_IP" "..." ) &
 #   CAMBOX_PARALLEL_PIDS+=("$!")
 #   CAMBOX_PARALLEL_LABELS+=("$CAMERA_NAME (source, $CAM1_IP)")
 #   for _cip in "$CAM3_IP" "$CAM4_IP" "$CAM5_IP" "$CAM6_IP"; do
-#     ( timeout "$CLEANUP_SSH_TIMEOUT" sshpass ... ssh ... root@"$_cip" "..." ) &
+#     ( timeout -k 5 "$CLEANUP_SSH_TIMEOUT" sshpass ... ssh ... root@"$_cip" "..." ) &
 #     CAMBOX_PARALLEL_PIDS+=("$!")
 #     CAMBOX_PARALLEL_LABELS+=("$_ccn ($_cip)")
 #   done
-#   ( timeout "$CLEANUP_SSH_TIMEOUT" sshpass ... ssh ... root@"$PAINTER_IP" "..." ) &
+#   ( timeout -k 5 "$CLEANUP_SSH_TIMEOUT" sshpass ... ssh ... root@"$PAINTER_IP" "..." ) &
 #   CAMBOX_PARALLEL_PIDS+=("$!")
 #   CAMBOX_PARALLEL_LABELS+=("cam2/painter, $PAINTER_IP")
 #   cambox_parallel_wait_and_report
@@ -175,7 +175,7 @@ cambox_parallel_retry_failed() {
     case "$_lbl" in
       *painter*)
         _remote="$(_cambox_retry_remote_cmd painter)"
-        if timeout "$_rt" sshpass -p "$CAM_PW" ssh -o StrictHostKeyChecking=no -o ConnectTimeout=8 root@"$_ip" "$_remote"; then
+        if timeout -k 5 "$_rt" sshpass -p "$CAM_PW" ssh -o StrictHostKeyChecking=no -o ConnectTimeout=8 root@"$_ip" "$_remote"; then
           echo "    [cleanup] #715: $_lbl early recovery attempted (camera-box + cam2-painter restarted); paint verdict left to the #684/#860 pass"
         else
           echo "    WARNING #715: $_lbl early recovery attempt did not complete cleanly -- left for the #684/#860 pass" >&2
@@ -186,7 +186,7 @@ cambox_parallel_retry_failed() {
         ;;
       *)
         _remote="$(_cambox_retry_remote_cmd generic)"
-        if timeout "$_rt" sshpass -p "$CAM_PW" ssh -o StrictHostKeyChecking=no -o ConnectTimeout=8 root@"$_ip" "$_remote"; then
+        if timeout -k 5 "$_rt" sshpass -p "$CAM_PW" ssh -o StrictHostKeyChecking=no -o ConnectTimeout=8 root@"$_ip" "$_remote"; then
           echo "    [cleanup] #715: $_lbl recovered on sequential retry (after the parallel burst drained)"
         else
           echo "    WARNING #715: $_lbl still down after a sequential retry -- leaving it for the #684 FINAL pass" >&2

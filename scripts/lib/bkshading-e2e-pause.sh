@@ -109,7 +109,10 @@ bkshading_e2e_pause_restore_cmds() {
   local unit marker
   unit="$(bkshading_relay_unit_name)"
   marker="$(bkshading_e2e_pause_marker_path)"
-  if [ "$was_active" = "1" ]; then
+  # issue 1553: "unknown" (the pause got no state line from the box, e.g. it timed out after the
+  # stop) restores like "1": the run may have stopped the relay, and the owner's rule is that the
+  # relay runs (issue 1452), so starting it is the safe side.
+  if [ "$was_active" = "1" ] || [ "$was_active" = "unknown" ]; then
     cat <<RESTORE
 systemctl start $unit 2>/dev/null || true
 _bksh_r=0
@@ -129,11 +132,10 @@ RESTORE
 # --- pure parser -----------------------------------------------------------------------------
 # bkshading_e2e_pause_parse_state <label> <ssh_stdout> -> "0" or "1": extracts the LAST
 # `BKSHADING_PAUSE_STATE:<label>:0|1` marker line bkshading_e2e_pause_stop_cmds prints, out of the
-# combined ssh stdout (which may also carry unrelated noise on the same call). FAIL-SAFE default
-# "0" (treat as "was not active") on ANYTHING else -- a missing marker, a malformed line, an
-# unreachable/timed-out ssh call -- must never be misread as "restore it": that could re-activate
-# a relay the operator deliberately silenced (the current #808 interim manual mitigation on cam1
-# and cam2). Fixed-string match (grep -F), never a regex, so a label containing no special
+# combined ssh stdout (which may also carry unrelated noise on the same call). Default "0" (treat
+# as "was not active") on a missing or malformed line. issue 1553: the orchestrator checks for a
+# MISSING line first (bkshading_e2e_pause_has_state) and reports that as "unknown", which cleanup
+# restores -- an unreachable or timed-out pause must never read as "was not running". Fixed-string match (grep -F), never a regex, so a label containing no special
 # characters (every real label here is a plain camera/box name) can never be misparsed as one.
 bkshading_e2e_pause_parse_state() {
   local label="$1" output="${2:-}"
@@ -146,16 +148,37 @@ bkshading_e2e_pause_parse_state() {
   esac
 }
 
+# bkshading_e2e_pause_has_state <label> <ssh_stdout> -> 0 when the output carries this box's
+# state marker line at all (issue 1553: no line = the box never answered = state unknown).
+bkshading_e2e_pause_has_state() {
+  local label="$1" output="${2:-}" prefix
+  prefix="$(bkshading_e2e_pause_marker_prefix)"
+  printf '%s\n' "$output" | grep -qF "${prefix}:${label}:"
+}
+
+# bkshading_e2e_pause_rc_note <rc> -> ", timed out" for timeout's 124/137, else nothing.
+bkshading_e2e_pause_rc_note() {
+  case "${1:-}" in
+    124 | 137) printf '%s' ", timed out" ;;
+  esac
+  return 0
+}
+
 # --- thin I/O orchestrators (the TWO call sites recording-e2e.sh actually invokes) -----------
 # Deliberately NOT unit tested beyond "the pure functions above are exercised directly" --
 # mirrors bkshading_preflight_report's own "the recording-e2e.sh step is a thin caller" note.
 
-# bkshading_e2e_pause_stop <label> <ip> <pw> [timeout_s=8] -> prints "0" or "1" (the box's PRIOR
-# active state) on stdout; NEVER fails the caller (always returns 0, even on an unreachable box --
-# the fail-safe "0" default flows straight through bkshading_e2e_pause_parse_state).
+# bkshading_e2e_pause_stop <label> <ip> <pw> [timeout_s=20] -> prints "0", "1" or "unknown" (the
+# box's PRIOR active state) on stdout; NEVER fails the caller (always returns 0).
+#
+# issue 1553: when the box printed NO state line (the ssh timed out, was refused, or was killed
+# after the remote `systemctl stop` but before the echo) the prior state is "unknown", never 0:
+# 0 made cleanup leave a relay this run may have stopped stopped for good. cleanup() restores
+# "unknown" like "1". The default budget covers ssh's own 8 s ConnectTimeout plus the remote
+# commands (it was 8 s, the connect timeout alone).
 bkshading_e2e_pause_stop() {
-  local label="$1" ip="$2" pw="$3" timeout_s="${4:-8}"
-  local out
+  local label="$1" ip="$2" pw="$3" timeout_s="${4:-${BKSHADING_E2E_PAUSE_TIMEOUT:-20}}"
+  local out rc
   if bkshading_relay_box_always_on "$label"; then
     # issue 1452 (owner 10.11.2026): a REST relay v0.2.x opens no PTP session on the shared hub, so
     # the run leaves it running; "0" = nothing paused, the restore stays a no-op. The owner's rule is
@@ -168,21 +191,61 @@ bkshading_e2e_pause_stop() {
     printf '%s\n' 0
     return 0
   fi
+  rc=0
   out="$(timeout -k 2 "$timeout_s" sshpass -p "$pw" ssh -o StrictHostKeyChecking=no -o ConnectTimeout=8 root@"$ip" \
-    "$(bkshading_e2e_pause_stop_cmds "$label")" 2>/dev/null)" || true
+    "$(bkshading_e2e_pause_stop_cmds "$label")" 2>/dev/null)" || rc=$?
+  if ! bkshading_e2e_pause_has_state "$label" "$out"; then
+    echo "    WARNING issue 1553: bkshading-relay pause on $label ($ip) got no state from the box (ssh rc=$rc$(bkshading_e2e_pause_rc_note "$rc")) -- the relay may be stopped; cleanup will start it" >&2
+    printf '%s\n' unknown
+    return 0
+  fi
   bkshading_e2e_pause_parse_state "$label" "$out"
   return 0
 }
 
-# bkshading_e2e_pause_restore <label> <ip> <pw> <was_active> [timeout_s=8] -> best-effort
-# restart; NEVER fails the caller (cleanup()'s trap must always run to completion, #328/#649).
-# Deliberately NOT redirected to /dev/null (unlike bkshading_e2e_pause_stop's own capture) --
-# review finding: the restore's own success/WARNING line (bkshading_e2e_pause_restore_cmds) must
-# reach the harness's own console/CI log, mirroring camera_box_verify_active_cmds's own
-# not-redirected convention.
+# bkshading_e2e_pause_restore <label> <ip> <pw> <was_active> [timeout_s=30] -> restart the relay
+# where the pause stopped it (was_active "1" or "unknown"), then confirm it is active. Returns 0
+# when there was nothing to restore or the relay is confirmed back, and 1 when it is NOT confirmed
+# back: a WARNING naming the box goes to stderr and the caller records it
+# (`|| bkshading_e2e_pause_record_not_restored <label>`). It never exits and every ssh is bounded,
+# so cleanup()'s trap always runs to completion (#328/#649).
+#
+# issue 1553: the remote side polls `is-active` up to 8 x 1 s after the start, and ssh may take its
+# 8 s ConnectTimeout first. The old 8 s limit killed that poll before it printed its WARNING, and
+# `|| true` hid the 124/137, so a relay that did not come back was silent. The budget (30 s by
+# default, BKSHADING_E2E_RESTORE_TIMEOUT) now covers both, and success is the remote success line
+# plus rc 0 -- anything else (a timeout, a refused ssh, the remote WARNING) is "not restored".
+#
+# stdout is captured to read the success line and then printed, so it still reaches the CI log;
+# stderr (the remote WARNING) is not captured. A grandchild that keeps stdout open cannot hold the
+# capture: `timeout -k` SIGKILLs the whole process group.
 bkshading_e2e_pause_restore() {
-  local label="$1" ip="$2" pw="$3" was_active="$4" timeout_s="${5:-8}"
-  timeout -k 2 "$timeout_s" sshpass -p "$pw" ssh -o StrictHostKeyChecking=no -o ConnectTimeout=8 root@"$ip" \
-    "$(bkshading_e2e_pause_restore_cmds "$was_active" "$label")" || true
+  local label="$1" ip="$2" pw="$3" was_active="$4"
+  local timeout_s="${5:-${BKSHADING_E2E_RESTORE_TIMEOUT:-30}}"
+  local out rc
+  if [ "$was_active" != "1" ] && [ "$was_active" != "unknown" ]; then
+    echo "    bkshading-relay restore ($label): nothing to restore (was-active=${was_active:-unset})"
+    return 0
+  fi
+  rc=0
+  out="$(timeout -k 2 "$timeout_s" sshpass -p "$pw" ssh -o StrictHostKeyChecking=no -o ConnectTimeout=8 root@"$ip" \
+    "$(bkshading_e2e_pause_restore_cmds "$was_active" "$label")")" || rc=$?
+  [ -z "$out" ] || printf '%s\n' "$out"
+  if [ "$rc" -eq 0 ] && printf '%s\n' "$out" | grep -qF "bkshading-relay restore ($label): active"; then
+    return 0
+  fi
+  echo "    WARNING issue 1553: bkshading-relay on $label ($ip) NOT confirmed restored (was-active=$was_active, ssh rc=$rc$(bkshading_e2e_pause_rc_note "$rc")) -- the shading panel has no control of this camera until the relay runs (systemctl start $(bkshading_relay_unit_name))" >&2
+  return 1
+}
+
+# bkshading_e2e_pause_record_not_restored <label> -> the caller's record of a restore that
+# returned non-zero (issue 1553): appends the box to BKSHADING_E2E_RELAY_NOT_RESTORED and prints a
+# GitHub `::warning::` annotation so the run summary names it. Report-only: the measurement
+# verdict is already decided when cleanup() restores, so a relay that did not come back never
+# fails the run. Always returns 0.
+bkshading_e2e_pause_record_not_restored() {
+  local label="${1:-box}"
+  BKSHADING_E2E_RELAY_NOT_RESTORED="${BKSHADING_E2E_RELAY_NOT_RESTORED:+$BKSHADING_E2E_RELAY_NOT_RESTORED }$label"
+  echo "::warning::issue 1553: bkshading-relay NOT restored on $label after the E2E -- the shading panel cannot control this camera until the relay runs"
   return 0
 }
