@@ -171,3 +171,30 @@ def test_a_planted_lock_link_never_stops_an_acquire(tmp_path):
     reply = rlw.acquire(str(lease), _body(*RS), 5400)
     assert reply.status == 200, reply.payload
     assert not (tmp_path / "elsewhere").exists(), "the lock is never opened through a link"
+
+
+# --- review round 2 -------------------------------------------------------------------------------
+
+_FIFO_PROBE = """
+import sys
+sys.path.insert(0, sys.argv[1])
+import rig_lease_booking as rlb, rig_lease_queue as rlq, rig_lease_write as rlw
+lease = sys.argv[2]
+print(rlq.queue(lease), rlb.view(lease)["bookings"])
+body = {"repo": "zbynekdrlik/restreamer", "run_id": "7", "run_url": "https://x", "job": "e2e",
+        "max_hold_s": 900, "reason": "probe"}
+print(rlw.acquire(lease, body, 5400).status)
+"""
+
+
+def test_a_planted_fifo_never_hangs_the_line_or_the_bookings(tmp_path):
+    """Another dev1 account may mkfifo the side files in /var/tmp: a blocking open would hang every
+    POST (the server's write lock) and GET, and the gate's queue beat, until the job timeout."""
+    lease = tmp_path / "rig-lease"
+    os.mkfifo(rlq.queue_path(str(lease)))
+    os.mkfifo(str(tmp_path / "rig-lease-bookings.json"))
+    r = subprocess.run([sys.executable, "-c", _FIFO_PROBE, str(SCRIPTS), str(lease)],
+                       capture_output=True, text=True, timeout=30)
+    assert r.returncode == 0, r.stderr
+    assert r.stdout.splitlines()[0] == "[] []"
+    assert r.stdout.splitlines()[1] in ("200", "409"), r.stdout

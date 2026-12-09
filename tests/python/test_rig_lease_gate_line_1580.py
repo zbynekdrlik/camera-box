@@ -94,3 +94,13 @@ def test_the_slack_is_a_knob(tmp_path):
     r, _lease, _tickets = _run_gate(tmp_path, release_in_s=600, RIG_LEASE_FAILFAST_SLACK_SECS="0")
     out = r.stdout + r.stderr
     assert r.returncode == 44 and "Failing FAST" in out and "-- waiting..." not in out, out
+
+
+
+def test_a_leading_zero_slack_is_read_in_base_ten(tmp_path):
+    """`$(( 3 + 0900 ))` is an octal error in bash: the fail-fast test read false and the gate always
+    waited its whole budget."""
+    r, _lease, _tickets = _run_gate(tmp_path, release_in_s=2400, RIG_LEASE_FAILFAST_SLACK_SECS="0900")
+    out = r.stdout + r.stderr
+    assert r.returncode == 44 and "Failing FAST" in out and "-- waiting..." not in out, out
+    assert "value too great" not in out
