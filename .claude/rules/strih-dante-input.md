@@ -25,7 +25,8 @@ paths:
 
 Owner 2.11.2026: each application is its own Dante device; strih-snv only, PP and the stream role keep
 obs-vban. The FOH program (TX `master-asio-dante`, stereo, L then R) reaches the strih OBS through the
-Dante device `strih-obs` that the obs release's `dante-input.so` runs (dstack's dlink).
+Dante device `strih-snv-obs` (`strih-obs` until the SNV line of issue 1570) that the obs release's
+`dante-input.so` runs (dstack's dlink).
 
 - **The name is a box fact (issue 1570, owner 30.11.2026; dcontroller#169 relayed the owner's "premenovat
   teraz").** The program device is the ONE `*-obs` entry of `STRIH_DANTE_DEVICES` (`strih_box_obs_devices`, the
@@ -33,22 +34,25 @@ Dante device `strih-obs` that the obs release's `dante-input.so` runs (dstack's 
   (`_strih_box_program_device`) allows exactly `<STRIH_ROLE>-obs` or `<box name>-obs` (the box name = the fact
   file's name, which `STRIH_HOSTNAME` must equal) and refuses any other `*-obs` device (another box's, the other
   role's) or a second one. `_strih_box_dante_names_unique` refuses a Dante device name (the intercom's too) that
-  another box's fact file also declares, or an unreadable fact file. Names: strih-snv `strih-obs`, stream-snv
-  `stream-obs`, strih-pp `strih-pp-obs`, stream-pp `stream-pp-obs`; no duplicate (test-pinned). Unreadable facts
-  give no name: no TOML, no manifest, the install fails instead of removing the TOML, verify names it, the E2E
-  reads UNKNOWN. The SNV output is byte-identical to dev before issue 1570 (`tests/fixtures/dante_names_1570`).
+  another box's fact file also declares, or an unreadable fact file. Names: strih-snv `strih-snv-obs`, stream-snv
+  `stream-snv-obs`, strih-pp `strih-pp-obs`, stream-pp `stream-pp-obs`; no duplicate, every name carries its
+  venue (test-pinned). The SNV line of issue 1570 (owner rule via dcontroller#169, ROZHODNUTE 7558830879,
+  9.12.2026) renamed `strih-obs` / `stream-obs`; the loader still takes the role form (a fact rollback; no box
+  declares it). Unreadable facts give no name: no TOML, no manifest, the install fails instead of removing the TOML,
+  verify names it, the E2E reads UNKNOWN. The SNV goldens (`tests/fixtures/dante_names_1570`) are the pre-1570
+  render with only the device name renamed (the SNV line replaced "SNV byte-identical").
   Names are dcontroller's (`dante-naming`): a new one comes from a dcontroller ticket, never a local choice.
 - **The stream role too (issue 1495, owner 9.11.2026: "prechod stream na dlink v obs"):** the program device
-  is `<STRIH_ROLE>-obs` (`strih_dante_input_device`): `strih-obs` on a strih box, `stream-obs` on a stream
-  box (stream-snv; dstack: distinct from mbc's own device `mbc-snv`). The loader takes it on either role.
+  is the box's one `*-obs` device (`strih_dante_input_device`): `stream-snv-obs` on stream-snv (`stream-obs`
+  until issue 1570; dstack: distinct from mbc's own device `mbc-snv`). The loader takes it on either role.
   stream-snv keeps its input NAME `mbc` (the measurement watchdog's meter, the av-sync dock, rig-mode's
   `MBC_INPUT_NAME` key on it); the stream manifest carries `program_audio_dante` instead of
   `program_audio_vban` and the role-free seeder switches the kind. Its own consumers:
   - rig-mode TEST #901 item 2: `stream_program_dante_input HOST` (`stream-box.sh`, facts in a subshell,
-    `<device> <input>`) -> `obs_phase2.py mbc-input-check --dante-device stream-obs`: kind `dante_input` +
+    `<device> <input>`) -> `obs_phase2.py mbc-input-check --dante-device stream-snv-obs`: kind `dante_input` +
     unmuted (pure `program_audio_vban.mbc_dante_transport_problem`);
   - the E2E continuity gate: the stream log graded `--no-vban` (guard + ASRC + mixed_late on `mbc`) and the
-    SAME slice folded through `dante_input_continuity.py --box stream --device stream-obs` (`stream_dante`,
+    SAME slice folded through `dante_input_continuity.py --box stream --device stream-snv-obs` (`stream_dante`,
     `stream Dante:`; the strih defaults byte-identical);
   - the site file names the stream mix's transmitter and channels (never in the repo); verify item 9 and
     the TOML follow the device name. Tests: `tests/python/test_stream_snv_dante_1495.py`.
@@ -56,18 +60,18 @@ Dante device `strih-obs` that the obs release's `dante-input.so` runs (dstack's 
     input) runs in the Dante grade too, tagged `(program-dante)` (strih-snv gets it as well). Its verdict
     assumes a stereo input: both site files subscribe 2 channels today; a site file with more RX channels
     needs the row re-checked on the box first (an unused subscription would read as an empty channel).
-  - The per-point E2E report names the source `dante_input (stream-obs)` when the block carries
+  - The per-point E2E report names the source `dante_input (stream-snv-obs)` when the block carries
     `stream_dante` (`e2e_report_youtube.py`).
   - Before the first deploy, read `ss -lntup` on stream-snv: the box-wide `ip_unprivileged_port_start =
     319` lets every unprivileged process bind 319-1023 there too (strih-snv's read was 6629102078).
-- **Which box:** the fact `STRIH_DANTE_DEVICES` names `strih-obs=arc:cmc:flows`
+- **Which box:** the fact `STRIH_DANTE_DEVICES` names `strih-snv-obs=arc:cmc:flows`
   (`strih_program_dante_declared`; issue 1519 dropped the RX range: dstack's fixed slot blocks, the ARC port
   in 4440-4471). The loader then requires the VBAN program facts `none` and keeps
   `STRIH_PROGRAM_AUDIO_INPUT` (`ASIO zvuk`) as the input's name; a box with both is refused. A Dante box has
   no leg VBAN sender (issue 1519: dstack's generic leg filter, `obs-vban-receive.md`).
 - **The file:** `~/.camera-box/dante-input.toml` of the OBS user, read ONCE at OBS start (no file = no
   device and no source kind). setup-strih step 13 writes it after the leg (`strih_dante_input_install`):
-  name `strih-obs`, iface = the leg's (`enp7s0.70`), or on a box with no leg (issue 1536, PP's flat network)
+  name `strih-snv-obs` (the facts' device), iface = the leg's (`enp7s0.70`), or on a box with no leg (issue 1536, PP's flat network)
   the rig NIC from `strih_lx_rig_nic` (no leg filter there, `obs-vban-receive.md`), `network_rate = 96000`, no `sample_rate`,
   never `latency_ms` (obs v0.4.27 refuses it), the named latency terms + the program TX from the box facts
   (the bullet below), the fact's arc / cmc / flows ports, never `rx_port_base` or `tx_port_base` (issue 1519,
@@ -143,7 +147,7 @@ Dante device `strih-obs` that the obs release's `dante-input.so` runs (dstack's 
   and a report-only NOTE with the newest `network_latency_min_us` / `_p99_us` / `_max_us` found on any
   OBS log line (UNVERIFIED where they appear: dstack names them per-flow status fields, and whether dlink's
   log lines forwarded into the OBS log carry them is read on the box after the deploy; absent = a NOTE). The
-  `(vban-leg) vban` arrival row is a NOTE on a Dante box. PipeWire stays purged (`dante:strih-obs` counts as a direct program).
+  `(vban-leg) vban` arrival row is a NOTE on a Dante box. PipeWire stays purged (`dante:strih-snv-obs` counts as a direct program).
 - **The E2E gate:** `program-audio-continuity.sh` also marks the strih OBS log (through `strih-log-read.sh`)
   when `$STRIH` is a Dante box, and folds `scripts/dante_input_continuity.py`'s window result into the
   `program_audio_continuity` block (`strih_dante`, the worse verdict, `strih Dante:` reasons, so the
@@ -213,7 +217,7 @@ Dante device `strih-obs` that the obs release's `dante-input.so` runs (dstack's 
     logging `systemctl` / `timeout`, every branch; step 13 on a Dante and a non-Dante box; the grade; the
     removed machinery; the TOML; the JPEG XS render and row).
 - **PTP in process (ROZHODNUTÉ 6628785864, owner 4.11.2026; design 6629112890; `scripts/lib/strih-dante-ptp.sh`).**
-  Every dstack device here (the hub's `strih-snv-intercom`, OBS's `strih-obs`) follows Dante PTP itself: dstack
+  Every dstack device here (the hub's `strih-snv-intercom`, OBS's `strih-snv-obs`) follows Dante PTP itself: dstack
   v0.6.23's `ClockSource::Linked` starts dsync's follower (UDP 319 + 320 on INADDR_ANY, joined to 224.0.1.129 on
   the leg, receive only) and falls back to the dsync service's clock. The dsync service stays the ONLY writer
   of the system clock and the clock of the rest of the box; "dsync is the only PTP owner" is superseded for
@@ -297,7 +301,7 @@ proof took one 10-min capture, and nothing else would have shown it:
 
 ## Router entry (moved from CLAUDE.md, issue 1552)
 
-- The Linux OBS boxes' program audio over Dante (issues 1485 / 1495 / 1536 / 1570: the obs release's `dante_input` source; the device is the one `*-obs` entry of STRIH_DANTE_DEVICES, `<role>-obs` or `<box>-obs` (strih-snv `strih-obs`, stream-snv `stream-obs`, strih-pp `strih-pp-obs`, stream-pp `stream-pp-obs`; stream-snv keeps the input name `mbc`), `~/.camera-box/dante-input.toml` from the facts + the untracked site file `/etc/camera-box/dante-input.site.conf`, the seed switch, verify item 9 `(program-dante)`, the E2E continuity fold, the one-box live rename) -> `.claude/rules/strih-dante-input.md` (auto-loads on its `paths:`)
+- The Linux OBS boxes' program audio over Dante (issues 1485 / 1495 / 1536 / 1570: the obs release's `dante_input` source; the device is the one `*-obs` entry of STRIH_DANTE_DEVICES, `<role>-obs` or `<box>-obs` (strih-snv `strih-snv-obs`, stream-snv `stream-snv-obs`, strih-pp `strih-pp-obs`, stream-pp `stream-pp-obs`; stream-snv keeps the input name `mbc`), `~/.camera-box/dante-input.toml` from the facts + the untracked site file `/etc/camera-box/dante-input.site.conf`, the seed switch, verify item 9 `(program-dante)`, the E2E continuity fold, the one-box live rename) -> `.claude/rules/strih-dante-input.md` (auto-loads on its `paths:`)
 
 ## Renaming a live box's device (issue 1570): `scripts/dante_device_rename.py`
 
@@ -305,15 +309,17 @@ proof took one 10-min capture, and nothing else would have shown it:
 strih-snv / strih-pp and stream-snv / stream-pp share one address each. Never start OBS on strih-pp while it is on
 the SNV network** (its old name was the SNV device's name; even renamed, the shared address stays).
 
-The rename on a box is this program only, one box at a time (strih-pp first), its command lines from the facts:
+The rename on a box is this program only, one box at a time (strih-pp first; the SNV boxes, strih-snv `strih-obs` ->
+`strih-snv-obs` and stream-snv `stream-obs` -> `stream-snv-obs`, in the issue-1553 OBS-restart window, comment
+7558830879, dcontroller re-subscribing mbc-snv RX 5/6 in that step), its command lines from the facts:
 `. scripts/lib/dante-device-rename.sh; dante_device_rename_cmd strih-pp home [apply|back|back-apply]`, then `... system`
 (sudo). Copy the program to the box as `DANTE_DEVICE_RENAME_BIN` (default `./dante_device_rename.py`). The default
 prints the plan and changes nothing. Tell dcontroller before any OBS restart after it.
 
 - **Home part (as the OBS user, never root):** `~/.camera-box/dante-input.toml`, its `name` line only. It checks the
   hostname; no `obs` process and the user unit `inactive`/`failed` (anything else or unreadable = running); the obs
-  release from `/opt/obs-genlock/OBS_RELEASE.txt`, ONE `tag=` line in `ALLOWED_OBS_TAGS` (v0.4.64, v0.4.68: the
-  two dstack read); that the HOME OBS gets is the runner's passwd home (the program's HOME, the user manager's HOME
+  release from `/opt/obs-genlock/OBS_RELEASE.txt`, ONE `tag=` line in `ALLOWED_OBS_TAGS` (v0.4.64, v0.4.68, v0.4.82:
+  the three dstack read; v0.4.82 = the pin, dstack comment 7558904105 on obs commit 91fbaaf / dlink v0.6.264); that the HOME OBS gets is the runner's passwd home (the program's HOME, the user manager's HOME
   only, each unit property read on its own: Environment names, EnvironmentFiles, UnsetEnvironment, User, Group,
   RootDirectory, WorkingDirectory, ExecStart = the wrapper alone, the wrapper's non-comment lines for HOME= /
   `sudo -u` / runuser / `su -` / setpriv / pkexec / machinectl / `env -i` / chroot / systemd-run); the TOML = the
@@ -321,7 +327,10 @@ prints the plan and changes nothing. Tell dcontroller before any OBS restart aft
   `network_rate` and terms (passed as `--expect`), the old name once; no other file under `~/.camera-box`,
   `~/.config/obs-studio/basic`, `~/.config/dtray`, `~/.config/dlink` with the old name as a whole word. Values are
   never printed, only names. tx / tx_track lines are kept and listed.
-- **dlink's saved state (dstack, from obs v0.4.64 plugin.c + config.rs, dlink v0.6.218; same config.rs in v0.4.68):**
+- **dlink's saved state (dstack, from obs v0.4.64 plugin.c + config.rs, dlink v0.6.218; same config.rs in v0.4.68;
+  obs v0.4.82 + dlink v0.6.264 read again in comment 7558904105: `follow_config_name` at every device start, the
+  config's name wins over a state whose `config_name` is the old one, an empty or missing `config_name` keeps the
+  state's name, which this program refuses):**
   OBS reads `$HOME/.camera-box/dante-input.toml` (the OBS process's HOME, no other lookup); without `state_file` the
   state is `dante-input.state.toml` beside it (a set `state_file` is refused, a relative one depends on the cwd). No
   state file: the config decides the name at the next start and nothing is written then (dlink writes it on a
@@ -352,4 +361,9 @@ prints the plan and changes nothing. Tell dcontroller before any OBS restart aft
 - **Proof after the next OBS start** (dstack): the `dante-input start: config=... name=<new>` line in the OBS log,
   plus the device's ARC and mDNS names read in dcontroller and dtray. With no state file there is no
   `the config renamed the device (saved)` line (it appears only when an existing state file is updated).
+  stream-snv HAS one (issue 1553's `resend_from`, setup-strih step 13's header-first file, `config_name` =
+  `stream-obs`): there the INFO `the config renamed the device (saved)` with `old=stream-obs name=stream-snv-obs`
+  IS expected (dstack comment 7558904105): dlink moves to the new name only the subscriptions whose `tx_device`
+  is the old name, keeps the others (its RX from mbc-snv), and saves the state without our header (a dlink-owned
+  file from then on: step 13 upserts only `resend_from`). mbc-snv's own RX 5/6 is dcontroller's re-subscribe.
   Tests: `tests/python/test_dante_device_rename_1570.py`.
