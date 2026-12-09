@@ -108,6 +108,17 @@ watchdog cadence). Anything faster holds ONE connection and streams (the rig-mar
 `.claude/rules/program-audio-guard.md`). A probe of whether a box is reachable uses ICMP, never a bare
 TCP connect to :22, which logs a pre-auth line too.
 
+## A pass must end inside its unit's TimeoutStartSec, over the CURRENT roster (issue 1553)
+
+On 8.12.2026 16:46 avsync-lineup and genlock-lock sat in `failed (Result: timeout)`: each pass is a
+serial loop over boxes / venues, issue 1441 grew the rosters (PP boxes as traveling rows, the PP
+venue) and the 45 / 60 s ceilings stayed. A systemd-killed oneshot is a failed unit AND a pass that
+pages nothing. Rules: bound EVERY external call of a pass with a named, clamped default (ssh's
+`ConnectTimeout` bounds only the connect; `timeout 0` is no bound), wrap a PATH binary, never a
+function a test stubs (ci-testing-gotchas.md, issue 1290); write the worst case into the unit comment
+as `= N s`; and a roster change is a ceiling recompute. `tests/python/test_watchdog_pass_bound_1553.py`
+recomputes both units' worst case from the scripts' own defaults over the live fleet table.
+
 ## Every 5-minute timer spreads its start (issue 1387)
 
 About 18 dev1 units on the same 5-minute timer hit the rig at one instant: each batch dropped 2-3 strih program

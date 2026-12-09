@@ -32,8 +32,9 @@ covers less than MIN_WINDOW_S; else PASS. `scope` is `end_to_end` only when rest
 CLI (dev1):
   stream_output_verdict.py check --url http://<box>:8899/stream-output.json [--require-end-to-end]
 stdout = one JSON line (the verdict); exit 0 PASS, 1 FAIL, 2 UNKNOWN (also: unreachable, bad JSON, and a
-box_only PASS under --require-end-to-end). `--absent-ok`: a 404 (a server tree not redeployed yet) prints
-verdict ABSENT and exits 0 -- the E2E preflight's opt-in step only; the EVENT contract never passes it.
+box_only PASS under --require-end-to-end). A 404 (the server answers but does not serve the window: the
+live counter is missing, e.g. a tree not redeployed) is a FAIL, exit 1 (issue 1553, owner 8.12.2026: a
+feature counts only with its live counter present).
 """
 from __future__ import annotations
 
@@ -296,8 +297,6 @@ def main(argv=None):
     c.add_argument("--timeout", type=float, default=10.0)
     c.add_argument("--require-end-to-end", action="store_true",
                    help="a box_only PASS (nothing streamed) exits 2")
-    c.add_argument("--absent-ok", action="store_true",
-                   help="a 404 (a server that predates the route) prints verdict ABSENT and exits 0")
     g = sub.add_parser("grade", help="grade a payload JSON file (- = stdin)")
     g.add_argument("path")
     a = ap.parse_args(argv)
@@ -305,13 +304,14 @@ def main(argv=None):
         try:
             payload = fetch(a.url, a.timeout)
         except urllib.error.HTTPError as e:
-            if e.code == 404 and a.absent_ok:
-                # The box's :8899 server predates issue 1575 (its tree is not redeployed yet): the
-                # E2E preflight's opt-in step (the issue-756 shape), named loudly, never a PASS.
-                print(json.dumps({"schema": SCHEMA, "verdict": "ABSENT", "pass": False, "scope": "box_only",
-                                  "reasons": [f"{a.url} 404: the server does not serve the window yet "
-                                              "(redeploy the bundle-state server tree)"], "stages": {}}))
-                return 0
+            if e.code == 404:
+                # issue 1553: the server answers but serves no stream-output window, so the live
+                # counter is missing: a FAIL (final, no settle wait), never an opt-in note.
+                print(json.dumps({"schema": SCHEMA, "verdict": "FAIL", "pass": False, "scope": "box_only",
+                                  "reasons": [f"{a.url} 404: the server does not serve the stream-output "
+                                              "window (redeploy the bundle-state server tree)"],
+                                  "stages": {}}))
+                return 1
             print(json.dumps({"schema": SCHEMA, "verdict": "UNKNOWN", "pass": False, "scope": "box_only",
                               "reasons": [f"{a.url} unreadable: HTTP {e.code}"], "stages": {}}))
             return 2
