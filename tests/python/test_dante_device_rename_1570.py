@@ -10,6 +10,7 @@ import json
 import os
 import pwd
 import shlex
+import shutil
 import stat
 import subprocess
 import sys
@@ -162,9 +163,19 @@ def test_the_generated_command_carries_the_facts_lines():
                       "--obs-user", ME.pw_name]
 
 
-def test_no_command_for_a_box_whose_name_does_not_change():
+def test_no_command_for_a_box_whose_name_does_not_change(tmp_path):
+    """A box whose program device still has the role name (strih-snv before the SNV line of issue 1570)."""
+    d = tmp_path / "boxes"
+    shutil.copytree(REPO / "scripts" / "strih-boxes", d)
+    snv = d / "strih-snv.env"
+    lines = snv.read_text().splitlines()
+    assert sum(x.startswith("STRIH_DANTE_DEVICES=") for x in lines) == 1
+    snv.write_text("\n".join("STRIH_DANTE_DEVICES=strih-snv-intercom=4441:8801:4456 strih-obs=4440:8800:4455"
+                             if x.startswith("STRIH_DANTE_DEVICES=") else x for x in lines) + "\n")
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("STRIH_", "DANTE_"))}
+    env["STRIH_BOXES_DIR"] = str(d)
     r = subprocess.run(["bash", "-c", '. "%s"\ndante_device_rename_cmd strih-snv home' % LIB], capture_output=True,
-                       text=True, cwd=str(REPO), timeout=60)
+                       text=True, cwd=str(REPO), timeout=60, env=env)
     assert r.returncode == 1 and r.stdout == "" and "nothing to rename" in r.stderr, r.stderr
 
 

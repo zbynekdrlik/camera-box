@@ -171,6 +171,12 @@ def test_no_dante_device_name_is_in_two_boxes_facts():
 ])
 def test_the_loader_refuses_a_name_another_boxs_facts_use(tmp_path, devices, dup):
     d = _boxes(tmp_path, "strih-pp", {"STRIH_DANTE_DEVICES": devices})
+    # strih-snv as it stood on 30.11.2026, the role name `strih-obs` (still an allowed name, issue 1570)
+    snv = d / "strih-snv.env"
+    lines = snv.read_text().splitlines()
+    assert sum(x.startswith("STRIH_DANTE_DEVICES=") for x in lines) == 1
+    snv.write_text("\n".join("STRIH_DANTE_DEVICES=strih-snv-intercom=4441:8801:4456 strih-obs=4440:8800:4455"
+                             if x.startswith("STRIH_DANTE_DEVICES=") else x for x in lines) + "\n")
     for box, other in (("strih-pp", "strih-snv"), ("strih-snv", "strih-pp")):
         r = _bash('strih_box_load "$1"', box, env={"STRIH_BOXES_DIR": d})
         assert r.returncode != 0
