@@ -375,6 +375,13 @@ probe_watchdogs() {
     printf 'watchdog %s scope=%s unit=%s enabled=%s active=%s age_s=%s\n' \
       "$timer" "$scope" "$unit" "$enabled" "$active" "$age"
   done
+  # issue 1553: a paging arm shipped DISABLED behind a drop-in (the timer runs, the arm only logs)
+  # (an older or test roster without the array / the function emits no arm line, never an unbound abort)
+  if declare -F watchdog_arm_line >/dev/null; then
+    for entry in ${WATCHDOG_REQUIRED_ARMS[@]+"${WATCHDOG_REQUIRED_ARMS[@]}"}; do
+      watchdog_arm_line "$entry"
+    done
+  fi
   return 0
 }
 probe_watchdogs "$WATCHDOG_ROSTER" >"$WORKDIR/watchdogs.out" 2>&1 || true

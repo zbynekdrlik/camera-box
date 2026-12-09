@@ -14,7 +14,8 @@
 #   imag -- imag-nb scoped; ignorable once imag is retired (issue 1316). Marked here so the check
 #           can drop it via RDH_IMAG_RETIRED / classify_watchdogs(imag_retired=True) without a code
 #           change. imag-nb currently returns next year, so it is LIVE (counted) today.
-# This file is SOURCED (no `set -euo pipefail`, no execution) -- it only declares the array.
+# This file is SOURCED (no `set -euo pipefail`, no execution) -- it only declares the arrays and the
+# read-only `watchdog_arm_line` probe (issue 1553, below).
 
 # shellcheck disable=SC2034  # consumed by the sourcing orchestrator, not this file
 WATCHDOG_TIMERS=(
@@ -40,3 +41,31 @@ WATCHDOG_TIMERS=(
   grabber-stuck-alert-watchdog.timer:core       # issue 1128 -- fast-capture grabber STUCK
   imag-obs-alert-watchdog.timer:imag            # issue 882  -- imag OBS down / drift (imag-scoped)
 )
+
+# issue 1553 (owner 8.12.2026: a feature counts as working only with a live counter showing it ON and a gate
+# that FAILs when it is off): the paging ARMS a roster watchdog ships DISABLED behind a unit drop-in. The timer
+# above can run every 5 min while the arm only LOGS, so item 16 also reads each arm. Entry:
+# "<service-unit>:<KEY>=<VALUE>", the exact Environment= token the drop-in sets (the unit's README names it).
+# shellcheck disable=SC2034  # consumed by the sourcing orchestrator, not this file
+WATCHDOG_REQUIRED_ARMS=(
+  audio-mixer-alert-watchdog.service:AUDIO_MIXER_PROGRAM_RX_PAGE=1 # issue 1460 / 1495 -- program-audio RX loss page
+)
+
+# watchdog_arm_line <service-unit>:<KEY>=<VALUE> -> ONE raw line for the pure decider (read-only, dev1-local):
+#   watchdog-arm <service> want=<KEY>=<VALUE> unit=<present|absent> armed=<yes|no>
+# armed=yes only when the unit's Environment carries that exact token (a whole word: `KEY=10`, `XKEY=1` or
+# `KEY=0` are not it). A unit systemd does not know reads unit=absent. Always returns 0.
+watchdog_arm_line() {
+  local entry="${1:-}" svc want load envs tok armed=no unit=present
+  svc="${entry%%:*}"; want="${entry#*:}"
+  load="$(systemctl --user show "$svc" -p LoadState --value 2>/dev/null || true)"
+  [ "$load" = loaded ] || unit=absent
+  if [ "$unit" = present ]; then
+    envs="$(systemctl --user show "$svc" -p Environment --value 2>/dev/null || true)"
+    for tok in $envs; do
+      [ "$tok" = "$want" ] && armed=yes
+    done
+  fi
+  printf 'watchdog-arm %s want=%s unit=%s armed=%s\n' "$svc" "$want" "$unit" "$armed"
+  return 0
+}

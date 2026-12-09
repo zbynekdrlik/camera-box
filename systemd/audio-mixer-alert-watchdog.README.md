@@ -129,6 +129,10 @@ systemctl --user daemon-reload
 journalctl --user -u audio-mixer-alert-watchdog.service --since -10min --no-pager | grep -E 'program_rx|pass end'
 ```
 
+Since issue 1553 the development-handover check (item 16, `scripts/rig-dev-handover-check.sh`) reads this
+drop-in: without `AUDIO_MIXER_PROGRAM_RX_PAGE=1` in the unit's Environment the item reads SUPERVISOR
+(`WATCHDOG_REQUIRED_ARMS` in `scripts/lib/watchdog-roster.sh`). Armed on dev1 9.12.2026 22:29 CET.
+
 The MIX-LATE arm's session identity (`audio_mix_session`) needs the same server redeploy; until then
 it is absent and the arm keeps comparing counts only.
 
