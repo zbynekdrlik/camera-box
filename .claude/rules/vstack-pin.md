@@ -39,6 +39,9 @@ the cambox capture side, since v0.1.10 the NDI side. A `vstack:<path>` in this r
     text, never an intra-doc link.
   - Tests that pin `ndi.rs` / `preview_source.rs` text read `av/ndi/src/...` from the tag.
 
+- **v0.1.40 (vstack#64):** the cambox sender resends on `CAMERA_BOX_JXS_RESEND_HOLD_MS` / `_RESEND_CAP`
+  (`.claude/rules/jxs-link.md`, the camera link's resend reserve). The tag also ships vdisplay 0.1.40,
+  which camera-box does not install.
 - **One pin:** `scripts/vstack-release.pin` (tag + commit). The tag is repeated on every vstack git
   dependency in root `Cargo.toml` (`camera-box-jxs`, `rig-core`, `qpsk-marker`, `burn-geom`,
   `av-capture`, `av-ndi`, optional `svt-jpegxs-sys`). `tests/vstack_pin_1487.rs` fails until all of them and the lock agree.

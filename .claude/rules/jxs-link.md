@@ -1232,6 +1232,7 @@ everything else is derived.
 | `STRIH_JXS_CAMERA_PIN_MS` | strih: their genlock pin, 3..2000 (the jxs-source clamp) | `70` since 9.12.2026 (ROZHODNUTE 6546700019's 100 ms grid age `36` plus the owner's one more frame, 2.12.2026 "zdvihni", issue 1553: a 133.3 ms grid age; its A/V is aligned by the AUDIO, ROZHODNUTE 7553152348: the strih's own `STRIH_PROGRAM_AUDIO_SYNC_MS` 34 and its stream box's +34, never a smaller stream pin or resend reserve) | strih-pp `70` in `separate` (+ its offset 34, stream-pp's 277 -> 311), `none` in `joint`: `scripts/rig_layout.py` writes all of them |
 | `STRIH_JXS_CAMERA_MAX_BPP` | strih: the camera inputs' receiver bpp cap (`jxs_max_bpp` in the seed manifest, sent in every receiver report), 0 = no cap, at most 12 (`CB_JXS_MAX_BPP_LIMIT`: above it jxs-source reads "no limit"); `none` exactly when `STRIH_JXS_CAMERAS` is; the program input always 0 | `4` (issue 1569 audit, owner 1.12.2026: six cameras climbed to 5-8 bpp, which strih-snv's CPU cannot decode; at 4 they hold 4.00 with 0 slice loss) | strih-pp `0` in `separate`, `none` in `joint` (no cameras) |
 | `STRIH_JXS_PROGRAM_PORT` | stream: the UDP port `JXS PGM src` listens on | `7100` | stream-pp `7100` |
+| `STRIH_JXS_CAMERA_RESEND` | strih: the camera link's resend switch (`on` / `off`, `none` without cameras; the reserve is derived from the camera pin, issue 1553) | strih-snv `on` (70 -> 27 ms) | strih-pp `on` in `separate`, `none` in `joint` |
 | `STRIH_JXS_PROGRAM_PIN_MS` | stream: its genlock pin = the stream A/V pin | `1054` on stream-snv (read live 1.11.2026; re-measured values are this one line) | stream-pp `3` (its NDI program pin, read 18.11.2026: PP aligns A/V by a faster picture) |
 
 A value is `none` exactly when its partner is; the camera facts are `none` on the stream role and the
@@ -1953,10 +1954,8 @@ delay exists anyway), so it adds no latency.
   fact file (`strih_jxs_program_target resend` / `pin`), so the two ends can never hold different
   reserves. `strih_jxs_program_resend_hold` gives R on both ends (`none` with no program link, 0 = off).
 - **Where it lands:** the strih's jxs-output.json `resend_hold_ms` R + `resend_cap` 64 (setup-strih
-  step 6); the stream's `JXS PGM src` `jxs_hold_ms` R (the seed manifest). Camera inputs stay at
-  `jxs_hold_ms` 0 until the cambox sender can resend: vstack's `JxsSender::start_from_env` (the cambox entry,
-  every tag up to v0.1.39) never calls `SenderOptions::with_resend`, so no env turns the cambox history on
-  (issue 1553, 9.12.2026: a vstack change, camera-box then only sets the env and pins the tag).
+  step 6); the stream's `JXS PGM src` `jxs_hold_ms` R (the seed manifest). The camera inputs hold the
+  camera link's own reserve (the next section).
 - **Off** writes `resend_hold_ms` 0 and REMOVES `resend_cap`: the render takes the value `drop` for a key
   to delete (an empty / `none` value keeps the key as it is).
 - **verify item 49:** `(jxs-resend)` grades the strih's file (R + 64, or `0 -` when off: a cap left on an
@@ -1965,6 +1964,48 @@ delay exists anyway), so it adds no latency.
 - The vendored jxs-source.cpp predates the pinned obs release's `jxs_hold_ms` (`NEWER_THAN_VENDOR` in
   the key pin test); the release has it.
 - Tests: `tests/python/test_jxs_resend_1553.py`.
+
+## The camera link's resend reserve (issue 1553, vstack#64 in vstack v0.1.40)
+
+The owner's rule for the program link, on the camera -> strih link: lost datagrams are asked again and
+resent. A feature counts as working only with a LIVE counter showing it ON and a gate that FAILs when it
+is off. vstack v0.1.40's `JxsSender::start_from_env` (the cambox entry) reads
+`CAMERA_BOX_JXS_RESEND_HOLD_MS` (unset / 0 = off, over 1000 cut to 1000 with a WARN) and
+`CAMERA_BOX_JXS_RESEND_CAP` (unset / 0 = 64, 0..=4096). The `jxs send:` status line's `resend_requests=
+resent= resend_missed= resend_capped= resend_fails=` are numbers while the sender resends, `-` while not.
+- **R is derived from the strih's camera pin by the program link's rule:** the program input runs the
+  genlock grid OFF, so its budget is its pin; the camera inputs run the per-second grid, whose
+  stamp-to-present floor is `GENLOCK_N2_AGE_BASE_NS` (50 ms) + the pin (then rounded up to a whole
+  frame). `strih_jxs_camera_resend_hold_of` = `strih_jxs_resend_hold_from_pin (50 + pin)`: 70 -> 27 ms,
+  the old 36 -> 0. So the owner's one more frame (2.12.2026 "zdvihni") is exactly this reserve.
+  `STRIH_JXS_CAMERA_AGE_BASE_MS` is pinned to the vendored libobs define by pytest.
+- **ONE switch, on the strih (the receiver):** `STRIH_JXS_CAMERA_RESEND` = on | off on a strih that
+  declares `STRIH_JXS_CAMERAS`, `none` otherwise (stream boxes, a strih without cameras). A rig-layout
+  fact (`scripts/rig_layout.py` KEYS): strih-pp `on` in `separate`, `none` in `joint`. Off = 0 on both
+  ends.
+- **The receiver:** every `JXS camN src` in the strih's seed manifest gets `jxs_hold_ms` R
+  (`strih_jxs_camera_resend_hold`); `(jxs-inputs)` grades the running input's setting, and verify item 49
+  `(jxs-hold)` grades each declared camera input's newest window line `hold_ms=R`
+  (`strih_jxs_camera_hold_verify_row`, the strih role only; a camera with no window line is a NOTE).
+- **The sender:** `cambox_jxs_resend_hold camN` reads the SAME R from the camera's venue strih fact file
+  (the issue-1394 row of `_remote_log_strih_row` carries that file's camera pin and switch), so the two
+  ends never disagree. setup-device resolves it with the target and STEP 7 writes
+  `Environment=CAMERA_BOX_JXS_RESEND_HOLD_MS=R` + `Environment=CAMERA_BOX_JXS_RESEND_CAP=64` (+ a comment
+  line) into jxs.conf; R 0 / none adds nothing, so the issue-1387 / 1543 files stay byte for byte.
+  `--apply-program camN` writes it on a live box and restarts camera-box when only the running hold or
+  cap differs (`(resend hold+cap 0 - -> 27 64)`), then reads both back.
+- **The gate, verify-device `(ay)`:** the drop-in sha (it includes the lines), the loaded and running
+  hold + cap (unset = 0 / no cap), a runtime drop-in setting either is hand state, and the LIVE counters:
+  the gather reads the newest `jxs send: fps=` line of the RUNNING process (its InvocationID's journal,
+  the last 600 lines) and its five resend fields. A declared R > 0 FAILs `-` (the sender does not resend:
+  a binary built before vstack v0.1.40, or the hold not loaded) and no live line (the link not connected
+  yet, the journal unreadable); a declared 0 FAILs live numbers. A camera with no target is not graded on
+  it (no sender without a target).
+- **The E2E burn unit** copies the loaded hold + cap (`cambox_jxs_burn_setenv_resolve_cmd`), so the
+  measured link resends like production.
+- Tests: `tests/python/test_jxs_camera_resend_1553.py` (the facts, the derivation, the vstack constants
+  and status-line text read from the pinned tag, the manifest, the verify rows, the drop-in, the gather +
+  verdict on the issue-1543 fake box with a fake journal, the apply, the callers, the burn unit).
 
 ## Router entry (moved from CLAUDE.md, issue 1552)
 
