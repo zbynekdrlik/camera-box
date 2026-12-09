@@ -78,6 +78,13 @@ BUNDLE_PORT="${GENLOCK_LOCK_BUNDLE_PORT:-8899}"        # the bundle-state HTTP s
 BUNDLE_PATH="${GENLOCK_LOCK_BUNDLE_PATH:-/bundle-state.json}"
 # shellcheck disable=SC2034  # read by scripts/lib/watchdog-common.sh
 CURL_TIMEOUT="${GENLOCK_LOCK_CURL_TIMEOUT:-10}"        # :8899 HTTP fetch (s)
+# issue 1553: every other call of a pass is bounded too, so the pass (a serial loop over the roster)
+# always ends inside the unit's TimeoutStartSec -- a killed pass is a failed unit AND a pass that pages
+# nothing. A value that is not a positive whole number falls back (GNU `timeout 0` = no bound).
+DECIDE_TIMEOUT="${GENLOCK_LOCK_DECIDE_TIMEOUT:-5}"     # the local decision module (s)
+NOTIFY_TIMEOUT="${GENLOCK_LOCK_NOTIFY_TIMEOUT:-20}"    # one airuleset notify (s)
+[[ $DECIDE_TIMEOUT =~ ^[123456789][0123456789]{0,3}$ ]] || DECIDE_TIMEOUT=5
+[[ $NOTIFY_TIMEOUT =~ ^[123456789][0123456789]{0,3}$ ]] || NOTIFY_TIMEOUT=20
 
 # 2-pass confirm before paging (matches the sibling watchdogs): a single blipped reading (a reload,
 # a one-tick relock) must never fire. A genuine unlock persists across the 5-min cadence.
@@ -139,7 +146,7 @@ handle_box() {
     body=""
   fi
 
-  analyze_out="$(printf '%s' "$body" | python3 "$DECIDE" analyze --box-reachable "$reachable" 2>/dev/null)"
+  analyze_out="$(printf '%s' "$body" | timeout "$DECIDE_TIMEOUT" python3 "$DECIDE" analyze --box-reachable "$reachable" 2>/dev/null)"
   verdict="$(printf '%s\n' "$analyze_out" | sed -n 's/^verdict=//p')"
   state="$(printf '%s\n' "$analyze_out" | sed -n 's/^state=//p')"
   reason="$(printf '%s\n' "$analyze_out" | sed -n 's/^reason=//p')"
@@ -225,7 +232,7 @@ handle_box() {
   fi
   if [ "${alert_now:-0}" = "1" ]; then
     log "ALERT: firing Discord notification for $box genlock $verdict (reason '${reason}')"
-    python3 "$NOTIFY" notify --body \
+    timeout "$NOTIFY_TIMEOUT" python3 "$NOTIFY" notify --body \
       "🚨 Genlock-lock ($REPO_SLUG): **$box** ($ip) opustil LOCKED -- stav **$verdict** (dôvod '${reason}'). Box nie je zosynchronizovaný na fleet clock; na streame to môže rozhodiť A/V aj zosúladenie kamier. Potvrdené počas ${CONFIRM_THRESHOLD} po sebe idúcich kontrol. Skontroluj genlock indikátor na boxe (dantesync / NDI vstupy / wall-stamping); náprava je rig-ops rozhodnutie (reštart OBS/dantesync alebo NDI reattach)." \
       --dedup-key "$(watchdog_notify_key "genlock-lock-$box" "$(date +%s)")" \
       >/dev/null 2>&1 || log "ALERT: airuleset.py notify failed (non-fatal)"

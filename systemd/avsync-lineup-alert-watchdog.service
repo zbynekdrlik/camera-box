@@ -17,6 +17,10 @@ Type=oneshot
 #   EnvironmentFile=%h/.camera-box/avsync-lineup.env      # one line: OBS_WS_PASSWORD=...
 # %h = the installing user's home. Adjust if the checkout lives elsewhere on dev1.
 ExecStart=%h/devel/camera-box/scripts/avsync-lineup-alert-watchdog.sh
-# One ssh round-trip to the stream box + one obs_phase2.py stream-status OBS-WS read + (only on a
-# confirmed ALARM) an airuleset.py notify -- give it room but never hang the timer.
-TimeoutStartSec=45
+# issue 1553: the ceiling covers the WORST pass over every venue, never killed by systemd (45 s
+# killed it on 8.12.2026 16:46 once issue 1441 added the PP venue). Per venue: the dev2 heartbeat
+# ssh 15 s + the stream-status read 15 s + 2 deciders x 5 s + 2 notifies x 20 s = 80 s; the rig venue
+# (snv) adds the cam2 rig-mode read 20 s; a traveling stream box (stream-pp) adds its home check
+# (resolve 2 s + OBS-WS connect 4 s + identity 10 s). snv 100 + pp 96 = 196 s.
+# tests/python/test_watchdog_pass_bound_1553.py recomputes it from the scripts' own defaults.
+TimeoutStartSec=240

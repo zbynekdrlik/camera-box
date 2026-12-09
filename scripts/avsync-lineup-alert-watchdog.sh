@@ -109,6 +109,21 @@ OFFSET_CONF_FLOOR="${AVSYNC_LINEUP_OFFSET_CONF_FLOOR:-4.0}"
 STREAM_OBS_WS_PW="${STREAM_OBS_WS_PW:-${OBS_WS_PASSWORD:-${OBS_PASSWORD:-}}}"
 OBS_PHASE2="${AVSYNC_LINEUP_OBS_PHASE2:-$HERE/obs_phase2.py}"
 
+# issue 1553: every external call of a pass is bounded, so the pass (a serial loop over the venues)
+# always ends inside the unit's TimeoutStartSec. ssh's ConnectTimeout bounds only the connect, never a
+# read that hangs after it; obs_phase2's own bounds allow a 10 s connect + a 60 s op. A killed pass is
+# a failed unit AND a pass that pages nothing (8.12.2026 16:46). A bound read that times out reads
+# exactly like an unreachable one (empty heartbeat / stream state null), never a false page. A value
+# that is not a positive whole number falls back (GNU `timeout 0` = no bound).
+SSH_TIMEOUT="${AVSYNC_LINEUP_SSH_TIMEOUT:-15}"       # the dev2 heartbeat read (s)
+OBS_WS_TIMEOUT="${AVSYNC_LINEUP_OBS_WS_TIMEOUT:-15}" # the stream-status OBS-WS read (s)
+DECIDE_TIMEOUT="${AVSYNC_LINEUP_DECIDE_TIMEOUT:-5}"  # the local decider (s)
+NOTIFY_TIMEOUT="${AVSYNC_LINEUP_NOTIFY_TIMEOUT:-20}" # one airuleset notify (s)
+[[ $SSH_TIMEOUT =~ ^[123456789][0123456789]{0,3}$ ]] || SSH_TIMEOUT=15
+[[ $OBS_WS_TIMEOUT =~ ^[123456789][0123456789]{0,3}$ ]] || OBS_WS_TIMEOUT=15
+[[ $DECIDE_TIMEOUT =~ ^[123456789][0123456789]{0,3}$ ]] || DECIDE_TIMEOUT=5
+[[ $NOTIFY_TIMEOUT =~ ^[123456789][0123456789]{0,3}$ ]] || NOTIFY_TIMEOUT=20
+
 LINEUP_DECIDER="${AVSYNC_LINEUP_DECIDER:-$HERE/avsync_lineup.py}"
 NOTIFY="${AIRULESET_NOTIFY:-$HOME/devel/airuleset/airuleset.py}"
 REPO_SLUG="${AVSYNC_LINEUP_REPO:-zbynekdrlik/camera-box}"
@@ -196,7 +211,7 @@ gather_heartbeat() {
   fi
   # issue 1441: dev2 reads VENUE's own heartbeat file (the retired stream host keeps its fixed path).
   # (the legacy venue falls back to the old single file a not-yet-upgraded dev2 still writes)
-  probe_out="$("${pfx[@]}" "$(avsync_heartbeat_remote_cmd "" \
+  probe_out="$(timeout "$SSH_TIMEOUT" "${pfx[@]}" "$(avsync_heartbeat_remote_cmd "" \
     "$(avsync_venue_dev2_heartbeat_remote_path "$VENUE")" \
     "$(avsync_venue_dev2_legacy_heartbeat_remote_path "$VENUE")")" 2>/dev/null || true)"
   watchdog_segment="$(avsync_heartbeat_extract_segment "$probe_out" watchdog)"
@@ -213,7 +228,7 @@ gather_stream_state() {
   STREAM_ACTIVE_JSON="null"
   local args=(stream-status --host "$STREAM_OBS_WS_HOST")
   [ -n "$STREAM_OBS_WS_PW" ] && args+=(--password "$STREAM_OBS_WS_PW")
-  out="$(python3 "$OBS_PHASE2" "${args[@]}" 2>/dev/null || true)"
+  out="$(timeout "$OBS_WS_TIMEOUT" python3 "$OBS_PHASE2" "${args[@]}" 2>/dev/null || true)"
   active="$(printf '%s\n' "$out" | sed -n 's/^active=\([A-Za-z0-9]*\).*/\1/p' | tail -1)"
   case "$active" in
     True|true|1)  STREAM_ACTIVE_JSON="true" ;;
@@ -269,7 +284,7 @@ fire_notify() {
     log "[dry-run] WOULD alert: $body"
     return 0
   fi
-  python3 "$NOTIFY" notify --body "$body" --dedup-key "$key" >/dev/null 2>&1 || log "ALERT: airuleset.py notify failed (non-fatal)"
+  timeout "$NOTIFY_TIMEOUT" python3 "$NOTIFY" notify --body "$body" --dedup-key "$key" >/dev/null 2>&1 || log "ALERT: airuleset.py notify failed (non-fatal)"
 }
 
 # #1331: the offset arm's OWN notify path. Distinct from fire_notify because an on-air A/V
@@ -284,7 +299,7 @@ fire_offset_notify() {
     log "[dry-run] WOULD alert: $body"
     return 0
   fi
-  python3 "$NOTIFY" notify --body "$body" \
+  timeout "$NOTIFY_TIMEOUT" python3 "$NOTIFY" notify --body "$body" \
     --dedup-key "$(watchdog_notify_key "avsync-${VENUE}-offset-stream" "$(date +%s)")" \
     >/dev/null 2>&1 || log "ALERT: airuleset.py notify failed (non-fatal)"
 }
@@ -304,7 +319,7 @@ run_liveness_pass() {
     '{heartbeat_epoch:$epoch, now:$now, stale_s:$stale_s, heartbeat_status:$status, stream_output_active:$active}')"
   local factfile; factfile="$(mktemp)"
   printf '%s' "$facts" > "$factfile"
-  local out; out="$(python3 "$LINEUP_DECIDER" liveness --facts "$factfile" 2>/dev/null || true)"
+  local out; out="$(timeout "$DECIDE_TIMEOUT" python3 "$LINEUP_DECIDER" liveness --facts "$factfile" 2>/dev/null || true)"
   rm -f "$factfile"
   action="$(printf '%s\n' "$out" | sed -n 's/^action=\([A-Za-z]*\).*/\1/p' | tail -1)"
   # reason is everything between "reason=" and the trailing " sig=..."; sig is the COARSE stamp-free
@@ -382,7 +397,7 @@ run_offset_pass() {
     '{heartbeat_epoch:$epoch, now:$now, stale_s:$stale_s, heartbeat_status:$status, stream_output_active:$active, offset_alarm_ms:$offset_alarm_ms, offset_conf_floor:$offset_conf_floor}')"
   local factfile; factfile="$(mktemp)"
   printf '%s' "$facts" > "$factfile"
-  local out; out="$(python3 "$LINEUP_DECIDER" offset --facts "$factfile" 2>/dev/null || true)"
+  local out; out="$(timeout "$DECIDE_TIMEOUT" python3 "$LINEUP_DECIDER" offset --facts "$factfile" 2>/dev/null || true)"
   rm -f "$factfile"
   action="$(printf '%s\n' "$out" | sed -n 's/^action=\([A-Za-z]*\).*/\1/p' | tail -1)"
   reason="$(printf '%s\n' "$out" | sed -n 's/^action=[A-Za-z]* reason=\(.*\) sig=[A-Za-z0-9-]*$/\1/p' | tail -1)"
@@ -501,7 +516,7 @@ preflight_venue() {
     --argjson active "$STREAM_ACTIVE_JSON" \
     '{heartbeat_epoch:$epoch, now:$now, preflight_stale_s:$stale_s, heartbeat_status:$status, forwarder_present:$fwd, discord_ping_http:$http, stream_output_active:$active}')"
   printf '%s' "$facts" > "$factfile"
-  go_out="$(python3 "$LINEUP_DECIDER" preflight --facts "$factfile" 2>/dev/null)"; rc=$?
+  go_out="$(timeout "$DECIDE_TIMEOUT" python3 "$LINEUP_DECIDER" preflight --facts "$factfile" 2>/dev/null)"; rc=$?
   rm -f "$factfile"
   printf '[%s] %s\n' "$VENUE_LABEL" "$go_out"
   if [ "$rc" -ne 0 ]; then
