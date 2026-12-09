@@ -46,6 +46,11 @@ OBS_PHASE2_PY="${OBS_PHASE2_PY:-$HERE/obs_phase2.py}"
 MAX_ITERATIONS="${RIG_BUSY_GATE_ITERATIONS:-30}"
 SLEEP_SECS="${RIG_BUSY_GATE_SLEEP_SECS:-60}"
 STRAY_HEAL_THRESHOLD="${STRAY_HEAL_THRESHOLD:-3}"
+# issue 1580 review: a leading zero ("060") is octal to $(( )); inside the lease wait function that
+# error abandoned the function and the gate went on without the lease. Read these knobs in base 10.
+for _knob in MAX_ITERATIONS SLEEP_SECS; do
+  case "${!_knob}" in "" | *[!0123456789]*) ;; *) printf -v "$_knob" '%d' "$((10#${!_knob}))" ;; esac
+done
 # issue 1404 rig race (14.10.2026): one idle read is not a free rig. restreamer's YouTube disconnect
 # test republishes stream OBS with a deliberate gap (up to ~45 s), and run 38520662080 was admitted
 # on a read inside a 10 s gap. A run is admitted only after strih + stream read idle CONTINUOUSLY for
@@ -100,6 +105,7 @@ RIG_LEASE_STALE_SECS="${RIG_LEASE_STALE_SECS:-5400}"
 # to this gate's own OBS-busy budget (MAX_ITERATIONS * SLEEP_SECS below) so both loops share one
 # mental model of "how long is this gate allowed to wait".
 RIG_LEASE_MAX_WAIT_SECS="${RIG_LEASE_MAX_WAIT_SECS:-$((MAX_ITERATIONS * SLEEP_SECS))}"
+case "$RIG_LEASE_MAX_WAIT_SECS" in "" | *[!0123456789]*) ;; *) RIG_LEASE_MAX_WAIT_SECS=$((10#$RIG_LEASE_MAX_WAIT_SECS)) ;; esac
 # issue 1580: a declared release is an UPPER bound (a holder may free the rig earlier; it is never
 # rolled any more), so we still wait our budget while the release lies within budget + this slack,
 # and fail fast only beyond it.
