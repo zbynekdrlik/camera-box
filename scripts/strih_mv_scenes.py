@@ -3,8 +3,8 @@
 render-cost GetStats delta (#730). The file name is historical (it once seeded the strih `MV`
 multiview scenes); it is kept because the E2E harness and its static-anchor tests call it by name.
 
-  strih_mv_scenes.py --host 10.77.9.202 --password PW --reattach N   # CLEAR-then-SET 'NDI camN'
-  strih_mv_scenes.py --host 10.77.9.202 --password PW --stats 15     # GetStats render-cost delta
+  strih_mv_scenes.py --host <strih-snv> --password PW --reattach N   # CLEAR-then-SET 'NDI camN'
+  strih_mv_scenes.py --host <strih-snv> --password PW --stats 15     # GetStats render-cost delta
 
 issue 1242 (28.9.2026, owner order "cize vycistis strih obs aby tam neboli tie low bandwith sceny"):
 strih has no low-bandwidth multiview twins any more -- the Windows-era seed of per-camera twin

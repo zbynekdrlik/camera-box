@@ -49,7 +49,7 @@ set -euo pipefail
 #
 # Env: CAM_PW (cambox root password, default newlevel -- the fleet's dev password, as verify-device.sh),
 #      SSH_TIMEOUT (ssh ConnectTimeout, default 10), STRIH_HOST / STREAM_HOST (rig-busy OBS-WS hosts,
-#      default 10.77.9.202 / 10.77.9.204), OBS_PASSWORD, RIG_LEASE_DIR / RIG_LEASE_STALE_SECS /
+#      default the strih-snv / stream-snv fleet facts), OBS_PASSWORD, RIG_LEASE_DIR / RIG_LEASE_STALE_SECS /
 #      RIG_LEASE_LOOKAHEAD_SECS / CAMERA_BOX_RIG_HEARTBEAT (the lease + heartbeat libs' own knobs),
 #      CAMBOX_RO_UNITS_OBS_PHASE2_DIR (dir holding obs_phase2.py for the rig-busy guard; tests).
 # Exit: 0 every box OK; 1 a box failed or the rig guard refused (named on stderr); 2 a bad

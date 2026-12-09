@@ -1,5 +1,7 @@
 # vb-matrix-alert-watchdog — install note (#1227)
 
+> issue 1584: `<strih-snv>` / `<stream-snv>` = that box's address from its fleet fact (`. scripts/lib/obs-fleet.sh; obs_fleet_host strih-snv`), `<mbc>` = mbc's Dante address (`DSYNC_FLEET_HANDED_OVER`, scripts/lib/dantesync-fleet.sh); never a typed address.
+
 The dev1-side alert watchdog (`scripts/vb-matrix-alert-watchdog.sh`) closes the detection gap behind
 the **2026-08-30 → 09-02 VB-Matrix outage**: VB-Audio Matrix (`VBAudioMatrix_x64.exe`) was **NOT
 running** on the stream box from the 2026-08-30 10:45 reboot until 2026-09-02 14:01, because the
@@ -91,7 +93,7 @@ systemctl --user disable --now vb-matrix-alert-watchdog.timer
 |---|---|---|
 | `VB_MATRIX_CONFIRM_THRESHOLD` | `2` | consecutive DOWN readings before paging |
 | `VB_MATRIX_ALERT_THROTTLE_PASSES` | `12` | passes between repeat alerts (≈1h at the 5-min cadence) |
-| `VB_MATRIX_BOXES` | `strih\|10.77.9.202 stream\|10.77.9.204` | `name\|ip` pairs to watch |
+| `VB_MATRIX_BOXES` | `strih\|<strih-snv> stream\|<stream-snv>` | `name\|ip` pairs to watch |
 | `VB_MATRIX_CURL_TIMEOUT` | `10` | `:8899` HTTP fetch timeout (s) |
 | `VB_MATRIX_ALERT_STATE_FILE` | `$XDG_RUNTIME_DIR/camera-box-vb-matrix-alert.state` | per-box confirm/throttle/recovery state |
 

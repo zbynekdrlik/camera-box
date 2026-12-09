@@ -1,5 +1,7 @@
 # bundle-state-alert-watchdog — install note (#732)
 
+> issue 1584: `<strih-snv>` / `<stream-snv>` = that box's address from its fleet fact (`. scripts/lib/obs-fleet.sh; obs_fleet_host strih-snv`), `<mbc>` = mbc's Dante address (`DSYNC_FLEET_HANDED_OVER`, scripts/lib/dantesync-fleet.sh); never a typed address.
+
 The dev1-side active health-check watchdog (`scripts/bundle-state-alert-watchdog.sh`) is the fix for
 #732: the strih/stream `BundleStateServer` Scheduled Task (`:8899/bundle-state.json`, the
 version-integrity E2E gate's input) has died and stayed dead **four documented times**
@@ -92,7 +94,7 @@ systemctl --user disable --now bundle-state-alert-watchdog.timer
 | `BUNDLE_STATE_AUTO_RESTART` | `1` | `1` = auto-restart on confirmed down; `0` = alert-only |
 | `BUNDLE_STATE_CONFIRM_THRESHOLD` | `2` | consecutive DOWN readings before acting |
 | `BUNDLE_STATE_ALERT_THROTTLE_PASSES` | `12` | passes between repeat alerts (≈1h at the 5-min cadence) |
-| `BUNDLE_STATE_BOXES` | `strih\|10.77.9.202 stream\|10.77.9.204` | `name\|ip` pairs to watch |
+| `BUNDLE_STATE_BOXES` | `strih\|<strih-snv> stream\|<stream-snv>` | `name\|ip` pairs to watch |
 | `BUNDLE_STATE_REFERENCE_HOSTS` | `10.77.9.61 10.77.9.62 10.77.9.182` | cam1/cam2/imag-nb — the dev1-side-outage anchor |
 | `BUNDLE_STATE_CURL_TIMEOUT` | `10` | `:8899` HTTP fetch timeout (s) — server seen answering in ~6.6 s |
 | `BUNDLE_STATE_SSH_TIMEOUT` | `25` | whole `schtasks /run` ssh restart timeout (s) |

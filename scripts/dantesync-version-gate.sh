@@ -48,7 +48,7 @@ set -euo pipefail
 #   dantesync-version-gate.sh [--pin VERSION] [--fleet-file PATH] \
 #       --linux "cam1=root@10.77.9.61 cam2=root@10.77.9.62 imag-nb=newlevel@10.77.9.182" \
 #       --local dev1 \
-#       --win "strih=newlevel@10.77.9.202 stream=newlevel@10.77.9.204"
+#       --win "strih=newlevel@<strih-snv> stream=newlevel@<stream-snv>"
 #   dantesync-version-gate.sh --fleet          # issue 1372: every node of the ONE dantesync fleet
 #   dantesync-version-gate.sh --help
 #

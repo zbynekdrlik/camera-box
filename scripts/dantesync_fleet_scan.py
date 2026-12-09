@@ -11,7 +11,7 @@ DANTESYNC_FLEET_SCAN_NETS, dev1's view: the PP LAN is 10.76.x through companion-
 dantesync node is a fleet node. `dantesync-version-gate.sh --fleet` calls it and reports the lines
 (report-only). Read-only: one TCP connect + one HTTP GET per host, 64 in parallel.
 
-  python3 scripts/dantesync_fleet_scan.py --nets "10.77.9 10.77.8" --known 10.77.9.62 10.77.9.202 ...
+  python3 scripts/dantesync_fleet_scan.py --nets "10.77.9 10.77.8" --known 10.77.9.62 <strih-snv> ...
 """
 import argparse
 import concurrent.futures

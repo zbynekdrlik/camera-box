@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """issue 1404 -- the stream program-audio GUARD: may the stream program go to YouTube right now?
 
-Reads `http://10.77.9.202:8891/program-audio.json` (strih-snv since issue 1404 ROZHODNUTE 6039368611;
+Reads `http://<strih-snv>:8891/program-audio.json` (strih-snv since issue 1404 ROZHODNUTE 6039368611;
+the address is strih-snv's fleet fact, scripts/lib/obs-fleet.sh via scripts/obs_fleet_table.py, issue 1584;
 the dev1 :8890 route was retired on 8.10.2026), written and served by the sampler itself
 (scripts/program_audio_sampler.py + scripts/program_audio_http.py, `age_s` recomputed per request),
 and answers with an exit code.
@@ -33,7 +34,7 @@ trailing 4 s, and `reason=` explains every non-trivial outcome (stale, unreachab
 own UNKNOWN reason). Consumers act on the EXIT CODE; the line is for logs and people.
 
 Usage:
-  program_audio_guard.py [--url http://10.77.9.202:8891/program-audio.json] [--max-age 10] [--latch-s 30]
+  program_audio_guard.py [--url http://<strih-snv>:8891/program-audio.json] [--max-age 10] [--latch-s 30]
                          [--timeout 5]
 """
 from __future__ import annotations
@@ -42,11 +43,15 @@ import argparse
 import http.client
 import json
 import math
+import os
 import sys
 import urllib.error
 import urllib.request
 
-DEFAULT_URL = "http://10.77.9.202:8891/program-audio.json"
+# issue 1584: the sampler box, its port and path; the ADDRESS is the box's fleet fact (default_url)
+SAMPLER_BOX = "strih-snv"
+DEFAULT_PORT = 8891
+DEFAULT_PATH = "/program-audio.json"
 DEFAULT_MAX_AGE_S = 10.0
 DEFAULT_TIMEOUT_S = 5.0
 DEFAULT_LATCH_S = 30.0
@@ -163,9 +168,25 @@ def fetch(url: str, timeout_s: float) -> dict:
     return payload
 
 
+def default_url() -> str:
+    """The sampler's endpoint on SAMPLER_BOX's fleet address (scripts/lib/obs-fleet.sh through
+    scripts/obs_fleet_table.py next to this file, issue 1584): never a literal here, so a renumbered
+    strih-snv is one fact edit. An unreadable table or a missing row raises ValueError (exit 2)."""
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    try:
+        import obs_fleet_table
+        host = obs_fleet_table.fleet_host(SAMPLER_BOX)
+    except (ImportError, OSError, RuntimeError) as exc:
+        raise ValueError(f"no --url and the fleet list is not readable: {exc}") from exc
+    if not host:
+        raise ValueError(f"no --url and the fleet list has no {SAMPLER_BOX} row")
+    return f"http://{host}:{DEFAULT_PORT}{DEFAULT_PATH}"
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="issue 1404 -- stream program-audio guard (exit 0/1/2)")
-    ap.add_argument("--url", default=DEFAULT_URL, help=f"default {DEFAULT_URL}")
+    ap.add_argument("--url", default="",
+                    help=f"default http://<{SAMPLER_BOX} fleet address>:{DEFAULT_PORT}{DEFAULT_PATH}")
     ap.add_argument("--max-age", type=float, default=DEFAULT_MAX_AGE_S,
                     help=f"seconds a reading stays fresh (default {DEFAULT_MAX_AGE_S:g})")
     ap.add_argument("--latch-s", type=float, default=DEFAULT_LATCH_S,
@@ -174,7 +195,7 @@ def main(argv=None) -> int:
                     help=f"HTTP timeout in seconds (default {DEFAULT_TIMEOUT_S:g})")
     args = ap.parse_args(argv)
     try:
-        payload = fetch(args.url, args.timeout)
+        payload = fetch(args.url or default_url(), args.timeout)
         code, line = decide(payload, args.max_age, args.latch_s)
     except Exception as exc:  # fail CLOSED with the contract line on anything unforeseen
         reason = str(exc) if isinstance(exc, ValueError) else f"guard error: {exc!r}"

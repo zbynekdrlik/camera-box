@@ -18,7 +18,7 @@
 # line, nothing changed, never a failure). The rig-busy guard reads the box's venue (strih_lx_guard_hosts).
 # strih_lx_apply_all rolls the boxes in order: an acceptance failure stops only that box (exit 5).
 #
-# strih-snv (10.77.9.202, a linux-genlock box since the M4 cut-over) installs the strih FULL genlock
+# strih-snv (a linux-genlock box since the M4 cut-over) installs the strih FULL genlock
 # artifact through scripts/setup-strih.sh (release-parity gate, runtime packages, /usr prefix,
 # chrome-sandbox) and runs OBS under the strih-obs.service user unit. Before this lib the supervisor
 # deployed it with an ad-hoc scratch script that twice failed half-silently: the box's /tmp quota was
@@ -508,7 +508,7 @@ strih_lx_venue_strih_box() {
 # itself when BOX's STRIH_ROLE is strih (DIAL_HOST, so the strih-snv STRIH_LX_IP override is read where
 # it is dialled), else the venue's one strih fact file (strih_lx_venue_strih_box) at its fleet host. Its
 # stream is the ONE venue table's stream host (avsync_venue_host: a stream-role fact file, else the
-# declared Windows stream-snv). strih-snv -> "<its dial IP> 10.77.9.204" exactly as before; stream-pp ->
+# declared Windows stream-snv). strih-snv -> "<its dial IP> <stream-snv's address>" exactly as before; stream-pp ->
 # "strih-pp.remote.lan stream-pp.remote.lan". rc 2 + one stderr line naming the venue and the missing piece. The venue
 # table is read with its watchdog seams (AVSYNC_VENUE_TABLE, STRIH_BOXES_DIR) unset, so a test override
 # exported in the operator's shell can never retarget the guard before the OBS stop. Pure.

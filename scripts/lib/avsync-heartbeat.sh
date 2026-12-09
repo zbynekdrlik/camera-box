@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # scripts/lib/avsync-heartbeat.sh -- #812/#807 PURE heartbeat-freshness helpers.
 set -euo pipefail
+# shellcheck source=scripts/lib/obs-fleet.sh
+command -v obs_fleet_host >/dev/null 2>&1 || . "${BASH_SOURCE[0]%/*}/obs-fleet.sh"  # issue 1584: the box addresses
 #
 # For the dev1-side scripts/avsync-heartbeat-alert-watchdog.sh. No I/O, no ssh -- pure
 # string/arithmetic, unit-tested directly (mirrors the "pure decision lib" shape of
@@ -167,7 +169,11 @@ avsync_heartbeat_ssh_prefix_argv() {
       printf '%s\n' ssh -o StrictHostKeyChecking=no -o ConnectTimeout=8 "${AVSYNC_HB_DEV2_SSH:-newlevel@dev2}"
       ;;
     stream)
-      printf '%s\n' sshpass -p "${STREAM_PW:-newlevel}" ssh -o StrictHostKeyChecking=no -o ConnectTimeout=8 "${STREAM_USER:-newlevel}@${STREAM_IP:-10.77.9.204}"
+      # issue 1584 review: STREAM_IP, else stream-snv's fleet address; a fleet list without the row is a
+      # named rc 1 with no argv (the callers read no argv as "no transport"), never an ssh to `newlevel@`
+      local ip="${STREAM_IP:-}"
+      [ -n "$ip" ] || ip="$(obs_fleet_host_required stream-snv avsync-heartbeat STREAM_IP)" || return 1
+      printf '%s\n' sshpass -p "${STREAM_PW:-newlevel}" ssh -o StrictHostKeyChecking=no -o ConnectTimeout=8 "${STREAM_USER:-newlevel}@${ip}"
       ;;
     *) return 1 ;;
   esac

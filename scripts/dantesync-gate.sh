@@ -40,7 +40,7 @@
 # Usage:
 #   dantesync-gate.sh [--bound-us N] \
 #       [--linux "cam1=10.77.9.61 cam2=10.77.9.62"] \
-#       [--win-http strih=10.77.9.202] [--win-http stream=10.77.9.204]
+#       [--win-http strih=<strih-snv>] [--win-http stream=<stream-snv>]
 #   dantesync-gate.sh --help
 #
 # Exit codes: 0 = ALL measured nodes NTP-within-bound AND PTP-locked (run may proceed),

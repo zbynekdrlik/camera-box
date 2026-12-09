@@ -30,7 +30,7 @@ set -euo pipefail
 # 4+ runs failed in one session, ~45 min of rig time lost) into a self-healing one.
 #
 # Env overrides (tests + operators):
-#   STRIH_HOST / STREAM_HOST         - rig OBS WebSocket hosts (default 10.77.9.202 / .204)
+#   STRIH_HOST / STREAM_HOST         - rig OBS WebSocket hosts (default: the strih-snv / stream-snv fleet facts)
 #   OBS_PASSWORD                     - OBS WebSocket password (default "" — matches recording-e2e.sh)
 #   OBS_PHASE2_PY                    - path to obs_phase2.py (default: sibling of this script)
 #   RIG_BUSY_GATE_ITERATIONS         - max poll count (default 30)
@@ -39,8 +39,10 @@ set -euo pipefail
 #   GITHUB_STEP_SUMMARY              - if set (GitHub Actions), OUTCOME=... is appended there too
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-STRIH_HOST="${STRIH_HOST:-10.77.9.202}"
-STREAM_HOST="${STREAM_HOST:-10.77.9.204}"
+# shellcheck source=scripts/lib/obs-fleet.sh
+command -v obs_fleet_host >/dev/null 2>&1 || . "$HERE/lib/obs-fleet.sh"  # issue 1584: box addresses = fleet facts
+STRIH_HOST="${STRIH_HOST:-$(obs_fleet_host strih-snv)}"
+STREAM_HOST="${STREAM_HOST:-$(obs_fleet_host stream-snv)}"
 OBS_PASSWORD="${OBS_PASSWORD:-}"
 OBS_PHASE2_PY="${OBS_PHASE2_PY:-$HERE/obs_phase2.py}"
 MAX_ITERATIONS="${RIG_BUSY_GATE_ITERATIONS:-30}"

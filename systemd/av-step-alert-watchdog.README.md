@@ -1,5 +1,7 @@
 # av-step-alert-watchdog — install note (#1267)
 
+> issue 1584: `<strih-snv>` / `<stream-snv>` = that box's address from its fleet fact (`. scripts/lib/obs-fleet.sh; obs_fleet_host strih-snv`), `<mbc>` = mbc's Dante address (`DSYNC_FLEET_HANDED_OVER`, scripts/lib/dantesync-fleet.sh); never a typed address.
+
 The dev1-side alert watchdog (`scripts/av-step-alert-watchdog.sh`) is the missing EARLY WARNING for
 the **2026-09-01** A/V-gate failure class: the mastered Dante feed into the stream box's DVS `mbc`
 source got ≈ −50…−90 ms later at 17:50–18:10 local — an **UPSTREAM audio-chain latency STEP**, NOT
@@ -61,7 +63,7 @@ timer. No box-side change is made by this ticket.
 
 The av-sync dock measured-offset series is a **stream-only** signal: strih logs `av-sync-dock: ASRC
 section unavailable -- source 'mbc' not found on this box`, so it never carries the facet (it would
-always classify UNKNOWN there). The default `AV_STEP_BOXES="stream-snv|10.77.9.204"` watches stream
+always classify UNKNOWN there). The default `AV_STEP_BOXES="stream-snv|<stream-snv>"` watches stream
 only; add strih via the env var only if that ever changes.
 
 ## Conservative gates (why it won't thrash or spam)
@@ -139,7 +141,7 @@ systemctl --user disable --now av-step-alert-watchdog.timer
 | `AV_STEP_STALE_THRESHOLD_S` | `300` | dock-series age (s) behind the OBS log head above which it is STALE (surfaced distinctly, never paged). Matches the box-side `bundle_state_gather.AV_OFFSET_STALE_AFTER_S` |
 | `AV_STEP_CONFIRM_THRESHOLD` | `2` | consecutive STEP readings before paging |
 | `AV_STEP_ALERT_THROTTLE_PASSES` | `12` | passes between repeat alerts (≈1h at the 5-min cadence) |
-| `AV_STEP_BOXES` | `stream\|10.77.9.204` | `name\|ip` pairs to watch (stream-only by default) |
+| `AV_STEP_BOXES` | `stream\|<stream-snv>` | `name\|ip` pairs to watch (stream-only by default) |
 | `AV_STEP_CURL_TIMEOUT` | `10` | `:8899` HTTP fetch timeout (s) |
 | `AV_STEP_ALERT_STATE_FILE` | `$XDG_RUNTIME_DIR/camera-box-av-step-alert.state` | per-box confirm/throttle/recovery state |
 | `AV_BAND_MS` | `30` | #1319 band arm: ± half-width (ms) of the acceptable A/V offset band around the reference |

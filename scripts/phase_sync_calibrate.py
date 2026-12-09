@@ -105,15 +105,21 @@ REMOTE_PROGRAMDATA_JSON_PATH = r"C:\ProgramData\camera-box\phase-sync-last.json"
 # cut-over). A linux-genlock host gets this path, never the Windows ProgramData one.
 REMOTE_LINUX_JSON_PATH = "/home/newlevel/.camera-box/phase-sync-last.json"
 
-# Known rig hosts -> their MCP tool name (same mapping as av_sync_calibrate.py's _KNOWN_MCP_HOSTS).
+# Known rig boxes -> their MCP tool name (same mapping as av_sync_calibrate.py's _KNOWN_MCP_BOXES).
 # Only used to make the printed push plan concrete/copy-pasteable; an unrecognized host still gets
-# a usable plan (destination + content), just without a resolved MCP tool name. 10.77.9.202 is the
-# Linux strih-snv (issue 1317 part 4); the push DESTINATION follows the host's fleet class
-# (remote_dest_for_host below), so a strih at another address still gets the right path.
-_KNOWN_MCP_HOSTS = {
-    "10.77.9.202": "linux-strih-snv",
-    "10.77.9.204": "linux-stream-snv",  # the Linux stream-snv since issue 1462
+# a usable plan (destination + content), just without a resolved MCP tool name. Keyed on the fleet
+# NAME (issue 1584): the host -> box step is the ONE fleet list (obs_fleet_table); the push
+# DESTINATION follows the host's fleet class (remote_dest_for_host below), so a strih at another
+# address still gets the right path.
+_KNOWN_MCP_BOXES = {
+    "strih-snv": "linux-strih-snv",
+    "stream-snv": "linux-stream-snv",  # the Linux stream-snv since issue 1462
 }
+
+
+def _no_dns(_host: str) -> str:
+    """The MCP name lookup never resolves a DNS name (a plan print must not wait on a resolver)."""
+    return ""
 
 
 def mcp_name_for_host(host: str) -> "str | None":
@@ -121,7 +127,7 @@ def mcp_name_for_host(host: str) -> "str | None":
     Mirrors `av_sync_calibrate.mcp_name_for_host` (kept as its OWN copy, not imported, so a
     future divergence in one controller's host mapping can never silently leak into the other).
     """
-    return _KNOWN_MCP_HOSTS.get(host)
+    return _KNOWN_MCP_BOXES.get(obs_fleet_table.fleet_name_for_host(host, resolve=_no_dns) or "")
 
 
 def remote_dest_for_host(host: str) -> str:

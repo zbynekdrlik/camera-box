@@ -4,7 +4,7 @@
 # is sourced there (same convention as scripts/lib/strih-platform.sh / obs-session-visibility.sh).
 #
 # scripts/lib/strih-snv-preflight.sh -- issue 1351: the ONE source of truth for BOUNDING every
-# strih-touching `[0/8]` preflight call on the Linux-strih path (strih-snv = 10.77.9.202 after the
+# strih-touching `[0/8]` preflight call on the Linux-strih path (strih-snv after the
 # M4 cut-over) with a `timeout` + a NAMED failure banner, so a strih-touching call can never hang
 # silently and swallow RUN_ID (recording-e2e.sh exports RUN_ID only AFTER the `[0/8]` band; a
 # ~23-min silent hang there aborts before any verdict and the #703 fail-closed guard then reports

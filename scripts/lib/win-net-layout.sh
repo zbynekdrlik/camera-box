@@ -54,7 +54,7 @@ win_net_layout_declared() {
             WNL_DANTE_IP="10.77.7.107/24"
             WNL_DANTE_METRIC="900"
             WNL_DANTE_UNBOUND="ms_server ms_msclient ms_tcpip6 ms_lltdio ms_rspndr"
-            WNL_NDI_ALLOWED="10.77.9.201"
+            WNL_NDI_ALLOWED="${WNL_LAN_IP%/*}"   # issue 1584: the LAN address above, never a 2nd copy
             return 0 ;;
     esac
     return 1

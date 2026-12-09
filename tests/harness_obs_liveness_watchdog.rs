@@ -285,12 +285,14 @@ fn watchdog_sources_the_decision_lib() {
 fn watchdog_polls_both_broadcast_boxes_via_the_python_probe() {
     let src = fs::read_to_string(watchdog()).unwrap();
     assert!(src.contains("obs-liveness-probe.py"));
+    // issue 1584: the two boxes' addresses are their fleet facts, read through obs_fleet_host (never
+    // a literal in the watchdog); the polled values are pinned by the recovery-plan tests below.
     assert!(
-        src.contains("10.77.9.202"),
+        src.contains("STRIH_HOST=\"${STRIH_HOST:-$(obs_fleet_host strih-snv)}\""),
         "#391: strih must be a polled box"
     );
     assert!(
-        src.contains("10.77.9.204"),
+        src.contains("STREAM_HOST=\"${STREAM_HOST:-$(obs_fleet_host stream-snv)}\""),
         "#391: stream must be a polled box"
     );
 }

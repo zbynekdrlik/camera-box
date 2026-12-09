@@ -21,7 +21,8 @@ REPO = pathlib.Path(__file__).resolve().parents[2]
 SCRIPTS = REPO / "scripts"
 RIG = SCRIPTS / "rig-mode.sh"
 E2E = SCRIPTS / "recording-e2e.sh"
-WIN_STREAM_FLEET = "strih-snv|10.77.9.202|linux-genlock|always\nstream-snv|10.77.9.204|windows-genlock|always"
+STRIH_ROW = "strih-snv|10.77.9.202|linux-genlock|always"
+WIN_STREAM_FLEET = STRIH_ROW + "\nstream-snv|10.77.9.204|windows-genlock|always"
 REC_LX = "/home/newlevel/2026-10-23 01-23-45.mkv"
 REC_WIN = "C:\\Users\\newlevel\\Videos\\2026-10-23 01-23-45.mkv"
 
@@ -143,7 +144,8 @@ def test_rig_mode_takes_an_input_name_with_spaces_from_the_facts(tmp_path):
     # reaches the check whole
     rig = _rig(tmp_path)
     # issue 1536: stream-pp takes Dante now; its VBAN rollback shape keeps the spaced-name case
-    env = {"OBS_FLEET": "stream-pp|10.77.8.204|linux-genlock|always", "STREAM_IP": "10.77.8.204",
+    # issue 1584 review: rig-mode refuses a fleet table without strih-snv, so the override carries its row
+    env = {"OBS_FLEET": STRIH_ROW + "\nstream-pp|10.77.8.204|linux-genlock|always", "STREAM_IP": "10.77.8.204",
            "MBC_INPUT_NAME": "Zvuk z mixu", "STRIH_BOXES_DIR": fk.pp_pre_1536_boxes_dir()}
     p = _rig_mode(tmp_path, rig, "verify_mbc_dante_transport; echo AFTER", env=env)
     assert p.returncode == 0, p.stderr
@@ -155,7 +157,7 @@ def test_rig_mode_takes_an_input_name_with_spaces_from_the_facts(tmp_path):
 def test_rig_mode_refuses_a_linux_stream_box_without_facts_before_any_read(tmp_path):
     rig = _rig(tmp_path)
     p = _rig_mode(tmp_path, rig, "verify_mbc_dante_transport; echo AFTER",
-                  env={"OBS_FLEET": "stream-zz|192.0.2.10|linux-genlock|always", "STREAM_IP": "192.0.2.10"})
+                  env={"OBS_FLEET": STRIH_ROW + "\nstream-zz|192.0.2.10|linux-genlock|always", "STREAM_IP": "192.0.2.10"})
     assert p.returncode != 0 and "AFTER" not in p.stdout
     assert "stream-zz" in p.stderr
     assert not [c for c in _py_calls(rig) if c[:1] == ["mbc-input-check"]]
