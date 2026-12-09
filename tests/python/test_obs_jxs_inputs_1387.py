@@ -23,13 +23,14 @@ oji = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(oji)
 
 CAM2 = {"name": "JXS cam2 src", "scene": "JXS cam2",
-        "settings": {"jxs_port": 7002, "jxs_camera": 2, "jxs_max_bpp": 0, "jxs_hold_ms": 0, "genlock_fifo": True,
-                     "genlock_latency_ms_src": 36, "genlock_grid": True}}
+        "settings": {"jxs_port": 7002, "jxs_camera": 2, "jxs_max_bpp": 0, "jxs_hold_ms": 0, "jxs_sender": "",
+                     "genlock_fifo": True, "genlock_latency_ms_src": 36, "genlock_grid": True}}
 PGM = {"name": "JXS PGM src", "scene": "JXS PGM",
-       "settings": {"jxs_port": 7100, "jxs_camera": 100, "jxs_max_bpp": 0, "jxs_hold_ms": 800, "genlock_fifo": True,
-                    "genlock_latency_ms_src": 1087, "genlock_grid": False}}
+       "settings": {"jxs_port": 7100, "jxs_camera": 100, "jxs_max_bpp": 0, "jxs_hold_ms": 800,
+                    "jxs_sender": "10.77.9.202", "genlock_fifo": True, "genlock_latency_ms_src": 1087,
+                    "genlock_grid": False}}
 # The kind's defaults as the shipped jxs-source.cpp getdefaults sets them (GetInputDefaultSettings).
-DEFAULTS = {"jxs_port": 7000, "jxs_camera": 0, "jxs_max_bpp": 0, "jxs_hold_ms": 0, "genlock_fifo": True,
+DEFAULTS = {"jxs_port": 7000, "jxs_camera": 0, "jxs_max_bpp": 0, "jxs_hold_ms": 0, "jxs_sender": "", "genlock_fifo": True,
             "genlock_latency_ms_src": 3, "genlock_burn": False, "genlock_grid": True}
 
 
@@ -262,7 +263,7 @@ def test_verify_passes_the_live_state_and_names_the_scenes():
                    "Cam 4": [("NDI cam4", True)], "Old": [("JXS cam2 src", False)]})
     rows = oji.verify_rows(obs.rpc, oji.parse_manifest(_manifest(CAM2)))
     assert rows[0] == ("PASS", "(jxs-inputs) 'JXS cam2 src': port 7002 camera 2 pin 36 ms grid on "
-                               "genlock_fifo on no limit")
+                               "genlock_fifo on no limit any sender")
     assert rows[1][0] == "NOTE" and "Cam 2, MULTIVIEW" in rows[1][1] and "Old" not in rows[1][1]
     assert obs.writes() == []
 
@@ -329,7 +330,8 @@ def test_cli_output_target_needs_its_stream_id(tmp_path):
 
 # issue 1553: keys the pinned obs release (scripts/obs-release.pin, v0.4.81) defines but the vendored
 # jxs-source.cpp does not yet: `#define PROP_JXS_HOLD_MS "jxs_hold_ms"`, default 0, clamp cb_jxs_hold_ms.
-NEWER_THAN_VENDOR = {"jxs_hold_ms"}
+# issue 1561: `#define PROP_JXS_SENDER "jxs_sender"`, default "" (obs#134, obs v0.4.77; read at the v0.4.82 pin).
+NEWER_THAN_VENDOR = {"jxs_hold_ms", "jxs_sender"}
 
 
 def test_the_kind_and_every_declared_key_are_the_shipped_sources():
@@ -358,8 +360,8 @@ def _two_receives(name="CAM2 (usb)", **over):
 
 def _cam2_spec():
     return oji.parse_manifest(_manifest({"name": "JXS cam2 src", "scene": "JXS cam2", "settings": {
-        "jxs_port": 7002, "jxs_camera": 2, "jxs_max_bpp": 0, "jxs_hold_ms": 0, "genlock_latency_ms_src": 36,
-        "genlock_fifo": True, "genlock_grid": True}}))
+        "jxs_port": 7002, "jxs_camera": 2, "jxs_max_bpp": 0, "jxs_hold_ms": 0, "jxs_sender": "",
+        "genlock_latency_ms_src": 36, "genlock_fifo": True, "genlock_grid": True}}))
 
 
 def test_the_bootstrap_stops_the_ndi_receive_of_a_jpeg_xs_camera_and_no_other():

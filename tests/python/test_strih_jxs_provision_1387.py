@@ -251,7 +251,8 @@ def test_stream_snv_declares_its_program_input_on_the_programs_stream_id():
     (s,) = oji.parse_manifest(_manifest("stream-snv"))
     assert s.name == "JXS PGM src" and s.scene == "JXS PGM"
     assert s.settings == {"jxs_port": 7100, "jxs_camera": sid, "jxs_max_bpp": 0, "genlock_latency_ms_src": 893,
-                          "genlock_fifo": True, "genlock_grid": False, "jxs_hold_ms": 800}
+                          "genlock_fifo": True, "genlock_grid": False, "jxs_hold_ms": 800,
+                          "jxs_sender": "10.77.9.202"}  # issue 1561: the program only from strih-snv
 
 
 @pytest.mark.separate_layout
@@ -266,7 +267,8 @@ def test_the_pp_boxes_declare_their_four_camera_inputs_and_the_program_input():
     (s,) = oji.parse_manifest(_manifest("stream-pp"))
     assert s.name == "JXS PGM src" and s.scene == "JXS PGM"
     assert s.settings == {"jxs_port": 7100, "jxs_camera": sid, "jxs_max_bpp": 0, "genlock_latency_ms_src": 100,
-                          "genlock_fifo": True, "genlock_grid": False, "jxs_hold_ms": 7}
+                          "genlock_fifo": True, "genlock_grid": False, "jxs_hold_ms": 7,
+                          "jxs_sender": "10.77.8.202"}  # issue 1561: the program only from strih-pp
 
 
 def test_a_venue_that_declares_no_jpeg_xs_declares_nothing(tmp_path):

@@ -1,0 +1,336 @@
+"""Issue 1561 (owner 28.11.2026: "a teiz by to malo ist zo strih do stream nie zo vzduchu nejaka cudna camera
+100") + the issue-1553 line "jxs_sender filter on every JXS input + gate on foreign_sender": every JPEG XS input
+takes datagrams only from its DECLARED sender, from the box facts.
+
+- the seed manifest's program entry carries `settings.jxs_sender` = the venue strih's STRIH_IP (the address its
+  program output sends from); the seeder heals it, keeps it with the operator's pick, `--enforce-mapping` puts it
+  back with the pair, and `(jxs-inputs)` FAILs a missing / wrong one;
+- verify item 49's `(jxs-sender)` row is the LIVE counter + gate (owner 8.12.2026: a feature works only with a
+  live counter showing it ON and a gate that FAILs when it is off): the newest binding line of the running OBS
+  log must name the declared sender, and foreign_sender over the input's last minute must be 0;
+- the bundle-state node read sums foreign_sender (`jxs_foreign_sender`).
+
+The obs log lines are the obs v0.4.82 format strings (jxs-source.cpp `jxs_apply_sender` + `jxs_log_status`, read
+at the pinned tag 9.12.2026; the vendored copy predates obs#134, so they cannot be rendered from vendor/)."""
+import importlib.util
+import json
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+REPO = Path(__file__).resolve().parent.parent.parent
+SCRIPTS = REPO / "scripts"
+BOXES = SCRIPTS / "strih-boxes"
+sys.path.insert(0, str(SCRIPTS))
+import bundle_state_video as bsv  # noqa: E402
+
+_spec = importlib.util.spec_from_file_location("oji_sender_1561", SCRIPTS / "obs_jxs_inputs.py")
+oji = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(oji)
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+from test_obs_jxs_inputs_1387 import CAM2, DEFAULTS, PGM, FakeObs  # noqa: E402
+
+
+def _fact(box, key):
+    for line in (BOXES / f"{box}.env").read_text().splitlines():
+        if line.startswith(key + "="):
+            return line.split("=", 1)[1]
+    raise AssertionError((box, key))
+
+
+def _render(box, boxes_dir=None):
+    env = None
+    if boxes_dir is not None:
+        env = {"PATH": "/usr/bin:/bin", "STRIH_BOXES_DIR": str(boxes_dir)}
+    return subprocess.run(["bash", "-c", 'set -euo pipefail\n. "$1/lib/strih-box-facts.sh"\n. "$1/lib/strih-jxs-provision.sh"\n'
+                           'strih_box_load "$2" >/dev/null\nstrih_jxs_seed_manifest_json', "h", str(SCRIPTS), box],
+                          capture_output=True, text=True, timeout=60, env=env)
+
+
+# --- the manifest: the program input's sender is its venue strih -----------------------------------------
+
+def test_the_stream_program_takes_only_its_venue_strih():
+    for stream, strih in (("stream-snv", "strih-snv"), ("stream-pp", "strih-pp")):
+        r = _render(stream)
+        assert r.returncode == 0, r.stderr
+        (ent,) = json.loads(r.stdout)["inputs"]
+        assert ent["name"] == "JXS PGM src" and ent["settings"]["jxs_sender"] == _fact(strih, "STRIH_IP"), ent
+        (spec,) = oji.parse_manifest(r.stdout)
+        assert spec.settings["jxs_sender"] == _fact(strih, "STRIH_IP")
+
+
+def test_every_manifest_entry_declares_a_sender_and_parses():
+    for box in ("strih-snv", "stream-snv", "stream-pp"):
+        r = _render(box)
+        assert r.returncode == 0, r.stderr
+        for ent in json.loads(r.stdout)["inputs"]:
+            assert isinstance(ent["settings"]["jxs_sender"], str), ent
+        oji.parse_manifest(r.stdout)
+
+
+def _boxes_without(tmp_path, *drop, extra=None):
+    d = tmp_path / "boxes"
+    d.mkdir()
+    for f in BOXES.glob("*.env"):
+        if f.stem not in drop:
+            shutil.copy(f, d / f.name)
+    if extra:
+        src, name, edits = extra
+        t = (BOXES / f"{src}.env").read_text()
+        for old, new in edits:
+            assert t.count(old) == 1, old
+            t = t.replace(old, new)
+        (d / f"{name}.env").write_text(t)
+    return d
+
+
+def test_a_venue_without_a_strih_renders_no_manifest_by_name(tmp_path):
+    r = _render("stream-pp", _boxes_without(tmp_path, "strih-pp"))
+    assert r.returncode != 0 and not r.stdout.strip()
+    assert "venue pp has no strih box" in r.stderr, r.stderr
+
+
+def test_a_venue_with_two_strihs_renders_no_manifest_by_name(tmp_path):
+    d = _boxes_without(tmp_path, extra=("strih-pp", "strih-pp2", [
+        ("STRIH_HOSTNAME=strih-pp\n", "STRIH_HOSTNAME=strih-pp2\n"),
+        ("STRIH_IP=10.77.8.202\n", "STRIH_IP=10.77.8.203\n"),
+        ("STRIH_NDI_PREFIX=STRIH-PP\n", "STRIH_NDI_PREFIX=STRIH-PP2\n"),
+        ("STRIH_OBS_PROFILE=strih-pp\n", "STRIH_OBS_PROFILE=strih-pp2\n"),
+        ("STRIH_OBS_COLLECTION=strih-pp\n", "STRIH_OBS_COLLECTION=strih-pp2\n")]))
+    r = _render("stream-pp", d)
+    assert r.returncode != 0 and not r.stdout.strip()
+    assert "two strih boxes" in r.stderr and "strih-pp.env" in r.stderr and "strih-pp2.env" in r.stderr, r.stderr
+
+
+# --- the seeder ---------------------------------------------------------------------------------------------
+
+def _man(*ents):
+    return json.dumps({"issue": 1387, "inputs": list(ents)})
+
+
+@pytest.mark.parametrize("bad", ["10.77.9", "0.0.0.0", "10.77.9.256", "a.b.c.d", " 10.77.9.202", "10.77.9.202 ",
+                                 "١٠.77.9.202", "10.077.9.202", None, 7])
+def test_a_sender_that_is_not_an_ipv4_or_empty_is_refused(bad):
+    with pytest.raises(oji.ManifestError) as e:
+        oji.parse_manifest(_man(dict(PGM, settings=dict(PGM["settings"], jxs_sender=bad))))
+    assert "jxs_sender" in str(e.value)
+
+
+def test_a_manifest_without_the_sender_key_is_refused():
+    st = {k: v for k, v in PGM["settings"].items() if k != "jxs_sender"}
+    with pytest.raises(oji.ManifestError) as e:
+        oji.parse_manifest(_man(dict(PGM, settings=st)))
+    assert "exactly" in str(e.value)
+
+
+def _live_pgm(**over):
+    st = {k: v for k, v in PGM["settings"].items() if k != "jxs_sender"}
+    st.update(over)
+    return st
+
+
+def test_the_bootstrap_writes_the_declared_sender_onto_the_program_input():
+    obs = FakeObs({"JXS PGM src": (oji.INPUT_KIND, _live_pgm())}, {"JXS PGM": [("JXS PGM src", True)]})
+    lines, ok = oji.bootstrap(obs.rpc, oji.parse_manifest(_man(PGM)))
+    assert ok, lines
+    assert ("SetInputSettings", {"inputName": "JXS PGM src", "inputSettings": {"jxs_sender": "10.77.9.202"},
+                                 "overlay": True}) in obs.writes(), obs.writes()
+    assert 'jxs_sender "" -> "10.77.9.202"' in lines[0], lines
+
+
+def test_verify_fails_a_wrong_or_missing_sender_and_passes_the_declared_one():
+    specs = oji.parse_manifest(_man(PGM))
+    for live, want_fail in ((_live_pgm(), True), (_live_pgm(jxs_sender="10.77.9.99"), True),
+                            (_live_pgm(jxs_sender="10.77.9.202"), False)):
+        obs = FakeObs({"JXS PGM src": (oji.INPUT_KIND, live)}, {"JXS PGM": [("JXS PGM src", True)]})
+        rows = [r for r in oji.verify_rows(obs.rpc, specs) if "(jxs-inputs)" in r[1]]
+        assert rows[0][0] == ("FAIL" if want_fail else "PASS"), rows
+        if want_fail:
+            assert "jxs_sender" in rows[0][1] and '!= "10.77.9.202"' in rows[0][1], rows
+        else:
+            assert rows[0][1].endswith("sender 10.77.9.202"), rows
+        assert obs.writes() == []
+
+
+CAM3 = dict(CAM2, name="JXS cam3 src", scene="JXS cam3",
+            settings=dict(CAM2["settings"], jxs_port=7003, jxs_camera=3, jxs_sender="10.77.9.63"))
+CAM2S = dict(CAM2, settings=dict(CAM2["settings"], jxs_sender="10.77.9.62"))
+
+
+def test_the_sender_follows_the_operators_pick():
+    # the Kamera list writes only the pair (jxs-source.cpp jxs_pick_modified): an input that shows cam3 must take
+    # cam3's sender, or its picture is dropped as foreign_sender
+    specs = oji.parse_manifest(_man(CAM2S, CAM3))
+    live = {"jxs_port": 7003, "jxs_camera": 3, "genlock_latency_ms_src": 36, "jxs_sender": "10.77.9.62"}
+    obs = FakeObs({"JXS cam2 src": (oji.INPUT_KIND, live),
+                   "JXS cam3 src": (oji.INPUT_KIND, {"jxs_port": 7003, "jxs_camera": 3, "genlock_latency_ms_src": 36,
+                                                       "jxs_sender": "10.77.9.63"})})
+    lines, ok = oji.bootstrap(obs.rpc, specs)
+    assert ok, lines
+    assert obs.inputs["JXS cam2 src"][1]["jxs_sender"] == "10.77.9.63", lines
+    assert (obs.inputs["JXS cam2 src"][1]["jxs_port"], obs.inputs["JXS cam2 src"][1]["jxs_camera"]) == (7003, 3)
+    rows = oji.verify_rows(obs.rpc, specs)
+    (row,) = [r for r in rows if r[1].startswith("(jxs-inputs) 'JXS cam2 src'")]
+    assert row[0] == "PASS" and "port 7003 camera 3" in row[1] and row[1].endswith("sender 10.77.9.63"), rows
+
+
+def test_enforce_mapping_puts_the_declared_pair_and_sender_back():
+    specs = oji.parse_manifest(_man(CAM2S, CAM3))
+    live = {"jxs_port": 7003, "jxs_camera": 3, "genlock_latency_ms_src": 36, "jxs_sender": "10.77.9.63"}
+    obs = FakeObs({"JXS cam2 src": (oji.INPUT_KIND, dict(live)),
+                   "JXS cam3 src": (oji.INPUT_KIND, dict(live))})
+    lines, ok = oji.enforce_mapping(obs.rpc, specs)
+    assert ok, lines
+    st = obs.inputs["JXS cam2 src"][1]
+    assert (st["jxs_port"], st["jxs_camera"], st["jxs_sender"]) == (7002, 2, "10.77.9.62"), st
+    assert lines[0] == ("jxs mapping: put 'JXS cam2 src' back on CAM2 (UDP 7002) from 10.77.9.62 (it showed CAM3 "
+                        "(UDP 7003) from 10.77.9.63), read back"), lines
+    assert lines[1] == "jxs mapping: 'JXS cam3 src' already on CAM3 (UDP 7003) from 10.77.9.63", lines
+
+
+def test_enforce_mapping_fixes_a_sender_alone():
+    specs = oji.parse_manifest(_man(PGM))
+    obs = FakeObs({"JXS PGM src": (oji.INPUT_KIND, _live_pgm(jxs_sender="10.77.9.99"))})
+    lines, ok = oji.enforce_mapping(obs.rpc, specs)
+    assert ok, lines
+    assert [w for w in obs.writes() if w[0] == "SetInputSettings"] == [
+        ("SetInputSettings", {"inputName": "JXS PGM src", "inputSettings": {"jxs_sender": "10.77.9.202"},
+                              "overlay": True})]
+    with_air = FakeObs({"JXS PGM src": (oji.INPUT_KIND, _live_pgm())}, streaming=True)
+    lines, ok = oji.enforce_mapping(with_air.rpc, specs, live=oji.obs_live(with_air.rpc))
+    assert not ok and lines[0].startswith("FAIL jxs mapping: REFUSED to put 'JXS PGM src' back") and \
+        with_air.writes() == [], lines
+
+
+def test_the_default_sender_of_the_kind_is_any():
+    assert DEFAULTS["jxs_sender"] == ""
+    assert "jxs_sender" in oji.STRING_KEYS and "jxs_sender" in oji.MAPPING_KEYS
+
+
+# --- verify item 49: the live binding + the foreign_sender gate ------------------------------------------------
+
+WIN = ("{t}: [distroav] jxs-source 'JXS PGM src': fps=30.00 frames=150 lost_slices=0 concealed=0 undecodable=0 "
+       "reopens=0 decoder_reopens=0 bpp=6.00 reports=5 report_errors=0 dropped_unread=0 foreign=0 "
+       "foreign_sender={fs} camera=100 link_mbps=2500 jumbo_dgrams=0 probes=0 hold_ms=800 max_missing_dgrams=0 "
+       "asked_datagrams=0 asked_slices=0 asked_again=0 recovered=0 too_late=0 requests_sent=0 frames_skipped=0 "
+       "decoder_opens=1 fec_repaired=0 (issue 1387)")
+WIN_OLD = ("{t}: [distroav] jxs-source 'JXS PGM src': fps=30.00 frames=150 lost_slices=0 concealed=0 undecodable=0 "
+           "reopens=0 decoder_reopens=0 bpp=6.00 reports=5 report_errors=0 dropped_unread=0 foreign=0 camera=100 "
+           "link_mbps=2500 decoder_opens=1 fec_repaired=0 (issue 1387)")
+ONLY = "{t}: [distroav] jxs-source 'JXS PGM src': takes datagrams only from {ip} (vstack#47, obs#134)"
+ANY = "{t}: [distroav] jxs-source 'JXS PGM src': takes datagrams from any sender (vstack#47, obs#134)"
+REFUSED = ("{t}: [distroav] jxs-source 'JXS PGM src': sender \"x\" refused (-2): not an IPv4 address -- keeps "
+           "taking datagrams only from 10.77.9.202 (obs#134)")
+
+
+def _log(tmp_path, *lines):
+    p = tmp_path / "obs.txt"
+    p.write_text("".join(ln + "\n" for ln in lines))
+    return p
+
+
+def _windows(n=12, fs=0, start=0):
+    return [WIN.format(t=f"10:{(start + i * 5) // 60:02d}:{(start + i * 5) % 60:02d}.000", fs=fs) for i in range(n)]
+
+
+def _row(box, log, extra=""):
+    script = ('set -euo pipefail\n'
+              'ok() { printf "PASS %s\\n" "$*"; }; bad() { printf "FAIL %s\\n" "$*"; }; note() { printf "NOTE %s\\n" "$*"; }\n'
+              '. "$1/lib/strih-box-facts.sh"\n. "$1/lib/strih-jxs-provision.sh"\n'
+              'strih_box_load "$2" >/dev/null\n' + extra + 'strih_jxs_sender_verify_row "$3"\necho DONE\n')
+    r = subprocess.run(["bash", "-c", script, "h", str(SCRIPTS), box, str(log)], capture_output=True, text=True,
+                       timeout=60)
+    assert r.returncode == 0 and r.stdout.rstrip().endswith("DONE"), (r.stdout, r.stderr)
+    assert "unbound variable" not in r.stderr, r.stderr
+    return [ln for ln in r.stdout.splitlines() if "(jxs-sender)" in ln]
+
+
+def test_the_live_row_passes_the_declared_binding_with_no_foreign_datagram(tmp_path):
+    log = _log(tmp_path, ONLY.format(t="09:59:59.000", ip="10.77.9.202"), *_windows())
+    (row,) = _row("stream-snv", log)
+    assert row.startswith("PASS (jxs-sender) 'JXS PGM src': takes datagrams only from 10.77.9.202"), row
+    assert "foreign_sender=0 over its last 12 window(s)" in row
+
+
+@pytest.mark.parametrize("bind, why", [
+    (ANY.format(t="09:59:59.000"), "any sender (the filter is OFF)"),
+    (ONLY.format(t="09:59:59.000", ip="10.77.9.99"), "from 10.77.9.99, not only from 10.77.9.202"),
+    (None, "no binding line"),
+])
+def test_the_live_row_fails_a_filter_that_is_off_or_elsewhere(tmp_path, bind, why):
+    log = _log(tmp_path, *([bind] if bind else []), *_windows())
+    (row,) = _row("stream-snv", log)
+    assert row.startswith("FAIL (jxs-sender) 'JXS PGM src'") and why in row, row
+
+
+def test_the_newest_binding_line_decides(tmp_path):
+    log = _log(tmp_path, ANY.format(t="09:59:58.000"), ONLY.format(t="09:59:59.000", ip="10.77.9.202"), *_windows())
+    assert _row("stream-snv", log)[0].startswith("PASS"), log.read_text()
+    log = _log(tmp_path, ONLY.format(t="09:59:58.000", ip="10.77.9.202"), REFUSED.format(t="09:59:59.000"),
+               *_windows())
+    (row,) = _row("stream-snv", log)
+    assert row.startswith("FAIL") and "a refused sender value" in row, row
+
+
+def test_a_foreign_datagram_in_the_last_minute_fails_the_gate(tmp_path):
+    wins = _windows()
+    wins[7] = WIN.format(t="10:00:35.000", fs=3)
+    log = _log(tmp_path, ONLY.format(t="09:59:59.000", ip="10.77.9.202"), *wins)
+    (row,) = _row("stream-snv", log)
+    assert row.startswith("FAIL") and "foreign_sender=3 over its last 12 window(s)" in row, row
+    # an older foreign burst, out of the last 12 windows, is history
+    log = _log(tmp_path, ONLY.format(t="09:59:59.000", ip="10.77.9.202"),
+               WIN.format(t="09:59:59.500", fs=9), *_windows(start=1))
+    assert _row("stream-snv", log)[0].startswith("PASS"), log.read_text()
+
+
+def test_a_window_line_without_the_counter_fails_as_an_old_obs(tmp_path):
+    log = _log(tmp_path, ONLY.format(t="09:59:59.000", ip="10.77.9.202"),
+               *[WIN_OLD.format(t=f"10:00:{i * 5:02d}.000") for i in range(3)])
+    (row,) = _row("stream-snv", log)
+    assert row.startswith("FAIL") and "no foreign_sender=" in row and "v0.4.77" in row, row
+
+
+def test_an_input_that_writes_no_window_is_a_note(tmp_path):
+    log = _log(tmp_path, ONLY.format(t="09:00:00.000", ip="10.77.9.202"), WIN.format(t="09:00:05.000", fs=0),
+               "10:00:00.000: [distroav] something else")
+    (row,) = _row("stream-snv", log)
+    assert row.startswith("NOTE") and "not running" in row, row
+    assert _row("stream-snv", tmp_path / "absent.txt")[0].startswith("NOTE"), "no log"
+
+
+def test_a_box_without_jpeg_xs_inputs_prints_no_row(tmp_path):
+    assert _row("strih-pp", _log(tmp_path, *_windows())) == []
+
+
+def test_unrendered_facts_fail_the_row(tmp_path):
+    rows = _row("stream-snv", _log(tmp_path, *_windows()),
+                extra="strih_jxs_program_sender() { return 1; }\n")
+    assert rows and rows[0].startswith("FAIL (jxs-sender) the box facts do not render"), rows
+
+
+def test_verify_strih_calls_the_row_once_on_item_49():
+    v = (SCRIPTS / "verify-strih.sh").read_text()
+    assert v.count('strih_jxs_sender_verify_row "$LOG"') == 1
+    line = [ln for ln in v.splitlines() if "strih_jxs_sender_verify_row" in ln][0]
+    assert line.startswith("strih_jxs_config_verify_row ") and "# 49)" in line
+    assert len(v.splitlines()) <= 1000
+
+
+# --- the node read: a live foreign_sender counter ----------------------------------------------------------
+
+def test_the_node_read_sums_foreign_sender(tmp_path):
+    logs = tmp_path / "logs"
+    logs.mkdir()
+    (logs / "2026-12-09 10-00-00.txt").write_text("".join(
+        ln + "\n" for ln in (WIN.format(t="10:00:05.000", fs=2), WIN.format(t="10:00:10.000", fs=5))))
+    f = bsv.VideoFollower("stream-snv", seed_path=str(tmp_path / "absent.json"))
+    f.update(str(logs))
+    (c,) = [x for x in f.snapshot()["connections"] if x["sink_input"] == "JXS PGM src"]
+    assert c["jxs_foreign_sender"] == 7 and c["jxs_frames"] == 300, c
+    assert "foreign_sender" in bsv.JXS_SRC_SUMMED

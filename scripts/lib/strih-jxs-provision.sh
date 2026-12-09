@@ -46,6 +46,12 @@ STRIH_JXS_PROGRAM_STREAM_ID=100
 # The strih output's settings file under the OBS config dir.
 STRIH_JXS_OUTPUT_REL="plugin_config/distroav/jxs-output.json"
 
+# issue 1561: each input's declared sender (jxs_sender) + verify item 49's `(jxs-sender)` rows.
+if ! declare -F strih_jxs_program_sender >/dev/null; then
+  # shellcheck source=scripts/lib/strih-jxs-sender.sh
+  . "$(dirname "${BASH_SOURCE[0]}")/strih-jxs-sender.sh"
+fi
+
 # strih_jxs_checkout -> the checkout root this lib lives in (scripts/lib/../..).
 strih_jxs_checkout() {
   (cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
@@ -53,53 +59,35 @@ strih_jxs_checkout() {
 
 # strih_jxs_input_name (the input naming rule) lives in strih-box-facts.sh (issue 1387 slice 1b).
 
-# _strih_jxs_entry NAME PORT CAMERA PIN GRID MAX_BPP HOLD [LABEL] -> one manifest entry (JSON object, one line).
+# _strih_jxs_entry NAME PORT CAMERA PIN GRID MAX_BPP HOLD SENDER [LABEL] -> one manifest entry (JSON object, one line).
 # MAX_BPP = the receiver bpp cap the input reports (0 = none): STRIH_JXS_CAMERA_MAX_BPP on a camera input
 # (issue 1569 audit), always 0 on the program input. HOLD = jxs_hold_ms, the receiver's hold for the
 # sender's resends (issue 1553): strih_jxs_program_resend_hold on the program input, strih_jxs_camera_resend_hold
 # on a camera input (vstack#64: the cambox sender resends since vstack v0.1.40; 0 = the switch off).
+# SENDER (issue 1561, obs#134 / vstack#47) = jxs_sender, the one IPv4 address the input takes datagrams from
+# (strih_jxs_program_sender / strih_jxs_camera_sender, scripts/lib/strih-jxs-sender.sh; empty = any sender).
 # LABEL (issue 1561) = what the input receives, by name (the program input: `<venue strih prefix> program`, which
 # the obs Kamera list shows since obs#134); no LABEL = no key (the camera entries).
 _strih_jxs_entry() {
   printf '{"name": "%s", "scene": "%s", ' "$1" "${1% src}"
-  [ -z "${8-}" ] || printf '"label": "%s", ' "$8"
-  printf '"settings": {"jxs_port": %s, "jxs_camera": %s, "jxs_max_bpp": %s, "jxs_hold_ms": %s, "genlock_fifo": true, "genlock_latency_ms_src": %s, "genlock_grid": %s}}' \
-    "$2" "$3" "$6" "$7" "$4" "$5"
+  [ -z "${9-}" ] || printf '"label": "%s", ' "$9"
+  printf '"settings": {"jxs_port": %s, "jxs_camera": %s, "jxs_max_bpp": %s, "jxs_hold_ms": %s, "jxs_sender": "%s", "genlock_fifo": true, "genlock_latency_ms_src": %s, "genlock_grid": %s}}' \
+    "$2" "$3" "$6" "$7" "${8-}" "$4" "$5"
 }
 
 # strih_jxs_program_label -> `<STRIH_NDI_PREFIX> program` of the ONE strih-role fact file of the loaded box's
-# STRIH_VENUE (issue 1561: the stream's program input names its sender, never "cam100"); nothing (rc 0) when
-# the venue has no strih or two. Runs in a subshell (the loader's globals stay as they are).
+# STRIH_VENUE (issue 1561: the stream's program input names its sender, never "cam100"); rc 1 as
+# strih_jxs_venue_strih_fact (no strih in the venue, or two).
 strih_jxs_program_label() {
-  local venue
-  venue="$(strih_box_fact STRIH_VENUE)" || return 1
-  (
-    set +f
-    shopt -u nullglob failglob 2>/dev/null || true
-    hits=0 prefix=""
-    for f in "$(strih_box_dir)"/*.env; do
-      [ -f "$f" ] || continue
-      parsed="$(strih_box_parse_file "$f" 2>/dev/null)" || continue
-      frole="" fvenue="" fprefix=""
-      while IFS= read -r line; do
-        case "$line" in
-          STRIH_ROLE=*) frole="${line#*=}" ;;
-          STRIH_VENUE=*) fvenue="${line#*=}" ;;
-          STRIH_NDI_PREFIX=*) fprefix="${line#*=}" ;;
-        esac
-      done <<<"$parsed"
-      [ "$frole" = strih ] && [ "$fvenue" = "$venue" ] || continue
-      hits=$((hits + 1)) prefix="$fprefix"
-    done
-    [ "$hits" = 1 ] && [ -n "$prefix" ] && printf '%s program\n' "$prefix"
-    exit 0
-  )
+  local prefix
+  prefix="$(strih_jxs_venue_strih_fact STRIH_NDI_PREFIX)" || return 1
+  printf '%s program\n' "$prefix"
 }
 
 # strih_jxs_seed_manifest_json -> the loaded box's declared JPEG XS inputs as the jxs-seed.json text
 # obs_jxs_inputs.py reads; NOTHING (rc 0) when the box declares none. rc 1 when the facts do not load.
 strih_jxs_seed_manifest_json() {
-  local jc pin cbpp chold pport ppin phold e n port ents=""
+  local jc pin cbpp chold pport ppin phold psender plabel csender e n port ents=""
   jc="$(strih_box_fact STRIH_JXS_CAMERAS)" || return 1
   pin="$(strih_box_fact STRIH_JXS_CAMERA_PIN_MS)" || return 1
   cbpp="$(strih_box_fact STRIH_JXS_CAMERA_MAX_BPP)" || return 1
@@ -109,13 +97,16 @@ strih_jxs_seed_manifest_json() {
     chold="$(strih_jxs_camera_resend_hold)" || return 1
     for e in $jc; do
       n="${e%%:*}"; port="${e#*:}"
-      ents="${ents:+${ents}, }$(_strih_jxs_entry "$(strih_jxs_input_name "$n")" "$port" "$n" "$pin" true "$cbpp" "$chold")"
+      csender="$(strih_jxs_camera_sender "$n")" || return 1
+      ents="${ents:+${ents}, }$(_strih_jxs_entry "$(strih_jxs_input_name "$n")" "$port" "$n" "$pin" true "$cbpp" "$chold" "$csender")"
     done
   fi
   if [ "$pport" != none ]; then
     phold="$(strih_jxs_program_resend_hold)" || return 1
     [ "$phold" != none ] || phold=0
-    ents="${ents:+${ents}, }$(_strih_jxs_entry "$(strih_jxs_input_name PGM)" "$pport" "$STRIH_JXS_PROGRAM_STREAM_ID" "$ppin" false 0 "$phold" "$(strih_jxs_program_label)")"
+    psender="$(strih_jxs_program_sender)" || return 1
+    plabel="$(strih_jxs_program_label)" || return 1
+    ents="${ents:+${ents}, }$(_strih_jxs_entry "$(strih_jxs_input_name PGM)" "$pport" "$STRIH_JXS_PROGRAM_STREAM_ID" "$ppin" false 0 "$phold" "$psender" "$plabel")"
   fi
   [ -n "$ents" ] || return 0
   printf '{"issue": 1387, "inputs": [%s]}\n' "$ents"

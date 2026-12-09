@@ -77,8 +77,9 @@ def reported(node, name, venues=None):
     return not (m and cams is not None and m.group(1) not in cams)
 _LOG_NAME = re.compile(r"(\d{4})-(\d\d)-(\d\d) (\d\d)-(\d\d)-(\d\d)")
 
-# The per-window JPEG XS counters that are summed since the connection's first window.
-JXS_SRC_SUMMED = ("frames", "lost_slices", "concealed", "undecodable", "fec_repaired", "dropped_unread")
+# The per-window JPEG XS counters that are summed since the connection's first window. foreign_sender (issue
+# 1561, obs v0.4.77+): datagrams from another address than the input's jxs_sender, dropped by the receiver.
+JXS_SRC_SUMMED = ("frames", "lost_slices", "concealed", "undecodable", "fec_repaired", "dropped_unread", "foreign_sender")
 JXS_OUT_SUMMED = ("frames", "dropped_busy", "offered", "taken", "not_taken", "send_errors", "encode_errors")
 # The cumulative genlock audit + dante counters reported as the newest value.
 AUDIT_KEPT = ("received", "underruns", "relocks", "dropped_due", "late_holds", "overruns", "latency_ms")

@@ -171,7 +171,9 @@ def test_enforce_mapping_puts_the_declared_pair_back_and_reads_it_back():
     assert [_pair(obs, n) for n in ("JXS cam2 src", "JXS cam3 src", "JXS cam5 src")] == [(7002, 2), (7003, 3), (7000, 5)]
     # only the mapping: the drifted pin is the launch seed's business, never written here
     assert obs.inputs["JXS cam2 src"][1]["genlock_latency_ms_src"] == 3
-    assert "put 'JXS cam2 src' back on CAM2 (UDP 7002) (it showed CAM3 (UDP 7003))" in lines[0], lines
+    # issue 1561: the line names the sender that belongs to the pair (here the CAM2 fixture's "" = any sender)
+    assert ("put 'JXS cam2 src' back on CAM2 (UDP 7002) from any sender (it showed CAM3 (UDP 7003) from any "
+            "sender)") in lines[0], lines
     assert "read back" in lines[0], lines[0]
     assert "'JXS cam5 src' already on CAM5 (UDP 7000)" in lines[2], lines
     # the read-back is a GET after the write
@@ -221,7 +223,8 @@ def test_enforce_mapping_fails_when_the_read_back_disagrees():
 
     lines, ok = oji.enforce_mapping(deaf, SPECS)
     assert not ok
-    assert lines[0].startswith("FAIL jxs mapping: 'JXS cam2 src' reads CAM3 (UDP 7003) after the write"), lines
+    assert lines[0].startswith("FAIL jxs mapping: 'JXS cam2 src' reads CAM3 (UDP 7003) from any sender after the "
+                               "write"), lines
 
 
 def test_cli_enforce_mapping_exits_3_when_the_mapping_is_not_proven(tmp_path, monkeypatch, capsys):

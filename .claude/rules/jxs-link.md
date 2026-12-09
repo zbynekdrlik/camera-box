@@ -1393,6 +1393,39 @@ cameras and program together, a mixed venue is refused everywhere.
    setup-strih on stream-snv, restart its OBS while it is off air (the pin is written at the launch,
    never on air); never a WS-only pin change (the seeder heals it back at the next OBS start).
 
+## Every JPEG XS input takes only its declared sender (issue 1561, obs#134 / vstack#47)
+
+Owner 28.11.2026: the stream's program must come from strih, "nie zo vzduchu nejaka cudna camera 100". vstack v0.1.28
+(receiver ABI 8) drops every datagram from another address than the receiver's expected sender (`cbjxs_set_sender`) and
+counts it (`foreign_sender`); obs v0.4.77 hands it the source setting `jxs_sender` (IPv4, "" = any) and logs it.
+
+- **The fact:** each seed manifest entry carries `settings.jxs_sender` (`_strih_jxs_entry`'s SENDER, from
+  `scripts/lib/strih-jxs-sender.sh`): the program input = the venue strih's `STRIH_IP` (`strih_jxs_program_sender`
+  over `strih_jxs_venue_strih_fact`, rc 1 by name for a venue with no strih or two: never a guessed sender); a camera
+  input = `strih_jxs_camera_sender` ("" = any sender). `obs_jxs_inputs.py` has one string key (`STRING_KEYS`): `parse_manifest`
+  takes an ASCII dotted IPv4 (not 0.0.0.0) or "", `setting_diffs` grades it, the launch seed heals it, `(jxs-inputs)`
+  FAILs a missing or wrong one. The summary row ends `sender <ip>` / `any sender`.
+- **The pick:** obs's Kamera list writes only `jxs_port` + `jxs_camera` (jxs-source.cpp `jxs_pick_modified`, read at
+  v0.4.82). An input that shows another declared camera wants THAT camera's sender (`wanted_settings`), so the launch
+  seed gives a pick the right sender, and `--enforce-mapping` (rig-mode TEST / EVENT) puts the declared triple back
+  (`MAPPING_KEYS`, lines `... on CAM2 (UDP 7002) from 10.77.9.62`).
+- **The live counter + gate (owner 8.12.2026: a feature works only with a live counter showing it ON and a gate that
+  FAILs when it is off):** verify item 49's `(jxs-sender)` row per declared input (`strih_jxs_sender_verify_row`, on
+  the item-49 config line). The newest `jxs-source '<name>': takes datagrams only from <ip> (vstack#47, obs#134)` line of
+  the running OBS log must name the declared sender (a `from any sender` line, another address, a newer `sender "..."
+  refused` line or no line FAILs), and `foreign_sender` summed over the input's last `STRIH_JXS_WINDOWS` (12) window
+  lines must be 0. A window line without `foreign_sender=` (an OBS before v0.4.77) FAILs; an input that writes no window
+  line is a NOTE (the lost-slices row grades it); an input the facts give "" is a NOTE.
+- **The node read** (`bundle_state_video.JXS_SRC_SUMMED`) sums `foreign_sender` into the connection's
+  `jxs_foreign_sender`: the counter on `:8899/video-connections.json`. The loss pager (`obs_loss_decision.py`) does not
+  gate it: a dropped stranger's datagram costs our picture nothing.
+- **The E2E continuity gates do not gate it** (`INPUT_GATED` / `JXS_GATED` keep `foreign`): their fixtures render the
+  window lines from the vendored C, which predates the key, so a gated token there would read every fixture UNKNOWN.
+- **Rollout:** the live inputs carry no `jxs_sender` until the launch seed runs with the new manifest, so after the
+  merge `(jxs-inputs)` and the E2E `[4i/8jxs]` preflight FAIL on every box until setup-strih step 6 + an OBS restart (off
+  air), or rig-mode TEST's `--enforce-mapping`, has written it.
+- Tests: `tests/python/test_jxs_sender_1561.py`.
+
 ## The Kamera list: the operator picks the camera (owner 1.11.2026, design 6558038959)
 
 Owner: "to co sa dalo povodne v obs vybrat ze ktory ndi stream do ktorej sceny tak teraz to uz nejde".
