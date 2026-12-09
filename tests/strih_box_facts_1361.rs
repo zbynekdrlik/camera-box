@@ -181,6 +181,8 @@ const FACT_KEYS: &[&str] = &[
     "STRIH_RECORDINGS_KEEP_TIMER",
     // issue 1553: the strih -> stream JPEG XS program link's resend reserve (on | off; the hold is derived).
     "STRIH_JXS_PROGRAM_RESEND",
+    // issue 1553 (vstack#64): the camera -> strih link's resend switch (on | off | none; the hold is derived).
+    "STRIH_JXS_CAMERA_RESEND",
 ];
 
 // ---------------------------------------------------------------------------------------------
@@ -289,6 +291,8 @@ fn loader_loads_strih_lx_facts() {
         "STRIH_RECORDINGS_KEEP_TIMER=disabled",
         // issue 1553: the program resend switch is the venue stream box's; the strih carries none.
         "STRIH_JXS_PROGRAM_RESEND=none",
+        // issue 1553: the camera link's resend switch is the strih's own (its cameras arrive here).
+        "STRIH_JXS_CAMERA_RESEND=on",
         "LOADED=strih-snv",
     ] {
         assert!(

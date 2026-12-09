@@ -174,9 +174,11 @@ def test_the_program_input_holds_the_derived_reserve_for_the_senders_resends():
         assert s.name == "JXS PGM src" and s.settings["jxs_hold_ms"] == hold, (box, s.settings)
 
 
-def test_the_camera_inputs_hold_nothing():
+def test_the_camera_inputs_hold_the_camera_links_own_reserve():
+    # issue 1553 (vstack#64, vstack v0.1.40): the cambox sender resends; the camera inputs hold the camera link's
+    # reserve derived from the camera pin (tests/python/test_jxs_camera_resend_1553.py), never the program one
     specs = _manifest("strih-snv")
-    assert specs and {s.settings["jxs_hold_ms"] for s in specs} == {0}
+    assert specs and {s.settings["jxs_hold_ms"] for s in specs} == {27}
 
 
 def test_the_seeder_declares_jxs_hold_ms_an_integer_setting():
