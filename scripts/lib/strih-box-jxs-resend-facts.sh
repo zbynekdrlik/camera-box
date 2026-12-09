@@ -10,7 +10,7 @@
 # exists anyway to line the picture up with the sound, so it adds no latency:
 #   R = STRIH_JXS_PROGRAM_PIN_MS - one frame (33.333 ms at the program's 30 fps) - decode + margin (60 ms),
 #   rounded to the ms, at least 0, at most 1000 (obs clamps resend_hold_ms and jxs_hold_ms at 1000:
-#   cb_jxs_out_resend_hold_ms / cb_jxs_hold_ms). stream-snv's pin 860 gives 767; stream-pp's 100 gives 7.
+#   cb_jxs_out_resend_hold_ms / cb_jxs_hold_ms). stream-snv's pin 893 gives 800; stream-pp's 100 gives 7.
 # The SAME R goes to the strih's jxs-output.json resend_hold_ms (the sender's datagram history) and to the
 # stream's `JXS PGM src` jxs_hold_ms (how long the receiver waits for the resends); resend_cap = 64, vstack#38's
 # default. STRIH_JXS_PROGRAM_RESEND = on | off on the STREAM box (the receiver) is the ONE switch: off writes

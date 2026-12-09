@@ -349,7 +349,7 @@ strih_box_validate() {
       echo "strih-box ${name}: STRIH_PROGRAM_VBAN_RESERVE_MS '${vr}' must be the fixed Receive Buffer in ms (${STRIH_BOX_VBAN_RESERVE_MS_MIN}..${STRIH_BOX_VBAN_RESERVE_MS_MAX})" >&2; bad=1
     fi
   fi
-  _strih_box_dante_devices_ok "$name" "${f[STRIH_DANTE_DEVICES]}" "${f[STRIH_PROGRAM_VBAN_LEG]}" "${f[STRIH_PROGRAM_VBAN_SENDER]}" || bad=1; _strih_box_audio_sync_ok "$name" "${f[STRIH_ROLE]}" "${f[STRIH_PROGRAM_AUDIO_SYNC_MS]}" || bad=1   # issue 1569
+  _strih_box_dante_devices_ok "$name" "${f[STRIH_DANTE_DEVICES]}" "${f[STRIH_PROGRAM_VBAN_LEG]}" "${f[STRIH_PROGRAM_VBAN_SENDER]}" || bad=1; _strih_box_audio_sync_ok "$name" "${f[STRIH_ROLE]}" "${f[STRIH_PROGRAM_AUDIO_SYNC_MS]}" "${f[STRIH_PROGRAM_AUDIO_INPUT]}" || bad=1   # issues 1569 + 1553
   _strih_box_dante_names_unique "$name" "${f[STRIH_DANTE_DEVICES]}" || bad=1   # issue 1570: across the venues
   v=0; [ -z "$pd" ] || v=1   # issues 1510 + 1513
   _strih_box_dante_terms_ok "$name" "$v" "${f[STRIH_DANTE_NETWORK_LATENCY_MS]}" "${f[STRIH_DANTE_RECEIVE_BUFFER_MS]}" "${f[STRIH_DANTE_TX]}" "${f[STRIH_DANTE_TX_TRACK]}" || bad=1
@@ -508,8 +508,8 @@ strih_box_validate() {
 # is deferred by the owner, so every PP file declares none.
 #   STRIH_JXS_CAMERAS (strih role) = `N:PORT` per camera on the link: N one of STRIH_CAMERAS, PORT the
 #     UDP port its `JXS camN src` input listens on (the camera's CAMERA_BOX_JXS_TARGET port); each N and
-#     each port once. STRIH_JXS_CAMERA_PIN_MS = their genlock pin (ROZHODNUTE 6546700019: 36 ms, strih-snv 70 since issue 1553, the
-#     fixed 100 ms grid age). STRIH_JXS_CAMERA_MAX_BPP = their inputs' receiver bpp cap (0 = none, at most CB_JXS_MAX_BPP_LIMIT; issue 1569).
+#     each port once. STRIH_JXS_CAMERA_PIN_MS = their genlock pin (ROZHODNUTE 6546700019: 36 ms, the
+#     fixed 100 ms grid age; 70 since issue 1553, one more frame). STRIH_JXS_CAMERA_MAX_BPP = their inputs' receiver bpp cap (0 = none, at most CB_JXS_MAX_BPP_LIMIT; issue 1569).
 #   STRIH_JXS_PROGRAM_PORT (stream role) = the UDP port `JXS PGM src` receives the venue strih's program
 #     on; STRIH_JXS_PROGRAM_PIN_MS = its genlock pin (the stream A/V pin: a re-calibration is this line).
 # A pin is the jxs-source clamp range (vendor/distroav/src/jxs-source-decide.h CB_JXS_LATENCY_MS_MIN /

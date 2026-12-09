@@ -432,8 +432,9 @@ obs_box_stream_dev_grade() {
 }
 
 # obs_box_stream_audio_sync_grade SCRIPTS_DIR -> verify-strih's (audio-sync) row of issue 1569: the program
-# audio's OBS sync offset in the running OBS equals the box fact STRIH_PROGRAM_AUDIO_SYNC_MS (the stream A/V
-# alignment the seeder sets at each OBS start; program_audio_vban.py --sync-offset). OBS not answering is a NOTE. Uses the caller's ok/bad/note; rc 0.
+# audio's OBS sync offset in the running OBS equals the box fact STRIH_PROGRAM_AUDIO_SYNC_MS (the A/V alignment
+# the seeder sets at each OBS start; program_audio_vban.py --sync-offset). Both roles since issue 1553: a strih's
+# offset is its cameras' added frame (ROZHODNUTE 7553152348), a strih with none is one NOTE. OBS not answering is a NOTE. Uses the caller's ok/bad/note; rc 0.
 obs_box_stream_audio_sync_grade() {
   local here="${1:?scripts dir required}" want name out rc=0
   want="$(strih_lx_program_audio_sync_ms 2>/dev/null)" || want=""
