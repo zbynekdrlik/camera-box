@@ -613,18 +613,27 @@ fn stop_orchestrator_never_fails_the_caller_on_an_unreachable_box() {
         "set -e; r=\"$(bkshading_e2e_pause_stop cam9 127.0.0.1 fakepw 1)\"; echo \"RESULT:$r\"; echo AFTER",
     );
     assert_eq!(rc, 0, "must never fail the caller under set -e");
+    // issue 1553: an unreachable box gave no state line, so its prior state is UNKNOWN (cleanup
+    // then restores it); reading it as 0 left a relay the run had stopped stopped for good.
     assert!(
-        out.contains("RESULT:0"),
-        "an unreachable box must fail-safe to 0: {out}"
+        out.contains("RESULT:unknown"),
+        "an unreachable box must read unknown, never was-active=0: {out}"
     );
     assert!(out.contains("AFTER"), "must return control: {out}");
 }
 
 #[test]
 fn restore_orchestrator_never_fails_the_caller_on_an_unreachable_box() {
-    let (rc, out, _err) =
-        run_sourced("set -e; bkshading_e2e_pause_restore cam9 127.0.0.1 fakepw 1 1; echo AFTER");
+    // issue 1553: a relay that was not confirmed back returns non-zero, which the caller records
+    // with `||` (as recording-e2e.sh does); it still never exits or hangs the caller.
+    let (rc, out, _err) = run_sourced(
+        "set -e; bkshading_e2e_pause_restore cam9 127.0.0.1 fakepw 1 1 || echo \"RC=$?\"; echo AFTER",
+    );
     assert_eq!(rc, 0, "must never fail the caller under set -e");
+    assert!(
+        out.contains("RC=1"),
+        "an unrestored relay must return 1: {out}"
+    );
     assert!(out.contains("AFTER"), "must return control: {out}");
 }
 
