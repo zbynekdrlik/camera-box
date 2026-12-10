@@ -35,8 +35,9 @@ def _bash(body, *args, env=None):
 
 # Stage 2: cam7 is the first camera on the intercom service (owner, 6.12.2026), every other camera keeps
 # the in-program intercom until cam7 is proven live.
-# issue 1566: the SNV event cameras cam2/cam3/cam5 joined cam7 on the service (owner 10.12.2026).
-DECLARED = {cam: "in-program" for cam in CAMERAS} | {c: "service" for c in ("cam2", "cam3", "cam5", "cam7")}
+# issue 1566: the SNV event cameras cam3/cam5 joined cam7 on the service (owner 10.12.2026); cam2, the TEST
+# feed box whose jack carries the QPSK marker, stays in-program.
+DECLARED = {cam: "in-program" for cam in CAMERAS} | {c: "service" for c in ("cam3", "cam5", "cam7")}
 
 
 def test_every_camera_declares_its_stage_2_mode():
@@ -531,8 +532,7 @@ def test_the_cli_only_prints(tmp_path):
     plan = cli("CAM6")
     assert plan.returncode == 0 and "cam6: the declared intercom mode is in-program" in plan.stdout
     assert "contacted no camera" in plan.stdout and "_cic_main" not in plan.stdout
-    assert cli("--mode", "cam2").stdout == "service\n"
-    assert cli("--mode", "cam1").stdout == "in-program\n"
+    assert cli("--mode", "cam2").stdout == "in-program\n"
     program = cli("--program", "cam6")
     assert program.returncode == 0 and program.stdout.rstrip().endswith("_cic_main </dev/null")
     assert subprocess.run(["bash", "-n"], input=program.stdout, text=True).returncode == 0
