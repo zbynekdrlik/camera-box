@@ -343,6 +343,10 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$HERE/lib/stream-dev-scene.sh"
 # shellcheck source=scripts/lib/strih-transition.sh
 . "$HERE/lib/strih-transition.sh"
+# issue 1588: the rig pin conformance gate (every pinned app on every rig box that answers, and every strih
+# camera scene on a live source); one bare call in the preflight, after the camera-box + painter aligns.
+# shellcheck source=scripts/lib/rig-pin-conformance.sh
+. "$HERE/lib/rig-pin-conformance.sh"
 # #758 item 1 — the fleet-wide minute-0 preflight: a named, loud, self-expiring exclusion for a
 # box that's known-offline for a reason outside this harness's control (cambox-offline-ack.sh),
 # plus the per-box service-active/emitter-count/stray-unit check (preflight-fleet-check.sh).
@@ -1337,6 +1341,12 @@ cambox_parity_align_before_gate "$CAMBOX_VERSION_LINUX"
 # cam2-only (frame-probe lives only on the painter box) and unconditional (cam2 is the painter
 # regardless of active-set membership); honours CAMBOX_OFFLINE_ACK + the --no-main-pin soak escape.
 frame_probe_parity_align_before_gate "cam2=root@$PAINTER_IP"
+
+# issue 1588 (owner 10.12.2026): the measured set above is not the whole rig. Every cambox camera_resolve
+# knows that answers, plus strih + stream, must run its pinned apps (camera-box, dsync, the shading relay
+# / service, the intercom service), and every strih camera scene must show a live camera source.
+# Read-only; a FAIL names the box, the app, live vs pin, and ends the run.
+rig_pin_conformance_gate "$HERE" "$CAM_PW" "$STRIH" "$STRIH_USER" "$STRIH_PW" "$STREAM" "$STREAM_USER" "$STREAM_PW" "${OBS_PASSWORD:-}" || exit 1
 
 # dev1<->painter clock-offset gate — ALL_CAMBOX sweep ONLY (#326, #312 Phase-2 robustness). The
 # all-cambox sweep ([6/8] below) stamps each program-switch WINDOW boundary on dev1's
