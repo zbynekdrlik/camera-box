@@ -73,10 +73,17 @@ def _env(tmp_path, feed="direct"):
             "RIG_EVENT_PROGRAM_DISPLAY_DROPIN": str(tmp_path / "run/camera-box.service.d/zz-event-program-display.conf")}
 
 
+# issue 1566: these two tests pin the drop-in mechanics of an IN-PROGRAM cam2. cam2 is declared
+# `service` since 10.12.2026 (owner), and its service path is covered by test_cambox_intercom_rig_1566.py.
+# The switch lib is sourced once, then kept from re-sourcing (which would restore the declared mode).
+_IN_PROGRAM = ("_rig_test_feed_switch_lib\n_rig_test_feed_switch_lib() { :; }\n"
+               "cambox_intercom_mode() { echo in-program; }\n")
+
+
 def test_test_mode_writes_both_drop_ins_and_event_removes_them(tmp_path):
     env = _env(tmp_path)
     for fn in ("rig_test_feed_intercom_dropin_cmds", "rig_test_feed_painter_dropin_cmds"):
-        r = _run_remote(tmp_path, _lib(fn, env).stdout)
+        r = _run_remote(tmp_path, _lib(_IN_PROGRAM + fn, env).stdout)
         assert r.returncode == 0, r.stderr
     painter = Path(env["RIG_TEST_FEED_PAINTER_DROPIN"]).read_text()
     intercom = Path(env["RIG_TEST_FEED_INTERCOM_DROPIN"]).read_text()
@@ -99,9 +106,9 @@ def test_a_missing_jack_fails_the_painter_step_and_writes_nothing(tmp_path):
 def test_the_optical_feed_removes_the_drop_ins(tmp_path):
     direct, optical = _env(tmp_path), _env(tmp_path, "optical")
     for fn in ("rig_test_feed_intercom_dropin_cmds", "rig_test_feed_painter_dropin_cmds"):
-        _run_remote(tmp_path, _lib(fn, direct).stdout)
+        _run_remote(tmp_path, _lib(_IN_PROGRAM + fn, direct).stdout)
     for fn in ("rig_test_feed_intercom_dropin_cmds", "rig_test_feed_painter_dropin_cmds"):
-        r = _run_remote(tmp_path, _lib(fn, optical).stdout)
+        r = _run_remote(tmp_path, _lib(_IN_PROGRAM + fn, optical).stdout)
         assert r.returncode == 0, r.stderr
     assert not Path(direct["RIG_TEST_FEED_PAINTER_DROPIN"]).exists()
     assert not Path(direct["RIG_TEST_FEED_INTERCOM_DROPIN"]).exists()
