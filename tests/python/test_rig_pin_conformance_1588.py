@@ -566,11 +566,18 @@ def test_the_strih_shading_service_is_read_from_the_running_service_first(tmp_pa
     run = subprocess.run(["bash", "-c", cmd], capture_output=True, text=True, timeout=60,
                          env={"PATH": f"{fbin}:/usr/bin:/bin"})
     assert "bkshading-service=bkshading 0.2.16" in run.stdout, run.stdout
+    # the TOP-LEVEL "version" key, as verify item 31 reads it: a nested one after it is never taken
+    (fbin / "curl").write_text("#!/bin/sh\n"
+                               "printf '{\"version\":\"0.2.16\",\"build\":{\"version\":\"9.9.9\"}}'\n")
+    nested = subprocess.run(["bash", "-c", cmd], capture_output=True, text=True, timeout=60,
+                            env={"PATH": f"{fbin}:/usr/bin:/bin"})
+    assert "bkshading-service=bkshading 0.2.16" in nested.stdout, nested.stdout
     (fbin / "curl").write_text("#!/bin/sh\nexit 7\n")
     down = subprocess.run(["bash", "-c", cmd], capture_output=True, text=True, timeout=60,
                           env={"PATH": f"{fbin}:/usr/bin:/bin"})
-    if not Path("/opt/bkshading/bkshading").exists():
-        assert "bkshading-service=absent" in down.stdout, down.stdout
+    line = next(ln for ln in down.stdout.splitlines() if ln.startswith("bkshading-service="))
+    assert "0.2.16" not in line and "9.9.9" not in line, "a dead service never leaks a version into the read"
+    assert line == "bkshading-service=absent" or Path("/opt/bkshading/bkshading").exists(), line
 
 
 def test_the_event_check_fails_the_switch_and_puts_the_line_on_top_of_the_phone_message(tmp_path):
