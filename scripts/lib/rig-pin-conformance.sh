@@ -53,8 +53,9 @@ RIG_PIN_HOME_STRIH="strih-snv"
 # rig_pin_read_cmd -> the remote bash text: `camera-box=`, `relay=`, `root=` (bkshading_relay_versions_cmd,
 # reused: the installed binaries), `dsync=` (dsync, else the pre-rename dantesync binary), `intercom-cambox=`
 # (each the installed program's first --version line, `absent` when it is not installed, `unreadable` when
-# it answers nothing), `bkshading-service=` (the RUNNING service's 127.0.0.1:8770/api/version first, as
-# verify item 31 reads it, else the installed binary), then `END`. Every statement ends with `;`.
+# it answers nothing), `bkshading-service=` (the RUNNING service's 127.0.0.1:8770/api/version first, its
+# top-level "version" key read with json as verify item 31 reads it, else the installed binary), then
+# `END`. Every statement ends with `;`.
 rig_pin_read_cmd() {
   # shellcheck source=scripts/lib/bkshading-relay-version.sh
   ( . "$_RPC_LIB/bkshading-relay-version.sh" && bkshading_relay_versions_cmd )
@@ -62,7 +63,7 @@ rig_pin_read_cmd() {
   printf '%s\n' \
     'd=absent; for b in dsync dantesync; do if command -v "$b" >/dev/null 2>&1; then d=$(timeout 10 "$b" --version 2>/dev/null | tail -n 1) || d=""; [ -n "$d" ] || d=unreadable; break; fi; done; echo "dsync=$d";' \
     'i=absent; if [ -e /usr/local/bin/intercom-cambox ]; then i=$(timeout 10 /usr/local/bin/intercom-cambox --version 2>/dev/null | head -n 1) || i=""; [ -n "$i" ] || i=unreadable; fi; echo "intercom-cambox=$i";' \
-    's=absent; v=""; if command -v curl >/dev/null 2>&1; then v=$(curl -fsS --max-time 3 http://127.0.0.1:8770/api/version 2>/dev/null | sed -n "s/.*\"version\"[[:space:]]*:[[:space:]]*\"\([^\"]*\)\".*/\1/p" | head -n 1) || v=""; fi; if [ -n "$v" ]; then s="bkshading $v"; elif [ -e /opt/bkshading/bkshading ]; then s=$(timeout 10 /opt/bkshading/bkshading --version 2>/dev/null | head -n 1) || s=""; [ -n "$s" ] || s=unreadable; fi; echo "bkshading-service=$s";' \
+    's=absent; v=""; if command -v curl >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1; then v=$(curl -fsS --max-time 3 http://127.0.0.1:8770/api/version 2>/dev/null | python3 -c "import json,sys; d=json.load(sys.stdin); v=d.get(\"version\") if isinstance(d,dict) else None; print(v if isinstance(v,str) else \"\")" 2>/dev/null) || v=""; fi; if [ -n "$v" ]; then s="bkshading $v"; elif [ -e /opt/bkshading/bkshading ]; then s=$(timeout 10 /opt/bkshading/bkshading --version 2>/dev/null | head -n 1) || s=""; [ -n "$s" ] || s=unreadable; fi; echo "bkshading-service=$s";' \
     'echo END;'
 }
 
