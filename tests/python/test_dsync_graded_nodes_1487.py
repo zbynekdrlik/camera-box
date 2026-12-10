@@ -59,7 +59,7 @@ def test_the_handed_over_nodes_are_no_rows_and_the_graded_one_stays(tmp_path):
 def test_the_defaults_of_the_dsync_lists(tmp_path):
     r = _bash(tmp_path, 'printf "%s|%s|%s" "${DSYNC_SELF_UPGRADED_NODES-unset}" "$DSYNC_GRADED_NODES" '
                         '"$DSYNC_FLEET_HANDED_OVER"')
-    assert r.stdout == ("unset|alex-nb|iem-snv.lan companion-snv.lan resolume-pp.remote.lan 10.77.7.232 10.77.7.30"), r.stderr
+    assert r.stdout == ("unset|alex-nb|iem-snv.lan companion-snv.lan resolume-pp.remote.lan 10.77.7.32 10.77.7.30"), r.stderr
 
 
 def test_the_self_upgraded_mechanism_is_gone_with_its_consumers(tmp_path):
@@ -74,7 +74,7 @@ def test_the_self_upgraded_mechanism_is_gone_with_its_consumers(tmp_path):
     assert "self_upgraded" not in _UPGRADE.read_text()
 
 
-@pytest.mark.parametrize("host,rc", [("10.77.7.232", 0), ("10.77.7.30", 0), ("10.77.7.109", 1),
+@pytest.mark.parametrize("host,rc", [("10.77.7.32", 0), ("10.77.7.30", 0), ("10.77.7.109", 1),
                                      ("10.77.7.3", 1), ("10.77.7.300", 1)])
 def test_the_audio_vlan_pcs_are_handed_over_by_their_row_address(tmp_path, host, rc):
     r = _bash(tmp_path, f'set +e; dantesync_fleet_handed_over "{host}"; echo "rc=$?"')
@@ -178,8 +178,8 @@ def _stub_bin(tmp_path, versions):
 
 
 _HOSTS = ["10.77.9.6%d" % n for n in (2, 3, 5)] + ["10.77.9.202", "10.77.9.204", "resolume.lan",
-                                                   "10.77.7.232", "10.77.7.30", "resolume-pp.remote.lan", "10.77.7.109"]
-_DSYNC_OWNED = ("resolume-pp.remote.lan", "10.77.7.232", "10.77.7.30")
+                                                   "10.77.7.32", "10.77.7.30", "resolume-pp.remote.lan", "10.77.7.109"]
+_DSYNC_OWNED = ("resolume-pp.remote.lan", "10.77.7.32", "10.77.7.30")
 _HOME = "strih-snv stream-snv resolume-snv resolume-pp alex-nb"
 
 

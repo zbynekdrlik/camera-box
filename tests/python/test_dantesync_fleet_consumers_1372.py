@@ -137,9 +137,9 @@ def test_gate_fleet_a_stale_audio_node_drifts(tmp_path):
 
 def test_gate_fleet_never_dials_the_nodes_dsync_owns(tmp_path):
     """issue 1487, 15.11.2026: mbc + fohabl are dsync's completely -- no row, no read, no section."""
-    r, log = _gate(tmp_path, _all_on_pin(**{"10.77.7.232": "1.8.53", "10.77.7.30": "1.8.53"}), "--fleet")
+    r, log = _gate(tmp_path, _all_on_pin(**{"10.77.7.32": "1.8.53", "10.77.7.30": "1.8.53"}), "--fleet")
     assert r.returncode == 0, r.stdout + r.stderr
-    assert "10.77.7.232" not in log and "10.77.7.30" not in log
+    assert "10.77.7.32" not in log and "10.77.7.30" not in log
     assert "nodes dsync upgrades itself" not in r.stdout
     assert "SELF-" not in r.stdout + r.stderr
 
@@ -183,14 +183,14 @@ def test_upgrade_fleet_dry_run_covers_the_audio_vlan_with_their_credentials(tmp_
 
 def test_upgrade_fleet_never_lists_or_dials_the_nodes_dsync_owns(tmp_path):
     """issue 1487, 15.11.2026: mbc + fohabl are dsync's completely -- no row, never rolled or dialled."""
-    bindir, log = _stub_bin(tmp_path, _all_on_pin(**{"10.77.7.232": "1.8.53", "10.77.7.30": "1.8.53"}))
+    bindir, log = _stub_bin(tmp_path, _all_on_pin(**{"10.77.7.32": "1.8.53", "10.77.7.30": "1.8.53"}))
     env = _env(tmp_path, bindir, SSH_PASS="fleet-default", CAMBOX_OFFLINE_ACK="")
     r = subprocess.run(["bash", str(_UPGRADE), "--fleet", "--dry-run", "--target", _PIN],
                        capture_output=True, text=True, env=env)
     assert r.returncode == 0, r.stdout + r.stderr
     assert not re.search(r"^\s*(mbc|fohabl)\s", r.stdout, re.M), r.stdout
     assert "NOT ROLLED" not in r.stdout
-    assert "10.77.7.232" not in log.read_text() and "10.77.7.30" not in log.read_text()
+    assert "10.77.7.32" not in log.read_text() and "10.77.7.30" not in log.read_text()
 
 
 def test_upgrade_skips_a_node_whose_own_credential_is_missing(tmp_path):
@@ -218,7 +218,7 @@ def test_upgrade_verify_grades_an_audio_node_against_the_audio_grandmaster(tmp_p
     grandmaster for an audio node, and nothing for a video node (the gate keeps its own default)."""
     r = _source_upgrade(tmp_path, 'echo "A=[$(dantesync_gate_env_for alex-nb)]"; echo "V=[$(dantesync_gate_env_for cam3)]";'
                                   ' echo "U=[$(dantesync_gate_env_for nosuchbox)]"')
-    assert "A=[RIG_GRANDMASTER_IP=10.77.7.104]" in r.stdout, r.stdout + r.stderr
+    assert "A=[RIG_GRANDMASTER_IP=10.77.7.10]" in r.stdout, r.stdout + r.stderr
     assert "V=[]" in r.stdout and "U=[]" in r.stdout
     src = _UPGRADE.read_text()
     assert src.count('"${gate_env[@]}" "$HERE/dantesync-gate.sh"') == 2

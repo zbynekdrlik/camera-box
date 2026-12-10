@@ -126,19 +126,20 @@ DSYNC_GRADED_NODES="${DSYNC_GRADED_NODES-alex-nb}"
 # version gate's outside-fleet scan names them as handed over, never as an OUTSIDE-FLEET alarm.
 # resolume-pp joined on 15.11.2026 (dsync upgrades it over MCP; dsync is the only writer there), and
 # mbc + fohabl (10.77.7.30) the same day, by the address their rows dialled (mbc's entry below is its Dante
-# address fact, issue 1584).
+# address fact, issue 1584: its static address since 10.12.2026).
 # (The former DSYNC_SELF_UPGRADED_NODES middle state -- dsync upgrades, camera-box grades -- is gone:
 # its last nodes, mbc and fohabl, went to dsync completely.)
-DSYNC_FLEET_HANDED_OVER="${DSYNC_FLEET_HANDED_OVER-iem-snv.lan companion-snv.lan resolume-pp.remote.lan 10.77.7.232 10.77.7.30}"
+DSYNC_FLEET_HANDED_OVER="${DSYNC_FLEET_HANDED_OVER-iem-snv.lan companion-snv.lan resolume-pp.remote.lan 10.77.7.32 10.77.7.30}"
 
 # The audio-VLAN PTP grandmaster: an Audinate device, locked to the same clock as the video
-# grandmaster video-clock.lan (#1367 comment 5832526338). Since 25.9.2026 ~21:07 the leader is
-# 10.77.7.104 (MAC 00:1d:c1:08:02:14/15); the earlier leader 10.77.7.106 (00:1d:c1:1a:44:30) is
+# grandmaster video-clock.lan (#1367 comment 5832526338). The leader is the Yamaha AIC128-D primary
+# (MAC 00:1d:c1:08:02:14/15): 10.77.7.104 by DHCP from 25.9.2026 ~21:07, its static 10.77.7.10 since
+# 10.12.2026 (dcontroller#224, camera-box issue 1584); the earlier leader 10.77.7.106 (00:1d:c1:1a:44:30) is
 # unreachable. A 20-min FOH VBAN capture on 26.9. put the audio Dante rate within 0.06 ppm of the
 # video clock. There is no DNS name for it yet, so it is an address here -- the ONE place it is
 # written; the canonical audio config's gm_allowlist and the clock watchdog's audio grading both read
 # it from this variable.
-DANTESYNC_AUDIO_GM_HOST="${DANTESYNC_AUDIO_GM_HOST:-10.77.7.104}"
+DANTESYNC_AUDIO_GM_HOST="${DANTESYNC_AUDIO_GM_HOST:-10.77.7.10}"
 
 # The strih box fact files (scripts/strih-boxes/<box>.env, issue 1361) -- a venue role's grandmaster
 # is read from the ONE file whose STRIH_VENUE is that venue and whose STRIH_DANTESYNC_ROLE is `server`
