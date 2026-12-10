@@ -23,7 +23,7 @@ graded the relay / intercom / service pins or a scene's sender. Design: issue co
 - `recording-e2e.sh` preflight: `rig_pin_conformance_gate ... || exit 1` right after the camera-box and
   painter parity aligns (the measured set is on the candidate by then).
 - By hand from dev1: `bash -c '. scripts/lib/rig-pin-conformance.sh; rig_pin_conformance_gate scripts
-  newlevel 10.77.9.202 newlevel newlevel 10.77.9.204 newlevel newlevel ""'` (read-only, no lease needed).
+  newlevel "$(obs_fleet_host strih-snv)" newlevel newlevel "$(obs_fleet_host stream-snv)" newlevel newlevel ""'` (read-only, no lease needed).
 
 ## What it grades (`scripts/rig_pin_conformance.py`, pure; the lib only reads)
 
