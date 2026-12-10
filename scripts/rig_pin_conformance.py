@@ -15,11 +15,12 @@ This module is the PURE decision (pytest, no rig). scripts/lib/rig-pin-conforman
                      name, role, layout 1|0, dial, ack, `expect<TAB>app<TAB>value`,
                      `error<TAB>app<TAB>text`) and, when the box answered, `<NN>-<box>.read` (the
                      on-box read, ending `END`).
-  scenes             grade every `Cam N` scene of the strih OBS: --facts-file F (the gathered scene
-                     facts, a test / replay seam) or --host H (read over obs-websocket, --facts-out F
-                     keeps what was read for a re-grade), --jxs-facet F (event_jxs_windows_json's
-                     object for the strih) and --plans-dir DIR (the boxes' plans: a camera that did
-                     not answer and is outside the layout is not at this venue, its scene is a NOTE).
+  scenes             grade every `Cam N` scene of the strih OBS: every visible camera source must
+                     deliver. --facts-file F (the gathered scene facts, a test / replay seam) or
+                     --host H (read over obs-websocket, --facts-out F keeps what was read for a
+                     re-grade), --jxs-facet F (event_jxs_windows_json's object for the strih) and
+                     --plans-dir DIR (the boxes' plans: a camera that did not answer and is outside
+                     the layout is not at this venue, its scene is a NOTE).
   phone              the rows on stdin -> one plain Slovak line for the EVENT Discord confirmation.
 
 Every row is `PASS|FAIL|NOTE (pin) <box> / <app>: ...` or `... (scene) Cam N / <input>: ...`; exit 0 =
@@ -43,8 +44,8 @@ CAMERA_KINDS = (JXS_KIND, NDI_KIND)
 CAM_SCENE_RE = re.compile(r"^Cam ([0-9]+)$")
 _VER_RE = re.compile(r"([0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.]+)?)")
 _DSYNC_RE = re.compile(r"(?:dantesync|dsync) v?([0-9]+\.[0-9]+\.[0-9]+)")
-_INTERCOM_RE = re.compile(r"^intercom-cambox v?([0-9]+\.[0-9]+\.[0-9]+)(?: \(([0-9a-f]+)\))?")
-_SERVICE_RE = re.compile(r"^bkshading v?([0-9]+\.[0-9]+\.[0-9]+)")
+_INTERCOM_RE = re.compile(r"^intercom-cambox v?(\S+)(?:.*\(([0-9a-f]+)\))?\s*$")
+_SERVICE_RE = re.compile(r"^bkshading v?(\S+)\s*$")
 # The on-box read keys (scripts/lib/rig-pin-conformance.sh rig_pin_read_cmd).
 READ_KEY = {"camera-box": "camera-box", "bkshading-relay": "relay", "dsync": "dsync",
             "intercom-cambox": "intercom-cambox", "bkshading-service": "bkshading-service"}
@@ -143,22 +144,22 @@ def grade_app(name, app, want, error, raw):
     if state == "absent" and app in ABSENT_IS_NOTE:
         return row("NOTE", "pin", name, app, f"not installed on this box (pin {_want_text(want)})")
     if state != "ok":
-        return row("FAIL", "pin", name, app, f"live {state} ({raw or 'no answer'}), pin {_want_text(want)}")
+        return row("FAIL", "pin", name, app, f"reads {state} ({raw or 'no answer'}), pin {_want_text(want)}")
     accepted = []
     for w in want:
         kind, _, value = w.partition(" ")
         if app == "intercom-cambox" and kind == "commit":
             if commit and len(commit) >= 7 and value.startswith(commit):
-                return row("PASS", "pin", name, app, f"live {version} ({commit}), the declared TEST build")
+                return row("PASS", "pin", name, app, f"reads {version} ({commit}), the declared TEST build")
             accepted.append(f"test build {value[:12]}")
             continue
         if app == "intercom-cambox" and kind == "release":
             w = value
         accepted.append(w)
         if version == w:
-            return row("PASS", "pin", name, app, f"live {version}, pin {w}")
-    live = f"{version} ({commit})" if commit else version
-    return row("FAIL", "pin", name, app, f"live {live}, pin {_want_text(accepted)}")
+            return row("PASS", "pin", name, app, f"reads {version}, pin {w}")
+    have = f"{version} ({commit})" if commit else version
+    return row("FAIL", "pin", name, app, f"reads {have}, pin {_want_text(accepted)}")
 
 
 def grade_box(plan, read_text):
@@ -309,9 +310,10 @@ def _away_note(text, cam):
 
 
 def grade_scenes(facts, jxs_box, away=frozenset()):
-    """Every `Cam N` scene of the strih OBS must show at least one visible camera input that delivers.
-    A dead input beside a delivering one is a NOTE (the scene still shows a picture); a scene with none
-    FAILs, unless camera N is `away` (did not answer outside the layout): then its rows are NOTEs.
+    """Every `Cam N` scene of the strih OBS must show at least one visible camera input, and EVERY visible
+    camera input it shows must deliver: the stacking order is not graded, so a dead source above a live
+    one (a frozen last frame on program) never reads as a pass. A scene whose camera N is `away` (did not
+    answer outside the layout, or acked offline) has NOTE rows instead of FAILs.
     -> SceneGrade(rows, ok, healable): healable = every FAIL is a JPEG XS input still without frames."""
     if not isinstance(facts, dict) or not isinstance(facts.get("scenes"), dict) \
             or not isinstance(facts.get("inputs"), dict):
@@ -335,13 +337,10 @@ def grade_scenes(facts, jxs_box, away=frozenset()):
                 rows.append(row("FAIL", "scene", scene, "items", text))
                 healable = False
             continue
-        graded = [(s, *grade_source(s, facts, links)) for s in srcs]
-        shown = [s for s, ok, _t, _h in graded if ok]
-        for s, ok, text, heal in graded:
+        for s in srcs:
+            ok, text, heal = grade_source(s, facts, links)
             if ok:
                 rows.append(row("PASS", "scene", scene, s, text))
-            elif shown:
-                rows.append(row("NOTE", "scene", scene, s, f"{text} -- the scene shows {shown[0]} instead"))
             elif is_away:
                 rows.append(row("NOTE", "scene", scene, s, _away_note(text, cam)))
             else:
@@ -405,13 +404,13 @@ def _obs_rpc(host, port, password):
 # --------------------------------------------------------------------------- the owner's phone line
 
 _ROW_RE = re.compile(r"^FAIL \((pin|scene)\) (.+?) / (.+?): (.*)$")
-_LIVE_PIN_RE = re.compile(r"^live (.+?), pin (.+)$")
+_READ_PIN_RE = re.compile(r"^reads (.+?), pin (.+)$")
 PHONE_MAX_ITEMS = 6
 
 
 def phone_line(rows):
     """The FAIL rows -> ONE plain Slovak line for the EVENT Discord confirmation (rig-mode puts it on top),
-    "" when nothing failed. Names each box / app with its live value and pin; never a command."""
+    "" when nothing failed. Names each box / app with the version read and its pin; never a command."""
     items = []
     for r in rows:
         m = _ROW_RE.match(r.strip())
@@ -421,9 +420,9 @@ def phone_line(rows):
         if scope == "scene":
             items.append(f"{box}: {what} bez obrazu" if what != "items" else f"{box}: nič neukazuje")
             continue
-        lp = _LIVE_PIN_RE.match(text)
+        lp = _READ_PIN_RE.match(text)
         if lp:
-            items.append(f"{box} {what} beží {lp.group(1)}, pin {lp.group(2)}")
+            items.append(f"{box} {what} má {lp.group(1)}, pin {lp.group(2)}")
         elif what == "box":
             items.append(f"{box} neodpovedá (patrí do zapojenia)")
         else:

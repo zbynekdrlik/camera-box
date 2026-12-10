@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# airuleset:script-ok source-only lib (defines functions + two constants only) -- sourcing runs in the
+# airuleset:script-ok source-only lib (defines functions + three constants only) -- sourcing runs in the
 # CALLER's shell (rig-mode.sh, recording-e2e.sh, both `set -euo pipefail`), so strict mode here would
 # leak into it. Every public function is safe as a bare statement under errexit.
 #
@@ -47,11 +47,14 @@
 
 _RPC_LIB="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 RIG_PIN_SSH_OPTS=(-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=5)
+# The home strih: camera-set.sh's default measured set and camera_resolve's addresses are this box's rig.
+RIG_PIN_HOME_STRIH="strih-snv"
 
 # rig_pin_read_cmd -> the remote bash text: `camera-box=`, `relay=`, `root=` (bkshading_relay_versions_cmd,
-# reused), `dsync=` (dsync, else the pre-rename dantesync binary), `intercom-cambox=`, `bkshading-service=`
-# (each the program's first --version line, `absent` when it is not installed, `unreadable` when it
-# answers nothing), then `END`. Every statement ends with `;`.
+# reused: the installed binaries), `dsync=` (dsync, else the pre-rename dantesync binary), `intercom-cambox=`
+# (each the installed program's first --version line, `absent` when it is not installed, `unreadable` when
+# it answers nothing), `bkshading-service=` (the RUNNING service's 127.0.0.1:8770/api/version first, as
+# verify item 31 reads it, else the installed binary), then `END`. Every statement ends with `;`.
 rig_pin_read_cmd() {
   # shellcheck source=scripts/lib/bkshading-relay-version.sh
   ( . "$_RPC_LIB/bkshading-relay-version.sh" && bkshading_relay_versions_cmd )
@@ -59,7 +62,7 @@ rig_pin_read_cmd() {
   printf '%s\n' \
     'd=absent; for b in dsync dantesync; do if command -v "$b" >/dev/null 2>&1; then d=$(timeout 10 "$b" --version 2>/dev/null | tail -n 1) || d=""; [ -n "$d" ] || d=unreadable; break; fi; done; echo "dsync=$d";' \
     'i=absent; if [ -e /usr/local/bin/intercom-cambox ]; then i=$(timeout 10 /usr/local/bin/intercom-cambox --version 2>/dev/null | head -n 1) || i=""; [ -n "$i" ] || i=unreadable; fi; echo "intercom-cambox=$i";' \
-    's=absent; if [ -e /opt/bkshading/bkshading ]; then s=$(timeout 10 /opt/bkshading/bkshading --version 2>/dev/null | head -n 1) || s=""; [ -n "$s" ] || s=unreadable; fi; echo "bkshading-service=$s";' \
+    's=absent; v=""; if command -v curl >/dev/null 2>&1; then v=$(curl -fsS --max-time 3 http://127.0.0.1:8770/api/version 2>/dev/null | sed -n "s/.*\"version\"[[:space:]]*:[[:space:]]*\"\([^\"]*\)\".*/\1/p" | head -n 1) || v=""; fi; if [ -n "$v" ]; then s="bkshading $v"; elif [ -e /opt/bkshading/bkshading ]; then s=$(timeout 10 /opt/bkshading/bkshading --version 2>/dev/null | head -n 1) || s=""; [ -n "$s" ] || s=unreadable; fi; echo "bkshading-service=$s";' \
     'echo END;'
 }
 
@@ -172,7 +175,12 @@ rig_pin_plan() {
     done
     for rb in "strih|$strih" "stream|$stream"; do
       role="${rb%%|*}" host="${rb#*|}"
-      [ -n "$host" ] || continue
+      if [ -z "$host" ]; then
+        printf 'name\t%s\nrole\t%s\nlayout\t1\nerror\tdsync\tno %s address was given\n' "$role" "$role" "$role" \
+          >"$dir/${n}-${role}.plan"
+        n=$((n + 1))
+        continue
+      fi
       box="$(rig_pin_fact_box "$role" "$host")"
       {
         printf 'name\t%s\nrole\t%s\nlayout\t1\n' "${box:-$role}" "$role"
@@ -225,12 +233,15 @@ _rig_pin_count() {
 # rig_pin_scenes HERE DIR STRIH STRIH_USER STRIH_PW OBS_PW -> the scene rows of the last read; rc 0 = no
 # FAIL. Re-reads the JPEG XS counters while the only FAILs are inputs whose sender has not delivered a
 # window yet (the grade's exit 3), at most RIG_PIN_SCENE_TRIES reads; the scenes are read over
-# obs-websocket once.
+# obs-websocket once. Each grade (with its obs-websocket read) is bounded by RIG_PIN_SCENE_READ_TIMEOUT
+# (90 s; each request waits at most 10 s): a read that does not finish is a FAIL row.
 rig_pin_scenes() {
-  local here="$1" dir="$2" strih="$3" su="$4" sp="$5" obspw="${6-}" tries wait try rc=1 out=""
+  local here="$1" dir="$2" strih="$3" su="$4" sp="$5" obspw="${6-}" tries wait bound try rc=1 out=""
   local -a src
   tries="$(_rig_pin_count "${RIG_PIN_SCENE_TRIES-}" 3)"
   wait="$(_rig_pin_count "${RIG_PIN_SCENE_WAIT_S-}" 10)"
+  bound="$(_rig_pin_count "${RIG_PIN_SCENE_READ_TIMEOUT-}" 90)"
+  [ "$bound" -ge 1 ] || bound=90
   [ "$tries" -ge 1 ] || tries=1
   for ((try = 1; try <= tries; try++)); do
     # shellcheck source=/dev/null  # scripts/lib/event-jxs-facet.sh, linted on its own: following it pulls the
@@ -245,8 +256,12 @@ rig_pin_scenes() {
       src=(--host "$strih" --facts-out "$dir/scenes.json")
     fi
     rc=0
-    out="$(OBS_PASSWORD="$obspw" python3 "$here/rig_pin_conformance.py" scenes "${src[@]}" \
+    out="$(OBS_PASSWORD="$obspw" timeout "$bound" python3 "$here/rig_pin_conformance.py" scenes "${src[@]}" \
       --plans-dir "$dir" --jxs-facet "$dir/jxs.json")" || rc=$?
+    if [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; then
+      out="FAIL (scene) strih / scenes: the strih OBS scene read did not finish within ${bound} s"
+      break
+    fi
     [ "$rc" -eq 3 ] && [ "$try" -lt "$tries" ] || break
     echo "[pin] a JPEG XS camera scene has no frames yet (read $try of $tries) -- its sender may be starting, re-reading in ${wait} s"
     sleep "$wait"
@@ -260,6 +275,13 @@ rig_pin_conformance_gate() {
   local here="${1:-$_RPC_LIB/..}" campw="${2-}" strih="${3-}" su="${4-}" sp="${5-}" stream="${6-}"
   local tu="${7-}" tp="${8-}" obspw="${9-}" dir rc=0 rc2=0
   echo "[pin] issue 1588: rig pin conformance -- every pinned app on every rig box that answers (every cambox camera_resolve knows + strih ${strih:-?} + stream ${stream:-?}) and every strih Cam N scene on a live camera source"
+  local box
+  box="$(rig_pin_fact_box strih "$strih")"
+  if [ -n "$strih" ] && [ -n "$box" ] && [ "$box" != "$RIG_PIN_HOME_STRIH" ]; then
+    echo "FAIL (pin) ${box} / gate: this gate reads the home rig's cameras at their ${RIG_PIN_HOME_STRIH} addresses (camera_resolve); the strih passed (${strih}) is ${box} -- not graded"
+    echo "[pin] FAIL: the rig is NOT verified on its pins -- issue 1588"
+    return 1
+  fi
   if ! dir="$(mktemp -d "${TMPDIR:-/tmp}/rig-pin.XXXXXX")"; then
     echo "FAIL (pin) - / gate: no temp directory -- the rig pins are unverified"
     return 1
@@ -270,10 +292,10 @@ rig_pin_conformance_gate() {
   rig_pin_scenes "$here" "$dir" "$strih" "$su" "$sp" "$obspw" || rc2=$?
   rm -rf -- "$dir"
   if [ "$rc" -eq 0 ] && [ "$rc2" -eq 0 ]; then
-    echo "[pin] PASS: every answering rig box runs its pins and every Cam N scene shows a live camera source"
+    echo "[pin] PASS: every answering rig box carries its pinned apps and every Cam N scene shows a live camera source"
     return 0
   fi
-  echo "[pin] FAIL: the rig is NOT on its pins (see the FAIL rows above: box / app, live vs pin) -- issue 1588"
+  echo "[pin] FAIL: the rig is NOT on its pins (see the FAIL rows above: box / app, the version read vs the pin) -- issue 1588"
   return 1
 }
 
@@ -289,6 +311,7 @@ rig_pin_conformance_event_check() {
   [ "$rc" -ne 0 ] || return 0
   # shellcheck disable=SC2034  # the EVENT verdict rig-mode.sh folds into its exit
   EVENT_ASSERT_PASS=1
+  echo "WARNING issue 1588: the rig pin conformance gate FAILED (the FAIL rows above) -- EVENT mode exits non-zero; its RESULT line reads CONTRACT FAILED for this gate too." >&2
   note="$(printf '%s\n' "$out" | python3 "$here/rig_pin_conformance.py" phone 2>/dev/null)" || note=""
   [ -n "$note" ] || note="⚠️ Kontrola verzií v rigu (pin) ZLYHALA. Rig NIE JE pripravený na event. Napíš Claudovi, nech to skontroluje."
   if declare -F event_mode_discord_note_add >/dev/null; then
