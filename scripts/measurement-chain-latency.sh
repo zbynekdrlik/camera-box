@@ -82,7 +82,10 @@ done
 
 # shellcheck source=scripts/lib/obs-fleet.sh
 command -v obs_fleet_host >/dev/null 2>&1 || . "$HERE/lib/obs-fleet.sh"  # issue 1584: box addresses = fleet facts
-STREAM_HOST="${STREAM_HOST:-$(obs_fleet_host stream-snv)}"
+# an explicit STREAM_HOST wins; a fleet list without the row stops the probe here by name (exit 2), never a
+# meter read of an empty host and never the silent `set -e` death of a bare lookup
+STREAM_HOST="${STREAM_HOST:-}"
+[ -n "$STREAM_HOST" ] || STREAM_HOST="$(obs_fleet_host_required stream-snv measurement-chain-latency.sh STREAM_HOST)" || exit 2
 CAM2_HOST="${CAM2_HOST:-10.77.9.62}"
 CAM_PW="${CAM_PW:-newlevel}"
 export OBS_PASSWORD="${OBS_PASSWORD:-}"

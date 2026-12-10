@@ -400,6 +400,19 @@ lives on ONE fact line and every consumer reads it:
   `2>/dev/null || true` on a lookup a consumer dials. `obs_fleet_refuse_linux_target ""` refuses (an
   empty host is never "not a Linux box"). Pinned by `tests/python/test_fleet_host_fail_closed_1584.py`;
   a test override that runs one of these consumers carries the row (`test_stream_box_consumers_1462.py`).
+- **Every other default follows the same shape (the issue-1584 checklist line):** capture the override
+  (`X="${X:-}"`), then `[ -n "$X" ] || X="$(obs_fleet_host_required <box> <tool> X)" || <stop>`.
+  - A `set -euo pipefail` tool stops with exit 2/3 (`rig-dev-handover-check`, `rig-busy-gate` before
+    the lease, `av-soak`, `av-restart-matrix`, `background-load-bench`, `vban-receiver-bench`,
+    `measurement-chain-latency`, recording-e2e.sh's STRIH/STREAM); a bare `${X:-$(obs_fleet_host ...)}`
+    there died with rc 1 and NO message (the failing substitution is the assignment's status).
+  - `lipsync-test-mode` looks the stream box up in `start` only when the arrival verify runs (`stop`
+    needs none).
+  - A `set -uo pipefail` watchdog ends the lookup with `|| X=""` and names the miss: a single-box
+    watchdog refuses the pass FATAL rc 3 (asio-starve, cadence, ndi-halving), a multi-box one SKIPs
+    the box by name (obs-liveness, mv-fps), an OBS-WS leg reads unknown (optical-chain, cg-bridge).
+  - Pinned by `tests/python/test_fleet_host_required_consumers_1584.py` (each script run against an
+    override without the row, the box tools faked).
 - **The guard** `tests/python/test_fleet_address_literals_1584.py`: every address of the renumber table
   (old AND new) may appear only on its fact line, in `targets.md`, in an artifact generated from the
   facts (`scripts/ndi-discovery/ndi-config.v1.json`, the `.ps1` `-Ips` default, `bundle_state_video_nodes.py`,

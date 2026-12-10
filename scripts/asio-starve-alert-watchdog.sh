@@ -85,7 +85,11 @@ esac
 # -- config (all env-overridable) ---------------------------------------------------------------
 # The box whose OBS log carries the per-source `asrc: … starved_blocks=` lines, as "name|ip". The
 # ASIO inputs ('mbc' on Dante VSC, 'ASIO Input Capture' on VB-Matrix VASIO-8) live on the STREAM box.
-ASIO_STARVE_BOX="${ASIO_STARVE_BOX:-stream|$(obs_fleet_host stream-snv)}"  # issue 1584: the fleet fact
+# issue 1584: the fleet fact. An explicit ASIO_STARVE_BOX wins; a fleet list without the row is named here,
+# leaves the address empty and main refuses the pass (FATAL) -- never a log read of an empty host.
+if [ -z "${ASIO_STARVE_BOX:-}" ]; then
+  ASIO_STARVE_BOX="stream|$(obs_fleet_host_required stream-snv asio-starve-alert-watchdog.sh ASIO_STARVE_BOX)" || :
+fi
 ASIO_STARVE_NAME="${ASIO_STARVE_BOX%%|*}"; ASIO_STARVE_IP="${ASIO_STARVE_BOX##*|}"
 # Watched REAL ASIO source names, ';'-separated (names contain spaces). Default = the two real inputs;
 # the synthetic asrc repro sources ('test-audio' / 'fallback repro', which also starve by design) are
@@ -312,6 +316,11 @@ handle_source() {
 main() {
   log "pass start (dry_run=$DRY_RUN, box='$ASIO_STARVE_BOX', threshold=$ASIO_STARVE_THRESHOLD, sources='$ASIO_STARVE_SOURCES')"
   require_tools || { log "pass end (aborted: missing required tools)"; return 3; }
+  if [ -z "$ASIO_STARVE_IP" ]; then
+    log "FATAL: no address for the $ASIO_STARVE_NAME box (ASIO_STARVE_BOX='$ASIO_STARVE_BOX') -- refusing to run (an empty host reads every pass blind and never pages a starved source, issue 1584)"
+    log "pass end (aborted: no box address)"
+    return 3
+  fi
 
   # No-double-page guard: the stream box must be reachable per issue-1001's OWN on-disk state, else
   # issue-1001 already owns the page (and the OBS log can't be read anyway) -> every source SKIPs.

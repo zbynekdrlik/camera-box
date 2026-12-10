@@ -14,6 +14,8 @@ set -euo pipefail
 #   - (#830) a LIVE foreign lease holder past the wait budget -> OUTCOME=RIG_LEASE_HELD, exit 44.
 #   - (issue 1450) RIG_LEASE_RESOURCES names a resource scripts/rig-lease-resources.txt does not
 #     know, or the table is unreadable -> OUTCOME=RIG_LEASE_BAD_RESOURCES, exit 45 (never a wait).
+#   - (issue 1584) no strih / stream address (an OBS_FLEET list without the row, no STRIH_HOST /
+#     STREAM_HOST) -> the lookup's named ERROR line, exit 2, before the lease or any OBS read.
 #
 # These three distinct outcomes/exit codes let a human or agent tell "rig busy, re-run later" apart
 # from "runner/rig unreachable, fail-closed" apart from a genuine code regression in the E2E step
@@ -41,8 +43,12 @@ set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=scripts/lib/obs-fleet.sh
 command -v obs_fleet_host >/dev/null 2>&1 || . "$HERE/lib/obs-fleet.sh"  # issue 1584: box addresses = fleet facts
-STRIH_HOST="${STRIH_HOST:-$(obs_fleet_host strih-snv)}"
-STREAM_HOST="${STREAM_HOST:-$(obs_fleet_host stream-snv)}"
+# issue 1584: an explicit STRIH_HOST / STREAM_HOST wins; a fleet list without the row stops the gate here by
+# name (exit 2), before the lease or any OBS read -- never a poll of an empty host, never a silent `set -e` death
+STRIH_HOST="${STRIH_HOST:-}"
+[ -n "$STRIH_HOST" ] || STRIH_HOST="$(obs_fleet_host_required strih-snv rig-busy-gate.sh STRIH_HOST)" || exit 2
+STREAM_HOST="${STREAM_HOST:-}"
+[ -n "$STREAM_HOST" ] || STREAM_HOST="$(obs_fleet_host_required stream-snv rig-busy-gate.sh STREAM_HOST)" || exit 2
 OBS_PASSWORD="${OBS_PASSWORD:-}"
 OBS_PHASE2_PY="${OBS_PHASE2_PY:-$HERE/obs_phase2.py}"
 MAX_ITERATIONS="${RIG_BUSY_GATE_ITERATIONS:-30}"

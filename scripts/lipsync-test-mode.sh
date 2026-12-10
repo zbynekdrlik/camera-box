@@ -152,7 +152,9 @@ LIPSYNC_ARRIVAL_READ_ATTEMPTS="${LIPSYNC_ARRIVAL_READ_ATTEMPTS:-4}"      # pull+
 LIPSYNC_ARRIVAL_READ_RETRY_SLEEP="${LIPSYNC_ARRIVAL_READ_RETRY_SLEEP:-3}" # settle between those retries
 # The stream OBS box that carries the mbc measurement audio (targets.md; env names match
 # scripts/recording-e2e.sh so an operator setting them once covers both scripts).
-STREAM="${STREAM:-$(obs_fleet_host stream-snv)}"  # issue 1584: the fleet fact
+# issue 1584: else the stream-snv fleet fact, looked up by cmd_start when the arrival verify needs it (a
+# fleet list without the row stops the start by name there, before cam2 is touched; `stop` needs no stream).
+STREAM="${STREAM:-}"
 STREAM_USER="${STREAM_USER:-newlevel}"
 STREAM_PW="${STREAM_PW:-newlevel}"
 
@@ -346,6 +348,9 @@ cmd_start() {
     echo "[lipsync-test-mode] FAIL: $media not found -- run 'lipsync-asset.sh fetch' first" >&2
     exit 1
   }
+  if [ "$LIPSYNC_ARRIVAL_ENABLE" = "1" ] && [ -z "$STREAM" ]; then
+    STREAM="$(obs_fleet_host_required stream-snv lipsync-test-mode.sh STREAM)" || exit 2
+  fi
   # /run (tmpfs): cam2 is a READ-ONLY-root appliance (issue 547) -- /root is not writable, the
   # first live run failed the scp with `dest open "/root/lipsync-test.mp4": Failure`.
   local remote_media="/run/lipsync-test.mp4"

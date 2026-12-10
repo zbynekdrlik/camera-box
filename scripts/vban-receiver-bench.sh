@@ -160,8 +160,12 @@ EMULATOR="${VBAN_BENCH_EMULATOR:-$HERE/vban_emulator.py}"
 ANALYZE="$HERE/vban_sine_continuity.py"
 LOG_GRADE="$HERE/vban_bench_log.py"
 RIG_STATE="$HERE/av_soak_rig_state.py"
-STRIH_HOST="${STRIH_HOST:-$(obs_fleet_host strih-snv)}"
-STREAM_HOST="${STREAM_HOST:-$(obs_fleet_host stream-snv)}"
+# issue 1584: an explicit STRIH_HOST / STREAM_HOST wins; a fleet list without the row stops the bench here by
+# name (exit 3), before anything is dialled -- never an empty host, never a silent `set -e` death
+STRIH_HOST="${STRIH_HOST:-}"
+[ -n "$STRIH_HOST" ] || STRIH_HOST="$(obs_fleet_host_required strih-snv vban-receiver-bench.sh STRIH_HOST)" || exit 3
+STREAM_HOST="${STREAM_HOST:-}"
+[ -n "$STREAM_HOST" ] || STREAM_HOST="$(obs_fleet_host_required stream-snv vban-receiver-bench.sh STREAM_HOST)" || exit 3
 POLL_S="${VBAN_BENCH_POLL_S:-20}"
 OBS_TIMEOUT_S="${VBAN_BENCH_OBS_TIMEOUT_S:-30}"
 # The post-StopRecord settle poll (live 28.10.2026: OBS reads active while it finishes the file).

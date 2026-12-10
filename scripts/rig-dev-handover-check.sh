@@ -63,8 +63,12 @@ done
 # --- box addresses (env-overridable; issue 1584: the strih / stream ones are their fleet facts) ---
 # shellcheck source=scripts/lib/obs-fleet.sh
 command -v obs_fleet_host >/dev/null 2>&1 || . "$HERE/lib/obs-fleet.sh"  # issue 1584: box addresses = fleet facts
-STRIH_HOST="${STRIH_HOST:-$(obs_fleet_host strih-snv)}"
-STREAM_HOST="${STREAM_HOST:-$(obs_fleet_host stream-snv)}"
+# an explicit STRIH_HOST / STREAM_HOST wins; a fleet list without the row stops the check here by name
+# (exit 2) -- never a probe of an empty host, never the silent `set -e` death of a bare lookup
+STRIH_HOST="${STRIH_HOST:-}"
+[ -n "$STRIH_HOST" ] || STRIH_HOST="$(obs_fleet_host_required strih-snv rig-dev-handover-check.sh STRIH_HOST)" || exit 2
+STREAM_HOST="${STREAM_HOST:-}"
+[ -n "$STREAM_HOST" ] || STREAM_HOST="$(obs_fleet_host_required stream-snv rig-dev-handover-check.sh STREAM_HOST)" || exit 2
 IMAG_HOST="${IMAG_HOST:-10.77.9.182}"
 CAM2_HOST="${CAM2_HOST:-10.77.9.62}"
 CAM_PW="${CAM_PW:-newlevel}"
