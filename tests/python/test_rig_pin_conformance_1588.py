@@ -1,0 +1,541 @@
+"""Issue 1588 (owner 10.12.2026): one rig pin conformance gate for the EVENT switch and the E2E [0/8].
+
+The 10.12.2026 SNV rehearsal, verified live (issue 1588 body + comment 7599024425): the repo was in the
+`joint` layout (cam2/cam5 off every strih list), cam2 and cam5 ran camera-box 1.8.25 while the fleet ran
+1.8.30, cam5's relay ran 0.2.16 against its 0.2.17 pin, the strih-snv shading service ran 0.2.16 against
+0.2.17, and the operator's Cam 2 / Cam 5 scenes showed a `JXS camN src` nothing sent to. Every gate read
+green, because each derives its boxes from CAMERA_ACTIVE_SET and none reads the relay / intercom /
+service pins or a scene's sender.
+
+These tests build that rig with fakes (a PATH `sshpass` answering per box address, a scene-facts file,
+the JPEG XS window lines) and require the new gate to FAIL naming box + app + live + pin, while a rig on
+its pins passes. No box is contacted.
+"""
+import importlib.util
+import json
+import os
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[2]
+SCRIPTS = REPO / "scripts"
+LIB = SCRIPTS / "lib" / "rig-pin-conformance.sh"
+MODULE = SCRIPTS / "rig_pin_conformance.py"
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import rig_layout_tree_1569 as layout_tree  # noqa: E402
+
+
+def _load(name, path):
+    spec = importlib.util.spec_from_file_location(name, path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+ea = _load("event_assert_1588", SCRIPTS / "event_assert.py")
+
+
+def rpc_mod():
+    return _load("rig_pin_conformance_1588", MODULE)
+
+
+# ------------------------------------------------------------------------------------------------
+# The pins, read the way the gate's own readers read them (so the fixtures follow any pin bump).
+
+def _tag(pin_file):
+    m = re.search(r"^SHADING_RELEASE_TAG=v(\S+)$", (SCRIPTS / pin_file).read_text(), re.M)
+    return m.group(1)
+
+
+def relay_pin(box):
+    for line in (SCRIPTS / "shading-release-boxes.txt").read_text().splitlines():
+        parts = line.split("#")[0].split()
+        if len(parts) >= 2 and parts[0] == box:
+            return _tag(parts[1])
+    return _tag("shading-release.pin")
+
+
+DSYNC_PIN = re.search(r'^DANTESYNC_VERSION_PIN="\$\{DANTESYNC_VERSION_PIN:-([0-9.]+)\}"$',
+                      (SCRIPTS / "dantesync-version-gate.sh").read_text(), re.M).group(1)
+INTERCOM_PIN = re.search(r"^INTERCOM_CAMBOX_RELEASE_TAG=v(\S+)$",
+                         (SCRIPTS / "cambox-intercom-release.pin").read_text(), re.M).group(1)
+_MODES = re.search(r'^CAMERA_INTERCOM_MODES="\n(.*?)^"$', (SCRIPTS / "camera-set.sh").read_text(), re.M | re.S)
+INTERCOM_SERVICE = {ln.split()[0] for ln in _MODES.group(1).splitlines() if ln.split()[1:] == ["service"]}
+FLEET = "1.8.30"
+MAIN = "1.8.29"
+CAMS = [f"cam{n}" for n in range(1, 8)]
+CAM_IP = {f"cam{n}": f"10.77.9.6{n}" for n in range(1, 8)}
+STRIH_IP, STREAM_IP = "10.77.9.202", "10.77.9.204"
+JXS = "camera_box_jxs_source"
+
+
+def box_read(camera_box="absent", relay="absent", dsync=None, intercom="absent", service="absent"):
+    return "\n".join([
+        f"camera-box={camera_box}", f"relay={relay}", "root=ro,relatime",
+        f"dsync=dantesync {dsync or DSYNC_PIN}", f"intercom-cambox={intercom}",
+        f"bkshading-service={service}", "END", ""])
+
+
+def clean_cam(cam, **over):
+    kw = dict(camera_box=FLEET, relay=relay_pin(cam),
+              intercom=f"intercom-cambox {INTERCOM_PIN} (0123abcd)" if cam in INTERCOM_SERVICE else "absent")
+    kw.update(over)
+    return box_read(**kw)
+
+
+def jxs_line(t, name, frames):
+    return (f"{t}: [distroav] jxs-source '{name}': fps=30.00 frames={frames} lost_slices=0 concealed=0 "
+            f"undecodable=0 reopens=0 decoder_reopens=0 bpp=4.00 reports=5 (issue 1387)")
+
+
+def scene_facts(sources):
+    """{"Cam N": [(input name, kind, settings)]} -> the gathered scene facts."""
+    facts = {"scenes": {}, "inputs": {}}
+    for scene, items in sources.items():
+        facts["scenes"][scene] = [{"name": n, "enabled": True, "kind": "input"} for n, _, _ in items]
+        for n, kind, st in items:
+            facts["inputs"][n] = {"kind": kind, "settings": st}
+    return facts
+
+
+# ------------------------------------------------------------------------------------------------
+# Today's gates read the 10.12 rig green (why the issue exists): this part passes before AND after.
+
+def test_todays_event_jxs_item_passes_while_cam2_and_cam5_scenes_are_black():
+    declared = [f"JXS cam{n} src" for n in (1, 3, 4, 6, 7)]
+    facet = {"strih": {"head": "18:13:10.000", "declared": declared,
+                       "lines": [jxs_line("18:13:05.000", n, 150) for n in declared]}}
+    assert ea.jxs_live_ok(facet), "the EVENT contract's JPEG XS item reads the joint rig green"
+
+
+def test_todays_camera_box_gate_node_list_never_names_cam2_or_cam5():
+    out = subprocess.run(
+        ["bash", "-c", '. "$1"; camera_active_excluding "cam1 cam2"; camera_is_active cam2 || echo " no-cam2"',
+         "x", str(SCRIPTS / "camera-set.sh")],
+        env={**os.environ, "CAMERA_ACTIVE_SET": "cam1 cam3 cam4 cam6 cam7"}, capture_output=True, text=True)
+    assert out.returncode == 0, out.stderr
+    assert "cam5" not in out.stdout and "no-cam2" in out.stdout, out.stdout
+
+
+# ------------------------------------------------------------------------------------------------
+# The pure box grade.
+
+def plan(name, role="cambox", layout=1, dial="10.0.0.1", ack=None, **expect):
+    lines = [f"name\t{name}", f"role\t{role}", f"layout\t{layout}"]
+    if dial:
+        lines.append(f"dial\t{dial}")
+    if ack:
+        lines.append(f"ack\t{ack}")
+    for app, values in expect.items():
+        app = app.replace("_", "-")
+        for v in values:
+            lines.append(f"expect\t{app}\t{v}" if not v.startswith("ERR:") else f"error\t{app}\t{v[4:]}")
+    return rpc_mod().parse_plan("\n".join(lines))
+
+
+def fails(rows):
+    return [r for r in rows if r.startswith("FAIL ")]
+
+
+def test_an_old_camera_box_outside_the_measured_set_fails_by_name():
+    m = rpc_mod()
+    rows = m.grade_box(plan("cam2", layout=0, camera_box=[MAIN, FLEET]), box_read(camera_box="1.8.25"))
+    assert rows == [f"FAIL (pin) cam2 / camera-box: live 1.8.25, pin {MAIN} or {FLEET}"]
+
+
+def test_a_relay_off_its_per_box_pin_fails_and_on_it_passes():
+    m = rpc_mod()
+    rows = m.grade_box(plan("cam5", bkshading_relay=["0.2.17"]), box_read(relay="0.2.16"))
+    assert rows == ["FAIL (pin) cam5 / bkshading-relay: live 0.2.16, pin 0.2.17"]
+    assert not fails(m.grade_box(plan("cam2", bkshading_relay=["0.1.2"]), box_read(relay="0.1.2")))
+
+
+def test_the_strih_shading_service_off_its_pin_fails():
+    m = rpc_mod()
+    p = plan("strih-snv", role="strih", bkshading_service=["0.2.17"], dsync=[DSYNC_PIN])
+    rows = m.grade_box(p, box_read(service="bkshading 0.2.16"))
+    assert fails(rows) == ["FAIL (pin) strih-snv / bkshading-service: live 0.2.16, pin 0.2.17"]
+
+
+def test_dsync_off_the_fleet_pin_or_missing_fails():
+    m = rpc_mod()
+    assert fails(m.grade_box(plan("cam3", dsync=[DSYNC_PIN]), box_read(dsync="1.0.0")))
+    rows = m.grade_box(plan("cam3", dsync=[DSYNC_PIN]), box_read().replace(f"dsync=dantesync {DSYNC_PIN}", "dsync=absent"))
+    assert rows == [f"FAIL (pin) cam3 / dsync: live absent (absent), pin {DSYNC_PIN}"]
+    renamed = box_read().replace(f"dsync=dantesync {DSYNC_PIN}", f"dsync=dsync {DSYNC_PIN}")
+    assert not fails(m.grade_box(plan("cam3", dsync=[DSYNC_PIN]), renamed)), "the renamed binary's line reads too"
+
+
+def test_the_intercom_service_is_graded_against_its_release_or_test_build():
+    m = rpc_mod()
+    p = plan("cam7", intercom_cambox=["release 1.9.47"])
+    assert not fails(m.grade_box(p, box_read(intercom="intercom-cambox 1.9.47 (abc1234)")))
+    assert fails(m.grade_box(p, box_read(intercom="intercom-cambox 1.9.40 (abc1234)")))
+    assert fails(m.grade_box(p, box_read())), "a `service` camera with no program installed fails"
+    sha = "0123abcd" * 5  # a synthetic, well-formed 40-hex commit
+    t = plan("cam7", intercom_cambox=[f"commit {sha}"])
+    assert not fails(m.grade_box(t, box_read(intercom=f"intercom-cambox 1.9.48 ({sha})")))
+    assert not fails(m.grade_box(t, box_read(intercom=f"intercom-cambox 1.9.48 ({sha[:8]})")))
+    assert fails(m.grade_box(t, box_read(intercom="intercom-cambox 1.9.48 (ffffffff)")))
+    assert fails(m.grade_box(t, box_read(intercom="intercom-cambox 1.9.48 (0123)"))), "a short prefix never matches"
+
+
+def test_a_relay_never_provisioned_is_a_note_and_a_missing_binary_fails():
+    m = rpc_mod()
+    rows = m.grade_box(plan("cam6", bkshading_relay=["0.2.17"]), box_read(relay="absent"))
+    assert rows[0].startswith("NOTE (pin) cam6 / bkshading-relay")
+    assert fails(m.grade_box(plan("cam6", bkshading_relay=["0.2.17"]), box_read(relay="missing-binary")))
+
+
+def test_an_unread_box_is_a_note_outside_the_layout_and_a_fail_inside():
+    m = rpc_mod()
+    assert m.grade_box(plan("cam1", layout=0, camera_box=[FLEET]), None)[0].startswith("NOTE (pin) cam1 / box")
+    assert m.grade_box(plan("cam3", layout=1, camera_box=[FLEET]), "")[0].startswith("FAIL (pin) cam3 / box")
+    cut = box_read(camera_box=FLEET).replace("END\n", "")
+    assert m.grade_box(plan("cam3", layout=1, camera_box=[FLEET]), cut)[0].startswith("FAIL (pin) cam3 / box")
+    acked = m.grade_box(plan("cam3", layout=1, ack="grabber away", camera_box=[FLEET]), None)
+    assert acked[0].startswith("NOTE (pin) cam3 / box") and "grabber away" in acked[0]
+
+
+def test_an_unreadable_pin_fails_closed():
+    m = rpc_mod()
+    rows = m.grade_box(plan("cam3", bkshading_relay=["ERR:no pin file"]), box_read(relay="0.2.17"))
+    assert fails(rows) and "no pin file" in rows[0]
+    assert fails(m.grade_box(plan("strih", role="strih", dial=None, dsync=["ERR:no fact file"]), None))
+
+
+def test_the_cameras_away_from_the_venue_are_the_unanswering_note_boxes(tmp_path):
+    m = rpc_mod()
+    (tmp_path / "10-cam1.plan").write_text("name\tcam1\nrole\tcambox\ndial\t10.0.0.1\nlayout\t0\n")
+    (tmp_path / "11-cam2.plan").write_text("name\tcam2\nrole\tcambox\ndial\t10.0.0.2\nlayout\t0\n"
+                                           f"expect\tcamera-box\t{FLEET}\n")
+    (tmp_path / "11-cam2.read").write_text(box_read(camera_box="1.8.25"))
+    (tmp_path / "12-cam3.plan").write_text("name\tcam3\nrole\tcambox\ndial\t10.0.0.3\nlayout\t1\n")
+    (tmp_path / "13-cam4.plan").write_text("name\tcam4\nrole\tcambox\ndial\t10.0.0.4\nlayout\t1\nack\tbattery\n")
+    assert m.away_cameras(str(tmp_path)) == {"cam1", "cam4"}, \
+        "cam2 answered (graded), cam3 is in the layout (a FAIL, never away)"
+    assert m.away_cameras(str(tmp_path / "missing")) == set()
+
+
+# ------------------------------------------------------------------------------------------------
+# The pure scene grade (the Cam 2 / Cam 5 black case).
+
+def jxs_facet(live):
+    return {"head": "18:13:10.000", "lines": [jxs_line("18:13:05.000", n, 150) for n in live]}
+
+
+def test_a_cam_scene_showing_a_jxs_input_nothing_sends_to_fails():
+    m = rpc_mod()
+    facts = scene_facts({f"Cam {n}": [(f"JXS cam{n} src", JXS, {"jxs_port": 7000 + n})] for n in (2, 3, 5)})
+    g = m.grade_scenes(facts, jxs_facet(["JXS cam3 src"]))
+    assert not g.ok and g.healable, "a sender that has not delivered yet may still come up"
+    assert [r.split(":")[0] for r in fails(g.rows)] == ["FAIL (scene) Cam 2 / JXS cam2 src",
+                                                        "FAIL (scene) Cam 5 / JXS cam5 src"]
+    assert "PASS (scene) Cam 3 / JXS cam3 src: 150 frames in the newest JPEG XS window" in g.rows
+
+
+def test_zero_frames_a_stale_window_or_an_unread_counter_fails():
+    m = rpc_mod()
+    facts = scene_facts({"Cam 3": [("JXS cam3 src", JXS, {})]})
+    zero = {"head": "18:13:10.000", "lines": [jxs_line("18:13:05.000", "JXS cam3 src", 0)]}
+    stale = {"head": "18:13:10.000", "lines": [jxs_line("18:12:05.000", "JXS cam3 src", 150)]}
+    for facet, healable in ((zero, True), (stale, True), (None, False), ({"head": "", "lines": []}, False)):
+        g = m.grade_scenes(facts, facet)
+        assert not g.ok and g.healable == healable, (facet, g)
+
+
+def test_an_ndi_input_with_no_sender_fails_and_with_one_passes():
+    m = rpc_mod()
+    bad = m.grade_scenes(scene_facts({"Cam 2": [("NDI cam2", "ndi_source", {"ndi_source_name": ""})]}), None)
+    assert not bad.ok and not bad.healable
+    good = m.grade_scenes(scene_facts({"Cam 2": [("NDI cam2", "ndi_source", {"ndi_source_name": "CAM2 (usb)"})]}),
+                          None)
+    assert good.ok and good.rows == ["PASS (scene) Cam 2 / NDI cam2: NDI sender 'CAM2 (usb)'"]
+
+
+def test_a_dead_input_beside_a_delivering_one_is_a_note_and_the_scene_passes():
+    m = rpc_mod()
+    facts = scene_facts({"Cam 3": [("JXS cam3 src", JXS, {}), ("NDI cam3", "ndi_source", {"ndi_source_name": ""})]})
+    g = m.grade_scenes(facts, jxs_facet(["JXS cam3 src"]))
+    assert g.ok, g.rows
+    assert "NOTE (scene) Cam 3 / NDI cam3: a visible NDI input with no sender -- black on program -- the scene " \
+           "shows JXS cam3 src instead" in g.rows
+
+
+def test_a_black_scene_of_a_camera_away_from_the_venue_is_a_note_and_never_a_pass():
+    m = rpc_mod()
+    facts = scene_facts({"Cam 3": [("JXS cam3 src", JXS, {})], "Cam 6": [("JXS cam6 src", JXS, {})],
+                         "Cam 7": [("JXS cam7 src", JXS, {})]})
+    g = m.grade_scenes(facts, jxs_facet(["JXS cam3 src", "JXS cam7 src"]), away={"cam6", "cam7"})
+    assert g.ok, g.rows
+    assert any(r.startswith("NOTE (scene) Cam 6 / JXS cam6 src:") and "cam6 did not answer and is outside the "
+               "layout" in r for r in g.rows), g.rows
+    assert "PASS (scene) Cam 7 / JXS cam7 src: 150 frames in the newest JPEG XS window" in g.rows
+    present = m.grade_scenes(facts, jxs_facet(["JXS cam3 src", "JXS cam7 src"]), away={"cam7"})
+    assert not present.ok and fails(present.rows)[0].startswith("FAIL (scene) Cam 6 / JXS cam6 src"), \
+        "a camera that answered (or is in the layout) is graded whatever the layout says"
+
+
+def test_hidden_items_groups_nested_scenes_and_a_scene_with_no_camera():
+    m = rpc_mod()
+    facts = {"scenes": {
+        "Cam 1": [{"name": "grp", "enabled": True, "kind": "group"}],
+        "grp": [{"name": "JXS cam1 src", "enabled": True, "kind": "input"}],
+        "Cam 4": [{"name": "inner", "enabled": True, "kind": "scene"},
+                  {"name": "NDI cam4", "enabled": False, "kind": "input"}],
+        "inner": [{"name": "JXS cam4 src", "enabled": True, "kind": "input"}],
+        "Cam 6": [{"name": "browser", "enabled": True, "kind": "input"},
+                  {"name": "JXS cam6 src", "enabled": False, "kind": "input"}],
+        "Moderatori": [{"name": "NDI cam4", "enabled": True, "kind": "input"}]},
+        "inputs": {"JXS cam1 src": {"kind": JXS, "settings": {}}, "JXS cam4 src": {"kind": JXS, "settings": {}},
+                   "JXS cam6 src": {"kind": JXS, "settings": {}}, "browser": {"kind": "browser_source"},
+                   "NDI cam4": {"kind": "ndi_source", "settings": {"ndi_source_name": ""}}}}
+    g = m.grade_scenes(facts, jxs_facet(["JXS cam1 src", "JXS cam4 src", "JXS cam6 src"]))
+    assert not g.ok and not g.healable
+    assert fails(g.rows) == ["FAIL (scene) Cam 6 / items: no visible camera source"], g.rows
+    assert "PASS (scene) Cam 1 / JXS cam1 src: 150 frames in the newest JPEG XS window" in g.rows
+    assert all("Moderatori" not in r for r in g.rows), "only the operator's Cam N scenes are graded"
+
+
+def test_unread_scene_facts_fail_closed():
+    m = rpc_mod()
+    for facts in (None, {}, {"scenes": {}, "inputs": {}}, {"scenes": {"Cam 2": None}, "inputs": {}}):
+        g = m.grade_scenes(facts, jxs_facet([]))
+        assert not g.ok and not g.healable, facts
+
+
+def test_the_scene_gather_reads_the_cam_scenes_over_obs_websocket():
+    m = rpc_mod()
+    calls = []
+    answers = {
+        ("GetSceneList", None): {"scenes": [{"sceneName": "Cam 2"}, {"sceneName": "Cam 3"}, {"sceneName": "PRO"}]},
+        ("GetInputList", None): {"inputs": [{"inputName": "JXS cam2 src", "unversionedInputKind": JXS},
+                                            {"inputName": "NDI cam3", "unversionedInputKind": "ndi_source"},
+                                            {"inputName": "logo", "unversionedInputKind": "image_source"}]},
+        ("GetInputSettings", "JXS cam2 src"): {"inputSettings": {"jxs_port": 7002}},
+        ("GetInputSettings", "NDI cam3"): {"inputSettings": {"ndi_source_name": "CAM3 (usb)"}},
+        ("GetSceneItemList", "Cam 2"): {"sceneItems": [{"sourceName": "JXS cam2 src", "sceneItemEnabled": True,
+                                                        "sourceType": "OBS_SOURCE_TYPE_INPUT"}]},
+        ("GetSceneItemList", "Cam 3"): {},
+    }
+
+    def rpc(req, data=None, ignore_err=False):
+        assert ignore_err, "every read is ignore_err: an error reads as unread, never a crash"
+        calls.append(req)
+        assert not req.startswith(("Set", "Create", "Remove")), req
+        key = (req, (data or {}).get("sceneName") or (data or {}).get("inputName"))
+        return answers.get(key, {})
+
+    facts = m.gather_scene_facts(rpc)
+    assert facts["scenes"] == {"Cam 2": [{"name": "JXS cam2 src", "enabled": True, "kind": "input"}], "Cam 3": None}
+    assert set(facts["inputs"]) == {"JXS cam2 src", "NDI cam3"}
+    json.dumps(facts)  # the --facts-out file: plain JSON
+    g = m.grade_scenes(facts, jxs_facet(["JXS cam2 src"]))
+    assert not g.ok and "FAIL (scene) Cam 3 / items: a scene or group in it could not be read" in g.rows
+
+
+def test_the_phone_line_names_each_failure_plainly():
+    m = rpc_mod()
+    rows = ["PASS (pin) cam3 / camera-box: live 1.8.30, pin 1.8.30",
+            "FAIL (pin) cam2 / camera-box: live 1.8.25, pin 1.8.29 or 1.8.30",
+            "FAIL (pin) strih-snv / bkshading-service: live 0.2.16, pin 0.2.17",
+            "FAIL (scene) Cam 2 / JXS cam2 src: a visible JPEG XS input with no receive window"]
+    line = m.phone_line(rows)
+    assert line.startswith("⚠️ Verzie appiek v rigu NESEDIA")
+    for part in ("cam2 camera-box beží 1.8.25, pin 1.8.29 or 1.8.30",
+                 "strih-snv bkshading-service beží 0.2.16, pin 0.2.17", "Cam 2: JXS cam2 src bez obrazu"):
+        assert part in line, line
+    assert m.phone_line(rows[:1]) == ""
+
+
+# ------------------------------------------------------------------------------------------------
+# The bash gate end to end on a fake rig: one fake `sshpass` answers per box address.
+
+FAKE_SSHPASS = r'''#!@PY@
+import os, sys
+args = sys.argv[1:]
+cmd = args[-1]
+host = next(a.split("@", 1)[1] for a in args[:-1] if "@" in a)
+log = os.environ["FAKE_LOG"]
+prior = open(log).read().count("  jxs") if os.path.exists(log) else 0
+with open(log, "a") as fh:
+    fh.write(host + ("  jxs" if "jxs-(source|output)" in cmd else "") + "\n")
+if "jxs-(source|output)" in cmd:
+    seq = os.environ["FAKE_JXS"].split(os.pathsep)
+    sys.stdout.write(open(seq[min(prior, len(seq) - 1)]).read())
+    sys.exit(0)
+if "echo END" not in cmd:
+    sys.exit(3)
+p = os.path.join(os.environ["FAKE_BOXES"], host + ".read")
+if not os.path.exists(p):
+    sys.exit(255)
+sys.stdout.write(open(p).read())
+'''
+
+
+def run_gate(tmp_path, reads, scenes, jxs_live, layout="joint", measured="cam1 cam3 cam4 cam6 cam7", tail="",
+             jxs_later=None):
+    """jxs_live = the live JPEG XS inputs of the strih's first read; jxs_later = those of every later read."""
+    fbin = tmp_path / "bin"
+    fbin.mkdir()
+    (fbin / "sshpass").write_text(FAKE_SSHPASS.replace("@PY@", sys.executable))
+    (fbin / "sshpass").chmod(0o755)
+    boxes = tmp_path / "reads"
+    boxes.mkdir()
+    for host, text in reads.items():
+        (boxes / f"{host}.read").write_text(text)
+    seq = []
+    for i, live in enumerate([jxs_live] if jxs_later is None else [jxs_live, jxs_later]):
+        f = tmp_path / f"jxs{i}.txt"
+        f.write_text("".join(f"W:{jxs_line('18:13:05.000', n, 150)}\n" for n in live) + "HEAD:18:13:10.000\n")
+        seq.append(str(f))
+    (tmp_path / "scenes.json").write_text(json.dumps(scenes))
+    facts_dir = layout_tree.boxes_as(layout, tmp_path / "strih-boxes")
+    driver = tmp_path / "driver.sh"
+    driver.write_text(f"""set -euo pipefail
+. "{LIB}"
+rig_pin_conformance_gate "{SCRIPTS}" pw {STRIH_IP} newlevel pw {STREAM_IP} newlevel pw "" && echo RC=0 || echo RC=$?
+{tail}
+""")
+    env = {"PATH": f"{fbin}:/usr/bin:/bin", "HOME": str(tmp_path), "FAKE_BOXES": str(boxes),
+           "FAKE_JXS": os.pathsep.join(seq), "FAKE_LOG": str(tmp_path / "ssh.log"),
+           "STRIH_BOXES_DIR": str(facts_dir), "DANTESYNC_FLEET_STRIH_BOXES_DIR": str(facts_dir),
+           "RIG_PIN_CAMERA_BOX_ACCEPT": f"{MAIN} {FLEET}", "RIG_PIN_SCENE_FACTS": str(tmp_path / "scenes.json"),
+           "RIG_PIN_SCENE_WAIT_S": "0", "CAMERA_ACTIVE_SET": measured, "TMPDIR": str(tmp_path)}
+    r = subprocess.run(["bash", str(driver)], env=env, capture_output=True, text=True, timeout=120)
+    return r, (tmp_path / "ssh.log").read_text().splitlines() if (tmp_path / "ssh.log").exists() else []
+
+
+def rig_reads(**over):
+    reads = {CAM_IP[c]: clean_cam(c) for c in CAMS}
+    reads[STRIH_IP] = box_read(service=f"bkshading {relay_pin('strih-snv')}")
+    reads[STREAM_IP] = box_read()
+    reads.update(over)
+    return reads
+
+
+def all_cam_scenes():
+    return scene_facts({f"Cam {n}": [(f"JXS cam{n} src", JXS, {"jxs_port": 7000 + n})] for n in range(1, 8)})
+
+
+ALL_LIVE = [f"JXS cam{n} src" for n in range(1, 8)]
+
+
+def test_the_10_12_rig_fails_the_gate_naming_box_app_live_and_pin(tmp_path):
+    reads = rig_reads(**{
+        CAM_IP["cam2"]: clean_cam("cam2", camera_box="1.8.25"),
+        CAM_IP["cam5"]: clean_cam("cam5", camera_box="1.8.25", relay="0.2.16"),
+        STRIH_IP: box_read(service="bkshading 0.2.16"),
+    })
+    live = [f"JXS cam{n} src" for n in (1, 3, 4, 6, 7)]
+    r, dialed = run_gate(tmp_path, reads, all_cam_scenes(), live)
+    out = r.stdout
+    assert r.returncode == 0 and "RC=1" in out, (out, r.stderr)
+    for row in (f"FAIL (pin) cam2 / camera-box: live 1.8.25, pin {MAIN} or {FLEET}",
+                f"FAIL (pin) cam5 / camera-box: live 1.8.25, pin {MAIN} or {FLEET}",
+                f"FAIL (pin) cam5 / bkshading-relay: live 0.2.16, pin {relay_pin('cam5')}",
+                f"FAIL (pin) strih-snv / bkshading-service: live 0.2.16, pin {relay_pin('strih-snv')}"):
+        assert row in out, (row, out)
+    assert "FAIL (scene) Cam 2 / JXS cam2 src" in out and "FAIL (scene) Cam 5 / JXS cam5 src" in out, out
+    assert not [ln for ln in out.splitlines() if ln.startswith("FAIL") and ("cam3 /" in ln or "Cam 3 /" in ln)]
+    # Every camera camera_resolve knows is dialed (not only the measured set), plus strih + stream,
+    # each ONCE for its read; the strih's bounded JPEG XS log tail is re-read while only senders that
+    # may still be starting fail (3 reads by default), and the final verdict is still a FAIL.
+    assert sorted(d for d in dialed if not d.endswith("jxs")) == sorted([*CAM_IP.values(), STRIH_IP, STREAM_IP])
+    assert [d for d in dialed if d.endswith("jxs")] == [f"{STRIH_IP}  jxs"] * 3
+    assert out.count("re-reading in 0 s") == 2, out
+
+
+def test_a_rig_on_its_pins_passes(tmp_path):
+    r, dialed = run_gate(tmp_path, rig_reads(), all_cam_scenes(), ALL_LIVE, layout="separate", measured="cam2 cam3 cam5")
+    assert "RC=0" in r.stdout and "FAIL" not in r.stdout, (r.stdout, r.stderr)
+    assert "[pin] PASS" in r.stdout
+    assert [d for d in dialed if d.endswith("jxs")] == [f"{STRIH_IP}  jxs"], "a clean read is never repeated"
+
+
+def test_a_sender_that_comes_up_within_the_re_reads_passes(tmp_path):
+    first = [n for n in ALL_LIVE if n != "JXS cam5 src"]
+    r, _ = run_gate(tmp_path, rig_reads(), all_cam_scenes(), first, layout="separate", measured="cam2 cam3 cam5",
+                    jxs_later=ALL_LIVE)
+    assert "RC=0" in r.stdout and "read 1 of 3" in r.stdout, (r.stdout, r.stderr)
+    assert "FAIL" not in r.stdout, r.stdout
+
+
+def test_an_unreachable_camera_is_a_note_outside_the_layout_and_a_fail_inside(tmp_path):
+    reads = rig_reads()
+    del reads[CAM_IP["cam6"]]      # a Poprad camera: outside the SNV `separate` layout
+    del reads[CAM_IP["cam3"]]      # an SNV camera the layout lists
+    live = [n for n in ALL_LIVE if n not in ("JXS cam6 src", "JXS cam3 src")]
+    r, _ = run_gate(tmp_path, reads, all_cam_scenes(), live, layout="separate", measured="cam2 cam3 cam5")
+    assert "NOTE (pin) cam6 / box: did not answer (outside the layout" in r.stdout, r.stdout
+    assert "FAIL (pin) cam3 / box: did not answer, and it is in the layout" in r.stdout, r.stdout
+    assert "NOTE (scene) Cam 6 / JXS cam6 src:" in r.stdout, "the Poprad camera's idle scene is no FAIL"
+    assert "FAIL (scene) Cam 3 / JXS cam3 src:" in r.stdout, "the SNV camera's black scene is"
+    assert "RC=1" in r.stdout
+
+
+def test_the_event_check_fails_the_switch_and_puts_the_line_on_top_of_the_phone_message(tmp_path):
+    msg = tmp_path / "discord.txt"
+    msg.write_text("✅ EVENT kontrakt potvrdený\n")
+    tail = f"""set +e
+. "{SCRIPTS / 'lib' / 'event-mode-discord-confirm.sh'}"
+EVENT_ASSERT_PASS=0
+EVENT_ASSERT_DISCORD_MSG_PATH="{msg}"
+STRIH_IP={STRIH_IP}; STREAM_IP={STREAM_IP}; CAM_PW=pw
+rig_pin_conformance_event_check "{SCRIPTS}"
+echo "EVENT_ASSERT_PASS=$EVENT_ASSERT_PASS"
+"""
+    reads = rig_reads(**{CAM_IP["cam2"]: clean_cam("cam2", camera_box="1.8.25")})
+    r, _ = run_gate(tmp_path, reads, all_cam_scenes(), ALL_LIVE, layout="separate", measured="cam2 cam3 cam5",
+                    tail=tail)
+    assert "EVENT_ASSERT_PASS=1" in r.stdout, (r.stdout, r.stderr)
+    first = msg.read_text().splitlines()[0]
+    assert first.startswith("⚠️ Verzie appiek v rigu NESEDIA") and "cam2 camera-box beží 1.8.25" in first, first
+    assert "EVENT kontrakt" in msg.read_text()
+
+
+def test_the_read_command_is_one_bounded_read_ending_in_end(tmp_path):
+    r = subprocess.run(["bash", "-c", '. "$1"; rig_pin_read_cmd', "x", str(LIB)], capture_output=True, text=True)
+    cmd = r.stdout
+    assert r.returncode == 0 and cmd.rstrip().endswith("echo END;"), cmd
+    for key in ("camera-box=", "relay=", "dsync=", "intercom-cambox=", "bkshading-service="):
+        assert key in cmd, key
+    for stop in ("systemctl stop", "systemctl restart", "remount", "rm -"):
+        assert stop not in cmd, stop
+    fbin = tmp_path / "bin"
+    fbin.mkdir()
+    (fbin / "dantesync").write_text("#!/bin/sh\necho 'dantesync 1.20.0'\n")
+    (fbin / "dantesync").chmod(0o755)
+    run = subprocess.run(["bash", "-c", cmd], capture_output=True, text=True, timeout=60,
+                         env={"PATH": f"{fbin}:/usr/bin:/bin"})
+    assert run.stdout.rstrip().endswith("END"), run.stdout
+    assert "dsync=dantesync 1.20.0" in run.stdout, "a box still on the pre-rename binary names its version"
+    bare = subprocess.run(["bash", "-c", cmd], capture_output=True, text=True, timeout=60, env={"PATH": "/usr/bin:/bin"})
+    assert "dsync=absent" in bare.stdout or "dsync=dsync " in bare.stdout or "dsync=dantesync " in bare.stdout
+
+
+# ------------------------------------------------------------------------------------------------
+# The two call sites, each ONE sourced-helper call (.claude/rules/static-anchor-tests.md).
+
+def test_rig_mode_event_runs_the_gate_after_the_contract_verdict():
+    s = (SCRIPTS / "rig-mode.sh").read_text()
+    assert s.count('. "$RIG_MODE_DIR/lib/rig-pin-conformance.sh"') == 1
+    start = s.index("event_mode_assert() {")
+    body = s[start:s.index("\n}\n", start)]
+    call = body.index('\n  rig_pin_conformance_event_check "$here"\n')
+    assert body.index('echo "$EVENT_ASSERT_SUMMARY"') < call < body.index('rm -f "$facts_json"'), body[-800:]
+    assert s.count("rig_pin_conformance_event_check") == 1
+
+
+def test_the_e2e_runs_the_gate_in_the_0_8_preflight_after_the_aligns():
+    s = (SCRIPTS / "recording-e2e.sh").read_text()
+    assert s.count('. "$HERE/lib/rig-pin-conformance.sh"') == 1
+    call = ('\nrig_pin_conformance_gate "$HERE" "$CAM_PW" "$STRIH" "$STRIH_USER" "$STRIH_PW" "$STREAM" '
+            '"$STREAM_USER" "$STREAM_PW" "${OBS_PASSWORD:-}" || exit 1\n')
+    assert s.count(call) == 1, "one bare column-0 call whose FAIL ends the run"
+    at = s.index(call)
+    assert s.index('frame_probe_parity_align_before_gate "cam2=root@$PAINTER_IP"') < at
+    assert at < s.index("--frame-probe-only") and at < s.index("StartRecord on strih")
+    assert s.count("rig_pin_conformance_gate") == 1
