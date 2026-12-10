@@ -13,7 +13,9 @@ and fail, python3 logs any `obs_phase2.py` call (the OBS-WS client) and runs eve
     missing tool, and reads nothing;
   * a watchdog whose OBS read is one leg of its verdict (optical-chain, cg-bridge) reads that leg as UNKNOWN
     and never dials the OBS-WS of no host;
-  * a one-shot tool stops with the helper's named error and a non-zero exit before it dials anything.
+  * a one-shot tool stops with the helper's named error and a non-zero exit before it dials anything;
+  * the relay deploy's live-broadcast guard (the same class, found by the lane review) never reads one box alone;
+  * a row that is there with an EMPTY host is named as such ("row has no address"), never as a missing row.
 """
 import os
 import subprocess
@@ -48,11 +50,11 @@ def _exe(path, body):
     return path
 
 
-def _env(tmp_path, extra):
+def _env(tmp_path, extra, fakes=None):
     b = tmp_path / "bin"
     b.mkdir()
     for tool in ("sshpass", "ssh", "scp", "curl"):
-        _exe(b / tool, _DIAL)
+        _exe(b / tool, (fakes or {}).get(tool, _DIAL))
     _exe(b / "python3", _PY)
     e = {k: v for k, v in os.environ.items() if not k.startswith(_SCRUB_PREFIXES)}
     e["PATH"] = "%s:%s" % (b, os.environ["PATH"])
@@ -62,9 +64,9 @@ def _env(tmp_path, extra):
     return e
 
 
-def _run(tmp_path, argv, extra):
+def _run(tmp_path, argv, extra, fakes=None):
     return subprocess.run([str(a) for a in argv], capture_output=True, text=True, timeout=120,
-                          env=_env(tmp_path, extra), cwd=str(ROOT))
+                          env=_env(tmp_path, extra, fakes), cwd=str(ROOT))
 
 
 def _dialed(tmp_path):
@@ -80,6 +82,11 @@ def _probe(tmp_path):
 def _named(stderr, box, var=None):
     # obs_fleet_host_required's line: the box and (when the consumer has one) the override variable
     return ("no '%s' row" % box) in stderr and (var is None or var in stderr)
+
+
+def _named_no_address(stderr, box, var):
+    # the same line for a row that is there with an EMPTY host: it says so, never "no row"
+    return ("'%s' row has no address" % box) in stderr and ("no '%s' row" % box) not in stderr and var in stderr
 
 
 # --- the multi-box watchdogs: SKIP the box by name ----------------------------------------------------------------
@@ -104,7 +111,7 @@ def test_obs_liveness_skips_a_box_whose_row_has_no_address_by_name(tmp_path):
     polled = [ln for ln in _dialed(tmp_path).splitlines() if ln.startswith("probe ")]
     assert polled and all("=:" not in ln for ln in polled), polled
     assert "stream-snv=10.77.9.204:30" in polled[0], polled
-    assert _named(r.stderr, "strih-snv", "STRIH_HOST") and "SKIP" in r.stderr, r.stderr
+    assert _named_no_address(r.stderr, "strih-snv", "STRIH_HOST") and "SKIP" in r.stderr, r.stderr
 
 
 def test_obs_liveness_names_a_missing_row_and_its_override(tmp_path):
@@ -112,6 +119,10 @@ def test_obs_liveness_names_a_missing_row_and_its_override(tmp_path):
     assert r.returncode == 0, r.stderr
     assert "=:" not in _dialed(tmp_path)
     assert _named(r.stderr, "strih-snv", "STRIH_HOST"), r.stderr
+    # no box left to poll: said so by name, the probe is not run with an empty --box list (its argparse
+    # refusal used to read as a "probe/binary failure")
+    assert "no box with an address" in r.stderr and "probe/binary failure" not in r.stderr, r.stderr
+    assert not [ln for ln in _dialed(tmp_path).splitlines() if ln.startswith("probe ")], _dialed(tmp_path)
 
 
 def test_mv_fps_skips_a_box_without_an_address_by_name(tmp_path):
@@ -144,13 +155,24 @@ def test_a_single_box_watchdog_refuses_a_pass_with_no_box_address(tmp_path, scri
 
 # --- an OBS-WS leg of a verdict reads UNKNOWN, never dials no host -------------------------------------------------
 
+# cam2 answers the painter probe: a painter EXPECTED (pidfile + enabled unit) but DEAD
+_DEAD_PAINTER = ('#!/usr/bin/env bash\nprintf "%s %s\\n" "$(basename "$0")" "$*" >> "$DIAL_LOG"\n'
+                 'printf "PID_PRESENT|1\\nPID_ALIVE|0\\nSVC_ENABLED|1\\nSVC_ACTIVE|0\\n"\n')
+
+
 def test_optical_chain_reads_no_strih_without_its_row(tmp_path):
     r = _run(tmp_path, ["bash", SCRIPTS / "optical-chain-alert-watchdog.sh", "--dry-run"],
              {"OBS_FLEET": ONLY_STREAM, "PAINTER_IP": "192.0.2.62",
-              "OPTICAL_CHAIN_ALERT_STATE_FILE": str(tmp_path / "s")})
+              "OPTICAL_CHAIN_ALERT_STATE_FILE": str(tmp_path / "s"),
+              "CAMERA_BOX_RIG_HEARTBEAT": str(tmp_path / "no-heartbeat")},
+             fakes={"sshpass": _DEAD_PAINTER})
     assert r.returncode == 0, r.stderr
     assert "obs_phase2.py" not in _dialed(tmp_path), _dialed(tmp_path)
     assert _named(r.stderr, "strih-snv", "STRIH"), r.stderr
+    # the unread optical leg is UNKNOWN, so a dead painter still counts as the incident -- never the
+    # optical-OK veto that would suppress the page
+    assert "optical=UNKNOWN" in r.stderr and "verdict=alert:PAINTER-DEAD" in r.stderr, r.stderr
+    assert "optical-ok" not in r.stderr, r.stderr
 
 
 def test_cg_bridge_reads_no_strih_without_its_row(tmp_path):
@@ -205,3 +227,25 @@ def test_the_e2e_stops_by_name_without_a_program_box_row(tmp_path, fleet, box):
     assert r.returncode == 2, (r.returncode, r.stderr[-2000:])
     assert _named(r.stderr, box) and "recording-e2e.sh" in r.stderr, r.stderr[-2000:]
     assert _dialed(tmp_path) == "", _dialed(tmp_path)
+
+
+# --- the same class outside the 16 (lane review): the relay deploy's live-broadcast guard ---------------------
+
+@pytest.mark.parametrize("fleet, box, var", _BOTH)
+def test_the_relay_deploy_guard_never_reads_one_box_without_the_other_row(tmp_path, fleet, box, var):
+    # No --box: the guard's strih/stream are the SNV fleet pair. The old pair lookup ran both substitutions in
+    # ONE assignment (its status = the last one's), so a missing strih row left STRIH_HOST "" and the guard
+    # read the stream box alone (fail-open) and deployed; a missing stream row died with rc 1 and no message.
+    sys.path.insert(0, str(HERE))
+    import test_bkshading_deploy_relay_808 as relay  # noqa: E402  (its fake box + fake idle obs_phase2.py)
+    fake_bin = tmp_path / "bkshading-relay"
+    fake_bin.write_bytes(b"RELAYBINARYCONTENT")
+    args = ["--host", "192.0.2.61", "--binary", str(fake_bin)]
+    env, log = relay._rig_env(str(tmp_path), relay._local_sha(str(fake_bin)))
+    env.update(relay.pin_for_args(args))
+    env["OBS_FLEET"] = fleet
+    r = _run(tmp_path, ["bash", SCRIPTS / "bkshading-deploy-relay.sh", *args], env)
+    assert r.returncode != 0, r.stdout + r.stderr
+    assert _named(r.stderr, box, var), r.stderr
+    calls = open(log).read() if os.path.exists(log) else ""
+    assert "remount,rw" not in calls and "SCP" not in calls, "the box was touched: " + calls
