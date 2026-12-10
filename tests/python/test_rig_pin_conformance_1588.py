@@ -476,6 +476,18 @@ def test_an_unreachable_camera_is_a_note_outside_the_layout_and_a_fail_inside(tm
     assert "RC=1" in r.stdout
 
 
+def test_the_layout_is_the_strih_cameras_and_the_measured_set_together(tmp_path):
+    reads = rig_reads()
+    for cam in ("cam3", "cam6", "cam7"):
+        del reads[CAM_IP[cam]]
+    # `separate`: strih-snv's STRIH_CAMERAS = 2 3 5. The measured set leaves cam3 out (a camera with no
+    # picture, issue 1547) and measures cam7 beside them: both belong to the layout, cam6 to neither.
+    r, _ = run_gate(tmp_path, reads, all_cam_scenes(), ALL_LIVE, layout="separate", measured="cam2 cam5 cam7")
+    assert "FAIL (pin) cam3 / box: did not answer, and it is in the layout" in r.stdout, r.stdout
+    assert "FAIL (pin) cam7 / box: did not answer, and it is in the layout" in r.stdout, r.stdout
+    assert "NOTE (pin) cam6 / box: did not answer (outside the layout" in r.stdout, r.stdout
+
+
 def test_the_event_check_fails_the_switch_and_puts_the_line_on_top_of_the_phone_message(tmp_path):
     msg = tmp_path / "discord.txt"
     msg.write_text("✅ EVENT kontrakt potvrdený\n")
