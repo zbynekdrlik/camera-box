@@ -22,7 +22,7 @@ VENUES = {'pp': [{'name': 'strih-pp',
           'role': 'stream',
           'url': 'http://10.77.9.204:8899/video-connections.json'},
          {'name': 'cam1', 'kind': 'cambox', 'url': 'http://10.77.9.61:8896/video.json'},
-         {'name': 'cam3', 'kind': 'cambox', 'url': 'http://10.77.9.63:8896/video.json'},
          {'name': 'cam4', 'kind': 'cambox', 'url': 'http://10.77.9.64:8896/video.json'},
+         {'name': 'cam5', 'kind': 'cambox', 'url': 'http://10.77.9.65:8896/video.json'},
          {'name': 'cam6', 'kind': 'cambox', 'url': 'http://10.77.9.66:8896/video.json'},
          {'name': 'cam7', 'kind': 'cambox', 'url': 'http://10.77.9.67:8896/video.json'}]}

@@ -45,11 +45,12 @@ TARGETS = {
 DEFAULT_SET = {"separate": "cam2 cam3 cam5", "joint": " ".join(JOINT_CAMS)}
 
 
-def test_the_joint_layout_leaves_cam2_and_cam5_out():
-    assert rig_layout.JOINT_OFF == ("2", "5"), (
-        'owner 1.12.2026 ~17:20, "Na zajtra musia byt funkcne kamery 13467": cam2 and cam5 off, cam1 cam3 cam4 '
-        "cam6 cam7 on strih-snv; the 2.12.2026 6-camera measurement (E2E 46836302239) failed under the event load")
-    assert JOINT_CAMS == ["cam1", "cam3", "cam4", "cam6", "cam7"]
+def test_the_joint_layout_leaves_cam2_and_cam3_out():
+    assert rig_layout.JOINT_OFF == ("2", "3"), (
+        'owner 10.12.2026 ~22:16, "ked nemas cam3 tak zarad inu": the Saturday five-camera set with cam5 in place '
+        "of the powered-off cam3 (was 2 and 5, owner 1.12.2026 13467); the 2.12.2026 6-camera measurement "
+        "(E2E 46836302239) failed under the event load, so it stays five")
+    assert JOINT_CAMS == ["cam1", "cam4", "cam5", "cam6", "cam7"]
 
 
 def _env(boxes=None, **over):
@@ -104,13 +105,13 @@ def test_the_layouts_declare_the_approved_values(layout):
             "strih-pp": ("1 4 6 7", "10.76.9", PP_RELAYS, "1:7001 4:7004 6:7006 7:7007", "70", "0", "on"),
         },
         "joint": {
-            # Owner 1.12.2026: every joint camera on JPEG XS ("AKE NDI KAMERY!!!"), and the joint rig is
-            # cameras 1 3 4 6 7 ("Na zajtra musia byt funkcne kamery 13467"): cam2 and cam5 off.
+            # Owner 1.12.2026: every joint camera on JPEG XS ("AKE NDI KAMERY!!!"). Owner 10.12.2026 ~22:16
+            # ("ked nemas cam3 tak zarad inu"): cameras 1 4 5 6 7, cam5 in place of the powered-off cam3.
             "strih-snv": (
-                "1 3 4 6 7", "direct",
-                "1=sbc-relay@register:cam1-shading 3=sbc-relay@register:cam3-shading "
+                "1 4 5 6 7", "direct",
+                "1=sbc-relay@register:cam1-shading "
                 "4=sbc-relay@register:cam4-shading 6=cambox-relay@10.77.9.66:8771 7=cambox-relay@10.77.9.67:8771",
-                "1:7001 3:7003 4:7004 6:7006 7:7007", "70", "4", "on"),
+                "1:7001 4:7004 5:7000 6:7006 7:7007", "70", "4", "on"),
             "strih-pp": ("none",) * 7,
         },
     }[name]
@@ -527,8 +528,8 @@ def _panel(box, boxes):
 def test_the_shading_panel_lists_the_boxs_cameras_and_none_on_a_strih_without_them(joint):
     cams = {c["id"]: c for c in _panel("strih-snv", joint)["camera"]}
     assert list(cams) == JOINT_CAMS and not any(c.get("visiting") for c in cams.values())
-    assert {c: cams[c]["address"] for c in ("cam1", "cam3", "cam4")} == {
-        c: f"register:{c}-shading" for c in ("cam1", "cam3", "cam4")}
+    assert {c: cams[c]["address"] for c in ("cam1", "cam4")} == {
+        c: f"register:{c}-shading" for c in ("cam1", "cam4")}
     relays = dict(e.split("=", 1) for e in rig_layout.LAYOUTS["joint"]["strih-snv"]["STRIH_BKSHADING_RELAYS"].split())
     boxed = [c for c in JOINT_CAMS if not relays.get(c[3:], "").startswith("sbc-relay@")]  # a relay on the cambox
     assert boxed, "a joint camera on its own cambox relay"
