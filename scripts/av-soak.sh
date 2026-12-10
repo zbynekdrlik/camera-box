@@ -188,8 +188,7 @@ case "$HOURS" in '' | *[!0-9.]* | *.*.*) die 3 "--hours must be a non-negative n
 DURATION_S="$(awk -v h="$HOURS" 'BEGIN { printf "%d", h * 3600 + 0.5 }')"
 
 OBS_DIR="${AV_SOAK_OBS_DIR:-$HERE}"
-# issue 1584: an explicit STRIH_HOST / STREAM_HOST wins; a fleet list without the row stops the soak here by
-# name (exit 3), before anything is dialled -- never an empty host, never a silent `set -e` death
+# issue 1584: an explicit STRIH_HOST / STREAM_HOST wins; a fleet list without the row stops here by name (exit 3)
 STRIH_HOST="${STRIH_HOST:-}"
 [ -n "$STRIH_HOST" ] || STRIH_HOST="$(obs_fleet_host_required strih-snv av-soak.sh STRIH_HOST)" || exit 3
 STREAM_HOST="${STREAM_HOST:-}"

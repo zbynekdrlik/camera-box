@@ -408,9 +408,15 @@ lives on ONE fact line and every consumer reads it:
     there died with rc 1 and NO message (the failing substitution is the assignment's status).
   - `lipsync-test-mode` looks the stream box up in `start` only when the arrival verify runs (`stop`
     needs none).
-  - A `set -uo pipefail` watchdog ends the lookup with `|| X=""` and names the miss: a single-box
-    watchdog refuses the pass FATAL rc 3 (asio-starve, cadence, ndi-halving), a multi-box one SKIPs
-    the box by name (obs-liveness, mv-fps), an OBS-WS leg reads unknown (optical-chain, cg-bridge).
+  - A `set -uo pipefail` watchdog ends the lookup with `|| X=""` (or `|| :` for a `name|ip` spec,
+    which leaves the address field empty) and names the miss: a single-box watchdog refuses the pass
+    FATAL rc 3 (asio-starve, cadence, ndi-halving), a multi-box one SKIPs the box by name (obs-liveness,
+    mv-fps; no box left = a named "no box with an address" line, the probe not run), an OBS-WS leg
+    reads unknown (optical-chain, cg-bridge).
+  - The relay deploy's guard pair (`bkshading-deploy-relay.sh`, no `--box`) looks each box up on its
+    own line, exit 1: one assignment of two substitutions takes the LAST one's status, so a missing
+    strih row let the live-broadcast guard read the stream box alone.
+  - The helper names the two misses apart: `has no '<box>' row` / `'s '<box>' row has no address`.
   - Pinned by `tests/python/test_fleet_host_required_consumers_1584.py` (each script run against an
     override without the row, the box tools faked).
 - **The guard** `tests/python/test_fleet_address_literals_1584.py`: every address of the renumber table

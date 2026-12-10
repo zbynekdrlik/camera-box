@@ -145,6 +145,11 @@ measure_boxes() {
     fi
     box_args+=(--box "${name}=${host}:${fps}")
   done
+  # issue 1584: no box with an address (every row missing / empty, or none home) = nothing measured; the
+  # probe is never run with an empty --box list (its argparse refusal read as a probe failure)
+  POLLED_BOXES=$(( ${#box_args[@]} / 2 ))
+  VERDICT_LINES=""
+  [ "$POLLED_BOXES" -gt 0 ] || return 0
   VERDICT_LINES="$(python3 "$PROBE_PY" "${box_args[@]}" \
     --window-s "$WINDOW_S")" || true
 }
@@ -198,6 +203,10 @@ main() {
   log "pass start (dry_run=$DRY_RUN, threshold=$CONFIRM_THRESHOLD, window=${WINDOW_S}s)"
 
   measure_boxes
+  if [ "${POLLED_BOXES:-0}" -eq 0 ]; then
+    log "no box with an address to poll this pass (issue 1584: the fleet list / overrides name none, see above) — nothing to decide"
+    return 0
+  fi
   if [ -z "${VERDICT_LINES:-}" ]; then
     log "ERROR: no verdict lines from obs-liveness-probe.py (probe/binary failure) — nothing to decide this pass"
     return 0

@@ -242,10 +242,12 @@ obs_fleet_host() {
 # caller stops by name instead of handing an empty host on (issue 1584 review: a `$(obs_fleet_host X)`
 # default turned a missing row into ssh `newlevel@`, a silent alarm, a plan for no box).
 obs_fleet_host_required() {
-  local name="${1:-}" tool="${2:-this tool}" var="${3:-}" h=""
+  local name="${1:-}" tool="${2:-this tool}" var="${3:-}" h="" what
   h="$(obs_fleet_host "$name")" || h=""
   if [ -z "$h" ]; then
-    echo "ERROR: ${tool}: the fleet list has no '${name}' row (scripts/lib/obs-fleet.sh, or the OBS_FLEET override)${var:+ and ${var} is unset} -- no address to dial, refusing an empty host (issue 1584)" >&2
+    what=" has no '${name}' row"
+    _obs_fleet_entry "$name" >/dev/null && what="'s '${name}' row has no address"
+    echo "ERROR: ${tool}: the fleet list${what} (scripts/lib/obs-fleet.sh, or the OBS_FLEET override)${var:+ and ${var} is unset} -- no address to dial, refusing an empty host (issue 1584)" >&2
     return 1
   fi
   printf '%s' "$h"

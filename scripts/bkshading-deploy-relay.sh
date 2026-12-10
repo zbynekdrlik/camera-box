@@ -367,7 +367,11 @@ else
         exit 1
       }
     else
-      _guard_hosts="$(obs_fleet_host strih-snv) $(obs_fleet_host stream-snv)"
+      # issue 1584: each box its own required lookup -- one assignment of two substitutions took the LAST
+      # one's status, so a fleet list without the strih row let the guard read the stream box alone
+      _guard_strih="$(obs_fleet_host_required strih-snv bkshading-deploy-relay.sh STRIH_HOST)" || exit 1
+      _guard_stream="$(obs_fleet_host_required stream-snv bkshading-deploy-relay.sh STREAM_HOST)" || exit 1
+      _guard_hosts="$_guard_strih $_guard_stream"
     fi
     STRIH_HOST="${_guard_hosts%% *}" STREAM_HOST="${_guard_hosts##* }"
   fi
