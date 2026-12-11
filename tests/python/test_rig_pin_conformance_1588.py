@@ -465,11 +465,10 @@ def test_the_10_12_rig_fails_the_gate_naming_box_app_live_and_pin(tmp_path):
     assert not [ln for ln in out.splitlines() if ln.startswith("FAIL (scene)")], out
     assert not [ln for ln in out.splitlines() if ln.startswith("FAIL") and ("cam3 /" in ln or "Cam 3 /" in ln)]
     # Every camera camera_resolve knows is dialed (not only the measured set), plus strih + stream,
-    # each ONCE for its read; the strih's bounded JPEG XS log tail is re-read while only senders that
-    # may still be starting fail (3 reads by default), and the final verdict is still a FAIL.
+    # each ONCE for its read. The black scenes are outside the layout (NOTEs), so the strih's JPEG XS
+    # log tail is read once: nothing in the layout is waiting for a sender.
     assert sorted(d for d in dialed if not d.endswith("jxs")) == sorted([*CAM_IP.values(), STRIH_IP, STREAM_IP])
-    assert [d for d in dialed if d.endswith("jxs")] == [f"{STRIH_IP}  jxs"] * 3
-    assert out.count("re-reading in 0 s") == 2, out
+    assert [d for d in dialed if d.endswith("jxs")] == [f"{STRIH_IP}  jxs"]
 
 
 def test_a_rig_on_its_pins_passes(tmp_path):
@@ -572,8 +571,12 @@ def test_the_phone_layout_line_names_only_answering_black_cameras_outside_the_la
 
 def test_a_black_camera_scene_alone_fails_the_gate(tmp_path):
     live = [n for n in ALL_LIVE if n != "JXS cam2 src"]
-    r, _ = run_gate(tmp_path, rig_reads(), all_cam_scenes(), live, layout="separate", measured="cam2 cam3 cam5")
+    r, dialed = run_gate(tmp_path, rig_reads(), all_cam_scenes(), live, layout="separate", measured="cam2 cam3 cam5")
     assert "RC=1" in r.stdout and "[pin] FAIL" in r.stdout, r.stdout
+    # The strih's bounded JPEG XS log tail is re-read while only senders that may still be starting fail
+    # (3 reads by default), and the final verdict is still a FAIL.
+    assert [d for d in dialed if d.endswith("jxs")] == [f"{STRIH_IP}  jxs"] * 3
+    assert r.stdout.count("re-reading in 0 s") == 2, r.stdout
     assert not [ln for ln in r.stdout.splitlines() if ln.startswith("FAIL (pin)")], "every box is on its pins"
     assert "FAIL (scene) Cam 2 / JXS cam2 src:" in r.stdout, r.stdout
 
