@@ -136,14 +136,19 @@ def analyze(probe_text, box_reachable, threshold_db):
 
 
 MARKER_GUARD_MAX_AGE_S = 30.0
+# The sampler's own chain minimum (scripts/program_audio.py, pinned equal by a test): a chain this long
+# is the sync marker; in-band content yields shorter ones.
+MARKER_CHAIN_MIN = 4
 
 
 def marker_verdict(guard_text, max_age_s=MARKER_GUARD_MAX_AGE_S):
     """issue 1553: the program-audio guard's JSON (strih-snv :8891/program-audio.json) -> (verdict, reason).
-    MARKER_OK = the guard reads MEASUREMENT (the sync marker decodes); NO_MARKER = a fresh FOREIGN or
-    SILENT read with 0 markers decoded (the marker is missing: a level alone cannot tell it from a foreign
-    signal; a FOREIGN read whose markers still decode is MARKER_OK, a null count UNKNOWN); UNKNOWN = an
-    unreadable, stale (age_s > max_age_s or absent) or UNKNOWN guard read, which never pages."""
+    MARKER_OK = MEASUREMENT, or a FOREIGN read whose marker CHAIN is intact (>= MARKER_CHAIN_MIN: the marker
+    is there, FOREIGN is another fault such as an unreadable program tree); NO_MARKER = a fresh SILENT read
+    (the sampler clears the marker span on silence) or a fresh FOREIGN read with a short or empty chain (the
+    raw marker word count is diagnostics only: in-band audio yields stray CRC-valid words); UNKNOWN = a
+    FOREIGN read with no full marker span yet, or an unreadable, stale (age_s > max_age_s or absent) or
+    UNKNOWN guard read, which never pages."""
     try:
         d = json.loads(guard_text or "")
     except (ValueError, TypeError):
@@ -155,18 +160,19 @@ def marker_verdict(guard_text, max_age_s=MARKER_GUARD_MAX_AGE_S):
         return "UNKNOWN", f"guard read is stale or has no age (age_s={age})"
     if verdict == "MEASUREMENT":
         return "MARKER_OK", f"MEASUREMENT, markers {d.get('markers_decoded')}"
-    if verdict in ("FOREIGN", "SILENT"):
-        markers = d.get("markers_decoded")
-        if not isinstance(markers, int) or isinstance(markers, bool):
-            return "UNKNOWN", f"{verdict} but no full marker span yet (markers_decoded={markers})"
-        if markers > 0:
-            # the marker decodes; FOREIGN here is another fault (e.g. an unreadable program tree), not a missing marker
-            return "MARKER_OK", f"{verdict} but markers {markers} decode"
-        advisory = ((d.get("cg") or {}).get("advisory") or {}).get("text") or ""
-        reason = (f"{verdict}, rms {d.get('rms_dbfs')} dBFS, markers {d.get('markers_decoded')}"
-                  + (f"; {advisory}" if advisory else ""))
-        return "NO_MARKER", reason
-    return "UNKNOWN", f"guard verdict {verdict!r}"
+    if verdict not in ("FOREIGN", "SILENT"):
+        return "UNKNOWN", f"guard verdict {verdict!r}"
+    chain = d.get("marker_chain")
+    if verdict == "FOREIGN":
+        if not isinstance(chain, int) or isinstance(chain, bool):
+            return "UNKNOWN", f"FOREIGN but no full marker span yet (marker_chain={chain})"
+        if chain >= MARKER_CHAIN_MIN:
+            # the marker chain is intact; FOREIGN here is another fault (e.g. an unreadable program tree)
+            return "MARKER_OK", f"FOREIGN but the marker chain {chain} is intact"
+    advisory = ((d.get("cg") or {}).get("advisory") or {}).get("text") or ""
+    reason = (f"{verdict}, rms {d.get('rms_dbfs')} dBFS, markers {d.get('markers_decoded')}, chain {chain}"
+              + (f"; {advisory}" if advisory else ""))
+    return "NO_MARKER", reason
 
 
 def _fmt(v):
