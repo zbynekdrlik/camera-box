@@ -105,6 +105,7 @@ cambox_tally_live_program() {
         if [ -n "${!k:-}" ]; then printf 'export %s=%q\n' "$k" "${!k}"; else printf 'unset %s\n' "$k"; fi
     done
     printf 'TALLY_FW_DIR=%q\nTALLY_FW_CONF=%q\n_ct_stage=%q\n' "$TALLY_FW_DIR" "$TALLY_FW_CONF" "$stage"
+    declare -p TALLY_FW_IMAGES  # issue 1587: the image list tally_fw_src_ok / tally_fw_install read
     declare -f tally_fw_src_ok tally_fw_install tally_fw_conf_write ro_root_mount_mode
     cat <<PROG
 _ct_work() {
