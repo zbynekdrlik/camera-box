@@ -123,3 +123,14 @@ def test_the_e2e_runs_the_preflight_in_0_8_before_any_deploy():
     assert '. "$HERE/lib/cg-overlay-preflight.sh"' in src
     call = src.index('cg_overlay_preflight_assert "$STRIH" "$HERE" || exit 1')
     assert src.index('echo "[0/8] reachability preflight') < call < src.index('echo "[0/8] DanteSync NTP+PTP gate')
+
+
+def test_a_crash_of_the_check_is_unreadable_never_an_overlay(tmp_path):
+    # review 11.12.2026: an uncaught exception (here obs_phase2 missing beside the script) exited 1, which
+    # the lib reports as "a CG is keyed over the strih program" -- the operator is sent to the wrong fix.
+    lone = tmp_path / "dsk_overlay_check.py"
+    lone.write_text((REPO / "scripts" / "dsk_overlay_check.py").read_text())
+    r = subprocess.run([sys.executable, "-I", str(lone), "--host", "192.0.2.1"], capture_output=True,
+                       text=True, timeout=60, check=False)
+    assert r.returncode == 2, (r.returncode, r.stdout, r.stderr)
+    assert "cg-overlay:" in r.stdout
