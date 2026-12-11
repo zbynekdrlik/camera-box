@@ -218,9 +218,11 @@ def test_the_cameras_away_from_the_venue_are_the_unanswering_note_boxes(tmp_path
     (tmp_path / "11-cam2.read").write_text(box_read(camera_box="1.8.25"))
     (tmp_path / "12-cam3.plan").write_text("name\tcam3\nrole\tcambox\ndial\t10.0.0.3\nlayout\t1\n")
     (tmp_path / "13-cam4.plan").write_text("name\tcam4\nrole\tcambox\ndial\t10.0.0.4\nlayout\t1\nack\tbattery\n")
-    assert m.away_cameras(str(tmp_path)) == {"cam1", "cam4"}, \
-        "cam2 answered (graded), cam3 is in the layout (a FAIL, never away)"
-    assert m.away_cameras(str(tmp_path / "missing")) == set()
+    away = m.away_cameras(str(tmp_path))
+    assert set(away) == {"cam1", "cam2", "cam4"}, \
+        "cam2 answered outside the layout (its scene is noted, its pins graded); cam3 is in the layout (never away)"
+    assert "did not answer" in away["cam1"] and "answers" in away["cam2"] and "battery" in away["cam4"], away
+    assert not m.away_cameras(str(tmp_path / "missing"))
 
 
 # ------------------------------------------------------------------------------------------------
@@ -456,7 +458,11 @@ def test_the_10_12_rig_fails_the_gate_naming_box_app_live_and_pin(tmp_path):
                 f"FAIL (pin) cam5 / bkshading-relay: reads 0.2.16, pin {relay_pin('cam5')}",
                 f"FAIL (pin) strih-snv / bkshading-service: reads 0.2.16, pin {relay_pin('strih-snv')}"):
         assert row in out, (row, out)
-    assert "FAIL (scene) Cam 2 / JXS cam2 src" in out and "FAIL (scene) Cam 5 / JXS cam5 src" in out, out
+    # The layout was `joint` (cam2/cam5 off it): their black scenes are named NOTEs, the pins fail the rig.
+    for cam in ("2", "5"):
+        assert any(ln.startswith(f"NOTE (scene) Cam {cam} / JXS cam{cam} src:") and "outside the layout" in ln
+                   for ln in out.splitlines()), out
+    assert not [ln for ln in out.splitlines() if ln.startswith("FAIL (scene)")], out
     assert not [ln for ln in out.splitlines() if ln.startswith("FAIL") and ("cam3 /" in ln or "Cam 3 /" in ln)]
     # Every camera camera_resolve knows is dialed (not only the measured set), plus strih + stream,
     # each ONCE for its read; the strih's bounded JPEG XS log tail is re-read while only senders that
@@ -506,19 +512,62 @@ def test_the_layout_is_the_strih_cameras_and_the_measured_set_together(tmp_path)
     assert "NOTE (pin) cam6 / box: did not answer (outside the layout" in r.stdout, r.stdout
 
 
-def test_the_joint_layout_grades_an_answering_camera_it_leaves_out(tmp_path):
+def test_the_joint_layout_grades_the_pins_of_an_answering_camera_it_leaves_out(tmp_path):
     # `joint` (issue 1569): JOINT_OFF takes cam2 and cam5 off strih-snv's lists. cam2 still answers (the TEST
     # painter, the EVENT program monitor); the issue's rule is "never a skip for a camera outside the set", so
-    # its pins and its Cam 2 scene are graded. cam5 does not answer: not at this venue, a NOTE.
+    # its PINS are graded. Its Cam 2 scene is outside the layout: a named NOTE (ROZHODNUTE 11.12.2026: the
+    # owner's "ostatne kludne mozu byt vypnute" -- on or off, a camera the event does not use never fails it).
+    # cam5 does not answer: not at this venue, a NOTE.
     reads = rig_reads(**{CAM_IP["cam2"]: clean_cam("cam2", camera_box="1.8.25")})
     del reads[CAM_IP["cam5"]]
     live = [f"JXS cam{n} src" for n in (1, 3, 4, 6, 7)]
     r, _ = run_gate(tmp_path, reads, all_cam_scenes(), live, layout="joint", measured="cam1 cam3 cam4 cam6 cam7")
     assert "RC=1" in r.stdout, r.stdout
     assert f"FAIL (pin) cam2 / camera-box: reads 1.8.25, pin {MAIN} or {FLEET}" in r.stdout, r.stdout
-    assert "FAIL (scene) Cam 2 / JXS cam2 src:" in r.stdout, r.stdout
+    assert any(ln.startswith("NOTE (scene) Cam 2 / JXS cam2 src:") and "cam2 answers" in ln
+               and "outside the layout" in ln for ln in r.stdout.splitlines()), r.stdout
     assert "NOTE (pin) cam5 / box: did not answer (outside the layout" in r.stdout, r.stdout
     assert "NOTE (scene) Cam 5 / JXS cam5 src:" in r.stdout, r.stdout
+
+
+def test_a_joint_rig_on_its_pins_passes_and_the_event_line_names_the_black_cameras_outside_it(tmp_path):
+    # 11.12.2026 by-hand read of the Saturday rig: every pin PASS, cam2 + cam5 answer (both capture ~60 fps)
+    # but are off the joint layout, so their Cam 2 / Cam 5 scenes are black. That is the declared layout,
+    # not a failure; the owner's EVENT confirmation still names them, so a wrong layout (10.12) is visible.
+    msg = tmp_path / "discord.txt"
+    msg.write_text("✅ EVENT kontrakt potvrdený\n")
+    tail = f""". "{SCRIPTS / 'lib' / 'event-mode-discord-confirm.sh'}"
+EVENT_ASSERT_PASS=0
+EVENT_ASSERT_DISCORD_MSG_PATH="{msg}"
+STRIH_IP={STRIH_IP}; STREAM_IP={STREAM_IP}; CAM_PW=pw
+rig_pin_conformance_event_check "{SCRIPTS}"
+echo "EVENT_ASSERT_PASS=$EVENT_ASSERT_PASS"
+"""
+    live = [f"JXS cam{n} src" for n in (1, 3, 4, 6, 7)]
+    r, _ = run_gate(tmp_path, rig_reads(), all_cam_scenes(), live, layout="joint",
+                    measured="cam1 cam3 cam4 cam6 cam7", tail=tail)
+    out = r.stdout
+    assert "RC=0" in out and "[pin] PASS" in out, (out, r.stderr)
+    assert not [ln for ln in out.splitlines() if ln.startswith("FAIL")], out
+    assert "EVENT_ASSERT_PASS=0" in out, out
+    text = msg.read_text()
+    assert text.splitlines()[0].startswith("✅ EVENT kontrakt"), "a PASS never puts a warning on top"
+    line = next((ln for ln in text.splitlines() if "mimo zapojenia" in ln), "")
+    assert "Cam 2" in line and "Cam 5" in line and "Cam 3" not in line, text
+
+
+def test_the_phone_layout_line_names_only_answering_black_cameras_outside_the_layout():
+    m = rpc_mod()
+    rows = ["NOTE (scene) Cam 2 / JXS cam2 src: a visible JPEG XS input with 0 frames in its newest window -- "
+            "black on program -- cam2 answers, but is outside the layout: not graded",
+            "NOTE (scene) Cam 6 / JXS cam6 src: a visible JPEG XS input with no receive window -- nothing sends "
+            "to it (black on program) -- cam6 did not answer and is outside the layout (not at this venue): "
+            "not graded",
+            "PASS (scene) Cam 3 / JXS cam3 src: 150 frames in the newest JPEG XS window"]
+    line = m.layout_line(rows)
+    assert "mimo zapojenia" in line and "Cam 2" in line, line
+    assert "Cam 6" not in line and "Cam 3" not in line, "a box that is not at the venue is not news"
+    assert m.layout_line(rows[1:]) == ""
 
 
 def test_a_black_camera_scene_alone_fails_the_gate(tmp_path):
