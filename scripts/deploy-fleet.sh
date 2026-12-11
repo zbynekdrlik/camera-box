@@ -418,11 +418,12 @@ relay_step() {  # $1=cam $2=ip
     # strih/stream; a camera NO strih lists (cam5 in the joint layout) is guarded by the home venue's,
     # since this deploy dialled it at camera_resolve's home-rig address. Any other lookup failure
     # leaves both empty, so the relay deploy resolves them itself and refuses that box by name (issue
-    # 1506). An operator's STRIH_HOST / STREAM_HOST still wins.
+    # 1506). Each host an operator set (STRIH_HOST / STREAM_HOST) still wins; the lookup fills only a
+    # missing one, so a single hand-set host is never re-resolved away by the relay deploy.
     local guard="" gstrih="${STRIH_HOST:-}" gstream="${STREAM_HOST:-}"
-    if [ -z "$gstrih$gstream" ] \
+    if { [ -z "$gstrih" ] || [ -z "$gstream" ]; } \
       && guard="$(stray_session_hosts_for_home_camera "$cam" "$DANTESYNC_FLEET_HOME_VENUE" 2>/dev/null)"; then
-      gstrih="${guard%% *}" gstream="${guard##* }"
+      gstrih="${gstrih:-${guard%% *}}" gstream="${gstream:-${guard##* }}"
     fi
     STRIH_HOST="$gstrih" STREAM_HOST="$gstream" SSH_PASS="$SSH_PASS" \
       "$HERE/bkshading-deploy-relay.sh" --host "$ip" --box "$cam" --binary "$RELAY_BIN" || rc=$?
