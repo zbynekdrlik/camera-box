@@ -149,3 +149,12 @@ def test_the_version_gate_and_the_roll_refuse_a_fleet_whose_fact_dir_lists_no_ca
     assert r.returncode != 0, r.stdout
     assert "no strih fact file lists a camera" in r.stderr, r.stderr
     assert "DRY-RUN: would upgrade" not in r.stdout
+
+
+def test_the_clock_watchdog_camera_arm_names_a_fleet_that_does_not_read(tmp_path):
+    # an empty CAM arm with no error line hides the broken fact dir from the watchdog's journal; the arm
+    # stays empty (the watchdog keeps watching its other arms), but the rows' refusal is printed
+    r = _bash_raw('dantesync_fleet_camera_names; echo "|rc=$?"', _no_camera_dir(tmp_path, "empty"))
+    assert r.returncode == 0, r.stderr
+    assert r.stdout.strip() == "|rc=0", r.stdout
+    assert "no strih fact file lists a camera" in r.stderr, r.stderr
