@@ -44,7 +44,14 @@ hand (25.9.2026). Adding a node is now ONE row; every consumer picks it up. Sinc
     camera: `dantesync_fleet_rows` prints the error and returns 1, python raises RuntimeError. The
     consumers (`dantesync_fleet_spec` / `_field` / `_names`) read the rows `2>/dev/null || true`, so
     there that camera is just absent; CI pins the committed fact files clean
-    (`test_every_camera_row_follows_its_venue` asserts rc 0). A camera no venue lists is in no row.
+    (`test_every_camera_row_follows_its_venue` asserts rc 0).
+  - **A camera no venue lists (issue 1588)** is a home `reach` row, `camN|<camera_resolve ip>|linux|video|reach|root|`,
+    merged into `dantesync_fleet_rows` in camera order (`_dantesync_fleet_off_layout_rows`, python `off_layout_rows()`):
+    the joint layout's off cameras (cam2 the painter, cam5) are home-rig boxes, so the `--fleet` roll and the version
+    gate cover them while their ssh answers and skip them by name while they are off (the 11.12.2026 roll to 1.35.22
+    left cam2 behind and the E2E dsync pin gate refused). They join the clock watchdog's REACH arm (never the CAM
+    arm, which stays the `always` rows). `_dantesync_fleet_camera_rows` (the layout check, the per-venue rows) is
+    still the listed cameras only.
   - **The camera-box BINARY rides the same rows (issue 1413, second part).** Two public filters over
     `_dantesync_fleet_camera_rows`: `dantesync_fleet_venue_camera_rows <venue>` (`camN|addr|homegate`;
     rc 1 + the named camera on a fact-file error) and `dantesync_fleet_away_venues` (every non-home
