@@ -141,7 +141,8 @@ MARKER_GUARD_MAX_AGE_S = 30.0
 def marker_verdict(guard_text, max_age_s=MARKER_GUARD_MAX_AGE_S):
     """issue 1553: the program-audio guard's JSON (strih-snv :8891/program-audio.json) -> (verdict, reason).
     MARKER_OK = the guard reads MEASUREMENT (the sync marker decodes); NO_MARKER = a fresh FOREIGN or
-    SILENT read (the marker is missing: a level alone cannot tell it from a foreign signal); UNKNOWN = an
+    SILENT read with 0 markers decoded (the marker is missing: a level alone cannot tell it from a foreign
+    signal; a FOREIGN read whose markers still decode is MARKER_OK, a null count UNKNOWN); UNKNOWN = an
     unreadable, stale (age_s > max_age_s or absent) or UNKNOWN guard read, which never pages."""
     try:
         d = json.loads(guard_text or "")
@@ -155,6 +156,12 @@ def marker_verdict(guard_text, max_age_s=MARKER_GUARD_MAX_AGE_S):
     if verdict == "MEASUREMENT":
         return "MARKER_OK", f"MEASUREMENT, markers {d.get('markers_decoded')}"
     if verdict in ("FOREIGN", "SILENT"):
+        markers = d.get("markers_decoded")
+        if not isinstance(markers, int) or isinstance(markers, bool):
+            return "UNKNOWN", f"{verdict} but no full marker span yet (markers_decoded={markers})"
+        if markers > 0:
+            # the marker decodes; FOREIGN here is another fault (e.g. an unreadable program tree), not a missing marker
+            return "MARKER_OK", f"{verdict} but markers {markers} decode"
         advisory = ((d.get("cg") or {}).get("advisory") or {}).get("text") or ""
         reason = (f"{verdict}, rms {d.get('rms_dbfs')} dBFS, markers {d.get('markers_decoded')}"
                   + (f"; {advisory}" if advisory else ""))
