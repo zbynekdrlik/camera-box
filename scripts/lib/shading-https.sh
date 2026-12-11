@@ -181,7 +181,7 @@ interkom_https_hostname() { printf '%s\n' interkom-lx.newlevel.media; }
 interkom_https_aliases() { printf '%s\n' 'interkom.newlevel.media interkom-snv.newlevel.media'; }
 
 # The upstream the proxy forwards `/` to — the strih-snv intercom hub (its axum bind :8790). Uses the
-# router-resolvable strih.lan identity (the notebook took the strih identity; strih.lan -> 10.77.9.202
+# router-resolvable strih.lan identity (the notebook took the strih identity; strih.lan -> strih-snv
 # today) so the upstream follows future box swaps without a code change — NEVER the retired 10.77.9.203.
 interkom_https_upstream() { printf '%s\n' http://strih.lan:8790; }
 

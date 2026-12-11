@@ -20,7 +20,9 @@ Type=oneshot
 # (the no-double-page guard keys on the ONE box whose log we read; #1001 does not track the cambox
 # senders). ENUMERATE=1 derives the watched cambox set from the live log each pass. A distinct state
 # file so the strih instance's per-source state never collides with the #1052 stream instance.
-Environment="FROZEN_INPUT_RECEIVER=strih|10.77.9.202"
+# issue 1584: the receiver names the fleet BOX, never an address; the watchdog resolves it through
+# obs_fleet_host at every pass, so a renumbered strih-snv needs no unit edit and no reinstall.
+Environment="FROZEN_INPUT_RECEIVER=strih|strih-snv"
 Environment="FROZEN_INPUT_SENDER=strih"
 Environment="FROZEN_INPUT_ENUMERATE=1"
 Environment="FROZEN_INPUT_ALERT_TAG=#1069"
@@ -28,7 +30,7 @@ Environment="FROZEN_INPUT_ALERT_STATE_FILE=%t/camera-box-frozen-strih-input-aler
 # ALERT-ONLY (the ticket asks for an alarm, not auto-restart): the cure is EMBEDDED in the alert text
 # (obs-liveness #391 convention). A wedged strih receiver only recovers via an OBS restart -- reattach
 # + recv-rebuild are ineffective (#1096); NL_STARTUP.ahk respawns one clean genlock OBS after a kill.
-Environment="FROZEN_INPUT_CURE_HINT=A JXS camN src input: check camera-box on that cam (journalctl -u camera-box | grep jxs) -- the JPEG XS link retries every 1 s, a cam that logs `stays off` needs systemctl restart camera-box. An NDI input: scripts/set-ndi-mapping.py --host 10.77.9.202 --heal recreates the receiver in place (issue 1096). If the strih OBS itself is wedged: on strih-snv systemctl --user restart strih-obs.service. A cambox SENDER that is down: check the cam (ping, camera-box)."
+Environment="FROZEN_INPUT_CURE_HINT=A JXS camN src input: check camera-box on that cam (journalctl -u camera-box | grep jxs) -- the JPEG XS link retries every 1 s, a cam that logs `stays off` needs systemctl restart camera-box. An NDI input: scripts/set-ndi-mapping.py --host <strih-snv address> --heal recreates the receiver in place (issue 1096). If the strih OBS itself is wedged: on strih-snv systemctl --user restart strih-obs.service. A cambox SENDER that is down: check the cam (ping, camera-box)."
 # %h = the installing user's home on dev1. Adjust if the checkout lives elsewhere.
 ExecStart=%h/devel/camera-box/scripts/frozen-input-alert-watchdog.sh
 # One enumeration OBS-log tail + one per watched cambox source (~4-7) to the reachable strih box, each

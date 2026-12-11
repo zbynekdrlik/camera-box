@@ -121,7 +121,7 @@ DANTE_CLOCK_CAM_NODES="${DANTE_CLOCK_CAM_NODES-$(dantesync_fleet_graded_here "$(
 # no longer a dantesync node. (obs_fleet_is_home imag is also `retired`/false now, so even if named
 # it would SKIP; dropping it from the default removes the dead ssh/probe entirely.)
 # issue 1317 (M4 cut-over 20.9.2026): the production strih is `strih-snv` (the Linux notebook at
-# 10.77.9.202, the NTP master since M4); the Windows `strih` row is retired from obs-fleet.sh, so the
+# strih-snv, the NTP master since M4); the Windows `strih` row is retired from obs-fleet.sh, so the
 # old `strih` name would resolve to nothing and silently drop the strih from clock paging.
 # issue 1372: derived from the dantesync fleet (its obsfleet-gated rows; a `retired` obs-fleet box
 # drops out there).

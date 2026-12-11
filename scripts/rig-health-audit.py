@@ -33,10 +33,8 @@ import sys
 SSH_PW = "newlevel"
 CAMS = {f"cam{n}": f"10.77.9.6{n}" for n in range(1, 8)}
 IMAG = "10.77.9.182"
-STRIH = "10.77.9.202"
-STREAM = "10.77.9.204"
 # #1296: RESOLUME-SNV, a TRAVELING genlock cg-obs box. Addressed by HOSTNAME (not a pinned IP) — it
-# currently resolves to 10.77.9.201 (event-LAN DHCP, collides with `bridge`; see scripts/lib/obs-fleet.sh
+# currently resolves to one event-LAN DHCP address (collides with `bridge`; see scripts/lib/obs-fleet.sh
 # + targets.md). Surfaced on the status page as a REPORT-ONLY, rate-EXEMPT node (#787) — see
 # grade_resolume_bundle / check_resolume.
 RESOLUME = "resolume.lan"
@@ -117,7 +115,7 @@ def emit(verdict: str, node: str, detail: str) -> None:
 def ssh(host: str, cmd: str, user: str = "root", timeout: int = 20, pw: str = SSH_PW) -> str | None:
     try:
         out = subprocess.run(
-            # issue 1360: UserKnownHostsFile=/dev/null -- 10.77.9.202 was the Windows STRIH-SNV
+            # issue 1360: UserKnownHostsFile=/dev/null -- strih-snv's address was the Windows STRIH-SNV's
             # address before M4; a stale known_hosts key with StrictHostKeyChecking=no makes OpenSSH
             # DISABLE password auth (the same transport rule scripts/lib/strih-log-read.sh carries).
             # Deliberately for EVERY row (cams/imag too): the rig's boxes are re-imaged/re-addressed
@@ -529,11 +527,15 @@ if _SCRIPTS_DIR not in sys.path:
     sys.path.insert(0, _SCRIPTS_DIR)
 import obs_fleet_table  # noqa: E402
 
+# issue 1584: the two program boxes' addresses are their fleet facts, never a literal here.
+STRIH = obs_fleet_table.fleet_host("strih-snv")
+STREAM = obs_fleet_table.fleet_host("stream-snv")
+
 
 def strih_platform(host: str) -> str:
     """'linux' | 'windows' for an OBS box address: STRIH_PLATFORM env (windows|linux only; any
     other value is ignored) wins, then an explicit STRIH_LX_HOST match, then an address the
-    obs-fleet list maps (alias-aware: 10.77.9.202, strih-snv(.lan), strih.lan) to a linux-genlock
+    obs-fleet list maps (alias-aware: its row address, strih-snv(.lan), strih.lan) to a linux-genlock
     row is linux, else windows -- the stream box and every other address keep the Windows reads.
     Keyed on the row CLASS, never a literal name, so the next Linux strih is one table row."""
     forced = os.environ.get("STRIH_PLATFORM", "")

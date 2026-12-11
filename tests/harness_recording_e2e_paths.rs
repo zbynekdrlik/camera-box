@@ -1272,9 +1272,11 @@ fn on_strih_planner_targets_the_strih_box() {
         s.contains("win-strih"),
         "#208: the on-strih planner must target the win-strih MCP (the strih box)."
     );
+    // issue 1584: no box address is typed into the planner (it has no default box since issue
+    // 1317 part 3); the strih box is the caller's STRIH_BOX, which the planner requires.
     assert!(
-        s.contains("10.77.9.202"),
-        "#208: the on-strih planner must reference the strih box IP 10.77.9.202."
+        s.contains("STRIH_BOX is required"),
+        "#208: the on-strih planner must target the caller's strih box (STRIH_BOX)."
     );
     // It must NOT reference the stream box — it only decodes the strih recording in place.
     assert!(

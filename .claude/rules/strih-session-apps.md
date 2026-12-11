@@ -167,7 +167,7 @@ produkcny pocitac vsetko ma bezat vzdy a stale", "na strih nb ma po starte bezat
 
 Owner, 4.10.2026: "streamdeck tam nejako crashol teraz na strih". The strih Stream Deck XL is driven
 by Companion Satellite (the Electron desktop build setup-strih step 16 installs to
-`/opt/companion-satellite/companion-satellite`), connected to the venue Companion 10.77.9.205:16622.
+`/opt/companion-satellite/companion-satellite`), connected to the venue Companion 10.77.9.25:16622.
 Design comment 5979157737 (Approach 1); finding + live stopgap 5979039607.
 
 - **Before:** a bare kiosk autostart line, `... companion-satellite >/dev/null 2>&1 &`. Nothing restarted
@@ -589,7 +589,7 @@ HDMI outputs kept out, >= 1920x1080 with no monitor). Its extra rows: `(display-
    - `journalctl --user -u companion-satellite -n 20` now shows the Satellite's own output;
    - `systemctl --user list-timers strih-satellite-watch.timer` shows a next run within 30 s;
      `journalctl --user -u strih-satellite-watch -n 5` shows ONE `watching companion-satellite.service:
-     Satellite connected to Companion 10.77.9.205:16622, 1 surface(s) (...)` line and no
+     Satellite connected to Companion 10.77.9.25:16622, 1 surface(s) (...)` line and no
      Starting/Finished lines.
 8. verify-strih PASSes items 39 + 40: `(companion-satellite)`, `(satellite-watch)`,
    `(satellite-watch-pass) last pass N s ago: ...; 0 restart(s)`, and `(companion) ... ok-connected`.

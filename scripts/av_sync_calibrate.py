@@ -107,17 +107,23 @@ REMOTE_LINUX_JSON_PATH = "/home/newlevel/.camera-box/av-sync-last.json"
 
 # Known rig hosts -> their MCP tool name. Only used to make the printed push plan
 # concrete/copy-pasteable; an unrecognized host still gets a usable plan (destination + content),
-# just without a resolved MCP tool name. 10.77.9.202 is the Linux strih-snv (issue 1317 part 4); the
-# push DESTINATION follows the host's fleet class (remote_dest_for_host below).
-_KNOWN_MCP_HOSTS = {
-    "10.77.9.202": "linux-strih-snv",
-    "10.77.9.204": "linux-stream-snv",  # the Linux stream-snv since issue 1462
+# just without a resolved MCP tool name. Keyed on the fleet NAME (issue 1584): the host -> box step
+# is the ONE fleet list (obs_fleet_table), so a renumbered box keeps its MCP name. The push
+# DESTINATION follows the host's fleet class (remote_dest_for_host below).
+_KNOWN_MCP_BOXES = {
+    "strih-snv": "linux-strih-snv",
+    "stream-snv": "linux-stream-snv",  # the Linux stream-snv since issue 1462
 }
+
+
+def _no_dns(_host: str) -> str:
+    """The MCP name lookup never resolves a DNS name (a plan print must not wait on a resolver)."""
+    return ""
 
 
 def mcp_name_for_host(host: str) -> "str | None":
     """Resolve a rig host IP to its MCP tool name, or None if not a known rig box."""
-    return _KNOWN_MCP_HOSTS.get(host)
+    return _KNOWN_MCP_BOXES.get(obs_fleet_table.fleet_name_for_host(host, resolve=_no_dns) or "")
 
 
 def remote_dest_for_host(host: str) -> str:

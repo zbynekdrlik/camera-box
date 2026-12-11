@@ -18,7 +18,7 @@ set -euo pipefail
 # tests/recordings_retention.rs (against plan()) and tests/python/test_strih_lx_recordings_retention_1317.py
 # (against rr_plan() over a real fixture dir) -- a drift in either fails its own side.
 #
-# Modes (there is NO default box -- issue 1317 part 3: the old default 10.77.9.202 was the Windows
+# Modes (there is NO default box -- issue 1317 part 3: the old default address was the Windows
 # strih PC, RETIRED at the M4 cut-over; that address is the Linux strih-snv now):
 #   --box <fleet-name>   the fleet-list way (scripts/lib/obs-fleet.sh): the box's host + CLASS pick the
 #                        executor -- linux-genlock (strih-snv) -> ssh + THIS script fed to `bash -s` in

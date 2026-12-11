@@ -178,6 +178,13 @@ enabled=.. active=.. age_s=..`), and the pure `classify_watchdogs` decides it.
   `classify_watchdogs(imag_retired=True)` (env `RDH_IMAG_RETIRED`) drops them once imag is retired
   (issue 1316). imag-nb currently returns next year, so they are LIVE (counted) today.
 - **NEVER mutates** — no `systemctl enable/disable/start`. The probe only reads.
+- **Paging ARMS too (issue 1553, owner 8.12.2026: a live counter ON + a gate that FAILs when it is off).** A
+  roster watchdog may run every pass while its paging arm only LOGS (`audio-mixer-alert-watchdog`'s program-rx
+  arm pages only with `AUDIO_MIXER_PROGRAM_RX_PAGE=1`). `WATCHDOG_REQUIRED_ARMS` in the roster lists each arm
+  as `<service>:<KEY>=<VALUE>`; `watchdog_arm_line` reads `systemctl --user show -p Environment` (whole-token
+  match) and prints `watchdog-arm <svc> want=.. unit=.. armed=..`. Off = SUPERVISOR (`hlásenie vypnuté, chýba
+  KEY=VALUE`), a unit systemd does not know = UNKNOWN. A new arm shipped disabled gets its row in the SAME
+  change that tells the supervisor to switch it on.
 
 ## `jxs` (issue 1387 slice 3) -- the JPEG XS inputs and links
 

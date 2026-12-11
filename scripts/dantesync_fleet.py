@@ -150,12 +150,30 @@ def camera_rows() -> list:
     return rows
 
 
+def off_layout_rows() -> list:
+    """One home `reach` row per camera camera_resolve knows that NO strih fact file lists (the bash
+    _dantesync_fleet_off_layout_rows, issue 1588: the joint layout's off cameras are home-rig boxes, rolled
+    and version-gated while their ssh answers). Empty when no fact file lists a camera."""
+    arms = camera_arms()
+    venues = venue_cameras()
+    if not venues:
+        return []
+    out = []
+    for n in range(1, CAMERA_MAX + 1):
+        ip = arms.get(f"cam{n}")
+        if ip is None:
+            break
+        if not any(str(n) in v[3] for v in venues):
+            out.append(f"cam{n}|{ip}|linux|video|reach|root|")
+    return out
+
+
 def rows() -> list:
     """Every current dantesync node as `name|addr|os|role|homegate|user|credvar` (the bash
     dantesync_fleet_rows order). A malformed row or an unknown obs-fleet name raises."""
     obs = _load_obs_fleet_table()
     obs_rows = {r[0]: r for r in obs.fleet_rows()}
-    out = camera_rows()
+    out = sorted(camera_rows() + off_layout_rows(), key=lambda r: int(r.split("|", 1)[0][3:]))
     for line in _bash_default("DANTESYNC_FLEET", FLEET_SH).splitlines():
         if not line.strip():
             continue

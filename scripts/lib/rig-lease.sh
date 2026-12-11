@@ -7,7 +7,7 @@
 # scripts/lib/rig-lease.sh -- the CAMERA-BOX half of the #830 shared cross-repo rig lease.
 #
 # WHY: camera-box's full-path-e2e.yml and restreamer's Rust CI both drive the SAME physical rig
-# (strih 10.77.9.202 / stream 10.77.9.204 OBS) from the SAME self-hosted dev1 runner, with no
+# (the strih / stream OBS) from the SAME self-hosted dev1 runner, with no
 # mutual exclusion. Live collision (2026-07-27, gh issue #830): our gate burnt its full 30-minute
 # rig-busy budget and died OUTCOME=RIG_BUSY while restreamer's soak held stream OBS -- and the
 # REVERSE direction was entirely unguarded (our harness could reroute program scenes underneath a
@@ -37,7 +37,7 @@
 #
 # PREMISE CORRECTION (#1277): the "both runners are literally the same machine" premise above is
 # TRUE for camera-box's own full-path-e2e.yml runner, but FALSE for restreamer's OBS-driving E2E
-# jobs, which run on the Windows STREAM BOX (10.77.9.204, SYSTEM-level self-hosted runner) -- a
+# jobs, which run on the Windows STREAM BOX (SYSTEM-level self-hosted runner) -- a
 # different host that can never see this lockdir on dev1's local filesystem. restreamer's
 # pre-StartStream check reads the SAME lockdir over LAN HTTP instead: scripts/rig-lease-server.py
 # (:8890/rig-lease.json), a read-only window with zero write surface and zero new credentials.
@@ -69,7 +69,8 @@
 #                              ultimate self-healing backstop (mirrors #657's stray-recording
 #                              self-heal: never a permanent deadlock, just a bounded worst case).
 #   RIG_LEASE_LOOKAHEAD_SECS   how far past "now" rig_lease_refresh_if_mine rolls the holder's
-#                              expected_release_at (default 900 = 15 min, issue 1383)
+#                              expected_release_at (default 900 = 15 min, issue 1383); never for a
+#                              holder that declared its hold (holder.json `declared_hold_s`, issue 1580)
 #   RIG_LEASE_MAX_HOLD_SECS    the hold CEILING: no beat past acquired_at + this (default 6900 =
 #                              full-path-e2e.yml's timeout-minutes 115; the av-soak sets its own
 #                              declared run window, issue 1383)
@@ -311,9 +312,13 @@ rig_lease_write_holder() {
   # capability, never served on GET), RIG_LEASE_HOLDER_STALE_SECS and RIG_LEASE_HOLDER_MAX_HOLD_SECS
   # (positive integers, written as JSON numbers; anything else is dropped). issue 1450:
   # RIG_LEASE_HOLDER_RESOURCES = the resolved atom CSV rig_lease_acquire hands over (a JSON list).
+  # issue 1580: RIG_LEASE_HOLDER_DECLARED_HOLD_SECS (a positive integer: the holder DECLARES its hold,
+  # so scripts/rig_lease_refresh.py never rolls its release) and RIG_LEASE_HOLDER_REASON (why it
+  # holds the rig: one printable line, control characters dropped, at most 200 characters).
   python3 -c '
 import json, sys
-repo, run_id, run_url, job, acquired_at, expected_release_at, path, lease_id, stale, max_hold, resources = sys.argv[1:12]
+(repo, run_id, run_url, job, acquired_at, expected_release_at, path, lease_id, stale, max_hold, resources,
+ declared, reason) = sys.argv[1:14]
 data = {
     "repo": repo,
     "run_id": run_id,
@@ -324,17 +329,20 @@ data = {
 }
 if lease_id:
     data["lease_id"] = lease_id
-for key, raw in (("stale_secs", stale), ("max_hold_s", max_hold)):
+for key, raw in (("stale_secs", stale), ("max_hold_s", max_hold), ("declared_hold_s", declared)):
     if raw.isascii() and raw.isdigit() and int(raw) > 0:
         data[key] = int(raw)
 atoms = [a for a in resources.split(",") if a]
 if atoms:
     data["resources"] = atoms
+reason = " ".join("".join(c if c.isprintable() else " " for c in reason).split())[:200]
+if reason:
+    data["reason"] = reason
 with open(path, "w") as f:
     json.dump(data, f)
 ' "$repo" "$run_id" "$run_url" "$job" "$acquired_at" "$expected_release_at" "$(rig_lease_holder_path)" \
     "${RIG_LEASE_HOLDER_LEASE_ID:-}" "${RIG_LEASE_HOLDER_STALE_SECS:-}" "${RIG_LEASE_HOLDER_MAX_HOLD_SECS:-}" \
-    "${RIG_LEASE_HOLDER_RESOURCES:-}"
+    "${RIG_LEASE_HOLDER_RESOURCES:-}" "${RIG_LEASE_HOLDER_DECLARED_HOLD_SECS:-}" "${RIG_LEASE_HOLDER_REASON:-}"
   touch "$(rig_lease_heartbeat_path)"
 }
 

@@ -851,8 +851,8 @@ printf 'SOURCE\t%s\n' "$(camera_source_box)"
 }
 
 /// issue 1566: `CAMERA_INTERCOM_MODES` holds exactly one line for every camera `camera_resolve`
-/// knows (walked cam1, cam2, ... to the first unknown name), cam7 `service` (the first camera on the
-/// intercom service, stage 2) and every other `in-program`, and an environment value can neither
+/// knows (walked cam1, cam2, ... to the first unknown name), cam3/cam5/cam7 `service` (cam7 the
+/// first camera on the intercom service, stage 2; the SNV cameras 10.12.2026; cam2 the TEST feed box) and every other `in-program`, and an environment value can neither
 /// replace nor extend it (it is assigned unconditionally).
 #[test]
 fn camera_intercom_modes_declares_every_camera_once_and_ignores_the_environment_1566() {
@@ -890,7 +890,9 @@ printf '%s\n' "$CAMERA_INTERCOM_MODES" | sed '/^$/d; s/^/MODE /'
     let want: Vec<String> = known
         .iter()
         .map(|c| {
-            let mode = if *c == "cam7" {
+            // cam7 first (stage 2), then the SNV event cameras cam3/cam5 (owner 10.12.2026); cam2, the
+            // TEST feed box, stays in-program.
+            let mode = if matches!(*c, "cam3" | "cam5" | "cam7") {
                 "service"
             } else {
                 "in-program"

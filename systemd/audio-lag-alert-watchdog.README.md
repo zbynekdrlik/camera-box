@@ -1,5 +1,7 @@
 # audio-lag-alert-watchdog — install note (#1226)
 
+> issue 1584: `<strih-snv>` / `<stream-snv>` = that box's address from its fleet fact (`. scripts/lib/obs-fleet.sh; obs_fleet_host strih-snv`), `<mbc>` = mbc's Dante address (`DSYNC_FLEET_HANDED_OVER`, scripts/lib/dantesync-fleet.sh); never a typed address.
+
 The dev1-side alert watchdog (`scripts/audio-lag-alert-watchdog.sh`) closes the detection gap behind
 the **2026-08-30 nedeľná služba** incident: stream OBS's audio subsystem began lagging realtime
 PRECISELY at StartStream (09:39) and lost ~24–27 s/min; `audio-telemetry #800 '<src>': ts_lag_ms=N`
@@ -91,7 +93,7 @@ systemctl --user disable --now audio-lag-alert-watchdog.timer
 | `AUDIO_LAG_STALE_THRESHOLD_S` | `180` | #1231: telemetry age (s) behind the OBS log head above which it is STALE (surfaced distinctly, never paged). Note the box-side per-source stale filter is a hardcoded 180 s (`bundle_state_gather.AUDIO_TS_LAG_STALE_AFTER_S`): raising this dev1 value above 180 only ever narrows to UNKNOWN, never widens the fresh window — the safe direction (never a page) |
 | `AUDIO_LAG_CONFIRM_THRESHOLD` | `2` | consecutive LAGGING readings before paging |
 | `AUDIO_LAG_ALERT_THROTTLE_PASSES` | `12` | passes between repeat alerts (≈1h at the 5-min cadence) |
-| `AUDIO_LAG_BOXES` | `strih\|10.77.9.202 stream\|10.77.9.204` | `name\|ip` pairs to watch |
+| `AUDIO_LAG_BOXES` | `strih\|<strih-snv> stream\|<stream-snv>` | `name\|ip` pairs to watch |
 | `AUDIO_LAG_CURL_TIMEOUT` | `10` | `:8899` HTTP fetch timeout (s) |
 | `AUDIO_LAG_ALERT_STATE_FILE` | `$XDG_RUNTIME_DIR/camera-box-audio-lag-alert.state` | per-box confirm/throttle/recovery state |
 

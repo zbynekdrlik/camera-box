@@ -1104,11 +1104,11 @@ fn companion_satellite_sha256_is_pinned() {
     );
 }
 
-/// The controller host defaults to the venue Companion controller 10.77.9.205, env-overridable.
+/// The controller host defaults to the venue Companion controller 10.77.9.25 (issue 1584: companion-snv moved 9.12.2026), env-overridable.
 #[test]
 fn companion_satellite_host_defaults_to_the_venue_controller() {
     let (_c, host, _e) = run_sourced(&[], "strih_companion_satellite_host");
-    assert_eq!(host.trim(), "10.77.9.205");
+    assert_eq!(host.trim(), "10.77.9.25");
     let (_c, host2, _e) = run_sourced(
         &[("COMPANION_SATELLITE_HOST", "10.0.0.9")],
         "strih_companion_satellite_host",

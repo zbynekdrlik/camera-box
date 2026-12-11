@@ -1,5 +1,7 @@
 # cadence-alert-watchdog (#794) — install / live-verify / enable (SHIPS DISABLED)
 
+> issue 1584: `<strih-snv>` / `<stream-snv>` = that box's address from its fleet fact (`. scripts/lib/obs-fleet.sh; obs_fleet_host strih-snv`), `<mbc>` = mbc's Dante address (`DSYNC_FLEET_HANDED_OVER`, scripts/lib/dantesync-fleet.sh); never a typed address.
+
 DEV1-side non-60 source-cadence alert. Fourth sibling of the dev1 alert-watchdog family
 (network-reach #1001 / frozen-input #1052 / bundle-state #732). The units are COMMITTED but NOT
 enabled — the supervisor installs + enables after a live-verify. This watchdog makes **no** rig-side
@@ -24,7 +26,7 @@ quoted names in strih's OBS log) via a drop-in — a listed source that never em
 fire a "tap broken" WARN after ~2 h. Read the live labels:
 
 ```bash
-sshpass -p newlevel ssh -o StrictHostKeyChecking=no newlevel@10.77.9.202 \
+sshpass -p newlevel ssh -o StrictHostKeyChecking=no newlevel@<strih-snv> \
   'powershell -NoProfile -Command "gc (gci $env:APPDATA\obs-studio\logs\*.txt | sort LastWriteTime | select -last 1).FullName -Tail 400"' \
   | grep -oE "genlock-fifo audit '[^']+'" | sort -u
 ```
@@ -61,7 +63,7 @@ systemctl --user list-timers | grep cadence
 
 | Env | Default | Meaning |
 |---|---|---|
-| `CADENCE_BOX` | `strih\|10.77.9.202` | box whose OBS log carries the camera `received=` counters |
+| `CADENCE_BOX` | `strih\|<strih-snv>` | box whose OBS log carries the camera `received=` counters |
 | `CADENCE_SOURCES` | 7-camera placeholder | `;`-list of watched strih input labels (SET to the live active set) |
 | `CADENCE_EXPECTED_FPS` | `60` | the healthy delivered rate |
 | `CADENCE_TOLERANCE_FPS` | `3` | WRONG outside [57,63]; 59.94 NTSC is in-band |

@@ -71,8 +71,9 @@ def test_the_fleet_carries_every_dantesync_node_including_the_audio_vlan(tmp_pat
     r = _bash(tmp_path, "dantesync_fleet_rows")
     assert r.returncode == 0, r.stderr
     names = [ln.split("|")[0] for ln in r.stdout.split()]
-    from rig_layout_tree_1569 import committed_off  # issue 1569: a camera on no strih is no fleet row
-    cams = [c for c in ("cam1", "cam2", "cam3", "cam4", "cam5", "cam6", "cam7") if c not in committed_off()]
+    # issue 1588: a camera on no strih is a home `reach` row (rolled + gated while its ssh answers), so every
+    # camera camera_resolve knows is a row; issue 1569 had left them out and cam2 stayed on an old dsync.
+    cams = ["cam1", "cam2", "cam3", "cam4", "cam5", "cam6", "cam7"]
     assert names == [*cams, "dev1", "strih-snv",
                      "stream-snv", "resolume-snv",
                      "strih-pp", "stream-pp", "alex-nb"]  # issue 1487: resolume-pp, mbc, fohabl are dsync's
@@ -115,8 +116,8 @@ def test_cameras_come_from_the_camera_resolve_walk_not_a_literal_range(tmp_path)
     assert [n for n in r.stdout.split() if n.startswith("cam")] == [a for a in arms if a[3:] in home]
     assert [n for n in r.stdout.split() if not n.startswith("cam")] == []
     rows = _bash(tmp_path, "dantesync_fleet_rows").stdout.split()
-    from rig_layout_tree_1569 import committed_off  # issue 1569: every camera but those left out has a venue
-    assert [ln.split("|")[0] for ln in rows if ln.startswith("cam")] == [a for a in arms if a not in committed_off()]
+    # issue 1588: every camera camera_resolve knows is a row (a camera on no strih as a home `reach` row)
+    assert [ln.split("|")[0] for ln in rows if ln.startswith("cam")] == arms
     assert "cam1 cam2 cam3" not in _LIB.read_text()  # no literal camera range in the lib
 
 
@@ -221,10 +222,10 @@ def test_credentials_load_from_the_file_parsed_not_sourced(tmp_path):
 
 def test_role_grandmaster(tmp_path, monkeypatch):
     r = _bash(tmp_path, 'echo "V=$(dantesync_fleet_role_gm_host video)"; echo "A=$(dantesync_fleet_role_gm_ip audio)"')
-    assert "V=video-clock.lan" in r.stdout and "A=10.77.7.104" in r.stdout
+    assert "V=video-clock.lan" in r.stdout and "A=10.77.7.10" in r.stdout
     _with_env(monkeypatch)
     assert df.role_gm_host("video") == "video-clock.lan"
-    assert df.role_gm_host("audio") == "10.77.7.104"
+    assert df.role_gm_host("audio") == "10.77.7.10"
     assert df.role_gm_host("ntp-master") == "video-clock.lan"
     _with_env(monkeypatch, DANTESYNC_AUDIO_GM_HOST="10.77.7.99")
     assert df.role_gm_host("audio") == "10.77.7.99"
@@ -244,7 +245,7 @@ def test_live_mbc_drift_is_named(monkeypatch):
     _with_env(monkeypatch)
     verdict, diffs = df.drift((_FIX / "mbc.json").read_bytes(), "audio")
     assert verdict == df.DRIFT
-    assert diffs == ['system.gm_allowlist: missing (canonical ["10.77.7.104"])']
+    assert diffs == ['system.gm_allowlist: missing (canonical ["10.77.7.10"])']
 
 
 def test_live_fohabl_drift_names_the_missing_allowlist(monkeypatch):
@@ -253,7 +254,7 @@ def test_live_fohabl_drift_names_the_missing_allowlist(monkeypatch):
     _with_env(monkeypatch)
     verdict, diffs = df.drift((_FIX / "fohabl.json").read_bytes(), "audio")
     assert verdict == df.DRIFT
-    assert diffs == ['system.gm_allowlist: missing (canonical ["10.77.7.104"])']
+    assert diffs == ['system.gm_allowlist: missing (canonical ["10.77.7.10"])']
 
 
 def test_a_byte_order_mark_is_drift_even_when_the_content_matches(monkeypatch):
@@ -350,8 +351,8 @@ def test_orchestrator_reports_the_live_audio_drift(tmp_path):
     last = [c for c in ("cam7", "cam6") if c not in committed_off()][0]  # issue 1569: a camera left out is no node
     for name in ("cam1", last, "dev1", "strih-snv", "stream-snv", "resolume-snv"):
         assert f"node={name} " in r.stdout and f"node={name} role=" in r.stdout
-    for name in committed_off():
-        assert f"node={name} " not in r.stdout, name
+    for name in committed_off():  # issue 1588: a home reach row, skipped while away (OBS_FLEET_HOME pins it)
+        assert f"node={name} role=video verdict=SKIPPED (unreachable" in r.stdout, name
 
 
 def test_orchestrator_clean_fleet_exits_0(tmp_path):

@@ -44,7 +44,14 @@ hand (25.9.2026). Adding a node is now ONE row; every consumer picks it up. Sinc
     camera: `dantesync_fleet_rows` prints the error and returns 1, python raises RuntimeError. The
     consumers (`dantesync_fleet_spec` / `_field` / `_names`) read the rows `2>/dev/null || true`, so
     there that camera is just absent; CI pins the committed fact files clean
-    (`test_every_camera_row_follows_its_venue` asserts rc 0). A camera no venue lists is in no row.
+    (`test_every_camera_row_follows_its_venue` asserts rc 0).
+  - **A camera no venue lists (issue 1588)** is a home `reach` row, `camN|<camera_resolve ip>|linux|video|reach|root|`,
+    merged into `dantesync_fleet_rows` in camera order (`_dantesync_fleet_off_layout_rows`, python `off_layout_rows()`):
+    the joint layout's off cameras (cam2 the painter, cam5) are home-rig boxes, so the `--fleet` roll and the version
+    gate cover them while their ssh answers and skip them by name while they are off (the 11.12.2026 roll to 1.35.22
+    left cam2 behind and the E2E dsync pin gate refused). They join the clock watchdog's REACH arm (never the CAM
+    arm, which stays the `always` rows). `_dantesync_fleet_camera_rows` (the layout check, the per-venue rows) is
+    still the listed cameras only.
   - **The camera-box BINARY rides the same rows (issue 1413, second part).** Two public filters over
     `_dantesync_fleet_camera_rows`: `dantesync_fleet_venue_camera_rows <venue>` (`camN|addr|homegate`;
     rc 1 + the named camera on a fact-file error) and `dantesync_fleet_away_venues` (every non-home
@@ -160,8 +167,8 @@ hand (25.9.2026). Adding a node is now ONE row; every consumer picks it up. Sinc
   unrelated and unchanged.
 - **lv1 (10.77.7.100) is deliberately absent** (owner ROZHODNUTÉ 25.9.2026: an operational PC, on the
   network temporarily).
-- **The audio grandmaster** is `DANTESYNC_AUDIO_GM_HOST` (default 10.77.7.104 since the leader moved
-  on 25.9.2026 ~21:07, Audinate 00:1d:c1:08:02:14/15; earlier 10.77.7.106, 00:1d:c1:1a:44:30 — the same clock as video-clock.lan, #1367 comment 5832526338). No DNS name exists
+- **The audio grandmaster** is `DANTESYNC_AUDIO_GM_HOST` (default 10.77.7.10, the AIC128-D's static address
+  since 10.12.2026, dcontroller#224; 10.77.7.104 by DHCP from the leader move on 25.9.2026 ~21:07, Audinate 00:1d:c1:08:02:14/15; earlier 10.77.7.106, 00:1d:c1:1a:44:30 — the same clock as video-clock.lan, #1367 comment 5832526338). No DNS name exists
   for it yet; the address lives in this ONE variable.
 - **Python twin:** `scripts/dantesync_fleet.py rows` prints byte-identical rows (parity pinned).
 - **Clock-discipline twin (issue 1372):** `dantesync_fleet.classify_clock_discipline(status)`,
@@ -206,7 +213,7 @@ dsync completely: a node now goes from graded-by-dsync straight to handed over.
 | list (default) | what dsync does | camera-box |
 |---|---|---|
 | `DSYNC_GRADED_NODES` (`alex-nb`; resolume-pp until 15.11.2026), `dantesync_fleet_dsync_graded` | grades (dsync#179) | rolls + pins (dsync cannot log in there until airuleset#1311); NEVER grades: `dantesync_fleet_graded_here "<names>"` filters every clock-watchdog default roster (CAM / OBS / FIXED / REACH / LOCAL; an explicit `DANTE_CLOCK_*_NODES` override is kept byte for byte), so the handover clock item never sees them either; the drift check prints `verdict=SKIPPED (graded by dsync` and fetches nothing |
-| `DSYNC_FLEET_HANDED_OVER` (`iem-snv.lan companion-snv.lan resolume-pp.remote.lan 10.77.7.232 10.77.7.30`), `dantesync_fleet_handed_over` | grades + upgrades | no row at all; the version gate's outside-fleet scan passes these hosts (+ their resolved IPs) as known, and an answering node whose PTR name matches one (same name or first label, case-insensitive, trailing dot ignored) prints `HANDED-OVER`, never `OUTSIDE-FLEET` / an ALARM |
+| `DSYNC_FLEET_HANDED_OVER` (`iem-snv.lan companion-snv.lan resolume-pp.remote.lan 10.77.7.32 10.77.7.30`; mbc's static address since 10.12.2026), `dantesync_fleet_handed_over` | grades + upgrades | no row at all; the version gate's outside-fleet scan passes these hosts (+ their resolved IPs) as known, and an answering node whose PTR name matches one (same name or first label, case-insensitive, trailing dot ignored) prints `HANDED-OVER`, never `OUTSIDE-FLEET` / an ALARM |
 
 One grader per node: a node graded by both dsync and camera-box pages twice (the reason for the split).
 Moving a node to dsync is one word in one list; tests:

@@ -1,5 +1,7 @@
 # asio-starve-alert-watchdog (#1023) — install / live-verify / enable (SHIPS DISABLED)
 
+> issue 1584: `<strih-snv>` / `<stream-snv>` = that box's address from its fleet fact (`. scripts/lib/obs-fleet.sh; obs_fleet_host strih-snv`), `<mbc>` = mbc's Dante address (`DSYNC_FLEET_HANDED_OVER`, scripts/lib/dantesync-fleet.sh); never a typed address.
+
 DEV1-side ASIO-source-starved alert. A sibling of the dev1 alert-watchdog family (network-reach
 #1001 / frozen-input #1052 / bundle-state #732 / cadence #794). The units are COMMITTED but NOT
 enabled — the supervisor installs + enables after a live-verify. This watchdog makes **no** rig-side
@@ -35,7 +37,7 @@ discriminator to work (a lone source can never prove its own starvation is sourc
 would classify UNKNOWN and never page). Read the live asrc source names on the stream box:
 
 ```bash
-sshpass -p newlevel ssh -o StrictHostKeyChecking=no newlevel@10.77.9.204 \
+sshpass -p newlevel ssh -o StrictHostKeyChecking=no newlevel@<stream-snv> \
   'powershell -NoProfile -Command "gc (gci $env:APPDATA\obs-studio\logs\*.txt | sort LastWriteTime | select -last 1).FullName -Tail 400"' \
   | grep -oE "asrc: source '[^']+'" | sort -u
 ```

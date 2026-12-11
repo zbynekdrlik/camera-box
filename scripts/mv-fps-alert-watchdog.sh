@@ -78,7 +78,7 @@ esac
 # issue 1316: `imag` DROPPED from the default — imag-nb was returned to the owner (dark). This
 # timer has no dev1 unit installed today, but the default must not name a dead box before it is ever
 # timer-installed. Re-add `imag|<ip>|linux` when the IMAG role returns on a new notebook.
-MV_FPS_BOXES="${MV_FPS_BOXES:-strih|10.77.9.202|strih}"
+MV_FPS_BOXES="${MV_FPS_BOXES:-strih|$(obs_fleet_host strih-snv)|strih}"  # issue 1584: the fleet fact
 
 SSH_USER="${MV_FPS_SSH_USER:-newlevel}"
 SSH_PW="${MV_FPS_SSH_PW:-newlevel}"

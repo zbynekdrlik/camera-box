@@ -344,9 +344,9 @@ camera_resolve() {
 CAMERA_INTERCOM_MODES="
 cam1 in-program
 cam2 in-program
-cam3 in-program
+cam3 service
 cam4 in-program
-cam5 in-program
+cam5 service
 cam6 in-program
 cam7 service
 "

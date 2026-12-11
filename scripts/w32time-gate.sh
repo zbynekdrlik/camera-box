@@ -5,7 +5,7 @@
 # WHY THIS GATE EXISTS: dantesync is the SOLE clock authority on the whole rig. #591/#596/#597
 # made a 2nd timesync daemon a hard FAIL on the LINUX cam appliances (scripts/lib/
 # timesync-authority.sh). The exact same desync class exists on the WINDOWS OBS boxes that do the
-# genlock (strih 10.77.9.202, stream 10.77.9.204): the built-in Windows Time service (W32Time) can
+# genlock (strih, stream): the built-in Windows Time service (W32Time) can
 # run as an NTP/domain client, competing with dantesync on the very boxes doing the genlock. Both
 # boxes were fixed live 2026-07-07 (W32Time Stopped + Disabled) but until this gate that was a
 # manual, unverified invariant — nothing prevented drift back (see .claude/skills/ops/SKILL.md).

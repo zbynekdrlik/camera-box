@@ -21,7 +21,7 @@ Usage:
   av_sync_measure.py --media clip.mp4 [--repo DIR] [--webhook URL] [--threshold-ms 30]
   av_sync_measure.py --grab srt://127.0.0.1:9998 --secs 20 [...]        # one-shot from live tap
   av_sync_measure.py --grab ... --loop 300 [...]                        # daemon: measure every 300 s
-  av_sync_measure.py --grab ... --loop 420 --outer-loop --ws-host 10.77.9.204 [...]
+  av_sync_measure.py --grab ... --loop 420 --outer-loop --ws-host <stream-snv> [...]
       # #806 outer-loop watchdog: every confident window feeds OuterLoopGuard; a correction event
       # applies the new bias over obs-websocket (SetAsrcOuterBiasPpm) and Discord-reports it.
 

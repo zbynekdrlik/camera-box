@@ -5,7 +5,7 @@
 #
 # scripts/lib/stream-box.sh -- issue 1462: how the dev1 tools reach the STREAM box.
 #
-# The stream box (10.77.9.204) was a Windows PC until 22.10.2026, when it was reinstalled as the Linux
+# The stream box (stream-snv) was a Windows PC until 22.10.2026, when it was reinstalled as the Linux
 # stream-snv (the stream role of setup-strih.sh, the same setup as stream-pp). Every dev1 step that
 # runs a command ON it used to send PowerShell through win_ssh_run. This lib is the ONE place that
 # chooses the transport, by the box's obs-fleet CLASS (scripts/lib/obs-fleet.sh -- the same alias-aware

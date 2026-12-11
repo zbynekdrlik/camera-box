@@ -1,0 +1,88 @@
+"""Issue 1588: every pinned app is true on every rig box, dsync included.
+
+The dsync fleet listed only the cameras a strih fact file names, so the joint layout's off cameras (cam2,
+the home rig's painter, and cam5) were in no row. `dantesync-fleet-upgrade.sh --fleet` never rolled them:
+the 11.12.2026 roll to 1.35.22 left cam2 on 1.35.20, and the E2E's [0/8] dsync pin gate refused the run.
+
+A camera camera_resolve knows that no strih lists is a home-rig box (the home deploy dials it at its
+camera_resolve address, issue 1588's relay fallback), so the fleet carries it as a home `reach` row: rolled
+and version-gated while its ssh answers, skipped by name while it is off. The per-venue camera rows (the
+layout check, `deploy-fleet --venue`) stay the listed cameras only, and the clock watchdog's camera arm
+(the `always` rows) is unchanged."""
+
+import os
+import pathlib
+import subprocess
+import sys
+
+import pytest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+from rig_layout_tree_1569 import boxes_as, rig_layout  # noqa: E402
+
+REPO = pathlib.Path(__file__).resolve().parents[2]
+OFF = [f"cam{n}" for n in rig_layout.JOINT_OFF]
+
+
+def _env(boxes):
+    """No STRIH_* / DANTESYNC_* / OBS_FLEET* / CAMERA_* of the caller; a reach probe fails without the network."""
+    drop = ("STRIH_", "DANTESYNC_", "OBS_FLEET", "CAMERA_", "CAMBOX_", "DSYNC_")
+    env = {k: v for k, v in os.environ.items() if not k.startswith(drop)}
+    env.update(OBS_FLEET_RESOLVE_CMD="/bin/false", OBS_FLEET_STATUS_PROBE_CMD="/bin/false",
+               STRIH_BOXES_DIR=str(boxes), DANTESYNC_FLEET_STRIH_BOXES_DIR=str(boxes))
+    return env
+
+
+def _bash(body, boxes):
+    r = subprocess.run(["bash", "-c", "set -euo pipefail\n. scripts/lib/dantesync-fleet.sh\n" + body], cwd=REPO,
+                       env=_env(boxes), capture_output=True, text=True, timeout=120, stdin=subprocess.DEVNULL)
+    assert r.returncode == 0, r.stderr
+    return r.stdout
+
+
+def _cam_lines(out):
+    return [ln for ln in out.splitlines() if ln.startswith("cam")]
+
+
+def test_the_joint_layout_s_off_cameras_are_home_reach_rows_in_camera_order(tmp_path):
+    boxes = boxes_as("joint", tmp_path / "strih-boxes")
+    want = []
+    for n in range(1, 8):
+        gate = "reach" if f"cam{n}" in OFF else "always"
+        want.append(f"cam{n}|10.77.9.6{n}|linux|video|{gate}|root|")
+    assert _cam_lines(_bash("dantesync_fleet_rows", boxes)) == want
+
+
+def test_the_python_twin_prints_the_same_rows(tmp_path):
+    boxes = boxes_as("joint", tmp_path / "strih-boxes")
+    bash = _bash("dantesync_fleet_rows", boxes)
+    py = subprocess.run([sys.executable, "-B", "-c", "import sys; sys.path.insert(0, 'scripts')\n"
+                         "import dantesync_fleet as d; print('\\n'.join(d.rows()))"],
+                        cwd=REPO, env=_env(boxes), capture_output=True, text=True, timeout=120)
+    assert py.returncode == 0, py.stderr
+    assert py.stdout == bash
+    assert any(ln.startswith(f"{OFF[0]}|") for ln in py.stdout.splitlines())
+
+
+def test_the_separate_layout_lists_every_camera_so_no_extra_row(tmp_path):
+    boxes = boxes_as("separate", tmp_path / "strih-boxes")
+    lines = _cam_lines(_bash("dantesync_fleet_rows", boxes))
+    assert [ln.split("|")[0] for ln in lines] == [f"cam{n}" for n in range(1, 8)]
+    assert not any(ln.split("|")[3] == "video" and ln.split("|")[4] == "reach" for ln in lines), lines
+
+
+def test_the_venue_rows_and_the_watchdog_camera_arm_keep_the_listed_cameras_only(tmp_path):
+    boxes = boxes_as("joint", tmp_path / "strih-boxes")
+    venue = _bash("dantesync_fleet_venue_camera_rows snv", boxes)
+    assert not any(ln.startswith(f"{c}|") for c in OFF for ln in venue.splitlines()), venue
+    names = _bash("dantesync_fleet_camera_names", boxes).split()
+    assert names and not set(OFF) & set(names), names
+
+
+@pytest.mark.parametrize("off", OFF)
+def test_the_fleet_upgrader_plans_an_off_camera(tmp_path, off):
+    # The roll and the version gate read the same rows: a reachable off camera is planned, never forgotten.
+    boxes = boxes_as("joint", tmp_path / "strih-boxes")
+    out = _bash(f'dantesync_fleet_field {off} homegate; echo; dantesync_fleet_field {off} addr', boxes).split()
+    assert out == ["reach", f"10.77.9.6{off[3:]}"], out

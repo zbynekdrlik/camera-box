@@ -30,7 +30,7 @@ set -euo pipefail
 # 4+ runs failed in one session, ~45 min of rig time lost) into a self-healing one.
 #
 # Env overrides (tests + operators):
-#   STRIH_HOST / STREAM_HOST         - rig OBS WebSocket hosts (default 10.77.9.202 / .204)
+#   STRIH_HOST / STREAM_HOST         - rig OBS WebSocket hosts (default: the strih-snv / stream-snv fleet facts)
 #   OBS_PASSWORD                     - OBS WebSocket password (default "" — matches recording-e2e.sh)
 #   OBS_PHASE2_PY                    - path to obs_phase2.py (default: sibling of this script)
 #   RIG_BUSY_GATE_ITERATIONS         - max poll count (default 30)
@@ -39,13 +39,20 @@ set -euo pipefail
 #   GITHUB_STEP_SUMMARY              - if set (GitHub Actions), OUTCOME=... is appended there too
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-STRIH_HOST="${STRIH_HOST:-10.77.9.202}"
-STREAM_HOST="${STREAM_HOST:-10.77.9.204}"
+# shellcheck source=scripts/lib/obs-fleet.sh
+command -v obs_fleet_host >/dev/null 2>&1 || . "$HERE/lib/obs-fleet.sh"  # issue 1584: box addresses = fleet facts
+STRIH_HOST="${STRIH_HOST:-$(obs_fleet_host strih-snv)}"
+STREAM_HOST="${STREAM_HOST:-$(obs_fleet_host stream-snv)}"
 OBS_PASSWORD="${OBS_PASSWORD:-}"
 OBS_PHASE2_PY="${OBS_PHASE2_PY:-$HERE/obs_phase2.py}"
 MAX_ITERATIONS="${RIG_BUSY_GATE_ITERATIONS:-30}"
 SLEEP_SECS="${RIG_BUSY_GATE_SLEEP_SECS:-60}"
 STRAY_HEAL_THRESHOLD="${STRAY_HEAL_THRESHOLD:-3}"
+# issue 1580 review: a leading zero ("060") is octal to $(( )); inside the lease wait function that
+# error abandoned the function and the gate went on without the lease. Read these knobs in base 10.
+for _knob in MAX_ITERATIONS SLEEP_SECS; do
+  case "${!_knob}" in "" | *[!0123456789]*) ;; *) printf -v "$_knob" '%d' "$((10#${!_knob}))" ;; esac
+done
 # issue 1404 rig race (14.10.2026): one idle read is not a free rig. restreamer's YouTube disconnect
 # test republishes stream OBS with a deliberate gap (up to ~45 s), and run 38520662080 was admitted
 # on a read inside a 10 s gap. A run is admitted only after strih + stream read idle CONTINUOUSLY for
@@ -86,8 +93,11 @@ RIG_LEASE_RUN_URL="${RIG_LEASE_RUN_URL:-}"
 RIG_LEASE_JOB="${RIG_LEASE_JOB:-${GITHUB_JOB:-full-path}}"
 # How long we expect to HOLD the rig once acquired (this gate's own busy-wait budget PLUS the
 # recording step that follows it in the same CI job) -- written into holder.json so a foreign
-# gate can decide whether to wait us out or fail fast.
+# gate can decide whether to wait us out or fail fast. issue 1580 (owner 7.12.2026): it is a
+# DECLARED hold (holder.json `declared_hold_s` + `reason`), so no keep-alive beat ever moves the
+# release; full-path-e2e.yml declares its own (its green release runs held the rig 79-84 min).
 RIG_LEASE_HOLD_SECS="${RIG_LEASE_HOLD_SECS:-2700}"
+RIG_LEASE_REASON="${RIG_LEASE_REASON:-camera-box ${RIG_LEASE_JOB}}"
 # Stale threshold on the HEARTBEAT age: the keep-alive below beats it every 30 s for the whole hold
 # (issue 1383, up to the hold ceiling = full-path-e2e.yml's 115-min timeout since issue 1551), so a
 # genuinely-still-running holder is NEVER reclaimed on heartbeat age alone -- a dead/crashed
@@ -97,6 +107,13 @@ RIG_LEASE_STALE_SECS="${RIG_LEASE_STALE_SECS:-5400}"
 # to this gate's own OBS-busy budget (MAX_ITERATIONS * SLEEP_SECS below) so both loops share one
 # mental model of "how long is this gate allowed to wait".
 RIG_LEASE_MAX_WAIT_SECS="${RIG_LEASE_MAX_WAIT_SECS:-$((MAX_ITERATIONS * SLEEP_SECS))}"
+case "$RIG_LEASE_MAX_WAIT_SECS" in "" | *[!0123456789]*) ;; *) RIG_LEASE_MAX_WAIT_SECS=$((10#$RIG_LEASE_MAX_WAIT_SECS)) ;; esac
+# issue 1580: a declared release is an UPPER bound (a holder may free the rig earlier; it is never
+# rolled any more), so we still wait our budget while the release lies within budget + this slack,
+# and fail fast only beyond it.
+RIG_LEASE_FAILFAST_SLACK_SECS="${RIG_LEASE_FAILFAST_SLACK_SECS:-900}"
+case "$RIG_LEASE_FAILFAST_SLACK_SECS" in "" | *[!0123456789]*) RIG_LEASE_FAILFAST_SLACK_SECS=900 ;; esac
+RIG_LEASE_FAILFAST_SLACK_SECS=$((10#$RIG_LEASE_FAILFAST_SLACK_SECS))  # "0900" is octal to $(( )) otherwise
 
 # issue 1450: the boxes this run touches (RIG_LEASE_RESOURCES, a CSV of the atoms / groups of
 # scripts/rig-lease-resources.txt; each workflow step that runs this gate declares it). Every
@@ -126,6 +143,9 @@ rig_lease_cleanup_on_exit() {
   if [ "$RIG_LEASE_PROCEEDING" -ne 1 ]; then
     rig_lease_release "$RIG_LEASE_RUN_ID"
   fi
+  # issue 1580: a gate that gave up (a fail-fast, a cancel) leaves the line at once, never keeping
+  # the other repos out until its ticket goes stale
+  python3 "$HERE/rig_lease_queue.py" clear "${RIG_LEASE_DIR:-/var/tmp/rig-lease}" "$RIG_LEASE_RUN_ID" || true
 }
 trap rig_lease_cleanup_on_exit EXIT
 
@@ -141,7 +161,6 @@ rig_lease_epoch_of() {
 # outlast it (the exact #830 complaint: 30 minutes burnt against a 45-minute restreamer soak).
 rig_lease_acquire_or_wait() {
   local expected_release_at
-  expected_release_at="$(date -u -d "+${RIG_LEASE_HOLD_SECS} seconds" +%Y-%m-%dT%H:%M:%SZ)"
   # Bounded by an explicit iteration count (never an unbounded while-true) -- one attempt per
   # sleep tick over the whole wait budget, plus one extra attempt for headroom. A zero SLEEP_SECS
   # (fast tests) would otherwise divide-by-zero; treat it as 1 tick's worth of spacing only for
@@ -151,8 +170,11 @@ rig_lease_acquire_or_wait() {
 
   for ((_lease_attempt = 0; _lease_attempt <= max_wait_attempts; _lease_attempt++)); do
     local acquire_out acquire_rc
+    # issue 1580: the declared release counts from THIS attempt, never from the start of a long wait
+    expected_release_at="$(date -u -d "+${RIG_LEASE_HOLD_SECS} seconds" +%Y-%m-%dT%H:%M:%SZ)"
     set +e
-    acquire_out=$(rig_lease_acquire "$RIG_LEASE_REPO" "$RIG_LEASE_RUN_ID" "$RIG_LEASE_RUN_URL" \
+    acquire_out=$(RIG_LEASE_HOLDER_DECLARED_HOLD_SECS="$RIG_LEASE_HOLD_SECS" RIG_LEASE_HOLDER_REASON="$RIG_LEASE_REASON" \
+      rig_lease_acquire "$RIG_LEASE_REPO" "$RIG_LEASE_RUN_ID" "$RIG_LEASE_RUN_URL" \
       "$RIG_LEASE_JOB" "$expected_release_at" "$RIG_LEASE_STALE_SECS")
     acquire_rc=$?
     set -e
@@ -181,8 +203,8 @@ rig_lease_acquire_or_wait() {
       remaining=0
     fi
 
-    if [ "$remaining" -gt "$RIG_LEASE_MAX_WAIT_SECS" ]; then
-      echo "::error title=RIG LEASE HELD (#830)::rig lease held by ${held_by}, expected free in ${remaining}s (~$(( remaining / 60 )) min) -- exceeds our max-wait budget (${RIG_LEASE_MAX_WAIT_SECS}s). Failing FAST rather than grinding a budget against a soak that will obviously outlast it."
+    if [ "$remaining" -gt "$(( RIG_LEASE_MAX_WAIT_SECS + RIG_LEASE_FAILFAST_SLACK_SECS ))" ]; then
+      echo "::error title=RIG LEASE HELD (#830)::rig lease held by ${held_by}, expected free in ${remaining}s (~$(( remaining / 60 )) min) -- exceeds our max-wait budget (${RIG_LEASE_MAX_WAIT_SECS}s) plus the ${RIG_LEASE_FAILFAST_SLACK_SECS}s slack for an early release. Failing FAST rather than grinding a budget against a soak that will obviously outlast it."
       report_outcome "OUTCOME=RIG_LEASE_HELD RIG_HELD_BY=${held_by} expected_release_at=${exp_at}"
       exit 44
     fi
@@ -195,7 +217,7 @@ rig_lease_acquire_or_wait() {
     echo "[rig-busy-gate] rig lease held by ${held_by} (expected free ~${exp_at}) -- waiting..."
     # issue 1580: first in line -- the HTTP acquire refuses every other repo while this ticket is fresh
     python3 "$HERE/rig_lease_queue.py" beat "${RIG_LEASE_DIR:-/var/tmp/rig-lease}" "$RIG_LEASE_REPO" \
-      "$RIG_LEASE_RUN_ID" "$RIG_LEASE_RUN_URL" "$RIG_LEASE_JOB" || true
+      "$RIG_LEASE_RUN_ID" "$RIG_LEASE_RUN_URL" "$RIG_LEASE_JOB" "$RIG_LEASE_REASON" "$RIG_LEASE_HOLD_SECS" || true
     sleep "$SLEEP_SECS"
   done
 
@@ -333,7 +355,8 @@ for ((i = 1; i <= MAX_ITERATIONS; i++)); do
     # on cancellation.
     RIG_LEASE_PROCEEDING=1
     # issue 1383: keep the held lease visibly alive until the recording step's own heartbeat
-    # refresher takes over (the verdict-exe fetch step + the first preflight ran ~18 min unbeaten).
+    # refresher takes over (the first preflight ran unbeaten; since issue 1580 the verdict-exe fetch
+    # step runs before this gate, outside the lease).
     # Detached, all fds on /dev/null; it ends on release, a foreign holder or the hold ceiling.
     rig_lease_keepalive_spawn "$RIG_LEASE_REPO" "$RIG_LEASE_RUN_ID"
     report_outcome "OUTCOME=RIG_FREE"
@@ -343,7 +366,7 @@ for ((i = 1; i <= MAX_ITERATIONS; i++)); do
   # #830: keep our own lease heartbeat fresh across a long busy-wait (comfortably unnecessary at
   # the default budgets -- MAX_ITERATIONS*SLEEP_SECS <= RIG_LEASE_STALE_SECS -- but cheap and
   # correct regardless of overrides). issue 1383: through the one holder keep-alive, which never
-  # bumps a foreign holder's heartbeat and rolls the declared release time while we wait.
+  # bumps a foreign holder's heartbeat (and, since issue 1580, never moves our declared release).
   # issue 1404: never hold the lease while a box STREAMS (a foreign broadcast in progress, e.g.
   # restreamer's YouTube run, whose own restart refuses a held lease); it is taken again on the
   # next idle read, before the idle hold (issue 1432). A stray recording alone keeps it: the #657 self-heal below mutates the rig.

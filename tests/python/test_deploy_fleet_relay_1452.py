@@ -47,9 +47,9 @@ DEPLOY_RELAY = ROOT / "scripts" / "bkshading-deploy-relay.sh"
 
 _OLD_RELAY = b"#!/bin/bash\necho 'bkshading-relay 1.7.0-dev.810'\n"
 # The home-rig box the deploys run on: an SNV camera that a strih lists in the committed layout (issue 1569:
-# `joint` leaves cam2 and cam5 out, and the relay deploy of a camera on no strih is refused, its venue's
-# strih/stream guard cannot be resolved).
-_CAM = next(c for c in ("cam2", "cam3") if c not in committed_off())
+# `joint` leaves two SNV cameras out (2 and 3 since 10.12.2026, 2 and 5 before), and the relay deploy of a
+# camera on no strih is refused, its venue's strih/stream guard cannot be resolved).
+_CAM = next(c for c in ("cam2", "cam3", "cam5") if c not in committed_off())
 
 
 def _relay_artifact(tmp_path, version="9.9.9-test"):

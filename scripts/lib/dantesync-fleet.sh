@@ -9,7 +9,7 @@
 #
 # WHY: before this list, "which boxes run dantesync" was answered separately by each consumer, from
 # the two VIDEO-fleet lists only (camera-set.sh + obs-fleet.sh), plus literals. The audio-VLAN PCs
-# mbc (10.77.7.232) and fohabl (10.77.7.30) run dantesync too, yet no gate, upgrader or watchdog read
+# mbc and fohabl (10.77.7.30) run dantesync too, yet no gate, upgrader or watchdog read
 # them. On 25.9.2026 mbc was one release behind the pin and both carried a different config (no
 # gm_allowlist; fohabl without phase_slew), and the owner found it by hand again. Owner (verbatim,
 # 25.9.2026): "chcem aby si prevzal ... zodpovednost za vsetky stroje kde bezi dantesync ... teda aj
@@ -125,19 +125,21 @@ DSYNC_GRADED_NODES="${DSYNC_GRADED_NODES-alex-nb}"
 # issue 1487: hosts that run dsync but are dsync's own (graded + upgraded by it, no row here). The
 # version gate's outside-fleet scan names them as handed over, never as an OUTSIDE-FLEET alarm.
 # resolume-pp joined on 15.11.2026 (dsync upgrades it over MCP; dsync is the only writer there), and
-# mbc (10.77.7.232) + fohabl (10.77.7.30) the same day, by the address their rows dialled.
+# mbc + fohabl (10.77.7.30) the same day, by the address their rows dialled (mbc's entry below is its Dante
+# address fact, issue 1584: its static address since 10.12.2026).
 # (The former DSYNC_SELF_UPGRADED_NODES middle state -- dsync upgrades, camera-box grades -- is gone:
 # its last nodes, mbc and fohabl, went to dsync completely.)
-DSYNC_FLEET_HANDED_OVER="${DSYNC_FLEET_HANDED_OVER-iem-snv.lan companion-snv.lan resolume-pp.remote.lan 10.77.7.232 10.77.7.30}"
+DSYNC_FLEET_HANDED_OVER="${DSYNC_FLEET_HANDED_OVER-iem-snv.lan companion-snv.lan resolume-pp.remote.lan 10.77.7.32 10.77.7.30}"
 
 # The audio-VLAN PTP grandmaster: an Audinate device, locked to the same clock as the video
-# grandmaster video-clock.lan (#1367 comment 5832526338). Since 25.9.2026 ~21:07 the leader is
-# 10.77.7.104 (MAC 00:1d:c1:08:02:14/15); the earlier leader 10.77.7.106 (00:1d:c1:1a:44:30) is
+# grandmaster video-clock.lan (#1367 comment 5832526338). The leader is the Yamaha AIC128-D primary
+# (MAC 00:1d:c1:08:02:14/15): 10.77.7.104 by DHCP from 25.9.2026 ~21:07, its static 10.77.7.10 since
+# 10.12.2026 (dcontroller#224, camera-box issue 1584); the earlier leader 10.77.7.106 (00:1d:c1:1a:44:30) is
 # unreachable. A 20-min FOH VBAN capture on 26.9. put the audio Dante rate within 0.06 ppm of the
 # video clock. There is no DNS name for it yet, so it is an address here -- the ONE place it is
 # written; the canonical audio config's gm_allowlist and the clock watchdog's audio grading both read
 # it from this variable.
-DANTESYNC_AUDIO_GM_HOST="${DANTESYNC_AUDIO_GM_HOST:-10.77.7.104}"
+DANTESYNC_AUDIO_GM_HOST="${DANTESYNC_AUDIO_GM_HOST:-10.77.7.10}"
 
 # The strih box fact files (scripts/strih-boxes/<box>.env, issue 1361) -- a venue role's grandmaster
 # is read from the ONE file whose STRIH_VENUE is that venue and whose STRIH_DANTESYNC_ROLE is `server`
@@ -253,13 +255,40 @@ _dantesync_fleet_camera_rows() {
   )
 }
 
+# _dantesync_fleet_off_layout_rows -> one `camN|<camera_resolve ip>|linux|video|reach|root|` row per camera
+# camera_resolve knows that NO strih fact file lists (issue 1588: the joint layout's off cameras, cam2 the
+# home painter and cam5). Such a camera is a home-rig box (the home deploy dials it at camera_resolve's
+# address), so dsync is rolled and version-gated on it while its ssh answers and it is skipped by name while
+# it is off. Never in _dantesync_fleet_camera_rows: the layout check and the per-venue rows read the listed
+# cameras only. Prints nothing when no fact file lists a camera (no layout to be off) or the lookup fails
+# (the listed rows already fail loudly). Runs in a SUBSHELL (camera_resolve sets CAMERA_*).
+_dantesync_fleet_off_layout_rows() {
+  (
+    venues="$(_dantesync_fleet_venue_cameras 2>/dev/null)" || exit 0
+    [ -n "$venues" ] || exit 0
+    n=1
+    while [ "$n" -le "$DANTESYNC_FLEET_CAMERA_MAX" ] && camera_resolve "cam$n" 2>/dev/null; do
+      hit=""
+      while IFS='|' read -r file _ _ cams; do
+        [ -n "$file" ] || continue
+        case " $cams " in *" $n "*) hit=1 && break ;; esac
+      done <<<"$venues"
+      [ -n "$hit" ] || printf 'cam%s|%s|linux|video|reach|root|\n' "$n" "$CAMERA_IP"
+      n=$((n + 1))
+    done
+  )
+}
+
 # dantesync_fleet_rows -> every current dantesync node, one `name|addr|os|role|homegate|user|credvar`
-# line each: the cameras first (camera order), then the table rows in table order. `obs:<name>`
+# line each: the cameras first (camera order; issue 1588: the off-layout cameras merged in as home `reach`
+# rows), then the table rows in table order. `obs:<name>`
 # addresses are resolved through obs_fleet_host; an obs-fleet box whose home-check is `retired` is
 # dropped; a malformed row or an unknown obs-fleet name fails loudly (stderr + rc 1).
 dantesync_fleet_rows() {
-  local line name addr os role homegate user credvar pipes obsname check out rc=0
+  local line name addr os role homegate user credvar pipes obsname check out off rc=0
   out="$(_dantesync_fleet_camera_rows)" || rc=1
+  off="$(_dantesync_fleet_off_layout_rows)"
+  out="$(printf '%s\n%s\n' "$out" "$off" | sed '/^$/d' | LC_ALL=C sort -s -t'|' -k1.4,1n)"
   [ -n "$out" ] && printf '%s\n' "$out"
   while IFS= read -r line; do
     [ -n "${line//[[:space:]]/}" ] || continue

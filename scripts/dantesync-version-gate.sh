@@ -48,7 +48,7 @@ set -euo pipefail
 #   dantesync-version-gate.sh [--pin VERSION] [--fleet-file PATH] \
 #       --linux "cam1=root@10.77.9.61 cam2=root@10.77.9.62 imag-nb=newlevel@10.77.9.182" \
 #       --local dev1 \
-#       --win "strih=newlevel@10.77.9.202 stream=newlevel@10.77.9.204"
+#       --win "strih=newlevel@<strih-snv> stream=newlevel@<stream-snv>"
 #   dantesync-version-gate.sh --fleet          # issue 1372: every node of the ONE dantesync fleet
 #   dantesync-version-gate.sh --help
 #
@@ -138,7 +138,10 @@ DEFAULT_FLEET_FILE="$HERE/../rig-fleet.txt"
 # 2026-11-27: v1.35.20 -- a gm_allowlist whose entries all fail to resolve fails OPEN (accepts any GM,
 # WARN + /status.gm_allowlist_fail_open) instead of dropping every GM (dsync#217, pp-cam6 on NTP at the
 # 22.11 PP service, camera-box issue 1553); also carries 1.35.18 arrival-step WARN + 1.35.19 service detector.
-DANTESYNC_VERSION_PIN="${DANTESYNC_VERSION_PIN:-1.35.20}"
+# 2026-12-11: v1.35.22 -- the gate restores a queued restore inside its own run (1.35.21, dsync#223) and
+# warns when the grandmaster is off the pinned NIC's subnet (dsync#226); rolled canary-first (issue 1588:
+# the pin-lag alarm of every E2E since 2.12.).
+DANTESYNC_VERSION_PIN="${DANTESYNC_VERSION_PIN:-1.35.22}"
 
 # --- PURE functions (no network, no SSH — unit-tested by sourcing this file) ------------------
 

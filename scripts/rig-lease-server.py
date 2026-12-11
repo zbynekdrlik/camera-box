@@ -4,7 +4,7 @@
 WHY: `scripts/lib/rig-lease.sh`'s lockdir contract (`/var/tmp/rig-lease/`) assumes both lease
 participants run ON dev1's local filesystem. That is true for camera-box's own
 full-path-e2e.yml runner, but FALSE for restreamer's OBS-driving E2E jobs, which run on the
-Windows STREAM box (10.77.9.204) as a SYSTEM-level self-hosted runner -- a completely different
+Windows STREAM box as a SYSTEM-level self-hosted runner -- a completely different
 host/filesystem that can never see dev1's local lockdir. This server is the read-only window onto
 that SAME lockdir restreamer's runner needs, reached over plain LAN/tailscale HTTP instead of a new
 SSH credential (see the issue's own design comment for the two rejected alternatives). Consumer
@@ -18,6 +18,9 @@ contract for restreamer#349: `.claude/rules/rig-lease-http.md`.
                           (e.g. a client cache-buster `?t=1`) is stripped before matching.
                           issue 1450: the v1 keys stay first (schema 1), then `lease_model` 2, a
                           per-resource `resources` map and the `groups` (scripts/rig-lease-resources.txt).
+                          issue 1580: + the holder's `reason`, `declared_hold_s` and `overdue` after
+                          `lease_model`, and at the end the line: `queue` (scripts/rig_lease_queue.py),
+                          camera-box's `bookings` and the recent `asks` (scripts/rig_lease_booking.py).
   GET /rig-lease.json?resources=<csv> -> the same document for those resources (atoms / groups) only:
                           held iff the holder covers any of them, + `scope`. An unknown or empty
                           scope answers the WHOLE rig + `scope_error` (fail-closed, never a 400).
@@ -40,7 +43,9 @@ contract for restreamer#349: `.claude/rules/rig-lease-http.md`.
   POST /rig-lease/acquire, /rig-lease/heartbeat, /rig-lease/release -> issue 1432: the
                           AUTHENTICATED write routes a holder on another host (restreamer's stream-box
                           runner) uses to TAKE the lease; logic + contract in scripts/rig_lease_write.py,
-                          the lock itself stays scripts/lib/rig-lease.sh. Any other POST path -> 404.
+                          the lock itself stays scripts/lib/rig-lease.sh. issue 1580 adds
+                          /rig-lease/extend (a longer declared hold, granted by camera-box's ceiling or
+                          booking). Any other POST path -> 404.
   any other METHOD (PUT/DELETE/OPTIONS/...) -> the stdlib default 501 Not Implemented.
 
 No authentication on the GET routes: the payload is a boolean + holder metadata (repo/run_id/job/timestamps) + a TTL
@@ -73,6 +78,8 @@ from datetime import datetime, timezone
 from http.server import ThreadingHTTPServer
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import rig_lease_booking as rlb  # noqa: E402
+import rig_lease_queue as rlq  # noqa: E402
 import rig_lease_state as rls  # noqa: E402
 import rig_serve_files as rsf  # noqa: E402
 import rig_lease_write as rlw  # noqa: E402
@@ -101,6 +108,22 @@ def _resources_scope(raw_path: str):
     query = urllib.parse.urlsplit(raw_path).query
     values = urllib.parse.parse_qs(query, keep_blank_values=True).get("resources")
     return None if values is None else ",".join(values)
+
+
+def line_view(lease_dir: str, now: datetime) -> dict:
+    """issue 1580: who waits for the rig and what camera-box granted -- appended to every
+    /rig-lease.json answer. A broken side file reads as empty (one log line), never a 500."""
+    out = {"queue": [], "bookings": [], "asks": []}
+    try:
+        out["queue"] = rlq.queue(lease_dir, now)
+    except Exception as exc:  # the queue file is foreign-written data
+        log(f"queue view raised {exc!r} -- serving an empty queue")
+    try:
+        booked = rlb.view(lease_dir, now)
+        out["bookings"], out["asks"] = booked["bookings"], booked["asks"]
+    except Exception as exc:  # the bookings file is foreign-written data
+        log(f"bookings view raised {exc!r} -- serving no bookings")
+    return out
 
 
 def log(msg: str) -> None:
@@ -151,6 +174,7 @@ class RigLeaseHandler(rsf.ReadOnlyHandler):
                 except Exception as exc2:  # pragma: no cover -- lease_state() is designed never to raise
                     log(f"degraded_view() raised {exc2!r} -- serving fail-closed held=true")
                     state = rls.fail_closed_state(now)
+            state.update(line_view(self.lease_dir, now))
             self._send(200, "application/json", json.dumps(state).encode("utf-8"), no_store=True)
             return
 
@@ -191,7 +215,7 @@ class RigLeaseHandler(rsf.ReadOnlyHandler):
                                self.stale_secs, self.token_file or "")
         holder = reply.payload.get("holder") or {}
         log(f"POST {path} -> {reply.status} {reply.payload.get('error', '')} "
-            f"holder={holder.get('repo')}#{holder.get('run_id')}")
+            f"holder={holder.get('repo')}#{holder.get('run_id')} {getattr(reply, 'note', '')}".rstrip())
         self._send(reply.status, "application/json", json.dumps(reply.payload).encode("utf-8"),
                    no_store=True)
 

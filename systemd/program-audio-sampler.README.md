@@ -1,5 +1,7 @@
 # program-audio-sampler — install note (issue 1404)
 
+> issue 1584: `<strih-snv>` / `<stream-snv>` = that box's address from its fleet fact (`. scripts/lib/obs-fleet.sh; obs_fleet_host strih-snv`), `<mbc>` = mbc's Dante address (`DSYNC_FLEET_HANDED_OVER`, scripts/lib/dantesync-fleet.sh); never a typed address.
+
 The YouTube channel guard. The sampler runs on **strih-snv** as the operator's `--user` unit, on the OBS mask at nice 10 on a box with housekeeping CPUs (issue 1425: strih-snv 2-15, never beside the rig NIC's RX softirq), else off the OBS cores (issue 1485: the E-cores, else the background set),
 `program-audio-sampler.service`, rendered from the template `program-audio-sampler.strih-snv.service`:
 - setup-strih step 16e installs it (enable-only);
@@ -10,7 +12,7 @@ It receives the stream program's audio from stream OBS's NDI program output
 (`STREAM-SNV (stream)`); the receiver is audio-only and read-only, like any NDI monitor. Every 2 s
 it classifies the audio and rewrites `program-audio.json` in its own serve dir
 (`$XDG_RUNTIME_DIR/program-audio-sampler`, tmpfs; `PROGRAM_AUDIO_SERVE_DIR` overrides it). The
-process serves that file itself at `http://10.77.9.202:8891/program-audio.json`
+process serves that file itself at `http://<strih-snv>:8891/program-audio.json`
 (`scripts/program_audio_http.py`).
 
 MEASUREMENT needs the cam2 QPSK marker itself: a timecode chain of 4 markers over the trailing 4 s.
@@ -112,9 +114,9 @@ lease reads `held=false` (`curl -s http://dev1:8890/rig-lease.json`).
 #    A redeploy rebuilds the shim when its sources changed and try-restarts a running sampler.
 sudo GH_TOKEN=<gh-pat-repo-read> ./setup-strih.sh --box strih-snv --yes
 
-# 2. start it (TEST mode) from dev1 -- rig-mode.sh test does this itself ("[program-audio 10.77.9.202]
+# 2. start it (TEST mode) from dev1 -- rig-mode.sh test does this itself ("[program-audio <strih-snv>]
 #    test: program-audio-sampler: active"); by hand:
-ssh newlevel@10.77.9.202 'mkdir -p ~/.config/camera-box && touch ~/.config/camera-box/program-audio-sampler.test-mode; systemctl --user reset-failed program-audio-sampler.service; systemctl --user start program-audio-sampler.service'
+ssh newlevel@<strih-snv> 'mkdir -p ~/.config/camera-box && touch ~/.config/camera-box/program-audio-sampler.test-mode; systemctl --user reset-failed program-audio-sampler.service; systemctl --user start program-audio-sampler.service'
 
 # 3. verify on strih-snv (as newlevel)
 journalctl --user -u program-audio-sampler -n 12 --no-pager
@@ -124,7 +126,7 @@ journalctl --user -u program-audio-sampler -n 12 --no-pager
 #   the start line ends "capture=thread"; within ~5 s "verdict UNKNOWN -> MEASUREMENT ... marker_chain=6..8"
 grep Cpus_allowed_list /proc/$(systemctl --user show -p MainPID --value program-audio-sampler.service)/status  # 2-15 (the OBS mask, off the housekeeping CPUs that carry the rig NIC IRQs)
 # from dev1:
-curl -s http://10.77.9.202:8891/program-audio.json; echo        # verdict MEASUREMENT, "queue_drops": 0, "lag_ms" tens of ms
+curl -s http://<strih-snv>:8891/program-audio.json; echo        # verdict MEASUREMENT, "queue_drops": 0, "lag_ms" tens of ms
 python3 ~/devel/camera-box/scripts/program_audio_guard.py       # (default URL = strih-snv) exit 0
 # verify-strih item 41 now: three PASS rows (files, shim, "running; http://127.0.0.1:8891/program-audio.json
 #   answers verdict=... age_s=..."); a FAIL "running but not in TEST mode" means the marker is gone while
@@ -137,7 +139,7 @@ python3 ~/devel/camera-box/scripts/program_audio_guard.py       # (default URL =
 #    loss can also read as a stall: the rule doc's residual)
 journalctl --user -u program-audio-sampler --since -15min --no-pager | grep -E 'summary|queue overflow|date step|discontinuity'
 
-# 5. EVENT: rig-mode.sh event removes the TEST marker and stops it ("[program-audio 10.77.9.202] event:
+# 5. EVENT: rig-mode.sh event removes the TEST marker and stops it ("[program-audio <strih-snv>] event:
 #    program-audio-sampler: inactive"); without the marker every start is skipped (ExecCondition), so a
 #    reboot during the production keeps it down; rig-mode.sh test brings it back.
 ```

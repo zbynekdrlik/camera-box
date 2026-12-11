@@ -60,9 +60,11 @@ while [ $# -gt 0 ]; do
   shift
 done
 
-# --- box addresses (env-overridable) ------------------------------------------------------------
-STRIH_HOST="${STRIH_HOST:-10.77.9.202}"
-STREAM_HOST="${STREAM_HOST:-10.77.9.204}"
+# --- box addresses (env-overridable; issue 1584: the strih / stream ones are their fleet facts) ---
+# shellcheck source=scripts/lib/obs-fleet.sh
+command -v obs_fleet_host >/dev/null 2>&1 || . "$HERE/lib/obs-fleet.sh"  # issue 1584: box addresses = fleet facts
+STRIH_HOST="${STRIH_HOST:-$(obs_fleet_host strih-snv)}"
+STREAM_HOST="${STREAM_HOST:-$(obs_fleet_host stream-snv)}"
 IMAG_HOST="${IMAG_HOST:-10.77.9.182}"
 CAM2_HOST="${CAM2_HOST:-10.77.9.62}"
 CAM_PW="${CAM_PW:-newlevel}"
@@ -373,6 +375,13 @@ probe_watchdogs() {
     printf 'watchdog %s scope=%s unit=%s enabled=%s active=%s age_s=%s\n' \
       "$timer" "$scope" "$unit" "$enabled" "$active" "$age"
   done
+  # issue 1553: a paging arm shipped DISABLED behind a drop-in (the timer runs, the arm only logs)
+  # (an older or test roster without the array / the function emits no arm line, never an unbound abort)
+  if declare -F watchdog_arm_line >/dev/null; then
+    for entry in ${WATCHDOG_REQUIRED_ARMS[@]+"${WATCHDOG_REQUIRED_ARMS[@]}"}; do
+      watchdog_arm_line "$entry"
+    done
+  fi
   return 0
 }
 probe_watchdogs "$WATCHDOG_ROSTER" >"$WORKDIR/watchdogs.out" 2>&1 || true

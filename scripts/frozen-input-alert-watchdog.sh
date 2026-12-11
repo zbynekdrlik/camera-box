@@ -73,9 +73,12 @@ case "${1:-}" in
 esac
 
 # -- config (all env-overridable) ---------------------------------------------------------------
-# The RECEIVER box whose OBS log carries the `received=` counters, as "name|ip".
-RECEIVER="${FROZEN_INPUT_RECEIVER:-stream|10.77.9.204}"
+# The RECEIVER box whose OBS log carries the `received=` counters, as "name|ip" or "name|<fleet box>"
+# (issue 1584: a fleet box NAME is resolved through obs_fleet_host every pass, so a dev1 unit never
+# holds an address).
+RECEIVER="${FROZEN_INPUT_RECEIVER:-stream|stream-snv}"
 RECEIVER_NAME="${RECEIVER%%|*}"; RECEIVER_IP="${RECEIVER##*|}"
+if _fi_host="$(obs_fleet_host "$RECEIVER_IP" 2>/dev/null)" && [ -n "$_fi_host" ]; then RECEIVER_IP="$_fi_host"; fi
 # The SENDER box whose #1001 reachability gates the no-double-page guard (the `NDI 2ME PGM` program
 # feed is produced by strih). Just the box NAME as #1001 keys it in its state file.
 SENDER_NAME="${FROZEN_INPUT_SENDER:-strih}"
@@ -94,12 +97,17 @@ SOURCES_EXPLICIT="${FROZEN_INPUT_SOURCES+1}"
 # FROZEN_INPUT_SOURCES still wins. The resolver needs the venue's two hosts: the receiver's own address
 # for its role, the fleet default for the other.
 case "$RECEIVER_NAME" in
-  strih) _fi_strih_default="$RECEIVER_IP" _fi_stream_default=10.77.9.204 ;;
-  stream) _fi_strih_default=10.77.9.202 _fi_stream_default="$RECEIVER_IP" ;;
-  *) _fi_strih_default=10.77.9.202 _fi_stream_default=10.77.9.204 ;;
+  strih) _fi_strih_default="$RECEIVER_IP" _fi_stream_default="" ;;
+  stream) _fi_strih_default="" _fi_stream_default="$RECEIVER_IP" ;;
+  *) _fi_strih_default="" _fi_stream_default="" ;;
 esac
 PATH_STRIH_HOST="${FROZEN_INPUT_STRIH_HOST:-$_fi_strih_default}"
 PATH_STREAM_HOST="${FROZEN_INPUT_STREAM_HOST:-$_fi_stream_default}"
+# issue 1584 review: the other box is its fleet fact, looked up only when no address is given. A fleet list
+# without the row is named here and leaves the address empty; resolved_required_sources then keeps the NDI
+# defaults (a watchdog keeps watching), never resolves the box facts with an empty host.
+[ -n "$PATH_STRIH_HOST" ] || PATH_STRIH_HOST="$(obs_fleet_host_required strih-snv frozen-input-alert-watchdog FROZEN_INPUT_STRIH_HOST)"
+[ -n "$PATH_STREAM_HOST" ] || PATH_STREAM_HOST="$(obs_fleet_host_required stream-snv frozen-input-alert-watchdog FROZEN_INPUT_STREAM_HOST)"
 
 # -- #1069 dynamic-enumeration mode (default OFF -> the #1052 stream instance behaves identically) --
 # When ENUMERATE=1 the watched source LIST is derived from the receiver's live OBS log each pass
@@ -173,6 +181,10 @@ resolved_required_sources() {
   . "$HERE/camera-set.sh" || return 0
   # shellcheck source=scripts/lib/program-inputs.sh
   . "$HERE/lib/program-inputs.sh" || return 0
+  if [ -z "$PATH_STRIH_HOST" ] || [ -z "$PATH_STREAM_HOST" ]; then
+    log "WARNING: issue 1584: no strih / stream address to resolve the box facts with (the missing fleet row is named above) -- keeping the NDI default sources"
+    return 0
+  fi
   if ! program_inputs_resolve "$PATH_STRIH_HOST" "$PATH_STREAM_HOST" ""; then
     log "WARNING: issue 1387: the box facts of strih $PATH_STRIH_HOST / stream $PATH_STREAM_HOST do not resolve (above) -- keeping the NDI default sources"
     return 0

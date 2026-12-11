@@ -295,6 +295,25 @@ def _scope_atoms(scope: str, table):
                       "(scripts/rig-lease-resources.txt) -- answering for the whole rig")
 
 
+def holder_keys(doc: dict, holder_data) -> dict:
+    """issue 1580 (owner 7.12.2026): who holds the rig, why, and until when -- the holder's own
+    `reason` and `declared_hold_s` (null when it declares none: a rolling look-ahead holder, a holder
+    before issue 1580) and `overdue` (held, and past its expected_release_at). All null when `doc`
+    reads free. Appended after `lease_model`; the v1 `holder` object keeps its six fields."""
+    if not doc.get("held"):
+        return {"reason": None, "declared_hold_s": None, "overdue": None}
+    data = holder_data if isinstance(holder_data, dict) else {}
+    reason = data.get("reason")
+    declared = data.get("declared_hold_s")
+    ttl = doc.get("ttl_s")
+    return {
+        "reason": reason if isinstance(reason, str) and reason else None,
+        "declared_hold_s": declared if isinstance(declared, int) and not isinstance(declared, bool)
+        and declared > 0 else None,
+        "overdue": isinstance(ttl, int) and ttl < 0,
+    }
+
+
 def lease_view(lease_dir: str, now: datetime, stale_secs: int = DEFAULT_STALE_SECS,
                scope: Optional[str] = None, table=None) -> dict:
     """The served GET /rig-lease.json document. scope None = the whole rig. A scope (the
@@ -312,6 +331,7 @@ def lease_view(lease_dir: str, now: datetime, stale_secs: int = DEFAULT_STALE_SE
     if scope is not None and scope_error is None and not covered.intersection(atoms):
         doc = _not_held(now)
     doc["lease_model"] = LEASE_MODEL
+    doc.update(holder_keys(doc, holder_data))
     if scope is not None:
         if scope_error is None:
             doc["scope"] = atoms
@@ -329,8 +349,9 @@ def degraded_view(lease_dir: str, now: datetime, stale_secs: int, scope: Optiona
     without the table, so it fails closed: held for the whole rig + `scope_error`. The served text is
     fixed (the reason, with the checkout path, goes only to the server's own log)."""
     if scope is None:
-        doc = lease_state(lease_dir, now, stale_secs)
+        doc, holder_data = _dir_state(lease_dir, now, stale_secs)
         doc["lease_model"] = LEASE_MODEL
+        doc.update(holder_keys(doc, holder_data))
         doc["resources_error"] = "the rig resource table is unreadable -- per-resource view omitted"
         return doc
     doc = fail_closed_state(now)

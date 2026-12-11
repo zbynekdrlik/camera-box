@@ -19,7 +19,7 @@
 #
 # HOW THE PIECES FIT (same model as scripts/recording-verdict-on-stream.sh — historically "scp/ssh
 # to Windows is DENIED on this rig, so the agent drives the win-* MCP"; #701 proved plain
-# OpenSSH+password scp/ssh actually WORKS against the Windows OBS boxes (stream 10.77.9.204)
+# OpenSSH+password scp/ssh actually WORKS against the Windows OBS boxes (stream)
 # specifically with the targets.md creds, but this script stays a planner because launching a GUI
 # app and reading its on-screen log state is exactly what the win-* MCP is FOR, not a workaround):
 # this script is the PURE, testable PLANNER.
@@ -548,7 +548,7 @@ Usage:
   scripts/launch-obs-genlock.sh --box stream|resolume|resolume-pp|grading-pp [--force] [--obs-dir 'C:\Program Files\obs-studio']
   scripts/launch-obs-genlock.sh --help
 
-  --box     stream (win-stream-snv, 10.77.9.204) or resolume (win-resolume, resolume.lan — the
+  --box     stream (win-stream-snv) or resolume (win-resolume, resolume.lan — the
             traveling cg OBS box, issue 1295), or a PP Windows box (issue 1505): resolume-pp
             (win-resolume-pp, the PP cg OBS) or grading-pp (win-grading-pp, the PP grading
             notebook) — selects the MCP. The Windows strih PC is RETIRED (issue 1317): strih-snv
@@ -623,7 +623,7 @@ main() {
 
   echo "# ===== #257 genlock OBS (re)launch plan — box=${box} (${mcp}, ${box_ip}) ====="
   # resolume (issue 1295): the STEP-3/3b dev1-side WS ops below are keyed on the HOSTNAME
-  # resolume.lan, which currently resolves to 10.77.9.201 -- the SAME IP `bridge` lists in
+  # resolume.lan, which currently resolves to the SAME IP `bridge` lists in
   # targets.md (event-LAN DHCP collision). STEP 3 is a WRITE (burn sweep-off), so before running
   # the dev1-side WS ops confirm the resolved address is REALLY RESOLUME-SNV (getent + its cg OBS
   # profile / OBS-WS identity, rig-state-inspection.md §2) and substitute the confirmed live
@@ -631,7 +631,7 @@ main() {
   if [ "$(obs_fleet_canonical_name "$box")" = "resolume-snv" ]; then
     cat <<'RESCAVEAT'
 # STEP -1 (resolume ONLY -- box IDENTITY confirm, issue 1295): resolume.lan is a TRAVELING DHCP box
-#         currently resolving to 10.77.9.201 = the SAME IP `bridge` lists (targets.md). The dev1-side
+#         currently resolving to the SAME IP `bridge` lists (targets.md). The dev1-side
 #         STEP 3 below is a WRITE (burn sweep-off) -- before ANY STEP-3/3b WS op, confirm the live
 #         address is RESOLUME-SNV (getent hosts resolume.lan + its cg OBS profile over the
 #         win-resolume MCP, rig-state-inspection.md §2), and use that confirmed address in place of

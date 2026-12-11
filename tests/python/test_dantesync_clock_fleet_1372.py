@@ -25,7 +25,7 @@ _ROOT = pathlib.Path(__file__).resolve().parents[2]
 _WATCHDOG = _ROOT / "scripts" / "dantesync-clock-alert-watchdog.sh"
 _NOW = 1790349506
 VIDEO_GM = "10.77.9.230"
-AUDIO_GM = "10.77.7.104"
+AUDIO_GM = "10.77.7.10"
 _LIB = _ROOT / "scripts" / "lib" / "dantesync-fleet.sh"
 _TABLE = re.search(r'DANTESYNC_FLEET="\$\{DANTESYNC_FLEET:-(.*?)\}"', _LIB.read_text(), re.S).group(1)
 # Two test-only always-home audio PCs: the shape mbc + fohabl had until issue 1487.
@@ -101,9 +101,9 @@ def _run_dry(tmp_path, by_ip, **env):
 
 def test_the_nodes_dsync_owns_are_never_watched_here(tmp_path):
     """issue 1487: mbc + fohabl answer, but no default roster names them -- dsync grades them."""
-    err = _run_dry(tmp_path, {"10.77.7.232": _status(VIDEO_GM), "10.77.7.30": _status(VIDEO_GM)})
+    err = _run_dry(tmp_path, {"10.77.7.32": _status(VIDEO_GM), "10.77.7.30": _status(VIDEO_GM)})
     assert "fixed=''" in err, err
-    assert "10.77.7.232" not in err and "10.77.7.30" not in err
+    assert "10.77.7.32" not in err and "10.77.7.30" not in err
     assert "WOULD alert" not in err, err
 
 
@@ -121,7 +121,7 @@ def test_an_audio_node_on_the_wrong_grandmaster_pages_with_the_audio_remedy(tmp_
                    DANTESYNC_FLEET=_AUDIO_TABLE)
     assert "audiopc1 (10.77.7.31): reachable=1 verdict=NO_CLOCK reason=wrong_gm" in err, err
     assert "WOULD alert" in err and "dante-clock-audiopc1-" in err
-    assert "audio grandmaster na audio VLAN (10.77.7.104" in err
+    assert "audio grandmaster na audio VLAN (10.77.7.10" in err
     assert "audiopc2 (10.77.7.32): reachable=1 verdict=OK" in err
 
 

@@ -14,8 +14,8 @@
 # per-camera split would buy nothing (a later split needs no format change).
 
 atom|snv-cams|the SNV camboxes (STRIH_CAMERAS of scripts/strih-boxes/strih-snv.env) and the cam2 painter
-atom|strih-snv|strih-snv: the SNV strih OBS (10.77.9.202) and its session apps
-atom|stream-snv|stream-snv: the SNV stream OBS (10.77.9.204)
+atom|strih-snv|strih-snv: the SNV strih OBS and its session apps
+atom|stream-snv|stream-snv: the SNV stream OBS
 atom|imag|imag-nb: the SNV projection OBS (summer only)
 atom|resolume-snv|RESOLUME-SNV: the cg OBS and SongPlayer (win-resolume)
 atom|pp-cams|the Poprad camboxes (STRIH_CAMERAS of scripts/strih-boxes/strih-pp.env)

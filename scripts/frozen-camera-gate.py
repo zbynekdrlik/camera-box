@@ -28,7 +28,7 @@ NOTE: why raw NDI inputs, not Multiview tiles?
   render low-bandwidth twin clones; strih has no twins since issue 1242, 28.9.2026).
 
 Usage:
-  python3 scripts/frozen-camera-gate.py --host 10.77.9.202 [options]
+  python3 scripts/frozen-camera-gate.py --host <strih-snv> [options]
 
 Exit codes (same as frozen-camera-gate Rust binary):
   0   PASS  — all cameras are live
@@ -291,7 +291,7 @@ def main():
         description="#365 frozen-camera gate — verifies all raw NDI inputs are updating"
     )
     ap.add_argument("--host", required=True,
-                    help="strih OBS WebSocket host (e.g. 10.77.9.202)")
+                    help="strih OBS WebSocket host (e.g. strih-snv's fleet address)")
     ap.add_argument("--password", default="",
                     help="OBS WS password (or set OBS_PASSWORD env var)")
     ap.add_argument("--sources", default=default_sources,

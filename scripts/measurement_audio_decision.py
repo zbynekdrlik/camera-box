@@ -2,7 +2,7 @@
 """#1310 — PURE decision core for the dev1 measurement-audio presence watchdog.
 
 WHY: the mbc measurement-audio chain (cam2 HDMI monitor speaker plays the QPSK marker → measurement
-mic → mbc Ableton on 10.77.7.232 → Dante Virtual Soundcard → stream OBS ASIO input `mbc`) is the
+mic → mbc Ableton (mbc's Dante address) → Dante Virtual Soundcard → stream OBS ASIO input `mbc`) is the
 instrument the whole A/V-sync leg reads. After a production it can read DIGITAL SILENCE — the mic
 switched off, the Ableton mbc channel muted, the Dante route dropped — and NOTHING pages it: the only
 code that judges mbc silence is `scripts/lib/audio-presence-preflight.sh::audio_preflight_is_silent`
@@ -39,6 +39,7 @@ Verdicts (classify):
              it from a foreign flood; pollution is the [4b3/8] decodability preflight's verdict.
 """
 import argparse
+import json
 import sys
 
 
@@ -134,6 +135,33 @@ def analyze(probe_text, box_reachable, threshold_db):
     return {"verdict": verdict, "peak_db": peak, "meter_present": present}
 
 
+MARKER_GUARD_MAX_AGE_S = 30.0
+
+
+def marker_verdict(guard_text, max_age_s=MARKER_GUARD_MAX_AGE_S):
+    """issue 1553: the program-audio guard's JSON (strih-snv :8891/program-audio.json) -> (verdict, reason).
+    MARKER_OK = the guard reads MEASUREMENT (the sync marker decodes); NO_MARKER = a fresh FOREIGN or
+    SILENT read (the marker is missing: a level alone cannot tell it from a foreign signal); UNKNOWN = an
+    unreadable, stale (age_s > max_age_s or absent) or UNKNOWN guard read, which never pages."""
+    try:
+        d = json.loads(guard_text or "")
+    except (ValueError, TypeError):
+        return "UNKNOWN", "guard read is not JSON"
+    if not isinstance(d, dict):
+        return "UNKNOWN", "guard read is not an object"
+    verdict, age = d.get("verdict"), d.get("age_s")
+    if not isinstance(age, (int, float)) or isinstance(age, bool) or age > max_age_s:
+        return "UNKNOWN", f"guard read is stale or has no age (age_s={age})"
+    if verdict == "MEASUREMENT":
+        return "MARKER_OK", f"MEASUREMENT, markers {d.get('markers_decoded')}"
+    if verdict in ("FOREIGN", "SILENT"):
+        advisory = ((d.get("cg") or {}).get("advisory") or {}).get("text") or ""
+        reason = (f"{verdict}, rms {d.get('rms_dbfs')} dBFS, markers {d.get('markers_decoded')}"
+                  + (f"; {advisory}" if advisory else ""))
+        return "NO_MARKER", reason
+    return "UNKNOWN", f"guard verdict {verdict!r}"
+
+
 def _fmt(v):
     return "" if v is None else str(v)
 
@@ -153,7 +181,16 @@ def _main(argv):
                        help="issue 1495: the probe's key=value stdin -> page=PAGE|OK|SKIP (+ stream_active, peak_db)")
     p.add_argument("--box-reachable", type=int, required=True)
 
+    sub.add_parser("marker",
+                   help="issue 1553: the program-audio guard JSON on stdin -> verdict=MARKER_OK|NO_MARKER|UNKNOWN + reason")
+
     ns = ap.parse_args(argv)
+
+    if ns.cmd == "marker":
+        verdict, reason = marker_verdict(sys.stdin.buffer.read().decode("utf-8", errors="replace"))
+        print(f"verdict={verdict}")
+        print(f"reason={reason}")
+        return 0
 
     if ns.cmd == "production":
         text = "" if ns.box_reachable != 1 else sys.stdin.buffer.read().decode("utf-8", errors="replace")

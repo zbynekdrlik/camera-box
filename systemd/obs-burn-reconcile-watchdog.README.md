@@ -1,5 +1,7 @@
 # obs-burn-reconcile-watchdog — install note (#1060, a 1057 follow-up)
 
+> issue 1584: `<strih-snv>` / `<stream-snv>` = that box's address from its fleet fact (`. scripts/lib/obs-fleet.sh; obs_fleet_host strih-snv`), `<mbc>` = mbc's Dante address (`DSYNC_FLEET_HANDED_OVER`, scripts/lib/dantesync-fleet.sh); never a typed address.
+
 The fresh-OBS-start burn-reconcile watchdog (`scripts/obs-burn-reconcile-watchdog.sh`) closes the
 UNATTENDED half of the measurement-burn resurrection window that issue 1057 left open.
 
@@ -99,7 +101,7 @@ systemctl --user disable --now obs-burn-reconcile-watchdog.timer
 
 | Var | Default | Meaning |
 |---|---|---|
-| `OBS_BURN_RECONCILE_BOXES` | the obs-fleet `burn-reconcile` facet (`strih-snv\|10.77.9.202 stream\|10.77.9.204`) | roster override (`name\|host` pairs) |
+| `OBS_BURN_RECONCILE_BOXES` | the obs-fleet `burn-reconcile` facet (`strih-snv\|<strih-snv> stream\|<stream-snv>`) | roster override (`name\|host` pairs) |
 | `STRIH_HOST` / `STREAM_HOST` | the roster's host | per-box OBS-WS address override (`STRIH_HOST` repoints strih-snv) |
 | `OBS_PASSWORD` | `""` | OBS WebSocket password for both boxes |
 | `RIG_LEASE_STALE_SECS` | `5400` | age beyond which a held rig lease is treated as dead (so a genuinely-running gate is never mistaken for stale and its deliberate burn wrongly swept) |

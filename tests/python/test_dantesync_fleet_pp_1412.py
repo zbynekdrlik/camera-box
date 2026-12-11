@@ -347,7 +347,7 @@ def test_upgrade_verifies_a_pp_node_against_the_pp_grandmaster(tmp_path):
                                   ' echo "A=[$(dantesync_gate_env_for alex-nb)]"')
     assert f"S=[RIG_GRANDMASTER_IP={PP_GM_IP}]" in r.stdout, r.stdout + r.stderr
     assert f"M=[RIG_GRANDMASTER_IP={PP_GM_IP}]" in r.stdout
-    assert "V=[]" in r.stdout and "A=[RIG_GRANDMASTER_IP=10.77.7.104]" in r.stdout
+    assert "V=[]" in r.stdout and "A=[RIG_GRANDMASTER_IP=10.77.7.10]" in r.stdout
 
 
 def test_upgrade_verifies_every_venue_master_master_aware(tmp_path):

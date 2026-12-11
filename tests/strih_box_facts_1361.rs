@@ -223,7 +223,7 @@ fn loader_loads_strih_lx_facts() {
         "STRIH_OBS_PROFILE=strih-snv",
         "STRIH_OBS_COLLECTION=strih-snv",
         "STRIH_NDI_RUNTIME_PEER=10.77.9.65",
-        "STRIH_COMPANION_HOST=10.77.9.205",
+        "STRIH_COMPANION_HOST=10.77.9.25",
         "STRIH_CG_SENDER=RESOLUME-SNV (SP-program)",
         "STRIH_CAMERAS=2 3 5",
         "STRIH_HDMI_OUTPUT_BACKEND=vk-direct",
@@ -455,10 +455,7 @@ fn malformed_fact_files_are_refused() {
         ),
         (
             "Companion host that is a flag, not a host",
-            vec![(
-                "STRIH_COMPANION_HOST=10.77.9.205",
-                "STRIH_COMPANION_HOST=-x",
-            )],
+            vec![("STRIH_COMPANION_HOST=10.77.9.25", "STRIH_COMPANION_HOST=-x")],
             "STRIH_COMPANION_HOST",
         ),
         (
@@ -968,7 +965,7 @@ fn every_fact_dependent_output_follows_a_different_box() {
                 "STRIH_NDI_RUNTIME_PEER=10.0.0.61",
             ),
             (
-                "STRIH_COMPANION_HOST=10.77.9.205",
+                "STRIH_COMPANION_HOST=10.77.9.25",
                 "STRIH_COMPANION_HOST=10.0.0.205",
             ),
             (
@@ -1007,7 +1004,7 @@ fn every_fact_dependent_output_follows_a_different_box() {
     for gone in [
         "10.77.9.202",
         "10.77.9.65",
-        "10.77.9.205",
+        "10.77.9.25",
         "atlantic",
         "STRIH-SNV",
         "strih-snv",

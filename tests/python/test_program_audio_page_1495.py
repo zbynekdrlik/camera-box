@@ -83,6 +83,7 @@ def _passes(tmp_path, body, snapshot=EVENT_SNAPSHOT, n=2):
         "MEASUREMENT_AUDIO_FETCH_CMD": str(fetch),
         "MEASUREMENT_AUDIO_ALERT_STATE_DIR": str(tmp_path),
         "MEASUREMENT_AUDIO_WS_HOST": "192.0.2.1",
+        "MEASUREMENT_MARKER_GUARD_FETCH_CMD": "/bin/false",  # issue 1553: never the live guard
         "RIG_MODE_PROBE_TIMEOUT": "2",
     })
     out = []

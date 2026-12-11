@@ -14,7 +14,7 @@ program/preview — the decoupled built-in Multiview now shows low-bandwidth "MV
 clones (#730), not these raw main inputs, so it no longer keeps them warm either way.
 
 Usage:
-  python3 scripts/warm_cam_scenes.py --host 10.77.9.202 [--settle 1.5]
+  python3 scripts/warm_cam_scenes.py --host <strih-snv> [--settle 1.5]
 """
 import argparse
 import os
@@ -73,7 +73,7 @@ def main() -> None:
     ap = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
-    ap.add_argument("--host", required=True, help="strih OBS WebSocket host (e.g. 10.77.9.202)")
+    ap.add_argument("--host", required=True, help="strih OBS WebSocket host (e.g. strih-snv's fleet address)")
     ap.add_argument("--password", default="", help="OBS WS password (or set OBS_PASSWORD env var)")
     ap.add_argument("--settle", type=float, default=1.5,
                      help="seconds to hold each camera scene on preview before moving to "

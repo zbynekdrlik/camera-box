@@ -1,8 +1,10 @@
 # measurement-audio-alert-watchdog — install note (#1310)
 
+> issue 1584: `<strih-snv>` / `<stream-snv>` = that box's address from its fleet fact (`. scripts/lib/obs-fleet.sh; obs_fleet_host strih-snv`), `<mbc>` = mbc's Dante address (`DSYNC_FLEET_HANDED_OVER`, scripts/lib/dantesync-fleet.sh); never a typed address.
+
 The dev1-side alert watchdog (`scripts/measurement-audio-alert-watchdog.sh`) closes the detection gap
 behind the mbc **measurement-audio** chain reading DIGITAL SILENCE between E2E runs. The chain — cam2
-HDMI monitor speaker plays the QPSK marker → measurement mic → mbc Ableton Live 12 on `10.77.7.232`
+HDMI monitor speaker plays the QPSK marker → measurement mic → mbc Ableton Live 12 on `<mbc>`
 → Dante Virtual Soundcard → stream OBS ASIO input **`mbc`** — is the instrument the whole A/V-sync
 leg reads. After a production it can go silent (mic switched off, Ableton mbc channel muted, Dante
 route dropped) and **nothing pages it**: the only mbc-silence check today is the in-RUN #748 preflight
@@ -37,7 +39,7 @@ bar is the **same `-60` dB** the #748 preflight uses — sourced from
 | `UNKNOWN` | reachable but `mbc` never appeared in the meter stream (renamed/removed input, or InputVolumeMeters unavailable) | held, no page |
 
 The paged card names the checklist in order: (1) is the measurement mic on at the cam2 monitor
-speaker? (2) is the mbc channel in Ableton on `10.77.7.232` **UNMUTED**? (3) is the Dante routing from
+speaker? (2) is the mbc channel in Ableton on `<mbc>` **UNMUTED**? (3) is the Dante routing from
 mbc → DVS → stream OBS intact? (`targets.md` mbc row has the checklist.)
 
 ## TEST-premise — EVENT-gated like splitter-port (#1290)
@@ -82,7 +84,7 @@ systemctl --user daemon-reload
 systemctl --user start measurement-audio-alert-watchdog.service
 journalctl --user -u measurement-audio-alert-watchdog -n 60
 #    b) SILENCE the mbc SIGNAL (not the OBS input's mute), run two passes -> a bucketed SILENT page:
-#       mute the Ableton mbc channel on 10.77.7.232, OR OBS-WS SetInputVolume mbc to the minimum
+#       mute the Ableton mbc channel on <mbc>, OR OBS-WS SetInputVolume mbc to the minimum
 #       (both keep the input PRESENT in the meter stream with zero levels -> SILENT). Then restore ->
 #       the next pass logs a machine-channel RECOVERY (no phone ping).
 #       DO NOT use SetInputMute for this: muting the OBS INPUT itself typically empties its meter, so
@@ -112,7 +114,7 @@ declared here — the sibling units carry none either.
 |---|---|---|
 | `MEASUREMENT_AUDIO_REPING_INTERVAL_S` | `600` | re-ping bucket size (s); floored at 60 in the shared helper |
 | `MEASUREMENT_AUDIO_CONFIRM_THRESHOLD` | `2` | consecutive SILENT readings before the first page |
-| `MEASUREMENT_AUDIO_WS_HOST` | `obs_fleet_host stream` (10.77.9.204) | stream OBS host |
+| `MEASUREMENT_AUDIO_WS_HOST` | `obs_fleet_host stream` (stream-snv) | stream OBS host |
 | `MEASUREMENT_AUDIO_WS_PORT` | `4455` | stream OBS WebSocket port |
 | `MEASUREMENT_AUDIO_INPUT` | `mbc` | the measurement-audio input name to meter |
 | `MEASUREMENT_AUDIO_SAMPLE_S` | `2.0` | InputVolumeMeters sampling window (s) |

@@ -262,6 +262,8 @@ def test_main_wires_the_serve_dir_flag():
 # `lease_model`, `resources` and `groups` after the v1 keys. The v1 part is the 9e06ea0b3 capture,
 # unchanged, and stays the body's prefix (test_the_v1_body_is_still_the_prefix_1450): restreamer's
 # reader keys on `schema == 1` and the v1 fields, and fails OPEN on anything else.
+# issue 1580 appended, the same way: the holder's `reason` / `declared_hold_s` / `overdue` after
+# `lease_model`, and the line (`queue`, `bookings`, `asks`) at the end; the v1 prefix is unchanged.
 _V1_FREE_BODY = (b'{"schema": 1, "now": "<now>", "held": false, "holder": null, "heartbeat_age_s": null, '
                  b'"stale": null, "expected_release_at": null, "ttl_s": null}')
 _FREE_ATOM = (b'{"held": false, "via": null, "holder": null, "declared": null, "heartbeat_age_s": null, '
@@ -269,7 +271,7 @@ _FREE_ATOM = (b'{"held": false, "via": null, "holder": null, "declared": null, "
 _ATOMS_1450 = (b"snv-cams", b"strih-snv", b"stream-snv", b"imag", b"resolume-snv", b"pp-cams", b"strih-pp",
                b"stream-pp", b"resolume-pp")
 _FREE_BODY = (_V1_FREE_BODY[:-1]
-              + b', "lease_model": 2, "resources": {'
+              + b', "lease_model": 2, "reason": null, "declared_hold_s": null, "overdue": null, "resources": {'
               + b", ".join(b'"' + a + b'": ' + _FREE_ATOM for a in _ATOMS_1450)
               + b'}, "groups": {'
               b'"snv-video": ["snv-cams", "strih-snv", "stream-snv", "imag"], '
@@ -277,7 +279,7 @@ _FREE_BODY = (_V1_FREE_BODY[:-1]
               b'"pp-video": ["pp-cams", "strih-pp", "stream-pp"], '
               b'"pp": ["pp-cams", "strih-pp", "stream-pp", "resolume-pp"], '
               b'"all": ["snv-cams", "strih-snv", "stream-snv", "imag", "resolume-snv", "pp-cams", "strih-pp", '
-              b'"stream-pp", "resolume-pp"]}}')
+              b'"stream-pp", "resolume-pp"]}, "queue": [], "bookings": [], "asks": []}')
 _GOLDEN = {
     ("GET", "/healthz"): ("HTTP/1.0 200 OK", ["Server: rig-lease-server/1277 ", "Content-Type: text/plain",
                                               "Content-Length: 2"], b"ok"),
@@ -286,12 +288,12 @@ _GOLDEN = {
     ("GET", "/rig-lease.json"): (
         "HTTP/1.0 200 OK",
         ["Server: rig-lease-server/1277 ", "Content-Type: application/json", "Cache-Control: no-store",
-         "Content-Length: 2016"],
+         "Content-Length: 2115"],
         _FREE_BODY),
     ("HEAD", "/rig-lease.json"): (
         "HTTP/1.0 200 OK",
         ["Server: rig-lease-server/1277 ", "Content-Type: application/json", "Cache-Control: no-store",
-         "Content-Length: 2016"], b""),
+         "Content-Length: 2115"], b""),
     ("GET", "/nope"): ("HTTP/1.0 404 Not Found", ["Server: rig-lease-server/1277 ", "Content-Type: text/plain",
                                                   "Content-Length: 0"], b""),
     ("HEAD", "/nope"): ("HTTP/1.0 404 Not Found", ["Server: rig-lease-server/1277 ", "Content-Type: text/plain",

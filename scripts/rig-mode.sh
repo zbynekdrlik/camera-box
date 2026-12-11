@@ -255,6 +255,10 @@ RIG_MODE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # Source-only lib; the one resolve call sits after the pinned constants below.
 # shellcheck source=scripts/lib/program-inputs.sh
 . "$RIG_MODE_DIR/lib/program-inputs.sh"
+# issue 1588: the rig pin conformance gate (every pinned app on every rig box that answers, and every strih
+# camera scene on a live source), run once in the EVENT-assert phase. Source-only lib, no side effects.
+# shellcheck source=scripts/lib/rig-pin-conformance.sh
+. "$RIG_MODE_DIR/lib/rig-pin-conformance.sh"
 
 # --- pinned constants (overridable via env, but DEFAULTS are the single source of truth) -----------
 CAM_PW="${CAM_PW:-newlevel}"                 # dev-rig LAN root pw (same as the sibling e2e scripts)
@@ -634,8 +638,12 @@ REMOTE
 #
 # The per-box burn targets (host=ip, input=the program-feeding NDI source the recording captures).
 # Overridable; defaults mirror the recording-e2e BURN_TARGETS (the prod program inputs).
-STRIH_IP="${STRIH_IP:-10.77.9.202}"
-STREAM_IP="${STREAM_IP:-10.77.9.204}"
+# issue 1584: the defaults are the fleet facts. A fleet table without the row (an OBS_FLEET override) and no
+# explicit address stops the switch right here by name, before anything is dialled (never an empty host).
+STRIH_IP="${STRIH_IP:-$(obs_fleet_host strih-snv || true)}"
+STREAM_IP="${STREAM_IP:-$(obs_fleet_host stream-snv || true)}"
+: "${STRIH_IP:?is unset and the fleet list has no strih-snv row (scripts/lib/obs-fleet.sh, or the OBS_FLEET override) -- rig-mode refuses an empty host (issue 1584)}"
+: "${STREAM_IP:?is unset and the fleet list has no stream-snv row (scripts/lib/obs-fleet.sh, or the OBS_FLEET override) -- rig-mode refuses an empty host (issue 1584)}"
 # issue 1387 slice 1b: on a JPEG XS venue (the box facts) the TEST burns follow the measured JPEG XS
 # inputs: this presets STRIH_PROG_SOURCE / STREAM_PROG_SOURCE (the defaults below then never fire).
 # A venue it cannot resolve keeps the NDI defaults with a WARNING (an EVENT switch must still run).
@@ -1793,6 +1801,10 @@ event_mode_assert() {
   EVENT_ASSERT_SUMMARY="$(python3 "$here/event_assert.py" --facts "$facts_json" \
     --result-out "$EVENT_ASSERT_RESULT_JSON" --discord-out "$EVENT_ASSERT_DISCORD_MSG_PATH")" || EVENT_ASSERT_PASS=$?
   echo "$EVENT_ASSERT_SUMMARY"
+  # issue 1588: the pinned rig apps on every answering box + a live source in every strih camera scene;
+  # a FAIL fails this switch and goes on top of the owner's phone message (never stops the switch here).
+  echo
+  rig_pin_conformance_event_check "$here"
   rm -f "$facts_json" 2>/dev/null || true
 }
 

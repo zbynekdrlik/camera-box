@@ -95,7 +95,7 @@ Rules live in `.claude/rules/` and auto-load on their `paths:`. One short line p
 - Reading dantesync's own VERSION → dantesync-version-reading.md
 - version-integrity-gate.sh Windows-stack drift … → version-integrity-gate.md
 - drift-guard.sh `*_from_log` parsers must be … → drift-guard-log-parsers.md
-- Early-gate PIN doctrine → early-gate-pin-doctrine.md
+- Early-gate PIN doctrine → early-gate-pin-doctrine.md + rig-pin-conformance.md
 - dantesync became dsync → dsync-rename.md
 - dantesync FLEET UPGRADE mechanism → dantesync-fleet-upgrade.md
 - The ONE declared dantesync fleet → dantesync-fleet.md
