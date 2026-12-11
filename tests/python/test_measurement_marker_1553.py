@@ -50,6 +50,21 @@ def test_a_foreign_read_whose_marker_still_decodes_is_no_missing_marker():
     assert mad.marker_verdict(json.dumps({**_FOREIGN, "markers_decoded": None, "marker_chain": None}))[0] == "UNKNOWN"
 
 
+def test_a_foreign_read_with_stray_marker_words_but_no_chain_is_a_missing_marker():
+    # review 11.12.2026: in-band audio (music, noise on an open Hand4) yields CRC-valid marker words now and
+    # then, so markers_decoded > 0 with the jack out of cam2. Only a chain of MARKER_CHAIN_MIN consecutive
+    # markers is the sync marker; the raw word count is diagnostics.
+    jack_out = {**_FOREIGN, "markers_decoded": 3, "marker_chain": 0}
+    assert mad.marker_verdict(json.dumps(jack_out))[0] == "NO_MARKER"
+    short = {**_FOREIGN, "markers_decoded": 5, "marker_chain": 3}
+    assert mad.marker_verdict(json.dumps(short))[0] == "NO_MARKER"
+
+
+def test_the_chain_minimum_is_the_samplers_own():
+    import program_audio
+    assert mad.MARKER_CHAIN_MIN == program_audio.MARKER_CHAIN_MIN
+
+
 def test_stale_unknown_and_garbage_reads_hold():
     assert mad.marker_verdict(json.dumps({**_FOREIGN, "age_s": 120}))[0] == "UNKNOWN"
     assert mad.marker_verdict(json.dumps({**_FOREIGN, "verdict": "UNKNOWN"}))[0] == "UNKNOWN"
