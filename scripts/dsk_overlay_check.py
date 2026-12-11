@@ -151,5 +151,15 @@ def main(argv=None):
     return rc
 
 
+def _safe_main(argv=None):
+    """main(), with any uncaught exception reported as rc 2 ("could not read"): rc 1 is reserved for an
+    overlay on air, and a crash must never send the operator to clear a graphic (review 11.12.2026)."""
+    try:
+        return main(argv)
+    except Exception as e:  # noqa: BLE001 -- every failure to check is "could not tell", rc 2
+        print(f"cg-overlay: the check itself failed: {type(e).__name__}: {e}")
+        return 2
+
+
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(_safe_main())
