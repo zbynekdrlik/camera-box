@@ -16,7 +16,8 @@
 #     rig-busy guard (strih or stream record or stream; OBS_DIR holds obs_phase2.py). Sets RIG_LEASE_OURS in
 #     the CALLER's shell before the acquire (the caller's EXIT trap releases it), "" when the acquire is
 #     refused. rc 0 = the rig is ours; rc 1 = refused, one `ERROR: refused -- ... Nothing was touched.` line.
-#     STRIH_HOST / STREAM_HOST (when both set) override the venue's strih/stream; RIG_LEASE_STALE_SECS.
+#     STRIH_HOST / STREAM_HOST override the venue's strih / stream, each on its own; a camera no strih lists
+#     is guarded by the home venue's (issue 1588); RIG_LEASE_STALE_SECS.
 # And the live session both CLIs run (the caller sets CAMERA, DIAL, CAM_PW and SSH_TIMEOUT first):
 #   cambox_live_session_init -- LOCAL_TMP / REMOTE_STAGE / RIG_LEASE_OURS empty, the ssh options, and the
 #     caller's EXIT/INT/TERM traps (cambox_live_cleanup: the remote stage, LOCAL_TMP, the rig lease).
@@ -86,11 +87,14 @@ cambox_live_guard_take() {
     echo "ERROR: refused -- ${why}. Nothing was touched." >&2
     return 1
   fi
+  # issue 1588: a camera no strih lists (cam2 the painter, cam5 in the joint layout) is a home-rig box,
+  # guarded by the home strih/stream (deploy-fleet's reading since fac3b8d545); each operator host wins
+  # on its own. A fact-file error or an empty fact dir still refuses.
   strih="${STRIH_HOST:-}" stream="${STREAM_HOST:-}"
   if [ -z "$strih" ] || [ -z "$stream" ]; then
-    hosts="$(stray_session_hosts_for_camera "$cam")" \
+    hosts="$(stray_session_hosts_for_home_camera "$cam" "$DANTESYNC_FLEET_HOME_VENUE")" \
       || { echo "ERROR: refused -- the strih/stream of ${cam}'s venue cannot be resolved for the rig-busy guard. Nothing was touched." >&2; return 1; }
-    strih="${hosts%% *}" stream="${hosts##* }"
+    strih="${strih:-${hosts%% *}}" stream="${stream:-${hosts##* }}"
   fi
   (stray_session_check_assert "$obs_dir" "$strih" "$stream" "$purpose") \
     || { echo "ERROR: refused -- strih or stream records or streams (the rig-busy guard above). Nothing was touched." >&2; return 1; }
