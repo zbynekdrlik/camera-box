@@ -172,6 +172,16 @@ remote_log_camera_venue() {
   printf '%s\n' "$venue"
 }
 
+# remote_log_camera_on_no_strih CAMERA -> rc 0 iff CAMERA is a camera name (camN) that NO strih fact file
+# lists (the rc-3 row lookup: a camera the joint layout leaves out, issue 1569). rc 1 when a strih lists
+# it, the name is no camera, or the lookup refuses for any other reason (two files, a file that does not
+# parse). Prints nothing (issue 1588: the home deploy's guard-host fallback asks only this question).
+remote_log_camera_on_no_strih() {
+  local rc=0
+  _remote_log_strih_row "${1-}" >/dev/null 2>&1 || rc=$?
+  [ "$rc" -eq 3 ]
+}
+
 # _remote_log_strih_row CAMERA -> "<STRIH_IP><TAB><STRIH_VENUE><TAB><JXS port><TAB><JXS pin><TAB><JXS resend>"
 # of the ONE strih fact file that lists CAMERA (the lookup + checks remote_log_sink_ip documents above). The third
 # field is the UDP port that file's STRIH_JXS_CAMERAS gives the camera, or `none` (issue 1387: the cambox JPEG XS

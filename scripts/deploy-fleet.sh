@@ -84,6 +84,12 @@ USER_CAMERA_SET="${CAMERA_SET:-}"
 . "$HERE/lib/shading-release.sh"  # issue 1487: the pinned shading release, the relay it deploys
 # shellcheck source=scripts/lib/deploy-session-touch.sh
 . "$HERE/lib/deploy-session-touch.sh"  # issue 1553: the deploy's camera restarts = a whole-session video gate touch
+# shellcheck source=scripts/lib/dantesync-fleet.sh
+. "$HERE/lib/dantesync-fleet.sh"  # issue 1413: the venue camera rows; DANTESYNC_FLEET_HOME_VENUE (also obs-fleet.sh)
+# shellcheck source=scripts/lib/remote-logging.sh
+. "$HERE/lib/remote-logging.sh"  # issue 1588: which strih lists a camera (the home relay guard hosts)
+# shellcheck source=scripts/lib/stray-session-check.sh
+. "$HERE/lib/stray-session-check.sh"  # issue 1588: stray_session_hosts_for_home_camera
 # The deadman re-fire window used when RESTORING a prior-armed deadman after the swap (#1351). The
 # canonical value is 5 min (#1072); overridable, matching cam2-painter-deadman.sh's own convention.
 CAM2_PAINTER_DEADMAN_MINUTES="${CAM2_PAINTER_DEADMAN_MINUTES:-5}"
@@ -135,8 +141,6 @@ if [ -n "$VENUE" ]; then
     err "--venue never deploys the cam2 painter: the frame-probe swap stays with the home rig (drop --frame-probe)"
     exit 2
   fi
-  # shellcheck source=scripts/lib/dantesync-fleet.sh
-  . "$HERE/lib/dantesync-fleet.sh"
   if [ "$VENUE" = "$DANTESYNC_FLEET_HOME_VENUE" ]; then
     err "--venue $VENUE is the home rig: deploy it with the default path (CAMERA_ACTIVE_SET; the ci.yml deploy takes the offline acks out of it)"
     exit 2
@@ -410,7 +414,18 @@ relay_step() {  # $1=cam $2=ip
       BKSHADING_DEPLOY_LEASE_RESOURCE="$VENUE-cams" SSH_PASS="$SSH_PASS" \
       "$HERE/bkshading-deploy-relay.sh" --host "$ip" --box "$cam" --binary "$RELAY_BIN" || rc=$?
   else
-    SSH_PASS="$SSH_PASS" "$HERE/bkshading-deploy-relay.sh" --host "$ip" --box "$cam" --binary "$RELAY_BIN" || rc=$?
+    # issue 1588: the home rig names its guard hosts too. A camera a strih lists keeps its own venue's
+    # strih/stream; a camera NO strih lists (cam5 in the joint layout) is guarded by the home venue's,
+    # since this deploy dialled it at camera_resolve's home-rig address. Any other lookup failure
+    # leaves both empty, so the relay deploy resolves them itself and refuses that box by name (issue
+    # 1506). An operator's STRIH_HOST / STREAM_HOST still wins.
+    local guard="" gstrih="${STRIH_HOST:-}" gstream="${STREAM_HOST:-}"
+    if [ -z "$gstrih$gstream" ] \
+      && guard="$(stray_session_hosts_for_home_camera "$cam" "$DANTESYNC_FLEET_HOME_VENUE" 2>/dev/null)"; then
+      gstrih="${guard%% *}" gstream="${guard##* }"
+    fi
+    STRIH_HOST="$gstrih" STREAM_HOST="$gstream" SSH_PASS="$SSH_PASS" \
+      "$HERE/bkshading-deploy-relay.sh" --host "$ip" --box "$cam" --binary "$RELAY_BIN" || rc=$?
   fi
   case "$rc" in
     0) : ;;
