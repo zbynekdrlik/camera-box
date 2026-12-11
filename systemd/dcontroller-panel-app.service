@@ -1,0 +1,29 @@
+[Unit]
+# issue 1590 -- the dcontroller web UI (the rig's Dante / tally / link controller) as an app window on the
+# strih box: the SAME WebKitGTK program as the shading panel (scripts/bkshading_panel_app.py), titled
+# "Dcontroller", no browser chrome. https://dcontroller.newlevel.media/ opens with no login from the venue
+# LAN once airuleset#1475 adds it to the venue-LAN bypass. Installed by setup-strih.sh step 16d
+# (scripts/lib/strih-session-apps.sh), graded by verify-strih's (dcontroller-app) + (dcontroller-app-window) rows.
+Description=strih box dcontroller app window (https://dcontroller.newlevel.media/, issue 1590)
+Documentation=https://github.com/zbynekdrlik/camera-box
+# Never give up: the window must be up whenever the operator session is (owner 11.12.2026).
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+# The kiosk's plain Xorg session (the strih-obs-start.sh display); Xlib reads ~/.Xauthority.
+Environment=DISPLAY=:0
+ExecStart=/usr/bin/python3 /usr/local/bin/bkshading_panel_app.py --title Dcontroller --prgname dcontroller-panel-app --url https://dcontroller.newlevel.media/
+# always: a closed window or a crash comes back after RestartSec.
+Restart=always
+RestartSec=3
+
+# Logging
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=dcontroller-panel-app
+
+[Install]
+# openbox never reaches graphical-session.target: the kiosk openbox autostart STARTS this unit at
+# every login (the strih-obs.service pattern); the WantedBy only makes `enable` meaningful.
+WantedBy=graphical-session.target

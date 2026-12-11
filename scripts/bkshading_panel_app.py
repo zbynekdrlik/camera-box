@@ -22,11 +22,19 @@ the service connects them only while a VISIBLE panel calls it), and WebKitGTK re
 as visible. So the window watches its X visibility: FULLY obscured hides the WebView (the page turns
 `hidden` at once and stops asking), unobscured / partially obscured shows it again.
 
-The toolkit modules are passed into PanelWindow, so tests/python/test_strih_session_apps_1399.py
-drives the real wiring with stand-in Gtk / WebKit2 / GLib objects (no display in CI).
+Issue 1590 (owner 11.12.2026: "tak pridas dcontroler ze na strih bude otvoreny po starte okno?"): the
+SAME program opens any local web UI as such a window. `--title` is the window title, `--prgname` the
+program name GDK takes WM_CLASS from (and every log line's prefix), `--url` the page; the defaults are the
+shading panel's, so bkshading-panel-app.service passes no argument. systemd/dcontroller-panel-app.service
+runs it as `--title Dcontroller --prgname dcontroller-panel-app --url https://dcontroller.newlevel.media/`.
+
+The toolkit modules are passed into PanelWindow, so tests/python/test_strih_session_apps_1399.py and
+tests/python/test_dcontroller_panel_1590.py drive the real wiring with stand-in Gtk / WebKit2 / GLib
+objects (no display in CI).
 """
 import argparse
 import os
+import re
 import sys
 
 PANEL_URL = "http://127.0.0.1:8770/"
@@ -34,6 +42,8 @@ WINDOW_TITLE = "Shading"
 DEFAULT_SIZE = (1280, 980)
 RETRY_DELAY_S = 3
 PRGNAME = "bkshading-panel-app"
+# A program name is one word: GDK turns it into the X WM_CLASS that verify-strih's window rows match.
+_PRGNAME_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 
 
 def _log(msg):
@@ -53,13 +63,15 @@ class PanelWindow:
     """The panel window + its reload policy. Gtk / WebKit2 / GLib are the gi.repository modules in
     production; tests pass stand-ins with the same calls."""
 
-    def __init__(self, Gtk, WebKit2, GLib, url=PANEL_URL, log=_log, Gdk=None):
+    def __init__(self, Gtk, WebKit2, GLib, url=PANEL_URL, log=_log, Gdk=None, title=WINDOW_TITLE,
+                 name=PRGNAME):
         self._gtk = Gtk
         self._webkit = WebKit2
         self._glib = GLib
         self._gdk = Gdk
         self.obscured = False
         self.url = url
+        self.name = name
         self._log = log
         self.retry_pending = False
         # The outage log state: failures since the last good load, the reason last logged, and
@@ -68,7 +80,7 @@ class PanelWindow:
         self._logged_reason = None
         self._load_failed = False
 
-        win = Gtk.Window(title=WINDOW_TITLE)
+        win = Gtk.Window(title=title)
         win.set_default_size(*DEFAULT_SIZE)
         win.connect("destroy", self._on_destroy)
 
@@ -90,7 +102,7 @@ class PanelWindow:
 
     def start(self):
         self.window.show_all()
-        self._log("bkshading-panel-app: loading %s" % self.url)
+        self._log("%s: loading %s" % (self.name, self.url))
         self.view.load_uri(self.url)
 
     def _schedule_retry(self, why):
@@ -99,8 +111,8 @@ class PanelWindow:
         self.failures += 1
         if why != self._logged_reason:
             self._logged_reason = why
-            self._log("bkshading-panel-app: %s -- reloading %s every %d s until it loads" % (
-                why, self.url, RETRY_DELAY_S))
+            self._log("%s: %s -- reloading %s every %d s until it loads" % (
+                self.name, why, self.url, RETRY_DELAY_S))
         if self.retry_pending:
             return
         self.retry_pending = True
@@ -114,17 +126,17 @@ class PanelWindow:
             self.obscured = obscured
             if obscured:
                 self.view.hide()
-                self._log("bkshading-panel-app: window fully covered -- panel hidden (no preview receivers)")
+                self._log("%s: window fully covered -- panel hidden (the page turns hidden)" % self.name)
             else:
                 self.view.show()
-                self._log("bkshading-panel-app: window visible again -- panel shown")
+                self._log("%s: window visible again -- panel shown" % self.name)
         return False  # let GTK handle the event too
 
     def _on_load_changed(self, _view, event):
         if event == self._webkit.LoadEvent.STARTED:
             self._load_failed = False
         elif event == self._webkit.LoadEvent.FINISHED and not self._load_failed and self.failures:
-            self._log("bkshading-panel-app: loaded %s after %d failed attempt(s)" % (self.url, self.failures))
+            self._log("%s: loaded %s after %d failed attempt(s)" % (self.name, self.url, self.failures))
             self.failures = 0
             self._logged_reason = None
 
@@ -135,7 +147,7 @@ class PanelWindow:
 
     def _on_destroy(self, *_args):
         # The operator closed the window: exit; the unit's Restart=always brings it back.
-        self._log("bkshading-panel-app: window closed -- exiting (the unit restarts it)")
+        self._log("%s: window closed -- exiting (the unit restarts it)" % self.name)
         self._gtk.main_quit()
 
     def _on_context_menu(self, *_args):
@@ -156,10 +168,31 @@ class PanelWindow:
         self._schedule_retry("web process terminated (%s)" % (reason,))
 
 
-def main(argv=None):
+def _nonempty(value):
+    if not value.strip():
+        raise argparse.ArgumentTypeError("must not be empty")
+    return value
+
+
+def _prgname(value):
+    if not _PRGNAME_RE.fullmatch(value):
+        raise argparse.ArgumentTypeError("%r is not one word of letters, digits, '.', '_' or '-'" % value)
+    return value
+
+
+def parse_args(argv=None):
+    """The window's title, program name (its WM_CLASS + log prefix) and page; the defaults are the
+    shading panel's. An empty or unusable value exits 2 (argparse)."""
     ap = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
-    ap.add_argument("--url", default=PANEL_URL)
-    a = ap.parse_args(argv)
+    ap.add_argument("--title", type=_nonempty, default=WINDOW_TITLE, help="window title (default %(default)s)")
+    ap.add_argument("--prgname", type=_prgname, default=PRGNAME,
+                    help="program name = WM_CLASS + log prefix (default %(default)s)")
+    ap.add_argument("--url", type=_nonempty, default=PANEL_URL, help="the page (default %(default)s)")
+    return ap.parse_args(argv)
+
+
+def main(argv=None):
+    a = parse_args(argv)
     import gi
     gi.require_version("Gtk", "3.0")
     gi.require_version("Gdk", "3.0")
@@ -168,16 +201,16 @@ def main(argv=None):
 
     # Before Gtk is imported: PyGObject initialises GDK on that import, and GDK takes the WM_CLASS
     # class from the program name it sees then.
-    GLib.set_prgname(PRGNAME)
-    GLib.set_application_name(WINDOW_TITLE)
+    GLib.set_prgname(a.prgname)
+    GLib.set_application_name(a.title)
     from gi.repository import Gdk, Gtk, WebKit2
 
     ok, _rest = Gtk.init_check(sys.argv)
     if not ok:
-        _log("bkshading-panel-app: no X display (DISPLAY=%r) -- exiting, the unit retries" % (
-            os.environ.get("DISPLAY"),))
+        _log("%s: no X display (DISPLAY=%r) -- exiting, the unit retries" % (
+            a.prgname, os.environ.get("DISPLAY")))
         return 1
-    PanelWindow(Gtk, WebKit2, GLib, url=a.url, Gdk=Gdk).start()
+    PanelWindow(Gtk, WebKit2, GLib, url=a.url, title=a.title, name=a.prgname, Gdk=Gdk).start()
     Gtk.main()
     return 0
 

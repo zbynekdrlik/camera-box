@@ -16,6 +16,10 @@
 #     server answers, and again when the page server comes back; never a working page.
 #   * bkshading-panel-app.service -> scripts/bkshading_panel_app.py: the bkshading panel (:8770) in a
 #     WebKitGTK window titled "Shading" -- a NORMAL window that openbox Alt+Tab reaches.
+#   * dcontroller-panel-app.service -> the SAME scripts/bkshading_panel_app.py run as `--title Dcontroller
+#     --prgname dcontroller-panel-app --url https://dcontroller.newlevel.media/` (issue 1590, owner 11.12.2026):
+#     the dcontroller web UI in its own window, the STRIH role only. Both units run the one installed
+#     program, so a changed program try-restarts both windows.
 #   * companion-satellite.service -> the /opt Companion Satellite binary setup-strih step 16 installs (the
 #     strih Stream Deck XL agent): Restart=always + journal output instead of a bare autostart launch.
 #   * strih-satellite-watch.timer (+ its oneshot strih-satellite-watch.service) ->
@@ -62,7 +66,8 @@
 #     checkout with its program,
 #     enabled, started by the kiosk autostart, active, and its main process running the installed program
 #     and started after the files were written (for the watch timer: its last run); the keeper's and the
-#     watch's last pass recent; the panel window (its WM_CLASS + the title "Shading") on :0.
+#     watch's last pass recent; the panel windows (each one's WM_CLASS + title: "Shading", issue 1590
+#     "Dcontroller") on :0, from ONE wmctrl read.
 #
 # Test seams (tests/python/strih_session_apps_fakes_1399.py): STRIH_SESSION_APPS_BIN_DIR (/usr/local/bin),
 # STRIH_SESSION_APPS_RUNTIME_DIR (/run/user/<uid>), STRIH_SESSION_APPS_EUID (the running uid),
@@ -103,7 +108,7 @@ if ! declare -F intercom_tray_install >/dev/null; then
 fi
 
 # The session apps, in start order (the kiosk autostart and the deploy start them in this order).
-STRIH_SESSION_APP_UNITS=(strih-browser-keeper.service bkshading-panel-app.service companion-satellite.service strih-satellite-watch.timer dsync-tray.service strih-display-watch.service dtray.service intercom-tray.service)
+STRIH_SESSION_APP_UNITS=(strih-browser-keeper.service bkshading-panel-app.service dcontroller-panel-app.service companion-satellite.service strih-satellite-watch.timer dsync-tray.service strih-display-watch.service dtray.service intercom-tray.service)
 # issue 1429: libgtk-3-0t64 + libayatana-appindicator3-1 + libxdo3 = the dantesync tray's runtime.
 STRIH_SESSION_APP_PACKAGES=(python3-gi gir1.2-webkit2-4.1 python3-websocket libgtk-3-0t64 libayatana-appindicator3-1 libxdo3)
 STRIH_SESSION_APP_WANTS_TARGET=graphical-session.target
@@ -111,6 +116,11 @@ STRIH_PANEL_WINDOW_TITLE=Shading
 # `res_name.res_class` of the panel window as `wmctrl -lx` prints it: GDK takes both from the program
 # name the app sets (GLib.set_prgname, PRGNAME in scripts/bkshading_panel_app.py; read live under Xvfb).
 STRIH_PANEL_WM_CLASS=bkshading-panel-app.Bkshading-panel-app
+# issue 1590: the dcontroller window = the panel program with `--title Dcontroller --prgname
+# dcontroller-panel-app` (systemd/dcontroller-panel-app.service; pinned to the unit's argv by a test).
+STRIH_DCONTROLLER_UNIT=dcontroller-panel-app.service
+STRIH_DCONTROLLER_WINDOW_TITLE=Dcontroller
+STRIH_DCONTROLLER_WM_CLASS=dcontroller-panel-app.Dcontroller-panel-app
 # The keeper's state file, under the user's runtime dir (the unit passes --state-file %t/<this>).
 STRIH_BROWSER_KEEPER_STATE_FILE=strih-browser-keeper.json
 # The Satellite watch's state file, under the user's runtime dir (its service passes --state-file %t/<this>).
@@ -144,6 +154,7 @@ strih_session_app_script() {
   case "${1-}" in
     strih-browser-keeper.service) printf 'strih_browser_keeper.py' ;;
     bkshading-panel-app.service) printf 'bkshading_panel_app.py' ;;
+    dcontroller-panel-app.service) printf 'bkshading_panel_app.py' ;;
     companion-satellite.service) printf '' ;;
     strih-satellite-watch.timer) printf 'strih_satellite_watch.py' ;;
     dsync-tray.service) printf '' ;;
@@ -160,6 +171,7 @@ strih_session_app_item() {
   case "${1-}" in
     strih-browser-keeper.service) printf 'browser-keeper' ;;
     bkshading-panel-app.service) printf 'shading-app' ;;
+    dcontroller-panel-app.service) printf 'dcontroller-app' ;;
     companion-satellite.service) printf 'companion-satellite' ;;
     strih-satellite-watch.timer) printf 'satellite-watch' ;;
     dsync-tray.service) printf 'dsync-tray' ;;
@@ -333,7 +345,8 @@ strih_session_apps_retire_legacy_tray() {
 strih_session_apps_install() {
   local repo="${1:?repo root required}" home="${2:?user home required}" user="${3:?desktop user required}"
   local bindir unitdir u f script program missing py w1 uw w2 err unit_written link before after tray_failed
-  local -a changed
+  local wp
+  local -a changed written_programs
   bindir="$(strih_session_apps_bin_dir)"
   unitdir="${home}/.config/systemd/user"
   py="${STRIH_SESSION_APPS_PYTHON:-/usr/bin/python3}"
@@ -363,6 +376,7 @@ strih_session_apps_install() {
   install -d -m 0755 "$bindir" || { echo "strih-session-apps: cannot create ${bindir}" >&2; return 1; }
   strih_user_home_dir "$home" "$user" "$unitdir" || { echo "strih-session-apps: cannot create ${unitdir}" >&2; return 1; }   # issue 1412: every level the user's
   changed=()
+  written_programs=()
   unit_written=0
   strih_session_apps_retire_legacy_tray "$home"
   for u in "${STRIH_SESSION_APP_UNITS[@]}"; do
@@ -372,6 +386,15 @@ strih_session_apps_install() {
     tray_failed=0
     if [ -n "$script" ]; then
       w1="$(strih_session_apps_put "${repo}/scripts/${script}" "$program" 0755)" || return 1
+      # issue 1590: two units run one program (the shading + dcontroller windows); the second one finds it
+      # unchanged, yet its running process still has the old code, so it is restarted too
+      if [ "$w1" = written ]; then
+        written_programs+=("$program")
+      else
+        for wp in "${written_programs[@]}"; do
+          if [ "$wp" = "$program" ]; then w1=written; fi
+        done
+      fi
     elif [ "$u" = "$STRIH_DANTESYNC_TRAY_UNIT" ]; then
       # issue 1429: the tray follows the pin; a replaced binary restarts a running tray (try-restart below)
       before="$(sha256sum "$program" 2>/dev/null | awk '{print $1}' || true)"
@@ -645,12 +668,33 @@ strih_session_app_process_facts() {
 }
 
 # strih_shading_window_present [CLASS] [TITLE] (stdin = `wmctrl -lx`) -> rc 0 iff a window has the panel
-# app's WM_CLASS (field 3, `res_name.res_class`) AND the exact title (field 5 on). Reads ALL of stdin (no
-# early exit -> no SIGPIPE upstream).
+# app's WM_CLASS (field 3, `res_name.res_class`) AND the exact title (field 5 on); defaults = the shading
+# window, issue 1590 passes the dcontroller window's. Reads ALL of stdin (no early exit -> no SIGPIPE upstream).
 strih_shading_window_present() {
   awk -v cls="${1:-$STRIH_PANEL_WM_CLASS}" -v want="${2:-$STRIH_PANEL_WINDOW_TITLE}" '
     { t = ""; for (i = 5; i <= NF; i++) t = t (i > 5 ? " " : "") $i; if ($3 == cls && t == want) found = 1 }
     END { exit found ? 0 : 1 }'
+}
+
+# strih_session_app_window_row ITEM|UNIT|CLASS|TITLE WMTOOL WM USER -> ONE row `OK|text` / `FAIL|text`: the
+# window of UNIT (its WM_CLASS + exact title) in WM, the `wmctrl -lx` of :0 (WMTOOL 0 = wmctrl is not
+# installed; an empty WM = X did not answer). The shading panel's texts are the issue-1399 ones; issue 1590
+# grades the dcontroller window with the same words. Always rc 0.
+strih_session_app_window_row() {
+  local item unit cls title rest wmtool="$2" wm="$3" user="$4"
+  item="${1%%|*}"; rest="${1#*|}"
+  unit="${rest%%|*}"; rest="${rest#*|}"
+  cls="${rest%%|*}"; title="${rest#*|}"
+  if [ "$wmtool" != 1 ]; then
+    printf 'FAIL|(%s) wmctrl missing -- re-run setup-strih.sh step 11 (the shared kiosk installs it)\n' "$item"
+  elif [ -z "$wm" ]; then
+    printf 'FAIL|(%s) the kiosk display :0 listed no window (X not answering for %s) -- is the operator session up?\n' "$item" "$user"
+  elif printf '%s\n' "$wm" | strih_shading_window_present "$cls" "$title"; then
+    printf 'OK|(%s) the panel window (%s, "%s") is open on :0\n' "$item" "$cls" "$title"
+  else
+    printf 'FAIL|(%s) no panel window (%s, "%s") on :0 -- systemctl --user restart %s; read journalctl --user -u %s\n' "$item" "$cls" "$title" "$unit" "$unit"
+  fi
+  return 0
 }
 
 # strih_kiosk_x_run EUID USER USER_HOME SECONDS CMD... -> CMD on the kiosk display :0 with USER's
@@ -704,8 +748,8 @@ strih_session_app_pass_row() {
 strih_session_apps_grade_rows() {
   local repo="${1:?repo root required}" home="${2:?user home required}" user="${3:?desktop user required}"
   local unitdir u item script program run ustate sstate enabled autostart active process facts newest verdict
-  local wm cmd exe start absent_note
-  local -a files
+  local wm cmd exe start absent_note wmtool w
+  local -a files wins
   unitdir="${home}/.config/systemd/user"
   for u in "${STRIH_SESSION_APP_UNITS[@]}"; do
     item="$(strih_session_app_item "$u")" || continue
@@ -769,19 +813,23 @@ strih_session_apps_grade_rows() {
       strih-browser-keeper.service "$repo" "$user"
   fi
 
-  if ! _strih_session_apps_has bkshading-panel-app.service; then
-    :
-  elif ! command -v "$(strih_session_apps_wmctrl_bin)" >/dev/null 2>&1; then
-    printf 'FAIL|(shading-app-window) wmctrl missing -- re-run setup-strih.sh step 11 (the shared kiosk installs it)\n'
-  else
-    wm="$(strih_session_apps_wmctrl "$user" "$home")"
-    if [ -z "$wm" ]; then
-      printf 'FAIL|(shading-app-window) the kiosk display :0 listed no window (X not answering for %s) -- is the operator session up?\n' "$user"
-    elif printf '%s\n' "$wm" | strih_shading_window_present "$STRIH_PANEL_WM_CLASS" "$STRIH_PANEL_WINDOW_TITLE"; then
-      printf 'OK|(shading-app-window) the panel window (%s, "%s") is open on :0\n' "$STRIH_PANEL_WM_CLASS" "$STRIH_PANEL_WINDOW_TITLE"
+  # the panel windows (issue 1399 the shading panel, issue 1590 the dcontroller window): ONE wmctrl read
+  wins=()
+  _strih_session_apps_has bkshading-panel-app.service \
+    && wins+=("shading-app-window|bkshading-panel-app.service|${STRIH_PANEL_WM_CLASS}|${STRIH_PANEL_WINDOW_TITLE}")
+  _strih_session_apps_has "$STRIH_DCONTROLLER_UNIT" \
+    && wins+=("dcontroller-app-window|${STRIH_DCONTROLLER_UNIT}|${STRIH_DCONTROLLER_WM_CLASS}|${STRIH_DCONTROLLER_WINDOW_TITLE}")
+  if [ "${#wins[@]}" -gt 0 ]; then
+    wmtool=1
+    wm=""
+    if command -v "$(strih_session_apps_wmctrl_bin)" >/dev/null 2>&1; then
+      wm="$(strih_session_apps_wmctrl "$user" "$home")"
     else
-      printf 'FAIL|(shading-app-window) no panel window (%s, "%s") on :0 -- systemctl --user restart bkshading-panel-app.service; read journalctl --user -u bkshading-panel-app.service\n' "$STRIH_PANEL_WM_CLASS" "$STRIH_PANEL_WINDOW_TITLE"
+      wmtool=0
     fi
+    for w in "${wins[@]}"; do
+      strih_session_app_window_row "$w" "$wmtool" "$wm" "$user"
+    done
   fi
 
   if _strih_session_apps_has strih-satellite-watch.timer; then
@@ -820,12 +868,13 @@ _strih_session_apps_has() {
 }
 
 # strih_session_apps_row_count -> how many rows strih_session_apps_grade_rows prints (one per unit +
-# the keeper's last pass + the panel window + the Satellite watch's last pass + the display watch's last
+# the keeper's last pass + the panel window + the dcontroller window (issue 1590) + the Satellite watch's
+# last pass + the display watch's last
 # pass and its X config row (issue 1424) + the stream monitor's
 # STRIH_STREAM_MONITOR_ROWS).
 strih_session_apps_row_count() {
   local n="${#STRIH_SESSION_APP_UNITS[@]}" u
-  for u in strih-browser-keeper.service bkshading-panel-app.service strih-satellite-watch.timer "$STRIH_DISPLAY_WATCH_UNIT"; do
+  for u in strih-browser-keeper.service bkshading-panel-app.service "$STRIH_DCONTROLLER_UNIT" strih-satellite-watch.timer "$STRIH_DISPLAY_WATCH_UNIT"; do
     _strih_session_apps_has "$u" && n=$((n + 1))
   done
   _strih_session_apps_has "$STRIH_DISPLAY_WATCH_UNIT" && n=$((n + 1))  # issue 1424: + its X config row

@@ -68,7 +68,7 @@
 #                  the GH token on the launch's STDIN only (never an argv, never a file), rc polled;
 #                  OBS is never started over an installer that is still running;
 #     start     -- systemctl --user start strih-obs.service (after touching a start marker), then the
-#                  issue-1399 session apps (strih-browser-keeper + bkshading-panel-app; the rc is OBS's);
+#                  issue-1399 session apps (STRIH_SESSION_APP_UNITS, e.g. the shading + dcontroller windows; the rc is OBS's);
 #     verify    -- REFUSE unless /opt/obs-genlock/GENLOCK_BUILD_SHA.txt == the pinned obs commit and
 #                  /opt/obs-genlock/OBS_RELEASE.txt names the pinned tag, the
 #                  installed /usr/lib/x86_64-linux-gnu/libobs.so.30 bytes match the bundle manifest,
