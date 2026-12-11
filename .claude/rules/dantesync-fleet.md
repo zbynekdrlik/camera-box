@@ -54,8 +54,11 @@ hand (25.9.2026). Adding a node is now ONE row; every consumer picks it up. Sinc
     still the listed cameras only.
   - **A fact dir that lists NO camera refuses (issue 1588 review).** Empty, missing or every file `none` while
     camera_resolve knows cameras: `_dantesync_fleet_camera_rows` (python `camera_rows()`) prints no row, stderr
-    `no strih fact file lists a camera` + rc 1, so the roll and the version gate stop instead of dropping every
-    home camera at rc 0. Same refusal as the relay lookup (`cambox_jxs_target`, fac3b8d545).
+    `no strih fact file lists a camera` + rc 1. The `--fleet` version gate (GATE INCOMPLETE, exit 11) and the
+    `--fleet` roll (exit 2) read `dantesync_fleet_rows` once before their specs and refuse on that rc, because
+    `dantesync_fleet_spec` itself swallows it (review 11.12.2026: the first cut stopped nothing). Same refusal as
+    the relay lookup (`cambox_jxs_target`, fac3b8d545). The clock watchdog's `dantesync_fleet_camera_names`
+    still reads `|| true`: its CAM arm is then empty, and the rows' error line is not in its journal.
   - **The camera-box BINARY rides the same rows (issue 1413, second part).** Two public filters over
     `_dantesync_fleet_camera_rows`: `dantesync_fleet_venue_camera_rows <venue>` (`camN|addr|homegate`;
     rc 1 + the named camera on a fact-file error) and `dantesync_fleet_away_venues` (every non-home
