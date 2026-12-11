@@ -118,10 +118,14 @@ def camera_rows() -> list:
     """One row per camera a venue lists, walked cam1, cam2, ... to the first unknown camera_resolve
     name (the bash _dantesync_fleet_camera_rows): a home-venue camera is `video` / `always` at its
     camera_resolve address, another venue's is `video-<venue>` / `reach` at its dev1 address. A camera
-    listed twice, a bad venue name or a bad dev1 network raises RuntimeError."""
+    listed twice, a bad venue name, a bad dev1 network or a fact dir that lists no camera at all
+    raises RuntimeError."""
     arms = camera_arms()
     home = _bash_default("DANTESYNC_FLEET_HOME_VENUE", FLEET_SH)
     venues = venue_cameras()
+    if not venues and "cam1" in arms:
+        raise RuntimeError(f"dantesync_fleet: no strih fact file lists a camera in {_strih_boxes_dir()} "
+                           "-- the camera fleet cannot be read (issue 1588)")
     rows = []
     for n in range(1, CAMERA_MAX + 1):
         ip = arms.get(f"cam{n}")
