@@ -293,7 +293,7 @@ rig_pin_conformance_gate() {
   rig_pin_scenes "$here" "$dir" "$strih" "$su" "$sp" "$obspw" || rc2=$?
   rm -rf -- "$dir"
   if [ "$rc" -eq 0 ] && [ "$rc2" -eq 0 ]; then
-    echo "[pin] PASS: every answering rig box carries its pinned apps and every Cam N scene shows a live camera source"
+    echo "[pin] PASS: every answering rig box carries its pinned apps and every Cam N scene of the layout shows a live camera source"
     return 0
   fi
   echo "[pin] FAIL: the rig is NOT ready (see the FAIL rows above: a box / app off its pin, or a Cam N scene of the layout without a live camera source) -- issue 1588"
