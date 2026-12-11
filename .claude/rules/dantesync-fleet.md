@@ -58,7 +58,8 @@ hand (25.9.2026). Adding a node is now ONE row; every consumer picks it up. Sinc
     `--fleet` roll (exit 2) read `dantesync_fleet_rows` once before their specs and refuse on that rc, because
     `dantesync_fleet_spec` itself swallows it (review 11.12.2026: the first cut stopped nothing). Same refusal as
     the relay lookup (`cambox_jxs_target`, fac3b8d545). The clock watchdog's `dantesync_fleet_camera_names`
-    still reads `|| true`: its CAM arm is then empty, and the rows' error line is not in its journal.
+    keeps the rows' error line (it lands in the watchdog's journal) and still returns 0: the CAM arm is what did
+    read, and the watchdog keeps watching its other arms.
   - **The camera-box BINARY rides the same rows (issue 1413, second part).** Two public filters over
     `_dantesync_fleet_camera_rows`: `dantesync_fleet_venue_camera_rows <venue>` (`camN|addr|homegate`;
     rc 1 + the named camera on a fact-file error) and `dantesync_fleet_away_venues` (every non-home
