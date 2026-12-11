@@ -35,7 +35,9 @@ def _bash(body, *args, env=None):
 
 # Stage 2: cam7 is the first camera on the intercom service (owner, 6.12.2026), every other camera keeps
 # the in-program intercom until cam7 is proven live.
-DECLARED = {cam: "in-program" for cam in CAMERAS} | {"cam7": "service"}
+# issue 1566: the SNV event cameras cam3/cam5 joined cam7 on the service (owner 10.12.2026); cam2, the TEST
+# feed box whose jack carries the QPSK marker, stays in-program.
+DECLARED = {cam: "in-program" for cam in CAMERAS} | {c: "service" for c in ("cam3", "cam5", "cam7")}
 
 
 def test_every_camera_declares_its_stage_2_mode():

@@ -79,6 +79,9 @@ esac
 WS_HOST="${MEASUREMENT_AUDIO_WS_HOST:-$(obs_fleet_host stream-snv)}"
 WS_PORT="${MEASUREMENT_AUDIO_WS_PORT:-4455}"
 INPUT_NAME="${MEASUREMENT_AUDIO_INPUT:-mbc}"
+# issue 1553: the program-audio guard on the strih box decodes the sync marker (a level cannot tell it
+# from a foreign signal); its address from the fleet list, never a literal.
+MARKER_GUARD_URL="${MEASUREMENT_MARKER_GUARD_URL:-http://$(obs_fleet_host strih-snv):8891/program-audio.json}"
 
 # 2-pass confirm before the FIRST page (matches the siblings): a single blipped reading (a meter
 # hiccup, a one-window renegotiation) must never fire. A genuine silence persists across the cadence.
@@ -122,6 +125,16 @@ fetch_meter() {
     return $?
   fi
   python3 "$PROBE" "$host" "$port" --input "$INPUT_NAME"
+}
+
+# fetch_guard -> the program-audio guard's JSON on stdout (issue 1553). MEASUREMENT_MARKER_GUARD_FETCH_CMD
+# replaces the HTTP read in tests. A failed read prints nothing, which the decision holds on.
+fetch_guard() {
+  if [ -n "${MEASUREMENT_MARKER_GUARD_FETCH_CMD:-}" ]; then
+    "$MEASUREMENT_MARKER_GUARD_FETCH_CMD"
+    return $?
+  fi
+  curl -fsS --max-time 5 "$MARKER_GUARD_URL"
 }
 
 # rig_mode_probe -> stdout: the cam2 painter snapshot (RIG_MODE_PROBE_OK + the four painter KEY|value
@@ -268,10 +281,26 @@ main() {
   if [ "$rig_mode" = "EVENT" ]; then
     log "rig in EVENT mode -- the QPSK marker is silent by design; TEST-premise check skipped, no page (#1290). Clearing any latch."
     confirm_then_alert "stream" 0 "measurement-audio-stream"
+    confirm_then_alert "marker" 0 "measurement-marker"
     log "pass end (EVENT skip)"
     return 0
   fi
   # TEST or UNKNOWN -> proceed (fail-safe: an unreadable mode never silences a real TEST-mode fault).
+
+  # -- issue 1553: the sync marker itself, from the guard's decode (the level below only sees silence) --
+  local gout gverdict greason
+  gout="$(fetch_guard 2>/dev/null | python3 "$DECIDE" marker 2>/dev/null)"
+  gverdict="$(printf '%s\n' "$gout" | sed -n 's/^verdict=//p')"
+  greason="$(printf '%s\n' "$gout" | sed -n 's/^reason=//p')"
+  log "marker (issue 1553): verdict=${gverdict:-<none>} ${greason}"
+  case "$gverdict" in
+    MARKER_OK) confirm_then_alert "marker" 0 "measurement-marker" ;;
+    NO_MARKER)
+      confirm_then_alert "marker" 1 "measurement-marker" \
+        "🚨 Sync marker chýba ($REPO_SLUG): strážca programového zvuku na strihu nedekóduje marker z cam2 (${greason}). Skontroluj v poradí: (1) 3,5 mm jack meracieho kábla je zasunutý v cam2, (2) do mbc feedu na stream ide len Hand1sync (fohmixer: 'MBC TEST'), (3) cam2 painter beží. Potvrdené počas ${CONFIRM_THRESHOLD} kontrol."
+      ;;
+    *) log "marker: no guard reading this pass (unreachable, stale or UNKNOWN) -- holding, no page" ;;
+  esac
 
   # -- the -60 dB silence bar, SOURCED from the lib (issue 748), never retyped here ----------------
   threshold_db="$(audio_preflight_default_threshold_db)"

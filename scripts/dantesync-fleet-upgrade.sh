@@ -809,6 +809,8 @@ add_node() {  # NAME KIND ADDR
 log "== dantesync-fleet-upgrade (#876): target v${TARGET} =="
 # issue 1372: --fleet appends every declared dantesync node not already named explicitly.
 if [ "$USE_FLEET" -eq 1 ]; then
+  # issue 1588: the specs below read the rows `2>/dev/null || true`; a fleet that does not read refuses here.
+  dantesync_fleet_rows >/dev/null || { err "the dsync fleet list does not read (the line above) -- refusing --fleet"; exit 2; }
   dantesync_fleet_load_credentials
   _fleet_user="${DANTESYNC_FLEET_UPGRADE_USER:-${WIN_SSH_USER:-newlevel}}"
   _named=" $(for e in $LINUX_SPEC $WIN_SPEC; do printf '%s ' "${e%%=*}"; done)$LOCAL_SPEC "

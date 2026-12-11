@@ -101,12 +101,39 @@ stray_session_check_assert() {
 # both libs. A camera with no venue, or a venue without both boxes in the list, returns 1 with nothing
 # printed: the caller refuses that box, never guards it with another venue's boxes.
 stray_session_hosts_for_camera() {
-  local venue strih stream
+  local venue
   declare -F remote_log_camera_venue >/dev/null && declare -F obs_fleet_host >/dev/null || {
     echo "stray-session-check: remote-logging.sh + obs-fleet.sh must be sourced for the venue hosts (issue 1506)" >&2
     return 1
   }
   venue="$(remote_log_camera_venue "${1-}")" || return 1
+  _stray_session_venue_hosts "$venue"
+}
+
+# stray_session_hosts_for_home_camera CAM HOME_VENUE -> the guard hosts of a camera the HOME rig's deploy
+# dials (issue 1588): its own venue's (stray_session_hosts_for_camera) when a strih lists it; HOME_VENUE's
+# strih/stream when NO strih fact file lists it (a camera the layout leaves out, cam5 in the joint rig):
+# the home deploy dials camera_resolve's address, the home rig network. A name camera_resolve does not
+# know, a fact-file error (two files, a file that does not parse) or a venue without both boxes returns 1
+# with nothing printed, never a home fallback. The caller sources camera-set.sh, obs-fleet.sh and
+# remote-logging.sh. stray_session_hosts_for_camera itself stays refusal-only (issue 1506).
+stray_session_hosts_for_home_camera() {
+  declare -F camera_resolve >/dev/null && declare -F remote_log_camera_on_no_strih >/dev/null || {
+    echo "stray-session-check: camera-set.sh + remote-logging.sh must be sourced for the home guard hosts (issue 1588)" >&2
+    return 1
+  }
+  (camera_resolve "${1-}") >/dev/null 2>&1 || return 1
+  if remote_log_camera_on_no_strih "${1-}"; then
+    [ -n "${2-}" ] || { echo "stray-session-check: no home venue named for ${1-} (issue 1588)" >&2; return 1; }
+    _stray_session_venue_hosts "$2"
+  else
+    stray_session_hosts_for_camera "${1-}"
+  fi
+}
+
+# _stray_session_venue_hosts VENUE -> "<strih host> <stream host>" of VENUE from the obs fleet list.
+_stray_session_venue_hosts() {
+  local venue="$1" strih stream
   strih="$(obs_fleet_host "strih-${venue}")" && [ -n "$strih" ] \
     || { echo "stray-session-check: no strih-${venue} in the obs fleet list (issue 1506)" >&2; return 1; }
   stream="$(obs_fleet_host "stream-${venue}")" && [ -n "$stream" ] \

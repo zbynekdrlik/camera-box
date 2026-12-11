@@ -36,6 +36,7 @@ def _run(tmp_path, peak_db):
         "MEASUREMENT_AUDIO_FETCH_CMD": str(fetch),
         "MEASUREMENT_AUDIO_ALERT_STATE_DIR": str(tmp_path),
         "MEASUREMENT_AUDIO_WS_HOST": "192.0.2.1",
+        "MEASUREMENT_MARKER_GUARD_FETCH_CMD": "/bin/false",  # issue 1553: never the live guard
         "RIG_MODE_PROBE_TIMEOUT": "2",
     })
     return subprocess.run(["bash", str(_WATCHDOG), "--dry-run"], capture_output=True, text=True,

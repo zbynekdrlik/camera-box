@@ -209,6 +209,10 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$HERE/lib/optical-chain-health.sh"
 # shellcheck source=scripts/lib/optical-chain-preflight.sh
 . "$HERE/lib/optical-chain-preflight.sh"
+# issue 1553: the [0/8] CG-overlay preflight (a CG keyed over the strih program by the Downstream
+# Keyer made a 40-min recording undecodable) -- invoked with ONE line below.
+# shellcheck source=scripts/lib/cg-overlay-preflight.sh
+. "$HERE/lib/cg-overlay-preflight.sh"
 # #780: the SHARED imag display-path drift gather + verdict (picom off, iGPU max-freq pin, tap conf)
 # -- the SAME lib scripts/drift-guard.sh's --check-imag facet uses. Its [0/8] preflight fail-fast is
 # invoked with ONE line below (the #675 sourced-lib pattern -- no anchored line edited).
@@ -343,6 +347,10 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$HERE/lib/stream-dev-scene.sh"
 # shellcheck source=scripts/lib/strih-transition.sh
 . "$HERE/lib/strih-transition.sh"
+# issue 1588: the rig pin conformance gate (every pinned app on every rig box that answers, and every strih
+# camera scene on a live source); one bare call in the preflight, after the camera-box + painter aligns.
+# shellcheck source=scripts/lib/rig-pin-conformance.sh
+. "$HERE/lib/rig-pin-conformance.sh"
 # #758 item 1 — the fleet-wide minute-0 preflight: a named, loud, self-expiring exclusion for a
 # box that's known-offline for a reason outside this harness's control (cambox-offline-ack.sh),
 # plus the per-box service-active/emitter-count/stray-unit check (preflight-fleet-check.sh).
@@ -880,6 +888,13 @@ done
 echo "[0/8] optical injection leg preflight — a standing dead cam2 painter must fail-fast, not waste a run (#860)"
 optical_chain_preflight_assert "$PAINTER_IP" root "$CAM_PW" "$STRIH" "${OBS_PASSWORD:-}" "$HERE"
 
+# issue 1553 (E2E 48719607288): presenter's welcome slide keyed over the strih program by the
+# Downstream Keyer made the 40-min recording undecodable. The keyer is invisible to a program-scene
+# screenshot, so read what it keys and that scene's visible pixels; an overlay or an unreadable keyer
+# refuses the run here, at minute 0 (scripts/dsk_overlay_check.py).
+echo "[0/8] CG overlay preflight -- nothing may be keyed over the strih program (issue 1553)"
+cg_overlay_preflight_assert "$STRIH" "$HERE" || exit 1
+
 # #780: imag display-path config drift preflight — picom running (a compositor breaks the tear-free
 # direct scanout), the #841 iGPU max-freq pin down, or the #779 tap conf gone are DETERMINISTIC
 # config states that live BELOW every other measurement in this gate (OBS render / recording verdict
@@ -1337,6 +1352,12 @@ cambox_parity_align_before_gate "$CAMBOX_VERSION_LINUX"
 # cam2-only (frame-probe lives only on the painter box) and unconditional (cam2 is the painter
 # regardless of active-set membership); honours CAMBOX_OFFLINE_ACK + the --no-main-pin soak escape.
 frame_probe_parity_align_before_gate "cam2=root@$PAINTER_IP"
+
+# issue 1588 (owner 10.12.2026): the measured set above is not the whole rig. Every cambox camera_resolve
+# knows that answers, plus strih + stream, must run its pinned apps (camera-box, dsync, the shading relay
+# / service, the intercom service), and every strih camera scene must show a live camera source.
+# Read-only; a FAIL names the box, the app, live vs pin, and ends the run.
+rig_pin_conformance_gate "$HERE" "$CAM_PW" "$STRIH" "$STRIH_USER" "$STRIH_PW" "$STREAM" "$STREAM_USER" "$STREAM_PW" "${OBS_PASSWORD:-}" || exit 1
 
 # dev1<->painter clock-offset gate — ALL_CAMBOX sweep ONLY (#326, #312 Phase-2 robustness). The
 # all-cambox sweep ([6/8] below) stamps each program-switch WINDOW boundary on dev1's

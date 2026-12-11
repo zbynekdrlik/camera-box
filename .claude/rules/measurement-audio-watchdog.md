@@ -54,6 +54,19 @@ production-stopping outage reaches his phone, through airuleset's `page:` class 
 - Tests: `tests/python/test_program_audio_page_1495.py` (the pure decision + the watchdog's EVENT arm
   through the fetch seam and a stub `sshpass` printing a no-painter cam2 snapshot).
 
+## The sync-marker arm: the guard's decode, not a level (issue 1553, 11.12.2026)
+
+The level arm only tells silence from sound. From 10.12. 22:43 to 11.12. 06:09 it read PRESENT (peak -25.7 dB)
+while the program-audio guard decoded 0 markers (FOREIGN): the marker jack was out of cam2 and Hand4 was open in
+the mbc feed. In TEST mode each pass now also reads the guard (`MARKER_GUARD_URL`, default
+`http://<obs_fleet_host strih-snv>:8891/program-audio.json`) through the pure
+`measurement_audio_decision.marker_verdict` (`marker` subcommand): MEASUREMENT = MARKER_OK; a fresh (age_s <= 30)
+FOREIGN or SILENT read with 0 markers decoded = NO_MARKER (a FOREIGN read whose markers still decode is MARKER_OK, e.g.
+the program tree unreadable during an OBS restart; a null count holds), paged after the 2-pass confirm under its own dedup base `measurement-marker`, naming
+the guard's reason and the open mbc channels; a stale, unreadable or UNKNOWN read holds. EVENT clears the latch.
+A test that runs a pass sets `MEASUREMENT_MARKER_GUARD_FETCH_CMD` (e.g. `/bin/false`), or it reads the live guard on
+dev1 (`tests/python/test_measurement_marker_1553.py`).
+
 ## Gotchas / invariants (do not regress)
 
 - **The -60 dB SILENCE bar is SINGLE-SOURCED, never retyped.** `audio_preflight_default_threshold_db`

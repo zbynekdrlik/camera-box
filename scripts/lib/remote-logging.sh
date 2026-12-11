@@ -172,6 +172,16 @@ remote_log_camera_venue() {
   printf '%s\n' "$venue"
 }
 
+# remote_log_camera_on_no_strih CAMERA -> rc 0 iff CAMERA is a camera name (camN) that NO strih fact file
+# lists (the rc-3 row lookup: a camera the joint layout leaves out, issue 1569). rc 1 when a strih lists
+# it, the name is no camera, or the lookup refuses for any other reason (two files, a file that does not
+# parse, no strih fact file at all). Prints nothing (issue 1588: the home deploy's guard-host fallback asks only this question).
+remote_log_camera_on_no_strih() {
+  local rc=0
+  _remote_log_strih_row "${1-}" >/dev/null 2>&1 || rc=$?
+  [ "$rc" -eq 3 ]
+}
+
 # _remote_log_strih_row CAMERA -> "<STRIH_IP><TAB><STRIH_VENUE><TAB><JXS port><TAB><JXS pin><TAB><JXS resend>"
 # of the ONE strih fact file that lists CAMERA (the lookup + checks remote_log_sink_ip documents above). The third
 # field is the UDP port that file's STRIH_JXS_CAMERAS gives the camera, or `none` (issue 1387: the cambox JPEG XS
@@ -179,7 +189,8 @@ remote_log_camera_venue() {
 # fourth and fifth are that file's STRIH_JXS_CAMERA_PIN_MS and STRIH_JXS_CAMERA_RESEND (issue 1553: the camera
 # link's resend reserve the cambox sender holds), `none` when absent.
 # rc 3 = no strih file lists the camera (a camera the joint layout leaves out, issue 1569); rc 1 = every
-# other refusal (a bad name, two files, a file that does not parse, a bad STRIH_IP).
+# other refusal (a bad name, two files, a file that does not parse, a bad STRIH_IP, no strih fact file at all
+# -- an empty or missing fact dir is a broken checkout, never a camera on no list, issue 1588).
 _remote_log_strih_row() {
   (
     set +f
@@ -196,7 +207,7 @@ _remote_log_strih_row() {
       . "${REMOTE_LOG_LIB_DIR}/strih-box-facts.sh" || exit 1
     fi
     dir="$(strih_box_dir)"
-    hits="" sink="" venue="" jxs="" jpin="" jres=""
+    hits="" sink="" venue="" jxs="" jpin="" jres="" strihs=0
     for f in "$dir"/*.env; do
       [ -f "$f" ] || continue
       parsed="$(strih_box_parse_file "$f")" \
@@ -214,6 +225,7 @@ _remote_log_strih_row() {
         esac
       done <<<"$parsed"
       [ "$role" = strih ] || continue
+      strihs=$((strihs + 1))
       case " ${cams} " in *" ${n} "*) ;; *) continue ;; esac
       hits="${hits:+${hits} }${f##*/}"
       sink="$ip"
@@ -221,6 +233,9 @@ _remote_log_strih_row() {
       jxs="$(strih_box_jxs_port_of "$fjxs" "$n")"
       jpin="${fjpin:-none}" jres="${fjres:-none}"
     done
+    # issue 1588: "no strih lists the camera" (rc 3) needs strih lists to read; none at all is a broken checkout
+    [ "$strihs" -gt 0 ] \
+      || { echo "remote-logging: no strih fact file in ${dir} -- cannot tell where ${cam} belongs (issue 1588)" >&2; exit 1; }
     case "$hits" in
       "") echo "remote-logging: no strih fact file in ${dir} lists ${cam} in STRIH_CAMERAS -- no log sink (issue 1394)" >&2; exit 3 ;;
       *" "*) echo "remote-logging: ${cam} is listed by two strih fact files (${hits}) -- a camera is in one venue (issue 1394)" >&2; exit 1 ;;

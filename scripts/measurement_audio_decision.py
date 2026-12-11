@@ -39,6 +39,7 @@ Verdicts (classify):
              it from a foreign flood; pollution is the [4b3/8] decodability preflight's verdict.
 """
 import argparse
+import json
 import sys
 
 
@@ -134,6 +135,46 @@ def analyze(probe_text, box_reachable, threshold_db):
     return {"verdict": verdict, "peak_db": peak, "meter_present": present}
 
 
+MARKER_GUARD_MAX_AGE_S = 30.0
+# The sampler's own chain minimum (scripts/program_audio.py, pinned equal by a test): a chain this long
+# is the sync marker; in-band content yields shorter ones.
+MARKER_CHAIN_MIN = 4
+
+
+def marker_verdict(guard_text, max_age_s=MARKER_GUARD_MAX_AGE_S):
+    """issue 1553: the program-audio guard's JSON (strih-snv :8891/program-audio.json) -> (verdict, reason).
+    MARKER_OK = MEASUREMENT, or a FOREIGN read whose marker CHAIN is intact (>= MARKER_CHAIN_MIN: the marker
+    is there, FOREIGN is another fault such as an unreadable program tree); NO_MARKER = a fresh SILENT read
+    (the sampler clears the marker span on silence) or a fresh FOREIGN read with a short or empty chain (the
+    raw marker word count is diagnostics only: in-band audio yields stray CRC-valid words); UNKNOWN = a
+    FOREIGN read with no full marker span yet, or an unreadable, stale (age_s > max_age_s or absent) or
+    UNKNOWN guard read, which never pages."""
+    try:
+        d = json.loads(guard_text or "")
+    except (ValueError, TypeError):
+        return "UNKNOWN", "guard read is not JSON"
+    if not isinstance(d, dict):
+        return "UNKNOWN", "guard read is not an object"
+    verdict, age = d.get("verdict"), d.get("age_s")
+    if not isinstance(age, (int, float)) or isinstance(age, bool) or age > max_age_s:
+        return "UNKNOWN", f"guard read is stale or has no age (age_s={age})"
+    if verdict == "MEASUREMENT":
+        return "MARKER_OK", f"MEASUREMENT, markers {d.get('markers_decoded')}"
+    if verdict not in ("FOREIGN", "SILENT"):
+        return "UNKNOWN", f"guard verdict {verdict!r}"
+    chain = d.get("marker_chain")
+    if verdict == "FOREIGN":
+        if not isinstance(chain, int) or isinstance(chain, bool):
+            return "UNKNOWN", f"FOREIGN but no full marker span yet (marker_chain={chain})"
+        if chain >= MARKER_CHAIN_MIN:
+            # the marker chain is intact; FOREIGN here is another fault (e.g. an unreadable program tree)
+            return "MARKER_OK", f"FOREIGN but the marker chain {chain} is intact"
+    advisory = ((d.get("cg") or {}).get("advisory") or {}).get("text") or ""
+    reason = (f"{verdict}, rms {d.get('rms_dbfs')} dBFS, markers {d.get('markers_decoded')}, chain {chain}"
+              + (f"; {advisory}" if advisory else ""))
+    return "NO_MARKER", reason
+
+
 def _fmt(v):
     return "" if v is None else str(v)
 
@@ -153,7 +194,16 @@ def _main(argv):
                        help="issue 1495: the probe's key=value stdin -> page=PAGE|OK|SKIP (+ stream_active, peak_db)")
     p.add_argument("--box-reachable", type=int, required=True)
 
+    sub.add_parser("marker",
+                   help="issue 1553: the program-audio guard JSON on stdin -> verdict=MARKER_OK|NO_MARKER|UNKNOWN + reason")
+
     ns = ap.parse_args(argv)
+
+    if ns.cmd == "marker":
+        verdict, reason = marker_verdict(sys.stdin.buffer.read().decode("utf-8", errors="replace"))
+        print(f"verdict={verdict}")
+        print(f"reason={reason}")
+        return 0
 
     if ns.cmd == "production":
         text = "" if ns.box_reachable != 1 else sys.stdin.buffer.read().decode("utf-8", errors="replace")

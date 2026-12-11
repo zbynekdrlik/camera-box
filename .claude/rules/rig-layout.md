@@ -24,7 +24,9 @@ strih-snv and strih-pp as one reversible change. It changes only the repository,
   moved cameras keep their ports (1:7001 4:7004 6:7006) and their camboxes send to strih-snv 10.77.9.202.
 - `JOINT_OFF` in `scripts/rig_layout.py` = the cameras `joint` leaves out of EVERY list of both boxes. Its
   values so far:
-  - `("2", "5")` now. Owner 1.12.2026 ~17:20: "Na zajtra musia byt funkcne kamery 13467".
+  - `("2", "5")` now: 1.12.2026 ~17:20, "Na zajtra musia byt funkcne kamery 13467", and the Saturday
+    12.12. set. For ~1 h on 10.12.2026 it was `("2", "3")` (cam5 in place of a powered-off cam3, owner
+    "ked nemas cam3 tak zarad inu"); ~70 tests assume cam3 in the joint set, and cam3 came back on.
   - `("2",)`, six cameras for the 5.12 concert's 134567, was MEASURED on 2.12.2026 and failed under the event
     load. E2E 46836302239 read, on strih-snv:
     - program avg_frame_ms 28.4 (18.8 with five) and 209 lagged frames in 6 min;

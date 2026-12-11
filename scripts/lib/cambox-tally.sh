@@ -90,7 +90,7 @@ cambox_tally_verdict() {
 # cambox_tally_live_program STAGE -- the remote program (over `bash -s` stdin) of
 # scripts/cambox-tally-deploy.sh --apply on a LIVE read-only cambox. STAGE on the camera holds
 # cambox_tally.py, cambox-tally.service and fw/ (the tally-firmware artifact). The service is stopped
-# BEFORE the window; inside ONE rw window only file writes + `systemctl enable` (the copy, the unit,
+# BEFORE the window (a first install, no unit loaded yet, has nothing to stop: issue 1578, 11.12.2026); inside ONE rw window only file writes + `systemctl enable` (the copy, the unit,
 # the firmware swap, the credential); the verified close (ro_window_close_cmds, issue 1407); only
 # after it daemon-reload + start. The credential values come from THIS shell's env
 # (CAMBOX_TALLY_WIFI_SSID / _PASSWORD / _OTA) as %q-quoted exports inside the program text: stdin,
@@ -115,10 +115,17 @@ _ct_work() {
     tally_fw_conf_write "\$_ct_root" || return 1
     systemctl enable $CAMBOX_TALLY_SERVICE_NAME || return 1
 }
-systemctl stop $CAMBOX_TALLY_SERVICE_NAME || { echo "FAIL: [issue 1578] systemctl stop $CAMBOX_TALLY_SERVICE_NAME failed; nothing was changed" >&2; exit 1; }
+_ct_load="\$(systemctl show -p LoadState --value $CAMBOX_TALLY_SERVICE_NAME 2>/dev/null || true)"
+if [ "\$_ct_load" = loaded ]; then
+    systemctl stop $CAMBOX_TALLY_SERVICE_NAME || { echo "FAIL: [issue 1578] systemctl stop $CAMBOX_TALLY_SERVICE_NAME failed; nothing was changed" >&2; exit 1; }
+fi
 _ct_mode="\$(ro_root_mount_mode "\$(findmnt -no OPTIONS / 2>/dev/null || true)")"
 if [ "\$_ct_mode" = ro ]; then
-    mount -o remount,rw / || { echo "FAIL: [issue 1578] the rw remount was refused; nothing was changed" >&2; systemctl start $CAMBOX_TALLY_SERVICE_NAME; exit 1; }
+    if ! mount -o remount,rw /; then
+        echo "FAIL: [issue 1578] the rw remount was refused; nothing was changed" >&2
+        if [ "\$_ct_load" = loaded ]; then systemctl start $CAMBOX_TALLY_SERVICE_NAME; fi
+        exit 1
+    fi
 fi
 _ct_rc=0
 _ct_work </dev/null || _ct_rc=\$?

@@ -118,10 +118,14 @@ def camera_rows() -> list:
     """One row per camera a venue lists, walked cam1, cam2, ... to the first unknown camera_resolve
     name (the bash _dantesync_fleet_camera_rows): a home-venue camera is `video` / `always` at its
     camera_resolve address, another venue's is `video-<venue>` / `reach` at its dev1 address. A camera
-    listed twice, a bad venue name or a bad dev1 network raises RuntimeError."""
+    listed twice, a bad venue name, a bad dev1 network or a fact dir that lists no camera at all
+    raises RuntimeError."""
     arms = camera_arms()
     home = _bash_default("DANTESYNC_FLEET_HOME_VENUE", FLEET_SH)
     venues = venue_cameras()
+    if not venues and "cam1" in arms:
+        raise RuntimeError(f"dantesync_fleet: no strih fact file lists a camera in {_strih_boxes_dir()} "
+                           "-- the camera fleet cannot be read (issue 1588)")
     rows = []
     for n in range(1, CAMERA_MAX + 1):
         ip = arms.get(f"cam{n}")
@@ -150,12 +154,30 @@ def camera_rows() -> list:
     return rows
 
 
+def off_layout_rows() -> list:
+    """One home `reach` row per camera camera_resolve knows that NO strih fact file lists (the bash
+    _dantesync_fleet_off_layout_rows, issue 1588: the joint layout's off cameras are home-rig boxes, rolled
+    and version-gated while their ssh answers). Empty when no fact file lists a camera."""
+    arms = camera_arms()
+    venues = venue_cameras()
+    if not venues:
+        return []
+    out = []
+    for n in range(1, CAMERA_MAX + 1):
+        ip = arms.get(f"cam{n}")
+        if ip is None:
+            break
+        if not any(str(n) in v[3] for v in venues):
+            out.append(f"cam{n}|{ip}|linux|video|reach|root|")
+    return out
+
+
 def rows() -> list:
     """Every current dantesync node as `name|addr|os|role|homegate|user|credvar` (the bash
     dantesync_fleet_rows order). A malformed row or an unknown obs-fleet name raises."""
     obs = _load_obs_fleet_table()
     obs_rows = {r[0]: r for r in obs.fleet_rows()}
-    out = camera_rows()
+    out = sorted(camera_rows() + off_layout_rows(), key=lambda r: int(r.split("|", 1)[0][3:]))
     for line in _bash_default("DANTESYNC_FLEET", FLEET_SH).splitlines():
         if not line.strip():
             continue

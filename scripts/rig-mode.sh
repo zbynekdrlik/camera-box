@@ -255,6 +255,10 @@ RIG_MODE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # Source-only lib; the one resolve call sits after the pinned constants below.
 # shellcheck source=scripts/lib/program-inputs.sh
 . "$RIG_MODE_DIR/lib/program-inputs.sh"
+# issue 1588: the rig pin conformance gate (every pinned app on every rig box that answers, and every strih
+# camera scene on a live source), run once in the EVENT-assert phase. Source-only lib, no side effects.
+# shellcheck source=scripts/lib/rig-pin-conformance.sh
+. "$RIG_MODE_DIR/lib/rig-pin-conformance.sh"
 
 # --- pinned constants (overridable via env, but DEFAULTS are the single source of truth) -----------
 CAM_PW="${CAM_PW:-newlevel}"                 # dev-rig LAN root pw (same as the sibling e2e scripts)
@@ -1797,6 +1801,10 @@ event_mode_assert() {
   EVENT_ASSERT_SUMMARY="$(python3 "$here/event_assert.py" --facts "$facts_json" \
     --result-out "$EVENT_ASSERT_RESULT_JSON" --discord-out "$EVENT_ASSERT_DISCORD_MSG_PATH")" || EVENT_ASSERT_PASS=$?
   echo "$EVENT_ASSERT_SUMMARY"
+  # issue 1588: the pinned rig apps on every answering box + a live source in every strih camera scene;
+  # a FAIL fails this switch and goes on top of the owner's phone message (never stops the switch here).
+  echo
+  rig_pin_conformance_event_check "$here"
   rm -f "$facts_json" 2>/dev/null || true
 }
 

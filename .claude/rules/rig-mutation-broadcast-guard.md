@@ -77,6 +77,15 @@ an SNV fallback. `cambox-ro-units-apply.sh` resolves it per box, `bkshading-depl
 `--box` (no `--box` = the SNV pair, the handheld SBC case); a caller-set `STRIH_HOST`/`STREAM_HOST`
 pair still wins (deploy-fleet `--venue` passes its venue's pair). On 11.11.2026 both scripts guarded
 PP cameras with the SNV boxes and restarted dsync + the relay while stream-pp streamed.
+**The one home fallback (issue 1588):** deploy-fleet's HOME branch passes
+`stray_session_hosts_for_home_camera CAM <home venue>`: a camera a strih lists keeps its venue's pair, a
+camera NO strih lists (`remote_log_camera_on_no_strih`, the row lookup's rc 3; cam5 in the joint layout)
+gets the home venue's pair, because the home deploy dialled it at camera_resolve's home-rig address. A
+name camera_resolve does not know, two files listing it, a fact file that does not parse, or a fact dir with no
+strih file at all (a broken checkout, never "on no list") still refuse. Each host an operator set wins on its own;
+the lookup fills only the missing one.
+`stray_session_hosts_for_camera` itself stays refusal-only for every other caller
+(`tests/python/test_deploy_fleet_relay_home_venue_1588.py`).
 
 - It does NOT re-define "REAL broadcast" — it CALLS the shared `rig-busy-check` (streaming and/or
   recording on strih/stream), reads `busy`, refuses on `busy=true`. Never duplicate the per-box loop.

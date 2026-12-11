@@ -1894,9 +1894,12 @@ The CI lint `shellcheck -S warning scripts/*.sh scripts/lib/*.sh` froze dev1 twi
   the SAME line: several of these scripts sit at a pytest line budget (setup-strih.sh at exactly
   1000), and a two-line form broke 18 budget tests. The full run peaked at 984 MB, rc 0, in
   ~3.5 min (26.10.2026); by 23.11.2026 it read 1.93 GB under `/usr/bin/time -f %M` on the unchanged
-  origin/dev tree, so the 2G MemoryMax below is marginal and one run was killed (137). A new lib a
+  origin/dev tree, so the 2G MemoryMax below is marginal and one run was killed (137). By 10.12.2026
+  the unchanged origin/dev d60d2741eb read 3.19 GB (rc 0, 15-23 min at nice 19 beside other work), so
+  the local run needs `MemoryMax=4G` now (issue 1588 measured base vs lane: +6 MB). A new lib a
   heavy closure sources can be kept out with `# shellcheck source=/dev/null` (it is still linted on
-  its own as an input file): issue 1425's housekeeping lib cost verify-strih.sh's `-x` closure ~80 MB.
+  its own as an input file): issue 1425's housekeeping lib cost verify-strih.sh's `-x` closure ~80 MB;
+  issue 1588's pin gate keeps `event-jxs-facet.sh` out that way (its own `-x` peak 1.39 -> 0.82 GB).
   0.9.0 does not know the directive (SC1107) and still blows up, so never lint with the distro binary.
 - **The set is pinned** by `tests/shellcheck_workflow_gate.rs`. A new heavy entry script gets the
   directive only after a measurement: per-file `-x` peak under the pinned binary, see below.
@@ -1904,7 +1907,7 @@ The CI lint `shellcheck -S warning scripts/*.sh scripts/lib/*.sh` froze dev1 twi
   ```bash
   . scripts/lib/shellcheck-pin.sh
   sc="$(shellcheck_pin_install "$HOME/.cache/shellcheck-pin")"
-  systemd-run --user --scope --collect -p MemoryMax=2G -p MemorySwapMax=0 "$sc" -S warning scripts/*.sh scripts/lib/*.sh
+  systemd-run --user --scope --collect -p MemoryMax=4G -p MemorySwapMax=0 "$sc" -S warning scripts/*.sh scripts/lib/*.sh
   ```
   `--collect` (issue 1465): without it every scope whose command exited non-zero (a lint finding,
   a kill) stays listed as a `failed` `run-r<id>.scope` in `systemctl --user` forever; dev1 had dozens.

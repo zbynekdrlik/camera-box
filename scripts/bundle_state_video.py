@@ -13,9 +13,13 @@ The counters exist only in the OBS log, in three shapes:
 
 The log grows ~45 KB/min, so the gather's bounded tail never covers a whole session. The follower
 therefore keeps the newest log's path + byte offset + running totals, reads only the new bytes on
-each call (the whole log once at start), and starts over on a new log file (a new OBS run). A
+each call, and starts over on a new log file (a new OBS run). At its start it reads only the log's
+last VIDEO_START_TAIL_BYTES plus the inputs' start lines from the first VIDEO_HEAD_BYTES (issue 1589:
+never a whole-log read on a broadcast box); a log that appears later is read from its start. A
 cumulative `received` that goes backwards is a source restart: that connection's `counters_since`
-moves to that line. Per-window JPEG XS counters are summed since the connection's first window.
+moves to that line. Per-window JPEG XS counters are summed since the connection's first window SEEN,
+which `counters_since` names. Each JPEG XS connection also carries its newest window's quality
+(issue 1589: `bpp`, `fps`, `bpp_cap`, `bpp_auto`, `encode_ms_*`, `quality_detail`, `quality_health`).
 
 Raw counters keep their log names; the derived names of the draft contract (frames_duplicated =
 underruns, frames_received = received / frames) are added only where they are exact. Pure except
@@ -41,6 +45,20 @@ _AUDIT = re.compile(r"genlock-fifo audit '([^']+)':")
 _JXS_SRC = re.compile(r"jxs-source '([^']+)':")
 _JXS_OUT = re.compile(r"jxs-output '([^']+)':")
 _CAM_INPUT = re.compile(r"^JXS (cam\d+) src$")
+# Issue 1589 (owner 11.12.2026: "chcem v dcontroloeri vidiet aka kvalita tecie v jpegxs streame"): the
+# receiver cap an input reports, from its start line (`listening on UDP P (camera C, ...; max bpp M, 0 =
+# no limit; ...`) or a change (`max bpp A -> B (0 = no limit)`), and the program output's encode time
+# + auto flag, whose values the numeric field pattern does not read.
+_JXS_CAP = re.compile(r"jxs-source '([^']+)': (?:listening on UDP \d+ \([^;]*; max bpp (\d+),|max bpp \d+ -> (\d+) )")
+_ENCODE_MS = re.compile(r"(?:^|\s)encode_ms_avg/max=(\d+(?:\.\d+)?)/(\d+(?:\.\d+)?)(?=\s|$)")
+_AUTO = re.compile(r"(?:^|\s)auto=(on|off)(?=\s|$)")
+QUALITY_MAX_AGE_S = 20  # a newest window older than this = a dead link (event_assert's JXS_WINDOW_MAX_AGE_S)
+QUALITY_MIN_FPS = 27.0  # 90 % of the 30 fps link (the OBS JPEG XS indicator's JXS_MIN_FPS_X100)
+# Never a whole-log read on a broadcast box (owner 1.11.2026; strih-snv's log was 256 MB on 11.12.): the
+# follower starts at the log's tail like the issue-1575 output collector, and reads only the head's
+# start lines (the inputs' cap) from at most VIDEO_HEAD_BYTES.
+VIDEO_START_TAIL_BYTES = 1024 * 1024
+VIDEO_HEAD_BYTES = 2 * 1024 * 1024
 
 
 def venue_cameras(node, venues=None):
@@ -164,6 +182,7 @@ class LogCursor:
         self.offset = 0
         self.partial = b""
         self.start_tail_bytes = start_tail_bytes
+        self.cut_start = False  # issue 1589: this run's first read started at the tail, not at byte 0
         self.started = False
         self.drop_first = False
 
@@ -182,6 +201,7 @@ class LogCursor:
                 # seen (the newest file flipped back to an old session) is never read whole.
                 if self.start_tail_bytes is not None and size > self.start_tail_bytes:
                     self.offset, cut = size - self.start_tail_bytes, True
+                self.cut_start = cut
             self.started = True
             with open(newest, "rb") as fh:
                 fh.seek(self.offset)
@@ -201,13 +221,15 @@ class LogCursor:
 class VideoFollower:
     """Follows the newest OBS log in a directory; `update` + `snapshot` are thread-safe."""
 
-    def __init__(self, node):
+    def __init__(self, node, start_tail_bytes=VIDEO_START_TAIL_BYTES, head_bytes=VIDEO_HEAD_BYTES):
         self.node = node
+        self.start_tail_bytes = start_tail_bytes
+        self.head_bytes = head_bytes
         self.lock = threading.Lock()
         self._reset(None)
 
     def _reset(self, path):
-        self.cursor = LogCursor()
+        self.cursor = LogCursor(start_tail_bytes=self.start_tail_bytes)
         self.path = path
         self.clock = _Clock(path)
         self.conns = {}
@@ -251,6 +273,10 @@ class VideoFollower:
                 c["source"] = source_of(self.node, int(f["camera"]))
             if "decoder_opens" in f:
                 c["counters"]["decoder_opens"] = int(f["decoder_opens"])
+            self._note_cap(line)
+            if "fps" in f:
+                c["quality"] = _window_quality(f, self.clock.when(line), line,
+                                               ("lost_slices", "concealed", "undecodable"))
             return
         m = _JXS_OUT.search(line)
         if m:
@@ -262,6 +288,7 @@ class VideoFollower:
             c.setdefault("counters_since", t)
             for k in JXS_OUT_SUMMED:
                 c["counters"]["jxs_" + k] = c["counters"].get("jxs_" + k, 0) + int(f.get(k, 0))
+            c["quality"] = _window_quality(f, self.clock.when(line), line, ("dropped_busy", "refused"))
             return
         if "dante-input status:" in line:
             f = _fields(line[line.index("dante-input status:"):])
@@ -283,8 +310,20 @@ class VideoFollower:
                 cursor = self.cursor
                 self._reset(cursor.path)
                 self.cursor = cursor
+                if cursor.cut_start:
+                    for line in _head_lines(cursor.path, self.head_bytes):
+                        self._note_cap(line)
             for line in lines:
                 self.feed_line(line)
+
+    def _note_cap(self, line):
+        """Issue 1589: an input's receiver cap from its start / change line. Opens no counting: a cap read
+        from the head of a long log never moves `counters_since`."""
+        m = _JXS_CAP.search(line)
+        if m:
+            name = m.group(1)
+            self._conn(("in", name), sink_input=name, direction="in", kind="jxs")["bpp_cap"] = \
+                int(m.group(2) if m.group(2) is not None else m.group(3))
 
     def snapshot(self, now=None):
         now = now or _dt.datetime.now().astimezone()
@@ -307,8 +346,84 @@ class VideoFollower:
                 if "jxs_lost_slices" in cnt:
                     rec["slices_lost"] = cnt["jxs_lost_slices"]
                     rec["slices_concealed"] = cnt["jxs_concealed"]
+                if c["kind"] == "jxs":
+                    rec.update(quality_fields(c, direction, now))
                 conns.append(rec)
             return {"schema": SCHEMA, "node": self.node, "kind": "obs",
                     "read_at": now.isoformat(timespec="seconds"),
                     "run_start": run_start_of(self.path), "run_id": os.path.basename(self.path or "") or None,
                     "connections": conns}
+
+
+
+def _head_lines(path, limit):
+    """The complete lines of the first LIMIT bytes of PATH (a cut last line dropped); [] when unreadable."""
+    try:
+        with open(path, "rb") as fh:
+            data = fh.read(limit)
+    except (OSError, TypeError):
+        return []
+    parts = data.split(b"\n")
+    if len(data) >= limit:
+        parts = parts[:-1]
+    return [raw.decode("utf-8", errors="replace").rstrip("\r") for raw in parts]
+
+
+def _window_quality(f, at, line, loss_keys):
+    """Issue 1589: one JPEG XS 5 s window's quality (the newest replaces the one before)."""
+    enc = _ENCODE_MS.search(line)
+    auto = _AUTO.search(line)
+    return {"at": at, "fps": f.get("fps"), "bpp": f.get("bpp"), "frames": int(f.get("frames", 0)),
+            "lost": sum(int(f.get(k, 0)) for k in loss_keys),
+            "encode": (float(enc.group(1)), float(enc.group(2))) if enc else None,
+            "auto": (auto.group(1) == "on") if auto else None}
+
+
+def quality_verdict(q, direction, now):
+    """(health, problems) of a newest window: bad = stale or no frames, warn = loss or under 27 fps."""
+    if q["at"] is not None and now is not None:
+        age = (now - q["at"]).total_seconds()
+        if age > QUALITY_MAX_AGE_S:
+            return "bad", [f"no window line for {int(age)} s"]
+    if not q["frames"] or not q["fps"]:
+        return "bad", ["no frames in the last 5 s window"]
+    problems = []
+    if q["fps"] < QUALITY_MIN_FPS:
+        problems.append(f"{q['fps']:.1f} fps, below {QUALITY_MIN_FPS:g}")
+    if q["lost"]:
+        what = "slices lost" if direction == "in" else "frames dropped"
+        problems.append(f"{q['lost']} {what} in the last 5 s window")
+    return ("warn" if problems else "ok"), problems
+
+
+def quality_detail(q, cap, direction):
+    """One readable line for the map: `4 bpp (cap 4) · 30.0 fps · lost 0/5 s`."""
+    bpp = f"{q['bpp']:g} bpp" if q["bpp"] is not None else "bpp unknown"
+    if direction == "in":
+        mode = "" if cap is None else (f" (cap {cap})" if cap else " (no cap)")
+    else:
+        mode = {True: " (auto)", False: " (fixed)", None: ""}[q["auto"]]
+    parts = [bpp + mode, f"{q['fps'] or 0:.1f} fps"]
+    if q["encode"] is not None:
+        parts.append("encode {:.1f}/{:.1f} ms".format(*q["encode"]))
+    parts.append(("lost" if direction == "in" else "dropped") + f" {q['lost']}/5 s")
+    return " · ".join(parts)
+
+
+def quality_fields(c, direction, now):
+    """Issue 1589: the quality keys of one JPEG XS connection record (`video-connections.json`)."""
+    q, cap = c.get("quality"), c.get("bpp_cap")
+    out = {"bpp_cap": cap} if direction == "in" and cap is not None else {}
+    if q is None:
+        out.update(quality_detail="no window yet" + (f" (cap {cap})" if cap is not None else ""),
+                   quality_health="bad", quality_problems=["no window line yet"])
+        return out
+    out.update(bpp=q["bpp"], fps=q["fps"],
+               quality_at=q["at"].isoformat(timespec="milliseconds") if q["at"] is not None else None)
+    if direction == "out":
+        out["bpp_auto"] = q["auto"]
+        if q["encode"] is not None:
+            out["encode_ms_avg"], out["encode_ms_max"] = q["encode"]
+    health, problems = quality_verdict(q, direction, now)
+    out.update(quality_detail=quality_detail(q, cap, direction), quality_health=health, quality_problems=problems)
+    return out
