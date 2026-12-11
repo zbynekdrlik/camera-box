@@ -136,3 +136,45 @@ def test_on_no_strih_is_true_only_for_a_camera_no_strih_lists(tmp_path):
     for cam, want in ((_OFF, 0), (listed, 1), ("cam99", 0), ("bogus", 1), ("", 1)):
         r = _lib('remote_log_camera_on_no_strih "$1"', cam, boxes=boxes)
         assert r.returncode == want, (cam, r.returncode, r.stderr)
+
+
+# ---- review round 1 ------------------------------------------------------------------------------------- #
+
+
+@pytest.mark.parametrize("given", ["STRIH_HOST", "STREAM_HOST"])
+def test_an_operator_host_given_alone_is_kept_and_the_home_venue_fills_the_other(tmp_path, given):
+    # One hand-set host must win for its box; the home venue names only the missing one. Before, one set host
+    # skipped the home fallback, so the relay re-resolved both, refused the camera and dropped the operator's host.
+    boxes = _joint(tmp_path)
+    proc, _box = _deploy_with_relay(tmp_path, ["--binary", str(_camera_box_artifact(tmp_path))],
+                                    camera_set=_OFF, STRIH_BOXES_DIR=str(boxes),
+                                    DANTESYNC_FLEET_STRIH_BOXES_DIR=str(boxes), **{given: "192.0.2.11"})
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    strih, stream = _snv_hosts()
+    want = (f"--strih-host 192.0.2.11", f"--stream-host {stream}") if given == "STRIH_HOST" \
+        else (f"--strih-host {strih}", "--stream-host 192.0.2.11")
+    args = (tmp_path / "obs-phase2" / "args.log").read_text()
+    assert want[0] in args and want[1] in args, args
+
+
+@pytest.mark.parametrize("shape", ["empty", "missing"])
+def test_no_strih_fact_file_at_all_refuses_never_a_home_fallback(tmp_path, shape):
+    # "no strih lists the camera" needs strih lists to read: an empty or missing fact dir is a broken checkout,
+    # never a camera the layout leaves out, so it must refuse instead of handing out the home venue's boxes.
+    boxes = tmp_path / "no-strih-boxes"
+    if shape == "empty":
+        boxes.mkdir()
+    r = _lib('remote_log_camera_on_no_strih "$1"', _OFF, boxes=boxes)
+    assert r.returncode == 1, (r.returncode, r.stderr)
+    r = _lib('stray_session_hosts_for_home_camera "$1" snv', _OFF, boxes=boxes)
+    assert r.returncode != 0 and r.stdout.strip() == "", r.stdout
+    # the JPEG XS target reads the same row lookup: no fact files is a refusal there too, never `none`
+    r = _lib(f'. "{LIB}/cambox-jxs-target.sh"; cambox_jxs_target "$1"', _OFF, boxes=boxes)
+    assert r.returncode == 1 and r.stdout.strip() == "", (r.returncode, r.stdout, r.stderr)
+    assert "no strih fact file" in r.stderr, r.stderr
+
+
+def test_a_dir_with_strih_files_still_reads_a_camera_on_none_as_on_no_strih(tmp_path):
+    # the guard against an empty dir must not turn the joint layout's off camera into a refusal
+    r = _lib('remote_log_camera_on_no_strih "$1"', _OFF, boxes=_joint(tmp_path))
+    assert r.returncode == 0, r.stderr
