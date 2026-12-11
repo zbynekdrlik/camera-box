@@ -374,11 +374,14 @@ dantesync_fleet_names() {
 # `always` camera rows; the clock watchdog's CAM arm dials them at their camera_resolve address).
 # Another venue's cameras are `reach` rows and reach that watchdog through its REACH arm, never twice.
 dantesync_fleet_camera_names() {
-  local out="" name homegate
+  local out="" name homegate rows
+  # issue 1588: a refusal (a fact dir that lists no camera, a fact-file error) keeps its stderr line, so
+  # the clock watchdog's journal names why its CAM arm is empty; the arm itself stays what did read.
+  rows="$(_dantesync_fleet_camera_rows)" || true
   while IFS='|' read -r name _ _ _ homegate _; do
     [ "$homegate" = always ] || continue
     out="${out:+$out }$name"
-  done < <(_dantesync_fleet_camera_rows 2>/dev/null || true)
+  done <<<"$rows"
   printf '%s' "$out"
 }
 
