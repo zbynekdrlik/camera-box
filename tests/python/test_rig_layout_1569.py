@@ -310,7 +310,8 @@ def test_the_dsync_fleet_rows_follow_the_layout_in_bash_and_python(layout):
     out = _ok(_bash(". scripts/lib/dantesync-fleet.sh\ndantesync_fleet_rows", boxes=boxes))
     home = [f"cam{n}|10.77.9.6{n}|linux|video|always|root|" for n in range(1, 8)]
     away = {f"cam{n}": f"cam{n}|10.76.9.6{n}|linux|video-pp|reach|root|" for n in (1, 4, 6, 7)}
-    want = ([r for r in home if r.split("|")[0] not in OFF] if name == "joint"
+    # issue 1588: a camera on no strih is a home `reach` row, never left out of the dsync fleet
+    want = ([r.replace("|always|", "|reach|") if r.split("|")[0] in OFF else r for r in home] if name == "joint"
             else [away.get(row.split("|")[0], row) for row in home])
     assert [ln for ln in out.splitlines() if ln.startswith("cam")] == want
     assert "strih-pp|" in out, "strih-pp itself stays in the fleet"
