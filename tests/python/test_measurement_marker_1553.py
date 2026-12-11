@@ -36,15 +36,18 @@ def test_a_fresh_foreign_read_is_a_missing_marker_naming_the_open_channels():
 
 
 def test_a_fresh_silent_read_is_a_missing_marker():
-    assert mad.marker_verdict(json.dumps({**_OK, "verdict": "SILENT", "markers_decoded": 0}))[0] == "NO_MARKER"
+    # the sampler's real SILENT payload: MarkerSpan.push clears the span on a silent window, so both counts
+    # are null (review 11.12.2026: a `markers_decoded: 0` SILENT read never occurs)
+    silent = {**_OK, "verdict": "SILENT", "rms_dbfs": -75.0, "markers_decoded": None, "marker_chain": None}
+    assert mad.marker_verdict(json.dumps(silent))[0] == "NO_MARKER"
 
 
 def test_a_foreign_read_whose_marker_still_decodes_is_no_missing_marker():
     # live 11.12. 09:54:40, the stream OBS restarting: FOREIGN only because the guard could not read the
     # program tree, 7 markers decoded -- the marker is there, so this arm must not call it missing
-    assert mad.marker_verdict(json.dumps({**_FOREIGN, "markers_decoded": 7}))[0] == "MARKER_OK"
-    # no full marker span yet (markers null) is no reading
-    assert mad.marker_verdict(json.dumps({**_FOREIGN, "markers_decoded": None}))[0] == "UNKNOWN"
+    assert mad.marker_verdict(json.dumps({**_FOREIGN, "markers_decoded": 7, "marker_chain": 7}))[0] == "MARKER_OK"
+    # no full marker span yet (both counts null) is no reading
+    assert mad.marker_verdict(json.dumps({**_FOREIGN, "markers_decoded": None, "marker_chain": None}))[0] == "UNKNOWN"
 
 
 def test_stale_unknown_and_garbage_reads_hold():
