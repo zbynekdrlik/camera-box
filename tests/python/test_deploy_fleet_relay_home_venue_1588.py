@@ -44,7 +44,8 @@ def _lib(body, *args, boxes):
 
 
 def _snv_hosts():
-    r = subprocess.run(["bash", "-c", f'. "{LIB}/obs-fleet.sh"; obs_fleet_host strih-snv; obs_fleet_host stream-snv'],
+    r = subprocess.run(["bash", "-c", f'. "{LIB}/obs-fleet.sh"; '
+                        'echo "$(obs_fleet_host strih-snv) $(obs_fleet_host stream-snv)"'],
                        capture_output=True, text=True, timeout=30)
     assert r.returncode == 0, r.stderr
     return r.stdout.split()
