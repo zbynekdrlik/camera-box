@@ -255,13 +255,40 @@ _dantesync_fleet_camera_rows() {
   )
 }
 
+# _dantesync_fleet_off_layout_rows -> one `camN|<camera_resolve ip>|linux|video|reach|root|` row per camera
+# camera_resolve knows that NO strih fact file lists (issue 1588: the joint layout's off cameras, cam2 the
+# home painter and cam5). Such a camera is a home-rig box (the home deploy dials it at camera_resolve's
+# address), so dsync is rolled and version-gated on it while its ssh answers and it is skipped by name while
+# it is off. Never in _dantesync_fleet_camera_rows: the layout check and the per-venue rows read the listed
+# cameras only. Prints nothing when no fact file lists a camera (no layout to be off) or the lookup fails
+# (the listed rows already fail loudly). Runs in a SUBSHELL (camera_resolve sets CAMERA_*).
+_dantesync_fleet_off_layout_rows() {
+  (
+    venues="$(_dantesync_fleet_venue_cameras 2>/dev/null)" || exit 0
+    [ -n "$venues" ] || exit 0
+    n=1
+    while [ "$n" -le "$DANTESYNC_FLEET_CAMERA_MAX" ] && camera_resolve "cam$n" 2>/dev/null; do
+      hit=""
+      while IFS='|' read -r file _ _ cams; do
+        [ -n "$file" ] || continue
+        case " $cams " in *" $n "*) hit=1 && break ;; esac
+      done <<<"$venues"
+      [ -n "$hit" ] || printf 'cam%s|%s|linux|video|reach|root|\n' "$n" "$CAMERA_IP"
+      n=$((n + 1))
+    done
+  )
+}
+
 # dantesync_fleet_rows -> every current dantesync node, one `name|addr|os|role|homegate|user|credvar`
-# line each: the cameras first (camera order), then the table rows in table order. `obs:<name>`
+# line each: the cameras first (camera order; issue 1588: the off-layout cameras merged in as home `reach`
+# rows), then the table rows in table order. `obs:<name>`
 # addresses are resolved through obs_fleet_host; an obs-fleet box whose home-check is `retired` is
 # dropped; a malformed row or an unknown obs-fleet name fails loudly (stderr + rc 1).
 dantesync_fleet_rows() {
-  local line name addr os role homegate user credvar pipes obsname check out rc=0
+  local line name addr os role homegate user credvar pipes obsname check out off rc=0
   out="$(_dantesync_fleet_camera_rows)" || rc=1
+  off="$(_dantesync_fleet_off_layout_rows)"
+  out="$(printf '%s\n%s\n' "$out" "$off" | sed '/^$/d' | LC_ALL=C sort -s -t'|' -k1.4,1n)"
   [ -n "$out" ] && printf '%s\n' "$out"
   while IFS= read -r line; do
     [ -n "${line//[[:space:]]/}" ] || continue
