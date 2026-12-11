@@ -7,6 +7,8 @@ paths:
   - "scripts/lib/strih-obs-collection.sh"
   - "systemd/strih-browser-keeper.service"
   - "systemd/bkshading-panel-app.service"
+  - "systemd/dcontroller-panel-app.service"
+  - "tests/python/test_dcontroller_panel_1590.py"
   - "systemd/companion-satellite.service"
   - "systemd/strih-satellite-watch.service"
   - "systemd/strih-satellite-watch.timer"
@@ -161,7 +163,56 @@ produkcny pocitac vsetko ma bezat vzdy a stale", "na strih nb ma po starte bezat
 - **Local smoke under Xvfb** (dev1 has python3-gi + WebKit2 4.1 + Xvfb, no wmctrl): run the app with
   `--url` on a closed port for 8 s (ONE `... reloading ... every 3 s until it loads` line, the window
   already up), then serve a page (one `GET /` 200 and `loaded ... after N failed attempt(s)`), then
-  `xwininfo -root -tree | grep '"Shading"'` + `xprop WM_CLASS`.
+  `xwininfo -root -tree | grep '"Shading"'` + `xprop WM_CLASS`. Pick an unused HIGH port
+  (`127.0.0.1:47321`): port 9 (discard) is on WebKit's restricted-port list and logged no
+  `load-failed` line at all in 8 s (issue 1590 smoke, 11.12.2026), so it proves nothing.
+
+## The dcontroller window (`dcontroller-panel-app.service`, issue 1590)
+
+Owner, 11.12.2026 ("tak pridas dcontroler ze na strih bude otvoreny po starte okno?"): the strih box opens
+the dcontroller web UI (the rig's Dante / tally / JPEG XS link controller) in its own window after start,
+the same way as the Shading panel, so the operator sets a tally light's number or reads a link's quality on
+the box itself. Design comment 7635652354 (Approach 1).
+
+- **The SAME program, generalized, never a copy:** `bkshading_panel_app.py` takes `--title`, `--prgname`
+  and `--url`; their defaults are the shading panel's (`Shading`, `bkshading-panel-app`,
+  `http://127.0.0.1:8770/`), so `bkshading-panel-app.service` passes no argument and behaves as before.
+  `--prgname` is the program name GDK takes WM_CLASS from (`GLib.set_prgname` before the Gtk import) and
+  the prefix of every log line; `parse_args` refuses an empty value and a program name that is not one
+  word (`[A-Za-z0-9][A-Za-z0-9._-]*`). The covered-window hide, no context menu, no new windows and the
+  3 s reload are the same for both windows. The hide line now reads `panel hidden (the page turns
+  hidden)` for both (it named the shading previews before).
+- **The unit** is the shading unit's shape (DISPLAY=:0, Restart=always, RestartSec=3,
+  StartLimitIntervalSec=0, journal, `SyslogIdentifier=dcontroller-panel-app`,
+  WantedBy=graphical-session.target): `ExecStart=/usr/bin/python3 /usr/local/bin/bkshading_panel_app.py
+  --title Dcontroller --prgname dcontroller-panel-app --url https://dcontroller.newlevel.media/`.
+  Read live under Xvfb: `WM_CLASS = "dcontroller-panel-app", "Dcontroller-panel-app"`, `WM_NAME =
+  "Dcontroller"` (the lib's `STRIH_DCONTROLLER_WM_CLASS` / `_WINDOW_TITLE`, pinned to the unit's argv).
+- **The URL is the one public name** (`https://dcontroller.newlevel.media/`; the server listens on
+  loopback on linux-presenter, the SNV LAN has no dcontroller address). It opens with NO login only once
+  airuleset#1475 adds the name to the venue-LAN bypass (`cli_venue_bypass_apps.VENUE_BYPASS_APPS`, the
+  owner's choice 11.12.2026); until then the window shows the Cloudflare Access login. The app configures
+  no persistent cookie store, so whether a login survives a window restart is NOT measured.
+- **Strih role only:** it is in `STRIH_SESSION_APP_UNITS` right after the shading window, never in
+  `OBS_BOX_STREAM_SESSION_APP_UNITS`. The kiosk autostart line, the genlock deploy's start step and the
+  1361 golden follow from the list.
+- **One program, two units:** step 16d installs `bkshading_panel_app.py` once; a program written in this
+  run counts as written for every unit that runs it, so a code change try-restarts BOTH running windows
+  (the second unit finds the file already unchanged). A changed dcontroller unit file restarts only it.
+- **Verify:** the `(dcontroller-app)` unit row (the python branch: argv1 = the installed program, started
+  after the files) and a `(dcontroller-app-window)` row = the shading window row's words for its own class
+  + title; both window rows come from ONE `wmctrl -lx` read (`strih_session_app_window_row`).
+  `strih_session_apps_row_count` counts both (strih role: units + 7).
+- **The kiosk panel** gets a `dcontroller` launcher (`systemctl --user start dcontroller-panel-app.service`,
+  icon `computer`) right after `shading`, where the unit file is installed (`obs-box-panel.md`).
+- Tests: `tests/python/test_dcontroller_panel_1590.py` (the app's `main()` run against stand-in gi
+  modules: the title, the program name set before the Gtk import, the URL, the log prefix; the unit; the
+  install / grade / autostart / deploy / launcher wiring through the shared fakes).
+- **Live steps (supervisor):** the next strih-snv genlock deploy (setup-strih step 16d) logs `installed
+  dcontroller-panel-app.service ... unit written` and the start step starts it; `journalctl --user -u
+  dcontroller-panel-app -n 5` reads `dcontroller-panel-app: loading https://dcontroller.newlevel.media/`;
+  verify-strih passes `(dcontroller-app)` + `(dcontroller-app-window)`; read the first live `wmctrl -lx`
+  line once and the page (the dcontroller map, no login once airuleset#1475 is live). Then strih-pp.
 
 ## Companion Satellite (`companion-satellite.service`) + its watch (`strih-satellite-watch.timer`)
 
@@ -434,8 +485,9 @@ page). No line in setup-strih.sh / verify-strih.sh: it rides step 16d's loop and
 
 Every entry is `WantedBy=graphical-session.target` like `strih-obs.service`, and like it STARTED by the
 kiosk openbox autostart (`strih_openbox_autostart_text` calls `strih_session_apps_autostart_lines`,
-after strih-obs + the bundle-state server, in `STRIH_SESSION_APP_UNITS` order: keeper, panel, Satellite,
-watch timer, dantesync tray, display watch, dtray, and on the strih role the intercom tray).
+after strih-obs + the bundle-state server, in `STRIH_SESSION_APP_UNITS` order: keeper, panel, the
+dcontroller window (issue 1590, strih role), Satellite, watch timer, dantesync tray, display watch, dtray,
+and on the strih role the intercom tray).
 - openbox never reaches graphical-session.target, so the WantedBy only makes `enable` meaningful.
 - A `default.target` unit would also start on a user-manager start with no X session (an ssh login,
   linger), where the panel or the Satellite tray cannot open a window. ONE login start path, the one OBS
@@ -599,4 +651,4 @@ HDMI outputs kept out, >= 1920x1080 with no monitor). Its extra rows: `(display-
 
 ## Router entry (moved from CLAUDE.md, issue 1552)
 
-- strih-snv session apps (issue 1399: `strih-browser-keeper.service` refreshes each OBS browser source once per OBS RUN (a real OBS restart only: the local obs process start time + GetStats frames vs the identity stored in its /run state file, so a keeper restart or a WS reconnect refreshes nothing) as soon as its page server answers and again after the server comes back, never a working page, pure `decide` + `debounce` (down only after 2 failed probes, an unfinished probe is no information) + a refused refresh pressed again + a state file; `bkshading-panel-app.service` = the bkshading panel in a NORMAL WebKitGTK window titled "Shading", reload 3 s after a failed load or a web-process crash, an outage logged once; both started by the kiosk openbox autostart, installed by setup-strih step 16d (write-if-changed + try-restart of a running changed unit, never a start) and started after strih-obs by the strih-snv genlock deploy's start step, graded by verify-strih items 37-40 including the RUNNING process vs the installed files and the window's WM_CLASS; the item-28 collection reads moved to `scripts/lib/strih-obs-collection.sh`; design 5979157737: `companion-satellite.service` = the Stream Deck XL agent (the /opt binary step 16 installs) as a session app, Restart=always + journal output, the bare autostart launch gone, the live stopgap taken over under the same unit name, plus `strih-satellite-watch.timer` every 30 s whose pure `decide` restarts it after 60 s of not-connected-while-the-Companion-port-answers or no-surface-while-the-deck-is-on-USB (sysfs 0fd9:008f), never while Companion is down, backing off after 3 restarts that cured nothing, the Companion port probed only while not connected, the Satellite main process graded by /proc/<pid>/exe; honest limit: a hang with no REST signature; issue 1429: `dsync-tray.service` = the pinned dantesync release's Linux tray icon as the fifth session app on EVERY Linux workstation (stream role too), installed by `dantesync_install_tray` (sha256-verified before install, follows the pin, a `v<pin> <sha256>` release record so verify FAILs a tray behind the pin with no network read, a pin below 1.18.0 = WARN + a verify NOTE), `ConditionFileIsExecutable` so a missing binary never restart-loops; issue 1485: `dtray.service` = dstack's shared tray from `scripts/dtray-release.pin` (pin + .sha256 proved, no fallback, a release record) on every Linux workstation, the `/etc/dstack/devices` markers from STRIH_DANTE_DEVICES (ours recorded), a bounded start limit, the `(dtray-devices)` row over `dtray --print` NOTE until the intercom + obs pins' dstack reach v0.6.13; issue 1542: `intercom-tray.service` on the STRIH role only = the pinned intercom hub bundle's tray (its optional 7th member, sibling + rename, a release record, graded against the bundle member) whose menu opens the cutters' level page 127.0.0.1:8791) → `.claude/rules/strih-session-apps.md` (auto-loads on its `paths:`)
+- strih-snv session apps (issue 1399: `strih-browser-keeper.service` refreshes each OBS browser source once per OBS RUN (a real OBS restart only: the local obs process start time + GetStats frames vs the identity stored in its /run state file, so a keeper restart or a WS reconnect refreshes nothing) as soon as its page server answers and again after the server comes back, never a working page, pure `decide` + `debounce` (down only after 2 failed probes, an unfinished probe is no information) + a refused refresh pressed again + a state file; `bkshading-panel-app.service` = the bkshading panel in a NORMAL WebKitGTK window titled "Shading", reload 3 s after a failed load or a web-process crash, an outage logged once; both started by the kiosk openbox autostart, installed by setup-strih step 16d (write-if-changed + try-restart of a running changed unit, never a start) and started after strih-obs by the strih-snv genlock deploy's start step, graded by verify-strih items 37-40 including the RUNNING process vs the installed files and the window's WM_CLASS; the item-28 collection reads moved to `scripts/lib/strih-obs-collection.sh`; design 5979157737: `companion-satellite.service` = the Stream Deck XL agent (the /opt binary step 16 installs) as a session app, Restart=always + journal output, the bare autostart launch gone, the live stopgap taken over under the same unit name, plus `strih-satellite-watch.timer` every 30 s whose pure `decide` restarts it after 60 s of not-connected-while-the-Companion-port-answers or no-surface-while-the-deck-is-on-USB (sysfs 0fd9:008f), never while Companion is down, backing off after 3 restarts that cured nothing, the Companion port probed only while not connected, the Satellite main process graded by /proc/<pid>/exe; honest limit: a hang with no REST signature; issue 1429: `dsync-tray.service` = the pinned dantesync release's Linux tray icon as the fifth session app on EVERY Linux workstation (stream role too), installed by `dantesync_install_tray` (sha256-verified before install, follows the pin, a `v<pin> <sha256>` release record so verify FAILs a tray behind the pin with no network read, a pin below 1.18.0 = WARN + a verify NOTE), `ConditionFileIsExecutable` so a missing binary never restart-loops; issue 1485: `dtray.service` = dstack's shared tray from `scripts/dtray-release.pin` (pin + .sha256 proved, no fallback, a release record) on every Linux workstation, the `/etc/dstack/devices` markers from STRIH_DANTE_DEVICES (ours recorded), a bounded start limit, the `(dtray-devices)` row over `dtray --print` NOTE until the intercom + obs pins' dstack reach v0.6.13; issue 1542: `intercom-tray.service` on the STRIH role only = the pinned intercom hub bundle's tray (its optional 7th member, sibling + rename, a release record, graded against the bundle member) whose menu opens the cutters' level page 127.0.0.1:8791; issue 1590: `dcontroller-panel-app.service` = the SAME panel program generalized with `--title` / `--prgname` / `--url`, the dcontroller web UI https://dcontroller.newlevel.media/ in its own window on the strih role, both windows graded from one wmctrl read, a changed shared program restarts both) → `.claude/rules/strih-session-apps.md` (auto-loads on its `paths:`)
