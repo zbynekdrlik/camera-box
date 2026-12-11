@@ -296,19 +296,25 @@ rig_pin_conformance_gate() {
     echo "[pin] PASS: every answering rig box carries its pinned apps and every Cam N scene shows a live camera source"
     return 0
   fi
-  echo "[pin] FAIL: the rig is NOT on its pins (see the FAIL rows above: box / app, the version read vs the pin) -- issue 1588"
+  echo "[pin] FAIL: the rig is NOT ready (see the FAIL rows above: a box / app off its pin, or a Cam N scene of the layout without a live camera source) -- issue 1588"
   return 1
 }
 
 # rig_pin_conformance_event_check HERE -> the EVENT switch's call (rig-mode.sh, inside the EVENT-assert
 # phase, after the contract's own verdict): a FAIL fails the EVENT switch (EVENT_ASSERT_PASS=1) and puts
-# one Slovak line ON TOP of the owner's Discord confirmation. Always returns 0.
+# one Slovak line ON TOP of the owner's Discord confirmation. PASS or FAIL, the black scenes of cameras
+# that answer outside the layout get one line at the END (ROZHODNUTE 11.12.2026: noted, never failed, but
+# a wrong layout must be visible). Always returns 0.
 rig_pin_conformance_event_check() {
-  local here="${1:-$_RPC_LIB/..}" out rc=0 note=""
+  local here="${1:-$_RPC_LIB/..}" out rc=0 note="" layout=""
   out="$(rig_pin_conformance_gate "$here" "${CAM_PW:-newlevel}" "${STRIH_IP-}" "${STRIH_LX_USER:-newlevel}" \
     "${STRIH_LX_PW:-newlevel}" "${STREAM_IP-}" "${STREAM_USER:-newlevel}" "${STREAM_PW:-newlevel}" \
     "${OBS_WS_PASSWORD:-}")" || rc=$?
   printf '%s\n' "$out"
+  layout="$(printf '%s\n' "$out" | python3 "$here/rig_pin_conformance.py" layout 2>/dev/null)" || layout=""
+  if [ -n "$layout" ] && declare -F event_mode_discord_note_add >/dev/null; then
+    event_mode_discord_note_add "${EVENT_ASSERT_DISCORD_MSG_PATH:-}" "$layout" end || true
+  fi
   [ "$rc" -ne 0 ] || return 0
   # shellcheck disable=SC2034  # the EVENT verdict rig-mode.sh folds into its exit
   EVENT_ASSERT_PASS=1

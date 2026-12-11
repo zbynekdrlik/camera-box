@@ -222,17 +222,26 @@ def grade_dir(directory):
     return rows, not _failed(rows)
 
 
+AWAY_UNANSWERED = "did not answer and is outside the layout (not at this venue)"
+AWAY_ANSWERING = "answers, but is outside the layout"
+
+
 def away_cameras(directory):
-    """The cameras of DIRECTORY's plans that are not at this venue: their box grade is the single `box`
-    NOTE (did not answer outside the layout, or acknowledged offline). An unreadable directory = none
-    (every scene is then graded, fail-closed)."""
-    away = set()
+    """{camera: why} for the cameras of DIRECTORY's plans whose `Cam N` scene is not graded: outside the
+    layout (it did not answer: not at this venue; it answers: the event does not use it, ROZHODNUTE
+    11.12.2026 on issue 1588, its pins are still graded) or acknowledged offline. An unreadable directory =
+    none (every scene is then graded, fail-closed)."""
+    away = {}
     for _stem, plan, text in read_dir(directory) or []:
         if plan is None or plan["role"] != "cambox":
             continue
+        name = plan["name"]
         rows = grade_box(plan, text)
-        if len(rows) == 1 and rows[0].startswith(f"NOTE (pin) {plan['name']} / box:"):
-            away.add(plan["name"])
+        if len(rows) == 1 and rows[0].startswith(f"NOTE (pin) {name} / box:"):
+            away[name] = (f"is acknowledged offline ({plan['ack']})" if plan.get("ack") and text is None
+                          else AWAY_UNANSWERED)
+        elif plan["layout"] != "1" and parse_read(text) is not None:
+            away[name] = AWAY_ANSWERING
     return away
 
 
@@ -305,15 +314,15 @@ def grade_source(src, facts, links):
     return True, f"{frames} frames in the newest JPEG XS window", False
 
 
-def _away_note(text, cam):
-    return f"{text} -- {cam} did not answer and is outside the layout (not at this venue): not graded"
+def _away_note(text, cam, why):
+    return f"{text} -- {cam} {why}: not graded"
 
 
 def grade_scenes(facts, jxs_box, away=frozenset()):
     """Every `Cam N` scene of the strih OBS must show at least one visible camera input, and EVERY visible
     camera input it shows must deliver: the stacking order is not graded, so a dead source above a live
-    one (a frozen last frame on program) never reads as a pass. A scene whose camera N is `away` (did not
-    answer outside the layout, or acked offline) has NOTE rows instead of FAILs.
+    one (a frozen last frame on program) never reads as a pass. A scene whose camera N is `away` ({camera: why}
+    from away_cameras; a plain set reads "did not answer outside the layout") has NOTE rows instead of FAILs.
     -> SceneGrade(rows, ok, healable): healable = every FAIL is a JPEG XS input still without frames."""
     if not isinstance(facts, dict) or not isinstance(facts.get("scenes"), dict) \
             or not isinstance(facts.get("inputs"), dict):
@@ -327,12 +336,13 @@ def grade_scenes(facts, jxs_box, away=frozenset()):
     rows, healable = [], True
     for scene in cams:
         cam = f"cam{CAM_SCENE_RE.match(scene).group(1)}"
-        is_away = cam in away
+        why = (away.get(cam) if isinstance(away, dict) else (AWAY_UNANSWERED if cam in away else None))
+        is_away = why is not None
         srcs = scene_camera_inputs(scene, facts)
         if not srcs:
             text = "a scene or group in it could not be read" if srcs is None else "no visible camera source"
             if is_away:
-                rows.append(row("NOTE", "scene", scene, "items", _away_note(text, cam)))
+                rows.append(row("NOTE", "scene", scene, "items", _away_note(text, cam, why)))
             else:
                 rows.append(row("FAIL", "scene", scene, "items", text))
                 healable = False
@@ -342,7 +352,7 @@ def grade_scenes(facts, jxs_box, away=frozenset()):
             if ok:
                 rows.append(row("PASS", "scene", scene, s, text))
             elif is_away:
-                rows.append(row("NOTE", "scene", scene, s, _away_note(text, cam)))
+                rows.append(row("NOTE", "scene", scene, s, _away_note(text, cam, why)))
             else:
                 rows.append(row("FAIL", "scene", scene, s, text))
                 healable = healable and heal
@@ -434,6 +444,25 @@ def phone_line(rows):
             + "; ".join(items[:PHONE_MAX_ITEMS]) + more + ". Napíš Claudovi, nech to opraví.")
 
 
+_LAYOUT_NOTE_RE = re.compile(r"^NOTE \(scene\) (Cam [0-9]+) / .*-- cam[0-9]+ " + re.escape(AWAY_ANSWERING) + ": ")
+
+
+def layout_line(rows):
+    """The scene NOTE rows of cameras that ANSWER but are outside the layout -> ONE plain Slovak line for
+    the EVENT confirmation, "" when none: the layout is the declared truth, a black unused camera is no
+    failure, but a wrong layout (10.12.2026: the event used cam2/cam5 while the layout said joint) must be
+    visible. A camera that is not at the venue is no news."""
+    cams = []
+    for r in rows:
+        m = _LAYOUT_NOTE_RE.match(r.strip())
+        if m and m.group(1) not in cams:
+            cams.append(m.group(1))
+    if not cams:
+        return ""
+    return ("ℹ️ Kamery mimo zapojenia, na strihu bez obrazu: " + ", ".join(cams)
+            + ". Ak ich na tomto evente používate, zapojenie je zlé, napíš Claudovi.")
+
+
 # --------------------------------------------------------------------------- CLI
 
 def _read_scene_facts(a):
@@ -467,9 +496,14 @@ def main(argv=None):
     s.add_argument("--plans-dir", help="the boxes' plan directory: cameras not at this venue")
     s.add_argument("--jxs-facet", required=True, help="event_jxs_windows_json output; its `strih` key is read")
     sub.add_parser("phone", help="the gate's rows on stdin -> the Slovak phone line (empty: nothing failed)")
+    sub.add_parser("layout", help="the gate's rows on stdin -> the Slovak line naming the answering black "
+                                  "cameras outside the layout (empty: none)")
     a = ap.parse_args(argv)
     if a.cmd == "phone":
         print(phone_line(sys.stdin.read().splitlines()))
+        return 0
+    if a.cmd == "layout":
+        print(layout_line(sys.stdin.read().splitlines()))
         return 0
     if a.cmd == "boxes":
         rows, ok = grade_dir(a.dir)
