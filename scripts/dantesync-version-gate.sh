@@ -510,6 +510,9 @@ main() {
 
   # issue 1372: --fleet adds every declared dantesync node not already named on the command line.
   if [ "$fleet" = 1 ]; then
+    # issue 1588: the specs below read the rows `2>/dev/null || true`; a fleet that does not read (a fact
+    # dir that lists no camera, a malformed row) refuses here, before any node is dialled.
+    dantesync_fleet_rows >/dev/null || { echo "!! GATE INCOMPLETE: the dsync fleet list does not read (the line above) -- refusing --fleet" >&2; return 11; }
     dantesync_fleet_load_credentials
     local fuser="${DANTESYNC_VERSION_GATE_FLEET_USER:-${WIN_SSH_USER:-newlevel}}" named fpair fname
     named=" "
