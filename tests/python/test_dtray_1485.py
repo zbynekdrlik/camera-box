@@ -437,8 +437,9 @@ def test_dtray_follows_every_other_app_on_both_roles():
                'printf "[%s]" "$(strih_session_app_script dtray.service)"; echo; strih_session_app_program dtray.service',
                env={"DTRAY_BIN": ""})
     lines = r.stdout.splitlines()
-    assert lines[:8] == list(F.UNITS) and lines[6] == UNIT and lines[7] == "intercom-tray.service"
-    assert lines[8:] == ["dtray", "[]", "/usr/local/bin/dtray"]
+    # issue 1590: the dcontroller window joined the list (9 units), dtray stays second to last
+    assert lines[:9] == list(F.UNITS) and lines[7] == UNIT and lines[8] == "intercom-tray.service"
+    assert lines[9:] == ["dtray", "[]", "/usr/local/bin/dtray"]
     role = (F.SCRIPTS / "lib" / "obs-box-role.sh").read_text()
     line = [ln for ln in role.splitlines() if ln.startswith("OBS_BOX_STREAM_SESSION_APP_UNITS=(")][0]
     assert line.endswith(" dtray.service)"), line

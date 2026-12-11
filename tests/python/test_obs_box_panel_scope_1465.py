@@ -45,7 +45,8 @@ def _all_apps(tmp_path):
     home = tmp_path / "home"
     ud = home / ".config" / "systemd" / "user"
     ud.mkdir(parents=True)
-    for u in ("strih-obs.service", "bkshading-panel-app.service", "restreamer.service"):
+    for u in ("strih-obs.service", "bkshading-panel-app.service", "dcontroller-panel-app.service",
+              "restreamer.service"):  # issue 1590: + the dcontroller window
         (ud / u).write_text("[Service]\n")
     bins = {}
     for name in ("pcmanfm", "google-chrome-stable", "flameshot", "rustdesk", "discord"):
@@ -84,6 +85,7 @@ def test_a_unit_launcher_stays_a_plain_start_of_its_own_unit(tmp_path):
     ex = _launchers(home, env, box="strih-pp")
     assert ex["obs"] == "systemctl --user start strih-obs.service"
     assert ex["shading"] == "systemctl --user start bkshading-panel-app.service"
+    assert ex["dcontroller"] == "systemctl --user start dcontroller-panel-app.service"  # issue 1590
     assert ex["restreamer"] == "systemctl --user start restreamer.service"
 
 

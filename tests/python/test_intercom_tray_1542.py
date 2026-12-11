@@ -231,8 +231,9 @@ def test_it_is_the_last_session_app_on_the_strih_role_only():
                'strih_session_app_program intercom-tray.service', env={"INTERCOM_TRAY_BIN": ""})
     assert r.returncode == 0, r.stderr
     lines = r.stdout.splitlines()
-    assert lines[:8] == list(F.UNITS) and lines[7] == UNIT
-    assert lines[8:] == ["intercom-tray", "[]", "/usr/local/bin/intercom-tray"]
+    # issue 1590: the dcontroller window joined the list (9 units), the intercom tray stays last
+    assert lines[:9] == list(F.UNITS) and lines[8] == UNIT
+    assert lines[9:] == ["intercom-tray", "[]", "/usr/local/bin/intercom-tray"]
     assert "systemctl --user start intercom-tray.service || true" in \
         F.bash("strih_session_apps_autostart_lines").stdout.splitlines()
     role = (F.SCRIPTS / "lib" / "obs-box-role.sh").read_text()
