@@ -57,9 +57,9 @@ graded the relay / intercom / service pins or a scene's sender. Design: issue co
 - **Pins:** a box that ANSWERS is graded whatever the layout says (the issue's "never a skip" rule). In
   `joint`, cam2 (the TEST painter, the EVENT program monitor) and cam5 answer but are off every strih list,
   so nothing in the E2E deploys them: put them on the pins with `CAMERA_SET="cam2 cam5"
-  scripts/deploy-fleet.sh --run <ci run>`. That run's relay step refuses cam5 (no strih fact file lists
-  it, issue 1506): deploy its relay with `STRIH_HOST=$(obs_fleet_host strih-snv)
-  STREAM_HOST=$(obs_fleet_host stream-snv) scripts/bkshading-deploy-relay.sh --host <ip> --box cam5`.
+  scripts/deploy-fleet.sh --run <ci run>`. Its relay step guards a camera that no strih fact file lists
+  with the home venue's strih/stream (`stray_session_hosts_for_home_camera`, issue 1588); a direct
+  `bkshading-deploy-relay.sh --box cam5` still refuses it (issue 1506) unless STRIH_HOST/STREAM_HOST are set.
 - **Scenes:** the `Cam N` scene of a camera outside the layout is a NOTE that names why (did not answer:
   not at this venue; answers: the event does not use it; acknowledged offline), never a FAIL. Owner,
   SNV event 10.12.2026: "ostatné kľudne môžu byť vypnuté". On the Saturday rig cam2 and cam5 both capture
