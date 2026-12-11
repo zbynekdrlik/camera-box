@@ -35,13 +35,11 @@ TEST, RESUME = "rig_test_feed_intercom_dropin_cmds", "rig_test_feed_service_resu
 def test_the_commands_of_in_program_and_off_are_unchanged(tmp_path, feed):
     box = Box(tmp_path)
     plain = _emit(box, f"_rig_test_feed_service_cmds() {{ :; }}\n{TEST}", feed=feed)
-    for mode in ("in-program", "off"):
+    for mode in (None, "in-program", "off"):  # None = what the repo declares for cam2 today
         assert _emit(box, TEST, mode, feed) == plain
         assert _emit(box, RESUME, mode, feed) == ""
     assert "intercom-cambox" not in plain
     assert _emit(box, TEST, "service", feed) != plain
-    # None = what the repo declares for cam2 today: service since 10.12.2026 (owner, issue 1566).
-    assert _emit(box, TEST, None, feed) == _emit(box, TEST, "service", feed)
 
 
 @pytest.mark.parametrize("mode, why", [

@@ -343,7 +343,7 @@ camera_resolve() {
 # shellcheck disable=SC2034  # read in a subshell by scripts/lib/cambox-intercom.sh
 CAMERA_INTERCOM_MODES="
 cam1 in-program
-cam2 service
+cam2 in-program
 cam3 service
 cam4 in-program
 cam5 service

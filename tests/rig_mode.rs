@@ -948,13 +948,19 @@ fn source_role_derives_off_camera_source_box_1135() {
         "cam2 cam3",
         "printf 'BOX=%s\\nIP=%s\\nSTRIH=%s\\n' \"$RIG_SOURCE_BOX\" \"$RIG_SOURCE_IP\" \"$STRIH_PROG_SOURCE\"",
     );
+    // issue 1569: cam3's strih input follows the committed layout (a JPEG XS camera there, or its NDI input
+    // when the layout leaves cam3 off strih-snv's JPEG XS list), like cam1's above.
+    let want3 = if jxs.split_whitespace().any(|e| e.starts_with("3:")) {
+        "STRIH=JXS cam3 src"
+    } else {
+        "STRIH=NDI cam3"
+    };
     assert!(
         cam1retired.contains("BOX=cam3")
             && cam1retired.contains("IP=10.77.9.63")
-            && cam1retired.contains("STRIH=JXS cam3 src"),
+            && cam1retired.contains(want3),
         "#1135: with cam1 retired, source must resolve to cam3 / 10.77.9.63, never the retired cam1; \
-         issue 1387: on the SNV facts (cam3 a JPEG XS camera) its strih input is 'JXS cam3 src'. \
-         got=\n{cam1retired}"
+         issue 1387: its strih input follows the layout ({want3:?}). got=\n{cam1retired}"
     );
 }
 
