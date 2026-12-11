@@ -52,6 +52,10 @@ hand (25.9.2026). Adding a node is now ONE row; every consumer picks it up. Sinc
     left cam2 behind and the E2E dsync pin gate refused). They join the clock watchdog's REACH arm (never the CAM
     arm, which stays the `always` rows). `_dantesync_fleet_camera_rows` (the layout check, the per-venue rows) is
     still the listed cameras only.
+  - **A fact dir that lists NO camera refuses (issue 1588 review).** Empty, missing or every file `none` while
+    camera_resolve knows cameras: `_dantesync_fleet_camera_rows` (python `camera_rows()`) prints no row, stderr
+    `no strih fact file lists a camera` + rc 1, so the roll and the version gate stop instead of dropping every
+    home camera at rc 0. Same refusal as the relay lookup (`cambox_jxs_target`, fac3b8d545).
   - **The camera-box BINARY rides the same rows (issue 1413, second part).** Two public filters over
     `_dantesync_fleet_camera_rows`: `dantesync_fleet_venue_camera_rows <venue>` (`camN|addr|homegate`;
     rc 1 + the named camera on a fact-file error) and `dantesync_fleet_away_venues` (every non-home
