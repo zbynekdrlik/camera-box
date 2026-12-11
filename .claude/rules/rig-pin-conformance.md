@@ -39,12 +39,12 @@ graded the relay / intercom / service pins or a scene's sender. Design: issue co
   strih + stream the caller passes. ONE bounded ssh per box (`RIG_PIN_SSH_TIMEOUT`, 20 s), all in parallel.
 - **The layout** = strih-snv's `STRIH_CAMERAS` + the caller's `CAMERA_ACTIVE_SET`, plus strih + stream. A
   box that does not answer is a FAIL inside it, a NOTE outside it or when acked offline (`CAMBOX_OFFLINE_ACK`
-  / `rig-fleet.txt`). A box that ANSWERS is graded whatever the layout says (the issue's rule).
+  / `rig-fleet.txt`). A box that ANSWERS has its pins graded whatever the layout says (the issue's rule).
 - **Scenes:** every `Cam N` scene of the strih OBS needs a visible camera source, and EVERY visible camera
   source must deliver: a JPEG XS input a fresh window with frames (the EVENT contract's bounded log tail,
   `event_jxs_windows_json`, age bound `event_assert.JXS_WINDOW_MAX_AGE_S`), an NDI input a sender name.
   The stacking order is not graded (a dead source on top would show a frozen frame). A scene of a camera
-  that is a NOTE box (not at this venue) has NOTE rows.
+  outside the layout (answering or not) or acknowledged offline has NOTE rows (next section).
 - **A JPEG XS sender that may be starting** (no window / 0 frames / stale) is the python's exit 3: the lib
   re-reads the counters up to `RIG_PIN_SCENE_TRIES` (3) times, `RIG_PIN_SCENE_WAIT_S` (10 s) apart. The E2E's
   parity align can restart camera-box seconds before. Any other FAIL is final.
@@ -52,13 +52,22 @@ graded the relay / intercom / service pins or a scene's sender. Design: issue co
   read past `RIG_PIN_SCENE_READ_TIMEOUT` (90 s), and a strih that is not the home `strih-snv` (the camera
   addresses are the home rig's) are all FAILs, never a pass.
 
-## The joint layout consequence (decided by the issue's rule, issue comment on 1588)
+## Cameras outside the layout (ROZHODNUTÉ 11.12.2026 on issue 1588)
 
-In `joint`, cam2 (the TEST painter, the EVENT program monitor) answers but is off every strih list, so
-nothing deploys it: its camera-box / dsync rows FAIL until it is put on the pins, and its `Cam 2` scene
-(an idle `JXS cam2 src`) FAILs unless the scene's camera source is hidden or fed. Remedies:
-`CAMERA_SET=cam2 scripts/deploy-fleet.sh` (camera-box; the relay rides along), the dsync fleet upgrade,
-and the operator's collection for the scene.
+- **Pins:** a box that ANSWERS is graded whatever the layout says (the issue's "never a skip" rule). In
+  `joint`, cam2 (the TEST painter, the EVENT program monitor) and cam5 answer but are off every strih list,
+  so nothing in the E2E deploys them: put them on the pins with `CAMERA_SET="cam2 cam5"
+  scripts/deploy-fleet.sh --run <ci run>`. That run's relay step refuses cam5 (no strih fact file lists
+  it, issue 1506): deploy its relay with `STRIH_HOST=$(obs_fleet_host strih-snv)
+  STREAM_HOST=$(obs_fleet_host stream-snv) scripts/bkshading-deploy-relay.sh --host <ip> --box cam5`.
+- **Scenes:** the `Cam N` scene of a camera outside the layout is a NOTE that names why (did not answer:
+  not at this venue; answers: the event does not use it; acknowledged offline), never a FAIL. Owner,
+  SNV event 10.12.2026: "ostatné kľudne môžu byť vypnuté". On the Saturday rig cam2 and cam5 both capture
+  ~60 fps, so the capture cannot tell an unused camera from a used one.
+- **A wrong layout stays visible:** the EVENT check adds one Slovak line at the END of the owner's
+  confirmation naming the answering black cameras outside the layout (`rig_pin_conformance.py layout`,
+  "Kamery mimo zapojenia, na strihu bez obrazu: Cam 2, Cam 5"), on a PASS and on a FAIL. The 10.12
+  failure itself (cam2/cam5 used while the layout said `joint`) is still a FAIL through its pins.
 
 ## Limits
 
