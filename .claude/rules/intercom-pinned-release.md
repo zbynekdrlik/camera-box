@@ -75,7 +75,10 @@ compare-then-rewrite) and verify item 16's `(hub-site)` row FAILs a missing or d
    (the verified bundle), `<bundle>/intercom-hub --check-config --config /etc/intercom-hub/intercom.toml`,
    `strih_intercom_hub_binary_install /usr/local/bin/intercom-hub <bundle> <tree>`, `systemctl restart
    intercom-hub` and read `:8790/api/version` back. The intercom tray is NOT part of this; it waits for
-   the next setup-strih run.
+   the next setup-strih run. Keep the rig lease 5 min after the hub restart: the restart costs the strih
+   program a couple of lagged render frames, and the next E2E's stream-output preflight grades the LAST
+   300 s (`scope=box_only covered=300s`), so a lease released at once let restreamer's run 48851697088
+   (11.12.2026) fail on `render lagged 2 frames` from the 19:51:45 v1.9.57 restart.
 
 ## The cambox intercom service is a SEPARATE pin (issue 1566)
 
