@@ -752,7 +752,9 @@ def test_panel_source_never_uses_the_deprecated_or_stacking_calls():
     body = code.split('"""', 2)[2]  # skip the module docstring, which names what it avoids
     for banned in ("set_wmclass", "keep_above", "keep_below", "set_type_hint"):
         assert banned not in body, banned
-    assert "GLib.set_prgname(PRGNAME)" in body
+    # issue 1590: the program name is an argument (default PRGNAME); its order before the Gtk import is
+    # run, not read, in test_dcontroller_panel_1590.py
+    assert "GLib.set_prgname(a.prgname)" in body
 
 
 # --- wiring: setup-strih, verify-strih, the item-28 split ---------------------------------------------------
