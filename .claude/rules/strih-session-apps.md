@@ -571,6 +571,15 @@ and on the strih role the intercom tray).
     `wmctrl -lx` on :0 (field 3 = `res_name.res_class`, field 5 on = the title; as root through
     `sudo -u` with the operator's Xauthority). An empty list = X not answering, named as such. Read the
     first live `wmctrl -lx` line on strih-snv when grading this the first time (dev1 has no wmctrl).
+- **Adding an entry to `STRIH_SESSION_APP_UNITS` moves these pins** (issue 1590 found them in two test
+  runs; update them in their own justified commit before the code): the fakes' `UNITS` / `UNIT_FILES` /
+  `PIDS` (+ `WIN` for a window); `ROWS` and the mapping table in `test_strih_session_apps_1399.py`; the
+  start lists in `test_strih_lx_deploy_session_apps_1399.py` + `test_deploy_session_apps_role_1462.py`; the
+  strih ROWS in `test_obs_box_stream_role_1412.py` (strih-pp AND strih-snv) + `test_strih_stream_monitor_1436.py`;
+  the list INDICES in `test_dantesync_tray_1429.py` / `test_dtray_1485.py` / `test_intercom_tray_1542.py`;
+  `len(F.UNITS) + N` in those three + `test_strih_companion_satellite_1399.py`; and two output fixtures,
+  regenerated in the same commit as the code: the 1361 golden autostart (`render.sh` on the `separate`
+  layout, `rig-layout.md`) and the STEP 7 line of `deploy_genlock_fleet_plan_strih_snv_1426.txt`.
 - Test seams: `STRIH_SESSION_APPS_BIN_DIR`, `_RUNTIME_DIR`, `_EUID`, `_PYTHON`, `_WMCTRL`, `_PROC`,
   `_SATELLITE_BIN`; the fakes live in `tests/python/strih_session_apps_fakes_1399.py` (shared by the
   keeper/panel and the Satellite tests). The
