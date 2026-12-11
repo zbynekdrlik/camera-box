@@ -507,19 +507,18 @@ def test_the_layout_is_the_strih_cameras_and_the_measured_set_together(tmp_path)
 
 
 def test_the_joint_layout_grades_an_answering_camera_it_leaves_out(tmp_path):
-    # `joint` (issue 1569): JOINT_OFF takes cam2 and cam3 off strih-snv's lists (owner 10.12.2026: cam5 in place
-    # of the powered-off cam3). cam2 still answers (the TEST painter, the EVENT program monitor); the issue's
-    # rule is "never a skip for a camera outside the set", so its pins and its Cam 2 scene are graded. cam3
-    # does not answer: powered off, outside the layout, a NOTE.
+    # `joint` (issue 1569): JOINT_OFF takes cam2 and cam5 off strih-snv's lists. cam2 still answers (the TEST
+    # painter, the EVENT program monitor); the issue's rule is "never a skip for a camera outside the set", so
+    # its pins and its Cam 2 scene are graded. cam5 does not answer: not at this venue, a NOTE.
     reads = rig_reads(**{CAM_IP["cam2"]: clean_cam("cam2", camera_box="1.8.25")})
-    del reads[CAM_IP["cam3"]]
-    live = [f"JXS cam{n} src" for n in (1, 4, 5, 6, 7)]
-    r, _ = run_gate(tmp_path, reads, all_cam_scenes(), live, layout="joint", measured="cam1 cam4 cam5 cam6 cam7")
+    del reads[CAM_IP["cam5"]]
+    live = [f"JXS cam{n} src" for n in (1, 3, 4, 6, 7)]
+    r, _ = run_gate(tmp_path, reads, all_cam_scenes(), live, layout="joint", measured="cam1 cam3 cam4 cam6 cam7")
     assert "RC=1" in r.stdout, r.stdout
     assert f"FAIL (pin) cam2 / camera-box: reads 1.8.25, pin {MAIN} or {FLEET}" in r.stdout, r.stdout
     assert "FAIL (scene) Cam 2 / JXS cam2 src:" in r.stdout, r.stdout
-    assert "NOTE (pin) cam3 / box: did not answer (outside the layout" in r.stdout, r.stdout
-    assert "NOTE (scene) Cam 3 / JXS cam3 src:" in r.stdout, r.stdout
+    assert "NOTE (pin) cam5 / box: did not answer (outside the layout" in r.stdout, r.stdout
+    assert "NOTE (scene) Cam 5 / JXS cam5 src:" in r.stdout, r.stdout
 
 
 def test_a_black_camera_scene_alone_fails_the_gate(tmp_path):
