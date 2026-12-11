@@ -326,7 +326,8 @@ def test_grade_row_ok(tmp_path):
     assert F.row(rows, "intercom-tray") == (
         "OK|(intercom-tray) %s: unit matches the checkout, %s installed, enabled, started by the kiosk autostart, "
         "active, its process runs %s and started after the unit was installed" % (UNIT, b, b))
-    assert len(rows) == int(F.bash("strih_session_apps_row_count").stdout) == len(F.UNITS) + 6
+    # issue 1590: + the dcontroller window row
+    assert len(rows) == int(F.bash("strih_session_apps_row_count").stdout) == len(F.UNITS) + 7
 
 
 def test_grade_row_fails_a_tray_behind_the_pin(tmp_path):

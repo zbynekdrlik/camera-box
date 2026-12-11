@@ -509,7 +509,7 @@ def test_grade_rows_ok(tmp_path):
         "active, its process runs %s and started after the unit was installed" % (UNIT, b, b))
     assert F.row(rows, "dtray-devices").startswith("OK|(dtray-devices) no Dante device")
     r = F.bash("strih_session_apps_row_count")
-    assert len(rows) == int(r.stdout) == len(F.UNITS) + 6
+    assert len(rows) == int(r.stdout) == len(F.UNITS) + 7  # issue 1590: + the dcontroller window row
 
 
 def test_grade_row_fails_a_dtray_behind_the_pin(tmp_path):

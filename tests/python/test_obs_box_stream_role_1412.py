@@ -205,7 +205,8 @@ def test_strih_pp_keeps_every_session_app_and_lists_the_pp_boxes(boxes):
 
 def test_strih_lx_keeps_the_snv_fleet_list(boxes):
     a = _applied(boxes, "strih-snv")
-    assert a["ROWS"] == "14"  # issue 1542: + the intercom tray's unit row
+    # issue 1542: + the intercom tray's unit row; issue 1590: + the dcontroller unit row and its window row
+    assert a["ROWS"] == "16"
     assert a["PINNED"] == "10.77.9.202,10.77.9.204"
 
 
