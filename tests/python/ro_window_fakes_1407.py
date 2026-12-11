@@ -141,6 +141,10 @@ elif verb == "is-system-running":
     print(state)
     sys.exit(0 if state == "running" else 1)
 elif verb == "stop":
+    # issue 1578: a unit no unit file defines yet (a first install) fails to stop, the way systemd does
+    if unit.removesuffix(".service") in os.environ.get("FAKE_NOT_LOADED_UNITS", "").split():
+        sys.stderr.write(f"Failed to stop {unit}.service: Unit {unit}.service not loaded.\n")
+        sys.exit(5)
     if os.environ.get("FAKE_STOP_FAIL_UNIT") in units:  # one named unit of the list fails to stop
         sys.stderr.write(f"Failed to stop {os.environ['FAKE_STOP_FAIL_UNIT']}.\n")
         sys.exit(1)
@@ -162,6 +166,9 @@ elif verb == "is-active":
 elif verb == "show":
     if "ActiveState" in args:
         print("active" if os.path.exists(path("active", args[-1])) else "inactive")
+    elif "LoadState" in args:
+        gone = args[-1].removesuffix(".service") in os.environ.get("FAKE_NOT_LOADED_UNITS", "").split()
+        print("not-found" if gone else "loaded")
 elif verb == "cat":
     if os.environ.get("FAKE_UNIT_MISSING") == "1":
         sys.exit(1)
