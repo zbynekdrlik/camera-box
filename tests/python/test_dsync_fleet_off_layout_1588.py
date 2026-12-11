@@ -127,3 +127,24 @@ def test_one_listed_camera_is_enough_no_refusal(tmp_path):
     d.mkdir()
     (d / "strih-snv.env").write_text("STRIH_VENUE=snv\nSTRIH_CAMERAS=3\nSTRIH_CAMERA_DEV1_NET=direct\n")
     assert _cam_lines(_bash("_dantesync_fleet_camera_rows", d)) == ["cam3|10.77.9.63|linux|video|always|root|"]
+
+
+def test_the_version_gate_and_the_roll_refuse_a_fleet_whose_fact_dir_lists_no_camera(tmp_path):
+    # review 11.12.2026: the consumers read the rows through `2>/dev/null || true`, so the refusal above
+    # never reached the --fleet version gate or the --fleet roll: both went on without a single camera.
+    import test_dantesync_fleet_consumers_1372 as cons
+    empty = tmp_path / "empty-boxes"
+    empty.mkdir()
+    r, log = cons._gate(tmp_path, cons._all_on_pin(), "--fleet", DANTESYNC_FLEET_STRIH_BOXES_DIR=str(empty))
+    assert r.returncode != 0, r.stdout
+    assert "no strih fact file lists a camera" in r.stderr, r.stderr
+    assert "GATE PASS" not in r.stdout
+    assert log == "", "nothing may be dialled before the fleet reads"
+    bindir, log2 = cons._stub_bin(tmp_path / "u", cons._all_on_pin())
+    env = cons._env(tmp_path, bindir, SSH_PASS="fleet-default", CAMBOX_OFFLINE_ACK="",
+                    DANTESYNC_FLEET_STRIH_BOXES_DIR=str(empty))
+    r = subprocess.run(["bash", str(cons._UPGRADE), "--fleet", "--dry-run", "--target", cons._PIN],
+                       capture_output=True, text=True, env=env, timeout=120, check=False)
+    assert r.returncode != 0, r.stdout
+    assert "no strih fact file lists a camera" in r.stderr, r.stderr
+    assert "DRY-RUN: would upgrade" not in r.stdout
