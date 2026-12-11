@@ -87,6 +87,21 @@ def test_a_listed_camera_keeps_its_own_venue_hosts(tmp_path):
     assert calls == [f"rig-busy-check --strih-host {strih} --stream-host {stream} --password "], calls
 
 
+def test_a_poprad_camera_keeps_the_poprad_strih_and_stream(tmp_path):
+    # review 11.12.2026: in the joint layout every listed camera is an SNV one, so the test above cannot
+    # tell "own venue" from "home venue". In the separate layout cam7 is a Poprad camera: a guard that
+    # always took the home strih/stream would check the wrong boxes.
+    boxes = boxes_as("separate", tmp_path / "strih-boxes")
+    r, _ = _run(tmp_path, boxes, "_stray_session_venue_hosts pp\n")
+    assert r.returncode == 0, r.stderr
+    pp_strih, pp_stream = r.stdout.split()
+    home = _home_hosts(tmp_path, boxes)
+    assert (pp_strih, pp_stream) != home
+    r, calls = _run(tmp_path, boxes, _guard("cam7"))
+    assert "RC=0" in r.stdout, (r.stdout, r.stderr)
+    assert calls == [f"rig-busy-check --strih-host {pp_strih} --stream-host {pp_stream} --password "], calls
+
+
 def test_a_fact_dir_listing_no_camera_still_refuses_never_a_home_fallback(tmp_path):
     empty = tmp_path / "strih-boxes"
     empty.mkdir()
