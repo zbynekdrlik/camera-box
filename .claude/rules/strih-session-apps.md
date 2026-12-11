@@ -195,7 +195,9 @@ the box itself. Design comment 7635652354 (Approach 1).
   no persistent cookie store, so whether a login survives a window restart is NOT measured.
 - **Strih role only:** it is in `STRIH_SESSION_APP_UNITS` right after the shading window, never in
   `OBS_BOX_STREAM_SESSION_APP_UNITS`. The kiosk autostart line, the genlock deploy's start step and the
-  1361 golden follow from the list.
+  1361 golden follow from the list. The entry ordinals of the sections below (the "fifth" dantesync tray,
+  the "seventh" dtray, the "eighth" intercom tray, the display watch's "sixth") count the strih list
+  before this window; on the strih role each is one place later now.
 - **One program, two units:** step 16d installs `bkshading_panel_app.py` once; a program written in this
   run counts as written for every unit that runs it, so a code change try-restarts BOTH running windows
   (the second unit finds the file already unchanged). A changed dcontroller unit file restarts only it.
@@ -203,6 +205,13 @@ the box itself. Design comment 7635652354 (Approach 1).
   after the files) and a `(dcontroller-app-window)` row = the shading window row's words for its own class
   + title; both window rows come from ONE `wmctrl -lx` read (`strih_session_app_window_row`).
   `strih_session_apps_row_count` counts both (strih role: units + 7).
+- **Navigation is NOT confined** (accepted, review round 1): there is no `decide-policy` handler, so a
+  link or redirect on the page can lead the chrome-less window elsewhere; closing it is the way back
+  (Restart=always reopens the URL). A confinement would have to allow the Cloudflare Access login chain
+  (`newlevelchurch.cloudflareaccess.com`) and is not in the decided design.
+- **No CPU placement** (the shading panel's pattern): the window is not in `STRIH_HOUSEKEEPING_UNITS`
+  (`strih-housekeeping.sh`). Its page is hidden while OBS covers it; the CPU it costs visible is read
+  live (below) before any placement is decided.
 - **The kiosk panel** gets a `dcontroller` launcher (`systemctl --user start dcontroller-panel-app.service`,
   icon `computer`) right after `shading`, where the unit file is installed (`obs-box-panel.md`).
 - Tests: `tests/python/test_dcontroller_panel_1590.py` (the app's `main()` run against stand-in gi
@@ -212,7 +221,11 @@ the box itself. Design comment 7635652354 (Approach 1).
   dcontroller-panel-app.service ... unit written` and the start step starts it; `journalctl --user -u
   dcontroller-panel-app -n 5` reads `dcontroller-panel-app: loading https://dcontroller.newlevel.media/`;
   verify-strih passes `(dcontroller-app)` + `(dcontroller-app-window)`; read the first live `wmctrl -lx`
-  line once and the page (the dcontroller map, no login once airuleset#1475 is live). Then strih-pp.
+  line once and the page (the dcontroller map, no login once airuleset#1475 is live). Read the CPU of
+  the window's processes (`ps -o pid,psr,pcpu,comm` of the unit's cgroup:
+  `systemctl --user show -p ControlGroup dcontroller-panel-app`) once covered by OBS and once visible,
+  and `program-render-audit lagged` stays 0; a visible cost on the OBS CPUs is the case for a
+  housekeeping placement (a new decision, `strih-cpu-map.md`). Then strih-pp.
 
 ## Companion Satellite (`companion-satellite.service`) + its watch (`strih-satellite-watch.timer`)
 
@@ -530,7 +543,8 @@ and on the strih role the intercom tray).
     (the dantesync finding in `strih-linux-provisioning.md`), so another unit's change would FAIL this
     item; the explicit reload before the restart + the process start-vs-mtime check cover it.
 - **verify-strih items 37-40** = `strih_session_apps_grade_report` (one PASS/FAIL row each; the
-  report FAILs unless all `strih_session_apps_row_count` rows came back, units + 3):
+  report FAILs unless all `strih_session_apps_row_count` rows came back, units + 7 on strih-snv
+  today, the dcontroller section above):
   - `(browser-keeper)` / `(shading-app)`: the unit and its program byte-identical to the checkout,
     the `graphical-session.target.wants` link, the autostart start line, `is-active` = active, and the
     unit's MAIN PROCESS: `/proc/<MainPID>/cmdline` must run the installed program and
@@ -599,7 +613,7 @@ The sixth entry on the strih role, the fourth on the stream role: `scripts/strih
 the kiosk X screen usable with and without monitors (operator monitors `--auto` into the layout, fixed
 HDMI outputs kept out, >= 1920x1080 with no monitor). Its extra rows: `(display-watch-pass)` (its
 `--check-state`) and `(display-x-config)` (the layer-1 X config, `scripts/lib/strih-x-display.sh`), so
-`strih_session_apps_row_count` = units + 5 on strih-snv. The panel unit runs tint2 through its
+`strih_session_apps_row_count` = units + 7 on strih-snv (issue 1590 added the dcontroller window row). The panel unit runs tint2 through its
 `--exec-when-screen` guard. Everything: `.claude/rules/display-hotplug.md`.
 
 ## Live steps (supervisor, after integration)

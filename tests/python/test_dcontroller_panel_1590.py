@@ -179,6 +179,13 @@ class _Repository(types.ModuleType):
         return getattr(tk, name)
 
 
+def _first_toolkit_import(tk):
+    """Where the first of Gdk / Gtk / WebKit2 is imported: PyGObject initialises GDK on the Gdk import
+    (gi/overrides/Gdk.py), so the program name must be set before ANY of them."""
+    return min(i for i, step in enumerate(tk.order) if step in (("import", "Gdk"), ("import", "Gtk"),
+                                                                    ("import", "WebKit2")))
+
+
 def _run_main(monkeypatch, argv, init_ok=True):
     tk = _Toolkit(init_ok=init_ok)
     gi = types.ModuleType("gi")
@@ -202,8 +209,8 @@ def test_the_window_title_program_name_and_url_come_from_the_arguments(monkeypat
     assert ("load_uri", (URL,)) in view.calls
     assert ("set_prgname", "dcontroller-panel-app") in tk.order
     assert ("set_application_name", "Dcontroller") in tk.order
-    # GDK takes WM_CLASS from the program name it sees when Gtk is imported: set it first
-    assert tk.order.index(("set_prgname", "dcontroller-panel-app")) < tk.order.index(("import", "Gtk"))
+    # GDK takes WM_CLASS from the program name it sees when it initialises: set it before any toolkit import
+    assert tk.order.index(("set_prgname", "dcontroller-panel-app")) < _first_toolkit_import(tk)
     assert capsys.readouterr().out.splitlines() == ["dcontroller-panel-app: loading %s" % URL]
 
 
@@ -214,7 +221,7 @@ def test_without_arguments_it_is_still_the_shading_panel(monkeypatch, capsys):
     assert ("load_uri", ("http://127.0.0.1:8770/",)) in tk.views[0].calls
     assert ("set_prgname", "bkshading-panel-app") in tk.order
     assert ("set_application_name", "Shading") in tk.order
-    assert tk.order.index(("set_prgname", "bkshading-panel-app")) < tk.order.index(("import", "Gtk"))
+    assert tk.order.index(("set_prgname", "bkshading-panel-app")) < _first_toolkit_import(tk)
     assert capsys.readouterr().out.splitlines() == ["bkshading-panel-app: loading http://127.0.0.1:8770/"]
 
 

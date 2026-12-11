@@ -199,8 +199,8 @@ def main(argv=None):
     gi.require_version("WebKit2", "4.1")
     from gi.repository import GLib
 
-    # Before Gtk is imported: PyGObject initialises GDK on that import, and GDK takes the WM_CLASS
-    # class from the program name it sees then.
+    # Before Gdk / Gtk are imported: PyGObject initialises GDK on the Gdk import (gi/overrides/Gdk.py),
+    # and GDK takes the WM_CLASS class from the program name it sees then.
     GLib.set_prgname(a.prgname)
     GLib.set_application_name(a.title)
     from gi.repository import Gdk, Gtk, WebKit2

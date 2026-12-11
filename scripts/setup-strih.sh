@@ -884,7 +884,7 @@ else echo "  SKIP: ${WHY}"; fi
 step "16d" "Session apps (issue 1399): browser-source keeper, shading panel window, Companion Satellite + its watch, the dantesync tray (issue 1429) -- --user units, enable-only"
 # issue 1399 (owner 4.10.2026): the OBS browser sources reload themselves once their page server answers
 # (strih-browser-keeper.service), the shading panel runs as an app window titled "Shading"
-# (bkshading-panel-app.service; issue 1590 the dcontroller window), Companion Satellite (the Stream Deck XL agent, step 16)
+# (bkshading-panel-app.service) and, issue 1590, the dcontroller window (dcontroller-panel-app.service), Companion Satellite (step 16)
 # runs as companion-satellite.service with a 30 s liveness watch (strih-satellite-watch.timer). All are
 # started by the kiosk openbox autostart (step 15), never here.
 # The whole step lives in scripts/lib/strih-session-apps.sh (sourced by strih-provision.sh).
