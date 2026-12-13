@@ -83,10 +83,10 @@ set -euo pipefail
 #              changed) and move a stale /etc/fake-hwclock.data forward from a synchronized clock;
 #              enable-only, effective at the next reboot. Refuses (exit 2) on a cambox: setup-device.sh owns a cambox's root.
 #   --wifi-add / --wifi-drop-old  (issue 1595) a new rig WiFi password: add reads `SSID=` + `PASSWORD=`
-#              on STDIN (never argv or a terminal) and adds a 2nd block with a higher priority= (the old
-#              one stays), drop-old drops the old block once the board is COMPLETED on the new one. Then
-#              wpa_cli reconfigure / remove_network; a refused one restores the previous conf. Rules:
-#              .claude/rules/bkshading-sbc.md (the same-SSID retries, the lib bkshading-sbc-wifi-rotate.sh).
+#              on STDIN (never argv or a terminal) and adds a 2nd block BELOW the old one (priority one
+#              lower, id_str-tagged: the old key is kept until the AP switches), drop-old drops the old
+#              block once the board is COMPLETED on the tagged one. Then wpa_cli reconfigure /
+#              remove_network; a refused one restores the previous conf. Rule: .claude/rules/bkshading-sbc.md.
 #
 # Exit codes: 0 = OK; 1 = not fully provisioned + remediation printed (or the root / the WiFi config
 # could not be read); 2 = bad argument / run on a cambox.
@@ -685,7 +685,7 @@ do_wifi_rotate() {  # $1 = add | drop-old
     *) echo "ERROR: the running supplicant was not touched; the board reads the new $WPA_CONF at its next boot" >&2; exit 1 ;;
   esac
   if [ "$step" = add ]; then
-    echo "  wrote $WPA_CONF (0600): the new network for SSID '$ssid' with a higher priority, the old one kept"
+    echo "  wrote $WPA_CONF (0600): the new network for SSID '$ssid' below the old one (a lower priority, tagged)"
     cmd=reconfigure
   else
     echo "  wrote $WPA_CONF (0600): the old network (id $old_id) dropped, the new one kept"
@@ -705,8 +705,8 @@ do_wifi_rotate() {  # $1 = add | drop-old
   fi
   prev=""
   if [ "$step" = add ]; then
-    echo "OK: the supplicant re-read its conf; until the AP switches it retries the new key now and then (short"
-    echo "    drops, see the rule); run --wifi-drop-old once 'wpa_cli -i $WIFI_IFACE status' shows the new network id"
+    echo "OK: the supplicant re-read its conf: the board keeps the old key until the AP switches, then joins with"
+    echo "    the new one; run --wifi-drop-old once 'wpa_cli -i $WIFI_IFACE status' shows id_str=$(bkshading_sbc_wpa_rotate_tag)"
   else
     echo "OK: the old network is gone from the conf and from the running supplicant"
   fi

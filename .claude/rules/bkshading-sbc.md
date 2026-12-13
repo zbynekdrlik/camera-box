@@ -362,25 +362,35 @@ the new key before the AP switches, and lose the old one after.
 - **`--wifi-add`** reads `SSID=` and `PASSWORD=` lines on STDIN (the tally-wifi.conf shape; never an
   argv, never a terminal: a tty on stdin is refused). The PSK comes from `derive_psk`, shared with the
   takeover (wpa_passphrase on stdin; a ready 64-hex key as is). It adds a SECOND block for the same SSID
-  with the new PSK and `priority=` one above the old block's; every old line stays byte for byte. The
-  same network again (same SSID AND PSK) changes nothing, exit 0. A conf that already holds two networks
-  is refused: finish the rotate first. So is an SSID that is not 1-32 bytes (wpa_passphrase does not
-  check it, and wpa_supplicant would refuse the whole file); the built text must also parse again.
-- **`--wifi-drop-old`** drops the old block only when `wpa_cli status` reads `wpa_state=COMPLETED` with
-  `id=` the new block's network id. The supplicant numbers blocks in file order after the add's
-  reconfigure, and the SSID reads the same on both. A printable SSID must match too. The running
-  supplicant then gets `remove_network <old id>`; there is no reconfigure, so the live link stays up.
-  One block = nothing to drop, exit 0.
-- **Old and new are told apart by the PSK** (the add's "already there", `bkshading_sbc_wpa_conf_identity`)
-  and by the network id, never by the SSID.
+  BELOW the old one (supervisor ROZHODNUTÉ, ticket comment 7681103882): the new PSK, `priority=` one LOWER
+  than the old block's (`-1` under the takeover's default 0; the supplicant reads a negative priority as
+  a plain int) and the tag `id_str="bkshading-rotate-new"`. Every old line stays byte for byte. The
+  same network again (same SSID AND PSK) changes nothing, exit 0. Refused, nothing changed:
+  - a conf that already holds two networks (finish the rotate first);
+  - a single block that still carries the tag;
+  - an SSID that is not 1-32 bytes (wpa_passphrase does not check it, and wpa_supplicant would refuse
+    the whole file);
+  - a built text that does not parse again.
+- **`--wifi-drop-old`** finds the new block by its tag (exactly one tagged block, else refused). It drops
+  the old block only when `wpa_cli status` reads `wpa_state=COMPLETED`, `id_str=bkshading-rotate-new` and
+  `id=` the tagged block's network id. The supplicant numbers blocks in file order after the add's
+  reconfigure, and the SSID reads the same on both. A printable SSID must match too.
+  - The kept block loses its `priority=` and `id_str=` lines: the conf is the takeover's one-block shape
+    again, ready for the next rotate.
+  - The running supplicant gets `remove_network <old id>`; there is no reconfigure, so the live link
+    stays up.
+  - One block = nothing to drop, exit 0.
+- **Old and new are told apart by the PSK** (the add's "already there", `bkshading_sbc_wpa_conf_identity`),
+  the tag and the network id, never by the SSID.
 - **The pure decisions are `scripts/lib/bkshading-sbc-wifi-rotate.sh`.** `bkshading_sbc_wpa_conf_blocks`
   refuses (one reason line, never a value) anything it does not understand:
-  - a block key outside ssid / psk / key_mgmt / ieee80211w / bgscan / priority, or a key repeated in
-    one block (`scan_ssid` too: the new block would not carry a hidden-SSID flag);
-  - a quoted psk, a priority that is not a whole number, an ssid neither quoted nor hex;
+  - a block key outside ssid / psk / key_mgmt / ieee80211w / bgscan / priority / id_str, or a key
+    repeated in one block (`scan_ssid` too: the new block would not carry a hidden-SSID flag);
+  - a quoted psk, a priority that is not a whole number (a leading `-` is fine), an id_str that is not
+    quoted text, an ssid neither quoted nor hex;
   - a stray or nested brace, an unclosed block, no block at all.
 
-  The drop also refuses equal priorities and more than two blocks. Every refusal exits 1 with nothing
+  The drop also refuses no tag, two tags and more than two blocks. Every refusal exits 1 with nothing
   changed.
 - **The write is `rotate_write`, the `--install` window:** `remount,rw` only on a ro root, a temp file
   + rename at 0600. The root is then READ back as `ro`, and only after that does `wpa_cli` run (the
@@ -391,20 +401,18 @@ the new key before the AP switches, and lose the old one after.
   changed. wpa_supplicant keeps its old set when it refuses a conf, so the file and the running
   supplicant agree again. Never reboot into a conf the supplicant refused: the WiFi is the board's only
   link.
-- **Expected effect of the same SSID (wpa_supplicant 2.10 source, not yet seen live):** `bgscan simple`
-  hands each scan to the normal network selection, which takes the highest priority group first. A
-  COMPLETED link on another block than the picked one is left ("different network block"). So while the
-  AP still has the old password:
-  - after the add's reconfigure, the supplicant tries the higher-priority new key and gets WRONG_KEY;
-  - the block is set aside (`CTRL-EVENT-SSID-TEMP-DISABLED`, 10 s growing to 120 s, 300 s after 50
-    failures) and the board joins with the old key;
-  - every bgscan scan after the set-aside runs out tries the new key again (30 s below -65 dBm, 300 s
-    above): a few seconds without WiFi each time, until the AP switches.
-
-  After the switch the new key works and the old block is never preferred. The mirror order (the new
-  block below the old one) moves those drops to the time between the switch and `--wifi-drop-old`. That
-  choice is the main's: Design-question on the ticket, comment 7680653083. The code ships the specified
-  order.
+- **Why below (wpa_supplicant 2.10 source, not yet seen live):** `bgscan simple` hands each scan to the
+  normal network selection, which takes the highest priority group first. A COMPLETED link on another
+  block than the picked one is left ("different network block").
+  - **Before the AP switch** the old key works: the old block is always picked and the new key is never
+    tried. No drop.
+  - **After the switch** the old key fails (WRONG_KEY). The old block is set aside
+    (`CTRL-EVENT-SSID-TEMP-DISABLED`, 10 s growing to 120 s, 300 s after 50 failures) and the board joins
+    with the new key. Every bgscan scan after that set-aside runs out (30 s below -65 dBm, 300 s above)
+    picks the old block again: a few seconds without WiFi each time, until `--wifi-drop-old` runs.
+  - The new block ABOVE the old one (the first cut) put those drops BEFORE the switch, for days and
+    through events. The Design-question was ticket comment 7680653083; the supervisor's ROZHODNUTÉ is
+    7681103882.
 - **The block shape is ONE function,** `bkshading_sbc_wpa_network_block`; the takeover's
   `bkshading_sbc_wpa_conf_text` writes through it with the same bytes. That changed
   `bkshading-sbc-runtime.sh`, which the heal installs. A board's `--check` reads the heal as differing
@@ -413,13 +421,15 @@ the new key before the AP switches, and lose the old one after.
   1. Copy the current `scripts/` dir and re-run `--install`.
   2. Pipe the values from dev1's secret store into `--wifi-add` on the ssh session's stdin
      (`airuleset.py secret exec`, one exec per file). Never type them, never put them on an argv.
-  3. After the AP switch, once `wpa_cli -i wlan0 status` shows the new network id: `--wifi-drop-old`,
-     then `--check`.
+  3. After the AP switch, as soon as the board is on the new key (`wpa_cli -i wlan0 status` shows
+     `wpa_state=COMPLETED` and `id_str=bkshading-rotate-new`; it is reachable between the old key's
+     retries): run `--wifi-drop-old`, then `--check`. A board that was off at the switch joins with the
+     new key at its power-on and gets the same step then.
 - **Tests:** `tests/python/test_bkshading_sbc_wifi_rotate_1595.py`. The fakes gained:
   - `FAKE_ROOT_OPTS_FILE`: findmnt reads it and the fake mount flips it; `FAKE_MOUNT_RO_STAYS_RW=1` is a
     zero-exit ro remount that leaves the root rw;
-  - wpa_cli `status` with `id` / `ssid` from the state, and `reconfigure` / `remove_network` recording the
-    root mode they ran under;
+  - wpa_cli `status` with `id` / `ssid` / `id_str` from the state, and `reconfigure` / `remove_network`
+    recording the root mode they ran under;
   - `_run_provision(stdin_text=..., stdin=...)`.
 
 ## The handheld registers itself; no SBC address is ever configured (owner ruling 28.10.2026)
