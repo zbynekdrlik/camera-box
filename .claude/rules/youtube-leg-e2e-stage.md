@@ -72,6 +72,13 @@ switch to skip it in that mode. A refused delivery, a guard refusal, no VOD or a
   therefore drops a file shorter than publish..unpublish minus `VOD_SHORT_SLACK_S` (90 s) and fetches
   again inside the same 600 s bound. A "N frames decoded, the container holds M" on a VOD: compare
   its ffprobe duration with the broadcast before blaming the decoder.
+- **The guard reads each STREAM, never the container (issue 1593).** Release E2E 49139623930 got a
+  VOD with the whole audio (1079.6 s) and 219.6 s of video: the container duration is the longest
+  stream, so the guard passed it, and OpenCV then hit ~37k audio-only packets after the last video
+  packet (`grabFrame packet read max attempts exceeded`) and never flushed its last 7 frames.
+  `media_duration` = min(video `v:0`, audio `a:0` stream duration); a stream without a duration
+  reads as the container's. Read a kept VOD per stream:
+  `ffprobe -v error -show_entries stream=codec_type,duration -of compact <vod>`.
 - Quota: one session of restreamer's rolling-24 h budget (~10 sessions/day across both gates) per run.
   There is no per-SHA cache (the spec's Review Focus 4): the stage runs on every run, and a cached FAIL
   could never pass on a rerun.

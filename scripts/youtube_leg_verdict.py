@@ -451,11 +451,39 @@ def vod_min_duration(publishes, unpublishes):
     return max(unpublishes) - min(publishes) - VOD_SHORT_SLACK_S
 
 
+def _probe_duration(path, entries, select=None):
+    """One ffprobe duration read: the first numeric line, None when ffprobe gives none (N/A, no
+    such stream)."""
+    cmd = ["ffprobe", "-v", "error"] + (["-select_streams", select] if select else []) + [
+        "-show_entries", entries, "-of", "csv=p=0", path]
+    r = run_bounded(cmd, HEIGHT_TIMEOUT_S, text=True, check=True)
+    for line in r.stdout.split():
+        try:
+            return float(line.strip().strip(","))
+        except ValueError:
+            continue
+    return None
+
+
 def media_duration(path):
-    """The container's duration in seconds (ffprobe)."""
-    r = run_bounded(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", path],
-                    HEIGHT_TIMEOUT_S, text=True, check=True)
-    return float(r.stdout.strip())
+    """The SHORTER of the video and the audio stream's duration in seconds (ffprobe).
+
+    The container's own duration is its LONGEST stream: a VOD YouTube has not finished can carry
+    its whole audio and only part of its video (release E2E 49139623930: video 219.6 s, audio
+    1079.6 s), and a container-duration guard passed that file. A stream ffprobe gives no duration
+    for (absent, or N/A) reads as the container's."""
+    container = None
+    out = []
+    for sel in ("v:0", "a:0"):
+        d = _probe_duration(path, "stream=duration", sel)
+        if d is None:
+            if container is None:
+                container = _probe_duration(path, "format=duration")
+                if container is None:
+                    raise RuntimeError(f"ffprobe reads no duration for {path}")
+            d = container
+        out.append(d)
+    return min(out)
 
 
 def fetch_vod(vod, out, ready_deadline_s=YTDLP_READY_S, sleep=time.sleep, clock=time.monotonic,
