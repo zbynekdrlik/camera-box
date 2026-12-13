@@ -363,14 +363,22 @@ bkshading_sbc_wpa_conf_text() {
     ssid="$1"
     psk="$2"
     shift 2
-    printf '%s\n' "" "network={" \
-      "	ssid=$(bkshading_sbc_wpa_ssid_value "$ssid")" \
-      "	key_mgmt=$(bkshading_sbc_wpa_key_mgmt)" \
-      "	ieee80211w=$(bkshading_sbc_wpa_ieee80211w)" \
-      "	$(bkshading_sbc_bgscan_line)" \
-      "	psk=$psk" \
-      "}"
+    bkshading_sbc_wpa_network_block "$ssid" "$psk"
   done
+}
+
+# One network block of the conf, a blank line before it: $1 the SSID, $2 the 64-hex PSK, $3 its
+# priority= (empty = no line, the takeover's single block; issue 1595's rotate gives the new network
+# a higher one). Pure, like bkshading_sbc_wpa_conf_text: the PSK is a function argument, never an argv.
+bkshading_sbc_wpa_network_block() {
+  local ssid="${1:-}" psk="${2:-}" prio="${3:-}"
+  printf '%s\n' "" "network={" \
+    "	ssid=$(bkshading_sbc_wpa_ssid_value "$ssid")" \
+    "	key_mgmt=$(bkshading_sbc_wpa_key_mgmt)" \
+    "	ieee80211w=$(bkshading_sbc_wpa_ieee80211w)" \
+    "	$(bkshading_sbc_bgscan_line)"
+  if [ -n "$prio" ]; then printf '\tpriority=%s\n' "$prio"; fi
+  printf '%s\n' "	psk=$psk" "}"
 }
 
 # The WiFi IDENTITY of a wpa_supplicant conf: "country=<cc>" then one "network ssid=<v> psk=<v>"
