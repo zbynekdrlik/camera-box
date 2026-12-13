@@ -30,8 +30,9 @@ a 5-s capture window at most 30 s old and a picture that is not black, else FAIL
 NOTE outside it; an unreadable page or a camera-box without the format fails closed inside it.
 
 Every row is `PASS|FAIL|NOTE (pin) <box> / <app>: ...` or `... (scene) Cam N / <input>: ...`; exit 0 =
-no FAIL, 1 = a FAIL, and for `scenes` 3 = a FAIL that may heal by itself (only JPEG XS inputs whose
-sender has not delivered a window yet: a camera-box that just restarted). A box outside the layout that
+no FAIL, 1 = a FAIL, and 3 = a FAIL that may heal by itself (`scenes`: only JPEG XS inputs whose sender
+has not delivered a window yet; `boxes`: only camera inputs with no capture window yet or a page that
+does not answer -- both a camera-box that just restarted). A box outside the layout that
 does not answer is a NOTE; inside the layout (the strih's STRIH_CAMERAS or the measured set, and the
 strih / stream boxes) it FAILs. Anything unreadable fails closed, never reads as a pass.
 """
@@ -85,7 +86,7 @@ def parse_plan(text):
     plan = {"expect": {}, "errors": {}}
     for line in (text or "").splitlines():
         parts = line.split("\t")
-        if parts[0] in ("name", "role", "layout", "dial", "ack") and len(parts) == 2:
+        if parts[0] in ("name", "role", "layout", "dial", "ack", "excluded") and len(parts) == 2:
             plan[parts[0]] = parts[1]
         elif parts[0] == "expect" and len(parts) == 3 and parts[1] in APPS:
             plan["expect"].setdefault(parts[1], []).append(parts[2])
@@ -209,7 +210,14 @@ INPUT_WIDTH, INPUT_HEIGHT = 1920, 1080
 INPUT_FPS_MIN, INPUT_FPS_MAX = 59.94, 60.06
 # camera-box folds a window every 5 s; a newer window than this proves the capture still delivers.
 INPUT_WINDOW_MAX_AGE_S = 30
+# The newest window's MEASURED rate (frames / >= 5 s; ~60, an over-rate grabber ~61.5): a capture that
+# negotiated 60 but delivers far off it (half rate, a stalling grabber) is no working input.
+INPUT_WINDOW_FPS_MIN, INPUT_WINDOW_FPS_MAX = 55.0, 65.0
 INPUT_NEEDS = f"needs {INPUT_WIDTH}x{INPUT_HEIGHT} @ 60"
+# The input FAILs that heal by themselves within seconds: a camera-box that is starting (no 5-s window
+# folded yet) or restarting (its page does not answer). The E2E calls the gate right after its parity
+# align may have restarted camera-box, so `boxes` exits EXIT_HEALABLE and the lib re-reads.
+INPUT_HEALABLE = ("no 5-s capture window yet", "the input could not be read (unreadable")
 
 
 def _num(v):
@@ -249,9 +257,15 @@ def input_verdict(raw):
     window, read_at = _utc_epoch(doc.get("capture_window_at")), _utc_epoch(doc.get("read_at"))
     if window is None or not isinstance(black, bool) or p99 is None:
         return False, "no 5-s capture window yet -- the picture is unverified"
-    if read_at is not None and read_at - window > INPUT_WINDOW_MAX_AGE_S:
+    if read_at is None:
+        return False, "the page carries no readable read_at -- the window's age is unverified"
+    if read_at - window > INPUT_WINDOW_MAX_AGE_S:
         return False, (f"the newest 5-s capture window is {read_at - window} s old (over {INPUT_WINDOW_MAX_AGE_S} s) "
                        "-- the capture stopped delivering")
+    cap = _num(doc.get("capture_fps"))
+    if cap is None or not INPUT_WINDOW_FPS_MIN <= cap <= INPUT_WINDOW_FPS_MAX:
+        return False, (f"captures {_fps_text(cap)} fps in its newest window (a working input delivers "
+                       f"{INPUT_WINDOW_FPS_MIN:g}..{INPUT_WINDOW_FPS_MAX:g})")
     if black:
         return False, f"the picture is black (luma p99={p99})"
     return True, f"{width}x{height} @ {_fps_text(fps)} fps, picture luma p99={p99}"
@@ -268,9 +282,20 @@ def grade_input(plan, read_text):
     ok, text = input_verdict(read.get("video"))
     if ok:
         return [row("PASS", "input", plan["name"], "capture", text)]
+    if plan.get("excluded"):
+        # issue 1547: a camera the run took out of measurement for having no picture is no E2E failure
+        return [row("NOTE", "input", plan["name"], "capture",
+                    f"{text} -- excluded from measurement ({plan['excluded']}, issue 1547): not graded")]
     if plan["layout"] == "1":
         return [row("FAIL", "input", plan["name"], "capture", text)]
     return [row("NOTE", "input", plan["name"], "capture", f"{text} -- outside the layout: not graded")]
+
+
+def boxes_healable(rows):
+    """True when every FAIL row is a camera input that heals by itself (INPUT_HEALABLE)."""
+    fails = [r for r in rows if r.startswith("FAIL ")]
+    return bool(fails) and all(
+        r.startswith("FAIL (input) ") and r.split(": ", 1)[-1].startswith(INPUT_HEALABLE) for r in fails)
 
 
 def read_dir(directory):
@@ -514,6 +539,8 @@ def _input_item(box, text):
         return f"{box}: vstup {m.group(1)}, treba {m.group(2)}"
     if text.startswith("the picture is black"):
         return f"{box}: čierny obraz na vstupe"
+    if text.startswith(("the newest 5-s capture window is", "captures ")):
+        return f"{box}: vstup neposiela snímky"
     return f"{box}: vstup sa nedá overiť"
 
 
@@ -616,7 +643,7 @@ def main(argv=None):
         return 0
     if a.cmd == "boxes":
         rows, ok = grade_dir(a.dir)
-        rc = 0 if ok else 1
+        rc = 0 if ok else (EXIT_HEALABLE if boxes_healable(rows) else 1)
     else:
         try:
             with open(a.jxs_facet, encoding="utf-8") as fh:

@@ -16,8 +16,9 @@ set -euo pipefail
 # read the camera's page over HTTP ONLY (never ssh: a cambox login writes its persistent journal, and
 # issue 1567 takes the periodic logins away) and grade it with the pure capture_loss_decision.py
 # against the base read kept in the state file:
-#   LOSS       a counter grew since the base -> ONE Slovak page line for that camera
-#   CLEAN      nothing grew                  -> silent
+#   LOSS       capture_dropped / capture_corrupted grew since the base -> ONE Slovak page line
+#   CLEAN      neither grew (capture_lost alone grows on a healthy camera's slot crossing) -> silent
+#   SETTLING   a read in the first 60 s of a camera-box start (a start is not counted) -> no base
 #   BASELINE / RESTART / REBASE (first read, a camera-box restart, a counter that went back)
 #                                            -> a new base, never a page
 #   UNREACHABLE / INVALID (no page, another node, no counters) -> logged, the base kept, never a page
@@ -52,7 +53,7 @@ DRY_RUN=0
 case "${1:-}" in
   --dry-run) DRY_RUN=1 ;;
   --help | -h)
-    sed -n '5,38p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+    sed -n '5,39p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
     exit 0
     ;;
   "") : ;;
@@ -77,6 +78,7 @@ BUNDLE_PATH="/video.json"
 CURL_TIMEOUT="$(_positive "${CAPTURE_LOSS_CURL_TIMEOUT:-}" 5)"
 DECIDE_TIMEOUT="$(_positive "${CAPTURE_LOSS_DECIDE_TIMEOUT:-}" 10)"
 ROSTER_TIMEOUT="$(_positive "${CAPTURE_LOSS_ROSTER_TIMEOUT:-}" 30)"
+NOTIFY_TIMEOUT="$(_positive "${CAPTURE_LOSS_NOTIFY_TIMEOUT:-}" 20)"
 
 DECIDE="${CAPTURE_LOSS_DECIDE:-$HERE/capture_loss_decision.py}"
 NOTIFY="${AIRULESET_NOTIFY:-$HOME/devel/airuleset/airuleset.py}"
@@ -93,7 +95,8 @@ log() { printf '%s [capture-loss-alert-watchdog] %s\n' "$(date '+%Y-%m-%dT%H:%M:
 field() { printf '%s\n' "$1" | sed -n "s/^$2=//p"; }
 
 # fire_page <cam> <now_epoch> <text> -- the ONE page seam: the airuleset page: class, time-bucketed by
-# the shared helper (watchdog_notify_key stays on the notify line, the #1206 sweep checks it).
+# the shared helper (watchdog_notify_key stays on the notify line, the #1206 sweep checks it). Bounded by
+# NOTIFY_TIMEOUT; rc 1 when the page was not sent (the caller then keeps the old base).
 fire_page() {
   local cam="$1" now="$2" text="$3"
   if [ "$DRY_RUN" -eq 1 ]; then
@@ -101,13 +104,16 @@ fire_page() {
     return 0
   fi
   log "PAGE: capture loss on $cam"
-  python3 "$NOTIFY" notify --body "$text" --dedup-key "page:capture-loss-${cam}:$(watchdog_notify_key "capture-loss-${cam}" "$now")" \
-    >/dev/null 2>&1 || log "PAGE: airuleset.py notify failed for $cam (non-fatal)"
+  timeout "$NOTIFY_TIMEOUT" python3 "$NOTIFY" notify --body "$text" --dedup-key "page:capture-loss-${cam}:$(watchdog_notify_key "capture-loss-${cam}" "$now")" \
+    >/dev/null 2>&1 && return 0
+  log "PAGE: airuleset.py notify failed for $cam -- the base is kept, the next pass pages this loss again"
+  return 1
 }
 
-# handle_camera <cam> <addr> <now_epoch> -- one camera: fetch -> decide -> keep the new base -> page.
+# handle_camera <cam> <addr> <now_epoch> -- one camera: fetch -> decide -> page -> keep the new base
+# (a LOSS moves the base only once its page was sent, so a failed notify never drops the loss).
 handle_camera() {
-  local cam="$1" ip="$2" now="$3" body reachable out verdict k
+  local cam="$1" ip="$2" now="$3" body reachable out verdict k sent=1
   if body="$(fetch_bundle_json "$ip" CAPTURE_LOSS_FETCH_CMD)"; then reachable=1; else reachable=0; body=""; fi
   out="$(printf '%s' "$body" | timeout "$DECIDE_TIMEOUT" python3 "$DECIDE" analyze --cam "$cam" \
     --reachable "$reachable" --now "$now" \
@@ -117,15 +123,20 @@ handle_camera() {
     --base-corrupted "$(read_state_field "capture-loss_corrupted_${cam}" "")" \
     --base-epoch "$(read_state_field "capture-loss_epoch_${cam}" "")" 2>/dev/null)"
   verdict="$(field "$out" verdict)"
-  if [ "$(field "$out" keep)" = "0" ]; then
+  log "$cam ($ip): verdict=${verdict:-<none>} lost=+$(field "$out" lost) dropped=+$(field "$out" dropped) corrupted=+$(field "$out" corrupted) $(field "$out" why)"
+  if [ "$verdict" = LOSS ]; then
+    fire_page "$cam" "$now" "$(field "$out" page)" || sent=0
+  fi
+  if [ "$(field "$out" keep)" = "0" ] && [ "$sent" -eq 1 ]; then
     for k in run lost dropped corrupted epoch; do
       write_state_field "capture-loss_${k}_${cam}" "$(field "$out" "next_${k}")"
     done
   fi
-  log "$cam ($ip): verdict=${verdict:-<none>} lost=+$(field "$out" lost) dropped=+$(field "$out" dropped) corrupted=+$(field "$out" corrupted) $(field "$out" why)"
   case "$verdict" in
-    LOSS) fire_page "$cam" "$now" "$(field "$out" page)" ;;
-    CLEAN | BASELINE) : ;;
+    LOSS) : ;;
+    CLEAN) [ "$(field "$out" lost)" = "0" ] || log "$cam: capture_lost grew alone (a starvation repeat at a slot crossing) -- no page" ;;
+    BASELINE) : ;;
+    SETTLING) log "$cam: read within the first 60 s of a camera-box start -- no base yet, no page" ;;
     RESTART) log "$cam: camera-box restarted (a new run) -- new base, no page" ;;
     REBASE) log "$cam: a counter went back on the same run -- new base, no page" ;;
     UNREACHABLE) log "$cam: :$BUNDLE_PORT$BUNDLE_PATH not readable -- base kept, no page" ;;

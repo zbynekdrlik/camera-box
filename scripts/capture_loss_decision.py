@@ -11,13 +11,25 @@ and only when it is non-zero (no flood).
 One camera, one pass: the page read now against the base read kept in the watchdog's state.
   UNREACHABLE  no page read (the fetch failed)                    base kept, no page
   INVALID      not this camera's schema-1 page with the counters  base kept, no page
+  SETTLING     read within SETTLE_S of the camera-box start        base kept, no page
   BASELINE     no base yet                                         new base, no page
   RESTART      another run_id (camera-box restarted: counters 0)   new base, no page
   REBASE       a counter went back on the same run                 new base, no page
-  LOSS         any counter grew since the base                     new base, ONE page line
-  CLEAN        nothing grew                                         new base, no page
+  LOSS         capture_dropped or capture_corrupted grew           new base, ONE page line
+  CLEAN        neither grew (capture_lost alone is never a page)   new base, no page
 The input is a STEP of cumulative counters between two reads (the quality-gated-input rule of
 watchdog-notify-dedup.md: never a since-start quantity on its own).
+
+Only the DEVICE counters page (the lane review, recorded on issue 1592 for the supervisor): `capture_lost`
+adds max(0, sent - captured) per 5-s window, and a healthy free-running camera slower than the genlock
+grid emits one starvation repeat per slot crossing (~every 17 min, .claude/rules/capture-phase-tracker.md),
+so it grows with no input fault: on 12.12 cam7 read 2 lost, 0 dropped, 0 corrupted, and the finding
+graded its input clean. Every real burst of 12.12 grew the device counters (cam1 7 corrupted / 8 dropped,
+cam3 18 / 18, cam4 97 / 99). A LOSS page still names a grown `capture_lost` beside them.
+
+SETTLING (the owner's 1.12.2026 rule: a start is not counted; obs_loss_decision's 60 s window): the
+counters are 0 until the first 5-s fold and the open itself may corrupt a buffer, so a read taken
+less than SETTLE_S after `run_start` never becomes a base -- the next pass takes one.
 
 CLI (the watchdog's I/O stays in bash):
   analyze --cam C --reachable 0|1 --now EPOCH [--base-run R --base-lost N --base-dropped N
@@ -28,13 +40,20 @@ CLI (the watchdog's I/O stays in bash):
 from __future__ import annotations
 
 import argparse
+import calendar
 import importlib.util
 import json
+import re
 import sys
+import time
 from pathlib import Path
 
 _SCRIPTS = Path(__file__).resolve().parent
 COUNTERS = (("lost", "capture_lost"), ("dropped", "capture_dropped"), ("corrupted", "capture_corrupted"))
+# The counters that page: the device's own (a V4L2 sequence gap, a buffer flagged corrupted).
+PAGING = ("dropped", "corrupted")
+SETTLE_S = 60
+_RUN_ID_RE = re.compile(r"[0-9A-Za-z:._-]{0,128}")
 # The Slovak words of the page, one per counter (genitive plural after a colon reads for any count).
 WORDS = {"corrupted": "poškodených", "dropped": "zahodených", "lost": "chýbajúcich"}
 
@@ -55,7 +74,26 @@ def _reading(cam: str, doc):
     missing = [field for k, field in COUNTERS if counts[k] is None]
     if missing:
         return f"no usable {', '.join(missing)}"
-    return (str(doc.get("run_id") or ""), counts)
+    run = doc.get("run_id") or ""
+    # the run id goes into the key=value output and the state file: a plain token only
+    if not isinstance(run, str) or not _RUN_ID_RE.fullmatch(run):
+        return "no usable run_id"
+    return (run, counts)
+
+
+def _utc_epoch(text):
+    """`2026-12-12T17:00:00Z` (camera-box's rfc3339_utc) -> unix seconds, None when not that shape."""
+    try:
+        return calendar.timegm(time.strptime(text, "%Y-%m-%dT%H:%M:%SZ"))
+    except (TypeError, ValueError):
+        return None
+
+
+def settling(doc) -> bool:
+    """Was this read taken less than SETTLE_S after the camera-box start (both times from the box's own
+    clock)? An unreadable time is never settling (the read is graded)."""
+    start, read = _utc_epoch(doc.get("run_start")), _utc_epoch(doc.get("read_at"))
+    return start is not None and read is not None and 0 <= read - start < SETTLE_S
 
 
 def page_text(cam: str, deltas: dict, minutes: int) -> str:
@@ -77,6 +115,9 @@ def decide(cam: str, doc, base, now: int) -> dict:
     if isinstance(reading, str):
         out.update(verdict="INVALID", why=reading)
         return out
+    if settling(doc):
+        out["verdict"] = "SETTLING"
+        return out
     run, counts = reading
     nxt = {"run": run, **counts, "epoch": now}
     out["next"] = nxt
@@ -91,7 +132,7 @@ def decide(cam: str, doc, base, now: int) -> dict:
         out["verdict"] = "REBASE"
         return out
     out.update(deltas)
-    if not any(deltas.values()):
+    if not any(deltas[k] for k in PAGING):
         out["verdict"] = "CLEAN"
         return out
     minutes = max(1, round((now - int(base.get("epoch") or now)) / 60))

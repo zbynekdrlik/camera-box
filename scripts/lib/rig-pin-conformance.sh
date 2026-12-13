@@ -146,7 +146,7 @@ _rig_pin_intercom_expect() {
 # the caller.
 rig_pin_plan() {
   local dir="${1:?plan dir required}" strih="${2-}" stream="${3-}" caller_set="${CAMERA_ACTIVE_SET-}"
-  local caller_ack="${CAMBOX_OFFLINE_ACK-}"
+  local caller_ack="${CAMBOX_OFFLINE_ACK-}" caller_exclude="${CAMERA_MEASURE_EXCLUDE-}"
   (
     set +e +f
     root="$(cd "$_RPC_LIB/../.." && pwd)"
@@ -175,6 +175,8 @@ rig_pin_plan() {
         case "$layout" in *" $c "*) printf 'layout\t1\n' ;; *) printf 'layout\t0\n' ;; esac
         r="$(cambox_offline_ack_reason "$c")"
         [ -z "$r" ] || printf 'ack\t%s\n' "$r"
+        # issue 1592: a camera the caller took out of measurement (issue 1547, no picture): its input is a NOTE
+        case " $caller_exclude " in *" $c "*) printf 'excluded\tCAMERA_MEASURE_EXCLUDE\n' ;; esac
         _rig_pin_emit camera-box printf '%s' "$cb"
         _rig_pin_emit dsync dantesync_install_pinned_version
         _rig_pin_emit bkshading-relay shading_pin_version_for_box "$root" "$c"
@@ -296,8 +298,22 @@ rig_pin_conformance_gate() {
     return 1
   fi
   rig_pin_plan "$dir" "$strih" "$stream" || true
-  rig_pin_reads "$dir" "$campw" "$su" "$sp" "$tu" "$tp" || true
-  python3 "$here/rig_pin_conformance.py" boxes --dir "$dir" || rc=$?
+  # issue 1592: a camera input with no capture window yet / a page that does not answer (a camera-box that
+  # is starting: the E2E's parity align may have just restarted it) is the python's exit 3 -- re-read the
+  # boxes like the scenes, at most RIG_PIN_SCENE_TRIES reads RIG_PIN_SCENE_WAIT_S apart.
+  local tries wait try out_boxes=""
+  tries="$(_rig_pin_count "${RIG_PIN_SCENE_TRIES-}" 3)"
+  wait="$(_rig_pin_count "${RIG_PIN_SCENE_WAIT_S-}" 10)"
+  [ "$tries" -ge 1 ] || tries=1
+  for ((try = 1; try <= tries; try++)); do
+    rig_pin_reads "$dir" "$campw" "$su" "$sp" "$tu" "$tp" || true
+    rc=0
+    out_boxes="$(python3 "$here/rig_pin_conformance.py" boxes --dir "$dir")" || rc=$?
+    [ "$rc" -eq 3 ] && [ "$try" -lt "$tries" ] || break
+    echo "[pin] a camera input has no capture window yet (read $try of $tries) -- camera-box may be starting, re-reading in ${wait} s"
+    sleep "$wait"
+  done
+  printf '%s\n' "$out_boxes"
   rig_pin_scenes "$here" "$dir" "$strih" "$su" "$sp" "$obspw" || rc2=$?
   rm -rf -- "$dir"
   if [ "$rc" -eq 0 ] && [ "$rc2" -eq 0 ]; then

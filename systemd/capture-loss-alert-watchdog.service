@@ -12,6 +12,7 @@ Type=oneshot
 # %h = the installing user's home on dev1. Adjust if the checkout lives elsewhere.
 ExecStart=%h/devel/camera-box/scripts/capture-loss-alert-watchdog.sh
 # Worst case per pass = the roster read (CAPTURE_LOSS_ROSTER_TIMEOUT 30 s) + 7 cameras x (one curl,
-# CAPTURE_LOSS_CURL_TIMEOUT 5 s + the decision, CAPTURE_LOSS_DECIDE_TIMEOUT 10 s) = 30 + 7 x 15 = 135 s.
-# A roster change is a recompute (.claude/rules/watchdog-common.md, issue 1553).
-TimeoutStartSec=150
+# CAPTURE_LOSS_CURL_TIMEOUT 5 s + the decision, CAPTURE_LOSS_DECIDE_TIMEOUT 10 s + a page,
+# CAPTURE_LOSS_NOTIFY_TIMEOUT 20 s) = 30 + 7 x 35 = 275 s. A roster change is a recompute
+# (.claude/rules/watchdog-common.md, issue 1553; tests/python/test_capture_loss_watchdog_1592.py).
+TimeoutStartSec=300
