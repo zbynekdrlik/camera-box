@@ -364,7 +364,8 @@ the new key before the AP switches, and lose the old one after.
   takeover (wpa_passphrase on stdin; a ready 64-hex key as is). It adds a SECOND block for the same SSID
   with the new PSK and `priority=` one above the old block's; every old line stays byte for byte. The
   same network again (same SSID AND PSK) changes nothing, exit 0. A conf that already holds two networks
-  is refused: finish the rotate first.
+  is refused: finish the rotate first. So is an SSID that is not 1-32 bytes (wpa_passphrase does not
+  check it, and wpa_supplicant would refuse the whole file); the built text must also parse again.
 - **`--wifi-drop-old`** drops the old block only when `wpa_cli status` reads `wpa_state=COMPLETED` with
   `id=` the new block's network id. The supplicant numbers blocks in file order after the add's
   reconfigure, and the SSID reads the same on both. A printable SSID must match too. The running
@@ -374,23 +375,36 @@ the new key before the AP switches, and lose the old one after.
   and by the network id, never by the SSID.
 - **The pure decisions are `scripts/lib/bkshading-sbc-wifi-rotate.sh`.** `bkshading_sbc_wpa_conf_blocks`
   refuses (one reason line, never a value) anything it does not understand:
-  - a block key outside ssid / psk / key_mgmt / ieee80211w / bgscan / priority / scan_ssid, or a key
-    repeated in one block;
+  - a block key outside ssid / psk / key_mgmt / ieee80211w / bgscan / priority, or a key repeated in
+    one block (`scan_ssid` too: the new block would not carry a hidden-SSID flag);
   - a quoted psk, a priority that is not a whole number, an ssid neither quoted nor hex;
   - a stray or nested brace, an unclosed block, no block at all.
 
   The drop also refuses equal priorities and more than two blocks. Every refusal exits 1 with nothing
   changed.
-- **The write is the `--install` window:** `remount,rw` only on a ro root, a temp file + rename at 0600.
-  The root is then READ back as `ro`, and only after that does `wpa_cli` run (the ro-window doctrine). A
-  root left writable = exit 1, the supplicant untouched; the board reads the new conf at its next boot.
-  A wpa_cli reply other than `OK` = exit 1 naming `wpa_cli -i wlan0 reconfigure` or a reboot.
-- **Expected effect of the same SSID (from wpa_supplicant's temp-disable logic, not yet seen live):**
-  while the AP still has the old password, the supplicant tries the higher-priority new key first after
-  the add's reconfigure and after every reconnect. That try fails with WRONG_KEY; the block is set aside
-  (`CTRL-EVENT-SSID-TEMP-DISABLED`, 10 s growing to 5 min) and the board joins with the old key, so each
-  retry is a short drop until the switch. After the switch the old key fails the same way and the board
-  joins with the new one; then run `--wifi-drop-old`.
+- **The write is `rotate_write`, the `--install` window:** `remount,rw` only on a ro root, a temp file
+  + rename at 0600. The root is then READ back as `ro`, and only after that does `wpa_cli` run (the
+  ro-window doctrine). A root left writable = exit 1, the supplicant untouched; the board reads the new
+  conf at its next boot. It runs inside an `||` list, where errexit is off, so each step checks its own
+  result.
+- **A wpa_cli reply other than `OK` puts the previous conf back** in a second window: exit 1, nothing
+  changed. wpa_supplicant keeps its old set when it refuses a conf, so the file and the running
+  supplicant agree again. Never reboot into a conf the supplicant refused: the WiFi is the board's only
+  link.
+- **Expected effect of the same SSID (wpa_supplicant 2.10 source, not yet seen live):** `bgscan simple`
+  hands each scan to the normal network selection, which takes the highest priority group first. A
+  COMPLETED link on another block than the picked one is left ("different network block"). So while the
+  AP still has the old password:
+  - after the add's reconfigure, the supplicant tries the higher-priority new key and gets WRONG_KEY;
+  - the block is set aside (`CTRL-EVENT-SSID-TEMP-DISABLED`, 10 s growing to 120 s, 300 s after 50
+    failures) and the board joins with the old key;
+  - every bgscan scan after the set-aside runs out tries the new key again (30 s below -65 dBm, 300 s
+    above): a few seconds without WiFi each time, until the AP switches.
+
+  After the switch the new key works and the old block is never preferred. The mirror order (the new
+  block below the old one) moves those drops to the time between the switch and `--wifi-drop-old`. That
+  choice is the main's: Design-question on the ticket, comment 7680653083. The code ships the specified
+  order.
 - **The block shape is ONE function,** `bkshading_sbc_wpa_network_block`; the takeover's
   `bkshading_sbc_wpa_conf_text` writes through it with the same bytes. That changed
   `bkshading-sbc-runtime.sh`, which the heal installs. A board's `--check` reads the heal as differing
