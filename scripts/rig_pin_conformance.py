@@ -218,6 +218,10 @@ INPUT_NEEDS = f"needs {INPUT_WIDTH}x{INPUT_HEIGHT} @ 60"
 # folded yet) or restarting (its page does not answer). The E2E calls the gate right after its parity
 # align may have restarted camera-box, so `boxes` exits EXIT_HEALABLE and the lib re-reads.
 INPUT_HEALABLE = ("no 5-s capture window yet", "the input could not be read (unreadable")
+# The first 5-s window of a run also holds the capture start-up (the window clock starts before the first
+# dequeue), so it may read under the rate band, or black while a receiver syncs: a window-derived FAIL of a
+# read this soon after `run_start` is the healable "no window yet" (re-read), never final.
+INPUT_FIRST_WINDOW_S = 12
 
 
 def _num(v):
@@ -263,12 +267,18 @@ def input_verdict(raw):
         return False, (f"the newest 5-s capture window is {read_at - window} s old (over {INPUT_WINDOW_MAX_AGE_S} s) "
                        "-- the capture stopped delivering")
     cap = _num(doc.get("capture_fps"))
+    bad = None
     if cap is None or not INPUT_WINDOW_FPS_MIN <= cap <= INPUT_WINDOW_FPS_MAX:
-        return False, (f"captures {_fps_text(cap)} fps in its newest window (a working input delivers "
-                       f"{INPUT_WINDOW_FPS_MIN:g}..{INPUT_WINDOW_FPS_MAX:g})")
-    if black:
-        return False, f"the picture is black (luma p99={p99})"
-    return True, f"{width}x{height} @ {_fps_text(fps)} fps, picture luma p99={p99}"
+        bad = (f"captures {_fps_text(cap)} fps in its newest window (a working input delivers "
+               f"{INPUT_WINDOW_FPS_MIN:g}..{INPUT_WINDOW_FPS_MAX:g})")
+    elif black:
+        bad = f"the picture is black (luma p99={p99})"
+    if bad is None:
+        return True, f"{width}x{height} @ {_fps_text(fps)} fps, picture luma p99={p99}"
+    start = _utc_epoch(doc.get("run_start"))
+    if start is not None and 0 <= read_at - start < INPUT_FIRST_WINDOW_S:
+        return False, f"no 5-s capture window yet past the camera-box start ({read_at - start} s ago; it {bad})"
+    return False, bad
 
 
 def grade_input(plan, read_text):
@@ -539,7 +549,10 @@ def _input_item(box, text):
         return f"{box}: vstup {m.group(1)}, treba {m.group(2)}"
     if text.startswith("the picture is black"):
         return f"{box}: čierny obraz na vstupe"
-    if text.startswith(("the newest 5-s capture window is", "captures ")):
+    m = re.match(r"captures (\S+) fps", text)
+    if m:
+        return f"{box}: vstup má {m.group(1)} snímok/s, treba 60"
+    if text.startswith("the newest 5-s capture window is"):
         return f"{box}: vstup neposiela snímky"
     return f"{box}: vstup sa nedá overiť"
 

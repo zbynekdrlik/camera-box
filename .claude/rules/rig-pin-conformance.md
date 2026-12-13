@@ -77,9 +77,13 @@ went black; every gate read green, none read the input. Every camera that ANSWER
   every FAIL is an input with no window yet or a page that does not answer (`INPUT_HEALABLE`), `boxes`
   exits 3 and `rig_pin_conformance_gate` re-reads the boxes, at most `RIG_PIN_SCENE_TRIES` reads
   `RIG_PIN_SCENE_WAIT_S` apart (the scene knobs). Any other FAIL is final; a clean rig reads each box once.
+  The FIRST window of a run also holds the capture start-up (the window clock starts before the first
+  dequeue), so a rate or black FAIL read less than `INPUT_FIRST_WINDOW_S` (12 s) after `run_start` is
+  re-worded as the healable "no 5-s capture window yet past the camera-box start" and re-read; a wrong
+  format never heals (it is known at the open).
 - **The phone line:** an input FAIL reads `cam4: vstup 1280x720 @ 25 fps, treba 1920x1080 @ 60` /
-  `cam1: čierny obraz na vstupe` / `cam2: vstup neposiela snímky` (a stale window or a measured rate off
-  the band) / `cam3: vstup sa nedá overiť`; the head names the input when only
+  `cam1: čierny obraz na vstupe` / `cam2: vstup neposiela snímky` (a stale window) / `cam5: vstup má 30 snímok/s,
+  treba 60` (a measured rate off the band) / `cam3: vstup sa nedá overiť`; the head names the input when only
   inputs failed, pins + inputs together read `Rig NIE JE pripravený na event (verzie appiek alebo vstup
   kamery)`, pins alone keep the issue-1588 head.
 - **Until the fleet runs a camera-box with the issue-1592 keys**, every layout camera reads FAIL
