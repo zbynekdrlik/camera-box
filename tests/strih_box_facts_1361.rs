@@ -270,7 +270,8 @@ fn loader_loads_strih_lx_facts() {
         // owner's one more frame of reserve (2.12.2026), the 133.3 ms grid age.
         "STRIH_JXS_CAMERAS=2:7002 3:7003 5:7000",
         "STRIH_JXS_CAMERA_PIN_MS=70",
-        "STRIH_JXS_CAMERA_MAX_BPP=4",
+        // issue 1589 (owner 13.12.2026): the separate rig caps no camera input; the 4 is the joint rig's.
+        "STRIH_JXS_CAMERA_MAX_BPP=0",
         "STRIH_JXS_PROGRAM_PORT=none",
         "STRIH_JXS_PROGRAM_PIN_MS=none",
         // issue 1466: strih-snv stays on the openbox kiosk until its turn.

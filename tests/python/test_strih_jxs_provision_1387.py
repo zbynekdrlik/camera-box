@@ -193,10 +193,12 @@ def test_the_camera_bpp_cap_is_none_while_no_camera_is_declared(cbpp, ok):
             assert "STRIH_JXS_CAMERA_MAX_BPP" in r.stderr and "must be none" in r.stderr, r.stderr
 
 
-def test_strih_snv_caps_every_camera_input_at_4_bpp_and_the_program_input_stays_uncapped():
+@pytest.mark.separate_layout
+def test_the_separate_strih_snv_caps_no_camera_input_and_the_program_input_stays_uncapped():
+    # issue 1589 (owner 13.12.2026): the 4 bpp cap is the joint rig's (rig_layout.JOINT_CAMERA_MAX_BPP)
     specs = oji.parse_manifest(_manifest("strih-snv"))
     assert specs and all(s.name.startswith("JXS cam") for s in specs)
-    assert {s.name: s.settings["jxs_max_bpp"] for s in specs} == {s.name: 4 for s in specs}
+    assert {s.name: s.settings["jxs_max_bpp"] for s in specs} == {s.name: 0 for s in specs}
     (s,) = oji.parse_manifest(_manifest("stream-snv"))
     assert s.name == "JXS PGM src" and s.settings["jxs_max_bpp"] == 0
     (s,) = oji.parse_manifest(_manifest("stream-pp"))
@@ -208,8 +210,8 @@ def test_a_bad_bpp_cap_in_a_fact_file_refuses_to_load(tmp_path):
         shutil.copy(f, tmp_path)
     p = tmp_path / "strih-snv.env"
     t = p.read_text()
-    assert t.count("\nSTRIH_JXS_CAMERA_MAX_BPP=4\n") == 1
-    p.write_text(t.replace("\nSTRIH_JXS_CAMERA_MAX_BPP=4\n", "\nSTRIH_JXS_CAMERA_MAX_BPP=33\n"))
+    (line,) = [ln for ln in t.split("\n") if ln.startswith("STRIH_JXS_CAMERA_MAX_BPP=")]
+    p.write_text(t.replace(f"\n{line}\n", "\nSTRIH_JXS_CAMERA_MAX_BPP=33\n"))
     r = _bash('strih_box_load strih-snv', env={"STRIH_BOXES_DIR": str(tmp_path)})
     assert r.returncode != 0 and "STRIH_JXS_CAMERA_MAX_BPP '33'" in r.stderr, r.stderr
 
@@ -246,7 +248,7 @@ def test_strih_snv_declares_its_three_camera_inputs():
     assert [(s.settings["jxs_port"], s.settings["jxs_camera"]) for s in specs] == [(7002, 2), (7003, 3), (7000, 5)]
     for s in specs:
         assert s.settings["genlock_latency_ms_src"] == 70 and s.settings["genlock_grid"] is True
-        assert s.settings["genlock_fifo"] is True and s.settings["jxs_max_bpp"] == 4
+        assert s.settings["genlock_fifo"] is True and s.settings["jxs_max_bpp"] == 0  # issue 1589
 
 
 def test_stream_snv_declares_its_program_input_on_the_programs_stream_id():
