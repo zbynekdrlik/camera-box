@@ -19,24 +19,36 @@
 # indicator reads DEGRADED from the same counters (jxs-state-table.h).
 #
 # Public API:
-#   strih_jxs_lost_summary [WINDOWS [RUNNING_S]] < LOG -> one `<state>|<name>|<windows>|<lost>` line per
-#       source (state running|stopped), pure (awk only)
+#   strih_jxs_lost_summary [WINDOWS [RUNNING_S [frames|sender]]] < LOG -> one `<state>|<name>|<windows>|<lost>`
+#       line per source (state running|stopped), pure (awk only); `frames` / `sender` append fields (below)
 #   strih_jxs_verify_row LOGFILE -> verify-strih item 49 (calls the caller's ok / bad / note)
 
 STRIH_JXS_WINDOWS=12
 STRIH_JXS_RUNNING_S=30
 
-# strih_jxs_lost_summary [WINDOWS [RUNNING_S]] -> reads an OBS log on stdin (module doc). A line's time is
-# its leading HH:MM:SS(.mmm); an age crossing midnight wraps (the log's newest line is "now"). A third
-# argument `frames` appends a fifth field: the `frames=` of the source's newest window (issue 1387).
+# strih_jxs_lost_summary [WINDOWS [RUNNING_S [MODE]]] -> reads an OBS log on stdin (module doc). A line's time is
+# its leading HH:MM:SS(.mmm); an age crossing midnight wraps (the log's newest line is "now"). MODE `frames`
+# appends a fifth field: the `frames=` of the source's newest window (issue 1387). MODE `sender` (issue 1561,
+# obs#134 / vstack#47) appends that and three more: `<foreign>|<binding>|<camera>` = foreign_sender summed over
+# the same last WINDOWS windows (`-` when the newest window has no foreign_sender key: an OBS before v0.4.77), the
+# source's newest binding line (`takes datagrams only from <ip>` = the ip, `takes datagrams from any sender` =
+# `any`, a `sender "..." refused` line = `refused`, none = `-`) and the `camera=` of its newest window (`-` for
+# none). One pass for every source: the lost-slices row and the (jxs-sender) row read the log once each.
 strih_jxs_lost_summary() {
-  local windows="${1:-$STRIH_JXS_WINDOWS}" running_s="${2:-$STRIH_JXS_RUNNING_S}" fr=0
-  [ "${3-}" != frames ] || fr=1
-  awk -v W="$windows" -v R="$running_s" -v F="$fr" '
+  local windows="${1:-$STRIH_JXS_WINDOWS}" running_s="${2:-$STRIH_JXS_RUNNING_S}" fr=0 snd=0
+  case "${3-}" in frames) fr=1 ;; sender) fr=1 snd=1 ;; esac
+  awk -v W="$windows" -v R="$running_s" -v F="$fr" -v S="$snd" '
     function tod(s,   a) {
       if (s !~ /^[0-9][0-9]:[0-9][0-9]:[0-9][0-9]/) return -1
       split(substr(s, 1, 8), a, ":")
       return a[1] * 3600 + a[2] * 60 + a[3]
+    }
+    function bound(rest, tag,   j, nm) {
+      j = index(rest, "'\'': " tag)
+      if (j == 0) return ""
+      nm = substr(rest, 1, j - 1)
+      gsub(/\|/, "/", nm)
+      return nm
     }
     {
       t = tod($0)
@@ -44,6 +56,14 @@ strih_jxs_lost_summary() {
       i = index($0, "jxs-source '\''")
       if (i == 0) next
       rest = substr($0, i + 12)
+      if (S == 1) {
+        nm = bound(rest, "takes datagrams only from ")
+        if (nm != "") { b = substr(rest, index(rest, "takes datagrams only from ") + 26); sub(/ .*/, "", b); bind[nm] = b; next }
+        nm = bound(rest, "takes datagrams from any sender")
+        if (nm != "") { bind[nm] = "any"; next }
+        nm = bound(rest, "sender \"")
+        if (nm != "" && index(rest, "\" refused (") > 0) { bind[nm] = "refused"; next }
+      }
       j = index(rest, "'\'': fps=")
       if (j == 0) next
       name = substr(rest, 1, j - 1)
@@ -55,6 +75,10 @@ strih_jxs_lost_summary() {
       ring[name, n[name] % W] = lost
       seen[name] = t
       newest[name] = (match(rest, / frames=[0-9]+/) ? substr(rest, RSTART + 8, RLENGTH - 8) + 0 : -1)
+      if (S == 1) {
+        fring[name, n[name] % W] = (match(rest, / foreign_sender=[0-9]+/) ? substr(rest, RSTART + 16, RLENGTH - 16) + 0 : "-")
+        cam[name] = (match(rest, / camera=[0-9]+/) ? substr(rest, RSTART + 8, RLENGTH - 8) + 0 : "-")
+      }
     }
     END {
       for (q = 1; q <= k; q++) {
@@ -67,6 +91,12 @@ strih_jxs_lost_summary() {
         if (age < 0) age += 86400
         printf "%s|%s|%d|%d", (age <= R ? "running" : "stopped"), name, c, sum
         if (F == 1) printf "|%d", newest[name]
+        if (S == 1) {
+          fs = 0
+          if (fring[name, n[name] % W] == "-") fs = "-"
+          else for (r = 0; r < c; r++) if (fring[name, (n[name] - r) % W] != "-") fs += fring[name, (n[name] - r) % W]
+          printf "|%s|%s|%s", fs, ((name in bind) ? bind[name] : "-"), cam[name]
+        }
         printf "\n"
       }
     }'

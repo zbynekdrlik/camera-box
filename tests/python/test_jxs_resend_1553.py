@@ -184,7 +184,7 @@ def test_the_camera_inputs_hold_the_camera_links_own_reserve():
 def test_the_seeder_declares_jxs_hold_ms_an_integer_setting():
     assert "jxs_hold_ms" in oji.INT_KEYS
     eff = {"jxs_port": 7100, "jxs_camera": 100, "jxs_max_bpp": 0, "genlock_latency_ms_src": 893,
-           "genlock_fifo": True, "genlock_grid": False, "jxs_hold_ms": 0}
+           "genlock_fifo": True, "genlock_grid": False, "jxs_hold_ms": 0, "jxs_sender": "10.77.9.202"}
     want = dict(eff, jxs_hold_ms=800)
     assert oji.setting_diffs(eff, want) == [("jxs_hold_ms", 0, 800)]
 
@@ -217,7 +217,11 @@ def test_disable_mode_does_not_write_the_resend_keys(tmp_path):
 def _seams(tmp_path):
     return {"STRIH_JXS_SEED_MANIFEST": str(tmp_path / "opt" / "jxs-seed.json"),
             "STRIH_JXS_SEEDER_BIN": str(tmp_path / "bin" / "obs_jxs_inputs.py"),
-            "STRIH_JXS_OBS_MASK_FILE": str(tmp_path / "etc" / "strih-isolated-cpus.conf")}
+            "STRIH_JXS_OBS_MASK_FILE": str(tmp_path / "etc" / "strih-isolated-cpus.conf"),
+            # issue 1553: the sender's RLIMIT_NICE grant (a temp limits.d, no user manager to raise)
+            "STRIH_JXS_LIMITS_DIR": str(tmp_path / "limits.d"), "STRIH_JXS_USER_MANAGER_PID": "0",
+            "STRIH_JXS_GRANT_OWNER": "%s:%s" % (subprocess.run(["id", "-un"], capture_output=True, text=True).stdout.strip(),
+                                                subprocess.run(["id", "-gn"], capture_output=True, text=True).stdout.strip())}
 
 
 def _provision(tmp_path, box):
