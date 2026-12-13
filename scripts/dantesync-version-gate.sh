@@ -141,7 +141,10 @@ DEFAULT_FLEET_FILE="$HERE/../rig-fleet.txt"
 # 2026-12-11: v1.35.22 -- the gate restores a queued restore inside its own run (1.35.21, dsync#223) and
 # warns when the grandmaster is off the pinned NIC's subnet (dsync#226); rolled canary-first (issue 1588:
 # the pin-lag alarm of every E2E since 2.12.).
-DANTESYNC_VERSION_PIN="${DANTESYNC_VERSION_PIN:-1.35.22}"
+# 2026-12-13: v1.35.24 -- the tray usage per control + GM watch by Dante name (1.35.23, dsync#228/#179) and
+# the PTP re-join prefers the Dante NIC over Wi-Fi (dsync#230); dstack named it the one fleet release after the
+# 12.12. mixed rig (issue 1593: one version per component on every box).
+DANTESYNC_VERSION_PIN="${DANTESYNC_VERSION_PIN:-1.35.24}"
 
 # --- PURE functions (no network, no SSH — unit-tested by sourcing this file) ------------------
 
