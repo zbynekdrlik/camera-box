@@ -22,10 +22,12 @@ from test_rig_pin_conformance_1588 import (  # noqa: E402 -- the issue-1588 fake
 
 
 def video(width=1920, height=1080, fps=60.0, p99=180, black=False, window_at="2026-12-12T17:00:00Z",
-          read_at="2026-12-12T17:00:03Z", capture_fps=60.0, fmt=True):
+          read_at="2026-12-12T17:00:03Z", capture_fps=60.0, fmt=True, run_start=None):
     doc = {"schema": 1, "node": "cam4", "read_at": read_at, "capture_fps": capture_fps,
            "luma_p99": p99, "black": black, "capture_window_at": window_at,
            "capture_frames": 1000, "capture_lost": 0, "capture_dropped": 0, "capture_corrupted": 0}
+    if run_start:
+        doc["run_start"] = run_start
     if fmt:
         doc["capture_format"] = {"width": width, "height": height, "fps": fps}
     return json.dumps(doc)
@@ -312,6 +314,28 @@ def test_the_e2e_measure_exclusion_makes_a_black_camera_a_note(tmp_path):
                     extra_env={"CAMERA_MEASURE_EXCLUDE": "cam3"})
     assert "RC=0" in r.stdout, (r.stdout, r.stderr)
     assert "NOTE (input) cam3 / capture: the picture is black (luma p99=0) -- excluded from measurement" in r.stdout
+
+
+def test_the_first_window_after_a_start_heals_and_a_settled_one_is_final():
+    # the first 5-s window also holds the capture start-up, so it may read under 55 fps on a healthy camera
+    m = rpc_mod()
+    first = grade(video(capture_fps=54.0, run_start="2026-12-12T16:59:56Z"))  # read 7 s after the start
+    assert first[0].startswith("FAIL (input) cam4 / capture: no 5-s capture window yet"), first
+    assert m.boxes_healable(first), first
+    dark = grade(video(p99=0, black=True, run_start="2026-12-12T16:59:56Z"))
+    assert m.boxes_healable(dark), "a black first window (the receiver still syncing) is re-read too"
+    settled = grade(video(capture_fps=54.0, run_start="2026-12-12T16:59:40Z"))  # 23 s after the start
+    assert settled == ["FAIL (input) cam4 / capture: captures 54 fps in its newest window "
+                       "(a working input delivers 55..65)"]
+    assert not m.boxes_healable(settled)
+    bad_format = grade(video(width=1280, height=720, fps=25.0, run_start="2026-12-12T16:59:56Z"))
+    assert not m.boxes_healable(bad_format), "the format is known at the open: never healable"
+
+
+def test_the_phone_line_names_a_wrong_rate_as_a_rate():
+    line = rpc_mod().phone_line(["FAIL (input) cam4 / capture: captures 30 fps in its newest window "
+                                 "(a working input delivers 55..65)"])
+    assert "cam4: vstup má 30 snímok/s, treba 60" in line, line
 
 
 def test_the_phone_line_says_a_stalled_input_sends_no_frames():
