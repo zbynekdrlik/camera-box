@@ -14,6 +14,7 @@ clock, state and notify seams. No box is contacted.
 import importlib.util
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -161,12 +162,13 @@ def test_a_service_evening_pages_only_the_window_and_the_camera_with_loss(tmp_pa
     log = _pass(tmp_path, fx, fetch, notify, 1_001_800, {"10.0.0.4": page(run="b0a1:777", corrupted=1),
                                                          "10.0.0.1": cam1})
     assert "WOULD page" not in log and "cam4 (10.0.0.4): verdict=RESTART" in log, log
-    # cam1 dark for a pass: logged, its base kept; it comes back with 7 lost over the 20 min -> paged
+    # cam1 dark for a pass: logged, its base kept; it comes back with 7 dropped over the 20 min -> paged
     log = _pass(tmp_path, fx, fetch, notify, 1_002_400, {"10.0.0.4": page(run="b0a1:777", corrupted=1),
                                                          "10.0.0.1": None})
     assert "cam1 (10.0.0.1): verdict=UNREACHABLE" in log and "WOULD page" not in log, log
     log = _pass(tmp_path, fx, fetch, notify, 1_003_000, {"10.0.0.4": page(run="b0a1:777", corrupted=1),
-                                                         "10.0.0.1": page(node="cam1", run="c1:1", lost=7)})
+                                                         "10.0.0.1": page(node="cam1", run="c1:1", lost=7,
+                                                                          dropped=7)})
     pages = [ln for ln in log.splitlines() if "WOULD page" in ln]
     assert len(pages) == 1 and "(page:capture-loss-cam1)" in pages[0] and "za posledných 20 min" in pages[0], log
     assert not (tmp_path / "notify.log").exists(), "a dry run never sends"
@@ -234,3 +236,87 @@ def test_the_watchdog_reads_http_only_never_ssh():
     for banned in ("ssh ", "sshpass"):
         assert banned not in s, banned
     assert 'fetch_bundle_json "$ip" CAPTURE_LOSS_FETCH_CMD' in s
+
+
+# ------------------------------------------------------------------------------------------------
+# The lane review (issue 1592).
+
+def test_capture_lost_alone_never_pages_a_healthy_camera():
+    # 12.12 cam7: 2 lost, 0 dropped, 0 corrupted -- a free-running camera's starvation repeat at a slot
+    # crossing, graded clean by the finding; paging it would flood the phone every ~17 min
+    r = dec().decide("cam7", page(node="cam7", lost=2), base(), 1_000_600)
+    assert r["verdict"] == "CLEAN" and r["page"] == "" and r["lost"] == 2, r
+    assert r["next"]["lost"] == 2, "the base still moves"
+    # but a real burst names the lost frames beside the device counters
+    r = dec().decide("cam1", page(node="cam1", lost=7, dropped=8, corrupted=7), base(), 1_000_600)
+    assert r["verdict"] == "LOSS" and "chýbajúcich: 7" in r["page"], r
+
+
+def test_a_read_in_the_first_minute_of_a_camera_box_start_never_becomes_a_base():
+    d = dec()
+    early = dict(page(run="b0a1:999", corrupted=1), run_start="2026-12-12T17:00:00Z", read_at="2026-12-12T17:00:59Z")
+    r = d.decide("cam4", early, base(corrupted=60), 1_000_600)
+    assert r["verdict"] == "SETTLING" and r["next"] is None and r["page"] == "", r
+    r = d.decide("cam4", early, None, 1_000_600)
+    assert r["verdict"] == "SETTLING" and r["next"] is None, "no first base from a start either"
+    settled = dict(early, read_at="2026-12-12T17:01:00Z")
+    assert d.decide("cam4", settled, base(corrupted=60), 1_000_600)["verdict"] == "RESTART"
+
+
+def test_a_run_id_that_is_no_plain_token_is_refused():
+    d = dec()
+    for bad in ("a\nnext_lost=0", "x y", 5, "z" * 200):
+        r = d.decide("cam4", page(run=bad), base(), 1_000_600)
+        assert r["verdict"] == "INVALID" and "run_id" in r["why"], (bad, r)
+    assert d.decide("cam4", page(run="0a1b-2c.3:4567"), base(run="0a1b-2c.3:4567"), 1_000_600)["verdict"] == "CLEAN"
+
+
+def test_a_page_that_was_not_sent_keeps_the_base_so_the_next_pass_pages_it_again(tmp_path):
+    fx, fetch, notify = _setup(tmp_path)
+    _pass(tmp_path, fx, fetch, notify, 1_000_000, {"10.0.0.4": page(), "10.0.0.1": page(node="cam1")},
+          dry_run=False)
+    notify.write_text("import sys\nsys.exit(1)\n")  # airuleset down for one pass
+    log = _pass(tmp_path, fx, fetch, notify, 1_000_600, {"10.0.0.4": page(corrupted=5),
+                                                         "10.0.0.1": page(node="cam1")}, dry_run=False)
+    assert "the base is kept" in log, log
+    notify.write_text("import json, os, sys\n"
+                      "open(os.environ['NOTIFY_LOG'], 'a').write(json.dumps(sys.argv[1:]) + '\\n')\n")
+    _pass(tmp_path, fx, fetch, notify, 1_001_200, {"10.0.0.4": page(corrupted=9),
+                                                   "10.0.0.1": page(node="cam1")}, dry_run=False)
+    sent = [json.loads(ln) for ln in (tmp_path / "notify.log").read_text().splitlines()]
+    assert len(sent) == 1, sent
+    body = sent[0][sent[0].index("--body") + 1]
+    assert "poškodených: 9" in body and "za posledných 20 min" in body, body
+
+
+def _stub_decide(tmp_path, roster_body):
+    stub = tmp_path / "stub_decide.py"
+    stub.write_text("import sys\n" + roster_body)
+    return stub
+
+
+def test_a_failing_or_empty_roster_ends_the_pass_loudly(tmp_path):
+    for body in ("sys.exit(1)\n", "sys.exit(0)\n"):
+        stub = _stub_decide(tmp_path, body)
+        env = {"PATH": os.environ["PATH"], "HOME": str(tmp_path),
+               "CAPTURE_LOSS_ALERT_STATE_FILE": str(tmp_path / "state"), "CAPTURE_LOSS_DECIDE": str(stub)}
+        r = subprocess.run(["bash", str(WATCHDOG), "--dry-run"], env=env, capture_output=True, text=True, timeout=60)
+        assert r.returncode == 3 and "the camera roster could not be read" in r.stderr, (body, r.stderr)
+
+
+def test_the_pass_fits_its_unit_timeout_over_the_live_roster():
+    s = WATCHDOG.read_text()
+
+    def default(name):
+        m = re.search(r'_positive "\$\{%s:-\}" (\d+)' % name, s)
+        assert m, name
+        return int(m.group(1))
+
+    cams = subprocess.run([sys.executable, str(DECIDE), "roster"], capture_output=True, text=True,
+                          timeout=60).stdout.split()
+    worst = default("CAPTURE_LOSS_ROSTER_TIMEOUT") + len(cams) * (
+        default("CAPTURE_LOSS_CURL_TIMEOUT") + default("CAPTURE_LOSS_DECIDE_TIMEOUT")
+        + default("CAPTURE_LOSS_NOTIFY_TIMEOUT"))
+    limit = int(_unit("capture-loss-alert-watchdog.service")["TimeoutStartSec"])
+    assert cams and worst < limit, (worst, limit, cams)
+    assert 'timeout "$NOTIFY_TIMEOUT" python3 "$NOTIFY" notify' in s, "the page is bounded too"

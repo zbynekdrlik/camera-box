@@ -229,3 +229,92 @@ def test_a_dead_page_or_no_curl_reads_as_such_never_empty(tmp_path):
     bare = subprocess.run(["/bin/bash", "-c", cmd], capture_output=True, text=True, timeout=60,
                           env={"PATH": str(tools)})
     assert "video=no-curl" in bare.stdout.splitlines(), bare.stdout
+
+
+# ------------------------------------------------------------------------------------------------
+# The lane review (issue 1592): the band edges, the measured window rate, a page without a read time,
+# a camera taken out of measurement, and a camera-box that is just starting.
+
+def test_the_band_and_age_edges():
+    assert grade(video(fps=60.06))[0].startswith("PASS (input)")
+    assert grade(video(fps=59.94))[0].startswith("PASS (input)")
+    assert grade(video(window_at="2026-12-12T16:59:33Z"))[0].startswith("PASS (input)"), "30 s old is fresh"
+    assert grade(video(window_at="2026-12-12T16:59:32Z"))[0].startswith("FAIL (input) cam4 / capture: the newest")
+
+
+def test_a_capture_far_off_60_in_its_window_fails_on_a_correct_format():
+    assert grade(video(capture_fps=30.0)) == [
+        "FAIL (input) cam4 / capture: captures 30 fps in its newest window (a working input delivers 55..65)"]
+    assert grade(video(capture_fps=61.5))[0].startswith("PASS (input)"), "an over-rate grabber still works"
+    assert grade(video(capture_fps=None))[0].startswith("FAIL (input) cam4 / capture: captures ? fps")
+
+
+def test_a_page_without_a_read_time_fails_closed():
+    rows = grade(video(read_at=None))
+    assert rows == ["FAIL (input) cam4 / capture: the page carries no readable read_at -- the window's age "
+                    "is unverified"]
+
+
+def test_a_camera_out_of_measurement_is_a_note(tmp_path):
+    m = rpc_mod()
+    (tmp_path / "10-cam3.plan").write_text("name\tcam3\nrole\tcambox\ndial\t10.0.0.3\nlayout\t1\n"
+                                           "excluded\tCAMERA_MEASURE_EXCLUDE\nexpect\tcamera-box\t1.8.30\n")
+    (tmp_path / "10-cam3.read").write_text(box_read(camera_box="1.8.30", video=video(p99=0, black=True)))
+    rows, ok = m.grade_dir(str(tmp_path))
+    assert ok, rows
+    assert ("NOTE (input) cam3 / capture: the picture is black (luma p99=0) -- excluded from measurement "
+            "(CAMERA_MEASURE_EXCLUDE, issue 1547): not graded") in rows, rows
+
+
+def test_only_a_starting_camera_box_is_healable(tmp_path):
+    m = rpc_mod()
+    starting = ["FAIL (input) cam3 / capture: no 5-s capture window yet -- the picture is unverified",
+                "FAIL (input) cam5 / capture: the input could not be read (unreadable: :8896/video.json gave nothing)",
+                "PASS (pin) cam3 / camera-box: reads 1.8.30, pin 1.8.30"]
+    assert m.boxes_healable(starting)
+    assert not m.boxes_healable(starting + ["FAIL (input) cam2 / capture: the picture is black (luma p99=0)"])
+    assert not m.boxes_healable(starting + ["FAIL (pin) cam2 / camera-box: reads 1.8.25, pin 1.8.30"])
+    assert not m.boxes_healable(["FAIL (input) cam5 / capture: the input could not be read (no-curl: x)"])
+    assert not m.boxes_healable(starting[2:]), "nothing failed: nothing to heal"
+    (tmp_path / "10-cam3.plan").write_text("name\tcam3\nrole\tcambox\ndial\t10.0.0.3\nlayout\t1\n"
+                                           "expect\tcamera-box\t1.8.30\n")
+    (tmp_path / "10-cam3.read").write_text(box_read(camera_box="1.8.30", video=video(p99=None, black=None,
+                                                                                      window_at=None)))
+    assert m.main(["boxes", "--dir", str(tmp_path)]) == m.EXIT_HEALABLE
+    (tmp_path / "10-cam3.read").write_text(box_read(camera_box="1.8.30", video=video(p99=0, black=True)))
+    assert m.main(["boxes", "--dir", str(tmp_path)]) == 1
+
+
+def test_a_camera_box_that_is_starting_is_re_read_and_passes(tmp_path):
+    starting = clean_cam("cam3", video=video(p99=None, black=None, window_at=None))
+    reads = rig_reads(**{CAM_IP["cam3"]: [starting, clean_cam("cam3")]})
+    r, dialed = run_gate(tmp_path, reads, all_cam_scenes(), ALL_LIVE, layout="separate", measured="cam2 cam3 cam5")
+    out = r.stdout
+    assert "RC=0" in out, (out, r.stderr)
+    assert "[pin] a camera input has no capture window yet (read 1 of 3)" in out, out
+    assert "PASS (input) cam3 / capture: 1920x1080 @ 60 fps" in out and "FAIL (input)" not in out, out
+    assert dialed.count(CAM_IP["cam3"]) == 2, dialed
+
+
+def test_a_camera_box_that_never_folds_a_window_fails_after_the_re_reads(tmp_path):
+    starting = clean_cam("cam3", video=video(p99=None, black=None, window_at=None))
+    reads = rig_reads(**{CAM_IP["cam3"]: [starting]})
+    r, dialed = run_gate(tmp_path, reads, all_cam_scenes(), ALL_LIVE, layout="separate", measured="cam2 cam3 cam5")
+    out = r.stdout
+    assert "RC=1" in out, (out, r.stderr)
+    assert "FAIL (input) cam3 / capture: no 5-s capture window yet -- the picture is unverified" in out, out
+    assert dialed.count(CAM_IP["cam3"]) == 3, dialed
+
+
+def test_the_e2e_measure_exclusion_makes_a_black_camera_a_note(tmp_path):
+    reads = rig_reads(**{CAM_IP["cam3"]: clean_cam("cam3", video=video(p99=0, black=True))})
+    r, _ = run_gate(tmp_path, reads, all_cam_scenes(), ALL_LIVE, layout="separate", measured="cam2 cam3 cam5",
+                    extra_env={"CAMERA_MEASURE_EXCLUDE": "cam3"})
+    assert "RC=0" in r.stdout, (r.stdout, r.stderr)
+    assert "NOTE (input) cam3 / capture: the picture is black (luma p99=0) -- excluded from measurement" in r.stdout
+
+
+def test_the_phone_line_says_a_stalled_input_sends_no_frames():
+    line = rpc_mod().phone_line(["FAIL (input) cam4 / capture: the newest 5-s capture window is 123 s old "
+                                 "(over 30 s) -- the capture stopped delivering"])
+    assert "cam4: vstup neposiela snímky" in line, line

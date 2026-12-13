@@ -389,6 +389,8 @@ cmd = args[-1]
 host = next(a.split("@", 1)[1] for a in args[:-1] if "@" in a)
 log = os.environ["FAKE_LOG"]
 prior = open(log).read().count("  jxs") if os.path.exists(log) else 0
+# issue 1592: `<host>.read.<n>` answers the n-th read of that host (from 0) when present, else `<host>.read`
+reads = open(log).read().splitlines().count(host) if os.path.exists(log) else 0
 with open(log, "a") as fh:
     fh.write(host + ("  jxs" if "jxs-(source|output)" in cmd else "") + "\n")
 if "jxs-(source|output)" in cmd:
@@ -397,7 +399,9 @@ if "jxs-(source|output)" in cmd:
     sys.exit(0)
 if "echo END" not in cmd:
     sys.exit(3)
-p = os.path.join(os.environ["FAKE_BOXES"], host + ".read")
+p = os.path.join(os.environ["FAKE_BOXES"], f"{host}.read.{reads}")
+if not os.path.exists(p):
+    p = os.path.join(os.environ["FAKE_BOXES"], host + ".read")
 if not os.path.exists(p):
     sys.exit(255)
 sys.stdout.write(open(p).read())
@@ -414,6 +418,10 @@ def run_gate(tmp_path, reads, scenes, jxs_live, layout="joint", measured="cam1 c
     boxes = tmp_path / "reads"
     boxes.mkdir()
     for host, text in reads.items():
+        if isinstance(text, list):  # issue 1592: one answer per read of the host, the last one repeated
+            for i, t in enumerate(text):
+                (boxes / f"{host}.read.{i}").write_text(t)
+            text = text[-1]
         (boxes / f"{host}.read").write_text(text)
     seq = []
     for i, live in enumerate([jxs_live] if jxs_later is None else [jxs_live, jxs_later]):
