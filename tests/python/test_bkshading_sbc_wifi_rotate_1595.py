@@ -79,8 +79,14 @@ def test_blocks_reads_a_negative_priority_and_the_rotate_tag():
     assert [(r[2], r[5]) for r in rows] == [("0", ""), ("-1", "new")]
     # another id_str is no tag; a priority must still be a whole number
     assert _rot("bkshading_sbc_wpa_conf_blocks", _conf(OLD_BLOCK + ('id_str="home"',)))[1].split("\t")[5].strip() == ""
-    for bad in ("priority=--1", "priority=-", "priority=1-"):
+    # a leading zero is octal to wpa_supplicant (strtol base 0): 010 is 8 there, so a decimal reading
+    # here would put the new block ABOVE the old one (review round 2)
+    for bad in ("priority=--1", "priority=-", "priority=1-", "priority=010", "priority=-01", "priority=00"):
         assert _rot("bkshading_sbc_wpa_conf_blocks", _conf(OLD_BLOCK + (bad,)))[0] == 1, bad
+    for good in ("priority=0", "priority=-0", "priority=10", "priority=-7"):
+        assert _rot("bkshading_sbc_wpa_conf_blocks", _conf(OLD_BLOCK + (good,)))[0] == 0, good
+    rc, out = _rot("bkshading_sbc_wpa_rotate_add_text", _conf(OLD_BLOCK + ("priority=010",)), WIFI_SSID, _psk(NEW_PASS))
+    assert rc == 1 and "whole number" in out, out
 
 
 def test_blocks_refuses_a_conf_it_does_not_understand_and_never_prints_a_value():
@@ -157,7 +163,7 @@ def test_add_puts_the_new_block_below_a_hand_set_old_priority():
 
 def test_add_refuses_a_single_block_that_still_carries_the_rotate_tag():
     rc, out = _rot("bkshading_sbc_wpa_rotate_add_text", _conf(OLD_BLOCK + (TAG,)), WIFI_SSID, _psk(NEW_PASS))
-    assert rc == 1 and "still carries the rotate tag" in out, out
+    assert rc == 1 and "still carries the rotate tag" in out and "remount,rw" in out, out
 
 
 STATUS_NEW = ("bssid=92:0d:ab:03:67:07\nssid=%s\nid=1\nid_str=bkshading-rotate-new\nwpa_state=COMPLETED\n"
