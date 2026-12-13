@@ -103,6 +103,22 @@ if name == "wpa_cli":
         time.sleep(30)  # a wedged supplicant: the caller must bound the call
     if st.get("wpa_state") is None:
         sys.exit(255)  # no supplicant behind the control socket
+    # issue 1595 (the rotate): reconfigure / remove_network answer from the state and record the root
+    # mode they ran under (FAKE_ROOT_OPTS_FILE), so a test proves they came after the ro close
+    root_now = ""
+    if os.environ.get("FAKE_ROOT_OPTS_FILE"):
+        with open(os.environ["FAKE_ROOT_OPTS_FILE"]) as f:
+            root_now = f.read().strip()
+    if "remove_network" in args:
+        st.setdefault("removed", []).append([args[args.index("remove_network") + 1], root_now])
+        save()
+        print(st.get("remove_reply", "OK"))
+        sys.exit(0)
+    if cmd == "reconfigure":
+        st.setdefault("reconfigured", []).append(root_now)
+        save()
+        print(st.get("reconfigure_reply", "OK"))
+        sys.exit(0)
     if cmd == "status":
         # a reassociate whose new association shows only after `pending_delay` more status reads
         # (wpa_supplicant keeps COMPLETED on the old BSSID while it scans)
@@ -112,8 +128,9 @@ if name == "wpa_cli":
             else:
                 st.update(st.pop("pending"))
             save()
-        print("bssid=%s\nfreq=2437\nssid=newlevel.media\nid=0\nmode=station\nkey_mgmt=WPA2-PSK\n"
-              "wpa_state=%s\nip_address=10.77.9.165" % (st["bssid"], st["wpa_state"]))
+        print("bssid=%s\nfreq=2437\nssid=%s\nid=%s\nmode=station\nkey_mgmt=WPA2-PSK\n"
+              "wpa_state=%s\nip_address=10.77.9.165"
+              % (st["bssid"], st.get("ssid", "newlevel.media"), st.get("network_id", 0), st["wpa_state"]))
     elif cmd == "signal_poll":
         print("RSSI=%s\nLINKSPEED=65\nNOISE=9999\nFREQUENCY=2437" % st["rssi"])
     elif cmd == "reassociate":
@@ -523,13 +540,15 @@ RO_OPTS = "ro,noatime,commit=120,errors=remount-ro"
 
 
 def _fake_findmnt(dirpath):
-    """A findmnt answering the three root reads the provision makes, from env (FAKE_ROOT_*)."""
+    """A findmnt answering the three root reads the provision makes, from env (FAKE_ROOT_*). With
+    FAKE_ROOT_OPTS_FILE (issue 1595) the options come from that file, which the fake mount rewrites."""
     p = os.path.join(dirpath, "findmnt")
     with open(p, "w", encoding="utf-8") as f:
         f.write(
             "#!/usr/bin/env bash\n"
             'case "$*" in\n'
-            '  *OPTIONS*) printf "%s\\n" "${FAKE_ROOT_OPTS-}" ;;\n'
+            '  *OPTIONS*) if [ -n "${FAKE_ROOT_OPTS_FILE-}" ]; then cat "$FAKE_ROOT_OPTS_FILE"; '
+            'else printf "%s\\n" "${FAKE_ROOT_OPTS-}"; fi ;;\n'
             '  *UUID*) printf "%s\\n" "${FAKE_ROOT_UUID-}" ;;\n'
             '  *FSTYPE*) printf "%s\\n" "${FAKE_ROOT_FSTYPE-}" ;;\n'
             "esac\n"
@@ -539,9 +558,17 @@ def _fake_findmnt(dirpath):
 
 
 def _fake_mount(dirpath, record_path):
+    """Logs its argv. With FAKE_ROOT_OPTS_FILE (issue 1595) it also flips that file between the rw and
+    ro options; FAKE_MOUNT_RO_STAYS_RW=1 = a zero-exit ro remount that leaves the root writable."""
     p = os.path.join(dirpath, "mount")
     with open(p, "w", encoding="utf-8") as f:
-        f.write('#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >> "%s"\n' % record_path)
+        f.write('#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >> "%s"\n' % record_path
+                + 'if [ -n "${FAKE_ROOT_OPTS_FILE-}" ]; then\n'
+                + '  case "$*" in\n'
+                + '    *remount,rw*) printf "%%s\\n" "%s" > "$FAKE_ROOT_OPTS_FILE" ;;\n' % RW_OPTS
+                + '    *remount,ro*) [ "${FAKE_MOUNT_RO_STAYS_RW-}" = 1 ] || printf "%%s\\n" "%s" > "$FAKE_ROOT_OPTS_FILE" ;;\n'
+                % RO_OPTS
+                + '  esac\nfi\n')
     os.chmod(p, 0o755)
     return p
 
@@ -588,7 +615,7 @@ def _run_provision(mode, root, bin_machine=AARCH64, make_bin=True, net_ifaces=No
                    root_opts=None, root_uuid=ROOT_UUID, fstab_text=ARMBIAN_FSTAB,
                    persistent_dropin=True, cambox=False, systemctl_fail_on=None,
                    netplan_files=None, net_state=None, disabled_units=(), netplan_other=None,
-                   env_extra=None, hostname="cam3-shading", ju_present=True):
+                   env_extra=None, hostname="cam3-shading", ju_present=True, stdin_text=None, stdin=None):
     sysd = os.path.join(root, "systemd-system")
     binp = os.path.join(root, "bin", "bkshading-relay")
     calls = os.path.join(root, "systemctl-calls.log")
@@ -684,5 +711,9 @@ def _run_provision(mode, root, bin_machine=AARCH64, make_bin=True, net_ifaces=No
     )
     env.pop("STRIH_BOXES_DIR", None)
     env.update(env_extra or {})
-    r = subprocess.run(["bash", SCRIPT, mode], capture_output=True, text=True, env=env)
+    # issue 1595: --wifi-add reads the new WiFi on stdin (stdin_text), or a test hands it a tty (stdin)
+    if stdin_text is not None:
+        r = subprocess.run(["bash", SCRIPT, mode], capture_output=True, text=True, env=env, input=stdin_text)
+    else:
+        r = subprocess.run(["bash", SCRIPT, mode], capture_output=True, text=True, env=env, stdin=stdin)
     return r, calls, binp
