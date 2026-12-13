@@ -275,6 +275,9 @@ window from record start + 5 s to the recording's stop - 3 s (`stop --record-sto
   window.
 - A gone channel-guard watch (a refusal stopped the broadcast, or it died) ends the wait at once with an
   `!! issue 1551` line; the gate then fails on that as before. `0` = no pre-roll (the fakes use it).
+- The deadline is in milliseconds (`date +%s%3N`, issue 1593): a whole-second deadline ended up to ~1 s
+  early (a start at X.95 plus one overrunning `sleep 1` already read X+2; release CI 49160234625 held 1.12 s
+  of a 2 s test pre-roll). `tests/python/test_youtube_leg_preroll_clock_1593.py` pins it on a simulated clock.
 - It adds ~10 min of rig time and VOD length per run (~2 min more VOD fetch + decode on dev2, inside the
   tool bound).
 

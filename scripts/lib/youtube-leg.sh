@@ -83,21 +83,25 @@ youtube_leg_start() {
 # before the first window. The wait ends early, loudly, when the channel-guard watch is gone (it stopped
 # the broadcast on a refusal, or died): the gate then fails on that exactly as before.
 _youtube_leg_preroll() {
-  local d="$1" secs="$2" pid="" end now
+  local d="$1" secs="$2" pid="" end now rem
   case "$secs" in ''|*[!0-9]*) secs=600 ;; esac
   secs=$((10#$secs))   # a leading zero is decimal, never octal
   [ "$secs" -gt 0 ] || return 0
   pid="$(cat "$d/watch.pid" 2>/dev/null || true)"
   echo "    issue 1551: YouTube pre-roll -- the broadcast runs live ${secs} s before the recording starts"
-  now="$(date +%s)"
-  end=$(( now + secs ))
+  # issue 1593: the deadline in milliseconds. A whole-second deadline (date +%s) ended up to ~1 s
+  # early: a start at X.95 plus one overrunning `sleep 1` already read X+2 (release CI 49160234625:
+  # 1.12 s of a 2 s hold). The last step sleeps only what is left.
+  now="$(date +%s%3N)"
+  end=$(( now + secs * 1000 ))
   while [ "$now" -lt "$end" ]; do
     if [ -z "$pid" ] || ! kill -0 "$pid" 2>/dev/null; then
       echo "!! issue 1551: the channel-guard watch is gone during the pre-roll -- the recording starts now, the YouTube gate judges what the broadcast left" >&2
       return 0
     fi
-    sleep 1
-    now="$(date +%s)"
+    rem=$(( end - now ))
+    if [ "$rem" -ge 1000 ]; then sleep 1; else sleep "0.$(printf '%03d' "$rem")"; fi
+    now="$(date +%s%3N)"
   done
   echo "    issue 1551: pre-roll done (${secs} s live)"
   return 0
