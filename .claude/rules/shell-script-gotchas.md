@@ -77,3 +77,14 @@ Fix: after the all-digits check, convert every env-supplied number once, e.g.
 that sets the knob to `08` and asserts the guarded path still ran
 (`tests/python/test_rig_lease_gate_line_1580.py`). The same trap on a parsed counter:
 `.claude/rules/imag-obs-supervision.md`.
+
+## GOTCHA — a function called as `fn || rc=$?` runs its WHOLE body with errexit off (issue 1595)
+
+Bash ignores `set -e` for every command inside a function that is called as part of an `||` / `&&`
+list or an `if` condition, all the way down, not only for the call itself. So
+`rotate_write "$text" || rc=$?` in a `set -euo pipefail` script would carry on past a failing
+`printf > tmp` or `mv` inside `rotate_write` and return 0. A function meant to be called that way
+must check each step itself (`a && b && c || return 3`) and say so in a comment
+(`scripts/bkshading-provision-sbc.sh` `rotate_write`). The same function called as a bare statement
+keeps errexit.
+
