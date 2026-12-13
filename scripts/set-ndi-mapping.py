@@ -187,9 +187,14 @@ def parse_map_args(items, active_set=None):
 
 
 def duplicates(bindings):
-    """Given {input: sender}, return {sender: [inputs...]} for any sender bound to >1 input."""
+    """Given {input: sender}, return {sender: [inputs...]} for any sender bound to >1 input.
+
+    An input with no sender ('') binds no camera, so it is never a duplicate (issue 1593: the
+    JPEG XS cameras and the other venue's cameras leave their NDI inputs empty)."""
     by_sender = {}
     for inp, snd in bindings.items():
+        if not snd:
+            continue
         by_sender.setdefault(snd, []).append(inp)
     return {s: v for s, v in by_sender.items() if len(v) > 1}
 
