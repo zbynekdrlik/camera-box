@@ -44,6 +44,9 @@ CAMERA_KINDS = (JXS_KIND, NDI_KIND)
 CAM_SCENE_RE = re.compile(r"^Cam ([0-9]+)$")
 _VER_RE = re.compile(r"([0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.]+)?)")
 _DSYNC_RE = re.compile(r"(?:dantesync|dsync) v?([0-9]+\.[0-9]+\.[0-9]+)")
+# issue 1593: camera-box --version carries the build as semver metadata (`1.8.31+g<commit>`); the
+# release part is graded, the build is shown.
+_CAMERA_BOX_RE = re.compile(r"([0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.]+)?)(?:\+([0-9A-Za-z]+))?")
 _INTERCOM_RE = re.compile(r"^intercom-cambox v?(\S+)(?:.*\(([0-9a-f]+)\))?\s*$")
 _SERVICE_RE = re.compile(r"^bkshading v?(\S+)\s*$")
 # The on-box read keys (scripts/lib/rig-pin-conformance.sh rig_pin_read_cmd).
@@ -122,6 +125,10 @@ def live_of(app, raw):
         m = _SERVICE_RE.match(raw)
         if m:
             return ("ok", m.group(1), None)
+    elif app == "camera-box":
+        m = _CAMERA_BOX_RE.fullmatch(raw)
+        if m:
+            return ("ok", m.group(1), m.group(2))
     else:
         m = _VER_RE.fullmatch(raw)
         if m:
@@ -157,7 +164,8 @@ def grade_app(name, app, want, error, raw):
             w = value
         accepted.append(w)
         if version == w:
-            return row("PASS", "pin", name, app, f"reads {version}, pin {w}")
+            build = f" ({commit})" if commit and app == "camera-box" else ""
+            return row("PASS", "pin", name, app, f"reads {version}{build}, pin {w}")
     have = f"{version} ({commit})" if commit else version
     return row("FAIL", "pin", name, app, f"reads {have}, pin {_want_text(accepted)}")
 

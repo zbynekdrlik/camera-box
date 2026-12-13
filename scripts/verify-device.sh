@@ -442,7 +442,8 @@ EXPECT_KERNEL="${KERNEL_PIN:-}"                 # optional: also require running
 # version_is_valid_format V -> 0 iff V matches the fleet's MAJOR.MINOR.PATCH[-dev.N] shape: a
 # release "1.8.0" (every version since issue 1476) or a historical dev build "1.7.0-dev.244".
 version_is_valid_format() {
-  grep -qE '^[0-9]+\.[0-9]+\.[0-9]+(-dev\.[0-9]+)?$' <<<"$1"
+  # issue 1593: an optional `+<build>` (semver build metadata, `+g<commit>` or `+nogit`).
+  grep -qE '^[0-9]+\.[0-9]+\.[0-9]+(-dev\.[0-9]+)?(\+[0-9A-Za-z]+)?$' <<<"$1"
 }
 
 # version_matches_expected ACTUAL EXPECTED -> 0 iff both are non-empty and identical.
