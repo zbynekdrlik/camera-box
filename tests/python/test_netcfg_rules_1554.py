@@ -506,6 +506,45 @@ def test_the_vpn_is_not_graded_but_a_rig_change_still_is_1554():
     assert any(s == "DRIFT" and h for s, h, _ in _check(v, {"router_snv": rig}, base)[0])
 
 
+def test_the_away_event_mode_toggles_are_not_drift_but_a_rig_change_still_is_1554():
+    # mikrotik-nlm#4 (owner OK 13.12.2026, router_snv change 21:28): its `event-mode` scheduler enables the
+    # `event-mode: ...` forward filters and queue and disables the public `dhcp::200` server whenever the
+    # router sits on an away venue's uplink, and puts them back at home. Those flips are the router's own
+    # runtime state; any other change to the same paths still reads DRIFT.
+    v = _venue("snv", ("router_snv",))
+    home = ['/ip dhcp-server add address-pool=pool::200 interface=vlan::200::public lease-time=1h name=dhcp::200',
+            '/ip dhcp-server add address-pool=pool::60 interface=vlan::60::lv1 lease-time=1d name=dhcp::60',
+            '/ip firewall filter add action=drop chain=forward comment="event-mode: public WiFi off" disabled=yes '
+            'in-interface=vlan::200::public',
+            '/ip firewall filter add action=accept chain=forward comment="event-mode: zenbook out" disabled=yes '
+            'out-interface-list=WAN src-address=10.77.9.119',
+            '/ip firewall filter add action=accept chain=forward comment="defconf: accept established" '
+            'connection-state=established,related',
+            '/queue simple add comment="event-mode: zenbook 10 Mbit" disabled=yes max-limit=10M/10M '
+            'name=event-zenbook target=10.77.9.119/32']
+    here = _with_export_lines(_raw("snv", "router_snv"), home)
+    base = {"router_snv": nr.export_hash(nr.parse_device(here, "full")["export"],
+                                         v["devices"][0]["drift_ignore"])}
+    away = [home[0].replace("name=dhcp::200", "disabled=yes name=dhcp::200"), home[1],
+            home[2].replace(" disabled=yes", ""), home[3].replace(" disabled=yes", ""), home[4],
+            home[5].replace(" disabled=yes", "")]
+    assert not any(s == "DRIFT" for s, _, _ in
+                   _check(v, {"router_snv": _with_export_lines(_raw("snv", "router_snv"), away)}, base)[0])
+    for i, changed in ((1, home[1].replace("name=dhcp::60", "disabled=yes name=dhcp::60")),
+                       (4, home[4] + " disabled=yes"),
+                       (5, home[5].replace("10M/10M", "20M/20M")),
+                       (2, home[2].replace("in-interface=vlan::200::public", "in-interface=vlan::70::dante"))):
+        rig = _with_export_lines(_raw("snv", "router_snv"), home[:i] + [changed] + home[i + 1:])
+        assert any(s == "DRIFT" and h for s, h, _ in _check(v, {"router_snv": rig}, base)[0]), changed
+
+
+def test_a_drift_ignore_rule_can_match_an_entry_by_its_name_1554():
+    e = nr.parse_export(['/ip dhcp-server add disabled=yes interface=a name=dhcp::200',
+                         '/ip dhcp-server add disabled=yes interface=b name=dhcp::60'])
+    out = nr.drift_filter(e, [{"path": "/ip dhcp-server", "name": "dhcp::200", "props": ["disabled"]}])
+    assert [x["props"].get("disabled") for x in out] == [None, "yes"]
+
+
 def test_an_export_that_no_longer_parses_is_drift_when_a_baseline_exists():
     v = _venue("pp", ("pp_foh_a",))
     good = _raw("pp", "pp_foh_a")
