@@ -65,20 +65,30 @@ went black; every gate read green, none read the input. Every camera that ANSWER
   runs it (strih / stream answer `unreadable`, never graded).
 - **The grade** (`grade_input`, emitted by `grade_dir` after the box's pin rows): PASS only for
   `INPUT_WIDTH` x `INPUT_HEIGHT` = 1920x1080 at `INPUT_FPS_MIN..MAX` = 59.94..60.06 fps (the negotiated
-  rate, never the measured window rate, which jitters around 60), a window at most
-  `INPUT_WINDOW_MAX_AGE_S` (30 s) older than `read_at`, and `black: false`. One fact beside the pins,
-  not per box. Inside the layout every other case FAILs (an unreadable page, a camera-box without
-  `capture_format` = a build before issue 1592, no window yet); outside it the same text is a NOTE.
-  A camera that did not answer gets no input row (its box row says so).
+  rate), a window at most `INPUT_WINDOW_MAX_AGE_S` (30 s) older than `read_at` (a page without a
+  readable `read_at` FAILs), the window's MEASURED rate in `INPUT_WINDOW_FPS_MIN..MAX` = 55..65 (it
+  jitters around 60, an over-rate grabber reads ~61.5; half rate is a broken input), and `black: false`.
+  One fact beside the pins, not per box. Inside the layout every other case FAILs (an unreadable page,
+  a camera-box without `capture_format` = a build before issue 1592, no window yet); outside it the same
+  text is a NOTE, and so it is for a camera in the caller's `CAMERA_MEASURE_EXCLUDE` (issue 1547: the
+  E2E took it out of measurement for having no picture; `rig_pin_plan` writes `excluded` into its plan;
+  EVENT mode never sets it). A camera that did not answer gets no input row (its box row says so).
+- **A camera-box that is starting heals** (the E2E's parity align may restart it seconds before): when
+  every FAIL is an input with no window yet or a page that does not answer (`INPUT_HEALABLE`), `boxes`
+  exits 3 and `rig_pin_conformance_gate` re-reads the boxes, at most `RIG_PIN_SCENE_TRIES` reads
+  `RIG_PIN_SCENE_WAIT_S` apart (the scene knobs). Any other FAIL is final; a clean rig reads each box once.
 - **The phone line:** an input FAIL reads `cam4: vstup 1280x720 @ 25 fps, treba 1920x1080 @ 60` /
-  `cam1: čierny obraz na vstupe` / `cam3: vstup sa nedá overiť`; the head names the input when only
+  `cam1: čierny obraz na vstupe` / `cam2: vstup neposiela snímky` (a stale window or a measured rate off
+  the band) / `cam3: vstup sa nedá overiť`; the head names the input when only
   inputs failed, pins + inputs together read `Rig NIE JE pripravený na event (verzie appiek alebo vstup
   kamery)`, pins alone keep the issue-1588 head.
 - **Until the fleet runs a camera-box with the issue-1592 keys**, every layout camera reads FAIL
   "serves no capture format": deploy the release to the camboxes before the next EVENT switch.
 - Tests: `tests/python/test_rig_input_conformance_1592.py` (the pure grade, the bash gate on the
   issue-1588 fake rig, the read command run locally with a stub curl). The issue-1588 fake read carries
-  a healthy `video=` line by default (`HEALTHY_INPUT` in `test_rig_pin_conformance_1588.py`).
+  a healthy `video=` line by default (`HEALTHY_INPUT` in `test_rig_pin_conformance_1588.py`), and its
+  fake `sshpass` answers `<host>.read.<n>` for the n-th read of a host when present (`run_gate` takes a
+  list of reads per host), which the re-read tests use.
 
 ## Cameras outside the layout (ROZHODNUTÉ 11.12.2026 on issue 1588)
 

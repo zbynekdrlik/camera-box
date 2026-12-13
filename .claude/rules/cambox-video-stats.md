@@ -73,19 +73,26 @@ served only loss counters, so nothing outside the box could tell. Top-level keys
   `scripts/capture_loss_decision.py`): every 10 min, every camera a venue fact file lists, both venues,
   at its dev1 address (`capture_loss_decision.py roster` = `dantesync_fleet.camera_rows`), over HTTP only
   (`fetch_bundle_json` with `BUNDLE_PORT` 8896 / `BUNDLE_PATH` `/video.json`; never ssh, issue 1567).
-  It grades the growth of `capture_lost` / `capture_dropped` / `capture_corrupted` since the previous
-  pass's read (the base moves every good pass): LOSS = ONE Slovak page line per camera, CLEAN /
-  BASELINE / RESTART (a new `run_id`) / REBASE (a counter went back) never page, UNREACHABLE / INVALID
-  (another `node`, no counters) keep the base. Delivery: `page:capture-loss-<cam>:<watchdog_notify_key
-  bucket>` (the page: class; production-critical, allowlisted in the #1206 sweep). Seams:
+  It grades the growth of the counters since the previous pass's read (the base moves every good
+  pass): LOSS (`capture_dropped` or `capture_corrupted` grew) = ONE Slovak page line per camera, which
+  also names a grown `capture_lost`; CLEAN / BASELINE / RESTART (a new `run_id`) / REBASE (a counter went
+  back) never page; SETTLING (a read < 60 s after `run_start`, the box's own clock: a start is not
+  counted) and UNREACHABLE / INVALID (another `node`, no counters, a `run_id` that is no plain token)
+  keep the base. Delivery: `page:capture-loss-<cam>:<watchdog_notify_key bucket>` (the page: class;
+  production-critical, allowlisted in the #1206 sweep), bounded by `CAPTURE_LOSS_NOTIFY_TIMEOUT` (20 s);
+  a LOSS moves the base only once its page was sent, so a failed notify pages the loss again. Seams:
   `CAPTURE_LOSS_CAMERAS`, `CAPTURE_LOSS_FETCH_CMD`, `CAPTURE_LOSS_NOW_EPOCH`,
   `CAPTURE_LOSS_ALERT_STATE_FILE`, `CAPTURE_LOSS_DECIDE`, `AIRULESET_NOTIFY`
   (`tests/python/test_capture_loss_watchdog_1592.py` runs the real script pass by pass). Units:
   `systemd/capture-loss-alert-watchdog.*` (10-min timer, on the watchdog roster); install runbook in its
   README. The counters are CUMULATIVE since the camera-box start, so only the step between two reads
   is graded (the quality-gated-input rule of `watchdog-notify-dedup.md`).
-- The three counters can count one event more than once (on 12.12 cam4 read 97 corrupted and 99
-  dropped in the same bursts), so the page names each counter that grew, never a sum.
+- **`capture_lost` alone never pages** (the lane review): it adds `max(0, sent - captured)` per window,
+  and a healthy free-running camera slower than the genlock grid emits one starvation repeat per slot
+  crossing (~every 17 min, `capture-phase-tracker.md`). 12.12: cam7 read 2 lost, 0 dropped, 0 corrupted
+  and its input was clean; every real burst grew the device counters (cam1 7 / 8, cam3 18 / 18, cam4
+  97 / 99 corrupted / dropped). The three can count one event more than once, so a page names each
+  counter that grew, never a sum.
 
 ## Router entry (moved from CLAUDE.md, issue 1552)
 

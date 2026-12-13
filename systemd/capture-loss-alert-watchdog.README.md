@@ -9,10 +9,12 @@ and only when it is non-zero.
 - **Cameras:** every camera a venue fact file lists, both venues, at its dev1 address
   (`python3 scripts/capture_loss_decision.py roster`, read through `dantesync_fleet.camera_rows`).
 - **Read:** `GET http://<camera>:8896/video.json`, curl `--max-time 5`, HTTP only (never ssh).
-- **Grade** (`scripts/capture_loss_decision.py`): the growth of `capture_lost` / `capture_dropped` /
-  `capture_corrupted` since the previous pass's read. A grown counter = ONE Slovak page line for that
-  camera; a quiet window sends nothing; a camera-box restart (a new `run_id`) or a counter that went
-  back re-bases without a page; an unreadable or foreign page keeps the base and never pages.
+- **Grade** (`scripts/capture_loss_decision.py`): the growth of the counters since the previous pass's
+  read. A grown `capture_dropped` / `capture_corrupted` = ONE Slovak page line for that camera (a grown
+  `capture_lost` is named beside them, but alone it never pages: a healthy camera's slot crossing adds
+  one); a quiet window sends nothing; a camera-box restart (a new `run_id`) or a counter that went back
+  re-bases without a page; a read in the first 60 s of a start, an unreadable or a foreign page keeps
+  the base and never pages. A page that was not sent keeps the base, so the next pass pages it again.
 - **Delivery:** `airuleset.py notify --dedup-key page:capture-loss-<cam>:<10-min bucket>` (the page:
   class the owner's phone policy lets through). Detection only.
 - **State:** `~/.local/state/camera-box/capture-loss-alert.state` (the dry run keeps its own
