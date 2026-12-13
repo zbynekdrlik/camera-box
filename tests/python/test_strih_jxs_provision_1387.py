@@ -95,8 +95,9 @@ def test_the_four_fact_files_declare_the_live_snv_path_and_the_pp_path_of_issue_
     # issue 1535 (owner 18.11.2026): PP moves to the JPEG XS link like SNV
     assert _fact("strih-pp", "STRIH_JXS_CAMERAS") == "1:7001 4:7004 6:7006 7:7007"
     assert _fact("strih-pp", "STRIH_JXS_CAMERA_PIN_MS") == "70"   # issue 1553: the same one-frame reserve at PP
-    # issue 1569 audit (owner 1.12.2026): strih-snv caps its cameras at 4 bpp; strih-pp has no cap
-    assert (_fact("strih-snv", "STRIH_JXS_CAMERA_MAX_BPP"), _fact("strih-pp", "STRIH_JXS_CAMERA_MAX_BPP")) == ("4", "0")
+    # issue 1589 (owner 13.12.2026): the separate rig caps no camera input on either strih (the issue-1569 4 bpp
+    # cap is the joint rig's, rig_layout.JOINT_CAMERA_MAX_BPP)
+    assert (_fact("strih-snv", "STRIH_JXS_CAMERA_MAX_BPP"), _fact("strih-pp", "STRIH_JXS_CAMERA_MAX_BPP")) == ("0", "0")
     assert (_fact("stream-pp", "STRIH_JXS_PROGRAM_PORT"), _fact("stream-pp", "STRIH_JXS_PROGRAM_PIN_MS")) == ("7100", "100")
     # the program facts stay none on a strih, the camera facts none on a stream
     for box, keys in (("strih-snv", JXS_KEYS[3:]), ("strih-pp", JXS_KEYS[3:]),
