@@ -1,0 +1,17 @@
+[Unit]
+# Camera input capture-loss pager (issue 1592), DEV1-SIDE. ONE fetch -> decide -> page pass. Reads
+# every layout camera's camera-box counter page (:8896/video.json, HTTP only, never ssh) and pages ONE
+# Slovak line per camera whose capture_lost / capture_dropped / capture_corrupted grew since the
+# previous pass -- the 12.12.2026 Poprad concert lost 7 / 21 / 65 frames on cam1 / cam3 / cam4 and
+# nobody saw it until the next day. A quiet window sends nothing. DETECTION ONLY -- no auto-action.
+Description=camera-box camera input capture-loss pager (issue 1592) — one fetch/decide/page pass
+Documentation=https://github.com/zbynekdrlik/camera-box
+
+[Service]
+Type=oneshot
+# %h = the installing user's home on dev1. Adjust if the checkout lives elsewhere.
+ExecStart=%h/devel/camera-box/scripts/capture-loss-alert-watchdog.sh
+# Worst case per pass = the roster read (CAPTURE_LOSS_ROSTER_TIMEOUT 30 s) + 7 cameras x (one curl,
+# CAPTURE_LOSS_CURL_TIMEOUT 5 s + the decision, CAPTURE_LOSS_DECIDE_TIMEOUT 10 s) = 30 + 7 x 15 = 135 s.
+# A roster change is a recompute (.claude/rules/watchdog-common.md, issue 1553).
+TimeoutStartSec=150
