@@ -278,10 +278,10 @@ def test_the_unit_runs_the_binary_the_install_writes():
     assert r.stdout == "/tmp/x-tray", "ONE seam: the install and the grader read the same path"
 
 
-def test_the_tray_is_the_fifth_session_app_with_its_autostart_line():
+def test_the_tray_is_the_sixth_session_app_with_its_autostart_line():
     r = F.bash('printf "%s\\n" "${STRIH_SESSION_APP_UNITS[@]}"')
-    # issue 1424: the display watch joined after the tray
-    assert r.stdout.split() == list(F.UNITS) and r.stdout.split()[4] == TRAY
+    # issue 1424: the display watch joined after the tray; issue 1590: the dcontroller window before it
+    assert r.stdout.split() == list(F.UNITS) and r.stdout.split()[5] == TRAY
     r = F.bash("strih_session_app_autostart_line %s" % TRAY)
     assert r.stdout == "systemctl --user start dsync-tray.service || true"
     assert r.stdout in F.bash("strih_session_apps_autostart_lines").stdout.splitlines()
@@ -404,7 +404,9 @@ def test_grade_row_ok(tmp_path):
     assert F.row(rows, "dsync-tray") == (
         "OK|(dsync-tray) %s: unit matches the checkout, %s installed, enabled, started by the kiosk "
         "autostart, active, its process runs %s and started after the unit was installed" % (TRAY, b, b))
-    assert len(rows) == len(F.UNITS) + 6  # issue 1424: + the display watch's last pass + its X config row; issue 1485: + (dtray-devices)
+    # issue 1424: + the display watch's last pass + its X config row; issue 1485: + (dtray-devices);
+    # issue 1590: + the dcontroller window row
+    assert len(rows) == len(F.UNITS) + 7
 
 
 def test_grade_row_note_while_the_pin_has_no_linux_tray(tmp_path):

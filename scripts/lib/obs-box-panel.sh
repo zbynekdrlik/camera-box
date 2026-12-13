@@ -108,6 +108,8 @@ OBS_BOX_PANEL_DISCORD_SHA256="${OBS_BOX_PANEL_DISCORD_SHA256:-e7f346569784ef47ea
 #   obs        strih-obs.service in the user's unit dir (every Linux OBS box; on stream-pp it is the stream OBS)
 #   files      pcmanfm in the OBS record folder, through the recordings helper (issue 1458)
 #   shading    bkshading-panel-app.service in the user's unit dir (the strih role)
+#   dcontroller dcontroller-panel-app.service in the user's unit dir (the strih role, issue 1590: the
+#              dcontroller web UI window; `computer`, an icon the stock Adwaita theme ships in scalable form)
 #   restreamer restreamer.service (the restreamer package's --user unit) in the user's or the system unit dir
 #   chrome     Google Chrome, on the stream role only and only where the binary is installed (issue 1464)
 #   screenshot flameshot (`Snímka obrazovky`), on every role where the binary is installed (issue 1481)
@@ -128,6 +130,8 @@ obs_box_panel_launchers() {
       "$(obs_box_panel_scoped_exec files "/usr/bin/python3 ${OBS_BOX_PANEL_FILES_HELPER} open")"
   [ -f "${ud}/bkshading-panel-app.service" ] \
     && printf 'shading|Shading|systemctl --user start bkshading-panel-app.service|video-display\n'
+  [ -f "${ud}/dcontroller-panel-app.service" ] \
+    && printf 'dcontroller|Dcontroller|systemctl --user start dcontroller-panel-app.service|computer\n'
   if [ -f "${ud}/restreamer.service" ] || [ -f "${OBS_BOX_PANEL_SYS_UNIT_DIR}/restreamer.service" ]; then
     printf 'restreamer|Restreamer|systemctl --user start restreamer.service|Restreamer\n'
   fi

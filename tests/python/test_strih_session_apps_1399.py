@@ -53,8 +53,8 @@ _bash = F.bash
 CLASS = F.PANEL_CLASS
 WIN = F.WIN
 # + the keeper's pass, the panel window, the Satellite watch's pass, the display watch's pass + X config row,
-# + dtray's device markers (issue 1485)
-ROWS = len(UNITS) + 6
+# + dtray's device markers (issue 1485), + the dcontroller window (issue 1590)
+ROWS = len(UNITS) + 7
 
 
 def _install(tmp_path, home, bindir, **fakes):
@@ -115,6 +115,7 @@ def test_script_mapping_and_items():
     assert r.stdout.splitlines() == [
         "strih-browser-keeper.service [strih_browser_keeper.py] browser-keeper",
         "bkshading-panel-app.service [bkshading_panel_app.py] shading-app",
+        "dcontroller-panel-app.service [bkshading_panel_app.py] dcontroller-app",  # issue 1590: the same program
         "companion-satellite.service [] companion-satellite",
         "strih-satellite-watch.timer [strih_satellite_watch.py] satellite-watch",
         "dsync-tray.service [] dsync-tray",
@@ -222,7 +223,8 @@ def test_install_restarts_only_the_unit_whose_files_changed(tmp_path):
     shutil.rmtree(tmp_path / "bin")
     r, calls = _install(tmp_path, home, bindir)
     assert r.returncode == 0, r.stderr
-    assert "systemctl --user try-restart bkshading-panel-app.service\n" in calls
+    # issue 1590: the dcontroller window runs the same installed program, so it moves onto it too
+    assert "systemctl --user try-restart bkshading-panel-app.service dcontroller-panel-app.service\n" in calls
     assert "program written, unit unchanged" in r.stdout
     assert "daemon-reload" not in calls, "no unit file changed: nothing to reload"
     _never_starts(calls)
@@ -750,7 +752,9 @@ def test_panel_source_never_uses_the_deprecated_or_stacking_calls():
     body = code.split('"""', 2)[2]  # skip the module docstring, which names what it avoids
     for banned in ("set_wmclass", "keep_above", "keep_below", "set_type_hint"):
         assert banned not in body, banned
-    assert "GLib.set_prgname(PRGNAME)" in body
+    # issue 1590: the program name is an argument (default PRGNAME); its order before the Gtk import is
+    # run, not read, in test_dcontroller_panel_1590.py
+    assert "GLib.set_prgname(a.prgname)" in body
 
 
 # --- wiring: setup-strih, verify-strih, the item-28 split ---------------------------------------------------

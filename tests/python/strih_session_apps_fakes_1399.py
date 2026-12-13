@@ -15,6 +15,9 @@ Issue 1485: dstack's tray dtray rides the same loop. `HERMETIC` points its relea
 device-marker paths at nonexistent places and declares no Dante device (DTRAY_DANTE_DEVICES=none);
 `fake_dtray` installs a fake binary + record, `dtray_pin` writes a fixture pin for it.
 
+Issue 1590: the dcontroller window (`dcontroller-panel-app.service`) runs the panel program with its own
+title / program name / URL; `WIN` lists both panel windows, `DCONTROLLER_ARGV` is its argv tail.
+
 Issue 1542: the intercom tray (strih role only) rides the same loop. `HERMETIC` points its binary and record
 at nonexistent places and its bundle at a missing file:// release, so no test reaches GitHub or /usr/local;
 `fake_intercom_tray` installs a fake binary + record (graded by the record: the checkout has no extracted
@@ -31,11 +34,12 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent.parent
 SCRIPTS = REPO / "scripts"
 LIB = SCRIPTS / "lib" / "strih-session-apps.sh"
-UNITS = ("strih-browser-keeper.service", "bkshading-panel-app.service", "companion-satellite.service",
-         "strih-satellite-watch.timer", "dsync-tray.service", "strih-display-watch.service", "dtray.service",
+UNITS = ("strih-browser-keeper.service", "bkshading-panel-app.service", "dcontroller-panel-app.service",
+         "companion-satellite.service", "strih-satellite-watch.timer", "dsync-tray.service", "strih-display-watch.service", "dtray.service",
          "intercom-tray.service")
 # every unit FILE the install writes (the watch timer's oneshot service rides with the timer)
-UNIT_FILES = ("strih-browser-keeper.service", "bkshading-panel-app.service", "companion-satellite.service",
+UNIT_FILES = ("strih-browser-keeper.service", "bkshading-panel-app.service", "dcontroller-panel-app.service",
+              "companion-satellite.service",
               "strih-satellite-watch.timer", "strih-satellite-watch.service", "dsync-tray.service",
               "strih-display-watch.service", "dtray.service", "intercom-tray.service")
 PROGRAMS = ("strih_browser_keeper.py", "bkshading_panel_app.py", "strih_satellite_watch.py",
@@ -66,11 +70,16 @@ TRAY_PIN = "1.18.0"
 TRAY_ASSET = "dsync-tray-linux-amd64"
 # the main processes /proc shows (the watch's oneshot service has none between its runs)
 PIDS = {"strih-browser-keeper.service": 4242, "bkshading-panel-app.service": 4343,
+        "dcontroller-panel-app.service": 4344,
         "companion-satellite.service": 4444, "strih-satellite-watch.service": 0, "dsync-tray.service": 4545,
         "strih-display-watch.service": 4646, "dtray.service": 4747,
         "intercom-tray.service": 4848}
 PANEL_CLASS = "bkshading-panel-app.Bkshading-panel-app"
-WIN = "0x01  0 %s  strih-snv Shading\n" % PANEL_CLASS
+# issue 1590: the dcontroller window = the same panel program run as dcontroller-panel-app
+DCONTROLLER_CLASS = "dcontroller-panel-app.Dcontroller-panel-app"
+DCONTROLLER_ARGV = ["--title", "Dcontroller", "--prgname", "dcontroller-panel-app",
+                    "--url", "https://dcontroller.newlevel.media/"]
+WIN = "0x01  0 %s  strih-snv Shading\n0x02  0 %s  strih-snv Dcontroller\n" % (PANEL_CLASS, DCONTROLLER_CLASS)
 
 
 def bash(body, env=None, sources=(LIB,), path_prepend=None, stdin=""):
@@ -280,11 +289,12 @@ def intercom_tray_env(tmp_path):
 
 
 def installed_home(tmp_path, *, unit_text=None, enabled=True, autostart=True, panel_cmd=None, satellite_exe=None,
-                   tray=True, tray_exe=None):
+                   tray=True, tray_exe=None, dcontroller_cmd=None):
     """A home + bin dir as step 16d leaves them (every unit + program from the checkout, enabled, started by
     the autostart) and a fake /proc with each unit's main process. `unit_text` replaces the panel unit;
     `satellite_exe` is where the Satellite main process's /proc/<pid>/exe points (default: the binary);
-    `tray` False leaves no dantesync tray binary, `tray_exe` is where the tray's /proc/<pid>/exe points."""
+    `tray` False leaves no dantesync tray binary, `tray_exe` is where the tray's /proc/<pid>/exe points;
+    `dcontroller_cmd` replaces the dcontroller window's argv (issue 1590)."""
     home = tmp_path / "home"
     unitdir = home / ".config/systemd/user"
     (unitdir / "graphical-session.target.wants").mkdir(parents=True)
@@ -315,6 +325,9 @@ def installed_home(tmp_path, *, unit_text=None, enabled=True, autostart=True, pa
         "strih-browser-keeper.service": ["/usr/bin/python3", str(bindir / "strih_browser_keeper.py"),
                                          "--state-file", "/run/user/1000/strih-browser-keeper.json"],
         "bkshading-panel-app.service": panel_cmd or ["/usr/bin/python3", str(bindir / "bkshading_panel_app.py")],
+        # issue 1590: the dcontroller window runs the SAME installed program with its own arguments
+        "dcontroller-panel-app.service": dcontroller_cmd or (["/usr/bin/python3", str(bindir / "bkshading_panel_app.py")]
+                                                             + DCONTROLLER_ARGV),
         # Chromium rewrites the browser process title, so the Satellite's argv proves nothing: its exe does
         "companion-satellite.service": ["companion-satellite", "--rewritten-title"],
         "dsync-tray.service": [str(tray_path)],

@@ -17,6 +17,7 @@ REPO = Path(__file__).resolve().parents[2]
 FLEET = REPO / "scripts" / "deploy-genlock-fleet.sh"
 # issue 1424: strih-display-watch.service (the display hotplug watch) runs on both roles.
 STRIH_APPS = ("strih-browser-keeper.service", "bkshading-panel-app.service",
+              "dcontroller-panel-app.service",  # issue 1590: strih only
               "companion-satellite.service", "strih-satellite-watch.timer", "dsync-tray.service",
               "strih-display-watch.service", "dtray.service", "intercom-tray.service")  # issue 1542: strih only
 STREAM_APPS = ("strih-browser-keeper.service", "strih-stream-monitor.service", "dsync-tray.service",
@@ -53,3 +54,4 @@ def test_the_warning_names_the_units_it_started():
     cmd = _start_cmd("stream-snv")
     assert "the session apps (%s) did not start" % " ".join(STREAM_APPS) in cmd
     assert "bkshading-panel-app" not in cmd and "companion-satellite" not in cmd
+    assert "dcontroller-panel-app" not in cmd
