@@ -30,7 +30,7 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from strih_pp_hub_fed_1439 import HUB_FED_PAIRS  # noqa: E402
+from strih_pp_hub_fed_1439 import hub_fed_text  # noqa: E402
 
 REPO = Path(__file__).resolve().parent.parent.parent
 SCRIPTS = REPO / "scripts"
@@ -134,6 +134,14 @@ def _boxes_with(tmp_path, box, pairs):
     return d
 
 
+def _hub_fed_boxes(tmp_path):
+    """The VBAN-era facts with strih-pp hub-fed through the ONE shared edit list (strih_pp_hub_fed_1439)."""
+    d = _boxes_with(tmp_path, "strih-pp", [])
+    f = d / "strih-pp.env"
+    f.write_text(hub_fed_text(f.read_text()))
+    return d
+
+
 
 def _header_define(name):
     m = re.search(r"#define\s+%s\s+([0-9]+)" % name, HEADER.read_text())
@@ -220,7 +228,7 @@ def test_a_strih_box_declares_all_four_program_facts_or_none(tmp_path, pairs):
 
 
 def test_a_hub_fed_strih_box_with_all_four_program_facts_none_still_loads(tmp_path):
-    d = _boxes_with(tmp_path, "strih-pp", HUB_FED_PAIRS)
+    d = _hub_fed_boxes(tmp_path)
     r = _bash('strih_box_load "$1"\nprintf "%s" "$(strih_lx_program_vban_port)"', "strih-pp",
               env={"STRIH_BOXES_DIR": str(d)})
     assert r.returncode == 0, r.stderr
@@ -268,7 +276,7 @@ def test_the_strih_pp_manifest_switches_asio_zvuk_to_lv1s_vban_source():
 
 
 def test_a_hub_fed_strih_manifest_carries_no_program_keys(tmp_path):
-    d = _boxes_with(tmp_path, "strih-pp", HUB_FED_PAIRS)
+    d = _hub_fed_boxes(tmp_path)
     r = _bash('strih_box_load "$1"\nobs_box_seed_manifest_json', "strih-pp", env={"STRIH_BOXES_DIR": str(d)})
     assert r.returncode == 0, r.stderr
     text = r.stdout
