@@ -64,5 +64,5 @@ def test_the_pin_gate_reads_the_version_and_shows_the_build():
     assert m.live_of("camera-box", "1.8.31+g0123456789") == ("ok", "1.8.31", "g0123456789")
     assert m.live_of("camera-box", "1.8.31") == ("ok", "1.8.31", None)
     assert m.live_of("camera-box", "1.8.31+") == ("unreadable", None, None)
-    row = m.grade_app("cam3", "camera-box", "1.8.31", None, "1.8.31+g0123456789")
+    row = m.grade_app("cam3", "camera-box", ["1.8.31"], None, "1.8.31+g0123456789")
     assert "PASS" in str(row) and "g0123456789" in str(row), row
