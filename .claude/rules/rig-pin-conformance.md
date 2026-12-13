@@ -5,6 +5,7 @@ paths:
   - "tests/python/test_rig_pin_conformance_1588.py"
   - "scripts/shading-release-boxes.txt"
   - "scripts/cambox-intercom-release.pin"
+  - "tests/python/test_rig_input_conformance_1592.py"
 ---
 
 # The rig pin conformance gate (issue 1588, owner 10.12.2026)
@@ -51,6 +52,33 @@ graded the relay / intercom / service pins or a scene's sender. Design: issue co
 - **Fail closed:** an unreadable pin, plan, read or scene list, a missing strih / stream address, a scene
   read past `RIG_PIN_SCENE_READ_TIMEOUT` (90 s), and a strih that is not the home `strih-snv` (the camera
   addresses are the home rig's) are all FAILs, never a pass.
+
+## The camera INPUT row (issue 1592)
+
+The 12.12.2026 Poprad concert: cam4 came up on its Teradek receiver's 1280x720 @ 25 fps and cam1 / cam3
+went black; every gate read green, none read the input. Every camera that ANSWERS now gets one
+`(input) camN / capture` row from its own `:8896/video.json` (`.claude/rules/cambox-video-stats.md`):
+
+- **The read:** `video=` in `rig_pin_read_cmd` -- `curl -fsS --max-time 3 http://127.0.0.1:8896/video.json`
+  on the box, newlines stripped (`unreadable` = no answer, `no-curl` = no curl). Inside the existing
+  ssh, so no second login and no dependency on the camera's port being routable from dev1. Every box
+  runs it (strih / stream answer `unreadable`, never graded).
+- **The grade** (`grade_input`, emitted by `grade_dir` after the box's pin rows): PASS only for
+  `INPUT_WIDTH` x `INPUT_HEIGHT` = 1920x1080 at `INPUT_FPS_MIN..MAX` = 59.94..60.06 fps (the negotiated
+  rate, never the measured window rate, which jitters around 60), a window at most
+  `INPUT_WINDOW_MAX_AGE_S` (30 s) older than `read_at`, and `black: false`. One fact beside the pins,
+  not per box. Inside the layout every other case FAILs (an unreadable page, a camera-box without
+  `capture_format` = a build before issue 1592, no window yet); outside it the same text is a NOTE.
+  A camera that did not answer gets no input row (its box row says so).
+- **The phone line:** an input FAIL reads `cam4: vstup 1280x720 @ 25 fps, treba 1920x1080 @ 60` /
+  `cam1: čierny obraz na vstupe` / `cam3: vstup sa nedá overiť`; the head names the input when only
+  inputs failed, pins + inputs together read `Rig NIE JE pripravený na event (verzie appiek alebo vstup
+  kamery)`, pins alone keep the issue-1588 head.
+- **Until the fleet runs a camera-box with the issue-1592 keys**, every layout camera reads FAIL
+  "serves no capture format": deploy the release to the camboxes before the next EVENT switch.
+- Tests: `tests/python/test_rig_input_conformance_1592.py` (the pure grade, the bash gate on the
+  issue-1588 fake rig, the read command run locally with a stub curl). The issue-1588 fake read carries
+  a healthy `video=` line by default (`HEALTHY_INPUT` in `test_rig_pin_conformance_1588.py`).
 
 ## Cameras outside the layout (ROZHODNUTÉ 11.12.2026 on issue 1588)
 
