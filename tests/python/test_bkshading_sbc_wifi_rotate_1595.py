@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """The handheld SBC's WiFi rotate (issue 1595, owner 13.12.2026: the rig WiFi gets a new password, the
 SSID stays). `scripts/bkshading-provision-sbc.sh --wifi-add` reads the new WiFi on STDIN and adds it as
-a SECOND network block of /etc/wpa_supplicant/wpa_supplicant-wlan0.conf with a higher priority= while
-the old block stays; `--wifi-drop-old` drops the old block once the board is COMPLETED on the new one.
+a SECOND network block of /etc/wpa_supplicant/wpa_supplicant-wlan0.conf BELOW the old one (a lower
+priority=, tagged id_str="bkshading-rotate-new"; supervisor ROZHODNUTÉ, ticket comment 7681103882: the
+board never tries the new key before the AP switch); `--wifi-drop-old` drops the old block once the
+board is COMPLETED on the tagged one and leaves the takeover's one-block shape.
 The pure conf decisions (scripts/lib/bkshading-sbc-wifi-rotate.sh) are tested directly, the modes
 through the provision harness of bkshading_sbc_fakes_808.py (a fake read-only root that the fake mount
 really flips, a stateful wpa_cli).
@@ -57,6 +59,8 @@ def _conf(*blocks, head="ctrl_interface=/run/wpa_supplicant\ncountry=SK\n"):
 
 OLD_BLOCK = ('ssid="%s"' % WIFI_SSID, "key_mgmt=WPA-PSK WPA-PSK-SHA256", "ieee80211w=1",
              'bgscan="simple:30:-65:300"', "psk=" + _psk(WIFI_PASS))
+NEW_BLOCK = OLD_BLOCK[:-1] + ("psk=" + _psk(NEW_PASS),)   # the takeover's shape with the new key
+TAG = 'id_str="bkshading-rotate-new"'
 
 
 # ---- the pure lib ---------------------------------------------------------------------------------
@@ -65,7 +69,18 @@ OLD_BLOCK = ('ssid="%s"' % WIFI_SSID, "key_mgmt=WPA-PSK WPA-PSK-SHA256", "ieee80
 def test_blocks_reads_the_takeovers_conf():
     rc, out = _rot("bkshading_sbc_wpa_conf_blocks", _conf(OLD_BLOCK))
     assert rc == 0, out
-    assert out.split("\n")[0].split("\t") == ["4", "10", "0", '"%s"' % WIFI_SSID, _psk(WIFI_PASS)]
+    assert out.split("\n")[0].split("\t") == ["4", "10", "0", '"%s"' % WIFI_SSID, _psk(WIFI_PASS), ""]
+
+
+def test_blocks_reads_a_negative_priority_and_the_rotate_tag():
+    rc, out = _rot("bkshading_sbc_wpa_conf_blocks", _conf(OLD_BLOCK, NEW_BLOCK[:-1] + ("priority=-1", TAG, NEW_BLOCK[-1])))
+    assert rc == 0, out
+    rows = [r.split("\t") for r in out.strip().split("\n")]
+    assert [(r[2], r[5]) for r in rows] == [("0", ""), ("-1", "new")]
+    # another id_str is no tag; a priority must still be a whole number
+    assert _rot("bkshading_sbc_wpa_conf_blocks", _conf(OLD_BLOCK + ('id_str="home"',)))[1].split("\t")[5].strip() == ""
+    for bad in ("priority=--1", "priority=-", "priority=1-"):
+        assert _rot("bkshading_sbc_wpa_conf_blocks", _conf(OLD_BLOCK + (bad,)))[0] == 1, bad
 
 
 def test_blocks_refuses_a_conf_it_does_not_understand_and_never_prints_a_value():
@@ -101,20 +116,23 @@ def test_ssid_canon_takes_a_hex_printable_ssid_for_the_quoted_one():
     assert _rot("bkshading_sbc_wpa_ssid_canon", '"a b"')[1].strip() == '"a b"'
 
 
-def test_add_keeps_every_old_line_and_adds_the_same_ssid_with_the_new_psk_above_it():
+def test_add_keeps_every_old_line_and_adds_the_same_ssid_with_the_new_psk_below_it():
+    """Supervisor ROZHODNUTÉ 7681103882: the new block BELOW the old one (priority one lower, so the
+    supplicant never picks it while the old key works) and tagged for --wifi-drop-old."""
     old = _conf(OLD_BLOCK)
     rc, out = _rot("bkshading_sbc_wpa_rotate_add_text", old, WIFI_SSID, _psk(NEW_PASS))
     assert rc == 0, out
     assert out.startswith(old), "every old line stays, byte for byte"
     added = out[len(old):]
     assert added.splitlines() == ["", "network={", '\tssid="%s"' % WIFI_SSID, "\tkey_mgmt=WPA-PSK WPA-PSK-SHA256",
-                                  "\tieee80211w=1", '\tbgscan="simple:30:-65:300"', "\tpriority=1",
-                                  "\tpsk=" + _psk(NEW_PASS), "}"]
-    # two blocks for ONE SSID, told apart by the PSK
+                                  "\tieee80211w=1", '\tbgscan="simple:30:-65:300"', "\tpriority=-1",
+                                  "\t" + TAG, "\tpsk=" + _psk(NEW_PASS), "}"]
+    # two blocks for ONE SSID, told apart by the PSK and the tag; the new one has the LOWER priority
     rc2, recs = _rot("bkshading_sbc_wpa_conf_blocks", out)
     rows = [r.split("\t") for r in recs.strip().split("\n")]
     assert [r[3] for r in rows] == ['"%s"' % WIFI_SSID] * 2
-    assert [(r[2], r[4]) for r in rows] == [("0", _psk(WIFI_PASS)), ("1", _psk(NEW_PASS))]
+    assert [(r[2], r[4], r[5]) for r in rows] == [("0", _psk(WIFI_PASS), ""), ("-1", _psk(NEW_PASS), "new")]
+    assert int(rows[1][2]) < int(rows[0][2])
     # the identity the --install re-run compares also tells them apart (by the PSK)
     ident = _rot("bkshading_sbc_wpa_conf_identity", out)[1]
     assert ident.count("network ssid=") == 2 and _psk(NEW_PASS) in ident and _psk(WIFI_PASS) in ident
@@ -132,33 +150,40 @@ def test_add_is_idempotent_and_a_third_network_is_refused():
     assert _psk(THIRD_PASS) not in out
 
 
-def test_add_keeps_a_hand_set_old_priority_below_the_new_one():
+def test_add_puts_the_new_block_below_a_hand_set_old_priority():
     rc, out = _rot("bkshading_sbc_wpa_rotate_add_text", _conf(OLD_BLOCK + ("priority=7",)), WIFI_SSID, _psk(NEW_PASS))
-    assert rc == 0 and "\tpriority=8\n" in out, out
+    assert rc == 0 and "\tpriority=6\n" in out, out
 
 
-STATUS_NEW = "bssid=92:0d:ab:03:67:07\nssid=%s\nid=1\nwpa_state=COMPLETED\n" % WIFI_SSID
+def test_add_refuses_a_single_block_that_still_carries_the_rotate_tag():
+    rc, out = _rot("bkshading_sbc_wpa_rotate_add_text", _conf(OLD_BLOCK + (TAG,)), WIFI_SSID, _psk(NEW_PASS))
+    assert rc == 1 and "still carries the rotate tag" in out, out
+
+
+STATUS_NEW = ("bssid=92:0d:ab:03:67:07\nssid=%s\nid=1\nid_str=bkshading-rotate-new\nwpa_state=COMPLETED\n"
+              % WIFI_SSID)
 
 
 def _two():
     return _rot("bkshading_sbc_wpa_rotate_add_text", _conf(OLD_BLOCK), WIFI_SSID, _psk(NEW_PASS))[1]
 
 
-def test_drop_keeps_only_the_new_network_once_the_board_is_on_its_id():
+def test_drop_keeps_only_the_new_network_once_the_board_is_on_the_tagged_block():
     two = _two()
     rc, out = _rot("bkshading_sbc_wpa_rotate_drop_text", two, STATUS_NEW)
     assert rc == 0, out
     old_id, text = out.split("\n", 1)
     assert old_id == "0"
-    assert _psk(WIFI_PASS) not in text and _psk(NEW_PASS) in text
-    assert text.startswith("ctrl_interface=/run/wpa_supplicant\ncountry=SK\n\nnetwork={\n"), text
-    assert text.count("network={") == 1 and "\n\n\n" not in text
+    # the takeover's one-block shape again, with the new key: no priority, no tag
+    assert text == _conf(NEW_BLOCK), text
     assert _rot("bkshading_sbc_wpa_rotate_drop_text", text, STATUS_NEW)[0] == 3   # one network: nothing to drop
 
 
 def test_drop_refuses_while_the_board_is_not_completed_on_the_new_id():
     two = _two()
-    for status in (STATUS_NEW.replace("id=1", "id=0"),                       # still on the old key
+    for status in (STATUS_NEW.replace("id=1\nid_str=bkshading-rotate-new\n", "id=0\n"),  # still on the old key
+                   STATUS_NEW.replace("id=1", "id=0"),                       # the tag on another network id
+                   STATUS_NEW.replace("bkshading-rotate-new", "home"),       # another id_str
                    STATUS_NEW.replace("COMPLETED", "4WAY_HANDSHAKE"),        # the new key being tried
                    STATUS_NEW.replace("ssid=%s" % WIFI_SSID, "ssid=other"),  # another WiFi on id 1
                    ""):                                                      # no supplicant answered
@@ -167,10 +192,13 @@ def test_drop_refuses_while_the_board_is_not_completed_on_the_new_id():
         assert _psk(NEW_PASS) not in out and _psk(WIFI_PASS) not in out
 
 
-def test_drop_refuses_equal_priorities_and_more_than_two_networks():
-    same = _conf(OLD_BLOCK, OLD_BLOCK[:-1] + ("psk=" + _psk(NEW_PASS),))
-    rc, out = _rot("bkshading_sbc_wpa_rotate_drop_text", same, STATUS_NEW)
-    assert rc == 1 and "priority" in out, out
+def test_drop_refuses_without_exactly_one_tagged_block_and_more_than_two_networks():
+    untagged = _conf(OLD_BLOCK, NEW_BLOCK[:-1] + ("priority=-1", NEW_BLOCK[-1]))
+    rc, out = _rot("bkshading_sbc_wpa_rotate_drop_text", untagged, STATUS_NEW)
+    assert rc == 1 and "id_str" in out, out
+    both = _conf(OLD_BLOCK + (TAG,), NEW_BLOCK[:-1] + ("priority=-1", TAG, NEW_BLOCK[-1]))
+    rc, out = _rot("bkshading_sbc_wpa_rotate_drop_text", both, STATUS_NEW)
+    assert rc == 1 and "id_str" in out, out
     three = _conf(OLD_BLOCK, OLD_BLOCK + ("priority=1",), OLD_BLOCK + ("priority=2",))
     assert _rot("bkshading_sbc_wpa_rotate_drop_text", three, STATUS_NEW)[0] == 1
 
@@ -225,12 +253,13 @@ def test_wifi_add_adds_the_same_ssid_with_the_new_key_and_reconfigures_after_the
         assert conf.startswith(before.rstrip("\n")), "the old block stays, byte for byte"
         assert conf.count('ssid="%s"' % WIFI_SSID) == 2
         assert "psk=" + _psk(WIFI_PASS) in conf and "psk=" + _psk(NEW_PASS) in conf
-        assert conf.index("psk=" + _psk(WIFI_PASS)) < conf.index("priority=1") < conf.index("psk=" + _psk(NEW_PASS))
+        assert conf.index("psk=" + _psk(WIFI_PASS)) < conf.index("priority=-1") < conf.index(TAG) \
+            < conf.index("psk=" + _psk(NEW_PASS))
         assert stat.S_IMODE(os.stat(paths["wpa_conf"]).st_mode) == 0o600
         assert _mounts(root) == ["-o remount,rw /", "-o remount,ro /"]
         # the running supplicant is told only AFTER the root is read-only again (the ro-window doctrine)
         assert _state(root)["reconfigured"] == [RO_OPTS], _state(root)
-        assert "run --wifi-drop-old" in r.stdout
+        assert "run --wifi-drop-old" in r.stdout and "keeps the old key until the AP switches" in r.stdout
         # never the passphrase or a PSK in the output; the passphrase never on an argv
         for secret in (NEW_PASS, _psk(NEW_PASS), _psk(WIFI_PASS)):
             assert secret not in r.stdout and secret not in r.stderr
@@ -358,7 +387,8 @@ def test_a_refused_remove_network_gets_the_two_network_conf_back():
         assert r1.returncode == 0, (r1.stdout, r1.stderr)
         two = _read(paths["wpa_conf"])
         r2, _c2, _b2 = _run_provision("--wifi-drop-old", root, env_extra=env,
-                                      net_state=_net_state(network_id=1, remove_reply="FAIL"))
+                                      net_state=_net_state(network_id=1, id_str="bkshading-rotate-new",
+                                                           remove_reply="FAIL"))
         assert r2.returncode == 1 and "the previous conf is back" in r2.stderr, (r2.stdout, r2.stderr)
         assert _read(paths["wpa_conf"]) == two
     finally:
@@ -395,12 +425,14 @@ def test_wifi_drop_old_after_the_board_joined_the_new_key():
         r2, _c2, _b2 = _run_provision("--wifi-drop-old", root, env_extra=env, net_state=_net_state(network_id=0))
         assert r2.returncode == 1 and "not on the new network yet" in r2.stderr, (r2.stdout, r2.stderr)
         assert _read(paths["wpa_conf"]) == two and _mounts(root) == []
-        # COMPLETED on the new key (id 1): the old block goes, from the file and the running supplicant
-        r3, _c3, _b3 = _run_provision("--wifi-drop-old", root, env_extra=env, net_state=_net_state(network_id=1))
+        # COMPLETED on the new key (id 1, the tag): the old block goes, from the file and the supplicant
+        r3, _c3, _b3 = _run_provision("--wifi-drop-old", root, env_extra=env,
+                                      net_state=_net_state(network_id=1, id_str="bkshading-rotate-new"))
         assert r3.returncode == 0, (r3.stdout, r3.stderr)
         conf = _read(paths["wpa_conf"])
         assert "psk=" + _psk(WIFI_PASS) not in conf and "psk=" + _psk(NEW_PASS) in conf
         assert conf.count("network={") == 1 and stat.S_IMODE(os.stat(paths["wpa_conf"]).st_mode) == 0o600
+        assert "priority" not in conf and "id_str" not in conf, "the takeover's shape again"
         assert _mounts(root) == ["-o remount,rw /", "-o remount,ro /"]
         assert _state(root)["removed"] == [["0", RO_OPTS]], _state(root)
         assert "reconfigured" not in _state(root), "the live link is not dropped: remove_network only"

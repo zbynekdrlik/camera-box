@@ -131,6 +131,8 @@ if name == "wpa_cli":
         print("bssid=%s\nfreq=2437\nssid=%s\nid=%s\nmode=station\nkey_mgmt=WPA2-PSK\n"
               "wpa_state=%s\nip_address=10.77.9.165"
               % (st["bssid"], st.get("ssid", "newlevel.media"), st.get("network_id", 0), st["wpa_state"]))
+        if st.get("id_str"):  # issue 1595: wpa_cli prints the current network's id_str when it has one
+            print("id_str=%s" % st["id_str"])
     elif cmd == "signal_poll":
         print("RSSI=%s\nLINKSPEED=65\nNOISE=9999\nFREQUENCY=2437" % st["rssi"])
     elif cmd == "reassociate":
