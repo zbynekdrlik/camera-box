@@ -18,6 +18,8 @@ paths:
   - "scripts/lib/bkshading-sbc-wifi-probe.sh"
   - "systemd/bkshading-wifi-heal.service"
   - "systemd/bkshading-wifi-heal.timer"
+  - "scripts/lib/bkshading-sbc-wifi-rotate.sh"
+  - "tests/python/test_bkshading_sbc_wifi_rotate_1595.py"
 ---
 
 # bkshading handheld SBC — provisioning, the read-only root, the arm64 relay deploy (issue 808)
@@ -352,6 +354,59 @@ the relay/cloudflared provisioning canon but with two deliberate deltas + one go
   is the owner's/supervisor's rig step. Transports stay USB-PTP (gphoto2/libusb) / USB-Eth REST —
   NEVER Bluetooth; a gphoto2 camera is a USB device, not a network link, so the netplan `enx*`
   CDC-NCM trap (#1155) does not touch the handheld.
+
+## A new rig WiFi password: `--wifi-add`, then `--wifi-drop-old` (issue 1595, owner 13.12.2026)
+
+The rig WiFi gets a new password and keeps its SSID (ticket comment 7680257934). The board must hold
+the new key before the AP switches, and lose the old one after.
+- **`--wifi-add`** reads `SSID=` and `PASSWORD=` lines on STDIN (the tally-wifi.conf shape; never an
+  argv, never a terminal: a tty on stdin is refused). The PSK comes from `derive_psk`, shared with the
+  takeover (wpa_passphrase on stdin; a ready 64-hex key as is). It adds a SECOND block for the same SSID
+  with the new PSK and `priority=` one above the old block's; every old line stays byte for byte. The
+  same network again (same SSID AND PSK) changes nothing, exit 0. A conf that already holds two networks
+  is refused: finish the rotate first.
+- **`--wifi-drop-old`** drops the old block only when `wpa_cli status` reads `wpa_state=COMPLETED` with
+  `id=` the new block's network id. The supplicant numbers blocks in file order after the add's
+  reconfigure, and the SSID reads the same on both. A printable SSID must match too. The running
+  supplicant then gets `remove_network <old id>`; there is no reconfigure, so the live link stays up.
+  One block = nothing to drop, exit 0.
+- **Old and new are told apart by the PSK** (the add's "already there", `bkshading_sbc_wpa_conf_identity`)
+  and by the network id, never by the SSID.
+- **The pure decisions are `scripts/lib/bkshading-sbc-wifi-rotate.sh`.** `bkshading_sbc_wpa_conf_blocks`
+  refuses (one reason line, never a value) anything it does not understand:
+  - a block key outside ssid / psk / key_mgmt / ieee80211w / bgscan / priority / scan_ssid, or a key
+    repeated in one block;
+  - a quoted psk, a priority that is not a whole number, an ssid neither quoted nor hex;
+  - a stray or nested brace, an unclosed block, no block at all.
+
+  The drop also refuses equal priorities and more than two blocks. Every refusal exits 1 with nothing
+  changed.
+- **The write is the `--install` window:** `remount,rw` only on a ro root, a temp file + rename at 0600.
+  The root is then READ back as `ro`, and only after that does `wpa_cli` run (the ro-window doctrine). A
+  root left writable = exit 1, the supplicant untouched; the board reads the new conf at its next boot.
+  A wpa_cli reply other than `OK` = exit 1 naming `wpa_cli -i wlan0 reconfigure` or a reboot.
+- **Expected effect of the same SSID (from wpa_supplicant's temp-disable logic, not yet seen live):**
+  while the AP still has the old password, the supplicant tries the higher-priority new key first after
+  the add's reconfigure and after every reconnect. That try fails with WRONG_KEY; the block is set aside
+  (`CTRL-EVENT-SSID-TEMP-DISABLED`, 10 s growing to 5 min) and the board joins with the old key, so each
+  retry is a short drop until the switch. After the switch the old key fails the same way and the board
+  joins with the new one; then run `--wifi-drop-old`.
+- **The block shape is ONE function,** `bkshading_sbc_wpa_network_block`; the takeover's
+  `bkshading_sbc_wpa_conf_text` writes through it with the same bytes. That changed
+  `bkshading-sbc-runtime.sh`, which the heal installs. A board's `--check` reads the heal as differing
+  until `--install` is re-run from this checkout. That re-run keeps the conf, also in the middle of a rotate.
+- **Live runbook (supervisor, per board, the rig idle):**
+  1. Copy the current `scripts/` dir and re-run `--install`.
+  2. Pipe the values from dev1's secret store into `--wifi-add` on the ssh session's stdin
+     (`airuleset.py secret exec`, one exec per file). Never type them, never put them on an argv.
+  3. After the AP switch, once `wpa_cli -i wlan0 status` shows the new network id: `--wifi-drop-old`,
+     then `--check`.
+- **Tests:** `tests/python/test_bkshading_sbc_wifi_rotate_1595.py`. The fakes gained:
+  - `FAKE_ROOT_OPTS_FILE`: findmnt reads it and the fake mount flips it; `FAKE_MOUNT_RO_STAYS_RW=1` is a
+    zero-exit ro remount that leaves the root rw;
+  - wpa_cli `status` with `id` / `ssid` from the state, and `reconfigure` / `remove_network` recording the
+    root mode they ran under;
+  - `_run_provision(stdin_text=..., stdin=...)`.
 
 ## The handheld registers itself; no SBC address is ever configured (owner ruling 28.10.2026)
 
