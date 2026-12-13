@@ -81,6 +81,8 @@ def test_blocks_refuses_a_conf_it_does_not_understand_and_never_prints_a_value()
         "no psk": _conf(OLD_BLOCK[:-1]),
         "bad priority": _conf(OLD_BLOCK + ("priority=high",)),
         "bad ssid": _conf(('ssid=nothex',) + OLD_BLOCK[1:]),
+        # review round 1: a hidden-SSID flag the new block would not carry
+        "scan_ssid": _conf(OLD_BLOCK + ("scan_ssid=1",)),
         "not key=value": "ctrl_interface=/run/wpa_supplicant\nwhat is this\n",
     }
     for why, text in bad.items():
@@ -326,14 +328,57 @@ def test_wifi_add_never_touches_the_supplicant_when_the_root_stays_writable():
         shutil.rmtree(root, ignore_errors=True)
 
 
-def test_wifi_add_fails_loud_when_the_supplicant_does_not_take_the_conf():
+def test_a_supplicant_that_does_not_take_the_conf_gets_the_previous_one_back():
+    """Review round 1: a conf the running supplicant refuses (reconfigure FAIL) must not stay on disk:
+    the board would boot into a supplicant that cannot start, on its only link. The previous text goes
+    back in a second rw window, and nothing has changed."""
     root, env = _board()
     try:
+        paths = _sbc_paths(root)
+        before = _read(paths["wpa_conf"])
         r, _c, _b = _run_provision("--wifi-add", root, env_extra=env, stdin_text=_wifi(),
                                    net_state=_net_state(reconfigure_reply="FAIL"))
         assert r.returncode == 1 and "answered 'FAIL'" in r.stderr, (r.stdout, r.stderr)
-        assert "psk=" + _psk(NEW_PASS) in _read(_sbc_paths(root)["wpa_conf"])   # the conf is written
-        assert _mounts(root)[-1] == "-o remount,ro /"
+        assert "the previous conf is back" in r.stderr and "nothing changed" in r.stderr, r.stderr
+        assert _read(paths["wpa_conf"]) == before
+        assert stat.S_IMODE(os.stat(paths["wpa_conf"]).st_mode) == 0o600
+        assert _mounts(root) == ["-o remount,rw /", "-o remount,ro /"] * 2
+        assert "reboot" not in r.stderr
+        for secret in (NEW_PASS, _psk(NEW_PASS), _psk(WIFI_PASS)):
+            assert secret not in r.stdout + r.stderr
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+
+
+def test_a_refused_remove_network_gets_the_two_network_conf_back():
+    root, env = _board()
+    try:
+        paths = _sbc_paths(root)
+        r1, _c, _b = _run_provision("--wifi-add", root, env_extra=env, stdin_text=_wifi())
+        assert r1.returncode == 0, (r1.stdout, r1.stderr)
+        two = _read(paths["wpa_conf"])
+        r2, _c2, _b2 = _run_provision("--wifi-drop-old", root, env_extra=env,
+                                      net_state=_net_state(network_id=1, remove_reply="FAIL"))
+        assert r2.returncode == 1 and "the previous conf is back" in r2.stderr, (r2.stdout, r2.stderr)
+        assert _read(paths["wpa_conf"]) == two
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+
+
+def test_wifi_add_refuses_an_ssid_wpa_supplicant_cannot_read():
+    """Review round 1: a 33-byte SSID passed wpa_passphrase and produced a conf the supplicant (and the
+    rotate's own parser) refuses."""
+    rc, out = _rot("bkshading_sbc_wpa_rotate_add_text", _conf(OLD_BLOCK), "s" * 33, _psk(NEW_PASS, "s" * 33))
+    assert rc == 1 and "1-32 bytes" in out, out
+    assert _rot("bkshading_sbc_wpa_rotate_add_text", _conf(OLD_BLOCK), "s" * 32, _psk(NEW_PASS, "s" * 32))[0] == 0
+    root, env = _board()
+    try:
+        paths = _sbc_paths(root)
+        before = _read(paths["wpa_conf"])
+        os.remove(paths["mount_log"]) if os.path.exists(paths["mount_log"]) else None
+        r, _c, _b = _run_provision("--wifi-add", root, env_extra=env, stdin_text=_wifi(ssid="s" * 33))
+        assert r.returncode == 1 and "1-32 bytes" in r.stderr and "nothing changed" in r.stderr, r.stderr
+        assert _read(paths["wpa_conf"]) == before and _mounts(root) == []
     finally:
         shutil.rmtree(root, ignore_errors=True)
 
