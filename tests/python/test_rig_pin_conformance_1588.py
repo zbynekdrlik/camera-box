@@ -71,11 +71,20 @@ STRIH_IP, STREAM_IP = "10.77.9.202", "10.77.9.204"
 JXS = "camera_box_jxs_source"
 
 
-def box_read(camera_box="absent", relay="absent", dsync=None, intercom="absent", service="absent"):
+# issue 1592: every read carries the box's own `:8896/video.json` line; by default a healthy 1080p60,
+# non-black camera input (the read's input grade sits in tests/python/test_rig_input_conformance_1592.py).
+HEALTHY_INPUT = json.dumps({
+    "schema": 1, "node": "cam", "read_at": "2026-12-12T17:00:03Z",
+    "capture_format": {"width": 1920, "height": 1080, "fps": 60.0}, "capture_fps": 60.0,
+    "luma_p99": 180, "black": False, "capture_window_at": "2026-12-12T17:00:00Z"})
+
+
+def box_read(camera_box="absent", relay="absent", dsync=None, intercom="absent", service="absent",
+             video=HEALTHY_INPUT):
     return "\n".join([
         f"camera-box={camera_box}", f"relay={relay}", "root=ro,relatime",
         f"dsync=dantesync {dsync or DSYNC_PIN}", f"intercom-cambox={intercom}",
-        f"bkshading-service={service}", "END", ""])
+        f"bkshading-service={service}", f"video={video}", "END", ""])
 
 
 def clean_cam(cam, **over):
