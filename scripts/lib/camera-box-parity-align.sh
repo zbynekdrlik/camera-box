@@ -28,6 +28,8 @@
 _CBPA_HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=scripts/lib/cambox-offline-ack.sh
 . "$_CBPA_HERE/cambox-offline-ack.sh"
+# shellcheck source=scripts/lib/build-id.sh
+. "$_CBPA_HERE/build-id.sh"
 # shellcheck source=scripts/lib/ci-build-job-run.sh
 . "$_CBPA_HERE/ci-build-job-run.sh"
 
@@ -260,7 +262,9 @@ cambox_align_deploy() {
   chmod +x "$bin" 2>/dev/null || true
   local ver
   ver="$(cambox_align_binary_version "$bin")"
-  if [ "$ver" != "$candidate" ]; then
+  # issue 1593: the build reads `X.Y.Z+g<commit>`: the release part must be the candidate AND the build
+  # the candidate commit (build_id_matches_candidate, scripts/lib/build-id.sh).
+  if ! build_id_matches_candidate "$ver" "$candidate" "$(cambox_align_candidate_sha)"; then
     echo "[0/8] camera-box parity auto-align (#1244): the commit-resolved ci.yml build reports version ${ver:-<unreadable>}, not the candidate ${candidate} -- NOT deploying a stale/mismatched build (belt-and-braces guard; the gate refuses and self-heals once the candidate's own ci.yml build is confirmed)." >&2
     [ -n "$dist" ] && rm -rf "$dist"
     return 1

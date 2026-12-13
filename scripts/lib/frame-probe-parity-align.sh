@@ -36,6 +36,8 @@ _FPPA_HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$_FPPA_HERE/cambox-offline-ack.sh"
 # shellcheck source=scripts/lib/ci-build-job-run.sh
 . "$_FPPA_HERE/ci-build-job-run.sh"
+# shellcheck source=scripts/lib/build-id.sh
+. "$_FPPA_HERE/build-id.sh"
 
 # --- PURE decision (no network, no SSH -- unit-tested by sourcing this file) -------------------
 
@@ -274,7 +276,9 @@ frame_probe_align_resolve_ci_bin() {
     # The align DECISION keys on the sha, so unlike the 1202 sibling (whose deploy is unreachable
     # once the version is NOCANDIDATE) an empty candidate here would otherwise disable the guard
     # entirely and deploy an artifact whose version was never verified -- "never align blindly".
-    if [ -z "$candidate" ] || [ "$ver" != "$candidate" ]; then
+    # issue 1593: the build reads `X.Y.Z+g<commit>`; the release part must be the candidate AND the
+    # build must be the candidate commit (build_id_matches_candidate, scripts/lib/build-id.sh).
+    if ! build_id_matches_candidate "$ver" "$candidate" "$(frame_probe_align_candidate_sha)"; then
       echo "[0/8] frame-probe parity auto-align (#1138): candidate version=${candidate:-<unresolved>}, newest ci.yml probe build=${ver:-<unreadable>} -- NOT deploying (candidate unresolved, or its own ci.yml build not published yet; self-heals once it completes)." >&2
       printf ''
       return 0

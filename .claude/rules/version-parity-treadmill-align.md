@@ -8,6 +8,8 @@ paths:
   - "tests/frame_probe_parity_align_1138.rs"
   - "tests/camera_box_version_gate.rs"
   - "tests/frame_probe_deploy_1138.rs"
+  - "scripts/lib/build-id.sh"
+  - "tests/python/test_align_build_id_1593.py"
 ---
 
 # camera-box version-parity treadmill + the pre-[0/8] auto-align (issue 1202)
@@ -235,6 +237,19 @@ while main was 1.8.11) leaves the fleet MIXED. The [0/8] auto-align aligns only 
 release E2E refuses at `camera-box-version-gate` (`cam5 1.8.12 PIN-DRIFT ... NEWER than main`) about a
 minute in. Before opening a release PR, put every tested box back on main:
 `CAMERA_SET="cam5" scripts/deploy-fleet.sh` (the main head's ci.yml artifact; it also checks the relay pin).
+
+## The version guard reads the build's commit (issue 1593, 13.12.2026)
+
+`camera-box --version` (and `camera-box-probe --version`) print `camera-box X.Y.Z+g<10 hex>` since
+4b399f42fc. Both aligns' version guards read the last `--version` token, so a literal compare with the
+Cargo.toml candidate refused the candidate's own artifact (release 1.8.31 E2E 49124594286 attempt 3,
+the frame-probe align: `newest ci.yml probe build=1.8.31+g3efd322dad -- NOT deploying`). Both guards now
+call `build_id_matches_candidate VERSION CANDIDATE SHA` (`scripts/lib/build-id.sh`): the release part
+must be the candidate AND the build must be `g` + the first 10 hex of the candidate commit (the SAME
+`*_candidate_sha` the artifact was resolved by). A binary with no build part (older than 1593) passes
+on the release alone; a build with no sha to check refuses. Any NEW reader of a camera-box `--version`
+token that compares it with a version reads the release part (`build_id_release`), never the raw token.
+Tests: `tests/python/test_align_build_id_1593.py`.
 
 ## Router entry (moved from CLAUDE.md, issue 1552)
 
