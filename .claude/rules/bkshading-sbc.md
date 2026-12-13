@@ -378,7 +378,9 @@ the new key before the AP switches, and lose the old one after.
   - The kept block loses its `priority=` and `id_str=` lines: the conf is the takeover's one-block shape
     again, ready for the next rotate.
   - The running supplicant gets `remove_network <old id>`; there is no reconfigure, so the live link
-    stays up.
+    stays up. Until its next reconfigure or boot it keeps the new block's `priority=-1` and tag in memory,
+    so `wpa_cli status` still shows `id_str=bkshading-rotate-new`: harmless with one network, not a
+    failed drop.
   - One block = nothing to drop, exit 0.
 - **Old and new are told apart by the PSK** (the add's "already there", `bkshading_sbc_wpa_conf_identity`),
   the tag and the network id, never by the SSID.
@@ -386,8 +388,9 @@ the new key before the AP switches, and lose the old one after.
   refuses (one reason line, never a value) anything it does not understand:
   - a block key outside ssid / psk / key_mgmt / ieee80211w / bgscan / priority / id_str, or a key
     repeated in one block (`scan_ssid` too: the new block would not carry a hidden-SSID flag);
-  - a quoted psk, a priority that is not a whole number (a leading `-` is fine), an id_str that is not
-    quoted text, an ssid neither quoted nor hex;
+  - a quoted psk, a priority that is not a whole number or has a leading zero (a leading `-` is fine;
+    wpa_supplicant reads `010` as octal 8, review round 2), an id_str that is not quoted text, an ssid
+    neither quoted nor hex;
   - a stray or nested brace, an unclosed block, no block at all.
 
   The drop also refuses no tag, two tags and more than two blocks. Every refusal exits 1 with nothing
@@ -404,8 +407,10 @@ the new key before the AP switches, and lose the old one after.
 - **Why below (wpa_supplicant 2.10 source, not yet seen live):** `bgscan simple` hands each scan to the
   normal network selection, which takes the highest priority group first. A COMPLETED link on another
   block than the picked one is left ("different network block").
-  - **Before the AP switch** the old key works: the old block is always picked and the new key is never
-    tried. No drop.
+  - **Before the AP switch** the old key works: the old block is picked and the new key is tried only
+    while the old block is set aside. wpa_supplicant counts any disconnect during the 4-way handshake as
+    WRONG_KEY, so a transient failure (a weak-signal roam) gives the new key one attempt after a 10 s
+    set-aside: about the outage one block would have had anyway, never a periodic drop.
   - **After the switch** the old key fails (WRONG_KEY). The old block is set aside
     (`CTRL-EVENT-SSID-TEMP-DISABLED`, 10 s growing to 120 s, 300 s after 50 failures) and the board joins
     with the new key. Every bgscan scan after that set-aside runs out (30 s below -65 dBm, 300 s above)

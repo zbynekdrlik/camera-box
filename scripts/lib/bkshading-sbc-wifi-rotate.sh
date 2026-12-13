@@ -6,8 +6,9 @@
 # 7680257934). `bkshading-provision-sbc.sh --wifi-add` adds the new network as a SECOND block of
 # /etc/wpa_supplicant/wpa_supplicant-wlan0.conf BELOW the old one: `priority=` one lower and the tag
 # `id_str="bkshading-rotate-new"` (supervisor ROZHODNUTÉ, ticket comment 7681103882). The supplicant
-# picks the highest priority group first, so the board never tries the new key while the old one works;
-# after the AP switch the old key fails and the board joins with the new one. `--wifi-drop-old` removes
+# picks the highest priority group first, so the board tries the new key only while the old block is
+# set aside (a failed 4-way handshake: before the switch only a transient one); after the AP switch the
+# old key fails and the board joins with the new one. `--wifi-drop-old` removes
 # the old block once the board is COMPLETED on the tagged one, and leaves the takeover's one-block shape
 # (no priority, no tag). This lib holds the pure decisions: it parses the conf, refuses one it does not
 # understand, and builds the new text by editing the old one. The script does the rw window, the write
@@ -78,11 +79,13 @@ bkshading_sbc_wpa_rotate_field() {
 # rc 1 + ONE reason line when the conf is not one the rotate understands: a line that is not a comment,
 # a `key=value` or a block brace; a block inside a block or a `}` outside one; an unknown or repeated key
 # in a block; an ssid that is neither quoted (1-32 bytes) nor hex; a psk that is not 64 hex (a quoted
-# passphrase is not rotated); a priority that is not a whole number; an id_str that is not a quoted
+# passphrase is not rotated); a priority that is not a whole number or has a leading zero (wpa_supplicant
+# reads 010 as octal 8, so a decimal reading here could put the new block above the old one); an id_str
+# that is not a quoted
 # text; a block without ssid or psk; an unclosed block; no block at all.
 bkshading_sbc_wpa_conf_blocks() {
   local LC_ALL=C text="${1:-}" line n=0 in_net=0 start=0 key val ssid="" psk="" prio="" tag="" seen="" out=""
-  local keys lower='abcdefghijklmnopqrstuvwxyz' digit='0123456789' hexd='0123456789abcdefABCDEF'
+  local keys lower='abcdefghijklmnopqrstuvwxyz' digit='0123456789' nonzero='123456789' hexd='0123456789abcdefABCDEF'
   keys=" $(bkshading_sbc_wpa_rotate_block_keys | tr '\n' ' ')"
   while [ -n "$text" ]; do
     line="${text%%$'\n'*}"
@@ -132,7 +135,10 @@ bkshading_sbc_wpa_conf_blocks() {
             psk="${val,,}"
             ;;
           priority)
-            if ! [[ "$val" =~ ^-?[${digit}]{1,6}$ ]]; then printf 'line %d: a priority that is not a whole number\n' "$n"; return 1; fi
+            if ! [[ "$val" =~ ^-?(0|[${nonzero}][${digit}]{0,5})$ ]]; then
+              printf 'line %d: a priority that is not a whole number without a leading zero\n' "$n"
+              return 1
+            fi
             if [ "${val:0:1}" = - ]; then prio=$((-10#${val#-})); else prio=$((10#$val)); fi
             ;;
           id_str)
@@ -152,14 +158,14 @@ bkshading_sbc_wpa_conf_blocks() {
   printf '%s' "$out"
 }
 
-# bkshading_sbc_wpa_rotate_add_text TEXT SSID PSK -> the conf with the new network added after the old
-# one as its own block with priority = the old one's - 1 and the rotate tag, every old line kept (rc 0);
-# nothing (rc 3:
-# that network, the same SSID AND the same PSK, is already a block of the conf); or ONE refusal line
-# (rc 1: a conf the rotate does not understand, one that already holds two networks (a rotate under
-# way), a single block that still carries the tag, an SSID wpa_supplicant cannot read, or a result the
-# parser would not read back). The PSK
-# arrives as a function argument, which never reaches a process's argv.
+# bkshading_sbc_wpa_rotate_add_text TEXT SSID PSK -> one of:
+#   rc 0: the conf with the new network added after the old one as its own block, priority = the old
+#         one's - 1 and the rotate tag, every old line kept;
+#   rc 3: nothing (that network, the same SSID AND the same PSK, is already a block of the conf);
+#   rc 1: ONE refusal line (a conf the rotate does not understand, one that already holds two networks
+#         (a rotate under way), a single block that still carries the tag, an SSID wpa_supplicant
+#         cannot read, or a result the parser would not read back).
+# The PSK arrives as a function argument, which never reaches a process's argv.
 bkshading_sbc_wpa_rotate_add_text() {
   local text="${1:-}" ssid="${2:-}" psk="${3,,}" recs rec want n=0 prio=0 tag="" out
   recs="$(bkshading_sbc_wpa_conf_blocks "$text")" || { printf '%s\n' "$recs"; return 1; }
@@ -181,7 +187,7 @@ bkshading_sbc_wpa_rotate_add_text() {
     return 1
   fi
   if [ "$tag" = new ]; then
-    printf 'its only block still carries the rotate tag (id_str="%s"): remove that line by hand, then run again\n' \
+    printf 'its only block still carries the rotate tag (id_str="%s"): remove that line by hand (mount -o remount,rw / first, remount,ro after), then run again\n' \
       "$(bkshading_sbc_wpa_rotate_tag)"
     return 1
   fi
