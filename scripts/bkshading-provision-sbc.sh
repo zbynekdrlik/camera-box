@@ -82,15 +82,11 @@ set -euo pipefail
 #              STRIH_BKSHADING_RELAYS give the sinks; an unlisted board refuses, exit 1, nothing
 #              changed) and move a stale /etc/fake-hwclock.data forward from a synchronized clock;
 #              enable-only, effective at the next reboot. Refuses (exit 2) on a cambox: setup-device.sh owns a cambox's root.
-#   --wifi-add       (issue 1595) a new rig WiFi beside the old one: reads `SSID=` + `PASSWORD=` lines on
-#              STDIN (never argv, never a terminal), adds that network as a second block of the supplicant
-#              conf with a higher priority= (the old block stays: the board keeps the old key until the AP
-#              switches), then `wpa_cli reconfigure` once the root is read-only again. The same network
-#              already there = nothing changed, exit 0.
-#   --wifi-drop-old  (issue 1595) once the board is COMPLETED on the new network (its network id in
-#              `wpa_cli status`), drops the old block and `wpa_cli remove_network`s it; one block = exit 0.
-#              Both refuse (exit 1, nothing changed) a conf they do not understand
-#              (scripts/lib/bkshading-sbc-wifi-rotate.sh) and write in the same rw window as --install.
+#   --wifi-add / --wifi-drop-old  (issue 1595) a new rig WiFi password: add reads `SSID=` + `PASSWORD=`
+#              on STDIN (never argv or a terminal) and adds a 2nd block with a higher priority= (the old
+#              one stays), drop-old drops the old block once the board is COMPLETED on the new one. Then
+#              wpa_cli reconfigure / remove_network; a refused one restores the previous conf. Rules:
+#              .claude/rules/bkshading-sbc.md (the same-SSID retries, the lib bkshading-sbc-wifi-rotate.sh).
 #
 # Exit codes: 0 = OK; 1 = not fully provisioned + remediation printed (or the root / the WiFi config
 # could not be read); 2 = bad argument / run on a cambox.
@@ -617,8 +613,33 @@ read_rotate_stdin() {
   [ -n "$ssid" ] && [ -n "$pass" ] || wifi_refuse "stdin carried no SSID= line or no PASSWORD= line"
 }
 
+# Write conf text $1 (0600, temp + rename) in the --install rw window, then READ the root back. Returns
+# 2 = the root could not be made writable (nothing written), 3 = the write failed, 1 = the root stays
+# writable (said on stderr). The caller touches the running supplicant only on 0.
+rotate_write() {
+  local opts mode
+  opts="$(read_root_opts)"
+  mode="$(ro_root_mount_mode "$opts")"
+  [ "$mode" != unknown ] || return 2
+  if [ "$mode" = ro ]; then
+    "$MOUNT" -o remount,rw / || return 2
+    ROOT_WAS_RO=1
+    trap 'restore_root_mode || true' EXIT
+  fi
+  # called in an `||` list, so errexit is off in here: every step checks its own result
+  (umask 077 && printf '%s\n' "$1" >"$WPA_CONF.tmp.$$") && chmod 0600 "$WPA_CONF.tmp.$$" \
+    && mv -f "$WPA_CONF.tmp.$$" "$WPA_CONF" || return 3
+  [ "$mode" = ro ] || return 0
+  trap - EXIT
+  restore_root_mode || return 1
+  opts="$(read_root_opts)"
+  [ "$(ro_root_mount_mode "$opts")" = ro ] && return 0
+  echo "ERROR: the root is not read-only after the remount ('$opts')" >&2
+  return 1
+}
+
 do_wifi_rotate() {  # $1 = add | drop-old
-  local step="$1" text out rc=0 status opts mode reply cmd old_id="" ssid="" pass="" psk=""
+  local step="$1" text prev out rc=0 status reply cmd old_id="" ssid="" pass="" psk=""
   local wpa=(timeout "$(bkshading_sbc_wifi_tool_timeout_s)" "$WPA_CLI" -p "$(bkshading_sbc_wpa_ctrl_dir)" -i "$WIFI_IFACE")
   echo "[bkshading-provision-sbc] --wifi-$step (issue 1595: the rig WiFi's new password beside the old one)"
   if [ -e "$CAMBOX_MARKER" ]; then
@@ -628,6 +649,7 @@ do_wifi_rotate() {  # $1 = add | drop-old
   [ -z "$(bkshading_sbc_wifi_missing_tools "$WPA_CLI")" ] || wifi_refuse "$WPA_CLI not found -- the rotate needs wpa_cli"
   [ -r "$WPA_CONF" ] || wifi_refuse "$WPA_CONF missing or unreadable -- run --install first (it takes the WiFi over)"
   text="$(<"$WPA_CONF")" # holds the PSKs: compared and edited, never printed
+  prev="$text"
   if [ "$step" = add ]; then
     read_rotate_stdin
     derive_psk "$ssid" "$pass" "the PASSWORD= line"
@@ -650,23 +672,18 @@ do_wifi_rotate() {  # $1 = add | drop-old
         echo "OK: $WPA_CONF holds one network -- nothing to drop, nothing changed"; fi
       exit 0
       ;;
-    *) wifi_refuse "$WPA_CONF: $out" ;;
+    1) wifi_refuse "$WPA_CONF: $out" ;;
+    *) wifi_refuse "$WPA_CONF: the rotate lib returned $rc" ;; # never print its output: it may hold PSKs
   esac
-  opts="$(read_root_opts)"
-  mode="$(ro_root_mount_mode "$opts")"
-  [ "$mode" != unknown ] || wifi_refuse "could not read the root mount options (findmnt -n -o OPTIONS / = '$opts')"
-  if [ "$mode" = ro ]; then
-    "$MOUNT" -o remount,rw / || wifi_refuse "'mount -o remount,rw /' failed"
-    ROOT_WAS_RO=1
-    trap 'restore_root_mode || true' EXIT
-  fi
-  (
-    umask 077
-    printf '%s\n' "$out" >"$WPA_CONF.tmp.$$"
-  )
+  rc=0
+  rotate_write "$out" || rc=$?
   out=""
-  chmod 0600 "$WPA_CONF.tmp.$$"
-  mv -f "$WPA_CONF.tmp.$$" "$WPA_CONF"
+  case "$rc" in
+    0) ;;
+    2) wifi_refuse "the root mode could not be read, or 'mount -o remount,rw /' failed" ;;
+    3) echo "ERROR: writing $WPA_CONF failed -- the running supplicant was not touched" >&2; exit 1 ;;
+    *) echo "ERROR: the running supplicant was not touched; the board reads the new $WPA_CONF at its next boot" >&2; exit 1 ;;
+  esac
   if [ "$step" = add ]; then
     echo "  wrote $WPA_CONF (0600): the new network for SSID '$ssid' with a higher priority, the old one kept"
     cmd=reconfigure
@@ -674,26 +691,22 @@ do_wifi_rotate() {  # $1 = add | drop-old
     echo "  wrote $WPA_CONF (0600): the old network (id $old_id) dropped, the new one kept"
     cmd="remove_network $old_id"
   fi
-  if [ "$mode" = ro ]; then
-    trap - EXIT
-    restore_root_mode || exit 1
-    opts="$(read_root_opts)"
-    if [ "$(ro_root_mount_mode "$opts")" != ro ]; then
-      echo "ERROR: the root is not read-only after the remount ('$opts') -- the running supplicant was not" >&2
-      echo "       touched ($cmd not sent); reboot the board, it reads the new conf at boot" >&2
-      exit 1
-    fi
-  fi
   # shellcheck disable=SC2086 # cmd = the wpa_cli command and its argument, two words on purpose
   reply="$("${wpa[@]}" $cmd 2>&1 || true)"
   if [ "$reply" != OK ]; then
-    echo "ERROR: $WPA_CONF is written, but 'wpa_cli $cmd' answered '${reply:-nothing}' -- the running" >&2
-    echo "       supplicant still holds the old set; run 'wpa_cli -i $WIFI_IFACE reconfigure' (a short reconnect) or reboot" >&2
+    # the supplicant keeps its old set when it refuses a conf: put the old text back, never a reboot into it
+    echo "ERROR: 'wpa_cli $cmd' answered '${reply:-nothing}' -- restoring the previous $WPA_CONF" >&2
+    rc=0
+    rotate_write "$prev" || rc=$?
+    prev=""
+    [ "$rc" = 0 ] || { echo "ERROR: restoring it failed (rc $rc; 1 = restored, the root stays writable): check $WPA_CONF before any reboot" >&2; exit 1; }
+    echo "       the previous conf is back -- nothing changed (after a timed-out wpa_cli: 'wpa_cli -i $WIFI_IFACE reconfigure')" >&2
     exit 1
   fi
+  prev=""
   if [ "$step" = add ]; then
-    echo "OK: the supplicant re-read its conf: it takes the new key as soon as the AP has it (the old one meanwhile);"
-    echo "    run --wifi-drop-old once 'wpa_cli -i $WIFI_IFACE status' shows it on the new network"
+    echo "OK: the supplicant re-read its conf; until the AP switches it retries the new key now and then (short"
+    echo "    drops, see the rule); run --wifi-drop-old once 'wpa_cli -i $WIFI_IFACE status' shows the new network id"
   else
     echo "OK: the old network is gone from the conf and from the running supplicant"
   fi

@@ -23,9 +23,9 @@
 # airuleset:script-ok source-only lib — set -euo pipefail would leak into the sourcing shell (ci-testing-gotchas)
 
 # The keys a network block may carry for the rotate to understand it: what the takeover and the rotate
-# write, plus scan_ssid (a hidden-SSID flag a hand-written block may hold). Any other key (an
-# sae_password, an EAP identity, a WEP key) is refused, never guessed at.
-bkshading_sbc_wpa_rotate_block_keys() { printf '%s\n' ssid psk key_mgmt ieee80211w bgscan priority scan_ssid; }
+# write. Any other key (an sae_password, an EAP identity, a WEP key, a hidden-SSID scan_ssid the new
+# block would not carry) is refused, never guessed at.
+bkshading_sbc_wpa_rotate_block_keys() { printf '%s\n' ssid psk key_mgmt ieee80211w bgscan priority; }
 
 # The canonical form of an `ssid=` value: the form bkshading_sbc_wpa_ssid_value writes for those bytes
 # (quoted printable ASCII without a double quote, else lower-case hex), so a hand-written hex value of
@@ -144,12 +144,14 @@ bkshading_sbc_wpa_conf_blocks() {
 # bkshading_sbc_wpa_rotate_add_text TEXT SSID PSK -> the conf with the new network added after the old
 # one as its own block with priority = the old one's + 1, every old line kept (rc 0); nothing (rc 3:
 # that network, the same SSID AND the same PSK, is already a block of the conf); or ONE refusal line
-# (rc 1: a conf the rotate does not understand, or one that already holds two networks, a rotate under
-# way). The PSK arrives as a function argument, which never reaches a process's argv.
+# (rc 1: a conf the rotate does not understand, one that already holds two networks (a rotate under
+# way), an SSID wpa_supplicant cannot read, or a result the parser would not read back). The PSK
+# arrives as a function argument, which never reaches a process's argv.
 bkshading_sbc_wpa_rotate_add_text() {
-  local text="${1:-}" ssid="${2:-}" psk="${3,,}" recs rec want n=0 prio=0
+  local text="${1:-}" ssid="${2:-}" psk="${3,,}" recs rec want n=0 prio=0 out
   recs="$(bkshading_sbc_wpa_conf_blocks "$text")" || { printf '%s\n' "$recs"; return 1; }
   want="$(bkshading_sbc_wpa_ssid_value "$ssid")"
+  if ! bkshading_sbc_wpa_rotate_ssid_ok "$want"; then printf 'the new SSID is not 1-32 bytes\n'; return 1; fi
   while [ -n "$recs" ]; do
     rec="${recs%%$'\n'*}"
     if [ "$rec" = "$recs" ]; then recs=""; else recs="${recs#*$'\n'}"; fi
@@ -164,8 +166,18 @@ bkshading_sbc_wpa_rotate_add_text() {
     printf 'it holds %d networks: a rotate is under way -- finish it with --wifi-drop-old once the board is on the new one\n' "$n"
     return 1
   fi
-  printf '%s\n' "${text%$'\n'}"
-  bkshading_sbc_wpa_network_block "$ssid" "$psk" "$((prio + 1))"
+  out="$(printf '%s\n' "${text%$'\n'}"; bkshading_sbc_wpa_network_block "$ssid" "$psk" "$((prio + 1))")"
+  bkshading_sbc_wpa_rotate_readable "$out" || return 1
+  printf '%s\n' "$out"
+}
+
+# The text the rotate writes must parse again (a last guard before the rw window): prints the refusal
+# and returns 1 otherwise. Never prints the text.
+bkshading_sbc_wpa_rotate_readable() {
+  local why
+  why="$(bkshading_sbc_wpa_conf_blocks "${1:-}")" && return 0
+  printf 'the result would not read back (%s)\n' "${why%%$'\t'*}"
+  return 1
 }
 
 # bkshading_sbc_wpa_rotate_drop_text TEXT STATUS -> line 1 = the OLD block's network id, then the conf
@@ -214,5 +226,6 @@ bkshading_sbc_wpa_rotate_drop_text() {
     if [ "$n" -eq $((old_from - 1)) ] && [ -z "${line//[[:space:]]/}" ]; then continue; fi
     out+="$line"$'\n'
   done
+  bkshading_sbc_wpa_rotate_readable "$out" || return 1
   printf '%s\n%s' "$old" "$out"
 }
