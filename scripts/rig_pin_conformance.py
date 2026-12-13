@@ -23,6 +23,12 @@ This module is the PURE decision (pytest, no rig). scripts/lib/rig-pin-conforman
                      the layout is not at this venue, its scene is a NOTE).
   phone              the rows on stdin -> one plain Slovak line for the EVENT Discord confirmation.
 
+issue 1592 (the 12.12.2026 Poprad concert: cam4 ran on the Teradek receiver's 1280x720 @ 25 fps, cam1 /
+cam3 went black, nothing flagged it): every camera that answers also gets ONE `(input) camN / capture`
+row from its own `:8896/video.json` (the `video=` line of the same read): 1920x1080 at 59.94..60.06 fps,
+a 5-s capture window at most 30 s old and a picture that is not black, else FAIL inside the layout and
+NOTE outside it; an unreadable page or a camera-box without the format fails closed inside it.
+
 Every row is `PASS|FAIL|NOTE (pin) <box> / <app>: ...` or `... (scene) Cam N / <input>: ...`; exit 0 =
 no FAIL, 1 = a FAIL, and for `scenes` 3 = a FAIL that may heal by itself (only JPEG XS inputs whose
 sender has not delivered a window yet: a camera-box that just restarted). A box outside the layout that
@@ -30,11 +36,13 @@ does not answer is a NOTE; inside the layout (the strih's STRIH_CAMERAS or the m
 strih / stream boxes) it FAILs. Anything unreadable fails closed, never reads as a pass.
 """
 import argparse
+import calendar
 import collections
 import json
 import os
 import re
 import sys
+import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 APPS = ("camera-box", "dsync", "bkshading-relay", "intercom-cambox", "bkshading-service")
@@ -193,6 +201,78 @@ def grade_box(plan, read_text):
             for app in apps]
 
 
+# --------------------------------------------------------------------------- the input grade (issue 1592)
+
+# The one input every rig camera delivers: the Cam Links capture the camera's 1080p60 (59.94 = 60000/1001
+# included). A constant beside the pins, never per box.
+INPUT_WIDTH, INPUT_HEIGHT = 1920, 1080
+INPUT_FPS_MIN, INPUT_FPS_MAX = 59.94, 60.06
+# camera-box folds a window every 5 s; a newer window than this proves the capture still delivers.
+INPUT_WINDOW_MAX_AGE_S = 30
+INPUT_NEEDS = f"needs {INPUT_WIDTH}x{INPUT_HEIGHT} @ 60"
+
+
+def _num(v):
+    return v if isinstance(v, (int, float)) and not isinstance(v, bool) else None
+
+
+def _fps_text(fps):
+    return "?" if fps is None else f"{fps:g}"
+
+
+def _utc_epoch(text):
+    """`2026-12-12T17:00:00Z` (camera-box's rfc3339_utc) -> unix seconds, None when it is not that shape."""
+    try:
+        return calendar.timegm(time.strptime(text, "%Y-%m-%dT%H:%M:%SZ"))
+    except (TypeError, ValueError):
+        return None
+
+
+def input_verdict(raw):
+    """The box's `video=` value (camera-box's /video.json on one line) -> (ok, text)."""
+    if not raw or raw in ("unreadable", "no-curl"):
+        return False, f"the input could not be read ({raw or 'no video= line'}: :8896/video.json gave nothing)"
+    try:
+        doc = json.loads(raw)
+    except ValueError:
+        doc = None
+    if not isinstance(doc, dict):
+        return False, "the input could not be read (:8896/video.json is not a JSON object)"
+    fmt = doc.get("capture_format")
+    if not isinstance(fmt, dict):
+        return False, "camera-box serves no capture format (a build before issue 1592) -- the input is unverified"
+    width, height, fps = _num(fmt.get("width")), _num(fmt.get("height")), _num(fmt.get("fps"))
+    if (width, height) != (INPUT_WIDTH, INPUT_HEIGHT) or fps is None or not INPUT_FPS_MIN <= fps <= INPUT_FPS_MAX:
+        size = f"{width if width is not None else '?'}x{height if height is not None else '?'}"
+        return False, f"reads {size} @ {_fps_text(fps)} fps, {INPUT_NEEDS}"
+    black, p99 = doc.get("black"), _num(doc.get("luma_p99"))
+    window, read_at = _utc_epoch(doc.get("capture_window_at")), _utc_epoch(doc.get("read_at"))
+    if window is None or not isinstance(black, bool) or p99 is None:
+        return False, "no 5-s capture window yet -- the picture is unverified"
+    if read_at is not None and read_at - window > INPUT_WINDOW_MAX_AGE_S:
+        return False, (f"the newest 5-s capture window is {read_at - window} s old (over {INPUT_WINDOW_MAX_AGE_S} s) "
+                       "-- the capture stopped delivering")
+    if black:
+        return False, f"the picture is black (luma p99={p99})"
+    return True, f"{width}x{height} @ {_fps_text(fps)} fps, picture luma p99={p99}"
+
+
+def grade_input(plan, read_text):
+    """A camera that answered -> its ONE `(input) <cam> / capture` row; [] for a strih / stream box or a
+    camera whose read is incomplete (its box row already names that)."""
+    if plan["role"] != "cambox":
+        return []
+    read = parse_read(read_text)
+    if read is None:
+        return []
+    ok, text = input_verdict(read.get("video"))
+    if ok:
+        return [row("PASS", "input", plan["name"], "capture", text)]
+    if plan["layout"] == "1":
+        return [row("FAIL", "input", plan["name"], "capture", text)]
+    return [row("NOTE", "input", plan["name"], "capture", f"{text} -- outside the layout: not graded")]
+
+
 def read_dir(directory):
     """Every `<NN>-<box>.plan` in DIRECTORY, in name order -> [(stem, plan | None, read text | None)];
     None when the directory is unreadable."""
@@ -227,6 +307,7 @@ def grade_dir(directory):
             rows.append(row("FAIL", "pin", stem, "gate", "a malformed plan"))
             continue
         rows.extend(grade_box(plan, text))
+        rows.extend(grade_input(plan, text))
     return rows, not _failed(rows)
 
 
@@ -421,20 +502,35 @@ def _obs_rpc(host, port, password):
 
 # --------------------------------------------------------------------------- the owner's phone line
 
-_ROW_RE = re.compile(r"^FAIL \((pin|scene)\) (.+?) / (.+?): (.*)$")
+_ROW_RE = re.compile(r"^FAIL \((pin|scene|input)\) (.+?) / (.+?): (.*)$")
 _READ_PIN_RE = re.compile(r"^reads (.+?), pin (.+)$")
+_READ_INPUT_RE = re.compile(r"^reads (.+?), needs (.+)$")
 PHONE_MAX_ITEMS = 6
+
+
+def _input_item(box, text):
+    m = _READ_INPUT_RE.match(text)
+    if m:
+        return f"{box}: vstup {m.group(1)}, treba {m.group(2)}"
+    if text.startswith("the picture is black"):
+        return f"{box}: čierny obraz na vstupe"
+    return f"{box}: vstup sa nedá overiť"
 
 
 def phone_line(rows):
     """The FAIL rows -> ONE plain Slovak line for the EVENT Discord confirmation (rig-mode puts it on top),
-    "" when nothing failed. Names each box / app with the version read and its pin; never a command."""
-    items = []
+    "" when nothing failed. Names each box / app with the version read and its pin, each camera input with
+    what it reads (issue 1592); never a command."""
+    items, scopes = [], set()
     for r in rows:
         m = _ROW_RE.match(r.strip())
         if not m:
             continue
         scope, box, what, text = m.groups()
+        scopes.add(scope)
+        if scope == "input":
+            items.append(_input_item(box, text))
+            continue
         if scope == "scene":
             items.append(f"{box}: {what} bez obrazu" if what != "items" else f"{box}: nič neukazuje")
             continue
@@ -448,8 +544,13 @@ def phone_line(rows):
     if not items:
         return ""
     more = f" a ďalšie ({len(items) - PHONE_MAX_ITEMS})" if len(items) > PHONE_MAX_ITEMS else ""
-    return ("⚠️ Verzie appiek v rigu NESEDIA s dohodnutými pinmi, rig NIE JE pripravený na event: "
-            + "; ".join(items[:PHONE_MAX_ITEMS]) + more + ". Napíš Claudovi, nech to opraví.")
+    if scopes == {"input"}:
+        head = "⚠️ Vstup kamery NIE JE v poriadku, rig NIE JE pripravený na event: "
+    elif "input" in scopes:
+        head = "⚠️ Rig NIE JE pripravený na event (verzie appiek alebo vstup kamery): "
+    else:
+        head = "⚠️ Verzie appiek v rigu NESEDIA s dohodnutými pinmi, rig NIE JE pripravený na event: "
+    return head + "; ".join(items[:PHONE_MAX_ITEMS]) + more + ". Napíš Claudovi, nech to opraví."
 
 
 _LAYOUT_NOTE_RE = re.compile(r"^NOTE \(scene\) (Cam [0-9]+) / .*-- cam[0-9]+ " + re.escape(AWAY_ANSWERING) + ": ")
