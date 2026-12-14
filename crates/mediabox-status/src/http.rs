@@ -2,7 +2,6 @@
 
 use crate::status::{self, ServiceStatus};
 use crate::switch::{self, Refusal};
-use crate::systemd::UnitState;
 use crate::Config;
 use axum::body::Bytes;
 use axum::extract::{ConnectInfo, Path, State};
@@ -150,12 +149,7 @@ async fn run_switch(
     let before_facts = status::gather_service(svc.clone()).await;
     let (before_status, _) = status::assemble_service(&before_facts);
     let before = before_status.state.as_str();
-    let units: Vec<(UnitState, String)> = before_status
-        .units
-        .iter()
-        .map(|u| (u.state, u.active.clone()))
-        .collect();
-    let settled = switch::settled(&units, want);
+    let settled = switch::settled(&before_facts.units, want);
     if !settled && manifest.root == crate::manifest::RootDecl::Ro {
         if let crate::rootfs::RootMode::Rw = crate::rootfs::read_root_mode().await {
             let error = format!(
@@ -170,7 +164,7 @@ async fn run_switch(
     let applied = if settled {
         None
     } else {
-        Some(switch::apply(&svc, want, &dirs).await)
+        Some(switch::apply(&svc, want, &dirs, &before_facts.units).await)
     };
     let (services, _) = status::services_status(&manifest.services).await;
     let after = state_of(&services, &id);

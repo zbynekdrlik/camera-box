@@ -18,7 +18,7 @@
 use crate::manifest::{Manifest, ServiceDef};
 use crate::rootfs::{self, RootMode};
 use crate::runner::{self, CHANGE_TIMEOUT, READ_TIMEOUT};
-use crate::systemd::{self, UnitState};
+use crate::systemd::{self, UnitProps};
 use axum::http::StatusCode;
 use serde::Deserialize;
 use std::os::unix::fs::MetadataExt;
@@ -130,16 +130,57 @@ pub fn decide<'m>(
     Ok((svc, parse_body(body)?))
 }
 
-/// The service's state as the switch sees it: the main unit's on/off, and whether every unit already
-/// is where WANT puts it (then nothing is changed and no window is opened).
-pub fn settled(units: &[(UnitState, String)], want: Want) -> bool {
+/// A unit-file state that is switched on for good (survives a reboot); `enabled-runtime` /
+/// `linked-runtime` live in /run and are gone at the next boot.
+fn persistent_on(unit_file_state: &str) -> bool {
+    matches!(
+        unit_file_state,
+        "enabled" | "static" | "alias" | "indirect" | "generated" | "linked"
+    )
+}
+
+fn running(active: &str) -> bool {
+    matches!(active, "active" | "activating" | "reloading")
+}
+
+/// Already where WANT puts it, so nothing is changed and no window is opened. Off = every unit masked
+/// for good (loaded as masked AND masked on disk, never a runtime mask or a merely disabled unit) and not
+/// running; on = every unit loaded, enabled for good and active. An unreadable unit is never settled.
+pub fn settled(units: &[Result<UnitProps, String>], want: Want) -> bool {
     !units.is_empty()
-        && units.iter().all(|(state, active)| match want {
-            Want::Off => {
-                *state == UnitState::Off
-                    && !matches!(active.as_str(), "active" | "activating" | "reloading")
+        && units.iter().all(|u| match (u, want) {
+            (Ok(p), Want::Off) => {
+                p.load_state == "masked"
+                    && p.unit_file_state == "masked"
+                    && !running(&p.active_state)
             }
-            Want::On => *state == UnitState::On && active == "active",
+            (Ok(p), Want::On) => {
+                p.load_state == "loaded"
+                    && persistent_on(&p.unit_file_state)
+                    && p.active_state == "active"
+            }
+            (Err(_), _) => false,
+        })
+}
+
+/// The unit files are already where WANT puts them, so only the runtime part (a stop or a start) is
+/// left and no rw window is needed. Off = every unit masked for good (loaded + on disk); on = every unit
+/// loaded, enabled for good and without this agent's mask link in DIR.
+pub fn files_in_place(
+    units: &[Result<UnitProps, String>],
+    names: &[String],
+    want: Want,
+    dir: &Path,
+) -> bool {
+    !units.is_empty()
+        && units.iter().zip(names).all(|(u, name)| match (u, want) {
+            (Ok(p), Want::Off) => p.load_state == "masked" && p.unit_file_state == "masked",
+            (Ok(p), Want::On) => {
+                p.load_state == "loaded"
+                    && persistent_on(&p.unit_file_state)
+                    && std::fs::symlink_metadata(dir.join(name)).is_err()
+            }
+            (Err(_), _) => false,
         })
 }
 
@@ -192,12 +233,14 @@ fn write_mask(dir: &Path, unit: &str, owner: Option<(u32, u32)>) -> Result<(), S
             link.display()
         ));
     }
-    if !dir.is_dir() {
-        std::fs::create_dir_all(dir)
-            .map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
+    // Every directory this creates (a user's ~/.config/systemd/user.control, or a parent missing
+    // before it) belongs to that user, never root.
+    let missing: Vec<&Path> = dir.ancestors().take_while(|a| !a.is_dir()).collect();
+    for d in missing.into_iter().rev() {
+        std::fs::create_dir(d).map_err(|e| format!("cannot create {}: {e}", d.display()))?;
         if let Some((uid, gid)) = owner {
-            std::os::unix::fs::chown(dir, Some(uid), Some(gid))
-                .map_err(|e| format!("cannot chown {}: {e}", dir.display()))?;
+            std::os::unix::fs::chown(d, Some(uid), Some(gid))
+                .map_err(|e| format!("cannot chown {}: {e}", d.display()))?;
         }
     }
     std::os::unix::fs::symlink("/dev/null", &link)
@@ -258,14 +301,21 @@ async fn sysctl(user: Option<&str>, args: &[&str]) -> Result<(), String> {
 
 /// The change itself, by the ro-window doctrine (`.claude/rules/ro-window.md`):
 ///
-/// - off: `systemctl stop` (before the window), then inside it `disable --no-reload` + the mask link,
-///   close, `daemon-reload`;
-/// - on: inside the window the mask link removed, `unmask --no-reload`, `enable --no-reload`; close;
-///   `daemon-reload`; `start` only after a verified close and only when every step before it held.
+/// - off: `systemctl stop` (before any window), then inside it `disable --no-reload` + the mask link,
+///   the verified close, `daemon-reload`;
+/// - on: inside the window the mask link removed, `unmask --no-reload`, `enable --no-reload`; the
+///   verified close; `daemon-reload`; `start` only after a verified close and only when every step
+///   before it held.
 ///
-/// A rw root (strih / stream boxes, an SBC before its first ro boot) opens no window. An unreadable root
-/// mode refuses the change before anything is touched.
-pub async fn apply(svc: &ServiceDef, want: Want, dirs: &MaskDirs) -> Applied {
+/// A rw root (strih / stream boxes) opens no window; neither does a change whose unit files are already
+/// in place (BEFORE = the units' properties read just before). Nothing runs after a failed close, not
+/// even `daemon-reload`. An unreadable root mode refuses the change before anything is touched.
+pub async fn apply(
+    svc: &ServiceDef,
+    want: Want,
+    dirs: &MaskDirs,
+    before: &[Result<UnitProps, String>],
+) -> Applied {
     let user = svc.user.as_deref();
     let mut applied = Applied::default();
     let mode = rootfs::read_root_mode().await;
@@ -285,6 +335,7 @@ pub async fn apply(svc: &ServiceDef, want: Want, dirs: &MaskDirs) -> Applied {
             return applied;
         }
     };
+    let files_ready = files_in_place(before, &svc.units, want, &dir);
     if want == Want::Off {
         for unit in svc.units.iter().rev() {
             if let Err(e) = sysctl(user, &["stop", unit]).await {
@@ -293,50 +344,60 @@ pub async fn apply(svc: &ServiceDef, want: Want, dirs: &MaskDirs) -> Applied {
             }
         }
     }
-    if mode == RootMode::Ro {
-        if let Err(e) = rootfs::open_rw().await {
-            applied.error = Some(match want {
-                Want::Off => format!("{e}; the service is STOPPED but still enabled (it starts again at the next boot)"),
-                Want::On => e,
-            });
-            return applied;
+    let mut errors: Vec<String> = Vec::new();
+    if !files_ready {
+        if mode == RootMode::Ro {
+            if let Err(e) = rootfs::open_rw().await {
+                applied.error = Some(match want {
+                    Want::Off => format!(
+                        "{e}; the service is STOPPED but still enabled (it starts again at the next boot)"
+                    ),
+                    Want::On => e,
+                });
+                return applied;
+            }
+            applied.window = true;
         }
-        applied.window = true;
-    }
-    let mut step_error = None;
-    for unit in &svc.units {
-        let r = match want {
-            Want::Off => match sysctl(user, &["disable", "--no-reload", unit]).await {
-                Ok(()) => write_mask(&dir, unit, owner),
-                Err(e) => Err(e),
-            },
-            Want::On => match remove_mask(&dir, unit) {
-                Ok(()) => match sysctl(user, &["unmask", "--no-reload", unit]).await {
-                    Ok(()) => sysctl(user, &["enable", "--no-reload", unit]).await,
+        for unit in &svc.units {
+            let r = match want {
+                Want::Off => match sysctl(user, &["disable", "--no-reload", unit]).await {
+                    Ok(()) => write_mask(&dir, unit, owner),
                     Err(e) => Err(e),
                 },
-                Err(e) => Err(e),
-            },
+                Want::On => match remove_mask(&dir, unit) {
+                    Ok(()) => match sysctl(user, &["unmask", "--no-reload", unit]).await {
+                        Ok(()) => sysctl(user, &["enable", "--no-reload", unit]).await,
+                        Err(e) => Err(e),
+                    },
+                    Err(e) => Err(e),
+                },
+            };
+            if let Err(e) = r {
+                errors.push(e);
+                break;
+            }
+        }
+        let closed = if applied.window {
+            rootfs::close_ro().await
+        } else {
+            Ok(())
         };
-        if let Err(e) = r {
-            step_error = Some(e);
-            break;
+        match closed {
+            Ok(()) => {
+                if let Err(e) = sysctl(user, &["daemon-reload"]).await {
+                    errors.push(e);
+                }
+            }
+            Err(e) => {
+                errors.push(e);
+                errors.push(
+                    "no daemon-reload either (run it once the root reads ro): the changed unit files \
+                     are not loaded yet"
+                        .to_string(),
+                );
+            }
         }
     }
-    let close_error = if applied.window {
-        rootfs::close_ro().await.err()
-    } else {
-        None
-    };
-    let reload_error = sysctl(user, &["daemon-reload"]).await.err();
-    let mut errors: Vec<String> = [
-        step_error.clone(),
-        close_error.clone(),
-        reload_error.clone(),
-    ]
-    .into_iter()
-    .flatten()
-    .collect();
     if want == Want::On {
         if errors.is_empty() {
             for unit in &svc.units {
@@ -435,22 +496,136 @@ mod tests {
         assert!(r.error.contains("not set up on this box: mode 644"));
     }
 
+    fn p(load: &str, file: &str, active: &str) -> Result<UnitProps, String> {
+        Ok(UnitProps {
+            load_state: load.into(),
+            active_state: active.into(),
+            unit_file_state: file.into(),
+        })
+    }
+
     #[test]
-    fn settled_means_every_unit_already_there() {
-        let on = (UnitState::On, "active".to_string());
-        let off = (UnitState::Off, "inactive".to_string());
-        assert!(settled(std::slice::from_ref(&off), Want::Off));
-        assert!(settled(&[on.clone(), on.clone()], Want::On));
-        assert!(!settled(std::slice::from_ref(&on), Want::Off));
-        assert!(!settled(std::slice::from_ref(&off), Want::On));
-        assert!(!settled(&[on.clone(), off.clone()], Want::On));
-        assert!(!settled(&[(UnitState::On, "failed".into())], Want::On));
-        assert!(!settled(&[(UnitState::Off, "active".into())], Want::Off));
-        assert!(!settled(
-            &[(UnitState::Absent, "inactive".into())],
-            Want::Off
+    fn settled_means_every_unit_already_there_for_good() {
+        let masked = p("masked", "masked", "inactive");
+        let on = p("loaded", "enabled", "active");
+        assert!(settled(std::slice::from_ref(&masked), Want::Off));
+        assert!(settled(
+            &[on.clone(), p("loaded", "static", "active")],
+            Want::On
         ));
-        assert!(!settled(&[], Want::Off));
+        for (units, want, why) in [
+            (
+                vec![p("loaded", "disabled", "inactive")],
+                Want::Off,
+                "disabled is not masked",
+            ),
+            (
+                vec![p("loaded", "masked-runtime", "inactive")],
+                Want::Off,
+                "a runtime mask",
+            ),
+            (
+                vec![p("loaded", "masked", "inactive")],
+                Want::Off,
+                "a mask not loaded yet",
+            ),
+            (
+                vec![p("masked", "masked", "active")],
+                Want::Off,
+                "still running",
+            ),
+            (
+                vec![on.clone(), p("loaded", "disabled", "inactive")],
+                Want::Off,
+                "one unit on",
+            ),
+            (
+                vec![p("loaded", "enabled-runtime", "active")],
+                Want::On,
+                "a runtime enable",
+            ),
+            (
+                vec![p("loaded", "enabled", "failed")],
+                Want::On,
+                "not running",
+            ),
+            (
+                vec![p("loaded", "masked", "active")],
+                Want::On,
+                "masked on disk",
+            ),
+            (vec![masked.clone()], Want::On, "off"),
+            (vec![Err("x".into())], Want::Off, "unreadable"),
+            (vec![], Want::Off, "no unit"),
+        ] {
+            assert!(!settled(&units, want), "{why}");
+        }
+    }
+
+    #[test]
+    fn files_in_place_needs_no_window() {
+        let d = tempfile::tempdir().unwrap();
+        let names = vec!["a.service".to_string()];
+        assert!(files_in_place(
+            &[p("loaded", "enabled", "failed")],
+            &names,
+            Want::On,
+            d.path()
+        ));
+        assert!(files_in_place(
+            &[p("masked", "masked", "active")],
+            &names,
+            Want::Off,
+            d.path()
+        ));
+        assert!(!files_in_place(
+            &[p("loaded", "disabled", "inactive")],
+            &names,
+            Want::On,
+            d.path()
+        ));
+        assert!(!files_in_place(
+            &[p("loaded", "disabled", "inactive")],
+            &names,
+            Want::Off,
+            d.path()
+        ));
+        assert!(!files_in_place(
+            &[Err("x".into())],
+            &names,
+            Want::On,
+            d.path()
+        ));
+        std::os::unix::fs::symlink("/dev/null", d.path().join("a.service")).unwrap();
+        assert!(
+            !files_in_place(
+                &[p("loaded", "enabled", "failed")],
+                &names,
+                Want::On,
+                d.path()
+            ),
+            "our mask link is still on disk"
+        );
+    }
+
+    #[test]
+    fn a_new_mask_directory_and_its_missing_parents_are_created() {
+        let d = tempfile::tempdir().unwrap();
+        let dir = d.path().join("home/op/.config/systemd/user.control");
+        let me = std::fs::metadata(d.path()).unwrap();
+        write_mask(&dir, "obs.service", Some((me.uid(), me.gid()))).unwrap();
+        for sub in [
+            "home",
+            "home/op/.config",
+            "home/op/.config/systemd/user.control",
+        ] {
+            assert_eq!(
+                std::fs::metadata(d.path().join(sub)).unwrap().uid(),
+                me.uid(),
+                "{sub}"
+            );
+        }
+        assert!(is_our_mask(&dir.join("obs.service")));
     }
 
     #[test]
