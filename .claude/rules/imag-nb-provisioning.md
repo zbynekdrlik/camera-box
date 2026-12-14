@@ -669,8 +669,10 @@ filing it as a bug wastes a future session re-diagnosing noise.
 A fresh imag box used to come up with no `linux-imag-nb` MCP surface — the agent
 (`remoteos-mcp.service` on :8092) survived only as a hand-install on the one original box. Step 23
 provisions it. **Since issue 1361 the step is one call into the shared lib `scripts/lib/remoteos-mcp.sh`**
-(`remoteos_mcp_install "$DESKTOP_USER" desktop restart`), the SAME install setup-strih step 10 and
-setup-device STEP 17b run, so every box gets the shape strih-snv runs:
+(`remoteos_mcp_install "$DESKTOP_USER" desktop restart`), the SAME install setup-device STEP 17b runs
+(and setup-strih step 10 ran until issue 1479: remoteos-mcp now installs its agent on the four OBS boxes
+itself, owner 14.12.2026, zbynekdrlik/remoteos-mcp#174, and step 10 only reads it), so every box gets
+the shape strih-snv runs:
 
 - the SEPARATE `zbynekdrlik/remoteos-mcp` project's own source (its GitHub API tarball of the
   pinned commit strih-snv runs, `remoteos_mcp_pinned_ref`; `REMOTEOS_MCP_REF` bumps it) pip-installed
