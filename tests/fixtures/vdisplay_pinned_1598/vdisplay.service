@@ -1,0 +1,44 @@
+[Unit]
+Description=vstack vdisplay - program display (one NDI source to HDMI + ALSA)
+Documentation=https://github.com/zbynekdrlik/vstack/issues/51
+# After getty@tty1: getty's TTYReset=yes puts its VT back in text mode when it starts, so
+# vdisplay comes after it and switches the console to graphics (no fbcon text, vstack#51).
+# Ordering only, never Conflicts: the console login on tty1 stays.
+After=network-online.target avahi-daemon.service getty@tty1.service
+Wants=network-online.target
+StartLimitIntervalSec=0
+# Its own service (camera-box #1574, owner 5.12.2026): never tied to a capture service, so a
+# grabber unplug or a capture restart never stops the picture, and a display fault restarts only
+# this unit.
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/vdisplay --config /etc/vstack/vdisplay.json --listen 0.0.0.0:8790
+Restart=always
+RestartSec=2
+
+# Lowest priority, never realtime: a capture or a sender on the same box always wins. Only the
+# sound's callback thread takes nice 0 back (vdisplay::audio::AUDIO_NICE), so it never underruns.
+Nice=19
+CPUWeight=20
+
+Environment=NDI_RUNTIME_DIR_V6=/usr/lib/ndi
+
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=vdisplay
+
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+# /etc/vstack holds the config PUT /api/config saves: systemd creates it, and it must be listed
+# writable (ProtectSystem=strict keeps all of /etc read-only). /dev for the DRM card and ALSA.
+ConfigurationDirectory=vstack
+ReadWritePaths=/etc/vstack /dev /run
+# The page's usage log (vstack#66), /var/lib/vdisplay/ui-usage.json: systemd creates the state
+# directory and keeps it writable under ProtectSystem=strict.
+StateDirectory=vdisplay
+
+[Install]
+WantedBy=multi-user.target
