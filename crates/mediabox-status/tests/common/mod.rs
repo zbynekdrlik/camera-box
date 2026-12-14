@@ -12,7 +12,8 @@
 //!   state reads it from disk at once; the manager's `LoadState=masked` (and the refusal of a start)
 //!   only after a `daemon-reload` (`loaded_masks/`), like systemd;
 //! - `knobs/<name>` files inject failures: `rw_refuse`, `ro_busy`, `ro_lies`, `findmnt_fail`,
-//!   `stop_sleep` (seconds), `fail-<verb>`;
+//!   `findmnt_rc` (prints the mode, exits 1), `stop_sleep` (seconds), `fail-<verb>`, `noop-<verb>`
+//!   (rc 0, nothing changed);
 //! - `log`: one line per stub call, `<tool> <args> root=<mode>`.
 #![allow(dead_code)]
 
@@ -73,6 +74,8 @@ def loaded_masked(u):
 
 if knob("fail-" + verb):
     fail("Failed to " + verb + ": injected failure")
+if knob("noop-" + verb):
+    sys.exit(0)
 if verb == "show":
     props = args[args.index("-p") + 1].split(",")
     u = args[-1]
@@ -172,6 +175,8 @@ with open(os.path.join(box, "log"), "a") as f:
 if os.path.exists(os.path.join(box, "knobs", "findmnt_fail")):
     sys.exit(1)
 print(root + ",relatime")
+if os.path.exists(os.path.join(box, "knobs", "findmnt_rc")):
+    sys.exit(1)
 "#;
 
 const SYNC: &str = r#"#!/usr/bin/env python3

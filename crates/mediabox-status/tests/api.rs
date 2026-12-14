@@ -218,9 +218,8 @@ fn without_a_manifest_the_box_is_bad_and_still_answers() {
         .as_str()
         .unwrap()
         .contains("cannot read the manifest"));
-    assert!(doc["machine"]["name"]
-        .as_str()
-        .is_some_and(|n| !n.is_empty()));
+    let host = std::fs::read_to_string("/proc/sys/kernel/hostname").unwrap();
+    assert_eq!(doc["machine"]["name"], host.trim(), "named by its hostname");
     assert_eq!(doc["machine"]["services"], json!([]));
     let (code, body) = b.get("/api/machines");
     assert_eq!(code, 503);
@@ -509,19 +508,22 @@ fn a_failed_step_inside_the_window_still_closes_it() {
 
 #[test]
 fn an_unreadable_root_mode_changes_nothing() {
-    let b = healthy_box("ro");
-    b.knob("findmnt_fail", "1");
-    b.clear_log();
-    let (code, doc) = b.put("/api/services/capture", Some(TOKEN), r#"{"state":"off"}"#);
-    assert_eq!(code, 500, "{doc}");
-    assert!(
-        doc["error"]
-            .as_str()
-            .unwrap()
-            .contains("mount mode is unreadable"),
-        "{doc}"
-    );
-    assert_eq!(b.changes(), Vec::<String>::new());
+    // findmnt failing silently, and findmnt printing "ro" but exiting 1: neither is trusted.
+    for knob in ["findmnt_fail", "findmnt_rc"] {
+        let b = healthy_box("ro");
+        b.knob(knob, "1");
+        b.clear_log();
+        let (code, doc) = b.put("/api/services/capture", Some(TOKEN), r#"{"state":"off"}"#);
+        assert_eq!(code, 500, "{knob}: {doc}");
+        assert!(
+            doc["error"]
+                .as_str()
+                .unwrap()
+                .contains("mount mode is unreadable"),
+            "{knob}: {doc}"
+        );
+        assert_eq!(b.changes(), Vec::<String>::new(), "{knob}");
+    }
 }
 
 #[test]
@@ -695,4 +697,29 @@ fn a_second_change_while_one_runs_is_refused_not_queued() {
     );
     let (code, _) = b.put("/api/services/relay", Some(TOKEN), r#"{"state":"off"}"#);
     assert_eq!(code, 202, "free again afterwards");
+}
+
+#[test]
+fn a_change_that_does_not_read_back_is_an_error() {
+    let mut b = FakeBox::new();
+    b.add_user("operator");
+    b.unit("system", CAPTURE, false, "inactive");
+    b.write_manifest(&manifest(
+        &b,
+        "http://127.0.0.1:1/v",
+        "http://127.0.0.1:1/i",
+    ));
+    b.knob("noop-enable", "1");
+    b.start();
+    let (code, doc) = b.put("/api/services/capture", Some(TOKEN), r#"{"state":"on"}"#);
+    assert_eq!(code, 500, "{doc}");
+    assert_eq!(doc["after"], "off");
+    assert!(
+        doc["error"]
+            .as_str()
+            .unwrap()
+            .contains("every step returned ok, yet capture reads off, not on"),
+        "{doc}"
+    );
+    assert!(b.agent_log().contains("result=failed"), "{}", b.agent_log());
 }
