@@ -430,3 +430,30 @@ def test_a_fixed_dante_address_is_written_into_the_identity(tmp_path):
     services, boxes = M.load_facts(tmp_path)
     assert M.identity("box1", boxes) == {"name": "box1", "venue": "snv", "addresses": ["10.0.0.5"],
                                          "dante": "dhcp"}, "a DHCP leg has no address to write"
+
+
+def test_status_url_names_only_a_contract_status(facts):
+    """A service's status_url is the contract's GET /api/status (dcontroller reads it as one); any
+    other status document (video.json, /api/version, /api/state, dsync's /status) is only the
+    probe_url, which still shows its host:port."""
+    services, boxes = facts
+    for name in boxes:
+        for s in M.manifest(name, services, boxes)["services"]:
+            if s["status_url"] is not None:
+                assert s["status_url"].endswith("/api/status"), (name, s)
+                assert s["probe_url"] == s["status_url"], s
+    doc = M.manifest("cam5", services, boxes)
+    by_id = {s["id"]: s for s in doc["services"]}
+    assert by_id["camera-box"]["status_url"] is None
+    assert by_id["camera-box"]["probe_url"] == "http://10.77.9.65:8896/video.json"
+    assert by_id["bkshading-relay"]["status_url"] is None
+    assert by_id["bkshading-relay"]["probe_url"] == "http://10.77.9.65:8771/api/state"
+    assert by_id["dsync"]["status_url"] is None
+    assert by_id["mediabox-status"]["status_url"] == "http://10.77.9.65:8893/api/status"
+    strih = {s["id"]: s for s in M.manifest("strih-snv", services, boxes)["services"]}
+    assert strih["strih-tally"]["status_url"] == "http://10.77.9.202:9240/api/status"
+    assert strih["intercom-hub"]["status_url"] is None
+    assert strih["intercom-hub"]["probe_url"] == "http://10.77.9.202:8790/api/version"
+    assert strih["bkshading-service"]["status_url"] is None
+    besiedka = {s["id"]: s for s in M.manifest("mediabox-besiedka-snv", services, boxes)["services"]}
+    assert besiedka["vdisplay"]["status_url"] == "http://10.77.8.118:8790/api/status"

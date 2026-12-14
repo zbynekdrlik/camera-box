@@ -76,6 +76,14 @@ fn healthy_box() -> FakeBox {
     b
 }
 
+/// The capture's probe_url as the manifest on the box gives it.
+fn capture_probe(b: &FakeBox) -> Value {
+    let m: Value =
+        serde_json::from_str(&std::fs::read_to_string(b.path().join("services.json")).unwrap())
+            .unwrap();
+    m["services"][0]["probe_url"].clone()
+}
+
 fn service<'a>(doc: &'a Value, id: &str) -> &'a Value {
     doc["services"]
         .as_array()
@@ -131,6 +139,11 @@ fn the_status_is_the_contract_v2_machine_service() {
     let cap = service(&doc, "capture");
     assert_eq!(cap["app"], "camera-box");
     assert_eq!(cap["status_url"], "http://10.77.9.65:8896/video.json");
+    assert_eq!(
+        cap["probe_url"],
+        capture_probe(&b),
+        "the URL the machine service reads shows its host:port"
+    );
     assert_eq!(cap["active"], "active");
     assert_eq!(cap["state"], "off", "the service's own word");
     assert_eq!(cap["health"], "ok");
