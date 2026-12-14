@@ -64,11 +64,11 @@ fn look(dir: &Path, unit: &str) -> Found {
                 Found::File
             }
         }
+        // A lookup the directory refused (no search permission): nothing can be said. Any other
+        // error (not found, a missing directory) is an answer: the unit is not there. A directory
+        // the agent may search but not list still answers a lookup.
         Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => Found::Unreadable,
-        Err(_) => match std::fs::read_dir(dir) {
-            Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => Found::Unreadable,
-            _ => Found::Absent,
-        },
+        Err(_) => Found::Absent,
     }
 }
 
