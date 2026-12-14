@@ -243,13 +243,16 @@ fn decide(ver: &str, bin: &str, tag_sha: &str, head: &str) -> String {
 
 #[test]
 fn the_tag_decision_creates_a_missing_tag_and_accepts_its_own_re_run() {
-    assert_eq!(decide("1.8.0", "1.8.0", "", "aaaa"), "rc=0 CREATE");
-    assert_eq!(decide("1.8.0", "1.8.0", "aaaa", "aaaa"), "rc=0 EXISTS");
+    assert_eq!(decide("1.8.0", "1.8.0+gaaaa", "", "aaaa"), "rc=0 CREATE");
+    assert_eq!(
+        decide("1.8.0", "1.8.0+gaaaa", "aaaa", "aaaa"),
+        "rc=0 EXISTS"
+    );
 }
 
 #[test]
 fn the_tag_decision_never_moves_a_release_to_another_commit() {
-    let out = decide("1.8.0", "1.8.0", "bbbb", "aaaa");
+    let out = decide("1.8.0", "1.8.0+gaaaa", "bbbb", "aaaa");
     assert!(out.starts_with("rc=1 FAIL:"), "{out}");
     assert!(
         out.contains("bbbb") && out.contains("aaaa") && out.contains("next patch"),
@@ -276,7 +279,7 @@ fn the_tag_decision_refuses_a_pre_release_or_a_mismatched_binary() {
     );
     let out = decide("", "1.8.0", "", "aaaa");
     assert!(out.starts_with("rc=1 FAIL:"), "{out}");
-    let out = decide("1.8.0", "1.8.0", "", "");
+    let out = decide("1.8.0", "1.8.0+gaaaa", "", "");
     assert!(out.starts_with("rc=1 FAIL:"), "{out}");
 }
 
