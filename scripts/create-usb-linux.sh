@@ -564,6 +564,12 @@ NOKERNEL_EOF
 # desync). PURGE it from the image so a freshly-imaged box never ships a 2nd timesync daemon, then
 # mask it as a backstop. chrony/ntp/ntpsec/openntpd are not in the base image but are purged too as
 # belt-and-suspenders (a no-op when absent).
+# Issue 1598: resolute's debootstrap ships chrony (ubuntu-minimal Depends: chrony | time-daemon), and
+# apt 3's solver keeps that dependency satisfied by INSTALLING another time-daemon when one is purged
+# (live build 14.12.2026: purge chrony -> ntpsec in, purge ntpsec -> chrony back). Noble's apt 2.8
+# removes ubuntu-minimal instead. Purge the metapackage FIRST (its dependencies stay installed), so the
+# loop never pulls a daemon back in on either release; the verification below checks none is left.
+apt-get purge -y ubuntu-minimal 2>/dev/null || true
 for _ts in systemd-timesyncd chrony ntp ntpsec openntpd; do
     systemctl disable --now "$_ts" 2>/dev/null || true
     apt-get purge -y "$_ts" 2>/dev/null \
@@ -765,6 +771,15 @@ if [ "$GRUB_FAST_VERDICT" != "ok" ]; then
     echo "ERROR: GRUB fast boot: ${GRUB_FAST_VERDICT#FAIL: }"
     ERRORS=$((ERRORS+1))
 fi
+
+# #591 / issue 1598: no competing timesync daemon is left installed (the purge above is best-effort,
+# and under apt 3 a "successful" purge once installed another provider instead).
+for _ts in systemd-timesyncd chrony ntp ntpsec openntpd; do
+    if rt_kernel_pkg_installed "$(dpkg-query -W -f='${Status}' "$_ts" 2>/dev/null || true)"; then
+        echo "ERROR: #591: $_ts is still installed -- dantesync must be the sole timesync authority"
+        ERRORS=$((ERRORS+1))
+    fi
+done
 
 # Issue 1598: the debootstrapped root IS the release asked for (its own os-release says so).
 _OS_CODENAME="$(os_release_codename "$(cat /etc/os-release 2>/dev/null || true)" || true)"
