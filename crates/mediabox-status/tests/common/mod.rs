@@ -1,0 +1,248 @@
+//! A fake media box for the integration tests: a stub `systemctl` first on the agent's PATH (it only
+//! answers `show`: the agent reads, never changes), the manifest and the identity file in a temp dir.
+//! The agent really runs (`CARGO_BIN_EXE_mediabox-status` on a free port) and really execs the stub.
+//!
+//! State (`FAKE_BOX`): `units/<scope>/<unit>.json` = `{"enabled": bool, "active": "..."}` (scope
+//! `system` or `user-<name>`; no file = `LoadState=not-found`); `log`: one line per stub call.
+#![allow(dead_code)]
+
+use std::fs;
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::{SocketAddr, TcpListener, TcpStream};
+use std::os::unix::fs::PermissionsExt;
+use std::path::Path;
+use std::process::{Child, Command, Stdio};
+use std::time::{Duration, Instant};
+
+const SYSTEMCTL: &str = r#"#!/usr/bin/env python3
+import json, os, sys
+box = os.environ["FAKE_BOX"]
+args = sys.argv[1:]
+with open(os.path.join(box, "log"), "a") as f:
+    f.write("systemctl " + " ".join(args) + "\n")
+scope = "system"
+if args[:2] == ["--user", "-M"]:
+    scope = "user-" + args[2].rstrip("@")
+    args = args[3:]
+if args[0] != "show":
+    sys.stderr.write("fake systemctl: the agent only reads, got " + " ".join(args) + "\n")
+    sys.exit(1)
+props = args[args.index("-p") + 1].split(",")
+u = args[-1]
+p = os.path.join(box, "units", scope, u + ".json")
+if not os.path.exists(p):
+    vals = {"LoadState": "not-found", "ActiveState": "inactive", "UnitFileState": ""}
+else:
+    d = json.load(open(p))
+    vals = {"LoadState": "loaded", "ActiveState": d["active"],
+            "UnitFileState": "enabled" if d["enabled"] else "disabled"}
+for k in props:
+    print(k + "=" + vals.get(k, ""))
+"#;
+
+fn write_exec(path: &Path, text: &str) {
+    fs::write(path, text).unwrap();
+    fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+/// A fake box directory with its stubs, state and a running agent.
+pub struct FakeBox {
+    pub dir: tempfile::TempDir,
+    pub agent: Option<Child>,
+    pub addr: Option<SocketAddr>,
+}
+
+impl FakeBox {
+    pub fn new() -> FakeBox {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path();
+        for d in ["bin", "units/system", "versions"] {
+            fs::create_dir_all(p.join(d)).unwrap();
+        }
+        write_exec(&p.join("bin").join("systemctl"), SYSTEMCTL);
+        fs::write(p.join("log"), "").unwrap();
+        FakeBox {
+            dir,
+            agent: None,
+            addr: None,
+        }
+    }
+
+    pub fn path(&self) -> &Path {
+        self.dir.path()
+    }
+
+    /// A user whose manager runs units (a user-scope service).
+    pub fn add_user(&self, user: &str) {
+        fs::create_dir_all(self.path().join(format!("units/user-{user}"))).unwrap();
+    }
+
+    /// Put a unit on the box (scope `system` or `user-<name>`).
+    pub fn unit(&self, scope: &str, unit: &str, enabled: bool, active: &str) {
+        fs::write(
+            self.path().join(format!("units/{scope}/{unit}.json")),
+            format!(r#"{{"enabled": {enabled}, "active": "{active}"}}"#),
+        )
+        .unwrap();
+    }
+
+    pub fn log(&self) -> Vec<String> {
+        fs::read_to_string(self.path().join("log"))
+            .unwrap()
+            .lines()
+            .map(str::to_string)
+            .collect()
+    }
+
+    pub fn agent_log(&self) -> String {
+        fs::read_to_string(self.path().join("agent.log")).unwrap_or_default()
+    }
+
+    /// A version command: an executable printing LINE.
+    pub fn version_cmd(&self, name: &str, line: &str) -> String {
+        let p = self.path().join("versions").join(name);
+        write_exec(&p, &format!("#!/bin/sh\necho '{line}'\n"));
+        p.display().to_string()
+    }
+
+    pub fn write_manifest(&self, json: &serde_json::Value) {
+        fs::write(self.path().join("services.json"), json.to_string()).unwrap();
+    }
+
+    /// The machine identity file (`/etc/mediabox/machine.json`), raw text.
+    pub fn write_identity(&self, text: &str) {
+        fs::write(self.path().join("machine.json"), text).unwrap();
+    }
+
+    /// Start the agent on a free loopback port, PATH = the stubs first.
+    pub fn start(&mut self) {
+        let p = self.path().to_path_buf();
+        let path = format!(
+            "{}:{}",
+            p.join("bin").display(),
+            std::env::var("PATH").unwrap_or_default()
+        );
+        let log = fs::File::create(p.join("agent.log")).unwrap();
+        let mut child = Command::new(env!("CARGO_BIN_EXE_mediabox-status"))
+            .args(["--listen", "127.0.0.1:0", "--manifest"])
+            .arg(p.join("services.json"))
+            .arg("--identity")
+            .arg(p.join("machine.json"))
+            .env("PATH", path)
+            .env("FAKE_BOX", &p)
+            .env("RUST_LOG", "debug")
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::from(log))
+            .spawn()
+            .unwrap();
+        let mut line = String::new();
+        BufReader::new(child.stdout.take().unwrap())
+            .read_line(&mut line)
+            .unwrap();
+        let addr = line
+            .trim()
+            .strip_prefix("mediabox-status listening on ")
+            .unwrap_or_else(|| panic!("no listening line: {line:?} / {}", self.agent_log()))
+            .parse()
+            .unwrap();
+        self.addr = Some(addr);
+        self.agent = Some(child);
+    }
+
+    pub fn get(&self, path: &str) -> (u16, serde_json::Value) {
+        http(self.addr.unwrap(), "GET", path, &[], "").0
+    }
+
+    pub fn put(&self, path: &str, headers: &[&str], body: &str) -> (u16, serde_json::Value) {
+        http(self.addr.unwrap(), "PUT", path, headers, body).0
+    }
+
+    /// A GET's status, JSON body and raw response head (for its headers).
+    pub fn get_with_head(&self, path: &str) -> ((u16, serde_json::Value), String) {
+        http(self.addr.unwrap(), "GET", path, &[], "")
+    }
+}
+
+impl Drop for FakeBox {
+    fn drop(&mut self) {
+        if let Some(mut c) = self.agent.take() {
+            // SIGTERM first: the agent's own graceful stop (and, under cargo llvm-cov, the spawned
+            // binary's coverage profile is written only on a clean exit). SIGKILL after 5 s.
+            let _ = Command::new("kill")
+                .args(["-TERM", &c.id().to_string()])
+                .status();
+            let t0 = Instant::now();
+            while matches!(c.try_wait(), Ok(None)) && t0.elapsed() < Duration::from_secs(5) {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            let _ = c.kill();
+            let _ = c.wait();
+        }
+    }
+}
+
+/// One HTTP/1.0 request; ((status, JSON body), the response head).
+pub fn http(
+    addr: SocketAddr,
+    method: &str,
+    path: &str,
+    headers: &[&str],
+    body: &str,
+) -> ((u16, serde_json::Value), String) {
+    let mut s = TcpStream::connect(addr).unwrap();
+    s.set_read_timeout(Some(Duration::from_secs(30))).unwrap();
+    let mut req = format!("{method} {path} HTTP/1.0\r\nHost: {addr}\r\n");
+    for h in headers {
+        req.push_str(h);
+        req.push_str("\r\n");
+    }
+    if !body.is_empty() || method == "PUT" {
+        req.push_str("Content-Type: application/json\r\n");
+        req.push_str(&format!("Content-Length: {}\r\n", body.len()));
+    }
+    req.push_str("\r\n");
+    req.push_str(body);
+    s.write_all(req.as_bytes()).unwrap();
+    let mut resp = Vec::new();
+    s.read_to_end(&mut resp).unwrap();
+    let text = String::from_utf8_lossy(&resp).into_owned();
+    let (head, body) = text.split_once("\r\n\r\n").expect("an HTTP response");
+    let code: u16 = head.split_whitespace().nth(1).unwrap().parse().unwrap();
+    let json = serde_json::from_str(body).unwrap_or(serde_json::Value::Null);
+    ((code, json), head.to_string())
+}
+
+/// A service's own status endpoint: serves BODY at every path on a free loopback port.
+pub fn status_server(body: &'static str) -> SocketAddr {
+    let l = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = l.local_addr().unwrap();
+    std::thread::spawn(move || {
+        for s in l.incoming() {
+            let Ok(mut s) = s else { continue };
+            let mut buf = [0u8; 4096];
+            let mut got = Vec::new();
+            while !got.windows(4).any(|w| w == b"\r\n\r\n") {
+                match s.read(&mut buf) {
+                    Ok(0) | Err(_) => break,
+                    Ok(n) => got.extend_from_slice(&buf[..n]),
+                }
+            }
+            let resp = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            let _ = s.write_all(resp.as_bytes());
+        }
+    });
+    addr
+}
+
+/// A port nothing listens on.
+pub fn closed_port() -> u16 {
+    TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port()
+}
