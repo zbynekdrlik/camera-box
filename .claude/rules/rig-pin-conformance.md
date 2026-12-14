@@ -74,7 +74,9 @@ went black; every gate read green, none read the input. Every camera that ANSWER
   E2E took it out of measurement for having no picture; `rig_pin_plan` writes `excluded` into its plan;
   EVENT mode never sets it). A camera that did not answer gets no input row (its box row says so).
 - **A camera-box that is starting heals** (the E2E's parity align may restart it seconds before): when
-  every FAIL is an input with no window yet or a page that does not answer (`INPUT_HEALABLE`), `boxes`
+  every FAIL is an input with no window yet, a page that does not answer or a BLACK picture
+  (`INPUT_HEALABLE`; the painter align blanks the monitor the cameras film while it swaps the painter:
+  release E2E 49234799519 read cam2/cam3/cam5 black seven seconds after the swap), `boxes`
   exits 3 and `rig_pin_conformance_gate` re-reads the boxes, at most `RIG_PIN_SCENE_TRIES` reads
   `RIG_PIN_SCENE_WAIT_S` apart (the scene knobs). Any other FAIL is final; a clean rig reads each box once.
   The FIRST window of a run also holds the capture start-up (the window clock starts before the first
