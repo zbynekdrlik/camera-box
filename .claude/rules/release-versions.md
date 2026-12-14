@@ -37,7 +37,8 @@ patch, a tag + Release per merge. This file holds the mechanics and the traps.
   Both release checks go through `release_binary_version_check`: the part before `+` must be the
   version exactly, and the build must name the commit being released (`GITHUB_SHA`: the merge on
   the call path, the tagged commit on a hand-pushed tag). A `+nogit` build or a build of another
-  commit is refused. Release 1.8.31 shipped while the old whole-string compare was still in place,
+  commit is refused, and so is a binary that names no build at all (bare `X.Y.Z`: its stamping
+  regressed; release 1.8.33). Release 1.8.31 shipped while the old whole-string compare was still in place,
   so its `release-tag` refused and v1.8.31 has no tag or Release (14.12.2026). Any NEW check that
   reads `--version` must compare the release part, never the whole string.
 - softprops v2 on an existing release updates its assets. A failed publish is finished by

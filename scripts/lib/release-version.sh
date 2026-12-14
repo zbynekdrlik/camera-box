@@ -137,21 +137,13 @@ release_version_next_patch() {
   printf '%s.%s.%s\n' "$_RV_MAJ" "$_RV_MIN" "$next"
 }
 
-# release_tag_decision CARGO_VERSION BINARY_VERSION TAG_SHA HEAD_SHA -> the post-merge tag step's
-# decision on main. CARGO_VERSION = Cargo.toml's [workspace.package] version, BINARY_VERSION = the
-# built camera-box's `--version` (last word), TAG_SHA = the commit the existing tag vCARGO_VERSION
-# points at (empty when the tag does not exist), HEAD_SHA = the merge commit being released.
-#   CREATE  the tag does not exist yet -> push vCARGO_VERSION on HEAD_SHA
-#   EXISTS  the tag already names HEAD_SHA (a re-run) -> nothing to push, publish again
-#   FAIL    main carries a pre-release / unreadable version, the binary disagrees with Cargo.toml,
-#           or the tag already names ANOTHER commit (a missed bump on dev: never move a release)
 # release_binary_version_check CARGO_VERSION BINARY_VERSION HEAD_SHA -> OK (rc 0), or FAIL: <reason>
 # (rc 1) on stdout. Issue 1593: `camera-box --version` prints `X.Y.Z+g<first 10 hex of the commit>`
 # (the format is scripts/lib/build-id.sh's; this lib stays self-contained because it is sourced on
 # the boxes too, so the `+` split is read here with parameter expansion). The release part must be
-# CARGO_VERSION exactly. A build part must name HEAD_SHA, so a `+nogit` build or a build of another
-# commit is never released under this one. A binary from before issue 1593 names no build and is
-# checked on its version alone.
+# CARGO_VERSION exactly, and the build part must name HEAD_SHA: a `+nogit` build, a build of another
+# commit, and a binary that names no build at all (its stamping regressed, or it predates issue 1593)
+# are never released under this commit.
 release_binary_version_check() {
   local LC_ALL=C ver="${1-}" bin="${2-}" head="${3-}" build want
   if [ -z "$bin" ] || [ "${bin%%+*}" != "$ver" ]; then
@@ -160,7 +152,10 @@ release_binary_version_check() {
   fi
   case "$bin" in
     *+*) build="${bin#*+}" ;;
-    *) printf 'OK\n'; return 0 ;;
+    *)
+      printf 'FAIL: the built camera-box reports %s, which names no commit (no +g<commit> build part)\n' "$bin"
+      return 1
+      ;;
   esac
   want="g${head:0:10}"
   if [ -z "$head" ] || [ "${build,,}" != "${want,,}" ]; then
@@ -170,6 +165,14 @@ release_binary_version_check() {
   printf 'OK\n'
 }
 
+# release_tag_decision CARGO_VERSION BINARY_VERSION TAG_SHA HEAD_SHA -> the post-merge tag step's
+# decision on main. CARGO_VERSION = Cargo.toml's [workspace.package] version, BINARY_VERSION = the
+# built camera-box's `--version` (last word), TAG_SHA = the commit the existing tag vCARGO_VERSION
+# points at (empty when the tag does not exist), HEAD_SHA = the merge commit being released.
+#   CREATE  the tag does not exist yet -> push vCARGO_VERSION on HEAD_SHA
+#   EXISTS  the tag already names HEAD_SHA (a re-run) -> nothing to push, publish again
+#   FAIL    main carries a pre-release / unreadable version, the binary disagrees with Cargo.toml,
+#           or the tag already names ANOTHER commit (a missed bump on dev: never move a release)
 release_tag_decision() {
   local ver="${1-}" bin="${2-}" tag_sha="${3-}" head="${4-}"
   if [ -z "$ver" ]; then
@@ -179,13 +182,13 @@ release_tag_decision() {
     printf 'FAIL: main carries %s, not a clean X.Y.Z release version (issue 1476: no -dev.N suffix on main)\n' "$ver"
     return 1
   fi
+  if [ -z "$head" ]; then
+    printf 'FAIL: the merge commit sha is unknown\n'; return 1
+  fi
   local bin_verdict
   bin_verdict="$(release_binary_version_check "$ver" "$bin" "$head")" || {
     printf '%s\n' "$bin_verdict"; return 1
   }
-  if [ -z "$head" ]; then
-    printf 'FAIL: the merge commit sha is unknown\n'; return 1
-  fi
   if [ -z "$tag_sha" ]; then
     printf 'CREATE\n'; return 0
   fi
