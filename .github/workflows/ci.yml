@@ -136,10 +136,10 @@ jobs:
       - name: Run tests (nextest)
         run: cargo nextest run --all-features
 
-      # Issue 1602: the media-box agent's tests (a workspace member the bare root command does not
-      # select): its pure decisions, the real binary on a free port against stub systemctl / mount /
-      # findmnt / ip first on its PATH (python3 stubs), and scripts/mediabox_manifest.py over the real
-      # box facts into the agent's own manifest parser.
+      # Issue 1602: the media-box machine service's tests (a workspace member the bare root command does
+      # not select): its pure decisions, the real binary on a free port against a stub systemctl first on
+      # its PATH (a python3 stub), and scripts/mediabox_manifest.py over the real box facts into the
+      # agent's own manifest and identity readers.
       - name: Run tests (mediabox-status)
         run: cargo nextest run -p mediabox-status
 
@@ -207,12 +207,13 @@ jobs:
         # (jxs_link, jxs_recv) are library code covered by tests/jxs_loopback_1387.rs.
         run: cargo llvm-cov --all-features --lcov --output-path lcov.info --ignore-filename-regex 'src/probe/(painter|reader|run|fb|kms|multi_reader|colour_sample)\.rs|src/bin/(frame-probe|recording-probe|recording-verdict|jxs-recv-probe)\.rs' --fail-under-lines ${{ vars.COVERAGE_THRESHOLD || '47' }}
 
-      # Issue 1602: the media-box agent is a workspace member the root run above does not select, so it
-      # has its own gate (the threshold above is the appliance's and stays as it is). Its integration
-      # tests stop the spawned agent with SIGTERM, so the binary's own coverage counts (94.4 % of lines
-      # measured 14.12.2026; the gate keeps headroom for a new uncovered error path, never a drop).
+      # Issue 1602: the media-box machine service is a workspace member the root run above does not
+      # select, so it has its own gate (the threshold above is the appliance's and stays as it is). Its
+      # integration tests stop the spawned agent with SIGTERM, so the binary's own coverage counts
+      # (95.5 % of lines measured 14.12.2026 after the switch was removed; the gate keeps headroom for a
+      # new uncovered error path, never a drop).
       - name: Coverage (mediabox-status)
-        run: cargo llvm-cov -p mediabox-status --summary-only --fail-under-lines 90
+        run: cargo llvm-cov -p mediabox-status --summary-only --fail-under-lines 93
 
   mutants:
     name: Mutation Testing
@@ -504,7 +505,7 @@ jobs:
             target/release/jxs-recv-probe
             target/release/ndi-recv-probe
 
-      # Issue 1602: the media-box agent (crates/mediabox-status), installed on every media box by setup.
+      # Issue 1602: the media-box machine service (crates/mediabox-status), installed on every media box by setup.
       - name: Build mediabox-status (issue 1602)
         run: cargo build --release -p mediabox-status
 
