@@ -858,3 +858,140 @@ fn a_read_only_box_whose_root_reads_writable_is_reported_and_refuses_a_switch() 
     assert_eq!(b.changes(), Vec::<String>::new(), "nothing touched");
     assert_eq!(b.root(), "rw", "never closed under someone else's window");
 }
+
+#[test]
+fn off_of_a_disabled_but_unmasked_unit_still_masks_it() {
+    let mut b = FakeBox::new();
+    b.add_user("operator");
+    b.unit("system", CAPTURE, false, "inactive");
+    b.write_manifest(&manifest(
+        &b,
+        "rw",
+        "http://127.0.0.1:1/v",
+        "http://127.0.0.1:1/i",
+    ));
+    b.start();
+    let (code, doc) = b.put("/api/services/capture", Some(TOKEN), r#"{"state":"off"}"#);
+    assert_eq!(code, 202, "{doc}");
+    assert_eq!(doc["changed"], true, "disabled is not masked: {doc}");
+    let link = b.control_dir().join(CAPTURE);
+    assert_eq!(
+        std::fs::read_link(&link).unwrap(),
+        std::path::Path::new("/dev/null")
+    );
+    assert!(b
+        .log()
+        .iter()
+        .any(|l| l.starts_with("systemctl daemon-reload")));
+}
+
+#[test]
+fn a_failed_rw_remount_that_left_the_root_writable_is_closed_again() {
+    let b = healthy_box("ro");
+    b.knob("rw_lies", "1");
+    b.clear_log();
+    let (code, doc) = b.put("/api/services/capture", Some(TOKEN), r#"{"state":"off"}"#);
+    assert_eq!(code, 500, "{doc}");
+    let err = doc["error"].as_str().unwrap();
+    assert!(err.contains("refused the rw remount"), "{err}");
+    assert!(
+        err.contains("the root read rw anyway and was closed again"),
+        "{err}"
+    );
+    assert_eq!(b.root(), "ro", "{:?}", b.log());
+    assert!(
+        !b.changes()
+            .iter()
+            .any(|l| l.contains("disable") || l.contains("start ")),
+        "nothing changed inside: {:?}",
+        b.changes()
+    );
+}
+
+#[test]
+fn on_with_the_unit_files_already_in_place_opens_no_window() {
+    let mut b = FakeBox::new();
+    b.add_user("operator");
+    b.unit("system", CAPTURE, true, "failed");
+    b.write_manifest(&manifest(
+        &b,
+        "ro",
+        "http://127.0.0.1:1/v",
+        "http://127.0.0.1:1/i",
+    ));
+    b.set_root("ro");
+    b.start();
+    b.clear_log();
+    let (code, doc) = b.put("/api/services/capture", Some(TOKEN), r#"{"state":"on"}"#);
+    assert_eq!(code, 202, "{doc}");
+    assert_eq!(doc["window"], false, "{doc}");
+    assert_eq!(b.changes(), ["systemctl start capture.service root=ro"]);
+}
+
+#[test]
+fn a_failed_close_names_the_writers_and_reloads_nothing() {
+    let mut b = FakeBox::new();
+    b.add_user("operator");
+    b.unit("system", CAPTURE, false, "inactive");
+    b.masked(&b.control_dir(), "system", CAPTURE);
+    b.write_manifest(&manifest(
+        &b,
+        "ro",
+        "http://127.0.0.1:1/v",
+        "http://127.0.0.1:1/i",
+    ));
+    b.set_root("ro");
+    b.knob("ro_busy", "1");
+    b.knob(
+        "fuser_out",
+        "                     USER        PID ACCESS COMMAND\n\
+         /:                   root     kernel mount /\n\
+         \x20                    root          1 .rce. systemd\n\
+         \x20                    1000       4242 F.... rogue-writer\n",
+    );
+    b.start();
+    b.clear_log();
+    let (code, doc) = b.put("/api/services/capture", Some(TOKEN), r#"{"state":"on"}"#);
+    assert_eq!(code, 500, "{doc}");
+    let err = doc["error"].as_str().unwrap();
+    assert!(err.contains("writers: rogue-writer[4242]"), "{err}");
+    assert!(err.contains("deleted-but-open:"), "{err}");
+    assert!(!err.contains("systemd[1]"), "a reader is no writer: {err}");
+    let log = b.log();
+    let close = log
+        .iter()
+        .position(|l| l.starts_with("mount -o remount,ro"))
+        .unwrap();
+    assert!(
+        !log[close..]
+            .iter()
+            .any(|l| l.contains("daemon-reload") || l.contains(" start ")),
+        "nothing after a failed close: {log:?}"
+    );
+}
+
+#[test]
+fn a_failed_close_without_fuser_says_so() {
+    let mut b = FakeBox::new();
+    b.add_user("operator");
+    b.unit("system", CAPTURE, false, "inactive");
+    b.masked(&b.control_dir(), "system", CAPTURE);
+    b.write_manifest(&manifest(
+        &b,
+        "ro",
+        "http://127.0.0.1:1/v",
+        "http://127.0.0.1:1/i",
+    ));
+    b.set_root("ro");
+    b.knob("ro_busy", "1");
+    b.start();
+    let (code, doc) = b.put("/api/services/capture", Some(TOKEN), r#"{"state":"on"}"#);
+    assert_eq!(code, 500, "{doc}");
+    assert!(
+        doc["error"]
+            .as_str()
+            .unwrap()
+            .contains("fuser printed no listing"),
+        "{doc}"
+    );
+}

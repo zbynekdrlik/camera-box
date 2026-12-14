@@ -13,7 +13,8 @@
 //!   only after a `daemon-reload` (`loaded_masks/`), like systemd;
 //! - `knobs/<name>` files inject failures: `rw_refuse`, `ro_busy`, `ro_lies`, `findmnt_fail`,
 //!   `findmnt_rc` (prints the mode, exits 1), `<verb>_sleep` (seconds, e.g. `stop_sleep`),
-//!   `fail-<verb>`, `noop-<verb>` (rc 0, nothing changed);
+//!   `fail-<verb>`, `noop-<verb>` (rc 0, nothing changed), `rw_lies` (the rw remount lands but
+//!   exits 32), `fuser_out` (what the stub `fuser -vm /` prints on stderr);
 //! - `log`: one line per stub call, `<tool> <args> root=<mode>`.
 #![allow(dead_code)]
 
@@ -154,6 +155,9 @@ if args == "-o remount,rw /":
         sys.stderr.write("mount: /: cannot remount read-write, is write-protected.\n")
         sys.exit(32)
     set_root("rw")
+    if knob("rw_lies"):
+        sys.stderr.write("mount: /: timed out\n")
+        sys.exit(32)
 elif args == "-o remount,ro /":
     if knob("ro_busy"):
         sys.stderr.write("mount: /: mount point is busy.\n")
@@ -185,6 +189,15 @@ box = os.environ["FAKE_BOX"]
 root = open(os.path.join(box, "root")).read().strip()
 with open(os.path.join(box, "log"), "a") as f:
     f.write("sync " + " ".join(sys.argv[1:]) + " root=" + root + "\n")
+"#;
+
+const FUSER: &str = r#"#!/usr/bin/env python3
+import os, sys
+box = os.environ["FAKE_BOX"]
+p = os.path.join(box, "knobs", "fuser_out")
+if not os.path.exists(p):
+    sys.exit(1)
+sys.stderr.write(open(p).read())
 "#;
 
 const IP: &str = r#"#!/usr/bin/env python3
@@ -247,6 +260,7 @@ impl FakeBox {
             ("sync", SYNC),
             ("ip", IP),
             ("getent", GETENT),
+            ("fuser", FUSER),
         ] {
             write_exec(&p.join("bin").join(name), text);
         }
