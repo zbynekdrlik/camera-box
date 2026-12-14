@@ -18,7 +18,8 @@ set -euo pipefail
 # log line; --plan names only which keys are set.
 #
 # THE STAGE: the pinned release's scripts/cambox_tally.py + systemd/cambox-tally.service and its
-# firmware dir, copied with one tar over ssh to a /tmp
+# firmware dir, by the COMMITTED pin (git show HEAD:scripts/tally-release.pin: an uncommitted pin edit
+# never reaches a camera), copied with one tar over ssh to a /tmp
 # (tmpfs) directory on the camera that is removed on every exit. The remote program
 # (cambox_tally_live_program, scripts/lib/cambox-tally.sh) stops the service, writes inside ONE rw
 # window, closes it the verified way (ro_window_close_cmds) and starts the service only after that.
@@ -82,6 +83,18 @@ fi
 cambox_live_session_init
 LOCAL_TMP="$(mktemp -d "${TMPDIR:-/tmp}/cambox-tally-deploy.XXXXXX")"
 mkdir "$LOCAL_TMP/stage"
+# issue 1599 review: the COMMITTED pin (git show HEAD:), never the working tree's -- an uncommitted pin
+# edit by another session in the shared dev1 checkout never reaches a camera. TALLY_RELEASE_PIN_FILE (the
+# lib's seam, tests) wins when set.
+if [ -z "${TALLY_RELEASE_PIN_FILE:-}" ]; then
+  git -C "$ROOT" show HEAD:scripts/tally-release.pin > "$LOCAL_TMP/tally-release.pin" \
+    || { echo "ERROR: cannot read the committed scripts/tally-release.pin (git show HEAD:, the line above) -- nothing was touched" >&2; exit 2; }
+  if ! cmp -s "$LOCAL_TMP/tally-release.pin" "$ROOT/scripts/tally-release.pin"; then
+    echo "NOTE: the working tree's scripts/tally-release.pin is not the committed one: the committed pin is what deploys (commit a pin bump first)"
+  fi
+  TALLY_RELEASE_PIN_FILE="$LOCAL_TMP/tally-release.pin"
+  export TALLY_RELEASE_PIN_FILE
+fi
 TAG="$(tally_pin_tag "$ROOT")" || { echo "ERROR: scripts/tally-release.pin has no tag (above) -- nothing was touched" >&2; exit 2; }
 tally_release_service "$ROOT" "$LOCAL_TMP/svc" \
   || { echo "ERROR: the pinned tally release $TAG could not be staged (the line above) -- nothing was touched" >&2; exit 2; }
