@@ -38,10 +38,21 @@
 #   rt_kernel_hwe_image_meta / rt_kernel_line_held_metas / rt_kernel_line_gather_remote_snippet /
 #   rt_kernel_line_verdict BLOCK  -> the fleet kernel LINE create-usb-linux.sh installs + holds and
 #                                    verify-device.sh (aw) grades (issue 1446; tests/python/test_kernel_line_1446.py)
+# Issue 1598: the kernel LINE is per Ubuntu release. Its names come from scripts/lib/appliance-release.sh
+# (appliance_release_value, the ONE release table); every line function takes an optional RELEASE
+# codename, default noble (the fleet today, and rt-kernel-upgrade.sh's planner, which is noble-only).
+
+# The release table (sourced from this lib's own directory, like ro-window.sh below; create-usb-linux.sh
+# copies it next to this file into the chroot).
+# shellcheck source=scripts/lib/appliance-release.sh
+command -v appliance_release_value >/dev/null 2>&1 \
+  || . "${BASH_SOURCE[0]%/*}/appliance-release.sh"
 
 # The one decided kernel flavour -- referenced by every other function + the driver + the runbook.
 # STEP 1: the free official-archive low-latency meta (no Ubuntu Pro), matching the imag-nb precedent.
-rt_kernel_flavour() { printf 'linux-lowlatency-hwe-24.04'; }
+# rt_kernel_flavour [RELEASE] (issue 1598): the flavour of RELEASE's kernel line (default noble:
+# linux-lowlatency-hwe-24.04); an unknown release prints nothing and returns 1.
+rt_kernel_flavour() { appliance_release_value "${1:-noble}" kernel_flavour; }
 
 # rt_kernel_pkg_installed "WANT ERR STATUS" -> rc 0 iff a dpkg `${Status}` reads the package as
 # INSTALLED, whatever the want state: `install ok installed` AND `hold ok installed` (issue 1446: the
@@ -59,13 +70,14 @@ rt_kernel_pkg_installed() {
   esac
 }
 
-# rt_kernel_line_unheld_metas -> one line per fleet-kernel-line meta (rt_kernel_line_held_metas)
-# that dpkg reads as INSTALLED but whose want state is not `hold` (issue 1446 review: setup-device's
-# `apt-mark hold ... || true` must not hide a hold that did not land). A meta that is not installed
-# is not listed. Reads dpkg on the box it runs on; always rc 0.
+# rt_kernel_line_unheld_metas [RELEASE] -> one line per fleet-kernel-line meta
+# (rt_kernel_line_held_metas RELEASE, default noble) that dpkg reads as INSTALLED but whose want state
+# is not `hold` (issue 1446 review: setup-device's `apt-mark hold ... || true` must not hide a hold that
+# did not land). A meta that is not installed is not listed. Reads dpkg on the box it runs on; always
+# rc 0 (an unknown release lists nothing).
 rt_kernel_line_unheld_metas() {
   local m st
-  for m in $(rt_kernel_line_held_metas); do
+  for m in $(rt_kernel_line_held_metas "${1:-noble}"); do
     st="$(dpkg-query -W -f='${Status}' "$m" 2>/dev/null || true)"
     if rt_kernel_pkg_installed "$st" && [ "${st%% *}" != hold ]; then
       printf '%s\n' "$m"
@@ -114,31 +126,43 @@ RT_GATHER
 # verify-device.sh (aw) grades. One kernel decision (rt_kernel_flavour above) for the planner, the
 # base image and the acceptance gate.
 
-# rt_kernel_hwe_image_meta -> the HWE generic image meta the flavour depends on; its Depends names
-# the ONE kernel image the fleet line runs (linux-image-<ver>-generic).
-rt_kernel_hwe_image_meta() { printf 'linux-image-generic-hwe-24.04'; }
+# rt_kernel_hwe_image_meta [RELEASE] -> the generic image meta the flavour depends on (noble: the HWE
+# meta linux-image-generic-hwe-24.04; resolute: linux-image-generic-7.0); its Depends names the ONE
+# kernel image the fleet line runs (linux-image-<ver>-generic). Unknown release: nothing, rc 1.
+rt_kernel_hwe_image_meta() { appliance_release_value "${1:-noble}" kernel_image_meta; }
 
-# rt_kernel_line_held_metas -> the metas of the fleet kernel line create-usb-linux.sh apt-HOLDs
-# (space-separated): the flavour, the HWE image + headers metas it depends on, and the
-# lowlatency-kernel config package (preempt=full). Held so no apt run moves the kernel unasked.
+# rt_kernel_line_held_metas [RELEASE] -> the metas of the fleet kernel line create-usb-linux.sh
+# apt-HOLDs (space-separated): the flavour, the image + headers metas it depends on, and the
+# lowlatency-kernel config package (preempt=full). Held so no apt run moves the kernel unasked. An
+# unknown release prints nothing and returns 1 (never a half list).
 rt_kernel_line_held_metas() {
-  printf '%s %s linux-headers-generic-hwe-24.04 lowlatency-kernel' \
-    "$(rt_kernel_flavour)" "$(rt_kernel_hwe_image_meta)"
+  local rel="${1:-noble}" flavour image headers
+  flavour="$(appliance_release_value "$rel" kernel_flavour)" || return 1
+  image="$(appliance_release_value "$rel" kernel_image_meta)" || return 1
+  headers="$(appliance_release_value "$rel" kernel_headers_meta)" || return 1
+  printf '%s %s %s lowlatency-kernel' "$flavour" "$image" "$headers"
 }
 
-# rt_kernel_line_gather_remote_snippet [CMDLINE_PATH] -> the read-only shell text verify-device.sh
-# (aw) sends to a cambox over ONE ssh call. It prints RAW facts, one `key=value` row each, graded on
-# dev1 by rt_kernel_line_verdict:
-#   kernel=<uname -r>   cmdline=<the boot command line>
-#   flavour=<dpkg Status of the flavour>   hwe=<dpkg Status of the HWE image meta>
-#   hwe_depends=<Depends of the HWE image meta>   end
-# An unknown package reads an empty value. CMDLINE_PATH (default /proc/cmdline) lets a test plant a
-# command line. Nothing here writes.
+# rt_kernel_line_gather_remote_snippet [CMDLINE_PATH] [OS_RELEASE_PATH] -> the read-only shell text
+# verify-device.sh (aw) sends to a cambox over ONE ssh call. It prints RAW facts, one `key=value` row
+# each, graded on dev1 by rt_kernel_line_verdict:
+#   release=<the box's os-release codename>   kernel=<uname -r>   cmdline=<the boot command line>
+#   flavour=<dpkg Status of the flavour>   hwe=<dpkg Status of the image meta>
+#   hwe_depends=<Depends of the image meta>   end
+# Issue 1598: the box names its OWN release (os_release_codename of its os-release) and reads the
+# kernel-line packages of that release (appliance_release_value, embedded by `declare -f` -- the same
+# table create-usb-linux.sh installed from). An unknown release reads empty package facts; the verdict
+# fails it by its release row. An unknown package reads an empty value. CMDLINE_PATH (default
+# /proc/cmdline) and OS_RELEASE_PATH (default /etc/os-release) let a test plant both. Nothing here writes.
 rt_kernel_line_gather_remote_snippet() {
-  printf '_rtl_cmdline=%q\n_rtl_flavour=%q\n_rtl_hwe=%q\n' \
-    "${1:-/proc/cmdline}" "$(rt_kernel_flavour)" "$(rt_kernel_hwe_image_meta)"
+  printf '_rtl_cmdline=%q\n_rtl_osr=%q\n' "${1:-/proc/cmdline}" "${2:-/etc/os-release}"
+  declare -f appliance_release_value os_release_codename
   cat <<'RT_LINE_GATHER'
-_rtl() { dpkg-query -W -f="\${$1}" "$2" 2>/dev/null || true; }
+_rtl() { [ -n "$2" ] || return 0; dpkg-query -W -f="\${$1}" "$2" 2>/dev/null || true; }
+_rtl_rel="$(os_release_codename "$(cat "$_rtl_osr" 2>/dev/null || true)" || true)"
+_rtl_flavour="$(appliance_release_value "$_rtl_rel" kernel_flavour || true)"
+_rtl_hwe="$(appliance_release_value "$_rtl_rel" kernel_image_meta || true)"
+printf 'release=%s\n' "$_rtl_rel"
 printf 'kernel=%s\n' "$(uname -r 2>/dev/null)"
 printf 'cmdline=%s\n' "$(cat "$_rtl_cmdline" 2>/dev/null || true)"
 printf 'flavour=%s\n' "$(_rtl Status "$_rtl_flavour")"
@@ -179,15 +203,16 @@ _rt_line_image_from_depends() {
 # `OK: ...` line (rc 0) when the flavour is installed (install|hold ok installed, through
 # rt_kernel_pkg_installed), the running kernel booted with preempt=full (the LAST preempt= token of
 # the command line, the one the kernel takes; a whole word of the
-# command line) and `uname -r` is the image the installed HWE image meta depends on. Otherwise one
+# command line) and `uname -r` is the image the installed image meta depends on. Otherwise one
 # `FAIL: ...` line per broken fact (rc 1). Fail-closed: an empty, cut (no `end`) or kernel-less read
-# is one FAIL, never graded further; a missing fact row FAILs as unreadable. Pure.
+# is one FAIL, never graded further; a missing fact row FAILs as unreadable. Issue 1598: the
+# flavour and image meta are the ones of the box's own release (the `release=` row, through
+# appliance_release_value); a release the appliance does not know is one FAIL, never graded against
+# another release's names. Pure.
 rt_kernel_line_verdict() {
   local block="${1:-}" line key val kernel="" cmdline="" flavour="" hwe="" deps="" fails="" target
-  local have_end=0 seen=" " flv hwem preempt="" tok
+  local have_end=0 seen=" " flv hwem preempt="" tok release=""
   local -a toks=()
-  flv="$(rt_kernel_flavour)"
-  hwem="$(rt_kernel_hwe_image_meta)"
   while IFS= read -r line; do
     case "$line" in
       end) have_end=1; continue ;;
@@ -195,6 +220,7 @@ rt_kernel_line_verdict() {
       *) continue ;;
     esac
     case "$key" in
+      release) release="$val" ;;
       kernel) kernel="$val" ;;
       cmdline) cmdline="$val" ;;
       flavour) flavour="$val" ;;
@@ -206,6 +232,19 @@ rt_kernel_line_verdict() {
   done <<<"$block"
   if [ "$have_end" -ne 1 ] || [ -z "$kernel" ]; then
     printf 'FAIL: the kernel-line read was cut or could not be read (no end row or no running kernel) -- cannot certify this box runs the fleet kernel line\n'
+    return 1
+  fi
+  case "$seen" in
+    *" release "*) ;;
+    *)
+      printf 'FAIL: the release fact could not be read -- cannot name the kernel line %s should run\n' "$kernel"
+      return 1
+      ;;
+  esac
+  if ! flv="$(appliance_release_value "$release" kernel_flavour)" \
+    || ! hwem="$(appliance_release_value "$release" kernel_image_meta)"; then
+    printf "FAIL: this box runs Ubuntu '%s', not an appliance release (%s) -- cannot read which kernel line %s should run\n" \
+      "${release:-<unknown>}" "$(appliance_releases)" "$kernel"
     return 1
   fi
   for key in cmdline flavour hwe hwe_depends; do
@@ -239,8 +278,8 @@ rt_kernel_line_verdict() {
     printf '%s' "$fails"
     return 1
   fi
-  printf 'OK: %s booted with preempt=full = the image %s depends on; %s %s\n' \
-    "$kernel" "$hwem" "$flv" "$flavour"
+  printf 'OK: %s booted with preempt=full = the image %s depends on; %s %s (%s)\n' \
+    "$kernel" "$hwem" "$flv" "$flavour" "$release"
 }
 
 # The ONE verified close of a read-only-root rw window (issue 1407), printed into every mutating

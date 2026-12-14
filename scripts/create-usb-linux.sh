@@ -122,8 +122,9 @@ check_requirements() {
 #   $SCRIPT_DIR/../systemd/camera-box-grow-root.service (installed as a systemd unit, #369)
 #   $SCRIPT_DIR/lib/grub-fast-boot.sh                (sourced in the chroot, #1394)
 #   $SCRIPT_DIR/lib/rt-kernel-plan.sh                (sourced in the chroot, issue 1446: the kernel
-#   $SCRIPT_DIR/lib/ro-window.sh                      line; it sources these two from its own dir)
-#   $SCRIPT_DIR/lib/ro-root.sh
+#   $SCRIPT_DIR/lib/ro-window.sh                      line; it sources these three from its own dir --
+#   $SCRIPT_DIR/lib/ro-root.sh                        appliance-release.sh is the issue-1598 release
+#   $SCRIPT_DIR/lib/appliance-release.sh              table the line's names come from)
 check_required_files() {
     log "Checking required sibling files..."
     local f
@@ -134,7 +135,8 @@ check_required_files() {
         "$SCRIPT_DIR/lib/grub-fast-boot.sh" \
         "$SCRIPT_DIR/lib/rt-kernel-plan.sh" \
         "$SCRIPT_DIR/lib/ro-window.sh" \
-        "$SCRIPT_DIR/lib/ro-root.sh"; do
+        "$SCRIPT_DIR/lib/ro-root.sh" \
+        "$SCRIPT_DIR/lib/appliance-release.sh"; do
         [[ -f "$f" ]] || error "Missing required file: $f — refusing to partition. Run \
 create-usb-linux.sh from a full repo checkout (its lib/ and systemd/ siblings MUST be present)."
     done
@@ -715,17 +717,19 @@ SETUP_EOF
     cp "$SCRIPT_DIR/lib/install-grub-efi.sh" "$MOUNT_ROOT/tmp/install-grub-efi.sh"
     # #1394: the fast-boot GRUB settings + the grub.cfg verdict (setup.sh sources it the same way).
     cp "$SCRIPT_DIR/lib/grub-fast-boot.sh" "$MOUNT_ROOT/tmp/grub-fast-boot.sh"
-    # Issue 1446: the kernel line (rt_kernel_flavour + the held metas); it sources ro-window.sh and
-    # ro-root.sh from its own directory, so both go next to it.
+    # Issue 1446: the kernel line (rt_kernel_flavour + the held metas); it sources ro-window.sh,
+    # ro-root.sh and (issue 1598) the release table appliance-release.sh from its own directory, so
+    # all three go next to it.
     cp "$SCRIPT_DIR/lib/rt-kernel-plan.sh" "$MOUNT_ROOT/tmp/rt-kernel-plan.sh"
     cp "$SCRIPT_DIR/lib/ro-window.sh" "$MOUNT_ROOT/tmp/ro-window.sh"
     cp "$SCRIPT_DIR/lib/ro-root.sh" "$MOUNT_ROOT/tmp/ro-root.sh"
+    cp "$SCRIPT_DIR/lib/appliance-release.sh" "$MOUNT_ROOT/tmp/appliance-release.sh"
 
     log "Running configuration inside chroot..."
     chroot "$MOUNT_ROOT" /tmp/setup.sh
 
     # Clean up setup script
-    rm -f "$MOUNT_ROOT/tmp/setup.sh" "$MOUNT_ROOT/tmp/install-grub-efi.sh" "$MOUNT_ROOT/tmp/grub-fast-boot.sh" "$MOUNT_ROOT/tmp/rt-kernel-plan.sh" "$MOUNT_ROOT/tmp/ro-window.sh" "$MOUNT_ROOT/tmp/ro-root.sh"
+    rm -f "$MOUNT_ROOT/tmp/setup.sh" "$MOUNT_ROOT/tmp/install-grub-efi.sh" "$MOUNT_ROOT/tmp/grub-fast-boot.sh" "$MOUNT_ROOT/tmp/rt-kernel-plan.sh" "$MOUNT_ROOT/tmp/ro-window.sh" "$MOUNT_ROOT/tmp/ro-root.sh" "$MOUNT_ROOT/tmp/appliance-release.sh"
 
     # issue 1415: the rig time zone into the image (the chroot installed tzdata above): the
     # /etc/localtime symlink + /etc/timezone, written into the target root by the shared lib.
