@@ -3,7 +3,7 @@
 
 mod common;
 
-use common::{closed_port, status_server, FakeBox};
+use common::{closed_port, silent_server, status_server, FakeBox};
 use serde_json::{json, Value};
 
 const IDENTITY: &str =
@@ -446,4 +446,106 @@ fn a_user_unit_that_is_off_missing_or_down_reads_so() {
     assert!(doc["problems"]
         .to_string()
         .contains("obs: strih-obs.service is not installed"));
+}
+
+/// Every unit installed and running; the capture's status port never answers and the relay's
+/// `--version` hangs.
+fn stalled_box() -> FakeBox {
+    let mut b = FakeBox::new();
+    b.add_user("operator");
+    for u in [
+        "capture.service",
+        "intercom-cambox.service",
+        "relay.service",
+        "relay-mdns.service",
+        "dsync.service",
+        "mediabox-status.service",
+    ] {
+        b.unit("system", u, true, "active");
+    }
+    b.user_unit("operator", "strih-obs.service", true, true);
+    let silent = silent_server();
+    let ic = status_server(r#"{"healthy":true,"version":"1.9.58"}"#);
+    let mut m = manifest(
+        &b,
+        &format!("http://{silent}/video.json"),
+        &format!("http://{ic}/api/status"),
+    );
+    m["services"][2]["version"]["argv"][0] = json!(b.version_cmd_hanging("relay-slow", 30));
+    b.write_manifest(&m);
+    b.write_identity(IDENTITY);
+    b.start();
+    b
+}
+
+#[test]
+fn a_stalled_service_never_holds_the_status() {
+    let b = stalled_box();
+    let t0 = std::time::Instant::now();
+    let (code, doc) = b.get("/api/status");
+    let took = t0.elapsed();
+    assert_eq!(code, 200);
+    assert!(
+        took < std::time::Duration::from_millis(2500),
+        "answered after {took:?}"
+    );
+    let problems = doc["problems"].to_string();
+    assert!(problems.contains("capture: its status"), "{problems}");
+    assert!(problems.contains("no answer within"), "{problems}");
+    assert_eq!(service(&doc, "relay")["version"], Value::Null);
+    assert_eq!(
+        service(&doc, "intercom-cambox")["health"],
+        "ok",
+        "the others are read"
+    );
+    assert_eq!(service(&doc, "dsync")["version"], "1.25.0");
+}
+
+#[test]
+fn a_stalled_systemd_never_holds_the_status() {
+    let b = healthy_box();
+    b.stall_systemctl(30);
+    let t0 = std::time::Instant::now();
+    let (code, doc) = b.get("/api/status");
+    let took = t0.elapsed();
+    assert_eq!(code, 200);
+    assert!(
+        took < std::time::Duration::from_millis(2500),
+        "answered after {took:?}"
+    );
+    assert_eq!(doc["health"], "warn", "{doc}");
+    assert!(
+        doc["problems"]
+            .to_string()
+            .contains("cannot read capture.service: systemctl timed out"),
+        "{doc}"
+    );
+    assert_eq!(service(&doc, "capture")["active"], "unknown");
+    assert_eq!(
+        service(&doc, "obs")["active"],
+        "active",
+        "a user unit needs no systemctl"
+    );
+}
+
+#[test]
+fn one_systemctl_show_reads_every_system_unit() {
+    let b = healthy_box();
+    let _ = b.get("/api/status");
+    let shows: Vec<String> = b
+        .log()
+        .into_iter()
+        .filter(|l| l.starts_with("systemctl show "))
+        .collect();
+    assert_eq!(shows.len(), 1, "{shows:?}");
+    for u in [
+        "capture.service",
+        "intercom-cambox.service",
+        "relay.service",
+        "relay-mdns.service",
+        "dsync.service",
+        "mediabox-status.service",
+    ] {
+        assert!(shows[0].contains(u), "{u} in {}", shows[0]);
+    }
 }

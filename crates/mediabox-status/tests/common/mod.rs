@@ -26,6 +26,9 @@ with open(os.path.join(box, "log"), "a") as f:
 if any(a in ("--user", "-M", "--machine") or a.startswith("--machine=") for a in args):
     sys.stderr.write("fake systemctl: a user manager is never asked (it opens a PAM login)\n")
     sys.exit(1)
+if os.path.exists(os.path.join(box, "show_sleep")):
+    import time
+    time.sleep(float(open(os.path.join(box, "show_sleep")).read()))
 if not args or args[0] != "show":
     sys.stderr.write("fake systemctl: the agent only reads, got " + " ".join(args) + "\n")
     sys.exit(1)
@@ -160,6 +163,18 @@ impl FakeBox {
         p.display().to_string()
     }
 
+    /// A version command that hangs for SECS seconds before it prints anything.
+    pub fn version_cmd_hanging(&self, name: &str, secs: u32) -> String {
+        let p = self.path().join("versions").join(name);
+        write_exec(&p, &format!("#!/bin/sh\nsleep {secs}\necho 'x 1.0'\n"));
+        p.display().to_string()
+    }
+
+    /// Make the stub `systemctl show` sleep SECS seconds first (a stalled PID 1 / dbus).
+    pub fn stall_systemctl(&self, secs: u32) {
+        fs::write(self.path().join("show_sleep"), secs.to_string()).unwrap();
+    }
+
     pub fn write_manifest(&self, json: &serde_json::Value) {
         fs::write(self.path().join("services.json"), json.to_string()).unwrap();
     }
@@ -289,6 +304,19 @@ pub fn status_server(body: &'static str) -> SocketAddr {
                 body.len()
             );
             let _ = s.write_all(resp.as_bytes());
+        }
+    });
+    addr
+}
+
+/// A service whose status port accepts and never answers.
+pub fn silent_server() -> SocketAddr {
+    let l = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = l.local_addr().unwrap();
+    std::thread::spawn(move || {
+        let mut held = Vec::new();
+        for s in l.incoming().flatten() {
+            held.push(s);
         }
     });
     addr
