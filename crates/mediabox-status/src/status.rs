@@ -113,20 +113,10 @@ fn running(active: &str) -> bool {
     matches!(active, "active" | "activating" | "reloading")
 }
 
-/// A unit-file state that starts the unit at boot (or a unit without an enable state of its own).
+/// A unit-file state that starts the unit at boot: `enabled` / `enabled-runtime` only. A static,
+/// indirect, linked, alias, generated or transient unit starts when something pulls it in.
 fn starts_at_boot(unit_file_state: &str) -> bool {
-    matches!(
-        unit_file_state,
-        "enabled"
-            | "enabled-runtime"
-            | "static"
-            | "indirect"
-            | "alias"
-            | "linked"
-            | "linked-runtime"
-            | "generated"
-            | "transient"
-    )
+    matches!(unit_file_state, "enabled" | "enabled-runtime")
 }
 
 /// Pure: the service's entry and the problems it shows the machine. A service the box does not start
