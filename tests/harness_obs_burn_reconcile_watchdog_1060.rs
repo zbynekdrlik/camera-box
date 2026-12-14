@@ -16,6 +16,9 @@
 
 use std::path::PathBuf;
 use std::process::Command;
+#[path = "support/snv_facts.rs"]
+mod snv_facts;
+use snv_facts::snv;
 
 fn manifest_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -350,7 +353,7 @@ fn watchdog_roster_derives_from_the_burn_reconcile_fleet_facet_1317() {
     );
     assert_eq!(
         roster(&[]),
-        "BOX strih-snv 10.77.9.202\nBOX stream-snv 10.77.9.204",
+        snv("BOX strih-snv @STRIH_SNV@\nBOX stream-snv @STREAM_SNV@"),
         "the default pass reconciles the production strih-snv + stream-snv"
     );
 }
@@ -363,8 +366,8 @@ fn watchdog_roster_keeps_the_host_and_roster_env_overrides_1317() {
         "STRIH_HOST keeps repointing the strih (now strih-snv), STREAM_HOST the stream-snv box"
     );
     assert_eq!(
-        roster(&[("OBS_BURN_RECONCILE_BOXES", "stream-snv|10.77.9.204")]),
-        "BOX stream-snv 10.77.9.204",
+        roster(&[("OBS_BURN_RECONCILE_BOXES", &snv("stream-snv|@STREAM_SNV@"))]),
+        snv("BOX stream-snv @STREAM_SNV@"),
         "the roster override is authoritative"
     );
 }
@@ -375,11 +378,11 @@ fn watchdog_roster_skips_a_traveling_box_while_away_1317() {
         roster(&[
             (
                 "OBS_BURN_RECONCILE_BOXES",
-                "stream-snv|10.77.9.204 resolume-snv|resolume.lan"
+                &snv("stream-snv|@STREAM_SNV@ resolume-snv|resolume.lan")
             ),
             ("OBS_FLEET_HOME", "nobody"),
         ]),
-        "BOX stream-snv 10.77.9.204",
+        snv("BOX stream-snv @STREAM_SNV@"),
         "a traveling box that is away is never probed"
     );
 }

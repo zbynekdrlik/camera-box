@@ -23,6 +23,9 @@ use std::collections::HashMap;
 use std::fs;
 use std::path::PathBuf;
 use std::process::Command;
+#[path = "support/snv_facts.rs"]
+mod snv_facts;
+use snv_facts::snv;
 
 fn manifest_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -1705,7 +1708,7 @@ printf 'BEGIN\n%s\nEND\n' "$RIG_OBS"
 }
 
 // ─── issue 1317 (M4): the OBS roster derives from the ONE fleet list (`rig-restore` facet) ─────
-// The production strih is the Linux strih-snv at .202 (the Windows strih PC is retired). The OBS
+// The production strih is the Linux strih-snv (the Windows strih PC is retired). The OBS
 // probe + teardown are OBS-WebSocket only (obs_phase2.py program-scene / teardown), so strih-snv
 // keeps the coverage -- under its own fleet NAME, never the retired `strih`.
 
@@ -1766,7 +1769,7 @@ fn watchdog_obs_roster_derives_from_the_rig_restore_fleet_facet_1317() {
     assert_eq!(code, 0, "stderr={err}");
     assert_eq!(
         out.trim(),
-        "strih-snv 10.77.9.202\nstream-snv 10.77.9.204",
+        snv("strih-snv @STRIH_SNV@\nstream-snv @STREAM_SNV@"),
         "the default OBS roster is the production strih-snv + stream-snv"
     );
 }
@@ -1783,10 +1786,10 @@ fn watchdog_obs_roster_keeps_the_host_and_roster_env_overrides_1317() {
         "stderr={err}"
     );
     let (_c, out, err) = rig_sourced(
-        &[("RIG_WATCHDOG_OBS_BOXES", "stream-snv|10.77.9.204")],
+        &[("RIG_WATCHDOG_OBS_BOXES", &snv("stream-snv|@STREAM_SNV@"))],
         "rig_obs_targets",
     );
-    assert_eq!(out.trim(), "stream-snv 10.77.9.204", "stderr={err}");
+    assert_eq!(out.trim(), snv("stream-snv @STREAM_SNV@"), "stderr={err}");
 }
 
 #[test]
@@ -1825,14 +1828,14 @@ fn watchdog_unreadable_obs_names_follow_the_roster_1317() {
 fn unreadable_count_is_roster_relative_and_fail_closed_on_an_empty_roster_1317() {
     let cases = [
         (
-            "RIG_OBS_TARGETS=$'strih-snv 10.77.9.202\\nstream-snv 10.77.9.204'\nRIG_OBS='obs stream-snv scene=PRO'",
+            snv("RIG_OBS_TARGETS=$'strih-snv @STRIH_SNV@\\nstream-snv @STREAM_SNV@'\nRIG_OBS='obs stream-snv scene=PRO'"),
             "1",
         ),
         (
-            "RIG_OBS_TARGETS=$'strih-snv 10.77.9.202\\nstream-snv 10.77.9.204'\nRIG_OBS=$'obs strih-snv scene=Cam 3\\nobs stream-snv scene=PRO'",
+            snv("RIG_OBS_TARGETS=$'strih-snv @STRIH_SNV@\\nstream-snv @STREAM_SNV@'\nRIG_OBS=$'obs strih-snv scene=Cam 3\\nobs stream-snv scene=PRO'"),
             "0",
         ),
-        ("RIG_OBS_TARGETS=''\nRIG_OBS=''", "1"),
+        ("RIG_OBS_TARGETS=''\nRIG_OBS=''".to_string(), "1"),
     ];
     for (setup, want) in cases {
         let (code, out, err) = rig_sourced(&[], &format!("{setup}\nrig_obs_unreadable_count"));

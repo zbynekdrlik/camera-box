@@ -15,6 +15,9 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+#[path = "support/snv_facts.rs"]
+mod snv_facts;
+use snv_facts::snv;
 
 fn root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -278,7 +281,11 @@ fn verify_strih_grades_the_dsk_plugin_before_the_baseline_item() {
 
 #[test]
 fn strih_obs_restart_hint_follows_the_platform() {
-    let (c, out, err) = run(PLATFORM_LIB, &[], "strih_obs_restart_hint 10.77.9.202");
+    let (c, out, err) = run(
+        PLATFORM_LIB,
+        &[],
+        &snv("strih_obs_restart_hint @STRIH_SNV@"),
+    );
     assert_eq!(c, 0, "stderr={err}");
     assert!(
         out.contains("systemctl --user restart strih-obs.service")

@@ -13,6 +13,9 @@
 
 use std::path::PathBuf;
 use std::process::Command;
+#[path = "support/snv_facts.rs"]
+mod snv_facts;
+use snv_facts::{snv, strih_snv};
 
 fn manifest_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -1435,7 +1438,7 @@ fn ahk_restart_failure_message_does_not_falsely_claim_no_watcher_1295() {
 #[test]
 fn fleet_box_ip_strih_lx_defaults_to_the_fleet_list_host_1317() {
     let out = run_sourced(&script(), "unset STRIH_LX_IP; fleet_box_ip strih-snv");
-    assert_eq!(out.trim(), "10.77.9.202");
+    assert_eq!(out.trim(), strih_snv());
     let out = run_sourced(&script(), "STRIH_LX_IP=10.1.2.3 fleet_box_ip strih-snv");
     assert_eq!(out.trim(), "10.1.2.3");
 }
@@ -1446,7 +1449,7 @@ fn fleet_box_ip_strih_lx_defaults_to_the_fleet_list_host_1317() {
 fn fleet_box_ip_strih_lx_fails_closed_without_a_fleet_row_1317() {
     let (rc, out, _err) = run_sourced_status(
         &script(),
-        "unset STRIH_LX_IP; OBS_FLEET='stream-snv|10.77.9.204|windows-genlock|always'; fleet_box_ip strih-snv",
+        &snv("unset STRIH_LX_IP; OBS_FLEET='stream-snv|@STREAM_SNV@|windows-genlock|always'; fleet_box_ip strih-snv"),
     );
     assert_eq!(rc, 2, "no strih-snv row must fail closed: out={out:?}");
     assert!(out.trim().is_empty(), "no empty dial address: {out:?}");
@@ -1543,11 +1546,15 @@ fn default_plan_is_strih_lx_and_stream_never_a_windows_strih_1317() {
         "the default box set is strih-snv,stream-snv:\n{out}"
     );
     assert!(
-        out.contains("FLEET PLAN: box=strih-snv (ssh newlevel@10.77.9.202, linux-genlock)"),
+        out.contains(&snv(
+            "FLEET PLAN: box=strih-snv (ssh newlevel@@STRIH_SNV@, linux-genlock)"
+        )),
         "the strih plan dials strih-snv at its fleet address:\n{out}"
     );
     assert!(
-        out.contains("FLEET PLAN: box=stream-snv (ssh newlevel@10.77.9.204, linux-genlock)"),
+        out.contains(&snv(
+            "FLEET PLAN: box=stream-snv (ssh newlevel@@STREAM_SNV@, linux-genlock)"
+        )),
         "stream-snv takes the Linux plan since issue 1462:\n{out}"
     );
     assert!(
@@ -1610,8 +1617,8 @@ fn strih_lx_plan_is_the_setup_strih_recipe_not_the_imag_program_1317() {
         "render tick ENABLED",
         "NRestarts",
         "touch '/tmp/genlock-stage-deadbeef'",
-        "newlevel@10.77.9.202:/tmp/genlock-stage-deadbeef/bundle/",
-        "newlevel@10.77.9.202:/tmp/genlock-stage-deadbeef/repo/",
+        &snv("newlevel@@STRIH_SNV@:/tmp/genlock-stage-deadbeef/bundle/"),
+        &snv("newlevel@@STRIH_SNV@:/tmp/genlock-stage-deadbeef/repo/"),
         "STRIH_LX_BUNDLE_SRC=/tmp/genlock-stage-deadbeef/bundle",
         // issue 1361: the provisioning run selects the box's fact file explicitly.
         "setup-strih.sh --box strih-snv",
@@ -1620,7 +1627,7 @@ fn strih_lx_plan_is_the_setup_strih_recipe_not_the_imag_program_1317() {
         "/usr/local/bin/strih-obs-stop.sh",
         "systemctl --user start strih-obs.service",
         "/opt/obs-genlock/GENLOCK_BUILD_SHA.txt",
-        "http://10.77.9.202:8899/bundle-state.json",
+        &snv("http://@STRIH_SNV@:8899/bundle-state.json"),
         "verify-strih.sh",
         "PREFLIGHT (report-only, #1303 part 4)",
     ] {

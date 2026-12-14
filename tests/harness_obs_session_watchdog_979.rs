@@ -13,15 +13,22 @@
 use std::fs;
 use std::path::PathBuf;
 use std::process::Command;
+#[path = "support/snv_facts.rs"]
+mod snv_facts;
+use snv_facts::{snv, stream_snv, strih_snv};
 
 /// A two-Windows-box fleet fixture for the probe MECHANISM tests. Since issue 1462 the real fleet
 /// has ONE Windows OBS box (resolume-snv; stream-snv runs the Linux stream role), so the
 /// alert / throttle / recovery mechanics are pinned on this fixture, where stream-snv keeps its
 /// pre-1462 Windows row. `targets_on_the_real_fleet_are_resolume_only_1462` pins the real roster.
-const WIN_FLEET: &str = "strih-snv|10.77.9.202|linux-genlock|always\n\
-stream-snv|10.77.9.204|windows-genlock|always\n\
-resolume-snv|resolume.lan|windows-genlock|traveling";
-const WIN_BOXES: &str = "stream-snv|10.77.9.204 resolume-snv|resolume.lan";
+fn win_fleet() -> String {
+    snv("strih-snv|@STRIH_SNV@|linux-genlock|always\n\
+stream-snv|@STREAM_SNV@|windows-genlock|always\n\
+resolume-snv|resolume.lan|windows-genlock|traveling")
+}
+fn win_boxes() -> String {
+    snv("stream-snv|@STREAM_SNV@ resolume-snv|resolume.lan")
+}
 
 fn manifest_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -112,11 +119,11 @@ fn targets(env: &[(&str, &str)]) -> String {
     cmd.arg("-c")
         .arg(". \"$SCRIPT\"\nobs_session_targets")
         .env("SCRIPT", script())
-        .env("OBS_SESSION_WATCHDOG_BOXES", WIN_BOXES)
+        .env("OBS_SESSION_WATCHDOG_BOXES", win_boxes())
         .env_remove("STRIH_SNV_HOST")
         .env_remove("STREAM_SNV_HOST")
         .env_remove("RESOLUME_SNV_HOST")
-        .env("OBS_FLEET", WIN_FLEET);
+        .env("OBS_FLEET", win_fleet());
     for (k, v) in env {
         cmd.env(k, v);
     }
@@ -136,7 +143,7 @@ fn targets_are_windows_genlock_only_with_per_box_ahk_1317() {
     // grades it in `guard` mode: 0 or 1 in the active session is healthy.
     assert_eq!(
         targets(&[("OBS_FLEET_HOME", "stream-snv resolume-snv")]),
-        "stream-snv 10.77.9.204 0\nresolume-snv resolume.lan guard"
+        snv("stream-snv @STREAM_SNV@ 0\nresolume-snv resolume.lan guard")
     );
 }
 
@@ -151,7 +158,7 @@ fn targets_on_the_real_fleet_route_the_linux_boxes_to_the_linux_probe_1474() {
             ("OBS_FLEET", ""),
             ("OBS_SESSION_WATCHDOG_BOXES", ""),
         ]),
-        "strih-snv 10.77.9.202 linux\nstream-snv 10.77.9.204 linux\nresolume-snv resolume.lan guard"
+        snv("strih-snv @STRIH_SNV@ linux\nstream-snv @STREAM_SNV@ linux\nresolume-snv resolume.lan guard")
     );
 }
 
@@ -160,7 +167,7 @@ fn targets_skip_the_traveling_resolume_while_away_1317() {
     // A traveling box that is away is never probed (never a false "invisible" verdict).
     assert_eq!(
         targets(&[("OBS_FLEET_HOME", "stream-snv")]),
-        "stream-snv 10.77.9.204 0"
+        snv("stream-snv @STREAM_SNV@ 0")
     );
 }
 
@@ -172,11 +179,11 @@ fn targets_give_a_linux_genlock_override_the_linux_probe_never_powershell_1474()
         targets(&[
             (
                 "OBS_SESSION_WATCHDOG_BOXES",
-                "strih-snv|10.77.9.202 stream-snv|10.77.9.204"
+                &snv("strih-snv|@STRIH_SNV@ stream-snv|@STREAM_SNV@")
             ),
             ("OBS_FLEET_HOME", "strih-snv stream-snv"),
         ]),
-        "strih-snv 10.77.9.202 linux\nstream-snv 10.77.9.204 0"
+        snv("strih-snv @STRIH_SNV@ linux\nstream-snv @STREAM_SNV@ 0")
     );
 }
 
@@ -196,7 +203,7 @@ fn targets_keep_the_per_box_host_env_overrides_1317() {
 fn main_never_sends_powershell_to_a_linux_box_1474() {
     // Behavioral: a stub sshpass records every call it is asked to make (one per line). A full pass
     // over the real fleet must reach the home resolume with the PowerShell probe, and the two Linux
-    // boxes (strih-snv .202, stream-snv .204) ONLY with the plain-ssh `systemctl --user` unit probe
+    // boxes (strih-snv, stream-snv) ONLY with the plain-ssh `systemctl --user` unit probe
     // (issue 1474) -- never with PowerShell. The obs-websocket round-trip goes to a stub
     // obs_phase2.py (the OBS_SESSION_OBS_PHASE2_DIR seam), so nothing touches the rig.
     let tmp = tempfile::tempdir().expect("tempdir");
@@ -244,8 +251,8 @@ fn main_never_sends_powershell_to_a_linux_box_1474() {
             .any(|l| l.contains("resolume.lan") && l.contains("powershell")),
         "a home resolume-snv must get the PowerShell probe: {log}"
     );
-    for ip in ["10.77.9.202", "10.77.9.204"] {
-        let mine: Vec<&str> = log.lines().filter(|l| l.contains(ip)).collect();
+    for ip in [strih_snv(), stream_snv()] {
+        let mine: Vec<&str> = log.lines().filter(|l| l.contains(ip.as_str())).collect();
         assert_eq!(mine.len(), 1, "one probe per pass for {ip}: {log}");
         assert!(
             mine[0].contains("systemctl --user is-active strih-obs.service")
@@ -330,8 +337,8 @@ impl Harness {
             // issue 1317: force both home so the pass never depends on live resolume.lan I/O;
             // issue 1462: the two-Windows-box fixture (the real fleet has one Windows box).
             .env("OBS_FLEET_HOME", "stream-snv resolume-snv")
-            .env("OBS_FLEET", WIN_FLEET)
-            .env("OBS_SESSION_WATCHDOG_BOXES", WIN_BOXES)
+            .env("OBS_FLEET", win_fleet())
+            .env("OBS_SESSION_WATCHDOG_BOXES", win_boxes())
             .env("AIRULESET_NOTIFY", "/dev/null/does-not-matter")
             .env("PATH", path)
             .output()
@@ -453,8 +460,8 @@ fn dry_run_never_calls_notify() {
             .env("SCRIPT", script())
             .env("OBS_SESSION_WATCHDOG_STATE_FILE", &h.state_file)
             .env("OBS_FLEET_HOME", "stream-snv resolume-snv")
-            .env("OBS_FLEET", WIN_FLEET)
-            .env("OBS_SESSION_WATCHDOG_BOXES", WIN_BOXES)
+            .env("OBS_FLEET", win_fleet())
+            .env("OBS_SESSION_WATCHDOG_BOXES", win_boxes())
             .env("AIRULESET_NOTIFY", "/dev/null/does-not-matter")
             .env("PATH", &path)
             .output()
@@ -523,17 +530,18 @@ fn readme_documents_ships_disabled_and_install_procedure() {
 
 #[test]
 fn targets_accept_a_new_windows_box_from_the_fleet_list_1317() {
-    let fleet = "stream-snv|10.77.9.204|windows-genlock|always\npp|10.9.9.9|windows-genlock|always";
+    let fleet =
+        snv("stream-snv|@STREAM_SNV@|windows-genlock|always\npp|10.9.9.9|windows-genlock|always");
     assert_eq!(
         targets(&[
-            ("OBS_FLEET", fleet),
+            ("OBS_FLEET", fleet.as_str()),
             ("OBS_SESSION_WATCHDOG_BOXES", "pp|10.9.9.9"),
         ]),
         "pp 10.9.9.9 0"
     );
     assert_eq!(
         targets(&[
-            ("OBS_FLEET", fleet),
+            ("OBS_FLEET", fleet.as_str()),
             ("OBS_SESSION_WATCHDOG_BOXES", "pp|10.9.9.9"),
             ("PP_HOST", "192.0.2.5"),
         ]),
@@ -570,7 +578,7 @@ fn main_probes_a_new_windows_box_with_default_credentials_1317() {
         .env("OBS_SESSION_WATCHDOG_STATE_FILE", tmp.path().join("state"))
         .env(
             "OBS_FLEET",
-            "stream-snv|10.77.9.204|windows-genlock|always\npp|10.9.9.9|windows-genlock|always",
+            snv("stream-snv|@STREAM_SNV@|windows-genlock|always\npp|10.9.9.9|windows-genlock|always"),
         )
         .env("OBS_SESSION_WATCHDOG_BOXES", "pp|10.9.9.9")
         .env("AIRULESET_NOTIFY", "/dev/null/does-not-matter")

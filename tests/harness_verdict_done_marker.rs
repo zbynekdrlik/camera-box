@@ -18,6 +18,9 @@
 use std::fs;
 use std::path::PathBuf;
 use std::process::Command;
+#[path = "support/snv_facts.rs"]
+mod snv_facts;
+use snv_facts::strih_snv;
 
 fn manifest_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -246,7 +249,7 @@ fn strih_planner_has_no_default_box_and_refuses_the_linux_strih_1317() {
         err.contains("STRIH_BOX is required"),
         "names the missing box: {err}"
     );
-    let (code, out, err) = run(&[("STRIH_BOX", "10.77.9.202")]);
+    let (code, out, err) = run(&[("STRIH_BOX", &strih_snv())]);
     assert_eq!(
         code, 2,
         "the Linux strih-snv must be refused: out={out} err={err}"
@@ -255,7 +258,7 @@ fn strih_planner_has_no_default_box_and_refuses_the_linux_strih_1317() {
         err.contains("recording-verdict-on-strih-snv.sh") && !out.contains("win-strih Shell"),
         "the refusal points at the Linux sibling and emits no Windows plan: out={out} err={err}"
     );
-    let (code, out, _err) = run(&[("STRIH_BOX", "10.77.9.202"), ("STRIH_PLATFORM", "windows")]);
+    let (code, out, _err) = run(&[("STRIH_BOX", &strih_snv()), ("STRIH_PLATFORM", "windows")]);
     assert_eq!(
         code, 0,
         "the explicit STRIH_PLATFORM=windows override is honored: {out}"

@@ -23,6 +23,9 @@
 use std::fs;
 use std::path::PathBuf;
 use std::process::{Command, Output};
+#[path = "support/snv_facts.rs"]
+mod snv_facts;
+use snv_facts::snv;
 
 fn manifest_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -62,7 +65,7 @@ fn run_sourced(body: &str) -> Output {
 
 #[test]
 fn gate_prefix_is_timeout_secs_for_the_linux_strih() {
-    let out = run_sourced("strih_lx_gate_prefix 180 10.77.9.202");
+    let out = run_sourced(&snv("strih_lx_gate_prefix 180 @STRIH_SNV@"));
     assert!(
         out.status.success(),
         "stderr={:?}",
@@ -88,7 +91,7 @@ fn gate_prefix_is_empty_for_a_windows_strih() {
 
 #[test]
 fn gate_prefix_honours_the_requested_seconds() {
-    let out = run_sourced("strih_lx_gate_prefix 90 10.77.9.202");
+    let out = run_sourced(&snv("strih_lx_gate_prefix 90 @STRIH_SNV@"));
     assert!(out.status.success());
     assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "timeout 90");
 }
@@ -96,8 +99,9 @@ fn gate_prefix_honours_the_requested_seconds() {
 #[test]
 fn gate_prefix_respects_the_strih_platform_env_override() {
     // STRIH_PLATFORM=windows must force the empty prefix even for the strih-snv IP (rollback hatch).
-    let harness =
-        "set -uo pipefail\n. \"$PLATFORM\"\n. \"$SCRIPT\"\nstrih_lx_gate_prefix 180 10.77.9.202";
+    let harness = snv(
+        "set -uo pipefail\n. \"$PLATFORM\"\n. \"$SCRIPT\"\nstrih_lx_gate_prefix 180 @STRIH_SNV@",
+    );
     let out = Command::new("bash")
         .arg("-c")
         .arg(harness)
