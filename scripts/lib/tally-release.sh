@@ -160,10 +160,34 @@ tally_release_ensure() {
 }
 
 # _tally_extract TARBALL DEST -> TARBALL unpacked into the empty dir DEST, owned by the caller (the
-# bytes are the pinned release's: tally_release_fetch proved them).
+# bytes are the pinned release's: tally_release_fetch proved them). Issue 1599 review: every entry must
+# be a plain file or a directory under a relative path -- a symlink, a hard link or a device is refused
+# by name BEFORE anything is unpacked (`[ -f ]` would follow a link to a host file). tar's own error
+# line reaches stderr.
 _tally_extract() {
-  tar -xzf "$1" -C "$2" --no-same-owner --no-same-permissions 2>/dev/null \
-    || { echo "tally-release: cannot extract ${1}" >&2; return 1; }
+  local tb="$1" dest="$2" listing names line i
+  local -a types=() paths=()
+  listing="$(tar -tvzf "$tb")" || { echo "tally-release: cannot list ${tb} (tar's line above)" >&2; return 1; }
+  names="$(tar -tzf "$tb")" || { echo "tally-release: cannot list ${tb} (tar's line above)" >&2; return 1; }
+  while IFS= read -r line; do [ -z "$line" ] || types+=("${line:0:1}"); done <<<"$listing"
+  while IFS= read -r line; do [ -z "$line" ] || paths+=("$line"); done <<<"$names"
+  if [ "${#types[@]}" != "${#paths[@]}" ]; then
+    echo "tally-release: ${tb}'s listing does not parse (${#types[@]} types, ${#paths[@]} names): refused" >&2
+    return 1
+  fi
+  for i in "${!paths[@]}"; do
+    case "${types[$i]}" in
+      - | d) ;;
+      *) echo "tally-release: ${tb##*/}'s ${paths[$i]} is not a plain file or directory (tar type '${types[$i]}'): refused" >&2
+         return 1 ;;
+    esac
+    case "/${paths[$i]}/" in
+      //* | */../*) echo "tally-release: ${tb##*/}'s entry '${paths[$i]}' is not a relative path inside the tarball: refused" >&2
+         return 1 ;;
+    esac
+  done
+  tar -xzf "$tb" -C "$dest" --no-same-owner --no-same-permissions \
+    || { echo "tally-release: cannot extract ${tb} (tar's line above)" >&2; return 1; }
 }
 
 # tally_release_firmware ROOT DEST -> DEST (created, must not exist or be empty) holds the pinned
@@ -206,7 +230,7 @@ tally_release_service() {
   mkdir -p "$dest" || { echo "tally-release: cannot create ${dest}" >&2; return 1; }
   _tally_extract "$tb" "$dest" || return 1
   for f in "${TALLY_SERVICE_FILES[@]}"; do
-    [ -f "${dest}/${f}" ] || { echo "tally-release: ${name} has no ${f}" >&2; return 1; }
+    { [ -f "${dest}/${f}" ] && [ ! -L "${dest}/${f}" ]; } || { echo "tally-release: ${name} has no ${f} (a plain file)" >&2; return 1; }
   done
 }
 
