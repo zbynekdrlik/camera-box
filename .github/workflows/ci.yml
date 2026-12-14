@@ -211,8 +211,8 @@ jobs:
       # Issue 1602: the media-box machine service is a workspace member the root run above does not
       # select, so it has its own gate (the threshold above is the appliance's and stays as it is). Its
       # integration tests stop the spawned agent with SIGTERM, so the binary's own coverage counts
-      # (97.0 % of lines measured 14.12.2026 after the review fixes; the gate keeps headroom for a new
-      # uncovered error path, never a drop).
+      # (96.4 % of lines measured 14.12.2026 after the second review round; the gate keeps headroom for
+      # a new uncovered error path, never a drop).
       - name: Coverage (mediabox-status)
         run: cargo llvm-cov -p mediabox-status --summary-only --fail-under-lines 94
 
