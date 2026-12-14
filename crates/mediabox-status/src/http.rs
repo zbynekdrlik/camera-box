@@ -97,13 +97,13 @@ async fn put_service(
         }
     };
     let (svc, want) = match switch::decide(&manifest, &id, &body) {
-        Ok(d) => d,
+        Ok((svc, want)) => (svc.clone(), want),
         Err(r) => {
             tracing::warn!(%caller, service = %id, status = r.status.as_u16(), reason = %r.error, "switch refused");
             return refusal(r);
         }
     };
-    let Ok(_guard) = st.change.try_lock() else {
+    let Ok(guard) = st.change.clone().try_lock_owned() else {
         let r = Refusal {
             status: StatusCode::CONFLICT,
             error: format!(
@@ -114,6 +114,39 @@ async fn put_service(
         tracing::warn!(%caller, service = %id, asked = want.as_str(), "switch refused: another change runs");
         return refusal(r);
     };
+    // The change runs in its own task that owns the lock: hyper drops this handler when the caller
+    // hangs up, and a switch cancelled between the rw remount and the verified close would leave a
+    // read-only box writable. The task always finishes (window closed, read back, logged).
+    let dirs = switch::MaskDirs {
+        system: st.cfg.system_control_dir.clone(),
+    };
+    let task = tokio::spawn(async move {
+        let _guard = guard;
+        run_switch(caller, manifest, svc, want, dirs).await
+    });
+    match task.await {
+        Ok((code, doc)) => (code, Json(doc)).into_response(),
+        Err(e) => {
+            tracing::error!(%caller, service = %id, error = %e, "switch task failed");
+            refusal(Refusal {
+                status: StatusCode::INTERNAL_SERVER_ERROR,
+                error: format!(
+                    "the switch task failed: {e}; read GET /api/status for the box's state"
+                ),
+            })
+        }
+    }
+}
+
+/// The change itself (read before, apply unless settled, read back, ONE log line), run to the end.
+async fn run_switch(
+    caller: SocketAddr,
+    manifest: crate::manifest::Manifest,
+    svc: crate::manifest::ServiceDef,
+    want: switch::Want,
+    dirs: switch::MaskDirs,
+) -> (StatusCode, serde_json::Value) {
+    let id = svc.id.clone();
     let before_facts = status::gather_service(svc.clone()).await;
     let (before_status, _) = status::assemble_service(&before_facts);
     let before = before_status.state.as_str();
@@ -125,16 +158,7 @@ async fn put_service(
     let applied = if switch::settled(&units, want) {
         None
     } else {
-        Some(
-            switch::apply(
-                svc,
-                want,
-                &switch::MaskDirs {
-                    system: st.cfg.system_control_dir.clone(),
-                },
-            )
-            .await,
-        )
+        Some(switch::apply(&svc, want, &dirs).await)
     };
     let (services, _) = status::services_status(&manifest.services).await;
     let after = state_of(&services, &id);
@@ -168,10 +192,10 @@ async fn put_service(
         "services": services,
     });
     match error {
-        None => (StatusCode::ACCEPTED, Json(doc)).into_response(),
+        None => (StatusCode::ACCEPTED, doc),
         Some(e) => {
             doc["error"] = json!(e);
-            (StatusCode::INTERNAL_SERVER_ERROR, Json(doc)).into_response()
+            (StatusCode::INTERNAL_SERVER_ERROR, doc)
         }
     }
 }
