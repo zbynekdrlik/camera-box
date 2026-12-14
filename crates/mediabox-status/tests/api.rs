@@ -838,3 +838,37 @@ fn the_per_service_deadline_ends_a_read_that_never_finishes() {
     );
     assert_eq!(service(&doc, "capture")["version"], Value::Null);
 }
+
+#[test]
+fn a_home_the_agent_may_not_read_leaves_obs_enablement_unknown_and_no_problem() {
+    // Measured 14.12.2026: /home/newlevel is 0750 on strih-snv and strih-pp (~/.config 0700 on
+    // strih-snv), so the unprivileged agent cannot read the user unit's files. Enablement stays
+    // unknown, never a guess and never a machine problem; active still comes from the cgroup.
+    use std::os::unix::fs::PermissionsExt;
+    let mut b = FakeBox::new();
+    b.add_user("operator");
+    b.user_unit("operator", "strih-obs.service", true, true);
+    b.unit("system", "mediabox-status.service", true, "active");
+    b.write_manifest(&manifest(
+        &b,
+        "http://127.0.0.1:1/v",
+        "http://127.0.0.1:1/i",
+    ));
+    b.write_identity(IDENTITY);
+    let home = b.fs_root().join("home/operator");
+    std::fs::set_permissions(&home, std::fs::Permissions::from_mode(0o000)).unwrap();
+    b.start();
+    let (_, doc) = b.get("/api/status");
+    std::fs::set_permissions(&home, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let obs = service(&doc, "obs");
+    assert_eq!(
+        obs["units"],
+        json!([{"name": "strih-obs.service", "load": "unknown", "enabled": "unknown", "active": "active"}]),
+        "{obs}"
+    );
+    assert_eq!(obs["active"], "active");
+    assert!(
+        !doc["problems"].to_string().contains("obs"),
+        "no machine problem for it: {doc}"
+    );
+}
