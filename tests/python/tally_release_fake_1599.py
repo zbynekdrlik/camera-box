@@ -22,7 +22,14 @@ SERVICE = {
     "scripts/strih_tally.py": "# the fake release's strih_tally.py\n",
     "scripts/strih_tally_decision.py": "# the fake release's strih_tally_decision.py\n",
     "scripts/cambox_tally.py": "#!/usr/bin/env python3\n# the fake release's cambox_tally.py\n",
-    "scripts/tally-set-id-of.py": ("import sys\nprint('TOOL ' + ' '.join(sys.argv[1:]))\n"
+    # like the real tool: websocket-client (`websocket`) is imported to send; on dev1 it lives only in
+    # the user site, so the tool must run with the user site on (issue 1599 review)
+    "scripts/tally-set-id-of.py": ("import sys\n"
+                                   "try:\n    import websocket\nexcept ImportError as exc:\n"
+                                   "    print('tally-set-id-of: could not send: %s' % exc, file=sys.stderr)\n"
+                                   "    sys.exit(1)\n"
+                                   "print('TOOL ' + getattr(websocket, 'TALLY_FAKE_SITE', 'another websocket') + ' '\n"
+                                   "      + ' '.join(sys.argv[1:]))\n"
                                    "sys.exit(0 if '--host' in sys.argv else 2)\n"),
     "systemd/strih-tally.service.in": ("[Service]\nUser=@USER@\nLoadCredential=tally-wifi:/etc/camera-box/tally-wifi.conf\n"
                                        "ExecStart=/usr/bin/python3 /usr/local/lib/camera-box/strih_tally.py --port 9240\n"),

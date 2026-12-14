@@ -189,6 +189,18 @@ def _fleet_host(box):
     return r.stdout
 
 
+def _user_site(tmp_path):
+    """A user site (PYTHONUSERBASE) holding the only `websocket` the fake tool may import, as on dev1,
+    where websocket-client lives only in ~/.local: a tool run with the user site off cannot send."""
+    base = tmp_path / "userbase"
+    env = dict(os.environ, PYTHONUSERBASE=str(base))
+    site_dir = Path(subprocess.run(["python3", "-c", "import site; print(site.getusersitepackages())"],
+                                   capture_output=True, text=True, check=True, env=env).stdout.strip())
+    (site_dir / "websocket").mkdir(parents=True)
+    (site_dir / "websocket" / "__init__.py").write_text('TALLY_FAKE_SITE = "user-site"\n')
+    return {"PYTHONUSERBASE": str(base)}
+
+
 def _set_id(env, *args):
     e = {k: v for k, v in os.environ.items() if k != "OBS_FLEET"}
     e.update(env)
@@ -196,17 +208,18 @@ def _set_id(env, *args):
 
 
 def test_set_id_runs_the_pinned_tool_with_the_strih_snv_host_by_default(tmp_path):
-    env = fake_release_env(tmp_path)
+    env = {**fake_release_env(tmp_path), **_user_site(tmp_path)}
     r = _set_id(env, "A", "3")
     assert r.returncode == 0, r.stderr
-    assert r.stdout.strip() == "TOOL --host %s A 3" % _fleet_host("strih-snv")
+    # the tool imported the user site's websocket: `python3 -I` (no user site) cannot send on dev1
+    assert r.stdout.strip() == "TOOL user-site --host %s A 3" % _fleet_host("strih-snv")
 
 
 def test_set_id_takes_another_strih_from_the_fleet_table(tmp_path):
-    env = fake_release_env(tmp_path)
+    env = {**fake_release_env(tmp_path), **_user_site(tmp_path)}
     r = _set_id(env, "--strih", "strih-pp", "B", "6")
     assert r.returncode == 0, r.stderr
-    assert r.stdout.strip() == "TOOL --host %s B 6" % _fleet_host("strih-pp")
+    assert r.stdout.strip() == "TOOL user-site --host %s B 6" % _fleet_host("strih-pp")
 
 
 def test_set_id_refuses_an_unknown_box_or_no_release_and_runs_nothing(tmp_path):
