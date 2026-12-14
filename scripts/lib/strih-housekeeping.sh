@@ -735,7 +735,10 @@ _strih_housekeeping_unit_row() {
 # drop-in when it starts; a unit that is not installed (nvidia-powerd on a box without NVIDIA) leaves an
 # inert drop-in. Evidence: the hub floating over the IRQ-only CPUs had late packets every hour, 0 on CPU 0
 # (dstack#526); nvidia-powerd / logind / dbus off the OBS CPUs took OBS idle 31.6 -> ~35 %.
-STRIH_HOUSEKEEPING_PIN_UNITS=(intercom-hub.service nvidia-powerd.service systemd-logind.service dbus.service)
+# Issue 1602: mediabox-status.service (the media-box machine service, a status read every few seconds) on
+# the task CPU too; until setup installs it (issue 1602 step 4) its drop-in is inert and verify notes it.
+STRIH_HOUSEKEEPING_PIN_UNITS=(intercom-hub.service nvidia-powerd.service systemd-logind.service dbus.service
+  mediabox-status.service)
 
 # strih_housekeeping_pin_units -> the pin units THIS box runs, one per line: the intercom hub only where the
 # role runs one (obs_box_step_applies 13; the stream role runs none, issue 1439, and step 13 moves any

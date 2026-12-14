@@ -27,7 +27,7 @@ AMD Ryzen 7 250 (Zen 4, Hawk Point), 8 cores / 16 threads. The SMT pairs are (0,
 
 | CPUs | Role | Measured load |
 |---|---|---|
-| 0 | Task CPU: rustdesk, display watch, OBS launcher, rig-background.slice, intercom-hub + nvidia-powerd + systemd-logind + dbus (the issue-1569 pins: `50-camera-box-housekeeping.conf` CPUAffinity=0 only, no Nice, never restarted; setup step 11b moves a running unit in place, verify `(hk-pin)`), dstack's reads (SCHED_IDLE, nice 19, idle I/O) | ~67 % |
+| 0 | Task CPU: rustdesk, display watch, OBS launcher, rig-background.slice, intercom-hub + nvidia-powerd + systemd-logind + dbus + mediabox-status (the issue-1569 pins, the machine service since issue 1602: `50-camera-box-housekeeping.conf` CPUAffinity=0 only, no Nice, never restarted; setup step 11b moves a running unit in place, verify `(hk-pin)`), dstack's reads (SCHED_IDLE, nice 19, idle I/O) | ~67 % |
 | 1 | Dante RX alone: VLAN 70 -> queue 1 (IRQ 135, ~19k pkt/s), out of RSS (issue 1569, strih-housekeeping.md "The reserved Dante RX queue") | read after the next E2E |
 | 2-3 | IRQ-only: the other 8 vectors of the rig NIC enp7s0, placed by load (02:17: ~80k + ~68k pkt/s) | read after the next E2E |
 | 4-15 | OBS, plus the program-audio sampler at nice 10 (by design) | ~65 % busy |
