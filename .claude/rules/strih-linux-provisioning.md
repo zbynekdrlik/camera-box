@@ -1681,17 +1681,41 @@ would have produced a different box. Each is now provisioned at its source and g
 | Gap | setup | verify | lib |
 |---|---|---|---|
 | G1 `python3-websocket` (strih-obs-start.sh refuses to start OBS without it) | shared kiosk package install (step 11) | baseline row `websocket` (item 32) | `obs-box-kiosk.sh` / `obs-box-baseline-verify.sh` |
-| G2 remoteos-mcp in the `/opt/remoteos-mcp-venv` venv | step 10 (`remoteos_mcp_install "$DESKTOP_USER" desktop restart`) | item 8 (FAIL) | `scripts/lib/remoteos-mcp.sh` |
+| G2 remoteos-mcp agent (since issue 1479 remoteos-mcp's own install, read-only here) | step 10 (READS it: `remoteos_mcp_owned_verdict`, WARNING when missing) | item 8 (FAIL, owner = remoteos-mcp) | `scripts/lib/remoteos-mcp.sh` |
 | G3 Downstream Keyer 0.4.4 plugin | lettered step `4c` | item 35 (FAIL) | `scripts/lib/obs-downstream-keyer.sh` |
 | G4 Windows-strih text in the zero-loss restart mode | — | — | `strih_access_label` / `strih_obs_restart_hint` (`strih-platform.sh`) |
 
-**G2 — the ONE remoteos-mcp install for every Linux box** (setup-imag step 23 and setup-device STEP
-17b call the same function; `.claude/rules/imag-nb-provisioning.md` #858, `provisioning-scripts.md`):
+**G2 on the OBS boxes since issue 1479 — the agent is remoteos-mcp's, camera-box only READS it.**
+Owner 14.12.2026 (zbynekdrlik/remoteos-mcp#174): remoteos-mcp installs, keys and upgrades its agent on
+the four OBS boxes (strih-snv, stream-snv, strih-pp, stream-pp) itself, with its own updater and release
+channel. Live read on strih-snv that day: the unit layout unchanged (`/opt/remoteos-mcp-venv`,
+`EnvironmentFile=/etc/remoteos-mcp/remoteos-mcp.env`), `/health` = `{"status":"ok","version":"0.7.0.dev74",...}`,
+an unauthenticated `POST /mcp` = 401. So:
+
+- setup-strih step 10 keeps its number and line but installs nothing: it reads the agent through
+  `remoteos_mcp_owned_verdict ACTIVE HEALTH_JSON UNAUTH_CODE` (`systemctl is-active`,
+  `remoteos_mcp_health_body` = a 5 s `curl -f` of the local `/health`, `remoteos_mcp_unauth_code`) and
+  prints `ok remoteos-mcp agent <version>, active, ... (remoteos-mcp owns + upgrades it)`, or a loud
+  WARNING naming the fix: ask remoteos-mcp to enroll the box (their enroll, remoteos-mcp#174), never
+  install it here. A missing agent never fails step 10 (a fresh box runs setup before remoteos-mcp
+  enrolls it); verify-strih item 8 -- so step 17's post-reboot acceptance gate -- FAILs until it does.
+- verify-strih item 8 grades the same owned verdict: active, `/health` `"status":"ok"` (the version is
+  echoed only when it matches `[A-Za-z0-9._+-]{1,64}`, else `version-unknown` -- it comes off the
+  network), then the 401 rule (`000`/empty = unverified, any other code = auth OFF). It never reads the
+  unit, venv or key files: they are remoteos-mcp's layout and change with its updater. A FAIL names
+  remoteos-mcp as the owner, never "re-run setup-strih step 10".
+- The cams (setup-device STEP 17b, verify-device `(ab)`) and imag (setup-imag step 23) keep the shared
+  install below until remoteos-mcp takes them over too (issue 1479's last comment).
+  `remoteos_mcp_verdict` (the install-shape grade) has no script caller since then.
+
+**G2 — the ONE remoteos-mcp install for the Linux boxes camera-box still provisions it on**
+(setup-imag step 23 and setup-device STEP 17b call the same function; until issue 1479 setup-strih step
+10 did too; `.claude/rules/imag-nb-provisioning.md` #858, `provisioning-scripts.md`):
 
 - Source: the project's GitHub API tarball of a PINNED commit, `remoteos_mcp_pinned_ref` = the commit
   the live strih-snv venv runs (pip `direct_url` commit_id `8b4ce58`, read 25.9.2026). Pin-not-latest:
-  every strih-snv genlock deploy re-runs setup-strih, so an unpinned `main` would install whatever
-  upstream is on every deploy. Bump the pin on purpose (or `REMOTEOS_MCP_REF=<sha>` for one run).
+  a re-run provisioner (every strih-snv genlock deploy re-ran setup-strih until issue 1479) would
+  otherwise install whatever upstream `main` is on every run. Bump the pin on purpose (or `REMOTEOS_MCP_REF=<sha>` for one run).
   `GH_TOKEN`, when set, is the `Authorization` header read by curl from STDIN (`curl -H @-`), never
   an argv. The repo is public (checked 25.9.2026), so a run without the token fetches anonymously.
   The tarball's top dir (`zbynekdrlik-remoteos-mcp-<sha7>`) is the source id, recorded in
@@ -1723,13 +1747,12 @@ would have produced a different box. Each is now provisioned at its source and g
   SUDO_USER on a fresh box (the upstream installer's rule), else root. verify-device `(ab)` also requires
   the unauthenticated `/mcp` probe (curl on the cam) to answer 401.
 - A failed fetch with a working venv keeps it (WARNING) and still refreshes the unit/key files; with
-  nothing installed it fails. The strih-snv genlock deploy re-runs setup-strih, so a GitHub outage never
-  breaks a deploy of a box that already has the venv.
-- verify item 8 (`remoteos_mcp_verdict`): the venv ExecStart, no `--auth-key` in the unit, the
-  EnvironmentFile line, env file `600 root`, the venv imports remoteos, enabled + active, and an
-  unauthenticated `POST /mcp` answering 401 (runs as a non-root operator: the config dir is 0755, the
-  key files 0600). strih-snv itself FAILs item 8 until step 10 re-runs once (its hand unit still
-  carries the key in ExecStart).
+  nothing installed it fails. So a GitHub outage never breaks a re-provision of a box that already has
+  the venv.
+- `remoteos_mcp_verdict` (the grade of this install's layout; verify-strih item 8 used it until issue
+  1479): the venv ExecStart, no `--auth-key` in the unit, the EnvironmentFile line, env file
+  `600 root`, the venv imports remoteos, enabled + active, and an unauthenticated `POST /mcp`
+  answering 401 (the config dir is 0755, the key files 0600).
 - The key files are written compare-then-write on content, mode AND owner (the
   `obs_box_write_if_changed` rule); the lib keeps its own small writer because setup-device.sh does
   not source the obs-box baseline.
