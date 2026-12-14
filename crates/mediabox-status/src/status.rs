@@ -358,9 +358,7 @@ pub async fn machine_status(cfg: &Config, run_id: &str) -> StatusDoc {
         )));
     }
     let health = box_health(&problems);
-    if health != Health::Ok {
-        tracing::debug!(health = health.as_str(), problems = ?problems, "status");
-    }
+    tracing::debug!(health = health.as_str(), problems = ?problems, "status");
     StatusDoc {
         schema: STATUS_SCHEMA,
         app: APP,
@@ -568,6 +566,13 @@ mod tests {
         let mut f = facts(vec![props("loaded", "inactive", "disabled")], None);
         f.version = Err("x".into());
         assert!(assemble_service(&f).1.is_empty());
+        let mut f = facts(vec![props("loaded", "active", "disabled")], None);
+        f.version = Err("x".into());
+        assert_eq!(
+            texts(&assemble_service(&f).1),
+            ["svc: switched off but u0.service still runs (active)"],
+            "a switched-off service's version is no problem, even while it still runs"
+        );
     }
 
     #[test]

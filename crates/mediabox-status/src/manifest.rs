@@ -79,13 +79,6 @@ impl Manifest {
     }
 }
 
-impl ServiceDef {
-    /// The main unit (the manifest guarantees at least one).
-    pub fn main_unit(&self) -> &str {
-        &self.units[0]
-    }
-}
-
 /// Read and validate the manifest file.
 pub fn load(path: &Path) -> Result<Manifest, String> {
     let text = std::fs::read_to_string(path)
@@ -349,6 +342,28 @@ mod tests {
             "x;y.service",
         ] {
             assert!(!is_unit_name(bad), "{bad}");
+        }
+    }
+
+    #[test]
+    fn user_name_and_url_grammar() {
+        for ok in ["newlevel", "op_1", "op-2", "_svc", "a"] {
+            assert!(is_user_name(ok), "{ok}");
+        }
+        for bad in ["", "Op", "op.x", "op x", "-op", "1op", "op@"] {
+            assert!(!is_user_name(bad), "{bad}");
+        }
+        for ok in ["http://10.0.0.5:8893/api/status", "http://h"] {
+            assert!(is_http_url(ok), "{ok}");
+        }
+        for bad in [
+            "http://",
+            "http:///x",
+            "https://h/x",
+            "file:///etc/passwd",
+            "h/x",
+        ] {
+            assert!(!is_http_url(bad), "{bad}");
         }
     }
 
