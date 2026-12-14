@@ -83,7 +83,8 @@ async fn get_config() -> Response {
 
 /// Pure: `PUT /api/config` of a service whose config is the empty object. `Ok` = the applied config.
 pub fn decide_config(if_match: Option<&str>, body: &[u8]) -> Result<Value, (StatusCode, String)> {
-    if if_match.map(str::trim) != Some(CONFIG_ETAG) {
+    // `*` = any current representation (RFC 9110), and the empty config always exists.
+    if !matches!(if_match.map(str::trim), Some(CONFIG_ETAG) | Some("*")) {
         return Err((
             StatusCode::PRECONDITION_FAILED,
             format!(
