@@ -5,6 +5,7 @@ paths:
   - "tests/python/test_rig_pin_conformance_1588.py"
   - "scripts/shading-release-boxes.txt"
   - "scripts/cambox-intercom-release.pin"
+  - "tests/python/test_rig_input_conformance_1592.py"
 ---
 
 # The rig pin conformance gate (issue 1588, owner 10.12.2026)
@@ -51,6 +52,47 @@ graded the relay / intercom / service pins or a scene's sender. Design: issue co
 - **Fail closed:** an unreadable pin, plan, read or scene list, a missing strih / stream address, a scene
   read past `RIG_PIN_SCENE_READ_TIMEOUT` (90 s), and a strih that is not the home `strih-snv` (the camera
   addresses are the home rig's) are all FAILs, never a pass.
+
+## The camera INPUT row (issue 1592)
+
+The 12.12.2026 Poprad concert: cam4 came up on its Teradek receiver's 1280x720 @ 25 fps and cam1 / cam3
+went black; every gate read green, none read the input. Every camera that ANSWERS now gets one
+`(input) camN / capture` row from its own `:8896/video.json` (`.claude/rules/cambox-video-stats.md`):
+
+- **The read:** `video=` in `rig_pin_read_cmd` -- `curl -fsS --max-time 3 http://127.0.0.1:8896/video.json`
+  on the box, newlines stripped (`unreadable` = no answer, `no-curl` = no curl). Inside the existing
+  ssh, so no second login and no dependency on the camera's port being routable from dev1. Every box
+  runs it (strih / stream answer `unreadable`, never graded).
+- **The grade** (`grade_input`, emitted by `grade_dir` after the box's pin rows): PASS only for
+  `INPUT_WIDTH` x `INPUT_HEIGHT` = 1920x1080 at `INPUT_FPS_MIN..MAX` = 59.94..60.06 fps (the negotiated
+  rate), a window at most `INPUT_WINDOW_MAX_AGE_S` (30 s) older than `read_at` (a page without a
+  readable `read_at` FAILs), the window's MEASURED rate in `INPUT_WINDOW_FPS_MIN..MAX` = 55..65 (it
+  jitters around 60, an over-rate grabber reads ~61.5; half rate is a broken input), and `black: false`.
+  One fact beside the pins, not per box. Inside the layout every other case FAILs (an unreadable page,
+  a camera-box without `capture_format` = a build before issue 1592, no window yet); outside it the same
+  text is a NOTE, and so it is for a camera in the caller's `CAMERA_MEASURE_EXCLUDE` (issue 1547: the
+  E2E took it out of measurement for having no picture; `rig_pin_plan` writes `excluded` into its plan;
+  EVENT mode never sets it). A camera that did not answer gets no input row (its box row says so).
+- **A camera-box that is starting heals** (the E2E's parity align may restart it seconds before): when
+  every FAIL is an input with no window yet or a page that does not answer (`INPUT_HEALABLE`), `boxes`
+  exits 3 and `rig_pin_conformance_gate` re-reads the boxes, at most `RIG_PIN_SCENE_TRIES` reads
+  `RIG_PIN_SCENE_WAIT_S` apart (the scene knobs). Any other FAIL is final; a clean rig reads each box once.
+  The FIRST window of a run also holds the capture start-up (the window clock starts before the first
+  dequeue), so a rate or black FAIL read less than `INPUT_FIRST_WINDOW_S` (12 s) after `run_start` is
+  re-worded as the healable "no 5-s capture window yet past the camera-box start" and re-read; a wrong
+  format never heals (it is known at the open).
+- **The phone line:** an input FAIL reads `cam4: vstup 1280x720 @ 25 fps, treba 1920x1080 @ 60` /
+  `cam1: čierny obraz na vstupe` / `cam2: vstup neposiela snímky` (a stale window) / `cam5: vstup má 30 snímok/s,
+  treba 60` (a measured rate off the band) / `cam3: vstup sa nedá overiť`; the head names the input when only
+  inputs failed, pins + inputs together read `Rig NIE JE pripravený na event (verzie appiek alebo vstup
+  kamery)`, pins alone keep the issue-1588 head.
+- **Until the fleet runs a camera-box with the issue-1592 keys**, every layout camera reads FAIL
+  "serves no capture format": deploy the release to the camboxes before the next EVENT switch.
+- Tests: `tests/python/test_rig_input_conformance_1592.py` (the pure grade, the bash gate on the
+  issue-1588 fake rig, the read command run locally with a stub curl). The issue-1588 fake read carries
+  a healthy `video=` line by default (`HEALTHY_INPUT` in `test_rig_pin_conformance_1588.py`), and its
+  fake `sshpass` answers `<host>.read.<n>` for the n-th read of a host when present (`run_gate` takes a
+  list of reads per host), which the re-read tests use.
 
 ## Cameras outside the layout (ROZHODNUTÉ 11.12.2026 on issue 1588)
 

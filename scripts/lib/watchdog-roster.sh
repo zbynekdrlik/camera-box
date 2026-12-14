@@ -31,6 +31,7 @@ WATCHDOG_TIMERS=(
   obs-handles-alert-watchdog.timer:core         # issue 1406 -- OBS process handle leak (growth / ceiling)
   stream-output-stuck-alert-watchdog.timer:core # issue 1460 -- stream output stuck during a production
   obs-loss-alert-watchdog.timer:core            # issue 1553 -- JPEG XS / Dante / genlock loss, both venues
+  capture-loss-alert-watchdog.timer:core        # issue 1592 -- camera frames lost at a cambox input, per 10 min
   av-step-alert-watchdog.timer:core             # issue 1319 -- absolute A/V-offset STEP + BAND arm
   avsync-lineup-alert-watchdog.timer:core       # issue 1319 -- A/V line-up
   avsync-heartbeat-alert-watchdog.timer:core    # issue 812  -- A/V-sync heartbeat stale

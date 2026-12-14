@@ -71,11 +71,20 @@ STRIH_IP, STREAM_IP = "10.77.9.202", "10.77.9.204"
 JXS = "camera_box_jxs_source"
 
 
-def box_read(camera_box="absent", relay="absent", dsync=None, intercom="absent", service="absent"):
+# issue 1592: every read carries the box's own `:8896/video.json` line; by default a healthy 1080p60,
+# non-black camera input (the read's input grade sits in tests/python/test_rig_input_conformance_1592.py).
+HEALTHY_INPUT = json.dumps({
+    "schema": 1, "node": "cam", "read_at": "2026-12-12T17:00:03Z",
+    "capture_format": {"width": 1920, "height": 1080, "fps": 60.0}, "capture_fps": 60.0,
+    "luma_p99": 180, "black": False, "capture_window_at": "2026-12-12T17:00:00Z"})
+
+
+def box_read(camera_box="absent", relay="absent", dsync=None, intercom="absent", service="absent",
+             video=HEALTHY_INPUT):
     return "\n".join([
         f"camera-box={camera_box}", f"relay={relay}", "root=ro,relatime",
         f"dsync=dantesync {dsync or DSYNC_PIN}", f"intercom-cambox={intercom}",
-        f"bkshading-service={service}", "END", ""])
+        f"bkshading-service={service}", f"video={video}", "END", ""])
 
 
 def clean_cam(cam, **over):
@@ -380,6 +389,8 @@ cmd = args[-1]
 host = next(a.split("@", 1)[1] for a in args[:-1] if "@" in a)
 log = os.environ["FAKE_LOG"]
 prior = open(log).read().count("  jxs") if os.path.exists(log) else 0
+# issue 1592: `<host>.read.<n>` answers the n-th read of that host (from 0) when present, else `<host>.read`
+reads = open(log).read().splitlines().count(host) if os.path.exists(log) else 0
 with open(log, "a") as fh:
     fh.write(host + ("  jxs" if "jxs-(source|output)" in cmd else "") + "\n")
 if "jxs-(source|output)" in cmd:
@@ -388,7 +399,9 @@ if "jxs-(source|output)" in cmd:
     sys.exit(0)
 if "echo END" not in cmd:
     sys.exit(3)
-p = os.path.join(os.environ["FAKE_BOXES"], host + ".read")
+p = os.path.join(os.environ["FAKE_BOXES"], f"{host}.read.{reads}")
+if not os.path.exists(p):
+    p = os.path.join(os.environ["FAKE_BOXES"], host + ".read")
 if not os.path.exists(p):
     sys.exit(255)
 sys.stdout.write(open(p).read())
@@ -405,6 +418,10 @@ def run_gate(tmp_path, reads, scenes, jxs_live, layout="joint", measured="cam1 c
     boxes = tmp_path / "reads"
     boxes.mkdir()
     for host, text in reads.items():
+        if isinstance(text, list):  # issue 1592: one answer per read of the host, the last one repeated
+            for i, t in enumerate(text):
+                (boxes / f"{host}.read.{i}").write_text(t)
+            text = text[-1]
         (boxes / f"{host}.read").write_text(text)
     seq = []
     for i, live in enumerate([jxs_live] if jxs_later is None else [jxs_live, jxs_later]):

@@ -38,6 +38,11 @@ writes the jxs_port + jxs_camera PAIR of another declared camera, like picking a
 keeps such a pair (it heals an undeclared pair and every other key), --verify reports it as a NOTE, and
 `--enforce-mapping` (rig-mode TEST and EVENT, next to the strih NDI mapping: the issue-399 parity) puts the
 declared 1:1 pair back on every declared input and reads it back, never while OBS streams or records.
+
+The sender is a FACT too (issue 1561, obs#134 / vstack#47): `jxs_sender` = the one IPv4 address an input takes
+datagrams from (the program input: its venue strih, a camera input: its cambox; "" = any). It follows the
+pick: an input that shows another declared camera wants THAT camera's sender, since the Kamera list writes
+only the pair. `--enforce-mapping` puts the declared pair AND sender back.
 """
 import argparse
 import collections
@@ -51,9 +56,15 @@ OUTPUT_NAME = "camera-box JPEG XS program"
 MANIFEST_PATH = "/opt/camera-box/jxs-seed.json"
 INT_KEYS = ("jxs_port", "jxs_camera", "jxs_max_bpp", "jxs_hold_ms", "genlock_latency_ms_src")
 BOOL_KEYS = ("genlock_fifo", "genlock_grid")
-DECLARED_KEYS = INT_KEYS + BOOL_KEYS
+# issue 1561: the source's expected sender (jxs-source.cpp PROP_JXS_SENDER, obs v0.4.77+; "" = any sender)
+STRING_KEYS = ("jxs_sender",)
+DECLARED_KEYS = INT_KEYS + BOOL_KEYS + STRING_KEYS
 # the camera an input shows: the operator's pick (the input's "Kamera" list writes both)
 PAIR_KEYS = ("jxs_port", "jxs_camera")
+# what --enforce-mapping puts back: the pair and the sender that belongs to it (issue 1561)
+MAPPING_KEYS = PAIR_KEYS + ("jxs_sender",)
+# a dotted IPv4 address, ASCII digits only (vstack's cbjxs_set_sender takes nothing else)
+_IPV4 = re.compile(r"(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])(?:\.(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])){3}")
 
 Spec = collections.namedtuple("Spec", "name scene settings")
 
@@ -70,7 +81,8 @@ def parse_manifest(text):
     """The declared inputs of a jxs-seed.json text, as a list of Spec. Raises ManifestError on any
     shape problem: not an object with an `inputs` list, an entry without a non-empty name / scene, a
     scene equal to its input (OBS refuses it, code 601), settings that are not exactly DECLARED_KEYS
-    with int / bool values, a name or a UDP port declared twice."""
+    with int / bool values and an IPv4-or-"" jxs_sender, a name or a UDP port declared twice. An entry's
+    `label` (issue 1561) is the obs Kamera list's name of it, not a setting: never read here."""
     try:
         obj = json.loads(text)
     except ValueError as e:
@@ -94,6 +106,9 @@ def parse_manifest(text):
         for k in BOOL_KEYS:
             if not isinstance(st[k], bool):
                 raise ManifestError(f"inputs[{i}] '{name}': {k} must be true or false")
+        sender = st["jxs_sender"]
+        if not isinstance(sender, str) or (sender and (not _IPV4.fullmatch(sender) or sender == "0.0.0.0")):
+            raise ManifestError(f"inputs[{i}] '{name}': jxs_sender must be an IPv4 address or \"\" (any sender)")
         if name in names:
             raise ManifestError(f"the input '{name}' is declared twice")
         if st["jxs_port"] in ports:
@@ -106,13 +121,15 @@ def parse_manifest(text):
 
 def setting_diffs(effective, want):
     """[(key, have, want)] for every declared key whose EFFECTIVE value (the kind's defaults under the
-    explicit settings) differs. A bool key must read a bool, an int key an integer (a JSON 36.0 is 36);
-    a missing key is a difference."""
+    explicit settings) differs. A bool key must read a bool, an int key an integer (a JSON 36.0 is 36),
+    a string key a string; a missing key is a difference."""
     out = []
     for k in DECLARED_KEYS:
         have = (effective or {}).get(k)
         if k in BOOL_KEYS:
             same = isinstance(have, bool) and have == want[k]
+        elif k in STRING_KEYS:
+            same = isinstance(have, str) and have == want[k]
         else:
             same = (_is_int(have) or isinstance(have, float)) and have == want[k]
         if not same:
@@ -160,15 +177,26 @@ def plan_input(spec, kinds, effective, specs=()):
     """("create", None) | ("refuse", other_kind) | ("update", diffs) | ("ok", None) for one spec.
     `kinds` = {inputName: inputKind} (GetInputList); `effective` = that input's effective settings;
     `specs` = every declared spec: a pair that names another declared camera is the operator's pick and
-    never a diff (without `specs` every key is graded, the pre-pick contract)."""
+    never a diff, and its sender is the picked camera's (without `specs` every key is graded, the pre-pick
+    contract)."""
     if spec.name not in kinds:
         return ("create", None)
     if kinds[spec.name] != INPUT_KIND:
         return ("refuse", kinds[spec.name])
-    diffs = setting_diffs(effective, spec.settings)
-    if picked_camera(spec, specs, effective) is not None:
+    pick = picked_camera(spec, specs, effective)
+    diffs = setting_diffs(effective, wanted_settings(spec, pick))
+    if pick is not None:
         diffs = [d for d in diffs if d[0] not in PAIR_KEYS]
     return ("update", diffs) if diffs else ("ok", None)
+
+
+def wanted_settings(spec, pick=None):
+    """The settings `spec`'s input must carry: its declared ones, with the PICKED camera's sender when the
+    operator shows another declared camera on it (issue 1561: the Kamera list writes only the pair, and the
+    receiver drops every datagram that is not from jxs_sender, so the declared sender would black the pick)."""
+    if pick is None:
+        return spec.settings
+    return dict(spec.settings, jxs_sender=pick.settings["jxs_sender"])
 
 
 def _pick_note(spec, pick):
@@ -362,12 +390,14 @@ def bootstrap(rpc, specs, live=False):
     return lines + twin_lines, ok and twin_ok
 
 
-def _summary(spec, pair=None):
+def _summary(spec, pick=None):
     s = spec.settings
-    port, camera = pair or declared_pair(spec)
+    port, camera = declared_pair(pick or spec)
+    sender = wanted_settings(spec, pick)["jxs_sender"]
     bpp = "no limit" if s["jxs_max_bpp"] == 0 else f"max {s['jxs_max_bpp']} bpp"
     return (f"port {port} camera {camera} pin {s['genlock_latency_ms_src']} ms grid "
-            f"{'on' if s['genlock_grid'] else 'off'} genlock_fifo {'on' if s['genlock_fifo'] else 'off'} {bpp}")
+            f"{'on' if s['genlock_grid'] else 'off'} genlock_fifo {'on' if s['genlock_fifo'] else 'off'} {bpp} "
+            f"{'sender ' + sender if sender else 'any sender'}")
 
 
 def _shown_in(rpc, scene_names, name):
@@ -404,7 +434,7 @@ def verify_rows(rpc, specs):
             rows.append(("FAIL", f"(jxs-inputs) '{spec.name}': {bad} -- the launch seed heals it at the next "
                                  f"OBS start, or obs_jxs_inputs.py --bootstrap now (issue 1387)"))
         else:
-            rows.append(("PASS", f"(jxs-inputs) '{spec.name}': {_summary(spec, declared_pair(pick) if pick else None)}"))
+            rows.append(("PASS", f"(jxs-inputs) '{spec.name}': {_summary(spec, pick)}"))
         if pick:
             port = declared_pair(pick)[0]
             also = [n for n, e in effs.items() if n != spec.name and pair_of(e)[0] == port]
@@ -437,16 +467,33 @@ def verify_rows(rpc, specs):
     return rows
 
 
+def _mapping_of(effective):
+    """(port, camera, sender) an input listens on: the pair of pair_of() and its jxs_sender (None when it is
+    not a string)."""
+    sender = (effective or {}).get("jxs_sender")
+    return pair_of(effective) + (sender if isinstance(sender, str) else None,)
+
+
+def declared_mapping(spec):
+    return declared_pair(spec) + (spec.settings["jxs_sender"],)
+
+
+def mapping_label(m):
+    """The pair's Kamera list label plus the sender it takes (issue 1561)."""
+    who = f"from {m[2]}" if m[2] else ("from any sender" if m[2] == "" else "from an unreadable sender")
+    return f"{camera_label(m[:2])} {who}"
+
+
 def enforce_mapping(rpc, specs, live=False):
-    """Put the declared 1:1 camera back on every declared input: jxs_port + jxs_camera only, ONE overlay of
-    the pair keys that differ, then read back (rig-mode TEST and EVENT, next to the strih NDI mapping: the
-    issue-399 parity). Never creates an input (the launch seed does), never touches another kind or any
-    other key, and writes nothing while OBS streams or records (`live`). Returns (lines, ok): a line per
-    input, FAIL-prefixed when the mapping is not proven."""
+    """Put the declared 1:1 camera back on every declared input: jxs_port + jxs_camera and the jxs_sender that
+    belongs to them (issue 1561), ONE overlay of the mapping keys that differ, then read back (rig-mode TEST
+    and EVENT, next to the strih NDI mapping: the issue-399 parity). Never creates an input (the launch seed
+    does), never touches another kind or any other key, and writes nothing while OBS streams or records
+    (`live`). Returns (lines, ok): a line per input, FAIL-prefixed when the mapping is not proven."""
     kinds = _kinds(rpc)
     lines, ok = [], True
     for spec in specs:
-        want = declared_pair(spec)
+        want = declared_mapping(spec)
         if spec.name not in kinds:
             ok = False
             lines.append(f"FAIL jxs mapping: '{spec.name}' is missing -- the launch seed creates it at the next OBS "
@@ -456,24 +503,24 @@ def enforce_mapping(rpc, specs, live=False):
             ok = False
             lines.append(f"FAIL jxs mapping: '{spec.name}' is a {kinds[spec.name]}, not a {INPUT_KIND} -- left alone")
             continue
-        have = pair_of(_effective(rpc, spec.name))
+        have = _mapping_of(_effective(rpc, spec.name))
         if have == want:
-            lines.append(f"jxs mapping: '{spec.name}' already on {camera_label(want)}")
+            lines.append(f"jxs mapping: '{spec.name}' already on {mapping_label(want)}")
             continue
         if live:
             ok = False
-            lines.append(f"FAIL jxs mapping: REFUSED to put '{spec.name}' back on {camera_label(want)} (it shows "
-                         f"{camera_label(have)}) while OBS streams or records -- an input never changes on air")
+            lines.append(f"FAIL jxs mapping: REFUSED to put '{spec.name}' back on {mapping_label(want)} (it shows "
+                         f"{mapping_label(have)}) while OBS streams or records -- an input never changes on air")
             continue
-        fix = {k: v for k, v, h in zip(PAIR_KEYS, want, have) if v != h}
+        fix = {k: v for k, v, h in zip(MAPPING_KEYS, want, have) if v != h}
         rpc("SetInputSettings", {"inputName": spec.name, "inputSettings": fix, "overlay": True})
-        back = pair_of(_effective(rpc, spec.name))
+        back = _mapping_of(_effective(rpc, spec.name))
         if back != want:
             ok = False
-            lines.append(f"FAIL jxs mapping: '{spec.name}' reads {camera_label(back)} after the write, not "
-                         f"{camera_label(want)}")
+            lines.append(f"FAIL jxs mapping: '{spec.name}' reads {mapping_label(back)} after the write, not "
+                         f"{mapping_label(want)}")
             continue
-        lines.append(f"jxs mapping: put '{spec.name}' back on {camera_label(want)} (it showed {camera_label(have)}), "
+        lines.append(f"jxs mapping: put '{spec.name}' back on {mapping_label(want)} (it showed {mapping_label(have)}), "
                      f"read back")
     return lines, ok
 
@@ -516,7 +563,7 @@ def main(argv=None):
     mode.add_argument("--bootstrap", action="store_true", help="create / heal the declared inputs")
     mode.add_argument("--verify", action="store_true", help="read-only: print PASS/FAIL/NOTE rows")
     mode.add_argument("--enforce-mapping", action="store_true",
-                      help="put the declared camera (jxs_port + jxs_camera) back on every declared input")
+                      help="put the declared camera (jxs_port + jxs_camera + jxs_sender) back on every declared input")
     args = ap.parse_args(argv)
     if (args.output_target is None) != (args.output_stream_id is None):
         ap.error("--output-target and --output-stream-id go together")

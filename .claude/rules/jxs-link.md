@@ -1230,7 +1230,7 @@ everything else is derived.
 |---|---|---|---|
 | `STRIH_JXS_CAMERAS` | strih: `N:PORT` per camera on the link, N in STRIH_CAMERAS, each N and port once | `2:7002 3:7003 5:7000` (the live ports, kept) | strih-pp `1:7001 4:7004 6:7006 7:7007` |
 | `STRIH_JXS_CAMERA_PIN_MS` | strih: their genlock pin, 3..2000 (the jxs-source clamp) | `70` since 9.12.2026 (ROZHODNUTE 6546700019's 100 ms grid age `36` plus the owner's one more frame, 2.12.2026 "zdvihni", issue 1553: a 133.3 ms grid age; its A/V is aligned by the AUDIO, ROZHODNUTE 7553152348: the strih's own `STRIH_PROGRAM_AUDIO_SYNC_MS` 34 and its stream box's +34, never a smaller stream pin or resend reserve) | strih-pp `70` in `separate` (+ its offset 34, stream-pp's 277 -> 311), `none` in `joint`: `scripts/rig_layout.py` writes all of them |
-| `STRIH_JXS_CAMERA_MAX_BPP` | strih: the camera inputs' receiver bpp cap (`jxs_max_bpp` in the seed manifest, sent in every receiver report), 0 = no cap, at most 12 (`CB_JXS_MAX_BPP_LIMIT`: above it jxs-source reads "no limit"); `none` exactly when `STRIH_JXS_CAMERAS` is; the program input always 0 | `4` (issue 1569 audit, owner 1.12.2026: six cameras climbed to 5-8 bpp, which strih-snv's CPU cannot decode; at 4 they hold 4.00 with 0 slice loss) | strih-pp `0` in `separate`, `none` in `joint` (no cameras) |
+| `STRIH_JXS_CAMERA_MAX_BPP` | strih: the camera inputs' receiver bpp cap (`jxs_max_bpp` in the seed manifest, sent in every receiver report), 0 = no cap, at most 12 (`CB_JXS_MAX_BPP_LIMIT`: above it jxs-source reads "no limit"); `none` exactly when `STRIH_JXS_CAMERAS` is; the program input always 0 | `0` in `separate` (issue 1589, owner 13.12.2026: the sender's automatic steps each camera); `4` in `joint` (`rig_layout.JOINT_CAMERA_MAX_BPP`, issue 1569 audit, owner 1.12.2026: six cameras climbed to 5-8 bpp, which strih-snv's CPU cannot decode; at 4 they hold 4.00 with 0 slice loss) | strih-pp `0` in `separate`, `none` in `joint` (no cameras) |
 | `STRIH_JXS_PROGRAM_PORT` | stream: the UDP port `JXS PGM src` listens on | `7100` | stream-pp `7100` |
 | `STRIH_JXS_CAMERA_RESEND` | strih: the camera link's resend switch (`on` / `off`, `none` without cameras; the reserve is derived from the camera pin, issue 1553) | strih-snv `on` (70 -> 27 ms) | strih-pp `on` in `separate`, `none` in `joint` |
 | `STRIH_JXS_PROGRAM_PIN_MS` | stream: its genlock pin = the stream A/V pin | `1054` on stream-snv (read live 1.11.2026; re-measured values are this one line) | stream-pp `3` (its NDI program pin, read 18.11.2026: PP aligns A/V by a faster picture) |
@@ -1312,6 +1312,11 @@ cameras and program together, a mixed venue is refused everywhere.
   - installs `scripts/obs_jxs_inputs.py` to `/usr/local/bin` and renders `/opt/camera-box/jxs-seed.json`
     (`strih_jxs_seed_manifest_json`): `JXS camN src` per camera (scene `JXS camN`, port, camera N, the
     camera pin, `genlock_fifo` + `genlock_grid` ON, `jxs_max_bpp` 0 = full quality) on the strih role,
+    (issue 1561: the program entry also carries `"label": "<venue strih STRIH_NDI_PREFIX> program"`,
+    `strih_jxs_program_label`; the obs Kamera list shows it (obs#134, `STRIH-SNV program (UDP 7100)`), the
+    seeder ignores it, the bundle-state node read reports it as the connection's `label` beside `source` =
+    the venue strih NODE (issue 1569: dcontroller draws the map line from `source`, so a label there would
+    be a phantom node, like `cam100` was); camera entries carry none)
     `JXS PGM src` (scene `JXS PGM`, the program port, camera = `STRIH_JXS_PROGRAM_STREAM_ID` 100 =
     `CB_JXS_OUT_STREAM_ID_DEFAULT`, the program pin, grid OFF) on the stream role; none declared = no
     manifest;
@@ -1387,6 +1392,112 @@ cameras and program together, a mixed venue is refused everywhere.
 4. After the stream A/V re-measure: change `STRIH_JXS_PROGRAM_PIN_MS` in `stream-snv.env`, merge, re-run
    setup-strih on stream-snv, restart its OBS while it is off air (the pin is written at the launch,
    never on air); never a WS-only pin change (the seeder heals it back at the next OBS start).
+
+## Every JPEG XS input takes only its declared sender (issue 1561, obs#134 / vstack#47)
+
+Owner 28.11.2026: the stream's program must come from strih, "nie zo vzduchu nejaka cudna camera 100". vstack v0.1.28
+(receiver ABI 8) drops every datagram from another address than the receiver's expected sender (`cbjxs_set_sender`) and
+counts it (`foreign_sender`); obs v0.4.77 hands it the source setting `jxs_sender` (IPv4, "" = any) and logs it.
+
+- **The fact:** each seed manifest entry carries `settings.jxs_sender` (`_strih_jxs_entry`'s SENDER, from
+  `scripts/lib/strih-jxs-sender.sh`): the program input = the venue strih's `STRIH_IP` (`strih_jxs_program_sender`
+  over `strih_jxs_venue_strih_fact`, rc 1 by name for a venue with no strih or two: never a guessed sender); a camera
+  input = `strih_jxs_camera_sender`, behind the switch below: with it `on` = its cambox's `camera_resolve` address (the
+  static IP setup-device STEP 2 gives the box; the PP LAN 10.77.8.0/23 holds the cameras' 10.77.9.6N too, dev1's
+  10.76.x is a NAT view), rc 1 by name for a camera camera_resolve does not know (camera-set.sh is sourced in a subshell
+  with an explicit set: no NOTE, no fact read); with it `off` = "" (any sender). `obs_jxs_inputs.py` has one string key (`STRING_KEYS`): `parse_manifest`
+  takes an ASCII dotted IPv4 (not 0.0.0.0) or "", `setting_diffs` grades it, the launch seed heals it, `(jxs-inputs)`
+  FAILs a missing or wrong one. The summary row ends `sender <ip>` / `any sender`.
+- **The camera binding ships OFF: the box fact `STRIH_JXS_CAMERA_SENDER_BIND` (supervisor decision 10.12.2026, before
+  the 12.12.2026 SNV service).** `on` | `off`, the last key of the fact list, validated in `strih_box_jxs_link_facts_ok`;
+  EVERY box ships `off`. Why: the known limit of the pick (next bullet) blacks a camera on an operator action during a
+  service, which is worse than the foreign-sender risk the binding guards. `off`: the strih camera inputs render
+  `jxs_sender: ""`, and since "" is a declared value the launch seed and rig-mode's `--enforce-mapping` write it over a
+  stale address, so a box a previous seed armed DISARMS; `(jxs-inputs)` grades "" like any value; the `(jxs-sender)`
+  row grades each camera input as a NOTE `camera sender binding off (fact STRIH_JXS_CAMERA_SENDER_BIND), obs Kamera
+  pick does not write jxs_sender yet`, and FAILs one whose running OBS still takes one address only (the
+  black-on-pick risk, until the next launch seed). `on`: exactly the camera binding below. The stream's program input
+  has no operator pick and keeps its binding whatever the fact says. Turn it `on` (all four fact files, setup-strih
+  step 6 + an OBS restart on the strih boxes) once an obs release makes the Kamera pick write the picked manifest
+  entry's `jxs_sender`. Tests: the switch section of `tests/python/test_jxs_sender_1561.py` (both states; the `on`
+  tests run on a fact copy switched on).
+- **The pick:** obs's Kamera list writes only `jxs_port` + `jxs_camera` (jxs-source.cpp `jxs_pick_modified`, read at
+  v0.4.82). An input that shows another declared camera wants THAT camera's sender (`wanted_settings`), so the launch
+  seed gives a pick the right sender, and `--enforce-mapping` (rig-mode TEST / EVENT) puts the declared triple back
+  (`MAPPING_KEYS`, lines `... on CAM2 (UDP 7002) from 10.77.9.62`). **Known limit:** a LIVE pick in OBS (between two OBS
+  starts) takes the other camera's port with this input's own sender, so the input stays BLACK (the picked camera's
+  datagrams are `foreign_sender`, `(jxs-sender)` FAILs) until the next OBS start (the launch seed gives the pick the
+  picked camera's sender) or rig-mode TEST / EVENT (`--enforce-mapping` puts the DECLARED camera and sender back). The
+  cure is an obs change (the pick also writes the manifest entry's `jxs_sender`), not done here.
+- **The live counter + gate (owner 8.12.2026: a feature works only with a live counter showing it ON and a gate that
+  FAILs when it is off):** verify item 49's `(jxs-sender)` row per declared input (`strih_jxs_sender_verify_row`, on
+  the item-49 config line). The newest `jxs-source '<name>': takes datagrams only from <ip> (vstack#47, obs#134)` line of
+  the running OBS log must name the sender the input must take (a `from any sender` line, another address, a newer
+  `sender "..." refused` line or no line FAILs), and `foreign_sender` summed over the input's last `STRIH_JXS_WINDOWS`
+  (12) window lines must be 0. The sender it must take is its declared one, or, while its newest window's `camera=`
+  is ANOTHER declared camera (a pick the launch seed healed), that camera's declared sender: a healed pick PASSes
+  naming the pick, a live one FAILs. A window line without `foreign_sender=` (an OBS before v0.4.77) FAILs; an input
+  that writes no window line is a NOTE (the lost-slices row grades it); an input the facts give "" is a NOTE. The log
+  is read ONCE for every input: `strih_jxs_lost_summary`'s mode `sender` (strih-jxs-verify.sh) appends
+  `<foreign>|<binding>|<camera>` to its `frames` fields, the lost-slices row's own pass and rules.
+- **The node read** (`bundle_state_video.JXS_SRC_SUMMED`) sums `foreign_sender` into the connection's
+  `jxs_foreign_sender`: the counter on `:8899/video-connections.json`. The loss pager (`obs_loss_decision.py`) does not
+  gate it: a dropped stranger's datagram costs our picture nothing.
+- **The E2E continuity gates do not gate it** (`INPUT_GATED` / `JXS_GATED` keep `foreign`): their fixtures render the
+  window lines from the vendored C, which predates the key, so a gated token there would read every fixture UNKNOWN.
+- **Rollout (supervisor, off air, one box at a time):** the live inputs carry no `jxs_sender` until the launch seed
+  runs with the new manifest, so after the merge `(jxs-inputs)` and the E2E `[4i/8jxs]` preflight FAIL until it has.
+  1. **Prove each sender address BEFORE arming** (a filter armed with a wrong address blacks a broadcast input): on
+     the stream box `sudo timeout 10 tcpdump -p -n -c1 -i <rig nic> udp dst port <STRIH_JXS_PROGRAM_PORT>` (`-p`: no
+     promiscuous mode on a broadcast NIC, the datagrams are unicast to the box) must show the
+     source = its venue strih's `STRIH_IP`; on the strih (only once the camera binding is switched `on`) the same per `STRIH_JXS_CAMERAS` port must show that
+     cambox's `camera_resolve` address. A mismatch is a fact to fix first, never an armed filter.
+  2. setup-strih step 6 on EVERY box (the stream boxes too), then an OBS restart there: the launch seed writes
+     `jxs_sender`. rig-mode TEST / EVENT's `--enforce-mapping` writes it on the STRIH only (`jxs_mapping_enforce` dials
+     STRIH_IP); the stream's `JXS PGM src` is healed only by its own step 6 + OBS restart (or a hand
+     `obs_jxs_inputs.py --bootstrap` off air). The release E2E's `[4i/8jxs]` therefore needs step 6 on the stream box
+     from the release head first.
+  3. verify-strih item 49 on each box: `(jxs-inputs)` + `(jxs-sender)` PASS.
+- **A renumber now couples the boxes** (issue 1584 moves the SNV PCs to new fixed addresses): the stream's program
+  filter follows its venue strih's `STRIH_IP`, a strih's camera filters follow `camera_resolve`. Renumber a strih =
+  re-seed its stream box (step 6 + OBS restart) in the same window, or the stream program stays black; renumber a
+  cambox = re-seed its strih the same way. Write that step into the renumber runbook.
+- Tests: `tests/python/test_jxs_sender_1561.py`.
+
+## The program sender's priority + EEVDF slice (issue 1553, vstack#45 / obs#124)
+
+The strih's program output sends on ONE packet thread, `jxs-send`; on strih-snv it waited ~4.9 ms of every frame on the
+run queue (vstack#45; a manual `nice -5` cut the wait 14.6 % -> 7.9 %, dropped_busy 1 -> 0). Owner ROZHODNUTE
+1.12.2026: these boxes must get the most out of the hardware, so the box grants the privilege.
+`scripts/lib/strih-jxs-send-sched.sh`:
+
+- **Two facts** (strih role; `none` on the stream role, the same on SNV and PP): `STRIH_JXS_SEND_NICE=-5`,
+  `STRIH_JXS_SEND_SLICE_100US=3` (0.3 ms, vstack#45's suggested start). Validated by `strih_box_jxs_send_facts_ok`
+  (`scripts/lib/strih-box-jxs-resend-facts.sh`: nice -20..19, slice 0..255, digit sets spelled out).
+- **Step 6** writes `send_nice`, `send_slice_100us` and `send_fifo_prio: 0` into jxs-output.json
+  (`strih_jxs_output_render`'s 8th + 9th arguments; FIFO stays 0: issue 1357, rtprio OFF on every box; obs reads the
+  three keys at the output's start and names them on its `started --` line). Then `strih_jxs_send_nice_grant_apply`
+  (on EVERY role, so a stream box loses our file): `/etc/security/limits.d/95-<box>-jxs-send-nice.conf` =
+  `<user>   -   nice   -5` (soft = hard, root:root 0644 through the baseline's ONE writer `obs_box_write_if_changed`;
+  never matches the retired `95-*-genlock-rtprio.conf` glob), and `prlimit --pid <user@<uid> MainPID>
+  --nice=25:<hard>` (the soft limit up to 20 - nice, the hard one kept when it already holds that: a raise never
+  lowers a limit; `unlimited` counts as enough; a failure is a WARN). Why both: OBS is the `--user`
+  unit strih-obs.service, so it inherits `user@<uid>.service`'s limits, which pam_limits (the systemd-user PAM stack)
+  sets only when that manager starts (boot: the operator lingers, the strih-linux-provisioning GOTCHA 2); the prlimit
+  raise lets the next OBS start take it without a reboot. Seams `STRIH_JXS_LIMITS_DIR` (defaults to the baseline's
+  `OBS_BOX_LIMITS_DIR`), `STRIH_JXS_USER_MANAGER_PID`, `STRIH_JXS_GRANT_OWNER`. The loader checks every JPEG XS link
+  fact through one call, `strih_box_jxs_link_facts_ok`.
+- **Verify item 49** (`strih_jxs_send_sched_rows`, strih role with an enabled output, beside `(jxs-cores)` /
+  `(jxs-resend)`): `(jxs-send-sched)` the file's three keys = the facts / 0; `(jxs-send-grant)` the grant = its
+  render (for the home owner); `(jxs-send-live)` = the LIVE counter: the running OBS's `Max nice priority` >= 20 - nice,
+  and every `jxs-send` thread (`/proc/<obs>/task/*/comm`) at `policy 0`, `prio` 120 + nice and `se.slice` = slice x
+  100000 ns in its `sched` file. No jxs-send thread while OBS runs FAILs; no OBS is a NOTE. Seams `STRIH_JXS_PROC`,
+  `STRIH_JXS_OBS_PID`. The sender's own lines (`jxs-output: jxs send: jxs-send nice -5 (vstack#45)`, `... EEVDF slice
+  300 us (vstack#45)`, or a WARN naming a refusal) are in the OBS log for a human read.
+- **Supervisor apply (after the release, both strih boxes, off air):** setup-strih step 6 (prints the grant written
+  and `raised user@1000.service ... RLIMIT_NICE`), then restart strih-obs.service, then verify-strih item 49: the three
+  `(jxs-send-*)` rows PASS. An OBS restarted before the raise FAILs `(jxs-send-live)` with its RLIMIT_NICE named.
+- Tests: `tests/python/test_jxs_send_sched_1553.py` (fake id / systemctl / prlimit on PATH, a fake /proc tree).
 
 ## The Kamera list: the operator picks the camera (owner 1.11.2026, design 6558038959)
 

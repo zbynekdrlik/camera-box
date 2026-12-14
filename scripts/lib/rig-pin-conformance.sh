@@ -29,6 +29,10 @@
 #                     cambox_intercom_build_for (the release tag, or the declared test build's commit)
 #   bkshading-service the strih: shading_pin_version_for_box <strih fact box>
 #
+# issue 1592: the same read carries each camera's own :8896/video.json, so every camera of the layout is
+# also graded on its INPUT (1920x1080 @ 60, a fresh capture window, not black): the 12.12.2026 cam4 ran on
+# its Teradek receiver's 720p25 and cam1 / cam3 went black, and no gate read the input.
+#
 # The reads: ONE ssh per box (rig_pin_read_cmd, `--version` of each program, no service touched), in
 # parallel, each bounded by RIG_PIN_SSH_TIMEOUT (20 s); sshpass outermost so a test's PATH stub stays in
 # front. The scene facet: event_jxs_windows_json (the EVENT contract's bounded strih log tail) for the
@@ -54,8 +58,11 @@ RIG_PIN_HOME_STRIH="strih-snv"
 # reused: the installed binaries), `dsync=` (dsync, else the pre-rename dantesync binary), `intercom-cambox=`
 # (each the installed program's first --version line, `absent` when it is not installed, `unreadable` when
 # it answers nothing), `bkshading-service=` (the RUNNING service's 127.0.0.1:8770/api/version first, its
-# top-level "version" key read with json as verify item 31 reads it, else the installed binary), then
-# `END`. Every statement ends with `;`.
+# top-level "version" key read with json as verify item 31 reads it, else the installed binary), `video=`
+# (issue 1592: the box's own camera-box counter page 127.0.0.1:8896/video.json on ONE line, `unreadable`
+# when it answers nothing, `no-curl` without curl; only a camera's is graded, by rig_pin_conformance.py
+# grade_input -- read inside this ssh, so the input costs no second login), then `END`. Every statement
+# ends with `;`.
 rig_pin_read_cmd() {
   # shellcheck source=scripts/lib/bkshading-relay-version.sh
   ( . "$_RPC_LIB/bkshading-relay-version.sh" && bkshading_relay_versions_cmd )
@@ -64,6 +71,7 @@ rig_pin_read_cmd() {
     'd=absent; for b in dsync dantesync; do if command -v "$b" >/dev/null 2>&1; then d=$(timeout 10 "$b" --version 2>/dev/null | tail -n 1) || d=""; [ -n "$d" ] || d=unreadable; break; fi; done; echo "dsync=$d";' \
     'i=absent; if [ -e /usr/local/bin/intercom-cambox ]; then i=$(timeout 10 /usr/local/bin/intercom-cambox --version 2>/dev/null | head -n 1) || i=""; [ -n "$i" ] || i=unreadable; fi; echo "intercom-cambox=$i";' \
     's=absent; v=""; if command -v curl >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1; then v=$(curl -fsS --max-time 3 http://127.0.0.1:8770/api/version 2>/dev/null | python3 -c "import json,sys; d=json.load(sys.stdin); v=d.get(\"version\") if isinstance(d,dict) else None; print(v if isinstance(v,str) else \"\")" 2>/dev/null) || v=""; fi; if [ -n "$v" ]; then s="bkshading $v"; elif [ -e /opt/bkshading/bkshading ]; then s=$(timeout 10 /opt/bkshading/bkshading --version 2>/dev/null | head -n 1) || s=""; [ -n "$s" ] || s=unreadable; fi; echo "bkshading-service=$s";' \
+    'vj=no-curl; if command -v curl >/dev/null 2>&1; then vj=$(curl -fsS --max-time 3 http://127.0.0.1:8896/video.json 2>/dev/null | tr -d "\r\n") || vj=""; [ -n "$vj" ] || vj=unreadable; fi; echo "video=$vj";' \
     'echo END;'
 }
 
@@ -138,7 +146,7 @@ _rig_pin_intercom_expect() {
 # the caller.
 rig_pin_plan() {
   local dir="${1:?plan dir required}" strih="${2-}" stream="${3-}" caller_set="${CAMERA_ACTIVE_SET-}"
-  local caller_ack="${CAMBOX_OFFLINE_ACK-}"
+  local caller_ack="${CAMBOX_OFFLINE_ACK-}" caller_exclude="${CAMERA_MEASURE_EXCLUDE-}"
   (
     set +e +f
     root="$(cd "$_RPC_LIB/../.." && pwd)"
@@ -167,6 +175,8 @@ rig_pin_plan() {
         case "$layout" in *" $c "*) printf 'layout\t1\n' ;; *) printf 'layout\t0\n' ;; esac
         r="$(cambox_offline_ack_reason "$c")"
         [ -z "$r" ] || printf 'ack\t%s\n' "$r"
+        # issue 1592: a camera the caller took out of measurement (issue 1547, no picture): its input is a NOTE
+        case " $caller_exclude " in *" $c "*) printf 'excluded\tCAMERA_MEASURE_EXCLUDE\n' ;; esac
         _rig_pin_emit camera-box printf '%s' "$cb"
         _rig_pin_emit dsync dantesync_install_pinned_version
         _rig_pin_emit bkshading-relay shading_pin_version_for_box "$root" "$c"
@@ -288,15 +298,29 @@ rig_pin_conformance_gate() {
     return 1
   fi
   rig_pin_plan "$dir" "$strih" "$stream" || true
-  rig_pin_reads "$dir" "$campw" "$su" "$sp" "$tu" "$tp" || true
-  python3 "$here/rig_pin_conformance.py" boxes --dir "$dir" || rc=$?
+  # issue 1592: a camera input with no capture window yet / a page that does not answer (a camera-box that
+  # is starting: the E2E's parity align may have just restarted it) is the python's exit 3 -- re-read the
+  # boxes like the scenes, at most RIG_PIN_SCENE_TRIES reads RIG_PIN_SCENE_WAIT_S apart.
+  local tries wait try out_boxes=""
+  tries="$(_rig_pin_count "${RIG_PIN_SCENE_TRIES-}" 3)"
+  wait="$(_rig_pin_count "${RIG_PIN_SCENE_WAIT_S-}" 10)"
+  [ "$tries" -ge 1 ] || tries=1
+  for ((try = 1; try <= tries; try++)); do
+    rig_pin_reads "$dir" "$campw" "$su" "$sp" "$tu" "$tp" || true
+    rc=0
+    out_boxes="$(python3 "$here/rig_pin_conformance.py" boxes --dir "$dir")" || rc=$?
+    [ "$rc" -eq 3 ] && [ "$try" -lt "$tries" ] || break
+    echo "[pin] a camera input has no capture window yet (read $try of $tries) -- camera-box may be starting, re-reading in ${wait} s"
+    sleep "$wait"
+  done
+  printf '%s\n' "$out_boxes"
   rig_pin_scenes "$here" "$dir" "$strih" "$su" "$sp" "$obspw" || rc2=$?
   rm -rf -- "$dir"
   if [ "$rc" -eq 0 ] && [ "$rc2" -eq 0 ]; then
-    echo "[pin] PASS: every answering rig box carries its pinned apps and every Cam N scene of the layout shows a live camera source"
+    echo "[pin] PASS: every answering rig box carries its pinned apps, every Cam N scene of the layout shows a live camera source, and every layout camera's input reads 1920x1080 @ 60, not black"
     return 0
   fi
-  echo "[pin] FAIL: the rig is NOT ready (see the FAIL rows above: a box / app off its pin, or a Cam N scene of the layout without a live camera source) -- issue 1588"
+  echo "[pin] FAIL: the rig is NOT ready (see the FAIL rows above: a box / app off its pin, a Cam N scene of the layout without a live camera source, or a layout camera's input off 1920x1080 @ 60 / black) -- issues 1588 + 1592"
   return 1
 }
 

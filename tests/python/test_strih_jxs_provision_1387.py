@@ -32,7 +32,7 @@ LIVE_OUTPUT = ('{"enabled": true, "jxs_target": "10.77.9.204:7100", "jxs_stream_
                '"jxs_bpp_max": 0, "jxs_cores": "", "jxs_pace_mbps": 0}\n')  # strih-snv, 31.10.2026, 147 bytes
 # issue 1553: step 6 adds the program link's resend reserve (stream-snv's pin 893 - one frame - 60 ms = 800)
 RESEND_OUTPUT = LIVE_OUTPUT.replace('"jxs_pace_mbps": 0}', '"jxs_pace_mbps": 0, "resend_hold_ms": 800, '
-                                    '"resend_cap": 64}')
+                                    '"resend_cap": 64, "send_nice": -5, "send_slice_100us": 3, "send_fifo_prio": 0}')
 
 
 def _load(name, path):
@@ -95,8 +95,9 @@ def test_the_four_fact_files_declare_the_live_snv_path_and_the_pp_path_of_issue_
     # issue 1535 (owner 18.11.2026): PP moves to the JPEG XS link like SNV
     assert _fact("strih-pp", "STRIH_JXS_CAMERAS") == "1:7001 4:7004 6:7006 7:7007"
     assert _fact("strih-pp", "STRIH_JXS_CAMERA_PIN_MS") == "70"   # issue 1553: the same one-frame reserve at PP
-    # issue 1569 audit (owner 1.12.2026): strih-snv caps its cameras at 4 bpp; strih-pp has no cap
-    assert (_fact("strih-snv", "STRIH_JXS_CAMERA_MAX_BPP"), _fact("strih-pp", "STRIH_JXS_CAMERA_MAX_BPP")) == ("4", "0")
+    # issue 1589 (owner 13.12.2026): the separate rig caps no camera input on either strih (the issue-1569 4 bpp
+    # cap is the joint rig's, rig_layout.JOINT_CAMERA_MAX_BPP)
+    assert (_fact("strih-snv", "STRIH_JXS_CAMERA_MAX_BPP"), _fact("strih-pp", "STRIH_JXS_CAMERA_MAX_BPP")) == ("0", "0")
     assert (_fact("stream-pp", "STRIH_JXS_PROGRAM_PORT"), _fact("stream-pp", "STRIH_JXS_PROGRAM_PIN_MS")) == ("7100", "100")
     # the program facts stay none on a strih, the camera facts none on a stream
     for box, keys in (("strih-snv", JXS_KEYS[3:]), ("strih-pp", JXS_KEYS[3:]),
@@ -193,10 +194,12 @@ def test_the_camera_bpp_cap_is_none_while_no_camera_is_declared(cbpp, ok):
             assert "STRIH_JXS_CAMERA_MAX_BPP" in r.stderr and "must be none" in r.stderr, r.stderr
 
 
-def test_strih_snv_caps_every_camera_input_at_4_bpp_and_the_program_input_stays_uncapped():
+@pytest.mark.separate_layout
+def test_the_separate_strih_snv_caps_no_camera_input_and_the_program_input_stays_uncapped():
+    # issue 1589 (owner 13.12.2026): the 4 bpp cap is the joint rig's (rig_layout.JOINT_CAMERA_MAX_BPP)
     specs = oji.parse_manifest(_manifest("strih-snv"))
     assert specs and all(s.name.startswith("JXS cam") for s in specs)
-    assert {s.name: s.settings["jxs_max_bpp"] for s in specs} == {s.name: 4 for s in specs}
+    assert {s.name: s.settings["jxs_max_bpp"] for s in specs} == {s.name: 0 for s in specs}
     (s,) = oji.parse_manifest(_manifest("stream-snv"))
     assert s.name == "JXS PGM src" and s.settings["jxs_max_bpp"] == 0
     (s,) = oji.parse_manifest(_manifest("stream-pp"))
@@ -208,8 +211,8 @@ def test_a_bad_bpp_cap_in_a_fact_file_refuses_to_load(tmp_path):
         shutil.copy(f, tmp_path)
     p = tmp_path / "strih-snv.env"
     t = p.read_text()
-    assert t.count("\nSTRIH_JXS_CAMERA_MAX_BPP=4\n") == 1
-    p.write_text(t.replace("\nSTRIH_JXS_CAMERA_MAX_BPP=4\n", "\nSTRIH_JXS_CAMERA_MAX_BPP=33\n"))
+    (line,) = [ln for ln in t.split("\n") if ln.startswith("STRIH_JXS_CAMERA_MAX_BPP=")]
+    p.write_text(t.replace(f"\n{line}\n", "\nSTRIH_JXS_CAMERA_MAX_BPP=33\n"))
     r = _bash('strih_box_load strih-snv', env={"STRIH_BOXES_DIR": str(tmp_path)})
     assert r.returncode != 0 and "STRIH_JXS_CAMERA_MAX_BPP '33'" in r.stderr, r.stderr
 
@@ -246,7 +249,7 @@ def test_strih_snv_declares_its_three_camera_inputs():
     assert [(s.settings["jxs_port"], s.settings["jxs_camera"]) for s in specs] == [(7002, 2), (7003, 3), (7000, 5)]
     for s in specs:
         assert s.settings["genlock_latency_ms_src"] == 70 and s.settings["genlock_grid"] is True
-        assert s.settings["genlock_fifo"] is True and s.settings["jxs_max_bpp"] == 4
+        assert s.settings["genlock_fifo"] is True and s.settings["jxs_max_bpp"] == 0  # issue 1589
 
 
 def test_stream_snv_declares_its_program_input_on_the_programs_stream_id():
@@ -255,7 +258,8 @@ def test_stream_snv_declares_its_program_input_on_the_programs_stream_id():
     (s,) = oji.parse_manifest(_manifest("stream-snv"))
     assert s.name == "JXS PGM src" and s.scene == "JXS PGM"
     assert s.settings == {"jxs_port": 7100, "jxs_camera": sid, "jxs_max_bpp": 0, "genlock_latency_ms_src": 893,
-                          "genlock_fifo": True, "genlock_grid": False, "jxs_hold_ms": 800}
+                          "genlock_fifo": True, "genlock_grid": False, "jxs_hold_ms": 800,
+                          "jxs_sender": _fact("strih-snv", "STRIH_IP")}  # issue 1561: only from strih-snv
 
 
 @pytest.mark.separate_layout
@@ -270,7 +274,8 @@ def test_the_pp_boxes_declare_their_four_camera_inputs_and_the_program_input():
     (s,) = oji.parse_manifest(_manifest("stream-pp"))
     assert s.name == "JXS PGM src" and s.scene == "JXS PGM"
     assert s.settings == {"jxs_port": 7100, "jxs_camera": sid, "jxs_max_bpp": 0, "genlock_latency_ms_src": 100,
-                          "genlock_fifo": True, "genlock_grid": False, "jxs_hold_ms": 7}
+                          "genlock_fifo": True, "genlock_grid": False, "jxs_hold_ms": 7,
+                          "jxs_sender": _fact("strih-pp", "STRIH_IP")}  # issue 1561: only from strih-pp
 
 
 def test_a_venue_that_declares_no_jpeg_xs_declares_nothing(tmp_path):
@@ -329,7 +334,11 @@ def _seams(tmp_path, mask=None):
         mf.write_text(mask + "\n")
     return {"STRIH_JXS_SEED_MANIFEST": str(tmp_path / "opt" / "jxs-seed.json"),
             "STRIH_JXS_SEEDER_BIN": str(tmp_path / "bin" / "obs_jxs_inputs.py"),
-            "STRIH_JXS_OBS_MASK_FILE": str(mf)}
+            "STRIH_JXS_OBS_MASK_FILE": str(mf),
+            # issue 1553: the sender's RLIMIT_NICE grant (a temp limits.d, no user manager to raise)
+            "STRIH_JXS_LIMITS_DIR": str(tmp_path / "limits.d"), "STRIH_JXS_USER_MANAGER_PID": "0",
+            "STRIH_JXS_GRANT_OWNER": "%s:%s" % (subprocess.run(["id", "-un"], capture_output=True, text=True).stdout.strip(),
+                                                subprocess.run(["id", "-gn"], capture_output=True, text=True).stdout.strip())}
 
 
 def _provision(tmp_path, box, env=None):

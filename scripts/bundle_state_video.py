@@ -30,6 +30,7 @@ from __future__ import annotations
 import copy
 import datetime as _dt
 import glob
+import json
 import os
 import re
 import socket
@@ -94,8 +95,9 @@ def reported(node, name, venues=None):
     return not (m and cams is not None and m.group(1) not in cams)
 _LOG_NAME = re.compile(r"(\d{4})-(\d\d)-(\d\d) (\d\d)-(\d\d)-(\d\d)")
 
-# The per-window JPEG XS counters that are summed since the connection's first window.
-JXS_SRC_SUMMED = ("frames", "lost_slices", "concealed", "undecodable", "fec_repaired", "dropped_unread")
+# The per-window JPEG XS counters that are summed since the connection's first window. foreign_sender (issue
+# 1561, obs v0.4.77+): datagrams from another address than the input's jxs_sender, dropped by the receiver.
+JXS_SRC_SUMMED = ("frames", "lost_slices", "concealed", "undecodable", "fec_repaired", "dropped_unread", "foreign_sender")
 JXS_OUT_SUMMED = ("frames", "dropped_busy", "offered", "taken", "not_taken", "send_errors", "encode_errors")
 # The cumulative genlock audit + dante counters reported as the newest value.
 AUDIT_KEPT = ("received", "underruns", "relocks", "dropped_due", "late_holds", "overruns", "latency_ms")
@@ -218,14 +220,39 @@ class LogCursor:
         return new_run, [raw.decode("utf-8", errors="replace").rstrip("\r") for raw in parts]
 
 
+JXS_SEED_MANIFEST = "/opt/camera-box/jxs-seed.json"
+
+
+def seed_labels(path):
+    """{input name: label} of the JPEG XS seed manifest's entries that carry a `label` (issue 1561). An
+    absent, unreadable or malformed file is {} (the connection then carries no `label`)."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            inputs = json.load(f).get("inputs", [])
+    except (OSError, ValueError, AttributeError):
+        return {}
+    out = {}
+    for e in inputs if isinstance(inputs, list) else []:
+        if isinstance(e, dict) and isinstance(e.get("name"), str) and isinstance(e.get("label"), str) and e["label"]:
+            out[e["name"]] = e["label"]
+    return out
+
+
 class VideoFollower:
     """Follows the newest OBS log in a directory; `update` + `snapshot` are thread-safe."""
 
-    def __init__(self, node, start_tail_bytes=VIDEO_START_TAIL_BYTES, head_bytes=VIDEO_HEAD_BYTES):
+    def __init__(self, node, start_tail_bytes=VIDEO_START_TAIL_BYTES, head_bytes=VIDEO_HEAD_BYTES,
+                 seed_path=None):
         self.node = node
         self.start_tail_bytes = start_tail_bytes
         self.head_bytes = head_bytes
         self.lock = threading.Lock()
+        # issue 1561: the input -> label map of the box's JPEG XS seed manifest (the program input says what
+        # it is, `STRIH-SNV program`, never the stream id `cam100`): the connection's `label`, beside its
+        # `source` = the NODE it comes from (issue 1569: dcontroller draws the line from that name, so a
+        # label there would be a phantom node). Re-read with every new OBS log (the launch seeder applies
+        # the manifest at each OBS start), a missing file = none.
+        self.seed_path = seed_path or os.environ.get("BUNDLE_STATE_JXS_SEED", JXS_SEED_MANIFEST)
         self._reset(None)
 
     def _reset(self, path):
@@ -233,6 +260,7 @@ class VideoFollower:
         self.path = path
         self.clock = _Clock(path)
         self.conns = {}
+        self.labels = seed_labels(self.seed_path)
 
     def _conn(self, key, **base):
         c = self.conns.get(key)
@@ -271,6 +299,8 @@ class VideoFollower:
                 c["counters"]["jxs_" + k] = c["counters"].get("jxs_" + k, 0) + int(f.get(k, 0))
             if "camera" in f:
                 c["source"] = source_of(self.node, int(f["camera"]))
+                if self.labels.get(name):
+                    c["label"] = self.labels[name]
             if "decoder_opens" in f:
                 c["counters"]["decoder_opens"] = int(f["decoder_opens"])
             self._note_cap(line)
@@ -337,6 +367,8 @@ class VideoFollower:
                        "counters_since": c.get("counters_since")}
                 if "source" in c:
                     rec["source"] = c["source"]
+                if "label" in c:
+                    rec["label"] = c["label"]
                 cnt = dict(c["counters"])
                 rec.update(cnt)
                 if "received" in cnt:
