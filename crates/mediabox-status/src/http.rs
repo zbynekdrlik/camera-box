@@ -20,6 +20,9 @@ use serde_json::{json, Value};
 use std::net::SocketAddr;
 use std::sync::Arc;
 
+/// How long a status document is served again before the next gather.
+pub const CACHE_TTL: std::time::Duration = std::time::Duration::from_millis(1500);
+
 /// The ETag of the one config the machine service has (`{}`).
 pub const CONFIG_ETAG: &str = "\"machine-config-empty\"";
 
@@ -27,6 +30,19 @@ pub const CONFIG_ETAG: &str = "\"machine-config-empty\"";
 pub struct AppState {
     pub cfg: Arc<Config>,
     pub run_id: Arc<str>,
+    /// The last status document and when it was read. Its lock is held across a gather, so parallel
+    /// readers share ONE in-flight gather and then its document, for [`CACHE_TTL`].
+    pub cache: Arc<tokio::sync::Mutex<Option<(std::time::Instant, status::StatusDoc)>>>,
+}
+
+impl AppState {
+    pub fn new(cfg: Config, run_id: Arc<str>) -> Self {
+        AppState {
+            cfg: Arc::new(cfg),
+            run_id,
+            cache: Arc::new(tokio::sync::Mutex::new(None)),
+        }
+    }
 }
 
 pub fn router(state: AppState) -> Router {
@@ -45,7 +61,14 @@ fn error(code: StatusCode, text: impl Into<String>) -> Response {
 }
 
 async fn get_status(State(st): State<AppState>) -> Response {
+    let mut slot = st.cache.lock().await;
+    if let Some((at, doc)) = slot.as_ref() {
+        if at.elapsed() < CACHE_TTL {
+            return Json(doc.clone()).into_response();
+        }
+    }
     let doc = status::machine_status(&st.cfg, &st.run_id).await;
+    *slot = Some((std::time::Instant::now(), doc.clone()));
     tracing::debug!(
         health = doc.health.as_str(),
         problems = doc.problems.len(),

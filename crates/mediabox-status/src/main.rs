@@ -102,10 +102,7 @@ async fn main() -> std::process::ExitCode {
         tracing::warn!(error = %e, "cannot flush stdout");
     }
     tracing::info!(%bound, "serving");
-    let state = AppState {
-        cfg: Arc::new(cfg),
-        run_id,
-    };
+    let state = AppState::new(cfg, run_id);
     let app = router(state).into_make_service_with_connect_info::<SocketAddr>();
     let served = axum::serve(listener, app)
         .with_graceful_shutdown(shutdown_signal(int, term))
