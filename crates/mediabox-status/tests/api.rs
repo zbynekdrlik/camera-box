@@ -549,3 +549,43 @@ fn one_systemctl_show_reads_every_system_unit() {
         assert!(shows[0].contains(u), "{u} in {}", shows[0]);
     }
 }
+
+fn show_calls(b: &FakeBox) -> usize {
+    b.log()
+        .iter()
+        .filter(|l| l.starts_with("systemctl show "))
+        .count()
+}
+
+#[test]
+fn parallel_reads_share_one_gather_and_a_short_cache() {
+    let b = healthy_box();
+    let addr = b.addr.unwrap();
+    let readers: Vec<_> = (0..20)
+        .map(|_| std::thread::spawn(move || common::http(addr, "GET", "/api/status", &[], "").0))
+        .collect();
+    let docs: Vec<Value> = readers
+        .into_iter()
+        .map(|r| {
+            let (code, doc) = r.join().unwrap();
+            assert_eq!(code, 200);
+            doc
+        })
+        .collect();
+    assert_eq!(
+        show_calls(&b),
+        1,
+        "20 parallel reads, one gather: {:?}",
+        b.log()
+    );
+    assert!(docs.iter().all(|d| d == &docs[0]), "one shared document");
+    let (_, again) = b.get("/api/status");
+    assert_eq!(
+        again, docs[0],
+        "a read within the cache time is the cached document"
+    );
+    assert_eq!(show_calls(&b), 1);
+    std::thread::sleep(std::time::Duration::from_millis(1700));
+    let _ = b.get("/api/status");
+    assert_eq!(show_calls(&b), 2, "the cache expires: {:?}", b.log());
+}
