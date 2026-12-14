@@ -1,0 +1,19 @@
+[Unit]
+# Fires the issue-1592 camera input capture-loss check every 10 min (dev1-side): the owner's window,
+# "per camera per 10 min, only when it is non-zero". Each pass grades the counters' growth since the
+# previous pass, so the cadence IS the reported window.
+Description=Run the camera-box camera input capture-loss check every 10 min (issue 1592)
+Documentation=https://github.com/zbynekdrlik/camera-box
+
+[Timer]
+OnBootSec=3min
+# issue 1399: OnUnitActiveSec alone never fires before the service ran once (enable --now after boot)
+OnActiveSec=3min
+OnUnitActiveSec=10min
+# issue 1387: never at one instant with the other dev1 watchdogs (a batch dropped program frames on strih)
+RandomizedDelaySec=2min
+AccuracySec=20s
+Persistent=false
+
+[Install]
+WantedBy=timers.target

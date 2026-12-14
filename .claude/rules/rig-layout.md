@@ -65,6 +65,12 @@ A layout that passes `check` says nothing about whether the rig works.
 - **One table:** `SEPARATE` in `scripts/rig_layout.py`. `joint` is computed from it (`joint_of`): the cameras,
   their relays and their JPEG XS entries move unchanged (minus `JOINT_OFF`), strih-snv keeps its pin and dev1
   network, so nothing exists twice.
+- **The camera bpp cap is the one joint-only value (issue 1589, owner 13.12.2026):** `joint_of` sets strih-snv's
+  `STRIH_JXS_CAMERA_MAX_BPP` to `JOINT_CAMERA_MAX_BPP` (4, the issue-1569 audit: 5+ cameras at 5-8 bpp are more
+  than strih-snv decodes); `separate` has no cap (0) on both strih boxes, so the sender's automatic (vstack
+  `jxs_auto_bpp`: down at once on a dropped frame, slow encode, congestion or a receiver report of lost / late
+  frames, up one bpp after 10 clean s; bounds 4..8 by default, `CAMERA_BOX_JXS_BPP_MIN/MAX` on the cambox) moves
+  each camera by itself. A cap is only that automatic's ceiling.
 - **A camera fact changed by hand** (a port, a relay, a camera moved for good) changes the table in the
   same commit. Otherwise the files are neither layout, `set` refuses and
   `test_the_committed_facts_are_exactly_one_layout_and_check_passes` fails. In `joint`, change the

@@ -53,7 +53,9 @@ SEPARATE = {
         "STRIH_BKSHADING_RELAYS": "3=sbc-relay@register:cam3-shading",
         "STRIH_JXS_CAMERAS": "2:7002 3:7003 5:7000",
         "STRIH_JXS_CAMERA_PIN_MS": "70",
-        "STRIH_JXS_CAMERA_MAX_BPP": "4",
+        # issue 1589 (owner 13.12.2026): no receiver cap on the separate rig, like strih-pp; the sender's
+        # automatic (vstack jxs_auto_bpp) steps each camera by itself. The 4 is the joint rig's (joint_of).
+        "STRIH_JXS_CAMERA_MAX_BPP": "0",
         # issue 1553 (vstack#64): the camera link resends, its reserve derived from the pin (70 -> 27 ms)
         "STRIH_JXS_CAMERA_RESEND": "on",
         AUDIO_KEY: str(CAMERA_RESERVE_AUDIO_MS),
@@ -100,6 +102,11 @@ def _merged(*values: str) -> str:
 # So the rig stays at five until strih-snv's load is cut (issue 1569).
 JOINT_OFF = ("2", "5")
 
+# Issue 1569 audit (1.12.2026): six JPEG XS cameras at 5-8 bpp were more than strih-snv's CPU decodes, so the
+# many-camera joint rig caps its camera inputs at 4 bpp (the receiver cap every receiver report carries, the
+# ceiling of the sender's automatic). Owner 13.12.2026 (issue 1589): only the joint rig; separate has none.
+JOINT_CAMERA_MAX_BPP = "4"
+
 
 def _without(value: str, off: tuple) -> str:
     """A list fact (`N`, `N:PORT`, `N=RELAY`) without the entries of the cameras in `off`."""
@@ -110,13 +117,15 @@ def _without(value: str, off: tuple) -> str:
 def joint_of(separate: dict, off: tuple = JOINT_OFF) -> dict:
     """Every camera on strih-snv with its relay and its JPEG XS input; strih-pp has none (issue 1569, the
     joint rig of 2.12.2026). Owner 1.12.2026: no joint camera arrives over NDI, so the moved cameras keep
-    their JPEG XS port and their camboxes send to strih-snv. strih-snv keeps its pin (70) and its audio offset;
+    their JPEG XS port and their camboxes send to strih-snv. strih-snv keeps its pin (70) and its audio offset
+    and caps its camera inputs at JOINT_CAMERA_MAX_BPP (issue 1589);
     strih-pp has no camera, so no offset, and stream-pp's offset drops the strih-pp cameras' added frame (issue
     1553). The cameras in `off` are left out of every list."""
     snv, pp = separate[SNV], separate[PP]
     joined = dict(snv)
     for key in ("STRIH_CAMERAS", "STRIH_BKSHADING_RELAYS", "STRIH_JXS_CAMERAS"):
         joined[key] = _without(_merged(snv[key], pp[key]), off)
+    joined["STRIH_JXS_CAMERA_MAX_BPP"] = JOINT_CAMERA_MAX_BPP
     stream = {AUDIO_KEY: str(int(separate[STREAM_PP][AUDIO_KEY]) - CAMERA_RESERVE_AUDIO_MS)}
     return {SNV: joined, PP: {key: NONE for key in (*KEYS, AUDIO_KEY)}, STREAM_PP: stream}
 

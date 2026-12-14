@@ -167,6 +167,8 @@ _PRODUCTION_CRITICAL_TIME_BUCKETED = {
     "render-freeze-alert-watchdog.sh",     # #1320 -- PROGRAM render freeze / receiver relock storm
     "stream-output-stuck-alert-watchdog.sh",  # issue 1460 -- stream output stuck during a production
                                            # (both arms silently desync the on-air A/V -> re-ping)
+    "capture-loss-alert-watchdog.sh",      # issue 1592 -- camera frames lost at a cambox INPUT, paged
+                                           # once per 10-min window with a loss (the page: class)
     # #1319 -- av-step's file also carries the production-critical absolute A/V-offset BAND arm: its
     # OUT_OF_BAND page (av-band-$box) time-buckets so it re-pings "dokolečka" while the stream A/V
     # offset stays outside the E2E-aligned band (owner: A/V-sync measurement is production-critical,

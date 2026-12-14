@@ -99,7 +99,8 @@ def test_the_layouts_declare_the_approved_values(layout):
     facts = {b: rig_layout.fact_values((boxes / f"{b}.env").read_bytes(), b) for b in ("strih-snv", "strih-pp")}
     want = {
         "separate": {
-            "strih-snv": ("2 3 5", "direct", "3=sbc-relay@register:cam3-shading", "2:7002 3:7003 5:7000", "70", "4",
+            # issue 1589 (owner 13.12.2026): the separate rig caps no camera input (the 4 is the joint rig's)
+            "strih-snv": ("2 3 5", "direct", "3=sbc-relay@register:cam3-shading", "2:7002 3:7003 5:7000", "70", "0",
                           "on"),
             "strih-pp": ("1 4 6 7", "10.76.9", PP_RELAYS, "1:7001 4:7004 6:7006 7:7007", "70", "0", "on"),
         },
@@ -163,8 +164,10 @@ def test_joint_puts_every_camera_on_jpeg_xs_with_the_port_it_has():
     assert joined["STRIH_CAMERAS"] == "1 2 3 4 5 6 7"
     assert [e.split(":")[0] for e in joined["STRIH_JXS_CAMERAS"].split()] == joined["STRIH_CAMERAS"].split(), (
         "every camera on strih-snv has a JPEG XS input, none is left on NDI")
-    for key in ("STRIH_JXS_CAMERA_PIN_MS", "STRIH_JXS_CAMERA_MAX_BPP", "STRIH_CAMERA_DEV1_NET"):
+    for key in ("STRIH_JXS_CAMERA_PIN_MS", "STRIH_CAMERA_DEV1_NET"):
         assert joined[key] == rig_layout.SEPARATE["strih-snv"][key], key
+    # issue 1589: the many-camera joint strih caps its camera inputs, the separate one does not
+    assert joined["STRIH_JXS_CAMERA_MAX_BPP"] == rig_layout.JOINT_CAMERA_MAX_BPP
 
 
 def test_a_camera_left_out_is_on_no_list_of_either_box_and_comes_back_with_its_port():
@@ -208,7 +211,9 @@ def test_only_the_declared_values_differ_between_the_layouts(tmp_path):
                 assert x.split(b"=")[0] == y.split(b"=")[0]
                 changed.add((f.stem, x.split(b"=")[0].decode()))
     assert changed == {("strih-pp", k) for k in rig_layout.KEYS} | {
-        ("strih-snv", k) for k in ("STRIH_CAMERAS", "STRIH_BKSHADING_RELAYS", "STRIH_JXS_CAMERAS")} | {
+        ("strih-snv", k) for k in ("STRIH_CAMERAS", "STRIH_BKSHADING_RELAYS", "STRIH_JXS_CAMERAS",
+                                   # issue 1589: the joint rig's camera cap
+                                   "STRIH_JXS_CAMERA_MAX_BPP")} | {
         # issue 1553: strih-pp's own program audio offset and stream-pp's follow strih-pp's cameras
         ("strih-pp", rig_layout.AUDIO_KEY), ("stream-pp", rig_layout.AUDIO_KEY)}
 
@@ -499,17 +504,21 @@ def test_verify_strih_passes_a_strih_without_cameras(joint, tmp_path):
     out = home / ".config" / "obs-studio" / "plugin_config" / "distroav" / "jxs-output.json"
     out.parent.mkdir(parents=True)
     out.write_text('{"enabled": true, "jxs_target": "10.77.8.204:7100", "jxs_stream_id": 100, "jxs_cores": "", '
-                   '"resend_hold_ms": 7, "resend_cap": 64}')  # issue 1553: step 6 writes the resend reserve
+                   '"resend_hold_ms": 7, "resend_cap": 64, '  # issue 1553: step 6 writes the resend reserve
+                   '"send_nice": -5, "send_slice_100us": 3, "send_fifo_prio": 0}')  # + the sender's nice / slice
     man = tmp_path / "jxs-seed.json"
+    # issue 1553: the sender's RLIMIT_NICE grant in a temp limits.d (never the host's /etc), no obs process (no /proc)
     body = (PROVISION + JXS + 'ok() { echo "OK $1"; }\nnote() { echo "NOTE $1"; }\nbad() { echo "BAD $1"; }\n'
             "strih_operator_obs_running() { return 1; }\nSTRIH_JXS_SEED_MANIFEST=$2\nWS_HOST=127.0.0.1\n"
+            'STRIH_JXS_LIMITS_DIR=$4\nSTRIH_JXS_OBS_PID=\nmkdir -p "$4"\n'
+            'strih_jxs_send_nice_grant_text "$(stat -c %U "$3")" -5 > "$(strih_jxs_send_nice_grant_path)"\n'
             "STRIH_JXS_OBS_PORT=1\nstrih_jxs_config_verify_row \"$3\"")
-    rows = _ok(_bash(body, "strih-pp", str(man), str(home), boxes=joint))
+    rows = _ok(_bash(body, "strih-pp", str(man), str(home), str(tmp_path / "limits.d"), boxes=joint))
     assert "BAD" not in rows, rows
     assert "NOTE (jxs-seed) this box's facts declare no JPEG XS input" in rows
     assert "OK (jxs-output)" in rows and "10.77.8.204:7100" in rows
     man.write_text("{}\n")
-    rows = _ok(_bash(body, "strih-pp", str(man), str(home), boxes=joint))
+    rows = _ok(_bash(body, "strih-pp", str(man), str(home), str(tmp_path / "limits.d"), boxes=joint))
     assert "BAD (jxs-seed)" in rows and "declare no JPEG XS input" in rows, rows
 
 

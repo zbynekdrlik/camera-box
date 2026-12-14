@@ -1097,11 +1097,20 @@ def test_only_processes_named_exactly_obs_are_counted(tmp_path):
         for name, want in (("obs-browser-pa", "0"), ("myobs", "0"), ("obs", "1"), ("obs", "2")):
             exe = tmp_path / name
             if not exe.exists():
-                exe.write_bytes(pathlib.Path("/usr/bin/sleep").resolve().read_bytes())
+                # A copy of bash, never of `sleep`: on a runner whose coreutils is ONE multi-call binary the
+                # applet follows the executable's file name, so a copied `sleep` named `obs` exits at once
+                # ("coreutils: unknown program", CI 14.12.2026). `; :` keeps bash from exec'ing the sleep.
+                exe.write_bytes(pathlib.Path("/bin/bash").resolve().read_bytes())
                 exe.chmod(0o755)
-            # argv[0] picks the applet where `sleep` is a multi-call binary
-            procs.append(subprocess.Popen(["sleep", "60"], executable=str(exe)))
-            assert pathlib.Path("/proc/%d/comm" % procs[-1].pid).read_text().strip() == name[:15]
+            procs.append(subprocess.Popen([name, "-c", "sleep 60; :"], executable=str(exe)))
+            # the kernel names the process (comm) inside execve, after a vfork parent may already run on
+            comm, deadline = "", time.time() + 5
+            while time.time() < deadline:
+                comm = pathlib.Path("/proc/%d/comm" % procs[-1].pid).read_text().strip()
+                if comm == name[:15]:
+                    break
+                time.sleep(0.01)
+            assert comm == name[:15] and procs[-1].poll() is None, (name, comm, procs[-1].poll())
             r = subprocess.run(["bash", "-c", count, "t", str(SCRIPT)], capture_output=True, text=True, timeout=60,
                                env=dict(os.environ, KIDS_OF=str(os.getpid())))
             assert (r.returncode, r.stdout) == (0, want + "\n"), (name, r.stderr)

@@ -342,7 +342,7 @@ jobs:
         # Pillow + qrcode: test-only, generate REAL fixture QR codes to decode back.
         # websockets: scripts/strih_tally.py (issue 1417, the camera tally relay + OBS client) and
         # its end-to-end test; PINNED to the python3-websockets the Ubuntu 26.04 strih boxes run.
-        run: pip install pytest websocket-client matplotlib opencv-python-headless==4.13.0.92 numpy Pillow qrcode pyyaml websockets==15.0.1
+        run: pip install pytest pytest-xdist websocket-client matplotlib opencv-python-headless==4.13.0.92 numpy Pillow qrcode pyyaml websockets==15.0.1
 
       # ffmpeg: scripts/youtube_leg_verdict.py (issue 1404) decodes its real-session FLAC audio
       # fixtures and builds its synthetic test videos with ffmpeg. The SAME pinned, sha256-verified
@@ -382,9 +382,12 @@ jobs:
         # PYTEST_DISABLE_PLUGIN_AUTOLOAD keeps the run hermetic (no third-party
         # pytest plugins). These tests pin the obs_phase2 self-verify guard that
         # asserts the probe NDI config mirrors the certified prod genlock input.
+        # issue 1597: serially the suite took 1.5-1.8 h; xdist is loaded BY NAME (autoload stays off) and
+        # --dist loadfile keeps each file on one worker, so a file's tests that share a real resource (the
+        # systemd --user panel-scope test, issue 1465) stay serial among themselves.
         env:
           PYTEST_DISABLE_PLUGIN_AUTOLOAD: "1"
-        run: python -m pytest tests/python -v
+        run: python -m pytest -p xdist -n auto --dist loadfile -v tests/python
 
   build:
     name: Build

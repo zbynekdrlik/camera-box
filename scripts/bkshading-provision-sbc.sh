@@ -82,6 +82,11 @@ set -euo pipefail
 #              STRIH_BKSHADING_RELAYS give the sinks; an unlisted board refuses, exit 1, nothing
 #              changed) and move a stale /etc/fake-hwclock.data forward from a synchronized clock;
 #              enable-only, effective at the next reboot. Refuses (exit 2) on a cambox: setup-device.sh owns a cambox's root.
+#   --wifi-add / --wifi-drop-old  (issue 1595) a new rig WiFi password: add reads `SSID=` + `PASSWORD=`
+#              on STDIN (never argv or a terminal) and adds a 2nd block BELOW the old one (priority one
+#              lower, id_str-tagged: the old key is kept until the AP switches), drop-old drops the old
+#              block once the board is COMPLETED on the tagged one. Then wpa_cli reconfigure /
+#              remove_network; a refused one restores the previous conf. Rule: .claude/rules/bkshading-sbc.md.
 #
 # Exit codes: 0 = OK; 1 = not fully provisioned + remediation printed (or the root / the WiFi config
 # could not be read); 2 = bad argument / run on a cambox.
@@ -122,6 +127,8 @@ REPO="$(cd "$HERE/.." && pwd)"
 . "$HERE/lib/remote-logging.sh" # issue 808: the board journal to its venue strih (the issue-1311/1394 lib)
 # shellcheck source=scripts/lib/bkshading-sbc-remote-log.sh
 . "$HERE/lib/bkshading-sbc-remote-log.sh" # issue 808: its install/check + the boot clock file
+# shellcheck source=scripts/lib/bkshading-sbc-wifi-rotate.sh
+. "$HERE/lib/bkshading-sbc-wifi-rotate.sh" # issue 1595: the WiFi rotate's pure conf decisions
 
 UNIT_NAME="$(bkshading_relay_unit_name)"
 UNIT_SRC="$REPO/systemd/$UNIT_NAME"
@@ -162,13 +169,13 @@ TIMEDATECTL="${BKSHADING_SBC_TIMEDATECTL:-timedatectl}"
 
 MODE="${1:---check}"
 case "$MODE" in
-  --check | --install) ;;
+  --check | --install | --wifi-add | --wifi-drop-old) ;;
   -h | --help)
     grep -E '^# ' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
     exit 0
     ;;
   *)
-    echo "unknown argument: $MODE (use --check or --install)" >&2
+    echo "unknown argument: $MODE (use --check, --install, --wifi-add or --wifi-drop-old)" >&2
     exit 2
     ;;
 esac
@@ -333,28 +340,33 @@ read_netplan_wifi_names() {
   done
 }
 
-# The conf the CALLER's ssids/passes/country migrate to, into WIFI_CONF_TEXT. Each passphrase goes
-# to wpa_passphrase on STDIN (it reads it there when no second argument is given); its output,
-# which echoes the passphrase in a #psk= comment, stays in a local variable.
+# The 64-hex PSK of SSID $1 + passphrase $2 into the CALLER's psk (dynamic scope). A ready 64-hex
+# value is used as is (wpa_passphrase refuses that length); else the passphrase goes to wpa_passphrase
+# on STDIN (it reads it there when no second argument is given), whose output echoes it in a #psk=
+# comment and stays in a local variable. $3 = where the passphrase came from (for the refusal).
+derive_psk() {
+  local out LC_ALL=C hexd='0123456789abcdefABCDEF'
+  if [[ "$2" =~ ^[${hexd}]{64}$ ]]; then
+    psk="${2,,}"
+    return 0
+  fi
+  [ -z "$(bkshading_sbc_wifi_missing_tools "$WPA_PASSPHRASE")" ] \
+    || wifi_refuse "$WPA_PASSPHRASE not found" "install the wpasupplicant package, then re-run"
+  out="$(printf '%s\n' "$2" | "$WPA_PASSPHRASE" "$1" 2>/dev/null || true)"
+  psk="$(bkshading_sbc_psk_hex_from_wpa_passphrase "$out")"
+  out=""
+  [ -n "$psk" ] || wifi_refuse "wpa_passphrase derived no PSK for SSID '$1'" \
+    "a WPA passphrase is 8-63 printable characters; fix it in $3"
+}
+
+# The conf the CALLER's ssids/passes/country migrate to, into WIFI_CONF_TEXT.
 derive_conf_text() {
-  local i pass psk out
+  local i psk
   local -a pairs=()
   for i in "${!ssids[@]}"; do
-    pass="${passes[i]}"
-    if [[ "$pass" =~ ^[0-9a-fA-F]{64}$ ]]; then
-      psk="${pass,,}" # netplan accepts a ready 64-hex PSK; wpa_passphrase would refuse its length
-    else
-      [ -z "$(bkshading_sbc_wifi_missing_tools "$WPA_PASSPHRASE")" ] \
-        || wifi_refuse "$WPA_PASSPHRASE not found" "install the wpasupplicant package, then re-run --install"
-      out="$(printf '%s\n' "$pass" | "$WPA_PASSPHRASE" "${ssids[i]}" 2>/dev/null || true)"
-      psk="$(bkshading_sbc_psk_hex_from_wpa_passphrase "$out")"
-      out=""
-      [ -n "$psk" ] || wifi_refuse "wpa_passphrase derived no PSK for SSID '${ssids[i]}'" \
-        "a WPA passphrase is 8-63 printable characters; fix it in $yaml"
-    fi
+    derive_psk "${ssids[i]}" "${passes[i]}" "$yaml"
     pairs+=("${ssids[i]}" "$psk")
   done
-  pass=""
   psk=""
   WIFI_CONF_TEXT="$(bkshading_sbc_wpa_conf_text "$country" "${pairs[@]}")"
 }
@@ -578,6 +590,126 @@ do_install() {
   restore_root_mode || exit 1
   echo "install done. Reboot the board to bring the relay up on a read-only root, then verify with:"
   echo "  scripts/bkshading-provision-sbc.sh --check"
+}
+
+# --- The WiFi rotate (issue 1595, owner 13.12.2026: the rig WiFi gets a new password, the SSID stays) ---
+# The pure lib decides (scripts/lib/bkshading-sbc-wifi-rotate.sh); this reads, writes inside the rw
+# window and touches the running supplicant only AFTER the root is read-only again (ro-window.md).
+
+# The new WiFi into the CALLER's ssid + pass, from `SSID=` / `PASSWORD=` lines on STDIN (the
+# tally-wifi.conf shape): never an argv, never a terminal (a typed password would show on the screen).
+read_rotate_stdin() {
+  local line
+  [ ! -t 0 ] || wifi_refuse "--wifi-add reads the new WiFi on stdin, never from a terminal" \
+    "pipe in SSID=<name> and PASSWORD=<passphrase> lines (dev1: airuleset.py secret exec)"
+  while IFS= read -r line || [ -n "$line" ]; do
+    line="${line%$'\r'}"
+    case "$line" in
+      SSID=*) ssid="${line#SSID=}" ;;
+      PASSWORD=*) pass="${line#PASSWORD=}" ;;
+    esac
+  done
+  line=""
+  [ -n "$ssid" ] && [ -n "$pass" ] || wifi_refuse "stdin carried no SSID= line or no PASSWORD= line"
+}
+
+# Write conf text $1 (0600, temp + rename) in the --install rw window, then READ the root back. Returns
+# 2 = the root could not be made writable (nothing written), 3 = the write failed, 1 = the root stays
+# writable (said on stderr). The caller touches the running supplicant only on 0.
+rotate_write() {
+  local opts mode
+  opts="$(read_root_opts)"
+  mode="$(ro_root_mount_mode "$opts")"
+  [ "$mode" != unknown ] || return 2
+  if [ "$mode" = ro ]; then
+    "$MOUNT" -o remount,rw / || return 2
+    ROOT_WAS_RO=1
+    trap 'restore_root_mode || true' EXIT
+  fi
+  # called in an `||` list, so errexit is off in here: every step checks its own result
+  (umask 077 && printf '%s\n' "$1" >"$WPA_CONF.tmp.$$") && chmod 0600 "$WPA_CONF.tmp.$$" \
+    && mv -f "$WPA_CONF.tmp.$$" "$WPA_CONF" || return 3
+  [ "$mode" = ro ] || return 0
+  trap - EXIT
+  restore_root_mode || return 1
+  opts="$(read_root_opts)"
+  [ "$(ro_root_mount_mode "$opts")" = ro ] && return 0
+  echo "ERROR: the root is not read-only after the remount ('$opts')" >&2
+  return 1
+}
+
+do_wifi_rotate() {  # $1 = add | drop-old
+  local step="$1" text prev out rc=0 status reply cmd old_id="" ssid="" pass="" psk=""
+  local wpa=(timeout "$(bkshading_sbc_wifi_tool_timeout_s)" "$WPA_CLI" -p "$(bkshading_sbc_wpa_ctrl_dir)" -i "$WIFI_IFACE")
+  echo "[bkshading-provision-sbc] --wifi-$step (issue 1595: the rig WiFi's new password beside the old one)"
+  if [ -e "$CAMBOX_MARKER" ]; then
+    echo "ERROR: $CAMBOX_MARKER exists -- a cambox is wired, it has no WiFi to rotate" >&2
+    exit 2
+  fi
+  [ -z "$(bkshading_sbc_wifi_missing_tools "$WPA_CLI")" ] || wifi_refuse "$WPA_CLI not found -- the rotate needs wpa_cli"
+  [ -r "$WPA_CONF" ] || wifi_refuse "$WPA_CONF missing or unreadable -- run --install first (it takes the WiFi over)"
+  text="$(<"$WPA_CONF")" # holds the PSKs: compared and edited, never printed
+  prev="$text"
+  if [ "$step" = add ]; then
+    read_rotate_stdin
+    derive_psk "$ssid" "$pass" "the PASSWORD= line"
+    pass=""
+    out="$(bkshading_sbc_wpa_rotate_add_text "$text" "$ssid" "$psk")" || rc=$?
+    psk=""
+  else
+    status="$("${wpa[@]}" status 2>/dev/null || true)"
+    out="$(bkshading_sbc_wpa_rotate_drop_text "$text" "$status")" || rc=$?
+    if [ "$rc" = 0 ]; then
+      old_id="${out%%$'\n'*}"
+      out="${out#*$'\n'}"
+    fi
+  fi
+  text=""
+  case "$rc" in
+    0) ;;
+    3)
+      if [ "$step" = add ]; then echo "OK: $WPA_CONF already holds that network -- nothing changed"; else
+        echo "OK: $WPA_CONF holds one network -- nothing to drop, nothing changed"; fi
+      exit 0
+      ;;
+    1) wifi_refuse "$WPA_CONF: $out" ;;
+    *) wifi_refuse "$WPA_CONF: the rotate lib returned $rc" ;; # never print its output: it may hold PSKs
+  esac
+  rc=0
+  rotate_write "$out" || rc=$?
+  out=""
+  case "$rc" in
+    0) ;;
+    2) wifi_refuse "the root mode could not be read, or 'mount -o remount,rw /' failed" ;;
+    3) echo "ERROR: writing $WPA_CONF failed -- the running supplicant was not touched" >&2; exit 1 ;;
+    *) echo "ERROR: the running supplicant was not touched; the board reads the new $WPA_CONF at its next boot" >&2; exit 1 ;;
+  esac
+  if [ "$step" = add ]; then
+    echo "  wrote $WPA_CONF (0600): the new network for SSID '$ssid' below the old one (a lower priority, tagged)"
+    cmd=reconfigure
+  else
+    echo "  wrote $WPA_CONF (0600): the old network (id $old_id) dropped, the new one kept"
+    cmd="remove_network $old_id"
+  fi
+  # shellcheck disable=SC2086 # cmd = the wpa_cli command and its argument, two words on purpose
+  reply="$("${wpa[@]}" $cmd 2>&1 || true)"
+  if [ "$reply" != OK ]; then
+    # the supplicant keeps its old set when it refuses a conf: put the old text back, never a reboot into it
+    echo "ERROR: 'wpa_cli $cmd' answered '${reply:-nothing}' -- restoring the previous $WPA_CONF" >&2
+    rc=0
+    rotate_write "$prev" || rc=$?
+    prev=""
+    [ "$rc" = 0 ] || { echo "ERROR: restoring it failed (rc $rc; 1 = restored, the root stays writable): check $WPA_CONF before any reboot" >&2; exit 1; }
+    echo "       the previous conf is back -- nothing changed (after a timed-out wpa_cli: 'wpa_cli -i $WIFI_IFACE reconfigure')" >&2
+    exit 1
+  fi
+  prev=""
+  if [ "$step" = add ]; then
+    echo "OK: the supplicant re-read its conf: the board keeps the old key until the AP switches, then joins with"
+    echo "    the new one; run --wifi-drop-old once 'wpa_cli -i $WIFI_IFACE status' shows id_str=$(bkshading_sbc_wpa_rotate_tag)"
+  else
+    echo "OK: the old network is gone from the conf and from the running supplicant"
+  fi
 }
 
 # --check rows for the WiFi takeover + heal (issue 808). $1 = the WiFi link state of row (5).
@@ -858,4 +990,6 @@ MSG
 case "$MODE" in
   --install) do_install ;;
   --check) do_check ;;
+  --wifi-add) do_wifi_rotate add ;;
+  --wifi-drop-old) do_wifi_rotate drop-old ;;
 esac
