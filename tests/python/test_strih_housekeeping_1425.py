@@ -35,7 +35,10 @@ LEAKY = ("STRIH_LX_IP", "STRIH_NIC_IFACE", "STRIH_BOXES_DIR", "OBS_FLEET", "STRI
          "STRIH_HOUSEKEEPING_ROOT", "STRIH_HOUSEKEEPING_SYS", "STRIH_HOUSEKEEPING_PROC", "STRIH_HOUSEKEEPING_CGROUP",
          "ETHTOOL", "STRIH_NIC_DANTE_STATE", "STRIH_DANTE_RX_VLAN")
 # issue 1569: the system units pinned to the task CPU by affinity alone (strih-cpu-map 1.12.2026)
-PIN_UNITS = ("intercom-hub.service", "nvidia-powerd.service", "systemd-logind.service", "dbus.service")
+# issue 1602: the media-box machine service joins the task-CPU pins (a status read every few seconds
+# must not land on the OBS CPUs); on a box where it is not installed yet its drop-in is inert.
+PIN_UNITS = ("intercom-hub.service", "nvidia-powerd.service", "systemd-logind.service", "dbus.service",
+             "mediabox-status.service")
 ME = subprocess.run(["id", "-un"], capture_output=True, text=True, check=True).stdout.strip()
 MYGRP = subprocess.run(["id", "-gn"], capture_output=True, text=True, check=True).stdout.strip()
 
@@ -1752,6 +1755,9 @@ def test_a_pin_unit_not_running_is_a_note_and_the_hand_drop_in_fails(tmp_path):
     r = _run('strih_box_load strih-snv; strih_housekeeping_grade_report "$1" "$2"', str(home), ME, env=env, path_prefix=path)
     assert r.returncode == 0, r.stderr
     assert "NOTE (hk-pin) nvidia-powerd.service: not running (MainPID '0') -- it starts on CPU 0" in r.stdout, r.stdout
+    # issue 1602: a box the machine service is not installed on yet: a note, never a FAIL
+    assert "NOTE (hk-pin) mediabox-status.service: not running (MainPID '0') -- it starts on CPU 0" in r.stdout, r.stdout
+    assert "FAIL (hk-pin) mediabox-status.service" not in r.stdout, r.stdout
     assert "FAIL (hk-pin) " in r.stdout and "the 1.12.2026 hand drop-in is still there" in r.stdout
 
 
