@@ -14,6 +14,7 @@ pub mod probe;
 pub mod runner;
 pub mod status;
 pub mod systemd;
+pub mod userunit;
 pub mod version;
 
 use std::path::PathBuf;
@@ -30,4 +31,6 @@ pub const DEFAULT_IDENTITY: &str = "/etc/mediabox/machine.json";
 pub struct Config {
     pub manifest_path: PathBuf,
     pub identity_path: PathBuf,
+    /// The filesystem root user units are read under (`/`; a test's fake root).
+    pub fs_root: PathBuf,
 }

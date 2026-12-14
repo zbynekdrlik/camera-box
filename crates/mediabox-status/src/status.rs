@@ -211,11 +211,13 @@ pub fn box_health(problems: &[Problem]) -> Health {
 }
 
 /// Read one service: its units, then (only while its main unit runs) its own status, then its version.
-pub async fn gather_service(def: ServiceDef) -> ServiceFacts {
-    let user = def.user.clone();
+pub async fn gather_service(def: ServiceDef, fs_root: std::path::PathBuf) -> ServiceFacts {
     let mut units = Vec::with_capacity(def.units.len());
     for u in &def.units {
-        units.push(systemd::show(user.as_deref(), u).await);
+        units.push(match &def.user {
+            None => systemd::show(u).await,
+            Some(user) => crate::userunit::read(&fs_root, user, u),
+        });
     }
     let main_running = matches!(units.first(), Some(Ok(p)) if running(&p.active_state));
     let status = match (&def.probe_url, &def.version) {
@@ -241,10 +243,11 @@ pub async fn gather_service(def: ServiceDef) -> ServiceFacts {
 }
 
 /// Read every service concurrently, in manifest order.
-pub async fn gather_services(defs: &[ServiceDef]) -> Vec<ServiceFacts> {
+pub async fn gather_services(defs: &[ServiceDef], fs_root: &std::path::Path) -> Vec<ServiceFacts> {
     let mut set = tokio::task::JoinSet::new();
     for (i, d) in defs.iter().cloned().enumerate() {
-        set.spawn(async move { (i, gather_service(d).await) });
+        let root = fs_root.to_path_buf();
+        set.spawn(async move { (i, gather_service(d, root).await) });
     }
     let mut out: Vec<Option<ServiceFacts>> = vec![None; defs.len()];
     while let Some(joined) = set.join_next().await {
@@ -271,10 +274,13 @@ pub async fn gather_services(defs: &[ServiceDef]) -> Vec<ServiceFacts> {
 }
 
 /// The services of a manifest as status lines + their problems.
-pub async fn services_status(defs: &[ServiceDef]) -> (Vec<ServiceStatus>, Vec<Problem>) {
+pub async fn services_status(
+    defs: &[ServiceDef],
+    fs_root: &std::path::Path,
+) -> (Vec<ServiceStatus>, Vec<Problem>) {
     let mut services = Vec::new();
     let mut problems = Vec::new();
-    for f in gather_services(defs).await {
+    for f in gather_services(defs, fs_root).await {
         let (s, p) = assemble_service(&f);
         services.push(s);
         problems.extend(p);
@@ -304,7 +310,7 @@ pub async fn machine_status(cfg: &Config, run_id: &str) -> StatusDoc {
                     )));
                 }
             }
-            let (services, p) = services_status(&m.services).await;
+            let (services, p) = services_status(&m.services, &cfg.fs_root).await;
             problems.extend(p);
             services
         }

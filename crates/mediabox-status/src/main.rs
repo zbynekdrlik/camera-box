@@ -25,6 +25,10 @@ struct Args {
     /// The machine identity file ({name, venue, addresses}, written by setup).
     #[arg(long, default_value = DEFAULT_IDENTITY)]
     identity: PathBuf,
+    /// The filesystem root a user unit (passwd, its unit files, its cgroup) is read under: `/` on a
+    /// box; the integration tests' fake root.
+    #[arg(long, env = "MEDIABOX_FS_ROOT", default_value = "/")]
+    fs_root: PathBuf,
 }
 
 /// Wait for SIGINT or SIGTERM. The handlers are installed by the CALLER before the agent says it is
@@ -57,6 +61,7 @@ async fn main() -> std::process::ExitCode {
     let cfg = Config {
         manifest_path: args.manifest,
         identity_path: args.identity,
+        fs_root: args.fs_root,
     };
     tracing::info!(
         version = mediabox_status::version::SELF_VERSION,
@@ -64,6 +69,7 @@ async fn main() -> std::process::ExitCode {
         listen = %args.listen,
         manifest = %cfg.manifest_path.display(),
         identity = %cfg.identity_path.display(),
+        fs_root = %cfg.fs_root.display(),
         "mediabox-status starting"
     );
     let (int, term) = match (

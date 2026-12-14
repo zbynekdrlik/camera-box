@@ -1,5 +1,5 @@
-//! systemd through its CLI, read only: `systemctl show` read and parsed, the argv of every systemctl
-//! call built in one place (system manager, or a user's manager via `--user -M user@`).
+//! The system manager through its CLI, read only: `systemctl show` read and parsed. A user unit is
+//! read from its files (`crate::userunit`), never through a user manager (that is a PAM login).
 
 /// The three properties the agent reads per unit.
 pub const SHOW_PROPS: &str = "LoadState,ActiveState,UnitFileState";
@@ -29,33 +29,11 @@ pub fn parse_show(text: &str) -> UnitProps {
     p
 }
 
-/// The systemctl argv for USER's manager (`None` = the system manager): `--user -M user@ <args>`.
-pub fn systemctl_args(user: Option<&str>, args: &[&str]) -> Vec<String> {
-    let mut v = Vec::with_capacity(args.len() + 3);
-    if let Some(u) = user {
-        v.push("--user".to_string());
-        v.push("-M".to_string());
-        v.push(format!("{u}@"));
-    }
-    v.extend(args.iter().map(|a| a.to_string()));
-    v
-}
-
-/// Run `systemctl <args>` against USER's manager.
-pub async fn systemctl(
-    user: Option<&str>,
-    args: &[&str],
-    timeout: std::time::Duration,
-) -> Result<crate::runner::Output, String> {
-    let argv = systemctl_args(user, args);
-    let refs: Vec<&str> = argv.iter().map(String::as_str).collect();
-    crate::runner::run_ok("systemctl", &refs, timeout).await
-}
-
-/// Read one unit's properties.
-pub async fn show(user: Option<&str>, unit: &str) -> Result<UnitProps, String> {
-    let out = systemctl(
-        user,
+/// Read one system unit's properties (`systemctl show`, the system manager over the system bus; a
+/// property read needs no privilege). A USER unit is never read here: see `crate::userunit`.
+pub async fn show(unit: &str) -> Result<UnitProps, String> {
+    let out = crate::runner::run_ok(
+        "systemctl",
         &["show", "-p", SHOW_PROPS, unit],
         crate::runner::READ_TIMEOUT,
     )
@@ -89,17 +67,5 @@ mod tests {
         let p = parse_show("LoadState=not-found\nActiveState=inactive\nUnitFileState=\n");
         assert_eq!(p, props("not-found", "inactive", ""));
         assert_eq!(parse_show(""), UnitProps::default());
-    }
-
-    #[test]
-    fn a_user_unit_goes_to_that_users_manager() {
-        assert_eq!(
-            systemctl_args(None, &["stop", "camera-box.service"]),
-            ["stop", "camera-box.service"]
-        );
-        assert_eq!(
-            systemctl_args(Some("newlevel"), &["stop", "strih-obs.service"]),
-            ["--user", "-M", "newlevel@", "stop", "strih-obs.service"]
-        );
     }
 }
