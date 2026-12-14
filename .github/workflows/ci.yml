@@ -356,6 +356,15 @@ jobs:
           sudo install /tmp/ff/bin/ffmpeg /tmp/ff/bin/ffprobe /usr/local/bin/
           ffmpeg -version | head -1
 
+      # debootstrap: issue 1598's create-usb release tests read the host's debootstrap script dir
+      # (tests/python/test_create_usb_release_1598.py: the noble host's `gutsy` script drives a resolute
+      # install); the hosted runner has no debootstrap, so the test failed by name (run 49349055122).
+      - name: Install debootstrap
+        run: |
+          sudo apt-get update -q
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends debootstrap
+          test -f /usr/share/debootstrap/scripts/gutsy
+
       # xfconf: the issue-1466 live xfconf apply is measured against the REAL xfconfd on a private
       # session bus (tests/python/test_obs_box_xfconf_real_daemon_1466.py), never only a fake.
       - name: Install xfconf
