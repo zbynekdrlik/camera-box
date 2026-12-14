@@ -7,13 +7,18 @@ description = "Simple USB video capture to NDI streaming appliance"
 license = "MIT"
 repository = "https://github.com/zbynekdrlik/camera-box"
 
-# The appliance is the workspace ROOT and its only member. The [workspace] table carries the one
-# version; the bkshading service + relay are the pinned shading release (issue 1487,
-# scripts/shading-release.pin). resolver = "2" pins the feature resolution the root edition-2021
-# package already used. The `^version = "X"` readers (camera-box-version-gate.sh, recording-e2e.sh,
-# rig-status.py) match the line below: it stays the only column-0 `version = "X"` line.
+# The appliance is the workspace ROOT. The [workspace] table carries the one version; the bkshading
+# service + relay are the pinned shading release (issue 1487, scripts/shading-release.pin).
+# resolver = "2" pins the feature resolution the root edition-2021 package already used. The
+# `^version = "X"` readers (camera-box-version-gate.sh, recording-e2e.sh, rig-status.py) match the
+# line below: it stays the only column-0 `version = "X"` line.
+# Issue 1602: crates/mediabox-status (the media-box machine service, rig-service contract v2) is the
+# one other member. A bare `cargo build` / `cargo test` at the root still selects only the
+# appliance (the root package is the default member); the agent is built and tested with
+# `-p mediabox-status`.
 [workspace]
 resolver = "2"
+members = ["crates/mediabox-status"]
 
 [workspace.package]
 version = "1.8.33"

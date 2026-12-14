@@ -1,0 +1,33 @@
+[package]
+name = "mediabox-status"
+version.workspace = true
+edition = "2021"
+authors = ["zbynekdrlik"]
+description = "The machine service of a media box: its rig name, addresses and every rig service it can run (rig-service contract v2, issue 1602)"
+license = "MIT"
+repository = "https://github.com/zbynekdrlik/camera-box"
+
+[lib]
+name = "mediabox_status"
+path = "src/lib.rs"
+
+[[bin]]
+name = "mediabox-status"
+path = "src/main.rs"
+
+# The house stack's Service row (axum 0.8 + tokio 1). hyper / hyper-util / http-body-util are the
+# client side of the same HTTP stack axum is built on: the agent reads each service's own status.
+[dependencies]
+axum = "0.8"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "process", "time", "sync", "signal", "io-util", "fs"] }
+hyper = { version = "1", features = ["client", "http1"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
+http-body-util = "0.1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+clap = { version = "4", features = ["derive", "env"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+[dev-dependencies]
+tempfile = "3"

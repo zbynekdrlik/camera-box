@@ -61,6 +61,11 @@ jobs:
       - name: Clippy
         run: cargo clippy --all-targets --all-features -- -D warnings
 
+      # Issue 1602: the media-box agent is a workspace member a bare cargo command at the root does not
+      # select (the root package is the default member). `cargo fmt --all` above already covers it.
+      - name: Clippy (mediabox-status)
+        run: cargo clippy -p mediabox-status --all-targets --all-features -- -D warnings
+
   test:
     name: Test
     runs-on: ubuntu-latest
@@ -131,6 +136,14 @@ jobs:
       - name: Run tests (nextest)
         run: cargo nextest run --all-features
 
+      # Issue 1602: the media-box machine service's tests (a workspace member the bare root command does
+      # not select): its pure decisions, the real binary on a free port against python3 stubs first on its
+      # PATH (systemctl show of system units, a recording systemd-run) and a fake filesystem root, and
+      # scripts/mediabox_manifest.py over the real box facts into the agent's own manifest and identity
+      # readers.
+      - name: Run tests (mediabox-status)
+        run: cargo nextest run -p mediabox-status
+
       - name: Build benchmarks (compile check only)
         run: cargo bench --no-run
 
@@ -194,6 +207,14 @@ jobs:
         # src/bin/jxs-recv-probe.rs (issue 1387): the probe's CLI + print loop; the pieces it runs
         # (jxs_link, jxs_recv) are library code covered by tests/jxs_loopback_1387.rs.
         run: cargo llvm-cov --all-features --lcov --output-path lcov.info --ignore-filename-regex 'src/probe/(painter|reader|run|fb|kms|multi_reader|colour_sample)\.rs|src/bin/(frame-probe|recording-probe|recording-verdict|jxs-recv-probe)\.rs' --fail-under-lines ${{ vars.COVERAGE_THRESHOLD || '47' }}
+
+      # Issue 1602: the media-box machine service is a workspace member the root run above does not
+      # select, so it has its own gate (the threshold above is the appliance's and stays as it is). Its
+      # integration tests stop the spawned agent with SIGTERM, so the binary's own coverage counts
+      # (97.0 % of lines measured 14.12.2026 after the review fixes; the gate keeps headroom for a new
+      # uncovered error path, never a drop).
+      - name: Coverage (mediabox-status)
+        run: cargo llvm-cov -p mediabox-status --summary-only --fail-under-lines 94
 
   mutants:
     name: Mutation Testing
@@ -283,6 +304,7 @@ jobs:
         run: |
           if git diff --name-only origin/main...HEAD | grep -q '\.rs$'; then
             cargo mutants --in-diff pr.diff --features probe,jxs \
+              -e 'crates/**' \
               -e 'src/probe/painter.rs' \
               -e 'src/probe/reader.rs' \
               -e 'src/probe/run.rs' \
@@ -308,6 +330,14 @@ jobs:
               --timeout 120
           else
             echo "No Rust source changes in this PR — skipping mutation testing."
+          fi
+          # Issue 1602: the media-box agent is its own package without the appliance's probe/jxs
+          # features (cargo refuses `--features probe,jxs` for it), so it gets its own run above's
+          # `-e 'crates/**'` leaves out, into its own output directory.
+          if git diff --name-only origin/main...HEAD | grep -q '^crates/mediabox-status/.*\.rs$'; then
+            cargo mutants --in-diff pr.diff -p mediabox-status -o mutants-mediabox-status --timeout 120
+          else
+            echo "No mediabox-status source changes in this PR — skipping its mutation run."
           fi
 
   python-tests:
@@ -473,6 +503,17 @@ jobs:
             target/release/mv-fps-gate
             target/release/jxs-recv-probe
             target/release/ndi-recv-probe
+
+      # Issue 1602: the media-box machine service (crates/mediabox-status), installed on every media box by setup.
+      - name: Build mediabox-status (issue 1602)
+        run: cargo build --release -p mediabox-status
+
+      - name: Upload mediabox-status
+        uses: actions/upload-artifact@v4
+        with:
+          name: mediabox-status-linux-amd64
+          path: target/release/mediabox-status
+          if-no-files-found: error
 
   windows-probe:
     name: Windows probe build (recording-verdict.exe + obs-watchdog-gate.exe + obs-self-heal-gate.exe)

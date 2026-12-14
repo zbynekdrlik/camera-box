@@ -1161,8 +1161,10 @@ by `remoteos-mcp` — its own repo (`~/devel/remoteos-mcp`, GitHub `zbynekdrlik/
 its own CLAUDE.md, its own `.claude/skills/install` playbook, and its own versioning
 (`0.7.0.devN`). camera-box does NOT re-implement, re-pin, or UPGRADE this agent — upgrades always
 use the agent's own installer (below). The ONE exception is PROVISIONING a Linux box: since issue
-1361 `setup-strih.sh` step 10, `setup-imag.sh` step 23 and `setup-device.sh` STEP 17b all call the
-shared `scripts/lib/remoteos-mcp.sh`, which pip-installs the project's own source (GitHub API tarball
+1361 `setup-imag.sh` step 23 and `setup-device.sh` STEP 17b call the shared
+`scripts/lib/remoteos-mcp.sh` (`setup-strih.sh` step 10 did too until issue 1479: on the four OBS boxes
+remoteos-mcp installs and upgrades its agent itself, owner 14.12.2026, zbynekdrlik/remoteos-mcp#174, and
+step 10 + verify-strih item 8 only read it), which pip-installs the project's own source (GitHub API tarball
 of ONE pinned commit, `remoteos_mcp_pinned_ref` = what strih-snv runs; bump it deliberately) with the
 project's own `constraints.txt` into a venv at `/opt/remoteos-mcp-venv`, so a freshly hardware'd box
 comes up with a working MCP surface. The dependency pins stay the project's own.

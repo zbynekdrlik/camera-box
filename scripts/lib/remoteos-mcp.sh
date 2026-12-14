@@ -5,8 +5,13 @@
 # its own strict mode; every function here returns a status instead of exiting.
 #
 # scripts/lib/remoteos-mcp.sh -- issue 1361: the ONE install of the RemoteOS MCP control-channel
-# agent (remoteos-mcp.service on :8092, the separate zbynekdrlik/remoteos-mcp project) for every
-# managed Linux box: setup-strih.sh step 10, setup-imag.sh step 23, setup-device.sh STEP 17b.
+# agent (remoteos-mcp.service on :8092, the separate zbynekdrlik/remoteos-mcp project) for the managed
+# Linux boxes camera-box still provisions it on: setup-imag.sh step 23, setup-device.sh STEP 17b (cams).
+#
+# issue 1479 (owner 14.12.2026, zbynekdrlik/remoteos-mcp#174): on the four OBS boxes (strih-snv,
+# stream-snv, strih-pp, stream-pp) remoteos-mcp installs, keys and upgrades its agent ITSELF, with its own
+# updater. setup-strih.sh step 10 + verify-strih.sh item 8 therefore never install it; they only READ it
+# (remoteos_mcp_owned_verdict over remoteos_mcp_health_body + remoteos_mcp_unauth_code).
 #
 # WHY it replaces the upstream install-linux.sh: that installer pip-installs into the SYSTEM python
 # (`--break-system-packages`, the Debian RECORD conflicts of the cam1 re-provision) and writes the
@@ -34,6 +39,7 @@
 #
 #   remoteos_mcp_install USER MODE POLICY   (root) MODE desktop|headless, POLICY restart|enable-only
 #   remoteos_mcp_verdict UNIT_TEXT ENV_STAT IMPORT_OK ENABLED ACTIVE UNAUTH_CODE -> `ok ...` | `FAIL: ...`
+#   remoteos_mcp_owned_verdict ACTIVE HEALTH_JSON UNAUTH_CODE -> `ok <version>, ...` | `FAIL: ...` (issue 1479)
 
 remoteos_mcp_repo() { printf 'zbynekdrlik/remoteos-mcp'; }
 remoteos_mcp_port() { printf '8092'; }
@@ -273,7 +279,7 @@ _remoteos_mcp_write() {
     tmp="$(mktemp "${path}.XXXXXX")" || return 1
     cat > "$tmp" || { rm -f "$tmp"; return 1; }
     # Content, mode AND owner (the obs_box_write_if_changed rule): a key file some other account owns
-    # is rewritten, never logged `unchanged` while verify item 8 keeps failing it.
+    # is rewritten, never logged `unchanged` while remoteos_mcp_verdict (`600 root`) keeps failing it.
     if [ -f "$path" ] && cmp -s "$tmp" "$path" \
         && [ "$(stat -c '%a %U:%G' "$path" 2>/dev/null)" = "${mode} $(id -un):$(id -gn)" ]; then
         rm -f "$tmp"
@@ -305,6 +311,14 @@ _remoteos_mcp_healthy() {
 # authentication OFF on a 0.0.0.0 full-shell agent, so both the install and verify item 8 probe it.
 remoteos_mcp_unauth_code() {
     curl -s -o /dev/null -w '%{http_code}' --max-time 5 -X POST "http://127.0.0.1:$(remoteos_mcp_port)/mcp" 2>/dev/null || true
+}
+
+# remoteos_mcp_health_body -> the body of the local agent's GET /health (`{"status":"ok","version":...}`),
+# or nothing when it gives no 2xx answer within 5 s (curl -f: an HTTP error is no body). Always rc 0.
+# issue 1479: the read half setup-strih step 10 + verify-strih item 8 keep on a box whose agent
+# remoteos-mcp owns (remoteos_mcp_owned_verdict).
+remoteos_mcp_health_body() {
+    curl -fs --max-time 5 "http://127.0.0.1:$(remoteos_mcp_port)/health" 2>/dev/null || true
 }
 
 # remoteos_mcp_install USER MODE POLICY -> install / refresh the agent (run as root).
@@ -457,11 +471,68 @@ remoteos_mcp_verdict() {
     if [ "$import_ok" != 1 ]; then echo "FAIL: $(remoteos_mcp_venv_dir) cannot import remoteos"; return 1; fi
     if [ "$en" != enabled ]; then echo "FAIL: remoteos-mcp.service is '${en:-unknown}', not enabled"; return 1; fi
     if [ "$act" != active ]; then echo "FAIL: remoteos-mcp.service is '${act:-unknown}', not active"; return 1; fi
-    case "$unauth" in
-        401) ;;
-        ''|000) echo "FAIL: authentication unverified (no answer to the unauthenticated /mcp probe)"; return 1 ;;
-        *) echo "FAIL: authentication is OFF (an unauthenticated /mcp request answered ${unauth})"; return 1 ;;
-    esac
+    _remoteos_mcp_auth_fail "$unauth" || return 1
     echo "ok venv $(remoteos_mcp_venv_dir), key in $(remoteos_mcp_env_file), enabled + active, unauthenticated /mcp refused"
+    return 0
+}
+
+# _remoteos_mcp_auth_fail UNAUTH_CODE -> nothing (rc 0) when the unauthenticated /mcp probe was refused
+# (401), else the `FAIL: ...` line (rc 1): no answer (`000` / empty) = unverified, any other code = OFF.
+# The ONE auth rule of both verdicts.
+_remoteos_mcp_auth_fail() {
+    case "${1-}" in
+        401) return 0 ;;
+        ''|000) echo "FAIL: authentication unverified (no answer to the unauthenticated /mcp probe)" ;;
+        *) echo "FAIL: authentication is OFF (an unauthenticated /mcp request answered ${1})" ;;
+    esac
+    return 1
+}
+
+# _remoteos_mcp_health_fields HEALTH_JSON -> ONE line: `ok <version>` (a JSON object whose "status" is
+# "ok"), `status <status>` (any other status, or none), or `unreadable` (not a JSON object). Both values
+# come off the network, so anything outside [A-Za-z0-9._+-]{1,64} prints as `version-unknown` / `?` --
+# never an escape sequence or a second line in the operator's terminal. Always rc 0.
+_remoteos_mcp_health_fields() {
+    printf '%s' "${1-}" | LC_ALL=C python3 -I -c '
+import json, re, sys
+def safe(v, unknown):
+    return v if isinstance(v, str) and re.fullmatch(r"[A-Za-z0-9._+-]{1,64}", v, re.ASCII) else unknown
+try:
+    d = json.loads(sys.stdin.buffer.read())
+except Exception:
+    d = None
+if not isinstance(d, dict):
+    print("unreadable")
+elif d.get("status") != "ok":
+    print("status " + safe(d.get("status"), "?"))
+else:
+    print("ok " + safe(d.get("version"), "version-unknown"))
+' 2>/dev/null || echo unreadable
+}
+
+# remoteos_mcp_owned_verdict ACTIVE HEALTH_JSON UNAUTH_CODE -> `ok <version>, active, unauthenticated
+# /mcp refused` (rc 0) or `FAIL: <reason>` (rc 1), the first broken fact named. issue 1479: on the four
+# OBS boxes (strih-snv, stream-snv, strih-pp, stream-pp) the agent is remoteos-mcp's -- it installs,
+# keys and upgrades it with its own updater (owner 14.12.2026, zbynekdrlik/remoteos-mcp#174) -- so
+# camera-box grades only what the agent shows from outside: the service active, its /health answering
+# "status":"ok" (with the version it runs) and authentication on. Never the unit / venv / key files:
+# they are remoteos-mcp's layout (remoteos_mcp_verdict is the grade of remoteos_mcp_install's layout).
+# ACTIVE = `systemctl is-active` (first line); HEALTH_JSON = remoteos_mcp_health_body;
+# UNAUTH_CODE = remoteos_mcp_unauth_code (401 = authentication on). Pure.
+remoteos_mcp_owned_verdict() {
+    local act="${1-}" health="${2-}" unauth="${3-}" fields
+    act="${act%%$'\n'*}"
+    if [ "$act" != active ]; then echo "FAIL: remoteos-mcp.service is '${act:-unknown}', not active"; return 1; fi
+    if [ -z "$health" ]; then
+        echo "FAIL: /health unreadable (no 2xx answer on :$(remoteos_mcp_port))"; return 1
+    fi
+    fields="$(_remoteos_mcp_health_fields "$health")"
+    case "$fields" in
+        "ok "*) ;;
+        "status "*) echo "FAIL: /health status is '${fields#status }', not ok"; return 1 ;;
+        *) echo "FAIL: /health unreadable (not a JSON object)"; return 1 ;;
+    esac
+    _remoteos_mcp_auth_fail "$unauth" || return 1
+    echo "ok ${fields#ok }, active, unauthenticated /mcp refused"
     return 0
 }
