@@ -11,6 +11,7 @@ REPO = Path(__file__).resolve().parents[2]
 
 
 @pytest.mark.parametrize("lib", [
+    "scripts/lib/tally-release.sh",
     "scripts/lib/tally-firmware.sh",
     "scripts/lib/cambox-tally.sh",
     "scripts/lib/strih-tally.sh",

@@ -300,6 +300,32 @@ fn fake_shading_release(dir: &Path) -> (PathBuf, PathBuf) {
     (pin, cache)
 }
 
+/// Issue 1599: a stand-in tally release, its two tarballs already in the cache dir, + the pin that
+/// matches them, so the tree step (`tally_release_ensure`) never reaches GitHub. Returns (pin, cache).
+fn fake_tally_release(dir: &Path) -> (PathBuf, PathBuf) {
+    let cache = dir.join("fake-tally-cache");
+    let d = cache.join("v9.9.5");
+    fs::create_dir_all(&d).unwrap();
+    let mut pin = String::from("TALLY_RELEASE_TAG=v9.9.5\n");
+    for (key, asset) in [
+        (
+            "TALLY_FIRMWARE_TARBALL_SHA256",
+            "tally-firmware-v9.9.5.tar.gz",
+        ),
+        (
+            "TALLY_SERVICE_TARBALL_SHA256",
+            "tally-service-v9.9.5.tar.gz",
+        ),
+    ] {
+        let tb = d.join(asset);
+        fs::write(&tb, format!("fake {asset}\n")).unwrap();
+        pin.push_str(&format!("{key}={}\n", sha256_of(&tb)));
+    }
+    let pin_file = dir.join("fake-tally-pin");
+    fs::write(&pin_file, pin).unwrap();
+    (pin_file, cache)
+}
+
 /// Issue 1519: dstack's two pinned leg-filter files under a file:// mirror laid out like the raw tag
 /// tree (`<tag>/tools/linux/<file>`), so the staging step never reaches the network.
 fn dstack_leg_filter_mirror(dir: &Path) -> PathBuf {
@@ -506,6 +532,7 @@ fn run_exec_boxes(boxes: &str, extra_env: &[(&str, &str)]) -> Run {
     );
     let (intercom_pin, intercom_tarball) = fake_intercom_release(dir.path());
     let (shading_pin, shading_cache) = fake_shading_release(dir.path());
+    let (tally_pin, tally_cache) = fake_tally_release(dir.path());
     let dstack_mirror = dstack_leg_filter_mirror(dir.path());
     let bin = stub_bin(dir.path());
     let home = dir.path().join("home");
@@ -534,6 +561,12 @@ fn run_exec_boxes(boxes: &str, extra_env: &[(&str, &str)]) -> Run {
         .env("STRIH_INTERCOM_TARBALL_SRC", &intercom_tarball)
         .env("SHADING_RELEASE_PIN_FILE", &shading_pin)
         .env("SHADING_RELEASE_CACHE", &shading_cache)
+        .env("TALLY_RELEASE_PIN_FILE", &tally_pin)
+        .env("TALLY_RELEASE_CACHE", &tally_cache)
+        .env(
+            "TALLY_RELEASE_URL",
+            format!("file://{}", dir.path().join("no-tally-release").display()),
+        )
         .env(
             "STRIH_DANTE_LEG_URL",
             format!("file://{}", dstack_mirror.display()),

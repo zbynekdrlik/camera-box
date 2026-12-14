@@ -242,8 +242,9 @@
 #        by display_gpu_verdict (scripts/lib/display-gpu.sh). An N150 GPU (8086:46d4) on 6.8.0-142
 #        has none, so its HDMI preview lights only when a monitor was on at power-on; the remedy is
 #        the HWE kernel through scripts/rt-kernel-upgrade.sh. No controller or a cut read FAILs.
-#   (be) tally light over USB (issue 1578) -- HARD FAIL: cambox-tally is this checkout's copy,
-#       enabled and active (scripts/lib/cambox-tally.sh).
+#   (be) tally light over USB (issue 1578) -- HARD FAIL: cambox-tally is the pinned tally release's
+#       copy (issue 1599, scripts/tally-release.pin), enabled and active, the firmware dir the pin's
+#       (scripts/lib/cambox-tally.sh).
 #   (aw) fleet kernel line (issue 1446) -- HARD FAIL: linux-lowlatency-hwe-24.04 installed (dpkg
 #        Status install|hold ok installed), the running kernel booted with preempt=full, and uname -r
 #        = the image the installed linux-image-generic-hwe-24.04 meta depends on (issue 1598: on a
@@ -1096,8 +1097,9 @@ Checks:
       config check, no-RT priority, housekeeping cpus and a healthy status page; a TEST build is named
   (bd) dstack's NIC standard (issue 1577): the pinned standard, checker and setter, the cambox launcher
       and udev add rule installed, and dstack's checker exits 0 on the box (the onboard ports --no-dante)
-  (be) tally light over USB (issue 1578): /usr/local/sbin/cambox-tally equals this checkout's
-      scripts/cambox_tally.py and cambox-tally.service is enabled and active
+  (be) tally light over USB (issue 1578): /usr/local/sbin/cambox-tally equals the pinned tally
+      release's cambox_tally.py (issue 1599), cambox-tally.service is enabled and active, the firmware
+      version + images are the pin's
   (aw) fleet kernel line (issue 1446): linux-lowlatency-hwe-24.04 installed (held reads installed),
       the running kernel booted with preempt=full, and uname -r = the image the installed
       linux-image-generic-hwe-24.04 meta depends on (resolute: linux-lowlatency-7.0 /
@@ -1997,18 +1999,22 @@ fi
 
 # (be) tally light over USB (issue 1578) -- HARD FAIL --------------------------------------------------
 # The service runs on every cambox (it waits quietly with no light plugged in), so it must be the
-# checkout's copy, enabled and active. Before (an), which a test runs from its marker to (q).
+# pinned tally release's copy (issue 1599), enabled and active. Before (an), which a test runs from its
+# marker to (q).
 berc=0
 TALLY_BLOCK="$(ssh_box "$(cambox_tally_gather_snippet)")" || berc=$?
-TALLY_WANT="$(sha256sum "$HERE/cambox_tally.py" | cut -d' ' -f1)"
-TALLY_FW_WANT="$(tr -d '[:space:]' < "$HERE/../tally/esp/FIRMWARE_VERSION")"
+TALLY_WANT="$(cambox_tally_want_sha "$HERE/..")" || TALLY_WANT=""
+TALLY_FW_WANT="$(tally_fw_want "$HERE/..")" || TALLY_FW_WANT=""
 TALLY_VERDICT="$(cambox_tally_verdict "$TALLY_BLOCK" "$TALLY_WANT" "$TALLY_FW_WANT")"
 if [ "$berc" -ne 0 ]; then
   fail "could not read cambox-tally over SSH (rc=$berc, issue 1578)"
+elif [ -z "$TALLY_WANT" ] || [ -z "$TALLY_FW_WANT" ]; then
+  fail "tally light over USB: the pinned tally release (scripts/tally-release.pin) could not be read (above) -- nothing to grade against (issue 1599)"
 elif [ "$TALLY_VERDICT" != "ok" ]; then
-  fail "tally light over USB: $TALLY_VERDICT -- re-run setup-device.sh (issue 1578)"
+  fail "tally light over USB: $TALLY_VERDICT -- re-run setup-device.sh or scripts/cambox-tally-deploy.sh (issue 1599)"
 else
-  ok "tally light over USB: cambox-tally installed, enabled and running, firmware v$TALLY_FW_WANT + flashers + 0600 credential (issue 1578)"
+  read -r TALLY_FW_V TALLY_TAG _ <<<"$TALLY_FW_WANT"
+  ok "tally light over USB: cambox-tally of the tally release $TALLY_TAG installed, enabled and running, firmware v$TALLY_FW_V + flashers + 0600 credential (issue 1599)"
 fi
 
 # (bd) dstack's NIC standard (issue 1577) -- HARD FAIL -------------------------------------------------

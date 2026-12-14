@@ -1,8 +1,12 @@
-"""issue 1578 v3: scripts/lib/tally-firmware.sh -- fetch, install, the secrets file, the grade."""
+"""issue 1578 v3: scripts/lib/tally-firmware.sh -- fetch, install, the secrets file, the grade.
+Issue 1599: the firmware dir is the pinned tally release's (tests/python/tally_release_fake_1599.py)."""
 import os
 import stat
 import subprocess
 from pathlib import Path
+
+from tally_release_fake_1599 import IMAGES, fake_release_env, served, want_line
+from tally_release_fake_1599 import firmware_dir as _artifact  # noqa: F401 -- the other tests import it from here
 
 REPO = Path(__file__).resolve().parent.parent.parent
 LIB = REPO / "scripts/lib/tally-firmware.sh"
@@ -10,27 +14,12 @@ LIB = REPO / "scripts/lib/tally-firmware.sh"
 
 def _bash(script, *args, env=None):
     e = dict(os.environ)
-    for k in ("CAMBOX_TALLY_WIFI_SSID", "CAMBOX_TALLY_WIFI_PASSWORD", "CAMBOX_TALLY_WIFI_OTA", "TALLY_FIRMWARE_DIR"):
+    for k in ("CAMBOX_TALLY_WIFI_SSID", "CAMBOX_TALLY_WIFI_PASSWORD", "CAMBOX_TALLY_WIFI_OTA",
+              "TALLY_RELEASE_PIN_FILE", "TALLY_RELEASE_URL", "TALLY_RELEASE_CACHE"):
         e.pop(k, None)
     e.update(env or {})
     return subprocess.run(["bash", "-c", 'set -euo pipefail; . "$1"; shift; ' + script, "h", str(LIB), *args],
                           capture_output=True, text=True, env=e)
-
-
-def _artifact(d, ver="3"):
-    d.mkdir(parents=True)
-    (d / "tally-firmware.bin").write_bytes(b"\xe9" + b"x" * 100)
-    # issue 1587: the ESP32-S3 images (merged for USB, the app for OTA) and their flasher
-    (d / "tally-firmware-esp32s3.bin").write_bytes(b"\xe9" + b"s" * 100)
-    (d / "tally-firmware-esp32s3-ota.bin").write_bytes(b"\xe9" + b"o" * 100)
-    (d / "FIRMWARE_VERSION").write_text(ver + "\n")
-    fl = d / "flasher"
-    for sub in ("serial", "espressif", "flasher_stub", "esp32s3/esptool", "esp32s3/intelhex", "esp32s3/serial"):
-        (fl / sub).mkdir(parents=True)
-    for f in ("esptool.py", "espota.py", "serial/__init__.py", "esp32s3/esptool.py", "esp32s3/esptool/__init__.py",
-              "esp32s3/intelhex/__init__.py", "esp32s3/serial/__init__.py", "esp32s3/espota.py"):
-        (fl / f).write_text("# stub\n")
-    return d
 
 
 def test_src_ok_names_what_is_missing(tmp_path):
@@ -43,15 +32,16 @@ def test_src_ok_names_what_is_missing(tmp_path):
     assert "not a number" in _bash('tally_fw_src_ok "$1"', str(b)).stdout
 
 
-def test_fetch_takes_a_staged_dir_and_refuses_an_incomplete_one(tmp_path):
-    a = _artifact(tmp_path / "a")
+def test_fetch_takes_the_pinned_release_and_refuses_an_incomplete_one(tmp_path):
+    env = fake_release_env(tmp_path)
     dest = tmp_path / "dest"
-    r = _bash('tally_fw_fetch "$1" repo main', str(dest), env={"TALLY_FIRMWARE_DIR": str(a)})
+    r = _bash('tally_fw_fetch "$1" "$2"', str(dest), str(REPO), env=env)
     assert r.returncode == 0, r.stderr
     assert (dest / "flasher/esptool.py").is_file()
-    (a / "tally-firmware.bin").write_bytes(b"")
-    r = _bash('tally_fw_fetch "$1" repo main', str(tmp_path / "d2"), env={"TALLY_FIRMWARE_DIR": str(a)})
-    assert r.returncode != 0 and "tally-firmware.bin missing or empty" in r.stderr
+    assert (dest / "tally-firmware.bin").read_bytes() == (served(env) / "tally-firmware.bin").read_bytes()
+    bad = fake_release_env(tmp_path, name="incomplete", fw_edit=lambda fw: (fw / "flasher/espota.py").unlink())
+    r = _bash('tally_fw_fetch "$1" "$2"', str(tmp_path / "d2"), str(REPO), env=bad)
+    assert r.returncode != 0 and "flasher/espota.py missing" in r.stderr, r.stderr
 
 
 def test_install_swaps_the_whole_dir_with_readable_modes(tmp_path):
@@ -99,45 +89,67 @@ def test_conf_refuses_a_value_with_a_tab_or_line_break(tmp_path):
 
 
 def test_the_grade_reads_a_real_install_through_the_snippet(tmp_path):
+    env = fake_release_env(tmp_path)
     root = tmp_path / "r"
-    a = _artifact(tmp_path / "a")
-    assert _bash('tally_fw_install "$1" "$2"', str(a), str(root)).returncode == 0
+    assert _bash('tally_fw_fetch "$1" "$2"', str(tmp_path / "fw"), str(REPO), env=env).returncode == 0
+    assert _bash('tally_fw_install "$1" "$2"', str(tmp_path / "fw"), str(root)).returncode == 0
     assert _bash('tally_fw_conf_write "$1"', str(root)).returncode == 0
+    want = _bash('tally_fw_want "$1"', str(REPO), env=env).stdout.strip()
+    assert want == want_line(env)
     script = ('TALLY_FW_DIR="$1$TALLY_FW_DIR"; TALLY_FW_CONF="$1$TALLY_FW_CONF"; '
               'b="$(bash -c "$(tally_fw_gather_snippet)")"; printf "%s\\n" "$b"; tally_fw_verdict "$b" "$2"')
-    r = _bash(script, str(root), "3")
+    r = _bash(script, str(root), want)
     lines = r.stdout.splitlines()
-    assert "FWVER 3" in lines and "FLASHER ok" in lines and "FWS3 ok" in lines
+    assert "FWVER 3" in lines and "FLASHER ok" in lines
+    for img in IMAGES:
+        assert "FWSHA %s %s" % (img, want.split()[2 + IMAGES.index(img)]) in lines
     owner = subprocess.run(["id", "-un"], capture_output=True, text=True).stdout.strip()
     assert "CONF 600:%s" % owner in lines
     # the conf belongs to root on a box; here the test user, so the last row names the owner
     assert lines[-1] == ("ok" if owner == "root" else "%s is '600:%s', want 600:root" % (root / "etc/camera-box/tally-wifi.conf", owner))
-    assert "this checkout builds v4" in _bash(script, str(root), "4").stdout.splitlines()[-1]
+    newer = want.replace("3 v9.9.9", "4 v9.9.10", 1)
+    assert "tally firmware v3 installed, the tally pin v9.9.10 carries v4" in _bash(script, str(root), newer).stdout.splitlines()[-1]
+
+
+def _good(want):
+    w = want.split()
+    return "\n".join(["FWVER %s" % w[0]] + ["FWSHA %s %s" % (img, w[2 + i]) for i, img in enumerate(IMAGES)]
+                     + ["FLASHER ok", "CONF 600:root"])
+
+
+WANT = "3 v9.9.9 " + " ".join(c * 64 for c in "abc")
+
+
+def _v(block, want=WANT):
+    return _bash('tally_fw_verdict "$1" "$2"', block, want).stdout.strip()
 
 
 def test_verdict_rows():
-    good = "FWVER 3\nFWBIN 438000\nFWS3 ok\nFLASHER ok\nCONF 600:root"
+    good = _good(WANT)
+    assert _v(good) == "ok"
+    assert "no tally firmware" in _v("FWVER none\nFLASHER missing\nCONF none")
+    assert "v3 installed, the tally pin v9.9.10 carries v4" in _v(good, WANT.replace("3 v9.9.9", "4 v9.9.10"))
+    assert "tally-firmware.bin missing" in _v(good.replace("FWSHA tally-firmware.bin " + "a" * 64, "FWSHA tally-firmware.bin none"))
+    other = _v(good.replace("a" * 64, "d" * 64))
+    assert "tally-firmware.bin is not the pinned image (sha256 dddddddddddd, the tally pin v9.9.9 says aaaaaaaaaaaa)" in other
+    assert "flashers" in _v(good.replace("FLASHER ok", "FLASHER missing"))
+    assert "want 600:root" in _v(good.replace("CONF 600:root", "CONF 644:root"))
+    assert "want 600:root" in _v(good.replace("CONF 600:root", "CONF none"))
+    assert "the tally pin (scripts/tally-release.pin) is unreadable" in _v(good, "")
+    assert "unreadable" in _v(good, "3 v9.9.9 " + "a" * 64)      # a short want line grades nothing
 
-    def v(b, want="3"):
-        return _bash('tally_fw_verdict "$1" "$2"', b, want).stdout.strip()
-    assert v(good) == "ok"
-    assert "no tally firmware" in v("FWVER none\nFWBIN none\nFLASHER missing\nCONF none")
-    assert "v3 installed, this checkout builds v4" in v(good, "4")
-    assert "missing or empty" in v(good.replace("FWBIN 438000", "FWBIN 0"))
-    assert "flashers" in v(good.replace("FLASHER ok", "FLASHER missing"))
-    assert "want 600:root" in v(good.replace("CONF 600:root", "CONF 644:root"))
-    assert "want 600:root" in v(good.replace("CONF 600:root", "CONF none"))
+
+def test_the_grade_fails_without_the_s3_images():
+    good = _good(WANT)
+    # issue 1587: the ESP32-S3 images are graded like the ESP8266 one; an old gather without them is not ok
+    assert "tally-firmware-esp32s3.bin missing" in _v(good.replace("FWSHA tally-firmware-esp32s3.bin " + "b" * 64 + "\n", ""))
+    assert "tally-firmware-esp32s3-ota.bin is not the pinned image" in _v(good.replace("c" * 64, "e" * 64))
 
 
-def test_ci_builds_and_uploads_the_artifact_with_the_pinned_cli():
-    ci = (REPO / ".github/workflows/ci.yml").read_text()
-    job = ci[ci.index("\n  tally-firmware:\n"):]
-    job = job[:job.index("\n  windows-probe:")]
-    assert "bash scripts/lib/tally-firmware.sh --install-arduino-cli" in job
-    assert "tally/esp/build-firmware.sh" in job
-    assert "name: tally-firmware" in job and "if-no-files-found: error" in job
-    assert "continue-on-error" not in job
-    notify = ci[ci.index("\n  notify-on-failure:"):]
-    assert "tally-firmware" in notify.split("needs:", 1)[1].split("\n", 1)[0]
-    lib = LIB.read_text()
-    assert 'TALLY_FW_ACLI_SHA256="' in lib and "sha256sum" in lib
+def test_the_lib_refuses_a_firmware_dir_without_the_s3_images(tmp_path):
+    for missing in ("tally-firmware-esp32s3.bin", "tally-firmware-esp32s3-ota.bin", "flasher/esp32s3/esptool.py",
+                    "flasher/esp32s3/espota.py"):
+        a = _artifact(tmp_path / missing.replace("/", "_"))
+        (a / missing).unlink()
+        r = _bash('tally_fw_src_ok "$1"', str(a))
+        assert r.returncode == 1 and missing in r.stdout, (missing, r.stdout)

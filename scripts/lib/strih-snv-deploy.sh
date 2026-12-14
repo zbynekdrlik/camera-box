@@ -123,6 +123,10 @@ if ! declare -F shading_release_service >/dev/null; then
   # shellcheck source=scripts/lib/shading-release.sh
   . "$(dirname "${BASH_SOURCE[0]}")/shading-release.sh"
 fi
+if ! declare -F tally_release_ensure >/dev/null; then   # issue 1599: the pinned tally release
+  # shellcheck source=scripts/lib/tally-release.sh
+  . "$(dirname "${BASH_SOURCE[0]}")/tally-release.sh"
+fi
 if ! declare -F strih_dante_leg_filter_ensure >/dev/null; then   # issue 1519: dstack's pinned leg filter
   # shellcheck source=scripts/lib/strih-dante-leg-filter.sh
   . "$(dirname "${BASH_SOURCE[0]}")/strih-dante-leg-filter.sh"
@@ -137,12 +141,12 @@ if ! declare -p STRIH_PROGRAM_AUDIO_FILES >/dev/null 2>&1; then
 fi
 
 # strih_lx_tree_paths -> the repo paths the provisioning tree archives, one per line: the dirs
-# setup-strih.sh / verify-strih.sh read (scripts/ systemd/ + the vendored rig NIC driver + issue 1578: the
-# tally firmware version verify item 42 compares)
+# setup-strih.sh / verify-strih.sh read (scripts/ systemd/ + the vendored rig NIC driver; issue 1599: the
+# tally pin rides in scripts/, its release is staged by strih_lx_prepare)
 # plus every STRIH_PROGRAM_AUDIO_FILES entry outside them (issue 1404: the decoder shim's vendored
 # av-sync-dock headers). Live 8.10.2026: a tree without them failed setup-strih step 16e.
 strih_lx_tree_paths() {
-  local base=(scripts systemd vendor/realtek-r8152 Cargo.toml tally/esp/FIRMWARE_VERSION) f d covered
+  local base=(scripts systemd vendor/realtek-r8152 Cargo.toml) f d covered
   printf '%s\n' "${base[@]}"
   for f in "${STRIH_PROGRAM_AUDIO_FILES[@]}"; do
     covered=0
@@ -698,6 +702,8 @@ strih_lx_prepare() {
     || { _strih_lx_fail tree 1 3 "the pinned intercom release (above)"; return; }
   shading_release_service "$w/repo" >/dev/null \
     || { _strih_lx_fail tree 1 3 "the pinned shading release (above)"; return; }
+  tally_release_ensure "$w/repo" >/dev/null \
+    || { _strih_lx_fail tree 1 3 "the pinned tally release, issue 1599 (above)"; return; }
   strih_dante_leg_filter_ensure "$w/repo" >/dev/null \
     || { _strih_lx_fail tree 1 3 "dstack's pinned Dante-leg filter, issue 1519 (above)"; return; }
   nic_standard_ensure "$w/repo" >/dev/null \
