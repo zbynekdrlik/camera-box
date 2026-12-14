@@ -123,15 +123,20 @@ def parse_status(text):
     return (m.group(1), int(m.group(2)), m.group(3))
 
 
+def abs_path(p):
+    """An absolute path the agent accepts (manifest.rs is_abs_path): no `..` part."""
+    return bool(ABS_PATH.match(p)) and ".." not in p.split("/")
+
+
 def parse_version(text):
     """SERVICE_VERSION -> the manifest's `version` object; ValueError for anything else."""
     if text in ("status", "self"):
         return {"from": text}
     kind, _, rest = text.partition(":")
     words = rest.split()
-    if kind == "command" and words and ABS_PATH.match(words[0]) and all(ARG.match(w) for w in words[1:]):
+    if kind == "command" and words and abs_path(words[0]) and all(ARG.match(w) for w in words[1:]):
         return {"from": "command", "argv": words}
-    if kind == "file" and 1 <= len(words) <= 2 and ABS_PATH.match(words[0]):
+    if kind == "file" and 1 <= len(words) <= 2 and abs_path(words[0]):
         if len(words) == 2 and not FILE_KEY.match(words[1]):
             raise ValueError(f"SERVICE_VERSION {text!r}: the key {words[1]!r} is not a plain word")
         return {"from": "file", "path": words[0], "key": words[1] if len(words) == 2 else None}
