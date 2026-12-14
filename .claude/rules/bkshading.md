@@ -20,7 +20,10 @@ dev2 MVP `pybridge/mapping.py`). Owner architecture: issue 808 comments 53558360
 
 ## Non-negotiables (owner decisions)
 - **Transports are USB-relay / SBC-relay / ethernet-REST ONLY — NEVER Bluetooth.** The BLE path
-  from the dev2 MVP is dead; do not reintroduce it.
+  from the dev2 MVP is dead; do not reintroduce it. ONE owner exception (14.12.2026, shading issue 45):
+  the gimbal handheld, whose USB-C the gimbal holds, runs the shading relay's own Bluetooth LE
+  transport (shading v0.2.20+, the panel's switch since v0.2.24); camera-box's side is the SBC
+  provision only (issue 1556, `bkshading-sbc.md`). Cambox, deploy and CI paths stay Bluetooth-free.
 - Camera list is config-driven (`shading:bkshading/service/bkshading.example.toml`): a camera is a record
   (id, transport, address, optional `ndi_preview`). **A camera with no `ndi_preview` renders a
   params-only block** (no preview). M2 delivers the LIVE preview (JPEG over HTTP; see M2 section).

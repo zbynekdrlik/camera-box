@@ -157,6 +157,27 @@ def test_unit_restart_policy_is_on_failure_issue_1228():
     assert not re.search(r"^Restart=always$", u, re.M), u
 
 
+def test_unit_restarts_the_relay_after_its_transport_switch_exit_75_issue_1556():
+    # issue 1556 (shading v0.2.24, the pinned REST contract): a USB-C <-> Bluetooth switch from the
+    # shading panel writes relay.env and then EXITS 75 for systemd to start the relay again, which
+    # re-reads the EnvironmentFile. 75 must stay a failure that restarts: no SuccessExitStatus /
+    # RestartPreventExitStatus naming it, and no --transport / --ble-address on ExecStart (a flag
+    # outranks the env the relay writes, so the switch would do nothing).
+    with open(UNIT, encoding="utf-8") as f:
+        u = f.read()
+    contract = os.path.join(REPO, "tests", "fixtures", "shading_pinned_rest", "CONTRACT.md")
+    with open(contract, encoding="utf-8") as f:
+        c = f.read()
+    assert "exiting with code 75" in c and "`Restart=on-failure` (or `always`)" in c, "contract moved"
+    assert re.search(r"^Restart=(on-failure|always)$", u, re.M), u
+    for key in ("SuccessExitStatus", "RestartPreventExitStatus"):
+        for m in re.finditer(r"^%s=(.*)$" % key, u, re.M):
+            assert "75" not in m.group(1).split(), (key, m.group(0))
+    assert re.search(r"^EnvironmentFile=-/etc/bkshading/relay\.env$", u, re.M), u
+    exec_start = re.search(r"^ExecStart=(.*)$", u, re.M).group(1)
+    assert "--transport" not in exec_start and "--ble-address" not in exec_start, exec_start
+
+
 def test_unit_tasksmax_bounds_the_fork_blast_radius_issue_1309():
     # issue 1309: a cambox went half-dead after a relay (re)start -- dantesync + relay HTTP kept
     # answering while anything needing a fork (sshd session, remoteos MCP, gphoto2) failed. The unit
