@@ -206,13 +206,15 @@ def load_service(path):
 
 def rig_ipv4(text):
     """A unicast IPv4 a machine can hold on a rig network: dotted quad, never loopback, link-local,
-    unspecified or multicast (contract v2 section 2 leaves loopback and link-local out)."""
+    unspecified, multicast or the limited broadcast (contract v2 section 2 leaves loopback and
+    link-local out; the same set as the agent's is_rig_ipv4 in crates/mediabox-status/src/identity.rs)."""
     try:
         addr = ipaddress.IPv4Address(text)
     except ValueError:
         return False
     return str(addr) == text and not (addr.is_loopback or addr.is_link_local or addr.is_unspecified
-                                      or addr.is_multicast)
+                                      or addr.is_multicast
+                                      or addr == ipaddress.IPv4Address("255.255.255.255"))
 
 
 def load_box(path):
