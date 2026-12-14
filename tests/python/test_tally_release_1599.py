@@ -167,14 +167,12 @@ def test_a_tarball_tar_cannot_read_names_tars_own_error(tmp_path):
     assert "tally-release: cannot " in r.stderr and "gzip" in r.stderr, r.stderr   # tar's / gzip's own line
 
 
-def test_the_service_files_land_under_their_paths_and_their_sha_is_readable(tmp_path):
+def test_the_service_files_land_under_their_paths(tmp_path):
     env = fake_release_env(tmp_path)
     r = _lib('tally_release_service "$1" "$2"', str(REPO), str(tmp_path / "svc"), env=env)
     assert r.returncode == 0, r.stderr
     for rel, text in SERVICE.items():
         assert (tmp_path / "svc" / rel).read_text() == text
-    r = _lib('tally_release_file_sha "$1" scripts/cambox_tally.py', str(REPO), env=env)
-    assert r.returncode == 0 and r.stdout.strip() == sha(tmp_path / "svc" / "scripts/cambox_tally.py")
 
 
 def test_ensure_proves_both_tarballs_into_the_cache(tmp_path):

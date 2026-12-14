@@ -233,15 +233,3 @@ tally_release_service() {
     { [ -f "${dest}/${f}" ] && [ ! -L "${dest}/${f}" ]; } || { echo "tally-release: ${name} has no ${f} (a plain file)" >&2; return 1; }
   done
 }
-
-# tally_release_file_sha ROOT FILE -> the sha256 of FILE (a TALLY_SERVICE_FILES path) in the pinned
-# service tarball; nothing + rc 1 when the release cannot be read.
-tally_release_file_sha() {
-  local root="${1:?tree required}" file="${2:?file required}" x sha
-  x="$(mktemp -d)" || { echo "tally-release: mktemp failed" >&2; return 1; }
-  if ! tally_release_service "$root" "$x"; then rm -rf "$x"; return 1; fi
-  sha="$(_tally_sha "${x}/${file}")"
-  rm -rf "$x"
-  [ -n "$sha" ] || { echo "tally-release: no ${file} in the pinned service" >&2; return 1; }
-  printf '%s\n' "$sha"
-}
