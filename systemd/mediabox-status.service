@@ -19,10 +19,13 @@ ExecStart=/usr/local/bin/mediabox-status --listen 0.0.0.0:8893 --manifest /etc/m
 Restart=always
 RestartSec=2
 
-# Root, only to read a USER manager's unit (the operator's strih-obs.service): `systemctl --user -M
-# <user>@` asks the system manager for a transient bridge unit, a privileged call. Everything else
-# it does is unprivileged reading, so the filesystem is read-only to it and nothing else is opened.
-User=root
+# Unprivileged, no capability: it only reads. `systemctl show` of system units goes over the
+# system bus, which answers a property read to anyone; the operator's user unit is read from
+# /etc/passwd, its unit files and its cgroup (never through the user manager: that is a PAM login);
+# a version command named in the manifest runs as this user too. A home the dynamic user may not
+# read makes that user unit's enablement read unknown.
+DynamicUser=yes
+CapabilityBoundingSet=
 
 # Lowest priority, never realtime: a capture, a sender or OBS on the same box always wins.
 Nice=19
