@@ -1,365 +1,141 @@
 ---
 paths:
-  - "scripts/strih_tally.py"
-  - "scripts/strih_tally_decision.py"
-  - "scripts/lib/strih-tally.sh"
-  - "systemd/strih-tally*"
-  - "tally/**"
-  - "tests/python/test_strih_tally_*"
-  - "scripts/cambox_tally.py"
-  - "scripts/cambox-tally-deploy.sh"
-  - "scripts/lib/cambox-tally.sh"
+  - "scripts/tally-release.pin"
+  - "scripts/lib/tally-release.sh"
   - "scripts/lib/tally-firmware.sh"
+  - "scripts/lib/strih-tally.sh"
+  - "scripts/lib/cambox-tally.sh"
+  - "scripts/cambox-tally-deploy.sh"
+  - "scripts/tally-creds-exec.sh"
+  - "scripts/tally-set-id.sh"
+  - "tests/tally_pin_1599.rs"
+  - "tests/python/tally_release_fake_1599.py"
+  - "tests/python/test_strih_tally_*"
   - "tests/python/test_cambox_tally_*"
   - "tests/python/test_tally_*"
 ---
 
-# strih-tally: the camera tally lights driven by the strih OBS (issue 1417)
+# The tally lights are a pinned release of zbynekdrlik/tally (issue 1599)
 
-Owner, 12.10.2026: the ESP8266 tally lights on the cameras show the strih's program (red) and preview
-(green) camera, taken directly from the strih OBS. Before, they hung on WsTally, a Windows/Node relay
-fed by Bitfocus Companion. That day nothing answered as `atemrpi.local:9240` in SNV or PP, so the
-tallies ran nowhere. Spec: `docs/superpowers/specs/2026-10-12-strih-tally-design.md`. Plan:
-`docs/superpowers/plans/2026-10-12-strih-tally.md`.
+Owner, 14.12.2026: the project `tally` (zbynekdrlik/tally) develops the camera tally lights: the ESP
+firmware (ESP8266 ring + ESP32-S3 matrix), `strih_tally.py` + `strih_tally_decision.py` (the :9240 relay,
+the obs-websocket client, the OTA), `cambox_tally.py` (the light on a cambox USB), `tally-set-id-of.py`,
+their units, tests, protocol and rules. camera-box (mediabox) installs a PINNED release on the boxes and
+keeps only the install side. A change of the lights, the service or the protocol is a ticket on
+zbynekdrlik/tally; camera-box moves the pin. The issues of the lights live there (the old 1578 / 1587).
 
-## The pieces
+## The pin and the release
 
-| File | What |
-|---|---|
-| `scripts/strih_tally_decision.py` | pure: scene tree -> camera; state diff -> messages |
-| `scripts/strih_tally.py` | the service: the :9240 relay + `GET /state`, the obs-websocket client, the resend + gray loops |
-| `systemd/strih-tally.service.in` | system unit, `User=@USER@` filled with the operator at install |
-| `systemd/strih-tally-mdns.service` | `avahi-publish -a -R atemrpi.local ${STRIH_TALLY_IP}` from `/etc/default/strih-tally` |
-| `scripts/lib/strih-tally.sh` | setup-strih step 16f (install) + verify-strih item 42 (6 grade rows, issue 1578) |
-| `tally/esp/WsTally/WsTally.ino` | the ONE firmware of every light (issue 1578), WiFi credentials below |
+`scripts/tally-release.pin`: `TALLY_RELEASE_TAG`, `TALLY_RELEASE_COMMIT`, the sha256 of the two tarballs
+and of the three images, `TALLY_FIRMWARE_VERSION`.
 
-## The protocol (the firmware's, never change it)
-
-The firmware hard-codes `tally.lan` (issue 1578; `atemrpi.local` before), port `9240`, path `/`, plain-text frames, a command and an
-optional argument separated by one space.
-
-| Frame | Direction | Meaning |
+| Asset | Holds | camera-box installs |
 |---|---|---|
-| `JOIN <hostname>` | tally -> server | on connect; hostname = ESP default + `-<tally id>`; logged with the IP |
-| `TALLY-PVW <n>` | server -> tally | preview camera n, 0 = none |
-| `TALLY-PGM <n>` | server -> tally | program camera n, 0 = none; the firmware keeps the OLD program as `trs` |
-| `TALLY-TRS` | server -> tally | transition running: red on pgm, pvw and the previous pgm |
-| `TALLY-LOCK 1\|0`, `SET-LUMINANCE <50..255>` | any client | yellow lock / brightness (EEPROM) |
+| `tally-firmware-<tag>.tar.gz` | `tally-firmware/`: the 3 images, `FIRMWARE_VERSION`, `flasher/` (+ `flasher/esp32s3/`) | `/usr/local/lib/camera-box/tally/` on every strih + cambox |
+| `tally-firmware.bin`, `-esp32s3.bin`, `-esp32s3-ota.bin` | the same images on their own | pinned one by one: the tarball's images must carry them, verify reads the installed ones against them |
+| `tally-service-<tag>.tar.gz` | `scripts/{strih_tally,strih_tally_decision,cambox_tally}.py`, `scripts/tally-set-id-of.py`, `systemd/{strih-tally.service.in,strih-tally-mdns.service,cambox-tally.service}` | strih: the two strih files + both units; cambox: `cambox_tally.py` as `/usr/local/sbin/cambox-tally` + its unit |
+| `SHA256SUMS` | every asset above | the fetch proves each asset against it AND the pin |
 
-- **Order: `TALLY-PVW` before `TALLY-PGM`** on every change and every resend, because `TALLY-PGM`
-  shifts the stored program into `trs`.
-- **Tally id = camera number.** The four DIP switches are ADDED as 1 / 2 / 3 / 4 at power-on (so ids
-  1..10); the light blinks red that many times.
-- Status blinks: blue = no WiFi, orange = no WebSocket. An orange blink on a camera = nothing answers
-  `atemrpi.local:9240` from where the light is (check the mDNS row and the unit).
+- **`scripts/lib/tally-release.sh`:** `tally_release_fetch` by the exact tag into
+  `<tree>/tally-release/<tag>/` (git-ignored); an asset already there that matches the pin needs no
+  network. `tally_release_firmware ROOT DEST` also proves every extracted image against its pinned sha256
+  and `FIRMWARE_VERSION` against the pin; `tally_release_service ROOT DEST` requires every
+  `TALLY_SERVICE_FILES` entry. No fallback, ever: no CI artifact, no `TALLY_FIRMWARE_DIR`, no file of this
+  tree. Seams: `TALLY_RELEASE_PIN_FILE`, `TALLY_RELEASE_URL` (tests: file://), `TALLY_RELEASE_CACHE`.
+- **Extraction goes to the caller's temp dir**, never into the cache: a root setup-strih in the operator's
+  staged tree leaves nothing root-owned there but the proved tarball.
+- **Who fetches:** the strih deploy on dev1 (`tally_release_ensure "$w/repo"`, so the box needs no
+  network); setup-strih from a checkout; setup-device on the cambox (curl, the repo is public);
+  `cambox-tally-deploy.sh`, verify-device (be) and `tally-set-id.sh` on dev1.
 
-## The owner's scene rule (`strih_tally_decision.py`)
+## Install + grade
 
-- A scene lights camera n when its ENABLED content, nested scenes and groups included, holds exactly
-  ONE distinct camera n (`Cam 3`, or `Moderatori` = cam3 + a browser source). Several cameras
-  (`MULTIVIEW`) or none (`Interkom`) light nothing (0).
-- A camera is the NDI SOURCE name `CAM<n> (...)` of an `ndi_source` input, never the OBS input name.
-- One `seen` set is shared across siblings: a scene reached twice is counted once, a cycle stops.
-- Studio mode off -> preview 0.
-
-## The service (`strih_tally.py`)
-
-- **Relay:** a protocol text (JOIN, TALLY-*, SET-LUMINANCE) a client sends goes to every OTHER
-  client, never back to the sender, and the server's own state is untouched by it (Companion can
-  still send LUMINANCE / LOCK); any other text is dropped (logged once per client), and a frame over
-  256 bytes closes its sender (the ESP8266 copies a whole frame into its small heap). JOIN names are
-  cut to printable characters, 64 at most. A new client gets the current PVW + PGM at once (0/0
-  before OBS was ever read); every client gets them again every 10 s, so a lost frame heals. One
-  lock per connection keeps a PVW + PGM pair from interleaving with another send. A client whose send
-  fails or takes over 2 s is dropped and logged.
-- **OBS client** (`ws://127.0.0.1:4455`, no auth; a WS password makes it fail loud and retry):
-  Identify with Scenes + Inputs + Transitions + SceneItems + Ui (1180). A program / preview / studio /
-  event re-reads only those three (a cut must light quickly); a scene-item / scene-list / scene-name /
-  input settings / input name event re-reads the whole tree (`GetSceneList`, `GetSceneItemList`,
-  `GetGroupSceneItemList`, `GetInputList`, `GetInputSettings` per `ndi_source`). Requests go one at a
-  time; events read meanwhile are queued and handled after, as ONE re-read (a collection load sends
-  dozens).
-- **Transitions** (review round 1): `SceneTransitionStarted` sends `TALLY-TRS`, and while it runs
-  `TALLY-TRS` FOLLOWS every state change, and the 10 s resend sends only `TALLY-PVW` + `TALLY-TRS`
-  (a resent `TALLY-PGM` would shift the stored program into `trs` again, review round 2): the firmware recolours on `TALLY-PGM`, so a
-  TRS sent before the program change (OBS sends the start event first) would be undone at once.
-  `SceneTransitionEnded` / `SceneTransitionVideoEnded` (or 15 s without either: an interrupted
-  transition) sends the FULL state, which puts the lights back to red / green / gray. During a fade the
-  firmware lights pgm, pvw and the previous pgm red (its `trs`).
-- **OBS gone:** retry every 2 s (one log line per disconnect, not per retry); after 10 s without OBS
-  `TALLY-PVW 0` + `TALLY-PGM 0` ONCE (no stale on-air red). A hung OBS (TCP open, nothing answering)
-  counts as gone once the WS keepalive (5 s ping, 5 s timeout) drops it, so ~20 s in all. OBS back ->
-  the new state as a diff.
-- **`GET /state`** on :9240 (websockets `process_request`; a WS upgrade proceeds):
-  `{pgm, pvw, program_scene, preview_scene, studio_mode, obs_connected, camera_inputs, tallies}`,
-  camera_inputs = how many inputs map to a camera, tallies = `"<ip> <JOIN name>"`.
-- Logs: every state change (`pgm a->b pvw c->d (program=… preview=…)`), JOIN / LEAVE with the IP, OBS
-  connect / disconnect, the gray fallback.
-- **`GET /api/status`** (issue 1579, dcontroller#202, airuleset `rules/av-rig-services.md`): the
-  rig-service contract on the same :9240. `app`, `version` (`sha256:<12 hex>` of the installed
-  strih_tally.py), `run_id`, `health` (bad = OBS gone, warn = a lamp problem), `problems`, pgm/pvw/scenes,
-  and `links` = one `kind: tally`, `direction: down` link per connected lamp: `to` = `cam<n>` (the JOIN
-  name's `-<n>` suffix = the DIP id), `detail` = `program · <scene>` / `preview · <scene>` / `off`,
-  `warn` after 3 connects in 10 min (the issue 1578 drop pattern). Pure builder:
-  `strih_tally_decision.status_json`. A cambox USB bridge (`CAM7-usb`, `cam3-usb`) is the light on
-  that cambox's USB: `to` = its camera, `driven_by: cambox`, no "no camera number" warn
-  (`bridge_camera`, issue 1587; the Poprad 12.12.2026 false warn).
-
-## Install + grade (strih role only; never stream-pp)
-
-- `obs_box_step_applies 16f` is in the strih-only case of `scripts/lib/obs-box-role.sh`.
+- **strih role only** (`obs_box_step_applies 16f`, `scripts/lib/obs-box-role.sh`; never stream-pp).
 - **setup-strih step 16f** (`strih_tally_install`): apt `python3-websockets python3-websocket
-  avahi-utils` only when missing, an import preflight of `websockets.asyncio`, the two python files into
-  `/usr/local/lib/camera-box` (flat, 0644), both units into `/etc/systemd/system`, the default file;
-  each written only when it differs (`strih_session_apps_put`). Both units are hardened
-  (`NoNewPrivileges`, `ProtectSystem=strict`, `ProtectHome`, `PrivateTmp`); avahi-publish still runs
-  as root (a `DynamicUser` needs the avahi D-Bus policy checked live first). Then daemon-reload after a write,
-  `try-restart` of a unit whose files changed (only a running one), `enable --now` of a unit not yet
-  enabled, else `start`. NOT enable-only: tally is production function with no TEST/EVENT dependency.
-- **verify-strih item 42** (`strih_tally_grade_report`, 4 rows): `(tally-units)` enabled + active +
-  files match; `(tally-port)` /state answers with `obs_connected=true` and at least
-  one mapped camera input; `(tally-mdns)` `atemrpi.local` resolves to this box's STRIH_IP and nothing
-  else (avahi-resolve returns one answer, so another device shows as its address); `(tally-obs)` the service's program scene =
-  OBS's own `GetCurrentProgramScene` (read twice on a mismatch, a cut can land between the reads).
-- **A second device answering `atemrpi.local` on the venue LAN breaks the tallies** (they may dial
-  it): avahi-publish logs a collision and exits (Restart retries), and `(tally-mdns)` names the other
-  address. The old WsTally host must stay off, or be renamed.
-- **setup-strih.sh and verify-strih.sh are at their 1000-line budget.** Step 16f / item 42 are one
-  gate + one lib call each; the room came from moving the 16e / 41 comment text into the
-  strih-program-audio.sh header and putting their `else` branches on one line.
+  avahi-utils` only when missing, an import preflight of `websockets.asyncio`, the release's two python
+  files into `/usr/local/lib/camera-box` (flat, 0644), the unit from the release's template with its ONE
+  `User=@USER@` line filled with the operator, the mDNS unit, and camera-box's own
+  `/etc/default/strih-tally` (`STRIH_TALLY_IP` = the box fact `STRIH_IP`); each written only when it
+  differs (`strih_session_apps_put`). Then daemon-reload after a write, `try-restart` of a unit whose
+  files changed, `enable --now` of a unit not yet enabled, else `start`. NOT enable-only: tally is
+  production function with no TEST/EVENT dependency. A release that cannot be read fails the step before
+  any write. Then the firmware (`strih_tally_firmware_install`): the conf ALWAYS, then the pinned firmware
+  dir; a firmware fetch failure is a WARNING (the lights work, they are only not updated).
+- **verify-strih item 42** (`strih_tally_grade_report`, 6 rows): `(tally-units)` enabled + active + the
+  installed files byte-equal to the pinned release's (`release-unreadable` when it cannot be read);
+  `(tally-port)` /state answers with `obs_connected=true` and a mapped camera input; `(tally-mdns)`
+  `atemrpi.local` resolves to this box's STRIH_IP only; `(tally-firmware)` the installed version + every
+  image's sha256 = the pin's, flashers complete, the conf root 0600; `(tally-lights)` no duplicate id;
+  `(tally-obs)` the service's program scene = OBS's own `GetCurrentProgramScene`.
+- **setup-device [tally-usb]** (`cambox_tally_install "$HERE/.."` + `cambox_tally_firmware_install
+  "$HERE/.."`): the release's helper + unit, enable-only (the reboot starts it), the conf always, the
+  firmware a WARNING on a fetch failure. **verify-device (be)**: `/usr/local/sbin/cambox-tally` sha256 =
+  the release's `cambox_tally.py` (`cambox_tally_want_sha`), enabled + active, the firmware graded like
+  item 42 (`tally_fw_want` + `tally_fw_verdict`); an unreadable pin is a FAIL by name.
+- **`scripts/cambox-tally-deploy.sh --plan|--apply --box camN`**: one LIVE cambox. It stages the
+  release's helper + unit + firmware over one tar, stops the service, ONE rw window
+  (`cambox_tally_live_program`), the verified ro close, start after it; the secrets travel in the stdin
+  program text. No rig lease (only cambox-tally restarts). The read-back is the (be) grade.
+- **The live program embeds `tally_fw_src_ok` / `tally_fw_install` by `declare -f`**: it also needs
+  `declare -p TALLY_FW_IMAGES`, or the box gets no image (`tally_fw_src_ok` refuses an unset list).
+- **setup-strih.sh and verify-strih.sh are at their 1000-line budget:** step 16f / item 42 stay one gate +
+  one lib call each.
 
-## The firmware (issue 1578)
+## Secrets
 
-- **One sketch, both venues.** Before 7.12.2026 the lights ran builds that were not in the repo: their
-  parsers read `TALLY-PGM1` / `TALLY-PGM2` (so a light reading the ME1 form never saw what the server
-  sends) and one dialled a fixed IP. Read the strings of a light's flash backup to see what it runs
-  (`strings -n 4 <backup.bin> | grep TALLY-`).
-- `tally.lan` = the venue's strih on BOTH routers (SNV -> strih-snv, PP -> strih-pp): unicast DNS, so
-  `strih-tally-mdns` (`atemrpi.local`) only serves lights not yet reflashed.
-- WiFi radio kept awake (`WIFI_NONE_SLEEP`), `persistent(false)`, auto-reconnect; no print in the
-  hot loop (a per-loop UART print blocks and starves the WebSocket).
-- Logs on the USB port (UART0, 115200): `[link]` every 10 s, connect/disconnect with RSSI, pongs.
-- Build + flash from dev1: `tally/esp/README.md`.
+- `/etc/camera-box/tally-wifi.conf` (root 0600, `tally_fw_conf_write`, values from the env only, never
+  argv) is read by both units through `LoadCredential=tally-wifi:` (the file always exists: a missing
+  source fails the unit). The strih needs only `OTA=`; a cambox all three.
+- On dev1 the values come from the vault through `scripts/tally-creds-exec.sh` (the OTA password is
+  derived from the WiFi password, so it is no extra secret):
+  `airuleset.py secret exec --file ~/.secrets/rig-wifi-ssid --env TS -- airuleset.py secret exec --file
+  ~/.secrets/rig-wifi-password --env TP -- scripts/tally-creds-exec.sh scripts/cambox-tally-deploy.sh
+  --apply --box cam3`; setup-strih takes it as `sudo --preserve-env=CAMBOX_TALLY_WIFI_OTA ./scripts/setup-strih.sh ...`.
+- **A light stores ONE WiFi:** change the cambox `tally-wifi.conf` AT or AFTER the AP switch, never
+  before (before, every USB light takes the new password and loses its WiFi fallback). A changed conf
+  reaches the lights only after `cambox-tally` restarts (the deploy restarts it).
 
-## The firmware credentials
+## Operating
 
-`tally/esp/WsTally/WsTally.ino` reads `WIFI_SSID` / `WIFI_PASS` from `#include "secrets.h"`, which is
-git-ignored; `secrets.h.example` is the committed template. The real venue WiFi values never go into
-git, a ticket, a test or a log. Build steps: `tally/esp/README.md`.
+- **Deploy order after a pin bump:** the camboxes together with the strih (`fleet-relay-upgrade.md`): an
+  older cambox helper may read a newer light's VERSION as no answer and recovery-flash it.
+- **Move a WiFi light to another camera by its letter:** `scripts/tally-set-id.sh [--strih <box>]
+  <letter> <n>` (default strih-snv) runs the pinned release's `tally-set-id-of.py` from a temp dir with
+  `--host` = the fleet table's address of that strih (the tool requires it). A light its cambox drives
+  over USB keeps the cambox's number.
+- **A second device answering `atemrpi.local` on the venue LAN breaks old lights** (they may dial it):
+  `(tally-mdns)` names the other address; the old WsTally host must stay off, or be renamed. Newer
+  firmware dials `tally.lan` = the venue's strih on both routers.
+- **The lights are NOT under the event freeze** (owner 12.12.2026): fix them live during a service. A
+  broken light plugged into a cambox is recovered from the image already on the cambox; only a NEW pin
+  must reach strih + camboxes. Reaching an away rig is remoteos's job (zbynekdrlik/remoteos-mcp#170);
+  dev1's `~/.ssh/config` ProxyJump through companion-snv's tailscale address is camera-box's interim
+  for its own headless ssh. Over mobile data keep transfers small (a pin's assets, never video).
+- Check live: `curl -s http://<strih>:9240/state` while switching scenes; `journalctl -u strih-tally -n
+  50`; `sudo ./scripts/verify-strih.sh --box <box>` (item 42: six PASS rows);
+  `scripts/verify-device.sh CAMn` (be).
 
-## Check it live
+## Bumping the pin
 
-- `curl -s http://<strih>:9240/state` while switching scenes in OBS (pgm / pvw follow).
-- `journalctl -u strih-tally -n 50` (JOIN lines when a tally powers on) and `-u strih-tally-mdns`.
-- `avahi-resolve -4 -n atemrpi.local` from another LAN host = the strih's IP only.
-- `sudo ./scripts/verify-strih.sh --box <box>`: item 42 four PASS rows.
+1. `scripts/tally-release.pin`: the tag, its commit, the five sha256 from the release's `SHA256SUMS`
+   (recompute them from the downloaded assets too: they must agree), `TALLY_FIRMWARE_VERSION` from the
+   firmware tarball's `FIRMWARE_VERSION`.
+2. `cargo test --test tally_pin_1599` reads the release's `SHA256SUMS`, the tag's commit
+   (`git ls-remote`) and `tally/esp/FIRMWARE_VERSION` at that commit over HTTPS: it fails until the pin
+   holds. A commit touching the pin needs `# airuleset:secret-ok <public sha256 pins of a public tally
+   release>` on `git add` / `git commit`.
+3. Read the release notes: a new service file, a changed unit name or a changed tool argument is a
+   camera-box change too (`TALLY_SERVICE_FILES`, the install, the grade).
 
-## Tests (pytest)
+## Tests (pytest, no network)
 
-- `tests/python/test_strih_tally_decision_1417.py`, `test_strih_tally_service_1417.py` (real
-  `websockets` server + clients against a fake OBS; `asyncio.run`, no pytest-asyncio),
-  `test_strih_tally_install_1417.py` (the lib under `set -euo pipefail` with fake systemctl / apt /
-  resolver / OBS reader and a real local HTTP server for /state), `test_strih_tally_firmware_1417.py`.
-- CI's python-tests job installs `websockets==15.0.1` (the Ubuntu 26.04 version). dev1's system python
-  has no websockets and PEP 668 refuses `pip --user`: run the service test from a scratch venv
-  (`python3 -m venv --system-site-packages <dir>; <dir>/bin/pip install websockets==15.0.1`).
-- A unit TEMPLATE's comment must not spell its own placeholder (`@USER@`): the render only fills the
-  `User=` line, so a comment copy survives into the installed unit (caught by the first install test).
+`tests/python/tally_release_fake_1599.py` serves a whole release from file:// (`fake_release_env`):
+`test_tally_release_1599.py` (the fetch, the proofs, no fallback, `tally-set-id.sh`),
+`test_tally_moved_1599.py` (the moved code stays out, no CI firmware job, the strih deploy stages the
+release), `test_tally_firmware_lib_1578.py`, `test_strih_tally_install_1417.py`,
+`test_cambox_tally_firmware_install_1578.py`, `test_cambox_tally_deploy_1578.py` (the live program on the
+issue-1407 fake ro box), `test_tally_creds_exec_1578.py`, `test_tally_libs_source_only_1578.py`.
 
 ## Router entry (moved from CLAUDE.md, issue 1552)
 
-- strih-tally camera tally lights (issue 1417: the ESP8266 tallies show the strih OBS program red / preview green; `scripts/strih_tally.py` = the WsTally-protocol relay on :9240 + an obs-websocket client + `GET /state`, the pure scene -> camera rule `scripts/strih_tally_decision.py` (exactly ONE distinct camera by its NDI source name `CAM<n> (...)`, nested scenes + groups, enabled items only), TALLY-PVW before TALLY-PGM, a 10 s resend, gray after 10 s without OBS; `atemrpi.local` announced by `strih-tally-mdns.service`; setup-strih step 16f / verify-strih item 42 via `scripts/lib/strih-tally.sh`, strih role only; the unchanged firmware in `tally/esp/` with its WiFi credentials in a git-ignored `secrets.h`) -> `.claude/rules/strih-tally.md` (auto-loads on its `paths:`)
-
-## Light on the cambox USB: USB first, WiFi fallback (issue 1578, owner 8.12.2026)
-
-- A light plugged into its cambox's USB is driven over USB; its own WiFi WebSocket is only the
-  fallback. Hand cameras without a cambox (Teradek) stay on WiFi.
-- Firmware (`tally/esp/WsTally`): a text line on Serial within 5 s makes USB the active source and
-  WebSocket frames are ignored (`[WSc] ignored (USB is the active source)`); 5 s without a line
-  (`[src] wifi`) falls back. `PING` lines keep USB active without changing the light.
-- Cambox side: `scripts/cambox_tally.py` (stdlib, installed as `/usr/local/sbin/cambox-tally`,
-  `systemd/cambox-tally.service`, cores 0-2) joins the relay as `<hostname>-usb`, forwards
-  `TALLY-*`/`SET-LUMINANCE` lines to the CH340 tty (USB id 1a86) and sends `PING` every second
-  while the relay is up. Relay or service down = no PING = WiFi takes over by itself.
-- `setup-device.sh` [tally-usb] installs + enables it (`scripts/lib/cambox-tally.sh`);
-  `verify-device.sh (be)` grades copy sha, enabled, active. No light plugged in = it waits quietly.
-- Flash a light from dev1: build with arduino-cli (esp8266 core 3.1.2), write `secrets.h` through
-  `airuleset.py secret exec` (never by hand), `esptool.py write_flash 0x0 <bin>` at 230400.
-
-## Firmware v3 updates: cambox USB + strih OTA (issue 1578, owner 8.12.2026)
-
-The protocol and the power-cut safety: `tally/esp/README.md` "Firmware v3". The rules the code keeps:
-
-- **No rig-mode / event gate.** Updates run in TEST and EVENT alike: at an event every light is switched
-  on and the old ones must come up by themselves (owner ROZHODNUTÉ 8.12.2026). `strih_tally_decision.ota_verdict`
-  takes no rig mode; a test pins its signature.
-- **Never START a flash/OTA while the light shows PGM (red) or PVW (green).** Wait until gray, no hold
-  time. A light that does not answer `VERSION?` (v1/v2, broken) is flashed at once over USB (recovery).
-- **An UNKNOWN tally state is never gray** (review 8.12.2026): the cambox `Keeper.tally_known` is false
-  until a `TALLY-PGM/PVW` frame arrives after the relay connected and again whenever the relay is lost;
-  the strih skips its OTA round while `state is None` (OBS never read). This holds for a recovery flash
-  too: a v1 light may be showing red over its WiFi while the cambox cannot see the relay.
-- **Accepted window:** a flash started on gray runs to its end (esptool up to `FLASH_TIMEOUT_S`, the OTA
-  up to `OTA_TIMEOUT_S`); if the camera is cut to program meanwhile, that light shows violet, not red,
-  until the flash ends. The cambox does not read the relay during its flash.
-- **The recovery flash takes the first CH340 (USB id 1a86) or Espressif (303a) tty** (`find_light`,
-  ttyUSB* then ttyACM*): a cambox carries only the tally light on such a port. Another CH340 / ESP32
-  serial device on a cambox would be flashed after 8 s of silence: give `--device` in the unit then.
-- **SET-WIFI / SET-OTA are followed by a fresh `VERSION?`** (`Keeper.reask`), and the firmware skips an
-  unchanged SET-WIFI (no EEPROM write, no reconnect) and reports VERSION after it: a stored value is never
-  re-sent on a stale `wifi=none`.
-- **Violet = updating, do not unplug:** over USB the cambox sends ONE `UPDATING` line right before
-  esptool; over WiFi the firmware's own OTA handler blinks violet with the progress.
-- **Once per hour per light**, never a tight retry: `FLASH_FAIL_HOLD_S` (cambox, per tty) /
-  `OTA_EVERY_S` (strih, per light IP). A silent light after a flash counts as failed.
-- **Secrets:** `/etc/camera-box/tally-wifi.conf` (root 0600, `tally_fw_conf_write`, env only, never argv)
-  is read by both units through `LoadCredential=tally-wifi:` (the file always exists: a missing source
-  fails the unit). The strih service hands the OTA password to espota on STDIN (`OTA_RUNNER`), never
-  argv or a log; the cambox sends `SET-WIFI`/`SET-OTA` to the light and logs only "(from the credential,
-  not logged)". On dev1 the values come from `~/.secrets/rig-wifi-ssid`, `rig-wifi-password` and the OTA
-  file through `airuleset.py secret exec --file <path> --env NAME -- <script>` (one exec per file).
-
-| Piece | What |
-|---|---|
-| `scripts/lib/tally-firmware.sh` | the artifact dir + conf paths, fetch (`TALLY_FIRMWARE_DIR`, else gh), install, conf write, the grade |
-| `scripts/cambox_tally.py` `Keeper` | `VERSION?`, `SET-ID`, `SET-WIFI`/`SET-OTA`, the USB flash (`flash_reason` / `flash_blocked`) |
-| `scripts/cambox-tally-deploy.sh` | one LIVE cambox: stage over one tar, ONE rw window (`cambox_tally_live_program`), verified ro close, start after it; the secrets in the stdin program text; no rig lease (only cambox-tally restarts) |
-| `scripts/strih_tally.py` | the light list from JOINs (`/state` `lights`, `duplicate_ids`, `firmware`), a DUPLICATE line per change, `ota_loop` (5 s, at most one push per round, bounded by `OTA_TIMEOUT_S`) |
-| `scripts/lib/strih-tally.sh` | step 16f also writes the conf (a changed value restarts the service) and installs the artifact (a fetch failure = WARNING); item 42 grows to 6 rows: `(tally-firmware)`, `(tally-lights)` (FAIL on a duplicate id) |
-
-- **setup-strih runs as root without a gh login:** give the artifact with
-  `sudo --preserve-env=TALLY_FIRMWARE_DIR,CAMBOX_TALLY_WIFI_OTA ./scripts/setup-strih.sh ...` (dev1
-  stages the artifact on the box), else the firmware row stays FAIL until a re-run.
-- **ESP8266 OTA needs the light to reach the strih on TCP 9241** (espota's fixed host port; the strih has
-  no firewall, `strih_dante_leg_nat_problems`). EEPROM (WiFi, OTA password) survives an OTA update; the
-  `SET-ID` id is RAM only, so a light leaving its cambox shows its DIP id again.
-- Tests: `test_strih_tally_lights_1578.py` (parse_join, duplicates, ota_verdict table, the OTA round with
-  a fake espota: wait on pgm/pvw, once per hour, password never in argv/log, a hung push killed),
-  `test_strih_tally_install_1417.py` (the conf, the artifact, the two new rows),
-  `test_cambox_tally_update_1578.py`, `test_cambox_tally_deploy_1578.py` (the live program on the
-  issue-1407 fake ro box).
-
-## Two boards: the ESP8266 ring + the ESP32-S3 8x8 matrix (issue 1587, owner 10.12.2026)
-
-The board table, the image names and the flash commands: `tally/esp/README.md` "Two boards". The rules
-the code keeps:
-
-- **One sketch, one FW_VERSION (4), one protocol.** The per-board `#if` block at the top of
-  `WsTally.ino` is the only place a board differs. `VERSION` and `JOIN` end with `board=`; a light
-  without it (v2/v3) is an ESP8266.
-- **Image choice:** the light's own `board=` wins; a light that never answers is taken by its USB id
-  (`LIGHT_USB_CHIPS`: 1a86 -> esp8266, 303a -> esp32s3). A board the artifact has no image for is left
-  alone (`flash_blocked`). esptool 4.14's `--chip esp32s3` refuses another chip on the port.
-- **The parsers accept unknown `key=value` fields** (`parse_version`, `parse_join`): a later field
-  must never read as a silent light, which means a recovery flash.
-- **Deploy order:** a cambox still on the v3 `cambox_tally.py` reads a v4 ESP8266 light's VERSION
-  (with `board=`) as no answer and recovery-flashes it back to v3, once per hour. Update the camboxes
-  together with the strih (`fleet-relay-upgrade.md`).
-- **src:** `usb` = its cambox drives and updates it; `dip` / `nvs` / `none` = a WiFi light the strih
-  may update over the air (`strih_tally_decision.WIFI_SOURCES`).
-- **The esp32 core's espota (3.3.13) is not the esp8266 one:** SHA-256 + PBKDF2 auth, a `md5_target`
-  argument before the file, and `serve()` reads the module globals `TIMEOUT` / `PROGRESS` that only its
-  own `main()` sets: `OTA_RUNNER` sets main()'s defaults, else it dies with a NameError (found by a
-  local push to a fake device that checks the 3.3.13 handshake). The S3 listens on 8266
-  (`ArduinoOTA.setPort`), like the ESP8266.
-- **The live cambox program embeds `tally_fw_src_ok` / `tally_fw_install` by `declare -f`**: it also
-  needs `declare -p TALLY_FW_IMAGES`, or the box gets no image at all (an empty list grades nothing;
-  `tally_fw_src_ok` now refuses an unset list).
-- **The matrix brightness is always capped** (`cappedBrightness`, `BRIGHTNESS_CAP` 24 since v7): Waveshare warns
-  that a bright matrix overheats the board; a test refuses any uncapped `setBrightness`.
-- **Build:** `build-firmware.sh` installs both cores (esp32 3.3.13 is ~1.15 GB of tools in CI) and
-  pins esptool 4.14.0 + intelhex 2.3.0 by sha256 (a commit touching those pins needs
-  `# airuleset:secret-ok <sha256 pins of public downloads>` on `git add` / `git commit`).
-- **Open until a board is on the bench:** the GPIO, the colour order and `MATRIX_ROTATION` come from
-  Waveshare's demos (the owner's board may be a clone); read the first delivered board back live
-  (`lsusb` 303a:1001, red is red, the digit upright) before any rollout.
-- Tests: `test_tally_matrix_1587.py` (the header compiled as C and C++ on the host),
-  `test_tally_two_boards_firmware_1587.py` (sketch pins, the build with a fake arduino-cli + downloads,
-  the pin refusal), `test_cambox_tally_two_boards_1587.py` (detection, VERSION, image choice, a pty run
-  flashing a silent S3, the live deploy installing the S3 set), `test_strih_tally_two_boards_1587.py`
-  (JOIN board, the OTA verdict, both espota signatures).
-
-## The S3 matrix in the field: v5-v10 (issue 1587, owner 11.12.2026)
-
-- **Colour order: `NEO_RGB`** on the delivered Waveshare-design boards (NEO_GRB showed red as green).
-- **Every light has a LETTER** (`SET-LETTER <A-Z>` over USB, EEPROM 168/169; `letter=` in VERSION and
-  JOIN). For 10 s after power-on or a new number the matrix alternates letter + number; then the plain
-  tally. `scripts/tally-set-id-of.py <letter> <n>` re-assigns a WiFi light through strih-tally's
-  `SET-ID-OF` relay; a light its cambox drives keeps the cambox's number.
-- **On a cambox USB the light turns its WiFi radio off** after 10 s of USB lines and back on the moment
-  USB goes silent (5 s), so it never goes dark.
-- **Never lower the S3 CPU clock.** The 64-pixel stream is 1536 RMT symbols in 48-symbol blocks,
-  refilled by interrupt; at 80 MHz with the WiFi on the refill came late and the matrix showed
-  scrambled glyphs at full brightness (v7 -> v8). Heat is cut by the 24/255 LED cap, the 2 ms yield per
-  loop pass and the radio off on a cambox; `temp=` on the S3 link line measures it (~45-55 C chip).
-- **esptool's reset after a flash is a USB chip reset** (`rst:0x15 USB_UART_CHIP_RESET`), not a power-on;
-  v9 does one `esp_restart()` on `ESP_RST_USB` / `ESP_RST_JTAG` so the LEDs start clean.
-- **A cambox flash writes the merged image, which clears the S3's NVS**: WiFi / OTA / id come back from
-  the cambox, the letter from `Keeper.carry_letter` (the VERSION before the flash, sent back once). A
-  strih OTA writes the app only and keeps NVS (letter included).
-- **Probe a new board before it gets a letter:** a no-WiFi sketch that paints each row one solid colour
-  (red, green, blue, white, repeated). One delivered board (D4:05:92:41:18:20) was broken from row 3,
-  which only a full-matrix picture shows (a pixel-0..10 probe and the letter glyphs looked fine).
-- **The idle dot needs its own colour on the matrix** ((255, 200, 150) under the 24/255 cap); the ring's
-  (100, 80, 60) is ~4 % there and reads as "not running".
-- An old ESP8266 light whose stored OTA password is not the strih's derived one fails the strih OTA with
-  `Authentication Failed` (retried hourly); its cambox USB update sends the current password first.
-
-## v11: the stored WiFi's fingerprint, SET-WIFI on a new password (issue 1595, owner 13.12.2026)
-
-The rig WiFi gets a new password and keeps its SSID. Before v11 a cambox sent `SET-WIFI` only on
-`wifi=none`, so a light on the old WiFi stayed on it, and nothing reported which WiFi a light held.
-- **`VERSION` carries `wififp=<8 hex>` right after `wifi=`** (`-` = none): the first 4 bytes of SHA-256
-  over the raw bytes `ssid TAB password` of the WiFi in use. It covers the password, since the SSID
-  alone does not change.
-  - Light: `tally/esp/WsTally/tally_wifi_fp.h` (pure C, FIPS 180-4; each core's own SHA cannot run in
-    the host test). `build-firmware.sh` copies it.
-  - Cambox: `cambox_tally.wifi_fingerprint`.
-  - `tests/python/test_tally_wifi_fp_1595.py` compiles the header as C and C++ and checks both sides
-    against hashlib: a pinned vector, every SHA-256 block boundary, UTF-8.
-- **The Keeper sends `SET-WIFI` when the light holds no WiFi, or another WiFi than the credential's**
-  (the same SSID with the old password included). `SET_SECRET_EVERY_S` still limits a light that does
-  not take it. A v3..v10 light (no field) keeps the old rule, and an older cambox reads a v11 VERSION fine
-  (`parse_version` ignores unknown fields).
-- **The report:** one journal line per change, `light WiFi: the credential's WiFi` / `another WiFi than
-  the credential's` / `no WiFi` / `a WiFi it cannot fingerprint (firmware vN)`.
-  `journalctl -u cambox-tally | grep 'light WiFi'` on each cambox shows which lights carry the new WiFi.
-  The fingerprint's VALUE never goes into the journal (`wififp=(hidden)`): it is a fast 32-bit check of
-  the password.
-- **The credential is read at service start:** a changed `tally-wifi.conf` moves the lights only after
-  `cambox-tally` restarts (the deploy restarts it).
-- **A light stores ONE WiFi, so the order is the opposite of the shading boards:** change the cambox
-  `tally-wifi.conf` AT or AFTER the AP switch, never before. Before the switch every light on a cambox USB
-  would take the new password and lose its WiFi fallback (relay or service down, cable pulled). A
-  WiFi-only light plugged in then goes dark until the switch.
-- **`setWifi()` only stores while a cambox has the radio off** (issue 1587); `wifiStation()` joins the
-  stored WiFi when USB goes silent. Before v11 a SET-WIFI turned the radio on for the rest of the USB
-  session.
-- **A WiFi-only light gets the new WiFi only over USB.** After the switch, plug it into any cambox once;
-  the strih OTA brings v11, never a WiFi.
-- **A pty test of the real `cambox_tally` loop must give it a relay that REFUSES at once** (a bound,
-  then closed `127.0.0.1` port), never a TEST-NET address: each connect attempt blocks the loop for
-  `CONNECT_TIMEOUT_S` (1 s) every 2 s, so the light's answers are read late and the test races its kill
-  (`test_tally_wifi_fp_1595.py`).
-
-## Fixing a light at an AWAY event (owner 12.12.2026)
-
-- The tally lights are NOT under the event freeze: fix them live during a service (the rest of the rig
-  stays frozen).
-- A light takes firmware from the venue boxes: strih OTA over WiFi, its cambox over USB. A broken light
-  plugged into a cambox is recovered from the image already on the cambox. Only a NEW image must reach
-  strih + the camboxes.
-- **Reaching the away rig is remoteos's job, not camera-box's** (owner 12.12.2026: "nemalo by to byt
-  transparentne ... ty sa o to vobec nemas starat"): zbynekdrlik/remoteos-mcp#170 makes the fleet gateway
-  reach the SNV rig behind companion-snv. The ssh rule below is camera-box's INTERIM for its own headless
-  ssh scripts only; delete it from dev1's `~/.ssh/config` once remoteos-mcp#170 is live.
-- dev1 stays home. The rig keeps 10.77.9.x, the same /23 as dev1's own church LAN, so a direct ssh would
-  look for the boxes on the church LAN. companion-snv travels with the rig (owner 12.12.2026) and is
-  reachable on its tailscale address: dev1's `~/.ssh/config` sends ssh to strih, stream and cam1-7
-  through it (`ProxyJump newlevel@100.122.204.47`) whenever the box does not answer :22 directly
-  (`Match host ... !exec "nc -z -w 2 %h 22 >/dev/null 2>&1"`; the probe must stay silent, scripts parse
-  ssh's stderr). Check with `ssh -G <strih address> | grep -i proxyjump` (the address from the fleet
-  table, `obs_fleet_host strih-snv`).
-- Proven 12.12.2026 by forcing the probe to fail: an ssh to strih-snv landed there from companion-snv's
-  LAN address, and the same jump reached CAM7.
-- Over mobile data keep transfers small (a firmware image, scripts); never video.
+- Tally lights = a pinned release of `zbynekdrlik/tally` (issue 1599: `scripts/tally-release.pin` + `scripts/lib/tally-release.sh`, the firmware + strih-tally + cambox-tally installed only from it, proved by sha256 against the pin and the release's SHA256SUMS, no fallback; setup-strih step 16f + verify-strih item 42 on the strih role, setup-device [tally-usb] + verify-device (be) on a cambox, `scripts/cambox-tally-deploy.sh` for a live cambox, `scripts/tally-creds-exec.sh` for the WiFi/OTA credentials, `scripts/tally-set-id.sh` to move a WiFi light; code, protocol and releases live in that repo) → `.claude/rules/strih-tally.md` (auto-loads on its `paths:`)

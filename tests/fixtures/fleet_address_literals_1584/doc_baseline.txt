@@ -65,7 +65,6 @@
 2	docs/superpowers/plans/2026-06-08-ndi-frame-loss-e2e-phase2.md
 1	docs/superpowers/plans/2026-06-17-camera-rig-e2e-30fps-proof.md
 1	docs/superpowers/plans/2026-07-01-av-sync-norihiro-dock-port.md
-1	docs/superpowers/plans/2026-10-12-strih-tally.md
 2	docs/superpowers/specs/2026-06-08-ndi-frame-loss-e2e-phase2.md
 2	docs/superpowers/specs/2026-06-17-camera-rig-e2e-30fps-proof-design.md
 2	docs/superpowers/specs/2026-06-26-production-safe-genlock-ndi-hardening-design.md
