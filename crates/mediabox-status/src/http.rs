@@ -140,7 +140,14 @@ async fn put_service(
     let after = state_of(&services, &id);
     let changed = applied.is_some();
     let window = applied.as_ref().is_some_and(|a| a.window);
-    let error = applied.and_then(|a| a.error);
+    let error = match applied.and_then(|a| a.error) {
+        Some(e) => Some(e),
+        None if after != want.as_str() => Some(format!(
+            "every step returned ok, yet {id} reads {after}, not {}",
+            want.as_str()
+        )),
+        None => None,
+    };
     match &error {
         None => tracing::info!(
             %caller, service = %id, before = %before, asked = %want.as_str(), after = %after, changed, window,
@@ -161,14 +168,7 @@ async fn put_service(
         "services": services,
     });
     match error {
-        None if after == want.as_str() => (StatusCode::ACCEPTED, Json(doc)).into_response(),
-        None => {
-            doc["error"] = json!(format!(
-                "every step returned ok, yet {id} reads {after}, not {}",
-                want.as_str()
-            ));
-            (StatusCode::INTERNAL_SERVER_ERROR, Json(doc)).into_response()
-        }
+        None => (StatusCode::ACCEPTED, Json(doc)).into_response(),
         Some(e) => {
             doc["error"] = json!(e);
             (StatusCode::INTERNAL_SERVER_ERROR, Json(doc)).into_response()
