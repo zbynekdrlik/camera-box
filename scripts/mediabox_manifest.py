@@ -1,11 +1,16 @@
 #!/usr/bin/env python3
-"""issue 1602: the media-box services manifest, generated from the box facts.
+"""issue 1602: a media box's two generated files, from the box facts: its services manifest and its identity.
 
-Every media box (a camera box, an OBS box, a new media box such as mediabox-besiedka-snv) runs the agent
-`crates/mediabox-status`. It reads ONE input besides systemd and `ip`: the manifest
-`/etc/mediabox/services.json`, which this program writes from the facts in this repo (setup writes it to the
-box, never by hand). The JSON's reader is `crates/mediabox-status/src/manifest.rs`; a Rust test runs THIS
-program over the real facts and loads every manifest it writes, so the two sides cannot drift.
+Every media box (a camera box, an OBS box, a new media box such as mediabox-besiedka-snv) runs the machine
+service `crates/mediabox-status` (dcontroller's rig-service contract v2, section 4). Setup writes these two
+files to the box from the facts in this repo, never by hand:
+
+  /etc/mediabox/services.json   the manifest: every rig service the box can run (its units, its own status
+                                URL, how its version is read) and the venue's machines. Read by the machine
+                                service (crates/mediabox-status/src/manifest.rs; a Rust test runs THIS program
+                                over the real facts and loads every manifest it writes).
+  /etc/mediabox/machine.json    the machine identity of contract v2 section 2: {name, venue, addresses}.
+                                Every service on the box takes machine.name / machine.addresses from it.
 
 The facts (parsed, never sourced -- the grammar of scripts/strih-boxes/*.env):
 
@@ -29,6 +34,9 @@ The facts (parsed, never sourced -- the grammar of scripts/strih-boxes/*.env):
     MEDIABOX_NAME       = the stem: the box's node name everywhere else (cam2, strih-snv, ...)
     MEDIABOX_VENUE      its venue (snv, pp, ...); `GET /api/machines` lists the venue's boxes
     MEDIABOX_LAN_IP     its LAN (control) address: the status URLs are built on it
+    MEDIABOX_DANTE_IP   none | dhcp | <IPv4>: its address on the Dante network. none = no Dante leg; dhcp =
+                        a leg that takes its address by DHCP (the owner's rule for every Dante leg), so no
+                        address can be written into the identity file; an IPv4 = a fixed address, written.
     MEDIABOX_ROOT       ro | rw: how its root filesystem runs (a camera box: ro, setup-device STEP 18).
                         The agent refuses a switch on an ro box whose root reads rw (another tool's rw
                         window is open, or the root is stuck writable) and reports that state.
@@ -39,9 +47,10 @@ malformed value or two services of one box on the same status port refuses the l
 per problem on stderr). Nothing is guessed.
 
 Usage:
-  mediabox_manifest.py --box NAME [--out PATH]   the manifest of one box (stdout without --out)
-  mediabox_manifest.py --all-dir DIR             every box's manifest as DIR/<name>.json
-  mediabox_manifest.py --check                   load + validate every fact, write nothing
+  mediabox_manifest.py --box NAME --out-dir DIR             DIR/services.json + DIR/machine.json of one box
+  mediabox_manifest.py --box NAME --print services|machine  one of them on stdout
+  mediabox_manifest.py --all-dir DIR                        DIR/<name>/services.json + machine.json, every box
+  mediabox_manifest.py --check                              load + validate every fact, write nothing
   --facts-root DIR    the directory holding mediabox-services/ and mediabox-boxes/ (default: this script's)
 """
 import argparse
@@ -67,7 +76,8 @@ SERVICE_KEYS = (
     "SERVICE_VERSION",
     "SERVICE_SWITCHABLE",
 )
-BOX_KEYS = ("MEDIABOX_NAME", "MEDIABOX_VENUE", "MEDIABOX_LAN_IP", "MEDIABOX_ROOT", "MEDIABOX_SERVICES")
+BOX_KEYS = ("MEDIABOX_NAME", "MEDIABOX_VENUE", "MEDIABOX_LAN_IP", "MEDIABOX_DANTE_IP", "MEDIABOX_ROOT",
+            "MEDIABOX_SERVICES")
 WORD = re.compile(r"^[a-z0-9][a-z0-9-]*$")
 VENUE = re.compile(r"^[a-z][a-z0-9]*$")
 USER = re.compile(r"^[a-z_][a-z0-9_-]*$")
@@ -201,6 +211,17 @@ def load_service(path):
     return svc
 
 
+def rig_ipv4(text):
+    """A unicast IPv4 a machine can hold on a rig network: dotted quad, never loopback, link-local,
+    unspecified or multicast (contract v2 section 2 leaves loopback and link-local out)."""
+    try:
+        addr = ipaddress.IPv4Address(text)
+    except ValueError:
+        return False
+    return str(addr) == text and not (addr.is_loopback or addr.is_link_local or addr.is_unspecified
+                                      or addr.is_multicast)
+
+
 def load_box(path):
     """One scripts/mediabox-boxes/<name>.env -> the box dict (raises FactError)."""
     values, problems = parse_env(path, BOX_KEYS)
@@ -214,12 +235,13 @@ def load_box(path):
     if not VENUE.match(values["MEDIABOX_VENUE"]):
         problems.append(f"{path}: MEDIABOX_VENUE {values['MEDIABOX_VENUE']!r} is not a lower-case word")
     ip = values["MEDIABOX_LAN_IP"]
-    try:
-        addr = ipaddress.IPv4Address(ip)
-        if str(addr) != ip or addr.is_loopback or addr.is_unspecified or addr.is_multicast:
-            raise ValueError(ip)
-    except ValueError:
+    if not rig_ipv4(ip):
         problems.append(f"{path}: MEDIABOX_LAN_IP {ip!r} is not a unicast IPv4 address")
+    dante = values["MEDIABOX_DANTE_IP"]
+    if dante not in ("none", "dhcp") and not rig_ipv4(dante):
+        problems.append(f"{path}: MEDIABOX_DANTE_IP {dante!r} must be none, dhcp or a unicast IPv4 address")
+    elif dante == ip:
+        problems.append(f"{path}: MEDIABOX_DANTE_IP is the LAN address {ip}")
     if values["MEDIABOX_ROOT"] not in ("ro", "rw"):
         problems.append(f"{path}: MEDIABOX_ROOT {values['MEDIABOX_ROOT']!r} must be ro or rw")
     services = values["MEDIABOX_SERVICES"].split()
@@ -229,8 +251,8 @@ def load_box(path):
         problems.append(f"{path}: MEDIABOX_SERVICES must include {AGENT_ID} (the agent itself)")
     if problems:
         raise FactError(problems)
-    return {"name": name, "venue": values["MEDIABOX_VENUE"], "lan_ip": ip, "root": values["MEDIABOX_ROOT"],
-            "services": services}
+    return {"name": name, "venue": values["MEDIABOX_VENUE"], "lan_ip": ip, "dante_ip": dante,
+            "root": values["MEDIABOX_ROOT"], "services": services}
 
 
 def load_facts(root):
@@ -317,6 +339,24 @@ def manifest(name, services, boxes):
     }
 
 
+def identity(name, boxes):
+    """The machine identity file of box NAME (contract v2 section 2): its rig name, venue and every
+    address the facts give it on the rig's networks (the LAN, and the Dante side when it is fixed)."""
+    box = boxes[name]
+    addresses = [box["lan_ip"]]
+    if box["dante_ip"] not in ("none", "dhcp"):
+        addresses.append(box["dante_ip"])
+    return {"name": box["name"], "venue": box["venue"], "addresses": addresses}
+
+
+def write_box(out_dir, name, services, boxes):
+    """DIR/services.json + DIR/machine.json of box NAME."""
+    out_dir = Path(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    write_atomic(out_dir / "services.json", render(manifest(name, services, boxes)))
+    write_atomic(out_dir / "machine.json", render(identity(name, boxes)))
+
+
 def render(doc):
     return json.dumps(doc, indent=2, sort_keys=False) + "\n"
 
@@ -342,8 +382,16 @@ def main(argv=None):
     group.add_argument("--box")
     group.add_argument("--all-dir")
     group.add_argument("--check", action="store_true")
-    ap.add_argument("--out")
+    ap.add_argument("--out-dir")
+    ap.add_argument("--print", choices=("services", "machine"))
     args = ap.parse_args(argv)
+    if args.box is None and (args.out_dir or args.print):
+        print("mediabox-manifest: --out-dir / --print go with --box", file=sys.stderr)
+        return 1
+    if args.box is not None and bool(args.out_dir) == bool(args.print):
+        print("mediabox-manifest: --box needs exactly one of --out-dir DIR or --print services|machine",
+              file=sys.stderr)
+        return 1
     try:
         services, boxes = load_facts(args.facts_root)
     except FactError as e:
@@ -357,20 +405,16 @@ def main(argv=None):
         if args.box not in boxes:
             print(f"mediabox-manifest: no box {args.box!r} (known: {' '.join(sorted(boxes))})", file=sys.stderr)
             return 1
-        text = render(manifest(args.box, services, boxes))
-        if args.out:
-            write_atomic(args.out, text)
+        if args.print == "services":
+            sys.stdout.write(render(manifest(args.box, services, boxes)))
+        elif args.print == "machine":
+            sys.stdout.write(render(identity(args.box, boxes)))
         else:
-            sys.stdout.write(text)
+            write_box(args.out_dir, args.box, services, boxes)
         return 0
-    if args.out:
-        print("mediabox-manifest: --out goes with --box, never --all-dir", file=sys.stderr)
-        return 1
-    out_dir = Path(args.all_dir)
-    out_dir.mkdir(parents=True, exist_ok=True)
     for name in sorted(boxes):
-        write_atomic(out_dir / f"{name}.json", render(manifest(name, services, boxes)))
-    print(f"mediabox-manifest: {len(boxes)} manifests in {out_dir}")
+        write_box(Path(args.all_dir) / name, name, services, boxes)
+    print(f"mediabox-manifest: {len(boxes)} boxes into {args.all_dir}")
     return 0
 
 

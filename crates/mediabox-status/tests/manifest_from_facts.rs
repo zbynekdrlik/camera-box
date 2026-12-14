@@ -24,9 +24,10 @@ fn every_generated_manifest_loads_in_the_agent() {
     assert!(r.status.success(), "{}", String::from_utf8_lossy(&r.stderr));
     let mut names = Vec::new();
     for e in std::fs::read_dir(out.path()).unwrap() {
-        let p = e.unwrap().path();
+        let dir = e.unwrap().path();
+        let p = dir.join("services.json");
         let m = manifest::load(&p).unwrap_or_else(|e| panic!("{e}"));
-        let stem = p.file_stem().unwrap().to_str().unwrap().to_string();
+        let stem = dir.file_name().unwrap().to_str().unwrap().to_string();
         assert_eq!(m.machine, stem);
         assert!(
             m.machines.iter().any(|x| x.name == m.machine),

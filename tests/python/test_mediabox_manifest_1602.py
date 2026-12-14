@@ -159,8 +159,9 @@ def test_every_manifest_lists_its_venue_and_builds_urls_on_the_lan_address(facts
     r = run("--all-dir", str(tmp_path))
     assert r.returncode == 0, r.stderr
     for name, box in boxes.items():
-        doc = json.loads((tmp_path / f"{name}.json").read_text())
+        doc = json.loads((tmp_path / name / "services.json").read_text())
         assert doc == M.manifest(name, services, boxes)
+        assert json.loads((tmp_path / name / "machine.json").read_text()) == M.identity(name, boxes)
         assert doc["schema"] == 1 and doc["machine"] == name and doc["venue"] == box["venue"]
         assert doc["lan_address"] == box["lan_ip"]
         assert doc["root"] == box["root"]
@@ -197,33 +198,71 @@ def test_the_obs_service_is_the_operators_user_unit_with_a_file_version(facts):
 
 # --- the CLI ---------------------------------------------------------------------------------------
 
-def test_box_out_writes_the_manifest_file(tmp_path, facts):
+def test_box_out_dir_writes_the_manifest_and_the_identity(tmp_path, facts):
     services, boxes = facts
-    out = tmp_path / "services.json"
-    r = run("--box", "cam2", "--out", str(out))
+    out = tmp_path / "etc-mediabox"
+    r = run("--box", "cam2", "--out-dir", str(out))
     assert r.returncode == 0, r.stderr
-    assert json.loads(out.read_text()) == M.manifest("cam2", services, boxes)
-    assert oct(out.stat().st_mode & 0o777) == "0o644"
-    assert list(tmp_path.iterdir()) == [out], "no temp file left behind"
+    assert json.loads((out / "services.json").read_text()) == M.manifest("cam2", services, boxes)
+    assert json.loads((out / "machine.json").read_text()) == {
+        "name": "cam2", "venue": "snv", "addresses": ["10.77.9.62"]}
+    for f in ("services.json", "machine.json"):
+        assert oct((out / f).stat().st_mode & 0o777) == "0o644", f
+    assert sorted(x.name for x in out.iterdir()) == ["machine.json", "services.json"], "no temp file left"
 
 
-def test_box_without_out_prints_the_manifest(facts):
+def test_box_print_writes_one_document(facts):
     services, boxes = facts
-    r = run("--box", "strih-pp")
+    r = run("--box", "strih-pp", "--print", "services")
     assert r.returncode == 0, r.stderr
     assert json.loads(r.stdout) == M.manifest("strih-pp", services, boxes)
+    r = run("--box", "strih-pp", "--print", "machine")
+    assert r.returncode == 0, r.stderr
+    assert json.loads(r.stdout) == {"name": "strih-pp", "venue": "pp", "addresses": ["10.77.8.202"]}
 
 
-def test_an_unknown_box_is_refused_by_name():
-    r = run("--box", "cam99")
+def test_an_unknown_box_is_refused_by_name(tmp_path):
+    r = run("--box", "cam99", "--out-dir", str(tmp_path))
     assert r.returncode == 1
     assert "no box 'cam99'" in r.stderr
 
 
-def test_out_with_all_dir_is_refused(tmp_path):
-    r = run("--all-dir", str(tmp_path), "--out", str(tmp_path / "x.json"))
-    assert r.returncode == 1
-    assert "--out goes with --box" in r.stderr
+@pytest.mark.parametrize("args", [
+    ["--box", "cam2"],
+    ["--box", "cam2", "--out-dir", "x", "--print", "machine"],
+    ["--all-dir", "x", "--out-dir", "y"],
+    ["--check", "--print", "services"],
+])
+def test_a_wrong_combination_is_refused(args):
+    r = run(*args)
+    assert r.returncode == 1, r.stdout
+    assert "--out-dir" in r.stderr, r.stderr
+
+
+def test_every_identity_names_the_box_and_its_rig_addresses(facts):
+    _, boxes = facts
+    for name, box in boxes.items():
+        ident = M.identity(name, boxes)
+        assert ident["name"] == name and ident["venue"] == box["venue"]
+        assert ident["addresses"][0] == box["lan_ip"], name
+        fixed = box["dante_ip"] not in ("none", "dhcp")
+        assert ident["addresses"][1:] == ([box["dante_ip"]] if fixed else []), name
+
+
+def test_the_dante_side_agrees_with_the_strih_box_facts(facts):
+    _, boxes = facts
+    for name, f in strih_facts().items():
+        leg = f["STRIH_PROGRAM_VBAN_LEG_ADDR"]
+        if leg == "none":
+            want = "none"
+        elif leg.startswith("dhcp:"):
+            want = "dhcp"
+        else:
+            want = leg.removeprefix("static:").split("/")[0]
+        assert boxes[name]["dante_ip"] == want, (name, leg)
+    for name, box in boxes.items():
+        if name not in strih_facts():
+            assert box["dante_ip"] == "none", f"{name}: no Dante leg in any fact"
 
 
 # --- refusals --------------------------------------------------------------------------------------
@@ -245,6 +284,7 @@ SERVICE_SWITCHABLE=yes
 BOX = """MEDIABOX_NAME=box1
 MEDIABOX_VENUE=snv
 MEDIABOX_LAN_IP=10.0.0.5
+MEDIABOX_DANTE_IP=none
 MEDIABOX_ROOT=rw
 MEDIABOX_SERVICES=capture mediabox-status
 """
@@ -318,6 +358,11 @@ def test_the_agent_fact_is_pinned(tmp_path, text, needle):
     (BOX.replace("10.0.0.5", "127.0.0.1"), "is not a unicast IPv4 address"),
     (BOX.replace("MEDIABOX_VENUE=snv", "MEDIABOX_VENUE=S-NV"), "MEDIABOX_VENUE"),
     (BOX.replace("MEDIABOX_ROOT=rw", "MEDIABOX_ROOT=readonly"), "MEDIABOX_ROOT 'readonly' must be ro or rw"),
+    (BOX.replace("MEDIABOX_DANTE_IP=none", "MEDIABOX_DANTE_IP=auto"), "MEDIABOX_DANTE_IP 'auto' must be none"),
+    (BOX.replace("MEDIABOX_DANTE_IP=none", "MEDIABOX_DANTE_IP=169.254.1.2"), "MEDIABOX_DANTE_IP '169.254.1.2'"),
+    (BOX.replace("MEDIABOX_DANTE_IP=none", "MEDIABOX_DANTE_IP=10.0.0.5"), "MEDIABOX_DANTE_IP is the LAN address"),
+    (BOX.replace("MEDIABOX_DANTE_IP=none\n", ""), "MEDIABOX_DANTE_IP is missing"),
+    (BOX.replace("10.0.0.5", "169.254.0.5"), "is not a unicast IPv4 address"),
     (BOX.replace("MEDIABOX_ROOT=rw\n", ""), "MEDIABOX_ROOT is missing"),
     (BOX.replace("capture mediabox-status", "capture"), "must include mediabox-status"),
     (BOX.replace("capture mediabox-status", "capture capture mediabox-status"), "names a service twice"),
@@ -364,3 +409,14 @@ def test_a_file_version_without_a_key_reads_the_first_line(tmp_path):
     services, boxes = M.load_facts(fact_root(tmp_path, services={"capture": svc}))
     cap = M.manifest("box1", services, boxes)["services"][0]
     assert cap["version"] == {"from": "file", "path": "/etc/capture-version", "key": None}
+
+
+def test_a_fixed_dante_address_is_written_into_the_identity(tmp_path):
+    box = BOX.replace("MEDIABOX_DANTE_IP=none", "MEDIABOX_DANTE_IP=10.77.7.115")
+    services, boxes = M.load_facts(fact_root(tmp_path, boxes={"box1": box}))
+    assert M.identity("box1", boxes) == {"name": "box1", "venue": "snv",
+                                         "addresses": ["10.0.0.5", "10.77.7.115"]}
+    dhcp = BOX.replace("MEDIABOX_DANTE_IP=none", "MEDIABOX_DANTE_IP=dhcp")
+    (tmp_path / "mediabox-boxes" / "box1.env").write_text(dhcp)
+    services, boxes = M.load_facts(tmp_path)
+    assert M.identity("box1", boxes)["addresses"] == ["10.0.0.5"], "a DHCP leg has no address to write"
