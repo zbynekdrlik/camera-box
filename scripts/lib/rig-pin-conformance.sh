@@ -299,8 +299,9 @@ rig_pin_conformance_gate() {
   fi
   rig_pin_plan "$dir" "$strih" "$stream" || true
   # issue 1592: a camera input with no capture window yet / a page that does not answer (a camera-box that
-  # is starting: the E2E's parity align may have just restarted it) is the python's exit 3 -- re-read the
-  # boxes like the scenes, at most RIG_PIN_SCENE_TRIES reads RIG_PIN_SCENE_WAIT_S apart.
+  # is starting: the E2E's parity align may have just restarted it) / a black picture (the painter align
+  # blanks the filmed monitor while it swaps the painter) is the python's exit 3 -- re-read the boxes like
+  # the scenes, at most RIG_PIN_SCENE_TRIES reads RIG_PIN_SCENE_WAIT_S apart.
   local tries wait try out_boxes=""
   tries="$(_rig_pin_count "${RIG_PIN_SCENE_TRIES-}" 3)"
   wait="$(_rig_pin_count "${RIG_PIN_SCENE_WAIT_S-}" 10)"
@@ -310,7 +311,7 @@ rig_pin_conformance_gate() {
     rc=0
     out_boxes="$(python3 "$here/rig_pin_conformance.py" boxes --dir "$dir")" || rc=$?
     [ "$rc" -eq 3 ] && [ "$try" -lt "$tries" ] || break
-    echo "[pin] a camera input has no capture window yet (read $try of $tries) -- camera-box may be starting, re-reading in ${wait} s"
+    echo "[pin] a camera input is not settled yet (read $try of $tries): no capture window, or a black picture while camera-box or the painter restarts -- re-reading in ${wait} s"
     sleep "$wait"
   done
   printf '%s\n' "$out_boxes"

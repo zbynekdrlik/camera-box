@@ -215,9 +215,12 @@ INPUT_WINDOW_MAX_AGE_S = 30
 INPUT_WINDOW_FPS_MIN, INPUT_WINDOW_FPS_MAX = 55.0, 65.0
 INPUT_NEEDS = f"needs {INPUT_WIDTH}x{INPUT_HEIGHT} @ 60"
 # The input FAILs that heal by themselves within seconds: a camera-box that is starting (no 5-s window
-# folded yet) or restarting (its page does not answer). The E2E calls the gate right after its parity
-# align may have restarted camera-box, so `boxes` exits EXIT_HEALABLE and the lib re-reads.
-INPUT_HEALABLE = ("no 5-s capture window yet", "the input could not be read (unreadable")
+# folded yet) or restarting (its page does not answer), and a black picture: the E2E calls the gate right
+# after its parity aligns, and the painter align blanks the monitor the cameras film while it swaps the
+# painter (release E2E 49234799519, 14.12.2026: cam2/cam3/cam5 read black p99=19 seven seconds after the
+# swap, p99=255 a minute later). `boxes` exits EXIT_HEALABLE and the lib re-reads; a picture that stays
+# black through every read still FAILs. A wrong format or rate never heals.
+INPUT_HEALABLE = ("no 5-s capture window yet", "the input could not be read (unreadable", "the picture is black")
 # The first 5-s window of a run also holds the capture start-up (the window clock starts before the first
 # dequeue), so it may read under the rate band, or black while a receiver syncs: a window-derived FAIL of a
 # read this soon after `run_start` is the healable "no window yet" (re-read), never final.
