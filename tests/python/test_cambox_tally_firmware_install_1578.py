@@ -166,3 +166,6 @@ def test_setup_and_verify_wire_it():
     assert 0 <= be < verify.index("# (q) .bak cruft drift")
     # an unreadable pin is a FAIL by name, never a verdict against nothing
     assert verify.index('elif [ -z "$TALLY_WANT" ] || [ -z "$TALLY_FW_WANT" ]; then') > be
+    # the release is read only for a box that answered: an unreachable box never fetches it
+    gate = verify.index('if [ "$berc" -eq 0 ]; then')
+    assert verify.index('TALLY_BLOCK="$(ssh_box') < gate < verify.index('cambox_tally_want_sha "$HERE/.."') < be

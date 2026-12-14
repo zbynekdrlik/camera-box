@@ -2003,9 +2003,12 @@ fi
 # marker to (q).
 berc=0
 TALLY_BLOCK="$(ssh_box "$(cambox_tally_gather_snippet)")" || berc=$?
-TALLY_WANT="$(cambox_tally_want_sha "$HERE/..")" || TALLY_WANT=""
-TALLY_FW_WANT="$(tally_fw_want "$HERE/..")" || TALLY_FW_WANT=""
-TALLY_VERDICT="$(cambox_tally_verdict "$TALLY_BLOCK" "$TALLY_WANT" "$TALLY_FW_WANT")"
+TALLY_WANT="" TALLY_FW_WANT="" TALLY_VERDICT=""
+if [ "$berc" -eq 0 ]; then   # the release is read (fetched once into the tree) only for a box that answered
+  TALLY_WANT="$(cambox_tally_want_sha "$HERE/..")" || TALLY_WANT=""
+  TALLY_FW_WANT="$(tally_fw_want "$HERE/..")" || TALLY_FW_WANT=""
+  TALLY_VERDICT="$(cambox_tally_verdict "$TALLY_BLOCK" "$TALLY_WANT" "$TALLY_FW_WANT")"
+fi
 if [ "$berc" -ne 0 ]; then
   fail "could not read cambox-tally over SSH (rc=$berc, issue 1578)"
 elif [ -z "$TALLY_WANT" ] || [ -z "$TALLY_FW_WANT" ]; then
