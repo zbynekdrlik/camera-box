@@ -26,6 +26,7 @@ NOBLE = {
     "kernel_flavour": "linux-lowlatency-hwe-24.04",
     "kernel_image_meta": "linux-image-generic-hwe-24.04",
     "kernel_headers_meta": "linux-headers-generic-hwe-24.04",
+    "time_daemon_meta": "",
 }
 RESOLUTE = {
     "version_id": "26.04",
@@ -33,6 +34,7 @@ RESOLUTE = {
     "kernel_flavour": "linux-lowlatency-7.0",
     "kernel_image_meta": "linux-image-generic-7.0",
     "kernel_headers_meta": "linux-headers-generic-7.0",
+    "time_daemon_meta": "ubuntu-minimal",
 }
 
 RESOLUTE_OS_RELEASE = """PRETTY_NAME="Ubuntu 26.04 LTS"
