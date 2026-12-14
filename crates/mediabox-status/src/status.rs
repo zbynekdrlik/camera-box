@@ -529,8 +529,8 @@ mod tests {
                 "svc: u0.service is failed although it starts at boot (enabled)",
             ),
             (
-                facts(vec![props("loaded", "inactive", "static")], None),
-                "u0.service is inactive although it starts at boot (static)",
+                facts(vec![props("loaded", "inactive", "enabled-runtime")], None),
+                "u0.service is inactive although it starts at boot (enabled-runtime)",
             ),
             (
                 facts(vec![Err("Failed to connect to bus".into())], None),
@@ -561,6 +561,28 @@ mod tests {
                 texts(&p).iter().any(|t| t.contains(needle)),
                 "{needle}: {p:?}"
             );
+        }
+    }
+
+    #[test]
+    fn only_an_enabled_unit_starts_at_boot() {
+        // static / indirect / linked / alias / generated / transient units start only when something
+        // pulls them in: one that is not running is listed, never "inactive although it starts".
+        for file in [
+            "static",
+            "indirect",
+            "linked",
+            "linked-runtime",
+            "alias",
+            "generated",
+            "transient",
+        ] {
+            let (_, p) = assemble_service(&facts(vec![props("loaded", "inactive", file)], None));
+            assert!(p.is_empty(), "{file}: {p:?}");
+        }
+        for file in ["enabled", "enabled-runtime"] {
+            let (_, p) = assemble_service(&facts(vec![props("loaded", "inactive", file)], None));
+            assert_eq!(box_health(&p), Health::Warn, "{file}");
         }
     }
 
