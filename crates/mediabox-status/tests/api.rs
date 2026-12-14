@@ -680,3 +680,59 @@ fn readers_that_hang_up_never_cancel_the_gather() {
         b.log()
     );
 }
+
+fn service_lines(b: &FakeBox) -> Vec<String> {
+    b.agent_log()
+        .lines()
+        .filter(|l| l.contains("service changed"))
+        .map(str::to_string)
+        .collect()
+}
+
+#[test]
+fn at_info_a_service_is_logged_only_when_its_facts_change() {
+    // The camboxes keep their journal in RAM (20M, scripts/lib/log-diet.sh): a status read every few
+    // seconds must not write a line per service each time.
+    let mut b = FakeBox::new();
+    b.add_user("operator");
+    for u in [
+        "capture.service",
+        "dsync.service",
+        "mediabox-status.service",
+    ] {
+        b.unit("system", u, true, "active");
+    }
+    b.write_manifest(&manifest(
+        &b,
+        "http://127.0.0.1:1/v",
+        "http://127.0.0.1:1/i",
+    ));
+    b.write_identity(IDENTITY);
+    b.start_logging("info");
+    let wait = || std::thread::sleep(std::time::Duration::from_millis(1600));
+    let _ = b.get("/api/status");
+    let first = service_lines(&b);
+    assert_eq!(first.len(), 6, "every service once: {first:?}");
+    wait();
+    let _ = b.get("/api/status");
+    assert_eq!(
+        service_lines(&b).len(),
+        6,
+        "nothing changed, nothing logged"
+    );
+    b.unit("system", "capture.service", true, "failed");
+    wait();
+    let _ = b.get("/api/status");
+    let now = service_lines(&b);
+    assert_eq!(now.len(), 7, "{now:?}");
+    assert!(
+        now[6].contains("service=capture") && now[6].contains("failed"),
+        "{}",
+        now[6]
+    );
+    assert!(
+        !b.agent_log().contains("DEBUG"),
+        "no debug line at info: {}",
+        b.agent_log()
+    );
+}

@@ -188,8 +188,13 @@ impl FakeBox {
         fs::write(self.path().join("machine.json"), text).unwrap();
     }
 
-    /// Start the agent on a free loopback port, PATH = the stubs first.
+    /// Start the agent on a free loopback port, PATH = the stubs first, logging at debug.
     pub fn start(&mut self) {
+        self.start_logging("debug");
+    }
+
+    /// Start the agent with RUST_LOG = LEVEL (the unit's own level is `info`).
+    pub fn start_logging(&mut self, level: &str) {
         let p = self.path().to_path_buf();
         let path = format!(
             "{}:{}",
@@ -205,7 +210,7 @@ impl FakeBox {
             .env("PATH", path)
             .env("FAKE_BOX", &p)
             .env("MEDIABOX_FS_ROOT", p.join("root"))
-            .env("RUST_LOG", "debug")
+            .env("RUST_LOG", level)
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::from(log))

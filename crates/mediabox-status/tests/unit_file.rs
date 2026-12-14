@@ -37,6 +37,12 @@ fn the_unit_runs_the_agent_with_its_own_defaults() {
     assert_eq!(flag("--manifest"), Some(DEFAULT_MANIFEST));
     assert_eq!(argv.len(), 5, "only --listen and --manifest: {argv:?}");
     assert!(d.contains(&("Restart".into(), "always".into())));
+    // A status read every few seconds; a camera box's journal lives in a 20M RAM store: info by default,
+    // debug only on demand.
+    assert!(
+        d.contains(&("Environment".into(), "RUST_LOG=info".into())),
+        "{d:?}"
+    );
     assert!(d.contains(&("WantedBy".into(), "multi-user.target".into())));
 }
 
