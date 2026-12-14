@@ -12,7 +12,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
-from tally_release_fake_1599 import IMAGES, SERVICE, fake_release_env, served, sha
+from tally_release_fake_1599 import IMAGES, SERVICE, fake_release_env, served, sha, want_line
 
 REPO = Path(__file__).resolve().parent.parent.parent
 LIB = REPO / "scripts" / "lib" / "tally-release.sh"
@@ -171,13 +171,15 @@ def test_the_default_cache_is_the_trees_git_ignored_dir(tmp_path):
     assert "tally-release/" in (REPO / ".gitignore").read_text().splitlines()
 
 
-def test_the_firmware_want_line_is_read_from_the_pin_alone(tmp_path):
+def test_the_firmware_want_line_carries_the_pinned_dirs_manifest(tmp_path):
     env = fake_release_env(tmp_path, fw_version="7")
-    shutil.rmtree(served(env))                                  # no network needed
     r = _lib('tally_fw_want "$1"', str(REPO), env=env, lib=FWLIB)
     assert r.returncode == 0, r.stderr
     words = r.stdout.split()
-    assert words[:2] == ["7", "v9.9.9"] and len(words) == 5
+    assert words[:2] == ["7", "v9.9.9"] and len(words) == 6
+    assert r.stdout.strip() == want_line(env)
+    shutil.rmtree(served(env))                                  # once fetched, the cache serves it
+    assert _lib('tally_fw_want "$1"', str(REPO), env=env, lib=FWLIB).stdout == r.stdout
 
 
 # --- scripts/tally-set-id.sh: the release's tool, --host from the fleet table ------------------------

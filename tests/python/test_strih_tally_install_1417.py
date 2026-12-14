@@ -480,6 +480,14 @@ def test_an_installed_image_that_is_not_the_pins_fails_the_firmware_row(box):
     assert row[0] == "FAIL" and IMAGES[1] + " is not the pinned image" in row[1], row
 
 
+def test_a_changed_flasher_fails_the_firmware_row(box):
+    _healthy(box)
+    esptool = box.fwroot / "usr/local/lib/camera-box/tally/flasher/esptool.py"
+    esptool.write_text("# another esptool\n")
+    row = box.rows()[3]
+    assert row[0] == "FAIL" and "is not the pinned release's" in row[1], row
+
+
 def test_two_lights_with_one_id_fail_the_lights_row(box):
     _healthy(box)
     box.close()

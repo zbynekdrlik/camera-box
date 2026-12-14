@@ -145,7 +145,7 @@ env = {"PATH": os.environ["BOX_PATH"], "FAKE_STATE": os.environ["FAKE_STATE"], "
 if rest == ["bash", "-s"]:
     sys.exit(subprocess.run(["/bin/bash", "-s"], env=env).returncode)
 cmd = " ".join(rest)
-for d in ("/usr/local/", "/etc/camera-box/"):  # the read-back reads the box's own paths
+for d in ("/usr/local/", "/etc/camera-box/", "/etc/systemd/system/"):  # the read-back reads the box's own paths
     cmd = cmd.replace(d, os.environ["CAMBOX_TALLY_ROOT"] + d)
 sys.exit(subprocess.run(["/bin/bash", "-c", cmd], env=env).returncode)
 '''

@@ -77,19 +77,21 @@ def test_install_takes_the_pinned_release_files_and_enables_the_unit(tmp_path):
     assert not (tmp_path / "root2").exists()
 
 
-def test_the_wanted_copy_is_the_pinned_release_cambox_tally(tmp_path):
+def test_the_wanted_copy_is_the_pinned_release_cambox_tally_and_its_unit(tmp_path):
     env = fake_release_env(tmp_path, service={"scripts/cambox_tally.py": "# another fake cambox_tally\n"})
     r = _bash('cambox_tally_want_sha "$1"', str(REPO), env=env)
     assert r.returncode == 0, r.stderr
     p = tmp_path / "x.py"
     p.write_text("# another fake cambox_tally\n")
-    assert r.stdout.strip() == sha(p)
+    u = tmp_path / "x.service"
+    u.write_text(SERVICE["systemd/cambox-tally.service"])
+    assert r.stdout.split() == [sha(p), sha(u)]
 
 
-WANT = "3 v9.9.9 " + " ".join(c * 64 for c in "abc")
-GOOD = ("SHA cafe\nENABLED enabled\nACTIVE active\nFWVER 3\n"
+WANT = "3 v9.9.9 " + " ".join(c * 64 for c in "abcd")
+GOOD = ("SHA cafe\nUNITSHA beef\nENABLED enabled\nACTIVE active\nFWVER 3\n"
         + "".join("FWSHA %s %s\n" % (img, c * 64) for img, c in zip(IMAGES, "abc"))
-        + "FLASHER ok\nCONF 600:root\n")
+        + "FWMANIFEST " + "d" * 64 + "\nCONF 600:root\n")
 
 
 def test_verdict_grades_the_firmware_only_when_asked():
@@ -99,10 +101,20 @@ def test_verdict_grades_the_firmware_only_when_asked():
     assert v(GOOD) == "ok"
     assert v(GOOD.replace("FWVER 3", "FWVER 2"), WANT) == "tally firmware v2 installed, the tally pin v9.9.9 carries v3"
     assert "want 600:root" in v(GOOD.replace("CONF 600:root", "CONF 644:root"), WANT)
-    assert "flashers" in v(GOOD.replace("FLASHER ok", "FLASHER missing"), WANT)
+    assert "is not the pinned release's" in v(GOOD.replace("FWMANIFEST " + "d" * 64, "FWMANIFEST " + "e" * 64), WANT)
     assert "is not the pinned image" in v(GOOD.replace("b" * 64, "f" * 64), WANT)
     assert v(GOOD.replace("FWVER 3", "FWVER none")) == "ok"  # the 2-argument call ignores it
     assert "is-active" in v(GOOD.replace("ACTIVE active", "ACTIVE failed"), WANT)
+
+
+def test_the_unit_is_graded_against_the_pinned_release():
+    def v(block, want):
+        return _bash('cambox_tally_verdict "$@"', block, want, WANT).stdout.strip()
+    assert v(GOOD, "cafe beef") == "ok"
+    assert v(GOOD, "cafe f00d") == ("/etc/systemd/system/cambox-tally.service differs from the pinned tally "
+                                    "release's systemd/cambox-tally.service (sha beef != f00d)")
+    assert "cambox-tally.service is not installed" in v(GOOD.replace("UNITSHA beef", "UNITSHA none"), "cafe beef")
+    assert v(GOOD, "cafe") == "ok"                       # a one-word want grades the helper only
 
 
 def _verdict(block, want="a" * 64):
@@ -123,8 +135,9 @@ def test_verdict_ok_only_for_the_same_copy_enabled_and_running():
 
 def test_gather_snippet_keeps_the_service_lines_first_then_the_firmware():
     snip = _bash("cambox_tally_gather_snippet").stdout
-    assert snip.index('"SHA ') < snip.index('"ACTIVE ') < snip.index('"FWVER ') < snip.index('"FWSHA ') \
-        < snip.index('"CONF ')
+    assert snip.index('"SHA ') < snip.index('"UNITSHA ') < snip.index('"ACTIVE ') < snip.index('"FWVER ') \
+        < snip.index('"FWSHA ') < snip.index('"FWMANIFEST ') < snip.index('"CONF ')
+    assert "FLASHER" not in snip
 
 
 def test_gather_snippet_reads_the_box_through_its_tools(tmp_path):
@@ -137,7 +150,7 @@ def test_gather_snippet_reads_the_box_through_its_tools(tmp_path):
     snippet = _bash("cambox_tally_gather_snippet").stdout
     out = subprocess.run(["bash", "-c", snippet], capture_output=True, text=True, check=True,
                          env={"PATH": f"{stub}:/usr/bin:/bin"}).stdout
-    assert out.split("\n")[:3] == ["SHA cafe", "ENABLED enabled", "ACTIVE active"]
+    assert out.split("\n")[:4] == ["SHA cafe", "UNITSHA cafe", "ENABLED enabled", "ACTIVE active"]
     assert "FWSHA tally-firmware-esp32s3-ota.bin cafe" in out.split("\n")
 
 
@@ -150,6 +163,30 @@ def test_a_real_install_grades_ok_against_the_fake_pin(tmp_path):
     r = _bash(script, str(root), str(REPO), env=env)
     assert r.returncode == 0 and r.stdout.strip() == "ok", r.stdout + r.stderr
     assert want_line(env).startswith("3 v9.9.9 ")
+
+
+def test_a_real_install_of_the_helper_unit_and_firmware_grades_ok_and_a_changed_unit_fails(tmp_path):
+    env = fake_release_env(tmp_path)
+    fake = tmp_path / "bin"
+    fake.mkdir()
+    (fake / "systemctl").write_text('#!/bin/sh\ncase "$1" in is-enabled) echo enabled ;; is-active) echo active ;; esac\n'
+                                    'exit 0\n')
+    (fake / "systemctl").chmod(0o755)
+    root = tmp_path / "root"
+    paths = ('CAMBOX_TALLY_BIN_PATH="$2$CAMBOX_TALLY_BIN_PATH"; CAMBOX_TALLY_SERVICE_PATH="$2$CAMBOX_TALLY_SERVICE_PATH"; '
+             'TALLY_FW_DIR="$2$TALLY_FW_DIR"; TALLY_FW_CONF="$2$TALLY_FW_CONF"; ')
+    e = {**env, "PATH": f"{fake}:{os.environ['PATH']}"}
+    r = _bash(paths + 'cambox_tally_install "$1" && cambox_tally_firmware_install "$1" "$2"', str(REPO), str(root), env=e)
+    assert r.returncode == 0, r.stderr
+    grade = paths + ('b="$(bash -c "$(cambox_tally_gather_snippet)")"; '
+                     'cambox_tally_verdict "$b" "$(cambox_tally_want_sha "$1")" "$(tally_fw_want "$1")"')
+    out = _bash(grade, str(REPO), str(root), env=e).stdout.strip()
+    owner = subprocess.run(["id", "-un"], capture_output=True, text=True).stdout.strip()
+    assert out == ("ok" if owner == "root" else "%s is '600:%s', want 600:root" % (root / "etc/camera-box/tally-wifi.conf", owner))
+    unit = root / "etc/systemd/system/cambox-tally.service"
+    unit.write_text(unit.read_text() + "CPUAffinity=3\n")
+    out = _bash(grade, str(REPO), str(root), env=e).stdout.strip()
+    assert out.startswith("%s differs from the pinned tally release's systemd/cambox-tally.service" % unit), out
 
 
 def test_setup_and_verify_wire_it():

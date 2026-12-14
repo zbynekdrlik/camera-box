@@ -127,7 +127,22 @@ def served(env):
     return Path(env["TALLY_RELEASE_URL"][len("file://"):]) / tag
 
 
+def manifest(d):
+    """The firmware dir's manifest digest, computed independently of the lib: sha256 over the
+    `sha256sum` lines (`<sha>  ./<path>`) of every regular file under D, sorted by path bytes."""
+    d = Path(d)
+    rels = sorted("./" + p.relative_to(d).as_posix() for p in d.rglob("*") if p.is_file() and not p.is_symlink())
+    return hashlib.sha256("".join("%s  %s\n" % (sha(d / r[2:]), r) for r in rels).encode()).hexdigest()
+
+
+def fake_firmware_dir(env):
+    """The firmware dir the fake release packed (after any fw_edit)."""
+    return Path(env["TALLY_RELEASE_URL"][len("file://"):]) / "work" / "tally-firmware"
+
+
 def want_line(env):
-    """The tally_fw_want line of the fake pin: version, tag, the three image sha256."""
+    """The tally_fw_want line of the fake pin: version, tag, the three image sha256, the manifest of
+    the pinned firmware dir."""
     kv = dict(ln.split("=", 1) for ln in Path(env["TALLY_RELEASE_PIN_FILE"]).read_text().splitlines() if "=" in ln)
-    return " ".join([kv["TALLY_FIRMWARE_VERSION"], kv["TALLY_RELEASE_TAG"], *(kv[IMAGE_KEYS[i]] for i in IMAGES)])
+    return " ".join([kv["TALLY_FIRMWARE_VERSION"], kv["TALLY_RELEASE_TAG"], *(kv[IMAGE_KEYS[i]] for i in IMAGES),
+                     manifest(fake_firmware_dir(env))])
