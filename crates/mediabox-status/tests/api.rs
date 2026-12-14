@@ -762,3 +762,51 @@ fn a_caller_that_hangs_up_mid_window_never_leaves_the_root_writable() {
         "the off landed"
     );
 }
+
+#[test]
+fn a_sigterm_mid_window_lets_the_change_finish_first() {
+    use std::io::Write;
+    let mut b = healthy_box("ro");
+    b.knob("disable_sleep", "1");
+    b.clear_log();
+    let body = r#"{"state":"off"}"#;
+    let mut s = std::net::TcpStream::connect(b.addr.unwrap()).unwrap();
+    write!(
+        s,
+        "PUT /api/services/capture HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer {TOKEN}\r\n\
+         Content-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+        body.len()
+    )
+    .unwrap();
+    b.wait_log("systemctl disable --no-reload capture.service root=rw");
+    // The caller is gone (no request in flight for the graceful shutdown to wait on) and the agent
+    // is told to stop while the window is open.
+    drop(s);
+    std::thread::sleep(std::time::Duration::from_millis(100));
+    let pid = b.agent.as_ref().unwrap().id().to_string();
+    let killed = std::process::Command::new("kill")
+        .args(["-TERM", &pid])
+        .status()
+        .unwrap();
+    assert!(killed.success());
+    let status = b.agent.as_mut().unwrap().wait().unwrap();
+    assert!(
+        status.success(),
+        "a clean exit after the change: {status:?}"
+    );
+    assert_eq!(
+        b.root(),
+        "ro",
+        "the window was closed before exiting: {:?}",
+        b.log()
+    );
+    assert!(b
+        .log()
+        .iter()
+        .any(|l| l.starts_with("systemctl daemon-reload")));
+    assert!(
+        b.agent_log().contains("service switch"),
+        "{}",
+        b.agent_log()
+    );
+}
