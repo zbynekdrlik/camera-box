@@ -236,26 +236,6 @@ pub fn assemble_service(f: &ServiceFacts) -> (ServiceStatus, Vec<Problem>) {
     (s, problems)
 }
 
-/// Pure: a read-only box whose root does not read `ro` (an rw window is open, or it is stuck
-/// writable: the issue-1405 state), or whose root mode is unreadable.
-pub fn root_problem(
-    machine: &str,
-    declared: manifest::RootDecl,
-    mode: &crate::rootfs::RootMode,
-) -> Option<Problem> {
-    use crate::rootfs::RootMode;
-    match (declared, mode) {
-        (manifest::RootDecl::Ro, RootMode::Rw) => Some(Problem::warn(format!(
-            "the root of {machine} reads rw although it runs read-only: an rw window is open, or the \
-             root is stuck writable (find the writer: fuser -vm /)"
-        ))),
-        (_, RootMode::Unknown(why)) => Some(Problem::warn(format!(
-            "the root's mount mode is unreadable: {why}"
-        ))),
-        _ => None,
-    }
-}
-
 /// Pure: the worst severity, `ok` without problems.
 pub fn box_health(problems: &[Problem]) -> Health {
     problems
@@ -365,11 +345,6 @@ pub async fn machine_status(cfg: &Config, run_id: &str) -> StatusDoc {
             (hostname(), None, None, Vec::new())
         }
     };
-    if let Ok(m) = &manifest {
-        if let Some(p) = root_problem(&m.machine, m.root, &crate::rootfs::read_root_mode().await) {
-            problems.push(p);
-        }
-    }
     let addresses = match addresses::read().await {
         Ok(a) => a,
         Err(e) => {
@@ -377,11 +352,6 @@ pub async fn machine_status(cfg: &Config, run_id: &str) -> StatusDoc {
             Vec::new()
         }
     };
-    if let Err(e) = crate::token::load(&cfg.token_path) {
-        problems.push(Problem::warn(format!(
-            "switching is not set up on this box: {e}"
-        )));
-    }
     let health = box_health(&problems);
     tracing::debug!(health = health.as_str(), problems = ?problems, "status");
     StatusDoc {
@@ -598,22 +568,6 @@ mod tests {
             ["svc: switched off but u0.service still runs (active)"],
             "a switched-off service's version is no problem, even while it still runs"
         );
-    }
-
-    #[test]
-    fn a_read_only_box_with_a_writable_root_is_a_problem() {
-        use crate::manifest::RootDecl;
-        use crate::rootfs::RootMode;
-        assert_eq!(root_problem("cam2", RootDecl::Ro, &RootMode::Ro), None);
-        assert_eq!(root_problem("strih-snv", RootDecl::Rw, &RootMode::Rw), None);
-        assert_eq!(root_problem("strih-snv", RootDecl::Rw, &RootMode::Ro), None);
-        let p = root_problem("cam2", RootDecl::Ro, &RootMode::Rw).unwrap();
-        assert_eq!(p.severity, Health::Warn);
-        assert!(p
-            .text
-            .contains("the root of cam2 reads rw although it runs read-only"));
-        let p = root_problem("cam2", RootDecl::Rw, &RootMode::Unknown("x".into())).unwrap();
-        assert!(p.text.contains("unreadable: x"));
     }
 
     #[test]

@@ -2,9 +2,7 @@
 
 use clap::Parser;
 use mediabox_status::http::{router, AppState};
-use mediabox_status::{
-    Config, DEFAULT_LISTEN, DEFAULT_MANIFEST, DEFAULT_SYSTEM_CONTROL_DIR, DEFAULT_TOKEN_FILE,
-};
+use mediabox_status::{Config, DEFAULT_LISTEN, DEFAULT_MANIFEST};
 use std::io::Write;
 use std::net::SocketAddr;
 use std::path::PathBuf;
@@ -12,10 +10,7 @@ use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 #[derive(Parser, Debug)]
-#[command(
-    version,
-    about = "Media-box status + service switch agent (issue 1602)"
-)]
+#[command(version, about = "Media-box machine status agent (issue 1602)")]
 struct Args {
     /// Address to serve on (port 0 = any free port; the bound address is printed on stdout).
     #[arg(long, default_value = DEFAULT_LISTEN)]
@@ -23,12 +18,6 @@ struct Args {
     /// The services manifest written by setup (scripts/mediabox_manifest.py).
     #[arg(long, default_value = DEFAULT_MANIFEST)]
     manifest: PathBuf,
-    /// The root-only file holding the rig's switch token.
-    #[arg(long, default_value = DEFAULT_TOKEN_FILE)]
-    token_file: PathBuf,
-    /// The system manager's control directory (where an off switch writes its mask link).
-    #[arg(long, default_value = DEFAULT_SYSTEM_CONTROL_DIR)]
-    system_control_dir: PathBuf,
 }
 
 async fn shutdown_signal() {
@@ -74,16 +63,12 @@ async fn main() -> std::process::ExitCode {
     let run_id: Arc<str> = format!("{started:x}-{:x}", std::process::id()).into();
     let cfg = Config {
         manifest_path: args.manifest,
-        token_path: args.token_file,
-        system_control_dir: args.system_control_dir,
     };
     tracing::info!(
         version = mediabox_status::version::SELF_VERSION,
         run_id = %run_id,
         listen = %args.listen,
         manifest = %cfg.manifest_path.display(),
-        token_file = %cfg.token_path.display(),
-        system_control_dir = %cfg.system_control_dir.display(),
         "mediabox-status starting"
     );
     let listener = match tokio::net::TcpListener::bind(args.listen).await {
@@ -106,23 +91,14 @@ async fn main() -> std::process::ExitCode {
         tracing::warn!(error = %e, "cannot flush stdout");
     }
     tracing::info!(%bound, "serving");
-    let change = Arc::new(tokio::sync::Mutex::new(()));
     let state = AppState {
         cfg: Arc::new(cfg),
-        change: change.clone(),
         run_id,
     };
-    let app = router(state).into_make_service_with_connect_info::<SocketAddr>();
+    let app = router(state);
     let served = axum::serve(listener, app)
         .with_graceful_shutdown(shutdown_signal())
         .await;
-    // A switch runs in its own task (its caller may have hung up, so no request is left for the
-    // graceful shutdown to wait on). Exiting now would cancel it, possibly inside an open rw window:
-    // wait until it holds the change lock no more.
-    if change.try_lock().is_err() {
-        tracing::warn!("stopping: a service switch is still running, waiting for it to finish");
-    }
-    drop(change.lock().await);
     tracing::info!("stopped");
     match served {
         Ok(()) => std::process::ExitCode::SUCCESS,

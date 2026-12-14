@@ -1,41 +1,46 @@
 [Unit]
-Description=mediabox-status - the media box's status + service switch (issue 1602)
+Description=mediabox-status - the machine service of a media box (rig-service contract v2 section 4, issue 1602)
 Documentation=https://github.com/zbynekdrlik/camera-box/issues/1602
 After=network-online.target
 Wants=network-online.target
 StartLimitIntervalSec=0
 
-# GET /api/status + GET /api/machines (open on the rig LAN, like every status endpoint) and
-# PUT /api/services/<id> (the rig's bearer token, /etc/mediabox/switch-token, root-only 0600).
-# The manifest /etc/mediabox/services.json is written by setup from the box facts
-# (scripts/mediabox_manifest.py). Installed + verified by setup-device / setup-strih (issue 1602
-# step 4); until then this file is the reviewed unit only.
+# GET /api/status + GET /api/machines (open on the rig LAN, like every status endpoint). It
+# switches nothing: each service owns its own on/off (airuleset#1484). It READS the manifest
+# /etc/mediabox/services.json (setup writes it from the box facts, scripts/mediabox_manifest.py),
+# systemd (systemctl show) and each service's own status. Installed + verified by setup-device /
+# setup-strih (issue 1602 step 4); until then this file is the reviewed unit only.
 
 [Service]
 Type=simple
-ExecStart=/usr/local/bin/mediabox-status --listen 0.0.0.0:8893 --manifest /etc/mediabox/services.json --token-file /etc/mediabox/switch-token --system-control-dir /etc/systemd/system.control
+ExecStart=/usr/local/bin/mediabox-status --listen 0.0.0.0:8893 --manifest /etc/mediabox/services.json
 Restart=always
 RestartSec=2
-# A stop waits for a running switch to finish (main.rs), so a restart never leaves a read-only
-# root inside an open rw window; this bounds that wait above the default 90 s.
-TimeoutStopSec=300
 
-# Root: it switches system units (systemctl), writes the mask links into the managers' control
-# directories, talks to a user manager (`systemctl --user -M <user>@`) and opens the read-only
-# root's rw window (mount -o remount,rw|ro /).
+# Root, only to read a USER manager's unit (the operator's strih-obs.service): `systemctl --user -M
+# <user>@` asks the system manager for a transient bridge unit, a privileged call. Everything else
+# it does is unprivileged reading, so the filesystem is read-only to it and nothing else is opened.
 User=root
 
 # Lowest priority, never realtime: a capture, a sender or OBS on the same box always wins.
 Nice=19
 CPUWeight=20
 
-# Hardening that keeps the HOST mount namespace. No ProtectSystem / ProtectHome / PrivateTmp /
-# ReadWritePaths / PrivateDevices / ProtectKernel*: each of them gives the service its own mount
-# namespace, where `mount -o remount,ro /` and `findmnt` act on and read the SERVICE's view of /,
-# not the box's: the ro window could then "verify" a root the box itself still has writable.
+# It writes nothing anywhere (its log goes to the journal).
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
 NoNewPrivileges=yes
 RestrictRealtime=yes
 RestrictSUIDSGID=yes
+RestrictNamespaces=yes
 LockPersonality=yes
 MemoryDenyWriteExecute=yes
 SystemCallArchitectures=native
