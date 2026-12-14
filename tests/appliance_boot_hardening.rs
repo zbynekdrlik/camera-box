@@ -315,7 +315,8 @@ fn extract_shell_function(script: &str, name: &str) -> Option<String> {
 ///    scripts/lib/rt-kernel-plan.sh), so it holds that line's metas, never the GA 6.8 ones.
 #[test]
 fn base_image_builder_holds_the_appliance_kernel() {
-    const HOLD_CMD: &str = "apt-mark hold $(rt_kernel_line_held_metas)";
+    // issue 1598: the line of the release the image is built for (the chroot setup.sh's $1)
+    const HOLD_CMD: &str = "apt-mark hold $(rt_kernel_line_held_metas \"$APPLIANCE_RELEASE\")";
     const GA_HOLD_CMD: &str =
         "apt-mark hold linux-image-generic linux-headers-generic linux-generic";
     let body = read(BASE_IMAGE_BUILDER);

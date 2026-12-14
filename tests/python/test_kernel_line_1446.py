@@ -424,7 +424,8 @@ def _chroot_setup(text):
 def test_create_usb_installs_the_flavour_from_the_lib_never_the_ga_image():
     setup = _code(_chroot_setup(_read(CREATE_USB)))
     assert "source /tmp/rt-kernel-plan.sh" in setup
-    assert 'KERNEL_FLAVOUR="$(rt_kernel_flavour)"' in setup
+    # issue 1598: the flavour of the release the image is built for (setup.sh's $1)
+    assert 'KERNEL_FLAVOUR="$(rt_kernel_flavour "$APPLIANCE_RELEASE" || true)"' in setup
     install = setup[setup.find("apt-get install -y"):]
     install = install[:install.find("\n\n")]
     assert '"$KERNEL_FLAVOUR"' in install, install
@@ -435,7 +436,7 @@ def test_create_usb_installs_the_flavour_from_the_lib_never_the_ga_image():
 def test_create_usb_holds_the_hwe_metas_never_the_ga_ones():
     text = _read(CREATE_USB)
     setup = _code(_chroot_setup(text))
-    assert "apt-mark hold $(rt_kernel_line_held_metas)" in setup
+    assert 'apt-mark hold $(rt_kernel_line_held_metas "$APPLIANCE_RELEASE")' in setup
     assert GA_HOLD not in _code(text)
     # the #295 kernel guard stays: unattended upgrades off + the kernel blacklist + the saved default
     for kept in ("20auto-upgrades", 'APT::Periodic::Unattended-Upgrade "0"',
@@ -450,7 +451,7 @@ def test_create_usb_verifies_the_line_inside_the_chroot():
     assert 'rt_kernel_pkg_installed "$(dpkg-query -W -f=\'${Status}\' "$KERNEL_FLAVOUR"' in tail
     assert "preempt=full" in tail and "/boot/grub/grub.cfg" in tail
     # the best-effort hold is CHECKED: every held meta must read `hold ok installed`
-    assert "for _m in $(rt_kernel_line_held_metas); do" in tail
+    assert 'for _m in $(rt_kernel_line_held_metas "$APPLIANCE_RELEASE"); do' in tail
     assert '!= "hold ok installed" ]' in tail
 
 
