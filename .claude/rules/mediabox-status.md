@@ -30,7 +30,9 @@ service's on/off request goes to that service's project.
   `SERVICE_VERSION` (`status` | `self` | `command:<abs> [args]` | `file:<abs> [key]`). The machine
   service's own fact says `SERVICE_APP=machine`. No fact says whether a service is on.
 - `scripts/mediabox-boxes/<name>.env`: one file per BOX: `MEDIABOX_NAME` (= stem = rig name),
-  `MEDIABOX_VENUE`, `MEDIABOX_LAN_IP`, `MEDIABOX_DANTE_IP` (`none` | `dhcp` | an IPv4),
+  `MEDIABOX_VENUE`, `MEDIABOX_LAN_IP` (`strih-fact` on an OBS box = the `STRIH_IP` of its
+  `scripts/strih-boxes/<name>.env`: issue 1584's guard `tests/python/test_fleet_address_literals_1584.py` allows an SNV PC
+  address only on its fact line, so never copy it here; the crate's fixtures use 192.0.2.x for the same reason), `MEDIABOX_DANTE_IP` (`none` | `dhcp` | an IPv4),
   `MEDIABOX_SERVICES` (must include `mediabox-status`).
 - The strih-boxes grammar (parsed, never sourced; every key required; unsafe characters refused).
 - `scripts/mediabox_manifest.py --box NAME --out-dir DIR` writes `DIR/services.json` (the manifest) and

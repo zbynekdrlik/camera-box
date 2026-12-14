@@ -34,7 +34,9 @@ The facts (parsed, never sourced -- the grammar of scripts/strih-boxes/*.env):
   scripts/mediabox-boxes/<name>.env    one file per BOX; the stem is its node name:
     MEDIABOX_NAME       = the stem: the box's node name everywhere else (cam2, strih-snv, ...)
     MEDIABOX_VENUE      its venue (snv, pp, ...); `GET /api/machines` lists the venue's boxes
-    MEDIABOX_LAN_IP     its LAN (control) address: the status URLs are built on it
+    MEDIABOX_LAN_IP     its LAN (control) address: the status URLs are built on it; `strih-fact` = the
+                        STRIH_IP of scripts/strih-boxes/<name>.env (an OBS box's address lives ONLY there,
+                        the issue-1584 one-fact rule), never a second copy here
     MEDIABOX_DANTE_IP   none | dhcp | <IPv4>: its address on the Dante network. none = no Dante leg; dhcp =
                         a leg that takes its address by DHCP (the owner's rule for every Dante leg), so no
                         address can be written into the identity file; an IPv4 = a fixed address, written.
@@ -217,6 +219,25 @@ def rig_ipv4(text):
                                       or addr == ipaddress.IPv4Address("255.255.255.255"))
 
 
+STRIH_FACT = "strih-fact"
+
+
+def strih_fact_ip(path, name, problems):
+    """`MEDIABOX_LAN_IP=strih-fact`: the STRIH_IP line of scripts/strih-boxes/<name>.env, the one place an
+    OBS box's address is written (issue 1584). A missing file or line is a named problem, never a guess."""
+    fact = path.parent.parent / "strih-boxes" / f"{name}.env"
+    try:
+        lines = fact.read_text(encoding="utf-8").splitlines()
+    except OSError as e:
+        problems.append(f"{path}: MEDIABOX_LAN_IP strih-fact, but {fact} is unreadable ({e.strerror})")
+        return None
+    found = [ln.split("=", 1)[1] for ln in lines if ln.startswith("STRIH_IP=")]
+    if len(found) != 1:
+        problems.append(f"{path}: MEDIABOX_LAN_IP strih-fact, but {fact} has {len(found)} STRIH_IP lines (want 1)")
+        return None
+    return found[0]
+
+
 def load_box(path):
     """One scripts/mediabox-boxes/<name>.env -> the box dict (raises FactError)."""
     values, problems = parse_env(path, BOX_KEYS)
@@ -230,7 +251,9 @@ def load_box(path):
     if not VENUE.match(values["MEDIABOX_VENUE"]):
         problems.append(f"{path}: MEDIABOX_VENUE {values['MEDIABOX_VENUE']!r} is not a lower-case word")
     ip = values["MEDIABOX_LAN_IP"]
-    if not rig_ipv4(ip):
+    if ip == STRIH_FACT:
+        ip = strih_fact_ip(path, name, problems)
+    if ip is not None and not rig_ipv4(ip):
         problems.append(f"{path}: MEDIABOX_LAN_IP {ip!r} is not a unicast IPv4 address")
     dante = values["MEDIABOX_DANTE_IP"]
     if dante not in ("none", "dhcp") and not rig_ipv4(dante):

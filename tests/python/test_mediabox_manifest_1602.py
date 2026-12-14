@@ -460,3 +460,27 @@ def test_status_url_names_only_a_contract_status(facts):
     assert strih["bkshading-service"]["status_url"] is None
     besiedka = {s["id"]: s for s in M.manifest("mediabox-besiedka-snv", services, boxes)["services"]}
     assert besiedka["vdisplay"]["status_url"] == "http://10.77.9.27:8790/api/status"
+
+
+# ---- `MEDIABOX_LAN_IP=strih-fact`: an OBS box's address lives only in its strih fact (issue 1584's rule)
+def test_the_obs_boxes_take_their_address_from_the_strih_fact_only(facts):
+    services, boxes = facts
+    for name in ("strih-snv", "stream-snv", "strih-pp", "stream-pp"):
+        text = (SCRIPTS / "mediabox-boxes" / f"{name}.env").read_text()
+        assert "MEDIABOX_LAN_IP=strih-fact\n" in text, name
+        fact = (SCRIPTS / "strih-boxes" / f"{name}.env").read_text()
+        want = [ln.split("=", 1)[1] for ln in fact.splitlines() if ln.startswith("STRIH_IP=")]
+        assert boxes[name]["lan_ip"] == want[0], name
+
+
+def test_strih_fact_resolves_and_refuses_by_name(tmp_path):
+    root = fact_root(tmp_path, boxes={"box1": BOX.replace("10.0.0.5", "strih-fact")})
+    (root / "strih-boxes").mkdir()
+    refused(root, "is unreadable")
+    (root / "strih-boxes" / "box1.env").write_text("STRIH_ROLE=strih\n")
+    refused(root, "has 0 STRIH_IP lines")
+    (root / "strih-boxes" / "box1.env").write_text("STRIH_IP=10.0.0.9\nSTRIH_IP=10.0.0.9\n")
+    refused(root, "has 2 STRIH_IP lines")
+    (root / "strih-boxes" / "box1.env").write_text("STRIH_IP=10.0.0.9\n")
+    _services, boxes = M.load_facts(root)
+    assert boxes["box1"]["lan_ip"] == "10.0.0.9"
