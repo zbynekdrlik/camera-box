@@ -736,3 +736,29 @@ fn at_info_a_service_is_logged_only_when_its_facts_change() {
         b.agent_log()
     );
 }
+
+#[test]
+fn a_unit_systemctl_refuses_never_blinds_the_others() {
+    // systemctl show fails the WHOLE call for one unit it cannot take; the agent then reads unit by
+    // unit, so only that one is unreadable.
+    let b = healthy_box();
+    b.refuse_unit("relay-mdns.service");
+    b.clear_log();
+    let (_, doc) = b.get("/api/status");
+    assert_eq!(service(&doc, "capture")["active"], "active", "{doc}");
+    assert_eq!(service(&doc, "dsync")["active"], "active");
+    assert_eq!(service(&doc, "relay")["units"][0]["active"], "active");
+    assert_eq!(service(&doc, "relay")["units"][1]["active"], "unknown");
+    assert!(
+        doc["problems"]
+            .to_string()
+            .contains("relay: cannot read relay-mdns.service"),
+        "{doc}"
+    );
+    assert_eq!(
+        show_calls(&b),
+        1 + 6,
+        "the batch, then one per unit: {:?}",
+        b.log()
+    );
+}

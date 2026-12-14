@@ -333,6 +333,8 @@ def test_the_minimal_fact_root_loads(tmp_path):
     (CAPTURE + "just words\n", "not KEY=value"),
     (CAPTURE.replace("camera-box.service", "-camera-box.service"), "is not a unit name"),
     (CAPTURE.replace("camera-box.service", "camera-box"), "is not a unit name"),
+    # a bare template unit: systemctl show refuses it (and with it the agent's ONE batched read)
+    (CAPTURE.replace("camera-box.service", "camera-box@.service"), "is a template"),
     (CAPTURE.replace("camera-box.service", "a.service a.service"), "names a unit twice"),
     (CAPTURE.replace("SERVICE_SCOPE=system", "SERVICE_SCOPE=user:Root"), "must be system or user:<name>"),
     (CAPTURE.replace("lan:8896/video.json", "wan:8896/video.json"), "SERVICE_STATUS"),

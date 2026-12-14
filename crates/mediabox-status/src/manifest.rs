@@ -333,6 +333,9 @@ mod tests {
             "x",
             "x y.service",
             "x;y.service",
+            // a bare template: systemctl show refuses it, and it would fail the ONE batched read
+            "foo@.service",
+            "@.service",
         ] {
             assert!(!is_unit_name(bad), "{bad}");
         }

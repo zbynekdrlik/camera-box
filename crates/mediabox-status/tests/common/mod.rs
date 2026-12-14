@@ -34,6 +34,12 @@ if not args or args[0] != "show":
     sys.exit(1)
 props = args[args.index("-p") + 1].split(",")
 units = [a for a in args[args.index("-p") + 2:]]
+refused = os.path.join(box, "refuse_units")
+if os.path.exists(refused):
+    for u in units:
+        if u in open(refused).read().split():
+            sys.stderr.write("Failed to get properties: Unit name " + u + " is not valid.\n")
+            sys.exit(1)
 blocks = []
 for u in units:
     p = os.path.join(box, "units", "system", u + ".json")
@@ -172,6 +178,12 @@ impl FakeBox {
         let p = self.path().join("versions").join(name);
         write_exec(&p, &format!("#!/bin/sh\nsleep {secs}\necho 'x 1.0'\n"));
         p.display().to_string()
+    }
+
+    /// Make the stub `systemctl show` refuse every call that names UNIT (rc 1, like systemctl on a
+    /// unit name it cannot take).
+    pub fn refuse_unit(&self, unit: &str) {
+        fs::write(self.path().join("refuse_units"), unit).unwrap();
     }
 
     /// Make the stub `systemctl show` sleep SECS seconds first (a stalled PID 1 / dbus).
