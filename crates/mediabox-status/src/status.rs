@@ -179,10 +179,12 @@ pub fn assemble_service(f: &ServiceFacts) -> (ServiceStatus, Vec<Problem>) {
                 .map(str::to_string);
         }
         Some(Err(e)) => {
-            let url = f.def.probe_url.as_deref().unwrap_or("?");
-            problems.push(Problem::warn(format!(
-                "{id}: its status {url} is unreadable: {e}"
-            )));
+            if running(&active) {
+                let url = f.def.probe_url.as_deref().unwrap_or("?");
+                problems.push(Problem::warn(format!(
+                    "{id}: its status {url} is unreadable: {e}"
+                )));
+            }
             status_error = Some(e.clone());
         }
         None => {}
@@ -210,67 +212,131 @@ pub fn box_health(problems: &[Problem]) -> Health {
         .unwrap_or(Health::Ok)
 }
 
-/// Read one service: its units, then (only while its main unit runs) its own status, then its version.
-pub async fn gather_service(def: ServiceDef, fs_root: std::path::PathBuf) -> ServiceFacts {
-    let mut units = Vec::with_capacity(def.units.len());
-    for u in &def.units {
-        units.push(match &def.user {
-            None => systemd::show(u).await,
-            Some(user) => crate::userunit::read(&fs_root, user, u),
-        });
-    }
-    let main_running = matches!(units.first(), Some(Ok(p)) if running(&p.active_state));
-    let status = match (&def.probe_url, &def.version) {
-        (_, VersionSource::SelfBuild) => None,
-        (Some(url), _) if main_running => Some(probe::get_json(url, probe::PROBE_TIMEOUT).await),
-        _ => None,
+/// One service's own reads may take this long in all; past it, that service alone reads "timed out".
+pub const SERVICE_DEADLINE: std::time::Duration = std::time::Duration::from_millis(2000);
+
+/// What one service's own reads gave (everything but its system units).
+struct Extras {
+    /// Its user units (`None` for a system service: those come from the one `systemctl show`).
+    user_units: Option<Vec<Result<UnitProps, String>>>,
+    status: Option<Result<Value, String>>,
+    version: Result<String, String>,
+}
+
+/// One service's own reads: its user units from files, its own status and its version, the status
+/// and an independent version read concurrently, each bounded.
+async fn read_extras(def: ServiceDef, fs_root: std::path::PathBuf) -> Extras {
+    let user_units = def.user.as_ref().map(|user| {
+        def.units
+            .iter()
+            .map(|u| crate::userunit::read(&fs_root, user, u))
+            .collect()
+    });
+    let probe = async {
+        match (&def.probe_url, &def.version) {
+            (_, VersionSource::SelfBuild) | (None, _) => None,
+            (Some(url), _) => Some(probe::get_json(url, probe::PROBE_TIMEOUT).await),
+        }
     };
-    let version =
-        crate::version::read(&def.version, status.as_ref().and_then(|s| s.as_ref().ok())).await;
-    tracing::debug!(
-        service = %def.id,
-        units = ?units,
-        status_read = status.as_ref().map(|s| s.is_ok()),
-        version = ?version,
-        "service read"
-    );
-    ServiceFacts {
-        def,
-        units,
+    let own_version = async {
+        match &def.version {
+            VersionSource::Status => None,
+            other => Some(crate::version::read(other, None).await),
+        }
+    };
+    let (status, own_version) = tokio::join!(probe, own_version);
+    let version = match own_version {
+        Some(v) => v,
+        None => {
+            crate::version::read(&def.version, status.as_ref().and_then(|s| s.as_ref().ok())).await
+        }
+    };
+    Extras {
+        user_units,
         status,
         version,
     }
 }
 
-/// Read every service concurrently, in manifest order.
+/// What a service reads when its own reads ran past [`SERVICE_DEADLINE`].
+fn timed_out(def: &ServiceDef) -> Extras {
+    let why = format!("read timed out after {} ms", SERVICE_DEADLINE.as_millis());
+    Extras {
+        user_units: def
+            .user
+            .as_ref()
+            .map(|_| def.units.iter().map(|_| Err(why.clone())).collect()),
+        status: def.probe_url.as_ref().map(|_| Err(why.clone())),
+        version: Err(why),
+    }
+}
+
+/// Read every service, in manifest order: ONE `systemctl show` for all system units, concurrently with
+/// each service's own reads, each of those under [`SERVICE_DEADLINE`]. A stalled service or a stalled
+/// systemd delays nothing past the deadline.
 pub async fn gather_services(defs: &[ServiceDef], fs_root: &std::path::Path) -> Vec<ServiceFacts> {
+    let system_units: Vec<String> = defs
+        .iter()
+        .filter(|d| d.user.is_none())
+        .flat_map(|d| d.units.iter().cloned())
+        .collect();
     let mut set = tokio::task::JoinSet::new();
     for (i, d) in defs.iter().cloned().enumerate() {
         let root = fs_root.to_path_buf();
-        set.spawn(async move { (i, gather_service(d, root).await) });
+        set.spawn(async move {
+            let extras =
+                match tokio::time::timeout(SERVICE_DEADLINE, read_extras(d.clone(), root)).await {
+                    Ok(e) => e,
+                    Err(_) => {
+                        tracing::warn!(service = %d.id, "service read past its deadline");
+                        timed_out(&d)
+                    }
+                };
+            (i, extras)
+        });
     }
-    let mut out: Vec<Option<ServiceFacts>> = vec![None; defs.len()];
-    while let Some(joined) = set.join_next().await {
-        match joined {
-            Ok((i, f)) => out[i] = Some(f),
-            Err(e) => tracing::error!(error = %e, "a service read task failed"),
+    let collect = async {
+        let mut out: Vec<Option<Extras>> = (0..defs.len()).map(|_| None).collect();
+        while let Some(joined) = set.join_next().await {
+            match joined {
+                Ok((i, e)) => out[i] = Some(e),
+                Err(e) => tracing::error!(error = %e, "a service read task failed"),
+            }
         }
+        out
+    };
+    let (mut system, extras) = tokio::join!(systemd::show_many(&system_units), collect);
+    system.reverse();
+    let mut facts = Vec::with_capacity(defs.len());
+    for (def, extras) in defs.iter().zip(extras) {
+        let extras = extras.unwrap_or_else(|| timed_out(def));
+        let units = match extras.user_units {
+            Some(u) => u,
+            None => def
+                .units
+                .iter()
+                .map(|_| {
+                    system
+                        .pop()
+                        .unwrap_or_else(|| Err("no systemctl show result".to_string()))
+                })
+                .collect(),
+        };
+        tracing::debug!(
+            service = %def.id,
+            units = ?units,
+            status_read = extras.status.as_ref().map(|s| s.is_ok()),
+            version = ?extras.version,
+            "service read"
+        );
+        facts.push(ServiceFacts {
+            def: def.clone(),
+            units,
+            status: extras.status,
+            version: extras.version,
+        });
     }
-    out.into_iter()
-        .zip(defs)
-        .map(|(f, d)| {
-            f.unwrap_or_else(|| ServiceFacts {
-                def: d.clone(),
-                units: d
-                    .units
-                    .iter()
-                    .map(|_| Err("the read task failed".to_string()))
-                    .collect(),
-                status: None,
-                version: Err("the read task failed".to_string()),
-            })
-        })
-        .collect()
+    facts
 }
 
 /// The services of a manifest as status lines + their problems.
@@ -500,6 +566,23 @@ mod tests {
         let mut f = facts(vec![], None);
         f.def.units.clear();
         assert_eq!(assemble_service(&f).0.active, "unknown");
+    }
+
+    #[test]
+    fn a_service_past_its_deadline_reads_timed_out() {
+        let mut d = def(&["a.service", "b.service"]);
+        let e = timed_out(&d);
+        assert!(
+            e.user_units.is_none(),
+            "system units come from the one systemctl show"
+        );
+        assert_eq!(e.status, Some(Err("read timed out after 2000 ms".into())));
+        assert_eq!(e.version, Err("read timed out after 2000 ms".into()));
+        d.user = Some("op".into());
+        d.probe_url = None;
+        let e = timed_out(&d);
+        assert_eq!(e.user_units.unwrap().len(), 2);
+        assert_eq!(e.status, None);
     }
 
     #[test]

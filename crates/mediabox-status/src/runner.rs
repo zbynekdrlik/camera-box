@@ -64,7 +64,10 @@ pub async fn run(program: &str, args: &[&str], timeout: Duration) -> Result<Outp
                 timeout_s = timeout.as_secs(),
                 "command timed out (killed)"
             );
-            Err(format!("{program} timed out after {} s", timeout.as_secs()))
+            Err(format!(
+                "{program} timed out after {} ms",
+                timeout.as_millis()
+            ))
         }
         Ok(Err(e)) => {
             tracing::error!(program, ?args, error = %e, "command failed to finish");
