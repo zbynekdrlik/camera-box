@@ -1,5 +1,4 @@
-//! The ONE layer every external command goes through (`systemctl`, `mount`, `findmnt`, `sync`, `ip`,
-//! `getent`, a service's `--version`).
+//! The ONE layer every external command goes through (`systemctl show`, a service's `--version`).
 //!
 //! A program is named bare and found on `PATH`, so the integration tests put stub executables first on
 //! the agent's `PATH` and the agent really execs them (no in-process mock). Every call is logged with its
@@ -9,11 +8,8 @@ use std::process::Stdio;
 use std::time::{Duration, Instant};
 use tokio::process::Command;
 
-/// Reads (state, addresses, versions): short, the status answer must not hang on a stuck tool.
+/// Every read (unit state, versions): short, the status answer must not hang on a stuck tool.
 pub const READ_TIMEOUT: Duration = Duration::from_secs(5);
-/// Changes (stop / start / enable / remount): a unit's own stop may legitimately take its
-/// `TimeoutStopSec`; this only bounds a wedged tool.
-pub const CHANGE_TIMEOUT: Duration = Duration::from_secs(150);
 
 /// What a finished command printed and how it ended.
 #[derive(Debug, Clone, PartialEq, Eq)]

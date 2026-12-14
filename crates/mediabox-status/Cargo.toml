@@ -3,7 +3,7 @@ name = "mediabox-status"
 version.workspace = true
 edition = "2021"
 authors = ["zbynekdrlik"]
-description = "Media-box agent: the box's name, addresses and services with their state, and a switch per service (issue 1602)"
+description = "The machine service of a media box: its rig name, addresses and every rig service it can run (rig-service contract v2, issue 1602)"
 license = "MIT"
 repository = "https://github.com/zbynekdrlik/camera-box"
 
