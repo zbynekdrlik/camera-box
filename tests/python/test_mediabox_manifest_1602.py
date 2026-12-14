@@ -291,6 +291,10 @@ def test_the_minimal_fact_root_loads(tmp_path):
     (CAPTURE.replace("SERVICE_STATUS=lan:8896/video.json", "SERVICE_STATUS=none"), "SERVICE_VERSION status needs"),
     (CAPTURE.replace("SERVICE_VERSION=status", "SERVICE_VERSION=command:camera-box --version"), "SERVICE_VERSION"),
     (CAPTURE.replace("SERVICE_VERSION=status", "SERVICE_VERSION=file:/a b c"), "SERVICE_VERSION"),
+    # the agent's reader refuses a `..` part (crates/mediabox-status/src/manifest.rs is_abs_path)
+    (CAPTURE.replace("SERVICE_VERSION=status", "SERVICE_VERSION=file:/opt/x/../OBS_RELEASE.txt"), "SERVICE_VERSION"),
+    (CAPTURE.replace("SERVICE_VERSION=status", "SERVICE_VERSION=command:/usr/../bin/relay --version"),
+     "SERVICE_VERSION"),
     (CAPTURE.replace("SERVICE_VERSION=status", "SERVICE_VERSION=self"), "the agent's own"),
     (CAPTURE.replace("SERVICE_SWITCHABLE=yes", "SERVICE_SWITCHABLE=maybe"), "must be yes or no"),
 ])
