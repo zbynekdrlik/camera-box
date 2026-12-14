@@ -19,9 +19,10 @@ set -euo pipefail
 #   (2) it writes NO CAMERA_BOX_CAPTURE_FPS env: an SBC has no camera-box appliance (no
 #       camera-box.service.d drop-ins to derive from) and a handheld has no grab-rate comparison
 #       (its config carries no grab_fps). The relay reports capture_fps=None and the service
-#       uses its static config, never a wrong value. Its relay.env carries ONLY the register URL
-#       (owner 28.10.2026: the handheld announces itself to the venue shading service, which never
-#       needs this board's DHCP address).
+#       uses its static config, never a wrong value. Its relay.env carries the register URL (owner
+#       28.10.2026: the handheld announces itself to the venue shading service, which never needs this
+#       board's DHCP address) + the relay's own BKSHADING_TRANSPORT/BKSHADING_BLE_ADDRESS lines, which
+#       --install keeps (issue 1556, shading v0.2.24: the panel's USB-C/Bluetooth switch writes them).
 #
 # READ-ONLY ROOT (issue 808 slice B, owner ruling 5948648089: "the same as the camboxes"): the
 # handheld is unplugged after every ~3 h use, and an abrupt power-off mid-write can corrupt the ext4
@@ -129,6 +130,8 @@ REPO="$(cd "$HERE/.." && pwd)"
 . "$HERE/lib/bkshading-sbc-remote-log.sh" # issue 808: its install/check + the boot clock file
 # shellcheck source=scripts/lib/bkshading-sbc-wifi-rotate.sh
 . "$HERE/lib/bkshading-sbc-wifi-rotate.sh" # issue 1595: the WiFi rotate's pure conf decisions
+# shellcheck source=scripts/lib/bkshading-sbc-bluetooth.sh
+. "$HERE/lib/bkshading-sbc-bluetooth.sh" # issue 1556: relay.env's two writers (shading v0.2.24)
 
 UNIT_NAME="$(bkshading_relay_unit_name)"
 UNIT_SRC="$REPO/systemd/$UNIT_NAME"
@@ -551,12 +554,8 @@ do_install() {
   echo "  installed $UNIT_DEST (reused relay unit)"
 
   # issue 808 (owner 28.10.2026): the relay announces itself to the venue shading service, so the
-  # service never needs this board's DHCP address. Written through a temp file + rename.
-  mkdir -p "$(dirname "$RELAY_ENV")"
-  bkshading_sbc_relay_env_text >"$RELAY_ENV.new"
-  chmod 0644 "$RELAY_ENV.new"
-  mv -f "$RELAY_ENV.new" "$RELAY_ENV"
-  echo "  wrote $RELAY_ENV (the relay registers with $(bkshading_sbc_register_url))"
+  # service never needs this board's DHCP address. issue 1556: the relay's own transport lines stay.
+  bkshading_sbc_relay_env_install "$RELAY_ENV" || exit 1
 
   # issue 1452 (shading#6): the camera's USB-C network link (the REST relay finds the camera through its
   # DHCP lease). Written only when it differs; systemd-networkd enabled, nothing started.
@@ -867,13 +866,9 @@ do_check() {
     echo "FAIL: unit not installed at $UNIT_DEST" >&2
     rc=1
   fi
-  # (2b) the relay env announces the relay to the venue shading service (issue 808, owner 28.10.2026).
-  if [ -r "$RELAY_ENV" ] && [ "$(<"$RELAY_ENV")" = "$(bkshading_sbc_relay_env_text)" ]; then
-    echo "OK: $RELAY_ENV registers the relay with $(bkshading_sbc_register_url)"
-  else
-    echo "FAIL: $RELAY_ENV missing or differs (the relay would not announce itself to the shading service) -- re-run --install" >&2
-    rc=1
-  fi
+  # (2b) the relay env announces the relay to the venue shading service (issue 808, owner 28.10.2026)
+  #      + the relay's own transport lines, valid or absent (issue 1556, shading v0.2.24).
+  bkshading_sbc_relay_env_check "$RELAY_ENV" || rc=1
   # (2c) issue 1452: the camera's USB-C link file is the shading contract's (the REST relay finds the
   #      camera through its DHCP lease on that link).
   if [ "$(sha256sum "$(bkshading_camera_link_network_path)" 2>/dev/null | cut -d' ' -f1)" = "$(bkshading_camera_link_sha)" ]; then
