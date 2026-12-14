@@ -39,7 +39,8 @@
 #                 source setup-strih step 1b builds through DKMS, issue 1391) + the vendored dock headers
 #                 the program-audio sampler step 16e builds its shim from (issue 1404; the list is
 #                 strih_lx_tree_paths) of this checkout (an archive
-#                 of HEAD) + the pinned intercom and shading releases (issue 1487) + the generated run-setup.sh, checked
+#                 of HEAD) + the pinned intercom and shading releases (issue 1487) and tally release (issue 1599)
+#                 + the generated run-setup.sh, checked
 #                 for the box's fact file scripts/strih-boxes/strih-snv.env and the routing file it names; the GH token (STRIH_LX_GH_TOKEN, else
 #                 `gh auth token`). setup-strih.sh runs as `setup-strih.sh --box strih-snv` (issue 1361).
 #   strih_lx_apply (exit 4 on failure, every message names its step)
@@ -973,8 +974,8 @@ strih_lx_plan_steps() {
 #          stats + output-stats versions (removed when either is unreadable; issue 1302).
 # STEP 1 (tree): the committed scripts/ systemd/ vendor/realtek-r8152 Cargo.toml + the program-audio sampler's
 #          vendored dock headers (strih_lx_tree_paths, issue 1404) of this checkout (archive of HEAD) + the
-#          pinned intercom and shading releases, their sha256 verified (scripts/intercom-release.pin, scripts/shading-release.pin, issue 1487) + the
-#          generated run-setup.sh -> ${lstage}/repo.
+#          pinned intercom, shading and tally releases, their sha256 verified (scripts/intercom-release.pin, scripts/shading-release.pin,
+#          issue 1487; scripts/tally-release.pin, issue 1599) + the generated run-setup.sh -> ${lstage}/repo.
 # STEP 2 (preflight): the box must be the fact file's host ('$(strih_lx_remote_identity_cmd)' == STRIH_HOSTNAME),
 #          and no previous install may run:  $(strih_lx_remote_installer_cmd)
 #          and no broadcast may be LIVE: the shared rig-busy guard stray_session_check_assert

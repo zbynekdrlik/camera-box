@@ -100,7 +100,7 @@ def test_the_grade_reads_a_real_install_through_the_snippet(tmp_path):
               'b="$(bash -c "$(tally_fw_gather_snippet)")"; printf "%s\\n" "$b"; tally_fw_verdict "$b" "$2"')
     r = _bash(script, str(root), want)
     lines = r.stdout.splitlines()
-    assert "FWVER 3" in lines and "FLASHER ok" in lines
+    assert "FWVER 3" in lines and "FWMANIFEST %s" % want.split()[5] in lines
     for img in IMAGES:
         assert "FWSHA %s %s" % (img, want.split()[2 + IMAGES.index(img)]) in lines
     owner = subprocess.run(["id", "-un"], capture_output=True, text=True).stdout.strip()
@@ -114,10 +114,10 @@ def test_the_grade_reads_a_real_install_through_the_snippet(tmp_path):
 def _good(want):
     w = want.split()
     return "\n".join(["FWVER %s" % w[0]] + ["FWSHA %s %s" % (img, w[2 + i]) for i, img in enumerate(IMAGES)]
-                     + ["FLASHER ok", "CONF 600:root"])
+                     + ["FWMANIFEST %s" % w[5], "CONF 600:root"])
 
 
-WANT = "3 v9.9.9 " + " ".join(c * 64 for c in "abc")
+WANT = "3 v9.9.9 " + " ".join(c * 64 for c in "abcd")
 
 
 def _v(block, want=WANT):
@@ -127,16 +127,20 @@ def _v(block, want=WANT):
 def test_verdict_rows():
     good = _good(WANT)
     assert _v(good) == "ok"
-    assert "no tally firmware" in _v("FWVER none\nFLASHER missing\nCONF none")
+    assert "no tally firmware" in _v("FWVER none\nFWMANIFEST none\nCONF none")
     assert "v3 installed, the tally pin v9.9.10 carries v4" in _v(good, WANT.replace("3 v9.9.9", "4 v9.9.10"))
     assert "tally-firmware.bin missing" in _v(good.replace("FWSHA tally-firmware.bin " + "a" * 64, "FWSHA tally-firmware.bin none"))
     other = _v(good.replace("a" * 64, "d" * 64))
     assert "tally-firmware.bin is not the pinned image (sha256 dddddddddddd, the tally pin v9.9.9 says aaaaaaaaaaaa)" in other
-    assert "flashers" in _v(good.replace("FLASHER ok", "FLASHER missing"))
+    # issue 1599 review: the whole dir by bytes (the flashers included), not six files that exist
+    other = _v(good.replace("FWMANIFEST " + "d" * 64, "FWMANIFEST " + "9" * 64))
+    assert "is not the pinned release's (manifest sha256 999999999999, the tally pin v9.9.9 says dddddddddddd)" in other
+    assert "could not be read" in _v(good.replace("FWMANIFEST " + "d" * 64, "FWMANIFEST none"))
     assert "want 600:root" in _v(good.replace("CONF 600:root", "CONF 644:root"))
     assert "want 600:root" in _v(good.replace("CONF 600:root", "CONF none"))
     assert "the tally pin (scripts/tally-release.pin) is unreadable" in _v(good, "")
     assert "unreadable" in _v(good, "3 v9.9.9 " + "a" * 64)      # a short want line grades nothing
+    assert "unreadable" in _v(good, WANT.rsplit(" ", 1)[0])     # nor one without the manifest
 
 
 def test_the_grade_fails_without_the_s3_images():
@@ -153,3 +157,35 @@ def test_the_lib_refuses_a_firmware_dir_without_the_s3_images(tmp_path):
         (a / missing).unlink()
         r = _bash('tally_fw_src_ok "$1"', str(a))
         assert r.returncode == 1 and missing in r.stdout, (missing, r.stdout)
+
+
+def _installed(tmp_path, env):
+    """A real install of the fake release's firmware under a root + the gather + the want line."""
+    root = tmp_path / "r"
+    assert _bash('tally_fw_fetch "$1" "$2"', str(tmp_path / "fw"), str(REPO), env=env).returncode == 0
+    assert _bash('tally_fw_install "$1" "$2"', str(tmp_path / "fw"), str(root)).returncode == 0
+    assert _bash('tally_fw_conf_write "$1"', str(root)).returncode == 0
+    script = ('TALLY_FW_DIR="$1$TALLY_FW_DIR"; TALLY_FW_CONF="$1$TALLY_FW_CONF"; '
+              'tally_fw_verdict "$(bash -c "$(tally_fw_gather_snippet)")" "$(tally_fw_want "$2")" "$(id -un)"')
+    return root / "usr/local/lib/camera-box/tally", lambda: _bash(script, str(root), str(REPO), env=env).stdout.strip()
+
+
+def test_a_changed_flasher_or_an_extra_file_fails_the_grade(tmp_path):
+    env = fake_release_env(tmp_path)
+    fw, verdict = _installed(tmp_path, env)
+    assert verdict() == "ok"
+    esptool = fw / "flasher/esp32s3/esptool.py"
+    keep = esptool.read_bytes()
+    esptool.write_text("# another esptool\n")              # still there, other bytes
+    assert "is not the pinned release's" in verdict()
+    esptool.write_bytes(keep)
+    assert verdict() == "ok"
+    (fw / "flasher" / "stray.py").write_text("x\n")
+    assert "is not the pinned release's" in verdict()
+
+
+def test_the_want_manifest_is_the_pinned_dirs(tmp_path):
+    env = fake_release_env(tmp_path)
+    r = _bash('tally_fw_want "$1"', str(REPO), env=env)
+    assert r.returncode == 0, r.stderr
+    assert r.stdout.strip() == want_line(env)

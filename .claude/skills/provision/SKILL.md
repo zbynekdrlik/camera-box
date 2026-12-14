@@ -38,6 +38,16 @@ release (scripts/shading-release.pin) with curl. A box without that network: scp
 `--rig-mode` defaults to `test` (source box + cam2 relay installed disabled). verify-device `(ao)`
 grades it; pass `CAMERA_BOX_RIG_MODE=test|event` (the SAME env setup-device reads) or let it read cam2's painter state.
 
+**The tally light (`[tally-usb]`) is part of step 3 too (issue 1599).** setup-device installs the pinned tally
+release (scripts/tally-release.pin) and fetches its two tarballs from github.com with curl into
+`<tree>/tally-release/<tag>/` (the tree = the dir holding the `scripts/` setup-device runs from) -- unless they
+are already there with the pinned sha256, which needs no network. A box without that network: on dev1 run
+`bash -c '. scripts/lib/tally-release.sh; tally_release_ensure "$PWD"'` in the checkout (it fetches and proves
+both into `./tally-release/<tag>/`), then copy that `tally-release/` dir into the tree on the box next to its
+`scripts/` before setup-device. Without the service tarball `[tally-usb]` fails (cambox-tally cannot be
+installed); without the firmware tarball it is a WARNING and verify-device `(be)` fails until a re-run or
+`scripts/cambox-tally-deploy.sh --apply --box camN` from dev1 (which stages everything over ssh).
+
 Every step is idempotent-ish and fails LOUD (script-failure-policy) — a half-configured box never
 silently reports success. If any step fails, fix the root cause and re-run that step; do not
 hand-patch the live box (hand patches are exactly how cam3 became the fleet's outlier — see

@@ -12,7 +12,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
-from tally_release_fake_1599 import IMAGES, SERVICE, fake_release_env, served, sha
+from tally_release_fake_1599 import IMAGES, SERVICE, fake_release_env, served, sha, want_line
 
 REPO = Path(__file__).resolve().parent.parent.parent
 LIB = REPO / "scripts" / "lib" / "tally-release.sh"
@@ -142,14 +142,37 @@ def test_a_service_tarball_without_a_file_camera_box_installs_is_refused(tmp_pat
     assert r.returncode == 1 and "has no systemd/cambox-tally.service" in r.stderr, r.stderr
 
 
-def test_the_service_files_land_under_their_paths_and_their_sha_is_readable(tmp_path):
+def test_a_service_tarball_with_a_symlink_is_refused_before_anything_lands(tmp_path):
+    # a crafted (still pinned) release: one installed path is a symlink to a host file
+    env = fake_release_env(tmp_path, service={"systemd/cambox-tally.service": None},
+                           service_links={"systemd/cambox-tally.service": "/etc/passwd"})
+    r = _lib('tally_release_service "$1" "$2"', str(REPO), str(tmp_path / "svc"), env=env)
+    assert r.returncode == 1, r.stdout
+    assert "systemd/cambox-tally.service is not a plain file or directory" in r.stderr, r.stderr
+    assert not any((tmp_path / "svc").rglob("*")), "nothing of a refused tarball is unpacked"
+
+
+def test_a_firmware_tarball_with_a_symlink_is_refused(tmp_path):
+    env = fake_release_env(tmp_path, fw_edit=lambda fw: (fw / "flasher" / "link.py").symlink_to("/etc/passwd"))
+    r = _lib('tally_release_firmware "$1" "$2"', str(REPO), str(tmp_path / "fw"), env=env)
+    assert r.returncode == 1, r.stdout
+    assert "tally-firmware/flasher/link.py is not a plain file or directory" in r.stderr, r.stderr
+    assert not (tmp_path / "fw").exists()
+
+
+def test_a_tarball_tar_cannot_read_names_tars_own_error(tmp_path):
+    env = fake_release_env(tmp_path, service_bytes=b"not a gzip stream\n")
+    r = _lib('tally_release_service "$1" "$2"', str(REPO), str(tmp_path / "svc"), env=env)
+    assert r.returncode == 1, r.stdout
+    assert "tally-release: cannot " in r.stderr and "gzip" in r.stderr, r.stderr   # tar's / gzip's own line
+
+
+def test_the_service_files_land_under_their_paths(tmp_path):
     env = fake_release_env(tmp_path)
     r = _lib('tally_release_service "$1" "$2"', str(REPO), str(tmp_path / "svc"), env=env)
     assert r.returncode == 0, r.stderr
     for rel, text in SERVICE.items():
         assert (tmp_path / "svc" / rel).read_text() == text
-    r = _lib('tally_release_file_sha "$1" scripts/cambox_tally.py', str(REPO), env=env)
-    assert r.returncode == 0 and r.stdout.strip() == sha(tmp_path / "svc" / "scripts/cambox_tally.py")
 
 
 def test_ensure_proves_both_tarballs_into_the_cache(tmp_path):
@@ -171,13 +194,15 @@ def test_the_default_cache_is_the_trees_git_ignored_dir(tmp_path):
     assert "tally-release/" in (REPO / ".gitignore").read_text().splitlines()
 
 
-def test_the_firmware_want_line_is_read_from_the_pin_alone(tmp_path):
+def test_the_firmware_want_line_carries_the_pinned_dirs_manifest(tmp_path):
     env = fake_release_env(tmp_path, fw_version="7")
-    shutil.rmtree(served(env))                                  # no network needed
     r = _lib('tally_fw_want "$1"', str(REPO), env=env, lib=FWLIB)
     assert r.returncode == 0, r.stderr
     words = r.stdout.split()
-    assert words[:2] == ["7", "v9.9.9"] and len(words) == 5
+    assert words[:2] == ["7", "v9.9.9"] and len(words) == 6
+    assert r.stdout.strip() == want_line(env)
+    shutil.rmtree(served(env))                                  # once fetched, the cache serves it
+    assert _lib('tally_fw_want "$1"', str(REPO), env=env, lib=FWLIB).stdout == r.stdout
 
 
 # --- scripts/tally-set-id.sh: the release's tool, --host from the fleet table ------------------------
@@ -189,6 +214,18 @@ def _fleet_host(box):
     return r.stdout
 
 
+def _user_site(tmp_path):
+    """A user site (PYTHONUSERBASE) holding the only `websocket` the fake tool may import, as on dev1,
+    where websocket-client lives only in ~/.local: a tool run with the user site off cannot send."""
+    base = tmp_path / "userbase"
+    env = dict(os.environ, PYTHONUSERBASE=str(base))
+    site_dir = Path(subprocess.run(["python3", "-c", "import site; print(site.getusersitepackages())"],
+                                   capture_output=True, text=True, check=True, env=env).stdout.strip())
+    (site_dir / "websocket").mkdir(parents=True)
+    (site_dir / "websocket" / "__init__.py").write_text('TALLY_FAKE_SITE = "user-site"\n')
+    return {"PYTHONUSERBASE": str(base)}
+
+
 def _set_id(env, *args):
     e = {k: v for k, v in os.environ.items() if k != "OBS_FLEET"}
     e.update(env)
@@ -196,17 +233,18 @@ def _set_id(env, *args):
 
 
 def test_set_id_runs_the_pinned_tool_with_the_strih_snv_host_by_default(tmp_path):
-    env = fake_release_env(tmp_path)
+    env = {**fake_release_env(tmp_path), **_user_site(tmp_path)}
     r = _set_id(env, "A", "3")
     assert r.returncode == 0, r.stderr
-    assert r.stdout.strip() == "TOOL --host %s A 3" % _fleet_host("strih-snv")
+    # the tool imported the user site's websocket: `python3 -I` (no user site) cannot send on dev1
+    assert r.stdout.strip() == "TOOL user-site --host %s A 3" % _fleet_host("strih-snv")
 
 
 def test_set_id_takes_another_strih_from_the_fleet_table(tmp_path):
-    env = fake_release_env(tmp_path)
+    env = {**fake_release_env(tmp_path), **_user_site(tmp_path)}
     r = _set_id(env, "--strih", "strih-pp", "B", "6")
     assert r.returncode == 0, r.stderr
-    assert r.stdout.strip() == "TOOL --host %s B 6" % _fleet_host("strih-pp")
+    assert r.stdout.strip() == "TOOL user-site --host %s B 6" % _fleet_host("strih-pp")
 
 
 def test_set_id_refuses_an_unknown_box_or_no_release_and_runs_nothing(tmp_path):

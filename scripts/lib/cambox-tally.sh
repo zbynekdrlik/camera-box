@@ -66,30 +66,46 @@ cambox_tally_firmware_install() {
     rm -rf "$tmp"
 }
 
-# cambox_tally_want_sha ROOT -> the sha256 of the pinned release's cambox_tally.py, what
-# /usr/local/sbin/cambox-tally must carry. rc 1 when the release cannot be read.
+# cambox_tally_want_sha ROOT -> `<sha256 of the release's cambox_tally.py> <sha256 of its
+# systemd/cambox-tally.service>`: what /usr/local/sbin/cambox-tally and the unit must carry. rc 1 when
+# the release cannot be read.
 cambox_tally_want_sha() {
-    tally_release_file_sha "${1:?tree required}" scripts/cambox_tally.py
+    local root="${1:?tree required}" x py unit
+    x="$(mktemp -d)" || { echo "cambox-tally: mktemp failed" >&2; return 1; }
+    if ! tally_release_service "$root" "$x"; then rm -rf "$x"; return 1; fi
+    py="$(sha256sum "$x/scripts/cambox_tally.py" | cut -d' ' -f1)"
+    unit="$(sha256sum "$x/systemd/cambox-tally.service" | cut -d' ' -f1)"
+    rm -rf "$x"
+    [ -n "$py" ] && [ -n "$unit" ] || { echo "cambox-tally: the pinned release's helper or unit is unreadable" >&2; return 1; }
+    printf '%s %s\n' "$py" "$unit"
 }
 
-# The remote read verify-device.sh runs on the box: "SHA <sha|none>", "ENABLED <state>", "ACTIVE <state>",
-# then the tally_fw_gather_snippet lines (FWVER / FWSHA / FLASHER / CONF).
+# The remote read verify-device.sh runs on the box: "SHA <sha|none>" (the helper), "UNITSHA <sha|none>"
+# (the unit), "ENABLED <state>", "ACTIVE <state>", then the tally_fw_gather_snippet lines (FWVER /
+# FWSHA / FWMANIFEST / CONF).
 cambox_tally_gather_snippet() {
-    printf '%s' "s=\$(sha256sum $CAMBOX_TALLY_BIN_PATH 2>/dev/null | cut -d' ' -f1); echo \"SHA \${s:-none}\"; echo \"ENABLED \$(systemctl is-enabled $CAMBOX_TALLY_SERVICE_NAME 2>/dev/null || echo none)\"; echo \"ACTIVE \$(systemctl is-active $CAMBOX_TALLY_SERVICE_NAME 2>/dev/null || echo none)\"; "
+    printf '%s' "s=\$(sha256sum $CAMBOX_TALLY_BIN_PATH 2>/dev/null | cut -d' ' -f1); echo \"SHA \${s:-none}\"; u=\$(sha256sum $CAMBOX_TALLY_SERVICE_PATH 2>/dev/null | cut -d' ' -f1); echo \"UNITSHA \${u:-none}\"; echo \"ENABLED \$(systemctl is-enabled $CAMBOX_TALLY_SERVICE_NAME 2>/dev/null || echo none)\"; echo \"ACTIVE \$(systemctl is-active $CAMBOX_TALLY_SERVICE_NAME 2>/dev/null || echo none)\"; "
     tally_fw_gather_snippet
 }
 
-# cambox_tally_verdict <gathered block> <expected sha256> [<the tally_fw_want line>] -- prints "ok"
-# or one reason line. With the third argument the firmware + flasher + conf are graded too.
+# cambox_tally_verdict <gathered block> <the helper's sha256 [the unit's sha256]> [<the tally_fw_want
+# line>] -- prints "ok" or one reason line. With the unit's sha256 (cambox_tally_want_sha) the unit is
+# graded by bytes too; with the third argument the firmware dir + conf.
 cambox_tally_verdict() {
-    local block="$1" want="$2" fwwant="${3:-}" sha enabled active fw=ok
+    local block="$1" want wantunit fwwant="${3:-}" sha unit enabled active fw=ok
+    read -r want wantunit _ <<<"${2:-}"
     sha="$(printf '%s\n' "$block" | sed -n 's/^SHA //p' | head -n 1)"
+    unit="$(printf '%s\n' "$block" | sed -n 's/^UNITSHA //p' | head -n 1)"
     enabled="$(printf '%s\n' "$block" | sed -n 's/^ENABLED //p' | head -n 1)"
     active="$(printf '%s\n' "$block" | sed -n 's/^ACTIVE //p' | head -n 1)"
     if [ -z "$sha" ] || [ "$sha" = "none" ]; then
         echo "$CAMBOX_TALLY_BIN_PATH is not installed"
     elif [ "$sha" != "$want" ]; then
         echo "$CAMBOX_TALLY_BIN_PATH differs from the pinned tally release's scripts/cambox_tally.py (sha ${sha:0:12} != ${want:0:12})"
+    elif [ -n "$wantunit" ] && { [ -z "$unit" ] || [ "$unit" = "none" ]; }; then
+        echo "$CAMBOX_TALLY_SERVICE_PATH is not installed"
+    elif [ -n "$wantunit" ] && [ "$unit" != "$wantunit" ]; then
+        echo "$CAMBOX_TALLY_SERVICE_PATH differs from the pinned tally release's systemd/cambox-tally.service (sha ${unit:0:12} != ${wantunit:0:12})"
     elif [ "$enabled" != "enabled" ]; then
         echo "${CAMBOX_TALLY_SERVICE_NAME}.service is-enabled='${enabled:-<none>}'"
     elif [ "$active" != "active" ]; then

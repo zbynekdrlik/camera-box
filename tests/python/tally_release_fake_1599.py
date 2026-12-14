@@ -22,7 +22,14 @@ SERVICE = {
     "scripts/strih_tally.py": "# the fake release's strih_tally.py\n",
     "scripts/strih_tally_decision.py": "# the fake release's strih_tally_decision.py\n",
     "scripts/cambox_tally.py": "#!/usr/bin/env python3\n# the fake release's cambox_tally.py\n",
-    "scripts/tally-set-id-of.py": ("import sys\nprint('TOOL ' + ' '.join(sys.argv[1:]))\n"
+    # like the real tool: websocket-client (`websocket`) is imported to send; on dev1 it lives only in
+    # the user site, so the tool must run with the user site on (issue 1599 review)
+    "scripts/tally-set-id-of.py": ("import sys\n"
+                                   "try:\n    import websocket\nexcept ImportError as exc:\n"
+                                   "    print('tally-set-id-of: could not send: %s' % exc, file=sys.stderr)\n"
+                                   "    sys.exit(1)\n"
+                                   "print('TOOL ' + getattr(websocket, 'TALLY_FAKE_SITE', 'another websocket') + ' '\n"
+                                   "      + ' '.join(sys.argv[1:]))\n"
                                    "sys.exit(0 if '--host' in sys.argv else 2)\n"),
     "systemd/strih-tally.service.in": ("[Service]\nUser=@USER@\nLoadCredential=tally-wifi:/etc/camera-box/tally-wifi.conf\n"
                                        "ExecStart=/usr/bin/python3 /usr/local/lib/camera-box/strih_tally.py --port 9240\n"),
@@ -55,11 +62,14 @@ def firmware_dir(d, ver="3"):
     return d
 
 
-def fake_release_env(tmp_path, version="9.9.9", fw_version="3", service=None, fw_edit=None, name="fake-tally-release"):
+def fake_release_env(tmp_path, version="9.9.9", fw_version="3", service=None, fw_edit=None, name="fake-tally-release",
+                     service_links=None, service_bytes=None):
     """Publish a release under TMP_PATH/NAME; returns the env that makes the lib use it. SERVICE
     overrides service file texts ({path: text}, None = drop the file); FW_EDIT(dir) may change the
     firmware dir before it is packed (the pin then holds what the tarball holds, the images' pin
-    stays the image built first)."""
+    stays the image built first). SERVICE_LINKS ({path: target}) packs symlink entries into the
+    service tarball (a crafted release); SERVICE_BYTES replaces that tarball's bytes outright (both
+    pinned like any release's)."""
     base = Path(tmp_path) / name
     tag = "v%s" % version
     d = base / tag
@@ -88,6 +98,12 @@ def fake_release_env(tmp_path, version="9.9.9", fw_version="3", service=None, fw
         for rel in sorted(files):
             if files[rel] is not None:
                 t.add(svc_dir / rel, arcname=rel)
+        for rel, target in (service_links or {}).items():
+            info = tarfile.TarInfo(rel)
+            info.type, info.linkname = tarfile.SYMTYPE, target
+            t.addfile(info)
+    if service_bytes is not None:
+        svc_tb.write_bytes(service_bytes)
     assets = [fw_tb.name, svc_tb.name, *IMAGES]
     (d / "SHA256SUMS").write_text("".join("%s  %s\n" % (sha(d / a), a) for a in assets))
     lines = ["TALLY_RELEASE_TAG=%s" % tag, "TALLY_RELEASE_COMMIT=" + "c" * 40,
@@ -120,7 +136,22 @@ def served(env):
     return Path(env["TALLY_RELEASE_URL"][len("file://"):]) / tag
 
 
+def manifest(d):
+    """The firmware dir's manifest digest, computed independently of the lib: sha256 over the
+    `sha256sum` lines (`<sha>  ./<path>`) of every regular file under D, sorted by path bytes."""
+    d = Path(d)
+    rels = sorted("./" + p.relative_to(d).as_posix() for p in d.rglob("*") if p.is_file() and not p.is_symlink())
+    return hashlib.sha256("".join("%s  %s\n" % (sha(d / r[2:]), r) for r in rels).encode()).hexdigest()
+
+
+def fake_firmware_dir(env):
+    """The firmware dir the fake release packed (after any fw_edit)."""
+    return Path(env["TALLY_RELEASE_URL"][len("file://"):]) / "work" / "tally-firmware"
+
+
 def want_line(env):
-    """The tally_fw_want line of the fake pin: version, tag, the three image sha256."""
+    """The tally_fw_want line of the fake pin: version, tag, the three image sha256, the manifest of
+    the pinned firmware dir."""
     kv = dict(ln.split("=", 1) for ln in Path(env["TALLY_RELEASE_PIN_FILE"]).read_text().splitlines() if "=" in ln)
-    return " ".join([kv["TALLY_FIRMWARE_VERSION"], kv["TALLY_RELEASE_TAG"], *(kv[IMAGE_KEYS[i]] for i in IMAGES)])
+    return " ".join([kv["TALLY_FIRMWARE_VERSION"], kv["TALLY_RELEASE_TAG"], *(kv[IMAGE_KEYS[i]] for i in IMAGES),
+                     manifest(fake_firmware_dir(env))])

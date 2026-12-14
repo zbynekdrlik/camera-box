@@ -145,13 +145,13 @@ env = {"PATH": os.environ["BOX_PATH"], "FAKE_STATE": os.environ["FAKE_STATE"], "
 if rest == ["bash", "-s"]:
     sys.exit(subprocess.run(["/bin/bash", "-s"], env=env).returncode)
 cmd = " ".join(rest)
-for d in ("/usr/local/", "/etc/camera-box/"):  # the read-back reads the box's own paths
+for d in ("/usr/local/", "/etc/camera-box/", "/etc/systemd/system/"):  # the read-back reads the box's own paths
     cmd = cmd.replace(d, os.environ["CAMBOX_TALLY_ROOT"] + d)
 sys.exit(subprocess.run(["/bin/bash", "-c", cmd], env=env).returncode)
 '''
 
 
-def _cli(tmp_path, *args, secrets=None, release=None):
+def _cli(tmp_path, *args, secrets=None, release=None, cli=CLI):
     box = _box(tmp_path)
     fakebin = tmp_path / "fakebin"
     fakebin.mkdir()
@@ -164,8 +164,53 @@ def _cli(tmp_path, *args, secrets=None, release=None):
                 "BOX_PATH": str(box["stub"]), "FAKE_STATE": str(box["state"]),
                 "CAMBOX_TALLY_ROOT": str(tmp_path / "root"), "FAKE_SSH_LOG": str(tmp_path / "ssh.log"),
                 "TMPDIR": str(tmp_path)})
-    r = subprocess.run(["bash", str(CLI), *args], capture_output=True, text=True, env=env, timeout=120)
+    r = subprocess.run(["bash", str(cli), *args], capture_output=True, text=True, env=env, timeout=120)
     return r, box
+
+
+def _checkout(tmp_path, committed_pin, tree_pin):
+    """A git checkout of scripts/ whose HEAD holds COMMITTED_PIN (None = no committed pin) while its
+    working tree holds TREE_PIN: an uncommitted pin edit by another session in the shared dev1 checkout.
+    Returns its cambox-tally-deploy.sh."""
+    repo = tmp_path / "checkout"
+    shutil.copytree(REPO / "scripts", repo / "scripts", symlinks=True)
+    pin = repo / "scripts" / "tally-release.pin"
+    pin.unlink()
+
+    def git(*a):
+        subprocess.run(["git", "-C", str(repo), "-c", "core.hooksPath=/dev/null", "-c", "user.name=t",
+                        "-c", "user.email=t@example.invalid", *a], check=True, capture_output=True)
+    git("init", "-q")
+    if committed_pin is not None:
+        pin.write_text(committed_pin)
+        git("add", "scripts/tally-release.pin")
+    git("commit", "-q", "--allow-empty", "-m", "head")
+    pin.write_text(tree_pin)
+    return repo / "scripts" / "cambox-tally-deploy.sh"
+
+
+def test_cli_stages_the_committed_pin_never_an_uncommitted_edit(tmp_path):
+    rel = fake_release_env(tmp_path)
+    committed = Path(rel.pop("TALLY_RELEASE_PIN_FILE")).read_text()
+    # another session bumps the pin in the shared checkout and has not committed it (nor is it served)
+    cli = _checkout(tmp_path, committed, committed.replace("v9.9.9", "v9.9.10"))
+    r, box = _cli(tmp_path, "--plan", "--box", "cam3", "--ip", "192.0.2.5", release=rel, cli=cli)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "the tally release v9.9.9: cambox_tally.py sha" in r.stdout
+    assert "v9.9.10" not in r.stdout + r.stderr.replace("scripts/tally-release.pin", "")
+    assert "NOTE: the working tree's scripts/tally-release.pin is not the committed one" in r.stdout
+    assert fk.log(box) == []
+
+
+def test_cli_refuses_a_checkout_without_a_committed_pin(tmp_path):
+    rel = fake_release_env(tmp_path)
+    tree = Path(rel.pop("TALLY_RELEASE_PIN_FILE")).read_text()
+    cli = _checkout(tmp_path, None, tree)
+    r, box = _cli(tmp_path, "--plan", "--box", "cam3", "--ip", "192.0.2.5", release=rel, cli=cli)
+    assert r.returncode == 2, r.stdout + r.stderr
+    assert "cannot read the committed scripts/tally-release.pin" in r.stderr and "nothing was touched" in r.stderr
+    assert "the tally release" not in r.stdout
+    assert fk.log(box) == [] and not (tmp_path / "ssh.log").exists()
 
 
 def test_cli_plan_touches_nothing_and_names_only_the_keys(tmp_path):

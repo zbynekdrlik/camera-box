@@ -37,5 +37,7 @@ trap 'rm -rf -- "$TMP"' EXIT
 tally_release_service "$ROOT" "$TMP" \
   || { echo "ERROR: the pinned tally release could not be read (above) -- nothing was sent" >&2; exit 2; }
 rc=0
-python3 -I "$TMP/scripts/tally-set-id-of.py" --host "$HOST" "$1" "$2" || rc=$?
+# -P keeps the script's dir (and the cwd) off sys.path but the user site on: on dev1 the tool's
+# websocket-client lives only in ~/.local, which `python3 -I` hides ("No module named 'websocket'").
+python3 -P "$TMP/scripts/tally-set-id-of.py" --host "$HOST" "$1" "$2" || rc=$?
 exit "$rc"
