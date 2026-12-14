@@ -61,8 +61,25 @@ fn the_unit_is_a_read_only_sandbox_and_never_realtime() {
             "CPUSchedulingPolicy",
             "AmbientCapabilities",
             "StateDirectory",
+            "User",
+            "Group",
         ] {
             assert_ne!(k, banned, "a read-only status service needs no {banned}");
         }
     }
+}
+
+#[test]
+fn the_unit_runs_unprivileged_without_any_capability() {
+    // Root + AF_UNIX could reach PID 1's D-Bus; the only reason for root was the user-manager bridge,
+    // gone with the file-based user-unit read. systemctl show of system units needs no privilege, and
+    // a version command named in the manifest runs as this unprivileged user too.
+    let d = directives(&unit());
+    assert!(d.contains(&("DynamicUser".into(), "yes".into())), "{d:?}");
+    let caps: Vec<&str> = d
+        .iter()
+        .filter(|(k, _)| k == "CapabilityBoundingSet")
+        .map(|(_, v)| v.as_str())
+        .collect();
+    assert_eq!(caps, [""], "an empty bounding set: no capability at all");
 }
