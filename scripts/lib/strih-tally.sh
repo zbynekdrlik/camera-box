@@ -7,40 +7,43 @@
 #
 # scripts/lib/strih-tally.sh -- issue 1417 (owner 12.10.2026): the camera tally lights driven by the
 # strih OBS, on every box of the strih ROLE (strih-snv, strih-pp; never stream-pp -- the role gate is
-# `obs_box_step_applies 16f` in scripts/lib/obs-box-role.sh). Spec:
-# docs/superpowers/specs/2026-10-12-strih-tally-design.md.
+# `obs_box_step_applies 16f` in scripts/lib/obs-box-role.sh). Issue 1599 (owner 14.12.2026): the tally
+# code is the project zbynekdrlik/tally; camera-box installs only its PINNED release
+# (scripts/tally-release.pin, scripts/lib/tally-release.sh): every installed service file, unit
+# template and firmware image is the pin's, graded against the pin. A tally change goes to that project.
 #
-#   * strih-tally.service (system unit, User = the operator, rendered from
-#     systemd/strih-tally.service.in) runs scripts/strih_tally.py: a WebSocket relay on :9240 (the
-#     WsTally protocol the ESP8266 firmware in tally/esp/ speaks) + an obs-websocket client to the local
-#     strih OBS (the scene -> camera rule: scripts/strih_tally_decision.py), plus GET /state.
-#   * strih-tally-mdns.service runs `avahi-publish -a -R atemrpi.local <STRIH_IP>`: the firmware
-#     hard-codes that name. The address comes from /etc/default/strih-tally (STRIH_TALLY_IP = the box
-#     fact STRIH_IP).
+#   * strih-tally.service (system unit, User = the operator, rendered from the release's
+#     systemd/strih-tally.service.in) runs the release's strih_tally.py: a WebSocket relay on :9240 +
+#     an obs-websocket client to the local strih OBS, plus GET /state.
+#   * strih-tally-mdns.service runs `avahi-publish -a -R atemrpi.local <STRIH_IP>`: older firmware
+#     dials that name. The address comes from /etc/default/strih-tally (STRIH_TALLY_IP = the box
+#     fact STRIH_IP), camera-box's own file.
 #
 #   * strih_tally_install -- setup-strih step 16f (as root): the apt packages python3-websockets (the
-#     service), python3-websocket (item 42's OBS read) + avahi-utils only when missing, an import preflight of the websockets asyncio API, the two python
-#     files into /usr/local/lib/camera-box, both units and the default file -- each written only when
-#     its bytes or mode differ (strih_session_apps_put) -- then a daemon-reload after a write, a
-#     try-restart of a unit whose files changed (a running one moves onto them, a stopped one is not
-#     started by it), and `enable --now` of a unit not yet enabled / `start` of an enabled one. Tally is
-#     production function with no TEST/EVENT dependency, so this step is NOT enable-only.
+#     service), python3-websocket (item 42's OBS read) + avahi-utils only when missing, an import
+#     preflight of the websockets asyncio API, the release's two python files into
+#     /usr/local/lib/camera-box, both units and the default file -- each written only when its bytes or
+#     mode differ (strih_session_apps_put) -- then a daemon-reload after a write, a try-restart of a unit
+#     whose files changed (a running one moves onto them, a stopped one is not started by it), and
+#     `enable --now` of a unit not yet enabled / `start` of an enabled one. Tally is production function
+#     with no TEST/EVENT dependency, so this step is NOT enable-only. The release comes from
+#     <tree>/tally-release/<tag>/ (the strih deploy stages it there), else it is fetched; a release that
+#     cannot be read fails the step.
 #     Issue 1578 v3: then the tally firmware -- /etc/camera-box/tally-wifi.conf (root 0600, its OTA=
 #     the password the service pushes updates with; the unit reads it as the credential `tally-wifi`,
 #     the value from the env CAMBOX_TALLY_WIFI_OTA through `sudo --preserve-env=...`, an unset one keeps
-#     the box's) ALWAYS, then the CI artifact tally-firmware (TALLY_FIRMWARE_DIR, else gh) into
-#     /usr/local/lib/camera-box/tally: a fetch failure is a WARNING (the lights work, they are only not
-#     updated), item 42's (tally-firmware) row fails it. A conf change restarts the service.
+#     the box's) ALWAYS, then the pinned firmware dir into /usr/local/lib/camera-box/tally: a fetch
+#     failure is a WARNING (the lights work, they are only not updated), item 42's (tally-firmware) row
+#     fails it. A conf change restarts the service.
 #   * strih_tally_grade_rows / _report -- verify-strih item 42, 6 rows:
-#       (tally-units) both units enabled + active, the installed files equal to the checkout;
+#       (tally-units) both units enabled + active, the installed files equal to the pinned release's;
 #       (tally-port)  GET :9240/state answers with obs_connected=true and at least one camera input
 #                     mapped by its NDI source name (none mapped = the lights can never light);
 #       (tally-mdns)  atemrpi.local resolves to this box's STRIH_IP and nothing else (avahi-resolve
 #                     returns one answer: another device answering the name shows as its address);
 #       (tally-obs)   the service's program SCENE equals the strih OBS's own (GetCurrentProgramScene);
-#                     the camera that scene lights is the service's own decision, pinned by its tests;
-#       (tally-firmware) the installed artifact = this checkout's FIRMWARE_VERSION, flashers complete,
-#                     the conf root 0600 (tally_fw_verdict, the cambox (be) grade);
+#       (tally-firmware) the installed version + every image's sha256 = the tally pin's, flashers
+#                     complete, the conf root 0600 (tally_fw_verdict, the cambox (be) grade);
 #       (tally-lights) /state lists the joined lights: FAIL when two lights claim one tally id (both
 #                     show the same camera), else OK naming each light and its firmware.
 #
@@ -50,8 +53,9 @@
 # (/etc/default/strih-tally), STRIH_TALLY_SYSTEMCTL (systemctl), STRIH_TALLY_PYTHON (/usr/bin/python3,
 # the interpreter the unit runs), STRIH_TALLY_STATE_URL (http://127.0.0.1:9240/state),
 # STRIH_TALLY_RESOLVE_CMD (avahi-resolve -4 -n atemrpi.local), STRIH_TALLY_OBS_PROGRAM_CMD (default:
-# a websocket-client read of the strih OBS on :4455), STRIH_TALLY_RETRY_SLEEP (1 s); `dpkg-query` and
-# `apt-get` are looked up on PATH.
+# a websocket-client read of the strih OBS on :4455), STRIH_TALLY_RETRY_SLEEP (1 s); the release lib's
+# TALLY_RELEASE_PIN_FILE / TALLY_RELEASE_URL / TALLY_RELEASE_CACHE; `dpkg-query` and `apt-get` are
+# looked up on PATH.
 
 # The write-if-changed installer lives in the session-apps lib.
 if ! declare -F strih_session_apps_put >/dev/null; then
@@ -61,10 +65,6 @@ fi
 if ! declare -F tally_fw_install >/dev/null; then
   # shellcheck source=scripts/lib/tally-firmware.sh
   . "$(dirname "${BASH_SOURCE[0]}")/tally-firmware.sh"
-fi
-if ! declare -F ci_run_latest_success >/dev/null; then
-  # shellcheck source=scripts/lib/ci-run-resolve.sh
-  . "$(dirname "${BASH_SOURCE[0]}")/ci-run-resolve.sh"
 fi
 
 STRIH_TALLY_UNIT="strih-tally.service"
@@ -79,10 +79,11 @@ strih_tally_unit_dir() { printf '%s' "${STRIH_TALLY_UNIT_DIR:-/etc/systemd/syste
 strih_tally_default_file() { printf '%s' "${STRIH_TALLY_DEFAULT_FILE:-/etc/default/strih-tally}"; }
 strih_tally_systemctl() { "${STRIH_TALLY_SYSTEMCTL:-systemctl}" "$@"; }
 
-# strih_tally_unit_text REPO USER -> the tally unit as installed: the template with its ONE
-# `User=@USER@` line filled in. rc 1 + a stderr line when the template is missing or malformed.
+# strih_tally_unit_text SVC USER -> the tally unit as installed: the template SVC/systemd/... (SVC = the
+# extracted pinned release) with its ONE `User=@USER@` line filled in. rc 1 + a stderr line when the
+# template is missing or malformed.
 strih_tally_unit_text() {
-  local repo="${1:?repo root required}" user="${2:?user required}" tpl n
+  local repo="${1:?release dir required}" user="${2:?user required}" tpl n
   tpl="${repo}/systemd/${STRIH_TALLY_UNIT_TEMPLATE}"
   [ -f "$tpl" ] || { echo "strih-tally: ${tpl} not found" >&2; return 1; }
   n="$(grep -c '^User=@USER@$' "$tpl" || true)"
@@ -120,18 +121,33 @@ _strih_tally_put_text() {
 
 # --- setup-strih step 16f -------------------------------------------------------------------------------
 
-# strih_tally_install REPO DESKTOP_USER -> see the header. One line per action. rc 1 + a stderr line on
-# a missing source, a package that will not install, a python without the websockets asyncio API, a
-# failed write or a failed systemctl call.
+# strih_tally_install REPO DESKTOP_USER -> see the header (REPO = the tree holding the tally pin). One
+# line per action. rc 1 + a stderr line on a release that cannot be read, a package that will not
+# install, a python without the websockets asyncio API, a failed write or a failed systemctl call.
 strih_tally_install() {
-  local repo="${1:?repo root required}" user="${2:?desktop user required}"
+  local repo="${1:?repo root required}" user="${2:?desktop user required}" svc rc=0
+  svc="$(mktemp -d)" || { echo "strih-tally: mktemp failed" >&2; return 1; }
+  if ! tally_release_service "$repo" "$svc"; then
+    rm -rf "$svc"
+    echo "strih-tally: the pinned tally release could not be read (above, issue 1599)" >&2
+    return 1
+  fi
+  echo "  the tally release $(tally_pin_tag "$repo") (scripts/tally-release.pin, issue 1599)"
+  _strih_tally_install_from "$svc" "$repo" "$user" || rc=$?
+  rm -rf "$svc"
+  return "$rc"
+}
+
+# _strih_tally_install_from SVC REPO DESKTOP_USER -> strih_tally_install from the extracted release SVC.
+_strih_tally_install_from() {
+  local svc="$1" repo="$2" user="$3"
   local prefix unitdir deffile rel w missing text tally_changed=0 mdns_changed=0 u
   local -a restart=() to_enable=() to_start=()
   prefix="$(strih_tally_prefix)"
   unitdir="$(strih_tally_unit_dir)"
   deffile="$(strih_tally_default_file)"
   for rel in "${STRIH_TALLY_FILES[@]}" "systemd/${STRIH_TALLY_MDNS_UNIT}" "systemd/${STRIH_TALLY_UNIT_TEMPLATE}"; do
-    [ -f "${repo}/${rel}" ] || { echo "strih-tally: ${rel} not found under ${repo}" >&2; return 1; }
+    [ -f "${svc}/${rel}" ] || { echo "strih-tally: ${rel} not found in the pinned release" >&2; return 1; }
   done
 
   missing="$(strih_tally_missing_packages)"
@@ -149,15 +165,15 @@ strih_tally_install() {
   install -d -m 0755 "$prefix" "$unitdir" "$(dirname "$deffile")" || {
     echo "strih-tally: cannot create ${prefix} / ${unitdir} / $(dirname "$deffile")" >&2; return 1; }
   for rel in "${STRIH_TALLY_FILES[@]}"; do
-    w="$(strih_session_apps_put "${repo}/${rel}" "${prefix}/$(basename "$rel")" 0644)" || return 1
+    w="$(strih_session_apps_put "${svc}/${rel}" "${prefix}/$(basename "$rel")" 0644)" || return 1
     echo "  ${prefix}/$(basename "$rel") ${w}"
     [ "$w" = written ] && tally_changed=1
   done
-  text="$(strih_tally_unit_text "$repo" "$user")" || return 1
+  text="$(strih_tally_unit_text "$svc" "$user")" || return 1
   w="$(_strih_tally_put_text "$text" "${unitdir}/${STRIH_TALLY_UNIT}")" || return 1
   echo "  ${unitdir}/${STRIH_TALLY_UNIT} ${w} (User=${user})"
   [ "$w" = written ] && tally_changed=1
-  w="$(strih_session_apps_put "${repo}/systemd/${STRIH_TALLY_MDNS_UNIT}" "${unitdir}/${STRIH_TALLY_MDNS_UNIT}" 0644)" || return 1
+  w="$(strih_session_apps_put "${svc}/systemd/${STRIH_TALLY_MDNS_UNIT}" "${unitdir}/${STRIH_TALLY_MDNS_UNIT}" 0644)" || return 1
   echo "  ${unitdir}/${STRIH_TALLY_MDNS_UNIT} ${w}"
   [ "$w" = written ] && mdns_changed=1
   text="$(strih_tally_default_text)" || return 1
@@ -199,8 +215,8 @@ strih_tally_install() {
 }
 
 # strih_tally_firmware_install REPO -> issue 1578 v3: the conf (always: the unit's LoadCredential=
-# needs it), then the artifact. Sets STRIH_TALLY_CONF_CHANGED=1 when the conf's values changed. rc 1
-# only when the conf cannot be written or a fetched artifact cannot be installed.
+# needs it), then the pinned firmware dir (issue 1599). Sets STRIH_TALLY_CONF_CHANGED=1 when the conf's
+# values changed. rc 1 only when the conf cannot be written or a fetched firmware cannot be installed.
 strih_tally_firmware_install() {
   local repo="${1:?repo root required}" root="${STRIH_TALLY_FW_ROOT:-}" out tmp
   STRIH_TALLY_CONF_CHANGED=0
@@ -209,14 +225,14 @@ strih_tally_firmware_install() {
   echo "  ${out}"
   [[ "$out" == *" updated: "* ]] && STRIH_TALLY_CONF_CHANGED=1
   tmp="$(mktemp -d)" || { echo "strih-tally: mktemp failed" >&2; return 1; }
-  if ! tally_fw_fetch "$tmp/fw" zbynekdrlik/camera-box "${CAMERA_BOX_CI_BRANCH:-main}" "${TALLY_FIRMWARE_RUN:-}"; then
+  if ! tally_fw_fetch "$tmp/fw" "$repo"; then
     rm -rf "$tmp"
-    echo "  WARNING: no tally-firmware artifact fetched (give TALLY_FIRMWARE_DIR or a gh login); the lights work but are never updated -- item 42 (tally-firmware) fails (issue 1578)"
+    echo "  WARNING: the pinned tally firmware could not be fetched (the line above); the lights work but are never updated -- item 42 (tally-firmware) fails (issue 1599)"
     return 0
   fi
   tally_fw_install "$tmp/fw" "$root" || { rm -rf "$tmp"; echo "strih-tally: the tally firmware could not be installed" >&2; return 1; }
   rm -rf "$tmp"
-  echo "  tally firmware v$(tr -d '[:space:]' < "${root}${TALLY_FW_DIR}/FIRMWARE_VERSION") -> ${root}${TALLY_FW_DIR} (issue 1578)"
+  echo "  tally firmware v$(tr -d '[:space:]' < "${root}${TALLY_FW_DIR}/FIRMWARE_VERSION") ($(tally_pin_tag "$repo")) -> ${root}${TALLY_FW_DIR} (issue 1599)"
 }
 
 # --- verify-strih item 42 -------------------------------------------------------------------------------
@@ -296,28 +312,47 @@ ws.close()' ws://127.0.0.1:4455 2>/dev/null || true
 }
 
 # strih_tally_grade_rows REPO DESKTOP_USER -> verify-strih rows `OK|text` or `FAIL|text`
-# (strih_tally_row_count of them). Always rc 0.
+# (strih_tally_row_count of them), graded against the tally pin of REPO. Always rc 0.
 strih_tally_grade_rows() {
-  local repo="${1:?repo root required}" user="${2:?desktop user required}"
+  local repo="${1:?repo root required}" user="${2:?desktop user required}" svc
+  svc="$(mktemp -d)" || svc=""
+  if [ -n "$svc" ] && ! tally_release_service "$repo" "$svc"; then
+    rm -rf "$svc"
+    svc=""
+  fi
+  _strih_tally_grade_rows_from "$svc" "$repo" "$user"
+  [ -z "$svc" ] || rm -rf "$svc"
+  return 0
+}
+
+# _strih_tally_grade_rows_from SVC REPO DESKTOP_USER -> the rows, the files graded against SVC (the
+# extracted pinned release; an empty SVC = the release could not be read, a (tally-units) FAIL).
+_strih_tally_grade_rows_from() {
+  local svc="$1" repo="$2" user="$3"
   local prefix unitdir deffile rel st bad_files="" tmp u en act units_ok=1 states="" ip url state head scene text
-  local obs_program addrs n i fwroot
+  local obs_program addrs n i fwroot fwwant tag
+  tag="$(tally_pin_tag "$repo" 2>/dev/null || true)"
   prefix="$(strih_tally_prefix)"
   unitdir="$(strih_tally_unit_dir)"
   deffile="$(strih_tally_default_file)"
-  for rel in "${STRIH_TALLY_FILES[@]}"; do
-    st="$(strih_session_app_file_state "${prefix}/$(basename "$rel")" "${repo}/${rel}")"
-    [ "$st" = ok ] || bad_files="${bad_files} $(basename "$rel")=${st}"
-  done
   tmp="$(mktemp)"
-  # the same text the install writes: one trailing newline (`$(...)` strips them, printf adds one)
-  if text="$(strih_tally_unit_text "$repo" "$user" 2>/dev/null)" && printf '%s\n' "$text" > "$tmp"; then
-    st="$(strih_session_app_file_state "${unitdir}/${STRIH_TALLY_UNIT}" "$tmp")"
+  if [ -n "$svc" ]; then
+    for rel in "${STRIH_TALLY_FILES[@]}"; do
+      st="$(strih_session_app_file_state "${prefix}/$(basename "$rel")" "${svc}/${rel}")"
+      [ "$st" = ok ] || bad_files="${bad_files} $(basename "$rel")=${st}"
+    done
+    # the same text the install writes: one trailing newline (`$(...)` strips them, printf adds one)
+    if text="$(strih_tally_unit_text "$svc" "$user" 2>/dev/null)" && printf '%s\n' "$text" > "$tmp"; then
+      st="$(strih_session_app_file_state "${unitdir}/${STRIH_TALLY_UNIT}" "$tmp")"
+    else
+      st=template-broken
+    fi
+    [ "$st" = ok ] || bad_files="${bad_files} ${STRIH_TALLY_UNIT}=${st}"
+    st="$(strih_session_app_file_state "${unitdir}/${STRIH_TALLY_MDNS_UNIT}" "${svc}/systemd/${STRIH_TALLY_MDNS_UNIT}")"
+    [ "$st" = ok ] || bad_files="${bad_files} ${STRIH_TALLY_MDNS_UNIT}=${st}"
   else
-    st=template-broken
+    bad_files=" release-unreadable (the pinned tally release ${tag:-?}, scripts/tally-release.pin)"
   fi
-  [ "$st" = ok ] || bad_files="${bad_files} ${STRIH_TALLY_UNIT}=${st}"
-  st="$(strih_session_app_file_state "${unitdir}/${STRIH_TALLY_MDNS_UNIT}" "${repo}/systemd/${STRIH_TALLY_MDNS_UNIT}")"
-  [ "$st" = ok ] || bad_files="${bad_files} ${STRIH_TALLY_MDNS_UNIT}=${st}"
   if strih_tally_default_text > "$tmp" 2>/dev/null; then
     st="$(strih_session_app_file_state "$deffile" "$tmp")"
   else
@@ -332,10 +367,10 @@ strih_tally_grade_rows() {
     { [ "$en" = enabled ] && [ "$act" = active ]; } || units_ok=0
   done
   if [ -z "$bad_files" ] && [ "$units_ok" = 1 ]; then
-    printf 'OK|(tally-units) %s + %s enabled + active, the installed files match the checkout\n' \
-      "$STRIH_TALLY_UNIT" "$STRIH_TALLY_MDNS_UNIT"
+    printf 'OK|(tally-units) %s + %s enabled + active, the installed files match the tally release %s\n' \
+      "$STRIH_TALLY_UNIT" "$STRIH_TALLY_MDNS_UNIT" "$tag"
   else
-    printf 'FAIL|(tally-units)%s; files:%s -- re-run setup-strih.sh step 16f (issue 1417), journalctl -u %s -u %s\n' \
+    printf 'FAIL|(tally-units)%s; files:%s -- re-run setup-strih.sh step 16f (issue 1599), journalctl -u %s -u %s\n' \
       "$states" "${bad_files:- ok}" "$STRIH_TALLY_UNIT" "$STRIH_TALLY_MDNS_UNIT"
   fi
 
@@ -373,14 +408,14 @@ strih_tally_grade_rows() {
   fi
 
   fwroot="${STRIH_TALLY_FW_ROOT:-}"
+  fwwant="$(tally_fw_want "$repo" 2>/dev/null || true)"
   st="$(tally_fw_verdict "$(bash -c "$(TALLY_FW_DIR="${fwroot}${TALLY_FW_DIR}" TALLY_FW_CONF="${fwroot}${TALLY_FW_CONF}" \
-    tally_fw_gather_snippet)" 2>/dev/null || true)" \
-    "$(tr -d '[:space:]' < "${repo}/tally/esp/FIRMWARE_VERSION" 2>/dev/null || true)" "${STRIH_TALLY_FW_OWNER:-root}")"
+    tally_fw_gather_snippet)" 2>/dev/null || true)" "$fwwant" "${STRIH_TALLY_FW_OWNER:-root}")"
   if [ "$st" = ok ]; then
-    printf 'OK|(tally-firmware) tally firmware v%s + flashers + the OTA credential installed\n' \
-      "$(tr -d '[:space:]' < "${fwroot}${TALLY_FW_DIR}/FIRMWARE_VERSION")"
+    printf 'OK|(tally-firmware) tally firmware v%s of the tally release %s + flashers + the OTA credential installed\n' \
+      "$(tr -d '[:space:]' < "${fwroot}${TALLY_FW_DIR}/FIRMWARE_VERSION")" "$tag"
   else
-    printf 'FAIL|(tally-firmware) %s -- re-run setup-strih.sh step 16f with TALLY_FIRMWARE_DIR or a gh login (issue 1578)\n' "$st"
+    printf 'FAIL|(tally-firmware) %s -- re-run setup-strih.sh step 16f (the pinned tally release, issue 1599)\n' "$st"
   fi
   if [ -z "$state" ]; then
     printf 'FAIL|(tally-lights) not graded: %s does not answer\n' "$url"

@@ -65,7 +65,7 @@ Rules live in `.claude/rules/` and auto-load on their `paths:`. One short line p
 - PipeWire OUT of the strih role → strih-pipewire-purge.md
 - The operator desktop = box fact … → obs-box-xfce.md
 - The kiosk panel of the Linux OBS boxes → obs-box-panel.md
-- strih-tally camera tally lights → strih-tally.md
+- Tally lights = a pinned release of … → strih-tally.md
 - strih box's OWN intercom + shading HTTPS … → strih-https.md
 - strih OPERATOR surface → strih-operator.md
 - strih-snv in-place recording decode → recording-verdict-on-strih-snv.md

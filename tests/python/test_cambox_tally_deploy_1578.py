@@ -1,6 +1,6 @@
 """issue 1578 v3: scripts/cambox-tally-deploy.sh + its remote program on the issue-1407 fake
 read-only box -- ONE rw window, the verified close, the service started only after it, the secrets
-on stdin only."""
+on stdin only. Issue 1599: the staged bytes are the pinned tally release's (a fake one, file://)."""
 import os
 import shutil
 import stat
@@ -9,7 +9,7 @@ import sys
 from pathlib import Path
 
 import ro_window_fakes_1407 as fk
-from test_tally_firmware_lib_1578 import _artifact
+from tally_release_fake_1599 import IMAGES, SERVICE, fake_release_env, firmware_dir, served
 
 REPO = Path(__file__).resolve().parent.parent.parent
 LIB = REPO / "scripts/lib/cambox-tally.sh"
@@ -29,9 +29,9 @@ def _box(tmp_path):
 def _stage(tmp_path):
     st = tmp_path / "stage"
     st.mkdir()
-    shutil.copy(REPO / "scripts/cambox_tally.py", st / "cambox_tally.py")
-    shutil.copy(REPO / "systemd/cambox-tally.service", st / "cambox-tally.service")
-    _artifact(st / "fw")
+    (st / "cambox_tally.py").write_text(SERVICE["scripts/cambox_tally.py"])
+    (st / "cambox-tally.service").write_text(SERVICE["systemd/cambox-tally.service"])
+    firmware_dir(st / "fw")
     return st
 
 
@@ -60,7 +60,7 @@ def test_program_installs_inside_one_window_and_starts_after_the_close(tmp_path)
     assert stop < rw < enable < ro < start
     assert lines[enable].endswith("root=rw") and fk.root(box) == "ro"
     assert fk.starts_on_rw(lines) == []
-    assert (root / "usr/local/sbin/cambox-tally").read_bytes() == (REPO / "scripts/cambox_tally.py").read_bytes()
+    assert (root / "usr/local/sbin/cambox-tally").read_text() == SERVICE["scripts/cambox_tally.py"]
     assert (root / "usr/local/lib/camera-box/tally/flasher/esptool.py").is_file()
     conf = root / "etc/camera-box/tally-wifi.conf"
     assert stat.S_IMODE(conf.stat().st_mode) == 0o600
@@ -151,16 +151,16 @@ sys.exit(subprocess.run(["/bin/bash", "-c", cmd], env=env).returncode)
 '''
 
 
-def _cli(tmp_path, *args, secrets=None):
+def _cli(tmp_path, *args, secrets=None, release=None):
     box = _box(tmp_path)
     fakebin = tmp_path / "fakebin"
     fakebin.mkdir()
     (fakebin / "sshpass").write_text(FAKE_SSHPASS.replace("__PY__", sys.executable))
     (fakebin / "sshpass").chmod(0o755)
-    fw = _artifact(tmp_path / "artifact")
-    env = {k: v for k, v in os.environ.items() if not k.startswith("CAMBOX_TALLY_WIFI_")}
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("CAMBOX_TALLY_WIFI_", "TALLY_RELEASE_"))}
     env.update(secrets or {})
-    env.update({"PATH": f"{fakebin}:{os.environ['PATH']}", "TALLY_FIRMWARE_DIR": str(fw),
+    env.update(release if release is not None else fake_release_env(tmp_path))
+    env.update({"PATH": f"{fakebin}:{os.environ['PATH']}",
                 "BOX_PATH": str(box["stub"]), "FAKE_STATE": str(box["state"]),
                 "CAMBOX_TALLY_ROOT": str(tmp_path / "root"), "FAKE_SSH_LOG": str(tmp_path / "ssh.log"),
                 "TMPDIR": str(tmp_path)})
@@ -171,7 +171,8 @@ def _cli(tmp_path, *args, secrets=None):
 def test_cli_plan_touches_nothing_and_names_only_the_keys(tmp_path):
     r, box = _cli(tmp_path, "--plan", "--box", "cam3", "--ip", "192.0.2.5", secrets=SECRETS)
     assert r.returncode == 0, r.stderr
-    assert "tally firmware v3" in r.stdout and "credential keys set here: SSID,PASSWORD,OTA" in r.stdout
+    assert "the tally release v9.9.9: cambox_tally.py sha" in r.stdout and "tally firmware v3" in r.stdout
+    assert "credential keys set here: SSID,PASSWORD,OTA" in r.stdout
     assert fk.log(box) == [] and not (tmp_path / "ssh.log").exists()
     for v in SECRETS.values():
         assert v not in r.stdout + r.stderr
@@ -183,6 +184,7 @@ def test_cli_apply_installs_reads_back_and_never_puts_a_secret_on_argv(tmp_path)
     assert "read-back FAILS" in r.stderr and "want 600:root" in r.stderr, r.stdout + r.stderr
     assert fk.root(box) == "ro" and fk.starts_on_rw(fk.log(box)) == []
     assert (tmp_path / "root/usr/local/lib/camera-box/tally/FIRMWARE_VERSION").is_file()
+    assert (tmp_path / "root/usr/local/sbin/cambox-tally").read_text() == SERVICE["scripts/cambox_tally.py"]
     argv = (tmp_path / "ssh.log").read_text()
     assert "bash -s" in argv
     for v in SECRETS.values():
@@ -190,12 +192,26 @@ def test_cli_apply_installs_reads_back_and_never_puts_a_secret_on_argv(tmp_path)
     assert "/usr/local/sbin/cambox-tally is not installed" not in r.stderr  # every other row read ok
 
 
-def test_cli_refuses_without_an_artifact(tmp_path):
-    box = _box(tmp_path)
-    empty = tmp_path / "e"
-    empty.mkdir()
-    env = dict(os.environ, TALLY_FIRMWARE_DIR=str(empty), TMPDIR=str(tmp_path))
-    r = subprocess.run(["bash", str(CLI), "--plan", "--box", "cam3", "--ip", "192.0.2.5"],
-                       capture_output=True, text=True, env=env, timeout=60)
-    assert r.returncode == 2 and "could not be staged" in r.stderr
+def test_cli_refuses_without_the_pinned_release(tmp_path):
+    rel = fake_release_env(tmp_path)
+    shutil.rmtree(served(rel))
+    r, box = _cli(tmp_path, "--plan", "--box", "cam3", "--ip", "192.0.2.5", release=rel)
+    assert r.returncode == 2 and "the pinned tally release v9.9.9 could not be staged" in r.stderr, r.stderr
+    assert "never another build" in r.stderr
+    assert fk.log(box) == [] and not (tmp_path / "ssh.log").exists()
+
+
+def test_cli_refuses_a_firmware_that_is_not_the_pins(tmp_path):
+    rel = fake_release_env(tmp_path, fw_edit=lambda fw: (fw / "tally-firmware.bin").write_bytes(b"\xe9other"))
+    r, box = _cli(tmp_path, "--plan", "--box", "cam3", "--ip", "192.0.2.5", release=rel)
+    assert r.returncode == 2 and "the pinned tally firmware v9.9.9 could not be staged" in r.stderr, r.stderr
     assert fk.log(box) == []
+
+
+def test_the_cambox_deploy_installs_the_s3_images_and_flasher(tmp_path):
+    """The live program embeds tally_fw_install by `declare -f`: it must carry the image list too."""
+    r, _box = _cli(tmp_path, "--apply", "--box", "cam3", "--ip", "192.0.2.5", secrets=SECRETS)
+    tally = tmp_path / "root/usr/local/lib/camera-box/tally"
+    for f in (*IMAGES, "flasher/esp32s3/esptool.py", "flasher/esp32s3/espota.py"):
+        assert (tally / f).is_file(), (f, r.stdout + r.stderr)
+    assert "missing" not in r.stderr and "not the pinned image" not in r.stderr

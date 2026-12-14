@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
 # cambox-tally: the camera's tally light over the cambox's USB, WiFi the fallback (issue 1578,
 # owner 8.12.2026). The ONE place that names what setup-device.sh installs and what verify-device.sh
-# (be) grades: scripts/cambox_tally.py as /usr/local/sbin/cambox-tally + systemd/cambox-tally.service,
-# enabled and running (it waits quietly when no light is plugged in).
-# v3 (issue 1578): also the tally-firmware artifact under /usr/local/lib/camera-box/tally (the service
+# (be) grades: the pinned tally release's scripts/cambox_tally.py as /usr/local/sbin/cambox-tally +
+# its systemd/cambox-tally.service, enabled and running (it waits quietly when no light is plugged in).
+# Issue 1599: the code is the project zbynekdrlik/tally; camera-box installs only the bytes of
+# scripts/tally-release.pin (scripts/lib/tally-release.sh), never a file of this tree.
+# v3 (issue 1578): also the pinned firmware dir under /usr/local/lib/camera-box/tally (the service
 # flashes an older light from it) and /etc/camera-box/tally-wifi.conf (root 0600, the unit's
 # LoadCredential=tally-wifi), both named in scripts/lib/tally-firmware.sh.
 # Sourced; defines functions only.
@@ -24,50 +26,61 @@ CAMBOX_TALLY_BIN_PATH="/usr/local/sbin/cambox-tally"
 CAMBOX_TALLY_SERVICE_NAME="cambox-tally"
 CAMBOX_TALLY_SERVICE_PATH="/etc/systemd/system/cambox-tally.service"
 
-# cambox_tally_install <scripts dir> -- setup-device.sh: install + ENABLE, never start (the reboot
-# starts it, .claude/rules/provisioning-scripts.md). Fails loud on a missing source or a unit that
-# does not read enabled afterwards.
+# cambox_tally_install ROOT -- setup-device.sh: the pinned release's cambox_tally.py + unit (ROOT =
+# the tree holding scripts/tally-release.pin), installed + ENABLED, never started (the reboot starts
+# it, .claude/rules/provisioning-scripts.md). Fails loud on a release that cannot be read or a unit
+# that does not read enabled afterwards. Every step checks its rc: setup-device calls it after `||`.
 cambox_tally_install() {
-    local here="$1" src unit state
-    src="$here/cambox_tally.py"
-    unit="$here/../systemd/cambox-tally.service"
-    [ -f "$src" ] || { echo "cambox-tally: $src missing (stage scripts/ AND systemd/, issue 1578)" >&2; return 1; }
-    [ -f "$unit" ] || { echo "cambox-tally: $unit missing (stage scripts/ AND systemd/, issue 1578)" >&2; return 1; }
-    install -D -m 0755 "$src" "$CAMBOX_TALLY_BIN_PATH"
-    install -D -m 0644 "$unit" "$CAMBOX_TALLY_SERVICE_PATH"
-    systemctl daemon-reload
-    systemctl enable "$CAMBOX_TALLY_SERVICE_NAME" >/dev/null
+    local root="$1" svc state rc=0
+    svc="$(mktemp -d)" || { echo "cambox-tally: mktemp failed" >&2; return 1; }
+    if ! tally_release_service "$root" "$svc"; then
+        rm -rf "$svc"
+        echo "cambox-tally: the pinned tally release could not be read (above, issue 1599)" >&2
+        return 1
+    fi
+    install -D -m 0755 "$svc/scripts/cambox_tally.py" "$CAMBOX_TALLY_BIN_PATH" \
+        && install -D -m 0644 "$svc/systemd/cambox-tally.service" "$CAMBOX_TALLY_SERVICE_PATH" || rc=1
+    rm -rf "$svc"
+    [ "$rc" = 0 ] || { echo "cambox-tally: could not install $CAMBOX_TALLY_BIN_PATH / $CAMBOX_TALLY_SERVICE_PATH" >&2; return 1; }
+    systemctl daemon-reload || { echo "cambox-tally: systemctl daemon-reload failed" >&2; return 1; }
+    systemctl enable "$CAMBOX_TALLY_SERVICE_NAME" >/dev/null || { echo "cambox-tally: systemctl enable failed" >&2; return 1; }
     state="$(systemctl is-enabled "$CAMBOX_TALLY_SERVICE_NAME" 2>/dev/null || true)"
     [ "$state" = "enabled" ] || { echo "cambox-tally: is-enabled='${state:-<none>}' after install (issue 1578)" >&2; return 1; }
 }
 
-# cambox_tally_firmware_install REPO BRANCH [RUN] [ROOT] -- setup-device [tally-usb]: the conf
-# FIRST and always (the unit's LoadCredential= needs the file even when the firmware cannot be
-# fetched), then fetch + install the tally-firmware artifact. A fetch failure is a WARNING (rc 2,
-# the light keeps working, it is only not updated); verify-device (be) fails it.
+# cambox_tally_firmware_install ROOT [FSROOT] -- setup-device [tally-usb]: the conf FIRST and always
+# (the unit's LoadCredential= needs the file even when the firmware cannot be fetched), then the
+# pinned firmware dir. A fetch failure is a WARNING (rc 2, the light keeps working, it is only not
+# updated); verify-device (be) fails it.
 cambox_tally_firmware_install() {
-    local repo="$1" branch="$2" run="${3:-}" root="${4:-}" tmp
-    tally_fw_conf_write "$root" || { echo "cambox-tally: $TALLY_FW_CONF could not be written (issue 1578)" >&2; return 1; }
-    tmp="$(mktemp -d)"
-    if ! tally_fw_fetch "$tmp/fw" "$repo" "$branch" "$run"; then
+    local root="$1" fsroot="${2:-}" tmp
+    tally_fw_conf_write "$fsroot" || { echo "cambox-tally: $TALLY_FW_CONF could not be written (issue 1578)" >&2; return 1; }
+    tmp="$(mktemp -d)" || { echo "cambox-tally: mktemp failed" >&2; return 1; }
+    if ! tally_fw_fetch "$tmp/fw" "$root"; then
         rm -rf "$tmp"
-        echo "WARNING: cambox-tally: no tally-firmware artifact fetched; the light is driven but never updated until a re-run (issue 1578)" >&2
+        echo "WARNING: cambox-tally: the pinned tally firmware could not be fetched; the light is driven but never updated until a re-run (issue 1599)" >&2
         return 2
     fi
-    tally_fw_install "$tmp/fw" "$root" || { rm -rf "$tmp"; return 1; }
-    echo "  tally firmware v$(tr -d '[:space:]' < "$root$TALLY_FW_DIR/FIRMWARE_VERSION") -> $root$TALLY_FW_DIR"
+    tally_fw_install "$tmp/fw" "$fsroot" || { rm -rf "$tmp"; return 1; }
+    echo "  tally firmware v$(tr -d '[:space:]' < "$fsroot$TALLY_FW_DIR/FIRMWARE_VERSION") ($(tally_pin_tag "$root")) -> $fsroot$TALLY_FW_DIR"
     rm -rf "$tmp"
 }
 
+# cambox_tally_want_sha ROOT -> the sha256 of the pinned release's cambox_tally.py, what
+# /usr/local/sbin/cambox-tally must carry. rc 1 when the release cannot be read.
+cambox_tally_want_sha() {
+    tally_release_file_sha "${1:?tree required}" scripts/cambox_tally.py
+}
+
 # The remote read verify-device.sh runs on the box: "SHA <sha|none>", "ENABLED <state>", "ACTIVE <state>",
-# then the tally_fw_gather_snippet lines (FWVER / FWBIN / FLASHER / CONF).
+# then the tally_fw_gather_snippet lines (FWVER / FWSHA / FLASHER / CONF).
 cambox_tally_gather_snippet() {
     printf '%s' "s=\$(sha256sum $CAMBOX_TALLY_BIN_PATH 2>/dev/null | cut -d' ' -f1); echo \"SHA \${s:-none}\"; echo \"ENABLED \$(systemctl is-enabled $CAMBOX_TALLY_SERVICE_NAME 2>/dev/null || echo none)\"; echo \"ACTIVE \$(systemctl is-active $CAMBOX_TALLY_SERVICE_NAME 2>/dev/null || echo none)\"; "
     tally_fw_gather_snippet
 }
 
-# cambox_tally_verdict <gathered block> <expected sha256> [<expected FIRMWARE_VERSION>] -- prints
-# "ok" or one reason line. With the third argument the firmware + flasher + conf are graded too.
+# cambox_tally_verdict <gathered block> <expected sha256> [<the tally_fw_want line>] -- prints "ok"
+# or one reason line. With the third argument the firmware + flasher + conf are graded too.
 cambox_tally_verdict() {
     local block="$1" want="$2" fwwant="${3:-}" sha enabled active fw=ok
     sha="$(printf '%s\n' "$block" | sed -n 's/^SHA //p' | head -n 1)"
@@ -76,7 +89,7 @@ cambox_tally_verdict() {
     if [ -z "$sha" ] || [ "$sha" = "none" ]; then
         echo "$CAMBOX_TALLY_BIN_PATH is not installed"
     elif [ "$sha" != "$want" ]; then
-        echo "$CAMBOX_TALLY_BIN_PATH differs from this checkout's scripts/cambox_tally.py (sha ${sha:0:12} != ${want:0:12})"
+        echo "$CAMBOX_TALLY_BIN_PATH differs from the pinned tally release's scripts/cambox_tally.py (sha ${sha:0:12} != ${want:0:12})"
     elif [ "$enabled" != "enabled" ]; then
         echo "${CAMBOX_TALLY_SERVICE_NAME}.service is-enabled='${enabled:-<none>}'"
     elif [ "$active" != "active" ]; then
@@ -89,7 +102,7 @@ cambox_tally_verdict() {
 
 # cambox_tally_live_program STAGE -- the remote program (over `bash -s` stdin) of
 # scripts/cambox-tally-deploy.sh --apply on a LIVE read-only cambox. STAGE on the camera holds
-# cambox_tally.py, cambox-tally.service and fw/ (the tally-firmware artifact). The service is stopped
+# cambox_tally.py, cambox-tally.service and fw/ (the pinned tally release's). The service is stopped
 # BEFORE the window (a first install, no unit loaded yet, has nothing to stop: issue 1578, 11.12.2026); inside ONE rw window only file writes + `systemctl enable` (the copy, the unit,
 # the firmware swap, the credential); the verified close (ro_window_close_cmds, issue 1407); only
 # after it daemon-reload + start. The credential values come from THIS shell's env
