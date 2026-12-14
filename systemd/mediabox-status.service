@@ -16,6 +16,9 @@ Type=simple
 ExecStart=/usr/local/bin/mediabox-status --listen 0.0.0.0:8893 --manifest /etc/mediabox/services.json --token-file /etc/mediabox/switch-token --system-control-dir /etc/systemd/system.control
 Restart=always
 RestartSec=2
+# A stop waits for a running switch to finish (main.rs), so a restart never leaves a read-only
+# root inside an open rw window; this bounds that wait above the default 90 s.
+TimeoutStopSec=300
 
 # Root: it switches system units (systemctl), writes the mask links into the managers' control
 # directories, talks to a user manager (`systemctl --user -M <user>@`) and opens the read-only

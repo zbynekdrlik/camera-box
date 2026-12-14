@@ -106,16 +106,25 @@ async fn main() -> std::process::ExitCode {
         tracing::warn!(error = %e, "cannot flush stdout");
     }
     tracing::info!(%bound, "serving");
+    let change = Arc::new(tokio::sync::Mutex::new(()));
     let state = AppState {
         cfg: Arc::new(cfg),
-        change: Arc::new(tokio::sync::Mutex::new(())),
+        change: change.clone(),
         run_id,
     };
     let app = router(state).into_make_service_with_connect_info::<SocketAddr>();
-    match axum::serve(listener, app)
+    let served = axum::serve(listener, app)
         .with_graceful_shutdown(shutdown_signal())
-        .await
-    {
+        .await;
+    // A switch runs in its own task (its caller may have hung up, so no request is left for the
+    // graceful shutdown to wait on). Exiting now would cancel it, possibly inside an open rw window:
+    // wait until it holds the change lock no more.
+    if change.try_lock().is_err() {
+        tracing::warn!("stopping: a service switch is still running, waiting for it to finish");
+    }
+    drop(change.lock().await);
+    tracing::info!("stopped");
+    match served {
         Ok(()) => std::process::ExitCode::SUCCESS,
         Err(e) => {
             tracing::error!(error = %e, "server failed");

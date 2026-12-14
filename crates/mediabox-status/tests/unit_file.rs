@@ -43,6 +43,7 @@ fn the_unit_runs_the_agent_with_its_own_defaults() {
         Some(DEFAULT_SYSTEM_CONTROL_DIR)
     );
     assert!(d.contains(&("Restart".into(), "always".into())));
+    assert!(d.contains(&("TimeoutStopSec".into(), "300".into())));
     assert!(d.contains(&("User".into(), "root".into())));
     assert!(d.contains(&("WantedBy".into(), "multi-user.target".into())));
 }
