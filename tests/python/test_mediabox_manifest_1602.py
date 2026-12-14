@@ -459,4 +459,4 @@ def test_status_url_names_only_a_contract_status(facts):
     assert strih["intercom-hub"]["probe_url"] == "http://10.77.9.202:8790/api/version"
     assert strih["bkshading-service"]["status_url"] is None
     besiedka = {s["id"]: s for s in M.manifest("mediabox-besiedka-snv", services, boxes)["services"]}
-    assert besiedka["vdisplay"]["status_url"] == "http://10.77.8.118:8790/api/status"
+    assert besiedka["vdisplay"]["status_url"] == "http://10.77.9.27:8790/api/status"

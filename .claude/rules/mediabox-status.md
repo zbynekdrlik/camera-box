@@ -50,7 +50,7 @@ service's on/off request goes to that service's project.
   `cambox-relay@` a strih names is on that camera. Changing one of those facts means changing both.
 - `crates/mediabox-status/tests/manifest_from_facts.rs` runs the generator over the real facts into the
   agent's own readers (`manifest.rs`, `identity.rs`), so writer and readers cannot drift.
-- `mediabox-besiedka-snv`'s address is its DHCP lease until the network gives it a fixed one.
+- `mediabox-besiedka-snv`'s address is the fixed `10.77.9.27` the network gave it (mikrotik-nlm issue 17, 14.12.2026), set on the box itself.
 
 ## The API (contract v2)
 
