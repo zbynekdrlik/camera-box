@@ -144,6 +144,10 @@ impl FakeBox {
         .unwrap();
     }
 
+    pub fn clear_log(&self) {
+        fs::write(self.path().join("log"), "").unwrap();
+    }
+
     pub fn log(&self) -> Vec<String> {
         fs::read_to_string(self.path().join("log"))
             .unwrap()
@@ -307,6 +311,17 @@ pub fn status_server(body: &'static str) -> SocketAddr {
         }
     });
     addr
+}
+
+/// A reader that gives up: sends a GET, waits at most WAIT for an answer, then hangs up (a poller
+/// with a short timeout, `curl --max-time`). True when it got an answer in time.
+pub fn get_and_hang_up(addr: SocketAddr, path: &str, wait: Duration) -> bool {
+    let mut s = TcpStream::connect(addr).unwrap();
+    s.set_read_timeout(Some(wait)).unwrap();
+    s.write_all(format!("GET {path} HTTP/1.0\r\nHost: {addr}\r\n\r\n").as_bytes())
+        .unwrap();
+    let mut buf = [0u8; 64];
+    matches!(s.read(&mut buf), Ok(n) if n > 0)
 }
 
 /// A service whose status port accepts and never answers.

@@ -639,3 +639,44 @@ fn a_dante_leg_without_its_address_in_the_identity_is_a_warning() {
         }
     }
 }
+
+#[test]
+fn readers_that_hang_up_never_cancel_the_gather() {
+    // A wedged service makes a gather take ~2 s. Pollers with a 0.3 s timeout hang up long before;
+    // the gather must run on, cache its document, and the next reader gets it with no new gather.
+    let b = stalled_box();
+    let addr = b.addr.unwrap();
+    b.clear_log();
+    let pollers: Vec<_> = (0..6)
+        .map(|_| {
+            std::thread::spawn(move || {
+                common::get_and_hang_up(addr, "/api/status", std::time::Duration::from_millis(300))
+            })
+        })
+        .collect();
+    for p in pollers {
+        assert!(
+            !p.join().unwrap(),
+            "a 0.3 s poller cannot get the slow answer"
+        );
+    }
+    std::thread::sleep(std::time::Duration::from_millis(2200));
+    let t0 = std::time::Instant::now();
+    let (code, doc) = b.get("/api/status");
+    assert_eq!(code, 200);
+    assert!(
+        t0.elapsed() < std::time::Duration::from_millis(500),
+        "served from the cache the hung-up gather filled: {:?}",
+        t0.elapsed()
+    );
+    assert!(
+        doc["problems"].to_string().contains("no answer within"),
+        "{doc}"
+    );
+    assert_eq!(
+        show_calls(&b),
+        1,
+        "one gather for all of them: {:?}",
+        b.log()
+    );
+}
