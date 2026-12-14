@@ -43,7 +43,9 @@ and of the three images, `TALLY_FIRMWARE_VERSION`.
   `TALLY_SERVICE_FILES` entry. No fallback, ever: no CI artifact, no `TALLY_FIRMWARE_DIR`, no file of this
   tree. Seams: `TALLY_RELEASE_PIN_FILE`, `TALLY_RELEASE_URL` (tests: file://), `TALLY_RELEASE_CACHE`.
 - **Extraction goes to the caller's temp dir**, never into the cache: a root setup-strih in the operator's
-  staged tree leaves nothing root-owned there but the proved tarball.
+  staged tree leaves nothing root-owned there but the proved tarball. `_tally_extract` lists the tarball
+  first and refuses, before unpacking, any entry that is not a plain file or a directory (a symlink, a
+  hard link) or whose path is absolute or climbs out with `..`; tar's own error reaches stderr.
 - **Who fetches:** the strih deploy on dev1 (`tally_release_ensure "$w/repo"`, so the box needs no
   network); setup-strih from a checkout; setup-device on the cambox (curl, the repo is public);
   `cambox-tally-deploy.sh`, verify-device (be) and `tally-set-id.sh` on dev1.
@@ -65,14 +67,22 @@ and of the three images, `TALLY_FIRMWARE_VERSION`.
   installed files byte-equal to the pinned release's (`release-unreadable` when it cannot be read);
   `(tally-port)` /state answers with `obs_connected=true` and a mapped camera input; `(tally-mdns)`
   `atemrpi.local` resolves to this box's STRIH_IP only; `(tally-firmware)` the installed version + every
-  image's sha256 = the pin's, flashers complete, the conf root 0600; `(tally-lights)` no duplicate id;
+  image's sha256 = the pin's, the manifest of the whole firmware dir (`FWMANIFEST`, `TALLY_FW_MANIFEST_PIPE`:
+  the flashers by bytes, nothing missing or extra) = the pinned dir's (`tally_fw_want`'s 6th field, which
+  needs the release: the deploy stages it, else it is fetched once), the conf root 0600;
+  `(tally-lights)` no duplicate id;
   `(tally-obs)` the service's program scene = OBS's own `GetCurrentProgramScene`.
 - **setup-device [tally-usb]** (`cambox_tally_install "$HERE/.."` + `cambox_tally_firmware_install
   "$HERE/.."`): the release's helper + unit, enable-only (the reboot starts it), the conf always, the
-  firmware a WARNING on a fetch failure. **verify-device (be)**: `/usr/local/sbin/cambox-tally` sha256 =
-  the release's `cambox_tally.py` (`cambox_tally_want_sha`), enabled + active, the firmware graded like
-  item 42 (`tally_fw_want` + `tally_fw_verdict`); an unreadable pin is a FAIL by name.
-- **`scripts/cambox-tally-deploy.sh --plan|--apply --box camN`**: one LIVE cambox. It stages the
+  firmware a WARNING on a fetch failure. **verify-device (be)**: `/usr/local/sbin/cambox-tally` and
+  `/etc/systemd/system/cambox-tally.service` sha256 = the release's (`cambox_tally_want_sha` prints both;
+  `SHA` + `UNITSHA` lines), enabled + active, the firmware graded like item 42 (`tally_fw_want` +
+  `tally_fw_verdict`); an unreadable pin is a FAIL by name. The release is read only after the box
+  answered over ssh (an unreachable box never fetches it).
+- **`scripts/cambox-tally-deploy.sh --plan|--apply --box camN`**: one LIVE cambox. It takes the
+  COMMITTED pin (`git show HEAD:scripts/tally-release.pin`; a working-tree pin that differs is named in a
+  NOTE and does not deploy, a checkout without a committed pin is refused): an uncommitted pin edit by
+  another session in the shared dev1 checkout never reaches a camera. It stages the
   release's helper + unit + firmware over one tar, stops the service, ONE rw window
   (`cambox_tally_live_program`), the verified ro close, start after it; the secrets travel in the stdin
   program text. No rig lease (only cambox-tally restarts). The read-back is the (be) grade.
@@ -101,8 +111,9 @@ and of the three images, `TALLY_FIRMWARE_VERSION`.
   older cambox helper may read a newer light's VERSION as no answer and recovery-flash it.
 - **Move a WiFi light to another camera by its letter:** `scripts/tally-set-id.sh [--strih <box>]
   <letter> <n>` (default strih-snv) runs the pinned release's `tally-set-id-of.py` from a temp dir with
-  `--host` = the fleet table's address of that strih (the tool requires it). A light its cambox drives
-  over USB keeps the cambox's number.
+  `--host` = the fleet table's address of that strih (the tool requires it), as `python3 -P`: the tool
+  imports websocket-client, which lives only in dev1's user site (`-I` hides it). A light its cambox
+  drives over USB keeps the cambox's number.
 - **A second device answering `atemrpi.local` on the venue LAN breaks old lights** (they may dial it):
   `(tally-mdns)` names the other address; the old WsTally host must stay off, or be renamed. Newer
   firmware dials `tally.lan` = the venue's strih on both routers.
@@ -122,7 +133,9 @@ and of the three images, `TALLY_FIRMWARE_VERSION`.
    firmware tarball's `FIRMWARE_VERSION`.
 2. `cargo test --test tally_pin_1599` reads the release's `SHA256SUMS`, the tag's commit
    (`git ls-remote`) and `tally/esp/FIRMWARE_VERSION` at that commit over HTTPS: it fails until the pin
-   holds. A commit touching the pin needs `# airuleset:secret-ok <public sha256 pins of a public tally
+   holds. It also unpacks the pinned service tarball and checks the units and scripts still read the paths
+   camera-box installs to (the helper path, `<prefix>/strih_tally.py`, the credential file, one
+   `User=@USER@`, the default file + `STRIH_TALLY_IP`, both firmware-dir defaults = `TALLY_FW_DIR`). A commit touching the pin needs `# airuleset:secret-ok <public sha256 pins of a public tally
    release>` on `git add` / `git commit`.
 3. Read the release notes: a new service file, a changed unit name or a changed tool argument is a
    camera-box change too (`TALLY_SERVICE_FILES`, the install, the grade).
