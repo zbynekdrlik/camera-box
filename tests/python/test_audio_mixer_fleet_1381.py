@@ -4,6 +4,8 @@ systemd units. Tier-0 (bash + pytest, no cargo)."""
 import os
 import pathlib
 import subprocess
+# issue 1584: the SNV boxes' addresses are read from their facts (the renumber), never typed here.
+from snv_facts_1584 import STREAM_SNV as STREAM, STRIH_SNV as STRIH  # noqa: E402
 
 _ROOT = pathlib.Path(__file__).resolve().parents[2]
 _SCRIPTS = _ROOT / "scripts"
@@ -23,7 +25,7 @@ def test_obs_fleet_audio_mixer_facet_is_every_obs_box_that_mixes_audio():
     # issue 1441: the PP Linux OBS boxes are watched too (traveling rows, polled while home)
     assert r.stdout == "strih-snv stream-snv resolume-snv strih-pp stream-pp"
     r = _bash(f'. "{_SCRIPTS}/lib/obs-fleet.sh"; obs_fleet_boxes audio-mixer')
-    assert r.stdout == "strih-snv|10.77.9.202 stream-snv|10.77.9.204 resolume-snv|resolume.lan strih-pp|strih-pp.remote.lan stream-pp|stream-pp.remote.lan"
+    assert r.stdout == f"strih-snv|{STRIH} stream-snv|{STREAM} resolume-snv|resolume.lan strih-pp|strih-pp.remote.lan stream-pp|stream-pp.remote.lan"
 
 
 def test_obs_fleet_unknown_facet_message_names_audio_mixer():

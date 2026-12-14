@@ -23,6 +23,8 @@ import tomllib
 from pathlib import Path
 
 import pytest
+# issue 1584: the SNV boxes' addresses are read from their facts (the renumber), never typed here.
+from snv_facts_1584 import STREAM_SNV as STREAM, STRIH_SNV as STRIH  # noqa: E402
 
 REPO = Path(__file__).resolve().parent.parent.parent
 SCRIPTS = REPO / "scripts"
@@ -209,7 +211,7 @@ def test_strih_lx_keeps_the_snv_fleet_list(boxes):
     a = _applied(boxes, "strih-snv")
     # issue 1542: + the intercom tray's unit row; issue 1590: + the dcontroller unit row and its window row
     assert a["ROWS"] == "16"
-    assert a["PINNED"] == "10.77.9.202,10.77.9.204"
+    assert a["PINNED"] == f"{STRIH},{STREAM}"
 
 
 # --- the stream seed manifest + strih_scenes -----------------------------------------------------------
@@ -527,7 +529,7 @@ def test_an_inherited_sender_list_never_reaches_an_snv_box(boxes):
               env={"STRIH_BOXES_DIR": str(boxes), "NDI_DISCOVERY_SENDER_HOSTS": "10.77.8.204"},
               sources=(FACTS, PROVISION, NDI))
     assert r.returncode == 0, r.stderr
-    assert "SET=\n" in r.stdout and "PINNED=10.77.9.202,10.77.9.204" in r.stdout
+    assert "SET=\n" in r.stdout and f"PINNED={STRIH},{STREAM}" in r.stdout
 
 
 def _autostart(boxes, box):

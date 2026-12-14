@@ -27,12 +27,13 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.normpath(os.path.join(HERE, "..", ".."))
 SOAK = os.path.join(REPO, "scripts", "av-soak.sh")
 LIB = os.path.join(REPO, "scripts", "lib", "av-soak.sh")
-STRIH = "10.77.9.202"
-STREAM = "10.77.9.204"
-# issue 1474: the stream box at 10.77.9.204 is the Linux stream-snv in the default obs-fleet list,
+# issue 1584: the boxes' addresses are read from their facts (the SNV renumber), never typed here.
+sys.path.insert(0, HERE)
+from snv_facts_1584 import STREAM_SNV as STREAM, STRIH_SNV as STRIH  # noqa: E402
+# issue 1474: the stream box (stream-snv) is the Linux stream-snv in the default obs-fleet list,
 # and the soak takes the Linux stream path there (tests/python/test_av_soak_stream_lx_1474.py). This
 # suite pins the Windows stream path byte for byte, so its rig marks the stream box windows-genlock.
-WIN_STREAM_FLEET = "strih-snv|10.77.9.202|linux-genlock|always\nstream-snv|10.77.9.204|windows-genlock|always"
+WIN_STREAM_FLEET = f"strih-snv|{STRIH}|linux-genlock|always\nstream-snv|{STREAM}|windows-genlock|always"
 
 sys.path.insert(0, os.path.join(REPO, "scripts"))
 import bundle_state_gather as bsg  # noqa: E402
@@ -422,9 +423,9 @@ def test_plan_is_the_default_and_touches_nothing(rig):
     assert not p["lease"].exists() and not p["hb"].exists() and not p["run"].exists()
     out = r.stdout
     for needle in ("rig_lease_acquire", "stray_session_check_assert",
-                   "record --host 10.77.9.202 --action start",
-                   "switch --host 10.77.9.202 --program-scene Cam\\ 1",
-                   "record --host 10.77.9.204 --action status", "--merge-partials",
+                   f"record --host {STRIH} --action start",
+                   f"switch --host {STRIH} --program-scene Cam\\ 1",
+                   f"record --host {STREAM} --action status", "--merge-partials",
                    "av_soak_decision.py row", "--slot-s 1200", "--extract-partial strih",
                    "--extract-partial stream", "av_tolerance_ms=", "slot budget:"):
         assert needle in out, needle
@@ -466,7 +467,7 @@ def test_plan_never_names_a_writer_or_the_production_scene(rig):
     out = _soak(env, "--plan").stdout
     body = out.split("NEVER:")[0]
     for banned in ("av_sync_calibrate", "qr_align", "--apply", "apply-measurement-pins",
-                   "set-ndi-mapping", "switch --host 10.77.9.204", "PRO\n", "'PRO'"):
+                   "set-ndi-mapping", f"switch --host {STREAM}", "PRO\n", "'PRO'"):
         assert banned not in body, banned
 
 
@@ -706,8 +707,8 @@ def test_a_broadcast_right_after_the_first_scene_cut_starts_no_recording(rig):
 def test_plan_cuts_to_the_first_sweep_scene_before_startrecord(rig):
     env, _ = rig
     out = _soak(env, "--plan").stdout
-    cut = out.find("switch --host 10.77.9.202 --program-scene Cam\\ 1")
-    start = out.find("record --host 10.77.9.202 --action start")
+    cut = out.find(f"switch --host {STRIH} --program-scene Cam\\ 1")
+    start = out.find(f"record --host {STRIH} --action start")
     assert cut != -1 and start != -1, out
     assert cut < start, "the plan shows the first-scene cut before the strih StartRecord"
 
@@ -752,7 +753,7 @@ def test_a_strih_decode_timeout_stops_the_decode_on_strih_lx(rig):
     assert _csv_rows(p["run"])[0]["outcome"] == "no_verdict:decode_failed"
     kills = [line for line in p["log"].read_text().splitlines()
              if line.startswith("sshpass") and "pkill" in line]
-    assert kills and all("su@10.77.9.202" in k for k in kills), kills
+    assert kills and all(f"su@{STRIH}" in k for k in kills), kills
     assert "recording-verdic\\[t\\]\\ --extract-partial\\ strih" in kills[0] \
         or "recording-verdic[t] --extract-partial strih" in kills[0], kills[0]
     assert "av-soak-" in kills[0], "the kill is scoped to this run's own output names"

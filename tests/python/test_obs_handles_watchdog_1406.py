@@ -14,6 +14,8 @@ import json
 import os
 import pathlib
 import subprocess
+# issue 1584: the SNV boxes' addresses are read from their facts (the renumber), never typed here.
+from snv_facts_1584 import STREAM_SNV as STREAM, STRIH_SNV as STRIH  # noqa: E402
 
 _ROOT = pathlib.Path(__file__).resolve().parents[2]
 _SCRIPTS = _ROOT / "scripts"
@@ -37,7 +39,7 @@ def _body(handles, pid, start, limit="", run=""):
 class _Replay:
     """One box's sequence of watchdog passes over a scratch state file."""
 
-    def __init__(self, tmp_path, boxes="stream-snv|10.77.9.204", extra_env=None, dry_run=True):
+    def __init__(self, tmp_path, boxes=f"stream-snv|{STREAM}", extra_env=None, dry_run=True):
         self.tmp = tmp_path
         self.body = tmp_path / "body.json"
         self.fetched = tmp_path / "fetched"
@@ -155,7 +157,7 @@ def test_a_strih_lx_clock_step_keeps_the_leak_confirm(tmp_path):
     # Review round 1: strih-snv steps its wall clock (the dantesync date master), which moves the
     # btime-based start epoch by a second; the run token does not move, so a growing leak keeps its
     # confirm instead of re-baselining (and logging a false RECOVERY) at the step.
-    rp = _Replay(tmp_path, boxes="strih-snv|10.77.9.202")
+    rp = _Replay(tmp_path, boxes=f"strih-snv|{STRIH}")
     run = "1b4e28ba-2fa1-11d2-883f-0016d3cca427:360000"
     logs = []
     for i in range(4):
@@ -177,7 +179,7 @@ def test_unfetchable_is_skip_and_absent_facet_is_unknown(tmp_path):
 
 
 def test_strih_lx_pages_near_its_own_open_files_limit(tmp_path):
-    rp = _Replay(tmp_path, boxes="strih-snv|10.77.9.202")
+    rp = _Replay(tmp_path, boxes=f"strih-snv|{STRIH}")
     rp.run(1000, _body(850, "4242", "1791190000", limit="1024"))
     log = rp.run(1300, _body(851, "4242", "1791190000", limit="1024"))
     assert "[dry-run] WOULD alert (CEILING): strih-snv" in log
@@ -226,7 +228,7 @@ def test_the_fleet_facet_and_the_watchdog_roster():
     assert r.returncode == 0, r.stderr
     members, boxes = r.stdout.splitlines()
     assert members == "strih-snv stream-snv resolume-snv strih-pp stream-pp"   # issue 1441: + the PP boxes
-    assert boxes == "strih-snv|10.77.9.202 stream-snv|10.77.9.204 resolume-snv|resolume.lan strih-pp|strih-pp.remote.lan stream-pp|stream-pp.remote.lan"
+    assert boxes == f"strih-snv|{STRIH} stream-snv|{STREAM} resolume-snv|resolume.lan strih-pp|strih-pp.remote.lan stream-pp|stream-pp.remote.lan"
     r = subprocess.run(["bash", "-c", f'. "{_SCRIPTS}/lib/obs-fleet.sh"; '
                         "obs_fleet_facet_members nope"], capture_output=True, text=True)
     assert r.returncode != 0 and "obs-handles" in r.stderr

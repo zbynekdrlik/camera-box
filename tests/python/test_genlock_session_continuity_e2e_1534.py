@@ -5,7 +5,7 @@ scripts/recording-e2e.sh, and the report (scripts/e2e_report_session_continuity.
 scripts/e2e_discord_report.py).
 
 The boxes are faked by GENLOCK_SESSION_CONTINUITY_READ_CMD, which RUNS the lib's real remote text in a
-fake home per host (strih 10.77.9.202, stream 10.77.9.204: both linux-genlock fleet rows), so the
+fake home per host (strih-snv, stream-snv at their fact addresses: both linux-genlock fleet rows), so the
 `stat`, the grep and the awk the box would run are the ones tested. The lib runs under the caller's
 `set -euo pipefail` (recording-e2e.sh's mode); values reach bash as environment / arguments.
 """
@@ -28,7 +28,8 @@ from test_genlock_session_continuity_1534 import session  # noqa: E402
 LIB = REPO / "scripts/lib/genlock-session-continuity.sh"
 E2E = REPO / "scripts/recording-e2e.sh"
 CAMSET = REPO / "scripts/camera-set.sh"
-STRIH, STREAM = "10.77.9.202", "10.77.9.204"
+# issue 1584: the boxes' addresses are read from their facts (the SNV renumber), never typed here.
+from snv_facts_1584 import STREAM_SNV as STREAM, STRIH_SNV as STRIH  # noqa: E402
 LOG = "2026-11-18 18-32-39.txt"
 CAMS = ("JXS cam2 src", "JXS cam3 src", "JXS cam5 src")
 PGM = "JXS PGM src"

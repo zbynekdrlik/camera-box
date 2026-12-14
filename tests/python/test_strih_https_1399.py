@@ -38,6 +38,8 @@ import pytest
 REPO = Path(__file__).resolve().parent.parent.parent
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from shading_release_fake_1487 import service_port  # noqa: E402
+# issue 1584: the SNV boxes' addresses are read from their facts (the renumber), never typed here.
+from snv_facts_1584 import STRIH_SNV as STRIH  # noqa: E402
 SCRIPTS = REPO / "scripts"
 LIB = SCRIPTS / "lib" / "strih-https.sh"
 SHADING = SCRIPTS / "lib" / "shading-https.sh"
@@ -445,7 +447,7 @@ def test_the_snv_interkom_render_lists_every_name_on_one_cert():
     assert "listen 443 ssl http2;" in text and "return 301 https://$host$request_uri;" in text
     # the header names the box, never dev1's LAN IP
     assert "10.77.9.200" not in text and "dev1 nginx" not in text
-    assert "strih-snv" in text and "10.77.9.202" in text
+    assert "strih-snv" in text and STRIH in text
 
 
 @pytest.mark.parametrize("box", ["strih-snv", "strih-pp"])
@@ -464,7 +466,7 @@ def test_the_upstream_ports_are_the_services_own_binds(box):
 def test_the_pp_render_follows_the_pp_box():
     text = _render("interkom", box="strih-pp")
     assert _routes(text) == {"/": "http://127.0.0.1:8790"}
-    assert "10.77.9.202" not in text and "strih-snv" not in text
+    assert STRIH not in text and "strih-snv" not in text
 
 
 def test_the_dev1_default_render_is_unchanged():

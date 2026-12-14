@@ -9,6 +9,8 @@ import os
 import shutil
 import subprocess
 import tempfile
+# issue 1584: the SNV boxes' addresses are read from their facts (the renumber), never typed here.
+from snv_facts_1584 import STREAM_SNV as STREAM, STRIH_SNV as STRIH  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
@@ -33,20 +35,20 @@ def test_the_strih_rows_are_the_strih_role_fact_files_only():
     r = _lib("strih_follow_strih_rows")
     assert r.returncode == 0, r.stderr
     rows = sorted(r.stdout.splitlines())
-    assert rows == ["strih-pp\t10.77.8.202", "strih-snv\t10.77.9.202"], rows
+    assert rows == ["strih-pp\t10.77.8.202", f"strih-snv\t{STRIH}"], rows
 
 
 def test_the_verdict_names_the_followed_strih():
-    for ip, box in (("10.77.9.202", "strih-snv"), ("10.77.8.202", "strih-pp")):
+    for ip, box in ((STRIH, "strih-snv"), ("10.77.8.202", "strih-pp")):
         r = _lib('strih_follow_verdict "$1"', ip)
         assert r.returncode == 0 and r.stdout.strip() == "ok\t%s\t%s" % (box, ip), (ip, r.stdout, r.stderr)
 
 
 def test_the_verdict_fails_an_address_that_is_no_strih_and_names_it():
-    for ip in ("10.77.9.204", "10.77.9.203", "192.0.2.7"):  # a stream box, the old notebook, a stranger
+    for ip in (STREAM, "10.77.9.203", "192.0.2.7"):  # a stream box, the old notebook, a stranger
         out = _lib('strih_follow_verdict "$1"', ip).stdout
         assert out.startswith("FAIL") and ip in out, (ip, out)
-        assert "10.77.9.202" in out and "10.77.8.202" in out, "the known strih addresses are named: " + out
+        assert STRIH in out and "10.77.8.202" in out, "the known strih addresses are named: " + out
     none = _lib('strih_follow_verdict ""').stdout
     assert none.startswith("FAIL") and "does not resolve" in none, none
     junk = _lib('strih_follow_verdict "$1"', "not-an-ip").stdout
@@ -59,7 +61,7 @@ def test_a_fact_file_that_does_not_parse_fails_closed():
             shutil.copy(os.path.join(BOXES, f), tmp)
         with open(os.path.join(tmp, "strih-pp.env"), "a") as f:
             f.write("NOT A FACT\n")
-        r = _lib('strih_follow_verdict "$1"', "10.77.9.202", env={"STRIH_BOXES_DIR": tmp})
+        r = _lib('strih_follow_verdict "$1"', STRIH, env={"STRIH_BOXES_DIR": tmp})
         assert r.stdout.startswith("FAIL") and "strih-pp.env" in r.stdout, r.stdout + r.stderr
 
 
@@ -100,9 +102,9 @@ def test_the_ax_block_passes_a_box_following_a_strih_and_fails_otherwise():
     ok = _run_ax("10.77.8.202\n")
     assert ok.returncode == 0, ok.stderr
     assert ok.stdout.startswith("OK ") and "strih-pp" in ok.stdout and "10.77.8.202" in ok.stdout, ok.stdout
-    bad = _run_ax("10.77.9.204\n")
+    bad = _run_ax(f"{STREAM}\n")
     assert bad.returncode == 0, bad.stderr
-    assert bad.stdout.startswith("FAIL ") and "10.77.9.204" in bad.stdout, bad.stdout
+    assert bad.stdout.startswith("FAIL ") and STREAM in bad.stdout, bad.stdout
     empty = _run_ax("")
     assert empty.stdout.startswith("FAIL ") and "does not resolve" in empty.stdout, empty.stdout
     unreadable = _run_ax("", rc=255)

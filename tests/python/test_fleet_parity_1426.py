@@ -18,6 +18,8 @@ import unittest
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.join(REPO, "scripts"))
 import fleet_build_parity_decision as d  # noqa: E402
+# issue 1584: the SNV boxes' addresses are read from their facts (the renumber), never typed here.
+from snv_facts_1584 import STREAM_SNV as STREAM, STRIH_SNV as STRIH  # noqa: E402
 
 WATCHDOG = os.path.join(REPO, "scripts", "fleet-parity-alert-watchdog.sh")
 A = "fd25d1d30f3382cc"  # a git SHA prefix (synthetic, kept short)
@@ -122,7 +124,7 @@ class Watchdog(unittest.TestCase):
         read = lambda n: open(os.path.join(d_, n)).read() if os.path.exists(os.path.join(d_, n)) else ""
         return r, read, d_
 
-    SNV = {"10.77.9.202": A, "10.77.9.204": A}
+    SNV = {STRIH: A, STREAM: A}
     SNV_HOME = []   # strih-snv / stream-snv are `always`; the PP boxes answer nothing = away
 
     def test_build_parity_covers_the_production_boxes_only(self):

@@ -31,6 +31,8 @@ if str(_SCRIPTS) not in sys.path:
     sys.path.insert(0, str(_SCRIPTS))
 
 import av_sync_calibrate  # noqa: E402
+# issue 1584: the SNV boxes' addresses are read from their facts (the renumber), never typed here.
+from snv_facts_1584 import STREAM_SNV as STREAM, STRIH_SNV as STRIH  # noqa: E402
 
 
 # ---------------------------------------------------------------------------
@@ -320,15 +322,15 @@ class TestDefaultLastJsonPath:
 
 class TestMcpNameForHost:
     def test_stream_host_resolves_to_linux_stream_snv_1462(self):
-        assert av_sync_calibrate.mcp_name_for_host("10.77.9.204") == "linux-stream-snv"
+        assert av_sync_calibrate.mcp_name_for_host(STREAM) == "linux-stream-snv"
 
     def test_strih_host_resolves_to_linux_strih_lx_1317(self):
-        # issue 1317 part 4: 10.77.9.202 is the Linux strih-snv (the Windows strih PC is retired).
-        assert av_sync_calibrate.mcp_name_for_host("10.77.9.202") == "linux-strih-snv"
+        # issue 1317 part 4: strih-snv's address (its fact) is the Linux strih-snv (the Windows strih PC is retired).
+        assert av_sync_calibrate.mcp_name_for_host(STRIH) == "linux-strih-snv"
 
     def test_plan_for_the_linux_strih_names_the_linux_destination_1317(self):
         payload = {"source": "NDI 2ME PGM", "offset_ms": 1.0, "applied_latency_ms": 3, "ts": 1.0}
-        plan = av_sync_calibrate.remote_push_plan("10.77.9.202", payload)
+        plan = av_sync_calibrate.remote_push_plan(STRIH, payload)
         assert "/home/newlevel/.camera-box/av-sync-last.json" in plan
         assert "linux-strih-snv" in plan
         assert "ProgramData" not in plan and "win-strih" not in plan
@@ -351,7 +353,7 @@ class TestRemotePushPlan:
 
     def test_plan_for_the_linux_stream_box_names_the_linux_destination_1462(self):
         payload = {"source": "NDI 2ME PGM", "offset_ms": 1.0, "applied_latency_ms": 1108, "ts": 1.0}
-        plan = av_sync_calibrate.remote_push_plan("10.77.9.204", payload)
+        plan = av_sync_calibrate.remote_push_plan(STREAM, payload)
         assert "/home/newlevel/.camera-box/av-sync-last.json" in plan
         assert "linux-stream-snv" in plan
         assert "ProgramData" not in plan
@@ -361,7 +363,7 @@ class TestRemotePushPlan:
             "source": "NDI 2ME PGM", "offset_ms": -82.4, "applied_latency_ms": 926,
             "ts": 1720000000.0,
         }
-        plan = av_sync_calibrate.remote_push_plan("10.77.9.204", payload)
+        plan = av_sync_calibrate.remote_push_plan(STREAM, payload)
         embedded = json.loads(plan.split("content:\n", 1)[1])
         assert embedded == payload
 
@@ -391,7 +393,7 @@ class TestCLI:
         monkeypatch.setattr(av_sync_calibrate, "_conn", lambda host, password="": None)
         monkeypatch.setattr(
             sys, "argv",
-            ["av_sync_calibrate.py", "--host", "10.77.9.204", "--offset-ms", "120.0"],
+            ["av_sync_calibrate.py", "--host", STREAM, "--offset-ms", "120.0"],
         )
         av_sync_calibrate.main()
         assert fake.set_calls() == [], "dry-run (no --apply) must never call SetInputSettings"
@@ -405,7 +407,7 @@ class TestCLI:
         json_path = tmp_path / "av-sync-last.json"
         monkeypatch.setattr(
             sys, "argv",
-            ["av_sync_calibrate.py", "--host", "10.77.9.204", "--offset-ms", "120.0",
+            ["av_sync_calibrate.py", "--host", STREAM, "--offset-ms", "120.0",
              "--apply", "--json-path", str(json_path)],
         )
         av_sync_calibrate.main()
@@ -428,7 +430,7 @@ class TestCLI:
         json_path = tmp_path / "av-sync-last.json"
         monkeypatch.setattr(
             sys, "argv",
-            ["av_sync_calibrate.py", "--host", "10.77.9.204", "--offset-ms", "120.0",
+            ["av_sync_calibrate.py", "--host", STREAM, "--offset-ms", "120.0",
              "--apply", "--json-path", str(json_path)],
         )
         av_sync_calibrate.main()
@@ -449,7 +451,7 @@ class TestCLI:
         )
         monkeypatch.setattr(
             sys, "argv",
-            ["av_sync_calibrate.py", "--host", "10.77.9.204", "--offset-ms", "120.0", "--apply"],
+            ["av_sync_calibrate.py", "--host", STREAM, "--offset-ms", "120.0", "--apply"],
         )
         av_sync_calibrate.main()
         out = capsys.readouterr().out
@@ -473,7 +475,7 @@ class TestCLI:
         )
         monkeypatch.setattr(
             sys, "argv",
-            ["av_sync_calibrate.py", "--host", "10.77.9.204", "--offset-ms", "120.0", "--apply"],
+            ["av_sync_calibrate.py", "--host", STREAM, "--offset-ms", "120.0", "--apply"],
         )
         av_sync_calibrate.main()
         out = capsys.readouterr().out
@@ -491,7 +493,7 @@ class TestCLI:
         monkeypatch.setenv("PROGRAMDATA", str(tmp_path / "ProgramData"))
         monkeypatch.setattr(
             sys, "argv",
-            ["av_sync_calibrate.py", "--host", "10.77.9.204", "--offset-ms", "120.0", "--apply"],
+            ["av_sync_calibrate.py", "--host", STREAM, "--offset-ms", "120.0", "--apply"],
         )
         av_sync_calibrate.main()
         out = capsys.readouterr().out
@@ -730,7 +732,7 @@ class TestGainLogLineAndApply:
         json_path = tmp_path / "av-sync-last.json"
         monkeypatch.setattr(
             sys, "argv",
-            ["av_sync_calibrate.py", "--host", "10.77.9.204", "--offset-ms", str(offset),
+            ["av_sync_calibrate.py", "--host", STREAM, "--offset-ms", str(offset),
              "--apply", "--json-path", str(json_path)] + extra_args,
         )
         av_sync_calibrate.main()

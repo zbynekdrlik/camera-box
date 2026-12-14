@@ -20,14 +20,14 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from test_av_restart_matrix_orchestrator_1367 import (  # noqa: E402,F401  (rig is a fixture)
-    REPO, STREAM, _events, _matrix, _steps, _windows, rig)
+    REPO, STREAM, WIN_STREAM_FLEET, _events, _matrix, _steps, _windows, rig)
 
 STREAM_BOX = os.path.join(REPO, "scripts", "lib", "stream-box.sh")
 LINUX_RESTART = "systemctl --user restart strih-obs.service"
 
 
 def _linux(env, **extra):
-    """The default obs-fleet list: stream-snv (10.77.9.204) is linux-genlock."""
+    """The default obs-fleet list: stream-snv is linux-genlock."""
     e = {k: v for k, v in env.items() if k != "OBS_FLEET"}
     # a supervisor wait, should one ever happen on Linux, must not hang the suite for 30 min
     e["AV_MATRIX_SUPERVISOR_TIMEOUT_S"] = "2"
@@ -165,7 +165,7 @@ def test_the_shared_restart_hint_follows_the_fleet_class():
     lx = _hint("newlevel", STREAM, "WINDOWS TEXT")
     assert lx.returncode == 0, lx.stderr
     assert lx.stdout == f"ssh newlevel@{STREAM} '{LINUX_RESTART}'", lx.stdout
-    win_fleet = "strih-snv|10.77.9.202|linux-genlock|always\nstream-snv|10.77.9.204|windows-genlock|always"
+    win_fleet = WIN_STREAM_FLEET
     w = _hint("newlevel", STREAM, "bash x/launch-obs-genlock.sh --box stream --force", fleet=win_fleet)
     assert w.returncode == 0 and w.stdout == "bash x/launch-obs-genlock.sh --box stream --force", w
     # an address the fleet list does not know is no Linux box: the caller's Windows text

@@ -27,6 +27,8 @@ import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+# issue 1584: the SNV boxes' addresses are read from their facts (the renumber), never typed here.
+from snv_facts_1584 import STREAM_SNV as STREAM, STRIH_SNV as STRIH  # noqa: E402
 
 from test_ndi_discovery_1342 import (  # noqa: E402
     ISSUE_1342_LIST,
@@ -51,7 +53,7 @@ class CamboxFreeList1389(unittest.TestCase):
             self.assertEqual(r.returncode, 0, r.stderr)
             got = r.stdout.strip().split(",")
             self.assertFalse(set(got) & set(_camera_ips()), f"{mode}: a cambox IP is on the list: {got}")
-        self.assertEqual(got, ["10.77.9.202", "10.77.9.204", "10.77.9.201"])
+        self.assertEqual(got, [STRIH, STREAM, "10.77.9.201"])
 
     def test_a_fleet_host_on_a_cambox_ip_is_dropped_and_named(self):
         fleet = ("strih-snv|10.77.9.61|linux-genlock|always\nstream-snv|10.77.9.204|windows-genlock|always\n"

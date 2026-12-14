@@ -15,7 +15,12 @@ scripts/lib/strih-operator.sh (design 6127043932, approach 1):
 
 import os
 import subprocess
+import sys
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+# issue 1584: strih-snv's address is read from its fact (the SNV renumber), never typed here.
+from snv_facts_1584 import STRIH_SNV  # noqa: E402
 
 REPO = Path(__file__).resolve().parent.parent.parent
 SCRIPTS = REPO / "scripts"
@@ -133,7 +138,7 @@ def test_the_seed_never_clobbers_an_unparseable_user_ini(tmp_path):
 
 # --- setup half: the second NIC off the rig subnet --------------------------------------------------
 
-RIG = "2: enp7s0    inet 10.77.9.202/23 brd 10.77.9.255 scope global noprefixroute enp7s0\\       valid_lft forever preferred_lft forever"
+RIG = f"2: enp7s0    inet {STRIH_SNV}/23 brd 10.77.9.255 scope global noprefixroute enp7s0\\       valid_lft forever preferred_lft forever"
 LO = "1: lo    inet 127.0.0.1/8 scope host lo\\       valid_lft forever preferred_lft forever"
 ONBOARD = "3: enp2s0    inet 10.77.9.192/23 brd 10.77.9.255 scope global dynamic noprefixroute enp2s0\\       valid_lft 86000sec preferred_lft 86000sec"
 WIFI = "5: wlp4s0    inet 10.77.9.180/23 brd 10.77.9.255 scope global dynamic wlp4s0\\       valid_lft 3600sec preferred_lft 3600sec"
@@ -205,7 +210,7 @@ class Nm:
 def _live_box(tmp_path):
     """The 11.10.2026 strih notebook: the onboard DHCP profile up on the rig /23 next to the rig NIC."""
     nm = Nm(tmp_path)
-    nm.add("u-rig", "802-3-ethernet", "enp7s0", "rig", "enp7s0", "10.77.9.202/23")
+    nm.add("u-rig", "802-3-ethernet", "enp7s0", "rig", "enp7s0", STRIH_SNV + "/23")
     nm.add("u-onb", "802-3-ethernet", "enp2s0", "Wired connection 1")
     nm.add("u-old", "802-3-ethernet", "", "old 2.5G adapter", "enx6c1ff766154b", "10.77.9.203/23")
     nm.add("u-home", "802-3-ethernet", "", "home", "", "192.168.1.5/24")
@@ -232,7 +237,7 @@ def test_isolate_takes_the_onboard_profile_off_the_rig_subnet_and_leaves_the_rig
 def test_isolate_never_touches_the_rig_profile_bound_by_its_active_device_alone(tmp_path):
     """A rig profile bound by MAC (no interface-name) is protected by its active device only."""
     nm = Nm(tmp_path)
-    nm.add("u-rig", "802-3-ethernet", "enp7s0", "rig", "", "10.77.9.202/23")
+    nm.add("u-rig", "802-3-ethernet", "enp7s0", "rig", "", STRIH_SNV + "/23")
     nm.add("u-onb", "802-3-ethernet", "enp2s0", "Wired connection 1")
     r = nm.run([LO, RIG, ONBOARD])
     assert r.returncode == 0, r.stderr
@@ -243,8 +248,8 @@ def test_isolate_never_touches_the_rig_profile_bound_by_its_active_device_alone(
 def test_isolate_never_touches_an_inactive_profile_pinned_to_the_rig_nic(tmp_path):
     """A second profile pinned to the rig NIC (a spare, a backup) is the rig NIC's, never another's."""
     nm = Nm(tmp_path)
-    nm.add("u-rig", "802-3-ethernet", "enp7s0", "rig", "enp7s0", "10.77.9.202/23")
-    nm.add("u-spare", "802-3-ethernet", "", "rig spare", "enp7s0", "10.77.9.202/23")
+    nm.add("u-rig", "802-3-ethernet", "enp7s0", "rig", "enp7s0", STRIH_SNV + "/23")
+    nm.add("u-spare", "802-3-ethernet", "", "rig spare", "enp7s0", STRIH_SNV + "/23")
     r = nm.run([LO, RIG])
     assert r.returncode == 0, r.stderr
     assert nm.calls() == []
@@ -253,7 +258,7 @@ def test_isolate_never_touches_an_inactive_profile_pinned_to_the_rig_nic(tmp_pat
 def test_isolate_names_an_inactive_dhcp_wired_profile_it_cannot_place(tmp_path):
     """The 11.10.2026 profile was DHCP: inactive, its subnet is unknown until a cable goes in."""
     nm = Nm(tmp_path)
-    nm.add("u-rig", "802-3-ethernet", "enp7s0", "rig", "enp7s0", "10.77.9.202/23")
+    nm.add("u-rig", "802-3-ethernet", "enp7s0", "rig", "enp7s0", STRIH_SNV + "/23")
     nm.add("u-onb", "802-3-ethernet", "", "Wired connection 1")
     r = nm.run([LO, RIG])
     assert r.returncode == 0, r.stderr
@@ -276,7 +281,7 @@ def test_isolate_touches_nothing_while_the_rig_nic_has_no_rig_address(tmp_path):
     r = nm.run([LO, ONBOARD])
     assert r.returncode == 0, r.stderr
     assert nm.calls() == []
-    assert "WARN" in r.stdout and "10.77.9.202" in r.stdout
+    assert "WARN" in r.stdout and STRIH_SNV in r.stdout
 
 
 def test_isolate_fails_loud_when_networkmanager_refuses(tmp_path):
@@ -297,10 +302,10 @@ def test_isolate_names_a_rig_subnet_address_networkmanager_does_not_manage(tmp_p
 def test_the_rig_subnet_others_are_the_single_homed_verdicts_own_set():
     """One subnet rule for the setup half and verify item 36 (strih-nic-driver.sh), never a copy."""
     text = "\n".join([LO, RIG, ONBOARD, WIFI, STRAY])
-    r = _bash('strih_nic_rig_subnet_others enp7s0 10.77.9.202 "$1"', args=(text,))
+    r = _bash(f'strih_nic_rig_subnet_others enp7s0 {STRIH_SNV} "$1"', args=(text,))
     assert r.returncode == 0, r.stderr
     assert r.stdout.splitlines() == ["enp2s0 10.77.9.192", "wlp4s0 10.77.9.180", "enx1 10.77.8.9"]
-    v = _bash('strih_nic_single_homed_verdict enp7s0 10.77.9.202 "$1" || true', args=(text,))
+    v = _bash(f'strih_nic_single_homed_verdict enp7s0 {STRIH_SNV} "$1" || true', args=(text,))
     assert "enp2s0 10.77.9.192, wlp4s0 10.77.9.180, enx1 10.77.8.9 also on the rig subnet" in v.stdout
     lib = LIB.read_text()
     assert "strih_nic_rig_subnet_others" in lib and "0xFFFFFFFF" not in lib

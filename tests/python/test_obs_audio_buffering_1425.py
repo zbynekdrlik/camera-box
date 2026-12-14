@@ -29,8 +29,9 @@ LIB = SCRIPTS / "lib" / "obs-audio-buffering.sh"
 OBS_C = REPO / "vendor" / "obs-studio" / "libobs" / "obs.c"
 OBS_AUDIO = REPO / "vendor" / "obs-studio" / "libobs" / "obs-audio.c"
 MARKER_REL = ".camera-box/genlock-audio-buffering-ms"
-STRIH_IP = "10.77.9.202"
-STREAM_IP = "10.77.9.204"
+# issue 1584: the boxes' addresses are read from their facts (the SNV renumber), never typed here.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from snv_facts_1584 import STREAM_SNV as STREAM_IP, STRIH_SNV as STRIH_IP  # noqa: E402
 
 
 def _env(**extra):

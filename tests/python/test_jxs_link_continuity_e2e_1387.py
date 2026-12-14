@@ -3,7 +3,7 @@ scripts/lib/jxs-link-continuity.sh (the byte marks on each box's newest OBS log,
 decision, the verdict-JSON merge) and its wiring in scripts/recording-e2e.sh.
 
 The boxes are faked by JXS_LINK_CONTINUITY_READ_CMD, which RUNS the lib's real remote text in a fake
-home per host (strih 10.77.9.202, stream 10.77.9.204: both linux-genlock fleet rows), so the `stat`,
+home per host (strih-snv, stream-snv at their fact addresses: both linux-genlock fleet rows), so the `stat`,
 `tail -c`, `head -c` and `grep -b` the box would run are the ones tested. The lib runs under the
 caller's `set -euo pipefail` (recording-e2e.sh's mode); values reach bash as ARGUMENTS.
 """
@@ -22,7 +22,8 @@ CAMSET = REPO / "scripts/camera-set.sh"
 
 from jxs_link_fakes_1387 import LOG_NAME, OUTPUT, noise, source_line, ts, window_set  # noqa: E402
 
-STRIH, STREAM = "10.77.9.202", "10.77.9.204"
+# issue 1584: the boxes' addresses are read from their facts (the SNV renumber), never typed here.
+from snv_facts_1584 import STREAM_SNV as STREAM, STRIH_SNV as STRIH  # noqa: E402
 CAMS = ["JXS cam2 src", "JXS cam3 src", "JXS cam5 src"]
 PGM = "JXS PGM src"
 T0 = 14 * 3600

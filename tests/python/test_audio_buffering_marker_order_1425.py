@@ -33,6 +33,8 @@ if str(HERE) not in sys.path:
 
 import test_obs_audio_buffering_1425 as ab  # noqa: E402  (log lines from the SHIPPED C format strings)
 from test_obs_audio_buffering_1425 import rig  # noqa: E402,F401  (the fake-sshpass E2E fixture)
+# issue 1584: the SNV boxes' addresses are read from their facts (the renumber), never typed here.
+from snv_facts_1584 import STRIH_SNV as STRIH  # noqa: E402
 
 
 def _bash(body, *args, env=None, sources=(LIB,)):
@@ -189,7 +191,7 @@ def test_the_e2e_row_names_a_running_obs_older_than_the_marker(rig):
     os.utime(home / MARKER_REL, (T0 + 11, T0 + 11))
     r = ab._gate(rig)
     assert r.stdout.strip().endswith("rc=1"), r.stdout + r.stderr
-    assert "strih-snv (10.77.9.202) audio buffering NOT deterministic: the running OBS started before" in r.stderr
+    assert f"strih-snv ({STRIH}) audio buffering NOT deterministic: the running OBS started before" in r.stderr
     assert "ok: stream-snv audio buffering FIXED 0 ms" in r.stdout
 
 

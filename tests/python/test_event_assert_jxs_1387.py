@@ -22,6 +22,8 @@ import json
 import os
 import subprocess
 from pathlib import Path
+# issue 1584: the SNV boxes' addresses are read from their facts (the renumber), never typed here.
+from snv_facts_1584 import STREAM_SNV as STREAM, STRIH_SNV as STRIH  # noqa: E402
 
 REPO = Path(__file__).resolve().parent.parent.parent
 SCRIPTS = REPO / "scripts"
@@ -245,7 +247,7 @@ def _facts_cameras(box):
 
 def test_the_declared_links_come_from_the_box_facts_1569():
     gathered = {"strih": STRIH_OK, "stream": STREAM_OK, "gone": None}
-    script = '. "$1"\nevent_jxs_declared_add "$2" 10.77.9.202 10.77.9.204'
+    script = f'. "$1"\nevent_jxs_declared_add "$2" {STRIH} {STREAM}'
     r = subprocess.run(["bash", "-c", "set -euo pipefail\n" + script, "harness", str(LIB), json.dumps(gathered)],
                        capture_output=True, text=True, timeout=60)
     assert r.returncode == 0, r.stderr

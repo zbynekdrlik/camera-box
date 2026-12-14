@@ -24,10 +24,12 @@ import sys
 import pytest
 
 import vstack_src
+# issue 1584: the SNV boxes' addresses are read from their facts (the renumber), never typed here.
+from snv_facts_1584 import STREAM_SNV, STRIH_SNV
 # issue 1474: the stream box is the Linux stream-snv on the real fleet and the Windows planner
 # refuses it by class; the Windows program is pinned on a fleet whose stream box is Windows.
-WIN_STREAM_FLEET = ("strih-snv|10.77.9.202|linux-genlock|always\n"
-                    "stream-snv|10.77.9.204|windows-genlock|always\n"
+WIN_STREAM_FLEET = (f"strih-snv|{STRIH_SNV}|linux-genlock|always\n"
+                    f"stream-snv|{STREAM_SNV}|windows-genlock|always\n"
                     "resolume-snv|resolume.lan|windows-genlock|traveling")
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
@@ -40,10 +42,10 @@ if str(SCRIPTS) not in sys.path:
 # Only strih.lan resolves (to the strih address, like the rig DNS); nothing else touches DNS.
 _RESOLVER_STUB = r'''
 obs_fleet_resolve_host() {
-  case "$1" in strih.lan) printf '10.77.9.202' ;; esac
+  case "$1" in strih.lan) printf '@STRIH@' ;; esac
   return 0
 }
-'''
+'''.replace("@STRIH@", STRIH_SNV)
 
 
 def _bash(body: str, env: dict | None = None):
@@ -78,7 +80,8 @@ def test_the_snv_strih_fact_file_is_strih_snv():
     assert f["STRIH_OBS_PROFILE"] == "strih-snv"
     assert f["STRIH_OBS_COLLECTION"] == "strih-snv"
     assert f["STRIH_INTERCOM_CONFIG"] == "intercom.strih-snv.toml"
-    assert f["STRIH_IP"] == "10.77.9.202"
+    # issue 1584: the address is the box's fact, mirrored by its fleet row (never a typed value here)
+    assert f["STRIH_IP"] == _fleet("obs_fleet_host strih-snv").stdout
     assert (REPO / "tests" / "fixtures" / "intercom_pinned" / "intercom.strih-snv.toml").is_file()
     assert not (REPO / "tests" / "fixtures" / "intercom_pinned" / "intercom.strih-lx.toml").exists()
 
@@ -120,8 +123,8 @@ def test_an_unknown_box_still_refuses():
 # --- the obs-fleet table + its python twin --------------------------------------------------------
 
 SNV_ROWS = {
-    "strih-snv": ("10.77.9.202", "linux-genlock", "always"),
-    "stream-snv": ("10.77.9.204", "linux-genlock", "always"),  # Linux since issue 1462
+    "strih-snv": (STRIH_SNV, "linux-genlock", "always"),
+    "stream-snv": (STREAM_SNV, "linux-genlock", "always"),  # Linux since issue 1462
     "resolume-snv": ("resolume.lan", "windows-genlock", "traveling"),
 }
 
@@ -168,7 +171,7 @@ ALIASES = [
     ("strih-snv", "strih-snv"),
     ("STRIH-SNV", "strih-snv"),
     ("strih-snv.lan", "strih-snv"),
-    ("10.77.9.202", "strih-snv"),
+    (STRIH_SNV, "strih-snv"),
     ("strih-lx", "strih-snv"),
     ("STRIH-LX", "strih-snv"),
     ("strih-lx.lan", "strih-snv"),
@@ -176,7 +179,7 @@ ALIASES = [
     ("stream", "stream-snv"),
     ("stream-snv", "stream-snv"),
     ("stream.lan", "stream-snv"),
-    ("10.77.9.204", "stream-snv"),
+    (STREAM_SNV, "stream-snv"),
     ("resolume", "resolume-snv"),
     ("resolume.lan", "resolume-snv"),
     ("resolume-snv", "resolume-snv"),
@@ -196,7 +199,7 @@ def test_the_python_twin_resolves_the_same_names(host, want):
     import obs_fleet_table
 
     def resolve(h):
-        return "10.77.9.202" if h == "strih.lan" else ""
+        return STRIH_SNV if h == "strih.lan" else ""
 
     assert obs_fleet_table.fleet_name_for_host(host, resolve=resolve) == want
 
@@ -383,8 +386,8 @@ def test_the_strih_snv_preset_follows_the_fact_file():
 # --- review round 1: one alias table, every lookup, every CLI ---------------------------------------
 
 @pytest.mark.parametrize("old,new,host", [
-    ("strih-lx", "strih-snv", "10.77.9.202"),
-    ("stream", "stream-snv", "10.77.9.204"),
+    ("strih-lx", "strih-snv", STRIH_SNV),
+    ("stream", "stream-snv", STREAM_SNV),
     ("resolume", "resolume-snv", "resolume.lan"),
 ])
 def test_every_fleet_fact_lookup_takes_an_old_name(old, new, host):
