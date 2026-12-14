@@ -27,6 +27,7 @@ Rules live in `.claude/rules/` and auto-load on their `paths:`. One short line p
 - strih-snv + stream-snv program audio over … → strih-dante-input.md
 - Pinned vstack tag → vstack-pin.md
 - vdisplay media box install → vdisplay-install.md
+- Media-box agent → mediabox-status.md
 - New cam box provisioning → load `.claude/skills/provision`
 - V4L2 capture controls → load `.claude/skills/capture`
 - Head-end OPTICAL blur/shutter `[0/8]` … → optical-head-end-preflight.md
