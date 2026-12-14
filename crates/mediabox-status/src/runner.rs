@@ -1,4 +1,5 @@
-//! The ONE layer every external command goes through (`systemctl show`, a service's `--version`).
+//! The ONE layer every external command goes through (`systemctl show`, a service's `--version`), each
+//! call bounded by the caller's timeout (`systemd::SHOW_TIMEOUT`, `version::COMMAND_TIMEOUT`).
 //!
 //! A program is named bare and found on `PATH`, so the integration tests put stub executables first on
 //! the agent's `PATH` and the agent really execs them (no in-process mock). Every call is logged with its
@@ -7,9 +8,6 @@
 use std::process::Stdio;
 use std::time::{Duration, Instant};
 use tokio::process::Command;
-
-/// Every read (unit state, versions): short, the status answer must not hang on a stuck tool.
-pub const READ_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// What a finished command printed and how it ended.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -106,30 +104,24 @@ pub async fn run_ok(program: &str, args: &[&str], timeout: Duration) -> Result<O
 mod tests {
     use super::*;
 
+    const T: Duration = Duration::from_secs(5);
+
     #[tokio::test]
     async fn a_command_runs_and_its_output_is_kept() {
-        let out = run(
-            "sh",
-            &["-c", "echo out; echo err >&2; exit 3"],
-            READ_TIMEOUT,
-        )
-        .await
-        .unwrap();
+        let out = run("sh", &["-c", "echo out; echo err >&2; exit 3"], T)
+            .await
+            .unwrap();
         assert_eq!(out.code, Some(3));
         assert_eq!(out.stdout, "out\n");
         assert!(!out.success());
         assert_eq!(out.describe(), "rc=3 err");
-        let e = run_ok("sh", &["-c", "exit 3"], READ_TIMEOUT)
-            .await
-            .unwrap_err();
+        let e = run_ok("sh", &["-c", "exit 3"], T).await.unwrap_err();
         assert_eq!(e, "sh -c exit 3: rc=3");
     }
 
     #[tokio::test]
     async fn a_missing_program_or_a_hang_is_an_error_not_a_panic() {
-        let e = run("mediabox-no-such-tool", &[], READ_TIMEOUT)
-            .await
-            .unwrap_err();
+        let e = run("mediabox-no-such-tool", &[], T).await.unwrap_err();
         assert!(e.contains("cannot run mediabox-no-such-tool"), "{e}");
         let started = Instant::now();
         let e = run("sleep", &["30"], Duration::from_millis(200))
