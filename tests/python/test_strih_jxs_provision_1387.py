@@ -64,6 +64,10 @@ def _fact(box, key):
 
 JXS_KEYS = ("STRIH_JXS_CAMERAS", "STRIH_JXS_CAMERA_PIN_MS", "STRIH_JXS_CAMERA_MAX_BPP", "STRIH_JXS_PROGRAM_PORT",
             "STRIH_JXS_PROGRAM_PIN_MS")
+# issue 1553 added STRIH_JXS_CAMERA_RESEND; a strih with no camera link must declare it none too, so a
+# synthetic JPEG-XS-free venue nulls it with the rest (it passed only while `joint` left strih-pp all none).
+# A separate tuple: JXS_KEYS[:3] / [3:] are the camera / program facts the fact-file test slices.
+NO_JXS_KEYS = JXS_KEYS + ("STRIH_JXS_CAMERA_RESEND",)
 
 
 def _ndi_only_pp(tmp_path):
@@ -75,7 +79,7 @@ def _ndi_only_pp(tmp_path):
         shutil.copy(f, d)
     for box in ("strih-pp", "stream-pp"):
         p = d / f"{box}.env"
-        p.write_text("\n".join(f"{ln.split('=', 1)[0]}=none" if ln.split("=", 1)[0] in JXS_KEYS else ln
+        p.write_text("\n".join(f"{ln.split('=', 1)[0]}=none" if ln.split("=", 1)[0] in NO_JXS_KEYS else ln
                                for ln in p.read_text().splitlines()) + "\n")
     return {"STRIH_BOXES_DIR": str(d)}
 

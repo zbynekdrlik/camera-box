@@ -209,6 +209,10 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$HERE/lib/optical-chain-health.sh"
 # shellcheck source=scripts/lib/optical-chain-preflight.sh
 . "$HERE/lib/optical-chain-preflight.sh"
+# issue 1553: the [0/8] CG-overlay preflight (a CG keyed over the strih program by the Downstream
+# Keyer made a 40-min recording undecodable) -- invoked with ONE line below.
+# shellcheck source=scripts/lib/cg-overlay-preflight.sh
+. "$HERE/lib/cg-overlay-preflight.sh"
 # #780: the SHARED imag display-path drift gather + verdict (picom off, iGPU max-freq pin, tap conf)
 # -- the SAME lib scripts/drift-guard.sh's --check-imag facet uses. Its [0/8] preflight fail-fast is
 # invoked with ONE line below (the #675 sourced-lib pattern -- no anchored line edited).
@@ -883,6 +887,13 @@ done
 # Plain statement (never $()/pipeline) so its `exit 1` propagates to the harness.
 echo "[0/8] optical injection leg preflight — a standing dead cam2 painter must fail-fast, not waste a run (#860)"
 optical_chain_preflight_assert "$PAINTER_IP" root "$CAM_PW" "$STRIH" "${OBS_PASSWORD:-}" "$HERE"
+
+# issue 1553 (E2E 48719607288): presenter's welcome slide keyed over the strih program by the
+# Downstream Keyer made the 40-min recording undecodable. The keyer is invisible to a program-scene
+# screenshot, so read what it keys and that scene's visible pixels; an overlay or an unreadable keyer
+# refuses the run here, at minute 0 (scripts/dsk_overlay_check.py).
+echo "[0/8] CG overlay preflight -- nothing may be keyed over the strih program (issue 1553)"
+cg_overlay_preflight_assert "$STRIH" "$HERE" || exit 1
 
 # #780: imag display-path config drift preflight — picom running (a compositor breaks the tear-free
 # direct scanout), the #841 iGPU max-freq pin down, or the #779 tap conf gone are DETERMINISTIC

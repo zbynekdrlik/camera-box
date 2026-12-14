@@ -15,6 +15,19 @@ HUB_FED_PAIRS = [("STRIH_PROGRAM_VBAN_STREAMS=strih-obs\n", "STRIH_PROGRAM_VBAN_
                  ("STRIH_PROGRAM_AUDIO_INPUT=ASIO zvuk\n", "STRIH_PROGRAM_AUDIO_INPUT=none\n")]
 
 
+def hub_fed_text(t):
+    """strih-pp.env TEXT in its VBAN shape, made hub-fed: the four program facts none, and the program-audio sync
+    offset none with them (issue 1553: an offset needs a program-audio input; strih-pp carries 34 while it has its
+    cameras, i.e. in the `separate` layout, none in `joint`). Each edit must match exactly once."""
+    import re
+    for old, new in HUB_FED_PAIRS:
+        assert t.count(old) == 1, old
+        t = t.replace(old, new)
+    t, n = re.subn(r"(?m)^STRIH_PROGRAM_AUDIO_SYNC_MS=.*$", "STRIH_PROGRAM_AUDIO_SYNC_MS=none", t)
+    assert n == 1, "STRIH_PROGRAM_AUDIO_SYNC_MS"
+    return t
+
+
 def hub_fed_boxes(dest):
     """Copy every box fact file into the new directory DEST, strih-pp.env made hub-fed; returns DEST (for
     STRIH_BOXES_DIR). Each edit must match exactly once, so a fact change fails here by name."""
@@ -32,8 +45,6 @@ def hub_fed_boxes(dest):
             for k, v in fk.PP_PRE_1536["strih-pp"].items():
                 t, n = re.subn(r"(?m)^%s=.*$" % k, "%s=%s" % (k, v), t)
                 assert n == 1, k
-            for old, new in HUB_FED_PAIRS:
-                assert t.count(old) == 1, old
-                t = t.replace(old, new)
+            t = hub_fed_text(t)
         (dest / f.name).write_text(t)
     return dest

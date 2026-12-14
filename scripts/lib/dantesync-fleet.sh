@@ -205,10 +205,16 @@ _dantesync_fleet_venue_cameras() {
 # always|root|`; another venue's: `camN|<dev1 address>|linux|video-<venue>|reach|root|`. Runs in a
 # SUBSHELL so the caller's CAMERA_IP / CAMERA_NAME are never clobbered. A camera listed by two
 # venues, a venue name that is not lower-case letters + digits, or a dev1 network that is neither
-# `direct` nor an A.B.C prefix prints no row for that camera and fails (stderr + rc 1).
+# `direct` nor an A.B.C prefix prints no row for that camera and fails (stderr + rc 1). A fact dir
+# that lists no camera at all (empty, missing, every file `none`) while camera_resolve knows cameras is a
+# broken layout, never "no cameras today": no row, stderr + rc 1 (issue 1588 review).
 _dantesync_fleet_camera_rows() {
   (
     venues="$(_dantesync_fleet_venue_cameras)"
+    if [ -z "$venues" ] && camera_resolve cam1 2>/dev/null; then
+      echo "dantesync-fleet: no strih fact file lists a camera in ${DANTESYNC_FLEET_STRIH_BOXES_DIR} -- the camera fleet cannot be read (issue 1588)" >&2
+      exit 1
+    fi
     rc=0 n=1
     while [ "$n" -le "$DANTESYNC_FLEET_CAMERA_MAX" ] && camera_resolve "cam$n" 2>/dev/null; do
       hit="" hvenue="" hnet=""
@@ -368,11 +374,14 @@ dantesync_fleet_names() {
 # `always` camera rows; the clock watchdog's CAM arm dials them at their camera_resolve address).
 # Another venue's cameras are `reach` rows and reach that watchdog through its REACH arm, never twice.
 dantesync_fleet_camera_names() {
-  local out="" name homegate
+  local out="" name homegate rows
+  # issue 1588: a refusal (a fact dir that lists no camera, a fact-file error) keeps its stderr line, so
+  # the clock watchdog's journal names why its CAM arm is empty; the arm itself stays what did read.
+  rows="$(_dantesync_fleet_camera_rows)" || true
   while IFS='|' read -r name _ _ _ homegate _; do
     [ "$homegate" = always ] || continue
     out="${out:+$out }$name"
-  done < <(_dantesync_fleet_camera_rows 2>/dev/null || true)
+  done <<<"$rows"
   printf '%s' "$out"
 }
 

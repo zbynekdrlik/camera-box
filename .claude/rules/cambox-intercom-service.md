@@ -114,8 +114,10 @@ Without a pin everything refuses. Never commit a placeholder.
   (README.md, the example TOML, button-vectors.json, status-sample.json) are allowed; only the two are
   unpacked and staged.
 - The deploy sources `obs-fleet.sh` + `remote-logging.sh`: the rig-busy guard dials the camera's own venue
-  strih/stream from the fleet list (`STRIH_HOST`/`STREAM_HOST` override it; without the fleet lib every
-  camera was refused, 7.12.2026).
+  strih/stream from the fleet list (`STRIH_HOST`/`STREAM_HOST` override it, each on its own; without the
+  fleet lib every camera was refused, 7.12.2026). A camera no strih lists (cam2 the painter, cam5 in the
+  joint layout) is guarded by the home venue's strih/stream (issue 1588, 11.12.2026: cam2's in-program
+  switch was refused); it still needs `--ip` for the dial.
 - The unpacked program's `--version` must read `intercom-cambox <pin without v> (<commit>)` (a TEST build:
   ends `(<commit>)`), and `--check-config --config <file>` must accept the camera's rendered config.
   Both run the downloaded program HERE (dev1, or wherever verify/deploy runs), under `timeout 10`, only

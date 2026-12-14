@@ -29,7 +29,8 @@ files, DISABLES its unit and renders the xfce4-panel from the SAME launcher list
 
 ## Launchers (`obs_box_panel_launchers`, one `id|Name|Exec|Icon` per app the box has)
 
-- OBS, Shading, Restreamer start through their units, never a second copy; RustDesk, Discord where the
+- OBS, Shading, Dcontroller (issue 1590, where its unit is installed), Restreamer start through their
+  units, never a second copy; RustDesk, Discord where the
   binary exists.
 - **`files` = `Nahrávky` (issue 1458, owner 21.10.2026: a file explorer to delete old OBS recordings).**
   - It runs `/usr/bin/python3 /usr/local/lib/camera-box/obs_box_recordings.py open`, which resolves the

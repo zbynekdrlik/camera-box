@@ -44,10 +44,18 @@ paths:
     share (the hyphenated server cannot be imported back by a sibling).
   - `bundle_state_video` (issue 1540): `GET /video-connections.json` for dcontroller. A STATEFUL
     log follower held on `_State.video`: the newest log's path + byte offset + running totals, only
-    the new bytes read per request (the whole log once at start), a new log file = a new run. The
-    genlock audit + dante counters are cumulative (newest value, `counters_since` moves when one goes
-    backwards); the JPEG XS `jxs-source` / `jxs-output` lines are per 5-s window and summed. It never
-    goes through the bounded read: the 5 MB tail covers only ~110 min of a session.
+    the new bytes read per request, a new log file = a new run. At the server's start it reads only
+    the log's last 1 MiB plus the inputs' start lines from the first 2 MiB (issue 1589: strih-snv's
+    log was 256 MB on 11.12.2026, and the old start read it whole); a log that appears later is read
+    from its start. The genlock audit + dante counters are cumulative (newest value, `counters_since`
+    moves when one goes backwards); the JPEG XS `jxs-source` / `jxs-output` lines are per 5-s window
+    and summed since the first window SEEN (`counters_since`). Each JPEG XS record also carries its
+    newest window's quality (issue 1589): `bpp`, `fps`, the input's receiver cap `bpp_cap` (0 = no
+    limit), the output's `bpp_auto` + `encode_ms_avg/max`, `quality_detail`
+    (`4 bpp (cap 4) · 30.0 fps · lost 0/5 s`), `quality_health` (bad: no window yet, older than 20 s,
+    or 0 fps; warn: loss in the newest window or under 27 fps; a cap alone is ok) and
+    `quality_problems`. It never goes through the bounded read: the 5 MB tail covers only ~110 min
+    of a session.
   - `bundle_state_video_nodes` (issue 1540 slice 3): `GET /video-nodes.json`, the box's venue node
     list for dcontroller (`bundle_state_video.nodes_payload`, 404 for a box in no venue). It is a
     GENERATED pure-data module: `scripts/video_nodes.py` builds it from the strih fact files +

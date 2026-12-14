@@ -55,8 +55,10 @@ def _snv_jxs_camera():
     return f"cam{n}", f"strih.lan:{port}"  # issue 1569 (owner 8.12.2026): the name, never the fact IP
 
 
+# issue 1553 added STRIH_JXS_CAMERA_RESEND; a strih with no camera link must declare it none too, so a
+# synthetic JPEG-XS-free venue nulls it with the rest (it passed only while `joint` left strih-pp all none).
 JXS_KEYS = ("STRIH_JXS_CAMERAS", "STRIH_JXS_CAMERA_PIN_MS", "STRIH_JXS_CAMERA_MAX_BPP", "STRIH_JXS_PROGRAM_PORT",
-            "STRIH_JXS_PROGRAM_PIN_MS")
+            "STRIH_JXS_PROGRAM_PIN_MS", "STRIH_JXS_CAMERA_RESEND")
 
 
 def _ndi_only_pp(tmp_path):

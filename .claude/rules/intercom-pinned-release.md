@@ -68,11 +68,22 @@ compare-then-rewrite) and verify item 16's `(hub-site)` row FAILs a missing or d
    `cargo test --test strih_box_facts_1361` (the v1.9.43 pin commit missed it, issue 1487; the strih-pp
    TOML's sha lives in `tests/python/test_intercom_tray_1542.py`).
 4. Python tests that grade camera-box logic against a routing file read that pinned copy.
+5. Installing a hub-only bump on a RUNNING strih (issue 1566, v1.9.55/v1.9.56, 11.12.2026): a full
+   `deploy-genlock-fleet.sh` / setup-strih run stops OBS, so a hub release whose routing files did not
+   change goes on alone. Stage `scripts/` from the pushed commit in a fresh dir on the box and run, as
+   root, a script that sources `scripts/lib/strih-intercom-release.sh`, then `strih_intercom_release_ensure`
+   (the verified bundle), `<bundle>/intercom-hub --check-config --config /etc/intercom-hub/intercom.toml`,
+   `strih_intercom_hub_binary_install /usr/local/bin/intercom-hub <bundle> <tree>`, `systemctl restart
+   intercom-hub` and read `:8790/api/version` back. The intercom tray is NOT part of this; it waits for
+   the next setup-strih run. Keep the rig lease 5 min after the hub restart: the restart costs the strih
+   program a couple of lagged render frames, and the next E2E's stream-output preflight grades the LAST
+   300 s (`scope=box_only covered=300s`), so a lease released at once let restreamer's run 48851697088
+   (11.12.2026) fail on `render lagged 2 frames` from the 19:51:45 v1.9.57 restart.
 
 ## The cambox intercom service is a SEPARATE pin (issue 1566)
 
 The camboxes' `intercom-cambox` service has its own pin, `scripts/cambox-intercom-release.pin`
-(`intercom-cambox-linux-amd64.tar.gz`, v1.9.44 since 6.12.2026), separate from this hub pin. Moving one
+(`intercom-cambox-linux-amd64.tar.gz`, v1.9.55 since 11.12.2026), separate from this hub pin. Moving one
 never moves the other; its staging, deploy and verify are in `cambox-intercom-service.md`.
 
 ## Router entry (moved from CLAUDE.md, issue 1552)

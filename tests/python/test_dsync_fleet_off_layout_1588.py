@@ -86,3 +86,75 @@ def test_the_fleet_upgrader_plans_an_off_camera(tmp_path, off):
     boxes = boxes_as("joint", tmp_path / "strih-boxes")
     out = _bash(f'dantesync_fleet_field {off} homegate; echo; dantesync_fleet_field {off} addr', boxes).split()
     assert out == ["reach", f"10.77.9.6{off[3:]}"], out
+
+
+def _bash_raw(body, boxes):
+    return subprocess.run(["bash", "-c", "set -euo pipefail\n. scripts/lib/dantesync-fleet.sh\n" + body], cwd=REPO,
+                          env=_env(boxes), capture_output=True, text=True, timeout=120, stdin=subprocess.DEVNULL)
+
+
+def _no_camera_dir(tmp_path, case):
+    """A strih fact dir that lists no camera: empty, missing, or its only file listing `none`."""
+    d = tmp_path / "strih-boxes"
+    if case == "missing":
+        return d
+    d.mkdir()
+    if case == "none-only":
+        (d / "strih-snv.env").write_text("STRIH_VENUE=snv\nSTRIH_CAMERAS=none\nSTRIH_CAMERA_DEV1_NET=direct\n")
+    return d
+
+
+@pytest.mark.parametrize("case", ["empty", "missing", "none-only"])
+def test_a_fact_dir_listing_no_camera_fails_loudly_never_an_empty_fleet(tmp_path, case):
+    # Review 11.12.2026: an empty or unparsable fact dir printed no camera at rc 0, so every home camera left
+    # the fleet (roll, version gate, clock watchdog) without an error. camera_resolve still knows cameras, so
+    # a dir that lists none is a broken layout, never "no cameras today".
+    boxes = _no_camera_dir(tmp_path, case)
+    for fn in ("_dantesync_fleet_camera_rows", "dantesync_fleet_rows"):
+        r = _bash_raw(fn, boxes)
+        assert r.returncode == 1, (fn, r.stdout, r.stderr)
+        assert "no strih fact file lists a camera" in r.stderr, (fn, r.stderr)
+        assert not _cam_lines(r.stdout), (fn, r.stdout)
+    py = subprocess.run([sys.executable, "-B", "-c", "import sys; sys.path.insert(0, 'scripts')\n"
+                         "import dantesync_fleet as d; d.camera_rows()"],
+                        cwd=REPO, env=_env(boxes), capture_output=True, text=True, timeout=120)
+    assert py.returncode != 0, py.stdout
+    assert "no strih fact file lists a camera" in py.stderr, py.stderr
+
+
+def test_one_listed_camera_is_enough_no_refusal(tmp_path):
+    d = tmp_path / "strih-boxes"
+    d.mkdir()
+    (d / "strih-snv.env").write_text("STRIH_VENUE=snv\nSTRIH_CAMERAS=3\nSTRIH_CAMERA_DEV1_NET=direct\n")
+    assert _cam_lines(_bash("_dantesync_fleet_camera_rows", d)) == ["cam3|10.77.9.63|linux|video|always|root|"]
+
+
+def test_the_version_gate_and_the_roll_refuse_a_fleet_whose_fact_dir_lists_no_camera(tmp_path):
+    # review 11.12.2026: the consumers read the rows through `2>/dev/null || true`, so the refusal above
+    # never reached the --fleet version gate or the --fleet roll: both went on without a single camera.
+    import test_dantesync_fleet_consumers_1372 as cons
+    empty = tmp_path / "empty-boxes"
+    empty.mkdir()
+    r, log = cons._gate(tmp_path, cons._all_on_pin(), "--fleet", DANTESYNC_FLEET_STRIH_BOXES_DIR=str(empty))
+    assert r.returncode != 0, r.stdout
+    assert "no strih fact file lists a camera" in r.stderr, r.stderr
+    assert "GATE PASS" not in r.stdout
+    assert log == "", "nothing may be dialled before the fleet reads"
+    (tmp_path / "u").mkdir()
+    bindir, _ = cons._stub_bin(tmp_path / "u", cons._all_on_pin())
+    env = cons._env(tmp_path, bindir, SSH_PASS="fleet-default", CAMBOX_OFFLINE_ACK="",
+                    DANTESYNC_FLEET_STRIH_BOXES_DIR=str(empty))
+    r = subprocess.run(["bash", str(cons._UPGRADE), "--fleet", "--dry-run", "--target", cons._PIN],
+                       capture_output=True, text=True, env=env, timeout=120, check=False)
+    assert r.returncode != 0, r.stdout
+    assert "no strih fact file lists a camera" in r.stderr, r.stderr
+    assert "DRY-RUN: would upgrade" not in r.stdout
+
+
+def test_the_clock_watchdog_camera_arm_names_a_fleet_that_does_not_read(tmp_path):
+    # an empty CAM arm with no error line hides the broken fact dir from the watchdog's journal; the arm
+    # stays empty (the watchdog keeps watching its other arms), but the rows' refusal is printed
+    r = _bash_raw('dantesync_fleet_camera_names; echo "|rc=$?"', _no_camera_dir(tmp_path, "empty"))
+    assert r.returncode == 0, r.stderr
+    assert r.stdout.strip() == "|rc=0", r.stdout
+    assert "no strih fact file lists a camera" in r.stderr, r.stderr

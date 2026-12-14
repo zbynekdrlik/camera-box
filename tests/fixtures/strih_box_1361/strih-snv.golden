@@ -99,6 +99,7 @@ systemctl --user start strih-obs.service || true
 systemctl --user start strih-bundle-state-server.service || true
 systemctl --user start strih-browser-keeper.service || true
 systemctl --user start bkshading-panel-app.service || true
+systemctl --user start dcontroller-panel-app.service || true
 systemctl --user start companion-satellite.service || true
 systemctl --user start strih-satellite-watch.timer || true
 systemctl --user start dsync-tray.service || true

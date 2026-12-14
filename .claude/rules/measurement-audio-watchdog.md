@@ -61,7 +61,8 @@ while the program-audio guard decoded 0 markers (FOREIGN): the marker jack was o
 the mbc feed. In TEST mode each pass now also reads the guard (`MARKER_GUARD_URL`, default
 `http://<obs_fleet_host strih-snv>:8891/program-audio.json`) through the pure
 `measurement_audio_decision.marker_verdict` (`marker` subcommand): MEASUREMENT = MARKER_OK; a fresh (age_s <= 30)
-FOREIGN or SILENT = NO_MARKER, paged after the 2-pass confirm under its own dedup base `measurement-marker`, naming
+FOREIGN or SILENT read with 0 markers decoded = NO_MARKER (a FOREIGN read whose markers still decode is MARKER_OK, e.g.
+the program tree unreadable during an OBS restart; a null count holds), paged after the 2-pass confirm under its own dedup base `measurement-marker`, naming
 the guard's reason and the open mbc channels; a stale, unreadable or UNKNOWN read holds. EVENT clears the latch.
 A test that runs a pass sets `MEASUREMENT_MARKER_GUARD_FETCH_CMD` (e.g. `/bin/false`), or it reads the live guard on
 dev1 (`tests/python/test_measurement_marker_1553.py`).

@@ -234,9 +234,11 @@ def _canon(e):
 def drift_filter(entries, ignore):
     """Drop what the device changes by itself (a facts `drift_ignore` list) before hashing.
 
-    Each rule: `path`, `comment` (exact) or `comment_prefix`, and `props`: a list of property
-    names left out of the hash, or "*" for the whole entry. router_snv's own scripts flip its PP
-    DNS entries every 30 s and add/remove the nlvpn routes; those are runtime state, not config.
+    Each rule: `path`, `comment` (exact) or `comment_prefix`, or `name` (exact, for an entry
+    without a comment), and `props`: a list of property names left out of the hash, or "*" for
+    the whole entry. router_snv's own scripts flip its PP DNS entries every 30 s, add/remove the
+    nlvpn routes and (mikrotik-nlm#4) toggle the event-mode filters, queue and dhcp::200 on an
+    away venue; those are runtime state, not config.
     """
     out = []
     for e in entries:
@@ -249,6 +251,8 @@ def drift_filter(entries, ignore):
             if "comment" in r and c != r["comment"]:
                 continue
             if "comment_prefix" in r and not c.startswith(r["comment_prefix"]):
+                continue
+            if "name" in r and e["props"].get("name", "") != r["name"]:
                 continue
             if r.get("props") == "*":
                 whole = True

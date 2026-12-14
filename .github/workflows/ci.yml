@@ -466,6 +466,9 @@ jobs:
 
   # Issue 1578: the ONE tally-light firmware, built WITHOUT any secret (the WiFi + OTA password reach a
   # light over USB from its cambox), plus the pinned esp8266 core's own flashers (esptool.py / espota.py).
+  # Issue 1587: the same sketch for both boards, so the build compiles BOTH FQBNs (the ESP8266 ring
+  # lights + the ESP32-S3 8x8 matrix lights, arduino-esp32 core 3.3.13) and ships both image sets and
+  # flasher/esp32s3/ (esptool 4.14 + intelhex, sha256-pinned in build-firmware.sh).
   # setup-device, setup-strih and scripts/cambox-tally-deploy.sh fetch this artifact.
   tally-firmware:
     name: Tally firmware

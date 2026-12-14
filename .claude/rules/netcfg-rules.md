@@ -50,8 +50,15 @@ pins the shape.
   the device's facts `drift_ignore` (path + `comment` / `comment_prefix` + the props, or `*` for the
   entry): router_snv's `pp-dns-switch` scheduler rewrites the address of the `pp-dns-switch NNN`
   DNS entries every 30 s, and the `cudy-dns` scheduler (every 1 min, mikrotik-nlm#1, 9.12.2026) moves the address of the `Cudy ` / `cudy-dns:` DNS entries after the antennas, and the `nlvpn-route-up/down` scripts add/remove the `nlvpn-dns` routes and
-  enable/disable the `nlvpn` mangle rule. A new on-device script that edits config needs its own
+  enable/disable the `nlvpn` mangle rule, and the `event-mode` scheduler (mikrotik-nlm#4, owner OK 13.12.2026)
+  enables the `event-mode: ...` forward filters + queue and disables the public `dhcp::200` server on an away
+  venue's uplink (`dhcp::200` has no comment: a rule's `name` matches an entry by its exact `name=`). A new on-device script that edits config needs its own
   entry, or every E2E run after its next flip FAILs.
+  **Config the rig does not use is left out too** (owner 13.12.2026, "a ak rig vpn nepouziva preco sa to
+  vobec riesi?"): router_snv's WireGuard (`/interface wireguard` + `/interface wireguard peers`, the
+  nlvpn remote-access VPN) leaves the hash whole (`props: "*"`, no comment = every entry of the path).
+  A rule with no `comment`/`comment_prefix`/`name` matches every entry of its path. Adding such a rule changes
+  the hash, so the device's baseline is re-captured in the same change.
 - 2 IGMP: SNV (`igmp: off`) any bridge `igmp-snooping=yes`; PP (`querier`) snooping with
   `igmp-querier: none` in the bridge monitor. A router read without the monitor = UNKNOWN.
 - 3 RSTP: an in-bridge, FORWARDING host port with `edge-port: no` (a port that just came up reads

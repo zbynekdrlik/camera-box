@@ -27,8 +27,10 @@ REPO_FACTS = REPO / "scripts" / "strih-boxes"
 LIB = REPO / "scripts" / "lib" / "jxs-mapping-enforce.sh"
 RIG = REPO / "scripts" / "rig-mode.sh"
 
+# issue 1553 added STRIH_JXS_CAMERA_RESEND; a strih with no camera link must declare it none too, so a
+# synthetic JPEG-XS-free venue nulls it with the rest (it passed only while `joint` left strih-pp all none).
 JXS_KEYS = ("STRIH_JXS_CAMERAS", "STRIH_JXS_CAMERA_PIN_MS", "STRIH_JXS_CAMERA_MAX_BPP", "STRIH_JXS_PROGRAM_PORT",
-            "STRIH_JXS_PROGRAM_PIN_MS")
+            "STRIH_JXS_PROGRAM_PIN_MS", "STRIH_JXS_CAMERA_RESEND")
 
 
 def _ndi_only_pp(tmp_path):
