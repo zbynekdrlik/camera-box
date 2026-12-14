@@ -71,11 +71,15 @@ jobs:
           set -euo pipefail
           chmod +x target/release/camera-box
           got="$(target/release/camera-box --version | awk '{print $NF}')"
-          echo "tag ${TAG}, camera-box --version ${got}"
-          if [ "v${got}" != "${TAG}" ]; then
-            echo "::error::the binary built from ${TAG} reports ${got} -- refusing to publish it under ${TAG}"
+          echo "tag ${TAG}, camera-box --version ${got}, commit ${GITHUB_SHA}"
+          # issue 1593: the binary prints X.Y.Z+g<commit>; the release part must be the tag's
+          # version and the build must name this commit (the tagged one, or the caller's merge).
+          # shellcheck source=scripts/lib/release-version.sh
+          . scripts/lib/release-version.sh
+          verdict="$(release_binary_version_check "${TAG#v}" "$got" "$GITHUB_SHA")" || {
+            echo "::error::the binary for ${TAG} reports ${got} -- refusing to publish it: ${verdict}"
             exit 1
-          fi
+          }
 
       - name: Create tarball
         run: |
