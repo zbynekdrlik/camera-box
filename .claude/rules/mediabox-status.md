@@ -24,7 +24,9 @@ service's on/off request goes to that service's project.
 
 - `scripts/mediabox-services/<id>.env`: one file per SERVICE (the stem is its stable id): `SERVICE_APP`,
   `SERVICE_UNITS` (first = main unit), `SERVICE_SCOPE` (`system` | `user:<name>`), `SERVICE_STATUS`
-  (`none` | `lan:<port><path>` | `local:<port><path>` = loopback only, no `status_url`),
+  (`none` | `lan:<port><path>` | `local:<port><path>` = loopback only). Every status is the
+  `probe_url` (what the machine service reads); only a LAN `/api/status` (the contract's status:
+  vdisplay, strih-tally, the machine service) is also the `status_url` dcontroller reads,
   `SERVICE_VERSION` (`status` | `self` | `command:<abs> [args]` | `file:<abs> [key]`). The machine
   service's own fact says `SERVICE_APP=machine`. No fact says whether a service is on.
 - `scripts/mediabox-boxes/<name>.env`: one file per BOX: `MEDIABOX_NAME` (= stem = rig name),
@@ -32,11 +34,16 @@ service's on/off request goes to that service's project.
   `MEDIABOX_SERVICES` (must include `mediabox-status`).
 - The strih-boxes grammar (parsed, never sourced; every key required; unsafe characters refused).
 - `scripts/mediabox_manifest.py --box NAME --out-dir DIR` writes `DIR/services.json` (the manifest) and
-  `DIR/machine.json` (the identity of contract section 2, `{name, venue, addresses}`); setup copies both to
-  `/etc/mediabox/`. `--print services|machine`, `--all-dir DIR` (`DIR/<name>/`), `--check`.
+  `DIR/machine.json` (the identity of contract section 2, `{name, venue, addresses}` plus `dante`:
+  `none` | `dhcp` | `fixed` and `dante_address` when known); setup copies both to `/etc/mediabox/`.
+  `--print services|machine`, `--all-dir DIR` (`DIR/<name>/`), `--check`.
 - **The Dante side is DHCP** on every box that has one (the owner's rule; `STRIH_PROGRAM_VBAN_LEG_ADDR
-  dhcp:`), so `MEDIABOX_DANTE_IP=dhcp` and the identity file holds only the LAN address there. A fixed
-  Dante address in the facts is written into `addresses`.
+  dhcp:`), so `MEDIABOX_DANTE_IP=dhcp`, the identity says `"dante": "dhcp"` with no address, and the
+  machine service reports `warn` ("names no Dante address although <box> has a Dante leg") until the
+  address is there. **Step 4 (install) owes the lease hook**: a DHCP dispatcher hook on the box that
+  rewrites `machine.json` on every lease of the Dante leg (adds the leased address to `addresses` and as
+  `dante_address`, atomically). Never build it into the agent (the identity file is the one source). A
+  fixed Dante address in the facts is written into `addresses` and `dante_address`.
 - **Parity tests** pin the new facts to the old ones: an OBS box's address / venue / hostname / Dante side =
   `scripts/strih-boxes/<box>.env`; a camera's address = `camera_resolve`, its venue = the strih whose
   `STRIH_CAMERAS` lists it; `intercom-cambox` exactly where `CAMERA_INTERCOM_MODES` says `service`; every
@@ -50,8 +57,20 @@ service's on/off request goes to that service's project.
 - `GET /api/status`: `app: "machine"`, `version`, `run_id`, `health` + `problems`, `contract: 2`,
   `machine: {name, addresses}` ONLY from `/etc/mediabox/machine.json` (`--identity`; missing or invalid =
   health bad naming the file, `machine: null`, never a hostname), `state: "on"`, `switchable: false`,
-  `services: [{id, app, status_url, active, state, health, version, units, status_error?}]`. `state` /
-  `health` are the service's OWN word from its status. The manifest and identity are re-read per request.
+  `services: [{id, app, status_url, probe_url, active, state, health, version, units, status_error?}]`.
+  `state` / `health` are the service's OWN word from its status. The manifest and identity are re-read
+  per gather.
+- **A read is bounded and shared**: every system unit is read in ONE `systemctl show -p ... u1 u2 ...`
+  (1.5 s); each service's own reads (user units, its status probe 1.5 s, its version command 1.5 s) run
+  beside it under a 2 s deadline per service, so a stalled service or systemd never holds the status
+  (it reads "timed out" / "no answer within"). Parallel readers share ONE in-flight gather and its
+  document is served again for 1.5 s (`CACHE_TTL`).
+- **A user unit is read from files, never through its user manager**: `systemctl --user -M <user>@` is
+  a `systemd-run` + PAM login session (pam_motd, lastlog / wtmp, a logind session) on every call.
+  `crate::userunit` takes the uid and home from `/etc/passwd`, the unit file from the user unit search
+  path (`/dev/null` = masked), enabled from a `*.wants` / `*.requires` link, active from its cgroup's
+  `populated` under `user@<uid>.service` (no `failed` that way). A home the unprivileged agent may not
+  read (0750) gives `unknown`, never a guess. `--fs-root` (env `MEDIABOX_FS_ROOT`) is the tests' seam.
 - The machine judges only what belongs to no single service: identity + manifest readable (bad), a
   manifest written for another machine, a listed unit not installed, a unit not running while it starts at
   boot, a running service whose status is unreadable (warn). A service the box does not start (disabled /
@@ -59,16 +78,19 @@ service's on/off request goes to that service's project.
 - `GET /api/machines`: the bare `[{name, status_url}]` of the venue (503 `{"error"}` without a manifest).
 - `PUT /api/state`: always 400 `{"error"}` (switchable: false).
 - Section 1's floor: `GET /api/config` = `{}` with ETag `"machine-config-empty"`; `PUT /api/config` with
-  that `If-Match` and `{}` = 200 `{}`, another or no `If-Match` = 412, any field = 400; `GET /api/schema`
-  allows nothing; `GET /api/sources` = `{"errors": []}`.
+  that `If-Match` or `If-Match: *` (RFC 9110: the empty config always exists) and `{}` = 200 `{}`,
+  another or no `If-Match` = 412, any field = 400; `GET /api/schema` allows nothing; `GET /api/sources` =
+  `{"errors": []}`.
 
 ## The unit
 
-`systemd/mediabox-status.service`: root only so `systemctl --user -M <user>@ show` can read the operator's
-OBS user unit (it asks the system manager for a transient bridge). Everything else is reading, so the
-sandbox is read-only (`ProtectSystem=strict`, `ProtectHome=read-only`, `PrivateTmp`, `PrivateDevices`, the
-kernel / cgroup / clock / hostname protections, `RestrictNamespaces`, `NoNewPrivileges`), nice 19, no
-realtime. `tests/unit_file.rs` pins the flags and the sandbox.
+`systemd/mediabox-status.service`: `DynamicUser=yes` with an empty `CapabilityBoundingSet`: it only
+reads (a `systemctl show` property read over the system bus needs no privilege, the user unit comes from
+files), and a version command named in the manifest runs unprivileged too (absolute paths only,
+`manifest.rs`). The sandbox is read-only (`ProtectSystem=strict`, `ProtectHome=read-only`, `PrivateTmp`,
+`PrivateDevices`, the kernel / cgroup / clock / hostname protections, `RestrictNamespaces`,
+`NoNewPrivileges`), nice 19, no realtime. `tests/unit_file.rs` pins the flags, the sandbox, non-root and
+no capability. Every box has the system bus (avahi-daemon needs dbus, `create-usb-linux.sh`).
 
 ## Tests
 
@@ -76,13 +98,15 @@ realtime. `tests/unit_file.rs` pins the flags and the sandbox.
   every refusal).
 - Rust: `cargo test -p mediabox-status` (a bare root `cargo test` selects only the appliance). The
   integration tests run the REAL binary on a free port with a python3 stub `systemctl` (it answers only
-  `show`; anything else fails) first on its PATH (`tests/common/mod.rs`), the identity file and the
-  manifest in a temp dir. The harness stops the agent with SIGTERM (under `cargo llvm-cov` the binary's
-  profile is written only on a clean exit).
+  `show` of system units, refuses `--user` / `-M` / `--machine`, can stall) and a recording
+  `systemd-run` stub first on its PATH (`tests/common/mod.rs`), the identity file and the manifest in a
+  temp dir, and a fake filesystem root (passwd, the operator's unit files, the cgroup tree). The fake box
+  also has a status server that never answers and a hanging version command. The harness stops the
+  agent with SIGTERM (under `cargo llvm-cov` the binary's profile is written only on a clean exit).
 - CI: Lint `Clippy (mediabox-status)`, Test `Run tests (mediabox-status)`, Coverage
   `Coverage (mediabox-status)` (its own `--fail-under-lines`), Build uploads `mediabox-status-linux-amd64`;
   the on-demand mutation job runs the crate separately (its package has no `probe` / `jxs` features).
 
 ## Router entry
 
-- The media-box machine service `mediabox-status` (issue 1602: rig-service contract v2 section 4 on `:8893`, `app: machine`, the identity file `/etc/mediabox/machine.json` + the services manifest generated from `scripts/mediabox-boxes/` + `scripts/mediabox-services/`, switches nothing) → `.claude/rules/mediabox-status.md` (auto-loads on its `paths:`)
+- The media-box machine service `mediabox-status` (issue 1602: rig-service contract v2 section 4 on `:8893`, `app: machine`, the identity file `/etc/mediabox/machine.json` + the services manifest generated from `scripts/mediabox-boxes/` + `scripts/mediabox-services/`, switches nothing, unprivileged, a user unit read from files, bounded + shared reads, the Dante lease hook owed by step 4) → `.claude/rules/mediabox-status.md` (auto-loads on its `paths:`)
