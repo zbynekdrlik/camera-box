@@ -26,13 +26,23 @@ pub const CACHE_TTL: std::time::Duration = std::time::Duration::from_millis(1500
 /// The ETag of the one config the machine service has (`{}`).
 pub const CONFIG_ETAG: &str = "\"machine-config-empty\"";
 
+/// A gather's result, published to every reader waiting on it.
+type Published = tokio::sync::watch::Receiver<Option<Arc<status::StatusDoc>>>;
+
+/// The last status document and the gather in flight, if any. Only short critical sections hold the
+/// lock; a gather runs DETACHED (`tokio::spawn`) and stores its document here itself, so a reader that
+/// hangs up never cancels it.
+#[derive(Default)]
+pub struct StatusCache {
+    last: Option<(std::time::Instant, Arc<status::StatusDoc>)>,
+    in_flight: Option<Published>,
+}
+
 #[derive(Clone)]
 pub struct AppState {
     pub cfg: Arc<Config>,
     pub run_id: Arc<str>,
-    /// The last status document and when it was read. Its lock is held across a gather, so parallel
-    /// readers share ONE in-flight gather and then its document, for [`CACHE_TTL`].
-    pub cache: Arc<tokio::sync::Mutex<Option<(std::time::Instant, status::StatusDoc)>>>,
+    pub cache: Arc<std::sync::Mutex<StatusCache>>,
 }
 
 impl AppState {
@@ -40,8 +50,65 @@ impl AppState {
         AppState {
             cfg: Arc::new(cfg),
             run_id,
-            cache: Arc::new(tokio::sync::Mutex::new(None)),
+            cache: Arc::new(std::sync::Mutex::new(StatusCache::default())),
         }
+    }
+
+    fn cache(&self) -> std::sync::MutexGuard<'_, StatusCache> {
+        self.cache.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// The cached document while it is younger than [`CACHE_TTL`]; else the in-flight gather's
+    /// receiver, starting one when none runs.
+    fn cached_or_gather(&self) -> Result<Arc<status::StatusDoc>, Published> {
+        let mut c = self.cache();
+        if let Some((at, doc)) = &c.last {
+            if at.elapsed() < CACHE_TTL {
+                return Ok(doc.clone());
+            }
+        }
+        if let Some(rx) = &c.in_flight {
+            return Err(rx.clone());
+        }
+        let (tx, rx) = tokio::sync::watch::channel(None);
+        c.in_flight = Some(rx.clone());
+        let st = self.clone();
+        tokio::spawn(async move {
+            let doc = Arc::new(status::machine_status(&st.cfg, &st.run_id).await);
+            {
+                let mut c = st.cache();
+                c.last = Some((std::time::Instant::now(), doc.clone()));
+                c.in_flight = None;
+            }
+            // Every waiting reader may have hung up already: the document is cached either way.
+            let _ = tx.send(Some(doc));
+        });
+        Err(rx)
+    }
+
+    /// The status document: cached, or the one the (shared, detached) gather publishes.
+    pub async fn status_doc(&self) -> Option<Arc<status::StatusDoc>> {
+        for _ in 0..2 {
+            let mut rx = match self.cached_or_gather() {
+                Ok(doc) => return Some(doc),
+                Err(rx) => rx,
+            };
+            loop {
+                if let Some(doc) = rx.borrow_and_update().clone() {
+                    return Some(doc);
+                }
+                if rx.changed().await.is_err() {
+                    // The gather task ended without a document (it panicked): forget it, try again.
+                    tracing::error!("a status gather ended without a document");
+                    let mut c = self.cache();
+                    if c.in_flight.as_ref().is_some_and(|r| r.same_channel(&rx)) {
+                        c.in_flight = None;
+                    }
+                    break;
+                }
+            }
+        }
+        None
     }
 }
 
@@ -61,20 +128,13 @@ fn error(code: StatusCode, text: impl Into<String>) -> Response {
 }
 
 async fn get_status(State(st): State<AppState>) -> Response {
-    let mut slot = st.cache.lock().await;
-    if let Some((at, doc)) = slot.as_ref() {
-        if at.elapsed() < CACHE_TTL {
-            return Json(doc.clone()).into_response();
-        }
+    match st.status_doc().await {
+        Some(doc) => Json(doc).into_response(),
+        None => error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "the status gather failed twice; see the agent's journal",
+        ),
     }
-    let doc = status::machine_status(&st.cfg, &st.run_id).await;
-    *slot = Some((std::time::Instant::now(), doc.clone()));
-    tracing::debug!(
-        health = doc.health.as_str(),
-        problems = doc.problems.len(),
-        "GET /api/status"
-    );
-    Json(doc).into_response()
 }
 
 async fn get_machines(State(st): State<AppState>) -> Response {
