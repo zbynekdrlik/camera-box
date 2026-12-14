@@ -99,15 +99,27 @@ def test_the_box_kinds_the_ticket_names(facts):
     assert boxes["mediabox-besiedka-snv"]["services"] == ["vdisplay", "dsync", "mediabox-status"]
 
 
+def strih_loaded(box, *keys):
+    """What the REAL strih-box loader (scripts/lib/strih-box-facts.sh, strih_box_load + strih_box_fact)
+    returns for KEYS of BOX: an independent reading of the fact file, with its validation."""
+    script = ('set -euo pipefail; . "$1/lib/strih-box-facts.sh"; strih_box_load "$2" >/dev/null; shift 2; '
+              'for k in "$@"; do strih_box_fact "$k"; echo; done')
+    r = subprocess.run(["bash", "-c", script, "_", str(SCRIPTS), box, *keys],
+                       capture_output=True, text=True, check=False)
+    assert r.returncode == 0, (box, r.stderr)
+    return r.stdout.splitlines()
+
+
 def test_obs_boxes_agree_with_their_strih_box_facts(facts):
     _, boxes = facts
     strih = strih_facts()
     assert strih, "no strih box fact file"
-    for name, f in strih.items():
+    for name in strih:
         assert name in boxes, f"{name} has strih-box facts but no media-box facts"
-        assert boxes[name]["lan_ip"] == f["STRIH_IP"], name
-        assert boxes[name]["venue"] == f["STRIH_VENUE"], name
-        assert f["STRIH_HOSTNAME"] == name
+        ip, venue, hostname = strih_loaded(name, "STRIH_IP", "STRIH_VENUE", "STRIH_HOSTNAME")
+        assert boxes[name]["lan_ip"] == ip, name
+        assert boxes[name]["venue"] == venue, name
+        assert hostname == name
 
 
 def test_camera_boxes_agree_with_camera_resolve_and_the_strih_camera_lists(facts):
