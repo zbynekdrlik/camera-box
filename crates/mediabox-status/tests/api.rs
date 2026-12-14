@@ -589,3 +589,40 @@ fn parallel_reads_share_one_gather_and_a_short_cache() {
     let _ = b.get("/api/status");
     assert_eq!(show_calls(&b), 2, "the cache expires: {:?}", b.log());
 }
+
+#[test]
+fn a_dante_leg_without_its_address_in_the_identity_is_a_warning() {
+    for (identity, warned) in [
+        (
+            r#"{"name":"strih-snv","venue":"snv","addresses":["10.77.9.202"],"dante":"dhcp"}"#,
+            true,
+        ),
+        (
+            r#"{"name":"strih-snv","venue":"snv","addresses":["10.77.9.202","10.77.7.115"],"dante":"dhcp","dante_address":"10.77.7.115"}"#,
+            false,
+        ),
+        (
+            r#"{"name":"strih-snv","venue":"snv","addresses":["10.77.9.202"],"dante":"none"}"#,
+            false,
+        ),
+    ] {
+        let mut b = FakeBox::new();
+        b.write_manifest(
+            &json!({"schema": 1, "machine": "strih-snv", "services": [], "machines": []}),
+        );
+        b.write_identity(identity);
+        b.start();
+        let (_, doc) = b.get("/api/status");
+        let problems = doc["problems"].to_string();
+        let named =
+            problems.contains("names no Dante address although strih-snv has a Dante leg (dhcp)");
+        assert_eq!(named, warned, "{identity}: {problems}");
+        assert_eq!(doc["health"], if warned { "warn" } else { "ok" }, "{doc}");
+        if !warned && identity.contains("dante_address") {
+            assert_eq!(
+                doc["machine"]["addresses"],
+                json!(["10.77.9.202", "10.77.7.115"])
+            );
+        }
+    }
+}
