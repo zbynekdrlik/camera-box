@@ -452,6 +452,15 @@ impl FakeBox {
 impl Drop for FakeBox {
     fn drop(&mut self) {
         if let Some(mut c) = self.agent.take() {
+            // SIGTERM first: the agent's own graceful stop (and, under cargo llvm-cov, the spawned
+            // binary's coverage profile is written only on a clean exit). SIGKILL after 5 s.
+            let _ = Command::new("kill")
+                .args(["-TERM", &c.id().to_string()])
+                .status();
+            let t0 = Instant::now();
+            while matches!(c.try_wait(), Ok(None)) && t0.elapsed() < Duration::from_secs(5) {
+                std::thread::sleep(Duration::from_millis(20));
+            }
             let _ = c.kill();
             let _ = c.wait();
         }

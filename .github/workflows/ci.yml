@@ -207,6 +207,13 @@ jobs:
         # (jxs_link, jxs_recv) are library code covered by tests/jxs_loopback_1387.rs.
         run: cargo llvm-cov --all-features --lcov --output-path lcov.info --ignore-filename-regex 'src/probe/(painter|reader|run|fb|kms|multi_reader|colour_sample)\.rs|src/bin/(frame-probe|recording-probe|recording-verdict|jxs-recv-probe)\.rs' --fail-under-lines ${{ vars.COVERAGE_THRESHOLD || '47' }}
 
+      # Issue 1602: the media-box agent is a workspace member the root run above does not select, so it
+      # has its own gate (the threshold above is the appliance's and stays as it is). Its integration
+      # tests stop the spawned agent with SIGTERM, so the binary's own coverage counts (94.4 % of lines
+      # measured 14.12.2026; the gate keeps headroom for a new uncovered error path, never a drop).
+      - name: Coverage (mediabox-status)
+        run: cargo llvm-cov -p mediabox-status --summary-only --fail-under-lines 90
+
   mutants:
     name: Mutation Testing
     runs-on: ubuntu-latest
