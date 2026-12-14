@@ -268,13 +268,18 @@ def test_a_camera_out_of_measurement_is_a_note(tmp_path):
             "(CAMERA_MEASURE_EXCLUDE, issue 1547): not graded") in rows, rows
 
 
-def test_only_a_starting_camera_box_is_healable(tmp_path):
+def test_only_an_input_that_may_be_settling_is_healable(tmp_path):
+    # Release E2E 49234799519 (14.12.2026): the painter parity align swapped cam2's painter at 09:18:39, the
+    # monitor the cameras film went black for the swap, and the gate read cam2/cam3/cam5 black (p99=19) at
+    # 09:18:46; a minute later all three read p99=255. A black picture is re-read like a starting
+    # camera-box; one that stays black through every read still FAILs.
     m = rpc_mod()
     starting = ["FAIL (input) cam3 / capture: no 5-s capture window yet -- the picture is unverified",
                 "FAIL (input) cam5 / capture: the input could not be read (unreadable: :8896/video.json gave nothing)",
                 "PASS (pin) cam3 / camera-box: reads 1.8.30, pin 1.8.30"]
     assert m.boxes_healable(starting)
-    assert not m.boxes_healable(starting + ["FAIL (input) cam2 / capture: the picture is black (luma p99=0)"])
+    assert m.boxes_healable(starting + ["FAIL (input) cam2 / capture: the picture is black (luma p99=19)"])
+    assert not m.boxes_healable(starting + ["FAIL (input) cam2 / capture: reads 1280x720 @ 25 fps, needs 1920x1080 @ 60"])
     assert not m.boxes_healable(starting + ["FAIL (pin) cam2 / camera-box: reads 1.8.25, pin 1.8.30"])
     assert not m.boxes_healable(["FAIL (input) cam5 / capture: the input could not be read (no-curl: x)"])
     assert not m.boxes_healable(starting[2:]), "nothing failed: nothing to heal"
@@ -284,7 +289,10 @@ def test_only_a_starting_camera_box_is_healable(tmp_path):
                                                                                       window_at=None)))
     assert m.main(["boxes", "--dir", str(tmp_path)]) == m.EXIT_HEALABLE
     (tmp_path / "10-cam3.read").write_text(box_read(camera_box="1.8.30", video=video(p99=0, black=True)))
-    assert m.main(["boxes", "--dir", str(tmp_path)]) == 1
+    assert m.main(["boxes", "--dir", str(tmp_path)]) == m.EXIT_HEALABLE
+    (tmp_path / "10-cam3.read").write_text(box_read(camera_box="1.8.30", video=video(width=1280, height=720,
+                                                                                      fps=25.0)))
+    assert m.main(["boxes", "--dir", str(tmp_path)]) == 1, "a wrong format never heals"
 
 
 def test_a_camera_box_that_is_starting_is_re_read_and_passes(tmp_path):
@@ -293,9 +301,30 @@ def test_a_camera_box_that_is_starting_is_re_read_and_passes(tmp_path):
     r, dialed = run_gate(tmp_path, reads, all_cam_scenes(), ALL_LIVE, layout="separate", measured="cam2 cam3 cam5")
     out = r.stdout
     assert "RC=0" in out, (out, r.stderr)
-    assert "[pin] a camera input has no capture window yet (read 1 of 3)" in out, out
+    assert "[pin] a camera input is not settled yet (read 1 of 3)" in out, out
     assert "PASS (input) cam3 / capture: 1920x1080 @ 60 fps" in out and "FAIL (input)" not in out, out
     assert dialed.count(CAM_IP["cam3"]) == 2, dialed
+
+
+def test_a_picture_black_during_a_painter_swap_is_re_read_and_passes(tmp_path):
+    # the 14.12.2026 release E2E: all three layout cameras black for one read, then the painted monitor
+    black = video(p99=19, black=True)
+    reads = rig_reads(**{CAM_IP[c]: [clean_cam(c, video=black), clean_cam(c)] for c in ("cam2", "cam3", "cam5")})
+    r, dialed = run_gate(tmp_path, reads, all_cam_scenes(), ALL_LIVE, layout="separate", measured="cam2 cam3 cam5")
+    out = r.stdout
+    assert "RC=0" in out, (out, r.stderr)
+    assert "[pin] a camera input is not settled yet (read 1 of 3)" in out, out
+    assert "FAIL (input)" not in out and "PASS (input) cam2 / capture: 1920x1080 @ 60 fps" in out, out
+    assert dialed.count(CAM_IP["cam2"]) == 2, dialed
+
+
+def test_a_picture_that_stays_black_fails_after_the_re_reads(tmp_path):
+    reads = rig_reads(**{CAM_IP["cam3"]: [clean_cam("cam3", video=video(p99=19, black=True))]})
+    r, dialed = run_gate(tmp_path, reads, all_cam_scenes(), ALL_LIVE, layout="separate", measured="cam2 cam3 cam5")
+    out = r.stdout
+    assert "RC=1" in out, (out, r.stderr)
+    assert "FAIL (input) cam3 / capture: the picture is black (luma p99=19)" in out, out
+    assert dialed.count(CAM_IP["cam3"]) == 3, dialed
 
 
 def test_a_camera_box_that_never_folds_a_window_fails_after_the_re_reads(tmp_path):
