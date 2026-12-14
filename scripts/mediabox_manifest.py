@@ -21,8 +21,9 @@ The facts (parsed, never sourced -- the grammar of scripts/strih-boxes/*.env):
                         is the service's `active` in the machine status)
     SERVICE_SCOPE       system | user:<name>  (the system manager, or <name>'s user manager)
     SERVICE_STATUS      none | lan:<port><path> | local:<port><path>
-                        lan   = served on the box's LAN address: the machine service reads it there and
-                                names it (`status_url`) for dcontroller's Map
+                        lan   = served on the box's LAN address: the machine service reads it there
+                                (`probe_url`); a <path> of /api/status (the contract's status) is also
+                                its `status_url` for dcontroller's Map
                         local = bound to the loopback only: read on 127.0.0.1, no status_url
     SERVICE_VERSION     status                (the `version` field of its status JSON)
                       | command:<abs path> [args]  (the last word of the first line it prints)
@@ -280,15 +281,21 @@ def load_facts(root):
     return services, boxes
 
 
+CONTRACT_STATUS_PATH = "/api/status"
+
+
 def status_urls(svc, lan_ip):
-    """(status_url for the Map or None, probe_url the agent reads or None)."""
+    """(status_url, probe_url). probe_url = what the machine service reads (the LAN URL, or the
+    loopback one for a local-only status). status_url = the contract's GET /api/status on the LAN,
+    which dcontroller reads as such; any other status document (video.json, /api/version,
+    /api/state, dsync's /status) is the probe_url only, its host:port still visible there."""
     if svc["status"] is None:
         return None, None
     where, port, path = svc["status"]
     if where == "local":
         return None, f"http://127.0.0.1:{port}{path}"
     url = f"http://{lan_ip}:{port}{path}"
-    return url, url
+    return (url if path == CONTRACT_STATUS_PATH else None), url
 
 
 def agent_url(box):

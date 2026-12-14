@@ -70,8 +70,12 @@ pub struct UnitView {
 pub struct ServiceStatus {
     pub id: String,
     pub app: String,
-    /// Where the service's own status is (`null`: a loopback-only status, or none).
+    /// Where the service's contract status (`GET /api/status`) is; `null` when it serves none on
+    /// the LAN.
     pub status_url: Option<String>,
+    /// What this service reads for it (any status document, LAN or loopback; its host:port shows
+    /// where the service listens); `null` when it has none.
+    pub probe_url: Option<String>,
     /// The main unit's `ActiveState` (`active`, `inactive`, `failed`, ...; `unknown` when unreadable).
     pub active: String,
     /// The service's own `state` (contract section 3) when its status says it.
@@ -193,6 +197,7 @@ pub fn assemble_service(f: &ServiceFacts) -> (ServiceStatus, Vec<Problem>) {
         id: id.clone(),
         app: f.def.app.clone(),
         status_url: f.def.status_url.clone(),
+        probe_url: f.def.probe_url.clone(),
         active,
         state,
         health,
