@@ -162,3 +162,146 @@ fn every_install_path_takes_the_pinned_release() {
     assert!(read("scripts/verify-device.sh")
         .contains("TALLY_WANT=\"$(cambox_tally_want_sha \"$HERE/..\")\""));
 }
+
+/// The value between `start` and the next `end` on the first line of `text` holding `start`.
+fn between(text: &str, start: &str, end: &str, what: &str) -> String {
+    let line = text
+        .lines()
+        .find(|l| l.contains(start))
+        .unwrap_or_else(|| panic!("{what}: no line holds {start:?}"));
+    let rest = &line[line.find(start).unwrap() + start.len()..];
+    rest[..rest.find(end).unwrap_or(rest.len())].to_string()
+}
+
+/// The pinned service tarball, proved against the pin and unpacked into `dir`.
+fn unpack_pinned_service(dir: &std::path::Path) {
+    let tag = pin("TALLY_RELEASE_TAG");
+    let asset = format!("tally-service-{tag}.tar.gz");
+    let tb = dir.join(&asset);
+    let st = Command::new("curl")
+        .args(["-fsSL", "--max-time", "120", "-o"])
+        .arg(&tb)
+        .arg(format!(
+            "https://github.com/zbynekdrlik/tally/releases/download/{tag}/{asset}"
+        ))
+        .status()
+        .expect("curl");
+    assert!(st.success(), "download {asset}");
+    let sum = Command::new("sha256sum")
+        .arg(&tb)
+        .output()
+        .expect("sha256sum");
+    let got = String::from_utf8(sum.stdout).expect("utf-8");
+    assert_eq!(
+        got.split_whitespace().next(),
+        Some(pin("TALLY_SERVICE_TARBALL_SHA256").as_str()),
+        "{asset} is not the pinned bytes"
+    );
+    let x = dir.join("svc");
+    std::fs::create_dir_all(&x).unwrap();
+    let st = Command::new("tar")
+        .arg("-xzf")
+        .arg(&tb)
+        .arg("-C")
+        .arg(&x)
+        .status()
+        .expect("tar");
+    assert!(st.success(), "unpack {asset}");
+}
+
+/// Issue 1599 review: camera-box installs the release's files at ITS paths (setup-device, setup-strih)
+/// and writes the credential + the firmware dir the release's code reads. Nothing else pins that the
+/// pinned units and scripts still point there, so a tally release that moved one of them fails here
+/// before the bump reaches a box.
+#[test]
+fn the_pinned_units_and_scripts_read_the_paths_camera_box_installs_to() {
+    let bin = between(
+        &read("scripts/lib/cambox-tally.sh"),
+        "CAMBOX_TALLY_BIN_PATH=\"",
+        "\"",
+        "cambox-tally.sh",
+    );
+    let strih = read("scripts/lib/strih-tally.sh");
+    let prefix = between(&strih, "${STRIH_TALLY_PREFIX:-", "}", "strih-tally.sh");
+    let default_file = between(
+        &strih,
+        "${STRIH_TALLY_DEFAULT_FILE:-",
+        "}",
+        "strih-tally.sh",
+    );
+    let fw = read("scripts/lib/tally-firmware.sh");
+    let fw_dir = between(&fw, "TALLY_FW_DIR=\"", "\"", "tally-firmware.sh");
+    let conf = between(&fw, "TALLY_FW_CONF=\"", "\"", "tally-firmware.sh");
+    assert_eq!(bin, "/usr/local/sbin/cambox-tally");
+    assert_eq!(prefix, "/usr/local/lib/camera-box");
+
+    let dir = tempfile::tempdir().expect("tempdir");
+    unpack_pinned_service(dir.path());
+    let svc = dir.path().join("svc");
+    let file = |rel: &str| {
+        std::fs::read_to_string(svc.join(rel))
+            .unwrap_or_else(|e| panic!("the release's {rel}: {e}"))
+    };
+    let cambox_unit = file("systemd/cambox-tally.service");
+    let strih_tpl = file("systemd/strih-tally.service.in");
+    let mdns_unit = file("systemd/strih-tally-mdns.service");
+
+    let exec = between(&cambox_unit, "ExecStart=", "\n", "cambox-tally.service");
+    assert!(
+        exec.split_whitespace().any(|w| w == bin),
+        "cambox-tally.service runs {exec:?}, camera-box installs the helper as {bin}"
+    );
+    let exec = between(&strih_tpl, "ExecStart=", "\n", "strih-tally.service.in");
+    let py = format!("{prefix}/strih_tally.py");
+    assert!(
+        exec.split_whitespace().any(|w| w == py),
+        "strih-tally.service.in runs {exec:?}, camera-box installs {py}"
+    );
+    let cred = format!("LoadCredential=tally-wifi:{conf}");
+    for (name, unit) in [
+        ("cambox-tally.service", &cambox_unit),
+        ("strih-tally.service.in", &strih_tpl),
+    ] {
+        assert!(
+            unit.lines().any(|l| l == cred),
+            "{name} has no {cred:?}: camera-box writes the credential to {conf}"
+        );
+    }
+    // setup-strih fills exactly ONE `User=@USER@` line; a second spelling (a comment) would survive
+    assert_eq!(
+        strih_tpl.lines().filter(|l| *l == "User=@USER@").count(),
+        1,
+        "strih-tally.service.in: one User=@USER@ line"
+    );
+    assert_eq!(
+        strih_tpl.matches("@USER@").count(),
+        1,
+        "strih-tally.service.in spells @USER@ only on its User= line"
+    );
+    // the mDNS unit reads camera-box's default file and the key strih_tally_default_text writes
+    assert!(
+        mdns_unit
+            .lines()
+            .any(|l| l == format!("EnvironmentFile={default_file}")),
+        "strih-tally-mdns.service does not read {default_file}"
+    );
+    assert!(
+        strih.contains("printf 'STRIH_TALLY_IP=%s\\n'") && mdns_unit.contains("${STRIH_TALLY_IP}"),
+        "strih-tally-mdns.service does not announce the STRIH_TALLY_IP camera-box writes"
+    );
+    // both services read the firmware from the dir camera-box installs it to
+    let cambox_py = file("scripts/cambox_tally.py");
+    let cambox_default = between(
+        &cambox_py,
+        "\"--firmware-dir\", default=\"",
+        "\"",
+        "cambox_tally.py",
+    );
+    assert_eq!(
+        cambox_default, fw_dir,
+        "cambox_tally.py --firmware-dir default"
+    );
+    let strih_py = file("scripts/strih_tally.py");
+    let strih_default = between(&strih_py, "FIRMWARE_DIR = \"", "\"", "strih_tally.py");
+    assert_eq!(strih_default, fw_dir, "strih_tally.py FIRMWARE_DIR");
+}
