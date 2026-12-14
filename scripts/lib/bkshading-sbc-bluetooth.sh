@@ -162,3 +162,86 @@ bkshading_sbc_relay_env_check() {
   [ "$fail" = 0 ] || return 1
   echo "OK: $path registers the relay with $(bkshading_sbc_register_url); the relay's own lines: $(bkshading_sbc_relay_env_words "$relay")"
 }
+
+# --- bluetoothd on the board + the bond on the read-only root (issue 1556) ---
+# The relay talks to bluetoothd over the system D-Bus (its libdbus is vendored, no libdbus package), so
+# the board needs the `bluez` package and bluetooth.service enabled. The relay pairs inside its OWN rw
+# window (remount rw, BlueZ writes the long term key to /var/lib/bluetooth/<adapter>/<camera>/info, remount
+# ro; shading .claude/rules/bkshading.md "Bond on a read-only root"), so the bond lives on the root itself
+# and the read-only root keeps it. /var/lib/bluetooth must therefore never be a tmpfs or an overlay (the
+# bond would die at the reboot), and camera-box never snapshots or restores it. Neither camera-box nor the
+# relay restarts bluetoothd (a bond held only in memory would be gone); --install only enables the unit.
+bkshading_sbc_bluez_package() { printf '%s\n' bluez; }
+bkshading_sbc_bluetooth_unit() { printf '%s\n' bluetooth.service; }
+bkshading_sbc_bluetooth_state_dir() { printf '%s\n' /var/lib/bluetooth; }
+
+# bkshading_sbc_bluez_installed DPKG_QUERY -> rc 0 when dpkg says the bluez package is installed.
+bkshading_sbc_bluez_installed() {
+  # shellcheck disable=SC2016 # ${db:Status-Status} is dpkg-query's own field syntax, not a shell expansion
+  [ "$("$1" -W -f='${db:Status-Status}' "$(bkshading_sbc_bluez_package)" 2>/dev/null || true)" = installed ]
+}
+
+# bkshading_sbc_bt_state_fs_ok FSTYPE -> rc 0 when a filesystem of FSTYPE keeps a bond across a reboot (the
+# root's own ext4/f2fs/...), rc 1 for a RAM or overlay filesystem, or nothing read. Pure.
+bkshading_sbc_bt_state_fs_ok() {
+  case "${1:-}" in
+    "" | tmpfs | ramfs | overlay | overlayfs | aufs) return 1 ;;
+  esac
+  return 0
+}
+
+# bkshading_sbc_bluetooth_install APT_GET SYSTEMCTL DPKG_QUERY -> install bluez when dpkg says it is missing
+# (and check it is there after apt), then enable bluetooth.service (enable-only, never started). rc 1 + a
+# named stderr line on a failure. The caller runs it in its rw window, before any board file is written.
+bkshading_sbc_bluetooth_install() {
+  local apt_get="$1" systemctl="$2" dpkg="$3" pkg unit
+  pkg="$(bkshading_sbc_bluez_package)"
+  unit="$(bkshading_sbc_bluetooth_unit)"
+  if bkshading_sbc_bluez_installed "$dpkg"; then
+    echo "  $pkg already installed (bluetoothd, for the relay's Bluetooth transport)"
+  else
+    echo "  installing $pkg (bluetoothd, for the relay's Bluetooth transport) via apt ..."
+    "$apt_get" update -qq || { echo "ERROR: apt-get update failed -- $pkg is not installed" >&2; return 1; }
+    "$apt_get" install -y -qq "$pkg" || { echo "ERROR: apt-get install $pkg failed" >&2; return 1; }
+    bkshading_sbc_bluez_installed "$dpkg" \
+      || { echo "ERROR: $pkg still not installed after apt-get install (dpkg-query)" >&2; return 1; }
+  fi
+  "$systemctl" enable "$unit" || { echo "ERROR: systemctl enable $unit failed" >&2; return 1; }
+  echo "  enabled $unit (NOT started -- reboot to take effect; the relay pairs through it)"
+}
+
+# bkshading_sbc_bluetooth_check SYSTEMCTL DPKG_QUERY FINDMNT -> an OK row, or a FAIL row on stderr, for each
+# of: bluez installed, bluetooth.service enabled, the mount holding /var/lib/bluetooth (`findmnt --target`)
+# keeps a bond across a reboot. rc 1 on any FAIL. bluetoothd's ACTIVE state is not graded (enable-only; the
+# relay's RelayState.bluetooth.supported shows it live).
+bkshading_sbc_bluetooth_check() {
+  local systemctl="$1" dpkg="$2" findmnt="$3" pkg unit dir en fs fail=0
+  pkg="$(bkshading_sbc_bluez_package)"
+  unit="$(bkshading_sbc_bluetooth_unit)"
+  dir="$(bkshading_sbc_bluetooth_state_dir)"
+  if bkshading_sbc_bluez_installed "$dpkg"; then
+    echo "OK: $pkg installed (bluetoothd, for the relay's Bluetooth transport)"
+  else
+    echo "FAIL: $pkg not installed (the relay's Bluetooth transport needs bluetoothd) -- re-run --install" >&2
+    fail=1
+  fi
+  en="$("$systemctl" is-enabled "$unit" 2>/dev/null || true)"
+  if [ "$en" = enabled ]; then
+    echo "OK: $unit enabled"
+  else
+    echo "FAIL: $unit not enabled (is-enabled=${en:-<none>}) -- re-run --install" >&2
+    fail=1
+  fi
+  fs="$("$findmnt" -n -o FSTYPE --target "$dir" 2>/dev/null || true)"
+  if bkshading_sbc_bt_state_fs_ok "$fs"; then
+    echo "OK: $dir is on $fs (a Bluetooth bond the relay pairs survives the reboot)"
+  elif [ -z "$fs" ]; then
+    echo "FAIL: $dir cannot be read (findmnt --target answered nothing; bluez creates it) -- re-run --install" >&2
+    fail=1
+  else
+    echo "FAIL: $dir is on a $fs mount -- the camera's Bluetooth bond would die at the reboot; it stays on" >&2
+    echo "      the read-only root (the relay pairs in its own rw window), never a tmpfs or an overlay" >&2
+    fail=1
+  fi
+  return "$fail"
+}

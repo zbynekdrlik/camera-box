@@ -74,9 +74,11 @@ set -euo pipefail
 #              rows are SKIPPED on a wired box with no wl* interface, e.g. a cambox) + the root
 #              filesystem is read-only + the root writers (bkshading_sbc_masked_units) masked +
 #              the logrotate drop-in (state in /run) in place + the journal shipped off-box
-#              (issue 808: systemd-journal-upload enabled, its wrapper + drop-in current);
+#              (issue 808: systemd-journal-upload enabled, its wrapper + drop-in current) + bluez,
+#              bluetooth.service enabled, /var/lib/bluetooth not on a tmpfs/overlay (issue 1556);
 #              0 if all OK, 1 + remediation.
-#   --install  install gphoto2 (if missing), install + enable the (reused) relay unit, take the
+#   --install  install gphoto2 + bluez (if missing; bluetooth.service enabled, issue 1556), install +
+#              enable the (reused) relay unit (relay.env keeps the relay's own transport lines), take the
 #              WiFi over from netplan + install the heal (a wl* board), write the read-only fstab +
 #              volatile journald + mask the root writers + the logrotate drop-in, ship the RAM journal
 #              to the venue strih (issue 808: the strih fact files naming this board in
@@ -108,7 +110,8 @@ set -euo pipefail
 #   BKSHADING_SBC_UNIT_DEST).
 #   Off-box journal + clock (issue 808): BKSHADING_SBC_HOSTNAME (the board name, default the kernel
 #   hostname), BKSHADING_SBC_JU_BIN, BKSHADING_SBC_JU_SCRIPT, BKSHADING_SBC_APT_GET,
-#   BKSHADING_SBC_FAKE_HWCLOCK, BKSHADING_SBC_TIMEDATECTL, BKSHADING_SBC_NOW; STRIH_BOXES_DIR moves
+#   BKSHADING_SBC_FAKE_HWCLOCK, BKSHADING_SBC_TIMEDATECTL, BKSHADING_SBC_NOW, BKSHADING_SBC_DPKG_QUERY
+#   (issue 1556); STRIH_BOXES_DIR moves
 #   the strih fact files the sinks come from.
 # ---------------------------------------------------------------------------------------------
 
@@ -167,6 +170,7 @@ JU_BIN="${BKSHADING_SBC_JU_BIN:-$REMOTE_LOG_JU_BIN}"
 JU_SCRIPT="${BKSHADING_SBC_JU_SCRIPT:-$REMOTE_LOG_BOARD_UPLOAD_SCRIPT_PATH}"
 JU_DROPIN="$UNIT_DIR/systemd-journal-upload.service.d/$REMOTE_LOG_BOARD_DROPIN_NAME"
 APT_GET="${BKSHADING_SBC_APT_GET:-apt-get}"
+DPKG_QUERY="${BKSHADING_SBC_DPKG_QUERY:-dpkg-query}"
 FAKE_HWCLOCK="${BKSHADING_SBC_FAKE_HWCLOCK:-/etc/fake-hwclock.data}"
 TIMEDATECTL="${BKSHADING_SBC_TIMEDATECTL:-timedatectl}"
 
@@ -539,6 +543,7 @@ do_install() {
 
   install_gphoto2
   bkshading_sbc_journal_upload_package "$JU_BIN" "$APT_GET" || exit 1
+  bkshading_sbc_bluetooth_install "$APT_GET" "$SYSTEMCTL" "$DPKG_QUERY" || exit 1 # issue 1556
 
   # An SBC writes NO CAMERA_BOX_CAPTURE_FPS env (no appliance to derive from; a handheld has no grab
   # comparison). The predicate is the single source of truth; if it ever flips, this branch is where
@@ -968,11 +973,13 @@ do_check() {
   # (7) issue 808: the RAM journal ships to the venue strih (every SBC, wired or WiFi)
   bkshading_sbc_remote_log_check "$(bkshading_sbc_board_name)" "$JU_SCRIPT" "$JU_DROPIN" "$JU_BIN" "$SYSTEMCTL" || rc=1
   bkshading_sbc_clock_file_note "$FAKE_HWCLOCK"
+  # (8) issue 1556: bluetoothd for the relay's Bluetooth transport + the bond kept by the ro root
+  bkshading_sbc_bluetooth_check "$SYSTEMCTL" "$DPKG_QUERY" "$FINDMNT" || rc=1
 
   if [ "$rc" -ne 0 ]; then
     cat >&2 <<MSG
 bkshading relay NOT fully provisioned on this SBC. Fix:
-  scripts/bkshading-provision-sbc.sh --install   # gphoto2 + relay unit + WiFi roam/heal + read-only root; enable (defer to reboot)
+  scripts/bkshading-provision-sbc.sh --install   # gphoto2 + bluez + relay unit + WiFi roam/heal + read-only root; enable (defer to reboot)
 Then deploy the aarch64 bkshading-relay binary to $RELAY_BIN and reboot:
   scripts/bkshading-deploy-relay.sh --arch arm64 --host <sbc-ip>
 MSG

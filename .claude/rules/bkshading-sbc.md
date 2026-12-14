@@ -22,6 +22,7 @@ paths:
   - "tests/python/test_bkshading_sbc_wifi_rotate_1595.py"
   - "scripts/lib/bkshading-sbc-bluetooth.sh"
   - "tests/python/test_bkshading_sbc_relay_env_1556.py"
+  - "tests/python/test_bkshading_sbc_bluetooth_1556.py"
 ---
 
 # bkshading handheld SBC — provisioning, the read-only root, the arm64 relay deploy (issue 808)
@@ -473,6 +474,20 @@ pripajat na shading bridge a nie bridge na shading pc".
   the Orange back on USB-C and dropped its paired camera); an invalid set is dropped whole with a
   WARNING per line, any other unknown line with a NOTE. Tests: `test_bkshading_sbc_relay_env_1556.py`
   (a line-for-line model of the relay's `env_with_transport` drives the real script).
+- **Bluetooth on the board (issue 1556; settled with shading 14.12.2026).** The relay needs
+  `bluetoothd` on the system D-Bus (its libdbus is vendored). `--install` installs `bluez` when
+  `dpkg-query -W -f='${db:Status-Status}' bluez` is not `installed` (checked again after apt) and
+  ENABLES `bluetooth.service` (never started, never restarted: a bond held only in memory would be
+  gone). The BOND: the relay pairs inside its OWN rw window and BlueZ writes the long term key to
+  `/var/lib/bluetooth/<adapter>/<camera>/info` on the root, which the read-only root then keeps (shading
+  rule "Bond on a read-only root": BlueZ writes the key only at pairing time; later runtime writes fail
+  harmlessly). So `/var/lib/bluetooth` is NEVER a tmpfs or an overlay and camera-box never snapshots or
+  restores it. `--check` row (8) grades the package, the unit enabled and `findmnt -n -o FSTYPE --target
+  /var/lib/bluetooth` (the mount HOLDING it: a tmpfs on `/var/lib` would show here, a mountpoint-only
+  read would miss it): tmpfs / ramfs / overlay / nothing read = FAIL. Seams: `BKSHADING_SBC_DPKG_QUERY`;
+  the fakes' dpkg-query answers from a marker their apt-get creates, findmnt `--target` answers
+  `FAKE_BT_FSTYPE`. Tests: `test_bkshading_sbc_bluetooth_1556.py`. Live checks left to the rig step: an
+  adapter (`hci0`) present, and a pairing from the panel surviving a reboot (`[LongTermKey]` in `info`).
 - **Reaching the PP handheld from dev1:** dev1's own 10.77.8.0/23 route is the SNV LAN, so go through
   strih-pp: `ssh -o ProxyCommand='sshpass -p <pw> ssh -W %h:%p newlevel@strih-pp.remote.lan' root@<ip>`.
 - **The SBC journal is RAM-only** (`Storage=volatile`), so since issue 808's off-box section below it
