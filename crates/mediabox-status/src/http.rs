@@ -154,6 +154,11 @@ mod tests {
     #[test]
     fn the_empty_config_is_the_only_one() {
         assert_eq!(decide_config(Some(CONFIG_ETAG), b"{}"), Ok(json!({})));
+        // RFC 9110: `If-Match: *` holds whenever the resource has a current representation, and the
+        // empty config always exists.
+        assert_eq!(decide_config(Some("*"), b"{}"), Ok(json!({})));
+        let (c, _) = decide_config(Some("*"), b"{\"x\":1}").unwrap_err();
+        assert_eq!(c.as_u16(), 400, "a match still checks the body");
         assert_eq!(
             decide_config(Some(&format!(" {CONFIG_ETAG} ")), b" {} "),
             Ok(json!({}))
@@ -161,7 +166,6 @@ mod tests {
         for (if_match, body, code, needle) in [
             (None, &b"{}"[..], 412, "(none)"),
             (Some("\"stale\""), b"{}", 412, "\"stale\""),
-            (Some("*"), b"{}", 412, "is not the config's ETag"),
             (Some(CONFIG_ETAG), b"{\"x\":1}", 400, "x is not a setting"),
             (Some(CONFIG_ETAG), b"[]", 400, "must be a JSON object"),
             (Some(CONFIG_ETAG), b"nope", 400, "must be a JSON object"),
