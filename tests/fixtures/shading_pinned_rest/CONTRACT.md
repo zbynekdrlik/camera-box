@@ -39,7 +39,8 @@ floor camera-box's own CI builds had. A box with an older glibc cannot run them.
 - **Version:** `bkshading-relay --version` prints exactly one line, `bkshading-relay X.Y.Z`. The
   last word is the version (camera-box `scripts/lib/bkshading-relay-version.sh`).
 - **Listen:** `0.0.0.0:8771` by default (`--bind`). HTTP routes: `GET /api/state`,
-  `PUT /api/params`, `GET /api/detect`, `GET /healthz`.
+  `PUT /api/params`, `GET /api/detect`, `GET /healthz` (since v0.2.24 also the Bluetooth
+  controls, below).
 - **Install path:** camera-box installs it as `/usr/local/bin/bkshading-relay` and owns the unit
   (`systemd/bkshading-relay.service` stays in camera-box).
 - **Environment** (camera-box writes it into the `relay.env` the unit loads):
@@ -50,6 +51,56 @@ floor camera-box's own CI builds had. A box with an older glibc cannot run them.
     can never be switched off).
   - `BKSHADING_CAMERA` — optional fixed camera address `host[:port]` (`--camera`); unset = find
     the camera on its `cdc_ncm` link (below).
+- **Bluetooth LE transport (since v0.2.20, shading#45, additive; owner exception 14.12.2026: the
+  gimbal handheld ONLY).** The default stays REST (`--transport rest`); nothing changes for a
+  cambox or a USB handheld, and a relay.env without the keys below behaves exactly as before.
+  - `BKSHADING_TRANSPORT=ble` (`--transport ble`) + `BKSHADING_BLE_ADDRESS=AA:BB:CC:DD:EE:FF`
+    (`--ble-address`): the relay drives the camera over the Blackmagic Camera Control BLE service
+    instead of its USB-C (the gimbal holds that port). `--transport ble` without an address refuses
+    to start.
+  - Runtime needs on the box: a Bluetooth LE adapter and `bluetoothd` (BlueZ) on the system D-Bus.
+    libdbus is linked statically (vendored), so the binary needs no `libdbus` package.
+  - One-time pairing, as root on the box, with the camera's Setup > Bluetooth menu open:
+    `bkshading-relay ble-pair --ble-address <MAC>` (type the 6-digit PIN the camera shows, or
+    `--pin-file <path>` and write the digits there). `bkshading-relay ble-scan` lists Blackmagic
+    cameras in range. The bond is BlueZ's (`/var/lib/bluetooth`), so a read-only root needs that
+    directory writable or the pairing done before the root goes read-only.
+  - The HTTP API, `RelayState` and the `notApplied`/`notAppliedReason`/`outsideChanges` meanings
+    are unchanged (no new field in v0.2.20; v0.2.24 adds the Bluetooth controls below). Over BLE: `offlineReason` is `no-camera-link` while the link is
+    down; a failed GATT write answers 502 `x-bkshading-reason: camera-not-answering`; `fps` is
+    read-only (`caps.fpsChoices` is `[]`, an `fps` SET answers 422); `irisRangePos` is `null`;
+    the camera does not echo a write, so since v0.2.21 a SET answers 200 at once with the written
+    values (unconfirmed); the camera's next state dump (a Bluetooth reconnect, ~2 s after the
+    writes, at most once per 10 s) confirms them, and a value it did not take shows as an `outsideChanges` entry from the
+    written value (the existing meaning: a read differs from the relay's last write). A SET waits
+    (at most 8 s) while such a reconnect is in progress. v0.2.20 answered 502
+    `camera-not-answering` when no dump came (on the real camera: always);
+    `apertureStep` is one step of the lens's own aperture ordinal.
+  - `--version` and every other flag are unchanged; the subcommands are new.
+- **Bluetooth from the panel (since v0.2.24, shading#45, additive).** The operator switches an
+  Orange between USB-C and Bluetooth and pairs the camera by typing its PIN in the panel; no
+  terminal step. New relay routes: `POST /api/ble/pair` (`{"address"?}`), `POST /api/ble/pin`
+  (`{"pin":"123456"}`), `PUT /api/transport` (`{"transport":"rest"|"ble","bleAddress"?}`); each
+  answers `{ok, refusal?, cameras[], restarting}`. `RelayState.bluetooth` (new, `null` from an
+  older relay): `{transport, address, supported, pairing: {phase, address, error, ageMs} | null}`.
+  The service forwards them at `POST /api/cameras/<id>/ble/pair`, `.../ble/pin` and
+  `PUT /api/cameras/<id>/transport`, only for an `sbc-relay` camera. What it means for the box:
+  - **The relay itself remounts the read-only root** (`mount -o remount,rw /` .. `remount,ro`,
+    `findmnt -no OPTIONS /` read back) for a pairing (BlueZ writes the bond to
+    `/var/lib/bluetooth` only then) and for a transport switch. It runs as root (the unit already
+    does). A root it could not make ro again is an ERROR in its journal and `root-left-rw` in the
+    answer.
+  - **The relay writes `/etc/bkshading/relay.env`**: a switch sets `BKSHADING_TRANSPORT=rest|ble`
+    and `BKSHADING_BLE_ADDRESS=<MAC>` (replaced in place or appended), every other line byte for
+    byte, through a temp file + rename. A provisioning check that grades relay.env byte for byte
+    must accept those two lines.
+  - **A switch restarts the relay by exiting with code 75** after its answer: the unit must stay
+    `Restart=on-failure` (or `always`) and load relay.env with `EnvironmentFile=`, which systemd
+    re-reads at every start. A unit without a restart on failure leaves the relay stopped.
+  - The relay never restarts `bluetoothd`.
+  - **A cambox serves none of this:** a relay on a box with `/usr/local/bin/camera-box` has no
+    Bluetooth routes (404) and reports `"bluetooth": null`; it never remounts that root nor writes
+    its relay.env. Only the handheld Orange does.
 - **Camera transport (since v0.2.0, shading#6 — breaking).** The relay no longer uses `gphoto2`
   or PTP. It drives the camera through the official Blackmagic REST API, over the camera's own
   USB-C network link (CDC-NCM, Camera OS 9.x), with no authentication:
@@ -173,6 +224,30 @@ UseDomains=no
       OFF** (live on PP cam7: 307, then 404).
     - Values may be added later; a reader must treat an unknown value as "offline, reason
       unknown".
+  - **New field `outsideChanges` (v0.2.19, shading#46, additive).** The camera values that
+    changed with NO write of this relay in between (something outside shading moved them: the
+    camera body, a Bluetooth app, ATEM camera control). A list, oldest first, at most 10, kept for
+    the relay's lifetime; `[]` when nothing changed that way. Each entry is
+    `{"key", "from", "to", "atMs", "ageMs"}`:
+    - `key`: `aperture` (f-number, two decimals), `iso`, `shutter` (denominator, 100 = 1/100 s),
+      `kelvin` or `tint`. ND and gain are not read. A reader must ignore a key it does not know.
+    - `from` / `to`: numbers; `from` is the relay's last write read-back or last read, `to` the
+      value the camera reported instead.
+    - `atMs`: when the relay read it, Unix milliseconds on the relay box's wall clock. A handheld
+      SBC has no RTC: before NTP this can be days off.
+    - `ageMs`: how long ago, in milliseconds, when the relay read the state that carries it (the
+      relay's monotonic clock, right even when its wall clock is not; as old as that read). Prefer
+      it to `atMs` for display. Optional for a reader (`null` = not sent).
+    - Each new entry is also one WARN journal line:
+      `camera value changed outside shading key=<key> from=<from> to=<to>`.
+    - Compared on every plain read (every ~10 s, the read floor); a write's read-back and a read
+      during a write are never compared, and a failed write leaves no value to compare with. A
+      value a read-back may have read before it settled (the iris after a press or an absolute
+      iris write without the iris wait; kelvin and tint after an auto white balance; the shutter
+      after a frame-rate write) is taken quietly by the next read. The f-number is compared with
+      a 0.05 tolerance. A value the read does not report keeps its last value, so a change made
+      while the camera was unreadable is reported when it is back.
+    - An older relay does not send it. A reader that does not know it ignores it.
   - `caps.fNumberChoices` is NOT the lens's steps. It is only the positions the absolute aperture
     slider writes: the nominal 1/3-stop marks between the ends of `lens/iris/description` (the
     first and last entries are those ends). The camera snaps such a write to its nearest own step.
@@ -395,6 +470,21 @@ UseDomains=no
   client's last attempt (Unix seconds, `null` before any) and the reason HTTPS is not right (a
   taken port first, then the ACME client's failure, then an unusable stored certificate; `null`
   when all is well). The panel shows it as one Slovak line in the top bar.
+- **Service config `expected_shutter` (v0.2.19, shading#47, optional, additive).** The shutter a
+  camera must run, as a denominator (`100` = 1/100 s): `expected_shutter = 100` in a `[[camera]]`
+  block, or top-level (before the first table) as the venue-wide value; a camera's own key wins.
+  Absent everywhere = no check, nothing changes. `0` or a negative value is refused at load
+  (`--check-config` reports it). No value is built in.
+- **`CameraView.expectedShutter` + `CameraView.shutterMismatch` (v0.2.19, shading#47, additive,
+  `GET /api/cameras` and `/ws`).** `expectedShutter` is the effective `expected_shutter` (`null`
+  without one); `shutterMismatch` is `true` when the camera's read `state.params.shutter` differs
+  from it (`false` when either is unknown). The panel shows a red Slovak alert
+  (`Uzávierka 1/60 — má byť 1/100`); the service logs one WARN when a camera enters the mismatch
+  and one INFO when it matches again (also when the camera goes offline). `expected_shutter`
+  must stand above the first table: under `[preview]` or `[tally]` it belongs to that table and
+  is ignored; the service logs `shutter check: expected 1/N` or `off` per camera at start.
+  `CameraView.state.outsideChanges` is the relay's field (shading#46) passed through; the panel
+  shows the newest one in the card with its age (`pred 3 min`).
 - **A failed `PUT /api/cameras/<id>/params` names its reason (v0.2.14, shading#17, additive).**
   The answer stays `502 <text>`; it now carries the relay's `x-bkshading-reason` (and
   `x-bkshading-camera-status`) header, or `x-bkshading-reason: relay-unreachable` when the relay
