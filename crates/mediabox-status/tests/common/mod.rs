@@ -1,9 +1,12 @@
 //! A fake media box for the integration tests: a stub `systemctl` first on the agent's PATH (it only
-//! answers `show`: the agent reads, never changes), the manifest and the identity file in a temp dir.
-//! The agent really runs (`CARGO_BIN_EXE_mediabox-status` on a free port) and really execs the stub.
+//! answers `show` of system units: the agent reads, never changes, and never opens a user manager), a
+//! stub `systemd-run` that only records a call, the manifest and the identity file in a temp dir, and a
+//! fake filesystem root (`MEDIABOX_FS_ROOT`) holding `/etc/passwd`, the operator's user unit files and
+//! the cgroup tree the agent reads a user unit from. The agent really runs
+//! (`CARGO_BIN_EXE_mediabox-status` on a free port) and really execs the stubs.
 //!
-//! State (`FAKE_BOX`): `units/<scope>/<unit>.json` = `{"enabled": bool, "active": "..."}` (scope
-//! `system` or `user-<name>`; no file = `LoadState=not-found`); `log`: one line per stub call.
+//! State (`FAKE_BOX`): `units/system/<unit>.json` = `{"enabled": bool, "active": "..."}` (no file =
+//! `LoadState=not-found`); `log`: one line per stub call.
 #![allow(dead_code)]
 
 use std::fs;
@@ -20,24 +23,33 @@ box = os.environ["FAKE_BOX"]
 args = sys.argv[1:]
 with open(os.path.join(box, "log"), "a") as f:
     f.write("systemctl " + " ".join(args) + "\n")
-scope = "system"
-if args[:2] == ["--user", "-M"]:
-    scope = "user-" + args[2].rstrip("@")
-    args = args[3:]
-if args[0] != "show":
+if any(a in ("--user", "-M", "--machine") or a.startswith("--machine=") for a in args):
+    sys.stderr.write("fake systemctl: a user manager is never asked (it opens a PAM login)\n")
+    sys.exit(1)
+if not args or args[0] != "show":
     sys.stderr.write("fake systemctl: the agent only reads, got " + " ".join(args) + "\n")
     sys.exit(1)
 props = args[args.index("-p") + 1].split(",")
-u = args[-1]
-p = os.path.join(box, "units", scope, u + ".json")
-if not os.path.exists(p):
-    vals = {"LoadState": "not-found", "ActiveState": "inactive", "UnitFileState": ""}
-else:
-    d = json.load(open(p))
-    vals = {"LoadState": "loaded", "ActiveState": d["active"],
-            "UnitFileState": "enabled" if d["enabled"] else "disabled"}
-for k in props:
-    print(k + "=" + vals.get(k, ""))
+units = [a for a in args[args.index("-p") + 2:]]
+blocks = []
+for u in units:
+    p = os.path.join(box, "units", "system", u + ".json")
+    if not os.path.exists(p):
+        vals = {"Id": u, "LoadState": "not-found", "ActiveState": "inactive", "UnitFileState": ""}
+    else:
+        d = json.load(open(p))
+        vals = {"Id": u, "LoadState": "loaded", "ActiveState": d["active"],
+                "UnitFileState": "enabled" if d["enabled"] else "disabled"}
+    blocks.append("\n".join(k + "=" + vals.get(k, "") for k in props))
+print("\n\n".join(blocks))
+"#;
+
+const SYSTEMD_RUN: &str = r#"#!/usr/bin/env python3
+import os, sys
+box = os.environ["FAKE_BOX"]
+with open(os.path.join(box, "log"), "a") as f:
+    f.write("systemd-run " + " ".join(sys.argv[1:]) + "\n")
+sys.exit(1)
 "#;
 
 fn write_exec(path: &Path, text: &str) {
@@ -56,10 +68,22 @@ impl FakeBox {
     pub fn new() -> FakeBox {
         let dir = tempfile::tempdir().unwrap();
         let p = dir.path();
-        for d in ["bin", "units/system", "versions"] {
+        for d in [
+            "bin",
+            "units/system",
+            "versions",
+            "root/etc",
+            "root/sys/fs/cgroup",
+        ] {
             fs::create_dir_all(p.join(d)).unwrap();
         }
+        fs::write(
+            p.join("root/etc/passwd"),
+            "root:x:0:0:root:/root:/bin/bash\n",
+        )
+        .unwrap();
         write_exec(&p.join("bin").join("systemctl"), SYSTEMCTL);
+        write_exec(&p.join("bin").join("systemd-run"), SYSTEMD_RUN);
         fs::write(p.join("log"), "").unwrap();
         FakeBox {
             dir,
@@ -72,9 +96,40 @@ impl FakeBox {
         self.dir.path()
     }
 
-    /// A user whose manager runs units (a user-scope service).
+    /// The fake filesystem root the agent reads passwd, home and cgroup files under.
+    pub fn fs_root(&self) -> std::path::PathBuf {
+        self.path().join("root")
+    }
+
+    /// A login user (uid 1000) with a home on the fake root.
     pub fn add_user(&self, user: &str) {
-        fs::create_dir_all(self.path().join(format!("units/user-{user}"))).unwrap();
+        let r = self.fs_root();
+        let mut passwd = fs::read_to_string(r.join("etc/passwd")).unwrap();
+        passwd.push_str(&format!("{user}:x:1000:1000::/home/{user}:/bin/bash\n"));
+        fs::write(r.join("etc/passwd"), passwd).unwrap();
+        fs::create_dir_all(r.join(format!("home/{user}/.config/systemd/user"))).unwrap();
+    }
+
+    /// A user unit as setup installs it: the unit file in ~/.config/systemd/user, enabled = a
+    /// graphical-session.target.wants link, running = its cgroup under the user manager is populated.
+    pub fn user_unit(&self, user: &str, unit: &str, enabled: bool, running: bool) {
+        let r = self.fs_root();
+        let dir = r.join(format!("home/{user}/.config/systemd/user"));
+        fs::write(dir.join(unit), "[Service]\nExecStart=/bin/true\n").unwrap();
+        if enabled {
+            let wants = dir.join("graphical-session.target.wants");
+            fs::create_dir_all(&wants).unwrap();
+            std::os::unix::fs::symlink(dir.join(unit), wants.join(unit)).unwrap();
+        }
+        let cg = r.join(format!(
+            "sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/app.slice/{unit}"
+        ));
+        fs::create_dir_all(&cg).unwrap();
+        fs::write(
+            cg.join("cgroup.events"),
+            format!("populated {}\nfrozen 0\n", u8::from(running)),
+        )
+        .unwrap();
     }
 
     /// Put a unit on the box (scope `system` or `user-<name>`).
@@ -130,6 +185,7 @@ impl FakeBox {
             .arg(p.join("machine.json"))
             .env("PATH", path)
             .env("FAKE_BOX", &p)
+            .env("MEDIABOX_FS_ROOT", p.join("root"))
             .env("RUST_LOG", "debug")
             .stdin(Stdio::null())
             .stdout(Stdio::piped())

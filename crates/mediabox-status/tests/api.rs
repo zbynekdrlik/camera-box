@@ -62,7 +62,7 @@ fn healthy_box() -> FakeBox {
     ] {
         b.unit("system", u, true, "active");
     }
-    b.unit("user-operator", "strih-obs.service", true, "active");
+    b.user_unit("operator", "strih-obs.service", true, true);
     let cap = status_server(r#"{"version":"1.8.33","health":"ok","state":"off","node":"cam5"}"#);
     let ic = status_server(r#"{"schema_version":1,"healthy":true,"version":"1.9.58"}"#);
     let m = manifest(
@@ -150,15 +150,8 @@ fn the_status_is_the_contract_v2_machine_service() {
     assert_eq!(me["app"], "machine");
     assert_eq!(me["version"], env!("CARGO_PKG_VERSION"));
     assert!(
-        b.log()
-            .iter()
-            .any(|l| l.contains("--user -M operator@ show")),
-        "{:?}",
-        b.log()
-    );
-    assert!(
-        b.log().iter().all(|l| l.contains(" show ")),
-        "the machine service only reads: {:?}",
+        b.log().iter().all(|l| l.starts_with("systemctl show ")),
+        "the machine service only reads, through systemctl show: {:?}",
         b.log()
     );
 }
@@ -396,4 +389,61 @@ fn a_sigterm_stops_the_agent_cleanly() {
     let status = b.agent.as_mut().unwrap().wait().unwrap();
     assert!(status.success(), "{status:?}");
     assert!(b.agent_log().contains("stopped"), "{}", b.agent_log());
+}
+
+#[test]
+fn a_user_unit_is_read_from_its_files_without_any_login() {
+    // `systemctl --user -M <user>@` is no read: libsystemd turns it into systemd-run + a PAM login
+    // (pam_motd, lastlog / wtmp, a logind session) on every status read. The OBS user unit is read
+    // from passwd, its unit files and its cgroup instead.
+    let b = healthy_box();
+    let (_, doc) = b.get("/api/status");
+    let obs = service(&doc, "obs");
+    assert_eq!(obs["active"], "active", "{obs}");
+    assert_eq!(
+        obs["units"],
+        json!([{"name": "strih-obs.service", "load": "loaded", "enabled": "enabled", "active": "active"}])
+    );
+    for line in b.log() {
+        for banned in ["--user", "-M", "--machine", "systemd-run"] {
+            assert!(!line.contains(banned), "{banned} in {line}");
+        }
+    }
+}
+
+#[test]
+fn a_user_unit_that_is_off_missing_or_down_reads_so() {
+    let mut b = FakeBox::new();
+    b.add_user("operator");
+    b.user_unit("operator", "strih-obs.service", true, false);
+    b.write_manifest(&manifest(
+        &b,
+        "http://127.0.0.1:1/v",
+        "http://127.0.0.1:1/i",
+    ));
+    b.write_identity(IDENTITY);
+    b.start();
+    let (_, doc) = b.get("/api/status");
+    let obs = service(&doc, "obs");
+    assert_eq!(obs["active"], "inactive");
+    assert!(
+        doc["problems"]
+            .to_string()
+            .contains("obs: strih-obs.service is inactive although it starts at boot (enabled)"),
+        "{doc}"
+    );
+    let mut b = FakeBox::new();
+    b.add_user("operator");
+    b.write_manifest(&manifest(
+        &b,
+        "http://127.0.0.1:1/v",
+        "http://127.0.0.1:1/i",
+    ));
+    b.write_identity(IDENTITY);
+    b.start();
+    let (_, doc) = b.get("/api/status");
+    assert_eq!(service(&doc, "obs")["units"][0]["load"], "not-found");
+    assert!(doc["problems"]
+        .to_string()
+        .contains("obs: strih-obs.service is not installed"));
 }
