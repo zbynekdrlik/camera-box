@@ -1,5 +1,5 @@
-//! systemd through its CLI, read only: `systemctl show` read and parsed, the argv of every systemctl
-//! call built in one place (system manager, or a user's manager via `--user -M user@`).
+//! The system manager through its CLI, read only: `systemctl show` read and parsed. A user unit is
+//! read from its files (`crate::userunit`), never through a user manager (that is a PAM login).
 
 /// The three properties the agent reads per unit.
 pub const SHOW_PROPS: &str = "LoadState,ActiveState,UnitFileState";
@@ -29,45 +29,45 @@ pub fn parse_show(text: &str) -> UnitProps {
     p
 }
 
-/// The systemctl argv for USER's manager (`None` = the system manager): `--user -M user@ <args>`.
-pub fn systemctl_args(user: Option<&str>, args: &[&str]) -> Vec<String> {
-    let mut v = Vec::with_capacity(args.len() + 3);
-    if let Some(u) = user {
-        v.push("--user".to_string());
-        v.push("-M".to_string());
-        v.push(format!("{u}@"));
-    }
-    v.extend(args.iter().map(|a| a.to_string()));
-    v
-}
+/// How long the one `systemctl show` of a status read may take (a stalled PID 1 / dbus).
+pub const SHOW_TIMEOUT: std::time::Duration = std::time::Duration::from_millis(1500);
 
-/// Run `systemctl <args>` against USER's manager.
-pub async fn systemctl(
-    user: Option<&str>,
-    args: &[&str],
-    timeout: std::time::Duration,
-) -> Result<crate::runner::Output, String> {
-    let argv = systemctl_args(user, args);
-    let refs: Vec<&str> = argv.iter().map(String::as_str).collect();
-    crate::runner::run_ok("systemctl", &refs, timeout).await
-}
-
-/// Read one unit's properties.
-pub async fn show(user: Option<&str>, unit: &str) -> Result<UnitProps, String> {
-    let out = systemctl(
-        user,
-        &["show", "-p", SHOW_PROPS, unit],
-        crate::runner::READ_TIMEOUT,
-    )
-    .await?;
-    let p = parse_show(&out.stdout);
-    if p.load_state.is_empty() {
+/// Pure: the blocks of a multi-unit `systemctl show -p ...` (one per unit, in argument order,
+/// separated by a blank line). `Err` unless there are exactly N blocks, each with a `LoadState`.
+pub fn parse_show_many(text: &str, n: usize) -> Result<Vec<UnitProps>, String> {
+    let blocks: Vec<UnitProps> = text
+        .split("\n\n")
+        .map(str::trim)
+        .filter(|b| !b.is_empty())
+        .map(parse_show)
+        .collect();
+    if blocks.len() != n || blocks.iter().any(|p| p.load_state.is_empty()) {
         return Err(format!(
-            "systemctl show {unit} printed no LoadState: {:?}",
-            out.stdout.trim()
+            "systemctl show printed {} unit blocks for {n} units: {:?}",
+            blocks.len(),
+            text.trim()
         ));
     }
-    Ok(p)
+    Ok(blocks)
+}
+
+/// Read every system unit of UNITS in ONE `systemctl show` (the system manager over the system bus; a
+/// property read needs no privilege), bounded by [`SHOW_TIMEOUT`]. One result per unit, same order;
+/// a failed or stalled call is the same error for each. A USER unit is never read here: see
+/// `crate::userunit`.
+pub async fn show_many(units: &[String]) -> Vec<Result<UnitProps, String>> {
+    if units.is_empty() {
+        return Vec::new();
+    }
+    let mut args = vec!["show", "-p", SHOW_PROPS];
+    args.extend(units.iter().map(String::as_str));
+    let read = crate::runner::run_ok("systemctl", &args, SHOW_TIMEOUT)
+        .await
+        .and_then(|out| parse_show_many(&out.stdout, units.len()));
+    match read {
+        Ok(props) => props.into_iter().map(Ok).collect(),
+        Err(e) => units.iter().map(|_| Err(e.clone())).collect(),
+    }
 }
 
 #[cfg(test)]
@@ -83,23 +83,27 @@ mod tests {
     }
 
     #[test]
+    fn a_multi_unit_show_is_split_per_unit() {
+        let text = "LoadState=loaded\nActiveState=active\nUnitFileState=enabled\n\n\
+                    LoadState=not-found\nActiveState=inactive\nUnitFileState=\n";
+        let v = parse_show_many(text, 2).unwrap();
+        assert_eq!(v[0], props("loaded", "active", "enabled"));
+        assert_eq!(v[1], props("not-found", "inactive", ""));
+        let e = parse_show_many(text, 3).unwrap_err();
+        assert!(e.contains("2 unit blocks for 3 units"), "{e}");
+        assert!(
+            parse_show_many("ActiveState=active\n", 1).is_err(),
+            "no LoadState"
+        );
+        assert_eq!(parse_show_many("", 0).unwrap(), Vec::new());
+    }
+
+    #[test]
     fn show_output_is_parsed_whatever_the_order() {
         let p = parse_show("UnitFileState=enabled\nActiveState=active\nLoadState=loaded\nX=y\n");
         assert_eq!(p, props("loaded", "active", "enabled"));
         let p = parse_show("LoadState=not-found\nActiveState=inactive\nUnitFileState=\n");
         assert_eq!(p, props("not-found", "inactive", ""));
         assert_eq!(parse_show(""), UnitProps::default());
-    }
-
-    #[test]
-    fn a_user_unit_goes_to_that_users_manager() {
-        assert_eq!(
-            systemctl_args(None, &["stop", "camera-box.service"]),
-            ["stop", "camera-box.service"]
-        );
-        assert_eq!(
-            systemctl_args(Some("newlevel"), &["stop", "strih-obs.service"]),
-            ["--user", "-M", "newlevel@", "stop", "strih-obs.service"]
-        );
     }
 }

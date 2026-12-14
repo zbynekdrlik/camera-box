@@ -9,7 +9,8 @@ files to the box from the facts in this repo, never by hand:
                                 URL, how its version is read) and the venue's machines. Read by the machine
                                 service (crates/mediabox-status/src/manifest.rs; a Rust test runs THIS program
                                 over the real facts and loads every manifest it writes).
-  /etc/mediabox/machine.json    the machine identity of contract v2 section 2: {name, venue, addresses}.
+  /etc/mediabox/machine.json    the machine identity of contract v2 section 2: {name, venue, addresses}, plus
+                                the box's Dante leg (dante: none | dhcp | fixed, dante_address when known).
                                 Every service on the box takes machine.name / machine.addresses from it.
 
 The facts (parsed, never sourced -- the grammar of scripts/strih-boxes/*.env):
@@ -20,8 +21,9 @@ The facts (parsed, never sourced -- the grammar of scripts/strih-boxes/*.env):
                         is the service's `active` in the machine status)
     SERVICE_SCOPE       system | user:<name>  (the system manager, or <name>'s user manager)
     SERVICE_STATUS      none | lan:<port><path> | local:<port><path>
-                        lan   = served on the box's LAN address: the machine service reads it there and
-                                names it (`status_url`) for dcontroller's Map
+                        lan   = served on the box's LAN address: the machine service reads it there
+                                (`probe_url`); a <path> of /api/status (the contract's status) is also
+                                its `status_url` for dcontroller's Map
                         local = bound to the loopback only: read on 127.0.0.1, no status_url
     SERVICE_VERSION     status                (the `version` field of its status JSON)
                       | command:<abs path> [args]  (the last word of the first line it prints)
@@ -204,13 +206,15 @@ def load_service(path):
 
 def rig_ipv4(text):
     """A unicast IPv4 a machine can hold on a rig network: dotted quad, never loopback, link-local,
-    unspecified or multicast (contract v2 section 2 leaves loopback and link-local out)."""
+    unspecified, multicast or the limited broadcast (contract v2 section 2 leaves loopback and
+    link-local out; the same set as the agent's is_rig_ipv4 in crates/mediabox-status/src/identity.rs)."""
     try:
         addr = ipaddress.IPv4Address(text)
     except ValueError:
         return False
     return str(addr) == text and not (addr.is_loopback or addr.is_link_local or addr.is_unspecified
-                                      or addr.is_multicast)
+                                      or addr.is_multicast
+                                      or addr == ipaddress.IPv4Address("255.255.255.255"))
 
 
 def load_box(path):
@@ -279,15 +283,21 @@ def load_facts(root):
     return services, boxes
 
 
+CONTRACT_STATUS_PATH = "/api/status"
+
+
 def status_urls(svc, lan_ip):
-    """(status_url for the Map or None, probe_url the agent reads or None)."""
+    """(status_url, probe_url). probe_url = what the machine service reads (the LAN URL, or the
+    loopback one for a local-only status). status_url = the contract's GET /api/status on the LAN,
+    which dcontroller reads as such; any other status document (video.json, /api/version,
+    /api/state, dsync's /status) is the probe_url only, its host:port still visible there."""
     if svc["status"] is None:
         return None, None
     where, port, path = svc["status"]
     if where == "local":
         return None, f"http://127.0.0.1:{port}{path}"
     url = f"http://{lan_ip}:{port}{path}"
-    return url, url
+    return (url if path == CONTRACT_STATUS_PATH else None), url
 
 
 def agent_url(box):
@@ -326,12 +336,19 @@ def manifest(name, services, boxes):
 
 def identity(name, boxes):
     """The machine identity file of box NAME (contract v2 section 2): its rig name, venue and every
-    address the facts give it on the rig's networks (the LAN, and the Dante side when it is fixed)."""
+    address the facts give it on the rig's networks (the LAN, and the Dante side when it is fixed),
+    plus its Dante leg: "dante" = none | dhcp | fixed and, when fixed, "dante_address". A DHCP leg's
+    address is not known here: the lease hook on the box adds it (issue 1602 step 4), and until then
+    the machine service warns that machine.addresses lacks its Dante side."""
     box = boxes[name]
-    addresses = [box["lan_ip"]]
-    if box["dante_ip"] not in ("none", "dhcp"):
-        addresses.append(box["dante_ip"])
-    return {"name": box["name"], "venue": box["venue"], "addresses": addresses}
+    ident = {"name": box["name"], "venue": box["venue"], "addresses": [box["lan_ip"]]}
+    if box["dante_ip"] in ("none", "dhcp"):
+        ident["dante"] = box["dante_ip"]
+    else:
+        ident["addresses"].append(box["dante_ip"])
+        ident["dante"] = "fixed"
+        ident["dante_address"] = box["dante_ip"]
+    return ident
 
 
 def write_box(out_dir, name, services, boxes):

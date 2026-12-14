@@ -3,7 +3,7 @@
 
 mod common;
 
-use common::{closed_port, status_server, FakeBox};
+use common::{closed_port, silent_server, status_server, FakeBox};
 use serde_json::{json, Value};
 
 const IDENTITY: &str =
@@ -62,7 +62,7 @@ fn healthy_box() -> FakeBox {
     ] {
         b.unit("system", u, true, "active");
     }
-    b.unit("user-operator", "strih-obs.service", true, "active");
+    b.user_unit("operator", "strih-obs.service", true, true);
     let cap = status_server(r#"{"version":"1.8.33","health":"ok","state":"off","node":"cam5"}"#);
     let ic = status_server(r#"{"schema_version":1,"healthy":true,"version":"1.9.58"}"#);
     let m = manifest(
@@ -74,6 +74,14 @@ fn healthy_box() -> FakeBox {
     b.write_identity(IDENTITY);
     b.start();
     b
+}
+
+/// The capture's probe_url as the manifest on the box gives it.
+fn capture_probe(b: &FakeBox) -> Value {
+    let m: Value =
+        serde_json::from_str(&std::fs::read_to_string(b.path().join("services.json")).unwrap())
+            .unwrap();
+    m["services"][0]["probe_url"].clone()
 }
 
 fn service<'a>(doc: &'a Value, id: &str) -> &'a Value {
@@ -131,6 +139,11 @@ fn the_status_is_the_contract_v2_machine_service() {
     let cap = service(&doc, "capture");
     assert_eq!(cap["app"], "camera-box");
     assert_eq!(cap["status_url"], "http://10.77.9.65:8896/video.json");
+    assert_eq!(
+        cap["probe_url"],
+        capture_probe(&b),
+        "the URL the machine service reads shows its host:port"
+    );
     assert_eq!(cap["active"], "active");
     assert_eq!(cap["state"], "off", "the service's own word");
     assert_eq!(cap["health"], "ok");
@@ -150,15 +163,8 @@ fn the_status_is_the_contract_v2_machine_service() {
     assert_eq!(me["app"], "machine");
     assert_eq!(me["version"], env!("CARGO_PKG_VERSION"));
     assert!(
-        b.log()
-            .iter()
-            .any(|l| l.contains("--user -M operator@ show")),
-        "{:?}",
-        b.log()
-    );
-    assert!(
-        b.log().iter().all(|l| l.contains(" show ")),
-        "the machine service only reads: {:?}",
+        b.log().iter().all(|l| l.starts_with("systemctl show ")),
+        "the machine service only reads, through systemctl show: {:?}",
         b.log()
     );
 }
@@ -396,4 +402,240 @@ fn a_sigterm_stops_the_agent_cleanly() {
     let status = b.agent.as_mut().unwrap().wait().unwrap();
     assert!(status.success(), "{status:?}");
     assert!(b.agent_log().contains("stopped"), "{}", b.agent_log());
+}
+
+#[test]
+fn a_user_unit_is_read_from_its_files_without_any_login() {
+    // `systemctl --user -M <user>@` is no read: libsystemd turns it into systemd-run + a PAM login
+    // (pam_motd, lastlog / wtmp, a logind session) on every status read. The OBS user unit is read
+    // from passwd, its unit files and its cgroup instead.
+    let b = healthy_box();
+    let (_, doc) = b.get("/api/status");
+    let obs = service(&doc, "obs");
+    assert_eq!(obs["active"], "active", "{obs}");
+    assert_eq!(
+        obs["units"],
+        json!([{"name": "strih-obs.service", "load": "loaded", "enabled": "enabled", "active": "active"}])
+    );
+    for line in b.log() {
+        for banned in ["--user", "-M", "--machine", "systemd-run"] {
+            assert!(!line.contains(banned), "{banned} in {line}");
+        }
+    }
+}
+
+#[test]
+fn a_user_unit_that_is_off_missing_or_down_reads_so() {
+    let mut b = FakeBox::new();
+    b.add_user("operator");
+    b.user_unit("operator", "strih-obs.service", true, false);
+    b.write_manifest(&manifest(
+        &b,
+        "http://127.0.0.1:1/v",
+        "http://127.0.0.1:1/i",
+    ));
+    b.write_identity(IDENTITY);
+    b.start();
+    let (_, doc) = b.get("/api/status");
+    let obs = service(&doc, "obs");
+    assert_eq!(obs["active"], "inactive");
+    assert!(
+        doc["problems"]
+            .to_string()
+            .contains("obs: strih-obs.service is inactive although it starts at boot (enabled)"),
+        "{doc}"
+    );
+    let mut b = FakeBox::new();
+    b.add_user("operator");
+    b.write_manifest(&manifest(
+        &b,
+        "http://127.0.0.1:1/v",
+        "http://127.0.0.1:1/i",
+    ));
+    b.write_identity(IDENTITY);
+    b.start();
+    let (_, doc) = b.get("/api/status");
+    assert_eq!(service(&doc, "obs")["units"][0]["load"], "not-found");
+    assert!(doc["problems"]
+        .to_string()
+        .contains("obs: strih-obs.service is not installed"));
+}
+
+/// Every unit installed and running; the capture's status port never answers and the relay's
+/// `--version` hangs.
+fn stalled_box() -> FakeBox {
+    let mut b = FakeBox::new();
+    b.add_user("operator");
+    for u in [
+        "capture.service",
+        "intercom-cambox.service",
+        "relay.service",
+        "relay-mdns.service",
+        "dsync.service",
+        "mediabox-status.service",
+    ] {
+        b.unit("system", u, true, "active");
+    }
+    b.user_unit("operator", "strih-obs.service", true, true);
+    let silent = silent_server();
+    let ic = status_server(r#"{"healthy":true,"version":"1.9.58"}"#);
+    let mut m = manifest(
+        &b,
+        &format!("http://{silent}/video.json"),
+        &format!("http://{ic}/api/status"),
+    );
+    m["services"][2]["version"]["argv"][0] = json!(b.version_cmd_hanging("relay-slow", 30));
+    b.write_manifest(&m);
+    b.write_identity(IDENTITY);
+    b.start();
+    b
+}
+
+#[test]
+fn a_stalled_service_never_holds_the_status() {
+    let b = stalled_box();
+    let t0 = std::time::Instant::now();
+    let (code, doc) = b.get("/api/status");
+    let took = t0.elapsed();
+    assert_eq!(code, 200);
+    assert!(
+        took < std::time::Duration::from_millis(2500),
+        "answered after {took:?}"
+    );
+    let problems = doc["problems"].to_string();
+    assert!(problems.contains("capture: its status"), "{problems}");
+    assert!(problems.contains("no answer within"), "{problems}");
+    assert_eq!(service(&doc, "relay")["version"], Value::Null);
+    assert_eq!(
+        service(&doc, "intercom-cambox")["health"],
+        "ok",
+        "the others are read"
+    );
+    assert_eq!(service(&doc, "dsync")["version"], "1.25.0");
+}
+
+#[test]
+fn a_stalled_systemd_never_holds_the_status() {
+    let b = healthy_box();
+    b.stall_systemctl(30);
+    let t0 = std::time::Instant::now();
+    let (code, doc) = b.get("/api/status");
+    let took = t0.elapsed();
+    assert_eq!(code, 200);
+    assert!(
+        took < std::time::Duration::from_millis(2500),
+        "answered after {took:?}"
+    );
+    assert_eq!(doc["health"], "warn", "{doc}");
+    assert!(
+        doc["problems"]
+            .to_string()
+            .contains("cannot read capture.service: systemctl timed out"),
+        "{doc}"
+    );
+    assert_eq!(service(&doc, "capture")["active"], "unknown");
+    assert_eq!(
+        service(&doc, "obs")["active"],
+        "active",
+        "a user unit needs no systemctl"
+    );
+}
+
+#[test]
+fn one_systemctl_show_reads_every_system_unit() {
+    let b = healthy_box();
+    let _ = b.get("/api/status");
+    let shows: Vec<String> = b
+        .log()
+        .into_iter()
+        .filter(|l| l.starts_with("systemctl show "))
+        .collect();
+    assert_eq!(shows.len(), 1, "{shows:?}");
+    for u in [
+        "capture.service",
+        "intercom-cambox.service",
+        "relay.service",
+        "relay-mdns.service",
+        "dsync.service",
+        "mediabox-status.service",
+    ] {
+        assert!(shows[0].contains(u), "{u} in {}", shows[0]);
+    }
+}
+
+fn show_calls(b: &FakeBox) -> usize {
+    b.log()
+        .iter()
+        .filter(|l| l.starts_with("systemctl show "))
+        .count()
+}
+
+#[test]
+fn parallel_reads_share_one_gather_and_a_short_cache() {
+    let b = healthy_box();
+    let addr = b.addr.unwrap();
+    let readers: Vec<_> = (0..20)
+        .map(|_| std::thread::spawn(move || common::http(addr, "GET", "/api/status", &[], "").0))
+        .collect();
+    let docs: Vec<Value> = readers
+        .into_iter()
+        .map(|r| {
+            let (code, doc) = r.join().unwrap();
+            assert_eq!(code, 200);
+            doc
+        })
+        .collect();
+    assert_eq!(
+        show_calls(&b),
+        1,
+        "20 parallel reads, one gather: {:?}",
+        b.log()
+    );
+    assert!(docs.iter().all(|d| d == &docs[0]), "one shared document");
+    let (_, again) = b.get("/api/status");
+    assert_eq!(
+        again, docs[0],
+        "a read within the cache time is the cached document"
+    );
+    assert_eq!(show_calls(&b), 1);
+    std::thread::sleep(std::time::Duration::from_millis(1700));
+    let _ = b.get("/api/status");
+    assert_eq!(show_calls(&b), 2, "the cache expires: {:?}", b.log());
+}
+
+#[test]
+fn a_dante_leg_without_its_address_in_the_identity_is_a_warning() {
+    for (identity, warned) in [
+        (
+            r#"{"name":"strih-snv","venue":"snv","addresses":["10.77.9.202"],"dante":"dhcp"}"#,
+            true,
+        ),
+        (
+            r#"{"name":"strih-snv","venue":"snv","addresses":["10.77.9.202","10.77.7.115"],"dante":"dhcp","dante_address":"10.77.7.115"}"#,
+            false,
+        ),
+        (
+            r#"{"name":"strih-snv","venue":"snv","addresses":["10.77.9.202"],"dante":"none"}"#,
+            false,
+        ),
+    ] {
+        let mut b = FakeBox::new();
+        b.write_manifest(
+            &json!({"schema": 1, "machine": "strih-snv", "services": [], "machines": []}),
+        );
+        b.write_identity(identity);
+        b.start();
+        let (_, doc) = b.get("/api/status");
+        let problems = doc["problems"].to_string();
+        let named =
+            problems.contains("names no Dante address although strih-snv has a Dante leg (dhcp)");
+        assert_eq!(named, warned, "{identity}: {problems}");
+        assert_eq!(doc["health"], if warned { "warn" } else { "ok" }, "{doc}");
+        if !warned && identity.contains("dante_address") {
+            assert_eq!(
+                doc["machine"]["addresses"],
+                json!(["10.77.9.202", "10.77.7.115"])
+            );
+        }
+    }
 }

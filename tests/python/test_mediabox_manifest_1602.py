@@ -205,7 +205,7 @@ def test_box_out_dir_writes_the_manifest_and_the_identity(tmp_path, facts):
     assert r.returncode == 0, r.stderr
     assert json.loads((out / "services.json").read_text()) == M.manifest("cam2", services, boxes)
     assert json.loads((out / "machine.json").read_text()) == {
-        "name": "cam2", "venue": "snv", "addresses": ["10.77.9.62"]}
+        "name": "cam2", "venue": "snv", "addresses": ["10.77.9.62"], "dante": "none"}
     for f in ("services.json", "machine.json"):
         assert oct((out / f).stat().st_mode & 0o777) == "0o644", f
     assert sorted(x.name for x in out.iterdir()) == ["machine.json", "services.json"], "no temp file left"
@@ -218,7 +218,8 @@ def test_box_print_writes_one_document(facts):
     assert json.loads(r.stdout) == M.manifest("strih-pp", services, boxes)
     r = run("--box", "strih-pp", "--print", "machine")
     assert r.returncode == 0, r.stderr
-    assert json.loads(r.stdout) == {"name": "strih-pp", "venue": "pp", "addresses": ["10.77.8.202"]}
+    assert json.loads(r.stdout) == {"name": "strih-pp", "venue": "pp", "addresses": ["10.77.8.202"],
+                                    "dante": "dhcp"}
 
 
 def test_an_unknown_box_is_refused_by_name(tmp_path):
@@ -247,6 +248,17 @@ def test_every_identity_names_the_box_and_its_rig_addresses(facts):
         assert ident["addresses"][0] == box["lan_ip"], name
         fixed = box["dante_ip"] not in ("none", "dhcp")
         assert ident["addresses"][1:] == ([box["dante_ip"]] if fixed else []), name
+        # the Dante leg is recorded, so the machine service can say when its address is missing
+        assert ident["dante"] == ("fixed" if fixed else box["dante_ip"]), name
+        assert ident.get("dante_address") == (box["dante_ip"] if fixed else None), name
+
+
+def test_the_obs_boxes_record_their_dhcp_dante_leg(facts):
+    _, boxes = facts
+    for name in ("strih-snv", "stream-snv", "strih-pp", "stream-pp"):
+        ident = M.identity(name, boxes)
+        assert ident["dante"] == "dhcp", name
+        assert "dante_address" not in ident, "no lease is known when the facts are written"
 
 
 def test_the_dante_side_agrees_with_the_strih_box_facts(facts):
@@ -360,6 +372,9 @@ def test_the_agent_fact_is_pinned(tmp_path, text, needle):
     (BOX.replace("MEDIABOX_DANTE_IP=none", "MEDIABOX_DANTE_IP=10.0.0.5"), "MEDIABOX_DANTE_IP is the LAN address"),
     (BOX.replace("MEDIABOX_DANTE_IP=none\n", ""), "MEDIABOX_DANTE_IP is missing"),
     (BOX.replace("10.0.0.5", "169.254.0.5"), "is not a unicast IPv4 address"),
+    # like the agent's is_rig_ipv4 (identity.rs): the limited broadcast is no machine's address
+    (BOX.replace("10.0.0.5", "255.255.255.255"), "is not a unicast IPv4 address"),
+    (BOX.replace("MEDIABOX_DANTE_IP=none", "MEDIABOX_DANTE_IP=255.255.255.255"), "MEDIABOX_DANTE_IP"),
     (BOX.replace("capture mediabox-status", "capture"), "must include mediabox-status"),
     (BOX.replace("capture mediabox-status", "capture capture mediabox-status"), "names a service twice"),
     (BOX.replace("capture mediabox-status", "ghost mediabox-status"), "names 'ghost', which has no"),
@@ -411,8 +426,37 @@ def test_a_fixed_dante_address_is_written_into_the_identity(tmp_path):
     box = BOX.replace("MEDIABOX_DANTE_IP=none", "MEDIABOX_DANTE_IP=10.77.7.115")
     services, boxes = M.load_facts(fact_root(tmp_path, boxes={"box1": box}))
     assert M.identity("box1", boxes) == {"name": "box1", "venue": "snv",
-                                         "addresses": ["10.0.0.5", "10.77.7.115"]}
+                                         "addresses": ["10.0.0.5", "10.77.7.115"],
+                                         "dante": "fixed", "dante_address": "10.77.7.115"}
     dhcp = BOX.replace("MEDIABOX_DANTE_IP=none", "MEDIABOX_DANTE_IP=dhcp")
     (tmp_path / "mediabox-boxes" / "box1.env").write_text(dhcp)
     services, boxes = M.load_facts(tmp_path)
-    assert M.identity("box1", boxes)["addresses"] == ["10.0.0.5"], "a DHCP leg has no address to write"
+    assert M.identity("box1", boxes) == {"name": "box1", "venue": "snv", "addresses": ["10.0.0.5"],
+                                         "dante": "dhcp"}, "a DHCP leg has no address to write"
+
+
+def test_status_url_names_only_a_contract_status(facts):
+    """A service's status_url is the contract's GET /api/status (dcontroller reads it as one); any
+    other status document (video.json, /api/version, /api/state, dsync's /status) is only the
+    probe_url, which still shows its host:port."""
+    services, boxes = facts
+    for name in boxes:
+        for s in M.manifest(name, services, boxes)["services"]:
+            if s["status_url"] is not None:
+                assert s["status_url"].endswith("/api/status"), (name, s)
+                assert s["probe_url"] == s["status_url"], s
+    doc = M.manifest("cam5", services, boxes)
+    by_id = {s["id"]: s for s in doc["services"]}
+    assert by_id["camera-box"]["status_url"] is None
+    assert by_id["camera-box"]["probe_url"] == "http://10.77.9.65:8896/video.json"
+    assert by_id["bkshading-relay"]["status_url"] is None
+    assert by_id["bkshading-relay"]["probe_url"] == "http://10.77.9.65:8771/api/state"
+    assert by_id["dsync"]["status_url"] is None
+    assert by_id["mediabox-status"]["status_url"] == "http://10.77.9.65:8893/api/status"
+    strih = {s["id"]: s for s in M.manifest("strih-snv", services, boxes)["services"]}
+    assert strih["strih-tally"]["status_url"] == "http://10.77.9.202:9240/api/status"
+    assert strih["intercom-hub"]["status_url"] is None
+    assert strih["intercom-hub"]["probe_url"] == "http://10.77.9.202:8790/api/version"
+    assert strih["bkshading-service"]["status_url"] is None
+    besiedka = {s["id"]: s for s in M.manifest("mediabox-besiedka-snv", services, boxes)["services"]}
+    assert besiedka["vdisplay"]["status_url"] == "http://10.77.8.118:8790/api/status"

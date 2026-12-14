@@ -33,14 +33,15 @@ pub struct Manifest {
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct ServiceDef {
-    /// The stable id (the manifest key, the `PUT /api/services/<id>` path).
+    /// The stable id (the manifest key; `services[].id` in the machine status).
     pub id: String,
     pub app: String,
-    /// The systemd units; the FIRST is the main unit (its state is the service's state).
+    /// The systemd units; the FIRST is the main unit (its `ActiveState` is the service's `active`).
     pub units: Vec<String>,
     /// `None` = the system manager; `Some(user)` = that user's manager (`systemctl --user -M user@`).
     pub user: Option<String>,
-    /// Where dcontroller's Map reads the service's own status (`None`: loopback-only or none).
+    /// Its contract status (`GET /api/status` on the LAN) for dcontroller's Map; `None` when it serves
+    /// none there (another status document, a loopback-only one, or none).
     pub status_url: Option<String>,
     /// Where the agent reads it (the LAN URL, or `127.0.0.1` for a loopback-only status).
     pub probe_url: Option<String>,

@@ -137,9 +137,10 @@ jobs:
         run: cargo nextest run --all-features
 
       # Issue 1602: the media-box machine service's tests (a workspace member the bare root command does
-      # not select): its pure decisions, the real binary on a free port against a stub systemctl first on
-      # its PATH (a python3 stub), and scripts/mediabox_manifest.py over the real box facts into the
-      # agent's own manifest and identity readers.
+      # not select): its pure decisions, the real binary on a free port against python3 stubs first on its
+      # PATH (systemctl show of system units, a recording systemd-run) and a fake filesystem root, and
+      # scripts/mediabox_manifest.py over the real box facts into the agent's own manifest and identity
+      # readers.
       - name: Run tests (mediabox-status)
         run: cargo nextest run -p mediabox-status
 
@@ -210,10 +211,10 @@ jobs:
       # Issue 1602: the media-box machine service is a workspace member the root run above does not
       # select, so it has its own gate (the threshold above is the appliance's and stays as it is). Its
       # integration tests stop the spawned agent with SIGTERM, so the binary's own coverage counts
-      # (95.5 % of lines measured 14.12.2026 after the switch was removed; the gate keeps headroom for a
-      # new uncovered error path, never a drop).
+      # (97.0 % of lines measured 14.12.2026 after the review fixes; the gate keeps headroom for a new
+      # uncovered error path, never a drop).
       - name: Coverage (mediabox-status)
-        run: cargo llvm-cov -p mediabox-status --summary-only --fail-under-lines 93
+        run: cargo llvm-cov -p mediabox-status --summary-only --fail-under-lines 94
 
   mutants:
     name: Mutation Testing

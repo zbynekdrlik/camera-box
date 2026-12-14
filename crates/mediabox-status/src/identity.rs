@@ -16,6 +16,20 @@ pub struct Identity {
     pub venue: String,
     /// Every IPv4 address it has on the rig's networks (the control LAN, the Dante network).
     pub addresses: Vec<String>,
+    /// The box's Dante leg: `none`, `dhcp` or `fixed` (absent = not said).
+    #[serde(default)]
+    pub dante: Option<String>,
+    /// Its Dante address once known (fixed in the facts, or written by the lease hook); one of
+    /// `addresses`.
+    #[serde(default)]
+    pub dante_address: Option<String>,
+}
+
+impl Identity {
+    /// The box has a Dante leg whose address the file does not hold yet.
+    pub fn dante_address_missing(&self) -> bool {
+        matches!(self.dante.as_deref(), Some("dhcp" | "fixed")) && self.dante_address.is_none()
+    }
 }
 
 fn is_word(s: &str) -> bool {
@@ -51,6 +65,19 @@ pub fn parse(text: &str) -> Result<Identity, String> {
     }
     if let Some(bad) = id.addresses.iter().find(|a| !is_rig_ipv4(a)) {
         return Err(format!("address {bad:?} is not a unicast IPv4 rig address"));
+    }
+    match (id.dante.as_deref(), id.dante_address.as_deref()) {
+        (None | Some("none"), Some(a)) => {
+            return Err(format!("dante_address {a:?} without a Dante leg"))
+        }
+        (Some("fixed"), None) => return Err("a fixed Dante leg without its dante_address".into()),
+        (Some(d), _) if !matches!(d, "none" | "dhcp" | "fixed") => {
+            return Err(format!("dante {d:?} is not none, dhcp or fixed"))
+        }
+        (_, Some(a)) if !id.addresses.iter().any(|x| x == a) => {
+            return Err(format!("dante_address {a:?} is not one of the addresses"))
+        }
+        _ => {}
     }
     Ok(id)
 }
@@ -140,6 +167,37 @@ mod tests {
         ] {
             let e = parse(text).unwrap_err();
             assert!(e.contains(needle), "{text}: {e}");
+        }
+    }
+
+    #[test]
+    fn the_dante_leg() {
+        let base = r#""name":"strih-snv","venue":"snv","addresses":["10.77.9.202","10.77.7.115"]"#;
+        let ok = |extra: &str| parse(&format!("{{{base}{extra}}}"));
+        assert!(ok(r#","dante":"dhcp""#).unwrap().dante_address_missing());
+        assert!(!ok(r#","dante":"dhcp","dante_address":"10.77.7.115""#)
+            .unwrap()
+            .dante_address_missing());
+        assert!(!ok(r#","dante":"none""#).unwrap().dante_address_missing());
+        assert!(!ok("").unwrap().dante_address_missing(), "not said");
+        assert!(!ok(r#","dante":"fixed","dante_address":"10.77.7.115""#)
+            .unwrap()
+            .dante_address_missing());
+        for (extra, needle) in [
+            (r#","dante":"fixed""#, "without its dante_address"),
+            (r#","dante":"wifi""#, "not none, dhcp or fixed"),
+            (
+                r#","dante":"none","dante_address":"10.77.7.115""#,
+                "without a Dante leg",
+            ),
+            (r#","dante_address":"10.77.7.115""#, "without a Dante leg"),
+            (
+                r#","dante":"dhcp","dante_address":"10.77.7.9""#,
+                "not one of the addresses",
+            ),
+        ] {
+            let e = ok(extra).unwrap_err();
+            assert!(e.contains(needle), "{extra}: {e}");
         }
     }
 

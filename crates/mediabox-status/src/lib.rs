@@ -3,9 +3,11 @@
 //! service the box can run, also those that are off or down, with where each one's own status is. It
 //! switches nothing: each service owns its own on/off (airuleset#1484). The HTTP surface is in [`http`].
 //!
-//! Inputs: the manifest (`/etc/mediabox/services.json`, written by setup from the box facts through
-//! `scripts/mediabox_manifest.py`), systemd and `ip` through their CLIs, each service's own status.
-//! Every external command goes through [`runner`]; the decisions are pure functions with unit tests.
+//! Inputs: the manifest (`/etc/mediabox/services.json`) and the identity file
+//! (`/etc/mediabox/machine.json`), both written by setup from the box facts through
+//! `scripts/mediabox_manifest.py`; the system units through ONE `systemctl show`; a user unit from its
+//! files and cgroup ([`userunit`]); each service's own status and version. Every external command goes
+//! through [`runner`]; the decisions are pure functions with unit tests.
 
 pub mod http;
 pub mod identity;
@@ -14,6 +16,7 @@ pub mod probe;
 pub mod runner;
 pub mod status;
 pub mod systemd;
+pub mod userunit;
 pub mod version;
 
 use std::path::PathBuf;
@@ -30,4 +33,6 @@ pub const DEFAULT_IDENTITY: &str = "/etc/mediabox/machine.json";
 pub struct Config {
     pub manifest_path: PathBuf,
     pub identity_path: PathBuf,
+    /// The filesystem root user units are read under (`/`; a test's fake root).
+    pub fs_root: PathBuf,
 }

@@ -6,6 +6,8 @@ use serde_json::Value;
 
 /// The agent's own version (the workspace version).
 pub const SELF_VERSION: &str = env!("CARGO_PKG_VERSION");
+/// How long a version command may take (a hanging `--version` never holds the status).
+pub const COMMAND_TIMEOUT: std::time::Duration = std::time::Duration::from_millis(1500);
 
 /// The last word of the first non-empty line (`dantesync 1.25.0` -> `1.25.0`, `camera-box 1.8.33` ->
 /// `1.8.33`), the same reading as the shell's `${out##* }`.
@@ -47,7 +49,7 @@ pub async fn read(source: &VersionSource, status: Option<&Value>) -> Result<Stri
                 .split_first()
                 .ok_or_else(|| "no version command".to_string())?;
             let args: Vec<&str> = args.iter().map(String::as_str).collect();
-            let out = crate::runner::run_ok(program, &args, crate::runner::READ_TIMEOUT).await?;
+            let out = crate::runner::run_ok(program, &args, COMMAND_TIMEOUT).await?;
             from_command_output(&out.stdout).ok_or_else(|| format!("{program} printed no version"))
         }
         VersionSource::File { path, key } => {
