@@ -34,6 +34,12 @@ if not args or args[0] != "show":
     sys.exit(1)
 props = args[args.index("-p") + 1].split(",")
 units = [a for a in args[args.index("-p") + 2:]]
+refused = os.path.join(box, "refuse_units")
+if os.path.exists(refused):
+    for u in units:
+        if u in open(refused).read().split():
+            sys.stderr.write("Failed to get properties: Unit name " + u + " is not valid.\n")
+            sys.exit(1)
 blocks = []
 for u in units:
     p = os.path.join(box, "units", "system", u + ".json")
@@ -144,6 +150,20 @@ impl FakeBox {
         .unwrap();
     }
 
+    pub fn clear_log(&self) {
+        fs::write(self.path().join("log"), "").unwrap();
+    }
+
+    /// Replace USER's UNIT cgroup.events with a FIFO nobody writes: any read of it blocks forever (a
+    /// hung filesystem).
+    pub fn wedge_user_unit_cgroup(&self, unit: &str) {
+        let f = self.fs_root().join(format!(
+            "sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/app.slice/{unit}/cgroup.events"
+        ));
+        fs::remove_file(&f).unwrap();
+        assert!(Command::new("mkfifo").arg(&f).status().unwrap().success());
+    }
+
     pub fn log(&self) -> Vec<String> {
         fs::read_to_string(self.path().join("log"))
             .unwrap()
@@ -170,6 +190,12 @@ impl FakeBox {
         p.display().to_string()
     }
 
+    /// Make the stub `systemctl show` refuse every call that names UNIT (rc 1, like systemctl on a
+    /// unit name it cannot take).
+    pub fn refuse_unit(&self, unit: &str) {
+        fs::write(self.path().join("refuse_units"), unit).unwrap();
+    }
+
     /// Make the stub `systemctl show` sleep SECS seconds first (a stalled PID 1 / dbus).
     pub fn stall_systemctl(&self, secs: u32) {
         fs::write(self.path().join("show_sleep"), secs.to_string()).unwrap();
@@ -184,8 +210,13 @@ impl FakeBox {
         fs::write(self.path().join("machine.json"), text).unwrap();
     }
 
-    /// Start the agent on a free loopback port, PATH = the stubs first.
+    /// Start the agent on a free loopback port, PATH = the stubs first, logging at debug.
     pub fn start(&mut self) {
+        self.start_logging("debug");
+    }
+
+    /// Start the agent with RUST_LOG = LEVEL (the unit's own level is `info`).
+    pub fn start_logging(&mut self, level: &str) {
         let p = self.path().to_path_buf();
         let path = format!(
             "{}:{}",
@@ -201,7 +232,7 @@ impl FakeBox {
             .env("PATH", path)
             .env("FAKE_BOX", &p)
             .env("MEDIABOX_FS_ROOT", p.join("root"))
-            .env("RUST_LOG", "debug")
+            .env("RUST_LOG", level)
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::from(log))
@@ -307,6 +338,17 @@ pub fn status_server(body: &'static str) -> SocketAddr {
         }
     });
     addr
+}
+
+/// A reader that gives up: sends a GET, waits at most WAIT for an answer, then hangs up (a poller
+/// with a short timeout, `curl --max-time`). True when it got an answer in time.
+pub fn get_and_hang_up(addr: SocketAddr, path: &str, wait: Duration) -> bool {
+    let mut s = TcpStream::connect(addr).unwrap();
+    s.set_read_timeout(Some(wait)).unwrap();
+    s.write_all(format!("GET {path} HTTP/1.0\r\nHost: {addr}\r\n\r\n").as_bytes())
+        .unwrap();
+    let mut buf = [0u8; 64];
+    matches!(s.read(&mut buf), Ok(n) if n > 0)
 }
 
 /// A service whose status port accepts and never answers.

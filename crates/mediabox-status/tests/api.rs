@@ -639,3 +639,236 @@ fn a_dante_leg_without_its_address_in_the_identity_is_a_warning() {
         }
     }
 }
+
+#[test]
+fn readers_that_hang_up_never_cancel_the_gather() {
+    // A wedged service makes a gather take ~2 s. Pollers with a 0.3 s timeout hang up long before;
+    // the gather must run on, cache its document, and the next reader gets it with no new gather.
+    let b = stalled_box();
+    let addr = b.addr.unwrap();
+    b.clear_log();
+    let pollers: Vec<_> = (0..6)
+        .map(|_| {
+            std::thread::spawn(move || {
+                common::get_and_hang_up(addr, "/api/status", std::time::Duration::from_millis(300))
+            })
+        })
+        .collect();
+    for p in pollers {
+        assert!(
+            !p.join().unwrap(),
+            "a 0.3 s poller cannot get the slow answer"
+        );
+    }
+    std::thread::sleep(std::time::Duration::from_millis(2200));
+    let t0 = std::time::Instant::now();
+    let (code, doc) = b.get("/api/status");
+    assert_eq!(code, 200);
+    assert!(
+        t0.elapsed() < std::time::Duration::from_millis(500),
+        "served from the cache the hung-up gather filled: {:?}",
+        t0.elapsed()
+    );
+    assert!(
+        doc["problems"].to_string().contains("no answer within"),
+        "{doc}"
+    );
+    assert_eq!(
+        show_calls(&b),
+        1,
+        "one gather for all of them: {:?}",
+        b.log()
+    );
+}
+
+fn service_lines(b: &FakeBox) -> Vec<String> {
+    b.agent_log()
+        .lines()
+        .filter(|l| l.contains("service changed"))
+        .map(str::to_string)
+        .collect()
+}
+
+#[test]
+fn at_info_a_service_is_logged_only_when_its_facts_change() {
+    // The camboxes keep their journal in RAM (20M, scripts/lib/log-diet.sh): a status read every few
+    // seconds must not write a line per service each time.
+    let mut b = FakeBox::new();
+    b.add_user("operator");
+    for u in [
+        "capture.service",
+        "dsync.service",
+        "mediabox-status.service",
+    ] {
+        b.unit("system", u, true, "active");
+    }
+    b.write_manifest(&manifest(
+        &b,
+        "http://127.0.0.1:1/v",
+        "http://127.0.0.1:1/i",
+    ));
+    b.write_identity(IDENTITY);
+    b.start_logging("info");
+    let wait = || std::thread::sleep(std::time::Duration::from_millis(1600));
+    let _ = b.get("/api/status");
+    let first = service_lines(&b);
+    assert_eq!(first.len(), 6, "every service once: {first:?}");
+    wait();
+    let _ = b.get("/api/status");
+    assert_eq!(
+        service_lines(&b).len(),
+        6,
+        "nothing changed, nothing logged"
+    );
+    b.unit("system", "capture.service", true, "failed");
+    wait();
+    let _ = b.get("/api/status");
+    let now = service_lines(&b);
+    assert_eq!(now.len(), 7, "{now:?}");
+    assert!(
+        now[6].contains("service=capture") && now[6].contains("failed"),
+        "{}",
+        now[6]
+    );
+    assert!(
+        !b.agent_log().contains("DEBUG"),
+        "no debug line at info: {}",
+        b.agent_log()
+    );
+}
+
+#[test]
+fn a_unit_systemctl_refuses_never_blinds_the_others() {
+    // systemctl show fails the WHOLE call for one unit it cannot take; the agent then reads unit by
+    // unit, so only that one is unreadable.
+    let b = healthy_box();
+    b.refuse_unit("relay-mdns.service");
+    b.clear_log();
+    let (_, doc) = b.get("/api/status");
+    assert_eq!(service(&doc, "capture")["active"], "active", "{doc}");
+    assert_eq!(service(&doc, "dsync")["active"], "active");
+    assert_eq!(service(&doc, "relay")["units"][0]["active"], "active");
+    assert_eq!(service(&doc, "relay")["units"][1]["active"], "unknown");
+    assert!(
+        doc["problems"]
+            .to_string()
+            .contains("relay: cannot read relay-mdns.service"),
+        "{doc}"
+    );
+    assert_eq!(
+        show_calls(&b),
+        1 + 6,
+        "the batch, then one per unit: {:?}",
+        b.log()
+    );
+}
+
+#[test]
+fn a_hung_user_unit_read_never_holds_the_status() {
+    // The user unit is read with blocking file calls; they must not run on the async workers, or a
+    // hung read (a FIFO here, a hung filesystem on a box) stalls the gather past every deadline.
+    let b = healthy_box();
+    b.wedge_user_unit_cgroup("strih-obs.service");
+    let answered = common::get_and_hang_up(
+        b.addr.unwrap(),
+        "/api/status",
+        std::time::Duration::from_millis(2500),
+    );
+    assert!(
+        answered,
+        "the status answers within 2.5 s: {}",
+        b.agent_log()
+    );
+    let (_, doc) = b.get("/api/status");
+    assert_eq!(
+        service(&doc, "obs")["units"][0]["active"],
+        "unknown",
+        "{doc}"
+    );
+    assert!(
+        doc["problems"]
+            .to_string()
+            .contains("obs: cannot read strih-obs.service: read timed out after 2000 ms"),
+        "{doc}"
+    );
+    assert_eq!(
+        service(&doc, "capture")["active"],
+        "active",
+        "the others are read"
+    );
+}
+
+#[test]
+fn the_per_service_deadline_ends_a_read_that_never_finishes() {
+    // Every other stall ends on its own bound (the probe's, the version command's, systemctl's); a
+    // version marker file that is a FIFO nobody writes has none, so only SERVICE_DEADLINE ends it.
+    let mut b = FakeBox::new();
+    b.add_user("operator");
+    b.unit("system", "capture.service", true, "active");
+    let fifo = b.path().join("version-fifo");
+    assert!(std::process::Command::new("mkfifo")
+        .arg(&fifo)
+        .status()
+        .unwrap()
+        .success());
+    let cap = status_server(r#"{"health":"ok"}"#);
+    let mut m = manifest(&b, &format!("http://{cap}/v"), "http://127.0.0.1:1/i");
+    m["services"][0]["version"] =
+        json!({"from": "file", "path": fifo.display().to_string(), "key": null});
+    b.write_manifest(&m);
+    b.write_identity(IDENTITY);
+    b.start();
+    let t0 = std::time::Instant::now();
+    let (code, doc) = b.get("/api/status");
+    let took = t0.elapsed();
+    assert_eq!(code, 200);
+    assert!(
+        took < std::time::Duration::from_millis(2500),
+        "answered after {took:?}"
+    );
+    assert!(
+        took >= std::time::Duration::from_millis(1900),
+        "it was the 2 s deadline that ended it: {took:?}"
+    );
+    assert!(
+        doc["problems"]
+            .to_string()
+            .contains("read timed out after 2000 ms"),
+        "{doc}"
+    );
+    assert_eq!(service(&doc, "capture")["version"], Value::Null);
+}
+
+#[test]
+fn a_home_the_agent_may_not_read_leaves_obs_enablement_unknown_and_no_problem() {
+    // Measured 14.12.2026: /home/newlevel is 0750 on strih-snv and strih-pp (~/.config 0700 on
+    // strih-snv), so the unprivileged agent cannot read the user unit's files. Enablement stays
+    // unknown, never a guess and never a machine problem; active still comes from the cgroup.
+    use std::os::unix::fs::PermissionsExt;
+    let mut b = FakeBox::new();
+    b.add_user("operator");
+    b.user_unit("operator", "strih-obs.service", true, true);
+    b.unit("system", "mediabox-status.service", true, "active");
+    b.write_manifest(&manifest(
+        &b,
+        "http://127.0.0.1:1/v",
+        "http://127.0.0.1:1/i",
+    ));
+    b.write_identity(IDENTITY);
+    let home = b.fs_root().join("home/operator");
+    std::fs::set_permissions(&home, std::fs::Permissions::from_mode(0o000)).unwrap();
+    b.start();
+    let (_, doc) = b.get("/api/status");
+    std::fs::set_permissions(&home, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let obs = service(&doc, "obs");
+    assert_eq!(
+        obs["units"],
+        json!([{"name": "strih-obs.service", "load": "unknown", "enabled": "unknown", "active": "active"}]),
+        "{obs}"
+    );
+    assert_eq!(obs["active"], "active");
+    assert!(
+        !doc["problems"].to_string().contains("obs"),
+        "no machine problem for it: {doc}"
+    );
+}

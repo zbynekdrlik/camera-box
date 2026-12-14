@@ -113,20 +113,10 @@ fn running(active: &str) -> bool {
     matches!(active, "active" | "activating" | "reloading")
 }
 
-/// A unit-file state that starts the unit at boot (or a unit without an enable state of its own).
+/// A unit-file state that starts the unit at boot: `enabled` / `enabled-runtime` only. A static,
+/// indirect, linked, alias, generated or transient unit starts when something pulls it in.
 fn starts_at_boot(unit_file_state: &str) -> bool {
-    matches!(
-        unit_file_state,
-        "enabled"
-            | "enabled-runtime"
-            | "static"
-            | "indirect"
-            | "alias"
-            | "linked"
-            | "linked-runtime"
-            | "generated"
-            | "transient"
-    )
+    matches!(unit_file_state, "enabled" | "enabled-runtime")
 }
 
 /// Pure: the service's entry and the problems it shows the machine. A service the box does not start
@@ -228,15 +218,28 @@ struct Extras {
     version: Result<String, String>,
 }
 
-/// One service's own reads: its user units from files, its own status and its version, the status
-/// and an independent version read concurrently, each bounded.
+/// One service's own reads: its user units from files (on the blocking pool), its own status and its
+/// version, all concurrently, each bounded.
 async fn read_extras(def: ServiceDef, fs_root: std::path::PathBuf) -> Extras {
-    let user_units = def.user.as_ref().map(|user| {
-        def.units
-            .iter()
-            .map(|u| crate::userunit::read(&fs_root, user, u))
-            .collect()
-    });
+    // Blocking file reads (a hung filesystem, a FIFO) run on the blocking pool, so the service's
+    // deadline can always end the wait.
+    let user_read = async {
+        let user = def.user.clone()?;
+        let (root, units) = (fs_root.clone(), def.units.clone());
+        let read = tokio::task::spawn_blocking(move || {
+            units
+                .iter()
+                .map(|u| crate::userunit::read(&root, &user, u))
+                .collect::<Vec<_>>()
+        })
+        .await;
+        Some(read.unwrap_or_else(|e| {
+            def.units
+                .iter()
+                .map(|_| Err(format!("the user-unit read failed: {e}")))
+                .collect()
+        }))
+    };
     let probe = async {
         match (&def.probe_url, &def.version) {
             (_, VersionSource::SelfBuild) | (None, _) => None,
@@ -249,7 +252,7 @@ async fn read_extras(def: ServiceDef, fs_root: std::path::PathBuf) -> Extras {
             other => Some(crate::version::read(other, None).await),
         }
     };
-    let (status, own_version) = tokio::join!(probe, own_version);
+    let (user_units, status, own_version) = tokio::join!(user_read, probe, own_version);
     let version = match own_version {
         Some(v) => v,
         None => {
@@ -516,8 +519,8 @@ mod tests {
                 "svc: u0.service is failed although it starts at boot (enabled)",
             ),
             (
-                facts(vec![props("loaded", "inactive", "static")], None),
-                "u0.service is inactive although it starts at boot (static)",
+                facts(vec![props("loaded", "inactive", "enabled-runtime")], None),
+                "u0.service is inactive although it starts at boot (enabled-runtime)",
             ),
             (
                 facts(vec![Err("Failed to connect to bus".into())], None),
@@ -548,6 +551,28 @@ mod tests {
                 texts(&p).iter().any(|t| t.contains(needle)),
                 "{needle}: {p:?}"
             );
+        }
+    }
+
+    #[test]
+    fn only_an_enabled_unit_starts_at_boot() {
+        // static / indirect / linked / alias / generated / transient units start only when something
+        // pulls them in: one that is not running is listed, never "inactive although it starts".
+        for file in [
+            "static",
+            "indirect",
+            "linked",
+            "linked-runtime",
+            "alias",
+            "generated",
+            "transient",
+        ] {
+            let (_, p) = assemble_service(&facts(vec![props("loaded", "inactive", file)], None));
+            assert!(p.is_empty(), "{file}: {p:?}");
+        }
+        for file in ["enabled", "enabled-runtime"] {
+            let (_, p) = assemble_service(&facts(vec![props("loaded", "inactive", file)], None));
+            assert_eq!(box_health(&p), Health::Warn, "{file}");
         }
     }
 

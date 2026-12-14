@@ -171,6 +171,8 @@ def load_service(path):
     for u in units:
         if not UNIT.match(u):
             problems.append(f"{path}: SERVICE_UNITS {u!r} is not a unit name (<name>.service|socket|timer|path|target)")
+        elif u.rsplit(".", 1)[0].endswith("@"):
+            problems.append(f"{path}: SERVICE_UNITS {u!r} is a template (name an instance: <name>@<instance>.<type>)")
     if len(set(units)) != len(units):
         problems.append(f"{path}: SERVICE_UNITS names a unit twice")
     scope = values["SERVICE_SCOPE"]

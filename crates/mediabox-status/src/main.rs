@@ -45,9 +45,8 @@ async fn shutdown_signal(mut int: Signal, mut term: Signal) {
 async fn main() -> std::process::ExitCode {
     tracing_subscriber::fmt()
         .with_env_filter(
-            tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| {
-                tracing_subscriber::EnvFilter::new("info,mediabox_status=debug")
-            }),
+            tracing_subscriber::EnvFilter::try_from_default_env()
+                .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info")),
         )
         .with_writer(std::io::stderr)
         .with_ansi(false)
@@ -108,11 +107,13 @@ async fn main() -> std::process::ExitCode {
         .with_graceful_shutdown(shutdown_signal(int, term))
         .await;
     tracing::info!("stopped");
+    // Exit here, not by returning: dropping the runtime would wait for a blocking read still hung
+    // on its file (crate::userunit on a hung filesystem), and the stop would never end.
     match served {
-        Ok(()) => std::process::ExitCode::SUCCESS,
+        Ok(()) => std::process::exit(0),
         Err(e) => {
             tracing::error!(error = %e, "server failed");
-            std::process::ExitCode::FAILURE
+            std::process::exit(1)
         }
     }
 }

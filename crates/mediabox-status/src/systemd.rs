@@ -66,7 +66,38 @@ pub async fn show_many(units: &[String]) -> Vec<Result<UnitProps, String>> {
         .and_then(|out| parse_show_many(&out.stdout, units.len()));
     match read {
         Ok(props) => props.into_iter().map(Ok).collect(),
-        Err(e) => units.iter().map(|_| Err(e.clone())).collect(),
+        // A timeout is a stalled manager: one call per unit would only stall N times.
+        Err(e) if e.contains("timed out") => units.iter().map(|_| Err(e.clone())).collect(),
+        // systemctl fails the WHOLE call for one unit it cannot take: read unit by unit, so only that
+        // one stays unreadable.
+        Err(e) => {
+            tracing::warn!(error = %e, "the batched systemctl show failed; reading unit by unit");
+            // Concurrently, so the whole fallback stays within one SHOW_TIMEOUT.
+            let mut set = tokio::task::JoinSet::new();
+            for (i, u) in units.iter().cloned().enumerate() {
+                set.spawn(async move {
+                    let one = crate::runner::run_ok(
+                        "systemctl",
+                        &["show", "-p", SHOW_PROPS, &u],
+                        SHOW_TIMEOUT,
+                    )
+                    .await
+                    .and_then(|o| parse_show_many(&o.stdout, 1))
+                    .map(|mut v| v.remove(0));
+                    (i, one)
+                });
+            }
+            let mut out: Vec<Result<UnitProps, String>> = units
+                .iter()
+                .map(|_| Err("the unit's read task failed".to_string()))
+                .collect();
+            while let Some(joined) = set.join_next().await {
+                if let Ok((i, one)) = joined {
+                    out[i] = one;
+                }
+            }
+            out
+        }
     }
 }
 

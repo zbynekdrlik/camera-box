@@ -9,6 +9,7 @@
 //! files and cgroup ([`userunit`]); each service's own status and version. Every external command goes
 //! through [`runner`]; the decisions are pure functions with unit tests.
 
+pub mod changelog;
 pub mod http;
 pub mod identity;
 pub mod manifest;

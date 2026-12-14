@@ -38,7 +38,8 @@ pub struct ServiceDef {
     pub app: String,
     /// The systemd units; the FIRST is the main unit (its `ActiveState` is the service's `active`).
     pub units: Vec<String>,
-    /// `None` = the system manager; `Some(user)` = that user's manager (`systemctl --user -M user@`).
+    /// `None` = a system unit (read by `systemctl show`); `Some(user)` = that user's unit, read from its
+    /// files and cgroup only (`crate::userunit`), never through the user's manager.
     pub user: Option<String>,
     /// Its contract status (`GET /api/status` on the LAN) for dcontroller's Map; `None` when it serves
     /// none there (another status document, a loopback-only one, or none).
@@ -96,12 +97,14 @@ fn is_word(s: &str) -> bool {
         && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
 }
 
-/// A systemd unit name the agent may pass to systemctl: `<name>.<type>`, never a leading `-`.
+/// A systemd unit name the agent may pass to systemctl: `<name>.<type>`, never a leading `-`, never a
+/// bare template (`foo@.service`: systemctl show refuses it, and with it the whole batched read).
 pub fn is_unit_name(s: &str) -> bool {
     let Some((name, kind)) = s.rsplit_once('.') else {
         return false;
     };
-    matches!(kind, "service" | "socket" | "timer" | "path" | "target")
+    !name.ends_with('@')
+        && matches!(kind, "service" | "socket" | "timer" | "path" | "target")
         && name
             .chars()
             .next()
@@ -333,6 +336,9 @@ mod tests {
             "x",
             "x y.service",
             "x;y.service",
+            // a bare template: systemctl show refuses it, and it would fail the ONE batched read
+            "foo@.service",
+            "@.service",
         ] {
             assert!(!is_unit_name(bad), "{bad}");
         }
