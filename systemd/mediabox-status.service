@@ -53,8 +53,8 @@ SystemCallArchitectures=native
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
 
 # info: a service's journal line only when its facts change, the machine's when its health or
-# problems change, a summary every 10 min (a cambox journal is a 20M RAM store, log-diet.sh). For the
-# per-read detail: systemctl set-environment is not needed, a drop-in with RUST_LOG=debug, on demand.
+# problems change, a summary every 10 min (a cambox journal is a 20M RAM store, log-diet.sh). The
+# per-read detail is debug, on demand: a drop-in with Environment=RUST_LOG=debug.
 Environment=RUST_LOG=info
 StandardOutput=journal
 StandardError=journal

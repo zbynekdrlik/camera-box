@@ -63,19 +63,34 @@ service's on/off request goes to that service's project.
   `state` / `health` are the service's OWN word from its status. The manifest and identity are re-read
   per gather.
 - **A read is bounded and shared**: every system unit is read in ONE `systemctl show -p ... u1 u2 ...`
-  (1.5 s); each service's own reads (user units, its status probe 1.5 s, its version command 1.5 s) run
-  beside it under a 2 s deadline per service, so a stalled service or systemd never holds the status
-  (it reads "timed out" / "no answer within"). Parallel readers share ONE in-flight gather and its
-  document is served again for 1.5 s (`CACHE_TTL`).
+  (1.5 s; when the batch fails for any reason but a timeout, e.g. a unit systemctl refuses, every unit is
+  re-read on its own, concurrently, so only that one is unreadable); each service's own reads (user units
+  on the blocking pool, its status probe 1.5 s, its version command 1.5 s) run beside it under a 2 s
+  deadline per service, so a stalled service, a hung file or a stalled systemd never holds the status (it
+  reads "timed out" / "no answer within" / "read timed out after 2000 ms").
+- **The gather runs detached** (`tokio::spawn`) and stores its document in the cache itself; readers
+  await it through a watch channel. A reader that hangs up (a short-timeout poller) never cancels it, and
+  the document is served again for 1.5 s (`CACHE_TTL`). Parallel readers share ONE gather.
+- **The journal hears changes only** (`crate::changelog`): at `info` (the unit's level) a "service
+  changed" line when a service's facts change, a "machine changed" line when the health or problems change,
+  a "status summary" every 10 min. A camera box keeps its journal in a 20M RAM store (`log-diet.sh`); the
+  per-read detail is `debug`, on demand (a drop-in `Environment=RUST_LOG=debug`).
 - **A user unit is read from files, never through its user manager**: `systemctl --user -M <user>@` is
   a `systemd-run` + PAM login session (pam_motd, lastlog / wtmp, a logind session) on every call.
   `crate::userunit` takes the uid and home from `/etc/passwd`, the unit file from the user unit search
   path (`/dev/null` = masked), enabled from a `*.wants` / `*.requires` link, active from its cgroup's
-  `populated` under `user@<uid>.service` (no `failed` that way). A home the unprivileged agent may not
-  read (0750) gives `unknown`, never a guess. `--fs-root` (env `MEDIABOX_FS_ROOT`) is the tests' seam.
+  `populated` under `user@<uid>.service` (no `failed` that way). `--fs-root` (env `MEDIABOX_FS_ROOT`) is
+  the tests' seam.
+- **The operator's home is not readable to the agent, on purpose kept so.** Measured live 14.12.2026
+  through the fleet: `/home/newlevel` is 0750 on strih-snv and strih-pp, and `~/.config` is 0700 on
+  strih-snv, so no group drop-in can open it to the unprivileged agent. DECIDED: the OBS user unit's
+  `load` / `enabled` read `unknown` (never a guess, never a machine problem); its `active` still comes from
+  the world-readable cgroup. OBS's own health is OBS's contract status, and an OBS that does not answer
+  is shown unreachable by dcontroller (contract section 7). Never widen the home's modes for this.
 - The machine judges only what belongs to no single service: identity + manifest readable (bad), a
   manifest written for another machine, a listed unit not installed, a unit not running while it starts at
-  boot, a running service whose status is unreadable (warn). A service the box does not start (disabled /
+  boot (`enabled` / `enabled-runtime` only: a static, indirect, linked, alias, generated or transient unit
+  starts when something pulls it in), a running service whose status is unreadable (warn). A service the box does not start (disabled /
   masked) and that is not running is listed without a problem.
 - `GET /api/machines`: the bare `[{name, status_url}]` of the venue (503 `{"error"}` without a manifest).
 - `PUT /api/state`: always 400 `{"error"}` (switchable: false).
@@ -93,6 +108,10 @@ files), and a version command named in the manifest runs unprivileged too (absol
 `PrivateDevices`, the kernel / cgroup / clock / hostname protections, `RestrictNamespaces`,
 `NoNewPrivileges`), nice 19, no realtime. `tests/unit_file.rs` pins the flags, the sandbox, non-root and
 no capability. Every box has the system bus (avahi-daemon needs dbus, `create-usb-linux.sh`).
+`RUST_LOG=info`. On the OBS boxes it is a task-CPU pin (`STRIH_HOUSEKEEPING_PIN_UNITS`,
+`strih-housekeeping.md`; a box it is not installed on yet reads a NOTE); on a camera box the cambox
+manager's CPUAffinity drop-in places it. The binary exits directly once the server stopped (a runtime
+drop would wait for a read hung on its file).
 
 ## Tests
 

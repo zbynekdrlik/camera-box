@@ -38,7 +38,8 @@ pub struct ServiceDef {
     pub app: String,
     /// The systemd units; the FIRST is the main unit (its `ActiveState` is the service's `active`).
     pub units: Vec<String>,
-    /// `None` = the system manager; `Some(user)` = that user's manager (`systemctl --user -M user@`).
+    /// `None` = a system unit (read by `systemctl show`); `Some(user)` = that user's unit, read from its
+    /// files and cgroup only (`crate::userunit`), never through the user's manager.
     pub user: Option<String>,
     /// Its contract status (`GET /api/status` on the LAN) for dcontroller's Map; `None` when it serves
     /// none there (another status document, a loopback-only one, or none).
