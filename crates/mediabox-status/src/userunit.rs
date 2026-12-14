@@ -291,6 +291,41 @@ mod tests {
     }
 
     #[test]
+    fn what_a_directory_lets_the_agent_see() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = root_with("op:x:1000:1000::/home/op:/bin/bash");
+        let r = d.path();
+        let user = r.join("home/op/.config/systemd/user");
+        fs::create_dir_all(&user).unwrap();
+        fs::create_dir_all(r.join("usr/lib/systemd/user")).unwrap();
+        fs::write(r.join("usr/lib/systemd/user/obs.service"), "[Service]\n").unwrap();
+        let mode = |m: u32| fs::set_permissions(&user, fs::Permissions::from_mode(m)).unwrap();
+        // listable but not searchable: whether the file is there cannot be asked
+        mode(0o400);
+        let p = read(r, "op", "obs.service").unwrap();
+        assert_eq!(p.load_state, "unknown", "r-- hides the entry");
+        // searchable but not listable: a missing file is known to be missing
+        mode(0o100);
+        let p = read(r, "op", "obs.service").unwrap();
+        assert_eq!(
+            p.load_state, "loaded",
+            "--x: absent in the home, found in /usr/lib"
+        );
+        mode(0o755);
+        // a wants directory the agent may not search: enablement unknown, never "disabled"
+        fs::write(user.join("obs.service"), "[Service]\n").unwrap();
+        let wants = user.join("default.target.wants");
+        fs::create_dir_all(&wants).unwrap();
+        fs::set_permissions(&wants, fs::Permissions::from_mode(0o000)).unwrap();
+        let p = read(r, "op", "obs.service").unwrap();
+        fs::set_permissions(&wants, fs::Permissions::from_mode(0o755)).unwrap();
+        assert_eq!(
+            (p.load_state.as_str(), p.unit_file_state.as_str()),
+            ("loaded", "unknown")
+        );
+    }
+
+    #[test]
     fn an_unknown_user_is_an_error() {
         let d = root_with("op:x:1000:1000::/home/op:/bin/bash");
         assert!(read(d.path(), "ghost", "x.service").is_err());
