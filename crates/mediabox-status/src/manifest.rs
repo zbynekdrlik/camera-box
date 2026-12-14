@@ -96,12 +96,14 @@ fn is_word(s: &str) -> bool {
         && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
 }
 
-/// A systemd unit name the agent may pass to systemctl: `<name>.<type>`, never a leading `-`.
+/// A systemd unit name the agent may pass to systemctl: `<name>.<type>`, never a leading `-`, never a
+/// bare template (`foo@.service`: systemctl show refuses it, and with it the whole batched read).
 pub fn is_unit_name(s: &str) -> bool {
     let Some((name, kind)) = s.rsplit_once('.') else {
         return false;
     };
-    matches!(kind, "service" | "socket" | "timer" | "path" | "target")
+    !name.ends_with('@')
+        && matches!(kind, "service" | "socket" | "timer" | "path" | "target")
         && name
             .chars()
             .next()
