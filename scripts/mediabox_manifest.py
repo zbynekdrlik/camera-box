@@ -16,19 +16,18 @@ The facts (parsed, never sourced -- the grammar of scripts/strih-boxes/*.env):
 
   scripts/mediabox-services/<id>.env   one file per SERVICE; the stem is its stable `id` (the manifest key):
     SERVICE_APP         the app's name (lower-case word)
-    SERVICE_UNITS       its systemd unit(s), space-separated; the FIRST is the main unit (its state is the
-                        service's state), the rest are switched with it
+    SERVICE_UNITS       its systemd unit(s), space-separated; the FIRST is the main unit (its ActiveState
+                        is the service's `active` in the machine status)
     SERVICE_SCOPE       system | user:<name>  (the system manager, or <name>'s user manager)
     SERVICE_STATUS      none | lan:<port><path> | local:<port><path>
-                        lan   = served on the box's LAN address: the agent reads it there and names it
-                                (`status_url`) for dcontroller's Map
-                        local = bound to the loopback only: the agent reads it on 127.0.0.1, no status_url
+                        lan   = served on the box's LAN address: the machine service reads it there and
+                                names it (`status_url`) for dcontroller's Map
+                        local = bound to the loopback only: read on 127.0.0.1, no status_url
     SERVICE_VERSION     status                (the `version` field of its status JSON)
                       | command:<abs path> [args]  (the last word of the first line it prints)
                       | file:<abs path> [key]      (the `key=` line's value, or the first line)
-                      | self                  (the agent's own build; only mediabox-status)
-    SERVICE_SWITCHABLE  yes | no   (no = the agent itself and what keeps the box reachable or in time,
-                        ROZHODNUTE on issue 1602)
+                      | self                  (the machine service's own build; only mediabox-status)
+    Whether a service is on or off is its own (contract v2 section 3): no fact here.
 
   scripts/mediabox-boxes/<name>.env    one file per BOX; the stem is its node name:
     MEDIABOX_NAME       = the stem: the box's node name everywhere else (cam2, strih-snv, ...)
@@ -37,9 +36,6 @@ The facts (parsed, never sourced -- the grammar of scripts/strih-boxes/*.env):
     MEDIABOX_DANTE_IP   none | dhcp | <IPv4>: its address on the Dante network. none = no Dante leg; dhcp =
                         a leg that takes its address by DHCP (the owner's rule for every Dante leg), so no
                         address can be written into the identity file; an IPv4 = a fixed address, written.
-    MEDIABOX_ROOT       ro | rw: how its root filesystem runs (a camera box: ro, setup-device STEP 18).
-                        The agent refuses a switch on an ro box whose root reads rw (another tool's rw
-                        window is open, or the root is stuck writable) and reports that state.
     MEDIABOX_SERVICES   the ids of the services it can run, space-separated; must include mediabox-status
 
 Every key is required; an unknown, duplicate or missing key, an unsafe character, an unknown service id, a
@@ -64,6 +60,7 @@ from pathlib import Path
 
 SCHEMA = 1
 AGENT_ID = "mediabox-status"
+AGENT_APP = "machine"
 AGENT_PORT = 8893
 AGENT_PATH = "/api/status"
 # Characters a fact value may never carry (scripts/lib/strih-box-facts.sh STRIH_BOX_UNSAFE_CHARS).
@@ -74,10 +71,8 @@ SERVICE_KEYS = (
     "SERVICE_SCOPE",
     "SERVICE_STATUS",
     "SERVICE_VERSION",
-    "SERVICE_SWITCHABLE",
 )
-BOX_KEYS = ("MEDIABOX_NAME", "MEDIABOX_VENUE", "MEDIABOX_LAN_IP", "MEDIABOX_DANTE_IP", "MEDIABOX_ROOT",
-            "MEDIABOX_SERVICES")
+BOX_KEYS = ("MEDIABOX_NAME", "MEDIABOX_VENUE", "MEDIABOX_LAN_IP", "MEDIABOX_DANTE_IP", "MEDIABOX_SERVICES")
 WORD = re.compile(r"^[a-z0-9][a-z0-9-]*$")
 VENUE = re.compile(r"^[a-z][a-z0-9]*$")
 USER = re.compile(r"^[a-z_][a-z0-9_-]*$")
@@ -190,9 +185,6 @@ def load_service(path):
     except ValueError as e:
         problems.append(f"{path}: {e}")
         version = None
-    switchable = values["SERVICE_SWITCHABLE"]
-    if switchable not in ("yes", "no"):
-        problems.append(f"{path}: SERVICE_SWITCHABLE {switchable!r} must be yes or no")
     if version == {"from": "status"} and status is None and values["SERVICE_STATUS"] == "none":
         problems.append(f"{path}: SERVICE_VERSION status needs a SERVICE_STATUS")
     if version == {"from": "self"} and sid != AGENT_ID:
@@ -200,14 +192,13 @@ def load_service(path):
     if sid == AGENT_ID:
         if version != {"from": "self"}:
             problems.append(f"{path}: the agent's SERVICE_VERSION must be self")
-        if switchable != "no":
-            problems.append(f"{path}: the agent itself is never switchable (SERVICE_SWITCHABLE=no)")
+        if values["SERVICE_APP"] != AGENT_APP:
+            problems.append(f"{path}: the agent's SERVICE_APP must be {AGENT_APP} (contract v2 section 4)")
         if status != ("lan", AGENT_PORT, AGENT_PATH):
             problems.append(f"{path}: the agent's SERVICE_STATUS must be lan:{AGENT_PORT}{AGENT_PATH}")
     if problems:
         raise FactError(problems)
-    svc.update(app=values["SERVICE_APP"], units=units, user=user, status=status, version=version,
-               switchable=switchable == "yes")
+    svc.update(app=values["SERVICE_APP"], units=units, user=user, status=status, version=version)
     return svc
 
 
@@ -242,8 +233,6 @@ def load_box(path):
         problems.append(f"{path}: MEDIABOX_DANTE_IP {dante!r} must be none, dhcp or a unicast IPv4 address")
     elif dante == ip:
         problems.append(f"{path}: MEDIABOX_DANTE_IP is the LAN address {ip}")
-    if values["MEDIABOX_ROOT"] not in ("ro", "rw"):
-        problems.append(f"{path}: MEDIABOX_ROOT {values['MEDIABOX_ROOT']!r} must be ro or rw")
     services = values["MEDIABOX_SERVICES"].split()
     if len(set(services)) != len(services):
         problems.append(f"{path}: MEDIABOX_SERVICES names a service twice")
@@ -252,7 +241,7 @@ def load_box(path):
     if problems:
         raise FactError(problems)
     return {"name": name, "venue": values["MEDIABOX_VENUE"], "lan_ip": ip, "dante_ip": dante,
-            "root": values["MEDIABOX_ROOT"], "services": services}
+            "services": services}
 
 
 def load_facts(root):
@@ -317,7 +306,6 @@ def manifest(name, services, boxes):
             "app": svc["app"],
             "units": list(svc["units"]),
             "user": svc["user"],
-            "switchable": svc["switchable"],
             "status_url": status_url,
             "probe_url": probe_url,
             "version": dict(svc["version"]),
@@ -331,9 +319,6 @@ def manifest(name, services, boxes):
         "schema": SCHEMA,
         "generated_by": "scripts/mediabox_manifest.py",
         "machine": box["name"],
-        "venue": box["venue"],
-        "lan_address": box["lan_ip"],
-        "root": box["root"],
         "services": out,
         "machines": machines,
     }

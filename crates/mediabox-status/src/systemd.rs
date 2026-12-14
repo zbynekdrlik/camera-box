@@ -1,7 +1,5 @@
-//! systemd through its CLI: `systemctl show` read and parsed, the on/off state decided, the argv of
-//! every systemctl call built in one place (system manager, or a user's manager via `--user -M user@`).
-
-use serde::Serialize;
+//! systemd through its CLI, read only: `systemctl show` read and parsed, the argv of every systemctl
+//! call built in one place (system manager, or a user's manager via `--user -M user@`).
 
 /// The three properties the agent reads per unit.
 pub const SHOW_PROPS: &str = "LoadState,ActiveState,UnitFileState";
@@ -12,29 +10,6 @@ pub struct UnitProps {
     pub load_state: String,
     pub active_state: String,
     pub unit_file_state: String,
-}
-
-/// Whether a unit is switched on, off, or not on the box at all.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "lowercase")]
-pub enum UnitState {
-    On,
-    Off,
-    /// `LoadState=not-found`: the manifest lists a unit the box does not have.
-    Absent,
-    /// A state the agent cannot classify (`LoadState=error`, an empty read).
-    Unknown,
-}
-
-impl UnitState {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            UnitState::On => "on",
-            UnitState::Off => "off",
-            UnitState::Absent => "absent",
-            UnitState::Unknown => "unknown",
-        }
-    }
 }
 
 /// Parse `Key=Value` lines; a missing key stays empty.
@@ -52,24 +27,6 @@ pub fn parse_show(text: &str) -> UnitProps {
         }
     }
     p
-}
-
-/// The on/off decision. Off = masked (any layer: `LoadState=masked` or a `masked*` unit-file state) or
-/// disabled; on = enabled (incl. `-runtime`), or a unit that has no enable state of its own
-/// (static / indirect / alias / linked / generated / transient). Absent = not-found.
-pub fn unit_state(p: &UnitProps) -> UnitState {
-    if p.load_state == "not-found" {
-        return UnitState::Absent;
-    }
-    if p.load_state == "masked" || p.unit_file_state.starts_with("masked") {
-        return UnitState::Off;
-    }
-    match p.unit_file_state.as_str() {
-        "disabled" => UnitState::Off,
-        "enabled" | "enabled-runtime" | "static" | "indirect" | "alias" | "linked"
-        | "linked-runtime" | "generated" | "transient" => UnitState::On,
-        _ => UnitState::Unknown,
-    }
 }
 
 /// The systemctl argv for USER's manager (`None` = the system manager): `--user -M user@ <args>`.
@@ -132,37 +89,6 @@ mod tests {
         let p = parse_show("LoadState=not-found\nActiveState=inactive\nUnitFileState=\n");
         assert_eq!(p, props("not-found", "inactive", ""));
         assert_eq!(parse_show(""), UnitProps::default());
-    }
-
-    #[test]
-    fn the_on_off_decision() {
-        let cases = [
-            (props("loaded", "active", "enabled"), UnitState::On),
-            (
-                props("loaded", "inactive", "enabled-runtime"),
-                UnitState::On,
-            ),
-            (props("loaded", "active", "static"), UnitState::On),
-            (props("loaded", "active", "indirect"), UnitState::On),
-            (props("loaded", "inactive", "disabled"), UnitState::Off),
-            (props("masked", "inactive", "masked"), UnitState::Off),
-            (props("loaded", "inactive", "masked"), UnitState::Off),
-            (
-                props("loaded", "inactive", "masked-runtime"),
-                UnitState::Off,
-            ),
-            (props("masked", "active", "enabled"), UnitState::Off),
-            (props("not-found", "inactive", ""), UnitState::Absent),
-            (props("error", "inactive", "bad"), UnitState::Unknown),
-            (props("loaded", "active", ""), UnitState::Unknown),
-        ];
-        for (p, want) in cases {
-            assert_eq!(unit_state(&p), want, "{p:?}");
-        }
-        assert_eq!(UnitState::Absent.as_str(), "absent");
-        assert_eq!(UnitState::On.as_str(), "on");
-        assert_eq!(UnitState::Off.as_str(), "off");
-        assert_eq!(UnitState::Unknown.as_str(), "unknown");
     }
 
     #[test]

@@ -1,6 +1,6 @@
-//! A fake media box for the integration tests: stub `systemctl` and `ip` executables first on the
-//! agent's PATH, sharing ONE state directory. The agent really runs (`CARGO_BIN_EXE_mediabox-status`
-//! on a free port) and really execs the stubs.
+//! A fake media box for the integration tests: a stub `systemctl` first on the agent's PATH (it only
+//! answers `show`: the agent reads, never changes), the manifest and the identity file in a temp dir.
+//! The agent really runs (`CARGO_BIN_EXE_mediabox-status` on a free port) and really execs the stub.
 //!
 //! State (`FAKE_BOX`): `units/<scope>/<unit>.json` = `{"enabled": bool, "active": "..."}` (scope
 //! `system` or `user-<name>`; no file = `LoadState=not-found`); `log`: one line per stub call.
@@ -40,21 +40,6 @@ for k in props:
     print(k + "=" + vals.get(k, ""))
 "#;
 
-const IP: &str = r#"#!/usr/bin/env python3
-import os, sys
-box = os.environ["FAKE_BOX"]
-if sys.argv[1:] != ["-j", "addr", "show"]:
-    sys.stderr.write("fake ip: unexpected " + " ".join(sys.argv[1:]) + "\n")
-    sys.exit(1)
-sys.stdout.write(open(os.path.join(box, "ip.json")).read())
-"#;
-
-pub const IP_JSON: &str = r#"[
- {"ifindex":1,"ifname":"lo","addr_info":[{"family":"inet","local":"127.0.0.1","prefixlen":8,"scope":"host"}]},
- {"ifindex":2,"ifname":"enp1s0","addr_info":[{"family":"inet","local":"10.77.9.65","prefixlen":23,"scope":"global"}]},
- {"ifindex":3,"ifname":"rig0.70","addr_info":[{"family":"inet","local":"10.77.7.115","prefixlen":24,"scope":"global"}]}
-]"#;
-
 fn write_exec(path: &Path, text: &str) {
     fs::write(path, text).unwrap();
     fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
@@ -74,11 +59,8 @@ impl FakeBox {
         for d in ["bin", "units/system", "versions"] {
             fs::create_dir_all(p.join(d)).unwrap();
         }
-        for (name, text) in [("systemctl", SYSTEMCTL), ("ip", IP)] {
-            write_exec(&p.join("bin").join(name), text);
-        }
+        write_exec(&p.join("bin").join("systemctl"), SYSTEMCTL);
         fs::write(p.join("log"), "").unwrap();
-        fs::write(p.join("ip.json"), IP_JSON).unwrap();
         FakeBox {
             dir,
             agent: None,
@@ -127,6 +109,11 @@ impl FakeBox {
         fs::write(self.path().join("services.json"), json.to_string()).unwrap();
     }
 
+    /// The machine identity file (`/etc/mediabox/machine.json`), raw text.
+    pub fn write_identity(&self, text: &str) {
+        fs::write(self.path().join("machine.json"), text).unwrap();
+    }
+
     /// Start the agent on a free loopback port, PATH = the stubs first.
     pub fn start(&mut self) {
         let p = self.path().to_path_buf();
@@ -139,6 +126,8 @@ impl FakeBox {
         let mut child = Command::new(env!("CARGO_BIN_EXE_mediabox-status"))
             .args(["--listen", "127.0.0.1:0", "--manifest"])
             .arg(p.join("services.json"))
+            .arg("--identity")
+            .arg(p.join("machine.json"))
             .env("PATH", path)
             .env("FAKE_BOX", &p)
             .env("RUST_LOG", "debug")
@@ -162,6 +151,15 @@ impl FakeBox {
     }
 
     pub fn get(&self, path: &str) -> (u16, serde_json::Value) {
+        http(self.addr.unwrap(), "GET", path, &[], "").0
+    }
+
+    pub fn put(&self, path: &str, headers: &[&str], body: &str) -> (u16, serde_json::Value) {
+        http(self.addr.unwrap(), "PUT", path, headers, body).0
+    }
+
+    /// A GET's status, JSON body and raw response head (for its headers).
+    pub fn get_with_head(&self, path: &str) -> ((u16, serde_json::Value), String) {
         http(self.addr.unwrap(), "GET", path, &[], "")
     }
 }
@@ -184,14 +182,14 @@ impl Drop for FakeBox {
     }
 }
 
-/// One HTTP/1.0 request; (status, JSON body).
+/// One HTTP/1.0 request; ((status, JSON body), the response head).
 pub fn http(
     addr: SocketAddr,
     method: &str,
     path: &str,
     headers: &[&str],
     body: &str,
-) -> (u16, serde_json::Value) {
+) -> ((u16, serde_json::Value), String) {
     let mut s = TcpStream::connect(addr).unwrap();
     s.set_read_timeout(Some(Duration::from_secs(30))).unwrap();
     let mut req = format!("{method} {path} HTTP/1.0\r\nHost: {addr}\r\n");
@@ -212,7 +210,7 @@ pub fn http(
     let (head, body) = text.split_once("\r\n\r\n").expect("an HTTP response");
     let code: u16 = head.split_whitespace().nth(1).unwrap().parse().unwrap();
     let json = serde_json::from_str(body).unwrap_or(serde_json::Value::Null);
-    (code, json)
+    ((code, json), head.to_string())
 }
 
 /// A service's own status endpoint: serves BODY at every path on a free loopback port.

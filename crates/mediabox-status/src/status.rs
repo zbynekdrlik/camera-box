@@ -1,20 +1,25 @@
-//! `GET /api/status`: the machine with its addresses and services, each with its state, its own health
-//! and version, and the agent's verdict over all of it (`health` + `problems`).
+//! `GET /api/status` of the machine service (dcontroller's rig-service contract v2, sections 1-4):
+//! `app: "machine"`, `contract: 2`, `machine: {name, addresses}` from the identity file, `state: "on"`,
+//! `switchable: false`, and `services: [{id, app, status_url, ...}]`: every rig service the box can run
+//! (from the manifest), also those that are off or down. Each service judges its own health and owns
+//! its own on/off; this service judges only what belongs to no single service: its identity and
+//! manifest, and whether each listed service is installed and running.
 //!
 //! [`assemble_service`] and [`box_health`] are pure (gathered facts in, the status out) and unit-tested;
 //! [`gather_service`] / [`machine_status`] do the reads.
 
-use crate::addresses::{self, Address};
+use crate::identity;
 use crate::manifest::{self, ServiceDef, VersionSource};
 use crate::probe::{self, Health};
-use crate::systemd::{self, UnitProps, UnitState};
+use crate::systemd::{self, UnitProps};
 use crate::Config;
 use serde::Serialize;
 use serde_json::Value;
 
-/// The status document schema (`schema` in `GET /api/status`).
-pub const STATUS_SCHEMA: u32 = 1;
-pub const APP: &str = "mediabox-status";
+/// The rig-service contract version this status follows.
+pub const CONTRACT: u32 = 2;
+/// The contract's `app` of the machine service (section 4).
+pub const APP: &str = "machine";
 
 /// One problem the agent sees, with how bad it is.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -49,26 +54,31 @@ pub struct ServiceFacts {
     pub version: Result<String, String>,
 }
 
+/// A unit as systemd reports it (`load` / `enabled` / `active` are its `LoadState`, `UnitFileState`,
+/// `ActiveState`; `unknown` when unreadable).
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct UnitView {
     pub name: String,
-    pub state: UnitState,
+    pub load: String,
+    pub enabled: String,
     pub active: String,
 }
 
+/// One entry of `services`: the contract's `id`, `app`, `status_url`, then what this service read
+/// about it (a reader ignores fields it does not know).
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct ServiceStatus {
     pub id: String,
     pub app: String,
-    pub version: Option<String>,
-    /// The main unit's on/off state (`on`, `off`, `absent`, `unknown`).
-    pub state: UnitState,
-    /// The main unit's `ActiveState` (`active`, `inactive`, `failed`, ...).
-    pub active: String,
-    /// The service's own health from its status; `null` when it was not read or judges nothing.
-    pub health: Option<Health>,
+    /// Where the service's own status is (`null`: a loopback-only status, or none).
     pub status_url: Option<String>,
-    pub switchable: bool,
+    /// The main unit's `ActiveState` (`active`, `inactive`, `failed`, ...; `unknown` when unreadable).
+    pub active: String,
+    /// The service's own `state` (contract section 3) when its status says it.
+    pub state: Option<String>,
+    /// The service's own health from its status; `null` when not read or not judged.
+    pub health: Option<Health>,
+    pub version: Option<String>,
     pub units: Vec<UnitView>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub status_error: Option<String>,
@@ -77,28 +87,48 @@ pub struct ServiceStatus {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct MachineView {
     pub name: String,
-    pub venue: Option<String>,
-    pub lan_address: Option<String>,
-    pub addresses: Vec<Address>,
-    pub services: Vec<ServiceStatus>,
+    pub addresses: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct StatusDoc {
-    pub schema: u32,
     pub app: &'static str,
     pub version: &'static str,
     pub run_id: String,
     pub health: Health,
     pub problems: Vec<String>,
-    pub machine: MachineView,
+    pub contract: u32,
+    /// From the identity file only; `null` when it is missing or invalid (never a guessed name).
+    pub machine: Option<MachineView>,
+    pub state: &'static str,
+    pub switchable: bool,
+    pub services: Vec<ServiceStatus>,
 }
 
 fn running(active: &str) -> bool {
     matches!(active, "active" | "activating" | "reloading")
 }
 
-/// Pure: the service's status line and the problems it shows.
+/// A unit-file state that starts the unit at boot (or a unit without an enable state of its own).
+fn starts_at_boot(unit_file_state: &str) -> bool {
+    matches!(
+        unit_file_state,
+        "enabled"
+            | "enabled-runtime"
+            | "static"
+            | "indirect"
+            | "alias"
+            | "linked"
+            | "linked-runtime"
+            | "generated"
+            | "transient"
+    )
+}
+
+/// Pure: the service's entry and the problems it shows the machine. A service the box does not start
+/// (disabled, masked) and that is not running is listed without a problem: whether a service is on
+/// is its own business. Not installed, crashed or stopped while it starts at boot, or an unreadable
+/// status while it runs: those are the machine's problems (warn).
 pub fn assemble_service(f: &ServiceFacts) -> (ServiceStatus, Vec<Problem>) {
     let id = &f.def.id;
     let mut problems = Vec::new();
@@ -108,103 +138,45 @@ pub fn assemble_service(f: &ServiceFacts) -> (ServiceStatus, Vec<Problem>) {
         .iter()
         .zip(&f.units)
         .map(|(name, r)| match r {
-            Ok(p) => UnitView {
-                name: name.clone(),
-                state: systemd::unit_state(p),
-                active: p.active_state.clone(),
-            },
-            Err(e) => {
-                problems.push(Problem::bad(format!("{id}: cannot read {name}: {e}")));
+            Ok(p) => {
+                if p.load_state == "not-found" {
+                    problems.push(Problem::warn(format!("{id}: {name} is not installed")));
+                } else if starts_at_boot(&p.unit_file_state) && !running(&p.active_state) {
+                    problems.push(Problem::warn(format!(
+                        "{id}: {name} is {} although it starts at boot ({})",
+                        p.active_state, p.unit_file_state
+                    )));
+                }
                 UnitView {
                     name: name.clone(),
-                    state: UnitState::Unknown,
+                    load: p.load_state.clone(),
+                    enabled: p.unit_file_state.clone(),
+                    active: p.active_state.clone(),
+                }
+            }
+            Err(e) => {
+                problems.push(Problem::warn(format!("{id}: cannot read {name}: {e}")));
+                UnitView {
+                    name: name.clone(),
+                    load: "unknown".into(),
+                    enabled: "unknown".into(),
                     active: "unknown".into(),
                 }
             }
         })
         .collect();
-    let main = units.first().cloned().unwrap_or(UnitView {
-        name: String::new(),
-        state: UnitState::Unknown,
-        active: "unknown".into(),
-    });
-    let main_read = f.units.first().is_some_and(|r| r.is_ok());
-    if main_read {
-        match main.state {
-            UnitState::Absent => problems.push(Problem::bad(format!(
-                "{id}: {} is not installed on this box",
-                main.name
-            ))),
-            UnitState::Unknown => {
-                if let Some(Ok(p)) = f.units.first() {
-                    problems.push(Problem::warn(format!(
-                        "{id}: {} has an unclear state (LoadState={}, UnitFileState={})",
-                        main.name, p.load_state, p.unit_file_state
-                    )));
-                }
-            }
-            UnitState::On => match main.active.as_str() {
-                "active" => {}
-                "activating" | "reloading" => problems.push(Problem::warn(format!(
-                    "{id}: switched on, {} is {}",
-                    main.name, main.active
-                ))),
-                other => problems.push(Problem::bad(format!(
-                    "{id}: switched on but {} is {other}",
-                    main.name
-                ))),
-            },
-            UnitState::Off => {
-                if running(&main.active) {
-                    problems.push(Problem::warn(format!(
-                        "{id}: switched off but {} still runs ({})",
-                        main.name, main.active
-                    )));
-                }
-            }
-        }
-        for (u, r) in units.iter().zip(&f.units).skip(1) {
-            if r.is_ok() && u.state != main.state {
-                problems.push(Problem::warn(format!(
-                    "{id}: {} is {}, its main unit {} is {}",
-                    u.name,
-                    u.state.as_str(),
-                    main.name,
-                    main.state.as_str()
-                )));
-            }
-        }
-    }
-    let mut health = None;
-    let mut status_error = None;
+    let active = units
+        .first()
+        .map_or_else(|| "unknown".to_string(), |u| u.active.clone());
+    let (mut health, mut state, mut status_error) = (None, None, None);
     match &f.status {
         Some(Ok(v)) => {
             health = probe::health_of(v);
-            let theirs: Vec<String> = v
-                .get("problems")
-                .and_then(Value::as_array)
-                .map(|a| {
-                    a.iter()
-                        .filter_map(Value::as_str)
-                        .take(3)
-                        .map(str::to_string)
-                        .collect()
-                })
-                .unwrap_or_default();
-            let said = if theirs.is_empty() {
-                String::new()
-            } else {
-                format!(": {}", theirs.join("; "))
-            };
-            match health {
-                Some(Health::Bad) => {
-                    problems.push(Problem::bad(format!("{id} reports health bad{said}")))
-                }
-                Some(Health::Warn) => {
-                    problems.push(Problem::warn(format!("{id} reports health warn{said}")))
-                }
-                _ => {}
-            }
+            state = v
+                .get("state")
+                .and_then(Value::as_str)
+                .filter(|s| matches!(*s, "on" | "off"))
+                .map(str::to_string);
         }
         Some(Err(e)) => {
             let url = f.def.probe_url.as_deref().unwrap_or("?");
@@ -215,21 +187,14 @@ pub fn assemble_service(f: &ServiceFacts) -> (ServiceStatus, Vec<Problem>) {
         }
         None => {}
     }
-    let version = f.version.as_ref().ok().cloned();
-    if let Err(e) = &f.version {
-        if main.state == UnitState::On && main.active == "active" {
-            problems.push(Problem::warn(format!("{id}: its version is unknown: {e}")));
-        }
-    }
     let s = ServiceStatus {
         id: id.clone(),
         app: f.def.app.clone(),
-        version,
-        state: main.state,
-        active: main.active,
-        health,
         status_url: f.def.status_url.clone(),
-        switchable: f.def.switchable,
+        active,
+        state,
+        health,
+        version: f.version.as_ref().ok().cloned(),
         units,
         status_error,
     };
@@ -245,16 +210,14 @@ pub fn box_health(problems: &[Problem]) -> Health {
         .unwrap_or(Health::Ok)
 }
 
-/// Read one service: its units, then (only when it is switched on and running) its own status, then
-/// its version.
+/// Read one service: its units, then (only while its main unit runs) its own status, then its version.
 pub async fn gather_service(def: ServiceDef) -> ServiceFacts {
     let user = def.user.clone();
     let mut units = Vec::with_capacity(def.units.len());
     for u in &def.units {
         units.push(systemd::show(user.as_deref(), u).await);
     }
-    let main_running = matches!(units.first(), Some(Ok(p))
-        if systemd::unit_state(p) == UnitState::On && running(&p.active_state));
+    let main_running = matches!(units.first(), Some(Ok(p)) if running(&p.active_state));
     let status = match (&def.probe_url, &def.version) {
         (_, VersionSource::SelfBuild) => None,
         (Some(url), _) if main_running => Some(probe::get_json(url, probe::PROBE_TIMEOUT).await),
@@ -319,55 +282,55 @@ pub async fn services_status(defs: &[ServiceDef]) -> (Vec<ServiceStatus>, Vec<Pr
     (services, problems)
 }
 
-fn hostname() -> String {
-    std::fs::read_to_string("/proc/sys/kernel/hostname")
-        .map(|s| s.trim().to_string())
-        .unwrap_or_else(|_| "unknown".to_string())
-}
-
-/// The whole `GET /api/status` document.
+/// The whole `GET /api/status` document (contract v2 sections 1-4).
 pub async fn machine_status(cfg: &Config, run_id: &str) -> StatusDoc {
     let mut problems = Vec::new();
-    let manifest = manifest::load(&cfg.manifest_path);
-    let (name, venue, lan, services) = match &manifest {
-        Ok(m) => {
-            let (services, p) = services_status(&m.services).await;
-            problems.extend(p);
-            (
-                m.machine.clone(),
-                Some(m.venue.clone()),
-                Some(m.lan_address.clone()),
-                services,
-            )
-        }
+    let identity = match identity::load(&cfg.identity_path) {
+        Ok(id) => Some(id),
         Err(e) => {
-            problems.push(Problem::bad(e.clone()));
-            (hostname(), None, None, Vec::new())
+            problems.push(Problem::bad(format!(
+                "{e}; the machine has no name until setup writes it"
+            )));
+            None
         }
     };
-    let addresses = match addresses::read().await {
-        Ok(a) => a,
+    let services = match manifest::load(&cfg.manifest_path) {
+        Ok(m) => {
+            if let Some(id) = &identity {
+                if id.name != m.machine {
+                    problems.push(Problem::warn(format!(
+                        "the services manifest was written for {}, the identity file names {}",
+                        m.machine, id.name
+                    )));
+                }
+            }
+            let (services, p) = services_status(&m.services).await;
+            problems.extend(p);
+            services
+        }
         Err(e) => {
-            problems.push(Problem::warn(format!("cannot read the addresses: {e}")));
+            problems.push(Problem::bad(format!(
+                "{e}; this machine's services cannot be listed"
+            )));
             Vec::new()
         }
     };
     let health = box_health(&problems);
     tracing::debug!(health = health.as_str(), problems = ?problems, "status");
     StatusDoc {
-        schema: STATUS_SCHEMA,
         app: APP,
         version: crate::version::SELF_VERSION,
         run_id: run_id.to_string(),
         health,
         problems: problems.into_iter().map(|p| p.text).collect(),
-        machine: MachineView {
-            name,
-            venue,
-            lan_address: lan,
-            addresses,
-            services,
-        },
+        contract: CONTRACT,
+        machine: identity.map(|id| MachineView {
+            name: id.name,
+            addresses: id.addresses,
+        }),
+        state: "on",
+        switchable: false,
+        services,
     }
 }
 
@@ -382,7 +345,6 @@ mod tests {
             app: "app".into(),
             units: units.iter().map(|u| u.to_string()).collect(),
             user: None,
-            switchable: true,
             status_url: Some("http://10.0.0.5:9000/api/status".into()),
             probe_url: Some("http://10.0.0.5:9000/api/status".into()),
             version: VersionSource::Status,
@@ -416,122 +378,85 @@ mod tests {
     }
 
     #[test]
-    fn a_healthy_running_service() {
+    fn a_running_service_has_the_contract_fields_and_its_own_word() {
         let f = facts(
             vec![props("loaded", "active", "enabled")],
-            Some(Ok(json!({"health": "ok", "version": "1.0.0"}))),
+            Some(Ok(
+                json!({"health": "warn", "state": "off", "version": "1.0.0"}),
+            )),
         );
         let (s, p) = assemble_service(&f);
-        assert!(p.is_empty(), "{p:?}");
-        assert_eq!(s.state, UnitState::On);
-        assert_eq!(s.active, "active");
-        assert_eq!(s.health, Some(Health::Ok));
-        assert_eq!(s.version.as_deref(), Some("1.0.0"));
-        assert_eq!(
-            s.status_url.as_deref(),
-            Some("http://10.0.0.5:9000/api/status")
-        );
-        assert!(s.switchable);
+        assert!(p.is_empty(), "its own warn is its own: {p:?}");
         let j = serde_json::to_value(&s).unwrap();
-        assert_eq!(j["state"], "on");
-        assert_eq!(j["health"], "ok");
+        assert_eq!(j["id"], "svc");
+        assert_eq!(j["app"], "app");
+        assert_eq!(j["status_url"], "http://10.0.0.5:9000/api/status");
+        assert_eq!(j["active"], "active");
+        assert_eq!(j["state"], "off", "the service's own section-3 state");
+        assert_eq!(j["health"], "warn");
+        assert_eq!(j["version"], "1.0.0");
+        assert_eq!(
+            j["units"],
+            json!([{"name": "u0.service", "load": "loaded", "enabled": "enabled", "active": "active"}])
+        );
         assert!(j.get("status_error").is_none());
     }
 
     #[test]
-    fn a_switched_off_service_is_listed_without_a_problem() {
-        let mut f = facts(vec![props("masked", "inactive", "masked")], None);
-        f.version = Err("its status was not read".into());
-        let (s, p) = assemble_service(&f);
-        assert!(p.is_empty(), "{p:?}");
-        assert_eq!(s.state, UnitState::Off);
-        assert_eq!(s.health, None);
-        assert_eq!(s.version, None);
-        assert_eq!(serde_json::to_value(&s).unwrap()["state"], "off");
+    fn a_service_the_box_does_not_start_is_listed_without_a_problem() {
+        for file in ["disabled", "masked"] {
+            let mut f = facts(vec![props("loaded", "inactive", file)], None);
+            f.version = Err("its status was not read".into());
+            let (s, p) = assemble_service(&f);
+            assert!(p.is_empty(), "{file}: {p:?}");
+            assert_eq!(s.active, "inactive");
+            assert_eq!(
+                (s.health, s.state.as_deref(), s.version.as_deref()),
+                (None, None, None)
+            );
+        }
     }
 
     #[test]
-    fn the_problems_and_their_weight() {
-        let cases: Vec<(ServiceFacts, Health, &str)> = vec![
-            (
-                facts(vec![props("loaded", "failed", "enabled")], None),
-                Health::Bad,
-                "switched on but u0.service is failed",
-            ),
-            (
-                facts(vec![props("loaded", "activating", "enabled")], None),
-                Health::Warn,
-                "u0.service is activating",
-            ),
-            (
-                facts(vec![props("loaded", "active", "disabled")], None),
-                Health::Warn,
-                "switched off but u0.service still runs",
-            ),
+    fn the_machines_problems_are_warnings() {
+        let cases: Vec<(ServiceFacts, &str)> = vec![
             (
                 facts(vec![props("not-found", "inactive", "")], None),
-                Health::Bad,
-                "u0.service is not installed",
+                "svc: u0.service is not installed",
             ),
             (
-                facts(vec![props("error", "inactive", "bad")], None),
-                Health::Warn,
-                "unclear state",
+                facts(vec![props("loaded", "failed", "enabled")], None),
+                "svc: u0.service is failed although it starts at boot (enabled)",
+            ),
+            (
+                facts(vec![props("loaded", "inactive", "static")], None),
+                "u0.service is inactive although it starts at boot (static)",
             ),
             (
                 facts(vec![Err("Failed to connect to bus".into())], None),
-                Health::Bad,
-                "cannot read u0.service: Failed to connect to bus",
+                "svc: cannot read u0.service: Failed to connect to bus",
             ),
             (
                 facts(
                     vec![props("loaded", "active", "enabled")],
                     Some(Err("connect 10.0.0.5:9000: refused".into())),
                 ),
-                Health::Warn,
-                "its status http://10.0.0.5:9000/api/status is unreadable: connect",
-            ),
-            (
-                facts(
-                    vec![props("loaded", "active", "enabled")],
-                    Some(Ok(
-                        json!({"health": "bad", "problems": ["no source", "x", "y", "z"]}),
-                    )),
-                ),
-                Health::Bad,
-                "svc reports health bad: no source; x; y",
-            ),
-            (
-                facts(
-                    vec![props("loaded", "active", "enabled")],
-                    Some(Ok(json!({"healthy": false}))),
-                ),
-                Health::Bad,
-                "svc reports health bad",
-            ),
-            (
-                facts(
-                    vec![props("loaded", "active", "enabled")],
-                    Some(Ok(json!({"health": "warn"}))),
-                ),
-                Health::Warn,
-                "svc reports health warn",
+                "svc: its status http://10.0.0.5:9000/api/status is unreadable: connect",
             ),
             (
                 facts(
                     vec![
                         props("loaded", "active", "enabled"),
-                        props("masked", "inactive", "masked"),
+                        props("loaded", "failed", "enabled"),
                     ],
                     None,
                 ),
-                Health::Warn,
-                "u1.service is off, its main unit u0.service is on",
+                "svc: u1.service is failed",
             ),
         ];
-        for (f, want, needle) in cases {
+        for (f, needle) in cases {
             let (_, p) = assemble_service(&f);
-            assert_eq!(box_health(&p), want, "{needle}: {p:?}");
+            assert_eq!(box_health(&p), Health::Warn, "{needle}: {p:?}");
             assert!(
                 texts(&p).iter().any(|t| t.contains(needle)),
                 "{needle}: {p:?}"
@@ -551,23 +476,24 @@ mod tests {
     }
 
     #[test]
-    fn an_unknown_version_is_a_problem_only_while_it_runs() {
-        let mut f = facts(vec![props("loaded", "active", "enabled")], None);
-        f.version = Err("dsync printed no version".into());
-        let (s, p) = assemble_service(&f);
-        assert_eq!(s.version, None);
-        assert_eq!(box_health(&p), Health::Warn);
-        assert!(texts(&p)[0].contains("its version is unknown: dsync printed no version"));
-        let mut f = facts(vec![props("loaded", "inactive", "disabled")], None);
-        f.version = Err("x".into());
-        assert!(assemble_service(&f).1.is_empty());
-        let mut f = facts(vec![props("loaded", "active", "disabled")], None);
-        f.version = Err("x".into());
-        assert_eq!(
-            texts(&assemble_service(&f).1),
-            ["svc: switched off but u0.service still runs (active)"],
-            "a switched-off service's version is no problem, even while it still runs"
+    fn a_state_that_is_not_on_or_off_is_not_taken() {
+        let f = facts(
+            vec![props("loaded", "active", "enabled")],
+            Some(Ok(json!({"state": "paused"}))),
         );
+        assert_eq!(assemble_service(&f).0.state, None);
+        let f = facts(
+            vec![props("loaded", "active", "enabled")],
+            Some(Ok(json!({"state": "on"}))),
+        );
+        assert_eq!(assemble_service(&f).0.state.as_deref(), Some("on"));
+    }
+
+    #[test]
+    fn a_service_without_units_reads_unknown() {
+        let mut f = facts(vec![], None);
+        f.def.units.clear();
+        assert_eq!(assemble_service(&f).0.active, "unknown");
     }
 
     #[test]

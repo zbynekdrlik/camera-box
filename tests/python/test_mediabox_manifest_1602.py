@@ -67,19 +67,20 @@ def test_every_box_lists_the_agent_and_nothing_unknown(facts):
         assert set(box["services"]) <= set(services), name
 
 
-def test_the_agent_and_the_clock_are_never_switchable(facts):
+def test_the_agent_is_the_machine_service(facts):
     services, _ = facts
-    assert services["mediabox-status"]["switchable"] is False
-    assert services["mediabox-status"]["version"] == {"from": "self"}
-    assert services["mediabox-status"]["status"] == ("lan", 8893, "/api/status")
-    assert services["dsync"]["switchable"] is False
+    agent = services["mediabox-status"]
+    assert agent["app"] == "machine", "contract v2 section 4"
+    assert agent["version"] == {"from": "self"}
+    assert agent["status"] == ("lan", 8893, "/api/status")
 
 
-def test_camera_boxes_run_read_only_the_others_read_write(facts):
-    _, boxes = facts
-    for name, box in boxes.items():
-        want = "ro" if re.fullmatch(r"cam[0-9]+", name) else "rw"
-        assert box["root"] == want, name
+def test_no_fact_says_whether_a_service_is_on(facts):
+    services, boxes = facts
+    for sid, svc in services.items():
+        assert "switchable" not in svc, sid
+    for f in sorted((SCRIPTS / "mediabox-services").glob("*.env")) + sorted((SCRIPTS / "mediabox-boxes").glob("*.env")):
+        assert "SWITCHABLE" not in f.read_text() and "MEDIABOX_ROOT" not in f.read_text(), f
 
 
 def test_the_box_kinds_the_ticket_names(facts):
@@ -162,9 +163,8 @@ def test_every_manifest_lists_its_venue_and_builds_urls_on_the_lan_address(facts
         doc = json.loads((tmp_path / name / "services.json").read_text())
         assert doc == M.manifest(name, services, boxes)
         assert json.loads((tmp_path / name / "machine.json").read_text()) == M.identity(name, boxes)
-        assert doc["schema"] == 1 and doc["machine"] == name and doc["venue"] == box["venue"]
-        assert doc["lan_address"] == box["lan_ip"]
-        assert doc["root"] == box["root"]
+        assert doc["schema"] == 1 and doc["machine"] == name
+        assert set(doc) == {"schema", "generated_by", "machine", "services", "machines"}, doc.keys()
         assert [s["id"] for s in doc["services"]] == box["services"]
         venue = sorted(n for n, b in boxes.items() if b["venue"] == box["venue"])
         assert [m["name"] for m in doc["machines"]] == venue
@@ -267,25 +267,22 @@ def test_the_dante_side_agrees_with_the_strih_box_facts(facts):
 
 # --- refusals --------------------------------------------------------------------------------------
 
-AGENT = """SERVICE_APP=mediabox-status
+AGENT = """SERVICE_APP=machine
 SERVICE_UNITS=mediabox-status.service
 SERVICE_SCOPE=system
 SERVICE_STATUS=lan:8893/api/status
 SERVICE_VERSION=self
-SERVICE_SWITCHABLE=no
 """
 CAPTURE = """SERVICE_APP=camera-box
 SERVICE_UNITS=camera-box.service
 SERVICE_SCOPE=system
 SERVICE_STATUS=lan:8896/video.json
 SERVICE_VERSION=status
-SERVICE_SWITCHABLE=yes
 """
 BOX = """MEDIABOX_NAME=box1
 MEDIABOX_VENUE=snv
 MEDIABOX_LAN_IP=10.0.0.5
 MEDIABOX_DANTE_IP=none
-MEDIABOX_ROOT=rw
 MEDIABOX_SERVICES=capture mediabox-status
 """
 
@@ -336,7 +333,7 @@ def test_the_minimal_fact_root_loads(tmp_path):
     (CAPTURE.replace("SERVICE_VERSION=status", "SERVICE_VERSION=command:/usr/../bin/relay --version"),
      "SERVICE_VERSION"),
     (CAPTURE.replace("SERVICE_VERSION=status", "SERVICE_VERSION=self"), "the agent's own"),
-    (CAPTURE.replace("SERVICE_SWITCHABLE=yes", "SERVICE_SWITCHABLE=maybe"), "must be yes or no"),
+    (CAPTURE + "SERVICE_SWITCHABLE=yes\n", "unknown fact SERVICE_SWITCHABLE"),
 ])
 def test_a_malformed_service_fact_is_refused_by_name(tmp_path, text, needle):
     stderr = refused(fact_root(tmp_path, services={"capture": text}), needle)
@@ -344,7 +341,7 @@ def test_a_malformed_service_fact_is_refused_by_name(tmp_path, text, needle):
 
 
 @pytest.mark.parametrize("text, needle", [
-    (AGENT.replace("SERVICE_SWITCHABLE=no", "SERVICE_SWITCHABLE=yes"), "never switchable"),
+    (AGENT.replace("SERVICE_APP=machine", "SERVICE_APP=mediabox-status"), "SERVICE_APP must be machine"),
     (AGENT.replace("SERVICE_VERSION=self", "SERVICE_VERSION=status"), "must be self"),
     (AGENT.replace("lan:8893/api/status", "lan:8894/api/status"), "must be lan:8893/api/status"),
 ])
@@ -357,13 +354,12 @@ def test_the_agent_fact_is_pinned(tmp_path, text, needle):
     (BOX.replace("10.0.0.5", "10.0.0"), "is not a unicast IPv4 address"),
     (BOX.replace("10.0.0.5", "127.0.0.1"), "is not a unicast IPv4 address"),
     (BOX.replace("MEDIABOX_VENUE=snv", "MEDIABOX_VENUE=S-NV"), "MEDIABOX_VENUE"),
-    (BOX.replace("MEDIABOX_ROOT=rw", "MEDIABOX_ROOT=readonly"), "MEDIABOX_ROOT 'readonly' must be ro or rw"),
+    (BOX + "MEDIABOX_ROOT=rw\n", "unknown fact MEDIABOX_ROOT"),
     (BOX.replace("MEDIABOX_DANTE_IP=none", "MEDIABOX_DANTE_IP=auto"), "MEDIABOX_DANTE_IP 'auto' must be none"),
     (BOX.replace("MEDIABOX_DANTE_IP=none", "MEDIABOX_DANTE_IP=169.254.1.2"), "MEDIABOX_DANTE_IP '169.254.1.2'"),
     (BOX.replace("MEDIABOX_DANTE_IP=none", "MEDIABOX_DANTE_IP=10.0.0.5"), "MEDIABOX_DANTE_IP is the LAN address"),
     (BOX.replace("MEDIABOX_DANTE_IP=none\n", ""), "MEDIABOX_DANTE_IP is missing"),
     (BOX.replace("10.0.0.5", "169.254.0.5"), "is not a unicast IPv4 address"),
-    (BOX.replace("MEDIABOX_ROOT=rw\n", ""), "MEDIABOX_ROOT is missing"),
     (BOX.replace("capture mediabox-status", "capture"), "must include mediabox-status"),
     (BOX.replace("capture mediabox-status", "capture capture mediabox-status"), "names a service twice"),
     (BOX.replace("capture mediabox-status", "ghost mediabox-status"), "names 'ghost', which has no"),

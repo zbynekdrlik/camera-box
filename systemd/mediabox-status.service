@@ -5,11 +5,13 @@ After=network-online.target
 Wants=network-online.target
 StartLimitIntervalSec=0
 
-# GET /api/status + GET /api/machines (open on the rig LAN, like every status endpoint). It
+# dcontroller's rig-service contract v2: GET /api/status (app "machine") + GET /api/machines, the
+# section-1 floor (an empty config), PUT /api/state refused (switchable: false). Open on the rig LAN. It
 # switches nothing: each service owns its own on/off (airuleset#1484). It READS the manifest
-# /etc/mediabox/services.json (setup writes it from the box facts, scripts/mediabox_manifest.py),
-# systemd (systemctl show) and each service's own status. Installed + verified by setup-device /
-# setup-strih (issue 1602 step 4); until then this file is the reviewed unit only.
+# /etc/mediabox/services.json and the identity file /etc/mediabox/machine.json (setup writes both from
+# the box facts, scripts/mediabox_manifest.py), systemd (systemctl show) and each service's own
+# status. Installed + verified by setup-device / setup-strih (issue 1602 step 4); until then this
+# file is the reviewed unit only.
 
 [Service]
 Type=simple
@@ -44,8 +46,8 @@ RestrictNamespaces=yes
 LockPersonality=yes
 MemoryDenyWriteExecute=yes
 SystemCallArchitectures=native
-# systemctl (unix sockets), the status reads + the API (inet), `ip -j addr` (netlink).
-RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+# systemctl (unix sockets), the status reads + the API (inet).
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
 
 Environment=RUST_LOG=info,mediabox_status=debug
 StandardOutput=journal

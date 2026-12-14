@@ -2,7 +2,7 @@
 
 use clap::Parser;
 use mediabox_status::http::{router, AppState};
-use mediabox_status::{Config, DEFAULT_LISTEN, DEFAULT_MANIFEST};
+use mediabox_status::{Config, DEFAULT_IDENTITY, DEFAULT_LISTEN, DEFAULT_MANIFEST};
 use std::io::Write;
 use std::net::SocketAddr;
 use std::path::PathBuf;
@@ -10,7 +10,10 @@ use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 #[derive(Parser, Debug)]
-#[command(version, about = "Media-box machine status agent (issue 1602)")]
+#[command(
+    version,
+    about = "The machine service of a media box (rig-service contract v2, issue 1602)"
+)]
 struct Args {
     /// Address to serve on (port 0 = any free port; the bound address is printed on stdout).
     #[arg(long, default_value = DEFAULT_LISTEN)]
@@ -18,6 +21,9 @@ struct Args {
     /// The services manifest written by setup (scripts/mediabox_manifest.py).
     #[arg(long, default_value = DEFAULT_MANIFEST)]
     manifest: PathBuf,
+    /// The machine identity file ({name, venue, addresses}, written by setup).
+    #[arg(long, default_value = DEFAULT_IDENTITY)]
+    identity: PathBuf,
 }
 
 async fn shutdown_signal() {
@@ -63,12 +69,14 @@ async fn main() -> std::process::ExitCode {
     let run_id: Arc<str> = format!("{started:x}-{:x}", std::process::id()).into();
     let cfg = Config {
         manifest_path: args.manifest,
+        identity_path: args.identity,
     };
     tracing::info!(
         version = mediabox_status::version::SELF_VERSION,
         run_id = %run_id,
         listen = %args.listen,
         manifest = %cfg.manifest_path.display(),
+        identity = %cfg.identity_path.display(),
         "mediabox-status starting"
     );
     let listener = match tokio::net::TcpListener::bind(args.listen).await {
@@ -95,7 +103,7 @@ async fn main() -> std::process::ExitCode {
         cfg: Arc::new(cfg),
         run_id,
     };
-    let app = router(state);
+    let app = router(state).into_make_service_with_connect_info::<SocketAddr>();
     let served = axum::serve(listener, app)
         .with_graceful_shutdown(shutdown_signal())
         .await;

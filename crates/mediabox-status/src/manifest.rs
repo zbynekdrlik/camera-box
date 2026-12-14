@@ -23,13 +23,8 @@ pub struct Manifest {
     pub schema: u32,
     #[serde(default)]
     pub generated_by: Option<String>,
-    /// The box's node name (`cam2`, `strih-snv`, `mediabox-besiedka-snv`).
+    /// The box's rig name the manifest was generated for (checked against the identity file).
     pub machine: String,
-    pub venue: String,
-    /// The box's LAN (control) address the status URLs are built on.
-    pub lan_address: String,
-    /// How the box's root filesystem runs (a camera box: read-only).
-    pub root: RootDecl,
     pub services: Vec<ServiceDef>,
     /// The venue's boxes, this one included (`GET /api/machines`).
     pub machines: Vec<MachineRef>,
@@ -45,7 +40,6 @@ pub struct ServiceDef {
     pub units: Vec<String>,
     /// `None` = the system manager; `Some(user)` = that user's manager (`systemctl --user -M user@`).
     pub user: Option<String>,
-    pub switchable: bool,
     /// Where dcontroller's Map reads the service's own status (`None`: loopback-only or none).
     pub status_url: Option<String>,
     /// Where the agent reads it (the LAN URL, or `127.0.0.1` for a loopback-only status).
@@ -66,14 +60,6 @@ pub enum VersionSource {
     Command { argv: Vec<String> },
     /// The `key=` line's value of the file, or its first line when `key` is `None`.
     File { path: String, key: Option<String> },
-}
-
-/// The box's declared root mode (`MEDIABOX_ROOT`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
-#[serde(rename_all = "lowercase")]
-pub enum RootDecl {
-    Ro,
-    Rw,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
@@ -149,9 +135,6 @@ fn validate(m: &Manifest) -> Result<(), String> {
     if !is_word(&m.machine) {
         return Err(format!("machine {:?} is not a node name", m.machine));
     }
-    if !is_word(&m.venue) {
-        return Err(format!("venue {:?} is not a word", m.venue));
-    }
     let mut ids = HashSet::new();
     for s in &m.services {
         if !is_word(&s.id) {
@@ -216,22 +199,16 @@ mod tests {
       "schema": 1,
       "generated_by": "scripts/mediabox_manifest.py",
       "machine": "cam5",
-      "venue": "snv",
-      "lan_address": "10.77.9.65",
-      "root": "ro",
       "services": [
-        {"id": "camera-box", "app": "camera-box", "units": ["camera-box.service"], "user": null,
-         "switchable": true, "status_url": "http://10.77.9.65:8896/video.json",
+        {"id": "camera-box", "app": "camera-box", "units": ["camera-box.service"], "user": null, "status_url": "http://10.77.9.65:8896/video.json",
          "probe_url": "http://10.77.9.65:8896/video.json", "version": {"from": "status"}},
-        {"id": "obs", "app": "obs", "units": ["strih-obs.service"], "user": "newlevel",
-         "switchable": true, "status_url": null, "probe_url": null,
+        {"id": "obs", "app": "obs", "units": ["strih-obs.service"], "user": "newlevel", "status_url": null, "probe_url": null,
          "version": {"from": "file", "path": "/opt/obs-genlock/OBS_RELEASE.txt", "key": "tag"}},
-        {"id": "dsync", "app": "dsync", "units": ["dsync.service"], "user": null,
-         "switchable": false, "status_url": "http://10.77.9.65:8898/status",
+        {"id": "dsync", "app": "dsync", "units": ["dsync.service"], "user": null, "status_url": "http://10.77.9.65:8898/status",
          "probe_url": "http://10.77.9.65:8898/status",
          "version": {"from": "command", "argv": ["/usr/local/bin/dsync", "--version"]}},
         {"id": "mediabox-status", "app": "mediabox-status", "units": ["mediabox-status.service"],
-         "user": null, "switchable": false, "status_url": "http://10.77.9.65:8893/api/status",
+         "user": null, "status_url": "http://10.77.9.65:8893/api/status",
          "probe_url": "http://10.77.9.65:8893/api/status", "version": {"from": "self"}}
       ],
       "machines": [{"name": "cam5", "status_url": "http://10.77.9.65:8893/api/status"}]
@@ -247,7 +224,6 @@ mod tests {
     fn a_generated_manifest_parses() {
         let m = parse(SAMPLE).unwrap();
         assert_eq!(m.machine, "cam5");
-        assert_eq!(m.root, RootDecl::Ro);
         assert_eq!(m.services.len(), 4);
         let obs = m.service("obs").unwrap();
         assert_eq!(obs.user.as_deref(), Some("newlevel"));
@@ -279,13 +255,11 @@ mod tests {
         assert!(e.contains("unknown field"), "{e}");
         let e = with(|v| v["schema"] = 2.into()).unwrap_err();
         assert!(e.contains("schema 2"), "{e}");
-        let e = with(|v| v["root"] = "readonly".into()).unwrap_err();
-        assert!(e.contains("unknown variant"), "{e}");
         let e = with(|v| {
-            v.as_object_mut().unwrap().remove("root");
+            v.as_object_mut().unwrap().remove("machine");
         })
         .unwrap_err();
-        assert!(e.contains("missing field `root`"), "{e}");
+        assert!(e.contains("missing field `machine`"), "{e}");
     }
 
     #[test]
@@ -335,7 +309,6 @@ mod tests {
     #[test]
     fn names_and_machines_are_words() {
         assert!(with(|v| v["machine"] = "Cam 5".into()).is_err());
-        assert!(with(|v| v["venue"] = "".into()).is_err());
         assert!(with(|v| v["machines"][0]["status_url"] = "ftp://x".into()).is_err());
         assert!(with(|v| v["services"][0]["id"] = "Camera".into()).is_err());
     }
