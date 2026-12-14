@@ -377,6 +377,7 @@ mod tests {
             machine: "cam5".into(),
             venue: "snv".into(),
             lan_address: "10.77.9.65".into(),
+            root: crate::manifest::RootDecl::Ro,
             services: vec![svc("camera-box", true), svc("dsync", false)],
             machines: vec![],
         }

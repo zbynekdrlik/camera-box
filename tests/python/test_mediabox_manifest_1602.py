@@ -75,6 +75,13 @@ def test_the_agent_and_the_clock_are_never_switchable(facts):
     assert services["dsync"]["switchable"] is False
 
 
+def test_camera_boxes_run_read_only_the_others_read_write(facts):
+    _, boxes = facts
+    for name, box in boxes.items():
+        want = "ro" if re.fullmatch(r"cam[0-9]+", name) else "rw"
+        assert box["root"] == want, name
+
+
 def test_the_box_kinds_the_ticket_names(facts):
     _, boxes = facts
     cams = [n for n in boxes if re.fullmatch(r"cam[0-9]+", n)]
@@ -156,6 +163,7 @@ def test_every_manifest_lists_its_venue_and_builds_urls_on_the_lan_address(facts
         assert doc == M.manifest(name, services, boxes)
         assert doc["schema"] == 1 and doc["machine"] == name and doc["venue"] == box["venue"]
         assert doc["lan_address"] == box["lan_ip"]
+        assert doc["root"] == box["root"]
         assert [s["id"] for s in doc["services"]] == box["services"]
         venue = sorted(n for n, b in boxes.items() if b["venue"] == box["venue"])
         assert [m["name"] for m in doc["machines"]] == venue
@@ -237,6 +245,7 @@ SERVICE_SWITCHABLE=yes
 BOX = """MEDIABOX_NAME=box1
 MEDIABOX_VENUE=snv
 MEDIABOX_LAN_IP=10.0.0.5
+MEDIABOX_ROOT=rw
 MEDIABOX_SERVICES=capture mediabox-status
 """
 
@@ -304,6 +313,8 @@ def test_the_agent_fact_is_pinned(tmp_path, text, needle):
     (BOX.replace("10.0.0.5", "10.0.0"), "is not a unicast IPv4 address"),
     (BOX.replace("10.0.0.5", "127.0.0.1"), "is not a unicast IPv4 address"),
     (BOX.replace("MEDIABOX_VENUE=snv", "MEDIABOX_VENUE=S-NV"), "MEDIABOX_VENUE"),
+    (BOX.replace("MEDIABOX_ROOT=rw", "MEDIABOX_ROOT=readonly"), "MEDIABOX_ROOT 'readonly' must be ro or rw"),
+    (BOX.replace("MEDIABOX_ROOT=rw\n", ""), "MEDIABOX_ROOT is missing"),
     (BOX.replace("capture mediabox-status", "capture"), "must include mediabox-status"),
     (BOX.replace("capture mediabox-status", "capture capture mediabox-status"), "names a service twice"),
     (BOX.replace("capture mediabox-status", "ghost mediabox-status"), "names 'ghost', which has no"),

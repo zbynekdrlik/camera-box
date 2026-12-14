@@ -28,6 +28,8 @@ pub struct Manifest {
     pub venue: String,
     /// The box's LAN (control) address the status URLs are built on.
     pub lan_address: String,
+    /// How the box's root filesystem runs (a camera box: read-only).
+    pub root: RootDecl,
     pub services: Vec<ServiceDef>,
     /// The venue's boxes, this one included (`GET /api/machines`).
     pub machines: Vec<MachineRef>,
@@ -64,6 +66,14 @@ pub enum VersionSource {
     Command { argv: Vec<String> },
     /// The `key=` line's value of the file, or its first line when `key` is `None`.
     File { path: String, key: Option<String> },
+}
+
+/// The box's declared root mode (`MEDIABOX_ROOT`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum RootDecl {
+    Ro,
+    Rw,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
@@ -208,6 +218,7 @@ mod tests {
       "machine": "cam5",
       "venue": "snv",
       "lan_address": "10.77.9.65",
+      "root": "ro",
       "services": [
         {"id": "camera-box", "app": "camera-box", "units": ["camera-box.service"], "user": null,
          "switchable": true, "status_url": "http://10.77.9.65:8896/video.json",
@@ -236,6 +247,7 @@ mod tests {
     fn a_generated_manifest_parses() {
         let m = parse(SAMPLE).unwrap();
         assert_eq!(m.machine, "cam5");
+        assert_eq!(m.root, RootDecl::Ro);
         assert_eq!(m.services.len(), 4);
         let obs = m.service("obs").unwrap();
         assert_eq!(obs.user.as_deref(), Some("newlevel"));
@@ -267,6 +279,13 @@ mod tests {
         assert!(e.contains("unknown field"), "{e}");
         let e = with(|v| v["schema"] = 2.into()).unwrap_err();
         assert!(e.contains("schema 2"), "{e}");
+        let e = with(|v| v["root"] = "readonly".into()).unwrap_err();
+        assert!(e.contains("unknown variant"), "{e}");
+        let e = with(|v| {
+            v.as_object_mut().unwrap().remove("root");
+        })
+        .unwrap_err();
+        assert!(e.contains("missing field `root`"), "{e}");
     }
 
     #[test]

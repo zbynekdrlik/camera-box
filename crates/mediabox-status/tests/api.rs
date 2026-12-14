@@ -11,7 +11,7 @@ const CAPTURE: &str = "capture.service";
 /// A cambox-like manifest: capture (status: version + health), an intercom-like loopback service
 /// (`healthy`), a relay with a `--version` command, an OBS-like user unit with a marker file, dsync (not
 /// switchable) and the agent itself.
-fn manifest(b: &FakeBox, capture_status: &str, ic_status: &str) -> Value {
+fn manifest(b: &FakeBox, root: &str, capture_status: &str, ic_status: &str) -> Value {
     let relay_v = b.version_cmd("relay", "bkshading-relay 0.9.1");
     let dsync_v = b.version_cmd("dsync", "dantesync 1.25.0");
     let marker = b.path().join("OBS_RELEASE.txt");
@@ -22,6 +22,7 @@ fn manifest(b: &FakeBox, capture_status: &str, ic_status: &str) -> Value {
         "machine": "cam5",
         "venue": "snv",
         "lan_address": "10.77.9.65",
+        "root": root,
         "services": [
             {"id": "capture", "app": "camera-box", "units": [CAPTURE], "user": null,
              "switchable": true, "status_url": "http://10.77.9.65:8896/video.json",
@@ -68,6 +69,7 @@ fn healthy_box(root: &str) -> FakeBox {
     let ic = status_server(r#"{"schema_version":1,"healthy":true,"version":"1.9.58"}"#);
     let m = manifest(
         &b,
+        root,
         &format!("http://{cap}/video.json"),
         &format!("http://{ic}/api/status"),
     );
@@ -181,7 +183,12 @@ fn an_unreadable_status_is_a_problem_never_a_crash() {
     }
     let dead = format!("http://127.0.0.1:{}/video.json", closed_port());
     let ic = status_server("not json");
-    b.write_manifest(&manifest(&b, &dead, &format!("http://{ic}/api/status")));
+    b.write_manifest(&manifest(
+        &b,
+        "rw",
+        &dead,
+        &format!("http://{ic}/api/status"),
+    ));
     b.start();
     let (code, doc) = b.get("/api/status");
     assert_eq!(code, 200);
@@ -319,6 +326,7 @@ fn on_on_a_writable_root_unmasks_enables_and_starts() {
     let cap = status_server(r#"{"version":"1.8.33","health":"ok"}"#);
     b.write_manifest(&manifest(
         &b,
+        "rw",
         &format!("http://{cap}/v"),
         &format!("http://{cap}/i"),
     ));
@@ -395,6 +403,7 @@ fn on_on_a_read_only_root_starts_only_after_the_verified_close() {
     b.masked(&b.control_dir(), "system", CAPTURE);
     b.write_manifest(&manifest(
         &b,
+        "ro",
         "http://127.0.0.1:1/v",
         "http://127.0.0.1:1/i",
     ));
@@ -433,6 +442,7 @@ fn a_failed_close_is_loud_and_starts_nothing() {
         b.masked(&b.control_dir(), "system", CAPTURE);
         b.write_manifest(&manifest(
             &b,
+            "ro",
             "http://127.0.0.1:1/v",
             "http://127.0.0.1:1/i",
         ));
@@ -472,6 +482,7 @@ fn a_refused_rw_remount_changes_nothing() {
     b.masked(&b.control_dir(), "system", CAPTURE);
     b.write_manifest(&manifest(
         &b,
+        "ro",
         "http://127.0.0.1:1/v",
         "http://127.0.0.1:1/i",
     ));
@@ -534,6 +545,7 @@ fn a_service_already_where_asked_opens_no_window() {
     b.masked(&b.control_dir(), "system", CAPTURE);
     b.write_manifest(&manifest(
         &b,
+        "ro",
         "http://127.0.0.1:1/v",
         "http://127.0.0.1:1/i",
     ));
@@ -706,6 +718,7 @@ fn a_change_that_does_not_read_back_is_an_error() {
     b.unit("system", CAPTURE, false, "inactive");
     b.write_manifest(&manifest(
         &b,
+        "rw",
         "http://127.0.0.1:1/v",
         "http://127.0.0.1:1/i",
     ));
@@ -809,4 +822,39 @@ fn a_sigterm_mid_window_lets_the_change_finish_first() {
         "{}",
         b.agent_log()
     );
+}
+
+#[test]
+fn a_read_only_box_whose_root_reads_writable_is_reported_and_refuses_a_switch() {
+    let mut b = FakeBox::new();
+    b.add_user("operator");
+    b.unit("system", CAPTURE, true, "active");
+    b.write_manifest(&manifest(
+        &b,
+        "ro",
+        "http://127.0.0.1:1/v",
+        "http://127.0.0.1:1/i",
+    ));
+    b.set_root("rw"); // as if a deploy's rw window were open
+    b.start();
+    let (_, doc) = b.get("/api/status");
+    assert!(
+        doc["problems"]
+            .to_string()
+            .contains("the root of cam5 reads rw although it runs read-only"),
+        "{doc}"
+    );
+    b.clear_log();
+    let (code, doc) = b.put("/api/services/capture", Some(TOKEN), r#"{"state":"off"}"#);
+    assert_eq!(code, 409, "{doc}");
+    assert!(
+        doc["error"]
+            .as_str()
+            .unwrap()
+            .contains("another rw window is open"),
+        "{doc}"
+    );
+    assert_eq!(doc.as_object().unwrap().len(), 1, "only the error: {doc}");
+    assert_eq!(b.changes(), Vec::<String>::new(), "nothing touched");
+    assert_eq!(b.root(), "rw", "never closed under someone else's window");
 }

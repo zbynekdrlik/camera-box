@@ -155,7 +155,19 @@ async fn run_switch(
         .iter()
         .map(|u| (u.state, u.active.clone()))
         .collect();
-    let applied = if switch::settled(&units, want) {
+    let settled = switch::settled(&units, want);
+    if !settled && manifest.root == crate::manifest::RootDecl::Ro {
+        if let crate::rootfs::RootMode::Rw = crate::rootfs::read_root_mode().await {
+            let error = format!(
+                "the root of {} reads rw although it runs read-only: another rw window is open (a \
+                 deploy?) or the root is stuck writable; nothing was changed, try again once it reads ro",
+                manifest.machine
+            );
+            tracing::warn!(%caller, service = %id, asked = want.as_str(), reason = %error, "switch refused");
+            return (StatusCode::CONFLICT, json!({ "error": error }));
+        }
+    }
+    let applied = if settled {
         None
     } else {
         Some(switch::apply(&svc, want, &dirs).await)

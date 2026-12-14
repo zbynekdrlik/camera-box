@@ -1,7 +1,7 @@
 //! The manifest's writer and reader agree (issue 1602): `scripts/mediabox_manifest.py` runs over the
 //! repo's REAL box facts and every manifest it writes loads through the agent's own parser.
 
-use mediabox_status::manifest::{self, VersionSource};
+use mediabox_status::manifest::{self, RootDecl, VersionSource};
 use std::path::PathBuf;
 use std::process::Command;
 
@@ -42,6 +42,12 @@ fn every_generated_manifest_loads_in_the_agent() {
             Some(format!("http://{}:8893/api/status", m.lan_address).as_str())
         );
         assert!(m.service("dsync").is_some_and(|d| !d.switchable), "{stem}");
+        let camera = stem.starts_with("cam") && stem[3..].chars().all(|c| c.is_ascii_digit());
+        assert_eq!(
+            m.root,
+            if camera { RootDecl::Ro } else { RootDecl::Rw },
+            "{stem}"
+        );
         names.push(stem);
     }
     names.sort();

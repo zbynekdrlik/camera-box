@@ -29,6 +29,9 @@ The facts (parsed, never sourced -- the grammar of scripts/strih-boxes/*.env):
     MEDIABOX_NAME       = the stem: the box's node name everywhere else (cam2, strih-snv, ...)
     MEDIABOX_VENUE      its venue (snv, pp, ...); `GET /api/machines` lists the venue's boxes
     MEDIABOX_LAN_IP     its LAN (control) address: the status URLs are built on it
+    MEDIABOX_ROOT       ro | rw: how its root filesystem runs (a camera box: ro, setup-device STEP 18).
+                        The agent refuses a switch on an ro box whose root reads rw (another tool's rw
+                        window is open, or the root is stuck writable) and reports that state.
     MEDIABOX_SERVICES   the ids of the services it can run, space-separated; must include mediabox-status
 
 Every key is required; an unknown, duplicate or missing key, an unsafe character, an unknown service id, a
@@ -64,7 +67,7 @@ SERVICE_KEYS = (
     "SERVICE_VERSION",
     "SERVICE_SWITCHABLE",
 )
-BOX_KEYS = ("MEDIABOX_NAME", "MEDIABOX_VENUE", "MEDIABOX_LAN_IP", "MEDIABOX_SERVICES")
+BOX_KEYS = ("MEDIABOX_NAME", "MEDIABOX_VENUE", "MEDIABOX_LAN_IP", "MEDIABOX_ROOT", "MEDIABOX_SERVICES")
 WORD = re.compile(r"^[a-z0-9][a-z0-9-]*$")
 VENUE = re.compile(r"^[a-z][a-z0-9]*$")
 USER = re.compile(r"^[a-z_][a-z0-9_-]*$")
@@ -212,6 +215,8 @@ def load_box(path):
             raise ValueError(ip)
     except ValueError:
         problems.append(f"{path}: MEDIABOX_LAN_IP {ip!r} is not a unicast IPv4 address")
+    if values["MEDIABOX_ROOT"] not in ("ro", "rw"):
+        problems.append(f"{path}: MEDIABOX_ROOT {values['MEDIABOX_ROOT']!r} must be ro or rw")
     services = values["MEDIABOX_SERVICES"].split()
     if len(set(services)) != len(services):
         problems.append(f"{path}: MEDIABOX_SERVICES names a service twice")
@@ -219,7 +224,8 @@ def load_box(path):
         problems.append(f"{path}: MEDIABOX_SERVICES must include {AGENT_ID} (the agent itself)")
     if problems:
         raise FactError(problems)
-    return {"name": name, "venue": values["MEDIABOX_VENUE"], "lan_ip": ip, "services": services}
+    return {"name": name, "venue": values["MEDIABOX_VENUE"], "lan_ip": ip, "root": values["MEDIABOX_ROOT"],
+            "services": services}
 
 
 def load_facts(root):
@@ -300,6 +306,7 @@ def manifest(name, services, boxes):
         "machine": box["name"],
         "venue": box["venue"],
         "lan_address": box["lan_ip"],
+        "root": box["root"],
         "services": out,
         "machines": machines,
     }
