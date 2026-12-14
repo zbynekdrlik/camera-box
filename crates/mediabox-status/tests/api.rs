@@ -723,3 +723,42 @@ fn a_change_that_does_not_read_back_is_an_error() {
     );
     assert!(b.agent_log().contains("result=failed"), "{}", b.agent_log());
 }
+
+#[test]
+fn a_caller_that_hangs_up_mid_window_never_leaves_the_root_writable() {
+    use std::io::Write;
+    let b = healthy_box("ro");
+    b.knob("disable_sleep", "1");
+    b.clear_log();
+    let body = r#"{"state":"off"}"#;
+    let mut s = std::net::TcpStream::connect(b.addr.unwrap()).unwrap();
+    write!(
+        s,
+        "PUT /api/services/capture HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer {TOKEN}\r\n\
+         Content-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+        body.len()
+    )
+    .unwrap();
+    b.wait_log("systemctl disable --no-reload capture.service root=rw");
+    drop(s); // the caller hangs up while the window is open
+    b.wait_log("systemctl daemon-reload");
+    assert_eq!(b.root(), "ro", "the window was closed: {:?}", b.log());
+    assert!(
+        b.log().iter().any(|l| l.starts_with("mount -o remount,ro")),
+        "{:?}",
+        b.log()
+    );
+    let t0 = std::time::Instant::now();
+    while !b.agent_log().contains("service switch") {
+        assert!(
+            t0.elapsed().as_secs() < 10,
+            "no change line: {}",
+            b.agent_log()
+        );
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    assert!(
+        b.control_dir().join(CAPTURE).symlink_metadata().is_ok(),
+        "the off landed"
+    );
+}

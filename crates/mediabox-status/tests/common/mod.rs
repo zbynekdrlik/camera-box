@@ -12,8 +12,8 @@
 //!   state reads it from disk at once; the manager's `LoadState=masked` (and the refusal of a start)
 //!   only after a `daemon-reload` (`loaded_masks/`), like systemd;
 //! - `knobs/<name>` files inject failures: `rw_refuse`, `ro_busy`, `ro_lies`, `findmnt_fail`,
-//!   `findmnt_rc` (prints the mode, exits 1), `stop_sleep` (seconds), `fail-<verb>`, `noop-<verb>`
-//!   (rc 0, nothing changed);
+//!   `findmnt_rc` (prints the mode, exits 1), `<verb>_sleep` (seconds, e.g. `stop_sleep`),
+//!   `fail-<verb>`, `noop-<verb>` (rc 0, nothing changed);
 //! - `log`: one line per stub call, `<tool> <args> root=<mode>`.
 #![allow(dead_code)]
 
@@ -107,6 +107,9 @@ u = rest[0]
 if not os.path.exists(unit_file(u)):
     fail("Failed to " + verb + " " + u + ": Unit " + u + " not found.", 5)
 d = json.load(open(unit_file(u)))
+p = os.path.join(box, "knobs", verb + "_sleep")
+if os.path.exists(p):
+    time.sleep(float(open(p).read().strip()))
 if verb in ("enable", "disable", "unmask"):
     if root == "ro":
         fail("Failed to " + verb + " unit: Read-only file system")
@@ -117,9 +120,6 @@ if verb in ("enable", "disable", "unmask"):
     elif verb == "disable":
         d["enabled"] = False
 elif verb == "stop":
-    p = os.path.join(box, "knobs", "stop_sleep")
-    if os.path.exists(p):
-        time.sleep(float(open(p).read().strip()))
     d["active"] = "inactive"
 elif verb == "start":
     if loaded_masked(u):
