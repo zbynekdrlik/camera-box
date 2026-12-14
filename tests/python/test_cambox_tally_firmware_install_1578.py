@@ -173,13 +173,16 @@ def test_a_real_install_of_the_helper_unit_and_firmware_grades_ok_and_a_changed_
                                     'exit 0\n')
     (fake / "systemctl").chmod(0o755)
     root = tmp_path / "root"
-    paths = ('CAMBOX_TALLY_BIN_PATH="$2$CAMBOX_TALLY_BIN_PATH"; CAMBOX_TALLY_SERVICE_PATH="$2$CAMBOX_TALLY_SERVICE_PATH"; '
-             'TALLY_FW_DIR="$2$TALLY_FW_DIR"; TALLY_FW_CONF="$2$TALLY_FW_CONF"; ')
+    # the helper + unit install to their constants (prefixed here); the firmware install takes the
+    # root as its argument; the box read sees all four under the root
+    unit_paths = ('CAMBOX_TALLY_BIN_PATH="$2$CAMBOX_TALLY_BIN_PATH"; '
+                  'CAMBOX_TALLY_SERVICE_PATH="$2$CAMBOX_TALLY_SERVICE_PATH"; ')
     e = {**env, "PATH": f"{fake}:{os.environ['PATH']}"}
-    r = _bash(paths + 'cambox_tally_install "$1" && cambox_tally_firmware_install "$1" "$2"', str(REPO), str(root), env=e)
+    r = _bash(unit_paths + 'cambox_tally_install "$1" && cambox_tally_firmware_install "$1" "$2"', str(REPO), str(root), env=e)
     assert r.returncode == 0, r.stderr
-    grade = paths + ('b="$(bash -c "$(cambox_tally_gather_snippet)")"; '
-                     'cambox_tally_verdict "$b" "$(cambox_tally_want_sha "$1")" "$(tally_fw_want "$1")"')
+    grade = unit_paths + ('TALLY_FW_DIR="$2$TALLY_FW_DIR"; TALLY_FW_CONF="$2$TALLY_FW_CONF"; '
+                          'b="$(bash -c "$(cambox_tally_gather_snippet)")"; '
+                          'cambox_tally_verdict "$b" "$(cambox_tally_want_sha "$1")" "$(tally_fw_want "$1")"')
     out = _bash(grade, str(REPO), str(root), env=e).stdout.strip()
     owner = subprocess.run(["id", "-un"], capture_output=True, text=True).stdout.strip()
     assert out == ("ok" if owner == "root" else "%s is '600:%s', want 600:root" % (root / "etc/camera-box/tally-wifi.conf", owner))
