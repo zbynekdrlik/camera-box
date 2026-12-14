@@ -762,3 +762,38 @@ fn a_unit_systemctl_refuses_never_blinds_the_others() {
         b.log()
     );
 }
+
+#[test]
+fn a_hung_user_unit_read_never_holds_the_status() {
+    // The user unit is read with blocking file calls; they must not run on the async workers, or a
+    // hung read (a FIFO here, a hung filesystem on a box) stalls the gather past every deadline.
+    let b = healthy_box();
+    b.wedge_user_unit_cgroup("strih-obs.service");
+    let answered = common::get_and_hang_up(
+        b.addr.unwrap(),
+        "/api/status",
+        std::time::Duration::from_millis(2500),
+    );
+    assert!(
+        answered,
+        "the status answers within 2.5 s: {}",
+        b.agent_log()
+    );
+    let (_, doc) = b.get("/api/status");
+    assert_eq!(
+        service(&doc, "obs")["units"][0]["active"],
+        "unknown",
+        "{doc}"
+    );
+    assert!(
+        doc["problems"]
+            .to_string()
+            .contains("obs: cannot read strih-obs.service: read timed out after 2000 ms"),
+        "{doc}"
+    );
+    assert_eq!(
+        service(&doc, "capture")["active"],
+        "active",
+        "the others are read"
+    );
+}

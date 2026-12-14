@@ -154,6 +154,16 @@ impl FakeBox {
         fs::write(self.path().join("log"), "").unwrap();
     }
 
+    /// Replace USER's UNIT cgroup.events with a FIFO nobody writes: any read of it blocks forever (a
+    /// hung filesystem).
+    pub fn wedge_user_unit_cgroup(&self, unit: &str) {
+        let f = self.fs_root().join(format!(
+            "sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/app.slice/{unit}/cgroup.events"
+        ));
+        fs::remove_file(&f).unwrap();
+        assert!(Command::new("mkfifo").arg(&f).status().unwrap().success());
+    }
+
     pub fn log(&self) -> Vec<String> {
         fs::read_to_string(self.path().join("log"))
             .unwrap()
