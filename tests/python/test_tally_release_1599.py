@@ -142,6 +142,31 @@ def test_a_service_tarball_without_a_file_camera_box_installs_is_refused(tmp_pat
     assert r.returncode == 1 and "has no systemd/cambox-tally.service" in r.stderr, r.stderr
 
 
+def test_a_service_tarball_with_a_symlink_is_refused_before_anything_lands(tmp_path):
+    # a crafted (still pinned) release: one installed path is a symlink to a host file
+    env = fake_release_env(tmp_path, service={"systemd/cambox-tally.service": None},
+                           service_links={"systemd/cambox-tally.service": "/etc/passwd"})
+    r = _lib('tally_release_service "$1" "$2"', str(REPO), str(tmp_path / "svc"), env=env)
+    assert r.returncode == 1, r.stdout
+    assert "systemd/cambox-tally.service is not a plain file or directory" in r.stderr, r.stderr
+    assert not any((tmp_path / "svc").rglob("*")), "nothing of a refused tarball is unpacked"
+
+
+def test_a_firmware_tarball_with_a_symlink_is_refused(tmp_path):
+    env = fake_release_env(tmp_path, fw_edit=lambda fw: (fw / "flasher" / "link.py").symlink_to("/etc/passwd"))
+    r = _lib('tally_release_firmware "$1" "$2"', str(REPO), str(tmp_path / "fw"), env=env)
+    assert r.returncode == 1, r.stdout
+    assert "tally-firmware/flasher/link.py is not a plain file or directory" in r.stderr, r.stderr
+    assert not (tmp_path / "fw").exists()
+
+
+def test_a_tarball_tar_cannot_read_names_tars_own_error(tmp_path):
+    env = fake_release_env(tmp_path, service_bytes=b"not a gzip stream\n")
+    r = _lib('tally_release_service "$1" "$2"', str(REPO), str(tmp_path / "svc"), env=env)
+    assert r.returncode == 1, r.stdout
+    assert "tally-release: cannot " in r.stderr and "gzip" in r.stderr, r.stderr   # tar's / gzip's own line
+
+
 def test_the_service_files_land_under_their_paths_and_their_sha_is_readable(tmp_path):
     env = fake_release_env(tmp_path)
     r = _lib('tally_release_service "$1" "$2"', str(REPO), str(tmp_path / "svc"), env=env)

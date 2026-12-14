@@ -62,11 +62,14 @@ def firmware_dir(d, ver="3"):
     return d
 
 
-def fake_release_env(tmp_path, version="9.9.9", fw_version="3", service=None, fw_edit=None, name="fake-tally-release"):
+def fake_release_env(tmp_path, version="9.9.9", fw_version="3", service=None, fw_edit=None, name="fake-tally-release",
+                     service_links=None, service_bytes=None):
     """Publish a release under TMP_PATH/NAME; returns the env that makes the lib use it. SERVICE
     overrides service file texts ({path: text}, None = drop the file); FW_EDIT(dir) may change the
     firmware dir before it is packed (the pin then holds what the tarball holds, the images' pin
-    stays the image built first)."""
+    stays the image built first). SERVICE_LINKS ({path: target}) packs symlink entries into the
+    service tarball (a crafted release); SERVICE_BYTES replaces that tarball's bytes outright (both
+    pinned like any release's)."""
     base = Path(tmp_path) / name
     tag = "v%s" % version
     d = base / tag
@@ -95,6 +98,12 @@ def fake_release_env(tmp_path, version="9.9.9", fw_version="3", service=None, fw
         for rel in sorted(files):
             if files[rel] is not None:
                 t.add(svc_dir / rel, arcname=rel)
+        for rel, target in (service_links or {}).items():
+            info = tarfile.TarInfo(rel)
+            info.type, info.linkname = tarfile.SYMTYPE, target
+            t.addfile(info)
+    if service_bytes is not None:
+        svc_tb.write_bytes(service_bytes)
     assets = [fw_tb.name, svc_tb.name, *IMAGES]
     (d / "SHA256SUMS").write_text("".join("%s  %s\n" % (sha(d / a), a) for a in assets))
     lines = ["TALLY_RELEASE_TAG=%s" % tag, "TALLY_RELEASE_COMMIT=" + "c" * 40,
