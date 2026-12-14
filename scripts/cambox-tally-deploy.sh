@@ -106,6 +106,7 @@ tally_fw_fetch "$LOCAL_TMP/stage/fw" "$ROOT" \
 FW_VER="$(tr -d '[:space:]' < "$LOCAL_TMP/stage/fw/FIRMWARE_VERSION")"
 FW_WANT="$(tally_fw_want "$ROOT")" || { echo "ERROR: scripts/tally-release.pin is unreadable (above) -- nothing was touched" >&2; exit 2; }
 WANT_SHA="$(sha256sum "$LOCAL_TMP/stage/cambox_tally.py" | cut -d' ' -f1)"
+WANT_UNIT="$(sha256sum "$LOCAL_TMP/stage/cambox-tally.service" | cut -d' ' -f1)"
 KEYS=""
 for k in CAMBOX_TALLY_WIFI_SSID CAMBOX_TALLY_WIFI_PASSWORD CAMBOX_TALLY_WIFI_OTA; do
   [ -z "${!k:-}" ] || KEYS="${KEYS:+$KEYS,}${k#CAMBOX_TALLY_WIFI_}"
@@ -133,7 +134,7 @@ if [ "$_rc" != 0 ]; then
 fi
 BLOCK="$(cambox_live_ssh "$(cambox_tally_gather_snippet)" </dev/null)" \
   || { echo "RESULT: installed, but the read-back over ssh failed: run scripts/verify-device.sh ${CAMERA^^} (check (be))" >&2; exit 1; }
-VERDICT="$(cambox_tally_verdict "$BLOCK" "$WANT_SHA" "$FW_WANT")"
+VERDICT="$(cambox_tally_verdict "$BLOCK" "$WANT_SHA $WANT_UNIT" "$FW_WANT")"
 if [ "$VERDICT" != ok ]; then
   echo "RESULT: the read-back FAILS on $CAMERA: $VERDICT" >&2
   exit 1

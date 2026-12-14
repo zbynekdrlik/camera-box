@@ -15,8 +15,8 @@
 #     each overwritten only from the env CAMBOX_TALLY_WIFI_SSID / _PASSWORD / _OTA, otherwise kept.
 #     The file always exists (systemd LoadCredential= fails a unit whose source is missing). The
 #     values never reach argv, a log or stdout;
-#   - the grade verify-device (be) and verify-strih item 42 read: the installed version and every
-#     installed image's sha256 against the tally pin.
+#   - the grade verify-device (be) and verify-strih item 42 read: the installed version, every
+#     installed image's sha256 and the manifest of the whole dir against the tally pin.
 # Sourced; defines functions only.
 
 if ! declare -F tally_release_firmware >/dev/null; then
@@ -115,46 +115,69 @@ print("tally-firmware: %s %s (keys %s)" % (path, "updated: " + ",".join(changed)
 '
 }
 
+# TALLY_FW_MANIFEST_PIPE -- run inside a firmware dir: the sha256 of the sorted `sha256sum` manifest
+# (`<sha>  ./<path>`) of every regular file under it. The box (the gather snippet) and the want side
+# (tally_fw_manifest) run the SAME text, so a flasher or any other file that differs, goes missing or
+# comes extra changes the digest (issue 1599 review: six files that merely exist proved nothing).
+# (coreutils + find only: no xargs, which a minimal box may lack; the release's paths hold no blanks.)
+TALLY_FW_MANIFEST_PIPE="find . -type f -exec sha256sum {} + | LC_ALL=C sort -k 2 | sha256sum | cut -d' ' -f1"
+
+# tally_fw_manifest DIR -> the manifest digest of DIR; rc 1 when DIR is not a directory.
+tally_fw_manifest() {
+    [ -d "${1:?dir required}" ] || { echo "tally-firmware: no firmware dir ${1}" >&2; return 1; }
+    (cd "$1" && bash -c "set -o pipefail; $TALLY_FW_MANIFEST_PIPE")
+}
+
 # tally_fw_want ROOT -> the one line the verdict wants: `<FIRMWARE_VERSION> <tag> <sha of each
-# TALLY_FW_IMAGES entry>`, read from the tally pin (no network). rc 1 when the pin is unreadable.
+# TALLY_FW_IMAGES entry> <manifest>`: the pin's values + the manifest of the pinned firmware dir laid
+# out exactly as tally_fw_install lays it out (the release, fetched once into the tree's cache). rc 1
+# when the pin or the release is unreadable.
 tally_fw_want() {
-    local root="${1:?tree required}" line img sha
+    local root="${1:?tree required}" line img sha x man
     line="$(tally_pin_firmware_version "$root")" || return 1
     line="$line $(tally_pin_tag "$root")" || return 1
     for img in "${TALLY_FW_IMAGES[@]}"; do
         sha="$(tally_pin_sha256 "$root" "$img")" || return 1
         line="$line $sha"
     done
-    printf '%s\n' "$line"
+    x="$(mktemp -d)" || { echo "tally-firmware: mktemp failed" >&2; return 1; }
+    if ! tally_fw_fetch "$x/fw" "$root" || ! tally_fw_install "$x/fw" "$x/root" \
+        || ! man="$(tally_fw_manifest "$x/root$TALLY_FW_DIR")"; then
+        rm -rf "$x"
+        return 1
+    fi
+    rm -rf "$x"
+    printf '%s %s\n' "$line" "$man"
 }
 
 # The remote read of the grade: "FWVER <v|none>", one "FWSHA <image> <sha256|none>" per
-# TALLY_FW_IMAGES entry, "FLASHER <ok|missing>" (both boards' flashers), "CONF <mode>:<owner>|none".
+# TALLY_FW_IMAGES entry, "FWMANIFEST <digest|none>" (TALLY_FW_MANIFEST_PIPE over the whole dir, the
+# flashers included), "CONF <mode>:<owner>|none".
 tally_fw_gather_snippet() {
     local img
     printf '%s' "v=\$(tr -d '[:space:]' < $TALLY_FW_DIR/FIRMWARE_VERSION 2>/dev/null); echo \"FWVER \${v:-none}\"; "
     for img in "${TALLY_FW_IMAGES[@]}"; do
         printf '%s' "s=\$(sha256sum $TALLY_FW_DIR/$img 2>/dev/null | cut -d' ' -f1); echo \"FWSHA $img \${s:-none}\"; "
     done
-    printf '%s' "if [ -f $TALLY_FW_DIR/flasher/esptool.py ] && [ -f $TALLY_FW_DIR/flasher/espota.py ] && [ -f $TALLY_FW_DIR/flasher/serial/__init__.py ] && [ -f $TALLY_FW_DIR/flasher/esp32s3/esptool.py ] && [ -f $TALLY_FW_DIR/flasher/esp32s3/espota.py ] && [ -f $TALLY_FW_DIR/flasher/esp32s3/serial/__init__.py ]; then echo 'FLASHER ok'; else echo 'FLASHER missing'; fi; c=\$(stat -c %a:%U $TALLY_FW_CONF 2>/dev/null); echo \"CONF \${c:-none}\";"
+    printf '%s' "m=\$(cd $TALLY_FW_DIR 2>/dev/null && $TALLY_FW_MANIFEST_PIPE); echo \"FWMANIFEST \${m:-none}\"; "
+    printf '%s' "c=\$(stat -c %a:%U $TALLY_FW_CONF 2>/dev/null); echo \"CONF \${c:-none}\";"
 }
 
 # tally_fw_verdict <gathered block> <the tally_fw_want line> [OWNER] -- "ok" or one reason line.
 # OWNER (root) is the conf's owner the grade wants; only a test passes another.
 tally_fw_verdict() {
-    local block="$1" owner="${3:-root}" ver flasher conf wver wtag got i
+    local block="$1" owner="${3:-root}" ver man conf wver wtag wman got i
     local -a pinned=()
     read -r -a pinned <<<"${2:-}"
-    wver="${pinned[0]:-}" wtag="${pinned[1]:-}"
+    wver="${pinned[0]:-}" wtag="${pinned[1]:-}" wman="${pinned[$((2 + ${#TALLY_FW_IMAGES[@]}))]:-}"
     ver="$(printf '%s\n' "$block" | sed -n 's/^FWVER //p' | head -n 1)"
-    flasher="$(printf '%s\n' "$block" | sed -n 's/^FLASHER //p' | head -n 1)"
+    man="$(printf '%s\n' "$block" | sed -n 's/^FWMANIFEST //p' | head -n 1)"
     conf="$(printf '%s\n' "$block" | sed -n 's/^CONF //p' | head -n 1)"
-    if [ "${#pinned[@]}" != "$((2 + ${#TALLY_FW_IMAGES[@]}))" ]; then
-        echo "the tally pin (scripts/tally-release.pin) is unreadable: nothing to grade against"
-        return 0
-    fi
     if [ -z "$ver" ] || [ "$ver" = "none" ]; then
         echo "no tally firmware under $TALLY_FW_DIR"
+        return 0
+    elif [ "${#pinned[@]}" != "$((3 + ${#TALLY_FW_IMAGES[@]}))" ]; then
+        echo "the tally pin (scripts/tally-release.pin) is unreadable, or its pinned firmware is: nothing to grade against"
         return 0
     elif [ "$ver" != "$wver" ]; then
         echo "tally firmware v$ver installed, the tally pin $wtag carries v$wver"
@@ -170,8 +193,10 @@ tally_fw_verdict() {
             return 0
         fi
     done
-    if [ "$flasher" != "ok" ]; then
-        echo "the flashers under $TALLY_FW_DIR/flasher are incomplete"
+    if [ -z "$man" ] || [ "$man" = "none" ]; then
+        echo "the firmware dir $TALLY_FW_DIR could not be read"
+    elif [ "$man" != "$wman" ]; then
+        echo "the firmware dir $TALLY_FW_DIR is not the pinned release's (manifest sha256 ${man:0:12}, the tally pin $wtag says ${wman:0:12}): a flasher or another file differs, is missing or is extra"
     elif [ "$conf" != "600:$owner" ]; then
         echo "$TALLY_FW_CONF is '${conf:-none}', want 600:$owner"
     else
