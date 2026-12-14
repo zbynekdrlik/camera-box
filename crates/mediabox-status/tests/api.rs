@@ -7,7 +7,7 @@ use common::{closed_port, silent_server, status_server, FakeBox};
 use serde_json::{json, Value};
 
 const IDENTITY: &str =
-    r#"{"name": "cam5", "venue": "snv", "addresses": ["10.77.9.65", "10.77.7.115"]}"#;
+    r#"{"name": "cam5", "venue": "snv", "addresses": ["10.77.9.65", "192.0.2.115"]}"#;
 
 /// A cambox-like manifest: capture (its status says version + health + state), an intercom-like
 /// loopback service (`healthy`), a relay with a `--version` command and two units, an OBS-like user unit
@@ -43,7 +43,7 @@ fn manifest(b: &FakeBox, capture_status: &str, ic_status: &str) -> Value {
         ],
         "machines": [
             {"name": "cam5", "status_url": "http://10.77.9.65:8893/api/status"},
-            {"name": "strih-snv", "status_url": "http://10.77.9.202:8893/api/status"}
+            {"name": "strih-snv", "status_url": "http://192.0.2.202:8893/api/status"}
         ]
     })
 }
@@ -108,7 +108,7 @@ fn the_status_is_the_contract_v2_machine_service() {
     assert_eq!(doc["contract"], 2);
     assert_eq!(
         doc["machine"],
-        json!({"name": "cam5", "addresses": ["10.77.9.65", "10.77.7.115"]})
+        json!({"name": "cam5", "addresses": ["10.77.9.65", "192.0.2.115"]})
     );
     // section 3: on, never switchable
     assert_eq!(doc["state"], "on");
@@ -326,7 +326,7 @@ fn machines_is_the_venue_list() {
         doc,
         json!([
             {"name": "cam5", "status_url": "http://10.77.9.65:8893/api/status"},
-            {"name": "strih-snv", "status_url": "http://10.77.9.202:8893/api/status"}
+            {"name": "strih-snv", "status_url": "http://192.0.2.202:8893/api/status"}
         ])
     );
 }
@@ -607,15 +607,15 @@ fn parallel_reads_share_one_gather_and_a_short_cache() {
 fn a_dante_leg_without_its_address_in_the_identity_is_a_warning() {
     for (identity, warned) in [
         (
-            r#"{"name":"strih-snv","venue":"snv","addresses":["10.77.9.202"],"dante":"dhcp"}"#,
+            r#"{"name":"strih-snv","venue":"snv","addresses":["192.0.2.202"],"dante":"dhcp"}"#,
             true,
         ),
         (
-            r#"{"name":"strih-snv","venue":"snv","addresses":["10.77.9.202","10.77.7.115"],"dante":"dhcp","dante_address":"10.77.7.115"}"#,
+            r#"{"name":"strih-snv","venue":"snv","addresses":["192.0.2.202","192.0.2.115"],"dante":"dhcp","dante_address":"192.0.2.115"}"#,
             false,
         ),
         (
-            r#"{"name":"strih-snv","venue":"snv","addresses":["10.77.9.202"],"dante":"none"}"#,
+            r#"{"name":"strih-snv","venue":"snv","addresses":["192.0.2.202"],"dante":"none"}"#,
             false,
         ),
     ] {
@@ -634,7 +634,7 @@ fn a_dante_leg_without_its_address_in_the_identity_is_a_warning() {
         if !warned && identity.contains("dante_address") {
             assert_eq!(
                 doc["machine"]["addresses"],
-                json!(["10.77.9.202", "10.77.7.115"])
+                json!(["192.0.2.202", "192.0.2.115"])
             );
         }
     }

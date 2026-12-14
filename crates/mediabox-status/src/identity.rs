@@ -105,12 +105,12 @@ mod tests {
     #[test]
     fn a_generated_identity_parses() {
         let id = parse(
-            r#"{"name":"strih-snv","venue":"snv","addresses":["10.77.9.202","10.77.7.115"]}"#,
+            r#"{"name":"strih-snv","venue":"snv","addresses":["192.0.2.202","192.0.2.115"]}"#,
         )
         .unwrap();
         assert_eq!(id.name, "strih-snv");
         assert_eq!(id.venue, "snv");
-        assert_eq!(id.addresses, ["10.77.9.202", "10.77.7.115"]);
+        assert_eq!(id.addresses, ["192.0.2.202", "192.0.2.115"]);
         let id =
             parse(r#"{"name":"cam2","venue":"snv","addresses":["10.77.9.62"],"later":1}"#).unwrap();
         assert_eq!(id.name, "cam2", "an unknown field is ignored");
@@ -172,25 +172,25 @@ mod tests {
 
     #[test]
     fn the_dante_leg() {
-        let base = r#""name":"strih-snv","venue":"snv","addresses":["10.77.9.202","10.77.7.115"]"#;
+        let base = r#""name":"strih-snv","venue":"snv","addresses":["192.0.2.202","192.0.2.115"]"#;
         let ok = |extra: &str| parse(&format!("{{{base}{extra}}}"));
         assert!(ok(r#","dante":"dhcp""#).unwrap().dante_address_missing());
-        assert!(!ok(r#","dante":"dhcp","dante_address":"10.77.7.115""#)
+        assert!(!ok(r#","dante":"dhcp","dante_address":"192.0.2.115""#)
             .unwrap()
             .dante_address_missing());
         assert!(!ok(r#","dante":"none""#).unwrap().dante_address_missing());
         assert!(!ok("").unwrap().dante_address_missing(), "not said");
-        assert!(!ok(r#","dante":"fixed","dante_address":"10.77.7.115""#)
+        assert!(!ok(r#","dante":"fixed","dante_address":"192.0.2.115""#)
             .unwrap()
             .dante_address_missing());
         for (extra, needle) in [
             (r#","dante":"fixed""#, "without its dante_address"),
             (r#","dante":"wifi""#, "not none, dhcp or fixed"),
             (
-                r#","dante":"none","dante_address":"10.77.7.115""#,
+                r#","dante":"none","dante_address":"192.0.2.115""#,
                 "without a Dante leg",
             ),
-            (r#","dante_address":"10.77.7.115""#, "without a Dante leg"),
+            (r#","dante_address":"192.0.2.115""#, "without a Dante leg"),
             (
                 r#","dante":"dhcp","dante_address":"10.77.7.9""#,
                 "not one of the addresses",
