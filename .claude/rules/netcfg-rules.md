@@ -13,7 +13,11 @@ paths:
 Owner 25.11.2026 (network#18): a network problem or a configuration change at SNV or PP must FAIL
 the rig test, so it gets fixed. `scripts/netcfg-rules.sh --venue snv|pp` reads every MikroTik of
 the venue once and exits 3 on any hard finding; the SNV full-path E2E runs it as the `[0/8] venue
-network rules gate` right after the disk preflight, before the DanteSync gate.
+network rules check` right after the disk preflight, before the DanteSync gate. **REPORT-ONLY in the
+E2E since 14.12.2026** (owner: "test sa ma zastavit az ked realne nieco spadne nejaky frame alebo
+zvuk"): its rows land in the run log, a FAIL prints `NETCFG-RULES-REPORT-ONLY` and the run goes on.
+Two owner-ordered router_snv changes (12:03, 13:34) had each refused a release E2E without touching
+the rig. A drift is still recorded with `--capture` + a PR once the network owner confirms it.
 
 ## Files
 
@@ -130,4 +134,4 @@ user that owns the key, the export copies and this file (newlevel on dev1).
 
 ## Router entry (moved from CLAUDE.md, issue 1552)
 
-- Venue network RULE gate of the rig test, SNV + PP (issue 1554: `scripts/netcfg-rules.sh --venue snv|pp`, one read-only ssh call per MikroTik of verified commands only, the pure `scripts/netcfg_rules.py` + facts `scripts/netcfg-venues.json`; IGMP, RSTP edge + topology changes, HW offload, Dante QoS, the Dante DHCP pool, PTP mirror, export drift by a committed HASH (the public repo never holds the export text); FAIL = exit 3, the E2E `[0/8]` row; PP via `-J companion-pp` as `snv`, never on a timer) → `.claude/rules/netcfg-rules.md` (auto-loads on its `paths:`)
+- Venue network RULE gate of the rig test, SNV + PP (issue 1554: `scripts/netcfg-rules.sh --venue snv|pp`, one read-only ssh call per MikroTik of verified commands only, the pure `scripts/netcfg_rules.py` + facts `scripts/netcfg-venues.json`; IGMP, RSTP edge + topology changes, HW offload, Dante QoS, the Dante DHCP pool, PTP mirror, export drift by a committed HASH (the public repo never holds the export text); FAIL = exit 3, a REPORT-ONLY E2E `[0/8]` row since 14.12.2026 (the run stops only on a real loss); PP via `-J companion-pp` as `snv`, never on a timer) → `.claude/rules/netcfg-rules.md` (auto-loads on its `paths:`)
