@@ -372,6 +372,9 @@ def test_the_agent_fact_is_pinned(tmp_path, text, needle):
     (BOX.replace("MEDIABOX_DANTE_IP=none", "MEDIABOX_DANTE_IP=10.0.0.5"), "MEDIABOX_DANTE_IP is the LAN address"),
     (BOX.replace("MEDIABOX_DANTE_IP=none\n", ""), "MEDIABOX_DANTE_IP is missing"),
     (BOX.replace("10.0.0.5", "169.254.0.5"), "is not a unicast IPv4 address"),
+    # like the agent's is_rig_ipv4 (identity.rs): the limited broadcast is no machine's address
+    (BOX.replace("10.0.0.5", "255.255.255.255"), "is not a unicast IPv4 address"),
+    (BOX.replace("MEDIABOX_DANTE_IP=none", "MEDIABOX_DANTE_IP=255.255.255.255"), "MEDIABOX_DANTE_IP"),
     (BOX.replace("capture mediabox-status", "capture"), "must include mediabox-status"),
     (BOX.replace("capture mediabox-status", "capture capture mediabox-status"), "names a service twice"),
     (BOX.replace("capture mediabox-status", "ghost mediabox-status"), "names 'ghost', which has no"),
