@@ -23,7 +23,8 @@ Map's four additions accepted in 7709208480.
   `SERVICE_VERSION` (`status` | `self` | `command:<abs> [args]` | `file:<abs> [key]`),
   `SERVICE_SWITCHABLE` (`no` for the agent and what keeps the box reachable or in time: dsync).
 - `scripts/mediabox-boxes/<name>.env`: one file per BOX: `MEDIABOX_NAME` (= stem = node name),
-  `MEDIABOX_VENUE`, `MEDIABOX_LAN_IP`, `MEDIABOX_SERVICES` (must include `mediabox-status`).
+  `MEDIABOX_VENUE`, `MEDIABOX_LAN_IP`, `MEDIABOX_ROOT` (`ro` for the camera boxes, `rw` for the OBS boxes
+  and besiedka), `MEDIABOX_SERVICES` (must include `mediabox-status`).
 - The strih-boxes grammar (parsed, never sourced; every key required; unsafe characters refused).
 - `scripts/mediabox_manifest.py --box NAME --out /etc/mediabox/services.json` writes one box's manifest
   (`--all-dir DIR` every box, `--check` validate only). Its reader is `crates/mediabox-status/src/manifest.rs`;
@@ -57,8 +58,18 @@ Map's four additions accepted in 7709208480.
 - **Read-only root = the ro-window doctrine** (`ro-window.md`): off = `stop` BEFORE the window, inside it
   only `disable --no-reload` + the mask link (on: link removed, `unmask --no-reload`, `enable --no-reload`),
   the close = `sync -f /`, `mount -o remount,ro /`, `findmnt` read back (only `ro` passes, no retry),
-  `daemon-reload`, and `start` only after a verified close. A failed close starts nothing and is a loud
-  500. An already-settled request opens no window.
+  `daemon-reload`, and `start` only after a verified close. A failed close runs NOTHING after it (not even
+  `daemon-reload`) and is a loud 500 naming the writers (`fuser -vm /` by the ACCESS shape) and the
+  deleted-but-open holders (a `/proc` scan). A failed rw remount reads the mode back and closes a root
+  that landed rw anyway.
+- **Settled = for good**: off is settled only when every unit is masked (loaded AND on disk) and not
+  running (a merely disabled or runtime-masked unit gets the mask); on only when enabled for good and
+  active. When the unit files are already in place only the stop / start runs: no window.
+- **A ro box (`root: ro`) whose root reads rw** (another tool's window, e.g. a deploy-fleet swap, or the
+  stuck-writable state) is a status problem, and a switch with work to do is refused 409 before
+  anything is touched. The agent's own lock covers only itself; the shell sites take no shared lock.
+- **A switch always runs to the end**: it runs in its own task owning the single-change lock (hyper drops
+  a handler whose caller hangs up), and a SIGTERM waits for it (`TimeoutStopSec=300` in the unit).
 - **The unit keeps the HOST mount namespace**: no ProtectSystem / ProtectHome / PrivateTmp / ReadWritePaths
   (each gives the service its own mount namespace, where the remount + `findmnt` act on the service's
   view of `/`). `tests/unit_file.rs` bans them.
@@ -71,10 +82,14 @@ Map's four additions accepted in 7709208480.
   `findmnt`, `sync`, `ip`, `getent`) first on its PATH, sharing one fake box (`tests/common/mod.rs`): the
   stub `mount` makes the fake `rootfs/` read-only while the root reads `ro`, so a mask written outside
   the window fails; a mask is loaded (`LoadState=masked`, a start refused) only after `daemon-reload`.
-- CI: Lint `Clippy (mediabox-status)`, Test `Run tests (mediabox-status)`, Build uploads
+  Knobs (files in `knobs/`) inject failures: `rw_refuse`, `rw_lies`, `ro_busy`, `ro_lies`, `findmnt_fail`,
+  `findmnt_rc`, `<verb>_sleep`, `fail-<verb>`, `noop-<verb>`, `fuser_out`. The harness stops the agent
+  with SIGTERM (its graceful stop; under `cargo llvm-cov` the binary's profile is written only then).
+- CI: Lint `Clippy (mediabox-status)`, Test `Run tests (mediabox-status)`, Coverage
+  `Coverage (mediabox-status)` (its own `--fail-under-lines 90`; 94.4 % measured 14.12.2026), Build uploads
   `mediabox-status-linux-amd64`; the on-demand mutation job runs the crate separately (its package has no
-  `probe` / `jxs` features).
+  `probe` / `jxs` features). A local `cargo mutants -p mediabox-status` run: 227 mutants, 0 missed.
 
 ## Router entry
 
-- The media-box agent `mediabox-status` (issue 1602: `:8893` status + machines + the per-service switch, the services facts in `scripts/mediabox-services/` + `scripts/mediabox-boxes/`, the manifest generator, the control-dir mask, the ro window, the host mount namespace) → `.claude/rules/mediabox-status.md` (auto-loads on its `paths:`)
+- The media-box agent `mediabox-status` (issue 1602: `:8893` status + machines + the per-service switch, the services facts in `scripts/mediabox-services/` + `scripts/mediabox-boxes/`, the manifest generator, the control-dir mask, the ro window, the declared root mode, the host mount namespace, a switch that always runs to the end) → `.claude/rules/mediabox-status.md` (auto-loads on its `paths:`)
