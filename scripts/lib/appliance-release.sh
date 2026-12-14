@@ -43,6 +43,11 @@ appliance_releases() { printf 'noble resolute'; }
 #   kernel_flavour       the kernel line meta create-usb installs and holds (the lowlatency meta)
 #   kernel_image_meta    the image meta the flavour depends on; its Depends names the ONE kernel image
 #   kernel_headers_meta  the headers meta the flavour depends on
+#   time_daemon_meta     the metapackage that depends on a time daemon, purged BEFORE the #591
+#                        timesync purge (empty = none): resolute's ubuntu-minimal Depends
+#                        `chrony | time-daemon`, and apt 3 keeps that satisfied by INSTALLING another
+#                        provider for each one purged (chrony -> ntpsec -> chrony, live build
+#                        14.12.2026); noble's ubuntu-minimal has no such dependency and stays.
 appliance_release_value() {
   case "${1:-}:${2:-}" in
     noble:version_id) printf '24.04' ;;
@@ -50,11 +55,13 @@ appliance_release_value() {
     noble:kernel_flavour) printf 'linux-lowlatency-hwe-24.04' ;;
     noble:kernel_image_meta) printf 'linux-image-generic-hwe-24.04' ;;
     noble:kernel_headers_meta) printf 'linux-headers-generic-hwe-24.04' ;;
+    noble:time_daemon_meta) printf '' ;;
     resolute:version_id) printf '26.04' ;;
     resolute:debootstrap_script) printf 'gutsy' ;;
     resolute:kernel_flavour) printf 'linux-lowlatency-7.0' ;;
     resolute:kernel_image_meta) printf 'linux-image-generic-7.0' ;;
     resolute:kernel_headers_meta) printf 'linux-headers-generic-7.0' ;;
+    resolute:time_daemon_meta) printf 'ubuntu-minimal' ;;
     *) return 1 ;;
   esac
 }

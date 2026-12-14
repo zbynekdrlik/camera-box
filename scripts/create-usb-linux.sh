@@ -566,10 +566,14 @@ NOKERNEL_EOF
 # belt-and-suspenders (a no-op when absent).
 # Issue 1598: resolute's debootstrap ships chrony (ubuntu-minimal Depends: chrony | time-daemon), and
 # apt 3's solver keeps that dependency satisfied by INSTALLING another time-daemon when one is purged
-# (live build 14.12.2026: purge chrony -> ntpsec in, purge ntpsec -> chrony back). Noble's apt 2.8
-# removes ubuntu-minimal instead. Purge the metapackage FIRST (its dependencies stay installed), so the
-# loop never pulls a daemon back in on either release; the verification below checks none is left.
-apt-get purge -y ubuntu-minimal 2>/dev/null || true
+# (live build 14.12.2026: purge chrony -> ntpsec in, purge ntpsec -> chrony back). Purge the
+# metapackage the release table names FIRST (its dependencies stay installed), so the loop never pulls
+# a daemon back in; noble's ubuntu-minimal has no time-daemon dependency, the table names none and it
+# stays. The verification below checks no daemon is left.
+_TD_META="$(appliance_release_value "$APPLIANCE_RELEASE" time_daemon_meta)"
+if [ -n "$_TD_META" ]; then
+    apt-get purge -y "$_TD_META" 2>/dev/null || true
+fi
 for _ts in systemd-timesyncd chrony ntp ntpsec openntpd; do
     systemctl disable --now "$_ts" 2>/dev/null || true
     apt-get purge -y "$_ts" 2>/dev/null \

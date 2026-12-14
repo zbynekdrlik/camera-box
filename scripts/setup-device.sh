@@ -1561,10 +1561,14 @@ echo -e "${GREEN}[17/${TOTAL_STEPS}] Installing dantesync...${NC}"
 # (normally absent -> a no-op purge). Runs in the rw window (the ro conversion is STEP 18); a masked
 # /dev/null symlink backstops each so a stray re-install can't silently re-activate it. The (r)
 # check in verify-device.sh hard-fails a box on which ANY of these is still installed/active/enabled.
-# Issue 1598: purge the ubuntu-minimal metapackage first (Depends: chrony | time-daemon): on resolute
-# apt 3's solver otherwise INSTALLS another time-daemon for every one purged (chrony -> ntpsec -> chrony);
-# noble's apt 2.8 removed the metapackage itself. Its dependencies stay installed.
-apt-get purge -y ubuntu-minimal 2>/dev/null || true
+# Issue 1598: purge the metapackage the release table names first (resolute: ubuntu-minimal, Depends
+# chrony | time-daemon -- apt 3's solver otherwise INSTALLS another time-daemon for every one purged,
+# chrony -> ntpsec -> chrony); noble's ubuntu-minimal has no such dependency, none is named and it
+# stays. Its dependencies stay installed.
+_TD_META="$(appliance_release_value "$BOX_RELEASE" time_daemon_meta)"
+if [ -n "$_TD_META" ]; then
+    apt-get purge -y "$_TD_META" 2>/dev/null || true
+fi
 for _ts in systemd-timesyncd chrony ntp ntpsec openntpd; do
     systemctl disable --now "$_ts" 2>/dev/null || true
     apt-get purge -y "$_ts" 2>/dev/null \
