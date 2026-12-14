@@ -797,3 +797,44 @@ fn a_hung_user_unit_read_never_holds_the_status() {
         "the others are read"
     );
 }
+
+#[test]
+fn the_per_service_deadline_ends_a_read_that_never_finishes() {
+    // Every other stall ends on its own bound (the probe's, the version command's, systemctl's); a
+    // version marker file that is a FIFO nobody writes has none, so only SERVICE_DEADLINE ends it.
+    let mut b = FakeBox::new();
+    b.add_user("operator");
+    b.unit("system", "capture.service", true, "active");
+    let fifo = b.path().join("version-fifo");
+    assert!(std::process::Command::new("mkfifo")
+        .arg(&fifo)
+        .status()
+        .unwrap()
+        .success());
+    let cap = status_server(r#"{"health":"ok"}"#);
+    let mut m = manifest(&b, &format!("http://{cap}/v"), "http://127.0.0.1:1/i");
+    m["services"][0]["version"] =
+        json!({"from": "file", "path": fifo.display().to_string(), "key": null});
+    b.write_manifest(&m);
+    b.write_identity(IDENTITY);
+    b.start();
+    let t0 = std::time::Instant::now();
+    let (code, doc) = b.get("/api/status");
+    let took = t0.elapsed();
+    assert_eq!(code, 200);
+    assert!(
+        took < std::time::Duration::from_millis(2500),
+        "answered after {took:?}"
+    );
+    assert!(
+        took >= std::time::Duration::from_millis(1900),
+        "it was the 2 s deadline that ended it: {took:?}"
+    );
+    assert!(
+        doc["problems"]
+            .to_string()
+            .contains("read timed out after 2000 ms"),
+        "{doc}"
+    );
+    assert_eq!(service(&doc, "capture")["version"], Value::Null);
+}
