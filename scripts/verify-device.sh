@@ -246,7 +246,9 @@
 #       enabled and active (scripts/lib/cambox-tally.sh).
 #   (aw) fleet kernel line (issue 1446) -- HARD FAIL: linux-lowlatency-hwe-24.04 installed (dpkg
 #        Status install|hold ok installed), the running kernel booted with preempt=full, and uname -r
-#        = the image the installed linux-image-generic-hwe-24.04 meta depends on. Read in one ssh
+#        = the image the installed linux-image-generic-hwe-24.04 meta depends on (issue 1598: on a
+#        resolute box linux-lowlatency-7.0 / linux-image-generic-7.0, the box's own release from its
+#        os-release through scripts/lib/appliance-release.sh; another release FAILs). Read in one ssh
 #        gather and graded by rt_kernel_line_verdict (scripts/lib/rt-kernel-plan.sh, the ONE kernel
 #        decision create-usb-linux.sh installs). A box off the line is moved by
 #        scripts/rt-kernel-upgrade.sh --box <ip> (reboot-class, owner-approved per box), never by
@@ -1098,7 +1100,8 @@ Checks:
       scripts/cambox_tally.py and cambox-tally.service is enabled and active
   (aw) fleet kernel line (issue 1446): linux-lowlatency-hwe-24.04 installed (held reads installed),
       the running kernel booted with preempt=full, and uname -r = the image the installed
-      linux-image-generic-hwe-24.04 meta depends on; a box off the line is moved by
+      linux-image-generic-hwe-24.04 meta depends on (resolute: linux-lowlatency-7.0 /
+      linux-image-generic-7.0, by the box's os-release, issue 1598); a box off the line is moved by
       scripts/rt-kernel-upgrade.sh --box <ip> (reboot-class, owner-approved), never setup-device.sh
 
 Env: KERNEL_PIN (optional exact running-kernel pin), NDI_VERSION_PIN (default 6.3.2),
@@ -2174,7 +2177,8 @@ else
 fi
 
 # (aw) fleet kernel line (issue 1446) -- HARD FAIL -------------------------------------------------
-# Every cambox runs ONE kernel line: the HWE image + lowlatency-kernel (preempt=full), installed as
+# Every cambox runs ONE kernel line per release (issue 1598: the gather names the box's os-release
+# release; resolute = linux-lowlatency-7.0): the HWE image + lowlatency-kernel (preempt=full), installed as
 # linux-lowlatency-hwe-24.04 (rt_kernel_flavour, the decision create-usb-linux.sh installs and
 # scripts/rt-kernel-upgrade.sh plans). A box built from an old stick boots the GA 6.8 line, which (k)
 # and (av) cannot see. One read-only ssh gather of the running kernel, the boot command line and the

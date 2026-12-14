@@ -59,7 +59,8 @@ fn provisioning_holds_the_appliance_kernel() {
     // bare `apt-mark hold` substring, which an explanatory comment would also satisfy. issue 1446:
     // the held metas are rt_kernel_line_held_metas, the set the base image holds; no `apt-mark hold`
     // line may name the GA 6.8 meta `linux-image-generic` (a whole word, so `-hwe-24.04` is fine).
-    const HOLD_CMD: &str = "apt-mark hold $(rt_kernel_line_held_metas)";
+    // issue 1598: the line of the box's own release (BOX_RELEASE, read from its os-release).
+    const HOLD_CMD: &str = "apt-mark hold $(rt_kernel_line_held_metas \"$BOX_RELEASE\")";
     for script in SETUP_SCRIPTS {
         let body = read(script);
         assert!(
@@ -315,7 +316,8 @@ fn extract_shell_function(script: &str, name: &str) -> Option<String> {
 ///    scripts/lib/rt-kernel-plan.sh), so it holds that line's metas, never the GA 6.8 ones.
 #[test]
 fn base_image_builder_holds_the_appliance_kernel() {
-    const HOLD_CMD: &str = "apt-mark hold $(rt_kernel_line_held_metas)";
+    // issue 1598: the line of the release the image is built for (the chroot setup.sh's $1)
+    const HOLD_CMD: &str = "apt-mark hold $(rt_kernel_line_held_metas \"$APPLIANCE_RELEASE\")";
     const GA_HOLD_CMD: &str =
         "apt-mark hold linux-image-generic linux-headers-generic linux-generic";
     let body = read(BASE_IMAGE_BUILDER);

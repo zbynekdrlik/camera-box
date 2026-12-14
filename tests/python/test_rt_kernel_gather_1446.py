@@ -207,6 +207,7 @@ def test_the_lib_sources_alone_under_strict_mode_from_any_cwd(tmp_path):
 
 def test_setup_device_warns_a_hold_that_did_not_land():
     src = (REPO / "scripts" / "setup-device.sh").read_text()
-    hold = src.index("apt-mark hold $(rt_kernel_line_held_metas)")
-    call = src.index('RT_UNHELD="$(rt_kernel_line_unheld_metas)"', hold)
+    # issue 1598: both name the box's own release
+    hold = src.index('apt-mark hold $(rt_kernel_line_held_metas "$BOX_RELEASE")')
+    call = src.index('RT_UNHELD="$(rt_kernel_line_unheld_metas "$BOX_RELEASE")"', hold)
     assert "warn " in src[call:src.index("\n", src.index("\n", call) + 1)], src[call:call + 300]
