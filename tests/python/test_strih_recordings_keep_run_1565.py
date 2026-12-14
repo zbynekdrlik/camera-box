@@ -1102,7 +1102,8 @@ def test_only_processes_named_exactly_obs_are_counted(tmp_path):
                 # ("coreutils: unknown program", CI 14.12.2026). `; :` keeps bash from exec'ing the sleep.
                 exe.write_bytes(pathlib.Path("/bin/bash").resolve().read_bytes())
                 exe.chmod(0o755)
-            procs.append(subprocess.Popen([name, "-c", "sleep 60; :"], executable=str(exe)))
+            # its own session, so the finally below kills the forked `sleep` too, never leaving it orphaned
+            procs.append(subprocess.Popen([name, "-c", "sleep 60; :"], executable=str(exe), start_new_session=True))
             # the kernel names the process (comm) inside execve, after a vfork parent may already run on
             comm, deadline = "", time.time() + 5
             while time.time() < deadline:
@@ -1116,7 +1117,7 @@ def test_only_processes_named_exactly_obs_are_counted(tmp_path):
             assert (r.returncode, r.stdout) == (0, want + "\n"), (name, r.stderr)
     finally:
         for p in procs:
-            p.kill()
+            os.killpg(p.pid, signal.SIGKILL)
             p.wait()
 
 
