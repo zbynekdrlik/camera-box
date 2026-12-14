@@ -38,7 +38,8 @@ def _setup_sh(text):
 
 def test_the_image_purges_ubuntu_minimal_before_the_daemon_loop():
     setup = _code(_setup_sh(CREATE_USB.read_text()))
-    assert setup.count(LOOP) == 1
+    # the purge loop, then the verification loop over the same set (the third test below)
+    assert setup.count(LOOP) == 2
     assert 0 <= setup.find(META_PURGE) < setup.find(LOOP), "ubuntu-minimal goes first"
 
 
