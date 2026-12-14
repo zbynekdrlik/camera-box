@@ -26,8 +26,8 @@
 #          stats + output-stats versions (removed when either is unreadable; issue 1302).
 # STEP 1 (tree): the committed scripts/ systemd/ vendor/realtek-r8152 Cargo.toml + the program-audio sampler's
 #          vendored dock headers (strih_lx_tree_paths, issue 1404) of this checkout (archive of HEAD) + the
-#          pinned intercom and shading releases, their sha256 verified (scripts/intercom-release.pin, scripts/shading-release.pin, issue 1487) + the
-#          generated run-setup.sh -> /stage/repo.
+#          pinned intercom, shading and tally releases, their sha256 verified (scripts/intercom-release.pin, scripts/shading-release.pin,
+#          issue 1487; scripts/tally-release.pin, issue 1599) + the generated run-setup.sh -> /stage/repo.
 # STEP 2 (preflight): the box must be the fact file's host ('hostname' == STRIH_HOSTNAME),
 #          and no previous install may run:  if pgrep -x setup-strih.sh >/dev/null; then echo alive; else echo idle; fi
 #          and no broadcast may be LIVE: the shared rig-busy guard stray_session_check_assert
