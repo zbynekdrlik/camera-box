@@ -43,6 +43,8 @@ pub struct AppState {
     pub cfg: Arc<Config>,
     pub run_id: Arc<str>,
     pub cache: Arc<std::sync::Mutex<StatusCache>>,
+    /// What the journal was last told (crate::changelog): a line only when something changes.
+    pub changes: Arc<std::sync::Mutex<crate::changelog::ChangeLog>>,
 }
 
 impl AppState {
@@ -51,6 +53,7 @@ impl AppState {
             cfg: Arc::new(cfg),
             run_id,
             cache: Arc::new(std::sync::Mutex::new(StatusCache::default())),
+            changes: Arc::new(std::sync::Mutex::new(crate::changelog::ChangeLog::default())),
         }
     }
 
@@ -75,6 +78,12 @@ impl AppState {
         let st = self.clone();
         tokio::spawn(async move {
             let doc = Arc::new(status::machine_status(&st.cfg, &st.run_id).await);
+            let lines = st
+                .changes
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .observe(&doc, std::time::Instant::now());
+            crate::changelog::emit(&lines);
             {
                 let mut c = st.cache();
                 c.last = Some((std::time::Instant::now(), doc.clone()));
