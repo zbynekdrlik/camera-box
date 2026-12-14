@@ -9,7 +9,8 @@ files to the box from the facts in this repo, never by hand:
                                 URL, how its version is read) and the venue's machines. Read by the machine
                                 service (crates/mediabox-status/src/manifest.rs; a Rust test runs THIS program
                                 over the real facts and loads every manifest it writes).
-  /etc/mediabox/machine.json    the machine identity of contract v2 section 2: {name, venue, addresses}.
+  /etc/mediabox/machine.json    the machine identity of contract v2 section 2: {name, venue, addresses}, plus
+                                the box's Dante leg (dante: none | dhcp | fixed, dante_address when known).
                                 Every service on the box takes machine.name / machine.addresses from it.
 
 The facts (parsed, never sourced -- the grammar of scripts/strih-boxes/*.env):
@@ -326,12 +327,19 @@ def manifest(name, services, boxes):
 
 def identity(name, boxes):
     """The machine identity file of box NAME (contract v2 section 2): its rig name, venue and every
-    address the facts give it on the rig's networks (the LAN, and the Dante side when it is fixed)."""
+    address the facts give it on the rig's networks (the LAN, and the Dante side when it is fixed),
+    plus its Dante leg: "dante" = none | dhcp | fixed and, when fixed, "dante_address". A DHCP leg's
+    address is not known here: the lease hook on the box adds it (issue 1602 step 4), and until then
+    the machine service warns that machine.addresses lacks its Dante side."""
     box = boxes[name]
-    addresses = [box["lan_ip"]]
-    if box["dante_ip"] not in ("none", "dhcp"):
-        addresses.append(box["dante_ip"])
-    return {"name": box["name"], "venue": box["venue"], "addresses": addresses}
+    ident = {"name": box["name"], "venue": box["venue"], "addresses": [box["lan_ip"]]}
+    if box["dante_ip"] in ("none", "dhcp"):
+        ident["dante"] = box["dante_ip"]
+    else:
+        ident["addresses"].append(box["dante_ip"])
+        ident["dante"] = "fixed"
+        ident["dante_address"] = box["dante_ip"]
+    return ident
 
 
 def write_box(out_dir, name, services, boxes):

@@ -358,7 +358,17 @@ pub async fn services_status(
 pub async fn machine_status(cfg: &Config, run_id: &str) -> StatusDoc {
     let mut problems = Vec::new();
     let identity = match identity::load(&cfg.identity_path) {
-        Ok(id) => Some(id),
+        Ok(id) => {
+            if id.dante_address_missing() {
+                problems.push(Problem::warn(format!(
+                    "the machine identity file names no Dante address although {} has a Dante leg \
+                     ({}): machine.addresses lacks its Dante side until the lease hook writes it",
+                    id.name,
+                    id.dante.as_deref().unwrap_or("?")
+                )));
+            }
+            Some(id)
+        }
         Err(e) => {
             problems.push(Problem::bad(format!(
                 "{e}; the machine has no name until setup writes it"
