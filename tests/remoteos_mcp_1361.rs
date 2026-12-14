@@ -1437,9 +1437,9 @@ fn verify_strih_item_8_grades_the_owned_agent_1479() {
 // G2 -- wiring: the setup scripts that still install the agent + verify-strih
 // ------------------------------------------------------------------------------------------------
 
-#[test]
 /// issue 1479: setup-strih is no longer one of them -- remoteos-mcp installs the agent on the OBS boxes
 /// itself (`setup_strih_step_10_never_installs_the_agent_1479`); imag + the cams keep the shared lib.
+#[test]
 fn every_setup_script_installs_remoteos_through_the_shared_lib() {
     for (script, call) in [
         (
