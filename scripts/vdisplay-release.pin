@@ -1,0 +1,12 @@
+# issue 1598: the ONE vdisplay release camera-box installs (vstack#51, zbynekdrlik/vstack: the assets
+# vdisplay-x86_64-linux + vdisplay.service of this tag's GitHub release). Read by
+# scripts/lib/vdisplay-install.sh; each key exactly once, no other line except comments.
+#
+# A pin of its own beside scripts/vstack-release.pin, which stays the tag camera-box BUILDS against
+# (v0.1.40): that tag ships vdisplay 0.1.40, which reads only the one-screen v1 config. The v2
+# `screens` file came with vstack#67 (v0.1.41) and the box-wide `cpus` with v0.1.43, so the
+# installer pins the newest release that reads both. The two sha256 are the release's own asset
+# digests (GitHub `digest`), checked again on the box before anything is installed.
+VDISPLAY_RELEASE_TAG=v0.1.44
+VDISPLAY_BINARY_SHA256=7137a414e7fb33ec898f6fd88cf34681cbcd33b2413d9ae7c69d64aeb128db6d
+VDISPLAY_UNIT_SHA256=f0192a33a49f8ce6c0a1331e02d0c2e23c8ee7c47bf6cce24fd043c78b491480
