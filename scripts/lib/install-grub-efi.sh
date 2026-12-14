@@ -23,6 +23,23 @@
 # not shim-chained either, so these sticks already required Secure Boot off; the cam-box appliances
 # run with it disabled. If a future target needs Secure Boot, that's a separate shim+signed-grub
 # task, not this boot fix.
+# grub_efi_core_modules [grub_modules_dir] -> the module list of the core, space-separated (issue 1598).
+# Every module is required except efi_uga (the pre-GOP EFI 1.x graphics protocol): GRUB 2.14 (Ubuntu
+# 26.04 resolute) no longer ships it, so it is listed only when the modules dir has it -- noble's 2.12
+# dir gives exactly the pre-1598 list. A missing REQUIRED module stays listed, so grub-mkimage fails loud.
+grub_efi_core_modules() {
+    local modules_dir="${1:-/usr/lib/grub/x86_64-efi}" m out=""
+    for m in part_gpt part_msdos fat ext2 normal configfile search search_fs_uuid search_label \
+        linux echo all_video gzio test true loadenv efi_gop efi_uga gfxterm \
+        serial terminal boot reboot halt sleep; do
+        if [ "$m" = efi_uga ] && [ ! -e "$modules_dir/$m.mod" ]; then
+            continue
+        fi
+        out="${out:+$out }$m"
+    done
+    printf '%s\n' "$out"
+}
+
 build_grub_efi_core() {
     local efi_dir="$1"
     local root_uuid="$2"
@@ -44,15 +61,15 @@ set prefix=(\$root)/boot/grub
 configfile \$prefix/grub.cfg
 EOF
 
+    local -a modules
+    read -r -a modules <<<"$(grub_efi_core_modules "$modules_dir")"
     grub-mkimage \
         -O x86_64-efi \
         -d "$modules_dir" \
         -o "$efi_dir/EFI/BOOT/BOOTX64.EFI" \
         -p '(memdisk)/boot/grub' \
         -c "$embed" \
-        part_gpt part_msdos fat ext2 normal configfile search search_fs_uuid search_label \
-        linux echo all_video gzio test true loadenv efi_gop efi_uga gfxterm \
-        serial terminal boot reboot halt sleep
+        "${modules[@]}"
     local rc=$?
     rm -f "$embed"
 
