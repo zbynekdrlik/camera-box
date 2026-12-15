@@ -39,8 +39,7 @@ the intercom preview EITHER on a monitor plugged into his cambox OR on his phone
   the stop kills the group. phones.sh and shading.sh print their totals on TERM. The stop writes
   `$OUTDIR/e2e-load.txt` (the monitors' last rate line, each phone's connections + bytes, the shading
   previews / steps / errors) and prints it. Fail-open and idempotent.
-- `ndi-recv-probe` ships in the `probe-tools-linux-amd64` artifact (ci.yml). The local-build path of
-  recording-e2e.sh does not build it: such a run aborts at the load step by name.
+- `ndi-recv-probe` comes with the pinned probe tools (`CAPTURE_PROBE_TOOLS`, capture-pinned-release.md).
 - `camera_resolve` sets `CAMERA_NAME` / `CAMERA_IP`, which recording-e2e.sh uses for the SOURCE
   camera, so the lib resolves the monitor cameras in a subshell (`_e2e_load_cam_ip`). Pinned by the test.
 

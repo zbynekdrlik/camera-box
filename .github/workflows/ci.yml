@@ -468,71 +468,40 @@ jobs:
       - name: Install dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y libv4l-dev libasound2-dev nasm  # nasm: issue 1387, the jxs feature builds the vendored SVT-JPEG-XS (vstack's jxs/sys/build.rs)
+          sudo apt-get install -y libasound2  # camera-box --version links it
 
       - name: Cache cargo
         uses: Swatinem/rust-cache@v2
         with:
           key: build
 
-      # Issue 1387: the deployed appliance carries the JPEG XS link (`jxs` feature, OFF at run time
-      # unless CAMERA_BOX_JXS_TARGET is set on the box).
-      - name: Build release
-        run: cargo build --release --features jxs
+      # issue 1599: camera-box + its measuring tools are vstack's pinned release. This job proves the
+      # bytes (sha256, the binary's own version + commit) and publishes them as this run's artifacts.
+      - name: Fetch the pinned capture release
+        run: |
+          set -euo pipefail
+          # shellcheck source=scripts/lib/capture-release.sh
+          . scripts/lib/capture-release.sh
+          capture_release_fetch . linux dist
+          capture_release_fetch . probe dist-probe
+          capture_release_check_binary . dist/camera-box
+          capture_release_check_binary . dist-probe/camera-box-probe
 
       - name: Upload binary
         uses: actions/upload-artifact@v4
         with:
           name: camera-box-linux-amd64
-          path: target/release/camera-box
+          path: dist/camera-box
+          if-no-files-found: error
 
-      # The probe/verdict tools require --features probe and are NOT in the appliance
-      # binary above. Build + upload ALL FOUR binaries the recording-e2e harness needs
-      # so a FULL trustworthy rig run can be driven on the dev host WITHOUT a local
-      # Tier-0 build (no-local-builds.md, #133):
-      #   recording-verdict   — the #186/#198 burn-id contiguity verdict (runs on dev1).
-      #   frame-probe         — the cam2 dual-QR painter ground truth (deployed to cam2).
-      #   camera-box          — the PROBE-featured appliance with the #174 cam1-capture
-      #                         burn (deployed to cam1; the clean prod camera-box above
-      #                         has NO burn). Named camera-box-probe in the artifact so
-      #                         it is never confused with the production binary.
-      #   frozen-camera-gate      — #365 freshness gate (default features, no probe deps).
-      #   obs-watchdog-gate       — #391 broadcast-OBS liveness/wedge gate (default features).
-      #   av-restart-sync-gate    — #137 OBS-restart A/V-sync-survival gate (default features).
-      #   zero-loss-restart-gate  — #109 restart-survival ZERO-LOSS gate (default features).
-      #   phase-sync-gate         — #438 4-camera phase-sync offset gate (default features);
-      #                             scripts/phase_sync_calibrate.py (#286) shells out to this
-      #                             instead of reimplementing compute_phase_sync_offsets.
-      - name: Build probe tools (verdict + frame-probe + probe camera-box)
-        run: |
-          cargo build --release --features probe,jxs \
-            --bin recording-verdict --bin frame-probe --bin camera-box
-          cp target/release/camera-box target/release/camera-box-probe
-
-      # Issue 1387: the JPEG XS link's receive/measure tool (runs on strih/dev1, `jxs` feature).
-      - name: Build jxs-recv-probe (issue 1387)
-        run: cargo build --release --features jxs --bin jxs-recv-probe
-
-      - name: Build default-feature gate bins (frozen-camera-gate #365, render-budget-gate #405, obs-watchdog-gate #391, av-restart-sync-gate #137, zero-loss-restart-gate #109, phase-sync-gate #438, mv-fps-gate #771)
-        run: cargo build --release --bin frozen-camera-gate --bin render-budget-gate --bin obs-watchdog-gate --bin av-restart-sync-gate --bin zero-loss-restart-gate --bin phase-sync-gate --bin mv-fps-gate --bin ndi-recv-probe
-
+      # recording-verdict, frame-probe, camera-box-probe (the probe-featured camera-box with the capture
+      # burn, never the production binary), jxs-recv-probe, ndi-recv-probe and the gate programs.
       - name: Upload probe tools
         uses: actions/upload-artifact@v4
         with:
           name: probe-tools-linux-amd64
-          path: |
-            target/release/recording-verdict
-            target/release/frame-probe
-            target/release/camera-box-probe
-            target/release/frozen-camera-gate
-            target/release/render-budget-gate
-            target/release/obs-watchdog-gate
-            target/release/av-restart-sync-gate
-            target/release/zero-loss-restart-gate
-            target/release/phase-sync-gate
-            target/release/mv-fps-gate
-            target/release/jxs-recv-probe
-            target/release/ndi-recv-probe
+          path: dist-probe/
+          if-no-files-found: error
 
       # Issue 1602: the media-box machine service (crates/mediabox-status), installed on every media box by setup.
       - name: Build mediabox-status (issue 1602)
@@ -547,48 +516,32 @@ jobs:
 
   windows-probe:
     name: Windows probe build (recording-verdict.exe + obs-watchdog-gate.exe + obs-self-heal-gate.exe)
-    # #193: build recording-verdict for WINDOWS so the recording decode runs ON stream.lan
-    # (stream-snv) where the multi-GB OBS recording already lives — never downloaded to slow
-    # dev1 (the root of the slow transfers + the #187 OOM + the disk drain). recording-verdict
-    # is pure Rust (ffmpeg/ffprobe spawn + rqrr + image, all cross-platform); the Linux-only
-    # appliance/hardware-glue crates (v4l/alsa/cpal/evdev/drm/libc-ioctl) are confined to
-    # cfg(target_os="linux") in Cargo.toml + src so the verdict cross-builds clean here.
-    # ffmpeg/ffprobe are NOT bundled — they are already installed on stream.lan (winget;
-    # ffmpeg 8.0.1 on PATH at C:\Users\newlevel\AppData\Local\Microsoft\WinGet\Links).
+    # #193: recording-verdict runs ON the box that holds the recording. issue 1599: the three programs
+    # are vstack's pinned release; this job proves their sha256 and that they run on Windows.
     runs-on: windows-2022
     steps:
+      # the pin and the lib are read by bash: no CRLF checkout
+      - name: Check out with LF line ends
+        run: git config --global core.autocrlf false
+
       - uses: actions/checkout@v4
 
-      - name: Install Rust
-        uses: dtolnay/rust-toolchain@stable
-
-      - name: Cache cargo
-        uses: Swatinem/rust-cache@v2
-        with:
-          key: windows-probe
-
-      # Only the verdict bin is built with the probe feature — the other probe bins (frame-probe /
-      # camera-box) drive Linux hardware (/dev/fb0, v4l, NDI on Linux) and are NOT needed on the
-      # stream box, so they are deliberately excluded from this Windows build.
-      #
-      # #411: obs-watchdog-gate AND obs-self-heal-gate are ALSO built here (default features, no
-      # probe deps) — the Windows-local self-heal Task Scheduler job
-      # (scripts/obs-self-heal-install.sh) needs BOTH on-box: obs-watchdog-gate reuses
-      # camera_box::obs_watchdog::classify for the LOCAL wedge verdict, obs-self-heal-gate reuses
-      # camera_box::obs_self_heal::decide for the confirm/throttle/lock RECOVERY decision — never
-      # reimplementing either in PowerShell. Building both in the same `cargo build` invocation
-      # reuses the already-compiled dependency graph.
-      - name: Build recording-verdict.exe + obs-watchdog-gate.exe + obs-self-heal-gate.exe
-        run: cargo build --release --features probe --bin recording-verdict --bin obs-watchdog-gate --bin obs-self-heal-gate
+      - name: Fetch the pinned Windows tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          # shellcheck source=scripts/lib/capture-release.sh
+          . scripts/lib/capture-release.sh
+          capture_release_fetch . windows dist-win
 
       - name: Smoke-check the binaries run (--help)
         run: |
-          ./target/release/recording-verdict.exe --help
+          ./dist-win/recording-verdict.exe --help
           if ($LASTEXITCODE -ne 0) { throw "recording-verdict.exe --help failed: exit $LASTEXITCODE" }
-          '{}' | ./target/release/obs-watchdog-gate.exe
+          '{}' | ./dist-win/obs-watchdog-gate.exe
           $gateExit = $LASTEXITCODE
           if ($gateExit -ne 2) { throw "obs-watchdog-gate.exe: expected exit 2 on empty JSON (no boxes to gate), got $gateExit" }
-          '{"wedged":true}' | ./target/release/obs-self-heal-gate.exe
+          '{"wedged":true}' | ./dist-win/obs-self-heal-gate.exe
           $selfHealExit = $LASTEXITCODE
           if ($selfHealExit -ne 2) { throw "obs-self-heal-gate.exe: expected exit 2 on a payload missing required fields, got $selfHealExit" }
           # GH Actions fails a pwsh step on any lingering non-zero $LASTEXITCODE at script end —
@@ -600,9 +553,9 @@ jobs:
         with:
           name: probe-tools-windows-amd64
           path: |
-            target/release/recording-verdict.exe
-            target/release/obs-watchdog-gate.exe
-            target/release/obs-self-heal-gate.exe
+            dist-win/recording-verdict.exe
+            dist-win/obs-watchdog-gate.exe
+            dist-win/obs-self-heal-gate.exe
 
   security:
     name: Security Audit
@@ -811,8 +764,8 @@ jobs:
   release-tag:
     name: Tag the release vX.Y.Z (post-merge, main only)
     # Issue 1476: every dev->main merge is a real release. Cargo.toml's [workspace.package] version
-    # is a clean X.Y.Z (dev bumps it to the next patch after every release), the binary THIS run's
-    # build job produced must report the same version, and the merge commit gets the tag vX.Y.Z.
+    # is a clean X.Y.Z (dev bumps it to the next patch after every release), the binary this run's
+    # build job published must be the pinned capture release (issue 1599), and the merge commit gets the tag vX.Y.Z.
     # Idempotent: a re-run whose tag already names this commit is OK (EXISTS); a tag on ANOTHER
     # commit FAILS loudly (dev was not bumped before the release, a release is never moved). The
     # decision is scripts/lib/release-version.sh's release_tag_decision (tests/release_versions_1476.rs).
@@ -846,13 +799,18 @@ jobs:
           # shellcheck source=scripts/lib/release-version.sh
           . scripts/lib/release-version.sh
           ver="$(grep -m1 -oE '^version = "[^"]+"' Cargo.toml | sed -E 's/^version = "([^"]+)"$/\1/' || true)"
+          # shellcheck source=scripts/lib/capture-release.sh
+          . scripts/lib/capture-release.sh
           chmod +x dist/camera-box
-          bin="$(dist/camera-box --version 2>/dev/null | awk '{print $NF}' || true)"
+          bin="$(capture_release_check_binary . dist/camera-box)" || {
+            echo "::error::release tag refused: the camera-box artifact is not the pinned capture release"
+            exit 1
+          }
           # An annotated tag lists its commit under ^{}; a lightweight tag only under its own name.
           tag_sha="$(git ls-remote origin "refs/tags/v${ver}^{}" | awk '{print $1}')"
           [ -n "$tag_sha" ] || tag_sha="$(git ls-remote origin "refs/tags/v${ver}" | awk '{print $1}')"
           echo "Cargo.toml ${ver:-<unreadable>}, camera-box --version ${bin:-<unreadable>}, tag v${ver} -> ${tag_sha:-<none>}, merge ${GITHUB_SHA}"
-          decision="$(release_tag_decision "$ver" "$bin" "$tag_sha" "$GITHUB_SHA")" || {
+          decision="$(release_tag_decision "$ver" "$tag_sha" "$GITHUB_SHA")" || {
             echo "::error::release tag refused: ${decision}"
             exit 1
           }
@@ -877,7 +835,7 @@ jobs:
     # Issue 1476: a tag pushed with the default GITHUB_TOKEN starts NO other workflow (GitHub's
     # anti-recursion rule), so release.yml's own `push: tags` trigger never fires for the tag the
     # job above pushed. release.yml is called here as a reusable workflow instead, in this same
-    # run, with the tag; it builds the binary from the tag, checks its --version against it and
+    # run, with the tag; it fetches the pinned camera-box (issue 1599), proves it against the pin and
     # publishes the release (binary tarball + sha256).
     needs: [release-tag]
     permissions:

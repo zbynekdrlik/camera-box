@@ -58,7 +58,7 @@ is that a "continuously-deployed, no canonical value" component is NOT an excuse
 - **Moving pin** — for a component deployed on almost every PR (`camera-box`, a new patch release `X.Y.Z` per merge since issue 1476; `1.7.0-dev.NNN` before it): pin to
   a SOURCE OF TRUTH that advances automatically WITH the deploy, so pin and deployed reality move
   together and there is no stale-pin spurious-fail window. `camera-box-version-gate.sh` (#1136) reads
-  the pin from `git show origin/main:Cargo.toml`, and the push-to-main auto-deploy (ci.yml
+  the pin from origin/main's `scripts/capture-release.pin`, and the push-to-main auto-deploy (ci.yml
   `deploy-fleet`) pushes that same binary to the fleet — so a merge advances both at once. This is
   what dissolves the old #875-header objection ("a dev build has no stable value to pin against"):
   it has one — origin/main — the moment a deploy keeps the fleet on it.

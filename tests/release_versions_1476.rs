@@ -231,11 +231,11 @@ fn a_dev_bump_is_the_next_patch() {
     assert_eq!(out, "1.8.1\n1.8.10\nrc=2\n");
 }
 
-fn decide(ver: &str, bin: &str, tag_sha: &str, head: &str) -> String {
+fn decide(ver: &str, tag_sha: &str, head: &str) -> String {
     run_lib(
         LIB,
-        r#"out="$(release_tag_decision "$1" "$2" "$3" "$4")"; echo "rc=$? $out""#,
-        &[ver, bin, tag_sha, head],
+        r#"out="$(release_tag_decision "$1" "$2" "$3")"; echo "rc=$? $out""#,
+        &[ver, tag_sha, head],
     )
     .trim()
     .to_string()
@@ -243,16 +243,13 @@ fn decide(ver: &str, bin: &str, tag_sha: &str, head: &str) -> String {
 
 #[test]
 fn the_tag_decision_creates_a_missing_tag_and_accepts_its_own_re_run() {
-    assert_eq!(decide("1.8.0", "1.8.0+gaaaa", "", "aaaa"), "rc=0 CREATE");
-    assert_eq!(
-        decide("1.8.0", "1.8.0+gaaaa", "aaaa", "aaaa"),
-        "rc=0 EXISTS"
-    );
+    assert_eq!(decide("1.8.0", "", "aaaa"), "rc=0 CREATE");
+    assert_eq!(decide("1.8.0", "aaaa", "aaaa"), "rc=0 EXISTS");
 }
 
 #[test]
 fn the_tag_decision_never_moves_a_release_to_another_commit() {
-    let out = decide("1.8.0", "1.8.0+gaaaa", "bbbb", "aaaa");
+    let out = decide("1.8.0", "bbbb", "aaaa");
     assert!(out.starts_with("rc=1 FAIL:"), "{out}");
     assert!(
         out.contains("bbbb") && out.contains("aaaa") && out.contains("next patch"),
@@ -261,25 +258,15 @@ fn the_tag_decision_never_moves_a_release_to_another_commit() {
 }
 
 #[test]
-fn the_tag_decision_refuses_a_pre_release_or_a_mismatched_binary() {
-    let out = decide("1.7.0-dev.830", "1.7.0-dev.830", "", "aaaa");
+fn the_tag_decision_refuses_a_pre_release_or_an_unknown_commit() {
+    let out = decide("1.7.0-dev.830", "", "aaaa");
     assert!(
         out.starts_with("rc=1 FAIL:") && out.contains("1.7.0-dev.830"),
         "{out}"
     );
-    let out = decide("1.8.0", "1.7.0-dev.830", "", "aaaa");
-    assert!(
-        out.starts_with("rc=1 FAIL:") && out.contains("reports 1.7.0-dev.830"),
-        "{out}"
-    );
-    let out = decide("1.8.0", "", "", "aaaa");
-    assert!(
-        out.starts_with("rc=1 FAIL:") && out.contains("<unreadable>"),
-        "{out}"
-    );
-    let out = decide("", "1.8.0", "", "aaaa");
+    let out = decide("", "", "aaaa");
     assert!(out.starts_with("rc=1 FAIL:"), "{out}");
-    let out = decide("1.8.0", "1.8.0+gaaaa", "", "");
+    let out = decide("1.8.0", "", "");
     assert!(out.starts_with("rc=1 FAIL:"), "{out}");
 }
 
@@ -416,6 +403,11 @@ fn ci_tags_the_merge_on_main_only_after_the_binary_gates() {
     assert!(job.contains("contents: write"), "{job}");
     assert!(job.contains("name: camera-box-linux-amd64"), "{job}");
     assert!(job.contains("release_tag_decision"), "{job}");
+    // issue 1599: no tag for an artifact that is not the pinned capture release
+    assert!(
+        job.contains("capture_release_check_binary . dist/camera-box"),
+        "{job}"
+    );
     assert!(job.contains("scripts/lib/release-version.sh"), "{job}");
     assert!(job.contains("git push origin"), "{job}");
     assert!(job.contains("refs/tags/"), "{job}");
@@ -444,12 +436,20 @@ fn release_yml_runs_on_a_tag_push_and_as_a_reusable_workflow() {
     assert!(rel.contains("tags:\n      - 'v*'"), "{rel}");
     assert!(rel.contains("workflow_call:"), "{rel}");
     assert!(rel.contains("inputs.tag"), "{rel}");
-    // the release is built from the tag itself and its binary must report the tag's version
+    // issue 1599: the release carries the proven binary the tag's capture pin names, nothing is built
     assert!(
         rel.contains("ref: ${{ inputs.tag || github.ref }}"),
         "{rel}"
     );
-    assert!(rel.contains("target/release/camera-box --version"), "{rel}");
+    assert!(
+        rel.contains("capture_release_fetch . linux target/release"),
+        "{rel}"
+    );
+    assert!(
+        rel.contains("capture_release_check_binary . target/release/camera-box"),
+        "{rel}"
+    );
+    assert!(!rel.contains("cargo build"), "{rel}");
     assert!(
         rel.contains("tag_name: ${{ inputs.tag || github.ref_name }}"),
         "{rel}"
@@ -462,15 +462,6 @@ fn release_yml_runs_on_a_tag_push_and_as_a_reusable_workflow() {
     // only the per-merge release takes Latest, never a re-issued tag pushed by hand
     assert!(
         rel.contains("make_latest: ${{ inputs.tag != '' }}"),
-        "{rel}"
-    );
-    // the workflow_call path publishes the caller run's gated + deployed build, not a rebuild
-    assert!(
-        rel.contains("if: inputs.tag != ''\n        uses: actions/download-artifact@v4\n        with:\n          name: camera-box-linux-amd64\n          path: target/release"),
-        "{rel}"
-    );
-    assert!(
-        rel.contains("- name: Build release\n        if: inputs.tag == ''\n        run: cargo build --release"),
         "{rel}"
     );
 }

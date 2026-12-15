@@ -1340,7 +1340,7 @@ cambox_parity_align_before_gate "$CAMBOX_VERSION_LINUX"
 "$HERE/camera-box-version-gate.sh" \
   --linux "$CAMBOX_VERSION_LINUX" \
   --other-venues \
-  --candidate-pin "$(sed -n 's/^version = "\(.*\)"$/\1/p' "$HERE/../Cargo.toml" | head -1)"
+  --candidate-pin "$(cambox_align_candidate_version)"
 
 # issue 1138: pre-gate auto-align of the cam2 STEADY-STATE painter (/usr/local/bin/frame-probe,
 # cam2-painter.service) to THIS run's candidate build — the frame-probe sibling of the camera-box
@@ -2626,12 +2626,11 @@ rig_e2e_marker_set "recording-e2e" || echo "WARNING: could not write rig-in-e2e 
 #   $PROBE_BIN_DIR/camera-box      — PROBE-featured appliance with the #174 cam1 burn
 #   $PROBE_BIN_DIR/frame-probe     — cam2 dual-QR painter
 #   $PROBE_BIN_DIR/recording-verdict — the #186/#198 burn-id contiguity verdict
-# Default: a local Tier-0 release build into target/release (airuleset:build-ok).
-# USE_PREBUILT_PROBE_DIR (#133): point at a directory holding the CI
-# probe-tools-linux-amd64 artifact instead — NO dev1 cargo build (no-local-builds.md).
-# In that artifact the PROBE camera-box is named `camera-box-probe` (so it can never be
-# confused with the clean production camera-box-linux-amd64); the harness symlinks it to
-# the `camera-box` name it deploys.
+# Default: the pinned vstack release (scripts/capture-release.pin, issue 1599), fetched and proven into
+# target/release (the path the gate helpers look in). Nothing is built here.
+# USE_PREBUILT_PROBE_DIR (#133): point at a directory holding another build's probe tools instead. There
+# the PROBE camera-box is named `camera-box-probe` (never confused with the clean production
+# camera-box-linux-amd64); the harness copies it to the `camera-box` name it deploys.
 PROBE_BIN_DIR="${PROBE_BIN_DIR:-target/release}"
 if [ -n "${USE_PREBUILT_PROBE_DIR:-}" ]; then
   PROBE_BIN_DIR="$USE_PREBUILT_PROBE_DIR"
@@ -2649,22 +2648,16 @@ if [ -n "${USE_PREBUILT_PROBE_DIR:-}" ]; then
     chmod +x "$PROBE_BIN_DIR/$b" 2>/dev/null || true
   done
 else
-  echo "[1/8] build frame-probe + recording-verdict + camera-box (probe-featured for the #174 capture burn)"
-  # #174: build camera-box WITH --features probe so the cam1-capture render-time QR burn is
-  # present (the production artifact stays probe-free / clean; only this TEST binary carries
-  # the burn + qrcode dep). The burn is still gated at runtime by CAMERA_BOX_BURN_RUN_ID.
-  # Issue 1387: `jxs` too, or the burn unit ignores its CAMERA_BOX_JXS_TARGET and the JPEG XS inputs freeze.
-  cargo build --release --features probe,jxs --bin frame-probe --bin recording-verdict --bin camera-box  # airuleset:build-ok
-  # #365/#405/#137/#109/#438/#272/#757: build the default-feature gate binaries (no probe deps,
-  # no disk balloon). phase-sync-gate + genlock-jitter-report were MISSING here before #757
-  # (confirmed: the #756 Member 3 pins-snapshot script's "recommended_pins" feature has been
-  # silently degraded to empty ever since it shipped, because phase-sync-gate was never actually
-  # on $PROBE_BIN_DIR -- the pre-Discord-report gather site already treats that as a
-  # soft/best-effort failure, so it never surfaced). Adding both here fixes that AND is required
-  # by #757's new step 4f (a pre-record phase auto-pin, see further down this file)
-  # pre-record phase auto-pin step (phase-sync-gate computes the offsets, genlock-jitter-report
-  # parses the calibration window's audit log).
-  cargo build --release --bin frozen-camera-gate --bin render-budget-gate --bin mv-fps-gate --bin av-restart-sync-gate --bin zero-loss-restart-gate --bin phase-sync-gate --bin genlock-jitter-report --bin phase-sync-active-floor-gate --bin ndi-recv-probe  # airuleset:build-ok
+  echo "[1/8] the pinned capture release $(capture_release_expected "$HERE/..") -> $PROBE_BIN_DIR (issue 1599)"
+  # camera-box-probe carries the #174 capture burn and the jxs codec; the burn is gated at runtime by
+  # CAMERA_BOX_BURN_RUN_ID. genlock-jitter-report + phase-sync-active-floor-gate (NDI path only) are not
+  # in v1.9.0 (asked for on vstack issue 72).
+  capture_release_fetch "$HERE/.." probe "$PROBE_BIN_DIR" || exit 1
+  cp -f "$PROBE_BIN_DIR/camera-box-probe" "$PROBE_BIN_DIR/camera-box"
+  capture_release_check_binary "$HERE/.." "$PROBE_BIN_DIR/camera-box" || exit 1
+  for b in genlock-jitter-report phase-sync-active-floor-gate; do
+    [ -x "$PROBE_BIN_DIR/$b" ] || echo "    NOTE: the pinned release has no $b: the NDI-only steps that call it cannot measure (a JPEG XS run never calls it)"
+  done
 fi
 
 # [1/8] frame-probe (cam2 painter) sha-pin — the PIN that CONFIRMS the [0/8] frame-probe auto-align
