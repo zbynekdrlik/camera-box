@@ -352,21 +352,6 @@ def test_parse_offset_none_for_empty_or_none():
     assert al.parse_offset(None) == (None, None)
 
 
-# --- offset_advice_from_status -----------------------------------------------------------------
-
-
-def test_offset_advice_extracted_after_the_double_colon():
-    assert al.offset_advice_from_status(HB_MISALIGNED) == (
-        "audio predbieha video o ~80 ms -> ZNIZ '2ME PGM' latency o 80")
-    assert al.offset_advice_from_status(HB_OK) == "A/V sync OK (offset 0 ms)"
-
-
-def test_offset_advice_none_without_a_double_colon():
-    assert al.offset_advice_from_status(HB_SILENT) is None
-    assert al.offset_advice_from_status("") is None
-    assert al.offset_advice_from_status(None) is None
-
-
 # --- offset_alarm -- the run-time offset alert, BOUND TO STREAM STATE + quality-gated ------------
 
 
@@ -385,7 +370,9 @@ def _offset_facts():
 def test_offset_ALARM_when_live_measured_over_threshold_and_confident():
     action, reason, sig = al.offset_alarm(_offset_facts())
     assert action == "ALARM" and sig == "offset"
-    assert "ROZLADENE" in reason and "+80 ms" in reason and "ZNIZ" in reason
+    # issue 1591: the operator sentence, made here, never the dev2 text of the heartbeat
+    assert reason.startswith("Obraz mešká za zvukom o 80 ms") and "UBRAŤ 80 ms" in reason
+    assert "ZNIZ" not in reason
 
 
 def test_offset_ALARM_negative_video_leading():
@@ -393,7 +380,8 @@ def test_offset_ALARM_negative_video_leading():
     f["heartbeat_status"] = HB_MISALIGNED_NEG
     action, reason, sig = al.offset_alarm(f)
     assert action == "ALARM" and sig == "offset"
-    assert "-120 ms" in reason and "ZVYS" in reason
+    assert reason.startswith("Zvuk mešká za obrazom o 120 ms") and "PRIDAŤ 120 ms" in reason
+    assert "ZVYS" not in reason
 
 
 def test_offset_OK_when_in_sync():
