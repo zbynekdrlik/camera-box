@@ -423,7 +423,7 @@ def test_units_not_running_or_drifted_files_fail(box):
     (box.prefix / "strih_tally.py").write_text(SERVICE["scripts/strih_tally.py"])
     (box.prefix / "rig_contract.py").unlink()
     rows = box.rows()
-    assert rows[0][0] == "FAIL" and "rig_contract.py=missing" in rows[0][1], rows[0]
+    assert rows[0][0] == "FAIL" and "rig_contract.py=absent" in rows[0][1], rows[0]
 
 
 def test_files_off_the_pin_or_an_unreadable_release_fail_the_units_row(box, tmp_path):
