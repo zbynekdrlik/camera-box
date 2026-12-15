@@ -32,6 +32,8 @@ _CBPA_HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$_CBPA_HERE/build-id.sh"
 # shellcheck source=scripts/lib/ci-build-job-run.sh
 . "$_CBPA_HERE/ci-build-job-run.sh"
+# shellcheck source=scripts/lib/capture-release.sh
+. "$_CBPA_HERE/capture-release.sh"
 
 # --- PURE decision (no network, no SSH -- unit-tested by sourcing this file) -------------------
 
@@ -109,22 +111,16 @@ cambox_align_version_from_output() {
     | sed 's/^camera-box //' || true
 }
 
-# cambox_align_candidate_version -> THIS run's candidate camera-box version = the [workspace.package]
-# version in Cargo.toml (the SAME value recording-e2e.sh passes to the gate as --candidate-pin).
-# Override for tests via CAMBOX_ALIGN_CANDIDATE / CAMBOX_ALIGN_CARGO_TOML. "" if unresolvable
-# (the orchestrator then no-ops with NOCANDIDATE; never a silent wrong align).
+# cambox_align_candidate_version -> THIS run's candidate camera-box version = this checkout's
+# scripts/capture-release.pin (issue 1599; the SAME value recording-e2e.sh passes to the gate as
+# --candidate-pin). Override for tests via CAMBOX_ALIGN_CANDIDATE / CAPTURE_RELEASE_PIN_FILE. "" if
+# unresolvable (the orchestrator then no-ops with NOCANDIDATE; never a silent wrong align).
 cambox_align_candidate_version() {
   if [ -n "${CAMBOX_ALIGN_CANDIDATE:-}" ]; then
     printf '%s' "$CAMBOX_ALIGN_CANDIDATE"
     return 0
   fi
-  local cargo="${CAMBOX_ALIGN_CARGO_TOML:-$_CBPA_HERE/../../Cargo.toml}"
-  [ -f "$cargo" ] || {
-    printf ''
-    return 0
-  }
-  grep -m1 -oE '^version = "[^"]+"' "$cargo" 2>/dev/null \
-    | sed -E 's/^version = "([^"]+)"$/\1/' || true
+  capture_release_version "$_CBPA_HERE/../.." || true
 }
 
 # cambox_align_candidate_sha -> THIS run's candidate commit SHA -- used to scope the ci.yml
@@ -263,8 +259,8 @@ cambox_align_deploy() {
   local ver
   ver="$(cambox_align_binary_version "$bin")"
   # issue 1593: the build reads `X.Y.Z+g<commit>`: the release part must be the candidate AND the build
-  # the candidate commit (build_id_matches_candidate, scripts/lib/build-id.sh).
-  if ! build_id_matches_candidate "$ver" "$candidate" "$(cambox_align_candidate_sha)"; then
+  # the pinned vstack commit (issue 1599; build_id_matches_candidate, scripts/lib/build-id.sh).
+  if ! build_id_matches_candidate "$ver" "$candidate" "$(capture_release_commit "$_CBPA_HERE/../.." || true)"; then
     echo "[0/8] camera-box parity auto-align (#1244): the commit-resolved ci.yml build reports version ${ver:-<unreadable>}, not the candidate ${candidate} -- NOT deploying a stale/mismatched build (belt-and-braces guard; the gate refuses and self-heals once the candidate's own ci.yml build is confirmed)." >&2
     [ -n "$dist" ] && rm -rf "$dist"
     return 1
@@ -338,7 +334,7 @@ cambox_parity_align_before_gate() {
       echo "[0/8] camera-box parity auto-align (#1202): no auto-align -- a box's camera-box version is unread; the version-parity gate below fails CLOSED."
       ;;
     NOCANDIDATE)
-      echo "[0/8] camera-box parity auto-align (#1202): no candidate version resolvable from Cargo.toml -- skipping align; the gate below decides." >&2
+      echo "[0/8] camera-box parity auto-align (#1202): no candidate version resolvable from scripts/capture-release.pin -- skipping align; the gate below decides." >&2
       ;;
   esac
   return 0

@@ -1340,7 +1340,7 @@ cambox_parity_align_before_gate "$CAMBOX_VERSION_LINUX"
 "$HERE/camera-box-version-gate.sh" \
   --linux "$CAMBOX_VERSION_LINUX" \
   --other-venues \
-  --candidate-pin "$(sed -n 's/^version = "\(.*\)"$/\1/p' "$HERE/../Cargo.toml" | head -1)"
+  --candidate-pin "$(cambox_align_candidate_version)"
 
 # issue 1138: pre-gate auto-align of the cam2 STEADY-STATE painter (/usr/local/bin/frame-probe,
 # cam2-painter.service) to THIS run's candidate build — the frame-probe sibling of the camera-box

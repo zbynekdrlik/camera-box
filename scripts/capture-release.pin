@@ -1,0 +1,11 @@
+# issue 1599: the ONE release of the capture program + its measuring tools this repo installs and tests
+# with (zbynekdrlik/vstack, crate `cambox/`; vstack issue 72). Read by scripts/lib/capture-release.sh;
+# each key exactly once, no other line except comments. `camera-box --version` prints
+# `<tag without v>+g<first 10 hex of the commit>`. The sha256 are the release's own assets.
+CAPTURE_RELEASE_TAG=v1.9.0
+CAPTURE_RELEASE_COMMIT=8af5c438310e265aa7bb98321624312ab29602ee
+CAPTURE_LINUX_SHA256=03dca3c2092507d0c3f7da6c542bce5fa6dc7fedd3764549c1e13a78ec166d09
+CAPTURE_PROBE_SHA256=c89bda1c190d4ba88a593523331795f61a8c7c379e136a34ff6d0985198d1a72
+CAPTURE_VERDICT_EXE_SHA256=7b375d8dd362bf35db9dc3ed5d09e8e67ce24c0dbf918dd9885ca9e2c3e288a2
+CAPTURE_WATCHDOG_EXE_SHA256=0cd4941d59809456cd407026106717a8a70c604f85ca943825b30ff4a7eb5ee2
+CAPTURE_SELF_HEAL_EXE_SHA256=a3234aaff7ca4b309485ac8195ca2dee6236a092ef3f0efeb15fac4acdb076dd

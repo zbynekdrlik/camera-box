@@ -1,0 +1,28 @@
+---
+paths:
+  - "scripts/capture-release.pin"
+  - "scripts/lib/capture-release.sh"
+  - "tests/python/test_capture_release_1599.py"
+  - "scripts/lib/camera-box-parity-align.sh"
+  - "scripts/lib/frame-probe-parity-align.sh"
+  - ".github/workflows/ci.yml"
+  - ".github/workflows/release.yml"
+---
+
+# camera-box + its measuring tools = a pinned vstack release (issue 1599, vstack issue 72)
+
+vstack develops and builds the capture program (`cambox/` in its workspace). This repo pins, proves
+and installs it. A capture bug is a vstack issue, never a change here.
+
+- **One pin:** `scripts/capture-release.pin` (tag, commit, one sha256 per asset), read only through
+  `scripts/lib/capture-release.sh`. No "latest", no other build, no fallback.
+- **CI builds none of it:** ci.yml `build` / `windows-probe` fetch + prove the assets and publish them
+  under the old artifact names (`camera-box-linux-amd64`, `probe-tools-linux-amd64`,
+  `probe-tools-windows-amd64`), so the deploy, the E2E and setup-device find them by run as before.
+- **Two versions, on purpose:** `camera-box --version` is vstack's (`1.9.0+g8af5c43831`); this repo's
+  release, its tag and `mediabox-status` keep the root `Cargo.toml` version. Never compare the two.
+- **Who grades the fleet:** the version gate's main pin, the two [0/8] aligns, `--candidate-pin` and the
+  rig pin gate read the capture pin. While origin/main has no pin file they read its Cargo.toml.
+- **Moving the pin:** tag, commit and the five sha256 from the release's `.sha256` files, in one commit;
+  then a full-path E2E (the [0/8] align installs the candidate on the measured cameras), then merge.
+- The Windows job checks out with `core.autocrlf false`: git-bash reads the pin and the lib.

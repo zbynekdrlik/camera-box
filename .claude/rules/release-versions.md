@@ -17,30 +17,22 @@ patch, a tag + Release per merge. This file holds the mechanics and the traps.
 
 - `release-tag` needs lint/test/build/security/shellcheck, NOT deploy-fleet, so a rig that is away
   does not withhold the release.
-  - It reads Cargo.toml and runs this run's `camera-box-linux-amd64 --version` (ubuntu-22.04 +
-    `libasound2`: the binary links libasound only).
+  - It reads Cargo.toml and refuses an artifact that is not the pinned capture release (ubuntu-22.04 +
+    `libasound2`: the binary links libasound only; `capture-pinned-release.md`).
   - It looks the tag up with `git ls-remote` (`^{}` for an annotated tag, else the plain ref).
   - `release_tag_decision` returns CREATE (push a lightweight `vX.Y.Z` on `GITHUB_SHA`), EXISTS (a
-    re-run, publish again), or FAIL. FAIL covers a pre-release on main, a binary that disagrees with
-    Cargo.toml, and a tag that names another commit, which means dev was not bumped. A release is
-    never moved.
+    re-run, publish again), or FAIL. FAIL covers a pre-release on main and a tag that names another
+    commit, which means dev was not bumped. A release is never moved.
 - `release` calls `./.github/workflows/release.yml` with `workflow_call`. **A tag pushed with the
   default GITHUB_TOKEN starts NO other workflow** (GitHub's anti-recursion rule), so release.yml's
   `push: tags` trigger never fires for it. The calling job must grant `permissions: contents: write`:
   a called workflow cannot exceed its caller's permissions.
-- On the call path, release.yml DOWNLOADS the caller run's `camera-box-linux-amd64` artifact (a
-  called workflow shares the caller's run, so its artifacts are visible). The released sha256 is
-  then the gated and deployed bytes. Only a hand-pushed tag builds from the tag. Both paths refuse a
-  binary whose `--version` is not the tag. `make_latest` is true only on the call path, so a
-  re-issued older tag never takes Latest.
-- **The binary names its build (issue 1593):** `camera-box --version` prints `X.Y.Z+g<10 hex>`.
-  Both release checks go through `release_binary_version_check`: the part before `+` must be the
-  version exactly, and the build must name the commit being released (`GITHUB_SHA`: the merge on
-  the call path, the tagged commit on a hand-pushed tag). A `+nogit` build or a build of another
-  commit is refused, and so is a binary that names no build at all (bare `X.Y.Z`: its stamping
-  regressed; release 1.8.33). Release 1.8.31 shipped while the old whole-string compare was still in place,
-  so its `release-tag` refused and v1.8.31 has no tag or Release (14.12.2026). Any NEW check that
-  reads `--version` must compare the release part, never the whole string.
+- release.yml fetches the camera-box binary the tag's `scripts/capture-release.pin` names (issue 1599), the
+  bytes the same main run deployed, and adds the systemd unit. `make_latest` is true only on the call
+  path, so a re-issued older tag never takes Latest.
+- **The binary names its build (issue 1593):** `camera-box --version` prints `X.Y.Z+g<10 hex>`, vstack's
+  version and commit. Any check that reads `--version` compares the release part or the whole pinned
+  build, never the string against this repo's version.
 - softprops v2 on an existing release updates its assets. A failed publish is finished by
   re-running the same main run (EXISTS).
 
@@ -76,8 +68,8 @@ still decides by equality.
 - **A dev bump = the next patch** (`1.8.0` -> `1.8.1`), made as the first commit after each
   dev->main merge, so dev is always one patch above main and the next release ships exactly it.
   Several lanes in one round share that one bump (the supervisor bumps once per release).
-- **Every merge to main is a release:** ci.yml's `release-tag` job cross-checks Cargo.toml against
-  the build's `camera-box --version` and pushes `vX.Y.Z` on the merge commit (re-run = OK, a tag on
+- **Every merge to main is a release:** ci.yml's `release-tag` job checks the
+  artifact against the capture pin and pushes `vX.Y.Z` on the merge commit (re-run = OK, a tag on
   another commit = loud FAIL: dev was not bumped), then its `release` job calls
   `.github/workflows/release.yml` as a reusable workflow (a GITHUB_TOKEN tag push starts no
   workflow), which publishes the GitHub Release (tarball + sha256).

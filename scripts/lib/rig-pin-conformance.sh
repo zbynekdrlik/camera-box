@@ -21,7 +21,7 @@
 # delivering camera source FAILs, unless camN is such a NOTE box (not at this venue).
 #
 # The pins (every one read through its existing reader, never a second copy):
-#   camera-box        origin/main's Cargo.toml version OR this checkout's (the run's candidate: the E2E
+#   camera-box        origin/main's capture-release.pin version OR this checkout's (the run's candidate: the E2E
 #                     aligns the measured set to it) -- the issue-875 gate's accepted pair
 #   dsync             dantesync_install_pinned_version (DANTESYNC_VERSION_PIN, dantesync-version-gate.sh)
 #   bkshading-relay   shading_pin_version_for_box <camN> (scripts/shading-release-boxes.txt -> a pin file)
@@ -50,6 +50,8 @@
 # gathered scene-facts JSON instead of the obs-websocket read), STRIH_BOXES_DIR (the fact files).
 
 _RPC_LIB="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=scripts/lib/capture-release.sh
+. "$_RPC_LIB/capture-release.sh"
 RIG_PIN_SSH_OPTS=(-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=5)
 # The home strih: camera-set.sh's default measured set and camera_resolve's addresses are this box's rig.
 RIG_PIN_HOME_STRIH="strih-snv"
@@ -110,13 +112,17 @@ _rig_pin_emit() {
   rm -f -- "$err"
 }
 
-# _rig_pin_camera_box_accept ROOT -> the accepted camera-box versions: origin/main's Cargo.toml and this
-# checkout's (deduplicated); nothing when neither reads.
+# _rig_pin_camera_box_accept ROOT -> the accepted camera-box versions: origin/main's capture pin (an
+# older main: its Cargo.toml) and this checkout's pin (deduplicated); nothing when neither reads.
 _rig_pin_camera_box_accept() {
   if [ -n "${RIG_PIN_CAMERA_BOX_ACCEPT:-}" ]; then printf '%s\n' "$RIG_PIN_CAMERA_BOX_ACCEPT"; return 0; fi
   local root="$1" main cand
-  main="$(git -C "$root" show origin/main:Cargo.toml 2>/dev/null | sed -n 's/^version = "\(.*\)"$/\1/p' | head -n 1 || true)"
-  cand="$(sed -n 's/^version = "\(.*\)"$/\1/p' "$root/Cargo.toml" 2>/dev/null | head -n 1 || true)"
+  if git -C "$root" cat-file -e "origin/main:${CAPTURE_RELEASE_PIN}" 2>/dev/null; then
+    main="$(capture_release_version_of_text "$(git -C "$root" show "origin/main:${CAPTURE_RELEASE_PIN}" 2>/dev/null)")"
+  else
+    main="$(git -C "$root" show origin/main:Cargo.toml 2>/dev/null | sed -n 's/^version = "\(.*\)"$/\1/p' | head -n 1 || true)"
+  fi
+  cand="$(capture_release_version "$root" 2>/dev/null || true)"
   if [ -n "$main" ] && [ "$main" != "$cand" ]; then printf '%s %s\n' "$main" "$cand"; else printf '%s\n' "$cand"; fi
 }
 

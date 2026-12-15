@@ -8,10 +8,8 @@ name: Release
 #     GITHUB_TOKEN never starts another workflow run (GitHub's anti-recursion rule), so a plain
 #     `push: tags` trigger would never fire for it.
 #   * push of a v* tag by a person (a manual or re-issued release).
-# On the workflow_call path the release carries the EXACT binary the caller run built, gated and
-# deployed (its `camera-box-linux-amd64` artifact: a called workflow shares the caller's run, so
-# its artifacts are downloadable here), never a second build with another sha256. Only a manual
-# tag push builds from the tag. Either way the binary must report the tag's version.
+# Either way the release carries the binary the tag's scripts/capture-release.pin names (issue 1599),
+# the same bytes the main run gated and deployed; nothing is built here.
 on:
   push:
     tags:
@@ -35,51 +33,20 @@ jobs:
         with:
           ref: ${{ inputs.tag || github.ref }}
 
-      # The build needs the -dev headers; the call path only runs --version (libasound).
-      - name: Install dependencies
-        env:
-          CALL_TAG: ${{ inputs.tag }}
+      - name: Runtime library the binary links (libasound)
         run: |
           sudo apt-get update
-          if [ -n "${CALL_TAG}" ]; then
-            sudo apt-get install -y libasound2
-          else
-            sudo apt-get install -y libv4l-dev libasound2-dev nasm  # nasm: issue 1387, the jxs feature
-          fi
+          sudo apt-get install -y libasound2
 
-      # workflow_call (ci.yml's release job): the caller run's gated + deployed build.
-      - name: Download the caller run's camera-box build
-        if: inputs.tag != ''
-        uses: actions/download-artifact@v4
-        with:
-          name: camera-box-linux-amd64
-          path: target/release
-
-      # A manual tag push: build from the tag.
-      - name: Install Rust
-        if: inputs.tag == ''
-        uses: dtolnay/rust-toolchain@stable
-
-      - name: Build release
-        if: inputs.tag == ''
-        run: cargo build --release --features jxs
-
-      - name: The binary reports the tag's version
-        env:
-          TAG: ${{ inputs.tag || github.ref_name }}
+      # issue 1599: the binary is vstack's pinned release, the same proven bytes ci.yml's build job
+      # publishes and deploys; the tarball adds this repo's systemd unit.
+      - name: The pinned capture release
         run: |
           set -euo pipefail
-          chmod +x target/release/camera-box
-          got="$(target/release/camera-box --version | awk '{print $NF}')"
-          echo "tag ${TAG}, camera-box --version ${got}, commit ${GITHUB_SHA}"
-          # issue 1593: the binary prints X.Y.Z+g<commit>; the release part must be the tag's
-          # version and the build must name this commit (the tagged one, or the caller's merge).
-          # shellcheck source=scripts/lib/release-version.sh
-          . scripts/lib/release-version.sh
-          verdict="$(release_binary_version_check "${TAG#v}" "$got" "$GITHUB_SHA")" || {
-            echo "::error::the binary for ${TAG} reports ${got} -- refusing to publish it: ${verdict}"
-            exit 1
-          }
+          # shellcheck source=scripts/lib/capture-release.sh
+          . scripts/lib/capture-release.sh
+          capture_release_fetch . linux target/release
+          capture_release_check_binary . target/release/camera-box
 
       - name: Create tarball
         run: |
