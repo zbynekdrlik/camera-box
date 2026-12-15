@@ -1,0 +1,25 @@
+[Unit]
+# issue 1561 -- the on/off of this box's OBS (rig-service contract v2, dcontroller#260). The program ships in the
+# pinned obs release. It listens on the loopback only: the :8899 server reads it and hands it PUT /api/state
+# (scripts/bundle_state_switch.py), so dcontroller finds OBS at one address.
+Description=OBS switch (obs-rig) -- starts and stops strih-obs.service, keeps an off over a reboot (issue 1561)
+Documentation=https://github.com/zbynekdrlik/camera-box
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+# %S = ~/.local/state: the state file outlives a reboot; strih-obs.service.d/20-obs-rig.conf reads the same one.
+ExecStart=/opt/obs-genlock/bin/obs-rig serve --listen 127.0.0.1:8897 --unit strih-obs.service --state-file %S/obs-rig/state.json
+Environment=RUST_LOG=info
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+CPUAffinity=0 1
+
+# Logging
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=obs-rig
+
+[Install]
+WantedBy=default.target

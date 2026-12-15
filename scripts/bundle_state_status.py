@@ -3,7 +3,7 @@
 
 `ObsStatus` lives in the issue-1575 output collector (bundle_state_output.OutputCollector): each 10 s pass hands
 it the log lines it read anyway (`feed`) and ends with `publish`, which stores ONE fact dict. `document(now)`
-judges that dict from memory: no lock, no gather, no OBS-WebSocket, so a hung pass never holds the answer; it
+judges that dict (and obs-rig's last word, issue 1561) from memory: no lock, no gather, no OBS-WebSocket, so a hung pass never holds the answer; it
 only ages it, and past STALE_S the answer says so. The contract's fields only; the rules are in `judge`.
 """
 from __future__ import annotations
@@ -13,6 +13,7 @@ import json
 import os
 
 import bundle_state_video
+import bundle_state_switch
 import bundle_state_video_nodes
 import stream_output_verdict as sov
 from bundle_state_serverlog import log
@@ -25,6 +26,7 @@ LOG_SILENT_S = 30.0      # a running OBS logs every 5 s
 RENDER_SILENT_S = 30.0   # `program-render-audit` is written every 5 s by the render thread itself
 STALE_S = 45.0           # a pass every 10 s + its bounded slow reads (2 s + 5 s), twice missed
 RENDER_BROKEN_SHARE = 0.5  # under half of the target fps the program is broken, not just degraded
+STARTING = "OBS práve štartuje, stav sa ešte zisťuje"
 _RANK = {"ok": 0, "warn": 1, "bad": 2}
 
 
@@ -58,6 +60,7 @@ class ObsStatus:
         self.node, self.role = node, role
         self.release_file, self.identity_file = release_file, identity_file
         self.facts, self.said = None, None
+        self.switch = None  # issue 1561: obs-rig, set by the server where it is declared
         self.new_run()
 
     def new_run(self):
@@ -112,6 +115,8 @@ class ObsStatus:
             "render_age": None if self.last_render is None else now - self.last_render,
             "render": [r for r in render_rows if r["t"] >= max(now - RECENT_S, settled)],
             "inputs": [self._input_facts(n, s, now, settled) for n, s in sorted(self.inputs.items())]}
+        if self.switch is not None:
+            self.switch.poll()
         doc = self.document(now)
         if (doc["state"], doc["health"]) != self.said:  # a change only: the reads themselves are not logged
             self.said = (doc["state"], doc["health"])
@@ -120,10 +125,13 @@ class ObsStatus:
     def document(self, now):
         facts = self.facts  # one read: a pass replaces the dict, it never changes a published one
         state, problems = judge(facts, now)
+        if self.switch is not None:
+            state, problems = judge_switch(self.switch, facts, now, state, problems)
         problems = sorted(problems, key=lambda p: -_RANK[p[0]])  # stable: the worst first
         return {"app": "obs", "version": facts and facts["version"], "run_id": facts and facts["run_id"],
                 "health": problems[0][0] if problems else "ok", "problems": [text for _, text in problems],
-                "contract": 2, "machine": facts and facts["machine"], "state": state, "switchable": False}
+                "contract": 2, "machine": facts and facts["machine"], "state": state,
+                "switchable": self.switch is not None and self.switch.state is not None}
 
 
 def judge(facts, now):
@@ -137,6 +145,19 @@ def judge(facts, now):
     return ("off" if facts["closed"] else "on"), problems
 
 
+def judge_switch(switch, facts, now, state, problems):
+    """(state, problems) with obs-rig's word added (issue 1561). Facts from before a change say nothing about it."""
+    if switch.state is None:
+        return state, problems + [("warn", "Vypínač OBS neodpovedá, OBS sa teraz nedá na diaľku vypnúť ani zapnúť")]
+    old = facts is None or facts["at"] <= switch.changed_at
+    if switch.state == "off":
+        running = not old and not facts["closed"] and facts["log_age"] is not None and facts["log_age"] <= LOG_SILENT_S
+        return "off", [("bad", "OBS beží, hoci je vypnuté")] if running else []
+    if now - switch.changed_at < bundle_state_switch.START_GRACE_S and (old or state == "off"):
+        return "on", [("warn", STARTING)]
+    return state, problems
+
+
 def _judge_obs(f):
     if f["log_age"] is None:
         return [("warn", "Záznam OBS chýba alebo sa nedá prečítať, OBS asi nebeží")]
@@ -147,7 +168,7 @@ def _judge_obs(f):
             return [("bad", f"OBS nebeží alebo zamrzlo: nič nezapísalo už {f['log_age']:.0f} s")]
         return [("warn", "OBS nebeží a naposledy sa nevyplo riadne")]
     if f["starting"]:
-        return [("warn", "OBS práve štartuje, stav sa ešte zisťuje")]
+        return [("warn", STARTING)]
     return _judge_render(f) + _judge_inputs(f)
 
 
