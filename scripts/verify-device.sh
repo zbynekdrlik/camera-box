@@ -2023,12 +2023,13 @@ else
   ok "tally light over USB: cambox-tally of the tally release $TALLY_TAG installed, enabled and running, firmware v$TALLY_FW_V + flashers + 0600 credential (issue 1599)"
 fi
 # Issue 1606: its rig-service contract v2 on :9247 (cambox_tally_contract_verdict), read in the same
-# gather. OFF (PUT /api/state, dcontroller's Map) is the service's own state: a WARN that says so.
+# gather. OFF (PUT /api/state, dcontroller's Map) is the service's own state: a WARN that says so (kept
+# across a restart only: RuntimeDirectoryPreserve=restart in camera-box's drop-in).
 if [ "$berc" -eq 0 ]; then
   TALLY_API="$(cambox_tally_contract_verdict "$TALLY_BLOCK" "$HERE/.." "$CAMERA_NAME")"
   case "${TALLY_API%% *}" in
   on) ok "tally contract API: :${TALLY_CONTRACT_PORT}/api/status answers contract 2, state on, machine ${TALLY_API#on } (issue 1606)" ;;
-  off) warn "tally contract API: :${TALLY_CONTRACT_PORT}/api/status reads state OFF, machine ${TALLY_API#off }: switched off through PUT /api/state (dcontroller); the light runs on its own WiFi, and the off is kept in /run on the read-only root, so a reboot starts it on (issue 1606)" ;;
+  off) warn "tally contract API: :${TALLY_CONTRACT_PORT}/api/status reads state OFF, machine ${TALLY_API#off }: switched off through PUT /api/state (dcontroller); the light runs on its own WiFi. The off is kept in /run on the read-only root: a restart keeps it, a stop/start or a reboot starts it on (issue 1606)" ;;
   *) fail "tally contract API: :${TALLY_CONTRACT_PORT}/api/status ${TALLY_API#fail } -- re-run setup-device.sh or scripts/cambox-tally-deploy.sh (issue 1606)" ;;
   esac
 fi

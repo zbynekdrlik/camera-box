@@ -14,8 +14,10 @@
 # i.e. /var/lib/private/cambox-tally -- on the READ-ONLY root (only /tmp /var/log /var/tmp /var/cache
 # /var/spool are tmpfs, scripts/lib/ro-root.sh), so systemd could not create it at start and the unit
 # would never start. camera-box's drop-in CAMBOX_TALLY_DROPIN_PATH (cambox_tally_dropin_text) clears it,
-# keeps the state in /run/cambox-tally (RuntimeDirectoryPreserve=yes: an off survives a restart and a
-# stop/start of the service; a REBOOT starts it on) and names this camera's machine on the ExecStart
+# keeps the state in /run/cambox-tally (RuntimeDirectoryPreserve=restart: an off survives a restart of
+# the service -- systemctl restart, Restart=always; a stop/start, e.g. a deploy, and a reboot start it on.
+# Never `yes`: a dir kept across a stop stays owned by a released dynamic uid another unit can get. The
+# persistent state is camera-box issue 1602's work) and names this camera's machine on the ExecStart
 # (its mediabox identity, tally_machine_identity) until /etc/mediabox/machine.json exists.
 # Sourced; defines functions only.
 # airuleset:script-ok source-only lib (functions + constants only) -- the sibling scripts/lib/*.sh
@@ -44,12 +46,17 @@ CAMBOX_TALLY_STATE_FILE="/run/cambox-tally/state.json"
 # (issue 1606): StateDirectory= cleared (the read-only root), the state in /run/cambox-tally, and the
 # release's ONE ExecStart reset and given again with FLAGS (the machine options,
 # tally_machine_flags_of) + --state-file. rc 1 + a stderr line when UNIT has not exactly one ExecStart,
-# sets one of those options itself, or FLAGS are not machine options. Pure (reads UNIT only).
+# that ExecStart continues on the next line (a trailing backslash), it sets one of those options
+# itself, or FLAGS are not machine options. Pure (reads UNIT only).
 cambox_tally_dropin_text() {
     local unit="${1:?unit file required}" flags="${2:-}" n exec opt
     [ -f "$unit" ] || { echo "cambox-tally: ${unit} not found" >&2; return 1; }
     n="$(grep -c '^ExecStart=' "$unit" || true)"
     [ "$n" = 1 ] || { echo "cambox-tally: ${unit##*/} must hold exactly one ExecStart= line (found ${n}, issue 1606)" >&2; return 1; }
+    if grep -qE '^ExecStart=.*\\[[:space:]]*$' "$unit"; then
+        echo "cambox-tally: ${unit##*/}'s ExecStart= continues on the next line (a trailing backslash): the drop-in would repeat only its first line (issue 1606)" >&2
+        return 1
+    fi
     exec="$(sed -n 's/^ExecStart=//p' "$unit")"
     for opt in --machine-name --machine-address --state-file; do
         case " ${exec} " in
@@ -65,13 +72,15 @@ cambox_tally_dropin_text() {
 # The root is read-only (setup-device STEP 18) and /var/lib is on it: the release's StateDirectory=
 # (/var/lib/private/cambox-tally under DynamicUser=) could not be created at start and the unit would
 # not start. It is cleared and the contract's on/off kept in /run/cambox-tally, a tmpfs: an off
-# survives a restart and a stop/start of the service, a reboot starts it on.
+# survives a restart of the service (systemctl restart, Restart=always); a stop/start (a deploy) and a
+# reboot start it on. "restart", never "yes": a dir kept across a stop stays owned by a released
+# dynamic uid another unit can get.
 # The machine (rig-service contract v2 section 2) = this box's mediabox identity, the same name and
 # addresses as /etc/mediabox/machine.json (issue 1602), which the service reads first once it exists.
 [Service]
 StateDirectory=
 RuntimeDirectory=cambox-tally
-RuntimeDirectoryPreserve=yes
+RuntimeDirectoryPreserve=restart
 ExecStart=
 ExecStart=${exec} ${flags} --state-file ${CAMBOX_TALLY_STATE_FILE}
 DROPIN
@@ -90,7 +99,8 @@ cambox_tally_dropin_for() {
 # cambox_tally_install ROOT CAMERA -- setup-device.sh: the pinned release's cambox_tally.py + unit +
 # (issue 1606) rig_contract.py and camera-box's drop-in for CAMERA (ROOT = the tree holding
 # scripts/tally-release.pin), installed + ENABLED, never started (the reboot starts it,
-# .claude/rules/provisioning-scripts.md). The drop-in is rendered before anything is written. Fails
+# .claude/rules/provisioning-scripts.md). The drop-in is rendered before anything is written and installed
+# FIRST, so a failed install never leaves the release's unit alone (its StateDirectory). Fails
 # loud on a release that cannot be read, a camera with no machine identity, or a unit that does not
 # read enabled afterwards. Every step checks its rc: setup-device calls it after `||`.
 cambox_tally_install() {
@@ -107,12 +117,12 @@ cambox_tally_install() {
         echo "cambox-tally: the drop-in for ${camera} could not be rendered (above, issue 1606); nothing was installed" >&2
         return 1
     fi
-    install -D -m 0755 "$svc/scripts/cambox_tally.py" "$CAMBOX_TALLY_BIN_PATH" \
-        && install -D -m 0644 "$svc/systemd/cambox-tally.service" "$CAMBOX_TALLY_SERVICE_PATH" \
+    install -D -m 0644 "$svc/zz-camera-box.conf" "$CAMBOX_TALLY_DROPIN_PATH" \
         && install -D -m 0644 "$svc/scripts/rig_contract.py" "$CAMBOX_TALLY_CONTRACT_PATH" \
-        && install -D -m 0644 "$svc/zz-camera-box.conf" "$CAMBOX_TALLY_DROPIN_PATH" || rc=1
+        && install -D -m 0755 "$svc/scripts/cambox_tally.py" "$CAMBOX_TALLY_BIN_PATH" \
+        && install -D -m 0644 "$svc/systemd/cambox-tally.service" "$CAMBOX_TALLY_SERVICE_PATH" || rc=1
     rm -rf "$svc"
-    [ "$rc" = 0 ] || { echo "cambox-tally: could not install $CAMBOX_TALLY_BIN_PATH / $CAMBOX_TALLY_SERVICE_PATH / $CAMBOX_TALLY_CONTRACT_PATH / $CAMBOX_TALLY_DROPIN_PATH" >&2; return 1; }
+    [ "$rc" = 0 ] || { echo "cambox-tally: could not install $CAMBOX_TALLY_DROPIN_PATH / $CAMBOX_TALLY_CONTRACT_PATH / $CAMBOX_TALLY_BIN_PATH / $CAMBOX_TALLY_SERVICE_PATH (the drop-in first: a failure never leaves the bare release unit, issue 1606)" >&2; return 1; }
     systemctl daemon-reload || { echo "cambox-tally: systemctl daemon-reload failed" >&2; return 1; }
     systemctl enable "$CAMBOX_TALLY_SERVICE_NAME" >/dev/null || { echo "cambox-tally: systemctl enable failed" >&2; return 1; }
     state="$(systemctl is-enabled "$CAMBOX_TALLY_SERVICE_NAME" 2>/dev/null || true)"
@@ -229,7 +239,7 @@ cambox_tally_verdict() {
 # cambox_tally_live_program STAGE -- the remote program (over `bash -s` stdin) of
 # scripts/cambox-tally-deploy.sh --apply on a LIVE read-only cambox. STAGE on the camera holds
 # cambox_tally.py, cambox-tally.service, rig_contract.py and fw/ (the pinned tally release's) and
-# zz-camera-box.conf (camera-box's drop-in for that camera, issue 1606). The service is stopped
+# zz-camera-box.conf (camera-box's drop-in for that camera, issue 1606; written FIRST). The service is stopped
 # BEFORE the window (a first install, no unit loaded yet, has nothing to stop: issue 1578, 11.12.2026); inside ONE rw window only file writes + `systemctl enable` (the copy, the unit,
 # the firmware swap, the credential); the verified close (ro_window_close_cmds, issue 1407); only
 # after it daemon-reload + start. The credential values come from THIS shell's env
@@ -249,10 +259,10 @@ cambox_tally_live_program() {
     declare -f tally_fw_src_ok tally_fw_install tally_fw_conf_write ro_root_mount_mode
     cat <<PROG
 _ct_work() {
+    install -D -m 0644 "\$_ct_stage/zz-camera-box.conf" "\$_ct_root$CAMBOX_TALLY_DROPIN_PATH" || return 1
+    install -D -m 0644 "\$_ct_stage/rig_contract.py" "\$_ct_root$CAMBOX_TALLY_CONTRACT_PATH" || return 1
     install -D -m 0755 "\$_ct_stage/cambox_tally.py" "\$_ct_root$CAMBOX_TALLY_BIN_PATH" || return 1
     install -D -m 0644 "\$_ct_stage/cambox-tally.service" "\$_ct_root$CAMBOX_TALLY_SERVICE_PATH" || return 1
-    install -D -m 0644 "\$_ct_stage/rig_contract.py" "\$_ct_root$CAMBOX_TALLY_CONTRACT_PATH" || return 1
-    install -D -m 0644 "\$_ct_stage/zz-camera-box.conf" "\$_ct_root$CAMBOX_TALLY_DROPIN_PATH" || return 1
     tally_fw_install "\$_ct_stage/fw" "\$_ct_root" || return 1
     tally_fw_conf_write "\$_ct_root" || return 1
     systemctl enable $CAMBOX_TALLY_SERVICE_NAME || return 1
