@@ -268,11 +268,17 @@ rig_test_feed_burn_setenv() {
 # and hid a 28 ms video lead after the JPEG XS switch (ROZHODNUTE 6687710720 on issue 1482).
 RIG_DIRECT_AV_EXPECTED_MS="${RIG_DIRECT_AV_EXPECTED_MS:--46}"
 
-# rig_test_feed_av_expected_ms -> the A/V gate's expected offset for this feed (0 camera+monitor, the direct leg).
+# rig_test_feed_av_expected_ms -> the A/V gate's expected offset for this feed (0 camera+monitor, the direct leg)
+# plus the layout's marker lag (issue 1569: the joint picture pin waits for the dsg sound, the marker does not go
+# through dsg; 0 in the separate layout). rc 1 when the facts are neither layout. RIG_LAYOUT_ROOT = tests only.
 rig_test_feed_av_expected_ms() {
-  local f
+  local f lag base=0 here
   f="$(rig_test_feed)" || return 2
-  if [ "$f" = direct ]; then printf '%s' "$RIG_DIRECT_AV_EXPECTED_MS"; else printf '0'; fi
+  here="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)" || return 1
+  lag="$(python3 -B "$here/rig_layout.py" --root "${RIG_LAYOUT_ROOT:-${here%/*}}" marker-lag)" || return 1
+  [ "$f" != direct ] || base="$RIG_DIRECT_AV_EXPECTED_MS"
+  # awk, not $(( )): an override may carry decimals
+  awk -v a="$base" -v b="$lag" 'BEGIN { printf "%g", a + b }'
 }
 
 # rig_test_feed_painter_dropin_cmds -> remote bash (run as root on cam2, BEFORE the steady-state handoff): the

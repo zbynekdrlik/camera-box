@@ -142,6 +142,13 @@ def joint_of(separate: dict, off: tuple = JOINT_OFF) -> dict:
 LAYOUTS = {"separate": SEPARATE, "joint": joint_of(SEPARATE)}
 
 
+def marker_picture_lag_ms(layout: str) -> int:
+    """How much later than its sound the test feed's picture arrives on stream-snv because of the LAYOUT: the
+    joint pin waits for the dsg sound, but the E2E marker goes by XLR into mbc, never through dsg. The A/V gate
+    adds it to its expected offset (rig_test_feed_av_expected_ms)."""
+    return int(LAYOUTS[layout][STREAM_SNV][PIN_KEY]) - int(SEPARATE[STREAM_SNV][PIN_KEY])
+
+
 # --- pure: the fact lines -----------------------------------------------------------------------------
 
 def fact_values(text: bytes, box: str, keys: tuple = KEYS) -> dict:
@@ -397,6 +404,7 @@ def main(argv=None) -> int:
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("show", help="name the layout, or say it's neither (exit 1)")
     sub.add_parser("check", help="show, plus the real fact loader, every lookup and the generated node list")
+    sub.add_parser("marker-lag", help="ms the layout's picture pin puts the E2E marker's picture behind its sound")
     sub.add_parser("set", help="switch the layout").add_argument("layout", choices=sorted(LAYOUTS))
     args = ap.parse_args(argv)
     root = args.root.resolve()
@@ -409,6 +417,8 @@ def main(argv=None) -> int:
     try:
         if args.cmd == "show":
             print(_known_layout(read_texts(root)))
+        elif args.cmd == "marker-lag":
+            print(marker_picture_lag_ms(_known_layout(read_texts(root))))
         elif args.cmd == "check":
             print(f"{check(root, read_texts(root))}: OK")
         else:

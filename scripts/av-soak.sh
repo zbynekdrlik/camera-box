@@ -322,7 +322,7 @@ VERDICT_BIN="${PROBE_BIN_DIR:+$PROBE_BIN_DIR/recording-verdict}"
 # shellcheck source=scripts/lib/rig-test-feed.sh
 . "$HERE/lib/rig-test-feed.sh"
 if [ -z "${AV_EXPECTED_MS+set}" ]; then
-  AV_EXPECTED_MS="$(rig_test_feed_av_expected_ms)" || die 4 "RIG_TEST_FEED='${RIG_TEST_FEED}' names no test feed"
+  AV_EXPECTED_MS="$(rig_test_feed_av_expected_ms)" || die 4 "no expected A/V offset: RIG_TEST_FEED='${RIG_TEST_FEED}' or the rig layout (the line above)"
 fi
 
 # --- --plan: print every step, touch nothing ------------------------------------------------------

@@ -14,7 +14,7 @@ set -euo pipefail
 #           when its running copy is older than the file (a display box sends no NDI), then the rows of --verify.
 #           Run again: changes nothing.
 # --verify  the rows only, writes nothing. --plan prints what would run, contacts nothing.
-# A box without a Dante leg: exit 0, nothing to filter.
+# A box without a Dante leg: exit 0, nothing to filter. Exit: 0 ok, 1 not in order, 2 usage, 3 could not look.
 #
 # Env: BOX_PW (login + sudo password, default newlevel), SSH_TIMEOUT (5). Exit: 0 ok, 1 failed, 2 usage or a
 # refused box.
@@ -100,7 +100,7 @@ command -v sshpass >/dev/null 2>&1 || die "sshpass is required"
 # shellcheck source=scripts/lib/strih-dante-leg-filter.sh
 . "$HERE/lib/strih-dante-leg-filter.sh"
 ROOT="${HERE%/*}"
-REL="$(strih_dante_leg_filter_ensure "$ROOT")" || { echo "RESULT: FAILED -- the pinned files could not be fetched; $BOX was not contacted" >&2; exit 1; }
+REL="$(strih_dante_leg_filter_ensure "$ROOT")" || { echo "RESULT: FAILED -- the pinned files could not be fetched; $BOX was not contacted" >&2; exit 3; }
 BOX_PW="${BOX_PW:-newlevel}"
 SSH_OPTS=(-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR
   -o ConnectTimeout="${SSH_TIMEOUT:-5}" -o ServerAliveInterval=5 -o ServerAliveCountMax=6)
@@ -122,14 +122,18 @@ cp "$REL"/*.nft "$WORK/dstack-release/${REL##*/}/"
 printf '%s\n' "$ON_BOX" >"$WORK/run.sh"
 # shellcheck disable=SC2016 # expands on the box
 RD="$(tar -C "$WORK" -cf - . | box_ssh 'd="$(mktemp -d /tmp/mediabox-dante.XXXXXX)" && tar -C "$d" --no-same-owner -xf - && printf "%s\n" "$d"')" \
-  || { RD=""; echo "RESULT: FAILED -- $TARGET is unreachable over ssh or the files could not be copied; nothing was changed" >&2; exit 1; }
+  || { RD=""; echo "RESULT: FAILED -- $TARGET is unreachable over ssh or the files could not be copied; nothing was changed" >&2; exit 3; }
 [[ "$RD" =~ ^/tmp/mediabox-dante\.[ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789]+$ ]] \
-  || { echo "RESULT: FAILED -- $BOX answered '$RD' for the copied directory; nothing was changed" >&2; RD=""; exit 1; }
+  || { echo "RESULT: FAILED -- $BOX answered '$RD' for the copied directory; nothing was changed" >&2; RD=""; exit 3; }
 rc=0
 if [ "$LOGIN" = root ]; then
   box_ssh "bash $RD/run.sh $RD $ACTION $MAC $VLAN $BOX" </dev/null || rc=$?
 else
   printf '%s\n' "$BOX_PW" | box_ssh "sudo -S -p \"\" bash $RD/run.sh $RD $ACTION $MAC $VLAN $BOX" || rc=$?
+fi
+if [ "$rc" = 255 ]; then
+  echo "RESULT: FAILED -- the ssh to $BOX was lost, its Dante leg was not read; run this again" >&2
+  exit 3
 fi
 if [ "$rc" != 0 ]; then
   echo "RESULT: FAILED -- the Dante leg of $BOX is not in order (rc $rc, the lines above); --apply can be run again" >&2

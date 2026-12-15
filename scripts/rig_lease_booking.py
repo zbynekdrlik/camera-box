@@ -120,29 +120,32 @@ def _live(booking: dict, now: datetime) -> bool:
             and (until - granted).total_seconds() <= MAX_VALID_S)
 
 
-def _usable(b: dict, repo: str, run_id: str, hold_s: int, now: datetime) -> bool:
+def _usable(b: dict, repo: str, run_id: str, hold_s: int, now: datetime, in_hours: bool) -> bool:
     return (b.get("repo") == repo and _live(b, now) and valid_hold(b.get("max_hold_s"))
             and b["max_hold_s"] >= hold_s and b.get("run_id") in (None, "", run_id)
-            and b.get("used_by") in (None, "", run_id))
+            and b.get("used_by") in (None, "", run_id) and (in_hours or b.get("outside_window") is True))
 
 
-def _pick(bookings: list, repo: str, run_id: str, hold_s: int, now: datetime):
-    """The booking that serves (repo, run_id, hold): one already this run's first, then the smallest."""
-    usable = [b for b in bookings if _usable(b, repo, run_id, hold_s, now)]
+def _pick(bookings: list, repo: str, run_id: str, hold_s: int, now: datetime, in_hours: bool):
+    """The booking that serves (repo, run_id, hold): one already this run's first, then the smallest.
+    Outside the repo's window only a booking granted for that (`outside_window`) serves."""
+    usable = [b for b in bookings if _usable(b, repo, run_id, hold_s, now, in_hours)]
     usable.sort(key=lambda b: (b.get("used_by") != run_id and b.get("run_id") != run_id, b["max_hold_s"]))
     return usable[0] if usable else None
 
 
 def admit(lease_dir: str, repo: str, run_id: str, hold_s: int, now: datetime | None = None,
-          start: datetime | None = None) -> Admission:
+          start: datetime | None = None, span_s: int | None = None) -> Admission:
     """May (repo, run_id) hold the rig for hold_s seconds from `start` (default now; an extend passes its
     acquire)? Inside the ceiling and the repo's window always; else only with a usable booking.
+    `span_s` = the longest the hold can really last when that is more than hold_s (a legacy acquire).
     Read-only: binding the booking is bind(), after the hold is really taken."""
     ceiling = ceiling_s(repo)
     now = now or _utcnow()
-    if hold_s <= ceiling and in_window(repo, start or now, hold_s, now):
+    in_hours = in_window(repo, start or now, max(hold_s, span_s or 0), now)
+    if hold_s <= ceiling and in_hours:
         return Admission(True, None, ceiling)
-    booking = _pick(_load(lease_dir)["bookings"], repo, run_id, hold_s, now)
+    booking = _pick(_load(lease_dir)["bookings"], repo, run_id, hold_s, now, in_hours)
     return Admission(booking is not None, booking, ceiling)
 
 
@@ -164,13 +167,15 @@ def _save(lease_dir: str, data: dict) -> None:
         rsc.remove(bookings_path(lease_dir))
 
 
-def bind(lease_dir: str, repo: str, run_id: str, hold_s: int, now: datetime | None = None) -> bool:
+def bind(lease_dir: str, repo: str, run_id: str, hold_s: int, now: datetime | None = None,
+         start: datetime | None = None, span_s: int | None = None) -> bool:
     """Mark the booking that admitted this hold as used by run_id. False when none serves it any more."""
     now = now or _utcnow()
     path = bookings_path(lease_dir)
     with rsc.locked(path):
         data = _prune(_load(lease_dir), now)
-        booking = _pick(data["bookings"], repo, run_id, hold_s, now)
+        in_hours = in_window(repo, start or now, max(hold_s, span_s or 0), now)
+        booking = _pick(data["bookings"], repo, run_id, hold_s, now, in_hours)
         if booking is None:
             return False
         if booking.get("used_by") != run_id:
@@ -196,8 +201,9 @@ def record_ask(lease_dir: str, *, repo: str, run_id: str, job: str, kind: str, m
 
 
 def grant(lease_dir: str, *, repo: str, max_hold_s: int, reason: str, valid_for_s: int = DEFAULT_VALID_S,
-          run_id: str | None = None, now: datetime | None = None) -> dict:
+          run_id: str | None = None, outside_window: bool = False, now: datetime | None = None) -> dict:
     """camera-box grants a booking; the asks it answers (same repo, and the run when named) go away.
+    It waives the ceiling; the repo's window only with `outside_window`.
     ValueError on anything it cannot honour."""
     if not isinstance(repo, str) or not _REPO.fullmatch(repo):
         raise ValueError("repo must be owner/name")
@@ -211,7 +217,7 @@ def grant(lease_dir: str, *, repo: str, max_hold_s: int, reason: str, valid_for_
         raise ValueError(f"valid_for_s must be an integer 60..{MAX_VALID_S}")
     now = now or _utcnow()
     booking = {"id": secrets.token_hex(4), "repo": repo, "run_id": run_id, "max_hold_s": max_hold_s,
-               "reason": reason, "granted_at": rls.format_ts(now),
+               "reason": reason, "outside_window": outside_window, "granted_at": rls.format_ts(now),
                "expires_at": rls.format_ts(now + timedelta(seconds=valid_for_s)), "used_by": None}
     path = bookings_path(lease_dir)
     with rsc.locked(path):
@@ -256,16 +262,20 @@ def main(argv=None) -> int:
     g.add_argument("--max-hold-s", type=int, required=True)
     g.add_argument("--reason", required=True)
     g.add_argument("--run-id")
+    g.add_argument("--outside-window", action="store_true", help="also outside the repo's hours (WINDOWS)")
     g.add_argument("--valid-for-s", type=int, default=DEFAULT_VALID_S)
     sub.choices["revoke"].add_argument("booking_id")
     args = parser.parse_args(argv)
     if args.cmd == "grant":
         try:
             booking = grant(args.lease_dir, repo=args.repo, max_hold_s=args.max_hold_s, reason=args.reason,
-                            valid_for_s=args.valid_for_s, run_id=args.run_id)
+                            valid_for_s=args.valid_for_s, run_id=args.run_id, outside_window=args.outside_window)
         except ValueError as exc:
             print(f"rig_lease_booking.py: refused: {exc}", file=sys.stderr)
             return 2
+        if window_text(args.repo) and not args.outside_window:
+            print(f"rig_lease_booking.py: {args.repo} still holds the rig only {window_text(args.repo)}; "
+                  "a daytime booking needs --outside-window", file=sys.stderr)
         print(json.dumps(booking))
         return 0
     if args.cmd == "revoke":

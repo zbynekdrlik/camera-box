@@ -271,10 +271,15 @@ if NAME="$(mediabox_dsync_box_of "$BOX")"; then
     echo "RESULT: FAILED -- vdisplay $TAG runs on $BOX, but the network of $NAME is not the standard one (the FAIL lines above). Write it: scripts/mediabox-net.sh --apply --box $NAME, then run this again" >&2
     exit 1
   }
-  BOX_PW="$BOX_PW" "$HERE/mediabox-dante-filter.sh" --verify --box "$NAME" --user "$LOGIN" || {
+  drc=0
+  BOX_PW="$BOX_PW" "$HERE/mediabox-dante-filter.sh" --verify --box "$NAME" --user "$LOGIN" || drc=$?
+  if [ "$drc" = 1 ]; then
     echo "RESULT: FAILED -- vdisplay $TAG runs on $BOX, but the Dante leg of $NAME is open (the FAIL lines above): NDI sources are heard at their Dante address and give no picture. Run scripts/mediabox-dante-filter.sh --apply --box $NAME, then run this again" >&2
     exit 1
-  }
+  elif [ "$drc" != 0 ]; then
+    echo "RESULT: FAILED -- vdisplay $TAG runs on $BOX, but the Dante leg of $NAME could not be checked (the line above names the cause); run this again" >&2
+    exit 1
+  fi
 else
   echo "WARNING: [issue 1598] $BOX is no box of scripts/mediabox-boxes/: its network was not checked" >&2
 fi

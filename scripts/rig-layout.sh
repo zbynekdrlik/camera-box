@@ -13,6 +13,7 @@ set -euo pipefail
 # Usage:
 #   scripts/rig-layout.sh [--root DIR] show                    name the layout, or say it's neither (exit 1)
 #   scripts/rig-layout.sh [--root DIR] check                   show + the fact loader + every lookup
+#   scripts/rig-layout.sh [--root DIR] marker-lag              ms the layout's picture pin adds to the E2E A/V target
 #   scripts/rig-layout.sh [--root DIR] set separate|joint      switch (refused from an unknown state)
 #
 # --root DIR  the repository root to work on (default: the one this script is in).
