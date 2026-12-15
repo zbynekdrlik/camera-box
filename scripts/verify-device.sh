@@ -244,7 +244,9 @@
 #        the HWE kernel through scripts/rt-kernel-upgrade.sh. No controller or a cut read FAILs.
 #   (be) tally light over USB (issue 1578) -- HARD FAIL: cambox-tally is the pinned tally release's
 #       copy (issue 1599, scripts/tally-release.pin), enabled and active, the firmware dir the pin's
-#       (scripts/lib/cambox-tally.sh).
+#       (scripts/lib/cambox-tally.sh). Issue 1606: + rig_contract.py and camera-box's read-only-root
+#       drop-in by sha256, and its contract API on :9247 answers contract 2, a state and this camera's
+#       machine (an OFF there is a WARN: the service's own state, dcontroller's switch).
 #   (aw) fleet kernel line (issue 1446) -- HARD FAIL: linux-lowlatency-hwe-24.04 installed (dpkg
 #        Status install|hold ok installed), the running kernel booted with preempt=full, and uname -r
 #        = the image the installed linux-image-generic-hwe-24.04 meta depends on (issue 1598: on a
@@ -1099,7 +1101,8 @@ Checks:
       and udev add rule installed, and dstack's checker exits 0 on the box (the onboard ports --no-dante)
   (be) tally light over USB (issue 1578): /usr/local/sbin/cambox-tally equals the pinned tally
       release's cambox_tally.py (issue 1599), cambox-tally.service is enabled and active, the firmware
-      version + images are the pin's
+      version + images are the pin's; issue 1606: rig_contract.py + the read-only-root drop-in by
+      sha256, and GET :9247/api/status answers contract 2, a state and this camera's machine (OFF = WARN)
   (aw) fleet kernel line (issue 1446): linux-lowlatency-hwe-24.04 installed (held reads installed),
       the running kernel booted with preempt=full, and uname -r = the image the installed
       linux-image-generic-hwe-24.04 meta depends on (resolute: linux-lowlatency-7.0 /
@@ -2005,7 +2008,7 @@ berc=0
 TALLY_BLOCK="$(ssh_box "$(cambox_tally_gather_snippet)")" || berc=$?
 TALLY_WANT="" TALLY_FW_WANT="" TALLY_VERDICT=""
 if [ "$berc" -eq 0 ]; then   # the release is read (fetched once into the tree) only for a box that answered
-  TALLY_WANT="$(cambox_tally_want_sha "$HERE/..")" || TALLY_WANT=""
+  TALLY_WANT="$(cambox_tally_want_sha "$HERE/.." "$CAMERA_NAME")" || TALLY_WANT=""
   TALLY_FW_WANT="$(tally_fw_want "$HERE/..")" || TALLY_FW_WANT=""
   TALLY_VERDICT="$(cambox_tally_verdict "$TALLY_BLOCK" "$TALLY_WANT" "$TALLY_FW_WANT")"
 fi
@@ -2018,6 +2021,16 @@ elif [ "$TALLY_VERDICT" != "ok" ]; then
 else
   read -r TALLY_FW_V TALLY_TAG _ <<<"$TALLY_FW_WANT"
   ok "tally light over USB: cambox-tally of the tally release $TALLY_TAG installed, enabled and running, firmware v$TALLY_FW_V + flashers + 0600 credential (issue 1599)"
+fi
+# Issue 1606: its rig-service contract v2 on :9247 (cambox_tally_contract_verdict), read in the same
+# gather. OFF (PUT /api/state, dcontroller's Map) is the service's own state: a WARN that says so.
+if [ "$berc" -eq 0 ]; then
+  TALLY_API="$(cambox_tally_contract_verdict "$TALLY_BLOCK" "$HERE/.." "$CAMERA_NAME")"
+  case "${TALLY_API%% *}" in
+  on) ok "tally contract API: :${TALLY_CONTRACT_PORT}/api/status answers contract 2, state on, machine ${TALLY_API#on } (issue 1606)" ;;
+  off) warn "tally contract API: :${TALLY_CONTRACT_PORT}/api/status reads state OFF, machine ${TALLY_API#off }: switched off through PUT /api/state (dcontroller); the light runs on its own WiFi, and the off is kept in /run on the read-only root, so a reboot starts it on (issue 1606)" ;;
+  *) fail "tally contract API: :${TALLY_CONTRACT_PORT}/api/status ${TALLY_API#fail } -- re-run setup-device.sh or scripts/cambox-tally-deploy.sh (issue 1606)" ;;
+  esac
 fi
 
 # (bd) dstack's NIC standard (issue 1577) -- HARD FAIL -------------------------------------------------

@@ -17,13 +17,16 @@ set -euo pipefail
 # (one exec per file, nested). They travel inside the program text on ssh STDIN, never argv, never a
 # log line; --plan names only which keys are set.
 #
-# THE STAGE: the pinned release's scripts/cambox_tally.py + systemd/cambox-tally.service and its
-# firmware dir, by the COMMITTED pin (git show HEAD:scripts/tally-release.pin: an uncommitted pin edit
+# THE STAGE: the pinned release's scripts/cambox_tally.py + systemd/cambox-tally.service +
+# scripts/rig_contract.py and its firmware dir, plus camera-box's read-only-root drop-in rendered for
+# THIS camera (issue 1606, cambox_tally_dropin_for: the on/off in /run, the camera's machine), by the
+# COMMITTED pin (git show HEAD:scripts/tally-release.pin: an uncommitted pin edit
 # never reaches a camera), copied with one tar over ssh to a /tmp
 # (tmpfs) directory on the camera that is removed on every exit. The remote program
 # (cambox_tally_live_program, scripts/lib/cambox-tally.sh) stops the service, writes inside ONE rw
 # window, closes it the verified way (ro_window_close_cmds) and starts the service only after that.
-# The read-back is the verify-device (be) gather + verdict.
+# The read-back is the verify-device (be) gather + verdict, then (issue 1606) the :9247 contract answer,
+# waited for up to 20 s after the start (the API comes up with the service).
 #
 # NO rig lease: this restarts only cambox-tally. camera-box, the picture and the intercom are never
 # touched; while the service is down the light falls back to its own WiFi. The service flashes an
@@ -100,13 +103,20 @@ tally_release_service "$ROOT" "$LOCAL_TMP/svc" \
   || { echo "ERROR: the pinned tally release $TAG could not be staged (the line above) -- nothing was touched" >&2; exit 2; }
 cp "$LOCAL_TMP/svc/scripts/cambox_tally.py" "$LOCAL_TMP/stage/cambox_tally.py" \
   && cp "$LOCAL_TMP/svc/systemd/cambox-tally.service" "$LOCAL_TMP/stage/cambox-tally.service" \
-  || { echo "ERROR: cannot stage the pinned cambox_tally.py + cambox-tally.service -- nothing was touched" >&2; exit 2; }
+  && cp "$LOCAL_TMP/svc/scripts/rig_contract.py" "$LOCAL_TMP/stage/rig_contract.py" \
+  || { echo "ERROR: cannot stage the pinned cambox_tally.py + cambox-tally.service + rig_contract.py -- nothing was touched" >&2; exit 2; }
+# issue 1606: camera-box's drop-in for THIS camera (the read-only root's state dir, its machine)
+cambox_tally_dropin_for "$ROOT" "$CAMERA" "$LOCAL_TMP/svc/systemd/cambox-tally.service" > "$LOCAL_TMP/stage/zz-camera-box.conf" \
+  || { echo "ERROR: camera-box's cambox-tally drop-in for $CAMERA could not be rendered (the line above, issue 1606) -- nothing was touched" >&2; exit 2; }
+MACHINE="$(sed -n 's/^ExecStart=.* \(--machine-name .*\) --state-file .*$/\1/p' "$LOCAL_TMP/stage/zz-camera-box.conf")"
 tally_fw_fetch "$LOCAL_TMP/stage/fw" "$ROOT" \
   || { echo "ERROR: the pinned tally firmware $TAG could not be staged (the line above) -- nothing was touched" >&2; exit 2; }
 FW_VER="$(tr -d '[:space:]' < "$LOCAL_TMP/stage/fw/FIRMWARE_VERSION")"
 FW_WANT="$(tally_fw_want "$ROOT")" || { echo "ERROR: scripts/tally-release.pin is unreadable (above) -- nothing was touched" >&2; exit 2; }
 WANT_SHA="$(sha256sum "$LOCAL_TMP/stage/cambox_tally.py" | cut -d' ' -f1)"
 WANT_UNIT="$(sha256sum "$LOCAL_TMP/stage/cambox-tally.service" | cut -d' ' -f1)"
+WANT_CONTRACT="$(sha256sum "$LOCAL_TMP/stage/rig_contract.py" | cut -d' ' -f1)"
+WANT_DROPIN="$(sha256sum "$LOCAL_TMP/stage/zz-camera-box.conf" | cut -d' ' -f1)"
 KEYS=""
 for k in CAMBOX_TALLY_WIFI_SSID CAMBOX_TALLY_WIFI_PASSWORD CAMBOX_TALLY_WIFI_OTA; do
   [ -z "${!k:-}" ] || KEYS="${KEYS:+$KEYS,}${k#CAMBOX_TALLY_WIFI_}"
@@ -116,7 +126,8 @@ if [ "$ACTION" = plan ]; then
   echo "== $CAMERA ($DIAL): nothing was touched =="
   echo "staged: the tally release $TAG: cambox_tally.py sha ${WANT_SHA:0:12}, tally firmware v$FW_VER"
   echo "credential keys set here: ${KEYS:-none (the camera keeps its tally-wifi.conf values)}"
-  echo "--apply: copies the stage to a temporary directory on $CAMERA, stops cambox-tally, ONE rw window (the program, the unit, the firmware dir, the credential, enable), the verified ro close, daemon-reload + start, then the verify-device (be) read-back."
+  echo "machine: ${MACHINE} (the contract's machine until /etc/mediabox/machine.json exists; the on/off kept in /run, issue 1606)"
+  echo "--apply: copies the stage to a temporary directory on $CAMERA, stops cambox-tally, ONE rw window (the program, the unit, rig_contract.py, camera-box's drop-in, the firmware dir, the credential, enable), the verified ro close, daemon-reload + start, then the verify-device (be) read-back and the :9247 contract answer."
   exit 0
 fi
 
@@ -132,11 +143,18 @@ if [ "$_rc" != 0 ]; then
   echo "RESULT: FAILED on $CAMERA (rc $_rc, the reason is above)." >&2
   exit 1
 fi
-BLOCK="$(cambox_live_ssh "$(cambox_tally_gather_snippet)" </dev/null)" \
+BLOCK="$(cambox_live_ssh "$(cambox_tally_gather_snippet 20)" </dev/null)" \
   || { echo "RESULT: installed, but the read-back over ssh failed: run scripts/verify-device.sh ${CAMERA^^} (check (be))" >&2; exit 1; }
-VERDICT="$(cambox_tally_verdict "$BLOCK" "$WANT_SHA $WANT_UNIT" "$FW_WANT")"
+VERDICT="$(cambox_tally_verdict "$BLOCK" "$WANT_SHA $WANT_UNIT $WANT_CONTRACT $WANT_DROPIN" "$FW_WANT")"
 if [ "$VERDICT" != ok ]; then
   echo "RESULT: the read-back FAILS on $CAMERA: $VERDICT" >&2
   exit 1
 fi
+API="$(cambox_tally_contract_verdict "$BLOCK" "$ROOT" "$CAMERA")"
+case "${API%% *}" in
+  on) echo "contract: :${TALLY_CONTRACT_PORT}/api/status answers contract 2, state on, machine ${API#on } (issue 1606)" ;;
+  off) echo "NOTE: cambox-tally on $CAMERA reads state OFF (machine ${API#off }): it was switched off through PUT :${TALLY_CONTRACT_PORT}/api/state and stays off; the light runs on its WiFi (issue 1606)" ;;
+  *) echo "RESULT: installed, but the contract API on $CAMERA FAILS: :${TALLY_CONTRACT_PORT}/api/status ${API#fail } (journalctl -u cambox-tally on the camera, issue 1606)" >&2
+     exit 1 ;;
+esac
 echo "RESULT: $CAMERA runs the tally release $TAG: cambox-tally ${WANT_SHA:0:12} with tally firmware v$FW_VER, read back. A plugged light is updated the moment its camera is gray: journalctl -u cambox-tally on the camera."
