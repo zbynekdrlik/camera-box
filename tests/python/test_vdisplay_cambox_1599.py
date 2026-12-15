@@ -34,13 +34,14 @@ FILES = (BIN, UNIT, DROPIN, CONFIG, OWNER)
 RUN = "run/vdisplay/vdisplay.json"
 TAG = V.pin_values()["VDISPLAY_RELEASE_TAG"]
 BINARY = V.fake_binary(TAG[1:])
-TOOLS = ("mkdir", "cmp", "cut", "ln", "touch", "setsid", "true", "rmdir", "od", "diff", "tar", "ls", "cp", "find")
+TOOLS = ("mkdir", "cmp", "cut", "ln", "touch", "setsid", "true", "rmdir", "od", "diff", "tar", "ls", "cp", "find", "stat")
 
 # What the shared fake does not model: the main PID and its environment / threads, the runtime directory.
 SYSTEMCTL = r"""#!/bin/bash
 u="${!#}"; r="$BOX_ROOT"; s="$FAKE_STATE"
 case " $* " in
   *" MainPID "*) [ -f "$s/active-$u" ] && cat "$s/pid-$u" 2>/dev/null || echo 0; exit 0 ;;
+  *" LoadState "*" vdisplay.service "*) [ -e "$r/etc/systemd/system/$u" ] && echo loaded || echo not-found; exit 0 ;;
   *" NeedDaemonReload "*) cat "$s/needs-reload" 2>/dev/null || echo no; exit 0 ;;
 esac
 "$s/systemctl.real" "$@"; rc=$?
@@ -86,7 +87,7 @@ def _box(tmp_path, root="ro"):
     _stub(box, "amixer", f"#!{sys.executable}\n{V._AMIXER}")
     _stub(box, "curl", '#!/bin/bash\n[ -f "$FAKE_STATE/active-vdisplay.service" ] || exit 7\n'
                        'n=$(($(cat "$FAKE_STATE/api-n" 2>/dev/null || echo 0) + 1)); echo "$n" >"$FAKE_STATE/api-n"\n'
-                       'cat "$FAKE_STATE/api-$((n > 2 ? 2 : n)).json"\n')
+                       'cat "$FAKE_STATE/api-$((n > 40 ? 40 : n)).json"\n')
     (box["state"] / "aplay-L").write_text(V.APLAY_L)
     (box["state"] / "eld").mkdir()
     (box["state"] / "eld" / "0-3").write_text(V.fixture_1424("eld", "benq-card0-pcm3"))
@@ -123,7 +124,7 @@ def _box(tmp_path, root="ro"):
 def _api(box, **kw):
     (box["state"] / "api-n").unlink(missing_ok=True)
     kw.setdefault("sound", "off")
-    for n in (1, 2):
+    for n in range(1, 41):  # the counters move on every read
         (box["state"] / f"api-{n}.json").write_text(json.dumps(V.status(n, key="HDMI-A-2", **kw)))
 
 
@@ -468,7 +469,7 @@ def test_the_rig_test_mode_refuses_while_cam2_is_vdisplays(tmp_path):
     assert r.returncode == 1 and "cam2" in r.stderr and "before any change" in r.stderr, r.stderr
     s = (SCRIPTS / "rig-mode.sh").read_text()
     body = s[s.index("\ndo_test() {"):]
-    assert body.index("rig_test_feed_display_precheck || exit 1") < body.index("rig_heartbeat_write")
+    assert body.index("rig_test_feed_display_precheck || exit 1") < body.index('\n  rig_heartbeat_write "rig-mode:test"')
 
 
 def test_the_rig_test_mode_also_refuses_on_a_cam2_that_still_carries_the_drop_in(tmp_path):
@@ -674,6 +675,7 @@ def _cli(tmp_path, box, *args, busy=False, **env):
         f.chmod(0o755)
     (box["state"] / "sources.json").write_text(json.dumps(V.sources(key="HDMI-A-2")))
     (box["state"] / "api-n").unlink(missing_ok=True)
+    (tmp_path / "lease").mkdir(exist_ok=True)
     mirror = tmp_path / "mirror"
     if not mirror.exists():
         V.make_mirror(tmp_path, TAG, BINARY)
