@@ -143,7 +143,7 @@ def _step_script(tmp_path, shard_rc, shard_out):
     text = "\n".join(_run_block(step)).replace("${{ matrix.shard }}", "1")
     bin_ = tmp_path / "bin"
     bin_.mkdir()
-    (bin_ / "python3").write_text("#!/bin/bash\nprintf '%%s' %r\nexit %d\n" % (shard_out, shard_rc))
+    (bin_ / "python3").write_text("#!/bin/bash\nprintf '%%b' %r\nexit %d\n" % (shard_out, shard_rc))
     (bin_ / "python").write_text('#!/bin/bash\nprintf "%%s\\n" "$@" > "%s"\n' % (tmp_path / "argv"))
     for f in ("python3", "python"):
         (bin_ / f).chmod(0o755)
