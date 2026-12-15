@@ -62,7 +62,11 @@ def _box(tmp_path, root="ro"):
     (box["stub"] / "python3").symlink_to(sys.executable)
     _stub(box, "id", "#!/bin/bash\necho 0\n")
     _stub(box, "uname", "#!/bin/bash\necho x86_64\n")
-    _stub(box, "getent", '#!/bin/bash\necho "$2:x:1000:1000::/home/$2:/bin/bash"\n')
+    _stub(box, "getent", '#!/bin/bash\n[ "$2" != mediabox-status ] || [ -f "$FAKE_STATE/user-$2" ] || exit 2\n'
+                         'echo "$2:x:1000:1000::/home/$2:/bin/bash"\n')
+    _stub(box, "systemd-sysusers", '#!/bin/bash\necho "systemd-sysusers $*" >>"$FAKE_STATE/log"\n'
+                                   '[ -z "${FAKE_SYSUSERS_FAIL:-}" ] || exit 1\n'
+                                   'while read -r t n _; do [ "$t" != u ] || touch "$FAKE_STATE/user-$n"; done <"$1"\n')
     _stub(box, "ip", '#!/bin/bash\ncat "$FAKE_STATE/ip.json" 2>/dev/null || echo "[]"\n')
     # the API answers only while the unit runs
     _stub(box, "curl", '#!/bin/bash\necho "curl $*" >>"$FAKE_STATE/log"\n'
@@ -179,6 +183,35 @@ def test_only_the_changed_file_is_written_and_the_running_binary_is_stopped_firs
     (box["root"] / "etc/mediabox/services.json").write_text("{}")
     r = _install(box, _stage(tmp_path, "cam5", _bin(tmp_path, "two")))
     assert "RESULT-BOX: changed=services.json\n" in r.stdout, r.stdout + r.stderr
+
+
+def test_the_units_user_is_created_inside_the_window_before_the_start(tmp_path):
+    """15.12.2026, every box: dbus-daemon closes the connection of a DynamicUser, so the agent read no unit at all."""
+    box = _box(tmp_path)
+    r = _install(box, _stage(tmp_path, "cam5"))
+    assert r.returncode == 0, r.stdout + r.stderr
+    lines = fk.log(box)
+    made = fk.index(lines, "systemd-sysusers")
+    assert fk.index(lines, "mount -o remount,rw") < made < fk.index(lines, "mount -o remount,ro")
+    assert made < fk.index(lines, f"systemctl start {UNIT}")
+    (box["state"] / "user-mediabox-status").unlink()   # the file is there, the user is gone
+    r = _install(box, _stage(tmp_path, "cam5"))
+    assert r.returncode == 0 and "changed=user" in r.stdout, r.stdout + r.stderr
+
+
+def test_a_user_that_cannot_be_created_fails_by_name_and_closes_the_root(tmp_path):
+    box = _box(tmp_path)
+    r = _install(box, _stage(tmp_path, "cam5"), FAKE_SYSUSERS_FAIL="1")
+    assert r.returncode != 0 and "the user mediabox-status" in r.stderr, r.stdout + r.stderr
+    assert fk.root(box) == "ro"
+
+
+def test_the_unit_runs_as_the_user_the_sysusers_file_names():
+    unit = (REPO / "systemd" / "mediabox-status.service").read_text().splitlines()
+    users = [ln.split()[1] for ln in (REPO / "systemd" / "mediabox-status.sysusers").read_text().splitlines()
+             if ln.startswith("u ")]
+    assert users == ["mediabox-status"] and "User=mediabox-status" in unit
+    assert not [ln for ln in unit if ln.startswith("DynamicUser=")]
 
 
 def test_a_writable_root_is_never_remounted(tmp_path):
@@ -401,6 +434,15 @@ def test_a_wrong_status_fails(tmp_path, over, want):
     box = _installed(tmp_path, "cam5")
     (box["state"] / "api.json").write_text(json.dumps(_api("cam5", **over)))
     assert want in "\n".join(_fails(_rows(box, "cam5")))
+
+
+def test_an_agent_that_cannot_ask_systemd_fails(tmp_path):
+    box = _installed(tmp_path, "cam5")
+    said = ("dsync: cannot read dsync.service: systemctl show -p LoadState,ActiveState,UnitFileState dsync.service: "
+            "rc=1 Failed to get properties: Transport endpoint is not connected")
+    (box["state"] / "api.json").write_text(json.dumps(_api("cam5", health="warn", problems=[said])))
+    fails = _fails(_rows(box, "cam5"))
+    assert len(fails) == 1 and "cannot read dsync.service" in fails[0], fails
 
 
 def test_the_boxs_own_warnings_are_notes(tmp_path):

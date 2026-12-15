@@ -67,8 +67,6 @@ fn the_unit_is_a_read_only_sandbox_and_never_realtime() {
             "CPUSchedulingPolicy",
             "AmbientCapabilities",
             "StateDirectory",
-            "User",
-            "Group",
         ] {
             assert_ne!(k, banned, "a read-only status service needs no {banned}");
         }
@@ -79,9 +77,11 @@ fn the_unit_is_a_read_only_sandbox_and_never_realtime() {
 fn the_unit_runs_unprivileged_without_any_capability() {
     // Root + AF_UNIX could reach PID 1's D-Bus; the only reason for root was the user-manager bridge,
     // gone with the file-based user-unit read. systemctl show of system units needs no privilege, and
-    // a version command named in the manifest runs as this unprivileged user too.
+    // a version command named in the manifest runs as this unprivileged user too. A static user, never
+    // DynamicUser: dbus-daemon closes a dynamic user's connection, so every unit read failed (15.12.2026).
     let d = directives(&unit());
-    assert!(d.contains(&("DynamicUser".into(), "yes".into())), "{d:?}");
+    assert!(d.contains(&("User".into(), "mediabox-status".into())), "{d:?}");
+    assert!(d.iter().all(|(k, _)| k != "DynamicUser"), "{d:?}");
     let caps: Vec<&str> = d
         .iter()
         .filter(|(k, _)| k == "CapabilityBoundingSet")
