@@ -573,5 +573,6 @@ def test_the_switch_program_refuses_unsafe_arguments(bad):
 
 def test_the_runbook_runs_the_program_with_the_lib_signature():
     rule = (REPO / ".claude" / "rules" / "strih-linux-provisioning.md").read_text()
-    assert (f"--switch-program enp56s0 rig0\n   stream-lan vban-dante70 70 10.77.8.1 10.77.7.232 {STREAM_SNV} 10.77.7.204 60"
+    # issue 1584: the runbook names the box (`<stream-snv>`, its fleet address), never a typed one
+    assert ("--switch-program enp56s0 rig0\n   stream-lan vban-dante70 70 10.77.8.1 10.77.7.232 <stream-snv> 10.77.7.204 60"
             in rule)
