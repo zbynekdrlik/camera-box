@@ -120,3 +120,21 @@ def test_other_boxes_are_refused_by_name(box, name, why):
     r = box.run("--apply", box=name)
     assert r.returncode == 2 and why in r.stderr, r.stdout + r.stderr
     assert box.calls.read_text() == ""
+
+
+def test_a_box_that_could_not_be_read_is_not_a_failed_check(box):
+    box._tool("sshpass", "exit 255")
+    r = box.run("--verify")
+    assert r.returncode == 3 and "unreachable" in r.stderr, r.stdout + r.stderr
+
+
+def test_a_lost_ssh_during_the_check_is_not_a_failed_check(box):
+    box._tool("sshpass", 'case "$*" in *run.sh*) exit 255 ;; *rm*) exit 0 ;; esac\ncat >/dev/null; echo /tmp/mediabox-dante.abc123')
+    r = box.run("--verify")
+    assert r.returncode == 3 and "ssh" in r.stderr, r.stdout + r.stderr
+
+
+def test_missing_pinned_files_are_not_a_failed_check(box):
+    box.env["STRIH_DANTE_LEG_URL"] = "file:///nowhere"
+    r = box.run("--verify")
+    assert r.returncode == 3 and box.calls.read_text() == "", r.stdout + r.stderr

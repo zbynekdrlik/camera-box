@@ -640,6 +640,13 @@ def test_no_success_on_a_box_with_an_open_dante_leg(tmp_path):
     assert calls == ["--verify --box mediabox-besiedka-snv --user newlevel pw=boxpw"]
 
 
+def test_an_unreadable_dante_leg_is_not_called_open(tmp_path):
+    r, _ = _apply_at(tmp_path, "10.77.9.27", FAKE_DANTE_RC="3")
+    last = (r.stdout + r.stderr).rstrip().splitlines()[-1]
+    assert r.returncode == 1 and last.startswith("RESULT: FAILED") and "could not be checked" in last, last
+    assert "is open" not in last
+
+
 def test_the_plan_names_the_network_check(tmp_path):
     cli = V.Cli(tmp_path / "cli", V.Box(tmp_path / "box"))
     out = cli.run(*_at(V.PLAN, "10.77.9.27")).stdout

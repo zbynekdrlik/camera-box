@@ -196,6 +196,29 @@ def test_the_av_gate_expects_the_direct_feeds_own_offset():
     assert _lib("rig_test_feed_av_expected_ms", {"RIG_TEST_FEED": "optical"}).stdout == "0"
 
 
+def test_the_joint_layout_expects_the_picture_its_pin_delays(tmp_path):
+    """issue 1569: in `joint` the stream picture waits 133 ms for the dsg sound. The marker goes by XLR into mbc,
+    never through dsg, so the gate must read it 133 ms further (residual = video - audio): -46 + 133."""
+    root = tmp_path / "repo"
+    shutil.copytree(REPO / "scripts", root / "scripts", ignore=shutil.ignore_patterns("__pycache__"))
+    env = {"RIG_LAYOUT_ROOT": str(root)}
+    assert _lib("rig_test_feed_av_expected_ms", env).stdout == "-46"
+    r = subprocess.run(["bash", str(REPO / "scripts" / "rig-layout.sh"), "--root", str(root), "set", "joint"],
+                       capture_output=True, text=True, timeout=120)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert _lib("rig_test_feed_av_expected_ms", env).stdout == "87"
+    assert _lib("rig_test_feed_av_expected_ms", {**env, "RIG_TEST_FEED": "optical"}).stdout == "133"
+
+
+def test_an_unknown_layout_gives_no_expected_offset(tmp_path):
+    root = tmp_path / "repo"
+    shutil.copytree(REPO / "scripts", root / "scripts", ignore=shutil.ignore_patterns("__pycache__"))
+    fact = root / "scripts" / "strih-boxes" / "stream-snv.env"
+    fact.write_text(fact.read_text().replace("STRIH_JXS_PROGRAM_PIN_MS=893", "STRIH_JXS_PROGRAM_PIN_MS=900"))
+    r = _lib("rig_test_feed_av_expected_ms", {"RIG_LAYOUT_ROOT": str(root)})
+    assert r.returncode != 0 and r.stdout == "" and "neither layout" in r.stderr
+
+
 def test_recording_e2e_expects_the_feeds_av_offset_unless_given():
     s = E2E.read_text()
     default = 'AV_EXPECTED_MS="${AV_EXPECTED_MS:-0}"'
