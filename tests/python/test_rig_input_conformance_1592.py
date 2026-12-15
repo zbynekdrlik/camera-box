@@ -18,7 +18,8 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from test_rig_pin_conformance_1588 import (  # noqa: E402 -- the issue-1588 fake rig, reused
-    ALL_LIVE, CAM_IP, LIB, all_cam_scenes, box_read, clean_cam, plan, rig_reads, rpc_mod, run_gate)
+    ALL_LIVE, CAM_IP, LIB, STREAM_IP, STRIH_IP, all_cam_scenes, box_read, clean_cam, plan, rig_reads, rpc_mod,
+    run_gate)
 
 
 def video(width=1920, height=1080, fps=60.0, p99=180, black=False, window_at="2026-12-12T17:00:00Z",
@@ -169,7 +170,7 @@ def test_the_event_check_puts_the_input_failure_on_top_of_the_phone_message(tmp_
     tail = f""". "{LIB.parent / 'event-mode-discord-confirm.sh'}"
 EVENT_ASSERT_PASS=0
 EVENT_ASSERT_DISCORD_MSG_PATH="{msg}"
-STRIH_IP=10.77.9.202; STREAM_IP=10.77.9.204; CAM_PW=pw
+STRIH_IP={STRIH_IP}; STREAM_IP={STREAM_IP}; CAM_PW=pw
 rig_pin_conformance_event_check "{LIB.parent.parent}"
 echo "EVENT_ASSERT_PASS=$EVENT_ASSERT_PASS"
 """

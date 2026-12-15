@@ -19,6 +19,8 @@ import pytest
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import test_strih_recordings_keep_setup_1565 as S  # noqa: E402
+# issue 1584: the SNV boxes' addresses are read from their facts (the renumber), never typed here.
+from snv_facts_1584 import STRIH_SNV as STRIH  # noqa: E402
 
 VERIFY = S.SCRIPTS / "verify-strih.sh"
 GB = 10 ** 9
@@ -554,4 +556,4 @@ def test_the_password_must_come_from_the_environment(tmp_path):
 def test_a_hung_box_is_given_up_on(tmp_path):
     r, log = _remote(tmp_path, "strih-snv\nSTATUS OK\n", args=("--box", "strih-snv"), LINUX_BOX_USER="op",
                      body='echo "args $*" > "$T/args"; exit 124')
-    assert r.returncode == 3 and "124" in r.stdout and " op@10.77.9.202 " in log, (r.stdout, log)
+    assert r.returncode == 3 and "124" in r.stdout and f" op@{STRIH} " in log, (r.stdout, log)

@@ -17,6 +17,8 @@ import re
 import subprocess
 
 import pytest
+# issue 1584: the SNV boxes' addresses are read from their facts (the renumber), never typed here.
+from snv_facts_1584 import STREAM_SNV as STREAM, STRIH_SNV as STRIH  # noqa: E402
 
 _ROOT = pathlib.Path(__file__).resolve().parents[2]
 _GATE = _ROOT / "scripts" / "dantesync-version-gate.sh"
@@ -51,8 +53,8 @@ def _stub_bin(tmp_path, versions):
 
 
 _IPS = {"cam1": "10.77.9.61", "cam2": "10.77.9.62", "cam3": "10.77.9.63", "cam4": "10.77.9.64",
-        "cam5": "10.77.9.65", "cam6": "10.77.9.66", "cam7": "10.77.9.67", "strih-snv": "10.77.9.202",
-        "stream-snv": "10.77.9.204", "resolume-snv": "resolume.lan", "alex-nb": "10.77.7.109"}
+        "cam5": "10.77.9.65", "cam6": "10.77.9.66", "cam7": "10.77.9.67", "strih-snv": STRIH,
+        "stream-snv": STREAM, "resolume-snv": "resolume.lan", "alex-nb": "10.77.7.109"}
 
 
 def _env(tmp_path, bindir, **over):

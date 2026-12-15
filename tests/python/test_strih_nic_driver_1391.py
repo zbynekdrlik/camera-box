@@ -34,6 +34,7 @@ import os
 import re
 import stat
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -816,7 +817,10 @@ esac
 '''
 
 # issue 1534 (18.11.2026): the r8152 rig NIC's profile carries ethtool.ring-rx 4096 (5th field)
-GOOD_NM = "u-1|strih-lan|%s|10.77.9.202/23|4096\n" % NIC
+# issue 1584: the profile carries strih-snv's rig address, read from its fact (the SNV renumber)
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from snv_facts_1584 import STRIH_SNV as RIG_IP  # noqa: E402
+GOOD_NM = "u-1|strih-lan|%s|%s/23|4096\n" % (NIC, RIG_IP)
 
 # fake ethtool: `-g IF` prints the ring with the current RX from $FAKE_RING (empty file = unreadable),
 # `-G IF rx N` records N there and logs the call to $FAKE_RING.log
@@ -908,7 +912,7 @@ def test_grade_passes_the_live_target_state(tmp_path):
     text = "\n".join(d for _, d in rows)
     assert "USB link 10000 Mb/s >= 10000" in text
     assert "Ethernet link 5000 Mb/s >= 5000" in text
-    assert "strih-lan carrying 10.77.9.202 is pinned to %s" % NIC in text
+    assert "strih-lan carrying %s is pinned to %s" % (RIG_IP, NIC) in text
 
 
 def test_grade_fails_a_gen1_usb_link_and_names_the_connector_flip(tmp_path):
@@ -960,18 +964,18 @@ def test_grade_fails_when_dkms_is_absent(tmp_path):
 @pytest.mark.parametrize("nm,ok", [
     (GOOD_NM, True),
     # the replaced 2.5 GbE adapter's profile is dormant: its interface is gone
-    ("u-0|strih-lan-old|enx6c1ff766154b|10.77.9.202/23\n" + GOOD_NM, True),
+    ("u-0|strih-lan-old|enx6c1ff766154b|%s/23\n" % RIG_IP + GOOD_NM, True),
     # multiple addresses in the nmcli value
-    ("u-1|strih-lan|%s|10.77.9.202/23, 192.168.5.2/24\n" % NIC, True),
+    ("u-1|strih-lan|%s|%s/23, 192.168.5.2/24\n" % (NIC, RIG_IP), True),
     # unpinned: could come up on any interface
-    ("u-1|strih-lan||10.77.9.202/23\n", False),
-    ("u-9|stray||10.77.9.202/23\n" + GOOD_NM, False),
+    ("u-1|strih-lan||%s/23\n" % RIG_IP, False),
+    ("u-9|stray||%s/23\n" % RIG_IP + GOOD_NM, False),
     # pinned to the onboard NIC, which is present
-    ("u-1|strih-lan|enp3s0|10.77.9.202/23\n", False),
+    ("u-1|strih-lan|enp3s0|%s/23\n" % RIG_IP, False),
     # only a dormant profile carries the IP
-    ("u-0|strih-lan-old|enx6c1ff766154b|10.77.9.202/23\n", False),
+    ("u-0|strih-lan-old|enx6c1ff766154b|%s/23\n" % RIG_IP, False),
     # nothing carries the IP (a prefix match must not count)
-    ("u-1|strih-lan|%s|10.77.9.2020/23\n" % NIC, False),
+    ("u-1|strih-lan|%s|%s0/23\n" % (NIC, RIG_IP), False),
     ("", False),
 ])
 def test_grade_nm_pinning(tmp_path, nm, ok):
@@ -1021,7 +1025,7 @@ class PcieSysfs:
         self.bin = tmp_path / "bin"
         self.bin.mkdir()
         _exe(self.bin / "nmcli", FAKE_NMCLI)
-        (tmp_path / "nm.tsv").write_text(nm if nm is not None else "u-1|strih-lan|enp7s0|10.77.9.202/23\n")
+        (tmp_path / "nm.tsv").write_text(nm if nm is not None else "u-1|strih-lan|enp7s0|%s/23\n" % RIG_IP)
 
     def grade(self):
         # the REAL strih-snv facts (no STRIH_BOXES_DIR); dkms is deliberately absent from PATH's fake bin
@@ -1040,7 +1044,7 @@ def test_grade_passes_the_new_strih_lx_pcie_10g_nic(tmp_path):
     text = "\n".join(d for _, d in rows)
     assert "enp7s0: not graded (STRIH_NIC_MIN_USB_MBPS=none, not a USB NIC)" in text
     assert "Ethernet link 10000 Mb/s >= 10000" in text
-    assert "strih-lan carrying 10.77.9.202 is pinned to enp7s0" in text
+    assert "strih-lan carrying %s is pinned to enp7s0" % RIG_IP in text
 
 
 @pytest.mark.parametrize("link", ["5000", "2500", "-1", None])
@@ -1058,7 +1062,7 @@ def test_a_slow_10g_link_names_the_10gbase_t_cable(tmp_path):
 
 
 def test_grade_fails_the_new_strih_lx_profile_pinned_to_the_onboard_nic(tmp_path):
-    rows = PcieSysfs(tmp_path, nm="u-1|strih-lan|enp2s0|10.77.9.202/23\n").grade()
+    rows = PcieSysfs(tmp_path, nm="u-1|strih-lan|enp2s0|%s/23\n" % RIG_IP).grade()
     assert _states(rows)["(nic-nm)"] == "FAIL", rows
 
 
@@ -1160,7 +1164,7 @@ def test_ring_verdict_fails_only_a_ring_override_on_atlantic_1411(drv, ring, fai
 
 
 def test_grade_fails_a_ring_override_on_the_atlantic_profile_1411(tmp_path):
-    rows = PcieSysfs(tmp_path, nm="u-1|strih-lan|enp7s0|10.77.9.202/23|4096\n").grade()
+    rows = PcieSysfs(tmp_path, nm="u-1|strih-lan|enp7s0|%s/23|4096\n" % RIG_IP).grade()
     assert _states(rows)["(nic-ring)"] == "FAIL", rows
 
 
@@ -1210,7 +1214,7 @@ def test_grade_fails_an_r8152_nic_whose_ring_is_the_driver_default_1534(tmp_path
 
 
 def test_grade_fails_an_r8152_profile_without_the_ring_1534(tmp_path):
-    rows = Sysfs(tmp_path, nm="u-1|strih-lan|%s|10.77.9.202/23\n" % NIC).grade()
+    rows = Sysfs(tmp_path, nm="u-1|strih-lan|%s|%s/23\n" % (NIC, RIG_IP)).grade()
     assert _states(rows)["(nic-ring)"] == "FAIL", rows
 
 
@@ -1232,7 +1236,7 @@ def _apply(tmp_path, nm, ring, facts=None):
 
 
 def test_apply_sets_the_ring_in_the_profile_and_on_the_nic_1534(tmp_path):
-    r, calls, eth, live = _apply(tmp_path, "u-1|strih-lan|%s|10.77.9.202/23\n" % NIC, "100")
+    r, calls, eth, live = _apply(tmp_path, "u-1|strih-lan|%s|%s/23\n" % (NIC, RIG_IP), "100")
     assert r.returncode == 0, r.stdout + r.stderr
     assert "nmcli connection modify u-1 ethtool.ring-rx 4096" in calls, calls
     assert "ethtool -G %s rx 4096" % NIC in eth, eth

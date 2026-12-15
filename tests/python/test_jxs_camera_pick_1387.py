@@ -21,6 +21,8 @@ import pytest
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from test_obs_jxs_inputs_1387 import CAM2, DEFAULTS, FakeObs, _live_cam2, _manifest, oji  # noqa: E402
 from test_rig_mode_relay_rc_1407 import _at, _run  # noqa: E402
+# issue 1584: the SNV boxes' addresses are read from their facts (the renumber), never typed here.
+from snv_facts_1584 import STREAM_SNV as STREAM, STRIH_SNV as STRIH  # noqa: E402
 
 REPO = Path(__file__).resolve().parent.parent.parent
 REPO_FACTS = REPO / "scripts" / "strih-boxes"
@@ -299,12 +301,12 @@ def _snv_manifest():
 
 
 def test_the_lib_runs_the_seeder_against_the_strih_with_the_facts_render(tmp_path):
-    proc, log = _lib(tmp_path, "10.77.9.202")
+    proc, log = _lib(tmp_path, STRIH)
     assert proc.returncode == 0, proc.stdout + proc.stderr
     assert "AFTER rc=0" in proc.stdout
     args = log.splitlines()[0].split()
     assert args[0] == "--enforce-mapping"
-    assert args[args.index("--host") + 1] == "10.77.9.202"
+    assert args[args.index("--host") + 1] == STRIH
     assert "--password" in args
     assert log.split("\n", 1)[1] == _snv_manifest()
     assert "    [strih jxs-map] jxs mapping: 'JXS cam2 src' already on CAM2" in proc.stdout, proc.stdout
@@ -312,7 +314,7 @@ def test_the_lib_runs_the_seeder_against_the_strih_with_the_facts_render(tmp_pat
 
 
 def test_a_failed_enforce_returns_its_rc_and_warns_by_name_and_the_caller_continues(tmp_path):
-    proc, _log = _lib(tmp_path, "10.77.9.202", rc=3, mode="test")
+    proc, _log = _lib(tmp_path, STRIH, rc=3, mode="test")
     assert proc.returncode == 0, proc.stdout + proc.stderr
     assert "AFTER rc=3" in proc.stdout
     warn = [ln for ln in proc.stderr.splitlines() if ln.startswith("WARNING issue 1387")]
@@ -323,7 +325,7 @@ def test_a_strih_that_declares_no_jpeg_xs_camera_or_no_fact_file_is_a_note(tmp_p
     # strih-pp declaring none (a synthetic venue: PP is on JPEG XS since issue 1535); stream-snv is no strih
     # (its JXS PGM src is never enforced from here); no box at the TEST-NET address
     env = {"STRIH_BOXES_DIR": str(_ndi_only_pp(tmp_path))}
-    for ip in ("10.77.8.202", "10.77.9.204", "192.0.2.9"):
+    for ip in ("10.77.8.202", STREAM, "192.0.2.9"):
         proc, log = _lib(tmp_path, ip, env=env)
         assert proc.returncode == 0 and "AFTER rc=0" in proc.stdout, proc.stdout + proc.stderr
         assert log == ""
@@ -392,7 +394,7 @@ def test_event_and_test_pass_the_strih_address_to_the_step(tmp_path):
     proc, ran, _boxes, _sent = _run(tmp_path, "event")
     assert proc.returncode == 0, proc.stdout + proc.stderr
     step = ran[_at(ran, "jxs_mapping_enforce")]
-    assert step.split()[1:3] == ["event", "10.77.9.202"], step
+    assert step.split()[1:3] == ["event", STRIH], step
 
 
 def test_test_with_a_failed_jxs_mapping_runs_every_step_then_exits_nonzero(tmp_path):

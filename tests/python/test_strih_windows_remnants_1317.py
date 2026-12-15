@@ -32,17 +32,21 @@ SCRIPTS = REPO / "scripts"
 LIB = SCRIPTS / "lib"
 if str(SCRIPTS) not in sys.path:
     sys.path.insert(0, str(SCRIPTS))
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+# issue 1584: the SNV boxes' addresses are read from their facts (the renumber), never typed here.
+from snv_facts_1584 import STREAM_SNV as STREAM, STRIH_SNV as STRIH  # noqa: E402
 
 # A resolver stub every bash run installs AFTER sourcing obs-fleet.sh, so no test ever depends on
-# the box's DNS: only strih.lan (the retired box's own name, which really resolves to .202 on dev1)
+# the box's DNS: only strih.lan (the retired box's own name, which the rig DNS answers with strih-snv's
+# fact address)
 # resolves. Every call is logged so a test can prove an IP literal is never sent to the resolver.
 _RESOLVER_STUB = r'''
 obs_fleet_resolve_host() {
   printf '%s\n' "$1" >>"${RESOLVE_LOG:-/dev/null}"
-  case "$1" in strih.lan) printf '10.77.9.202' ;; esac
+  case "$1" in strih.lan) printf '@STRIH@' ;; esac
   return 0
 }
-'''
+'''.replace("@STRIH@", STRIH)
 
 
 def _bash(body: str, env: dict | None = None, extra_path: str | None = None):
@@ -68,7 +72,7 @@ def _platform(body: str, env: dict | None = None):
 # --- item 6: one alias-aware authority --------------------------------------------------------------
 
 @pytest.mark.parametrize("host", ["strih-snv.lan", "STRIH-SNV", "Strih-Lx.lan", "strih.lan",
-                                  "10.77.9.202", "strih-snv"])
+                                  STRIH, "strih-snv"])
 def test_fleet_class_for_host_catches_every_alias_of_the_linux_strih(host):
     r = _fleet(f'obs_fleet_class_for_host "{host}"')
     assert r.returncode == 0 and r.stdout == "linux-genlock", (
@@ -99,8 +103,8 @@ def test_unknown_names_still_pass_and_ip_literals_are_never_resolved(tmp_path):
 
 
 @pytest.mark.parametrize("host,want", [
-    ("10.77.9.202", "linux"), ("strih-snv.lan", "linux"), ("STRIH-SNV", "linux"),
-    ("strih.lan", "linux"), ("10.77.9.204", "linux"), ("resolume.lan", "windows"),
+    (STRIH, "linux"), ("strih-snv.lan", "linux"), ("STRIH-SNV", "linux"),
+    ("strih.lan", "linux"), (STREAM, "linux"), ("resolume.lan", "windows"),
     ("192.0.2.10", "windows"), ("", "windows"),
 ])
 def test_strih_platform_delegates_to_the_fleet_list(host, want):
@@ -156,9 +160,9 @@ def test_python_fleet_reader_matches_the_bash_table(monkeypatch):
         r.stdout.splitlines(), "the python reader must read the SAME table as obs-fleet.sh"
 
     def stub(host):
-        return "10.77.9.202" if host == "strih.lan" else ""
+        return STRIH if host == "strih.lan" else ""
 
-    for host in ["strih-snv.lan", "STRIH-SNV", "strih.lan", "10.77.9.202", "10.77.9.204",
+    for host in ["strih-snv.lan", "STRIH-SNV", "strih.lan", STRIH, STREAM,
                  "resolume.lan", "foo.example", "10.1.2.3", ""]:
         bash = _fleet(f'obs_fleet_class_for_host "{host}"').stdout or None
         assert t.fleet_class_for_host(host, resolve=stub) == bash, (
@@ -201,7 +205,7 @@ def _fake_sshpass(tmp_path: pathlib.Path) -> str:
 
 def test_restart_run_on_strih_lx_uses_plain_ssh_systemctl(tmp_path):
     argv = tmp_path / "argv"
-    r = _escalate('mv_reverify_obs_restart_run 10.77.9.202; echo "rc=$?"',
+    r = _escalate(f'mv_reverify_obs_restart_run {STRIH}; echo "rc=$?"',
                   env={"FAKE_ARGV": str(argv), "FAKE_OUT": "MV_REVERIFY_OBS_RESTART: ok"},
                   extra_path=_fake_sshpass(tmp_path))
     sent = argv.read_text()
@@ -213,7 +217,7 @@ def test_restart_run_on_strih_lx_uses_plain_ssh_systemctl(tmp_path):
 
 def test_restart_run_reports_a_missing_unit_as_not_performed(tmp_path):
     argv = tmp_path / "argv"
-    r = _escalate('mv_reverify_obs_restart_run 10.77.9.202; echo "rc=$?"',
+    r = _escalate(f'mv_reverify_obs_restart_run {STRIH}; echo "rc=$?"',
                   env={"FAKE_ARGV": str(argv), "FAKE_OUT": "MV_REVERIFY_NO_UNIT: missing"},
                   extra_path=_fake_sshpass(tmp_path))
     assert "rc=2" in r.stdout, f"a missing strih-obs.service means the restart was NOT performed: {r!r}"
@@ -225,7 +229,7 @@ def test_restart_run_without_the_positive_marker_is_a_failed_restart(tmp_path, f
     # review round 1: an ssh/auth failure on the Linux path prints no marker; it must NOT count as a
     # performed restart (the orchestrator would burn the restart budget and wait on nothing).
     argv = tmp_path / "argv"
-    r = _escalate('mv_reverify_obs_restart_run 10.77.9.202; echo "rc=$?"',
+    r = _escalate(f'mv_reverify_obs_restart_run {STRIH}; echo "rc=$?"',
                   env={"FAKE_ARGV": str(argv), "FAKE_OUT": fake_out},
                   extra_path=_fake_sshpass(tmp_path))
     assert "rc=3" in r.stdout, f"no MV_REVERIFY_OBS_RESTART marker must read as a failed restart: {r!r}"
@@ -272,7 +276,7 @@ def test_handover_check_uses_the_fleet_routed_nodes():
 # --- item 4: recording-e2e platform-correct plan text ----------------------------------------------
 
 def test_access_label_is_platform_correct():
-    assert _platform("strih_access_label 10.77.9.202").stdout == "strih-snv, plain ssh/scp"
+    assert _platform(f"strih_access_label {STRIH}").stdout == "strih-snv, plain ssh/scp"
     assert _platform("strih_access_label 192.0.2.10").stdout == "win-strih"
 
 
@@ -289,7 +293,7 @@ def test_linux_pullback_note_names_scp_not_a_win_strih_download():
 
 
 def test_linux_cleanup_note_is_an_exact_path_rm_never_a_sweep():
-    r = _platform("strih_lx_recording_cleanup_note '  ' 10.77.9.202 \"/srv/_REC/2026-09-23 20-00-07.mkv\"")
+    r = _platform(f"strih_lx_recording_cleanup_note '  ' {STRIH} \"/srv/_REC/2026-09-23 20-00-07.mkv\"")
     out = r.stdout
     assert out.startswith("  strih-snv ssh:"), out
     assert "Remove-Item" not in out and "*" not in out
@@ -298,13 +302,13 @@ def test_linux_cleanup_note_is_an_exact_path_rm_never_a_sweep():
     # not model bash's double-quote \$ / \` escapes) and require ONE exact path argument.
     for path in ["/srv/_REC/2026-09-23 20-00-07.mkv", "/srv/a'b.mkv", '/srv/q"$x`y\\z.mkv']:
         esc = path.replace("'", "'\\''")
-        r = _platform(f"strih_lx_recording_cleanup_note '' 10.77.9.202 '{esc}'")
+        r = _platform(f"strih_lx_recording_cleanup_note '' {STRIH} '{esc}'")
         cmd = r.stdout.strip().split("ssh:", 1)[1].strip()
-        assert cmd.startswith("ssh newlevel@10.77.9.202 "), cmd
+        assert cmd.startswith(f"ssh newlevel@{STRIH} "), cmd
         # local parse: a fake `ssh` records how many args it got and the remote command string.
         local = _bash('ssh() { printf "%s" "$#"; printf "\\0%s" "$@"; }\n' + cmd)
         parts = local.stdout.split("\0")
-        assert parts[0] == "2" and parts[1] == "newlevel@10.77.9.202", parts
+        assert parts[0] == "2" and parts[1] == f"newlevel@{STRIH}", parts
         # remote parse: the remote shell runs that string with a fake `rm` that prints its argv.
         remote = _bash('rm() { printf "%s\\0" "$@"; }\n' + parts[2])
         assert remote.stdout.split("\0")[:-1] == ["-f", "--", path], (
@@ -312,7 +316,7 @@ def test_linux_cleanup_note_is_an_exact_path_rm_never_a_sweep():
 
 
 def test_planner_holder_note_is_platform_correct():
-    lx = _platform("strih_planner_holder_note 10.77.9.202").stdout
+    lx = _platform(f"strih_planner_holder_note {STRIH}").stdout
     assert "8/8a" in lx and "8/8b on stream" in lx and "strih-snv" in lx, lx
     win = _platform("strih_planner_holder_note 192.0.2.10").stdout
     assert win.startswith("    The win-* MCP holder runs 8/8a + 8/8b on strih+stream"), win

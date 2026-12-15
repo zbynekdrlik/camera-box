@@ -12,6 +12,9 @@
 use std::fs;
 use std::path::PathBuf;
 use std::process::Command;
+#[path = "support/snv_facts.rs"]
+mod snv_facts;
+use snv_facts::snv;
 
 fn manifest_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -68,7 +71,7 @@ fn run_sourced_env(body: &str, envs: &[(&str, &str)]) -> std::process::Output {
 
 #[test]
 fn strih_lx_ip_resolves_to_linux() {
-    let out = run_sourced_env("strih_platform 10.77.9.202", &[]);
+    let out = run_sourced_env(&snv("strih_platform @STRIH_SNV@"), &[]);
     assert!(out.status.success());
     assert_eq!(String::from_utf8_lossy(&out.stdout), "linux");
 }
@@ -92,7 +95,7 @@ fn strih_platform_env_override_wins_even_for_the_lx_ip() {
     // an explicit STRIH_PLATFORM=windows must win outright, even against the known strih-snv IP —
     // this is the escape hatch for testing/rollback the design calls for.
     let out = run_sourced_env(
-        "strih_platform 10.77.9.202",
+        &snv("strih_platform @STRIH_SNV@"),
         &[("STRIH_PLATFORM", "windows")],
     );
     assert!(out.status.success());
@@ -109,7 +112,10 @@ fn strih_platform_env_override_can_force_linux_for_any_host() {
 #[test]
 fn a_garbage_env_value_is_ignored_never_aborts_a_live_run() {
     // A typo'd env value must fall through to the normal host-based resolution, never abort.
-    let out = run_sourced_env("strih_platform 10.77.9.202", &[("STRIH_PLATFORM", "bogus")]);
+    let out = run_sourced_env(
+        &snv("strih_platform @STRIH_SNV@"),
+        &[("STRIH_PLATFORM", "bogus")],
+    );
     assert!(
         out.status.success(),
         "a garbage STRIH_PLATFORM value must never abort: {:?}",
@@ -566,22 +572,27 @@ fn windows_only_strih_modes_refuse_the_linux_strih_1317() {
             String::from_utf8_lossy(&o.stderr).into_owned(),
         )
     };
-    let (c, err) = rc("strih_platform_refuse_windows_only_mode 10.77.9.202 'X mode'");
+    let (c, err) = rc(&snv(
+        "strih_platform_refuse_windows_only_mode @STRIH_SNV@ 'X mode'",
+    ));
     assert_eq!(c, 1, "a Linux strih must be refused: {err}");
     assert!(err.contains("X mode") && err.contains("strih-snv"), "{err}");
     let (c, err) = rc("strih_platform_refuse_windows_only_mode 192.0.2.10 'X mode'");
     assert_eq!(c, 0, "a Windows strih passes: {err}");
     assert!(err.is_empty(), "silent pass: {err}");
-    let (c, _e) =
-        rc("STRIH_PLATFORM=windows strih_platform_refuse_windows_only_mode 10.77.9.202 'X mode'");
+    let (c, _e) = rc(&snv(
+        "STRIH_PLATFORM=windows strih_platform_refuse_windows_only_mode @STRIH_SNV@ 'X mode'",
+    ));
     assert_eq!(
         c, 0,
         "the explicit STRIH_PLATFORM=windows override is honored"
     );
     // the preflight: a no-op without the opt-in, a refusal of the opt-in on a Linux strih.
-    let (c, _e) = rc("strih_zero_loss_restart_preflight 10.77.9.202");
+    let (c, _e) = rc(&snv("strih_zero_loss_restart_preflight @STRIH_SNV@"));
     assert_eq!(c, 0, "no opt-in -> no-op");
-    let (c, err) = rc("ZERO_LOSS_RESTART_GATE=1 strih_zero_loss_restart_preflight 10.77.9.202");
+    let (c, err) = rc(&snv(
+        "ZERO_LOSS_RESTART_GATE=1 strih_zero_loss_restart_preflight @STRIH_SNV@",
+    ));
     assert_eq!(
         c, 1,
         "the Windows-only restart mode is refused on strih-snv: {err}"

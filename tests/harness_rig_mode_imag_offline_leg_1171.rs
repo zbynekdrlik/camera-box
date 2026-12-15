@@ -13,6 +13,9 @@ use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+#[path = "support/snv_facts.rs"]
+mod snv_facts;
+use snv_facts::{stream_snv, strih_snv};
 
 fn manifest_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -177,7 +180,7 @@ fn toggle_burn_skips_imag_when_acked_offline_runs_strih_stream() {
         None,
     );
     assert!(
-        log.contains("10.77.9.202") && log.contains("10.77.9.204"),
+        log.contains(&strih_snv()) && log.contains(&stream_snv()),
         "1171: strih + stream burns must still run. python calls:\n{log}\nstdout:\n{stdout}"
     );
     assert!(

@@ -426,6 +426,13 @@ lives on ONE fact line and every consumer reads it:
   per-file count (`tests/fixtures/fleet_address_literals_1584/doc_baseline.txt`) that may only fall.
 - **Tests that pin today's VALUE** (a facet byte-pin, a parse default) move with the fact in the
   window: run the suites after the flip and update them in the same change.
+- **A test reads the box's address from its fact** (strih-snv's flip, 14.12.2026): python
+  `tests/python/snv_facts_1584.py` (`STRIH_SNV`, `STREAM_SNV`, `box_fact()`), Rust
+  `tests/support/snv_facts.rs` (`strih_snv()`, `stream_snv()`, `snv("...@STRIH_SNV@...")`). A pure-function
+  fixture (a WoL table, a JXS target parse, a log line) keeps its literal. A golden is re-rendered by its
+  tool (`tests/fixtures/strih_box_1361/render.sh`, the 1426 plan via the test's `_plan`), never hand-typed.
+  The DHCP-leg tests replay strih-snv's pre-1584 DHCP shape (`vban_leg_fakes_1439.STRIH_SNV_PRE_1584`); an
+  SNV static leg vs PP's DHCP leg is a recorded venue difference (`venue-parity-exceptions.txt`).
 - **Not covered by camera-box:** restreamer's own guard (`scripts/ci/program-audio-guard.ps1`) types the
   sampler URL with strih-snv's address; tell restreamer before strih-snv's window.
 

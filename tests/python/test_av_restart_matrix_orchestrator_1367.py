@@ -26,12 +26,13 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.normpath(os.path.join(HERE, "..", ".."))
 MATRIX = os.path.join(REPO, "scripts", "av-restart-matrix.sh")
 LIB = os.path.join(REPO, "scripts", "lib", "av-restart-matrix.sh")
-STRIH = "10.77.9.202"
-STREAM = "10.77.9.204"
+# issue 1584: the boxes' addresses are read from their facts (the SNV renumber), never typed here.
+sys.path.insert(0, HERE)
+from snv_facts_1584 import STREAM_SNV as STREAM, STRIH_SNV as STRIH  # noqa: E402
 CAM1 = "10.77.9.61"
 # issue 1474: this suite pins a WINDOWS stream box (the stream-obs SUPERVISOR step, byte for byte);
 # the Linux stream-snv of the default fleet is tests/python/test_av_restart_matrix_stream_lx_1474.py.
-WIN_STREAM_FLEET = "strih-snv|10.77.9.202|linux-genlock|always\nstream-snv|10.77.9.204|windows-genlock|always"
+WIN_STREAM_FLEET = f"strih-snv|{STRIH}|linux-genlock|always\nstream-snv|{STREAM}|windows-genlock|always"
 
 FAKE_SOAK_PY = r'''
 import json, os, signal, sys, time

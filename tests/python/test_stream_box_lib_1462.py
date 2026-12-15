@@ -23,6 +23,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from stream_box_fakes_1462 import calls, ffmpeg_calls, make_rig  # noqa: E402
 import vban_leg_fakes_1439 as fk  # noqa: E402
 import pytest  # noqa: E402
+# issue 1584: strih-snv's address is read from its fact (the SNV renumber), never typed here.
+from snv_facts_1584 import STRIH_SNV  # noqa: E402
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
 LIB = REPO / "scripts" / "lib"
@@ -112,7 +114,7 @@ def test_a_linux_box_whose_facts_declare_no_program_vban_refuses_by_name(tmp_pat
     # so its real facts declare no program VBAN stream
     boxes = tmp_path / "boxes"
     shutil.copytree(REPO / "scripts" / "strih-boxes", boxes)
-    p, _ = _run(tmp_path, 'if out="$(stream_mbc_vban_expect 10.77.9.202)"; then echo "OK[$out]"; else echo "RC=$?"; fi',
+    p, _ = _run(tmp_path, f'if out="$(stream_mbc_vban_expect {STRIH_SNV})"; then echo "OK[$out]"; else echo "RC=$?"; fi',
                 env={"STRIH_BOXES_DIR": str(boxes)})
     assert p.returncode == 0, p.stderr
     assert p.stdout.strip() == "RC=1"

@@ -20,6 +20,9 @@
 use std::fs;
 use std::path::PathBuf;
 use std::process::Command;
+#[path = "support/snv_facts.rs"]
+mod snv_facts;
+use snv_facts::{snv, strih_snv};
 
 fn manifest_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -131,8 +134,9 @@ const LIB: &str = r#". "$R/scripts/lib/strih-log-read.sh""#;
 
 #[test]
 fn strih_log_os_resolves_linux_for_strih_lx_and_win_otherwise_1360() {
+    let strih = strih_snv();
     let o = run_case(&format!(
-        "{LIB}\na=\"$(strih_log_os 10.77.9.202)\"\nb=\"$(strih_log_os 10.77.9.99)\"\n\
+        "{LIB}\na=\"$(strih_log_os {strih})\"\nb=\"$(strih_log_os 10.77.9.99)\"\n\
          c=\"$(STRIH_PLATFORM=linux strih_log_os 10.0.0.1)\"\necho \"OS:$a,$b,$c\""
     ));
     assert_done(&o, "strih_log_os");
@@ -145,8 +149,9 @@ fn strih_log_os_resolves_linux_for_strih_lx_and_win_otherwise_1360() {
 
 #[test]
 fn linux_tail_reads_the_newest_log_with_spaces_in_its_name_1360() {
+    let strih = strih_snv();
     let o = run_case(&format!(
-        "{LIB}\necho 'OUT<<'\nstrih_log_tail 10.77.9.202 newlevel pw 2\necho '>>OUT'"
+        "{LIB}\necho 'OUT<<'\nstrih_log_tail {strih} newlevel pw 2\necho '>>OUT'"
     ));
     assert_done(&o, "linux tail");
     assert!(
@@ -192,9 +197,10 @@ fn since_line_mark_with_a_leading_zero_is_decimal_1360() {
 
 #[test]
 fn linux_line_count_and_since_line_scope_to_the_post_mark_lines_1360() {
+    let strih = strih_snv();
     let o = run_case(&format!(
-        "{LIB}\necho \"COUNT=$(strih_log_line_count 10.77.9.202 newlevel pw)\"\n\
-         echo 'SINCE<<'\nstrih_log_since_line 10.77.9.202 newlevel pw 3\necho '>>SINCE'"
+        "{LIB}\necho \"COUNT=$(strih_log_line_count {strih} newlevel pw)\"\n\
+         echo 'SINCE<<'\nstrih_log_since_line {strih} newlevel pw 3\necho '>>SINCE'"
     ));
     assert_done(&o, "linux count/since");
     assert!(
@@ -285,9 +291,10 @@ fn windows_host_is_read_through_encoded_powershell_1360() {
 
 #[test]
 fn a_failed_read_is_empty_and_never_aborts_the_caller_1360() {
+    let strih = strih_snv();
     let o = run_case(&format!(
-        "{LIB}\nexport STUB_SSH_FAIL=1\na=\"$(strih_log_tail 10.77.9.202 u p 5)\"\n\
-         b=\"$(strih_log_line_count 10.77.9.202 u p)\"\nc=\"$(strih_log_since_line 10.0.0.1 u p 3)\"\n\
+        "{LIB}\nexport STUB_SSH_FAIL=1\na=\"$(strih_log_tail {strih} u p 5)\"\n\
+         b=\"$(strih_log_line_count {strih} u p)\"\nc=\"$(strih_log_since_line 10.0.0.1 u p 3)\"\n\
          strih_log_tail 10.0.0.1 u p 5\necho \"EMPTY:[$a][$b][$c]\""
     ));
     assert_done(&o, "failed read");
@@ -300,9 +307,10 @@ fn a_failed_read_is_empty_and_never_aborts_the_caller_1360() {
 
 #[test]
 fn since_line_refuses_a_non_numeric_mark_without_any_ssh_1360() {
+    let strih = strih_snv();
     let o = run_case(&format!(
-        "{LIB}\na=\"$(strih_log_since_line 10.77.9.202 u p '')\"\n\
-         b=\"$(strih_log_since_line 10.77.9.202 u p abc)\"\necho \"SINCE:[$a][$b]\""
+        "{LIB}\na=\"$(strih_log_since_line {strih} u p '')\"\n\
+         b=\"$(strih_log_since_line {strih} u p abc)\"\necho \"SINCE:[$a][$b]\""
     ));
     assert_done(&o, "since non-numeric");
     assert!(
@@ -343,10 +351,10 @@ fn tail_count_is_numeric_clamped_before_the_remote_command_1360() {
 
 #[test]
 fn genlock_settle_reads_the_linux_strih_log_1360() {
-    let o = run_case(
+    let o = run_case(&snv(
         ". \"$R/scripts/lib/genlock-settle.sh\"\necho 'SNAP<<'\n\
-         _genlock_settle_read_snapshot newlevel pw 10.77.9.202\necho '>>SNAP'",
-    );
+         _genlock_settle_read_snapshot newlevel pw @STRIH_SNV@\necho '>>SNAP'",
+    ));
     assert_done(&o, "genlock-settle");
     assert!(
         o.stdout.contains("received=160"),
@@ -362,10 +370,8 @@ fn genlock_settle_reads_the_linux_strih_log_1360() {
 
 #[test]
 fn mv_reverify_received_tap_reads_the_linux_strih_log_1360() {
-    let o = run_case(
-        ". \"$R/scripts/lib/mv-reverify-escalate.sh\"\n\
-         echo \"RECV=$(mv_reverify_probe_received 10.77.9.202 'NDI cam1')\"",
-    );
+    let o = run_case(&snv(". \"$R/scripts/lib/mv-reverify-escalate.sh\"\n\
+         echo \"RECV=$(mv_reverify_probe_received @STRIH_SNV@ 'NDI cam1')\""));
     assert_done(&o, "mv-reverify");
     assert!(
         has_line(&o.stdout, "RECV=160"),
@@ -381,10 +387,10 @@ fn mv_reverify_received_tap_reads_the_linux_strih_log_1360() {
 
 #[test]
 fn frozen_cam_gate_tail_reads_the_linux_strih_log_1360() {
-    let o = run_case(
+    let o = run_case(&snv(
         ". \"$R/scripts/lib/frozen-cam-received.sh\"\necho 'RAW<<'\n\
-         _frozen_cam_received_read_tail 10.77.9.202\necho '>>RAW'",
-    );
+         _frozen_cam_received_read_tail @STRIH_SNV@\necho '>>RAW'",
+    ));
     assert_done(&o, "frozen-cam");
     assert!(
         o.stdout.contains("received=160"),
@@ -400,10 +406,10 @@ fn frozen_cam_gate_tail_reads_the_linux_strih_log_1360() {
 
 #[test]
 fn ndi_cadence_fetch_reads_the_linux_strih_log_1360() {
-    let o = run_case(
+    let o = run_case(&snv(
         ". \"$R/scripts/lib/ndi-cadence-heal.sh\"\necho 'RAW<<'\n\
-         _ndi_cadence_fetch 10.77.9.202\necho '>>RAW'",
-    );
+         _ndi_cadence_fetch @STRIH_SNV@\necho '>>RAW'",
+    ));
     assert_done(&o, "ndi-cadence");
     assert!(
         o.stdout.contains("recv-timing #797 'NDI cam1'"),
@@ -422,12 +428,12 @@ fn ndi_cadence_fetch_reads_the_linux_strih_log_1360() {
 #[test]
 fn mv_fps_preflight_strih_token_resolves_the_platform_1360() {
     let o = run_case(
-        ". \"$R/scripts/lib/mv-fps-preflight.sh\"\necho 'MV<<'\n\
-         mv_fps_preflight_probe 10.77.9.202 strih newlevel pw 50\necho '>>MV'\n\
+        &snv(". \"$R/scripts/lib/mv-fps-preflight.sh\"\necho 'MV<<'\n\
+         mv_fps_preflight_probe @STRIH_SNV@ strih newlevel pw 50\necho '>>MV'\n\
          export STUB_WIN_OUT='09:23:37.002: multiview-audit: monitor=1 divisor=1 rendered_fps=30.00 target=30 floor=28 cx=1920 cy=1080'\n\
          echo \"WINMV=$(mv_fps_preflight_probe 10.0.0.1 strih newlevel pw 800)\"\n\
          w=\"$(mv_fps_preflight_read_cmd win 800)\"\n\
-         if grep -qxF \"REMOTE:$w\" \"$STUB_LOG\"; then echo WIN_IDENTICAL; fi",
+         if grep -qxF \"REMOTE:$w\" \"$STUB_LOG\"; then echo WIN_IDENTICAL; fi"),
     );
     assert_done(&o, "mv-fps preflight");
     let linux = o
@@ -443,7 +449,7 @@ fn mv_fps_preflight_strih_token_resolves_the_platform_1360() {
     );
     assert!(
         o.log.lines().any(|l| l.starts_with("SSHPASS:")
-            && l.contains("@10.77.9.202 ")
+            && l.contains(&snv("@@STRIH_SNV@ "))
             && l.contains("-o UserKnownHostsFile=/dev/null")),
         "[4d1/8]'s strih-snv read must not trust a stale known_hosts key (password auth): {}",
         o.log
@@ -459,13 +465,13 @@ fn mv_fps_preflight_strih_token_resolves_the_platform_1360() {
 
 #[test]
 fn mv_fps_watchdog_strih_token_resolves_the_platform_1360() {
-    let o = run_case(
+    let o = run_case(&snv(
         "set --\n. \"$R/scripts/mv-fps-alert-watchdog.sh\"\necho \"BOXES=$MV_FPS_BOXES\"\n\
-         echo 'P<<'\nprobe_mv_log 10.77.9.202 strih\necho '>>P'",
-    );
+         echo 'P<<'\nprobe_mv_log @STRIH_SNV@ strih\necho '>>P'",
+    ));
     assert_done(&o, "mv-fps watchdog");
     assert!(
-        o.stdout.contains("BOXES=strih|10.77.9.202|strih"),
+        o.stdout.contains(&snv("BOXES=strih|@STRIH_SNV@|strih")),
         "the watchdog default must name strih with the platform-resolved `strih` os token: {}",
         o.stdout
     );
@@ -489,14 +495,14 @@ fn mv_fps_watchdog_strih_token_resolves_the_platform_1360() {
 
 #[test]
 fn qr_align_floor_aware_audit_reads_the_linux_strih_log_1360() {
-    let o = run_case(
+    let o = run_case(&snv(
         "install_py_stub\nmkdir -p \"$T/probe\" \"$T/out\"\n\
          printf '#!/usr/bin/env bash\\necho \"{}\"\\n' > \"$T/probe/genlock-jitter-report\"\n\
          chmod +x \"$T/probe/genlock-jitter-report\"\n\
          export STRIH_USER=newlevel PROBE_BIN_DIR=\"$T/probe\" OUTDIR=\"$T/out\" RUN_ID=t1360 \
          QR_ALIGN_SOURCES='NDI cam1' QR_ALIGN_RESET_SETTLE_S=0 QR_ALIGN_AUDIT_WINDOW_S=0\n\
-         . \"$R/scripts/lib/qr-align.sh\"\nrc=0\nqr_align_run 10.77.9.202 pw || rc=$?\necho \"QRRC=$rc\"",
-    );
+         . \"$R/scripts/lib/qr-align.sh\"\nrc=0\nqr_align_run @STRIH_SNV@ pw || rc=$?\necho \"QRRC=$rc\"",
+    ));
     assert_done(&o, "qr-align");
     assert!(
         has_line(&o.stdout, "QRRC=0"),

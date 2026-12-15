@@ -28,6 +28,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, Instant};
+#[path = "support/snv_facts.rs"]
+mod snv_facts;
+use snv_facts::snv;
 
 const SHA: &str = "abc123def4567890";
 const OTHER: &str = "000000000000bad0";
@@ -1600,9 +1603,9 @@ fn strih_lx_refuses_while_a_broadcast_is_live_1317() {
             r.out, r.err, r.calls
         );
         assert!(
-            r.calls.contains(
-                "obs_phase2 rig-busy-check --strih-host 10.77.9.202 --stream-host 10.77.9.204"
-            ),
+            r.calls.contains(&snv(
+                "obs_phase2 rig-busy-check --strih-host @STRIH_SNV@ --stream-host @STREAM_SNV@"
+            )),
             "{mode}: the shared rig-busy read at strih-snv + stream:\n{}",
             r.calls
         );

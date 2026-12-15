@@ -29,6 +29,8 @@ from pathlib import Path
 import pytest
 
 from tally_release_fake_1599 import IMAGES, SERVICE, fake_release_env, served
+# issue 1584: the SNV boxes' addresses are read from their facts (the renumber), never typed here.
+from snv_facts_1584 import STRIH_SNV as STRIH  # noqa: E402
 
 REPO = Path(__file__).resolve().parent.parent.parent
 SCRIPTS = REPO / "scripts"
@@ -204,7 +206,7 @@ def _healthy(box):
                      "tallies": ["10.77.9.50 ESP-3"],
                      "lights": [{"name": "ESP-3", "ip": "10.77.9.50", "id": 3, "src": "dip", "fw": 3}],
                      "duplicate_ids": {}})
-    (box.state / "resolve").write_text("atemrpi.local\t10.77.9.202\n")
+    (box.state / "resolve").write_text(f"atemrpi.local\t{STRIH}\n")
     (box.state / "obs-program").write_text("Cam 3\n")
 
 
@@ -220,7 +222,7 @@ def test_a_first_install_writes_everything_reloads_and_starts_both_units(box):
     assert unit == SERVICE["systemd/strih-tally.service.in"].replace("User=@USER@", "User=%s" % USER)
     assert (box.units / "strih-tally-mdns.service").read_text() == SERVICE["systemd/strih-tally-mdns.service"]
     assert "the tally release v9.9.9" in r.stdout
-    assert box.default.read_text() == "STRIH_TALLY_IP=10.77.9.202\n"
+    assert box.default.read_text() == f"STRIH_TALLY_IP={STRIH}\n"
     calls = box.calls()
     assert "systemctl daemon-reload" in calls
     assert "systemctl enable --now strih-tally.service strih-tally-mdns.service" in calls
@@ -334,7 +336,7 @@ def test_files_off_the_pin_or_an_unreadable_release_fail_the_units_row(box, tmp_
 
 @pytest.mark.parametrize("resolved, word", [
     ("atemrpi.local\t10.77.9.77\n", "10.77.9.77"),
-    ("atemrpi.local\t10.77.9.202\natemrpi.local\t10.77.9.77\n", "10.77.9.77"),
+    (f"atemrpi.local\t{STRIH}\natemrpi.local\t10.77.9.77\n", "10.77.9.77"),
     ("", "does not resolve"),
 ])
 def test_atemrpi_local_must_resolve_to_exactly_this_box(box, resolved, word):

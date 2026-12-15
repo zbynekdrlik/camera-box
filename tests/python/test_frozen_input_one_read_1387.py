@@ -14,8 +14,12 @@ a fixture HOME, so the number of logins and the commands that ran on the "box" a
 import os
 import pathlib
 import subprocess
+import sys
 
 _ROOT = pathlib.Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+# issue 1584: the boxes' addresses are read from their facts (the SNV renumber), never typed here.
+import snv_facts_1584 as snv  # noqa: E402
 WATCHDOG = _ROOT / "scripts" / "frozen-input-alert-watchdog.sh"
 READER = _ROOT / "scripts" / "lib" / "strih-log-read.sh"
 
@@ -108,9 +112,9 @@ class Box:
         return r
 
 
-STRIH_SNV = {"FROZEN_INPUT_RECEIVER": "strih|10.77.9.202", "FROZEN_INPUT_SENDER": "strih",
+STRIH_SNV = {"FROZEN_INPUT_RECEIVER": "strih|" + snv.STRIH_SNV, "FROZEN_INPUT_SENDER": "strih",
              "FROZEN_INPUT_ENUMERATE": "1", "FROZEN_INPUT_ALERT_TAG": "#1069"}
-STREAM_SNV = {"FROZEN_INPUT_RECEIVER": "stream|10.77.9.204", "FROZEN_INPUT_SENDER": "strih"}
+STREAM_SNV = {"FROZEN_INPUT_RECEIVER": "stream|" + snv.STREAM_SNV, "FROZEN_INPUT_SENDER": "strih"}
 # strih-snv's declared JPEG XS camera inputs, from the committed fact file (issue 1569: which cameras that is
 # follows the rig layout), and one input only the log enumeration finds
 _JXS_LINE = next(ln for ln in (_ROOT / "scripts" / "strih-boxes" / "strih-snv.env").read_text().splitlines()

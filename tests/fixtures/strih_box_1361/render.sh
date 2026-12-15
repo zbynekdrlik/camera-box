@@ -11,6 +11,8 @@ set -euo pipefail
 # run as `STRIH_LX_IP=10.77.9.202`, the documented real invocation); tests/strih_box_facts_1361.rs
 # renders `--box strih-snv` from the fact file and diffs it against that golden, so the fact file must
 # reproduce today's output byte-for-byte.
+# issue 1584 (strih-snv renumbered 14.12.2026): the golden was re-rendered by this script on the current tree
+# with the `separate` layout's facts; only the three address lines moved (the box's STRIH_IP fact).
 #
 # The `type -t` fallbacks exist ONLY so this one script also ran against the pre-change tree (where
 # the fact accessors did not exist yet) to capture the golden; on the current tree every accessor

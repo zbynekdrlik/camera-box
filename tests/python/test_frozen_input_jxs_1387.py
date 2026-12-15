@@ -89,8 +89,10 @@ class Rig:
         return p.read_text().splitlines() if p.exists() else []
 
 
-STREAM_SNV = {"FROZEN_INPUT_RECEIVER": "stream|10.77.9.204", "FROZEN_INPUT_SENDER": "strih"}
-STRIH_SNV = {"FROZEN_INPUT_RECEIVER": "strih|10.77.9.202", "FROZEN_INPUT_SENDER": "strih",
+# issue 1584: the boxes' addresses are read from their facts (the SNV renumber), never typed here.
+import snv_facts_1584 as snv  # noqa: E402
+STREAM_SNV = {"FROZEN_INPUT_RECEIVER": "stream|" + snv.STREAM_SNV, "FROZEN_INPUT_SENDER": "strih"}
+STRIH_SNV = {"FROZEN_INPUT_RECEIVER": "strih|" + snv.STRIH_SNV, "FROZEN_INPUT_SENDER": "strih",
              "FROZEN_INPUT_ENUMERATE": "1", "FROZEN_INPUT_ALERT_TAG": "#1069"}
 NDI_VENUE = {"FROZEN_INPUT_STRIH_HOST": "192.0.2.10", "FROZEN_INPUT_STREAM_HOST": "192.0.2.11"}
 STRIH_LOG = ("12:00:00.000: genlock-fifo audit 'NDI cam3': received=10 consumed=1 locked=1\n"

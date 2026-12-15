@@ -18,6 +18,8 @@ import os
 import stat
 import subprocess
 import tempfile
+# issue 1584: the SNV boxes' addresses are read from their facts (the renumber), never typed here.
+from snv_facts_1584 import STRIH_SNV as STRIH  # noqa: E402
 
 _ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 REC = os.path.join(_ROOT, "scripts", "strih-recordings-retention.sh")
@@ -68,7 +70,7 @@ def test_recordings_retention_has_no_default_box():
 def test_recordings_retention_refuses_the_linux_strih_lx():
     with tempfile.TemporaryDirectory() as tmp:
         env, log = _fake_sshpass(tmp)
-        for host in ("10.77.9.202", "strih-snv"):
+        for host in (STRIH, "strih-snv"):
             r = _run(REC, ["--host", host], env)
             assert r.returncode == 2, (host, r.stdout + r.stderr)
             assert "linux-genlock" in r.stderr, r.stderr
@@ -100,7 +102,7 @@ def test_backup_retention_has_no_default_box():
 def test_backup_retention_host_refuses_the_linux_strih_lx():
     with tempfile.TemporaryDirectory() as tmp:
         env, log = _fake_sshpass(tmp)
-        r = _run(BAK, ["--host", "10.77.9.202"], env)
+        r = _run(BAK, ["--host", STRIH], env)
         assert r.returncode == 2, r.stdout + r.stderr
         assert "linux-genlock" in r.stderr and "--box" in r.stderr, r.stderr
         assert _calls(log) == "", "the .ps1 driver never targets the Linux strih-snv"
@@ -112,7 +114,7 @@ def test_backup_retention_box_strih_lx_runs_the_bash_local_sweep_over_ssh():
         r = _run(BAK, ["--box", "strih-snv"], env)
         assert r.returncode == 0, r.stdout + r.stderr
         calls = _calls(log)
-        assert "newlevel@10.77.9.202" in calls, calls
+        assert f"newlevel@{STRIH}" in calls, calls
         assert "bash -s -- --local-sweep" in calls, calls
         assert "--backup-root '/opt/obs-backup' --stage-parent '/tmp'" in calls, calls
         assert "--execute" not in calls, "dry-run by default"

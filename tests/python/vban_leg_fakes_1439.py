@@ -490,17 +490,25 @@ PP_PRE_1536 = {
     "stream-pp": dict(PP_PRE_1536_COMMON, STRIH_PROGRAM_VBAN_STREAMS="stream", STRIH_PROGRAM_VBAN_PORT="6980",
                       STRIH_PROGRAM_VBAN_RESERVE_MS="40", STRIH_NIC_RENAME="none"),
 }
+# issue 1584 (owner 9.12.2026): an SNV PC takes its Dante leg address STATIC in the OS from its renumber window
+# on (`static:<addr>/24`, strih-snv since 14.12.2026). The 1439 / 1519 / 1553 tests pin the VLAN leg mechanics
+# on strih-snv's layout with the DHCP Dante leg (the form PP and the SNV boxes before their window keep), so
+# their copy carries strih-snv's pre-1584 DHCP fact; tests/python/test_dante_leg_static_1584.py edits it to
+# `static:` and pins the static form.
+STRIH_SNV_PRE_1584 = {"STRIH_PROGRAM_VBAN_LEG_ADDR": DANTE_SUBNET}
 BOXES = Path(__file__).resolve().parent.parent.parent / "scripts" / "strih-boxes"
 
 
 def pre_1495_boxes(dest):
-    """Copy the box facts to DEST (a new dir) with stream-snv in its pre-issue-1495 shape and the PP boxes in
-    their pre-issue-1536 shape (every box's program on obs-vban); return DEST."""
+    """Copy the box facts to DEST (a new dir) with stream-snv in its pre-issue-1495 shape, the PP boxes in
+    their pre-issue-1536 shape (every box's program on obs-vban) and strih-snv's Dante leg in its pre-issue-1584
+    DHCP shape; return DEST."""
     import re
     import shutil
     dest = Path(dest)
     shutil.copytree(BOXES, dest)
-    for box, pairs in (("stream-snv", STREAM_SNV_PRE_1495),) + tuple(PP_PRE_1536.items()):
+    for box, pairs in ((("stream-snv", STREAM_SNV_PRE_1495), ("strih-snv", STRIH_SNV_PRE_1584))
+                       + tuple(PP_PRE_1536.items())):
         f = dest / ("%s.env" % box)
         t = f.read_text()
         for k, v in pairs.items():

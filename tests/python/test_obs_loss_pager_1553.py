@@ -14,6 +14,8 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 SCRIPTS = ROOT / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 import obs_loss_decision as dec  # noqa: E402
+# issue 1584: the SNV boxes' addresses are read from their facts (the renumber), never typed here.
+from snv_facts_1584 import STRIH_SNV as STRIH  # noqa: E402
 
 TZ = ZoneInfo("Europe/Bratislava")
 CFG = dec.Config()
@@ -298,7 +300,7 @@ def _cli(tmp_path, now, extra_env=None, dry=False):
                       "if pathlib.Path(sys.argv[0]).with_name('rc').exists() else 0)\n")
     env = dict(os.environ)
     env.update({"OBS_LOSS_FETCH_DIR": str(tmp_path / "reads"), "AIRULESET_NOTIFY": str(notify),
-                "OBS_LOSS_BOXES": "strih-snv|10.77.9.202|always strih-pp|strih-pp.remote.lan|traveling",
+                "OBS_LOSS_BOXES": f"strih-snv|{STRIH}|always strih-pp|strih-pp.remote.lan|traveling",
                 # the obs-fleet force-list: strih-pp is not home, so nothing dials it
                 "OBS_FLEET_HOME": "strih-snv"})
     env.update(extra_env or {})
@@ -453,7 +455,7 @@ def test_roster_is_every_fact_file_box_at_its_fleet_host():
              for p in (SCRIPTS / "strih-boxes").glob("*.env")}
     assert names == facts
     hosts = dict((b[0], (b[1], b[2])) for b in boxes)
-    assert hosts["strih-snv"] == ("10.77.9.202", "always")
+    assert hosts["strih-snv"] == (STRIH, "always")
     assert hosts["strih-pp"] == ("strih-pp.remote.lan", "traveling")
 
 

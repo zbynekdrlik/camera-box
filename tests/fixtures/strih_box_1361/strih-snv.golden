@@ -1,9 +1,9 @@
 === hostname ===
 strih-snv
 === ip ===
-10.77.9.202
+10.77.9.22
 === host ===
-10.77.9.202
+10.77.9.22
 === ndi-outputs ===
 STRIH-SNV (2ME PGM)
 STRIH-SNV (2ME PVW)
@@ -185,7 +185,7 @@ IRQ_LOAD_MIN_PER_S="${IRQ_LOAD_MIN_PER_S:-20000}"
 # 5 min) = move only when the current map's busiest CPU carries more than this % over the target's busiest
 # (a flow change re-hashes the heavy queues without an OBS restart: 28.11.2026 cpu3 60.8 %soft).
 IRQ_SKEW_PCT="${IRQ_SKEW_PCT:-}"
-TARGET_IP="${STRIH_LX_TARGET_IP:-10.77.9.202}"
+TARGET_IP="${STRIH_LX_TARGET_IP:-10.77.9.22}"
 IRQ_CPUS="${STRIH_HOUSEKEEPING_IRQ_CPUS:-0-3}"
 # a hand run that overrides STRIH_HOUSEKEEPING_IRQ_CPUS overrides STRIH_HOUSEKEEPING_IRQ_ONLY_CPUS with it
 IRQ_ONLY_CPUS="${STRIH_HOUSEKEEPING_IRQ_ONLY_CPUS:-1-3}"

@@ -24,6 +24,8 @@ from __future__ import annotations
 import json
 import pathlib
 import subprocess
+# issue 1584: the SNV boxes' addresses are read from their facts (the renumber), never typed here.
+from snv_facts_1584 import STRIH_SNV as STRIH  # noqa: E402
 
 _ROOT = pathlib.Path(__file__).resolve().parents[2]
 _LIB = _ROOT / "scripts" / "lib" / "cg-chain-e2e.sh"
@@ -637,7 +639,7 @@ def test_rig_mode_event_survives_a_failing_cg_obs_sweep_and_the_contract_carries
 
 def test_rig_mode_event_still_fails_on_a_strih_sweep_failure(tmp_path):
     out, err, log = _rig(tmp_path, 'toggle_burn event; echo "TOGGLE_RC=$?"', "none",
-                         {"FAKE_PY_FAIL_HOST": "10.77.9.202", "FAKE_PY_FAIL_RC": "1"})
+                         {"FAKE_PY_FAIL_HOST": STRIH, "FAKE_PY_FAIL_RC": "1"})   # issue 1584: the fact
     assert "TOGGLE_RC=0" not in out, "a strih/stream-snv sweep failure still fails the switch"
 
 

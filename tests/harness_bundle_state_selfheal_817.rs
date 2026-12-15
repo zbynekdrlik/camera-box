@@ -25,6 +25,9 @@ use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+#[path = "support/snv_facts.rs"]
+mod snv_facts;
+use snv_facts::{snv, stream_snv, strih_snv};
 
 fn manifest_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -361,7 +364,7 @@ fn selfheal_class(host: &str, strih_host: &str, env: &[(&str, &str)]) -> String 
 fn selfheal_class_is_linux_only_for_the_linux_strih_host_1317() {
     // The strih host on the Linux strih platform -> linux-genlock.
     assert_eq!(
-        selfheal_class("10.77.9.202", "10.77.9.202", &[]),
+        selfheal_class(&strih_snv(), &strih_snv(), &[]),
         "linux-genlock"
     );
     assert_eq!(
@@ -370,11 +373,7 @@ fn selfheal_class_is_linux_only_for_the_linux_strih_host_1317() {
     );
     // A forced Windows strih platform -> the Windows path.
     assert_eq!(
-        selfheal_class(
-            "10.77.9.202",
-            "10.77.9.202",
-            &[("STRIH_PLATFORM", "windows")]
-        ),
+        selfheal_class(&strih_snv(), &strih_snv(), &[("STRIH_PLATFORM", "windows")]),
         "windows-genlock"
     );
 }
@@ -385,22 +384,29 @@ fn selfheal_class_never_routes_the_stream_box_to_linux_1317() {
     // (any host that is not the strih) keeps the Windows restart path. Issue 1462 made the real
     // stream box (stream-snv) Linux, so the Windows case is pinned with a fleet that says so.
     let win_stream =
-        "strih-snv|10.77.9.202|linux-genlock|always\nstream-snv|10.77.9.204|windows-genlock|always";
+        snv("strih-snv|@STRIH_SNV@|linux-genlock|always\nstream-snv|@STREAM_SNV@|windows-genlock|always");
     assert_eq!(
         selfheal_class(
-            "10.77.9.204",
-            "10.77.9.202",
-            &[("STRIH_PLATFORM", "linux"), ("OBS_FLEET", win_stream)]
+            &stream_snv(),
+            &strih_snv(),
+            &[
+                ("STRIH_PLATFORM", "linux"),
+                ("OBS_FLEET", win_stream.as_str())
+            ]
         ),
         "windows-genlock"
     );
     assert_eq!(
-        selfheal_class("10.77.9.204", "10.77.9.202", &[("OBS_FLEET", win_stream)]),
+        selfheal_class(
+            &stream_snv(),
+            &strih_snv(),
+            &[("OBS_FLEET", win_stream.as_str())]
+        ),
         "windows-genlock"
     );
     // A host the fleet does not know keeps the Windows restart (the pre-1462 default).
     assert_eq!(
-        selfheal_class("192.0.2.9", "10.77.9.202", &[]),
+        selfheal_class("192.0.2.9", &strih_snv(), &[]),
         "windows-genlock"
     );
 }
@@ -411,13 +417,13 @@ fn selfheal_class_never_routes_the_stream_box_to_linux_1317() {
 #[test]
 fn selfheal_class_reads_the_linux_stream_box_from_its_fleet_class_1462() {
     assert_eq!(
-        selfheal_class("10.77.9.204", "10.77.9.202", &[]),
+        selfheal_class(&stream_snv(), &strih_snv(), &[]),
         "linux-genlock"
     );
     assert_eq!(
         selfheal_class(
-            "10.77.9.204",
-            "10.77.9.202",
+            &stream_snv(),
+            &strih_snv(),
             &[("STRIH_PLATFORM", "windows")]
         ),
         "linux-genlock"

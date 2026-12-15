@@ -13,6 +13,9 @@
 
 use std::path::PathBuf;
 use std::process::Command;
+#[path = "support/snv_facts.rs"]
+mod snv_facts;
+use snv_facts::strih_snv;
 
 #[path = "support/rig_layout.rs"]
 mod rig_layout;
@@ -3856,14 +3859,14 @@ fn setup_strih_final_verify_reports_pending_items_before_the_reboot() {
     );
 }
 
-// issue 1317 (M4): strih-snv is the production strih at 10.77.9.202 and `strih-snv.lan` does not
+// issue 1317 (M4): strih-snv is the production strih at its fact address and `strih-snv.lan` does not
 // resolve on dev1, so the dial default is the ONE fleet list's host (scripts/lib/obs-fleet.sh).
 // STRIH_LX_HOST stays the explicit override.
 #[test]
 fn strih_lx_host_defaults_to_the_fleet_list_address_1317() {
     let (c, out, err) = run_sourced(&[], "unset STRIH_LX_HOST; strih_lx_host");
     assert_eq!(c, 0, "stderr={err}");
-    assert_eq!(out.trim(), "10.77.9.202");
+    assert_eq!(out.trim(), strih_snv());
     let (_c, out, _e) = run_sourced(&[("STRIH_LX_HOST", "10.9.9.9")], "strih_lx_host");
     assert_eq!(out.trim(), "10.9.9.9");
 }
@@ -3872,7 +3875,7 @@ fn strih_lx_host_defaults_to_the_fleet_list_address_1317() {
 // default now an IP, the old `${STRIH_HOST%%.*}` would have renamed the box to `10`.
 #[test]
 fn strih_lx_hostname_is_the_fleet_name_not_the_dial_address_1317() {
-    let (_c, out, _e) = run_sourced(&[("STRIH_LX_HOST", "10.77.9.202")], "strih_lx_hostname");
+    let (_c, out, _e) = run_sourced(&[("STRIH_LX_HOST", &strih_snv())], "strih_lx_hostname");
     assert_eq!(out.trim(), "strih-snv");
     let setup = read_script("scripts/setup-strih.sh");
     assert!(

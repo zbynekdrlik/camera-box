@@ -122,7 +122,11 @@ def test_stream_snv_and_strih_snv_have_the_vlan_leg_every_other_box_none():
     # the REAL facts: issue 1495 put stream-snv's leg on VLAN 70 of its rig NIC (the USB-C NIC retired)
     real = {"STRIH_BOXES_DIR": str(BOXES)}
     assert _bash(LEG_BODY, "stream-snv", env=real).stdout.strip() == "vlan:70|%s|none" % DANTE_SUBNET   # 1519, 1553
-    assert _bash(LEG_BODY, "strih-snv", env=real).stdout.strip() == "vlan:70|%s|%s" % (DANTE_SUBNET, STRIH_SENDER)
+    # issue 1584: strih-snv's Dante leg is static in the OS since its renumber window (its fact, read here)
+    strih_leg = next(x.split("=", 1)[1] for x in (BOXES / "strih-snv.env").read_text().splitlines()
+                     if x.startswith("STRIH_PROGRAM_VBAN_LEG_ADDR="))
+    assert re.fullmatch(r"static:10\.77\.7\.[0-9]{1,3}/24", strih_leg), strih_leg
+    assert _bash(LEG_BODY, "strih-snv", env=real).stdout.strip() == "vlan:70|%s|%s" % (strih_leg, STRIH_SENDER)
     # the pre-1495 shape the `mac:` tests below run on
     assert _bash(LEG_BODY, "stream-snv").stdout.strip() == "mac:%s|%s|%s" % (LEG_MAC, LEG_ADDR, SENDER)
     # issue 1536 (18.11.2026): the PP boxes on VLAN 70 of their rig NIC too, no VBAN sender (a Dante leg)

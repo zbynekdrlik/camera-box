@@ -11,6 +11,8 @@ GENLOCK_SESSION_CONTINUITY_READ_CMD, which prints what the box's `ident` op woul
 """
 import pathlib
 import subprocess
+# issue 1584: the SNV boxes' addresses are read from their facts (the renumber), never typed here.
+from snv_facts_1584 import STRIH_SNV as STRIH  # noqa: E402
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
 LIB = REPO / "scripts/lib/deploy-session-touch.sh"
@@ -43,7 +45,7 @@ def test_a_deploy_records_a_closed_touch_range_on_the_home_strih(tmp_path):
     assert r.returncode == 0, r.stderr
     assert (tmp_path / "touch.tsv").read_text() == f"{LOG}\t1000\t5000\tdeploy-7\n"
     # the home rig's strih box, from the ONE fleet list
-    assert set((tmp_path / "hosts").read_text().split()) == {"10.77.9.202"}
+    assert set((tmp_path / "hosts").read_text().split()) == {STRIH}
 
 
 def test_the_recorded_range_reaches_the_gate_as_a_touch(tmp_path):

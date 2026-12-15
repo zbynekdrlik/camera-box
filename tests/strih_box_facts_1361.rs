@@ -17,6 +17,9 @@
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
+#[path = "support/snv_facts.rs"]
+mod snv_facts;
+use snv_facts::{box_fact, snv, strih_snv};
 
 #[path = "support/rig_layout.rs"]
 mod rig_layout;
@@ -212,9 +215,19 @@ fn loader_loads_strih_lx_facts() {
          printf 'LOADED=%s\\n' \"$(strih_box_loaded_name)\"",
     );
     assert_eq!(c, 0, "strih-snv must load cleanly; stderr={err}");
+    // issue 1584 (owner 9.12.2026): strih-snv's Dante leg is static in the OS since its renumber window; the
+    // address is its fact (read here, never typed).
+    let leg_addr = format!(
+        "STRIH_PROGRAM_VBAN_LEG_ADDR={}",
+        box_fact("strih-snv", "STRIH_PROGRAM_VBAN_LEG_ADDR")
+    );
+    assert!(
+        leg_addr.starts_with("STRIH_PROGRAM_VBAN_LEG_ADDR=static:"),
+        "{leg_addr}"
+    );
     for want in [
         "STRIH_HOSTNAME=strih-snv",
-        "STRIH_IP=10.77.9.202",
+        &snv("STRIH_IP=@STRIH_SNV@"),
         "STRIH_NDI_PREFIX=STRIH-SNV",
         "STRIH_DANTESYNC_ROLE=server",
         "STRIH_DANTESYNC_UPSTREAM=",
@@ -243,9 +256,10 @@ fn loader_loads_strih_lx_facts() {
         "STRIH_PROGRAM_VBAN_RESERVE_MS=none",
         "STRIH_PROGRAM_AUDIO_INPUT=ASIO zvuk",
         // issue 1439 (supervisor 23.10.2026 10:31): VLAN 70 tagged on the rig NIC. Issue 1519: VBAN on the
-        // Dante leg is retired (dstack's generic filter), so no sender. Issue 1553: the Dante leg is DHCP.
+        // Dante leg is retired (dstack's generic filter), so no sender. Issue 1553: the Dante leg was DHCP;
+        // issue 1584: static on the SNV PCs (above).
         "STRIH_PROGRAM_VBAN_LEG=vlan:70",
-        "STRIH_PROGRAM_VBAN_LEG_ADDR=dhcp:10.77.7.0/24",
+        &leg_addr,
         "STRIH_PROGRAM_VBAN_SENDER=none",
         // issue 1485: the hub's Dante device + the OBS device; issue 1519: no RX range (the fixed slot blocks).
         // issue 1570 (SNV line, dcontroller#169): the OBS device carries the venue, `strih-snv-obs`.
@@ -319,7 +333,7 @@ fn accessors_lazily_load_the_default_box_strih_lx() {
     // No explicit load: the first accessor call loads the default box.
     let (c, out, err) = with_loader(&[], "strih_box_fact STRIH_IP; echo; strih_box_loaded_name");
     assert_eq!(c, 0, "stderr={err}");
-    assert_eq!(out, "10.77.9.202\nstrih-snv", "got: {out}");
+    assert_eq!(out, snv("@STRIH_SNV@\nstrih-snv"), "got: {out}");
 }
 
 /// issue 1412: strih-pp carries every fact; the last open one (the NDI runtime peer) is answered
@@ -375,6 +389,9 @@ fn a_single_todo_owner_value_is_refused_by_name() {
 #[test]
 fn malformed_fact_files_are_refused() {
     type Case<'a> = (&'a str, Vec<(&'a str, &'a str)>, &'a str);
+    // issue 1584: the edits address strih-snv's committed STRIH_IP line (its fact), never a typed copy.
+    let ip_line = snv("STRIH_IP=@STRIH_SNV@");
+    let dup_ip = snv("STRIH_IP=@STRIH_SNV@\nSTRIH_CAMERAS=");
     let cases: Vec<Case> = vec![
         (
             "unknown key",
@@ -383,7 +400,7 @@ fn malformed_fact_files_are_refused() {
         ),
         (
             "duplicate key",
-            vec![("STRIH_CAMERAS=", "STRIH_IP=10.77.9.202\nSTRIH_CAMERAS=")],
+            vec![("STRIH_CAMERAS=", dup_ip.as_str())],
             "duplicate fact STRIH_IP",
         ),
         (
@@ -403,7 +420,7 @@ fn malformed_fact_files_are_refused() {
         ),
         (
             "bad ip",
-            vec![("STRIH_IP=10.77.9.202", "STRIH_IP=10.77.9")],
+            vec![(ip_line.as_str(), "STRIH_IP=10.77.9")],
             "STRIH_IP",
         ),
         (
@@ -579,14 +596,18 @@ fn a_fact_file_is_parsed_never_executed() {
 
 #[test]
 fn a_fleet_row_that_disagrees_with_the_fact_ip_is_refused() {
-    let fleet =
-        "strih-snv|10.77.9.203|linux-genlock|always\nstream|10.77.9.204|windows-genlock|always";
-    let (c, _o, err) = with_loader(&[("OBS_FLEET", fleet)], "strih_box_load strih-snv");
+    let fleet = snv(
+        "strih-snv|10.77.9.203|linux-genlock|always\nstream|@STREAM_SNV@|windows-genlock|always",
+    );
+    let (c, _o, err) = with_loader(&[("OBS_FLEET", fleet.as_str())], "strih_box_load strih-snv");
     assert_ne!(c, 0, "fleet row .203 vs fact .202 must refuse");
     assert!(err.contains("fleet"), "{err}");
     // A box with NO fleet row yet (a new strih before go-live) is fine.
-    let fleet2 = "stream|10.77.9.204|windows-genlock|always";
-    let (c2, _o, err2) = with_loader(&[("OBS_FLEET", fleet2)], "strih_box_load strih-snv");
+    let fleet2 = snv("stream|@STREAM_SNV@|windows-genlock|always");
+    let (c2, _o, err2) = with_loader(
+        &[("OBS_FLEET", fleet2.as_str())],
+        "strih_box_load strih-snv",
+    );
     assert_eq!(
         c2, 0,
         "no fleet row = not yet in the fleet, allowed: {err2}"
@@ -625,10 +646,7 @@ fn a_per_run_env_knob_that_contradicts_a_fact_is_refused() {
     assert_ne!(c2, 0);
     assert!(err2.contains("STRIH_LX_DANTESYNC_ROLE"), "{err2}");
     // An env value EQUAL to the fact is harmless (the old documented invocation still works).
-    let (c3, _o, err3) = with_loader(
-        &[("STRIH_LX_IP", "10.77.9.202")],
-        "strih_box_load strih-snv",
-    );
+    let (c3, _o, err3) = with_loader(&[("STRIH_LX_IP", &strih_snv())], "strih_box_load strih-snv");
     assert_eq!(c3, 0, "{err3}");
 }
 
@@ -791,7 +809,7 @@ fn obs_profile_and_collection_facts_reach_the_launcher_via_a_unit_dropin() {
     assert_eq!(c, 0, "{err}");
     assert_eq!(
         out,
-        "[Service]\nEnvironment=\"STRIH_OBS_PROFILE=strih-snv\"\nEnvironment=\"STRIH_OBS_COLLECTION=strih-snv\"\nEnvironment=\"STRIH_RIG_IP=10.77.9.202\"\n",
+        snv("[Service]\nEnvironment=\"STRIH_OBS_PROFILE=strih-snv\"\nEnvironment=\"STRIH_OBS_COLLECTION=strih-snv\"\nEnvironment=\"STRIH_RIG_IP=@STRIH_SNV@\"\n"),
         "drop-in text"
     );
     // the launcher still reads exactly these two env names.
@@ -955,7 +973,7 @@ fn every_fact_dependent_output_follows_a_different_box() {
         "strih-zz",
         &[
             ("STRIH_HOSTNAME=strih-snv", "STRIH_HOSTNAME=strih-zz"),
-            ("STRIH_IP=10.77.9.202", "STRIH_IP=10.0.0.5"),
+            (&snv("STRIH_IP=@STRIH_SNV@"), "STRIH_IP=10.0.0.5"),
             ("STRIH_NDI_PREFIX=STRIH-SNV", "STRIH_NDI_PREFIX=STRIH-ZZ"),
             ("STRIH_DANTESYNC_ROLE=server", "STRIH_DANTESYNC_ROLE=client"),
             (
@@ -1013,7 +1031,7 @@ fn every_fact_dependent_output_follows_a_different_box() {
     let (c, out, err) = bash(&[("STRIH_BOXES_DIR", &dir)], &body);
     assert_eq!(c, 0, "render failed: {err}");
     for gone in [
-        "10.77.9.202",
+        strih_snv().as_str(),
         "10.77.9.65",
         "10.77.9.25",
         "atlantic",
@@ -1112,7 +1130,7 @@ fn a_failed_load_is_never_papered_over_by_the_default_box() {
         c2, 0,
         "an inherited scalar is not a load -- load the default: {err2}"
     );
-    assert_eq!(out2, "10.77.9.202");
+    assert_eq!(out2, strih_snv());
 }
 
 /// The explicit STRIH_LX_NTP_SERVER override must be a host too -- never a flag smuggled into the

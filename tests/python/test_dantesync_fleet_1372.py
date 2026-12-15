@@ -20,6 +20,8 @@ import subprocess
 import sys
 
 import pytest
+# issue 1584: the SNV boxes' addresses are read from their facts (the renumber), never typed here.
+from snv_facts_1584 import STREAM_SNV as STREAM, STRIH_SNV as STRIH  # noqa: E402
 
 _ROOT = pathlib.Path(__file__).resolve().parents[2]
 _LIB = _ROOT / "scripts" / "lib" / "dantesync-fleet.sh"
@@ -84,7 +86,7 @@ def test_the_fleet_carries_every_dantesync_node_including_the_audio_vlan(tmp_pat
     assert not any(ln.split("|")[6] for ln in r.stdout.split())
     assert "FOHABL" not in _LIB.read_text()
     # OBS-box addresses come from obs-fleet.sh (never a second literal); strih-snv is the NTP master
-    assert rows["strih-snv"] == "strih-snv|10.77.9.202|linux|ntp-master|obsfleet|-|"
+    assert rows["strih-snv"] == f"strih-snv|{STRIH}|linux|ntp-master|obsfleet|-|"
     assert rows["resolume-snv"] == "resolume-snv|resolume.lan|windows|video|obsfleet|-|"
     assert rows["dev1"] == "dev1|local|linux|video|local|-|"
     # issue 1487: the SNV IEM PC and the SNV Companion box are dsync's now (dsync grades + upgrades
@@ -122,7 +124,7 @@ def test_cameras_come_from_the_camera_resolve_walk_not_a_literal_range(tmp_path)
 
 
 def test_a_retired_obs_box_drops_out_and_returns_with_its_home_check(tmp_path):
-    base = "strih-snv|10.77.9.202|linux-genlock|always\nstream-snv|10.77.9.204|windows-genlock|always\n" \
+    base = f"strih-snv|{STRIH}|linux-genlock|always\nstream-snv|{STREAM}|windows-genlock|always\n" \
            "resolume-snv|resolume.lan|windows-genlock|traveling\n"
     retired = _bash(tmp_path, "dantesync_fleet_names", OBS_FLEET=base + "imag|10.77.9.182|linux-genlock|retired")
     back = _bash(tmp_path, "dantesync_fleet_names", OBS_FLEET=base + "imag|10.77.9.182|linux-genlock|always")
@@ -179,7 +181,7 @@ def test_version_gate_arms(tmp_path):
     # issue 1413: the SNV cameras at their rig address, the Poprad ones at the dev1-side 10.76.9.x
     assert out["L"].split() == [f"cam{n}=root@{'10.77.9' if n in (2, 3, 5) else '10.76.9'}.6{n}"
                                 for n in range(1, 8)] + [
-        "strih-snv=op@10.77.9.202", "stream-snv=op@10.77.9.204",
+        f"strih-snv=op@{STRIH}", f"stream-snv=op@{STREAM}",
         "strih-pp=op@strih-pp.remote.lan", "stream-pp=op@stream-pp.remote.lan"]
     # issue 1462: stream-snv is a Linux box since 22.10.2026
     assert out["W"].split() == ["resolume-snv=op@resolume.lan", "alex-nb=alexnb@10.77.7.109"]
@@ -192,7 +194,7 @@ def test_present_drops_an_away_traveling_box(tmp_path):
     assert "resolume-snv" not in r.stdout
     assert "alex-nb=alexnb@10.77.7.109" in r.stdout
     r = _bash(tmp_path, 'dantesync_fleet_spec linux op --present', OBS_FLEET_HOME="strih-snv stream-snv")
-    assert "stream-snv=op@10.77.9.204" in r.stdout
+    assert f"stream-snv=op@{STREAM}" in r.stdout
 
 
 def test_credential_is_referenced_by_name_never_a_literal(tmp_path):

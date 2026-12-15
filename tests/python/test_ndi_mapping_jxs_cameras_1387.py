@@ -3,6 +3,8 @@ import importlib.util
 import pathlib
 
 from rig_layout_tree_1569 import committed_layout, committed_off
+# issue 1584: the SNV boxes' addresses are read from their facts (the renumber), never typed here.
+from snv_facts_1584 import STRIH_SNV as STRIH  # noqa: E402
 
 _SCRIPTS = pathlib.Path(__file__).resolve().parents[2] / "scripts"
 spec = importlib.util.spec_from_file_location("set_ndi_mapping_jxs", _SCRIPTS / "set-ndi-mapping.py")
@@ -16,7 +18,7 @@ def test_the_box_facts_name_the_jpeg_xs_cameras_by_address():
     if committed_layout() == "joint":  # owner 1.12.2026: every joint camera on JPEG XS, JOINT_OFF left out
         snv, pp = {"cam1", "cam2", "cam3", "cam4", "cam5", "cam6", "cam7"} - set(committed_off()), set()
         assert committed_off() and not set(committed_off()) & snv
-    assert m.jxs_cameras_of("10.77.9.202") == snv
+    assert m.jxs_cameras_of(STRIH) == snv
     assert m.jxs_cameras_of("10.77.8.202") == pp
     assert m.jxs_cameras_of("10.77.8.204") == set(), "stream-pp is no strih: it declares no camera"
     assert m.jxs_cameras_of("192.0.2.1") == set()

@@ -17,13 +17,13 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from test_av_soak_orchestrator_1367 import (  # noqa: E402,F401  (rig is a fixture)
-    REPO, _assert_rig_restored, _csv_rows, _soak, rig)
+    REPO, STREAM, STRIH, WIN_STREAM_FLEET, _assert_rig_restored, _csv_rows, _soak, rig)
 
 MATRIX = os.path.join(REPO, "scripts", "av-restart-matrix.sh")
 
 
 def _linux(env, **extra):
-    """The default obs-fleet list: stream-snv (10.77.9.204) is linux-genlock."""
+    """The default obs-fleet list: stream-snv is linux-genlock."""
     e = {k: v for k, v in env.items() if k != "OBS_FLEET"}
     e.update(extra)
     return e
@@ -42,9 +42,9 @@ def test_a_linux_stream_window_pushes_decodes_and_merges_with_no_powershell(rig)
     calls = _sshpass(p)
     assert not [c for c in calls if "EncodedCommand" in c], "no PowerShell is sent to the Linux stream box"
     # the two pushes: plain ssh mkdir + scp of the marker log and the schedule into verdict-out/
-    mk = [c for c in calls if "u@10.77.9.204" in c and "mkdir" in c]
+    mk = [c for c in calls if f"u@{STREAM}" in c and "mkdir" in c]
     assert mk, calls
-    ups = [c for c in calls if " scp " in c and "u@10.77.9.204:verdict-out/av-soak-" in c]
+    ups = [c for c in calls if " scp " in c and f"u@{STREAM}:verdict-out/av-soak-" in c]
     assert any("markers.csv" in c for c in ups) and any("switch-schedule.json" in c for c in ups), ups
     # the decode: the Linux stream entry point's argument shape (issue 1462 run_stream_extract)
     dec = [c for c in p["log"].read_text().splitlines() if c.startswith("decode stream-decode.sh")]
@@ -82,10 +82,10 @@ def test_the_linux_cleanup_plan_is_exact_path_rm_over_ssh(rig):
     _soak(_linux(env), "--run")
     plan = (p["run"] / "cleanup-plan.txt").read_text()
     assert "Remove-Item" not in plan and "win-stream-snv" not in plan, plan
-    assert "stream-snv ssh:" in plan and "ssh u@10.77.9.204" in plan, plan
+    assert "stream-snv ssh:" in plan and f"ssh u@{STREAM}" in plan, plan
     onbox = [ln for ln in plan.splitlines() if "rm -rf -- verdict-out/av-soak-" in ln]
-    assert any("su@10.77.9.202" in ln or "<STRIH_USER>@10.77.9.202" in ln for ln in onbox), plan
-    assert any("10.77.9.204" in ln for ln in onbox), plan
+    assert any(f"su@{STRIH}" in ln or f"<STRIH_USER>@{STRIH}" in ln for ln in onbox), plan
+    assert any(STREAM in ln for ln in onbox), plan
 
 
 def test_a_linux_stream_decode_timeout_stops_this_runs_decode_over_plain_ssh(rig):
@@ -94,7 +94,7 @@ def test_a_linux_stream_decode_timeout_stops_this_runs_decode_over_plain_ssh(rig
               "--run")
     assert r.returncode == 2, r.stdout + r.stderr
     assert _csv_rows(p["run"])[0]["outcome"] == "no_verdict:decode_failed"
-    kills = [c for c in _sshpass(p) if "pkill" in c and "u@10.77.9.204" in c]
+    kills = [c for c in _sshpass(p) if "pkill" in c and f"u@{STREAM}" in c]
     assert kills, _sshpass(p)
     k = kills[0].replace("\\", "")
     assert "recording-verdic[t] --extract-partial stream" in k and "av-soak-" in k, k
@@ -107,7 +107,7 @@ def test_the_linux_plan_names_the_linux_stream_steps(rig):
     out = _soak(_linux(env)).stdout
     assert "win_ssh_upload" not in out and "C:\\camera-box" not in out, out
     assert "push to the stream box: stream_lx_push_file markers -> verdict-out/av-soak-" in out, out
-    assert "STREAM_LX_BOX=10.77.9.204" in out and "--out-dir verdict-out" in out, out
+    assert f"STREAM_LX_BOX={STREAM}" in out and "--out-dir verdict-out" in out, out
     # with no override the plan names the Linux entry point, never the Windows decode
     e = _linux(env)
     e.pop("AV_SOAK_STREAM_DECODE")
@@ -126,6 +126,6 @@ def test_the_restart_matrix_needs_no_windows_exe_for_a_linux_stream_box():
             if k not in ("OBS_FLEET", "WIN_VERDICT_EXE_LOCAL", "STREAM_HOST", "STRIH_HOST")}
     lx = subprocess.run(["bash", MATRIX], env=base, capture_output=True, text=True, timeout=60)
     assert "WIN_VERDICT_EXE_LOCAL" not in lx.stdout, lx.stdout
-    win = dict(base, OBS_FLEET="strih-snv|10.77.9.202|linux-genlock|always\nstream-snv|10.77.9.204|windows-genlock|always")
+    win = dict(base, OBS_FLEET=WIN_STREAM_FLEET)
     w = subprocess.run(["bash", MATRIX], env=win, capture_output=True, text=True, timeout=60)
     assert "WIN_VERDICT_EXE_LOCAL" in w.stdout, w.stdout

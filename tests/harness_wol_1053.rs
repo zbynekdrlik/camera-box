@@ -12,6 +12,9 @@
 
 use std::path::PathBuf;
 use std::process::Command;
+#[path = "support/snv_facts.rs"]
+mod snv_facts;
+use snv_facts::{stream_snv, strih_snv};
 
 fn manifest_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -303,11 +306,11 @@ fn wol_targets_table_has_both_boxes_with_live_macs() {
     let s = read("scripts/wol-targets.txt");
     // strih + stream rows, IPs per targets.md, MACs live-read from each box's active NIC 2026-08-17.
     assert!(
-        s.contains("strih") && s.contains("10.77.9.202") && s.contains("5C:6A:80:F6:6C:F7"),
+        s.contains("strih") && s.contains(&strih_snv()) && s.contains("5C:6A:80:F6:6C:F7"),
         "#1053: strih row (ip + live MAC)"
     );
     assert!(
-        s.contains("stream") && s.contains("10.77.9.204") && s.contains("E8:9C:25:CE:B6:EA"),
+        s.contains("stream") && s.contains(&stream_snv()) && s.contains("E8:9C:25:CE:B6:EA"),
         "#1053: stream row (ip + live MAC)"
     );
 }

@@ -22,6 +22,9 @@
 use std::fs;
 use std::path::PathBuf;
 use std::process::Command;
+#[path = "support/snv_facts.rs"]
+mod snv_facts;
+use snv_facts::{snv, stream_snv, strih_snv};
 
 fn manifest_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -839,11 +842,11 @@ fn no_cmdline_matching_pkill_on_executable_lines() {
 fn burn_targets_cover_both_boxes() {
     let targets = run_sourced("obs_burn_targets");
     assert!(
-        targets.contains("10.77.9.202") && targets.contains("strih"),
+        targets.contains(&strih_snv()) && targets.contains("strih"),
         "#257: obs_burn_targets must include the strih box. got=\n{targets}"
     );
     assert!(
-        targets.contains("10.77.9.204") && targets.contains("stream"),
+        targets.contains(&stream_snv()) && targets.contains("stream"),
         "#257: obs_burn_targets must include the stream box. got=\n{targets}"
     );
 }
@@ -1083,11 +1086,11 @@ fn genlock_relaunch_note_is_env_free_no_mode() {
         // line is the same unit restart over plain ssh -- never the Windows planner, which refuses a
         // Linux box (exit 2).
         assert!(
-            note.contains("ssh newlevel@10.77.9.202 'systemctl --user restart strih-obs.service'")
-                && note.contains(
-                    "ssh newlevel@10.77.9.204 'systemctl --user restart strih-obs.service'"
-                )
-                && !note.contains("launch-obs-genlock.sh")
+            note.contains(&snv(
+                "ssh newlevel@@STRIH_SNV@ 'systemctl --user restart strih-obs.service'"
+            )) && note.contains(&snv(
+                "ssh newlevel@@STREAM_SNV@ 'systemctl --user restart strih-obs.service'"
+            )) && !note.contains("launch-obs-genlock.sh")
                 && !note.contains("--box strih"),
             "#257: the relaunch note must cover strih-snv AND stream. mode={mode} note=\n{note}"
         );
@@ -1109,7 +1112,7 @@ fn genlock_relaunch_note_is_env_free_no_mode() {
 #[test]
 fn genlock_relaunch_note_stream_line_follows_the_fleet_class_1474() {
     let win_fleet =
-        "strih-snv|10.77.9.202|linux-genlock|always\nstream-snv|10.77.9.204|windows-genlock|always";
+        snv("strih-snv|@STRIH_SNV@|linux-genlock|always\nstream-snv|@STREAM_SNV@|windows-genlock|always");
     let out = Command::new("bash")
         .arg("-c")
         .arg("set -uo pipefail\n. \"$SCRIPT\"\nprint_genlock_relaunch_note test")
@@ -1122,9 +1125,10 @@ fn genlock_relaunch_note_stream_line_follows_the_fleet_class_1474() {
     let note = String::from_utf8_lossy(&out.stdout).into_owned();
     assert!(
         note.contains("#   stream   : scripts/launch-obs-genlock.sh --box stream --force\n")
-            && note
-                .contains("ssh newlevel@10.77.9.202 'systemctl --user restart strih-obs.service'")
-            && !note.contains("ssh newlevel@10.77.9.204"),
+            && note.contains(&snv(
+                "ssh newlevel@@STRIH_SNV@ 'systemctl --user restart strih-obs.service'"
+            ))
+            && !note.contains(&snv("ssh newlevel@@STREAM_SNV@")),
         "issue 1474: a Windows stream box keeps the Windows relaunch planner line. note=\n{note}"
     );
 }
@@ -1171,11 +1175,11 @@ fn event_mode_calls_stop_stray_recordings_guard() {
 fn stray_recording_targets_covers_strih_and_stream_only() {
     let targets = run_sourced("stray_recording_targets");
     assert!(
-        targets.contains("10.77.9.202") && targets.contains("strih"),
+        targets.contains(&strih_snv()) && targets.contains("strih"),
         "#524: stray_recording_targets must include strih. got=\n{targets}"
     );
     assert!(
-        targets.contains("10.77.9.204") && targets.contains("stream"),
+        targets.contains(&stream_snv()) && targets.contains("stream"),
         "#524: stray_recording_targets must include stream. got=\n{targets}"
     );
     assert!(

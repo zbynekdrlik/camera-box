@@ -26,6 +26,8 @@ sys.path.insert(0, str(SCRIPTS))
 import bundle_state_video as bsv
 import bundle_state_video_nodes as generated
 import video_nodes
+# issue 1584: the SNV boxes' addresses are read from their facts (the renumber), never typed here.
+from snv_facts_1584 import STRIH_SNV as STRIH  # noqa: E402
 
 SNV_FACT = (SCRIPTS / "strih-boxes" / "strih-snv.env").read_text()
 
@@ -42,7 +44,7 @@ def test_the_real_repo_facts_give_both_venues():
     assert _names(venues["pp"]) == ["strih-pp", "stream-pp", "cam1", "cam4", "cam6", "cam7"]
     snv = {n["name"]: n for n in venues["snv"]}
     assert snv["strih-snv"] == {"name": "strih-snv", "kind": "obs", "role": "strih",
-                                "url": "http://10.77.9.202:8899/video-connections.json"}
+                                "url": f"http://{STRIH}:8899/video-connections.json"}
     assert snv["cam3"] == {"name": "cam3", "kind": "cambox", "url": "http://10.77.9.63:8896/video.json"}
     # a PP camera keeps its venue-LAN address, never the dev1-side 10.76.9.x NAT
     pp = {n["name"]: n for n in venues["pp"]}

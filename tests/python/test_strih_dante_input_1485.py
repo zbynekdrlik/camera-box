@@ -19,6 +19,8 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import vban_leg_fakes_1439 as fk  # noqa: E402
+# issue 1584: strih-snv's address is read from its fact (the SNV renumber), never typed here.
+from snv_facts_1584 import STRIH_SNV  # noqa: E402
 
 
 REPO = Path(__file__).resolve().parent.parent.parent
@@ -548,7 +550,7 @@ def test_the_gate_marks_and_grades_the_strih_log_through_its_seam(tmp_path):
     reader.chmod(0o755)
     block = tmp_path / "program-audio-continuity.json"
     block.write_text(json.dumps({"verdict": "PASS", "pass": True, "gates_overall_pass": True, "failures": []}))
-    env = {"PROGRAM_AUDIO_CONTINUITY_STRIH_READ_CMD": str(reader), "STRIH": "10.77.9.202",
+    env = {"PROGRAM_AUDIO_CONTINUITY_STRIH_READ_CMD": str(reader), "STRIH": STRIH_SNV,
            "PROGRAM_AUDIO_CONTINUITY_STEP_S": "0", "PROGRAM_AUDIO_CONTINUITY_WAIT_S": "0"}
     lib = 'set -euo pipefail\n. "%s"\n' % CONT_LIB
     e = {k: v for k, v in os.environ.items() if k not in LEAKY}
@@ -702,7 +704,7 @@ def test_the_gate_reads_the_start_settle_through_its_seam_1569(tmp_path):
     reader.chmod(0o755)
     block = tmp_path / "program-audio-continuity.json"
     block.write_text(json.dumps({"verdict": "PASS", "pass": True, "gates_overall_pass": True, "failures": []}))
-    env = {"PROGRAM_AUDIO_CONTINUITY_STRIH_READ_CMD": str(reader), "STRIH": "10.77.9.202",
+    env = {"PROGRAM_AUDIO_CONTINUITY_STRIH_READ_CMD": str(reader), "STRIH": STRIH_SNV,
            "PROGRAM_AUDIO_CONTINUITY_STEP_S": "0", "PROGRAM_AUDIO_CONTINUITY_WAIT_S": "0",
            "PROGRAM_AUDIO_CONTINUITY_LOOKBACK": "5"}
     lib = 'set -euo pipefail\n. "%s"\n' % CONT_LIB

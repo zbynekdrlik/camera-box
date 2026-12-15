@@ -11,6 +11,8 @@ import pathlib
 import subprocess
 
 import pytest
+# issue 1584: the SNV boxes' addresses are read from their facts (the renumber), never typed here.
+from snv_facts_1584 import STREAM_SNV, STRIH_SNV  # noqa: E402
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
 LIB = REPO / "scripts" / "lib"
@@ -39,7 +41,7 @@ def test_an_snv_camera_is_guarded_by_the_snv_strih_and_stream():
     for cam in cams:
         r = hosts(cam)
         assert r.returncode == 0, r.stderr
-        assert r.stdout.split() == ["10.77.9.202", "10.77.9.204"], cam
+        assert r.stdout.split() == [STRIH_SNV, STREAM_SNV], cam
     for cam in committed_off():  # on no strih: no venue, so the guard refuses, never an SNV fallback
         r = hosts(cam)
         assert r.returncode != 0 and r.stdout.strip() == "", cam

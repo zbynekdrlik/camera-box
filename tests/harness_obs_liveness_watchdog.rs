@@ -17,6 +17,9 @@ use std::collections::HashMap;
 use std::fs;
 use std::path::PathBuf;
 use std::process::Command;
+#[path = "support/snv_facts.rs"]
+mod snv_facts;
+use snv_facts::{snv, strih_snv};
 
 fn manifest_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -362,7 +365,8 @@ fn linux_stream_snv_gets_the_systemd_obs_restart_1462() {
     for label in ["WEDGED-RENDER-LAG", "GPU-DEVICE-REMOVED"] {
         let text = run_recovery_plan_for("stream", label);
         assert!(
-            text.contains("ssh newlevel@10.77.9.204") && text.contains("systemctl --user restart"),
+            text.contains(&snv("ssh newlevel@@STREAM_SNV@"))
+                && text.contains("systemctl --user restart"),
             "{label}: the Linux stream-snv gets the systemd restart. got: {text}"
         );
         assert!(
@@ -381,7 +385,7 @@ fn linux_strih_lx_gets_the_systemd_obs_restart_not_the_windows_launch_plan_1317(
     for label in ["WEDGED-RENDER-LAG", "WS-DEAD", "FPS-ZERO"] {
         let text = run_recovery_plan_for("strih-snv", label);
         assert!(
-            text.contains("systemctl --user restart") && text.contains("10.77.9.202"),
+            text.contains("systemctl --user restart") && text.contains(&strih_snv()),
             "strih-snv {label}: recovery must restart its OBS unit over ssh at .202. got: {text}"
         );
         assert!(
