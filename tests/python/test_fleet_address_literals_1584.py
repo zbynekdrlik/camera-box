@@ -228,6 +228,19 @@ def test_every_snv_ip_row_mirrors_its_box_fact_1584():
         assert lan and lan.group(1) == host, f"resolume-snv row {host} != its WNL_LAN_IP"
 
 
+def test_the_wol_rows_mirror_the_box_facts_1584():
+    """scripts/wol-targets.txt keeps its address column typed (wake-box.sh reads the table, never the
+    facts), so a box's WoL row must equal its STRIH_IP: a flip that forgets the row fails here."""
+    rows = {}
+    for line in read_text("scripts/wol-targets.txt").splitlines():
+        parts = line.split()
+        if len(parts) == 3 and not line.lstrip().startswith("#"):
+            rows[parts[0]] = parts[1]
+    for row, box in (("strih", "strih-snv"), ("stream", "stream-snv")):
+        ip = _fact(read_text(f"scripts/strih-boxes/{box}.env"), "STRIH_IP")
+        assert rows.get(row) == ip, f"wol-targets.txt row {row} {rows.get(row)} != {box}.env STRIH_IP {ip}"
+
+
 def test_the_guard_bites_1584(tmp_path):
     """The literal pattern matches an address and nothing that only starts with it."""
     assert LITERAL.search('STRIH_HOST="${STRIH_HOST:-10.77.9.202}"')
