@@ -20,6 +20,8 @@ import re
 import subprocess
 
 import pytest
+# issue 1584: the SNV boxes' addresses are read from their facts (the renumber), never typed here.
+from snv_facts_1584 import STRIH_SNV as STRIH  # noqa: E402
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
 LIB = REPO / "scripts" / "lib" / "remote-logging.sh"
@@ -79,8 +81,8 @@ def test_every_camera_resolves_to_its_own_venue_strih_from_the_fact_files():
 
 @pytest.mark.separate_layout
 def test_the_live_fleet_today():
-    want = {"cam1": "10.77.8.202", "cam2": "10.77.9.202", "cam3": "10.77.9.202", "cam4": "10.77.8.202",
-            "cam5": "10.77.9.202", "cam6": "10.77.8.202", "cam7": "10.77.8.202"}
+    want = {"cam1": "10.77.8.202", "cam2": STRIH, "cam3": STRIH, "cam4": "10.77.8.202",
+            "cam5": STRIH, "cam6": "10.77.8.202", "cam7": "10.77.8.202"}
     for cam, ip in want.items():
         assert _bash('remote_log_sink_ip "$1"', cam).stdout.strip() == ip, cam
 
@@ -126,7 +128,7 @@ def test_a_bad_sink_address_or_an_unparseable_fact_file_refuses(tmp_path):
 
 def test_the_address_check_does_not_depend_on_the_callers_ifs():
     # review round 1: `for o in ${ip//./ }` split on the caller's IFS; a newline IFS aborted set -e callers
-    r = _bash("IFS=$'\\n'\nremote_log_ipv4_ok 10.77.9.202 && echo ok1\n"
+    r = _bash(f"IFS=$'\\n'\nremote_log_ipv4_ok {STRIH} && echo ok1\n"
               "remote_log_ipv4_ok 10.77.9.256 || echo bad1\nremote_log_journal_url 10.77.8.202")
     assert r.returncode == 0, r.stderr
     assert r.stdout.splitlines() == ["ok1", "bad1", "http://10.77.8.202:19532"], r.stdout
@@ -139,7 +141,7 @@ def test_the_resolver_leaves_the_callers_shell_alone_and_survives_noglob():
               'declare -F strih_box_parse_file >/dev/null && echo LEAKED || echo clean\n'
               '[[ $- == *f* ]] && echo noglob-kept', cam)
     assert r.returncode == 0, r.stderr
-    assert r.stdout.splitlines() == ["sink=10.77.9.202", "clean", "noglob-kept"], r.stdout
+    assert r.stdout.splitlines() == [f"sink={STRIH}", "clean", "noglob-kept"], r.stdout
 
 
 # --- the generators and the verdict take the sink --------------------------------------------------------
@@ -160,22 +162,22 @@ def test_the_generators_bake_the_given_sink_and_refuse_none():
 
 
 GREEN = ("NC_SVC_ENABLED=enabled\nNC_SVC_ACTIVE=active\nNC_SVC_RESULT=success\nNC_SCRIPT_X=yes\n"
-         "NC_ENABLED=1\nNC_REMOTE_IP=10.77.9.202\nNC_REMOTE_PORT=514\nJU_SVC_ENABLED=enabled\n"
-         "JU_URL=http://10.77.9.202:19532\nJU_STATE_SAVE=--save-state=/run/systemd/journal-upload/state\n"
+         f"NC_ENABLED=1\nNC_REMOTE_IP={STRIH}\nNC_REMOTE_PORT=514\nJU_SVC_ENABLED=enabled\n"
+         f"JU_URL=http://{STRIH}:19532\nJU_STATE_SAVE=--save-state=/run/systemd/journal-upload/state\n"
          "CONSOLE_LOGLEVEL=7\nKMSG_REDIRECT=12")
 
 
 def test_the_verdict_grades_against_the_given_sink_and_fails_closed_without_one():
-    assert _bash('remote_log_verdict "$1" "$2"', GREEN, "10.77.9.202").stdout == "ok\n"
+    assert _bash('remote_log_verdict "$1" "$2"', GREEN, STRIH).stdout == "ok\n"
     v = _bash('remote_log_verdict "$1" "$2"', GREEN, "10.77.8.202").stdout
-    assert "remote_ip=10.77.9.202 != the venue strih sink 10.77.8.202" in v, v
-    assert "URL=http://10.77.9.202:19532 != http://10.77.8.202:19532" in v, v
+    assert f"remote_ip={STRIH} != the venue strih sink 10.77.8.202" in v, v
+    assert f"URL=http://{STRIH}:19532 != http://10.77.8.202:19532" in v, v
     for sink in ("", "nope"):
         v = _bash('remote_log_verdict "$1" "$2"', GREEN, sink).stdout
         assert v.startswith("FAIL: no log sink resolved for this box"), v
         assert "ok" != v.strip()
-    old_dev1 = GREEN.replace("10.77.9.202", "10.77.9.200")
-    v = _bash('remote_log_verdict "$1" "$2"', old_dev1, "10.77.9.202").stdout
+    old_dev1 = GREEN.replace(STRIH, "10.77.9.200")
+    v = _bash('remote_log_verdict "$1" "$2"', old_dev1, STRIH).stdout
     assert "10.77.9.200" in v and v.count("FAIL:") == 2, v
 
 

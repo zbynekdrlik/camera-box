@@ -36,10 +36,12 @@ if str(_SCRIPTS) not in sys.path:
     sys.path.insert(0, str(_SCRIPTS))
 
 import rig_dev_handover_decision as d  # noqa: E402
+# issue 1584: the SNV boxes' addresses are read from their facts (the renumber), never typed here.
+from snv_facts_1584 import STREAM_SNV as STREAM, STRIH_SNV as STRIH  # noqa: E402
 
 LIB = _SCRIPTS / "lib" / "program-inputs.sh"
 ORCH = _SCRIPTS / "rig-dev-handover-check.sh"
-SNV_STRIH, SNV_STREAM = "10.77.9.202", "10.77.9.204"
+SNV_STRIH, SNV_STREAM = STRIH, STREAM
 NOWHERE = "192.0.2.10"
 REPO_FACTS = _SCRIPTS / "strih-boxes"
 
@@ -96,7 +98,7 @@ def _out(t, frames):
 STRIH_ROWS = ("PASS (jxs-inputs) 'JXS cam2 src': UDP 7002, camera 2, pin 36 ms\n"
               "NOTE (jxs-place) 'JXS cam2 src' is shown in: Cam 2 (report-only, the scenes are the operator's)\n"
               "PASS (jxs-inputs) 'JXS cam5 src': UDP 7000, camera 5, pin 36 ms\n"
-              "PASS (jxs-output-live) 'camera-box JPEG XS program' running: the program to 10.77.9.204:7100 "
+              f"PASS (jxs-output-live) 'camera-box JPEG XS program' running: the program to {STREAM}:7100 "
               "(stream id 100)\n")
 STREAM_ROWS = "PASS (jxs-inputs) 'JXS PGM src': UDP 7100, camera 100, pin 1054 ms\n"
 LIVE_OK = json.dumps({
@@ -175,7 +177,7 @@ def test_a_shown_ndi_input_beside_another_input_fault_gets_both_advices_1553():
 
 def test_a_stopped_program_output_is_forgot_by_owner():
     strih = STRIH_ROWS.replace(
-        "PASS (jxs-output-live) 'camera-box JPEG XS program' running: the program to 10.77.9.204:7100 (stream id 100)",
+        f"PASS (jxs-output-live) 'camera-box JPEG XS program' running: the program to {STREAM}:7100 (stream id 100)",
         "FAIL (jxs-output-live) 'camera-box JPEG XS program' is not running -- the program is not on the JPEG XS "
         "link; restart OBS (it starts from jxs-output.json) or StartOutput (issue 1387)")
     e = _decide(strih, STREAM_ROWS, LIVE_OK)
@@ -198,7 +200,7 @@ def test_the_place_note_is_report_only():
 
 
 def test_an_unreachable_websocket_is_unknown_never_forgot():
-    stream = "NOTE (jxs-inputs) OBS WebSocket 10.77.9.204:4455 not reachable (refused) -- OBS not running?\n"
+    stream = f"NOTE (jxs-inputs) OBS WebSocket {STREAM}:4455 not reachable (refused) -- OBS not running?\n"
     e = _decide(STRIH_ROWS, stream, LIVE_OK)
     assert e["status"] == d.UNKNOWN and "stream" in e["message"], e
 
@@ -210,7 +212,7 @@ def test_an_error_row_an_empty_capture_or_a_missing_probe_is_unknown():
 
 
 def test_a_forgot_input_wins_over_an_unknown_box():
-    stream = "NOTE (jxs-inputs) OBS WebSocket 10.77.9.204:4455 not reachable (refused)\n"
+    stream = f"NOTE (jxs-inputs) OBS WebSocket {STREAM}:4455 not reachable (refused)\n"
     strih = STRIH_ROWS + "FAIL (jxs-inputs) 'JXS cam2 src' is missing -- strih-obs-start.sh creates it\n"
     assert _decide(strih, stream, LIVE_OK)["status"] == d.FORGOT
 
@@ -278,7 +280,7 @@ def test_the_lib_runs_the_verifier_against_the_facts_render_with_the_program_out
     assert _rows(tmp_path, here, SNV_STREAM, "stream") == STREAM_ROWS
     strih_call, stream_call = [json.loads(line) for line in log.read_text().splitlines()]
     assert "--verify" in strih_call and strih_call[strih_call.index("--host") + 1] == SNV_STRIH
-    assert strih_call[strih_call.index("--output-target") + 1] == "10.77.9.204:7100"
+    assert strih_call[strih_call.index("--output-target") + 1] == f"{STREAM}:7100"
     manifest = json.loads(pathlib.Path(strih_call[strih_call.index("--manifest") + 1]).read_text())
     assert [i["name"] for i in manifest["inputs"]] == ["JXS cam2 src", "JXS cam3 src", "JXS cam5 src"]
     assert "--output-target" not in stream_call and "--bootstrap" not in stream_call

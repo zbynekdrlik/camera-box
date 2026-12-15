@@ -12,6 +12,9 @@
 
 use std::path::PathBuf;
 use std::process::Command;
+#[path = "support/snv_facts.rs"]
+mod snv_facts;
+use snv_facts::{stream_snv, strih_snv};
 
 fn manifest_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -216,7 +219,7 @@ fn wake_box_dry_run_resolves_target_without_sending() {
         String::from_utf8_lossy(&out.stderr)
     );
     assert!(
-        so.contains("mac=5C:6A:80:F6:6C:F7"),
+        so.contains("mac=00:24:27:15:E4:DA"),
         "#1053: strih MAC resolved from the table:\n{so}"
     );
     assert!(
@@ -301,13 +304,14 @@ fn enable_nic_wol_ps1_contract() {
 #[test]
 fn wol_targets_table_has_both_boxes_with_live_macs() {
     let s = read("scripts/wol-targets.txt");
-    // strih + stream rows, IPs per targets.md, MACs live-read from each box's active NIC 2026-08-17.
+    // strih + stream rows, IPs per targets.md, MACs live-read from each box's active NIC (stream 2026-08-17,
+    // the Linux strih-snv's enp7s0 15.12.2026, issue 1584).
     assert!(
-        s.contains("strih") && s.contains("10.77.9.202") && s.contains("5C:6A:80:F6:6C:F7"),
+        s.contains("strih") && s.contains(&strih_snv()) && s.contains("00:24:27:15:E4:DA"),
         "#1053: strih row (ip + live MAC)"
     );
     assert!(
-        s.contains("stream") && s.contains("10.77.9.204") && s.contains("E8:9C:25:CE:B6:EA"),
+        s.contains("stream") && s.contains(&stream_snv()) && s.contains("E8:9C:25:CE:B6:EA"),
         "#1053: stream row (ip + live MAC)"
     );
 }

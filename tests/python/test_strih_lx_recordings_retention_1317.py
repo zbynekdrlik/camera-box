@@ -1,6 +1,6 @@
 """issue 1317 part 5 -- the Linux (strih-snv) recordings-retention executor.
 
-strih-snv (the Linux strih, fleet row ``strih-snv|10.77.9.202|linux-genlock``) records one E2E run per
+strih-snv (the Linux strih, fleet row ``strih-snv|<its address>|linux-genlock``) records one E2E run per
 capture into ``/srv/_REC`` (its active OBS profile ``[AdvOut] RecFilePath``), and until this part NO
 retention ran there: ``scripts/strih-recordings-retention.sh`` refused every linux-genlock address
 (part 3) and its only executor was the Windows ``.ps1``.
@@ -28,6 +28,8 @@ import re
 import stat
 import subprocess
 import tempfile
+# issue 1584: the SNV boxes' addresses are read from their facts (the renumber), never typed here.
+from snv_facts_1584 import STREAM_SNV as STREAM, STRIH_SNV as STRIH  # noqa: E402
 
 _ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 REC = os.path.join(_ROOT, "scripts", "strih-recordings-retention.sh")
@@ -292,7 +294,7 @@ def test_box_strih_lx_runs_the_bash_local_sweep_over_ssh():
         r = _run(["--box", "strih-snv"], env=env)
         assert r.returncode == 0, r.stdout + r.stderr
         calls = _calls(log)
-        assert "newlevel@10.77.9.202" in calls, calls
+        assert f"newlevel@{STRIH}" in calls, calls
         assert "bash -s -- --local-sweep" in calls, calls
         assert "--execute" not in calls, "dry-run by default"
         assert "--record-dir" not in calls, "the box resolves its own record dir from its OBS profile"
@@ -339,7 +341,7 @@ def test_box_retired_strih_and_unknown_box_are_usage_errors():
 def test_host_still_refuses_the_linux_strih_and_points_at_box():
     with tempfile.TemporaryDirectory() as tmp:
         env, log = _fake_sshpass(tmp)
-        r = _run(["--host", "10.77.9.202"], env=env)
+        r = _run(["--host", STRIH], env=env)
         assert r.returncode == 2, r.stdout + r.stderr
         assert "linux-genlock" in r.stderr and "--box strih-snv" in r.stderr, r.stderr
         assert _calls(log) == ""
@@ -436,7 +438,7 @@ def test_box_strih_lx_forwards_obs_config_dir_and_user():
         r = _run(["--box", "strih-snv", "--obs-config-dir", cfg, "--user", "opuser"], env=env)
         assert r.returncode == 0, r.stdout + r.stderr
         calls = _calls(log)
-        assert "opuser@10.77.9.202" in calls and "--obs-config-dir" in calls, calls
+        assert f"opuser@{STRIH}" in calls and "--obs-config-dir" in calls, calls
         assert rec in r.stdout and "OBS profile" in r.stdout, r.stdout
 
 
@@ -533,9 +535,9 @@ def test_flags_that_do_not_apply_to_a_mode_are_refused_never_ignored():
             assert r.returncode == 2, (args, r.stdout + r.stderr)
     with tempfile.TemporaryDirectory() as tmp:
         env, log = _fake_sshpass(tmp)
-        r = _run(["--host", "10.77.9.204", "--obs-config-dir", "/x"], env=env)
+        r = _run(["--host", STREAM, "--obs-config-dir", "/x"], env=env)
         assert r.returncode == 2, r.stdout + r.stderr
-        r = _run(["--host", "10.77.9.204", "--plan-tsv"], env=env)
+        r = _run(["--host", STREAM, "--plan-tsv"], env=env)
         assert r.returncode == 2, r.stdout + r.stderr
         # print-only view + delete is refused on dev1, before any ssh.
         r = _run(["--box", "strih-snv", "--plan-tsv", "--execute"], env=env)

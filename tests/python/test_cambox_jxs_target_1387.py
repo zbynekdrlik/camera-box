@@ -19,6 +19,8 @@ import subprocess
 import sys
 
 import vstack_src
+# issue 1584: the SNV boxes' addresses are read from their facts (the renumber), never typed here.
+from snv_facts_1584 import STRIH_SNV as STRIH  # noqa: E402
 
 import pytest
 
@@ -136,7 +138,7 @@ def test_the_venue_lookup_keeps_its_two_old_answers(tmp_path):
     # the third field must not leak into the venue (remote_log_camera_venue) or the sink
     cam, _ = _snv_jxs_camera()
     r = _bash('remote_log_camera_venue "$1"; remote_log_sink_ip "$1"', cam)
-    assert r.stdout.splitlines() == ["snv", "10.77.9.202"], r.stdout
+    assert r.stdout.splitlines() == ["snv", STRIH], r.stdout   # issue 1584: the venue strih's fact
     # a synthetic venue file without the JPEG XS fact (an older checkout) reads none
     (tmp_path / "strih-aa.env").write_text("STRIH_ROLE=strih\nSTRIH_IP=10.0.0.1\nSTRIH_VENUE=aa\nSTRIH_CAMERAS=2\n")
     r = _bash('cambox_jxs_target cam2; remote_log_camera_venue cam2', env={"STRIH_BOXES_DIR": str(tmp_path)})

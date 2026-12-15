@@ -35,6 +35,9 @@ _spec.loader.exec_module(oji)
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from test_obs_jxs_inputs_1387 import CAM2, DEFAULTS, PGM, FakeObs  # noqa: E402
+# issue 1584: the live row grades stream-snv's REAL facts, whose program sender is strih-snv's address (read
+# from its fact, the SNV renumber); the manifest fixtures above keep their own literal.
+from snv_facts_1584 import STRIH_SNV  # noqa: E402
 
 
 def _fact(box, key):
@@ -253,15 +256,15 @@ def _row(box, log, extra="", boxes_dir=None):
 
 
 def test_the_live_row_passes_the_declared_binding_with_no_foreign_datagram(tmp_path):
-    log = _log(tmp_path, ONLY.format(t="09:59:59.000", ip="10.77.9.202"), *_windows())
+    log = _log(tmp_path, ONLY.format(t="09:59:59.000", ip=STRIH_SNV), *_windows())
     (row,) = _row("stream-snv", log)
-    assert row.startswith("PASS (jxs-sender) 'JXS PGM src': takes datagrams only from 10.77.9.202"), row
+    assert row.startswith(f"PASS (jxs-sender) 'JXS PGM src': takes datagrams only from {STRIH_SNV}"), row
     assert "foreign_sender=0 over its last 12 window(s)" in row
 
 
 @pytest.mark.parametrize("bind, why", [
     (ANY.format(t="09:59:59.000"), "any sender (the filter is OFF)"),
-    (ONLY.format(t="09:59:59.000", ip="10.77.9.99"), "from 10.77.9.99, not only from 10.77.9.202"),
+    (ONLY.format(t="09:59:59.000", ip="10.77.9.99"), f"from 10.77.9.99, not only from {STRIH_SNV}"),
     (None, "no binding line"),
 ])
 def test_the_live_row_fails_a_filter_that_is_off_or_elsewhere(tmp_path, bind, why):
@@ -271,9 +274,9 @@ def test_the_live_row_fails_a_filter_that_is_off_or_elsewhere(tmp_path, bind, wh
 
 
 def test_the_newest_binding_line_decides(tmp_path):
-    log = _log(tmp_path, ANY.format(t="09:59:58.000"), ONLY.format(t="09:59:59.000", ip="10.77.9.202"), *_windows())
+    log = _log(tmp_path, ANY.format(t="09:59:58.000"), ONLY.format(t="09:59:59.000", ip=STRIH_SNV), *_windows())
     assert _row("stream-snv", log)[0].startswith("PASS"), log.read_text()
-    log = _log(tmp_path, ONLY.format(t="09:59:58.000", ip="10.77.9.202"), REFUSED.format(t="09:59:59.000"),
+    log = _log(tmp_path, ONLY.format(t="09:59:58.000", ip=STRIH_SNV), REFUSED.format(t="09:59:59.000"),
                *_windows())
     (row,) = _row("stream-snv", log)
     assert row.startswith("FAIL") and "a refused sender value" in row, row
@@ -282,24 +285,24 @@ def test_the_newest_binding_line_decides(tmp_path):
 def test_a_foreign_datagram_in_the_last_minute_fails_the_gate(tmp_path):
     wins = _windows()
     wins[7] = WIN.format(t="10:00:35.000", fs=3)
-    log = _log(tmp_path, ONLY.format(t="09:59:59.000", ip="10.77.9.202"), *wins)
+    log = _log(tmp_path, ONLY.format(t="09:59:59.000", ip=STRIH_SNV), *wins)
     (row,) = _row("stream-snv", log)
     assert row.startswith("FAIL") and "foreign_sender=3 over its last 12 window(s)" in row, row
     # an older foreign burst, out of the last 12 windows, is history
-    log = _log(tmp_path, ONLY.format(t="09:59:59.000", ip="10.77.9.202"),
+    log = _log(tmp_path, ONLY.format(t="09:59:59.000", ip=STRIH_SNV),
                WIN.format(t="09:59:59.500", fs=9), *_windows(start=1))
     assert _row("stream-snv", log)[0].startswith("PASS"), log.read_text()
 
 
 def test_a_window_line_without_the_counter_fails_as_an_old_obs(tmp_path):
-    log = _log(tmp_path, ONLY.format(t="09:59:59.000", ip="10.77.9.202"),
+    log = _log(tmp_path, ONLY.format(t="09:59:59.000", ip=STRIH_SNV),
                *[WIN_OLD.format(t=f"10:00:{i * 5:02d}.000") for i in range(3)])
     (row,) = _row("stream-snv", log)
     assert row.startswith("FAIL") and "no foreign_sender=" in row and "v0.4.77" in row, row
 
 
 def test_an_input_that_writes_no_window_is_a_note(tmp_path):
-    log = _log(tmp_path, ONLY.format(t="09:00:00.000", ip="10.77.9.202"), WIN.format(t="09:00:05.000", fs=0),
+    log = _log(tmp_path, ONLY.format(t="09:00:00.000", ip=STRIH_SNV), WIN.format(t="09:00:05.000", fs=0),
                "10:00:00.000: [distroav] something else")
     (row,) = _row("stream-snv", log)
     assert row.startswith("NOTE") and "not running" in row, row

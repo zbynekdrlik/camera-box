@@ -26,6 +26,8 @@ import subprocess
 import sys
 
 import pytest
+# issue 1584: the SNV boxes' addresses are read from their facts (the renumber), never typed here.
+from snv_facts_1584 import STREAM_SNV as STREAM, STRIH_SNV as STRIH  # noqa: E402
 
 _ROOT = pathlib.Path(__file__).resolve().parents[2]
 _LIB = _ROOT / "scripts" / "lib" / "dantesync-fleet.sh"
@@ -201,7 +203,7 @@ def _stub_bin(tmp_path, versions):
 
 
 _HOSTS = (["10.77.9.6%d" % n for n in (2, 3, 5)] + ["10.76.9.6%d" % n for n in (1, 4, 6, 7)]
-          + ["10.77.9.202", "10.77.9.204", "resolume.lan",
+          + [STRIH, STREAM, "resolume.lan",
              "strih-pp.remote.lan", "stream-pp.remote.lan", "resolume-pp.remote.lan"])
 
 

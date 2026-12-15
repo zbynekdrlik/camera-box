@@ -26,6 +26,8 @@ Rules live in `.claude/rules/` and auto-load on their `paths:`. One short line p
 - The forked OBS on the Linux AND Windows OBS … → obs-pinned-release.md
 - strih-snv + stream-snv program audio over … → strih-dante-input.md
 - Pinned vstack tag → vstack-pin.md
+- vdisplay media box install → vdisplay-install.md
+- Media-box agent → mediabox-status.md
 - New cam box provisioning → load `.claude/skills/provision`
 - V4L2 capture controls → load `.claude/skills/capture`
 - Head-end OPTICAL blur/shutter `[0/8]` … → optical-head-end-preflight.md
@@ -41,7 +43,7 @@ Rules live in `.claude/rules/` and auto-load on their `paths:`. One short line p
 - Rig TEST/EVENT mode switch (#247 `scripts/rig-mode.sh`: pinned QR/burns/genlock per mode, the #246 burn-leak guard) → load `.claude/skills/e2e`
 - The stream box is the Linux stream-snv since … → stream-box-linux.md
 - Stream OBS `Development` scene → stream-development-scene.md
-- Recording-verdict QR decode path (fast/robust gate; core `src/probe/recording_decode.rs`, `qr.rs` keeps the primitives and re-exports it; per-recording burn sets, #186 fixtures) → load `.claude/skills/recording-decode`
+- Recording-verdict QR decode path (core `src/probe/recording_decode.rs`) → load `.claude/skills/recording-decode`
 - Burn-isolated slot recovery in the recording … → burn-region-recovery.md
 - CG-chain receiver-side verdict → cg-chain-verify.md
 - RESOLUME-SNV cg OBS on the genlock fleet → resolume-cg-obs.md
@@ -63,7 +65,7 @@ Rules live in `.claude/rules/` and auto-load on their `paths:`. One short line p
 - PipeWire OUT of the strih role → strih-pipewire-purge.md
 - The operator desktop = box fact … → obs-box-xfce.md
 - The kiosk panel of the Linux OBS boxes → obs-box-panel.md
-- strih-tally camera tally lights → strih-tally.md
+- Tally lights = a pinned release of … → strih-tally.md
 - strih box's OWN intercom + shading HTTPS … → strih-https.md
 - strih OPERATOR surface → strih-operator.md
 - strih-snv in-place recording decode → recording-verdict-on-strih-snv.md

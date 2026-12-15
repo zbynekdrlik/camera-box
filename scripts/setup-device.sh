@@ -42,6 +42,9 @@ fail() {
 . "$HERE/lib/dantesync-fleet.sh"  # dantesync_fleet_camera_gm_host -- the venue grandmaster STEP 17 writes (issue 1553)
 # shellcheck source=scripts/lib/rt-kernel-plan.sh
 . "$HERE/lib/rt-kernel-plan.sh"  # rt_kernel_line_held_metas -- the fleet kernel line STEP 15 holds (issue 1446)
+# shellcheck source=scripts/lib/appliance-release.sh
+. "$HERE/lib/appliance-release.sh"  # os_release_codename / appliance_release_value -- the box's release
+                                    # names its kernel line (issue 1598; rt-kernel-plan.sh reads it too)
 
 # shellcheck source=scripts/lib/log-bound.sh
 . "$HERE/lib/log-bound.sh"  # log_bound_logrotate_config/log_bound_timer_dropin (#679) -- also
@@ -606,6 +609,12 @@ case "$RIG_MODE_ARG" in
     test | event) ;;
     *) fail "--rig-mode must be test or event (got '$RIG_MODE_ARG') -- the bkshading relay enable-state follows it (issue 808)" ;;
 esac
+# issue 1598: the box's Ubuntu release (its own os-release; create-usb-linux.sh --release built it) names
+# the kernel line STEP 15 holds. Resolved before anything is written: a release the appliance table
+# (scripts/lib/appliance-release.sh) does not know has no kernel line to hold.
+BOX_RELEASE="$(os_release_codename "$(cat /etc/os-release 2>/dev/null || true)" || true)"
+appliance_release_value "$BOX_RELEASE" kernel_flavour >/dev/null \
+    || fail "this box runs Ubuntu '${BOX_RELEASE:-<unknown>}', not an appliance release ($(appliance_releases)) -- setup-device has no kernel line for it (issue 1598)"
 
 TOTAL_STEPS=19
 
@@ -619,6 +628,7 @@ echo ""
 echo -e "Device Name:  ${YELLOW}${DEVICE_NAME}${NC}"
 echo -e "Device IP:    ${YELLOW}${DEVICE_IP}${NC}"
 echo -e "VBAN Stream:  ${YELLOW}${VBAN_STREAM}${NC}"
+echo -e "Release:      ${YELLOW}Ubuntu $(appliance_release_value "$BOX_RELEASE" version_id) (${BOX_RELEASE})${NC}"
 echo ""
 
 # Confirm (issue 1311: --yes|-y skips it; an EOF on stdin without --yes aborts, never hangs)
@@ -1381,9 +1391,10 @@ systemctl disable --now "${RO_ROOT_APT_UNITS[@]}" 2>/dev/null || true
 systemctl mask "${RO_ROOT_APT_UNITS[@]}" \
     || fail "could not mask ${RO_ROOT_APT_UNITS[*]} -- they would fail on the read-only root and leave the box degraded (issue 1394)"
 # issue 1446: hold the fleet kernel line (the set the base image holds), never the GA 6.8 metas.
+# issue 1598: the line of THIS box's release (BOX_RELEASE, resolved before the first write).
 # shellcheck disable=SC2046  # the meta list is a deliberate word split
-apt-mark hold $(rt_kernel_line_held_metas) 2>/dev/null || true
-RT_UNHELD="$(rt_kernel_line_unheld_metas)"
+apt-mark hold $(rt_kernel_line_held_metas "$BOX_RELEASE") 2>/dev/null || true
+RT_UNHELD="$(rt_kernel_line_unheld_metas "$BOX_RELEASE")"
 [ -z "$RT_UNHELD" ] || warn "issue 1446: kernel meta(s) installed but NOT held: ${RT_UNHELD//$'\n'/ } -- run: apt-mark hold ${RT_UNHELD//$'\n'/ }"
 cat > /etc/apt/apt.conf.d/20auto-upgrades << 'EOF'
 // Camera-box appliance: never auto-update (#295 — kernels are pinned with apt-mark hold).
@@ -1550,6 +1561,14 @@ echo -e "${GREEN}[17/${TOTAL_STEPS}] Installing dantesync...${NC}"
 # (normally absent -> a no-op purge). Runs in the rw window (the ro conversion is STEP 18); a masked
 # /dev/null symlink backstops each so a stray re-install can't silently re-activate it. The (r)
 # check in verify-device.sh hard-fails a box on which ANY of these is still installed/active/enabled.
+# Issue 1598: purge the metapackage the release table names first (resolute: ubuntu-minimal, Depends
+# chrony | time-daemon -- apt 3's solver otherwise INSTALLS another time-daemon for every one purged,
+# chrony -> ntpsec -> chrony); noble's ubuntu-minimal has no such dependency, none is named and it
+# stays. Its dependencies stay installed.
+_TD_META="$(appliance_release_value "$BOX_RELEASE" time_daemon_meta)"
+if [ -n "$_TD_META" ]; then
+    apt-get purge -y "$_TD_META" 2>/dev/null || true
+fi
 for _ts in systemd-timesyncd chrony ntp ntpsec openntpd; do
     systemctl disable --now "$_ts" 2>/dev/null || true
     apt-get purge -y "$_ts" 2>/dev/null \
@@ -1836,13 +1855,15 @@ echo "  Installed: $CAMBOX_EGRESS_PACING_SCRIPT_PATH + ${CAMBOX_EGRESS_PACING_SE
 # fallback (hand cameras on a Teradek keep WiFi). cambox-tally joins the venue relay (tally.lan:9240)
 # and forwards each frame to the light's serial port; no light plugged in = it waits quietly.
 # Enable-only, in the rw window before STEP 18; verify-device.sh (be) grades it after the reboot.
+# Issue 1599: the bytes are the pinned tally release's (scripts/tally-release.pin), fetched by curl into
+# <tree>/tally-release/<tag>/ unless already staged there; no fallback.
 echo ""
 echo -e "${GREEN}[tally-usb] Installing cambox-tally (tally light over USB, WiFi fallback, issue 1578)...${NC}"
-cambox_tally_install "$HERE" || fail "cambox-tally could not be installed (above, issue 1578)"
+cambox_tally_install "$HERE/.." || fail "cambox-tally could not be installed (above, issue 1578)"
 # v3: the firmware it flashes an older light with + the tally-wifi credential (always written; a
 # firmware that cannot be fetched is a WARNING here, verify-device (be) fails it)
 tfrc=0
-cambox_tally_firmware_install "$GITHUB_REPO" "$CI_BRANCH" "$CI_RUN_ID_ARG" || tfrc=$?
+cambox_tally_firmware_install "$HERE/.." || tfrc=$?
 [ "$tfrc" = 0 ] || [ "$tfrc" = 2 ] || fail "cambox-tally firmware / credential could not be installed (above, issue 1578)"
 echo "  Installed: $CAMBOX_TALLY_BIN_PATH + ${CAMBOX_TALLY_SERVICE_NAME}.service (enabled; starts at next boot)"
 

@@ -469,6 +469,22 @@ def test_a_clean_network_gate_prints_no_report_only_line_1554(tmp_path):
     assert "NETCFG-RULES-REPORT-ONLY" not in r.stdout, r.stdout
 
 
+def test_a_network_check_that_could_not_run_is_named_so_never_as_a_rule_break_1554(tmp_path):
+    # netcfg-rules.sh exits 3 on a broken rule or a drift and 2 when it could not check at all (no
+    # credential, the checker crashed, bad facts): no rule was read then, so the report-only line must
+    # carry the exit code and say what it means, never claim a rule break (review of release 1.8.32).
+    block = _e2e_netcfg_block()
+    fake = tmp_path / "netcfg-rules.sh"
+    fake.write_text("#!/usr/bin/env bash\necho 'netcfg-rules: no credential: the key is not readable' >&2\nexit 2\n")
+    fake.chmod(0o755)
+    script = "set -euo pipefail\nHERE=\"$1\"\n" + block + "\necho AFTER-THE-GATE\n"
+    r = subprocess.run(["bash", "-c", script, "harness", str(tmp_path)], capture_output=True, text=True, timeout=30)
+    assert r.returncode == 0 and "AFTER-THE-GATE" in r.stdout, (r.stdout, r.stderr)
+    line = next(l for l in r.stdout.splitlines() if "NETCFG-RULES-REPORT-ONLY" in l)
+    # "rc", never the word "exit": the block's no-stop guard above refuses any "exit" in it
+    assert "rc 2" in line and "could not run" in line, line
+
+
 # ------------------------------------------------------------- review round 1
 def _with_export_lines(raw, extra):
     return raw.replace("=== end", "\n".join(extra) + "\n=== end", 1)

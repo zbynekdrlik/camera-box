@@ -1541,14 +1541,13 @@ When a refactor moves the last caller of a shared test helper (`run_block` in
 `cargo clippy --all-targets -D warnings` on CI rejects it (a `rustc -A warnings` run hides it).
 Delete a helper whose last caller went away.
 
-## Running the WHOLE tests/python suite locally: use pytest-xdist, and ignore the one dev1-only import error (issue 1387)
+## Running the WHOLE tests/python suite locally: use pytest-xdist (issue 1387)
 
 A serial `python3 -m pytest tests/python` on dev1 reached 5 % in ~17 minutes (hours in total). dev1 has
-pytest-xdist 3.8: `python3 -m pytest -q -p no:cacheprovider -n 12 tests/python
---ignore=tests/python/test_strih_tally_service_1417.py` runs it in minutes; the 106 files that read the
-provisioning scripts took 80 s with `-n 8`. `test_strih_tally_service_1417.py` imports `websockets`,
-which dev1 does not have (CI installs it), and a collection error stops the whole serial run before any
-test. `test_obs_box_xfconf_real_daemon_1466.py` FAILS its 2 tests on dev1 (no xfconf package; CI installs
+pytest-xdist 3.8: `python3 -m pytest -q -p no:cacheprovider -n 12 tests/python` runs it in minutes; the
+106 files that read the provisioning scripts took 80 s with `-n 8`. (The `websockets`-importing tally
+service tests, a collection error on dev1, moved to zbynekdrlik/tally with issue 1599: no `--ignore` is
+needed any more.) `test_obs_box_xfconf_real_daemon_1466.py` FAILS its 2 tests on dev1 (no xfconf package; CI installs
 it) -- an environment gap, not a regression (issue 1460, 12.11.2026). The whole suite with `-n 16` takes ~5.5
 min, so a `timeout 590` wrapper is tight: a backgrounded run killed by it prints no summary. Put the command in a script file and run `bash /abs/script.sh` from a worktree lane. Never
 `pkill -f <pattern>` a run from the same shell command: the pattern is in that shell's own command

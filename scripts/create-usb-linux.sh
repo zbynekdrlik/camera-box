@@ -1,8 +1,13 @@
 #!/bin/bash
 set -euo pipefail
 
-# Ubuntu 24.04 (noble) one-shot cam-box installer.
+# Ubuntu 24.04 (noble) / 26.04 (resolute) one-shot cam-box / media-box installer.
 # Debootstraps a fresh appliance rootfs to the target disk with SSH + DHCP only.
+# Issue 1598: --release picks the Ubuntu release (default noble, the fleet today; resolute for
+# mediabox-besiedka-snv, owner 14.12.2026). Every release-specific choice (the debootstrap script, the
+# kernel line) comes from ONE table, scripts/lib/appliance-release.sh -- never an `if` here. A noble
+# host (dev1, or a box booted from a noble stick) installs a resolute target: its debootstrap has no
+# resolute script, so the table names the gutsy script explicitly.
 # User: newlevel, Password: newlevel, Root SSH enabled.
 #
 # ONE-SHOT CONTRACT (#448): a fresh box installs → boots → is SSH-reachable with NO manual
@@ -30,20 +35,35 @@ set -euo pipefail
 #                           ON a box's live-USB where /dev/sda is the internal target disk
 #                           (removes the per-install guard-patch hack; #448 unified method)
 #   --yes | -y              non-interactive: skip the 'type yes' confirmation
+#   --release noble|resolute
+#                           the Ubuntu release to install (issue 1598; default noble). Validated
+#                           against scripts/lib/appliance-release.sh before any disk write.
+#   --mount-base DIR        where the target is mounted while it is built (default /mnt: the
+#                           target root at /mnt/usb-root). A second build on the same host (e.g. an
+#                           image file on a loop device next to a stick being written) needs its own
+#                           DIR -- the cleanup unmounts everything under the mount root.
+# A loop device (/dev/loopN set up with `losetup -P` on an image FILE) is a valid target: its
+# partitions are /dev/loopNp1.. (create_usb_part_path). The /dev/sda guard is unchanged.
 DEVICE=""
 FORCE_TARGET=0
 ASSUME_YES=0
+APPLIANCE_RELEASE="noble"
+MOUNT_BASE="/mnt"
 EFI_ENTRY_RESULT=""  # issue 1311: "verified" once efi_cam_box_ensure read the entry back
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --target-disk) DEVICE="${2:-}"; FORCE_TARGET=1; shift 2 ;;
         --yes|-y)      ASSUME_YES=1; shift ;;
+        --release)     APPLIANCE_RELEASE="${2:-}"; shift 2 ;;
+        --mount-base)  MOUNT_BASE="${2:-}"; shift 2 ;;
         -*)            echo "Unknown option: $1" >&2; exit 1 ;;
         *)             DEVICE="$1"; shift ;;
     esac
 done
-MOUNT_ROOT="/mnt/usb-root"
-MOUNT_EFI="/mnt/usb-efi"
+MOUNT_ROOT="${MOUNT_BASE%/}/usb-root"
+MOUNT_EFI="${MOUNT_BASE%/}/usb-efi"
+DEBOOTSTRAP_MIRROR="http://archive.ubuntu.com/ubuntu/"
+DEBOOTSTRAP_SCRIPTS_DIR="/usr/share/debootstrap/scripts"
 SCRIPT_DIR="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
 
 # shellcheck source=scripts/lib/log-bound.sh
@@ -77,6 +97,9 @@ SCRIPT_DIR="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
 # shellcheck source=scripts/lib/rig-timezone.sh
 . "$SCRIPT_DIR/lib/rig-timezone.sh"  # rig_timezone_apply (issue 1415) -- the SAME rig time zone
                                      # setup-device.sh STEP 1 writes, into the image root
+# shellcheck source=scripts/lib/appliance-release.sh
+. "$SCRIPT_DIR/lib/appliance-release.sh"  # appliance_release_value (issue 1598) -- the ONE release
+                                          # table: debootstrap script, kernel line (in the chroot too)
 
 # Colors for output
 RED='\033[0;31m'
@@ -92,6 +115,11 @@ error() { echo -e "${RED}[ERROR]${NC} $1"; exit 1; }
 check_requirements() {
     log "Checking requirements..."
 
+    # Issue 1598: a release the appliance table does not know never reaches debootstrap (checked
+    # first: it needs neither root nor a disk).
+    appliance_release_value "$APPLIANCE_RELEASE" version_id >/dev/null \
+        || error "--release '$APPLIANCE_RELEASE' is not an appliance release (one of: $(appliance_releases))"
+    [[ -n "$MOUNT_BASE" && -d "$MOUNT_BASE" ]] || error "--mount-base '$MOUNT_BASE' is not a directory"
     [[ $EUID -eq 0 ]] || error "Must run as root"
     [[ -n "$DEVICE" ]] || error "Usage: $0 /dev/sdX"
     [[ -b "$DEVICE" ]] || error "$DEVICE is not a block device"
@@ -105,6 +133,13 @@ check_requirements() {
     for cmd in debootstrap parted mkfs.vfat mkfs.ext4 mount chroot; do
         command -v $cmd &>/dev/null || error "Missing required tool: $cmd"
     done
+    # Issue 1598: a release whose suite the host debootstrap does not know names its script; it must
+    # exist BEFORE the disk is wiped.
+    local _ds_script
+    _ds_script="$(appliance_release_value "$APPLIANCE_RELEASE" debootstrap_script)"
+    if [[ -n "$_ds_script" && ! -f "$DEBOOTSTRAP_SCRIPTS_DIR/$_ds_script" ]]; then
+        error "debootstrap script $DEBOOTSTRAP_SCRIPTS_DIR/$_ds_script (for $APPLIANCE_RELEASE) is missing -- install debootstrap"
+    fi
 
     # #448: FAIL LOUD if any required sibling file is missing — BEFORE any disk write. Never
     # partition a disk when a file a LATER step needs is absent (see check_required_files).
@@ -122,8 +157,9 @@ check_requirements() {
 #   $SCRIPT_DIR/../systemd/camera-box-grow-root.service (installed as a systemd unit, #369)
 #   $SCRIPT_DIR/lib/grub-fast-boot.sh                (sourced in the chroot, #1394)
 #   $SCRIPT_DIR/lib/rt-kernel-plan.sh                (sourced in the chroot, issue 1446: the kernel
-#   $SCRIPT_DIR/lib/ro-window.sh                      line; it sources these two from its own dir)
-#   $SCRIPT_DIR/lib/ro-root.sh
+#   $SCRIPT_DIR/lib/ro-window.sh                      line; it sources these three from its own dir --
+#   $SCRIPT_DIR/lib/ro-root.sh                        appliance-release.sh is the issue-1598 release
+#   $SCRIPT_DIR/lib/appliance-release.sh              table the line's names come from)
 check_required_files() {
     log "Checking required sibling files..."
     local f
@@ -134,16 +170,49 @@ check_required_files() {
         "$SCRIPT_DIR/lib/grub-fast-boot.sh" \
         "$SCRIPT_DIR/lib/rt-kernel-plan.sh" \
         "$SCRIPT_DIR/lib/ro-window.sh" \
-        "$SCRIPT_DIR/lib/ro-root.sh"; do
+        "$SCRIPT_DIR/lib/ro-root.sh" \
+        "$SCRIPT_DIR/lib/appliance-release.sh"; do
         [[ -f "$f" ]] || error "Missing required file: $f — refusing to partition. Run \
 create-usb-linux.sh from a full repo checkout (its lib/ and systemd/ siblings MUST be present)."
     done
     log "All required sibling files present."
 }
 
+# Issue 1598: create_usb_part_path DEVICE N -> the kernel's name of DEVICE's partition N: nvme and
+# loop devices name them <dev>p<N> (/dev/nvme0n1p2, /dev/loop0p2), a SCSI disk <dev><N> (/dev/sda2). N
+# empty -> the prefix every partition of DEVICE starts with (cleanup_mounts globs it). Pure.
+create_usb_part_path() {
+    case "$1" in
+        *nvme* | /dev/loop*) printf '%sp%s' "$1" "${2:-}" ;;
+        *) printf '%s%s' "$1" "${2:-}" ;;
+    esac
+}
+
+# Issue 1598: create_usb_debootstrap_cmd RELEASE TARGET MIRROR SCRIPTS_DIR -> the debootstrap command,
+# one word per line: noble = exactly the pre-1598 command; a release whose suite a noble host's
+# debootstrap has no script for (resolute) gets its script path from the release table appended. An
+# unknown release prints nothing and returns 1. Pure.
+create_usb_debootstrap_cmd() {
+    local rel="${1:-}" target="${2:-}" mirror="${3:-}" scripts="${4:-}" script
+    script="$(appliance_release_value "$rel" debootstrap_script)" || return 1
+    printf '%s\n' debootstrap --arch=amd64 "$rel" "$target" "$mirror"
+    if [[ -n "$script" ]]; then printf '%s\n' "$scripts/$script"; fi
+}
+
+# Issue 1598: create_usb_apt_sources RELEASE -> the image's /etc/apt/sources.list (noble: the pre-1598
+# text, byte for byte). An unknown release prints nothing and returns 1. Pure.
+create_usb_apt_sources() {
+    local rel="${1:-}" pocket
+    appliance_release_value "$rel" version_id >/dev/null || return 1
+    for pocket in "$rel" "$rel-updates" "$rel-security"; do
+        printf 'deb http://archive.ubuntu.com/ubuntu/ %s main restricted universe multiverse\n' "$pocket"
+    done
+}
+
 # Confirm with user
 confirm_device() {
     log "Target device: $DEVICE"
+    log "Release: Ubuntu $(appliance_release_value "$APPLIANCE_RELEASE" version_id) ($APPLIANCE_RELEASE)"
     lsblk "$DEVICE" -o NAME,SIZE,MODEL,MOUNTPOINT
     echo ""
     warn "ALL DATA ON $DEVICE WILL BE DESTROYED!"
@@ -159,8 +228,8 @@ confirm_device() {
 cleanup_mounts() {
     log "Cleaning up existing mounts..."
 
-    # Unmount any partitions on the device
-    for part in "${DEVICE}"*; do
+    # Unmount any partitions on the device (issue 1598: /dev/loop1p* never /dev/loop10p*)
+    for part in "$(create_usb_part_path "$DEVICE" "")"*; do
         if mountpoint -q "$part" 2>/dev/null || grep -q "$part" /proc/mounts 2>/dev/null; then
             umount -l "$part" 2>/dev/null || true
         fi
@@ -208,16 +277,10 @@ partition_drive() {
     partprobe "$DEVICE"
     sleep 2
 
-    # Determine partition names (handle nvme style too)
-    if [[ "$DEVICE" == *"nvme"* ]]; then
-        PART_EFI="${DEVICE}p1"
-        PART_ROOT="${DEVICE}p2"
-        PART_JOURNAL="${DEVICE}p3"
-    else
-        PART_EFI="${DEVICE}1"
-        PART_ROOT="${DEVICE}2"
-        PART_JOURNAL="${DEVICE}3"
-    fi
+    # Determine partition names (nvme and loop devices: <dev>p<N>, issue 1598)
+    PART_EFI="$(create_usb_part_path "$DEVICE" 1)"
+    PART_ROOT="$(create_usb_part_path "$DEVICE" 2)"
+    PART_JOURNAL="$(create_usb_part_path "$DEVICE" 3)"
 
     log "Creating filesystems..."
     mkfs.vfat -F32 -n "EFI" "$PART_EFI"
@@ -239,9 +302,13 @@ mount_filesystems() {
 
 # Install base system
 install_base() {
-    log "Installing Ubuntu 24.04 base system (this takes a few minutes)..."
+    log "Installing Ubuntu $(appliance_release_value "$APPLIANCE_RELEASE" version_id) base system (this takes a few minutes)..."
 
-    debootstrap --arch=amd64 noble "$MOUNT_ROOT" http://archive.ubuntu.com/ubuntu/
+    local -a ds_cmd
+    mapfile -t ds_cmd < <(create_usb_debootstrap_cmd "$APPLIANCE_RELEASE" "$MOUNT_ROOT" \
+        "$DEBOOTSTRAP_MIRROR" "$DEBOOTSTRAP_SCRIPTS_DIR")
+    [[ "${#ds_cmd[@]}" -ge 5 ]] || error "issue 1598: no debootstrap command for release '$APPLIANCE_RELEASE'"
+    "${ds_cmd[@]}"
 }
 
 # Issue 1400: the base image's FIRST-BOOT root line. Deliberately NOT the read-only-root canon's
@@ -287,12 +354,9 @@ configure_system() {
     mount --bind /proc "$MOUNT_ROOT/proc"
     mount --bind /sys "$MOUNT_ROOT/sys"
 
-    # Set up apt sources
-    cat > "$MOUNT_ROOT/etc/apt/sources.list" << 'EOF'
-deb http://archive.ubuntu.com/ubuntu/ noble main restricted universe multiverse
-deb http://archive.ubuntu.com/ubuntu/ noble-updates main restricted universe multiverse
-deb http://archive.ubuntu.com/ubuntu/ noble-security main restricted universe multiverse
-EOF
+    # Set up apt sources (issue 1598: the release's own suites, create_usb_apt_sources)
+    create_usb_apt_sources "$APPLIANCE_RELEASE" > "$MOUNT_ROOT/etc/apt/sources.list" \
+        || error "issue 1598: no apt sources for release '$APPLIANCE_RELEASE'"
 
     # Set hostname
     echo "camera-box" > "$MOUNT_ROOT/etc/hostname"
@@ -383,6 +447,15 @@ set -e
 
 export DEBIAN_FRONTEND=noninteractive
 
+# Issue 1598: the release this image is built for (create-usb-linux.sh --release), passed as $1. Every
+# release-specific name below comes from it through the release table (/tmp/appliance-release.sh, which
+# /tmp/rt-kernel-plan.sh sources).
+APPLIANCE_RELEASE="${1:-}"
+if [ -z "$APPLIANCE_RELEASE" ]; then
+    echo "ERROR: issue 1598: setup.sh got no release argument"
+    exit 1
+fi
+
 # #1311 (cam1 M.2 install, 2026-09-24): a conffile the host side baked before this script runs (then
 # /etc/systemd/journal-upload.conf, which systemd-journal-remote ships too) made dpkg ask
 # keep-or-replace, read EOF on stdin and abort the whole install. Keep any pre-baked conffile for
@@ -399,9 +472,9 @@ apt-get update
 # scripts/lib/rt-kernel-plan.sh (the same flavour scripts/rt-kernel-upgrade.sh moves a live box to and
 # verify-device.sh (aw) grades). An N150 GPU (8086:46d4) has no i915 driver on 6.8.
 source /tmp/rt-kernel-plan.sh
-KERNEL_FLAVOUR="$(rt_kernel_flavour)"
+KERNEL_FLAVOUR="$(rt_kernel_flavour "$APPLIANCE_RELEASE" || true)"
 if [ -z "$KERNEL_FLAVOUR" ]; then
-    echo "ERROR: issue 1446: rt_kernel_flavour named no kernel package"
+    echo "ERROR: issue 1446: rt_kernel_flavour named no kernel package for release '$APPLIANCE_RELEASE'"
     exit 1
 fi
 
@@ -466,7 +539,7 @@ systemctl enable avahi-daemon
 # Issue 1446: hold the metas of the kernel line installed above (the HWE image + headers metas, the
 # lowlatency meta and lowlatency-kernel), from the same lib -- never the GA metas this image no
 # longer carries.
-apt-mark hold $(rt_kernel_line_held_metas) 2>/dev/null || true
+apt-mark hold $(rt_kernel_line_held_metas "$APPLIANCE_RELEASE") 2>/dev/null || true
 
 cat > /etc/apt/apt.conf.d/20auto-upgrades << 'AUTOUPG_EOF'
 // Camera-box appliance: never auto-update. An unattended kernel install without an initrd bricked
@@ -491,6 +564,16 @@ NOKERNEL_EOF
 # desync). PURGE it from the image so a freshly-imaged box never ships a 2nd timesync daemon, then
 # mask it as a backstop. chrony/ntp/ntpsec/openntpd are not in the base image but are purged too as
 # belt-and-suspenders (a no-op when absent).
+# Issue 1598: resolute's debootstrap ships chrony (ubuntu-minimal Depends: chrony | time-daemon), and
+# apt 3's solver keeps that dependency satisfied by INSTALLING another time-daemon when one is purged
+# (live build 14.12.2026: purge chrony -> ntpsec in, purge ntpsec -> chrony back). Purge the
+# metapackage the release table names FIRST (its dependencies stay installed), so the loop never pulls
+# a daemon back in; noble's ubuntu-minimal has no time-daemon dependency, the table names none and it
+# stays. The verification below checks no daemon is left.
+_TD_META="$(appliance_release_value "$APPLIANCE_RELEASE" time_daemon_meta)"
+if [ -n "$_TD_META" ]; then
+    apt-get purge -y "$_TD_META" 2>/dev/null || true
+fi
 for _ts in systemd-timesyncd chrony ntp ntpsec openntpd; do
     systemctl disable --now "$_ts" 2>/dev/null || true
     apt-get purge -y "$_ts" 2>/dev/null \
@@ -671,7 +754,7 @@ if ! grep -qw 'preempt=full' /boot/grub/grub.cfg 2>/dev/null; then
     ERRORS=$((ERRORS+1))
 fi
 # ...and every meta of that line is HELD (the apt-mark hold above is best-effort; this is the check).
-for _m in $(rt_kernel_line_held_metas); do
+for _m in $(rt_kernel_line_held_metas "$APPLIANCE_RELEASE"); do
     if [ "$(dpkg-query -W -f='${Status}' "$_m" 2>/dev/null || true)" != "hold ok installed" ]; then
         echo "ERROR: issue 1446: $_m is not held + installed -- apt could move the image's kernel"
         ERRORS=$((ERRORS+1))
@@ -690,6 +773,22 @@ fi
 GRUB_FAST_VERDICT="$(grub_fast_boot_cfg_verdict "$(cat /boot/grub/grub.cfg 2>/dev/null)")"
 if [ "$GRUB_FAST_VERDICT" != "ok" ]; then
     echo "ERROR: GRUB fast boot: ${GRUB_FAST_VERDICT#FAIL: }"
+    ERRORS=$((ERRORS+1))
+fi
+
+# #591 / issue 1598: no competing timesync daemon is left installed (the purge above is best-effort,
+# and under apt 3 a "successful" purge once installed another provider instead).
+for _ts in systemd-timesyncd chrony ntp ntpsec openntpd; do
+    if rt_kernel_pkg_installed "$(dpkg-query -W -f='${Status}' "$_ts" 2>/dev/null || true)"; then
+        echo "ERROR: #591: $_ts is still installed -- dantesync must be the sole timesync authority"
+        ERRORS=$((ERRORS+1))
+    fi
+done
+
+# Issue 1598: the debootstrapped root IS the release asked for (its own os-release says so).
+_OS_CODENAME="$(os_release_codename "$(cat /etc/os-release 2>/dev/null || true)" || true)"
+if [ "$_OS_CODENAME" != "$APPLIANCE_RELEASE" ]; then
+    echo "ERROR: issue 1598: /etc/os-release names '${_OS_CODENAME:-<none>}', not the release '$APPLIANCE_RELEASE' this image was built for"
     ERRORS=$((ERRORS+1))
 fi
 
@@ -715,17 +814,19 @@ SETUP_EOF
     cp "$SCRIPT_DIR/lib/install-grub-efi.sh" "$MOUNT_ROOT/tmp/install-grub-efi.sh"
     # #1394: the fast-boot GRUB settings + the grub.cfg verdict (setup.sh sources it the same way).
     cp "$SCRIPT_DIR/lib/grub-fast-boot.sh" "$MOUNT_ROOT/tmp/grub-fast-boot.sh"
-    # Issue 1446: the kernel line (rt_kernel_flavour + the held metas); it sources ro-window.sh and
-    # ro-root.sh from its own directory, so both go next to it.
+    # Issue 1446: the kernel line (rt_kernel_flavour + the held metas); it sources ro-window.sh,
+    # ro-root.sh and (issue 1598) the release table appliance-release.sh from its own directory, so
+    # all three go next to it.
     cp "$SCRIPT_DIR/lib/rt-kernel-plan.sh" "$MOUNT_ROOT/tmp/rt-kernel-plan.sh"
     cp "$SCRIPT_DIR/lib/ro-window.sh" "$MOUNT_ROOT/tmp/ro-window.sh"
     cp "$SCRIPT_DIR/lib/ro-root.sh" "$MOUNT_ROOT/tmp/ro-root.sh"
+    cp "$SCRIPT_DIR/lib/appliance-release.sh" "$MOUNT_ROOT/tmp/appliance-release.sh"
 
     log "Running configuration inside chroot..."
-    chroot "$MOUNT_ROOT" /tmp/setup.sh
+    chroot "$MOUNT_ROOT" /tmp/setup.sh "$APPLIANCE_RELEASE"
 
     # Clean up setup script
-    rm -f "$MOUNT_ROOT/tmp/setup.sh" "$MOUNT_ROOT/tmp/install-grub-efi.sh" "$MOUNT_ROOT/tmp/grub-fast-boot.sh" "$MOUNT_ROOT/tmp/rt-kernel-plan.sh" "$MOUNT_ROOT/tmp/ro-window.sh" "$MOUNT_ROOT/tmp/ro-root.sh"
+    rm -f "$MOUNT_ROOT/tmp/setup.sh" "$MOUNT_ROOT/tmp/install-grub-efi.sh" "$MOUNT_ROOT/tmp/grub-fast-boot.sh" "$MOUNT_ROOT/tmp/rt-kernel-plan.sh" "$MOUNT_ROOT/tmp/ro-window.sh" "$MOUNT_ROOT/tmp/ro-root.sh" "$MOUNT_ROOT/tmp/appliance-release.sh"
 
     # issue 1415: the rig time zone into the image (the chroot installed tzdata above): the
     # /etc/localtime symlink + /etc/timezone, written into the target root by the shared lib.
@@ -836,6 +937,7 @@ main() {
     log "========================================="
     log "USB Linux installation complete!"
     log "========================================="
+    log "Release: Ubuntu $(appliance_release_value "$APPLIANCE_RELEASE" version_id) ($APPLIANCE_RELEASE)"
     log "User: newlevel"
     log "Password: newlevel"
     log "Root SSH: enabled (password: newlevel)"

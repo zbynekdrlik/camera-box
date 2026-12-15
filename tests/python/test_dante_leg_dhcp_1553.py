@@ -5,7 +5,10 @@ FAILed anything else, so every setup run put the fixed address back over the own
 
 What this pins:
   * the four Dante boxes' fact is `dhcp:10.77.7.0/24` (the subnet, never a host), no fixed Dante address in any
-    fact file; the loader refuses a static address on a Dante leg and `dhcp:` on a VBAN-only leg;
+    fact file; the loader refuses a static address on a Dante leg and `dhcp:` on a VBAN-only leg; issue 1584
+    (owner 9.12.2026): an SNV box's leg is `static:<addr>/24` from its renumber window on (strih-snv since
+    14.12.2026; test_dante_leg_static_1584.py), PP stays DHCP. The leg tests below run strih-snv in its DHCP
+    shape (vban_leg_fakes_1439.STRIH_SNV_PRE_1584);
   * the Dante profile renders `ipv4.method auto`, no address, MAC client-id, the rule `from <subnet> table 70`,
     and keeps every other property (route-table 70, metric 900, never-default, no routes / DNS, IPv6 off);
   * setup moves a live manual leg to DHCP by modify + reapply (never a link change);
@@ -40,10 +43,19 @@ def _fact(box, key):
 
 # --- the facts ---------------------------------------------------------------------------------------------
 
+# issue 1584: an SNV box after its renumber window = one static host of the Dante /24 (the loader's other checks:
+# test_dante_leg_static_1584.py)
+SNV_STATIC = re.compile(r"^static:10\.77\.7\.[0-9]{1,3}/24$")
+
+
 @pytest.mark.parametrize("box", DANTE_BOXES)
-def test_every_dante_box_takes_its_leg_address_by_dhcp(box):
+def test_every_dante_box_takes_its_leg_address_by_dhcp_or_its_snv_static_fact(box):
     assert _fact(box, "STRIH_DANTE_DEVICES") != "none"
-    assert _fact(box, "STRIH_PROGRAM_VBAN_LEG_ADDR") == SUBNET
+    leg = _fact(box, "STRIH_PROGRAM_VBAN_LEG_ADDR")
+    if _fact(box, "STRIH_VENUE") == "snv" and leg.startswith("static:"):
+        assert SNV_STATIC.match(leg), (box, leg)
+    else:
+        assert leg == SUBNET, (box, leg)   # PP, and an SNV box before its window
 
 
 def test_no_fact_file_carries_a_fixed_dante_address():
@@ -78,7 +90,7 @@ def test_the_loader_refuses_dhcp_on_a_vban_only_leg(tmp_path):
 
 def test_the_dante_profile_is_dhcp_and_keeps_every_other_property():
     r = t39._bash('strih_box_load strih-snv\nstrih_vban_leg_nm_props enp7s0.70 "$(strih_lx_program_vban_leg_addr)" '
-                  'enp7s0 70', env={"STRIH_BOXES_DIR": str(BOXES)})
+                  'enp7s0 70', env={"STRIH_BOXES_DIR": fk.pre_1495_boxes_dir()})   # strih-snv's DHCP shape
     assert r.returncode == 0, r.stderr
     props = dict(line.split("\t", 1) for line in r.stdout.splitlines())
     assert props["ipv4.method"] == "auto" and props["ipv4.addresses"] == "" and props["ipv4.dhcp-client-id"] == "mac"

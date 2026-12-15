@@ -39,6 +39,8 @@ import re
 import subprocess
 import tempfile
 import unittest
+# issue 1584: the SNV boxes' addresses are read from their facts (the renumber), never typed here.
+from snv_facts_1584 import STREAM_SNV as STREAM, STRIH_SNV as STRIH  # noqa: E402
 
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 LIB = os.path.join(REPO, "scripts", "lib", "ndi-discovery.sh")
@@ -204,7 +206,7 @@ class Generator(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(r.stdout.strip(), _pinned())
         got = r.stdout.strip().split(",")
-        self.assertEqual(got, ["10.77.9.202", "10.77.9.204"], "strih-snv + stream-snv, the IPv4 ndi-sender hosts")
+        self.assertEqual(got, [STRIH, STREAM], "strih-snv + stream-snv, the IPv4 ndi-sender hosts")
         self.assertFalse(set(got) & set(_camera_ips()), f"a cambox IP is on the list: {got}")
         self.assertNotIn("10.77.9.182", got, "the retired imag row must not be listed")
         self.assertFalse(any(not re.fullmatch(r"\d+\.\d+\.\d+\.\d+", x) for x in got), got)
@@ -238,7 +240,7 @@ class Generator(unittest.TestCase):
         # list is cambox-free, so a renamed camera_resolve arm fails loud instead of writing a list.
         r = _lib('camera_resolve() { return 1; }\nndi_discovery_sender_ips pinned; echo "rc=$?"')
         self.assertIn("rc=1", r.stdout)
-        self.assertNotIn("10.77.9.202", r.stdout)
+        self.assertNotIn(STRIH, r.stdout)
         self.assertIn("no camera", r.stderr)
 
     def test_the_resolver_seam_is_the_fleet_libs_ipv4_resolver(self):

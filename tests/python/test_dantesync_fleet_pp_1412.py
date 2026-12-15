@@ -29,6 +29,8 @@ import subprocess
 import sys
 
 import pytest
+# issue 1584: the SNV boxes' addresses are read from their facts (the renumber), never typed here.
+from snv_facts_1584 import STREAM_SNV as STREAM, STRIH_SNV as STRIH  # noqa: E402
 
 _ROOT = pathlib.Path(__file__).resolve().parents[2]
 _LIB = _ROOT / "scripts" / "lib" / "dantesync-fleet.sh"
@@ -109,7 +111,7 @@ def test_the_pp_rows_reach_the_python_twin_byte_identically(tmp_path, monkeypatc
 
 def test_strih_pp_and_stream_pp_read_their_address_from_obs_fleet(tmp_path):
     """No second literal: a renamed obs-fleet host moves the dantesync row with it."""
-    obs = ("strih-snv|10.77.9.202|linux-genlock|always\nstream-snv|10.77.9.204|windows-genlock|always\n"
+    obs = (f"strih-snv|{STRIH}|linux-genlock|always\nstream-snv|{STREAM}|windows-genlock|always\n"
            "imag|10.77.9.182|linux-genlock|retired\nresolume-snv|resolume.lan|windows-genlock|traveling\n"
            "strih-pp|strih-pp.example|linux-genlock|traveling\nstream-pp|10.1.2.3|linux-genlock|traveling")
     r = _bash(tmp_path, 'echo "S=$(dantesync_fleet_field strih-pp addr)"; echo "T=$(dantesync_fleet_field stream-pp addr)"',
@@ -282,7 +284,7 @@ def _stub_bin(tmp_path, versions):
 
 
 _PIN = re.search(r'DANTESYNC_VERSION_PIN="\$\{DANTESYNC_VERSION_PIN:-([0-9.]+)\}"', _GATE.read_text()).group(1)
-_HOSTS = ["10.77.9.6%d" % n for n in range(1, 8)] + ["10.77.9.202", "10.77.9.204", "resolume.lan",
+_HOSTS = ["10.77.9.6%d" % n for n in range(1, 8)] + [STRIH, STREAM, "resolume.lan",
                                                    "strih-pp.remote.lan", "stream-pp.remote.lan", "resolume-pp.remote.lan"]
 
 

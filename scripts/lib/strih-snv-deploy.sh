@@ -39,7 +39,8 @@
 #                 source setup-strih step 1b builds through DKMS, issue 1391) + the vendored dock headers
 #                 the program-audio sampler step 16e builds its shim from (issue 1404; the list is
 #                 strih_lx_tree_paths) of this checkout (an archive
-#                 of HEAD) + the pinned intercom and shading releases (issue 1487) + the generated run-setup.sh, checked
+#                 of HEAD) + the pinned intercom and shading releases (issue 1487) and tally release (issue 1599)
+#                 + the generated run-setup.sh, checked
 #                 for the box's fact file scripts/strih-boxes/strih-snv.env and the routing file it names; the GH token (STRIH_LX_GH_TOKEN, else
 #                 `gh auth token`). setup-strih.sh runs as `setup-strih.sh --box strih-snv` (issue 1361).
 #   strih_lx_apply (exit 4 on failure, every message names its step)
@@ -123,6 +124,10 @@ if ! declare -F shading_release_service >/dev/null; then
   # shellcheck source=scripts/lib/shading-release.sh
   . "$(dirname "${BASH_SOURCE[0]}")/shading-release.sh"
 fi
+if ! declare -F tally_release_ensure >/dev/null; then   # issue 1599: the pinned tally release
+  # shellcheck source=scripts/lib/tally-release.sh
+  . "$(dirname "${BASH_SOURCE[0]}")/tally-release.sh"
+fi
 if ! declare -F strih_dante_leg_filter_ensure >/dev/null; then   # issue 1519: dstack's pinned leg filter
   # shellcheck source=scripts/lib/strih-dante-leg-filter.sh
   . "$(dirname "${BASH_SOURCE[0]}")/strih-dante-leg-filter.sh"
@@ -137,12 +142,12 @@ if ! declare -p STRIH_PROGRAM_AUDIO_FILES >/dev/null 2>&1; then
 fi
 
 # strih_lx_tree_paths -> the repo paths the provisioning tree archives, one per line: the dirs
-# setup-strih.sh / verify-strih.sh read (scripts/ systemd/ + the vendored rig NIC driver + issue 1578: the
-# tally firmware version verify item 42 compares)
+# setup-strih.sh / verify-strih.sh read (scripts/ systemd/ + the vendored rig NIC driver; issue 1599: the
+# tally pin rides in scripts/, its release is staged by strih_lx_prepare)
 # plus every STRIH_PROGRAM_AUDIO_FILES entry outside them (issue 1404: the decoder shim's vendored
 # av-sync-dock headers). Live 8.10.2026: a tree without them failed setup-strih step 16e.
 strih_lx_tree_paths() {
-  local base=(scripts systemd vendor/realtek-r8152 Cargo.toml tally/esp/FIRMWARE_VERSION) f d covered
+  local base=(scripts systemd vendor/realtek-r8152 Cargo.toml) f d covered
   printf '%s\n' "${base[@]}"
   for f in "${STRIH_PROGRAM_AUDIO_FILES[@]}"; do
     covered=0
@@ -698,6 +703,8 @@ strih_lx_prepare() {
     || { _strih_lx_fail tree 1 3 "the pinned intercom release (above)"; return; }
   shading_release_service "$w/repo" >/dev/null \
     || { _strih_lx_fail tree 1 3 "the pinned shading release (above)"; return; }
+  tally_release_ensure "$w/repo" >/dev/null \
+    || { _strih_lx_fail tree 1 3 "the pinned tally release, issue 1599 (above)"; return; }
   strih_dante_leg_filter_ensure "$w/repo" >/dev/null \
     || { _strih_lx_fail tree 1 3 "dstack's pinned Dante-leg filter, issue 1519 (above)"; return; }
   nic_standard_ensure "$w/repo" >/dev/null \
@@ -967,8 +974,8 @@ strih_lx_plan_steps() {
 #          stats + output-stats versions (removed when either is unreadable; issue 1302).
 # STEP 1 (tree): the committed scripts/ systemd/ vendor/realtek-r8152 Cargo.toml + the program-audio sampler's
 #          vendored dock headers (strih_lx_tree_paths, issue 1404) of this checkout (archive of HEAD) + the
-#          pinned intercom and shading releases, their sha256 verified (scripts/intercom-release.pin, scripts/shading-release.pin, issue 1487) + the
-#          generated run-setup.sh -> ${lstage}/repo.
+#          pinned intercom, shading and tally releases, their sha256 verified (scripts/intercom-release.pin, scripts/shading-release.pin,
+#          issue 1487; scripts/tally-release.pin, issue 1599) + the generated run-setup.sh -> ${lstage}/repo.
 # STEP 2 (preflight): the box must be the fact file's host ('$(strih_lx_remote_identity_cmd)' == STRIH_HOSTNAME),
 #          and no previous install may run:  $(strih_lx_remote_installer_cmd)
 #          and no broadcast may be LIVE: the shared rig-busy guard stray_session_check_assert

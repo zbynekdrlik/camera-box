@@ -22,11 +22,13 @@ REPO = pathlib.Path(__file__).resolve().parents[2]
 SCRIPTS = REPO / "scripts"
 WATCHDOG = SCRIPTS / "obs-session-watchdog.sh"
 FLEET = SCRIPTS / "lib" / "obs-fleet.sh"
+# issue 1584: the SNV boxes' addresses are read from their facts (the renumber), never typed here.
+from snv_facts_1584 import STREAM_SNV as STREAM, STRIH_SNV as STRIH  # noqa: E402
 
 WIN_HEALTHY = ("ACTIVE_SESSION=1\nOWN_SESSION=0\nOBS_COUNT=1\nOBS_SESSION=1\nOBS_TITLE=\n"
                "AHK_COUNT=1\nAHK_SESSION=1\n")
-WIN_STREAM_FLEET = ("strih-snv|10.77.9.202|linux-genlock|always\n"
-                    "stream-snv|10.77.9.204|windows-genlock|always\n"
+WIN_STREAM_FLEET = (f"strih-snv|{STRIH}|linux-genlock|always\n"
+                    f"stream-snv|{STREAM}|windows-genlock|always\n"
                     "resolume-snv|resolume.lan|windows-genlock|traveling")
 
 FAKE_SSHPASS = r'''#!/usr/bin/env python3
@@ -119,7 +121,7 @@ def test_obs_session_facet_carries_both_linux_snv_boxes_and_resolume():
     assert r.returncode == 0, r.stderr
     members, boxes = r.stdout.splitlines()
     assert members.split() == ["strih-snv", "stream-snv", "resolume-snv"]
-    assert boxes == "strih-snv|10.77.9.202 stream-snv|10.77.9.204 resolume-snv|resolume.lan"
+    assert boxes == f"strih-snv|{STRIH} stream-snv|{STREAM} resolume-snv|resolume.lan"
 
 
 def test_win_baseline_facet_is_the_windows_rows_only():
@@ -138,7 +140,7 @@ def test_targets_on_the_real_fleet_send_the_linux_boxes_to_the_linux_probe():
               {"OBS_FLEET": "", "OBS_SESSION_WATCHDOG_BOXES": "", "OBS_FLEET_HOME": "resolume-snv",
                "STRIH_SNV_HOST": "", "STREAM_SNV_HOST": "", "RESOLUME_SNV_HOST": ""})
     assert r.returncode == 0, r.stderr
-    assert r.stdout.splitlines() == ["strih-snv 10.77.9.202 linux", "stream-snv 10.77.9.204 linux",
+    assert r.stdout.splitlines() == [f"strih-snv {STRIH} linux", f"stream-snv {STREAM} linux",
                                      "resolume-snv resolume.lan guard"]
 
 
@@ -156,7 +158,7 @@ def test_a_healthy_pass_probes_the_linux_boxes_over_plain_ssh_never_powershell(t
     r = _run(tmp_path, ["--dry-run"])
     assert r.returncode == 0, r.stderr
     calls = _calls(tmp_path)
-    for ip in ("10.77.9.202", "10.77.9.204"):
+    for ip in (STRIH, STREAM):
         mine = [c for c in calls if f"newlevel@{ip}" in c]
         assert len(mine) == 1, (ip, calls)
         assert "systemctl --user is-active strih-obs.service" in mine[0][-1], mine
@@ -164,8 +166,8 @@ def test_a_healthy_pass_probes_the_linux_boxes_over_plain_ssh_never_powershell(t
         assert not any("powershell" in a.lower() for a in mine[0]), mine
     assert any("powershell" in " ".join(c).lower() for c in calls if "newlevel@resolume.lan" in c), calls
     ws = (tmp_path / "ws.log").read_text().splitlines()
-    assert sorted(ws) == ["record --host 10.77.9.202 --action status",
-                          "record --host 10.77.9.204 --action status"], ws
+    assert sorted(ws) == sorted([f"record --host {STRIH} --action status",
+                                 f"record --host {STREAM} --action status"]), ws
     for box in ("strih-snv", "stream-snv", "resolume-snv"):
         assert f"{box}: probe=" in r.stderr and f"{box}: confirm=0 -> 0" in r.stderr, r.stderr
     assert "wedged=1" not in r.stderr, r.stderr
@@ -177,7 +179,7 @@ def test_obs_running_outside_its_unit_pages_once_confirmed_with_the_linux_recove
     # fine) while strih-obs.service is not active -- an OBS started outside its supervisor, not the
     # operator's kiosk instance (the Linux analogue of the Windows session-0 obs64).
     for _ in range(2):
-        r = _run(tmp_path, FAKE_SVC="10.77.9.204=inactive")
+        r = _run(tmp_path, FAKE_SVC=f"{STREAM}=inactive")
         assert r.returncode == 0, r.stderr
     sent = _notifies(tmp_path)
     assert len(sent) == 1, sent
@@ -187,8 +189,8 @@ def test_obs_running_outside_its_unit_pages_once_confirmed_with_the_linux_recove
     assert "**stream-snv**" in body and "systemctl --user is-active -> inactive" in body, body
     assert "OBS answers on :4455 but is NOT its supervised strih-obs.service" in body, body
     assert "OBS is NOT running" not in body, body
-    assert "ssh newlevel@10.77.9.204 'pgrep -a obs'" in body, body
-    assert "ssh newlevel@10.77.9.204 'systemctl --user restart strih-obs.service'" in body, body
+    assert f"ssh newlevel@{STREAM} 'pgrep -a obs'" in body, body
+    assert f"ssh newlevel@{STREAM} 'systemctl --user restart strih-obs.service'" in body, body
     assert "launch-obs-genlock" not in body and "win-*" not in body, body
 
 
@@ -196,10 +198,10 @@ def test_a_dead_websocket_is_left_to_obs_liveness_never_a_second_page(tmp_path):
     # obs-liveness (ENABLED on dev1, roster strih-snv stream-snv resolume-snv) already pages a dead
     # obs-websocket with the same unit-restart recovery. This watchdog decides nothing then: no
     # confirm, no page, whatever the unit reads -- one outage must reach the phone once.
-    for svc in ("", "10.77.9.202=inactive"):
+    for svc in ("", f"{STRIH}=inactive"):
         state = tmp_path / f"state-{bool(svc)}"
         for _ in range(3):
-            r = _run(tmp_path, FAKE_WS_DOWN="10.77.9.202", FAKE_SVC=svc,
+            r = _run(tmp_path, FAKE_WS_DOWN=STRIH, FAKE_SVC=svc,
                      OBS_SESSION_WATCHDOG_STATE_FILE=str(state))
             assert r.returncode == 0, r.stderr
         assert "strih-snv: obs-websocket on :4455 did not answer -- obs-liveness owns that page" in r.stderr, r.stderr
@@ -211,9 +213,9 @@ def test_a_dead_websocket_is_left_to_obs_liveness_never_a_second_page(tmp_path):
 def test_a_dead_websocket_pass_breaks_the_consecutive_confirm(tmp_path):
     # "Confirmed over N consecutive passes": a dead-obs-websocket pass between two stray-OBS passes
     # is not one of them, so the confirm restarts and nothing pages on the second stray pass.
-    for extra in ({"FAKE_SVC": "10.77.9.204=inactive"},
-                  {"FAKE_SVC": "10.77.9.204=inactive", "FAKE_WS_DOWN": "10.77.9.204"},
-                  {"FAKE_SVC": "10.77.9.204=inactive"}):
+    for extra in ({"FAKE_SVC": f"{STREAM}=inactive"},
+                  {"FAKE_SVC": f"{STREAM}=inactive", "FAKE_WS_DOWN": STREAM},
+                  {"FAKE_SVC": f"{STREAM}=inactive"}):
         r = _run(tmp_path, **extra)
         assert r.returncode == 0, r.stderr
     assert "stream-snv: confirm=0 -> 1" in r.stderr, r.stderr
@@ -222,13 +224,13 @@ def test_a_dead_websocket_pass_breaks_the_consecutive_confirm(tmp_path):
 
 def test_an_unreachable_linux_box_is_connectivity_not_a_page(tmp_path):
     for _ in range(3):
-        r = _run(tmp_path, FAKE_DOWN="10.77.9.204")
+        r = _run(tmp_path, FAKE_DOWN=STREAM)
         assert r.returncode == 0, r.stderr
     assert "stream-snv: ERROR: no probe output" in r.stderr, r.stderr
     assert "stream-snv: confirm=" not in r.stderr, r.stderr
     assert _notifies(tmp_path) == []
     ws = (tmp_path / "ws.log").read_text().splitlines()
-    assert not any("10.77.9.204" in w for w in ws), ws
+    assert not any(STREAM in w for w in ws), ws
 
 
 def test_the_windows_box_keeps_its_byte_identical_alert(tmp_path):

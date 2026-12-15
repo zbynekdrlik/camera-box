@@ -59,9 +59,13 @@ case "${1:-}" in
 esac
 
 # ── config (all env-overridable) ─────────────────────────────────────────────
-# issue 1584: the box addresses are their fleet facts (scripts/lib/obs-fleet.sh), never a literal
-STRIH_HOST="${STRIH_HOST:-$(obs_fleet_host strih-snv)}"
-STREAM_HOST="${STREAM_HOST:-$(obs_fleet_host stream-snv)}"
+# issue 1584: the box addresses are their fleet facts (scripts/lib/obs-fleet.sh), never a literal. An
+# explicit STRIH_HOST / STREAM_HOST wins; a fleet list without the row is named by the lookup and leaves
+# the address empty, and measure_boxes SKIPs that box by name (the other boxes are still watched).
+STRIH_HOST="${STRIH_HOST:-}"
+[ -n "$STRIH_HOST" ] || STRIH_HOST="$(obs_fleet_host_required strih-snv obs-liveness-watchdog.sh STRIH_HOST)" || STRIH_HOST=""
+STREAM_HOST="${STREAM_HOST:-}"
+[ -n "$STREAM_HOST" ] || STREAM_HOST="$(obs_fleet_host_required stream-snv obs-liveness-watchdog.sh STREAM_HOST)" || STREAM_HOST=""
 # Topology v2 (#459, EPIC #466, was 60 pre-#459 -- final mixed 60+30 topology, #11): strih is now
 # cut-to-stream only at 30fps; the 60fps low-latency IMAG role moved to the new imag-nb box
 # (#458/#463). stream is unaffected, still 30fps.
@@ -135,8 +139,17 @@ measure_boxes() {
         ;;
       *) fps="${OBS_LIVENESS_DEFAULT_FPS:-30}" ;;
     esac
+    if [ -z "$host" ]; then
+      log "$name: SKIP -- no address (issue 1584: the fleet list / override gives none, named above), not polled"
+      continue
+    fi
     box_args+=(--box "${name}=${host}:${fps}")
   done
+  # issue 1584: no box with an address (every row missing / empty, or none home) = nothing measured; the
+  # probe is never run with an empty --box list (its argparse refusal read as a probe failure)
+  POLLED_BOXES=$(( ${#box_args[@]} / 2 ))
+  VERDICT_LINES=""
+  [ "$POLLED_BOXES" -gt 0 ] || return 0
   VERDICT_LINES="$(python3 "$PROBE_PY" "${box_args[@]}" \
     --window-s "$WINDOW_S")" || true
 }
@@ -190,6 +203,10 @@ main() {
   log "pass start (dry_run=$DRY_RUN, threshold=$CONFIRM_THRESHOLD, window=${WINDOW_S}s)"
 
   measure_boxes
+  if [ "${POLLED_BOXES:-0}" -eq 0 ]; then
+    log "no box with an address to poll this pass (issue 1584: the fleet list / overrides name none, see above) — nothing to decide"
+    return 0
+  fi
   if [ -z "${VERDICT_LINES:-}" ]; then
     log "ERROR: no verdict lines from obs-liveness-probe.py (probe/binary failure) — nothing to decide this pass"
     return 0

@@ -298,7 +298,8 @@ jobs:
         # unreachable (fails CLOSED, never assumes "free"), 44 = the #830 shared cross-repo rig
         # lease is held by a LIVE foreign holder (e.g. restreamer's own CI) -- named explicitly
         # instead of an ambiguous RIG_BUSY, 45 = RIG_LEASE_RESOURCES below does not resolve (issue
-        # 1450). See scripts/rig-busy-gate.sh + scripts/lib/rig-lease.sh.
+        # 1450), 2 = no strih/stream address (a fleet list without the row, no OUTCOME= line, issue
+        # 1584). See scripts/rig-busy-gate.sh + scripts/lib/rig-lease.sh.
         # #646: SKIPPED (reported skipped, not silently absent) on a confirmed docs-only PR;
         # always runs for workflow_dispatch (manual soak) regardless.
         if: github.event_name == 'workflow_dispatch' || steps.docs-only.outputs.docs_only != 'true'

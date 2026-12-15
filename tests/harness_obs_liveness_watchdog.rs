@@ -17,6 +17,9 @@ use std::collections::HashMap;
 use std::fs;
 use std::path::PathBuf;
 use std::process::Command;
+#[path = "support/snv_facts.rs"]
+mod snv_facts;
+use snv_facts::{snv, strih_snv};
 
 fn manifest_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -285,14 +288,20 @@ fn watchdog_sources_the_decision_lib() {
 fn watchdog_polls_both_broadcast_boxes_via_the_python_probe() {
     let src = fs::read_to_string(watchdog()).unwrap();
     assert!(src.contains("obs-liveness-probe.py"));
-    // issue 1584: the two boxes' addresses are their fleet facts, read through obs_fleet_host (never
-    // a literal in the watchdog); the polled values are pinned by the recovery-plan tests below.
+    // issue 1584: the two boxes' addresses are their fleet facts, read through the REQUIRED lookup
+    // (never a literal, never an empty host on a fleet list without the row); the polled values are
+    // pinned by the recovery-plan tests below, the missing-row path by
+    // tests/python/test_fleet_host_required_consumers_1584.py.
     assert!(
-        src.contains("STRIH_HOST=\"${STRIH_HOST:-$(obs_fleet_host strih-snv)}\""),
+        src.contains(
+            "STRIH_HOST=\"$(obs_fleet_host_required strih-snv obs-liveness-watchdog.sh STRIH_HOST)\""
+        ),
         "#391: strih must be a polled box"
     );
     assert!(
-        src.contains("STREAM_HOST=\"${STREAM_HOST:-$(obs_fleet_host stream-snv)}\""),
+        src.contains(
+            "STREAM_HOST=\"$(obs_fleet_host_required stream-snv obs-liveness-watchdog.sh STREAM_HOST)\""
+        ),
         "#391: stream must be a polled box"
     );
 }
@@ -356,7 +365,8 @@ fn linux_stream_snv_gets_the_systemd_obs_restart_1462() {
     for label in ["WEDGED-RENDER-LAG", "GPU-DEVICE-REMOVED"] {
         let text = run_recovery_plan_for("stream", label);
         assert!(
-            text.contains("ssh newlevel@10.77.9.204") && text.contains("systemctl --user restart"),
+            text.contains(&snv("ssh newlevel@@STREAM_SNV@"))
+                && text.contains("systemctl --user restart"),
             "{label}: the Linux stream-snv gets the systemd restart. got: {text}"
         );
         assert!(
@@ -375,7 +385,7 @@ fn linux_strih_lx_gets_the_systemd_obs_restart_not_the_windows_launch_plan_1317(
     for label in ["WEDGED-RENDER-LAG", "WS-DEAD", "FPS-ZERO"] {
         let text = run_recovery_plan_for("strih-snv", label);
         assert!(
-            text.contains("systemctl --user restart") && text.contains("10.77.9.202"),
+            text.contains("systemctl --user restart") && text.contains(&strih_snv()),
             "strih-snv {label}: recovery must restart its OBS unit over ssh at .202. got: {text}"
         );
         assert!(

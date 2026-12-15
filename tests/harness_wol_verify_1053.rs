@@ -12,6 +12,9 @@
 
 use std::path::PathBuf;
 use std::process::{Command, Output};
+#[path = "support/snv_facts.rs"]
+mod snv_facts;
+use snv_facts::strih_snv;
 
 fn manifest_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -169,7 +172,7 @@ fn wait_dry_run_prints_the_verify_plan_and_sends_nothing() {
         String::from_utf8_lossy(&out.stderr)
     );
     assert!(
-        so.contains("10.77.9.202"),
+        so.contains(&strih_snv()),
         "#1053: the verify plan must name the poll host (strih ip):\n{so}"
     );
     assert!(
@@ -201,7 +204,7 @@ fn wait_reports_up_when_the_probe_succeeds() {
         String::from_utf8_lossy(&out.stderr)
     );
     assert!(
-        so.contains("WAKE-VERIFY UP") && so.contains("10.77.9.202"),
+        so.contains("WAKE-VERIFY UP") && so.contains(&strih_snv()),
         "#1053: must report UP with the host:\n{so}"
     );
 }

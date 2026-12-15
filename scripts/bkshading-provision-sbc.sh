@@ -19,9 +19,10 @@ set -euo pipefail
 #   (2) it writes NO CAMERA_BOX_CAPTURE_FPS env: an SBC has no camera-box appliance (no
 #       camera-box.service.d drop-ins to derive from) and a handheld has no grab-rate comparison
 #       (its config carries no grab_fps). The relay reports capture_fps=None and the service
-#       uses its static config, never a wrong value. Its relay.env carries ONLY the register URL
-#       (owner 28.10.2026: the handheld announces itself to the venue shading service, which never
-#       needs this board's DHCP address).
+#       uses its static config, never a wrong value. Its relay.env carries the register URL (owner
+#       28.10.2026: the handheld announces itself to the venue shading service, which never needs this
+#       board's DHCP address) + the relay's own BKSHADING_TRANSPORT/BKSHADING_BLE_ADDRESS lines, which
+#       --install keeps (issue 1556, shading v0.2.24: the panel's USB-C/Bluetooth switch writes them).
 #
 # READ-ONLY ROOT (issue 808 slice B, owner ruling 5948648089: "the same as the camboxes"): the
 # handheld is unplugged after every ~3 h use, and an abrupt power-off mid-write can corrupt the ext4
@@ -73,9 +74,11 @@ set -euo pipefail
 #              rows are SKIPPED on a wired box with no wl* interface, e.g. a cambox) + the root
 #              filesystem is read-only + the root writers (bkshading_sbc_masked_units) masked +
 #              the logrotate drop-in (state in /run) in place + the journal shipped off-box
-#              (issue 808: systemd-journal-upload enabled, its wrapper + drop-in current);
+#              (issue 808: systemd-journal-upload enabled, its wrapper + drop-in current) + bluez,
+#              bluetooth.service enabled, /var/lib/bluetooth not on a tmpfs/overlay (issue 1556);
 #              0 if all OK, 1 + remediation.
-#   --install  install gphoto2 (if missing), install + enable the (reused) relay unit, take the
+#   --install  install gphoto2 + bluez (if missing; bluetooth.service enabled, issue 1556), install +
+#              enable the (reused) relay unit (relay.env keeps the relay's own transport lines), take the
 #              WiFi over from netplan + install the heal (a wl* board), write the read-only fstab +
 #              volatile journald + mask the root writers + the logrotate drop-in, ship the RAM journal
 #              to the venue strih (issue 808: the strih fact files naming this board in
@@ -107,7 +110,8 @@ set -euo pipefail
 #   BKSHADING_SBC_UNIT_DEST).
 #   Off-box journal + clock (issue 808): BKSHADING_SBC_HOSTNAME (the board name, default the kernel
 #   hostname), BKSHADING_SBC_JU_BIN, BKSHADING_SBC_JU_SCRIPT, BKSHADING_SBC_APT_GET,
-#   BKSHADING_SBC_FAKE_HWCLOCK, BKSHADING_SBC_TIMEDATECTL, BKSHADING_SBC_NOW; STRIH_BOXES_DIR moves
+#   BKSHADING_SBC_FAKE_HWCLOCK, BKSHADING_SBC_TIMEDATECTL, BKSHADING_SBC_NOW, BKSHADING_SBC_DPKG_QUERY
+#   (issue 1556); STRIH_BOXES_DIR moves
 #   the strih fact files the sinks come from.
 # ---------------------------------------------------------------------------------------------
 
@@ -129,6 +133,8 @@ REPO="$(cd "$HERE/.." && pwd)"
 . "$HERE/lib/bkshading-sbc-remote-log.sh" # issue 808: its install/check + the boot clock file
 # shellcheck source=scripts/lib/bkshading-sbc-wifi-rotate.sh
 . "$HERE/lib/bkshading-sbc-wifi-rotate.sh" # issue 1595: the WiFi rotate's pure conf decisions
+# shellcheck source=scripts/lib/bkshading-sbc-bluetooth.sh
+. "$HERE/lib/bkshading-sbc-bluetooth.sh" # issue 1556: relay.env's two writers (shading v0.2.24)
 
 UNIT_NAME="$(bkshading_relay_unit_name)"
 UNIT_SRC="$REPO/systemd/$UNIT_NAME"
@@ -164,6 +170,7 @@ JU_BIN="${BKSHADING_SBC_JU_BIN:-$REMOTE_LOG_JU_BIN}"
 JU_SCRIPT="${BKSHADING_SBC_JU_SCRIPT:-$REMOTE_LOG_BOARD_UPLOAD_SCRIPT_PATH}"
 JU_DROPIN="$UNIT_DIR/systemd-journal-upload.service.d/$REMOTE_LOG_BOARD_DROPIN_NAME"
 APT_GET="${BKSHADING_SBC_APT_GET:-apt-get}"
+DPKG_QUERY="${BKSHADING_SBC_DPKG_QUERY:-dpkg-query}"
 FAKE_HWCLOCK="${BKSHADING_SBC_FAKE_HWCLOCK:-/etc/fake-hwclock.data}"
 TIMEDATECTL="${BKSHADING_SBC_TIMEDATECTL:-timedatectl}"
 
@@ -536,6 +543,7 @@ do_install() {
 
   install_gphoto2
   bkshading_sbc_journal_upload_package "$JU_BIN" "$APT_GET" || exit 1
+  bkshading_sbc_bluetooth_install "$APT_GET" "$SYSTEMCTL" "$DPKG_QUERY" || exit 1 # issue 1556
 
   # An SBC writes NO CAMERA_BOX_CAPTURE_FPS env (no appliance to derive from; a handheld has no grab
   # comparison). The predicate is the single source of truth; if it ever flips, this branch is where
@@ -551,12 +559,8 @@ do_install() {
   echo "  installed $UNIT_DEST (reused relay unit)"
 
   # issue 808 (owner 28.10.2026): the relay announces itself to the venue shading service, so the
-  # service never needs this board's DHCP address. Written through a temp file + rename.
-  mkdir -p "$(dirname "$RELAY_ENV")"
-  bkshading_sbc_relay_env_text >"$RELAY_ENV.new"
-  chmod 0644 "$RELAY_ENV.new"
-  mv -f "$RELAY_ENV.new" "$RELAY_ENV"
-  echo "  wrote $RELAY_ENV (the relay registers with $(bkshading_sbc_register_url))"
+  # service never needs this board's DHCP address. issue 1556: the relay's own transport lines stay.
+  bkshading_sbc_relay_env_install "$RELAY_ENV" || exit 1
 
   # issue 1452 (shading#6): the camera's USB-C network link (the REST relay finds the camera through its
   # DHCP lease). Written only when it differs; systemd-networkd enabled, nothing started.
@@ -867,13 +871,9 @@ do_check() {
     echo "FAIL: unit not installed at $UNIT_DEST" >&2
     rc=1
   fi
-  # (2b) the relay env announces the relay to the venue shading service (issue 808, owner 28.10.2026).
-  if [ -r "$RELAY_ENV" ] && [ "$(<"$RELAY_ENV")" = "$(bkshading_sbc_relay_env_text)" ]; then
-    echo "OK: $RELAY_ENV registers the relay with $(bkshading_sbc_register_url)"
-  else
-    echo "FAIL: $RELAY_ENV missing or differs (the relay would not announce itself to the shading service) -- re-run --install" >&2
-    rc=1
-  fi
+  # (2b) the relay env announces the relay to the venue shading service (issue 808, owner 28.10.2026)
+  #      + the relay's own transport lines, valid or absent (issue 1556, shading v0.2.24).
+  bkshading_sbc_relay_env_check "$RELAY_ENV" || rc=1
   # (2c) issue 1452: the camera's USB-C link file is the shading contract's (the REST relay finds the
   #      camera through its DHCP lease on that link).
   if [ "$(sha256sum "$(bkshading_camera_link_network_path)" 2>/dev/null | cut -d' ' -f1)" = "$(bkshading_camera_link_sha)" ]; then
@@ -973,11 +973,13 @@ do_check() {
   # (7) issue 808: the RAM journal ships to the venue strih (every SBC, wired or WiFi)
   bkshading_sbc_remote_log_check "$(bkshading_sbc_board_name)" "$JU_SCRIPT" "$JU_DROPIN" "$JU_BIN" "$SYSTEMCTL" || rc=1
   bkshading_sbc_clock_file_note "$FAKE_HWCLOCK"
+  # (8) issue 1556: bluetoothd for the relay's Bluetooth transport + the bond kept by the ro root
+  bkshading_sbc_bluetooth_check "$SYSTEMCTL" "$DPKG_QUERY" "$FINDMNT" || rc=1
 
   if [ "$rc" -ne 0 ]; then
     cat >&2 <<MSG
 bkshading relay NOT fully provisioned on this SBC. Fix:
-  scripts/bkshading-provision-sbc.sh --install   # gphoto2 + relay unit + WiFi roam/heal + read-only root; enable (defer to reboot)
+  scripts/bkshading-provision-sbc.sh --install   # gphoto2 + bluez + relay unit + WiFi roam/heal + read-only root; enable (defer to reboot)
 Then deploy the aarch64 bkshading-relay binary to $RELAY_BIN and reboot:
   scripts/bkshading-deploy-relay.sh --arch arm64 --host <sbc-ip>
 MSG

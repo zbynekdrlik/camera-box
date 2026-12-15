@@ -7,8 +7,11 @@
 # broadcast address is DERIVED from the /24 (a.b.c.255) by scripts/lib/wol.sh wol_table_lookup, never
 # stored here, so each box has a single source of truth.
 #
+# strih: the Linux strih-snv's rig NIC enp7s0, live-read 15.12.2026 (/sys/class/net/enp7s0/address; issue 1584);
+# the earlier 5C:6A:80:F6:6C:F7 was the retired Windows strih PC's AQtion card.
+#
 # box     ip             mac
-strih     10.77.9.202    5C:6A:80:F6:6C:F7
+strih     10.77.9.22     00:24:27:15:E4:DA
 stream    10.77.9.204    E8:9C:25:CE:B6:EA
 # imag-nb (#1103): the imag projection notebook. NIC is a USB r8152 Realtek dongle (enx<mac>) whose
 # MAC was live-read on 2026-08-18 (`cat /sys/class/net/<nic>/address`, `Supports Wake-on: pumbg`).

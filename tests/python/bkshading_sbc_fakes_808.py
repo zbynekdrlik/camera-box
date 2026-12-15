@@ -543,12 +543,15 @@ RO_OPTS = "ro,noatime,commit=120,errors=remount-ro"
 
 def _fake_findmnt(dirpath):
     """A findmnt answering the three root reads the provision makes, from env (FAKE_ROOT_*). With
-    FAKE_ROOT_OPTS_FILE (issue 1595) the options come from that file, which the fake mount rewrites."""
+    FAKE_ROOT_OPTS_FILE (issue 1595) the options come from that file, which the fake mount rewrites.
+    A `--target` read (issue 1556: the mount holding /var/lib/bluetooth) answers FAKE_BT_FSTYPE
+    (default ext4, the root's own filesystem)."""
     p = os.path.join(dirpath, "findmnt")
     with open(p, "w", encoding="utf-8") as f:
         f.write(
             "#!/usr/bin/env bash\n"
             'case "$*" in\n'
+            '  *--target*) [ -n "${FAKE_BT_FSTYPE-ext4}" ] || exit 1; printf "%s\\n" "${FAKE_BT_FSTYPE-ext4}" ;;\n'
             '  *OPTIONS*) if [ -n "${FAKE_ROOT_OPTS_FILE-}" ]; then cat "$FAKE_ROOT_OPTS_FILE"; '
             'else printf "%s\\n" "${FAKE_ROOT_OPTS-}"; fi ;;\n'
             '  *UUID*) printf "%s\\n" "${FAKE_ROOT_UUID-}" ;;\n'
@@ -594,12 +597,17 @@ def _sbc_paths(root):
         "ju_script": os.path.join(root, "usr", "local", "sbin", "bkshading-journal-upload.sh"),
         "fake_hwclock": os.path.join(root, "etc", "fake-hwclock.data"),
         "apt_log": os.path.join(root, "apt-calls.log"),
+        # issue 1556: present = dpkg says the bluez package is installed (the fake dpkg-query reads it)
+        "bluez_marker": os.path.join(root, "fake-dpkg", "bluez-installed"),
     }
 
 
-def _fake_board_tools(dirpath, apt_log, ju_bin):
+def _fake_board_tools(dirpath, apt_log, ju_bin, bluez_marker):
     """timedatectl answers NTPSynchronized from FAKE_NTP_SYNC (default no); apt-get logs its argv and
-    creates the uploader binary, like the systemd-journal-remote package does."""
+    creates the uploader binary, like the systemd-journal-remote package does, and (issue 1556) the
+    bluez marker on an install naming bluez unless FAKE_APT_SKIP_BLUEZ=1 (apt exits 0, nothing
+    installed). dpkg-query answers `${db:Status-Status}` for bluez from that marker: `installed`, else
+    dpkg's own "no packages found" + exit 1."""
     td = os.path.join(dirpath, "timedatectl")
     with open(td, "w", encoding="utf-8") as f:
         f.write('#!/usr/bin/env bash\nprintf "%s\\n" "${FAKE_NTP_SYNC:-no}"\n')
@@ -608,16 +616,27 @@ def _fake_board_tools(dirpath, apt_log, ju_bin):
     with open(apt, "w", encoding="utf-8") as f:
         f.write('#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >> "%s"\n'
                 'case "$*" in *install*) mkdir -p "%s"; : > "%s"; chmod 0755 "%s" ;; esac\n'
-                % (apt_log, os.path.dirname(ju_bin), ju_bin, ju_bin))
+                'case "$*" in *install*bluez*) [ "${FAKE_APT_SKIP_BLUEZ-}" = 1 ] || { mkdir -p "%s"; : > "%s"; } ;; esac\n'
+                % (apt_log, os.path.dirname(ju_bin), ju_bin, ju_bin, os.path.dirname(bluez_marker), bluez_marker))
     os.chmod(apt, 0o755)
-    return td, apt
+    dpkg = os.path.join(dirpath, "dpkg-query")
+    with open(dpkg, "w", encoding="utf-8") as f:
+        f.write('#!/usr/bin/env bash\n'
+                'case "$*" in\n'
+                '  "-W -f=\\${db:Status-Status} bluez") [ -e "%s" ] && { printf installed; exit 0; } ;;\n'
+                '  *) echo "fake dpkg-query: unexpected $*" >&2; exit 2 ;;\n'
+                'esac\n'
+                'echo "dpkg-query: no packages found matching bluez" >&2\nexit 1\n' % bluez_marker)
+    os.chmod(dpkg, 0o755)
+    return td, apt, dpkg
 
 
 def _run_provision(mode, root, bin_machine=AARCH64, make_bin=True, net_ifaces=None,
                    root_opts=None, root_uuid=ROOT_UUID, fstab_text=ARMBIAN_FSTAB,
                    persistent_dropin=True, cambox=False, systemctl_fail_on=None,
                    netplan_files=None, net_state=None, disabled_units=(), netplan_other=None,
-                   env_extra=None, hostname="cam3-shading", ju_present=True, stdin_text=None, stdin=None):
+                   env_extra=None, hostname="cam3-shading", ju_present=True, stdin_text=None, stdin=None,
+                   bluez_present=True):
     sysd = os.path.join(root, "systemd-system")
     binp = os.path.join(root, "bin", "bkshading-relay")
     calls = os.path.join(root, "systemctl-calls.log")
@@ -674,7 +693,12 @@ def _run_provision(mode, root, bin_machine=AARCH64, make_bin=True, net_ifaces=No
         with open(paths["ju_bin"], "w") as f:
             f.write("")
         os.chmod(paths["ju_bin"], 0o755)
-    timedatectl, apt_get = _fake_board_tools(tools, paths["apt_log"], paths["ju_bin"])
+    # issue 1556: the board has bluez unless a test says otherwise (a re-run keeps what apt installed)
+    if bluez_present and not os.path.exists(paths["bluez_marker"]):
+        os.makedirs(os.path.dirname(paths["bluez_marker"]), exist_ok=True)
+        open(paths["bluez_marker"], "w").close()
+    timedatectl, apt_get, dpkg_query = _fake_board_tools(tools, paths["apt_log"], paths["ju_bin"],
+                                                         paths["bluez_marker"])
     env = dict(
         os.environ,
         BKSHADING_SBC_UNIT_DEST=os.path.join(sysd, UNIT_NAME),
@@ -710,6 +734,7 @@ def _run_provision(mode, root, bin_machine=AARCH64, make_bin=True, net_ifaces=No
         BKSHADING_SBC_FAKE_HWCLOCK=paths["fake_hwclock"],
         BKSHADING_SBC_TIMEDATECTL=timedatectl,
         BKSHADING_SBC_APT_GET=apt_get,
+        BKSHADING_SBC_DPKG_QUERY=dpkg_query,
     )
     env.pop("STRIH_BOXES_DIR", None)
     env.update(env_extra or {})

@@ -38,6 +38,16 @@ release (scripts/shading-release.pin) with curl. A box without that network: scp
 `--rig-mode` defaults to `test` (source box + cam2 relay installed disabled). verify-device `(ao)`
 grades it; pass `CAMERA_BOX_RIG_MODE=test|event` (the SAME env setup-device reads) or let it read cam2's painter state.
 
+**The tally light (`[tally-usb]`) is part of step 3 too (issue 1599).** setup-device installs the pinned tally
+release (scripts/tally-release.pin) and fetches its two tarballs from github.com with curl into
+`<tree>/tally-release/<tag>/` (the tree = the dir holding the `scripts/` setup-device runs from) -- unless they
+are already there with the pinned sha256, which needs no network. A box without that network: on dev1 run
+`bash -c '. scripts/lib/tally-release.sh; tally_release_ensure "$PWD"'` in the checkout (it fetches and proves
+both into `./tally-release/<tag>/`), then copy that `tally-release/` dir into the tree on the box next to its
+`scripts/` before setup-device. Without the service tarball `[tally-usb]` fails (cambox-tally cannot be
+installed); without the firmware tarball it is a WARNING and verify-device `(be)` fails until a re-run or
+`scripts/cambox-tally-deploy.sh --apply --box camN` from dev1 (which stages everything over ssh).
+
 Every step is idempotent-ish and fails LOUD (script-failure-policy) — a half-configured box never
 silently reports success. If any step fails, fix the root cause and re-run that step; do not
 hand-patch the live box (hand patches are exactly how cam3 became the fleet's outlier — see
@@ -60,7 +70,8 @@ sudo scripts/create-usb-linux.sh --target-disk /dev/sda --yes   # ON the box's o
 - `--yes` / `-y` skips the interactive "type yes" confirmation — needed for a scripted/remote
   session with no TTY prompt round-trip.
 - The script is a ONE-SHOT installer (#448): a fresh box installs → boots → is SSH-reachable with
-  NO manual post-install patching. It debootstraps Ubuntu 24.04 (noble), user `newlevel` / root
+  NO manual post-install patching. It debootstraps Ubuntu 24.04 (noble) -- or 26.04 with
+  `--release resolute` (issue 1598, section below) -- user `newlevel` / root
   SSH enabled, and bakes in the boot-critical fixes below (all of which bit the fleet live).
 - `scripts/create-ubuntu-vm.sh` / `write-image.sh` / `create-image.sh` are GONE (#449) —
   `create-usb-linux.sh` is the SOLE canonical live-install builder. `scripts/build-image.sh` (the
@@ -195,6 +206,34 @@ camera as the #454 acceptance proof).
 — that is by design: the gate certifies the CANONICAL build produced by phases 1-3 above, not a
 hand-patched box. Converging an outlier onto the canonical layout is separate work (#453), not
 something `verify-device.sh` should be loosened to tolerate.
+
+## Ubuntu 26.04 (resolute) media boxes (issue 1598)
+
+- **`create-usb-linux.sh --release resolute`** installs 26.04 (default `--release noble`, unchanged).
+  Every release-specific choice is ONE row of `scripts/lib/appliance-release.sh`
+  (`appliance_release_value REL KEY`): the debootstrap script (a noble host's debootstrap
+  1.0.134ubuntu2 has no resolute script -> `gutsy`), the kernel line, the time-daemon metapackage.
+  Never an `if resolute` in a caller; a new release is new rows + their tests.
+- **The resolute kernel line** = `linux-lowlatency-7.0` -> `linux-image-generic-7.0` +
+  `linux-headers-generic-7.0` + `lowlatency-kernel` (preempt=full rcu_nocbs=all), all four held.
+  The `-7.0` metas stay on 7.0 for the life of 26.04 (like noble's last HWE); `-hwe-26.04` would roll
+  at 26.04.2, and the GA `linux-image-generic` is the name the noble planner (`rt-kernel-upgrade.sh`,
+  noble-only) treats as stale. i915 of 7.0.0-48 lists `46D4` (N150) and `3185` (J4025 UHD 600).
+- **On the box from a noble stick:** `apt-get install -y debootstrap parted dosfstools` first (the
+  stick image has none), then `create-usb-linux.sh --release resolute --target-disk /dev/sda --yes`.
+- **setup-device / verify-device read the box's own os-release:** setup-device fails a release the
+  table does not know before any write and holds that release's line; verify-device `(aw)` grades
+  the line of the release the box reports. `rt-kernel-upgrade.sh` stays noble-only.
+- **Resolute differences the scripts already handle:** GRUB 2.14 has no `efi_uga` module
+  (`grub_efi_core_modules` lists it only when present); resolute's `ubuntu-minimal` Depends
+  `chrony | time-daemon` and apt 3 INSTALLS another provider for each one purged, so the
+  metapackage is purged first (`time_daemon_meta`) and the image build fails if any timesync daemon
+  is left; the initramfs tool is dracut (its `update-initramfs` wrapper keeps the #295 hook working);
+  `coreutils` is uutils (rust-coreutils) -- a GNU-only option in a box-side script is a risk to
+  check on the first resolute box.
+- **Proof without hardware:** `sudo bash scripts/test-create-usb-qemu-boot.sh --release resolute`
+  builds the image onto a loop device of its own and boots it under qemu + OVMF (SSH login,
+  os-release, the `(aw)` kernel-line verdict).
 
 ## Known gotchas (found bringing up cam5/cam6 — all fixed IN THE SCRIPTS, never hand-patched)
 

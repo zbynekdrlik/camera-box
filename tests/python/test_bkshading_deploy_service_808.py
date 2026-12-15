@@ -37,6 +37,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.normpath(os.path.join(HERE, "..", ".."))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from shading_release_fake_1487 import pin_for_args, service_port  # noqa: E402
+# issue 1584: the SNV boxes' addresses are read from their facts (the renumber), never typed here.
+from snv_facts_1584 import STRIH_SNV as STRIH  # noqa: E402
 
 SCRIPT = os.path.join(REPO, "scripts", "bkshading-deploy-service.sh")
 LIB = os.path.join(REPO, "scripts", "lib", "bkshading-deploy-service-runtime.sh")
@@ -225,7 +227,7 @@ def test_linux_strih_lx_host_is_refused_even_with_execute_1317():
         seed = os.path.join(tmp, "seed.toml")
         open(seed, "w").close()
         env, log = _fake_env(tmp, "x")
-        for host in ("10.77.9.202", "strih-snv"):
+        for host in (STRIH, "strih-snv"):
             for extra in ([], ["--execute"]):
                 r = _run_script(["--host", host, "--binary", fake_bin, "--config-seed", seed] + extra,
                                 env=env)

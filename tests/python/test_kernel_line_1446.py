@@ -78,8 +78,11 @@ def _lib(snippet, *args, env=None):
 
 
 def _block(kernel=K70, cmdline=CMDLINE_LL, flavour="install ok installed",
-           hwe="install ok installed", deps=DEPS_70, end=True):
+           hwe="install ok installed", deps=DEPS_70, end=True, release="noble"):
+    # issue 1598: the gather names the box's own release first; the verdict grades that release's line
     rows = []
+    if release is not None:
+        rows.append(f"release={release}")
     if kernel is not None:
         rows.append(f"kernel={kernel}")
     if cmdline is not None:
@@ -216,7 +219,7 @@ def test_an_empty_cut_or_unreadable_read_fails_never_ok():
 
 def test_a_missing_fact_row_fails():
     for missing, row in (("cmdline", "cmdline"), ("flavour", "flavour"), ("hwe", "hwe"),
-                         ("deps", "hwe_depends")):
+                         ("deps", "hwe_depends"), ("release", "release")):
         rc, out = _verdict(_block(**{missing: None}))
         assert rc != 0, (missing, out)
         assert any(f"the {row} fact could not be read" in f for f in _fails(out)), (missing, out)
@@ -255,19 +258,25 @@ sys.exit(0 if hit else 1)
 '''
 
 
-def _gather(tmp_path, db, running=K70, cmdline=CMDLINE_LL):
-    """Run the lib's remote gather locally: fake dpkg-query + uname on PATH, CMDLINE in a file."""
+NOBLE_OS_RELEASE = 'VERSION_ID="24.04"\nVERSION_CODENAME=noble\nUBUNTU_CODENAME=noble\n'
+
+
+def _gather(tmp_path, db, running=K70, cmdline=CMDLINE_LL, os_release=NOBLE_OS_RELEASE):
+    """Run the lib's remote gather locally: fake dpkg-query + uname on PATH, CMDLINE and the box's
+    os-release (issue 1598) in files."""
     d = tmp_path / "bin"
     d.mkdir()
     (tmp_path / "db.json").write_text(json.dumps(db))
     (tmp_path / "cmdline").write_text(cmdline + "\n")
+    (tmp_path / "os-release").write_text(os_release)
     dpkg = d / "dpkg-query"
     dpkg.write_text(f"#!{sys.executable}\n{FAKE_DPKG}")
     dpkg.chmod(0o755)
     uname = d / "uname"
     uname.write_text(f"#!/bin/sh\necho {running}\n")
     uname.chmod(0o755)
-    snip = _lib('rt_kernel_line_gather_remote_snippet "$1"', str(tmp_path / "cmdline"))
+    snip = _lib('rt_kernel_line_gather_remote_snippet "$1" "$2"', str(tmp_path / "cmdline"),
+                str(tmp_path / "os-release"))
     assert snip.returncode == 0, snip.stderr
     env = {"PATH": f"{d}:{os.environ['PATH']}", "FAKE_DPKG_DB": str(tmp_path / "db.json")}
     r = _bash("set -euo pipefail\n" + snip.stdout, env=env)
@@ -280,7 +289,8 @@ def test_the_gather_reads_a_held_lowlatency_box_and_the_verdict_passes(tmp_path)
           HWE_IMAGE_META: {"status": "hold ok installed", "depends": DEPS_70},
           "lowlatency-kernel": {"status": "hold ok installed"}}
     out = _gather(tmp_path, db)
-    assert out.splitlines()[0] == f"kernel={K70}" and out.splitlines()[-1] == "end", out
+    assert out.splitlines()[:2] == ["release=noble", f"kernel={K70}"], out
+    assert out.splitlines()[-1] == "end", out
     assert f"hwe_depends={DEPS_70}" in out.splitlines(), out
     rc, v = _verdict(out)
     assert rc == 0 and v.startswith("OK: "), v
@@ -302,7 +312,8 @@ def test_the_gather_on_this_machines_real_dpkg_parses(tmp_path):
     r = _bash("set -euo pipefail\n" + snip.stdout)
     assert r.returncode == 0, r.stdout + r.stderr
     lines = r.stdout.splitlines()
-    assert lines[0] == f"kernel={os.uname().release}" and lines[-1] == "end", r.stdout
+    assert lines[0].startswith("release=") and lines[-1] == "end", r.stdout
+    assert lines[1] == f"kernel={os.uname().release}", r.stdout
     rc, v = _verdict(r.stdout)
     assert "cut" not in v and "could not be read" not in v, v
     assert v.startswith("OK: ") or v.startswith("FAIL: "), v
@@ -413,7 +424,8 @@ def _chroot_setup(text):
 def test_create_usb_installs_the_flavour_from_the_lib_never_the_ga_image():
     setup = _code(_chroot_setup(_read(CREATE_USB)))
     assert "source /tmp/rt-kernel-plan.sh" in setup
-    assert 'KERNEL_FLAVOUR="$(rt_kernel_flavour)"' in setup
+    # issue 1598: the flavour of the release the image is built for (setup.sh's $1)
+    assert 'KERNEL_FLAVOUR="$(rt_kernel_flavour "$APPLIANCE_RELEASE" || true)"' in setup
     install = setup[setup.find("apt-get install -y"):]
     install = install[:install.find("\n\n")]
     assert '"$KERNEL_FLAVOUR"' in install, install
@@ -424,7 +436,7 @@ def test_create_usb_installs_the_flavour_from_the_lib_never_the_ga_image():
 def test_create_usb_holds_the_hwe_metas_never_the_ga_ones():
     text = _read(CREATE_USB)
     setup = _code(_chroot_setup(text))
-    assert "apt-mark hold $(rt_kernel_line_held_metas)" in setup
+    assert 'apt-mark hold $(rt_kernel_line_held_metas "$APPLIANCE_RELEASE")' in setup
     assert GA_HOLD not in _code(text)
     # the #295 kernel guard stays: unattended upgrades off + the kernel blacklist + the saved default
     for kept in ("20auto-upgrades", 'APT::Periodic::Unattended-Upgrade "0"',
@@ -439,7 +451,7 @@ def test_create_usb_verifies_the_line_inside_the_chroot():
     assert 'rt_kernel_pkg_installed "$(dpkg-query -W -f=\'${Status}\' "$KERNEL_FLAVOUR"' in tail
     assert "preempt=full" in tail and "/boot/grub/grub.cfg" in tail
     # the best-effort hold is CHECKED: every held meta must read `hold ok installed`
-    assert "for _m in $(rt_kernel_line_held_metas); do" in tail
+    assert 'for _m in $(rt_kernel_line_held_metas "$APPLIANCE_RELEASE"); do' in tail
     assert '!= "hold ok installed" ]' in tail
 
 

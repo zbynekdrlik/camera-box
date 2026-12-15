@@ -40,6 +40,8 @@ if str(_SCRIPTS) not in sys.path:
     sys.path.insert(0, str(_SCRIPTS))
 
 import phase_sync_calibrate  # noqa: E402
+# issue 1584: the SNV boxes' addresses are read from their facts (the renumber), never typed here.
+from snv_facts_1584 import STREAM_SNV as STREAM, STRIH_SNV as STRIH  # noqa: E402
 
 
 # ---------------------------------------------------------------------------
@@ -442,12 +444,12 @@ class TestDefaultLastJsonPath:
 
 class TestMcpNameForHost:
     def test_stream_host_resolves_to_linux_stream_snv_1462(self):
-        assert phase_sync_calibrate.mcp_name_for_host("10.77.9.204") == "linux-stream-snv"
+        assert phase_sync_calibrate.mcp_name_for_host(STREAM) == "linux-stream-snv"
 
     def test_strih_host_resolves_to_linux_strih_lx_1317(self):
-        # issue 1317 part 4: 10.77.9.202 is the Linux strih-snv since the M4 cut-over (the Windows
+        # issue 1317 part 4: strih-snv's address (its fact) is the Linux strih-snv since the M4 cut-over (the Windows
         # strih PC is retired) -- its MCP is linux-strih-snv, never the retired win-strih.
-        assert phase_sync_calibrate.mcp_name_for_host("10.77.9.202") == "linux-strih-snv"
+        assert phase_sync_calibrate.mcp_name_for_host(STRIH) == "linux-strih-snv"
 
     def test_unknown_host_returns_none(self):
         assert phase_sync_calibrate.mcp_name_for_host("10.0.0.99") is None
@@ -471,7 +473,7 @@ class TestRemotePushPlan:
         # box (strih-snv) gets the ~/.camera-box path its own default_last_json_path() uses when the
         # script runs ON it, and the linux-strih-snv MCP; never the Windows ProgramData path.
         payload = {"cameras": [], "ts": 1.0}
-        plan = phase_sync_calibrate.remote_push_plan("10.77.9.202", payload)
+        plan = phase_sync_calibrate.remote_push_plan(STRIH, payload)
         assert "/home/newlevel/.camera-box/phase-sync-last.json" in plan
         assert "linux-strih-snv" in plan
         assert "ProgramData" not in plan and "win-strih" not in plan
@@ -482,7 +484,7 @@ class TestRemotePushPlan:
                          "applied_latency_ms": 13}],
             "ts": 1720000000.0,
         }
-        plan = phase_sync_calibrate.remote_push_plan("10.77.9.202", payload)
+        plan = phase_sync_calibrate.remote_push_plan(STRIH, payload)
         embedded = json.loads(plan.split("content:\n", 1)[1])
         assert embedded == payload
 
@@ -523,7 +525,7 @@ class TestCLI:
         measured_path.write_text(json.dumps({"NDI cam5": 100.0, "NDI cam1": 90.0}))
         monkeypatch.setattr(
             sys, "argv",
-            ["phase_sync_calibrate.py", "--host", "10.77.9.202",
+            ["phase_sync_calibrate.py", "--host", STRIH,
              "--measured-json", str(measured_path)],
         )
         phase_sync_calibrate.main()
@@ -546,7 +548,7 @@ class TestCLI:
         json_path = tmp_path / "phase-sync-last.json"
         monkeypatch.setattr(
             sys, "argv",
-            ["phase_sync_calibrate.py", "--host", "10.77.9.202",
+            ["phase_sync_calibrate.py", "--host", STRIH,
              "--measured-json", str(measured_path), "--apply",
              "--json-path", str(json_path)],
         )
@@ -580,7 +582,7 @@ class TestCLI:
         json_path = tmp_path / "phase-sync-last.json"
         monkeypatch.setattr(
             sys, "argv",
-            ["phase_sync_calibrate.py", "--host", "10.77.9.202",
+            ["phase_sync_calibrate.py", "--host", STRIH,
              "--measured-json", str(measured_path), "--apply",
              "--json-path", str(json_path)],
         )
@@ -609,13 +611,13 @@ class TestCLI:
         measured_path.write_text(json.dumps({"NDI cam5": 100.0}))
         monkeypatch.setattr(
             sys, "argv",
-            ["phase_sync_calibrate.py", "--host", "10.77.9.202",
+            ["phase_sync_calibrate.py", "--host", STRIH,
              "--measured-json", str(measured_path), "--apply"],
         )
         phase_sync_calibrate.main()
         out = capsys.readouterr().out
         assert "REMOTE PUSH REQUIRED" in out
-        # issue 1317 part 4: --host 10.77.9.202 is the Linux strih-snv -> the Linux destination.
+        # issue 1317 part 4: --host <strih-snv's address> is the Linux strih-snv -> the Linux destination.
         assert "/home/newlevel/.camera-box/phase-sync-last.json" in out
         assert "linux-strih-snv" in out and "win-strih" not in out
 
@@ -642,7 +644,7 @@ class TestCLI:
         measured_path.write_text(json.dumps({"NDI cam5": 100.0}))
         monkeypatch.setattr(
             sys, "argv",
-            ["phase_sync_calibrate.py", "--host", "10.77.9.202",
+            ["phase_sync_calibrate.py", "--host", STRIH,
              "--measured-json", str(measured_path), "--apply"],
         )
         phase_sync_calibrate.main()
@@ -667,7 +669,7 @@ class TestCLI:
         measured_path.write_text(json.dumps({"NDI cam5": 100.0}))
         monkeypatch.setattr(
             sys, "argv",
-            ["phase_sync_calibrate.py", "--host", "10.77.9.202",
+            ["phase_sync_calibrate.py", "--host", STRIH,
              "--measured-json", str(measured_path), "--apply"],
         )
         phase_sync_calibrate.main()
@@ -723,7 +725,7 @@ class TestCLIActiveSetFilter:
         json_path = tmp_path / "phase-sync-last.json"
         monkeypatch.setattr(
             sys, "argv",
-            ["phase_sync_calibrate.py", "--host", "10.77.9.202",
+            ["phase_sync_calibrate.py", "--host", STRIH,
              "--measured-json", str(measured_path), "--apply", "--json-path", str(json_path)],
         )
         phase_sync_calibrate.main()
@@ -750,7 +752,7 @@ class TestCLIActiveSetFilter:
         json_path = tmp_path / "phase-sync-last.json"
         monkeypatch.setattr(
             sys, "argv",
-            ["phase_sync_calibrate.py", "--host", "10.77.9.202",
+            ["phase_sync_calibrate.py", "--host", STRIH,
              "--measured-json", str(measured_path), "--apply", "--json-path", str(json_path)],
         )
         phase_sync_calibrate.main()
@@ -771,7 +773,7 @@ class TestCLIActiveSetFilter:
         json_path = tmp_path / "phase-sync-last.json"
         monkeypatch.setattr(
             sys, "argv",
-            ["phase_sync_calibrate.py", "--host", "10.77.9.202",
+            ["phase_sync_calibrate.py", "--host", STRIH,
              "--measured-json", str(measured_path), "--apply", "--json-path", str(json_path)],
         )
         phase_sync_calibrate.main()

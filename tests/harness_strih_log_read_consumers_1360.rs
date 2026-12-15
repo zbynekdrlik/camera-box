@@ -18,6 +18,9 @@
 use std::fs;
 use std::path::PathBuf;
 use std::process::Command;
+#[path = "support/snv_facts.rs"]
+mod snv_facts;
+use snv_facts::{snv, strih_snv};
 
 fn manifest_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -180,7 +183,7 @@ fn assert_windows_read_kept(o: &CaseOut, ctx: &str, want_out: &str) {
 fn cadence_watchdog_reads_the_linux_strih_log_1360() {
     let o = watchdog_call(
         "scripts/cadence-alert-watchdog.sh",
-        "fetch_box_log 10.77.9.202",
+        &snv("fetch_box_log @STRIH_SNV@"),
     );
     assert_linux_strih_read(&o, "cadence fetch_box_log");
 }
@@ -189,7 +192,7 @@ fn cadence_watchdog_reads_the_linux_strih_log_1360() {
 fn frozen_input_probe_received_reads_the_linux_strih_log_1360() {
     let o = watchdog_call(
         "scripts/frozen-input-alert-watchdog.sh",
-        "probe_received 10.77.9.202 'NDI cam1'",
+        &snv("probe_received @STRIH_SNV@ 'NDI cam1'"),
     );
     assert_done(&o, "frozen-input probe_received");
     assert!(
@@ -209,7 +212,7 @@ fn frozen_input_probe_received_reads_the_linux_strih_log_1360() {
 fn ndi_halving_watchdog_reads_the_linux_strih_log_1360() {
     let o = watchdog_call(
         "scripts/ndi-halving-watchdog.sh",
-        "fetch_box_log 10.77.9.202",
+        &snv("fetch_box_log @STRIH_SNV@"),
     );
     assert_linux_strih_read(&o, "ndi-halving fetch_box_log");
     assert!(
@@ -223,7 +226,7 @@ fn ndi_halving_watchdog_reads_the_linux_strih_log_1360() {
 fn asio_starve_watchdog_reads_the_linux_strih_log_1360() {
     let o = watchdog_call(
         "scripts/asio-starve-alert-watchdog.sh",
-        "fetch_box_log 10.77.9.202",
+        &snv("fetch_box_log @STRIH_SNV@"),
     );
     assert_linux_strih_read(&o, "asio-starve fetch_box_log");
     assert!(
@@ -238,19 +241,19 @@ fn a_failed_strih_lx_read_stays_empty_and_never_aborts_1360() {
     for (script, call) in [
         (
             "scripts/cadence-alert-watchdog.sh",
-            "fetch_box_log 10.77.9.202",
+            snv("fetch_box_log @STRIH_SNV@"),
         ),
         (
             "scripts/frozen-input-alert-watchdog.sh",
-            "probe_received 10.77.9.202 'NDI cam1'",
+            snv("probe_received @STRIH_SNV@ 'NDI cam1'"),
         ),
         (
             "scripts/ndi-halving-watchdog.sh",
-            "fetch_box_log 10.77.9.202",
+            snv("fetch_box_log @STRIH_SNV@"),
         ),
         (
             "scripts/asio-starve-alert-watchdog.sh",
-            "fetch_box_log 10.77.9.202",
+            snv("fetch_box_log @STRIH_SNV@"),
         ),
     ] {
         let o = run_case(&format!(
@@ -305,17 +308,17 @@ fn probe_cmd_seams_still_override_the_strih_lx_read_1360() {
         (
             "scripts/cadence-alert-watchdog.sh",
             "CADENCE_PROBE_CMD",
-            "fetch_box_log 10.77.9.202",
+            snv("fetch_box_log @STRIH_SNV@"),
         ),
         (
             "scripts/ndi-halving-watchdog.sh",
             "NDI_HALVING_PROBE_CMD",
-            "fetch_box_log 10.77.9.202",
+            snv("fetch_box_log @STRIH_SNV@"),
         ),
         (
             "scripts/asio-starve-alert-watchdog.sh",
             "ASIO_STARVE_PROBE_CMD",
-            "fetch_box_log 10.77.9.202",
+            snv("fetch_box_log @STRIH_SNV@"),
         ),
     ] {
         let o = run_case(&format!(
@@ -420,8 +423,9 @@ fn prerecord_calibration_mark_and_fetch_scope_the_linux_log_1360() {
         .trim_start_matches("if ")
         .trim_end_matches("; then")
         .to_string();
+    let strih = strih_snv();
     let o = run_case(&format!(
-        ". \"$R/scripts/lib/strih-log-read.sh\"\nSTRIH=10.77.9.202 STRIH_USER=newlevel STRIH_PW=pw\n\
+        ". \"$R/scripts/lib/strih-log-read.sh\"\nSTRIH={strih} STRIH_USER=newlevel STRIH_PW=pw\n\
          {mark}\necho \"MARK=$CALIB_LOG_START_LINES\"\nCALIB_LOG_START_LINES=3\nCALIB_LOG=\"$T/calib.log\"\n\
          if {fetch}; then echo FETCH_OK; fi\necho 'OUT<<'\ncat \"$CALIB_LOG\"\necho '>>OUT'"
     ));
@@ -481,13 +485,13 @@ const AUDIT_160: &str = "09:23:39.004: genlock-fifo audit 'NDI cam1': received=1
 
 #[test]
 fn genlock_audit_snapshot_reads_the_linux_strih_log_through_the_shared_reader_1360() {
-    let o = snapshot_case(
-        "export STRIH=10.77.9.202 STRIH_USER=opuser STRIH_PW=secretpw \
+    let o = snapshot_case(&snv(
+        "export STRIH=@STRIH_SNV@ STRIH_USER=opuser STRIH_PW=secretpw \
          GENLOCK_AUDIT_SNAPSHOT_SSH_TIMEOUT=5\n\
          genlock_audit_snapshot_capture before \"$T/before.txt\"\n\
          echo \"WANT=$(strih_log_remote_cmd linux tail 3000)\"\n\
          echo 'OUT<<'\ncat \"$T/before.txt\"\necho '>>OUT'",
-    );
+    ));
     assert_done(&o, "genlock-audit snapshot (strih-snv)");
     let want = want_line(&o);
     assert!(
@@ -499,7 +503,7 @@ fn genlock_audit_snapshot_reads_the_linux_strih_log_through_the_shared_reader_13
     assert!(
         o.log.contains("-p secretpw timeout 5 ssh ")
             && o.log.contains("-o UserKnownHostsFile=/dev/null")
-            && o.log.contains("opuser@10.77.9.202"),
+            && o.log.contains(&snv("opuser@@STRIH_SNV@")),
         "STRIH_USER / STRIH_PW / GENLOCK_AUDIT_SNAPSHOT_SSH_TIMEOUT must reach the shared \
          reader's transport: {}",
         o.log
@@ -546,11 +550,11 @@ fn genlock_audit_snapshot_reads_a_windows_strih_instead_of_skipping_1360() {
 #[test]
 fn genlock_audit_snapshot_knobs_stay_local_and_injection_safe_1360() {
     // The audit-line cap is applied LOCALLY to the filtered lines (TAIL=1 -> only the newest).
-    let o = snapshot_case(
-        "export STRIH=10.77.9.202 GENLOCK_AUDIT_SNAPSHOT_TAIL=1\n\
+    let o = snapshot_case(&snv(
+        "export STRIH=@STRIH_SNV@ GENLOCK_AUDIT_SNAPSHOT_TAIL=1\n\
          genlock_audit_snapshot_capture before \"$T/b.txt\"\n\
          echo 'OUT<<'\ncat \"$T/b.txt\"\necho '>>OUT'",
-    );
+    ));
     assert_done(&o, "TAIL=1");
     let out = out_block(&o);
     assert_eq!(
@@ -559,13 +563,13 @@ fn genlock_audit_snapshot_knobs_stay_local_and_injection_safe_1360() {
         "TAIL=1 keeps only the newest audit line: {out}"
     );
     // Non-numeric overrides fall back to the defaults and never reach the remote command.
-    let o = snapshot_case(
-        "export STRIH=10.77.9.202 GENLOCK_AUDIT_SNAPSHOT_TAIL='x; rm -rf /' \
+    let o = snapshot_case(&snv(
+        "export STRIH=@STRIH_SNV@ GENLOCK_AUDIT_SNAPSHOT_TAIL='x; rm -rf /' \
          GENLOCK_AUDIT_SNAPSHOT_READ_LINES='y; rm -rf /'\n\
          genlock_audit_snapshot_capture before \"$T/b.txt\"\n\
          echo \"WANT=$(strih_log_remote_cmd linux tail 3000)\"\n\
          echo 'OUT<<'\ncat \"$T/b.txt\"\necho '>>OUT'",
-    );
+    ));
     assert_done(&o, "non-numeric knobs");
     let want = want_line(&o);
     assert!(
@@ -583,11 +587,9 @@ fn genlock_audit_snapshot_knobs_stay_local_and_injection_safe_1360() {
 
 #[test]
 fn genlock_audit_snapshot_failed_strih_read_writes_no_file_1360() {
-    let o = snapshot_case(
-        "export STRIH=10.77.9.202 STUB_SSH_FAIL=1\n\
+    let o = snapshot_case(&snv("export STRIH=@STRIH_SNV@ STUB_SSH_FAIL=1\n\
          genlock_audit_snapshot_capture before \"$T/b.txt\"\n\
-         if [ -e \"$T/b.txt\" ]; then echo FILE-EXISTS; else echo NO-FILE; fi",
-    );
+         if [ -e \"$T/b.txt\" ]; then echo FILE-EXISTS; else echo NO-FILE; fi"));
     assert_done(&o, "failed read");
     assert!(
         has_line(&o.stdout, "NO-FILE"),

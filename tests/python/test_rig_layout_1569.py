@@ -29,10 +29,12 @@ CAMS = [f"cam{n}" for n in range(1, 8)]
 sys.path.insert(0, str(SCRIPTS))
 import rig_layout  # noqa: E402
 from rig_layout_tree_1569 import boxes_as, committed_layout  # noqa: E402
+# issue 1584: the SNV boxes' addresses are read from their facts (the renumber), never typed here.
+from snv_facts_1584 import STREAM_SNV, STRIH_SNV  # noqa: E402
 
 PP_RELAYS = ("1=sbc-relay@register:cam1-shading 4=sbc-relay@register:cam4-shading "
              "6=cambox-relay@10.77.9.66:8771 7=cambox-relay@10.77.9.67:8771")
-SNV_TARGETS = {"cam2": "10.77.9.202:7002", "cam3": "10.77.9.202:7003", "cam5": "10.77.9.202:7000"}
+SNV_TARGETS = {"cam2": f"{STRIH_SNV}:7002", "cam3": f"{STRIH_SNV}:7003", "cam5": f"{STRIH_SNV}:7000"}
 PP_PORTS = {"cam1": 7001, "cam4": 7004, "cam6": 7006, "cam7": 7007}
 OFF = [f"cam{n}" for n in rig_layout.JOINT_OFF]  # on no strih in `joint`
 JOINT_CAMS = [c for c in CAMS if c not in OFF]
@@ -40,7 +42,7 @@ TARGETS = {
     "separate": SNV_TARGETS | {c: f"10.77.8.202:{p}" for c, p in PP_PORTS.items()},
     # every joint camera over JPEG XS; a camera left out is on no venue, so its cambox targets none
     "joint": {c: "none" if c in OFF else t
-              for c, t in (SNV_TARGETS | {c: f"10.77.9.202:{p}" for c, p in PP_PORTS.items()}).items()},
+              for c, t in (SNV_TARGETS | {c: f"{STRIH_SNV}:{p}" for c, p in PP_PORTS.items()}).items()},
 }
 DEFAULT_SET = {"separate": "cam2 cam3 cam5", "joint": " ".join(JOINT_CAMS)}
 
@@ -280,8 +282,8 @@ def test_each_camera_has_one_strih_one_target_and_one_port(layout):
         if target != "none":
             assert target.split(":")[0] == "strih.lan", "issue 1569: the target names the venue strih by name"
             assert sink == TARGETS[name][cam].split(":")[0], "one strih: the log sink is the JPEG XS target's box"
-        assert sink == ("10.77.9.202" if name == "joint" or cam in SNV_TARGETS else "10.77.8.202"), cam
-        assert venue == {"10.77.9.202": "snv", "10.77.8.202": "pp"}[sink], cam
+        assert sink == (STRIH_SNV if name == "joint" or cam in SNV_TARGETS else "10.77.8.202"), cam
+        assert venue == {STRIH_SNV: "snv", "10.77.8.202": "pp"}[sink], cam
     listed = [n for f in ("strih-snv", "strih-pp")
               for n in rig_layout.fact_values((boxes / f"{f}.env").read_bytes(), f)["STRIH_CAMERAS"].split()
               if n != "none"]
@@ -431,7 +433,7 @@ def test_the_video_node_list(layout):
 def test_the_measured_inputs_resolve_on_strih_snv(layout):
     name, boxes = layout
     out = _ok(_bash('. scripts/camera-set.sh\n. scripts/lib/program-inputs.sh\n'
-                    'program_inputs_resolve 10.77.9.202 10.77.9.204 "$(camera_source_box)"\n'
+                    f'program_inputs_resolve {STRIH_SNV} {STREAM_SNV} "$(camera_source_box)"\n'
                     'echo "$E2E_PROGRAM_PATH|$STRIH_PROG_SOURCE|$CAMERA_STRIH_JXS_SET|$(camera_active_ndi_sources_csv)"',
                     boxes=boxes))
     srcs = "JXS cam2 src,JXS cam3 src,JXS cam5 src"
@@ -483,7 +485,7 @@ JXS = ". scripts/lib/strih-jxs-provision.sh\n"
 def test_the_jpeg_xs_seed_lists_exactly_the_boxs_cameras(layout):
     name, boxes = layout
     for box in ("strih-snv", "strih-pp"):
-        ip = {"strih-snv": "10.77.9.202", "strih-pp": "10.77.8.202"}[box]
+        ip = {"strih-snv": STRIH_SNV, "strih-pp": "10.77.8.202"}[box]
         want = {c: int(t.split(":")[1]) for c, t in TARGETS[name].items() if t.startswith(ip + ":")}
         text = _ok(_bash(PROVISION + JXS + "strih_jxs_seed_manifest_json", box, boxes=boxes))
         if not want:
@@ -557,14 +559,14 @@ def test_the_handheld_boards_log_to_the_strih_that_lists_them(layout):
     name, boxes = layout
     for board in ("cam1-shading", "cam4-shading"):
         out = _ok(_bash('. scripts/lib/remote-logging.sh\nremote_log_board_sink_ips "$1"', board, boxes=boxes))
-        assert out == ("10.77.9.202\n" if name == "joint" else "10.77.8.202\n")
+        assert out == (STRIH_SNV + "\n" if name == "joint" else "10.77.8.202\n")
 
 
 def test_a_moved_camera_is_guarded_by_the_boxes_it_feeds(layout):
     name, boxes = layout
     out = _ok(_bash('. scripts/lib/remote-logging.sh\n. scripts/lib/obs-fleet.sh\n'
                     '. scripts/lib/stray-session-check.sh\nstray_session_hosts_for_camera cam1', boxes=boxes))
-    assert out == ("10.77.9.202 10.77.9.204\n" if name == "joint" else "strih-pp.remote.lan stream-pp.remote.lan\n")
+    assert out == (f"{STRIH_SNV} {STREAM_SNV}\n" if name == "joint" else "strih-pp.remote.lan stream-pp.remote.lan\n")
 
 
 # --- deploy, version report, verify: every camera exactly once, nothing dialled for a venue without cameras --------
@@ -888,10 +890,10 @@ def test_a_file_changed_during_the_check_is_not_overwritten(tree, monkeypatch):
 
 
 def test_the_verdict_names_every_wrong_row():
-    good = [["ip", "strih-snv", "10.77.9.202"], ["ip", "strih-pp", "10.77.8.202"]]
+    good = [["ip", "strih-snv", STRIH_SNV], ["ip", "strih-pp", "10.77.8.202"]]
     for cam, target in TARGETS["joint"].items():
         if cam not in OFF:  # gather() reads the cameras the layout lists
-            good += [["target", cam, target], ["sink", cam, "10.77.9.202"], ["row", cam]]
+            good += [["target", cam, target], ["sink", cam, STRIH_SNV], ["row", cam]]
     assert rig_layout.problems_of("joint", good) == []
     assert rig_layout.problems_of("separate", good), "the rows of one layout are never the other's"
     for i in range(2, len(good)):

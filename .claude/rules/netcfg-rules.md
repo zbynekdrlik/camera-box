@@ -15,7 +15,8 @@ the rig test, so it gets fixed. `scripts/netcfg-rules.sh --venue snv|pp` reads e
 the venue once and exits 3 on any hard finding; the SNV full-path E2E runs it as the `[0/8] venue
 network rules check` right after the disk preflight, before the DanteSync gate. **REPORT-ONLY in the
 E2E since 14.12.2026** (owner: "test sa ma zastavit az ked realne nieco spadne nejaky frame alebo
-zvuk"): its rows land in the run log, a FAIL prints `NETCFG-RULES-REPORT-ONLY` and the run goes on.
+zvuk"): its rows land in the run log, a FAIL prints `NETCFG-RULES-REPORT-ONLY (rc N)` and the run goes on
+(rc 3 = a rule broken or a drift; any other rc = the check could not run and read no rule).
 Two owner-ordered router_snv changes (12:03, 13:34) had each refused a release E2E without touching
 the rig. A drift is still recorded with `--capture` + a PR once the network owner confirms it.
 

@@ -1,34 +1,35 @@
 #!/usr/bin/env bash
-# tally-firmware: the tally-light firmware + its flashers on a cambox and a strih (issue 1578 v3).
+# tally-firmware: the tally-light firmware + its flashers on a cambox and a strih (issue 1578 v3;
+# since issue 1599 from the pinned tally release, scripts/lib/tally-release.sh).
 # airuleset:script-ok source-only lib (functions + constants only) -- the sibling scripts/lib/*.sh
 # convention of NOT setting `set -euo pipefail` here: sourcing runs in the CALLER's shell, so strict
 # mode would leak into it (issue 1578: it broke strih-provision.sh's callers). Callers set their own.
 # The ONE place that names:
-#   - where the CI artifact `tally-firmware` (tally/esp/build-firmware.sh: tally-firmware.bin,
-#     FIRMWARE_VERSION, flasher/ = esptool.py + espressif/ + flasher_stub/ + serial/ + espota.py; since
-#     issue 1587 also the ESP32-S3 images tally-firmware-esp32s3.bin (merged, USB) +
-#     tally-firmware-esp32s3-ota.bin (app, OTA) and flasher/esp32s3/ = esptool 4.14 + intelhex +
-#     serial/ + the esp32 core's espota.py) is installed: /usr/local/lib/camera-box/tally/
-#     (setup-device [tally-usb], setup-strih step 16f, scripts/cambox-tally-deploy.sh);
-#   - how it is fetched: TALLY_FIRMWARE_DIR (an already-fetched artifact dir), else gh run download
-#     of the ci.yml run ci_run_latest_success picks (the same resolver as the camera-box binary);
+#   - where the pinned firmware dir (the release's tally-firmware-<tag>.tar.gz: the images
+#     TALLY_FW_IMAGES, FIRMWARE_VERSION, flasher/ = esptool.py + espressif/ + flasher_stub/ + serial/ +
+#     espota.py, and flasher/esp32s3/ = esptool 4.14 + intelhex + serial/ + the esp32 core's espota.py)
+#     is installed: /usr/local/lib/camera-box/tally/ (setup-device [tally-usb], setup-strih step 16f,
+#     scripts/cambox-tally-deploy.sh);
+#   - how it is fetched: tally_fw_fetch -> tally_release_firmware (the pin, its sha256, no fallback);
 #   - the secrets file /etc/camera-box/tally-wifi.conf (root 0600): SSID= / PASSWORD= / OTA= lines,
 #     each overwritten only from the env CAMBOX_TALLY_WIFI_SSID / _PASSWORD / _OTA, otherwise kept.
 #     The file always exists (systemd LoadCredential= fails a unit whose source is missing). The
 #     values never reach argv, a log or stdout;
-#   - the grade verify-device (be) and verify-strih item 42 read.
-# Sourced; defines functions only. Executed: --install-arduino-cli DIR (the CI job's pinned
-# arduino-cli, sha256-checked).
+#   - the grade verify-device (be) and verify-strih item 42 read: the installed version, every
+#     installed image's sha256 and the manifest of the whole dir against the tally pin.
+# Sourced; defines functions only.
+
+if ! declare -F tally_release_firmware >/dev/null; then
+    # shellcheck source=scripts/lib/tally-release.sh
+    . "$(dirname "${BASH_SOURCE[0]}")/tally-release.sh"
+fi
 
 TALLY_FW_DIR="/usr/local/lib/camera-box/tally"
 TALLY_FW_CONF="/etc/camera-box/tally-wifi.conf"
-TALLY_FW_ARTIFACT="tally-firmware"
-# issue 1587: every image the artifact must carry, one set per board (esp8266, then esp32s3)
-TALLY_FW_IMAGES=(tally-firmware.bin tally-firmware-esp32s3.bin tally-firmware-esp32s3-ota.bin)
-TALLY_FW_ACLI_VERSION="1.6.0"
-TALLY_FW_ACLI_SHA256="321ee249f44c78053234fec0f36101092bc6021bf24939e15e0cc2449c5ed250"
+# issue 1587: every image the firmware dir must carry, one set per board (esp8266, then esp32s3)
+TALLY_FW_IMAGES=("${TALLY_RELEASE_IMAGES[@]}")
 
-# tally_fw_src_ok DIR -- rc 0 when DIR is a complete artifact; else one reason line on stdout, rc 1.
+# tally_fw_src_ok DIR -- rc 0 when DIR is a complete firmware dir; else one reason line on stdout, rc 1.
 tally_fw_src_ok() {
     local d="$1" v f
     # a remote program embeds this function by `declare -f`: without the list it would grade nothing
@@ -45,26 +46,15 @@ tally_fw_src_ok() {
     done
 }
 
-# tally_fw_fetch DEST REPO BRANCH [RUN] -- fills DEST with the artifact. TALLY_FIRMWARE_DIR wins
-# (a dir already holding it: dev1 stages it, a test points it at a fixture); else gh.
+# tally_fw_fetch DEST ROOT -- fills DEST with the pinned firmware dir of the tree ROOT (its
+# scripts/tally-release.pin), then checks it is complete. rc 1 + a stderr line otherwise.
 tally_fw_fetch() {
-    local dest="$1" repo="$2" branch="$3" run="${4:-}" why
-    mkdir -p "$dest"
-    if [ -n "${TALLY_FIRMWARE_DIR:-}" ]; then
-        cp -r "$TALLY_FIRMWARE_DIR/." "$dest/"
-    else
-        command -v gh >/dev/null 2>&1 || { echo "tally-firmware: no gh and no TALLY_FIRMWARE_DIR" >&2; return 1; }
-        if [ -z "$run" ]; then
-            run="$(ci_run_latest_success "$repo" "$branch" ci.yml "$TALLY_FW_ARTIFACT")" || run=""
-            [ -n "$run" ] || { echo "tally-firmware: no successful ci.yml run on $branch carries $TALLY_FW_ARTIFACT" >&2; return 1; }
-        fi
-        gh run download "$run" --repo "$repo" -n "$TALLY_FW_ARTIFACT" --dir "$dest" >/dev/null 2>&1 \
-            || { echo "tally-firmware: gh run download $run -n $TALLY_FW_ARTIFACT failed" >&2; return 1; }
-    fi
+    local dest="$1" root="$2" why
+    tally_release_firmware "$root" "$dest" || return 1
     why="$(tally_fw_src_ok "$dest")" || { echo "tally-firmware: $why" >&2; return 1; }
 }
 
-# tally_fw_install SRC [ROOT] -- swaps ROOT/usr/local/lib/camera-box/tally for SRC's artifact
+# tally_fw_install SRC [ROOT] -- swaps ROOT/usr/local/lib/camera-box/tally for the firmware dir SRC
 # (dirs 0755, files 0644: the flashers run as `python3 <file>`). Every step checks its own rc: the
 # live program (cambox_tally_live_program) calls it in an `||` list, where `set -e` is off.
 tally_fw_install() {
@@ -125,56 +115,91 @@ print("tally-firmware: %s %s (keys %s)" % (path, "updated: " + ",".join(changed)
 '
 }
 
-# The remote read of the grade: "FWVER <v|none>", "FWBIN <bytes|none>", "FWS3 <ok|missing>" (both
-# ESP32-S3 images non-empty, issue 1587), "FLASHER <ok|missing>" (both boards' flashers),
-# "CONF <mode>:<owner>|none".
-tally_fw_gather_snippet() {
-    printf '%s' "v=\$(tr -d '[:space:]' < $TALLY_FW_DIR/FIRMWARE_VERSION 2>/dev/null); echo \"FWVER \${v:-none}\"; b=\$(stat -c %s $TALLY_FW_DIR/tally-firmware.bin 2>/dev/null); echo \"FWBIN \${b:-none}\"; if [ -s $TALLY_FW_DIR/tally-firmware-esp32s3.bin ] && [ -s $TALLY_FW_DIR/tally-firmware-esp32s3-ota.bin ]; then echo 'FWS3 ok'; else echo 'FWS3 missing'; fi; if [ -f $TALLY_FW_DIR/flasher/esptool.py ] && [ -f $TALLY_FW_DIR/flasher/espota.py ] && [ -f $TALLY_FW_DIR/flasher/serial/__init__.py ] && [ -f $TALLY_FW_DIR/flasher/esp32s3/esptool.py ] && [ -f $TALLY_FW_DIR/flasher/esp32s3/espota.py ] && [ -f $TALLY_FW_DIR/flasher/esp32s3/serial/__init__.py ]; then echo 'FLASHER ok'; else echo 'FLASHER missing'; fi; c=\$(stat -c %a:%U $TALLY_FW_CONF 2>/dev/null); echo \"CONF \${c:-none}\";"
+# TALLY_FW_MANIFEST_PIPE -- run inside a firmware dir: the sha256 of the sorted `sha256sum` manifest
+# (`<sha>  ./<path>`) of every regular file under it. The box (the gather snippet) and the want side
+# (tally_fw_manifest) run the SAME text, so a flasher or any other file that differs, goes missing or
+# comes extra changes the digest (issue 1599 review: six files that merely exist proved nothing).
+# (coreutils + find only: no xargs, which a minimal box may lack; the release's paths hold no blanks.)
+TALLY_FW_MANIFEST_PIPE="find . -type f -exec sha256sum {} + | LC_ALL=C sort -k 2 | sha256sum | cut -d' ' -f1"
+
+# tally_fw_manifest DIR -> the manifest digest of DIR; rc 1 when DIR is not a directory.
+tally_fw_manifest() {
+    [ -d "${1:?dir required}" ] || { echo "tally-firmware: no firmware dir ${1}" >&2; return 1; }
+    (cd "$1" && bash -c "set -o pipefail; $TALLY_FW_MANIFEST_PIPE")
 }
 
-# tally_fw_verdict <gathered block> <expected FIRMWARE_VERSION> [OWNER] -- "ok" or one reason line.
+# tally_fw_want ROOT -> the one line the verdict wants: `<FIRMWARE_VERSION> <tag> <sha of each
+# TALLY_FW_IMAGES entry> <manifest>`: the pin's values + the manifest of the pinned firmware dir laid
+# out exactly as tally_fw_install lays it out (the release, fetched once into the tree's cache). rc 1
+# when the pin or the release is unreadable.
+tally_fw_want() {
+    local root="${1:?tree required}" line img sha x man
+    line="$(tally_pin_firmware_version "$root")" || return 1
+    line="$line $(tally_pin_tag "$root")" || return 1
+    for img in "${TALLY_FW_IMAGES[@]}"; do
+        sha="$(tally_pin_sha256 "$root" "$img")" || return 1
+        line="$line $sha"
+    done
+    x="$(mktemp -d)" || { echo "tally-firmware: mktemp failed" >&2; return 1; }
+    if ! tally_fw_fetch "$x/fw" "$root" || ! tally_fw_install "$x/fw" "$x/root" \
+        || ! man="$(tally_fw_manifest "$x/root$TALLY_FW_DIR")"; then
+        rm -rf "$x"
+        return 1
+    fi
+    rm -rf "$x"
+    printf '%s %s\n' "$line" "$man"
+}
+
+# The remote read of the grade: "FWVER <v|none>", one "FWSHA <image> <sha256|none>" per
+# TALLY_FW_IMAGES entry, "FWMANIFEST <digest|none>" (TALLY_FW_MANIFEST_PIPE over the whole dir, the
+# flashers included), "CONF <mode>:<owner>|none".
+tally_fw_gather_snippet() {
+    local img
+    printf '%s' "v=\$(tr -d '[:space:]' < $TALLY_FW_DIR/FIRMWARE_VERSION 2>/dev/null); echo \"FWVER \${v:-none}\"; "
+    for img in "${TALLY_FW_IMAGES[@]}"; do
+        printf '%s' "s=\$(sha256sum $TALLY_FW_DIR/$img 2>/dev/null | cut -d' ' -f1); echo \"FWSHA $img \${s:-none}\"; "
+    done
+    printf '%s' "m=\$(cd $TALLY_FW_DIR 2>/dev/null && $TALLY_FW_MANIFEST_PIPE); echo \"FWMANIFEST \${m:-none}\"; "
+    printf '%s' "c=\$(stat -c %a:%U $TALLY_FW_CONF 2>/dev/null); echo \"CONF \${c:-none}\";"
+}
+
+# tally_fw_verdict <gathered block> <the tally_fw_want line> [OWNER] -- "ok" or one reason line.
 # OWNER (root) is the conf's owner the grade wants; only a test passes another.
 tally_fw_verdict() {
-    local block="$1" want="$2" owner="${3:-root}" ver bin s3 flasher conf
+    local block="$1" owner="${3:-root}" ver man conf wver wtag wman got i
+    local -a pinned=()
+    read -r -a pinned <<<"${2:-}"
+    wver="${pinned[0]:-}" wtag="${pinned[1]:-}" wman="${pinned[$((2 + ${#TALLY_FW_IMAGES[@]}))]:-}"
     ver="$(printf '%s\n' "$block" | sed -n 's/^FWVER //p' | head -n 1)"
-    bin="$(printf '%s\n' "$block" | sed -n 's/^FWBIN //p' | head -n 1)"
-    s3="$(printf '%s\n' "$block" | sed -n 's/^FWS3 //p' | head -n 1)"
-    flasher="$(printf '%s\n' "$block" | sed -n 's/^FLASHER //p' | head -n 1)"
+    man="$(printf '%s\n' "$block" | sed -n 's/^FWMANIFEST //p' | head -n 1)"
     conf="$(printf '%s\n' "$block" | sed -n 's/^CONF //p' | head -n 1)"
     if [ -z "$ver" ] || [ "$ver" = "none" ]; then
         echo "no tally firmware under $TALLY_FW_DIR"
-    elif [ "$ver" != "$want" ]; then
-        echo "tally firmware v$ver installed, this checkout builds v$want"
-    elif [ -z "$bin" ] || [ "$bin" = "none" ] || [ "$bin" = "0" ]; then
-        echo "$TALLY_FW_DIR/tally-firmware.bin missing or empty"
-    elif [ "$s3" != "ok" ]; then
-        echo "the ESP32-S3 images under $TALLY_FW_DIR (tally-firmware-esp32s3*.bin) missing or empty (issue 1587)"
-    elif [ "$flasher" != "ok" ]; then
-        echo "the flashers under $TALLY_FW_DIR/flasher are incomplete"
+        return 0
+    elif [ "${#pinned[@]}" != "$((3 + ${#TALLY_FW_IMAGES[@]}))" ]; then
+        echo "the tally pin (scripts/tally-release.pin) is unreadable, or its pinned firmware is: nothing to grade against"
+        return 0
+    elif [ "$ver" != "$wver" ]; then
+        echo "tally firmware v$ver installed, the tally pin $wtag carries v$wver"
+        return 0
+    fi
+    for i in "${!TALLY_FW_IMAGES[@]}"; do
+        got="$(printf '%s\n' "$block" | awk -v n="${TALLY_FW_IMAGES[$i]}" '$1 == "FWSHA" && $2 == n { print $3; exit }')"
+        if [ -z "$got" ] || [ "$got" = "none" ]; then
+            echo "$TALLY_FW_DIR/${TALLY_FW_IMAGES[$i]} missing"
+            return 0
+        elif [ "$got" != "${pinned[$((i + 2))]}" ]; then
+            echo "$TALLY_FW_DIR/${TALLY_FW_IMAGES[$i]} is not the pinned image (sha256 ${got:0:12}, the tally pin $wtag says ${pinned[$((i + 2))]:0:12})"
+            return 0
+        fi
+    done
+    if [ -z "$man" ] || [ "$man" = "none" ]; then
+        echo "the firmware dir $TALLY_FW_DIR could not be read"
+    elif [ "$man" != "$wman" ]; then
+        echo "the firmware dir $TALLY_FW_DIR is not the pinned release's (manifest sha256 ${man:0:12}, the tally pin $wtag says ${wman:0:12}): a flasher or another file differs, is missing or is extra"
     elif [ "$conf" != "600:$owner" ]; then
         echo "$TALLY_FW_CONF is '${conf:-none}', want 600:$owner"
     else
         echo "ok"
     fi
 }
-
-# --install-arduino-cli DIR: the CI job's pinned arduino-cli (sha256 proved before extraction).
-tally_fw_install_arduino_cli() {
-    local dir="$1" tgz url got
-    tgz="arduino-cli_${TALLY_FW_ACLI_VERSION}_Linux_64bit.tar.gz"
-    url="https://github.com/arduino/arduino-cli/releases/download/v${TALLY_FW_ACLI_VERSION}/$tgz"
-    mkdir -p "$dir"
-    curl -fsSL --retry 3 -o "$dir/$tgz" "$url"
-    got="$(sha256sum "$dir/$tgz" | cut -d' ' -f1)"
-    [ "$got" = "$TALLY_FW_ACLI_SHA256" ] || { echo "arduino-cli $tgz sha256 $got != pinned $TALLY_FW_ACLI_SHA256" >&2; return 1; }
-    tar -xzf "$dir/$tgz" -C "$dir" arduino-cli
-    rm -f "$dir/$tgz"
-    "$dir/arduino-cli" version
-}
-
-if [ "${BASH_SOURCE[0]}" = "$0" ]; then
-    case "${1:-}" in
-        --install-arduino-cli) tally_fw_install_arduino_cli "${2:?--install-arduino-cli DIR}" ;;
-        *) echo "usage: $0 --install-arduino-cli DIR" >&2; exit 2 ;;
-    esac
-fi

@@ -16,12 +16,14 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from stream_box_fakes_1462 import calls, ffmpeg_calls, make_rig  # noqa: E402
 import vban_leg_fakes_1439 as fk  # noqa: E402
+# issue 1584: strih-snv's address is read from its fact (the SNV renumber), never typed here.
+from snv_facts_1584 import STRIH_SNV  # noqa: E402
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
 SCRIPTS = REPO / "scripts"
 RIG = SCRIPTS / "rig-mode.sh"
 E2E = SCRIPTS / "recording-e2e.sh"
-STRIH_ROW = "strih-snv|10.77.9.202|linux-genlock|always"
+STRIH_ROW = f"strih-snv|{STRIH_SNV}|linux-genlock|always"
 WIN_STREAM_FLEET = STRIH_ROW + "\nstream-snv|10.77.9.204|windows-genlock|always"
 REC_LX = "/home/newlevel/2026-10-23 01-23-45.mkv"
 REC_WIN = "C:\\Users\\newlevel\\Videos\\2026-10-23 01-23-45.mkv"
@@ -213,7 +215,7 @@ HERE="{scripts}"
 if [ -f "$HERE/lib/stream-box.sh" ]; then . "$HERE/lib/stream-box.sh"; fi  # (absent before the port: the old step runs)
 . "$HERE/lib/audio-presence-preflight.sh"
 . "$HERE/lib/marker-decodability-preflight.sh"
-STRIH=10.77.9.202
+STRIH={strih}
 STREAM=10.77.9.204
 STRIH_USER=newlevel
 STRIH_PW=newlevel
@@ -232,7 +234,7 @@ def _region(start, end):
 
 
 def _e2e(tmp_path, rig, region, env=None, extra=""):
-    text = _E2E_HEAD.format(scripts=SCRIPTS) + extra + region + "\necho REGION-END\n"
+    text = _E2E_HEAD.format(scripts=SCRIPTS, strih=STRIH_SNV) + extra + region + "\necho REGION-END\n"
     return _drive(tmp_path, rig, text, env)
 
 
@@ -408,7 +410,7 @@ def test_e2e_dantesync_version_reads_a_linux_stream_box_via_the_linux_arm(tmp_pa
     p = _dv(tmp_path, _rig(tmp_path))
     assert p.returncode == 0, p.stderr
     lines = dict(x.split("=", 1) for x in p.stdout.splitlines() if x.startswith(("LINUX=", "WIN=")))
-    assert lines["LINUX"].strip("[]").split() == ["cam5=root@10.77.9.65", "strih=newlevel@10.77.9.202",
+    assert lines["LINUX"].strip("[]").split() == ["cam5=root@10.77.9.65", f"strih=newlevel@{STRIH_SNV}",
                                                   "stream=newlevel@10.77.9.204"]
     assert lines["WIN"].strip("[]").split() == [], "never one node in both arms"
 
@@ -434,13 +436,13 @@ def _selfheal_class(tmp_path, host, strih, env=None):
 
 
 def test_selfheal_restarts_the_linux_stream_box_as_linux(tmp_path):
-    assert _selfheal_class(tmp_path, "10.77.9.204", "10.77.9.202") == "linux-genlock"
+    assert _selfheal_class(tmp_path, "10.77.9.204", STRIH_SNV) == "linux-genlock"
 
 
 def test_selfheal_keeps_a_windows_stream_box_on_schtasks_even_with_a_forced_linux_strih(tmp_path):
     env = {"OBS_FLEET": WIN_STREAM_FLEET, "STRIH_PLATFORM": "linux"}
-    assert _selfheal_class(tmp_path, "10.77.9.204", "10.77.9.202", env) == "windows-genlock"
-    assert _selfheal_class(tmp_path, "192.0.2.9", "10.77.9.202") == "windows-genlock"
+    assert _selfheal_class(tmp_path, "10.77.9.204", STRIH_SNV, env) == "windows-genlock"
+    assert _selfheal_class(tmp_path, "192.0.2.9", STRIH_SNV) == "windows-genlock"
 
 
 _CURL_DOWN = "#!/bin/sh\nexit 7\n"  # dev1's curl: :8899 never answers

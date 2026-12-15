@@ -20,6 +20,9 @@ paths:
   - "systemd/bkshading-wifi-heal.timer"
   - "scripts/lib/bkshading-sbc-wifi-rotate.sh"
   - "tests/python/test_bkshading_sbc_wifi_rotate_1595.py"
+  - "scripts/lib/bkshading-sbc-bluetooth.sh"
+  - "tests/python/test_bkshading_sbc_relay_env_1556.py"
+  - "tests/python/test_bkshading_sbc_bluetooth_1556.py"
 ---
 
 # bkshading handheld SBC — provisioning, the read-only root, the arm64 relay deploy (issue 808)
@@ -351,9 +354,10 @@ the relay/cloudflared provisioning canon but with two deliberate deltas + one go
   independently, so both paths are checked against the 802.11i definition. The provision harness
   points `BKSHADING_SBC_NETPLAN_OTHER_DIRS` at temp dirs, never the test machine's own netplan.
 - The physical bring-up (flash the arm64 image, headless WiFi, then deploy + `--install` + reboot)
-  is the owner's/supervisor's rig step. Transports stay USB-PTP (gphoto2/libusb) / USB-Eth REST —
-  NEVER Bluetooth; a gphoto2 camera is a USB device, not a network link, so the netplan `enx*`
-  CDC-NCM trap (#1155) does not touch the handheld.
+  is the owner's/supervisor's rig step. Transports: USB-PTP (gphoto2/libusb) / USB-Eth REST, and
+  Bluetooth LE ONLY on the gimbal handheld (owner exception 14.12.2026, shading v0.2.20+, issue 1556:
+  the gimbal holds the camera's USB-C); a gphoto2 camera is a USB device, not a network link, so the
+  netplan `enx*` CDC-NCM trap (#1155) does not touch the handheld.
 
 ## A new rig WiFi password: `--wifi-add`, then `--wifi-drop-old` (issue 1595, owner 13.12.2026)
 
@@ -450,11 +454,40 @@ pripajat na shading bridge a nie bridge na shading pc".
   port (`shading:bkshading/service/src/registry.rs`); a camera with `address = "register:<id>"` is reached
   through it while it is fresh (35 s), else it reads unreachable, never a guessed address. A bad id
   or port 0 answers 400. `main.rs` serves with `into_make_service_with_connect_info::<SocketAddr>()`.
-- **Provisioning:** the SBC writes `/etc/bkshading/relay.env` with ONLY
+- **Provisioning:** the SBC writes `/etc/bkshading/relay.env` with
   `BKSHADING_REGISTER_URL=http://strih.lan:8770/api/relays/register` (`bkshading_sbc_relay_env_text`;
-  `strih.lan` names the venue strih at every venue); `--check` grades it byte for byte.
+  `strih.lan` names the venue strih at every venue); `--check` grades those lines byte for byte.
   `STRIH_BKSHADING_RELAYS` takes `N=sbc-relay@register:<id>` (sbc-relay only); both venues name
   the one travelling handheld `register:handheld-1`.
+- **relay.env has TWO writers since shading v0.2.24 (issue 1556, shading issue 45).** The panel's
+  USB-C/Bluetooth switch makes the relay write `BKSHADING_TRANSPORT=rest|ble` + `BKSHADING_BLE_ADDRESS=<MAC>`
+  into that file itself (first line of a key replaced in place, duplicates dropped, a missing key
+  appended, temp + rename), then exit 75 for `Restart=on-failure` (pinned by
+  `test_unit_restarts_the_relay_after_its_transport_switch_exit_75_issue_1556`). A switch back to
+  USB-C rewrites only the transport line: `rest` + the old address is valid.
+  `scripts/lib/bkshading-sbc-bluetooth.sh` splits the file by key (the text before the first `=`,
+  trimmed, as the relay reads it): camera-box's lines are graded byte for byte; the relay's are
+  validated strictly (`rest|ble`, the address upper-case `AA:BB:CC:DD:EE:FF` as the relay writes it, no
+  key twice, `ble` only with an address: the relay refuses to start without one). `--check` names them
+  in its OK row (`none (USB-C, the default)` without them) and FAILs a malformed/duplicate/unknown line,
+  named. `--install` rewrites camera-box's lines and KEEPS a valid set of the relay's (a blind rewrite put
+  the Orange back on USB-C and dropped its paired camera); an invalid set is dropped whole with a
+  WARNING per line, any other unknown line with a NOTE. Tests: `test_bkshading_sbc_relay_env_1556.py`
+  (a line-for-line model of the relay's `env_with_transport` drives the real script).
+- **Bluetooth on the board (issue 1556; settled with shading 14.12.2026).** The relay needs
+  `bluetoothd` on the system D-Bus (its libdbus is vendored). `--install` installs `bluez` when
+  `dpkg-query -W -f='${db:Status-Status}' bluez` is not `installed` (checked again after apt) and
+  ENABLES `bluetooth.service` (never started, never restarted: a bond held only in memory would be
+  gone). The BOND: the relay pairs inside its OWN rw window and BlueZ writes the long term key to
+  `/var/lib/bluetooth/<adapter>/<camera>/info` on the root, which the read-only root then keeps (shading
+  rule "Bond on a read-only root": BlueZ writes the key only at pairing time; later runtime writes fail
+  harmlessly). So `/var/lib/bluetooth` is NEVER a tmpfs or an overlay and camera-box never snapshots or
+  restores it. `--check` row (8) grades the package, the unit enabled and `findmnt -n -o FSTYPE --target
+  /var/lib/bluetooth` (the mount HOLDING it: a tmpfs on `/var/lib` would show here, a mountpoint-only
+  read would miss it): tmpfs / ramfs / overlay / nothing read = FAIL. Seams: `BKSHADING_SBC_DPKG_QUERY`;
+  the fakes' dpkg-query answers from a marker their apt-get creates, findmnt `--target` answers
+  `FAKE_BT_FSTYPE`. Tests: `test_bkshading_sbc_bluetooth_1556.py`. Live checks left to the rig step: an
+  adapter (`hci0`) present, and a pairing from the panel surviving a reboot (`[LongTermKey]` in `info`).
 - **Reaching the PP handheld from dev1:** dev1's own 10.77.8.0/23 route is the SNV LAN, so go through
   strih-pp: `ssh -o ProxyCommand='sshpass -p <pw> ssh -W %h:%p newlevel@strih-pp.remote.lan' root@<ip>`.
 - **The SBC journal is RAM-only** (`Storage=volatile`), so since issue 808's off-box section below it

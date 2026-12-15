@@ -157,7 +157,7 @@
 # resolves from dev1 (read 15.11.2026), so it dials 10.76.8.62 -- its DHCP 10.77.8.62 through the
 # companion-pp route, the address its win-grading-pp MCP answers on -- and OBS_FLEET_IDENTITY below
 # declares NOTEBOOKASUS. It is in NO facet: no watchdog polls it.
-OBS_FLEET="${OBS_FLEET:-strih-snv|10.77.9.202|linux-genlock|always
+OBS_FLEET="${OBS_FLEET:-strih-snv|10.77.9.22|linux-genlock|always
 stream-snv|10.77.9.204|linux-genlock|always
 imag|10.77.9.182|linux-genlock|retired
 resolume-snv|resolume.lan|windows-genlock|traveling
@@ -242,10 +242,12 @@ obs_fleet_host() {
 # caller stops by name instead of handing an empty host on (issue 1584 review: a `$(obs_fleet_host X)`
 # default turned a missing row into ssh `newlevel@`, a silent alarm, a plan for no box).
 obs_fleet_host_required() {
-  local name="${1:-}" tool="${2:-this tool}" var="${3:-}" h=""
+  local name="${1:-}" tool="${2:-this tool}" var="${3:-}" h="" what
   h="$(obs_fleet_host "$name")" || h=""
   if [ -z "$h" ]; then
-    echo "ERROR: ${tool}: the fleet list has no '${name}' row (scripts/lib/obs-fleet.sh, or the OBS_FLEET override)${var:+ and ${var} is unset} -- no address to dial, refusing an empty host (issue 1584)" >&2
+    what=" has no '${name}' row"
+    _obs_fleet_entry "$name" >/dev/null && what="'s '${name}' row has no address"
+    echo "ERROR: ${tool}: the fleet list${what} (scripts/lib/obs-fleet.sh, or the OBS_FLEET override)${var:+ and ${var} is unset} -- no address to dial, refusing an empty host (issue 1584)" >&2
     return 1
   fi
   printf '%s' "$h"

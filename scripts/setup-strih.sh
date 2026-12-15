@@ -65,7 +65,7 @@ fail() { echo -e "${RED}FAIL: $1${NC}" >&2; exit 1; }
 # shellcheck source=scripts/lib/obs-box-baseline.sh
 . "${HERE}/lib/obs-box-baseline.sh"   # issue 1357: the ONE OBS-box appliance baseline (the SAME lib setup-imag.sh runs)
 # shellcheck source=scripts/lib/remoteos-mcp.sh
-. "${HERE}/lib/remoteos-mcp.sh"   # issue 1361: the ONE remoteos-mcp venv install (with setup-imag.sh + setup-device.sh)
+. "${HERE}/lib/remoteos-mcp.sh"   # issue 1479: step 10 READS the agent remoteos-mcp owns (remoteos_mcp_owned_verdict)
 # shellcheck source=scripts/lib/obs-downstream-keyer.sh
 . "${HERE}/lib/obs-downstream-keyer.sh"   # issue 1361: the pinned Downstream Keyer OBS plugin (step 4c)
 # shellcheck source=scripts/lib/bundle-state-files.sh
@@ -555,13 +555,16 @@ else
 fi
 
 # ---------------------------------------------------------------------------------------------
-step 10 "RemoteOS MCP control-channel agent (venv /opt/remoteos-mcp-venv, shared scripts/lib/remoteos-mcp.sh)"
-# issue 1361: the SAME venv install the live strih-snv box runs, from the ONE shared lib setup-imag.sh and
-# setup-device.sh call too (the upstream install-linux.sh pip-installs into the SYSTEM python with
-# --break-system-packages; strih-snv runs a venv). Keeps the box's existing key (REMOTEOS_MCP_AUTH_KEY overrides), restarts the
-# agent only when the source / unit / key changed, and fails the run unless :8092 answers /health.
-remoteos_mcp_install "$DESKTOP_USER" desktop restart \
-  || fail "remoteos-mcp agent install failed -- see the remoteos-mcp line above (GH_TOKEN for a private fork; REMOTEOS_MCP_AUTH_KEY to pin the key)"
+step 10 "RemoteOS MCP control-channel agent (read-only: remoteos-mcp installs + upgrades it, never this script)"
+# issue 1479 (owner 14.12.2026, zbynekdrlik/remoteos-mcp#174): the agent on the OBS boxes is remoteos-mcp's -- its own
+# enroll installs, keys and upgrades it with its own updater -- so this step only READS it through the same owned
+# verdict verify-strih item 8 grades (active, /health ok + its version, an unauthenticated /mcp refused). A box
+# remoteos-mcp has not enrolled yet (a fresh setup) is a loud WARNING, never a failed run. The cams keep the install.
+_rm_verdict="$(remoteos_mcp_owned_verdict "$(systemctl is-active remoteos-mcp 2>/dev/null || true)" "$(remoteos_mcp_health_body)" "$(remoteos_mcp_unauth_code)")" || true
+case "$_rm_verdict" in
+  ok*) echo "  ok remoteos-mcp agent ${_rm_verdict#ok } (remoteos-mcp owns + upgrades it)" ;;
+  *) warn "  WARNING: remoteos-mcp agent: ${_rm_verdict#FAIL: } -- the agent is remoteos-mcp's: ask remoteos-mcp to enroll this box (their enroll, zbynekdrlik/remoteos-mcp#174); never install it here" ;;
+esac
 
 # ---------------------------------------------------------------------------------------------
 step 11 "OBS-box appliance baseline (issue 1357: the SAME lib as imag -- Xorg openbox kiosk, low-latency kernel, de-jitter, max-performance, power envelope)"

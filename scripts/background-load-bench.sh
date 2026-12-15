@@ -70,7 +70,9 @@ done
 BOX_HOST="${BACKGROUND_BENCH_HOST:-$(obs_fleet_host "$BOX" || true)}"
 [ -n "$BOX_HOST" ] || die 3 "the box '$BOX' is not in the obs fleet"
 [ "$(obs_fleet_class "$BOX" 2>/dev/null || echo linux-genlock)" = linux-genlock ] || die 3 "'$BOX' is not a Linux OBS box"
-STREAM_HOST="${STREAM_HOST:-$(obs_fleet_host stream-snv)}"
+# issue 1584: an explicit STREAM_HOST wins; a fleet list without the row stops the bench here by name (exit 3)
+STREAM_HOST="${STREAM_HOST:-}"
+[ -n "$STREAM_HOST" ] || STREAM_HOST="$(obs_fleet_host_required stream-snv background-load-bench.sh STREAM_HOST)" || exit 3
 camera_resolve cam2
 PAINTER_IP="${PAINTER_IP:-${CAMERA_IP:-}}"
 OBS_DIR="${BACKGROUND_BENCH_OBS_DIR:-$HERE}"

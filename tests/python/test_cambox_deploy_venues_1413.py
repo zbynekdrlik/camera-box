@@ -30,6 +30,8 @@ from ro_window_fakes_1407 import log, make_box, root, starts_on_rw  # noqa: E402
 from test_ro_window_sites_1407 import (  # noqa: E402
     _OLD_CAMERA_BOX, _SSHPASS, _camera_box_artifact, _log_file_tools,
 )
+# issue 1584: the SNV boxes' addresses come from their facts, never typed here.
+from snv_facts_1584 import STRIH_SNV  # noqa: E402
 
 _ROOT = pathlib.Path(__file__).resolve().parents[2]
 _LIB = _ROOT / "scripts" / "lib" / "dantesync-fleet.sh"
@@ -238,7 +240,7 @@ def test_deploy_default_path_still_dials_camera_resolve(tmp_path):
     # issue 1553: the home-rig deploy also reads the strih OBS log mark (newlevel@strih, read-only) to
     # record its camera restarts for the whole-session video gate; the CAMERA dials are what this pins
     assert {h for h in hosts if not h.startswith("newlevel@")} == {"root@10.77.9.62"}, hosts
-    assert {h for h in hosts if h.startswith("newlevel@")} <= {"newlevel@10.77.9.202"}, hosts
+    assert {h for h in hosts if h.startswith("newlevel@")} <= {f"newlevel@{STRIH_SNV}"}, hosts
     assert "FLEET ALIGNED: all of [cam2]" in proc.stdout, proc.stdout
 
 

@@ -1,14 +1,16 @@
 """issue 1417: setup-strih step 16f installs strih-tally, verify-strih item 42 grades it.
 
-Pinned here:
-  * the two system units (strih-tally.service from its @USER@ template, strih-tally-mdns.service
-    announcing atemrpi.local through avahi-publish from /etc/default/strih-tally);
-  * `strih_tally_install` (scripts/lib/strih-tally.sh): packages only when missing, the two python
-    files + both units + the default file (STRIH_TALLY_IP = the box's STRIH_IP) written only when they
-    differ, daemon-reload only after a write, try-restart of a running unit whose files changed, then
-    enable --now (or start, once enabled) -- tally is production function, not enable-only;
-  * `strih_tally_grade_rows` (4 rows): units + files, :9240 /state with obs_connected, atemrpi.local
-    resolving to exactly this box, the service's program scene equal to the strih OBS's own;
+Issue 1599: the service, its units and the firmware are the pinned tally release's (the units' own
+content is the tally project's, tested there); a fake release is served from file://
+(tests/python/tally_release_fake_1599.py). Pinned here:
+  * `strih_tally_install` (scripts/lib/strih-tally.sh): packages only when missing, the release's two
+    python files + both units (the template's User= filled) + the default file (STRIH_TALLY_IP = the
+    box's STRIH_IP) written only when they differ, daemon-reload only after a write, try-restart of a
+    running unit whose files changed, then enable --now (or start, once enabled) -- tally is
+    production function, not enable-only; a release that cannot be read fails before any write;
+  * `strih_tally_grade_rows` (6 rows): units + files against the release, :9240 /state with
+    obs_connected, atemrpi.local resolving to exactly this box, the firmware against the pin, the
+    light list, the service's program scene equal to the strih OBS's own;
   * the role gate (16f = the strih role only) and the setup / verify wiring within the line budget.
 
 Every bash run sources the libs under the caller's `set -euo pipefail`; values reach bash as
@@ -18,6 +20,7 @@ reader; a real local HTTP server for /state. No root, no rig.
 import http.server
 import json
 import os
+import shutil
 import socket
 import subprocess
 import threading
@@ -25,7 +28,9 @@ from pathlib import Path
 
 import pytest
 
-from test_tally_firmware_lib_1578 import _artifact
+from tally_release_fake_1599 import IMAGES, SERVICE, fake_release_env, served
+# issue 1584: the SNV boxes' addresses are read from their facts (the renumber), never typed here.
+from snv_facts_1584 import STRIH_SNV as STRIH  # noqa: E402
 
 REPO = Path(__file__).resolve().parent.parent.parent
 SCRIPTS = REPO / "scripts"
@@ -36,11 +41,10 @@ ROLE = SCRIPTS / "lib" / "obs-box-role.sh"
 PROVISION = SCRIPTS / "lib" / "strih-provision.sh"
 SETUP = SCRIPTS / "setup-strih.sh"
 VERIFY = SCRIPTS / "verify-strih.sh"
-UNIT_TPL = REPO / "systemd" / "strih-tally.service.in"
-MDNS_UNIT = REPO / "systemd" / "strih-tally-mdns.service"
 USER = "operator1"
 LEAKY = ("STRIH_LX_IP", "STRIH_LX_HOST", "STRIH_LX_DANTESYNC_ROLE", "STRIH_BOXES_DIR", "OBS_FLEET",
-         "CAMBOX_TALLY_WIFI_SSID", "CAMBOX_TALLY_WIFI_PASSWORD", "CAMBOX_TALLY_WIFI_OTA", "TALLY_FIRMWARE_DIR")
+         "CAMBOX_TALLY_WIFI_SSID", "CAMBOX_TALLY_WIFI_PASSWORD", "CAMBOX_TALLY_WIFI_OTA",
+         "TALLY_RELEASE_PIN_FILE", "TALLY_RELEASE_URL", "TALLY_RELEASE_CACHE")
 
 _FAKE_DPKG = """#!/bin/bash
 pkg="${@: -1}"
@@ -120,7 +124,7 @@ class Box:
         self.units.mkdir()
         self.default = tmp_path / "default" / "strih-tally"
         self.fwroot = tmp_path / "fwroot"                 # issue 1578 v3: firmware dir + conf prefix
-        self.artifact = _artifact(tmp_path / "artifact", ver=REPO.joinpath("tally/esp/FIRMWARE_VERSION").read_text().strip())
+        self.release = fake_release_env(tmp_path)         # issue 1599: the pinned tally release (fake)
         self.extra = {}
         self.server = None
         self.state_url = "http://127.0.0.1:%d/state" % _closed_port()
@@ -153,8 +157,8 @@ class Box:
             "STRIH_TALLY_RETRY_SLEEP": "0",
             "STRIH_TALLY_FW_ROOT": str(self.fwroot),
             "STRIH_TALLY_FW_OWNER": __import__("pwd").getpwuid(os.getuid()).pw_name,
-            "TALLY_FIRMWARE_DIR": str(self.artifact),
         })
+        e.update(self.release)
         e.update(self.extra)
         return e
 
@@ -202,31 +206,8 @@ def _healthy(box):
                      "tallies": ["10.77.9.50 ESP-3"],
                      "lights": [{"name": "ESP-3", "ip": "10.77.9.50", "id": 3, "src": "dip", "fw": 3}],
                      "duplicate_ids": {}})
-    (box.state / "resolve").write_text("atemrpi.local\t10.77.9.202\n")
+    (box.state / "resolve").write_text(f"atemrpi.local\t{STRIH}\n")
     (box.state / "obs-program").write_text("Cam 3\n")
-
-
-# --- the units ---------------------------------------------------------------------------------------
-
-def test_the_tally_unit_template_runs_the_installed_service_as_the_operator():
-    t = UNIT_TPL.read_text()
-    assert t.count("User=@USER@") == 1
-    assert "ExecStart=/usr/bin/python3 /usr/local/lib/camera-box/strih_tally.py --port 9240 --obs ws://127.0.0.1:4455" in t
-    assert "Restart=always" in t and "WantedBy=multi-user.target" in t
-
-
-def test_both_units_are_hardened():
-    for unit in (UNIT_TPL, MDNS_UNIT):
-        t = unit.read_text()
-        for line in ("NoNewPrivileges=yes", "ProtectSystem=strict", "ProtectHome=yes", "PrivateTmp=yes"):
-            assert line + "\n" in t, (unit.name, line)
-
-
-def test_the_mdns_unit_announces_atemrpi_local_at_the_box_ip():
-    t = MDNS_UNIT.read_text()
-    assert "EnvironmentFile=/etc/default/strih-tally" in t
-    assert "ExecStart=/usr/bin/avahi-publish -a -R atemrpi.local ${STRIH_TALLY_IP}" in t
-    assert "Requires=avahi-daemon.service" in t and "Restart=always" in t
 
 
 # --- setup-strih step 16f -----------------------------------------------------------------------------
@@ -235,12 +216,13 @@ def test_a_first_install_writes_everything_reloads_and_starts_both_units(box):
     r = box.install()
     assert r.returncode == 0, r.stderr
     for name in ("strih_tally.py", "strih_tally_decision.py"):
-        assert (box.prefix / name).read_bytes() == (SCRIPTS / name).read_bytes()
+        assert (box.prefix / name).read_text() == SERVICE["scripts/" + name]
         assert oct((box.prefix / name).stat().st_mode & 0o777) == "0o644"
     unit = (box.units / "strih-tally.service").read_text()
-    assert "User=%s\n" % USER in unit and "@USER@" not in unit
-    assert (box.units / "strih-tally-mdns.service").read_bytes() == MDNS_UNIT.read_bytes()
-    assert box.default.read_text() == "STRIH_TALLY_IP=10.77.9.202\n"
+    assert unit == SERVICE["systemd/strih-tally.service.in"].replace("User=@USER@", "User=%s" % USER)
+    assert (box.units / "strih-tally-mdns.service").read_text() == SERVICE["systemd/strih-tally-mdns.service"]
+    assert "the tally release v9.9.9" in r.stdout
+    assert box.default.read_text() == f"STRIH_TALLY_IP={STRIH}\n"
     calls = box.calls()
     assert "systemctl daemon-reload" in calls
     assert "systemctl enable --now strih-tally.service strih-tally-mdns.service" in calls
@@ -270,21 +252,26 @@ def test_a_second_install_writes_nothing_and_does_not_reload(box):
 
 def test_a_changed_service_file_restarts_only_the_tally_unit(box, tmp_path):
     assert box.install().returncode == 0
-    repo = tmp_path / "repo"
-    (repo / "scripts").mkdir(parents=True)
-    (repo / "systemd").mkdir()
-    for name in ("strih_tally.py", "strih_tally_decision.py"):
-        (repo / "scripts" / name).write_bytes((SCRIPTS / name).read_bytes())
-    (repo / "scripts" / "strih_tally.py").write_text((SCRIPTS / "strih_tally.py").read_text() + "\n# changed\n")
-    for unit in (UNIT_TPL, MDNS_UNIT):
-        (repo / "systemd" / unit.name).write_bytes(unit.read_bytes())
+    # the next pin: a release whose strih_tally.py changed
+    box.release = fake_release_env(tmp_path, version="9.9.10", name="next-release",
+                                   service={"scripts/strih_tally.py": SERVICE["scripts/strih_tally.py"] + "# changed\n"})
     box.reset_calls()
-    r = box.install(repo=repo)
+    r = box.install()
     assert r.returncode == 0, r.stderr
     calls = box.calls()
     assert "systemctl daemon-reload" in calls
     assert "systemctl try-restart strih-tally.service" in calls
     assert calls.index("systemctl daemon-reload") < calls.index("systemctl try-restart strih-tally.service")
+    assert (box.prefix / "strih_tally.py").read_text().endswith("# changed\n")
+
+
+def test_a_release_that_cannot_be_read_fails_before_any_write(box):
+    shutil.rmtree(served(box.release))
+    r = box.install()
+    assert r.returncode != 0
+    assert "the pinned tally release could not be read" in r.stderr and "never another build" in r.stderr
+    assert not (box.units / "strih-tally.service").exists() and not box.prefix.exists()
+    assert box.calls() == []
 
 
 def test_missing_packages_are_installed_and_an_apt_failure_fails_the_step(box):
@@ -331,9 +318,25 @@ def test_units_not_running_or_drifted_files_fail(box):
     assert rows[0][0] == "FAIL" and "strih_tally.py=differs" in rows[0][1]
 
 
+def test_files_off_the_pin_or_an_unreadable_release_fail_the_units_row(box, tmp_path):
+    _healthy(box)
+    rows = box.rows()
+    assert rows[0][0] == "OK" and "the tally release v9.9.9" in rows[0][1], rows[0]
+    # the pin moves on: the box still runs the old release's files
+    box.release = fake_release_env(tmp_path, version="9.9.10", name="next-release",
+                                   service={"systemd/strih-tally-mdns.service": "[Service]\n# changed\n"})
+    rows = box.rows()
+    assert rows[0][0] == "FAIL" and "strih-tally-mdns.service=differs" in rows[0][1], rows[0]
+    shutil.rmtree(served(box.release))
+    shutil.rmtree(box.release["TALLY_RELEASE_CACHE"])          # nor in the tree's cache: unreadable
+    rows = box.rows()
+    assert len(rows) == 6
+    assert rows[0][0] == "FAIL" and "release-unreadable" in rows[0][1], rows[0]
+
+
 @pytest.mark.parametrize("resolved, word", [
     ("atemrpi.local\t10.77.9.77\n", "10.77.9.77"),
-    ("atemrpi.local\t10.77.9.202\natemrpi.local\t10.77.9.77\n", "10.77.9.77"),
+    (f"atemrpi.local\t{STRIH}\natemrpi.local\t10.77.9.77\n", "10.77.9.77"),
     ("", "does not resolve"),
 ])
 def test_atemrpi_local_must_resolve_to_exactly_this_box(box, resolved, word):
@@ -452,12 +455,11 @@ def test_a_changed_ota_password_restarts_the_running_service(box):
     assert not any("try-restart" in c for c in box.calls()), box.calls()
 
 
-def test_no_artifact_is_a_warning_and_the_firmware_row_fails(box):
-    box.extra = {"TALLY_FIRMWARE_DIR": str(box.tmp / "nothing-here")}
-    (box.tmp / "nothing-here").mkdir()
+def test_no_firmware_asset_is_a_warning_and_the_firmware_row_fails(box):
+    (served(box.release) / "tally-firmware-v9.9.9.tar.gz").unlink()
     r = box.install()
     assert r.returncode == 0, r.stderr
-    assert "WARNING: no tally-firmware artifact" in r.stdout
+    assert "WARNING: the pinned tally firmware could not be fetched" in r.stdout
     assert (box.fwroot / "etc/camera-box/tally-wifi.conf").is_file()   # the credential exists anyway
     _healthy(box)
     row = box.rows()[3]
@@ -468,7 +470,24 @@ def test_an_older_installed_firmware_fails_the_firmware_row(box):
     _healthy(box)
     (box.fwroot / "usr/local/lib/camera-box/tally/FIRMWARE_VERSION").write_text("1\n")
     row = box.rows()[3]
-    assert row[0] == "FAIL" and "v1 installed" in row[1], row
+    assert row[0] == "FAIL" and "v1 installed" in row[1] and "the tally pin v9.9.9 carries v3" in row[1], row
+
+
+def test_an_installed_image_that_is_not_the_pins_fails_the_firmware_row(box):
+    _healthy(box)
+    rows = box.rows()
+    assert rows[3][0] == "OK" and "v3 of the tally release v9.9.9" in rows[3][1], rows[3]
+    (box.fwroot / "usr/local/lib/camera-box/tally" / IMAGES[1]).write_bytes(b"\xe9another build")
+    row = box.rows()[3]
+    assert row[0] == "FAIL" and IMAGES[1] + " is not the pinned image" in row[1], row
+
+
+def test_a_changed_flasher_fails_the_firmware_row(box):
+    _healthy(box)
+    esptool = box.fwroot / "usr/local/lib/camera-box/tally/flasher/esptool.py"
+    esptool.write_text("# another esptool\n")
+    row = box.rows()[3]
+    assert row[0] == "FAIL" and "is not the pinned release's" in row[1], row
 
 
 def test_two_lights_with_one_id_fail_the_lights_row(box):

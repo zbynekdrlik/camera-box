@@ -85,7 +85,11 @@ esac
 # -- config (all env-overridable) ---------------------------------------------------------------
 # The box whose OBS log carries the per-camera `received=` counters, as "name|ip". strih receives the
 # RAW camera NDI at its native delivery rate; stream only sees 2ME PGM (30 fps) + interkom.
-CADENCE_BOX="${CADENCE_BOX:-strih|$(obs_fleet_host strih-snv)}"  # issue 1584: the fleet fact
+# issue 1584: the fleet fact. An explicit CADENCE_BOX wins; a fleet list without the row is named here,
+# leaves the address empty and main refuses the pass (FATAL) -- never a log read of an empty host.
+if [ -z "${CADENCE_BOX:-}" ]; then
+  CADENCE_BOX="strih|$(obs_fleet_host_required strih-snv cadence-alert-watchdog.sh CADENCE_BOX)" || :
+fi
 CADENCE_NAME="${CADENCE_BOX%%|*}"; CADENCE_IP="${CADENCE_BOX##*|}"
 # Watched source names on the box, ';'-separated (names contain spaces). SET THIS to the strih
 # labels of the currently-active cameras at enable time (like FROZEN_INPUT_SOURCES) -- the default is
@@ -356,6 +360,11 @@ handle_source() {
 main() {
   log "pass start (dry_run=$DRY_RUN, box='$CADENCE_BOX', expected=${CADENCE_EXPECTED_FPS}±${CADENCE_TOLERANCE_FPS} fps, sources='$CADENCE_SOURCES')"
   require_tools || { log "pass end (aborted: missing required tools)"; return 3; }
+  if [ -z "$CADENCE_IP" ]; then
+    log "FATAL: no address for the $CADENCE_NAME box (CADENCE_BOX='$CADENCE_BOX') -- refusing to run (an empty host reads every pass blind and never pages a wrong cadence, issue 1584)"
+    log "pass end (aborted: no box address)"
+    return 3
+  fi
 
   # No-double-page guard: the box hosting the camera inputs must be reachable per issue-1001's OWN
   # on-disk state, else issue-1001 already owns the page -> box_reachable=0 -> every source SKIPs.

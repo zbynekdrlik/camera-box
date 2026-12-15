@@ -58,7 +58,10 @@ case "${1:-}" in
 esac
 
 # -- config (all env-overridable) ---------------------------------------------------------------
-STRIH="${STRIH:-$(obs_fleet_host strih-snv)}"         # the box whose program renders the leg
+STRIH="${STRIH:-}"                                     # the box whose program renders the leg
+# issue 1584: else strih-snv's fleet fact; a fleet list without the row is named here and every pass
+# reads unknown (measure below) -- never an OBS-WS read of an empty host.
+[ -n "$STRIH" ] || STRIH="$(obs_fleet_host_required strih-snv cg-bridge-alert-watchdog.sh STRIH)" || STRIH=""
 OBS_PW="${OBS_PASSWORD:-}"
 REFERENCE="${CG_BRIDGE_REFERENCE:-cg}"                  # the upstream NDI input (RESOLUME-SNV (cg-obs))
 SUBJECT="${CG_BRIDGE_SUBJECT:-spout CG}"                # its Spout republish (sender "Arena - cg-bridge")
@@ -83,6 +86,11 @@ log() { printf '%s [cg-bridge-alert-watchdog] %s\n' "$(date '+%Y-%m-%dT%H:%M:%S%
 # Bounded by `timeout`; the rc is classified purely below. A WS/connectivity failure (or the probe's
 # own UNKNOWN=4) classifies as "nothing to decide", NEVER a false alert.
 measure() {
+  if [ -z "$STRIH" ]; then
+    PROBE_OUT="no strih address (issue 1584: the missing fleet row is named above) -- nothing read"
+    PROBE_RC=2
+    return 0
+  fi
   local min_arg=()
   [ -n "$MIN_MEAN" ] && min_arg=(--min-mean "$MIN_MEAN")
   PROBE_OUT="$(timeout "$PROBE_TIMEOUT" python3 "$HERE/obs_phase2.py" republish-black-check \

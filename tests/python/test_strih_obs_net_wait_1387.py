@@ -35,6 +35,8 @@ for p in (str(HERE), str(SCRIPTS)):
         sys.path.insert(0, p)
 
 import test_strih_jxs_verify_1387 as tv  # noqa: E402  (the window lines from the SHIPPED C format)
+# issue 1584: the SNV boxes' addresses are read from their facts (the renumber), never typed here.
+from snv_facts_1584 import STRIH_SNV as STRIH  # noqa: E402
 
 
 def _run(script, *args, env=None, cwd=None):
@@ -59,13 +61,13 @@ def _fake_tools(tmp_path, appear_after, route_after=None):
         f'c=$(cat "{tmp_path}/calls")\n'
         'case "$*" in\n'
         f'  *route*) if [ {route_after} -ge 0 ] && [ "$c" -gt {route_after} ]; then\n'
-        '      echo "10.77.8.0/23 dev enp7s0 proto kernel scope link src 10.77.9.202 metric 100"; fi\n'
+        f'      echo "10.77.8.0/23 dev enp7s0 proto kernel scope link src {STRIH} metric 100"; fi\n'
         '    echo "default via 10.77.8.1 dev enp7s0 proto static metric 100"; exit 0 ;;\n'
         'esac\n'
         f'echo $((c + 1)) > "{tmp_path}/calls"\n'
         'echo "1: lo    inet 127.0.0.1/8 scope host lo"\n'
         f'if [ {appear_after} -ge 0 ] && [ "$c" -ge {appear_after} ]; then\n'
-        '  echo "2: enp7s0    inet 10.77.9.202/23 brd 10.77.9.255 scope global noprefixroute enp7s0"\n'
+        f'  echo "2: enp7s0    inet {STRIH}/23 brd 10.77.9.255 scope global noprefixroute enp7s0"\n'
         'fi\n')
     (bin_ / "sleep").write_text(f'#!/bin/bash\necho "$*" >> "{tmp_path}/slept"\n')
     for f in ("ip", "sleep"):
@@ -81,40 +83,42 @@ def _wait(tmp_path, ip, bound, appear_after, route_after=None):
 def test_an_address_without_its_route_is_not_up(tmp_path):
     """ENETUNREACH is a missing ROUTE: NetworkManager adds a noprefixroute address before the prefix route
     (review finding), so the address alone must not end the wait."""
-    r = _wait(tmp_path / "a", "10.77.9.202", 5, 0, route_after=-1)
+    r = _wait(tmp_path / "a", STRIH, 5, 0, route_after=-1)
     assert r.stdout.splitlines()[-1:] == ["RC=1"], r.stdout + r.stderr
-    r = _wait(tmp_path / "b", "10.77.9.202", 120, 0, route_after=2)
+    r = _wait(tmp_path / "b", STRIH, 120, 0, route_after=2)
     assert r.stdout.splitlines()[-1:] == ["RC=0"], r.stdout + r.stderr
     assert "after 2 s" in r.stdout, r.stdout
 
 
 def test_an_address_already_up_returns_at_once(tmp_path):
-    r = _wait(tmp_path, "10.77.9.202", 120, 0)
+    r = _wait(tmp_path, STRIH, 120, 0)
     assert r.stdout.splitlines()[-1:] == ["RC=0"], r.stdout + r.stderr
-    assert "10.77.9.202" in r.stdout and "up" in r.stdout
+    assert STRIH in r.stdout and "up" in r.stdout
     assert not (tmp_path / "slept").exists()
 
 
 def test_an_address_that_comes_later_is_waited_for(tmp_path):
-    r = _wait(tmp_path, "10.77.9.202", 120, 4)
+    r = _wait(tmp_path, STRIH, 120, 4)
     assert r.stdout.splitlines()[-1:] == ["RC=0"], r.stdout + r.stderr
     assert (tmp_path / "slept").read_text().splitlines() == ["1"] * 4
     assert "after 4 s" in r.stdout, r.stdout
 
 
 def test_an_address_that_never_comes_gives_up_at_the_bound(tmp_path):
-    r = _wait(tmp_path, "10.77.9.202", 5, -1)
+    r = _wait(tmp_path, STRIH, 5, -1)
     assert r.stdout.splitlines()[-1:] == ["RC=1"], r.stdout + r.stderr
     assert len((tmp_path / "slept").read_text().splitlines()) == 5
 
 
 def test_a_prefix_of_another_address_is_not_the_rig_address(tmp_path):
-    r = _wait(tmp_path, "10.77.9.20", 2, 0)  # " 10.77.9.20/" never matches " 10.77.9.202/"
+    prefix = STRIH[:-1]   # issue 1584: a proper prefix of the fake box's address (the fact)
+    assert STRIH.startswith(prefix) and prefix != STRIH
+    r = _wait(tmp_path, prefix, 2, 0)  # " <prefix>/" never matches " <address>/"
     assert r.stdout.splitlines()[-1:] == ["RC=1"], r.stdout
 
 
 def test_no_or_a_malformed_address_is_not_waited_for(tmp_path):
-    for ip in ("", "10.77.9", "10.77.9.202; reboot", "a.b.c.d"):
+    for ip in ("", "10.77.9", f"{STRIH}; reboot", "a.b.c.d"):
         r = _wait(tmp_path, ip, 120, -1)
         assert r.stdout.splitlines()[-1:] == ["RC=2"], (ip, r.stdout)
     assert not (tmp_path / "slept").exists()
@@ -134,7 +138,7 @@ def test_the_launcher_waits_before_it_launches_obs_and_never_stops_on_a_timeout(
 def test_the_drop_in_hands_the_rig_address_to_the_launcher():
     r = _run(f'. "{PROVISION}"\nstrih_obs_box_facts_dropin_text')
     assert r.returncode == 0, r.stderr
-    assert 'Environment="STRIH_RIG_IP=10.77.9.202"\n' in r.stdout, r.stdout
+    assert f'Environment="STRIH_RIG_IP={STRIH}"\n' in r.stdout, r.stdout
 
 
 def _dropin_row(tmp_path, text):
@@ -152,10 +156,10 @@ def _dropin_row(tmp_path, text):
 
 def test_verify_grades_the_drop_in_that_carries_the_rig_address(tmp_path):
     good = ('[Service]\nEnvironment="STRIH_OBS_PROFILE=strih-snv"\nEnvironment="STRIH_OBS_COLLECTION=strih-snv"\n'
-            'Environment="STRIH_RIG_IP=10.77.9.202"\n')
+            f'Environment="STRIH_RIG_IP={STRIH}"\n')
     rows = _dropin_row(tmp_path / "a", good)
-    assert len(rows) == 1 and rows[0].startswith("PASS (obs-net-wait)") and "10.77.9.202" in rows[0], rows
-    old = good.replace('Environment="STRIH_RIG_IP=10.77.9.202"\n', "")
+    assert len(rows) == 1 and rows[0].startswith("PASS (obs-net-wait)") and STRIH in rows[0], rows
+    old = good.replace(f'Environment="STRIH_RIG_IP={STRIH}"\n', "")
     rows = _dropin_row(tmp_path / "b", old)
     assert len(rows) == 1 and rows[0].startswith("FAIL (obs-net-wait)") and "setup-strih.sh step 8" in rows[0], rows
     assert _dropin_row(tmp_path / "c", None)[0].startswith("FAIL (obs-net-wait)")

@@ -2,7 +2,8 @@
 
 The owner's answer replaces the 30.11.2026 "every PC's Dante leg is DHCP" rule for SNV only; PP stays DHCP.
 camera-box writes and grades the declared address instead of a lease. The fact gains a third form beside
-`dhcp:<subnet>`: `static:<A.B.C.D>/24`. The SNV fact files stay on `dhcp:` until each PC's renumber window.
+`dhcp:<subnet>`: `static:<A.B.C.D>/24`. An SNV fact file stays on `dhcp:` until its PC's renumber window (strih-snv
+moved 14.12.2026). These tests edit strih-snv's DHCP shape (vban_leg_fakes_1439.STRIH_SNV_PRE_1584) to `static:`.
 
 What this pins:
   * the loader takes `static:<addr>/24` on a Dante leg of an `snv` box, refuses it on any other venue, on a

@@ -13,6 +13,8 @@ import pathlib
 import sys
 
 import pytest
+# issue 1584: the SNV boxes' addresses are read from their facts (the renumber), never typed here.
+from snv_facts_1584 import STREAM_SNV as STREAM, STRIH_SNV as STRIH  # noqa: E402
 
 _MOD_PATH = pathlib.Path(__file__).resolve().parents[2] / "scripts" / "obs_phase2.py"
 _spec = importlib.util.spec_from_file_location("obs_phase2_rbc", _MOD_PATH)
@@ -26,7 +28,7 @@ class _FakeWS:
         pass
 
 
-def _args(strih_host="10.77.9.202", stream_host="10.77.9.204", password=""):
+def _args(strih_host=STRIH, stream_host=STREAM, password=""):
     return argparse.Namespace(strih_host=strih_host, stream_host=stream_host, password=password)
 
 
@@ -46,11 +48,11 @@ def test_rig_busy_check_subcommand_parses_and_dispatches(monkeypatch):
     monkeypatch.setattr(
         sys, "argv",
         ["obs_phase2.py", "rig-busy-check",
-         "--strih-host", "10.77.9.202", "--stream-host", "10.77.9.204", "--password", "secret"],
+         "--strih-host", STRIH, "--stream-host", STREAM, "--password", "secret"],
     )
     obs_phase2.main()
     assert captured == {
-        "strih_host": "10.77.9.202", "stream_host": "10.77.9.204", "password": "secret",
+        "strih_host": STRIH, "stream_host": STREAM, "password": "secret",
     }
 
 
@@ -75,8 +77,8 @@ def test_rig_busy_check_subcommand_defaults_host_and_password(monkeypatch):
     monkeypatch.setattr(obs_phase2, "rig_busy_check", fake_rig_busy_check)
     monkeypatch.setattr(sys, "argv", ["obs_phase2.py", "rig-busy-check"])
     obs_phase2.main()
-    assert captured["strih_host"] == "10.77.9.202"
-    assert captured["stream_host"] == "10.77.9.204"
+    assert captured["strih_host"] == STRIH
+    assert captured["stream_host"] == STREAM
     assert captured["password"] == ""
 
 
@@ -91,7 +93,7 @@ def _fake_rpc_factory(strih_stream_active, strih_record_active, stream_stream_ac
         return _FakeWS()
 
     def fake_rpc(ws, rtype, rdata=None, ignore_err=False, timeout_s=None):
-        is_strih = current["host"] == "10.77.9.202"
+        is_strih = current["host"] == STRIH
         if rtype == "GetStreamStatus":
             active = strih_stream_active if is_strih else stream_stream_active
         elif rtype == "GetRecordStatus":
@@ -172,7 +174,7 @@ def _fake_rpc_factory_with_timecode(strih_stream, strih_record, strih_tc,
         return _FakeWS()
 
     def fake_rpc(ws, rtype, rdata=None, ignore_err=False, timeout_s=None):
-        is_strih = current["host"] == "10.77.9.202"
+        is_strih = current["host"] == STRIH
         if rtype == "GetStreamStatus":
             return {"outputActive": strih_stream if is_strih else stream_stream}
         elif rtype == "GetRecordStatus":
@@ -240,7 +242,7 @@ def test_rig_busy_check_strih_unreachable_fails_closed_exit_3(monkeypatch, capsy
     # #651: keep this fail-closed test fast — no real retry backoff sleep.
     monkeypatch.setattr(obs_phase2, "RIG_BUSY_QUERY_RETRY_SLEEP_S", 0)
     def fake_conn(host, password=""):
-        if host == "10.77.9.202":
+        if host == STRIH:
             raise ConnectionRefusedError("no route to host")
         return _FakeWS()
 
@@ -257,14 +259,14 @@ def test_rig_busy_check_strih_unreachable_fails_closed_exit_3(monkeypatch, capsy
     out = json.loads(capsys.readouterr().out)
     # Never silently reported as busy=false when a box could not be observed.
     assert out["busy"] is None
-    assert any("10.77.9.202" in r for r in out["reasons"])
+    assert any(STRIH in r for r in out["reasons"])
 
 
 def test_rig_busy_check_stream_unreachable_fails_closed_exit_3(monkeypatch, capsys):
     # #651: keep this fail-closed test fast — no real retry backoff sleep.
     monkeypatch.setattr(obs_phase2, "RIG_BUSY_QUERY_RETRY_SLEEP_S", 0)
     def fake_conn(host, password=""):
-        if host == "10.77.9.204":
+        if host == STREAM:
             raise TimeoutError("connect timed out")
         return _FakeWS()
 
@@ -280,7 +282,7 @@ def test_rig_busy_check_stream_unreachable_fails_closed_exit_3(monkeypatch, caps
     assert exc_info.value.code == 3
     out = json.loads(capsys.readouterr().out)
     assert out["busy"] is None
-    assert any("10.77.9.204" in r for r in out["reasons"])
+    assert any(STREAM in r for r in out["reasons"])
 
 
 def test_rig_busy_check_both_unreachable_reports_both_and_exits_3(monkeypatch, capsys):
@@ -309,7 +311,7 @@ def test_rig_busy_check_retries_on_transient_connection_refused_then_succeeds(mo
     attempts = {"stream": 0}
 
     def fake_conn(host, password=""):
-        if host == "10.77.9.204":
+        if host == STREAM:
             attempts["stream"] += 1
             if attempts["stream"] == 1:
                 raise ConnectionRefusedError("[Errno 111] Connection refused")
@@ -335,7 +337,7 @@ def test_rig_busy_check_exhausts_retries_then_still_fails_closed(monkeypatch, ca
     attempts = {"strih": 0}
 
     def fake_conn(host, password=""):
-        if host == "10.77.9.202":
+        if host == STRIH:
             attempts["strih"] += 1
             raise ConnectionRefusedError("[Errno 111] Connection refused")
         return _FakeWS()
@@ -352,7 +354,7 @@ def test_rig_busy_check_exhausts_retries_then_still_fails_closed(monkeypatch, ca
     assert exc_info.value.code == 3
     out = json.loads(capsys.readouterr().out)
     assert out["busy"] is None
-    assert any("10.77.9.202" in r for r in out["reasons"])
+    assert any(STRIH in r for r in out["reasons"])
     # 1 initial attempt + RIG_BUSY_QUERY_RETRIES retries, every one exhausted before giving up.
     assert attempts["strih"] == 1 + obs_phase2.RIG_BUSY_QUERY_RETRIES
 
@@ -364,7 +366,7 @@ def test_rig_busy_check_retry_sleeps_the_configured_backoff_between_attempts(mon
     attempts = {"strih": 0}
 
     def fake_conn(host, password=""):
-        if host == "10.77.9.202":
+        if host == STRIH:
             attempts["strih"] += 1
             if attempts["strih"] == 1:
                 raise ConnectionRefusedError("no route to host")

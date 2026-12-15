@@ -179,10 +179,28 @@ fn the_e2e_rest_endpoints_and_the_camera_link_stand_in_the_rest_contract() {
 fn camera_box_no_longer_builds_bkshading() {
     let cargo = read("Cargo.toml");
     assert!(!cargo.contains("bkshading/"), "no workspace member");
-    assert!(
-        !cargo.contains("members"),
-        "the appliance is the only member"
-    );
+    // Issue 1602 adds the first non-appliance member (crates/mediabox-status, the media-box agent).
+    // What this test guards is that bkshading is no member: every listed member lives under crates/
+    // and none of them is a shading crate. The array is read to its closing bracket, so a members
+    // list written over several lines is checked too.
+    assert!(cargo.matches("\nmembers").count() <= 1, "one members key");
+    if let Some(at) = cargo.find("\nmembers") {
+        let rest = &cargo[at..];
+        let open = rest.find('[').expect("members = [");
+        let close = open + rest[open..].find(']').expect("the members array closes");
+        let members: Vec<&str> = rest[open + 1..close]
+            .lines()
+            .map(|l| l.split('#').next().unwrap_or(""))
+            .flat_map(|l| l.split(','))
+            .map(|m| m.trim().trim_matches('"'))
+            .filter(|m| !m.is_empty())
+            .collect();
+        assert!(!members.is_empty(), "a members key lists its members");
+        for m in members {
+            assert!(m.starts_with("crates/"), "a member outside crates/: {m}");
+            assert!(!m.contains("shading"), "a shading member: {m}");
+        }
+    }
     let ci = read(".github/workflows/ci.yml");
     assert!(!ci.contains("  bkshading:"), "no bkshading job");
     assert!(!ci.contains("bkshading-windows"), "no bkshading job");

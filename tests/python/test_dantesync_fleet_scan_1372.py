@@ -7,6 +7,8 @@ import os
 import re
 import subprocess
 from pathlib import Path
+# issue 1584: the SNV boxes' addresses are read from their facts (the renumber), never typed here.
+from snv_facts_1584 import STRIH_SNV as STRIH  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[2]
 SCRIPTS = REPO / "scripts"
@@ -67,7 +69,7 @@ def test_the_gate_names_a_node_outside_the_fleet_and_never_fails_on_it(tmp_path)
     assert "10.77.9.231" in r.stdout and "stray-pc.lan" in r.stdout and "OUTSIDE-FLEET" in r.stdout
     assert "DANTESYNC-FLEET ALARM" in r.stderr and "10.77.9.231" in r.stderr
     assert r.returncode == clean.returncode, "report-only: the unknown node never changes the gate result"
-    assert "--known" in args and "10.77.9.202" in args  # the fleet targets are passed as known
+    assert "--known" in args and STRIH in args  # the fleet targets are passed as known
     # every fleet row is known, also one the gate SKIPPED this run (a `reach` node away, live 13.10.2026:
     # resolume-pp read OUTSIDE-FLEET while it was skipped as unreachable)
     # issue 1487: + the hosts dsync grades and upgrades itself (DSYNC_FLEET_HANDED_OVER; resolume-pp

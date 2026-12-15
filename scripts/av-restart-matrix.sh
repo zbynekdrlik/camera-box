@@ -164,8 +164,12 @@ SOAK="${AV_MATRIX_SOAK:-$HERE/av-soak.sh}"
 OBS_DIR="${AV_SOAK_OBS_DIR:-$HERE}"
 # the stream program the matrix requires and never changes (the soak's own name source, issue 1380)
 STREAM_DEV_SCENE="${STREAM_PROG_SCENE:-$STREAM_DEV_SCENE_DEFAULT}"
-STRIH_HOST="${STRIH_HOST:-$(obs_fleet_host strih-snv)}"
-STREAM_HOST="${STREAM_HOST:-$(obs_fleet_host stream-snv)}"
+# issue 1584: an explicit STRIH_HOST / STREAM_HOST wins; a fleet list without the row stops the matrix here
+# by name (exit 3), before anything is dialled -- never an empty host, never a silent `set -e` death
+STRIH_HOST="${STRIH_HOST:-}"
+[ -n "$STRIH_HOST" ] || STRIH_HOST="$(obs_fleet_host_required strih-snv av-restart-matrix.sh STRIH_HOST)" || exit 3
+STREAM_HOST="${STREAM_HOST:-}"
+[ -n "$STREAM_HOST" ] || STREAM_HOST="$(obs_fleet_host_required stream-snv av-restart-matrix.sh STREAM_HOST)" || exit 3
 # issue 1474: restart (the Linux stream-snv: strih-obs.service, like strih-obs) | supervisor (Windows)
 STREAM_OBS_MODE="$(av_matrix_stream_obs_mode "$STREAM_HOST")"
 OBS_TIMEOUT_S="${AV_SOAK_OBS_TIMEOUT_S:-30}"

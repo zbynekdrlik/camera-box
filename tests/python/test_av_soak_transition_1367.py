@@ -211,8 +211,8 @@ def test_the_plan_names_the_cut_selection_and_its_restore(rig):
     r = _soak(env, "--plan")
     assert r.returncode == 0, r.stderr
     out = r.stdout
-    cut = out.find("transition-cut --host 10.77.9.202")
-    restore = out.find("transition-restore --host 10.77.9.202")
+    cut = out.find(f"transition-cut --host {STRIH}")
+    restore = out.find(f"transition-restore --host {STRIH}")
     burns_on = out.find("obs_burn_filter.py add")
     assert cut != -1 and restore != -1, out
     assert cut < burns_on, "the plan selects Cut before the burns"

@@ -70,8 +70,23 @@ fn decide(ver: &str, bin: &str, tag_sha: &str, head: &str) -> String {
 #[test]
 fn a_binary_built_from_the_merge_commit_passes_the_check() {
     assert_eq!(check("1.8.31", "1.8.31+g77cb6cb8c0", MERGE), "rc=0 OK");
-    // a build from before issue 1593 names no commit and is checked on its version alone
-    assert_eq!(check("1.8.31", "1.8.31", MERGE), "rc=0 OK");
+}
+
+#[test]
+fn a_binary_that_names_no_commit_is_refused() {
+    // Every build carries build.rs's `+g<commit>` since issue 1593, so a bare `X.Y.Z` is a binary whose
+    // stamping regressed (or one from before 1593): its commit cannot be proven, so it is never released
+    // (review of release 1.8.32, PR 1596 comment 7705291554).
+    let out = check("1.8.31", "1.8.31", MERGE);
+    assert!(
+        out.starts_with("rc=1 FAIL:") && out.contains("names no commit"),
+        "{out}"
+    );
+    let out = decide("1.8.31", "1.8.31", "", MERGE);
+    assert!(
+        out.starts_with("rc=1 FAIL:") && out.contains("names no commit"),
+        "{out}"
+    );
 }
 
 #[test]

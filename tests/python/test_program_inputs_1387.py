@@ -31,7 +31,9 @@ RIG = SCRIPTS / "rig-mode.sh"
 SOAK = SCRIPTS / "av-soak.sh"
 BOXES = SCRIPTS / "strih-boxes"
 
-SNV_STRIH, SNV_STREAM = "10.77.9.202", "10.77.9.204"
+# issue 1584: the SNV boxes' addresses are read from their facts (the renumber), never typed here.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from snv_facts_1584 import STREAM_SNV as SNV_STREAM, STRIH_SNV as SNV_STRIH  # noqa: E402
 NOWHERE_A, NOWHERE_B = "192.0.2.10", "192.0.2.11"
 
 # the harness never inherits a resolved state or an override from the runner's environment
@@ -412,7 +414,7 @@ def test_a_camera_moved_off_its_declared_input_aborts(tmp_path):
 
 
 def test_an_unreachable_obs_aborts(tmp_path):
-    rows = {SNV_STRIH: "NOTE (jxs-inputs) OBS WebSocket 10.77.9.202:4455 not reachable (refused)", SNV_STREAM: GOOD_STREAM}
+    rows = {SNV_STRIH: f"NOTE (jxs-inputs) OBS WebSocket {SNV_STRIH}:4455 not reachable (refused)", SNV_STREAM: GOOD_STREAM}
     r, _calls, _out = _preflight(tmp_path, rows)
     assert "RC=1" in r.stdout and "needs the box's OBS answering" in r.stderr
 
@@ -646,7 +648,7 @@ def _rpc(ws, req, data):
         raise RuntimeError("no input")
     return {{"inputSettings": {{"ndi_source_name": B[data["inputName"]]}}}}
 """)
-    return subprocess.run([sys.executable, "-", "10.77.9.202", "CAM2 (usb)", str(fake), *args],
+    return subprocess.run([sys.executable, "-", SNV_STRIH, "CAM2 (usb)", str(fake), *args],
                           input=_frozen_heredoc(), capture_output=True, text=True, env=_env(), timeout=60)
 
 

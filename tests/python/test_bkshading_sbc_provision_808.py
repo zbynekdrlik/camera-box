@@ -776,12 +776,21 @@ def test_no_doc_or_usage_line_still_passes_the_removed_flag():
 # ---------------------------------------------------------------------------------------------
 # no Bluetooth; README + example config document the SBC handheld
 # ---------------------------------------------------------------------------------------------
-def test_no_bluetooth_anywhere():
-    for f in (SCRIPT, LIB, DEPLOY_SCRIPT, DEPLOY_LIB, CI_YML):
+def test_no_bluetooth_outside_the_owners_handheld_exception():
+    # Owner hard rule (issue 808): no Bluetooth transport. Owner EXCEPTION 14.12.2026 (shading issue 45,
+    # ROZHODNUTE verbatim "V tomto pripade dame vynimku a bude mozno priopjit shading cez bluetooth.
+    # Cize gimal obsadi usb. Ty obsadis bluetooth"): on the gimbal handheld the gimbal holds the
+    # camera's USB-C and the relay drives the camera over Bluetooth LE (shading v0.2.20+, the panel's
+    # switch since v0.2.24, issue 1556). So the handheld SBC provision may name it, only through its
+    # Bluetooth lib, which cites the exception; the SBC runtime lib, the deploy path and CI still may not.
+    for f in (LIB, DEPLOY_SCRIPT, DEPLOY_LIB, CI_YML):
         text = open(f).read().lower()
         for banned in ("bluetooth", "bluez", "gatt"):
             assert banned not in text, "%s must not mention %r (owner hard rule)" % (f, banned)
         assert not re.search(r"\bble\b", text), "%s must not mention BLE (owner hard rule)" % f
+    bt_lib = os.path.join(REPO, "scripts", "lib", "bkshading-sbc-bluetooth.sh")
+    assert "owner exception 14.12.2026" in _read(bt_lib), "the Bluetooth lib must cite the owner exception"
+    assert '. "$HERE/lib/bkshading-sbc-bluetooth.sh"' in _read(SCRIPT)
 
 
 def test_readme_documents_sbc_handheld_image():

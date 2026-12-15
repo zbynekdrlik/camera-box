@@ -19,6 +19,15 @@ STEP 1 = `linux-lowlatency-hwe-24.04` (official main archive, preempt=full, the 
 STEP 2 = a custom PREEMPT_RT kernel built in CI, ONLY if a live measurement shows STEP 1 is not
 enough. An earlier lane's `linux-image-realtime`/`pro attach` plan is SUPERSEDED — do not restore it.
 
+**The kernel line is per Ubuntu release (issue 1598).** Its names come from
+`scripts/lib/appliance-release.sh` (`appliance_release_value REL kernel_flavour|kernel_image_meta|
+kernel_headers_meta`); every line function in `rt-kernel-plan.sh` takes an optional RELEASE (default
+noble). resolute = `linux-lowlatency-7.0` -> `linux-image-generic-7.0` (7.0, preempt=full, the same
+properties). The `(aw)` gather names the box's own release from its os-release. `rt-kernel-upgrade.sh`
+and `rt_kernel_gather_remote_snippet` plan the noble 6.8 -> HWE move only: never run them on a
+resolute box. (Resolute's main archive also carries `linux-realtime` 7.0.0-44 — PREEMPT_RT without
+Pro; a STEP 2 input for the owner, not adopted.)
+
 ## What is DONE (merged, live on the fleet)
 
 - **`vstack:rig/core/src/affinity.rs`** — `kernel_is_preempt_rt()` + `select_irq_target_cores(is_rt, capture_core,

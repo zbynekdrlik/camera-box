@@ -67,7 +67,8 @@ FLEET = "1.8.30"
 MAIN = "1.8.29"
 CAMS = [f"cam{n}" for n in range(1, 8)]
 CAM_IP = {f"cam{n}": f"10.77.9.6{n}" for n in range(1, 8)}
-STRIH_IP, STREAM_IP = "10.77.9.202", "10.77.9.204"
+# issue 1584: the SNV boxes' addresses are read from their facts (the renumber), never typed here.
+from snv_facts_1584 import STREAM_SNV as STREAM_IP, STRIH_SNV as STRIH_IP  # noqa: E402
 JXS = "camera_box_jxs_source"
 
 
