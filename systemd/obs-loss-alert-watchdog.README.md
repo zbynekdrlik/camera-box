@@ -30,6 +30,13 @@ at its OBS_FLEET row host (PP: `*.remote.lan`, issue 1576). Override: `OBS_LOSS_
 Pages use the airuleset `page:` class (the owner policy lets it through; one page per check per 10 min).
 Both rig modes; no EVENT gate.
 
+## On-air change (issue 1591)
+
+The same pass pages once when an input latency or the program audio sync offset of a strih / stream OBS
+changes during a production (`page:obs-change-<box>`). The audio offset needs one OBS-WS read per box;
+an OBS whose WebSocket asks for a password needs `OBS_WS_PASSWORD` in a drop-in `EnvironmentFile=`
+(without it the audio part logs "not read", the latency part works).
+
 ## Install (dev1, user units)
 
 ```bash

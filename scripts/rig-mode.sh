@@ -1964,7 +1964,11 @@ main() {
   local mode="${1:-}"
   case "$mode" in
     test)      do_test ;;
-    event)     do_event ;;
+    event)
+      # issue 1591: our own switch never pages as an on-air OBS change (do_event exits by itself).
+      rig_own_switch_mark 900 || echo "WARNING: could not mark the EVENT switch (issue 1591)" >&2
+      trap 'rig_own_switch_mark 0 || true' EXIT
+      do_event ;;
     -h|--help) usage; exit 0 ;;
     *) echo "ERROR: mode must be 'test' or 'event' (got '${mode}')" >&2; usage >&2; exit 2 ;;
   esac

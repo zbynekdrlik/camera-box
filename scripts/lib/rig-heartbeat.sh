@@ -102,6 +102,18 @@ rig_heartbeat_active() {
   rig_heartbeat_is_fresh "$last" "$now" "${RIG_HEARTBEAT_STALE_SEC:-600}"
 }
 
+# issue 1591: rig-mode.sh EVENT clears the heartbeat first and then works for minutes (it may restore a
+# latency pin), so it marks ITSELF: rig_own_switch_mark <seconds> writes the epoch until which the
+# switch may still run; `0` ends it now. The OBS pager (obs-loss-alert-watchdog.py) never pages an OBS
+# value that changed while the mark was valid. Separate from the heartbeat: the rig-restore watchdog
+# must not read an EVENT switch as a running test.
+rig_own_switch_path() {
+  printf '%s\n' "$(rig_heartbeat_path).switch"
+}
+rig_own_switch_mark() {
+  printf '%s\n' "$(( $(date +%s) + ${1:-0} ))" > "$(rig_own_switch_path)"
+}
+
 # _rig_hb_lease_beat <lease_repo> <lease_run_id> [report] -> one lease keep-alive beat (issue 1383).
 # Never fails the caller: a foreign/absent lease or an empty identity is simply not refreshed. With
 # "report" (the start beat only) the outcome line goes to stderr once; the per-tick beats stay quiet.
