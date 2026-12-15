@@ -51,7 +51,16 @@ def run_bounded(cmd, timeout, text=False, check=False, input=None):
 
 
 def _on_signal(signum, _frame):
+    """The FIRST stop signal kills every child group and exits; a repeat while stopping is ignored.
+
+    The remote step runs under GNU timeout, which relays a TERM it gets to its child AND to its whole
+    group, and the stage cleanup TERMs that group too, so the tool can get the signal two or three
+    times. Signals merge only while pending: a repeat that arrives once this handler has started would
+    run it again in the middle of the first exit (main CI 49455685869, issue 1404). The first pass
+    already killed every group and its SystemExit is unwinding, so the repeat returns at once."""
     global _STOPPING
+    if _STOPPING:
+        return
     _STOPPING = True
     for pgid in list(_ACTIVE):
         _kill_group(pgid)
