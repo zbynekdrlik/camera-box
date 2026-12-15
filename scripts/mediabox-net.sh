@@ -12,10 +12,11 @@ set -euo pipefail
 #           previous files (120 s), writes the files 0600, generates under umask 022, checks that
 #           systemd-network can read every generated file (else restore + stop, nothing applied), applies, and
 #           cancels the rollback only after the addresses, the default route, DNS and a gateway ping read back
-#           twice. This side only polls the unit's report: a dropped ssh session changes nothing.
+#           twice. A boot unit does the same rollback after a power cut before the confirm; an apply that finds
+#           one finishes that change. This side only polls the unit's report: a dropped ssh session changes nothing.
 #           --at ADDR: the address a fresh box answers on now (its DHCP lease), for the first run.
 # --verify  the rows only, writes nothing: files, generated files, addresses, the only default route, no gateway
-#           and no DNS on the Dante leg, the gateway, no armed rollback.
+#           and no DNS on the Dante leg, the gateway, no unconfirmed change.
 # --plan    prints the on-box program, contacts nothing.
 #
 # Env: BOX_PW (login + sudo password, default newlevel), SSH_TIMEOUT (5), MEDIABOX_NET_WAIT_S (how long to wait

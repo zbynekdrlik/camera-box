@@ -555,7 +555,9 @@ def test_no_moment_of_an_apply_is_unsafe_for_a_power_cut(tmp_path, lost):
     assert len(disks) >= 5
     for disk in disks:
         box.power_cycle(disk)
-        assert box.on_lan() and box.unit() == [], disk.name
+        assert box.on_lan(), disk.name
+        # cut between the unit's file and its enable: nothing was written yet, a dormant file is all there is
+        assert box.unit() == [] or (box.unit() == [BOOT_UNIT] and box.files() == before), disk.name
         assert box.files() in ((before,) if lost else (before, after)), disk.name
     assert box.files() == after, "the end of the run is on the disk"
 

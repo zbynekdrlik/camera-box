@@ -83,6 +83,11 @@ The first box: `mediabox-besiedka-snv` (NUC7CJYHN, Ubuntu 26.04, i915 `card1`, H
   - The apply runs in the unit `mediabox-net-apply`, the rollback in the timer `mediabox-net-rollback` (120 s); both
     outlive the ssh session. State + reports: `/var/lib/mediabox-net/`. The rollback is cancelled only after two clean
     read-backs in a row; a timer still armed makes a new apply refuse (the failing files would become the backup).
+  - **Power loss in those 120 s** (besiedka stopped hard on 15.12.2026): the timer is gone, the new files are not. So
+    `mediabox-net-boot-rollback.service` is enabled and synced BEFORE the first write and runs before networkd at the
+    next boot: the same boot comes up on the previous files. The confirm, a stop and a rollback remove it. Found by
+    `--verify` = FAIL (an unconfirmed change); the next `--apply` finishes it with the original backup. Every new write
+    in that path goes before a `_mn_sync`; the test boots each disk state a power cut can leave.
   - A real apply interrupts the box's network: vdisplay loses NDI for ~15 s. Run `mediabox-dsync.sh --verify` after it.
 
 ## On a camera box (vstack issue 51, `scripts/lib/vdisplay-cambox.sh`)
