@@ -241,7 +241,10 @@ def build(rev, out, tag=None, repo=REPO):
             info = tarfile.TarInfo(name)
             info.size, info.mode, info.mtime = len(data), mode, when
             tar.addfile(info, io.BytesIO(data))
-    packed = gzip.compress(raw.getvalue(), compresslevel=9, mtime=0)
+    squeezed = io.BytesIO()  # GzipFile, not gzip.compress: that one's header differs between Python versions
+    with gzip.GzipFile(filename="", mode="wb", compresslevel=9, fileobj=squeezed, mtime=0) as stream:
+        stream.write(raw.getvalue())
+    packed = squeezed.getvalue()
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
     (out / BUNDLE).write_bytes(packed)
