@@ -754,10 +754,10 @@ sys.exit("fake sshpass: " + cmd)
 '''
 
 
-def _cli(tmp, box, *args, **env):
+def _cli(tmp, box, *args, _ssh=None, **env):
     b = tmp / "bin"
     b.mkdir(exist_ok=True)
-    (b / "sshpass").write_text(f"#!{sys.executable}\n{_SSHPASS}")
+    (b / "sshpass").write_text(f"#!{sys.executable}\n{_ssh or _SSHPASS}")
     (b / "sshpass").chmod(0o755)
     if box is not None:
         (tmp / "box-env.json").write_text(json.dumps(box.env))
@@ -829,6 +829,17 @@ def test_a_lost_link_is_reported_with_the_rollback_that_ended_it(tmp_path):
             cli.send_signal(signal.SIGKILL)
     assert cli.returncode == 1 and "RESULT: FAILED" in err and "previous files are back" in err, out + err
     assert box.on_lan()
+
+
+def test_a_failed_rollback_is_never_reported_as_one_that_will_still_work(tmp_path):
+    box = FakeBox(tmp_path / "box", lan=LIVE_LAN)
+    box.faults(link_lost=True)
+    ssh = _SSHPASS.replace('if cmd.startswith("cat /var/lib/mediabox-net/"):',
+                           'if cmd.startswith("cat /var/lib/mediabox-net/"): print("ROLLBACK-STATE failed"); sys.exit(0)\nif 0:')
+    assert ssh != _SSHPASS
+    r, _ = _cli(tmp_path, box, "--apply", "--box", BOX, _ssh=ssh)
+    assert r.returncode == 1 and "RESULT: FAILED" in r.stderr, r.stdout + r.stderr
+    assert "its rollback FAILED" in r.stderr and "no final report" not in r.stderr, r.stderr
 
 
 def test_verify_over_ssh(tmp_path):

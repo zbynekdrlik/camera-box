@@ -83,7 +83,8 @@ def test_an_unread_value_keeps_the_last_one_and_a_change_across_the_gap_is_found
 def test_a_new_obs_run_rebaselines_without_a_change():
     st, _ = obs(None, {PGM: 893}, T0)
     st, found = obs(st, {PGM: 900}, T0 + 60, run="b")
-    assert found == [] and st["values"][PGM] == {"value": 900, "since": T0 + 60, "read_at": T0 + 60}
+    assert found == [] and st["values"][PGM] == {
+        "value": 900, "since": T0 + 60, "read_at": T0 + 60, "run_id": "b", "own": False}
 
 
 def test_our_own_activity_now_or_at_the_previous_read_is_never_a_change():
@@ -94,6 +95,27 @@ def test_our_own_activity_now_or_at_the_previous_read_is_never_a_change():
     st, found = obs(st, {PGM: 893}, T0 + 120, own=False)
     assert found == []
     assert obs(st, {PGM: 773}, T0 + 180)[1][0]["new"] == 773
+
+
+def test_a_value_first_read_late_in_a_new_run_is_a_baseline_too():
+    """OBS restarts with a new pin and the first read comes before that input's first audit line."""
+    st, _ = obs(None, {PGM: 893, AUDIO: 147}, T0)
+    st, found = obs(st, {AUDIO: 147}, T0 + 60, run="b")
+    assert found == []
+    st, found = obs(st, {PGM: 1013, AUDIO: 147}, T0 + 120, run="b")
+    assert found == []
+    assert obs(st, {PGM: 900, AUDIO: 147}, T0 + 180, run="b")[1] == [
+        {"key": PGM, "old": 1013, "new": 900, "at": T0 + 180}]
+
+
+def test_a_value_not_read_while_the_rig_was_ours_is_a_baseline_afterwards():
+    st, _ = obs(None, {PGM: 893, AUDIO: 147}, T0)
+    st, _ = obs(st, {AUDIO: 147}, T0 + 60, own=True)
+    st, found = obs(st, {AUDIO: 147}, T0 + 120)
+    assert found == []
+    st, found = obs(st, {PGM: 3, AUDIO: 147}, T0 + 180)
+    assert found == []
+    assert obs(st, {PGM: 893, AUDIO: 147}, T0 + 240)[1][0]["old"] == 3
 
 
 def test_observe_never_modifies_the_previous_state():

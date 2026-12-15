@@ -398,6 +398,9 @@ if args[-2:] == ["bash", "-s"]:
             sys.exit(98)
     open(st + "/program", "w").write(sys.stdin.read())
     sys.exit(int(os.environ.get("FAKE_RC", "0")))
+if "pgrep" in last:  # the lost program: unreachable once, still running once, then ended
+    n = len([c for c in open(st + "/calls") if "pgrep" in c])
+    sys.exit({1: 255, 2: 0}.get(n, 1))
 sys.exit(0)
 '''
 
@@ -476,6 +479,16 @@ def test_deploy_passes_the_programs_outcome_on(tmp_path, rc, want):
     assert r.returncode == want and "RESULT:" in r.stderr, (r.stdout, r.stderr)
     # 255 = the ssh was lost: the program may still run on the camera and read the stage
     assert d.calls()[-1].endswith("rm -rf -- '/tmp/intercom-cambox-stage.Ab12Cd'") == (rc != 255)
+
+
+def test_a_lost_connection_keeps_the_rig_until_the_cameras_program_has_ended(tmp_path):
+    d = Deploy(tmp_path)
+    r = d.run("--apply", "--force-live", "--box", "cam7", FAKE_RC="255", CAMBOX_LIVE_LOST_POLL_S="0")
+    assert len([c for c in d.calls() if "pgrep" in c]) == 3, d.calls()
+    assert r.returncode == 4 and "its program has ended" in r.stderr, r.stderr
+    (tmp_path / "calls").unlink()
+    r = d.run("--apply", "--force-live", "--box", "cam7", FAKE_RC="255", CAMBOX_LIVE_LOST_WAIT_S="0")
+    assert r.returncode == 4 and "may still run" in r.stderr and "its program has ended" not in r.stderr
 
 
 def test_deploy_of_an_in_program_camera_sends_no_files(tmp_path):

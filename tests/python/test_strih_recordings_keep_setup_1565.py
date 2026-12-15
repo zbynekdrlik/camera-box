@@ -663,6 +663,17 @@ def test_the_acceptance_turns_the_rule_on_only_after_a_passed_verification(tmp_p
     assert r.returncode == 0 and _timer_on(rig) and " setup=unset on=yes " in seen[0], (r.stderr, seen)
 
 
+def test_the_acceptance_repairs_a_timer_that_is_half_on(tmp_path):
+    """Enabled but stopped (a `systemctl stop`): verify FAILs on it and names this script, so it must help."""
+    rig = Rig(tmp_path, timer="enabled")
+    assert rig.install().returncode == 0
+    assert _accept(rig)[0].returncode == 0 and _timer_on(rig)
+    (rig.s / f"active-{TMR}").unlink()
+    r, seen = _accept(rig)
+    assert r.returncode == 0 and _timer_on(rig), r.stdout + r.stderr
+    assert len(seen) == 1 and " setup=ready on=no " in seen[0], seen
+
+
 def test_the_acceptance_leaves_a_disabled_fact_and_a_stream_box_off(tmp_path):
     for box in ("strih-pp", "stream-pp"):
         d = tmp_path / box
