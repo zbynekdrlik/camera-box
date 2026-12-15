@@ -27,11 +27,26 @@ CREATE_USB = REPO / "scripts" / "create-usb-linux.sh"
 SETUP = REPO / "scripts" / "setup-device.sh"
 LOOP = "for _ts in systemd-timesyncd chrony ntp ntpsec openntpd; do"
 META_PURGE = 'apt-get purge -y "$_TD_META"'
+BOX_LIB = REPO / "scripts" / "lib" / "dsync-box-install.sh"
 RELEASE_LIB = REPO / "scripts" / "lib" / "appliance-release.sh"
 
 
 def _code(text):
     return "\n".join(ln for ln in text.splitlines() if not ln.lstrip().startswith("#"))
+
+
+def _setup_device():
+    """setup-device.sh with the STEP 17 lib functions spliced in at their call (issue 1598: the purge and
+    the pinned install moved into scripts/lib/dsync-box-install.sh, shared with mediabox-dsync.sh)."""
+    out = []
+    for line in SETUP.read_text().splitlines():
+        call = line.split(" ", 1)[0]
+        if call.startswith("dsync_box_"):
+            lib = BOX_LIB.read_text()
+            a = lib.index(f"\n{call}() {{\n")
+            out.append(lib[a:lib.index("\n}\n", a)])
+        out.append(line)
+    return "\n".join(out)
 
 
 def _setup_sh(text):
@@ -64,7 +79,7 @@ def test_the_image_purges_the_release_metapackage_before_the_daemon_loop():
 
 
 def test_setup_device_purges_the_release_metapackage_before_the_daemon_loop():
-    code = _code(SETUP.read_text())
+    code = _code(_setup_device())
     assert code.count(LOOP) == 1
     assert '_TD_META="$(appliance_release_value "$BOX_RELEASE" time_daemon_meta)"' in code
     assert 0 <= code.find(META_PURGE) < code.find(LOOP), "the metapackage goes first"

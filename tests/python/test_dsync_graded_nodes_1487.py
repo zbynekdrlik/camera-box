@@ -134,7 +134,7 @@ def test_no_watchdog_default_roster_grades_a_dsync_graded_node(var):
 
 @pytest.mark.separate_layout
 def test_the_reach_roster_keeps_every_other_reach_node():
-    assert _source_watchdog("DANTE_CLOCK_REACH_NODES") == "cam1 cam4 cam6 cam7 strih-pp stream-pp"
+    assert _source_watchdog("DANTE_CLOCK_REACH_NODES") == "cam1 cam4 cam6 cam7 mediabox-besiedka-snv strih-pp stream-pp"
 
 
 def test_an_explicit_watchdog_override_is_kept_byte_for_byte():

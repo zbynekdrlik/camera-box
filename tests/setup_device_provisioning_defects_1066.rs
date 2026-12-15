@@ -41,7 +41,32 @@ fn read(rel: &str) -> String {
 }
 
 fn setup() -> String {
-    read("scripts/setup-device.sh")
+    splice_step17(&read("scripts/setup-device.sh"))
+}
+
+/// setup-device.sh with the STEP 17 lib functions spliced in at their call: the time-daemon purge and
+/// the pinned dsync install live in scripts/lib/dsync-box-install.sh (issue 1598, shared with
+/// scripts/mediabox-dsync.sh), so every assertion below still reads the code STEP 17 runs.
+fn splice_step17(body: &str) -> String {
+    let mut out = String::new();
+    for line in body.lines() {
+        if line.starts_with("dsync_box_") {
+            let name = line.split(' ').next().unwrap_or(line);
+            let p =
+                PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("scripts/lib/dsync-box-install.sh");
+            let lib =
+                std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("read {}: {e}", p.display()));
+            let start = lib
+                .find(&format!("\n{name}() {{\n"))
+                .unwrap_or_else(|| panic!("{name} is not in {}", p.display()));
+            let len = lib[start..].find("\n}\n").expect("the function's end");
+            out.push_str(&lib[start..start + len]);
+            out.push('\n');
+        }
+        out.push_str(line);
+        out.push('\n');
+    }
+    out
 }
 fn verify() -> String {
     read("scripts/verify-device.sh")
