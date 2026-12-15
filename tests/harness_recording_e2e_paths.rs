@@ -13,6 +13,9 @@ use std::process::Command;
 
 #[path = "support/rig_layout.rs"]
 mod rig_layout;
+#[path = "support/snv_facts.rs"]
+mod snv_facts;
+use snv_facts::stream_snv;
 
 /// issue 1569: the default measured set is strih-snv's cameras (camera-set.sh reads its fact file), and the
 /// defaults this file pins are the `separate` layout's, so every child bash reads that fact directory.
@@ -862,7 +865,7 @@ fn recording_e2e_all_cambox_extends_burn_targets_to_every_strih_input_286() {
 set -euo pipefail
 . "${CAMERA_SET_SH:?}"
 STRIH="10.77.9.202"
-STREAM="10.77.9.204"
+STREAM="@STREAM_SNV@"
 IMAG_IP="10.77.9.182"
 STRIH_PROG_SOURCE="$1"
 STREAM_PROG_SOURCE="NDI 2ME PGM"
@@ -877,12 +880,13 @@ if [ "${ALL_CAMBOX:-0}" = "1" ]; then
   done
 fi
 printf '%s\n' "${BURN_TARGETS[@]}"
-"#;
+"#
+    .replace("@STREAM_SNV@", &stream_snv());
     // Default path (ALL_CAMBOX unset) — unchanged, exactly 3 targets (strih/stream/imag),
     // regardless of CAMERA_ACTIVE_SET.
     let out = bash()
         .arg("-c")
-        .arg(snippet)
+        .arg(&snippet)
         .arg("bash")
         .env(
             "CAMERA_SET_SH",
@@ -905,7 +909,7 @@ printf '%s\n' "${BURN_TARGETS[@]}"
     // + 3 more), and does NOT duplicate "NDI cam1" itself.
     let out = bash()
         .arg("-c")
-        .arg(snippet)
+        .arg(&snippet)
         .arg("bash")
         .env(
             "CAMERA_SET_SH",
@@ -941,7 +945,7 @@ printf '%s\n' "${BURN_TARGETS[@]}"
     // from the additional set instead of the wrong (still-default) one.
     let out = bash()
         .arg("-c")
-        .arg(snippet)
+        .arg(&snippet)
         .arg("bash")
         .env(
             "CAMERA_SET_SH",
@@ -975,7 +979,7 @@ printf '%s\n' "${BURN_TARGETS[@]}"
     // makes BURN_TARGETS cover it too -- zero code changes beyond the env var.
     let out = bash()
         .arg("-c")
-        .arg(snippet)
+        .arg(&snippet)
         .arg("bash")
         .env(
             "CAMERA_SET_SH",
@@ -1096,7 +1100,7 @@ fn verdict_monitor_script_exists() {
 // The OLD harness DOWNLOADED the 0.7-6 GB OBS recordings over the LAN to dev1 (a slow PC
 // meant only to run Claude) and decoded + rqrr'd them there — the root of the slow transfers,
 // the dev1 OOM (#187), the 14GB+ disk fill, and the repeated stalls. The fix runs the decode
-// IN PLACE on the powerful stream box (10.77.9.204) where the recording already lives, and
+// IN PLACE on the powerful stream box (stream-snv) where the recording already lives, and
 // brings back ONLY the small verdict JSON + a few pixel-proof PNGs. These guards stop a
 // refactor from silently re-introducing the multi-GB download-to-dev1 decode.
 // ---------------------------------------------------------------------------
@@ -1280,7 +1284,7 @@ fn on_strih_planner_targets_the_strih_box() {
     );
     // It must NOT reference the stream box — it only decodes the strih recording in place.
     assert!(
-        !s.contains("win-stream") && !s.contains("10.77.9.204"),
+        !s.contains("win-stream") && !s.contains(&stream_snv()),
         "#208: the on-strih planner must NOT touch the stream box (it decodes strih in place only)."
     );
     // It must state the strih recording stays on the box (never copied).

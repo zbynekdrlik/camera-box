@@ -133,7 +133,7 @@ int main()
 	cb_jxs_state_table t;
 	printf("%s\n", t.json(1000).c_str());
 	t.set_entry(&a, CB_JXS_STATE_INPUT, "JXS cam5 \"src\" \\ end", "UDP 7000, camera 5");
-	t.set_entry(&b, CB_JXS_STATE_OUTPUT, "camera-box JPEG XS program", "to 10.77.9.204:7100");
+	t.set_entry(&b, CB_JXS_STATE_OUTPUT, "camera-box JPEG XS program", "to 192.0.2.24:7100");
 	printf("%s\n", t.json(1000).c_str());
 	t.note_frame(&a, 2000000000ULL);
 	t.publish_window(&a, 3000, 798, 2, 1, 3, 4, -1);
@@ -222,7 +222,7 @@ fn the_state_table_publishes_rows_and_snapshots_them_as_json() {
     assert_eq!(e[0]["age_ms"], -1);
     assert_eq!(e[0]["window"], false);
     assert_eq!(e[1]["kind"], "output");
-    assert_eq!(e[1]["detail"], "to 10.77.9.204:7100");
+    assert_eq!(e[1]["detail"], "to 192.0.2.24:7100");
     assert_eq!(e[1]["report_age_ms"], -1);
     // a frame + a window: age from the frame, every counter as published
     let j = json(&lines[2]);
@@ -340,7 +340,7 @@ fn output() -> Row {
     Row {
         kind: JxsKind::Output,
         name: "camera-box JPEG XS program",
-        detail: "to 10.77.9.204:7100",
+        detail: "to 192.0.2.24:7100",
         report_age_ms: 400,
         bpp_x100: 800,
         ..input("x")
@@ -598,7 +598,7 @@ fn the_report_label_colour_offender_and_log_line() {
     assert_eq!(f("ok", "COLOUR"), "#2ecc71");
     let tip = f("ok", "TIP");
     assert!(tip.starts_with("JPEG XS: OK|  in 'JXS cam5 src' (UDP 7000, camera 5): last frame 0.0 s ago, 30.00 fps, 7.98 bpp, lost slices 0, undecodable 0, dropped 0, errors 0 -- OK"), "{tip}");
-    assert!(tip.contains("|  out 'camera-box JPEG XS program' (to 10.77.9.204:7100): last frame 0.0 s ago, 30.00 fps, 8.00 bpp, dropped 0, errors 0, receiver report 0.4 s ago -- OK"), "{tip}");
+    assert!(tip.contains("|  out 'camera-box JPEG XS program' (to 192.0.2.24:7100): last frame 0.0 s ago, 30.00 fps, 8.00 bpp, dropped 0, errors 0, receiver report 0.4 s ago -- OK"), "{tip}");
     assert_eq!(f("ok-range", "LABEL"), "JPEG XS: 2 in / 0 out, 6-8 bpp");
     // no window yet: no bpp to show, never "0 bpp"
     assert_eq!(f("ok-first-window", "LABEL"), "JPEG XS: 1 in / 0 out");
