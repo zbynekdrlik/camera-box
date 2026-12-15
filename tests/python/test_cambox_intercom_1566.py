@@ -82,7 +82,16 @@ def test_the_table_is_right_as_a_whole_or_refused(table, cam, why):
 def test_the_table_is_assigned_once_and_unconditionally():
     s = CAMSET.read_text()
     assert len(re.findall(r"(?m)^\s*(?:export )?CAMERA_INTERCOM_MODES=", s)) == 1
-    assert '\nCAMERA_INTERCOM_MODES="\ncam1 in-program\n' in s
+    assert '\nCAMERA_INTERCOM_MODES="\ncam1 service\n' in s
+
+
+def test_every_camera_runs_the_same_intercom_program():
+    # owner 12.12.2026: the mixed rig passed its gates with cam1/4/6 on camera-box's own intercom and
+    # cam3/7 on the service. cam2 is the one exception: its headset card carries the rig's TEST sound.
+    table = re.search(r'(?m)^CAMERA_INTERCOM_MODES="\n((?:.*\n)*?)"$', CAMSET.read_text()).group(1)
+    modes = dict(line.split() for line in table.splitlines())
+    assert modes.pop("cam2") == "in-program"
+    assert set(modes.values()) == {"service"}, modes
 
 
 def test_every_declared_mode_is_available_since_stage_2():
