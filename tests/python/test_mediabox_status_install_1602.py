@@ -502,6 +502,8 @@ def _cli(tmp_path, box, *args, **env):
         'exec env -i PATH="$BOX_PATH" FAKE_STATE="$FAKE_STATE" HOME=/ MEDIABOX_STATUS_ROOT="$BOX_ROOT" '
         'FAKE_NOT_LOADED_UNITS="${FAKE_NOT_LOADED_UNITS:-}" bash -c "$*"\n')
     (d / "sshpass").chmod(0o755)
+    (d / "gh").write_text("#!/bin/bash\nexit 1\n")  # a lease holder's run state is never asked on GitHub
+    (d / "gh").chmod(0o755)
     _stub(box, "sudo", '#!/bin/bash\nIFS= read -r pw; [ "$pw" = boxpw ] || exit 1\nshift 3\nexec "$@" </dev/null\n')
     e = {k: v for k, v in os.environ.items() if not k.startswith(("RIG_LEASE", "STRIH_", "STREAM_", "MEDIABOX_"))}
     e.update(PATH=f"{d}:{e['PATH']}", BOX_PATH=str(box["stub"]), BOX_ROOT=str(box["root"]), BOX_PW="boxpw",
@@ -551,8 +553,12 @@ def test_a_held_rig_lease_refuses_before_the_box_is_dialed(tmp_path, name):
     (lease / "holder.json").write_text(json.dumps({
         "repo": "camera-box", "run_id": "e2e-1", "run_url": "", "job": "full-path-e2e",
         "acquired_at": "2099-01-01T00:00:00Z", "expected_release_at": "2099-01-01T01:00:00Z"}))
+    (lease / "heartbeat").touch()  # a live holder: without it the lease is stale and gets reclaimed
     r, ssh = _cli(tmp_path, _box(tmp_path), "--apply", "--box", name, "--binary", _bin(tmp_path), RIG_LEASE_DIR=str(lease))
-    assert r.returncode == 1 and "refused" in r.stderr and ssh == "", r.stdout + r.stderr
+    out = r.stdout + r.stderr
+    assert r.returncode == 1 and "refused" in r.stderr and ssh == "", out
+    # refused by the lease itself, before the guard that reads the venue's live OBS
+    assert "RECLAIMED" not in out and "stray-session guard" not in out, out
 
 
 def test_an_unreachable_box_and_wrong_usage(tmp_path):
