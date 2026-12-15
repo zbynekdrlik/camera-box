@@ -13,9 +13,9 @@ import pytest
 REPO = pathlib.Path(__file__).resolve().parents[2]
 LIB = REPO / "scripts/lib"
 COMMIT = "8af5c43831" + "a" * 30
-TOOLS = ["av-restart-sync-gate", "camera-box-probe", "frame-probe", "frozen-camera-gate", "jxs-recv-probe",
-         "mv-fps-gate", "ndi-recv-probe", "obs-watchdog-gate", "phase-sync-gate", "recording-verdict",
-         "render-budget-gate", "zero-loss-restart-gate"]
+TOOLS = ["av-restart-sync-gate", "camera-box-probe", "frame-probe", "frozen-camera-gate", "genlock-jitter-report",
+         "jxs-recv-probe", "mv-fps-gate", "ndi-recv-probe", "obs-watchdog-gate", "phase-sync-active-floor-gate",
+         "phase-sync-gate", "recording-verdict", "render-budget-gate", "zero-loss-restart-gate"]
 EXES = {"recording-verdict.exe": "VERDICT", "obs-watchdog-gate.exe": "WATCHDOG", "obs-self-heal-gate.exe": "SELF_HEAL"}
 
 
