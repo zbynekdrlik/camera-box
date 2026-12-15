@@ -59,6 +59,7 @@ scripts/lib/cambox-jxs-target.sh
 scripts/lib/cambox-live-target.sh
 scripts/lib/cambox-offline-ack.sh
 scripts/lib/cambox-ro-units.sh
+scripts/lib/cambox-state.sh
 scripts/lib/cambox-tally.sh
 scripts/lib/cambox-zram.sh
 scripts/lib/camera-box-free-device.sh

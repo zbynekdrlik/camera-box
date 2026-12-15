@@ -217,3 +217,11 @@ with no Environment keeps camera-box's default.
 - Which program is a cambox's intercom: the declared mode per camera (in-program / service / off), the
   switch program and its rollback, the pin and the one-camera TEST build, the package staging, verify
   (bc), the live deploy, the burn units, the rig's TEST direct feed (issue 1566) → `.claude/rules/cambox-intercom-service.md` (auto-loads on its `paths:`)
+
+## Its on/off survives a reboot (issue 1602)
+
+The config names `state_file = "/var/lib/intercom-cambox/state.json"` and the drop-in
+`camera-box-rig-direct.conf` carries `StateDirectory=intercom-cambox` + `Wants=`/`After=cambox-state.service`
+(`scripts/lib/cambox-state.sh`), so the service answers `switchable: true`. The key exists since intercom
+v1.9.60; an older program refuses the config (exit 78), so the pin never goes below that. A rollback leaves
+`cambox-state.service` in place: cambox-tally uses it too.

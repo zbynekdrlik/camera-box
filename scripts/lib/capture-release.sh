@@ -14,9 +14,9 @@
 CAPTURE_RELEASE_BASE="https://github.com/zbynekdrlik/vstack/releases/download"
 CAPTURE_RELEASE_PIN="scripts/capture-release.pin"
 # every measuring tool the E2E and the rig scripts run: a release without one of them is refused
-CAPTURE_PROBE_TOOLS="av-restart-sync-gate camera-box-probe frame-probe frozen-camera-gate jxs-recv-probe
-mv-fps-gate ndi-recv-probe obs-watchdog-gate phase-sync-gate recording-verdict render-budget-gate
-zero-loss-restart-gate"
+CAPTURE_PROBE_TOOLS="av-restart-sync-gate camera-box-probe frame-probe frozen-camera-gate
+genlock-jitter-report jxs-recv-probe mv-fps-gate ndi-recv-probe obs-watchdog-gate
+phase-sync-active-floor-gate phase-sync-gate recording-verdict render-budget-gate zero-loss-restart-gate"
 
 _capture_err() { echo "capture-release: $* (issue 1599)" >&2; }
 

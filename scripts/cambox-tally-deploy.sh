@@ -19,7 +19,7 @@ set -euo pipefail
 #
 # THE STAGE: the pinned release's scripts/cambox_tally.py + systemd/cambox-tally.service +
 # scripts/rig_contract.py and its firmware dir, plus camera-box's read-only-root drop-in rendered for
-# THIS camera (issue 1606, cambox_tally_dropin_for: the on/off in /run, the camera's machine read from
+# THIS camera (issue 1606, cambox_tally_dropin_for: the camera's machine read from
 # the COMMITTED scripts/ -- a `git archive HEAD scripts` extraction, so the manifest and every fact file
 # it reads are HEAD's), by the COMMITTED pin (git show HEAD:scripts/tally-release.pin: an uncommitted pin edit
 # never reaches a camera), copied with one tar over ssh to a /tmp
@@ -27,8 +27,8 @@ set -euo pipefail
 # (cambox_tally_live_program, scripts/lib/cambox-tally.sh) stops the service, writes inside ONE rw
 # window, closes it the verified way (ro_window_close_cmds) and starts the service only after that.
 # The read-back is the verify-device (be) gather + verdict, then (issue 1606) the :9247 contract answer,
-# waited for up to 20 s after the start (the API comes up with the service). The stop/start starts the
-# service ON: its on/off is kept across a restart only (RuntimeDirectoryPreserve=restart).
+# waited for up to 20 s after the start (the API comes up with the service). The same window makes the
+# persistent place of its on/off (scripts/lib/cambox-state.sh, issue 1602): an off survives this deploy.
 #
 # NO rig lease: this restarts only cambox-tally. camera-box, the picture and the intercom are never
 # touched; while the service is down the light falls back to its own WiFi. The service flashes an
@@ -120,7 +120,7 @@ cp "$LOCAL_TMP/svc/scripts/cambox_tally.py" "$LOCAL_TMP/stage/cambox_tally.py" \
 # issue 1606: camera-box's drop-in for THIS camera (the read-only root's state dir, its machine)
 cambox_tally_dropin_for "$FACTS_ROOT" "$CAMERA" "$LOCAL_TMP/svc/systemd/cambox-tally.service" > "$LOCAL_TMP/stage/zz-camera-box.conf" \
   || { echo "ERROR: camera-box's cambox-tally drop-in for $CAMERA could not be rendered (the line above, issue 1606) -- nothing was touched" >&2; exit 2; }
-MACHINE="$(sed -n 's/^ExecStart=.* \(--machine-name .*\) --state-file .*$/\1/p' "$LOCAL_TMP/stage/zz-camera-box.conf")"
+MACHINE="$(sed -n 's/^ExecStart=.* \(--machine-name .*\)$/\1/p' "$LOCAL_TMP/stage/zz-camera-box.conf")"
 tally_fw_fetch "$LOCAL_TMP/stage/fw" "$ROOT" \
   || { echo "ERROR: the pinned tally firmware $TAG could not be staged (the line above) -- nothing was touched" >&2; exit 2; }
 FW_VER="$(tr -d '[:space:]' < "$LOCAL_TMP/stage/fw/FIRMWARE_VERSION")"
@@ -138,7 +138,7 @@ if [ "$ACTION" = plan ]; then
   echo "== $CAMERA ($DIAL): nothing was touched =="
   echo "staged: the tally release $TAG: cambox_tally.py sha ${WANT_SHA:0:12}, tally firmware v$FW_VER"
   echo "credential keys set here: ${KEYS:-none (the camera keeps its tally-wifi.conf values)}"
-  echo "machine: ${MACHINE} (the contract's machine until /etc/mediabox/machine.json exists, issue 1606; the on/off lives in /run: a restart keeps an off, this deploy's stop/start starts it ON)"
+  echo "machine: ${MACHINE} (the contract's machine until /etc/mediabox/machine.json exists, issue 1606; the on/off is kept on the persistent partition, issue 1602: an off survives this deploy and a reboot)"
   echo "--apply: copies the stage to a temporary directory on $CAMERA, stops cambox-tally, ONE rw window (the program, the unit, rig_contract.py, camera-box's drop-in, the firmware dir, the credential, enable), the verified ro close, daemon-reload + start, then the verify-device (be) read-back and the :9247 contract answer."
   exit 0
 fi
@@ -165,7 +165,7 @@ fi
 API="$(cambox_tally_contract_verdict "$BLOCK" "$FACTS_ROOT" "$CAMERA")"
 case "${API%% *}" in
   on) echo "contract: :${TALLY_CONTRACT_PORT}/api/status answers contract 2, state on, machine ${API#on } (issue 1606)" ;;
-  off) echo "NOTE: cambox-tally on $CAMERA reads state OFF right after the start (machine ${API#off }): switched off again through PUT :${TALLY_CONTRACT_PORT}/api/state; the light runs on its WiFi (issue 1606)" ;;
+  off) echo "NOTE: cambox-tally on $CAMERA reads state OFF right after the start (machine ${API#off }): switched off before through PUT :${TALLY_CONTRACT_PORT}/api/state; the light runs on its WiFi (issue 1606)" ;;
   *) echo "RESULT: installed, but the contract API on $CAMERA FAILS: :${TALLY_CONTRACT_PORT}/api/status ${API#fail } (journalctl -u cambox-tally on the camera, issue 1606)" >&2
      exit 1 ;;
 esac

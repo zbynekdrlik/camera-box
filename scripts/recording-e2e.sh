@@ -2651,14 +2651,10 @@ if [ -n "${USE_PREBUILT_PROBE_DIR:-}" ]; then
 else
   echo "[1/8] the pinned capture release $(capture_release_expected "$HERE/..") -> $PROBE_BIN_DIR (issue 1599)"
   # camera-box-probe carries the #174 capture burn and the jxs codec; the burn is gated at runtime by
-  # CAMERA_BOX_BURN_RUN_ID. genlock-jitter-report + phase-sync-active-floor-gate (NDI path only) are not
-  # in v1.9.0 (asked for on vstack issue 72).
+  # CAMERA_BOX_BURN_RUN_ID.
   capture_release_fetch "$HERE/.." probe "$PROBE_BIN_DIR" || exit 1
   cp -f "$PROBE_BIN_DIR/camera-box-probe" "$PROBE_BIN_DIR/camera-box"
   capture_release_check_binary "$HERE/.." "$PROBE_BIN_DIR/camera-box" || exit 1
-  for b in genlock-jitter-report phase-sync-active-floor-gate; do
-    [ -x "$PROBE_BIN_DIR/$b" ] || echo "    NOTE: the pinned release has no $b: the NDI-only steps that call it cannot measure (a JPEG XS run never calls it)"
-  done
 fi
 
 # [1/8] frame-probe (cam2 painter) sha-pin — the PIN that CONFIRMS the [0/8] frame-probe auto-align
