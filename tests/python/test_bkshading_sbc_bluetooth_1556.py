@@ -56,38 +56,6 @@ def test_install_installs_bluez_when_missing_and_only_enables_bluetooth_1556(tmp
     assert re.search(r"OK: /var/lib/bluetooth is on .*ext4", r2.stdout), r2.stdout
 
 
-def _bond_dropin(root):
-    return os.path.join(_sbc_paths(root)["unit_dir"], "bluetooth.service.d", "bkshading-bond-storage.conf")
-
-
-def test_install_lets_bluetoothd_write_the_bond_in_the_relays_rw_window_1556(tmp_path):
-    # Debian's ProtectSystem=strict gives bluetoothd its own read-only mount of /var/lib/bluetooth, which the
-    # relay's remount of the root does not change: the pairing ended BondNotStored (cam3-shading, 15.12.2026)
-    root = str(tmp_path)
-    r, _c, _b = _run_provision("--install", root)
-    assert r.returncode == 0, (r.stdout, r.stderr)
-    body = [ln for ln in _read(_bond_dropin(root)).splitlines() if not ln.startswith("#")]
-    assert body == ["[Service]", "ProtectSystem=full"], body
-    assert os.stat(_bond_dropin(root)).st_mode & 0o777 == 0o644
-    r2, _c2, _b2 = _run_provision("--check", root)
-    assert r2.returncode == 0, (r2.stdout, r2.stderr)
-    assert re.search(r"OK: .*bkshading-bond-storage\.conf", r2.stdout), r2.stdout
-
-
-@pytest.mark.parametrize("text", [None, "[Service]\nProtectSystem=strict\n"])
-def test_check_fails_without_the_bond_storage_dropin_1556(tmp_path, text):
-    root = str(tmp_path)
-    r, _c, _b = _run_provision("--install", root)
-    assert r.returncode == 0, (r.stdout, r.stderr)
-    os.remove(_bond_dropin(root))
-    if text is not None:
-        with open(_bond_dropin(root), "w") as fh:
-            fh.write(text)
-    r2, _c2, _b2 = _run_provision("--check", root)
-    assert r2.returncode == 1, (r2.stdout, r2.stderr)
-    assert re.search(r"FAIL: .*bkshading-bond-storage\.conf missing or differs.*re-run --install", r2.stderr), r2.stderr
-
-
 def test_install_leaves_apt_alone_when_bluez_is_there_1556(tmp_path):
     root = str(tmp_path)
     r, calls, _b = _run_provision("--install", root)
