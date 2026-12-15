@@ -53,6 +53,7 @@ scripts/lib/cambox-intercom-release.sh
 scripts/lib/cambox-intercom-switch.sh
 scripts/lib/cambox-intercom.sh
 scripts/lib/cambox-jxs-target.sh
+scripts/lib/cambox-live-target.sh
 scripts/lib/cambox-offline-ack.sh
 scripts/lib/cambox-ro-units.sh
 scripts/lib/cambox-tally.sh
@@ -66,9 +67,11 @@ scripts/lib/dantesync-date-daily.sh
 scripts/lib/dantesync-fleet.sh
 scripts/lib/dantesync-install.sh
 scripts/lib/display-gpu.sh
+scripts/lib/display-owner.sh
 scripts/lib/drm-output-audio.sh
 scripts/lib/dscp-nft.sh
 scripts/lib/dstack-pinned.sh
+scripts/lib/dsync-box-install.sh
 scripts/lib/dsync-iface.sh
 scripts/lib/dsync-release.sh
 scripts/lib/dsync-swap.sh
@@ -84,6 +87,7 @@ scripts/lib/intercom-tray.sh
 scripts/lib/interkom-audio.sh
 scripts/lib/log-bound.sh
 scripts/lib/log-diet.sh
+scripts/lib/mediabox-dsync.sh
 scripts/lib/mediabox-status.sh
 scripts/lib/mgmt-liveness.sh
 scripts/lib/ndi-alive.sh
@@ -139,6 +143,8 @@ scripts/lib/tally-release.sh
 scripts/lib/timesync-authority.sh
 scripts/lib/udev-camera-box.sh
 scripts/lib/v4l2-neutral.sh
+scripts/lib/vdisplay-cambox.sh
+scripts/lib/vdisplay-install.sh
 scripts/lib/win-ssh-exec.sh
 scripts/measurement_audio_meter_probe.py
 scripts/mediabox-boxes/cam1.env
@@ -206,6 +212,11 @@ scripts/strih_satellite_watch.py
 scripts/strih_scenes.py
 scripts/strih_stream_monitor.py
 scripts/tally-release.pin
+scripts/vdisplay-install.sh
+scripts/vdisplay-release.pin
+scripts/vdisplay-screens.txt
+scripts/vdisplay_cambox_grade.py
+scripts/vdisplay_readback.py
 scripts/verify-device.sh
 scripts/youtube_leg_proc.py
 scripts/youtube_leg_ticks.py

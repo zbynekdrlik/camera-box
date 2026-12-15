@@ -38,12 +38,15 @@ box | scripts/verify-strih.sh
 outside | scripts/lib/rig-lease.sh | dcontroller | the rig lease client goes with the lease server; source yours before a helper that takes the lease, put it at this path for one run as a program
 outside | scripts/lib/strih-snv-deploy.sh | mediabox | the strih / stream install step archives this repo's scripts/ and systemd/ with git, so it runs from a mediabox checkout only
 
+built | scripts/lib/display-owner.sh | 1 | scripts/mediabox-boxes/*.env
 built | scripts/lib/genlock-fleet-boxes.sh | 1 | scripts/strih-boxes/*.env
 built | scripts/lib/shading-release.sh | 1 | the two shading pins scripts/shading-release-boxes.txt names
 built | scripts/lib/strih-box-facts.sh | 2 | scripts/strih-boxes/*.env
 built | scripts/lib/strih-session-apps.sh | 6 | the programs its strih_session_app_script names and the STRIH_SESSION_APP_UNITS unit files
+built | scripts/lib/vdisplay-cambox.sh | 1 | scripts/mediabox-boxes/*.env
 built | scripts/mediabox_manifest.py | 1 | scripts/strih-boxes/*.env
 built | scripts/program_audio_cg_advisory.py | 1 | scripts/strih-boxes/*.env
+built | scripts/vdisplay-install.sh | 1 | scripts/mediabox-boxes/*.env
 
 checkout | scripts/lib/genlock-stats-abi.sh | the stats ABI of an OBS build is read from that commit's vendor/obs-studio/libobs/obs.h
 checkout | scripts/lib/shading-release.sh | shading_pin_version_for_box_at_ref reads the pin of another ref (origin/main); the pin of this tree needs no git
@@ -53,5 +56,7 @@ login | scripts/clock-offset-guard.sh | CLOCK_GUARD_SSH_PASS default
 login | scripts/dantesync-version-gate.sh | DANTESYNC_VERSION_GATE_SSH_PASS default
 login | scripts/imag_scenes.py | IMAG_PW default
 login | scripts/lib/obs-fleet.sh | OBS_FLEET_SSH_PASS default
+login | scripts/lib/vdisplay-cambox.sh | CAM_PW default
+login | scripts/vdisplay-install.sh | BOX_PW and CAM_PW defaults
 login | scripts/verify-device.sh | CAM_PW default
 built | scripts/mediabox_status_grade.py | 1 | scripts/strih-boxes/*.env

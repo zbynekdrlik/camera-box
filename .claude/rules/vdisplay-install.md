@@ -3,6 +3,11 @@ paths:
   - "scripts/vdisplay-install.sh"
   - "scripts/lib/vdisplay-install.sh"
   - "scripts/vdisplay_readback.py"
+  - "scripts/vdisplay-screens.txt"
+  - "scripts/lib/vdisplay-cambox.sh"
+  - "scripts/lib/display-owner.sh"
+  - "scripts/vdisplay_cambox_grade.py"
+  - "tests/python/test_vdisplay_cambox_1599.py"
   - "scripts/mediabox-dsync.sh"
   - "scripts/lib/mediabox-dsync.sh"
   - "scripts/mediabox-net.sh"
@@ -16,21 +21,27 @@ paths:
   - "tests/fixtures/vdisplay_pinned_1598/**"
 ---
 
-# vstack's vdisplay on a plain Linux media box (issue 1598)
+# vstack's vdisplay on a media box (issue 1598) and on a camera box (vstack issue 51)
 
 vdisplay (vstack#51) shows ONE NDI source on an HDMI output (KMS) with its sound on an ALSA PCM: a
 standalone root service, API on `:8790`. vstack owns its code; camera-box pins a release and installs it.
 The first box: `mediabox-besiedka-snv` (NUC7CJYHN, Ubuntu 26.04, i915 `card1`, HDA HDMI audio).
 
-- **Run:** `scripts/vdisplay-install.sh --plan|--apply --box ADDR --screen HDMI-A-1='STRIH-SNV (2ME PGM)' --audio auto [--cpus 0,1] [--bandwidth full|preview] [--user newlevel]`.
+- **Run a declared box by NAME:** `scripts/vdisplay-install.sh --plan|--apply|--verify --box NAME`. What it shows is its
+  row of `scripts/vdisplay-screens.txt` (ports, source, sound, cores, bandwidth); whether it runs at all is `vdisplay` in
+  `MEDIABOX_SERVICES` of its fact. A row alone switches nothing on.
+- **Sound `off` is a declared value** (besiedka: dstack's dlisten plays there since 15.12.2026, vstack issue 76). The
+  installer writes `audio.source: "off"` and refuses any other `--audio` for an address whose row says off.
+- **An undeclared box by address:** `scripts/vdisplay-install.sh --plan|--apply|--verify --box ADDR --screen HDMI-A-1='STRIH-SNV (2ME PGM)' --audio auto [--cpus 0,1] [--bandwidth full|preview] [--user newlevel]`.
   `--plan` prints every remote command + the whole program and contacts nothing. Env `BOX_PW` (login +
   sudo, stdin only), `CAM_PW` (the cambox peers, only for a missing NDI runtime), `CAMERA_BOX_NDI_PEER`.
 - **Its own pin:** `scripts/vdisplay-release.pin` (tag + both asset sha256), NOT `scripts/vstack-release.pin`
   (the tag camera-box builds against). vdisplay 0.1.40 reads only the one-screen v1 config; v2 `screens`
-  came in v0.1.41, `cpus` in v0.1.43. A bump: new tag + the two release digests, refresh
+  came in v0.1.41, `cpus` in v0.1.43; v0.1.46 retired `audio.dante_channel` (never written any more). A bump: new tag + the two release digests, refresh
   `tests/fixtures/vdisplay_pinned_1598/` (verbatim unit + `vdisplay-config` `lib.rs`/`cpus.rs`, blob ids in
   `SOURCE.txt`); the tests grade the config against that source, so a renamed field fails them.
-- **Not a cambox:** a read-only root is refused by name (no rw window here; a cambox needs its own path).
+- **A port without a monitor is refused by name** (`mode: auto` finds no usable mode there and vdisplay reads bad).
+- **A read-only root is refused on the ADDR path** (no rw window there); a camera box is installed by name (below).
   Every step reads first and writes only what differs: a second `--apply` prints `RESULT-BOX: changed=none`
   and restarts nothing. The unit is restarted only when the binary, unit, config or NDI runtime changed.
 - **Downloads happen on the box** (curl, by tag), sha256-proved, `--version` run before `install -m 0755`
@@ -73,11 +84,45 @@ The first box: `mediabox-besiedka-snv` (NUC7CJYHN, Ubuntu 26.04, i915 `card1`, H
     outlive the ssh session. State + reports: `/var/lib/mediabox-net/`. The rollback is cancelled only after two clean
     read-backs in a row; a timer still armed makes a new apply refuse (the failing files would become the backup).
   - A real apply interrupts the box's network: vdisplay loses NDI for ~15 s. Run `mediabox-dsync.sh --verify` after it.
-- **Tests:** `tests/python/test_mediabox_net_1598.py` runs the net program on a fake box whose netplan honours the umask.
-  `tests/python/test_vdisplay_install_1598.py` runs the real program on a fake box (stubbed
+
+## On a camera box (vstack issue 51, `scripts/lib/vdisplay-cambox.sh`)
+
+- **Switch on:** add `vdisplay` to the box's `MEDIABOX_SERVICES` line, commit, `--apply --box camN`, then
+  `scripts/mediabox-status-deploy.sh --apply --box camN` (the box's own service list). **Switch back:** take the word off
+  the line and run the same two commands; the five files go and camera-box draws its preview again.
+- **One owner per HDMI** (`scripts/lib/display-owner.sh`): `vdisplay` (declared), else cam2 = the rig, else camera-box.
+  camera-box draws on `/dev/fb0` by DEFAULT (no `--display` in its ExecStart since issue 528), so the switch is the drop-in
+  `camera-box.service.d/zzz-vdisplay-owns-hdmi.conf` = `CAMERA_BOX_NO_DISPLAY=1`. `zzz-` sorts after EVENT's
+  `zz-event-program-display.conf`, which unsets that variable. The proof is the RUNNING process's environment.
+  - rig-mode TEST refuses while cam2 declares vdisplay or carries the drop-in (the painter needs that HDMI); `--apply`
+    refuses while a painter runs. Declaring cam2 also takes EVENT's program monitor away: keep it off cam2.
+  - An E2E burn unit reads no drop-in: `cambox_intercom_burn_setenv_resolve_cmd` passes the variable on.
+- **ONE NDI source per camera box**, on one or more ports. cam1, 15.12.2026, 600 s each, cores 0,1: no vdisplay 0 lost of
+  36112 captured frames, one 30 fps source 1 of 35778, three sources 27 of 36002. A second source is refused (in the table)
+  and FAILs (saved over the API). The limit falls when vstack ships vdisplay's fps backoff.
+- **Cores:** `housekeeping` = `cambox_hk_cpus` on the box (0,1 of a 4-core box), in the unit's `CPUAffinity` AND in the
+  config's `cpus`: vdisplay sets its threads to `cpus` every 5 s, which would beat the unit. A `cpus` saved over the API can
+  still name another core: `--verify` / verify-device FAIL it by the threads' own masks.
+- **Writable state:** vdisplay saves its config (`PUT /api/config`: tmp + rename beside `--config`) and a usage log. Our unit
+  drop-in points both to `/run/vdisplay` and seeds it from the declared `/etc/vstack/vdisplay.json`. A setting saved over the
+  API lives until the next reboot or `--apply`, which names it; what stays goes in `scripts/vdisplay-screens.txt`.
+- **Order of `--apply`:** download + sha256 on dev1, rig lease + broadcast check, every on-box check, stop vdisplay, ONE rw
+  window, verified close, daemon-reload, camera-box restarted only when it still draws (and proven dark), vdisplay started.
+- **`--verify`** reads every file, the owner, the threads, the picture, the dsync, and the box's capture counters twice
+  (`:8896/video.json`, `--capture-secs`, default 60). It works without vdisplay too: measure 600 s before and after. One
+  lost frame is a NOTE (a single run cannot tell it from none); more than 1 per 10000, or a dropped one, is a FAIL.
+- verify-device `(bg)` grades the same rows (`scripts/vdisplay_cambox_grade.py`); setup-device does not install vdisplay, the
+  FAIL names the command.
+
+## Tests
+
+- `tests/python/test_vdisplay_cambox_1599.py` runs the real camera-box program, gather, grader and CLI on the fake
+  read-only box of issue 1407.
+- `tests/python/test_mediabox_net_1598.py` runs the net program on a fake box whose netplan honours the umask.
+- `tests/python/test_vdisplay_install_1598.py` runs the real program on a fake box (stubbed
   apt/systemctl/amixer/aplay, release from a file:// mirror). The fake box-side `sshpass` always fails: the
   shared NDI recipe's tail writes `/etc/ld.so.conf.d` on the HOST, so no test may reach it.
 
 ## Router entry
 
-- vdisplay on a plain Linux media box (issue 1598: own pin `scripts/vdisplay-release.pin`, `--audio auto` by EDID == ELD, refuses a ro root, idempotent, read-back over `:8790`) -> `.claude/rules/vdisplay-install.md` (auto-loads on its `paths:`)
+- vdisplay on a media box (issue 1598: own pin `scripts/vdisplay-release.pin`, `--audio auto` by EDID == ELD, read-back over `:8790`) and on a camera box (vstack issue 51: declared per box, one HDMI owner, one source) -> `.claude/rules/vdisplay-install.md` (auto-loads on its `paths:`)

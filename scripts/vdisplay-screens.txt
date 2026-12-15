@@ -1,0 +1,23 @@
+# What vstack's vdisplay shows on each box, and its sound (issue 1598, vstack issue 51). One row per box:
+#
+#   box | ports | NDI source | sound | cpus | bandwidth
+#
+#   box        a name of scripts/mediabox-boxes/. A row switches NOTHING on: vdisplay runs where that box's
+#              MEDIABOX_SERVICES names `vdisplay` (scripts/lib/display-owner.sh).
+#   ports      the DRM connector (HDMI-A-1), several for the SAME source (HDMI-A-1,HDMI-A-2; a camera box only),
+#              or auto = the one port with a monitor (a camera box only). A port without a monitor is refused.
+#   NDI source the exact name. ONE per box: a second one costs a camera box captured frames until vstack ships
+#              vdisplay's fps backoff.
+#   sound      off | auto (the first port's own HDMI PCM, EDID == ELD) | an ALSA PCM id
+#   cpus       housekeeping (every camera box: never the capture core or the capture-IRQ core) | all | a list
+#   bandwidth  full | preview
+#
+# mediabox-besiedka-snv: its sound is dstack's dlisten (vstack issue 76, owner 15.12.2026). Never turn it on here.
+mediabox-besiedka-snv | HDMI-A-1 | STRIH-SNV (2ME PGM) | off | 0,1 | full
+cam1 | auto | STRIH-PP (2ME PGM) | off | housekeeping | full
+cam2 | auto | STRIH-SNV (2ME PGM) | off | housekeeping | full
+cam3 | auto | STRIH-SNV (2ME PGM) | off | housekeeping | full
+cam4 | auto | STRIH-PP (2ME PGM) | off | housekeeping | full
+cam5 | auto | STRIH-SNV (2ME PGM) | off | housekeeping | full
+cam6 | auto | STRIH-PP (2ME PGM) | off | housekeeping | full
+cam7 | auto | STRIH-PP (2ME PGM) | off | housekeeping | full

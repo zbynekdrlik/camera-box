@@ -3,14 +3,16 @@
 
 Two subcommands, run by scripts/lib/vdisplay-install.sh (vdisplay_readback) on dev1:
 
-  wait PREV NOW --key K --source S
+  wait PREV NOW --key K --source S [--sound no]
       exit 0 (and prints why) once screen K shows the NDI source S with BOTH its picture
       (totals.video_presented) and its sound (totals.audio_frames) moving between the two reads AND its
       health window is full (the status judges rates over that window only); else exit 3 + the reason.
+      --sound no: a screen whose sound is declared off (the picture alone).
   report STATUS SOURCES --key K --source S --pcm P --version V --box B --flowing yes|"no: why"
       prints the status (health, problems, the source, the picture and sound counters, the window rates,
       the A/V offset) and vdisplay's own listing of the PCM and the connector; exit 0 when it reads ok or
-      warn (WARNING lines), 1 when anything is wrong (FAIL lines).
+      warn (WARNING lines), 1 when anything is wrong (FAIL lines). P = `off` (the sound is declared off) or
+      `auto` (on, its PCM resolved at the install and not known here).
 
 Pure functions (flowing, report) take parsed dicts and are unit-tested in
 tests/python/test_vdisplay_install_1598.py.
@@ -26,8 +28,8 @@ def _screen(status, key):
     return ((status or {}).get("screens") or {}).get(key)
 
 
-def flowing(prev, now, key, source):
-    """(True, why) once screen KEY shows SOURCE and its picture and sound counters both moved."""
+def flowing(prev, now, key, source, sound=True):
+    """(True, why) once screen KEY shows SOURCE and its picture (and, with SOUND, its sound) counters moved."""
     s1 = _screen(now, key)
     if not s1:
         return False, f"no screen {key} in vdisplay's status yet"
@@ -36,12 +38,12 @@ def flowing(prev, now, key, source):
         return False, f"screen {key} is connected to {name!r}, not {source!r} (the NDI find window is up to 10 s)"
     t0 = (_screen(prev, key) or {}).get("totals") or {}
     t1 = s1.get("totals") or {}
-    for field, what in (("video_presented", "picture"), ("audio_frames", "sound")):
+    for field, what in (("video_presented", "picture"), ("audio_frames", "sound"))[:2 if sound else 1]:
         if int(t1.get(field, 0)) <= int(t0.get(field, 0)):
             return False, f"no new {what} on screen {key} ({field} {t0.get(field, 0)} -> {t1.get(field, 0)})"
     if s1.get("window") is None:
         return False, f"screen {key} flows; its health window is not full yet"
-    return True, f"screen {key} shows {source!r}: picture and sound move, health window full"
+    return True, f"screen {key} shows {source!r}: {'picture and sound move' if sound else 'the picture moves, its sound is off'}, health window full"
 
 
 def _num(v, fmt="{:.1f}"):
@@ -86,14 +88,17 @@ def report(status, sources, key, source, pcm, version, box, flowing_note):
     if status and not s:
         fails.append(f"vdisplay has no screen {key}")
     if s:
-        if (cfg_screen.get("video") or {}).get("ndi_source") != source or (cfg_screen.get("audio") or {}).get("pcm") != pcm:
+        got_audio = cfg_screen.get("audio") or {}
+        if ((cfg_screen.get("video") or {}).get("ndi_source") != source
+                or (got_audio.get("source") == "off") != (pcm == "off")
+                or (pcm not in ("off", "auto") and got_audio.get("pcm") != pcm)):
             fails.append(f"vdisplay runs another config for {key} (ndi_source "
-                         f"{(cfg_screen.get('video') or {}).get('ndi_source')!r}, pcm "
-                         f"{(cfg_screen.get('audio') or {}).get('pcm')!r})")
+                         f"{(cfg_screen.get('video') or {}).get('ndi_source')!r}, sound "
+                         f"{got_audio.get('source')!r}, pcm {got_audio.get('pcm')!r}); declared: {source!r}, sound {pcm}")
         if s.get("ndi_source_name") != source:
             fails.append(f"screen {key} is not connected to {source!r} (now {s.get('ndi_source_name')!r})")
     if flowing_note != "yes":
-        fails.append(f"the picture and the sound did not both flow: {flowing_note.removeprefix('no: ')}")
+        fails.append(f"{'the picture did not flow' if pcm == 'off' else 'the picture and the sound did not both flow'}: {flowing_note.removeprefix('no: ')}")
     worst = "bad" if "bad" in (status.get("health"), s.get("health")) else (
         "warn" if "warn" in (status.get("health"), s.get("health")) else "ok")
     if worst == "bad":
@@ -105,10 +110,11 @@ def report(status, sources, key, source, pcm, version, box, flowing_note):
         pcms = list(sources.get("pcms") or [])
         connectors = {c.get("name"): (card.get("path"), c.get("connected"))
                       for card in (sources.get("cards") or []) for c in (card.get("connectors") or [])}
-        out.append(f"  sources: pcm {pcm} {'listed' if pcm in pcms else 'NOT listed'} by vdisplay; connector "
+        named = pcm not in ("off", "auto")
+        out.append(f"  sources: pcm {pcm}{'' if not named else ' listed' if pcm in pcms else ' NOT listed'} by vdisplay; connector "
                    f"{key} {('on %s (connected %s)' % connectors[key]) if key in connectors else 'NOT listed'}; "
                    f"errors {sources.get('errors') or 'none'}")
-        if pcm not in pcms:
+        if named and pcm not in pcms:
             fails.append(f"vdisplay's own ALSA listing has no {pcm} (it lists: {', '.join(pcms) or 'nothing'})")
         if key not in connectors:
             fails.append(f"vdisplay's own DRM listing has no connector {key}")
@@ -138,6 +144,7 @@ def main(argv=None):
     pw.add_argument("now")
     pw.add_argument("--key", required=True)
     pw.add_argument("--source", required=True)
+    pw.add_argument("--sound", choices=("yes", "no"), default="yes")
     pr = sub.add_parser("report")
     pr.add_argument("status")
     pr.add_argument("sources")
@@ -145,7 +152,7 @@ def main(argv=None):
         pr.add_argument(a, required=True)
     a = p.parse_args(argv)
     if a.cmd == "wait":
-        ok, why = flowing(_load(a.prev), _load(a.now), a.key, a.source)
+        ok, why = flowing(_load(a.prev), _load(a.now), a.key, a.source, a.sound == "yes")
         print(why)
         return 0 if ok else WAITING
     lines, rc = report(_load(a.status), _load(a.sources), a.key, a.source, a.pcm, a.version, a.box, a.flowing)

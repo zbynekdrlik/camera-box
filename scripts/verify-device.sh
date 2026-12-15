@@ -251,6 +251,9 @@
 #       unit this tree's, /etc/mediabox/machine.json + services.json what this camera's fact generates,
 #       enabled + active, :8893/api/status answers contract 2 with this machine and lists every declared
 #       service; and every unit of every service the fact DECLARES is installed (one row per gap).
+#   (bg) who drives the HDMI (vstack issue 51) -- HARD FAIL: a camera that does not declare vdisplay carries
+#       none of it; one that does runs the pinned build on its housekeeping cores, shows one NDI source, and
+#       its running camera-box has no preview (scripts/lib/display-owner.sh: one owner per box).
 #   (aw) fleet kernel line (issue 1446) -- HARD FAIL: linux-lowlatency-hwe-24.04 installed (dpkg
 #        Status install|hold ok installed), the running kernel booted with preempt=full, and uname -r
 #        = the image the installed linux-image-generic-hwe-24.04 meta depends on (issue 1598: on a
@@ -367,6 +370,8 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$HERE/lib/cambox-intercom-release.sh"  # cambox_intercom_test_note -- (bc) names a TEST build (issue 1566)
 # shellcheck source=scripts/lib/mediabox-status.sh
 . "$HERE/lib/mediabox-status.sh"  # mediabox_status_gather_snippet / _rows -- the (bf) check (issue 1602)
+# shellcheck source=scripts/lib/vdisplay-cambox.sh
+. "$HERE/lib/vdisplay-cambox.sh"  # vdisplay_cambox_gather_snippet / _rows -- the (bg) check (vstack issue 51)
 # shellcheck source=scripts/lib/cambox-tally.sh
 . "$HERE/lib/cambox-tally.sh"  # cambox_tally_gather_snippet / cambox_tally_verdict -- the (be) check (issue 1578)
 # shellcheck source=scripts/lib/nic-standard.sh
@@ -1111,6 +1116,8 @@ Checks:
       sha256, and GET :9247/api/status answers contract 2, a state and this camera's machine (OFF = WARN)
   (bf) the machine service mediabox-status (issue 1602): the recorded CI build, its unit, the two files
       generated from this camera's fact, :8893/api/status, and every service the fact declares installed
+  (bg) who drives the HDMI (vstack issue 51): no vdisplay where the camera's fact does not declare it; where
+      it does, the pinned build, its cores and config, and a camera-box without its preview
   (aw) fleet kernel line (issue 1446): linux-lowlatency-hwe-24.04 installed (held reads installed),
       the running kernel booted with preempt=full, and uname -r = the image the installed
       linux-image-generic-hwe-24.04 meta depends on (resolute: linux-lowlatency-7.0 /
@@ -2040,6 +2047,24 @@ if [ "$berc" -eq 0 ]; then
   off) warn "tally contract API: :${TALLY_CONTRACT_PORT}/api/status reads state OFF, machine ${TALLY_API#off }: switched off through PUT /api/state (dcontroller); the light runs on its own WiFi. The off is kept in /run on the read-only root: a restart keeps it, a stop/start or a reboot starts it on (issue 1606)" ;;
   *) fail "tally contract API: :${TALLY_CONTRACT_PORT}/api/status ${TALLY_API#fail } -- re-run setup-device.sh or scripts/cambox-tally-deploy.sh (issue 1606)" ;;
   esac
+fi
+
+# (bg) who drives the HDMI (vstack issue 51) -- HARD FAIL ----------------------------------------------
+# One read-only ssh gather, graded by scripts/vdisplay_cambox_grade.py: the same rows as
+# scripts/vdisplay-install.sh --verify, without its API read from dev1 and without the capture read.
+bgrc=0 BG_ROWS=""
+BG_BLOCK="$(ssh_box "$(vdisplay_cambox_gather_snippet)")" \
+  && BG_ROWS="$(vdisplay_cambox_rows "$HERE/.." "$CAMERA_NAME" "$BG_BLOCK")" || bgrc=$?
+if [ "$bgrc" -ne 0 ] || [ -z "$BG_ROWS" ]; then
+  fail "could not read who drives the HDMI (rc=$bgrc, vstack issue 51)"
+else
+  while IFS='|' read -r bg_state bg_text; do
+    case "$bg_state" in
+    OK) ok "display owner: $bg_text" ;;
+    NOTE) warn "display owner: $bg_text" ;;
+    *) fail "display owner: $bg_text -- scripts/vdisplay-install.sh --apply --box $CAMERA_NAME (vstack issue 51)" ;;
+    esac
+  done <<<"$BG_ROWS"
 fi
 
 # (bf) the machine service (issue 1602) -- HARD FAIL ---------------------------------------------------
