@@ -694,6 +694,67 @@ def test_the_declared_box_is_installed_by_name_with_its_sound_off(tmp_path):
     assert len(box.units()["starts"]) == n
 
 
+PICKED = "RESOLUME-SNV (SP-program)"
+
+
+def _picked_on_the_box(tmp_path, text=None):
+    """besiedka installed from its row, then PICKED saved over vdisplay's API (Companion's button)."""
+    box = V.Box(tmp_path / "box", elds={(0, 3): "", (0, 7): ""})
+    cli = V.Cli(tmp_path / "cli", box, statuses=[V.status(i, sound="off") for i in range(1, 4)])
+    r = cli.run("--apply", "--box", BESIEDKA, mirror=cli.mirror())
+    assert r.returncode == 0, r.stdout + r.stderr
+    cfg = box.path(CONFIG_PATH)
+    cfg.write_text(cfg.read_text().replace(V.SOURCE, PICKED) if text is None else text)
+    cli.set_status([V.status(i, source=PICKED, sound="off") for i in range(1, 4)])
+    return box, cli
+
+
+def test_a_repeated_apply_keeps_the_source_the_operator_picked(tmp_path):
+    box, cli = _picked_on_the_box(tmp_path)
+    n = len(box.units()["starts"])
+    r = cli.run("--apply", "--box", BESIEDKA, mirror=cli.mirror_again())
+    assert r.returncode == 0 and "RESULT-BOX: changed=none" in r.stdout, r.stdout + r.stderr
+    assert PICKED in box.path(CONFIG_PATH).read_text() and len(box.units()["starts"]) == n
+    assert f"shows '{PICKED}'" in r.stdout and "picked on the box" in r.stdout
+
+
+def test_verify_grades_the_source_the_operator_picked(tmp_path):
+    _, cli = _picked_on_the_box(tmp_path)
+    n = len(cli.calls())
+    r = cli.run("--verify", "--box", BESIEDKA)
+    assert r.returncode == 0 and f"NDI '{PICKED}'" in r.stdout, r.stdout + r.stderr
+    assert len(cli.calls()) == n, "--verify opens no ssh"
+    cli.set_status([V.status(i, source=PICKED, connected=V.SOURCE, sound="off") for i in range(1, 4)])
+    r = cli.run("--verify", "--box", BESIEDKA)
+    assert r.returncode == 1 and f"is not connected to '{PICKED}'" in r.stdout, "picked, not shown"
+
+
+@pytest.mark.parametrize("text", ["{broken", "[]", '{"screens": {"HDMI-A-1": {"video": {"ndi_source": null}}}}',
+                                  '{"screens": {"HDMI-A-1": {"video": {"ndi_source": "no name form"}}}}',
+                                  '{"screens": {"HDMI-A-2": {"video": {"ndi_source": "A (B)"}}}}'])
+def test_a_config_without_a_usable_source_gets_the_declared_one(tmp_path, text):
+    box, cli = _picked_on_the_box(tmp_path, text)
+    cli.set_status([V.status(i, sound="off") for i in range(1, 4)])
+    r = cli.run("--apply", "--box", BESIEDKA, mirror=cli.mirror_again())
+    assert r.returncode == 0 and "RESULT-BOX: changed=config" in r.stdout, r.stdout + r.stderr
+    assert V.SOURCE in box.path(CONFIG_PATH).read_text()
+
+
+def test_a_config_that_cannot_be_read_stops_the_apply(tmp_path):
+    box, cli = _picked_on_the_box(tmp_path)
+    r = cli.run("--apply", "--box", BESIEDKA, mirror=cli.mirror_again(), FAKE_CFG_READ_FAILS="1")
+    assert r.returncode == 1 and "nothing was changed" in r.stderr, r.stdout + r.stderr
+    assert PICKED in box.path(CONFIG_PATH).read_text()
+
+
+def test_an_explicit_screen_still_writes_its_source(tmp_path):
+    box, cli = _picked_on_the_box(tmp_path)
+    cli.set_status([V.status(i, sound="off") for i in range(1, 4)])
+    r = cli.run("--apply", "--box", "10.77.9.27", "--screen", f"HDMI-A-1={V.SOURCE}", "--audio", "off", "--cpus", "0,1",
+                mirror=cli.mirror_again())
+    assert r.returncode == 0 and "RESULT-BOX: changed=config" in r.stdout, r.stdout + r.stderr
+
+
 @pytest.mark.parametrize("audio", ["auto", "hdmi:CARD=PCH,DEV=0"])
 def test_a_box_declared_silent_never_gets_its_sound_back(tmp_path, audio):
     box = V.Box(tmp_path / "box")

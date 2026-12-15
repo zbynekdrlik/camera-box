@@ -328,6 +328,11 @@ if cmd in ('sudo -S -p "" bash ' + staged, "bash " + staged):
     env = json.load(open(fake + "/box-env.json"))
     r = subprocess.run(["/bin/bash", mapped], env=env, stdin=subprocess.DEVNULL)
     sys.exit(r.returncode)
+if cmd.startswith("cat /etc/vstack/vdisplay.json"):
+    if os.environ.get("FAKE_CFG_READ_FAILS"):
+        sys.exit(255)
+    root = os.environ["VDISPLAY_INSTALL_ROOT"]
+    sys.exit(subprocess.run(["/bin/sh", "-c", cmd.replace("/etc/vstack/", root + "/etc/vstack/")]).returncode)
 if cmd == "rm -f -- " + staged:
     if os.path.exists(mapped):
         os.remove(mapped)
