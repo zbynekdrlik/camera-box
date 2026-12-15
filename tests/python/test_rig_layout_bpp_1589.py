@@ -30,7 +30,7 @@ def test_the_joint_layout_caps_its_many_cameras_at_4_bpp_1589():
 def test_the_committed_separate_facts_leave_the_strih_snv_cameras_uncapped_1589():
     text = (ROOT / "scripts" / "strih-boxes" / "strih-snv.env").read_bytes()
     texts = {b: (ROOT / "scripts" / "strih-boxes" / f"{b}.env").read_bytes()
-             for b in ("strih-snv", "strih-pp", "stream-pp")}
+             for b in rig_layout.LAYOUTS["separate"]}
     want = {"separate": "0", "joint": "4"}[rig_layout.layout_of(texts)]
     assert rig_layout.fact_values(text, "strih-snv")[KEY] == want
 
