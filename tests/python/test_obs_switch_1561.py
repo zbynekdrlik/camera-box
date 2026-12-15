@@ -8,6 +8,7 @@
 """
 import importlib.util
 import json
+import shutil
 import subprocess
 import sys
 import threading
@@ -38,7 +39,7 @@ class FakeRig:
     """obs-rig's two routes, answering what the test set."""
 
     def __init__(self):
-        self.state, self.refuse, self.puts = "on", None, []
+        self.state, self.active, self.refuse, self.puts, self.on_put = "on", "active", None, [], None
         rig = self
 
         class H(BaseHTTPRequestHandler):
@@ -53,7 +54,8 @@ class FakeRig:
                 self.wfile.write(body)
 
             def _doc(self):
-                return {"app": "obs", "contract": 2, "state": rig.state, "switchable": True, "health": "ok"}
+                return {"app": "obs", "contract": 2, "state": rig.state, "switchable": True, "health": "ok",
+                        "obs": {"unit": "strih-obs.service", "active": rig.active}}
 
             def do_GET(self):
                 self._answer(200, self._doc())
@@ -65,6 +67,8 @@ class FakeRig:
                     self._answer(*rig.refuse)
                     return
                 rig.state = json.loads(body)["state"]
+                if rig.on_put:
+                    rig.on_put()
                 self._answer(202, self._doc())
 
         self.srv = ThreadingHTTPServer(("127.0.0.1", 0), H)
@@ -138,15 +142,43 @@ def test_switched_off_but_still_running_is_bad(tmp_path, rig):
 def test_a_change_is_read_back_at_once_and_old_facts_are_not_judged_against_it(tmp_path, rig):
     b = _box(tmp_path, rig.addr)
     b.run(0, 120, render(), *CAMS)
-    code, _ = b.c.status.switch.put(b'{"state": "off"}', "test", b.c.clock())
+    code, _ = b.c.status.switch.put(b'{"state": "off"}', "test", b.c.clock)
     doc = b.status()
     assert code == 202 and (doc["state"], doc["health"]) == ("off", "ok")
     b.write(121, "==== Shutting down ==================================================")
     b.sample(126)
     b.now = 130
-    b.c.status.switch.put(b'{"state": "on"}', "test", b.c.clock())
+    b.c.status.switch.put(b'{"state": "on"}', "test", b.c.clock)
     doc = b.status()
     assert (doc["state"], doc["health"], doc["problems"]) == ("on", "warn", ["OBS práve štartuje, stav sa ešte zisťuje"])
+
+
+@pytest.mark.parametrize("active,health", [("inactive", "warn"), ("failed", "bad")])
+def test_switched_on_but_not_running_is_never_a_calm_off(tmp_path, rig, active, health):
+    """review of 15.12.: a launcher that fails after a switch-on read off / ok a minute later"""
+    b = _box(tmp_path, rig.addr)
+    b.run(0, 120, render(), *CAMS)
+    b.write(121, "==== Shutting down ==================================================")
+    b.sample(126)
+    b.now = 130
+    b.c.status.switch.put(b'{"state": "on"}', "test", b.c.clock)
+    rig.active = active
+    doc = b.sample(200)
+    assert (doc["state"], doc["health"], doc["problems"]) == ("on", health, ["OBS je zapnuté, ale nebeží"])
+
+
+def test_a_pass_during_the_stop_is_older_than_the_change(tmp_path, rig):
+    b = _box(tmp_path, rig.addr)
+    b.run(0, 120, render(), *CAMS)
+
+    def stopping():  # 8 s into the stop a pass still sees a live log; the stop ends 2 s later
+        b.write(128, render())
+        b.sample(128)
+        b.now = 130
+    rig.on_put = stopping
+    assert b.c.status.switch.put(b'{"state": "off"}', "test", b.c.clock)[0] == 202
+    doc = b.status()
+    assert (doc["state"], doc["health"], doc["problems"]) == ("off", "ok", [])
 
 
 # --- PUT /api/state --------------------------------------------------------------------------------------------
@@ -249,6 +281,26 @@ def test_setup_installs_it_before_the_status_server_and_verify_grades_it():
     call = setup.index("strih_obs_rig_install \"$USER_HOME\" \"$DESKTOP_USER\"")
     assert setup.index("strih_install_bundle_prefix \"$GENLOCK_DIR\"") < call < setup.index('step 9 ":8899')
     assert "strih_obs_rig_verify_row \"$USER_HOME\"" in verify
+
+
+def test_the_next_bundle_installs_over_the_running_obs_rig(tmp_path):
+    """obs-rig runs from /opt/obs-genlock all the time: the kernel refuses to write into a running program"""
+    line = next(ln.strip() for ln in (SCRIPTS / "setup-strih.sh").read_text().splitlines()
+                if ln.strip().startswith("cp -a") and "STRIH_LX_BUNDLE_SRC" in ln and "GENLOCK_DIR" in ln)
+    src, dst = tmp_path / "src/bin", tmp_path / "dst/bin"
+    src.mkdir(parents=True)
+    dst.mkdir(parents=True)
+    for d in (src, dst):
+        shutil.copy2("/bin/sleep", d / "obs-rig")
+    proc = subprocess.Popen([str(dst / "obs-rig"), "30"])
+    try:
+        r = subprocess.run(["bash", "-c", 'fail(){ echo "FAIL $*" >&2; exit 1; }\n' + line],
+                           env={"PATH": "/usr/bin:/bin", "STRIH_LX_BUNDLE_SRC": str(src.parent),
+                                "GENLOCK_DIR": str(dst.parent)}, capture_output=True, text=True, timeout=20)
+    finally:
+        proc.kill()
+        proc.wait()
+    assert r.returncode == 0, r.stderr
 
 
 GRADE = 'ok(){ echo "OK $*"; }; bad(){ echo "BAD $*"; }; strih_obs_rig_grade "$1" "$2"'
