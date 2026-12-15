@@ -146,6 +146,8 @@ def test_a_long_log_is_read_from_its_tail_and_the_cap_from_its_head(tmp_path):
     filler = "".join(f"09:55:{i % 60:02d}.000: [obs] filler line {i:06d} of the session\n" for i in range(800))
     text = LISTEN + _src("09:54:30.000", l=5) + filler + _src("19:12:02.911") + _src("19:12:07.911")
     (tmp_path / LOG).write_text(text)
+    written = _at("19:12:08").timestamp()      # the tail's date comes from when the log was last written
+    os.utime(tmp_path / LOG, (written, written))
     f = bsv.VideoFollower("strih-snv", start_tail_bytes=2 * len(_src("x")), head_bytes=len(LISTEN) + 200)
     f.update(str(tmp_path))
     c = _conn(f.snapshot(now=_at("19:12:10")), "JXS cam3 src")

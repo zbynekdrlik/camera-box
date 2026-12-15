@@ -95,7 +95,7 @@ The first box: `mediabox-besiedka-snv` (NUC7CJYHN, Ubuntu 26.04, i915 `card1`, H
   network, before vdisplay (`vdisplay-install.sh` ends with its `--verify`). It runs the OBS boxes' own code
   (`scripts/lib/strih-dante-leg-filter.sh`, pin `scripts/dstack-leg-filter.pin`): dstack's two tables on `eno1.70`,
   their boot unit, `deny-interfaces=eno1.70` in avahi, avahi restarted. Without it besiedka heard RESOLUME-SNV at its
-  Dante address 10.77.7.107 and showed no picture (15.12.2026, dstack issue 609).
+  Dante address and showed no picture (15.12.2026, dstack issue 609).
 
 ## On a camera box (vstack issue 51, `scripts/lib/vdisplay-cambox.sh`)
 
