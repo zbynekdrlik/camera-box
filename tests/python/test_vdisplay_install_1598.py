@@ -588,6 +588,35 @@ def test_the_clock_failure_names_the_box_of_the_address(tmp_path):
     assert "scripts/mediabox-dsync.sh --apply --box mediabox-besiedka-snv" in r.stderr, r.stderr
 
 
+# --- the box's network (its two netplan files were typed by hand until 15.12.2026) --------------------
+
+def _apply_at(tmp_path, addr, **env):
+    cli = V.Cli(tmp_path / "cli", V.Box(tmp_path / "box"))
+    r = cli.run(*[addr if a == "10.77.8.118" else a for a in V.APPLY], mirror=cli.mirror(), **env)
+    net = cli.fake / "net-calls"
+    return r, net.read_text().splitlines() if net.exists() else []
+
+
+def test_success_needs_the_boxs_network_verified(tmp_path):
+    r, net = _apply_at(tmp_path, "10.77.9.27", BOX_PW="boxpw")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert net == ["--verify --box mediabox-besiedka-snv --user newlevel pw=boxpw"]
+
+
+def test_no_success_on_a_box_whose_network_is_not_the_standard_one(tmp_path):
+    r, _ = _apply_at(tmp_path, "10.77.9.27", FAKE_NET_RC="1")
+    last = (r.stdout + r.stderr).rstrip().splitlines()[-1]
+    assert r.returncode == 1 and last.startswith("RESULT: FAILED"), last
+    assert "scripts/mediabox-net.sh --apply --box mediabox-besiedka-snv" in last
+    assert "RESULT: vdisplay" not in r.stdout
+
+
+def test_an_address_of_no_known_box_is_said_not_graded(tmp_path):
+    r, net = _apply_at(tmp_path, "10.77.8.118")
+    assert r.returncode == 0 and net == [], r.stdout + r.stderr
+    assert "WARNING: [issue 1598] 10.77.8.118 is no box of scripts/mediabox-boxes/" in r.stdout + r.stderr
+
+
 def test_the_plan_names_the_clock_read(tmp_path):
     cli = V.Cli(tmp_path / "cli", V.Box(tmp_path / "box"))
     assert "http://10.77.8.118:8898/status" in cli.run(*V.PLAN).stdout

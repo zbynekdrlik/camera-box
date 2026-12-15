@@ -99,7 +99,7 @@ def test_the_box_kinds_the_ticket_names(facts):
     for strih in ("strih-snv", "strih-pp"):
         for sid in ("intercom-hub", "strih-tally", "bkshading-service"):
             assert sid in boxes[strih]["services"], (strih, sid)
-    assert boxes["mediabox-besiedka-snv"]["services"] == ["vdisplay", "dsync", "mediabox-status"]
+    assert boxes["mediabox-besiedka-snv"]["services"] == ["vdisplay", "dlisten", "dsync", "mediabox-status"]
 
 
 def strih_loaded(box, *keys):
@@ -298,7 +298,8 @@ def test_the_dante_side_agrees_with_the_strih_box_facts(facts):
         assert boxes[name]["dante_ip"] == want, (name, leg)
     for name, box in boxes.items():
         if name not in strih_facts():
-            assert box["dante_ip"] == "none", f"{name}: no Dante leg in any fact"
+            # a display box's fixed leg comes with its network facts (issue 1598, scripts/mediabox-net.sh)
+            assert box["dante_ip"] == "none" or box["net"], f"{name}: no Dante leg in any fact"
 
 
 # --- refusals --------------------------------------------------------------------------------------
@@ -488,6 +489,11 @@ def test_status_url_names_only_a_contract_status(facts):
     assert strih["bkshading-service"]["status_url"] is None
     besiedka = {s["id"]: s for s in M.manifest("mediabox-besiedka-snv", services, boxes)["services"]}
     assert besiedka["vdisplay"]["status_url"] == "http://10.77.9.27:8790/api/status"
+    # dstack's dlisten (its project installs it; the facts only declare it, issue 1598)
+    assert besiedka["dlisten"] == {
+        "id": "dlisten", "app": "dlisten", "units": ["dlisten.service"], "user": None,
+        "status_url": "http://10.77.9.27:8711/api/status", "probe_url": "http://10.77.9.27:8711/api/status",
+        "version": {"from": "status"}}
 
 
 # ---- `MEDIABOX_LAN_IP=strih-fact`: an OBS box's address lives only in its strih fact (issue 1584's rule)
@@ -530,3 +536,65 @@ def test_strih_fact_dante_maps_the_leg_fact(tmp_path):
     (bad / "strih-boxes").mkdir()
     (bad / "strih-boxes" / "box1.env").write_text("STRIH_IP=10.0.0.9\nSTRIH_PROGRAM_VBAN_LEG_ADDR=vlan:70\n")
     refused(bad, "is not none, dhcp:<net> or static:<ip>/<len>")
+
+
+# ---- the network facts of a display box (issue 1598, scripts/mediabox-net.sh)
+NET = """MEDIABOX_LAN_MAC=88:ae:dd:00:00:01
+MEDIABOX_LAN_PREFIX=24
+MEDIABOX_LAN_GATEWAY=10.0.0.1
+MEDIABOX_LAN_DNS=10.0.0.2
+"""
+LEG = "MEDIABOX_DANTE_VLAN=70\nMEDIABOX_DANTE_PREFIX=24\n"
+NETBOX = BOX.replace("capture ", "") + NET
+LEGBOX = NETBOX.replace("DANTE_IP=none", "DANTE_IP=10.0.7.5") + LEG
+
+
+def test_the_besiedka_network_is_the_one_proven_by_its_reboot():
+    r = run("--box", "mediabox-besiedka-snv", "--print", "net")
+    assert r.returncode == 0, r.stderr
+    assert json.loads(r.stdout) == {
+        "mac": "88:ae:dd:06:d7:97", "lan": "10.77.9.27/23", "gateway": "10.77.8.1", "dns": "10.77.8.1",
+        "dante_vlan": 70, "dante": "10.77.7.27/24"}
+    ident = json.loads(run("--box", "mediabox-besiedka-snv", "--print", "machine").stdout)
+    assert ident["addresses"] == ["10.77.9.27", "10.77.7.27"]
+    assert (ident["dante"], ident["dante_address"]) == ("fixed", "10.77.7.27")
+
+
+def test_the_network_facts_load_with_and_without_a_dante_leg(tmp_path):
+    root = fact_root(tmp_path, boxes={"box1": LEGBOX})
+    assert M.load_facts(root)[1]["box1"]["net"]["dante"] == "10.0.7.5/24"
+    (root / "mediabox-boxes" / "box1.env").write_text(NETBOX)
+    net = M.load_facts(root)[1]["box1"]["net"]
+    assert net["dante"] is None and net["dante_vlan"] is None and net["lan"] == "10.0.0.5/24"
+    (root / "mediabox-boxes" / "box1.env").write_text(BOX)
+    assert M.load_facts(root)[1]["box1"]["net"] is None
+    r = run("--facts-root", str(root), "--box", "box1", "--print", "net")
+    assert r.returncode == 1 and "no network facts" in r.stderr
+
+
+@pytest.mark.parametrize("text, needle", [
+    (NETBOX.replace("MEDIABOX_LAN_DNS=10.0.0.2\n", ""), "MEDIABOX_LAN_DNS is missing"),
+    (NETBOX + "MEDIABOX_LAN_DNS=10.0.0.3\n", "MEDIABOX_LAN_DNS is set twice"),
+    (NETBOX.replace("88:ae:dd:00:00:01", "88:AE:dd:00:00:01"), "MEDIABOX_LAN_MAC"),
+    (NETBOX.replace("88:ae:dd:00:00:01", "89:ae:dd:00:00:01"), "MEDIABOX_LAN_MAC"),
+    (NETBOX.replace("LAN_PREFIX=24", "LAN_PREFIX=33"), "MEDIABOX_LAN_PREFIX"),
+    (NETBOX.replace("LAN_PREFIX=24", "LAN_PREFIX=024"), "MEDIABOX_LAN_PREFIX"),
+    (NETBOX.replace("GATEWAY=10.0.0.1", "GATEWAY=10.0.9.1"), "is not in the LAN"),
+    (NETBOX.replace("GATEWAY=10.0.0.1", "GATEWAY=10.0.0.5"), "MEDIABOX_LAN_GATEWAY"),
+    (NETBOX.replace("DNS=10.0.0.2", "DNS=127.0.0.1"), "MEDIABOX_LAN_DNS"),
+    (NETBOX.replace("LAN_IP=10.0.0.5", "LAN_IP=10.0.0.255"), "no host address"),
+    (NETBOX + LEG, "no fixed MEDIABOX_DANTE_IP"),
+    (BOX + LEG, "MEDIABOX_LAN_MAC is missing"),
+    (LEGBOX.replace(LEG, ""), "MEDIABOX_DANTE_VLAN is missing"),
+    (LEGBOX.replace("VLAN=70", "VLAN=4095"), "MEDIABOX_DANTE_VLAN"),
+    (LEGBOX.replace("10.0.7.5", "10.0.0.9"), "overlaps the LAN"),
+    (NETBOX.replace("DANTE_IP=none", "DANTE_IP=dhcp"), "none or a fixed address"),
+], ids=lambda v: v if "\n" not in v else "")
+def test_bad_network_facts_are_refused(tmp_path, text, needle):
+    refused(fact_root(tmp_path, boxes={"box1": text}), needle)
+
+
+@pytest.mark.parametrize("service", ["camera-box", "obs"])
+def test_a_box_with_its_own_network_path_carries_no_network_facts(tmp_path, service):
+    text = NETBOX.replace("MEDIABOX_SERVICES=", f"MEDIABOX_SERVICES={service} ")
+    refused(fact_root(tmp_path, services={service: CAPTURE}, boxes={"box1": text}), "has its own network path")
