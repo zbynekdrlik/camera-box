@@ -38,6 +38,11 @@ release (scripts/shading-release.pin) with curl. A box without that network: scp
 `--rig-mode` defaults to `test` (source box + cam2 relay installed disabled). verify-device `(ao)`
 grades it; pass `CAMERA_BOX_RIG_MODE=test|event` (the SAME env setup-device reads) or let it read cam2's painter state.
 
+**The machine service (`[mediabox-status]`, :8893) is part of step 3 too (issue 1602).** A box with gh and
+`GH_TOKEN` fetches it from CI. A box without them: scp the CI artifact `mediabox-status-linux-amd64` to the box and pass
+`--mediabox-status-binary /tmp/mediabox-status`; without a binary setup-device refuses before it writes anything.
+verify-device `(bf)` grades it. A live box: `scripts/mediabox-status-deploy.sh` (mediabox-status.md).
+
 **The tally light (`[tally-usb]`) is part of step 3 too (issue 1599).** setup-device installs the pinned tally
 release (scripts/tally-release.pin) and fetches its two tarballs from github.com with curl into
 `<tree>/tally-release/<tag>/` (the tree = the dir holding the `scripts/` setup-device runs from) -- unless they
