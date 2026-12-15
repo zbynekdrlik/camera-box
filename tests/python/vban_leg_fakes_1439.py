@@ -501,7 +501,7 @@ STRIH_SNV_PRE_1584 = {"STRIH_PROGRAM_VBAN_LEG_ADDR": DANTE_SUBNET}
 # the box had after issue 1553, so their copy carries this pre-1584 DHCP fact; their static-leg variants name
 # `static:` explicitly.
 STREAM_SNV_PRE_1584 = {"STRIH_PROGRAM_VBAN_LEG_ADDR": DANTE_SUBNET}
-BOXES =Path(__file__).resolve().parent.parent.parent / "scripts" / "strih-boxes"
+BOXES = Path(__file__).resolve().parent.parent.parent / "scripts" / "strih-boxes"
 
 
 def pre_1495_boxes(dest):
