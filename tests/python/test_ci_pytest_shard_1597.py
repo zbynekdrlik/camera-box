@@ -9,7 +9,6 @@ On one 4-vCPU runner the suite is CPU-bound: CI run 49432355218 spent 147 worker
     would make pytest run the WHOLE dir, or a shard job pass with no tests);
   * ci.yml's matrix, the per-shard invocation and the gate job that keeps the required check name.
 """
-import os
 import re
 import subprocess
 import sys
