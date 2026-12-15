@@ -18,7 +18,8 @@ CAMBOX_STATE_SRC="/var/log/journal/.service-state"
 CAMBOX_STATE_DIR="/var/lib/private"
 CAMBOX_STATE_UNIT="cambox-state.service"
 
-# cambox_state_unit_content -> the whole unit (a writer adds one newline).
+# cambox_state_unit_content -> the whole unit (a writer adds one newline). The journal's directory is setgid
+# systemd-journal, so the new directory is given back to root:root: systemd refuses any other owner (238).
 cambox_state_unit_content() {
   printf '%s\n' \
     "# issue 1602: where the services of this camera keep their on/off (scripts/lib/cambox-state.sh)." \
@@ -30,7 +31,7 @@ cambox_state_unit_content() {
     "[Service]" \
     "Type=oneshot" \
     "RemainAfterExit=yes"
-  printf '%s' "ExecStart=/bin/sh -c 'mountpoint -q ${CAMBOX_STATE_DIR} && exit 0; findmnt -n -t ext4 /var/log/journal >/dev/null && { [ -d ${CAMBOX_STATE_SRC} ] || mkdir -m 0700 ${CAMBOX_STATE_SRC}; } && mount --bind ${CAMBOX_STATE_SRC} ${CAMBOX_STATE_DIR} && exit 0; echo \"no persistent partition: an off is forgotten at the next boot\" >&2; exec mount -t tmpfs -o mode=0700,size=1M,nosuid,nodev tmpfs ${CAMBOX_STATE_DIR}'"
+  printf '%s' "ExecStart=/bin/sh -c 'mountpoint -q ${CAMBOX_STATE_DIR} && exit 0; findmnt -n -t ext4 /var/log/journal >/dev/null && { [ -d ${CAMBOX_STATE_SRC} ] || mkdir -m 0700 ${CAMBOX_STATE_SRC}; } && chown 0:0 ${CAMBOX_STATE_SRC} && chmod 00700 ${CAMBOX_STATE_SRC} && mount --bind ${CAMBOX_STATE_SRC} ${CAMBOX_STATE_DIR} && exit 0; echo \"no persistent partition: an off is forgotten at the next boot\" >&2; exec mount -t tmpfs -o mode=0700,size=1M,nosuid,nodev tmpfs ${CAMBOX_STATE_DIR}'"
 }
 
 # cambox_state_write FSROOT SERVICE -> with the root WRITABLE: the unit, the mount point and SERVICE's link.
