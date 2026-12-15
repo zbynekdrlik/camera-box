@@ -40,16 +40,16 @@ def test_the_job_installs_pytest_xdist():
 def test_the_job_runs_the_suite_in_parallel_one_file_per_worker():
     step = _run_step(_python_job())
     assert 'PYTEST_DISABLE_PLUGIN_AUTOLOAD: "1"' in step, step
-    run = [line.strip() for line in step.splitlines() if line.strip().startswith("run:")]
+    # issue 1597: each matrix shard runs its own files (scripts/ci_pytest_shard.py, the step's whole run
+    # block pinned in test_ci_pytest_shard_1597.py), never the bare dir
+    run = [line.strip() for line in step.splitlines() if line.strip().startswith("python -m pytest")]
     assert len(run) == 1, step
     args = run[0].split()
-    assert args[:4] == ["run:", "python", "-m", "pytest"], run
+    assert args[:3] == ["python", "-m", "pytest"], run
     assert "-p" in args and args[args.index("-p") + 1] == "xdist", run
     assert "-n" in args and args[args.index("-n") + 1] == "auto", run
     assert "--dist" in args and args[args.index("--dist") + 1] == "loadfile", run
-    # issue 1597: each matrix shard runs its own files (scripts/ci_pytest_shard.py, pinned in
-    # test_ci_pytest_shard_1597.py), never a bare dir that would run the whole suite on every shard
-    assert args[-7:-4] == ["$(python3", "scripts/ci_pytest_shard.py", "tests/python"], run
+    assert args[-1] == "$files" and "tests/python" not in args, run
 
 
 def test_the_invocation_runs_with_plugin_autoload_off(tmp_path):

@@ -7,8 +7,9 @@ On one 4-vCPU runner the suite is CPU-bound: CI run 49432355218 spent 147 worker
   * a file's shard depends only on its own name (adding a file never moves another one);
   * a bad K / N, a missing dir and an empty shard are refused by name, never an empty file list (an empty list
     would make pytest run the WHOLE dir, or a shard job pass with no tests);
-  * ci.yml's matrix, the per-shard invocation and the gate job that keeps the required check name.
+  * ci.yml's matrix, the per-shard step (run as GitHub runs it) and the gate job that keeps the check name.
 """
+import os
 import re
 import subprocess
 import sys
@@ -56,13 +57,13 @@ def test_a_file_goes_where_the_crc32_of_its_name_says(tmp_path):
     for n in (2, 3):
         for k in range(1, n + 1):
             r = _shard(tmp_path, k, n)
-            if r.returncode == 3:                         # an empty shard of a tiny dir is refused (below)
-                continue
-            got = [Path(f).name for f in _files(r)]
-            assert got == sorted(got), got
             want = sorted(f for f in ("test_a.py", "test_b.py", "test_c.py", "test_dd.py", "test_e.py", "test_f.py")
                           if zlib.crc32(f.encode()) % n == k - 1)
-            assert got == want, (n, k, got, want)
+            if not want:                                  # an empty shard is refused (test below), never a list
+                assert r.returncode == 3 and r.stdout == "", (n, k, r.returncode, r.stdout)
+                continue
+            got = [Path(f).name for f in _files(r)]
+            assert got == sorted(got) == want, (n, k, got, want)
 
 
 def test_adding_a_file_never_moves_another(tmp_path):
@@ -105,31 +106,68 @@ def test_an_empty_shard_is_refused_never_an_empty_list(tmp_path):
     assert r.returncode == 3 and r.stdout == "" and "no test file" in r.stderr, (r.returncode, r.stderr)
 
 
-def test_ci_runs_the_python_suite_as_a_matrix_of_shards():
-    job = _job("python-tests")
+def _run_step(job):
+    return re.search(r"- name: Run harness unit tests[^\n]*\n(.*?)(?=\n      - name:|\Z)", job, re.S).group(1)
+
+
+def _run_block(step):
+    """The `run: |` block of a step, de-indented."""
+    m = re.search(r"\n        run: \|\n((?:          .*\n?)+)", step)
+    assert m, step
+    return [line[10:] for line in m.group(1).splitlines()]
+
+
+def _shards(job):
     m = re.search(r"\n    strategy:\n      fail-fast: false\n      matrix:\n        shard: \[([0-9, ]+)\]\n", job)
     assert m, job[:600]
-    shards = [int(s) for s in m.group(1).split(",")]
+    return [int(s) for s in m.group(1).split(",")]
+
+
+def test_ci_runs_the_python_suite_as_a_matrix_of_shards():
+    job = _job("python-tests")
+    shards = _shards(job)
     assert shards == list(range(1, len(shards) + 1)) and len(shards) >= 2, shards
     assert "    name: Python harness tests (${{ matrix.shard }}/%d)\n" % len(shards) in job, job[:300]
-    step = re.search(r"- name: Run harness unit tests[^\n]*\n(.*?)(?=\n      - name:|\Z)", job, re.S).group(1)
-    run = [line.strip() for line in step.splitlines() if line.strip().startswith("run:")]
-    assert len(run) == 1, step
-    want = ('run: python -m pytest -p xdist -n auto --dist loadfile -v '
-            '$(python3 scripts/ci_pytest_shard.py tests/python ${{ matrix.shard }} %d)' % len(shards))
-    assert run[0] == want, run[0]
-
-
-def test_a_shard_with_a_refused_list_fails_the_step():
-    """`$(...)` in a run line does not stop bash on the script's failure: the step must check the list first."""
-    job = _job("python-tests")
-    step = re.search(r"- name: Run harness unit tests[^\n]*\n(.*?)(?=\n      - name:|\Z)", job, re.S).group(1)
-    assert "- name: List this shard's test files" in job, job
-    lst = re.search(r"- name: List this shard's test files\n(.*?)(?=\n      - name:|\Z)", job, re.S).group(1)
-    n = len(re.search(r"shard: \[([0-9, ]+)\]", job).group(1).split(","))
-    assert "python3 scripts/ci_pytest_shard.py tests/python ${{ matrix.shard }} %d" % n in lst, lst
-    assert job.index("- name: List this shard's test files") < job.index("- name: Run harness unit tests"), job
+    step = _run_step(job)
     assert 'PYTEST_DISABLE_PLUGIN_AUTOLOAD: "1"' in step, step
+    assert _run_block(step) == [
+        'files="$(python3 scripts/ci_pytest_shard.py tests/python ${{ matrix.shard }} %d)"' % len(shards),
+        "python -m pytest -p xdist -n auto --dist loadfile -v $files",
+    ], step
+
+
+def _step_script(tmp_path, shard_rc, shard_out):
+    """The pytest step's run block, as GitHub runs it (`bash -e`), with a stub python3 (the shard list) and a
+    stub python (records pytest's argv) first on PATH."""
+    step = _run_step(_job("python-tests"))
+    text = "\n".join(_run_block(step)).replace("${{ matrix.shard }}", "1")
+    bin_ = tmp_path / "bin"
+    bin_.mkdir()
+    (bin_ / "python3").write_text("#!/bin/bash\nprintf '%%s' %r\nexit %d\n" % (shard_out, shard_rc))
+    (bin_ / "python").write_text('#!/bin/bash\nprintf "%%s\\n" "$@" > "%s"\n' % (tmp_path / "argv"))
+    for f in ("python3", "python"):
+        (bin_ / f).chmod(0o755)
+    env = dict(os.environ, PATH="%s:%s" % (bin_, os.environ["PATH"]))
+    r = subprocess.run(["bash", "-e", "-c", text], capture_output=True, text=True, env=env, timeout=30)
+    argv = (tmp_path / "argv").read_text().split("\n") if (tmp_path / "argv").exists() else None
+    return r, argv
+
+
+def test_a_refused_shard_list_fails_the_step_before_pytest(tmp_path):
+    """`files="$(...)"` under GitHub's `bash -e`: a refused list (rc 2 / 3) ends the step, pytest never runs,
+    so a shard can never fall back to the whole directory."""
+    for rc in (2, 3):
+        d = tmp_path / str(rc)
+        d.mkdir()
+        r, argv = _step_script(d, rc, "")
+        assert r.returncode == rc and argv is None, (rc, r.returncode, argv)
+
+
+def test_the_step_runs_pytest_over_exactly_the_listed_files(tmp_path):
+    r, argv = _step_script(tmp_path, 0, "tests/python/test_a.py\ntests/python/test_b.py\n")
+    assert r.returncode == 0, r.stderr
+    assert [a for a in argv if a] == ["-m", "pytest", "-p", "xdist", "-n", "auto", "--dist", "loadfile", "-v",
+                                      "tests/python/test_a.py", "tests/python/test_b.py"], argv
 
 
 def test_the_gate_job_keeps_the_required_check_name_and_needs_every_shard():
@@ -154,8 +192,9 @@ def test_the_gate_job_fails_unless_the_shards_passed(tmp_path):
         assert r.returncode == rc, (result, r.returncode, r.stdout, r.stderr)
 
 
-def test_the_release_needs_list_still_waits_for_every_shard():
-    """`needs: [..., python-tests, ...]` on a matrix job waits for every shard and needs each to pass."""
+def test_the_failure_notifier_still_watches_the_python_shards():
+    """notify-on-failure's `needs: [lint, test, coverage, ...]` keeps python-tests (on a matrix job it waits
+    for every shard). The PR merge itself is gated by the required check "Python harness tests" (the gate)."""
     text = CI.read_text()
     needs = [line for line in text.splitlines() if line.strip().startswith("needs: [lint, test, coverage")]
     assert len(needs) == 1 and re.search(r"[ \[]python-tests[,\]]", needs[0]), needs
