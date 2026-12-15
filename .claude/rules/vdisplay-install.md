@@ -5,6 +5,9 @@ paths:
   - "scripts/vdisplay_readback.py"
   - "scripts/mediabox-dsync.sh"
   - "scripts/lib/mediabox-dsync.sh"
+  - "scripts/mediabox-net.sh"
+  - "scripts/lib/mediabox-net.sh"
+  - "tests/python/test_mediabox_net_1598.py"
   - "scripts/lib/dsync-box-install.sh"
   - "tests/python/test_mediabox_dsync_1598.py"
   - "scripts/vdisplay-release.pin"
@@ -56,7 +59,22 @@ The first box: `mediabox-besiedka-snv` (NUC7CJYHN, Ubuntu 26.04, i915 `card1`, H
   - The NIC is the physical interface that carries `MEDIABOX_LAN_IP` (`eno1`); a VLAN (`eno1.70`) is refused.
   - dsync is restarted only when its binary, config or unit changed (comments do not count), or when an earlier
     run died before its restart (`/etc/dsync/.restart-pending`). The RTC is written only from the locked clock.
-- **Tests:** `tests/python/test_vdisplay_install_1598.py` runs the real program on a fake box (stubbed
+- **The network of a display box:** `scripts/mediabox-net.sh --plan|--apply|--verify --box NAME [--at ADDR]`. Run it
+  FIRST (then dsync, then vdisplay); `--at` = the DHCP address a fresh box still has. `vdisplay-install.sh` ends with
+  its `--verify` and fails on a box whose network is not the standard one.
+  - Facts: `MEDIABOX_LAN_MAC/_PREFIX/_GATEWAY/_DNS` + `MEDIABOX_DANTE_VLAN/_PREFIX` in `scripts/mediabox-boxes/`
+    (`mediabox-status.md`). Files: `/etc/netplan/01-netcfg.yaml` (the LAN port by MAC) and `02-dante-leg.yaml` (the
+    tagged VLAN, no gateway, no DNS). Another `*.yaml` netplan reads is refused, never merged with.
+  - **netplan honours the umask.** Under 077 its files in `/run/systemd/network` are unreadable for `systemd-network`
+    and networkd drops the port: besiedka was off the LAN 90 s on 15.12.2026. Never run netplan by hand there. The
+    program sets 022 and reads every `.network`/`.netdev` as that user before the apply (a `.link` is udev's, root-only
+    on a healthy box).
+  - The apply runs in the unit `mediabox-net-apply`, the rollback in the timer `mediabox-net-rollback` (120 s); both
+    outlive the ssh session. State + reports: `/var/lib/mediabox-net/`. The rollback is cancelled only after two clean
+    read-backs in a row; a timer still armed makes a new apply refuse (the failing files would become the backup).
+  - A real apply interrupts the box's network: vdisplay loses NDI for ~15 s. Run `mediabox-dsync.sh --verify` after it.
+- **Tests:** `tests/python/test_mediabox_net_1598.py` runs the net program on a fake box whose netplan honours the umask.
+  `tests/python/test_vdisplay_install_1598.py` runs the real program on a fake box (stubbed
   apt/systemctl/amixer/aplay, release from a file:// mirror). The fake box-side `sshpass` always fails: the
   shared NDI recipe's tail writes `/etc/ld.so.conf.d` on the HOST, so no test may reach it.
 

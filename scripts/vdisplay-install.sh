@@ -11,7 +11,9 @@ set -euo pipefail
 #   [5] the read-back from here: GET http://ADDR:8790/api/status until the screen shows the source with its
 #   picture AND sound counters moving, [6] GET /api/sources (vdisplay's own PCM + connector listing),
 #   [7] GET http://ADDR:8898/status: the box's dsync must be there and locked, else the run FAILS and names
-#   scripts/mediabox-dsync.sh (mediabox-besiedka-snv ran a day without a clock, 14.-15.12.2026).
+#   scripts/mediabox-dsync.sh (mediabox-besiedka-snv ran a day without a clock, 14.-15.12.2026),
+#   [8] scripts/mediabox-net.sh --verify of the box at that address: its netplan files and its live network must be
+#   the standard ones, else the run FAILS too. An address of no box in scripts/mediabox-boxes/ gets a WARNING.
 # The program (scripts/lib/vdisplay-install.sh, vdisplay_install_program) checks first and writes nothing on
 # a refusal (a READ-ONLY root, an unknown connector, a core not online, not x86_64); then packages (avahi,
 # libavahi-client3, libasound2t64, alsa-utils), the NDI runtime from a cambox peer (setup-device's peer order,
@@ -140,6 +142,11 @@ if [ "$ACTION" = plan ]; then
   echo "  [5] $(show curl -fsS --max-time 5 "http://${BOX}:${VDISPLAY_PORT}/api/status")  every ${VDISPLAY_READBACK_INTERVAL_S:-2} s until the screen flows, at most ${VDISPLAY_READBACK_TRIES:-30} reads"
   echo "  [6] $(show curl -fsS --max-time 20 "http://${BOX}:${VDISPLAY_PORT}/api/sources")"
   echo "  [7] $(show curl -fsS --max-time 5 "http://${BOX}:8898/status")  the box's dsync must be locked"
+  if NAME="$(mediabox_dsync_box_of "$BOX")"; then
+    echo "  [8] $(show scripts/mediabox-net.sh --verify --box "$NAME" --user "$LOGIN")  the box's network must be the standard one"
+  else
+    echo "  [8] no network check: $BOX is no box of scripts/mediabox-boxes/"
+  fi
   echo "  (sshpass reads the password from SSHPASS=\$BOX_PW, never argv; the cambox peers' password shows as $VDISPLAY_PW_REDACTED)"
   echo "PLAN: the program ([3], as root on the box):"
   echo "----- program -----"
@@ -197,5 +204,13 @@ if [ "$CLOCK" != locked ]; then
   NAME="$(mediabox_dsync_box_of "$BOX")" || NAME="<its name in scripts/mediabox-boxes/>"
   echo "RESULT: FAILED -- vdisplay $TAG runs on $BOX, but the box has no good clock: $WHY. Install it: scripts/mediabox-dsync.sh --apply --box $NAME, then run this again" >&2
   exit 1
+fi
+if NAME="$(mediabox_dsync_box_of "$BOX")"; then
+  BOX_PW="$BOX_PW" "$HERE/mediabox-net.sh" --verify --box "$NAME" --user "$LOGIN" || {
+    echo "RESULT: FAILED -- vdisplay $TAG runs on $BOX, but the network of $NAME is not the standard one (the FAIL lines above). Write it: scripts/mediabox-net.sh --apply --box $NAME, then run this again" >&2
+    exit 1
+  }
+else
+  echo "WARNING: [issue 1598] $BOX is no box of scripts/mediabox-boxes/: its network was not checked" >&2
 fi
 echo "RESULT: vdisplay $TAG runs on $BOX: screen $CONN shows '$SOURCE' with its sound on $PCM (read back over http://${BOX}:${VDISPLAY_PORT}/api/status)."

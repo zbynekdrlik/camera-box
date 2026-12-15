@@ -108,7 +108,8 @@ if verb == "apply":
             net["addrs"][dev] = []; net["default"] = [r for r in net["default"] if r[1] != dev]
     if env.get("link_lost") and "eno1.70" in net["addrs"]: net.update(addrs={}, default=[])
     json.dump(net, open(st + "/net.json", "w"))
-    if env.get("apply_kills_job"): os.kill(os.getppid(), 9)
+    if env.get("apply_kills_job"):   # the job itself, not the `timeout` between
+        os.kill(int(open("/proc/%d/stat" % os.getppid()).read().rsplit(")", 1)[1].split()[1]), 9)
 '''
 _IP = r'''
 import json, os, sys
@@ -158,7 +159,7 @@ if timer:
     json.dump(cmd, open(st + "/timer-" + unit, "w"))
 else:   # a transient service: pid 1's child, not the ssh session's
     subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=open(st + "/job.err", "w"),
-                     start_new_session=True, umask=0o022)
+                     start_new_session=True, umask=int(json.load(open(st + "/faults.json")).get("unit_umask", "022"), 8))
 '''
 _SYSTEMCTL = r'''
 import os, sys
@@ -309,8 +310,9 @@ def test_a_loose_file_mode_is_tightened_without_an_apply(tmp_path):
 
 
 def test_a_caller_under_umask_077_cannot_cause_the_incident(tmp_path):
-    """The exact hand run of 15.12.2026: root's shell under umask 077."""
+    """The hand run of 15.12.2026 (root's shell under umask 077), and a box whose units run under it too."""
     box = FakeBox(tmp_path, lan=LIVE_LAN)
+    box.faults(unit_umask="077")
     r = box.run("apply", umask=0o077)
     assert r.returncode == 0, r.stdout + r.stderr
     assert "JOB-STATE confirmed" in box.result() and box.on_lan()

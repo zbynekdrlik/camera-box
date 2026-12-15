@@ -427,6 +427,7 @@ class Cli:
         # the network verify is its own program over its own ssh (test_mediabox_net_1598.py runs the real one)
         (scripts / "mediabox-net.sh").write_text(
             '#!/bin/bash\necho "$* pw=${BOX_PW:-}" >>"$FAKE_DIR/net-calls"\nexit "${FAKE_NET_RC:-0}"\n')
+        (scripts / "mediabox-net.sh").chmod(0o755)
         (scripts / "vdisplay-release.pin").write_text(
             f"VDISPLAY_RELEASE_TAG={self.tag}\nVDISPLAY_BINARY_SHA256={binary_sha or sha256(self.binary)}\n"
             f"VDISPLAY_UNIT_SHA256={real['VDISPLAY_UNIT_SHA256']}\n")

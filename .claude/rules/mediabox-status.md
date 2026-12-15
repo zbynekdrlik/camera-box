@@ -39,6 +39,12 @@ service's on/off request goes to that service's project.
   `scripts/strih-boxes/<name>.env`: issue 1584's guard `tests/python/test_fleet_address_literals_1584.py` allows an SNV PC
   address only on its fact line, so never copy it here; the crate's fixtures use 192.0.2.x for the same reason), `MEDIABOX_DANTE_IP` (`none` | `dhcp` | an IPv4),
   `MEDIABOX_SERVICES` (must include `mediabox-status`).
+- **A display box also carries its network** (issue 1598): `MEDIABOX_LAN_MAC`, `_LAN_PREFIX`, `_LAN_GATEWAY`, `_LAN_DNS`
+  (all or none) and, with a fixed `MEDIABOX_DANTE_IP`, `MEDIABOX_DANTE_VLAN` + `_DANTE_PREFIX`. `--print net` gives them
+  to `scripts/mediabox-net.sh` (`vdisplay-install.md`). Refused on a `camera-box` or `obs` box. Its Dante address goes
+  into `machine.json` (`dante: fixed`, `dante_address`, the second of `addresses`), so a box installed before the fact
+  changed FAILs the status verify until `mediabox-status-deploy.sh --apply`.
+- `dlisten` (dstack's Dante player, `:8711`) is only DECLARED here: dstack installs it and owns its on/off.
 - The strih-boxes grammar (parsed, never sourced; every key required; unsafe characters refused).
 - `scripts/mediabox_manifest.py --box NAME --out-dir DIR` writes `DIR/services.json` (the manifest) and
   `DIR/machine.json` (the identity of contract section 2, `{name, venue, addresses}` plus `dante`:
@@ -57,7 +63,7 @@ service's on/off request goes to that service's project.
   `cambox-relay@` a strih names is on that camera. Changing one of those facts means changing both.
 - `crates/mediabox-status/tests/manifest_from_facts.rs` runs the generator over the real facts into the
   agent's own readers (`manifest.rs`, `identity.rs`), so writer and readers cannot drift.
-- `mediabox-besiedka-snv`'s address is the fixed `10.77.9.27` the network gave it (mikrotik-nlm issue 17, 14.12.2026), set on the box itself.
+- `mediabox-besiedka-snv`'s address is the fixed `10.77.9.27` the network gave it (mikrotik-nlm issue 17, 14.12.2026); `scripts/mediabox-net.sh` writes it.
 
 ## The API (contract v2)
 

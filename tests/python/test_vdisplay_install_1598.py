@@ -611,6 +611,13 @@ def test_no_success_on_a_box_whose_network_is_not_the_standard_one(tmp_path):
     assert "RESULT: vdisplay" not in r.stdout
 
 
+def test_the_plan_names_the_network_check(tmp_path):
+    cli = V.Cli(tmp_path / "cli", V.Box(tmp_path / "box"))
+    out = cli.run(*["10.77.9.27" if a == "10.77.8.118" else a for a in V.PLAN]).stdout
+    assert "scripts/mediabox-net.sh --verify --box mediabox-besiedka-snv" in out
+    assert "no network check" in cli.run(*V.PLAN).stdout
+
+
 def test_an_address_of_no_known_box_is_said_not_graded(tmp_path):
     r, net = _apply_at(tmp_path, "10.77.8.118")
     assert r.returncode == 0 and net == [], r.stdout + r.stderr
