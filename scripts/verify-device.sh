@@ -247,6 +247,10 @@
 #       (scripts/lib/cambox-tally.sh). Issue 1606: + rig_contract.py and camera-box's read-only-root
 #       drop-in by sha256, and its contract API on :9247 answers contract 2, a state and this camera's
 #       machine (an OFF there is a WARN: the service's own state, dcontroller's switch).
+#   (bf) the machine service (issue 1602) -- HARD FAIL: mediabox-status is the recorded CI build, its
+#       unit this tree's, /etc/mediabox/machine.json + services.json what this camera's fact generates,
+#       enabled + active, :8893/api/status answers contract 2 with this machine and lists every declared
+#       service; and every unit of every service the fact DECLARES is installed (one row per gap).
 #   (aw) fleet kernel line (issue 1446) -- HARD FAIL: linux-lowlatency-hwe-24.04 installed (dpkg
 #        Status install|hold ok installed), the running kernel booted with preempt=full, and uname -r
 #        = the image the installed linux-image-generic-hwe-24.04 meta depends on (issue 1598: on a
@@ -361,6 +365,8 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$HERE/lib/cambox-intercom.sh"  # cambox_intercom_mode/_gather_remote_snippet/_verdict -- the (bc) check (issue 1566)
 # shellcheck source=scripts/lib/cambox-intercom-release.sh
 . "$HERE/lib/cambox-intercom-release.sh"  # cambox_intercom_test_note -- (bc) names a TEST build (issue 1566)
+# shellcheck source=scripts/lib/mediabox-status.sh
+. "$HERE/lib/mediabox-status.sh"  # mediabox_status_gather_snippet / _rows -- the (bf) check (issue 1602)
 # shellcheck source=scripts/lib/cambox-tally.sh
 . "$HERE/lib/cambox-tally.sh"  # cambox_tally_gather_snippet / cambox_tally_verdict -- the (be) check (issue 1578)
 # shellcheck source=scripts/lib/nic-standard.sh
@@ -1103,6 +1109,8 @@ Checks:
       release's cambox_tally.py (issue 1599), cambox-tally.service is enabled and active, the firmware
       version + images are the pin's; issue 1606: rig_contract.py + the read-only-root drop-in by
       sha256, and GET :9247/api/status answers contract 2, a state and this camera's machine (OFF = WARN)
+  (bf) the machine service mediabox-status (issue 1602): the recorded CI build, its unit, the two files
+      generated from this camera's fact, :8893/api/status, and every service the fact declares installed
   (aw) fleet kernel line (issue 1446): linux-lowlatency-hwe-24.04 installed (held reads installed),
       the running kernel booted with preempt=full, and uname -r = the image the installed
       linux-image-generic-hwe-24.04 meta depends on (resolute: linux-lowlatency-7.0 /
@@ -2032,6 +2040,25 @@ if [ "$berc" -eq 0 ]; then
   off) warn "tally contract API: :${TALLY_CONTRACT_PORT}/api/status reads state OFF, machine ${TALLY_API#off }: switched off through PUT /api/state (dcontroller); the light runs on its own WiFi. The off is kept in /run on the read-only root: a restart keeps it, a stop/start or a reboot starts it on (issue 1606)" ;;
   *) fail "tally contract API: :${TALLY_CONTRACT_PORT}/api/status ${TALLY_API#fail } -- re-run setup-device.sh or scripts/cambox-tally-deploy.sh (issue 1606)" ;;
   esac
+fi
+
+# (bf) the machine service (issue 1602) -- HARD FAIL ---------------------------------------------------
+# One read-only ssh gather, graded by scripts/mediabox_status_grade.py: the same rows as
+# scripts/mediabox-status-deploy.sh --verify. A declared service whose unit is missing FAILs by name.
+bfrc=0 BF_ROWS=""
+BF_GATHER="$(mediabox_status_gather_snippet "$HERE/.." "$CAMERA_NAME")" \
+  && BF_BLOCK="$(ssh_box "$BF_GATHER")" \
+  && BF_ROWS="$(mediabox_status_rows "$HERE/.." "$CAMERA_NAME" "$BF_BLOCK")" || bfrc=$?
+if [ "$bfrc" -ne 0 ] || [ -z "$BF_ROWS" ]; then
+  fail "could not read the machine service state (rc=$bfrc, issue 1602)"
+else
+  while IFS='|' read -r bf_state bf_text; do
+    case "$bf_state" in
+    OK) ok "machine service: $bf_text" ;;
+    NOTE) warn "machine service: $bf_text" ;;
+    *) fail "machine service: $bf_text -- scripts/mediabox-status-deploy.sh --apply --box $CAMERA_NAME (issue 1602)" ;;
+    esac
+  done <<<"$BF_ROWS"
 fi
 
 # (bd) dstack's NIC standard (issue 1577) -- HARD FAIL -------------------------------------------------

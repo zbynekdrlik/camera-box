@@ -125,6 +125,8 @@ fail() {
 
 # shellcheck source=scripts/lib/cambox-tally.sh
 . "$HERE/lib/cambox-tally.sh"  # issue 1578: the [tally-usb] sub-step (tally light over USB, WiFi fallback)
+# shellcheck source=scripts/lib/mediabox-status.sh
+. "$HERE/lib/mediabox-status.sh"  # issue 1602: the [mediabox-status] sub-step (the machine service, :8893)
 # shellcheck source=scripts/lib/cambox-intercom-switch.sh
 . "$HERE/lib/cambox-intercom-switch.sh"  # issue 1566: the declared intercom mode and its ONE apply
                                          # program (STEP 7 runs its `provision` phase)
@@ -544,6 +546,12 @@ while [ $# -gt 0 ]; do
             RELAY_BINARY_ARG="${2:?--relay-binary needs a URL or local path}"
             shift 2
             ;;
+        --mediabox-status-binary)
+            # issue 1602: the machine service's binary (the CI artifact mediabox-status-linux-amd64), staged
+            # from dev1 for a gh-less box, the --probe-binary idiom.
+            MEDIABOX_STATUS_BINARY="${2:?--mediabox-status-binary needs a local path}"
+            shift 2
+            ;;
         --rig-mode)
             # issue 808: test|event -- the relay's enable-state follows it (TEST: the relay roster is disabled).
             RIG_MODE_ARG="${2:?--rig-mode needs test or event}"
@@ -569,6 +577,7 @@ DEVICE_NAME_ARG="${1:-}"
 if [ -z "$DEVICE_NAME_ARG" ]; then
     echo -e "${RED}Usage: $0 [--binary <url|path>] DEVICE_NAME${NC}"
     echo "       (also: --probe-binary <url|path> for cam2's frame-probe #1066 D5, --run <ci.yml run id>;"
+    echo "        --mediabox-status-binary <path> = the machine service of a gh-less box (issue 1602);"
     echo "        --relay-binary <url|path> = the pinned bkshading-relay for a box without network, --rig-mode test|event"
     echo "        (default test: the relay on the source box + cam2 is installed DISABLED, issue 808/1311);"
     echo "        --yes|-y = non-interactive, no confirmation prompt)"
@@ -606,6 +615,10 @@ CAMBOX_INTERCOM_MODE="$(cambox_intercom_mode "$CAMERA_NAME")" \
     || fail "no valid intercom mode is declared for ${CAMERA_NAME} (CAMERA_INTERCOM_MODES in scripts/camera-set.sh, issue 1566)"
 cambox_intercom_setup_precheck "$CAMBOX_INTERCOM_MODE" "$HERE/.." "$CAMERA_NAME" \
     || fail "the intercom mode '${CAMBOX_INTERCOM_MODE}' of ${CAMERA_NAME} cannot be applied by setup (issue 1566)"
+
+# issue 1602: the machine service's binary must be at hand before anything is written.
+mediabox_status_setup_precheck "${MEDIABOX_STATUS_BINARY:-}" \
+    || fail "no mediabox-status binary for ${CAMERA_NAME}: pass --mediabox-status-binary <path> (above, issue 1602)"
 
 case "$RIG_MODE_ARG" in
     test | event) ;;
@@ -1793,6 +1806,17 @@ tfrc=0
 cambox_tally_firmware_install "$HERE/.." || tfrc=$?
 [ "$tfrc" = 0 ] || [ "$tfrc" = 2 ] || fail "cambox-tally firmware / credential could not be installed (above, issue 1578)"
 echo "  Installed: $CAMBOX_TALLY_BIN_PATH + ${CAMBOX_TALLY_SERVICE_NAME}.service + $CAMBOX_TALLY_CONTRACT_PATH + $CAMBOX_TALLY_DROPIN_PATH (enabled; starts at next boot)"
+
+# =============================================================================
+# [mediabox-status]: the machine service on :8893 (issue 1602, unnumbered sub-step, ENABLE-only)
+# =============================================================================
+# The binary (--mediabox-status-binary, else the CI artifact of --run / the newest main run), its unit, and
+# /etc/mediabox/machine.json + services.json generated from this box's fact. In the rw window, before STEP 18;
+# verify-device.sh (bf) grades it after the reboot (scripts/lib/mediabox-status.sh).
+echo ""
+echo -e "${GREEN}[mediabox-status] Installing the machine service (issue 1602)...${NC}"
+mediabox_status_setup "$HERE/.." "$CAMERA_NAME" enable "${MEDIABOX_STATUS_BINARY:-}" "$CI_RUN_ID_ARG" \
+    || fail "mediabox-status could not be installed (above, issue 1602)"
 
 # =============================================================================
 # [zram-swap]: swap on compressed RAM (issue 1428, unnumbered sub-step, ENABLE-only)
