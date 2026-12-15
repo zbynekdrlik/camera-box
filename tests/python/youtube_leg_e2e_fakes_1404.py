@@ -82,7 +82,15 @@ kind = "prime" if "--prime-ticks" in argv else "verdict"
 import signal
 
 
-def _term(*_):  # the real tool's handler kills its children on SIGTERM: record that it got the TERM
+_stopping = []
+
+
+def _term(*_):  # the real tool's handler kills its children on SIGTERM: record that it got the TERM.
+    # Like youtube_leg_proc._on_signal it handles the FIRST stop only (issue 1404): GNU timeout relays a
+    # TERM to its child and to its group, so a repeat can arrive while the first exit unwinds.
+    if _stopping:
+        return
+    _stopping.append(1)
     open(os.path.join(d, "remote-term"), "a").write(kind + "\n")
     sys.exit(143)
 
