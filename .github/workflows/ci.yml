@@ -340,9 +340,17 @@ jobs:
             echo "No mediabox-status source changes in this PR — skipping its mutation run."
           fi
 
+  # issue 1597: the suite is CPU-bound on one 4-vCPU runner (CI run 49432355218: 147 worker-minutes over
+  # 653 files, all 4 xdist workers ending at ~37 min), so it runs on TWO runners at once. Each shard runs
+  # its own files (scripts/ci_pytest_shard.py: crc32 of the file name); the python-tests-gate job below
+  # keeps the required check name "Python harness tests".
   python-tests:
-    name: Python harness tests
+    name: Python harness tests (${{ matrix.shard }}/2)
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
     steps:
       - uses: actions/checkout@v4
 
@@ -424,7 +432,29 @@ jobs:
         # systemd --user panel-scope test, issue 1465) stay serial among themselves.
         env:
           PYTEST_DISABLE_PLUGIN_AUTOLOAD: "1"
-        run: python -m pytest -p xdist -n auto --dist loadfile -v tests/python
+        # issue 1597: the shard's list is captured first: under the step's `bash -e` a refused list (the
+        # script exits 2 / 3, never printing an empty one) ends the step before pytest, which given no file
+        # would run the whole directory.
+        run: |
+          files="$(python3 scripts/ci_pytest_shard.py tests/python ${{ matrix.shard }} 2)"
+          python -m pytest -p xdist -n auto --dist loadfile -v $files
+
+  # issue 1597: main's branch protection requires the check "Python harness tests"; the matrix above
+  # reports "Python harness tests (K/2)". This job carries the required name and passes only when every
+  # shard passed (a failed, cancelled or skipped shard fails it).
+  python-tests-gate:
+    name: Python harness tests
+    runs-on: ubuntu-latest
+    needs: python-tests
+    if: always()
+    steps:
+      - name: Every shard passed
+        run: |
+          result="${{ needs.python-tests.result }}"
+          echo "python-tests shards: ${result:-<none>}"
+          if [ "$result" = success ]; then exit 0; fi
+          echo "::error::issue 1597: a Python harness shard did not pass (result: ${result:-<none>})"
+          exit 1
 
   build:
     name: Build
