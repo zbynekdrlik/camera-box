@@ -145,6 +145,12 @@ def test_read_pin_gives_the_value_and_since_when(tmp_path):
     assert oc.read_pin(p, "stream-snv", "JXS PGM src", T0 + 100) == (893, T0)
 
 
+def test_an_audio_offset_change_also_dates_the_clips(tmp_path):
+    st, _ = obs(None, {PGM: 893, AUDIO: 147}, T0)
+    st, _ = obs(st, {PGM: 893, AUDIO: 27}, T0 + 60)
+    assert oc.read_pin(_state_file(tmp_path, st), "stream-snv", "JXS PGM src", T0 + 100) == (893, T0 + 60)
+
+
 def test_an_old_read_is_no_current_value(tmp_path):
     st, _ = obs(None, {PGM: 893}, T0)
     p = _state_file(tmp_path, st)
