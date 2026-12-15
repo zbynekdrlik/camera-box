@@ -67,7 +67,12 @@ def test_the_dropin_clears_the_state_dir_keeps_the_state_in_run_and_names_the_ma
     lines = r.stdout.splitlines()
     assert lines.count("[Service]") == 1
     assert [ln for ln in lines if ln.startswith("StateDirectory=")] == ["StateDirectory="]
-    assert "RuntimeDirectory=cambox-tally" in lines and "RuntimeDirectoryPreserve=yes" in lines
+    # review of issue 1606: `restart`, never `yes` -- a dir kept across a STOP stays owned by a released
+    # dynamic uid another unit can get (systemd.exec); an off survives a restart, a stop/start and a reboot
+    # start it on (the persistent state is camera-box#1602's work)
+    assert "RuntimeDirectory=cambox-tally" in lines and "RuntimeDirectoryPreserve=restart" in lines
+    assert not any(ln.startswith("RuntimeDirectoryPreserve=") and ln != "RuntimeDirectoryPreserve=restart"
+                   for ln in lines)
     assert [ln for ln in lines if ln.startswith("ExecStart=")] == [
         "ExecStart=",
         "ExecStart=" + RELEASE_EXEC + " --machine-name cam3 --machine-address 192.0.2.63"
@@ -90,6 +95,9 @@ def test_the_state_lives_where_the_read_only_root_lets_it_be_written():
     (UNIT.replace("--name %l-usb", "--name %l-usb --machine-name other"), "sets --machine-name itself"),
     (UNIT.replace("--name %l-usb", "--name %l-usb --machine-address=192.0.2.1"), "sets --machine-address itself"),
     (UNIT.replace("--name %l-usb", "--name %l-usb --state-file /var/lib/x"), "sets --state-file itself"),
+    # review: systemd joins an ExecStart= ending in a backslash with the next line
+    (UNIT.replace("--name %l-usb\n", "--name %l-usb \\\n    --glob /dev/ttyUSB*\n"),
+     "ExecStart= continues on the next line"),
 ])
 def test_a_unit_the_dropin_cannot_extend_is_refused(tmp_path, unit, word):
     r = _dropin(tmp_path, unit=unit)
@@ -321,14 +329,36 @@ def test_verify_device_grades_the_contract_line_in_be():
 def test_the_deploy_stages_both_new_files_and_reads_the_contract_back():
     d = (REPO / "scripts/cambox-tally-deploy.sh").read_text()
     assert 'cp "$LOCAL_TMP/svc/scripts/rig_contract.py" "$LOCAL_TMP/stage/rig_contract.py"' in d
-    assert 'cambox_tally_dropin_for "$ROOT" "$CAMERA" "$LOCAL_TMP/svc/systemd/cambox-tally.service" > "$LOCAL_TMP/stage/zz-camera-box.conf"' in d
+    # review: the machine identity from the COMMITTED tree (FACTS_ROOT = a `git archive HEAD scripts`)
+    assert 'cambox_tally_dropin_for "$FACTS_ROOT" "$CAMERA" "$LOCAL_TMP/svc/systemd/cambox-tally.service" > "$LOCAL_TMP/stage/zz-camera-box.conf"' in d
+    assert 'git -C "$ROOT" archive HEAD scripts | tar -x -C "$FACTS_ROOT"' in d
     assert 'cambox_tally_verdict "$BLOCK" "$WANT_SHA $WANT_UNIT $WANT_CONTRACT $WANT_DROPIN" "$FW_WANT"' in d
     assert 'cambox_live_ssh "$(cambox_tally_gather_snippet 20)"' in d
-    assert d.index('cambox_tally_verdict "$BLOCK"') < d.index('API="$(cambox_tally_contract_verdict "$BLOCK" "$ROOT" "$CAMERA")"')
+    assert d.index('cambox_tally_verdict "$BLOCK"') < d.index('API="$(cambox_tally_contract_verdict "$BLOCK" "$FACTS_ROOT" "$CAMERA")"')
 
 
 def test_the_live_program_installs_both_inside_the_window():
     prog = _bash('cambox_tally_live_program /tmp/stage').stdout
     work = prog[prog.index("_ct_work() {"):prog.index("\n}\n", prog.index("_ct_work() {"))]
     assert '"$_ct_stage/rig_contract.py" "$_ct_root/usr/local/lib/camera-box/rig_contract.py"' in work
-    assert '"$_ct_stage/zz-camera-box.conf" "$_ct_root/etc/systemd/system/cambox-tally.service.d/zz-camera-box.conf"' in work
+    dropin = work.index('"$_ct_stage/zz-camera-box.conf" "$_ct_root/etc/systemd/system/cambox-tally.service.d/zz-camera-box.conf"')
+    # review: the drop-in lands BEFORE the unit, so a failed drop-in never leaves the bare release unit
+    assert dropin < work.index('"$_ct_stage/cambox-tally.service" "$_ct_root/etc/systemd/system/cambox-tally.service"')
+
+
+
+def test_a_dropin_that_cannot_be_installed_leaves_no_release_unit_behind(tmp_path):
+    """review of issue 1606: the drop-in is written BEFORE the unit -- the release's unit alone (its
+    StateDirectory on the read-only root) must never be what the next start reads."""
+    env = fake_release_env(tmp_path)
+    fake = _fake_systemctl(tmp_path)
+    root = tmp_path / "root"
+    root.mkdir()
+    (root / "blocker").write_text("a file where the drop-in dir would go\n")
+    paths = PATHS.replace('CAMBOX_TALLY_DROPIN_PATH="$2$CAMBOX_TALLY_DROPIN_PATH"',
+                          'CAMBOX_TALLY_DROPIN_PATH="$2/blocker/zz-camera-box.conf"')
+    e = {**env, "PATH": f"{fake}:{os.environ['PATH']}", "CALLS": str(tmp_path / "calls")}
+    r = _bash(paths + 'cambox_tally_install "$1" cam3', str(REPO), str(root), env=e)
+    assert r.returncode == 1, r.stdout + r.stderr
+    assert not (root / "etc/systemd/system/cambox-tally.service").exists()
+    assert not (tmp_path / "calls").exists()

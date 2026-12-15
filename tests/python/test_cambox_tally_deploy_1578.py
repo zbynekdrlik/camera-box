@@ -178,7 +178,8 @@ def _cli(tmp_path, *args, secrets=None, release=None, cli=CLI):
 def _checkout(tmp_path, committed_pin, tree_pin):
     """A git checkout of scripts/ whose HEAD holds COMMITTED_PIN (None = no committed pin) while its
     working tree holds TREE_PIN: an uncommitted pin edit by another session in the shared dev1 checkout.
-    Returns its cambox-tally-deploy.sh."""
+    Every other file of scripts/ is committed as it is (issue 1606 review: the deploy reads the machine
+    facts from HEAD too). Returns its cambox-tally-deploy.sh."""
     repo = tmp_path / "checkout"
     shutil.copytree(REPO / "scripts", repo / "scripts", symlinks=True)
     pin = repo / "scripts" / "tally-release.pin"
@@ -190,7 +191,7 @@ def _checkout(tmp_path, committed_pin, tree_pin):
     git("init", "-q")
     if committed_pin is not None:
         pin.write_text(committed_pin)
-        git("add", "scripts/tally-release.pin")
+    git("add", "scripts")
     git("commit", "-q", "--allow-empty", "-m", "head")
     pin.write_text(tree_pin)
     return repo / "scripts" / "cambox-tally-deploy.sh"
@@ -273,3 +274,36 @@ def test_the_cambox_deploy_installs_the_s3_images_and_flasher(tmp_path):
     for f in (*IMAGES, "flasher/esp32s3/esptool.py", "flasher/esp32s3/espota.py"):
         assert (tally / f).is_file(), (f, r.stdout + r.stderr)
     assert "missing" not in r.stderr and "not the pinned image" not in r.stderr
+
+
+
+def test_cli_renders_the_machine_from_the_committed_facts_never_an_uncommitted_edit(tmp_path):
+    """issue 1606 review: like the pin, the machine identity the drop-in's ExecStart carries (and the
+    contract grade) comes from HEAD: another session's uncommitted fact edit in the shared dev1 checkout
+    never reaches a live camera's unit."""
+    rel = fake_release_env(tmp_path)
+    committed = Path(rel.pop("TALLY_RELEASE_PIN_FILE")).read_text()
+    cli = _checkout(tmp_path, committed, committed)
+    fact = cli.parent / "mediabox-boxes" / "cam3.env"
+    text = fact.read_text()
+    assert "MEDIABOX_LAN_IP=10.77.9.63\n" in text
+    fact.write_text(text.replace("MEDIABOX_LAN_IP=10.77.9.63\n", "MEDIABOX_LAN_IP=192.0.2.99\n"))
+    r, box = _cli(tmp_path, "--plan", "--box", "cam3", "--ip", "192.0.2.5", release=rel, cli=cli)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "machine: --machine-name cam3 --machine-address 10.77.9.63 " in r.stdout, r.stdout
+    assert "192.0.2.99" not in r.stdout + r.stderr
+    assert "NOTE: the working tree's machine facts are not the committed ones" in r.stdout, r.stdout
+    assert fk.log(box) == []
+
+
+def test_a_failed_dropin_install_on_the_box_writes_no_release_unit(tmp_path):
+    """issue 1606 review: the live program writes the drop-in BEFORE the unit; a stage without it fails
+    inside the window and leaves no bare release unit for the start after the close."""
+    box = _box(tmp_path)
+    st = _stage(tmp_path)
+    (st / "zz-camera-box.conf").unlink()
+    root = tmp_path / "root"
+    r = fk.run_text(box, _program(st), strict="set -euo pipefail", CAMBOX_TALLY_ROOT=str(root))
+    assert r.returncode == 1 and "the install failed" in r.stderr, r.stdout + r.stderr
+    assert not (root / "etc/systemd/system/cambox-tally.service").exists()
+    assert fk.root(box) == "ro" and fk.starts_on_rw(fk.log(box)) == []

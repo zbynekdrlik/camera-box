@@ -380,6 +380,10 @@ fn the_pinned_release_carries_the_v2_contract_the_installers_write() {
             .filter(|l| l.starts_with("ExecStart="))
             .collect();
         assert_eq!(execs.len(), 1, "{name}: ONE ExecStart= line ({execs:?})");
+        assert!(
+            !execs[0].trim_end().ends_with('\\'),
+            "{name}: its ExecStart= continues on the next line: camera-box appends to that line only"
+        );
         for opt in ["--machine-name", "--machine-address", "--state-file"] {
             assert!(
                 !execs[0].contains(opt),
