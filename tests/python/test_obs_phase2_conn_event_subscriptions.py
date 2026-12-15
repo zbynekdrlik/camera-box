@@ -25,6 +25,8 @@ import importlib.util
 import json
 import pathlib
 import sys
+# issue 1584: stream-snv's address is read from its fact (the SNV renumber), never typed here.
+from snv_facts_1584 import STREAM_SNV  # noqa: E402
 
 _MOD_PATH = pathlib.Path(__file__).resolve().parents[2] / "scripts" / "obs_phase2.py"
 
@@ -63,7 +65,7 @@ def test_conn_identify_subscribes_to_zero_events(monkeypatch):
     fake = _FakeWS()
     monkeypatch.setattr(obs_phase2, "create_connection", lambda *a, **k: fake)
 
-    obs_phase2._conn("10.77.9.204")
+    obs_phase2._conn(STREAM_SNV)
 
     identify = next((m for m in fake.sent if m.get("op") == 1), None)
     assert identify is not None, "_conn must send an op-1 Identify"

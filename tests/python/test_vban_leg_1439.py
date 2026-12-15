@@ -29,6 +29,8 @@ import sys
 from pathlib import Path
 
 import pytest
+# issue 1584: stream-snv's address is read from its fact (the SNV renumber), never typed here.
+from snv_facts_1584 import STREAM_SNV  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -157,7 +159,7 @@ def test_stream_snv_and_strih_snv_have_the_vlan_leg_every_other_box_none():
     ("stream-snv", [("STRIH_PROGRAM_VBAN_LEG_ADDR=" + LEG_ADDR, "STRIH_PROGRAM_VBAN_LEG_ADDR=10.77.7.256")], "IPv4"),
     ("stream-snv", [("STRIH_PROGRAM_VBAN_SENDER=" + SENDER, "STRIH_PROGRAM_VBAN_SENDER=10.77.8.232")], "/24"),
     ("stream-snv", [("STRIH_PROGRAM_VBAN_SENDER=" + SENDER, "STRIH_PROGRAM_VBAN_SENDER=" + LEG_ADDR)], "differ"),
-    ("stream-snv", [("STRIH_PROGRAM_VBAN_LEG_ADDR=" + LEG_ADDR, "STRIH_PROGRAM_VBAN_LEG_ADDR=10.77.9.204"),
+    ("stream-snv", [("STRIH_PROGRAM_VBAN_LEG_ADDR=" + LEG_ADDR, f"STRIH_PROGRAM_VBAN_LEG_ADDR={STREAM_SNV}"),
                     ("STRIH_PROGRAM_VBAN_SENDER=" + SENDER, "STRIH_PROGRAM_VBAN_SENDER=10.77.9.232")], "STRIH_IP"),
 ])
 def test_the_loader_refuses_a_malformed_leg(tmp_path, box, edits, word):
@@ -326,7 +328,7 @@ class Box:
 def _rig_profile():
     return {"uuid": RIG_UUID, "type": "802-3-ethernet",
             "props": {"connection.id": "stream-lan", "connection.interface-name": RIG_IF, "ipv4.method": "manual",
-                      "ipv4.addresses": "10.77.9.204/23", "ipv4.gateway": "10.77.8.1"}}
+                      "ipv4.addresses": f"{STREAM_SNV}/23", "ipv4.gateway": "10.77.8.1"}}
 
 
 def _dhcp_profile(uuid="11111111-2222-3333-4444-555555555555", name="Wired connection 1", ifname=""):

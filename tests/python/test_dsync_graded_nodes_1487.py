@@ -20,6 +20,8 @@ import stat
 import subprocess
 
 import pytest
+# issue 1584: stream-snv's address is read from its fact (the SNV renumber), never typed here.
+from snv_facts_1584 import STREAM_SNV  # noqa: E402
 
 _ROOT = pathlib.Path(__file__).resolve().parents[2]
 _LIB = _ROOT / "scripts" / "lib" / "dantesync-fleet.sh"
@@ -177,7 +179,7 @@ def _stub_bin(tmp_path, versions):
     return b
 
 
-_HOSTS = ["10.77.9.6%d" % n for n in (2, 3, 5)] + ["10.77.9.202", "10.77.9.204", "resolume.lan",
+_HOSTS = ["10.77.9.6%d" % n for n in (2, 3, 5)] + ["10.77.9.202", STREAM_SNV, "resolume.lan",
                                                    "10.77.7.32", "10.77.7.30", "resolume-pp.remote.lan", "10.77.7.109"]
 _DSYNC_OWNED = ("resolume-pp.remote.lan", "10.77.7.32", "10.77.7.30")
 _HOME = "strih-snv stream-snv resolume-snv resolume-pp alex-nb"

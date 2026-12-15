@@ -10,11 +10,13 @@ replaced by ASIO_STARVE_PROBE_CMD and tmp state files. Tier-0: no rig, no networ
 """
 import os
 import subprocess
+# issue 1584: stream-snv's address is read from its fact (the SNV renumber), never typed here.
+from snv_facts_1584 import STREAM_SNV  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.normpath(os.path.join(HERE, "..", ".."))
 WATCHDOG = os.path.join(REPO, "scripts", "asio-starve-alert-watchdog.sh")
-WIN_FLEET = "strih-snv|10.77.9.202|linux-genlock|always\nstream-snv|10.77.9.204|windows-genlock|always"
+WIN_FLEET = f"strih-snv|10.77.9.202|linux-genlock|always\nstream-snv|{STREAM_SNV}|windows-genlock|always"
 STARVED = ("09:00:07.551: asrc: source 'ASIO Input Capture' estimated=0.00ppm starved_blocks=2949 (#803/#806/#960)\n"
            "09:00:08.660: asrc: source 'mbc' estimated=0.00ppm starved_blocks=0 (#803/#806/#960)\n")
 
@@ -44,7 +46,7 @@ def _two_passes(tmp_path, **extra):
 
 def test_a_linux_stream_box_gets_the_unit_restart(tmp_path):
     line = _two_passes(tmp_path)
-    assert "recovery=ssh newlevel@10.77.9.204 'systemctl --user restart strih-obs.service'" in line, line
+    assert f"recovery=ssh newlevel@{STREAM_SNV} 'systemctl --user restart strih-obs.service'" in line, line
     assert "launch-obs-genlock" not in line, line
 
 

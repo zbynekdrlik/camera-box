@@ -25,6 +25,8 @@ import sys
 import time
 
 import pytest
+# issue 1584: stream-snv's address is read from its fact (the SNV renumber), never typed here.
+from snv_facts_1584 import STREAM_SNV  # noqa: E402
 
 _ROOT = pathlib.Path(__file__).resolve().parents[2]
 _GUARD = _ROOT / "scripts" / "clock-offset-guard.sh"
@@ -583,7 +585,7 @@ def _gate(args, **env):
     return r.returncode, r.stdout, r.stderr
 
 
-_STREAM_ONLY = ["--linux", "", "--win-http", "stream=10.77.9.204", "--ntp-master", "",
+_STREAM_ONLY = ["--linux", "", "--win-http", f"stream={STREAM_SNV}", "--ntp-master", "",
                 "--samples", "1", "--min-distinct", "1", "--window-s", "0"]
 _MASTER_ONLY = ["--linux", "", "--win-http", "strih=10.77.9.202", "--ntp-master", "strih",
                 "--samples", "1", "--min-distinct", "1", "--window-s", "0"]

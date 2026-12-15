@@ -30,6 +30,8 @@ from datetime import datetime, timezone
 
 import numpy as np
 import pytest
+# issue 1584: stream-snv's address is read from its fact (the SNV renumber), never typed here.
+from snv_facts_1584 import STREAM_SNV  # noqa: E402
 
 _ROOT = pathlib.Path(__file__).resolve().parents[2]
 _SCRIPTS = _ROOT / "scripts"
@@ -562,7 +564,7 @@ def _real_guard_fakes(tmp_path, payload_file):
 
 
 def _yle(fk, d, *args):
-    return subprocess.run([sys.executable, str(YLE), "--dir", str(d), "--host", "10.77.9.204", "--user",
+    return subprocess.run([sys.executable, str(YLE), "--dir", str(d), "--host", STREAM_SNV, "--user",
                            "newlevel", *args], capture_output=True, text=True, env=fk.env, timeout=120)
 
 

@@ -15,6 +15,8 @@ import pathlib
 import sys
 
 import pytest
+# issue 1584: stream-snv's address is read from its fact (the SNV renumber), never typed here.
+from snv_facts_1584 import STREAM_SNV  # noqa: E402
 
 _SCRIPTS = pathlib.Path(__file__).resolve().parents[2] / "scripts"
 _spec = importlib.util.spec_from_file_location("obs_phase2_mbc_vban_1462", _SCRIPTS / "obs_phase2.py")
@@ -108,7 +110,7 @@ def _patch(monkeypatch, kind, settings, muted):
 
 
 def _args(**kw):
-    a = dict(host="10.77.9.204", password="", input="mbc", expected_device_id=obs_phase2.DANTE_MBC_DEVICE_ID,
+    a = dict(host=STREAM_SNV, password="", input="mbc", expected_device_id=obs_phase2.DANTE_MBC_DEVICE_ID,
              vban_stream="stream", vban_port=6980)
     a.update(kw)
     return argparse.Namespace(**a)
@@ -146,7 +148,7 @@ def test_without_the_vban_flags_the_dante_check_is_unchanged(monkeypatch, capsys
 
 def test_a_namespace_without_the_new_attributes_runs_the_dante_check(monkeypatch, capsys):
     _patch(monkeypatch, "asio_input_capture", {"device_id": obs_phase2.DANTE_MBC_DEVICE_ID}, False)
-    a = argparse.Namespace(host="10.77.9.204", password="", input="mbc", expected_device_id=obs_phase2.DANTE_MBC_DEVICE_ID)
+    a = argparse.Namespace(host=STREAM_SNV, password="", input="mbc", expected_device_id=obs_phase2.DANTE_MBC_DEVICE_ID)
     obs_phase2.mbc_input_check(a)
     assert "Dante transport OK" in capsys.readouterr().out
 
@@ -162,7 +164,7 @@ def test_one_vban_flag_without_the_other_refuses(monkeypatch):
 def test_the_cli_parses_the_vban_flags(monkeypatch):
     got = {}
     monkeypatch.setattr(obs_phase2, "mbc_input_check", lambda a: got.update(vars(a)))
-    monkeypatch.setattr(sys, "argv", ["obs_phase2.py", "mbc-input-check", "--host", "10.77.9.204", "--input", "mbc",
+    monkeypatch.setattr(sys, "argv", ["obs_phase2.py", "mbc-input-check", "--host", STREAM_SNV, "--input", "mbc",
                                       "--vban-stream", "stream", "--vban-port", "6980"])
     obs_phase2.main()
     assert got["vban_stream"] == "stream" and got["vban_port"] == 6980

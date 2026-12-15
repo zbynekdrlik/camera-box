@@ -12,6 +12,8 @@ import subprocess
 from pathlib import Path
 
 import pytest
+# issue 1584: stream-snv's address is read from its fact (the SNV renumber), never typed here.
+from snv_facts_1584 import STREAM_SNV  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[2]
 SCRIPTS = REPO / "scripts"
@@ -323,8 +325,8 @@ def test_item36_grades_stream_snv_on_the_renamed_adapter(tmp_path):
 
 
 def _rig_nic(sysroot, box="stream-snv", env=None):
-    return _bash('strih_box_load "$2"\nstrih_lx_rig_nic "$1" "$3" 10.77.9.204', str(sysroot), box,
-                 "2: %s    inet 10.77.9.204/23 brd 10.77.9.255 scope global x" % OLDNAME,
+    return _bash(f'strih_box_load "$2"\nstrih_lx_rig_nic "$1" "$3" {STREAM_SNV}', str(sysroot), box,
+                 f"2: %s    inet {STREAM_SNV}/23 brd 10.77.9.255 scope global x" % OLDNAME,
                  env=env, sources=(FACTS, PROV))
 
 
@@ -398,7 +400,7 @@ case " $* " in *" -U "*) exit 0 ;; esac
 [ "$FAKE_HEALTHY" = 1 ]
 '''
 SWITCH_ARGS = ["enp56s0", "rig0", "stream-lan", "vban-dante70", "70", "10.77.8.1", "10.77.7.232",
-               "10.77.9.204", "10.77.7.204"]
+               STREAM_SNV, "10.77.7.204"]
 
 
 # issue 1553: the VLAN's address after the switch, read live (a DHCP lease may differ from LEG_ADDR)
@@ -471,14 +473,14 @@ def test_a_successful_switch_downs_the_old_nic_and_announces_both_addresses(tmp_
     assert [x for x in _log(st, "ip.log") if x.startswith("link ")] == ["link set dev enp56s0 down"]
     announces = [x for x in _log(st, "arping.log") if " -U " in " %s " % x]
     # issue 1553: the leg announces the lease rig0.70 holds now (DHCP), never the LEG_ADDR argument (.204)
-    assert announces == ["-q -U -c 2 -I rig0 10.77.9.204", "-q -U -c 2 -I rig0.70 10.77.7.115"]
+    assert announces == [f"-q -U -c 2 -I rig0 {STREAM_SNV}", "-q -U -c 2 -I rig0.70 10.77.7.115"]
 
 
 def test_a_switch_whose_leg_has_no_lease_yet_announces_nothing_there(tmp_path):
     r, st, _, res = _switch(tmp_path, healthy=True, lease="")
     assert r.returncode == 0, r.stdout + r.stderr
     announces = [x for x in _log(st, "arping.log") if " -U " in " %s " % x]
-    assert announces == ["-q -U -c 2 -I rig0 10.77.9.204"], announces
+    assert announces == [f"-q -U -c 2 -I rig0 {STREAM_SNV}"], announces
     assert "no leg address" in res.read_text()
 
 
@@ -500,7 +502,7 @@ def test_switch_rolls_back_when_the_new_nic_does_not_answer(tmp_path):
 
 def test_the_gateway_is_proved_by_arp_on_the_new_nic_never_an_icmp_ping_1502(tmp_path):
     """Live stream-snv 13.11.2026 11:36Z: the switch rolled back although rig0 had carrier at 2500. While
-    both NICs hold 10.77.9.204 the gateway's ARP entry still names the onboard NIC's MAC, so the reply to
+    both NICs hold the box's rig address the gateway's ARP entry still names the onboard NIC's MAC, so the reply to
     `ping -I rig0 10.77.8.1` arrives on enp56s0 and the bound ping never sees it. An ARP request from rig0
     is answered to rig0's own MAC and proves the new port."""
     r, st, _, res = _switch(tmp_path, healthy=True, ping_works=False)
@@ -512,7 +514,7 @@ def test_the_gateway_is_proved_by_arp_on_the_new_nic_never_an_icmp_ping_1502(tmp
 
 
 def test_a_rollback_takes_the_rig_address_off_the_new_nic_1502(tmp_path):
-    """Live 13.11.2026: after the rollback rig0 (down) still held 10.77.9.204/23."""
+    """Live 13.11.2026: after the rollback rig0 (down) still held the box's rig address (/23)."""
     r, st, _, res = _switch(tmp_path, healthy=False)
     assert r.returncode == 1
     ip = _log(st, "ip.log")
@@ -559,7 +561,7 @@ def test_switch_without_a_retired_dropin_touches_no_file(tmp_path):
     {0: "-x"},
     {4: "x70"},
     {4: "4095"},             # VLAN id over 4094
-    {7: "10.77.9.204&"},
+    {7: f"{STREAM_SNV}&"},
 ])
 def test_the_switch_program_refuses_unsafe_arguments(bad):
     args = SWITCH_ARGS + ["60"]
@@ -571,5 +573,5 @@ def test_the_switch_program_refuses_unsafe_arguments(bad):
 
 def test_the_runbook_runs_the_program_with_the_lib_signature():
     rule = (REPO / ".claude" / "rules" / "strih-linux-provisioning.md").read_text()
-    assert ("--switch-program enp56s0 rig0\n   stream-lan vban-dante70 70 10.77.8.1 10.77.7.232 10.77.9.204 10.77.7.204 60"
+    assert (f"--switch-program enp56s0 rig0\n   stream-lan vban-dante70 70 10.77.8.1 10.77.7.232 {STREAM_SNV} 10.77.7.204 60"
             in rule)

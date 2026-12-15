@@ -8,6 +8,8 @@ grade. Hermetic: getent / systemctl / curl / dpkg-query are fakes on PATH, every
 import os
 import subprocess
 from pathlib import Path
+# issue 1584: stream-snv's address is read from its fact (the SNV renumber), never typed here.
+from snv_facts_1584 import STREAM_SNV  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[2]
 SCRIPTS = REPO / "scripts"
@@ -85,7 +87,7 @@ def test_step_16l_applies_to_the_snv_stream_box_only():
 
 
 # --- the pure planner ---------------------------------------------------------------------------------
-def _pick(answer, box="10.77.9.204", prefix="23"):
+def _pick(answer, box=STREAM_SNV, prefix="23"):
     return _bash('obs_box_lease_host_pick %s %s' % (box, prefix), stdin=answer)
 
 
@@ -99,7 +101,7 @@ def test_pick_refuses_an_answer_outside_the_rig_network_or_empty():
     for answer in ("100.104.8.125 STREAM dev1.local\n10.77.10.1 STREAM\n", "", "garbage line\n999.1.1.1 X\n"):
         r = _pick(answer)
         assert r.returncode == 1 and r.stdout == "", (answer, r.stdout)
-    assert _pick("10.77.9.204 STREAM\n").returncode == 1  # never the box itself
+    assert _pick(f"{STREAM_SNV} STREAM\n").returncode == 1  # never the box itself
     assert _pick("10.77.9.195 STREAM\n", prefix="x").returncode == 1
 
 
@@ -149,7 +151,7 @@ def test_script_bakes_the_box_ip_and_is_strict():
     r = _bash("obs_box_lease_host_script_text")
     lines = r.stdout.splitlines()
     assert lines[0] == "#!/usr/bin/env bash" and "set -euo pipefail" in lines
-    assert lines[-1] == 'obs_box_lease_host_refresh "${1:-/etc/hosts}" 10.77.9.204 23'
+    assert lines[-1] == f'obs_box_lease_host_refresh "${{1:-/etc/hosts}}" {STREAM_SNV} 23'
     assert subprocess.run(["bash", "-n", "-c", r.stdout]).returncode == 0
 
 
@@ -309,9 +311,9 @@ def test_the_written_address_is_a_normalised_dotted_quad(tmp_path):
 
 def test_the_current_address_is_kept_while_dev1_still_announces_it(tmp_path):
     answer = "10.77.9.231 STREAM dev1.local\n10.77.9.195 STREAM\n"
-    r = _bash("obs_box_lease_host_pick 10.77.9.204 23 10.77.9.195", stdin=answer)
+    r = _bash(f"obs_box_lease_host_pick {STREAM_SNV} 23 10.77.9.195", stdin=answer)
     assert r.stdout == "10.77.9.195\n"
-    r = _bash("obs_box_lease_host_pick 10.77.9.204 23 10.77.9.7", stdin=answer)
+    r = _bash(f"obs_box_lease_host_pick {STREAM_SNV} 23 10.77.9.7", stdin=answer)
     assert r.stdout == "10.77.9.231\n"
     rig = Rig(tmp_path, ahosts=answer)
     hosts = _hosts(tmp_path, "127.0.0.1 localhost\n" + STOPGAP)

@@ -23,13 +23,15 @@ import sys
 from pathlib import Path
 
 import pytest
+# issue 1584: stream-snv's address is read from its fact (the SNV renumber), never typed here.
+from snv_facts_1584 import STREAM_SNV  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 SCRIPTS = ROOT / "scripts"
 
 ONLY_STRIH = "strih-snv|10.77.9.202|linux-genlock|always"
-ONLY_STREAM = "stream-snv|10.77.9.204|linux-genlock|always"
+ONLY_STREAM = f"stream-snv|{STREAM_SNV}|linux-genlock|always"
 
 # every env knob that could hand a script the address it should look up (or point it at a real box / file)
 _SCRUB_PREFIXES = ("OBS_FLEET", "STRIH", "STREAM", "ASIO_STARVE_", "CADENCE_", "MV_FPS_", "NDI_HALVING_",
@@ -110,7 +112,7 @@ def test_obs_liveness_skips_a_box_whose_row_has_no_address_by_name(tmp_path):
     assert r.returncode == 0, r.stderr  # a watchdog keeps watching
     polled = [ln for ln in _dialed(tmp_path).splitlines() if ln.startswith("probe ")]
     assert polled and all("=:" not in ln for ln in polled), polled
-    assert "stream-snv=10.77.9.204:30" in polled[0], polled
+    assert f"stream-snv={STREAM_SNV}:30" in polled[0], polled
     assert _named_no_address(r.stderr, "strih-snv", "STRIH_HOST") and "SKIP" in r.stderr, r.stderr
 
 

@@ -24,6 +24,8 @@ import sys
 import types
 
 import pytest
+# issue 1584: stream-snv's address is read from its fact (the SNV renumber), never typed here.
+from snv_facts_1584 import STREAM_SNV  # noqa: E402
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 SCRIPTS = ROOT / "scripts"
@@ -126,7 +128,7 @@ def test_glk_wire_refuses_a_production_scene_target_before_connecting(monkeypatc
         return ws
 
     monkeypatch.setattr(glk, "_conn", conn)
-    monkeypatch.setattr(sys, "argv", ["glk_wire.py", "--host", "10.77.9.204", "--port", "4455",
+    monkeypatch.setattr(sys, "argv", ["glk_wire.py", "--host", STREAM_SNV, "--port", "4455",
                                       "--upstream", "X", "--canvas-w", "1920", "--canvas-h", "1080"])
     with pytest.raises(SystemExit) as exc:
         glk.main()
@@ -404,7 +406,7 @@ def test_cg_program_select_refuses_the_production_scene_before_any_request(tmp_p
     rpc = CgRpc({"PRO": [], "sp-fast": []})
     state = tmp_path / "cg.json"
     with pytest.raises(RuntimeError) as exc:
-        cg.program_select(rpc, "10.77.9.204", "PRO", str(state))
+        cg.program_select(rpc, STREAM_SNV, "PRO", str(state))
     assert _is_refusal(exc.value)
     assert rpc.calls == [], "refused before the snapshot and before any request"
     assert not state.exists()
@@ -415,7 +417,7 @@ def test_cg_strih_solo_refuses_a_production_scene_before_any_write(tmp_path):
     rpc = CgRpc({"PRO": [{"sceneItemId": 1, "sourceName": "CG-obs", "sceneItemEnabled": False}]})
     state = tmp_path / "strih.json"
     with pytest.raises(RuntimeError) as exc:
-        cg.strih_solo(rpc, "10.77.9.204", "CG-obs", "", str(state))
+        cg.strih_solo(rpc, STREAM_SNV, "CG-obs", "", str(state))
     assert _is_refusal(exc.value)
     assert rpc.writes() == []
     assert not state.exists()
@@ -443,7 +445,7 @@ def test_cg_cli_refusal_exits_2_and_closes_its_session(monkeypatch, tmp_path, ca
     closed = []
     fake_ws = types.SimpleNamespace(close=lambda: closed.append(True))
     monkeypatch.setattr(cg, "_ws_session", lambda host: (fake_ws, rpc))
-    rc = cg.main(["program", "--host", "10.77.9.204", "--scene", "PRO",
+    rc = cg.main(["program", "--host", STREAM_SNV, "--scene", "PRO",
                   "--state-file", str(tmp_path / "cg.json")])
     assert rc == 2
     assert "PRO" in capsys.readouterr().err
@@ -455,7 +457,7 @@ def test_cg_session_transport_refuses_a_scene_uuid(monkeypatch):
     cg = _cg()
     ws = ScriptedWS()
     monkeypatch.setattr(cg._obs_phase2(), "_conn", lambda host, password="": ws)
-    _, rpc = cg._ws_session("10.77.9.204")
+    _, rpc = cg._ws_session(STREAM_SNV)
     with pytest.raises(RuntimeError) as exc:
         rpc("SetCurrentProgramScene", {"sceneName": "sp-fast", "sceneUuid": "pro-uuid"})
     assert _is_refusal(exc.value)
@@ -466,7 +468,7 @@ def test_cg_restore_never_reselects_a_production_program_and_restores_the_rest(t
     cg = _cg()
     state = tmp_path / "strih.json"
     state.write_text(json.dumps({
-        "host": "10.77.9.204", "scene": "CG bridge", "prev_program": "PRO",
+        "host": STREAM_SNV, "scene": "CG bridge", "prev_program": "PRO",
         "prev_transition": "Fade", "items": [{"id": 7, "enabled": False}],
     }))
     rpc = CgRpc({"CG bridge": []})

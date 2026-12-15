@@ -12,6 +12,8 @@ import pathlib
 import sys
 
 import pytest
+# issue 1584: stream-snv's address is read from its fact (the SNV renumber), never typed here.
+from snv_facts_1584 import STREAM_SNV  # noqa: E402
 
 
 class _FakeWS:
@@ -197,7 +199,7 @@ def test_restore_target_ephemeral_scene_is_never_restored_to_itself():
 # ---------------------------------------------------------------------------
 
 
-def _start_args(host="10.77.9.204"):
+def _start_args(host=STREAM_SNV):
     return argparse.Namespace(host=host, password="", action="start")
 
 
@@ -328,12 +330,12 @@ def test_record_start_warns_loud_on_orphan(monkeypatch, capsys):
     monkeypatch.setattr(obs_phase2, "_rpc", fake_rpc)
     monkeypatch.setattr(obs_phase2.time, "sleep", lambda *_a, **_k: None)
 
-    obs_phase2.record(_start_args("10.77.9.204"))
+    obs_phase2.record(_start_args(STREAM_SNV))
 
     err = capsys.readouterr().err
     assert "WARN" in err, f"an orphan recording must be logged LOUD (WARN): {err!r}"
     assert "orphan" in err.lower(), f"the WARN must name it an orphan: {err!r}"
-    assert "10.77.9.204" in err, f"the WARN must name the box: {err!r}"
+    assert STREAM_SNV in err, f"the WARN must name the box: {err!r}"
     assert "05:27:13" in err, f"the WARN must include the orphan's timecode: {err!r}"
 
 
@@ -391,7 +393,7 @@ def test_record_guard_no_stray_does_not_stop_and_prints_clean(monkeypatch, capsy
     monkeypatch.setattr(obs_phase2, "_conn", lambda host, password="": _FakeWS())
     monkeypatch.setattr(obs_phase2, "_rpc", fake_rpc)
 
-    obs_phase2.record(_guard_args("10.77.9.204"))
+    obs_phase2.record(_guard_args(STREAM_SNV))
 
     assert "StopRecord" not in calls, f"a clean box must NOT StopRecord: {calls}"
     err = capsys.readouterr().err
@@ -542,13 +544,13 @@ def test_record_start_aborts_loud_on_dead_on_arrival_recording(monkeypatch):
     monkeypatch.setattr(obs_phase2.time, "sleep", lambda *_a, **_k: None)
 
     with pytest.raises(SystemExit) as exc_info:
-        obs_phase2.record(_start_args("10.77.9.204"))
+        obs_phase2.record(_start_args(STREAM_SNV))
 
     assert calls.count("StartRecord") == 1, (
         f"StartRecord must still be issued once — the check runs AFTER it, not instead: {calls}"
     )
     msg = str(exc_info.value)
-    assert "10.77.9.204" in msg, f"the abort must name the host: {msg!r}"
+    assert STREAM_SNV in msg, f"the abort must name the host: {msg!r}"
     assert "#627" in msg, f"the abort must reference #627: {msg!r}"
 
 

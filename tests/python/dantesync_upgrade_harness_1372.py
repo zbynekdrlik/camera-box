@@ -9,6 +9,8 @@ import pathlib
 import stat
 import subprocess
 import time
+# issue 1584: stream-snv's address is read from its fact (the SNV renumber), never typed here.
+from snv_facts_1584 import STREAM_SNV  # noqa: E402
 
 _ROOT = pathlib.Path(__file__).resolve().parents[2]
 _UPGRADE = _ROOT / "scripts" / "dantesync-fleet-upgrade.sh"
@@ -81,9 +83,9 @@ def _fresh_slave(tmp_path):
     return p
 
 
-def _roll(tmp_path, program_out, start="1.11.0", flip=True, extra=(), win="stream=user@10.77.9.204",
+def _roll(tmp_path, program_out, start="1.11.0", flip=True, extra=(), win=f"stream=user@{STREAM_SNV}",
           hosts=None, env_extra=None):
-    b = _stubs(tmp_path, program_out, hosts or {"10.77.9.204": (start, flip)})
+    b = _stubs(tmp_path, program_out, hosts or {STREAM_SNV: (start, flip)})
     env = {k: v for k, v in os.environ.items()
            if not k.startswith(("DANTESYNC_", "OBS_FLEET", "CAMBOX_OFFLINE_ACK", "RIG_GRANDMASTER", "GATE_",
                                 "NTP_MASTER"))}

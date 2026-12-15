@@ -12,6 +12,8 @@ import pathlib
 import sys
 
 import pytest
+# issue 1584: stream-snv's address is read from its fact (the SNV renumber), never typed here.
+from snv_facts_1584 import STREAM_SNV  # noqa: E402
 
 _MOD_PATH = pathlib.Path(__file__).resolve().parents[2] / "scripts" / "obs_phase2.py"
 _spec = importlib.util.spec_from_file_location("obs_phase2_mic", _MOD_PATH)
@@ -71,10 +73,10 @@ def test_mbc_input_check_subcommand_parses_and_dispatches(monkeypatch):
     monkeypatch.setattr(obs_phase2, "mbc_input_check", fake)
     monkeypatch.setattr(
         sys, "argv",
-        ["obs_phase2.py", "mbc-input-check", "--host", "10.77.9.204", "--input", "mbc"],
+        ["obs_phase2.py", "mbc-input-check", "--host", STREAM_SNV, "--input", "mbc"],
     )
     obs_phase2.main()
-    assert captured["host"] == "10.77.9.204"
+    assert captured["host"] == STREAM_SNV
     assert captured["input"] == "mbc"
     assert captured["expected_device_id"] == DANTE_DEVICE
 
@@ -117,7 +119,7 @@ def test_mbc_input_check_passes_on_a_healthy_transport(monkeypatch, capsys):
     monkeypatch.setattr(obs_phase2, "_conn", fake_conn)
     monkeypatch.setattr(obs_phase2, "_rpc", fake_rpc)
     a = argparse.Namespace(
-        host="10.77.9.204", password="", input="mbc", expected_device_id=DANTE_DEVICE
+        host=STREAM_SNV, password="", input="mbc", expected_device_id=DANTE_DEVICE
     )
     obs_phase2.mbc_input_check(a)
     out = capsys.readouterr().out
@@ -129,7 +131,7 @@ def test_mbc_input_check_fails_loud_when_muted(monkeypatch):
     monkeypatch.setattr(obs_phase2, "_conn", fake_conn)
     monkeypatch.setattr(obs_phase2, "_rpc", fake_rpc)
     a = argparse.Namespace(
-        host="10.77.9.204", password="", input="mbc", expected_device_id=DANTE_DEVICE
+        host=STREAM_SNV, password="", input="mbc", expected_device_id=DANTE_DEVICE
     )
     with pytest.raises(SystemExit, match="mute"):
         obs_phase2.mbc_input_check(a)
@@ -140,7 +142,7 @@ def test_mbc_input_check_fails_loud_on_wrong_device(monkeypatch):
     monkeypatch.setattr(obs_phase2, "_conn", fake_conn)
     monkeypatch.setattr(obs_phase2, "_rpc", fake_rpc)
     a = argparse.Namespace(
-        host="10.77.9.204", password="", input="mbc", expected_device_id=DANTE_DEVICE
+        host=STREAM_SNV, password="", input="mbc", expected_device_id=DANTE_DEVICE
     )
     with pytest.raises(SystemExit):
         obs_phase2.mbc_input_check(a)

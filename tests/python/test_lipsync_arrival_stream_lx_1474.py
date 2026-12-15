@@ -17,12 +17,14 @@ import os
 import pathlib
 import shutil
 import subprocess
+# issue 1584: stream-snv's address is read from its fact (the SNV renumber), never typed here.
+from snv_facts_1584 import STREAM_SNV  # noqa: E402
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
 LIBS = ("rig-test-ledger.sh", "win-ssh-exec.sh", "audio-presence-preflight.sh",
         "stream-box.sh", "shell-quote.sh", "obs-fleet.sh")
-STREAM = "10.77.9.204"
-WIN_STREAM_FLEET = "strih-snv|10.77.9.202|linux-genlock|always\nstream-snv|10.77.9.204|windows-genlock|always"
+STREAM = STREAM_SNV
+WIN_STREAM_FLEET = f"strih-snv|10.77.9.202|linux-genlock|always\nstream-snv|{STREAM_SNV}|windows-genlock|always"
 
 FAKE_SSHPASS = r'''#!/usr/bin/env bash
 printf '%s\n' "$(printf ' %q' "$@")" >> "$FAKE_LOG"

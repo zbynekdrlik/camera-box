@@ -19,6 +19,8 @@ import subprocess
 from pathlib import Path
 
 import pytest
+# issue 1584: stream-snv's address is read from its fact (the SNV renumber), never typed here.
+from snv_facts_1584 import STREAM_SNV  # noqa: E402
 
 HERE = Path(__file__).parent
 REPO = HERE.parent.parent
@@ -60,7 +62,7 @@ def _bash_remote_cmd(platform: str, op: str, arg: str) -> str:
 
 @pytest.mark.parametrize("host,env", [
     ("10.77.9.202", {}),
-    ("10.77.9.204", {}),
+    (STREAM_SNV, {}),
     ("", {}),
     ("10.0.0.1", {"STRIH_PLATFORM": "linux"}),
     ("10.77.9.202", {"STRIH_PLATFORM": "windows"}),

@@ -12,6 +12,8 @@ import pathlib
 import re
 import subprocess
 import sys
+# issue 1584: stream-snv's address is read from its fact (the SNV renumber), never typed here.
+from snv_facts_1584 import STREAM_SNV  # noqa: E402
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import vban_leg_fakes_1439 as fk  # noqa: E402
@@ -49,7 +51,7 @@ def _marks(tmp_path, start, stop, sname=NAME, ename=NAME):
     (tmp_path / "program-audio-continuity-stop.mark").write_text(f"{ename}\t{stop}\n")
 
 
-def _run(tmp_path, body, read_cmd, host="10.77.9.204", **env):
+def _run(tmp_path, body, read_cmd, host=STREAM_SNV, **env):
     script = tmp_path / "harness.sh"
     script.write_text("set -euo pipefail\n" + f'. "{LIB}"\n' + body + "\necho HARNESS-END\n")
     # issue 1495: these windows replay the VBAN-era stream-snv log, so the box facts are its VBAN rollback shape

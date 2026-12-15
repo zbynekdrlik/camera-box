@@ -19,6 +19,8 @@ import os
 import pathlib
 import subprocess
 import sys
+# issue 1584: stream-snv's address is read from its fact (the SNV renumber), never typed here.
+from snv_facts_1584 import STREAM_SNV  # noqa: E402
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from stream_box_fakes_1462 import calls, link_box_tools, make_rig  # noqa: E402
@@ -28,7 +30,7 @@ SCRIPTS = REPO / "scripts"
 WRAPPER = SCRIPTS / "recording-verdict-on-stream-snv.sh"
 LIB = SCRIPTS / "lib" / "stream-lx-verdict.sh"
 E2E = SCRIPTS / "recording-e2e.sh"
-WIN_STREAM_FLEET = "strih-snv|10.77.9.202|linux-genlock|always\nstream-snv|10.77.9.204|windows-genlock|always"
+WIN_STREAM_FLEET = f"strih-snv|10.77.9.202|linux-genlock|always\nstream-snv|{STREAM_SNV}|windows-genlock|always"
 
 # The box's recording-verdict: writes the --out partial (+ a pixel dir when FAKE_VERDICT_PIXELS is set),
 # logs its argv, exits FAKE_VERDICT_RC (no partial on a failure).
@@ -74,7 +76,7 @@ def _rig(tmp_path, verdict_body=_VERDICT):
 def _wrapper(rig, *extra_args, env=None, rec=None, out_name="stream-partial-7.json"):
     rec = rec or str(rig["home"] / "2026-10-24 02-58-45.mkv")
     e = dict(rig["env"])
-    e.update({"STREAM_LX_BOX": "10.77.9.204"})
+    e.update({"STREAM_LX_BOX": STREAM_SNV})
     e.update(env or {})
     args = ["bash", str(WRAPPER), "--verdict-bin", str(rig["verdict"]), "--remote-bin", str(rig["remote_bin"]),
             "--out-dir", str(rig["remote_out"]), "--local-out-dir", str(rig["local_out"]), "--stream-rec", rec,
@@ -147,7 +149,7 @@ def test_a_windows_stream_box_is_refused_before_any_contact(tmp_path):
 
 def test_a_missing_recording_path_is_refused_by_name(tmp_path):
     rig = _rig(tmp_path)
-    e = dict(rig["env"], STREAM_LX_BOX="10.77.9.204")
+    e = dict(rig["env"], STREAM_LX_BOX=STREAM_SNV)
     args = ["bash", str(WRAPPER), "--verdict-bin", str(rig["verdict"]), "--stream-rec", "",
             "--", "--extract-partial", "stream", "--out", "/x.json"]
     p = subprocess.run(args, capture_output=True, text=True, env=e, cwd=str(REPO), timeout=60)
@@ -181,7 +183,7 @@ def test_a_push_lands_in_the_remote_dir_and_prints_its_path(tmp_path):
     csv = tmp_path / "markers.csv"
     csv.write_text("tick,ts\n1,2\n")
     remote = rig["home"] / "verdict-out"
-    p = _lib(tmp_path, rig, 'p="$(stream_lx_push_file newlevel newlevel 10.77.9.204 "%s" "%s" av-markers-7.csv)"\necho "GOT=$p"' % (csv, remote))
+    p = _lib(tmp_path, rig, f'p="$(stream_lx_push_file newlevel newlevel {STREAM_SNV} "%s" "%s" av-markers-7.csv)"\necho "GOT=$p"' % (csv, remote))
     assert p.returncode == 0, p.stderr
     assert "GOT=%s/av-markers-7.csv" % remote in p.stdout
     assert (remote / "av-markers-7.csv").read_text() == csv.read_text()
@@ -191,15 +193,15 @@ def test_a_push_to_a_box_that_does_not_answer_fails_by_name(tmp_path):
     rig = _rig(tmp_path)
     csv = tmp_path / "markers.csv"
     csv.write_text("x\n")
-    p = _lib(tmp_path, rig, 'stream_lx_push_file newlevel newlevel 10.77.9.204 "%s" /nowhere x.csv\necho AFTER' % csv,
+    p = _lib(tmp_path, rig, f'stream_lx_push_file newlevel newlevel {STREAM_SNV} "%s" /nowhere x.csv\necho AFTER' % csv,
              env={"FAKE_SSH_DOWN": "1"})
     assert p.returncode != 0 and "AFTER" not in p.stdout
-    assert "10.77.9.204" in p.stderr and "x.csv" in p.stderr, p.stderr
+    assert STREAM_SNV in p.stderr and "x.csv" in p.stderr, p.stderr
 
 
 def test_a_push_of_a_missing_local_file_fails_before_any_contact(tmp_path):
     rig = _rig(tmp_path)
-    p = _lib(tmp_path, rig, 'stream_lx_push_file newlevel newlevel 10.77.9.204 /no/such.csv /r x.csv\necho AFTER')
+    p = _lib(tmp_path, rig, f'stream_lx_push_file newlevel newlevel {STREAM_SNV} /no/such.csv /r x.csv\necho AFTER')
     assert p.returncode != 0 and "AFTER" not in p.stdout
     assert "/no/such.csv" in p.stderr and calls(rig) == []
 
@@ -231,7 +233,7 @@ def _run_push(tmp_path, rig, env=None, execute="1"):
         "set -euo pipefail\n"
         '. "%s/lib/win-ssh-exec.sh"\n. "%s/lib/stream-box.sh"\n. "%s"\n' % (SCRIPTS, SCRIPTS, LIB)
         + 'win_ssh_upload() { echo "WIN_UPLOAD $*"; }\n'
-        + 'OUT_DIR_WIN="C:\\\\camera-box\\\\verdict-out" RUN_ID=7 ALL_CAMBOX=1 STREAM=10.77.9.204\n'
+        + f'OUT_DIR_WIN="C:\\\\camera-box\\\\verdict-out" RUN_ID=7 ALL_CAMBOX=1 STREAM={STREAM_SNV}\n'
         + 'STREAM_USER=newlevel STREAM_PW=newlevel E2E_EXECUTE_VERDICT=%s\n' % execute
         + 'MARKER_CSV="%s" SWITCH_SCHEDULE_JSON="%s"\n' % (marker, sched)
         + region
@@ -267,7 +269,7 @@ def test_a_windows_stream_box_keeps_the_windows_upload(tmp_path):
     rig = _rig(tmp_path)
     p = _run_push(tmp_path, rig, env={"OBS_FLEET": WIN_STREAM_FLEET})
     assert p.returncode == 0, p.stdout + p.stderr
-    assert "WIN_UPLOAD newlevel newlevel 10.77.9.204" in p.stdout
+    assert f"WIN_UPLOAD newlevel newlevel {STREAM_SNV}" in p.stdout
     assert "AV=--av-marker-log C:\\camera-box\\verdict-out\\av-markers-7.csv" in p.stdout, p.stdout
     assert calls(rig) == []
 
@@ -345,9 +347,9 @@ def test_the_8_8b_banner_names_the_transport_the_box_really_takes(tmp_path):
     line = [ln for ln in s.splitlines() if "--- [8/8b] extract the STREAM partial" in ln]
     assert len(line) == 1 and 'stream_access_label "$STREAM"' in line[0], line
     rig = _rig(tmp_path)
-    p = _lib(tmp_path, rig, 'echo "LX=$(stream_access_label 10.77.9.204)"')
+    p = _lib(tmp_path, rig, f'echo "LX=$(stream_access_label {STREAM_SNV})"')
     assert "LX=stream-snv, plain ssh/scp" in p.stdout, p.stdout + p.stderr
-    p = _lib(tmp_path, rig, 'echo "WIN=$(stream_access_label 10.77.9.204)"', env={"OBS_FLEET": WIN_STREAM_FLEET})
+    p = _lib(tmp_path, rig, f'echo "WIN=$(stream_access_label {STREAM_SNV})"', env={"OBS_FLEET": WIN_STREAM_FLEET})
     assert "WIN=win-stream-snv" in p.stdout, p.stdout + p.stderr
 
 
@@ -367,11 +369,11 @@ def test_the_upload_transport_lives_in_the_stream_box_lib(tmp_path):
     src = tmp_path / "f.txt"
     src.write_text("payload")
     dest = rig["home"] / "f.txt"
-    p = _lib(tmp_path, rig, 'stream_box_upload newlevel newlevel 10.77.9.204 "%s" "C:\\\\x\\\\f.txt" "%s"; echo RC=$?' % (src, dest))
+    p = _lib(tmp_path, rig, f'stream_box_upload newlevel newlevel {STREAM_SNV} "%s" "C:\\\\x\\\\f.txt" "%s"; echo RC=$?' % (src, dest))
     assert "RC=0" in p.stdout and dest.read_text() == "payload", p.stdout + p.stderr
-    p = _lib(tmp_path, rig, 'win_ssh_upload() { echo "WIN_UPLOAD $*"; }\nstream_box_upload newlevel newlevel 10.77.9.204 "%s" "C:\\\\x\\\\f.txt" /nope' % src,
+    p = _lib(tmp_path, rig, f'win_ssh_upload() {{ echo "WIN_UPLOAD $*"; }}\nstream_box_upload newlevel newlevel {STREAM_SNV} "%s" "C:\\\\x\\\\f.txt" /nope' % src,
              env={"OBS_FLEET": WIN_STREAM_FLEET})
-    assert "WIN_UPLOAD newlevel newlevel 10.77.9.204 %s C:\\x\\f.txt" % src in p.stdout, p.stdout + p.stderr
+    assert f"WIN_UPLOAD newlevel newlevel {STREAM_SNV} %s C:\\x\\f.txt" % src in p.stdout, p.stdout + p.stderr
     lib = LIB.read_text()
     assert "sshpass" not in lib, "the push goes through stream-box.sh's transport, never its own ssh/scp"
 
@@ -381,7 +383,7 @@ def test_a_push_refuses_a_remote_dir_the_remote_shell_would_split(tmp_path):
     csv = tmp_path / "m.csv"
     csv.write_text("x")
     for bad in ("/home/a b", "/home/it's", ""):
-        p = _lib(tmp_path, rig, 'stream_lx_push_file newlevel newlevel 10.77.9.204 "%s" "%s" m.csv\necho AFTER' % (csv, bad))
+        p = _lib(tmp_path, rig, f'stream_lx_push_file newlevel newlevel {STREAM_SNV} "%s" "%s" m.csv\necho AFTER' % (csv, bad))
         assert p.returncode != 0 and "AFTER" not in p.stdout, (bad, p.stdout)
     assert calls(rig) == []
 
@@ -401,7 +403,7 @@ def test_run_stream_extract_really_decodes_on_the_linux_stream_box(tmp_path):
     text = (
         "set -euo pipefail\n"
         '. "%s/lib/win-ssh-exec.sh"\n. "%s/lib/stream-box.sh"\n. "%s"\n' % (SCRIPTS, SCRIPTS, LIB)
-        + 'HERE="%s" STREAM=10.77.9.204 STREAM_USER=newlevel STREAM_PW=newlevel\n' % SCRIPTS
+        + f'HERE="%s" STREAM={STREAM_SNV} STREAM_USER=newlevel STREAM_PW=newlevel\n' % SCRIPTS
         + 'VERDICT_BIN="%s" OUTDIR="%s" STREAM_HOST_PATH="%s" RUN_ID=7\n' % (rig["verdict"], out, rec)
         + 'STREAM_LX_REMOTE_OUT_DIR="%s" STREAM_LX_REMOTE_BIN="%s"\n' % (rig["remote_out"], rig["remote_bin"])
         + 'STREAM_CAPTURE_FPS=30 STRIH_CAPTURE_FPS=30 BURN_CAM1_RUN_ID=1 BURN_STRIH_RUN_ID=2 BURN_STREAM_RUN_ID=3\n'
@@ -441,7 +443,7 @@ def _msp(tmp_path, rig, env=None):
     report.write_text('{"overall_pass": true, "full_chain": {"loss": {"stream": {"classified": '
                       '[{"id": 1, "kind": "burn_unreadable", "frame_index": 12, "png": null}]}}}}')
     text = ('set -euo pipefail\n. "%s"\n'
-            "missing_slot_pixels_run '%s' '%s' 77 strih.test windows '' 10.77.9.204 '%s' 'C:\\o' || true\n"
+            f"missing_slot_pixels_run '%s' '%s' 77 strih.test windows '' {STREAM_SNV} '%s' 'C:\\o' || true\n"
             "echo MSP-DONE\n") % (MSP, report, out, rec)
     drv = tmp_path / "msp-driver.sh"
     drv.write_text(text)

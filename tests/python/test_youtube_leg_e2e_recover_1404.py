@@ -11,6 +11,8 @@ import sys
 from pathlib import Path
 
 import pytest
+# issue 1584: stream-snv's address is read from its fact (the SNV renumber), never typed here.
+from snv_facts_1584 import STREAM_SNV  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from youtube_leg_e2e_fakes_1404 import Fakes  # noqa: E402
@@ -21,7 +23,7 @@ T0 = 1_790_000_000.0
 
 
 def _run(fk, d, *args, timeout=120):
-    return subprocess.run([sys.executable, str(TOOL), "--dir", str(d), "--host", "10.77.9.204", "--user", "newlevel",
+    return subprocess.run([sys.executable, str(TOOL), "--dir", str(d), "--host", STREAM_SNV, "--user", "newlevel",
                            *args], capture_output=True, text=True, env=fk.env, timeout=timeout)
 
 
@@ -47,7 +49,7 @@ def test_a_live_stage_is_marked_and_a_clean_stop_clears_the_marker(fk, tmp_path)
     d = tmp_path / "yl"
     assert _run(fk, d, "start").returncode == 0
     m = json.loads(fk.marker.read_text())
-    assert m["session_id"] == "s1" and m["publish_utc"] == T0 and m["host"] == "10.77.9.204"
+    assert m["session_id"] == "s1" and m["publish_utc"] == T0 and m["host"] == STREAM_SNV
     assert _run(fk, d, "stop").returncode == 0
     assert not fk.marker.exists()
 
@@ -68,7 +70,7 @@ def test_a_failed_stop_keeps_the_marker(fk, tmp_path):
 
 
 def _leftover(fk, since, sid="old1"):
-    fk.marker.write_text(json.dumps({"session_id": sid, "host": "10.77.9.204", "dir": "/gone", "publish_utc": T0}))
+    fk.marker.write_text(json.dumps({"session_id": sid, "host": STREAM_SNV, "dir": "/gone", "publish_utc": T0}))
     fk.script("obs", "stream-status", 0, {"ok": True, "active": True, "since_utc": since})
 
 

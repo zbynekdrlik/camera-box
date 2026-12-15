@@ -11,6 +11,8 @@ import time
 from pathlib import Path
 
 import pytest
+# issue 1584: stream-snv's address is read from its fact (the SNV renumber), never typed here.
+from snv_facts_1584 import STREAM_SNV  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[2]
 TAP = REPO / "scripts" / "youtube_leg_tap.py"
@@ -163,7 +165,7 @@ def _tap(box, *args, mode=None, timeout=90):
     env = dict(box["env"])
     if mode:
         env["FAKE_FFMPEG_MODE"] = mode
-    r = subprocess.run([sys.executable, str(TAP), "--host", "10.77.9.204", "--user", "newlevel",
+    r = subprocess.run([sys.executable, str(TAP), "--host", STREAM_SNV, "--user", "newlevel",
                         "--key", "recording-e2e-77", *args], capture_output=True, text=True, env=env, timeout=timeout)
     out = json.loads(r.stdout.strip().splitlines()[-1]) if r.stdout.strip() else {}
     return r.returncode, out, r

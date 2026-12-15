@@ -36,7 +36,7 @@ for p in (str(HERE), str(SCRIPTS)):
 
 import test_strih_jxs_verify_1387 as tv  # noqa: E402  (the window lines from the SHIPPED C format)
 # issue 1584: the SNV boxes' addresses are read from their facts (the renumber), never typed here.
-from snv_facts_1584 import STRIH_SNV as STRIH  # noqa: E402
+from snv_facts_1584 import STRIH_SNV as STRIH, STREAM_SNV  # noqa: E402
 
 
 def _run(script, *args, env=None, cwd=None):
@@ -171,16 +171,16 @@ def _home(tmp_path, enabled=True):
     home = tmp_path / "home"
     f = home / ".config/obs-studio/plugin_config/distroav/jxs-output.json"
     f.parent.mkdir(parents=True)
-    f.write_text(json.dumps({"enabled": enabled, "jxs_target": "10.77.9.204:7100", "jxs_stream_id": 100}))
+    f.write_text(json.dumps({"enabled": enabled, "jxs_target": f"{STREAM_SNV}:7100", "jxs_stream_id": 100}))
     return home
 
 
 LINE_CREATED = (f"20:49:02.966: [distroav] jxs-output: '{OUTPUT}' created from /x/jxs-output.json (read; "
-                "enabled=true, target '10.77.9.204:7100') -- obs-websocket StartOutput (issue 1387)")
-LINE_FAILED = (f"20:49:02.966: [distroav] jxs-output: '{OUTPUT}' did not start: 10.77.9.204:7100: Network is "
+                f"enabled=true, target '{STREAM_SNV}:7100') -- obs-websocket StartOutput (issue 1387)")
+LINE_FAILED = (f"20:49:02.966: [distroav] jxs-output: '{OUTPUT}' did not start: {STREAM_SNV}:7100: Network is "
                "unreachable (os error 101) (issue 1387)")
 LINE_STARTED = (f"21:20:40.940: [distroav] jxs-output '{OUTPUT}': started -- the program 1920x1080 NV12 at "
-                "30.00 fps to 10.77.9.204:7100 (stream id 100, bpp 0..0) (issue 1387)")
+                f"30.00 fps to {STREAM_SNV}:7100 (stream id 100, bpp 0..0) (issue 1387)")
 
 
 def _start_row(tmp_path, lines, box="strih-snv", enabled=True):
@@ -196,8 +196,8 @@ def _start_row(tmp_path, lines, box="strih-snv", enabled=True):
 
 # obs v0.4.14 (the fork's retry supervisor, coordinator note 4.11.2026): the output retries every 2 s and
 # is INACTIVE meanwhile; a live sender death restarts the sender.
-LINE_RETRYING = (f"20:49:02.966: [distroav] jxs-output '{OUTPUT}': cannot start the sender to '10.77.9.204:7100': "
-                 "10.77.9.204:7100: Network is unreachable (os error 101) -- retried every 2 s while it is wanted "
+LINE_RETRYING = (f"20:49:02.966: [distroav] jxs-output '{OUTPUT}': cannot start the sender to '{STREAM_SNV}:7100': "
+                 f"{STREAM_SNV}:7100: Network is unreachable (os error 101) -- retried every 2 s while it is wanted "
                  "(issue 1387)")
 LINE_RETRY_OK = f"20:49:07.100: [distroav] jxs-output: '{OUTPUT}' started after 3 failed tries, 2 s apart (issue 1387)"
 LINE_RESTARTED = (f"21:30:00.000: [distroav] jxs-output '{OUTPUT}': the send socket failed: Network is down -- the "

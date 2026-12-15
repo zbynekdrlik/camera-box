@@ -29,6 +29,8 @@ import sys
 import types
 
 import pytest
+# issue 1584: stream-snv's address is read from its fact (the SNV renumber), never typed here.
+from snv_facts_1584 import STREAM_SNV  # noqa: E402
 
 _ROOT = pathlib.Path(__file__).resolve().parents[2]
 _MOD_PATH = _ROOT / "scripts" / "obs_phase2.py"
@@ -241,7 +243,7 @@ def test_dev_scene_cli_exits_non_zero_when_pro_is_missing(monkeypatch):
     fake, _, _ = _fake_obs(["POST"], {})
     monkeypatch.setattr(obs_phase2, "_rpc", fake)
     monkeypatch.setattr(obs_phase2, "_conn", lambda host, password="": FakeWS())
-    monkeypatch.setattr(sys, "argv", ["obs_phase2.py", "dev-scene", "--host", "10.77.9.204"])
+    monkeypatch.setattr(sys, "argv", ["obs_phase2.py", "dev-scene", "--host", STREAM_SNV])
     with pytest.raises(SystemExit) as exc:
         obs_phase2.main()
     assert exc.value.code not in (0, None)
@@ -251,7 +253,7 @@ def test_dev_scene_cli_prints_the_scene_it_ensured(monkeypatch, capsys):
     fake, _, _ = _fake_obs(["PRO", "Development"], {"Development": [_nested_item()]})
     monkeypatch.setattr(obs_phase2, "_rpc", fake)
     monkeypatch.setattr(obs_phase2, "_conn", lambda host, password="": FakeWS())
-    monkeypatch.setattr(sys, "argv", ["obs_phase2.py", "dev-scene", "--host", "10.77.9.204"])
+    monkeypatch.setattr(sys, "argv", ["obs_phase2.py", "dev-scene", "--host", STREAM_SNV])
     obs_phase2.main()
     out = capsys.readouterr().out.strip().splitlines()
     assert out[-1] == "DEV_SCENE=Development created=0 nested_added=0"
@@ -309,7 +311,7 @@ def test_obs_phase2_holds_no_copy_of_the_seeder():
 # --- switch: skip when already on target, optional --min-mean -----------------------------------
 
 def _switch_args(scene, prod_floor=False):
-    return types.SimpleNamespace(host="10.77.9.204", password="", program_scene=scene,
+    return types.SimpleNamespace(host=STREAM_SNV, password="", program_scene=scene,
                                  prod_floor=prod_floor)
 
 
@@ -464,9 +466,9 @@ def _run_lib(tmp_path, snippet):
 
 
 def test_lib_ensure_calls_dev_scene_with_the_scene_names(tmp_path):
-    _, argv = _run_lib(tmp_path, 'stream_dev_scene_ensure SCRIPTS 10.77.9.204 pw Development PRO')
+    _, argv = _run_lib(tmp_path, f'stream_dev_scene_ensure SCRIPTS {STREAM_SNV} pw Development PRO')
     assert argv.strip() == (
-        "dev-scene --host 10.77.9.204 --password pw --scene Development --nested PRO")
+        f"dev-scene --host {STREAM_SNV} --password pw --scene Development --nested PRO")
 
 
 def test_lib_ensure_never_seeds_a_non_default_scene_override(tmp_path):
@@ -493,9 +495,9 @@ def test_lib_ensure_refuses_an_override_naming_the_production_scene(tmp_path):
 
 
 def test_lib_program_scene_read_prints_the_scene(tmp_path):
-    out, argv = _run_lib(tmp_path, 'stream_program_scene_read SCRIPTS 10.77.9.204 pw')
+    out, argv = _run_lib(tmp_path, f'stream_program_scene_read SCRIPTS {STREAM_SNV} pw')
     assert out.strip() == "Development"
-    assert argv.strip() == "program-scene --host 10.77.9.204 --password pw"
+    assert argv.strip() == f"program-scene --host {STREAM_SNV} --password pw"
 
 
 def test_lib_program_scene_read_prints_nothing_when_obs_is_unreachable(tmp_path):
@@ -557,7 +559,7 @@ def test_the_forbidden_scene_is_the_declared_production_scene():
 def test_switch_to_pro_exits_non_zero_and_sends_nothing(monkeypatch):
     ws = _SendWS()
     monkeypatch.setattr(obs_phase2, "_conn", lambda host, password="": ws)
-    monkeypatch.setattr(sys, "argv", ["obs_phase2.py", "switch", "--host", "10.77.9.204",
+    monkeypatch.setattr(sys, "argv", ["obs_phase2.py", "switch", "--host", STREAM_SNV,
                                       "--program-scene", "PRO"])
     with pytest.raises(SystemExit) as exc:
         obs_phase2.main()
@@ -577,7 +579,7 @@ def test_prod_scene_to_pro_exits_non_zero(monkeypatch):
     monkeypatch.setattr(obs_phase2, "_conn", lambda host, password="": FakeWS())
     monkeypatch.setattr(obs_phase2, "_load_state", lambda: {})
     monkeypatch.setattr(obs_phase2, "_save_state", lambda state: None)
-    monkeypatch.setattr(sys, "argv", ["obs_phase2.py", "prod-scene", "--host", "10.77.9.204",
+    monkeypatch.setattr(sys, "argv", ["obs_phase2.py", "prod-scene", "--host", STREAM_SNV,
                                       "--program-scene", "PRO"])
     with pytest.raises(SystemExit) as exc:
         obs_phase2.main()
@@ -599,11 +601,11 @@ def test_teardown_never_restores_pro_and_still_idles_the_probe_input(monkeypatch
     monkeypatch.setattr(obs_phase2, "_rpc", guarded)
     monkeypatch.setattr(obs_phase2, "_conn", lambda host, password="": FakeWS())
     monkeypatch.setattr(obs_phase2, "_load_state", lambda: {
-        "10.77.9.204": {"prev_scene": "PRO", "prev_preview": "PRO"}})
+        STREAM_SNV: {"prev_scene": "PRO", "prev_preview": "PRO"}})
     monkeypatch.setattr(obs_phase2, "_restore_test_latency", lambda *a, **k: None)
     monkeypatch.setattr(obs_phase2, "_restore_measurement_pins", lambda *a, **k: None)
     monkeypatch.setattr(obs_phase2, "_restore_test_preload", lambda *a, **k: None)
-    obs_phase2.teardown(types.SimpleNamespace(host="10.77.9.204", password="",
+    obs_phase2.teardown(types.SimpleNamespace(host=STREAM_SNV, password="",
                                               calibrated_latency_ms=None))
     assert state["program"] == "Development"
     assert state["preview"] == "Development"
@@ -619,11 +621,11 @@ def test_teardown_still_restores_an_operator_scene(monkeypatch):
     monkeypatch.setattr(obs_phase2, "_rpc", fake)
     monkeypatch.setattr(obs_phase2, "_conn", lambda host, password="": FakeWS())
     monkeypatch.setattr(obs_phase2, "_load_state", lambda: {
-        "10.77.9.204": {"prev_scene": "PRE", "prev_preview": "PRE"}})
+        STREAM_SNV: {"prev_scene": "PRE", "prev_preview": "PRE"}})
     monkeypatch.setattr(obs_phase2, "_restore_test_latency", lambda *a, **k: None)
     monkeypatch.setattr(obs_phase2, "_restore_measurement_pins", lambda *a, **k: None)
     monkeypatch.setattr(obs_phase2, "_restore_test_preload", lambda *a, **k: None)
-    obs_phase2.teardown(types.SimpleNamespace(host="10.77.9.204", password="",
+    obs_phase2.teardown(types.SimpleNamespace(host=STREAM_SNV, password="",
                                               calibrated_latency_ms=None))
     assert state["program"] == "PRE"
     assert state["preview"] == "PRE"
@@ -781,7 +783,7 @@ def test_prod_scene_off_pro_never_leaves_pro_in_the_preview(monkeypatch):
         return fake(ws, rtype, rdata, ignore_err, timeout_s)
 
     monkeypatch.setattr(obs_phase2, "_rpc", fake_out)
-    args = types.SimpleNamespace(host="10.77.9.204", password="", program_scene="Development",
+    args = types.SimpleNamespace(host=STREAM_SNV, password="", program_scene="Development",
                                  ensure_source="", upstream="", test_preload=1,
                                  test_latency_source="", test_latency_ms=None,
                                  test_latency_prod_ref=None, test_latency_slack=40)

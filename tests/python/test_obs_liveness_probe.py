@@ -12,6 +12,8 @@ import pathlib
 import sys
 
 import pytest
+# issue 1584: stream-snv's address is read from its fact (the SNV renumber), never typed here.
+from snv_facts_1584 import STREAM_SNV
 
 _MOD_PATH = pathlib.Path(__file__).resolve().parents[2] / "scripts" / "obs-liveness-probe.py"
 
@@ -66,8 +68,8 @@ def test_parse_box_with_target_fps():
 
 
 def test_parse_box_defaults_target_fps_to_60():
-    label, host, target = _mod._parse_box("stream=10.77.9.204")
-    assert (label, host, target) == ("stream", "10.77.9.204", 60.0)
+    label, host, target = _mod._parse_box(f"stream={STREAM_SNV}")
+    assert (label, host, target) == ("stream", STREAM_SNV, 60.0)
 
 
 def test_parse_box_rejects_missing_equals():

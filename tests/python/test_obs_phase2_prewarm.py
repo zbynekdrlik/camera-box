@@ -26,6 +26,8 @@ existing bounded switch is correct and must be preserved.
 import importlib.util
 import pathlib
 import sys
+# issue 1584: stream-snv's address is read from its fact (the SNV renumber), never typed here.
+from snv_facts_1584 import STREAM_SNV  # noqa: E402
 
 
 _MOD_PATH = pathlib.Path(__file__).resolve().parents[2] / "scripts" / "obs_phase2.py"
@@ -81,7 +83,7 @@ def _make_args(target, ensure_source="", upstream="", test_preload=1):
     """Minimal argparse-namespace-like object for prod_scene(a)."""
     import types
     a = types.SimpleNamespace()
-    a.host = "10.77.9.204"
+    a.host = STREAM_SNV
     a.password = ""
     a.program_scene = target
     a.ensure_source = ensure_source
@@ -227,7 +229,7 @@ def test_no_ensure_source_switch_uses_default_timeout(monkeypatch):
 def _make_teardown_args():
     import types
     a = types.SimpleNamespace()
-    a.host = "10.77.9.204"
+    a.host = STREAM_SNV
     a.password = ""
     return a
 
@@ -254,7 +256,7 @@ def _patch_teardown_helpers(monkeypatch, prev_scene, prev_preview):
     monkeypatch.setattr(obs_phase2, "_conn", lambda host, pwd: FakeWS())
     monkeypatch.setattr(
         obs_phase2, "_load_state",
-        lambda: {"10.77.9.204": {"prev_scene": prev_scene, "prev_preview": prev_preview}},
+        lambda: {STREAM_SNV: {"prev_scene": prev_scene, "prev_preview": prev_preview}},
     )
     monkeypatch.setattr(obs_phase2, "_save_state", lambda s: None)
     monkeypatch.setattr(obs_phase2, "_restore_test_preload", lambda ws, host, state: None)

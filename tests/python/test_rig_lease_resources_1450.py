@@ -21,6 +21,8 @@ import subprocess
 import sys
 
 import pytest
+# issue 1584: stream-snv's address is read from its fact (the SNV renumber), never typed here.
+from snv_facts_1584 import STREAM_SNV  # noqa: E402
 
 HERE = pathlib.Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
@@ -391,7 +393,7 @@ def test_the_ro_units_apply_claims_all_when_a_venue_has_no_atom(tmp_path):
                              # issue 1506: a venue with no strih/stream in the obs fleet list
                              # refuses unless the caller names the guard's boxes; this test is
                              # about the lease claim, so it names them.
-                             "STRIH_HOST": "10.77.9.202", "STREAM_HOST": "10.77.9.204"})
+                             "STRIH_HOST": "10.77.9.202", "STREAM_HOST": STREAM_SNV})
     assert r.returncode == 0, r.stdout + r.stderr
     declared = json.loads((sshdir / "lease-0").read_text())["resources"]
     assert declared == ATOMS

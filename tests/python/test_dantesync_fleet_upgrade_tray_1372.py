@@ -27,6 +27,8 @@ import subprocess
 import sys
 
 import pytest
+# issue 1584: stream-snv's address is read from its fact (the SNV renumber), never typed here.
+from snv_facts_1584 import STREAM_SNV  # noqa: E402
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from dantesync_upgrade_harness_1372 import _ROOT, _TARGET, _UPGRADE, _at, _roll, _source  # noqa: E402
@@ -453,14 +455,14 @@ def test_roll_refreshes_the_tray_of_a_current_node_in_a_mixed_fleet(tmp_path):
     """Review round 2: after the roll, a Windows node already on the target gets the tray-only
     program too (not only on the all-current early exit)."""
     r = _roll(tmp_path, "TRAY OK: dsync-tray.exe sha256 3C37CB51A064 running in session 1\n",
-              win="stream=user@10.77.9.204 mbc=user@10.77.7.232",
-              hosts={"10.77.9.204": ("1.11.0", True), "10.77.7.232": (_TARGET, False)})
+              win=f"stream=user@{STREAM_SNV} mbc=user@10.77.7.232",
+              hosts={STREAM_SNV: ("1.11.0", True), "10.77.7.232": (_TARGET, False)})
     out = r.stdout + r.stderr
     assert r.returncode == 0, out
     assert "[stream] verified" in out and "[mbc] tray OK:" in out, out
     tray_only = (tmp_path / "uploaded-10.77.7.232.ps1").read_text()
     assert "dsync-tray-windows-amd64.exe" in tray_only and "Stop-Service" not in tray_only
-    assert "Stop-Service" in (tmp_path / "uploaded-10.77.9.204.ps1").read_text()
+    assert "Stop-Service" in (tmp_path / f"uploaded-{STREAM_SNV}.ps1").read_text()
 
 
 def test_roll_names_a_relaunching_tray_and_keeps_the_service(tmp_path):

@@ -16,6 +16,8 @@ source time), so every test sources it that way.
 
 import pathlib
 import subprocess
+# issue 1584: stream-snv's address is read from its fact (the SNV renumber), never typed here.
+from snv_facts_1584 import STREAM_SNV  # noqa: E402
 
 _ROOT = pathlib.Path(__file__).resolve().parents[2]
 _LIB = _ROOT / "scripts" / "lib" / "avsync-venues.sh"
@@ -52,7 +54,7 @@ def test_default_table_has_both_venues_from_their_fact_files():
     p = _run("avsync_venue_table")
     assert p.stdout.splitlines() == [
         "pp|stream-pp|stream-pp.remote.lan|stream-pp",
-        "snv|stream-snv|10.77.9.204|stream-snv",
+        f"snv|stream-snv|{STREAM_SNV}|stream-snv",
     ]
     assert p.stderr == ""
 
@@ -65,7 +67,7 @@ def test_snv_rtmp_url_uses_the_linux_stream_box_key_1462():
     # the Linux stream-snv OBS publishes rtmp://127.0.0.1:1234/live/stream-snv (setup-strih writes the
     # box name as the stream key); the Windows box published obs-e2e-test.
     out = _run("avsync_venue_rtmp_url snv").stdout
-    assert out == "rtmp://10.77.9.204:1234/live/stream-snv"
+    assert out == f"rtmp://{STREAM_SNV}:1234/live/stream-snv"
 
 
 def test_no_declared_row_is_left_in_the_lib():
@@ -85,7 +87,7 @@ def test_box_host_and_ws_host_accessors():
         'printf "%s %s %s\\n" "$(avsync_venue_box pp)" "$(avsync_venue_host pp)" "$(avsync_venue_ws_host pp)"\n'
         'printf "%s %s %s\\n" "$(avsync_venue_box snv)" "$(avsync_venue_host snv)" "$(avsync_venue_ws_host snv)"'
     ).stdout.splitlines()
-    assert out == ["stream-pp stream-pp.remote.lan stream-pp.remote.lan", "stream-snv 10.77.9.204 10.77.9.204"]
+    assert out == ["stream-pp stream-pp.remote.lan stream-pp.remote.lan", f"stream-snv {STREAM_SNV} {STREAM_SNV}"]
 
 
 def test_label_is_the_upper_case_venue():
@@ -113,7 +115,7 @@ def test_legacy_heartbeat_venue_is_snv():
 
 
 def _fleet(extra_rows):
-    base = "stream-snv|10.77.9.204|windows-genlock|always\n"
+    base = f"stream-snv|{STREAM_SNV}|windows-genlock|always\n"
     return base + extra_rows
 
 
@@ -129,7 +131,7 @@ def test_a_new_linux_stream_box_joins_from_its_fact_file(tmp_path):
         },
     ).stdout.splitlines()
     assert out == [
-        "snv|stream-snv|10.77.9.204|obs-e2e-test",
+        f"snv|stream-snv|{STREAM_SNV}|obs-e2e-test",
         "ke|stream-ke|stream-ke.lan|stream-ke",
     ]
 
@@ -140,7 +142,7 @@ def test_a_stream_box_without_a_fleet_row_is_skipped_loudly(tmp_path):
         "avsync_venue_table",
         {"STRIH_BOXES_DIR": str(tmp_path), "OBS_FLEET": _fleet(""), **DECLARED_SNV},
     )
-    assert p.stdout.splitlines() == ["snv|stream-snv|10.77.9.204|obs-e2e-test"]
+    assert p.stdout.splitlines() == [f"snv|stream-snv|{STREAM_SNV}|obs-e2e-test"]
     assert "stream-ke" in p.stderr and "fleet" in p.stderr
 
 
@@ -149,7 +151,7 @@ def test_a_fact_file_venue_wins_over_the_declared_windows_row(tmp_path):
     # name), and the stale declared row is named on stderr.
     _write_box(tmp_path, "stream-snv", "stream", "snv")
     p = _run("avsync_venue_table", {"STRIH_BOXES_DIR": str(tmp_path), **DECLARED_SNV})
-    assert p.stdout.splitlines() == ["snv|stream-snv|10.77.9.204|stream-snv"]
+    assert p.stdout.splitlines() == [f"snv|stream-snv|{STREAM_SNV}|stream-snv"]
     assert "declared" in p.stderr
 
 
@@ -157,7 +159,7 @@ def test_an_unparseable_fact_file_is_skipped_never_executed(tmp_path):
     (tmp_path / "stream-xx.env").write_text("STRIH_ROLE=stream\n$(touch INJECTED)\n")
     p = _run("avsync_venue_table", {"STRIH_BOXES_DIR": str(tmp_path), **DECLARED_SNV}, check=False)
     assert p.returncode == 0
-    assert p.stdout.splitlines() == ["snv|stream-snv|10.77.9.204|obs-e2e-test"]
+    assert p.stdout.splitlines() == [f"snv|stream-snv|{STREAM_SNV}|obs-e2e-test"]
     assert "stream-xx" in p.stderr
     assert not (tmp_path / "INJECTED").exists()
     assert not pathlib.Path("INJECTED").exists()
@@ -173,7 +175,7 @@ def test_a_bad_venue_name_in_a_fact_file_is_refused(tmp_path):
             **DECLARED_SNV,
         },
     )
-    assert p.stdout.splitlines() == ["snv|stream-snv|10.77.9.204|obs-e2e-test"]
+    assert p.stdout.splitlines() == [f"snv|stream-snv|{STREAM_SNV}|obs-e2e-test"]
     assert "stream-ke" in p.stderr
 
 
