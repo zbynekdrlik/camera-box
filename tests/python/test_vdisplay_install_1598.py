@@ -565,6 +565,34 @@ def test_readback_fails_when_the_api_is_unreachable(tmp_path):
     assert "GET http://10.77.8.118:8790/api/status failed" in r.stdout and "no status was read from vdisplay" in r.stdout
 
 
+# --- the box's clock (the 15.12.2026 defect: vdisplay reported installed on a box without dsync) ----
+
+@pytest.mark.parametrize("mode,why", [("missing", "no dsync answers"), ("unlocked", "dsync is not locked")])
+def test_no_success_on_a_box_whose_dsync_is_missing_or_not_locked(tmp_path, mode, why):
+    r, _ = _apply_with(tmp_path, [V.status(i) for i in range(1, 4)], FAKE_DSYNC=mode)
+    out = r.stdout + r.stderr
+    assert r.returncode == 1, out
+    assert "RESULT-READBACK: ok" in r.stdout, "vdisplay itself is fine: only the clock fails"
+    last = out.rstrip().splitlines()[-1]
+    assert last.startswith("RESULT: FAILED") and why in last, out
+    assert "scripts/mediabox-dsync.sh --apply --box" in last, last
+    assert "RESULT: vdisplay" not in out
+
+
+def test_the_clock_failure_names_the_box_of_the_address(tmp_path):
+    box = V.Box(tmp_path / "box")
+    cli = V.Cli(tmp_path / "cli", box)
+    args = ["10.77.9.27" if a == "10.77.8.118" else a for a in V.APPLY]
+    r = cli.run(*args, mirror=cli.mirror(), FAKE_DSYNC="missing")
+    assert r.returncode == 1
+    assert "scripts/mediabox-dsync.sh --apply --box mediabox-besiedka-snv" in r.stderr, r.stderr
+
+
+def test_the_plan_names_the_clock_read(tmp_path):
+    cli = V.Cli(tmp_path / "cli", V.Box(tmp_path / "box"))
+    assert "http://10.77.8.118:8898/status" in cli.run(*V.PLAN).stdout
+
+
 def test_flowing_needs_the_full_health_window():
     prev, now = V.status(1), V.status(2, window=False)
     assert RB.flowing(prev, now, "HDMI-A-1", V.SOURCE)[0] is False

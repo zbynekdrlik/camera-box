@@ -480,7 +480,9 @@ def test_status_url_names_only_a_contract_status(facts):
     assert by_id["dsync"]["status_url"] is None
     assert by_id["mediabox-status"]["status_url"] == "http://10.77.9.65:8893/api/status"
     strih = {s["id"]: s for s in M.manifest("strih-snv", services, boxes)["services"]}
-    assert strih["strih-tally"]["status_url"] == f"http://{STRIH_SNV}:9240/api/status"
+    # issue 1606 (tally v0.1.1): the contract status lives on :9247, the API that answers while the service
+    # is switched off (the off stops the :9240 relay)
+    assert strih["strih-tally"]["status_url"] == f"http://{STRIH_SNV}:9247/api/status"
     assert strih["intercom-hub"]["status_url"] is None
     assert strih["intercom-hub"]["probe_url"] == f"http://{STRIH_SNV}:8790/api/version"
     assert strih["bkshading-service"]["status_url"] is None

@@ -99,10 +99,36 @@ jobs:
             camera-box-linux-amd64.tar.gz
             camera-box-linux-amd64.tar.gz.sha256
 
+  # issue 1599: the box-side helpers dcontroller's rig tree pins (.claude/rules/mediabox-helpers.md),
+  # built from the tagged commit. The builder refuses a version that is not the tag and a bundle that
+  # is not closed, so a release without its helpers is never published.
+  build-helpers:
+    name: Build Helper Bundle
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+
+      - name: Build the helper bundle
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          set -euo pipefail
+          python3 scripts/mediabox_helpers.py build --commit HEAD --tag "${TAG}" --out dist-helpers
+          (cd dist-helpers && sha256sum -c mediabox-helpers.tar.gz.sha256)
+
+      - name: Upload the helper bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-helpers
+          path: dist-helpers/
+          if-no-files-found: error
+
   release:
     name: Create Release
     runs-on: ubuntu-latest
-    needs: build-binary
+    needs: [build-binary, build-helpers]
     permissions:
       contents: write
     steps:
@@ -114,6 +140,12 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           name: release-binary
+          path: ./artifacts
+
+      - name: Download the helper bundle
+        uses: actions/download-artifact@v4
+        with:
+          name: release-helpers
           path: ./artifacts
 
       - name: Copy install scripts
@@ -135,4 +167,9 @@ jobs:
             artifacts/camera-box-linux-amd64.tar.gz.sha256
             artifacts/install.sh
             artifacts/install-binary.sh
+            artifacts/mediabox-helpers.tar.gz
+            artifacts/mediabox-helpers.tar.gz.sha256
+            artifacts/mediabox-helpers.manifest.json
+          # a listed asset that is not there fails the release (the action only warns by default)
+          fail_on_unmatched_files: true
           generate_release_notes: true

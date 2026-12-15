@@ -442,7 +442,7 @@ Options:
   --linux-manifest NAME=PATH  issue 1474 -- the BUNDLE_MANIFEST.json of the linux-genlock artifact the
                     --linux box NAME was deployed from (its own marker sha).
   --linux-bytes NAME=path=sha,...  issue 1474 -- NAME's DEPLOYED bundle-file sha256s (the E2E gathers
-                    them over ssh). Every --linux box gets a `linux_so_bytes` row graded against its
+                    them over ssh). Every --linux box gets a "linux_so_bytes" row graded against its
                     manifest; an absent gather or manifest is UNKNOWN -> the gate refuses (the Linux
                     counterpart of the Windows obs.dll / distroav.dll byte rows). Either flag for a
                     NAME that is not a --linux box is a usage error (1).

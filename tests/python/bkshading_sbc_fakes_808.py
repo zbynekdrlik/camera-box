@@ -599,6 +599,9 @@ def _sbc_paths(root):
         "apt_log": os.path.join(root, "apt-calls.log"),
         # issue 1556: present = dpkg says the bluez package is installed (the fake dpkg-query reads it)
         "bluez_marker": os.path.join(root, "fake-dpkg", "bluez-installed"),
+        # issue 1556: the USB rescue console (modules-load.d + the fake /sys/class/udc)
+        "modules_load": os.path.join(root, "etc", "modules-load.d"),
+        "udc": os.path.join(root, "sys-class-udc"),
     }
 
 
@@ -636,7 +639,7 @@ def _run_provision(mode, root, bin_machine=AARCH64, make_bin=True, net_ifaces=No
                    persistent_dropin=True, cambox=False, systemctl_fail_on=None,
                    netplan_files=None, net_state=None, disabled_units=(), netplan_other=None,
                    env_extra=None, hostname="cam3-shading", ju_present=True, stdin_text=None, stdin=None,
-                   bluez_present=True):
+                   bluez_present=True, udc=("musb-hdrc.4.auto",)):
     sysd = os.path.join(root, "systemd-system")
     binp = os.path.join(root, "bin", "bkshading-relay")
     calls = os.path.join(root, "systemctl-calls.log")
@@ -697,6 +700,11 @@ def _run_provision(mode, root, bin_machine=AARCH64, make_bin=True, net_ifaces=No
     if bluez_present and not os.path.exists(paths["bluez_marker"]):
         os.makedirs(os.path.dirname(paths["bluez_marker"]), exist_ok=True)
         open(paths["bluez_marker"], "w").close()
+    # issue 1556: the board's USB device controllers (the Orange Pi Zero 2W has one, its OTG port)
+    shutil.rmtree(paths["udc"], ignore_errors=True)
+    os.makedirs(paths["udc"])
+    for name in udc:
+        os.makedirs(os.path.join(paths["udc"], name))
     timedatectl, apt_get, dpkg_query = _fake_board_tools(tools, paths["apt_log"], paths["ju_bin"],
                                                          paths["bluez_marker"])
     env = dict(
@@ -735,6 +743,8 @@ def _run_provision(mode, root, bin_machine=AARCH64, make_bin=True, net_ifaces=No
         BKSHADING_SBC_TIMEDATECTL=timedatectl,
         BKSHADING_SBC_APT_GET=apt_get,
         BKSHADING_SBC_DPKG_QUERY=dpkg_query,
+        BKSHADING_SBC_MODULES_LOAD_DIR=paths["modules_load"],
+        BKSHADING_SBC_UDC_SYSFS=paths["udc"],
     )
     env.pop("STRIH_BOXES_DIR", None)
     env.update(env_extra or {})

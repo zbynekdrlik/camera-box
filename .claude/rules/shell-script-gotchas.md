@@ -88,3 +88,8 @@ must check each step itself (`a && b && c || return 3`) and say so in a comment
 (`scripts/bkshading-provision-sbc.sh` `rotate_write`). The same function called as a bare statement
 keeps errexit.
 
+## A backtick in an unquoted heredoc RUNS, also in a comment line (issue 1607)
+
+`cat <<EOF` expands its body, so a comment that quotes a word in backticks is a command substitution. A
+backticked `yes` in the cambox-tally drop-in text never ended: each bash buffered 3-4 GB and dev1 froze three
+times. In an unquoted heredoc write "word", not a backticked one; `bash -n` and shellcheck do not stop it.

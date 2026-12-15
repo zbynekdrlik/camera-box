@@ -6,6 +6,11 @@ paths:
   - "scripts/mediabox-services/**"
   - "systemd/mediabox-status.service"
   - "tests/python/test_mediabox_manifest_1602.py"
+  - "scripts/mediabox-status-deploy.sh"
+  - "scripts/lib/mediabox-status.sh"
+  - "scripts/mediabox_status_grade.py"
+  - "scripts/mediabox-dante-lease.py"
+  - "tests/python/test_mediabox_status_install_1602.py"
 ---
 
 # The machine service `mediabox-status` + its box facts (issue 1602)
@@ -43,9 +48,8 @@ service's on/off request goes to that service's project.
   `STRIH_PROGRAM_VBAN_LEG_ADDR`: `static:<ip>/<len>` = that fixed address (strih-snv since the issue-1584
   renumber), `dhcp:<net>` = dhcp, `none` = none). A DHCP leg (`dhcp:`) gives `MEDIABOX_DANTE_IP=dhcp`, the identity says `"dante": "dhcp"` with no address, and the
   machine service reports `warn` ("names no Dante address although <box> has a Dante leg") until the
-  address is there. **Step 4 (install) owes the lease hook**: a DHCP dispatcher hook on the box that
-  rewrites `machine.json` on every lease of the Dante leg (adds the leased address to `addresses` and as
-  `dante_address`, atomically). Never build it into the agent (the identity file is the one source). A
+  address is there. The lease hook puts it there (section "Installing it"). Never build it into the agent
+  (the identity file is the one source). A
   fixed Dante address in the facts is written into `addresses` and `dante_address`.
 - **Parity tests** pin the new facts to the old ones: an OBS box's address / venue / hostname / Dante side =
   `scripts/strih-boxes/<box>.env`; a camera's address = `camera_resolve`, its venue = the strih whose
@@ -114,8 +118,49 @@ no capability. Every box has the system bus (avahi-daemon needs dbus, `create-us
 manager's CPUAffinity drop-in places it. The binary exits directly once the server stopped (a runtime
 drop would wait for a read hung on its file).
 
+## Installing it (step 4, 15.12.2026)
+
+- **One live command for every kind of box:**
+  `scripts/mediabox-status-deploy.sh --plan|--apply|--verify --box NAME [--run ID | --branch main|dev | --binary PATH]`.
+  The address and login are the box's dsync fleet row. The unit and the facts are HEAD's (`git archive`). The
+  binary is the CI artifact `mediabox-status-linux-amd64`; a run of any other branch is refused.
+- **One on-box program** (`mediabox_status_program`, `scripts/lib/mediabox-status.sh`): it compares every file,
+  writes only what differs, and restarts only on a change (`RESULT-BOX: changed=none` on an unchanged box). It
+  reads the root mode: `ro` = one rw window with the shared verified close. The service is stopped BEFORE the
+  first write whenever systemd knows it, never by `is-active`: a replaced running binary keeps the read-only
+  root open, and a crash-looping agent reads `activating`.
+- `/etc/mediabox/mediabox-status.release` records the binary's sha256 and its source (run, branch, commit).
+- `--apply` on a camera box (`<venue>-cams`) or an OBS box (the box's own atom) takes the rig lease and refuses
+  while strih or stream records or streams; `--force-live` skips both. A display box is no rig resource.
+- **Setup:** `setup-device.sh` `[mediabox-status]` writes + enables, never starts (an agent
+  whose binary changes is stopped and starts at the next boot); `setup-strih.sh` 16n runs the
+  live program. Both fetch AND check the binary before they install anything
+  (setup-device before the rw remount, setup-strih right after its recordings rule is off) and install that file: `--mediabox-status-binary` /
+  `MEDIABOX_STATUS_BINARY`, else gh + `GH_TOKEN`, else the installed, recorded binary stays. A fresh box without
+  gh needs the file staged from dev1, or (an OBS box) the deploy command first.
+- **Verify:** `verify-device.sh` (bf), `verify-strih.sh` 46 and `--verify` share ONE grader,
+  `scripts/mediabox_status_grade.py`. It asks the BOX for every unit of every service the fact declares, never
+  the agent: a unit that is not installed is a FAIL naming the service and the unit. Declaring a service in
+  `scripts/mediabox-boxes/` therefore fails verify until it is installed. `dsync` and `mediabox-status` are never
+  switched off (`ALWAYS_ON`): masked or not active is a FAIL. Another masked unit, a home the login may not read
+  and the agent's own warnings are NOTEs; "every declared service is installed" needs every unit `loaded`.
+- **A lost ssh ends nothing on the box** (1.8.35 review; `mediabox-dsync.sh` too): the on-box program ignores
+  HUP/INT/TERM/PIPE and tees into `/run/mediabox-status-install.<pid>.log` (`/run/mediabox-dsync.<pid>.log`);
+  a first `systemctl enable` prints a line, which used to kill it inside the rw window. The CLI's rc 255 leaves
+  the stage on the box. Every new on-box program with a window needs the same two lines.
+- **The Dante lease hook** `62-mediabox-dante-lease` (`scripts/mediabox-dante-lease.py`, a NetworkManager
+  dispatcher script) is installed only where the strih fact says `dhcp:<net>`. It puts the one address the box
+  holds in that subnet into `machine.json`. The install and the grader compare the identity WITHOUT that
+  address, so a lease is neither a change nor a drift.
+- **tally reads `machine.json`:** tally v0.1.1 (`strih-tally`, `cambox-tally`) reads it ONCE at its start, and the
+  file wins over the unit's `--machine-*` flags. Both come from the same generator, so the name and the LAN
+  address stay the same; on a DHCP Dante box the file adds the leased address. The install never restarts
+  tally: it takes the file at its next start, and a changed fact or lease also only then.
+
 ## Tests
 
+- Install: `tests/python/test_mediabox_status_install_1602.py` (the real program, gather, grader, CLI and hook on
+  the issue-1407 fake box).
 - Python: `tests/python/test_mediabox_manifest_1602.py` (the real facts, the parity, both generated files,
   every refusal).
 - Rust: `cargo test -p mediabox-status` (a bare root `cargo test` selects only the appliance). The
@@ -131,4 +176,4 @@ drop would wait for a read hung on its file).
 
 ## Router entry
 
-- The media-box machine service `mediabox-status` (issue 1602: rig-service contract v2 section 4 on `:8893`, `app: machine`, the identity file `/etc/mediabox/machine.json` + the services manifest generated from `scripts/mediabox-boxes/` + `scripts/mediabox-services/`, switches nothing, unprivileged, a user unit read from files, bounded + shared reads, the Dante lease hook owed by step 4) → `.claude/rules/mediabox-status.md` (auto-loads on its `paths:`)
+- The media-box machine service `mediabox-status` (issue 1602: rig-service contract v2 section 4 on `:8893`, `app: machine`, the identity file `/etc/mediabox/machine.json` + the services manifest generated from `scripts/mediabox-boxes/` + `scripts/mediabox-services/`, switches nothing, unprivileged, a user unit read from files, bounded + shared reads; `mediabox-status-deploy.sh` installs it on any box kind, verify FAILs a declared service that is not installed) → `.claude/rules/mediabox-status.md` (auto-loads on its `paths:`)

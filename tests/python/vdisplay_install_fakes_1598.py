@@ -347,6 +347,13 @@ out = args[args.index("-o") + 1]
 if os.environ.get("FAKE_HTTP_DOWN"):
     sys.stderr.write("curl: (7) Failed to connect\n")
     sys.exit(7)
+if url.endswith(":8898/status"):
+    mode = os.environ.get("FAKE_DSYNC", "locked")
+    if mode == "missing":
+        sys.stderr.write("curl: (7) Failed to connect\n")
+        sys.exit(7)
+    open(out, "w").write('{"is_locked": %s, "version": "1.35.24"}' % ("true" if mode == "locked" else "false"))
+    sys.exit(0)
 if url.endswith("/api/status"):
     seq = sorted(os.listdir(fake + "/status"))
     n = int(open(fake + "/status-n").read()) if os.path.exists(fake + "/status-n") else 0

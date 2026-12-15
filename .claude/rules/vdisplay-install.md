@@ -3,6 +3,10 @@ paths:
   - "scripts/vdisplay-install.sh"
   - "scripts/lib/vdisplay-install.sh"
   - "scripts/vdisplay_readback.py"
+  - "scripts/mediabox-dsync.sh"
+  - "scripts/lib/mediabox-dsync.sh"
+  - "scripts/lib/dsync-box-install.sh"
+  - "tests/python/test_mediabox_dsync_1598.py"
   - "scripts/vdisplay-release.pin"
   - "tests/python/test_vdisplay_install_1598.py"
   - "tests/python/vdisplay_install_fakes_1598.py"
@@ -42,6 +46,16 @@ The first box: `mediabox-besiedka-snv` (NUC7CJYHN, Ubuntu 26.04, i915 `card1`, H
   `audio_frames` moving and its health window full (≤ 30 reads, 2 s), then `/api/sources` must list the PCM
   and connector. FAIL on another version/config/source, `config_error`, health `bad`; `warn` passes with
   WARNING lines. `scripts/vdisplay_readback.py` holds the grading (pure, unit-tested).
+- **No success without a clock:** after the read-back the run reads the box's dsync (`:8898/status`); missing or not
+  locked = `RESULT: FAILED` naming `scripts/mediabox-dsync.sh --apply --box <NAME>`. The first box ran 14.-15.12.2026
+  with no dsync and its clock one hour ahead (the RTC was left on Windows' local time), and nothing noticed.
+- **dsync on a media box:** `scripts/mediabox-dsync.sh --plan|--apply|--verify --box NAME` (a name of
+  `scripts/mediabox-boxes/`; a cambox and an OBS box are refused, they have their own setup). Run it BEFORE vdisplay.
+  - The steps are setup-device STEP 17's own (`scripts/lib/dsync-box-install.sh`, `cambox_dsync_unit_text`,
+    `dantesync_install_config_json`): change them there, never copy them.
+  - The NIC is the physical interface that carries `MEDIABOX_LAN_IP` (`eno1`); a VLAN (`eno1.70`) is refused.
+  - dsync is restarted only when its binary, config or unit changed (comments do not count), or when an earlier
+    run died before its restart (`/etc/dsync/.restart-pending`). The RTC is written only from the locked clock.
 - **Tests:** `tests/python/test_vdisplay_install_1598.py` runs the real program on a fake box (stubbed
   apt/systemctl/amixer/aplay, release from a file:// mirror). The fake box-side `sshpass` always fails: the
   shared NDI recipe's tail writes `/etc/ld.so.conf.d` on the HOST, so no test may reach it.
