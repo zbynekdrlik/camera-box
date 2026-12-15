@@ -667,7 +667,7 @@ def test_an_unreadable_unit_is_never_ok(tmp_path):
     home.chmod(0)
     rows = _rows(box, "stream-snv")
     home.chmod(0o755)
-    assert any(s == "NOTE" and "cannot be read" in t for s, t in rows), rows
+    assert any(s == "FAIL" and "cannot be read" in t for s, t in rows), rows
     assert not [t for s, t in rows if "every declared service is installed" in t]
 
 
