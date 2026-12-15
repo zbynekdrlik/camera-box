@@ -4,6 +4,7 @@ The follower reads only the new bytes of the newest OBS log on each call, keeps 
 dante counters as their newest value, sums the per-5-s JPEG XS windows, starts over on a new log
 file, and moves a connection's `counters_since` when its cumulative counter goes backwards.
 """
+import datetime as _dt
 import json
 import os
 import socket
@@ -16,6 +17,8 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent.parent
 sys.path.insert(0, str(REPO / "scripts"))
+import pytest
+
 import bundle_state_video as bsv
 
 AUD = ("{t}: genlock-fifo audit 'JXS cam3 src': received={r} consumed=10 underruns={u} holds=0 relocks=0 "
@@ -195,3 +198,21 @@ def test_the_program_input_names_the_venue_strih_as_its_source_1569(tmp_path):
         f = bsv.VideoFollower(stream)
         f.update(str(tmp_path))
         assert _conn(f.snapshot(), "JXS PGM src")["source"] == strih
+
+
+@pytest.mark.parametrize("last,days", [("02:00:05", 1), ("00:00:03", 1), ("02:00:05", 2), ("23:59:58", 0)])
+def test_a_server_started_on_a_log_of_an_earlier_day_dates_its_tail_by_the_file(tmp_path, last, days):
+    # issue 1600: the tail start never sees the midnight the log crossed before it, so every window was dated a
+    # day back and dcontroller's map showed healthy cameras as bad ("no window line for 86400 s")
+    end = _dt.datetime(2026, 12, 14) + _dt.timedelta(days=days, hours=int(last[:2]), minutes=int(last[3:5]),
+                                                     seconds=int(last[6:]))
+    log = tmp_path / "2026-12-14 18-00-00.txt"
+    rows = [f"{(end - _dt.timedelta(seconds=5 * n)):%H:%M:%S}.000: [distroav] jxs-source 'JXS cam5 src': "
+            "frames=150 lost_slices=0 concealed=0 undecodable=0 camera=5 fps=30.0 bpp=8.0" for n in range(9, -1, -1)]
+    log.write_text("18:00:00.000: start\n" * 400 + "\n".join(rows) + "\n")
+    os.utime(log, (end.timestamp() + 1, end.timestamp() + 1))
+    f = bsv.VideoFollower("strih-snv", start_tail_bytes=sum(len(r) + 1 for r in rows) + 5, head_bytes=100)
+    f.update(str(tmp_path))
+    conn = [c for c in f.snapshot(end.astimezone() + _dt.timedelta(seconds=2))["connections"]][0]
+    assert conn["quality_health"] == "ok", conn
+    assert conn["quality_at"] == end.astimezone().isoformat(timespec="milliseconds"), conn

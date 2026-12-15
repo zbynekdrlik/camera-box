@@ -77,7 +77,10 @@ A layout that passes `check` says nothing about whether the rig works.
   table, and make the same change in the fact files.
 - **What a switch writes:** the values of `KEYS` in the two fact files, the program audio offset
   `AUDIO_KEY` (`STRIH_PROGRAM_AUDIO_SYNC_MS`) of both strih boxes and of stream-pp (issue 1553: a strih
-  with cameras = 34, their pin's added frame; stream-pp 311 in `separate`, 277 in `joint`) and the
+  with cameras = 34, their pin's added frame; stream-pp 311 in `separate`, 277 in `joint`), stream-snv's
+  program picture pin `PIN_KEY` (893 in `separate`, 1026 in `joint`: the joint sound goes through dsg and was
+  120 ms later on air, 12.12.2026; a new A/V calibration of 893 changes the table too;
+  the E2E marker goes by XLR, not through dsg, so `rig-layout.sh marker-lag` adds those 133 ms to the A/V gate's target, -46 to 87) and the
   generated `scripts/bundle_state_video_nodes.py`. Every other byte stays, comments too. A comment
   beside a switched line describes both layouts or `separate`.
 - **Order:** check the current state -> plan -> check the complete result with the repository's own tools on

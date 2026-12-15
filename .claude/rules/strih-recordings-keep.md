@@ -306,11 +306,11 @@ match. The status doesn't show whether the timer is on. Verify does.
 
 ## Enabling it on a box (a person; never while a test or a service uses the box)
 
-**Hard precondition, for every box: don't set any timer fact to `enabled` before this is built, tested and
-released.** The genlock deploy tool (with its pinned plan) and the path after a reboot-pending setup run
-must turn the rule on themselves with `strih_recordings_keep_turn_on`. They may do that only after their own
-verify has passed with `STRIH_REC_KEEP_SETUP=ready` and OBS running, and any failure must leave it off. It's a
-separate change, tracked in issue 1565. Until then both facts stay `disabled`.
+**The rule goes on only after a passed verification with OBS running.** `setup-strih.sh` does that as its
+last action. Two runs cannot: the genlock deploy (setup runs with OBS stopped) and a setup that needs a reboot.
+Both leave it off, and `sudo scripts/strih-accept.sh --box <box>` finishes them (verify-strih, then
+`strih_recordings_keep_turn_on`; on an accepted box it only grades). The deploy runs it itself as its step 9;
+after a reboot a person does, and until then `(rec-keep-timer)` FAILs on a box whose fact says `enabled`.
 
 `K=/usr/local/lib/camera-box/recordings-keep` below. Never use a real recording as test data.
 

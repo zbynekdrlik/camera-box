@@ -157,6 +157,9 @@ def grade_api(raw, want_manifest, want_ident):
         bad.append("reads health bad")
     problems = doc.get("problems")
     problems = [clean(p) for p in problems] if isinstance(problems, list) else []
+    # an agent that gets no answer from systemd says nothing true about any unit
+    bad += [p for p in problems if "cannot read " in p and ": systemctl " in p]
+    problems = [p for p in problems if p not in bad]
     if bad:
         return [("FAIL", f"{url} {b}") for b in bad] + [("NOTE", f"the box says: {p}") for p in problems]
     rows = [("OK", f"{url}: contract 2, machine {want_ident['name']} ({' '.join(map(clean, addrs))}), "

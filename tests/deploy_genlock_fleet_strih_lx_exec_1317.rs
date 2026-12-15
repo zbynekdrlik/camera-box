@@ -110,7 +110,7 @@ cmd="${@: -1}"
 case "$cmd" in
   hostname) echo "${STUB_HOSTNAME:-strih-snv}"; exit 0 ;;
   *"acceptance gate did not pass"*) echo "${STUB_GATE_ONLY:-0}"; exit 0 ;;
-  *"repo/scripts/verify-strih.sh"*) cat > "$STUB_DIR/accept.stdin"; echo "verify-strih output"; [ "${STUB_ACCEPT_RC:-0}" = 0 ] || echo "  FAIL dantesync offset unstable"; exit "${STUB_ACCEPT_RC:-0}" ;;
+  *"repo/scripts/strih-accept.sh"*) cat > "$STUB_DIR/accept.stdin"; echo "verify-strih output"; [ "${STUB_ACCEPT_RC:-0}" = 0 ] || echo "  FAIL dantesync offset unstable"; exit "${STUB_ACCEPT_RC:-0}" ;;
   *"pgrep -x setup-strih.sh"*)
     if [ -f "$STUB_DIR/setup.stdin" ]; then st="${STUB_INSTALLER_AFTER:-idle}"; else st="${STUB_INSTALLER:-idle}"; fi
     [ "$st" = unreachable ] && exit 255
@@ -1386,7 +1386,7 @@ fn strih_lx_unreachable_after_launch_and_settle_budget_1317() {
 fn strih_lx_runs_the_acceptance_gate_itself_after_obs_is_up_1317() {
     let r = run_exec(&[("STUB_SETUP_RC", "1"), ("STUB_GATE_ONLY", "1")]);
     assert_eq!(r.code, 0, "err={}\nout={}", r.err, r.out);
-    let accept = r.at("repo/scripts/verify-strih.sh");
+    let accept = r.at("repo/scripts/strih-accept.sh");
     assert!(
         r.at("--user start") < accept && r.at("GENLOCK_BUILD_SHA.txt") < accept,
         "the gate runs after OBS is up and read back:\n{}",
@@ -1433,7 +1433,7 @@ fn strih_lx_runs_the_acceptance_gate_itself_after_obs_is_up_1317() {
     let r = run_exec(&[]);
     assert_eq!(r.code, 0, "err={}", r.err);
     assert!(
-        !r.calls.contains("repo/scripts/verify-strih.sh"),
+        !r.calls.contains("repo/scripts/strih-accept.sh"),
         "{}",
         r.calls
     );
@@ -1518,6 +1518,7 @@ fn strih_lx_tree_check_needs_the_fact_file_and_its_intercom_file_1317() {
     for f in [
         "scripts/setup-strih.sh",
         "scripts/verify-strih.sh",
+        "scripts/strih-accept.sh",
         "scripts/obs-backup-retention.sh",
         "systemd/strih-obs.service",
     ] {

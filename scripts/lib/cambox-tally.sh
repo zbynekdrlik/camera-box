@@ -257,7 +257,13 @@ cambox_tally_live_program() {
     printf 'TALLY_FW_DIR=%q\nTALLY_FW_CONF=%q\n_ct_stage=%q\n' "$TALLY_FW_DIR" "$TALLY_FW_CONF" "$stage"
     declare -p TALLY_FW_IMAGES  # issue 1587: the image list tally_fw_src_ok / tally_fw_install read
     declare -f tally_fw_src_ok tally_fw_install tally_fw_conf_write ro_root_mount_mode
+    # One function, so a program cut off in transfer runs nothing; no lost ssh ends it inside the window.
     cat <<PROG
+_ct_main() {
+trap '' HUP INT TERM PIPE
+mkdir -p "\$_ct_root/run"
+_ct_log="\$_ct_root/run/cambox-tally-deploy.\$\$.log"
+exec > >(tee -p -a "\$_ct_log") 2> >(tee -p -a "\$_ct_log" >&2)
 _ct_work() {
     install -D -m 0644 "\$_ct_stage/zz-camera-box.conf" "\$_ct_root$CAMBOX_TALLY_DROPIN_PATH" || return 1
     install -D -m 0644 "\$_ct_stage/rig_contract.py" "\$_ct_root$CAMBOX_TALLY_CONTRACT_PATH" || return 1
@@ -292,5 +298,7 @@ if [ "\$_ct_rc" != 0 ]; then
     exit 1
 fi
 echo "OK: [issue 1578] cambox-tally + tally firmware v\$(tr -d '[:space:]' < "\$_ct_root\$TALLY_FW_DIR/FIRMWARE_VERSION") installed, the root read-only (\$_row_opts), the service started"
+}
+_ct_main </dev/null
 PROG
 }

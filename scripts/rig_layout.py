@@ -30,7 +30,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-SNV, PP, STREAM_PP = "strih-snv", "strih-pp", "stream-pp"
+SNV, PP, STREAM_PP, STREAM_SNV = "strih-snv", "strih-pp", "stream-pp", "stream-snv"
 NONE = "none"
 
 # The facts a camera's strih decides. A layout fixes every one of them, on both boxes.
@@ -45,6 +45,13 @@ KEYS = ("STRIH_CAMERAS", "STRIH_CAMERA_DEV1_NET", "STRIH_BKSHADING_RELAYS", "STR
 # its cameras. stream-snv's 147 is the same in both layouts (strih-snv has cameras in both) and is no layout fact.
 AUDIO_KEY = "STRIH_PROGRAM_AUDIO_SYNC_MS"
 CAMERA_RESERVE_AUDIO_MS = 34
+
+# The joint rig's program sound goes through dsg and reaches stream-snv later than the SNV mix: at the Poprad
+# concert of 12.12.2026 the A/V verifier read it 120 ms late on air (7 clips in 20 min, 893 ms picture pin).
+# Owner 12.12.2026: the PICTURE waits ("zvuk musis mat oneskoreny kvoli samples resend"), never the audio
+# offset. Whole frames keep the pin's phase: four at 30 fps = 133 ms, 13 ms from the measured 120.
+PIN_KEY = "STRIH_JXS_PROGRAM_PIN_MS"
+JOINT_PROGRAM_PIN_ADD_MS = 133
 
 SEPARATE = {
     SNV: {
@@ -75,6 +82,7 @@ SEPARATE = {
     # stream-pp: 277 (180 measured with the 3 ms program pin + 97 for its 100 ms resend reserve, issue 1569) + the
     # strih-pp cameras' added frame. Its program pin (100) and so its resend reserve stay.
     STREAM_PP: {AUDIO_KEY: str(277 + CAMERA_RESERVE_AUDIO_MS)},
+    STREAM_SNV: {PIN_KEY: "893"},
 }
 
 
@@ -127,10 +135,18 @@ def joint_of(separate: dict, off: tuple = JOINT_OFF) -> dict:
         joined[key] = _without(_merged(snv[key], pp[key]), off)
     joined["STRIH_JXS_CAMERA_MAX_BPP"] = JOINT_CAMERA_MAX_BPP
     stream = {AUDIO_KEY: str(int(separate[STREAM_PP][AUDIO_KEY]) - CAMERA_RESERVE_AUDIO_MS)}
-    return {SNV: joined, PP: {key: NONE for key in (*KEYS, AUDIO_KEY)}, STREAM_PP: stream}
+    picture = {PIN_KEY: str(int(separate[STREAM_SNV][PIN_KEY]) + JOINT_PROGRAM_PIN_ADD_MS)}
+    return {SNV: joined, PP: {key: NONE for key in (*KEYS, AUDIO_KEY)}, STREAM_PP: stream, STREAM_SNV: picture}
 
 
 LAYOUTS = {"separate": SEPARATE, "joint": joint_of(SEPARATE)}
+
+
+def marker_picture_lag_ms(layout: str) -> int:
+    """How much later than its sound the test feed's picture arrives on stream-snv because of the LAYOUT: the
+    joint pin waits for the dsg sound, but the E2E marker goes by XLR into mbc, never through dsg. The A/V gate
+    adds it to its expected offset (rig_test_feed_av_expected_ms)."""
+    return int(LAYOUTS[layout][STREAM_SNV][PIN_KEY]) - int(SEPARATE[STREAM_SNV][PIN_KEY])
 
 
 # --- pure: the fact lines -----------------------------------------------------------------------------
@@ -189,7 +205,7 @@ def expected_rows(layout: str) -> dict:
     out = {}
     for box, facts in LAYOUTS[layout].items():
         if "STRIH_CAMERAS" not in facts:
-            continue  # stream-pp: only its audio offset follows the layout
+            continue  # a stream box: only its audio offset or picture pin follows the layout
         ports = dict(e.split(":") for e in facts["STRIH_JXS_CAMERAS"].split() if e != NONE)
         for n in facts["STRIH_CAMERAS"].split():
             if n == NONE:
@@ -388,6 +404,7 @@ def main(argv=None) -> int:
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("show", help="name the layout, or say it's neither (exit 1)")
     sub.add_parser("check", help="show, plus the real fact loader, every lookup and the generated node list")
+    sub.add_parser("marker-lag", help="ms the layout's picture pin puts the E2E marker's picture behind its sound")
     sub.add_parser("set", help="switch the layout").add_argument("layout", choices=sorted(LAYOUTS))
     args = ap.parse_args(argv)
     root = args.root.resolve()
@@ -400,6 +417,8 @@ def main(argv=None) -> int:
     try:
         if args.cmd == "show":
             print(_known_layout(read_texts(root)))
+        elif args.cmd == "marker-lag":
+            print(marker_picture_lag_ms(_known_layout(read_texts(root))))
         elif args.cmd == "check":
             print(f"{check(root, read_texts(root))}: OK")
         else:

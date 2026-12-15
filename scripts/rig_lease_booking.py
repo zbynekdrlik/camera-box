@@ -9,6 +9,9 @@ tell why or until when.
     restreamer 4500 s (75 min: its e2e-obs-youtube-test runs 49-52 min plus the deploy restart,
     60-65 min typical, ~75 max, restreamer's own answer on the ticket), songplayer 1800 s (its
     e2e-resolume / deploy-resolume jobs held 17-18 min on 7.12.2026), any other repo 900 s.
+  - WINDOWS is the time of day a repo may hold the rig at all (owner 15.12.2026: restreamer only
+    00:00-07:00 local, so the rig is free whenever somebody is at it). A hold that starts outside it,
+    or would end after it, needs a BOOKING like a hold past the ceiling does.
   - A longer hold needs a BOOKING, which only camera-box grants: the `grant` CLI below, run on dev1
     (never an HTTP route: the write routes' bearer token is shared with the peers). A booking names a
     repo, optionally one run, a max hold and an expiry; the first run that uses it owns it.
@@ -33,12 +36,15 @@ import secrets
 import sys
 from datetime import datetime, timedelta, timezone
 from typing import NamedTuple
+from zoneinfo import ZoneInfo
 
 import rig_lease_sidecar as rsc
 import rig_lease_state as rls
 
 CEILINGS_S = {"zbynekdrlik/restreamer": 4500, "zbynekdrlik/songplayer": 1800}
 DEFAULT_CEILING_S = 900
+WINDOWS = {"zbynekdrlik/restreamer": (0, 7)}   # whole local hours: [from, to) the rig may be held
+WINDOW_TZ = "Europe/Bratislava"
 MIN_HOLD_S = 60
 MAX_HOLD_S = 14400            # no hold, booked or not, past 4 h
 DEFAULT_VALID_S = 86400
@@ -64,6 +70,28 @@ def bookings_path(lease_dir: str) -> str:
 
 def ceiling_s(repo: str) -> int:
     return CEILINGS_S.get(repo, DEFAULT_CEILING_S)
+
+
+def window_text(repo: str) -> str | None:
+    """"00:00-07:00 Europe/Bratislava", or None for a repo that may hold the rig at any hour."""
+    window = WINDOWS.get(repo)
+    return None if window is None else f"{window[0]:02d}:00-{window[1]:02d}:00 {WINDOW_TZ}"
+
+
+def in_window(repo: str, start: datetime, hold_s: int, now: datetime) -> bool:
+    """Does the whole hold [start, start + hold_s] lie inside the repo's window, and is it open now?
+    The end is measured against the window's end on the day it started, so no hold spans two nights."""
+    window = WINDOWS.get(repo)
+    if window is None:
+        return True
+    try:
+        zone = ZoneInfo(WINDOW_TZ)
+    except (OSError, KeyError, ValueError) as exc:   # ZoneInfoNotFoundError is a KeyError
+        print(f"[rig-lease] time zone {WINDOW_TZ} unreadable, {repo} needs a booking: {exc}", file=sys.stderr)
+        return False
+    local = start.astimezone(zone)
+    opens, closes = (local.replace(hour=h, minute=0, second=0, microsecond=0) for h in window)
+    return opens <= local and max(start + timedelta(seconds=hold_s), now) <= closes
 
 
 def valid_hold(value) -> bool:
@@ -92,26 +120,32 @@ def _live(booking: dict, now: datetime) -> bool:
             and (until - granted).total_seconds() <= MAX_VALID_S)
 
 
-def _usable(b: dict, repo: str, run_id: str, hold_s: int, now: datetime) -> bool:
+def _usable(b: dict, repo: str, run_id: str, hold_s: int, now: datetime, in_hours: bool) -> bool:
     return (b.get("repo") == repo and _live(b, now) and valid_hold(b.get("max_hold_s"))
             and b["max_hold_s"] >= hold_s and b.get("run_id") in (None, "", run_id)
-            and b.get("used_by") in (None, "", run_id))
+            and b.get("used_by") in (None, "", run_id) and (in_hours or b.get("outside_window") is True))
 
 
-def _pick(bookings: list, repo: str, run_id: str, hold_s: int, now: datetime):
-    """The booking that serves (repo, run_id, hold): one already this run's first, then the smallest."""
-    usable = [b for b in bookings if _usable(b, repo, run_id, hold_s, now)]
+def _pick(bookings: list, repo: str, run_id: str, hold_s: int, now: datetime, in_hours: bool):
+    """The booking that serves (repo, run_id, hold): one already this run's first, then the smallest.
+    Outside the repo's window only a booking granted for that (`outside_window`) serves."""
+    usable = [b for b in bookings if _usable(b, repo, run_id, hold_s, now, in_hours)]
     usable.sort(key=lambda b: (b.get("used_by") != run_id and b.get("run_id") != run_id, b["max_hold_s"]))
     return usable[0] if usable else None
 
 
-def admit(lease_dir: str, repo: str, run_id: str, hold_s: int, now: datetime | None = None) -> Admission:
-    """May (repo, run_id) hold the rig for hold_s seconds? Inside the ceiling always; past it only with
-    a usable booking. Read-only: binding the booking is bind(), after the hold is really taken."""
+def admit(lease_dir: str, repo: str, run_id: str, hold_s: int, now: datetime | None = None,
+          start: datetime | None = None, span_s: int | None = None) -> Admission:
+    """May (repo, run_id) hold the rig for hold_s seconds from `start` (default now; an extend passes its
+    acquire)? Inside the ceiling and the repo's window always; else only with a usable booking.
+    `span_s` = the longest the hold can really last when that is more than hold_s (a legacy acquire).
+    Read-only: binding the booking is bind(), after the hold is really taken."""
     ceiling = ceiling_s(repo)
-    if hold_s <= ceiling:
+    now = now or _utcnow()
+    in_hours = in_window(repo, start or now, max(hold_s, span_s or 0), now)
+    if hold_s <= ceiling and in_hours:
         return Admission(True, None, ceiling)
-    booking = _pick(_load(lease_dir)["bookings"], repo, run_id, hold_s, now or _utcnow())
+    booking = _pick(_load(lease_dir)["bookings"], repo, run_id, hold_s, now, in_hours)
     return Admission(booking is not None, booking, ceiling)
 
 
@@ -133,13 +167,15 @@ def _save(lease_dir: str, data: dict) -> None:
         rsc.remove(bookings_path(lease_dir))
 
 
-def bind(lease_dir: str, repo: str, run_id: str, hold_s: int, now: datetime | None = None) -> bool:
+def bind(lease_dir: str, repo: str, run_id: str, hold_s: int, now: datetime | None = None,
+         start: datetime | None = None, span_s: int | None = None) -> bool:
     """Mark the booking that admitted this hold as used by run_id. False when none serves it any more."""
     now = now or _utcnow()
     path = bookings_path(lease_dir)
     with rsc.locked(path):
         data = _prune(_load(lease_dir), now)
-        booking = _pick(data["bookings"], repo, run_id, hold_s, now)
+        in_hours = in_window(repo, start or now, max(hold_s, span_s or 0), now)
+        booking = _pick(data["bookings"], repo, run_id, hold_s, now, in_hours)
         if booking is None:
             return False
         if booking.get("used_by") != run_id:
@@ -159,13 +195,15 @@ def record_ask(lease_dir: str, *, repo: str, run_id: str, job: str, kind: str, m
         data["asks"] = [a for a in data["asks"]
                         if (a.get("repo"), a.get("run_id"), a.get("kind")) != (repo, run_id, kind)]
         data["asks"].append({"repo": repo, "run_id": run_id, "job": job, "kind": kind, "max_hold_s": max_hold_s,
-                             "ceiling_s": ceiling_s(repo), "reason": reason, "at": rls.format_ts(now)})
+                             "ceiling_s": ceiling_s(repo), "window": window_text(repo), "reason": reason,
+                             "at": rls.format_ts(now)})
         _save(lease_dir, _prune(data, now))
 
 
 def grant(lease_dir: str, *, repo: str, max_hold_s: int, reason: str, valid_for_s: int = DEFAULT_VALID_S,
-          run_id: str | None = None, now: datetime | None = None) -> dict:
+          run_id: str | None = None, outside_window: bool = False, now: datetime | None = None) -> dict:
     """camera-box grants a booking; the asks it answers (same repo, and the run when named) go away.
+    It waives the ceiling; the repo's window only with `outside_window`.
     ValueError on anything it cannot honour."""
     if not isinstance(repo, str) or not _REPO.fullmatch(repo):
         raise ValueError("repo must be owner/name")
@@ -179,7 +217,7 @@ def grant(lease_dir: str, *, repo: str, max_hold_s: int, reason: str, valid_for_
         raise ValueError(f"valid_for_s must be an integer 60..{MAX_VALID_S}")
     now = now or _utcnow()
     booking = {"id": secrets.token_hex(4), "repo": repo, "run_id": run_id, "max_hold_s": max_hold_s,
-               "reason": reason, "granted_at": rls.format_ts(now),
+               "reason": reason, "outside_window": outside_window, "granted_at": rls.format_ts(now),
                "expires_at": rls.format_ts(now + timedelta(seconds=valid_for_s)), "used_by": None}
     path = bookings_path(lease_dir)
     with rsc.locked(path):
@@ -224,16 +262,20 @@ def main(argv=None) -> int:
     g.add_argument("--max-hold-s", type=int, required=True)
     g.add_argument("--reason", required=True)
     g.add_argument("--run-id")
+    g.add_argument("--outside-window", action="store_true", help="also outside the repo's hours (WINDOWS)")
     g.add_argument("--valid-for-s", type=int, default=DEFAULT_VALID_S)
     sub.choices["revoke"].add_argument("booking_id")
     args = parser.parse_args(argv)
     if args.cmd == "grant":
         try:
             booking = grant(args.lease_dir, repo=args.repo, max_hold_s=args.max_hold_s, reason=args.reason,
-                            valid_for_s=args.valid_for_s, run_id=args.run_id)
+                            valid_for_s=args.valid_for_s, run_id=args.run_id, outside_window=args.outside_window)
         except ValueError as exc:
             print(f"rig_lease_booking.py: refused: {exc}", file=sys.stderr)
             return 2
+        if window_text(args.repo) and not args.outside_window:
+            print(f"rig_lease_booking.py: {args.repo} still holds the rig only {window_text(args.repo)}; "
+                  "a daytime booking needs --outside-window", file=sys.stderr)
         print(json.dumps(booking))
         return 0
     if args.cmd == "revoke":

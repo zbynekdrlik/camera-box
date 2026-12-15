@@ -12,7 +12,7 @@
 # What is installed (MEDIABOX_STATUS_ROOT is the tests' prefix on the box):
 #   /usr/local/bin/mediabox-status            the CI artifact of a main or dev ci.yml run
 #   /etc/mediabox/mediabox-status.release     `sha256=` + `source=`: what that binary is and where it came from
-#   /etc/systemd/system/mediabox-status.service
+#   /etc/systemd/system/mediabox-status.service, /etc/sysusers.d/mediabox-status.conf (the unit's user)
 #   /etc/mediabox/machine.json, services.json  generated from the facts (scripts/mediabox_manifest.py)
 #   /etc/NetworkManager/dispatcher.d/62-mediabox-dante-lease   only where the Dante leg is DHCP
 # Every file is compared first and written only when it differs (a rename in its directory, never half a
@@ -71,7 +71,7 @@ mediabox_status_stage() {
   sha="$(sha256sum "$st/mediabox-status")" || return 1
   src="${src//[$'\n\r']/ }"
   printf 'sha256=%s\nsource=%s\n' "${sha%% *}" "$src" >"$st/mediabox-status.release" || return 1
-  cp -- "$root/systemd/mediabox-status.service" "$st/mediabox-status.service" || return 1
+  cp -- "$root/systemd/mediabox-status.service" "$root/systemd/mediabox-status.sysusers" "$st/" || return 1
   python3 "$root/scripts/mediabox_manifest.py" --box "$box" --out-dir "$st" \
     || { echo "mediabox-status: the facts of '$box' do not generate (above)" >&2; return 1; }
   net="$(python3 "$root/scripts/mediabox_status_grade.py" --box "$box" --root "$root" --print-dante-net)" || return 1
@@ -90,6 +90,7 @@ _ms_items() {
 mediabox-status|/usr/local/bin/mediabox-status|0755
 mediabox-status.release|/etc/mediabox/mediabox-status.release|0644
 mediabox-status.service|/etc/systemd/system/mediabox-status.service|0644
+mediabox-status.sysusers|/etc/sysusers.d/mediabox-status.conf|0644
 machine.json|/etc/mediabox/machine.json|0644
 services.json|/etc/mediabox/services.json|0644
 62-mediabox-dante-lease|/etc/NetworkManager/dispatcher.d/62-mediabox-dante-lease|0755
@@ -116,13 +117,15 @@ sys.exit(0 if load(sys.argv[1]) == load(sys.argv[2]) else 1)' "$2" "$3" 2>/dev/n
   esac
 }
 
-# mediabox_status_changes STAGE ROOT -> the names of the staged files that differ from the box, space-separated.
+# mediabox_status_changes STAGE ROOT -> the names of the staged files that differ from the box, space-separated;
+# `user` when the unit's user does not exist.
 mediabox_status_changes() {
   local st="$1" root="$2" name path mode out=""
   while IFS='|' read -r name path mode; do
     [ -f "$st/$name" ] || continue
     _ms_same "$name" "$st/$name" "$root$path" "$mode" || out="$out $name"
   done <<<"$(_ms_items)"
+  getent passwd mediabox-status >/dev/null 2>&1 || out="$out user"
   printf '%s\n' "${out# }"
 }
 
@@ -149,6 +152,10 @@ mediabox_status_put() {
       return 1
     fi
   done <<<"$(_ms_items)"
+  if ! getent passwd mediabox-status >/dev/null 2>&1 && ! systemd-sysusers "$root/etc/sysusers.d/mediabox-status.conf"; then
+    echo "FAIL: [issue 1602] the user mediabox-status could not be created" >&2
+    return 1
+  fi
   if [ -f "$st/62-mediabox-dante-lease" ]; then
     MEDIABOX_STATUS_ROOT="$root" python3 "$st/62-mediabox-dante-lease" \
       || echo "WARNING: [issue 1602] the leased Dante address could not be written (above)" >&2

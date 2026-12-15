@@ -30,6 +30,7 @@ import time
 import urllib.error
 import urllib.request
 
+import bundle_state_status
 import bundle_state_video
 import bundle_state_video_nodes
 import stream_output_verdict as sov
@@ -171,7 +172,8 @@ class OutputCollector:
     """The window. `sample(now)` is the sampler's one pass; `payload(now)` the served JSON."""
 
     def __init__(self, node, log_dir, restreamer_url=None, vlc_state_file=None,
-                 gpu_reader=read_gpu, restreamer_reader=read_restreamer, clock=time.time):
+                 gpu_reader=read_gpu, restreamer_reader=read_restreamer, clock=time.time,
+                 release_file=bundle_state_status.RELEASE_FILE, identity_file=bundle_state_status.MACHINE_FILE):
         self.node, self.log_dir, self.role = node, log_dir, node_role(node)
         self.restreamer_url = restreamer_url or os.environ.get("BUNDLE_STATE_RESTREAMER_URL") or RESTREAMER_STATUS_URL
         self.vlc_state_file = default_vlc_state_file() if vlc_state_file is None else vlc_state_file
@@ -187,6 +189,8 @@ class OutputCollector:
         self.last_gpu = None
         self.samples, self.sample_ms_last, self.sample_ms_max, self.errors = 0, 0.0, 0.0, 0
         self.thread = None
+        # issue 1600: the contract status, fed by this pass
+        self.status = bundle_state_status.ObsStatus(node, self.role, release_file, identity_file)
         self.sample_now = clock()
 
     # -- the log ----------------------------------------------------------------------------------
@@ -216,15 +220,20 @@ class OutputCollector:
             if m:
                 self._log_row(line, self.series["mix"], frozen=int(m.group(1)), mixed_late=int(m.group(2)))
 
-    def _log_row(self, line, dq, **fields):
+    def _line_epoch(self, line):
+        """The epoch of a log line, None for a line without a time."""
         t = self.log_clock.when(line)
         if t is None:
-            return
+            return None
         ts = t.timestamp()
         # A log that started on an earlier day, read from a tail start, counts no midnight it skipped:
         # the lines are written live, so the right day is the one nearest the sample's wall clock.
-        ts += round((self.sample_now - ts) / 86400.0) * 86400.0
-        dq.append(dict(t=ts, **fields))
+        return ts + round((self.sample_now - ts) / 86400.0) * 86400.0
+
+    def _log_row(self, line, dq, **fields):
+        ts = self._line_epoch(line)
+        if ts is not None:
+            dq.append(dict(t=ts, **fields))
 
     def _read_log(self):
         new_run, lines = self.cursor.read(self.log_dir)
@@ -235,8 +244,10 @@ class OutputCollector:
             self.jxs.clear()
             self.series["render"].clear()
             self.series["mix"].clear()
+            self.status.new_run()
         for line in lines:
             self.feed_line(line)
+            self.status.feed(line, self._line_epoch)
 
     # -- one pass ---------------------------------------------------------------------------------
     def sample(self, now=None):
@@ -261,6 +272,7 @@ class OutputCollector:
             if gpu is not None:
                 self.series["gpu"].append(gpu)
             self._prune(now)
+            self.status.publish(now, self.cursor.path, self.run_start, list(self.series["render"]))
             self.samples += 1
             self.sample_ms_last = (time.perf_counter() - t0) * 1000.0
             self.sample_ms_max = max(self.sample_ms_max, self.sample_ms_last)
@@ -289,6 +301,10 @@ class OutputCollector:
                 p[k] = list(dq)
         p["verdict"] = sov.grade(p, now=now)
         return p
+
+    def status_document(self):
+        """Issue 1600: `GET /api/status`, from the last pass's published facts (no lock, no read)."""
+        return self.status.document(self.clock())
 
     # -- the thread -------------------------------------------------------------------------------
     def run_forever(self, stop=None):

@@ -17,7 +17,7 @@ three POST routes on scripts/rig-lease-server.py:
        holder.json, `resources: null` in the reply); an unknown, empty or non-string value = 400.
        409 {acquired: false, holder, heartbeat_age_s, queue_position, queue[, queued]}
                              (someone else holds a live lease, or another acquirer is ahead in line)
-       403 {acquired: false, error: "booking_required", ceiling_s, max_hold_s}   (issue 1580)
+       403 {acquired: false, error: "booking_required", ceiling_s, window, max_hold_s}   (issue 1580)
   POST /rig-lease/heartbeat  {lease_id}    every 30 s
        200 {refreshed: true, expected_release_at}  -- the declared release, never moved (issue 1580)
        404 {error: "not_holder"}   409 {error: "over_hold"}   503 {error: "lease_io"}
@@ -26,7 +26,7 @@ three POST routes on scripts/rig-lease-server.py:
 
   POST /rig-lease/extend     {lease_id, max_hold_s, reason}    (issue 1580)
        200 {extended: true|false, expected_release_at, max_hold_s}
-       403 {extended: false, error: "extend_not_granted", ceiling_s, max_hold_s}   (an ask, recorded)
+       403 {extended: false, error: "extend_not_granted", ceiling_s, window, max_hold_s}   (an ask, recorded)
        404 {error: "not_holder"}
 
   400 on bad input, 401 without a valid `Authorization: Bearer <token>`.
@@ -263,11 +263,11 @@ def _clear_ticket(lease_dir: str, repo: str, run_id: str) -> None:
         print(f"[rig-lease] queue ticket for {repo}#{run_id} not cleared: {exc}", file=sys.stderr)
 
 
-def _bind(lease_dir: str, repo: str, run_id: str, hold: int, now: datetime) -> None:
+def _bind(lease_dir: str, repo: str, run_id: str, hold: int, now: datetime, **span) -> None:
     """Mark the booking that admitted this hold as used; the hold is already taken, so a failure here
     is logged and never turns the answer into an error."""
     try:
-        if not rlb.bind(lease_dir, repo, run_id, hold, now):
+        if not rlb.bind(lease_dir, repo, run_id, hold, now, **span):
             print(f"[rig-lease] WARNING: no booking left to bind to {repo}#{run_id} ({hold} s) -- "
                   "revoked or used meanwhile; the hold stands", file=sys.stderr)
     except OSError as exc:
@@ -306,12 +306,13 @@ def _acquire(lease_dir: str, body: dict, stale_secs: int, now: datetime | None) 
     resources = _resources(body)
     now = now or datetime.now(timezone.utc)
     note = f"by {repo}#{run_id} hold={hold}s{' legacy' if legacy else ''}"
-    admission = rlb.admit(lease_dir, repo, run_id, hold, now)
+    # a legacy holder's heartbeat keeps the lease up to ceiling_hold: the window is judged on that
+    admission = rlb.admit(lease_dir, repo, run_id, hold, now, span_s=ceiling_hold)
     if not admission.ok:
         _ask(lease_dir, repo=repo, run_id=run_id, job=job, kind="acquire", max_hold_s=hold, reason=reason, now=now)
         _clear_ticket(lease_dir, repo, run_id)  # a peer stops on a 403: its place must not block the line
         return Reply(403, {"acquired": False, "error": "booking_required", "ceiling_s": admission.ceiling_s,
-                           "max_hold_s": hold}, note)
+                           "window": rlb.window_text(repo), "max_hold_s": hold}, note)
     line = _line(lease_dir, repo, run_id, run_url, job, hold, reason, now)
     head = line[0] if line else None
     if head is not None and (head["repo"], head["run_id"]) != (repo, run_id):
@@ -340,7 +341,7 @@ def _acquire(lease_dir: str, body: dict, stale_secs: int, now: datetime | None) 
     if r.returncode == 0 and holder is not None and holder.get("lease_id") == lease_id:
         _clear_ticket(lease_dir, repo, run_id)
         if admission.booking is not None:
-            _bind(lease_dir, repo, run_id, hold, now)
+            _bind(lease_dir, repo, run_id, hold, now, span_s=ceiling_hold)
         return Reply(200, {
             "acquired": True,
             "lease_id": lease_id,
@@ -415,19 +416,20 @@ def _extend(lease_dir: str, body: dict, now: datetime | None) -> Reply:
         return Reply(200, {"extended": False, "expected_release_at": holder.get("expected_release_at"),
                            "max_hold_s": current}, note)
     now = now or datetime.now(timezone.utc)
-    admission = rlb.admit(lease_dir, repo, run_id, hold, now)
+    start = rls.parse_ts(holder.get("acquired_at"))
+    admission = rlb.admit(lease_dir, repo, run_id, hold, now, start=start)
     if not admission.ok:
         _ask(lease_dir, repo=repo, run_id=run_id, job=str(holder.get("job", "")), kind="extend",
              max_hold_s=hold, reason=reason, now=now)
         return Reply(403, {"extended": False, "error": "extend_not_granted", "ceiling_s": admission.ceiling_s,
-                           "max_hold_s": hold}, note)
+                           "window": rlb.window_text(repo), "max_hold_s": hold}, note)
     rc, status = rlh.set_hold(lease_dir, repo, run_id, hold, lease_id=str(holder.get("lease_id", "")))
     if rc == rlh.RC_NOT_OURS:
         return Reply(404, {"error": "not_holder"}, note)
     if rc != rlh.RC_REFRESHED:
         raise Reply(503, {"error": "lease_io", "detail": "extend %s" % status}, note)
     if admission.booking is not None:
-        _bind(lease_dir, repo, run_id, hold, now)
+        _bind(lease_dir, repo, run_id, hold, now, start=start)
     after = _read_holder(lease_dir) or {}
     return Reply(200, {"extended": True, "expected_release_at": after.get("expected_release_at"),
                        "max_hold_s": hold}, note)

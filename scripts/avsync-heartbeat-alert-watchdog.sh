@@ -287,12 +287,12 @@ run_report_pass() {
   elif [ -n "$seed_state" ]; then
     cp -f "$seed_state" "$work_state" 2>/dev/null || true
   fi
-  # issue 1459: the NESEDÍ advice names the venue's program audio sync offset (the stream box fact);
-  # none known (a box with no fact file) = the decider keeps its old 2ME PGM wording. A fact file
-  # that does not parse names itself on stderr (the timer journal), never silently.
-  knob="$(avsync_venue_audio_input "$VENUE" || true)"
-  knob_args=()
-  [ -n "$knob" ] && knob_args=(--knob-input "$knob")
+  # issue 1591: the advice names the venue's stream program VIDEO input and its current delay, read
+  # from the OBS pager's state (no extra read of the box). A fact file that does not parse names itself
+  # on stderr (the timer journal), never silently.
+  knob="$(avsync_venue_video_input "$VENUE" || true)"
+  knob_args=(--pins-state "$(avsync_pins_state_path)" --pins-box "$VENUE_BOX")
+  [ -n "$knob" ] && knob_args+=(--knob-input "$knob")
   production="$(report_production)"
   log "$VENUE report: production=$production"
   msgs="$("$REPORT_PYTHON" "$REPORT_SCRIPT" --state "$work_state" --rows "$rows_file" \

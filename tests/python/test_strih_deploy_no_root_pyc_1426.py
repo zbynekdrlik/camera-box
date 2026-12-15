@@ -32,4 +32,4 @@ def test_the_setup_runner_child_writes_no_bytecode_1426():
 def test_the_sudo_acceptance_gate_writes_no_bytecode_1426():
     cmd = _call("strih_lx_remote_accept_cmd", "/tmp/genlock-stage-abc", "stream-pp")
     assert cmd == ("sudo -k -S -p '' env PYTHONDONTWRITEBYTECODE=1 "
-                   "'/tmp/genlock-stage-abc/repo/scripts/verify-strih.sh' --box stream-pp\n"), cmd
+                   "'/tmp/genlock-stage-abc/repo/scripts/strih-accept.sh' --box stream-pp\n"), cmd

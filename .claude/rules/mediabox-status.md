@@ -31,7 +31,7 @@ service's on/off request goes to that service's project.
   `SERVICE_UNITS` (first = main unit), `SERVICE_SCOPE` (`system` | `user:<name>`), `SERVICE_STATUS`
   (`none` | `lan:<port><path>` | `local:<port><path>` = loopback only). Every status is the
   `probe_url` (what the machine service reads); only a LAN `/api/status` (the contract's status:
-  vdisplay, strih-tally, the machine service) is also the `status_url` dcontroller reads,
+  vdisplay, strih-tally, `obs` on `:8899` since issue 1600, the machine service) is also the `status_url` dcontroller reads,
   `SERVICE_VERSION` (`status` | `self` | `command:<abs> [args]` | `file:<abs> [key]`). The machine
   service's own fact says `SERVICE_APP=machine`. No fact says whether a service is on.
 - `scripts/mediabox-boxes/<name>.env`: one file per BOX: `MEDIABOX_NAME` (= stem = rig name),
@@ -39,6 +39,12 @@ service's on/off request goes to that service's project.
   `scripts/strih-boxes/<name>.env`: issue 1584's guard `tests/python/test_fleet_address_literals_1584.py` allows an SNV PC
   address only on its fact line, so never copy it here; the crate's fixtures use 192.0.2.x for the same reason), `MEDIABOX_DANTE_IP` (`none` | `dhcp` | an IPv4),
   `MEDIABOX_SERVICES` (must include `mediabox-status`).
+- **A display box also carries its network** (issue 1598): `MEDIABOX_LAN_MAC`, `_LAN_PREFIX`, `_LAN_GATEWAY`, `_LAN_DNS`
+  (all or none) and, with a fixed `MEDIABOX_DANTE_IP`, `MEDIABOX_DANTE_VLAN` + `_DANTE_PREFIX`. `--print net` gives them
+  to `scripts/mediabox-net.sh` (`vdisplay-install.md`). Refused on a `camera-box` or `obs` box. Its Dante address goes
+  into `machine.json` (`dante: fixed`, `dante_address`, the second of `addresses`), so a box installed before the fact
+  changed FAILs the status verify until `mediabox-status-deploy.sh --apply`.
+- `dlisten` (dstack's Dante player, `:8711`) is only DECLARED here: dstack installs it and owns its on/off.
 - The strih-boxes grammar (parsed, never sourced; every key required; unsafe characters refused).
 - `scripts/mediabox_manifest.py --box NAME --out-dir DIR` writes `DIR/services.json` (the manifest) and
   `DIR/machine.json` (the identity of contract section 2, `{name, venue, addresses}` plus `dante`:
@@ -57,7 +63,7 @@ service's on/off request goes to that service's project.
   `cambox-relay@` a strih names is on that camera. Changing one of those facts means changing both.
 - `crates/mediabox-status/tests/manifest_from_facts.rs` runs the generator over the real facts into the
   agent's own readers (`manifest.rs`, `identity.rs`), so writer and readers cannot drift.
-- `mediabox-besiedka-snv`'s address is the fixed `10.77.9.27` the network gave it (mikrotik-nlm issue 17, 14.12.2026), set on the box itself.
+- `mediabox-besiedka-snv`'s address is the fixed `10.77.9.27` the network gave it (mikrotik-nlm issue 17, 14.12.2026); `scripts/mediabox-net.sh` writes it.
 
 ## The API (contract v2)
 
@@ -90,13 +96,15 @@ service's on/off request goes to that service's project.
   through the fleet: `/home/newlevel` is 0750 on strih-snv and strih-pp, and `~/.config` is 0700 on
   strih-snv, so no group drop-in can open it to the unprivileged agent. DECIDED: the OBS user unit's
   `load` / `enabled` read `unknown` (never a guess, never a machine problem); its `active` still comes from
-  the world-readable cgroup. OBS's own health is OBS's contract status, and an OBS that does not answer
+  the world-readable cgroup. OBS's own health is OBS's contract status (`:8899/api/status`), and an OBS that does not answer
   is shown unreachable by dcontroller (contract section 7). Never widen the home's modes for this.
 - The machine judges only what belongs to no single service: identity + manifest readable (bad), a
   manifest written for another machine, a listed unit not installed, a unit not running while it starts at
   boot (`enabled` / `enabled-runtime` only: a static, indirect, linked, alias, generated or transient unit
   starts when something pulls it in), a running service whose status is unreadable (warn). A service the box does not start (disabled /
   masked) and that is not running is listed without a problem.
+- **Never judge a camera here** (issue 1600): grading `:8896/video.json` in this agent would be guessing another
+  service's health. camera-box serves its own `GET /api/status` on `:8896` (vstack repo), then its fact changes.
 - `GET /api/machines`: the bare `[{name, status_url}]` of the venue (503 `{"error"}` without a manifest).
 - `PUT /api/state`: always 400 `{"error"}` (switchable: false).
 - Section 1's floor: `GET /api/config` = `{}` with ETag `"machine-config-empty"`; `PUT /api/config` with
@@ -106,7 +114,8 @@ service's on/off request goes to that service's project.
 
 ## The unit
 
-`systemd/mediabox-status.service`: `DynamicUser=yes` with an empty `CapabilityBoundingSet`: it only
+`systemd/mediabox-status.service`: the static user `mediabox-status` (`systemd/mediabox-status.sysusers`; never
+`DynamicUser`: dbus-daemon closes a dynamic user's connection, read on every box 15.12.2026) with an empty `CapabilityBoundingSet`: it only
 reads (a `systemctl show` property read over the system bus needs no privilege, the user unit comes from
 files), and a version command named in the manifest runs unprivileged too (absolute paths only,
 `manifest.rs`). The sandbox is read-only (`ProtectSystem=strict`, `ProtectHome=read-only`, `PrivateTmp`,

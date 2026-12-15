@@ -339,15 +339,17 @@ camera_resolve() {
 # read only through cambox_intercom_mode (scripts/lib/cambox-intercom.sh). There is no default: a
 # missing, unknown or duplicate line refuses setup-device and FAILs verify-device (bc). cam7 is the first
 # `service` camera (stage 2, 6.12.2026; scripts/cambox-intercom-deploy.sh puts a live box on its line).
+# Every camera runs the service (owner 12.12.2026: one layout, one software state); only cam2 stays
+# in-program, because the rig's TEST sound plays through its headset card.
 # Assigned unconditionally, so no environment can change it.
 # shellcheck disable=SC2034  # read in a subshell by scripts/lib/cambox-intercom.sh
 CAMERA_INTERCOM_MODES="
-cam1 in-program
+cam1 service
 cam2 in-program
 cam3 service
-cam4 in-program
+cam4 service
 cam5 service
-cam6 in-program
+cam6 service
 cam7 service
 "
 

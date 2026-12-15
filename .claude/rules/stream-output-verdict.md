@@ -2,11 +2,13 @@
 paths:
   - "scripts/stream_output_verdict.py"
   - "scripts/bundle_state_output.py"
+  - "scripts/bundle_state_status.py"
   - "scripts/bundle-state-server.py"
   - "scripts/lib/event-stream-output-facet.sh"
   - "scripts/event_assert.py"
   - "tests/python/test_stream_output_verdict_1575.py"
   - "tests/python/test_bundle_state_output_1575.py"
+  - "tests/python/test_bundle_state_status_1600.py"
   - "tests/python/test_event_stream_output_1575.py"
 ---
 
@@ -61,6 +63,34 @@ this verdict, and an end-to-end claim needs `scope: end_to_end`** (a box that st
 
 Verdict: any fault = FAIL; else any unknown, or a window covering < 120 s = UNKNOWN; else PASS. The
 first 60 s after an OBS start are not counted (`OBS_START_SETTLE_S`, owner 1.12.2026).
+
+## The contract status `GET :8899/api/status` (issue 1600)
+
+The OBS of the box under dcontroller's rig-service contract v2 (`app: "obs"`, the contract's fields only).
+`scripts/bundle_state_status.py` `ObsStatus` is fed by the collector's pass with the lines it already read and
+publishes one fact dict; the request judges it from memory, without a lock. Never add a read, a gather or an
+OBS-WebSocket call for it: dcontroller reads every 2 s (an answered read is not logged, a health change is).
+
+| Seen | state / health |
+|---|---|
+| `==== Shutting down` in the newest log (closed on purpose) | off / ok |
+| the log silent > 30 s without it: seen live by this server / not | on / bad, warn |
+| no readable log, no pass yet, the last pass > 45 s ago ("je starý") | warn at least |
+| the first 60 s of an OBS run | warn |
+| no `program-render-audit` for > 30 s, or under half of the target fps | bad |
+| lagged frames, low fps or frame over budget in the last 60 s; no render line ever | warn |
+| a JPEG XS input with 0 frames: it delivered in this OBS run / it never did | bad / warn |
+| loss in the last 60 s, under 27 fps, or no window line for > 20 s | warn |
+| no JPEG XS input at all on a stream box, or on a strih whose venue has cameras | warn |
+
+- OBS up is judged by its log, not its process. Log liveness = the file's mtime (in-log times carry no date).
+- "Delivered" also comes from the cumulative `genlock-fifo audit` `received=`, so a server restart does not forget it.
+- A camera outside the venue's node list (`bundle_state_video_nodes`) is not judged, by input name or by `camera=`.
+- The program leaving a strih is judged on the stream box's input. A strih closed on purpose therefore reads bad on
+  the stream box while its OBS still runs.
+- `machine` comes only from `/etc/mediabox/machine.json` (null without it; the machine service grades that file).
+- A camera box's own status belongs to camera-box's `:8896` (vstack repo), never to `mediabox-status`.
+- The other `/api/...` paths answer 404 without the record-directory lookup (that one calls OBS-WebSocket).
 
 ## Gotchas
 

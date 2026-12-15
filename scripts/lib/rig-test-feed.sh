@@ -103,6 +103,28 @@ rig_test_feed_intercom_precheck() {
   return 0
 }
 
+if ! declare -F display_owner >/dev/null; then
+  # shellcheck source=scripts/lib/display-owner.sh
+  . "${BASH_SOURCE[0]%/*}/display-owner.sh"
+fi
+
+# rig_test_feed_display_precheck -> rig-mode TEST, on dev1, before its first state change (vstack issue 51): TEST's
+# painter takes cam2's HDMI (DRM master), so a cam2 whose fact gives the HDMI to vdisplay is refused.
+rig_test_feed_display_precheck() {
+  local owner
+  owner="$(display_owner "$RIG_TEST_FEED_BOX")" \
+    || { echo "FAIL: [vstack 51] the display owner of ${RIG_TEST_FEED_BOX} cannot be read (above); rig-mode TEST refused before any change on the rig" >&2; return 1; }
+  [ "$owner" != vdisplay ] \
+    || { echo "FAIL: [vstack 51] ${RIG_TEST_FEED_BOX} declares vdisplay (scripts/mediabox-boxes/${RIG_TEST_FEED_BOX}.env), which drives the HDMI the TEST painter needs; rig-mode TEST refused before any change on the rig. Take vdisplay off that line and run scripts/vdisplay-install.sh --apply --box ${RIG_TEST_FEED_BOX} first" >&2; return 1; }
+}
+
+# rig_test_feed_display_gate_cmds -> remote bash, the BACKSTOP on cam2: its drop-in still there although the fact no
+# longer declares vdisplay (the switch back was not applied).
+rig_test_feed_display_gate_cmds() {
+  printf 'if [ -e %q ]; then echo "FAIL: [vstack 51] vdisplay still drives %s'"'"'s HDMI: run scripts/vdisplay-install.sh --apply --box %s first; the painter was not started" >&2; exit 1; fi;\n' \
+    "$DISPLAY_OWNER_DROPIN" "$RIG_TEST_FEED_BOX" "$RIG_TEST_FEED_BOX"
+}
+
 # _rig_test_feed_service_cmds gate|pause|resume -> remote bash for cam2's declared intercom mode (issue
 # 1566); NOTHING for in-program and off, so their commands stay byte-identical. A refused mode is one
 # statement that ends the remote script (exit 1). In TEST it is only a BACKSTOP: the dev1 precheck
@@ -211,6 +233,7 @@ rig_test_feed_marker_device() {
 rig_test_feed_intercom_dropin_cmds() {
   local f q
   f="$(rig_test_feed)" || return 2
+  rig_test_feed_display_gate_cmds
   _rig_test_feed_service_cmds gate
   q="$(printf '%q' "$RIG_TEST_FEED_INTERCOM_DROPIN_LEGACY")"
   printf 'rm -f %s;\n' "$q"
@@ -245,11 +268,17 @@ rig_test_feed_burn_setenv() {
 # and hid a 28 ms video lead after the JPEG XS switch (ROZHODNUTE 6687710720 on issue 1482).
 RIG_DIRECT_AV_EXPECTED_MS="${RIG_DIRECT_AV_EXPECTED_MS:--46}"
 
-# rig_test_feed_av_expected_ms -> the A/V gate's expected offset for this feed (0 camera+monitor, the direct leg).
+# rig_test_feed_av_expected_ms -> the A/V gate's expected offset for this feed (0 camera+monitor, the direct leg)
+# plus the layout's marker lag (issue 1569: the joint picture pin waits for the dsg sound, the marker does not go
+# through dsg; 0 in the separate layout). rc 1 when the facts are neither layout. RIG_LAYOUT_ROOT = tests only.
 rig_test_feed_av_expected_ms() {
-  local f
+  local f lag base=0 here
   f="$(rig_test_feed)" || return 2
-  if [ "$f" = direct ]; then printf '%s' "$RIG_DIRECT_AV_EXPECTED_MS"; else printf '0'; fi
+  here="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)" || return 1
+  lag="$(python3 -B "$here/rig_layout.py" --root "${RIG_LAYOUT_ROOT:-${here%/*}}" marker-lag)" || return 1
+  [ "$f" != direct ] || base="$RIG_DIRECT_AV_EXPECTED_MS"
+  # awk, not $(( )): an override may carry decimals
+  awk -v a="$base" -v b="$lag" 'BEGIN { printf "%g", a + b }'
 }
 
 # rig_test_feed_painter_dropin_cmds -> remote bash (run as root on cam2, BEFORE the steady-state handoff): the

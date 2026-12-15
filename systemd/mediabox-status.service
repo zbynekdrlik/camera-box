@@ -22,9 +22,10 @@ RestartSec=2
 # Unprivileged, no capability: it only reads. `systemctl show` of system units goes over the
 # system bus, which answers a property read to anyone; the operator's user unit is read from
 # /etc/passwd, its unit files and its cgroup (never through the user manager: that is a PAM login);
-# a version command named in the manifest runs as this user too. A home the dynamic user may not
-# read makes that user unit's enablement read unknown.
-DynamicUser=yes
+# a version command named in the manifest runs as this user too. A home this user may not read makes
+# that user unit's enablement read unknown. A static user (mediabox-status.sysusers), never
+# DynamicUser: dbus-daemon closes a dynamic user's connection (read on every box 15.12.2026).
+User=mediabox-status
 CapabilityBoundingSet=
 
 # Lowest priority, never realtime: a capture, a sender or OBS on the same box always wins.

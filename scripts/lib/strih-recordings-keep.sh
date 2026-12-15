@@ -332,7 +332,7 @@ _strih_rec_keep_timer_verdict() {
       echo "PASS (rec-keep-timer) disabled, as STRIH_RECORDINGS_KEEP_TIMER declares: nothing is deleted on this box" ;;
     ready:disabled:inactive:inactive | ready:disabled:inactive:failed)
       echo "NOTE (rec-keep-timer) off and ready: setup turns it on after this verification has passed" ;;
-    *) echo "FAIL (rec-keep-timer) STRIH_RECORDINGS_KEEP_TIMER is $1, but the timer is '${enabled:-unread}' / '${active:-unread}' and the service '${svc:-unread}' -- re-run setup-strih.sh with OBS running: it turns the timer on only after its final verification has passed" ;;
+    *) echo "FAIL (rec-keep-timer) STRIH_RECORDINGS_KEEP_TIMER is $1, but the timer is '${enabled:-unread}' / '${active:-unread}' and the service '${svc:-unread}' -- run 'sudo scripts/strih-accept.sh' for this box with OBS running: it turns the timer on only after the verification has passed" ;;
   esac
 }
 

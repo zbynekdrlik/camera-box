@@ -314,8 +314,11 @@ without camera-box's consent, a known duration and a reason; problem fixes have 
 evening restreamer held the rig 65 min with an `expected_release_at` that slid on every heartbeat.
 - **Consent = `scripts/rig_lease_booking.py`.** `CEILINGS_S` is the standing consent per repo
   (restreamer 4500 s = its own 75 min answer on the ticket, songplayer 1800 s = its 17-18 min holds of
-  7.12, any other 900 s). A longer hold needs a BOOKING: `python3 scripts/rig_lease_booking.py grant
-  --repo <owner/name> --max-hold-s N --reason "…" [--run-id ID] [--valid-for-s S]` on dev1 (`list`,
+  7.12, any other 900 s). **`WINDOWS` (owner 15.12.2026): restreamer holds the rig only 00:00-07:00
+  local time**; a hold that starts outside it or would end after 07:00 is refused like one past the
+  ceiling, with `window` in the 403 and the ask. A booking with `--outside-window` is the one way past it,
+  only on the owner's word. A longer hold needs a BOOKING: `python3 scripts/rig_lease_booking.py grant
+  --repo <owner/name> --max-hold-s N --reason "…" [--run-id ID] [--valid-for-s S] [--outside-window]` on dev1 (`list`,
   `revoke <id>`). Never an HTTP grant route: the bearer token is shared with the peers. The side files
   sit in the shared sticky `/var/tmp`, so a file, lock, symlink or FIFO (opened `O_NONBLOCK`) another
   dev1 account planted, or a world-writable one, is never trusted (`scripts/rig_lease_sidecar.py`: read as empty, one stderr line;

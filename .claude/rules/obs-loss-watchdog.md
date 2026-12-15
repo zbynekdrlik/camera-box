@@ -2,6 +2,8 @@
 paths:
   - "scripts/obs-loss-alert-watchdog.py"
   - "scripts/obs_loss_decision.py"
+  - "scripts/obs_onair_change.py"
+  - "tests/python/test_onair_change_1591.py"
   - "systemd/obs-loss-alert-watchdog.*"
   - "tests/python/test_obs_loss_pager_1553.py"
 ---
@@ -48,6 +50,24 @@ loss on its own, in both rig modes. Install steps: `systemd/obs-loss-alert-watch
   another machine answering :4455 at a PP name grades the box home (the read path still refuses a
   wrong `node`). An episode whose page could not be delivered stays open across any outage and pages
   once notify works, naming its real start time: late, never lost.
+
+## The on-air change page (issue 1591, `scripts/obs_onair_change.py`)
+
+The same pass compares the served `latency_ms` of every video input and the program audio sync offset
+with the previous read, and pages a change once: `page:obs-change-<box>:…`, old -> new and the minute.
+
+- **The audio offset is in no served read and libobs logs no line for it**, so the pass asks OBS-WS one
+  `GetInputAudioSyncOffset` per box (a subprocess killed after 6 s; unread = logged, no value).
+- **Never ours:** a new `run_id` (deploy, restart) re-bases; so does a rig lease covering the box, and
+  for SNV a fresh rig heartbeat or the `rig_own_switch_mark` of `rig-mode.sh event`, at this read or the
+  previous one. A tool that writes a pin on air without the lease DOES page.
+- **Production only:** `avsync_venue_production_live`, asked only after a change was found (its cam2 ssh
+  is no loop); unknown pages. Outside a production the new value is just the next base.
+- **One page per check per 10-min bucket** is all airuleset lets through, so a later change waits in
+  `pending` for the next bucket and that page lists every step. A failed send stays pending.
+- It runs after all loss pages, so a slow read never delays one. State: `pins` in the same file; the
+  avsync watchdogs read the program delay and its last change there.
+- Stated gap: a change made inside the same minute as an OBS restart is taken as the restart's.
 
 ## Delivery
 

@@ -1417,6 +1417,8 @@ do_test() {
   require_imag_genlock_current
   # issue 1566: cam2's declared intercom mode is decided here too, before the first rig change.
   rig_test_feed_intercom_precheck || exit 1
+  # vstack issue 51: the painter needs cam2's HDMI, refused while vdisplay owns it.
+  rig_test_feed_display_precheck || exit 1
   # issue 1171: resolve the imag offline-leg decision ONCE so every imag OBS leg below (toggle_burn,
   # set_imag_test_program) skips a legitimately-absent (acked-offline+unreachable) imag instead of
   # aborting the whole TEST switch on 'No route to host'.
@@ -1962,7 +1964,11 @@ main() {
   local mode="${1:-}"
   case "$mode" in
     test)      do_test ;;
-    event)     do_event ;;
+    event)
+      # issue 1591: our own switch never pages as an on-air OBS change (do_event exits by itself).
+      rig_own_switch_mark 900 || echo "WARNING: could not mark the EVENT switch (issue 1591)" >&2
+      trap 'rig_own_switch_mark 0 || true' EXIT
+      do_event ;;
     -h|--help) usage; exit 0 ;;
     *) echo "ERROR: mode must be 'test' or 'event' (got '${mode}')" >&2; usage >&2; exit 2 ;;
   esac

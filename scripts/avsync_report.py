@@ -27,7 +27,8 @@ Vocabulary (from avsync-watchdog.ps1 / av_sync_measure.py, verified in avsync_li
 Issue 1441 (owner 28.10.2026: "nech to nebol spam ale len podstatne hlasky"): the 20-min PERIODIC
 post and the 1st-clip START post are gone. A session posts at most:
   FIRST VERDICT -- once, the first time the 20-min window holds >= 3 confident clips;
-  CHANGE        -- each SEDÍ<->NESEDÍ flip after that, once;
+  CHANGE        -- each SEDÍ<->NESEDÍ flip after that, once, and (issue 1591) a still wrong A/V once
+                   more after the operator changed the delay, with the new target;
   END           -- one summary when the session stops.
 And only a PRODUCTION session posts at all (`production`: the caller's per-pass reading of the
 venue -- SNV = rig EVENT mode, PP = every measured session, since the measurer only gets a clip
@@ -36,7 +37,7 @@ while stream-pp streams). A session latches production once any pass inside it r
 (SNV TEST-mode development streams) posts nothing, not even its END.
 
 CLI: avsync_report.py --state <json file> --rows <tsv file> [--now EPOCH] [--knob-input NAME]
-  [--production yes|no|unknown]
+  [--pins-state FILE --pins-box BOX] [--production yes|no|unknown]
   Reads the rows TSV + the JSON state, prints one message per line (UTF-8), REWRITES the state file
   in place, exits 0. A missing/garbled state file starts fresh; a missing rows file = no rows.
 """
@@ -56,11 +57,14 @@ if _HERE not in sys.path:
 # imported from the #813 decider, NEVER retyped (a divergence here would grade clips differently
 # from the run-time alarm arm that shares the same heartbeats).
 from avsync_lineup import (  # noqa: E402
+    KNOB_SETTLE_S,
     OFFSET_ALARM_MS_DEFAULT,
     OFFSET_CONF_FLOOR,
     is_measured_heartbeat,
+    knob_advice,
     parse_offset,
 )
+from obs_onair_change import read_pin  # noqa: E402
 
 try:
     from zoneinfo import ZoneInfo
@@ -77,12 +81,16 @@ SESSION_GAP_S = 600
 WINDOW_S = 1200
 # The window verdict needs at least this many CONFIDENT clips to be a real verdict (never a lone clip).
 MIN_CONFIDENT = 3
+# issue 1591: the p10..p90 spread above which the live message adds its "neistota" note (two 40 ms
+# SyncNet frames; the 12.12.2026 window spread over 64 ms is ordinary).
+WIDE_SPREAD_MS = 80
 
 DEFAULT_STATE = {
     "session_start": None,       # epoch of the current session's first measured row (None = idle)
     "production": False,         # issue 1441: the current session was read as a production (latched)
     "last_measured_epoch": None, # epoch of the last measured row seen (session-end detection)
     "last_verdict": None,        # "SEDI" | "NESEDI" | None -- last DEFINITE window verdict POSTED
+    "last_verdict_at": None,     # issue 1591: when it was posted (a later delay change re-posts NESEDI)
     "end_posted": True,          # the END message has been posted for the current/last session
     # Observability only: the max row epoch processed so far. NOT consumed for dedup (idempotency
     # comes entirely from the session state machine above, which re-derives from all fetched rows);
@@ -118,27 +126,6 @@ def _median(vals):
     if not vals:
         return None
     return _percentile(sorted(vals), 50)
-
-
-def knob_advice(offset_ms, knob_input=None):
-    """PURE (issue 1459): the operator knob advice for an A/V offset in ms (SyncNet sign: + = audio
-    leads video). With the venue's program audio input it names that input's sync offset, and more
-    audio delay fixes audio leading: + -> "ZVYS '<input>' sync offset o N", - -> "ZNIZ ...". Without
-    one (a caller not upgraded yet) it keeps the old 2ME PGM latency text. 0 -> "A/V sync OK".
-    Byte-identical in av_sync_measure.py and avsync_report.py (tests/python/
-    test_avsync_knob_advice_1459.py); no diacritics, so a ZNIZ/ZVYS grep reads it everywhere."""
-    m = int(round(offset_ms))
-    if m == 0:
-        return "A/V sync OK"
-    if knob_input:
-        return "{} '{}' sync offset o {}".format("ZVYS" if m > 0 else "ZNIZ", knob_input, abs(m))
-    return "{} '2ME PGM' latency o {}".format("ZNIZ" if m > 0 else "ZVYS", abs(m))
-
-
-def _advice(median_ms, knob_input=None):
-    """PURE: the operator knob advice for a window median, byte-parity with av_sync_measure.py's
-    own verdict text (one shared knob_advice shape)."""
-    return knob_advice(median_ms, knob_input)
 
 
 class _Row:
@@ -184,14 +171,6 @@ def _split_sessions(measured_rows):
     return sessions
 
 
-def _counts(session_rows):
-    """PURE: (N total measured, K nemerateľných, [confident offset_ms...]) for a list of measured rows."""
-    n = len(session_rows)
-    confident = [r.offset_ms for r in session_rows if r.confident]
-    k = n - len(confident)
-    return n, k, confident
-
-
 def _window_verdict(offsets):
     """PURE: (verdict, median) for a list of confident offsets in a window. verdict is
     "SEDI"/"NESEDI" when there are >= MIN_CONFIDENT clips, else None (median may still be returned
@@ -202,40 +181,43 @@ def _window_verdict(offsets):
     return ("SEDI" if abs(med) <= OFFSET_ALARM_MS_DEFAULT else "NESEDI"), med
 
 
-def _verdict_tail(verdict, median, knob_input=None):
-    """PURE: the ' -> SEDÍ' / ' -> NESEDÍ o X ms -> <advice>' suffix for a definite verdict."""
+def _after_change(rows, knob_since):
+    """PURE (issue 1591): only the rows measured with the CURRENT delay. A clip from before the last
+    change (plus the grab + SyncNet lag) must never be combined with the new value."""
+    if knob_since is None:
+        return rows
+    return [r for r in rows if r.epoch >= knob_since + KNOB_SETTLE_S]
+
+
+def _live_sentence(verdict, offsets, knob_input, knob_ms):
+    """PURE: the one sentence of a live verdict + a short note when the clips disagree widely."""
     if verdict == "SEDI":
-        return " → SEDÍ"
-    return " → NESEDÍ o {} ms → {}".format(abs(int(round(median))), _advice(median, knob_input))
-
-
-def _median_paren(offsets):
-    """PURE: 'medián +X ms (p10 +A … p90 +B)' for a non-empty confident list."""
+        return "obraz a zvuk sedia, nič nemeň."
     s = sorted(offsets)
-    med = _percentile(s, 50)
-    p10 = _percentile(s, 10)
-    p90 = _percentile(s, 90)
-    return "medián {:+d} ms (p10 {:+d} … p90 {:+d})".format(
-        int(round(med)), int(round(p10)), int(round(p90))
-    )
+    spread = _percentile(s, 90) - _percentile(s, 10)
+    note = ""
+    if spread > WIDE_SPREAD_MS:
+        note = " (neistota: merania sa líšia o {} ms)".format(int(round(spread)))
+    return knob_advice(_median(offsets), knob_input, knob_ms) + note
 
 
-def _end_message(session_rows, knob_input=None):
-    """PURE: the end-of-broadcast summary line for a whole session."""
+def _end_message(session_rows, knob_since=None):
+    """PURE: the end-of-broadcast summary, a fact with no knob advice (nobody is on air any more).
+    A delay changed DURING the session leaves only the clips after it."""
     ss = session_rows[0].epoch
     se = session_rows[-1].epoch
-    n, k, confident = _counts(session_rows)
-    head = "📐 A/V počas vysielania {}–{}: {} meraní ({} nemerateľných)".format(
-        _hm(ss), _hm(se), n, k
-    )
-    if not confident:
-        return head + " — žiadne spoľahlivé meranie, bez verdiktu"
+    head = "📐 A/V počas vysielania {}–{}: ".format(_hm(ss), _hm(se))
+    changed = knob_since is not None and ss < knob_since + KNOB_SETTLE_S and knob_since <= se
+    confident = [r.offset_ms for r in (_after_change(session_rows, knob_since) if changed else session_rows)
+                 if r.confident]
     verdict, median = _window_verdict(confident)
-    body = ", " + _median_paren(confident)
     if verdict is None:
-        # < 3 confident over the WHOLE session -- report the median but no SEDÍ/NESEDÍ verdict.
-        return head + body + " — < 3 spoľahlivé, bez verdiktu"
-    return head + body + _verdict_tail(verdict, median, knob_input)
+        return head + "{} spoľahlivé meranie{}, bez verdiktu.".format(
+            "príliš málo na" if confident else "žiadne", " po zmene oneskorenia" if changed else "")
+    if verdict == "SEDI":
+        return head + "obraz a zvuk sedeli."
+    return head + "{} o {} ms.".format(
+        "obraz meškal za zvukom" if median > 0 else "zvuk meškal za obrazom", abs(int(round(median))))
 
 
 PRODUCTION_VALUES = ("yes", "no", "unknown")
@@ -253,12 +235,14 @@ def _end_worth_posting(session_rows, st):
     return session_rows[-1].epoch - session_rows[0].epoch >= WINDOW_S
 
 
-def decide(rows, state, now_epoch, knob_input=None, production="yes"):
+def decide(rows, state, now_epoch, knob_input=None, production="yes", knob_ms=None, knob_since=None):
     """PURE: given the fetched rows [(epoch, status)...], the previous report state (a dict), and the
     evaluation time now_epoch, return (messages, new_state). IDEMPOTENT: a second call with the same
     rows and the returned state emits nothing new. See the module docstring for the message kinds.
-    knob_input (issue 1459) = the venue's program audio input the NESEDÍ advice names (None = the
-    old 2ME PGM latency text). production (issue 1441) = this pass's reading of the venue: "yes",
+    knob_input = the venue's stream program VIDEO input the advice names, knob_ms = its current delay
+    (None = unreadable: the message gives only the change), knob_since = when that delay last changed
+    (issue 1591: older clips do not count, and a verdict that still does not fit is told again with the
+    new target). production (issue 1441) = this pass's reading of the venue: "yes",
     "no" or "unknown"; anything else is read as "unknown"."""
     st = dict(DEFAULT_STATE)
     if state:
@@ -285,7 +269,7 @@ def decide(rows, state, now_epoch, knob_input=None, production="yes"):
     if st["session_start"] is not None and not st["end_posted"] and st["session_start"] != ss:
         prev = next((s for s in sessions if s[0].epoch == st["session_start"]), None)
         if prev is not None and _end_worth_posting(prev, st):
-            messages.append(_end_message(prev, knob_input))
+            messages.append(_end_message(prev, knob_since))
         st["end_posted"] = True
 
     # (2) Enter the current session's tracking on a session switch.
@@ -294,6 +278,7 @@ def decide(rows, state, now_epoch, knob_input=None, production="yes"):
         st["session_start"] = ss
         st["production"] = False
         st["last_verdict"] = None
+        st["last_verdict_at"] = None
         st["end_posted"] = False
     st["last_measured_epoch"] = se
 
@@ -307,7 +292,7 @@ def decide(rows, state, now_epoch, knob_input=None, production="yes"):
         # (4a) Session ended -> END (once), only for a production session.
         if not st["end_posted"]:
             if _end_worth_posting(last_session, st):
-                messages.append(_end_message(last_session, knob_input))
+                messages.append(_end_message(last_session, knob_since))
             st["end_posted"] = True
         return messages, st
 
@@ -316,24 +301,21 @@ def decide(rows, state, now_epoch, knob_input=None, production="yes"):
 
     # (4b) Live production -> the FIRST verdict once, then each CHANGE once.
     window = [r for r in last_session if now - WINDOW_S <= r.epoch <= now]
-    w_conf = [r.offset_ms for r in window if r.confident]
-    verdict, median = _window_verdict(w_conf)
-    if verdict is None or verdict == st["last_verdict"]:
+    w_conf = [r.offset_ms for r in _after_change(window, knob_since) if r.confident]
+    verdict, _med = _window_verdict(w_conf)
+    again = (verdict == "NESEDI" and knob_since is not None and st["last_verdict_at"] is not None
+             and knob_since > st["last_verdict_at"])
+    if verdict is None or (verdict == st["last_verdict"] and not again):
         return messages, st
-    tail = _verdict_tail(verdict, median, knob_input)
     if st["last_verdict"] is None:
-        n_win, k_win, _cw = _counts(window)
-        messages.append(
-            "📐 A/V overené {} (vysielanie): za 20 min {} meraní ({} nemerateľných), {}{}".format(
-                _hm(now), n_win, k_win, _median_paren(w_conf), tail
-            )
-        )
+        head = " (vysielanie)"
+    elif verdict != st["last_verdict"]:
+        head = ", verdikt sa zmenil"
     else:
-        messages.append(
-            "📐 A/V overené {}: verdikt sa zmenil{} (medián {:+d} ms, {} spoľahlivých)".format(
-                _hm(now), tail, int(round(median)), len(w_conf)
-            )
-        )
+        head = ", po zmene oneskorenia to stále nesedí"
+    messages.append("📐 A/V overené {}{}: {}".format(
+        _hm(now), head, _live_sentence(verdict, w_conf, knob_input, knob_ms)))
+    st["last_verdict_at"] = now
     st["last_verdict"] = verdict
     return messages, st
 
@@ -384,8 +366,10 @@ def main(argv=None):
     ap.add_argument("--rows", required=True, help="path to the TSV rows file (<epoch>\\t<status>)")
     ap.add_argument("--now", type=int, default=None, help="evaluation epoch (default: time.time())")
     ap.add_argument("--knob-input", default=None,
-                    help="issue 1459: the venue's program audio input the advice names "
-                         "(absent = the old 2ME PGM latency text)")
+                    help="the venue's stream program video input, the knob the advice names")
+    ap.add_argument("--pins-state", default=None,
+                    help="issue 1591: the dev1 OBS pager state holding the knob's current value")
+    ap.add_argument("--pins-box", default=None, help="the venue's stream box in that state")
     ap.add_argument("--production", default="yes", choices=PRODUCTION_VALUES,
                     help="issue 1441: is the venue in a production this pass "
                          "(no = development, nothing is posted for the session)")
@@ -394,8 +378,9 @@ def main(argv=None):
     now = args.now if args.now is not None else int(time.time())
     rows = _read_rows(args.rows)
     state = _read_state(args.state)
+    knob_ms, knob_since = read_pin(args.pins_state, args.pins_box, args.knob_input, now)
     messages, new_state = decide(rows, state, now, knob_input=args.knob_input,
-                                 production=args.production)
+                                 production=args.production, knob_ms=knob_ms, knob_since=knob_since)
     for m in messages:
         sys.stdout.write(m + "\n")
     _write_state(args.state, new_state)

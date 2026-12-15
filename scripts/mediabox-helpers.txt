@@ -13,6 +13,7 @@ scripts/bundle_state_host.py
 scripts/bundle_state_log.py
 scripts/bundle_state_output.py
 scripts/bundle_state_serverlog.py
+scripts/bundle_state_status.py
 scripts/bundle_state_vban.py
 scripts/bundle_state_video.py
 scripts/bundle_state_video_nodes.py
@@ -26,6 +27,7 @@ scripts/dantesync-version-gate.sh
 scripts/dantesync_fleet.py
 scripts/dantesync_fleet_scan.py
 scripts/drm_output_config.py
+scripts/dstack-leg-filter.pin
 scripts/dstack-nic-standard.pin
 scripts/dtray-release.pin
 scripts/e2e_measurement_pins.py
@@ -53,6 +55,7 @@ scripts/lib/cambox-intercom-release.sh
 scripts/lib/cambox-intercom-switch.sh
 scripts/lib/cambox-intercom.sh
 scripts/lib/cambox-jxs-target.sh
+scripts/lib/cambox-live-target.sh
 scripts/lib/cambox-offline-ack.sh
 scripts/lib/cambox-ro-units.sh
 scripts/lib/cambox-tally.sh
@@ -66,9 +69,11 @@ scripts/lib/dantesync-date-daily.sh
 scripts/lib/dantesync-fleet.sh
 scripts/lib/dantesync-install.sh
 scripts/lib/display-gpu.sh
+scripts/lib/display-owner.sh
 scripts/lib/drm-output-audio.sh
 scripts/lib/dscp-nft.sh
 scripts/lib/dstack-pinned.sh
+scripts/lib/dsync-box-install.sh
 scripts/lib/dsync-iface.sh
 scripts/lib/dsync-release.sh
 scripts/lib/dsync-swap.sh
@@ -84,6 +89,8 @@ scripts/lib/intercom-tray.sh
 scripts/lib/interkom-audio.sh
 scripts/lib/log-bound.sh
 scripts/lib/log-diet.sh
+scripts/lib/mediabox-dsync.sh
+scripts/lib/mediabox-net.sh
 scripts/lib/mediabox-status.sh
 scripts/lib/mgmt-liveness.sh
 scripts/lib/ndi-alive.sh
@@ -121,6 +128,7 @@ scripts/lib/strih-box-jxs-resend-facts.sh
 scripts/lib/strih-box-recordings-facts.sh
 scripts/lib/strih-dante-cpu-leftovers.sh
 scripts/lib/strih-dante-input.sh
+scripts/lib/strih-dante-leg-filter.sh
 scripts/lib/strih-dante-ptp.sh
 scripts/lib/strih-follow.sh
 scripts/lib/strih-intercom-release.sh
@@ -133,12 +141,16 @@ scripts/lib/strih-program-audio.sh
 scripts/lib/strih-session-apps.sh
 scripts/lib/strih-stream-monitor.sh
 scripts/lib/strih-user-home.sh
+scripts/lib/strih-vban-leg-move.sh
+scripts/lib/strih-vban-leg.sh
 scripts/lib/strih-x-display.sh
 scripts/lib/tally-firmware.sh
 scripts/lib/tally-release.sh
 scripts/lib/timesync-authority.sh
 scripts/lib/udev-camera-box.sh
 scripts/lib/v4l2-neutral.sh
+scripts/lib/vdisplay-cambox.sh
+scripts/lib/vdisplay-install.sh
 scripts/lib/win-ssh-exec.sh
 scripts/measurement_audio_meter_probe.py
 scripts/mediabox-boxes/cam1.env
@@ -153,10 +165,13 @@ scripts/mediabox-boxes/stream-pp.env
 scripts/mediabox-boxes/stream-snv.env
 scripts/mediabox-boxes/strih-pp.env
 scripts/mediabox-boxes/strih-snv.env
+scripts/mediabox-dante-filter.sh
 scripts/mediabox-dante-lease.py
+scripts/mediabox-net.sh
 scripts/mediabox-services/bkshading-relay.env
 scripts/mediabox-services/bkshading-service.env
 scripts/mediabox-services/camera-box.env
+scripts/mediabox-services/dlisten.env
 scripts/mediabox-services/dsync.env
 scripts/mediabox-services/intercom-cambox.env
 scripts/mediabox-services/intercom-hub.env
@@ -205,6 +220,11 @@ scripts/strih_satellite_watch.py
 scripts/strih_scenes.py
 scripts/strih_stream_monitor.py
 scripts/tally-release.pin
+scripts/vdisplay-install.sh
+scripts/vdisplay-release.pin
+scripts/vdisplay-screens.txt
+scripts/vdisplay_cambox_grade.py
+scripts/vdisplay_readback.py
 scripts/verify-device.sh
 scripts/youtube_leg_proc.py
 scripts/youtube_leg_ticks.py
@@ -216,6 +236,7 @@ systemd/dsync-tray.service
 systemd/dtray.service
 systemd/intercom-tray.service
 systemd/mediabox-status.service
+systemd/mediabox-status.sysusers
 systemd/obs-box-cpu-latency.service
 systemd/program-audio-sampler.strih-snv.service
 systemd/strih-browser-keeper.service

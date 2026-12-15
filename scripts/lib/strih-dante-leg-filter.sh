@@ -25,7 +25,8 @@
 # verify item 9 (strih_dante_leg_filter_grade): `(dante-leg) files|filter|avahi|old table` rows.
 #
 # Seams: STRIH_DANTE_LEG_ROOT (the checkout), STRIH_DANTE_LEG_PIN_FILE, STRIH_DANTE_LEG_CACHE (the release
-# dir, default <root>/dstack-release), STRIH_DANTE_LEG_URL (the raw base; tests file://), STRIH_DANTE_LEG_ETC
+# dir, default <root>/dstack-release), STRIH_DANTE_LEG_RERUN (what a FAIL row says to re-run, default setup-strih.sh
+# step 13; scripts/mediabox-dante-filter.sh sets its own), STRIH_DANTE_LEG_URL (the raw base; tests file://), STRIH_DANTE_LEG_ETC
 # (/etc/dstack), STRIH_DANTE_LEG_UNIT_FILE, STRIH_DANTE_AVAHI_CONF; nft / unshare / systemctl from PATH.
 
 STRIH_DANTE_LEG_UNIT=dstack-dante-leg-filter.service
@@ -286,7 +287,7 @@ strih_dante_leg_filter_grade() {
       || bad_files="${bad_files}${bad_files:+, }${f}"
   done
   if [ -n "$bad_files" ]; then
-    bad "(dante-leg) files: ${etc}/ ${bad_files} missing or not the pinned bytes (scripts/dstack-leg-filter.pin) -- re-run setup-strih.sh step 13"
+    bad "(dante-leg) files: ${etc}/ ${bad_files} missing or not the pinned bytes (scripts/dstack-leg-filter.pin) -- re-run ${STRIH_DANTE_LEG_RERUN:-setup-strih.sh step 13}"
   else
     ok "(dante-leg) files: ${etc}/dante-leg.nft + dante-leg-notrack.nft = dstack $(strih_dante_leg_filter_tag "$root" 2>/dev/null)"
   fi
@@ -297,7 +298,7 @@ strih_dante_leg_filter_grade() {
        || [ "$(cat "$uf" 2>/dev/null)" != "$(strih_dante_leg_filter_unit_text "$ifc" "$etc")" ] \
        || [ "$(systemctl is-enabled "$STRIH_DANTE_LEG_UNIT" 2>/dev/null || true)" != enabled ] \
        || ! systemctl is-active -q "$STRIH_DANTE_LEG_UNIT" 2>/dev/null; then
-    bad "(dante-leg) filter: tables inet ${STRIH_DANTE_LEG_TABLES[*]} are not the pinned files live on ${ifc}, or ${STRIH_DANTE_LEG_UNIT} is not as rendered, enabled + active (a reboot would leave the leg open) -- re-run setup-strih.sh step 13"
+    bad "(dante-leg) filter: tables inet ${STRIH_DANTE_LEG_TABLES[*]} are not the pinned files live on ${ifc}, or ${STRIH_DANTE_LEG_UNIT} is not as rendered, enabled + active (a reboot would leave the leg open) -- re-run ${STRIH_DANTE_LEG_RERUN:-setup-strih.sh step 13}"
   else
     ok "(dante-leg) filter: ${STRIH_DANTE_LEG_UNIT} enabled + active, dstack's two tables live on ${ifc} as pinned"
   fi
@@ -305,7 +306,7 @@ strih_dante_leg_filter_grade() {
   if [ ! -f "$conf" ]; then
     note "(dante-leg) avahi: no ${conf} (avahi not installed): nothing announces on ${ifc}"
   elif ! strih_dante_avahi_denies "$ifc" < "$conf"; then
-    bad "(dante-leg) avahi: ${conf} [server] deny-interfaces does not list ${ifc} -- re-run setup-strih.sh step 13"
+    bad "(dante-leg) avahi: ${conf} [server] deny-interfaces does not list ${ifc} -- re-run ${STRIH_DANTE_LEG_RERUN:-setup-strih.sh step 13}"
   else
     ts="$(systemctl show -p ActiveEnterTimestamp --value --timestamp=unix avahi-daemon.service 2>/dev/null || true)"
     ts="${ts#@}"; mt="$(stat -c %Y "$conf" 2>/dev/null || echo 0)"
@@ -326,7 +327,7 @@ strih_dante_leg_filter_grade() {
     if [ -e "$f" ]; then left="${left}${left:+, }${f}"; fi
   done
   if [ -n "$left" ]; then
-    bad "(dante-leg) old table: our per-box vban_dante70 filter is left (${left}) -- re-run setup-strih.sh step 13"
+    bad "(dante-leg) old table: our per-box vban_dante70 filter is left (${left}) -- re-run ${STRIH_DANTE_LEG_RERUN:-setup-strih.sh step 13}"
   else
     ok "(dante-leg) old table: no vban_dante70 table, unit or file left"
   fi

@@ -515,19 +515,18 @@ from `avsync_lineup.py` (single source of truth, never retyped). A SESSION start
 clip is CONFIDENT when its status parses `AV offset ±N fr (±X ms) conf C` with `C ≥ floor` (a
 `conf 3.2` clip is "nemerateľné", a `conf 5.4` clip is a verdict); the WINDOW verdict = the median
 offset of the confident clips in the last 1200 s, needing ≥ 3 clips, SEDÍ when `|median| ≤ 30 ms`
-else NESEDÍ with the knob advice (`knob_advice`, byte-identical with `av_sync_measure.py`; since
-issue 1459 `ZVYS/ZNIZ '<program audio input>' sync offset o |median|`, below). `decide` is IDEMPOTENT — a re-run with the same rows emits nothing new (the
+else NESEDÍ with the operator sentence (`knob_advice`, issue 1591, below). `decide` is IDEMPOTENT — a re-run with the same rows emits nothing new (the
 persisted state dedups). Times are Europe/Bratislava local.
 
 **The message kinds (Slovak, phone-readable, each `📐 A/V …`), since issue 1441 (owner 28.10.2026:
 "nech to nebol spam ale len podstatne hlasky ktore niecomu pomahaju"):**
 - **FIRST VERDICT** — once, the first time the 20-min window holds ≥ 3 confident clips:
-  `📐 A/V overené HH:MM (vysielanie): za 20 min N meraní (K nemerateľných), medián +X ms (p10 … p90) → SEDÍ`
-  (or `… → NESEDÍ o X ms → ZVYS 'mbc' sync offset o X`).
-- **CHANGE** — each SEDÍ↔NESEDÍ flip after that, once.
+  `📐 A/V overené HH:MM (vysielanie): <the one sentence, issue 1591>`.
+- **CHANGE** — each SEDÍ↔NESEDÍ flip after that, once; and a still wrong A/V once more after the
+  operator changed the delay (the new target, issue 1591).
 - **END** — at session end, only when the session posted a verdict or ran at least one window
   (a few-minute blip before the real broadcast has none):
-  `📐 A/V počas vysielania HH:MM–HH:MM: N meraní (K nemerateľných), medián +X ms, p10 … p90 → SEDÍ/NESEDÍ`.
+  `📐 A/V počas vysielania HH:MM–HH:MM: obraz a zvuk sedeli.` / `… zvuk meškal za obrazom o X ms.`
 - The 1st-clip START and the 20-min PERIODIC are gone (they were 52 of the 62 posts in 48 h).
 
 **Only a production posts (issue 1441).** `scripts/lib/avsync-production.sh` decides per venue:
@@ -604,7 +603,7 @@ venue's stream, SNV and PP today, from ONE table.
 
 - One row per venue, `venue|box|host|key`. Accessors: `avsync_venue_rtmp_url`, `avsync_venue_ws_host`,
   `avsync_venue_box`, `avsync_venue_label` (`SNV`/`PP`), `avsync_venue_heartbeat_file`,
-  `avsync_venue_audio_input` (issue 1459, below), `avsync_selected_venues` (`AVSYNC_VENUES`
+  `avsync_venue_video_input` (issue 1591, below), `avsync_selected_venues` (`AVSYNC_VENUES`
   narrows), `avsync_watchdog_venues HOST`.
 - **Derived, never typed.** A Linux stream box = a fact file `scripts/strih-boxes/<box>.env` with
   `STRIH_ROLE=stream` (venue = `STRIH_VENUE`, stream key = the box name, the issue-1436 convention). It
@@ -711,29 +710,33 @@ measurer per venue, the symlink, the flock, the template, the installer),
 remote command, `OBS_FLEET_HOME` pinning which traveling box is home). The Rust behavioral harnesses
 pin `AVSYNC_HEARTBEAT_HOST=stream` (legacy venue only) or the PP box away, so they stay off the network.
 
-# The advice names the venue's PROGRAM AUDIO sync offset (issue 1459)
+# The A/V message = one sentence, the knob is the program VIDEO delay (issue 1591)
 
-The SyncNet advice used to say `ZNIZ/ZVYS '2ME PGM' latency` at every venue. That is the video
-knob of the SNV Windows era; the operator aligns A/V on the program audio input. One PP/SNV design:
+On 12.12.2026 the operator read `ZNIZ 'mbc' sync offset o 120` and moved the program video delay the
+wrong way on air (893 -> 773). The issue-1459 audio knob is gone: the audio keeps its delay for the
+sample resend reserve, the operator always turns `JXS PGM src`.
 
-- **The knob** = the venue stream box's fact `STRIH_PROGRAM_AUDIO_INPUT` (stream-snv `mbc`, stream-pp
-  `Zvuk z mixu`), read by `avsync_venue_audio_input VENUE` from `scripts/strih-boxes/<box>.env` with
-  the loader's own `strih_box_parse_file`. Empty (rc 0) for a box with no fact file (a declared
-  Windows row), a `none` fact or an unparseable file; rc 1 for a venue with no row.
-- **The text** (`knob_advice(offset_ms, knob_input)`, byte-identical in `av_sync_measure.py` and
-  `avsync_report.py`, pinned by `inspect.getsource` equality): SyncNet + (audio LEADS video) ->
-  `ZVYS '<input>' sync offset o N` (more audio delay); SyncNet - -> `ZNIZ '<input>' sync offset o N`;
-  0 -> `A/V sync OK`. Note the sign is the OPPOSITE of the old video knob (more latency fixed video
-  leading). No input -> the old `2ME PGM` latency text, so an un-upgraded caller keeps working.
-- **The plumbing:** `avsync-measure-dev2.sh` `resolve_venue_config` derives `KNOB_INPUT` (env
-  `AVSYNC_MEASURE_KNOB_INPUT` wins) and `run_measure` passes `--knob-input` to `av_sync_measure.py`
-  only when it is set; the dev1 `run_report_pass` passes the same accessor's value to
-  `avsync_report.py --knob-input`. The lineup offset alarm forwards the verdict text verbatim
-  (`offset_advice_from_status`), so it names the new knob with no change.
+- **The text** (`knob_advice(offset_ms, knob_input, current_ms)`, byte-identical in `av_sync_measure.py`
+  (standalone on dev2) and `avsync_lineup.py`, which `avsync_report.py` imports):
+  `Zvuk mešká za obrazom o 120 ms: na stream OBS treba PRIDAŤ 120 ms oneskorenia obrazu „JXS PGM src“,
+  z 893 ms na 1013 ms.` / `Obraz mešká za zvukom o 80 ms: … UBRAŤ 80 ms …, z 893 ms na 813 ms.`
+- **The sign:** SyncNet `offset = vshift - argmin`, image i matches audio i - offset: + = audio leads, - =
+  the sound is late. A larger `genlock_latency_ms` shows an OLDER frame = the picture later. So
+  `target = current - offset`. Never edit it without `tests/python/test_avsync_message_1591.py`.
+- **No guessed target:** the current value comes from the OBS pager state (`obs_onair_change.read_pin`,
+  `--pins-state/--pins-box`, obs-loss-watchdog.md). Not readable or older than 5 min = the message says
+  so and gives only the change; a target outside 3..2000 ms is never proposed.
+- **A clip from before a delay change never counts** (`KNOB_SETTLE_S` 240 s after the last change: the
+  dev2 record is written after the grab and SyncNet). Old clips + the new value would ask for 1133
+  after a correct 893 -> 1013. Same rule in the report, the END and the lineup offset alarm.
+- **The knob input** = `avsync_venue_video_input VENUE`: `JXS PGM src` when the box fact
+  `STRIH_JXS_PROGRAM_PORT` is a port, else `NDI 2ME PGM`. dev2 prints the same sentence without a value
+  (it cannot know it); dev1 never copies the dev2 text.
+- "neistota" is added only when the window's clips spread over more than 80 ms (two SyncNet frames).
 - **Rollout:** re-run `scripts/avsync-dev2-install.sh --install` from the merged checkout (it ships the
   measurer, `av_sync_measure.py`, the libs and the fact files; the template unit needs no change).
-  Until then dev2 prints the old text; the dev1 report already names the new knob after the merge.
-- Tests: `tests/python/test_avsync_knob_advice_1459.py`.
+  Until then dev2 logs the old text; no dev1 message uses it.
+- Tests: `tests/python/test_avsync_message_1591.py` (text, sign), `test_avsync_knob_advice_1459.py` (plumbing).
 - **Sourcing the measurer in a test:** `avsync-measure-dev2.sh` parses its own argv even when sourced,
   so a `bash -c 'script' harness A B` that passes values as positional args must take them first and
   `set --` before the `.` line (else `unknown arg`, exit 2).

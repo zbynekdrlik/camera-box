@@ -163,6 +163,20 @@ class _Clock:
         return _dt.datetime.combine(self.base + _dt.timedelta(days=self.days),
                                     _dt.time(h, mi, s, frac)).astimezone()
 
+    def start_at_tail(self, lines, written):
+        """Issue 1600: LINES are a log's tail (it was not read from its start), last WRITTEN (epoch): set the
+        day of the first one, or every line after a midnight the tail does not show is dated a day back."""
+        sods = [int(m.group(1)) * 3600 + int(m.group(2)) * 60 + int(m.group(3))
+                for m in map(_TS.match, lines) if m]
+        if not sods or self.base is None:
+            return
+        end = _dt.datetime.fromtimestamp(written)
+        # the last line's own day: within half a day of the file's write time
+        last = end.date() + _dt.timedelta(
+            days=round((end.hour * 3600 + end.minute * 60 + end.second - sods[-1]) / 86400))
+        crossed = sum(b + 43200 < a for a, b in zip(sods, sods[1:]))
+        self.days = max(0, (last - self.base).days - crossed)
+
     def iso(self, line):
         t = self.when(line)
         return t.isoformat(timespec="milliseconds") if t is not None else None
@@ -343,6 +357,10 @@ class VideoFollower:
                 if cursor.cut_start:
                     for line in _head_lines(cursor.path, self.head_bytes):
                         self._note_cap(line)
+                    try:
+                        self.clock.start_at_tail(lines, os.path.getmtime(cursor.path))
+                    except OSError:
+                        pass  # the log was removed under the read: the next pass starts over
             for line in lines:
                 self.feed_line(line)
 
