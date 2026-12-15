@@ -27,6 +27,7 @@ box | scripts/obs-self-heal-install.sh
 box | scripts/rt-kernel-upgrade.sh
 box | scripts/rustdesk-password-apply.sh
 box | scripts/setup-*.sh
+box | scripts/strih-accept.sh
 box | scripts/tally-*.sh
 box | scripts/test-create-usb-qemu-boot.sh
 box | scripts/test-usb-grub-boot.sh
