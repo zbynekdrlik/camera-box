@@ -303,7 +303,8 @@ print(" ".join([name, *addrs]))' "$ident" 2>/dev/null)"; then
 # answer (JSON; empty = no answer) against this box's machine (tally_machine_identity's words):
 #   `on|off <name> <address,...>`  contract 2, a state, machine.name = NAME and every ADDR among
 #                                  machine.addresses (machine.json may add more: a DHCP Dante address);
-#   `fail <reason>`                otherwise, the reason named (a text from the box never breaks the line).
+#   `fail <reason>`                otherwise, the reason named (a text from the box never breaks the line);
+#                                  JSON `HTTP <code>` (the reader's mark of an HTTP error) = `fail answers HTTP <code>`.
 # Always rc 0. Pure.
 tally_contract_grade() {
   python3 -I -c 'import json, sys
@@ -317,6 +318,9 @@ if not name:
     out("fail no machine identity to grade against")
 if not raw.strip():
     out("fail does not answer")
+words = raw.split()
+if len(words) == 2 and words[0] == "HTTP" and words[1].isdigit() and len(words[1]) == 3:
+    out("fail answers HTTP %s" % words[1])
 try:
     j = json.loads(raw)
 except ValueError:

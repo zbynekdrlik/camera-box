@@ -51,9 +51,11 @@
 #       (tally-lights) /state lists the joined lights: FAIL when two lights claim one tally id (both
 #                     show the same camera), else OK naming each light and its firmware;
 #       (tally-contract) issue 1606: GET :9247/api/status answers contract 2, a state and this box's
-#                     machine (tally_contract_grade). A service switched OFF through the contract is a
-#                     NOTE, and so are (tally-port), (tally-lights) and (tally-obs): off stops the OBS
-#                     client and the :9240 relay by design (contract section 3).
+#                     machine (tally_contract_grade); an HTTP error is named by its code. A service
+#                     switched OFF through the contract is a WARN (a legal state, never a FAIL, but no
+#                     light can light: the caller's warn(), verify-strih counts it in its summary), and
+#                     (tally-port), (tally-lights), (tally-obs) are NOTEs: off stops the OBS client and
+#                     the :9240 relay by design (contract section 3).
 #
 # Test seams (tests/python/test_strih_tally_install_1417.py): STRIH_TALLY_FW_ROOT (a prefix for the
 # firmware dir + conf, empty), STRIH_TALLY_PREFIX
@@ -102,13 +104,19 @@ strih_tally_unit_text() {
   [[ "$user" =~ ^[a-z_][a-z0-9_-]*$ ]] || { echo "strih-tally: '${user}' is not a user name" >&2; return 1; }
   n="$(grep -c '^ExecStart=' "$tpl" || true)"
   [ "$n" = 1 ] || { echo "strih-tally: ${tpl} must hold exactly one ExecStart= line (found ${n}, issue 1606)" >&2; return 1; }
+  if grep -qE '^ExecStart=.*\\[[:space:]]*$' "$tpl"; then
+    echo "strih-tally: ${tpl}'s ExecStart= continues on the next line (a trailing backslash): the machine options would land on its first line only (issue 1606)" >&2
+    return 1
+  fi
   for opt in --machine-name --machine-address --state-file; do
     if grep -qE "^ExecStart=.*[[:space:]]${opt}([[:space:]=]|\$)" "$tpl"; then
       echo "strih-tally: the release's ExecStart sets ${opt} itself: camera-box would give it twice (issue 1606)" >&2
       return 1
     fi
   done
-  [[ "$flags" =~ ^--machine-name\ [a-z0-9-]+(\ --machine-address\ [0-9.]+)+$ ]] \
+  # the explicit characters of tally_machine_flags_of: a range like [a-z] matches an accented letter
+  # under en_US.UTF-8
+  [[ "$flags" =~ ^--machine-name\ [abcdefghijklmnopqrstuvwxyz0123456789-]+(\ --machine-address\ [0123456789.]+)+$ ]] \
     || { echo "strih-tally: '${flags}' are not the machine options (issue 1606)" >&2; return 1; }
   sed -e "s/^User=@USER@\$/User=${user}/" -e "s/^\(ExecStart=.*\)\$/\1 ${flags}/" "$tpl"
 }
@@ -314,12 +322,16 @@ else:
 }
 
 # strih_tally_contract_read URL -> the body of GET URL (the contract's /api/status, issue 1606) on one
-# line; EMPTY when nothing answers (or an HTTP error). Always rc 0.
+# line; `HTTP <code>` for an HTTP error answer (tally_contract_grade names it); EMPTY when nothing
+# answers. Always rc 0.
 strih_tally_contract_read() {
-  python3 -c 'import sys, urllib.request
+  python3 -c 'import sys, urllib.error, urllib.request
 try:
     with urllib.request.urlopen(sys.argv[1], timeout=3) as r:
         body = r.read(65536).decode("utf-8", "replace")
+except urllib.error.HTTPError as e:
+    print("HTTP %d" % e.code)
+    sys.exit(0)
 except Exception:
     sys.exit(0)
 print(" ".join(body.splitlines()))' "${1:?url required}" 2>/dev/null || true
@@ -388,8 +400,9 @@ _strih_tally_grade_rows_from() {
       [ "$st" = ok ] || bad_files="${bad_files} $(basename "$rel")=${st}"
     done
     # the same text the install writes: one trailing newline (`$(...)` strips them, printf adds one)
-    if flags="$(strih_tally_machine_flags "$repo" 2>/dev/null)" \
-      && text="$(strih_tally_unit_text "$svc" "$user" "$flags" 2>/dev/null)" && printf '%s\n' "$text" > "$tmp"; then
+    if ! flags="$(strih_tally_machine_flags "$repo" 2>/dev/null)"; then
+      st=machine-identity-unreadable
+    elif text="$(strih_tally_unit_text "$svc" "$user" "$flags" 2>/dev/null)" && printf '%s\n' "$text" > "$tmp"; then
       st="$(strih_session_app_file_state "${unitdir}/${STRIH_TALLY_UNIT}" "$tmp")"
     else
       st=template-broken
@@ -434,7 +447,7 @@ _strih_tally_grade_rows_from() {
   off_why="strih-tally is switched off (${curl_c} reads state off, issue 1606)"
   case "$cword" in
     on) crow="OK|(tally-contract) ${curl_c} answers contract 2, state on, machine ${n} (${addrs}) -- dcontroller's Map can place and switch it (issue 1606)" ;;
-    off) crow="NOTE|(tally-contract) ${curl_c} answers contract 2, state OFF, machine ${n} (${addrs}): switched off through PUT /api/state (dcontroller); the OBS client, the :9240 relay and the lights' link stop by design, so those rows are not graded -- PUT {\"state\": \"on\"} switches it on (issue 1606)" ;;
+    off) crow="WARN|(tally-contract) ${curl_c} answers contract 2, state OFF, machine ${n} (${addrs}): no tally light can light -- switched off through PUT /api/state (dcontroller; the API takes no token) and kept across a reboot (StateDirectory); the OBS client, the :9240 relay and the lights' link stop by design, so those rows are not graded -- PUT {\"state\": \"on\"} switches it on (issue 1606)" ;;
     *) crow="FAIL|(tally-contract) ${curl_c} ${cgrade#fail } -- the contract API of the tally release ${tag} (rig_contract.py beside strih_tally.py, the unit's --machine-name): re-run setup-strih.sh step 16f, journalctl -u ${STRIH_TALLY_UNIT} (issue 1606)" ;;
   esac
 
@@ -519,8 +532,9 @@ _strih_tally_grade_rows_from() {
 
 strih_tally_row_count() { printf '7'; }
 
-# strih_tally_grade_report REPO DESKTOP_USER -> print the rows through the CALLER's ok / note / bad
-# functions (verify-strih). rc 1 unless the grader printed every row.
+# strih_tally_grade_report REPO DESKTOP_USER -> print the rows through the CALLER's ok / note / warn /
+# bad functions (verify-strih; a caller without warn() gets a `WARN:` note, never a FAIL). rc 1 unless
+# the grader printed every row.
 strih_tally_grade_report() {
   local st d rows=0
   while IFS='|' read -r st d; do
@@ -529,6 +543,7 @@ strih_tally_grade_report() {
     case "$st" in
       OK) ok "$d" ;;
       NOTE) note "$d" ;;
+      WARN) if declare -F warn >/dev/null; then warn "$d"; else note "WARN: $d"; fi ;;
       *) bad "$d" ;;
     esac
   done < <(strih_tally_grade_rows "$@")

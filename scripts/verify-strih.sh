@@ -65,6 +65,8 @@ FAILS=0
 ok()   { echo -e "  ${GREEN}PASS${NC} $1"; }
 bad()  { echo -e "  ${RED}FAIL${NC} $1"; FAILS=$((FAILS+1)); }
 note() { echo -e "  ${YELLOW}NOTE${NC} $1"; }
+WARNS=0   # issue 1606: a legal state that needs a look (strih-tally switched off): counted, named in the summary, never a FAIL
+warn() { echo -e "  ${YELLOW}WARN${NC} $1"; WARNS=$((WARNS+1)); }
 
 WS_HOST="${OBS_WS_HOST:-127.0.0.1}"
 GENLOCK_DIR="${STRIH_GENLOCK_DIR:-/opt/obs-genlock}"   # installed bundle root (setup-strih.sh step 4)
@@ -953,6 +955,7 @@ fi
 obs_box_gpu_perf_grade_report "${STRIH_LX_USER:-newlevel}"   # 32b) always rc 0, every row via ok/bad/note; issue 1569: GPU at P0 under load (scripts/lib/obs-box-gpu-perf.sh)
 # (item 33, the strih-only rtprio-off check, is the baseline `rtprio` row of item 32 now -- issue 1357.)
 echo ""
+if [ "$WARNS" -gt 0 ]; then echo -e "${YELLOW}=== verify-strih.sh: ${WARNS} WARN(s) above: legal states that need a look ===${NC}"; fi
 if [ "$FAILS" -eq 0 ]; then
   echo -e "${GREEN}=== verify-strih.sh: ALL CLEAR ===${NC}"; exit 0
 else
