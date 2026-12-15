@@ -21,7 +21,7 @@ resolver = "2"
 members = ["crates/mediabox-status"]
 
 [workspace.package]
-version = "1.8.36"
+version = "1.8.35"
 
 [lib]
 name = "camera_box"
