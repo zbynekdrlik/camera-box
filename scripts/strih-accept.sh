@@ -18,8 +18,15 @@ BOX="$(strih_box_cli_box "$@")" || { echo "usage: strih-accept.sh [--box <name>]
 strih_box_load "$BOX" || { echo "strih-accept: the facts of box '$BOX' do not load (above)" >&2; exit 2; }
 BOX="$(strih_box_loaded_name)"
 
-if [ "$(systemctl is-enabled "$STRIH_REC_KEEP_TIMER_UNIT" 2>/dev/null || true)" = enabled ]; then
+enabled="$(systemctl is-enabled "$STRIH_REC_KEEP_TIMER_UNIT" 2>/dev/null || true)"
+active="$(systemctl is-active "$STRIH_REC_KEEP_TIMER_UNIT" 2>/dev/null || true)"
+if [ "$enabled" = enabled ] && [ "$active" = active ] && [ "$(strih_recordings_keep_timer)" = enabled ]; then
   exec "${HERE}/verify-strih.sh" --box "$BOX"
+fi
+# half on (stopped by hand), or on although the facts say off: off first, then the same way as a new box
+if [ "$enabled" = enabled ] || [ "$active" = active ]; then
+  systemctl disable "$STRIH_REC_KEEP_TIMER_UNIT" && systemctl stop "$STRIH_REC_KEEP_TIMER_UNIT" \
+    || { echo "strih-accept: the recordings timer of ${BOX} could not be turned off first" >&2; exit 1; }
 fi
 STRIH_REC_KEEP_SETUP=ready "${HERE}/verify-strih.sh" --box "$BOX" || exit 1
 strih_recordings_keep_turn_on || { echo "strih-accept: ${BOX} passed, but the recordings rule could not be turned on and is off (above)" >&2; exit 1; }

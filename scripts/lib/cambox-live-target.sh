@@ -157,6 +157,23 @@ cambox_live_run_program() {
   if [ "$rc" = 255 ]; then
     echo "WARNING: the connection to $CAMERA was lost: its program may still run and read ${REMOTE_STAGE:-its stage}, left there (tmpfs)" >&2
     REMOTE_STAGE=""
+    cambox_live_wait_lost_program
   fi
   return "$rc"
+}
+
+# After a lost connection the rig lease (the caller's EXIT trap) must outlive the program on the camera:
+# asked until no `bash -s` of root runs there, at most CAMBOX_LIVE_LOST_WAIT_S (default 180).
+cambox_live_wait_lost_program() {
+  local t0="$SECONDS" rc
+  while [ $((SECONDS - t0)) -lt "${CAMBOX_LIVE_LOST_WAIT_S:-180}" ]; do
+    rc=0
+    cambox_live_ssh "pgrep -u 0 -fx 'bash -s' >/dev/null" </dev/null 2>/dev/null || rc=$?
+    if [ "$rc" = 1 ]; then
+      echo "$CAMERA answers again and its program has ended; its outcome is unknown, so run --apply again" >&2
+      return 0
+    fi
+    sleep "${CAMBOX_LIVE_LOST_POLL_S:-5}"
+  done
+  echo "WARNING: $CAMERA gave no sign that its program ended; check it before anything else uses it" >&2
 }

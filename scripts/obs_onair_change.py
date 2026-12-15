@@ -12,8 +12,10 @@ OBS once a minute anyway; this module compares what it read with the previous pa
     request per pass (`read-audio` below, the caller bounds it).
 
 `observe()` is the pure diff. A change counts only inside ONE OBS run (a restart or a deploy has a new
-`run_id` and re-bases the values) and only when the rig was not held by us at this read or the previous
-one (an E2E that puts a pin back and releases the lease between two reads). Whether the venue is in a
+`run_id` and re-bases the values) and only when the rig was not held by us at this read or since the
+value was last read (an E2E that puts a pin back and releases the lease between two reads). Both are kept
+PER VALUE: an input missing from the first read of a new run, or of the first read after our own work,
+is a baseline when it comes back. Whether the venue is in a
 production is asked by the caller, and only once a change was found.
 
 A found change waits in `pending` until its page was delivered. airuleset lets one page per check
@@ -73,6 +75,7 @@ def valid(st) -> bool:
         return (isinstance(st["own"], bool) and "run_id" in st and _num(st["read_at"])
                 and (st["last_page"] is None or _num(st["last_page"]))
                 and all(type(v["value"]) is int and _num(v["since"]) and _num(v["read_at"])
+                        and "run_id" in v and isinstance(v["own"], bool)
                         for v in st["values"].values())
                 and all(isinstance(c["key"], str) and c["key"].split(":", 1)[0] in _WHAT
                         and type(c["old"]) is int and type(c["new"]) is int and _num(c["at"])
@@ -85,16 +88,18 @@ def observe(prev, run_id, values: dict, now: float, own: bool) -> tuple:
     """-> (new state, [{key, old, new, at}] changes made by somebody else). PREV is never modified."""
     st = copy.deepcopy(prev) if prev else {"run_id": run_id, "own": own, "read_at": now, "values": {},
                                            "pending": [], "last_page": None}
-    count = prev is not None and prev["run_id"] == run_id and not own and not prev["own"]
     found = []
+    if own:  # an unread value may be changed by us right now
+        for old in st["values"].values():
+            old["own"] = True
     for key, value in values.items():
         old = st["values"].get(key)
         if old is None or old["value"] != value:
-            if old is not None and count:
+            if old is not None and old["run_id"] == run_id and not own and not old["own"]:
                 found.append({"key": key, "old": old["value"], "new": value, "at": now})
-            st["values"][key] = {"value": value, "since": now, "read_at": now}
+            st["values"][key] = {"value": value, "since": now, "read_at": now, "run_id": run_id, "own": own}
         else:
-            old["read_at"] = now
+            old.update({"read_at": now, "run_id": run_id, "own": own})
     st.update({"run_id": run_id, "own": own, "read_at": now})
     return st, found
 

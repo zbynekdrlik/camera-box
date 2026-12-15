@@ -240,7 +240,7 @@ def test_a_service_on_its_pinned_facts_passes(service_block):
     ({"SVC_SCHED": "policy=0 rtprio=1"}, "it must be policy=0 rtprio=0"),
     ({"SVC_SCHED": ""}, "the running intercom-cambox.service reads ''"),
     ({"STATUS": "schema=1 healthy=false stream=cam7 version=1.9.43 reasons=no_hub"}, "healthy=false"),
-    ({"STATUS": "schema=1 healthy=true stream=cam6 version=1.9.43 reasons=-"}, "it must be schema 1, healthy, stream cam7"),
+    ({"STATUS": "schema=1 healthy=true stream=cam2 version=1.9.43 reasons=-"}, "it must be schema 1, healthy, stream cam7"),
     ({"STATUS": "schema=1 healthy=true stream=cam7 version=1.9.42 reasons=-"}, "version 1.9.43"),
     ({"STATUS": "__NONE__ ConnectionRefusedError"}, "reads __NONE__ ConnectionRefusedError"),
     ({"STATUS": "__UNREAD__"}, "IC_STATUS could not be read"),
@@ -427,7 +427,8 @@ class Deploy:
 
     def run(self, *args, **env):
         e = {**self.rel.env(), "PATH": f"{self.bin}:/usr/bin:/bin", "FAKE_DIR": str(self.tmp),
-             "RIG_LEASE_DIR": str(self.lease), "CAMERA_BOX_RIG_HEARTBEAT": str(self.tmp / "heartbeat"), **env}
+             "RIG_LEASE_DIR": str(self.lease), "CAMERA_BOX_RIG_HEARTBEAT": str(self.tmp / "heartbeat"),
+             "CAMBOX_LIVE_LOST_POLL_S": "0", **env}
         return subprocess.run([str(self.root / "scripts" / "cambox-intercom-deploy.sh"), *args], env=e,
                               capture_output=True, text=True, timeout=120)
 
@@ -532,7 +533,7 @@ def test_the_print_only_cli_sends_a_service_camera_to_the_deploy_path(tmp_path):
     assert r.returncode == 2 and r.stdout == "" and "cambox-intercom-deploy.sh --plan --box cam7" in r.stderr
     r = subprocess.run([cli, "cam7"], env=env, capture_output=True, text=True, timeout=60)
     assert r.returncode == 0 and "only by scripts/cambox-intercom-deploy.sh" in r.stdout, r.stderr
-    r = subprocess.run([cli, "--program", "cam6"], env=env, capture_output=True, text=True, timeout=60)
+    r = subprocess.run([cli, "--program", "cam2"], env=env, capture_output=True, text=True, timeout=60)
     assert r.returncode == 0 and "_cic_main" in r.stdout, r.stderr
 
 

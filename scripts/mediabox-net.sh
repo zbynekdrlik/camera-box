@@ -147,5 +147,6 @@ case "$REPORT" in
   *"JOB-STATE confirmed"*) echo "RESULT: the network of $BOX is in place and read back: $WHAT" ;;
   *"JOB-STATE stopped"*) echo "RESULT: FAILED -- nothing was applied on $BOX, its previous files are back (above)" >&2; exit 1 ;;
   *"ROLLBACK-STATE restored"*) echo "RESULT: FAILED -- $BOX did not get the new network; the rollback ran, its previous files are back (above)" >&2; exit 1 ;;
+  *"ROLLBACK-STATE failed"*) echo "RESULT: FAILED -- $BOX did not get the new network and its rollback FAILED (above): it needs a person at the box now; its boot unit tries the previous files again at the next start" >&2; exit 1 ;;
   *) echo "RESULT: FAILED -- no final report from $BOX on $LAN_IP${AT:+ or $AT} (its rollback restores the previous files ${ROLLBACK_S} s after the start); read $STATE on the box" >&2; exit 1 ;;
 esac

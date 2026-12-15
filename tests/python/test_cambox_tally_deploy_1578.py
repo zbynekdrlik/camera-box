@@ -286,6 +286,7 @@ def test_cli_apply_installs_reads_back_and_never_puts_a_secret_on_argv(tmp_path)
 
 def test_cli_leaves_the_stage_to_a_program_whose_ssh_was_lost(tmp_path, monkeypatch):
     monkeypatch.setenv("FAKE_SSH_LOST", "1")
+    monkeypatch.setenv("CAMBOX_LIVE_LOST_WAIT_S", "0")
     r, _ = _cli(tmp_path, "--apply", "--box", "cam3", "--ip", "192.0.2.5")
     argv = (tmp_path / "ssh.log").read_text()
     stage = argv.split("tar -C '", 1)[1].split("'", 1)[0]

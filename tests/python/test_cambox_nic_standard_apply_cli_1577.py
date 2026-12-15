@@ -164,7 +164,7 @@ def test_a_failed_program_is_reported_and_the_stage_is_still_removed(tmp_path):
 
 def test_a_dropped_session_names_the_run_log_on_the_camera(tmp_path):
     c = Cli(tmp_path)
-    r = c.run("--apply", "--force-live", "--box", "cam7", FAKE_SESSION_RC="255")
+    r = c.run("--apply", "--force-live", "--box", "cam7", FAKE_SESSION_RC="255", CAMBOX_LIVE_LOST_WAIT_S="0")
     assert r.returncode == 1, r.stdout + r.stderr
     assert "RESULT: the ssh session to cam7 ended (rc 255" in r.stderr
     assert "/run/nic-standard-apply.<pid>.log" in r.stderr and "verify-device.sh CAM7" in r.stderr
