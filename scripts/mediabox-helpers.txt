@@ -1,4 +1,3 @@
-
 Cargo.toml
 rig-fleet.txt
 scripts/bkshading-deploy-relay.sh
@@ -28,6 +27,7 @@ scripts/dantesync-version-gate.sh
 scripts/dantesync_fleet.py
 scripts/dantesync_fleet_scan.py
 scripts/drm_output_config.py
+scripts/dstack-leg-filter.pin
 scripts/dstack-nic-standard.pin
 scripts/dtray-release.pin
 scripts/e2e_measurement_pins.py
@@ -128,6 +128,7 @@ scripts/lib/strih-box-jxs-resend-facts.sh
 scripts/lib/strih-box-recordings-facts.sh
 scripts/lib/strih-dante-cpu-leftovers.sh
 scripts/lib/strih-dante-input.sh
+scripts/lib/strih-dante-leg-filter.sh
 scripts/lib/strih-dante-ptp.sh
 scripts/lib/strih-follow.sh
 scripts/lib/strih-intercom-release.sh
@@ -140,6 +141,8 @@ scripts/lib/strih-program-audio.sh
 scripts/lib/strih-session-apps.sh
 scripts/lib/strih-stream-monitor.sh
 scripts/lib/strih-user-home.sh
+scripts/lib/strih-vban-leg-move.sh
+scripts/lib/strih-vban-leg.sh
 scripts/lib/strih-x-display.sh
 scripts/lib/tally-firmware.sh
 scripts/lib/tally-release.sh
@@ -162,6 +165,7 @@ scripts/mediabox-boxes/stream-pp.env
 scripts/mediabox-boxes/stream-snv.env
 scripts/mediabox-boxes/strih-pp.env
 scripts/mediabox-boxes/strih-snv.env
+scripts/mediabox-dante-filter.sh
 scripts/mediabox-dante-lease.py
 scripts/mediabox-net.sh
 scripts/mediabox-services/bkshading-relay.env

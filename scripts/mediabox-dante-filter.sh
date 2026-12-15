@@ -115,7 +115,9 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 mkdir -p "$WORK/scripts/lib" "$WORK/dstack-release/${REL##*/}"
 cp "$HERE/dstack-leg-filter.pin" "$WORK/scripts/"
-cp "$HERE"/lib/{strih-dante-leg-filter,strih-vban-leg,strih-vban-leg-move,dstack-pinned,mediabox-net}.sh "$WORK/scripts/lib/"
+# one full name each: the helper bundle's scan (mediabox_helpers.py) reads them
+cp "$HERE/lib/strih-dante-leg-filter.sh" "$HERE/lib/strih-vban-leg.sh" "$HERE/lib/strih-vban-leg-move.sh" \
+  "$HERE/lib/dstack-pinned.sh" "$HERE/lib/mediabox-net.sh" "$WORK/scripts/lib/"
 cp "$REL"/*.nft "$WORK/dstack-release/${REL##*/}/"
 printf '%s\n' "$ON_BOX" >"$WORK/run.sh"
 # shellcheck disable=SC2016 # expands on the box
