@@ -75,6 +75,7 @@ mediabox_status_stage() {
   python3 "$root/scripts/mediabox_manifest.py" --box "$box" --out-dir "$st" \
     || { echo "mediabox-status: the facts of '$box' do not generate (above)" >&2; return 1; }
   net="$(python3 "$root/scripts/mediabox_status_grade.py" --box "$box" --root "$root" --print-dante-net)" || return 1
+  # mediabox_status_grade.py lease_hook() renders the same bytes for the read-back
   [ -z "$net" ] || {
     [[ "$net" =~ ^[0123456789.]+/[0123456789]+$ ]] || { echo "mediabox-status: '$net' is no Dante subnet ($box)" >&2; return 1; }
     sed "s#__DANTE_NET__#${net}#" "$root/scripts/mediabox-dante-lease.py" >"$st/62-mediabox-dante-lease" || return 1
@@ -166,6 +167,11 @@ mediabox_status_program() {
   cat <<'PROG'
 fail() { echo "FAIL: [issue 1602] $*" >&2; exit 1; }
 _ms_root="${MEDIABOX_STATUS_ROOT:-}"
+# The ssh may go away at any moment, also inside the rw window: no signal and no lost reader ends the program
+# before its close. The output also goes to a log on /run; `tee -p` keeps writing it when nobody reads.
+trap '' HUP INT TERM PIPE
+_ms_log="${MEDIABOX_LOG_DIR:-/run}/mediabox-status-install.$$.log"
+exec > >(tee -p -a "$_ms_log") 2> >(tee -p -a "$_ms_log" >&2)
 _ms_unit=mediabox-status.service
 [ "$(id -u)" = 0 ] || fail "the program must run as root; nothing was changed"
 [ "$(uname -m)" = x86_64 ] || fail "this box is no x86_64 box; nothing was changed"
@@ -236,7 +242,7 @@ echo "SOURCE $(sed -n 's/^source=//p' "$_msg_d/mediabox-status.release" 2>/dev/n
 echo "UNITSHA $(_msg_sha "$_msg_r/etc/systemd/system/mediabox-status.service")";
 echo "MACHINE $(tr -d '\n' <"$_msg_d/machine.json" 2>/dev/null || true)";
 echo "SERVICES $(tr -d '\n' <"$_msg_d/services.json" 2>/dev/null || true)";
-if [ -x "$_msg_r/etc/NetworkManager/dispatcher.d/62-mediabox-dante-lease" ]; then echo "HOOK yes"; else echo "HOOK no"; fi;
+if [ -x "$_msg_r/etc/NetworkManager/dispatcher.d/62-mediabox-dante-lease" ]; then echo "HOOK $(_msg_sha "$_msg_r/etc/NetworkManager/dispatcher.d/62-mediabox-dante-lease")"; else echo "HOOK none"; fi;
 echo "ENABLED $(systemctl is-enabled mediabox-status.service 2>/dev/null || true)";
 echo "ACTIVE $(systemctl is-active mediabox-status.service 2>/dev/null || true)";
 while read -r _msg_id _msg_u _msg_w; do

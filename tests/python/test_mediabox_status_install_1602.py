@@ -26,7 +26,7 @@ CLI = SCRIPTS / "mediabox-status-deploy.sh"
 GRADE = SCRIPTS / "mediabox_status_grade.py"
 HOOK = "etc/NetworkManager/dispatcher.d/62-mediabox-dante-lease"
 UNIT = "mediabox-status.service"
-TOOLS = ("mkdir", "cp", "chmod", "stat", "cmp", "cut", "hostname", "tar", "ln", "touch", "setsid", "true")
+TOOLS = ("mkdir", "cp", "chmod", "stat", "cmp", "cut", "hostname", "tar", "ln", "touch", "setsid", "true", "tee")
 BESIEDKA = "mediabox-besiedka-snv"
 DHCP_BOX = "stream-pp"  # its Dante leg is dhcp:10.77.7.0/24
 
@@ -95,7 +95,8 @@ def _stage(tmp_path, name, binary=None, source="ci-run 7 main abc"):
 def _install(box, stage, **fake):
     r = _sh('mediabox_status_program "$1"', stage)
     assert r.returncode == 0, r.stderr
-    return fk.run_text(box, r.stdout, strict="", MEDIABOX_STATUS_ROOT=str(box["root"]), **fake)
+    return fk.run_text(box, r.stdout, strict="", MEDIABOX_STATUS_ROOT=str(box["root"]),
+                       MEDIABOX_LOG_DIR=str(box["state"]), **fake)
 
 
 def _facts(name):
@@ -296,6 +297,56 @@ def test_the_hook_is_staged_exactly_where_the_dante_leg_is_dhcp(tmp_path):
         assert staged.exists() == (b["dante_ip"] == "dhcp"), name
         if staged.exists():
             assert "__DANTE_NET__" not in staged.read_text()
+
+
+# --- the ssh goes away in the middle (release 1.8.35 review) ---------------------------------------------
+
+def test_a_lost_ssh_never_leaves_the_root_writable(tmp_path):
+    """Nobody reads the program's output any more: the first line inside the rw window used to kill it there."""
+    box = _box(tmp_path)
+    real = box["state"] / "systemctl.real2"
+    shutil.copy(box["stub"] / "systemctl", real)
+    real.chmod(0o755)
+    _stub(box, "systemctl", f'#!/bin/bash\ncase "$*" in *enable*) echo "Created symlink" || exit 1; echo again >&2 || exit 1 ;; esac\n'
+                            f'exec "{real}" "$@"\n')
+    prog = _sh('mediabox_status_program "$1"', _stage(tmp_path, "cam5")).stdout
+    r, w = os.pipe()
+    os.close(r)
+    p = subprocess.run(["/bin/bash", "-c", prog], stdout=w, stderr=w, stdin=subprocess.DEVNULL, timeout=60,
+                       env=fk.box_env(box, MEDIABOX_STATUS_ROOT=str(box["root"]), MEDIABOX_LOG_DIR=str(box["state"])))
+    os.close(w)
+    assert any("remount,rw" in x for x in fk.log(box)), "the window was opened"
+    assert fk.root(box) == "ro", fk.log(box)
+    assert (box["state"] / f"active-{UNIT}").exists() and p.returncode == 0, (p.returncode, fk.log(box))
+    logs = list(box["state"].glob("mediabox-status-install.*.log"))
+    assert len(logs) == 1 and "RESULT-BOX: changed=" in logs[0].read_text(), "the outcome is kept on the box"
+
+
+def test_a_dropped_ssh_keeps_the_stage_the_program_still_reads(tmp_path):
+    box = _box(tmp_path)
+    r, ssh = _cli(tmp_path, box, "--apply", "--box", "cam5", "--binary", _bin(tmp_path), "--force-live",
+                  SSH_DROP_PROGRAM="1")
+    assert r.returncode == 1 and "connection was lost" in r.stderr, r.stdout + r.stderr
+    stage = re.search(r"bash (/tmp/mediabox-status\.\w+)/program\.sh", ssh).group(1)
+    try:
+        assert "rm -rf" not in ssh and Path(stage).exists()
+    finally:
+        shutil.rmtree(stage, ignore_errors=True)
+
+
+@pytest.mark.parametrize("sig", ["HUP", "INT", "TERM"])
+def test_no_signal_ends_the_cli_while_the_program_runs(tmp_path, sig):
+    text = CLI.read_text()
+    held = text.split("bash $REMOTE/program.sh", 1)[0].rsplit("trap '' ", 1)[1].splitlines()[0].split()
+    assert sig in held
+
+
+def test_a_stale_lease_hook_fails_by_name(tmp_path):
+    box = _installed(tmp_path, DHCP_BOX)
+    assert not [t for t in _fails(_rows(box, DHCP_BOX)) if "lease hook" in t]
+    hook = box["root"] / HOOK
+    hook.write_text(hook.read_text().replace("10.77.7.0/24", "10.99.0.0/24"))
+    assert [t for t in _fails(_rows(box, DHCP_BOX)) if "lease hook" in t]
 
 
 # --- the read-back --------------------------------------------------------------------------------------
@@ -499,7 +550,8 @@ def _cli(tmp_path, box, *args, **env):
     (d / "sshpass").write_text(
         '#!/bin/bash\nwhile [[ "$1" != *@* ]]; do shift; done\necho "$1 :: ${*:2}" >>"$SSH_LOG"\nshift\n'
         '[ -z "${SSH_DOWN:-}" ] || exit 255\n'
-        'exec env -i PATH="$BOX_PATH" FAKE_STATE="$FAKE_STATE" HOME=/ MEDIABOX_STATUS_ROOT="$BOX_ROOT" '
+        'case "$*" in "bash "*program.sh) [ -z "${SSH_DROP_PROGRAM:-}" ] || exit 255 ;; esac\n'
+        'exec env -i PATH="$BOX_PATH" FAKE_STATE="$FAKE_STATE" HOME=/ MEDIABOX_STATUS_ROOT="$BOX_ROOT" MEDIABOX_LOG_DIR="$FAKE_STATE" '
         'FAKE_NOT_LOADED_UNITS="${FAKE_NOT_LOADED_UNITS:-}" bash -c "$*"\n')
     (d / "sshpass").chmod(0o755)
     (d / "gh").write_text("#!/bin/bash\nexit 1\n")  # a lease holder's run state is never asked on GitHub

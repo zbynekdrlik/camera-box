@@ -228,6 +228,7 @@ if "127.0.0.1:8898/status" in url:
     sys.stdout.write(open(st + "/status/" + seq[min(n, len(seq) - 1)]).read()); sys.exit(0)
 open(st + "/log", "a").write("curl " + url + "\n")
 if "api.github.com" in url:
+    if os.environ.get("FAKE_NO_GITHUB"): sys.exit(22)
     tag = url.rsplit("/", 1)[1]
     print('  "browser_download_url": "https://github.com/zbynekdrlik/dsync/releases/download/%s/dsync-linux-amd64"' % tag)
 else: shutil.copy(st + "/release-dsync", sys.argv[sys.argv.index("-o") + 1])
@@ -238,7 +239,7 @@ date +%s > "$FAKE_ROOT/sys/class/rtc/rtc0/since_epoch"
 printf '0.0 0 0.0\n0\nUTC\n' > "$FAKE_ROOT/etc/adjtime"
 '''
 TOOLS = ("mktemp rm cat readlink sha256sum chmod install mkdir mv cmp tr grep sed sleep head tail awk cut date "
-         "dirname touch").split()
+         "dirname touch tee").split()
 MOVED = ("/usr/local/bin/dsync", "/usr/local/bin/dantesync", "/etc/dsync", "/etc/systemd/system/", "/etc/adjtime",
          "/etc/os-release", "/sys/class/")
 
@@ -316,7 +317,7 @@ class FakeBox:
         self.path("/etc/systemd/system/dsync.service").write_text(self.move(unit))
         (self.state / "units.json").write_text(json.dumps({"dsync": {"enabled": "enabled", "active": "active"}}))
 
-    def run(self, mode, wait=3, **env):
+    def run(self, mode, wait=3, lost=False, **env):
         prog = _bash('. "$1"; mediabox_dsync_program "$2" "$3" 10.77.9.27 video-clock.lan "$4" "$5" 1', LIB, mode, BOX,
                      PIN, wait)
         assert prog.returncode == 0, prog.stderr
@@ -325,7 +326,12 @@ class FakeBox:
         f = self.tmp / "program.sh"
         f.write_text(text)
         e = {"PATH": str(self.stub), "FAKE_STATE": str(self.state), "FAKE_ROOT": str(self.root),
-             "TMPDIR": str(self.tmp), "HOME": str(self.tmp), "LC_ALL": "C.UTF-8", **env}
+             "TMPDIR": str(self.tmp), "HOME": str(self.tmp), "LC_ALL": "C.UTF-8",
+             "MEDIABOX_LOG_DIR": str(self.tmp), **env}
+        if lost:  # the ssh is gone: nobody reads the output
+            r, w = os.pipe()
+            os.close(r)
+            return subprocess.run(["/bin/bash", str(f)], stdout=w, stderr=w, env=e, timeout=60, stdin=subprocess.DEVNULL)
         return subprocess.run(["/bin/bash", str(f)], capture_output=True, text=True, env=e, timeout=60,
                               stdin=subprocess.DEVNULL)
 
@@ -338,7 +344,7 @@ def test_a_fresh_box_gets_the_pinned_dsync_bound_locked_and_its_rtc_fixed(tmp_pa
                   statuses=[_status(is_locked=False), _status(ntp_offset_us=90000), _status()])
     r = box.run("apply", wait=30)
     assert r.returncode == 0, r.stdout + r.stderr
-    assert "RESULT-BOX: changed=time-daemons binary config unit enabled rtc" in r.stdout
+    assert "RESULT-BOX: changed=binary time-daemons config unit enabled rtc" in r.stdout
     unit = box.path(FILES[2]).read_text()
     assert "--ntp-server strih.lan --interface eno1\n" in unit and "eno1.70" not in unit
     assert json.loads(box.path(FILES[1]).read_text())["system"]["gm_allowlist"] == ["video-clock.lan"]
@@ -424,6 +430,24 @@ def test_a_release_with_another_sha_is_not_installed(tmp_path):
     r = box.run("apply", SHA="0" * 64)
     assert r.returncode == 1 and "refusing" in r.stderr, r.stderr
     assert not box.path(FILES[0]).exists() and not box.path(FILES[2]).exists()
+
+
+@pytest.mark.parametrize("env", [{"SHA": "0" * 64}, {"FAKE_NO_GITHUB": "1"}])
+def test_a_failed_download_leaves_the_old_time_daemon_running(tmp_path, env):
+    """Release 1.8.35 review: the old daemon was purged first, so a failed download left no clock at all."""
+    box = FakeBox(tmp_path, daemons=("chrony",))
+    r = box.run("apply", **env)
+    assert r.returncode == 1, r.stdout + r.stderr
+    assert not any("purge" in ln or "disable" in ln or "mask" in ln for ln in box.log()), box.log()
+    assert json.loads((box.state / "units.json").read_text())["chrony"] == {"enabled": "enabled", "active": "active"}
+
+
+def test_a_lost_ssh_does_not_stop_the_install_between_the_purge_and_the_start(tmp_path):
+    box = FakeBox(tmp_path, daemons=("chrony",))
+    r = box.run("apply", lost=True)
+    assert r.returncode == 0, box.log()
+    assert json.loads((box.state / "units.json").read_text())["dsync"]["active"] == "active"
+    assert "RESULT-BOX: changed=" in next(Path(tmp_path).glob("mediabox-dsync.*.log")).read_text()
 
 
 def test_a_time_daemon_that_cannot_be_purged_is_refused(tmp_path):

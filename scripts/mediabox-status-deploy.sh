@@ -155,15 +155,22 @@ mediabox_status_program "$REMOTE" >"$TMP/stage/program.sh"
 tar -C "$TMP/stage" -cf - . | box_ssh "tar -C '$REMOTE' -xf -" \
   || { echo "RESULT: FAILED -- the copy to $BOX failed; nothing was changed" >&2; exit 1; }
 # A signal here never interrupts the program: it may hold a camera box's rw window open.
-trap '' INT TERM
+trap '' HUP INT TERM
 rc=0
 if [ "$LOGIN" = root ]; then
   SSHPASS="$BOX_PW" setsid -w sshpass -e ssh "${SSH_OPTS[@]}" "$TARGET" "bash $REMOTE/program.sh" </dev/null || rc=$?
 else
   printf '%s\n' "$BOX_PW" | SSHPASS="$BOX_PW" setsid -w sshpass -e ssh "${SSH_OPTS[@]}" "$TARGET" "sudo -S -p \"\" bash $REMOTE/program.sh" || rc=$?
 fi
+trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
+if [ "$rc" = 255 ]; then
+  echo "RESULT: FAILED -- the connection was lost: the program finishes on $BOX by itself and may still read $REMOTE (left there)." >&2
+  echo "  Its outcome is in /run/mediabox-status-install.*.log on the box; then run --apply again (a finished box: changed=none)" >&2
+  REMOTE=""
+  exit 1
+fi
 [ "$rc" = 0 ] || { echo "RESULT: FAILED -- the install on $BOX (rc $rc, the FAIL lines above)" >&2; exit 1; }
 if read_back "$SHA" 20; then
   echo "RESULT: $BOX runs mediabox-status ${SHA:0:12} ($SRC), read back"

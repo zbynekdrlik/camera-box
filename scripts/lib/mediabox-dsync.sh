@@ -106,7 +106,7 @@ print("|".join(s(k) for k in ("is_locked", "version", "ntp_offset_us", "ntp_fail
 }
 
 # mediabox_dsync_program apply|verify NAME LAN_IP GM PIN WAIT_S POLL_S -> the on-box program. apply: checks
-# first (nothing is written before every one passes), then time daemons, binary, config, unit, enable,
+# first (nothing is written before every one passes), then binary, time daemons, config, unit, enable,
 # restart ONLY when one of binary/config/unit changed (or an earlier run died before its restart), the lock,
 # the RTC, then the verify rows. verify: the rows alone, one /status read loop of WAIT_S, no write.
 mediabox_dsync_program() {
@@ -139,6 +139,11 @@ PROG
   printf '}\n'
   cat <<'PROG'
 fail() { echo "FAIL: [issue 1598] $*" >&2; exit 1; }
+# The ssh may go away at any moment, also between the purge of the old time daemon and the start of dsync: no
+# signal and no lost reader ends the program. The output also goes to a log on /run (`tee -p`).
+trap '' HUP INT TERM PIPE
+_md_log="${MEDIABOX_LOG_DIR:-/run}/mediabox-dsync.$$.log"
+exec > >(tee -p -a "$_md_log") 2> >(tee -p -a "$_md_log" >&2)
 _md_bin=/usr/local/bin/dsync
 _md_conf=/etc/dsync/config.json
 _md_unit=/etc/systemd/system/dsync.service
@@ -215,16 +220,7 @@ if [ "$_md_mode" = apply ]; then
   _md_meta="$(appliance_release_value "$_md_rel" time_daemon_meta)" \
     || fail "$_md_name runs Ubuntu '${_md_rel:-<unknown>}', not a release the rig knows ($(appliance_releases)) -- nothing was written"
 
-  # --- 2. dsync is the only clock: STEP 17's purge, only when a competing daemon is there ---
-  if [ "$(timesync_authority_verdict "$(_md_daemons)")" != ok ]; then
-    echo "STEP time-daemons: purge + mask"
-    dsync_box_purge_time_daemons "$_md_meta"
-    _md_v="$(timesync_authority_verdict "$(_md_daemons)")"
-    [ "$_md_v" = ok ] || fail "a competing time daemon is left on $_md_name: $_md_v -- dsync was not installed"
-    _md_changed="$_md_changed time-daemons"
-  fi
-
-  # --- 3. binary, config, unit: written only when they differ ---
+  # --- 2. the binary first: it needs GitHub, and a download that fails must leave the old clock running ---
   mkdir -p /etc/dsync
   if [ "$(_md_sha "$_md_bin")" != "$DSYNC_SHA256_LINUX" ]; then
     touch "$_md_pending"
@@ -234,6 +230,17 @@ if [ "$_md_mode" = apply ]; then
       || fail "$_md_bin says v$DANTESYNC_VERSION_PIN but is not the pinned release (sha256 $(_md_sha "$_md_bin")): remove it and run this again"
     _md_changed="$_md_changed binary"
   fi
+
+  # --- 3. dsync is the only clock: STEP 17's purge, only when a competing daemon is there ---
+  if [ "$(timesync_authority_verdict "$(_md_daemons)")" != ok ]; then
+    echo "STEP time-daemons: purge + mask"
+    dsync_box_purge_time_daemons "$_md_meta"
+    _md_v="$(timesync_authority_verdict "$(_md_daemons)")"
+    [ "$_md_v" = ok ] || fail "a competing time daemon is left on $_md_name: $_md_v -- dsync was not started"
+    _md_changed="$_md_changed time-daemons"
+  fi
+
+  # --- 4. config, unit: written only when they differ ---
   if ! _md_conf_same; then
     touch "$_md_pending"
     echo "STEP config: $_md_conf (gm_allowlist $_md_gm)"
@@ -250,7 +257,7 @@ if [ "$_md_mode" = apply ]; then
     systemctl enable dsync || fail "systemctl enable dsync failed on $_md_name"
     _md_changed="$_md_changed enabled"
   fi
-  # --- 4. restart only for a change (the pending mark survives a run that died before its restart) ---
+  # --- 5. restart only for a change (the pending mark survives a run that died before its restart) ---
   if [ -e "$_md_pending" ] || ! systemctl is-active --quiet dsync 2>/dev/null; then
     echo "STEP service: restart dsync"
     systemctl daemon-reload || fail "systemctl daemon-reload failed on $_md_name"
@@ -261,7 +268,7 @@ if [ "$_md_mode" = apply ]; then
   fi
   _md_grade
   [ "$_md_v" = ok ] || fail "dsync on $_md_name is not a good clock after ${_md_wait} s: $_md_v -- the RTC was not written; a cold lock takes ~95 s, read http://127.0.0.1:8898/status on the box and run this again"
-  # --- 5. the RTC, from the locked clock only (the 14.12.2026 box booted one hour ahead from it) ---
+  # --- 6. the RTC, from the locked clock only (the 14.12.2026 box booted one hour ahead from it) ---
   if _md_off="$(_md_rtc_off)"; then
     if [ "$_md_off" -gt 2 ] || _md_rtc_local; then
       echo "STEP rtc: $_md_off s off -> the locked clock, in UTC"
