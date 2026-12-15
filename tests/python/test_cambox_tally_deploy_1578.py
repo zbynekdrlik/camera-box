@@ -14,7 +14,7 @@ from tally_release_fake_1599 import IMAGES, SERVICE, fake_release_env, firmware_
 REPO = Path(__file__).resolve().parent.parent.parent
 LIB = REPO / "scripts/lib/cambox-tally.sh"
 CLI = REPO / "scripts/cambox-tally-deploy.sh"
-EXTRA_TOOLS = ("find", "mkdir", "python3", "stat", "hostname", "cut", "tar")
+EXTRA_TOOLS = ("find", "mkdir", "python3", "stat", "hostname", "cut", "tar", "tee")
 SECRETS = {"CAMBOX_TALLY_WIFI_SSID": "ven ue'ssid", "CAMBOX_TALLY_WIFI_PASSWORD": "p$w`d\"x",
            "CAMBOX_TALLY_WIFI_OTA": "ota-secret-of-the-test"}
 
@@ -126,6 +126,38 @@ def test_a_failed_install_still_closes_the_window_and_says_so(tmp_path):
     assert fk.root(box) == "ro" and fk.starts_on_rw(fk.log(box)) == []
 
 
+def test_a_lost_ssh_still_closes_the_window_and_starts_the_service(tmp_path):
+    """The first line of `systemctl enable` into a dead ssh used to end the program with the root writable."""
+    box = _box(tmp_path)
+    real = box["state"] / "systemctl.real"
+    shutil.move(box["stub"] / "systemctl", real)
+    (box["stub"] / "systemctl").write_text(
+        '#!/bin/bash\ncase "$*" in *enable*) echo "Created symlink" || exit 1; echo again >&2 || exit 1 ;; esac\n'
+        f'exec "{real}" "$@"\n')
+    (box["stub"] / "systemctl").chmod(0o755)
+    root = tmp_path / "root"
+    r, w = os.pipe()
+    os.close(r)
+    p = subprocess.run(["/bin/bash", "-s"], input=_program(_stage(tmp_path)).encode(), stdout=w, stderr=w, timeout=60,
+                       env=fk.box_env(box, CAMBOX_TALLY_ROOT=str(root)))
+    os.close(w)
+    lines = fk.log(box)
+    assert p.returncode == 0 and fk.root(box) == "ro", (p.returncode, lines)
+    assert fk.index(lines, "mount -o remount,ro") < fk.index(lines, "systemctl start cambox-tally")
+    assert "installed, the root read-only" in next((root / "run").glob("cambox-tally-deploy.*.log")).read_text()
+
+
+def test_a_program_cut_off_in_transfer_changes_nothing(tmp_path):
+    """bash -s runs what it has read: a program cut inside its window must not run at all."""
+    box = _box(tmp_path)
+    text = _program(_stage(tmp_path))
+    cut = text[:text.index("_ct_work </dev/null")]
+    assert "remount,rw" in cut
+    subprocess.run(["/bin/bash", "-s"], input=cut, text=True, capture_output=True, timeout=60,
+                   env=fk.box_env(box, CAMBOX_TALLY_ROOT=str(tmp_path / "root")))
+    assert fk.root(box) == "ro" and fk.log(box) == []
+
+
 def test_unset_secrets_keep_the_cameras_values(tmp_path):
     text = _program(_stage(tmp_path), {"CAMBOX_TALLY_WIFI_OTA": "new"})
     assert "unset CAMBOX_TALLY_WIFI_SSID" in text and "export CAMBOX_TALLY_WIFI_OTA=new" in text
@@ -150,6 +182,7 @@ open(os.environ["FAKE_SSH_LOG"], "a").write(" ".join(sys.argv[1:]) + "\n")
 env = {"PATH": os.environ["BOX_PATH"], "FAKE_STATE": os.environ["FAKE_STATE"], "HOME": os.environ["FAKE_STATE"],
        "CAMBOX_TALLY_ROOT": os.environ["CAMBOX_TALLY_ROOT"]}
 if rest == ["bash", "-s"]:
+    if os.environ.get("FAKE_SSH_LOST"): sys.exit(255)
     sys.exit(subprocess.run(["/bin/bash", "-s"], env=env).returncode)
 cmd = " ".join(rest)
 for d in ("/usr/local/", "/etc/camera-box/", "/etc/systemd/system/"):  # the read-back reads the box's own paths
@@ -249,6 +282,23 @@ def test_cli_apply_installs_reads_back_and_never_puts_a_secret_on_argv(tmp_path)
     for v in SECRETS.values():
         assert v not in argv and v not in r.stdout + r.stderr
     assert "/usr/local/sbin/cambox-tally is not installed" not in r.stderr  # every other row read ok
+
+
+def test_cli_leaves_the_stage_to_a_program_whose_ssh_was_lost(tmp_path, monkeypatch):
+    monkeypatch.setenv("FAKE_SSH_LOST", "1")
+    r, _ = _cli(tmp_path, "--apply", "--box", "cam3", "--ip", "192.0.2.5")
+    argv = (tmp_path / "ssh.log").read_text()
+    stage = argv.split("tar -C '", 1)[1].split("'", 1)[0]
+    try:
+        assert r.returncode == 1 and "connection to cam3 was lost" in r.stderr, r.stderr
+        assert "rm -rf" not in argv and Path(stage).is_dir()
+    finally:
+        shutil.rmtree(stage, ignore_errors=True)
+
+
+def test_the_shared_runner_holds_a_hang_up_too():
+    body = (REPO / "scripts/lib/cambox-live-target.sh").read_text().split("cambox_live_run_program() {", 1)[1]
+    assert "trap '' HUP INT TERM" in body.split("\n}\n", 1)[0]
 
 
 def test_cli_refuses_without_the_pinned_release(tmp_path):
