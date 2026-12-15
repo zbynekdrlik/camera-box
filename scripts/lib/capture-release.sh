@@ -13,6 +13,10 @@
 
 CAPTURE_RELEASE_BASE="https://github.com/zbynekdrlik/vstack/releases/download"
 CAPTURE_RELEASE_PIN="scripts/capture-release.pin"
+# every measuring tool the E2E and the rig scripts run: a release without one of them is refused
+CAPTURE_PROBE_TOOLS="av-restart-sync-gate camera-box-probe frame-probe frozen-camera-gate jxs-recv-probe
+mv-fps-gate ndi-recv-probe obs-watchdog-gate phase-sync-gate recording-verdict render-budget-gate
+zero-loss-restart-gate"
 
 _capture_err() { echo "capture-release: $* (issue 1599)" >&2; }
 
@@ -82,11 +86,11 @@ _capture_get() {
 #   probe    the measuring tools (frame-probe, recording-verdict, camera-box-probe, the gates)
 #   windows  recording-verdict.exe, obs-watchdog-gate.exe, obs-self-heal-gate.exe
 capture_release_fetch() {
-  local root="$1" kind="$2" dir="$3" asset key tmp
+  local root="$1" kind="$2" dir="$3" asset key tmp tool tools=camera-box
   mkdir -p "$dir" || return 1
   case "$kind" in
     linux) asset=camera-box-linux-amd64.tar.gz key=CAPTURE_LINUX_SHA256 ;;
-    probe) asset=probe-tools-linux-amd64.tar.gz key=CAPTURE_PROBE_SHA256 ;;
+    probe) asset=probe-tools-linux-amd64.tar.gz key=CAPTURE_PROBE_SHA256 tools="$CAPTURE_PROBE_TOOLS" ;;
     windows)
       _capture_get "$root" recording-verdict.exe CAPTURE_VERDICT_EXE_SHA256 "$dir/recording-verdict.exe" &&
         _capture_get "$root" obs-watchdog-gate.exe CAPTURE_WATCHDOG_EXE_SHA256 "$dir/obs-watchdog-gate.exe" &&
@@ -100,4 +104,14 @@ capture_release_fetch() {
     rm -rf -- "$tmp"; return 1
   fi
   rm -rf -- "$tmp"
+  for tool in $tools; do
+    [ -x "$dir/$tool" ] || { _capture_err "${asset} has no program ${tool}"; return 1; }
+    # a camera program built without the codec runs, but its JPEG XS link stays off (issue 1387)
+    case "$tool" in
+      camera-box*)
+        grep -qa svt_jpeg_xs_encoder "$dir/$tool" ||
+          { _capture_err "${tool} has no JPEG XS encoder"; return 1; }
+        ;;
+    esac
+  done
 }

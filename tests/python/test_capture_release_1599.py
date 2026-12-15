@@ -13,6 +13,9 @@ import pytest
 REPO = pathlib.Path(__file__).resolve().parents[2]
 LIB = REPO / "scripts/lib"
 COMMIT = "8af5c43831" + "a" * 30
+TOOLS = ["av-restart-sync-gate", "camera-box-probe", "frame-probe", "frozen-camera-gate", "jxs-recv-probe",
+         "mv-fps-gate", "ndi-recv-probe", "obs-watchdog-gate", "phase-sync-gate", "recording-verdict",
+         "render-budget-gate", "zero-loss-restart-gate"]
 EXES = {"recording-verdict.exe": "VERDICT", "obs-watchdog-gate.exe": "WATCHDOG", "obs-self-heal-gate.exe": "SELF_HEAL"}
 
 
@@ -26,23 +29,25 @@ def sha(p):
 
 
 @pytest.fixture
-def release(tmp_path):
+def release(tmp_path, request):
     """A release v1.9.0 on disk + the pin that names it."""
     rel = tmp_path / "rel/v1.9.0"
     rel.mkdir(parents=True)
+    codec = getattr(request, "param", True)
 
     def tar(name, members):
         src = tmp_path / ("src-" + name)
         src.mkdir()
         with tarfile.open(rel / name, "w:gz") as t:
             for m in members:
-                (src / m).write_text("#!/bin/sh\necho 'camera-box 1.9.0+g%s'\n" % COMMIT[:10])
+                (src / m).write_text("#!/bin/sh\necho 'camera-box 1.9.0+g%s'\n%s"
+                                     % (COMMIT[:10], "# svt_jpeg_xs_encoder\n" if codec else ""))
                 (src / m).chmod(0o755)
                 t.add(src / m, "./" + m)
         return sha(rel / name)
     lines = ["CAPTURE_RELEASE_TAG=v1.9.0", "CAPTURE_RELEASE_COMMIT=" + COMMIT,
              "CAPTURE_LINUX_SHA256=" + tar("camera-box-linux-amd64.tar.gz", ["camera-box"]),
-             "CAPTURE_PROBE_SHA256=" + tar("probe-tools-linux-amd64.tar.gz", ["camera-box-probe", "frame-probe"])]
+             "CAPTURE_PROBE_SHA256=" + tar("probe-tools-linux-amd64.tar.gz", TOOLS)]
     for name, key in EXES.items():
         (rel / name).write_text(name)
         lines.append(f"CAPTURE_{key}_EXE_SHA256=" + sha(rel / name))
@@ -60,7 +65,7 @@ def test_every_set_is_fetched_and_the_programs_are_the_pinned_build(release, tmp
     for kind in ("linux", "probe", "windows"):
         r = bash(FETCH, LIB / "capture-release.sh", kind, out, **env)
         assert r.returncode == 0, r.stderr
-    assert {p.name for p in out.iterdir()} == {"camera-box", "camera-box-probe", "frame-probe", *EXES}
+    assert {p.name for p in out.iterdir()} == {"camera-box", *TOOLS, *EXES}
     r = bash('. "$1"; capture_release_check_binary / "$2"', LIB / "capture-release.sh", out / "camera-box", **env)
     assert (r.returncode, r.stdout) == (0, "1.9.0+g8af5c43831\n")
 
@@ -78,6 +83,21 @@ def test_other_bytes_or_no_bytes_are_refused_and_leave_nothing(release, tmp_path
     r = bash(FETCH, LIB / "capture-release.sh", kind, out, **env)
     assert r.returncode != 0 and "never another build" in r.stderr
     assert not (out / asset).exists() and not (out / "camera-box").exists()
+
+
+@pytest.mark.parametrize("kind,program", [("linux", "camera-box"), ("probe", "camera-box-probe")])
+@pytest.mark.parametrize("release", [False], indirect=True)
+def test_a_camera_program_without_the_jpeg_xs_encoder_is_refused(release, tmp_path, kind, program):
+    env, _, _ = release
+    r = bash(FETCH, LIB / "capture-release.sh", kind, tmp_path / "out", **env)
+    assert r.returncode != 0 and f"{program} has no JPEG XS encoder" in r.stderr
+
+
+def test_a_release_without_one_of_the_tools_is_refused(release, tmp_path):
+    env, _, _ = release
+    r = bash('. "$1"; CAPTURE_PROBE_TOOLS="$CAPTURE_PROBE_TOOLS new-gate"; capture_release_fetch / probe "$2"',
+             LIB / "capture-release.sh", tmp_path / "out", **env)
+    assert r.returncode != 0 and "has no program new-gate" in r.stderr
 
 
 @pytest.mark.parametrize("version", ["1.9.0+g0123456789", "1.9.1+g8af5c43831", "1.9.0", ""])

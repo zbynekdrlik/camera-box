@@ -285,23 +285,21 @@ def test_cleanup_stops_the_load_once():
     assert body.count('e2e_production_load_stop "${OUTDIR:-}"') == 1
 
 
-def test_ci_ships_ndi_recv_probe_with_the_probe_tools():
-    ci = (REPO / ".github" / "workflows" / "ci.yml").read_text()
-    up = ci[ci.index("name: probe-tools-linux-amd64"):]
-    up = up[:up.index("\n\n")]
-    assert "target/release/ndi-recv-probe" in up, up
-    assert "--bin ndi-recv-probe" in ci
+def test_the_pinned_probe_tools_carry_ndi_recv_probe():
+    # issue 1599: capture_release_fetch refuses a release without one of these programs
+    lib = (REPO / "scripts/lib/capture-release.sh").read_text()
+    assert "ndi-recv-probe" in lib[lib.index("CAPTURE_PROBE_TOOLS="):].split('"')[1].split()
 
 
-def test_the_local_build_path_builds_ndi_recv_probe():
-    # E2E 46789771750 attempt 2 (2.12.2026 04:02): the Full-path E2E workflow takes the local-build
-    # path of [1/8] (no USE_PREBUILT_PROBE_DIR), so the load step found no ndi-recv-probe in
-    # target/release and aborted the run. The default-feature build line must build it.
+def test_the_e2e_takes_its_tools_from_the_pin_and_builds_nothing():
+    # E2E 46789771750 attempt 2 (2.12.2026 04:02) aborted: its own build left out ndi-recv-probe
     s = E2E.read_text()
-    block = s[s.index('echo "[1/8] build frame-probe + recording-verdict + camera-box'):]
+    assert not [ln for ln in s.splitlines() if ln.strip().startswith("cargo build")]
+    block = s[s.index('echo "[1/8] the pinned capture release'):]
     block = block[:block.index("\nfi\n")]
-    builds = [l for l in block.splitlines() if l.strip().startswith("cargo build --release")]
-    assert any("--bin ndi-recv-probe" in l and "--features" not in l for l in builds), builds
+    assert 'capture_release_fetch "$HERE/.." probe "$PROBE_BIN_DIR" || exit 1' in block
+    assert 'capture_release_check_binary "$HERE/.." "$PROBE_BIN_DIR/camera-box" || exit 1' in block
+
 
 
 def test_the_stream_box_loops_run_in_the_background_slice_1553():

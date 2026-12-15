@@ -19,6 +19,10 @@ and installs it. A capture bug is a vstack issue, never a change here.
 - **CI builds none of it:** ci.yml `build` / `windows-probe` fetch + prove the assets and publish them
   under the old artifact names (`camera-box-linux-amd64`, `probe-tools-linux-amd64`,
   `probe-tools-windows-amd64`), so the deploy, the E2E and setup-device find them by run as before.
+- **The E2E builds nothing:** `[1/8]` and loopback-e2e.sh fetch the pinned probe tools into
+  `target/release`. A release without one of `CAPTURE_PROBE_TOOLS`, or a camera program without the
+  JPEG XS encoder, is refused. `genlock-jitter-report` and `phase-sync-active-floor-gate` (NDI path
+  only) are not in v1.9.0; asked for on vstack issue 72.
 - **Two versions, on purpose:** `camera-box --version` is vstack's (`1.9.0+g8af5c43831`); this repo's
   release, its tag and `mediabox-status` keep the root `Cargo.toml` version. Never compare the two.
 - **Who grades the fleet:** the version gate's main pin, the two [0/8] aligns, `--candidate-pin` and the

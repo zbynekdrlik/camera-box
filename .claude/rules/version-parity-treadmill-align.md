@@ -118,6 +118,8 @@ deploys the candidate painter to cam2 every E2E run so pin+deploy advance togeth
 
 Key differences from the camera-box align (do NOT copy them across blindly):
 
+- **Since issue 1599 `[1/8]` fetches the same pinned release, nothing is built on dev1:** the notes below
+  on a byte-different LOCAL build describe the time before it.
 - **Source of truth = the clean `probe-tools-linux-amd64` CI artifact** (fetched via `gh run download`,
   the frame-probe binary inside it), NOT the dev1 local `$PROBE_BIN_DIR` build. full-path-e2e.yml
   does NOT set `USE_PREBUILT_PROBE_DIR`, so `[1/8]` builds frame-probe LOCALLY on dev1 — a
