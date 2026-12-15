@@ -74,7 +74,7 @@ FRESH = """network:
 """
 
 _NETPLAN = r'''
-import glob, json, os, sys, yaml
+import glob, json, os, shutil, sys, yaml
 root, st = os.environ["FAKE_ROOT"], os.environ["FAKE_STATE"]
 env = json.load(open(st + "/faults.json"))
 verb = sys.argv[1]
@@ -101,6 +101,8 @@ for d in docs:
             net["addrs"][dev] = a; net["dns"][dev] = ns
             net["default"] += [[g, dev] for g in gws]
 put("10-netplan-eno1.link", "[Link]\n", 0o600)   # udev's file, root-only on every real box
+json.dump(net, open(st + "/generated.json", "w"))
+shutil.copytree(root, "%s/disk/%03d" % (st, len(os.listdir(st + "/disk"))), symlinks=True)   # what a power cut may leave
 if verb == "apply":
     for f in glob.glob(out + "/*.net*"):
         if not os.stat(f).st_mode & 0o040:       # systemd-networkd: Permission denied -> the link is let go
@@ -165,6 +167,15 @@ _SYSTEMCTL = r'''
 import os, sys
 st = os.environ["FAKE_STATE"]; a = [x for x in sys.argv[1:] if not x.startswith("-")]
 t = st + "/timer-" + a[-1].removesuffix(".timer")
+units = os.environ["FAKE_ROOT"] + "/etc/systemd/system/"
+if a[0] == "enable":
+    open(st + "/log", "a").write("systemctl enable " + a[-1] + "\n")
+    if os.path.exists(st + "/no-enable"): sys.exit("Failed to enable unit")
+    assert os.path.exists(units + a[-1]), "the unit file is not there"
+    os.makedirs(units + "multi-user.target.wants", exist_ok=True)
+    os.symlink("/etc/systemd/system/" + a[-1], units + "multi-user.target.wants/" + a[-1])
+    sys.exit(0)
+if a[0] == "daemon-reload": sys.exit(0)
 if a[0] == "is-active":
     up = os.path.exists(t) if a[-1].endswith(".timer") else a[-1].startswith("systemd-networkd") and not os.path.exists(st + "/no-networkd")
     sys.exit(0 if up else 3)
@@ -173,8 +184,17 @@ if a[0] == "stop":
     if os.path.exists(t): os.remove(t)
 elif a[0] != "reset-failed": sys.exit("fake systemctl: " + " ".join(a))
 '''
+# nothing is on the disk for sure before a sync: each one is a state a power cut can leave behind
+_SYNC = r'''
+import os, shutil
+st = os.environ["FAKE_STATE"]
+open(st + "/log", "a").write("sync\n")
+shutil.copytree(os.environ["FAKE_ROOT"], "%s/disk/%03d" % (st, len(os.listdir(st + "/disk"))), symlinks=True)
+'''
+BOOT_UNIT = "mediabox-net-boot-rollback.service"
 TOOLS = "bash mktemp rm cat chmod mkdir mv cp grep sed sleep stat date timeout flock install tr head tail".split()
-MOVED = ("/etc/netplan", "/run/systemd/network", "/run/netplan", "/lib/netplan", "/sys/class/net", "/var/lib/mediabox-net")
+MOVED = ("/etc/netplan", "/run/systemd/network", "/run/netplan", "/lib/netplan", "/sys/class/net", "/var/lib/mediabox-net",
+         "/etc/systemd/system", "/proc/sys/kernel/random/boot_id")
 GENERATOR_FAULT = {"umask": "077"}
 
 
@@ -182,7 +202,8 @@ class FakeBox:
     def __init__(self, tmp, lan=None, leg=None, macs=((MAC, "eno1", True), (MAC, "eno1.70", False))):
         self.tmp = Path(tmp)
         self.root, self.stub, self.state = (self.tmp / d for d in ("root", "stub", "state"))
-        for d in (self.stub, self.state, *(self.root / p.lstrip("/") for p in MOVED[:4]), self.root / "var/lib"):
+        for d in (self.stub, self.state, *(self.root / p.lstrip("/") for p in MOVED[:4]), self.root / "var/lib",
+                  self.root / "etc/systemd/system", self.root / "proc/sys/kernel/random", self.state / "disk"):
             d.mkdir(parents=True)
         for mac, nic, real in macs:
             d = self.root / "sys/class/net" / nic
@@ -191,8 +212,9 @@ class FakeBox:
             if real:
                 (d / "device").mkdir()
         (self.state / "log").write_text("")
+        self.path("proc/sys/kernel/random/boot_id").write_text("boot-1\n")
         self.faults()
-        for name, body in (("netplan", _NETPLAN), ("ip", _IP), ("ping", _PING), ("runuser", _RUNUSER),
+        for name, body in (("netplan", _NETPLAN), ("sync", _SYNC), ("ip", _IP), ("ping", _PING), ("runuser", _RUNUSER),
                            ("resolvectl", _RESOLVECTL), ("systemd-run", _SYSTEMD_RUN), ("systemctl", _SYSTEMCTL)):
             (self.stub / name).write_text(f"#!{sys.executable}\n{body}")
             (self.stub / name).chmod(0o755)
@@ -209,6 +231,8 @@ class FakeBox:
                 self.path(rel).chmod(0o600)
         subprocess.run([str(self.stub / "netplan"), "apply"], env=self.env, check=True, umask=0o022)
         (self.state / "log").write_text("")
+        shutil.rmtree(self.state / "disk")
+        (self.state / "disk").mkdir()
 
     def path(self, rel):
         return self.root / rel
@@ -266,6 +290,44 @@ class FakeBox:
         subprocess.run(cmd, env=self.env, timeout=60, stdin=subprocess.DEVNULL, umask=0o022, check=False)
         return self.result("rollback")
 
+    def unit(self):
+        """The boot rollback's files that are left on the box."""
+        return sorted(str(p.relative_to(self.path("etc/systemd/system")))
+                      for p in self.path("etc/systemd/system").rglob("*") if not p.is_dir())
+
+    def power_cycle(self, disk=None):
+        """The power goes and comes back. /run and every transient unit are gone, /etc and /var are what is on
+        the DISK state. Then the boot as systemd does it: netplan's generator reads /etc, the enabled units
+        ordered before systemd-networkd run, networkd takes the files under /run, the later units run."""
+        if disk is not None:
+            for d in ("etc", "var"):
+                shutil.rmtree(self.path(d))
+                shutil.copytree(disk / d, self.path(d), symlinks=True)
+        for t in self.state.glob("timer-*"):
+            t.unlink()
+        boot_id = self.path("proc/sys/kernel/random/boot_id")
+        boot_id.write_text(boot_id.read_text().strip() + "x\n")
+        gen = self.env | {"PATH": f"{self.stub}"}
+        subprocess.run([str(self.stub / "netplan"), "generate"], env=gen, umask=0o022, check=False)
+        (self.state / "no-networkd").write_text("")
+        wants = self.path("etc/systemd/system/multi-user.target.wants")
+        units = [self.path("etc/systemd/system") / w.name for w in wants.iterdir()] if wants.exists() else []
+
+        def start(when_early):
+            for text in [u.read_text() for u in units if u.exists()]:
+                early = any(ln.startswith("Before=") and "systemd-networkd.service" in ln for ln in text.splitlines())
+                if early == when_early:
+                    cmd = re.search(r"^ExecStart=(.+)$", text, re.M).group(1).split()
+                    subprocess.run(cmd, env=gen, timeout=60, stdin=subprocess.DEVNULL, umask=0o022, check=False)
+
+        start(True)
+        (self.state / "no-networkd").unlink()
+        net = json.loads((self.state / "generated.json").read_text())
+        if json.loads((self.state / "faults.json").read_text()).get("link_lost") and "eno1.70" in net["addrs"]:
+            net.update(addrs={}, default=[])
+        (self.state / "net.json").write_text(json.dumps(net))
+        start(False)
+
     def on_lan(self):
         n = self.net()
         return bool(n["addrs"].get("eno1")) and bool(n["default"])
@@ -288,7 +350,7 @@ def test_a_fresh_box_gets_both_legs_and_the_rollback_is_cancelled(tmp_path):
     armed = log.index(f"systemd-run {TIMER} --on-active=120")
     assert log.index("systemd-run mediabox-net-apply ") < armed < log.index("netplan generate") \
         < log.index("netplan apply") < log.index(f"systemctl stop {TIMER}.timer"), log
-    assert not box.armed()
+    assert not box.armed() and box.unit() == []
     assert sorted(box.files()) == ["01-netcfg.yaml", "02-dante-leg.yaml"], "no temp or backup file among netplan's"
 
 
@@ -459,6 +521,162 @@ def test_apply_refuses_before_it_writes(tmp_path, kw, break_it, why):
     r = box.run("apply")
     assert r.returncode == 1 and why in r.stderr, r.stdout + r.stderr
     assert box.files() == before and box.log() == [] and not box.path("var/lib/mediabox-net").exists()
+
+
+# --- the power goes between the apply and the confirm (besiedka stopped hard on 15.12.2026 at 14:24:26) ------
+
+def test_a_power_cycle_before_the_confirm_boots_the_previous_files(tmp_path):
+    box = FakeBox(tmp_path, lan=LIVE_LAN)
+    before = box.files()
+    box.faults(link_lost=True)
+    box.run("apply")
+    assert "JOB-STATE armed" in box.result() and not box.on_lan()
+    box.power_cycle()
+    assert box.on_lan() and box.files() == before, "back in the same boot, not only in the next one"
+    assert "ROLLBACK-STATE restored" in box.result("rollback")
+    assert box.unit() == [], "nothing is left over"
+    box.faults()
+    assert "STARTED" in box.run("apply").stdout, "the next apply starts over"
+    assert "JOB-STATE confirmed" in box.result()
+
+
+@pytest.mark.parametrize("lost", [True, False])
+def test_no_moment_of_an_apply_is_unsafe_for_a_power_cut(tmp_path, lost):
+    """Every state the run synced, or had on the disk at a netplan call, boots to a box on the LAN."""
+    box = FakeBox(tmp_path, lan=LIVE_LAN)
+    before = box.files()
+    box.faults(link_lost=lost)
+    box.run("apply")
+    assert ("armed" if lost else "confirmed") in box.result()
+    if lost:
+        box.fire()
+    after = box.files()
+    disks = sorted((box.state / "disk").iterdir())
+    assert len(disks) >= 5
+    for disk in disks:
+        box.power_cycle(disk)
+        assert box.on_lan(), disk.name
+        # cut between the unit's file and its enable: nothing was written yet, a dormant file is all there is
+        assert box.unit() == [] or (box.unit() == [BOOT_UNIT] and box.files() == before), disk.name
+        assert box.files() in ((before,) if lost else (before, after)), disk.name
+    assert box.files() == after, "the end of the run is on the disk"
+
+
+def test_the_boot_rollback_is_on_the_disk_before_the_first_write(tmp_path):
+    box = FakeBox(tmp_path, lan=LIVE_LAN)
+    box.run("apply")
+    box.result()
+    log = box.log()
+    enable = log.index(f"systemctl enable {BOOT_UNIT}")
+    assert "sync" in log[:enable], "the backup and the program first"
+    assert "sync" in log[enable:log.index("netplan generate")]
+    for disk in sorted((box.state / "disk").iterdir()):
+        if (disk / LEG_FILE).exists():
+            unit = disk / "etc/systemd/system" / BOOT_UNIT
+            confirmed = (disk / "var/lib/mediabox-net/confirmed").exists()
+            assert unit.exists() or confirmed, disk.name
+
+
+def test_the_boot_rollback_does_nothing_in_the_boot_that_armed_it(tmp_path):
+    """Something starts multi-user.target's units again while the change waits: the timer decides, not this."""
+    box = FakeBox(tmp_path, lan=LIVE_LAN)
+    box.faults(link_lost=True)
+    box.run("apply")
+    box.result()
+    files = box.files()
+    cmd = re.search(r"^ExecStart=(.+)$", (box.path("etc/systemd/system") / BOOT_UNIT).read_text(), re.M).group(1)
+    subprocess.run(cmd.split(), env=box.env, check=True, timeout=60)
+    assert box.files() == files and box.armed() and len(box.unit()) == 2
+
+
+@pytest.mark.parametrize("fault", [GENERATOR_FAULT, {"generate_fails": True}, {"no_timer": True}])
+def test_a_stopped_apply_leaves_no_boot_unit(tmp_path, fault):
+    box = FakeBox(tmp_path, lan=LIVE_LAN)
+    box.faults(**fault)
+    box.run("apply")
+    assert "JOB-STATE stopped" in box.result() and box.unit() == []
+
+
+def test_a_fired_rollback_leaves_no_boot_unit(tmp_path):
+    box = FakeBox(tmp_path, lan=LIVE_LAN)
+    box.faults(link_lost=True)
+    box.run("apply")
+    box.result()
+    assert len(box.unit()) == 2
+    box.fire()
+    assert box.unit() == []
+
+
+def test_nothing_is_written_when_the_boot_rollback_cannot_be_enabled(tmp_path):
+    box = FakeBox(tmp_path, lan=LIVE_LAN)
+    before = box.files()
+    (box.state / "no-enable").write_text("")
+    box.run("apply")
+    assert "JOB-STATE stopped" in box.result()
+    assert box.files() == before and box.unit() == [] and not box.armed()
+    assert not any(ln.startswith("netplan") for ln in box.log())
+
+
+def _unconfirmed(box):
+    """The new files are there, unconfirmed, and no rollback is coming: both were lost."""
+    box.faults(link_lost=True)
+    box.run("apply")
+    box.result()
+    (box.state / f"timer-{TIMER}").unlink()
+    box.faults()
+
+
+def test_verify_fails_on_an_unconfirmed_change(tmp_path):
+    box = FakeBox(tmp_path, lan=LIVE_LAN)
+    _unconfirmed(box)
+    subprocess.run([str(box.stub / "netplan"), "apply"], env=box.env, check=True, umask=0o022)   # the network is right
+    r = box.run("verify")
+    assert r.returncode == 1 and BOOT_UNIT in r.stderr, r.stdout + r.stderr
+
+
+def test_an_apply_finishes_an_unconfirmed_change_and_never_reads_it_as_none(tmp_path):
+    box = FakeBox(tmp_path, lan=LIVE_LAN)
+    _unconfirmed(box)
+    r = box.run("apply")
+    assert "changed=none" not in r.stdout and "STARTED" in r.stdout, r.stdout + r.stderr
+    assert "JOB-STATE confirmed" in box.result() and box.on_lan() and box.unit() == []
+
+
+def test_finishing_an_unconfirmed_change_still_rolls_back_to_the_last_good_files(tmp_path):
+    """Not to the unconfirmed ones, which are what is in /etc/netplan by then."""
+    box = FakeBox(tmp_path, lan=LIVE_LAN)
+    before = box.files()
+    _unconfirmed(box)
+    box.faults(link_lost=True)
+    box.run("apply")
+    assert "JOB-STATE armed" in box.result()
+    box.fire()
+    assert box.files() == before and box.on_lan() and box.unit() == []
+
+
+def test_a_confirmed_change_whose_unit_was_left_behind_is_cleaned_not_redone(tmp_path):
+    box = FakeBox(tmp_path, lan=LIVE_LAN)
+    _unconfirmed(box)
+    subprocess.run([str(box.stub / "netplan"), "apply"], env=box.env, check=True, umask=0o022)
+    (box.path("var/lib/mediabox-net") / "confirmed").write_text("")
+    n = len(box.log())
+    r = box.run("apply")
+    assert r.returncode == 0 and "RESULT-BOX: changed=leftover-unit" in r.stdout, r.stdout + r.stderr
+    assert box.unit() == [] and not any("netplan" in ln for ln in box.log()[n:])
+    assert "changed=none" in box.run("apply").stdout
+
+
+def test_the_boot_unit_is_one_systemd_accepts(tmp_path):
+    """systemd's own check: no unknown key, no ordering cycle of its own making."""
+    box = FakeBox(tmp_path, lan=LIVE_LAN)
+    box.faults(link_lost=True)
+    box.run("apply")
+    box.result()
+    text = (box.path("etc/systemd/system") / BOOT_UNIT).read_text()
+    r = subprocess.run(["systemd-analyze", "verify", "--man=no", str(box.path("etc/systemd/system") / BOOT_UNIT)],
+                       capture_output=True, text=True, timeout=60, check=False)
+    assert BOOT_UNIT not in r.stderr, r.stderr
+    assert "DefaultDependencies=no" in text, "else it waits for sysinit/basic and networkd is already up"
 
 
 # --- verify ------------------------------------------------------------------------------------------

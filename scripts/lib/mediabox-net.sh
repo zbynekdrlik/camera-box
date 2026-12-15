@@ -14,7 +14,9 @@
 #   every generated .network/.netdev is read as the user systemd-network BEFORE `netplan apply` (a .link file is
 #   udev's, read by root, and root-only on every healthy box: not graded);
 #   the change runs in a system unit of its own, never in the ssh session it may cut;
-#   a systemd timer restores the PREVIOUS files unless the new network was read back twice in a row.
+#   a systemd timer restores the PREVIOUS files unless the new network was read back twice in a row;
+#   the timer is gone after a power cut, the new files are not: a boot unit, on the disk before the first write
+#   and removed with the confirm, puts the previous files back before systemd-networkd starts.
 #
 # Helpers:
 #   mediabox_net_lan_yaml NAME NIC MAC LAN GW DNS   the first file
@@ -104,11 +106,13 @@ PROG
     _mn_dns "$dns" _mn_vlan "$vlan" _mn_dante "$dante" _mn_rollback_s "$rollback" _mn_tries "$tries" _mn_poll "$poll"
   declare -f mediabox_net_lan_yaml mediabox_net_leg_yaml mediabox_net_nic
   cat <<'PROG'
-_mn_mode="${1:-$_mn_mode}"   # the program calls its own copy as: job | job-run | rollback
+_mn_mode="${1:-$_mn_mode}"   # the program calls its own copy as: job | job-run | rollback | boot
 _mn_etc=/etc/netplan
 _mn_gen=/run/systemd/network
 _mn_st=/var/lib/mediabox-net
 _mn_timer=mediabox-net-rollback
+_mn_boot=mediabox-net-boot-rollback.service   # there = a change is not confirmed
+_mn_units=/etc/systemd/system
 _mn_files="01-netcfg.yaml 02-dante-leg.yaml"
 fail() { echo "FAIL: [issue 1598] $*" >&2; exit 1; }
 
@@ -150,6 +154,45 @@ _mn_restore() {   # the previous files, exactly: one that did not exist is remov
     if [ -e "$_mn_st/prev/$f" ]; then _mn_put "$f" <"$_mn_st/prev/$f" || rc=1; else rm -f -- "$_mn_etc/$f" || rc=1; fi
   done
   return "$rc"
+}
+
+# --- the boot rollback: the half of the rollback that survives a power cut ---
+_mn_sync() { sync -f "$_mn_st" "$_mn_etc" "$_mn_units"; }
+_mn_pending() { [ -e "$_mn_units/$_mn_boot" ] || [ -L "$_mn_units/multi-user.target.wants/$_mn_boot" ]; }
+_mn_boot_id() { cat /proc/sys/kernel/random/boot_id; }
+# Before networkd, so the same boot comes up on the previous files. netplan's generator has read the new ones by
+# then, so the unit generates again. netplan-configure is the boot step of netplan 1.2 and later.
+_mn_boot_arm() {
+  _mn_boot_id >"$_mn_st/armed-boot" || return 1
+  cat >"$_mn_units/$_mn_boot" <<UNIT || return 1
+[Unit]
+Description=Put the previous network files back: the last change was not confirmed (issue 1598)
+DefaultDependencies=no
+RequiresMountsFor=$_mn_st $_mn_etc
+After=local-fs.target systemd-remount-fs.service
+Wants=network-pre.target
+Before=network-pre.target systemd-networkd.service netplan-configure.service
+Conflicts=shutdown.target
+Before=shutdown.target
+
+[Service]
+Type=oneshot
+ExecStart=/bin/bash $_mn_st/program boot
+TimeoutStartSec=60
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+  _mn_sync || return 1   # the backup, the program and the unit, before anything points at them
+  if [ ! -L "$_mn_units/multi-user.target.wants/$_mn_boot" ]; then systemctl --quiet enable "$_mn_boot" || return 1; fi
+  _mn_sync
+}
+_mn_boot_disarm() {   # only after a sync of what it protected
+  _mn_sync || return 1
+  rm -f -- "$_mn_units/multi-user.target.wants/$_mn_boot" "$_mn_units/$_mn_boot" || return 1
+  _mn_sync || return 1
+  # a reload in the middle of the boot is not needed: the files are gone
+  if [ "$_mn_mode" != boot ]; then systemctl daemon-reload || true; fi
 }
 
 # --- what each check says: nothing = in order ---
@@ -237,13 +280,19 @@ _mn_rows() {
   _mn_row "DNS: $_mn_dns on $_mn_nic" "$(_mn_resolver)"
   _mn_row "gateway $_mn_gw answers" "$(_mn_ping)"
   if _mn_armed; then p="a rollback is still armed ($_mn_timer.timer): the last apply was not confirmed"; else p=""; fi
+  if _mn_pending; then p="$p${p:+$'\n'}$_mn_boot is installed: an apply was never confirmed (run --apply, it finishes it)"; fi
   _mn_row "no rollback is armed" "$p"
 }
 _mn_armed() { systemctl is-active --quiet "$_mn_timer.timer" 2>/dev/null; }
 _mn_generate() { timeout 15 netplan generate; }
 
-# --- the rollback: what the timer runs. One lock decides between it and the confirm ---
-if [ "$_mn_mode" = rollback ]; then
+# --- the rollback: what the timer runs, and the boot unit after a power cut. One lock decides between it and
+# the confirm ---
+if [ "$_mn_mode" = rollback ] || [ "$_mn_mode" = boot ]; then
+  if [ "$_mn_mode" = boot ] && [ "$(_mn_boot_id)" = "$(cat "$_mn_st/armed-boot" 2>/dev/null || true)" ]; then
+    echo "armed in this very boot: the timer decides"
+    return 0
+  fi
   _mn_log="$_mn_st/.rollback.$_mn_run"
   _mn_state=restored
   {
@@ -253,12 +302,21 @@ if [ "$_mn_mode" = rollback ]; then
       _mn_state=not-needed
     else
       : >"$_mn_st/rolled-back"
-      echo "the new network was not confirmed within $_mn_rollback_s s: the previous files are put back"
+      if [ "$_mn_mode" = boot ]; then
+        echo "the box restarted before the new network was confirmed: the previous files are put back"
+      else
+        echo "the new network was not confirmed within $_mn_rollback_s s: the previous files are put back"
+      fi
       _mn_restore || _mn_state=failed
       _mn_generate || _mn_state=failed
-      _mn_unreadable
-      timeout 60 netplan apply || _mn_state=failed
+      # at boot networkd starts after this and reads the new result by itself
+      if [ "$_mn_mode" = rollback ] || systemctl is-active --quiet systemd-networkd.service 2>/dev/null; then
+        _mn_unreadable
+        timeout 60 netplan apply || _mn_state=failed
+      fi
     fi
+    # a failed restore keeps the boot unit: the next boot tries again and --verify names it
+    if [ "$_mn_state" != failed ] && _mn_pending; then _mn_boot_disarm || echo "NOTE: $_mn_boot could not be removed"; fi
     flock -u 8
     echo "ROLLBACK-STATE $_mn_state"
   } >"$_mn_log" 2>&1
@@ -280,7 +338,7 @@ fi
 
 # --- checks: nothing is written before every one passes ---
 [ "$(id -u)" = 0 ] || fail "the program must run as root on $_mn_name -- nothing was written"
-for _mn_t in netplan ip ping runuser resolvectl systemctl systemd-run flock timeout python3; do
+for _mn_t in netplan ip ping runuser resolvectl systemctl systemd-run flock timeout sync python3; do
   command -v "$_mn_t" >/dev/null 2>&1 || fail "no $_mn_t on $_mn_name -- nothing was written"
 done
 python3 -c 'import yaml' 2>/dev/null || fail "no python3-yaml on $_mn_name (netplan.io brings it) -- nothing was written"
@@ -295,7 +353,10 @@ fi
 if [ "$_mn_mode" = job-run ]; then
   _mn_stop() {   # before the apply: the running network was never touched
     echo "$1"
-    if _mn_restore && _mn_generate; then
+    if [ -n "$_mn_resume" ]; then   # the running network is the unconfirmed one: only the rollback ends that
+      echo "the rollback stays armed and restores the last confirmed files"
+      echo "JOB-STATE armed"
+    elif _mn_restore && _mn_generate && _mn_boot_disarm; then
       _mn_unreadable
       systemctl stop "$_mn_timer.timer" || true
       echo "the previous files are back, netplan apply was not run"
@@ -306,19 +367,31 @@ if [ "$_mn_mode" = job-run ]; then
     fi
     exit 1
   }
-  rm -rf -- "$_mn_st/prev" "$_mn_st/confirmed" "$_mn_st/rolled-back"
-  install -d -m 0700 "$_mn_st/prev"
+  _mn_unarmed() {   # before the first write
+    if [ -z "$_mn_resume" ]; then _mn_boot_disarm || echo "NOTE: $_mn_boot could not be removed"; fi
+    fail "$1 -- nothing was written"
+  }
+  _mn_resume=""
+  if _mn_pending; then _mn_resume=1; fi   # its backup holds the last confirmed files: /etc/netplan does not
+  rm -f -- "$_mn_st/confirmed" "$_mn_st/rolled-back"
+  if [ -z "$_mn_resume" ]; then
+    rm -rf -- "$_mn_st/prev"
+    install -d -m 0700 "$_mn_st/prev"
+  elif [ ! -e "$_mn_st/prev/complete" ]; then
+    fail "an unconfirmed change, and no complete backup in $_mn_st/prev -- nothing was written"
+  fi
   _mn_changed=""
   for _mn_f in $_mn_files; do
-    if [ -e "$_mn_etc/$_mn_f" ]; then cp -p -- "$_mn_etc/$_mn_f" "$_mn_st/prev/$_mn_f"; fi
+    if [ -z "$_mn_resume" ] && [ -e "$_mn_etc/$_mn_f" ]; then cp -p -- "$_mn_etc/$_mn_f" "$_mn_st/prev/$_mn_f"; fi
     _mn_same "$_mn_f" || _mn_changed="$_mn_changed $_mn_f"
   done
   : >"$_mn_st/prev/complete"
+  _mn_boot_arm || _mn_unarmed "the boot rollback could not be installed"
   # AccuracySec: a timer may otherwise fire a minute late, with the box off the LAN
   systemd-run --quiet --collect --unit="$_mn_timer" --on-active="$_mn_rollback_s" --timer-property=AccuracySec=1s \
     /bin/bash "$_mn_st/program" rollback \
-    || fail "the rollback could not be armed -- nothing was written"
-  _mn_armed || fail "the rollback timer is not active -- nothing was written"
+    || _mn_unarmed "the rollback could not be armed"
+  _mn_armed || _mn_unarmed "the rollback timer is not active"
   echo "rollback armed: ${_mn_rollback_s} s"
   for _mn_f in $_mn_changed; do
     _mn_w="$(_mn_want "$_mn_f")"
@@ -352,11 +425,14 @@ if [ "$_mn_mode" = job-run ]; then
     echo "JOB-STATE armed"
     exit 1
   fi
+  _mn_sync || echo "NOTE: sync failed"   # the new files first: the confirm must never outlive them
   : >"$_mn_st/confirmed"
+  _mn_boot_disarm || echo "NOTE: $_mn_boot could not be removed; it finds the confirm and does nothing"
   flock -u 8
   systemctl stop "$_mn_timer.timer" || echo "NOTE: $_mn_timer.timer did not stop; it finds the confirm and does nothing"
   echo "JOB-STATE confirmed"
-  echo "RESULT-BOX: changed=${_mn_changed# }"
+  _mn_changed="${_mn_changed# }"
+  echo "RESULT-BOX: changed=${_mn_changed:-unconfirmed-change}"
   exit 0
 fi
 
@@ -372,9 +448,20 @@ systemctl is-active --quiet systemd-networkd.service 2>/dev/null || fail "system
 _mn_p="$(_mn_foreign)"
 [ -z "$_mn_p" ] || fail "netplan on $_mn_name also reads ${_mn_p//$'\n'/ }: remove it first, it would be merged -- nothing was written"
 if _mn_armed; then fail "a rollback of an earlier apply is still armed on $_mn_name: wait until it has fired -- nothing was written"; fi
+for _mn_t in mediabox-net-apply "$_mn_timer"; do
+  if systemctl is-active --quiet "$_mn_t.service" 2>/dev/null; then fail "$_mn_t.service still runs on $_mn_name: wait for it -- nothing was written"; fi
+done
+_mn_left=""
+if _mn_pending && [ -e "$_mn_st/confirmed" ]; then   # confirmed, only its unit stayed
+  _mn_boot_disarm || fail "$_mn_boot of a confirmed change could not be removed"
+  _mn_left=leftover-unit
+fi
 _mn_changed=""
 for _mn_f in $_mn_files; do _mn_same "$_mn_f" || _mn_changed="$_mn_changed $_mn_f"; done
-if [ -z "$_mn_changed" ]; then
+if _mn_pending; then
+  echo "an earlier apply was never confirmed: this one finishes it, with the rollback to the files before it"
+elif [ -z "$_mn_changed" ]; then
+  _mn_changed="$_mn_left"
   for _mn_f in $_mn_files; do
     if [ -e "$_mn_etc/$_mn_f" ] && [ "$(stat -c %a "$_mn_etc/$_mn_f")" != 600 ]; then
       chmod 0600 "$_mn_etc/$_mn_f"
