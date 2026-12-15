@@ -46,6 +46,16 @@ def flowing(prev, now, key, source, sound=True):
     return True, f"screen {key} shows {source!r}: {'picture and sound move' if sound else 'the picture moves, its sound is off'}, health window full"
 
 
+def picked_source(doc, key):
+    """The NDI source of screen KEY in a vdisplay config, or in the config a status carries; "" for none."""
+    for part in ("config", "screens", key, "video", "ndi_source"):
+        if not isinstance(doc, dict):
+            return ""
+        if part != "config" or "config" in doc:
+            doc = doc.get(part)
+    return doc if isinstance(doc, str) and doc.isprintable() else ""
+
+
 def _num(v, fmt="{:.1f}"):
     return "-" if v is None else fmt.format(v)
 
@@ -150,7 +160,17 @@ def main(argv=None):
     pr.add_argument("sources")
     for a in ("--key", "--source", "--pcm", "--version", "--box", "--flowing"):
         pr.add_argument(a, required=True)
+    ps = sub.add_parser("source")
+    ps.add_argument("file")
+    ps.add_argument("--key", required=True)
     a = p.parse_args(argv)
+    if a.cmd == "source":
+        try:
+            doc = _load(a.file)
+        except ValueError:  # vdisplay refuses that file too: no source to keep
+            doc = {}
+        print(picked_source(doc, a.key))
+        return 0
     if a.cmd == "wait":
         ok, why = flowing(_load(a.prev), _load(a.now), a.key, a.source, a.sound == "yes")
         print(why)

@@ -32,6 +32,9 @@ The first box: `mediabox-besiedka-snv` (NUC7CJYHN, Ubuntu 26.04, i915 `card1`, H
 - **Run a declared box by NAME:** `scripts/vdisplay-install.sh --plan|--apply|--verify --box NAME`. What it shows is its
   row of `scripts/vdisplay-screens.txt` (ports, source, sound, cores, bandwidth); whether it runs at all is `vdisplay` in
   `MEDIABOX_SERVICES` of its fact. A row alone switches nothing on.
+- **The row's source is the FIRST install's** (plain media box). Later the operator picks it over vdisplay's API
+  (besiedka: Companion, companion-updater issue 91), so `--apply --box NAME` reads the box's config first and keeps its
+  source, and `--verify` grades the picked one. To force one: the ADDR form with `--screen`. A camera box still gets its row.
 - **Sound `off` is a declared value** (besiedka: dstack's dlisten plays there since 15.12.2026, vstack issue 76). The
   installer writes `audio.source: "off"` and refuses any other `--audio` for an address whose row says off.
 - **An undeclared box by address:** `scripts/vdisplay-install.sh --plan|--apply|--verify --box ADDR --screen HDMI-A-1='STRIH-SNV (2ME PGM)' --audio auto [--cpus 0,1] [--bandwidth full|preview] [--user newlevel]`.

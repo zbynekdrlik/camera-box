@@ -13,7 +13,7 @@ set -euo pipefail
 # the capture counters (:8896) --capture-secs apart (default 60), with or without vdisplay.
 # The rest of this header is the plain media box (a read-write root):
 # --plan prints every remote command and the whole remote program and contacts nothing. --apply runs them:
-#   [1] `ssh USER@ADDR true` (reachable?), [2] the program to a 0600 /tmp file on the box, [3] that file run as
+#   [1] `ssh USER@ADDR true` (reachable?; a declared box: then its config is read, the source picked there stays), [2] the program to a 0600 /tmp file on the box, [3] that file run as
 #   root (`sudo -S`, the password on stdin, never in argv), [4] the file removed (also on every exit), then
 #   [5] the read-back from here: GET http://ADDR:8790/api/status until the screen shows the source with its
 #   picture AND sound counters moving, [6] GET /api/sources (vdisplay's own PCM + connector listing),
@@ -172,7 +172,10 @@ show() {
   printf '%s' "${out# }"
 }
 
-HEADER="vdisplay $TAG -> $BOX (ssh $TARGET$([ "$LOGIN" = root ] || echo ', sudo')): screen $CONN <- '$SOURCE', audio $AUDIO, cpus ${CPUS:-all}, bandwidth $BW (issue 1598)"
+set_header() {
+  HEADER="vdisplay $TAG -> $BOX (ssh $TARGET$([ "$LOGIN" = root ] || echo ', sudo')): screen $CONN <- '$SOURCE', audio $AUDIO, cpus ${CPUS:-all}, bandwidth $BW (issue 1598)"
+}
+set_header
 
 if [ "$ACTION" = plan ]; then
   PROGRAM="$(vdisplay_install_program "$REPO_ROOT" "$CONN" "$SOURCE" "$AUDIO" "$CPUS" "$BW" "$VDISPLAY_PW_REDACTED" "${PEERS[@]}")" \
@@ -217,18 +220,6 @@ clock_check() {
   echo "RESULT: FAILED -- vdisplay $TAG runs on $BOX, but the box has no good clock: $why. Install it: scripts/mediabox-dsync.sh --apply --box $name, then run this again" >&2
   return 1
 }
-if [ "$ACTION" = verify ]; then
-  vdisplay_readback "$BOX" "$CONN" "$SOURCE" "$AUDIO" "${TAG#v}" \
-    || { echo "RESULT: FAILED -- the read-back of vdisplay on $BOX (the FAIL lines above)" >&2; exit 1; }
-  clock_check || exit 1
-  echo "RESULT: vdisplay $TAG on $BOX verified"
-  exit 0
-fi
-command -v sshpass >/dev/null 2>&1 || { echo "ERROR: sshpass is required" >&2; exit 2; }
-PROGRAM="$(vdisplay_install_program "$REPO_ROOT" "$CONN" "$SOURCE" "$AUDIO" "$CPUS" "$BW" "$CAM_PW" "${PEERS[@]}")" \
-  || { echo "ERROR: the program could not be built (the line above)" >&2; exit 2; }
-echo "== $HEADER =="
-
 LOCAL_TMP="$(mktemp -d "${TMPDIR:-/tmp}/vdisplay-install.XXXXXX")"
 RP=""
 cleanup() {
@@ -241,7 +232,36 @@ trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
+# keep_picked FILE -> SOURCE = the source FILE (a config, or a status) names for the screen. A declared box's row says
+# what its FIRST install shows; later the operator picks the source over vdisplay's API (Companion, dcontroller).
+keep_picked() {
+  local got
+  got="$(python3 -I "$HERE/vdisplay_readback.py" source "$1" --key "$CONN")" || return 1
+  if [ "$got" = "$SOURCE" ] || ! vdisplay_ndi_source_ok "$got"; then return 0; fi
+  echo "NOTE: $CONN of $BOX shows '$got', picked on the box (first install: '$SOURCE'); it stays"
+  SOURCE="$got"
+  set_header
+}
+if [ "$ACTION" = verify ]; then
+  if [ "$NAMED" = yes ] && curl -fsS --max-time 5 -o "$LOCAL_TMP/status.json" "http://${BOX}:${VDISPLAY_PORT}/api/status" 2>/dev/null; then
+    keep_picked "$LOCAL_TMP/status.json" || exit 1
+  fi
+  vdisplay_readback "$BOX" "$CONN" "$SOURCE" "$AUDIO" "${TAG#v}" \
+    || { echo "RESULT: FAILED -- the read-back of vdisplay on $BOX (the FAIL lines above)" >&2; exit 1; }
+  clock_check || exit 1
+  echo "RESULT: vdisplay $TAG on $BOX verified"
+  exit 0
+fi
+command -v sshpass >/dev/null 2>&1 || { echo "ERROR: sshpass is required" >&2; exit 2; }
 box_ssh true </dev/null >/dev/null 2>&1 || { echo "RESULT: FAILED -- $TARGET is unreachable over ssh (or the login is refused); nothing was touched" >&2; exit 1; }
+if [ "$NAMED" = yes ]; then
+  box_ssh "cat $VDISPLAY_CONFIG 2>/dev/null || [ ! -e $VDISPLAY_CONFIG ]" </dev/null >"$LOCAL_TMP/config.json" \
+    || { echo "RESULT: FAILED -- $VDISPLAY_CONFIG of $BOX cannot be read (which source is picked there?); nothing was changed" >&2; exit 1; }
+  keep_picked "$LOCAL_TMP/config.json" || exit 1
+fi
+PROGRAM="$(vdisplay_install_program "$REPO_ROOT" "$CONN" "$SOURCE" "$AUDIO" "$CPUS" "$BW" "$CAM_PW" "${PEERS[@]}")" \
+  || { echo "ERROR: the program could not be built (the line above)" >&2; exit 2; }
+echo "== $HEADER =="
 RP="$(printf '%s\n' "$PROGRAM" | box_ssh "$STAGE_CMD")" || { RP=""; echo "RESULT: FAILED -- the program could not be copied to $BOX; nothing was changed" >&2; exit 1; }
 [[ "$RP" =~ ^/tmp/vdisplay-install\.[ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789]+$ ]] \
   || { echo "RESULT: FAILED -- the box answered '$RP' for the program's path; nothing was changed" >&2; RP=""; exit 1; }

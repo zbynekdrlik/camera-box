@@ -23,6 +23,11 @@ Nice=19
 CPUWeight=20
 
 Environment=NDI_RUNTIME_DIR_V6=/usr/lib/ndi
+# The machine's one NDI config (dstack#609, dstack#155 standard): networks.discovery, so NDI
+# never uses the Dante network. The box's owner (camera-box on media boxes) writes
+# /etc/ndi/ndi-config.v1.json; without the file the SDK uses mDNS as before. ProtectHome=yes
+# hides ~/.ndi, so the SDK is pointed here.
+Environment=NDI_CONFIG_DIR=/etc/ndi
 
 StandardOutput=journal
 StandardError=journal
@@ -36,8 +41,9 @@ PrivateTmp=yes
 # writable (ProtectSystem=strict keeps all of /etc read-only). /dev for the DRM card and ALSA.
 ConfigurationDirectory=vstack
 ReadWritePaths=/etc/vstack /dev /run
-# The page's usage log (vstack#66), /var/lib/vdisplay/ui-usage.json: systemd creates the state
-# directory and keeps it writable under ProtectSystem=strict.
+# The page's usage log (vstack#66), /var/lib/vdisplay/ui-usage.json, and the service's own
+# on/off (vstack#75), /var/lib/vdisplay/state.json: systemd creates the state directory and keeps
+# it writable under ProtectSystem=strict. /etc/mediabox/machine.json stays readable.
 StateDirectory=vdisplay
 
 [Install]
