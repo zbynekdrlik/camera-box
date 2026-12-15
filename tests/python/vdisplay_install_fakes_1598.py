@@ -372,7 +372,7 @@ sys.exit(97)
 
 
 def status(n, key="HDMI-A-1", source=SOURCE, pcm="hdmi:CARD=PCH,DEV=0", version=None, health="ok",
-           problems=(), connected=None, window=True, moving=True, config_error=None):
+           problems=(), connected=None, window=True, moving=True, config_error=None, sound="ndi"):
     """vdisplay's GET /api/status after N reads: counters grow with N when MOVING."""
     version = version or pin_values()["VDISPLAY_RELEASE_TAG"][1:]
     k = n if moving else 1
@@ -384,14 +384,14 @@ def status(n, key="HDMI-A-1", source=SOURCE, pcm="hdmi:CARD=PCH,DEV=0", version=
               "ndi_source_name": source if connected is None else connected, "ndi_color": "UYVY_BGRA",
               "ndi_bandwidth": "full", "output_format": "UYVY",
               "totals": {"video_received": 600 * k, "video_presented": 598 * k, "video_dropped": 2,
-                         "video_unreadable": 0, "audio_frames": 470 * k, "audio_underruns": 0,
+                         "video_unreadable": 0, "audio_frames": 470 * k if sound == "ndi" else 0, "audio_underruns": 0,
                          "audio_overruns": 0, "audio_reopen_drops": 0, "av_corrections": 1},
               "rates": rates, "av_offset_ms": 4.2, "sound_delay_ms": 88.0, "picture_delay_ms": 84.0,
               "picture_hold_ms": 20.0, "limiter_reduction_db": 0.0,
               "window": ({"secs": 5.0, "rates": rates, "av_offset_ms": 4.0} if window and n >= 2 else None)}
     cfg = {"version": 2, "cpus": [0, 1], "screens": {key: {"enabled": True,
                                                             "video": {"ndi_source": source, "bandwidth": "full"},
-                                                            "audio": {"source": "ndi", "pcm": pcm},
+                                                            "audio": {"source": sound, "pcm": pcm},
                                                             "output": {"card": "/dev/dri/card1", "mode": "auto"}}}}
     return {"app": "vdisplay", "version": version, "run_id": "19abc-4242", "health": health,
             "problems": [f"{key}: {p}" for p in problems], "config": cfg, "config_error": config_error,
@@ -450,6 +450,9 @@ class Cli:
 
     def mirror(self, binary=True, unit=True, binary_text=None):
         return make_mirror(self.tmp, self.tag, (binary_text or self.binary) if binary else None, unit)
+
+    def mirror_again(self):
+        return self.tmp / "mirror"
 
     def run(self, *args, mirror=None, **env):
         e = {"PATH": f"{self.fake / 'bin'}:/usr/bin:/bin", "HOME": str(self.tmp), "FAKE_DIR": str(self.fake),

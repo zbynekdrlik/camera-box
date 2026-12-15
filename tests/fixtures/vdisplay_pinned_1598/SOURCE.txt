@@ -3,8 +3,8 @@
 # and config source. A pin bump fails test_the_fixtures_are_the_pinned_tags until these are refreshed:
 #   gh api 'repos/zbynekdrlik/vstack/contents/<path>?ref=<tag>' --jq .content | base64 -d > <file>
 # then update the tag and the git blob ids below (git rev-parse <tag>:<path>).
-tag v0.1.44
-commit 294c5d9f85fd0ec7da50c21fb0732e33d958ed81
+tag v0.1.46
+commit ea13a2107a71ca0c3dcc1751b97fa0d9d49b2ca6
 vdisplay.service display/vdisplay/vdisplay.service 04b3962cb8bb53cf77aadfec42cbbf7ae0ab44ce
-vdisplay-config-lib.rs display/vdisplay-config/src/lib.rs fd2c4d8f2b44e159a0106b7be836a4e7f56273ad
+vdisplay-config-lib.rs display/vdisplay-config/src/lib.rs 6ed0f5e379545432ae25c15054729c5d4b344737
 vdisplay-config-cpus.rs display/vdisplay-config/src/cpus.rs b613ecae035e1a2451bca3625844bbe9a57e976c
