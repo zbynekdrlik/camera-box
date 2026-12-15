@@ -63,6 +63,8 @@ paths:
     file's hostname / IP / venue / role / cameras, a camera_resolve IP or an OBS_FLEET row, run
     `python3 scripts/video_nodes.py --write` and commit the module (`test_video_nodes_1540.py`
     fails while it is stale), then redeploy the server tree to publish it.
+  - `bundle_state_status` (issue 1600): `GET /api/status`, fed by the issue-1575 collector's pass
+    (`stream-output-verdict.md`).
   - The server keeps the orchestration (`_windows_*_facets`) and calls the readers through its OWN
     globals, and re-exports every reader, parser and cache its tests reach as `bss.<name>`.
   - **A `bss.<name>` patch reaches ONLY the calls the server itself makes:** the readers

@@ -18,6 +18,9 @@ completely unattended, with no operator/agent win-* MCP round-trip:
                               recording-e2e.sh's preflight curls this to WARN (never fail) when a
                               box's accumulated E2E test recordings exceed a disk budget.
 
+  GET /api/status         -> issue 1600: this OBS under dcontroller's rig-service contract v2 (health,
+                              problems, state), judged from memory (bundle_state_status.py).
+
   GET /<any other path>   -> served as a static file out of OBS's OWN current record directory
                               (read live via `GetRecordDirectory` over the local obs-websocket —
                               never a hardcoded/stale path, so a profile switch can never leave
@@ -527,6 +530,10 @@ def make_handler(args, state):
     class Handler(BaseHTTPRequestHandler):
         server_version = "camera-box-bundle-state/1"
 
+        def log_request(self, code="-", size="-"):
+            if not (getattr(self, "path", "") == "/api/status" and code == 200):  # issue 1600: read every 2 s, no journal line
+                super().log_request(code, size)
+
         def log_message(self, fmt, *fmt_args):  # route through our timestamped logger
             log(f"{self.address_string()} {fmt % fmt_args}")
 
@@ -543,6 +550,11 @@ def make_handler(args, state):
                 self._serve_video_nodes()
             elif path == "/stream-output.json":  # issue 1575: served from memory, no gather
                 self._serve_stream_output()
+            elif path == "/api/status":  # issue 1600: the rig-service contract status, from memory
+                self._serve_status()
+            elif path.startswith("/api/"):  # the contract's other reads: never a recording lookup over OBS-WS
+                self.send_response(404)
+                self.end_headers()
             else:
                 self._serve_record_file(path)
 
@@ -561,6 +573,13 @@ def make_handler(args, state):
                 self.end_headers()
                 return
             self._send_json(state.output.payload())
+
+        def _serve_status(self):
+            if state.output is None:
+                self.send_response(503)
+                self.end_headers()
+                return
+            self._send_json(state.output.status_document())
 
         def _send_json(self, payload):
             body = json.dumps(payload, indent=2).encode("utf-8")

@@ -31,7 +31,7 @@ service's on/off request goes to that service's project.
   `SERVICE_UNITS` (first = main unit), `SERVICE_SCOPE` (`system` | `user:<name>`), `SERVICE_STATUS`
   (`none` | `lan:<port><path>` | `local:<port><path>` = loopback only). Every status is the
   `probe_url` (what the machine service reads); only a LAN `/api/status` (the contract's status:
-  vdisplay, strih-tally, the machine service) is also the `status_url` dcontroller reads,
+  vdisplay, strih-tally, `obs` on `:8899` since issue 1600, the machine service) is also the `status_url` dcontroller reads,
   `SERVICE_VERSION` (`status` | `self` | `command:<abs> [args]` | `file:<abs> [key]`). The machine
   service's own fact says `SERVICE_APP=machine`. No fact says whether a service is on.
 - `scripts/mediabox-boxes/<name>.env`: one file per BOX: `MEDIABOX_NAME` (= stem = rig name),
@@ -96,13 +96,15 @@ service's on/off request goes to that service's project.
   through the fleet: `/home/newlevel` is 0750 on strih-snv and strih-pp, and `~/.config` is 0700 on
   strih-snv, so no group drop-in can open it to the unprivileged agent. DECIDED: the OBS user unit's
   `load` / `enabled` read `unknown` (never a guess, never a machine problem); its `active` still comes from
-  the world-readable cgroup. OBS's own health is OBS's contract status, and an OBS that does not answer
+  the world-readable cgroup. OBS's own health is OBS's contract status (`:8899/api/status`), and an OBS that does not answer
   is shown unreachable by dcontroller (contract section 7). Never widen the home's modes for this.
 - The machine judges only what belongs to no single service: identity + manifest readable (bad), a
   manifest written for another machine, a listed unit not installed, a unit not running while it starts at
   boot (`enabled` / `enabled-runtime` only: a static, indirect, linked, alias, generated or transient unit
   starts when something pulls it in), a running service whose status is unreadable (warn). A service the box does not start (disabled /
   masked) and that is not running is listed without a problem.
+- **Never judge a camera here** (issue 1600): grading `:8896/video.json` in this agent would be guessing another
+  service's health. camera-box serves its own `GET /api/status` on `:8896` (vstack repo), then its fact changes.
 - `GET /api/machines`: the bare `[{name, status_url}]` of the venue (503 `{"error"}` without a manifest).
 - `PUT /api/state`: always 400 `{"error"}` (switchable: false).
 - Section 1's floor: `GET /api/config` = `{}` with ETag `"machine-config-empty"`; `PUT /api/config` with
