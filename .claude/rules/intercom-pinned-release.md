@@ -83,7 +83,7 @@ compare-then-rewrite) and verify item 16's `(hub-site)` row FAILs a missing or d
 ## The cambox intercom service is a SEPARATE pin (issue 1566)
 
 The camboxes' `intercom-cambox` service has its own pin, `scripts/cambox-intercom-release.pin`
-(`intercom-cambox-linux-amd64.tar.gz`, v1.9.55 since 11.12.2026), separate from this hub pin. Moving one
+(`intercom-cambox-linux-amd64.tar.gz`, v1.9.60 since camera-box 1.8.37), separate from this hub pin. Moving one
 never moves the other; its staging, deploy and verify are in `cambox-intercom-service.md`.
 
 ## Router entry (moved from CLAUDE.md, issue 1552)
