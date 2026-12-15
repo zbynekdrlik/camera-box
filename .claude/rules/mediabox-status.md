@@ -132,7 +132,7 @@ drop would wait for a read hung on its file).
 - `--apply` on a camera box (`<venue>-cams`) or an OBS box (the box's own atom) takes the rig lease and refuses
   while strih or stream records or streams; `--force-live` skips both. A display box is no rig resource.
 - **Setup:** `setup-device.sh` `[mediabox-status]` writes + enables, never starts; `setup-strih.sh` 16n runs the
-  live program. Both ask for the binary BEFORE they write anything: `--mediabox-status-binary` /
+  live program. Both ask for the binary before they install anything (setup-strih right after its recordings rule is off): `--mediabox-status-binary` /
   `MEDIABOX_STATUS_BINARY`, else gh + `GH_TOKEN`, else the installed, recorded binary stays. A fresh box without
   gh needs the file staged from dev1, or (an OBS box) the deploy command first.
 - **Verify:** `verify-device.sh` (bf), `verify-strih.sh` 46 and `--verify` share ONE grader,
