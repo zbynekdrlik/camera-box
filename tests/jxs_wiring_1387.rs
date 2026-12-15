@@ -199,12 +199,7 @@ fn next_job_offset(rest: &str) -> usize {
 #[test]
 fn every_ci_job_that_builds_all_features_installs_nasm() {
     let ci = read(".github/workflows/ci.yml");
-    for job in [
-        "  lint:\n",
-        "  test:\n",
-        "  coverage:\n",
-        "  mutants:\n",
-    ] {
+    for job in ["  lint:\n", "  test:\n", "  coverage:\n", "  mutants:\n"] {
         let start = ci.find(job).unwrap_or_else(|| panic!("job {job:?}"));
         let rest = &ci[start + job.len()..];
         let body = &rest[..next_job_offset(rest)];
