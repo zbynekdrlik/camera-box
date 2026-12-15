@@ -17,8 +17,10 @@ import json
 import os
 import pathlib
 import re
+import shutil
 import subprocess
 import sys
+import time
 
 import pytest
 # issue 1584: stream-snv's address is read from its fact (the SNV renumber), never typed here.
@@ -213,6 +215,38 @@ if sys.argv[1:2] == ["rig-busy-check"]:
 '''
 
 
+def _gate_keepalives(lease_dir):
+    """The pids of processes started with RIG_LEASE_DIR=<lease_dir> (the gate's detached keep-alive)."""
+    want = ("RIG_LEASE_DIR=%s" % lease_dir).encode()
+    pids = []
+    for name in os.listdir("/proc"):
+        if not name.isdigit():
+            continue
+        try:
+            with open("/proc/%s/environ" % name, "rb") as f:
+                env = f.read().split(b"\0")
+        except OSError:
+            continue
+        if want in env:
+            pids.append(int(name))
+    return pids
+
+
+@pytest.fixture(autouse=True)
+def _end_the_gate_keepalive(tmp_path):
+    """A gate that takes the lease leaves its detached keep-alive beating the test's lease every
+    RIG_LEASE_KEEPALIVE_SEC until the hold ceiling (6900 s): pytest keeps tmp_path, so it outlived the
+    test by ~2 h (15.12.2026, several per run). Remove the lease after the test: the keep-alive's next
+    beat finds no lease and exits."""
+    yield
+    lease = tmp_path / "lease"
+    shutil.rmtree(lease, ignore_errors=True)
+    deadline = time.monotonic() + 10
+    while _gate_keepalives(lease) and time.monotonic() < deadline:
+        time.sleep(0.2)
+    assert _gate_keepalives(lease) == [], "a gate keep-alive outlived its test"
+
+
 def _gate(tmp_path, resources, extra=None):
     fake = tmp_path / "obs_phase2.py"
     fake.write_text(_FAKE_OBS)
@@ -223,7 +257,8 @@ def _gate(tmp_path, resources, extra=None):
                 "YOUTUBE_LEG_MARKER": str(tmp_path / "no-youtube-leg-marker.json"),
                 "RIG_LEASE_RUN_ID": "run-1450", "RIG_LEASE_JOB": "deploy-fleet",
                 "RIG_BUSY_GATE_ITERATIONS": "1", "RIG_BUSY_GATE_SLEEP_SECS": "0",
-                "RIG_BUSY_GATE_IDLE_HOLD_SECS": "0", "RIG_LEASE_RESOURCES": resources})
+                "RIG_BUSY_GATE_IDLE_HOLD_SECS": "0", "RIG_LEASE_RESOURCES": resources,
+                "RIG_LEASE_KEEPALIVE_SEC": "1"})
     env.update(extra or {})
     return subprocess.run(["bash", str(GATE)], env=env, capture_output=True, text=True, timeout=120)
 
