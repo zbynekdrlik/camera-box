@@ -74,6 +74,11 @@ if [ "$ACTION" = plan ]; then
 fi
 
 command -v sshpass >/dev/null 2>&1 || die "sshpass is required"
+# a shared checkout: another session's unfinished fact never reaches a box
+if [ "$ACTION" = apply ] && git -C "$HERE" rev-parse --is-inside-work-tree >/dev/null 2>&1 \
+  && [ -n "$(git -C "$HERE" status --porcelain -- mediabox-boxes mediabox-services)" ]; then
+  die "scripts/mediabox-boxes/ or scripts/mediabox-services/ has uncommitted changes: commit them first"
+fi
 BOX_PW="${BOX_PW:-newlevel}"
 SSH_OPTS=(-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR
   -o ConnectTimeout="${SSH_TIMEOUT:-10}" -o ServerAliveInterval=10 -o ServerAliveCountMax=6)

@@ -95,7 +95,8 @@ def _stage(tmp_path, name, binary=None, source="ci-run 7 main abc"):
 def _install(box, stage, **fake):
     r = _sh('mediabox_status_program "$1"', stage)
     assert r.returncode == 0, r.stderr
-    return fk.run_text(box, r.stdout, strict="", MEDIABOX_STATUS_ROOT=str(box["root"]), **fake)
+    return fk.run_text(box, r.stdout, strict="", MEDIABOX_STATUS_ROOT=str(box["root"]),
+                       MEDIABOX_LOG_DIR=str(box["state"]), **fake)
 
 
 def _facts(name):
@@ -311,13 +312,13 @@ def test_a_lost_ssh_never_leaves_the_root_writable(tmp_path):
     prog = _sh('mediabox_status_program "$1"', _stage(tmp_path, "cam5")).stdout
     r, w = os.pipe()
     os.close(r)
-    p = subprocess.run(["/bin/bash", "-c", prog], env=fk.box_env(box, MEDIABOX_STATUS_ROOT=str(box["root"])),
-                       stdout=w, stderr=w, stdin=subprocess.DEVNULL, timeout=60)
+    p = subprocess.run(["/bin/bash", "-c", prog], stdout=w, stderr=w, stdin=subprocess.DEVNULL, timeout=60,
+                       env=fk.box_env(box, MEDIABOX_STATUS_ROOT=str(box["root"]), MEDIABOX_LOG_DIR=str(box["state"])))
     os.close(w)
     assert any("remount,rw" in x for x in fk.log(box)), "the window was opened"
     assert fk.root(box) == "ro", fk.log(box)
     assert (box["state"] / f"active-{UNIT}").exists() and p.returncode == 0, (p.returncode, fk.log(box))
-    logs = list((box["root"] / "run").glob("mediabox-status-install.*.log"))
+    logs = list(box["state"].glob("mediabox-status-install.*.log"))
     assert len(logs) == 1 and "RESULT-BOX: changed=" in logs[0].read_text(), "the outcome is kept on the box"
 
 
@@ -550,7 +551,7 @@ def _cli(tmp_path, box, *args, **env):
         '#!/bin/bash\nwhile [[ "$1" != *@* ]]; do shift; done\necho "$1 :: ${*:2}" >>"$SSH_LOG"\nshift\n'
         '[ -z "${SSH_DOWN:-}" ] || exit 255\n'
         'case "$*" in "bash "*program.sh) [ -z "${SSH_DROP_PROGRAM:-}" ] || exit 255 ;; esac\n'
-        'exec env -i PATH="$BOX_PATH" FAKE_STATE="$FAKE_STATE" HOME=/ MEDIABOX_STATUS_ROOT="$BOX_ROOT" '
+        'exec env -i PATH="$BOX_PATH" FAKE_STATE="$FAKE_STATE" HOME=/ MEDIABOX_STATUS_ROOT="$BOX_ROOT" MEDIABOX_LOG_DIR="$FAKE_STATE" '
         'FAKE_NOT_LOADED_UNITS="${FAKE_NOT_LOADED_UNITS:-}" bash -c "$*"\n')
     (d / "sshpass").chmod(0o755)
     (d / "gh").write_text("#!/bin/bash\nexit 1\n")  # a lease holder's run state is never asked on GitHub

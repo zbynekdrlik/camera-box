@@ -61,7 +61,7 @@ def load_json(text):
         return None
 
 
-def grade(block, name, want_manifest, want_ident, want_unit_sha, want_sha=None, hook=False):
+def grade(block, name, want_manifest, want_ident, want_unit_sha, want_sha=None, want_hook_sha=None):
     """The rows [(OK|NOTE|FAIL, text)] of box NAME (pure)."""
     facts, units = parse_block(block)
     rows = []
@@ -89,9 +89,9 @@ def grade(block, name, want_manifest, want_ident, want_unit_sha, want_sha=None, 
         f"{APP_DIR}/machine.json is missing or not what the facts of {name} generate")
     if want_ident["dante"] == "dhcp" and not (isinstance(got, dict) and got.get("dante_address")):
         rows.append(("NOTE", f"{name} has a DHCP Dante leg and machine.json holds no leased address yet"))
-    if hook:
-        row(facts.get("HOOK") == "yes", "the Dante lease hook is installed",
-            "the Dante lease hook is missing: a new lease would not reach machine.json")
+    if want_hook_sha:
+        row(facts.get("HOOK") == want_hook_sha, "the Dante lease hook is installed",
+            "the Dante lease hook is missing or not this tree's: a new lease would not reach machine.json")
     row(load_json(facts.get("SERVICES", "")) == want_manifest, "services.json is what the facts generate",
         f"{APP_DIR}/services.json is missing or not what the facts of {name} generate")
 
@@ -176,6 +176,12 @@ def dante_net(root, name):
     return ""
 
 
+def lease_hook(root, net):
+    """The bytes mediabox_status_stage installs as the Dante lease hook for the subnet NET."""
+    src = (Path(root) / "scripts" / "mediabox-dante-lease.py").read_bytes()
+    return src.replace(b"__DANTE_NET__", net.encode())
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--box", required=True)
@@ -197,8 +203,9 @@ def main(argv=None):
         print(net)
         return 0
     unit = (Path(args.root) / "systemd" / "mediabox-status.service").read_bytes()
+    want_hook = hashlib.sha256(lease_hook(args.root, net)).hexdigest() if net else None
     for state, text in grade(sys.stdin.read(), args.box, mm.manifest(args.box, services, boxes), ident,
-                             hashlib.sha256(unit).hexdigest(), args.want_sha, hook=bool(net)):
+                             hashlib.sha256(unit).hexdigest(), args.want_sha, want_hook):
         print(f"{state}|{text}")
     return 0
 

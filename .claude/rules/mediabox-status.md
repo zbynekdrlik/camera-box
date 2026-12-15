@@ -144,6 +144,10 @@ drop would wait for a read hung on its file).
   `scripts/mediabox-boxes/` therefore fails verify until it is installed. `dsync` and `mediabox-status` are never
   switched off (`ALWAYS_ON`): masked or not active is a FAIL. Another masked unit, a home the login may not read
   and the agent's own warnings are NOTEs; "every declared service is installed" needs every unit `loaded`.
+- **A lost ssh ends nothing on the box** (1.8.35 review; `mediabox-dsync.sh` too): the on-box program ignores
+  HUP/INT/TERM/PIPE and tees into `/run/mediabox-status-install.<pid>.log` (`/run/mediabox-dsync.<pid>.log`);
+  a first `systemctl enable` prints a line, which used to kill it inside the rw window. The CLI's rc 255 leaves
+  the stage on the box. Every new on-box program with a window needs the same two lines.
 - **The Dante lease hook** `62-mediabox-dante-lease` (`scripts/mediabox-dante-lease.py`, a NetworkManager
   dispatcher script) is installed only where the strih fact says `dhcp:<net>`. It puts the one address the box
   holds in that subnet into `machine.json`. The install and the grader compare the identity WITHOUT that
