@@ -115,6 +115,9 @@ class _ContractHandler(_StateHandler):
         if self.path != "/api/status":
             self.send_error(404)
             return
+        if getattr(self.server, "code", 200) != 200:     # review: an HTTP error answer
+            self.send_error(self.server.code)
+            return
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
         self.end_headers()
@@ -175,11 +178,12 @@ class Box:
         self.server = srv
         self.state_url = "http://127.0.0.1:%d/state" % srv.server_address[1]
 
-    def serve_contract(self, payload):
-        """issue 1606: the :9247 contract status (replaces a running one)."""
+    def serve_contract(self, payload, code=200):
+        """issue 1606: the :9247 contract status (replaces a running one); CODE != 200 answers that error."""
         self.close_contract()
         srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _ContractHandler)
         srv.body = json.dumps(payload).encode()
+        srv.code = code
         threading.Thread(target=srv.serve_forever, daemon=True).start()
         self.contract_server = srv
         self.contract_url = "http://127.0.0.1:%d/api/status" % srv.server_address[1]
@@ -652,9 +656,10 @@ def test_a_status_without_the_boxs_address_fails(box):
     assert row[0] == "FAIL" and "lacks" in row[1] and STRIH in row[1], row
 
 
-def test_a_service_switched_off_is_a_note_and_so_are_the_rows_off_stops(box):
-    """Off (PUT /api/state) stops the OBS client and the :9240 relay by design: the contract row names it
-    and the :9240 rows are not graded; the units, the mDNS name and the firmware still are."""
+def test_a_service_switched_off_warns_and_the_rows_off_stops_are_notes(box):
+    """Off (PUT /api/state) stops the OBS client and the :9240 relay by design: no light can light, so the
+    contract row is a WARN (a legal state, never a FAIL; review of issue 1606: a NOTE left item 42 green),
+    the :9240 rows are not graded (NOTE); the units, the mDNS name and the firmware still are."""
     _healthy(box)
     box.close()
     box.server = None
@@ -663,7 +668,8 @@ def test_a_service_switched_off_is_a_note_and_so_are_the_rows_off_stops(box):
     rows = box.rows()
     assert len(rows) == 7
     got = {r[1].split(")")[0] + ")": r for r in rows}
-    assert got["(tally-contract)"][0] == "NOTE" and "state OFF" in got["(tally-contract)"][1]
+    assert got["(tally-contract)"][0] == "WARN" and "state OFF" in got["(tally-contract)"][1]
+    assert "no tally light can light" in got["(tally-contract)"][1], got["(tally-contract)"]
     for label in ("(tally-port)", "(tally-lights)", "(tally-obs)"):
         assert got[label][0] == "NOTE" and "not graded: strih-tally is switched off" in got[label][1], got[label]
     for label in ("(tally-units)", "(tally-mdns)", "(tally-firmware)"):
@@ -678,13 +684,93 @@ def test_an_off_contract_never_hides_a_failing_unit(box):
     assert rows[0][0] == "FAIL" and "(tally-units)" in rows[0][1]
 
 
-def test_the_report_prints_an_off_through_note(box):
+def _report(box, printers):
+    script = ('set -euo pipefail\n. "$1"\n. "$2"\nstrih_box_load strih-snv\n. "$3"\n' + printers
+              + 'strih_tally_grade_report "$4" "$5"\n')
+    return subprocess.run(["bash", "-c", script, "h", str(SESSION), str(FACTS), str(LIB), str(REPO), USER],
+                          capture_output=True, text=True, env=box.env(), timeout=60)
+
+
+def test_the_report_prints_an_off_through_the_callers_warn(box):
     _healthy(box)
     box.serve_contract(_contract(state="off"))
-    script = ('set -euo pipefail\n. "$1"\n. "$2"\nstrih_box_load strih-snv\n. "$3"\n'
-              'ok() { echo "PASS $1"; }\nnote() { echo "NOTE $1"; }\nbad() { echo "FAIL $1"; }\n'
-              'strih_tally_grade_report "$4" "$5"\n')
-    r = subprocess.run(["bash", "-c", script, "h", str(SESSION), str(FACTS), str(LIB), str(REPO), USER],
-                       capture_output=True, text=True, env=box.env(), timeout=60)
+    r = _report(box, 'ok() { echo "PASS $1"; }\nnote() { echo "NOTE $1"; }\nbad() { echo "FAIL $1"; }\n'
+                     'warn() { echo "WARN $1"; }\n')
     assert r.returncode == 0, r.stderr
-    assert r.stdout.splitlines()[-1].startswith("NOTE (tally-contract)")
+    assert r.stdout.splitlines()[-1].startswith("WARN (tally-contract)"), r.stdout
+    assert not any(ln.startswith("FAIL") for ln in r.stdout.splitlines()), r.stdout
+
+
+def test_a_caller_without_warn_still_sees_the_off_and_never_fails_on_it(box):
+    _healthy(box)
+    box.serve_contract(_contract(state="off"))
+    r = _report(box, 'ok() { echo "PASS $1"; }\nnote() { echo "NOTE $1"; }\nbad() { echo "FAIL $1"; }\n')
+    assert r.returncode == 0, r.stderr
+    assert r.stdout.splitlines()[-1].startswith("NOTE WARN: (tally-contract)"), r.stdout
+    assert not any(ln.startswith("FAIL") for ln in r.stdout.splitlines()), r.stdout
+
+
+# --- review of issue 1606 -----------------------------------------------------------------------------
+
+@pytest.mark.parametrize("code", [404, 503])
+def test_a_contract_api_answering_an_http_error_names_the_code(box, code):
+    _healthy(box)
+    box.serve_contract(_contract(), code=code)
+    row = _row(box.rows(), "(tally-contract)")
+    assert row[0] == "FAIL" and "answers HTTP %d" % code in row[1], row
+    assert "does not answer" not in row[1]
+
+
+def test_a_template_whose_execstart_continues_on_the_next_line_is_refused(box, tmp_path):
+    """systemd joins an ExecStart= ending in a backslash with the next line: the options would be appended
+    to the first half only, so the installer refuses instead of rendering a broken command line."""
+    box.release = fake_release_env(tmp_path, version="9.9.10", name="continued", service={
+        "systemd/strih-tally.service.in": SERVICE["systemd/strih-tally.service.in"].replace(
+            "--port 9240\n", "--port 9240 \\\n    --obs ws://127.0.0.1:4455\n")})
+    r = box.install()
+    assert r.returncode != 0
+    assert "ExecStart= continues on the next line" in r.stderr, r.stderr
+    assert not (box.units / "strih-tally.service").exists()
+
+
+def test_an_unreadable_machine_identity_is_named_in_the_units_row(box):
+    _healthy(box)
+    box.extra = {"TALLY_MACHINE_MANIFEST": str(box.tmp / "no-such-generator.py")}
+    row = box.rows()[0]
+    assert row[0] == "FAIL" and "strih-tally.service=machine-identity-unreadable" in row[1], row
+    assert "template-broken" not in row[1]
+
+
+def test_machine_options_with_a_letter_outside_a_to_z_are_refused_in_any_locale(box, tmp_path):
+    """[a-z] matches an accented letter under en_US.UTF-8 (measured on dev1: í); the unit line takes only
+    the explicit characters tally_machine_flags_of allows."""
+    svc = tmp_path / "svc"
+    (svc / "systemd").mkdir(parents=True)
+    (svc / "systemd" / "strih-tally.service.in").write_text(SERVICE["systemd/strih-tally.service.in"])
+    box.extra = {"LC_ALL": "en_US.UTF-8"}
+    r = box.run("strih_tally_unit_text", str(svc), USER, "--machine-name str\u00edh-snv --machine-address 192.0.2.1")
+    assert r.returncode == 1 and "are not the machine options" in r.stderr, (r.stdout, r.stderr)
+    r = box.run("strih_tally_unit_text", str(svc), USER, "--machine-name strih-snv --machine-address 192.0.2.1")
+    assert r.returncode == 0, r.stderr
+
+
+def _verify_block(start, end=None):
+    text = VERIFY.read_text()
+    i = text.index(start)
+    return text[i:text.index(end, i)] if end else text[i:]
+
+
+def test_verify_strih_counts_a_warn_and_names_it_in_the_summary():
+    warn_def = [ln for ln in VERIFY.read_text().splitlines() if ln.startswith("warn() {")]
+    assert len(warn_def) == 1, warn_def
+    summary = _verify_block('echo ""\nif [ "$WARNS" -gt 0 ]', None)
+    script = ('GREEN= RED= YELLOW= NC=\nFAILS=0\nWARNS=0\n%s\nwarn "(tally-contract) off"\n%s'
+              % (warn_def[0], summary))
+    r = subprocess.run(["bash", "-c", script], capture_output=True, text=True, timeout=30)
+    assert r.returncode == 0, r.stdout + r.stderr
+    lines = [ln.strip() for ln in r.stdout.splitlines() if ln.strip()]
+    assert lines[0] == "WARN (tally-contract) off"
+    assert "1 WARN" in r.stdout and "ALL CLEAR" in r.stdout, r.stdout
+    r = subprocess.run(["bash", "-c", script.replace('warn "(tally-contract) off"\n', "")],
+                       capture_output=True, text=True, timeout=30)
+    assert "WARN" not in r.stdout and "ALL CLEAR" in r.stdout, r.stdout

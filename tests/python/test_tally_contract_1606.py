@@ -157,3 +157,10 @@ def test_a_crafted_name_never_breaks_the_one_line():
 def test_the_grade_wants_a_machine_to_compare_with():
     got = _grade(_status(), "", "192.0.2.63")
     assert got.startswith("fail ") and "no machine identity" in got
+
+
+@pytest.mark.parametrize("code", ["404", "503"])
+def test_an_http_error_answer_is_named_by_its_code(code):
+    """review: strih_tally_contract_read passes an HTTP error on as `HTTP <code>`; never "does not answer"."""
+    got = _grade("HTTP " + code)
+    assert got == "fail answers HTTP %s" % code, got
