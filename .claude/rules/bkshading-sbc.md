@@ -484,7 +484,11 @@ pripajat na shading bridge a nie bridge na shading pc".
   `/var/lib/bluetooth/<adapter>/<camera>/info` on the root, which the read-only root then keeps (shading
   rule "Bond on a read-only root": BlueZ writes the key only at pairing time; later runtime writes fail
   harmlessly). So `/var/lib/bluetooth` is NEVER a tmpfs or an overlay and camera-box never snapshots or
-  restores it. `--check` row (8) grades the package, the unit enabled and `findmnt -n -o FSTYPE --target
+  restores it. Debian's unit has `ProtectSystem=strict`: bluetoothd keeps its OWN read-only mount of that
+  directory and the relay's remount does not reach it (`BondNotStored`, 15.12.2026), so `--install` writes
+  `bluetooth.service.d/bkshading-bond-storage.conf` = `ProtectSystem=full`. A write probe from the host
+  passes either way; only one inside bluetoothd's namespace (`nsenter -t <pid> -m`) proves it.
+  `--check` row (8) grades the package, the unit enabled, that drop-in and `findmnt -n -o FSTYPE --target
   /var/lib/bluetooth` (the mount HOLDING it: a tmpfs on `/var/lib` would show here, a mountpoint-only
   read would miss it): tmpfs / ramfs / overlay / nothing read = FAIL. Seams: `BKSHADING_SBC_DPKG_QUERY`;
   the fakes' dpkg-query answers from a marker their apt-get creates, findmnt `--target` answers
