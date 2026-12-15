@@ -78,9 +78,10 @@ answers while the service is off.
   the ro root (`provisioning-scripts.md`, the `StateDirectory=` section). camera-box installs the unit
   byte-identical plus its OWN drop-in `cambox-tally.service.d/zz-camera-box.conf`
   (`cambox_tally_dropin_text`/`_for`): `StateDirectory=` cleared, `RuntimeDirectory=cambox-tally` +
-  `RuntimeDirectoryPreserve=yes`, and the release's ExecStart reset and given again + the camera's machine
-  + `--state-file /run/cambox-tally/state.json`. **An off survives a restart and a stop/start
-  (cambox-tally-deploy), NOT a reboot**: `/run` is a tmpfs, so a power-cycled cambox starts on. That
+  `RuntimeDirectoryPreserve=restart`, and the release's ExecStart reset and given again + the camera's machine
+  + `--state-file /run/cambox-tally/state.json`. **An off survives a restart of
+  the service only, NOT a stop/start (cambox-tally-deploy) or a reboot** (never `yes`: a dir kept across a
+  stop stays owned by a released dynamic uid): a power-cycled cambox starts on. That
   misses contract section 3 ("off survives a reboot"), and it is the owner's own case (a cambox borrowed
   from the other venue is power-cycled). Keeping it across a reboot needs a persistent writable place on
   the ro-root cambox (a bind of the `cambox-journal` partition or a new one: STEP 18's fstab, the image
@@ -135,8 +136,9 @@ answers while the service is off.
   (`--plan` prints its `machine:`) over one tar, stops the service, ONE rw window
   (`cambox_tally_live_program`), the verified ro close, start after it; the secrets travel in the stdin
   program text. No rig lease (only cambox-tally restarts). The read-back is the (be) grade (four files)
-  plus the :9247 answer, which `cambox_tally_gather_snippet 20` waits up to 20 s for after the start; an
-  off kept from before the deploy stays off (`RuntimeDirectoryPreserve=yes`) and is a NOTE.
+  plus the :9247 answer, which `cambox_tally_gather_snippet 20` waits up to 20 s for after the start; the
+  deploy's stop/start starts it ON, so an off read there was switched again and is a NOTE. The machine facts
+  come from a `git archive HEAD scripts`, like the pin: an uncommitted fact edit never deploys.
 - **The live program embeds `tally_fw_src_ok` / `tally_fw_install` by `declare -f`**: it also needs
   `declare -p TALLY_FW_IMAGES`, or the box gets no image (`tally_fw_src_ok` refuses an unset list).
 - **setup-strih.sh and verify-strih.sh are at their 1000-line budget:** step 16f / item 42 stay one gate +

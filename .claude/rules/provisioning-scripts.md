@@ -443,7 +443,7 @@ box even though it works on a normal box:
   `cambox-tally` (tally v0.1.1, issue 1606) hit it too, worse under `DynamicUser=yes` (the dir is
   `/var/lib/private/<name>` and must be chowned to the dynamic uid at every start): camera-box's drop-in
   `zz-camera-box.conf` clears it and points the release's `--state-file` at `/run/cambox-tally`
-  (`RuntimeDirectoryPreserve=yes`). Know the cost: such state survives a restart, NOT a reboot.
+  (`RuntimeDirectoryPreserve=restart`). Know the cost: such state survives a restart, NOT a stop/start or a reboot.
 - The same applies to any `--save-state`/cursor/pidfile/cache path a provisioned daemon writes: a
   default under `/var/lib` (or any non-tmpfs dir) is unwritable. Redirect it to `/run` (fine for
   runtime-only state — the box's whole point is that it may die) or add a tmpfs mount.
