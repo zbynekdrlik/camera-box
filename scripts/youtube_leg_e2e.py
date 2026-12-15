@@ -659,6 +659,15 @@ def _await_prefetch(ctx, stage):
     _end_prefetch(stage, "it ran past its own bounds")
 
 
+def _await_pull(stage):
+    """Wait until the prefetch has the recording on the measurement host (its decode needs no rig)."""
+    pid = _prefetch_pid(stage)
+    end = time.monotonic() + ylh.PULL_TIMEOUT_S + 120
+    while (pid is not None and _alive(pid) and time.monotonic() < end
+           and not (stage.read().get("prefetch") or {}).get("pulled")):
+        time.sleep(PREFETCH_POLL_S)
+
+
 def _measure_on_host(ctx, stage, host, windows, dropped):
     """The verdict tool on the measurement host: (verdict, reasons, result, tool_exit, windows, dropped)."""
     a = ctx.a
@@ -751,7 +760,7 @@ def _handover(ctx, stage):
         return "the YouTube stage did not end cleanly"
     if not a.stream_path or windows_stream_box_reason(a):
         return windows_stream_box_reason(a) or "the stream recording's path is unknown"
-    _await_prefetch(ctx, stage)
+    _await_pull(stage)
     if not (stage.read().get("prefetch") or {}).get("pulled"):
         return "the stream recording is not on the measurement host"
     no_vod = _await_vod(ctx, stage)
@@ -774,6 +783,7 @@ def _handover(ctx, stage):
 
 def do_handover(ctx, stage):
     """Issue 1580: rc 0 = nothing on the rig is needed any more, the measurement runs without the lease."""
+    _set(stage, handover_t0=time.monotonic())  # the measure budget counts from here (one clock per boot)
     try:
         why = _handover(ctx, stage)
     except Exception as e:  # noqa: BLE001 -- the rig is kept and the gate measures as before
@@ -923,7 +933,7 @@ def _write_and_fold(ctx, stage, block):
 
 
 def do_measure(ctx, stage):
-    t_start = time.monotonic()
+    t_start = stage.read().get("handover_t0") or time.monotonic()
     try:
         verdict, reasons, result, tool_exit, windows, dropped = _measure(ctx, stage)
     except Exception as e:  # noqa: BLE001 -- any crash is a red UNKNOWN block, never a missing one

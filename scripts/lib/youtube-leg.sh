@@ -157,7 +157,8 @@ youtube_leg_handover() {
 }
 
 # youtube_leg_late_purge HERE STREAM USER OUTDIR -> cleanup()'s second call after a handover: a run that
-# ends inside the gate still deletes the measurement host's stage dir. A no-op after a finished gate.
+# ends inside the gate still deletes the measurement host's stage dir. After a finished gate (which deletes
+# it itself) this is the second attempt; a red run's evidence lies outside the stage dir.
 youtube_leg_late_purge() {
   [ "${YOUTUBE_LEG_HANDED_OVER:-0}" = 1 ] || return 0
   YOUTUBE_LEG_HANDED_OVER=0
@@ -199,7 +200,7 @@ youtube_leg_cleanup_stop() {
 youtube_leg_gate() {
   local here="$1" stream="$2" user="$3" pw="$4" outdir="$5" report="$6" host_path="$7" markers="$8"
   local schedule="$9" probe_dir="${10}"
-  local d="$outdir/youtube-leg" rc=0
+  local d="$outdir/youtube-leg" rc=0 pid
   if ! youtube_leg_enabled; then
     echo "    issue 1404: the YouTube end point was NOT measured in this mode (E2E_EXECUTE_VERDICT!=1)"
     return 0
@@ -208,10 +209,17 @@ youtube_leg_gate() {
   mkdir -p "$d"
   # no video ever reaches dev1: the measurement host pulled the recording (the prefetch, or measure's
   # one retry), fetches the VOD, decodes, judges, sends back the verdict JSON + tick maps, deletes both
+  # in the background + `wait`: a signal then runs the caller's cleanup trap at once, not after the ~50 min
+  # measurement (the runner kills the whole job ~10 s after its signal)
   AV_GATE_SSH_PASSWORD="$pw" python3 "$(_youtube_leg_py "$here")" --dir "$d" --host "$stream" --user "$user" \
     --stream-platform "$(_youtube_leg_stream_platform "$stream")" \
     measure --verdict-json "$report" --stream-path "$host_path" --markers "$markers" --schedule "$schedule" \
-    --probe-bin "$probe_dir/recording-verdict" || rc=$?
-  YOUTUBE_LEG_HANDED_OVER=0   # measure deleted the host's stage dir
+    --probe-bin "$probe_dir/recording-verdict" &
+  pid=$!
+  wait "$pid" || rc=$?
+  if [ "$rc" -gt 128 ] && kill -0 "$pid" 2>/dev/null; then   # interrupted: the trap has run already
+    kill "$pid" 2>/dev/null || true
+    exit "$rc"
+  fi
   [ "$rc" = 0 ]
 }

@@ -349,6 +349,11 @@ The stage therefore records the input (`start --tap-inpoint`, passed by the lib)
 - **A new step that reads the rig goes BEFORE the handover.** After it another project may hold the rig.
 - `cleanup` after a handover must not purge dev2 (the gate needs it); `youtube_leg_late_purge`, on
   cleanup's second call, does that for a run cancelled inside the gate.
+- The gate runs the measurement in the background and `wait`s: a foreground child would defer the trap until
+  it returned, and the runner kills the job ~10 s after its signal.
+- Only the CI job's own lease is released early (`GITHUB_RUN_ID` set); an operator's manual lease stays held.
+- The handover waits for the recording's copy, never for dev2's early decode; its time counts into
+  `--measure-budget`.
 
 ## Tests
 

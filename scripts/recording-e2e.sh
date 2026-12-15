@@ -5975,7 +5975,8 @@ continuing WITHOUT the imag partial; the merge below will omit --merge-partials 
     if youtube_leg_handover "$HERE" "$STREAM" "$STREAM_USER" "$STREAM_PW" "$OUTDIR" "${STREAM_HOST_PATH:-}"; then
       cleanup
       set -euo pipefail   # cleanup() runs under set +e
-      bash "$HERE/rig-lease-release.sh" || echo "WARNING: issue 1580: the early lease release failed; the workflow's own step releases it" >&2
+      # only the CI job's own lease: one an operator took for a manual run is theirs to release
+      [ -z "${GITHUB_RUN_ID:-}" ] || bash "$HERE/rig-lease-release.sh" || echo "WARNING: issue 1580: the early lease release failed; the workflow's own step releases it" >&2
     fi
     # issue 1404: the YouTube end point (the VOD against the stream recording) is BLOCKING too.
     if ! youtube_leg_gate "$HERE" "$STREAM" "$STREAM_USER" "$STREAM_PW" "$OUTDIR" "$REPORT_JSON" "${STREAM_HOST_PATH:-}" "$MARKER_CSV" "$SWITCH_SCHEDULE_JSON" "$PROBE_BIN_DIR"; then [ "$GATE" -ne 0 ] || GATE=1; fi

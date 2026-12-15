@@ -3,13 +3,17 @@ everything the measurement needs off the stream box, recording-e2e.sh then resto
 the lease, and the gate measures on dev2. The outside steps are the issue-1404 fakes."""
 import json
 import os
+import signal
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_youtube_leg_e2e_1404 import PASS_RESULT, STREAM_PATH, _measure_inputs, _run, _state  # noqa: E402
 from test_youtube_leg_inpoint_1387 import CAPTURE, INPUT_RESULT, _fakes, _stopped_with_tap  # noqa: E402
+
+import youtube_leg_e2e as yle  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[2]
 E2E = REPO / "scripts/recording-e2e.sh"
@@ -95,9 +99,57 @@ def test_cleanup_after_a_handover_keeps_the_hosts_recording_and_a_cancelled_gate
     assert [c.split()[-1] for c in calls[1:]] == ["purge-tap", "purge"]  # the second late purge is a no-op
 
 
-def test_after_a_finished_gate_nothing_is_purged_again(tmp_path):
-    calls, _ = _lib(tmp_path, HAND + CLEAN + 'youtube_leg_gate /x 2.2.2.2 u p "$O" r /r.mkv m s b\n' + LATE)
-    assert not [c for c in calls if c.split()[-1] == "purge"]
+def test_a_signal_inside_the_gate_purges_at_once(tmp_path):
+    (tmp_path / "youtube-leg").mkdir()
+    (tmp_path / "youtube-leg/state.json").write_text("{}")
+    log, py = tmp_path / "calls", tmp_path / "py.py"
+    py.write_text(f"import sys,time\nopen({str(log)!r},'a').write(sys.argv[-1]+' '+str('measure' in sys.argv)+'\\n')\n"
+                  "time.sleep(60 if 'measure' in sys.argv else 0)\n")
+    body = ('set -euo pipefail; . "$1"; O="$2"; cleanup() { youtube_leg_late_purge /x 2.2.2.2 u "$O"; }\n'
+            "trap cleanup EXIT HUP INT TERM; YOUTUBE_LEG_HANDED_OVER=1\n"
+            'youtube_leg_gate /x 2.2.2.2 u p "$O" r /r.mkv m s b || echo RED\necho WENT-ON')
+    p = subprocess.Popen(["bash", "-c", body, "t", str(LIB), str(tmp_path)], stdout=subprocess.PIPE, text=True,
+                         env=dict(os.environ, YOUTUBE_LEG_E2E_PY=str(py), E2E_EXECUTE_VERDICT="1"))
+    end = time.monotonic() + 20
+    while not (log.exists() and "True" in log.read_text()) and time.monotonic() < end:
+        time.sleep(0.05)
+    t0 = time.monotonic()
+    p.send_signal(signal.SIGTERM)
+    out, _ = p.communicate(timeout=30)
+    assert time.monotonic() - t0 < 10 and p.returncode == 143 and "WENT-ON" not in out
+    while "purge" not in log.read_text() and time.monotonic() < end:
+        time.sleep(0.05)
+    assert log.read_text().splitlines()[-1] == "purge False"
+
+
+def test_the_handover_waits_for_the_pull_never_for_the_decode(tmp_path, monkeypatch):
+    class Stage:
+        reads = 0
+
+        def read(self):
+            self.reads += 1
+            return {"prefetch": {"pulled": self.reads >= 3}}
+    st = Stage()
+    monkeypatch.setattr(yle, "_prefetch_pid", lambda s: 4242)
+    monkeypatch.setattr(yle, "_alive", lambda pid: True)  # the decode runs on for ever
+    monkeypatch.setattr(yle, "PREFETCH_POLL_S", 0)
+    yle._await_pull(st)
+    assert st.reads == 3
+
+
+def test_only_the_ci_jobs_own_lease_is_released_early():
+    line = next(ln for ln in E2E.read_text().splitlines() if 'bash "$HERE/rig-lease-release.sh"' in ln)
+    assert line.strip().startswith('[ -z "${GITHUB_RUN_ID:-}" ] || bash')
+
+
+def test_nothing_after_the_gate_names_a_rig_box_but_the_printed_cleanup_plan():
+    s = E2E.read_text()
+    tail = s[s.index("\n", s.index('youtube_leg_gate "$HERE"')):]
+    tail = tail[:tail.index('exit "$GATE"')]
+    bad = [ln for ln in tail.splitlines() if not ln.strip().startswith(("#", "echo "))
+           and any(x in ln for x in ('"$STRIH"', '"$STREAM"', '"$IMAG_IP"', "ssh ", "scp "))
+           and not any(x in ln for x in ("_recording_cleanup_note", "strih_platform", "stream_box_platform"))]
+    assert not bad, bad
 
 
 def test_a_kept_rig_cleans_up_as_before(tmp_path):
