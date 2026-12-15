@@ -1,3 +1,4 @@
+
 Cargo.toml
 rig-fleet.txt
 scripts/bkshading-deploy-relay.sh
@@ -88,6 +89,7 @@ scripts/lib/interkom-audio.sh
 scripts/lib/log-bound.sh
 scripts/lib/log-diet.sh
 scripts/lib/mediabox-dsync.sh
+scripts/lib/mediabox-net.sh
 scripts/lib/mediabox-status.sh
 scripts/lib/mgmt-liveness.sh
 scripts/lib/ndi-alive.sh
@@ -160,6 +162,7 @@ scripts/mediabox-boxes/stream-snv.env
 scripts/mediabox-boxes/strih-pp.env
 scripts/mediabox-boxes/strih-snv.env
 scripts/mediabox-dante-lease.py
+scripts/mediabox-net.sh
 scripts/mediabox-services/bkshading-relay.env
 scripts/mediabox-services/bkshading-service.env
 scripts/mediabox-services/camera-box.env

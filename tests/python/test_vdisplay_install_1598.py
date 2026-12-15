@@ -601,9 +601,17 @@ def test_the_clock_failure_names_the_box_of_the_address(tmp_path):
 
 # --- the box's network (its two netplan files were typed by hand until 15.12.2026) --------------------
 
+def _at(argv, addr):
+    """The same run on ADDR; besiedka's sound is declared off (dlisten plays there), so its runs say so."""
+    swap = {"10.77.8.118": addr, **({"auto": "off"} if addr == "10.77.9.27" else {})}
+    return [swap.get(a, a) for a in argv]
+
+
 def _apply_at(tmp_path, addr, **env):
     cli = V.Cli(tmp_path / "cli", V.Box(tmp_path / "box"))
-    r = cli.run(*[addr if a == "10.77.8.118" else a for a in V.APPLY], mirror=cli.mirror(), **env)
+    if addr == "10.77.9.27":
+        cli.set_status([V.status(i, sound="off") for i in range(1, 4)])
+    r = cli.run(*_at(V.APPLY, addr), mirror=cli.mirror(), **env)
     net = cli.fake / "net-calls"
     return r, net.read_text().splitlines() if net.exists() else []
 
@@ -624,7 +632,7 @@ def test_no_success_on_a_box_whose_network_is_not_the_standard_one(tmp_path):
 
 def test_the_plan_names_the_network_check(tmp_path):
     cli = V.Cli(tmp_path / "cli", V.Box(tmp_path / "box"))
-    out = cli.run(*["10.77.9.27" if a == "10.77.8.118" else a for a in V.PLAN]).stdout
+    out = cli.run(*_at(V.PLAN, "10.77.9.27")).stdout
     assert "scripts/mediabox-net.sh --verify --box mediabox-besiedka-snv" in out
     assert "no network check" in cli.run(*V.PLAN).stdout
 
