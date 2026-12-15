@@ -474,7 +474,8 @@ def test_deploy_passes_the_programs_outcome_on(tmp_path, rc, want):
     d = Deploy(tmp_path)
     r = d.run("--apply", "--force-live", "--box", "cam7", FAKE_RC=str(rc))
     assert r.returncode == want and "RESULT:" in r.stderr, (r.stdout, r.stderr)
-    assert d.calls()[-1].endswith("rm -rf -- '/tmp/intercom-cambox-stage.Ab12Cd'")
+    # 255 = the ssh was lost: the program may still run on the camera and read the stage
+    assert d.calls()[-1].endswith("rm -rf -- '/tmp/intercom-cambox-stage.Ab12Cd'") == (rc != 255)
 
 
 def test_deploy_of_an_in_program_camera_sends_no_files(tmp_path):
