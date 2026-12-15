@@ -191,13 +191,35 @@ vdisplay_cambox_program() {
   _vdisplay_assign _vd_run "$VDISPLAY_CAMBOX_RUN"
   declare -f ro_root_mount_mode _vdc_items _vdc_cam_display _vdc_loaded _vdc_cam_restart
   cat <<'PROG'
+# The ssh may go away at any moment. From here no signal and no lost reader stops the program: it finishes, its
+# waits are bounded. Any other exit closes an open window first, then leaves the HDMI with one owner.
+trap '' PIPE HUP INT TERM
+echo() { builtin echo "$@" 2>/dev/null || true; }
 fail() { echo "FAIL: [vstack 51] $*" >&2; exit 1; }
+_vd_open=0 _vd_stopped=0
+_vd_on_exit() {
+  local rc=$?
+  set +e
+  _vd_close   # exits by itself when the root stays read-write: nothing is started then
+  [ "$rc" = 0 ] || [ "$_vd_stopped" = 0 ] || _vd_settle
+  exit "$rc"
+}
+# _vd_settle -> after a failure with vdisplay stopped: the owner drop-in on disk decides. There = vdisplay, and only
+# beside a camera-box that is dark; gone = a dark camera-box is restarted and draws again.
+_vd_settle() {
+  [ "$(ro_root_mount_mode "$(findmnt -no OPTIONS / 2>/dev/null)")" = ro ] || return 0
+  systemctl daemon-reload || return 0
+  [ "$(_vdc_cam_display)" = dark ] || return 0
+  if [ -e "$_vd_root/etc/systemd/system/camera-box.service.d/zzz-vdisplay-owns-hdmi.conf" ]; then
+    systemctl start vdisplay.service
+  else
+    _vdc_cam_restart draws
+  fi
+}
 _vd_box="$(hostname 2>/dev/null || echo 'this box')"
 [ "$(id -u)" = 0 ] || fail "the program must run as root on $_vd_box -- nothing was changed"
-_vd_was=no
-case "$(systemctl show -p ActiveState --value vdisplay.service 2>/dev/null || true)" in active | activating | reloading) _vd_was=yes ;; esac
-_vd_back() { [ "$_vd_was" = no ] || systemctl start vdisplay.service || true; }
 _vd_stop() {
+  _vd_stopped=1
   if _vdc_loaded; then systemctl stop vdisplay.service || fail "systemctl stop vdisplay.service failed on $_vd_box -- nothing was changed"; fi
 }
 _vd_ro_root() {
@@ -206,6 +228,10 @@ _vd_ro_root() {
   [ "$m" = ro ] || fail "the root of $_vd_box is not read-only (it reads '$m'): a camera box runs with a read-only root; find who holds it open -- nothing was changed"
 }
 PROG
+  printf '_vd_close() {\n[ "$_vd_open" = 1 ] || return 0\n_vd_open=0\n'
+  ro_window_close_cmds "vstack 51" "\$_vd_box" "vdisplay was NOT started, camera-box was NOT restarted." \
+    "find the writer above, stop it, remount ro until findmnt reads ro, then run scripts/vdisplay-install.sh --apply again"
+  printf '}\ntrap _vd_on_exit EXIT\n'
   if [ "$mode" = off ]; then
     declare -f _vdc_remove
     cat <<'PROG'
@@ -222,13 +248,11 @@ echo "== vdisplay off $_vd_box; the HDMI goes back to camera-box =="
 _vd_stop
 mkdir -p "$_vd_root$_vd_run" || fail "cannot write $_vd_run on $_vd_box"
 if [ -n "$_vd_files" ]; then
-  mount -o remount,rw / || { _vd_back; fail "the rw remount was refused on $_vd_box -- nothing was changed"; }
+  mount -o remount,rw / || fail "the rw remount was refused on $_vd_box -- nothing was changed"
+  _vd_open=1
   _vd_rc=0
   _vdc_remove || _vd_rc=$?
-PROG
-    ro_window_close_cmds "vstack 51" "\$_vd_box" "camera-box was NOT restarted." \
-      "find the writer above, stop it, remount ro until findmnt reads ro, then run scripts/vdisplay-install.sh --apply again"
-    cat <<'PROG'
+  _vd_close
 fi
 systemctl daemon-reload || fail "systemctl daemon-reload failed on $_vd_box; run --apply again"
 [ "${_vd_rc:-0}" = 0 ] || fail "vdisplay was not fully removed on $_vd_box (the line above); run --apply again"
@@ -347,22 +371,17 @@ done
 # --- 3. the writes: one window, vdisplay stopped before it (a replaced running binary would hold the root open) ---
 if [ -n "$_vd_write" ] || [ "$_vd_drop" = yes ] || [ "$_vd_reload" = yes ]; then _vd_stop; fi
 if [ -n "$_vd_write" ]; then
-  mount -o remount,rw / || { _vd_back; fail "the rw remount was refused on $_vd_box -- nothing was changed"; }
+  mount -o remount,rw / || fail "the rw remount was refused on $_vd_box -- nothing was changed"
+  _vd_open=1
   _vd_rc=0
   _vdc_put "$_vd_stage" "$_vd_write" || _vd_rc=$?
-PROG
-  ro_window_close_cmds "vstack 51" "\$_vd_box" "vdisplay was NOT started, camera-box was not restarted." \
-    "find the writer above, stop it, remount ro until findmnt reads ro, then run scripts/vdisplay-install.sh --apply again"
-  cat <<'PROG'
+  _vd_close
   _vd_reload=yes
 fi
 if [ "$_vd_reload" = yes ]; then
   systemctl daemon-reload || fail "systemctl daemon-reload failed on $_vd_box; vdisplay was not started"
 fi
-if [ "${_vd_rc:-0}" != 0 ]; then
-  _vd_back
-  fail "the install on $_vd_box failed (the line above)"
-fi
+[ "${_vd_rc:-0}" = 0 ] || fail "the install on $_vd_box failed (the line above)"
 
 # --- 4. camera-box gives the HDMI up first, then vdisplay takes it ---
 if [ "$(_vdc_cam_display)" != dark ]; then

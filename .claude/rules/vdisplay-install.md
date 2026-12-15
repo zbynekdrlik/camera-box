@@ -108,6 +108,9 @@ The first box: `mediabox-besiedka-snv` (NUC7CJYHN, Ubuntu 26.04, i915 `card1`, H
   API lives until the next reboot or `--apply`, which names it; what stays goes in `scripts/vdisplay-screens.txt`.
 - **Order of `--apply`:** download + sha256 on dev1, rig lease + broadcast check, every on-box check, stop vdisplay, ONE rw
   window, verified close, daemon-reload, camera-box restarted only when it still draws (and proven dark), vdisplay started.
+- **A lost ssh does not stop the on-box program:** it ignores PIPE, HUP, INT and TERM, its `echo` survives a gone reader, and
+  it finishes. Every other exit runs the verified close first (EXIT trap), then `_vd_settle`: the owner drop-in on disk says
+  who gets the HDMI back. Only a root that stays rw starts nothing.
 - **`--verify`** reads every file, the owner, the threads, the picture, the dsync, and the box's capture counters twice
   (`:8896/video.json`, `--capture-secs`, default 60). It works without vdisplay too: measure 600 s before and after. One
   lost frame is a NOTE (a single run cannot tell it from none); more than 1 per 10000, or a dropped one, is a FAIL.
