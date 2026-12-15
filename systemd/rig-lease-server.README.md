@@ -2,7 +2,7 @@
 
 > issue 1584: `<strih-snv>` / `<stream-snv>` = that box's address from its fleet fact (`. scripts/lib/obs-fleet.sh; obs_fleet_host strih-snv`), `<mbc>` = mbc's Dante address (`DSYNC_FLEET_HANDED_OVER`, scripts/lib/dantesync-fleet.sh); never a typed address.
 
-Read-only HTTP exposure of the #830 cross-repo rig lease (`/var/tmp/rig-lease/`) on dev1, port
+Read-only HTTP exposure of the #830 cross-repo rig lease (`/var/lib/rig-lease/lock/`, issue 1603) on dev1, port
 **8890**. It exists because `scripts/lib/rig-lease.sh`'s lockdir contract assumes both lease
 participants run ON dev1's local filesystem — true for camera-box's own `full-path-e2e.yml`
 runner, **false** for restreamer's OBS-driving E2E jobs, which run on the Windows **stream box**
@@ -87,9 +87,17 @@ curl -sS http://dev1:8890/rig-lease.json   # during: held=true, holder={...}, st
 
 ## Issue 1404: one more read-only route
 
-The server also serves `/rig-qpsk-markers.csv` from `--serve-dir` (default
-`$XDG_RUNTIME_DIR/rig-lease-serve`; never the lease dir). It still writes nothing: another dev1
-unit writes that file (`rig-marker-mirror.README.md`).
+The server also serves `/rig-qpsk-markers.csv` from `--serve-dir` (`$RIG_LEASE_SERVE_DIR`: the unit
+sets `/run/rig-lease/serve`, the code default is `/var/lib/rig-lease/serve`; never the lease dir). It
+still writes nothing: another dev1 unit writes that file (`rig-marker-mirror.README.md`).
+
+## Issue 1603: the lease moves to the dcontroller account
+
+The lease lives in `/var/lib/rig-lease/lock`, a parent the two lease accounts share through a per-uid
+ACL (airuleset#1485), and this unit is stopped and disabled at the cutover, when dcontroller's own
+lease server takes `:8890` (same port, same URL). What changed, the landing order and the cutover
+runbook (with the held-lease read-back across the two accounts): `.claude/rules/rig-lease-http.md`,
+"The shared lease dir".
 
 `/program-audio.json` is not served here any more: the dev1 route was retired on 8.10.2026, and the
 server answers 404 for it once it is restarted on that code (`program-audio-sampler.README.md`,
@@ -127,7 +135,7 @@ reads that file as one camera-box ticket, so camera-box still goes first.
 ## What this does NOT do
 
 - It does **not** write anything — no lease acquire/release/reclaim. `scripts/lib/rig-lease.sh`
-  (via `scripts/rig-busy-gate.sh`) stays the SOLE writer of `/var/tmp/rig-lease/`; this server is a
+  (via `scripts/rig-busy-gate.sh`) stays the SOLE writer of `/var/lib/rig-lease/lock/`; this server is a
   pure read window onto that same lockdir.
 - It does **not** make restreamer a lease *participant* — restreamer never acquires or holds this
   lease. Its own "currently streaming" state is what protects the REVERSE direction
@@ -159,7 +167,8 @@ one service.
 
 | Var | Default | Meaning |
 |---|---|---|
-| `RIG_LEASE_DIR` | `/var/tmp/rig-lease` | the SAME lockdir `scripts/lib/rig-lease.sh` reads/writes — must never diverge |
+| `RIG_LEASE_DIR` | `/var/lib/rig-lease/lock` (the unit sets it) | the SAME lockdir `scripts/lib/rig-lease.sh` reads/writes — must never diverge |
+| `RIG_LEASE_SERVE_DIR` | `/var/lib/rig-lease/serve` (the unit: `/run/rig-lease/serve`) | the marker file's dir, the SAME one `rig-marker-mirror.service` names |
 | `RIG_LEASE_STALE_SECS` | `5400` | heartbeat-staleness threshold — must match `scripts/rig-busy-gate.sh`'s own default (locked by a pytest lock-step test) |
 
 CLI flags (`--bind`/`--port`/`--lease-dir`/`--stale-secs`) always override the env; see

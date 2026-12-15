@@ -20,6 +20,9 @@ paths:
   - "scripts/rig_lease_queue.py"
   - "scripts/rig_lease_booking.py"
   - "scripts/rig_lease_sidecar.py"
+  - "scripts/rig_lease_trust.py"
+  - "systemd/rig-marker-mirror.service"
+  - "tests/python/test_rig_lease_*_1603.py"
   - "tests/python/test_rig_lease_*_1580.py"
 ---
 
@@ -47,7 +50,7 @@ snapshot. Full mirror contract (which field is null under which condition) lives
 |---|---|---|
 | `schema` | int | always `1` -- never bumped (issue 1450 appends `lease_model`/`resources`/`groups` after these keys, below) |
 | `now` | string | server's own UTC time, `YYYY-MM-DDTHH:MM:SSZ` |
-| `held` | bool | `true` iff the lockdir (`/var/tmp/rig-lease/`) exists at all |
+| `held` | bool | `true` iff the lockdir (`/var/lib/rig-lease/lock/`, issue 1603) exists at all |
 | `holder` | object or `null` | `{repo, run_id, run_url, job, acquired_at, expected_release_at}` — `null` when `held=false`, OR when `holder.json` is absent/unparseable (fail-closed: `held` stays `true` even then) |
 | `heartbeat_age_s` | int or `null` | seconds since the heartbeat file's mtime; a HUGE sentinel (`999999999`) when the heartbeat file is missing; `null` only when `held=false`. A live holder beats it every ~30 s (issue 1383, the rolling keep-alive below) |
 | `stale` | bool or `null` | `null` only when `held=false`. `true` when the heartbeat is too old (or missing), OR when `holder.json` itself is absent (unconditionally stale/reclaimable) |
@@ -453,9 +456,11 @@ hard dependency either side must have to function at all).
 ## One more read-only route: the cam2 marker log (issue 1404)
 
 The same server serves `GET/HEAD /rig-qpsk-markers.csv` (`text/csv`, `X-Mirror-Age-S`) from
-`--serve-dir` (`$RIG_LEASE_SERVE_DIR`, default `$XDG_RUNTIME_DIR/rig-lease-serve` = tmpfs, 0700,
-`scripts/rig_serve_files.py`). It is a 404 while its file is absent, or when the server runs
-without a serve dir. A file another user owns is never served.
+`--serve-dir` (`$RIG_LEASE_SERVE_DIR`: the units set `/run/rig-lease/serve`, the code default is
+`/var/lib/rig-lease/serve`, `scripts/rig_serve_files.py`; issue 1603). It is a 404 while its file is
+absent, or when the server runs without a serve dir. A file is served only when
+`scripts/rig_lease_trust.py` trusts it, and a symlink at its name is a 404, never its target ("The
+shared lease dir" below).
 - **The serve dir is NEVER the lease dir or inside it.** The lease dir's mere existence is
   `held=true`, so a writer's `mkdir -p` there would fake a held lease. `main()` refuses it; a
   bad owner/mode of the serve dir is checked per file, so it never stops the lease endpoint.
@@ -481,6 +486,103 @@ without a serve dir. A file another user owns is never served.
 - Writer, contract and runbook: `systemd/rig-marker-mirror.README.md`. The running unit picks up a
   change to the routes only after `systemctl --user restart rig-lease-server.service`; do it while
   `held=false`.
+
+## The shared lease dir (issue 1603, dcontroller#259 step 2)
+
+The lease server moves to the dcontroller account (dcontroller#259 step 2, agreed by camera-box
+15.12.2026); camera-box's scripts keep taking the lease locally as newlevel. Since issue 1603 both
+accounts share ONE place:
+
+- **lockdir `/var/lib/rig-lease/lock`**: the default of `rig_lease_dir` (`scripts/lib/rig-lease.sh`),
+  `rsf.DEFAULT_LEASE_DIR`, `rig_lease_booking._default_lease_dir` and the server; `rig-busy-gate.sh`
+  reads its queue path through `rig_lease_dir`. The side files `lock-queue.json`,
+  `lock-bookings.json` (+ `.lock`) and the release's `lock.releasing.<pid>` sit beside it.
+  `RIG_LEASE_DIR` still overrides (every test points it at a temp dir).
+- **the parent `/var/lib/rig-lease`** (airuleset#1485): `root:root 0770`, ACL `user:newlevel:rwx`,
+  `user:dcontroller:rwx`, the same default entries, `other::---`, no sticky bit. Either account renames
+  the other's lockdir aside and deletes its files (the inherited ACL). In sticky `/var/tmp` a lockdir of
+  one account could not be removed by the other: a dead lease after the first crash.
+- **the serve dir**: both units set `RIG_LEASE_SERVE_DIR=/run/rig-lease/serve`, the tmpfs twin with the
+  same ACL (`/etc/tmpfiles.d/rig-lease.conf`, back after every boot; tmpfs: the mirror rewrites a
+  multi-MB file every 10 s). The code default is `/var/lib/rig-lease/serve`, dcontroller's code default;
+  the unit value wins.
+- **Create MODES, not the umask.** Under a default ACL the kernel does not apply the umask: the group
+  bits of the create mode become the ACL mask and cap the other account's entry. The shell writers
+  create with open modes (`mkdir`, `touch`, `open(.., "w")`, `rig_lease_refresh.py` 0666); the side
+  files `0660` (`rig_lease_sidecar.SHARED_FILE_MODE`, the JSON through an `O_EXCL` 0660 temp, never
+  `mkstemp`'s fixed 0600); the serve dir `0770` under a default-ACL parent, else `0700`; the marker file
+  `0644`. **Never create a lease file `0600` there**: it locks the other account out. No `umask`, no
+  `UMask=`: they change nothing in the ACL dir.
+- **Trust** (`scripts/rig_lease_trust.py`, camera-box's copy of dcontroller's reviewed module): this
+  account's and root's files are trusted; another account's file only when it is a regular, not
+  world-writable file in a dir no outsider can write (an access ACL or no group write, owned by this
+  account / root, or by the other account inside a root-owned parent with a default ACL). Refused:
+  sticky `/var/tmp`, `/home/<someone>`, a plain group dir, anything world-writable, an ACL read error.
+  The serve dir never follows a symlink (`read_mirror` opens `O_NOFOLLOW`: a planted
+  `rig-qpsk-markers.csv -> <token file>` is a 404); the mirror replaces such an entry at its first write.
+- **An unusable parent refuses the acquire** (missing, not a dir, not writable): `RIG_LEASE_DIR_UNUSABLE=<parent>`,
+  rc 3, nothing written; the gate stops at exit 46 (`OUTCOME=RIG_LEASE_DIR_UNUSABLE`). Never a `mkdir`
+  of the parent (it would lack the shared ACL), never a fallback to `/var/tmp` (two lease places).
+  Before issue 1603 such a parent read as a stale lease and the acquire printed `RIG_LEASE_RECLAIMED`
+  with nothing written.
+
+### The landing order (the one trap)
+
+The running `rig-lease-server.service` and `rig-marker-mirror.service` keep the dirs they read at
+start (`/var/tmp/rig-lease`, `$XDG_RUNTIME_DIR/rig-lease-serve`) until restarted, and their installed
+unit files are COPIES in `~/.config/systemd/user/` without the new `Environment=` lines. So this code
+reaches dev1 (the checkout the units run from, the runner's E2E) only in the cutover window, with no
+lease held: a new-code gate holds `/var/lib/rig-lease/lock` while restreamer reads `/var/tmp/rig-lease`
+through the old server; a mirror restarted on the new code before its unit is reinstalled writes
+`/var/lib/rig-lease/serve` while the server reads the old place (the marker CSV is a 404).
+
+### The cutover to the dcontroller account (camera-box's steps; dcontroller drives its own)
+
+1. **Free and empty.** `curl -s http://dev1:8890/rig-lease.json`: `held=false`, `queue` empty. If
+   camera-box holds it, release it on the OLD place:
+   `RIG_LEASE_DIR=/var/tmp/rig-lease RIG_LEASE_RUN_ID=<holder run id> bash scripts/rig-lease-release.sh`
+   (the new default no longer names it). Hold nothing new from here.
+2. **The new code on dev1.** The release carrying issue 1603 is on main and in dev1's checkout;
+   `getfacl -p /var/lib/rig-lease /run/rig-lease` shows both lease accounts `rwx` + the default entries.
+3. **Stop and disable camera-box's server**: `systemctl --user disable --now rig-lease-server.service`.
+   `:8890` is down until dcontroller's unit listens; restreamer fails open by contract ("Fail-open
+   direction" above).
+4. **Move the mirror**: `install -m 0600 systemd/rig-marker-mirror.service ~/.config/systemd/user/ &&
+   systemctl --user daemon-reload && systemctl --user restart rig-marker-mirror.service`; then
+   `systemctl --user show rig-marker-mirror.service -p Environment` names both dirs and
+   `/run/rig-lease/serve/rig-qpsk-markers.csv` appears (`-rw-r--r--` + ACL) once cam2's painter writes.
+5. **One peer message to dcontroller**: lease free, nothing queued, camera-box's server stopped and
+   disabled, the mirror writes `/run/rig-lease/serve`. dcontroller installs and enables its unit on
+   `:8890` (same port, same URL) and runs its read-backs.
+6. **The held-lease read-back across the two accounts** (after dcontroller's unit listens; airuleset
+   proved only an EMPTY lockdir removed across accounts):
+   - **camera-box takes, dcontroller releases**: camera-box takes the lease through the real gate
+     (`RIG_LEASE_REPO=zbynekdrlik/camera-box RIG_LEASE_RUN_ID=cutover-<stamp> RIG_LEASE_RUN_URL=<dcontroller#259 url>
+     RIG_LEASE_JOB=cutover-readback RIG_BUSY_GATE_ITERATIONS=1 bash scripts/rig-busy-gate.sh`, in the
+     background: its keep-alive beats). `GET /rig-lease.json` reads `held=true` with that holder (the
+     dcontroller server reads newlevel's `holder.json` + heartbeat), and `GET /rig-qpsk-markers.csv` is
+     200 (it reads newlevel's marker file). dcontroller then releases it AS dcontroller
+     (`rig_lease_release cutover-<stamp>` with its client): `/var/lib/rig-lease` holds no `lock` and no
+     `lock.releasing.*` afterwards, and the gate's keep-alive stops on its own (not ours any more).
+   - **dcontroller takes, camera-box reclaims stale**: an authenticated HTTP acquire (restreamer's token,
+     from dev1) creates the lockdir AS dcontroller (the holder declares `stale_secs` 180); no heartbeat
+     follows. After 180 s a camera-box acquire (the gate, or `rig_lease_acquire`: the holder's own
+     `stale_secs` decides) prints `RIG_LEASE_RECLAIMED` (newlevel rewrote dcontroller's `holder.json`
+     and touched its heartbeat),
+     then `rig_lease_release` removes the lockdir dcontroller made. `GET /rig-lease.json` reads
+     `held=false`.
+   - **the side files**: while one of the above holds the lease, a waiting camera-box gate's ticket shows
+     in `queue`, and a `python3 scripts/rig_lease_booking.py grant ...` shows in `bookings` (dcontroller
+     reads newlevel's `lock-queue.json` / `lock-bookings.json`).
+   Each step's output goes on dcontroller#259 and camera-box's issue 1603.
+7. **Leftovers** (camera-box's own files, after every read-back passed): `/var/tmp/rig-lease` (only
+   when no holder), `/var/tmp/rig-lease-queue.json(.lock)`, `/var/tmp/rig-lease-bookings.json(.lock)`,
+   `$XDG_RUNTIME_DIR/rig-lease-serve`.
+8. **A failed read-back**: dcontroller stops its unit, camera-box runs
+   `systemctl --user enable --now rig-lease-server.service` after reinstalling its unit
+   (`install -m 0600 systemd/rig-lease-server.service ~/.config/systemd/user/ && systemctl --user daemon-reload`):
+   it serves the shared dirs as newlevel, which works for one account alone. The finding goes on
+   dcontroller#259.
 
 ## Supervisor install step
 
@@ -518,4 +620,4 @@ follow-up if the two ever need machine-verified lock-step parity beyond the one 
 
 ## Router entry (moved from CLAUDE.md, issue 1552)
 
-- Rig lease read-only HTTP exposure on dev1 (:8890/rig-lease.json — the #830 same-machine premise is false for restreamer's stream-box runner; the restreamer#349 consumer contract, port choice, fail-open direction, PrivateTmp=no gotcha; issue 1383: a holder keeps ITS OWN lease live from acquire to release — `rig_lease_refresh_if_mine` (over `scripts/rig_lease_refresh.py`) bumps the heartbeat + rolls `expected_release_at` to max(current, now + 15 min), beaten by the gate's detached `rig_lease_keepalive_spawn` bridge, the issue-281 heartbeat refresher and the soak's slot loop; identity = the gate's RIG_LEASE_*/GITHUB_* env precedence (no local fallback) or explicit args; a hold CEILING (acquired_at + RIG_LEASE_MAX_HOLD_SECS = the job timeout) keeps the stale-reclaim backstop; dir-FD O_EXCL temp+rename write, never a foreign holder; issue 1404: the same server also serves `/rig-qpsk-markers.csv` from a separate serve dir, never the lease dir; `/program-audio.json` answers 404 once it runs the 8.10.2026 code, the verdict is served by strih-snv :8891) → `.claude/rules/rig-lease-http.md` (auto-loads on its `paths:`)
+- Rig lease read-only HTTP exposure on dev1 (:8890/rig-lease.json — the #830 same-machine premise is false for restreamer's stream-box runner; the restreamer#349 consumer contract, port choice, fail-open direction, PrivateTmp=no gotcha; issue 1383: a holder keeps ITS OWN lease live from acquire to release — `rig_lease_refresh_if_mine` (over `scripts/rig_lease_refresh.py`) bumps the heartbeat + rolls `expected_release_at` to max(current, now + 15 min), beaten by the gate's detached `rig_lease_keepalive_spawn` bridge, the issue-281 heartbeat refresher and the soak's slot loop; identity = the gate's RIG_LEASE_*/GITHUB_* env precedence (no local fallback) or explicit args; a hold CEILING (acquired_at + RIG_LEASE_MAX_HOLD_SECS = the job timeout) keeps the stale-reclaim backstop; dir-FD O_EXCL temp+rename write, never a foreign holder; issue 1404: the same server also serves `/rig-qpsk-markers.csv` from a separate serve dir, never the lease dir; `/program-audio.json` answers 404 once it runs the 8.10.2026 code, the verdict is served by strih-snv :8891; issue 1603: the lease lives in `/var/lib/rig-lease/lock`, shared by ACL with the dcontroller account (create modes, not the umask; `scripts/rig_lease_trust.py`; never a symlink served; an unusable parent = rc 3 / gate exit 46), the landing order and the cutover runbook) → `.claude/rules/rig-lease-http.md` (auto-loads on its `paths:`)

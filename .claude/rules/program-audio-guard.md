@@ -46,11 +46,13 @@ paths:
 Two read-only endpoints:
 - **The cam2 marker mirror is a dev1 endpoint** next to the rig lease on :8890.
   `scripts/rig-lease-server.py` serves it from its SERVE dir (`scripts/rig_serve_files.py`):
-  `$XDG_RUNTIME_DIR/rig-lease-serve`, overridable with `$RIG_LEASE_SERVE_DIR`.
+  `$RIG_LEASE_SERVE_DIR` (the units: `/run/rig-lease/serve`, shared by ACL with the dcontroller lease
+  server since issue 1603; code default `/var/lib/rig-lease/serve`).
   - **tmpfs:** the mirror rewrites a multi-MB file every 10 s, which must not wear the SSD.
-  - **0700:** no other dev1 account can plant a file.
+  - **Only the two lease accounts write there** (the `/run/rig-lease` ACL, airuleset#1485): a file is
+    served only when `scripts/rig_lease_trust.py` trusts it, never through a symlink
+    (`.claude/rules/rig-lease-http.md`, "The shared lease dir").
   - **Never the lease dir or inside it:** the lease dir's existence means `held=true`.
-  - **Only files this user owns are served.**
 - **The program-audio verdict is served by the sampler itself on strih-snv**
   (`http://10.77.9.202:8891/program-audio.json`, "The host" below). Its serve dir is its own
   `$XDG_RUNTIME_DIR/program-audio-sampler` (override `$PROGRAM_AUDIO_SERVE_DIR`), never the lease
