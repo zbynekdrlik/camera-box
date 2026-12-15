@@ -623,7 +623,70 @@ def test_setup_turns_it_off_before_anything_else_and_on_as_its_last_action():
     assert [x.split()[0] for x in code[on[0] + 1:]] == ["fi", "else", "warn", "fi", "echo"]
     assert s.count("STRIH_REC_KEEP_SETUP=ready ") == 2 and "export STRIH_REC_KEEP_SETUP" not in s
     users = [f.name for f in SCRIPTS.rglob("*.sh") if "STRIH_REC_KEEP_SETUP" in f.read_text()]
-    assert sorted(users) == ["setup-strih.sh", "strih-recordings-keep.sh"]
+    assert sorted(users) == ["setup-strih.sh", "strih-accept.sh", "strih-recordings-keep.sh"]
+
+
+# --- the acceptance after a deploy or a reboot (scripts/strih-accept.sh) -------------------------------------------
+
+def _accept(rig, *args, uid="0", **env):
+    """The real strih-accept.sh beside a fake verify-strih.sh, on RIG's fake box."""
+    d = rig.tmp / "accept"
+    if not d.exists():
+        d.mkdir()
+        (d / "lib").symlink_to(SCRIPTS / "lib")
+        shutil.copy(SCRIPTS / "strih-accept.sh", d / "strih-accept.sh")
+        (d / "verify-strih.sh").write_text(FAKE_VERIFY)
+        (d / "verify-strih.sh").chmod(0o755)
+        (rig.tmp / "bin" / "id").write_text('#!/bin/bash\n[ "$*" = -u ] && { echo "${FAKE_UID:-0}"; exit 0; }\nexec /usr/bin/id "$@"\n')
+        (rig.tmp / "bin" / "id").chmod(0o755)
+    (rig.s / "verify").unlink(missing_ok=True)
+    r = subprocess.run(["bash", str(d / "strih-accept.sh"), *(args or ("--box", rig.box))], capture_output=True, text=True,
+                       timeout=120, env=dict(rig.env, FAKE_UID=uid, FAKE_WANTS=WANTS.lstrip("/"), FAKE_CONF=CONF.lstrip("/"), **env))
+    seen = rig.s / "verify"
+    return r, (seen.read_text().splitlines() if seen.exists() else [])
+
+
+def _timer_on(rig):
+    return os.path.lexists(rig.root / WANTS.lstrip("/")) and (rig.s / "active-strih-recordings-keep.timer").exists()
+
+
+def test_the_acceptance_turns_the_rule_on_only_after_a_passed_verification(tmp_path):
+    rig = Rig(tmp_path, timer="enabled")
+    assert rig.install().returncode == 0 and not _timer_on(rig)
+    r, seen = _accept(rig, FAKE_VERIFY_RC="1")
+    assert r.returncode == 1 and not _timer_on(rig), r.stdout + r.stderr
+    r, seen = _accept(rig)
+    assert r.returncode == 0 and _timer_on(rig), r.stdout + r.stderr
+    assert len(seen) == 1 and seen[0].startswith("--box strih-pp setup=ready on=no keep="), seen
+    # run again on an accepted box: the plain grade, nothing is switched
+    r, seen = _accept(rig)
+    assert r.returncode == 0 and _timer_on(rig) and " setup=unset on=yes " in seen[0], (r.stderr, seen)
+
+
+def test_the_acceptance_leaves_a_disabled_fact_and_a_stream_box_off(tmp_path):
+    for box in ("strih-pp", "stream-pp"):
+        d = tmp_path / box
+        d.mkdir()
+        rig = Rig(d, box=box)
+        assert rig.install().returncode == 0
+        r, seen = _accept(rig)
+        assert r.returncode == 0 and len(seen) == 1 and not _timer_on(rig), r.stdout + r.stderr
+
+
+def test_the_acceptance_needs_root_and_a_known_box(tmp_path):
+    rig = Rig(tmp_path)
+    r, seen = _accept(rig, uid="1000")
+    assert r.returncode == 2 and "root" in r.stderr and seen == []
+    r, seen = _accept(rig, "--box", "nobody")
+    assert r.returncode == 2 and seen == []
+
+
+def test_the_obs_deploy_and_the_reboot_note_name_the_acceptance():
+    text = subprocess.run(["bash", "-c", '. "$1"; strih_lx_remote_accept_cmd /stage strih-pp', "t",
+                           str(SCRIPTS / "lib" / "strih-snv-deploy.sh")], capture_output=True, text=True).stdout
+    assert "'/stage/repo/scripts/strih-accept.sh' --box strih-pp" in text
+    pending = next(x for x in (SCRIPTS / "setup-strih.sh").read_text().splitlines() if "takes effect at the NEXT boot" in x)
+    assert "strih-accept.sh --box ${STRIH_FACT_BOX}" in pending
 
 
 def test_only_one_function_enables_or_starts_the_timer():
