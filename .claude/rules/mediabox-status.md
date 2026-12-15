@@ -114,7 +114,8 @@ service's on/off request goes to that service's project.
 
 ## The unit
 
-`systemd/mediabox-status.service`: `DynamicUser=yes` with an empty `CapabilityBoundingSet`: it only
+`systemd/mediabox-status.service`: the static user `mediabox-status` (`systemd/mediabox-status.sysusers`; never
+`DynamicUser`: dbus-daemon closes a dynamic user's connection, read on every box 15.12.2026) with an empty `CapabilityBoundingSet`: it only
 reads (a `systemctl show` property read over the system bus needs no privilege, the user unit comes from
 files), and a version command named in the manifest runs unprivileged too (absolute paths only,
 `manifest.rs`). The sandbox is read-only (`ProtectSystem=strict`, `ProtectHome=read-only`, `PrivateTmp`,

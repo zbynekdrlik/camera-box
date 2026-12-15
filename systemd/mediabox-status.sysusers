@@ -1,0 +1,2 @@
+# issue 1602: the static user of mediabox-status.service, installed as /etc/sysusers.d/mediabox-status.conf
+u mediabox-status - "camera-box machine status"

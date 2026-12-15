@@ -80,7 +80,10 @@ fn the_unit_runs_unprivileged_without_any_capability() {
     // a version command named in the manifest runs as this unprivileged user too. A static user, never
     // DynamicUser: dbus-daemon closes a dynamic user's connection, so every unit read failed (15.12.2026).
     let d = directives(&unit());
-    assert!(d.contains(&("User".into(), "mediabox-status".into())), "{d:?}");
+    assert!(
+        d.contains(&("User".into(), "mediabox-status".into())),
+        "{d:?}"
+    );
     assert!(d.iter().all(|(k, _)| k != "DynamicUser"), "{d:?}");
     let caps: Vec<&str> = d
         .iter()

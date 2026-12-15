@@ -236,6 +236,7 @@ systemd/dsync-tray.service
 systemd/dtray.service
 systemd/intercom-tray.service
 systemd/mediabox-status.service
+systemd/mediabox-status.sysusers
 systemd/obs-box-cpu-latency.service
 systemd/program-audio-sampler.strih-snv.service
 systemd/strih-browser-keeper.service

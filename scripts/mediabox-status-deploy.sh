@@ -72,7 +72,7 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 
 mkdir "$TMP/facts" "$TMP/stage" "$TMP/got"
-git -C "$ROOT" archive HEAD scripts systemd/mediabox-status.service | tar -x -C "$TMP/facts" \
+git -C "$ROOT" archive HEAD scripts systemd/mediabox-status.service systemd/mediabox-status.sysusers | tar -x -C "$TMP/facts" \
   || die "the committed scripts/ cannot be read (git archive HEAD, above)"
 FACTS="$TMP/facts"
 [ -f "$FACTS/scripts/mediabox-boxes/$BOX.env" ] || die "no committed box fact scripts/mediabox-boxes/$BOX.env"
