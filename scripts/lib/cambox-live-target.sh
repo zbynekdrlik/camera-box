@@ -27,9 +27,11 @@
 #   cambox_live_stage_make NAME -- `mktemp -d /tmp/NAME.XXXXXX` on the camera; REMOTE_STAGE is set only
 #     to an answer that reads exactly /tmp/NAME.<6 ASCII letters or digits> (it is later quoted into
 #     remote text). rc 1 + a named ERROR line.
-#   cambox_live_run_program PROGRAM -- the program over `bash -s`, INT/TERM ignored for that call and the
+#   cambox_live_run_program PROGRAM -- the program over `bash -s`, HUP/INT/TERM ignored for that call and the
 #     ssh in its own session (setsid -w): the caller's EXIT trap must not remove the stage and free the rig
-#     lease under a program that is still changing the camera. Returns the program's (or ssh's) rc.
+#     lease under a program that is still changing the camera. Returns the program's (or ssh's) rc; on a
+#     lost ssh (255) the stage stays. A PROGRAM with an rw window must survive that itself: one function
+#     called with </dev/null, HUP/INT/TERM/PIPE ignored, its output through `tee -p` into /run.
 # The caller sources camera-set.sh; this lib sources what else it needs.
 
 _cambox_live_target_dir="${BASH_SOURCE[0]%/*}"
@@ -147,9 +149,14 @@ cambox_live_stage_make() {
 
 cambox_live_run_program() {
   local program="${1:?program required}" rc=0
-  trap '' INT TERM
+  trap '' HUP INT TERM
   printf '%s\n' "$program" | setsid -w sshpass -p "$CAM_PW" ssh "${CAMBOX_LIVE_SSH_OPTS[@]}" "root@$DIAL" bash -s || rc=$?
+  trap 'exit 129' HUP
   trap 'exit 130' INT
   trap 'exit 143' TERM
+  if [ "$rc" = 255 ]; then
+    echo "WARNING: the connection to $CAMERA was lost: its program may still run and read ${REMOTE_STAGE:-its stage}, left there (tmpfs)" >&2
+    REMOTE_STAGE=""
+  fi
   return "$rc"
 }
