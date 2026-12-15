@@ -131,7 +131,8 @@ def test_the_rig_drop_in_is_the_one_rig_test_feed_writes_and_the_service_waits_f
     etc, run = paths.stdout.split("\n")
     assert etc == RIG_DROPIN and run == "/run" + RIG_DROPIN[4:]
     cond = _bash("cambox_intercom_condition_content").stdout.splitlines()
-    assert cond[1:] == ["[Unit]", f"ConditionPathExists=!{RIG_DROPIN}"]
+    assert cond[2:] == ["[Unit]", f"ConditionPathExists=!{RIG_DROPIN}", "Wants=cambox-state.service",
+                        "After=cambox-state.service", "[Service]", "StateDirectory=intercom-cambox"]  # issue 1602
 
 
 def test_how_the_drop_ins_combine(tmp_path):

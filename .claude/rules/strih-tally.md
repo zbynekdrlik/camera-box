@@ -77,15 +77,10 @@ answers while the service is off.
   `DynamicUser=yes` + `StateDirectory=cambox-tally` = `/var/lib/private/cambox-tally`, and `/var/lib` is on
   the ro root (`provisioning-scripts.md`, the `StateDirectory=` section). camera-box installs the unit
   byte-identical plus its OWN drop-in `cambox-tally.service.d/zz-camera-box.conf`
-  (`cambox_tally_dropin_text`/`_for`): `StateDirectory=` cleared, `RuntimeDirectory=cambox-tally` +
-  `RuntimeDirectoryPreserve=restart`, and the release's ExecStart reset and given again + the camera's machine
-  + `--state-file /run/cambox-tally/state.json`. **An off survives a restart of
-  the service only, NOT a stop/start (cambox-tally-deploy) or a reboot** (never `yes`: a dir kept across a
-  stop stays owned by a released dynamic uid): a power-cycled cambox starts on. That
-  misses contract section 3 ("off survives a reboot"), and it is the owner's own case (a cambox borrowed
-  from the other venue is power-cycled). Keeping it across a reboot needs a persistent writable place on
-  the ro-root cambox (a bind of the `cambox-journal` partition or a new one: STEP 18's fstab, the image
-  builder, a live migration), which is an architecture change of its own, never a writable root.
+  (`cambox_tally_dropin_text`/`_for`): `Wants=`/`After=cambox-state.service` and the release's ExecStart reset
+  and given again + the camera's machine. The release's own `StateDirectory` then works, so **an off survives
+  a restart, a deploy and a reboot** (issue 1602, the place: `provisioning-scripts.md`). On a camera without
+  the journal partition the place is a tmpfs: the light works, (be) FAILs by name.
 - **Firewall: none to open.** The strih has only dstack's Dante-leg filter (the Dante leg, never the venue
   LAN; setup refuses ufw / firewalld), and the cambox only the DSCP OUTPUT-mangle rule. :9247 is as open as
   :9240 on the venue LAN.
@@ -197,7 +192,7 @@ answers while the service is off.
    v0.1.1), a changed unit name or a changed tool argument is a camera-box change too
    (`TALLY_SERVICE_FILES`, the install, the drop-in, the grade). `tally_pin_1599.rs` pins the v2 contract
    shape (`rig_contract.py`, its options and port, one ExecStart without them, the cambox
-   `StateDirectory=` + `DynamicUser=yes` the drop-in clears, `LIB_DIR` = camera-box's contract path).
+   `StateDirectory=` + `DynamicUser=yes` cambox-state serves, `LIB_DIR` = camera-box's contract path).
 4. A firmware dir moves with the pin even when `FIRMWARE_VERSION` does not (v0.1.1 rebuilt both ESP32-S3
    images): every strih + cambox needs the deploy, or item 42 / (be) fail `(tally-firmware)`.
 

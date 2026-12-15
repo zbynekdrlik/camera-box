@@ -388,6 +388,8 @@ _cic_write() {
       ;;
     service)
       _cic_put_text "$_cic_drop_text" drop || return 1
+      cambox_state_write "$CAMBOX_INTERCOM_FS" "${CAMBOX_INTERCOM_UNIT%.service}" \
+        || { _cic_why="could not make the persistent place of the service's on/off (issue 1602)"; return 1; }
       _cic_put_text "$_cic_cond_text" cond || return 1
       _cic_put "$_cic_stage/intercom-cambox" bin 0755 "${_cic_want[bin]}" || return 1
       _cic_put "$_cic_stage/intercom-cambox.service" unit 0644 "${_cic_want[unit]}" || return 1
@@ -734,6 +736,7 @@ _cambox_intercom_onbox() {
   drop="$(cambox_intercom_dropin_content service)" && cond="$(cambox_intercom_condition_content)" || return 1
   # shellcheck disable=SC2086  # the lists are function names
   _cambox_intercom_emit $_CAMBOX_INTERCOM_READERS $_CAMBOX_INTERCOM_STEPS ro_root_mount_mode
+  cambox_state_defs
   printf '_cic_tries=%q\n_cic_need=%q\n_cic_items=%q\n' "$_cic_tries" "$_cic_need" "$_cic_items"
   printf '_cic_drop_text=%q\n_cic_drop_sha=%q\n' "$drop" "$(cambox_intercom_text_sha "$drop")"
   printf '_cic_cond_text=%q\n_cic_cond_sha=%q\n' "$cond" "$(cambox_intercom_text_sha "$cond")"

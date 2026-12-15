@@ -27,7 +27,8 @@ UNIT = ("[Service]\nExecStart=/usr/local/bin/intercom-cambox --config /etc/inter
         "Nice=10\nLimitRTPRIO=0\nDynamicUser=yes\n")
 VERSION = "intercom-cambox 1.2.3 (abc123)"
 CONFIG_CAM7 = ("# issue 1566: written by camera-box (scripts/lib/cambox-intercom.sh); intercom-cambox belongs to the intercom project.\n"
-               'stream_name = "cam7"\nhub = "strih.lan"\nstatus_bind = "127.0.0.1:8793"\ncard = "HID"\nbutton = true\n')
+               'stream_name = "cam7"\nhub = "strih.lan"\nstatus_bind = "127.0.0.1:8793"\ncard = "HID"\n'
+               'state_file = "/var/lib/intercom-cambox/state.json"\nbutton = true\n')
 
 
 def program(version=VERSION, check_rc=0):

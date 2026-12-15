@@ -31,6 +31,11 @@
 # checks each one against the pinned release. They are declared ONLY here.
 # Tests: tests/python/test_cambox_intercom_1566.py and its siblings.
 
+if ! declare -F cambox_state_write >/dev/null; then
+  # shellcheck source=scripts/lib/cambox-state.sh
+  . "${BASH_SOURCE[0]%/*}/cambox-state.sh"
+fi
+
 # shellcheck disable=SC2034  # several are read only by the switch program and through ${!v} below
 {
 CAMBOX_INTERCOM_UNIT="intercom-cambox.service"
@@ -160,10 +165,14 @@ cambox_intercom_dropin_content() {
 # cambox_intercom_condition_content -> the service's drop-in text: it must not start (at boot or by
 # Restart=) while the rig's direct feed has its persistent drop-in. That file belongs to rig-mode TEST,
 # so the stop stays temporary and the declared mode (the enabled unit) is never changed by it.
+# Issue 1602: it also gives the service the persistent place of its on/off (scripts/lib/cambox-state.sh).
 cambox_intercom_condition_content() {
-  printf '%s\n%s\n%s' \
+  printf '%s\n' \
     "# issue 1566: the rig's direct feed (issue 1482) has the headset card; EVENT removes this file's target." \
-    "[Unit]" "ConditionPathExists=!${CAMBOX_INTERCOM_DROPIN%/*}/${CAMBOX_INTERCOM_RIG_NAME}"
+    "# issue 1602: the service's on/off is kept on the camera's persistent partition." \
+    "[Unit]" "ConditionPathExists=!${CAMBOX_INTERCOM_DROPIN%/*}/${CAMBOX_INTERCOM_RIG_NAME}" \
+    "Wants=${CAMBOX_STATE_UNIT}" "After=${CAMBOX_STATE_UNIT}" "[Service]"
+  printf '%s' "StateDirectory=${CAMBOX_INTERCOM_UNIT%.service}"
 }
 
 # cambox_intercom_config_content CAMERA -> the service's config (a writer adds one newline). Pure. The
@@ -177,7 +186,8 @@ cambox_intercom_config_content() {
     "stream_name = \"$1\"" \
     "hub = \"${CAMBOX_INTERCOM_HUB}\"" \
     "status_bind = \"127.0.0.1:${CAMBOX_INTERCOM_STATUS_PORT}\"" \
-    "card = \"${CAMBOX_INTERCOM_CARD}\""
+    "card = \"${CAMBOX_INTERCOM_CARD}\"" \
+    "state_file = \"/var/lib/${CAMBOX_INTERCOM_UNIT%.service}/state.json\""
   printf '%s' "button = true"
 }
 
