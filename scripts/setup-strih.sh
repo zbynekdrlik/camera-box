@@ -32,6 +32,7 @@ umask 022
 #
 # Usage (on the box):
 #   sudo GH_TOKEN=<gh-pat-repo-read> ./setup-strih.sh [--box <name>] [--yes]    (default box: strih-snv)
+# Env: MEDIABOX_STATUS_BINARY / MEDIABOX_STATUS_RUN = the machine service from a local file / that ci.yml run (issue 1602).
 
 RED='\033[0;31m'; GREEN='\033[0;32m'; YELLOW='\033[1;33m'; NC='\033[0m'
 
@@ -75,6 +76,9 @@ fail() { echo -e "${RED}FAIL: $1${NC}" >&2; exit 1; }
 # shellcheck source=scripts/lib/strih-nic-driver.sh
 . "${HERE}/lib/strih-nic-driver.sh"   # issue 1391: step 1b, the rig NIC's out-of-tree driver via DKMS
 
+# shellcheck source=scripts/lib/mediabox-status.sh
+. "${HERE}/lib/mediabox-status.sh"   # issue 1602: step 16n, the machine service (:8893)
+
 # --- issue 1361: select + load the box facts BEFORE the source-guard, so a sourced setup (the unit
 # tests) sees exactly the facts the real run uses. Any invalid / TODO_OWNER fact refuses here.
 STRIH_FACT_BOX="$(strih_box_cli_box "$@")" || fail "usage: setup-strih.sh [--box <name>] [--yes]"
@@ -90,6 +94,7 @@ fi
 
 [ "${EUID:-$(id -u)}" -eq 0 ] || fail "run as root (sudo)"
 strih_recordings_keep_off || fail "issue 1565: the recordings rule could not be turned off (above)"   # first; on again only as the last action
+mediabox_status_setup_precheck || fail "issue 1602: no usable mediabox-status binary for this box (above); nothing was installed, the recordings rule stays off until a full run"
 
 # issue 1357: the FIRST action, before any apt-get -- apt-get waits up to 10 min for a background apt
 # run's dpkg lock instead of failing at once (the shared baseline drop-in; setup-imag.sh runs it too).
@@ -931,6 +936,9 @@ step "16l" "Rig-lease host (issue 1474): the dev1 line in /etc/hosts kept from d
 obs_box_lease_host_install || fail "issue 1474: the dev1 lease host line could not be provisioned (above)"
 step "16m" "Operator recordings (issue 1565): keep the newest STRIH_RECORDINGS_KEEP service days -- strih role; off first, on only at the end"
 strih_recordings_keep_install "${HERE}/.." "$DESKTOP_USER" || fail "issue 1565: the recordings keep rule could not be provisioned (above)"
+
+step "16n" "Machine service (issue 1602): mediabox-status on :8893, machine.json + services.json from the box facts -- restarted only on a change"
+mediabox_status_setup "${HERE}/.." "$STRIH_FACT_BOX" live || fail "issue 1602: mediabox-status could not be provisioned (above)"
 
 step 17 "Final verification (verify-strih.sh acceptance gate)"
 if [ -x "${HERE}/verify-strih.sh" ]; then

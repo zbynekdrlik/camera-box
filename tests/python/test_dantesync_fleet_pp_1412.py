@@ -261,7 +261,7 @@ def test_the_pp_nodes_are_never_fixed_or_obsfleet_nodes(tmp_path):
     assert out["F"] == ""  # issue 1487: iem-snv + companion-snv, and since 15.11.2026 mbc + fohabl, are dsync's
     assert out["O"] == "strih-snv stream-snv resolume-snv"
     # issue 1413: the Poprad camboxes are `reach` rows too (test_dantesync_fleet_pp_cams_1413.py)
-    assert out["R"] == "cam1 cam4 cam6 cam7 strih-pp stream-pp alex-nb"  # issue 1487: no resolume-pp
+    assert out["R"] == "cam1 cam4 cam6 cam7 mediabox-besiedka-snv strih-pp stream-pp alex-nb"  # issue 1487: no resolume-pp
     assert out["M"] == "strih-snv strih-pp"
 
 
@@ -417,13 +417,13 @@ def test_watchdog_reach_roster_default_is_the_pp_fleet():
     r = subprocess.run(["bash", "-c", script], capture_output=True, text=True, env=_env())
     assert r.returncode == 0, r.stderr
     # issue 1413: + the PP camboxes; issue 1487: alex-nb is graded by dsync, resolume-pp is no row
-    assert r.stdout == "cam1 cam4 cam6 cam7 strih-pp stream-pp"
+    assert r.stdout == "cam1 cam4 cam6 cam7 mediabox-besiedka-snv strih-pp stream-pp"
 
 
 @pytest.mark.separate_layout
 def test_watchdog_grades_the_pp_nodes_against_the_pp_grandmaster(tmp_path):
     err = _watchdog(tmp_path, {"strih-pp.remote.lan": PP_GM_IP, "stream-pp.remote.lan": PP_GM_IP}, PP_HOME)
-    assert "reach='cam1 cam4 cam6 cam7 strih-pp stream-pp'" in err, err  # issue 1413 + issue 1487
+    assert "reach='cam1 cam4 cam6 cam7 mediabox-besiedka-snv strih-pp stream-pp'" in err, err  # issue 1413 + issue 1487
     for name in ("strih-pp", "stream-pp"):
         assert f"{name} ({name}.remote.lan): reachable=1 verdict=OK" in err, err
     assert "resolume-pp" not in err, err  # issue 1487: dsync grades it
@@ -437,7 +437,7 @@ def test_watchdog_grades_alex_nb_again_once_dsync_no_longer_does(tmp_path):
     audio_gm = "10.77.7.104"
     err = _watchdog(tmp_path, {"strih-pp.remote.lan": PP_GM_IP, "stream-pp.remote.lan": PP_GM_IP, "10.77.7.109": audio_gm},
                     PP_HOME + " alex-nb", DSYNC_GRADED_NODES="", DANTESYNC_AUDIO_GM_HOST=audio_gm)
-    assert "reach='cam1 cam4 cam6 cam7 strih-pp stream-pp alex-nb'" in err, err
+    assert "reach='cam1 cam4 cam6 cam7 mediabox-besiedka-snv strih-pp stream-pp alex-nb'" in err, err
     assert "alex-nb (10.77.7.109): reachable=1 verdict=OK" in err, err
     assert "resolume-pp" not in err, err
 

@@ -27,6 +27,11 @@ hand (25.9.2026). Adding a node is now ONE row; every consumer picks it up. Sinc
 
 ## The list
 
+- **Media boxes (issue 1598):** every `scripts/mediabox-boxes/*.env` that declares `dsync` needs a row here or a
+  `DSYNC_FLEET_HANDED_OVER` entry; `tests/python/test_mediabox_dsync_1598.py` fails on one left out (and on a
+  row with another address). A display box is `reach`: it can be switched off and must not fail the release E2E;
+  while its ssh answers, a missing dsync is read. `scripts/mediabox-dsync.sh --apply --box NAME` installs it and
+  refuses a box without a row.
 - **Cameras (issue 1413: per VENUE):** the camera_resolve walk (cam1, cam2, … to the first unknown
   name; never a literal range), keeping each camera a strih fact file (`scripts/strih-boxes/*.env`,
   PARSED) lists in its `STRIH_CAMERAS`. Not `CAMERA_ACTIVE_SET`: a camera retired from measurement

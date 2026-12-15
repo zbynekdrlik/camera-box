@@ -81,6 +81,11 @@ fi
 #   strih-snv  -- the production strih and the fleet NTP master (ntp_server_mode on, upstream NTP).
 #   stream / resolume / imag -- the other OBS boxes (imag is `retired` in obs-fleet.sh today, so it
 #                drops out automatically and returns with a one-word flip there).
+#   mediabox-besiedka-snv -- issue 1598: the SNV display media box (vstack's vdisplay), its address the
+#                MEDIABOX_LAN_IP of scripts/mediabox-boxes/. A display can be switched off, so `reach`:
+#                read while its ssh answers, never a failed gate while it is off. Every box file there
+#                that declares dsync needs a row here or a DSYNC_FLEET_HANDED_OVER entry
+#                (tests/python/test_mediabox_dsync_1598.py); scripts/mediabox-dsync.sh installs it.
 #   mbc / fohabl -- issue 1487: no longer rows here (since 15.11.2026). The audio-VLAN PCs (the
 #                Master Broadcast Console and the FOH Ableton PC) are dsync's: it grades and upgrades
 #                both itself; DSYNC_FLEET_HANDED_OVER below keeps the outside-fleet scan from flagging
@@ -111,6 +116,7 @@ strih-snv|obs:strih-snv|linux|ntp-master|obsfleet|-|
 stream-snv|obs:stream-snv|linux|video|obsfleet|-|
 resolume-snv|obs:resolume-snv|windows|video|obsfleet|-|
 imag|obs:imag|linux|video|obsfleet|-|
+mediabox-besiedka-snv|10.77.9.27|linux|video|reach|-|
 strih-pp|obs:strih-pp|linux|ntp-master-pp|reach|-|
 stream-pp|obs:stream-pp|linux|video-pp|reach|-|
 alex-nb|10.77.7.109|windows|audio|reach|alexnb|}"

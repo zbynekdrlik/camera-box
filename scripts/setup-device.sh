@@ -125,6 +125,8 @@ fail() {
 
 # shellcheck source=scripts/lib/cambox-tally.sh
 . "$HERE/lib/cambox-tally.sh"  # issue 1578: the [tally-usb] sub-step (tally light over USB, WiFi fallback)
+# shellcheck source=scripts/lib/mediabox-status.sh
+. "$HERE/lib/mediabox-status.sh"  # issue 1602: the [mediabox-status] sub-step (the machine service, :8893)
 # shellcheck source=scripts/lib/cambox-intercom-switch.sh
 . "$HERE/lib/cambox-intercom-switch.sh"  # issue 1566: the declared intercom mode and its ONE apply
                                          # program (STEP 7 runs its `provision` phase)
@@ -157,6 +159,8 @@ fail() {
                                     # bound to the LAN NIC (issue 1439)
 # shellcheck source=scripts/lib/dantesync-install.sh
 . "$HERE/lib/dantesync-install.sh"  # issue 1487: dantesync_install_retire_legacy + the pinned shas
+# shellcheck source=scripts/lib/dsync-box-install.sh
+. "$HERE/lib/dsync-box-install.sh"  # issue 1598: dsync_box_purge_time_daemons / dsync_box_install_pinned (STEP 17)
 # shellcheck source=scripts/dantesync-version-gate.sh
 . "$HERE/dantesync-version-gate.sh"  # DANTESYNC_VERSION_PIN (#1066, source-safe: its source-guard
                                      # returns before the gate logic runs) -- the SAME single source
@@ -542,6 +546,12 @@ while [ $# -gt 0 ]; do
             RELAY_BINARY_ARG="${2:?--relay-binary needs a URL or local path}"
             shift 2
             ;;
+        --mediabox-status-binary)
+            # issue 1602: the machine service's binary (the CI artifact mediabox-status-linux-amd64), staged
+            # from dev1 for a gh-less box, the --probe-binary idiom.
+            MEDIABOX_STATUS_BINARY="${2:?--mediabox-status-binary needs a local path}"
+            shift 2
+            ;;
         --rig-mode)
             # issue 808: test|event -- the relay's enable-state follows it (TEST: the relay roster is disabled).
             RIG_MODE_ARG="${2:?--rig-mode needs test or event}"
@@ -567,6 +577,7 @@ DEVICE_NAME_ARG="${1:-}"
 if [ -z "$DEVICE_NAME_ARG" ]; then
     echo -e "${RED}Usage: $0 [--binary <url|path>] DEVICE_NAME${NC}"
     echo "       (also: --probe-binary <url|path> for cam2's frame-probe #1066 D5, --run <ci.yml run id>;"
+    echo "        --mediabox-status-binary <path> = the machine service of a gh-less box (issue 1602);"
     echo "        --relay-binary <url|path> = the pinned bkshading-relay for a box without network, --rig-mode test|event"
     echo "        (default test: the relay on the source box + cam2 is installed DISABLED, issue 808/1311);"
     echo "        --yes|-y = non-interactive, no confirmation prompt)"
@@ -618,9 +629,6 @@ appliance_release_value "$BOX_RELEASE" kernel_flavour >/dev/null \
 
 TOTAL_STEPS=19
 
-# GitHub repos
-DANTESYNC_REPO="zbynekdrlik/dsync"
-
 echo -e "${GREEN}========================================${NC}"
 echo -e "${GREEN}Camera-Box Device Setup${NC}"
 echo -e "${GREEN}========================================${NC}"
@@ -642,6 +650,11 @@ fi
 # staged on the box -- never a half-provisioned box that dies at that sub-step.
 [ -f "$CAMBOX_EGRESS_PACING_UNIT_SRC" ] \
     || fail "missing $CAMBOX_EGRESS_PACING_UNIT_SRC -- stage the repo's scripts/ AND systemd/ dirs together before running setup-device.sh (issue 1242)"
+
+# issue 1602: the machine service's binary is fetched and checked HERE, before the rw remount and the first
+# write; the [mediabox-status] sub-step installs this very file.
+mediabox_status_setup_precheck "${MEDIABOX_STATUS_BINARY:-}" "$CI_RUN_ID_ARG" \
+    || fail "no usable mediabox-status binary for ${CAMERA_NAME}: pass --mediabox-status-binary <path> (above, issue 1602)"
 
 # =============================================================================
 # #1289: ensure root is writable BEFORE the first filesystem write of any kind -- a no-op on a
@@ -1566,31 +1579,7 @@ echo -e "${GREEN}[17/${TOTAL_STEPS}] Installing dantesync...${NC}"
 # chrony -> ntpsec -> chrony); noble's ubuntu-minimal has no such dependency, none is named and it
 # stays. Its dependencies stay installed.
 _TD_META="$(appliance_release_value "$BOX_RELEASE" time_daemon_meta)"
-if [ -n "$_TD_META" ]; then
-    apt-get purge -y "$_TD_META" 2>/dev/null || true
-fi
-for _ts in systemd-timesyncd chrony ntp ntpsec openntpd; do
-    systemctl disable --now "$_ts" 2>/dev/null || true
-    apt-get purge -y "$_ts" 2>/dev/null \
-        || dpkg --purge --force-depends "$_ts" 2>/dev/null || true
-    systemctl mask "$_ts" 2>/dev/null || true
-done
-# #597: linuxptp (ptp4l/phc2sys) is a 2nd class of competing timesync authority -- a rogue PTP
-# daemon would fight dantesync's OWN PTP servo directly on this PTP rig. Unlike the NTP daemons
-# above, its dpkg PACKAGE ("linuxptp") differs from its systemd UNITS ("ptp4l"/"phc2sys"), so it
-# needs its own stanza rather than fitting the shared `for _ts in ...` loop -- but the SAME
-# disable -> purge -> mask order as that loop: disable+stop each unit, purge the ONE shared
-# package, then mask each unit as a backstop. dantesync is a standalone binary
-# (/usr/local/bin/dsync, downloaded below) with no dependency on linuxptp -- safe to purge
-# outright.
-for _u in ptp4l phc2sys; do
-    systemctl disable --now "$_u" 2>/dev/null || true
-done
-apt-get purge -y linuxptp 2>/dev/null \
-    || dpkg --purge --force-depends linuxptp 2>/dev/null || true
-for _u in ptp4l phc2sys; do
-    systemctl mask "$_u" 2>/dev/null || true
-done
+dsync_box_purge_time_daemons "$_TD_META"
 echo "  #591/#597: purged + masked competing timesync daemons (dantesync is the sole clock authority)"
 
 # #762: rsyslog is REDUNDANT on this appliance -- journald already captures everything (the
@@ -1615,59 +1604,10 @@ echo "  #762: purged rsyslog + capped journald RuntimeMaxUse=${LOG_DIET_JOURNALD
 
 DANTESYNC_INSTALLED=false
 
-# #1066: install the PINNED fleet release (DANTESYNC_VERSION_PIN, single-sourced from
-# scripts/dantesync-version-gate.sh -- the same authority dantesync-fleet-upgrade.sh + the
-# version-parity gate use), NEVER releases/latest. A fresh box that installs "latest" drifts ahead
-# of the fleet the moment a newer dantesync ships (the exact PIN-DRIFT class this batch fixes for
-# the camera-box binary too). Resolve the pinned tag's asset URL from GitHub.
-DANTESYNC_URL=$(curl -fsSL "https://api.github.com/repos/${DANTESYNC_REPO}/releases/tags/v${DANTESYNC_VERSION_PIN}" 2>/dev/null | \
-    grep -o '"browser_download_url": *"[^"]*dsync-linux-amd64"' | \
-    grep -o 'https://[^"]*' | head -1) || true
-
-# #450: fail loud -- dantesync disciplines the cluster wall-clock genlock depends on (#8); a box
-# provisioned without it silently free-runs its own clock instead of the fleet's shared reference.
-[ -n "$DANTESYNC_URL" ] || fail "could not get dantesync release URL from GitHub for the pinned v${DANTESYNC_VERSION_PIN} (releases/tags/v${DANTESYNC_VERSION_PIN}) -- dantesync is required for cluster clock sync (#8), not optional"
-
-# #1289: derive the release's TARGET version from the download URL's own path
-# (.../releases/download/vX.Y.Z/dsync-linux-amd64), and read the CURRENTLY-installed
-# dantesync's own version (per .claude/rules/dantesync-version-reading.md: `dsync --version`
-# answers on every platform, no journal/bundle-state coupling needed). When they already agree,
-# SKIP the download entirely -- both to avoid a needless replace on an idempotent re-run, and
-# because `curl -o` straight onto a RUNNING dsync.service binary fails with ETXTBSY (the
-# kernel refuses to open a currently-executing file for write) -- live, cam5/cam6/cam7,
-# 2026-09-03 11:52-11:56Z.
-DANTESYNC_TARGET_VERSION="$(printf '%s\n' "$DANTESYNC_URL" | grep -oE '/v[0-9]+\.[0-9]+\.[0-9]+/' | head -1 | tr -d '/v' || true)"
-DANTESYNC_CURRENT_VERSION=""
-if [ -x /usr/local/bin/dsync ]; then
-    DANTESYNC_CURRENT_VERSION="$(/usr/local/bin/dsync --version 2>/dev/null | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1 || true)"
-fi
-
-if [ -n "$DANTESYNC_TARGET_VERSION" ] && [ "$DANTESYNC_CURRENT_VERSION" = "$DANTESYNC_TARGET_VERSION" ]; then
-    echo "  dantesync already at v$DANTESYNC_CURRENT_VERSION -- skipping download"
-else
-    # download to a temp file and `install -m 0755` it into place, never `curl -o` straight onto
-    # the live path (see #1289 rationale above) -- install's rename-into-place semantics are safe
-    # over a running dsync.service.
-    _dantesync_dl_tmp="$(mktemp)"
-    curl -fsSL "$DANTESYNC_URL" -o "$_dantesync_dl_tmp" 2>/dev/null \
-        || {
-            rm -f "$_dantesync_dl_tmp"
-            fail "failed to download dantesync from $DANTESYNC_URL"
-        }
-    [ -s "$_dantesync_dl_tmp" ] || {
-        rm -f "$_dantesync_dl_tmp"
-        fail "downloaded dantesync from $DANTESYNC_URL is empty"
-    }
-    dsync_release_sha_ok dsync-linux-amd64 "$DANTESYNC_TARGET_VERSION" "$(sha256sum "$_dantesync_dl_tmp" | awk '{print $1}')" || {
-        rm -f "$_dantesync_dl_tmp"
-        fail "downloaded dsync from $DANTESYNC_URL is not the pinned release"
-    }
-    install -m 0755 "$_dantesync_dl_tmp" /usr/local/bin/dsync || {
-        rm -f "$_dantesync_dl_tmp"
-        fail "could not install downloaded dantesync from $DANTESYNC_URL to /usr/local/bin/dsync"
-    }
-    rm -f "$_dantesync_dl_tmp"
-fi
+# #1066/#1289: the PINNED, sha-checked release into place, skipped when that version is already there. The
+# purge above and this install live in scripts/lib/dsync-box-install.sh (issue 1598), shared with the
+# media-box install scripts/mediabox-dsync.sh.
+dsync_box_install_pinned
 
 # Create systemd service
 # #1307/#1066: write the dantesync config the cam boxes had only ever received out-of-band (a
@@ -1867,6 +1807,18 @@ tfrc=0
 cambox_tally_firmware_install "$HERE/.." || tfrc=$?
 [ "$tfrc" = 0 ] || [ "$tfrc" = 2 ] || fail "cambox-tally firmware / credential could not be installed (above, issue 1578)"
 echo "  Installed: $CAMBOX_TALLY_BIN_PATH + ${CAMBOX_TALLY_SERVICE_NAME}.service + $CAMBOX_TALLY_CONTRACT_PATH + $CAMBOX_TALLY_DROPIN_PATH (enabled; starts at next boot)"
+
+# =============================================================================
+# [mediabox-status]: the machine service on :8893 (issue 1602, unnumbered sub-step, ENABLE-only)
+# =============================================================================
+# The binary the precheck made ready (--mediabox-status-binary, else the CI artifact of --run / the newest main
+# run), its unit, and
+# /etc/mediabox/machine.json + services.json generated from this box's fact. In the rw window, before STEP 18;
+# verify-device.sh (bf) grades it after the reboot (scripts/lib/mediabox-status.sh).
+echo ""
+echo -e "${GREEN}[mediabox-status] Installing the machine service (issue 1602)...${NC}"
+mediabox_status_setup "$HERE/.." "$CAMERA_NAME" enable \
+    || fail "mediabox-status could not be installed (above, issue 1602)"
 
 # =============================================================================
 # [zram-swap]: swap on compressed RAM (issue 1428, unnumbered sub-step, ENABLE-only)

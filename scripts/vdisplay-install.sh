@@ -9,7 +9,9 @@ set -euo pipefail
 #   [1] `ssh USER@ADDR true` (reachable?), [2] the program to a 0600 /tmp file on the box, [3] that file run as
 #   root (`sudo -S`, the password on stdin, never in argv), [4] the file removed (also on every exit), then
 #   [5] the read-back from here: GET http://ADDR:8790/api/status until the screen shows the source with its
-#   picture AND sound counters moving, [6] GET /api/sources (vdisplay's own PCM + connector listing).
+#   picture AND sound counters moving, [6] GET /api/sources (vdisplay's own PCM + connector listing),
+#   [7] GET http://ADDR:8898/status: the box's dsync must be there and locked, else the run FAILS and names
+#   scripts/mediabox-dsync.sh (mediabox-besiedka-snv ran a day without a clock, 14.-15.12.2026).
 # The program (scripts/lib/vdisplay-install.sh, vdisplay_install_program) checks first and writes nothing on
 # a refusal (a READ-ONLY root, an unknown connector, a core not online, not x86_64); then packages (avahi,
 # libavahi-client3, libasound2t64, alsa-utils), the NDI runtime from a cambox peer (setup-device's peer order,
@@ -28,6 +30,8 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$HERE/camera-set.sh"          # CAMERA_SET + camera_resolve: the cambox peers of the NDI runtime
 # shellcheck source=scripts/lib/vdisplay-install.sh
 . "$HERE/lib/vdisplay-install.sh"
+# shellcheck source=scripts/lib/mediabox-dsync.sh
+. "$HERE/lib/mediabox-dsync.sh"  # mediabox_dsync_remote_state / _box_of: no success without a locked clock
 
 usage() {
   cat <<'EOF'
@@ -135,6 +139,7 @@ if [ "$ACTION" = plan ]; then
   echo "  [4] $(show sshpass -e ssh "${SSH_OPTS[@]}" "$TARGET" "rm -f -- $RP")  (also on every exit)"
   echo "  [5] $(show curl -fsS --max-time 5 "http://${BOX}:${VDISPLAY_PORT}/api/status")  every ${VDISPLAY_READBACK_INTERVAL_S:-2} s until the screen flows, at most ${VDISPLAY_READBACK_TRIES:-30} reads"
   echo "  [6] $(show curl -fsS --max-time 20 "http://${BOX}:${VDISPLAY_PORT}/api/sources")"
+  echo "  [7] $(show curl -fsS --max-time 5 "http://${BOX}:8898/status")  the box's dsync must be locked"
   echo "  (sshpass reads the password from SSHPASS=\$BOX_PW, never argv; the cambox peers' password shows as $VDISPLAY_PW_REDACTED)"
   echo "PLAN: the program ([3], as root on the box):"
   echo "----- program -----"
@@ -184,6 +189,13 @@ rb=0
 vdisplay_readback "$BOX" "$CONN" "$SOURCE" "$PCM" "${TAG#v}" || rb=$?
 if [ "$rb" != 0 ]; then
   echo "RESULT: FAILED -- vdisplay $TAG is installed on $BOX, but its read-back fails (the FAIL lines above); journalctl -u vdisplay on the box" >&2
+  exit 1
+fi
+CLOCK="$(mediabox_dsync_remote_state "$BOX")"
+if [ "$CLOCK" != locked ]; then
+  if [ "$CLOCK" = missing ]; then WHY="no dsync answers on $BOX:8898"; else WHY="its dsync is not locked"; fi
+  NAME="$(mediabox_dsync_box_of "$BOX")" || NAME="<its name in scripts/mediabox-boxes/>"
+  echo "RESULT: FAILED -- vdisplay $TAG runs on $BOX, but the box has no good clock: $WHY. Install it: scripts/mediabox-dsync.sh --apply --box $NAME, then run this again" >&2
   exit 1
 fi
 echo "RESULT: vdisplay $TAG runs on $BOX: screen $CONN shows '$SOURCE' with its sound on $PCM (read back over http://${BOX}:${VDISPLAY_PORT}/api/status)."
