@@ -6,7 +6,6 @@
 # unit obs-rig.service on the loopback; the :8899 server is its one public address (scripts/bundle_state_switch.py).
 # Callers: setup-strih.sh step 8 (strih_obs_rig_install), verify-strih.sh item 49 (strih_obs_rig_verify_row).
 
-STRIH_OBS_RIG_BIN=/opt/obs-genlock/bin/obs-rig
 STRIH_OBS_RIG_URL=http://127.0.0.1:8897/api/status
 _STRIH_OBS_RIG_REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 
