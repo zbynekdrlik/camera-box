@@ -23,12 +23,12 @@ RestartSec=5
 
 # issue 1603 (dcontroller#259 step 2): the lease lives in dev1's /var/lib/rig-lease, which camera-box's
 # account (newlevel) and the dcontroller lease server share through a per-uid ACL (airuleset#1485); the
-# marker mirror writes the served file into the tmpfs twin /run/rig-lease (rig-marker-mirror.service
-# names the same serve dir). The code defaults to the same lockdir; both are spelled out so the unit
-# says where it reads. This unit is stopped and disabled at the cutover to the dcontroller account
+# marker mirror writes the served file into /var/lib/rig-lease/serve (rig-marker-mirror.service and
+# dcontroller's server unit name the same serve dir). The code defaults to the same dirs; both are
+# spelled out so the unit says where it reads. This unit is stopped and disabled at the cutover to the dcontroller account
 # (.claude/rules/rig-lease-http.md, "The cutover to the dcontroller account").
 Environment=RIG_LEASE_DIR=/var/lib/rig-lease/lock
-Environment=RIG_LEASE_SERVE_DIR=/run/rig-lease/serve
+Environment=RIG_LEASE_SERVE_DIR=/var/lib/rig-lease/serve
 # No UMask=: under the default ACL the kernel does not apply the umask; the create modes in the code
 # (0666 / 0660 files, 0777 / 0770 dirs) keep the ACL mask open for the other lease account.
 

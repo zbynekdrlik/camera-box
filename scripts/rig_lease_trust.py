@@ -14,7 +14,7 @@ The rule: a file of ANOTHER account is trusted only where no outsider can have p
     any member of which could write), and it is owned by this account or root -- or it is owned by
     another account, carries an ACL, and sits in a parent this account or root owns that is not
     world-writable and has a default ACL (the dir inherited the parent's deliberate sharing, as the
-    serve dir does when newlevel creates it in `/run/rig-lease`).
+    serve dir does when newlevel creates it in `/var/lib/rig-lease`).
 This account's own files and root's are trusted (a world-writable file never is). Refused, among
 others: another account's file in sticky `/var/tmp` (the lease's old place), in `/home/<someone>`
 (root owns `/home` but shares nothing by ACL) or in a plain group dir such as `/var/local`.

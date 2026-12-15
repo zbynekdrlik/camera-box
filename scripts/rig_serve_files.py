@@ -20,10 +20,12 @@ The dev1 serve dir:
   * is `$RIG_LEASE_SERVE_DIR` (the server and the mirror alike), else `/var/lib/rig-lease/serve`
     (issue 1603, dcontroller#259 step 2), beside the lockdir in the parent two accounts share
     through a per-uid ACL (airuleset#1485): the lease server moves to the dcontroller account, the
-    marker mirror stays camera-box's (newlevel). The units set `/run/rig-lease/serve`, the tmpfs twin
-    with the same ACL (`/etc/tmpfiles.d/rig-lease.conf`): the mirror rewrites a multi-MB file every
-    10 s, which must not wear dev1's SSD. It used to be the account's runtime dir (`/run/user/<uid>`,
-    0700), which the other account cannot read;
+    marker mirror stays camera-box's (newlevel); both units name it, as dcontroller's server unit
+    does. It is on disk now, no longer tmpfs: the mirror's rewrites (a multi-MB file every 10 s)
+    land on dev1's SSD. `/run/rig-lease` is the tmpfs twin with the same ACL that dcontroller asked
+    airuleset for (airuleset#1485); moving the serve dir there is a later change on both sides
+    together. It used to be the account's runtime dir (`/run/user/<uid>`, 0700), which the other
+    account cannot read;
   * is NEVER the lease dir or inside it: the lease dir's mere existence means `held=true`
     (`scripts/rig_lease_state.py`), so a writer's `mkdir -p` there would fake a held lease;
   * is served only file by file, opened without following a symlink: a file is served when
@@ -53,7 +55,7 @@ import rig_lease_trust as rlt
 SERVE_DIR_ENV = "RIG_LEASE_SERVE_DIR"
 DEFAULT_LEASE_DIR = "/var/lib/rig-lease/lock"  # scripts/lib/rig-lease.sh: ${RIG_LEASE_DIR:-/var/lib/rig-lease/lock}
 DEFAULT_SERVE_DIR = "/var/lib/rig-lease/serve"  # beside the lockdir, never inside it
-# issue 1603: in a parent with a default ACL (dev1's /var/lib/rig-lease, /run/rig-lease) the serve dir is
+# issue 1603: in a parent with a default ACL (dev1's /var/lib/rig-lease) the serve dir is
 # shared with the other lease account, and the create mode's group bits become the ACL mask (0700 would
 # lock it out). Anywhere else nobody else needs it: 0700, as before (0770 there would be a plain group
 # that serve_dir_problem refuses). Never a world bit.

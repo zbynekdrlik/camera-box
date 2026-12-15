@@ -14,7 +14,7 @@ set -euo pipefail
 # refused (exit 2).
 #
 # Env (the unit sets both, issue 1603: the serve dir is shared with the dcontroller lease server):
-#   RIG_LEASE_SERVE_DIR   serve dir (the unit: /run/rig-lease/serve; default /var/lib/rig-lease/serve,
+#   RIG_LEASE_SERVE_DIR   serve dir (the unit and the default: /var/lib/rig-lease/serve,
 #                         scripts/rig_serve_files.py)
 #   RIG_LEASE_DIR         the lease dir the serve dir must stay out of (default /var/lib/rig-lease/lock)
 #   SSH_PASS              the fleet root password (default as in scripts/deploy-fleet.sh)

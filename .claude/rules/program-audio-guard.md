@@ -46,10 +46,12 @@ paths:
 Two read-only endpoints:
 - **The cam2 marker mirror is a dev1 endpoint** next to the rig lease on :8890.
   `scripts/rig-lease-server.py` serves it from its SERVE dir (`scripts/rig_serve_files.py`):
-  `$RIG_LEASE_SERVE_DIR` (the units: `/run/rig-lease/serve`, shared by ACL with the dcontroller lease
-  server since issue 1603; code default `/var/lib/rig-lease/serve`).
-  - **tmpfs:** the mirror rewrites a multi-MB file every 10 s, which must not wear the SSD.
-  - **Only the two lease accounts write there** (the `/run/rig-lease` ACL, airuleset#1485): a file is
+  `$RIG_LEASE_SERVE_DIR` (the units and the code default: `/var/lib/rig-lease/serve`, shared by ACL with
+  the dcontroller lease server since issue 1603).
+  - **On disk since issue 1603:** the mirror's rewrites (a multi-MB file every 10 s) land on dev1's SSD.
+    `/run/rig-lease` is the tmpfs twin with the same ACL that dcontroller asked airuleset for
+    (airuleset#1485); moving the serve dir there is a later change on both sides together.
+  - **Only the two lease accounts write there** (the `/var/lib/rig-lease` ACL, airuleset#1485): a file is
     served only when `scripts/rig_lease_trust.py` trusts it, never through a symlink
     (`.claude/rules/rig-lease-http.md`, "The shared lease dir").
   - **Never the lease dir or inside it:** the lease dir's existence means `held=true`.

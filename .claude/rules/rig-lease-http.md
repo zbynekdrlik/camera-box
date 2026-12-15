@@ -456,8 +456,8 @@ hard dependency either side must have to function at all).
 ## One more read-only route: the cam2 marker log (issue 1404)
 
 The same server serves `GET/HEAD /rig-qpsk-markers.csv` (`text/csv`, `X-Mirror-Age-S`) from
-`--serve-dir` (`$RIG_LEASE_SERVE_DIR`: the units set `/run/rig-lease/serve`, the code default is
-`/var/lib/rig-lease/serve`, `scripts/rig_serve_files.py`; issue 1603). It is a 404 while its file is
+`--serve-dir` (`$RIG_LEASE_SERVE_DIR`: the units and the code default are `/var/lib/rig-lease/serve`,
+`scripts/rig_serve_files.py`; issue 1603). It is a 404 while its file is
 absent, or when the server runs without a serve dir. A file is served only when
 `scripts/rig_lease_trust.py` trusts it, and a symlink at its name is a 404, never its target ("The
 shared lease dir" below).
@@ -502,10 +502,11 @@ accounts share ONE place:
   `user:dcontroller:rwx`, the same default entries, `other::---`, no sticky bit. Either account renames
   the other's lockdir aside and deletes its files (the inherited ACL). In sticky `/var/tmp` a lockdir of
   one account could not be removed by the other: a dead lease after the first crash.
-- **the serve dir**: both units set `RIG_LEASE_SERVE_DIR=/run/rig-lease/serve`, the tmpfs twin with the
-  same ACL (`/etc/tmpfiles.d/rig-lease.conf`, back after every boot; tmpfs: the mirror rewrites a
-  multi-MB file every 10 s). The code default is `/var/lib/rig-lease/serve`, dcontroller's code default;
-  the unit value wins.
+- **the serve dir**: both units set `RIG_LEASE_SERVE_DIR=/var/lib/rig-lease/serve`, the same value as
+  dcontroller's server unit (lane fc7aefc) and the code default: the mirror writes where the server
+  reads. It is on disk, so the mirror's rewrites (a multi-MB file every 10 s) land on dev1's SSD.
+  `/run/rig-lease` is the tmpfs twin with the same ACL that dcontroller asked airuleset for
+  (airuleset#1485); moving the serve dir there is a later change on both sides together.
 - **Create MODES, not the umask.** Under a default ACL the kernel does not apply the umask: the group
   bits of the create mode become the ACL mask and cap the other account's entry. The shell writers
   create with open modes (`mkdir`, `touch`, `open(.., "w")`, `rig_lease_refresh.py` 0666); the side
@@ -543,16 +544,16 @@ through the old server; a mirror restarted on the new code before its unit is re
    `RIG_LEASE_DIR=/var/tmp/rig-lease RIG_LEASE_RUN_ID=<holder run id> bash scripts/rig-lease-release.sh`
    (the new default no longer names it). Hold nothing new from here.
 2. **The new code on dev1.** The release carrying issue 1603 is on main and in dev1's checkout;
-   `getfacl -p /var/lib/rig-lease /run/rig-lease` shows both lease accounts `rwx` + the default entries.
+   `getfacl -p /var/lib/rig-lease` shows both lease accounts `rwx` + the default entries.
 3. **Stop and disable camera-box's server**: `systemctl --user disable --now rig-lease-server.service`.
    `:8890` is down until dcontroller's unit listens; restreamer fails open by contract ("Fail-open
    direction" above).
 4. **Move the mirror**: `install -m 0600 systemd/rig-marker-mirror.service ~/.config/systemd/user/ &&
    systemctl --user daemon-reload && systemctl --user restart rig-marker-mirror.service`; then
    `systemctl --user show rig-marker-mirror.service -p Environment` names both dirs and
-   `/run/rig-lease/serve/rig-qpsk-markers.csv` appears (`-rw-r--r--` + ACL) once cam2's painter writes.
+   `/var/lib/rig-lease/serve/rig-qpsk-markers.csv` appears (`-rw-r--r--` + ACL) once cam2's painter writes.
 5. **One peer message to dcontroller**: lease free, nothing queued, camera-box's server stopped and
-   disabled, the mirror writes `/run/rig-lease/serve`. dcontroller installs and enables its unit on
+   disabled, the mirror writes `/var/lib/rig-lease/serve`. dcontroller installs and enables its unit on
    `:8890` (same port, same URL) and runs its read-backs.
 6. **The held-lease read-back across the two accounts** (after dcontroller's unit listens; airuleset
    proved only an EMPTY lockdir removed across accounts):
