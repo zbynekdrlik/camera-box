@@ -139,7 +139,7 @@ def test_a_dropped_render_frame_is_warn_for_a_minute(tmp_path):
     b = Box(tmp_path)
     b.run(0, 100, render(), *CAMS)
     doc = b.run(100, 110, render(lagged=3), *CAMS)
-    assert doc["health"] == "warn" and doc["problems"] == ["OBS nestíha obraz programu: 6 zahodených snímok za poslednú minútu"]
+    assert doc["health"] == "warn" and doc["problems"] == ["OBS nestíha obraz programu, zahodené snímky za poslednú minútu: 6"]
     assert b.run(110, 200, render(), *CAMS)["health"] == "ok"
 
 
@@ -169,7 +169,7 @@ def test_loss_is_warn_for_a_minute_and_counts_every_window(tmp_path):
     b.write(100, render(), jxs("JXS cam3 src", 3, lost=12))
     b.write(105, render(), *CAMS)
     doc = b.sample(106)
-    assert doc["health"] == "warn" and doc["problems"] == ["Kamera cam3: poškodený obraz, 12 chýb za poslednú minútu"]
+    assert doc["health"] == "warn" and doc["problems"] == ["Kamera cam3: poškodený obraz, chyby za poslednú minútu: 12"]
     assert b.run(110, 200, render(), *CAMS)["health"] == "ok"
 
 
@@ -238,7 +238,7 @@ def test_before_the_first_pass_and_without_a_log_it_is_warn(tmp_path):
     b = Box(tmp_path)
     assert b.status()["health"] == "warn" and b.status()["problems"]
     doc = b.sample(10)
-    assert doc["health"] == "warn" and "záznam" in doc["problems"][0] and doc["run_id"] is None
+    assert doc["health"] == "warn" and "Záznam" in doc["problems"][0] and doc["run_id"] is None
 
 
 def test_a_log_dead_before_the_server_started_is_warn(tmp_path):
