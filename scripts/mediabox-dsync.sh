@@ -34,7 +34,7 @@ while [ "$#" -gt 0 ]; do
       [ -z "$ACTION" ] || die "give one of --plan, --apply, --verify"
       ACTION="${1#--}" ;;
     --box) BOX="${2:-}"; [ "$#" -ge 2 ] || die "--box needs a name"; shift ;;
-    -h | --help) sed -n '5,24p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h | --help) sed -n '5,20p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) die "unknown argument '$1'" ;;
   esac
   shift

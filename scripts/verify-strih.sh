@@ -36,6 +36,8 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # issue 1479: item 8 grades the agent remoteos-mcp owns (the owned verdict); issue 1361: item 35 the Downstream Keyer plugin.
 # shellcheck source=scripts/lib/remoteos-mcp.sh
 . "${HERE}/lib/remoteos-mcp.sh"
+# shellcheck source=scripts/lib/mediabox-status.sh
+. "${HERE}/lib/mediabox-status.sh"   # issue 1602: item 46 grades the machine service
 # shellcheck source=scripts/lib/obs-downstream-keyer.sh
 . "${HERE}/lib/obs-downstream-keyer.sh"
 # issue 1399: item 28's collection reads (moved out of this file, which sits at its line budget).
@@ -953,6 +955,7 @@ if [ "$CRASH_REPORTS_V" != 0 ]; then
 fi
 
 obs_box_gpu_perf_grade_report "${STRIH_LX_USER:-newlevel}"   # 32b) always rc 0, every row via ok/bad/note; issue 1569: GPU at P0 under load (scripts/lib/obs-box-gpu-perf.sh)
+mediabox_status_grade_here "${HERE}/.." "$STRIH_FACT_BOX"   # 46) issue 1602: the machine service (:8893), its facts, and every declared service installed (scripts/lib/mediabox-status.sh)
 # (item 33, the strih-only rtprio-off check, is the baseline `rtprio` row of item 32 now -- issue 1357.)
 echo ""
 if [ "$WARNS" -gt 0 ]; then echo -e "${YELLOW}=== verify-strih.sh: ${WARNS} WARN(s) above: legal states that need a look ===${NC}"; fi

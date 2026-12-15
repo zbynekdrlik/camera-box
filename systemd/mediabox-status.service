@@ -10,8 +10,8 @@ StartLimitIntervalSec=0
 # switches nothing: each service owns its own on/off (airuleset#1484). It READS the manifest
 # /etc/mediabox/services.json and the identity file /etc/mediabox/machine.json (setup writes both from
 # the box facts, scripts/mediabox_manifest.py), systemd (systemctl show) and each service's own
-# status. Installed + verified by setup-device / setup-strih (issue 1602 step 4); until then this
-# file is the reviewed unit only.
+# status. Installed by scripts/mediabox-status-deploy.sh, setup-device and setup-strih
+# (scripts/lib/mediabox-status.sh), graded by verify-device (bf) and verify-strih 46.
 
 [Service]
 Type=simple

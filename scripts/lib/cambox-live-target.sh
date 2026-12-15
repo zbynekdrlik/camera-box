@@ -18,6 +18,8 @@
 #     refused. rc 0 = the rig is ours; rc 1 = refused, one `ERROR: refused -- ... Nothing was touched.` line.
 #     STRIH_HOST / STREAM_HOST override the venue's strih / stream, each on its own; a camera no strih lists
 #     is guarded by the home venue's (issue 1588); RIG_LEASE_STALE_SECS.
+#     Issue 1602: two optional arguments, VENUE RESOURCE, for a box that is no camera (an OBS box): that
+#     venue's strih + stream are read and RESOURCE (an atom of rig-lease-resources.txt) is leased.
 # And the live session both CLIs run (the caller sets CAMERA, DIAL, CAM_PW and SSH_TIMEOUT first):
 #   cambox_live_session_init -- LOCAL_TMP / REMOTE_STAGE / RIG_LEASE_OURS empty, the ssh options, and the
 #     caller's EXIT/INT/TERM traps (cambox_live_cleanup: the remote stage, LOCAL_TMP, the rig lease).
@@ -70,9 +72,14 @@ cambox_venue_dial() {
 cambox_live_guard_take() {
   local repo="${1:?repo required}" job="${2:?job required}" cam="${3:?camera required}" purpose="${4:?purpose required}"
   local obs_dir="${5:?obs_phase2 dir required}" stale="${RIG_LEASE_STALE_SECS:-5400}" venue res out why hosts strih stream
-  venue="$(remote_log_camera_venue "$cam" 2>/dev/null)" || venue=""
+  venue="${6-}"
+  [ -n "$venue" ] || venue="$(remote_log_camera_venue "$cam" 2>/dev/null)" || venue=""
   res="all"
-  if [ -n "$venue" ] && rig_lease_resources_resolve "${venue}-cams" >/dev/null 2>&1; then res="${venue}-cams"; fi
+  if [ -n "${7-}" ]; then
+    res="$7"
+  elif [ -n "$venue" ] && rig_lease_resources_resolve "${venue}-cams" >/dev/null 2>&1; then
+    res="${venue}-cams"
+  fi
   # Set BEFORE the acquire: a TERM while the holder is written still finds our id in the caller's cleanup.
   RIG_LEASE_OURS="${job}-$(date -u +%Y%m%dT%H%M%SZ)-$$"
   if out="$(RIG_LEASE_RESOURCES="$res" rig_lease_acquire "$repo" "$RIG_LEASE_OURS" "" "$job" \
@@ -92,8 +99,11 @@ cambox_live_guard_take() {
   # on its own. A fact-file error or an empty fact dir still refuses.
   strih="${STRIH_HOST:-}" stream="${STREAM_HOST:-}"
   if [ -z "$strih" ] || [ -z "$stream" ]; then
-    hosts="$(stray_session_hosts_for_home_camera "$cam" "$DANTESYNC_FLEET_HOME_VENUE")" \
-      || { echo "ERROR: refused -- the strih/stream of ${cam}'s venue cannot be resolved for the rig-busy guard. Nothing was touched." >&2; return 1; }
+    if [ -n "${6-}" ]; then
+      hosts="$(_stray_session_venue_hosts "$venue")"
+    else
+      hosts="$(stray_session_hosts_for_home_camera "$cam" "$DANTESYNC_FLEET_HOME_VENUE")"
+    fi || { echo "ERROR: refused -- the strih/stream of ${cam}'s venue cannot be resolved for the rig-busy guard. Nothing was touched." >&2; return 1; }
     strih="${strih:-${hosts%% *}}" stream="${stream:-${hosts##* }}"
   fi
   (stray_session_check_assert "$obs_dir" "$strih" "$stream" "$purpose") \
