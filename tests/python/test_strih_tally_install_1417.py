@@ -8,9 +8,11 @@ content is the tally project's, tested there); a fake release is served from fil
     box's STRIH_IP) written only when they differ, daemon-reload only after a write, try-restart of a
     running unit whose files changed, then enable --now (or start, once enabled) -- tally is
     production function, not enable-only; a release that cannot be read fails before any write;
-  * `strih_tally_grade_rows` (6 rows): units + files against the release, :9240 /state with
+  * `strih_tally_grade_rows` (7 rows): units + files against the release, :9240 /state with
     obs_connected, atemrpi.local resolving to exactly this box, the firmware against the pin, the
-    light list, the service's program scene equal to the strih OBS's own;
+    light list, the service's program scene equal to the strih OBS's own, and (issue 1606, tally
+    v0.1.1) the rig-service contract v2 on :9247: contract 2, a state, this box's machine; a service
+    switched OFF through the contract is a NOTE and so are the :9240 rows it stops by design;
   * the role gate (16f = the strih role only) and the setup / verify wiring within the line budget.
 
 Every bash run sources the libs under the caller's `set -euo pipefail`; values reach bash as
@@ -23,6 +25,7 @@ import os
 import shutil
 import socket
 import subprocess
+import sys
 import threading
 from pathlib import Path
 
@@ -105,6 +108,40 @@ class _StateHandler(http.server.BaseHTTPRequestHandler):
         return
 
 
+class _ContractHandler(_StateHandler):
+    """issue 1606: the contract API's GET /api/status on its own port (:9247 on a box)."""
+
+    def do_GET(self):  # noqa: N802 -- http.server API
+        if self.path != "/api/status":
+            self.send_error(404)
+            return
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.end_headers()
+        self.wfile.write(self.server.body)
+
+
+def _identity(box):
+    """BOX's machine as scripts/mediabox_manifest.py writes it (issue 1602), read independently."""
+    out = subprocess.run([sys.executable, "-I", str(SCRIPTS / "mediabox_manifest.py"), "--box", box, "--print",
+                          "machine"], capture_output=True, text=True, check=True).stdout
+    return json.loads(out)
+
+
+def _flags(box):
+    """The machine options the installer must append to the unit's ExecStart (issue 1606)."""
+    ident = _identity(box)
+    return " ".join(["--machine-name", ident["name"], *(w for a in ident["addresses"]
+                                                         for w in ("--machine-address", a))])
+
+
+def _unit(box="strih-snv", user=USER):
+    """The strih-tally unit the installer renders from the fake release's template."""
+    tpl = SERVICE["systemd/strih-tally.service.in"].replace("User=@USER@", "User=%s" % user)
+    return "".join(ln + (" " + _flags(box) if ln.startswith("ExecStart=") else "") + "\n"
+                   for ln in tpl.splitlines())
+
+
 class Box:
     def __init__(self, tmp_path):
         self.tmp = tmp_path
@@ -128,6 +165,8 @@ class Box:
         self.extra = {}
         self.server = None
         self.state_url = "http://127.0.0.1:%d/state" % _closed_port()
+        self.contract_server = None
+        self.contract_url = "http://127.0.0.1:%d/api/status" % _closed_port()
 
     def serve_state(self, payload):
         srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _StateHandler)
@@ -136,10 +175,26 @@ class Box:
         self.server = srv
         self.state_url = "http://127.0.0.1:%d/state" % srv.server_address[1]
 
+    def serve_contract(self, payload):
+        """issue 1606: the :9247 contract status (replaces a running one)."""
+        self.close_contract()
+        srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _ContractHandler)
+        srv.body = json.dumps(payload).encode()
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        self.contract_server = srv
+        self.contract_url = "http://127.0.0.1:%d/api/status" % srv.server_address[1]
+
+    def close_contract(self):
+        if self.contract_server is not None:
+            self.contract_server.shutdown()
+            self.contract_server.server_close()
+            self.contract_server = None
+
     def close(self):
         if self.server is not None:
             self.server.shutdown()
             self.server.server_close()
+        self.close_contract()
 
     def env(self):
         e = {k: v for k, v in os.environ.items() if k not in LEAKY}
@@ -152,6 +207,7 @@ class Box:
             "STRIH_TALLY_SYSTEMCTL": str(self.systemctl),
             "STRIH_TALLY_PYTHON": str(self.python),
             "STRIH_TALLY_STATE_URL": self.state_url,
+            "STRIH_TALLY_CONTRACT_URL": self.contract_url,
             "STRIH_TALLY_RESOLVE_CMD": "%s -4 -n atemrpi.local" % self.resolver,
             "STRIH_TALLY_OBS_PROGRAM_CMD": str(self.obs_reader),
             "STRIH_TALLY_RETRY_SLEEP": "0",
@@ -208,6 +264,16 @@ def _healthy(box):
                      "duplicate_ids": {}})
     (box.state / "resolve").write_text(f"atemrpi.local\t{STRIH}\n")
     (box.state / "obs-program").write_text("Cam 3\n")
+    box.serve_contract(_contract())
+
+
+def _contract(state="on", **kw):
+    """issue 1606: strih-snv's contract status as tally v0.1.1 answers it on :9247."""
+    ident = _identity("strih-snv")
+    body = {"app": "strih-tally", "health": "ok", "contract": 2, "state": state, "switchable": True,
+            "machine": {"name": ident["name"], "addresses": ident["addresses"]}}
+    body.update(kw)
+    return body
 
 
 # --- setup-strih step 16f -----------------------------------------------------------------------------
@@ -215,11 +281,12 @@ def _healthy(box):
 def test_a_first_install_writes_everything_reloads_and_starts_both_units(box):
     r = box.install()
     assert r.returncode == 0, r.stderr
-    for name in ("strih_tally.py", "strih_tally_decision.py"):
+    # issue 1606: rig_contract.py lands flat beside strih_tally.py, which imports it
+    for name in ("strih_tally.py", "strih_tally_decision.py", "rig_contract.py"):
         assert (box.prefix / name).read_text() == SERVICE["scripts/" + name]
         assert oct((box.prefix / name).stat().st_mode & 0o777) == "0o644"
     unit = (box.units / "strih-tally.service").read_text()
-    assert unit == SERVICE["systemd/strih-tally.service.in"].replace("User=@USER@", "User=%s" % USER)
+    assert unit == _unit()
     assert (box.units / "strih-tally-mdns.service").read_text() == SERVICE["systemd/strih-tally-mdns.service"]
     assert "the tally release v9.9.9" in r.stdout
     assert box.default.read_text() == f"STRIH_TALLY_IP={STRIH}\n"
@@ -229,12 +296,46 @@ def test_a_first_install_writes_everything_reloads_and_starts_both_units(box):
     assert calls.index("systemctl daemon-reload") < calls.index(
         "systemctl enable --now strih-tally.service strih-tally-mdns.service")
     assert not any(c.startswith("apt-get") for c in calls)
-    assert r.stdout.count("written") == 5
+    assert r.stdout.count("written") == 6
 
 
 def test_strih_pp_gets_its_own_ip(box):
     assert box.install(box="strih-pp").returncode == 0
     assert box.default.read_text() == "STRIH_TALLY_IP=10.77.8.202\n"
+    # issue 1606: and its own machine on the unit
+    assert (box.units / "strih-tally.service").read_text() == _unit("strih-pp")
+
+
+def test_the_unit_names_the_machine_mediabox_will_name(box):
+    """issue 1606: the ExecStart carries the box's mediabox identity (scripts/mediabox_manifest.py), the
+    same name and addresses /etc/mediabox/machine.json will hold, the fixed Dante address included."""
+    assert box.install().returncode == 0
+    ident = _identity("strih-snv")
+    exec_line = [ln for ln in (box.units / "strih-tally.service").read_text().splitlines()
+                 if ln.startswith("ExecStart=")]
+    assert len(exec_line) == 1
+    words = exec_line[0].split()
+    assert words[words.index("--machine-name") + 1] == "strih-snv" == ident["name"]
+    assert [words[i + 1] for i, w in enumerate(words) if w == "--machine-address"] == ident["addresses"]
+    assert STRIH in ident["addresses"]
+
+
+def test_a_template_that_names_the_machine_itself_is_refused_before_any_unit_write(box, tmp_path):
+    box.release = fake_release_env(tmp_path, version="9.9.10", name="self-naming", service={
+        "systemd/strih-tally.service.in": SERVICE["systemd/strih-tally.service.in"].replace(
+            "--port 9240", "--port 9240 --machine-name other")})
+    r = box.install()
+    assert r.returncode != 0
+    assert "sets --machine-name itself" in r.stderr
+    assert not (box.units / "strih-tally.service").exists()
+
+
+def test_a_box_without_a_machine_identity_fails_the_install(box):
+    box.extra = {"TALLY_MACHINE_MANIFEST": str(box.tmp / "no-such-generator.py")}
+    r = box.install()
+    assert r.returncode != 0
+    assert "no machine identity for 'strih-snv'" in r.stderr
+    assert not (box.units / "strih-tally.service").exists()
 
 
 def test_a_second_install_writes_nothing_and_does_not_reload(box):
@@ -297,14 +398,16 @@ def test_a_python_that_cannot_import_websockets_fails_before_any_write(box):
 
 # --- verify-strih item 42 -----------------------------------------------------------------------------
 
-def test_a_healthy_box_grades_six_ok_rows(box):
+def test_a_healthy_box_grades_seven_ok_rows(box):
     _healthy(box)
     rows = box.rows()
-    assert [r[0] for r in rows] == ["OK"] * 6, rows
+    assert [r[0] for r in rows] == ["OK"] * 7, rows
     assert [r[1].split(")")[0] + ")" for r in rows] == [
-        "(tally-units)", "(tally-port)", "(tally-mdns)", "(tally-firmware)", "(tally-lights)", "(tally-obs)"]
+        "(tally-units)", "(tally-port)", "(tally-mdns)", "(tally-firmware)", "(tally-lights)", "(tally-obs)",
+        "(tally-contract)"]
     assert "ESP-3 id=3 fw=3 dip" in rows[4][1]
-    assert box.run("strih_tally_row_count").stdout == "6"
+    assert "contract 2, state on, machine strih-snv" in rows[6][1], rows[6]
+    assert box.run("strih_tally_row_count").stdout == "7"
 
 
 def test_units_not_running_or_drifted_files_fail(box):
@@ -316,6 +419,11 @@ def test_units_not_running_or_drifted_files_fail(box):
     (box.prefix / "strih_tally.py").write_text("# drifted\n")
     rows = box.rows()
     assert rows[0][0] == "FAIL" and "strih_tally.py=differs" in rows[0][1]
+    # issue 1606: the contract module is graded like the service files
+    (box.prefix / "strih_tally.py").write_text(SERVICE["scripts/strih_tally.py"])
+    (box.prefix / "rig_contract.py").unlink()
+    rows = box.rows()
+    assert rows[0][0] == "FAIL" and "rig_contract.py=missing" in rows[0][1], rows[0]
 
 
 def test_files_off_the_pin_or_an_unreadable_release_fail_the_units_row(box, tmp_path):
@@ -330,7 +438,7 @@ def test_files_off_the_pin_or_an_unreadable_release_fail_the_units_row(box, tmp_
     shutil.rmtree(served(box.release))
     shutil.rmtree(box.release["TALLY_RELEASE_CACHE"])          # nor in the tree's cache: unreadable
     rows = box.rows()
-    assert len(rows) == 6
+    assert len(rows) == 7
     assert rows[0][0] == "FAIL" and "release-unreadable" in rows[0][1], rows[0]
 
 
@@ -381,7 +489,7 @@ def test_the_report_prints_every_row_through_ok_note_bad(box):
     r = subprocess.run(["bash", "-c", script, "h", str(SESSION), str(FACTS), str(LIB), str(REPO), USER],
                        capture_output=True, text=True, env=box.env(), timeout=60)
     assert r.returncode == 0, r.stderr
-    assert [ln.split()[0] for ln in r.stdout.splitlines()] == ["PASS"] * 6
+    assert [ln.split()[0] for ln in r.stdout.splitlines()] == ["PASS"] * 7
 
 
 # --- the role gate + the wiring ----------------------------------------------------------------------
@@ -507,3 +615,76 @@ def test_a_service_without_the_light_list_fails_the_lights_row(box):
                      "studio_mode": True, "obs_connected": True, "camera_inputs": 7, "tallies": []})
     row = box.rows()[4]
     assert row[0] == "FAIL" and "predates issue 1578" in row[1], row
+
+
+# --- issue 1606: the rig-service contract v2 on :9247 (tally v0.1.1) ---------------------------------------
+
+def _row(rows, label):
+    return [r for r in rows if r[1].startswith(label)][0]
+
+
+def test_a_missing_contract_api_fails_the_contract_row(box):
+    """A strih-tally without rig_contract.py (or before v0.1.1) answers nothing on :9247."""
+    _healthy(box)
+    box.close_contract()
+    box.contract_url = "http://127.0.0.1:%d/api/status" % _closed_port()
+    row = _row(box.rows(), "(tally-contract)")
+    assert row[0] == "FAIL" and "does not answer" in row[1] and "journalctl -u strih-tally" in row[1], row
+
+
+@pytest.mark.parametrize("change, word", [
+    ({"contract": 1}, "contract 1, not 2"),
+    ({"state": None}, "no state on|off"),
+    ({"machine": None}, "no machine"),
+    ({"machine": {"name": "strih-pp", "addresses": []}}, "machine 'strih-pp', want 'strih-snv'"),
+])
+def test_a_status_that_misses_the_contract_fails_by_name(box, change, word):
+    _healthy(box)
+    box.serve_contract(_contract(**change))
+    row = _row(box.rows(), "(tally-contract)")
+    assert row[0] == "FAIL" and word in row[1], row
+
+
+def test_a_status_without_the_boxs_address_fails(box):
+    _healthy(box)
+    box.serve_contract(_contract(machine={"name": "strih-snv", "addresses": ["192.0.2.9"]}))
+    row = _row(box.rows(), "(tally-contract)")
+    assert row[0] == "FAIL" and "lacks" in row[1] and STRIH in row[1], row
+
+
+def test_a_service_switched_off_is_a_note_and_so_are_the_rows_off_stops(box):
+    """Off (PUT /api/state) stops the OBS client and the :9240 relay by design: the contract row names it
+    and the :9240 rows are not graded; the units, the mDNS name and the firmware still are."""
+    _healthy(box)
+    box.close()
+    box.server = None
+    box.state_url = "http://127.0.0.1:%d/state" % _closed_port()
+    box.serve_contract(_contract(state="off"))
+    rows = box.rows()
+    assert len(rows) == 7
+    got = {r[1].split(")")[0] + ")": r for r in rows}
+    assert got["(tally-contract)"][0] == "NOTE" and "state OFF" in got["(tally-contract)"][1]
+    for label in ("(tally-port)", "(tally-lights)", "(tally-obs)"):
+        assert got[label][0] == "NOTE" and "not graded: strih-tally is switched off" in got[label][1], got[label]
+    for label in ("(tally-units)", "(tally-mdns)", "(tally-firmware)"):
+        assert got[label][0] == "OK", got[label]
+
+
+def test_an_off_contract_never_hides_a_failing_unit(box):
+    _healthy(box)
+    box.serve_contract(_contract(state="off"))
+    (box.state / "active-strih-tally.service").unlink()
+    rows = box.rows()
+    assert rows[0][0] == "FAIL" and "(tally-units)" in rows[0][1]
+
+
+def test_the_report_prints_an_off_through_note(box):
+    _healthy(box)
+    box.serve_contract(_contract(state="off"))
+    script = ('set -euo pipefail\n. "$1"\n. "$2"\nstrih_box_load strih-snv\n. "$3"\n'
+              'ok() { echo "PASS $1"; }\nnote() { echo "NOTE $1"; }\nbad() { echo "FAIL $1"; }\n'
+              'strih_tally_grade_report "$4" "$5"\n')
+    r = subprocess.run(["bash", "-c", script, "h", str(SESSION), str(FACTS), str(LIB), str(REPO), USER],
+                       capture_output=True, text=True, env=box.env(), timeout=60)
+    assert r.returncode == 0, r.stderr
+    assert r.stdout.splitlines()[-1].startswith("NOTE (tally-contract)")

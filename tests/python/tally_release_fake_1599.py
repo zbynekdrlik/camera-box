@@ -22,6 +22,8 @@ SERVICE = {
     "scripts/strih_tally.py": "# the fake release's strih_tally.py\n",
     "scripts/strih_tally_decision.py": "# the fake release's strih_tally_decision.py\n",
     "scripts/cambox_tally.py": "#!/usr/bin/env python3\n# the fake release's cambox_tally.py\n",
+    # issue 1606 (tally v0.1.1): the rig-service contract v2 module both services import
+    "scripts/rig_contract.py": "# the fake release's rig_contract.py\n",
     # like the real tool: websocket-client (`websocket`) is imported to send; on dev1 it lives only in
     # the user site, so the tool must run with the user site on (issue 1599 review)
     "scripts/tally-set-id-of.py": ("import sys\n"
@@ -34,8 +36,11 @@ SERVICE = {
     "systemd/strih-tally.service.in": ("[Service]\nUser=@USER@\nLoadCredential=tally-wifi:/etc/camera-box/tally-wifi.conf\n"
                                        "ExecStart=/usr/bin/python3 /usr/local/lib/camera-box/strih_tally.py --port 9240\n"),
     "systemd/strih-tally-mdns.service": "[Service]\nEnvironmentFile=/etc/default/strih-tally\n",
-    "systemd/cambox-tally.service": ("[Service]\nLoadCredential=tally-wifi:/etc/camera-box/tally-wifi.conf\n"
-                                     "ExecStart=/usr/bin/python3 /usr/local/sbin/cambox-tally --name %l-usb\n"),
+    # issue 1606: v0.1.1's unit keeps its on/off in a StateDirectory, which camera-box's drop-in clears on
+    # the read-only root
+    "systemd/cambox-tally.service": ("[Service]\nExecStart=/usr/bin/python3 /usr/local/sbin/cambox-tally --name %l-usb\n"
+                                     "DynamicUser=yes\nLoadCredential=tally-wifi:/etc/camera-box/tally-wifi.conf\n"
+                                     "StateDirectory=cambox-tally\n"),
 }
 
 
