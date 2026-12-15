@@ -14,14 +14,18 @@
 #
 #   * strih-tally.service (system unit, User = the operator, rendered from the release's
 #     systemd/strih-tally.service.in) runs the release's strih_tally.py: a WebSocket relay on :9240 +
-#     an obs-websocket client to the local strih OBS, plus GET /state.
+#     an obs-websocket client to the local strih OBS, plus GET /state. Issue 1606 (tally v0.1.1): and
+#     dcontroller's rig-service contract v2 on :9247 (GET /api/status, PUT /api/state: its own on/off,
+#     kept in the unit's StateDirectory=strih-tally) through the release's rig_contract.py, installed
+#     beside it. The unit's ONE ExecStart gets `--machine-name <box> --machine-address <addr>...` =
+#     the box's mediabox identity (tally_machine_identity), what /etc/mediabox/machine.json will hold.
 #   * strih-tally-mdns.service runs `avahi-publish -a -R atemrpi.local <STRIH_IP>`: older firmware
 #     dials that name. The address comes from /etc/default/strih-tally (STRIH_TALLY_IP = the box
 #     fact STRIH_IP), camera-box's own file.
 #
 #   * strih_tally_install -- setup-strih step 16f (as root): the apt packages python3-websockets (the
 #     service), python3-websocket (item 42's OBS read) + avahi-utils only when missing, an import
-#     preflight of the websockets asyncio API, the release's two python files into
+#     preflight of the websockets asyncio API, the release's three python files into
 #     /usr/local/lib/camera-box, both units and the default file -- each written only when its bytes or
 #     mode differ (strih_session_apps_put) -- then a daemon-reload after a write, a try-restart of a unit
 #     whose files changed (a running one moves onto them, a stopped one is not started by it), and
@@ -35,7 +39,7 @@
 #     the box's) ALWAYS, then the pinned firmware dir into /usr/local/lib/camera-box/tally: a fetch
 #     failure is a WARNING (the lights work, they are only not updated), item 42's (tally-firmware) row
 #     fails it. A conf change restarts the service.
-#   * strih_tally_grade_rows / _report -- verify-strih item 42, 6 rows:
+#   * strih_tally_grade_rows / _report -- verify-strih item 42, 7 rows:
 #       (tally-units) both units enabled + active, the installed files equal to the pinned release's;
 #       (tally-port)  GET :9240/state answers with obs_connected=true and at least one camera input
 #                     mapped by its NDI source name (none mapped = the lights can never light);
@@ -45,16 +49,21 @@
 #       (tally-firmware) the installed version + every image's sha256 = the tally pin's, flashers
 #                     complete, the conf root 0600 (tally_fw_verdict, the cambox (be) grade);
 #       (tally-lights) /state lists the joined lights: FAIL when two lights claim one tally id (both
-#                     show the same camera), else OK naming each light and its firmware.
+#                     show the same camera), else OK naming each light and its firmware;
+#       (tally-contract) issue 1606: GET :9247/api/status answers contract 2, a state and this box's
+#                     machine (tally_contract_grade). A service switched OFF through the contract is a
+#                     NOTE, and so are (tally-port), (tally-lights) and (tally-obs): off stops the OBS
+#                     client and the :9240 relay by design (contract section 3).
 #
 # Test seams (tests/python/test_strih_tally_install_1417.py): STRIH_TALLY_FW_ROOT (a prefix for the
 # firmware dir + conf, empty), STRIH_TALLY_PREFIX
 # (/usr/local/lib/camera-box), STRIH_TALLY_UNIT_DIR (/etc/systemd/system), STRIH_TALLY_DEFAULT_FILE
 # (/etc/default/strih-tally), STRIH_TALLY_SYSTEMCTL (systemctl), STRIH_TALLY_PYTHON (/usr/bin/python3,
 # the interpreter the unit runs), STRIH_TALLY_STATE_URL (http://127.0.0.1:9240/state),
+# STRIH_TALLY_CONTRACT_URL (http://127.0.0.1:9247/api/status, issue 1606),
 # STRIH_TALLY_RESOLVE_CMD (avahi-resolve -4 -n atemrpi.local), STRIH_TALLY_OBS_PROGRAM_CMD (default:
 # a websocket-client read of the strih OBS on :4455), STRIH_TALLY_RETRY_SLEEP (1 s); the release lib's
-# TALLY_RELEASE_PIN_FILE / TALLY_RELEASE_URL / TALLY_RELEASE_CACHE; `dpkg-query` and `apt-get` are
+# TALLY_RELEASE_PIN_FILE / TALLY_RELEASE_URL / TALLY_RELEASE_CACHE / TALLY_MACHINE_MANIFEST; `dpkg-query` and `apt-get` are
 # looked up on PATH.
 
 # The write-if-changed installer lives in the session-apps lib.
@@ -70,7 +79,7 @@ fi
 STRIH_TALLY_UNIT="strih-tally.service"
 STRIH_TALLY_MDNS_UNIT="strih-tally-mdns.service"
 STRIH_TALLY_UNIT_TEMPLATE="strih-tally.service.in"
-STRIH_TALLY_FILES=(scripts/strih_tally.py scripts/strih_tally_decision.py)
+STRIH_TALLY_FILES=(scripts/strih_tally.py scripts/strih_tally_decision.py scripts/rig_contract.py)
 STRIH_TALLY_PACKAGES=(python3-websockets python3-websocket avahi-utils)
 STRIH_TALLY_NAME="atemrpi.local"
 
@@ -79,17 +88,40 @@ strih_tally_unit_dir() { printf '%s' "${STRIH_TALLY_UNIT_DIR:-/etc/systemd/syste
 strih_tally_default_file() { printf '%s' "${STRIH_TALLY_DEFAULT_FILE:-/etc/default/strih-tally}"; }
 strih_tally_systemctl() { "${STRIH_TALLY_SYSTEMCTL:-systemctl}" "$@"; }
 
-# strih_tally_unit_text SVC USER -> the tally unit as installed: the template SVC/systemd/... (SVC = the
-# extracted pinned release) with its ONE `User=@USER@` line filled in. rc 1 + a stderr line when the
-# template is missing or malformed.
+# strih_tally_unit_text SVC USER MACHINE_FLAGS -> the tally unit as installed: the template
+# SVC/systemd/... (SVC = the extracted pinned release) with its ONE `User=@USER@` line filled in and,
+# issue 1606, MACHINE_FLAGS (strih_tally_machine_flags) appended to its ONE ExecStart= line. rc 1 + a
+# stderr line when the template is missing or malformed, or names the machine / the state file itself
+# (camera-box's options would then come twice).
 strih_tally_unit_text() {
-  local repo="${1:?release dir required}" user="${2:?user required}" tpl n
+  local repo="${1:?release dir required}" user="${2:?user required}" flags="${3:-}" tpl n opt
   tpl="${repo}/systemd/${STRIH_TALLY_UNIT_TEMPLATE}"
   [ -f "$tpl" ] || { echo "strih-tally: ${tpl} not found" >&2; return 1; }
   n="$(grep -c '^User=@USER@$' "$tpl" || true)"
   [ "$n" = 1 ] || { echo "strih-tally: ${tpl} must hold exactly one User=@USER@ line (found ${n})" >&2; return 1; }
   [[ "$user" =~ ^[a-z_][a-z0-9_-]*$ ]] || { echo "strih-tally: '${user}' is not a user name" >&2; return 1; }
-  sed "s/^User=@USER@\$/User=${user}/" "$tpl"
+  n="$(grep -c '^ExecStart=' "$tpl" || true)"
+  [ "$n" = 1 ] || { echo "strih-tally: ${tpl} must hold exactly one ExecStart= line (found ${n}, issue 1606)" >&2; return 1; }
+  for opt in --machine-name --machine-address --state-file; do
+    if grep -qE "^ExecStart=.*[[:space:]]${opt}([[:space:]=]|\$)" "$tpl"; then
+      echo "strih-tally: the release's ExecStart sets ${opt} itself: camera-box would give it twice (issue 1606)" >&2
+      return 1
+    fi
+  done
+  [[ "$flags" =~ ^--machine-name\ [a-z0-9-]+(\ --machine-address\ [0-9.]+)+$ ]] \
+    || { echo "strih-tally: '${flags}' are not the machine options (issue 1606)" >&2; return 1; }
+  sed -e "s/^User=@USER@\$/User=${user}/" -e "s/^\(ExecStart=.*\)\$/\1 ${flags}/" "$tpl"
+}
+
+# strih_tally_machine_flags REPO -> the loaded box's machine as the release's options (issue 1606):
+# tally_machine_identity of the box (its mediabox identity) through tally_machine_flags_of. rc 1 + a
+# stderr line when it cannot be read.
+strih_tally_machine_flags() {
+  local box ident
+  box="$(strih_box_loaded_name)" || return 1
+  ident="$(tally_machine_identity "${1:?repo root required}" "$box")" || return 1
+  # shellcheck disable=SC2086  # the identity's words, checked by tally_machine_identity
+  tally_machine_flags_of $ident
 }
 
 # strih_tally_default_text -> the mDNS unit's EnvironmentFile: the loaded box's STRIH_IP.
@@ -141,7 +173,7 @@ strih_tally_install() {
 # _strih_tally_install_from SVC REPO DESKTOP_USER -> strih_tally_install from the extracted release SVC.
 _strih_tally_install_from() {
   local svc="$1" repo="$2" user="$3"
-  local prefix unitdir deffile rel w missing text tally_changed=0 mdns_changed=0 u
+  local prefix unitdir deffile rel w missing text unit flags tally_changed=0 mdns_changed=0 u
   local -a restart=() to_enable=() to_start=()
   prefix="$(strih_tally_prefix)"
   unitdir="$(strih_tally_unit_dir)"
@@ -149,6 +181,9 @@ _strih_tally_install_from() {
   for rel in "${STRIH_TALLY_FILES[@]}" "systemd/${STRIH_TALLY_MDNS_UNIT}" "systemd/${STRIH_TALLY_UNIT_TEMPLATE}"; do
     [ -f "${svc}/${rel}" ] || { echo "strih-tally: ${rel} not found in the pinned release" >&2; return 1; }
   done
+  # issue 1606: the unit (with the box's machine) is rendered before anything is written
+  flags="$(strih_tally_machine_flags "$repo")" || return 1
+  unit="$(strih_tally_unit_text "$svc" "$user" "$flags")" || return 1
 
   missing="$(strih_tally_missing_packages)"
   if [ -n "$missing" ]; then
@@ -169,9 +204,8 @@ _strih_tally_install_from() {
     echo "  ${prefix}/$(basename "$rel") ${w}"
     [ "$w" = written ] && tally_changed=1
   done
-  text="$(strih_tally_unit_text "$svc" "$user")" || return 1
-  w="$(_strih_tally_put_text "$text" "${unitdir}/${STRIH_TALLY_UNIT}")" || return 1
-  echo "  ${unitdir}/${STRIH_TALLY_UNIT} ${w} (User=${user})"
+  w="$(_strih_tally_put_text "$unit" "${unitdir}/${STRIH_TALLY_UNIT}")" || return 1
+  echo "  ${unitdir}/${STRIH_TALLY_UNIT} ${w} (User=${user}, ${flags})"
   [ "$w" = written ] && tally_changed=1
   w="$(strih_session_apps_put "${svc}/systemd/${STRIH_TALLY_MDNS_UNIT}" "${unitdir}/${STRIH_TALLY_MDNS_UNIT}" 0644)" || return 1
   echo "  ${unitdir}/${STRIH_TALLY_MDNS_UNIT} ${w}"
@@ -279,6 +313,18 @@ else:
 ' "$1" 2>/dev/null || printf 'FAIL|(tally-lights) the light list could not be read\n'
 }
 
+# strih_tally_contract_read URL -> the body of GET URL (the contract's /api/status, issue 1606) on one
+# line; EMPTY when nothing answers (or an HTTP error). Always rc 0.
+strih_tally_contract_read() {
+  python3 -c 'import sys, urllib.request
+try:
+    with urllib.request.urlopen(sys.argv[1], timeout=3) as r:
+        body = r.read(65536).decode("utf-8", "replace")
+except Exception:
+    sys.exit(0)
+print(" ".join(body.splitlines()))' "${1:?url required}" 2>/dev/null || true
+}
+
 # strih_tally_resolve -> the addresses the resolver answers for atemrpi.local, one per line. Always rc 0.
 strih_tally_resolve() {
   local -a cmd
@@ -330,7 +376,7 @@ strih_tally_grade_rows() {
 _strih_tally_grade_rows_from() {
   local svc="$1" repo="$2" user="$3"
   local prefix unitdir deffile rel st bad_files="" tmp u en act units_ok=1 states="" ip url state head scene text
-  local obs_program addrs n i fwroot fwwant tag
+  local obs_program addrs n i fwroot fwwant tag flags curl_c ident cgrade cword crow off_why
   tag="$(tally_pin_tag "$repo" 2>/dev/null || true)"
   prefix="$(strih_tally_prefix)"
   unitdir="$(strih_tally_unit_dir)"
@@ -342,7 +388,8 @@ _strih_tally_grade_rows_from() {
       [ "$st" = ok ] || bad_files="${bad_files} $(basename "$rel")=${st}"
     done
     # the same text the install writes: one trailing newline (`$(...)` strips them, printf adds one)
-    if text="$(strih_tally_unit_text "$svc" "$user" 2>/dev/null)" && printf '%s\n' "$text" > "$tmp"; then
+    if flags="$(strih_tally_machine_flags "$repo" 2>/dev/null)" \
+      && text="$(strih_tally_unit_text "$svc" "$user" "$flags" 2>/dev/null)" && printf '%s\n' "$text" > "$tmp"; then
       st="$(strih_session_app_file_state "${unitdir}/${STRIH_TALLY_UNIT}" "$tmp")"
     else
       st=template-broken
@@ -374,12 +421,31 @@ _strih_tally_grade_rows_from() {
       "$states" "${bad_files:- ok}" "$STRIH_TALLY_UNIT" "$STRIH_TALLY_MDNS_UNIT"
   fi
 
+  # issue 1606: the contract first -- an OFF service stops what the :9240 rows read, by design
+  curl_c="${STRIH_TALLY_CONTRACT_URL:-http://127.0.0.1:${TALLY_CONTRACT_PORT}/api/status}"
+  if ident="$(tally_machine_identity "$repo" "$(strih_box_loaded_name 2>/dev/null || true)" 2>/dev/null)"; then
+    # shellcheck disable=SC2086  # the identity's words, checked by tally_machine_identity
+    cgrade="$(tally_contract_grade "$(strih_tally_contract_read "$curl_c")" $ident)"
+  else
+    cgrade="fail cannot be graded: this box's machine identity is unreadable (scripts/mediabox_manifest.py, issue 1602)"
+  fi
+  cword="${cgrade%% *}"
+  read -r _ n addrs <<<"$cgrade"
+  off_why="strih-tally is switched off (${curl_c} reads state off, issue 1606)"
+  case "$cword" in
+    on) crow="OK|(tally-contract) ${curl_c} answers contract 2, state on, machine ${n} (${addrs}) -- dcontroller's Map can place and switch it (issue 1606)" ;;
+    off) crow="NOTE|(tally-contract) ${curl_c} answers contract 2, state OFF, machine ${n} (${addrs}): switched off through PUT /api/state (dcontroller); the OBS client, the :9240 relay and the lights' link stop by design, so those rows are not graded -- PUT {\"state\": \"on\"} switches it on (issue 1606)" ;;
+    *) crow="FAIL|(tally-contract) ${curl_c} ${cgrade#fail } -- the contract API of the tally release ${tag} (rig_contract.py beside strih_tally.py, the unit's --machine-name): re-run setup-strih.sh step 16f, journalctl -u ${STRIH_TALLY_UNIT} (issue 1606)" ;;
+  esac
+
   url="${STRIH_TALLY_STATE_URL:-http://127.0.0.1:9240/state}"
   state="$(strih_tally_state_read "$url")"
   head="${state%%$'\n'*}"
   scene=""
   [[ "$state" == *$'\n'* ]] && scene="${state#*$'\n'}"
-  if [ -z "$state" ]; then
+  if [ "$cword" = off ]; then
+    printf 'NOTE|(tally-port) not graded: %s\n' "$off_why"
+  elif [ -z "$state" ]; then
     printf 'FAIL|(tally-port) %s does not answer -- is %s running? journalctl -u %s\n' "$url" "$STRIH_TALLY_UNIT" "$STRIH_TALLY_UNIT"
   else
     read -r -a i <<<"$head"
@@ -417,9 +483,16 @@ _strih_tally_grade_rows_from() {
   else
     printf 'FAIL|(tally-firmware) %s -- re-run setup-strih.sh step 16f (the pinned tally release, issue 1599)\n' "$st"
   fi
+  if [ "$cword" = off ]; then
+    printf 'NOTE|(tally-lights) not graded: %s\n' "$off_why"
+    printf 'NOTE|(tally-obs) not graded: %s\n' "$off_why"
+    printf '%s\n' "$crow"
+    return 0
+  fi
   if [ -z "$state" ]; then
     printf 'FAIL|(tally-lights) not graded: %s does not answer\n' "$url"
     printf 'FAIL|(tally-obs) not graded: %s does not answer\n' "$url"
+    printf '%s\n' "$crow"
     return 0
   fi
   strih_tally_lights_row "$url"
@@ -440,10 +513,11 @@ _strih_tally_grade_rows_from() {
     printf "FAIL|(tally-obs) the service reads program '%s' but the strih OBS program is '%s' -- the tally lights show the wrong camera; journalctl -u %s\n" \
       "$scene" "$obs_program" "$STRIH_TALLY_UNIT"
   fi
+  printf '%s\n' "$crow"
   return 0
 }
 
-strih_tally_row_count() { printf '6'; }
+strih_tally_row_count() { printf '7'; }
 
 # strih_tally_grade_report REPO DESKTOP_USER -> print the rows through the CALLER's ok / note / bad
 # functions (verify-strih). rc 1 unless the grader printed every row.
