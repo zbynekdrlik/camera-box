@@ -26,7 +26,7 @@ CLI = SCRIPTS / "mediabox-status-deploy.sh"
 GRADE = SCRIPTS / "mediabox_status_grade.py"
 HOOK = "etc/NetworkManager/dispatcher.d/62-mediabox-dante-lease"
 UNIT = "mediabox-status.service"
-TOOLS = ("mkdir", "stat", "cmp", "cut", "hostname", "tar", "ln", "touch", "setsid", "true")
+TOOLS = ("mkdir", "cp", "chmod", "stat", "cmp", "cut", "hostname", "tar", "ln", "touch", "setsid", "true")
 BESIEDKA = "mediabox-besiedka-snv"
 DHCP_BOX = "stream-pp"  # its Dante leg is dhcp:10.77.7.0/24
 
@@ -38,9 +38,26 @@ def _stub(box, name, body):
     p.chmod(0o755)
 
 
+# What the shared fake does not model: LoadState=masked, and a crash-looping (auto-restart) unit.
+SYSTEMCTL = r"""#!/bin/bash
+u="${!#}"
+case " $* " in
+  *" LoadState "*) [ ! -f "$FAKE_STATE/masked-$u" ] || { echo masked; exit 0; } ;;
+  *" ActiveState "*) [ ! -f "$FAKE_STATE/looping-$u" ] || { echo activating; exit 0; } ;;
+  *" is-active "*) [ ! -f "$FAKE_STATE/looping-$u" ] || { echo activating; exit 3; } ;;
+  *" stop "* | *" start "*) rm -f "$FAKE_STATE/looping-$u" ;;
+esac
+exec "$FAKE_STATE/systemctl.real" "$@"
+"""
+
+
 def _box(tmp_path, root="ro"):
     box = fk.make_box(tmp_path, root)
+    shutil.move(box["stub"] / "systemctl", box["state"] / "systemctl.real")
+    _stub(box, "systemctl", SYSTEMCTL)
+    (box["state"] / "active-dsync.service").write_text("active\n")
     for t in TOOLS:
+        (box["stub"] / t).unlink(missing_ok=True)
         (box["stub"] / t).symlink_to(shutil.which(t, path="/usr/bin:/bin"))
     (box["stub"] / "python3").symlink_to(sys.executable)
     _stub(box, "id", "#!/bin/bash\necho 0\n")
@@ -359,6 +376,8 @@ def test_drifted_files_and_another_binary_fail(tmp_path):
 # --- the binary's source -------------------------------------------------------------------------------
 
 GH = r'''#!/bin/bash
+[ -z "${FAKE_STATE:-}" ] || echo "gh $1 $2" >>"$FAKE_STATE/log"
+[ "$2" != download ] || [ -z "${FAKE_NO_ARTIFACT:-}" ] || exit 1
 case "$1 $2" in
   "run view") echo "$FAKE_BRANCH 0123456789abcdef0123456789abcdef01234567 CI" ;;
   "run download") while [ $# -gt 0 ]; do [ "$1" != --dir ] || printf '\177ELFgh' >"$2/mediabox-status"; shift; done ;;
@@ -428,9 +447,11 @@ def test_the_scripts_call_it_once_in_the_right_place():
     s = (SCRIPTS / "setup-device.sh").read_text()
     call = 'mediabox_status_setup "$HERE/.." "$CAMERA_NAME" enable'
     assert s.count(call) == 1 and s.index(call) < s.index("# STEP 18: Configure read-only root")
-    assert s.index("mediabox_status_setup_precheck") < s.index("# STEP 1: Set hostname")
+    pre = 'mediabox_status_setup_precheck "${MEDIABOX_STATUS_BINARY:-}" "$CI_RUN_ID_ARG"'
+    assert s.count(pre) == 1 and s.index(pre) < s.index("\nensure_root_writable\n") < s.index("# STEP 1: Set hostname")
     s = (SCRIPTS / "setup-strih.sh").read_text()
     call = 'mediabox_status_setup "${HERE}/.." "$STRIH_FACT_BOX" live'
+    assert s.index("\nmediabox_status_setup_precheck ||") < s.index("\nobs_box_apt_lock_timeout") < s.index("\nstep 1 ")
     assert s.count(call) == 1 and s.index('step "16m"') < s.index(call) < s.index("step 17 ")
     v = (SCRIPTS / "verify-strih.sh").read_text()
     assert v.count('mediabox_status_grade_here "${HERE}/.." "$STRIH_FACT_BOX"') == 1
@@ -549,3 +570,123 @@ def test_ci_still_publishes_the_artifact_the_lib_fetches():
     ci = (REPO / ".github/workflows/ci.yml").read_text()
     art = re.search(r'^MEDIABOX_STATUS_ARTIFACT="(.+)"$', LIB.read_text(), re.M).group(1)
     assert f"name: {art}\n          path: target/release/mediabox-status" in ci
+
+
+# --- the independent review of 15.12.2026 -----------------------------------------------------------------
+
+@pytest.mark.parametrize("state", ["active", "looping"])
+def test_setup_device_stops_the_running_agent_before_it_replaces_its_binary(tmp_path, state):
+    """A replaced running binary is a deleted inode on /: the remount ro then fails EBUSY."""
+    box = _installed(tmp_path, "cam5")
+    if state == "looping":
+        (box["state"] / f"active-{UNIT}").unlink()
+        (box["state"] / f"looping-{UNIT}").write_text("")
+    r = _setup(box, "cam5", "enable", _bin(tmp_path, "two"))
+    assert r.returncode == 0, r.stdout + r.stderr
+    lines = fk.log(box)
+    assert fk.index(lines, f"systemctl stop {UNIT}") < fk.index(lines, f"systemctl enable {UNIT}")
+    assert fk.starts(lines) == []
+    assert (box["root"] / "usr/local/bin/mediabox-status").read_bytes() == b"\x7fELFtwo"
+
+
+def test_setup_device_writes_nothing_when_the_agent_does_not_stop(tmp_path):
+    box = _installed(tmp_path, "cam5")
+    r = _setup(box, "cam5", "enable", _bin(tmp_path, "two"), FAKE_STOP_FAIL_UNIT=UNIT)
+    assert r.returncode == 1 and "systemctl stop" in r.stderr, r.stdout + r.stderr
+    assert (box["root"] / "usr/local/bin/mediabox-status").read_bytes() == b"\x7fELFone"
+
+
+def test_setup_device_leaves_the_agent_alone_when_the_binary_is_the_same(tmp_path):
+    box = _installed(tmp_path, "cam5")
+    (box["root"] / "etc/mediabox/services.json").write_text("{}")
+    r = _setup(box, "cam5", "enable", _bin(tmp_path))
+    assert r.returncode == 0 and "wrote services.json" in r.stdout, r.stdout + r.stderr
+    assert not [x for x in fk.log(box) if x.startswith("systemctl stop")]
+
+
+def test_a_crash_looping_agent_is_stopped_before_the_window(tmp_path):
+    box = _installed(tmp_path, "cam5", root="ro")
+    (box["state"] / f"active-{UNIT}").unlink()
+    (box["state"] / f"looping-{UNIT}").write_text("")
+    r = _install(box, _stage(tmp_path, "cam5", _bin(tmp_path, "two")))
+    assert r.returncode == 0, r.stdout + r.stderr
+    lines = fk.log(box)
+    assert fk.index(lines, f"systemctl stop {UNIT}") < fk.index(lines, "mount -o remount,rw")
+
+
+def test_a_first_install_stops_nothing(tmp_path):
+    box = _box(tmp_path)
+    r = _install(box, _stage(tmp_path, "cam5"), FAKE_NOT_LOADED_UNITS="mediabox-status")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert not [x for x in fk.log(box) if x.startswith("systemctl stop")]
+
+
+@pytest.mark.parametrize("env,want", [({"FAKE_BRANCH": "lane-x"}, "not main or dev"),
+                                      ({"FAKE_BRANCH": "main", "FAKE_NO_ARTIFACT": "1"}, "gave no")])
+def test_the_precheck_refuses_a_run_that_gives_no_binary(tmp_path, env, want):
+    box = _box(tmp_path, "rw")
+    _stub(box, "gh", GH)
+    r = _sh('mediabox_status_setup_precheck "" 42', env={**fk.box_env(box), "GH_TOKEN": "x", **env})
+    assert r.returncode == 1 and want in r.stderr, r.stdout + r.stderr
+
+
+def test_the_precheck_refuses_a_file_that_is_no_linux_binary(tmp_path):
+    txt = tmp_path / "page.html"
+    txt.write_text("<html>")
+    r = _sh('mediabox_status_setup_precheck "$1"', txt)
+    assert r.returncode == 1 and "no Linux binary" in r.stderr
+
+
+def test_setup_installs_what_the_precheck_fetched_and_fetches_once(tmp_path):
+    box = _box(tmp_path, "rw")
+    _stub(box, "gh", GH)
+    tmp = tmp_path / "tmp"
+    tmp.mkdir()
+    r = _sh('mediabox_status_setup_precheck "" 42\nrm -f "$2/gh"\nmediabox_status_setup "$1" cam5 enable "" 42',
+            REPO, box["stub"], env={**fk.box_env(box, MEDIABOX_STATUS_ROOT=str(box["root"])),
+                                    "FAKE_BRANCH": "main", "GH_TOKEN": "x", "TMPDIR": str(tmp)})
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert [x for x in fk.log(box) if x.startswith("gh run download")] == ["gh run download"]
+    assert "source=ci-run 42 main" in (box["root"] / "etc/mediabox/mediabox-status.release").read_text()
+    assert list(tmp.iterdir()) == [], "nothing stays in /tmp"
+
+
+@pytest.mark.parametrize("unit,fails", [("dsync", True), ("mediabox-status", True), ("vdisplay", False)])
+def test_a_masked_unit_is_never_ok_and_fails_for_what_must_always_run(tmp_path, unit, fails):
+    box = _installed(tmp_path, BESIEDKA)
+    (box["state"] / f"masked-{unit}.service").write_text("")
+    rows = _rows(box, BESIEDKA)
+    assert [s for s, t in rows if f"its unit {unit}.service is masked" in t] == ["FAIL" if fails else "NOTE"]
+    assert not [t for s, t in rows if "every declared service is installed" in t]
+
+
+def test_an_unreadable_unit_is_never_ok(tmp_path):
+    box = _installed(tmp_path, "stream-snv")
+    home = box["root"] / "home/newlevel"
+    home.mkdir(parents=True)
+    home.chmod(0)
+    rows = _rows(box, "stream-snv")
+    home.chmod(0o755)
+    assert any(s == "NOTE" and "cannot be read" in t for s, t in rows), rows
+    assert not [t for s, t in rows if "every declared service is installed" in t]
+
+
+@pytest.mark.parametrize("state", ["inactive", "activating"])
+def test_a_declared_dsync_that_does_not_run_fails(tmp_path, state):
+    box = _installed(tmp_path, BESIEDKA)
+    (box["state"] / "active-dsync.service").unlink()
+    if state == "activating":
+        (box["state"] / "looping-dsync.service").write_text("")
+    fails = _fails(_rows(box, BESIEDKA))
+    assert len(fails) == 1 and f"dsync.service is {state}, want active" in fails[0], fails
+
+
+def test_a_switchable_service_may_be_stopped(tmp_path):
+    assert _fails(_rows(_installed(tmp_path, BESIEDKA), BESIEDKA)) == []  # vdisplay is not active here
+
+
+@pytest.mark.parametrize("cli", [CLI, SCRIPTS / "mediabox-dsync.sh"])
+def test_help_ends_with_the_header(cli):
+    r = subprocess.run([str(cli), "--help"], capture_output=True, text=True, timeout=30)
+    assert r.returncode == 0 and "Exit: 0 ok" in r.stdout.rstrip().splitlines()[-1]
+    assert "HERE=" not in r.stdout and "shellcheck" not in r.stdout
