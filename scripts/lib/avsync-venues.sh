@@ -230,27 +230,35 @@ avsync_venue_rtmp_url() {
   printf 'rtmp://%s:%s/%s/%s' "$host" "$AVSYNC_RTMP_PORT" "$AVSYNC_RTMP_APP" "$key"
 }
 
-# avsync_venue_audio_input VENUE -> the venue stream box's PROGRAM AUDIO input (its fact
-# STRIH_PROGRAM_AUDIO_INPUT: stream-snv `mbc`, stream-pp `Zvuk z mixu`), the knob the SyncNet advice
-# names (issue 1459: "ZVYS '<input>' sync offset o N"). Read from the box's fact file with the
-# loader's own parser (never sourced, never a hand-typed table). Empty, rc 0, when the box has no fact
-# file (a declared Windows row: the advice keeps its old 2ME PGM wording), when the fact is `none` or
-# absent, or when the file does not parse (one stderr line). rc 1 + the named stderr line for a venue
-# with no row.
-avsync_venue_audio_input() {
-  local box f parsed line val=""
+# avsync_venue_video_input VENUE -> the venue stream box's PROGRAM VIDEO input, whose delay is the knob
+# the A/V advice names (issue 1591, owner 12.12.2026: never the program audio, which keeps its delay for
+# the sample resend reserve). `JXS PGM src` when the box fact STRIH_JXS_PROGRAM_PORT is a port
+# (strih_jxs_input_name, the one naming rule), else the NDI input `NDI 2ME PGM`. Read from the fact file
+# with the loader's own parser. Empty, rc 0, when the box has no fact file or it does not parse (one
+# stderr line): the advice then says "oneskorenie obrazu programu". rc 1 + the named stderr line for a
+# venue with no row.
+avsync_venue_video_input() {
+  local box f parsed line port=none
   box="$(avsync_venue_box "${1-}")" || return 1
   f="$(strih_box_dir)/${box}.env"
   [ -f "$f" ] || return 0
   if ! parsed="$(strih_box_parse_file "$f" 2>/dev/null)"; then
-    echo "avsync-venues: box ${box}: its fact file ${f} does not parse -- no program audio input for the advice" >&2
+    echo "avsync-venues: box ${box}: its fact file ${f} does not parse -- no program video input for the advice" >&2
     return 0
   fi
   while IFS= read -r line; do
-    case "$line" in STRIH_PROGRAM_AUDIO_INPUT=*) val="${line#*=}" ;; esac
+    case "$line" in STRIH_JXS_PROGRAM_PORT=*) port="${line#*=}" ;; esac
   done <<<"$parsed"
-  [ "$val" = none ] && val=""
-  printf '%s' "$val"
+  case "$port" in
+    none | "") printf 'NDI 2ME PGM' ;;
+    *) printf '%s' "$(strih_jxs_input_name PGM)" ;;
+  esac
+}
+
+# avsync_pins_state_path -> the dev1 OBS pager's state (scripts/obs-loss-alert-watchdog.py), where the
+# A/V messages read the knob's current value (issue 1591).
+avsync_pins_state_path() {
+  printf '%s' "${AVSYNC_PINS_STATE:-$HOME/.local/state/camera-box/obs-loss-alert-watchdog.json}"
 }
 
 # avsync_venue_label VENUE -> the venue as a message shows it (`SNV`, `PP`).

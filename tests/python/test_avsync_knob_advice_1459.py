@@ -1,17 +1,13 @@
-"""issue 1459 item (2): the SyncNet advice names the venue's PROGRAM AUDIO sync offset, never the
-`2ME PGM` latency, at every venue (one PP/SNV design).
+"""issue 1459 + 1591: the A/V advice names the venue's knob, wired from the venue table to both
+messages. issue 1459 named the program AUDIO sync offset; issue 1591 (owner 12.12.2026) made it the
+program VIDEO input's delay (`JXS PGM src`): the audio keeps its delay for the sample resend reserve.
 
-The knob's input is the venue stream box's fact STRIH_PROGRAM_AUDIO_INPUT (stream-pp `Zvuk z mixu`,
-stream-snv `mbc`), read through the venue table (scripts/lib/avsync-venues.sh
-avsync_venue_audio_input). The dev2 measurer hands it to av_sync_measure.py as `--knob-input`, the
-dev1 report pass hands it to avsync_report.py the same way. Absent = the old `2ME PGM` text (a
-measurer or report that is not upgraded yet keeps working).
-
-Sign: SyncNet +N = audio LEADS video -> more audio delay -> ZVYS '<input>' sync offset o N;
-SyncNet -N = video leads -> ZNIZ '<input>' sync offset o N.
+The venue table (scripts/lib/avsync-venues.sh avsync_venue_video_input) names the input, the dev2
+measurer hands it to av_sync_measure.py as `--knob-input`, the dev1 report pass to avsync_report.py.
+The text itself (both signs, the target) is pinned by test_avsync_message_1591.py.
 """
 
-import inspect
+import json
 import os
 import pathlib
 import subprocess
@@ -30,20 +26,6 @@ _VENUES = _SCRIPTS / "lib" / "avsync-venues.sh"
 _MEASURER = _SCRIPTS / "avsync-measure-dev2.sh"
 _WATCHDOG = _SCRIPTS / "avsync-heartbeat-alert-watchdog.sh"
 
-# (offset_ms, knob_input) -> the expected advice, the ONE table both python files must follow.
-VECTORS = [
-    (80, "mbc", "ZVYS 'mbc' sync offset o 80"),
-    (-120, "mbc", "ZNIZ 'mbc' sync offset o 120"),
-    (40, "Zvuk z mixu", "ZVYS 'Zvuk z mixu' sync offset o 40"),
-    (-40, "Zvuk z mixu", "ZNIZ 'Zvuk z mixu' sync offset o 40"),
-    (120, None, "ZNIZ '2ME PGM' latency o 120"),
-    (-40, None, "ZVYS '2ME PGM' latency o 40"),
-    (120, "", "ZNIZ '2ME PGM' latency o 120"),
-    (0, "mbc", "A/V sync OK"),
-    (0, None, "A/V sync OK"),
-]
-
-
 def _bash(script, args=(), env_extra=None):
     env = {"PATH": "/usr/bin:/bin", "HOME": "/nonexistent-home-1459"}
     if env_extra:
@@ -52,36 +34,6 @@ def _bash(script, args=(), env_extra=None):
         ["bash", "-c", script, "harness", *args], env=env, capture_output=True, text=True
     )
     return proc
-
-
-# ── the pure advice text: one shape, byte-identical in both python files ─────────────────────────
-
-
-def test_measure_knob_advice_follows_the_table():
-    for offset, knob, want in VECTORS:
-        assert av_sync_measure.knob_advice(offset, knob) == want, (offset, knob)
-
-
-def test_report_knob_advice_follows_the_table():
-    for offset, knob, want in VECTORS:
-        assert ar.knob_advice(offset, knob) == want, (offset, knob)
-
-
-def test_the_two_knob_advice_functions_are_byte_identical():
-    a = inspect.getsource(av_sync_measure.knob_advice)
-    b = inspect.getsource(ar.knob_advice)
-    assert a == b, "av_sync_measure.knob_advice and avsync_report.knob_advice must stay one text"
-
-
-def test_report_rounds_a_median_to_whole_ms():
-    assert ar.knob_advice(80.4, "mbc") == "ZVYS 'mbc' sync offset o 80"
-    assert ar.knob_advice(-79.6, "mbc") == "ZNIZ 'mbc' sync offset o 80"
-
-
-def test_the_measure_sign_doc_names_the_audio_sync_offset():
-    doc = av_sync_measure.__doc__
-    assert "sync offset" in doc
-    assert "RAISE" in doc and "LOWER" in doc
 
 
 # ── av_sync_measure: the verdict line carries the knob input ─────────────────────────────────────
@@ -103,21 +55,15 @@ def _one(monkeypatch, tmp_path, capsys, offset_frames, knob):
     return capsys.readouterr().out.strip().splitlines()[-1]
 
 
-def test_verdict_audio_leads_raises_the_audio_sync_offset(monkeypatch, tmp_path, capsys):
-    line = _one(monkeypatch, tmp_path, capsys, 2, "mbc")
-    assert line.endswith(":: audio predbieha video o ~80 ms -> ZVYS 'mbc' sync offset o 80"), line
+def test_verdict_line_keeps_its_parsed_shape_and_names_the_knob(monkeypatch, tmp_path, capsys):
+    line = _one(monkeypatch, tmp_path, capsys, 2, "JXS PGM src")
+    assert "AV offset +2 fr (+80 ms) conf 8.0 :: Obraz mešká za zvukom o 80 ms" in line
+    assert "UBRAŤ 80 ms oneskorenia obrazu „JXS PGM src“" in line
 
 
-def test_verdict_video_leads_lowers_the_audio_sync_offset(monkeypatch, tmp_path, capsys):
-    line = _one(monkeypatch, tmp_path, capsys, -3, "Zvuk z mixu")
-    assert line.endswith(
-        ":: video predbieha audio o ~120 ms -> ZNIZ 'Zvuk z mixu' sync offset o 120"
-    ), line
-
-
-def test_verdict_without_knob_input_keeps_the_old_text(monkeypatch, tmp_path, capsys):
-    line = _one(monkeypatch, tmp_path, capsys, 2, None)
-    assert line.endswith(":: audio predbieha video o ~80 ms -> ZNIZ '2ME PGM' latency o 80"), line
+def test_verdict_line_for_late_sound(monkeypatch, tmp_path, capsys):
+    line = _one(monkeypatch, tmp_path, capsys, -3, None)
+    assert ":: Zvuk mešká za obrazom o 120 ms" in line and "PRIDAŤ 120 ms oneskorenia obrazu" in line
 
 
 def test_measure_cli_accepts_knob_input():
@@ -142,24 +88,6 @@ def _measured(offset_ms, conf=6.0):
     )
 
 
-def _periodic(knob):
-    start = 1_800_000_000
-    rows = [(start + i * 90, _measured(120)) for i in range(15)]
-    now = start + 1201
-    msgs, _ = ar.decide(rows, {}, now, knob_input=knob)
-    return [m for m in msgs if "za 20 min" in m]
-
-
-def test_report_periodic_advice_names_the_venue_audio_input():
-    periodic = _periodic("mbc")
-    assert periodic and "NESEDÍ o 120 ms → ZVYS 'mbc' sync offset o 120" in periodic[0], periodic
-
-
-def test_report_without_knob_input_keeps_the_old_text():
-    periodic = _periodic(None)
-    assert periodic and "ZNIZ '2ME PGM' latency o 120" in periodic[0], periodic
-
-
 def test_report_cli_passes_knob_input(tmp_path):
     start = 1_800_000_000
     rows = tmp_path / "rows.tsv"
@@ -167,53 +95,29 @@ def test_report_cli_passes_knob_input(tmp_path):
     state = tmp_path / "state.json"
     proc = subprocess.run(
         [sys.executable, str(_SCRIPTS / "avsync_report.py"), "--state", str(state),
-         "--rows", str(rows), "--now", str(start + 1201), "--knob-input", "Zvuk z mixu"],
+         "--rows", str(rows), "--now", str(start + 1201), "--knob-input", "JXS PGM src"],
         capture_output=True, text=True,
     )
     assert proc.returncode == 0, proc.stderr
-    assert "ZNIZ 'Zvuk z mixu' sync offset o 80" in proc.stdout, proc.stdout
+    assert "PRIDAŤ 80 ms oneskorenia obrazu „JXS PGM src“" in proc.stdout, proc.stdout
+    assert "nepodarilo prečítať" in proc.stdout
 
 
-# ── the venue table: the knob input comes from the stream box's fact file ────────────────────────
-
-
-def _venue_input(venue, env_extra=None):
-    return _bash(
-        'set -euo pipefail\n. "$1"\navsync_venue_audio_input "$2"', (str(_VENUES), venue),
-        env_extra,
-    )
-
-
-def test_venue_audio_input_reads_the_stream_box_facts():
-    assert _venue_input("snv").stdout == "mbc"
-    assert _venue_input("pp").stdout == "Zvuk z mixu"
-
-
-def test_venue_audio_input_unknown_venue_fails_closed():
-    p = _venue_input("zz")
-    assert p.returncode != 0 and p.stdout == ""
-    assert "unknown venue" in p.stderr
-
-
-def test_venue_audio_input_of_a_declared_windows_row_is_empty(tmp_path):
-    # A declared row whose box has no fact file: no knob input -> the old `2ME PGM` wording.
-    p = _venue_input(
-        "snv",
-        {"STRIH_BOXES_DIR": str(tmp_path),
-         "AVSYNC_DECLARED_STREAM_VENUES": "snv|stream-snv|obs-e2e-test"},
-    )
-    assert p.returncode == 0, p.stderr
-    assert p.stdout == ""
-
-
-def test_venue_audio_input_none_fact_is_empty(tmp_path):
-    (tmp_path / "stream-snv.env").write_text(
-        "STRIH_HOSTNAME=stream-snv\nSTRIH_IP=10.99.0.4\nSTRIH_ROLE=stream\nSTRIH_VENUE=snv\n"
-        "STRIH_PROGRAM_AUDIO_INPUT=none\n"
-    )
-    p = _venue_input("snv", {"STRIH_BOXES_DIR": str(tmp_path)})
-    assert p.returncode == 0, p.stderr
-    assert p.stdout == ""
+def test_report_cli_reads_the_current_value_from_the_pager_state(tmp_path):
+    start = 1_800_000_000
+    now = start + 1201
+    rows = tmp_path / "rows.tsv"
+    rows.write_text("".join(f"{start + i * 90}\t{_measured(-120)}\n" for i in range(13)))
+    pins = tmp_path / "pager.json"
+    pins.write_text(json.dumps({"version": 1, "boxes": {}, "pins": {"stream-snv": {
+        "run_id": "a", "own": False, "pending": [], "last_page": None, "read_at": now - 30,
+        "values": {"latency:JXS PGM src": {"value": 893, "since": start - 9999, "read_at": now - 30}}}}}))
+    proc = subprocess.run(
+        [sys.executable, str(_SCRIPTS / "avsync_report.py"), "--state", str(tmp_path / "state.json"),
+         "--rows", str(rows), "--now", str(now), "--knob-input", "JXS PGM src",
+         "--pins-state", str(pins), "--pins-box", "stream-snv"], capture_output=True, text=True)
+    assert proc.returncode == 0, proc.stderr
+    assert "z 893 ms na 1013 ms." in proc.stdout, proc.stdout
 
 
 # ── the dev2 measurer passes the venue's knob input to av_sync_measure.py ────────────────────────
@@ -254,7 +158,7 @@ def test_measurer_resolves_the_knob_input_from_the_venue(tmp_path):
     )
     p = _bash(body, (str(_MEASURER), "pp"), {"HOME": str(tmp_path)})
     assert p.returncode == 0, p.stderr
-    assert p.stdout == "Zvuk z mixu"
+    assert p.stdout == "JXS PGM src"
 
 
 # ── the dev1 report pass hands the venue's knob input to the decider ─────────────────────────────
@@ -286,7 +190,9 @@ def _watchdog_report_argv(tmp_path, extra=None):
 
 
 def test_watchdog_report_pass_passes_the_venue_knob_input(tmp_path):
-    assert "--knob-input | Zvuk z mixu" in _watchdog_report_argv(tmp_path)
+    line = _watchdog_report_argv(tmp_path)
+    assert "--knob-input | JXS PGM src" in line
+    assert "--pins-box | stream-pp" in line and "--pins-state | " in line
 
 
 def test_watchdog_report_pass_without_a_knob_input_passes_no_flag(tmp_path):

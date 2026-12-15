@@ -18,7 +18,15 @@ A read whose `node` is not the box name (a DNS name pointing at another machine)
 Delivery: `airuleset.py notify --dedup-key page:<check>:<episode epoch>`, the page: class the owner
 policy lets through; airuleset caps one page per check per 10 min. Recovery = a log line only.
 
-Seams (tests): OBS_LOSS_FETCH_DIR (read <dir>/<box>.json; a missing file = unreachable),
+On-air change (issue 1591, scripts/obs_onair_change.py): after the loss pages the same reads are
+compared with the previous pass, and a changed input latency or program audio sync offset (one
+read-only OBS-WS request per box, bounded) pages once as `page:obs-change-<box>:...` with old -> new
+and the time. Only in a production (scripts/lib/avsync-production.sh, asked only after a change was
+found; unknown counts as one), never across an OBS restart, never while a rig lease covers the box or
+(SNV) an E2E / rig-mode switch runs. The values stay in the state file under `pins`: the avsync
+watchdogs read the current program delay there.
+
+Seams (tests): OBS_LOSS_FETCH_DIR (read <dir>/<box>.json; a missing file = unreachable; <dir>/<box>.audio = the audio offset), AVSYNC_PRODUCTION,
 AIRULESET_NOTIFY (the airuleset.py to run), OBS_FLEET_HOME (the obs-fleet force-list), --state,
 --now, --dry-run (log the pages, send nothing, write no state). The pass holds an exclusive lock on
 <state>.lock, so a manual run never interleaves with the timer, and saves the state after each box.
@@ -37,6 +45,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import datetime as _dt
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -45,11 +54,17 @@ from zoneinfo import ZoneInfo
 _SCRIPTS = Path(__file__).resolve().parent
 sys.path.insert(0, str(_SCRIPTS))
 import obs_loss_decision as dec  # noqa: E402
+import obs_onair_change as onair  # noqa: E402
+import rig_lease_state  # noqa: E402
 
 PORT = 8899
 PATH = "/video-connections.json"
 FETCH_TIMEOUT_S = 5
 NOTIFY_TIMEOUT_S = 20
+AUDIO_TIMEOUT_S = 6
+OWN_TIMEOUT_S = 5
+# the SNV reading: the cam2 rig mode (20 s) and, when that is unreadable, the stream state (20 s)
+PRODUCTION_TIMEOUT_S = 45
 TZ = ZoneInfo("Europe/Bratislava")
 DEFAULT_STATE = Path.home() / ".local/state/camera-box/obs-loss-alert-watchdog.json"
 DEFAULT_NOTIFY = Path.home() / "devel/airuleset/airuleset.py"
@@ -180,11 +195,117 @@ def send_page(check: str, suffix: str, body: str) -> bool:
     return True
 
 
+def box_facts(box: str) -> tuple:
+    """(venue, program audio input or None) of BOX from its fact file; ("", None) without one."""
+    dsf = _dantesync_fleet()
+    f = dsf.strih_boxes_dir() / f"{box}.env"
+    if not f.is_file():
+        return "", None
+    facts = dsf.fact_file(f)
+    audio = facts.get("STRIH_PROGRAM_AUDIO_INPUT", "")
+    return facts.get("STRIH_VENUE", ""), (audio if audio and audio != "none" else None)
+
+
+def read_audio(box: str, host: str, name) -> int | None:
+    """The program audio sync offset in ms, None when it cannot be read (logged)."""
+    if not name:
+        return None
+    fixture_dir = os.environ.get("OBS_LOSS_FETCH_DIR")
+    try:
+        if fixture_dir:
+            f = Path(fixture_dir) / f"{box}.audio"
+            return int(f.read_text()) if f.is_file() else None
+        r = subprocess.run([sys.executable, str(_SCRIPTS / "obs_onair_change.py"), "read-audio",
+                            "--host", host, "--input", name],
+                           capture_output=True, text=True, timeout=AUDIO_TIMEOUT_S)
+        if r.returncode == 0:
+            return int(r.stdout)
+        error = (r.stderr.strip().splitlines() or ["no output"])[-1]
+    except (OSError, subprocess.TimeoutExpired, ValueError) as exc:
+        error = str(exc)
+    log(f"{box}: audio sync offset of {name!r} not read: {error[:200]}")
+    return None
+
+
+def _bash(script: str, timeout: int, *args) -> str | None:
+    """stdout of a small bash helper over scripts/lib, None when it failed (logged)."""
+    try:
+        r = subprocess.run(["bash", "-c", script, "obs-loss", str(_SCRIPTS / "lib"), *args],
+                           capture_output=True, text=True, timeout=timeout)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        log(f"ERROR: helper failed: {str(exc)[-200:]}")
+        return None
+    if r.returncode != 0:
+        log(f"ERROR: helper rc={r.returncode} {r.stderr.strip()[-200:]}")
+        return None
+    return r.stdout
+
+
+def snv_rig_activity() -> tuple:
+    """(a fresh E2E / rig-mode TEST heartbeat, the epoch until which an EVENT switch marked itself)."""
+    out = _bash('. "$1/rig-heartbeat.sh"; rig_heartbeat_active && echo hb=1; '
+                'echo "until=$(cat "$(rig_own_switch_path)" 2>/dev/null || echo 0)"', OWN_TIMEOUT_S)
+    facts = dict(ln.split("=", 1) for ln in (out or "").splitlines() if "=" in ln)
+    until = facts.get("until", "0")
+    return facts.get("hb") == "1", int(until) if until.isascii() and until.isdigit() else 0
+
+
+def own_activity(box: str, venue: str, prev, now: float, snv: tuple) -> bool:
+    """Do WE drive BOX now (or did an EVENT switch since its previous read)?"""
+    if venue == "snv" and (snv[0] or snv[1] > (prev["read_at"] if prev else now)):
+        return True
+    lease_dir = os.environ.get("RIG_LEASE_DIR") or "/var/lib/rig-lease/lock"
+    view = rig_lease_state.lease_view(lease_dir, _dt.datetime.now(_dt.timezone.utc), scope=box)
+    return bool(view["held"]) and not view["stale"]
+
+
+def production(venue: str) -> str:
+    """yes | no | unknown, the one reading the A/V alarms use."""
+    out = _bash('. "$1/avsync-venues.sh"; . "$1/rig-mode-state.sh"; . "$1/avsync-production.sh"; '
+                'avsync_venue_production_live "$2" "$(avsync_venue_ws_host "$2")"', PRODUCTION_TIMEOUT_S, venue)
+    word = (out or "").strip()
+    return word if word in ("yes", "no") else "unknown"
+
+
+def onair_pass(doc: dict, reads: dict, now: float, dry_run: bool) -> tuple:
+    """The change alert over this pass's READS {box: (host, read)}. Returns (rc, pages)."""
+    rc, pages, asked = 0, 0, {}
+    if not isinstance(doc.get("pins"), dict):
+        doc["pins"] = {}
+    pins = doc["pins"]
+    snv = snv_rig_activity()
+    for box, (host, read) in reads.items():
+        venue, audio_input = box_facts(box)
+        prev = pins.get(box)
+        if prev is not None and not onair.valid(prev):
+            log(f"ERROR: pin state of {box} is damaged -- reset, its values re-baseline")
+            prev, rc = None, 1
+        values = onair.watched(read, audio_input, read_audio(box, host, audio_input))
+        st, found = onair.observe(prev, read.get("run_id"), values, now, own_activity(box, venue, prev, now, snv))
+        if found:
+            if venue not in asked:
+                asked[venue] = production(venue) if venue else "unknown"
+            log(f"{box}: changed {found} (production={asked[venue]})")
+            if asked[venue] != "no":
+                st["pending"] += found
+        if onair.page_due(st, now):
+            check, body = onair.check_name(box), onair.page_body(box, venue, st["pending"], TZ)
+            if dry_run:
+                log(f"[dry-run] WOULD page (page:{check}:{int(now)}): {body}")
+            elif send_page(check, str(int(now)), body):
+                onair.mark_paged(st, now)
+                pages += 1
+            else:
+                rc = 1
+        pins[box] = st
+    return rc, pages
+
+
 def run_pass(state_path: Path, now: float, dry_run: bool) -> int:
     cfg = dec.Config()
     doc = load_state(state_path)
     rc, pages, summary = 0, 0, []
-    boxes = roster()
+    boxes, reads = roster(), {}
     for box, host, home in boxes:
         prev = doc["boxes"].get(box)
         if prev is not None and not dec.valid_state(prev):
@@ -206,10 +327,17 @@ def run_pass(state_path: Path, now: float, dry_run: bool) -> int:
             else:
                 rc = 1
         doc["boxes"][box] = st
+        if read is not None:
+            reads[box] = (host, read)
         summary.append(f"{box}={'ok' if read else 'unread'}/{len(st['conns'])}"
                        f"{'/episode' if st['episode'] else ''}")
         if not dry_run and not save_state(state_path, doc):
             rc = 1
+    # after every loss page: a slow OBS-WS or production reading never delays one
+    change_rc, change_pages = onair_pass(doc, reads, now, dry_run)
+    rc, pages = max(rc, change_rc), pages + change_pages
+    if not dry_run and not save_state(state_path, doc):
+        rc = 1
     log(f"pass end boxes={len(boxes)} {' '.join(summary)} pages={pages} rc={rc}"
         f"{' (dry-run: state not written)' if dry_run else ''}")
     return rc

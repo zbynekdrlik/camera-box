@@ -239,6 +239,22 @@ def test_lineup_offset_page_is_per_venue_and_time_bucketed(tmp_path):
     calls = [c for c in rig.lines(rig.notify_log) if "ROZLADENIE" in c]
     assert len(calls) == 1, rig.lines(rig.notify_log)
     assert "[PP]" in calls[0] and "--dedup-key avsync-pp-offset-stream-" in calls[0]
+    # issue 1591: the operator sentence, made on dev1 (no pager state here = no target)
+    assert "Obraz mešká za zvukom o 80 ms: na stream OBS treba UBRAŤ 80 ms oneskorenia obrazu " in calls[0]
+    assert "„JXS PGM src“ (terajšiu hodnotu sa nepodarilo prečítať" in calls[0] and "ZNIZ" not in calls[0]
+
+
+def test_lineup_offset_page_reads_the_current_delay_from_the_pager_state(tmp_path):
+    import json
+    import time
+    now = time.time()
+    pins = tmp_path / "pager.json"
+    pins.write_text(json.dumps({"pins": {"stream-pp": {"values": {
+        "latency:JXS PGM src": {"value": 100, "since": now - 9000, "read_at": now}}}}}))
+    rig = Rig(tmp_path, snv=FRESH_OK, pp=FRESH_OFFSET)
+    rig.run(_LINEUP_WATCHDOG, extra={"AVSYNC_PINS_STATE": str(pins)})
+    calls = [c for c in rig.lines(rig.notify_log) if "ROZLADENIE" in c]
+    assert len(calls) == 1 and "z 100 ms na 20 ms." in calls[0], calls
 
 
 def test_lineup_away_venue_is_never_read_nor_paged(tmp_path):
