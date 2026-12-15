@@ -61,7 +61,8 @@ def _exec(tmp_path, **fake):
     assert "$" not in line and "%" not in line  # nothing systemd would expand
     log = tmp_path / "log"
     for name, body in (("mountpoint", "exit %d" % fake.get("mounted", 1)), ("findmnt", "exit %d" % fake.get("ext4", 0)),
-                       ("mkdir", "exit 0"), ("mount", 'echo "$*" >> %s; [ "$1" != --bind ] || exit %d'
+                       ("mkdir", "exit 0"), ("chown", 'echo "chown $*" >> %s' % log),
+                       ("chmod", 'echo "chmod $*" >> %s' % log), ("mount", 'echo "$*" >> %s; [ "$1" != --bind ] || exit %d'
                                              % (log, fake.get("bind", 0)))):
         p = tmp_path / name
         p.write_text("#!/bin/bash\n" + body + "\n")
@@ -71,15 +72,19 @@ def _exec(tmp_path, **fake):
     return r, (log.read_text().splitlines() if log.exists() else [])
 
 
+SRC = "/var/log/journal/.service-state"
+# live on PP cam7 15.12.2026: /var/log/journal is setgid systemd-journal, so a new directory in it gets that
+# group and systemd refuses it ("is owned by 0:999 (0:0 was requested), refusing", exit 238)
+OWN = ["chown 0:0 " + SRC, "chmod 00700 " + SRC]
 BIND = "--bind /var/log/journal/.service-state /var/lib/private"
 TMPFS = "-t tmpfs -o mode=0700,size=1M,nosuid,nodev tmpfs /var/lib/private"
 
 
 @pytest.mark.parametrize("fake, want", [
-    ({}, [BIND]),
+    ({}, OWN + [BIND]),
     ({"mounted": 0}, []),
     ({"ext4": 1}, [TMPFS]),
-    ({"bind": 1}, [BIND, TMPFS]),
+    ({"bind": 1}, OWN + [BIND, TMPFS]),
 ])
 def test_the_place_is_the_partition_and_a_tmpfs_only_without_it(tmp_path, fake, want):
     """The intercom must start on a camera whose journal partition is gone: the place then is a tmpfs."""
