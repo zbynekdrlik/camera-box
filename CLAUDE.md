@@ -14,7 +14,6 @@ Rules live in `.claude/rules/` and auto-load on their `paths:`. One short line p
 - bkshading deploy + operation here → bkshading.md
 - The release's helper bundle for dcontroller → mediabox-helpers.md
 - Fleet upgrade = camera-box AND the pinned … → fleet-relay-upgrade.md
-- bkshading handheld SBC → bkshading-sbc.md
 - Read-only-root rw windows → ro-window.md
 - E2E `[0/8]` test-camera shutter/ISO ENFORCE → camera-test-settings.md
 - The intercom = a pinned release of … → intercom-pinned-release.md

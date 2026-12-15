@@ -83,6 +83,12 @@ OBS-WebSocket call for it: dcontroller reads every 2 s (an answered read is not 
 | loss in the last 60 s, under 27 fps, or no window line for > 20 s | warn |
 | no JPEG XS input at all on a stream box, or on a strih whose venue has cameras | warn |
 
+- **On/off (issue 1561, camera-box 1.8.37):** `PUT :8899/api/state` goes unchanged to obs-rig (the pinned obs release's
+  switch, user unit `obs-rig.service`, loopback :8897); `scripts/bundle_state_switch.py` polls it once per pass. A box
+  without `--obs-rig` (imag, Windows) reports `switchable: false`. Switched off and not running = off / ok; switched
+  off but running = bad; on but closed = warn, bad when its unit failed; obs-rig silent = warn. Facts read before a change are never judged against it.
+- `strih-obs.service.d/20-obs-rig.conf` (`ExecCondition`): only obs-rig's "off" (exit 1) holds OBS back. A missing or
+  broken obs-rig lets it start. An OBS that "does not start" with no error: read `:8899/api/status` `state` first.
 - OBS up is judged by its log, not its process. Log liveness = the file's mtime (in-log times carry no date).
 - "Delivered" also comes from the cumulative `genlock-fifo audit` `received=`, so a server restart does not forget it.
 - A camera outside the venue's node list (`bundle_state_video_nodes`) is not judged, by input name or by `camera=`.

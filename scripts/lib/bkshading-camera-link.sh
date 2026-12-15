@@ -7,8 +7,8 @@
 # camera's own USB CDC-NCM link (the kernel names it enx<mac>, driver cdc_ncm). The camera is the DHCP
 # server of a /30; the relay reads its address from systemd-networkd's lease of that link. camera-box
 # installs the ONE .network file the shading contract (docs/CONTRACT.md v0.2.2) specifies, byte for byte,
-# on every box that runs the relay: every cambox (setup-device, bkshading-deploy-relay.sh) and the handheld
-# SBC (bkshading-provision-sbc.sh --install).
+# on every box that runs the relay: every cambox (setup-device, bkshading-deploy-relay.sh) (the handheld
+# SBC gets it from shading's own installer).
 #
 # Why systemd-networkd: it is already the cambox's network manager (setup-device STEP 2 writes the netplan
 # with `renderer: networkd`, the LAN stanza matching only `enp*`, issue 1155), so a file in
@@ -18,7 +18,7 @@
 # gets no default route, no DNS, no NTP: the box never routes through the camera.
 #
 # Contents: the path + text, the install (write when different, enable systemd-networkd, never a start),
-# the read-only remote gather + the pure verdict verify-device (bb) and the SBC --check grade, and the
+# the read-only remote gather + the pure verdict verify-device (bb) grades, and the
 # live-box apply program (`bkshading_camera_link_apply_program`, piped into `ssh root@<box> bash -s`: one
 # verified rw window, networkd reloaded only after the root reads read-only again).
 # Test seam: BKSHADING_CAMERA_LINK_PATH (the file on the box).
@@ -108,7 +108,7 @@ SNIP
 
 # The tools that put the file on a box, named in every FAIL line.
 bkshading_camera_link_fix_hint() {
-  printf '%s\n' "a live cambox: bash scripts/lib/bkshading-camera-link.sh --apply-program | ssh root@<box> bash -s (a REST-pin relay deploy runs it too); else setup-device.sh / bkshading-provision-sbc.sh --install"
+  printf '%s\n' "a live cambox: bash scripts/lib/bkshading-camera-link.sh --apply-program | ssh root@<box> bash -s (a REST-pin relay deploy runs it too); else setup-device.sh"
 }
 
 _bkcl_field() { printf '%s\n' "${1:-}" | sed -n "s/^$2=//p" | tail -n 1; }

@@ -77,6 +77,7 @@ fail() { echo -e "${RED}FAIL: $1${NC}" >&2; exit 1; }
 . "${HERE}/lib/strih-nic-driver.sh"   # issue 1391: step 1b, the rig NIC's out-of-tree driver via DKMS
 
 # shellcheck source=scripts/lib/mediabox-status.sh
+. "${HERE}/lib/strih-obs-rig.sh"   # issue 1561: step 8, the on/off of OBS (obs-rig)
 . "${HERE}/lib/mediabox-status.sh"   # issue 1602: step 16n, the machine service (:8893)
 
 # --- issue 1361: select + load the box facts BEFORE the source-guard, so a sourced setup (the unit
@@ -230,7 +231,8 @@ if [ -d "${STRIH_LX_BUNDLE_SRC:-}" ]; then
   DEBIAN_FRONTEND=noninteractive apt-get install -y qt6-svg-plugins \
     || fail "qt6-svg-plugins install failed -- OBS 32's SVG theme icons would render blank; fix the box's apt sources and re-run"
   # A pre-staged bundle dir (deploy-genlock-fleet.sh scp'd it, or an operator did) -- install it.
-  cp -a "${STRIH_LX_BUNDLE_SRC%/}/." "$GENLOCK_DIR/" || fail "genlock bundle copy failed"
+  # issue 1561: --remove-destination, because obs-rig runs from this directory (a plain copy: "Text file busy")
+  cp -a --remove-destination "${STRIH_LX_BUNDLE_SRC%/}/." "$GENLOCK_DIR/" || fail "genlock bundle copy failed"
   GSHA="$(cat "$GENLOCK_DIR/GENLOCK_BUILD_SHA.txt" 2>/dev/null || echo unknown)"
   DSHA="$(cat "$GENLOCK_DIR/DISTROAV_BUILD_SHA.txt" 2>/dev/null || echo unknown)"
   # issue 1302: the stats ABI pair the planner staged into the bundle (read from the STAGE, never from
@@ -501,6 +503,7 @@ strih_obs_box_facts_dropin_text > "${USER_HOME}/.config/systemd/user/strih-obs.s
   || fail "could not write the strih-obs.service box-facts drop-in"
 chown -R "$DESKTOP_USER":"$DESKTOP_USER" "${USER_HOME}/.config/systemd/user/strih-obs.service.d" 2>/dev/null || true
 echo "  strih-obs.service.d/10-box-facts.conf: OBS profile '$(strih_lx_obs_profile)', collection '$(strih_lx_obs_collection)'"
+strih_obs_rig_install "$USER_HOME" "$DESKTOP_USER" || fail "obs-rig (the on/off of OBS) not installed (above)"
 sudo -u "$DESKTOP_USER" XDG_RUNTIME_DIR="/run/user/$(id -u "$DESKTOP_USER")" systemctl --user enable strih-obs.service 2>/dev/null \
   || warn "  enable strih-obs.service by hand once the user session bus is up"
 echo "  strih-obs.service installed + enabled (the kiosk openbox autostart, step 15, starts it at every boot)"

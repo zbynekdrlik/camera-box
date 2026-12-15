@@ -14,6 +14,7 @@ scripts/bundle_state_log.py
 scripts/bundle_state_output.py
 scripts/bundle_state_serverlog.py
 scripts/bundle_state_status.py
+scripts/bundle_state_switch.py
 scripts/bundle_state_vban.py
 scripts/bundle_state_video.py
 scripts/bundle_state_video_nodes.py

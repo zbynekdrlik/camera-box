@@ -20,6 +20,7 @@ completely unattended, with no operator/agent win-* MCP round-trip:
 
   GET /api/status         -> issue 1600: this OBS under dcontroller's rig-service contract v2 (health,
                               problems, state), judged from memory (bundle_state_status.py).
+  PUT /api/state          -> issue 1561: OBS on/off, handed to obs-rig (--obs-rig, bundle_state_switch.py).
 
   GET /<any other path>   -> served as a static file out of OBS's OWN current record directory
                               (read live via `GetRecordDirectory` over the local obs-websocket —
@@ -67,6 +68,7 @@ import bundle_state_gather as bsg  # noqa: E402
 # never rebound.
 from bundle_state_serverlog import log  # noqa: E402
 import bundle_state_video  # noqa: E402  (issue 1540: the per-connection video counters)
+import bundle_state_switch  # noqa: E402  (issue 1561: the on/off of OBS)
 import bundle_state_output  # noqa: E402  (issue 1575: the stream-output zero-loss window)
 from bundle_state_windows import (  # noqa: E402
     _parse_tasklist_obs_process_names,
@@ -558,6 +560,27 @@ def make_handler(args, state):
             else:
                 self._serve_record_file(path)
 
+        def do_PUT(self):
+            """issue 1561: the contract's on/off of OBS, handed to obs-rig; every other path is 404."""
+            try:
+                length = int(self.headers.get("Content-Length") or 0)
+            except ValueError:
+                length = -1
+            body = self.rfile.read(min(max(length, 0), 65536))  # read first: an unread body resets the answer
+            switch = state.output.status.switch if state.output is not None else None
+            if self.path != "/api/state":
+                self._send_json({"error": "only /api/state takes a PUT"}, 404)
+            elif not 0 < length <= bundle_state_switch.MAX_BODY:
+                self._send_json({"error": "the body must be {\"state\": \"on\"|\"off\"}"}, 400)
+            elif switch is None:
+                self._send_json({"error": "this OBS has no remote switch"}, 400)
+            else:
+                caller = "%s (%s) user=%s via :8899" % (
+                    self.address_string(), self.headers.get("User-Agent", "-")[:80],
+                    self.headers.get("X-Dcontroller-User", "-")[:40])
+                code, answer = switch.put(body, caller.encode("ascii", "replace").decode(), state.output.clock)
+                self._send_json(state.output.status_document() if code == 202 else answer, code)
+
         def _serve_video_nodes(self):
             payload = bundle_state_video.nodes_payload(state.video.node)
             if payload is None:
@@ -581,9 +604,9 @@ def make_handler(args, state):
                 return
             self._send_json(state.output.status_document())
 
-        def _send_json(self, payload):
+        def _send_json(self, payload, code=200):
             body = json.dumps(payload, indent=2).encode("utf-8")
-            self.send_response(200)
+            self.send_response(code)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
@@ -716,12 +739,15 @@ def main(argv=None):
     )
     ap.add_argument("--startup-shortcut", default=DEFAULT_STARTUP_SHORTCUT)
     ap.add_argument("--ahk-path", default=DEFAULT_AHK_PATH)
+    ap.add_argument("--obs-rig", default="", help="host:port of obs-rig, the on/off of this OBS (issue 1561)")
     args = ap.parse_args(argv)
     if args.obs_install_scan_root is None:
         args.obs_install_scan_root = list(DEFAULT_OBS_INSTALL_SCAN_ROOTS)
 
     state = _State()
     state.output = bundle_state_output.OutputCollector(state.video.node, args.obs_log_dir)
+    if args.obs_rig:
+        state.output.status.switch = bundle_state_switch.Switch(args.obs_rig)
     state.output.start()
     handler = make_handler(args, state)
     httpd = ThreadingHTTPServer(("0.0.0.0", args.port), handler)

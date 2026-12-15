@@ -85,7 +85,7 @@ list or an `if` condition, all the way down, not only for the call itself. So
 `rotate_write "$text" || rc=$?` in a `set -euo pipefail` script would carry on past a failing
 `printf > tmp` or `mv` inside `rotate_write` and return 0. A function meant to be called that way
 must check each step itself (`a && b && c || return 3`) and say so in a comment
-(`scripts/bkshading-provision-sbc.sh` `rotate_write`). The same function called as a bare statement
+(`rotate_write` in shading's `bkshading-provision-sbc.sh`). The same function called as a bare statement
 keeps errexit.
 
 ## A backtick in an unquoted heredoc RUNS, also in a comment line (issue 1607)

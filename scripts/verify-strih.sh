@@ -37,6 +37,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=scripts/lib/remoteos-mcp.sh
 . "${HERE}/lib/remoteos-mcp.sh"
 # shellcheck source=scripts/lib/mediabox-status.sh
+. "${HERE}/lib/strih-obs-rig.sh"   # issue 1561: item 49 grades the on/off of OBS
 . "${HERE}/lib/mediabox-status.sh"   # issue 1602: item 46 grades the machine service
 # shellcheck source=scripts/lib/obs-downstream-keyer.sh
 . "${HERE}/lib/obs-downstream-keyer.sh"
@@ -356,6 +357,10 @@ else
     printf '%s\n' "$PW_LS" | grep -q '"strih-program"' && AUDIO_SINK=1
   fi
   AUDIO_KIND="$(python3 "$SCN_BIN" --host "$WS_HOST" --audio-input-kind 2>/dev/null || echo absent)"
+  # intercom#86: an OFF hub answers only /api/status (404 on /api/state), so say that before the rows that cannot read it.
+  if curl -fsS --max-time 3 "http://${WS_HOST}:8790/api/status" 2>/dev/null | python3 -c 'import sys,json; sys.exit(0 if json.load(sys.stdin).get("state")=="off" else 1)' 2>/dev/null; then
+    bad "intercom-hub is switched OFF (contract state off): switch it on from dcontroller, then verify again"
+  fi
   if systemctl is-active intercom-hub >/dev/null 2>&1; then   # hub active (M4+): the real program-feed rx off /api/state
     if curl -fsS --max-time 3 "http://${WS_HOST}:8790/api/state" 2>/dev/null \
          | python3 -c 'import sys,json; ps=json.load(sys.stdin).get("participants",[]); refs=[p for p in ps if p.get("name")=="foh_dante"] or [p for p in ps if p.get("name")=="fohabl"] or [p for p in ps if p.get("role")=="program_ref"]; sys.exit(0 if any(p.get("rx_packets",0)>0 for p in refs) else 1)'; then   # issue 1412: a PP box feeds from resolume-pp; issue 1485: a Dante box feeds from foh_dante, fohabl routed nowhere
@@ -873,7 +878,7 @@ fi
 strih_nic_grade_report /sys "$(ip -o -4 addr show 2>/dev/null || true)" || bad "(nic) the rig-NIC grader printed no row"; strih_egress_pacing_grade_report || bad "(egress-pacing) the grader did not print its rows"   # issue 1553: the sender egress pacing (scripts/lib/strih-egress-pacing.sh)
 obs_audio_buffering_verify_row "$(strih_lx_audio_buffering_ms)" "$USER_HOME" "$LOG"   # 48) the FIXED OBS audio buffering == the box fact (issue 1425)
 strih_jxs_verify_row "$LOG" "$(strih_box_fact STRIH_JXS_CAMERAS 2>/dev/null || true)"; strih_jxs_hold_verify_row "$LOG" "$(strih_jxs_program_resend_hold 2>/dev/null || true)"; strih_jxs_camera_hold_verify_row "$LOG"   # 49) + (jxs-hold) the program input's and (strih) every camera input's derived resend hold (issue 1553); every running JPEG XS source: lost_slices=0 over its last minute (issue 1387, scripts/lib/strih-jxs-verify.sh)
-strih_jxs_config_verify_row "$USER_HOME"; strih_jxs_output_start_row "$USER_HOME" "$LOG"; strih_obs_dropin_verify_row "$USER_HOME"; strih_jxs_sender_verify_row "$LOG"   # 49) + the JPEG XS config vs the box facts (manifest, inputs, program output), the output's start, the OBS network wait (issue 1387, strih-jxs-provision.sh); each input's LIVE sender binding + foreign_sender=0 (issue 1561, strih-jxs-sender.sh)
+strih_jxs_config_verify_row "$USER_HOME"; strih_jxs_output_start_row "$USER_HOME" "$LOG"; strih_obs_dropin_verify_row "$USER_HOME"; strih_obs_rig_verify_row "$USER_HOME"; strih_jxs_sender_verify_row "$LOG"   # 49) + the JPEG XS config vs the box facts (manifest, inputs, program output), the output's start, the OBS network wait (issue 1387, strih-jxs-provision.sh); each input's LIVE sender binding + foreign_sender=0 (issue 1561, strih-jxs-sender.sh)
 
 # 35) Downstream Keyer OBS plugin (issue 1361): setup-strih.sh step 4c installs the pinned upstream
 #     plugin into the /usr prefix OBS loads; FAIL unless the installed .so has the pinned sha256 (the

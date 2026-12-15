@@ -1671,7 +1671,7 @@ on the broken code because both branches said "nothing changed".
 
 ## A test that runs a real tool where it exists must ALSO pass where it does not (issue 808)
 
-`tests/python/test_bkshading_sbc_provision_808.py` runs the real `wpa_passphrase` on dev1 and an exact
+`test_bkshading_sbc_provision_808.py` (in the shading repo since v0.2.29) runs the real `wpa_passphrase` on dev1 and an exact
 emulation elsewhere (the GitHub runner has no wpasupplicant). Green on dev1 proves only the first
 path. Run the other path locally with a PATH that lacks the tool: a scratch dir of symlinks to every
 `/usr/local/bin` `/usr/bin` `/bin` `/usr/sbin` `/sbin` entry except the tool (skip a name already
@@ -1688,8 +1688,6 @@ paths (here `hashlib.pbkdf2_hmac`, the 802.11i PSK definition), never against th
   `sys.path.insert(0, HERE)`. Build each file's `import` block from its free names (Load names minus
   local defs, args, `*args`/`**kw`, nested defs, builtins). A name neither half defines aborts the
   split. Prove it: pyflakes clean, and the collected test count unchanged (`pytest --collect-only`).
-  Worked split: tests/python/test_bkshading_sbc_provision_808.py -> wifi_takeover / wifi_heal /
-  wifi_heal_stuck + bkshading_sbc_fakes_808.py.
 - **A moved fixture that looks like a secret is blocked at `git add` AND `git commit`.** Append
   `# airuleset:secret-ok <reason>` to each call. The worktree guard refuses a `git commit <<'EOF'`
   heredoc followed by that comment ("names git in a form too complex"). Write the message with the

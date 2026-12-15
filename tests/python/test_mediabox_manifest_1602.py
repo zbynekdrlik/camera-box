@@ -477,17 +477,16 @@ def test_status_url_names_only_a_contract_status(facts):
     by_id = {s["id"]: s for s in doc["services"]}
     assert by_id["camera-box"]["status_url"] is None
     assert by_id["camera-box"]["probe_url"] == "http://10.77.9.65:8896/video.json"
-    assert by_id["bkshading-relay"]["status_url"] is None
-    assert by_id["bkshading-relay"]["probe_url"] == "http://10.77.9.65:8771/api/state"
+    # rig-service contract v2 since shading v0.2.28 and intercom v1.9.60 (camera-box 1.8.37)
+    assert by_id["bkshading-relay"]["status_url"] == "http://10.77.9.65:8771/api/status"
     assert by_id["dsync"]["status_url"] is None
     assert by_id["mediabox-status"]["status_url"] == "http://10.77.9.65:8893/api/status"
     strih = {s["id"]: s for s in M.manifest("strih-snv", services, boxes)["services"]}
     # issue 1606 (tally v0.1.1): the contract status lives on :9247, the API that answers while the service
     # is switched off (the off stops the :9240 relay)
     assert strih["strih-tally"]["status_url"] == f"http://{STRIH_SNV}:9247/api/status"
-    assert strih["intercom-hub"]["status_url"] is None
-    assert strih["intercom-hub"]["probe_url"] == f"http://{STRIH_SNV}:8790/api/version"
-    assert strih["bkshading-service"]["status_url"] is None
+    assert strih["intercom-hub"]["status_url"] == f"http://{STRIH_SNV}:8790/api/status"
+    assert strih["bkshading-service"]["status_url"] == f"http://{STRIH_SNV}:8770/api/status"
     besiedka = {s["id"]: s for s in M.manifest("mediabox-besiedka-snv", services, boxes)["services"]}
     assert besiedka["vdisplay"]["status_url"] == "http://10.77.9.27:8790/api/status"
     # dstack's dlisten (its project installs it; the facts only declare it, issue 1598)
