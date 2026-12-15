@@ -54,3 +54,4 @@ login | scripts/dantesync-version-gate.sh | DANTESYNC_VERSION_GATE_SSH_PASS defa
 login | scripts/imag_scenes.py | IMAG_PW default
 login | scripts/lib/obs-fleet.sh | OBS_FLEET_SSH_PASS default
 login | scripts/verify-device.sh | CAM_PW default
+built | scripts/mediabox_status_grade.py | 1 | scripts/strih-boxes/*.env
