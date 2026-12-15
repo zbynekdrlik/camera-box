@@ -159,7 +159,7 @@ fn assert_linux_strih_read(o: &CaseOut, ctx: &str) {
     );
 }
 
-/// A Windows box (stream, 10.77.9.204) keeps its existing cmd.exe-proof PowerShell read.
+/// A Windows box (stream-snv's address, forced Windows) keeps its existing cmd.exe-proof PowerShell read.
 fn assert_windows_read_kept(o: &CaseOut, ctx: &str, want_out: &str) {
     assert_done(o, ctx);
     assert!(
@@ -519,12 +519,12 @@ fn genlock_audit_snapshot_reads_the_linux_strih_log_through_the_shared_reader_13
 
 #[test]
 fn genlock_audit_snapshot_reads_a_windows_strih_instead_of_skipping_1360() {
-    let o = snapshot_case(
-        "export STRIH=10.77.9.204 STRIH_PLATFORM=windows\n\
+    let o = snapshot_case(&snv(
+        "export STRIH=@STREAM_SNV@ STRIH_PLATFORM=windows\n\
          export STUB_WIN_OUT=$'09:00:00.000: genlock-fifo audit \\'NDI cam1\\': received=77 holds=1\\r\\n09:00:01.000: other-line\\r'\n\
          genlock_audit_snapshot_capture after \"$T/after.txt\"\n\
          echo 'OUT<<'\ncat \"$T/after.txt\" 2>/dev/null || echo NO-FILE\necho '>>OUT'",
-    );
+    ));
     assert_done(&o, "genlock-audit snapshot (windows strih)");
     assert!(
         o.log

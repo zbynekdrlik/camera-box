@@ -9,13 +9,15 @@ params are byte-identical to avsync-watchdog.ps1 -- these tests pin that.
 
 import pathlib
 import subprocess
+# issue 1584: stream-snv's address is read from its fact (the SNV renumber), never typed here.
+from snv_facts_1584 import STREAM_SNV  # noqa: E402
 
 _ROOT = pathlib.Path(__file__).resolve().parents[2]
 _HOME = str(pathlib.Path.home())
 # issue 1474: the stream box is the Linux stream-snv on the real fleet and the Windows planner
 # refuses it by class; the Windows program is pinned on a fleet whose stream box is Windows.
 WIN_STREAM_FLEET = ("strih-snv|10.77.9.202|linux-genlock|always\n"
-                    "stream-snv|10.77.9.204|windows-genlock|always\n"
+                    f"stream-snv|{STREAM_SNV}|windows-genlock|always\n"
                     "resolume-snv|resolume.lan|windows-genlock|traveling")
 _MEASURE_LIB = _ROOT / "scripts" / "lib" / "avsync-measure.sh"
 _WATCHDOG_INSTALL = _ROOT / "scripts" / "avsync-watchdog-install.sh"

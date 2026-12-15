@@ -20,6 +20,8 @@ import stat
 import subprocess
 
 import pytest
+# issue 1584: stream-snv's address is read from its fact (the SNV renumber), never typed here.
+from snv_facts_1584 import STREAM_SNV  # noqa: E402
 
 _ROOT = pathlib.Path(__file__).resolve().parents[2]
 _WATCHDOG = _ROOT / "scripts" / "dantesync-clock-alert-watchdog.sh"
@@ -126,9 +128,9 @@ def test_an_audio_node_on_the_wrong_grandmaster_pages_with_the_audio_remedy(tmp_
 
 
 def test_a_video_node_keeps_the_video_grandmaster(tmp_path):
-    err = _run_dry(tmp_path, {"10.77.9.204": _status(AUDIO_GM)}, DANTE_CLOCK_FIXED_NODES="",
+    err = _run_dry(tmp_path, {STREAM_SNV: _status(AUDIO_GM)}, DANTE_CLOCK_FIXED_NODES="",
                    DANTE_CLOCK_OBS_NODES="stream-snv")
-    assert "stream-snv (10.77.9.204): reachable=1 verdict=NO_CLOCK reason=wrong_gm" in err, err
+    assert f"stream-snv ({STREAM_SNV}): reachable=1 verdict=NO_CLOCK reason=wrong_gm" in err, err
     assert "DNS video-clock.lan" in err
 
 

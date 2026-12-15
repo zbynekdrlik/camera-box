@@ -21,6 +21,8 @@ import pathlib
 import re
 import subprocess
 import time
+# issue 1584: stream-snv's address is read from its fact (the SNV renumber), never typed here.
+from snv_facts_1584 import STREAM_SNV  # noqa: E402
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
 SCRIPTS = REPO / "scripts"
@@ -35,7 +37,7 @@ HERMETIC_GATE_ENV = {**os.environ, "VERSION_INTEGRITY_GATE_VENDOR_NEWEST": "0000
 # resolume-snv alone. The two-box mechanics below run on a fleet whose stream box is Windows; the
 # real fleet's one-box roster is pinned by its own test.
 WIN_STREAM_FLEET = ("strih-snv|10.77.9.202|linux-genlock|always\n"
-                    "stream-snv|10.77.9.204|windows-genlock|always\n"
+                    f"stream-snv|{STREAM_SNV}|windows-genlock|always\n"
                     "resolume-snv|resolume.lan|windows-genlock|traveling")
 
 

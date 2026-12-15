@@ -32,6 +32,8 @@ import sys
 import time
 
 import pytest
+# issue 1584: stream-snv's address is read from its fact (the SNV renumber), never typed here.
+from snv_facts_1584 import STREAM_SNV  # noqa: E402
 
 _ROOT = pathlib.Path(__file__).resolve().parents[2]
 _SCRIPTS = _ROOT / "scripts"
@@ -536,7 +538,7 @@ def _run_watchdog(tmp_path, body, state_file, now=None):
     env = dict(os.environ)
     env.update({
         "AUDIO_MIXER_FETCH_CMD": str(fetch),
-        "AUDIO_MIXER_BOXES": "stream|10.77.9.204",
+        "AUDIO_MIXER_BOXES": f"stream|{STREAM_SNV}",
         "AUDIO_MIXER_ALERT_STATE_FILE": str(state_file),
         "AIRULESET_NOTIFY": "/nonexistent/airuleset.py",
     })

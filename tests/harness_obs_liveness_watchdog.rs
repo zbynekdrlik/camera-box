@@ -1,6 +1,6 @@
 //! #391 — behavioral + content tests for the broadcast-OBS liveness/wedge watchdog.
 //!
-//! Background: stream OBS (10.77.9.204) was hung "(Not Responding)" for ~25 HOURS (obs64 pegged
+//! Background: stream OBS (stream.lan) was hung "(Not Responding)" for ~25 HOURS (obs64 pegged
 //! ~168% CPU, Responding=False, 16.0% render-lag) and NOTHING detected it. This watchdog is the
 //! Windows-OBS sibling of the #281/#350 rig-restore-watchdog: a dev1 systemd timer polls OBS
 //! WebSocket `GetStats` on strih+stream (no ssh/MCP needed for DETECTION), runs the strict

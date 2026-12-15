@@ -80,7 +80,7 @@ fn write_status(name: &str, text: &str) -> TempPath {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Real fixtures, live-probed via the win-* MCP on strih (10.77.9.202) and stream (10.77.9.204),
+// Real fixtures, live-probed via the win-* MCP on strih (10.77.9.202) and stream (stream-snv),
 // 2026-07-08. Both boxes are the ALREADY-FIXED (2026-07-07) steady state: W32Time STOPPED +
 // DISABLED. strih's leftover registry Type is NoSync; stream's is NTP — proving the gate does NOT
 // key on Type alone: a DISABLED box passes regardless of its leftover Type value.

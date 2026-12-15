@@ -15,13 +15,15 @@ import subprocess
 from pathlib import Path
 
 import pytest
+# issue 1584: stream-snv's address is read from its fact (the SNV renumber), never typed here.
+from snv_facts_1584 import STREAM_SNV  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[2]
 LAUNCH = REPO / "scripts" / "launch-obs-genlock.sh"
 # issue 1474: the stream box is the Linux stream-snv on the real fleet and the Windows planner
 # refuses it by class; the Windows program is pinned on a fleet whose stream box is Windows.
 WIN_STREAM_FLEET = ("strih-snv|10.77.9.202|linux-genlock|always\n"
-                    "stream-snv|10.77.9.204|windows-genlock|always\n"
+                    f"stream-snv|{STREAM_SNV}|windows-genlock|always\n"
                     "resolume-snv|resolume.lan|windows-genlock|traveling")
 
 

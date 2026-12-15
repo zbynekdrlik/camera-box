@@ -20,6 +20,8 @@ import tomllib
 from pathlib import Path
 
 import pytest
+# issue 1584: stream-snv's address is read from its fact (the SNV renumber), never typed here.
+from snv_facts_1584 import STREAM_SNV  # noqa: E402
 
 REPO = Path(__file__).resolve().parent.parent.parent
 SCRIPTS = REPO / "scripts"
@@ -222,7 +224,7 @@ def _patch(monkeypatch, kind, muted):
 
 
 def _args(**kw):
-    a = dict(host="10.77.9.204", password="", input="mbc", expected_device_id=OBS.DANTE_MBC_DEVICE_ID,
+    a = dict(host=STREAM_SNV, password="", input="mbc", expected_device_id=OBS.DANTE_MBC_DEVICE_ID,
              vban_stream=None, vban_port=None, dante_device="stream-obs")
     a.update(kw)
     return argparse.Namespace(**a)

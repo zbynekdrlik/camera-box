@@ -6,6 +6,8 @@ import json
 import os
 import sys
 from pathlib import Path
+# issue 1584: stream-snv's address is read from its fact (the SNV renumber), never typed here.
+from snv_facts_1584 import STREAM_SNV  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_youtube_leg_e2e_1404 import (PASS_RESULT, STREAM_PATH, _measure_inputs, _run, _state,  # noqa: E402
@@ -60,7 +62,7 @@ def test_tap_inpoint_starts_the_capture_once_the_broadcast_is_live(tmp_path):
     assert tap["started"] is True and tap["cpus"] == "0-1,12-14,16-19" and tap["url"] == URL
     call = [c for c in fk.calls() if c[0] == "tap"][0][1:]
     assert call[call.index("--url") + 1] == URL and call[call.index("--key") + 1] == tmp_path.name
-    assert call[call.index("--host") + 1] == "10.77.9.204"
+    assert call[call.index("--host") + 1] == STREAM_SNV
 
 
 def test_without_the_flag_nothing_is_tapped(tmp_path):
@@ -151,7 +153,7 @@ def test_measure_judges_the_capture_with_the_same_tool_and_reports_it_only(tmp_p
     assert [point[i + 1] for i, a in enumerate(point) if a == "--windows"] == \
         [vod[i + 1] for i, a in enumerate(vod) if a == "--windows"]
     pulls = [c[1] for c in fk.calls() if c[0] == "sshpass"]
-    assert f"newlevel@10.77.9.204:{CAPTURE}" in pulls
+    assert f"newlevel@{STREAM_SNV}:{CAPTURE}" in pulls
     assert fk.names().index("tap.purge") > 0  # deleted on the stream box once dev2 has it
     b = json.loads(verdict.read_text())["youtube_leg"]
     assert b["verdict"] == "PASS" and b["pass"] is True

@@ -28,6 +28,9 @@
 use std::fs;
 use std::path::Path;
 use std::process::Command;
+#[path = "support/snv_facts.rs"]
+mod snv_facts;
+use snv_facts::stream_snv;
 
 fn script_path() -> String {
     format!("{}/scripts/rig-busy-gate.sh", env!("CARGO_MANIFEST_DIR"))
@@ -125,7 +128,7 @@ fn run_gate(fake_py: &str, iterations: &str, sleep_secs: &str, threshold: &str) 
         .env("RIG_BUSY_GATE_SLEEP_SECS", sleep_secs)
         .env("STRAY_HEAL_THRESHOLD", threshold)
         .env("STRIH_HOST", "10.77.9.202")
-        .env("STREAM_HOST", "10.77.9.204")
+        .env("STREAM_HOST", stream_snv())
         .env(
             "YOUTUBE_LEG_MARKER",
             lease_dir.join("no-youtube-leg-marker.json"),

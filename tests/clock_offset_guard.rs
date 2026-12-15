@@ -1253,7 +1253,7 @@ fn clock_discipline_check_maps_status_to_exit_code_1372() {
 // dantesync#47 gave every managed box a network status endpoint (http://<box>:8898/status)
 // serving the SAME JSON the status pipe emits, PLUS "updated_ts" (unix epoch seconds of the
 // daemon's last self-report). Fixtures below are the REAL payload shapes curled live from strih
-// (10.77.9.202) and stream (10.77.9.204) on 2026-07-10 (see #648's own issue comment / dispatch
+// (10.77.9.202) and stream (stream-snv) on 2026-07-10 (see #648's own issue comment / dispatch
 // context for the exact captured bytes).
 
 const HTTP_STATUS_STRIH_FIXTURE: &str = "\
@@ -1776,7 +1776,7 @@ fn sampled_offset_verdict_on_the_live_836_stream_box_trail_fails_on_both_axes() 
 // or (dantesync issue 68) intentionally free-running after a one-time startup sync. dantesync
 // v1.8.30 added "ntp_age_s" (an integer, or JSON null = never measured) and "ntp_updated_ts" so
 // the NTP measurement's OWN freshness can be graded independently. These fixtures are the LIVE
-// shape curled from strih (10.77.9.202) and stream (10.77.9.204) on 2026-08-11, trimmed to the
+// shape curled from strih (10.77.9.202) and stream (stream-snv) on 2026-08-11, trimmed to the
 // fields these parsers read.
 
 /// A live-shaped payload with the v1.8.30 NTP-freshness fields present.

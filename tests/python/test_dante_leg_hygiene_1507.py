@@ -11,6 +11,8 @@ import stat
 import subprocess
 import sys
 from pathlib import Path
+# issue 1584: stream-snv's address is read from its fact (the SNV renumber), never typed here.
+from snv_facts_1584 import STREAM_SNV  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -122,13 +124,13 @@ def _grade_wsdd(tmp_path, ss_out):
 
 def test_verify_fails_a_socket_on_udp_3702_of_the_dante_address_1507(tmp_path):
     r = _grade_wsdd(tmp_path, 'UNCONN 0 0 10.77.7.204:3702 0.0.0.0:* users:(("python3",pid=16817,fd=18))\n'
-                              'UNCONN 0 0 10.77.9.204:3702 0.0.0.0:* users:(("python3",pid=16817,fd=10))\n')
+                              f'UNCONN 0 0 {STREAM_SNV}:3702 0.0.0.0:* users:(("python3",pid=16817,fd=10))\n')
     assert r.returncode == 0, r.stderr
     assert r.stdout.startswith("FAIL (vban-leg) wsdd") and "16817" in r.stdout, r.stdout
 
 
 def test_verify_passes_a_leg_without_ws_discovery_1507(tmp_path):
-    r = _grade_wsdd(tmp_path, 'UNCONN 0 0 10.77.9.204:5353 0.0.0.0:* users:(("avahi",pid=1,fd=1))\n')
+    r = _grade_wsdd(tmp_path, f'UNCONN 0 0 {STREAM_SNV}:5353 0.0.0.0:* users:(("avahi",pid=1,fd=1))\n')
     assert r.returncode == 0, r.stderr
     assert r.stdout.startswith("OK (vban-leg) wsdd"), r.stdout
 

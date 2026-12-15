@@ -13,6 +13,8 @@
 
 use std::path::PathBuf;
 use std::process::Command;
+#[path = "support/snv_facts.rs"]
+mod snv_facts;
 
 fn manifest_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -22,9 +24,14 @@ fn manifest_dir() -> PathBuf {
 /// planner refuses it by class (`obs_fleet_refuse_linux_target`). Its Windows program is pinned on a
 /// fleet whose stream box is Windows (the `test_av_soak_orchestrator_1367.py` override pattern); the
 /// refusal itself is pinned by `tests/python/test_windows_planners_refuse_linux_1474.py`.
-const WIN_STREAM_FLEET: &str = "strih-snv|10.77.9.202|linux-genlock|always\n\
-stream-snv|10.77.9.204|windows-genlock|always\n\
-resolume-snv|resolume.lan|windows-genlock|traveling";
+/// issue 1584: the stream row's address is stream-snv's fact (the SNV renumber), never typed here.
+fn win_stream_fleet() -> String {
+    snv_facts::snv(
+        "strih-snv|10.77.9.202|linux-genlock|always\n\
+stream-snv|@STREAM_SNV@|windows-genlock|always\n\
+resolume-snv|resolume.lan|windows-genlock|traveling",
+    )
+}
 
 fn script() -> PathBuf {
     let s = manifest_dir().join("scripts/launch-obs-genlock.sh");
@@ -55,7 +62,7 @@ fn run_script(args: &[&str]) -> (i32, String, String) {
     let out = Command::new(script())
         .args(args)
         .current_dir(manifest_dir())
-        .env("OBS_FLEET", WIN_STREAM_FLEET)
+        .env("OBS_FLEET", win_stream_fleet())
         .output()
         .expect("failed to run launch-obs-genlock.sh");
     (
@@ -471,7 +478,7 @@ fn cli_box_selects_correct_mcp_and_emits_program() {
     let (code, out, _err) = run_script(&["--box", "stream"]);
     assert_eq!(code, 0, "--box stream must print the plan (exit 0)");
     assert!(
-        out.contains("win-stream-snv") && out.contains("10.77.9.204"),
+        out.contains("win-stream-snv") && out.contains(&snv_facts::stream_snv()),
         "stream -> win-stream-snv plan"
     );
     // #257: the plan points at the WS burn toggle (obs_burn_filter.py), NOT a --mode relaunch.
@@ -792,7 +799,8 @@ fn script_is_source_safe() {
 /// ndi_source input's burn OFF and reports LOUDLY -- positioned AFTER the on-box launch verify.
 #[test]
 fn plan_emits_verify_at_start_burn_sweep_off_1057() {
-    for (box_arg, ip) in [("resolume", "resolume.lan"), ("stream", "10.77.9.204")] {
+    let stream = snv_facts::stream_snv();
+    for (box_arg, ip) in [("resolume", "resolume.lan"), ("stream", stream.as_str())] {
         let (code, out, _err) = run_script(&["--box", box_arg]);
         assert_eq!(code, 0, "--box {box_arg} must print the plan (exit 0)");
         assert!(
@@ -832,7 +840,8 @@ fn plan_emits_verify_at_start_burn_sweep_off_1057() {
 /// launch verify.
 #[test]
 fn plan_emits_verify_at_start_latency_pins_1061() {
-    for (box_arg, ip) in [("resolume", "resolume.lan"), ("stream", "10.77.9.204")] {
+    let stream = snv_facts::stream_snv();
+    for (box_arg, ip) in [("resolume", "resolume.lan"), ("stream", stream.as_str())] {
         let (code, out, _err) = run_script(&["--box", box_arg]);
         assert_eq!(code, 0, "--box {box_arg} must print the plan (exit 0)");
         assert!(

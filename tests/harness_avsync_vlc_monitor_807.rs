@@ -14,6 +14,8 @@
 use std::fs;
 use std::path::PathBuf;
 use std::process::Command;
+#[path = "support/snv_facts.rs"]
+mod snv_facts;
 
 fn manifest_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -23,9 +25,14 @@ fn manifest_dir() -> PathBuf {
 /// planner refuses it by class (`obs_fleet_refuse_linux_target`). Its Windows program is pinned on a
 /// fleet whose stream box is Windows (the `test_av_soak_orchestrator_1367.py` override pattern); the
 /// refusal itself is pinned by `tests/python/test_windows_planners_refuse_linux_1474.py`.
-const WIN_STREAM_FLEET: &str = "strih-snv|10.77.9.202|linux-genlock|always\n\
-stream-snv|10.77.9.204|windows-genlock|always\n\
-resolume-snv|resolume.lan|windows-genlock|traveling";
+/// issue 1584: the stream row's address is stream-snv's fact (the SNV renumber), never typed here.
+fn win_stream_fleet() -> String {
+    snv_facts::snv(
+        "strih-snv|10.77.9.202|linux-genlock|always\n\
+stream-snv|@STREAM_SNV@|windows-genlock|always\n\
+resolume-snv|resolume.lan|windows-genlock|traveling",
+    )
+}
 
 fn read(rel: &str) -> String {
     let p = manifest_dir().join(rel);
@@ -142,7 +149,7 @@ fn shared_install_plan_registers_the_vlc_monitor_boot_task() {
     let script = manifest_dir().join(INSTALL_SH);
     let out = Command::new("bash")
         .arg(&script)
-        .env("OBS_FLEET", WIN_STREAM_FLEET)
+        .env("OBS_FLEET", win_stream_fleet())
         .output()
         .expect("run install script directly");
     assert!(

@@ -17,6 +17,8 @@ import pathlib
 import shutil
 import subprocess
 import sys
+# issue 1584: stream-snv's address is read from its fact (the SNV renumber), never typed here.
+from snv_facts_1584 import STREAM_SNV  # noqa: E402
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from stream_box_fakes_1462 import calls, link_box_tools, make_rig  # noqa: E402
@@ -365,7 +367,7 @@ def _both_boxes(tmp_path, rig, ok_manifest):
     script = (
         'set -euo pipefail\n. "%s"\n. "%s"\nLINUX_BYTES_GATE_ARGS=()\n'
         'e2e_linux_bytes_gather strih 10.77.9.202 newlevel pw "%s" "%s" r\n'
-        'e2e_linux_bytes_gather stream 10.77.9.204 newlevel pw "%s" "%s" r\n'
+        f'e2e_linux_bytes_gather stream {STREAM_SNV} newlevel pw "%s" "%s" r\n'
         'printf "ARG=%%s\\n" ${LINUX_BYTES_GATE_ARGS[@]+"${LINUX_BYTES_GATE_ARGS[@]}"}\n'
         % (LIB, HELPER, state, out, state, out))
     r = subprocess.run(["bash", "-c", script], env=env, capture_output=True, text=True, timeout=60)
@@ -380,7 +382,7 @@ def test_two_boxes_of_one_build_fetch_the_manifest_once(tmp_path):
     ms = [args[i + 1] for i, a in enumerate(args) if a == "--linux-manifest"]
     assert [m.split("=", 1)[0] for m in ms] == ["strih", "stream"], args
     assert ms[0].split("=", 1)[1] == ms[1].split("=", 1)[1], args
-    assert "stream (10.77.9.204): the pinned obs release manifest of build %s" % SHA in r.stdout, r.stdout
+    assert f"stream ({STREAM_SNV}): the pinned obs release manifest of build %s" % SHA in r.stdout, r.stdout
 
 
 def test_a_failed_fetch_is_not_repeated_for_the_second_box_of_the_build(tmp_path):

@@ -123,7 +123,7 @@ int main(void)
 	EXPECT(cb_jxs_out_fps(1e12) == 0u);
 	/* the forwarded sender lines: everything but the sender's own 5 s status line (the output
 	 * logs its own, named, from the same window) */
-	EXPECT(cb_jxs_out_forward_line("jxs send: link ON to 10.77.9.204:7100 (stream id 100)"));
+	EXPECT(cb_jxs_out_forward_line("jxs send: link ON to 192.0.2.24:7100 (stream id 100)"));
 	EXPECT(cb_jxs_out_forward_line("jxs send: bpp 4 -> 5 (clean-10s; ...)"));
 	EXPECT(!cb_jxs_out_forward_line("jxs send: fps=30.0 bpp=5 auto=on"));
 	EXPECT(!cb_jxs_out_forward_line(0));

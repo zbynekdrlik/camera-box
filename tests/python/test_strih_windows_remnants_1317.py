@@ -97,7 +97,7 @@ def test_unknown_names_still_pass_and_ip_literals_are_never_resolved(tmp_path):
     r = _fleet("obs_fleet_refuse_linux_target foo.example t", env={"RESOLVE_LOG": str(log)})
     assert r.returncode == 0 and r.stderr == "", "an unknown name stays an authoritative ops target"
     log.write_text("")
-    _fleet("obs_fleet_class_for_host 10.1.2.3; obs_fleet_class_for_host 10.77.9.204",
+    _fleet(f"obs_fleet_class_for_host 10.1.2.3; obs_fleet_class_for_host {STREAM}",
            env={"RESOLVE_LOG": str(log)})
     assert log.read_text() == "", "an IPv4 literal must never be sent to the DNS resolver"
 
@@ -117,7 +117,7 @@ def test_strih_platform_follows_the_fleet_class_not_a_hardcoded_name(monkeypatch
     # review round 1: the next strih (a Linux strih-pp) must be ONE table row, no code edit in either
     # language -- strih_platform reads the addressed row's CLASS, never the literal name strih-snv.
     table = ("strih-snv|10.77.9.202|linux-genlock|always\nstrih-pp|10.9.8.7|linux-genlock|always\n"
-             "stream-snv|10.77.9.204|windows-genlock|always")
+             f"stream-snv|{STREAM}|windows-genlock|always")
     assert _platform("strih_platform 10.9.8.7", {"OBS_FLEET": table}).stdout == "linux"
     assert _platform("strih_platform strih-pp.remote.lan", {"OBS_FLEET": table}).stdout == "linux"
     import importlib.util
@@ -127,13 +127,13 @@ def test_strih_platform_follows_the_fleet_class_not_a_hardcoded_name(monkeypatch
     monkeypatch.delenv("STRIH_PLATFORM", raising=False)
     monkeypatch.delenv("STRIH_LX_HOST", raising=False)
     monkeypatch.setenv("OBS_FLEET", table)
-    assert rha.strih_platform("10.9.8.7") == "linux" and rha.strih_platform("10.77.9.204") == "windows"
+    assert rha.strih_platform("10.9.8.7") == "linux" and rha.strih_platform(STREAM) == "windows"
 
 
 def test_python_reader_skips_whitespace_only_rows_like_bash(monkeypatch):
     import obs_fleet_table as t
     monkeypatch.setenv("OBS_FLEET", "strih-snv|10.77.9.202|linux-genlock|always\n   \n"
-                                     "stream-snv|10.77.9.204|windows-genlock|always")
+                                     f"stream-snv|{STREAM}|windows-genlock|always")
     assert [r[0] for r in t.fleet_rows()] == ["strih-snv", "stream-snv"]
 
 

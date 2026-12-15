@@ -17,14 +17,14 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from stream_box_fakes_1462 import calls, ffmpeg_calls, make_rig  # noqa: E402
 import vban_leg_fakes_1439 as fk  # noqa: E402
 # issue 1584: strih-snv's address is read from its fact (the SNV renumber), never typed here.
-from snv_facts_1584 import STRIH_SNV  # noqa: E402
+from snv_facts_1584 import STRIH_SNV, STREAM_SNV  # noqa: E402
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
 SCRIPTS = REPO / "scripts"
 RIG = SCRIPTS / "rig-mode.sh"
 E2E = SCRIPTS / "recording-e2e.sh"
 STRIH_ROW = f"strih-snv|{STRIH_SNV}|linux-genlock|always"
-WIN_STREAM_FLEET = STRIH_ROW + "\nstream-snv|10.77.9.204|windows-genlock|always"
+WIN_STREAM_FLEET = STRIH_ROW + f"\nstream-snv|{STREAM_SNV}|windows-genlock|always"
 REC_LX = "/home/newlevel/2026-10-23 01-23-45.mkv"
 REC_WIN = "C:\\Users\\newlevel\\Videos\\2026-10-23 01-23-45.mkv"
 
@@ -95,7 +95,7 @@ def test_rig_mode_grades_the_linux_stream_box_mbc_as_the_vban_source(tmp_path):
     assert p.returncode == 0, p.stderr
     assert "AFTER" in p.stdout
     (argv,) = [c for c in _py_calls(rig) if c[:1] == ["mbc-input-check"]]
-    assert argv[argv.index("--host") + 1] == "10.77.9.204" and argv[argv.index("--input") + 1] == "mbc"
+    assert argv[argv.index("--host") + 1] == STREAM_SNV and argv[argv.index("--input") + 1] == "mbc"
     assert argv[argv.index("--vban-stream") + 1] == "stream" and argv[argv.index("--vban-port") + 1] == "6980"
 
 
@@ -106,7 +106,7 @@ def test_rig_mode_grades_a_dante_stream_box_mbc_as_the_dante_input(tmp_path):
     assert p.returncode == 0, p.stderr
     assert "AFTER" in p.stdout and "Dante-input check" in p.stdout and "'stream-snv-obs'" in p.stdout
     (argv,) = [c for c in _py_calls(rig) if c[:1] == ["mbc-input-check"]]
-    assert argv[argv.index("--host") + 1] == "10.77.9.204" and argv[argv.index("--input") + 1] == "mbc"
+    assert argv[argv.index("--host") + 1] == STREAM_SNV and argv[argv.index("--input") + 1] == "mbc"
     assert argv[argv.index("--dante-device") + 1] == "stream-snv-obs"
     assert "--vban-stream" not in argv and "--vban-port" not in argv
 
@@ -180,7 +180,7 @@ def test_rig_mode_reads_the_level_on_the_linux_stream_box_with_bash(tmp_path):
     assert ff[ff.index("-i") + 1] == REC_LX
     c = calls(rig)
     assert all("ps" not in x for x in c), "no PowerShell to a Linux box"
-    assert [x["target"] for x in c] == ["newlevel@10.77.9.204"] * 2
+    assert [x["target"] for x in c] == [f"newlevel@{STREAM_SNV}"] * 2
     assert c[1]["remote"] == "rm -f -- '%s'" % REC_LX
 
 
@@ -216,7 +216,7 @@ if [ -f "$HERE/lib/stream-box.sh" ]; then . "$HERE/lib/stream-box.sh"; fi  # (ab
 . "$HERE/lib/audio-presence-preflight.sh"
 . "$HERE/lib/marker-decodability-preflight.sh"
 STRIH={strih}
-STREAM=10.77.9.204
+STREAM={stream}
 STRIH_USER=newlevel
 STRIH_PW=newlevel
 STREAM_USER=newlevel
@@ -234,7 +234,7 @@ def _region(start, end):
 
 
 def _e2e(tmp_path, rig, region, env=None, extra=""):
-    text = _E2E_HEAD.format(scripts=SCRIPTS, strih=STRIH_SNV) + extra + region + "\necho REGION-END\n"
+    text = _E2E_HEAD.format(scripts=SCRIPTS, strih=STRIH_SNV, stream=STREAM_SNV) + extra + region + "\necho REGION-END\n"
     return _drive(tmp_path, rig, text, env)
 
 
@@ -294,7 +294,7 @@ def test_e2e_marker_decodability_extracts_and_pulls_the_wav_from_the_linux_box(t
     assert ff[ff.index("-i") + 1] == REC_LX and ff[-1] == "camera-box-mbc-decodability.wav"
     c = calls(rig)
     assert c[0]["remote"].startswith("rm -f -- 'camera-box-mbc-decodability.wav'; ffmpeg ")
-    assert c[1]["tool"] == "scp" and c[1]["src"] == "newlevel@10.77.9.204:camera-box-mbc-decodability.wav"
+    assert c[1]["tool"] == "scp" and c[1]["src"] == f"newlevel@{STREAM_SNV}:camera-box-mbc-decodability.wav"
     (probe,) = [json.loads(x) for x in plog.read_text().splitlines()]
     assert probe["wav"] == "RIFF-fake-wav"  # the pulled-back bytes reached the probe
     assert probe["argv"][probe["argv"].index("--qpsk-probe") + 1] == str(out / "mbc-decodability-4242.wav")
@@ -347,7 +347,7 @@ def test_e2e_marker_decodability_keeps_the_windows_path(tmp_path):
     c = calls(rig)
     assert c[0]["ps"] == ('ffmpeg -hide_banner -nostats -y -i "%s" -map 0:a:0 -ar 48000 -c:a pcm_f32le '
                           '"C:\\camera-box\\mbc-decodability.wav" 2>&1' % REC_WIN)
-    assert c[1]["tool"] == "scp" and c[1]["src"] == "newlevel@10.77.9.204:C:/camera-box/mbc-decodability.wav"
+    assert c[1]["tool"] == "scp" and c[1]["src"] == f"newlevel@{STREAM_SNV}:C:/camera-box/mbc-decodability.wav"
 
 
 # --- recording-e2e.sh [0/8]: the stream session-visibility gate -------------------------------------
@@ -368,7 +368,7 @@ def test_e2e_session_visibility_checks_the_linux_stream_unit_not_obs64(tmp_path)
     assert "ok: stream strih-obs.service active" in p.stdout and "obs64" not in p.stdout
     c = calls(rig)
     assert len(c) == 1 and "ps" not in c[0] and "strih-obs.service" in c[0]["remote"]
-    assert c[0]["target"] == "newlevel@10.77.9.204"
+    assert c[0]["target"] == f"newlevel@{STREAM_SNV}"
     assert [x for x in _py_calls(rig) if "status" in x]
 
 
@@ -411,7 +411,7 @@ def test_e2e_dantesync_version_reads_a_linux_stream_box_via_the_linux_arm(tmp_pa
     assert p.returncode == 0, p.stderr
     lines = dict(x.split("=", 1) for x in p.stdout.splitlines() if x.startswith(("LINUX=", "WIN=")))
     assert lines["LINUX"].strip("[]").split() == ["cam5=root@10.77.9.65", f"strih=newlevel@{STRIH_SNV}",
-                                                  "stream=newlevel@10.77.9.204"]
+                                                  f"stream=newlevel@{STREAM_SNV}"]
     assert lines["WIN"].strip("[]").split() == [], "never one node in both arms"
 
 
@@ -420,7 +420,7 @@ def test_e2e_dantesync_version_keeps_a_windows_stream_box_under_win(tmp_path):
     assert p.returncode == 0, p.stderr
     lines = dict(x.split("=", 1) for x in p.stdout.splitlines() if x.startswith(("LINUX=", "WIN=")))
     assert "stream=" not in lines["LINUX"]
-    assert lines["WIN"].strip("[]").split() == ["stream=newlevel@10.77.9.204"]
+    assert lines["WIN"].strip("[]").split() == [f"stream=newlevel@{STREAM_SNV}"]
 
 
 # --- the bundle-state self-heal class ---------------------------------------------------------------
@@ -436,12 +436,12 @@ def _selfheal_class(tmp_path, host, strih, env=None):
 
 
 def test_selfheal_restarts_the_linux_stream_box_as_linux(tmp_path):
-    assert _selfheal_class(tmp_path, "10.77.9.204", STRIH_SNV) == "linux-genlock"
+    assert _selfheal_class(tmp_path, STREAM_SNV, STRIH_SNV) == "linux-genlock"
 
 
 def test_selfheal_keeps_a_windows_stream_box_on_schtasks_even_with_a_forced_linux_strih(tmp_path):
     env = {"OBS_FLEET": WIN_STREAM_FLEET, "STRIH_PLATFORM": "linux"}
-    assert _selfheal_class(tmp_path, "10.77.9.204", STRIH_SNV, env) == "windows-genlock"
+    assert _selfheal_class(tmp_path, STREAM_SNV, STRIH_SNV, env) == "windows-genlock"
     assert _selfheal_class(tmp_path, "192.0.2.9", STRIH_SNV) == "windows-genlock"
 
 
@@ -458,7 +458,7 @@ def test_selfheal_restart_ssh_ignores_the_stale_known_hosts_key(tmp_path):
     rig = _rig(tmp_path)
     (rig["dev1"] / "curl").write_text(_CURL_DOWN)
     (rig["dev1"] / "curl").chmod(0o755)
-    body = ('set -euo pipefail\n. "%s"\nbundle_state_selfheal_fetch 10.77.9.204 "%s" 8899 newlevel pw linux-genlock'
+    body = (f'set -euo pipefail\n. "%s"\nbundle_state_selfheal_fetch {STREAM_SNV} "%s" 8899 newlevel pw linux-genlock'
             ' || echo "RC=$?"\n' % (SCRIPTS / "lib" / "bundle-state-selfheal.sh", tmp_path / "state.json"))
     p = _drive(tmp_path, rig, body, env={"BUNDLE_STATE_SELFHEAL_TRIES": "1", "BUNDLE_STATE_SELFHEAL_SLEEP_S": "0"})
     assert "RC=1" in p.stdout, p.stderr
@@ -469,12 +469,12 @@ def test_selfheal_restart_ssh_ignores_the_stale_known_hosts_key(tmp_path):
 
 def test_watchdog_restart_ssh_ignores_the_stale_known_hosts_key(tmp_path):
     rig = _rig(tmp_path)
-    body = ('set --\n. "%s"\nset +e\nrestart_bundle_state_task stream-snv 10.77.9.204\necho "RC=$?"\n'
+    body = (f'set --\n. "%s"\nset +e\nrestart_bundle_state_task stream-snv {STREAM_SNV}\necho "RC=$?"\n'
             % (SCRIPTS / "bundle-state-alert-watchdog.sh"))
     p = _drive(tmp_path, rig, body)
     assert "RC=" in p.stdout, p.stderr
     (c,) = calls(rig)
-    assert c["target"] == "newlevel@10.77.9.204"
+    assert c["target"] == f"newlevel@{STREAM_SNV}"
     assert "UserKnownHostsFile=/dev/null" in _ssh_opts(c["argv"])
     assert "systemctl --user restart" in c["remote"], "stream-snv is a linux-genlock box"
 

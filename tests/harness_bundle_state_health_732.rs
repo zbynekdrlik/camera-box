@@ -26,6 +26,9 @@
 
 use std::path::PathBuf;
 use std::process::Command;
+#[path = "support/snv_facts.rs"]
+mod snv_facts;
+use snv_facts::stream_snv;
 
 fn manifest_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -174,7 +177,10 @@ fn alert_detail_names_box_ip_and_marks_the_bundle_port_down() {
 
 #[test]
 fn alert_detail_renders_all_down_branch() {
-    let d = stdout_of("bundle_state_alert_detail stream 10.77.9.204 0 0 0");
+    let d = stdout_of(&format!(
+        "bundle_state_alert_detail stream {} 0 0 0",
+        stream_snv()
+    ));
     assert!(d.contains("stream"), "detail must name the box: {d}");
     assert!(d.contains("ping DOWN"), "ping should read DOWN: {d}");
     assert!(d.contains("8899 DOWN"), "bundle should read DOWN: {d}");

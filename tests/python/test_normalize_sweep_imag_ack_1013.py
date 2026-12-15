@@ -12,6 +12,8 @@ import os
 import re
 import subprocess
 from pathlib import Path
+# issue 1584: stream-snv's address is read from its fact (the SNV renumber), never typed here.
+from snv_facts_1584 import STREAM_SNV  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[2]
 E2E = REPO / "scripts" / "recording-e2e.sh"
@@ -40,7 +42,7 @@ def _run(tmp_path, acked):
         "set -euo pipefail\n"
         f'. "{ACK_LIB}"\n'
         'HERE=/nonexistent; OBS_CLEANUP_TIMEOUT=5\n'
-        'STRIH=10.77.9.202; STREAM=10.77.9.204; IMAG_IP=10.77.9.182\n'
+        f'STRIH=10.77.9.202; STREAM={STREAM_SNV}; IMAG_IP=10.77.9.182\n'
         f'IMAG_OFFLINE_ACKED={1 if acked else 0}; IMAG_OFFLINE_ACK_REASON="owner test reason"\n'
         + _loop_text()
         + 'echo "LOOP-END"\n'
@@ -55,12 +57,12 @@ def test_an_acked_offline_imag_is_never_dialed_and_the_skip_is_named(tmp_path):
     r, hosts = _run(tmp_path, acked=True)
     assert r.returncode == 0, r.stderr
     assert "LOOP-END" in r.stdout
-    assert hosts == ["10.77.9.202", "10.77.9.204"], hosts
+    assert hosts == ["10.77.9.202", STREAM_SNV], hosts
     assert re.search(r"IMAG-LEG-SKIPPED: .*normalize.*owner test reason", r.stdout), r.stdout
 
 
 def test_a_present_imag_is_still_swept(tmp_path):
     r, hosts = _run(tmp_path, acked=False)
     assert r.returncode == 0, r.stderr
-    assert hosts == ["10.77.9.202", "10.77.9.204", "10.77.9.182"], hosts
+    assert hosts == ["10.77.9.202", STREAM_SNV, "10.77.9.182"], hosts
     assert "IMAG-LEG-SKIPPED" not in r.stdout

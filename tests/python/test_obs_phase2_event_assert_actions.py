@@ -14,6 +14,8 @@ import pathlib
 import sys
 
 import pytest
+# issue 1584: stream-snv's address is read from its fact (the SNV renumber), never typed here.
+from snv_facts_1584 import STREAM_SNV  # noqa: E402
 
 _MOD_PATH = pathlib.Path(__file__).resolve().parents[2] / "scripts" / "obs_phase2.py"
 _spec = importlib.util.spec_from_file_location("obs_phase2_event_assert", _MOD_PATH)
@@ -52,21 +54,21 @@ def _args(**kw):
 
 def test_stream_status_reports_active_true(monkeypatch, capsys):
     _patch(monkeypatch, [{"outputActive": True}])
-    obs_phase2.stream_status(_args(host="10.77.9.204", password=""))
+    obs_phase2.stream_status(_args(host=STREAM_SNV, password=""))
     out = capsys.readouterr().out.strip()
     assert out == "active=True path="
 
 
 def test_stream_status_reports_active_false(monkeypatch, capsys):
     _patch(monkeypatch, [{"outputActive": False}])
-    obs_phase2.stream_status(_args(host="10.77.9.204", password=""))
+    obs_phase2.stream_status(_args(host=STREAM_SNV, password=""))
     out = capsys.readouterr().out.strip()
     assert out == "active=False path="
 
 
 def test_stream_status_never_calls_start_or_stop_stream(monkeypatch):
     calls = _patch(monkeypatch, [{"outputActive": True}])
-    obs_phase2.stream_status(_args(host="10.77.9.204", password=""))
+    obs_phase2.stream_status(_args(host=STREAM_SNV, password=""))
     ops = [c[0] for c in calls]
     assert ops == ["GetStreamStatus"]
 
@@ -83,7 +85,7 @@ def test_latency_check_passes_when_already_at_calibrated_value(monkeypatch, caps
     )
     with pytest.raises(SystemExit) as exc:
         obs_phase2.latency_check(
-            _args(host="10.77.9.204", password="", source="NDI 2ME PGM", calibrated_ms=925)
+            _args(host=STREAM_SNV, password="", source="NDI 2ME PGM", calibrated_ms=925)
         )
     assert exc.value.code == 0
     # No SetInputSettings -- nothing needed changing.
@@ -104,7 +106,7 @@ def test_latency_check_restores_a_drifted_value_and_passes(monkeypatch, capsys):
     )
     with pytest.raises(SystemExit) as exc:
         obs_phase2.latency_check(
-            _args(host="10.77.9.204", password="", source="NDI 2ME PGM", calibrated_ms=925)
+            _args(host=STREAM_SNV, password="", source="NDI 2ME PGM", calibrated_ms=925)
         )
     assert exc.value.code == 0
     ops = [c[0] for c in calls]
@@ -127,7 +129,7 @@ def test_latency_check_fails_loud_when_restore_does_not_stick(monkeypatch, capsy
     )
     with pytest.raises(SystemExit) as exc:
         obs_phase2.latency_check(
-            _args(host="10.77.9.204", password="", source="NDI 2ME PGM", calibrated_ms=925)
+            _args(host=STREAM_SNV, password="", source="NDI 2ME PGM", calibrated_ms=925)
         )
     assert exc.value.code == 1
     err = capsys.readouterr().err

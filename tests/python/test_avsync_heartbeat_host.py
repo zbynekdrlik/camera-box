@@ -10,6 +10,8 @@ tests/rig_mode.rs / test_cam2_painter_wall_clock_1312.py use.
 
 import pathlib
 import subprocess
+# issue 1584: stream-snv's address is read from its fact (the SNV renumber), never typed here.
+from snv_facts_1584 import STREAM_SNV  # noqa: E402
 
 _ROOT = pathlib.Path(__file__).resolve().parents[2]
 _HOME = str(pathlib.Path.home())
@@ -105,7 +107,7 @@ def test_stream_ssh_prefix_uses_sshpass():
     lines = [l for l in out.splitlines() if l != ""]
     assert lines[0] == "sshpass"
     assert "-p" in lines
-    assert any("@10.77.9.204" in l for l in lines)
+    assert any(f"@{STREAM_SNV}" in l for l in lines)
 
 
 def test_stream_ssh_prefix_honors_env_overrides():

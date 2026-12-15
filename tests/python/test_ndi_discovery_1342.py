@@ -121,9 +121,10 @@ def _expected_pinned_ips() -> list:
 
 
 # The list every managed receiver carried before issue 1389 (the 7 camboxes + strih-snv + stream): a box
-# that was never re-provisioned still holds it, and every grader must FAIL it.
+# that was never re-provisioned still holds it, and every grader must FAIL it. (issue 1584: the stream
+# entry reads stream-snv's fact; the graders fail the list for its camboxes, whatever that address.)
 ISSUE_1342_LIST = ("10.77.9.61,10.77.9.62,10.77.9.63,10.77.9.64,10.77.9.65,10.77.9.66,10.77.9.67,"
-                   "10.77.9.202,10.77.9.204")
+                   f"10.77.9.202,{STREAM}")
 
 
 def _pinned() -> str:
@@ -230,10 +231,10 @@ class Generator(unittest.TestCase):
         self.assertEqual(r.stdout.strip(), _pinned())
 
     def test_duplicates_are_listed_once(self):
-        fleet = "strih-snv|10.77.9.202|linux-genlock|always\nstream-snv|10.77.9.204|windows-genlock|always\nresolume-snv|10.77.9.204|windows-genlock|traveling"
+        fleet = f"strih-snv|10.77.9.202|linux-genlock|always\nstream-snv|{STREAM}|windows-genlock|always\nresolume-snv|{STREAM}|windows-genlock|traveling"
         r = _lib("ndi_discovery_sender_ips pinned", env={"OBS_FLEET": fleet})
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertEqual(r.stdout.strip().split(","), ["10.77.9.202", "10.77.9.204"])
+        self.assertEqual(r.stdout.strip().split(","), ["10.77.9.202", STREAM])
 
     def test_an_empty_camera_walk_is_loud(self):
         # Issue 1389: the camera walk is the FORBIDDEN set. Without it the generator cannot prove the
@@ -252,7 +253,7 @@ class Generator(unittest.TestCase):
         self.assertIn("getent ahostsv4", fleet)
 
     def test_a_fleet_lookup_failure_is_loud(self):
-        r = _lib('ndi_discovery_sender_ips pinned; echo "rc=$?"', env={"OBS_FLEET": "stream-snv|10.77.9.204|windows-genlock|always"})
+        r = _lib('ndi_discovery_sender_ips pinned; echo "rc=$?"', env={"OBS_FLEET": f"stream-snv|{STREAM}|windows-genlock|always"})
         self.assertIn("rc=1", r.stdout, "a facet naming a box absent from OBS_FLEET must fail, never write a short list")
 
 

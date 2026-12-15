@@ -17,6 +17,8 @@ import json
 import pathlib
 import subprocess
 import tempfile
+# issue 1584: stream-snv's address is read from its fact (the SNV renumber), never typed here.
+from snv_facts_1584 import STREAM_SNV  # noqa: E402
 
 _ROOT = pathlib.Path(__file__).resolve().parents[2]
 _LIB = _ROOT / "scripts" / "lib" / "ndi-portmap-health.sh"
@@ -41,7 +43,7 @@ _AVAHI_LIVE = "\n".join([
     f"=;enp2s0;IPv4;STRIH-SNV\\032\\040interkom\\041;_ndi._tcp;local;{_H_OBS};10.77.9.202;5962;\"g=P\"",
     "=;enp2s0;IPv4;CAM1\\032\\040usb\\041;_ndi._tcp;local;CAM1.local;10.77.9.61;5961;\"g=p\"",
     f"=;enp2s0;IPv4;STRIH-SNV\\032\\0402ME\\032PGM\\041;_ndi._tcp;local;{_H_OBS};10.77.9.202;5965;\"g=P\"",
-    "=;enp2s0;IPv4;STREAM-SNV\\032\\040stream\\041;_ndi._tcp;local;STREAM-SNV-0.local;10.77.9.204;5961;\"g=P\"",
+    f"=;enp2s0;IPv4;STREAM-SNV\\032\\040stream\\041;_ndi._tcp;local;STREAM-SNV-0.local;{STREAM_SNV};5961;\"g=P\"",
 ]) + "\n"
 
 
@@ -81,7 +83,7 @@ _AVAHI_LX = "\n".join([
     f"=;enp2s0;IPv4;STRIH-SNV\\032\\040interkom\\041;_ndi._tcp;local;{_H_LX};10.77.9.202;5963;{_TXT_LX}",
     f"=;enp2s0;IPv4;STRIH-SNV\\032\\0402ME\\032PGM\\041;_ndi._tcp;local;{_H_LX};10.77.9.202;5962;{_TXT_LX}",
     "=;enp2s0;IPv4;CAM1\\032\\040usb\\041;_ndi._tcp;local;CAM1.local;10.77.9.61;5961;\"g=p\"",
-    "=;enp2s0;IPv4;STREAM-SNV\\032\\040stream\\041;_ndi._tcp;local;STREAM-SNV-0.local;10.77.9.204;5961;\"g=P\"",
+    f"=;enp2s0;IPv4;STREAM-SNV\\032\\040stream\\041;_ndi._tcp;local;STREAM-SNV-0.local;{STREAM_SNV};5961;\"g=P\"",
 ]) + "\n"
 _LX_SENDERS = {
     "STRIH-SNV (2ME PGM)": 5962, "STRIH-SNV (2ME PVW)": 5966, "STRIH-SNV (Grading)": 5965,

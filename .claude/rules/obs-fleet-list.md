@@ -424,13 +424,29 @@ lives on ONE fact line and every consumer reads it:
   facts (`scripts/ndi-discovery/ndi-config.v1.json`, the `.ps1` `-Ips` default, `bundle_state_video_nodes.py`,
   `ndi-portmap-baseline.json`), the WoL table rows, or `tests/**`. Markdown + `docs/` are a ratchet: a
   per-file count (`tests/fixtures/fleet_address_literals_1584/doc_baseline.txt`) that may only fall.
+  `tests/**` has its own list (`TEST_GUARDED`, the stream-snv prep 15.12.2026): stream-snv's old AND
+  new LAN address and strih-snv's current one appear only in a `TEST_ALLOWED` file with its reason (the
+  guard's table, the dated mbc meter capture, the two strih-snv goldens); a stale pardon fails too.
+  The WoL `strih` / `stream` rows are pinned equal to the boxes' `STRIH_IP`.
 - **Tests that pin today's VALUE** (a facet byte-pin, a parse default) move with the fact in the
   window: run the suites after the flip and update them in the same change.
 - **A test reads the box's address from its fact** (strih-snv's flip, 14.12.2026): python
   `tests/python/snv_facts_1584.py` (`STRIH_SNV`, `STREAM_SNV`, `box_fact()`), Rust
-  `tests/support/snv_facts.rs` (`strih_snv()`, `stream_snv()`, `snv("...@STRIH_SNV@...")`). A pure-function
-  fixture (a WoL table, a JXS target parse, a log line) keeps its literal. A golden is re-rendered by its
-  tool (`tests/fixtures/strih_box_1361/render.sh`, the 1426 plan via the test's `_plan`), never hand-typed.
+  `tests/support/snv_facts.rs` (`strih_snv()`, `stream_snv()`, `snv("...@STRIH_SNV@...")`). For a
+  `TEST_GUARDED` address a fixture reads the fact too (a WoL table, a JXS target, a log line: byte-identical
+  today, so what it checks is unchanged); one that only renders an opaque string takes TEST-NET
+  `192.0.2.x` (the JXS display fixtures). In a const / `&'static str` context use a function or a
+  `LazyLock<String>` (`tests/dantesync_gate.rs`). Other old addresses in pure-function fixtures may stay.
+  A golden is re-rendered by its tool (`tests/fixtures/strih_box_1361/render.sh`, the 1426 plan via the
+  test's `_plan`), never hand-typed.
+- **The stream-snv flip (one PC, like strih-snv's `7150dcbfe0`):** `STRIH_IP` in `stream-snv.env` + its
+  `OBS_FLEET` row (the pair the loader pins), then the generated mirrors: `python3 scripts/video_nodes.py
+  --write`, the NDI discovery JSON + the `.ps1` `-Ips` default (from `ndi-discovery.sh`), the WoL `stream`
+  row and `targets.md` (`ndi-portmap-baseline.json` lists only strih-snv's sender: it stays). No test
+  edit: in a scratch tree those 7 files moved and the touched suites passed (python 3120, Rust 572).
+  `STRIH_IP` alone is not a flip: the loader refuses the stale `OBS_FLEET` row (175 tests fail on that
+  refusal). The WoL `stream` MAC was read on the Windows-era box (2026-08-17); live-read the Linux rig
+  NIC in the window.
   The DHCP-leg tests replay strih-snv's pre-1584 DHCP shape (`vban_leg_fakes_1439.STRIH_SNV_PRE_1584`); an
   SNV static leg vs PP's DHCP leg is a recorded venue difference (`venue-parity-exceptions.txt`).
 - **Not covered by camera-box:** restreamer's own guard (`scripts/ci/program-audio-guard.ps1`) types the

@@ -17,6 +17,8 @@ import argparse
 import importlib.util
 import pathlib
 import sys
+# issue 1584: stream-snv's address is read from its fact (the SNV renumber), never typed here.
+from snv_facts_1584 import STREAM_SNV  # noqa: E402
 
 _MOD_PATH = pathlib.Path(__file__).resolve().parents[2] / "scripts" / "obs_phase2.py"
 _spec = importlib.util.spec_from_file_location("obs_phase2_stream_detail", _MOD_PATH)
@@ -106,7 +108,7 @@ def test_stream_detail_prints_server_and_duration_never_the_key(monkeypatch, cap
             },
         },
     )
-    obs_phase2.stream_detail(_args(host="10.77.9.204", password=""))
+    obs_phase2.stream_detail(_args(host=STREAM_SNV, password=""))
     out = capsys.readouterr().out
     assert "server=rtmp://127.0.0.1:1234/live" in out
     assert "duration_ms=754123" in out
@@ -123,7 +125,7 @@ def test_stream_detail_redacts_a_key_embedded_in_the_server_field(monkeypatch, c
             },
         },
     )
-    obs_phase2.stream_detail(_args(host="10.77.9.204", password=""))
+    obs_phase2.stream_detail(_args(host=STREAM_SNV, password=""))
     out = capsys.readouterr().out
     assert "EMBEDDEDKEY" not in out
     assert "<redacted-key>" in out
@@ -137,7 +139,7 @@ def test_stream_detail_is_read_only_never_starts_or_stops(monkeypatch):
             "GetStreamServiceSettings": {"streamServiceSettings": {"server": "rtmp://h/live", "key": ""}},
         },
     )
-    obs_phase2.stream_detail(_args(host="10.77.9.204", password=""))
+    obs_phase2.stream_detail(_args(host=STREAM_SNV, password=""))
     ops = [c[0] for c in calls]
     assert ops == ["GetStreamStatus", "GetStreamServiceSettings"]
     assert not any(op.startswith("Start") or op.startswith("Stop") for op in ops)
@@ -153,7 +155,7 @@ def test_stream_detail_tolerates_unreadable_service_settings(monkeypatch, capsys
             "GetStreamServiceSettings": RuntimeError,
         },
     )
-    obs_phase2.stream_detail(_args(host="10.77.9.204", password=""))
+    obs_phase2.stream_detail(_args(host=STREAM_SNV, password=""))
     out = capsys.readouterr().out
     assert "duration_ms=42" in out
     assert "server=" in out

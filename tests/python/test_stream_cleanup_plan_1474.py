@@ -11,11 +11,13 @@ line is parsed by bash twice (the local paste + ssh's remote shell), as the stri
 import os
 import pathlib
 import subprocess
+# issue 1584: stream-snv's address is read from its fact (the SNV renumber), never typed here.
+from snv_facts_1584 import STREAM_SNV  # noqa: E402
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
 LIB = REPO / "scripts" / "lib"
 E2E = REPO / "scripts" / "recording-e2e.sh"
-WIN_STREAM_FLEET = "strih-snv|10.77.9.202|linux-genlock|always\nstream-snv|10.77.9.204|windows-genlock|always"
+WIN_STREAM_FLEET = f"strih-snv|10.77.9.202|linux-genlock|always\nstream-snv|{STREAM_SNV}|windows-genlock|always"
 REC_LX = "/home/newlevel/2026-10-24 10-00-00.mkv"
 REC_WIN = "C:\\Users\\newlevel\\Videos\\2026-10-24 10-00-00.mkv"
 
@@ -43,21 +45,21 @@ def _one_path_through_two_shells(line, user_host, path):
 
 
 def test_the_stream_note_is_an_exact_path_rm_on_the_stream_box():
-    r = _note("'  ' 10.77.9.204 \"%s\"" % REC_LX)
+    r = _note(f"'  ' {STREAM_SNV} \"%s\"" % REC_LX)
     assert r.returncode == 0, r.stderr
     assert r.stdout.startswith("  stream-snv ssh:"), r.stdout
     assert "Remove-Item" not in r.stdout and "*" not in r.stdout and "strih" not in r.stdout, r.stdout
     for path in [REC_LX, "/home/newlevel/a'b.mkv", '/home/newlevel/q"$x`y\\z.mkv']:
         esc = path.replace("'", "'\\''")
-        r = _note("'' 10.77.9.204 '%s'" % esc)
-        _one_path_through_two_shells(r.stdout, "newlevel@10.77.9.204", path)
+        r = _note(f"'' {STREAM_SNV} '%s'" % esc)
+        _one_path_through_two_shells(r.stdout, f"newlevel@{STREAM_SNV}", path)
 
 
 def test_the_stream_note_takes_the_stream_user():
-    r = _note("'' 10.77.9.204 /home/op/x.mkv", env={"STREAM_USER": "op"})
-    _one_path_through_two_shells(r.stdout, "op@10.77.9.204", "/home/op/x.mkv")
-    r = _note("'' 10.77.9.204 /home/other/x.mkv other")
-    _one_path_through_two_shells(r.stdout, "other@10.77.9.204", "/home/other/x.mkv")
+    r = _note(f"'' {STREAM_SNV} /home/op/x.mkv", env={"STREAM_USER": "op"})
+    _one_path_through_two_shells(r.stdout, f"op@{STREAM_SNV}", "/home/op/x.mkv")
+    r = _note(f"'' {STREAM_SNV} /home/other/x.mkv other")
+    _one_path_through_two_shells(r.stdout, f"other@{STREAM_SNV}", "/home/other/x.mkv")
 
 
 def test_the_strih_note_is_unchanged_by_the_shared_helper():
@@ -93,7 +95,7 @@ def test_there_are_three_plan_sites_and_each_branches_the_stream_line_by_class()
 
 def _run_site(site, env):
     body = ('set -euo pipefail\n. "%s/strih-platform.sh"\n. "%s/stream-box.sh"\n. "%s/stream-lx-verdict.sh"\n'
-            'STRIH=10.77.9.202 STREAM=10.77.9.204 STRIH_HOST_PATH="/srv/_REC/s.mkv" STREAM_HOST_PATH="%s"\n%s'
+            f'STRIH=10.77.9.202 STREAM={STREAM_SNV} STRIH_HOST_PATH="/srv/_REC/s.mkv" STREAM_HOST_PATH="%s"\n%s'
             'echo SITE-DONE\n') % (LIB, LIB, LIB, env.pop("_REC"), site)
     r = _bash(body, env=env)
     assert r.returncode == 0 and "SITE-DONE" in r.stdout, r.stdout + r.stderr
@@ -105,7 +107,7 @@ def test_each_site_prints_the_linux_stream_line_on_the_linux_stream_box():
         out = _run_site(site, {"_REC": REC_LX})
         assert "win-stream-snv" not in out, out
         line = next(ln for ln in out.splitlines() if "stream-snv ssh:" in ln)
-        _one_path_through_two_shells(line, "newlevel@10.77.9.204", REC_LX)
+        _one_path_through_two_shells(line, f"newlevel@{STREAM_SNV}", REC_LX)
 
 
 def test_each_site_keeps_the_windows_line_for_a_windows_stream_box():

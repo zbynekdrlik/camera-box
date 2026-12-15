@@ -21,6 +21,8 @@ import sys
 import types
 
 import pytest
+# issue 1584: stream-snv's address is read from its fact (the SNV renumber), never typed here.
+from snv_facts_1584 import STREAM_SNV  # noqa: E402
 
 _SCRIPTS = pathlib.Path(__file__).resolve().parents[2] / "scripts"
 if str(_SCRIPTS) not in sys.path:
@@ -165,7 +167,7 @@ def _args(tmp_path, *, outer_loop=True, state_path=None, offsets_frames=None):
         outer_loop=outer_loop,
         outer_loop_state=str(state_path) if state_path else None,
         outer_loop_source="mbc",
-        ws_host="10.77.9.204",
+        ws_host=STREAM_SNV,
         ws_password="",
     )
 
@@ -198,7 +200,7 @@ class TestRunOuterLoopWiring:
         assert fake.set_calls(), "expected the sustained 60ms residual to apply a correction"
         assert fake.bias_ppm == STEP_PPM
         assert json.loads(state_path.read_text())["bias_ppm"] == STEP_PPM
-        assert connected == [("10.77.9.204", "")]
+        assert connected == [(STREAM_SNV, "")]
         assert len(reported) == 1
         assert "outer-loop" in reported[0][1]
 
