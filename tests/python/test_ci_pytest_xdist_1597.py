@@ -5,7 +5,7 @@ other job, so the whole dev and main run waited on it. The job keeps PYTEST_DISA
 run) and loads xdist BY NAME; `--dist loadfile` keeps each file on one worker, so the tests of one file that
 share a real resource (the systemd --user panel-scope test, issue 1465) stay serial among themselves.
 What this pins:
-  * ci.yml's python-tests job installs pytest-xdist and runs `-p xdist -n auto --dist loadfile tests/python`;
+  * ci.yml's python-tests job installs pytest-xdist and runs `-p xdist -n auto --dist loadfile` over its shard's files;
   * that exact invocation works with plugin autoload off (a real pytest run over a scratch test dir).
 """
 import os
@@ -47,7 +47,9 @@ def test_the_job_runs_the_suite_in_parallel_one_file_per_worker():
     assert "-p" in args and args[args.index("-p") + 1] == "xdist", run
     assert "-n" in args and args[args.index("-n") + 1] == "auto", run
     assert "--dist" in args and args[args.index("--dist") + 1] == "loadfile", run
-    assert args[-1] == "tests/python", run
+    # issue 1597: each matrix shard runs its own files (scripts/ci_pytest_shard.py, pinned in
+    # test_ci_pytest_shard_1597.py), never a bare dir that would run the whole suite on every shard
+    assert args[-7:-4] == ["$(python3", "scripts/ci_pytest_shard.py", "tests/python"], run
 
 
 def test_the_invocation_runs_with_plugin_autoload_off(tmp_path):
