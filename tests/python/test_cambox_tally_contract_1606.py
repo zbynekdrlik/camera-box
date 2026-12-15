@@ -362,3 +362,24 @@ def test_a_dropin_that_cannot_be_installed_leaves_no_release_unit_behind(tmp_pat
     assert r.returncode == 1, r.stdout + r.stderr
     assert not (root / "etc/systemd/system/cambox-tally.service").exists()
     assert not (tmp_path / "calls").exists()
+
+
+def test_rendering_the_dropin_runs_nothing_its_comments_name(tmp_path):
+    """issue 1607: the drop-in comes from an UNQUOTED heredoc, so a backticked word in its comment is a
+    command substitution. A backticked `yes` there never ended, bash buffered its whole output (3-4 GB a
+    process) and dev1 froze three times. Harmless stand-ins record a call; the real ones are never run."""
+    fake = tmp_path / "bin"
+    fake.mkdir()
+    calls = tmp_path / "calls"
+    for name in ("yes", "restart"):
+        (fake / name).write_text(f'#!/bin/sh\necho {name} >> "{calls}"\n')
+        (fake / name).chmod(0o755)
+    unit = tmp_path / "cambox-tally.service"
+    unit.write_text(UNIT)
+    r = _bash('cambox_tally_dropin_text "$1" "--machine-name cam3 --machine-address 192.0.2.63"', str(unit),
+              env={**os.environ, "PATH": f"{fake}:{os.environ['PATH']}"})
+    assert r.returncode == 0 and r.stderr == "", r.stderr
+    assert not calls.exists(), calls.read_text()
+    lib = (REPO / "scripts/lib/cambox-tally.sh").read_text()
+    body = lib[lib.index("<<DROPIN\n"):lib.index("\nDROPIN\n")]
+    assert "`" not in body and "$(" not in body
