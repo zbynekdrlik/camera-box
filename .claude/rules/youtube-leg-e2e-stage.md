@@ -340,6 +340,16 @@ The stage therefore records the input (`start --tap-inpoint`, passed by the lib)
   the stream row's audio cell says "prijímač (počítadlá); vzorková kontrola nahrávky zatiaľ nie".
 - The monitor cross-check rows (the stream av-sync dock LOCKED offset, dev2 SyncNet vs the gate).
 
+## The rig goes back before the measurement (issue 1580)
+
+- `youtube_leg_handover` (after the last rig read, before the gate) waits for the prefetch and the VOD id,
+  copies the restreamer-input capture to dev2 and deletes it on the stream box. rc 0: recording-e2e.sh runs
+  `cleanup` and `rig-lease-release.sh`, then the gate measures on dev2 (~50 min) without the lease.
+- rc 1 (no VOD after 300 s, no recording on dev2, a crash): the old order, the gate runs under the lease.
+- **A new step that reads the rig goes BEFORE the handover.** After it another project may hold the rig.
+- `cleanup` after a handover must not purge dev2 (the gate needs it); `youtube_leg_late_purge`, on
+  cleanup's second call, does that for a run cancelled inside the gate.
+
 ## Tests
 
 `test_av_gate_session_1404.py` (a fake `sshpass` RUNS the remote bash with real curl against a fake
