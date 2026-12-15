@@ -17,13 +17,20 @@ served by the sampler itself on strih-snv (`scripts/program_audio_sampler.py` +
 route `http://dev1:8890/program-audio.json` was retired on 8.10.2026 (issue 1404).
 
 The dev1 serve dir:
-  * defaults to `$XDG_RUNTIME_DIR/rig-lease-serve` (`/run/user/<uid>`: tmpfs, 0700, this user only),
-    `$RIG_LEASE_SERVE_DIR` overrides it for the server and the mirror alike. tmpfs: the mirror
-    rewrites a multi-MB file every 10 s, which must not wear dev1's SSD. 0700: no other account on
-    dev1 can plant a file restreamer's gate would trust (the marker CSV);
+  * is `$RIG_LEASE_SERVE_DIR` (the server and the mirror alike), else `/var/lib/rig-lease/serve`
+    (issue 1603, dcontroller#259 step 2), beside the lockdir in the parent two accounts share
+    through a per-uid ACL (airuleset#1485): the lease server moves to the dcontroller account, the
+    marker mirror stays camera-box's (newlevel). The units set `/run/rig-lease/serve`, the tmpfs twin
+    with the same ACL (`/etc/tmpfiles.d/rig-lease.conf`): the mirror rewrites a multi-MB file every
+    10 s, which must not wear dev1's SSD. It used to be the account's runtime dir (`/run/user/<uid>`,
+    0700), which the other account cannot read;
   * is NEVER the lease dir or inside it: the lease dir's mere existence means `held=true`
     (`scripts/rig_lease_state.py`), so a writer's `mkdir -p` there would fake a held lease;
-  * is served only file by file: a file another user owns is never served (`owned_by_me`).
+  * is served only file by file, opened without following a symlink: a file is served when
+    `rig_lease_trust` trusts it (this account's or root's, or the other lease account's in a dir no
+    outsider can write; never a world-writable one). No account outside the lease can plant a file
+    restreamer's gate would trust (the marker CSV); a symlink planted by the other account never
+    serves this account's own files (its token).
 
 This module is stdlib-only on purpose: the lease server is a coordination endpoint and must not
 gain a numpy dependency (the sampler's analysis lives in `program_audio.py`).
@@ -41,16 +48,27 @@ import tempfile
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler
 
+import rig_lease_trust as rlt
+
 SERVE_DIR_ENV = "RIG_LEASE_SERVE_DIR"
-SERVE_DIR_NAME = "rig-lease-serve"
-DEFAULT_LEASE_DIR = "/var/tmp/rig-lease"  # scripts/lib/rig-lease.sh: ${RIG_LEASE_DIR:-/var/tmp/rig-lease}
+DEFAULT_LEASE_DIR = "/var/lib/rig-lease/lock"  # scripts/lib/rig-lease.sh: ${RIG_LEASE_DIR:-/var/lib/rig-lease/lock}
+DEFAULT_SERVE_DIR = "/var/lib/rig-lease/serve"  # beside the lockdir, never inside it
+# issue 1603: in a parent with a default ACL (dev1's /var/lib/rig-lease, /run/rig-lease) the serve dir is
+# shared with the other lease account, and the create mode's group bits become the ACL mask (0700 would
+# lock it out). Anywhere else nobody else needs it: 0700, as before (0770 there would be a plain group
+# that serve_dir_problem refuses). Never a world bit.
+SERVE_DIR_MODE_SHARED = 0o770
+SERVE_DIR_MODE_PRIVATE = 0o700
 MARKERS_NAME = "rig-qpsk-markers.csv"
 PROGRAM_AUDIO_NAME = "program-audio.json"
+# O_NOFOLLOW: a symlink at a served name is an ELOOP error, never its target; O_NONBLOCK: a planted FIFO
+# never blocks a server thread.
+_READ_FLAGS = os.O_RDONLY | os.O_CLOEXEC | getattr(os, "O_NOFOLLOW", 0) | os.O_NONBLOCK
 
 
 def runtime_serve_dir(env_var: str, name: str) -> str:
     """$<env_var>, else <name> in the user's runtime tmpfs dir ($XDG_RUNTIME_DIR, else
-    /run/user/<uid>). One rule for the dev1 lease server's serve dir and the sampler's own."""
+    /run/user/<uid>). The program-audio sampler's own serve dir on strih-snv."""
     if os.environ.get(env_var):
         return os.environ[env_var]
     runtime = os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.geteuid()}"
@@ -58,8 +76,9 @@ def runtime_serve_dir(env_var: str, name: str) -> str:
 
 
 def default_serve_dir() -> str:
-    """The dev1 lease server's (and the marker mirror's) serve dir."""
-    return runtime_serve_dir(SERVE_DIR_ENV, SERVE_DIR_NAME)
+    """The dev1 lease server's (and the marker mirror's) serve dir: $RIG_LEASE_SERVE_DIR, else
+    /var/lib/rig-lease/serve."""
+    return os.environ.get(SERVE_DIR_ENV) or DEFAULT_SERVE_DIR
 
 
 def default_lease_dir() -> str:
@@ -83,28 +102,29 @@ def owned_by_me(st: os.stat_result) -> bool:
 
 def serve_dir_problem(serve_dir: str, lease_dir: str) -> str | None:
     """Why a WRITER must not use `serve_dir` (inside the lease dir; an existing path that is not a
-    directory, owned by another user, or writable by group/others), else None."""
+    directory, or one an account outside the lease could write: `rig_lease_trust.dir_problem`), else
+    None. issue 1603: group bits (the ACL mask of the shared parent) and an owner that is the other
+    lease account are fine; a plain group-writable or a world-writable dir never is."""
     inside = serve_dir_inside_lease(serve_dir, lease_dir)
     if inside:
         return inside
     if not os.path.lexists(serve_dir):
         return None
-    st = os.stat(serve_dir)
-    if not stat.S_ISDIR(st.st_mode):
-        return f"serve dir {serve_dir} is not a directory"
-    if not owned_by_me(st):
-        return f"serve dir {serve_dir} is owned by uid {st.st_uid}, not this user ({os.geteuid()})"
-    if st.st_mode & 0o022:
-        return f"serve dir {serve_dir} is writable by group/others (mode {stat.S_IMODE(st.st_mode):o})"
-    return None
+    problem = rlt.path_dir_problem(serve_dir)
+    return f"serve dir {serve_dir} {problem}" if problem else None
 
 
 def ensure_serve_dir(serve_dir: str, lease_dir: str) -> None:
-    """Create `serve_dir` 0700 if missing; raise ValueError with the reason when it is unusable."""
+    """Create `serve_dir` if missing (SERVE_DIR_MODE_SHARED under a parent with a default ACL, else
+    SERVE_DIR_MODE_PRIVATE); raise ValueError with the reason when it is unusable."""
     problem = serve_dir_problem(serve_dir, lease_dir)
     if problem:
         raise ValueError(problem)
-    os.makedirs(serve_dir, mode=0o700, exist_ok=True)
+    if not os.path.isdir(serve_dir):
+        parent = os.path.dirname(os.path.abspath(serve_dir))
+        os.makedirs(parent, exist_ok=True)
+        shared = rlt.has_acl(parent, rlt.DEFAULT_ACL)
+        os.makedirs(serve_dir, mode=SERVE_DIR_MODE_SHARED if shared else SERVE_DIR_MODE_PRIVATE, exist_ok=True)
     problem = serve_dir_problem(serve_dir, lease_dir)
     if problem:
         raise ValueError(problem)
@@ -149,18 +169,28 @@ def write_bytes_atomic(path: str, data: bytes, mode: int = 0o644) -> None:
 
 def read_mirror(path: str, now_epoch: float) -> tuple[bytes, int] | None:
     """The mirrored file's bytes + its age in whole seconds (now - mtime = since the mirror last
-    received new rows), or None while it is absent or owned by another user. Bytes, owner and
-    mtime come from the SAME open file (fstat), so a concurrent rename cannot mix two files. Any
-    other OSError (a directory in its place, a permission error) propagates to the caller."""
+    received new rows), or None while it is absent or not trusted (`rig_lease_trust`: world-writable,
+    or another account's in a dir an outsider could write). Bytes, owner and mtime come from the SAME
+    open file (fstat), so a concurrent rename cannot mix two files. It is opened O_NOFOLLOW (a symlink
+    is an ELOOP OSError, never its target) and O_NONBLOCK (a planted FIFO never blocks). Any other
+    OSError (a symlink, a directory or another non-regular file in its place, a permission error)
+    propagates to the caller."""
     try:
-        fh = open(path, "rb")
+        fd = os.open(path, _READ_FLAGS)
     except FileNotFoundError:
         return None  # absent: the server answers 404 (the documented contract)
-    with fh:
-        st = os.fstat(fh.fileno())
-        if not owned_by_me(st):
+    try:
+        # every check on the raw fd: os.fdopen of a directory raises without closing the fd it got,
+        # and the unattended server would leak one per GET
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
+            raise OSError(f"{path} is not a regular file")
+        if rlt.opened_file_problem(fd, path):
             return None
-        data = fh.read()
+        with os.fdopen(os.dup(fd), "rb") as fh:
+            data = fh.read()
+    finally:
+        os.close(fd)
     return data, max(0, int(now_epoch - st.st_mtime))
 
 

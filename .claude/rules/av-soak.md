@@ -305,7 +305,7 @@ touching a broadcast, an unreadable rig or a recording the soak cannot prove is 
 retrying an unreadable read) and cleanup with
 fakes behind the seams `AV_SOAK_OBS_DIR`,
 `AV_SOAK_STRIH_DECODE`, `AV_SOAK_STREAM_DECODE`, `PROBE_BIN_DIR`, a fake `sshpass`/`curl` on PATH,
-and a tmp `RIG_LEASE_DIR` + `CAMERA_BOX_RIG_HEARTBEAT` -- NEVER the real `/var/tmp/rig-lease`, an
+and a tmp `RIG_LEASE_DIR` + `CAMERA_BOX_RIG_HEARTBEAT` -- NEVER the real `/var/lib/rig-lease/lock`, an
 E2E may hold it), `bash -n`, `shellcheck -S warning scripts/av-soak.sh scripts/lib/av-soak.sh
 scripts/lib/av-soak-leftovers.sh` (never `-x`); the test rig sets `AV_SOAK_BROADCAST_RETRY_S=0`.
 The harness's fake `program-scene` reads `FAKE_STRIH_PROGRAM` for the strih snapshot, and the

@@ -21,9 +21,19 @@ ExecStart=/usr/bin/python3 %h/devel/camera-box/scripts/rig-lease-server.py --bin
 Restart=on-failure
 RestartSec=5
 
-# EnvironmentFile is OPTIONAL (leading `-`): RIG_LEASE_DIR / RIG_LEASE_STALE_SECS both already
-# default correctly (see scripts/rig-lease-server.py's own doc comment) -- this file only matters
-# if a future deploy ever needs to override them without editing the unit.
+# issue 1603 (dcontroller#259 step 2): the lease lives in dev1's /var/lib/rig-lease, which camera-box's
+# account (newlevel) and the dcontroller lease server share through a per-uid ACL (airuleset#1485); the
+# marker mirror writes the served file into the tmpfs twin /run/rig-lease (rig-marker-mirror.service
+# names the same serve dir). The code defaults to the same lockdir; both are spelled out so the unit
+# says where it reads. This unit is stopped and disabled at the cutover to the dcontroller account
+# (.claude/rules/rig-lease-http.md, "The cutover to the dcontroller account").
+Environment=RIG_LEASE_DIR=/var/lib/rig-lease/lock
+Environment=RIG_LEASE_SERVE_DIR=/run/rig-lease/serve
+# No UMask=: under the default ACL the kernel does not apply the umask; the create modes in the code
+# (0666 / 0660 files, 0777 / 0770 dirs) keep the ACL mask open for the other lease account.
+
+# EnvironmentFile is OPTIONAL (leading `-`): only for an override on one box without editing the unit
+# (e.g. RIG_LEASE_STALE_SECS).
 EnvironmentFile=-%h/.config/environment.d/rig-lease-server.conf
 
 # Logging
@@ -31,17 +41,16 @@ StandardOutput=journal
 StandardError=journal
 SyslogIdentifier=rig-lease-server
 
-# Security hardening: a stdlib HTTP server that reads RIG_LEASE_DIR (/var/tmp/rig-lease by default)
-# and, since issue 1432, writes it only through scripts/lib/rig-lease.sh on an authenticated POST
-# (bearer token in the 0600 file ~/.config/camera-box/rig-lease-token, read-only under ProtectHome).
+# Security hardening: a stdlib HTTP server that reads RIG_LEASE_DIR (/var/lib/rig-lease/lock) and,
+# since issue 1432, writes it only through scripts/lib/rig-lease.sh on an authenticated POST (bearer
+# token in the 0600 file ~/.config/camera-box/rig-lease-token, read-only under ProtectHome).
 #
 # PrivateTmp MUST stay "no" (declared intent -- see the VERIFIED-INERT note below for why it does
-# not currently DO anything on dev1): systemd's PrivateTmp namespaces BOTH /tmp AND /var/tmp, and
-# RIG_LEASE_DIR lives under /var/tmp/rig-lease, the SAME host path scripts/lib/rig-lease.sh writes
-# to from the E2E gate (a completely separate, non-systemd process). PrivateTmp=yes would put this
-# server in its OWN private /var/tmp, permanently isolated from the real lockdir -- it would always
-# report held=false regardless of the actual lease state, IF mount-namespacing were actually
-# engaging (see below, it currently is not). Never flip PrivateTmp to "yes" regardless.
+# not currently DO anything on dev1): systemd's PrivateTmp namespaces BOTH /tmp AND /var/tmp. Since
+# issue 1603 neither the lease nor the serve dir is under /tmp or /var/tmp, so it no longer touches
+# them; it stays "no" so a later move of either into /var/tmp (the lease's old place) can never put
+# this server in its OWN private copy, isolated from the real lockdir -- it would always report
+# held=false regardless of the actual lease state. Never flip PrivateTmp to "yes" regardless.
 #
 # VERIFIED-INERT ON DEV1 TODAY (#1277 review, live-checked): as a `--user` unit under dev1's
 # current kernel policy (`kernel.apparmor_restrict_unprivileged_userns=1`, systemd 255, Ubuntu

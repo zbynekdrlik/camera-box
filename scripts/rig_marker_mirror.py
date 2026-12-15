@@ -242,11 +242,18 @@ def _stop_process(proc: subprocess.Popen) -> None:
 class _Mirror:
     """The served file and the write rule shared by every connection."""
 
-    def __init__(self, target: str, write_interval_s: float, on_write):
+    def __init__(self, target: str, write_interval_s: float, on_write, log: Callable[[str], None] = log):
         self.target = target
         self.write_interval_s = write_interval_s
         self.on_write = on_write
-        found = rsf.read_mirror(target, time.time()) if os.path.lexists(target) else None
+        try:
+            found = rsf.read_mirror(target, time.time()) if os.path.lexists(target) else None
+        except OSError as exc:
+            # issue 1603: the serve dir is shared with the other lease account; a symlink (never
+            # followed) or another non-regular file at the served name is replaced by the first write
+            # (the rename replaces the entry itself), never a crash loop of the service
+            log(f"rig-marker-mirror: {target} is not a served copy ({exc}) -- replacing it at the first write")
+            found = None
         self.served = found[0] if found else None
 
     def maybe_write(self, mlog: MarkerLog, now: float, last_write: float, force: bool = False) -> float:
@@ -375,7 +382,7 @@ def run(host: str, serve_dir: str, *, remote_path: str = REMOTE_PATH,
         on_write: Callable[[bytes], None] | None = None) -> int:
     """The mirror loop (see the module doc). Returns 0 when stopped (signal / max_runtime_s)."""
     rsf.ensure_serve_dir(serve_dir, rsf.default_lease_dir())
-    mirror = _Mirror(os.path.join(serve_dir, rsf.MARKERS_NAME), write_interval_s, on_write)
+    mirror = _Mirror(os.path.join(serve_dir, rsf.MARKERS_NAME), write_interval_s, on_write, log)
     started = clock()
 
     def out_of_time() -> bool:
@@ -436,7 +443,7 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="issue 1404 -- mirror cam2's QPSK marker log to :8890")
     ap.add_argument("--host", required=True, help="cam2's address (rig-marker-mirror.sh: camera_resolve cam2)")
     ap.add_argument("--serve-dir", default=rsf.default_serve_dir(),
-                    help=f"default ${rsf.SERVE_DIR_ENV} or $XDG_RUNTIME_DIR/rig-lease-serve; never the lease dir")
+                    help=f"default ${rsf.SERVE_DIR_ENV} or {rsf.DEFAULT_SERVE_DIR}; never the lease dir")
     ap.add_argument("--remote-path", default=REMOTE_PATH)
     ap.add_argument("--write-interval", type=float, default=WRITE_INTERVAL_S)
     ap.add_argument("--max-runtime", type=float, default=None, help="stop after N seconds (tests)")

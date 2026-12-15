@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """#1277 -- read-only HTTP exposure of the #830 cross-repo rig lease on dev1 (port 8890).
 
-WHY: `scripts/lib/rig-lease.sh`'s lockdir contract (`/var/tmp/rig-lease/`) assumes both lease
+WHY: `scripts/lib/rig-lease.sh`'s lockdir contract (`/var/lib/rig-lease/lock/`) assumes both lease
 participants run ON dev1's local filesystem. That is true for camera-box's own
 full-path-e2e.yml runner, but FALSE for restreamer's OBS-driving E2E jobs, which run on the
 Windows STREAM box as a SYSTEM-level self-hosted runner -- a completely different
@@ -30,9 +30,9 @@ contract for restreamer#349: `.claude/rules/rig-lease-http.md`.
   GET /rig-qpsk-markers.csv -> issue 1404: cam2's QPSK marker log as mirrored into the SERVE dir by
                           the rig-marker-mirror service (complete rows, text/csv), with
                           `X-Mirror-Age-S` = whole seconds since the mirror last received new rows;
-                          404 while absent, unreadable or owned by another user. HEAD -> the same
-                          status + headers, no body. Read from `--serve-dir` (default
-                          $RIG_LEASE_SERVE_DIR or $XDG_RUNTIME_DIR/rig-lease-serve,
+                          404 while absent, unreadable or not trusted (rig_lease_trust). HEAD -> the
+                          same status + headers, no body. Read from `--serve-dir` (default
+                          $RIG_LEASE_SERVE_DIR or /var/lib/rig-lease/serve,
                           scripts/rig_serve_files.py) -- NEVER the lease dir, whose mere existence
                           means held=true. Without a serve dir (the old make_server() call shape)
                           the route is a plain 404.
@@ -62,7 +62,9 @@ Usage:
 
 `--lease-dir` defaults to `$RIG_LEASE_DIR` (matching scripts/lib/rig-lease.sh's own env override,
 so both halves of the #830 contract read the exact same env-overridable path) or
-`/var/tmp/rig-lease`. `--stale-secs` defaults to `$RIG_LEASE_STALE_SECS` (matching
+`/var/lib/rig-lease/lock` (issue 1603, dcontroller#259 step 2: the parent `/var/lib/rig-lease` is
+shared by the two lease accounts through a per-uid ACL, airuleset#1485). `--stale-secs` defaults to
+`$RIG_LEASE_STALE_SECS` (matching
 scripts/rig-busy-gate.sh's own override) or 5400 (scripts/rig_lease_state.DEFAULT_STALE_SECS).
 """
 from __future__ import annotations
@@ -90,7 +92,7 @@ DEFAULT_PORT = 8890
 
 def _default_lease_dir() -> str:
     # One default for this server and the issue-1404 writers: an EMPTY $RIG_LEASE_DIR means the
-    # default, exactly like scripts/lib/rig-lease.sh's ${RIG_LEASE_DIR:-/var/tmp/rig-lease}.
+    # default, exactly like scripts/lib/rig-lease.sh's ${RIG_LEASE_DIR:-/var/lib/rig-lease/lock}.
     return rsf.default_lease_dir()
 
 
@@ -142,7 +144,7 @@ class RigLeaseHandler(rsf.ReadOnlyHandler):
     # version in the Server header) is rig_serve_files.ReadOnlyHandler, shared with the program-audio
     # sampler's own endpoint (issue 1404). Overridden per-instance by make_server() via a bound
     # subclass -- see make_server() below.
-    lease_dir = "/var/tmp/rig-lease"
+    lease_dir = rsf.DEFAULT_LEASE_DIR
     stale_secs = rls.DEFAULT_STALE_SECS
     # issue 1404: the dir the mirrored marker file is served from; None = that route is a 404.
     serve_dir = None
@@ -243,7 +245,7 @@ def main(argv=None) -> int:
     parser.add_argument("--port", type=int, default=DEFAULT_PORT, help=f"listen port (default {DEFAULT_PORT})")
     parser.add_argument(
         "--lease-dir", default=_default_lease_dir(),
-        help="lockdir to read (default $RIG_LEASE_DIR or /var/tmp/rig-lease)",
+        help=f"lockdir to read (default $RIG_LEASE_DIR or {rsf.DEFAULT_LEASE_DIR})",
     )
     parser.add_argument(
         "--stale-secs", type=int, default=_default_stale_secs(),
@@ -252,7 +254,7 @@ def main(argv=None) -> int:
     parser.add_argument(
         "--serve-dir", default=rsf.default_serve_dir(),
         help="dir of the issue-1404 served marker file (default $RIG_LEASE_SERVE_DIR or "
-             "$XDG_RUNTIME_DIR/rig-lease-serve); never the lease dir",
+             f"{rsf.DEFAULT_SERVE_DIR}); never the lease dir",
     )
     parser.add_argument(
         "--token-file", default=rlw.default_token_file(),

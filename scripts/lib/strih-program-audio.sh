@@ -85,6 +85,7 @@ STRIH_PROGRAM_AUDIO_FILES=(
   scripts/program_audio_ndi_url.py
   scripts/program_audio_sampler.py
   scripts/rig_serve_files.py
+  scripts/rig_lease_trust.py
   scripts/obs_fleet_table.py
   scripts/lib/obs-fleet.sh
   scripts/dantesync_fleet.py
