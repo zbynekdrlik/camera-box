@@ -423,11 +423,6 @@ jobs:
           [ -S "$sock" ] || { echo "no systemd --user manager: $sock missing after 60 s" >&2; exit 1; }
           echo "XDG_RUNTIME_DIR=/run/user/$(id -u)" >> "$GITHUB_ENV"
 
-      # issue 1597: the list is checked here, in its own step: a failing $(...) inside the pytest run line
-      # would not stop bash, and an empty file list makes pytest run the whole directory.
-      - name: List this shard's test files
-        run: python3 scripts/ci_pytest_shard.py tests/python ${{ matrix.shard }} 2 > /dev/null
-
       - name: Run harness unit tests (#149 self-verify guard)
         # PYTEST_DISABLE_PLUGIN_AUTOLOAD keeps the run hermetic (no third-party
         # pytest plugins). These tests pin the obs_phase2 self-verify guard that
@@ -437,7 +432,12 @@ jobs:
         # systemd --user panel-scope test, issue 1465) stay serial among themselves.
         env:
           PYTEST_DISABLE_PLUGIN_AUTOLOAD: "1"
-        run: python -m pytest -p xdist -n auto --dist loadfile -v $(python3 scripts/ci_pytest_shard.py tests/python ${{ matrix.shard }} 2)
+        # issue 1597: the shard's list is captured first: under the step's `bash -e` a refused list (the
+        # script exits 2 / 3, never printing an empty one) ends the step before pytest, which given no file
+        # would run the whole directory.
+        run: |
+          files="$(python3 scripts/ci_pytest_shard.py tests/python ${{ matrix.shard }} 2)"
+          python -m pytest -p xdist -n auto --dist loadfile -v $files
 
   # issue 1597: main's branch protection requires the check "Python harness tests"; the matrix above
   # reports "Python harness tests (K/2)". This job carries the required name and passes only when every
