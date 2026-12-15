@@ -32,7 +32,8 @@ OLD_UUID = "565ed2bb-cc72-31b4-88bb-d937e55c3c2d"
 
 
 def _facts(tmp_path, **kv):
-    """A copy of the box facts with stream-snv's KEY=value lines set (the leg on VLAN 70 by default)."""
+    """A copy of the box facts with stream-snv's KEY=value lines set (the leg on VLAN 70 by default, its Dante leg
+    address the DHCP one these tests were written for unless a test names another)."""
     import shutil
     d = tmp_path / "boxes"
     if not d.exists():
@@ -41,6 +42,9 @@ def _facts(tmp_path, **kv):
     t = f.read_text()
     kv.setdefault("STRIH_PROGRAM_VBAN_LEG", "vlan:70")
     for k, v in fk.STREAM_SNV_PRE_1502_NIC.items():  # the 9.11 box: the onboard rig NIC, before issue 1502
+        kv.setdefault(k, v)
+    # issue 1584: stream-snv's committed leg is static since 15.12.2026; the move below is the DHCP one (issue 1553)
+    for k, v in fk.STREAM_SNV_PRE_1584.items():
         kv.setdefault(k, v)
     for k, v in kv.items():
         t, n = re.subn(r"(?m)^%s=.*$" % k, "%s=%s" % (k, v), t)

@@ -496,7 +496,12 @@ PP_PRE_1536 = {
 # their copy carries strih-snv's pre-1584 DHCP fact; tests/python/test_dante_leg_static_1584.py edits it to
 # `static:` and pins the static form.
 STRIH_SNV_PRE_1584 = {"STRIH_PROGRAM_VBAN_LEG_ADDR": DANTE_SUBNET}
-BOXES = Path(__file__).resolve().parent.parent.parent / "scripts" / "strih-boxes"
+# issue 1584: stream-snv followed on 15.12.2026 (`static:10.77.7.24/24`). The issue-1495 NIC-leg -> VLAN-leg move
+# tests (test_vban_leg_nic_to_vlan_1495.py, test_vban_leg_move_1495.py) replay that move with the DHCP Dante leg
+# the box had after issue 1553, so their copy carries this pre-1584 DHCP fact; their static-leg variants name
+# `static:` explicitly.
+STREAM_SNV_PRE_1584 = {"STRIH_PROGRAM_VBAN_LEG_ADDR": DANTE_SUBNET}
+BOXES =Path(__file__).resolve().parent.parent.parent / "scripts" / "strih-boxes"
 
 
 def pre_1495_boxes(dest):
