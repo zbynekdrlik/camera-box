@@ -20,6 +20,9 @@ from pathlib import Path
 import mediabox_manifest as mm
 
 APP_DIR = "/etc/mediabox"
+# The services no operator switches off: installed but masked or not running is a fault. The other ones have
+# their own on/off (contract v2 section 3) or follow the rig mode, so only their installation is graded here.
+ALWAYS_ON = ("dsync", "mediabox-status")
 
 
 def clean(value, limit=200):
@@ -38,13 +41,13 @@ def without_lease(ident):
 
 
 def parse_block(text):
-    """(`KEY` -> value, [(service, unit, load state)])."""
+    """(`KEY` -> value, [(service, unit, load state, active state)])."""
     facts, units = {}, []
     for line in text.splitlines():
         key, _, value = line.partition(" ")
         if key == "UNIT":
             words = value.split()
-            if len(words) == 3:
+            if len(words) == 4:
                 units.append(tuple(words))
         elif key:
             facts.setdefault(key, value.strip())
@@ -97,19 +100,25 @@ def grade(block, name, want_manifest, want_ident, want_unit_sha, want_sha=None, 
         f"mediabox-status is {clean(enabled)} / {clean(active)}, want enabled / active")
 
     # every declared service: its units on the box, whatever the agent says
-    seen = {(sid, unit): load for sid, unit, load in units}
+    seen = {(sid, unit): states for sid, unit, *states in units}
+    every = True
     for svc in want_manifest["services"]:
         for unit in svc["units"]:
-            load = seen.get((svc["id"], unit), "unread")
+            load, running = seen.get((svc["id"], unit), ("unread", "unread"))
             if load == "loaded":
+                # the agent's own state is the row above
+                if svc["id"] in ALWAYS_ON and unit != "mediabox-status.service" and running != "active":
+                    rows.append(("FAIL", f"{name} declares {svc['id']}, but {unit} is {clean(running)}, want active"))
                 continue
+            every = False
             if load == "masked":
-                rows.append(("NOTE", f"{name} declares {svc['id']}, and its unit {unit} is masked on the box"))
+                rows.append(("FAIL" if svc["id"] in ALWAYS_ON else "NOTE",
+                             f"{name} declares {svc['id']}, and its unit {unit} is masked on the box"))
             elif load == "unreadable":
                 rows.append(("NOTE", f"{svc['id']}: whether {unit} is installed cannot be read by this login"))
             else:
                 rows.append(("FAIL", f"{name} declares {svc['id']}, but its unit {unit} is not installed ({clean(load)})"))
-    if not any(r[0] == "FAIL" and " its unit " in r[1] for r in rows):
+    if every:
         rows.append(("OK", "every declared service is installed: " + " ".join(s["id"] for s in want_manifest["services"])))
 
     rows.extend(grade_api(facts.get("API", ""), want_manifest, want_ident))

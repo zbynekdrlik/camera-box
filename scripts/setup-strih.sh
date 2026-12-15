@@ -94,7 +94,7 @@ fi
 
 [ "${EUID:-$(id -u)}" -eq 0 ] || fail "run as root (sudo)"
 strih_recordings_keep_off || fail "issue 1565: the recordings rule could not be turned off (above)"   # first; on again only as the last action
-mediabox_status_setup_precheck || fail "issue 1602: no mediabox-status binary for this box (above); nothing was installed, the recordings rule stays off until a full run"
+mediabox_status_setup_precheck || fail "issue 1602: no usable mediabox-status binary for this box (above); nothing was installed, the recordings rule stays off until a full run"
 
 # issue 1357: the FIRST action, before any apt-get -- apt-get waits up to 10 min for a background apt
 # run's dpkg lock instead of failing at once (the shared baseline drop-in; setup-imag.sh runs it too).

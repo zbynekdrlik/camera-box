@@ -127,19 +127,23 @@ drop would wait for a read hung on its file).
 - **One on-box program** (`mediabox_status_program`, `scripts/lib/mediabox-status.sh`): it compares every file,
   writes only what differs, and restarts only on a change (`RESULT-BOX: changed=none` on an unchanged box). It
   reads the root mode: `ro` = one rw window with the shared verified close. The service is stopped BEFORE the
-  first write: a replaced running binary keeps the read-only root open.
+  first write whenever systemd knows it, never by `is-active`: a replaced running binary keeps the read-only
+  root open, and a crash-looping agent reads `activating`.
 - `/etc/mediabox/mediabox-status.release` records the binary's sha256 and its source (run, branch, commit).
 - `--apply` on a camera box (`<venue>-cams`) or an OBS box (the box's own atom) takes the rig lease and refuses
   while strih or stream records or streams; `--force-live` skips both. A display box is no rig resource.
-- **Setup:** `setup-device.sh` `[mediabox-status]` writes + enables, never starts; `setup-strih.sh` 16n runs the
-  live program. Both ask for the binary before they install anything (setup-strih right after its recordings rule is off): `--mediabox-status-binary` /
+- **Setup:** `setup-device.sh` `[mediabox-status]` writes + enables, never starts (an agent
+  whose binary changes is stopped and starts at the next boot); `setup-strih.sh` 16n runs the
+  live program. Both fetch AND check the binary before they install anything
+  (setup-device before the rw remount, setup-strih right after its recordings rule is off) and install that file: `--mediabox-status-binary` /
   `MEDIABOX_STATUS_BINARY`, else gh + `GH_TOKEN`, else the installed, recorded binary stays. A fresh box without
   gh needs the file staged from dev1, or (an OBS box) the deploy command first.
 - **Verify:** `verify-device.sh` (bf), `verify-strih.sh` 46 and `--verify` share ONE grader,
   `scripts/mediabox_status_grade.py`. It asks the BOX for every unit of every service the fact declares, never
   the agent: a unit that is not installed is a FAIL naming the service and the unit. Declaring a service in
-  `scripts/mediabox-boxes/` therefore fails verify until it is installed. A masked unit, a home the login may
-  not read and the agent's own warnings are NOTEs.
+  `scripts/mediabox-boxes/` therefore fails verify until it is installed. `dsync` and `mediabox-status` are never
+  switched off (`ALWAYS_ON`): masked or not active is a FAIL. Another masked unit, a home the login may not read
+  and the agent's own warnings are NOTEs; "every declared service is installed" needs every unit `loaded`.
 - **The Dante lease hook** `62-mediabox-dante-lease` (`scripts/mediabox-dante-lease.py`, a NetworkManager
   dispatcher script) is installed only where the strih fact says `dhcp:<net>`. It puts the one address the box
   holds in that subnet into `machine.json`. The install and the grader compare the identity WITHOUT that

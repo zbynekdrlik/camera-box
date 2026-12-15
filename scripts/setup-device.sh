@@ -616,10 +616,6 @@ CAMBOX_INTERCOM_MODE="$(cambox_intercom_mode "$CAMERA_NAME")" \
 cambox_intercom_setup_precheck "$CAMBOX_INTERCOM_MODE" "$HERE/.." "$CAMERA_NAME" \
     || fail "the intercom mode '${CAMBOX_INTERCOM_MODE}' of ${CAMERA_NAME} cannot be applied by setup (issue 1566)"
 
-# issue 1602: the machine service's binary must be at hand before anything is written.
-mediabox_status_setup_precheck "${MEDIABOX_STATUS_BINARY:-}" \
-    || fail "no mediabox-status binary for ${CAMERA_NAME}: pass --mediabox-status-binary <path> (above, issue 1602)"
-
 case "$RIG_MODE_ARG" in
     test | event) ;;
     *) fail "--rig-mode must be test or event (got '$RIG_MODE_ARG') -- the bkshading relay enable-state follows it (issue 808)" ;;
@@ -654,6 +650,11 @@ fi
 # staged on the box -- never a half-provisioned box that dies at that sub-step.
 [ -f "$CAMBOX_EGRESS_PACING_UNIT_SRC" ] \
     || fail "missing $CAMBOX_EGRESS_PACING_UNIT_SRC -- stage the repo's scripts/ AND systemd/ dirs together before running setup-device.sh (issue 1242)"
+
+# issue 1602: the machine service's binary is fetched and checked HERE, before the rw remount and the first
+# write; the [mediabox-status] sub-step installs this very file.
+mediabox_status_setup_precheck "${MEDIABOX_STATUS_BINARY:-}" "$CI_RUN_ID_ARG" \
+    || fail "no usable mediabox-status binary for ${CAMERA_NAME}: pass --mediabox-status-binary <path> (above, issue 1602)"
 
 # =============================================================================
 # #1289: ensure root is writable BEFORE the first filesystem write of any kind -- a no-op on a
@@ -1810,12 +1811,13 @@ echo "  Installed: $CAMBOX_TALLY_BIN_PATH + ${CAMBOX_TALLY_SERVICE_NAME}.service
 # =============================================================================
 # [mediabox-status]: the machine service on :8893 (issue 1602, unnumbered sub-step, ENABLE-only)
 # =============================================================================
-# The binary (--mediabox-status-binary, else the CI artifact of --run / the newest main run), its unit, and
+# The binary the precheck made ready (--mediabox-status-binary, else the CI artifact of --run / the newest main
+# run), its unit, and
 # /etc/mediabox/machine.json + services.json generated from this box's fact. In the rw window, before STEP 18;
 # verify-device.sh (bf) grades it after the reboot (scripts/lib/mediabox-status.sh).
 echo ""
 echo -e "${GREEN}[mediabox-status] Installing the machine service (issue 1602)...${NC}"
-mediabox_status_setup "$HERE/.." "$CAMERA_NAME" enable "${MEDIABOX_STATUS_BINARY:-}" "$CI_RUN_ID_ARG" \
+mediabox_status_setup "$HERE/.." "$CAMERA_NAME" enable \
     || fail "mediabox-status could not be installed (above, issue 1602)"
 
 # =============================================================================

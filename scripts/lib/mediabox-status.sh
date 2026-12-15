@@ -54,13 +54,19 @@ mediabox_status_fetch() {
   printf 'ci-run %s %s %s\n' "$run" "$head" "${sha:0:12}" >"$dest/source"
 }
 
+# mediabox_status_is_elf FILE -> rc 0 for a Linux binary.
+mediabox_status_is_elf() {
+  local magic
+  magic="$(head -c 4 -- "$1" 2>/dev/null | tr -d '\0\177')" || return 1
+  [ "$magic" = ELF ]
+}
+
 # mediabox_status_stage ROOT BOX BINARY SOURCE STAGE -> STAGE (an existing directory) holds everything the box
 # gets, from the tree ROOT (its scripts/ + systemd/). rc 1 + a named line; BOX must have a fact.
 mediabox_status_stage() {
   local root="${1:?tree required}" box="${2:?box required}" bin="${3:?binary required}" src="${4:?source required}"
-  local st="${5:?stage required}" net magic sha
-  magic="$(head -c 4 -- "$bin" 2>/dev/null | tr -d '\0\177')" || magic=""
-  [ "$magic" = ELF ] || { echo "mediabox-status: $bin is no Linux binary" >&2; return 1; }
+  local st="${5:?stage required}" net sha
+  mediabox_status_is_elf "$bin" || { echo "mediabox-status: $bin is no Linux binary" >&2; return 1; }
   cp -- "$bin" "$st/mediabox-status" && chmod 0755 "$st/mediabox-status" || return 1
   sha="$(sha256sum "$st/mediabox-status")" || return 1
   src="${src//[$'\n\r']/ }"
@@ -119,6 +125,15 @@ mediabox_status_changes() {
   printf '%s\n' "${out# }"
 }
 
+# mediabox_status_stop -> stops the unit unless systemd knows none. Before every write that replaces the binary:
+# the replaced inode of a running agent keeps a read-only root writable (EBUSY). Never asked as `is-active`: a
+# crash-looping agent reads `activating`, and systemd would start it again inside the window.
+mediabox_status_stop() {
+  [ "$(systemctl show -p LoadState --value mediabox-status.service 2>/dev/null || true)" != not-found ] || return 0
+  systemctl stop mediabox-status.service \
+    || { echo "FAIL: [issue 1602] systemctl stop mediabox-status.service failed; nothing was changed" >&2; return 1; }
+}
+
 # mediabox_status_put STAGE ROOT CHANGES -> writes CHANGES (a rename in the target's directory), puts the
 # current Dante lease back into a rewritten machine.json, enables the unit. rc 1 + a named line.
 mediabox_status_put() {
@@ -147,7 +162,7 @@ mediabox_status_put() {
 mediabox_status_program() {
   local stage="${1:?stage required}"
   printf 'set -euo pipefail\n_ms_main() {\n_ms_stage=%q\n' "$stage"
-  declare -f ro_root_mount_mode _ms_items _ms_same mediabox_status_changes mediabox_status_put
+  declare -f ro_root_mount_mode _ms_items _ms_same mediabox_status_changes mediabox_status_stop mediabox_status_put
   cat <<'PROG'
 fail() { echo "FAIL: [issue 1602] $*" >&2; exit 1; }
 _ms_root="${MEDIABOX_STATUS_ROOT:-}"
@@ -168,11 +183,9 @@ if [ -z "$_ms_changed" ]; then
 fi
 _ms_mode="$(ro_root_mount_mode "$(findmnt -no OPTIONS / 2>/dev/null || true)")"
 case "$_ms_mode" in ro | rw) ;; *) fail "the root mount reads neither ro nor rw; nothing was changed" ;; esac
-_ms_was=no
-if systemctl is-active --quiet "$_ms_unit" >/dev/null 2>&1; then
-  _ms_was=yes
-  systemctl stop "$_ms_unit" || fail "systemctl stop $_ms_unit failed; nothing was changed"
-fi
+_ms_was=no   # whether a refused or failed install starts the old agent again; never whether to stop
+case "$(systemctl show -p ActiveState --value "$_ms_unit" 2>/dev/null || true)" in active | activating | reloading) _ms_was=yes ;; esac
+mediabox_status_stop || exit 1
 if [ "$_ms_mode" = ro ] && ! mount -o remount,rw /; then
   [ "$_ms_was" = no ] || systemctl start "$_ms_unit" || true
   fail "the rw remount was refused; nothing was changed"
@@ -239,7 +252,8 @@ while read -r _msg_id _msg_u _msg_w; do
       fi;
     done;
   fi;
-  echo "UNIT $_msg_id $_msg_u ${_msg_l:-unread}";
+  _msg_a=-; [ "$_msg_w" != - ] || _msg_a="$(systemctl show -p ActiveState --value "$_msg_u" 2>/dev/null || true)";
+  echo "UNIT $_msg_id $_msg_u ${_msg_l:-unread} ${_msg_a:-unread}";
 done <<<"$_msg_units";
 # shellcheck disable=SC2086
 echo "API $(curl -fsS $_msg_retry --max-time 5 "http://$_msg_ip:8893/api/status" 2>/dev/null | head -c 262144 | tr -d '\n' || true)";
@@ -284,53 +298,70 @@ mediabox_status_installed_ok() {
   grep -qsFx "sha256=${sha%% *}" "$pre/etc/mediabox/mediabox-status.release"
 }
 
-# mediabox_status_setup_precheck [BINARY] -> rc 0 when mediabox_status_setup will find a binary; the setup
-# scripts ask before they write anything.
+# mediabox_status_setup_precheck [BINARY] [RUN] -> fetches and checks the binary mediabox_status_setup will
+# install and keeps it in the directory MEDIABOX_STATUS_READY (binary + source). The setup scripts call it
+# before they install anything: a run without the artifact, a lane run or a failed lookup never leaves a
+# half-provisioned box. The binary: BINARY / MEDIABOX_STATUS_BINARY (a local file), else the CI artifact (RUN /
+# MEDIABOX_STATUS_RUN, else the newest usable main run) when gh and GH_TOKEN are here, else the installed one
+# when it is the recorded one (a re-run without a token keeps it and still renews the facts). Else rc 1.
+MEDIABOX_STATUS_READY=""
 mediabox_status_setup_precheck() {
-  local bin="${1:-${MEDIABOX_STATUS_BINARY:-}}"
-  if [ -n "$bin" ]; then
-    [ -f "$bin" ] || { echo "mediabox-status: no file $bin" >&2; return 1; }
-    return 0
-  fi
-  { command -v gh >/dev/null 2>&1 && [ -n "${GH_TOKEN:-}" ]; } || mediabox_status_installed_ok || {
-    echo "mediabox-status: no binary for this box: run scripts/mediabox-status-deploy.sh --apply on it from dev1 first, or stage the CI artifact $MEDIABOX_STATUS_ARTIFACT (gh run download <ci.yml run> -n $MEDIABOX_STATUS_ARTIFACT) and name the file (MEDIABOX_STATUS_BINARY)" >&2
+  local d
+  [ -z "$MEDIABOX_STATUS_READY" ] || return 0
+  d="$(mktemp -d)" || { echo "mediabox-status: mktemp failed" >&2; return 1; }
+  if ! _mediabox_status_ready_in "$d" "${1:-${MEDIABOX_STATUS_BINARY:-}}" "${2:-${MEDIABOX_STATUS_RUN:-}}"; then
+    rm -rf -- "$d"
     return 1
-  }
+  fi
+  MEDIABOX_STATUS_READY="$d"
 }
 
-# mediabox_status_setup ROOT BOX live|enable [BINARY] [RUN] -> the setup scripts' one call, as root ON the box.
-# The binary: BINARY / MEDIABOX_STATUS_BINARY (a local file), else the CI artifact (RUN / MEDIABOX_STATUS_RUN,
-# else the newest usable main run) when gh and GH_TOKEN are here, else the installed one when it is the
-# recorded one (a re-run without a token keeps it and still renews the facts). Else rc 1.
-# live = the whole program (restarts only on a change); enable = the files + enable, no start.
+# _mediabox_status_ready_in DIR BINARY RUN -> the body of the precheck: DIR/mediabox-status + DIR/source.
+_mediabox_status_ready_in() {
+  local d="$1" bin="$2" run="$3" pre="${MEDIABOX_STATUS_ROOT:-}" src
+  if [ -z "$bin" ] && command -v gh >/dev/null 2>&1 && [ -n "${GH_TOKEN:-}" ]; then
+    mediabox_status_fetch "$run" main "$d" || return 1
+  else
+    if [ -n "$bin" ]; then
+      [ -f "$bin" ] || { echo "mediabox-status: no file $bin" >&2; return 1; }
+      src="file ${bin##*/}"
+    elif mediabox_status_installed_ok; then
+      echo "  no gh / GH_TOKEN here: the installed, recorded mediabox-status stays"
+      bin="$pre/usr/local/bin/mediabox-status"
+      src="$(sed -n 's/^source=//p' "$pre/etc/mediabox/mediabox-status.release")" || return 1
+    else
+      echo "mediabox-status: no binary for this box: run scripts/mediabox-status-deploy.sh --apply on it from dev1 first, or stage the CI artifact $MEDIABOX_STATUS_ARTIFACT (gh run download <ci.yml run> -n $MEDIABOX_STATUS_ARTIFACT) and name the file (MEDIABOX_STATUS_BINARY)" >&2
+      return 1
+    fi
+    cp -- "$bin" "$d/mediabox-status" && printf '%s\n' "${src:-unnamed}" >"$d/source" || return 1
+  fi
+  mediabox_status_is_elf "$d/mediabox-status" || { echo "mediabox-status: ${bin:-the artifact of run $run} is no Linux binary" >&2; return 1; }
+}
+
+# mediabox_status_setup ROOT BOX live|enable [BINARY] [RUN] -> the setup scripts' one call, as root ON the box:
+# installs what the precheck made ready (run here when the caller did not).
+# live = the whole program (restarts only on a change); enable = the files + enable, no start: an agent whose
+# binary changes is stopped first and starts at the next boot.
 mediabox_status_setup() {
-  local root="${1:?tree required}" box="${2:?box required}" mode="${3:?mode required}"
-  local bin="${4:-${MEDIABOX_STATUS_BINARY:-}}" run="${5:-${MEDIABOX_STATUS_RUN:-}}" pre="${MEDIABOX_STATUS_ROOT:-}" w rc=0
-  w="$(mktemp -d)" || { echo "mediabox-status: mktemp failed" >&2; return 1; }
-  _mediabox_status_setup_in "$w" || rc=1
-  rm -rf -- "$w"
+  local root="${1:?tree required}" box="${2:?box required}" mode="${3:?mode required}" rc=0
+  mediabox_status_setup_precheck "${4-}" "${5-}" || return 1
+  _mediabox_status_setup_in "$MEDIABOX_STATUS_READY" || rc=1
+  rm -rf -- "$MEDIABOX_STATUS_READY"
+  MEDIABOX_STATUS_READY=""
   return "$rc"
 }
 
-# _mediabox_status_setup_in WORKDIR -> the body of mediabox_status_setup (reads its locals).
+# _mediabox_status_setup_in READY -> the body of mediabox_status_setup (reads its locals).
 _mediabox_status_setup_in() {
-  local w="$1" src changes
-  mkdir "$w/got" "$w/stage" && mediabox_status_setup_precheck "$bin" || return 1
-  if [ -n "$bin" ]; then
-    src="file ${bin##*/}"
-  elif command -v gh >/dev/null 2>&1 && [ -n "${GH_TOKEN:-}" ]; then
-    mediabox_status_fetch "$run" main "$w/got" || return 1
-    bin="$w/got/mediabox-status" src="$(cat "$w/got/source")"
-  else
-    echo "  no gh / GH_TOKEN here: the installed, recorded mediabox-status stays"
-    bin="$pre/usr/local/bin/mediabox-status" src="$(sed -n 's/^source=//p' "$pre/etc/mediabox/mediabox-status.release")"
-  fi
-  mediabox_status_stage "$root" "$box" "$bin" "${src:-unnamed}" "$w/stage" || return 1
+  local w="$1" pre="${MEDIABOX_STATUS_ROOT:-}" src changes
+  src="$(cat "$w/source")" && mkdir "$w/stage" || return 1
+  mediabox_status_stage "$root" "$box" "$w/mediabox-status" "$src" "$w/stage" || return 1
   if [ "$mode" = live ]; then
     mediabox_status_program "$w/stage" >"$w/program.sh" && bash "$w/program.sh"
     return
   fi
   changes="$(mediabox_status_changes "$w/stage" "$pre")" || return 1
+  case " $changes " in *" mediabox-status "*) mediabox_status_stop || return 1 ;; esac
   mediabox_status_put "$w/stage" "$pre" "$changes" && systemctl daemon-reload || return 1
-  echo "  mediabox-status: wrote ${changes:-nothing (unchanged)}, enabled; starts at the next boot"
+  echo "  mediabox-status: wrote ${changes:-nothing (unchanged)}, enabled; a new binary starts at the next boot"
 }
