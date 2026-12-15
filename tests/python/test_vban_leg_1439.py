@@ -123,12 +123,16 @@ LEG_BODY = ('strih_box_load "$1" || exit 9\n'
 def test_stream_snv_and_strih_snv_have_the_vlan_leg_every_other_box_none():
     # the REAL facts: issue 1495 put stream-snv's leg on VLAN 70 of its rig NIC (the USB-C NIC retired)
     real = {"STRIH_BOXES_DIR": str(BOXES)}
-    assert _bash(LEG_BODY, "stream-snv", env=real).stdout.strip() == "vlan:70|%s|none" % DANTE_SUBNET   # 1519, 1553
-    # issue 1584: strih-snv's Dante leg is static in the OS since its renumber window (its fact, read here)
-    strih_leg = next(x.split("=", 1)[1] for x in (BOXES / "strih-snv.env").read_text().splitlines()
-                     if x.startswith("STRIH_PROGRAM_VBAN_LEG_ADDR="))
-    assert re.fullmatch(r"static:10\.77\.7\.[0-9]{1,3}/24", strih_leg), strih_leg
-    assert _bash(LEG_BODY, "strih-snv", env=real).stdout.strip() == "vlan:70|%s|%s" % (strih_leg, STRIH_SENDER)
+    # issue 1584: both SNV boxes' Dante legs are static in the OS since their renumber windows (strih-snv
+    # 14.12.2026, stream-snv 15.12.2026; their facts, read here), each its own host of the Dante /24
+    legs = {box: next(x.split("=", 1)[1] for x in (BOXES / ("%s.env" % box)).read_text().splitlines()
+                      if x.startswith("STRIH_PROGRAM_VBAN_LEG_ADDR="))
+            for box in ("stream-snv", "strih-snv")}
+    for box, leg in legs.items():
+        assert re.fullmatch(r"static:10\.77\.7\.[0-9]{1,3}/24", leg), (box, leg)
+    assert legs["stream-snv"] != legs["strih-snv"], legs
+    assert _bash(LEG_BODY, "stream-snv", env=real).stdout.strip() == "vlan:70|%s|none" % legs["stream-snv"]   # 1519
+    assert _bash(LEG_BODY, "strih-snv", env=real).stdout.strip() == "vlan:70|%s|%s" % (legs["strih-snv"], STRIH_SENDER)
     # the pre-1495 shape the `mac:` tests below run on
     assert _bash(LEG_BODY, "stream-snv").stdout.strip() == "mac:%s|%s|%s" % (LEG_MAC, LEG_ADDR, SENDER)
     # issue 1536 (18.11.2026): the PP boxes on VLAN 70 of their rig NIC too, no VBAN sender (a Dante leg)
