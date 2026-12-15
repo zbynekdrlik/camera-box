@@ -12,7 +12,10 @@
 #
 # box     ip             mac
 strih     10.77.9.22     00:24:27:15:E4:DA
-stream    10.77.9.204    E8:9C:25:CE:B6:EA
+# stream: the Linux stream-snv's rig NIC rig0 (a USB 2.5 GbE adapter), live-read 15.12.2026 (`ip -br link`;
+# issue 1584); the earlier E8:9C:25:CE:B6:EA is the onboard Realtek enp56s0, no cable. A USB NIC wakes the box
+# from S5 only when the BIOS keeps USB powered in standby (the imag-nb caveat below).
+stream    10.77.9.24     00:E0:4C:68:01:85
 # imag-nb (#1103): the imag projection notebook. NIC is a USB r8152 Realtek dongle (enx<mac>) whose
 # MAC was live-read on 2026-08-18 (`cat /sys/class/net/<nic>/address`, `Supports Wake-on: pumbg`).
 # The imag ROLE permanently owns .182 (scripts/imag-host.sh); WoL from a full shutdown additionally
