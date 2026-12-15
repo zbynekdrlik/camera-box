@@ -12,6 +12,7 @@ Rules live in `.claude/rules/` and auto-load on their `paths:`. One short line p
 - Rig ops (DanteSync clock, device deploy, recovery) → load `.claude/skills/ops`
 - bkshading = a pinned release of `zbynekdrlik/shading` → shading-pinned-release.md
 - bkshading deploy + operation here → bkshading.md
+- The release's helper bundle for dcontroller → mediabox-helpers.md
 - Fleet upgrade = camera-box AND the pinned … → fleet-relay-upgrade.md
 - bkshading handheld SBC → bkshading-sbc.md
 - Read-only-root rw windows → ro-window.md
@@ -35,12 +36,12 @@ Rules live in `.claude/rules/` and auto-load on their `paths:`. One short line p
   - Genlock latency is ONE user knob in MS (#235): `OBS_GENLOCK_LATENCY_MS=N` (canonical; `OBS_GENLOCK_RESERVE_MS` is the back-compat alias; prod=3ms). Setting it implies ts-align on; preload is internal/auto-derived. Display: `latency = N ms (≈ M frames)`.
 - OBS launch/recovery on strih/stream → load `.claude/skills/obs-ops`
 - OBS launch-path contract → obs-launch-paths.md
-- `--display` HDMI path (connector/phantom-fb, upscale cap, capture-dropped) → load `.claude/skills/display`
+- `--display` HDMI path (connector/phantom-fb, upscale cap) → load `.claude/skills/display`
 - Linux OBS boxes without / after plugging / … → display-hotplug.md
 - Cameraman HDMI preview SOURCE resolution → cameraman-preview-source.md
 - CI artifacts, Discord notify, probe binary flow → load `.claude/skills/ci`
-- E2E zero-loss testing (acceptance criteria, QR harness, reporting scope, active fleet size / `CAMERA_ACTIVE_SET` reactivation) → load `.claude/skills/e2e`
-- Rig TEST/EVENT mode switch (#247 `scripts/rig-mode.sh`: pinned QR/burns/genlock per mode, the #246 burn-leak guard) → load `.claude/skills/e2e`
+- E2E zero-loss testing (acceptance criteria, QR harness, reporting scope, active fleet size) → load `.claude/skills/e2e`
+- Rig TEST/EVENT mode switch (#247 `scripts/rig-mode.sh`: pinned QR/burns/genlock per mode) → load `.claude/skills/e2e`
 - The stream box is the Linux stream-snv since … → stream-box-linux.md
 - Stream OBS `Development` scene → stream-development-scene.md
 - Recording-verdict QR decode path (core `src/probe/recording_decode.rs`) → load `.claude/skills/recording-decode`

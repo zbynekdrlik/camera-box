@@ -35,7 +35,7 @@ box | scripts/verify-device.sh
 box | scripts/verify-imag.sh
 box | scripts/verify-strih.sh
 
-outside | scripts/lib/rig-lease.sh | dcontroller | the rig lease client moved with the lease server; source yours before a helper that takes the lease
+outside | scripts/lib/rig-lease.sh | dcontroller | the rig lease client goes with the lease server; source yours before a helper that takes the lease, put it at this path for one run as a program
 outside | scripts/lib/strih-snv-deploy.sh | mediabox | the strih / stream install step archives this repo's scripts/ and systemd/ with git, so it runs from a mediabox checkout only
 
 built | scripts/lib/genlock-fleet-boxes.sh | 1 | scripts/strih-boxes/*.env

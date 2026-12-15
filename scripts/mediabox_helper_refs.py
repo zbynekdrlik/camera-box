@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """The repo files a script sources, imports, runs or reads (issue 1599, the helper bundle).
 
 Read from the text, never by running it. `refs_of(tree, path)` returns {repo path: first line}.
