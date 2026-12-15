@@ -630,6 +630,16 @@ def test_no_success_on_a_box_whose_network_is_not_the_standard_one(tmp_path):
     assert "RESULT: vdisplay" not in r.stdout
 
 
+def test_no_success_on_a_box_with_an_open_dante_leg(tmp_path):
+    """dstack issue 609, 15.12.2026: besiedka heard RESOLUME-SNV at its Dante address and showed no picture."""
+    r, _ = _apply_at(tmp_path, "10.77.9.27", FAKE_DANTE_RC="1", BOX_PW="boxpw")
+    last = (r.stdout + r.stderr).rstrip().splitlines()[-1]
+    assert r.returncode == 1 and last.startswith("RESULT: FAILED"), last
+    assert "scripts/mediabox-dante-filter.sh --apply --box mediabox-besiedka-snv" in last
+    calls = (tmp_path / "cli" / "dev1" / "dante-calls").read_text().splitlines()
+    assert calls == ["--verify --box mediabox-besiedka-snv --user newlevel pw=boxpw"]
+
+
 def test_the_plan_names_the_network_check(tmp_path):
     cli = V.Cli(tmp_path / "cli", V.Box(tmp_path / "box"))
     out = cli.run(*_at(V.PLAN, "10.77.9.27")).stdout

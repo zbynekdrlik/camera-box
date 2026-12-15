@@ -422,12 +422,16 @@ class Cli:
         scripts = self.tree / "scripts"
         scripts.mkdir(parents=True)
         for entry in (REPO / "scripts").iterdir():
-            if entry.name not in ("vdisplay-release.pin", "mediabox-net.sh"):
+            if entry.name not in ("vdisplay-release.pin", "mediabox-net.sh", "mediabox-dante-filter.sh"):
                 (scripts / entry.name).symlink_to(entry)
         # the network verify is its own program over its own ssh (test_mediabox_net_1598.py runs the real one)
         (scripts / "mediabox-net.sh").write_text(
             '#!/bin/bash\necho "$* pw=${BOX_PW:-}" >>"$FAKE_DIR/net-calls"\nexit "${FAKE_NET_RC:-0}"\n')
         (scripts / "mediabox-net.sh").chmod(0o755)
+        # so is the Dante leg's (test_mediabox_dante_filter_1598.py)
+        (scripts / "mediabox-dante-filter.sh").write_text(
+            '#!/bin/bash\necho "$* pw=${BOX_PW:-}" >>"$FAKE_DIR/dante-calls"\nexit "${FAKE_DANTE_RC:-0}"\n')
+        (scripts / "mediabox-dante-filter.sh").chmod(0o755)
         (scripts / "vdisplay-release.pin").write_text(
             f"VDISPLAY_RELEASE_TAG={self.tag}\nVDISPLAY_BINARY_SHA256={binary_sha or sha256(self.binary)}\n"
             f"VDISPLAY_UNIT_SHA256={real['VDISPLAY_UNIT_SHA256']}\n")

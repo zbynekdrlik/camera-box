@@ -11,6 +11,8 @@ paths:
   - "scripts/mediabox-dsync.sh"
   - "scripts/lib/mediabox-dsync.sh"
   - "scripts/mediabox-net.sh"
+  - "scripts/mediabox-dante-filter.sh"
+  - "tests/python/test_mediabox_dante_filter_1598.py"
   - "scripts/lib/mediabox-net.sh"
   - "tests/python/test_mediabox_net_1598.py"
   - "scripts/lib/dsync-box-install.sh"
@@ -89,6 +91,11 @@ The first box: `mediabox-besiedka-snv` (NUC7CJYHN, Ubuntu 26.04, i915 `card1`, H
     `--verify` = FAIL (an unconfirmed change); the next `--apply` finishes it with the original backup. Every new write
     in that path goes before a `_mn_sync`; the test boots each disk state a power cut can leave.
   - A real apply interrupts the box's network: vdisplay loses NDI for ~15 s. Run `mediabox-dsync.sh --verify` after it.
+- **The Dante leg of a display box:** `scripts/mediabox-dante-filter.sh --plan|--apply|--verify --box NAME`, after the
+  network, before vdisplay (`vdisplay-install.sh` ends with its `--verify`). It runs the OBS boxes' own code
+  (`scripts/lib/strih-dante-leg-filter.sh`, pin `scripts/dstack-leg-filter.pin`): dstack's two tables on `eno1.70`,
+  their boot unit, `deny-interfaces=eno1.70` in avahi, avahi restarted. Without it besiedka heard RESOLUME-SNV at its
+  Dante address 10.77.7.107 and showed no picture (15.12.2026, dstack issue 609).
 
 ## On a camera box (vstack issue 51, `scripts/lib/vdisplay-cambox.sh`)
 

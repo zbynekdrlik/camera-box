@@ -193,6 +193,7 @@ if [ "$ACTION" = plan ]; then
   echo "  [7] $(show curl -fsS --max-time 5 "http://${BOX}:8898/status")  the box's dsync must be locked"
   if NAME="$(mediabox_dsync_box_of "$BOX")"; then
     echo "  [8] $(show scripts/mediabox-net.sh --verify --box "$NAME" --user "$LOGIN")  the box's network must be the standard one"
+    echo "  [9] $(show scripts/mediabox-dante-filter.sh --verify --box "$NAME" --user "$LOGIN")  its Dante leg must be filtered, avahi off it"
   else
     echo "  [8] no network check: $BOX is no box of scripts/mediabox-boxes/"
   fi
@@ -268,6 +269,10 @@ clock_check || exit 1
 if NAME="$(mediabox_dsync_box_of "$BOX")"; then
   BOX_PW="$BOX_PW" "$HERE/mediabox-net.sh" --verify --box "$NAME" --user "$LOGIN" || {
     echo "RESULT: FAILED -- vdisplay $TAG runs on $BOX, but the network of $NAME is not the standard one (the FAIL lines above). Write it: scripts/mediabox-net.sh --apply --box $NAME, then run this again" >&2
+    exit 1
+  }
+  BOX_PW="$BOX_PW" "$HERE/mediabox-dante-filter.sh" --verify --box "$NAME" --user "$LOGIN" || {
+    echo "RESULT: FAILED -- vdisplay $TAG runs on $BOX, but the Dante leg of $NAME is open (the FAIL lines above): NDI sources are heard at their Dante address and give no picture. Run scripts/mediabox-dante-filter.sh --apply --box $NAME, then run this again" >&2
     exit 1
   }
 else
