@@ -14,6 +14,8 @@ set -euo pipefail
 #   - (#830) a LIVE foreign lease holder past the wait budget -> OUTCOME=RIG_LEASE_HELD, exit 44.
 #   - (issue 1450) RIG_LEASE_RESOURCES names a resource scripts/rig-lease-resources.txt does not
 #     know, or the table is unreadable -> OUTCOME=RIG_LEASE_BAD_RESOURCES, exit 45 (never a wait).
+#   - (issue 1603) the lease's parent dir (/var/lib/rig-lease) is missing or not writable by this
+#     account -> OUTCOME=RIG_LEASE_DIR_UNUSABLE, exit 46 (never a wait, never an OBS read).
 #   - (issue 1584) no strih / stream address (an OBS_FLEET list without the row, no STRIH_HOST /
 #     STREAM_HOST) -> the lookup's named ERROR line, exit 2, before the lease or any OBS read.
 #
@@ -196,6 +198,13 @@ rig_lease_acquire_or_wait() {
       echo "::error title=RIG LEASE BAD RESOURCES (issue 1450)::the rig lease acquire refused the declared resources (${acquire_out}) -- scripts/rig-lease-resources.txt. Not waiting."
       report_outcome "OUTCOME=RIG_LEASE_BAD_RESOURCES ${acquire_out}"
       exit 45
+    fi
+    if [ "$acquire_rc" -eq 3 ]; then
+      # issue 1603: the lease's parent dir is missing or not writable (scripts/lib/rig-lease.sh said why
+      # above): no wait can cure it, and it is never a held rig.
+      echo "::error title=RIG LEASE DIR UNUSABLE (issue 1603)::the rig lease cannot be taken: its parent dir ${acquire_out#RIG_LEASE_DIR_UNUSABLE=} is missing or not writable by this account (on dev1 airuleset makes /var/lib/rig-lease with the lease accounts' ACL). Not waiting, never a fallback to /var/tmp."
+      report_outcome "OUTCOME=RIG_LEASE_DIR_UNUSABLE ${acquire_out}"
+      exit 46
     fi
 
     local held_by exp_at now_epoch exp_epoch remaining

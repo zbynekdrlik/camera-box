@@ -457,6 +457,23 @@ rig_lease_resources_resolve() {
   python3 "$(dirname "${BASH_SOURCE[0]}")/../rig_lease_resources.py" resolve "${1:-}"
 }
 
+# rig_lease_parent_problem -> issue 1603: print why the lockdir's parent cannot hold the lease and
+# return 0; print nothing and return 1 when it is usable (an existing directory this account may create
+# in -- `[ -w ]` is access(2), so it honours the shared parent's ACL).
+rig_lease_parent_problem() {
+  local parent; parent="$(dirname "$(rig_lease_dir)")"
+  if [ ! -e "$parent" ]; then
+    printf 'the lease parent %s does not exist (on dev1 airuleset makes /var/lib/rig-lease with the ACL of the lease accounts, airuleset#1485)\n' "$parent"
+  elif [ ! -d "$parent" ]; then
+    printf 'the lease parent %s is not a directory\n' "$parent"
+  elif [ ! -w "$parent" ] || [ ! -x "$parent" ]; then
+    printf 'the lease parent %s is not writable by uid %s (the lease ACL must name this account)\n' "$parent" "$(id -u)"
+  else
+    return 1
+  fi
+  return 0
+}
+
 # rig_lease_acquire <repo> <run_id> <run_url> <job> <expected_release_at> [<stale_secs>] -> the
 # top-level entry point. Prints exactly one line to stdout:
 #   RIG_LEASE_ACQUIRED                                    (nobody held it -- now ours)
@@ -466,8 +483,10 @@ rig_lease_resources_resolve() {
 #                                                          (a genuinely LIVE foreign holder)
 #   RIG_LEASE_BAD_RESOURCES=<names>                        (issue 1450: RIG_LEASE_RESOURCES names a
 #                                                           resource the table does not know)
-# Returns 0 for the first two (the lease is now OURS), 1 for the third and 2 for the fourth, which
-# runs BEFORE anything else: nothing is swept, created or reclaimed.
+#   RIG_LEASE_DIR_UNUSABLE=<parent>                        (issue 1603: the lockdir's parent is missing,
+#                                                           not a directory or not writable)
+# Returns 0 for the first two (the lease is now OURS), 1 for the third, 2 for the fourth and 3 for the
+# fifth; the last two run BEFORE anything else: nothing is swept, created or reclaimed.
 #
 # issue 1450: RIG_LEASE_RESOURCES (env, a CSV of atoms / groups) declares the boxes this holder
 # touches; the resolved atoms land in holder.json `resources`. Empty/unset = the whole rig, written
@@ -485,6 +504,18 @@ rig_lease_acquire() {
       printf 'RIG_LEASE_BAD_RESOURCES=%s\n' "${resolved:-unresolvable}"
       return 2
     fi
+  fi
+
+  # issue 1603: the lockdir's parent is the shared /var/lib/rig-lease airuleset makes with the ACL of
+  # the lease accounts. Without this check a missing or unwritable parent failed the `mkdir`, read as a
+  # stale lease (no holder.json, no lockdir mtime) and the acquire "reclaimed" it with nothing written
+  # (rc 0). Never a `mkdir` of the parent (it would lack the shared ACL), never a fallback to /var/tmp
+  # (the lease in two places).
+  local parent_problem
+  if parent_problem="$(rig_lease_parent_problem)"; then
+    echo "[rig-lease] refused -- ${parent_problem}. Nothing was written." >&2
+    printf 'RIG_LEASE_DIR_UNUSABLE=%s\n' "$(dirname "$(rig_lease_dir)")"
+    return 3
   fi
 
   # GC any lockdir aside-copies leaked by a release that crashed between its atomic rename and the
