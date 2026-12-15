@@ -205,7 +205,8 @@ def test_the_obs_service_is_the_operators_user_unit_with_a_file_version(facts):
     obs = next(s for s in doc["services"] if s["id"] == "obs")
     assert obs["user"] == "newlevel"
     assert obs["units"] == ["strih-obs.service"]
-    assert obs["status_url"] is None and obs["probe_url"] is None
+    # issue 1600: the :8899 server serves the OBS's contract status
+    assert obs["status_url"] == obs["probe_url"] == f"http://{boxes['strih-snv']['lan_ip']}:8899/api/status"
     assert obs["version"] == {"from": "file", "path": "/opt/obs-genlock/OBS_RELEASE.txt", "key": "tag"}
     tally = next(s for s in doc["services"] if s["id"] == "strih-tally")
     assert tally["units"] == ["strih-tally.service", "strih-tally-mdns.service"]
