@@ -69,7 +69,7 @@ def test_the_start_command_matches_no_other_deploy_step():
     # the Rust exec test's ssh stub dispatches on these texts in order; the start step must reach its
     # own `--user start` case, never an earlier one
     cmd = _start_cmd()
-    for other in ("acceptance gate did not pass", "repo/scripts/verify-strih.sh", "pgrep -x setup-strih.sh",
+    for other in ("acceptance gate did not pass", "repo/scripts/strih-accept.sh", "pgrep -x setup-strih.sh",
                   "--local-sweep", "LEFTOVER", "setup-strih.rc", "run-setup.sh", ", then run verify-strih",
                   "setup-strih.log", "strih-obs-stop.sh", "GENLOCK_BUILD_SHA.txt"):
         assert other not in cmd, other

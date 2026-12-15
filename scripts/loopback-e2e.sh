@@ -152,7 +152,7 @@ echo ">> start camera-box with CAMERA_BOX_NO_DISPLAY=1 (capture->NDI only)"
 # requirement does not apply. Loopback deliberately exercises the raw ~60fps capture path
 # (CAPTURE_FPS=60). Do NOT add the genlock env here "to match the full-path run" — it would change
 # what loopback measures.
-if [ -n "$CAMBOX_INTERCOM_BURN_SETENV" ]; then export CAMERA_BOX_INTERCOM=off; fi
+if [[ "$CAMBOX_INTERCOM_BURN_SETENV" = *CAMERA_BOX_INTERCOM=off* ]]; then export CAMERA_BOX_INTERCOM=off; fi
 CAMERA_BOX_NO_DISPLAY=1 nohup /usr/local/bin/camera-box >/tmp/cam-manual.log 2>&1 &
 MANUAL_PID=$!
 sleep 7

@@ -33,11 +33,9 @@ def _bash(body, *args, env=None):
 
 # --- the declared mode ------------------------------------------------------------------------------
 
-# Stage 2: cam7 is the first camera on the intercom service (owner, 6.12.2026), every other camera keeps
-# the in-program intercom until cam7 is proven live.
-# issue 1566: the SNV event cameras cam3/cam5 joined cam7 on the service (owner 10.12.2026); cam2, the TEST
-# feed box whose jack carries the QPSK marker, stays in-program.
-DECLARED = {cam: "in-program" for cam in CAMERAS} | {c: "service" for c in ("cam3", "cam5", "cam7")}
+# Every camera runs the intercom service (owner 12.12.2026); cam2, the TEST feed box whose jack carries the
+# QPSK marker, stays in-program.
+DECLARED = {cam: "service" for cam in CAMERAS} | {"cam2": "in-program"}
 
 
 def test_every_camera_declares_its_stage_2_mode():
@@ -49,8 +47,8 @@ def test_every_camera_declares_its_stage_2_mode():
 
 
 def test_the_environment_cannot_change_a_declared_mode():
-    env = {"CAMERA_INTERCOM_MODES": "cam6 service", "CAMERA_ACTIVE_SET": "cam1", "CAMERA_MEASURE_EXCLUDE": "cam6"}
-    r = _bash("cambox_intercom_mode cam6", env=env)
+    env = {"CAMERA_INTERCOM_MODES": "cam2 service", "CAMERA_ACTIVE_SET": "cam1", "CAMERA_MEASURE_EXCLUDE": "cam2"}
+    r = _bash("cambox_intercom_mode cam2", env=env)
     assert (r.returncode, r.stdout, r.stderr) == (0, "in-program\n", "")
 
 
@@ -82,7 +80,16 @@ def test_the_table_is_right_as_a_whole_or_refused(table, cam, why):
 def test_the_table_is_assigned_once_and_unconditionally():
     s = CAMSET.read_text()
     assert len(re.findall(r"(?m)^\s*(?:export )?CAMERA_INTERCOM_MODES=", s)) == 1
-    assert '\nCAMERA_INTERCOM_MODES="\ncam1 in-program\n' in s
+    assert '\nCAMERA_INTERCOM_MODES="\ncam1 service\n' in s
+
+
+def test_every_camera_runs_the_same_intercom_program():
+    # owner 12.12.2026: the mixed rig passed its gates with cam1/4/6 on camera-box's own intercom and
+    # cam3/7 on the service. cam2 is the one exception: its headset card carries the rig's TEST sound.
+    table = re.search(r'(?m)^CAMERA_INTERCOM_MODES="\n((?:.*\n)*?)"$', CAMSET.read_text()).group(1)
+    modes = dict(line.split() for line in table.splitlines())
+    assert modes.pop("cam2") == "in-program"
+    assert set(modes.values()) == {"service"}, modes
 
 
 def test_every_declared_mode_is_available_since_stage_2():
@@ -351,7 +358,7 @@ def _run_bc(tmp_path, block, rc=0, pre=""):
             f' _r=({" ".join(map(str, rcs))}); cat "{tmp_path}/block.$_i";'
             f' return "${{_r[$(( _bc_n <= {len(rcs)} ? _bc_n - 1 : {len(rcs)} - 1 ))]}}"; }}\n'
             f'sleep() {{ echo "$*" >> "{tmp_path}/sleeps"; }}\n')
-    return _bash(f'. "{REPO}/scripts/lib/cambox-intercom-release.sh"\nHERE="{root}/scripts"\nCAMERA_NAME=cam6\n'
+    return _bash(f'. "{REPO}/scripts/lib/cambox-intercom-release.sh"\nHERE="{root}/scripts"\nCAMERA_NAME=cam2\n'
                  'ok() { echo "OK $1"; }\nfail() { echo "FAIL $1"; }\n' + stub + f'{pre}\n' + _bc_block())
 
 
@@ -428,13 +435,13 @@ def test_verify_names_a_declared_test_build_and_fails_a_bad_one(tmp_path):
     good = _gather(Box(tmp_path / "box"))
     (tmp_path / "tree" / "scripts").mkdir(parents=True)
     pin = tmp_path / "tree" / "scripts" / "cambox-intercom-test-build.pin"
-    text = ("INTERCOM_CAMBOX_TEST_CAMERA=cam6\nINTERCOM_CAMBOX_TEST_RUN_ID=123\n"
+    text = ("INTERCOM_CAMBOX_TEST_CAMERA=cam2\nINTERCOM_CAMBOX_TEST_RUN_ID=123\n"
             f"INTERCOM_CAMBOX_TEST_COMMIT={'a' * 40}\nINTERCOM_CAMBOX_TEST_SHA256={'b' * 64}\n")
     pin.write_text(text)
     r = _run_bc(tmp_path, good)
-    assert r.stdout.startswith("OK") and f"TEST BUILD declared for cam6 only, not a release: intercom run 123, commit {'a' * 40}" in r.stdout
+    assert r.stdout.startswith("OK") and f"TEST BUILD declared for cam2 only, not a release: intercom run 123, commit {'a' * 40}" in r.stdout
     r = _run_bc(tmp_path, good, pre="cambox_intercom_mode() { echo service; }")
-    assert r.stdout.startswith("FAIL") and "TEST BUILD declared for cam6" in r.stdout
+    assert r.stdout.startswith("FAIL") and "TEST BUILD declared for cam2" in r.stdout
     assert "TEST BUILD" not in _run_bc(tmp_path, good, pre="CAMERA_NAME=cam5").stdout
     pin.write_text(text.replace("a" * 40, "a" * 7))
     r = _run_bc(tmp_path, good)
@@ -507,11 +514,11 @@ def test_setup_accepts_in_program_and_off_but_never_with_a_running_service(tmp_p
 
 
 def test_setups_provision_of_an_in_program_camera_changes_nothing(tmp_path):
-    box = Box(tmp_path, name="CAM6")  # cam6 is declared in-program
+    box = Box(tmp_path, name="CAM2")  # cam2 is declared in-program
     (box.state / "root").write_text("rw\n")
     before = box.files()
     r = subprocess.run(["/bin/bash", "-c", f'set -euo pipefail\n. "{REPO}/scripts/lib/cambox-intercom-switch.sh"\n'
-                        "cambox_intercom_provision cam6"], capture_output=True, text=True, timeout=60,
+                        "cambox_intercom_provision cam2"], capture_output=True, text=True, timeout=60,
                        env={**box.env(), "PATH": f"{box.stub}:/usr/bin:/bin", "CAMBOX_INTERCOM_FS": str(box.fs)})
     assert r.returncode == 0 and "OK intercom mode in-program (provision)" in r.stdout, r.stderr
     assert box.files() == before and box.calls() == [] and box.calls("mount") == []
@@ -529,11 +536,11 @@ def test_the_cli_only_prints(tmp_path):
     def cli(*args):
         return subprocess.run([str(CLI), *args], capture_output=True, text=True, timeout=60,
                               env={"PATH": f"{bin_dir}:/usr/bin:/bin", "HOME": str(tmp_path)})
-    plan = cli("CAM6")
-    assert plan.returncode == 0 and "cam6: the declared intercom mode is in-program" in plan.stdout
+    plan = cli("CAM2")
+    assert plan.returncode == 0 and "cam2: the declared intercom mode is in-program" in plan.stdout
     assert "contacted no camera" in plan.stdout and "_cic_main" not in plan.stdout
     assert cli("--mode", "cam2").stdout == "in-program\n"
-    program = cli("--program", "cam6")
+    program = cli("--program", "cam2")
     assert program.returncode == 0 and program.stdout.rstrip().endswith("_cic_main </dev/null")
     assert subprocess.run(["bash", "-n"], input=program.stdout, text=True).returncode == 0
     for bad in (["cam9"], ["--program", "cam9"], ["--mode", "strih-snv"]):

@@ -103,6 +103,28 @@ rig_test_feed_intercom_precheck() {
   return 0
 }
 
+if ! declare -F display_owner >/dev/null; then
+  # shellcheck source=scripts/lib/display-owner.sh
+  . "${BASH_SOURCE[0]%/*}/display-owner.sh"
+fi
+
+# rig_test_feed_display_precheck -> rig-mode TEST, on dev1, before its first state change (vstack issue 51): TEST's
+# painter takes cam2's HDMI (DRM master), so a cam2 whose fact gives the HDMI to vdisplay is refused.
+rig_test_feed_display_precheck() {
+  local owner
+  owner="$(display_owner "$RIG_TEST_FEED_BOX")" \
+    || { echo "FAIL: [vstack 51] the display owner of ${RIG_TEST_FEED_BOX} cannot be read (above); rig-mode TEST refused before any change on the rig" >&2; return 1; }
+  [ "$owner" != vdisplay ] \
+    || { echo "FAIL: [vstack 51] ${RIG_TEST_FEED_BOX} declares vdisplay (scripts/mediabox-boxes/${RIG_TEST_FEED_BOX}.env), which drives the HDMI the TEST painter needs; rig-mode TEST refused before any change on the rig. Take vdisplay off that line and run scripts/vdisplay-install.sh --apply --box ${RIG_TEST_FEED_BOX} first" >&2; return 1; }
+}
+
+# rig_test_feed_display_gate_cmds -> remote bash, the BACKSTOP on cam2: its drop-in still there although the fact no
+# longer declares vdisplay (the switch back was not applied).
+rig_test_feed_display_gate_cmds() {
+  printf 'if [ -e %q ]; then echo "FAIL: [vstack 51] vdisplay still drives %s'"'"'s HDMI: run scripts/vdisplay-install.sh --apply --box %s first; the painter was not started" >&2; exit 1; fi;\n' \
+    "$DISPLAY_OWNER_DROPIN" "$RIG_TEST_FEED_BOX" "$RIG_TEST_FEED_BOX"
+}
+
 # _rig_test_feed_service_cmds gate|pause|resume -> remote bash for cam2's declared intercom mode (issue
 # 1566); NOTHING for in-program and off, so their commands stay byte-identical. A refused mode is one
 # statement that ends the remote script (exit 1). In TEST it is only a BACKSTOP: the dev1 precheck
@@ -211,6 +233,7 @@ rig_test_feed_marker_device() {
 rig_test_feed_intercom_dropin_cmds() {
   local f q
   f="$(rig_test_feed)" || return 2
+  rig_test_feed_display_gate_cmds
   _rig_test_feed_service_cmds gate
   q="$(printf '%q' "$RIG_TEST_FEED_INTERCOM_DROPIN_LEGACY")"
   printf 'rm -f %s;\n' "$q"

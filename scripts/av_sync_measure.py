@@ -2,20 +2,18 @@
 """#801 — AI A/V-sync meter: SyncNet offset of the stream-OBS program output, zero management.
 
 Wraps syncnet_python (pretrained SyncNet + S3FD): measures the audio-visual offset of a clip
-of the PROGRAM output and maps it onto the one knob the operator actually turns — the venue's
-PROGRAM AUDIO sync offset (issue 1459: `--knob-input`, the stream box fact STRIH_PROGRAM_AUDIO_INPUT,
-stream-snv `mbc`, stream-pp `Zvuk z mixu`; without it the old 'NDI 2ME PGM' latency text).
+of the PROGRAM output and maps it onto the one knob the operator turns — the stream program VIDEO
+delay (issue 1591: `--knob-input`, `JXS PGM src` at both venues), never the program audio sync offset.
 Confidence gating makes it self-managing: windows without a usable face/lip correlation (band wide
 shots, graphics) report as unmeasurable and are simply skipped — nobody has to tell it "now there is speech".
 
 Sign convention (VALIDATED 2026-07-19 on synthetic shifts, exact to the frame):
   SyncNet offset +N frames  = audio LEADS video by N*40 ms (video late)
-      -> RAISE the program audio sync offset by N*40 (ZVYS: more audio delay)
+      -> LOWER the program video delay by N*40 (UBRAT)
   SyncNet offset -N frames  = audio LAGS  video by N*40 ms (video early)
-      -> LOWER the program audio sync offset by N*40 (ZNIZ)
-  => audio_sync_offset_delta_ms = +offset_frames * 40   (knob_advice, issue 1459)
-  The legacy video knob (no --knob-input, the 'NDI 2ME PGM' latency) moves the other way:
-  latency_delta_ms = -offset_frames * 40.
+      -> RAISE the program video delay by N*40 (PRIDAT)
+  => video_delay_delta_ms = -offset_frames * 40   (knob_advice, issue 1591: a larger
+  genlock_latency_ms shows an older frame, so the picture comes later)
 
 Usage:
   av_sync_measure.py --media clip.mp4 [--repo DIR] [--webhook URL] [--threshold-ms 30]
@@ -385,19 +383,28 @@ def _calibration_record(stamp: str, offset_frames: int, confidence: float, usabl
     return rec
 
 
-def knob_advice(offset_ms, knob_input=None):
-    """PURE (issue 1459): the operator knob advice for an A/V offset in ms (SyncNet sign: + = audio
-    leads video). With the venue's program audio input it names that input's sync offset, and more
-    audio delay fixes audio leading: + -> "ZVYS '<input>' sync offset o N", - -> "ZNIZ ...". Without
-    one (a caller not upgraded yet) it keeps the old 2ME PGM latency text. 0 -> "A/V sync OK".
-    Byte-identical in av_sync_measure.py and avsync_report.py (tests/python/
-    test_avsync_knob_advice_1459.py); no diacritics, so a ZNIZ/ZVYS grep reads it everywhere."""
+def knob_advice(offset_ms, knob_input=None, current_ms=None):
+    """PURE (issue 1591): what is wrong and what to do, one plain Slovak sentence. offset_ms is the
+    SyncNet sign: + = audio leads (the picture is late), - = the sound is late. The knob is the stream
+    program VIDEO delay (knob_input, e.g. `JXS PGM src`): a larger value shows an older frame, so the
+    picture comes later. Sound late by N -> PRIDAT N, picture late by N -> UBRAT N, target = current -
+    offset. Without a current value it gives only the change; a target outside the knob's 3..2000 ms is
+    never proposed. Byte-identical in av_sync_measure.py (a standalone file on dev2) and
+    avsync_lineup.py (tests/python/test_avsync_message_1591.py)."""
     m = int(round(offset_ms))
     if m == 0:
-        return "A/V sync OK"
-    if knob_input:
-        return "{} '{}' sync offset o {}".format("ZVYS" if m > 0 else "ZNIZ", knob_input, abs(m))
-    return "{} '2ME PGM' latency o {}".format("ZNIZ" if m > 0 else "ZVYS", abs(m))
+        return "Obraz a zvuk sedia, nič nemeň."
+    n = abs(m)
+    wrong = "{} o {} ms".format("Obraz mešká za zvukom" if m > 0 else "Zvuk mešká za obrazom", n)
+    knob = "oneskorenia obrazu „{}“".format(knob_input) if knob_input else "oneskorenia obrazu programu"
+    change = "{}: na stream OBS treba {} {} ms {}".format(wrong, "UBRAŤ" if m > 0 else "PRIDAŤ", n, knob)
+    if current_ms is None:
+        return change + " (terajšiu hodnotu sa nepodarilo prečítať, cieľ preto neuvádzam)."
+    target = int(current_ms) - m
+    if not 3 <= target <= 2000:
+        return "{}: terajšia hodnota {} je {} ms a o toľko sa zmeniť nedá, nemeň ju a zavolaj technika.".format(
+            wrong, knob, int(current_ms))
+    return "{}, z {} ms na {} ms.".format(change, int(current_ms), target)
 
 
 def one_measurement(args, repo: Path) -> int:
@@ -433,10 +440,8 @@ def one_measurement(args, repo: Path) -> int:
         )
     offset_ms = offset_frames * FRAME_MS
     advice = knob_advice(offset_ms, getattr(args, "knob_input", None))
-    if offset_ms > 0:
-        verdict = f"audio predbieha video o ~{offset_ms} ms -> {advice}"
-    elif offset_ms < 0:
-        verdict = f"video predbieha audio o ~{abs(offset_ms)} ms -> {advice}"
+    if offset_ms:
+        verdict = advice
     else:
         verdict = "A/V sync OK (offset 0 ms)"
     line = f"[{stamp}] AV offset {offset_frames:+d} fr ({offset_ms:+d} ms) conf {conf:.1f} :: {verdict}"
@@ -468,9 +473,8 @@ def main() -> int:
     )
     ap.add_argument(
         "--knob-input", default=None,
-        help="issue 1459: the venue's program audio input (the stream box fact "
-             "STRIH_PROGRAM_AUDIO_INPUT); the advice then names its sync offset. Absent = the "
-             "old 'NDI 2ME PGM' latency text",
+        help="issue 1591: the venue's stream program video input (`JXS PGM src`), whose delay is "
+             "the knob the advice names",
     )
     ap.add_argument("--threshold-ms", type=int, default=30)  # issue 1333: owner ruling 17.9.2026, one A/V tolerance 30 ms
     ap.add_argument(

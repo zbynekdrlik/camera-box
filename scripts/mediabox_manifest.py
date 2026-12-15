@@ -44,13 +44,22 @@ The facts (parsed, never sourced -- the grammar of scripts/strih-boxes/*.env):
                         address can be written into the identity file; an IPv4 = a fixed address, written.
     MEDIABOX_SERVICES   the ids of the services it can run, space-separated; must include mediabox-status
 
-Every key is required; an unknown, duplicate or missing key, an unsafe character, an unknown service id, a
+  A display box (no camera-box, no obs) also carries its network, written to the box by scripts/mediabox-net.sh
+  (issue 1598). Both groups are all or nothing:
+    MEDIABOX_LAN_MAC      the MAC of the port that carries MEDIABOX_LAN_IP (lower case; finds the NIC)
+    MEDIABOX_LAN_PREFIX   the LAN's prefix length          MEDIABOX_LAN_GATEWAY  the default route
+    MEDIABOX_LAN_DNS      its one name server
+    MEDIABOX_DANTE_VLAN   with a fixed MEDIABOX_DANTE_IP: the tagged VLAN id of the Dante leg on that port
+    MEDIABOX_DANTE_PREFIX its prefix length (no gateway, no DNS on that leg: there is no fact for one)
+
+Every other key is required; an unknown, duplicate or missing key, an unsafe character, an unknown service id, a
 malformed value or two services of one box on the same status port refuses the load (exit 1, one named line
 per problem on stderr). Nothing is guessed.
 
 Usage:
   mediabox_manifest.py --box NAME --out-dir DIR             DIR/services.json + DIR/machine.json of one box
   mediabox_manifest.py --box NAME --print services|machine  one of them on stdout
+  mediabox_manifest.py --box NAME --print net               its network facts as JSON (exit 1 when it has none)
   mediabox_manifest.py --all-dir DIR                        DIR/<name>/services.json + machine.json, every box
   mediabox_manifest.py --check                              load + validate every fact, write nothing
   --facts-root DIR    the directory holding mediabox-services/ and mediabox-boxes/ (default: this script's)
@@ -79,6 +88,12 @@ SERVICE_KEYS = (
     "SERVICE_VERSION",
 )
 BOX_KEYS = ("MEDIABOX_NAME", "MEDIABOX_VENUE", "MEDIABOX_LAN_IP", "MEDIABOX_DANTE_IP", "MEDIABOX_SERVICES")
+LAN_KEYS = ("MEDIABOX_LAN_MAC", "MEDIABOX_LAN_PREFIX", "MEDIABOX_LAN_GATEWAY", "MEDIABOX_LAN_DNS")
+DANTE_KEYS = ("MEDIABOX_DANTE_VLAN", "MEDIABOX_DANTE_PREFIX")
+# services whose setup owns the box's network: such a box carries no network facts here
+OWN_NETWORK = ("camera-box", "obs")
+MAC = re.compile(r"^[0-9a-f][02468ace](:[0-9a-f]{2}){5}$")
+NUMBER = re.compile(r"^[1-9][0-9]{0,3}$")
 WORD = re.compile(r"^[a-z0-9][a-z0-9-]*$")
 VENUE = re.compile(r"^[a-z][a-z0-9]*$")
 USER = re.compile(r"^[a-z_][a-z0-9_-]*$")
@@ -97,8 +112,9 @@ class FactError(Exception):
         self.problems = list(problems)
 
 
-def parse_env(path, keys):
-    """KEY=value lines of PATH -> dict, or the list of problems (unknown / duplicate / missing / unsafe)."""
+def parse_env(path, keys, groups=()):
+    """KEY=value lines of PATH -> dict, or the list of problems (unknown / duplicate / missing / unsafe).
+    Each of GROUPS is optional as a whole: one key of it makes the rest of it required."""
     values, problems, seen = {}, [], set()
     for n, raw in enumerate(path.read_text().splitlines(), 1):
         line = raw.strip()
@@ -108,7 +124,7 @@ def parse_env(path, keys):
         if not sep:
             problems.append(f"{path}:{n}: not KEY=value: {raw!r}")
             continue
-        if key not in keys:
+        if key not in keys and not any(key in g for g in groups):
             problems.append(f"{path}:{n}: unknown fact {key}")
             continue
         if key in seen:
@@ -121,6 +137,7 @@ def parse_env(path, keys):
             continue
         values[key] = value
     problems.extend(f"{path}: {key} is missing" for key in keys if key not in seen)
+    problems.extend(f"{path}: {key} is missing" for g in groups if seen & set(g) for key in g if key not in seen)
     return values, problems
 
 
@@ -262,9 +279,64 @@ def strih_fact_ip(path, name, problems):
     return _strih_fact_value(path, name, "STRIH_IP", problems)
 
 
+def _subnet(path, key, ip, prefix, problems):
+    """The IPv4 network of IP/PREFIX, or None + a named problem (a bad prefix, the net or broadcast address)."""
+    if not NUMBER.match(prefix) or not 8 <= int(prefix) <= 30:
+        problems.append(f"{path}: {key} {prefix!r} is not a prefix length (8..30)")
+        return None
+    net = ipaddress.IPv4Interface(f"{ip}/{prefix}").network
+    if ipaddress.IPv4Address(ip) in (net.network_address, net.broadcast_address):
+        problems.append(f"{path}: {ip} is no host address of {net}")
+        return None
+    return net
+
+
+def load_net(path, values, ip, dante, problems):
+    """The network facts of a display box -> {mac, lan, gateway, dns, dante_vlan, dante}, or None without any
+    (or with a problem, which is appended). IP and DANTE are the box's checked addresses."""
+    if LAN_KEYS[0] not in values:
+        if DANTE_KEYS[0] in values:
+            problems.append(f"{path}: {DANTE_KEYS[0]} is set, but {LAN_KEYS[0]} is missing")
+        return None
+    before = len(problems)
+    for sid in OWN_NETWORK:
+        if sid in values["MEDIABOX_SERVICES"].split():
+            problems.append(f"{path}: a {sid} box has its own network path (its setup script): no {LAN_KEYS[0]} here")
+    if not MAC.match(values["MEDIABOX_LAN_MAC"]):
+        problems.append(f"{path}: MEDIABOX_LAN_MAC {values['MEDIABOX_LAN_MAC']!r} is not a lower-case unicast MAC")
+    gateway, dns = values["MEDIABOX_LAN_GATEWAY"], values["MEDIABOX_LAN_DNS"]
+    for key, value in (("MEDIABOX_LAN_GATEWAY", gateway), ("MEDIABOX_LAN_DNS", dns)):
+        if not rig_ipv4(value) or value == ip:
+            problems.append(f"{path}: {key} {value!r} is not another machine's IPv4 address")
+    if len(problems) > before:
+        return None
+    lan = _subnet(path, "MEDIABOX_LAN_PREFIX", ip, values["MEDIABOX_LAN_PREFIX"], problems)
+    if lan is not None and ipaddress.IPv4Address(gateway) not in lan:
+        problems.append(f"{path}: MEDIABOX_LAN_GATEWAY {gateway} is not in the LAN {lan}")
+    net = {"mac": values["MEDIABOX_LAN_MAC"], "lan": f"{ip}/{values['MEDIABOX_LAN_PREFIX']}", "gateway": gateway,
+           "dns": dns, "dante_vlan": None, "dante": None}
+    if dante == "dhcp":
+        problems.append(f"{path}: the Dante leg of a display box is none or a fixed address, not dhcp")
+    elif dante == "none":
+        if DANTE_KEYS[0] in values:
+            problems.append(f"{path}: {DANTE_KEYS[0]} is set, but there is no fixed MEDIABOX_DANTE_IP")
+    elif DANTE_KEYS[0] not in values:
+        problems.extend(f"{path}: {key} is missing (the Dante leg {dante})" for key in DANTE_KEYS)
+    else:
+        vlan = values["MEDIABOX_DANTE_VLAN"]
+        if not NUMBER.match(vlan) or int(vlan) > 4094:
+            problems.append(f"{path}: MEDIABOX_DANTE_VLAN {vlan!r} is not a VLAN id (1..4094)")
+        leg = _subnet(path, "MEDIABOX_DANTE_PREFIX", dante, values["MEDIABOX_DANTE_PREFIX"], problems)
+        if leg is not None and lan is not None and leg.overlaps(lan):
+            problems.append(f"{path}: the Dante leg {leg} overlaps the LAN {lan}")
+        if len(problems) == before:
+            net.update(dante_vlan=int(vlan), dante=f"{dante}/{values['MEDIABOX_DANTE_PREFIX']}")
+    return net if len(problems) == before else None
+
+
 def load_box(path):
     """One scripts/mediabox-boxes/<name>.env -> the box dict (raises FactError)."""
-    values, problems = parse_env(path, BOX_KEYS)
+    values, problems = parse_env(path, BOX_KEYS, (LAN_KEYS, DANTE_KEYS))
     if problems:
         raise FactError(problems)
     name = values["MEDIABOX_NAME"]
@@ -293,10 +365,11 @@ def load_box(path):
         problems.append(f"{path}: MEDIABOX_SERVICES names a service twice")
     if AGENT_ID not in services:
         problems.append(f"{path}: MEDIABOX_SERVICES must include {AGENT_ID} (the agent itself)")
+    net = None if problems else load_net(path, values, ip, dante, problems)
     if problems:
         raise FactError(problems)
     return {"name": name, "venue": values["MEDIABOX_VENUE"], "lan_ip": ip, "dante_ip": dante,
-            "services": services}
+            "services": services, "net": net}
 
 
 def load_facts(root):
@@ -436,13 +509,13 @@ def main(argv=None):
     group.add_argument("--all-dir")
     group.add_argument("--check", action="store_true")
     ap.add_argument("--out-dir")
-    ap.add_argument("--print", choices=("services", "machine"))
+    ap.add_argument("--print", choices=("services", "machine", "net"))
     args = ap.parse_args(argv)
     if args.box is None and (args.out_dir or args.print):
         print("mediabox-manifest: --out-dir / --print go with --box", file=sys.stderr)
         return 1
     if args.box is not None and bool(args.out_dir) == bool(args.print):
-        print("mediabox-manifest: --box needs exactly one of --out-dir DIR or --print services|machine",
+        print("mediabox-manifest: --box needs exactly one of --out-dir DIR or --print services|machine|net",
               file=sys.stderr)
         return 1
     try:
@@ -462,6 +535,11 @@ def main(argv=None):
             sys.stdout.write(render(manifest(args.box, services, boxes)))
         elif args.print == "machine":
             sys.stdout.write(render(identity(args.box, boxes)))
+        elif args.print == "net":
+            if boxes[args.box]["net"] is None:
+                print(f"mediabox-manifest: {args.box} carries no network facts ({LAN_KEYS[0]} ...)", file=sys.stderr)
+                return 1
+            sys.stdout.write(render(boxes[args.box]["net"]))
         else:
             write_box(args.out_dir, args.box, services, boxes)
         return 0

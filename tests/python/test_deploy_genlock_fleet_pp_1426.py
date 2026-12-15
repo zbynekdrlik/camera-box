@@ -83,7 +83,7 @@ def test_the_pp_plan_runs_the_setup_strih_arm_per_box_dialling_the_fleet_name():
         host = box + ".remote.lan"
         assert "scripts/deploy-genlock-fleet.sh --run-id 4242 --boxes %s" % box in part
         assert "'setup-strih.sh --box %s'" % box in part
-        assert "repo/scripts/verify-strih.sh' --box %s" % box in part
+        assert "repo/scripts/strih-accept.sh' --box %s" % box in part
         assert "newlevel@%s:/tmp/genlock-stage-%s/bundle/" % (host, SHA) in part
         assert "http://%s:8899/bundle-state.json" % host in part
         assert "obs-strih-linux-x86_64-%s.tar.zst" % OBS_TAG in part, "a setup-strih box installs the pinned obs release"
@@ -162,7 +162,7 @@ case " ${STUB_SSH_DENIED:-} " in *" $host "*) echo "Permission denied" >&2; exit
 case "$cmd" in
   hostname) h="${host%.lan}"; h="${h%.remote}"; [ "$h" = 10.77.9.202 ] && h=strih-snv; echo "$h"; exit 0 ;;
   *"acceptance gate did not pass"*) echo 1; exit 0 ;;
-  *"repo/scripts/verify-strih.sh"*)
+  *"repo/scripts/strih-accept.sh"*)
     cat > /dev/null
     case " ${STUB_ACCEPT_FAIL:-} " in *" $host "*) echo "  FAIL dantesync offset unstable"; exit 1 ;; esac
     echo "ALL CLEAR"; exit 0 ;;
@@ -248,8 +248,8 @@ def test_execute_deploys_both_pp_boxes_through_their_fleet_names(tmp_path):
     assert "10.77.8." not in calls and "10.77.9." not in calls
     # each box launched its own setup and ran the acceptance with its OWN box name
     assert (tmp_path / "setup.strih-pp.remote.lan.stdin").exists() and (tmp_path / "setup.stream-pp.remote.lan.stdin").exists()
-    assert re.search(r"newlevel@strih-pp\.remote\.lan .*verify-strih\.sh' --box strih-pp$", calls, re.M)
-    assert re.search(r"newlevel@stream-pp\.remote\.lan .*verify-strih\.sh' --box stream-pp$", calls, re.M)
+    assert re.search(r"newlevel@strih-pp\.remote\.lan .*strih-accept\.sh' --box strih-pp$", calls, re.M)
+    assert re.search(r"newlevel@stream-pp\.remote\.lan .*strih-accept\.sh' --box stream-pp$", calls, re.M)
     # the rig-busy guard reads the PP venue (strih-pp + stream-pp) for both boxes
     guards = [ln for ln in calls.splitlines() if ln.startswith("obs_phase2 rig-busy-check")]
     assert len(guards) == 4, guards
@@ -349,8 +349,8 @@ def test_the_plan_and_execute_route_a_box_by_the_same_predicate():
 # --- review round 2 ---------------------------------------------------------------------------------
 
 def test_a_fact_file_that_does_not_parse_is_named_as_such_by_the_tree_check(tmp_path):
-    for f in ("scripts/setup-strih.sh", "scripts/verify-strih.sh", "scripts/obs-backup-retention.sh",
-              "systemd/strih-obs.service"):
+    for f in ("scripts/setup-strih.sh", "scripts/verify-strih.sh", "scripts/strih-accept.sh",
+              "scripts/obs-backup-retention.sh", "systemd/strih-obs.service"):
         (tmp_path / f).parent.mkdir(parents=True, exist_ok=True)
         (tmp_path / f).write_text("x")
     (tmp_path / "scripts/strih-boxes").mkdir(parents=True)

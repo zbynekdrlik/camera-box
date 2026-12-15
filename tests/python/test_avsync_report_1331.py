@@ -77,21 +77,11 @@ def test_session_split_on_the_600s_gap():
     assert len(ar._split_sessions([r for r in rows2 if r.measured])) == 1
 
 
-def test_median_p10_p90():
+def test_median_and_percentiles():
     vals = [0, 40, 80, 120, 160]
     assert ar._median(vals) == 80
     assert ar._percentile(sorted(vals), 10) == 16.0
     assert ar._percentile(sorted(vals), 90) == 144.0
-    txt = ar._median_paren(vals)
-    assert "medián +80 ms" in txt
-    assert "p10 +16" in txt and "p90 +144" in txt
-
-
-def test_advice_text_parity_with_av_sync_measure_for_plus_120ms():
-    # av_sync_measure.py prints "ZNIZ '2ME PGM' latency o 120" for +120 ms (audio ahead).
-    assert ar._advice(120) == "ZNIZ '2ME PGM' latency o 120"
-    assert ar._advice(-40) == "ZVYS '2ME PGM' latency o 40"
-    assert ar._advice(0) == "A/V sync OK"
 
 
 # ── decide(): FIRST VERDICT (issue 1441 replaced the 1st-clip START + the 20-min PERIODIC) ──
@@ -110,8 +100,7 @@ def test_first_verdict_posts_once_sedi():
     now = BASE + 1200
     msgs, st = ar.decide(rows, {}, now)
     assert len(msgs) == 1
-    assert "(vysielanie)" in msgs[0] and "→ SEDÍ" in msgs[0]
-    assert "medián +0 ms" in msgs[0]
+    assert "(vysielanie)" in msgs[0] and "sedia" in msgs[0]
     assert st["last_verdict"] == "SEDI"
     # idempotent, and no periodic repeat 20 or 40 min later while it still fits.
     more = rows + _run(BASE + 14 * 90, 28, step=90, offset_ms=0, conf=6.0)
@@ -124,16 +113,16 @@ def test_first_verdict_nesedi_carries_the_knob_advice():
     rows = _run(BASE, 14, step=90, offset_ms=120, conf=6.0)
     msgs, _st = ar.decide(rows, {}, BASE + 1200)
     assert len(msgs) == 1
-    assert "NESEDÍ o 120 ms" in msgs[0]
-    assert "ZNIZ '2ME PGM' latency o 120" in msgs[0]
+    assert "Obraz mešká za zvukom o 120 ms" in msgs[0]
+    assert "UBRAŤ 120 ms" in msgs[0]
 
 
-def test_first_verdict_counts_nemeratelne_clips():
-    # 5 confident + 3 unmeasurable within the window -> N=8, K=3.
+def test_first_verdict_ignores_nemeratelne_clips():
+    # issue 1591: the clip counts are no use to the operator, the verdict stands on the 5 good ones
     rows = _run(BASE, 5, offset_ms=0, conf=6.0)
     rows += [(BASE + 5 * 90 + i * 90, _unmeasurable()) for i in range(3)]
     msgs, _st = ar.decide(rows, {}, BASE + 1200)
-    assert "8 meraní (3 nemerateľných)" in msgs[0]
+    assert "sedia" in msgs[0] and "meraní" not in msgs[0]
 
 
 def test_below_three_confident_posts_nothing():
@@ -164,7 +153,7 @@ def test_change_fires_immediately_when_the_verdict_flips():
     rows2 = rows1 + _run(later + 90, 14, step=90, offset_ms=120, conf=6.0)
     now2 = later + 90 + 14 * 90
     m2, st2 = ar.decide(rows2, st1, now2)
-    assert any("verdikt sa zmenil" in m and "NESEDÍ o 120 ms" in m for m in m2)
+    assert any("verdikt sa zmenil" in m and "Obraz mešká za zvukom o 120 ms" in m for m in m2)
     assert st2["last_verdict"] == "NESEDI"
     # idempotent: re-running with the same rows/state does not re-post the CHANGE.
     m3, _st3 = ar.decide(rows2, st2, now2)
@@ -187,8 +176,7 @@ def test_end_summary_when_the_session_stops_for_600s():
     msgs, st = ar.decide(rows, {}, now)
     end = [m for m in msgs if "📐 A/V počas vysielania" in m]
     assert len(end) == 1
-    assert "NESEDÍ o 120 ms" in end[0]
-    assert "ZNIZ '2ME PGM' latency o 120" in end[0]
+    assert "obraz meškal za zvukom o 120 ms" in end[0]
     assert st["end_posted"] is True
     # idempotent
     msgs2, _st2 = ar.decide(rows, st, now)

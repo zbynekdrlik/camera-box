@@ -128,7 +128,7 @@ resolve_venue_config() {
     [ "$VENUE" = "$AVSYNC_LEGACY_HEARTBEAT_VENUE" ] && LEGACY_LINK=1
   fi
   if [ -z "$KNOB_INPUT" ]; then
-    KNOB_INPUT="$(avsync_venue_audio_input "$VENUE")" || KNOB_INPUT=""
+    KNOB_INPUT="$(avsync_venue_video_input "$VENUE")" || KNOB_INPUT=""
   fi
   return 0
 }

@@ -74,7 +74,7 @@ avsync_heartbeat_last_status() {
   printf '%s\n' "$1" | awk -F'\t' '$1 ~ /^[0-9]+$/ {line=$0} END{if (line!="") {sub(/^[^\t]*\t/,"",line); print line}}'
 }
 
-# NOTE (#1331): the two forward-only helpers (the "is this a forwardable ZNIZ/ZVYS verdict" gate and
+# NOTE (#1331): the two forward-only helpers (the "is this a forwardable verdict" gate and
 # the frozen-input signature) were REMOVED here -- they served ONLY the raw one-clip Discord forward,
 # which the verified-A/V SESSION report (scripts/avsync_report.py, driven by the `report` pass in
 # scripts/avsync-heartbeat-alert-watchdog.sh) now replaces. A grep confirmed no other caller/test

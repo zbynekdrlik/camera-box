@@ -140,8 +140,9 @@ def _audio_offset(boxes, box):
 def test_the_layouts_declare_the_audio_offsets(layout):
     name, boxes = layout
     assert {box: _audio_offset(boxes, box) for box in AUDIO_OFFSETS[name]} == AUDIO_OFFSETS[name]
-    # the stream programs' picture pins and so their resend reserves never move with the layout
-    for box, pin in (("stream-snv", "893"), ("stream-pp", "100")):
+    # the joint program's sound comes through dsg, 120 ms later than the SNV mix (12.12.2026, on air): the PICTURE
+    # waits for it, four whole frames, never the audio offset. stream-pp's picture pin has no layout.
+    for box, pin in (("stream-snv", {"separate": "893", "joint": "1026"}[name]), ("stream-pp", "100")):
         assert [ln for ln in (boxes / f"{box}.env").read_text().splitlines()
                 if ln.startswith("STRIH_JXS_PROGRAM_PIN_MS=")] == [f"STRIH_JXS_PROGRAM_PIN_MS={pin}"], box
 
@@ -217,7 +218,9 @@ def test_only_the_declared_values_differ_between_the_layouts(tmp_path):
                                    # issue 1589: the joint rig's camera cap
                                    "STRIH_JXS_CAMERA_MAX_BPP")} | {
         # issue 1553: strih-pp's own program audio offset and stream-pp's follow strih-pp's cameras
-        ("strih-pp", rig_layout.AUDIO_KEY), ("stream-pp", rig_layout.AUDIO_KEY)}
+        ("strih-pp", rig_layout.AUDIO_KEY), ("stream-pp", rig_layout.AUDIO_KEY),
+        # the stream picture waits for the dsg sound in `joint` (12.12.2026)
+        ("stream-snv", "STRIH_JXS_PROGRAM_PIN_MS")}
 
 
 # --- the loader -------------------------------------------------------------------------------------------
@@ -724,7 +727,7 @@ def _snapshot(root):
     return {p.relative_to(root): (p.read_bytes(), p.stat().st_mode) for p in root.rglob("*") if p.is_file()}
 
 
-def test_the_round_trip_is_byte_identical_and_touches_four_files(tree):
+def test_the_round_trip_is_byte_identical_and_touches_five_files(tree):
     before = _snapshot(tree)
     assert _ok(_switch(tree, "show")) == "separate\n"
     out = _ok(_switch(tree, "set", "joint"))
@@ -732,7 +735,8 @@ def test_the_round_trip_is_byte_identical_and_touches_four_files(tree):
     joint = _snapshot(tree)
     assert {str(p) for p in before | joint if before.get(p) != joint.get(p)} == {
         "scripts/strih-boxes/strih-snv.env", "scripts/strih-boxes/strih-pp.env",
-        "scripts/strih-boxes/stream-pp.env", "scripts/bundle_state_video_nodes.py"}
+        "scripts/strih-boxes/stream-pp.env", "scripts/strih-boxes/stream-snv.env",
+        "scripts/bundle_state_video_nodes.py"}
     assert _ok(_switch(tree, "show")) == "joint\n"
     assert _ok(_switch(tree, "check")) == "joint: OK\n"
     nodes = subprocess.run([sys.executable, "-B", str(tree / "scripts" / "video_nodes.py"), "--check"],
@@ -827,10 +831,11 @@ def test_a_camera_a_third_strih_lists_is_refused(tree):
 
 def _paths(root):
     return [root / "scripts" / "strih-boxes" / "strih-snv.env", root / "scripts" / "strih-boxes" / "strih-pp.env",
-            root / "scripts" / "strih-boxes" / "stream-pp.env", root / "scripts" / "bundle_state_video_nodes.py"]
+            root / "scripts" / "strih-boxes" / "stream-pp.env", root / "scripts" / "strih-boxes" / "stream-snv.env",
+            root / "scripts" / "bundle_state_video_nodes.py"]
 
 
-@pytest.mark.parametrize("fail_at", [1, 2, 3, 4])
+@pytest.mark.parametrize("fail_at", [1, 2, 3, 4, 5])
 @pytest.mark.parametrize("error", [OSError("no space"), KeyboardInterrupt()])
 @pytest.mark.parametrize("after", [False, True])
 def test_a_failed_write_puts_every_file_back(tree, monkeypatch, fail_at, error, after):

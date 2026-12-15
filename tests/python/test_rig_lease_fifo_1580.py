@@ -180,6 +180,7 @@ import sys
 sys.path.insert(0, sys.argv[1])
 import rig_lease_booking as rlb, rig_lease_queue as rlq, rig_lease_write as rlw
 lease = sys.argv[2]
+rlb.WINDOWS = {}  # its own process: the night window (test_rig_lease_window_1580.py) is not the subject
 print(rlq.queue(lease), rlb.view(lease)["bookings"])
 body = {"repo": "zbynekdrlik/restreamer", "run_id": "7", "run_url": "https://x", "job": "e2e",
         "max_hold_s": 900, "reason": "probe"}

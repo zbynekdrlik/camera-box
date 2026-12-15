@@ -27,9 +27,11 @@
 #   cambox_live_stage_make NAME -- `mktemp -d /tmp/NAME.XXXXXX` on the camera; REMOTE_STAGE is set only
 #     to an answer that reads exactly /tmp/NAME.<6 ASCII letters or digits> (it is later quoted into
 #     remote text). rc 1 + a named ERROR line.
-#   cambox_live_run_program PROGRAM -- the program over `bash -s`, INT/TERM ignored for that call and the
+#   cambox_live_run_program PROGRAM -- the program over `bash -s`, HUP/INT/TERM ignored for that call and the
 #     ssh in its own session (setsid -w): the caller's EXIT trap must not remove the stage and free the rig
-#     lease under a program that is still changing the camera. Returns the program's (or ssh's) rc.
+#     lease under a program that is still changing the camera. Returns the program's (or ssh's) rc; on a
+#     lost ssh (255) the stage stays. A PROGRAM with an rw window must survive that itself: one function
+#     called with </dev/null, HUP/INT/TERM/PIPE ignored, its output through `tee -p` into /run.
 # The caller sources camera-set.sh; this lib sources what else it needs.
 
 _cambox_live_target_dir="${BASH_SOURCE[0]%/*}"
@@ -147,9 +149,31 @@ cambox_live_stage_make() {
 
 cambox_live_run_program() {
   local program="${1:?program required}" rc=0
-  trap '' INT TERM
+  trap '' HUP INT TERM
   printf '%s\n' "$program" | setsid -w sshpass -p "$CAM_PW" ssh "${CAMBOX_LIVE_SSH_OPTS[@]}" "root@$DIAL" bash -s || rc=$?
+  trap 'exit 129' HUP
   trap 'exit 130' INT
   trap 'exit 143' TERM
+  if [ "$rc" = 255 ]; then
+    echo "WARNING: the connection to $CAMERA was lost: its program may still run and read ${REMOTE_STAGE:-its stage}, left there (tmpfs)" >&2
+    REMOTE_STAGE=""
+    cambox_live_wait_lost_program
+  fi
   return "$rc"
+}
+
+# After a lost connection the rig lease (the caller's EXIT trap) must outlive the program on the camera:
+# asked until no `bash -s` of root runs there, at most CAMBOX_LIVE_LOST_WAIT_S (default 180).
+cambox_live_wait_lost_program() {
+  local t0="$SECONDS" rc
+  while [ $((SECONDS - t0)) -lt "${CAMBOX_LIVE_LOST_WAIT_S:-180}" ]; do
+    rc=0
+    cambox_live_ssh "pgrep -u 0 -fx 'bash -s' >/dev/null" </dev/null 2>/dev/null || rc=$?
+    if [ "$rc" = 1 ]; then
+      echo "$CAMERA answers again and its program has ended; its outcome is unknown, so run --apply again" >&2
+      return 0
+    fi
+    sleep "${CAMBOX_LIVE_LOST_POLL_S:-5}"
+  done
+  echo "WARNING: $CAMERA gave no sign that its program ended; check it before anything else uses it" >&2
 }

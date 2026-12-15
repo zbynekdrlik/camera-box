@@ -9,6 +9,13 @@
 # `service` and `off` modes, and cam2 in the rig's TEST direct feed) gets a burn camera-box that opens
 # the headset card and UDP 6980 itself: a second intercom next to intercom-cambox on a `service`
 # camera, or on the card the rig's direct feed keeps free.
+# vstack issue 51: the same holds for the HDMI. On a camera box vdisplay drives it, so the burn gets
+# CAMERA_BOX_NO_DISPLAY=1 as well, when the display-owner drop-in is on the box.
+
+if ! declare -F display_owner_dropin_text >/dev/null; then
+  # shellcheck source=scripts/lib/display-owner.sh
+  . "${BASH_SOURCE[0]%/*}/display-owner.sh"
+fi
 
 # cambox_intercom_burn_setenv_resolve_cmd -> REMOTE bash (embedded in the E2E burn deploy's ssh string
 # through `$(...)`, the cambox_jxs_burn_setenv_resolve_cmd shape) that sets CAMBOX_INTERCOM_BURN_SETENV
@@ -25,4 +32,6 @@ cambox_intercom_burn_setenv_resolve_cmd() {
     '[ -n "$_cbic_e" ] || [ "$(systemctl show -p LoadState --value camera-box 2>/dev/null || true)" = loaded ] || _cbic_e="__UNREAD__";' \
     '_cbic_v="$(printf "%s\n" "$_cbic_e" | tr " " "\n" | tr -d "\"" | awk '"'"'index($0, "CAMERA_BOX_INTERCOM=") == 1 { v = substr($0, 21); f = 1 } END { if (f) print v; else print "__NONE__" }'"'"' || true)";' \
     'case "$_cbic_e/$_cbic_v" in __UNREAD__/*) CAMBOX_INTERCOM_BURN_SETENV="--setenv=CAMERA_BOX_INTERCOM=off"; echo "WARNING: [intercom-burn] $(hostname): the camera-box unit is unreadable -- the burn unit runs WITHOUT the intercom (issue 1566)" >&2;; */__NONE__) CAMBOX_INTERCOM_BURN_SETENV="";; */off) CAMBOX_INTERCOM_BURN_SETENV="--setenv=CAMERA_BOX_INTERCOM=off"; echo "    [intercom-burn] $(hostname): production runs without its own intercom -- so does the burn unit (issue 1566)";; *) CAMBOX_INTERCOM_BURN_SETENV="--setenv=CAMERA_BOX_INTERCOM=off"; echo "WARNING: [intercom-burn] $(hostname): CAMERA_BOX_INTERCOM=$_cbic_v is no known value -- the burn unit runs WITHOUT the intercom (issue 1566)" >&2;; esac;'
+  printf '[ ! -e %q ] || CAMBOX_INTERCOM_BURN_SETENV="${CAMBOX_INTERCOM_BURN_SETENV:+$CAMBOX_INTERCOM_BURN_SETENV }--setenv=CAMERA_BOX_NO_DISPLAY=1";\n' \
+    "$DISPLAY_OWNER_DROPIN"
 }

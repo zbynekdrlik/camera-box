@@ -11,10 +11,11 @@ Documentation=https://github.com/zbynekdrlik/camera-box
 Type=oneshot
 # %h = the installing user's home on dev1. Adjust if the checkout lives elsewhere.
 ExecStart=%h/devel/camera-box/scripts/obs-loss-alert-watchdog.py
-# 4 HTTP reads (5 s each), a home probe per unreadable PP box (4 s), notify calls (20 s each) and a
-# state write per box. The state is saved after each box and the pass holds an flock, so a kill
+# The worst pass over the 4 boxes: per box the HTTP read 5 s + the audio offset read 6 s (an unreadable
+# PP box: its home probe 4 s) + two pages 20 s each, the rig-activity read 5 s, and per venue one
+# production reading 45 s, asked only after an on-air change was found (issue 1591) = 299 s. The state is saved after each box and the pass holds an flock, so a kill
 # loses at most one box's pass.
-TimeoutStartSec=150
+TimeoutStartSec=330
 # issue 1399: a per-minute pass logs every box; keep the journal to notice and above
 LogLevelMax=notice
 SyslogLevel=notice

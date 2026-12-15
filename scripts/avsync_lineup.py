@@ -32,7 +32,7 @@ CLOSED: a missing/corrupt/ambiguous fact yields the NOT-fresh / NOT-present / NO
 Heartbeat vocabulary this decider reads (avsync-watchdog.ps1 + av_sync_measure.py, verified):
   "no-signal: <reason>"                              -> dead relay / stale-clip (grab failed) (#814)
   "measured: db=<X> [stamp] AV offset ... A/V sync OK"   -> live, in-sync, audio present  -> VALID
-  "measured: db=<X> [stamp] AV offset ... ZNIZ/ZVYS"     -> live, misaligned, audio present -> VALID
+  "measured: db=<X> [stamp] AV offset ... <sentence>"    -> live, misaligned, audio present -> VALID
   "measured: db=<X> [stamp] UNMEASURABLE window (...)"   -> band segment: VALID if db>=-60, else the
                                                            silent-audio DEAD LINE (the 2026-08-17 case)
   "measured: db=<X> TIMEOUT: ..."                        -> wedged watchdog                -> INVALID
@@ -48,8 +48,14 @@ CLI:
 
 import argparse
 import json
+import os
 import re
 import sys
+
+_HERE = os.path.dirname(os.path.abspath(__file__))
+if _HERE not in sys.path:
+    sys.path.insert(0, _HERE)
+from obs_onair_change import read_pin  # noqa: E402
 
 # Default staleness windows.
 #   RUN-TIME (liveness alarm): 20 min -- the ticket's operator-tolerable event window.
@@ -320,17 +326,33 @@ def parse_offset(status):
         return (None, None)
 
 
-def offset_advice_from_status(status):
-    """PURE: the operator advice av_sync_measure.py appends after ' :: ' (e.g. "audio predbieha
-    video o ~80 ms -> ZNIZ '2ME PGM' latency o 80"), or None when absent. Included verbatim in the
-    ALARM reason so the phone alert carries the exact knob direction."""
-    if not status:
-        return None
-    parts = str(status).split(" :: ", 1)
-    if len(parts) != 2:
-        return None
-    advice = parts[1].strip()
-    return advice or None
+# issue 1591: a clip is graded this long after the program delay changed -- the dev2 pass writes its
+# record only after the grab and the SyncNet run, so an earlier record may hold the OLD delay.
+KNOB_SETTLE_S = 240
+
+
+def knob_advice(offset_ms, knob_input=None, current_ms=None):
+    """PURE (issue 1591): what is wrong and what to do, one plain Slovak sentence. offset_ms is the
+    SyncNet sign: + = audio leads (the picture is late), - = the sound is late. The knob is the stream
+    program VIDEO delay (knob_input, e.g. `JXS PGM src`): a larger value shows an older frame, so the
+    picture comes later. Sound late by N -> PRIDAT N, picture late by N -> UBRAT N, target = current -
+    offset. Without a current value it gives only the change; a target outside the knob's 3..2000 ms is
+    never proposed. Byte-identical in av_sync_measure.py (a standalone file on dev2) and
+    avsync_lineup.py (tests/python/test_avsync_message_1591.py)."""
+    m = int(round(offset_ms))
+    if m == 0:
+        return "Obraz a zvuk sedia, nič nemeň."
+    n = abs(m)
+    wrong = "{} o {} ms".format("Obraz mešká za zvukom" if m > 0 else "Zvuk mešká za obrazom", n)
+    knob = "oneskorenia obrazu „{}“".format(knob_input) if knob_input else "oneskorenia obrazu programu"
+    change = "{}: na stream OBS treba {} {} ms {}".format(wrong, "UBRAŤ" if m > 0 else "PRIDAŤ", n, knob)
+    if current_ms is None:
+        return change + " (terajšiu hodnotu sa nepodarilo prečítať, cieľ preto neuvádzam)."
+    target = int(current_ms) - m
+    if not 3 <= target <= 2000:
+        return "{}: terajšia hodnota {} je {} ms a o toľko sa zmeniť nedá, nemeň ju a zavolaj technika.".format(
+            wrong, knob, int(current_ms))
+    return "{}, z {} ms na {} ms.".format(change, int(current_ms), target)
 
 
 def offset_alarm(facts):
@@ -402,11 +424,14 @@ def offset_alarm(facts):
                 "A/V je v tolerancii (offset {:+d} ms < {:g} ms, conf {:g})".format(
                     offset_ms, threshold, conf),
                 "ok")
-    advice = offset_advice_from_status(status)
-    reason = "A/V je ROZLADENE pocas ZIVEHO streamu: offset {:+d} ms (conf {:g}, prah {:g} ms)".format(
-        offset_ms, conf, threshold)
-    if advice:
-        reason += " -- " + advice
+    since = facts.get("knob_since")
+    if since is not None and facts.get("heartbeat_epoch") < since + KNOB_SETTLE_S:
+        return ("SUPPRESSED",
+                "oneskorenie obrazu sa prave zmenilo -- toto meranie je este z doby pred zmenou",
+                "knob-changed")
+    # the operator sentence is made here, never copied from the dev2 record: dev2 does not know the
+    # current delay (and may still run an older text).
+    reason = knob_advice(offset_ms, facts.get("knob_input"), facts.get("knob_ms"))
     return ("ALARM", reason, "offset")
 
 
@@ -436,6 +461,9 @@ def main(argv=None):
 
     p_off = sub.add_parser("offset", help="run-time A/V offset alarm bound to stream state (#1331)")
     p_off.add_argument("--facts", required=True, help="path to the gathered-facts JSON")
+    p_off.add_argument("--knob-input", default=None, help="the stream program video input (issue 1591)")
+    p_off.add_argument("--pins-state", default=None, help="the dev1 OBS pager state (its current delay)")
+    p_off.add_argument("--pins-box", default=None, help="the venue's stream box in that state")
 
     a = ap.parse_args(argv)
     facts = _load_facts(a.facts)
@@ -449,6 +477,8 @@ def main(argv=None):
         return EXIT_NO_GO
 
     if a.mode == "offset":
+        knob_ms, knob_since = read_pin(a.pins_state, a.pins_box, a.knob_input, facts.get("now") or 0)
+        facts.update(knob_input=a.knob_input, knob_ms=knob_ms, knob_since=knob_since)
         action, reason, sig = offset_alarm(facts)
     else:
         action, reason, sig = liveness_alarm(facts)

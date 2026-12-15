@@ -47,7 +47,7 @@ session"), not just the recording window. A peer's mbc restart or reboot (dasio,
 deploy since OBS started poisons every later E2E in that session. Run 46087181144 failed this way:
 rx_holes=402048 from dasio's approved mbc restart, 4 min after the deploy had started OBS. So, right
 before `gh run rerun`: `systemctl --user restart strih-obs.service` on strih-snv AND stream-snv, read
-rx_holes 0 + genlock LOCKED, and ask dasio/fohmixer to hold mbc until the run ends.
+rx_holes 0 + genlock LOCKED. fohmixer reads the rig lease itself (owner 14.12.2026: no START/END messages to it).
 
 **Opening the release PR STARTS the full-path E2E at once (28.11.2026, PR 1559).** Its rig-busy gate queries
 both OBS WebSockets within seconds of `gh pr create`, so do the OBS restart BEFORE opening the PR, never after.

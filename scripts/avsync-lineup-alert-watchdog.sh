@@ -397,7 +397,10 @@ run_offset_pass() {
     '{heartbeat_epoch:$epoch, now:$now, stale_s:$stale_s, heartbeat_status:$status, stream_output_active:$active, offset_alarm_ms:$offset_alarm_ms, offset_conf_floor:$offset_conf_floor}')"
   local factfile; factfile="$(mktemp)"
   printf '%s' "$facts" > "$factfile"
-  local out; out="$(timeout "$DECIDE_TIMEOUT" python3 "$LINEUP_DECIDER" offset --facts "$factfile" 2>/dev/null || true)"
+  # issue 1591: the page is the operator sentence with the knob's current value and the target.
+  local knob; knob="$(avsync_venue_video_input "$VENUE" || true)"
+  local out; out="$(timeout "$DECIDE_TIMEOUT" python3 "$LINEUP_DECIDER" offset --facts "$factfile" \
+    --pins-state "$(avsync_pins_state_path)" --pins-box "$VENUE_BOX" ${knob:+--knob-input "$knob"} 2>/dev/null || true)"
   rm -f "$factfile"
   action="$(printf '%s\n' "$out" | sed -n 's/^action=\([A-Za-z]*\).*/\1/p' | tail -1)"
   reason="$(printf '%s\n' "$out" | sed -n 's/^action=[A-Za-z]* reason=\(.*\) sig=[A-Za-z0-9-]*$/\1/p' | tail -1)"
@@ -442,7 +445,7 @@ run_offset_pass() {
   write_state_field "${VENUE}_offset_alert_passes" "$new_passes"
 
   if [ "${alert_now:-0}" = "1" ]; then
-    fire_offset_notify "🚨 avsync-lineup-alert-watchdog [${VENUE_LABEL}]: A/V-sync ROZLADENIE pocas ZIVEHO streamu ${VENUE_LABEL} (${VENUE_BOX}) -- ${reason} (${REPO_SLUG})."
+    fire_offset_notify "🚨 [${VENUE_LABEL}] A/V ROZLADENIE naživo: ${reason}"
   else
     log "$VENUE: offset ALERT suppressed by throttle (pass ${prior_passes}/${ALERT_THROTTLE_PASSES})"
   fi
