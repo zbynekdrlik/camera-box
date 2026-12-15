@@ -890,7 +890,11 @@ printf '%s\n' "$CAMERA_INTERCOM_MODES" | sed '/^$/d; s/^/MODE /'
     let want: Vec<String> = known
         .iter()
         .map(|c| {
-            let mode = if *c == "cam2" { "in-program" } else { "service" };
+            let mode = if *c == "cam2" {
+                "in-program"
+            } else {
+                "service"
+            };
             format!("{c} {mode}")
         })
         .collect();
