@@ -12,8 +12,7 @@ Live (issuecomment-6057856766, 8.10.2026 ~10:26Z, cam1/cam2/cam5): `systemctl is
 
 The main's design (issuecomment-6057869233, Approach 1):
   - the logrotate drop-in BASE moves into the shared read-only-root canon scripts/lib/ro-root.sh;
-    setup-device writes it, the handheld SBC builds its drop-in from the same base + its Armbian
-    ramlog resets (byte-identical to before);
+    setup-device writes it;
   - setup-device MASKS the four apt units;
   - the netconsole unit retries (Restart=on-failure, RestartSec=30, StartLimitIntervalSec=0);
   - verify-device grades all of it ((ar), and (ak) names a failed netconsole's Result);
@@ -43,7 +42,6 @@ from ro_window_fakes_1407 import build, index, log, make_box, root, run_text, st
 REPO = Path(__file__).resolve().parents[2]
 LIB = REPO / "scripts" / "lib"
 RO_ROOT = LIB / "ro-root.sh"
-SBC = LIB / "bkshading-sbc-runtime.sh"
 REMOTE_LOG = LIB / "remote-logging.sh"
 UNITS = LIB / "cambox-ro-units.sh"
 SETUP = REPO / "scripts" / "setup-device.sh"
@@ -57,19 +55,6 @@ APT_UNITS = ["apt-daily.timer", "apt-daily-upgrade.timer", "apt-daily.service", 
              "dpkg-db-backup.timer", "dpkg-db-backup.service"]
 LR_EXEC = "ExecStart=/usr/sbin/logrotate --state /run/logrotate.status /etc/logrotate.conf"
 LR_RELPATH = "logrotate.service.d/zz-camera-box-ro-root.conf"
-
-# The SBC drop-in as it was before issue 1394 (9462b2b35, live on handheld-1): the shared base must
-# reproduce these bytes exactly.
-SBC_GOLDEN = (
-    "# Written by scripts/bkshading-provision-sbc.sh --install (issue 808): the root is read-only,\n"
-    "# so logrotate keeps its state in /run, and the armbian-ramlog steps (the unit is masked) go.\n"
-    "[Service]\n"
-    "ExecStartPre=\n"
-    "ExecStartPost=\n"
-    "ExecStart=\n"
-    "ExecStart=/usr/sbin/logrotate --state /run/logrotate.status /etc/logrotate.conf\n"
-)
-SBC_GOLDEN_SHA = "31a8605a1932bcb885deb078329d9bb7e47e92d345caa9acb17b2687e7df7c76"
 
 
 def _bash(script, env=None, cwd=None):
@@ -103,8 +88,6 @@ def test_ro_root_logrotate_base_keeps_the_state_in_run():
     assert _lib(RO_ROOT, "ro_root_logrotate_state_file") == "/run/logrotate.status\n"
     # ExecStart= first: a oneshot runs EVERY ExecStart line, so the stock one must be cleared.
     assert _lib(RO_ROOT, "ro_root_logrotate_dropin_service") == f"[Service]\nExecStart=\n{LR_EXEC}\n"
-    # a box's own resets go right after the section header
-    assert _lib(RO_ROOT, 'ro_root_logrotate_dropin_service "A=" "B="') == f"[Service]\nA=\nB=\nExecStart=\n{LR_EXEC}\n"
 
 
 def test_cambox_logrotate_dropin_is_the_base_under_a_comment_header():
@@ -118,25 +101,6 @@ def test_cambox_logrotate_dropin_is_the_base_under_a_comment_header():
 
 def test_ro_root_names_the_four_apt_units():
     assert _lib(RO_ROOT, "ro_root_masked_apt_units").split() == APT_UNITS
-
-
-def test_sbc_dropin_stays_byte_identical_and_is_built_from_the_shared_base():
-    out = _lib(SBC, "bkshading_sbc_logrotate_dropin_content")  # ro-root.sh NOT sourced first: lazy
-    assert out == SBC_GOLDEN
-    assert _sha(out) == SBC_GOLDEN_SHA
-    text = SBC.read_text()
-    assert 'ro_root_logrotate_dropin_service "ExecStartPre=" "ExecStartPost="' in text
-    assert "--state /run/logrotate.status" not in _code(text), "the ExecStart override is typed only in ro-root.sh"
-
-
-def test_the_sbc_lib_still_sources_alone_the_way_the_wifi_heal_installs_it(tmp_path):
-    # bkshading-provision-sbc.sh installs bkshading-sbc-runtime.sh ALONE (no ro-root.sh) under
-    # /usr/local/lib/bkshading/lib/ for the WiFi heal: a load-time source of ro-root.sh would kill it.
-    (tmp_path / "lib").mkdir()
-    shutil.copy(SBC, tmp_path / "lib" / SBC.name)
-    r = _bash(f'set -euo pipefail\n. "{tmp_path / "lib" / SBC.name}"\nbkshading_sbc_masked_units')
-    assert r.returncode == 0, r.stderr
-    assert "armbian-ramlog.service" in r.stdout
 
 
 # =================================================================================================
@@ -727,7 +691,7 @@ def test_cli_and_lib_never_type_a_camera_range():
 
 
 def test_the_new_scripts_parse_and_lint():
-    for p in (UNITS, CLI, RO_ROOT, SBC, REMOTE_LOG):
+    for p in (UNITS, CLI, RO_ROOT, REMOTE_LOG):
         assert subprocess.run(["bash", "-n", str(p)]).returncode == 0, p
     sc = shutil.which("shellcheck")
     assert sc, "shellcheck is preinstalled on dev1 and the CI runner"

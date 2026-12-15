@@ -537,13 +537,12 @@ a script.
 
 ## STEP 18's root line and tmpfs lines come from `scripts/lib/ro-root.sh` (issue 808)
 
-The handheld SBC goes read-only the same way as a cambox (`bkshading-provision-sbc.sh --install`),
-so the read-only canon lives ONCE in `scripts/lib/ro-root.sh`. STEP 18 calls `ro_root_root_line`
+The read-only canon lives ONCE in `scripts/lib/ro-root.sh`. STEP 18 calls `ro_root_root_line`
 and `ro_root_tmpfs_line <path>` per line inside its own heredoc. The EFI line (from `fstab.bak`) and
 the issue-1309 journal-partition line, which sits BETWEEN `/var/log` and `/var/tmp`, stay in STEP 18.
 - **The written cambox fstab must stay byte-identical.** `tests/python/test_ro_root_808.py` lifts the
   heredoc, runs it with the lib, and compares it with `tests/fixtures/ro_root_fstab_808/`. A change to
-  a tmpfs line goes into the LIB, and it changes both the camboxes and the SBC; regenerate the golden
+  a tmpfs line goes into the LIB; regenerate the golden
   only for an intended change.
 - **The lib must not use grep/awk/sed**: the issue-1311 heredoc test runs STEP 18 with `grep`
   stubbed out, and its harness sources the lib first.
@@ -560,10 +559,7 @@ section above), and a box that reads `degraded` hides real failures.
   failed exit 3, so `/var/log` was not rotated at all. The fix is the ro-root canon's drop-in
   (`ro_root_logrotate_dropin_service` = the base, `ro_root_logrotate_dropin_content` = the cambox file
   `logrotate.service.d/zz-camera-box-ro-root.conf`, `--state /run/logrotate.status`). setup-device
-  writes it in the issue-679 block right after STEP 18's fstab, before that block's daemon-reload. The
-  SBC builds its own file from the SAME base plus its Armbian ramlog resets (byte-identical, sha
-  pinned in `tests/python/test_cambox_ro_units_1394.py`); it keeps its historical name
-  `zz-bkshading-ro-root.conf`, which handheld-1 already carries.
+  writes it in the issue-679 block right after STEP 18's fstab, before that block's daemon-reload.
 - **apt-daily(-upgrade)** exit 2 on every pass (`/var/lib/apt`), and a package upgrade re-enables a
   timer that is only DISABLED. STEP 15 MASKS the four units of `ro_root_masked_apt_units` (fail-loud,
   after a best-effort `disable --now`). `apt-get` itself never goes through them, so STEP 16's

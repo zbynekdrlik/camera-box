@@ -558,13 +558,6 @@ def test_the_shading_panel_lists_the_boxs_cameras_and_none_on_a_strih_without_th
     assert r.returncode != 0 and r.stdout == "", "no relay for a camera the box does not have"
 
 
-def test_the_handheld_boards_log_to_the_strih_that_lists_them(layout):
-    name, boxes = layout
-    for board in ("cam1-shading", "cam4-shading"):
-        out = _ok(_bash('. scripts/lib/remote-logging.sh\nremote_log_board_sink_ips "$1"', board, boxes=boxes))
-        assert out == (STRIH_SNV + "\n" if name == "joint" else "10.77.8.202\n")
-
-
 def test_a_moved_camera_is_guarded_by_the_boxes_it_feeds(layout):
     name, boxes = layout
     out = _ok(_bash('. scripts/lib/remote-logging.sh\n. scripts/lib/obs-fleet.sh\n'

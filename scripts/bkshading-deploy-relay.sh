@@ -68,7 +68,7 @@ set -euo pipefail
 # state could not be read / sha256 mismatch / the ro remount failed (holder named) / the restore
 # failed; 2 = bad args. A box never provisioned for the relay: run
 # scripts/bkshading-provision-relay.sh --install on a cambox (setup-device.sh does it on a fresh
-# install), scripts/bkshading-provision-sbc.sh --install on a handheld SBC.
+# install), shading's scripts/bkshading-provision-sbc.sh --install (shading repo) on a handheld SBC.
 # ---------------------------------------------------------------------------------------------
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -171,7 +171,7 @@ export SHADING_RELEASE_PIN_FILE
 
 # The provisioning a box needs before its relay runs: the cambox relay canon, or the SBC one.
 if [ "$ARCH" = "arm64" ]; then
-  PROVISION_HINT="on the SBC run scripts/bkshading-provision-sbc.sh --install (if not yet) + reboot"
+  PROVISION_HINT="on the SBC run shading's scripts/bkshading-provision-sbc.sh --install (if not yet) + reboot"
 else
   PROVISION_HINT="on the box run scripts/bkshading-provision-relay.sh --install --rig-mode <test|event> (if not yet) + reboot"
 fi
@@ -503,7 +503,7 @@ echo "OK: relay deployed + byte-verified (executable) on $HOST ($RELAY_DEST, sha
 
 # issue 1452: a REST-pin relay finds the camera through the camera link file; on a cambox it is put in
 # place by its own verified ro window (networkd reloaded after the close). The SBC gets it from
-# bkshading-provision-sbc.sh --install (its root may still be read-write by design).
+# shading's bkshading-provision-sbc.sh --install (its root may still be read-write by design).
 if [ "$ARCH" = amd64 ] && [ "$(shading_pin_transport "$HERE/..")" = rest ]; then
   if LINK_OUT="$(ssh_box "$HOST" "$(bkshading_camera_link_apply_program)" 2>&1)"; then
     printf '%s\n' "$LINK_OUT" | sed 's/^/       /'

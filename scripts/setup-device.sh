@@ -58,8 +58,7 @@ fail() {
 
 # shellcheck source=scripts/lib/ro-root.sh
 . "$HERE/lib/ro-root.sh"  # ro_root_root_line / ro_root_tmpfs_line (issue 808) -- the ONE read-only
-                          # root canon STEP 18 writes, shared with bkshading-provision-sbc.sh (the
-                          # handheld SBC goes read-only the same way)
+                          # root canon STEP 18 writes
 
 # shellcheck source=scripts/lib/remoteos-mcp.sh
 . "$HERE/lib/remoteos-mcp.sh"  # remoteos_mcp_install -- the ONE remoteos-mcp venv install (the MCP agent step; issue 1361)
@@ -312,8 +311,8 @@ EOF
 # root_mount_is_readonly OPTS -> 0 iff the FIRST comma-token of a mount-options string is exactly
 # "ro" (the kernel always emits ro/rw first). Substring-safe: a rw mount carrying
 # "errors=remount-ro" is correctly NOT read as read-only. issue 808: the reading itself is
-# ro_root_mount_mode in scripts/lib/ro-root.sh (sourced above; shared with the handheld SBC
-# provisioning and the relay deploy). verify-device.sh keeps its own copy of the same contract
+# ro_root_mount_mode in scripts/lib/ro-root.sh (sourced above; shared with
+# the relay deploy). verify-device.sh keeps its own copy of the same contract
 # (#547), parity-tested against the lib by tests/python/test_ro_root_808.py.
 root_mount_is_readonly() {
     [ "$(ro_root_mount_mode "${1:-}")" = ro ]
@@ -2017,8 +2016,7 @@ fi
 # The heredoc is UNQUOTED (it expands ROOT_UUID and the $(...) lines), so a backtick in its comment
 # text is a command substitution: escape every one as \` (issue 1311 -- a bare `nofail` ran as a
 # command and vanished from the written fstab).
-# issue 808: the root line and every tmpfs line come from scripts/lib/ro-root.sh (the handheld SBC
-# writes the same set); the EFI line and the journal-partition line stay here, so the written fstab
+# issue 808: the root line and every tmpfs line come from scripts/lib/ro-root.sh; the EFI line and the journal-partition line stay here, so the written fstab
 # is byte-identical to before (tests/fixtures/ro_root_fstab_808/ is the golden).
 [ -n "$ROOT_UUID" ] || fail "could not read the root filesystem UUID (findmnt -n -o UUID /) -- refusing to write an fstab without a root line"
 cat > /etc/fstab << FSTABEOF
@@ -2062,7 +2060,7 @@ log_bound_timer_dropin > "$LOG_BOUND_TIMER_DROPIN_PATH"
 # issue 1394: that bound holds only if logrotate RUNS, and on the read-only root it could not: its
 # state file /var/lib/logrotate/status is on the root, so every 15-min pass failed (exit 3) and left
 # the box `degraded` (cam1/cam2/cam5, 8.10.2026). The drop-in keeps the state in /run -- the shared
-# ro-root canon, the same base the handheld SBC writes. The daemon-reload below loads it;
+# ro-root canon. The daemon-reload below loads it;
 # verify-device.sh (ar) grades it byte-for-byte.
 RO_ROOT_LOGROTATE_DROPIN="/etc/systemd/system/$(ro_root_logrotate_dropin_relpath)"
 mkdir -p "$(dirname "$RO_ROOT_LOGROTATE_DROPIN")"

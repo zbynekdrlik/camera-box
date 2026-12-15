@@ -8,8 +8,7 @@
 # Every cambox and Linux OBS box (strih, stream, imag) runs local time, Europe/Bratislava (both venues
 # are in Slovakia). Before this lib no provisioning flow set a zone, so every freshly provisioned
 # cambox, strih and stream box came up on the image default Etc/UTC: the operator's browser-source
-# clocks and countdowns ran 2 h behind (owner 12.10.2026: "rovnaku chybu si mal vzdy"). The handheld
-# SBC flow (bkshading-provision-sbc.sh) shows no operator clock and does not set it.
+# clocks and countdowns ran 2 h behind (owner 12.10.2026: "rovnaku chybu si mal vzdy").
 #
 # A RUNNING process mostly keeps the zone it loaded (glibc's localtime_r, and so Python's time module,
 # read it once; OBS's CEF browser sources cache it), so a box whose zone changed needs its services

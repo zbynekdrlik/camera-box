@@ -6,7 +6,7 @@
    default scripts/shading-release.pin. deploy-fleet, bkshading-deploy-relay.sh (+ its own-hostname
    check), setup-device, verify-device (ao) and the handover grade a box against ITS pin.
 2. The camera's USB-C network link file (`05-bkshading-camera.network`, the contract's text byte for
-   byte): setup-device, the SBC, the live-box apply program, verify-device (bb).
+   byte): setup-device, the live-box apply program, verify-device (bb).
 3. The issue-1238 preflight reads the REST relay's focusNorm.
 The E2E [0/8] REST step itself: test_camera_test_settings_1371.py + test_camera_prod_exposure_restore_1371.py.
 """
@@ -29,7 +29,6 @@ PREFLIGHT = os.path.join(REPO, "scripts", "lib", "bkshading-preflight.sh")
 DEPLOY_RELAY = os.path.join(REPO, "scripts", "bkshading-deploy-relay.sh")
 VERIFY = os.path.join(REPO, "scripts", "verify-device.sh")
 SETUP = os.path.join(REPO, "scripts", "setup-device.sh")
-SBC = os.path.join(REPO, "scripts", "bkshading-provision-sbc.sh")
 REST_CONTRACT = os.path.join(REPO, "tests", "fixtures", "shading_pinned_rest", "CONTRACT.md")
 
 from ro_window_fakes_1407 import make_box, run_text, log, root  # noqa: E402
@@ -338,14 +337,10 @@ def test_verify_device_bb_runs_the_lib_and_fails_every_bad_facet(tmp_path):
         assert r.returncode == 0 and r.stdout.startswith(want), (want, r.stdout, r.stderr)
 
 
-def test_setup_device_and_the_sbc_install_the_link_file():
+def test_setup_device_installs_the_link_file():
     setup = _read(SETUP)
     i = setup.index("if ! bkshading_camera_link_install; then")
     assert setup.index("[bkshading-relay]") < i < setup.index("STEP 18: Configure read-only"), "inside the rw window"
-    sbc = _read(SBC)
-    assert 'BKSHADING_CAMERA_LINK_SYSTEMCTL="$SYSTEMCTL" bkshading_camera_link_install' in sbc
-    assert 'BKSHADING_CAMERA_LINK_PATH="$NETWORKD_DIR/05-bkshading-camera.network"' in sbc
-    assert "(2c) issue 1452" in sbc
 
 
 # ---- 3. the preflight's focus line from a REST relay -------------------------------------------- #
