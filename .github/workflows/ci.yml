@@ -835,7 +835,7 @@ jobs:
     # Issue 1476: a tag pushed with the default GITHUB_TOKEN starts NO other workflow (GitHub's
     # anti-recursion rule), so release.yml's own `push: tags` trigger never fires for the tag the
     # job above pushed. release.yml is called here as a reusable workflow instead, in this same
-    # run, with the tag; it builds the binary from the tag, checks its --version against it and
+    # run, with the tag; it fetches the pinned camera-box (issue 1599), proves it against the pin and
     # publishes the release (binary tarball + sha256).
     needs: [release-tag]
     permissions:

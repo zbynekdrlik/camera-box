@@ -91,6 +91,7 @@ def test_a_camera_program_without_the_jpeg_xs_encoder_is_refused(release, tmp_pa
     env, _, _ = release
     r = bash(FETCH, LIB / "capture-release.sh", kind, tmp_path / "out", **env)
     assert r.returncode != 0 and f"{program} has no JPEG XS encoder" in r.stderr
+    assert not list((tmp_path / "out").iterdir())
 
 
 def test_a_release_without_one_of_the_tools_is_refused(release, tmp_path):
@@ -98,6 +99,14 @@ def test_a_release_without_one_of_the_tools_is_refused(release, tmp_path):
     r = bash('. "$1"; CAPTURE_PROBE_TOOLS="$CAPTURE_PROBE_TOOLS new-gate"; capture_release_fetch / probe "$2"',
              LIB / "capture-release.sh", tmp_path / "out", **env)
     assert r.returncode != 0 and "has no program new-gate" in r.stderr
+    assert not list((tmp_path / "out").iterdir())
+
+
+def test_a_windows_set_that_fails_at_its_last_program_leaves_none(release, tmp_path):
+    env, rel, _ = release
+    (rel / "obs-self-heal-gate.exe").unlink()
+    r = bash(FETCH, LIB / "capture-release.sh", "windows", tmp_path / "out", **env)
+    assert r.returncode != 0 and not list((tmp_path / "out").iterdir())
 
 
 @pytest.mark.parametrize("version", ["1.9.0+g0123456789", "1.9.1+g8af5c43831", "1.9.0", ""])

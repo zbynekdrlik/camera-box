@@ -2655,6 +2655,9 @@ else
   capture_release_fetch "$HERE/.." probe "$PROBE_BIN_DIR" || exit 1
   cp -f "$PROBE_BIN_DIR/camera-box-probe" "$PROBE_BIN_DIR/camera-box"
   capture_release_check_binary "$HERE/.." "$PROBE_BIN_DIR/camera-box" || exit 1
+  for b in genlock-jitter-report phase-sync-active-floor-gate; do
+    [ -x "$PROBE_BIN_DIR/$b" ] || echo "    NOTE: the pinned release has no $b: the NDI-only steps that call it cannot measure (a JPEG XS run never calls it)"
+  done
 fi
 
 # [1/8] frame-probe (cam2 painter) sha-pin — the PIN that CONFIRMS the [0/8] frame-probe auto-align
