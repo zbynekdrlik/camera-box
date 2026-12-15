@@ -59,14 +59,19 @@ def test_install_takes_the_pinned_release_files_and_enables_the_unit(tmp_path):
                                     '[ "$1" = is-enabled ] && echo enabled\nexit 0\n')
     (fake / "systemctl").chmod(0o755)
     root = tmp_path / "root"
+    # issue 1606: + the contract module and camera-box's drop-in, for the camera named
     script = ('CAMBOX_TALLY_BIN_PATH="$2/usr/local/sbin/cambox-tally"; '
-              'CAMBOX_TALLY_SERVICE_PATH="$2/etc/systemd/system/cambox-tally.service"; cambox_tally_install "$1"')
+              'CAMBOX_TALLY_SERVICE_PATH="$2/etc/systemd/system/cambox-tally.service"; '
+              'CAMBOX_TALLY_CONTRACT_PATH="$2$CAMBOX_TALLY_CONTRACT_PATH"; '
+              'CAMBOX_TALLY_DROPIN_PATH="$2$CAMBOX_TALLY_DROPIN_PATH"; cambox_tally_install "$1" cam3')
     e = {**env, "PATH": f"{fake}:{os.environ['PATH']}", "CALLS": str(tmp_path / "calls")}
     r = _bash(script, str(REPO), str(root), env=e)
     assert r.returncode == 0, r.stderr
     assert (root / "usr/local/sbin/cambox-tally").read_text() == SERVICE["scripts/cambox_tally.py"]
     assert stat.S_IMODE((root / "usr/local/sbin/cambox-tally").stat().st_mode) == 0o755
     assert (root / "etc/systemd/system/cambox-tally.service").read_text() == SERVICE["systemd/cambox-tally.service"]
+    assert (root / "usr/local/lib/camera-box/rig_contract.py").read_text() == SERVICE["scripts/rig_contract.py"]
+    assert (root / "etc/systemd/system/cambox-tally.service.d/zz-camera-box.conf").is_file()
     assert (tmp_path / "calls").read_text().splitlines() == [
         "systemctl daemon-reload", "systemctl enable cambox-tally", "systemctl is-enabled cambox-tally"]
     # no release: nothing installed, the reason named
@@ -79,13 +84,16 @@ def test_install_takes_the_pinned_release_files_and_enables_the_unit(tmp_path):
 
 def test_the_wanted_copy_is_the_pinned_release_cambox_tally_and_its_unit(tmp_path):
     env = fake_release_env(tmp_path, service={"scripts/cambox_tally.py": "# another fake cambox_tally\n"})
-    r = _bash('cambox_tally_want_sha "$1"', str(REPO), env=env)
+    r = _bash('cambox_tally_want_sha "$1" cam3', str(REPO), env=env)
     assert r.returncode == 0, r.stderr
     p = tmp_path / "x.py"
     p.write_text("# another fake cambox_tally\n")
     u = tmp_path / "x.service"
     u.write_text(SERVICE["systemd/cambox-tally.service"])
-    assert r.stdout.split() == [sha(p), sha(u)]
+    c = tmp_path / "x-contract.py"
+    c.write_text(SERVICE["scripts/rig_contract.py"])
+    # issue 1606: + the contract module and THIS camera's drop-in (4 fields)
+    assert r.stdout.split()[:3] == [sha(p), sha(u), sha(c)] and len(r.stdout.split()) == 4
 
 
 WANT = "3 v9.9.9 " + " ".join(c * 64 for c in "abcd")
@@ -176,13 +184,15 @@ def test_a_real_install_of_the_helper_unit_and_firmware_grades_ok_and_a_changed_
     # the helper + unit install to their constants (prefixed here); the firmware install takes the
     # root as its argument; the box read sees all four under the root
     unit_paths = ('CAMBOX_TALLY_BIN_PATH="$2$CAMBOX_TALLY_BIN_PATH"; '
-                  'CAMBOX_TALLY_SERVICE_PATH="$2$CAMBOX_TALLY_SERVICE_PATH"; ')
+                  'CAMBOX_TALLY_SERVICE_PATH="$2$CAMBOX_TALLY_SERVICE_PATH"; '
+                  'CAMBOX_TALLY_CONTRACT_PATH="$2$CAMBOX_TALLY_CONTRACT_PATH"; '
+                  'CAMBOX_TALLY_DROPIN_PATH="$2$CAMBOX_TALLY_DROPIN_PATH"; ')
     e = {**env, "PATH": f"{fake}:{os.environ['PATH']}"}
-    r = _bash(unit_paths + 'cambox_tally_install "$1" && cambox_tally_firmware_install "$1" "$2"', str(REPO), str(root), env=e)
+    r = _bash(unit_paths + 'cambox_tally_install "$1" cam3 && cambox_tally_firmware_install "$1" "$2"', str(REPO), str(root), env=e)
     assert r.returncode == 0, r.stderr
     grade = unit_paths + ('TALLY_FW_DIR="$2$TALLY_FW_DIR"; TALLY_FW_CONF="$2$TALLY_FW_CONF"; '
                           'b="$(bash -c "$(cambox_tally_gather_snippet)")"; '
-                          'cambox_tally_verdict "$b" "$(cambox_tally_want_sha "$1")" "$(tally_fw_want "$1")"')
+                          'cambox_tally_verdict "$b" "$(cambox_tally_want_sha "$1" cam3)" "$(tally_fw_want "$1")"')
     out = _bash(grade, str(REPO), str(root), env=e).stdout.strip()
     owner = subprocess.run(["id", "-un"], capture_output=True, text=True).stdout.strip()
     assert out == ("ok" if owner == "root" else "%s is '600:%s', want 600:root" % (root / "etc/camera-box/tally-wifi.conf", owner))
@@ -197,10 +207,11 @@ def test_setup_and_verify_wire_it():
     verify = (REPO / "scripts/verify-device.sh").read_text()
     assert setup.count('. "$HERE/lib/cambox-tally.sh"') == 1
     call = setup.index('cambox_tally_firmware_install "$HERE/.." || tfrc=$?')
-    assert setup.index('cambox_tally_install "$HERE/.." || fail') < call < setup.index("# STEP 18")
+    # issue 1606: the drop-in names THIS camera's machine
+    assert setup.index('cambox_tally_install "$HERE/.." "$CAMERA_NAME" || fail') < call < setup.index("# STEP 18")
     assert '[ "$tfrc" = 0 ] || [ "$tfrc" = 2 ] || fail' in setup
     assert verify.count('. "$HERE/lib/cambox-tally.sh"') == 1
-    assert 'TALLY_WANT="$(cambox_tally_want_sha "$HERE/..")" || TALLY_WANT=""' in verify
+    assert 'TALLY_WANT="$(cambox_tally_want_sha "$HERE/.." "$CAMERA_NAME")" || TALLY_WANT=""' in verify
     assert 'TALLY_FW_WANT="$(tally_fw_want "$HERE/..")" || TALLY_FW_WANT=""' in verify
     be = verify.index('TALLY_VERDICT="$(cambox_tally_verdict "$TALLY_BLOCK" "$TALLY_WANT" "$TALLY_FW_WANT")"')
     assert 0 <= be < verify.index("# (q) .bak cruft drift")

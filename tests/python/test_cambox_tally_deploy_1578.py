@@ -31,6 +31,9 @@ def _stage(tmp_path):
     st.mkdir()
     (st / "cambox_tally.py").write_text(SERVICE["scripts/cambox_tally.py"])
     (st / "cambox-tally.service").write_text(SERVICE["systemd/cambox-tally.service"])
+    # issue 1606: the contract module and camera-box's read-only-root drop-in
+    (st / "rig_contract.py").write_text(SERVICE["scripts/rig_contract.py"])
+    (st / "zz-camera-box.conf").write_text("[Service]\n# the fake drop-in of the stage\n")
     firmware_dir(st / "fw")
     return st
 
@@ -62,6 +65,10 @@ def test_program_installs_inside_one_window_and_starts_after_the_close(tmp_path)
     assert fk.starts_on_rw(lines) == []
     assert (root / "usr/local/sbin/cambox-tally").read_text() == SERVICE["scripts/cambox_tally.py"]
     assert (root / "usr/local/lib/camera-box/tally/flasher/esptool.py").is_file()
+    # issue 1606: both written inside the one window, the drop-in before the start reads it
+    assert (root / "usr/local/lib/camera-box/rig_contract.py").read_text() == SERVICE["scripts/rig_contract.py"]
+    assert (root / "etc/systemd/system/cambox-tally.service.d/zz-camera-box.conf").read_text() == \
+        "[Service]\n# the fake drop-in of the stage\n"
     conf = root / "etc/camera-box/tally-wifi.conf"
     assert stat.S_IMODE(conf.stat().st_mode) == 0o600
     assert conf.read_text() == "SSID=ven ue'ssid\nPASSWORD=p$w`d\"x\nOTA=ota-secret-of-the-test\n"
@@ -218,6 +225,8 @@ def test_cli_plan_touches_nothing_and_names_only_the_keys(tmp_path):
     assert r.returncode == 0, r.stderr
     assert "the tally release v9.9.9: cambox_tally.py sha" in r.stdout and "tally firmware v3" in r.stdout
     assert "credential keys set here: SSID,PASSWORD,OTA" in r.stdout
+    # issue 1606: the machine the camera's tally will report
+    assert "machine: --machine-name cam3 --machine-address 10.77.9.63" in r.stdout, r.stdout
     assert fk.log(box) == [] and not (tmp_path / "ssh.log").exists()
     for v in SECRETS.values():
         assert v not in r.stdout + r.stderr
@@ -230,6 +239,10 @@ def test_cli_apply_installs_reads_back_and_never_puts_a_secret_on_argv(tmp_path)
     assert fk.root(box) == "ro" and fk.starts_on_rw(fk.log(box)) == []
     assert (tmp_path / "root/usr/local/lib/camera-box/tally/FIRMWARE_VERSION").is_file()
     assert (tmp_path / "root/usr/local/sbin/cambox-tally").read_text() == SERVICE["scripts/cambox_tally.py"]
+    # issue 1606: the contract module + the drop-in rendered for cam3 (its ExecStart names the machine)
+    assert (tmp_path / "root/usr/local/lib/camera-box/rig_contract.py").read_text() == SERVICE["scripts/rig_contract.py"]
+    dropin = (tmp_path / "root/etc/systemd/system/cambox-tally.service.d/zz-camera-box.conf").read_text()
+    assert "--machine-name cam3 --machine-address 10.77.9.63 --state-file /run/cambox-tally/state.json" in dropin
     argv = (tmp_path / "ssh.log").read_text()
     assert "bash -s" in argv
     for v in SECRETS.values():

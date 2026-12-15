@@ -160,7 +160,7 @@ fn every_install_path_takes_the_pinned_release() {
     assert!(read("scripts/lib/strih-snv-deploy.sh").contains("tally_release_ensure \"$w/repo\""));
     assert!(read("scripts/setup-device.sh").contains("cambox_tally_install \"$HERE/..\""));
     assert!(read("scripts/verify-device.sh")
-        .contains("TALLY_WANT=\"$(cambox_tally_want_sha \"$HERE/..\")\""));
+        .contains("TALLY_WANT=\"$(cambox_tally_want_sha \"$HERE/..\" \"$CAMERA_NAME\")\""));
 }
 
 /// The value between `start` and the next `end` on the first line of `text` holding `start`.
@@ -356,6 +356,17 @@ fn the_pinned_release_carries_the_v2_contract_the_installers_write() {
     assert_eq!(
         lib_dir, prefix,
         "cambox_tally.py reads rig_contract from {lib_dir}"
+    );
+    let contract_path = between(
+        &read("scripts/lib/cambox-tally.sh"),
+        "CAMBOX_TALLY_CONTRACT_PATH=\"",
+        "\"",
+        "cambox-tally.sh",
+    );
+    assert_eq!(
+        contract_path,
+        format!("{lib_dir}/rig_contract.py"),
+        "camera-box installs the cambox's rig_contract.py where cambox_tally.py looks for it"
     );
 
     let cambox_unit = file("systemd/cambox-tally.service");
