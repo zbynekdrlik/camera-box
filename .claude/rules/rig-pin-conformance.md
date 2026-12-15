@@ -23,8 +23,9 @@ graded the relay / intercom / service pins or a scene's sender. Design: issue co
   puts one Slovak line on TOP of the owner's Discord confirmation. It never stops the switch half-way.
 - `recording-e2e.sh` preflight: `rig_pin_conformance_gate ... || exit 1` right after the camera-box and
   painter parity aligns (the measured set is on the candidate by then).
-- By hand from dev1: `bash -c '. scripts/lib/rig-pin-conformance.sh; rig_pin_conformance_gate scripts
-  newlevel "$(obs_fleet_host strih-snv)" newlevel newlevel "$(obs_fleet_host stream-snv)" newlevel newlevel ""'` (read-only, no lease needed).
+- By hand from dev1: `bash -c '. scripts/lib/obs-fleet.sh; . scripts/lib/rig-pin-conformance.sh; rig_pin_conformance_gate scripts
+  newlevel "$(obs_fleet_host strih-snv)" newlevel newlevel "$(obs_fleet_host stream-snv)" newlevel newlevel ""'` (read-only, no lease needed;
+  without `obs-fleet.sh` the `obs_fleet_host` calls expand to nothing and the gate FAILs "no strih address was given").
 
 ## What it grades (`scripts/rig_pin_conformance.py`, pure; the lib only reads)
 

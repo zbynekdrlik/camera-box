@@ -2,7 +2,7 @@
 //! whole 30-min run must FAIL FAST + LOUD with a DISTINCT verdict, not present as a
 //! silent under-min-frames mystery 30 minutes later.
 //!
-//! ## Root cause (proven live on stream.lan 10.77.9.204, 2026-06-16)
+//! ## Root cause (proven live on stream.lan, 2026-06-16)
 //!
 //! The stream box's OBS suffered a GPU device-removed crash: at 03:33:39 its log
 //! shows `device_texture_create (D3D11): Failed to create 2D texture (887A0005)` +

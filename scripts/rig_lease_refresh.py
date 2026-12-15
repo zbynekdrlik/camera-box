@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """issue 1383 -- the rig-lease HOLDER's own keep-alive: one check-and-update of the #830 lockdir.
 
-WHY: the dev1 rig lease (`/var/tmp/rig-lease/holder.json` + `heartbeat`, scripts/lib/rig-lease.sh)
+WHY: the dev1 rig lease (`<lockdir>/holder.json` + `heartbeat`, scripts/lib/rig-lease.sh)
 was touched only at acquire and declared `expected_release_at` = acquire + 45 min, so a live
 ~60-70 min release E2E read as "hung" on the :8890 JSON (27.9.2026 22:15 UTC). The holder now
 beats its own lease while alive: scripts/lib/rig-lease.sh `rig_lease_refresh_if_mine` (a thin

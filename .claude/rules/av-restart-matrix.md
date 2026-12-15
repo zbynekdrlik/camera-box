@@ -213,7 +213,7 @@ The fakes:
   call without `-e` / `SSHPASS` or with the password in argv, and RUNS nothing: it answers each remote
   text by its content (restart, health by invocation, painter probe) and fails any other text, so a
   strih OBS log read would fail the run;
-- a tmp `RIG_LEASE_DIR`, never the real `/var/tmp/rig-lease`.
+- a tmp `RIG_LEASE_DIR`, never the real `/var/lib/rig-lease/lock`.
 
 The lease-inherit tests reuse the soak's own `rig` fixture; their lease helper stamps `acquired_at`
 at test time (the hold ceiling counts from it -- a fixed date goes stale as the clock moves). `bash -n` and `shellcheck -S warning`

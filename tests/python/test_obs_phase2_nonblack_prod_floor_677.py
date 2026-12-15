@@ -25,6 +25,8 @@ import importlib.util
 import pathlib
 import sys
 import types
+# issue 1584: stream-snv's address is read from its fact (the SNV renumber), never typed here.
+from snv_facts_1584 import STREAM_SNV  # noqa: E402
 
 _MOD_PATH = pathlib.Path(__file__).resolve().parents[2] / "scripts" / "obs_phase2.py"
 _spec = importlib.util.spec_from_file_location("obs_phase2_677", _MOD_PATH)
@@ -59,7 +61,7 @@ def _fake_rpc_factory(curr_prog, scenes):
 
 def _prod_scene_args(target):
     a = types.SimpleNamespace()
-    a.host = "10.77.9.204"
+    a.host = STREAM_SNV
     a.password = ""
     a.program_scene = target
     a.ensure_source = ""

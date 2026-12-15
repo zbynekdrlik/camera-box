@@ -23,6 +23,8 @@ import pathlib
 import stat
 import subprocess
 import sys
+# issue 1584: stream-snv's address is read from its fact (the SNV renumber), never typed here.
+from snv_facts_1584 import STREAM_SNV  # noqa: E402
 
 _ROOT = pathlib.Path(__file__).resolve().parents[2]
 _SCRIPTS = _ROOT / "scripts"
@@ -38,9 +40,9 @@ FOREIGN_LINE_TEXT = ("mbc posiela do streamu aj iný zvuk ako merací signál �
 # The measurement-audio watchdog's --dry-run: the mbc PEAK is present (the marker is loud) in BOTH
 # readings -- the peak alone cannot tell the foreign flood from the healthy marker.
 MIC_PRESENT = ("2026-10-16 08:20:02 [measurement-audio-alert-watchdog] stream "
-               "(10.77.9.204:4455): reachable=1 verdict=PRESENT peak_db=-9.8 meter_present=1\n")
+               f"({STREAM_SNV}:4455): reachable=1 verdict=PRESENT peak_db=-9.8 meter_present=1\n")
 MIC_SILENT = ("2026-10-16 08:20:02 [measurement-audio-alert-watchdog] stream "
-              "(10.77.9.204:4455): reachable=1 verdict=SILENT peak_db=-71.4 meter_present=1\n")
+              f"({STREAM_SNV}:4455): reachable=1 verdict=SILENT peak_db=-71.4 meter_present=1\n")
 
 # program_audio_guard.py's one output line + exit code, the real 16.10.2026 readings
 GUARD_FOREIGN = ("program-audio verdict=FOREIGN rms=-15.5 outside_band=71.4% age=1.0 "

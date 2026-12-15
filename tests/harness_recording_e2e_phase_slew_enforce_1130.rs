@@ -20,6 +20,9 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+#[path = "support/snv_facts.rs"]
+mod snv_facts;
+use snv_facts::stream_snv;
 
 fn manifest_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -101,7 +104,7 @@ fn main_dantesync_gate_is_invoked_with_phase_slew_enforce_on_1130() {
         .env("CAM1_IP", "10.77.9.61")
         .env("PAINTER_IP", "10.77.9.62")
         .env("STRIH", "10.77.9.202")
-        .env("STREAM", "10.77.9.204")
+        .env("STREAM", stream_snv())
         .env_remove("DANTESYNC_GATE_GM_ENFORCE")
         .env_remove("DANTESYNC_GATE_PHASE_SLEW_ENFORCE")
         .output()
@@ -116,7 +119,7 @@ fn main_dantesync_gate_is_invoked_with_phase_slew_enforce_on_1130() {
     assert!(
         calls.contains("cam2=10.77.9.62")
             && calls.contains("--win-http")
-            && calls.contains("stream=10.77.9.204"),
+            && calls.contains(&format!("stream={}", stream_snv())),
         "#1130 sanity: the main DanteSync gate must be invoked grading cam1/cam2 + strih/stream. Got calls={calls:?}"
     );
     // GM enforce must stay on too (#1073) — this flip is additive, never a regression of it.

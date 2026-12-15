@@ -24,6 +24,8 @@ import re
 import subprocess
 
 import pytest
+# issue 1584: stream-snv's address is read from its fact (the SNV renumber), never typed here.
+from snv_facts_1584 import STREAM_SNV  # noqa: E402
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
 SCRIPTS = REPO / "scripts"
@@ -33,7 +35,7 @@ ITEMS = ["power_scheme", "sleep_ac", "hibernate_ac", "usb_selective_suspend", "w
 # issue 1474: stream-snv is linux-genlock on the real fleet, so the `win-baseline` facet there is
 # resolume-snv alone. The two-box check mechanics run on a fleet whose stream box is Windows.
 WIN_STREAM_FLEET = ("strih-snv|10.77.9.202|linux-genlock|always\n"
-                    "stream-snv|10.77.9.204|windows-genlock|always\n"
+                    f"stream-snv|{STREAM_SNV}|windows-genlock|always\n"
                     "resolume-snv|resolume.lan|windows-genlock|traveling")
 
 # powercfg / reg verbs that WRITE state. Only `/setactive` is allowed, and only in the deploy block.

@@ -23,6 +23,8 @@ import pathlib
 import sys
 
 import pytest
+# issue 1584: stream-snv's address is read from its fact (the SNV renumber), never typed here.
+from snv_facts_1584 import STREAM_SNV  # noqa: E402
 
 _SCRIPTS = pathlib.Path(__file__).resolve().parents[2] / "scripts"
 if str(_SCRIPTS) not in sys.path:
@@ -212,7 +214,7 @@ class TestAudioOffsetRW:
 
 def _split_argv(json_path, extra=None):
     argv = [
-        "av_sync_calibrate.py", "--host", "10.77.9.204", "--source", "NDI 2ME PGM",
+        "av_sync_calibrate.py", "--host", STREAM_SNV, "--source", "NDI 2ME PGM",
         "--audio-source", "mbc",
         "--offset-ms", "24.0",          # damped (0.4*60), what recording-e2e passes today
         "--combined-offset-ms", "60.0",  # RAW residual
@@ -277,7 +279,7 @@ class TestApplyPathSplit:
         jp = tmp_path / "av-sync-last.json"
         monkeypatch.setattr(
             sys, "argv",
-            ["av_sync_calibrate.py", "--host", "10.77.9.204", "--offset-ms", "30.0",
+            ["av_sync_calibrate.py", "--host", STREAM_SNV, "--offset-ms", "30.0",
              "--apply", "--json-path", str(jp)],
         )
         av_sync_calibrate.main()

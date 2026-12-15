@@ -12,6 +12,8 @@ import json
 import os
 import subprocess
 from pathlib import Path
+# issue 1584: stream-snv's address is read from its fact (the SNV renumber), never typed here.
+from snv_facts_1584 import STREAM_SNV  # noqa: E402
 
 REPO = Path(__file__).resolve().parent.parent.parent
 SCRIPTS = REPO / "scripts"
@@ -338,7 +340,7 @@ def _render(f, *args):
     return _bash('. "%s"; strih_jxs_output_render "$@"' % JXS, f, *args)
 
 
-LIVE = ('{"enabled": true, "jxs_target": "10.77.9.204:7100", "jxs_stream_id": 100, "jxs_bpp_min": 0, '
+LIVE = (f'{{"enabled": true, "jxs_target": "{STREAM_SNV}:7100", "jxs_stream_id": 100, "jxs_bpp_min": 0, '
         '"jxs_bpp_max": 0, "jxs_cores": "", "jxs_pace_mbps": 0}\n')
 
 
@@ -347,7 +349,7 @@ def test_a_derived_cores_value_is_reset_to_every_cpu_and_its_record_dropped(tmp_
     d = json.loads(LIVE)
     d.update(jxs_cores="2-13", jxs_cores_derived="2-13")
     f.write_text(json.dumps(d))
-    r = _render(f, "10.77.9.204:7100", 100)
+    r = _render(f, f"{STREAM_SNV}:7100", 100)
     assert r.returncode == 0, r.stderr
     assert r.stdout == LIVE, r.stdout
 
@@ -357,14 +359,14 @@ def test_an_operators_cores_value_is_kept_and_a_stale_record_dropped(tmp_path):
     d = json.loads(LIVE)
     d.update(jxs_cores="4-7", jxs_cores_derived="2-14")
     f.write_text(json.dumps(d))
-    out = json.loads(_render(f, "10.77.9.204:7100", 100).stdout)
+    out = json.loads(_render(f, f"{STREAM_SNV}:7100", 100).stdout)
     assert out["jxs_cores"] == "4-7" and "jxs_cores_derived" not in out, out
 
 
 def test_the_live_file_renders_byte_identical(tmp_path):
     f = tmp_path / "jxs-output.json"
     f.write_text(LIVE)
-    assert _render(f, "10.77.9.204:7100", 100).stdout == LIVE
+    assert _render(f, f"{STREAM_SNV}:7100", 100).stdout == LIVE
 
 
 def test_verify_fails_a_derived_cores_record_left_in_the_file(tmp_path):

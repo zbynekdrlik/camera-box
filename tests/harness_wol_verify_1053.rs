@@ -14,7 +14,7 @@ use std::path::PathBuf;
 use std::process::{Command, Output};
 #[path = "support/snv_facts.rs"]
 mod snv_facts;
-use snv_facts::strih_snv;
+use snv_facts::{stream_snv, strih_snv};
 
 fn manifest_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -75,7 +75,13 @@ fn wake_box(args: &[&str], envs: &[(&str, &str)], path_override: Option<&str>) -
 }
 
 // A three-box table matching wol-targets.txt (as a printf '%b' setup so \n expands).
-const TBL: &str = "strih 10.77.9.202 5C:6A:80:F6:6C:F7\\nstream 10.77.9.204 E8:9C:25:CE:B6:EA\\nimag-nb 10.77.9.182 6C:1F:F7:66:15:4B";
+// issue 1584: the stream row's address is stream-snv's fact (the SNV renumber), never typed here.
+fn tbl() -> String {
+    format!(
+        "strih 10.77.9.202 5C:6A:80:F6:6C:F7\\nstream {} E8:9C:25:CE:B6:EA\\nimag-nb 10.77.9.182 6C:1F:F7:66:15:4B",
+        stream_snv()
+    )
+}
 
 // ---------------------------------------------------------------------------------------------
 // 1. scripts/lib/wol.sh -- wol_verify_host, BEHAVIORAL (pure)
@@ -83,10 +89,11 @@ const TBL: &str = "strih 10.77.9.202 5C:6A:80:F6:6C:F7\\nstream 10.77.9.204 E8:9
 
 #[test]
 fn verify_host_resolves_a_box_to_its_table_ip() {
-    let setup = format!("TBL=$(printf '%b' \"{TBL}\"); ");
+    let setup = format!("TBL=$(printf '%b' \"{}\"); ", tbl());
+    let stream = stream_snv();
     for (target, want) in [
         ("strih", "10.77.9.202"),
-        ("stream", "10.77.9.204"),
+        ("stream", stream.as_str()),
         ("imag-nb", "10.77.9.182"),
     ] {
         let (out, ok) = run_wol(&format!("{setup}wol_verify_host \"$TBL\" {target} ''"));
@@ -97,7 +104,7 @@ fn verify_host_resolves_a_box_to_its_table_ip() {
 
 #[test]
 fn verify_host_override_wins_over_the_table() {
-    let setup = format!("TBL=$(printf '%b' \"{TBL}\"); ");
+    let setup = format!("TBL=$(printf '%b' \"{}\"); ", tbl());
     let (out, ok) = run_wol(&format!("{setup}wol_verify_host \"$TBL\" strih 10.0.0.9"));
     assert!(ok, "#1053: an explicit override should resolve");
     assert_eq!(
@@ -108,7 +115,7 @@ fn verify_host_override_wins_over_the_table() {
 
 #[test]
 fn verify_host_raw_mac_needs_an_override() {
-    let setup = format!("TBL=$(printf '%b' \"{TBL}\"); ");
+    let setup = format!("TBL=$(printf '%b' \"{}\"); ", tbl());
     // a raw MAC is not a box, carries no IP; with no override there is nothing safe to poll -> fail.
     let (_o, ok) = run_wol(&format!(
         "{setup}wol_verify_host \"$TBL\" 5c6a80f66cf7 '' 2>/dev/null"
@@ -129,7 +136,7 @@ fn verify_host_raw_mac_needs_an_override() {
 
 #[test]
 fn verify_host_unknown_box_fails_loud() {
-    let setup = format!("TBL=$(printf '%b' \"{TBL}\"); ");
+    let setup = format!("TBL=$(printf '%b' \"{}\"); ", tbl());
     let (_o, ok) = run_wol(&format!(
         "{setup}wol_verify_host \"$TBL\" nosuch '' 2>/dev/null"
     ));

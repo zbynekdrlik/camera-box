@@ -22,6 +22,8 @@ import time
 from pathlib import Path
 
 import pytest
+# issue 1584: stream-snv's address is read from its fact (the SNV renumber), never typed here.
+from snv_facts_1584 import STREAM_SNV  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_youtube_leg_e2e_1404 import (PASS_RESULT, STREAM_PATH, TOOL, _measure_inputs, _state,  # noqa: E402
@@ -32,7 +34,7 @@ sys.path.insert(0, str(REPO / "scripts"))
 import youtube_leg_host as ylh  # noqa: E402
 
 STREAM_BOX_LOGIN = "fake-login-words-of-the-test"
-STREAM_HOST = "10.77.9.204"
+STREAM_HOST = STREAM_SNV
 
 
 @pytest.fixture

@@ -3,7 +3,7 @@
 //! "stream emitted ~0 frames" is explained as a downstream GPU crash instead of an
 //! unexplained zero-frames mystery.
 //!
-//! ## Root cause signature (captured live, stream.lan 10.77.9.204, 2026-06-16)
+//! ## Root cause signature (captured live, stream.lan, 2026-06-16)
 //!
 //! The stream box's OBS log carried 6071 occurrences of:
 //!   `device_texture_create (D3D11): Failed to create 2D texture (887A0005)`

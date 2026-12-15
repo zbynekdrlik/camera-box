@@ -15,6 +15,8 @@ import os
 import pathlib
 import subprocess
 import sys
+# issue 1584: stream-snv's address is read from its fact (the SNV renumber), never typed here.
+from snv_facts_1584 import STREAM_SNV  # noqa: E402
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from stream_box_fakes_1462 import calls, ffmpeg_calls, link_box_tools, make_rig  # noqa: E402
@@ -88,7 +90,7 @@ def _rig(tmp_path, lying_sha=False):
 
 def _decode(rig, *extra_pass, env=None, script=DECODE, rec_flag="--strih-rec", kind="strih"):
     e = dict(rig["env"])
-    e.update({"STRIH_LX_BOX": "10.77.9.202", "STREAM_LX_BOX": "10.77.9.204"})
+    e.update({"STRIH_LX_BOX": "10.77.9.202", "STREAM_LX_BOX": STREAM_SNV})
     e.update(env or {})
     rec = str(rig["rec"])
     args = ["bash", str(script), "--verdict-bin", str(rig["verdict"]), "--remote-bin", str(rig["home"] / "rv"),
@@ -232,7 +234,7 @@ def _msp(tmp_path, rig, box_os="linux"):
     report.write_text('{"overall_pass": true, "full_chain": {"loss": {"cam3": {"classified": '
                       '[{"id": 1, "kind": "burn_unreadable", "frame_index": 12, "png": null}]}}}}')
     text = ('set -euo pipefail\n. "%s"\n'
-            "missing_slot_pixels_run '%s' '%s' 77 10.77.9.202 %s '%s' 10.77.9.204 '' 'C:\\o' || true\n"
+            f"missing_slot_pixels_run '%s' '%s' 77 10.77.9.202 %s '%s' {STREAM_SNV} '' 'C:\\o' || true\n"
             "echo MSP-DONE\n") % (MSP, report, out, box_os, rec)
     drv = tmp_path / "msp-driver.sh"
     drv.write_text(text)

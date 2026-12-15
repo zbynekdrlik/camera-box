@@ -12,8 +12,11 @@ with camera-box.
   cam2's persistent stick journal, so it never logs in every pass.
   - The remote announces the file size first; nothing is written until that many bytes have
     arrived (the replay), so a consumer never gets a prefix.
-  - Complete rows go into `$XDG_RUNTIME_DIR/rig-lease-serve/rig-qpsk-markers.csv` by temp + rename,
-    at most every 10 s, and only when there are new rows.
+  - Complete rows go into `$RIG_LEASE_SERVE_DIR/rig-qpsk-markers.csv` (the unit:
+    `/run/rig-lease/serve`, tmpfs, shared by ACL with the dcontroller lease server since issue 1603;
+    it used to be `$XDG_RUNTIME_DIR/rig-lease-serve`) by temp + rename, mode 0644, at most every 10 s,
+    and only when there are new rows. A symlink or another non-regular entry at that name is never
+    read; the first write replaces it.
   - A dropped connection is retried with a 10 → 300 s backoff, and the previous file is kept.
   - While cam2's ping RTT is over 20 ms (the rig at a venue, behind tailscale over metered mobile
     data) it does not connect at all: no marker log is pulled over that link.
@@ -25,6 +28,13 @@ with camera-box.
 
 ## Supervisor install + live check (dev1)
 
+Since issue 1603 the serve dir moves with the lease server to the dcontroller account: the unit's
+`Environment=` lines name `/run/rig-lease/serve`, and the installed unit is a COPY, so the move is
+`install -m 0600 systemd/rig-marker-mirror.service ~/.config/systemd/user/ && systemctl --user
+daemon-reload && systemctl --user restart rig-marker-mirror.service`, done in the cutover window
+(`.claude/rules/rig-lease-http.md`, "The cutover to the dcontroller account"). The block below is the
+original issue-1404 install, kept for a fresh box.
+
 The lease server must run the new code first: it gained the two issue-1404 routes, and the
 running unit serves the old code until it is restarted. `/rig-lease.json`, `/healthz` and the 404
 are byte-identical (golden-pinned by `tests/python/test_rig_serve_routes_1404.py`). Restart only
@@ -34,7 +44,7 @@ while no E2E holds the lease, so restreamer's pre-StartStream read never meets a
 # 0. the integrated dev checkout is what the units run (%h/devel/camera-box)
 curl -s http://127.0.0.1:8890/rig-lease.json        # held must be false before the restart
 
-# 1. reload the lease server on the new code (its default serve dir: $XDG_RUNTIME_DIR/rig-lease-serve)
+# 1. reload the lease server on the new code (its serve dir: the unit's RIG_LEASE_SERVE_DIR)
 systemctl --user restart rig-lease-server.service
 curl -s http://127.0.0.1:8890/healthz; echo        # -> ok
 curl -s -o /dev/null -w '%{http_code}\n' http://dev1:8890/rig-qpsk-markers.csv   # -> 404 (no mirror yet)

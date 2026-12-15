@@ -233,7 +233,7 @@ test file first to know whether the literal keywords are banned outright.
 ## Isolate ANY shared-host-path (lockdir/heartbeat/lease file) to a per-test tempdir — never the real path (#830)
 
 A script that reads/writes a well-known SHARED filesystem path outside the test's own tempdir
-(a lockdir like `/var/tmp/rig-lease/`, a heartbeat file, anything with a fixed default location)
+(a lockdir like `/var/lib/rig-lease/lock/`, a heartbeat file, anything with a fixed default location)
 MUST accept an env override for that path (`RIG_LEASE_DIR` for `scripts/lib/rig-lease.sh` /
 `scripts/rig-busy-gate.sh`, mirroring the existing `CAMERA_BOX_RIG_HEARTBEAT` override on
 `scripts/lib/rig-heartbeat.sh`) — and EVERY test that exercises the script MUST set that override

@@ -12,6 +12,8 @@ fake obs_phase2 / notify / curl, OBS_FLEET_HOME pins which traveling box is home
 import os
 import pathlib
 import subprocess
+# issue 1584: stream-snv's address is read from its fact (the SNV renumber), never typed here.
+from snv_facts_1584 import STREAM_SNV  # noqa: E402
 
 _ROOT = pathlib.Path(__file__).resolve().parents[2]
 _HB_WATCHDOG = _ROOT / "scripts" / "avsync-heartbeat-alert-watchdog.sh"
@@ -204,7 +206,7 @@ def test_heartbeat_watchdog_default_fetch_reads_the_venue_day_logs(tmp_path):
 
 
 def test_heartbeat_watchdog_has_no_hand_typed_stream_address():
-    assert "10.77.9.204" not in _HB_WATCHDOG.read_text()
+    assert STREAM_SNV not in _HB_WATCHDOG.read_text()
 
 
 # ── the lineup watchdog ──────────────────────────────────────────────────────────────────────────
@@ -214,7 +216,7 @@ def test_lineup_reads_each_venues_stream_state_from_the_table_host(tmp_path):
     rig = Rig(tmp_path)
     p = rig.run(_LINEUP_WATCHDOG, ["--dry-run"])
     assert p.returncode == 0, p.stderr
-    assert rig.lines(rig.obs_log) == ["stream-pp.remote.lan", "10.77.9.204"]
+    assert rig.lines(rig.obs_log) == ["stream-pp.remote.lan", STREAM_SNV]
     cmds = rig.lines(rig.ssh_log)
     assert any("heartbeat-snv" in c for c in cmds) and any("heartbeat-pp" in c for c in cmds)
 
@@ -244,7 +246,7 @@ def test_lineup_away_venue_is_never_read_nor_paged(tmp_path):
     p = rig.run(_LINEUP_WATCHDOG, home_boxes="nothing-is-home")
     assert p.returncode == 0, p.stderr
     assert "pp: AWAY" in p.stderr
-    assert rig.lines(rig.obs_log) == ["10.77.9.204"]
+    assert rig.lines(rig.obs_log) == [STREAM_SNV]
     assert rig.lines(rig.notify_log) == []
 
 
@@ -269,7 +271,7 @@ def test_lineup_assert_go_when_every_home_venue_is_go(tmp_path):
 
 
 def test_lineup_has_no_hand_typed_stream_address():
-    assert "10.77.9.204" not in _LINEUP_WATCHDOG.read_text()
+    assert STREAM_SNV not in _LINEUP_WATCHDOG.read_text()
 
 
 def test_avsync_venues_narrows_both_watchdogs(tmp_path):

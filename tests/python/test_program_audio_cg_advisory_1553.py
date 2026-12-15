@@ -14,6 +14,8 @@ import types
 import urllib.error
 
 import pytest
+# issue 1584: stream-snv's address is read from its fact (the SNV renumber), never typed here.
+from snv_facts_1584 import STREAM_SNV  # noqa: E402
 
 _ROOT = pathlib.Path(__file__).resolve().parents[2]
 _SCRIPTS = _ROOT / "scripts"
@@ -165,7 +167,7 @@ def test_the_live_tree_read_is_read_only_and_counts_604_as_no_audio(monkeypatch)
                    muted={"mbc": False, "Desktop Audio": True},
                    special={"desktop1": "Desktop Audio", "mic1": None}, no_audio=("Browser", "JXS PGM src"))
     monkeypatch.setitem(sys.modules, "obs_phase2", obs.module())
-    assert adv.read_program_tree("10.77.9.204") == ["mbc"]
+    assert adv.read_program_tree(STREAM_SNV) == ["mbc"]
     kinds = {k for k, *_ in obs.log}
     assert kinds <= {"conn", "GetCurrentProgramScene", "GetSceneItemList", "GetGroupSceneItemList",
                      "GetSpecialInputs", "GetInputAudioTracks", "GetInputMute", "GetCurrentSceneTransition",
@@ -226,7 +228,7 @@ def test_a_transition_without_a_kind_is_unreadable(monkeypatch):
 def test_the_reader_keeps_one_session_and_reconnects_after_a_failure(monkeypatch):
     obs = _FakeObs(no_audio=("Browser", "JXS PGM src"))
     monkeypatch.setitem(sys.modules, "obs_phase2", obs.module())
-    reader = adv.ProgramTreeReader("10.77.9.204")
+    reader = adv.ProgramTreeReader(STREAM_SNV)
     assert reader() == ["mbc"] and reader() == ["mbc"]
     assert obs.sessions == 1 and not obs.closed
     obs.fail_next = "GetSceneItemList"

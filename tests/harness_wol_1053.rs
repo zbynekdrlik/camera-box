@@ -144,7 +144,10 @@ fn magic_packet_propagates_a_bad_mac_failure() {
 
 #[test]
 fn table_lookup_resolves_ip_mac_and_derived_broadcast() {
-    let tbl = "# c\\nstrih 10.77.9.202 5C:6A:80:F6:6C:F7\\nstream 10.77.9.204 E8:9C:25:CE:B6:EA";
+    let tbl = format!(
+        "# c\\nstrih 10.77.9.202 5C:6A:80:F6:6C:F7\\nstream {} E8:9C:25:CE:B6:EA",
+        stream_snv()
+    );
     let setup = format!("TBL=$(printf '%b' \"{tbl}\"); ");
     for (box_, field, want) in [
         ("strih", "ip", "10.77.9.202"),

@@ -13,6 +13,8 @@ import pathlib
 import sys
 
 import pytest
+# issue 1584: stream-snv's address is read from its fact (the SNV renumber), never typed here.
+from snv_facts_1584 import STREAM_SNV  # noqa: E402
 
 _ROOT = pathlib.Path(__file__).resolve().parents[2]
 _SCRIPTS = _ROOT / "scripts"
@@ -32,13 +34,13 @@ AVAHI_3_11 = r"""+;enp7s0.70;IPv4;RESOLUME-SNV\032\040SP-program\041;_ndi._tcp;l
 =;enp7s0.70;IPv4;RESOLUME-SNV\032\040SP-program\041;_ndi._tcp;local;RESOLUME-SNV-00001e38-421f.local;10.77.7.107;5961;"discovery=5960" "groups=Public"
 =;enp7s0;IPv4;RESOLUME-SNV\032\040cg-obs\041;_ndi._tcp;local;RESOLUME-SNV-000048d4-2217.local;10.77.9.201;5962;"discovery=5960" "groups=Public"
 =;enp7s0;IPv4;RESOLUME-SNV\032\040SP-program\041;_ndi._tcp;local;RESOLUME-SNV-00001e38-421f.local;10.77.9.201;5961;"discovery=5960" "groups=Public"
-=;enp7s0;IPv4;STREAM-SNV\032\040stream\041;_ndi._tcp;local;STREAM-SNV.local;10.77.9.204;5961;"discovery=5960" "groups=Public"
+=;enp7s0;IPv4;STREAM-SNV\032\040stream\041;_ndi._tcp;local;STREAM-SNV.local;@STREAM_SNV@;5961;"discovery=5960" "groups=Public"
 =;lo;IPv4;STRIH-SNV\032\0402ME\032PGM\041;_ndi._tcp;local;STRIH-SNV.local;127.0.0.1;5961;"discovery=5960" "groups=Public"
-"""
+""".replace("@STREAM_SNV@", STREAM_SNV)
 ROUTES_3_11 = {
     "10.77.9.201": "10.77.9.201 dev enp7s0 src 10.77.9.202 uid 1000 \\    cache ",
     "10.77.7.107": "10.77.7.107 via 10.77.8.1 dev enp7s0 src 10.77.9.202 uid 1000 \\    cache ",
-    "10.77.9.204": "10.77.9.204 dev enp7s0 src 10.77.9.202 uid 1000 \\    cache ",
+    STREAM_SNV: f"{STREAM_SNV} dev enp7s0 src 10.77.9.202 uid 1000 \\    cache ",
 }
 
 
@@ -74,7 +76,7 @@ def test_the_route_reading():
 def test_the_3_11_records_resolve_to_the_rig_nic_address_never_the_vlan_one():
     assert pnu.resolve_url(SP, run=_run_fake) == "10.77.9.201:5961"
     assert pnu.resolve_url(CGOBS, run=_run_fake) == "10.77.9.201:5962"
-    assert pnu.resolve_url("STREAM-SNV (stream)", run=_run_fake) == "10.77.9.204:5961"
+    assert pnu.resolve_url("STREAM-SNV (stream)", run=_run_fake) == f"{STREAM_SNV}:5961"
 
 
 def test_no_on_link_record_or_no_avahi_leaves_the_name_to_the_sdk():

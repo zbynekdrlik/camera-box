@@ -20,6 +20,8 @@ import sys
 from pathlib import Path
 
 import pytest
+# issue 1584: stream-snv's address is read from its fact (the SNV renumber), never typed here.
+from snv_facts_1584 import STREAM_SNV  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
@@ -28,7 +30,7 @@ sys.path.insert(0, str(HERE))
 import test_dante_leg_static_1584 as st  # noqa: E402
 
 ONLY_STRIH = "strih-snv|10.77.9.202|linux-genlock|always"
-ONLY_STREAM = "stream-snv|10.77.9.204|linux-genlock|always"
+ONLY_STREAM = f"stream-snv|{STREAM_SNV}|linux-genlock|always"
 
 _SCRUB = ("OBS_FLEET", "OBS_FLEET_HOME", "STRIH_IP", "STREAM_IP", "STRIH", "STREAM", "STREAM_BOX", "STRIH_LX_BOX",
           "STREAM_LX_BOX", "STRIH_BOX", "STRIH_HOST", "STREAM_HOST", "MEASUREMENT_AUDIO_WS_HOST",

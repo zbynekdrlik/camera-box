@@ -10,11 +10,13 @@ set -euo pipefail
 # the reconnect backoff: the module doc of scripts/rig_marker_mirror.py.
 #
 # The password reaches sshpass through $SSHPASS (`sshpass -e`), never the command line.
-# A serve dir that is (inside) the lease dir, or not this user's private dir, is refused (exit 2).
+# A serve dir that is (inside) the lease dir, or one an account outside the lease could write, is
+# refused (exit 2).
 #
-# Env:
-#   RIG_LEASE_SERVE_DIR   serve dir (default $XDG_RUNTIME_DIR/rig-lease-serve, scripts/rig_serve_files.py)
-#   RIG_LEASE_DIR         the lease dir the serve dir must stay out of (default /var/tmp/rig-lease)
+# Env (the unit sets both, issue 1603: the serve dir is shared with the dcontroller lease server):
+#   RIG_LEASE_SERVE_DIR   serve dir (the unit: /run/rig-lease/serve; default /var/lib/rig-lease/serve,
+#                         scripts/rig_serve_files.py)
+#   RIG_LEASE_DIR         the lease dir the serve dir must stay out of (default /var/lib/rig-lease/lock)
 #   SSH_PASS              the fleet root password (default as in scripts/deploy-fleet.sh)
 # Extra arguments pass through to rig_marker_mirror.py (--write-interval, --max-runtime for tests).
 

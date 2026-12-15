@@ -24,6 +24,8 @@ import sys
 from pathlib import Path
 
 import pytest
+# issue 1584: stream-snv's address is read from its fact (the SNV renumber), never typed here.
+from snv_facts_1584 import STREAM_SNV  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from intercom_release_fake_1487 import fake_release_env  # noqa: E402
@@ -309,7 +311,7 @@ def test_a_traveling_box_that_answers_but_refuses_the_login_is_a_failure_not_awa
 
 
 PP_IP_FLEET = ("strih-snv|10.77.9.202|linux-genlock|always\n"
-               "stream-snv|10.77.9.204|windows-genlock|always\n"
+               f"stream-snv|{STREAM_SNV}|windows-genlock|always\n"
                "imag|10.77.9.182|linux-genlock|retired\n"
                "resolume-snv|resolume.lan|windows-genlock|traveling\n"
                "strih-pp|10.77.8.202|linux-genlock|traveling\n"
@@ -329,7 +331,7 @@ def test_the_venue_guard_hosts_come_from_the_fact_files_and_the_venue_table():
     r = _sourced('strih_lx_guard_hosts strih-snv 10.77.9.202; strih_lx_guard_hosts strih-pp strih-pp.remote.lan; '
                  'strih_lx_guard_hosts stream-pp stream-pp.remote.lan; strih_lx_venue_strih_box pp')
     assert r.returncode == 0, r.stderr
-    assert r.stdout.splitlines() == ["10.77.9.202 10.77.9.204", "strih-pp.remote.lan stream-pp.remote.lan",
+    assert r.stdout.splitlines() == [f"10.77.9.202 {STREAM_SNV}", "strih-pp.remote.lan stream-pp.remote.lan",
                                      "strih-pp.remote.lan stream-pp.remote.lan", "strih-pp"]
 
 
@@ -365,7 +367,7 @@ def test_the_venue_table_seams_never_retarget_the_deploy_guard():
     r = _sourced("export AVSYNC_VENUE_TABLE='snv|stream-snv|10.9.9.9|k'; export STRIH_BOXES_DIR=/nonexistent; "
                  "strih_lx_guard_hosts strih-snv 10.77.9.202; strih_lx_guard_hosts stream-pp stream-pp.remote.lan")
     assert r.returncode == 0, r.stderr
-    assert r.stdout.splitlines() == ["10.77.9.202 10.77.9.204", "strih-pp.remote.lan stream-pp.remote.lan"]
+    assert r.stdout.splitlines() == [f"10.77.9.202 {STREAM_SNV}", "strih-pp.remote.lan stream-pp.remote.lan"]
 
 
 def test_an_unprepared_box_reaches_the_named_error_under_set_u(tmp_path):

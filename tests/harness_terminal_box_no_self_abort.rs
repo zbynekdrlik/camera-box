@@ -3,7 +3,7 @@
 //!
 //! Symptom: `scripts/multitap-e2e.sh` aborted during `[3/5] OBS setup` on the
 //! **stream** box with:
-//!   "[obs] 10.77.9.204: own Main Output 'stream' did not resolve to a full NDI
+//!   "[obs] <stream box>: own Main Output 'stream' did not resolve to a full NDI
 //!    name (the next hop would ingest a dead name); aborting before touching the
 //!    program scene."
 //!

@@ -329,6 +329,29 @@ def test_a_reconnect_without_new_rows_keeps_the_served_file_and_its_age(tmp_path
     assert os.stat(f).st_mtime == past
 
 
+def test_a_planted_symlink_at_the_served_name_is_replaced_never_read(tmp_path):
+    """issue 1603: the serve dir is shared with the other lease account, so a symlink may sit at the
+    served name. It is never followed (rig_serve_files opens it O_NOFOLLOW): the mirror starts, takes
+    it as no served copy, logs it once and replaces it with a regular file at the first write."""
+    serve = tmp_path / "serve"
+    serve.mkdir(mode=0o700)
+    target = tmp_path / "elsewhere.csv"
+    target.write_bytes(FULL)  # read through the link, it would look like the served copy: no write
+    os.symlink(target, serve / rsf.MARKERS_NAME)
+    logs = []
+    body = f"""
+    out.write({_size(FULL) + FULL!r}); out.flush()
+    time.sleep(5)
+    """
+    rc, serve, writes = _run(tmp_path, body, max_runtime_s=1.0, logs=logs)
+    assert rc == 0
+    f = serve / rsf.MARKERS_NAME
+    assert not f.is_symlink() and f.read_bytes() == FULL
+    assert writes == [FULL], "the link's target was read as the served copy"
+    assert target.read_bytes() == FULL, "the link's target is never written"
+    assert sum("not a served copy" in m for m in logs) == 1, logs
+
+
 def test_a_bad_size_line_ends_the_connection_with_an_error(tmp_path):
     logs = []
     body = """

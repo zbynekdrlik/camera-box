@@ -19,6 +19,8 @@ import json
 import pathlib
 import subprocess
 import time
+# issue 1584: stream-snv's address is read from its fact (the SNV renumber), never typed here.
+from snv_facts_1584 import STREAM_SNV  # noqa: E402
 
 _ROOT = pathlib.Path(__file__).resolve().parents[2]
 _HB = _ROOT / "scripts" / "avsync-heartbeat-alert-watchdog.sh"
@@ -267,7 +269,7 @@ def test_avsync_venues_is_never_glob_expanded(tmp_path):
 def test_the_table_warnings_print_once_per_pass(tmp_path):
     d = Dev2(tmp_path)
     d.heartbeat("avsync-watchdog-heartbeat-snv.txt")
-    table = "snv|stream-snv|10.77.9.204|obs-e2e-test\nbad|-x|h|k\n"
+    table = f"snv|stream-snv|{STREAM_SNV}|obs-e2e-test\nbad|-x|h|k\n"
     p = d.run(_HB, ["--dry-run"], extra={"AVSYNC_VENUE_TABLE": table})
     assert p.returncode == 0, p.stderr
     assert p.stderr.count("dropping malformed row") == 1, p.stderr
@@ -293,7 +295,7 @@ def test_an_inherited_cache_is_never_trusted():
     assert "evil" not in p.stdout
     assert p.stdout.splitlines() == [
         "pp|stream-pp|stream-pp.remote.lan|stream-pp",
-        "snv|stream-snv|10.77.9.204|stream-snv",
+        f"snv|stream-snv|{STREAM_SNV}|stream-snv",
     ]
 
 

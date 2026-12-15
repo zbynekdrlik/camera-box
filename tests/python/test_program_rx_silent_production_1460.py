@@ -8,6 +8,8 @@ facts: the stream-role box with the same STRIH_VENUE), through the AUDIO_MIXER_P
 import subprocess
 import sys
 from pathlib import Path
+# issue 1584: stream-snv's address is read from its fact (the SNV renumber), never typed here.
+from snv_facts_1584 import STREAM_SNV  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -16,7 +18,7 @@ import test_program_audio_rx_1460 as t  # noqa: E402
 amd = t.amd
 SILENT_AGE = amd.DEFAULT_STALE_AFTER_S + 1
 PRO_LIVE = "scene0=PRO\nscene1=PRO\nactive0=1\nactive1=1\nwindow_s=0.5\n"
-SNV_BOXES = "strih-snv|10.77.9.202 stream-snv|10.77.9.204"
+SNV_BOXES = f"strih-snv|10.77.9.202 stream-snv|{STREAM_SNV}"
 
 
 def _silent(tmp_path, state, production, box="stream-pp|stream-pp.remote.lan", rc=1, key="obs-vban:Zvuk z mixu"):
@@ -78,7 +80,7 @@ def test_the_strih_box_reads_its_venues_stream_box(tmp_path):
     state = tmp_path / "state"
     _silent(tmp_path, state, PRO_LIVE, box=SNV_BOXES, key="dante")
     args = (tmp_path / "production.args").read_text().split()
-    assert args[0] == "10.77.9.204", args
+    assert args[0] == STREAM_SNV, args
     assert "10.77.9.202" not in args, args
 
 

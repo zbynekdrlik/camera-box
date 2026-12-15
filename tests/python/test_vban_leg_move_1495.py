@@ -15,6 +15,8 @@ Fakes: vban_leg_fakes_1439.py (nmcli / ip / nft / systemctl / sysctl / arping / 
 import json
 import sys
 from pathlib import Path
+# issue 1584: stream-snv's address is read from its fact (the SNV renumber), never typed here.
+from snv_facts_1584 import STREAM_SNV  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -225,7 +227,7 @@ def test_a_reapplied_leg_is_announced_once(tmp_path):
 def test_the_rig_address_and_the_rig_nic_are_never_announced(tmp_path):
     b = _box(tmp_path)
     r = b.run('_strih_vban_leg_announce "$2" "$3" "$4"; _strih_vban_leg_announce "$5" "$6" "$4"'.replace(
-        "$2", RIG_IF).replace("$3", ADDR).replace("$4", RIG_IF).replace("$5", VLAN_IF).replace("$6", "10.77.9.204"))
+        "$2", RIG_IF).replace("$3", ADDR).replace("$4", RIG_IF).replace("$5", VLAN_IF).replace("$6", STREAM_SNV))
     assert r.returncode == 0, r.stderr
     assert _arp_announces(b.st()) == []
 

@@ -6,7 +6,7 @@ WHY (see the issue's own design comment for the full root cause / rejected alter
 lockdir contract assumes both lease participants run ON dev1. That is false for restreamer's
 Windows stream-box runner (camera-box#1277 / restreamer#349) -- it can only reach dev1 over LAN
 HTTP, not the local filesystem. This module reads the SAME lockdir
-(`/var/tmp/rig-lease/holder.json` + `/var/tmp/rig-lease/heartbeat`, written by
+(`<lockdir>/holder.json` + `<lockdir>/heartbeat`, written by
 `scripts/lib/rig-lease.sh::rig_lease_write_holder`) and reproduces its staleness verdict as a pure,
 side-effect-free function of (lease_dir, now, stale_secs) -- exactly the "pure kernel read by a thin
 transport wrapper" split this repo already uses for bundle_state_gather.py/bundle-state-server.py.

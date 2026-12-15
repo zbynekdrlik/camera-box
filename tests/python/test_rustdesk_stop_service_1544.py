@@ -10,6 +10,8 @@ import os
 import subprocess
 import sys
 from pathlib import Path
+# issue 1584: stream-snv's address is read from its fact (the SNV renumber), never typed here.
+from snv_facts_1584 import STREAM_SNV  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -17,8 +19,8 @@ sys.path.insert(0, str(HERE))
 import test_rustdesk_required_1462 as base  # noqa: E402
 
 SCRIPTS = base.SCRIPTS
-OPTS_STOPPED = "rendezvous_server = ''\n\n[options]\nlocal-ip-addr = '10.77.9.204'\nstop-service = 'Y'\nverification-method = 'use-permanent-password'\n"
-OPTS_RUNNING = "rendezvous_server = ''\n\n[options]\nlocal-ip-addr = '10.77.9.204'\nverification-method = 'use-permanent-password'\n"
+OPTS_STOPPED = f"rendezvous_server = ''\n\n[options]\nlocal-ip-addr = '{STREAM_SNV}'\nstop-service = 'Y'\nverification-method = 'use-permanent-password'\n"
+OPTS_RUNNING = f"rendezvous_server = ''\n\n[options]\nlocal-ip-addr = '{STREAM_SNV}'\nverification-method = 'use-permanent-password'\n"
 
 
 class Box(base.Box):

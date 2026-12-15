@@ -15,6 +15,8 @@ import fcntl
 import os
 import pathlib
 import subprocess
+# issue 1584: stream-snv's address is read from its fact (the SNV renumber), never typed here.
+from snv_facts_1584 import STREAM_SNV  # noqa: E402
 
 _ROOT = pathlib.Path(__file__).resolve().parents[2]
 _MEASURER = _ROOT / "scripts" / "avsync-measure-dev2.sh"
@@ -118,7 +120,7 @@ def test_venue_pp_grabs_the_pp_stream_and_writes_its_own_heartbeat(tmp_path):
 def test_default_venue_is_snv_with_the_linux_stream_box_url_1462(tmp_path):
     proc, home, argv = _pass(tmp_path, [])
     assert proc.returncode == 0, proc.stderr
-    assert _arg_after(argv, "-i") == "rtmp://10.77.9.204:1234/live/stream-snv"
+    assert _arg_after(argv, "-i") == f"rtmp://{STREAM_SNV}:1234/live/stream-snv"
     assert (home / ".camera-box" / "avsync-watchdog-heartbeat-snv.txt").exists()
 
 
@@ -165,7 +167,7 @@ def test_explicit_grab_url_and_heartbeat_override_the_table(tmp_path):
 
 def test_measurer_carries_no_hand_typed_address():
     src = _MEASURER.read_text()
-    assert "10.77.9.204" not in src
+    assert STREAM_SNV not in src
     assert "obs-e2e-test" not in src
     assert "stream-pp" not in src
 

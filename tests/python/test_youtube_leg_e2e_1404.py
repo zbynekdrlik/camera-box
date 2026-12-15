@@ -11,6 +11,8 @@ import time
 from pathlib import Path
 
 import pytest
+# issue 1584: stream-snv's address is read from its fact (the SNV renumber), never typed here.
+from snv_facts_1584 import STREAM_SNV  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from youtube_leg_e2e_fakes_1404 import Fakes  # noqa: E402
@@ -24,7 +26,7 @@ T0 = 1_790_000_000.0
 
 
 def _run(fk, d, *args, timeout=120):
-    r = subprocess.run([sys.executable, str(TOOL), "--dir", str(d), "--host", "10.77.9.204", "--user", "newlevel",
+    r = subprocess.run([sys.executable, str(TOOL), "--dir", str(d), "--host", STREAM_SNV, "--user", "newlevel",
                         *args], capture_output=True, text=True, env=fk.env, timeout=timeout)
     return r
 

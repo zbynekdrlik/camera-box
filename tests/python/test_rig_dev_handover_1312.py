@@ -14,6 +14,8 @@ and exit code -- lives in the pure module and is verified here against captured 
 import json
 import pathlib
 import sys
+# issue 1584: stream-snv's address is read from its fact (the SNV renumber), never typed here.
+from snv_facts_1584 import STREAM_SNV  # noqa: E402
 
 _ROOT = pathlib.Path(__file__).resolve().parents[2]
 _SCRIPTS = _ROOT / "scripts"
@@ -28,11 +30,11 @@ MIC_SILENT = ("2026-09-14 03:00:00 [measurement-audio-alert-watchdog] pass start
               "2026-09-14 03:00:01 [measurement-audio-alert-watchdog] rig mode "
               "(cam2 painter probe @ 10.77.9.62): TEST\n"
               "2026-09-14 03:00:02 [measurement-audio-alert-watchdog] stream "
-              "(10.77.9.204:4455): reachable=1 verdict=SILENT peak_db=-71.4 meter_present=1\n")
+              f"({STREAM_SNV}:4455): reachable=1 verdict=SILENT peak_db=-71.4 meter_present=1\n")
 MIC_PRESENT = ("2026-09-14 03:00:02 [measurement-audio-alert-watchdog] stream "
-               "(10.77.9.204:4455): reachable=1 verdict=PRESENT peak_db=-14.2 meter_present=1\n")
+               f"({STREAM_SNV}:4455): reachable=1 verdict=PRESENT peak_db=-14.2 meter_present=1\n")
 MIC_SKIP = ("2026-09-14 03:00:02 [measurement-audio-alert-watchdog] stream "
-            "(10.77.9.204:4455): reachable=0 verdict=SKIP peak_db= meter_present=\n")
+            f"({STREAM_SNV}:4455): reachable=0 verdict=SKIP peak_db= meter_present=\n")
 
 OPTICAL_HEALTHY = ("2026-09-14 [optical-chain-alert-watchdog] painter_expected=1 painter_alive=1 "
                    "optical=OK rig_busy=0 -> verdict=healthy\n")
@@ -79,23 +81,23 @@ OBS_ONE_WEDGED = ("2026-09-14 [obs-liveness-watchdog] strih: verdict=HEALTHY rea
 
 NET_ALL_REACHABLE = ("2026-09-14 [network-reach-alert-watchdog] strih (10.77.9.202): ping=1 "
                      "ws:4455=1 bundle:8899=1 report_only=0 -> REACHABLE\n"
-                     "2026-09-14 [network-reach-alert-watchdog] stream (10.77.9.204): ping=1 "
+                     f"2026-09-14 [network-reach-alert-watchdog] stream ({STREAM_SNV}): ping=1 "
                      "ws:4455=1 bundle:8899=1 report_only=0 -> REACHABLE\n")
 NET_ONE_DOWN = ("2026-09-14 [network-reach-alert-watchdog] strih (10.77.9.202): ping=1 ws:4455=1 "
                 "bundle:8899=1 report_only=0 -> REACHABLE\n"
-                "2026-09-14 [network-reach-alert-watchdog] stream (10.77.9.204): ping=0 ws:4455=0 "
+                f"2026-09-14 [network-reach-alert-watchdog] stream ({STREAM_SNV}): ping=0 ws:4455=0 "
                 "bundle:8899=0 report_only=0 -> UNREACHABLE\n")
 
 AUDIOLAG_OK = ("2026-09-14 [audio-lag-alert-watchdog] strih (10.77.9.202): reachable=1 "
                "verdict=HEALTHY lag_ms=3 src=mbc age_s=1\n"
                "2026-09-14 [audio-lag-alert-watchdog] strih band (10.77.9.202): reachable=1 "
                "verdict=HEALTHY src=mbc base_ms=3 high_ms=4 low_ms=2 duty_pct=0 n=30\n")
-AUDIOLAG_LAGGING = ("2026-09-14 [audio-lag-alert-watchdog] stream (10.77.9.204): reachable=1 "
+AUDIOLAG_LAGGING = (f"2026-09-14 [audio-lag-alert-watchdog] stream ({STREAM_SNV}): reachable=1 "
                     "verdict=LAGGING lag_ms=7200 src=mbc age_s=1\n")
 
 GENLOCK_OK = ("2026-09-14 [genlock-lock-alert-watchdog] strih (10.77.9.202): reachable=1 "
               "verdict=HEALTHY state=LOCKED reason=\n"
-              "2026-09-14 [genlock-lock-alert-watchdog] stream (10.77.9.204): reachable=1 "
+              f"2026-09-14 [genlock-lock-alert-watchdog] stream ({STREAM_SNV}): reachable=1 "
               "verdict=HEALTHY state=LOCKED reason=\n")
 GENLOCK_UNLOCKED = ("2026-09-14 [genlock-lock-alert-watchdog] strih (10.77.9.202): reachable=1 "
                     "verdict=UNLOCKED state=UNLOCKED reason=no_inputs_locked\n")
@@ -108,23 +110,23 @@ GENLOCK_ABSENT = ("2026-09-14 [genlock-lock-alert-watchdog] strih (10.77.9.202):
 # -> UNKNOWN.
 AVLAT_ALIGNED = ("box_reachable=1\nmarkers=6\nonsets=6\npaired=6\nlatency_ms=118.0\nbaseline_ms=120.0\n"
                  "tolerance_ms=90.0\ndelta_ms=2.0\nreason=aligned\nverdict=ALIGNED\n"
-                 "2026-09-14T13:00:00Z [measurement-chain-latency] stream (10.77.9.204): reachable=1 "
+                 f"2026-09-14T13:00:00Z [measurement-chain-latency] stream ({STREAM_SNV}): reachable=1 "
                  "result=ALIGNED latency_ms=118.0 baseline_ms=120.0 paired=6 reason=aligned\n")
 AVLAT_DRIFTED = ("box_reachable=1\nmarkers=6\nonsets=6\npaired=6\nlatency_ms=-22.0\nbaseline_ms=118.0\n"
                  "tolerance_ms=90.0\ndelta_ms=140.0\nreason=latency-step\nverdict=DRIFTED\n"
-                 "2026-09-14T13:00:00Z [measurement-chain-latency] stream (10.77.9.204): reachable=1 "
+                 f"2026-09-14T13:00:00Z [measurement-chain-latency] stream ({STREAM_SNV}): reachable=1 "
                  "result=DRIFTED latency_ms=-22.0 baseline_ms=118.0 paired=6 reason=latency-step\n")
 AVLAT_UNKNOWN_MONO = ("box_reachable=1\nmarkers=6\nonsets=6\npaired=0\nlatency_ms=\nbaseline_ms=120.0\n"
                       "tolerance_ms=90.0\ndelta_ms=\nreason=monotonic-emit\nverdict=UNKNOWN\n"
-                      "2026-09-14T13:00:00Z [measurement-chain-latency] stream (10.77.9.204): reachable=1 "
+                      f"2026-09-14T13:00:00Z [measurement-chain-latency] stream ({STREAM_SNV}): reachable=1 "
                       "result=UNKNOWN latency_ms= baseline_ms=120.0 paired=0 reason=monotonic-emit\n")
 AVLAT_NO_BASELINE = ("box_reachable=1\nmarkers=6\nonsets=6\npaired=6\nlatency_ms=118.0\nbaseline_ms=\n"
                      "tolerance_ms=90.0\ndelta_ms=\nreason=no-baseline\nverdict=NO-BASELINE\n"
-                     "2026-09-14T13:00:00Z [measurement-chain-latency] stream (10.77.9.204): reachable=1 "
+                     f"2026-09-14T13:00:00Z [measurement-chain-latency] stream ({STREAM_SNV}): reachable=1 "
                      "result=NO-BASELINE latency_ms=118.0 baseline_ms= paired=6 reason=no-baseline\n")
 AVLAT_SKIP = ("box_reachable=0\nmarkers=0\nonsets=0\npaired=0\nlatency_ms=\nbaseline_ms=120.0\n"
               "tolerance_ms=90.0\ndelta_ms=\nreason=stream-obs-unreachable\nverdict=SKIP\n"
-              "2026-09-14T13:00:00Z [measurement-chain-latency] stream (10.77.9.204): reachable=0 "
+              f"2026-09-14T13:00:00Z [measurement-chain-latency] stream ({STREAM_SNV}): reachable=0 "
               "result=SKIP latency_ms= baseline_ms=120.0 paired=0 reason=stream-obs-unreachable\n")
 
 
@@ -442,7 +444,7 @@ def test_mic_polluted_is_unknown_and_named_not_called_unreachable():
     # 15.10.2026: a healthy loud marker read verdict=POLLUTED (peak -17.6 dB over the uncalibrated
     # -20 dB ceiling) and the owner-facing line claimed "stream OBS or cam2 unreachable". The line
     # must name the level ceiling, so nobody chases a box that is up.
-    polluted = ("2026-10-15 21:31:26 [measurement-audio-alert-watchdog] stream (10.77.9.204:4455): "
+    polluted = (f"2026-10-15 21:31:26 [measurement-audio-alert-watchdog] stream ({STREAM_SNV}:4455): "
                 "reachable=1 verdict=POLLUTED peak_db=-17.58 meter_present=1\n")
     e = _item("mic").decide({"mic": (polluted, 0)})
     assert e["status"] == d.UNKNOWN

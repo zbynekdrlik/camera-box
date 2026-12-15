@@ -15,12 +15,14 @@ import subprocess
 import sys
 
 import pytest
+# issue 1584: stream-snv's address is read from its fact (the SNV renumber), never typed here.
+from snv_facts_1584 import STREAM_SNV  # noqa: E402
 
 HERE = pathlib.Path(__file__).resolve().parent
 REPO = HERE.parents[1]
 SCRIPTS = REPO / "scripts"
 WIN_STREAM_FLEET = ("strih-snv|10.77.9.202|linux-genlock|always\n"
-                    "stream-snv|10.77.9.204|windows-genlock|always\n"
+                    f"stream-snv|{STREAM_SNV}|windows-genlock|always\n"
                     "resolume-snv|resolume.lan|windows-genlock|traveling")
 
 
@@ -93,11 +95,11 @@ def test_the_deploy_execute_never_prints_a_windows_program_for_the_linux_stream_
     import test_deploy_genlock_fleet_pp_1426 as pp  # noqa: E402
     stub = '[ "$h" = 10.77.9.202 ] && h=strih-snv;'
     assert pp.SSH.count(stub) == 1
-    # the stub box at 10.77.9.204 answers `hostname` as stream-snv, as the real one does
-    monkeypatch.setattr(pp, "SSH", pp.SSH.replace(stub, stub + ' [ "$h" = 10.77.9.204 ] && h=stream-snv;'))
+    # the stub box at stream-snv's address answers `hostname` as stream-snv, as the real one does
+    monkeypatch.setattr(pp, "SSH", pp.SSH.replace(stub, stub + f' [ "$h" = {STREAM_SNV} ] && h=stream-snv;'))
     r, calls, _log = pp._execute(tmp_path, "stream-snv,resolume-snv")
     assert r.returncode == 0, r.stdout + r.stderr + calls
-    assert "newlevel@10.77.9.204" in calls, calls
+    assert f"newlevel@{STREAM_SNV}" in calls, calls
     out = r.stdout + r.stderr
     assert "FLEET PLAN: box=resolume-snv" in out, out + calls
     assert "FLEET PLAN: box=stream-snv" not in out, out
