@@ -19,10 +19,10 @@ STATES = ("on", "off")
 
 
 class Switch:
-    """obs-rig at ADDR. `state` = its last word, None while it does not answer."""
+    """obs-rig at ADDR. `state` = its last word, None while it does not answer; `active` = the OBS unit it reads."""
 
     def __init__(self, addr):
-        self.addr, self.state, self.changed_at = addr, None, 0.0
+        self.addr, self.state, self.active, self.changed_at = addr, None, None, 0.0
 
     def _ask(self, method, path, timeout, body=None, headers=None):
         conn = http.client.HTTPConnection(self.addr, timeout=timeout)
@@ -34,18 +34,21 @@ class Switch:
             conn.close()
 
     def poll(self):
-        before = self.state
+        before, unit = self.state, None
         try:
             code, doc = self._ask("GET", "/api/status", READ_TIMEOUT_S)
             state = doc.get("state") if code == 200 and isinstance(doc, dict) else None
+            unit = doc.get("obs") if state else None
         except (OSError, ValueError, http.client.HTTPException):
             state = None
         self.state = state if state in STATES else None
+        self.active = unit.get("active") if isinstance(unit, dict) else None
         if self.state != before:
             log(f"obs switch: obs-rig at {self.addr} says {self.state or 'nothing (no answer)'}")
 
-    def put(self, body, caller, now):
-        """(code, obs-rig's answer) of one change; NOW dates an accepted one for the status."""
+    def put(self, body, caller, clock):
+        """(code, obs-rig's answer) of one change; CLOCK dates an accepted one after it is
+        done: a collector pass during the stop saw an OBS that was still closing."""
         try:
             code, doc = self._ask("PUT", "/api/state", PUT_TIMEOUT_S, body,
                                   {"Content-Type": "application/json", "User-Agent": caller})
@@ -54,5 +57,5 @@ class Switch:
             return 503, {"error": f"obs-rig, the switch of this OBS, gave no answer: {e}"}
         log(f"obs switch: change asked by {caller}: body={body[:100]!r} answer={code}")
         if code == 202 and isinstance(doc, dict) and doc.get("state") in STATES:
-            self.changed_at, self.state = now, doc["state"]
+            self.changed_at, self.state = clock(), doc["state"]
         return code, doc

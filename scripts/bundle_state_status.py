@@ -155,6 +155,8 @@ def judge_switch(switch, facts, now, state, problems):
         return "off", [("bad", "OBS beží, hoci je vypnuté")] if running else []
     if now - switch.changed_at < bundle_state_switch.START_GRACE_S and (old or state == "off"):
         return "on", [("warn", STARTING)]
+    if state == "off":  # the log says closed, obs-rig says on: closed by hand, or a start that failed
+        return "on", [("bad" if switch.active == "failed" else "warn", "OBS je zapnuté, ale nebeží")]
     return state, problems
 
 

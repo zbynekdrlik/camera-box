@@ -86,7 +86,7 @@ OBS-WebSocket call for it: dcontroller reads every 2 s (an answered read is not 
 - **On/off (issue 1561, camera-box 1.8.37):** `PUT :8899/api/state` goes unchanged to obs-rig (the pinned obs release's
   switch, user unit `obs-rig.service`, loopback :8897); `scripts/bundle_state_switch.py` polls it once per pass. A box
   without `--obs-rig` (imag, Windows) reports `switchable: false`. Switched off and not running = off / ok; switched
-  off but running = bad; obs-rig silent = warn. Facts read before a change are never judged against it.
+  off but running = bad; on but closed = warn, bad when its unit failed; obs-rig silent = warn. Facts read before a change are never judged against it.
 - `strih-obs.service.d/20-obs-rig.conf` (`ExecCondition`): only obs-rig's "off" (exit 1) holds OBS back. A missing or
   broken obs-rig lets it start. An OBS that "does not start" with no error: read `:8899/api/status` `state` first.
 - OBS up is judged by its log, not its process. Log liveness = the file's mtime (in-log times carry no date).

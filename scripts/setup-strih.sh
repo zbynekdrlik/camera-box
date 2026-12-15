@@ -231,7 +231,8 @@ if [ -d "${STRIH_LX_BUNDLE_SRC:-}" ]; then
   DEBIAN_FRONTEND=noninteractive apt-get install -y qt6-svg-plugins \
     || fail "qt6-svg-plugins install failed -- OBS 32's SVG theme icons would render blank; fix the box's apt sources and re-run"
   # A pre-staged bundle dir (deploy-genlock-fleet.sh scp'd it, or an operator did) -- install it.
-  cp -a "${STRIH_LX_BUNDLE_SRC%/}/." "$GENLOCK_DIR/" || fail "genlock bundle copy failed"
+  # issue 1561: --remove-destination, because obs-rig runs from this directory (a plain copy: "Text file busy")
+  cp -a --remove-destination "${STRIH_LX_BUNDLE_SRC%/}/." "$GENLOCK_DIR/" || fail "genlock bundle copy failed"
   GSHA="$(cat "$GENLOCK_DIR/GENLOCK_BUILD_SHA.txt" 2>/dev/null || echo unknown)"
   DSHA="$(cat "$GENLOCK_DIR/DISTROAV_BUILD_SHA.txt" 2>/dev/null || echo unknown)"
   # issue 1302: the stats ABI pair the planner staged into the bundle (read from the STAGE, never from

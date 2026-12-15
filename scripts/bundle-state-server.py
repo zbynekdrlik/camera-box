@@ -578,7 +578,7 @@ def make_handler(args, state):
                 caller = "%s (%s) user=%s via :8899" % (
                     self.address_string(), self.headers.get("User-Agent", "-")[:80],
                     self.headers.get("X-Dcontroller-User", "-")[:40])
-                code, answer = switch.put(body, caller.encode("ascii", "replace").decode(), state.output.clock())
+                code, answer = switch.put(body, caller.encode("ascii", "replace").decode(), state.output.clock)
                 self._send_json(state.output.status_document() if code == 202 else answer, code)
 
         def _serve_video_nodes(self):
