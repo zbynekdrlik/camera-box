@@ -1856,16 +1856,17 @@ echo "  Installed: $CAMBOX_EGRESS_PACING_SCRIPT_PATH + ${CAMBOX_EGRESS_PACING_SE
 # and forwards each frame to the light's serial port; no light plugged in = it waits quietly.
 # Enable-only, in the rw window before STEP 18; verify-device.sh (be) grades it after the reboot.
 # Issue 1599: the bytes are the pinned tally release's (scripts/tally-release.pin), fetched by curl into
-# <tree>/tally-release/<tag>/ unless already staged there; no fallback.
+# <tree>/tally-release/<tag>/ unless already staged there; no fallback. Issue 1606: + its rig_contract.py
+# and camera-box's read-only-root drop-in naming this camera's machine (scripts/lib/cambox-tally.sh).
 echo ""
 echo -e "${GREEN}[tally-usb] Installing cambox-tally (tally light over USB, WiFi fallback, issue 1578)...${NC}"
-cambox_tally_install "$HERE/.." || fail "cambox-tally could not be installed (above, issue 1578)"
+cambox_tally_install "$HERE/.." "$CAMERA_NAME" || fail "cambox-tally could not be installed (above, issue 1578)"
 # v3: the firmware it flashes an older light with + the tally-wifi credential (always written; a
 # firmware that cannot be fetched is a WARNING here, verify-device (be) fails it)
 tfrc=0
 cambox_tally_firmware_install "$HERE/.." || tfrc=$?
 [ "$tfrc" = 0 ] || [ "$tfrc" = 2 ] || fail "cambox-tally firmware / credential could not be installed (above, issue 1578)"
-echo "  Installed: $CAMBOX_TALLY_BIN_PATH + ${CAMBOX_TALLY_SERVICE_NAME}.service (enabled; starts at next boot)"
+echo "  Installed: $CAMBOX_TALLY_BIN_PATH + ${CAMBOX_TALLY_SERVICE_NAME}.service + $CAMBOX_TALLY_CONTRACT_PATH + $CAMBOX_TALLY_DROPIN_PATH (enabled; starts at next boot)"
 
 # =============================================================================
 # [zram-swap]: swap on compressed RAM (issue 1428, unnumbered sub-step, ENABLE-only)

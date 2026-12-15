@@ -20,17 +20,28 @@
 # asset already there that matches the pin needs no network. No fallback to any other build, ever:
 # a failure is rc 1 + a named line on stderr, and nothing unproved stays in the cache.
 #
+# Issue 1606 (tally v0.1.1, tally#5): both services speak dcontroller's rig-service contract v2 through
+# the release's scripts/rig_contract.py on TALLY_CONTRACT_PORT. The machine they report is given on
+# their command line (--machine-name / --machine-address) until /etc/mediabox/machine.json exists:
+# tally_machine_identity reads it from the generator of that very file, tally_machine_flags_of turns it
+# into the options, tally_contract_grade grades one /api/status answer against it (item 42, (be)).
+#
 # Seams: TALLY_RELEASE_URL = the download base (tests: file://); TALLY_RELEASE_PIN_FILE = another
-# pin; TALLY_RELEASE_CACHE = another cache dir.
+# pin; TALLY_RELEASE_CACHE = another cache dir; TALLY_MACHINE_MANIFEST = another identity generator.
 
 TALLY_RELEASE_REPO_URL="https://github.com/zbynekdrlik/tally/releases/download"
 TALLY_RELEASE_SUMS="SHA256SUMS"
 # the three images, one set per board (esp8266, then esp32s3: merged for USB, the app for OTA)
 TALLY_RELEASE_IMAGES=(tally-firmware.bin tally-firmware-esp32s3.bin tally-firmware-esp32s3-ota.bin)
-# what the service tarball must carry (the release keeps camera-box's old paths)
+# what the service tarball must carry (the release keeps camera-box's old paths; issue 1606: v0.1.1's
+# rig_contract.py, which strih_tally.py and cambox_tally.py import)
 TALLY_SERVICE_FILES=(scripts/strih_tally.py scripts/strih_tally_decision.py scripts/cambox_tally.py
-  scripts/tally-set-id-of.py systemd/strih-tally.service.in systemd/strih-tally-mdns.service
-  systemd/cambox-tally.service)
+  scripts/rig_contract.py scripts/tally-set-id-of.py systemd/strih-tally.service.in
+  systemd/strih-tally-mdns.service systemd/cambox-tally.service)
+# issue 1606: the contract API port of both services (rig_contract.DEFAULT_PORT: GET /api/status, PUT
+# /api/state); a port of its own because the :9240 websockets server takes GET only
+# shellcheck disable=SC2034  # read by scripts/lib/strih-tally.sh and scripts/lib/cambox-tally.sh
+TALLY_CONTRACT_PORT=9247
 
 # _tally_pin_path ROOT -> the pin file this tree reads.
 _tally_pin_path() { printf '%s\n' "${TALLY_RELEASE_PIN_FILE:-${1%/}/scripts/tally-release.pin}"; }
@@ -232,4 +243,106 @@ tally_release_service() {
   for f in "${TALLY_SERVICE_FILES[@]}"; do
     { [ -f "${dest}/${f}" ] && [ ! -L "${dest}/${f}" ]; } || { echo "tally-release: ${name} has no ${f} (a plain file)" >&2; return 1; }
   done
+}
+
+# --- issue 1606: the machine + the rig-service contract v2 ---------------------------------------------
+
+# _tally_ipv4_ok ADDR -> rc 0 for a dotted-quad IPv4 address (each part 0-255).
+_tally_ipv4_ok() {
+  local IFS=. p
+  local -a parts
+  [[ "${1:-}" =~ ^[0123456789]{1,3}(\.[0123456789]{1,3}){3}$ ]] || return 1
+  read -r -a parts <<<"$1"
+  for p in "${parts[@]}"; do [ "$((10#$p))" -le 255 ] || return 1; done
+  return 0
+}
+
+# tally_machine_flags_of NAME ADDR... -> `--machine-name NAME --machine-address ADDR ...` on one line:
+# the release's own options (rig_contract.add_arguments). Only a rig name as the facts spell it
+# ([a-z0-9-]) and IPv4 addresses go onto a unit line; anything else is rc 1 + a stderr line. Pure.
+tally_machine_flags_of() {
+  local name="${1:-}" a out
+  [[ "$name" =~ ^[abcdefghijklmnopqrstuvwxyz0123456789][abcdefghijklmnopqrstuvwxyz0123456789-]*$ ]] \
+    || { echo "tally-release: '${name}' is not a rig machine name" >&2; return 1; }
+  shift
+  [ "$#" -gt 0 ] || { echo "tally-release: machine ${name} has no address" >&2; return 1; }
+  out="--machine-name ${name}"
+  for a in "$@"; do
+    _tally_ipv4_ok "$a" || { echo "tally-release: '${a}' is not an IPv4 address (machine ${name})" >&2; return 1; }
+    out="${out} --machine-address ${a}"
+  done
+  printf '%s\n' "$out"
+}
+
+# tally_machine_identity ROOT BOX -> `<name> <address>...` on one line: BOX's machine exactly as
+# scripts/mediabox_manifest.py writes it into /etc/mediabox/machine.json (issue 1602): its rig name and
+# every rig address its facts give it, the fixed Dante address included (contract v2 section 2: the
+# control LAN and the Dante network). So a tally unit names the same machine before that file exists as
+# after, when the file wins (rig_contract.read_machine). rc 1 + a stderr line naming BOX otherwise.
+tally_machine_identity() {
+  local root="${1:?tree required}" box="${2:-}" gen ident line
+  gen="${TALLY_MACHINE_MANIFEST:-${root%/}/scripts/mediabox_manifest.py}"
+  if ! ident="$(python3 -I "$gen" --box "$box" --print machine)"; then
+    echo "tally-release: no machine identity for '${box}' (${gen##*/} --box ${box} --print machine failed: the line above)" >&2
+    return 1
+  fi
+  if ! line="$(python3 -I -c 'import json, sys
+d = json.loads(sys.argv[1])
+name, addrs = d["name"], d["addresses"]
+assert isinstance(name, str) and isinstance(addrs, list) and addrs and all(isinstance(a, str) for a in addrs)
+print(" ".join([name, *addrs]))' "$ident" 2>/dev/null)"; then
+    echo "tally-release: no machine identity for '${box}' (${gen##*/} printed no {name, addresses})" >&2
+    return 1
+  fi
+  # shellcheck disable=SC2086  # the identity's words, each checked here
+  tally_machine_flags_of $line >/dev/null || { echo "tally-release: no machine identity for '${box}' (the line above)" >&2; return 1; }
+  printf '%s\n' "$line"
+}
+
+# tally_contract_grade JSON NAME ADDR... -> ONE line grading a `GET :<TALLY_CONTRACT_PORT>/api/status`
+# answer (JSON; empty = no answer) against this box's machine (tally_machine_identity's words):
+#   `on|off <name> <address,...>`  contract 2, a state, machine.name = NAME and every ADDR among
+#                                  machine.addresses (machine.json may add more: a DHCP Dante address);
+#   `fail <reason>`                otherwise, the reason named (a text from the box never breaks the line);
+#                                  JSON `HTTP <code>` (the reader's mark of an HTTP error) = `fail answers HTTP <code>`.
+# Always rc 0. Pure.
+tally_contract_grade() {
+  python3 -I -c 'import json, sys
+def clean(v):
+    return "".join(c if c.isprintable() and c != "|" else "?" for c in str(v))[:120]
+def out(text):
+    print(text)
+    sys.exit(0)
+raw, name, want = sys.argv[1], sys.argv[2], sys.argv[3:]
+if not name:
+    out("fail no machine identity to grade against")
+if not raw.strip():
+    out("fail does not answer")
+words = raw.split()
+if len(words) == 2 and words[0] == "HTTP" and words[1].isdigit() and len(words[1]) == 3:
+    out("fail answers HTTP %s" % words[1])
+try:
+    j = json.loads(raw)
+except ValueError:
+    j = None
+if not isinstance(j, dict):
+    out("fail answers no JSON object")
+c = j.get("contract")
+if type(c) is not int or c != 2:
+    out("fail answers contract %s, not 2 (a tally release before v0.1.1?)" % clean(c))
+st = j.get("state")
+if st not in ("on", "off"):
+    out("fail carries no state on|off (%s)" % clean(st))
+m = j.get("machine")
+if not isinstance(m, dict) or not isinstance(m.get("name"), str) or not m["name"]:
+    out("fail carries no machine (no /etc/mediabox/machine.json and no --machine-name on the unit)")
+if m["name"] != name:
+    out("fail names machine %s, want %s" % (repr(clean(m["name"])), repr(clean(name))))
+addrs = m.get("addresses")
+addrs = [a for a in addrs if isinstance(a, str)] if isinstance(addrs, list) else []
+missing = [a for a in want if a not in addrs]
+if missing:
+    out("fail machine %s lacks %s (it lists %s)" % (clean(name), " ".join(missing), clean(",".join(addrs)) or "none"))
+out("%s %s %s" % (st, name, ",".join(clean(a) for a in addrs)))' "$@" 2>/dev/null \
+    || printf 'fail the status could not be graded (python3)\n'
 }

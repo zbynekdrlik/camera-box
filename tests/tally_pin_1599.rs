@@ -160,7 +160,7 @@ fn every_install_path_takes_the_pinned_release() {
     assert!(read("scripts/lib/strih-snv-deploy.sh").contains("tally_release_ensure \"$w/repo\""));
     assert!(read("scripts/setup-device.sh").contains("cambox_tally_install \"$HERE/..\""));
     assert!(read("scripts/verify-device.sh")
-        .contains("TALLY_WANT=\"$(cambox_tally_want_sha \"$HERE/..\")\""));
+        .contains("TALLY_WANT=\"$(cambox_tally_want_sha \"$HERE/..\" \"$CAMERA_NAME\")\""));
 }
 
 /// The value between `start` and the next `end` on the first line of `text` holding `start`.
@@ -304,4 +304,107 @@ fn the_pinned_units_and_scripts_read_the_paths_camera_box_installs_to() {
     let strih_py = file("scripts/strih_tally.py");
     let strih_default = between(&strih_py, "FIRMWARE_DIR = \"", "\"", "strih_tally.py");
     assert_eq!(strih_default, fw_dir, "strih_tally.py FIRMWARE_DIR");
+}
+
+/// Issue 1606: the rig-service contract v2 (tally v0.1.1, tally#5) is part of what camera-box installs.
+/// The pinned release must carry `scripts/rig_contract.py` (both services import it), its options must
+/// be the ones the installers write onto the units (`--machine-name`, `--machine-address`,
+/// `--state-file`) and its port the one verify reads; the units must still be the shape the installers
+/// rewrite (ONE `ExecStart=` with no machine of its own; the cambox unit's `StateDirectory=` +
+/// `DynamicUser=yes` that camera-box's read-only-root drop-in clears). A release that moves any of it
+/// fails here before the bump reaches a box.
+#[test]
+fn the_pinned_release_carries_the_v2_contract_the_installers_write() {
+    let strih = read("scripts/lib/strih-tally.sh");
+    let prefix = between(&strih, "${STRIH_TALLY_PREFIX:-", "}", "strih-tally.sh");
+
+    let dir = tempfile::tempdir().expect("tempdir");
+    unpack_pinned_service(dir.path());
+    let svc = dir.path().join("svc");
+    let file = |rel: &str| {
+        std::fs::read_to_string(svc.join(rel))
+            .unwrap_or_else(|e| panic!("the release's {rel}: {e}"))
+    };
+    let contract = file("scripts/rig_contract.py");
+    for opt in [
+        "\"--machine-name\"",
+        "\"--machine-address\"",
+        "\"--state-file\"",
+        "\"--api-port\"",
+    ] {
+        assert!(
+            contract.contains(opt),
+            "rig_contract.py has no {opt} option: the installers write it"
+        );
+    }
+    assert!(
+        contract.contains("DEFAULT_PORT = 9247"),
+        "rig_contract.py's API port moved: verify reads :9247"
+    );
+    assert!(
+        contract.contains("MACHINE_FILE = \"/etc/mediabox/machine.json\""),
+        "rig_contract.py no longer reads mediabox's /etc/mediabox/machine.json first"
+    );
+    assert!(
+        file("scripts/strih_tally.py")
+            .lines()
+            .any(|l| l == "import rig_contract"),
+        "strih_tally.py imports rig_contract from beside itself (camera-box installs both flat)"
+    );
+    let cambox_py = file("scripts/cambox_tally.py");
+    let lib_dir = between(&cambox_py, "LIB_DIR = \"", "\"", "cambox_tally.py");
+    assert_eq!(
+        lib_dir, prefix,
+        "cambox_tally.py reads rig_contract from {lib_dir}"
+    );
+    let contract_path = between(
+        &read("scripts/lib/cambox-tally.sh"),
+        "CAMBOX_TALLY_CONTRACT_PATH=\"",
+        "\"",
+        "cambox-tally.sh",
+    );
+    assert_eq!(
+        contract_path,
+        format!("{lib_dir}/rig_contract.py"),
+        "camera-box installs the cambox's rig_contract.py where cambox_tally.py looks for it"
+    );
+
+    let cambox_unit = file("systemd/cambox-tally.service");
+    let strih_tpl = file("systemd/strih-tally.service.in");
+    for (name, unit) in [
+        ("cambox-tally.service", &cambox_unit),
+        ("strih-tally.service.in", &strih_tpl),
+    ] {
+        let execs: Vec<&str> = unit
+            .lines()
+            .filter(|l| l.starts_with("ExecStart="))
+            .collect();
+        assert_eq!(execs.len(), 1, "{name}: ONE ExecStart= line ({execs:?})");
+        assert!(
+            !execs[0].trim_end().ends_with('\\'),
+            "{name}: its ExecStart= continues on the next line: camera-box appends to that line only"
+        );
+        for opt in ["--machine-name", "--machine-address", "--state-file"] {
+            assert!(
+                !execs[0].contains(opt),
+                "{name} sets {opt} itself: camera-box would give it twice"
+            );
+        }
+    }
+    assert_eq!(
+        cambox_unit
+            .lines()
+            .filter(|l| *l == "StateDirectory=cambox-tally")
+            .count(),
+        1,
+        "cambox-tally.service: the StateDirectory camera-box's ro-root drop-in clears"
+    );
+    assert!(
+        cambox_unit.lines().any(|l| l == "DynamicUser=yes"),
+        "cambox-tally.service: DynamicUser=yes (its state dir would be /var/lib/private on the ro root)"
+    );
+    assert!(
+        strih_tpl.lines().any(|l| l == "StateDirectory=strih-tally"),
+        "strih-tally.service.in: StateDirectory=strih-tally keeps the off on the strih"
+    );
 }
