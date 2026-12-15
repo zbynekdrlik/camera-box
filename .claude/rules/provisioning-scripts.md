@@ -440,6 +440,10 @@ box even though it works on a normal box:
   that path into STEP 18's fstab. `systemd-journal-upload` hit exactly this — the stock noble unit
   carries `StateDirectory=systemd/journal-upload`, cleared in `remote_log_journal_upload_dropin_content`
   with the cursor redirected to `/run` via `RuntimeDirectory` + `--save-state` (scripts/lib/remote-logging.sh).
+  `cambox-tally` (tally v0.1.1, issue 1606) hit it too, worse under `DynamicUser=yes` (the dir is
+  `/var/lib/private/<name>` and must be chowned to the dynamic uid at every start): camera-box's drop-in
+  `zz-camera-box.conf` clears it and points the release's `--state-file` at `/run/cambox-tally`
+  (`RuntimeDirectoryPreserve=yes`). Know the cost: such state survives a restart, NOT a reboot.
 - The same applies to any `--save-state`/cursor/pidfile/cache path a provisioned daemon writes: a
   default under `/var/lib` (or any non-tmpfs dir) is unwritable. Redirect it to `/run` (fine for
   runtime-only state — the box's whole point is that it may die) or add a tmpfs mount.
