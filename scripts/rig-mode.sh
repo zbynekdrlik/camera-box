@@ -1417,6 +1417,8 @@ do_test() {
   require_imag_genlock_current
   # issue 1566: cam2's declared intercom mode is decided here too, before the first rig change.
   rig_test_feed_intercom_precheck || exit 1
+  # vstack issue 51: the painter needs cam2's HDMI, refused while vdisplay owns it.
+  rig_test_feed_display_precheck || exit 1
   # issue 1171: resolve the imag offline-leg decision ONCE so every imag OBS leg below (toggle_burn,
   # set_imag_test_program) skips a legitimately-absent (acked-offline+unreachable) imag instead of
   # aborting the whole TEST switch on 'No route to host'.

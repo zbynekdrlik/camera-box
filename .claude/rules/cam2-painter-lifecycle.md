@@ -35,6 +35,9 @@ since #984, emitting the QPSK marker default-ON.
   unsupervised and MUST NOT be left as steady state (it was — the #1008/#937 bug: a 2h nohup that
   expired silently).
 
+> vstack issue 51: a camera box that declares `vdisplay` gives its HDMI to vstack's vdisplay. rig-mode TEST refuses while
+> cam2 does (`scripts/lib/display-owner.sh`, `.claude/rules/vdisplay-install.md`).
+
 ## The lifecycle (do not break this ordering)
 
 - **`rig-mode.sh test`**: (1) `painter_launch_remote` STOPS the permanent unit first (#440 — two

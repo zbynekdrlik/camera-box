@@ -5,8 +5,12 @@
 #
 # scripts/lib/vdisplay-install.sh -- issue 1598: vstack's vdisplay (vstack#51: one NDI source's picture on an
 # HDMI output through KMS, its sound on an ALSA PCM, a standalone root service on :8790) onto ONE plain Linux
-# media box (the first: mediabox-besiedka-snv). Not a cambox appliance: the box has a read-WRITE root, so no rw
-# window; a read-only root is refused by name. The CLI is scripts/vdisplay-install.sh.
+# media box (the first: mediabox-besiedka-snv): a read-WRITE root, so no rw window; a read-only root is refused by
+# name here. A camera box has its own program (scripts/lib/vdisplay-cambox.sh) on the same pin, settings table,
+# config writer and PCM pick. The CLI is scripts/vdisplay-install.sh.
+#
+# What a declared box shows: its row of scripts/vdisplay-screens.txt (vdisplay_screen_row). Whether it runs
+# vdisplay at all is the box fact (`vdisplay` in MEDIABOX_SERVICES), never the row.
 #
 # What is pinned and where it comes from:
 #   * the release: scripts/vdisplay-release.pin (tag + the sha256 of both assets). The box downloads the
@@ -48,6 +52,7 @@ if ! declare -F ndi_runtime_install_cmds >/dev/null; then
 fi
 
 VDISPLAY_PIN_FILE="scripts/vdisplay-release.pin"
+VDISPLAY_SCREENS_FILE="scripts/vdisplay-screens.txt"
 VDISPLAY_RELEASE_URL_DEFAULT="https://github.com/zbynekdrlik/vstack/releases/download"
 VDISPLAY_ASSET="vdisplay-x86_64-linux"
 VDISPLAY_UNIT_ASSET="vdisplay.service"
@@ -95,6 +100,55 @@ vdisplay_pin() {
   printf '%s %s %s\n' "${got[VDISPLAY_RELEASE_TAG]}" "${got[VDISPLAY_BINARY_SHA256]}" "${got[VDISPLAY_UNIT_SHA256]}"
 }
 
+# vdisplay_screen_row ROOT BOX -> BOX's row of ROOT/scripts/vdisplay-screens.txt as `ports|source|sound|cpus|bandwidth`
+# (the file's header is the grammar). rc 1 + the reason for no row, a second row or a bad field. A second row with
+# ANOTHER source is refused for what it costs: cam1 15.12.2026 (vstack issue 51), 600 s each, vdisplay on cores
+# 0,1: one source 1 of 35778 captured frames lost, three sources 27 of 36002, none without vdisplay.
+vdisplay_screen_row() {
+  local file="${1:?tree required}/${VDISPLAY_SCREENS_FILE}" box="${2:?box required}" line n=0 row="" first="" c seen=","
+  local -a f=()
+  [ -r "$file" ] || { _vdisplay_err "${VDISPLAY_SCREENS_FILE} is unreadable"; return 1; }
+  while IFS= read -r line || [ -n "$line" ]; do
+    case "$line" in "" | "#"*) continue ;; esac
+    IFS='|' read -r -a f <<<"$line"
+    for c in "${!f[@]}"; do
+      f[c]="${f[c]#"${f[c]%%[![:space:]]*}"}"
+      f[c]="${f[c]%"${f[c]##*[![:space:]]}"}"
+    done
+    [ "${f[0]}" = "$box" ] || continue
+    [ "${#f[@]}" = 6 ] || { _vdisplay_err "${VDISPLAY_SCREENS_FILE}: the row of ${box} has ${#f[@]} fields, want 6 fields"; return 1; }
+    n=$((n + 1))
+    if [ "$n" = 1 ]; then first="${f[2]}"; elif [ "${f[2]}" != "$first" ]; then
+      _vdisplay_err "${box} declares a second NDI source ('${first}', '${f[2]}'). One source per box: a second one costs a camera box captured frames (27 of 36002 lost with three sources on cam1, 15.12.2026). The limit falls when vstack ships vdisplay's fps backoff (vstack issue 51)"
+      return 1
+    fi
+    row="${f[1]}|${f[2]}|${f[3]}|${f[4]}|${f[5]}"
+  done <"$file"
+  case "$n" in
+    0) _vdisplay_err "${box} has no row in ${VDISPLAY_SCREENS_FILE}"; return 1 ;;
+    1) ;;
+    *) _vdisplay_err "${box} has more than one row in ${VDISPLAY_SCREENS_FILE}: name the ports of one source in ONE row (HDMI-A-1,HDMI-A-2)"; return 1 ;;
+  esac
+  IFS='|' read -r -a f <<<"$row"
+  if [ "${f[0]}" != auto ]; then
+    for c in ${f[0]//,/ }; do
+      if ! vdisplay_connector_ok "$c" || [[ "$seen" = *",$c,"* ]]; then
+        _vdisplay_err "${VDISPLAY_SCREENS_FILE}: '${f[0]}' of ${box} is no list of DRM connectors (auto, HDMI-A-1 or HDMI-A-1,HDMI-A-2)"
+        return 1
+      fi
+      seen="$seen$c,"
+    done
+  fi
+  vdisplay_ndi_source_ok "${f[1]}" || { _vdisplay_err "${VDISPLAY_SCREENS_FILE}: the source '${f[1]}' of ${box} is no exact NDI source name 'MACHINE (SOURCE)'"; return 1; }
+  vdisplay_pcm_ok "${f[2]}" || { _vdisplay_err "${VDISPLAY_SCREENS_FILE}: the sound '${f[2]}' of ${box} is neither off, auto nor an ALSA PCM id"; return 1; }
+  case "${f[3]}" in
+    all | housekeeping) ;;
+    *) [ "$(vdisplay_cpus_list "${f[3]}" 2>/dev/null)" = "${f[3]}" ] || { _vdisplay_err "${VDISPLAY_SCREENS_FILE}: the cpus '${f[3]}' of ${box} are neither all, housekeeping nor a list such as 0,1"; return 1; } ;;
+  esac
+  case "${f[4]}" in full | preview) ;; *) _vdisplay_err "${VDISPLAY_SCREENS_FILE}: the bandwidth '${f[4]}' of ${box} is neither full nor preview"; return 1 ;; esac
+  printf '%s\n' "$row"
+}
+
 # vdisplay_connector_ok NAME -> 0 for a DRM connector name a screen is keyed by (`HDMI-A-1`, `DP-2`, the
 # kernel's own spelling and case). Never `auto` (the installer pins the port), never a card-prefixed or
 # lower-case name.
@@ -110,7 +164,7 @@ vdisplay_ndi_source_ok() {
   [[ "$s" != *[[:cntrl:]]* ]]
 }
 
-# vdisplay_pcm_ok ID -> 0 for `auto` or an ALSA PCM id of the shape cpal takes (`hdmi:CARD=PCH,DEV=0`,
+# vdisplay_pcm_ok ID -> 0 for `auto`, `off` (no sound) or an ALSA PCM id of the shape cpal takes (`hdmi:CARD=PCH,DEV=0`,
 # `hw:CARD=0,DEV=3`, `default`); it must still be listed on the box (checked there).
 vdisplay_pcm_ok() {
   [[ "${1-}" =~ ^[ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_][ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_:=,.-]*$ ]]
@@ -156,13 +210,15 @@ vdisplay_json_str() {
   printf '"%s"' "$s"
 }
 
-# vdisplay_config_json CONNECTOR NDI_SOURCE PCM CARD CPUS BANDWIDTH -> /etc/vstack/vdisplay.json: vdisplay's
-# v2 config with ONE screen, in the form its own to_json writes (serde field order, pretty JSON, a final
-# newline), so a save from vdisplay or dcontroller of the same config leaves the file byte-equal. CPUS =
-# `0,1` or empty (null = the unit's cores); BANDWIDTH = full | preview. Every other field is vdisplay's
-# default (the test pins them to the tag's default functions).
+# vdisplay_config_json PORTS NDI_SOURCE PCM CARD CPUS BANDWIDTH -> /etc/vstack/vdisplay.json: vdisplay's v2 config,
+# one screen per port of PORTS (`HDMI-A-1` or `HDMI-A-2,HDMI-A-1`), all on the ONE source, in the form its own
+# to_json writes (serde field order, screens sorted by name, pretty JSON, a final newline), so a save from
+# vdisplay or dcontroller of the same config leaves the file byte-equal. PCM = the sound of the FIRST port named
+# (the others are off), or `off` = no sound at all (audio.source off, the pcm at vdisplay's default). CPUS =
+# `0,1` or empty (null = the unit's cores); BANDWIDTH = full | preview. Every other field is vdisplay's default
+# (the test pins them to the tag's default functions). `audio.dante_channel` is retired since v0.1.46.
 vdisplay_config_json() {
-  local conn="${1-}" src="${2-}" pcm="${3-}" card="${4-}" cpus="${5-}" bw="${6:-full}" cpus_json c
+  local ports="${1-}" src="${2-}" pcm="${3-}" card="${4-}" cpus="${5-}" bw="${6:-full}" cpus_json c sep="" source p
   if [ -z "$cpus" ]; then
     cpus_json="null"
   else
@@ -170,14 +226,20 @@ vdisplay_config_json() {
     for c in ${cpus//,/ }; do cpus_json="${cpus_json}"$'\n'"    ${c},"; done
     cpus_json="${cpus_json%,}"$'\n'"  ]"
   fi
-  printf '{\n  "version": 2,\n  "cpus": %s,\n  "screens": {\n    %s: {\n      "enabled": true,\n' \
-    "$cpus_json" "$(vdisplay_json_str "$conn")"
-  printf '      "video": {\n        "ndi_source": %s,\n        "bandwidth": %s\n      },\n' \
-    "$(vdisplay_json_str "$src")" "$(vdisplay_json_str "$bw")"
-  printf '      "audio": {\n        "source": "ndi",\n        "sync": "lowest_latency",\n        "dante_channel": null,\n'
-  printf '        "pcm": %s,\n        "latency_ms": 60,\n        "gain_db": 0.0,\n        "limiter_ceiling_dbfs": -1.0\n      },\n' \
-    "$(vdisplay_json_str "$pcm")"
-  printf '      "output": {\n        "card": %s,\n        "mode": "auto"\n      }\n    }\n  }\n}\n' "$(vdisplay_json_str "$card")"
+  printf '{\n  "version": 2,\n  "cpus": %s,\n  "screens": {\n' "$cpus_json"
+  while IFS= read -r c; do
+    source="ndi" p="$pcm"
+    if [ "$pcm" = off ] || [ "$c" != "${ports%%,*}" ]; then source="off" p="default"; fi
+    printf '%s    %s: {\n      "enabled": true,\n' "$sep" "$(vdisplay_json_str "$c")"
+    printf '      "video": {\n        "ndi_source": %s,\n        "bandwidth": %s\n      },\n' \
+      "$(vdisplay_json_str "$src")" "$(vdisplay_json_str "$bw")"
+    printf '      "audio": {\n        "source": "%s",\n        "sync": "lowest_latency",\n' "$source"
+    printf '        "pcm": %s,\n        "latency_ms": 60,\n        "gain_db": 0.0,\n        "limiter_ceiling_dbfs": -1.0\n      },\n' \
+      "$(vdisplay_json_str "$p")"
+    printf '      "output": {\n        "card": %s,\n        "mode": "auto"\n      }\n    }' "$(vdisplay_json_str "$card")"
+    sep=$',\n'
+  done < <(printf '%s\n' "${ports//,/$'\n'}" | LC_ALL=C sort)
+  printf '\n  }\n}\n'
 }
 
 # vdisplay_edid_vendor HEX -> the 4 vendor bytes (EDID bytes 8..11: manufacturer + product, e.g. 09d12480) of
@@ -263,6 +325,58 @@ vdisplay_pick_pcm() {
   printf '%s\n' "$hit"
 }
 
+# The two ALSA readers of the on-box programs (emitted with declare -f; they read the program's own _vd_root,
+# _vd_conn, _vd_box and _vd_hits = the connector's sysfs directory first).
+#   _vd_pcm_listed ID -> 0 when the box lists that playback PCM.
+#   _vd_pcm_auto      -> the connector's own HDMI PCM (the issue-1424 rule); rc 1 + a FAIL line.
+# shellcheck disable=SC2154
+_vd_pcm_listed() {
+  local id="$1" line
+  while IFS= read -r line; do
+    if [ "$line" = "$id" ]; then return 0; fi
+  done <<<"$(aplay -L 2>/dev/null || true)"
+  if [[ "$id" =~ ^(hw|plughw):CARD=([0123456789]+),DEV=([0123456789]+)$ ]] \
+    && [ -d "$_vd_root/proc/asound/card${BASH_REMATCH[2]}/pcm${BASH_REMATCH[3]}p" ]; then
+    return 0
+  fi
+  return 1
+}
+# shellcheck disable=SC2154
+_vd_pcm_auto() {
+  local edid want cdir pdir c d id out v list="" pick rc=0 k
+  edid="$(od -An -v -tx1 "${_vd_hits[0]}/edid" 2>/dev/null | tr -d ' \n' || true)"
+  want="$(vdisplay_edid_vendor "$edid")" \
+    || { echo "FAIL: [issue 1598] --audio auto: $_vd_conn on $_vd_box has no readable EDID (no screen plugged in?); name the PCM with --audio" >&2; return 1; }
+  for cdir in "$_vd_root"/proc/asound/card[0123456789]*; do
+    [ -d "$cdir" ] || continue
+    c="${cdir##*/card}"
+    id="$(cat "$cdir/id" 2>/dev/null || echo "$c")"
+    for pdir in "$cdir"/pcm[0123456789]*p; do
+      [ -d "$pdir" ] || continue
+      d="${pdir##*/pcm}"
+      d="${d%p}"
+      out="$(amixer -c "$c" cget "iface=PCM,name=ELD,device=$d" 2>/dev/null)" || continue
+      v="$(printf '%s\n' "$out" | vdisplay_amixer_bytes)" || v=""
+      v="$(vdisplay_eld_vendor "$v")" || v="-"
+      list="$list$c $d $id $v"$'\n'
+    done
+  done
+  pick="$(printf '%s' "$list" | vdisplay_pick_pcm "$want")" || rc=$?
+  case "$rc" in
+    0) ;;
+    2) echo "FAIL: [issue 1598] --audio auto: no HDMI/DP PCM of $_vd_box reports a monitor (no ELD): is the screen on and $_vd_conn lit? Or name the PCM with --audio" >&2; return 1 ;;
+    3) echo "FAIL: [issue 1598] --audio auto: no PCM's ELD carries $_vd_conn's monitor (EDID vendor $want); PCMs read: $(printf '%s' "$list" | tr '\n' ';')" >&2; return 1 ;;
+    *) echo "FAIL: [issue 1598] --audio auto: more than one PCM carries $_vd_conn's monitor (EDID vendor $want, identical screens?): name the PCM with --audio" >&2; return 1 ;;
+  esac
+  read -r c d id <<<"$pick"
+  if ! k="$(vdisplay_hdmi_dev "$d")"; then
+    echo "FAIL: [issue 1598] --audio auto: $_vd_conn's monitor is on card $c ($id) PCM device $d, which has no alsa-lib hdmi: alias; name it with --audio hw:CARD=$id,DEV=$d" >&2
+    return 1
+  fi
+  echo "AUDIO auto: $_vd_conn's monitor (EDID vendor $want) is on card $c ($id) PCM device $d -> hdmi:CARD=$id,DEV=$k" >&2
+  printf 'hdmi:CARD=%s,DEV=%s\n' "$id" "$k"
+}
+
 # _vdisplay_assign NAME VALUE... -> one `NAME=VALUE` line each: a plain word bare, anything else single-quoted
 # (${v@Q}), so the plan reads like the program it is.
 _vdisplay_assign() {
@@ -307,7 +421,7 @@ PROG
     NDI_VERSION_PIN "$NDI_VERSION_PIN" _vd_ndi_peers "$*"
   declare -f ro_root_mount_mode ndi_runtime_version_matches_pin vdisplay_cpus_list vdisplay_json_str \
     vdisplay_config_json vdisplay_edid_vendor vdisplay_eld_vendor vdisplay_amixer_bytes vdisplay_hdmi_dev \
-    vdisplay_pick_pcm
+    vdisplay_pick_pcm _vd_pcm_listed _vd_pcm_auto
   # One function per cambox peer: the shared non-cambox recipe (scripts/lib/ndi-runtime.sh), as root@peer
   # like setup-device STEP 4. Each `exit 1`s on a failed copy, so it runs in a subshell.
   for peer in "$@"; do
@@ -330,7 +444,7 @@ echo "== vdisplay $_vd_tag on $_vd_box: screen $_vd_conn <- '$_vd_src', audio $_
 _vd_mode="$(ro_root_mount_mode "$(findmnt -no OPTIONS / 2>/dev/null || awk '$2=="/"{print $4; exit}' /proc/mounts 2>/dev/null || true)")"
 case "$_vd_mode" in
   rw) echo "CHECK root: read-write" ;;
-  ro) fail "the root of $_vd_box is mounted READ-ONLY (a cambox-style appliance): this installer opens no rw window and never writes there -- nothing was written" ;;
+  ro) fail "the root of $_vd_box is mounted READ-ONLY (a cambox-style appliance): this path opens no rw window and never writes there; a camera box is installed by name (--box cam5) -- nothing was written" ;;
   *) fail "the root mount of $_vd_box reads neither rw nor ro (findmnt -no OPTIONS /): refused -- nothing was written" ;;
 esac
 _vd_arch="$(uname -m)"
@@ -358,9 +472,8 @@ _vd_card="/dev/dri/$_vd_cardname"
 [ -e "$_vd_root$_vd_card" ] || fail "$_vd_card (the card of $_vd_conn) is missing on $_vd_box -- nothing was written"
 _vd_status="$(cat "${_vd_hits[0]}/status" 2>/dev/null || echo unknown)"
 echo "CHECK connector: $_vd_conn on $_vd_card ($_vd_status)"
-if [ "$_vd_status" != connected ]; then
-  echo "WARNING: [issue 1598] $_vd_conn reads '$_vd_status' on $_vd_box: vdisplay drives it with a CEA mode and a screen shows once plugged in; --audio auto needs the screen's ELD"
-fi
+[ "$_vd_status" = connected ] \
+  || fail "$_vd_conn of $_vd_box has no monitor ($_vd_status): vdisplay finds no usable mode on an empty port and reads bad. Plug the screen in (or switch it on), or name another port -- nothing was written"
 if [ -n "$_vd_cpus" ]; then
   _vd_online="$(cat "$_vd_root/sys/devices/system/cpu/online" 2>/dev/null || true)"
   _vd_online_list="$(vdisplay_cpus_list "$_vd_online" 2>/dev/null)" || fail "cannot read the online cores of $_vd_box ('$_vd_online') -- nothing was written"
@@ -430,57 +543,12 @@ ndi_runtime_version_matches_pin "${_vd_ndi_real##*/}" "$NDI_VERSION_PIN" \
 echo "CHECK ndi: ${_vd_ndi_real##*/} (the fleet pin $NDI_VERSION_PIN)"
 
 # --- 4. the ALSA PCM: the connector's own HDMI PCM (auto), or the one named; listed on this box either way ---
-_vd_pcm_listed() {
-  local id="$1" line
-  while IFS= read -r line; do
-    if [ "$line" = "$id" ]; then return 0; fi
-  done <<<"$(aplay -L 2>/dev/null || true)"
-  if [[ "$id" =~ ^(hw|plughw):CARD=([0123456789]+),DEV=([0123456789]+)$ ]] \
-    && [ -d "$_vd_root/proc/asound/card${BASH_REMATCH[2]}/pcm${BASH_REMATCH[3]}p" ]; then
-    return 0
-  fi
-  return 1
-}
-_vd_pcm_auto() {
-  local edid want cdir pdir c d id out v list="" pick rc=0 k
-  edid="$(od -An -v -tx1 "${_vd_hits[0]}/edid" 2>/dev/null | tr -d ' \n' || true)"
-  want="$(vdisplay_edid_vendor "$edid")" \
-    || { echo "FAIL: [issue 1598] --audio auto: $_vd_conn on $_vd_box has no readable EDID (no screen plugged in?); name the PCM with --audio" >&2; return 1; }
-  for cdir in "$_vd_root"/proc/asound/card[0123456789]*; do
-    [ -d "$cdir" ] || continue
-    c="${cdir##*/card}"
-    id="$(cat "$cdir/id" 2>/dev/null || echo "$c")"
-    for pdir in "$cdir"/pcm[0123456789]*p; do
-      [ -d "$pdir" ] || continue
-      d="${pdir##*/pcm}"
-      d="${d%p}"
-      out="$(amixer -c "$c" cget "iface=PCM,name=ELD,device=$d" 2>/dev/null)" || continue
-      v="$(printf '%s\n' "$out" | vdisplay_amixer_bytes)" || v=""
-      v="$(vdisplay_eld_vendor "$v")" || v="-"
-      list="$list$c $d $id $v"$'\n'
-    done
-  done
-  pick="$(printf '%s' "$list" | vdisplay_pick_pcm "$want")" || rc=$?
-  case "$rc" in
-    0) ;;
-    2) echo "FAIL: [issue 1598] --audio auto: no HDMI/DP PCM of $_vd_box reports a monitor (no ELD): is the screen on and $_vd_conn lit? Or name the PCM with --audio" >&2; return 1 ;;
-    3) echo "FAIL: [issue 1598] --audio auto: no PCM's ELD carries $_vd_conn's monitor (EDID vendor $want); PCMs read: $(printf '%s' "$list" | tr '\n' ';')" >&2; return 1 ;;
-    *) echo "FAIL: [issue 1598] --audio auto: more than one PCM carries $_vd_conn's monitor (EDID vendor $want, identical screens?): name the PCM with --audio" >&2; return 1 ;;
-  esac
-  read -r c d id <<<"$pick"
-  if ! k="$(vdisplay_hdmi_dev "$d")"; then
-    echo "FAIL: [issue 1598] --audio auto: $_vd_conn's monitor is on card $c ($id) PCM device $d, which has no alsa-lib hdmi: alias; name it with --audio hw:CARD=$id,DEV=$d" >&2
-    return 1
-  fi
-  echo "AUDIO auto: $_vd_conn's monitor (EDID vendor $want) is on card $c ($id) PCM device $d -> hdmi:CARD=$id,DEV=$k" >&2
-  printf 'hdmi:CARD=%s,DEV=%s\n' "$id" "$k"
-}
 if [ "$_vd_audio" = auto ]; then
   _vd_pcm="$(_vd_pcm_auto)" || fail "the HDMI PCM of $_vd_conn could not be picked (above) -- vdisplay was not installed"
 else
   _vd_pcm="$_vd_audio"
 fi
-if ! _vd_pcm_listed "$_vd_pcm"; then
+if [ "$_vd_pcm" != off ] && ! _vd_pcm_listed "$_vd_pcm"; then
   fail "'$_vd_pcm' is no ALSA playback PCM of $_vd_box (aplay -L: $(aplay -L 2>/dev/null | grep -E '^(hdmi|hw|plughw):' | tr '\n' ' ' || true)) -- vdisplay was not installed"
 fi
 echo "RESOLVED pcm=$_vd_pcm card=$_vd_card"
@@ -573,9 +641,11 @@ PROG
 # status (health, problems, the source, the picture and sound counters) and vdisplay's own PCM/connector
 # listing. Reads GET /api/status every VDISPLAY_READBACK_INTERVAL_S (2 s) until the screen flows with a full
 # health window, at most VDISPLAY_READBACK_TRIES (30) reads, then GET /api/sources once. rc 1 otherwise.
+# PCM `off` = the sound is declared off (the picture alone); `auto` = on, its PCM not known here (--verify).
 vdisplay_readback() {
   local box="${1:?box required}" key="${2:?key required}" src="${3:?source required}" pcm="${4:?pcm required}"
-  local ver="${5:?version required}" url py dir tries interval i why="no status read yet" flowing=0 rc=0
+  local ver="${5:?version required}" sound=yes url py dir tries interval i why="no status read yet" flowing=0 rc=0
+  [ "$pcm" != off ] || sound=no
   url="http://${box}:${VDISPLAY_PORT}"
   py="${BASH_SOURCE[0]%/*}/../vdisplay_readback.py"
   tries="${VDISPLAY_READBACK_TRIES:-30}"
@@ -584,7 +654,7 @@ vdisplay_readback() {
   for ((i = 1; i <= tries; i++)); do
     if curl -fsS --max-time 5 -o "$dir/now.json" "$url/api/status" 2>"$dir/curl.err"; then
       if [ -f "$dir/prev.json" ]; then
-        if why="$(python3 -I "$py" wait "$dir/prev.json" "$dir/now.json" --key "$key" --source "$src")"; then
+        if why="$(python3 -I "$py" wait "$dir/prev.json" "$dir/now.json" --key "$key" --source "$src" --sound "$sound")"; then
           flowing=1
           break
         fi

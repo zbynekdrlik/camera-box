@@ -1,10 +1,17 @@
 #!/usr/bin/env bash
-# scripts/vdisplay-install.sh -- issue 1598: vstack's vdisplay onto ONE plain Linux media box (header below).
+# scripts/vdisplay-install.sh -- issue 1598, vstack issue 51: vstack's vdisplay onto ONE media box (header below).
 set -euo pipefail
 #
-#   scripts/vdisplay-install.sh --plan|--apply --box ADDR --screen CONNECTOR='MACHINE (SOURCE)' \
+#   scripts/vdisplay-install.sh --plan|--apply|--verify --box NAME
+#   scripts/vdisplay-install.sh --plan|--apply|--verify --box ADDR --screen CONNECTOR='MACHINE (SOURCE)' \
 #       --audio auto|PCM [--cpus 0,1] [--bandwidth full|preview] [--user USER]
 #
+# NAME is a box of scripts/mediabox-boxes/: what it shows is its row of scripts/vdisplay-screens.txt, and no other
+# setting is taken. A camera box (read-only root) goes through scripts/lib/vdisplay-cambox.sh: the rig lease and the
+# broadcast check before it is dialed, one rw window, one display owner; its fact says whether vdisplay is on, so
+# the same --apply switches it on and off. --verify reads back and changes nothing; on a camera box it also reads
+# the capture counters (:8896) --capture-secs apart (default 60), with or without vdisplay.
+# The rest of this header is the plain media box (a read-write root):
 # --plan prints every remote command and the whole remote program and contacts nothing. --apply runs them:
 #   [1] `ssh USER@ADDR true` (reachable?), [2] the program to a 0600 /tmp file on the box, [3] that file run as
 #   root (`sudo -S`, the password on stdin, never in argv), [4] the file removed (also on every exit), then
@@ -32,16 +39,23 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$HERE/lib/vdisplay-install.sh"
 # shellcheck source=scripts/lib/mediabox-dsync.sh
 . "$HERE/lib/mediabox-dsync.sh"  # mediabox_dsync_remote_state / _box_of: no success without a locked clock
+# shellcheck source=scripts/lib/vdisplay-cambox.sh
+. "$HERE/lib/vdisplay-cambox.sh"  # vdisplay_cambox_main / _fact: a camera box
 
 usage() {
   cat <<'EOF'
-Usage: scripts/vdisplay-install.sh --plan|--apply --box ADDR --screen CONNECTOR='MACHINE (SOURCE)' --audio auto|PCM
-         [--cpus LIST] [--bandwidth full|preview] [--user USER]
+Usage: scripts/vdisplay-install.sh --plan|--apply|--verify --box NAME [--capture-secs N]
+       scripts/vdisplay-install.sh --plan|--apply|--verify --box ADDR --screen CONNECTOR='MACHINE (SOURCE)'
+         --audio off|auto|PCM [--cpus LIST] [--bandwidth full|preview] [--user USER]
   --plan       print every remote command and the remote program; nothing is run, the box is not contacted
   --apply      install vdisplay on the box (as root through sudo) and read it back over its API (:8790)
-  --box        the box's address (IPv4 or a host name)
+  --verify     read the box back (picture, sound, clock; a camera box: every file, the cores, the display owner,
+               the capture counters); changes nothing
+  --box        a box of scripts/mediabox-boxes/ (its settings: scripts/vdisplay-screens.txt, no other argument),
+               or an address (IPv4 or a host name) with the settings below
+  --capture-secs  --verify of a camera box: seconds between the two reads of its capture counters (default 60)
   --screen     ONE screen: the DRM connector (HDMI-A-1, the kernel's spelling) = the exact NDI source name
-  --audio      auto = the connector's own HDMI PCM (its EDID matched to the PCM's ELD), or an ALSA PCM id
+  --audio      off = no sound, or auto = the connector's own HDMI PCM (its EDID matched to the PCM's ELD), or an ALSA PCM id
                the box lists (aplay -L), e.g. hdmi:CARD=PCH,DEV=0
   --cpus       the cores vdisplay runs on (0,1 or 0-1); left out = every core
   --bandwidth  full (default) or preview (NDI's light proxy stream)
@@ -53,14 +67,14 @@ EOF
 
 die() { echo "ERROR: $*" >&2; usage >&2; exit 2; }
 
-ACTION="" BOX="" SCREEN="" AUDIO="" CPUS_ARG="" BW="full" LOGIN="newlevel"
+ACTION="" BOX="" SCREEN="" AUDIO="" CPUS_ARG="" BW="full" LOGIN="newlevel" CAP_SECS=""
 _seen=" "
 while [ "$#" -gt 0 ]; do
   case "$1" in
-    --plan | --apply)
-      [ -z "$ACTION" ] || die "give --plan or --apply, not both"
+    --plan | --apply | --verify)
+      [ -z "$ACTION" ] || die "give one of --plan, --apply, --verify"
       ACTION="${1#--}" ;;
-    --box | --screen | --audio | --cpus | --bandwidth | --user)
+    --box | --screen | --audio | --cpus | --bandwidth | --user | --capture-secs)
       [ "$#" -ge 2 ] || die "$1 needs a value"
       case "$_seen" in *" $1 "*) die "$1 is given twice (one box, one screen per run)" ;; esac
       _seen="$_seen$1 "
@@ -71,6 +85,7 @@ while [ "$#" -gt 0 ]; do
         --cpus) CPUS_ARG="$2" ;;
         --bandwidth) BW="$2" ;;
         --user) LOGIN="$2" ;;
+        --capture-secs) CAP_SECS="$2" ;;
       esac
       shift ;;
     -h | --help) usage; exit 0 ;;
@@ -78,10 +93,40 @@ while [ "$#" -gt 0 ]; do
   esac
   shift
 done
-[ -n "$ACTION" ] || die "give --plan or --apply"
+[ -n "$ACTION" ] || die "give one of --plan, --apply, --verify"
 [ -n "$BOX" ] || die "--box is required"
+REPO_ROOT="$(cd "$HERE/.." && pwd)"
+CAMBOX=no NAMED=no
+if [[ "$BOX" =~ ^[abcdefghijklmnopqrstuvwxyz0123456789-]+$ ]] && [ -f "$HERE/mediabox-boxes/$BOX.env" ]; then
+  NAMED=yes
+  case "$_seen" in
+    *" --screen "* | *" --audio "* | *" --cpus "* | *" --bandwidth "* | *" --user "*)
+      die "$BOX is a declared box: its settings are its row of $VDISPLAY_SCREENS_FILE, not arguments" ;;
+  esac
+  SERVICES=" $(vdisplay_cambox_fact "$REPO_ROOT" "$BOX" MEDIABOX_SERVICES) " || exit 2
+  case "$SERVICES" in
+    *" camera-box "*) CAMBOX=yes ;;
+    *" vdisplay "*) ;;
+    *) die "$BOX does not declare vdisplay (MEDIABOX_SERVICES of scripts/mediabox-boxes/$BOX.env) and is no camera box" ;;
+  esac
+fi
+[ -z "$CAP_SECS" ] || { [ "$CAMBOX" = yes ] && [ "$ACTION" = verify ]; } || die "--capture-secs goes with --verify of a camera box"
+[[ "${CAP_SECS:-60}" =~ ^[0123456789]{1,4}$ ]] || die "--capture-secs takes seconds, got '$CAP_SECS'"
+if [ "$CAMBOX" = yes ]; then
+  rc=0
+  vdisplay_cambox_main "$ACTION" "$BOX" "$REPO_ROOT" "${CAP_SECS:-60}" || rc=$?
+  exit "$rc"
+fi
+if [ "$NAMED" = yes ]; then
+  ROW="$(vdisplay_screen_row "$REPO_ROOT" "$BOX")" || exit 2
+  IFS='|' read -r CONN SOURCE AUDIO CPUS_ARG BW <<<"$ROW"
+  case "$CONN$CPUS_ARG" in auto* | *,HDMI* | *,DP* | *housekeeping) die "$BOX is no camera box: its row of $VDISPLAY_SCREENS_FILE names ONE port and its cores" ;; esac
+  [ "$CPUS_ARG" != all ] || CPUS_ARG=""
+  SCREEN="$CONN=$SOURCE"
+  BOX="$(vdisplay_cambox_fact "$REPO_ROOT" "$BOX" MEDIABOX_LAN_IP)" || exit 2
+fi
 [ -n "$SCREEN" ] || die "--screen is required"
-[ -n "$AUDIO" ] || die "--audio is required (auto, or an ALSA PCM id)"
+[ -n "$AUDIO" ] || die "--audio is required (off, auto, or an ALSA PCM id)"
 [[ "$BOX" =~ ^[ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789.-]+$ ]] || die "'$BOX' is no address or host name"
 [[ "$LOGIN" =~ ^[abcdefghijklmnopqrstuvwxyz_][abcdefghijklmnopqrstuvwxyz0123456789_-]*$ ]] || die "'$LOGIN' is no login name"
 case "$SCREEN" in *=*) ;; *) die "--screen takes CONNECTOR='MACHINE (SOURCE)', got '$SCREEN'" ;; esac
@@ -90,14 +135,18 @@ SOURCE="${SCREEN#*=}"
 vdisplay_connector_ok "$CONN" \
   || die "'$CONN' is no DRM connector name: the kernel's spelling and case, e.g. HDMI-A-1, HDMI-A-2, DP-1 (never auto)"
 vdisplay_ndi_source_ok "$SOURCE" || die "'$SOURCE' is no exact NDI source name 'MACHINE (SOURCE)', e.g. 'STRIH-SNV (2ME PGM)'"
-vdisplay_pcm_ok "$AUDIO" || die "'$AUDIO' is no ALSA PCM id (or auto)"
+vdisplay_pcm_ok "$AUDIO" || die "'$AUDIO' is no ALSA PCM id (or off, auto)"
+# A box declared silent stays silent: another program plays there (mediabox-besiedka-snv: dlisten, vstack issue 76).
+if NAME="$(mediabox_dsync_box_of "$BOX" 2>/dev/null)" && [ "$AUDIO" != off ] \
+  && [[ "$(vdisplay_screen_row "$REPO_ROOT" "$NAME" 2>/dev/null || true)" = *"|off|"* ]]; then
+  die "$NAME declares its vdisplay sound off ($VDISPLAY_SCREENS_FILE): --audio '$AUDIO' is refused"
+fi
 CPUS=""
 if [ -n "$CPUS_ARG" ]; then
   CPUS="$(vdisplay_cpus_list "$CPUS_ARG")" || die "--cpus '$CPUS_ARG' (the line above)"
 fi
 case "$BW" in full | preview) ;; *) die "--bandwidth is full or preview, got '$BW'" ;; esac
 
-REPO_ROOT="$(cd "$HERE/.." && pwd)"
 PIN="$(vdisplay_pin "$REPO_ROOT")" || { echo "ERROR: no valid vdisplay pin (the line above)" >&2; exit 2; }
 read -r TAG _ _ <<<"$PIN"
 CAM_PW="${CAM_PW:-newlevel}"
@@ -149,8 +198,25 @@ if [ "$ACTION" = plan ]; then
   exit 0
 fi
 
-command -v sshpass >/dev/null 2>&1 || { echo "ERROR: sshpass is required" >&2; exit 2; }
 command -v curl >/dev/null 2>&1 || { echo "ERROR: curl is required (the read-back)" >&2; exit 2; }
+# clock_check -> rc 0 when the box's dsync is locked; else the RESULT line.
+clock_check() {
+  local clock why name
+  clock="$(mediabox_dsync_remote_state "$BOX")"
+  [ "$clock" != locked ] || return 0
+  if [ "$clock" = missing ]; then why="no dsync answers on $BOX:8898"; else why="its dsync is not locked"; fi
+  name="$(mediabox_dsync_box_of "$BOX")" || name="<its name in scripts/mediabox-boxes/>"
+  echo "RESULT: FAILED -- vdisplay $TAG runs on $BOX, but the box has no good clock: $why. Install it: scripts/mediabox-dsync.sh --apply --box $name, then run this again" >&2
+  return 1
+}
+if [ "$ACTION" = verify ]; then
+  vdisplay_readback "$BOX" "$CONN" "$SOURCE" "$AUDIO" "${TAG#v}" \
+    || { echo "RESULT: FAILED -- the read-back of vdisplay on $BOX (the FAIL lines above)" >&2; exit 1; }
+  clock_check || exit 1
+  echo "RESULT: vdisplay $TAG on $BOX verified"
+  exit 0
+fi
+command -v sshpass >/dev/null 2>&1 || { echo "ERROR: sshpass is required" >&2; exit 2; }
 PROGRAM="$(vdisplay_install_program "$REPO_ROOT" "$CONN" "$SOURCE" "$AUDIO" "$CPUS" "$BW" "$CAM_PW" "${PEERS[@]}")" \
   || { echo "ERROR: the program could not be built (the line above)" >&2; exit 2; }
 echo "== $HEADER =="
@@ -191,11 +257,6 @@ if [ "$rb" != 0 ]; then
   echo "RESULT: FAILED -- vdisplay $TAG is installed on $BOX, but its read-back fails (the FAIL lines above); journalctl -u vdisplay on the box" >&2
   exit 1
 fi
-CLOCK="$(mediabox_dsync_remote_state "$BOX")"
-if [ "$CLOCK" != locked ]; then
-  if [ "$CLOCK" = missing ]; then WHY="no dsync answers on $BOX:8898"; else WHY="its dsync is not locked"; fi
-  NAME="$(mediabox_dsync_box_of "$BOX")" || NAME="<its name in scripts/mediabox-boxes/>"
-  echo "RESULT: FAILED -- vdisplay $TAG runs on $BOX, but the box has no good clock: $WHY. Install it: scripts/mediabox-dsync.sh --apply --box $NAME, then run this again" >&2
-  exit 1
-fi
-echo "RESULT: vdisplay $TAG runs on $BOX: screen $CONN shows '$SOURCE' with its sound on $PCM (read back over http://${BOX}:${VDISPLAY_PORT}/api/status)."
+clock_check || exit 1
+if [ "$PCM" = off ]; then SOUND="its sound off"; else SOUND="its sound on $PCM"; fi
+echo "RESULT: vdisplay $TAG runs on $BOX: screen $CONN shows '$SOURCE' with $SOUND (read back over http://${BOX}:${VDISPLAY_PORT}/api/status)."
