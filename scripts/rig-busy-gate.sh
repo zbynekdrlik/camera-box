@@ -151,7 +151,7 @@ rig_lease_cleanup_on_exit() {
   fi
   # issue 1580: a gate that gave up (a fail-fast, a cancel) leaves the line at once, never keeping
   # the other repos out until its ticket goes stale
-  python3 "$HERE/rig_lease_queue.py" clear "${RIG_LEASE_DIR:-/var/tmp/rig-lease}" "$RIG_LEASE_RUN_ID" || true
+  python3 "$HERE/rig_lease_queue.py" clear "$(rig_lease_dir)" "$RIG_LEASE_RUN_ID" || true
 }
 trap rig_lease_cleanup_on_exit EXIT
 
@@ -187,7 +187,7 @@ rig_lease_acquire_or_wait() {
     echo "[rig-busy-gate] $acquire_out"
     if [ "$acquire_rc" -eq 0 ]; then
       # issue 1580: holding now, so leave the line
-      python3 "$HERE/rig_lease_queue.py" clear "${RIG_LEASE_DIR:-/var/tmp/rig-lease}" "$RIG_LEASE_RUN_ID" || true
+      python3 "$HERE/rig_lease_queue.py" clear "$(rig_lease_dir)" "$RIG_LEASE_RUN_ID" || true
       return 0
     fi
     if [ "$acquire_rc" -eq 2 ]; then
@@ -222,7 +222,7 @@ rig_lease_acquire_or_wait() {
     fi
     echo "[rig-busy-gate] rig lease held by ${held_by} (expected free ~${exp_at}) -- waiting..."
     # issue 1580: first in line -- the HTTP acquire refuses every other repo while this ticket is fresh
-    python3 "$HERE/rig_lease_queue.py" beat "${RIG_LEASE_DIR:-/var/tmp/rig-lease}" "$RIG_LEASE_REPO" \
+    python3 "$HERE/rig_lease_queue.py" beat "$(rig_lease_dir)" "$RIG_LEASE_REPO" \
       "$RIG_LEASE_RUN_ID" "$RIG_LEASE_RUN_URL" "$RIG_LEASE_JOB" "$RIG_LEASE_REASON" "$RIG_LEASE_HOLD_SECS" || true
     sleep "$SLEEP_SECS"
   done

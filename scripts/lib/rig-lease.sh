@@ -15,9 +15,21 @@
 # a lockdir lease on dev1 -- no service, no network dependency, since both runners are literally the
 # same machine.
 #
-#   /var/tmp/rig-lease/            lockdir; atomic `mkdir` = acquire
-#   /var/tmp/rig-lease/holder.json {"repo","run_id","run_url","job","acquired_at","expected_release_at"}
-#   /var/tmp/rig-lease/heartbeat   mtime bumped by the holder while it works
+#   /var/lib/rig-lease/lock/            lockdir; atomic `mkdir` = acquire
+#   /var/lib/rig-lease/lock/holder.json {"repo","run_id","run_url","job","acquired_at","expected_release_at"}
+#   /var/lib/rig-lease/lock/heartbeat   mtime bumped by the holder while it works
+#
+# THE SHARED PARENT (issue 1603, dcontroller#259 step 2): the lease server moves to the dcontroller
+# account while camera-box's scripts keep taking the lease as newlevel, so either account must reclaim,
+# release and queue in the other's files. dev1's /var/lib/rig-lease (airuleset#1485) is root:root 0770
+# with a per-uid ACL (user:newlevel:rwx, user:dcontroller:rwx, the same as default entries, other::---)
+# and no sticky bit: what one account creates inherits the ACL, so the other may rename the lockdir
+# aside and delete its files. Under a default ACL the umask is not applied; the create mode's group bits
+# become the ACL mask. The lockdir (`mkdir`), holder.json (`open(.., "w")`) and the heartbeat (`touch`)
+# are created with open modes (0777 / 0666), so the mask stays rwx / rw-; never create a lease file 0600
+# here (it would lock the other account out). No umask is set: it would change nothing in the ACL dir.
+# The lease used to live in a lockdir under sticky /var/tmp, where a lockdir of one account cannot be
+# removed by another (a dead lease after the first crash of either side).
 #
 # ROLLING KEEP-ALIVE (issue 1383): while the holder is alive, rig_lease_refresh_if_mine bumps the
 # heartbeat and rolls expected_release_at forward to max(current, now + look-ahead), ONLY for the
@@ -60,7 +72,7 @@
 #                                 (scripts/lib/cambox-live-target.sh); release on every exit
 #
 # Tunables (env, all optional):
-#   RIG_LEASE_DIR              lockdir path (default /var/tmp/rig-lease; tests override for isolation)
+#   RIG_LEASE_DIR              lockdir path (default /var/lib/rig-lease/lock; tests override for isolation)
 #   RIG_LEASE_RUN_STATUS_CMD   optional external "is the holder's run still alive" checker --
 #                              receives "$repo" "$run_id" as $1 $2, must print exactly "in_progress"
 #                              or "not_in_progress" on stdout. Unset (default) -> always
@@ -85,7 +97,7 @@
 #                              refuses the acquire (rc 2) -- a typo never means "no protection".
 
 rig_lease_dir() {
-  printf '%s\n' "${RIG_LEASE_DIR:-/var/tmp/rig-lease}"
+  printf '%s\n' "${RIG_LEASE_DIR:-/var/lib/rig-lease/lock}"
 }
 
 rig_lease_holder_path() {

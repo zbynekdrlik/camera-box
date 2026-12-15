@@ -18,7 +18,7 @@ tell why or until when.
 The file `<lease dir>-bookings.json` (beside the lease dir, never inside it) holds
 `{"bookings": [...], "asks": [...]}`, written through scripts/rig_lease_sidecar.py.
 
-CLI (camera-box only, on dev1; `--lease-dir` defaults to $RIG_LEASE_DIR or /var/tmp/rig-lease):
+CLI (camera-box only, on dev1; `--lease-dir` defaults to $RIG_LEASE_DIR or /var/lib/rig-lease/lock):
   rig_lease_booking.py grant  --repo OWNER/NAME --max-hold-s N --reason TEXT [--run-id ID] [--valid-for-s S]
   rig_lease_booking.py revoke <booking id>
   rig_lease_booking.py list
@@ -210,7 +210,7 @@ def view(lease_dir: str, now: datetime | None = None) -> dict:
 
 
 def _default_lease_dir() -> str:
-    return os.environ.get("RIG_LEASE_DIR", "") or "/var/tmp/rig-lease"
+    return os.environ.get("RIG_LEASE_DIR", "") or "/var/lib/rig-lease/lock"
 
 
 def main(argv=None) -> int:
