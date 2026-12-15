@@ -115,7 +115,7 @@ def grade(block, name, want_manifest, want_ident, want_unit_sha, want_sha=None, 
                 rows.append(("FAIL" if svc["id"] in ALWAYS_ON else "NOTE",
                              f"{name} declares {svc['id']}, and its unit {unit} is masked on the box"))
             elif load == "unreadable":
-                rows.append(("NOTE", f"{svc['id']}: whether {unit} is installed cannot be read by this login"))
+                rows.append(("FAIL", f"{name} declares {svc['id']}, but whether {unit} is installed cannot be read by this login: run it as root"))
             else:
                 rows.append(("FAIL", f"{name} declares {svc['id']}, but its unit {unit} is not installed ({clean(load)})"))
     if every:
