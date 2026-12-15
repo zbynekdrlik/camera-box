@@ -9,8 +9,10 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -395,6 +397,78 @@ def test_a_box_that_never_had_vdisplay_is_not_touched(tmp_path):
     log = fk.log(box)
     assert _tree(box) == before and fk.starts(log) == []
     assert not [x for x in log if x.startswith(("mount", "systemctl stop", "systemctl disable", "systemctl daemon"))]
+
+
+# --- the ssh goes away in the middle ------------------------------------------------------------------------
+
+# Holds the box's program at one command until the test took its reader away (or signalled it).
+GATE = ('if [ "$FAKE_GATE" = "%s" ] && [ ! -e "$FAKE_STATE/go" ]; then\n  touch "$FAKE_STATE/at-gate"\n'
+        '  for _ in $(seq 500); do [ ! -e "$FAKE_STATE/go" ] || break; %s 0.02; done\nfi\n')
+
+
+def _cut(box, program, at, how):
+    """Runs PROGRAM; at the gate AT its reader goes (`pipe`) or its bash gets a signal. -> the return code."""
+    real_sleep = shutil.which("sleep", path="/usr/bin:/bin")
+    for name in ("seq",):
+        if not (box["stub"] / name).exists():
+            (box["stub"] / name).symlink_to(shutil.which(name, path="/usr/bin:/bin"))
+    if not (box["state"] / "mount.real").exists():
+        shutil.move(box["stub"] / "mount", box["state"] / "mount.real")
+    _stub(box, "mount", '#!/bin/bash\n"$FAKE_STATE/mount.real" "$@" || exit $?\ncase "$*" in *remount,rw*) ;; *) exit 0 ;; esac\n'
+          + GATE % ("window", real_sleep) + "exit 0\n")
+    _stub(box, "systemctl", SYSTEMCTL.replace('case "$1" in\n', GATE.replace('if [', 'if [ "$1 $2" = "restart camera-box.service" ] && [', 1)
+          % ("restart", real_sleep) + 'case "$1" in enable | disable) echo "symlink of $2" >&2 ;; esac\ncase "$1" in\n', 1))
+    (box["state"] / "go").unlink(missing_ok=True)
+    (box["state"] / "at-gate").unlink(missing_ok=True)
+    env = fk.box_env(box, VDISPLAY_INSTALL_ROOT=str(box["root"]), BOX_ROOT=str(box["root"]), TMPDIR=str(box["state"]), FAKE_GATE=at)
+    rd, wr = os.pipe()
+    p = subprocess.Popen(["/bin/bash", "-c", program], env=env, stdin=subprocess.DEVNULL, stdout=wr, stderr=wr)
+    os.close(wr)
+    end = time.monotonic() + 20
+    while not (box["state"] / "at-gate").exists():
+        assert p.poll() is None and time.monotonic() < end, os.read(rd, 65536)
+        time.sleep(0.01)
+    if how != "pipe":
+        p.send_signal(getattr(signal, how))
+    os.close(rd)
+    (box["state"] / "go").write_text("")
+    return p.wait(timeout=30)
+
+
+def _owners(box):
+    """The programs that draw on the HDMI now."""
+    pid = (box["state"] / "pid-camera-box.service").read_text().strip()
+    cam = (box["state"] / "active-camera-box.service").exists() \
+        and b"CAMERA_BOX_NO_DISPLAY=" not in (box["root"] / "proc" / pid / "environ").read_bytes()
+    return ["camera-box"] * cam + ["vdisplay"] * (box["state"] / "active-vdisplay.service").exists()
+
+
+@pytest.mark.parametrize("how", ["pipe", "SIGHUP", "SIGTERM"])
+@pytest.mark.parametrize("mode,at", [("on", "window"), ("on", "restart"), ("update", "window"), ("off", "window"), ("off", "restart")])
+def test_a_lost_ssh_never_leaves_the_window_open_or_the_hdmi_without_one_owner(tmp_path, mode, at, how):
+    box = _box(tmp_path) if mode == "on" else _installed(tmp_path)
+    if mode == "update":  # camera-box is dark already: a vdisplay left stopped is a dark HDMI
+        (box["root"] / BIN).write_text("old\n")
+    program = (_sh("vdisplay_cambox_program off") if mode == "off" else
+               _sh('vdisplay_cambox_program on "$1" auto "$2" off full "$3"', _stage(tmp_path), V.SOURCE, TAG)).stdout
+    _cut(box, program, at, how)
+    assert fk.root(box) == "ro", fk.log(box)
+    assert len(_owners(box)) == 1, (_owners(box), fk.log(box))
+    assert fk.starts_on_rw(fk.log(box)) == []
+    r = _off(box) if mode == "off" else _on(tmp_path, box)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert _owners(box) == ["camera-box" if mode == "off" else "vdisplay"]
+
+
+@pytest.mark.parametrize("mode", ["on", "off"])
+def test_a_failed_step_in_the_window_still_leaves_one_owner(tmp_path, mode):
+    box = _installed(tmp_path)
+    if mode == "on":
+        (box["root"] / BIN).write_text("old\n")
+    _stub(box, "mv" if mode == "on" else "rm", "#!/bin/bash\nexit 1\n")
+    r = _on(tmp_path, box) if mode == "on" else _off(box)
+    assert r.returncode == 1 and fk.root(box) == "ro", r.stdout + r.stderr
+    assert _owners(box) == ["vdisplay"], "its files are still there"
 
 
 # --- the declarations ---------------------------------------------------------------------------------------
