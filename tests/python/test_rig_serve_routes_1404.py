@@ -199,7 +199,7 @@ def test_a_symlinked_markers_file_is_a_404_never_its_target(tmp_path):
 def test_default_serve_dir_is_in_the_shared_lease_parent(monkeypatch):
     """issue 1603 (dcontroller#259 step 2): the account's runtime dir is 0700, so the other lease
     account could not read the mirrored file there; the serve dir sits beside the lockdir in
-    /var/lib/rig-lease, as in dcontroller's server unit."""
+    /var/lib/rig-lease (the units name the tmpfs twin /run/rig-lease/serve)."""
     monkeypatch.delenv(rsf.SERVE_DIR_ENV, raising=False)
     monkeypatch.setenv("XDG_RUNTIME_DIR", "/run/user/4242")
     assert rsf.default_serve_dir() == "/var/lib/rig-lease/serve"

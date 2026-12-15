@@ -4,7 +4,7 @@ The dev1 lease server moves to the dcontroller account while camera-box's script
 locally as newlevel, so either account must reclaim, release and queue in the other's files. dev1's
 parent (airuleset#1485) is `root:root 0770` with a per-uid ACL: `user:newlevel:rwx`,
 `user:dcontroller:rwx`, the same as default entries, `other::---`. The marker mirror's serve dir sits
-beside the lockdir in the same parent (`/var/lib/rig-lease/serve`), where dcontroller's server reads it.
+in the tmpfs twin `/run/rig-lease` (the same ACL, `/etc/tmpfiles.d/rig-lease.conf`).
 
 Under a default ACL the process umask is not applied: the group bits of a file's create mode become
 the ACL mask, and the mask caps the other account's entry. So these tests build a temp parent with the
@@ -49,7 +49,7 @@ import rig_serve_files as rsf  # noqa: E402
 
 DEFAULT_LOCK = "/var/lib/rig-lease/lock"
 DEFAULT_SERVE = "/var/lib/rig-lease/serve"
-UNIT_SERVE = "/var/lib/rig-lease/serve"  # where dcontroller's server unit reads (its lane fc7aefc)
+UNIT_SERVE = "/run/rig-lease/serve"  # airuleset's tmpfs serve parent, where dcontroller's server reads
 NOW = datetime(2026, 12, 15, 9, 0, 0, tzinfo=timezone.utc)
 
 # --- POSIX ACL xattr (linux/posix_acl_xattr.h), written and read without the acl tools -------------
@@ -193,8 +193,8 @@ def _unit_env(name: str) -> list:
 
 
 def test_the_server_and_the_mirror_units_name_the_shared_lockdir_and_one_serve_dir():
-    """The mirror writes where the server reads: both units name the same serve dir as
-    dcontroller's server unit (fc7aefc: RIG_LEASE_SERVE_DIR=/var/lib/rig-lease/serve)."""
+    """The mirror writes where the server reads: both units name the same serve dir, the tmpfs one
+    dcontroller's server reads after the cutover (the marker file is rewritten every 10 s)."""
     for name in ("rig-lease-server.service", "rig-marker-mirror.service"):
         env = _unit_env(name)
         assert f"Environment=RIG_LEASE_DIR={DEFAULT_LOCK}" in env, (name, env)

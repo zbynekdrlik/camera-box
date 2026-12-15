@@ -22,11 +22,11 @@ ExecStart=%h/devel/camera-box/scripts/rig-marker-mirror.sh
 Restart=always
 RestartSec=10
 # issue 1603 (dcontroller#259 step 2): the lease server moves to the dcontroller account and reads the
-# marker file this mirror writes from the serve dir both accounts share by ACL, beside the lockdir in
-# /var/lib/rig-lease (airuleset#1485): the same RIG_LEASE_SERVE_DIR as dcontroller's server unit. The
-# lease dir is named so the serve dir is checked against the real one.
+# marker file this mirror writes from the tmpfs serve dir both accounts share by ACL (/run/rig-lease,
+# airuleset#1485, /etc/tmpfiles.d/rig-lease.conf; tmpfs: a multi-MB rewrite every 10 s stays off the
+# SSD). The lease dir is named so the serve dir is checked against the real one.
 Environment=RIG_LEASE_DIR=/var/lib/rig-lease/lock
-Environment=RIG_LEASE_SERVE_DIR=/var/lib/rig-lease/serve
+Environment=RIG_LEASE_SERVE_DIR=/run/rig-lease/serve
 # Optional overrides (RIG_LEASE_SERVE_DIR; SSH_PASS for a rotated fleet password). A PRIVATE file:
 # ~/.config/environment.d/ is the user manager's GLOBAL environment and would hand the fleet
 # password to every --user unit.

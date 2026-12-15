@@ -13,10 +13,8 @@ with camera-box.
   - The remote announces the file size first; nothing is written until that many bytes have
     arrived (the replay), so a consumer never gets a prefix.
   - Complete rows go into `$RIG_LEASE_SERVE_DIR/rig-qpsk-markers.csv` (the unit:
-    `/var/lib/rig-lease/serve`, shared by ACL with the dcontroller lease server since issue 1603, on
-    disk; it used to be the tmpfs `$XDG_RUNTIME_DIR/rig-lease-serve`. `/run/rig-lease` is the tmpfs
-    twin with the same ACL that dcontroller asked airuleset for (airuleset#1485); moving the serve dir
-    there is a later change on both sides together) by temp + rename, mode 0644, at most every 10 s,
+    `/run/rig-lease/serve`, tmpfs, shared by ACL with the dcontroller lease server since issue 1603;
+    it used to be `$XDG_RUNTIME_DIR/rig-lease-serve`) by temp + rename, mode 0644, at most every 10 s,
     and only when there are new rows. A symlink or another non-regular entry at that name is never
     read; the first write replaces it.
   - A dropped connection is retried with a 10 → 300 s backoff, and the previous file is kept.
@@ -31,7 +29,7 @@ with camera-box.
 ## Supervisor install + live check (dev1)
 
 Since issue 1603 the serve dir moves with the lease server to the dcontroller account: the unit's
-`Environment=` lines name `/var/lib/rig-lease/serve`, and the installed unit is a COPY, so the move is
+`Environment=` lines name `/run/rig-lease/serve`, and the installed unit is a COPY, so the move is
 `install -m 0600 systemd/rig-marker-mirror.service ~/.config/systemd/user/ && systemctl --user
 daemon-reload && systemctl --user restart rig-marker-mirror.service`, done in the cutover window
 (`.claude/rules/rig-lease-http.md`, "The cutover to the dcontroller account"). The block below is the

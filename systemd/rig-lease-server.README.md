@@ -88,7 +88,7 @@ curl -sS http://dev1:8890/rig-lease.json   # during: held=true, holder={...}, st
 ## Issue 1404: one more read-only route
 
 The server also serves `/rig-qpsk-markers.csv` from `--serve-dir` (`$RIG_LEASE_SERVE_DIR`: the unit
-and the code default are `/var/lib/rig-lease/serve`; never the lease dir). It
+sets `/run/rig-lease/serve`, the code default is `/var/lib/rig-lease/serve`; never the lease dir). It
 still writes nothing: another dev1 unit writes that file (`rig-marker-mirror.README.md`).
 
 ## Issue 1603: the lease moves to the dcontroller account
@@ -168,7 +168,7 @@ one service.
 | Var | Default | Meaning |
 |---|---|---|
 | `RIG_LEASE_DIR` | `/var/lib/rig-lease/lock` (the unit sets it) | the SAME lockdir `scripts/lib/rig-lease.sh` reads/writes — must never diverge |
-| `RIG_LEASE_SERVE_DIR` | `/var/lib/rig-lease/serve` (the unit sets it) | the marker file's dir, the SAME one `rig-marker-mirror.service` and dcontroller's server unit name |
+| `RIG_LEASE_SERVE_DIR` | `/var/lib/rig-lease/serve` (the unit: `/run/rig-lease/serve`) | the marker file's dir, the SAME one `rig-marker-mirror.service` names |
 | `RIG_LEASE_STALE_SECS` | `5400` | heartbeat-staleness threshold — must match `scripts/rig-busy-gate.sh`'s own default (locked by a pytest lock-step test) |
 
 CLI flags (`--bind`/`--port`/`--lease-dir`/`--stale-secs`) always override the env; see
