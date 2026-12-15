@@ -199,12 +199,11 @@ fn ci_builds_and_uploads_the_windows_probe_artifact() {
     );
     assert!(
         ci.contains("recording-verdict") && ci.contains("windows"),
-        "#193: ci.yml must build recording-verdict on a Windows runner."
+        "#193: ci.yml must run recording-verdict on a Windows runner."
     );
-    // The Windows job must build the probe-featured verdict bin specifically.
+    // issue 1599: the programs are the pinned release's, proven by sha256.
     assert!(
-        ci.contains("--features probe") && ci.contains("--bin recording-verdict"),
-        "#193: the Windows job must `cargo build --release --features probe --bin \
-         recording-verdict`."
+        ci.contains("capture_release_fetch . windows dist-win"),
+        "issue 1599: the Windows job must publish the pinned Windows tools."
     );
 }
