@@ -23,6 +23,8 @@ paths:
   - "scripts/lib/bkshading-sbc-bluetooth.sh"
   - "tests/python/test_bkshading_sbc_relay_env_1556.py"
   - "tests/python/test_bkshading_sbc_bluetooth_1556.py"
+  - "scripts/lib/bkshading-sbc-usb-console.sh"
+  - "tests/python/test_bkshading_sbc_usb_console_1556.py"
 ---
 
 # bkshading handheld SBC — provisioning, the read-only root, the arm64 relay deploy (issue 808)
@@ -488,6 +490,26 @@ pripajat na shading bridge a nie bridge na shading pc".
   the fakes' dpkg-query answers from a marker their apt-get creates, findmnt `--target` answers
   `FAKE_BT_FSTYPE`. Tests: `test_bkshading_sbc_bluetooth_1556.py`. Live checks left to the rig step: an
   adapter (`hci0`) present, and a pairing from the panel surviving a reboot (`[LongTermKey]` in `info`).
+- **The USB rescue console (issue 1556, asked by shading 15.12.2026).** A lost WiFi password needs only a
+  cable from the board's OTG port to a PC: `/dev/ttyACM0` there (`picocom -b 115200 /dev/ttyACM0`, Enter)
+  asks for the board's normal login. `scripts/lib/bkshading-sbc-usb-console.sh`: `--install` writes
+  `/etc/modules-load.d/bkshading-usb-console.conf` = `g_cdc` and enables `serial-getty@ttyGS0.service`
+  (enable-only, inside the rw root window); `--check` row (9) grades the file, the getty and the UDC.
+  - **No autologin, on purpose.** shading's request had a root autologin drop-in (hand-made on
+    cam3-shading); camera-box does not write one: a passwordless root on a USB port is the owner's
+    decision. One already on the box (the instance's or the `serial-getty@` template's unit or drop-in) is
+    left alone: `--install` says so, `--check` names it as a WARNING, never a FAIL.
+  - **Only a board with a USB device controller** (`/sys/class/udc` non-empty), else a SKIP line. The module
+    file present with no controller FAILs.
+  - **No conflict with the camera's port (read in sources, not on hardware):** mainline
+    `sun50i-h618-orangepi-zero2w.dts` fixes `&usbotg` (the power USB-C) to `dr_mode = "peripheral"` and
+    hosts the camera on `&ehci1`/`&ohci1`. The gadget's CDC-ECM `usb0` is never the camera link
+    (`Driver=cdc_ncm` + vendor `1edb`). On a board whose camera sits on the OTG port itself (Pi Zero 2 W)
+    this was not checked.
+  - ONE legacy gadget owns a UDC: another `g_*` module loaded first (`g_ether`, `g_serial`) keeps `g_cdc` out.
+  - Fixing the WiFi over the console: the root is read-only, so use `--wifi-add` (its own rw window),
+    never a bare edit. Seams: `BKSHADING_SBC_MODULES_LOAD_DIR`, `BKSHADING_SBC_UDC_SYSFS`. Tests:
+    `test_bkshading_sbc_usb_console_1556.py`. Left to the rig step: a cabled PC showing the login.
 - **Reaching the PP handheld from dev1:** dev1's own 10.77.8.0/23 route is the SNV LAN, so go through
   strih-pp: `ssh -o ProxyCommand='sshpass -p <pw> ssh -W %h:%p newlevel@strih-pp.remote.lan' root@<ip>`.
 - **The SBC journal is RAM-only** (`Storage=volatile`), so since issue 808's off-box section below it
