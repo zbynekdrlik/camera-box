@@ -285,14 +285,20 @@ fn watchdog_sources_the_decision_lib() {
 fn watchdog_polls_both_broadcast_boxes_via_the_python_probe() {
     let src = fs::read_to_string(watchdog()).unwrap();
     assert!(src.contains("obs-liveness-probe.py"));
-    // issue 1584: the two boxes' addresses are their fleet facts, read through obs_fleet_host (never
-    // a literal in the watchdog); the polled values are pinned by the recovery-plan tests below.
+    // issue 1584: the two boxes' addresses are their fleet facts, read through the REQUIRED lookup
+    // (never a literal, never an empty host on a fleet list without the row); the polled values are
+    // pinned by the recovery-plan tests below, the missing-row path by
+    // tests/python/test_fleet_host_required_consumers_1584.py.
     assert!(
-        src.contains("STRIH_HOST=\"${STRIH_HOST:-$(obs_fleet_host strih-snv)}\""),
+        src.contains(
+            "STRIH_HOST=\"$(obs_fleet_host_required strih-snv obs-liveness-watchdog.sh STRIH_HOST)\""
+        ),
         "#391: strih must be a polled box"
     );
     assert!(
-        src.contains("STREAM_HOST=\"${STREAM_HOST:-$(obs_fleet_host stream-snv)}\""),
+        src.contains(
+            "STREAM_HOST=\"$(obs_fleet_host_required stream-snv obs-liveness-watchdog.sh STREAM_HOST)\""
+        ),
         "#391: stream must be a polled box"
     );
 }

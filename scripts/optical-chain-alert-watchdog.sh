@@ -67,7 +67,10 @@ CAM_USER_SSH="${CAM_USER:-root}"
 CAM_PW_SSH="${CAM_PW:-newlevel}"
 PAINTER_PIDFILE="${PAINTER_PIDFILE:-/run/rig-painter.pid}"
 PAINTER_SERVICE="${PAINTER_SERVICE:-cam2-painter.service}"
-STRIH="${STRIH:-$(obs_fleet_host strih-snv)}"           # the box whose program renders the leg
+STRIH="${STRIH:-}"                                       # the box whose program renders the leg
+# issue 1584: else strih-snv's fleet fact; a fleet list without the row is named here and the optical
+# proof of the pass reads UNKNOWN (measure below) -- never an OBS-WS read of an empty host.
+[ -n "$STRIH" ] || STRIH="$(obs_fleet_host_required strih-snv optical-chain-alert-watchdog.sh STRIH)" || STRIH=""
 OBS_PW="${OBS_PASSWORD:-}"
 OPTICAL_SCENE="${OPTICAL_CHAIN_SCENE:-}"                  # "" -> the CURRENT program scene (#901)
 OPTICAL_PROBE_TIMEOUT="${OPTICAL_CHAIN_PROBE_TIMEOUT:-40}"
@@ -96,6 +99,11 @@ measure() {
     "${CAM_USER_SSH}@${PAINTER_IP}" "$(optical_chain_painter_probe_remote_snippet "$PAINTER_PIDFILE" "$PAINTER_SERVICE")" 2>/dev/null || true)"
   # The #901 optical proof off strih. Bounded by `timeout`; rc+output classified purely below. A
   # WS/connectivity failure classifies as UNKNOWN (nothing to decide about the optical read).
+  if [ -z "$STRIH" ]; then
+    OPTICAL_OUT="no strih address (issue 1584: the missing fleet row is named above) -- the optical proof was not read"
+    OPTICAL_RC=2
+    return 0
+  fi
   local scene_arg=()
   [ -n "$OPTICAL_SCENE" ] && scene_arg=(--scene "$OPTICAL_SCENE")
   OPTICAL_OUT="$(timeout "$OPTICAL_PROBE_TIMEOUT" python3 "$HERE/obs_phase2.py" assert-program-nonblack \

@@ -652,12 +652,13 @@ fn network_reach_report_only_env_override_still_wins_1296() {
 #[test]
 fn obs_liveness_keeps_strih_stream_ip_literals_1296() {
     let src = watchdog_src("obs-liveness-watchdog.sh");
+    // issue 1584: through the REQUIRED lookup, so a fleet list without the row is named, never ""
     assert!(
-        src.contains("$(obs_fleet_host strih-snv)"),
+        src.contains("$(obs_fleet_host_required strih-snv "),
         "strih's address must be its fleet fact"
     );
     assert!(
-        src.contains("$(obs_fleet_host stream-snv)"),
+        src.contains("$(obs_fleet_host_required stream-snv "),
         "stream-snv's address must be its fleet fact"
     );
     assert!(

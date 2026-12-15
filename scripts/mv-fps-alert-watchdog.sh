@@ -78,7 +78,11 @@ esac
 # issue 1316: `imag` DROPPED from the default — imag-nb was returned to the owner (dark). This
 # timer has no dev1 unit installed today, but the default must not name a dead box before it is ever
 # timer-installed. Re-add `imag|<ip>|linux` when the IMAG role returns on a new notebook.
-MV_FPS_BOXES="${MV_FPS_BOXES:-strih|$(obs_fleet_host strih-snv)|strih}"  # issue 1584: the fleet fact
+# issue 1584: the fleet fact. An explicit MV_FPS_BOXES wins; a fleet list without the row is named here and
+# leaves the box without an address, which main SKIPs by name -- never an OBS-log read of an empty host.
+if [ -z "${MV_FPS_BOXES:-}" ]; then
+  MV_FPS_BOXES="strih|$(obs_fleet_host_required strih-snv mv-fps-alert-watchdog.sh MV_FPS_BOXES)|strih" || :
+fi
 
 SSH_USER="${MV_FPS_SSH_USER:-newlevel}"
 SSH_PW="${MV_FPS_SSH_PW:-newlevel}"
@@ -340,7 +344,11 @@ main() {
   set -f
   for spec in $MV_FPS_BOXES; do
     name="${spec%%|*}"; rest="${spec#*|}"; ip="${rest%%|*}"; os="${rest##*|}"
-    [ -n "$name" ] && [ -n "$ip" ] && [ -n "$os" ] && handle_box "$name" "$ip" "$os"
+    if [ -z "$ip" ]; then
+      log "${name:-?}: SKIP -- no address in the box spec '$spec' (issue 1584: a missing fleet row is named above), not probed"
+      continue
+    fi
+    [ -n "$name" ] && [ -n "$os" ] && handle_box "$name" "$ip" "$os"
   done
   set +f
   log "pass end"
