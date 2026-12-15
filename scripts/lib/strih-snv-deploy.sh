@@ -192,9 +192,10 @@ strih_lx_remote_setup_gate_cmd() {
   printf "tail -n 5 '%s/setup-strih.log' 2>/dev/null | grep -F -c 'verify-strih.sh acceptance gate did not pass' || true\n" "$1"
 }
 
-# the real acceptance gate, run by the deploy once OBS is up (stdin = the sudo password line).
+# the real acceptance gate, run by the deploy once OBS is up (stdin = the sudo password line):
+# strih-accept.sh = verify-strih.sh, then the recordings rule on (issue 1565; setup left it off).
 strih_lx_remote_accept_cmd() {
-  printf "sudo -k -S -p '' env PYTHONDONTWRITEBYTECODE=1 '%s/repo/scripts/verify-strih.sh' --box %s\n" "$1" "$2"
+  printf "sudo -k -S -p '' env PYTHONDONTWRITEBYTECODE=1 '%s/repo/scripts/strih-accept.sh' --box %s\n" "$1" "$2"
 }
 
 strih_lx_remote_installer_cmd() {
@@ -544,7 +545,7 @@ strih_lx_guard_hosts() {
 strih_lx_tree_check() {
   local tree="$1" box="$2" env ic hn f rel
   env="$tree/scripts/strih-boxes/$box.env"
-  for f in scripts/setup-strih.sh scripts/verify-strih.sh scripts/obs-backup-retention.sh systemd/strih-obs.service; do
+  for f in scripts/setup-strih.sh scripts/verify-strih.sh scripts/strih-accept.sh scripts/obs-backup-retention.sh systemd/strih-obs.service; do
     [ -f "$tree/$f" ] || { echo "strih_lx_tree_check: no $f" >&2; return 1; }
   done
   [ -f "$env" ] || { echo "strih_lx_tree_check: no scripts/strih-boxes/$box.env (the box fact file)" >&2; return 1; }
@@ -1006,7 +1007,7 @@ strih_lx_plan_steps() {
 # STEP 9 (accept): setup-strih.sh's own final gate runs with OBS stopped; when that gate is its ONLY
 #          failure ($(strih_lx_remote_setup_gate_cmd "$stage")), execute runs the gate itself now:
 #            $(strih_lx_remote_accept_cmd "$stage" "$box")   < (the sudo password line)
-#          (a reboot-pending run only reports -- run verify-strih.sh --box ${box} after the reboot).
+#          (a reboot-pending run only reports -- run sudo scripts/strih-accept.sh --box ${box} after the reboot).
 # ACCEPTANCE (supervisor, after a green execute): from dev1
 #          'python3 scripts/obs_burn_filter.py check --host ${host}' (the WS filter-enum survives).
 PLAN
