@@ -37,7 +37,9 @@ The facts (parsed, never sourced -- the grammar of scripts/strih-boxes/*.env):
     MEDIABOX_LAN_IP     its LAN (control) address: the status URLs are built on it; `strih-fact` = the
                         STRIH_IP of scripts/strih-boxes/<name>.env (an OBS box's address lives ONLY there,
                         the issue-1584 one-fact rule), never a second copy here
-    MEDIABOX_DANTE_IP   none | dhcp | <IPv4>: its address on the Dante network. none = no Dante leg; dhcp =
+    MEDIABOX_DANTE_IP   none | dhcp | <IPv4> | strih-fact (an OBS box: from STRIH_PROGRAM_VBAN_LEG_ADDR of its
+                        strih fact -- static:<IPv4>/<len> = that address, dhcp:<net> = dhcp, none = none):
+                        its address on the Dante network. none = no Dante leg; dhcp =
                         a leg that takes its address by DHCP (the owner's rule for every Dante leg), so no
                         address can be written into the identity file; an IPv4 = a fixed address, written.
     MEDIABOX_SERVICES   the ids of the services it can run, space-separated; must include mediabox-status
@@ -224,20 +226,40 @@ def rig_ipv4(text):
 STRIH_FACT = "strih-fact"
 
 
-def strih_fact_ip(path, name, problems):
-    """`MEDIABOX_LAN_IP=strih-fact`: the STRIH_IP line of scripts/strih-boxes/<name>.env, the one place an
-    OBS box's address is written (issue 1584). A missing file or line is a named problem, never a guess."""
+def _strih_fact_value(path, name, key, problems):
+    """One `KEY=` line of scripts/strih-boxes/<name>.env (the one place an OBS box's network facts live,
+    issue 1584); a missing file or line is a named problem, never a guess."""
     fact = path.parent.parent / "strih-boxes" / f"{name}.env"
     try:
         lines = fact.read_text(encoding="utf-8").splitlines()
     except OSError as e:
-        problems.append(f"{path}: MEDIABOX_LAN_IP strih-fact, but {fact} is unreadable ({e.strerror})")
+        problems.append(f"{path}: strih-fact, but {fact} is unreadable ({e.strerror})")
         return None
-    found = [ln.split("=", 1)[1] for ln in lines if ln.startswith("STRIH_IP=")]
+    found = [ln.split("=", 1)[1] for ln in lines if ln.startswith(f"{key}=")]
     if len(found) != 1:
-        problems.append(f"{path}: MEDIABOX_LAN_IP strih-fact, but {fact} has {len(found)} STRIH_IP lines (want 1)")
+        problems.append(f"{path}: strih-fact, but {fact} has {len(found)} {key} lines (want 1)")
         return None
     return found[0]
+
+
+def strih_fact_dante(path, name, problems):
+    """`MEDIABOX_DANTE_IP=strih-fact`: the box's Dante leg from STRIH_PROGRAM_VBAN_LEG_ADDR."""
+    leg = _strih_fact_value(path, name, "STRIH_PROGRAM_VBAN_LEG_ADDR", problems)
+    if leg is None:
+        return None
+    if leg == "none":
+        return "none"
+    if leg.startswith("dhcp:"):
+        return "dhcp"
+    if leg.startswith("static:"):
+        return leg.removeprefix("static:").split("/")[0]
+    problems.append(f"{path}: strih-fact, but STRIH_PROGRAM_VBAN_LEG_ADDR {leg!r} is not none, dhcp:<net> or static:<ip>/<len>")
+    return None
+
+
+def strih_fact_ip(path, name, problems):
+    """`MEDIABOX_LAN_IP=strih-fact`: the STRIH_IP line of scripts/strih-boxes/<name>.env (issue 1584)."""
+    return _strih_fact_value(path, name, "STRIH_IP", problems)
 
 
 def load_box(path):
@@ -258,7 +280,11 @@ def load_box(path):
     if ip is not None and not rig_ipv4(ip):
         problems.append(f"{path}: MEDIABOX_LAN_IP {ip!r} is not a unicast IPv4 address")
     dante = values["MEDIABOX_DANTE_IP"]
-    if dante not in ("none", "dhcp") and not rig_ipv4(dante):
+    if dante == STRIH_FACT:
+        dante = strih_fact_dante(path, name, problems)
+    if dante is None:
+        pass
+    elif dante not in ("none", "dhcp") and not rig_ipv4(dante):
         problems.append(f"{path}: MEDIABOX_DANTE_IP {dante!r} must be none, dhcp or a unicast IPv4 address")
     elif dante == ip:
         problems.append(f"{path}: MEDIABOX_DANTE_IP is the LAN address {ip}")

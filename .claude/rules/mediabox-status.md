@@ -39,8 +39,9 @@ service's on/off request goes to that service's project.
   `DIR/machine.json` (the identity of contract section 2, `{name, venue, addresses}` plus `dante`:
   `none` | `dhcp` | `fixed` and `dante_address` when known); setup copies both to `/etc/mediabox/`.
   `--print services|machine`, `--all-dir DIR` (`DIR/<name>/`), `--check`.
-- **The Dante side is DHCP** on every box that has one (the owner's rule; `STRIH_PROGRAM_VBAN_LEG_ADDR
-  dhcp:`), so `MEDIABOX_DANTE_IP=dhcp`, the identity says `"dante": "dhcp"` with no address, and the
+- **The Dante side comes from the strih fact** (`MEDIABOX_DANTE_IP=strih-fact` on the four OBS boxes reads
+  `STRIH_PROGRAM_VBAN_LEG_ADDR`: `static:<ip>/<len>` = that fixed address (strih-snv since the issue-1584
+  renumber), `dhcp:<net>` = dhcp, `none` = none). A DHCP leg (`dhcp:`) gives `MEDIABOX_DANTE_IP=dhcp`, the identity says `"dante": "dhcp"` with no address, and the
   machine service reports `warn` ("names no Dante address although <box> has a Dante leg") until the
   address is there. **Step 4 (install) owes the lease hook**: a DHCP dispatcher hook on the box that
   rewrites `machine.json` on every lease of the Dante leg (adds the leased address to `addresses` and as

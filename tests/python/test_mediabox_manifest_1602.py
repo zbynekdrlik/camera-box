@@ -18,6 +18,9 @@ SCRIPTS = REPO / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 
 import mediabox_manifest as M  # noqa: E402
+# issue 1584: the SNV boxes' addresses come from their facts, never typed here.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from snv_facts_1584 import STRIH_SNV  # noqa: E402
 
 GEN = SCRIPTS / "mediabox_manifest.py"
 
@@ -265,12 +268,21 @@ def test_every_identity_names_the_box_and_its_rig_addresses(facts):
         assert ident.get("dante_address") == (box["dante_ip"] if fixed else None), name
 
 
-def test_the_obs_boxes_record_their_dhcp_dante_leg(facts):
+def test_the_obs_boxes_record_their_dante_leg(facts):
+    """A DHCP leg names no address (no lease is known when the facts are written); a static leg (strih-snv
+    since the issue-1584 renumber: static:10.77.7.22/24) is a fixed address in the identity."""
     _, boxes = facts
+    legs = {name: f["STRIH_PROGRAM_VBAN_LEG_ADDR"] for name, f in strih_facts().items()}
+    assert legs["strih-snv"].startswith("static:"), legs
     for name in ("strih-snv", "stream-snv", "strih-pp", "stream-pp"):
         ident = M.identity(name, boxes)
-        assert ident["dante"] == "dhcp", name
-        assert "dante_address" not in ident, "no lease is known when the facts are written"
+        if legs[name].startswith("dhcp:"):
+            assert ident["dante"] == "dhcp", name
+            assert "dante_address" not in ident, name
+        else:
+            want = legs[name].removeprefix("static:").split("/")[0]
+            assert ident["dante"] == "fixed" and ident["dante_address"] == want, (name, ident)
+            assert want in ident["addresses"], (name, ident)
 
 
 def test_the_dante_side_agrees_with_the_strih_box_facts(facts):
@@ -468,9 +480,9 @@ def test_status_url_names_only_a_contract_status(facts):
     assert by_id["dsync"]["status_url"] is None
     assert by_id["mediabox-status"]["status_url"] == "http://10.77.9.65:8893/api/status"
     strih = {s["id"]: s for s in M.manifest("strih-snv", services, boxes)["services"]}
-    assert strih["strih-tally"]["status_url"] == "http://10.77.9.202:9240/api/status"
+    assert strih["strih-tally"]["status_url"] == f"http://{STRIH_SNV}:9240/api/status"
     assert strih["intercom-hub"]["status_url"] is None
-    assert strih["intercom-hub"]["probe_url"] == "http://10.77.9.202:8790/api/version"
+    assert strih["intercom-hub"]["probe_url"] == f"http://{STRIH_SNV}:8790/api/version"
     assert strih["bkshading-service"]["status_url"] is None
     besiedka = {s["id"]: s for s in M.manifest("mediabox-besiedka-snv", services, boxes)["services"]}
     assert besiedka["vdisplay"]["status_url"] == "http://10.77.9.27:8790/api/status"
@@ -498,3 +510,21 @@ def test_strih_fact_resolves_and_refuses_by_name(tmp_path):
     (root / "strih-boxes" / "box1.env").write_text("STRIH_IP=10.0.0.9\n")
     _services, boxes = M.load_facts(root)
     assert boxes["box1"]["lan_ip"] == "10.0.0.9"
+
+
+def test_strih_fact_dante_maps_the_leg_fact(tmp_path):
+    """`MEDIABOX_DANTE_IP=strih-fact`: static:<ip>/<len> -> the address, dhcp:<net> -> dhcp, none -> none."""
+    for leg, want in (("static:10.0.1.9/24", "10.0.1.9"), ("dhcp:10.0.1.0/24", "dhcp"), ("none", "none")):
+        root = tmp_path / leg.replace(":", "_").replace("/", "_")
+        root.mkdir()
+        fact_root(root, boxes={"box1": BOX.replace("MEDIABOX_DANTE_IP=none", "MEDIABOX_DANTE_IP=strih-fact")})
+        (root / "strih-boxes").mkdir()
+        (root / "strih-boxes" / "box1.env").write_text(f"STRIH_IP=10.0.0.9\nSTRIH_PROGRAM_VBAN_LEG_ADDR={leg}\n")
+        _services, boxes = M.load_facts(root)
+        assert boxes["box1"]["dante_ip"] == want, leg
+    bad = tmp_path / "bad"
+    bad.mkdir()
+    fact_root(bad, boxes={"box1": BOX.replace("MEDIABOX_DANTE_IP=none", "MEDIABOX_DANTE_IP=strih-fact")})
+    (bad / "strih-boxes").mkdir()
+    (bad / "strih-boxes" / "box1.env").write_text("STRIH_IP=10.0.0.9\nSTRIH_PROGRAM_VBAN_LEG_ADDR=vlan:70\n")
+    refused(bad, "is not none, dhcp:<net> or static:<ip>/<len>")
