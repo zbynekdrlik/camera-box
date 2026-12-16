@@ -33,6 +33,7 @@ DROPIN = "etc/systemd/system/vdisplay.service.d/camera-box-cambox.conf"
 CONFIG = "etc/vstack/vdisplay.json"
 OWNER = "etc/systemd/system/camera-box.service.d/zzz-vdisplay-owns-hdmi.conf"
 FILES = (BIN, UNIT, DROPIN, CONFIG, OWNER)
+STATE_UNIT = "etc/systemd/system/cambox-state.service"
 RUN = "run/vdisplay/vdisplay.json"
 TAG = V.pin_values()["VDISPLAY_RELEASE_TAG"]
 BINARY = V.fake_binary(TAG[1:])
@@ -84,6 +85,9 @@ def _box(tmp_path, root="ro"):
     _stub(box, "uname", '#!/bin/bash\n[ "$1" = -v ] && echo "#1 SMP PREEMPT_DYNAMIC" || echo x86_64\n')
     _stub(box, "hostname", "#!/bin/bash\necho cam5\n")
     _stub(box, "sleep", "#!/bin/bash\n")
+    shutil.move(box["stub"] / "findmnt", box["state"] / "findmnt.real")  # issue 1602: what the state place is mounted from
+    _stub(box, "findmnt", '#!/bin/bash\ncase "$*" in *FSTYPE*) cat "$FAKE_STATE/place" ;; *) exec "$FAKE_STATE/findmnt.real" "$@" ;; esac\n')
+    (box["state"] / "place").write_text("ext4\n")
     _stub(box, "pgrep", '#!/bin/bash\n[ -f "$FAKE_STATE/frame-probe" ] && echo 77\n')
     _stub(box, "aplay", '#!/bin/bash\ncat "$FAKE_STATE/aplay-L"\n')
     _stub(box, "amixer", f"#!{sys.executable}\n{V._AMIXER}")
@@ -207,11 +211,11 @@ def test_the_unit_drop_in_writes_only_to_run_and_stays_off_the_capture_cores(tmp
     assert lines.index("CPUAffinity=") + 1 == lines.index("CPUAffinity=0 1")
     for reset in ("ConfigurationDirectory=", "StateDirectory=", "ReadWritePaths=", "ExecStart="):
         assert reset in lines, "a list setting is reset before ours"
-    assert "ReadWritePaths=/dev /run" in lines and "RuntimeDirectory=vdisplay" in lines
+    assert "ReadWritePaths=/dev /run /var/lib/private" in lines and "RuntimeDirectory=vdisplay" in lines
     assert "RuntimeDirectoryPreserve=yes" in lines, "a saved setting survives a service restart"
     start = [x for x in lines if x.startswith("ExecStart=/")]
     assert start == ["ExecStart=/usr/local/bin/vdisplay --config /run/vdisplay/vdisplay.json --listen 0.0.0.0:8790 "
-                     "--usage /run/vdisplay/ui-usage.json"]
+                     "--usage /run/vdisplay/ui-usage.json --state /var/lib/private/vdisplay/state.json"]
     # the seed: a missing run copy is made from the declared config, an existing one is kept
     pre = next(x for x in lines if x.startswith("ExecStartPre=")).removeprefix("ExecStartPre=")
     cmd = re.fullmatch(r"/bin/sh -c '([^']*)'", pre).group(1)
@@ -225,6 +229,42 @@ def test_the_unit_drop_in_writes_only_to_run_and_stays_off_the_capture_cores(tmp
     (sand / RUN).write_text("saved\n")
     subprocess.run(["sh", "-c", cmd], check=True)
     assert (sand / RUN).read_text() == "saved\n" and len(list((sand / "run/vdisplay").iterdir())) == 1
+
+
+def test_its_on_off_lives_on_the_persistent_partition(tmp_path):
+    """Issue 1602: /var/lib/vdisplay is on the read-only root, so a PUT /api/state there fails: no off at all."""
+    box = _box(tmp_path)
+    assert _on(tmp_path, box).returncode == 0
+    lines = (box["root"] / DROPIN).read_text().splitlines()
+    unit = lines[lines.index("[Unit]"):lines.index("[Service]")]
+    assert "Wants=cambox-state.service" in unit and "After=cambox-state.service" in unit
+    pre = [x for x in lines if x.startswith("ExecStartPre=")]
+    assert pre[0] == "ExecStartPre=/bin/mkdir -p -m 0700 /var/lib/private/vdisplay"
+    want = _sh("cambox_state_unit_content", lib=REPO / "scripts/lib/cambox-state.sh").stdout
+    assert (box["root"] / STATE_UNIT).read_text() == want + "\n"
+    assert (box["root"] / "var/lib/private").stat().st_mode & 0o777 == 0o700
+    # root's StateDirectory= would undo a link into private/, so vdisplay gets none
+    assert not (box["root"] / "var/lib/vdisplay").is_symlink()
+
+
+def test_a_missing_state_place_is_repaired_by_the_next_apply(tmp_path):
+    box = _installed(tmp_path)
+    (box["root"] / STATE_UNIT).unlink()
+    r = _on(tmp_path, box)
+    assert r.returncode == 0 and "changed=cambox-state" in r.stdout, r.stdout + r.stderr
+    assert (box["root"] / STATE_UNIT).exists() and fk.root(box) == "ro"
+    log = fk.log(box)
+    assert fk.index(log, "systemctl stop vdisplay") < fk.index(log, "systemctl daemon-reload") < fk.index(log, "systemctl start vdisplay")
+
+
+def test_taking_vdisplay_off_the_box_forgets_its_saved_off(tmp_path):
+    box = _installed(tmp_path)
+    other = box["root"] / "var/lib/private/cambox-tally/state.json"
+    for p in (box["root"] / "var/lib/private/vdisplay/state.json", other):
+        p.parent.mkdir(parents=True)
+        p.write_text('{"state":"off"}')
+    assert _off(box).returncode == 0
+    assert not (box["root"] / "var/lib/private/vdisplay").exists() and other.exists()
 
 
 def test_a_second_apply_changes_nothing(tmp_path):
@@ -367,7 +407,9 @@ def test_switching_back_restores_the_box_exactly(tmp_path):
     (box["state"] / "log").write_text("")
     r = _off(box)
     assert r.returncode == 0, r.stdout + r.stderr
-    assert _tree(box) == before and _dirs(box) == dirs and not (box["root"] / "run/vdisplay").exists()
+    left = _tree(box)
+    assert left.pop(STATE_UNIT), "the state place is shared with the other services: it stays (issue 1602)"
+    assert left == before and _dirs(box) == dirs and not (box["root"] / "run/vdisplay").exists()
     log = fk.log(box)
     stop, rw = fk.index(log, "systemctl stop vdisplay.service"), fk.index(log, "mount -o remount,rw")
     dis, ro = fk.index(log, "systemctl disable vdisplay.service"), fk.index(log, "mount -o remount,ro")
@@ -636,6 +678,8 @@ def _lit(b):
     (lambda b: (b["state"] / "enabled-vdisplay.service").unlink(), "enabled"),
     (_file(BIN, "x"), "binary"), (_file(UNIT, "x"), "unit"), (_file(DROPIN, "x"), "drop-in"), (_file(OWNER, "x"), "drop-in"),
     (_file(CONFIG, "{}"), "config"),
+    (lambda b: (b["state"] / "place").write_text("tmpfs\n"), "forgets an off"),
+    (_file("etc/systemd/system/cambox-state.service", "x"), "state place"),
     (lambda b: _api(b, version="0.0.1"), "0.0.1"),
     (lambda b: _api(b, config_error="bad key"), "bad key"),
 ])
@@ -654,6 +698,16 @@ def test_a_still_picture_is_a_note_and_a_fail_only_where_asked(tmp_path):
     assert _fails(_rows(tmp_path, box)) == []
     _api(box, moving=False)
     assert "picture" in " ".join(_fails(_rows(tmp_path, box, picture="yes")))
+
+
+def test_a_vdisplay_switched_off_is_a_note_never_a_missing_picture(tmp_path):
+    _tree_with(tmp_path, "cam5")
+    box = _installed(tmp_path)
+    _api(box, moving=False)
+    for f in box["state"].glob("api-*.json"):
+        f.write_text(json.dumps({**json.loads(f.read_text()), "state": "off"}))
+    rows = _rows(tmp_path, box, picture="yes")
+    assert _fails(rows) == [] and any("switched off" in t for s, t in rows if s == "NOTE"), rows
 
 
 def test_a_setting_saved_over_the_api_is_a_note(tmp_path):
