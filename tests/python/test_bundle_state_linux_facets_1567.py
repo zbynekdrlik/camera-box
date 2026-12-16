@@ -44,11 +44,11 @@ def test_the_newest_audit_line_of_every_input_is_kept_raw_in_log_order():
 def test_only_the_last_800_lines_count():
     old = _audit("NDI gone", 9)
     assert bsv.genlock_audit_lines("\n".join([old] + ["x"] * 799)) == [old]
-    assert bsv.genlock_audit_lines("\n".join([old] + ["x"] * 800)) == []
+    assert bsv.genlock_audit_lines("\n".join([old] + ["x"] * 800)) is None
 
 
-def test_a_log_without_audit_lines_is_an_empty_list_and_no_log_is_absent():
-    assert bsv.genlock_audit_lines("12:00:00.000: hello\n") == []
+def test_no_audit_line_omits_the_facet_like_every_other_one():
+    assert bsv.genlock_audit_lines("12:00:00.000: hello\n") is None
     assert bsv.genlock_audit_lines("") is None
 
 
