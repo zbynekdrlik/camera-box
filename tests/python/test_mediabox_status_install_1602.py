@@ -123,8 +123,7 @@ def _rows(box, name, want_sha="", **fake):
     """The real gather on the fake box, graded by the real grader."""
     g = _sh('mediabox_status_gather_snippet "$1" "$2" 5', REPO, name)
     assert g.returncode == 0, g.stderr
-    b = fk.run_text(box, g.stdout, strict="", MEDIABOX_STATUS_ROOT=str(box["root"]),
-                    RIG_AWAKE_SYS=str(box["state"] / "sys"), **fake)
+    b = fk.run_text(box, g.stdout, strict="", MEDIABOX_STATUS_ROOT=str(box["root"]), **fake)
     assert b.returncode == 0, b.stderr
     r = _sh('mediabox_status_rows "$1" "$2" "$3" "$4"', REPO, name, b.stdout, want_sha)
     assert r.returncode == 0, r.stderr
@@ -605,6 +604,7 @@ def _cli(tmp_path, box, *args, **env):
     e = {k: v for k, v in os.environ.items() if not k.startswith(("RIG_LEASE", "STRIH_", "STREAM_", "MEDIABOX_"))}
     e.update(PATH=f"{d}:{e['PATH']}", BOX_PATH=str(box["stub"]), BOX_ROOT=str(box["root"]), BOX_PW="boxpw",
              FAKE_STATE=str(box["state"]), SSH_LOG=str(tmp_path / "ssh.log"), **env)
+    e["RIG_AWAKE_SYS"] = "/nonexistent"  # issue 1614: never the test host's own power state
     r = subprocess.run([str(CLI), *map(str, args)], capture_output=True, text=True, env=e, timeout=90)
     log = tmp_path / "ssh.log"
     return r, (log.read_text() if log.exists() else "")
