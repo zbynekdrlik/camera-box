@@ -117,5 +117,13 @@ def test_a_board_without_a_watchdog_is_named(box):
     assert "busctl" not in box.calls()
 
 
+def test_a_reader_without_rights_to_the_boot_menu_says_so_and_passes(box):
+    """grub.cfg is root's alone on some boxes; the read-back over ssh is an ordinary user (besiedka, 16.12.2026)."""
+    box.run("install"), box.run("apply")
+    (box.root / "boot/grub/grub.cfg").chmod(0)
+    r = box.run("check")
+    assert r.returncode == 0 and "only the boot run reads the boot menu" in r.stdout, r.stdout
+
+
 def test_bad_usage(box):
     assert box.run("now").returncode == 2
