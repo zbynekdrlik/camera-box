@@ -51,13 +51,13 @@ _strih_box_nic_rename_ok() {
   [ "$nic" != lo ] || { echo "strih-box ${name}: STRIH_NIC_RENAME name may not be lo" >&2; return 1; }
 }
 
-# _strih_box_housekeeping_cpus_ok NAME VALUE -> issue 1425: rc 0 for `none` or a kernel cpulist of plain
+# _strih_box_housekeeping_cpus_ok NAME VALUE [KEY] -> issue 1425: rc 0 for `none` (`task` for KEY STRIH_INTERCOM_HUB_CPUS) or a kernel cpulist of plain
 # numbers and ascending ranges (`0-1`, `0,1`, `0-1,8`): the CPUs the box's housekeeping (the rig NIC IRQs,
 # rustdesk, the display watch) runs on. rc 1 + a named line otherwise. The number set is spelled out (issue 1302).
 _strih_box_housekeeping_cpus_ok() {
-  local name="$1" v="$2" d='0123456789' item a b ok=1 LC_ALL=C
+  local name="$1" v="$2" key="${3:-STRIH_HOUSEKEEPING_CPUS}" off=none d='0123456789' item a b ok=1 LC_ALL=C
   local -a items=()
-  [ "$v" != none ] || return 0
+  [ "$key" = STRIH_HOUSEKEEPING_CPUS ] || off=task; [ "$v" != "$off" ] || return 0
   if [[ "$v" =~ ^[${d}]{1,4}(-[${d}]{1,4})?(,[${d}]{1,4}(-[${d}]{1,4})?)*$ ]]; then
     IFS=, read -ra items <<<"$v"
     for item in "${items[@]}"; do
@@ -67,7 +67,7 @@ _strih_box_housekeeping_cpus_ok() {
     done
     [ "$ok" = 0 ] || return 0
   fi
-  echo "strih-box ${name}: STRIH_HOUSEKEEPING_CPUS '${v}' must be none or a cpulist (e.g. 0-1, 0,1, 0-1,8) with ascending ranges" >&2
+  echo "strih-box ${name}: ${key} '${v}' must be ${off} or a cpulist (e.g. 0-1, 0,1, 0-1,8) with ascending ranges" >&2
   return 1
 }
 
@@ -76,7 +76,7 @@ strih_box_fact_keys() {
   printf '%s\n' \
     STRIH_HOSTNAME STRIH_IP STRIH_NDI_PREFIX \
     STRIH_DANTESYNC_ROLE STRIH_DANTESYNC_UPSTREAM \
-    STRIH_INTERCOM_CONFIG STRIH_NIC_DRIVER \
+    STRIH_INTERCOM_CONFIG STRIH_INTERCOM_HUB_CPUS STRIH_NIC_DRIVER \
     STRIH_NIC_OOT_DRIVER STRIH_NIC_MIN_USB_MBPS STRIH_NIC_MIN_LINK_MBPS \
     STRIH_OBS_PROFILE STRIH_OBS_COLLECTION \
     STRIH_NDI_RUNTIME_PEER STRIH_COMPANION_HOST STRIH_CG_SENDER STRIH_CAMERAS \
@@ -277,6 +277,8 @@ strih_box_validate() {
   [[ "${f[STRIH_NIC_MIN_LINK_MBPS]}" =~ ^[1-9][0-9]*$ ]] \
     || { echo "strih-box ${name}: STRIH_NIC_MIN_LINK_MBPS '${f[STRIH_NIC_MIN_LINK_MBPS]}' must be a speed in Mb/s (e.g. 5000)" >&2; bad=1; }
   _strih_box_nic_rename_ok "$name" "${f[STRIH_NIC_RENAME]}" || bad=1; _strih_box_recordings_ok "$name" "${f[STRIH_ROLE]}" "${f[STRIH_RECORDINGS_KEEP]}" "${f[STRIH_RECORDINGS_KEEP_TIMER]}" || bad=1
+  # issue 1425: `task` or a cpulist (inside the housekeeping CPUs: strih_housekeeping_pin_cpus refuses another one)
+  _strih_box_housekeeping_cpus_ok "$name" "${f[STRIH_INTERCOM_HUB_CPUS]}" STRIH_INTERCOM_HUB_CPUS || bad=1
   _strih_box_housekeeping_cpus_ok "$name" "${f[STRIH_HOUSEKEEPING_CPUS]}" || bad=1; [[ "${f[STRIH_EGRESS_PACING_RATE]}" == none || "${f[STRIH_EGRESS_PACING_RATE]}" =~ ^[123456789][0123456789]{0,5}(mbit|gbit)$ ]] || { echo "strih-box ${name}: STRIH_EGRESS_PACING_RATE '${f[STRIH_EGRESS_PACING_RATE]}' must be none or <N>mbit / <N>gbit: the rig NIC sender fq maxrate per flow (issue 1553)" >&2; bad=1; }
   for k in STRIH_OBS_PROFILE STRIH_OBS_COLLECTION; do
     [[ "${f[$k]}" =~ ^[A-Za-z0-9._\ -]+$ ]] \

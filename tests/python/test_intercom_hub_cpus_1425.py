@@ -46,6 +46,6 @@ def test_a_value_outside_the_housekeeping_cpus_is_refused_by_name(tmp_path, valu
     text = env.read_text()
     assert text.count("\nSTRIH_INTERCOM_HUB_CPUS=0-1\n") == 1
     env.write_text(text.replace("\nSTRIH_INTERCOM_HUB_CPUS=0-1\n", "\nSTRIH_INTERCOM_HUB_CPUS=%s\n" % value))
-    r = _run("strih_box_load strih-snv", tmp_path)
+    r = _pin("strih-snv", "intercom-hub.service", tmp_path)
     assert r.returncode != 0
     assert "STRIH_INTERCOM_HUB_CPUS" in r.stderr, r.stderr

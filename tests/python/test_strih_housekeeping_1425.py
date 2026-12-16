@@ -1662,7 +1662,9 @@ def test_the_pin_units_get_cpu_affinity_only_no_nice_and_are_never_restarted(tmp
     assert r.returncode == 0, r.stderr + r.stdout
     for u in PIN_UNITS:
         t = _pin_dropin(root, u).read_text().splitlines()
-        assert t[0].startswith("# camera-box issue 1425") and t[1:] == ["[Service]", "CPUAffinity=0"], (u, t)
+        # intercom's issue 92: the hub on its own fact (0-1), the others on the task CPU
+        want = "CPUAffinity=0-1" if u == "intercom-hub.service" else "CPUAffinity=0"
+        assert t[0].startswith("# camera-box issue 1425") and t[1:] == ["[Service]", want], (u, t)
     calls = (tmp_path / "systemctl.log").read_text().splitlines()
     assert not [c for c in calls if any(u in c for u in PIN_UNITS) and ("restart" in c or "start" in c)], calls
     # the four drop-ins share ONE reload after the two restart-class units' own reloads
@@ -1683,7 +1685,7 @@ def test_a_running_pin_unit_is_moved_in_place_every_pid_of_its_cgroup(tmp_path):
     assert calls.index("taskset -a -cp 0 2134") > len(calls) - 1 - calls[::-1].index("daemon-reload"), calls
     assert not [c for c in calls if "dbus.service" in c and "restart" in c], calls
     assert "dbus.service drop-in changed -- 2 running process(es) moved onto CPU 0 in place (never restarted)" in r.stdout
-    assert "intercom-hub.service is not running -- it starts on CPU 0" in r.stdout
+    assert "intercom-hub.service is not running -- it starts on CPU 0-1" in r.stdout
     # a second run with the drop-ins in place moves nothing
     (tmp_path / "systemctl.log").write_text("")
     r = _run('strih_box_load strih-snv; strih_housekeeping_install "$1" "$2"', ME, str(home), env=env, path_prefix=bin_dir)
@@ -1702,7 +1704,7 @@ def test_a_failed_move_is_one_warn_and_a_pid_gone_meanwhile_is_no_failure(tmp_pa
                 "FAKE_CG_intercom_hub_service": "/system.slice/intercom-hub.service"})
     r = _run('strih_box_load strih-snv; strih_housekeeping_install "$1" "$2"', ME, str(home), env=env, path_prefix=bin_dir)
     assert r.returncode == 0, r.stderr + r.stdout
-    assert ("WARN: intercom-hub.service: taskset -a -cp 0 failed for pid(s) 602186 -- they keep their CPUs until "
+    assert ("WARN: intercom-hub.service: taskset -a -cp 0-1 failed for pid(s) 602186 -- they keep their CPUs until "
             "the unit's next start; verify item 16 FAILs it") in r.stdout
     assert "602190" not in r.stdout
 
