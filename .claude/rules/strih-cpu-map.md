@@ -14,6 +14,7 @@ The owner, 1.12.2026: for weeks the cores have been moved back and forth as if e
 - A move that repeats a failed row below is not made.
 - Every move adds a row here with its date, ticket, reason and the measured effect before and after.
 - dstack takes no placement decision for this box without this map.
+- A move is accepted only after a read under service load of the moved program's own loss counter (the hub: `engine pump lost` seconds in its journal). Until then its row says **Provisional**. The 1.12. row failed for two weeks because only a quiet hour was read.
 
 ## Router entry
 
@@ -49,12 +50,12 @@ The jxs-output program encoder threads run on the OBS mask 4-15 (`jxs_cores`, se
 | 28.11 | 1425 | netdev_budget 300 -> 600 A/B | No gain, reverted (the squeeze follows the softirq load) |
 | 16.-19.11 | dstack#326 | The pump drains the sockets itself (no RX thread). No pin, no RT | strih-obs rx_written_late=0, rx_holes flat 18.11 14:34 -> 19.11 13:01. Cost (#526): the drain is long when it shares CPUs with the softirq |
 | 23.11 | dstack#302 | 200 us EEVDF slice on the media threads (stream-snv) | Held on stream-snv. strih-snv: not read |
-| 1.12 07:38 | 1569, dstack#526 | intercom-hub from floating 0-15 (so also 1-3) to CPU 0 | Before: late packets in each of 14 hours (pump 10-46 ms behind). After: 0 late packets 07:38-09:02. Not yet proven under service load |
+| 1.12 07:38 | 1569, dstack#526 | intercom-hub from floating 0-15 (so also 1-3) to CPU 0 | Before: late packets in each of 14 hours (pump 10-46 ms behind). After: 0 late packets 07:38-09:02. **Failed** (read 16.12., intercom#92): seconds with lost pump blocks per day, 10.-16.12.: 17470 / 10946 / 12603 / 2584 / 3139 / 8195 / 23038 |
 | 1.12 07:38 | 1569 | nvidia-powerd, logind, dbus to CPU 0 (taskset) | OBS CPUs 4-15 idle 31.6 -> ~35 % |
 | 1.12 16:21 | 1569 | jxs-output `jxs_cores` 2-14 -> 4-15 (off the IRQ-only CPUs 2-3) | dropped_busy 60 / 21 min -> 1 / 10 min, first_slice_ms 11.0 -> 4.3, encode_ms 42.2 -> 33.8; CPUs 2-3 softirq unchanged ~39 % |
 | 1.12 16:15 | 1569 | The four CPU-0 pins persisted (housekeeping lib, not a new placement) | The same placement survives a reboot / a unit restart; the hand hub drop-in `60-camera-box-cpu.conf` is replaced |
 | 2.12 (before 01:55) | 1569, dstack#526 | ntuple udp4 dst-port rules per camera | Refused: atlantic has no L3/L4 ntuple (EOPNOTSUPP). Nothing changed |
 | 2.12 01:55 | 1569, dstack#526 | VLAN 70 -> queue 1 (filter rule), RSS weight `1 0 1 1 1 1 1 1`, IRQ 135 alone on CPU 1, the rest over 2-3 | Applied live. Before: dsg flows 2-4 ms late at the kernel stamp while a camera queue shared the Dante CPU. After (dstack, quiet minutes 01:43-01:55 vs 01:59-02:22, network_latency p99 / max in us): hub<-dsg 740-1080 / 1773-2553 -> 680-700 / 1132-1772, hub<-band 240-740 / 1923-3178 -> 200 / 882-1328, strih-obs<-dsg 760-1080 / 1754-2644 -> 680-700 / 1001-1769; 0 loss, no holes, no rx_late. Through the camera reconnect burst of the v0.4.74 deploy (02:47-02:53, both OBS restarted): 0 late on every strih Dante flow, worst packet per minute hub<-dsg 1.0-1.5 ms, strih-obs<-dsg 1.0-1.6 ms, pump missed 0 (before the reservation the same burst went to 14.9-17.3 ms and lost 1100+ packets per flow; dstack#526 table). The 01:55:29 skew check moved it back (by load), so the timer was stopped until the code reserved the queue (3dd2355230, installed 02:17, timer back on) |
-| 16.12 13:18 | 1425, intercom#92 | intercom-hub from CPU 0 to 0-1 (moved in place) | 3 JXS cameras, 10 s reads, run-queue wait: pump (dstack-engine) 19.7 -> 4.0 %, dlink-rx 17.0 -> 5.1 %, alsa-play 18.4 -> 4.8 %. Before: 479 s with lost pump blocks per 10 min. Not yet read with 7 cameras |
+| 16.12 13:18 | 1425, intercom#92 | intercom-hub from CPU 0 to 0-1 (moved in place) | 3 JXS cameras, 10 s reads, run-queue wait: pump (dstack-engine) 19.7 -> 4.0 %, dlink-rx 17.0 -> 5.1 %, alsa-play 18.4 -> 4.8 %. Before: 479 s with lost pump blocks per 10 min. intercom, 13:19-13:28: 29 missed blocks against 29 294 in the 20 min before, 0 RX holes. **Provisional**: CPU 1 is also the Dante RX softirq CPU (IRQ 135), close to the failed row of <=23.11. Accepted only after a read under service load (intercom adds it here after the next strih-snv production) |
 
 Capacity fact, not a placement: 7 JPEG XS cameras do not fit (CPU-bound, issue 1569 audit). The joint rig runs 6.
