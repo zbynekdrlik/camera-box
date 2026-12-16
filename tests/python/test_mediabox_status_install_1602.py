@@ -595,7 +595,7 @@ def _cli(tmp_path, box, *args, **env):
         '#!/bin/bash\nwhile [ "$#" -gt 0 ] && [[ "$1" != *@* ]]; do shift; done; [ "$#" -gt 0 ] || exit 2\necho "$1 :: ${*:2}" >>"$SSH_LOG"\nshift\n'
         '[ -z "${SSH_DOWN:-}" ] || exit 255\n'
         'case "$*" in "bash "*program.sh) [ -z "${SSH_DROP_PROGRAM:-}" ] || exit 255 ;; esac\n'
-        'exec env -i PATH="$BOX_PATH" FAKE_STATE="$FAKE_STATE" HOME=/ MEDIABOX_STATUS_ROOT="$BOX_ROOT" MEDIABOX_LOG_DIR="$FAKE_STATE" '
+        'exec env -i PATH="$BOX_PATH" FAKE_STATE="$FAKE_STATE" HOME=/ MEDIABOX_STATUS_ROOT="$BOX_ROOT" MEDIABOX_LOG_DIR="$FAKE_STATE" RIG_AWAKE_SYS="$FAKE_STATE/sys" '
         'FAKE_NOT_LOADED_UNITS="${FAKE_NOT_LOADED_UNITS:-}" bash -c "$*"\n')
     (d / "sshpass").chmod(0o755)
     (d / "gh").write_text("#!/bin/bash\nexit 1\n")  # a lease holder's run state is never asked on GitHub
@@ -604,7 +604,6 @@ def _cli(tmp_path, box, *args, **env):
     e = {k: v for k, v in os.environ.items() if not k.startswith(("RIG_LEASE", "STRIH_", "STREAM_", "MEDIABOX_"))}
     e.update(PATH=f"{d}:{e['PATH']}", BOX_PATH=str(box["stub"]), BOX_ROOT=str(box["root"]), BOX_PW="boxpw",
              FAKE_STATE=str(box["state"]), SSH_LOG=str(tmp_path / "ssh.log"), **env)
-    e["RIG_AWAKE_SYS"] = "/nonexistent"  # issue 1614: never the test host's own power state
     r = subprocess.run([str(CLI), *map(str, args)], capture_output=True, text=True, env=e, timeout=90)
     log = tmp_path / "ssh.log"
     return r, (log.read_text() if log.exists() else "")
