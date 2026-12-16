@@ -83,6 +83,7 @@ fn lib_defines_the_pure_functions() {
     for f in [
         "cadence_ts_to_seconds",
         "cadence_measure_fps",
+        "cadence_measure_counter_fps",
         "cadence_classify",
         "cadence_recovery_decision",
         "cadence_alert_detail",
@@ -240,6 +241,45 @@ fn measure_no_prior_timestamp_is_unmeasurable() {
         "",
         "no prior ts must be unmeasurable: {out}"
     );
+}
+
+// ---------------------------------------------------------------------------------------------
+// cadence_measure_counter_fps <prev_epoch> <prev_frames> <curr_epoch> <curr_frames> (issue 1567: the
+// camera's own page gives a dated time) -> the same output as cadence_measure_fps
+// ---------------------------------------------------------------------------------------------
+fn measure_counter(args: &str) -> String {
+    stdout_of(&format!("cadence_measure_counter_fps {args}"))
+}
+
+#[test]
+fn counter_rate_is_frames_over_the_pages_own_seconds_1567() {
+    assert_eq!(
+        measure_counter("1000 0 1300 17998"),
+        "fps=59.993 window_s=300.000 advanced=1"
+    );
+    assert_eq!(
+        measure_counter("1000 50 1300 15050"),
+        "fps=50.000 window_s=300.000 advanced=1"
+    );
+    assert_eq!(
+        measure_counter("1000 50 1300 50"),
+        "fps=0.000 window_s=300.000 advanced=0"
+    );
+}
+
+#[test]
+fn counter_rate_is_unmeasurable_without_two_ordered_samples_1567() {
+    for args in [
+        "'' '' 1300 100",       // no prior sample
+        "1000 100 '' ''",       // no current sample
+        "1000 100 1300 99",     // the counter went back
+        "1000 100 1000 100",    // no new capture window
+        "1300 100 1000 200",    // the clock went back
+        "1000 100 88000 90000", // a stale prior, a day old
+        "1000 x 1300 200",
+    ] {
+        assert_eq!(measure_counter(args), "fps= window_s= advanced=", "{args}");
+    }
 }
 
 // ---------------------------------------------------------------------------------------------

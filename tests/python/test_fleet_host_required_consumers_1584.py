@@ -9,7 +9,7 @@ it needs (every address override scrubbed), with the box tools faked: ssh / sshp
 and fail, python3 logs any `obs_phase2.py` call (the OBS-WS client) and runs everything else.
 
   * a multi-box watchdog (obs-liveness, mv-fps) keeps watching: it SKIPs the box by name, never polls `""`;
-  * a single-box watchdog (asio-starve, cadence) refuses the pass by name (FATAL, rc 3), like a
+  * a single-box watchdog (asio-starve) refuses the pass by name (FATAL, rc 3), like a
     missing tool, and reads nothing;
   * a watchdog whose OBS read is one leg of its verdict (optical-chain, cg-bridge) reads that leg as UNKNOWN
     and never dials the OBS-WS of no host;
@@ -34,7 +34,7 @@ ONLY_STRIH = "strih-snv|10.77.9.202|linux-genlock|always"
 ONLY_STREAM = f"stream-snv|{STREAM_SNV}|linux-genlock|always"
 
 # every env knob that could hand a script the address it should look up (or point it at a real box / file)
-_SCRUB_PREFIXES = ("OBS_FLEET", "STRIH", "STREAM", "ASIO_STARVE_", "CADENCE_", "MV_FPS_",
+_SCRUB_PREFIXES = ("OBS_FLEET", "STRIH", "STREAM", "ASIO_STARVE_", "MV_FPS_",
                    "OPTICAL_CHAIN_", "CG_BRIDGE_", "OBS_WATCHDOG_", "OBS_LIVENESS_", "BACKGROUND_BENCH_",
                    "VBAN_BENCH_", "AV_SOAK_", "AV_MATRIX_", "LIPSYNC_", "RIG_LEASE_", "RIG_BUSY_GATE_", "MC_",
                    "RDH_", "GITHUB_", "PAINTER_IP", "CAM2_HOST", "OBS_PASSWORD", "ZERO_LOSS_RESTART_GATE")
@@ -141,7 +141,6 @@ def test_mv_fps_skips_a_box_without_an_address_by_name(tmp_path):
 
 @pytest.mark.parametrize("script, fleet, box, var, seam", [
     ("asio-starve-alert-watchdog.sh", ONLY_STRIH, "stream-snv", "ASIO_STARVE_BOX", "ASIO_STARVE"),
-    ("cadence-alert-watchdog.sh", ONLY_STREAM, "strih-snv", "CADENCE_BOX", "CADENCE"),
 ])
 def test_a_single_box_watchdog_refuses_a_pass_with_no_box_address(tmp_path, script, fleet, box, var, seam):
     state = "%s_ALERT_STATE_FILE" % seam

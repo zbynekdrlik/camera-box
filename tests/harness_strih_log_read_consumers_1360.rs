@@ -1,5 +1,5 @@
 //! issue 1360 part 2 — the REMAINING strih OBS-log readers onto the ONE platform-resolved reader
-//! (`scripts/lib/strih-log-read.sh`): the dev1 watchdogs `cadence-alert` (`fetch_box_log`),
+//! (`scripts/lib/strih-log-read.sh`): the dev1 watchdogs
 //! `frozen-input-alert` (`probe_received`) and `asio-starve-alert` (`fetch_box_log`),
 //! plus the opt-in `[4g/8]` pre-record calibration in `recording-e2e.sh`.
 //!
@@ -36,7 +36,7 @@ const PRELUDE: &str = r#"set -euo pipefail
 T="$1"
 shift
 R="$PWD"
-unset STRIH_PLATFORM STRIH_LX_HOST CADENCE_PROBE_CMD FROZEN_INPUT_PROBE_CMD \
+unset STRIH_PLATFORM STRIH_LX_HOST FROZEN_INPUT_PROBE_CMD \
   ASIO_STARVE_PROBE_CMD FROZEN_INPUT_ENUMERATE_CMD STUB_SSH_FAIL STUB_WIN_OUT 2>/dev/null || true
 mkdir -p "$T/bin" "$T/home/.config/obs-studio/logs"
 cat > "$T/bin/sshpass" <<'STUB'
@@ -180,15 +180,6 @@ fn assert_windows_read_kept(o: &CaseOut, ctx: &str, want_out: &str) {
 // ---------------------------------------------------------------------------------------------
 
 #[test]
-fn cadence_watchdog_reads_the_linux_strih_log_1360() {
-    let o = watchdog_call(
-        "scripts/cadence-alert-watchdog.sh",
-        &snv("fetch_box_log @STRIH_SNV@"),
-    );
-    assert_linux_strih_read(&o, "cadence fetch_box_log");
-}
-
-#[test]
 fn frozen_input_probe_received_reads_the_linux_strih_log_1360() {
     let o = watchdog_call(
         "scripts/frozen-input-alert-watchdog.sh",
@@ -226,10 +217,6 @@ fn asio_starve_watchdog_reads_the_linux_strih_log_1360() {
 fn a_failed_strih_lx_read_stays_empty_and_never_aborts_1360() {
     for (script, call) in [
         (
-            "scripts/cadence-alert-watchdog.sh",
-            snv("fetch_box_log @STRIH_SNV@"),
-        ),
-        (
             "scripts/frozen-input-alert-watchdog.sh",
             snv("probe_received @STRIH_SNV@ 'NDI cam1'"),
         ),
@@ -257,16 +244,10 @@ fn a_failed_strih_lx_read_stays_empty_and_never_aborts_1360() {
 #[test]
 fn windows_boxes_keep_their_powershell_read_1360() {
     // a Windows fleet box: resolume-snv (stream-snv runs the Linux stream role since issue 1462)
-    for (script, call) in [
-        (
-            "scripts/cadence-alert-watchdog.sh",
-            "fetch_box_log resolume.lan",
-        ),
-        (
-            "scripts/asio-starve-alert-watchdog.sh",
-            "fetch_box_log resolume.lan",
-        ),
-    ] {
+    for (script, call) in [(
+        "scripts/asio-starve-alert-watchdog.sh",
+        "fetch_box_log resolume.lan",
+    )] {
         let o = run_case(&format!(
             "export STUB_WIN_OUT=WIN-TAIL-TEXT\nset --\n. \"$R/{script}\"\nset +e\necho 'OUT<<'\n{call}\necho '>>OUT'"
         ));
@@ -282,18 +263,11 @@ fn windows_boxes_keep_their_powershell_read_1360() {
 
 #[test]
 fn probe_cmd_seams_still_override_the_strih_lx_read_1360() {
-    for (script, var, call) in [
-        (
-            "scripts/cadence-alert-watchdog.sh",
-            "CADENCE_PROBE_CMD",
-            snv("fetch_box_log @STRIH_SNV@"),
-        ),
-        (
-            "scripts/asio-starve-alert-watchdog.sh",
-            "ASIO_STARVE_PROBE_CMD",
-            snv("fetch_box_log @STRIH_SNV@"),
-        ),
-    ] {
+    for (script, var, call) in [(
+        "scripts/asio-starve-alert-watchdog.sh",
+        "ASIO_STARVE_PROBE_CMD",
+        snv("fetch_box_log @STRIH_SNV@"),
+    )] {
         let o = run_case(&format!(
             "printf '#!/usr/bin/env bash\\necho SEAM-READ\\n' > \"$T/bin/seam\"\nchmod +x \"$T/bin/seam\"\n\
              export {var}=seam\nset --\n. \"$R/{script}\"\nset +e\necho 'OUT<<'\n{call}\necho '>>OUT'"
@@ -315,7 +289,6 @@ fn probe_cmd_seams_still_override_the_strih_lx_read_1360() {
 #[test]
 fn watchdogs_source_the_shared_strih_reader_1360() {
     for rel in [
-        "scripts/cadence-alert-watchdog.sh",
         "scripts/frozen-input-alert-watchdog.sh",
         "scripts/asio-starve-alert-watchdog.sh",
     ] {
