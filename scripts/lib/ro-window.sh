@@ -155,11 +155,22 @@ CMDS
 # ro_window_lazy_defs TAG BOX CONSEQUENCE HINT -> code for an on-box installer that may meet either root (issue
 # 1615: a media box). `rw_open` opens the window at the first write of the run and does nothing on a rw root or in
 # an open window; `rw_close` closes an open one through ro_window_close_cmds. The installer calls rw_close before
-# every start and in its EXIT trap (`trap rw_close EXIT`), so no end of the run leaves the root writable. It sets
-# RW_ROOT (ro|rw) itself, from ro_root_mount_mode.
+# every start and has `trap rw_end EXIT`, so no end of the run leaves the root writable. The INSTALLER has to set
+# RW_ROOT (ro|rw, from ro_root_mount_mode): this code only empties it, and empty opens no window.
+# `rw_holder UNIT` goes right before the first write that replaces a file UNIT runs from: the running unit keeps the
+# old file open and / could not go back to ro, so rw_close stops it first. The installer starts it again after the
+# close (then `RW_STOPPED=""`); when the run dies before that, rw_end does.
 ro_window_lazy_defs() {
   cat <<'CMDS'
-RW_ROOT=""; RW_WINDOW=0
+RW_ROOT=""; RW_WINDOW=0; RW_HOLDER=""; RW_STOPPED=""
+rw_holder() { RW_HOLDER="$1"; }
+rw_release() {
+  if [ "$RW_WINDOW" = 1 ] && [ -n "$RW_HOLDER" ] && systemctl is-active --quiet "$RW_HOLDER" 2>/dev/null; then
+    RW_STOPPED="$RW_HOLDER"
+    systemctl stop "$RW_HOLDER" || echo "WARNING: systemctl stop $RW_HOLDER failed" >&2
+  fi
+  RW_HOLDER=""
+}
 rw_open() {
   [ "$RW_ROOT" = ro ] && [ "$RW_WINDOW" = 0 ] || return 0
   mount -o remount,rw / || { echo "FAIL: the rw remount of / was refused; nothing more was written" >&2; exit 1; }
@@ -167,10 +178,21 @@ rw_open() {
 }
 rw_close() {
   [ "$RW_WINDOW" = 1 ] || return 0
+  rw_release
   RW_WINDOW=0
 CMDS
   ro_window_close_cmds "$@"
-  printf '}\n'
+  cat <<'CMDS'
+}
+rw_end() {
+  local rc="${1:-$?}"
+  trap - EXIT
+  rw_release
+  ( rw_close ) || rc=1
+  if [ -n "$RW_STOPPED" ]; then systemctl start "$RW_STOPPED" || echo "FAIL: $RW_STOPPED did not start again" >&2; fi
+  exit "$rc"
+}
+CMDS
 }
 
 # ro_window_deleted_holders LSOF_TEXT -> ONE line `command[pid] path; command[pid] path` naming the

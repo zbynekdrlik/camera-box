@@ -33,7 +33,11 @@ APT_CFG="$R/etc/apt/apt.conf.d/95-power-cut"
 SERVICES="${0%/*}/services.json"
 [ -e "$SERVICES" ] || SERVICES="$R/etc/mediabox/services.json"
 PC=1
-if [ -s "$SERVICES" ] && ! grep -q '"id": "obs"' "$SERVICES"; then PC=""; fi
+# a camera or media box only on a readable list that names services and no `obs`; every doubt is a work PC
+case "$(tr -d '[:space:]' 2>/dev/null <"$SERVICES" || true)" in
+  *'"id":"obs"'*) ;;
+  '{'*'"services":[{'*'"id":"'*'}') PC="" ;;
+esac
 BOOT_ARGS="fsck.repair=yes"
 EFI_OPTS="nofail"
 GRUB_TEXT="# camera-box issue 1615: what a box needs to come back by itself after a power cut"

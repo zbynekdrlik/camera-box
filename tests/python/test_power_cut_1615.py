@@ -167,3 +167,23 @@ def test_an_unknown_box_is_treated_as_a_work_pc(box):
 
 def test_bad_usage(box):
     assert box.run("now").returncode == 2
+
+
+@pytest.mark.parametrize("text", ['{"services":[{"id":"obs"}]}', "{broken", '{"services": []}'])
+def test_a_service_list_in_another_layout_or_damaged_never_arms_a_work_pc(box, text):
+    (box.root / "etc/mediabox/services.json").write_text(text)
+    box.run("install"), box.run("apply")
+    assert "ro,nofail" not in (box.root / "etc/fstab").read_text()
+    assert "busctl" not in box.calls()
+
+
+def test_a_second_camera_setup_keeps_the_protected_boot_partition(box):
+    """STEP 18 takes the boot partition's line from the backup of the FIRST setup, from before the protection."""
+    setup = (SCRIPT.parent / "setup-device.sh").read_text()
+    end = setup.index("\nFSTABEOF\n")
+    again = setup.index("\n/usr/local/sbin/power-cut install", end)
+    assert again < setup.index("\nrestore_root_mode", end)
+    box.run("install")
+    (box.root / "etc/fstab").write_text(FSTAB)
+    box.run("install")
+    assert "ro,nofail" in (box.root / "etc/fstab").read_text()

@@ -89,12 +89,17 @@ if "install" in sys.argv:
 # The read-only root of a box (issue 1615): a remount really takes the write bit off /etc and /usr of the fake root,
 # so a write outside the window fails the way it does on the box. Both media-box installers' tests use it.
 RO_MOUNT = r"""
-import os, sys
+import json, os, sys
 st, root = os.environ["FAKE_STATE"], os.environ["FAKE_ROOT"]
 a = " ".join(sys.argv[1:])
 open(st + "/log", "a").write("mount " + a + "\n")
 if "remount,ro" in a and os.path.exists(st + "/ro-busy"):
     sys.exit("mount: /: mount point is busy.")
+held = st + "/ro-held-by"  # a unit that runs a replaced file: busy until it is stopped
+if "remount,ro" in a and os.path.exists(held):
+    unit, units = open(held).read(), json.load(open(st + "/units.json"))  # the two installers' fakes keep units differently
+    if unit in units.get("active", []) or units.get(unit, {}).get("active") == "active":
+        sys.exit("mount: /: mount point is busy.")
 mode = "ro" if "remount,ro" in a else "rw"
 for top in ("etc", "usr"):
     for d, _, fs in os.walk(os.path.join(root, top), topdown=(mode == "rw")):
@@ -316,6 +321,14 @@ class Box:
         """The root of this box is mounted ro from now on."""
         subprocess.run([str(self.stub / "mount"), "-o", "remount,ro", "/"], env=self.env(), check=True)
         (self.state / "log").write_text("")
+
+    def read_only_held(self):
+        """The same, before anything was replaced: the holder starts to matter with the installer's first write."""
+        held = self.state / "ro-held-by"
+        unit = held.read_text()
+        held.unlink()
+        self.read_only()
+        held.write_text(unit)
 
     def written(self):
         """Every regular file and link under the box root that the installer may write, relative."""
