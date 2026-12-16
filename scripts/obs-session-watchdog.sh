@@ -11,8 +11,8 @@
 # byte-compatibly via OBS_SESSION_WATCHDOG_BOXES="name|host ...". The probe is picked by fleet CLASS:
 #   * windows-genlock -> the obs64/AHK session-0 PowerShell probe over win_ssh_run (below);
 #   * linux-genlock (issue 1474) -> the recording-e2e [0/8] Linux check, split into its two reads
-#     (scripts/lib/strih-platform.sh): `systemctl --user is-active strih-obs.service` over plain ssh +
-#     a bounded obs-websocket round-trip. A dead obs-websocket is obs-liveness's page (same boxes,
+#     (scripts/lib/strih-platform.sh): the `systemctl --user is-active strih-obs.service` word, served
+#     by the box's :8899 snapshot (issue 1567: never an ssh login) + a bounded obs-websocket round-trip. A dead obs-websocket is obs-liveness's page (same boxes,
 #     same recovery), so here it decides nothing; this watchdog pages only OBS answering while the
 #     unit is not active (an OBS outside its supervisor). Never PowerShell, never the Windows planner;
 #   * any other class (a name with no row) -> skipped and logged.
@@ -32,7 +32,7 @@
 # ALL "should we alert?" logic is the SAME pure scripts/lib/obs-watchdog-decision.sh #391 already
 # uses (obs_watchdog_confirm / obs_watchdog_alert_throttle) -- no second decision mechanism.
 #
-# An EMPTY ssh probe (connectivity failure) is treated as "nothing to decide this pass" -- never
+# An EMPTY probe (ssh connectivity failure; on Linux :8899 down, stale or without the facet) is treated as "nothing to decide this pass" -- never
 # calls the message parser -- mirroring #882's own explicit precedent ("the fleet's own [0/8]
 # preflight is the authority for connectivity, not this watchdog"). This is DELIBERATELY the
 # OPPOSITE of #977's E2E gate, which fails loud on the identical empty-probe case: a CI gate and a
@@ -87,9 +87,15 @@ BOXES="${OBS_SESSION_WATCHDOG_BOXES:-$(obs_fleet_boxes obs-session)}"
 OBS_SESSION_DEFAULT_USER="${OBS_SESSION_DEFAULT_USER:-newlevel}"
 OBS_SESSION_DEFAULT_PW="${OBS_SESSION_DEFAULT_PW:-newlevel}"
 CONFIRM_THRESHOLD="${OBS_SESSION_WATCHDOG_CONFIRM_THRESHOLD:-2}"
-# issue 1474: the Linux probe's ssh bound and the dir holding obs_phase2.py (the obs-websocket
+# issue 1567: the Linux probe is an HTTP read of the box's :8899 snapshot (OBS_SESSION_FETCH_CMD
+# replaces it: fixture replay). issue 1474: the dir holding obs_phase2.py (the obs-websocket
 # round-trip; a test points it at a stub, so no pass ever reaches the rig from a test).
-LINUX_SSH_TIMEOUT="${OBS_SESSION_LINUX_SSH_TIMEOUT:-20}"
+# shellcheck disable=SC2034  # read by scripts/lib/watchdog-common.sh
+CURL_TIMEOUT="${OBS_SESSION_CURL_TIMEOUT:-10}"
+# shellcheck disable=SC2034  # read by scripts/lib/watchdog-common.sh
+BUNDLE_PORT="${OBS_SESSION_BUNDLE_PORT:-8899}"
+# shellcheck disable=SC2034  # read by scripts/lib/watchdog-common.sh
+BUNDLE_PATH="${OBS_SESSION_BUNDLE_PATH:-/bundle-state.json}"
 OBS_PHASE2_DIR="${OBS_SESSION_OBS_PHASE2_DIR:-$HERE}"
 ALERT_THROTTLE_PASSES="${OBS_SESSION_WATCHDOG_ALERT_THROTTLE_PASSES:-10}"
 
@@ -112,6 +118,15 @@ log() { printf '%s [obs-session-watchdog] %s\n' "$(date '+%Y-%m-%dT%H:%M:%S%z')"
 #   <b>_alert_passes=<n>  — passes elapsed since the last alert for the same sig
 # read_state_field and write_state_field live in scripts/lib/watchdog-common.sh.
 
+# linux_unit_probe <host> -> the `SVC_ACTIVE=<word>` text strih_linux_visibility_message parses, from the
+# box's :8899 snapshot (issue 1567); EMPTY when it is down, stale or serves no strih_obs_service.
+linux_unit_probe() {
+  local body svc
+  body="$(fetch_bundle_json "$1" OBS_SESSION_FETCH_CMD)" || return 0
+  svc="$(printf '%s' "$body" | bundle_json_facet strih_obs_service)" || return 0
+  printf 'SVC_ACTIVE=%s' "$svc"
+}
+
 # ── process ONE box: measure -> decide -> (maybe) alert ─────────────────────────────────────────
 # PROBE_MODE is the target's probe mode (obs_session_targets): `linux` for a linux-genlock box, else
 # the Windows AHK mode (0 / 1 / guard).
@@ -119,9 +134,13 @@ process_box() {
   local box="$1" user="$2" pw="$3" host="$4" probe_mode="$5"
   local probe_out
   if [ "$probe_mode" = "linux" ]; then
-    probe_out="$(strih_linux_visibility_probe "$host" "$user" "$pw" "$LINUX_SSH_TIMEOUT")"
+    probe_out="$(linux_unit_probe "$host")"
   else
     probe_out="$(win_ssh_run "$user" "$pw" "$host" "$(obs_session_visibility_probe_ps "$probe_mode")" 2>/dev/null || true)"
+  fi
+  if [ -z "$probe_out" ] && [ "$probe_mode" = "linux" ]; then
+    log "$box: ERROR: no probe output (:$BUNDLE_PORT down, its snapshot stale, or no strih_obs_service facet) -- UNKNOWN, nothing to decide this pass, no ssh fallback (issue 1567)"
+    return 0
   fi
   if [ -z "$probe_out" ]; then
     log "$box: ERROR: no probe output (ssh/connectivity failure) -- nothing to decide this pass (the fleet's own reachability preflight is the authority for connectivity, not this watchdog)"
@@ -221,7 +240,7 @@ obs_session_box_env() {
 
 # obs_session_targets -> one `name host probe_mode` line per box to probe THIS pass, in roster order.
 # PROBE_MODE: `linux` for a linux-genlock box (issue 1474: the Linux unit + obs-websocket
-# check over plain ssh, NEVER PowerShell), the Windows AHK mode for a windows-genlock box.
+# check, over HTTP since issue 1567, NEVER PowerShell), the Windows AHK mode for a windows-genlock box.
 # A box is probed only when BOTH hold:
 #   * its fleet class is windows-genlock or linux-genlock -- a name the fleet list does not know is
 #     SKIPPED (logged), even when an OBS_SESSION_WATCHDOG_BOXES override names it;

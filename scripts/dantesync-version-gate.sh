@@ -307,6 +307,8 @@ fi
 # Sourced only when EXECUTED, so a unit test sourcing this gate still sees only the pure parser + pin.
 # shellcheck source=scripts/lib/dantesync-fleet.sh
 . "$HERE/lib/dantesync-fleet.sh"
+# shellcheck source=scripts/lib/watchdog-common.sh
+. "$HERE/lib/watchdog-common.sh"   # issue 1567: fetch_bundle_json + bundle_json_facet
 
 # _dv_ssh_pass TARGET DEFAULT -> the ssh password for TARGET (user@addr): the value of the credvar
 # its dantesync-fleet row names (empty when that variable is unset -> the read fails -> UNKNOWN, never
@@ -371,6 +373,22 @@ EOF
 # 2026-07-30). Overridable for a differently-installed box.
 DANTESYNC_VERSION_GATE_WIN_EXE="${DANTESYNC_VERSION_GATE_WIN_EXE:-C:\\Program Files\\dsync\\dsync.exe}"
 
+# _dv_read_obs_http NAME HOST -> the raw `dsync --version` text of a Linux OBS box from its own :8899
+# snapshot (the `dsync_version_output` facet); "" + one named line when the server is down, its snapshot
+# stale or the facet absent (UNKNOWN), never an ssh fallback. Issue 1567: the standing fleet-parity pass
+# sets DANTESYNC_VERSION_GATE_OBS_HTTP=1; the E2E gate and a run by hand keep the ssh read of the moment.
+# DANTESYNC_VERSION_GATE_FETCH_CMD replaces the HTTP read (fixture replay).
+_dv_read_obs_http() {
+  local name="$1" host="$2" body
+  # shellcheck disable=SC2034 # read by scripts/lib/watchdog-common.sh (fetch_bundle_json)
+  local BUNDLE_PORT=8899 BUNDLE_PATH=/bundle-state.json CURL_TIMEOUT="${DANTESYNC_VERSION_GATE_HTTP_TIMEOUT:-10}"
+  if body="$(fetch_bundle_json "$host" DANTESYNC_VERSION_GATE_FETCH_CMD)" &&
+    printf '%s' "$body" | bundle_json_facet dsync_version_output; then
+    return 0
+  fi
+  echo "  ($name: :8899 on $host serves no current dsync_version_output -- UNKNOWN, no ssh fallback)" >&2
+}
+
 # read_dantesync_version_output NAME TARGET WIN -> raw `dsync --version` stdout for NAME.
 # TARGET empty -> LOCAL read (dev1, the box running this gate — no ssh, mirrors
 # clock-offset-painter-gate.sh's dev1-is-local convention). TARGET set ("user@ip") -> SSH read;
@@ -390,6 +408,11 @@ read_dantesync_version_output() {
   if [ -z "$target" ]; then
     # --local nodes are always the Linux box running this gate itself (dev1) -- WIN never applies.
     dsync --version 2>/dev/null || dantesync --version 2>/dev/null || true
+    return 0
+  fi
+  if [ "${DANTESYNC_VERSION_GATE_OBS_HTTP:-0}" = 1 ] && [ "$win" != 1 ] &&
+    [ "$(obs_fleet_class "$name" 2>/dev/null)" = linux-genlock ]; then
+    _dv_read_obs_http "$name" "${target#*@}"
     return 0
   fi
   if _dv_cred_missing "$target"; then

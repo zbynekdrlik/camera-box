@@ -46,6 +46,10 @@
 #                                         when that variable is non-empty, `<its value> <ip>` replaces
 #                                         curl (one executable path runs whole, anything else is
 #                                         split on whitespace with no quote handling)
+#   bundle_json_facet <key>            -> one facet of a fetched body on stdin: a string as it is, a
+#                                         list one item per line; rc 1 + nothing when it is absent or
+#                                         empty (an older server, a read the box could not make) =
+#                                         UNKNOWN for that pass (issue 1567)
 #
 # write_state_field has NO local copy anywhere: the sixteen the watchdogs used to carry (the older
 # write-through-the-state-file-on-mktemp-failure copy, the literal-newline read-first variant, the
@@ -202,4 +206,15 @@ fetch_bundle_json() {
     fi
   fi
   printf '%s' "$body"
+}
+
+bundle_json_facet() {
+  # python3 reads the value (a facet may hold quotes or be a list), never a regex over the body.
+  python3 -c 'import json, sys
+v = json.load(sys.stdin).get(sys.argv[1])
+if isinstance(v, list):
+    v = "\n".join(str(x) for x in v)
+if not isinstance(v, str) or not v:
+    sys.exit(1)
+sys.stdout.buffer.write(v.encode("utf-8", "replace"))' "$1" 2>/dev/null
 }
