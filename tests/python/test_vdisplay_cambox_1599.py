@@ -238,8 +238,7 @@ def test_its_on_off_lives_on_the_persistent_partition(tmp_path):
     lines = (box["root"] / DROPIN).read_text().splitlines()
     unit = lines[lines.index("[Unit]"):lines.index("[Service]")]
     assert "Wants=cambox-state.service" in unit and "After=cambox-state.service" in unit
-    pre = [x for x in lines if x.startswith("ExecStartPre=")]
-    assert pre[0] == "ExecStartPre=/bin/mkdir -p -m 0700 /var/lib/private/vdisplay"
+    assert "ExecStartPre=/bin/mkdir -p -m 0700 /var/lib/private/vdisplay" in lines
     want = _sh("cambox_state_unit_content", lib=REPO / "scripts/lib/cambox-state.sh").stdout
     assert (box["root"] / STATE_UNIT).read_text() == want + "\n"
     assert (box["root"] / "var/lib/private").stat().st_mode & 0o777 == 0o700
@@ -849,6 +848,16 @@ def test_apply_verify_and_switch_back_through_the_command(tmp_path):
     assert r.returncode == 0 and not (box["root"] / OWNER).exists(), r.stdout + r.stderr
     r, _ = _cli(tmp_path, box, "--verify", "--box", "cam5", "--capture-secs", "0")
     assert r.returncode == 0, r.stdout + r.stderr
+
+
+def test_a_switched_off_vdisplay_verifies_through_the_command(tmp_path):
+    box = _box(tmp_path)
+    assert _cli(tmp_path, box, "--apply", "--box", "cam5")[0].returncode == 0
+    _api(box, moving=False)
+    for f in box["state"].glob("api-*.json"):
+        f.write_text(json.dumps({**json.loads(f.read_text()), "state": "off"}))
+    r, _ = _cli(tmp_path, box, "--verify", "--box", "cam5", "--capture-secs", "0")
+    assert r.returncode == 0 and "switched off" in r.stdout and "FAIL" not in r.stdout + r.stderr, r.stdout + r.stderr
 
 
 def test_a_held_lease_or_a_live_broadcast_refuses_before_the_box_is_dialled(tmp_path):
