@@ -115,7 +115,7 @@ log() { printf '%s [genlock-lock-alert-watchdog] %s\n' "$(date '+%Y-%m-%dT%H:%M:
 # stdout REPLACES the curl fetch -- so a `--dry-run` against a CAPTURED bundle-state fixture needs no
 # live box (the acceptance criterion: "the dev1 watchdog --dry-run classifies a captured UNLOCKED
 # fixture"), and a glue harness can stub reachable/unreachable deterministically. The same
-# `<cmd> <ip>`-returns-the-body seam as ndi_halving's NDI_HALVING_PROBE_CMD / vb-matrix's
+# `<cmd> <ip>`-returns-the-body seam as vb-matrix's
 # VB_MATRIX_FETCH_CMD. A non-zero exit (or a non-`{` body) still reads as unreachable -> SKIP.
 
 # -- persisted per-box state (key=value lines) --------------------------------------------------

@@ -232,7 +232,6 @@ Rules live in `.claude/rules/` and auto-load on their `paths:`. One short line p
 - MV-fps observability + live alarm → mv-fps-watchdog.md
 - Byte-safe extraction from a PS-fetched … → ps-log-byte-safety-extraction.md
 - ASIO-source-starved alert → asio-starve-watchdog.md
-- NDI per-connection rate-halving auto-heal → ndi-halving-watchdog.md
 - VB-Matrix presence facet + dev1 alert watchdog → vb-matrix-watchdog.md
 - Alert-watchdog Discord notify discipline → watchdog-notify-dedup.md
 - The shared dev1 watchdog glue … → watchdog-common.md

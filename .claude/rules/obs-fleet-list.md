@@ -113,7 +113,7 @@ pp ci snv ... a tiez to slovo lx je zbytocne len sposobuje zmatok".
   the role tools (`latency_pins_verify.py`, `mark-imag-restart.sh`); `launch-obs-genlock.sh --box stream`,
   `obs-self-heal-install.sh --box stream` (its scheduled-task name `camera-box-obs-self-heal-stream`
   lives on the box), the `strih` / `stream` labels of the non-fleet watchdogs (frozen-input,
-  ndi-halving, asio-starve, cadence, mv-fps), `obs_phase2.py --role`, the cg-chain hop names.
+  asio-starve, cadence, mv-fps), `obs_phase2.py --role`, the cg-chain hop names.
 - **The forced-table audit keys on the box CLASS** (`resolume` / `strih` / `stream` / `imag`, the
   Rust table): the deploy preflight passes `${box%%-*}`, the role before the venue.
 - **The Windows hostnames** (`STREAM`, `RESOLUME-SNV`) and the MCP server names are a separate live
@@ -410,7 +410,7 @@ lives on ONE fact line and every consumer reads it:
     needs none).
   - A `set -uo pipefail` watchdog ends the lookup with `|| X=""` (or `|| :` for a `name|ip` spec,
     which leaves the address field empty) and names the miss: a single-box watchdog refuses the pass
-    FATAL rc 3 (asio-starve, cadence, ndi-halving), a multi-box one SKIPs the box by name (obs-liveness,
+    FATAL rc 3 (asio-starve, cadence), a multi-box one SKIPs the box by name (obs-liveness,
     mv-fps; no box left = a named "no box with an address" line, the probe not run), an OBS-WS leg
     reads unknown (optical-chain, cg-bridge).
   - The relay deploy's guard pair (`bkshading-deploy-relay.sh`, no `--box`) looks each box up on its

@@ -33,7 +33,7 @@
 //!     differently-shaped garble would not by chance still contain the right digits.
 //!
 //! Verified UNCHANGED (no fix needed, cited with evidence, not asserted here -- see the STEP-0
-//! comment): `scripts/ndi-halving-watchdog.sh` has NO bash grep/sed extraction on the raw tail at
+//! comment): the `recv-timing` tap has NO bash grep/sed extraction on the raw tail at
 //! all (it flows straight into `ndi_halving_decision.py analyze`'s stdin), and that script already
 //! decodes tolerantly (`sys.stdin.buffer.read().decode("utf-8", errors="replace")`, commit
 //! `801ad5b29`, its own regression test already in

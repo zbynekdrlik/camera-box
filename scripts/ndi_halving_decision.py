@@ -1,14 +1,13 @@
 #!/usr/bin/env python3
-"""#1203 -- PURE decision core for the NDI per-connection rate-halving auto-heal watchdog.
+"""#1203 -- PURE decision core for an NDI receiver connection that runs at HALF the sender's rate.
 
 WHY: the vendored DistroAV receiver loop can degrade a per-connection pull to ~HALF the sender's
 cadence (2ME PGM: 15,0/s at a 30,0/s sender; recv_capture_v3 cap_avg ~65,9 ms vs a healthy ~16 ms),
-starving the genlock FIFO. A `systemctl restart camera-box` does NOT clear it; a receiver REATTACH
-(obs_phase2.py idle-receiver -> --restore, overlay keeps the latency pin) does -- live-confirmed on
-the 2ME PGM leg 2026-08-25 (restored 30,0/s / 12,6 ms instantly). This is the pure kernel of the
-dev1-side watchdog that DETECTS the halving from the stream OBS log and (when armed) drives that
-cure. No I/O, no ssh, no OBS -- exhaustively unit-testable (pytest), the strih-nic-selfheal #1199
-python-mirror precedent, so the decision RED->GREENs LOCALLY under Tier-0 #557.
+starving the genlock FIFO. A receiver REATTACH (obs_phase2.py idle-receiver -> --restore) or a sender
+restart clears it. Used by the E2E cleanup's scripts/lib/ndi-cadence-heal.sh (analyze, cure-plan,
+cadence-report) and by scripts/arrival_floor_decompose.py (parse_recv_timing). The dev1 watchdog this
+module was written for is retired (issue 1567: the program goes over JPEG XS, it measured nothing).
+No I/O, no ssh, no OBS -- exhaustively unit-testable (pytest).
 
 THE TAP: the stream (receiver) OBS log prints, per input, every >=5.0 s:
   `HH:MM:SS.mmm: [distroav] recv-timing #797 '<obs input name>': n=<N> cap_avg=<X>ms cap_max=... out_avg=... out_max=...`
@@ -179,30 +178,6 @@ def analyze(text, source, expected_fps, box_reachable, expected_live, **kw):
             "window_s": m["window_s"], "n": m["n"], "samples": m["samples"]}
 
 
-def cooldown_elapsed(last_cure_ts, now, cooldown_s):
-    """True when a fresh cure is allowed: never cured before (empty/None/unparseable last ts), or
-    at least cooldown_s have elapsed since the last cure. Gates re-attach so a persistent halving is
-    cured ONCE per cooldown window, then paged (never reattach-spam)."""
-    if last_cure_ts is None or str(last_cure_ts).strip() == "":
-        return True
-    try:
-        last = float(last_cure_ts)
-        return (float(now) - last) >= float(cooldown_s)
-    except (TypeError, ValueError):
-        return True  # unparseable prior -> treat as never-cured, never block a needed cure
-
-
-def cure_decision(cure_enabled, cooldown_ok):
-    """A CONFIRMED-halved input either gets a reattach or a page:
-      cure_enabled False -> "page" (report-only phase: alert, never touch the live receiver).
-      cure_enabled True  + cooldown_ok True  -> "cure" (one reattach attempt).
-      cure_enabled True  + cooldown_ok False -> "page" (already cured this episode, still halved
-                                                 -> alert, no reattach-spam)."""
-    if bool(cure_enabled) and bool(cooldown_ok):
-        return "cure"
-    return "page"
-
-
 def cure_plan(attempt, cap_avg_ms, expected_ms):
     """#1203 -- which cure ARM to run for a CONFIRMED-halved input, from the 1-based count of the
     cure attempt about to run THIS episode (the caller resets the counter to 0 on a HEALTHY reading,
@@ -307,12 +282,6 @@ def _main(argv):
     a.add_argument("--max-window-s", type=float, default=15.0)
     a.add_argument("--stale-after-s", type=float, default=12.0)
 
-    c = sub.add_parser("cure-decision", help="cure vs page for a CONFIRMED-halved input")
-    c.add_argument("--cure-enabled", type=int, required=True)
-    c.add_argument("--last-cure-ts", default="")
-    c.add_argument("--now", required=True)
-    c.add_argument("--cooldown-s", required=True)
-
     p = sub.add_parser("cure-plan", help="#1203 which cure ARM (idle-restore/sender-restart/escalate)")
     p.add_argument("--attempt", required=True)
     p.add_argument("--cap-avg-ms", required=True)
@@ -339,12 +308,6 @@ def _main(argv):
                       stale_after_s=ns.stale_after_s)
         for k in ("verdict", "fps", "cap_avg", "window_s", "n", "samples"):
             print(f"{k}={_fmt(res[k])}")
-        return 0
-
-    if ns.cmd == "cure-decision":
-        ok = cooldown_elapsed(ns.last_cure_ts, ns.now, ns.cooldown_s)
-        print(f"cooldown_ok={1 if ok else 0}")
-        print(f"action={cure_decision(bool(ns.cure_enabled), ok)}")
         return 0
 
     if ns.cmd == "cure-plan":

@@ -9,7 +9,6 @@ paths:
   - "scripts/frozen-input-alert-watchdog.sh"
   - "scripts/cadence-alert-watchdog.sh"
   - "scripts/lib/frozen-input-health.sh"
-  - "scripts/ndi-halving-watchdog.sh"
   - "scripts/ndi_halving_decision.py"
 ---
 

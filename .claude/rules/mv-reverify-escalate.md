@@ -217,7 +217,7 @@ source-only lib **`scripts/lib/ps-encoded.sh`**:
 
 Migrated sites (each sources ps-encoded.sh + emits `-NoProfile -NonInteractive -EncodedCommand`):
 `asio-starve-alert-watchdog.sh` (fetch_box_log), `frozen-input-alert-watchdog.sh` (probe_received),
-`ndi-halving-watchdog.sh` / `cadence-alert-watchdog.sh` (fetch_box_log), `mv-fps-alert-watchdog.sh`
+`cadence-alert-watchdog.sh` (fetch_box_log), `mv-fps-alert-watchdog.sh`
 (probe_mv_log win branch), `scripts/lib/mv-fps-preflight.sh` (mv_fps_preflight_read_cmd win branch —
 LIVE in the `[4d1/8]` preflight). Python cannot source a bash lib, so `scripts/rig-health-audit.py`
 gets its own `_ps_encoded` / `_windows_obs_log_tail_cmd` / `_windows_obs_count_cmd` (identical base64
@@ -291,8 +291,7 @@ regression.
 
 **NOT covered by #1258 (deliberately, filed as issue 1262 for someone to verify + apply if warranted):**
 every OTHER `ps_encoded_command` consumer parses a DIFFERENT audit-line family with the SAME
-non-byte-safe grep/sed shape — `mv-fps-alert-watchdog.sh`'s `multiview-audit:` grep, `ndi-halving-
-watchdog.sh`'s `recv-timing` tap, `asio-starve-alert-watchdog.sh`'s `asrc:` tap. Same fetch mechanism,
+non-byte-safe grep/sed shape — `mv-fps-alert-watchdog.sh`'s `multiview-audit:` grep, `asio-starve-alert-watchdog.sh`'s `asrc:` tap. Same fetch mechanism,
 same locale, same theoretical exposure — just unverified and out of #1258's `received=`-scoped remit.
 
 ## Router entry (moved from CLAUDE.md, issue 1552)

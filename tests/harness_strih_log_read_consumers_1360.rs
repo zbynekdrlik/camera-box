@@ -1,7 +1,7 @@
 //! issue 1360 part 2 — the REMAINING strih OBS-log readers onto the ONE platform-resolved reader
 //! (`scripts/lib/strih-log-read.sh`): the dev1 watchdogs `cadence-alert` (`fetch_box_log`),
-//! `frozen-input-alert` (`probe_received`), `ndi-halving` (`fetch_box_log`) and `asio-starve-alert`
-//! (`fetch_box_log`), plus the opt-in `[4g/8]` pre-record calibration in `recording-e2e.sh`.
+//! `frozen-input-alert` (`probe_received`) and `asio-starve-alert` (`fetch_box_log`),
+//! plus the opt-in `[4g/8]` pre-record calibration in `recording-e2e.sh`.
 //!
 //! Root cause: each still built ONLY the Windows `gc (gci $env:APPDATA\obs-studio\logs\*.txt …)
 //! -Tail N` PowerShell read, so against the Linux strih-snv notebook (10.77.9.202, production strih
@@ -36,7 +36,7 @@ const PRELUDE: &str = r#"set -euo pipefail
 T="$1"
 shift
 R="$PWD"
-unset STRIH_PLATFORM STRIH_LX_HOST CADENCE_PROBE_CMD FROZEN_INPUT_PROBE_CMD NDI_HALVING_PROBE_CMD \
+unset STRIH_PLATFORM STRIH_LX_HOST CADENCE_PROBE_CMD FROZEN_INPUT_PROBE_CMD \
   ASIO_STARVE_PROBE_CMD FROZEN_INPUT_ENUMERATE_CMD STUB_SSH_FAIL STUB_WIN_OUT 2>/dev/null || true
 mkdir -p "$T/bin" "$T/home/.config/obs-studio/logs"
 cat > "$T/bin/sshpass" <<'STUB'
@@ -209,20 +209,6 @@ fn frozen_input_probe_received_reads_the_linux_strih_log_1360() {
 }
 
 #[test]
-fn ndi_halving_watchdog_reads_the_linux_strih_log_1360() {
-    let o = watchdog_call(
-        "scripts/ndi-halving-watchdog.sh",
-        &snv("fetch_box_log @STRIH_SNV@"),
-    );
-    assert_linux_strih_read(&o, "ndi-halving fetch_box_log");
-    assert!(
-        out_block(&o).contains("recv-timing #797 'NDI cam1'"),
-        "the halving tap line must be in the strih-snv read: {}",
-        o.stdout
-    );
-}
-
-#[test]
 fn asio_starve_watchdog_reads_the_linux_strih_log_1360() {
     let o = watchdog_call(
         "scripts/asio-starve-alert-watchdog.sh",
@@ -246,10 +232,6 @@ fn a_failed_strih_lx_read_stays_empty_and_never_aborts_1360() {
         (
             "scripts/frozen-input-alert-watchdog.sh",
             snv("probe_received @STRIH_SNV@ 'NDI cam1'"),
-        ),
-        (
-            "scripts/ndi-halving-watchdog.sh",
-            snv("fetch_box_log @STRIH_SNV@"),
         ),
         (
             "scripts/asio-starve-alert-watchdog.sh",
@@ -281,10 +263,6 @@ fn windows_boxes_keep_their_powershell_read_1360() {
             "fetch_box_log resolume.lan",
         ),
         (
-            "scripts/ndi-halving-watchdog.sh",
-            "fetch_box_log resolume.lan",
-        ),
-        (
             "scripts/asio-starve-alert-watchdog.sh",
             "fetch_box_log resolume.lan",
         ),
@@ -308,11 +286,6 @@ fn probe_cmd_seams_still_override_the_strih_lx_read_1360() {
         (
             "scripts/cadence-alert-watchdog.sh",
             "CADENCE_PROBE_CMD",
-            snv("fetch_box_log @STRIH_SNV@"),
-        ),
-        (
-            "scripts/ndi-halving-watchdog.sh",
-            "NDI_HALVING_PROBE_CMD",
             snv("fetch_box_log @STRIH_SNV@"),
         ),
         (
@@ -344,7 +317,6 @@ fn watchdogs_source_the_shared_strih_reader_1360() {
     for rel in [
         "scripts/cadence-alert-watchdog.sh",
         "scripts/frozen-input-alert-watchdog.sh",
-        "scripts/ndi-halving-watchdog.sh",
         "scripts/asio-starve-alert-watchdog.sh",
     ] {
         let s = read(rel);

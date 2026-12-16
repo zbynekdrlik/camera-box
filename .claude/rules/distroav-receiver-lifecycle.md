@@ -578,7 +578,7 @@ STOP_RESUME hide path, which joins the receiver thread on the graphics thread).
 
 **One-time live migration (SUPERVISOR).** Steps 1-3 (at least clearing connect-on-show) run BEFORE
 this code lands in dev1's `~/devel/camera-box` checkout -- the enabled dev1 watchdog timers
-(frozen-strih-input / frozen-input / cadence / ndi-halving, and rig-status-update if enabled: its
+(frozen-strih-input / frozen-input / cadence, and rig-status-update if enabled: its
 rig-health-audit no longer skips a parked camera's cadence / arrivals-low) run from that checkout and
 no longer SKIP a parked input, so a still-parking main would page -- or stop those timers across the
 gap. All of it before the first E2E / soak / restart-matrix run on this code (the E2E no longer

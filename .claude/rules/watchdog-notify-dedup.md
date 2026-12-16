@@ -102,7 +102,7 @@ same way; its offset arm keeps its bucket.
 
 The DIAGNOSTIC / TEST-mode watchdogs stay one-ping-per-incident (a stable key, NO bucket): cadence
 (#794), frozen-input (#1052), splitter-port (#739), grabber-stuck (#1128), imag-power (#1040),
-ndi-halving (#1203), optical-chain (#860), obs-burn-reconcile (#1060), mv-fps (#771),
+optical-chain (#860), obs-burn-reconcile (#1060), mv-fps (#771),
 netcfg-audit (#797), rig-status (#787), **asio-starve (#1023)** and **vb-matrix (#1227)**. Do NOT
 time-bucket any of these — the exception is NARROW.
 
