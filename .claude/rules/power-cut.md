@@ -29,7 +29,7 @@ Owner, 16.12.2026: the boxes lose power without a shutdown; every one has to com
 - The four OBS PCs have had kdump all along: a crash dumps and restarts there. Cameras and besiedka have none.
 - `grub.cfg` is mode 0600 on some boxes: an ordinary user's check says so and passes; the boot run reads it as root.
 - A writer of the boot partition (grub-install, a new EFI file) outside apt: `mount -o remount,rw /boot/efi` first, `ro` after.
-- Still open on the ticket: a read-only system disk for besiedka, and the proof by real cuts.
+- Still open on the ticket: besiedka's switch to its read-only system disk (tool below), and the proof by real cuts.
 
 ## Router entry
 
@@ -43,5 +43,6 @@ Owner, 16.12.2026: the boxes lose power without a shutdown; every one has to com
 - **What a service must keep** is a line of `mediabox_keep_dirs` (by declared service). `mediabox-keep.service` binds each
   directory to its copy on the journal partition before the services start, so units and installers keep their own paths.
   Without the partition the copy is in memory. A service the list does not know stops the program: read first what it writes.
-- Before a switch every installer that writes there needs its own window (`ro-window.md`): vdisplay and dsync have it, the
-  remoteos agent's updater is remoteos-mcp's (its issue 174): never switch besiedka before that is installed there.
+- Before a switch every installer that writes there needs its own window (`ro-window.md`): vdisplay and dsync have it.
+  `mediabox-net.sh` refuses a read-only root by name: a person opens the root, changes the network and restarts the box.
+  Open before besiedka is switched: the remoteos agent's updater (remoteos-mcp's issue 174) and dlisten's installer (dstack's).

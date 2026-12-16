@@ -2041,6 +2041,8 @@ $(ro_root_tmpfs_line /var/tmp)
 $(ro_root_tmpfs_line /var/cache)
 $(ro_root_tmpfs_line /var/spool)
 FSTABEOF
+# issue 1615: the boot partition's line above is the first setup's, from before its protection
+/usr/local/sbin/power-cut install || fail "the boot partition's protection could not be written back to /etc/fstab (issue 1615)"
 
 echo "  Root filesystem: read-only (ro)"
 echo "  tmpfs mounts: /tmp, /var/log, /var/tmp, /var/cache, /var/spool"

@@ -441,7 +441,7 @@ fail() { echo "FAIL: [issue 1598] $*" >&2; exit 1; }
 _vd_sha() { local s; s="$(sha256sum "$1" 2>/dev/null)" || return 0; printf '%s\n' "${s%% *}"; }
 _vd_box="$(hostname 2>/dev/null || echo 'this box')"
 _vd_tmp="$(mktemp -d "${TMPDIR:-/tmp}/vdisplay-install.XXXXXX")"
-trap 'rm -rf -- "$_vd_tmp"; rw_close' EXIT
+trap '_vd_rc=$?; rm -rf -- "$_vd_tmp"; rw_end "$_vd_rc"' EXIT
 _vd_changed=""
 echo "== vdisplay $_vd_tag on $_vd_box: screen $_vd_conn <- '$_vd_src', audio $_vd_audio, cpus ${_vd_cpus:-all}, bandwidth $_vd_bw (issue 1598) =="
 
@@ -530,6 +530,7 @@ _vd_ndir="$_vd_root$_vd_ndi_rel"
 if [ ! -e "$_vd_ndir/libndi.so.6" ]; then
   echo "STEP ndi: no $_vd_ndi_rel/libndi.so.6 -> the fleet runtime from a cambox peer (setup-device's peer order, the shared ndi-runtime recipe)"
   rw_open
+  rw_holder vdisplay.service
   _vd_ndi_ok=0
   _vd_tried=""
   _vd_n=0
@@ -581,6 +582,7 @@ else
   _vd_ver="$("$_vd_tmp/vdisplay" --version 2>&1)" || fail "the downloaded vdisplay does not start on $_vd_box: $_vd_ver -- vdisplay was not installed"
   [ "$_vd_ver" = "vdisplay ${_vd_tag#v}" ] || fail "the downloaded vdisplay says '$_vd_ver', not 'vdisplay ${_vd_tag#v}' -- vdisplay was not installed"
   rw_open
+  rw_holder vdisplay.service
   install -D -m 0755 "$_vd_tmp/vdisplay" "$_vd_bin" || fail "install of $_vd_bin_rel failed on $_vd_box"
   _vd_changed="$_vd_changed binary"
 fi
@@ -625,19 +627,11 @@ if ! systemctl is-enabled --quiet vdisplay.service 2>/dev/null; then
   systemctl enable vdisplay.service || fail "systemctl enable vdisplay.service failed on $_vd_box"
   _vd_changed="$_vd_changed enabled"
 fi
-# the running program holds its replaced file open, and the root could not go back to ro
-if [ "$RW_WINDOW" = 1 ]; then
-  case " $_vd_changed " in
-    *" binary "* | *" ndi-runtime "*)
-      if systemctl is-active --quiet vdisplay.service 2>/dev/null; then
-        systemctl stop vdisplay.service || fail "systemctl stop vdisplay.service failed on $_vd_box"
-      fi ;;
-  esac
-fi
 rw_close
 case " $_vd_changed " in
   *" binary "* | *" unit "* | *" config "* | *" ndi-runtime "*)
     echo "STEP service: restart vdisplay.service"
+    RW_STOPPED=""
     systemctl restart vdisplay.service || fail "systemctl restart vdisplay.service failed on $_vd_box"
     ;;
   *)

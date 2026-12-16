@@ -33,7 +33,7 @@ if a[0] == "is-enabled":
     v = u.get(a[1], "disabled"); print(v); sys.exit(0 if v == "enabled" else 1)
 if a[0] in ("mask", "enable"): u[a[1]] = a[0] + ("ed" if a[0] == "mask" else "d"); json.dump(u, open(p, "w"))
 '''
-TOOLS = "bash sh cat mkdir chmod mv rm cp tr rmdir awk grep dirname".split()
+TOOLS = "bash sh touch cat mkdir chmod mv rm cp tr rmdir awk grep dirname".split()
 
 
 def bash(script, *args, stdin=None):

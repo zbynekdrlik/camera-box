@@ -444,6 +444,10 @@ if [ "$_mn_mode" = verify ]; then
   return 0
 fi
 
+# the change, its rollback and its boot unit write /etc and /var over minutes, also after a lost link: no window fits
+case "$(findmnt -no OPTIONS / 2>/dev/null || true)" in ro | ro,*)
+  fail "the system disk of $_mn_name is read-only (issue 1615): \`mount -o remount,rw /\` there first, run this again, restart the box after the change is confirmed -- nothing was written" ;;
+esac
 systemctl is-active --quiet systemd-networkd.service 2>/dev/null || fail "systemd-networkd does not run on $_mn_name -- nothing was written"
 _mn_p="$(_mn_foreign)"
 [ -z "$_mn_p" ] || fail "netplan on $_mn_name also reads ${_mn_p//$'\n'/ }: remove it first, it would be merged -- nothing was written"

@@ -33,7 +33,7 @@ mediabox_keep_dirs() {
 }
 
 # mediabox_ro_fstab < fstab -> the same fstab with the root line `ro` and the in-memory directories added when no line
-# mounts them. /tmp stays systemd's tmp.mount. rc 1 when there is not exactly one root line or no journal partition.
+# mounts them. /tmp stays systemd's tmp.mount (the program refuses a box whose /tmp is on the disk). rc 1 when there is not exactly one root line or no journal partition.
 mediabox_ro_fstab() {
   local line p dev mp type rest roots=0 journal=0 have=" " out=""
   while IFS= read -r line || [ -n "$line" ]; do
@@ -73,11 +73,13 @@ mediabox_ro_root_program() {
   ro_window_lazy_defs "issue 1615" "\$(hostname)" "The files are written." "find the writer above, stop it, remount ro"
   cat <<'PROG'
 fail() { echo "FAIL: [issue 1615] $*" >&2; exit 1; }
-trap rw_close EXIT
+trap rw_end EXIT
 [ "$(id -u)" = 0 ] || fail "run as root on $_mr_name"
 RW_ROOT="$(ro_root_mount_mode "$(findmnt -no OPTIONS / 2>/dev/null || true)")"
 case "$RW_ROOT" in ro | rw) ;; *) fail "the root of $_mr_name reads neither ro nor rw" ;; esac
 [ ! -e "$_mr_r/etc/systemd/system/camera-box.service" ] || fail "$_mr_name is a camera box: setup-device.sh owns its disk"
+[ "$(findmnt -no FSTYPE /tmp 2>/dev/null || true)" = tmpfs ] \
+  || fail "/tmp of $_mr_name is not in memory: on a read-only root nothing could write there -- nothing was written"
 _mr_changed=""
 _mr_put() {   # PATH MODE TEXT: temp file + rename, only when it differs
   if [ "$(cat "$_mr_r$1" 2>/dev/null)" = "$3" ]; then return 0; fi

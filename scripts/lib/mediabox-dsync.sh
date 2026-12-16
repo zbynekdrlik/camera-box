@@ -145,7 +145,7 @@ PROG
     "find the writer above, stop it, remount ro until findmnt reads ro, then run scripts/mediabox-dsync.sh again"
   cat <<'PROG'
 fail() { echo "FAIL: [issue 1598] $*" >&2; exit 1; }
-trap rw_close EXIT
+trap rw_end EXIT
 # The ssh may go away at any moment, also between the purge of the old time daemon and the start of dsync: no
 # signal and no lost reader ends the program. The output also goes to a log on /run (`tee -p`).
 trap '' HUP INT TERM PIPE
@@ -231,6 +231,7 @@ if [ "$_md_mode" = apply ]; then
   [ -d /etc/dsync ] || { rw_open; mkdir -p /etc/dsync; }
   if [ "$(_md_sha "$_md_bin")" != "$DSYNC_SHA256_LINUX" ]; then
     rw_open
+    rw_holder dsync
     touch "$_md_pending"
     echo "STEP binary: the pinned release v$DANTESYNC_VERSION_PIN"
     dsync_box_install_pinned
@@ -269,19 +270,12 @@ if [ "$_md_mode" = apply ]; then
     systemctl enable dsync || fail "systemctl enable dsync failed on $_md_name"
     _md_changed="$_md_changed enabled"
   fi
-  # the running dsync holds its replaced file open, and the root could not go back to ro
-  if [ "$RW_WINDOW" = 1 ]; then
-    case "$_md_changed" in *" binary"*)
-      if systemctl is-active --quiet dsync 2>/dev/null; then
-        systemctl stop dsync || fail "systemctl stop dsync failed on $_md_name"
-      fi ;;
-    esac
-  fi
   rw_close
   # --- 5. restart only for a change (the pending mark survives a run that died before its restart) ---
   if [ -e "$_md_pending" ] || ! systemctl is-active --quiet dsync 2>/dev/null; then
     echo "STEP service: restart dsync"
     systemctl daemon-reload || fail "systemctl daemon-reload failed on $_md_name"
+    RW_STOPPED=""
     systemctl restart dsync || fail "systemctl restart dsync failed on $_md_name: journalctl -u dsync -n 20"
     systemctl is-active --quiet dsync || fail "dsync is not active after its restart on $_md_name: journalctl -u dsync -n 20"
     rw_open
