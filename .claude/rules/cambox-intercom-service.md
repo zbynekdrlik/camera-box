@@ -140,6 +140,9 @@ itself) is SCHED_OTHER or one `audio` / one `vban-rx` thread at SCHED_FIFO 1..10
 (issue 1367); the status
 page reads schema 1, healthy, the camera's stream name and the pinned version; the service alone holds the
 card and UDP 6980 and camera-box runs with `CAMERA_BOX_INTERCOM=off`.
+Switched off by its own on/off (issue 1602) the service runs, its page reads healthy and its top-level `state` is
+`off`: then the card and UDP 6980 must both be free (`ok-off`; a deploy accepts the same, `_cic_service_off`).
+An on/off that would be lost at a reboot (`IC_STATE`: `/var/lib/private` not on the persistent partition) FAILs.
 
 ## The real-time allowance: the `audio` thread at SCHED_FIFO <= 10 (7.12.2026)
 

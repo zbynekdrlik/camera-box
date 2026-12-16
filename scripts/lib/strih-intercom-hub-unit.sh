@@ -727,7 +727,7 @@ for name, state, tone in cams:
         good.append(name + (" (test tone heard)" if tone == "heard" else ""))
 if bad: print("FAIL\tthe headset does not play: " + ", ".join(bad))
 if good: print("PASS\tthe headset path works on " + ", ".join(good))
-if off: print("NOTE\tno headset report (the camera is off, or its intercom runs in camera-box): " + ", ".join(off))
+if off: print("NOTE\tno headset report (the camera is off, its intercom service is stopped, or its intercom runs in camera-box): " + ", ".join(off))
 ' "$doc" 2>/dev/null || true)"
   [ -n "$rows" ] || rows=$'FAIL\tthe headset grade printed nothing'
   while IFS= read -r row; do

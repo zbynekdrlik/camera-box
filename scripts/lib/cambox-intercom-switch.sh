@@ -252,12 +252,16 @@ _cic_camera_to() {
 }
 
 # _cic_service_off -> 0 iff the last read found nobody on the card and the port, and the service's own status
-# page says it was switched off (its on/off, issue 1602): then it runs and holds nothing, on purpose.
+# page is healthy and says it was switched off (its on/off, issue 1602): then it runs and holds nothing, on
+# purpose. Only the page's own `state` counts: its `card` has a `state` too.
 _cic_service_off() {
-  local bind said='"state":[[:space:]]*"off"'
+  local bind
   [ "$_cic_card/$_cic_port" = free/free ] || return 1
   bind="$(sed -n 's/^status_bind = "\([^"]*\)"$/\1/p' "$(_cic_path conf)" 2>/dev/null)" && [ -n "$bind" ] || return 1
-  [[ "$(timeout 5 curl -fsS --max-time 3 "http://$bind/api/status" 2>/dev/null || true)" =~ $said ]]
+  timeout 5 curl -fsS --max-time 3 "http://$bind/api/status" 2>/dev/null | timeout 5 python3 -c '
+import json, sys
+d = json.load(sys.stdin)
+sys.exit(0 if d["state"] == "off" and d["healthy"] is True else 1)' 2>/dev/null
 }
 
 # _cic_service_proven -> 0 iff the service runs and alone holds both (or is switched off and nobody holds
