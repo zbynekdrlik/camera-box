@@ -144,7 +144,10 @@ DEFAULT_FLEET_FILE="$HERE/../rig-fleet.txt"
 # 2026-12-13: v1.35.24 -- the tray usage per control + GM watch by Dante name (1.35.23, dsync#228/#179) and
 # the PTP re-join prefers the Dante NIC over Wi-Fi (dsync#230); dstack named it the one fleet release after the
 # 12.12. mixed rig (issue 1593: one version per component on every box).
-DANTESYNC_VERSION_PIN="${DANTESYNC_VERSION_PIN:-1.35.24}"
+# 2026-12-16: v1.35.26 -- a follower rides a PTP outage and refreshes its IGMP membership (dsync#235), the rig-service
+# contract v2 on /api/status (dsync#233); rolled canary-first before the SNV event of 17.12. (owner 16.12.2026: every
+# finished upgrade is pinned, released and tested before an event).
+DANTESYNC_VERSION_PIN="${DANTESYNC_VERSION_PIN:-1.35.26}"
 
 # --- PURE functions (no network, no SSH — unit-tested by sourcing this file) ------------------
 
