@@ -45,4 +45,5 @@ Owner, 16.12.2026: the boxes lose power without a shutdown; every one has to com
   Without the partition the copy is in memory. A service the list does not know stops the program: read first what it writes.
 - Before a switch every installer that writes there needs its own window (`ro-window.md`): vdisplay and dsync have it.
   `mediabox-net.sh` refuses a read-only root by name: a person opens the root, changes the network and restarts the box.
-  Open before besiedka is switched: the remoteos agent's updater (remoteos-mcp's issue 174) and dlisten's installer (dstack's).
+  Open before besiedka is switched: the remoteos agent's updater (remoteos-mcp's issue 174). dlisten writes only its own
+  directory, dstack opens the root for its updates.
