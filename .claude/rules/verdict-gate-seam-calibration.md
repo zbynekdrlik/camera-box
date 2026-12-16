@@ -1,14 +1,6 @@
 ---
 paths:
-  - "src/presentation_cadence.rs"
-  - "src/optical_floor.rs"
-  - "src/e2e_latency_gate.rs"
-  - "src/av_window.rs"
-  - "src/lipsync_cross_check.rs"
-  - "src/self_heal_attribution.rs"
-  - "src/dup_cadence.rs"
-  - "src/burn_hold.rs"
-  - "src/own_burn_absent.rs"
+  - "scripts/av-gate-bounds.env"
 ---
 
 # Calibrating + wiring a NEW verdict gate seam (the one-line-restorable `gates_overall_pass()` pattern)
@@ -316,7 +308,7 @@ the reusable playbook for turning a blind pixel signal Viable:
 ## A PRESENCE seam is the same shape but skips §1–§3 (calibration) — `own_burn_absent` (issue 1247)
 
 Not every new `gates_overall_pass()` seam gates a CALIBRATED THRESHOLD mined from the verdict-JSON
-distribution. `src/own_burn_absent.rs` (issue 1247) is a PRESENCE seam: it flags a SCHEDULED cambox
+distribution. `vstack:cambox/src/own_burn_absent.rs` (issue 1247) is a PRESENCE seam: it flags a SCHEDULED cambox
 whose OWN digital burn was entirely absent from the recording (`full_chain.burn_ids_present.<cam> ==
 0`) — the issue-1246 symptom where a cam's leg is live but served by production `camera-box.service`
 (no digital burn), so the per-segment optical-tick verdict can overstate it as a clean pass. It keys

@@ -1,13 +1,11 @@
 ---
 paths:
-  - "src/jitter_audit.rs"
-  - "src/bin/genlock-jitter-report.rs"
-  - "src/resolume_playback.rs"
+  - "scripts/bundle_state_genlock.py"
 ---
 
-# genlock audit-log parser (`src/jitter_audit.rs` + `genlock-jitter-report`)
+# genlock audit-log parser (`vstack:cambox/src/jitter_audit.rs` + `genlock-jitter-report`)
 
-`src/jitter_audit.rs` is the pure parser that turns captured OBS log text into
+`vstack:cambox/src/jitter_audit.rs` is the pure parser that turns captured OBS log text into
 per-source/per-sender counter-delta summaries. It now carries **two independent parser
 families** over the SAME log — extend the matching one, never cross-wire them:
 
@@ -49,7 +47,7 @@ no-lines error (exit 2) fires only when NO audit line of any kind is present.
 
 `genlock-jitter-report --verdict-source <NAME>` (repeatable) is an ADDITIVE scriptable mode, NOT a
 new line kind: it reuses the INPUT-side `summarize_all` pipeline, then evaluates one source's
-`AuditSummary` through the pure `src/resolume_playback.rs` verdict (`evaluate`) and prints one
+`AuditSummary` through the pure `vstack:cambox/src/resolume_playback.rs` verdict (`evaluate`) and prints one
 `RESOLUME-VERDICT <name>: PASS/FAIL/ABSENT` line (exit 3 on any FAIL/ABSENT unless
 `--verdict-report-only`). It exists for the resolume-snv (CG box) maintenance check — confirm its
 NDI feed plays frame-loss-free on strih/stream after a dantesync roll (#811). Landmines to respect:
@@ -71,7 +69,7 @@ NDI feed plays frame-loss-free on strih/stream after a dantesync roll (#811). La
   because this parser reads neither `shallow_depth=` nor the canvas rate (the `(≈N frames @ F fps)`
   parenthetical is skipped on purpose). Verify a shallow input with that tool, not with
   `--verdict-source`. Porting the rule here means new `AuditSample` fields kept OUT of `--json`.
-- **The verdict lives in a crate-root PURE module** (`src/resolume_playback.rs`, self-contained std,
+- **The verdict lives in a crate-root PURE module** (`vstack:cambox/src/resolume_playback.rs`, self-contained std,
   no `use crate::…`). The bin maps `AuditSummary → PlaybackWindow` (a trivial field
   copy — cover it through the real bin path, `tests/*` re-implementing its own copy of the mapping
   does NOT catch a field-swap in the bin's copy; #811 review 🔵-1).
@@ -89,7 +87,7 @@ A new counter on the EXISTING input line is not a new line kind: add the `AuditS
 (1) parses it, (2) defaults it to 0 on a line captured before the key existed, (3) asserts the new
 key is mutually non-substring with every key the parser already matches. Never add it to
 `summaries_to_json` (#757). Two construction sites outside the module build `AuditSummary` by
-struct literal (`src/bin/genlock-jitter-report.rs` tests) — grep `AuditSummary {` and add the new
+struct literal (`vstack:cambox/src/bin/genlock-jitter-report.rs` tests) — grep `AuditSummary {` and add the new
 delta fields there, or the bin stops compiling.
 
 Keys added this way so far: `stamp_dup` / `stamp_gap` (#1355), `n1_grows` and `n2_early` (issue
@@ -126,4 +124,4 @@ ADDITIVE text-mode table with a `--relock-burst-min N` flag (default 8, window f
 
 ## Router entry (moved from CLAUDE.md, issue 1552)
 
-- genlock audit-log parser (`src/jitter_audit.rs` + `genlock-jitter-report`: two coexisting parser families — input `genlock-fifo audit` and #874 send-side `genlock-ndi-output`/`genlock-ndi-filter`; adding a new line kind needs a mutually-non-substring marker + RED→GREEN; the CLI `--json` is the #757 calibrator contract, input-side only, never add keys) → `.claude/rules/jitter-audit-parser.md` (auto-loads on its `paths:`)
+- genlock audit-log parser (`vstack:cambox/src/jitter_audit.rs` + `genlock-jitter-report`: two coexisting parser families — input `genlock-fifo audit` and #874 send-side `genlock-ndi-output`/`genlock-ndi-filter`; adding a new line kind needs a mutually-non-substring marker + RED→GREEN; the CLI `--json` is the #757 calibrator contract, input-side only, never add keys) → `.claude/rules/jitter-audit-parser.md` (auto-loads on its `paths:`)

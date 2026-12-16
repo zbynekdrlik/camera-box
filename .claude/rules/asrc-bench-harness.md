@@ -1,8 +1,5 @@
 ---
 paths:
-  - "src/asrc_bench.rs"
-  - "src/asrc*.rs"
-  - "vendor/**/swresample*"
   - "vendor/**/*asrc*"
   - "scripts/av_sync_outer_loop_guard.py"
   - "scripts/av_sync_measure.py"
@@ -12,7 +9,7 @@ paths:
 
 # ASRC bench harness (#804, epic #800 A/V-desync endgame round)
 
-`src/asrc_bench.rs` is a PURE (default-features) closed-form simulation of two
+`vstack:cambox/src/asrc_bench.rs` is a PURE (default-features) closed-form simulation of two
 independent free-running clock domains — it does NOT render/decode any audio or video, on
 purpose (see the module's own "Rejected alternative" doc comment and issue #804's design comment,
 `gh issue view 804 --comments`). Read the module doc comment first; this file only adds what a
@@ -74,7 +71,7 @@ estimate itself moves), and a minimum-lock startup delay (`MIN_LOCK_S=5`, defaul
 compensation before lock). Validated against the SAME 4h/50ppm/40ms gate, plus dedicated tests
 for the ticket's own convergence text ("<5ppm @ ~2min, ~1ppm @ ~10min"), the pre-lock zero
 guarantee, the hard clamp, and the slew limit — see `estimator_converges_within_the_tickets_own_bounds`
-et al. in `src/asrc_bench.rs`'s test module for the exact numeric derivation (geometric decay:
+et al. in `vstack:cambox/src/asrc_bench.rs`'s test module for the exact numeric derivation (geometric decay:
 pick `tau` so `(true_ppm) * e^(-t/tau)` clears the ticket's own bound at each named horizon).
 
 **The C mirror lives in `vendor/obs-studio/libobs/media-io/asrc-compensator.{h,c}`** — a
@@ -119,14 +116,14 @@ pair — keep any retuning numerically identical on both sides, and re-run the R
 ## #806's outer loop — `OuterLoopGuard` (new module, NOT an extension of the bench trait) + the C/WS/Python chain
 
 Unlike #803 (which extends `RealtimeAsrcCompensator` in THIS file), #806 is a genuinely SEPARATE,
-higher-level concept and lives in its own module `src/asrc_outer_loop.rs` — it operates on ~7-minute
+higher-level concept and lives in its own module `vstack:cambox/src/asrc_outer_loop.rs` — it operates on ~7-minute
 SyncNet measurements, not per-audio-callback blocks, so it does not implement `AsrcCompensator` at
 all. It only PRODUCES a `bias_ppm` value; `RealtimeAsrcCompensator` gained a small, separate
 extension (`set_outer_bias_ppm`/`outer_bias_ppm`, `OUTER_BIAS_MAX_PPM=10.0` in THIS file) to
 consume it, folded additively into the existing `target_ppm` calc before the `MAX_PPM` clamp.
 
 **The full chain, five pieces, none of them the inner ASRC estimator itself:**
-1. `src/asrc_outer_loop.rs::OuterLoopGuard` — the pure "brain" (3-sample sliding window, 40ms
+1. `vstack:cambox/src/asrc_outer_loop.rs::OuterLoopGuard` — the pure "brain" (3-sample sliding window, 40ms
    sustained-average threshold, 1ppm/step rate limit, ±10ppm hard clamp). Unit-tested.
 2. `asrc-compensator.{h,c}` — `outer_bias_ppm` field + set/get, same file #803 already ported.
 3. `obs.h`/`obs-source.c` — `obs_source_set/get_asrc_outer_bias_ppm`, a CORE (type-agnostic) export
@@ -164,11 +161,11 @@ exactly what catches a regression here (`test_sustained_correction_applies_persi
 passes every OTHER test but fails that one silently (0 WS calls, no exception).
 
 **The sign convention (`residual_ms > 0` → nudge `bias_ppm` UP) is a DELIBERATE, DOCUMENTED, but
-NOT live-validated choice** (see `src/asrc_outer_loop.rs`'s own doc comment for the full
+NOT live-validated choice** (see `vstack:cambox/src/asrc_outer_loop.rs`'s own doc comment for the full
 reasoning). It is bounded safe either way (±10ppm max, 1ppm/step, only after a sustained window) —
 if the first live watchdog run shows the residual growing FASTER after a correction instead of
 shrinking, invert the single `direction`/`avg_residual_ms > 0.0` line in BOTH
-`src/asrc_outer_loop.rs::OuterLoopGuard::observe` AND its Python mirror
+`vstack:cambox/src/asrc_outer_loop.rs::OuterLoopGuard::observe` AND its Python mirror
 `av_sync_outer_loop_guard.py`, and re-run both test suites (several tests pin the CURRENT sign
 explicitly and will need their expected signs flipped too).
 
@@ -214,7 +211,7 @@ early-exit branch to this pair — the Rust reference's simplicity can mask a C-
 regression if you port the shape 1:1 without checking what runs after the branch in C.
 
 **Test fixture for a synthetic small-block bursty source** — `feed_bursty_small_blocks(compensator,
-true_ppm, n_pairs)` in `src/asrc_bench.rs`'s test module: feeds PAIRS of fixed-size blocks (the
+true_ppm, n_pairs)` in `vstack:cambox/src/asrc_bench.rs`'s test module: feeds PAIRS of fixed-size blocks (the
 mbc 128-sample size) with a fixed total pair wall-time (derived from `true_ppm`) but split
 UNEVENLY (10%/90%) between the two blocks in each pair — reproduces real bursty delivery (some
 blocks arrive almost back-to-back, the next "catches up") while the pair's aggregate wall time
@@ -235,7 +232,7 @@ Read `gh issue view 1084 --comments` for the full root cause; the short version 
   `τ` swings from ~1300s to ~80000s depending on the unmeasured window-noise color); the regression
   is regime-robust because it fits the CUMULATIVE (`cum_master_s`, `cum_raw_s − cum_master_s`) points
   where the endpoint jitter becomes iid per-point `y`-noise it averages over N points.
-- **The new state + constants** (Rust `src/asrc_bench.rs` ↔ C `asrc-compensator.{h,c}`, kept
+- **The new state + constants** (Rust `vstack:cambox/src/asrc_bench.rs` ↔ C `asrc-compensator.{h,c}`, kept
   numerically identical): `REGRESSION_SPAN_S=600`, `REGRESSION_MIN_POINTS=30`,
   `REGRESSION_LOCK_SPAN_S=60`, `REGRESSION_CAP=640`. The old `TIME_CONSTANT_S`/`MIN_LOCK_S` /
   `ASRC_TIME_CONSTANT_S`/`ASRC_MIN_LOCK_S` and the `elapsed_lock_s` field are **GONE**. The C mirror's
@@ -252,7 +249,7 @@ Read `gh issue view 1084 --comments` for the full root cause; the short version 
 - **Lock semantics changed** (EMA locked at 5s of accrued time; regression locks at buffer SPAN ≥60s
   AND ≥30 points). Every test that used to feed ~5–10s to "get past lock" now feeds ≥65s (see the
   adapted `realtime_compensator_*`, `starved_*_960`, `rejected_window_holds_*_962` tests).
-- **The endpoint-jitter acceptance gate** the old EMA-era bench never had: `tests/asrc_endpoint_jitter_1084.rs`
+- **The endpoint-jitter acceptance gate** the old EMA-era bench never had: `vstack:cambox/tests/asrc_endpoint_jitter_1084.rs`
   drives the servo through a stationary per-read Gaussian endpoint jitter (`sigma_t`) and asserts the
   drift is NULLED (steady applied sd < 2.8 ppm, 1h offset drift < 10 ms). The old
   `simulate_offset_trace_ms` bench used an EXACT-per-window clock (no endpoint jitter), which is
@@ -290,7 +287,7 @@ live `mbc` mix buffer (issue 1325). Both are fixed in `obs-source.c asrc_process
   bullet documents its SIGN relative to the compensator.
 
 **The gate that closes the blind spot** is a NEW pure function, NOT a bench change:
-`src/asrc_compensation_quantization.rs::servo_applied_ppm_to_sample_delta(applied_ppm, distance_ms,
+`vstack:cambox/src/asrc_compensation_quantization.rs::servo_applied_ppm_to_sample_delta(applied_ppm, distance_ms,
 output_freq)` = `compensation_sample_delta(-applied_ppm, …)` — the composition of the negation and
 the existing #929/#1016 integer quantization, i.e. the exact end-to-end value swresample receives.
 Its parity test `servo_negates_applied_ppm_so_a_slow_source_stretches_1325` pins `applied<0 ⇒
@@ -313,7 +310,7 @@ window lagging a ±1 ppm wandering true rate ⇒ a ~0.8 ppm MEAN error) integrat
 and drifts it monotonically (~3 ms/h, 105→68 over 12.5 h) toward an eventual underrun/resync jump.
 #1335 adds a slow LEVEL integral INSIDE the compensator that nulls exactly that residual.
 
-- **State + constants** (Rust `src/asrc_bench.rs` ↔ C `asrc-compensator.{h,c}`, numerically
+- **State + constants** (Rust `vstack:cambox/src/asrc_bench.rs` ↔ C `asrc-compensator.{h,c}`, numerically
   identical): `LEVEL_KI_PPM_PER_MS_S=0.0002`, `LEVEL_INTEGRAL_MAX_PPM=3.0`; fields
   `level_target_ms` / `level_integral_ppm` / `level_last_ms` / `level_captured`. Update, once per
   closed ACCEPTED window: capture `level_target_ms = buffered_ms` at first lock (re-captured after
@@ -402,7 +399,7 @@ guard both miss, so it entered the 600 s least-squares and biased the slope by ~
 / 600 s = 83 ppm (est +16 -> -83 -> -152 after a 2nd step); the existing `regression_flush` would
 have ENSHRINED the shifted (50 ms lower) level as the new setpoint. (2) The I-only level loop
 oscillated clamp-to-clamp (14:00-20:45, +-3 ppm, level +-10 ms). Three small changes fix both, all
-mirrored C<->Rust (`asrc-compensator.{c,h}` <-> `src/asrc_bench.rs`), bit-identical.
+mirrored C<->Rust (`asrc-compensator.{c,h}` <-> `vstack:cambox/src/asrc_bench.rs`), bit-identical.
 
 - **STEP DETECTION -> RE-BASE** (not flush). After each closed ACCEPTED window while `reg_locked`,
   the SINGLE-WINDOW residual `r_s = (window_raw_s - window_master_s) - (estimated_ppm/1e6)*window_master_s`
@@ -450,7 +447,7 @@ reasoning). The re-base (the actual -83 ppm-swing fix) is unaffected and works f
 are correctly-signed and HELP, just gentler than the design's aspirational numbers. Retuning Kp/Kr is
 a main-owned control-design decision.
 
-- **Bench** (`src/asrc_bench.rs`, four `*_1335` follow-up-2 tests, calibrated from a measured
+- **Bench** (`vstack:cambox/src/asrc_bench.rs`, four `*_1335` follow-up-2 tests, calibrated from a measured
   standalone-rustc probe, deterministic): (a) 50 ms input-loss step + level -50 -> est held within
   +-2 ppm (RED rate-only path swings >=40), buffer restored within +-5 ms + restore exits (~19-25 min
   observed); (b) +50 ms wall-clock jump, level unchanged -> re-base, no restore, est +-2; (c) bounded
@@ -503,7 +500,7 @@ delay plus the bounded proportional burst; at the shipped Kr=2 a 25 ms drop sett
 (the SAME ~500 s time-constant clamp-does-not-bind calibration follow-ups 2/3 document — the design's
 aspirational ≤600 s is flagged for main ratification alongside the Kp/Kr note), the integral never
 rails (peak ~1.8 ppm, the fast restore does the heavy lifting), "minutes instead of hours". Bench (all
-`src/asrc_bench.rs`, calibrated from a standalone-rustc probe, deterministic):
+`vstack:cambox/src/asrc_bench.rs`, calibrated from a standalone-rustc probe, deterministic):
 `sustained_level_error_arms_fast_restore_1335` (25 ms drop, no step → armed ≤12 windows + settle
 ≤900 s + integral off its ±3 rail), `level_scatter_never_arms_fast_restore_1335` (±8 ms scatter → never
 arms), `sub_band_level_offset_never_arms_but_band_is_live_1335` (6/11 ms never arm, 13 ms DOES arm —
@@ -561,7 +558,7 @@ law:
   window cap with a comment -- the SAME ~500 s clamp-does-not-bind calibration follow-ups 2-4 document
   for their settle times, flagged for main ratification. The loop still holds the level to a few ms in
   ~13 min vs the old hour-scale wander, which is the ticket's whole point.
-- **Bench** (`src/asrc_bench.rs`, three `*_1335` follow-up-5 tests, calibrated from a standalone-rustc
+- **Bench** (`vstack:cambox/src/asrc_bench.rs`, three `*_1335` follow-up-5 tests, calibrated from a standalone-rustc
   probe, deterministic): `smoothed_p_term_holds_level_against_tick_noise_1335` (15 ms deficit + +-10 ms
   tick noise -> mean back within +-3 ms by <=900 windows, integral off its +-3 rail; RED on base: dev
   14.3 ms at 600 s, never within +-3 ms), `smoothed_p_term_does_not_chatter_on_tick_noise_1335` (+-10
@@ -605,7 +602,7 @@ setpoint at runtime. Since slice 1 every directly stamped mixed source runs on t
   (`ASRC_LEVEL_RESTORE_ARM_MS`) — none of them depends on the target's origin.
 
 **Tests:**
-- `an_arrival_source_holds_its_depth_at_lock_and_never_walks_1425` (`src/asrc_bench.rs`): a default
+- `an_arrival_source_holds_its_depth_at_lock_and_never_walks_1425` (`vstack:cambox/src/asrc_bench.rs`): a default
   compensator locked at 0 / 9 / 64 / 126 / 300 ms keeps that depth within 1 ms for an hour (RED on the
   absolute target: walked to 100 ms).
 - `a_depth_zero_arrival_source_captures_zero_and_is_never_pushed_1425` (the old non-absolute case).
@@ -650,14 +647,14 @@ OBS (a real loss: `last_step_ms=-43.7`, `restore=1`, `ts_lag_ms` flat). The foll
 - **Held, not dropped,** while the #1367 audio-placement slew runs: obs-source.c calls
   `asrc_compensator_set_step_recover_hold(&source->asrc, genlock_audio_slew_remaining_ns != 0)` before
   `compensate`, so the two 1000 ppm terms never stack.
-- **Bench:** `src/genlock_wall_step_bench.rs` (per-callback `mbc` plant, 1 ms bursty delivery, the
+- **Bench:** `vstack:cambox/src/genlock_wall_step_bench.rs` (per-callback `mbc` plant, 1 ms bursty delivery, the
   logged 44 ms gap): the level is within 2 ms of target from +60 s on (legacy: up to ~36 ms off);
   no event, a 5 ms loss and a master-only jump never set the term.
 - **Parity:** `tests/asrc_compensator_parity_1367.rs` traces `rec=` / `recp=`; the step scenario must
   show a −1000 ppm payment AND a held window (the driver holds windows 903–905). Scratch C mutants
   (half payment, no setpoint move, half booking, hold ignored) all diverge. Unit:
   `a_confirmed_step_books_the_measured_loss_capped_and_signed_1372` (in
-  `src/asrc_bench_step_recover_tests.rs`, a `#[path]` child of the test build so `asrc_bench.rs` stops
+  `vstack:cambox/src/asrc_bench_step_recover_tests.rs`, a `#[path]` child of the test build so `asrc_bench.rs` stops
   growing). Full contract:
   `genlock-wall-step.md`.
 
@@ -731,7 +728,7 @@ before/after over 283 lines):
 
 | Piece | Rust | C |
 |---|---|---|
-| mode (a change discards the open window + flushes) | `set_timecode` (`src/asrc_bench_timecode.rs`, a `#[path]` child of `asrc_bench.rs`) | `asrc_compensator_set_timecode` |
+| mode (a change discards the open window + flushes) | `set_timecode` (`vstack:cambox/src/asrc_bench_timecode.rs`, a `#[path]` child of `asrc_bench.rs`) | `asrc_compensator_set_timecode` |
 | the level = the placement error, setpoint 0 | capture ternary in `compensate_core` | capture `if (c->timecode) … = 0.0;` |
 | jump booking, own sign, band max(½ packet, `PLACE_JUMP_MIN_MS` 10), vs setpoint + smoothed error; a PLACED packet drops what is owed | `observe_placement` + `step_recover_set` | `asrc_compensator_observe_placement` + `asrc_step_recover_set` |
 | residual booking and setpoint shift OFF in the mode (the setpoint 0 is always reachable; the #1355 unreachable fallback that was also off here is deleted for every basis since issue 1425 slice 3) | `if !self.timecode { step_recover_book }`, early return in `shift_level_target` | same, C |
@@ -754,7 +751,7 @@ before/after over 283 lines):
   sync-offset / fold shifts, which are no-ops in the mode), the servo after the buffer unlock,
   `asrc_process_audio` only READS applied + takes the recovery for such a source.
 
-**Bench** (`src/asrc_timecode_bench.rs`, crate-level test module): the OBS ingest replayed step for
+**Bench** (`vstack:cambox/src/asrc_timecode_bench.rs`, crate-level test module): the OBS ingest replayed step for
 step (snap, >2 s reset, push-back, term, append/place incl. `reset_audio_data`, the mixer 64 ms
 behind), a correct 1600-sample sender with 1 ms emit jitter and 2–5 ms arrival jitter. Production
 holds |A/V| ≤ 2 ms from event + 60 s and |est| ≤ 5 ppm for a skipped slot, a duplicated slot (same
@@ -793,7 +790,7 @@ placement error is different (682 ms on 29.9.2026, see `genlock-audio-pairing.md
 overflowed the cap, and the excess went into the 10 s smoothed error. Each later placement then
 re-booked a phantom jump against that stale error: `place_jumps` 0 → 180 → 468, the target walked
 −100/−44/−56/−68, restore=1 armed. Two compensator pieces, mirrored C ↔ Rust (`asrc-compensator.c`
-↔ `src/asrc_bench_timecode.rs`):
+↔ `vstack:cambox/src/asrc_bench_timecode.rs`):
 
 - **Piece 1, re-seed.** `observe_placement(placed = true)` drops what is owed, clears the restore,
   the sustained-arm count and the open window's level sum, and books the placed packet's own error
@@ -819,7 +816,7 @@ obs-source.c's `GENLOCK_AUDIO_ASRC_BASIS_*` by the parity test). `timecode` is d
 `set_timecode(bool)` is a wrapper the issue-1367 scenarios and the timecode bench keep using. A
 basis change drops an open candidate; a placement-judged-flag change also flushes, as before.
 
-- **The candidate** (`PlacementJudge` in `src/asrc_bench_timecode.rs` ↔ the `place_cand_*` fields):
+- **The candidate** (`PlacementJudge` in `vstack:cambox/src/asrc_bench_timecode.rs` ↔ the `place_cand_*` fields):
   opens when the placement error leaves the band (max(half a packet, 10 ms)) around the reference =
   setpoint + the smoothed error AT THE OPEN; is dropped the moment the error comes back inside
   (judged against the same reference); beyond the band with the other sign it restarts with that
@@ -834,7 +831,7 @@ basis change drops an open candidate; a placement-judged-flag change also flushe
   median inside the band, or a booking the owed cap refuses, books nothing and restores nothing.
 - **Dropped:** a basis change, a placement (its own error may open a new one), an observe without a
   capture or outside the mode. The timecode basis books at once, byte-identical.
-- **Tests:** `src/asrc_bench_stamp_confirm_tests.rs` (a `#[path]` child of the timecode module);
+- **Tests:** `vstack:cambox/src/asrc_bench_stamp_confirm_tests.rs` (a `#[path]` child of the timecode module);
   `tests/asrc_compensator_stamp_parity_1425.rs` (the real asrc-compensator.c vs the authority: `st` a
   closed-loop stamp plant with stalls, a loss, a duplicate, an excursion, a sign flip, a placement, a
   stamp → timecode → stamp change and a leave of the mode; `str` the ring / even median / packet

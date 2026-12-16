@@ -1,6 +1,5 @@
 ---
 paths:
-  - "src/lipsync_cross_check.rs"
   - "scripts/lipsync-cross-check.sh"
   - "scripts/lipsync-test-mode.sh"
   - "scripts/lipsync-asset.sh"
@@ -8,7 +7,7 @@ paths:
 
 # Lipsync cross-check fold — the evidence lives in a MANUAL paired-run campaign, not the E2E verdicts (issue 1032)
 
-`src/lipsync_cross_check.rs` cross-validates the QR/QPSK A/V-sync calibration against a NEURAL
+`vstack:cambox/src/lipsync_cross_check.rs` cross-validates the QR/QPSK A/V-sync calibration against a NEURAL
 SyncNet lipsync offset. It follows the standard `gates_overall_pass()` seam
 (`verdict-gate-seam-calibration.md`) but has ONE trap that makes DATA-FIRST calibration different
 from every other gate in this repo.
@@ -87,7 +86,7 @@ When SyncNet reads conf ~1.0 on EVERY chunk while the face is fully tracked (S3F
 audio is present + clean (direct cam2-monitor-out → Dante cable, no acoustics), and an offset sweep
 ±2.2 s never lifts it — that is NOT an A/V lag (no single offset restores a NON-uniform time warp).
 It is the VIDEO timeline being warped by the camera-box emit path. The prime suspect is
-`src/dupe_decimation/gate.rs`: its `dupe_shed_summary` line (logged ~every 5 s to cam2's journal)
+`vstack:cambox/src/dupe_decimation/gate.rs`: its `dupe_shed_summary` line (logged ~every 5 s to cam2's journal)
 carries 7 counters that split by MOTION effect —
 - **PRESERVING** (smooth motion; the Aug-5 baseline had only these): `dupe-victim shed`,
   `blind-pacing shed` (uniform decimation / true-dup drop).

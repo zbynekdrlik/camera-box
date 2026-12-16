@@ -1,36 +1,22 @@
 ---
 paths:
-  - "src/burn_regions.rs"
-  - "src/probe/burn_region_decode.rs"
-  - "src/probe/qr.rs"
-  - "src/probe/qr_tests.rs"
-  - "src/probe/recording_decode.rs"
-  - "src/probe/recording_decode_tests.rs"
-  - "src/probe/colour_sample.rs"
-  - "src/probe/recording_latency.rs"
   - "vendor/distroav/src/burn-geom.hpp"
-  - "tests/burn_reframed_fixture_decode_1370.rs"
   - "tests/burn_regions_cpp_parity_1370.rs"
-  - "src/probe/burn_echo.rs"
-  - "tests/burn_echo_fixture_decode_1367.rs"
-  - "src/burn_quiet_zone.rs"
-  - "tests/burn_tight_box_fixture_decode_1367.rs"
-  - "tests/fixtures/burn-tight-box-1367/**"
 ---
 
 # Burn-isolated slot recovery — a crisp node burn decodes whatever the camera shows (issue 1370)
 
 ## Where the decode core lives (issue 1374)
 
-The recording decode core is `src/probe/recording_decode.rs`, with its tests in the `#[path]`
-child `src/probe/recording_decode_tests.rs`. It holds the fast-then-robust family, the
+The recording decode core is `vstack:cambox/src/probe/recording_decode.rs`, with its tests in the `#[path]`
+child `vstack:cambox/src/probe/recording_decode_tests.rs`. It holds the fast-then-robust family, the
 `_gated` core, the #202 tiles, the #754 top band, `optical_read_short`, `fast_path_gate_satisfied`,
-`DecodePath` and the decode-path counters. `src/probe/qr.rs` keeps the QR primitives (render, the
+`DecodePath` and the decode-path counters. `vstack:cambox/src/probe/qr.rs` keeps the QR primitives (render, the
 plain/Otsu rqrr passes, `decode_qr_luma_all[_reads]`, `merge_payloads`, `OPTICAL_TOP_BAND_FRAC`,
 the live-tap captures) and `pub use`-re-exports the public decode items, so every
 `qr::decode_qr_luma_all_fast_then_robust_*` / `qr::DecodePath` path in this file and in callers
 still resolves. Put a new decode pass in `recording_decode`, not `qr`. `qr`'s own tests are the
-`#[path]` child `src/probe/qr_tests.rs`; a test that needs its fixture/blit helpers imports
+`#[path]` child `vstack:cambox/src/probe/qr_tests.rs`; a test that needs its fixture/blit helpers imports
 `crate::probe::qr::tests::{optical_fixture_luma, blit_burn_luma}`.
 
 Proving a future probe-module split is a pure move: moving an inline
@@ -131,7 +117,7 @@ Evidence (the real-rqrr 0.9.3 harness below):
   2008-8170) and GREEN. The stub's 2x `resize` is NEAREST, not CatmullRom, so it
   reads frame 1775 where production did not. Never count a replica 2x result as production.
 
-Lock: `tests/burn_tight_box_fixture_decode_1367.rs` + `tests/fixtures/burn-tight-box-1367/`
+Lock: `vstack:cambox/tests/burn_tight_box_fixture_decode_1367.rs` + `tests/fixtures/burn-tight-box-1367/`
 (strih frames 1775, 2008, 8150, verbatim pixel proofs). Guards: the probe tests in
 `burn_region_decode.rs` (box out of the size band = nothing decoded, no burn = nothing read) and the
 unit tests in `burn_quiet_zone.rs`.
@@ -152,7 +138,7 @@ colour gate's former hand-copy of the corner math is gone.
 Two pins catch drift:
 - `tests/burn_regions_cpp_parity_1370.rs` (default features, needs `c++`) compiles the shipped
   `burn-geom.hpp` and checks every corner on 1080, 720p, 4K and narrow canvases.
-- the probe-gated tests in `src/probe/burn_region_decode.rs`:
+- the probe-gated tests in `vstack:cambox/src/probe/burn_region_decode.rs`:
   `camera_slot_matches_the_cam1_burn_writer_at_the_design_height_1370` and
   `slot_ids_match_the_reserved_burn_run_ids_1370`.
 

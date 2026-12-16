@@ -1,6 +1,6 @@
 ---
 paths:
-  - "src/bin/recording-verdict.rs"
+  - "scripts/av-gate-bounds.env"
 ---
 
 # Restoring a deliberately-relaxed verdict-gate constant (#905-style) — RED→GREEN
@@ -137,9 +137,9 @@ design — a strict-zero bar on the RAW counter double-reds what the presented l
   dropped N)` lines, and keeps the whole-run count (fail-safe) when the log's last total disagrees with
   the sidecar. On the direct feed every painter start and stop drops 4-8 frames on EVERY cambox, outside
   the recording, so a whole-run count fails the band on every run. Since issue 1487 those lines come from
-  `av_capture::capture`, a target the binary's filter must name (`src/log_filter.rs`, issue 1569: it did
+  `av_capture::capture`, a target the binary's filter must name (`vstack:cambox/src/log_filter.rs`, issue 1569: it did
   not, the scope read "last total 0" and E2E 46715972235 failed 8 > 2). Any vstack crate the binary
-  links and logs through goes into that filter (`tests/log_filter_vstack_1569.rs`).
+  links and logs through goes into that filter (`vstack:cambox/tests/log_filter_vstack_1569.rs`).
 
 This one is the RAW capture-leg counter path in `recording-verdict.rs`; distinct from seam 1
 (per-segment copies/gaps in `window_gate.rs`) and seam 2 (per-node `real_drops` delivery counter in
@@ -183,7 +183,7 @@ crisp rendered burn only the decoder missed, e.g. verdict 1651388579 strih frame
 
 Key facts for a future change:
 
-- The JUDGMENT is the crate-root pure module `src/burn_adjacency.rs`
+- The JUDGMENT is the crate-root pure module `vstack:cambox/src/burn_adjacency.rs`
   (`inferable_single_miss` + `inferable_frame_indices`), the SAME pure-seam pattern
   as `e2e_latency_gate.rs` / `optical_floor.rs`. The probe-gated `node_verdict_with_optical` glue
   only builds the ordered per-frame `(frame_index, id, delivered)` sequence (via

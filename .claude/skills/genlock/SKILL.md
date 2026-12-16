@@ -8,6 +8,10 @@ description: >
 
 # Genlock
 
+**Since issue 1599 the capture program, the probes and their tests live in vstack's `cambox/`.** A
+`vstack:cambox/…` path, `--features probe`, `--lib` or `--bin` command below runs in a vstack clone;
+this repo only pins the release (`.claude/rules/capture-pinned-release.md`).
+
 **Since issue 1505 (14.11.2026) camera-box has no Windows OBS build of its own.** The workflows
 `windows-genlock.yml`, `windows-genlock-fast.yml` and `windows-manifest-gate.yml` (and their artifacts
 `obs-genlock-windows-x64`, `obs-genlock-fast-dll`, `distroav-fast-dll`, and every pwsh lock-step
@@ -44,7 +48,7 @@ more** — the old env knobs were removed in #257. The current model:
   `OBS_GENLOCK_TS_ALIGN`. The proof is the OBS-log line `genlock: … render tick ENABLED` (drift-guard
   capability marker + the launch-wrapper log-verify key on it).
 - **Genlock latency is a BUILD CONST: 3 ms, floor 3** (`GENLOCK_LATENCY_MS_DEFAULT`/`_MIN` = 3 in
-  `obs-source.c`, mirrored in `src/probe/genlock.rs`). No `OBS_GENLOCK_LATENCY_MS` / `_RESERVE_MS`.
+  `obs-source.c`, mirrored in `vstack:cambox/src/probe/genlock.rs`). No `OBS_GENLOCK_LATENCY_MS` / `_RESERVE_MS`.
   The PER-SOURCE override is the DistroAV UI int **"Latency (ms)"** (min 3, max 2000, default 3),
   applied at runtime via `obs_source_set_genlock_latency_ms` (clamps 1→3, 0→3). preload is fully
   internal/auto (no `OBS_GENLOCK_PRELOAD_FRAMES`).
@@ -66,7 +70,7 @@ more** — the old env knobs were removed in #257. The current model:
     (the rig's max source rate; cameras+strih render 60), honouring the canvas rate too if ever
     higher. 2000 ms @ 60 fps = 120 frames + RESERVE 4 = cap 124 < abs-max 132 (`GENLOCK_PRELOAD_MAX`
     128 unchanged — already sufficient; the binding constraint is depth+reserve, not abs-max). Pure
-    helper `genlock_latency_depth_frames(latency_ms, canvas_num, canvas_den)` in `src/probe/genlock.rs`
+    helper `genlock_latency_depth_frames(latency_ms, canvas_num, canvas_den)` in `vstack:cambox/src/probe/genlock.rs`
     mirrors the C; the C divide `(latency_ms*60+500)/1000` == `ms_to_frames(ms,60,1)`. Guard
     `drop_cap_budgets_at_source_arrival_fps_in_vendored_source` pins the C `#define
     GENLOCK_MAX_SOURCE_FPS 60` + the budget term. **DELIVERY (set 1000 ms, measure A/V align on
@@ -137,7 +141,7 @@ ms, reserve overriding preload only under TS_ALIGN):
   post-#257 that prop is the EDITABLE "Latency (ms)" int (min 3) — a user sets ONE ms value in the UI
   (not an env) and never reasons about preload-vs-reserve precedence.
 
-Resolution + display mirrored & unit-tested in `src/probe/genlock.rs` (resolve_latency_ms /
+Resolution + display mirrored & unit-tested in `vstack:cambox/src/probe/genlock.rs` (resolve_latency_ms /
 ms_to_frames / genlock_auto_preload / format_latency_label) with vendored-source guards keeping the
 C (`vendor/obs-studio/libobs/obs-source.c` genlock_latency_ms) + DistroAV in lock-step.
 
@@ -190,7 +194,7 @@ was empirically validated at zero-loss (#184/PR #224), not picked arbitrarily; t
 by core pinning).
 
 **New tooling to analyze a `genlock-fifo audit` log window (any future latency investigation,
-not just #272):** `camera_box::jitter_audit` (pure, `src/jitter_audit.rs`) parses the
+not just #272):** `camera_box::jitter_audit` (pure, `vstack:cambox/src/jitter_audit.rs`) parses the
 periodic audit line into an `AuditSample`, groups by source, and `summarize`s a captured window
 into DELTA loss counters (`underruns`/`holds`/`dropped_due`/`late_holds`/...) + the
 `ts_head_skew_ms` jitter distribution. Thin CLI: `genlock-jitter-report --file <obs.log>` (or
@@ -241,7 +245,7 @@ Since #859 the threshold is `genlock_backlog_relock_qdepth()` = the depth that s
 configured latency implies (using the SOURCE rate — a 60-into-30 input queues two entries per canvas
 interval) **plus the unchanged margin 6**. Sub-half-frame sources (the 3 ms global default, the 3 ms
 imag contract) are byte-identical to before. The decision is unit-tested in
-`vstack:rig/core/src/genlock_backlog.rs`; the C and `src/probe/genlock.rs` both derive from it and
+`vstack:rig/core/src/genlock_backlog.rs`; the C and `vstack:cambox/src/probe/genlock.rs` both derive from it and
 `tests/genlock_release_cadence.rs` asserts the C actually CALLS it and that the margin stays 6.
 
 **Reading the audit for this class of bug:** compare `depth` against the latency's implied frames
@@ -255,7 +259,7 @@ sample-rate conversion) servo — continuously nudges a source's swresample comp
 hold its audio timeline on the video master clock, using `genlock_wall_now_ns()` (the same
 wall-clock basis the video FIFO release uses) as the reference, NOT the source's own presentation
 timestamps. Constants (`ASRC_MAX_PPM 300`, `ASRC_MAX_SLEW_PPM_PER_S 5`, `ASRC_TIME_CONSTANT_S 20`,
-`ASRC_MIN_LOCK_S 5`) MUST stay numerically identical to their Rust mirror `src/asrc_bench.rs` (the
+`ASRC_MIN_LOCK_S 5`) MUST stay numerically identical to their Rust mirror `vstack:cambox/src/asrc_bench.rs` (the
 pure closed-form simulation, `.claude/rules/asrc-bench-harness.md`).
 
 **#803 (PR #911) shipped the servo wired to `struct obs_source`'s `asrc_enabled` bool but
@@ -657,7 +661,7 @@ gate was added in #249 (the slow one in #248). `tests/genlock_preload.rs` has a
 the matching guard when you add a new token gate.
 
 GOTCHA (probe-gated tests): the probe-gated test files
-(`#![cfg(feature="probe")]`, e.g. `genlock_preload.rs`) AND the whole `src/probe/genlock.rs`
+(`#![cfg(feature="probe")]`, e.g. `genlock_preload.rs`) AND the whole `vstack:cambox/src/probe/genlock.rs`
 Rust mirror are NOT seen by the default-feature gate (`cargo check/clippy/test` compile them to
 nothing) — so the default gate green proves NOTHING about a genlock C/mirror change. Grep-level
 verification of the vendored-source guard strings is the cheap default; for RED→GREEN proof
@@ -905,7 +909,7 @@ built-in projector is the budget thief.
 - **Needs the FULL ~150-min `windows-genlock.yml` build** (it builds the frontend where
   OBSProjector.cpp lives); the FAST libobs-only build compiles the obs-display/internal/obs.h parts
   but NOT the frontend (still source-text-gates the OBSProjector token).
-- Pure mirror `display_render_skip(frame_counter, render_divisor)` in `src/probe/genlock.rs` (the only
+- Pure mirror `display_render_skip(frame_counter, render_divisor)` in `vstack:cambox/src/probe/genlock.rs` (the only
   unit-testable part — the GPU render timing needs the rig) + cadence tests. Guards live LOCK-STEP in
   `tests/genlock_preload.rs` AND BOTH `windows-genlock{,-fast}.yml` (the #269 rule above): the
   render_display gate token, the API, the struct fields, the OBSProjector `divisor=2` call.
@@ -958,7 +962,7 @@ skip is driven by the display's measured render cost vs the remaining frame budg
   obs.dll hot-swap is sufficient** (the `windows-genlock-fast.yml` build validates it). The
   OBSProjector `divisor=2` marker is already deployed; no obs64.exe/distroav swap for #278.
 - Mirror `display_render_skip_budget(render_divisor, elapsed, ewma, interval)` +
-  `display_render_ewma_update(prev, dur)` in `src/probe/genlock.rs` (replaced the old
+  `display_render_ewma_update(prev, dur)` in `vstack:cambox/src/probe/genlock.rs` (replaced the old
   `display_render_skip` cadence mirror) + behavior tests. The #276 every-Nth tokens are GONE.
 - **NEW pinned source anchors (the #269 lock-step — in `tests/genlock_preload.rs` AND BOTH
   `windows-genlock{,-fast}.yml` pwsh gates):** `if (elapsed + ewma > budget) return;`,
@@ -998,7 +1002,7 @@ budget on EVERY tick → skipped forever → the strih Multiview FROZE solid for
   `display->render_consecutive_skips++;` (obs-display.c) and a new `$bud` read of obs-display-budget.h
   asserting `return consecutive_skips < OBS_DISPLAY_MAX_CONSECUTIVE_SKIPS;`. Struct anchor added:
   `uint32_t render_consecutive_skips;`. The `budget`/EWMA/`graphics_frame_start_ns`/divisor anchors stay.
-- The Rust `display_render_skip_budget` mirror in `src/probe/genlock.rs` stays the BUDGET-only predicate
+- The Rust `display_render_skip_budget` mirror in `vstack:cambox/src/probe/genlock.rs` stays the BUDGET-only predicate
   (the floor is layered by the C caller); its doc says so. The MSVC compile of the header rides
   `windows-genlock-fast.yml` (fires on `vendor/obs-studio/**` push). Live 4-cam unfreeze = supervisor
   rig step at the coordinated OBS rollout.
@@ -1090,7 +1094,7 @@ fixed (a boundary impossibly far in the future re-latches).
   Why not a one-shot "clock just stepped" detector: the stale future-stamped frame PERSISTS across
   the following ticks (until it drains), so a one-shot trigger re-freezes next tick. Future-stamped
   self-heals over the non-monotonic seam (stale-high then fresh-low frames) with NO per-source state.
-  Pure mirror: `src/probe/genlock.rs genlock_release_guarded` / `GenlockReleaseGuarded`.
+  Pure mirror: `vstack:cambox/src/probe/genlock.rs genlock_release_guarded` / `GenlockReleaseGuarded`.
 - **#269 deep-review fixes (the three things the original re-anchor got wrong):**
   - **[0] DON'T drain to empty.** The old re-anchor presented the NEWEST and dropped `num-1` →
     collapsed the buffer; for a deep per-source latency (≤2000 ms) the feed then FROZE for
@@ -1311,7 +1315,7 @@ anchor, and a relock that would shed nothing treats the anchor as stale and re-s
 the configured latency (without them a knob DECREASE storms the branch every tick shedding
 nothing, which also starves the settle-back drain since the branch pre-empts STEADY). **Signature: periodic multi-frame content JUMPS (skips), never a
 repeated/duplicate frame.** Diagnostic: `genlock_dropped_due`/`genlock_relocks` counters (the
-periodic `genlock-fifo audit` log line), or (new, #726) `src/presentation_cadence.rs`'s
+periodic `genlock-fifo audit` log line), or (new, #726) `vstack:cambox/src/presentation_cadence.rs`'s
 `other_steps`/irregular-jump buckets on a REAL (jitter-tolerant, see the recording-decode skill's
 own #726 note) cadence read.
 
@@ -1349,7 +1353,7 @@ recording window).
 
 **UPDATE (2026-07-13) — Candidate A CONFIRMED + fix implemented, one residual gap found.** Live
 data conclusively showed A (uneven hold-then-jump, `duplicate_steps=0` on clean windows — B ruled
-out). Fix in `obs-source.c`'s STEADY branch (mirrored in `src/probe/genlock.rs`
+out). Fix in `obs-source.c`'s STEADY branch (mirrored in `vstack:cambox/src/probe/genlock.rs`
 `ReleaseCadence::tick`): when `genlock_source_is_integer_multiple(source, canvas_interval)` detects
 the source runs at an integer multiple N>=2 of the canvas rate (derived from the front-2-queue
 stamp delta, NOT arrival timing), mature every frame up to `boundary + interval/2` and present the

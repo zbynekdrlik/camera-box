@@ -1,6 +1,5 @@
 ---
 paths:
-  - "scripts/lib/dantesync-gate.sh"
   - "scripts/dantesync-*.sh"
   - "scripts/drift-guard.sh"
   - "scripts/netcfg-audit.sh"

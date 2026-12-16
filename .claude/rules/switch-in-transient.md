@@ -1,11 +1,11 @@
 ---
 paths:
-  - "src/switch_in_transient.rs"
+  - "scripts/switch_schedule.py"
 ---
 
 # Switch-in transient classifier (issue 1144) — a fail-closed excusal that must never hide real loss
 
-`src/switch_in_transient.rs` is a PURE crate-root classifier the imag per-segment content sweep
+`vstack:cambox/src/switch_in_transient.rs` is a PURE crate-root classifier the imag per-segment content sweep
 (`recording-verdict.rs`) calls to recognize an imag NDI-receiver **spin-up transient**: burns
 missing for ~10 s right after the imag program cuts to a camera, then clean. A classified transient
 is ATTRIBUTED to the cold-cut measurement (excused from `imag_overall_pass`) instead of failing the
@@ -65,4 +65,4 @@ positive test fails against it), then the real impl (`[green]`).
 
 ## Router entry (moved from CLAUDE.md, issue 1552)
 
-- Switch-in transient classifier (issue 1144, REPORT-ONLY): `src/switch_in_transient.rs` recognizes an imag NDI-receiver spin-up transient (a dense leading burn-loss burst that recovers after a program cut) so the imag per-segment sweep ATTRIBUTES it to cold-cut instead of failing the content gate — FAIL-CLOSED (never excuse a few-drop/half-window-dead/mid-window/sparse/non-recovering/frozen/independent-stuck shape); folds ONLY through the report-only content seam; n=1 calibrated → the constants MUST be re-validated against the item-2 sick-camera run before the flip, never widened so a red passes → `.claude/rules/switch-in-transient.md` (auto-loads on its `paths:`)
+- Switch-in transient classifier (issue 1144, REPORT-ONLY): `vstack:cambox/src/switch_in_transient.rs` recognizes an imag NDI-receiver spin-up transient (a dense leading burn-loss burst that recovers after a program cut) so the imag per-segment sweep ATTRIBUTES it to cold-cut instead of failing the content gate — FAIL-CLOSED (never excuse a few-drop/half-window-dead/mid-window/sparse/non-recovering/frozen/independent-stuck shape); folds ONLY through the report-only content seam; n=1 calibrated → the constants MUST be re-validated against the item-2 sick-camera run before the flip, never widened so a red passes → `.claude/rules/switch-in-transient.md` (auto-loads on its `paths:`)

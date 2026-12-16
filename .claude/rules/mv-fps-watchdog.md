@@ -3,8 +3,6 @@ paths:
   - "scripts/mv-fps-alert-watchdog.sh"
   - "scripts/lib/mv-fps-health.sh"
   - "scripts/lib/mv-fps-preflight.sh"
-  - "src/mv_audit.rs"
-  - "src/bin/mv-fps-gate.rs"
   - "systemd/mv-fps-alert-watchdog.*"
   - "tests/harness_mv_fps_preflight_1091.rs"
   - "vendor/obs-studio/libobs/obs-display-budget.h"
@@ -21,15 +19,15 @@ The Multiview render-cadence stack has THREE layers, don't conflate them:
    `floor = obs_multiview_floor_fps(target)` = `target − MULTIVIEW_AUDIT_FLOOR_TOLERANCE_FPS`,
    clamped ≥0, at EVERY render area. target = `canvas/effective_divisor`, the ~30fps-cell rate the
    projector actually renders at (#776). In `obs-display-budget.h`, byte-mirrored in
-   `src/mv_audit.rs::mv_floor_fps`. **#1212 retired the issue-1110 render-area report-only sentinel:**
+   `vstack:cambox/src/mv_audit.rs::mv_floor_fps`. **#1212 retired the issue-1110 render-area report-only sentinel:**
    the floor is now AREA-INDEPENDENT (strih's 4K MV holds median 30fps — mined 29.8–30.0 in every
    window — so floor 28 is achievable at 4K; the issue-1110 premise that 4K "can't hold 30fps" came
    from a single collapsed-state observation window). The bursty single-sample noise the sentinel
    papered over now lives in the GATE (layer 2, median window), not in an un-gated area class. The
    `cx=`/`cy=` fields stay on the printed line for observability. Changing the floor is a VENDORED-C
    change (CI-first-compile + lock-step anchors, per `vendored-libobs-change-safety.md`).
-2. **PARSE/GATE (#771; median #1212):** `src/mv_audit.rs` (default features) parses the line
-   + `gate_log`; `src/bin/mv-fps-gate.rs` reads a log on stdin/arg → exit `0`=all-above-floor /
+2. **PARSE/GATE (#771; median #1212):** `vstack:cambox/src/mv_audit.rs` (default features) parses the line
+   + `gate_log`; `vstack:cambox/src/bin/mv-fps-gate.rs` reads a log on stdin/arg → exit `0`=all-above-floor /
    `1`=below-floor / `2`=no-samples. **#1212: `gate_log` judges the MEDIAN `rendered_fps` over each
    projector's most recent `MV_GATE_MEDIAN_WINDOW` (=12, ~60 s) samples, not one latest sample** — a
    multiview render is bursty (individual samples dip into the teens inside a median-30 window), so a
@@ -173,11 +171,11 @@ could decouple the prep from the draw or cut the base 4K composite cost).
 **Verdict-cadence safety (verified before touching the cadence — the load-bearing check).** Reducing
 `frame_id` from once-per-DRAW (recorded step ~3, `burn_render_step:3` in old fixtures) to once-per-TICK
 (step ~1) is SAFE for every node: **strih/stream** use `node_render_step == 1` gap-ignore
-(`src/bin/recording-verdict.rs::node_render_step` returns a hardcoded `1` — the strih burn is a
+(`vstack:cambox/src/bin/recording-verdict.rs::node_render_step` returns a hardcoded `1` — the strih burn is a
 free-running render tick with an irregular step the verdict must NOT charge; forward gaps are
 unconditionally ignored, so a smaller step is inert; only a delivered frame with NO readable burn or a
 BACKWARD jump faults, and per-tick stamping stays monotonic → no backward jump). **imag** derives its
-step from the data (`src/imag_tick_gate.rs::calibrate_burn_step` → `burn_step_contiguity`) AND its
+step from the data (`vstack:cambox/src/imag_tick_gate.rs::calibrate_burn_step` → `burn_step_contiguity`) AND its
 per-frame content gate is report-only (`imag-leg-report-only.md`, imag leg flows 0/76) → it adapts and
 cannot flip a verdict. **Holds** (`burn_hold.rs` MAX_HOLD_FRAMES=4) detect a repeated id on a genuinely
 repeated frame; strih records 1:1 so per-tick stamping creates no false holds. If you ever change the
@@ -246,7 +244,7 @@ mv_top1=<sanitized-name>:<ms> mv_top2=<sanitized-name>:<ms>`.
 - **Deferred (not dropped):** a per-cell "had a NEW async frame this tick" count needs a source-
   internal field (`async_update_texture`) exposed via a new accessor; the per-cell CPU sum already
   bounds the upload cost, so it was left as a follow-up candidate.
-- **Verify a further token/field the same way:** the pure parser add is in `src/mv_audit.rs`
+- **Verify a further token/field the same way:** the pure parser add is in `vstack:cambox/src/mv_audit.rs`
   (optional `Option<>` fields, unknown-key tolerant); the FRONTEND↔libobs chain is guarded by
   the obs repo's `mv_audit_emit.rs`'s `render_display_and_frontend_carry_the_per_cell_instrumentation_1260` test
   (std-only, reads the vendored source files — it also guards that preview + program

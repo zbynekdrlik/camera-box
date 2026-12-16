@@ -113,9 +113,9 @@ move. Do this alongside the count sweep, which only proves literal counts.
 ## Raising a shared formula constant (a `PHASE_SYNC_FLOOR_MS`-style floor/cap) breaks EVERY hardcoded literal test expectation that assumed the old value -- across BOTH languages (#707)
 
 Several "pure kernel" constants in this repo are deliberately duplicated across THREE places:
-the Rust kernel (`src/phase_sync.rs`, `vstack:av/marker/src/qpsk_marker.rs`, ...), a CLI-boundary parity-check test
+the Rust kernel (`vstack:cambox/src/phase_sync.rs`, `vstack:av/marker/src/qpsk_marker.rs`, ...), a CLI-boundary parity-check test
 file that pins the SAME numeric vectors the kernel's own unit tests use
-(`tests/harness_phase_sync_gate.rs` etc.), and a Python mirror + its own pytest suite
+(`vstack:cambox/tests/harness_phase_sync_gate.rs` etc.), and a Python mirror + its own pytest suite
 (`scripts/phase_sync_calibrate.py` / `tests/python/test_phase_sync_calibrate.py`). Changing the
 constant's VALUE (not just its doc comment) means every one of those three layers has hardcoded
 LITERAL expected offsets computed from the OLD value, and all of them go RED the moment the
@@ -123,8 +123,8 @@ constant changes -- not because the fix is wrong, but because the fixture data i
 
 **Before bumping a shared constant like this, grep for the constant name across the WHOLE repo**
 (`grep -rn CONST_NAME --include=*.rs --include=*.py`), not just the two files that define it --
-`#707` needed literal updates in `src/phase_sync.rs`'s OWN test module, `src/bin/phase-sync-gate.rs`'s
-doc-comment JSON examples, `tests/harness_phase_sync_gate.rs` (5 tests), AND
+`#707` needed literal updates in `vstack:cambox/src/phase_sync.rs`'s OWN test module, `vstack:cambox/src/bin/phase-sync-gate.rs`'s
+doc-comment JSON examples, `vstack:cambox/tests/harness_phase_sync_gate.rs` (5 tests), AND
 `tests/python/test_phase_sync_calibrate.py` (the `ApplyLatencyHappyPath`/`ApplyLatencyRollback`
 direct-call tests AND the `TestCLI` tests that mock the compiled gate binary's return value with
 old-floor literals like `{"NDI cam5": 3, "NDI cam1": 13}`). Missing any ONE of these means `cargo
@@ -440,7 +440,7 @@ genlock_parity UNKNOWN  (cross-box genlock parity INCOMPLETE — read [stream=..
 ```
 
 Same response as the DRIFT variant above: this is rig-state, not your diff (confirmed here by a
-PR touching ONLY `src/av_sync_dock.rs`/its tests/the C++ mirror header — nothing genlock/version-
+PR touching ONLY `vstack:cambox/src/av_sync_dock.rs`/its tests/the C++ mirror header — nothing genlock/version-
 pin related). Do NOT touch win-\* MCP yourself if the dispatch says the rig is mid a live
 measurement you must not disturb — that is exactly what's blocking the automated populate step.
 Leave the PR open, comment the evidence on the ticket, and let whoever owns the rig moment (the
@@ -643,13 +643,13 @@ Flipping a report-only seam back to blocking (or vice versa) means EVERY pre-exi
 asserted the OLD JSON shape (`gates_overall_pass: false`, a "report-only" gate string, an
 unaffected exit code) now describes wrong behavior — the `bf12c1b84`/#889 precedent already
 documents finding and fixing these INSIDE the one file that owns the seam
-(`src/bin/recording-verdict.rs`). What that precedent under-warns about: **the SAME term can ALSO
+(`vstack:cambox/src/bin/recording-verdict.rs`). What that precedent under-warns about: **the SAME term can ALSO
 be exercised through a completely SEPARATE test file that spawns the compiled binary as a
-subprocess** (this repo's `tests/recording_verdict_merge_gate_exit_code.rs`, which proves the REAL
+subprocess** (this repo's `vstack:cambox/tests/recording_verdict_merge_gate_exit_code.rs`, which proves the REAL
 `recording-verdict --merge-partials` PROCESS exits non-zero — a different assertion surface than
 the in-process `#[cfg(test)] mod tests` block, see that file's own doc comment for why the
 subprocess form exists). A `grep -n "gates_overall_pass\|<json-field-name>"
-src/bin/recording-verdict.rs` alone missed it entirely on the first pass; CI's `Test` job caught it
+vstack:cambox/src/bin/recording-verdict.rs` alone missed it entirely on the first pass; CI's `Test` job caught it
 on the SECOND push, costing a full CI round-trip that a repo-wide grep would have caught for free.
 
 **Before declaring a `gates_overall_pass()` re-arm complete:** `grep -rln "<the JSON field name>"

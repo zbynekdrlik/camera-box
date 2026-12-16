@@ -1,8 +1,6 @@
 ---
 paths:
-  - "src/asrc_timecode_step_bench.rs"
-  - "src/asrc_timecode_pending_bench.rs"
-  - "src/asrc_timecode_bench.rs"
+  - "vendor/obs-studio/libobs/media-io/asrc-compensator.*"
 ---
 
 # The issue-1381 wall-step, relabel and pending two-clock benches
@@ -11,7 +9,7 @@ Split out of `asrc-bench-harness.md` (it had reached ~1000 lines, ROZHODNUTÉ 59
 compensator pieces these benches exercise (the placement re-seed, the beyond-cap backstop) stay there,
 in its issue-1381 section; the receiver decisions they drive are in `genlock-audio-pairing.md`.
 
-**The two-clock bench** `src/asrc_timecode_step_bench.rs` (a `#[path]` child of
+**The two-clock bench** `vstack:cambox/src/asrc_timecode_step_bench.rs` (a `#[path]` child of
 `asrc_timecode_bench.rs`) replays the step with a sender that follows by a jump, a catch-up burst,
 or never.
 
@@ -56,7 +54,7 @@ or never.
     proves no false relabel on the model; the shipped C branch is pinned by the lift harness.
   - The rate estimate stays within ±5 ppm through a joint relabel's one short block (asserted;
     0.000 ppm measured).
-- **Slice 2 (design 5901213031): the pending-relabel bench** `src/asrc_timecode_pending_bench.rs`
+- **Slice 2 (design 5901213031): the pending-relabel bench** `vstack:cambox/src/asrc_timecode_pending_bench.rs`
   (a `#[path]` child of the step bench). It uses the same `Obs` replay, which mirrors the ingest's
   pending start + timeline continuation, the relabel-pending count and the booking before the
   placement decision.
@@ -144,4 +142,4 @@ or never.
 
 ## Router entry (moved from CLAUDE.md, issue 1552)
 
-- The issue-1381 wall-step, relabel and pending-relabel two-clock benches (`src/asrc_timecode_step_bench.rs` + `src/asrc_timecode_pending_bench.rs`: the sender that follows / catches up / never follows, the grid positions of a one-slot step, the late and jittered late follows counted from the follow on, split out of the ASRC bench harness rule) → `.claude/rules/asrc-timecode-step-bench.md` (auto-loads on its `paths:`)
+- The issue-1381 wall-step, relabel and pending-relabel two-clock benches (`vstack:cambox/src/asrc_timecode_step_bench.rs` + `vstack:cambox/src/asrc_timecode_pending_bench.rs`: the sender that follows / catches up / never follows, the grid positions of a one-slot step, the late and jittered late follows counted from the follow on, split out of the ASRC bench harness rule) → `.claude/rules/asrc-timecode-step-bench.md` (auto-loads on its `paths:`)

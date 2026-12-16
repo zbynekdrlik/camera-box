@@ -8,6 +8,10 @@ description: >
 
 # E2E Zero-Loss Testing
 
+**Since issue 1599 the capture program, the probes and their tests live in vstack's `cambox/`.** A
+`vstack:cambox/…` path, `--features probe`, `--lib` or `--bin` command below runs in a vstack clone;
+this repo only pins the release (`.claude/rules/capture-pinned-release.md`).
+
 ## Acceptance Criteria — HARD BAR
 
 **Never claim "zero loss / stable latency" without this complete proof.**
@@ -51,7 +55,7 @@ Past claims of "everything works, zero loss, low latency" were untrustworthy/fal
   `frame_id,gen_ts_ns,flip_ts_ns,cam1_strih_ms,strih_stream_ms,cam1_stream_ms`
   (defaults to `latency-per-frame.csv` BESIDE the `--json` summary — the JSON's own directory,
   NOT `--out-dir` — whenever `--json` is given, so it sits next to the summary). Column contract
-  = `LatencyCsvRow::HEADER` in `src/probe/recording_latency.rs` (single source of truth; the
+  = `LatencyCsvRow::HEADER` in `vstack:cambox/src/probe/recording_latency.rs` (single source of truth; the
   Python plotter asserts it equals its `EXPECTED_HEADER` via a cross-boundary test).
 - Each hop is paired WITHIN one stream frame (co-located burns, same as `chain_hop_samples_from_stream`),
   so the per-frame points MATCH the summary-stat hops — the CSV is the per-frame expansion, not a
@@ -102,7 +106,7 @@ not chain loss.
 **Painter MUST paint at the CAPTURE rate (#290).** The painter's tick rate must equal the capture
 rate or each painted id covers ≥1 extra camera frame and no per-frame timing resolves. The default
 is the pure `default_paint_fps(mode, capture_fps, presenter, paint_only, synth_ndi)` in
-`src/probe/run.rs`: **`--paint-only` is a REAL-presenter path** (`run_paint_only` → `run_painter` →
+`vstack:cambox/src/probe/run.rs`: **`--paint-only` is a REAL-presenter path** (`run_paint_only` → `run_painter` →
 `open_presenter` — it DOES open a presenter, the old comment claiming otherwise was wrong) so it
 defaults to the full `capture_fps` (60), NOT the sub-capture coverage 12. Only the fbdev single-box
 loopback gate + the presenter-less `--synth-ndi` keep the 12fps coverage default. Under KMS the
@@ -115,7 +119,7 @@ painter is vblank-locked at the monitor refresh (`--paint-fps` ignored); on the 
 (`tick = max(left_even, right_odd)`) was designed to resolve the 60→30 BEAT between a 60Hz painter
 and a 30fps camera. At 60fps painter + 60fps capture (#11) that beat is gone. The production
 zero-loss gate has since moved OFF the optical dual-QR read entirely onto the DIGITAL burn-ID
-sequence-contiguity check (`src/probe/burn_contiguity.rs` #186 + `recording_segments.rs::segment_continuity`
+sequence-contiguity check (`vstack:cambox/src/probe/burn_contiguity.rs` #186 + `recording_segments.rs::segment_continuity`
 #312, run across the whole active fleet) — so #310 and the re-gate-on-optical decision (#363) are
 both CLOSED. The dual-QR still emits per-frame unique ids (anti-blur), but it is no longer the gate;
 do NOT re-open the optical-vs-digital question unilaterally (see #95).
@@ -385,7 +389,7 @@ gates `is_zero()` alongside contiguity + `optical_undecodable`.
   canvas_w/2; each QR centered in its half; top-anchored at `top_margin` over `qr_size` tall) by the
   `dual_qr_gap()` helper, so painter and gate compute IDENTICAL rects. At default 1920×1080 / qr 700
   / tm 24 the column is x∈[840,1080), y∈[24,724). The gate iterates the SAME table:
-  - `src/colour_verify.rs` (default features — the JUDGEMENT, mutation-tested): sampler +
+  - `vstack:cambox/src/colour_verify.rs` (default features — the JUDGEMENT, mutation-tested): sampler +
     `classify_patch` (chromatic: Grayscale if chroma<`GRAYSCALE_CHROMA_MIN` / HueShift if hue
     err>30° / else Pass — neutral: NeutralTint if chroma>`NEUTRAL_CHROMA_MAX` / else Pass) +
     `summarize_node_colour` (strict-majority vote over sampled frames). A burn-covered patch is
@@ -402,7 +406,7 @@ gates `is_zero()` alongside contiguity + `optical_undecodable`.
     hue/chroma. Locked by `real_rig_dim_capture_passes_while_grayscale_and_dead_channel_fail`
     (2026-06-30 fixture) and `splitter_and_disk_incident_dim_capture_passes_post_recalibration_740`
     (2026-07-14 fixture, current rig baseline) with genuine sampled values.
-  - `src/probe/colour_sample.rs` (probe — the I/O glue): `node_burn_exclusions` +
+  - `vstack:cambox/src/probe/colour_sample.rs` (probe — the I/O glue): `node_burn_exclusions` +
     `extract_recording_colour_summary` (ffmpeg input-seek, N evenly-spaced RGB frames).
 - **#364 rig finding — why the column moved to the central gap:** the original BOTTOM-band scale
   (y=960..1080) was CROPPED off the bottom by the camera's framing of the cam2 monitor — it never
@@ -432,7 +436,7 @@ always the rig's two weakest chromatic patches even pre-incident, just with more
 OLD 40 floor. `imag` (a physically separate apparatus) never faltered, confirming it wasn't a code
 bug. Fixed by recalibrating `GRAYSCALE_CHROMA_MIN` 40→24 (same ~26% headroom ratio the old
 threshold held over ITS baseline), with the full dated evidence trail in the constant's own doc
-comment (`src/colour_verify.rs`). **Never loosen this threshold without equivalent dated,
+comment (`vstack:cambox/src/colour_verify.rs`). **Never loosen this threshold without equivalent dated,
 named-mechanism evidence** — see the #740 GitHub thread + the doc comment for the full playbook.
 
 **Diagnostic technique — building a chroma timeseries from historical local runs (reusable for
@@ -514,7 +518,7 @@ scripts/rig-mode.sh event    # rig BACK to clean broadcast (stop QR + print OBS 
   on the live broadcast). PROD genlock latency is the per-source DistroAV UI int (prod=3 ms),
   unchanged by the burn toggle.
 
-**Burn run_ids are the single source of truth** in `src/probe/recording_latency.rs`
+**Burn run_ids are the single source of truth** in `vstack:cambox/src/probe/recording_latency.rs`
 (`BURN_RUN_ID_STRIH=911002`, `BURN_RUN_ID_STREAM=911004`, `BURN_RUN_ID_CAM1=911001`), mirrored by
 the box host role in `scripts/obs_burn_filter.py`. **Post-#257 there is NO `OBS_BURN_*` env at
 all** — the burn is the per-source `genlock_burn` bool flipped over OBS WebSocket, so the old #246
@@ -710,7 +714,7 @@ three signals instead of guessing:
    but `sent` << `captured` = the emit path fell behind capture** (frames captured, never emitted).
    That is the loss layer. The box's OWN `#707 genlock emit-gate SKIPPED …` diagnostic names the exact
    mechanism (the genlock emit gate leaps past boundary intervals on a clock discontinuity / stalled
-   poll). `src/emit_rate_ring.rs` (prong 1) pins the exact 1s bucket — but see the deploy gotcha below.
+   poll). `vstack:cambox/src/emit_rate_ring.rs` (prong 1) pins the exact 1s bucket — but see the deploy gotcha below.
 3. **NDI SDK internal** — only if LINK clean AND emit≈capture (no box deficit) yet strih still froze.
 
 **Confounds that fooled the first read (be honest, don't overstate):**
@@ -724,12 +728,12 @@ three signals instead of guessing:
   3 cores) — a logging-CPU feedback loop that WORSENS the emit stall (filed #752). Suspect it whenever
   a box shows rsyslogd/journald high in `ps` during an emit deficit.
 
-## GOTCHA — the E2E harness does NOT deploy the main `camera-box` binary; new `src/main.rs` instrumentation won't be on the boxes after an E2E run
+## GOTCHA — the E2E harness does NOT deploy the main `camera-box` binary; new `vstack:cambox/src/main.rs` instrumentation won't be on the boxes after an E2E run
 
 `recording-e2e.sh` `[2/8]`/`[2b/8]` deploys + runs the **burn binary** (`camera-box-burn-<RUN_ID>.service`
 from `USE_PREBUILT_PROBE_DIR`) and `systemctl restart camera-box` — but the restarted service is the
 **INSTALLED `/usr/local/bin/camera-box`** (the production build), NOT a HEAD build. So a change to
-`src/main.rs` / any lib the main binary uses (e.g. the #707 `src/emit_rate_ring.rs` emit-1s report) is
+`vstack:cambox/src/main.rs` / any lib the main binary uses (e.g. the #707 `vstack:cambox/src/emit_rate_ring.rs` emit-1s report) is
 CI-green but **NOT present on the cam boxes after an E2E gate run** — verify with
 `strings /usr/local/bin/camera-box | grep <your-new-log-string>` (0 = not deployed). To exercise
 main-binary instrumentation on the rig you must fleet-deploy camera-box (`scripts/deploy-fleet.sh` /
@@ -739,7 +743,7 @@ deploy updates; the cam-box main binary is a DIFFERENT artifact on a DIFFERENT d
 ## Painter ground-truth CSV lifecycle + recording orphan guard (#355 / #359)
 
 **frame-probe writes the painter ground-truth `/tmp/painter.csv` ONLY on its clean `--duration-secs`
-self-exit** (`src/probe/run.rs`: the main thread waits out `cfg.duration`, signals stop, joins, THEN
+self-exit** (`vstack:cambox/src/probe/run.rs`: the main thread waits out `cfg.duration`, signals stop, joins, THEN
 `std::fs::write(paint_log)`). So a painter `pkill`'d early NEVER writes a fresh CSV. `recording-e2e.sh`
 must therefore (#359): (1) `rm -f /tmp/painter.csv` on the painter box BEFORE launch (no stale
 leftover survives); (2) NOT kill the painter at `[7/8]` — instead WAIT for its self-exit
@@ -893,7 +897,7 @@ is Phase-2, a DistroAV burn-filter change held off the 2.5h windows-genlock buil
 - **Harness (drives the rig, supervisor — NOT this verdict code):** sequential
   `SetCurrentProgramScene` switch to each active cambox over strih OBS WS, logging
   `(cambox, switch_wall_ns)`; ONE continuous stream recording. Writes the switch-schedule JSON.
-- **Verdict (CI-testable, `src/probe/recording_segments.rs` + `recording-verdict`):**
+- **Verdict (CI-testable, `vstack:cambox/src/probe/recording_segments.rs` + `recording-verdict`):**
   `recording-verdict --stream <rec> --switch-schedule <schedule.json>` partitions the decoded
   stream frames into per-cambox windows by burn `gen_ts_ns ∈ [start_ns,end_ns)` (minus a 1s
   transition guard on EACH boundary — `--switch-guard-ns`), runs the per-window painted-tick
@@ -923,7 +927,7 @@ recur on a NEW per-node metric someone adds to the ALL-CAMBOX sweep: `burn_unrea
 expected_count[cam] × (fraction of the recording OTHER camboxes were on program)`, i.e.
 `expected_count[cam]` sits near the WHOLE recording's frame count instead of near
 `present_count[cam]`. The fix pattern (`scope_camera_window_to_own_schedule`,
-`src/bin/recording-verdict.rs`): reuse the SAME `frame_gen_ts_anchor` + `place_frame_in_window`
+`vstack:cambox/src/bin/recording-verdict.rs`): reuse the SAME `frame_gen_ts_anchor` + `place_frame_in_window`
 the #312 sweep already uses to restrict the new metric's window to that camera's own schedule
 window(s) — never invent a second attribution scheme, or the two gates can disagree. Duration-floor
 / optical-undecodable-rate style metrics (`optical_span_facts`) should usually stay
@@ -1019,7 +1023,7 @@ expected direction at all (see #286's 2026-07-09 re-verification comment for the
 
 **#286's own Verify criterion needs a DIFFERENT metric: `strih_burn.gen_ts_ns − camera_burn.gen_ts_ns`
 (the DELIVERY latency, which DOES include the genlock receiver hold)** — this is exactly what
-`src/probe/recording_latency.rs::n_camera_strih_samples` / `n_camera_median_latency_ms` already
+`vstack:cambox/src/probe/recording_latency.rs::n_camera_strih_samples` / `n_camera_median_latency_ms` already
 compute (doc comment: *"the #286 phase-sync measurement input to `compute_phase_sync_offsets`"*,
 2 unit tests). Before claiming ANY #286 phase-sync re-verification proves or disproves the fix,
 confirm which of the two quantities is actually being read — `all_cambox_latency`/
@@ -1332,7 +1336,7 @@ The recording-verdict has TWO independent layers; know which you are touching:
 
 **The safe seam:** re-classifying an id `RealDrop`↔`BurnUnreadable` in `classified` changes the HEADLINE COUNT but NEVER `is_zero()` (a BURN-UNREADABLE id is still in `missing_ids` → still non-contiguous → still FAILs). So an over-count fix that ONLY edits `classified[].kind` and NEVER touches `missing_ids` **cannot create a false ZERO**. This is how #356 was made strict-safe. If you ever need to make a node PASS, you must change `missing_ids` — that is the dangerous path, gate it hard.
 
-**#356 cross-recording reconciliation** (`src/burn_reconcile.rs`, pure kernel): in the shared verdict loop, for the cam1 node only and only when `strih_data.is_some()`, a cam1 id classified `RealDrop` from the clean upstream STRIH recording that IS decoded in the DOWNSTREAM stream recording (`burn_ids_in(stream_frames, burn_cam1_run_id)`) was proven delivered → downgrade to `BurnUnreadable`. SAFETY: an id absent from the stream recording (genuine loss OR 30fps-decimated) is NEVER downgraded — stays `RealDrop`. Gate on `strih_data.is_some()` is load-bearing: without it cam1 falls back to reading the stream recording itself and every id is vacuously "present" → mass false downgrade.
+**#356 cross-recording reconciliation** (`vstack:cambox/src/burn_reconcile.rs`, pure kernel): in the shared verdict loop, for the cam1 node only and only when `strih_data.is_some()`, a cam1 id classified `RealDrop` from the clean upstream STRIH recording that IS decoded in the DOWNSTREAM stream recording (`burn_ids_in(stream_frames, burn_cam1_run_id)`) was proven delivered → downgrade to `BurnUnreadable`. SAFETY: an id absent from the stream recording (genuine loss OR 30fps-decimated) is NEVER downgraded — stays `RealDrop`. Gate on `strih_data.is_some()` is load-bearing: without it cam1 falls back to reading the stream recording itself and every id is vacuously "present" → mass false downgrade.
 
 **Any change in `build_and_print_verdict` applies to BOTH fused and merge** — `merge_of_partials_reproduces_the_fused_verdict` asserts the two JSONs are byte-identical. So (a) never make the merge path diverge from fused, and (b) that test's synthetic `window(n, with_stream, cam1_gap_at)` data must stay self-consistent: a cam1 gap that is present downstream is NOT a real drop under #356, so to test a GENUINE real drop inject the gap into BOTH the strih and stream `window()` calls (`Some(g)` on both).
 
@@ -1411,9 +1415,9 @@ NDI cam7` (the raw strih inputs; #753 fleet growth 6→7 extended this).
 (e.g. sensor temporarily settling). Fail-closed: < 2 successful samples also = FROZEN.
 
 **Components:**
-- `src/frozen_camera.rs` — pure Rust decision (`frozen_cameras(&timelines, threshold)`),
+- `vstack:cambox/src/frozen_camera.rs` — pure Rust decision (`frozen_cameras(&timelines, threshold)`),
   unit-tested with `cargo test --lib frozen_camera`.
-- `src/bin/frozen-camera-gate.rs` — thin CLI binary (default features, no probe deps): reads
+- `vstack:cambox/src/bin/frozen-camera-gate.rs` — thin CLI binary (default features, no probe deps): reads
   per-camera hash timeline as JSON from stdin, exits 0 (PASS) or 1 (FROZEN + names).
 - `scripts/frozen-camera-gate.py` — Python OBS-WS harness: connects to strih, captures
   `--samples` screenshots at `--cadence` seconds, builds the timeline, calls the Rust binary.
@@ -1612,7 +1616,7 @@ supervisor re-decode of 572001 is the real proof.** The honest gate uses RUN-LEN
   own DRM dumb buffers) — on `Drop` (painter self-exit), releasing DRM master lets the kernel's
   fbdev-emulation client regain the CRTC and reveal whatever `/dev/fb0`'s UNMANAGED memory last
   held (a prior `VsyncFb` fallback write, or camera-box's own `--display` module's last frame).
-  Fixed: `KmsPresenter::Drop` now blanks `/dev/fb0` BEFORE releasing master/fbcon (`src/fb_blank.rs`
+  Fixed: `KmsPresenter::Drop` now blanks `/dev/fb0` BEFORE releasing master/fbcon (`vstack:cambox/src/fb_blank.rs`
   + `probe::fb::blank_fbdev`). Live-verified 3 ways (CI E2E gate showing the tail genuinely
   undecodable not frozen, `/tmp/painter.log` logging the blank firing, and a full manual
   restart-survival re-dispatch showing neither before/after run reproduces it). This is the SAME
@@ -1745,7 +1749,7 @@ render that reaches the recording — so the DistroAV burn filter's `frame_id` c
 (`vendor/distroav/src/ndi-burn-filter.cpp`, bumped every `video_render` call) advances TWICE per
 recorded output frame. This is DIFFERENT from strih's own free-running burn (#360, an IRREGULAR
 render-tick step gap-ignored entirely) — imag's step is a clean, reproducible 2, so
-`node_verdict_for_imag` (`src/bin/recording-verdict.rs`) models it with the decimation-aware
+`node_verdict_for_imag` (`vstack:cambox/src/bin/recording-verdict.rs`) models it with the decimation-aware
 excess-gap check (`camera_box::imag_tick_gate::burn_step_contiguity`, `IMAG_BURN_RENDER_STEP = 2`)
 instead: a forward gap of exactly 2 is expected, a LARGER gap still charges the excess as a real
 drop. The optical cam2 tick stays the unchanged hard 1:1 proof. This is a Rust-only fix — the
@@ -1888,7 +1892,7 @@ methods:**
 1. **SSH `hostname` on all 6 boxes directly**: `10.77.9.61`=`CAM1`, `.62`=`CAM2`, `.63`=`CAM3`,
    `.64`=`CAM4`, `.65`=`CAM5`, `.66`=`cam6` — i.e. box IP N has hostname `CAMN` (or `camN`), no
    reshuffle.
-2. **`os_hostname()` (src/main.rs) feeds the NDI sender name directly** (`vstack:av/ndi/src/ndi.rs`: sender =
+2. **`os_hostname()` (vstack:cambox/src/main.rs) feeds the NDI sender name directly** (`vstack:av/ndi/src/ndi.rs`: sender =
    `<hostname> (usb)`) — so box camN broadcasts NDI name `CAMN (usb)`, confirmed by the ORIGINAL
    (correct, still-standing) "strih NDI Input -> Camera Mapping (INVERTED)" table earlier in the
    genlock skill: `NDI src "CAM1 (usb)" == real camera CAM1 (10.77.9.61)`.
@@ -1916,7 +1920,7 @@ the box — always re-derive from the CURRENT `CAMBOX_SWEEP` value + a live `Get
 When `copies`/`gaps` look elevated or growing across a run, don't guess — run this triage in order
 (each step rules out one whole class of cause; all three were needed to reach ground truth once):
 
-1. **Read `src/probe/recording_segments.rs::window_segment` + its unit tests first** — it is
+1. **Read `vstack:cambox/src/probe/recording_segments.rs::window_segment` + its unit tests first** — it is
    decimation-aware (`expected_step`), order-independent for `gaps` (#625), and windows are fully
    isolated (`prev_recorded` resets per window) — an accounting bug here would show as a FIXED
    pattern every run, not noisy per-run variance.
@@ -1957,7 +1961,7 @@ When `copies`/`gaps` look elevated or growing across a run, don't guess — run 
      watches the shared monitor continuously via cam1 regardless of which cambox strih's schedule
      had in program. Extract `RecordingFrame.tick` per frame from `imag-partial-<run>.json`
      (`"tick"` field = the JSON serialization of `RecordingFrame::tick`, already excludes node
-     burns — see `src/probe/recording.rs`), walk consecutive present ticks, count Δ0 in a ±15s
+     burns — see `vstack:cambox/src/probe/recording.rs`), walk consecutive present ticks, count Δ0 in a ±15s
      margin around the breach window (use the SAME `start_ns`/`end_ns` from `switch-schedule.json`,
      NOT a hand-picked wall-clock guess). A monitor-side event should burst imag's rate ABOVE its
      own baseline at that instant; no burst = the monitor almost certainly did NOT glitch there.
@@ -1973,7 +1977,7 @@ When `copies`/`gaps` look elevated or growing across a run, don't guess — run 
      including the #726 `presentation_cadence` per-window breakdown for free.** A hand
      re-derivation hits two silent traps: (1) `all_cambox_continuity`'s `SegmentFrame`s come from
      the **STREAM partial's `frames`, never strih's** (`segment_frames_from_recording(stream_frames,
-     ...)` in `src/bin/recording-verdict.rs` — a comment right above the `MERGE_ARGS` construction
+     ...)` in `vstack:cambox/src/bin/recording-verdict.rs` — a comment right above the `MERGE_ARGS` construction
      in `scripts/recording-e2e.sh` says so explicitly: "the all-cambox segmentation reads the
      SINGLE continuous stream recording's frames, carried in `stream=$STREAM_PARTIAL`"); reading
      strih's partial instead gets `frames`/`undecodable` right (both tolerant of the anchor) but
@@ -2007,7 +2011,7 @@ When `copies`/`gaps` look elevated or growing across a run, don't guess — run 
      JSON doesn't carry (e.g. the `presentation_cadence` breakdown below) — never hand-reimplement.
    - **Discriminator result (2026-07-13, #707) — the "balanced dup-then-catchup-skip" optical
      sampling-beat hypothesis is CONTRADICTED by the data.** `presentation_cadence`
-     (`src/presentation_cadence.rs`, #726) already computes the EXACT signature a phase-drift beat
+     (`vstack:cambox/src/presentation_cadence.rs`, #726) already computes the EXACT signature a phase-drift beat
      would produce: `paired_events` = adjacent `(duplicate, catchup)` pairs, i.e. `Δtick=0`
      IMMEDIATELY followed by `Δtick = 2×expected_step`. Recomputed all 5 available runs (50
      windows total) via the recipe above: **`paired_events=0` AND `catchup_steps=0` in EVERY
@@ -2051,7 +2055,7 @@ When `copies`/`gaps` look elevated or growing across a run, don't guess — run 
      + fixed (2026-07-13, #707).** Raw recordings for both spike runs were already purged (checked
      live on strih+stream via MCP — only sparse UNDECODABLE-classified pixel PNGs remain, none at
      the copy/gap frame indices), so pixel re-decode was impossible. Instead: the QR wire format
-     (`src/probe/payload.rs`) carries a CRC32-checked `(run_id, frame_id, gen_ts_ns)`, and the
+     (`vstack:cambox/src/probe/payload.rs`) carries a CRC32-checked `(run_id, frame_id, gen_ts_ns)`, and the
      painter's own ground-truth CSV (`painter-<run>.csv`, `tick,gen_ts_ns,flip_ts_ns`) logs every
      REAL refresh. Per `painter::paint_one_frame`, at refresh `T` with `gen_ts_ns=G_T`, BOTH Vernier
      halves (`vernier_ids(T)`) are re-stamped with `G_T` — so the full set of (frame_id, gen_ts_ns)
@@ -2062,7 +2066,7 @@ When `copies`/`gaps` look elevated or growing across a run, don't guess — run 
      checks).
    - **But every one of the 33+15 burst frames had exactly ONE optical payload (always the "held"
      half), never two** — root cause: the #207 fast/robust decode gate
-     (`decode_qr_luma_all_fast_then_robust_grouped_pathed`, now `src/probe/recording_decode.rs`) only ever checked
+     (`decode_qr_luma_all_fast_then_robust_grouped_pathed`, now `vstack:cambox/src/probe/recording_decode.rs`) only ever checked
      digital NODE BURNS before skipping the #202 robust tiled retry — never the dual-QR Vernier's
      own two-half completeness. A frame where the plain pass read the (easy, digital) burns fine
      but missed the actively-repainting Vernier half took the FAST path anyway, silently skipping
@@ -2082,7 +2086,7 @@ When `copies`/`gaps` look elevated or growing across a run, don't guess — run 
      is a product decision raised to the user on #707's own thread, not decided here.
    - **USER DECISION (2026-07-13): NO tolerance — every residual deviation gets its own documented
      reason instead. #707 EVENT-FORENSICS tooling built + fixture-tested the same day** (live
-     harvesting resumes once cam2's disk is fixed, #737): `src/residual_events.rs` (pure
+     harvesting resumes once cam2's disk is fixed, #737): `vstack:cambox/src/residual_events.rs` (pure
      module) locates a `Copy` event on every recorded-order adjacent tick repeat and a `Gap` event
      on a backward jump or a forward jump beyond `|Δ|>10` (this section's own outlier threshold,
      reused as the discriminator) — reported as `residual_events[]` on `CamboxSegment` /
@@ -2115,7 +2119,7 @@ When `copies`/`gaps` look elevated or growing across a run, don't guess — run 
      JSON and confirm they cluster in a plausible "several undecoded ticks" range rather than
      being genuinely huge/random. A locked regression test
      (`residual_gap_events_can_be_nonzero_while_authoritative_gaps_stays_zero_852` in
-     `src/probe/recording_segments.rs`) reproduces this exact shape synthetically so a future
+     `vstack:cambox/src/probe/recording_segments.rs`) reproduces this exact shape synthetically so a future
      change never wires `residual_events` into `pass`, nor "fixes" `gaps` to match it. The
      ACTUAL reason `overall_pass=false` on that run was the high `undecodable` itself — a
      chronic, physical camera shutter/focus/exposure decode-quality issue (see `#312`'s own
@@ -2156,7 +2160,7 @@ first frame after it are, by construction, ALWAYS inside the guard band on their
 reading back `None`. `crossed_window_boundary` only fires on `(Some, Some)` with differing window
 indices, so it could never fire for the exact case it exists to except.
 
-**Fix:** a new `raw_window_index()` (`src/probe/recording_segments.rs`) — the same schedule-
+**Fix:** a new `raw_window_index()` (`vstack:cambox/src/probe/recording_segments.rs`) — the same schedule-
 interval lookup `place_frame_in_window` does internally, minus the guard — replaces
 `place_frame_in_window` as `attribute_window_indices`'s placement source. `window_of` has exactly
 ONE consumer (`crossed_window_boundary`), so content attribution elsewhere is unaffected. New test
@@ -2221,7 +2225,7 @@ stay in `/tmp/recording-e2e-<run>/` on dev1 — check there BEFORE spending rig 
 repro; the evidence may already exist. Since issue 1395 only the newest 9 run dirs are kept
 (`scripts/lib/e2e-rundir-retention.sh`); copy a run out of /tmp to keep it longer.**
 
-**The fix** (`src/probe/burn_contiguity.rs` + `src/bin/recording-verdict.rs`): a NEW `window_of`
+**The fix** (`vstack:cambox/src/probe/burn_contiguity.rs` + `vstack:cambox/src/bin/recording-verdict.rs`): a NEW `window_of`
 parameter (computed by reusing the EXISTING `frame_gen_ts_anchor`/`place_frame_in_window` #706/#312
 already use, so it can never disagree with them) suppresses the backward-jump/decimation-excess
 classification ONLY when the previous and current present frame are CONFIRMED to sit in two

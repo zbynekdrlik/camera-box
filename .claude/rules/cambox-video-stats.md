@@ -1,11 +1,5 @@
 ---
 paths:
-  - "src/cambox_video_stats.rs"
-  - "src/cambox_video_http.rs"
-  - "tests/cambox_video_stats_1540.rs"
-  - "tests/harness_cambox_video_wiring_1540.rs"
-  - "tests/cambox_video_jumbo_1543.rs"
-  - "tests/cambox_video_input_1592.rs"
   - "scripts/capture-loss-alert-watchdog.sh"
   - "scripts/capture_loss_decision.py"
   - "tests/python/test_capture_loss_watchdog_1592.py"
@@ -64,7 +58,7 @@ served only loss counters, so nothing outside the box could tell. Top-level keys
   window (the 5-s block only runs when frames arrive).
 - Null until known. **Additive keys, schema stays 1**: dcontroller refuses a schema above 1
   (`dcontroller` `crates/server/src/video.rs` `schema_ok`), so a bump would blank every camera on its map.
-- Pinned by `tests/cambox_video_input_1592.rs` (the schema, the keys, the black bar, the main.rs wiring).
+- Pinned by `vstack:cambox/tests/cambox_video_input_1592.rs` (the schema, the keys, the black bar, the main.rs wiring).
 
 ### Who reads it
 

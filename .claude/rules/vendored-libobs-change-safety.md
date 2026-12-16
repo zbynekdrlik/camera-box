@@ -168,7 +168,7 @@ require that twin to diverge by VALUE.
 
 **Adding an audit-line-ONLY observability field (no API consumer) is the minimal choice — do NOT
 grow `obs_genlock_stats` for it (#1355).** A new `genlock-fifo audit '<src>':` key that only the
-post-deploy log read / `src/jitter_audit.rs` parser consumes (never the statusbar / bundle-state /
+post-deploy log read / `vstack:cambox/src/jitter_audit.rs` parser consumes (never the statusbar / bundle-state /
 LOCK-indicator) is printed straight from `source->genlock_<field>` at the `blog()` call, NOT routed
 through the shared `gs` snapshot and NOT added to `struct obs_genlock_stats`. The #1298 shared-fill
 rationale ("the line and `obs_source_get_genlock_stats` cannot disagree") applies ONLY to fields

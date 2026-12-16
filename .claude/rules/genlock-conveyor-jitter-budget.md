@@ -34,7 +34,7 @@ The constant lives in exactly TWO arithmetic copies kept byte-parallel (the #120
   `should_converge_phase` (the authority).
 - `vendor/obs-studio/libobs/obs-source.c` — `#define GENLOCK_N2_JITTER_BUDGET_NS 15000000ULL` +
   the `budget` line in `genlock_phase_converge_due`.
-- `src/probe/genlock.rs` `ReleaseCadence::should_converge_phase` is a pure DELEGATOR (no
+- `vstack:cambox/src/probe/genlock.rs` `ReleaseCadence::should_converge_phase` is a pure DELEGATOR (no
   arithmetic) — it inherits the change automatically, do NOT edit it.
 - Issue 1367 (ROZHODNUTÉ 5842640404): the SAME constant also budgets the shallow N==1 latch
   (`n1_shallow_latch_floor_frames` / `genlock_n1_shallow_latch_floor_frames`, the receive-time

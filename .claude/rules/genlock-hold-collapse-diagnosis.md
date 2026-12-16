@@ -3,7 +3,6 @@ paths:
   - "vendor/obs-studio/libobs/obs-source.c"
   - "vendor/distroav/src/ndi-output.cpp"
   - "scripts/av_sync_*.py"
-  - "scripts/skew*"
 ---
 
 # Genlock hold-collapse diagnosis (#1007/#1009, live 2026-08-07) — the −(latency) A/V signature

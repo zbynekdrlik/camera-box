@@ -1,8 +1,6 @@
 ---
 paths:
   - "vendor/obs-studio/frontend/**"
-  - "tests/prop_dialog_*.rs"
-  - "tests/obs_crash_handler_*.rs"
 ---
 
 # Vendored OBS FRONTEND crash-safety (`vendor/obs-studio/frontend/**`) — the `obs_data_get_json()` NULL class (#773)

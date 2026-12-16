@@ -1,12 +1,9 @@
 ---
 paths:
-  - "src/genlock_n2_grid_bench.rs"
-  - "src/probe/genlock_n2_tests.rs"
   - "tests/genlock_n2_grid_parity_1367.rs"
   - "vendor/obs-studio/libobs/obs-source.c"
   - "scripts/genlock_n2_grid.py"
   - "tests/python/test_genlock_n2_grid_twin_1367.py"
-  - "vstack:rig/core/tests/fixtures/genlock_n2_present_age_1367.tsv"
 ---
 
 # The grid-exact N>=2 conveyor (issue 1367 slice D1, design 5879332205)
@@ -155,7 +152,7 @@ older frame is still queued, and during a stall the queue runs empty, so most of
 underruns instead. cam3 (0.405 %) can exceed the 0.1 % budget; reported, NOT tuned —
 `GENLOCK_N2_AGE_BASE_NS` is one fleet constant and changing it is the main's call.
 
-The bench (`src/genlock_n2_grid_bench.rs`) replays the per-camera histograms, but its tail rates are
+The bench (`vstack:cambox/src/genlock_n2_grid_bench.rs`) replays the per-camera histograms, but its tail rates are
 an UPPER BOUND, not a prediction: it draws every FRAME's lag independently from a histogram that was
 sampled per TICK, and delivers in order, so each tail draw becomes a stall of its own. Its misses
 (early + holds + underruns) come out 2-8x the measured tail share (cam3: 1.94 % against 0.41 %;
@@ -189,7 +186,7 @@ release re-latches N) — not a regression: that regime drained deep sources bef
 ## Verification
 
 - Authority: the `genlock_grid` + `genlock_n2_grid` unit tests; the probe mirror's N>=2 tests are the
-  `#[path]` child `src/probe/genlock_n2_tests.rs` (`--features probe`). The probe sims tick on the
+  `#[path]` child `vstack:cambox/src/probe/genlock_n2_tests.rs` (`--features probe`). The probe sims tick on the
   per-second grid, up to 2 ms LATE, never early — the #401-era ±2 ms alternating slew puts every
   other tick 2 ms early, off the grid, which a real render tick never is.
 - Parity mutation proof: a scratch tree (`CARGO_MANIFEST_DIR` at compile time) with
@@ -220,7 +217,7 @@ Full-bundle genlock deploy on strih-snv AND the stream box (libobs changed; the 
 2. Three strih OBS restarts: every camera back on 67 each time; the stream A/V level inside one
    level across the restarts (spread < 5 ms at a constant cambox state); the restart matrix
    strih-obs kind 3/3 PASS.
-3. One hour: `n2_early` delta / ticks ≤ 0.1 % per camera (`src/jitter_audit.rs` reads it as
+3. One hour: `n2_early` delta / ticks ≤ 0.1 % per camera (`vstack:cambox/src/jitter_audit.rs` reads it as
    `delta_n2_early`) — cam3's measured tail share is 0.405 %, so it may exceed it; report, do not
    widen the base.
 4. Re-read the stream A/V level (expected video ≈ +10 ms later in common mode) and move the stream

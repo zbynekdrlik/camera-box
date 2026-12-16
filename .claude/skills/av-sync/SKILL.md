@@ -1,5 +1,9 @@
 # A/V-sync offset measurement (#188/#145) — cam2 QPSK marker → recording-verdict --av-sync
 
+**Since issue 1599 the capture program, the probes and their tests live in vstack's `cambox/`.** A
+`vstack:cambox/…` path, `--features probe`, `--lib` or `--bin` command below runs in a vstack clone;
+this repo only pins the release (`.claude/rules/capture-pinned-release.md`).
+
 Measures the video↔audio offset of the stream chain: cam2 paints the dual-QR AND emits a
 QPSK audio marker (norihiro-compatible, 442 Hz, CRC-4 payload) on its HDMI audio out; the
 marker is mic'd into the stream OBS "mbc" input; `recording-verdict --av-sync` decodes a
@@ -79,7 +83,7 @@ video dual-QR painter (`--paint-only --dual-qr`, no `--audio-marker` flags at al
 marker was ever emitted, so that recording's audio track carried no real marker and
 `cluster_offset_ms` (built to survive CRC-4 false decodes) could have locked onto a spurious
 cluster in program-audio noise. `rig-mode.sh test` now ALWAYS starts the marker alongside the
-painter (same process — src/probe/qpsk_emit.rs runs as a thread inside `frame-probe
+painter (same process — vstack:cambox/src/probe/qpsk_emit.rs runs as a thread inside `frame-probe
 --paint-only`) and VERIFIES its ALSA PCM is genuinely RUNNING before returning PASS (fail loud +
 kill the painter otherwise) — no more silent, unmeasured runs. The offset must be RE-measured
 with the emitter confirmed live before any number is trusted again.
@@ -109,7 +113,7 @@ with the emitter confirmed live before any number is trusted again.
    emitted markers at 30 fps recording), `latency_adjust_ms`.
 5. **A CG segment (the measurement clip, issue 1404):** the clip carries its own dual-QR tick and
    its own marker, so its A/V comes from the same recording with the CLIP's marker log and
-   `--av-run 911016` (`src/av_run_pairing.rs`; requires `--av-sync`; refused when the clip restarts
+   `--av-run 911016` (`vstack:cambox/src/av_run_pairing.rs`; requires `--av-sync`; refused when the clip restarts
    inside the cut, so cut inside one play). The painter path above never reads the clip's tick.
    The JSON gains `"av_run": 911016`. Details: `.claude/rules/measurement-clip.md`.
 
@@ -156,13 +160,13 @@ live 0-paired failure). `--av-cluster-tol-ms` tunes the window.
 ## #137 restart-survival gate — reuses this measurement, doesn't re-derive it
 
 An OBS stop→start can drift the offset by ~200-300ms and destroy lipsync with nothing
-automatic catching it. `src/av_restart_sync.rs` (`classify(before, after, tolerance_ms)`)
+automatic catching it. `vstack:cambox/src/av_restart_sync.rs` (`classify(before, after, tolerance_ms)`)
 is the strict PASS/FAIL/UNKNOWN kernel: feed it TWO `AvSyncMeasurement`s (straight off two
 `recording-verdict --av-sync` JSON reports — `av_offset_ms`/`matched`/`mad_ms`), it
 fails-closed to `Unknown` if either is untrustworthy (`matched < 8` or `mad_ms > 20.0` —
 double/1.33x this skill's own healthy-run numbers above), else `Fail`s a
 `|after-before| > tolerance_ms` (default 50ms — an order of magnitude below the reported
-200-300ms failure). The thin CLI is `src/bin/av-restart-sync-gate.rs`
+200-300ms failure). The thin CLI is `vstack:cambox/src/bin/av-restart-sync-gate.rs`
 (`av-restart-sync-gate before.json after.json [tolerance_ms]`, exit 0/1/2).
 
 `scripts/recording-e2e.sh` wires it as an OPT-IN step (`AV_RESTART_GATE=1`, default OFF —
@@ -196,7 +200,7 @@ skill just hasn't been migrated off the original MCP-FileWrite plan).
 
 **Correction (was wrongly claimed on #465's thread): the #398 A/V-sync dock does NOT read
 `av-sync-last.json`.** Checked the vendored dock source
-(`vendor/av-sync-dock/src/*.cpp,*.hpp`, `src/av_sync_dock.rs`) — it's a pure LIVE QPSK+QR decoder
+(`vendor/av-sync-dock/src/*.cpp,*.hpp`, `vstack:cambox/src/av_sync_dock.rs`) — it's a pure LIVE QPSK+QR decoder
 with zero file I/O. The ONLY real consumer of that JSON is drift-guard's best-effort facet.
 
 **The measure→apply→re-measure loop genuinely converges — proven live (2026-07-09, stream box):**
@@ -384,7 +388,7 @@ via the `codec_cvt_nid` check above). Before ever recommending (let alone applyi
 from a SINGLE run's number, pull at least 2-3 independent full-gate runs spread over the session and
 report the SPREAD, not just the latest value — a single-run recommendation risks overshooting or
 undershooting by the same margin the spread itself shows. Filed #733 to audit whether this is a real
-clustering-algorithm (`src/av_window.rs`) sensitivity issue (candidate multimodality, 33ms video-tick
+clustering-algorithm (`vstack:cambox/src/av_window.rs`) sensitivity issue (candidate multimodality, 33ms video-tick
 quantization interacting with the ±60ms `av_cluster_tol_ms` window) rather than a genuine physical
 drift.
 
@@ -420,7 +424,7 @@ tightened defaults (mad_ms 7-13ms is the new "healthy" reference), gather a genu
 (many runs across a wide time span), and look for correlation with anything observable before
 trusting an average — one night's 3 runs is still not enough.
 
-The LIVE dock's own `DOCK_CLUSTER_TOL_MS` (`src/av_sync_dock.rs`) was deliberately left at 60ms —
+The LIVE dock's own `DOCK_CLUSTER_TOL_MS` (`vstack:cambox/src/av_sync_dock.rs`) was deliberately left at 60ms —
 it's mirrored byte-for-byte into the vendored C++ dock and needs the ~150min genlock build cycle to
 verify safely. Filed #735 to evaluate it separately with the SAME tight-first-sweep methodology,
 against the live dock's own continuous-rolling candidate stream.
@@ -469,7 +473,7 @@ Clean up any `*verify*`/scratch `.py` you copy over when done.
 
 ## FAIL-CLOSED marker-coverage guard (#936) — `emit_ts_ns` is process-monotonic, use `frame_id` ranges instead of wall-clock
 
-`recording-verdict --av-sync` (`av_sync_from_recording`, `src/probe/av_sync_recording.rs`) pairs a
+`recording-verdict --av-sync` (`av_sync_from_recording`, `vstack:cambox/src/probe/av_sync_recording.rs`) pairs a
 recording's decoded AUDIO INDEX against the cam2 emit-log's `frame_id`s — with NO check, before
 #936, that the emit-log was actually alive during this recording. Live incident: the QPSK marker
 thread died silently ~24 minutes before a recording was made (see `vstack:av/marker/src/qpsk_marker.rs`'s marker
@@ -511,7 +515,7 @@ it is usually there for free and needs no new plumbing.
 
 ## QPSK marker thread can die silently mid-session (#936) — check `probe::qpsk_emit::QpskEmitter::death_reason()` if a marker log looks short
 
-Before #936, `QpskEmitter`'s emit thread (`src/probe/qpsk_emit.rs`) only `eprintln!`'d an
+Before #936, `QpskEmitter`'s emit thread (`vstack:cambox/src/probe/qpsk_emit.rs`) only `eprintln!`'d an
 unrecoverable ALSA write failure — the painter kept painting for the whole configured duration on
 a marker log that had silently stopped growing. Three independent live sessions the same night
 died after as little as 18s of a 220s+ run. Now: the thread records its death reason in a shared

@@ -51,7 +51,7 @@ OBS-log `HH:MM:SS.mmm`, midnight wrap) serves `scripts/rig-health-audit.py`. Bot
 ## KNOWN BLIND SPOT: the duplication-masked 50 -> 60
 
 A grabber that pads 50 -> 60 by DUPLICATION captures a clean 60. That needs per-frame content identity
-(`src/dup_cadence.rs`, the recording verdict), not a rate.
+(`vstack:cambox/src/dup_cadence.rs`, the recording verdict), not a rate.
 
 ## Proving it
 
