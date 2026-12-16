@@ -12,9 +12,8 @@ set -euo pipefail
 #
 # The knobs (one the box does not have is skipped; a write the kernel refuses shows up in the check):
 #   - every core: governor + EPP performance, scaling_min_freq = scaling_max_freq = the hardware maximum;
-#   - every idle state with an exit latency over RIG_AWAKE_MAX_EXIT_US disabled. 10 us keeps the plain
-#     halt (C1 / C1E, 1-10 us here): a core that may not even halt heats a fanless box into throttling,
-#     and a throttled core is slower than one that wakes in 2 us;
+#   - every C-state disabled, C1 and C1E too (owner, 16.12.2026: "c-states v biose vypnem a nespekulujem"):
+#     only POLL stays, the kernel's busy wait with no exit latency. A core never halts, whatever the BIOS allows;
 #   - USB and PCI runtime power management off;
 #   - PCIe link power saving (ASPM) off in every device's own link register. The kernel's policy knob alone
 #     is not the truth: the cameras' BIOS keeps ASPM to itself ("FADT indicates ASPM is unsupported"), the
@@ -28,7 +27,6 @@ set -euo pipefail
 # systemd/rig-awake.service. RIG_AWAKE_SYS points the tests at a fake /sys.
 
 SYS="${RIG_AWAKE_SYS:-/sys}"
-RIG_AWAKE_MAX_EXIT_US=10
 CPU="$SYS/devices/system/cpu"
 shopt -s nullglob
 
@@ -96,7 +94,7 @@ apply() {
     put "$(rd "$p/cpuinfo_max_freq")" "$p/scaling_min_freq"
   done
   for s in "$CPU"/cpu[0-9]*/cpuidle/state[0-9]*; do
-    [ "$(rd "$s/latency")" -le "$RIG_AWAKE_MAX_EXIT_US" ] || put 1 "$s/disable"
+    [ "$(rd "$s/name")" = POLL ] || put 1 "$s/disable"
   done
   put -1 "$SYS/module/usbcore/parameters/autosuspend"
   for f in "$SYS"/bus/usb/devices/*/power/control "$SYS"/bus/pci/devices/*/power/control; do put on "$f"; done
@@ -128,7 +126,7 @@ want() { # want VALUE LABEL FILE...: every file that exists reads VALUE
 }
 
 check() {
-  local p s f at n=0 ex="" states=0 links=0 lat unread=0
+  local p s f at n=0 ex="" states=0 links=0 name unread=0
   want performance "the CPU governor" "$CPU"/cpu[0-9]*/cpufreq/scaling_governor
   want performance "the CPU energy preference" "$CPU"/cpu[0-9]*/cpufreq/energy_performance_preference
   for p in "$CPU"/cpu[0-9]*/cpufreq; do
@@ -138,12 +136,11 @@ check() {
   n=0 ex=""
   for s in "$CPU"/cpu[0-9]*/cpuidle/state[0-9]*; do
     states=$((states + 1))
-    lat="$(rd "$s/latency")"
-    [[ "$lat" =~ ^[0-9]+$ ]] || { bad "an idle state cannot be read: $s"; continue; }
-    [ "$lat" -le "$RIG_AWAKE_MAX_EXIT_US" ] || [ "$(rd "$s/disable")" = 1 ] \
-      || { n=$((n + 1)); ex="${ex:-$s $(rd "$s/name") (${lat} us)}"; }
+    name="$(rd "$s/name")"
+    [ -n "$name" ] || { bad "an idle state cannot be read: $s"; continue; }
+    [ "$name" = POLL ] || [ "$(rd "$s/disable")" = 1 ] || { n=$((n + 1)); ex="${ex:-$s $name ($(rd "$s/latency") us)}"; }
   done
-  [ "$n" = 0 ] || bad "deep CPU sleep is allowed in $n state(s), e.g. $ex"
+  [ "$n" = 0 ] || bad "a CPU idle state is allowed in $n place(s), e.g. $ex"
   want -1 "the USB autosuspend default" "$SYS/module/usbcore/parameters/autosuspend"
   want on "USB power control" "$SYS"/bus/usb/devices/*/power/control
   want on "PCI power control" "$SYS"/bus/pci/devices/*/power/control
