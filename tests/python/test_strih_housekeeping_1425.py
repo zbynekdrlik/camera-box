@@ -546,6 +546,11 @@ def test_setup_writes_the_sysctl_the_two_dropins_the_launcher_file_and_restarts_
               home / ".config" / "systemd" / "user" / "strih-display-watch.service.d"):
         t = (d / "50-camera-box-housekeeping.conf").read_text()
         assert t.splitlines()[1:] == ["[Service]", "CPUAffinity=0", "Nice=10"]
+    # intercom's issue 92 (16.12.2026): the hub takes its own fact, every other pinned unit the task CPU
+    for u in PIN_UNITS:
+        t = (root / "etc" / "systemd" / "system" / (u + ".d") / "50-camera-box-housekeeping.conf").read_text()
+        want = "CPUAffinity=0-1" if u == "intercom-hub.service" else "CPUAffinity=0"
+        assert t.splitlines()[1:] == ["[Service]", want], u
     rule = (root / "etc" / "udev" / "rules.d" / "71-strih-housekeeping-rss.rules").read_text().splitlines()
     assert rule[1] == ('ACTION=="add", SUBSYSTEM=="net", DRIVERS=="atlantic", TEST=="device/msi_irqs", '
                        'RUN+="/usr/sbin/ethtool -L $name combined 2"')
@@ -636,7 +641,7 @@ def test_a_none_box_with_nothing_of_ours_is_silent(tmp_path):
 # --- verify: item 16's housekeeping rows -----------------------------------------------------------------
 
 def _grade_env(tmp_path, irq_aff=("1", "1", "1"), combined=2, nice=10, cpus="0", running=True,
-               sampler_cpus="2-15", sampler_nice=10):
+               sampler_cpus="2-15", sampler_nice=10, hub_cpus="0-1"):
     tmp_path.mkdir(parents=True, exist_ok=True)
     sysr, irq_dir, bin_dir, eenv = _pcie_box(tmp_path, combined=combined, irqs=(134, 135, 136))
     if isinstance(irq_aff, str):
@@ -660,7 +665,8 @@ def _grade_env(tmp_path, irq_aff=("1", "1", "1"), combined=2, nice=10, cpus="0",
         pinned = unit in PIN_UNITS   # issue 1569: on the task CPU at their own nice (0 here)
         env["FAKE_PID_" + unit.replace("-", "_").replace(".", "_")] = pid if running else "0"
         (proc / pid).mkdir()
-        (proc / pid / "status").write_text("Name:\tx\nCpus_allowed_list:\t%s\n" % (sampler_cpus if sampler else cpus))
+        on = sampler_cpus if sampler else hub_cpus if unit == "intercom-hub.service" else cpus
+        (proc / pid / "status").write_text("Name:\tx\nCpus_allowed_list:\t%s\n" % on)
         fields = ["S"] + ["0"] * 15 + [str(sampler_nice if sampler else 0 if pinned else nice)] + ["1"] * 30
         (proc / pid / "stat").write_text("%s (a b) %s\n" % (pid, " ".join(fields)))
     # issue 1569: the (hk-rustdesk-hold) row reads the service's real exe and a process line holding
@@ -808,6 +814,12 @@ def test_a_unit_on_obs_cpus_or_at_nice_0_fails(tmp_path):
     # a unit left on the whole housekeeping set (beside the IRQ CPU) fails
     assert "FAIL (hk-unit) rustdesk.service: pid 4000 runs on CPUs 0-1 at nice 10, want 0" in _grade(tmp_path / "b", cpus="0-1")
     assert "FAIL (hk-unit) launcher:" in out
+
+
+def test_a_hub_left_on_the_task_cpu_alone_fails(tmp_path):
+    assert "PASS (hk-pin) intercom-hub.service: pid 4004 runs on CPUs 0-1" in _grade(tmp_path)
+    out = _grade(tmp_path / "b", hub_cpus="0")
+    assert "FAIL (hk-pin) intercom-hub.service: pid 4004 runs on CPUs 0, want 0-1" in out
 
 
 def test_units_not_running_fail_but_obs_down_is_a_note(tmp_path):
