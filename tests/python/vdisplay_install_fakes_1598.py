@@ -93,7 +93,7 @@ import os, sys
 st, root = os.environ["FAKE_STATE"], os.environ["FAKE_ROOT"]
 a = " ".join(sys.argv[1:])
 open(st + "/log", "a").write("mount " + a + "\n")
-if "remount,ro" in a and os.environ.get("FAKE_RO_BUSY"):
+if "remount,ro" in a and os.path.exists(st + "/ro-busy"):
     sys.exit("mount: /: mount point is busy.")
 mode = "ro" if "remount,ro" in a else "rw"
 for top in ("etc", "usr"):

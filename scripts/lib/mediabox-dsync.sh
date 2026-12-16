@@ -23,6 +23,10 @@
 # Tests: tests/python/test_mediabox_dsync_1598.py.
 
 _MEDIABOX_DSYNC_LIB="${BASH_SOURCE[0]%/*}"
+if ! declare -F ro_window_lazy_defs >/dev/null; then
+  # shellcheck source=scripts/lib/ro-window.sh
+  . "${BASH_SOURCE[0]%/*}/ro-window.sh"
+fi
 if ! declare -F ro_root_mount_mode >/dev/null; then
   # shellcheck source=scripts/lib/ro-root.sh
   . "$_MEDIABOX_DSYNC_LIB/ro-root.sh"
@@ -137,8 +141,11 @@ PROG
   printf '_md_daemons() {\n'
   timesync_gather_remote_snippet
   printf '}\n'
+  ro_window_lazy_defs "issue 1615" "\$(hostname)" "dsync was NOT started: this box has no clock." \
+    "find the writer above, stop it, remount ro until findmnt reads ro, then run scripts/mediabox-dsync.sh again"
   cat <<'PROG'
 fail() { echo "FAIL: [issue 1598] $*" >&2; exit 1; }
+trap rw_close EXIT
 # The ssh may go away at any moment, also between the purge of the old time daemon and the start of dsync: no
 # signal and no lost reader ends the program. The output also goes to a log on /run (`tee -p`).
 trap '' HUP INT TERM PIPE
@@ -202,9 +209,9 @@ echo "== dsync v$DANTESYNC_VERSION_PIN on $_md_name ($(hostname 2>/dev/null || t
 
 if [ "$_md_mode" = apply ]; then
   # --- 1. checks: nothing is written before every one passes ---
-  case "$(ro_root_mount_mode "$(findmnt -no OPTIONS / 2>/dev/null || true)")" in
-    rw) ;;
-    ro) fail "the root of $_md_name is mounted READ-ONLY (a cambox-style appliance): setup-device.sh owns dsync there -- nothing was written" ;;
+  RW_ROOT="$(ro_root_mount_mode "$(findmnt -no OPTIONS / 2>/dev/null || true)")"
+  case "$RW_ROOT" in
+    rw | ro) ;;   # on a read-only root (issue 1615) every write below opens the window first
     *) fail "the root mount of $_md_name reads neither rw nor ro -- nothing was written" ;;
   esac
   [ "$(uname -m)" = x86_64 ] || fail "$_md_name is no x86_64 box: the pinned dsync asset is linux-amd64 -- nothing was written"
@@ -221,8 +228,9 @@ if [ "$_md_mode" = apply ]; then
     || fail "$_md_name runs Ubuntu '${_md_rel:-<unknown>}', not a release the rig knows ($(appliance_releases)) -- nothing was written"
 
   # --- 2. the binary first: it needs GitHub, and a download that fails must leave the old clock running ---
-  mkdir -p /etc/dsync
+  [ -d /etc/dsync ] || { rw_open; mkdir -p /etc/dsync; }
   if [ "$(_md_sha "$_md_bin")" != "$DSYNC_SHA256_LINUX" ]; then
+    rw_open
     touch "$_md_pending"
     echo "STEP binary: the pinned release v$DANTESYNC_VERSION_PIN"
     dsync_box_install_pinned
@@ -234,6 +242,7 @@ if [ "$_md_mode" = apply ]; then
   # --- 3. dsync is the only clock: STEP 17's purge, only when a competing daemon is there ---
   if [ "$(timesync_authority_verdict "$(_md_daemons)")" != ok ]; then
     echo "STEP time-daemons: purge + mask"
+    rw_open
     dsync_box_purge_time_daemons "$_md_meta"
     _md_v="$(timesync_authority_verdict "$(_md_daemons)")"
     [ "$_md_v" = ok ] || fail "a competing time daemon is left on $_md_name: $_md_v -- dsync was not started"
@@ -242,28 +251,42 @@ if [ "$_md_mode" = apply ]; then
 
   # --- 4. config, unit: written only when they differ ---
   if ! _md_conf_same; then
+    rw_open
     touch "$_md_pending"
     echo "STEP config: $_md_conf (gm_allowlist $_md_gm)"
     _md_write "$_md_conf" "$_md_cfg"
     _md_changed="$_md_changed config"
   fi
   if ! _md_unit_same; then
+    rw_open
     touch "$_md_pending"
     echo "STEP unit: $_md_unit (--interface $_md_nic)"
     _md_write "$_md_unit" "$(cambox_dsync_unit_text "$_md_nic")"
     _md_changed="$_md_changed unit"
   fi
   if ! systemctl is-enabled --quiet dsync 2>/dev/null; then
+    rw_open
     systemctl enable dsync || fail "systemctl enable dsync failed on $_md_name"
     _md_changed="$_md_changed enabled"
   fi
+  # the running dsync holds its replaced file open, and the root could not go back to ro
+  if [ "$RW_WINDOW" = 1 ]; then
+    case "$_md_changed" in *" binary"*)
+      if systemctl is-active --quiet dsync 2>/dev/null; then
+        systemctl stop dsync || fail "systemctl stop dsync failed on $_md_name"
+      fi ;;
+    esac
+  fi
+  rw_close
   # --- 5. restart only for a change (the pending mark survives a run that died before its restart) ---
   if [ -e "$_md_pending" ] || ! systemctl is-active --quiet dsync 2>/dev/null; then
     echo "STEP service: restart dsync"
     systemctl daemon-reload || fail "systemctl daemon-reload failed on $_md_name"
     systemctl restart dsync || fail "systemctl restart dsync failed on $_md_name: journalctl -u dsync -n 20"
     systemctl is-active --quiet dsync || fail "dsync is not active after its restart on $_md_name: journalctl -u dsync -n 20"
+    rw_open
     rm -f -- "$_md_pending"
+    rw_close
     _md_changed="${_md_changed:- restart}"
   fi
   _md_grade
@@ -272,10 +295,12 @@ if [ "$_md_mode" = apply ]; then
   if _md_off="$(_md_rtc_off)"; then
     if [ "$_md_off" -gt 2 ] || _md_rtc_local; then
       echo "STEP rtc: $_md_off s off -> the locked clock, in UTC"
+      rw_open
       command -v hwclock >/dev/null 2>&1 \
         || DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends util-linux-extra </dev/null \
         || fail "no hwclock on $_md_name and util-linux-extra did not install -- the RTC is still $_md_off s off"
       hwclock --systohc --utc || fail "hwclock --systohc --utc failed on $_md_name"
+      rw_close
       _md_changed="$_md_changed rtc"
     fi
   fi
