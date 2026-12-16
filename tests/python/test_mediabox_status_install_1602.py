@@ -87,6 +87,12 @@ def _box(tmp_path, root="ro"):
     return box
 
 
+def _untouched(box):
+    """Only the files every fake box starts with: no install wrote anything."""
+    files = {str(p.relative_to(box["root"])) for p in box["root"].rglob("*") if p.is_file()}
+    return files == {"etc/fstab", "proc/sys/kernel/panic"} and "ro,nofail" not in (box["root"] / "etc/fstab").read_text()
+
+
 def _bin(tmp_path, text="one"):
     p = tmp_path / f"bin-{text}"
     p.write_bytes(b"\x7fELF" + text.encode())
@@ -259,7 +265,6 @@ def test_a_refused_window_leaves_the_old_service_running(tmp_path):
 
 def test_a_failed_write_closes_the_window_and_fails(tmp_path):
     box = _box(tmp_path)
-    (box["root"] / "etc").mkdir()
     (box["root"] / "etc/mediabox").write_text("a file where the directory goes")
     r = _install(box, _stage(tmp_path, "cam5"))
     assert r.returncode == 1 and "the install failed" in r.stderr, r.stdout + r.stderr
@@ -270,7 +275,7 @@ def test_a_masked_unit_and_an_unreadable_root_mode_are_refused_before_any_write(
     box = _box(tmp_path)
     st = _stage(tmp_path, "cam5")
     r = _install(box, st, FAKE_FINDMNT_EMPTY="1")
-    assert r.returncode == 1 and "nothing was changed" in r.stderr and list(box["root"].iterdir()) == []
+    assert r.returncode == 1 and "nothing was changed" in r.stderr and _untouched(box)
     d = box["root"] / "etc/systemd/system"
     d.mkdir(parents=True)
     (d / UNIT).symlink_to("/dev/null")
@@ -534,7 +539,7 @@ def test_setup_strih_starts_and_a_second_run_changes_nothing(tmp_path):
 def test_setup_without_any_binary_is_refused_before_a_write(tmp_path):
     box = _box(tmp_path, "rw")
     r = _setup(box, "cam5", "enable")
-    assert r.returncode == 1 and "MEDIABOX_STATUS_BINARY" in r.stderr and list(box["root"].iterdir()) == []
+    assert r.returncode == 1 and "MEDIABOX_STATUS_BINARY" in r.stderr and _untouched(box)
     r = _sh("mediabox_status_setup_precheck", env=fk.box_env(box, MEDIABOX_STATUS_ROOT=str(box["root"])))
     assert r.returncode == 1
 
