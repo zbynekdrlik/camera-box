@@ -62,14 +62,14 @@ class SnapshotCollector:
         with self.lock:
             return self._gather_locked()
 
-    def _fresh(self):
-        arrived = self.clock()
+    def _fresh(self, not_before):
+        """A snapshot whose gather began after *not_before*, gathered here unless another one just was."""
         if not self.lock.acquire(timeout=self.fresh_wait_s):
             raise SnapshotUnavailable(f"the running gather did not end within {self.fresh_wait_s:g} s")
         try:
             snap = self.snapshot
-            if snap is not None and snap.started > arrived:
-                return snap            # another waiting request already gathered for both
+            if snap is not None and snap.started > not_before:
+                return snap
             return self._gather_locked()
         finally:
             self.lock.release()
@@ -77,8 +77,8 @@ class SnapshotCollector:
     def serve(self, fresh=False):
         """The response body (a new dict). Raises SnapshotUnavailable, or what a fresh gather raises."""
         snap = self.snapshot
-        if fresh or snap is None:
-            snap = self._fresh()
+        if fresh or snap is None:      # no snapshot yet: the running first gather is good enough
+            snap = self._fresh(self.clock() if fresh else float("-inf"))
         age = max(0.0, self.clock() - snap.started)
         if age > self.stale_after_s:
             raise SnapshotUnavailable(

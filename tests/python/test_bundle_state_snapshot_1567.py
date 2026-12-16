@@ -191,6 +191,29 @@ def test_fresh_requests_waiting_together_share_one_gather():
     assert out == ["2"] * 4 and len(runs) == 2
 
 
+def test_a_plain_read_during_the_first_gather_waits_for_it_and_starts_no_second_one():
+    started, go = threading.Event(), threading.Event()
+    runs = []
+
+    def gather():
+        runs.append(1)
+        started.set()
+        assert go.wait(10)
+        return {"n": str(len(runs))}
+    col = snap.SnapshotCollector(gather, 30.0)
+    bg = threading.Thread(target=col.collect)
+    bg.start()
+    assert started.wait(10)
+    out = []
+    reader = threading.Thread(target=lambda: out.append(col.serve()["n"]))
+    reader.start()
+    reader.join(0.2)
+    go.set()
+    bg.join(10)
+    reader.join(10)
+    assert out == ["1"] and len(runs) == 1
+
+
 def test_fresh_is_refused_when_the_running_gather_hangs():
     col, _gather, _clock = _collector(fresh_wait_s=0.05)
     assert col.lock.acquire()
