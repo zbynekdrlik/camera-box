@@ -85,7 +85,6 @@ from bundle_state_windows import (  # noqa: E402
     windows_obs_handles,
 )
 
-
 try:
     from obs_phase2 import _conn, _rpc  # noqa: E402
 except ImportError:
@@ -491,6 +490,9 @@ def gather_bundle_state(
             obs_dll_path=obs_dll_path,
             ndi_runtime_dll=ndi_runtime_dll,
         )
+    else:  # issue 1567: what the dev1 watchdogs read here instead of logging in over ssh
+        identity = _timed(timings, "linux_box", bsg.linux_box_facets)
+        nested["genlock_audit_lines"] = bundle_state_video.genlock_audit_lines(log_text)
     obs_handles = _timed(timings, "obs_handles", _obs_handles_facets)
 
     result = bsg.build_bundle_state(

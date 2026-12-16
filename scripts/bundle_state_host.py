@@ -19,6 +19,7 @@ import os
 import re
 import shutil
 import struct
+import subprocess
 import sys
 
 
@@ -621,3 +622,52 @@ def linux_obs_handles(proc_root="/proc", clk_tck=None):
     procs = [p for p in (_linux_obs_process(proc_root, pid, boot, btime, clk_tck) for pid in pids)
              if p]
     return obs_handles_facet(procs)
+
+
+# issue 1567 -- what the dev1 watchdogs used to log in over ssh for, read on the box itself.
+LINUX_READ_TIMEOUT_S = 5.0
+_DSYNC_CACHE = {}   # binary path -> (its stat identity, its --version output)
+
+
+def strih_obs_service_state(run=subprocess.run):
+    """The word `systemctl --user is-active strih-obs.service` answered (this server is a --user unit of
+    the same desktop user). An answer without a word reads `inactive`, like the ssh probe the dev1
+    obs-session watchdog sent before; "" when the read could not run or timed out (UNKNOWN)."""
+    try:
+        out = run(["systemctl", "--user", "is-active", "strih-obs.service"], capture_output=True,
+                  text=True, timeout=LINUX_READ_TIMEOUT_S, check=False).stdout
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    return (out.split() or ["inactive"])[0]
+
+
+def dsync_version_output(path=None, cache=_DSYNC_CACHE):
+    """What the box's `dsync --version` printed (a box with only the old name: `dantesync --version`),
+    raw: the one parser stays scripts/dantesync-version-gate.sh. The process runs once per binary (its
+    inode / size / mtime); a failed or empty read is "" and never cached."""
+    if path is None:
+        path = os.environ.get("PATH", "") + os.pathsep + "/usr/local/bin"
+    for name in ("dsync", "dantesync"):
+        exe = shutil.which(name, path=path)
+        if exe is None:
+            continue
+        try:
+            st = os.stat(exe)
+            ident = (st.st_ino, st.st_size, st.st_mtime_ns)
+            if cache.get(exe, (None,))[0] == ident:
+                return cache[exe][1]
+            run = subprocess.run([exe, "--version"], capture_output=True, text=True, errors="replace",
+                                 timeout=LINUX_READ_TIMEOUT_S, check=False)
+        except (OSError, subprocess.SubprocessError):
+            continue
+        out = run.stdout.strip()
+        if run.returncode == 0 and out:
+            cache[exe] = (ident, out)
+            return out
+    return ""
+
+
+def linux_box_facets():
+    """The flat facets only a Linux OBS box serves; an empty value is omitted from the payload."""
+    return {"strih_obs_service": strih_obs_service_state(),
+            "dsync_version_output": dsync_version_output()}
