@@ -2048,6 +2048,7 @@ cleanup() {
   # SAME function name (armed on EXIT HUP INT TERM further below), so guard re-entry here: only
   # the FIRST invocation does the real teardown work; a second call is a safe, instant no-op.
   if [ "${CLEANUP_HAS_RUN:-0}" = "1" ]; then
+    youtube_leg_late_purge "$HERE" "$STREAM" "$STREAM_USER" "$OUTDIR"   # issue 1580
     return
   fi
   CLEANUP_HAS_RUN=1
@@ -5850,8 +5851,6 @@ continuing WITHOUT the imag partial; the merge below will omit --merge-partials 
     fi
     # issue 1439: a program-audio loss (concealed included) or an unprovable window is a blocking FAIL.
     if ! program_audio_continuity_gate "$HERE" "$STREAM" "$OUTDIR" "$REPORT_JSON"; then [ "$GATE" -ne 0 ] || GATE=1; fi
-    # issue 1404: the YouTube end point (the VOD against the stream recording) is BLOCKING too.
-    if ! youtube_leg_gate "$HERE" "$STREAM" "$STREAM_USER" "$STREAM_PW" "$OUTDIR" "$REPORT_JSON" "${STREAM_HOST_PATH:-}" "$MARKER_CSV" "$SWITCH_SCHEDULE_JSON" "$PROBE_BIN_DIR"; then [ "$GATE" -ne 0 ] || GATE=1; fi
     # issue 1387: a JPEG XS link loss (a concealed slice included) or an unprovable window is a blocking FAIL.
     if ! jxs_link_continuity_gate "$HERE" "$STRIH" "$STREAM" "$OUTDIR" "$REPORT_JSON"; then [ "$GATE" -ne 0 ] || GATE=1; fi
     # issue 1534: a repeated frame or a lost slice anywhere in the OBS session (not only the window) is a blocking FAIL.
@@ -5967,6 +5966,16 @@ continuing WITHOUT the imag partial; the merge below will omit --merge-partials 
     _msp_strih_rec="${STRIH_HOST_PATH:-}"
     if [ "$_msp_strih_os" != linux ]; then _msp_strih_rec="$STRIH_REC_WIN"; fi
     missing_slot_pixels_run "$REPORT_JSON" "$OUTDIR" "$RUN_ID" "$STRIH" "$_msp_strih_os" "$_msp_strih_rec" "$STREAM" "$STREAM_REC_WIN" "$OUT_DIR_WIN" || true
+    # issue 1580: nothing below reads the rig. Restore it and give the lease back now; YouTube is measured
+    # on dev2 (~50 min) without it. A failed handover keeps the old order: the EXIT trap restores the rig.
+    if youtube_leg_handover "$HERE" "$STREAM" "$STREAM_USER" "$STREAM_PW" "$OUTDIR" "${STREAM_HOST_PATH:-}"; then
+      cleanup
+      set -euo pipefail   # cleanup() runs under set +e
+      # only the CI job's own lease: one an operator took for a manual run is theirs to release
+      [ -z "${GITHUB_RUN_ID:-}" ] || bash "$HERE/rig-lease-release.sh" || echo "WARNING: issue 1580: the early lease release failed; the workflow's own step releases it" >&2
+    fi
+    # issue 1404: the YouTube end point (the VOD against the stream recording) is BLOCKING too.
+    if ! youtube_leg_gate "$HERE" "$STREAM" "$STREAM_USER" "$STREAM_PW" "$OUTDIR" "$REPORT_JSON" "${STREAM_HOST_PATH:-}" "$MARKER_CSV" "$SWITCH_SCHEDULE_JSON" "$PROBE_BIN_DIR"; then [ "$GATE" -ne 0 ] || GATE=1; fi
     echo "    [8/8f] #711: Discord full-report (fail-open — never affects \$GATE below)"
     e2e_discord_report_send "$REPORT_JSON" "$RUN_ID" "$GATE" "$DURATION" "$PINS_JSON" "$MV_SKEW_JSON" "$GENLOCK_AUDIT_JSON" "${E2E_PROGRAM_PATH:-ndi}" "${STRIH_PROG_SOURCE:-}" "${STREAM_PROG_SOURCE:-}" "${PROGRAM_INPUTS_STREAM_PIN_MS:-}"
     echo "    --- [8/8e] cleanup plan (JSON secured at $REPORT_JSON) ---"

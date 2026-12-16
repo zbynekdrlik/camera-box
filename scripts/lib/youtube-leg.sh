@@ -140,10 +140,44 @@ youtube_leg_stop() {
   return 0
 }
 
+# youtube_leg_handover HERE STREAM USER PW OUTDIR STREAM_HOST_PATH -> issue 1580: rc 0 = the recording, the
+# VOD id and the restreamer-input capture are off the rig, so the caller restores it and gives the lease
+# back before the gate; rc 1 = the rig is kept and the gate measures as it always did.
+youtube_leg_handover() {
+  local here="$1" stream="$2" user="$3" pw="$4" outdir="$5" host_path="${6-}"
+  local d="$outdir/youtube-leg"
+  youtube_leg_enabled && [ -f "$d/state.json" ] || return 1
+  if AV_GATE_SSH_PASSWORD="$pw" python3 "$(_youtube_leg_py "$here")" --dir "$d" --host "$stream" --user "$user" \
+      --stream-platform "$(_youtube_leg_stream_platform "$stream")" handover --stream-path "$host_path"; then
+    YOUTUBE_LEG_HANDED_OVER=1
+    return 0
+  fi
+  echo "    issue 1580: the rig stays held during the YouTube measurement (reason above)"
+  return 1
+}
+
+# youtube_leg_late_purge HERE STREAM USER OUTDIR -> cleanup()'s second call after a handover: a run that
+# ends inside the gate still deletes the measurement host's stage dir. After a finished gate (which deletes
+# it itself) this is the second attempt; a red run's evidence lies outside the stage dir.
+youtube_leg_late_purge() {
+  [ "${YOUTUBE_LEG_HANDED_OVER:-0}" = 1 ] || return 0
+  YOUTUBE_LEG_HANDED_OVER=0
+  (timeout 120 python3 "$(_youtube_leg_py "$1")" --dir "$4/youtube-leg" --host "$2" --user "$3" \
+    purge) >>"$4/youtube-leg/cleanup-stop.log" 2>&1 &
+  return 0
+}
+
 youtube_leg_cleanup_stop() {
   local here="$1" stream="$2" user="$3" pw="$4" outdir="$5"
   local d="$outdir/youtube-leg"
   [ -f "$d/state.json" ] || return 0
+  if [ "${YOUTUBE_LEG_HANDED_OVER:-0}" = 1 ]; then
+    # issue 1580: the broadcast is over, the gate still needs the host's stage dir; only a capture the
+    # handover could not delete is retried, in the foreground: the lease goes back right after this
+    AV_GATE_SSH_PASSWORD="$pw" timeout 90 python3 "$(_youtube_leg_py "$here")" --dir "$d" --host "$stream" \
+      --user "$user" purge-tap >>"$d/cleanup-stop.log" 2>&1 || true
+    return 0
+  fi
   # the StopStream half FIRST and in the foreground, bounded: a cancelled job is killed seconds after
   # its SIGINT, and a stream left running blocks every later run's rig-busy gate
   timeout 10 python3 "$(_youtube_leg_py "$here")" --dir "$d" --host "$stream" --user "$user" \
@@ -166,7 +200,7 @@ youtube_leg_cleanup_stop() {
 youtube_leg_gate() {
   local here="$1" stream="$2" user="$3" pw="$4" outdir="$5" report="$6" host_path="$7" markers="$8"
   local schedule="$9" probe_dir="${10}"
-  local d="$outdir/youtube-leg" rc=0
+  local d="$outdir/youtube-leg" rc=0 pid
   if ! youtube_leg_enabled; then
     echo "    issue 1404: the YouTube end point was NOT measured in this mode (E2E_EXECUTE_VERDICT!=1)"
     return 0
@@ -175,9 +209,17 @@ youtube_leg_gate() {
   mkdir -p "$d"
   # no video ever reaches dev1: the measurement host pulled the recording (the prefetch, or measure's
   # one retry), fetches the VOD, decodes, judges, sends back the verdict JSON + tick maps, deletes both
+  # in the background + `wait`: a signal then runs the caller's cleanup trap at once, not after the ~50 min
+  # measurement (the runner kills the whole job ~10 s after its signal)
   AV_GATE_SSH_PASSWORD="$pw" python3 "$(_youtube_leg_py "$here")" --dir "$d" --host "$stream" --user "$user" \
     --stream-platform "$(_youtube_leg_stream_platform "$stream")" \
     measure --verdict-json "$report" --stream-path "$host_path" --markers "$markers" --schedule "$schedule" \
-    --probe-bin "$probe_dir/recording-verdict" || rc=$?
+    --probe-bin "$probe_dir/recording-verdict" &
+  pid=$!
+  wait "$pid" || rc=$?
+  if [ "$rc" -gt 128 ] && kill -0 "$pid" 2>/dev/null; then   # interrupted: the trap has run already
+    kill "$pid" 2>/dev/null || true
+    exit "$rc"
+  fi
   [ "$rc" = 0 ]
 }

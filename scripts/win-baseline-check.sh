@@ -61,7 +61,8 @@ done
 [ -n "$BOXES" ] || BOXES="$(obs_fleet_facet_members win-baseline)"
 
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/win-baseline-check.XXXXXX")"
-trap 'rm -rf "$WORK"' EXIT
+# `timeout` sends TERM to this shell and then to its whole group: the second one must not kill the rm
+trap 'trap "" TERM; rm -rf "$WORK"' EXIT
 [ -z "$OUT_DIR" ] || mkdir -p "$OUT_DIR"
 
 # fetch_gather BOX HOST OUT -> the gather output of HOST into OUT (rc 0), or rc != 0.
