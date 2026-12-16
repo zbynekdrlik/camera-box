@@ -286,6 +286,21 @@ strih_bkshading_service_install() {
   find "${dest}/web" -type f -exec chmod 0644 {} + || return 1
 }
 
+# shading_release_ahead HAVE WANT -> rc 0 when HAVE is a clean release newer than WANT (issue 1612).
+shading_release_ahead() {
+  [[ "${1:-}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && "${2:-}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && "$1" != "$2" ]] || return 1
+  [ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | tail -n 1)" = "$1" ]
+}
+
+# strih_bkshading_service_keep BIN WANT -> rc 0 when the installed service is ahead of the pin WANT: shading
+# deploys its own service (owner 16.12.2026, issue 1612), so a setup run keeps it and says so.
+strih_bkshading_service_keep() {
+  local have
+  have="$(timeout 10 "$1" --version 2>/dev/null | sed -n 's/^bkshading \([^ ]*\)$/\1/p' | head -n 1 || true)"
+  shading_release_ahead "$have" "$2" || return 1
+  echo "  kept bkshading service ${have}: shading's own deploy, ahead of the pin ${2}"
+}
+
 # strih_bkshading_version_grade BASE_URL -> verify item 31's version row through the caller's ok / note / bad:
 # the running service (BASE_URL/api/version), else the installed binary, against the pin. A newer
 # release is a NOTE (issue 1612: shading deploys its own service); any other difference
@@ -310,8 +325,7 @@ except ValueError:
   [ -n "$have" ] || have="$(timeout 10 "$bin" --version 2>/dev/null | sed -n 's/^bkshading \([^ ]*\)$/\1/p' | head -n 1 || true)"
   if [ -n "$want" ] && [ "$have" = "$want" ]; then
     ok "(bkshading-service) version ${have}, the shading pin"
-  elif [[ "$have" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && "$want" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] \
-    && [ "$(printf '%s\n%s\n' "$want" "$have" | sort -V | tail -n 1)" = "$have" ]; then
+  elif shading_release_ahead "$have" "$want"; then
     note "(bkshading-service) version ${have} is ahead of the shading pin ${want}: shading deploys its own service -- move the pin"
   else
     bad "(bkshading-service) version '${have:-unreadable}', the shading pin says '${want:-unreadable}' -- re-run setup-strih.sh step 16c"
