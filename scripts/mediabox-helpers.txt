@@ -190,6 +190,7 @@ scripts/obs_box_stream_profile.py
 scripts/obs_fleet_table.py
 scripts/obs_jxs_inputs.py
 scripts/obs_phase2.py
+scripts/power-cut.sh
 scripts/program_audio.py
 scripts/program_audio_capture.py
 scripts/program_audio_cg.py
@@ -243,6 +244,7 @@ systemd/mediabox-status.service
 systemd/mediabox-status.sysusers
 systemd/obs-box-cpu-latency.service
 systemd/program-audio-sampler.strih-snv.service
+systemd/power-cut.service
 systemd/rig-awake.service
 systemd/strih-browser-keeper.service
 systemd/strih-display-watch.service

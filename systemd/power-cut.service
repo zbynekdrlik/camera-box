@@ -1,0 +1,12 @@
+[Unit]
+Description=Rig box: comes back by itself after a power cut, a crash or a freeze (camera-box issue 1615)
+Documentation=https://github.com/zbynekdrlik/camera-box/issues/1615
+After=local-fs.target systemd-modules-load.service kdump-tools.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/power-cut apply
+
+[Install]
+WantedBy=multi-user.target
