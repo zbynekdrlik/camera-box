@@ -30,8 +30,8 @@
 #   * CPUAffinity= + Nice=10 drop-ins for rustdesk.service (system) and strih-display-watch.service (the
 #     operator's --user unit); a running unit whose drop-in changed is restarted (a stopped one is never
 #     started);
-#   * issue 1569: CPUAffinity= drop-ins (NO Nice, NEVER a restart) for intercom-hub, nvidia-powerd,
-#     systemd-logind and dbus on the task CPU; a changed one moves the running unit in place (taskset -a over
+#   * issue 1569: CPUAffinity= drop-ins (NO Nice, NEVER a restart) for nvidia-powerd, systemd-logind
+#     and dbus on the task CPU, intercom-hub on the fact STRIH_INTERCOM_HUB_CPUS; a changed one moves the running unit in place (taskset -a over
 #     its cgroup); verify `(hk-pin)`;
 #   * a udev rule that sets the RSS channel count at `add`, before the link is up, so the boot oneshot's
 #     `ethtool -L` (a ring re-init = a link drop) never runs after network-online (review round 1);
@@ -728,13 +728,13 @@ _strih_housekeeping_unit_row() {
 }
 
 # --- issue 1569: the task-CPU pins of the strih-cpu-map (live on strih-snv since 1.12.2026 07:38) ---------
-# System units placed on the task CPU by CPUAffinity= ALONE: no Nice (logind and dbus serve the operator
+# System units placed on the task CPU (the hub: on its own fact, strih_housekeeping_pin_cpus) by CPUAffinity= ALONE: no Nice (logind and dbus serve the operator
 # session, the hub carries the intercom audio; nice was never measured for them) and NEVER restarted (a dbus
 # or logind restart ends the operator session, a hub restart drops the intercom). A changed drop-in moves the
 # running unit in place: every pid of its cgroup, every thread (`taskset -a -cp`). A stopped unit takes the
 # drop-in when it starts; a unit that is not installed (nvidia-powerd on a box without NVIDIA) leaves an
-# inert drop-in. Evidence: the hub floating over the IRQ-only CPUs had late packets every hour, 0 on CPU 0
-# (dstack#526); nvidia-powerd / logind / dbus off the OBS CPUs took OBS idle 31.6 -> ~35 %.
+# inert drop-in. Evidence: the hub floating over the IRQ-only CPUs had late packets every hour (dstack#526), on
+# CPU 0 alone its pump lost blocks every day (intercom's issue 92); nvidia-powerd / logind / dbus off the OBS CPUs took OBS idle 31.6 -> ~35 %.
 # Issue 1602: mediabox-status.service (the media-box machine service, a status read every few seconds) on
 # the task CPU too; setup-strih step 16n installs it after this drop-in, so its first start is already pinned.
 STRIH_HOUSEKEEPING_PIN_UNITS=(intercom-hub.service nvidia-powerd.service systemd-logind.service dbus.service
