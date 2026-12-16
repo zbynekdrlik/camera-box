@@ -22,6 +22,12 @@ viewer() {
   done
   echo "phones: viewer ${k} connections=${conns} bytes=${bytes}"
 }
-trap 'wait; exit 0' TERM INT
-for k in $(seq 1 "$N"); do viewer "$k" & done
-wait
+# The trap never waits (issue 1569): on bash 5.3 a `wait` inside it spins at full CPU and fills the log when
+# the second TERM arrives (`timeout` passes the signal on to the group that already got it). A signal only
+# ends the current wait below; the viewers report and end on their own.
+trap : TERM INT
+pids=()
+for k in $(seq 1 "$N"); do viewer "$k" & pids+=("$!"); done
+for p in ${pids[@]+"${pids[@]}"}; do
+  until wait "$p"; do kill -0 "$p" 2>/dev/null || break; done
+done
