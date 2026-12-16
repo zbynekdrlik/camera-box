@@ -201,11 +201,22 @@ def _pid(path):
 
 
 def _alive(pid):
+    """Running. A killed process whose parent has not reaped it yet (state Z) has ended: kill -0 alone
+    still finds it."""
     try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
+        stat = Path(f"/proc/{pid}/stat").read_text()
+    except (FileNotFoundError, ProcessLookupError):
         return False
-    return True
+    return stat.rsplit(")", 1)[1].split()[0] != "Z"
+
+
+def _still_alive_after(pids, secs):
+    """The pids that have not ended SECS after now. They write their summary on the SIGTERM, which takes
+    longer than a fixed half second on a loaded runner (CI run 49752598393)."""
+    end = time.monotonic() + secs
+    while (left := [p for p in pids if _alive(p)]) and time.monotonic() < end:
+        time.sleep(0.1)
+    return left
 
 
 def test_start_runs_every_generator_and_stop_ends_them(tmp_path):
@@ -224,8 +235,7 @@ def test_start_runs_every_generator_and_stop_ends_them(tmp_path):
     stop = _bash('set -euo pipefail\n. "$1"\n. "$2"\ne2e_production_load_stop "$3"\ne2e_production_load_stop "$3"\necho DONE\n',
                  str(CAMSET), str(LIB), str(out), env=env)
     assert stop.returncode == 0 and stop.stdout.rstrip().endswith("DONE"), stop.stdout + stop.stderr
-    time.sleep(0.5)
-    assert not any(_alive(p) for p in pids), pids
+    assert _still_alive_after(pids, 15) == [], pids
     rep = (out / "e2e-load.txt").read_text()
     assert "cam1 monitor: 5s window" in rep and "shading: previews=" in rep and "phones: viewer 1" in rep, rep
     assert not (cam / "ndi-recv-probe").exists() and not (out / "e2e-load.state").exists()
