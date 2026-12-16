@@ -3,6 +3,7 @@
 The generated program is piped to `bash -s` as on a real camera. The fake logs CONFLICT when two programs
 want the card or UDP 6980 at once, and START of anything on a writable root plants a writer (issue 1407).
 """
+import json
 import os
 import re
 import subprocess
@@ -584,37 +585,46 @@ def test_the_public_program_takes_service_facts_only_for_a_service_camera(tmp_pa
 CONFIG = 'status_bind = "10.77.9.67:8793"\n'
 
 
-def _switched_off(tmp_path, start, state):
-    """A camera whose service runs, holds nothing and whose status page says STATE (None = no answer)."""
+OFF_PAGE = {"health": "ok", "healthy": True, "reasons": [], "state": "off", "stream_name": "cam7"}  # PP cam7, 16.12.2026
+
+
+def _switched_off(tmp_path, start, page):
+    """A camera whose service runs, holds nothing and whose status page is PAGE (None = no answer)."""
     box = Box(tmp_path, start)
     (box.stage / "config.toml").write_text(CONFIG)
     if start == "service":
         box.put("etc/intercom-cambox/config.toml", CONFIG)
         box.sim("kill(m['svc']['pid']); service_up()", knobs=("svc-off",))
-    body = "sys.exit(7)" if state is None else (
-        "sys.exit(0 if sys.argv[-1] == 'http://10.77.9.67:8793/api/status' and not print('{\"state\": \"%s\"}') else 7)" % state)
+    body = "sys.exit(7)" if page is None else (
+        "sys.argv[-1] == 'http://10.77.9.67:8793/api/status' or sys.exit(7)\nprint(%r)" % json.dumps(page))
     box.tool("curl", "import sys\n" + body + "\n")
+    if not (box.stub / "python3").exists():
+        (box.stub / "python3").symlink_to(sys.executable)
     return box
 
 
 @pytest.mark.parametrize("start", ["in-program", "service"])
 def test_a_service_switched_off_is_deployed_and_stays_off(tmp_path, start):
-    box = _switched_off(tmp_path, start, "off")
+    box = _switched_off(tmp_path, start, OFF_PAGE)
     r = box.switch("service", knobs=("svc-off",))
     assert r.returncode == 0, r.stdout + r.stderr
     assert box.owners() == ("-", "-", "-") and box.machine()["svc"]["sub"] == "running"
     assert box.files()["usr/local/bin/intercom-cambox"].startswith("#!/bin/sh") and box.root() == "ro"
 
 
-@pytest.mark.parametrize("state", ["on", None])
-def test_a_service_that_holds_nothing_without_saying_off_is_not_proven(tmp_path, state):
-    box = _switched_off(tmp_path, "in-program", state)
+@pytest.mark.parametrize("page", [
+    {**OFF_PAGE, "state": "on"}, None, ["off"],
+    {**OFF_PAGE, "state": "on", "card": {"state": "off"}},   # only the page's own state counts
+    {**OFF_PAGE, "healthy": False},
+], ids=["on", "no-answer", "not-an-object", "nested-off", "unhealthy"])
+def test_a_service_that_holds_nothing_without_saying_off_is_not_proven(tmp_path, page):
+    box = _switched_off(tmp_path, "in-program", page)
     r = box.switch("service", knobs=("svc-off",))
     assert r.returncode == 3 and "is not the only owner of the card" in r.stderr, r.stdout + r.stderr
     assert box.owners() == ("cam", "cam", "cam")
 
 
 def test_a_service_that_says_off_but_holds_a_part_is_not_proven(tmp_path):
-    box = _switched_off(tmp_path, "in-program", "off")
+    box = _switched_off(tmp_path, "in-program", OFF_PAGE)
     r = box.switch("service", knobs=("svc-one-way",))
     assert r.returncode == 3, r.stdout + r.stderr

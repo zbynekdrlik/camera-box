@@ -49,6 +49,7 @@ def test_a_camera_that_is_off_or_never_reported_is_a_note_not_a_proof(tmp_path):
     rows = grade(tmp_path, {"cameras": [cam("cam2", "no_proof"), cam("cam4", "reports_stopped"), cam("cam6", "gone")]})
     assert len(rows) == 1 and rows[0].startswith("NOTE ")
     assert all(c in rows[0] for c in ("cam2", "cam4", "cam6")), rows
+    assert "its intercom service is stopped" in rows[0], "a crashed service must not read as a camera that is off"
 
 
 @pytest.mark.parametrize("doc", ["", "not json", {"levels": []}, {"cameras": []}, {"cameras": [{"name": "cam1"}]}, {"cameras": [7]}])

@@ -3,13 +3,16 @@
 live deploy (scripts/cambox-intercom-deploy.sh). No box, no network: the release is a file:// fake whose
 program is a tiny shell script answering --version and --check-config --config like the real one."""
 import hashlib
+import http.server
 import io
+import json
 import pathlib
 import re
 import shutil
 import subprocess
 import sys
 import tarfile
+import threading
 
 import pytest
 # issue 1569: these tests fix the `separate` cameras (cam7 = a Poprad camera at 10.76.9.67)
@@ -243,9 +246,39 @@ def test_a_service_switched_off_fits_only_when_it_says_so_and_holds_nothing(serv
     assert "healthy=false" in _verdict(_set(service_block, STATUS=OFF.replace("=true", "=false"), **NOBODY))
 
 
-def test_the_gather_reads_the_state_and_its_place():
-    lib = (REPO / "scripts" / "lib" / "cambox-intercom.sh").read_text()
-    assert 'd.get("state")' in lib and 'echo "IC_STATE=' in lib
+@pytest.mark.parametrize("state,want", [("off", "ok-off"), ("on", "ok")])
+def test_the_verdict_reads_the_state_the_gather_really_prints(tmp_path, service_block, state, want):
+    """The gather's own IC_STATUS and IC_STATE lines, unmodified, off a real HTTP answer."""
+    page = json.dumps({"schema_version": 1, "healthy": True, "stream_name": "cam7", "version": "1.9.43",
+                       "state": state, "reasons": []}).encode()
+
+    class Page(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(page)
+
+        def log_message(self, *a):
+            pass
+
+    srv = http.server.HTTPServer(("127.0.0.1", 0), Page)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        box = Box(tmp_path, "service")
+        box.put("etc/intercom-cambox/config.toml", 'status_bind = "127.0.0.1:%d"\n' % srv.server_port)
+        box.tool("findmnt", "import sys\nprint('ext4' if 'FSTYPE' in sys.argv else 'ro,relatime')\n")
+        link = box.fs / "var/lib/intercom-cambox"
+        link.parent.mkdir(parents=True, exist_ok=True)
+        link.symlink_to("private/intercom-cambox")
+        if not (box.stub / "python3").exists():
+            (box.stub / "python3").symlink_to(sys.executable)
+        r = box.run(box.lib("cambox_intercom_gather_remote_snippet"))
+    finally:
+        srv.shutdown()
+        srv.server_close()
+    read = dict(ln.split("=", 1) for ln in r.stdout.splitlines() if ln.startswith(("IC_STATUS=", "IC_STATE=")))
+    block = _set(service_block, STATUS=read["IC_STATUS"], STATE=read["IC_STATE"], **(NOBODY if state == "off" else {}))
+    assert _verdict(block) == want, (read, r.stderr)
 
 
 def test_verify_device_names_a_switched_off_intercom():
