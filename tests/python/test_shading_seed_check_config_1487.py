@@ -63,6 +63,18 @@ def test_the_pinned_service_reads_every_camera_of_the_seed(box, service, tmp_pat
     assert r.stdout.strip() == "ok: %d cameras" % len(cams), r.stdout
 
 
+@pytest.mark.parametrize("box", ["strih-snv", "strih-pp"])
+def test_the_seed_arms_the_shutter_alert_above_the_first_table(box, tmp_path):
+    """issue 1612 (owner 16.12.2026: every camera runs 1/100). Below a table the key is that table's."""
+    parsed = tomllib.loads(_seed(box, tmp_path))
+    assert parsed.get("expected_shutter") == 100
+    assert "expected_shutter" not in parsed["preview"]
+
+
+def test_the_example_config_arms_the_shutter_alert():
+    assert tomllib.loads(EXAMPLE.read_text()).get("expected_shutter") == 100
+
+
 def test_a_misspelled_table_passes_the_exit_code_and_fails_the_count(service, tmp_path):
     f = tmp_path / "bkshading.toml"
     f.write_text(_seed("strih-snv", tmp_path).replace("[[camera]]", "[[cameras]]"))
