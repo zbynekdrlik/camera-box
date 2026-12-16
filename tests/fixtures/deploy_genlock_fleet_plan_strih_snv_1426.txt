@@ -54,7 +54,7 @@
 #          /opt/obs-genlock/OBS_RELEASE.txt tag == the pinned tag,
 #          /usr/lib/x86_64-linux-gnu/libobs.so.30 sha256 == the manifest's, strih-obs.service active with
 #          the SAME MainPID + NRestarts, 'render tick ENABLED' in the OBS log written after the start,
-#          and http://10.77.9.22:8899/bundle-state.json genlock_build_sha == abc123def4567890.
+#          and http://10.77.9.22:8899/bundle-state.json?fresh=1 genlock_build_sha == abc123def4567890.
 # STEP 9 (accept): setup-strih.sh's own final gate runs with OBS stopped; when that gate is its ONLY
 #          failure (tail -n 5 '/tmp/genlock-stage-abc123def4567890/setup-strih.log' 2>/dev/null | grep -F -c 'verify-strih.sh acceptance gate did not pass' || true), execute runs the gate itself now:
 #            sudo -k -S -p '' env PYTHONDONTWRITEBYTECODE=1 '/tmp/genlock-stage-abc123def4567890/repo/scripts/strih-accept.sh' --box strih-snv   < (the sudo password line)

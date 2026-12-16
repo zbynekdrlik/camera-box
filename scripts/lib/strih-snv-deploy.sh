@@ -305,8 +305,9 @@ strih_lx_remote_jxs_state_cmd() {
   printf '%s' 'J=off; C="$HOME/.config/obs-studio/plugin_config/distroav/jxs-output.json"; if [ -f "$C" ] && grep -q -E "\"enabled\"[[:space:]]*:[[:space:]]*true" "$C" 2>/dev/null; then J=pending; if [ -n "$L" ] && [ -f "$M" ] && [ "$L" -nt "$M" ]; then S="$(LC_ALL=C grep -a -E "jxs-output.*(: started -- | did not start: | -- retried every | -- the sender is restarted)" "$L" 2>/dev/null | tail -n 1 || true)"; case "$S" in *" did not start: "*) J=failed ;; *" -- retried every "*) J=retrying ;; *" -- the sender is restarted"*) J=restarting ;; *": started -- "*) J=started ;; esac; fi; fi;'
 }
 
+# `?fresh=1` (issue 1567): the verify follows the install, so it never grades the snapshot from before it.
 strih_lx_bundle_state_url() {
-  printf 'http://%s:8899/bundle-state.json\n' "$1"
+  printf 'http://%s:8899/bundle-state.json?fresh=1\n' "$1"
 }
 
 # strih_lx_setup_runner STAGE BOX -> the on-box run-setup.sh (staged at STAGE/repo/run-setup.sh).

@@ -1075,7 +1075,8 @@ fetch_box_state() {
   # Windows even under a forced strih-platform override -- the lib resolver checks the strih host first).
   _bs_class="$(bundle_state_selfheal_class "$host" "$STRIH")"
   [ -s "$dest" ] && { echo "    using pre-fetched version-integrity state: $dest"; return 0; }
-  if curl -fsS --max-time 30 -o "$dest" "http://${host}:${WIN_BUNDLE_STATE_PORT}/bundle-state.json" 2>/dev/null; then
+  # ?fresh=1 (issue 1567): a gather begun now, never the box's up-to-30 s old snapshot.
+  if curl -fsS --max-time 30 -o "$dest" "http://${host}:${WIN_BUNDLE_STATE_PORT}/bundle-state.json?fresh=1" 2>/dev/null; then
     echo "    fetched version-integrity state from ${host}:${WIN_BUNDLE_STATE_PORT} -> $dest"
   else
     # #817: :8899 is not answering — self-heal (a class-resolved restart over ssh) + a bounded

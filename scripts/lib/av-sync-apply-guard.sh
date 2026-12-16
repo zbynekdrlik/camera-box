@@ -105,7 +105,7 @@ av_sync_stream_band_verdict() {
   local ip="${1:-}" decide="${2:-}" port="${3:-8899}" timeout="${4:-10}"
   local body="" reachable=0 out="" verdict=""
   [ -n "$ip" ] && [ -n "$decide" ] && [ -f "$decide" ] || { printf ''; return 0; }
-  body="$(curl -fsS --max-time "$timeout" "http://${ip}:${port}/bundle-state.json" 2>/dev/null || true)"
+  body="$(curl -fsS --max-time "$timeout" "http://${ip}:${port}/bundle-state.json?fresh=1" 2>/dev/null || true)"
   case "$body" in
     \{*) reachable=1 ;;
     *) reachable=0; body="" ;;
@@ -210,7 +210,7 @@ av_sync_persist_dock_reference() {
   local dest="${6:-$(av_sync_default_residual_last_path)}"
   [ -n "$ip" ] && [ -n "$decide" ] && [ -f "$decide" ] || return 0
   local body="" reachable=0 out="" qok="" median="" n="" mad=""
-  body="$(curl -fsS --max-time "$timeout" "http://${ip}:${port}/bundle-state.json" 2>/dev/null || true)"
+  body="$(curl -fsS --max-time "$timeout" "http://${ip}:${port}/bundle-state.json?fresh=1" 2>/dev/null || true)"
   case "$body" in
     \{*) reachable=1 ;;
     *) reachable=0; body="" ;;
