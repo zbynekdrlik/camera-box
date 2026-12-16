@@ -19,8 +19,12 @@ set -euo pipefail
 #   - PCIe link power saving (ASPM) off in every device's own link register. The kernel's policy knob alone
 #     is not the truth: the cameras' BIOS keeps ASPM to itself ("FADT indicates ASPM is unsupported"), the
 #     kernel then refuses the write and the network card goes on with the BIOS setting;
-#   - SATA link power management max_performance (a port that has none is skipped), NVMe power state transitions off, HDA power_save 0.
-# Installed as /usr/local/sbin/rig-awake on every box type by scripts/lib/rig-awake.sh, run at every boot by
+#   - SATA link power management max_performance (a port that has none is skipped), NVMe power state transitions off,
+#     HDA power_save 0;
+#   - the processor's own graphics: Intel minimum clock = its maximum, AMD performance level `high`. (NVIDIA:
+#     scripts/lib/obs-box-gpu-perf.sh; the network cards: dstack's NIC standard);
+#   - Wi-Fi power saving off, where the box has a Wi-Fi card and `iw`.
+# Installed as /usr/local/sbin/rig-awake on every box type by scripts/lib/mediabox-status.sh, run at every boot by
 # systemd/rig-awake.service. RIG_AWAKE_SYS points the tests at a fake /sys.
 
 SYS="${RIG_AWAKE_SYS:-/sys}"
@@ -77,6 +81,12 @@ sata_ports() { # the ports whose link power management the kernel can set
   done
 }
 
+wifi() { # the Wi-Fi interfaces whose power saving `iw` can set
+  local d
+  command -v iw >/dev/null 2>&1 || return 0
+  for d in "$SYS"/class/net/*/phy80211; do d="${d%/phy80211}"; printf '%s\n' "${d##*/}"; done
+}
+
 apply() {
   local p s f
   for p in "$CPU"/cpu[0-9]*/cpufreq; do
@@ -97,6 +107,11 @@ apply() {
   for f in $(sata_ports); do put max_performance "$f"; done
   for f in "$SYS"/class/nvme/nvme*/power/pm_qos_latency_tolerance_us; do put 0 "$f"; done
   put 0 "$SYS/module/snd_hda_intel/parameters/power_save"
+  for f in "$SYS"/class/drm/card*/gt/gt*; do put "$(rd "$f/rps_max_freq_mhz")" "$f/rps_min_freq_mhz"; done
+  for f in "$SYS"/class/drm/card*/device/power_dpm_force_performance_level; do put high "$f"; done
+  for f in $(wifi); do
+    iw dev "$f" set power_save off || echo "rig-awake: Wi-Fi power saving of $f could not be switched off" >&2
+  done
 }
 
 BAD=0
@@ -146,6 +161,13 @@ check() {
   want max_performance "SATA link power management" "${p[@]}"
   want 0 "NVMe power saving" "$SYS"/class/nvme/nvme*/power/pm_qos_latency_tolerance_us
   want 0 "HDA audio power saving" "$SYS/module/snd_hda_intel/parameters/power_save"
+  for f in "$SYS"/class/drm/card*/gt/gt*; do
+    [ ! -e "$f/rps_min_freq_mhz" ] || want "$(rd "$f/rps_max_freq_mhz")" "the Intel graphics minimum clock" "$f/rps_min_freq_mhz"
+  done
+  want high "the AMD graphics performance level" "$SYS"/class/drm/card*/device/power_dpm_force_performance_level
+  for f in $(wifi); do
+    [[ "$(iw dev "$f" get power_save 2>&1)" == *"Power save: off"* ]] || bad "Wi-Fi power saving of $f is not off"
+  done
   [ "$BAD" = 0 ] || return 1
   p=("$CPU"/cpu[0-9]*/cpufreq)
   f="${links} PCIe links"
