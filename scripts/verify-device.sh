@@ -2127,6 +2127,8 @@ case "$BC_V" in
     ok "intercom mode ${BC_MODE}: the drop-in, camera-box, the service unit and the owners of the card and UDP ${CAMBOX_INTERCOM_PORT} fit it${BC_READ}${BC_NOTE:+ (${BC_NOTE}${BC_RUNS})} (issue 1566)" ;;
   "ok-rig "*)
     ok "intercom mode ${BC_MODE}, stopped for now by the rig's TEST direct feed; rig-mode.sh event brings the declared mode back${BC_READ}${BC_NOTE:+ (${BC_NOTE})} (issue 1566)" ;;
+  "ok-off "*)
+    ok "intercom mode ${BC_MODE}: the service runs and was switched off by its own on/off, so nobody holds the card and UDP ${CAMBOX_INTERCOM_PORT}${BC_READ}${BC_NOTE:+ (${BC_NOTE})} (issue 1602)" ;;
   "FAIL: could not read the intercom state "*)
     fail "${BC_V#FAIL: } (issue 1566)" ;;
   *)

@@ -251,7 +251,17 @@ _cic_camera_to() {
   _cic_hold "$_cic_need" _cic_camera_proven "$1" "$old" "$old_start"
 }
 
-# _cic_service_proven -> 0 iff the service runs and alone holds both, and camera-box runs with it off.
+# _cic_service_off -> 0 iff the last read found nobody on the card and the port, and the service's own status
+# page says it was switched off (its on/off, issue 1602): then it runs and holds nothing, on purpose.
+_cic_service_off() {
+  local bind said='"state":[[:space:]]*"off"'
+  [ "$_cic_card/$_cic_port" = free/free ] || return 1
+  bind="$(sed -n 's/^status_bind = "\([^"]*\)"$/\1/p' "$(_cic_path conf)" 2>/dev/null)" && [ -n "$bind" ] || return 1
+  [[ "$(timeout 5 curl -fsS --max-time 3 "http://$bind/api/status" 2>/dev/null || true)" =~ $said ]]
+}
+
+# _cic_service_proven -> 0 iff the service runs and alone holds both (or is switched off and nobody holds
+# them), and camera-box runs with it off.
 _cic_service_proven() {
   local pid start id
   _cic_unit_read "$CAMBOX_INTERCOM_UNIT" || { _cic_why="the state of $CAMBOX_INTERCOM_UNIT is unreadable"; return 1; }
@@ -259,7 +269,7 @@ _cic_service_proven() {
     || { _cic_why="$CAMBOX_INTERCOM_UNIT is $_cic_active/${_cic_sub}[${_cic_pid}], not running"; return 1; }
   pid="$_cic_pid"
   start="$(_cic_start "$pid")" || { _cic_why="the service process $pid cannot be identified"; return 1; }
-  _cic_owned_by "$pid" && _cic_camera_runs off 0 0 || return 1
+  { _cic_owned_by "$pid" || _cic_service_off; } && _cic_camera_runs off 0 0 || return 1
   id="$_cic_id"
   _cic_id="$id+$pid/$start"
 }
@@ -724,7 +734,7 @@ _cic_resume() {
 
 _CAMBOX_INTERCOM_STEPS="_cic_say _cic_err _cic_path _cic_enabled _cic_label _cic_who _cic_service_is_down
   _cic_free _cic_owned_by _cic_hold _cic_stopped _cic_service_down _cic_camera_runs _cic_camera_proven
-  _cic_camera_to _cic_service_proven _cic_rig_free _cic_service_up _cic_window_open _cic_window_close
+  _cic_camera_to _cic_service_off _cic_service_proven _cic_rig_free _cic_service_up _cic_window_open _cic_window_close
   _cic_put _cic_put_text _cic_set_enabled _cic_save _cic_save_failed _cic_write _cic_restore _cic_reload _cic_root_mode
   _cic_value _cic_readback _cic_refuse _cic_rollback _cic_fail _cic_on_exit _cic_only_known
   _cic_unit_rt_ok _cambox_intercom_rtprio_ok

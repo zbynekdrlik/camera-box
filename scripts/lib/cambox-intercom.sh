@@ -497,24 +497,27 @@ _ic_st="$(timeout 10 python3 - "$_ic_bind" <<'PYST' 2>/dev/null
 import json, sys, urllib.request
 try:
     d = json.load(urllib.request.urlopen("http://%s/api/status" % sys.argv[1], timeout=3))
-    print("schema=%s healthy=%s stream=%s version=%s reasons=%s" % (
-        d.get("schema_version"), str(d.get("healthy")).lower(), d.get("stream_name"), d.get("version"),
+    print("schema=%s healthy=%s stream=%s version=%s state=%s reasons=%s" % (
+        d.get("schema_version"), str(d.get("healthy")).lower(), d.get("stream_name"), d.get("version"), d.get("state"),
         ",".join(str(r).replace(" ", "_") for r in (d.get("reasons") or [])) or "-"))
 except Exception as e:
     print("__NONE__ " + type(e).__name__)
 PYST
 )" || _ic_st=""
 echo "IC_STATUS=${_ic_st:-__UNREAD__}"
+# issue 1602: is the on/off kept over a reboot (the words cambox_state_verdict grades)
+echo "IC_STATE=$(findmnt -no FSTYPE "$CAMBOX_INTERCOM_FS/var/lib/private" 2>/dev/null || echo none) $(readlink "$CAMBOX_INTERCOM_FS/var/lib/${CAMBOX_INTERCOM_UNIT%.service}" 2>/dev/null || echo none)"
 echo "IC_END=1"
 REMOTE
 }
 
 # cambox_intercom_verdict BLOCK MODE CAMERA [EXPECT] -> `ok`, `ok-rig` (cam2 in the rig's TEST direct
-# feed: the intercom is stopped for now, the declared mode is unchanged) or one `FAIL: ...` line per
+# feed: the intercom is stopped for now, the declared mode is unchanged), `ok-off` (the service runs,
+# was switched off by its own on/off and holds nothing, issue 1602) or one `FAIL: ...` line per
 # broken fact. Pure and fail-closed. EXPECT (only `service`) = cambox_intercom_expect's lines: the
 # pinned program's, unit's and config's sha256 and the program's --version line.
 cambox_intercom_verdict() {
-  local block="${1-}" mode="${2-}" camera="${3-}" line key fails="" nl=$'\n' rig="" want pid="" have owner="" svc=""
+  local block="${1-}" mode="${2-}" camera="${3-}" line key fails="" nl=$'\n' rig="" want pid="" have owner="" svc="" off=""
   local -A v=() e=()
   if ! cambox_intercom_mode_ok "$mode"; then
     printf "FAIL: no valid intercom mode is declared for this camera (got '%s')\n" "$mode"
@@ -526,7 +529,7 @@ cambox_intercom_verdict() {
   # every key the gather prints must be there in every mode (a cut block never passes); the service
   # facts must also be READ (not __UNREAD__) for `service`, where they are graded
   local need="IC_DROPIN IC_SETTERS IC_LOADED IC_SVC IC_CAM IC_RUNNING IC_CARD IC_CARD_PIDS IC_CARD_OPEN IC_PORT IC_PORT_PIDS IC_END"
-  local svc_keys="IC_BIN IC_UNITF IC_CONF IC_COND IC_VERSION IC_CHECK IC_PROPS IC_STATUS"
+  local svc_keys="IC_BIN IC_UNITF IC_CONF IC_COND IC_VERSION IC_CHECK IC_PROPS IC_STATUS IC_STATE"
   local present="$svc_keys IC_SVC_CPUS IC_PID1_CPUS IC_SVC_SCHED IC_SVC_TASKS"
   if [ "$mode" = service ]; then
     key="$(_cambox_intercom_expect_missing "${4-}")"
@@ -602,6 +605,11 @@ cambox_intercom_verdict() {
     if [ "${v[IC_CARD]}" != free ] || [ "${v[IC_PORT]}" != free ]; then
       fails="${fails}FAIL: the mode off has no owner, but the card is ${v[IC_CARD]} (${v[IC_CARD_PIDS]}) and UDP ${CAMBOX_INTERCOM_PORT} is ${v[IC_PORT]} (${v[IC_PORT_PIDS]})${nl}"
     fi
+  elif [ "$mode" = service ] && [[ "${v[IC_STATUS]}" == *" state=off "* ]]; then
+    off=1
+    if [ "${v[IC_CARD]}" != free ] || [ "${v[IC_PORT]}" != free ]; then
+      fails="${fails}FAIL: ${CAMBOX_INTERCOM_UNIT} is switched off, but the card is ${v[IC_CARD]} (${v[IC_CARD_PIDS]}) and UDP ${CAMBOX_INTERCOM_PORT} is ${v[IC_PORT]} (${v[IC_PORT_PIDS]})${nl}"
+    fi
   elif [ -n "$owner" ]; then
     if [ "$mode" = service ]; then have="${CAMBOX_INTERCOM_UNIT}"; else have="camera-box"; fi
     case "${v[IC_CARD]}/${v[IC_CARD_PIDS]}/${v[IC_CARD_OPEN]}" in
@@ -617,7 +625,7 @@ cambox_intercom_verdict() {
   if [ "$mode" = service ]; then
     fails="${fails}$(_cambox_intercom_service_facts "$camera" "$rig" v e)"
   fi
-  if [ -n "$fails" ]; then printf '%s' "$fails"; elif [ -n "$rig" ]; then printf 'ok-rig\n'; else printf 'ok\n'; fi
+  if [ -n "$fails" ]; then printf '%s' "$fails"; elif [ -n "$rig" ]; then printf 'ok-rig\n'; elif [ -n "$off" ]; then printf 'ok-off\n'; else printf 'ok\n'; fi
 }
 
 # _cambox_intercom_service_facts CAMERA RIG VARR EARR -> the FAIL lines (each with its newline) of the
@@ -647,6 +655,8 @@ _cambox_intercom_service_facts() {
   if [ "${_v[IC_CHECK]}" != 0 ]; then
     printf 'FAIL: %s %s --config %s refuses the config (rc %s)\n' "$CAMBOX_INTERCOM_BIN" "$CAMBOX_INTERCOM_CHECK_FLAG" "$CAMBOX_INTERCOM_CONFIG" "${_v[IC_CHECK]}"
   fi
+  got="$(cambox_state_verdict "STATE ${_v[IC_STATE]}" "${CAMBOX_INTERCOM_UNIT%.service}")"
+  [ "$got" = ok ] || printf 'FAIL: %s\n' "$got"
   for k in ${_v[IC_PROPS]}; do pr["${k%%=*}"]="${k#*=}"; done
   for k in Nice="$CAMBOX_INTERCOM_NICE" CPUSchedulingPolicy=0 DynamicUser=yes; do
     if [ "${pr[${k%%=*}]-<none>}" != "${k#*=}" ]; then
@@ -749,7 +759,7 @@ _cambox_intercom_expect_missing() {
 
 # cambox_intercom_verify_reads MODE CAMERA [EXPECT] -> verify-device (bc). EXPECT = the service's
 # pinned facts (cambox_intercom_expect), only for `service`. The caller defines
-# cambox_intercom_read_box (prints one gather; its rc is the transport's). Prints `ok K` / `ok-rig K`
+# cambox_intercom_read_box (prints one gather; its rc is the transport's). Prints `ok K` / `ok-rig K` / `ok-off K`
 # (read K fitted), or FAIL lines: for a mode read once, its verdict; after the retries, a first line
 # saying the mode did not hold, then `FAIL: read K of N: ...` with what each read saw. Always rc 0.
 cambox_intercom_verify_reads() {
@@ -769,7 +779,7 @@ cambox_intercom_verify_reads() {
     else
       v="$(cambox_intercom_verdict "$block" "$mode" "$camera" "$expect")"
     fi
-    case "$v" in ok | ok-rig) printf '%s %s\n' "$v" "$k"; return 0 ;; esac
+    case "$v" in ok | ok-rig | ok-off) printf '%s %s\n' "$v" "$k"; return 0 ;; esac
     seen="${seen}FAIL: read $k of $n: $(_cambox_intercom_oneline "$v")"$'\n'
     if [ "$k" -lt "$n" ]; then sleep "$CAMBOX_INTERCOM_VERIFY_GAP"; fi
   done

@@ -107,7 +107,7 @@ def _gather(tmp_path, knobs=(), limit="10"):
     return _set(r.stdout, BIN=EXPECT["bin"], UNITF=EXPECT["unit"], CONF=EXPECT["conf"], COND=cond,
                 VERSION=EXPECT["version"], CHECK="0",
                 PROPS=f"CPUSchedulingPolicy=0 DynamicUser=yes LimitRTPRIO={limit} Nice=10 ",
-                SVC_CPUS="0-1", PID1_CPUS="0-1", STATUS="schema=1 healthy=true stream=cam7 version=1.9.46 reasons=-")
+                SVC_CPUS="0-1", PID1_CPUS="0-1", STATE="ext4 private/intercom-cambox", STATUS="schema=1 healthy=true stream=cam7 version=1.9.46 reasons=-")
 
 
 def test_the_gather_lists_every_thread_of_the_service(tmp_path):
@@ -211,7 +211,7 @@ def test_the_threads_are_not_graded_while_the_rig_has_the_service_stopped(tmp_pa
     assert "\nIC_SVC_TASKS=\n" in r.stdout, r.stdout
     block = _set(r.stdout, BIN=EXPECT["bin"], UNITF=EXPECT["unit"], CONF=EXPECT["conf"], COND=cond,
                  VERSION=EXPECT["version"], CHECK="0", PROPS="CPUSchedulingPolicy=0 DynamicUser=yes LimitRTPRIO=10 Nice=10 ",
-                 STATUS="__NONE__ ConnectionRefusedError")  # stopped: no status page
+                 STATE="ext4 private/intercom-cambox", STATUS="__NONE__ ConnectionRefusedError")  # stopped: no status page
     assert _verdict(block, cam="cam2") == "ok-rig"
 
 
