@@ -31,7 +31,7 @@
 # back; 4 failed and NOT rolled back.
 #
 # Every wait is a bounded number of reads, never a fixed sleep. Never: a reboot, a USB or device reset, a
-# real-time priority beyond the service's one `audio` thread at SCHED_FIFO <= CAMBOX_INTERCOM_RTPRIO_MAX
+# real-time priority beyond the service's `audio` and `vban-rx` threads at SCHED_FIFO <= CAMBOX_INTERCOM_RTPRIO_MAX
 # (its unit's LimitRTPRIO), a start of a stopped camera-box outside a rollback, a retry of a failed close.
 
 if ! declare -F _cambox_intercom_emit >/dev/null; then
@@ -251,7 +251,21 @@ _cic_camera_to() {
   _cic_hold "$_cic_need" _cic_camera_proven "$1" "$old" "$old_start"
 }
 
-# _cic_service_proven -> 0 iff the service runs and alone holds both, and camera-box runs with it off.
+# _cic_service_off -> 0 iff the last read found nobody on the card and the port, and the service's own status
+# page is healthy and says it was switched off (its on/off, issue 1602): then it runs and holds nothing, on
+# purpose. Only the page's own `state` counts: its `card` has a `state` too.
+_cic_service_off() {
+  local bind
+  [ "$_cic_card/$_cic_port" = free/free ] || return 1
+  bind="$(sed -n 's/^status_bind = "\([^"]*\)"$/\1/p' "$(_cic_path conf)" 2>/dev/null)" && [ -n "$bind" ] || return 1
+  timeout 5 curl -fsS --max-time 3 "http://$bind/api/status" 2>/dev/null | timeout 5 python3 -c '
+import json, sys
+d = json.load(sys.stdin)
+sys.exit(0 if d["state"] == "off" and d["healthy"] is True else 1)' 2>/dev/null
+}
+
+# _cic_service_proven -> 0 iff the service runs and alone holds both (or is switched off and nobody holds
+# them), and camera-box runs with it off.
 _cic_service_proven() {
   local pid start id
   _cic_unit_read "$CAMBOX_INTERCOM_UNIT" || { _cic_why="the state of $CAMBOX_INTERCOM_UNIT is unreadable"; return 1; }
@@ -259,7 +273,7 @@ _cic_service_proven() {
     || { _cic_why="$CAMBOX_INTERCOM_UNIT is $_cic_active/${_cic_sub}[${_cic_pid}], not running"; return 1; }
   pid="$_cic_pid"
   start="$(_cic_start "$pid")" || { _cic_why="the service process $pid cannot be identified"; return 1; }
-  _cic_owned_by "$pid" && _cic_camera_runs off 0 0 || return 1
+  { _cic_owned_by "$pid" || _cic_service_off; } && _cic_camera_runs off 0 0 || return 1
   id="$_cic_id"
   _cic_id="$id+$pid/$start"
 }
@@ -388,6 +402,8 @@ _cic_write() {
       ;;
     service)
       _cic_put_text "$_cic_drop_text" drop || return 1
+      cambox_state_write "$CAMBOX_INTERCOM_FS" "${CAMBOX_INTERCOM_UNIT%.service}" \
+        || { _cic_why="could not make the persistent place of the service's on/off (issue 1602)"; return 1; }
       _cic_put_text "$_cic_cond_text" cond || return 1
       _cic_put "$_cic_stage/intercom-cambox" bin 0755 "${_cic_want[bin]}" || return 1
       _cic_put "$_cic_stage/intercom-cambox.service" unit 0644 "${_cic_want[unit]}" || return 1
@@ -571,12 +587,12 @@ _cic_staged_ok() {
     *) _cic_why="the staged unit does not run exactly $CAMBOX_INTERCOM_BIN --config $CAMBOX_INTERCOM_CONFIG"; return 1 ;;
   esac
   # every way a unit can give its program a real-time priority. The ONE allowance (intercom v1.9.46):
-  # `LimitRTPRIO=` 0..CAMBOX_INTERCOM_RTPRIO_MAX, which lets its `audio` thread ask SCHED_FIFO up to that
+  # `LimitRTPRIO=` 0..CAMBOX_INTERCOM_RTPRIO_MAX, which lets its `audio` and `vban-rx` threads ask SCHED_FIFO up to that
   # for itself; a fifo/rr policy, a CPUSchedulingPriority, cap_sys_nice or any other LimitRTPRIO
   # (larger, `infinity`, `soft:hard`, empty) is refused. The LOADED unit and the running threads are
   # graded by verify-device (bc).
   if ! _cic_unit_rt_ok "$_cic_stage/intercom-cambox.service"; then
-    _cic_why="the staged unit asks for a real-time priority (allowed: only LimitRTPRIO=0..$CAMBOX_INTERCOM_RTPRIO_MAX, its $CAMBOX_INTERCOM_RT_THREAD thread FIFO <= $CAMBOX_INTERCOM_RTPRIO_MAX)"
+    _cic_why="the staged unit asks for a real-time priority (allowed: only LimitRTPRIO=0..$CAMBOX_INTERCOM_RTPRIO_MAX, its threads $CAMBOX_INTERCOM_RT_THREADS FIFO <= $CAMBOX_INTERCOM_RTPRIO_MAX)"
     return 1
   fi
   [ -x "$_cic_stage/intercom-cambox" ] || { _cic_why="the staged program is not executable"; return 1; }
@@ -722,7 +738,7 @@ _cic_resume() {
 
 _CAMBOX_INTERCOM_STEPS="_cic_say _cic_err _cic_path _cic_enabled _cic_label _cic_who _cic_service_is_down
   _cic_free _cic_owned_by _cic_hold _cic_stopped _cic_service_down _cic_camera_runs _cic_camera_proven
-  _cic_camera_to _cic_service_proven _cic_rig_free _cic_service_up _cic_window_open _cic_window_close
+  _cic_camera_to _cic_service_off _cic_service_proven _cic_rig_free _cic_service_up _cic_window_open _cic_window_close
   _cic_put _cic_put_text _cic_set_enabled _cic_save _cic_save_failed _cic_write _cic_restore _cic_reload _cic_root_mode
   _cic_value _cic_readback _cic_refuse _cic_rollback _cic_fail _cic_on_exit _cic_only_known
   _cic_unit_rt_ok _cambox_intercom_rtprio_ok
@@ -734,6 +750,7 @@ _cambox_intercom_onbox() {
   drop="$(cambox_intercom_dropin_content service)" && cond="$(cambox_intercom_condition_content)" || return 1
   # shellcheck disable=SC2086  # the lists are function names
   _cambox_intercom_emit $_CAMBOX_INTERCOM_READERS $_CAMBOX_INTERCOM_STEPS ro_root_mount_mode
+  cambox_state_defs
   printf '_cic_tries=%q\n_cic_need=%q\n_cic_items=%q\n' "$_cic_tries" "$_cic_need" "$_cic_items"
   printf '_cic_drop_text=%q\n_cic_drop_sha=%q\n' "$drop" "$(cambox_intercom_text_sha "$drop")"
   printf '_cic_cond_text=%q\n_cic_cond_sha=%q\n' "$cond" "$(cambox_intercom_text_sha "$cond")"

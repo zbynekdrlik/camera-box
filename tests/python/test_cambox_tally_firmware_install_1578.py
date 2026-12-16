@@ -180,6 +180,9 @@ def test_a_real_install_of_the_helper_unit_and_firmware_grades_ok_and_a_changed_
     (fake / "systemctl").write_text('#!/bin/sh\ncase "$1" in is-enabled) echo enabled ;; is-active) echo active ;; esac\n'
                                     'exit 0\n')
     (fake / "systemctl").chmod(0o755)
+    for tool, out in (("findmnt", "ext4"), ("readlink", "private/cambox-tally")):  # issue 1602: the state place
+        (fake / tool).write_text(f"#!/bin/sh\necho {out}\n")
+        (fake / tool).chmod(0o755)
     root = tmp_path / "root"
     # the helper + unit install to their constants (prefixed here); the firmware install takes the
     # root as its argument; the box read sees all four under the root

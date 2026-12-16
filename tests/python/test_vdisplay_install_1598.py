@@ -280,7 +280,7 @@ def test_the_pin_is_strict(tmp_path, body):
 def test_the_repo_pin_reads():
     r = V.run_lib('vdisplay_pin "$1"', str(V.REPO))
     tag, bsha, usha = r.stdout.split()
-    assert tag == "v0.1.46" and len(bsha) == len(usha) == 64
+    assert tag == "v0.1.52" and len(bsha) == len(usha) == 64
 
 
 # ------------------------------------------------------------------------------------------------
@@ -355,9 +355,9 @@ def test_apply_installs_reads_back_and_a_second_apply_changes_nothing(tmp_path):
     assert validate_config(cfg) == []
     assert box.path(CONFIG_PATH).read_text() == config_json()
     assert "vdisplay.service" in box.units()["enabled"] and "restart vdisplay.service" in box.units()["starts"]
-    assert "READBACK vdisplay 0.1.46 on 10.77.8.118" in r.stdout and "RESULT-READBACK: ok" in r.stdout
+    assert "READBACK vdisplay 0.1.52 on 10.77.8.118" in r.stdout and "RESULT-READBACK: ok" in r.stdout
     assert "NDI 'STRIH-SNV (2ME PGM)'" in r.stdout and "picture: received" in r.stdout and "sound: frames" in r.stdout
-    assert r.stdout.rstrip().splitlines()[-1].startswith("RESULT: vdisplay v0.1.46 runs on 10.77.8.118")
+    assert r.stdout.rstrip().splitlines()[-1].startswith("RESULT: vdisplay v0.1.52 runs on 10.77.8.118")
     calls = cli.calls()
     assert (tmp_path / "cli" / "dev1" / "sudo-stdin").read_text() == "boxpw\n", "the sudo password goes on stdin"
     assert not any("boxpw" in c for c in calls), "never in argv"
@@ -406,9 +406,9 @@ def _nothing_installed(box):
 def test_a_sha_mismatch_installs_nothing(tmp_path):
     box = V.Box(tmp_path / "box")
     cli = V.Cli(tmp_path / "cli", box)
-    r = cli.run(*V.APPLY, mirror=cli.mirror(binary_text=V.fake_binary("0.1.46") + "# tampered\n"))
+    r = cli.run(*V.APPLY, mirror=cli.mirror(binary_text=V.fake_binary("0.1.52") + "# tampered\n"))
     assert r.returncode == 1
-    assert "FAIL: [issue 1598] sha256 mismatch for vdisplay-x86_64-linux v0.1.46" in r.stdout
+    assert "FAIL: [issue 1598] sha256 mismatch for vdisplay-x86_64-linux v0.1.52" in r.stdout
     _nothing_installed(box)
     assert cli.http() == [], "no read-back after a failed program"
 
@@ -418,7 +418,7 @@ def test_a_release_without_the_asset_installs_nothing(tmp_path):
     cli = V.Cli(tmp_path / "cli", box)
     r = cli.run(*V.APPLY, mirror=cli.mirror(binary=False))
     assert r.returncode == 1
-    assert "the download of vdisplay-x86_64-linux v0.1.46 failed" in r.stdout
+    assert "the download of vdisplay-x86_64-linux v0.1.52 failed" in r.stdout
     _nothing_installed(box)
 
 
@@ -427,7 +427,7 @@ def test_a_binary_that_names_another_version_is_not_installed(tmp_path):
     cli = V.Cli(tmp_path / "cli", box, binary_version="0.1.40")
     r = cli.run(*V.APPLY, mirror=cli.mirror())
     assert r.returncode == 1
-    assert "says 'vdisplay 0.1.40', not 'vdisplay 0.1.46'" in r.stdout
+    assert "says 'vdisplay 0.1.40', not 'vdisplay 0.1.52'" in r.stdout
     _nothing_installed(box)
 
 
@@ -555,7 +555,7 @@ def test_readback_fails_on_another_source_a_bad_health_or_another_version(tmp_pa
     r, _ = _apply_with(tmp_path / "b", [V.status(i, health="bad", problems=["no pictures reach the output"]) for i in range(1, 4)])
     assert r.returncode == 1 and "vdisplay judges itself bad" in r.stdout and "HDMI-A-1: no pictures reach the output" in r.stdout
     r, _ = _apply_with(tmp_path / "c", [V.status(i, version="0.1.40") for i in range(1, 4)])
-    assert r.returncode == 1 and "vdisplay reports version '0.1.40', the pin installs '0.1.46'" in r.stdout
+    assert r.returncode == 1 and "vdisplay reports version '0.1.40', the pin installs '0.1.52'" in r.stdout
 
 
 def test_readback_fails_when_vdisplay_does_not_list_the_pcm(tmp_path):
@@ -567,6 +567,16 @@ def test_readback_warns_but_passes_on_warn(tmp_path):
     r, _ = _apply_with(tmp_path, [V.status(i, health="warn", problems=["underruns 0.4/s"]) for i in range(1, 4)])
     assert r.returncode == 0, r.stdout + r.stderr
     assert "WARNING: [issue 1598] vdisplay judges itself warn" in r.stdout and "RESULT-READBACK: ok with 1 warning(s)" in r.stdout
+
+
+def test_a_vdisplay_switched_off_on_purpose_is_a_note(tmp_path):
+    """issue 1602: its own on/off; no picture and no sound are expected, the version still is."""
+    seq = [{**V.status(i), "state": "off", "screens": {}} for i in range(1, 4)]
+    r, _ = _apply_with(tmp_path / "a", seq)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "switched off by its own on/off" in r.stdout and "FAIL" not in r.stdout
+    r, _ = _apply_with(tmp_path / "b", [{**s, "version": "0.1.40"} for s in seq])
+    assert r.returncode == 1 and "vdisplay reports version '0.1.40'" in r.stdout
 
 
 def test_readback_fails_when_the_api_is_unreachable(tmp_path):
@@ -694,6 +704,67 @@ def test_the_declared_box_is_installed_by_name_with_its_sound_off(tmp_path):
     assert len(box.units()["starts"]) == n
 
 
+PICKED = "RESOLUME-SNV (SP-program)"
+
+
+def _picked_on_the_box(tmp_path, text=None):
+    """besiedka installed from its row, then PICKED saved over vdisplay's API (Companion's button)."""
+    box = V.Box(tmp_path / "box", elds={(0, 3): "", (0, 7): ""})
+    cli = V.Cli(tmp_path / "cli", box, statuses=[V.status(i, sound="off") for i in range(1, 4)])
+    r = cli.run("--apply", "--box", BESIEDKA, mirror=cli.mirror())
+    assert r.returncode == 0, r.stdout + r.stderr
+    cfg = box.path(CONFIG_PATH)
+    cfg.write_text(cfg.read_text().replace(V.SOURCE, PICKED) if text is None else text)
+    cli.set_status([V.status(i, source=PICKED, sound="off") for i in range(1, 4)])
+    return box, cli
+
+
+def test_a_repeated_apply_keeps_the_source_the_operator_picked(tmp_path):
+    box, cli = _picked_on_the_box(tmp_path)
+    n = len(box.units()["starts"])
+    r = cli.run("--apply", "--box", BESIEDKA, mirror=cli.mirror_again())
+    assert r.returncode == 0 and "RESULT-BOX: changed=none" in r.stdout, r.stdout + r.stderr
+    assert PICKED in box.path(CONFIG_PATH).read_text() and len(box.units()["starts"]) == n
+    assert f"shows '{PICKED}'" in r.stdout and "picked on the box" in r.stdout
+
+
+def test_verify_grades_the_source_the_operator_picked(tmp_path):
+    _, cli = _picked_on_the_box(tmp_path)
+    n = len(cli.calls())
+    r = cli.run("--verify", "--box", BESIEDKA)
+    assert r.returncode == 0 and f"NDI '{PICKED}'" in r.stdout, r.stdout + r.stderr
+    assert len(cli.calls()) == n, "--verify opens no ssh"
+    cli.set_status([V.status(i, source=PICKED, connected=V.SOURCE, sound="off") for i in range(1, 4)])
+    r = cli.run("--verify", "--box", BESIEDKA)
+    assert r.returncode == 1 and f"is not connected to '{PICKED}'" in r.stdout, "picked, not shown"
+
+
+@pytest.mark.parametrize("text", ["{broken", "[]", '{"screens": {"HDMI-A-1": {"video": {"ndi_source": null}}}}',
+                                  '{"screens": {"HDMI-A-1": {"video": {"ndi_source": "no name form"}}}}',
+                                  '{"screens": {"HDMI-A-2": {"video": {"ndi_source": "A (B)"}}}}'])
+def test_a_config_without_a_usable_source_gets_the_declared_one(tmp_path, text):
+    box, cli = _picked_on_the_box(tmp_path, text)
+    cli.set_status([V.status(i, sound="off") for i in range(1, 4)])
+    r = cli.run("--apply", "--box", BESIEDKA, mirror=cli.mirror_again())
+    assert r.returncode == 0 and "RESULT-BOX: changed=config" in r.stdout, r.stdout + r.stderr
+    assert V.SOURCE in box.path(CONFIG_PATH).read_text()
+
+
+def test_a_config_that_cannot_be_read_stops_the_apply(tmp_path):
+    box, cli = _picked_on_the_box(tmp_path)
+    r = cli.run("--apply", "--box", BESIEDKA, mirror=cli.mirror_again(), FAKE_CFG_READ_FAILS="1")
+    assert r.returncode == 1 and "nothing was changed" in r.stderr, r.stdout + r.stderr
+    assert PICKED in box.path(CONFIG_PATH).read_text()
+
+
+def test_an_explicit_screen_still_writes_its_source(tmp_path):
+    box, cli = _picked_on_the_box(tmp_path)
+    cli.set_status([V.status(i, sound="off") for i in range(1, 4)])
+    r = cli.run("--apply", "--box", "10.77.9.27", "--screen", f"HDMI-A-1={V.SOURCE}", "--audio", "off", "--cpus", "0,1",
+                mirror=cli.mirror_again())
+    assert r.returncode == 0 and "RESULT-BOX: changed=config" in r.stdout, r.stdout + r.stderr
+
+
 @pytest.mark.parametrize("audio", ["auto", "hdmi:CARD=PCH,DEV=0"])
 def test_a_box_declared_silent_never_gets_its_sound_back(tmp_path, audio):
     box = V.Box(tmp_path / "box")
@@ -739,10 +810,10 @@ def test_flowing_needs_the_full_health_window():
 
 def test_report_fails_on_a_config_error_or_another_config():
     lines, rc = RB.report(V.status(2, config_error="screens.HDMI-A-1.audio.pcm: empty"), V.sources(), "HDMI-A-1",
-                          V.SOURCE, "hdmi:CARD=PCH,DEV=0", "0.1.46", "box", "yes")
+                          V.SOURCE, "hdmi:CARD=PCH,DEV=0", "0.1.52", "box", "yes")
     assert rc == 1 and any("refused its config file" in ln for ln in lines)
     lines, rc = RB.report(V.status(2, pcm="default"), V.sources(), "HDMI-A-1", V.SOURCE, "hdmi:CARD=PCH,DEV=0",
-                          "0.1.46", "box", "yes")
+                          "0.1.52", "box", "yes")
     assert rc == 1 and any("runs another config" in ln for ln in lines)
-    lines, rc = RB.report(V.status(2), V.sources(), "HDMI-A-1", V.SOURCE, "hdmi:CARD=PCH,DEV=0", "0.1.46", "box", "yes")
+    lines, rc = RB.report(V.status(2), V.sources(), "HDMI-A-1", V.SOURCE, "hdmi:CARD=PCH,DEV=0", "0.1.52", "box", "yes")
     assert rc == 0 and lines[-1] == "RESULT-READBACK: ok"

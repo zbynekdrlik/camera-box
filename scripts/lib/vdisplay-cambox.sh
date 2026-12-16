@@ -15,6 +15,8 @@
 #   * vdisplay writes its config (PUT /api/config: <config>.tmp + rename) and its usage log while it runs. On a
 #     read-only root both go to /run/vdisplay: the drop-in starts it on a copy of the declared config. A setting
 #     saved over the API lives until the next reboot or --apply; what stays is scripts/vdisplay-screens.txt.
+#   * its on/off (PUT /api/state) stays over a reboot: --state names a file on the persistent partition
+#     (scripts/lib/cambox-state.sh, issue 1602). The unit's own /var/lib/vdisplay is on the read-only root.
 #   * cores: the box's housekeeping cores (cambox_hk_cpus: never the isolated capture core, never the capture-IRQ
 #     core), in the unit AND in the config, which vdisplay applies to its threads again every 5 s.
 # Tests: tests/python/test_vdisplay_cambox_1599.py.
@@ -36,6 +38,10 @@ fi
 if ! declare -F ro_window_close_cmds >/dev/null; then
   # shellcheck source=scripts/lib/ro-window.sh
   . "$_VDISPLAY_CAMBOX_LIB/ro-window.sh"
+fi
+if ! declare -F cambox_state_place >/dev/null; then
+  # shellcheck source=scripts/lib/cambox-state.sh
+  . "$_VDISPLAY_CAMBOX_LIB/cambox-state.sh"
 fi
 
 VDISPLAY_CAMBOX_RUN=/run/vdisplay
@@ -72,18 +78,24 @@ vdisplay_cambox_dropin_text() {
 # vstack issue 51: vdisplay on a read-only camera box. Written by scripts/vdisplay-install.sh --apply --box <name>.
 # The config and the usage log live in /run (the API saves the config); /etc/vstack/vdisplay.json is the declared
 # one and seeds the copy. Cores: never the capture core, never the capture-IRQ core.
+# Its on/off is on the persistent partition (issue 1602): the root is read-only.
+[Unit]
+Wants=cambox-state.service
+After=cambox-state.service
+
 [Service]
 CPUAffinity=
 CPUAffinity=${1//,/ }
 ConfigurationDirectory=
 StateDirectory=
 ReadWritePaths=
-ReadWritePaths=/dev /run
+ReadWritePaths=/dev /run /var/lib/private
 RuntimeDirectory=vdisplay
 RuntimeDirectoryPreserve=yes
 ExecStartPre=/bin/sh -c '[ -s /run/vdisplay/vdisplay.json ] || { cp /etc/vstack/vdisplay.json /run/vdisplay/vdisplay.json.seed && mv -f /run/vdisplay/vdisplay.json.seed /run/vdisplay/vdisplay.json; }'
+ExecStartPre=/bin/mkdir -p -m 0700 /var/lib/private/vdisplay
 ExecStart=
-ExecStart=/usr/local/bin/vdisplay --config /run/vdisplay/vdisplay.json --listen 0.0.0.0:8790 --usage /run/vdisplay/ui-usage.json
+ExecStart=/usr/local/bin/vdisplay --config /run/vdisplay/vdisplay.json --listen 0.0.0.0:8790 --usage /run/vdisplay/ui-usage.json --state /var/lib/private/vdisplay/state.json
 DROPIN
 }
 
@@ -262,6 +274,7 @@ if [ "$(_vdc_cam_display)" != draws ]; then
   _vd_files="$_vd_files camera-box-restarted"
 fi
 rm -rf -- "$_vd_root/run/vdisplay"
+rm -rf -- "$_vd_root/var/lib/private/vdisplay"   # its saved on/off; the place itself belongs to every service
 _vd_files="${_vd_files# }"
 echo "RESULT-BOX: changed=${_vd_files:-finished}"
 }
@@ -275,6 +288,7 @@ PROG
     vdisplay_edid_vendor vdisplay_eld_vendor vdisplay_amixer_bytes vdisplay_hdmi_dev vdisplay_pick_pcm \
     _vd_pcm_listed _vd_pcm_auto cambox_hk_cpulist_expand cambox_hk_kernel_rt cambox_hk_reserved_core \
     cambox_hk_cpus _vdc_hk vdisplay_cambox_dropin_text display_owner_dropin_text _vdc_put
+  cambox_state_defs
   cat <<'PROG'
 # --- 1. checks: nothing is written before every one passes ---
 [ "$(uname -m)" = x86_64 ] || fail "$_vd_box is no x86_64 box -- nothing was changed"
@@ -352,6 +366,7 @@ while IFS='|' read -r _vd_n _vd_p _vd_m; do
   _vd_changed="$_vd_changed $_vd_n"
 done <<<"$(_vdc_items)"
 systemctl is-enabled --quiet vdisplay.service >/dev/null 2>&1 || _vd_changed="$_vd_changed enabled"
+cambox_state_place_ok "$_vd_root" || _vd_changed="$_vd_changed cambox-state"
 _vd_write="$_vd_changed"
 _vd_live="$_vd_root$_vd_run/vdisplay.json"
 _vd_drop=no
@@ -374,7 +389,11 @@ if [ -n "$_vd_write" ]; then
   mount -o remount,rw / || fail "the rw remount was refused on $_vd_box -- nothing was changed"
   _vd_open=1
   _vd_rc=0
-  _vdc_put "$_vd_stage" "$_vd_write" || _vd_rc=$?
+  if ! cambox_state_place_ok "$_vd_root" && ! cambox_state_place "$_vd_root"; then
+    echo "FAIL: [vstack 51] writing the state place (cambox-state.service) failed" >&2
+    _vd_rc=1
+  fi
+  [ "$_vd_rc" != 0 ] || _vdc_put "$_vd_stage" "$_vd_write" || _vd_rc=$?
   _vd_close
   _vd_reload=yes
 fi
@@ -414,6 +433,7 @@ PROG
 vdisplay_cambox_gather_snippet() {
   declare -f ro_root_mount_mode _vdc_items _vdc_cam_display _vdc_loaded cambox_hk_cpulist_expand cambox_hk_kernel_rt \
     cambox_hk_reserved_core cambox_hk_cpus _vdc_hk vdisplay_cambox_dropin_text display_owner_dropin_text
+  cambox_state_defs
   printf '_vd_run=%q;\n' "$VDISPLAY_CAMBOX_RUN"
   cat <<'GATHER'
 _vd_root="${VDISPLAY_INSTALL_ROOT:-}";
@@ -431,6 +451,7 @@ echo "DROPIN $(_vdg_same "$_vd_root/etc/systemd/system/vdisplay.service.d/camera
 echo "OWNER $(_vdg_same "$_vd_root/etc/systemd/system/camera-box.service.d/zzz-vdisplay-owns-hdmi.conf" "$(display_owner_dropin_text)")";
 echo "CONFIG $(_vdg_json "$_vd_root/etc/vstack/vdisplay.json")";
 echo "RUNCONFIG $(_vdg_json "$_vd_root$_vd_run/vdisplay.json")";
+echo "PLACE $(cambox_state_place_ok "$_vd_root" && echo ours || echo missing) $(findmnt -no FSTYPE /var/lib/private 2>/dev/null || echo none)";
 echo "ENABLED $(systemctl is-enabled vdisplay.service 2>/dev/null || true)";
 _vdg_act="$(systemctl is-active vdisplay.service 2>/dev/null || true)";
 echo "ACTIVE $_vdg_act";
@@ -488,6 +509,11 @@ _vdc_readback() {
     cfg="$(cambox_live_ssh 'cat "${VDISPLAY_INSTALL_ROOT:-}/etc/vstack/vdisplay.json" 2>/dev/null || true' </dev/null)" \
       || { echo "FAIL: $2 ($DIAL) did not answer over ssh"; return 1; }
     ports="$(python3 "$1/scripts/vdisplay_cambox_grade.py" ports <<<"$cfg")" || ports=""
+  fi
+  if curl -fsS --max-time 5 -o "$LOCAL_TMP/power.json" "http://$DIAL:$VDISPLAY_PORT/api/status" 2>/dev/null \
+    && python3 -c 'import json, sys; sys.exit(json.load(open(sys.argv[1])).get("state") != "off")' "$LOCAL_TMP/power.json" 2>/dev/null; then
+    echo "NOTE: vdisplay on $2 is switched off by its own on/off: its picture is not read back"
+    ports=""
   fi
   if [ -n "$ports" ]; then
     pcm="$audio"

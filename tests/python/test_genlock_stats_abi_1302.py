@@ -739,7 +739,7 @@ def test_setup_strih_passes_the_staged_abi_to_the_markers_1302():
     assert '. "${HERE}/lib/genlock-stats-abi.sh"' in s
     read = s.index('SABI="$(genlock_stats_abi_pair_from_marker 2>/dev/null < "${STRIH_LX_BUNDLE_SRC%/}/GENLOCK_STATS_ABI.txt" || true)"')
     write = s.index('genlock_write_markers "$GENLOCK_DIR" "$GSHA" "$DSHA" "" "$SABI" || fail "genlock_write_markers failed"')
-    assert s.index('cp -a "${STRIH_LX_BUNDLE_SRC%/}/." "$GENLOCK_DIR/"') < read < write
+    assert s.index('cp -a --remove-destination "${STRIH_LX_BUNDLE_SRC%/}/." "$GENLOCK_DIR/"') < read < write
 
 
 @pytest.mark.parametrize("abi,want", [("4:1", "'' '4:1'"), ("", "'' ''"), ("4", "'' ''"), ("4:x", "'' ''"),

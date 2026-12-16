@@ -590,7 +590,7 @@ def _cli(tmp_path, box, *args, **env):
     d = tmp_path / "dev1"
     d.mkdir(exist_ok=True)
     (d / "sshpass").write_text(
-        '#!/bin/bash\nwhile [[ "$1" != *@* ]]; do shift; done\necho "$1 :: ${*:2}" >>"$SSH_LOG"\nshift\n'
+        '#!/bin/bash\nwhile [ "$#" -gt 0 ] && [[ "$1" != *@* ]]; do shift; done; [ "$#" -gt 0 ] || exit 2\necho "$1 :: ${*:2}" >>"$SSH_LOG"\nshift\n'
         '[ -z "${SSH_DOWN:-}" ] || exit 255\n'
         'case "$*" in "bash "*program.sh) [ -z "${SSH_DROP_PROGRAM:-}" ] || exit 255 ;; esac\n'
         'exec env -i PATH="$BOX_PATH" FAKE_STATE="$FAKE_STATE" HOME=/ MEDIABOX_STATUS_ROOT="$BOX_ROOT" MEDIABOX_LOG_DIR="$FAKE_STATE" '

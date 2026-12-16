@@ -36,6 +36,8 @@ _FPPA_HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$_FPPA_HERE/cambox-offline-ack.sh"
 # shellcheck source=scripts/lib/ci-build-job-run.sh
 . "$_FPPA_HERE/ci-build-job-run.sh"
+# shellcheck source=scripts/lib/capture-release.sh
+. "$_FPPA_HERE/capture-release.sh"
 # shellcheck source=scripts/lib/build-id.sh
 . "$_FPPA_HERE/build-id.sh"
 
@@ -96,23 +98,17 @@ frame_probe_align_action() {
   return 0
 }
 
-# frame_probe_align_candidate_version -> THIS run's candidate camera-box version = the
-# [workspace.package] version in Cargo.toml (the SAME value recording-e2e.sh passes to the gate as
-# --candidate-pin). This is the VERSION-GUARD reference (the fetched CI probe-tools artifact must
-# report this version) -- NOT the pin sha. Override via FRAME_PROBE_ALIGN_CANDIDATE /
-# FRAME_PROBE_ALIGN_CARGO_TOML. "" if unresolvable.
+# frame_probe_align_candidate_version -> THIS run's candidate camera-box version = this checkout's
+# scripts/capture-release.pin (issue 1599; the SAME value recording-e2e.sh passes to the gate as
+# --candidate-pin). This is the VERSION-GUARD reference (the fetched probe-tools artifact must report
+# it) -- NOT the pin sha. Override via FRAME_PROBE_ALIGN_CANDIDATE / CAPTURE_RELEASE_PIN_FILE. "" if
+# unresolvable.
 frame_probe_align_candidate_version() {
   if [ -n "${FRAME_PROBE_ALIGN_CANDIDATE:-}" ]; then
     printf '%s' "$FRAME_PROBE_ALIGN_CANDIDATE"
     return 0
   fi
-  local cargo="${FRAME_PROBE_ALIGN_CARGO_TOML:-$_FPPA_HERE/../../Cargo.toml}"
-  [ -f "$cargo" ] || {
-    printf ''
-    return 0
-  }
-  grep -m1 -oE '^version = "[^"]+"' "$cargo" 2>/dev/null \
-    | sed -E 's/^version = "([^"]+)"$/\1/' || true
+  capture_release_version "$_FPPA_HERE/../.." || true
 }
 
 # frame_probe_align_binary_version BIN -> the camera-box version a binary reports (`BIN --version`
@@ -277,8 +273,8 @@ frame_probe_align_resolve_ci_bin() {
     # once the version is NOCANDIDATE) an empty candidate here would otherwise disable the guard
     # entirely and deploy an artifact whose version was never verified -- "never align blindly".
     # issue 1593: the build reads `X.Y.Z+g<commit>`; the release part must be the candidate AND the
-    # build must be the candidate commit (build_id_matches_candidate, scripts/lib/build-id.sh).
-    if ! build_id_matches_candidate "$ver" "$candidate" "$(frame_probe_align_candidate_sha)"; then
+    # build must be the pinned vstack commit (issue 1599; build_id_matches_candidate, scripts/lib/build-id.sh).
+    if ! build_id_matches_candidate "$ver" "$candidate" "$(capture_release_commit "$_FPPA_HERE/../.." || true)"; then
       echo "[0/8] frame-probe parity auto-align (#1138): candidate version=${candidate:-<unresolved>}, newest ci.yml probe build=${ver:-<unreadable>} -- NOT deploying (candidate unresolved, or its own ci.yml build not published yet; self-heals once it completes)." >&2
       printf ''
       return 0

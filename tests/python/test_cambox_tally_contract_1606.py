@@ -5,7 +5,7 @@ runs on a READ-ONLY root where only /tmp /var/log /var/tmp /var/cache /var/spool
 (scripts/lib/ro-root.sh), so systemd cannot create /var/lib/private/cambox-tally at start and the unit
 would not start at all (.claude/rules/provisioning-scripts.md, the StateDirectory= section). camera-box
 installs the release's unit as it is plus ITS drop-in `cambox-tally.service.d/zz-camera-box.conf`:
-`StateDirectory=` cleared, the on/off in /run/cambox-tally (RuntimeDirectoryPreserve=yes: an off
+(since issue 1602 the state directory is on the box's persistent partition, test_cambox_state_1602.py; an off
 survives a restart and a stop/start, a reboot starts it on), and the ExecStart extended with this
 camera's machine (its mediabox identity) and `--state-file`. The release's rig_contract.py goes to
 /usr/local/lib/camera-box (cambox_tally.py's LIB_DIR). verify-device (be) and the deploy read-back grade
@@ -61,32 +61,18 @@ def _dropin(tmp_path, unit=UNIT, flags="--machine-name cam3 --machine-address 19
 
 # --- the drop-in -----------------------------------------------------------------------------------------------
 
-def test_the_dropin_clears_the_state_dir_keeps_the_state_in_run_and_names_the_machine(tmp_path):
+def test_the_dropin_keeps_the_releases_state_dir_and_names_the_machine(tmp_path):
     r = _dropin(tmp_path)
     assert r.returncode == 0, r.stderr
     lines = r.stdout.splitlines()
     assert lines.count("[Service]") == 1
-    assert [ln for ln in lines if ln.startswith("StateDirectory=")] == ["StateDirectory="]
-    # review of issue 1606: `restart`, never `yes` -- a dir kept across a STOP stays owned by a released
-    # dynamic uid another unit can get (systemd.exec); an off survives a restart, a stop/start and a reboot
-    # start it on (the persistent state is camera-box#1602's work)
-    assert "RuntimeDirectory=cambox-tally" in lines and "RuntimeDirectoryPreserve=restart" in lines
-    assert not any(ln.startswith("RuntimeDirectoryPreserve=") and ln != "RuntimeDirectoryPreserve=restart"
-                   for ln in lines)
+    # issue 1602: the release's own StateDirectory works on the persistent partition; the drop-in only
+    # waits for that mount and never clears or moves the state
+    assert "Wants=cambox-state.service" in lines and "After=cambox-state.service" in lines
+    assert not [ln for ln in lines if ln.startswith(("StateDirectory=", "RuntimeDirectory"))]
     assert [ln for ln in lines if ln.startswith("ExecStart=")] == [
-        "ExecStart=",
-        "ExecStart=" + RELEASE_EXEC + " --machine-name cam3 --machine-address 192.0.2.63"
-        " --state-file /run/cambox-tally/state.json"]
+        "ExecStart=", "ExecStart=" + RELEASE_EXEC + " --machine-name cam3 --machine-address 192.0.2.63"]
     assert r.stdout.endswith("\n") and not r.stdout.endswith("\n\n")
-
-
-def test_the_state_lives_where_the_read_only_root_lets_it_be_written():
-    """The reason for the drop-in: /var/lib is on the ro root, /run is a tmpfs."""
-    paths = subprocess.run(["bash", "-c", '. "$1"; ro_root_tmpfs_paths', "h", str(RO_ROOT)],
-                           capture_output=True, text=True, check=True).stdout.split()
-    assert "/var/lib" not in paths and not any(p.startswith("/var/lib/") for p in paths), paths
-    r = _bash('printf "%s" "$CAMBOX_TALLY_STATE_FILE"')
-    assert r.stdout == "/run/cambox-tally/state.json"
 
 
 @pytest.mark.parametrize("unit, word", [
@@ -117,7 +103,7 @@ def test_the_dropin_for_a_camera_is_its_mediabox_identity(tmp_path):
     u.write_text(UNIT)
     r = _bash('cambox_tally_dropin_for "$1" cam5 "$2"', str(REPO), str(u))
     assert r.returncode == 0, r.stderr
-    assert ("ExecStart=%s %s --state-file /run/cambox-tally/state.json" % (RELEASE_EXEC, _flags("cam5"))) \
+    assert ("ExecStart=%s %s" % (RELEASE_EXEC, _flags("cam5"))) \
         in r.stdout.splitlines()
     r = _bash('cambox_tally_dropin_for "$1" cam99 "$2"', str(REPO), str(u))
     assert r.returncode == 1 and "no machine identity for 'cam99'" in r.stderr
@@ -150,7 +136,7 @@ def test_install_puts_the_contract_module_and_this_cameras_dropin_then_reloads_a
     assert oct(contract.stat().st_mode & 0o777) == "0o644"
     dropin = root / DROPIN
     assert oct(dropin.stat().st_mode & 0o777) == "0o644"
-    assert ("ExecStart=%s %s --state-file /run/cambox-tally/state.json" % (RELEASE_EXEC, _flags("cam3"))) \
+    assert ("ExecStart=%s %s" % (RELEASE_EXEC, _flags("cam3"))) \
         in dropin.read_text().splitlines()
     # the release's unit itself stays the release's bytes
     assert (root / "etc/systemd/system/cambox-tally.service").read_text() == UNIT
@@ -203,7 +189,7 @@ def test_the_want_carries_the_contract_module_and_this_cameras_dropin(tmp_path):
 
 
 GOOD = ("SHA cafe\nUNITSHA beef\nENABLED enabled\nACTIVE active\nCONTRACTSHA c0de\nDROPINSHA d00d\n"
-        "CONTRACT {}\n")
+        "STATE ext4 private/cambox-tally\nCONTRACT {}\n")
 
 
 @pytest.mark.parametrize("block, word", [
@@ -217,6 +203,7 @@ GOOD = ("SHA cafe\nUNITSHA beef\nENABLED enabled\nACTIVE active\nCONTRACTSHA c0d
      "/etc/systemd/system/cambox-tally.service.d/zz-camera-box.conf is not installed"),
     (GOOD.replace("DROPINSHA d00d", "DROPINSHA feed"),
      "/etc/systemd/system/cambox-tally.service.d/zz-camera-box.conf is not camera-box's drop-in for this camera"),
+    (GOOD.replace("STATE ext4", "STATE none"), "/var/lib/private is not on the persistent partition"),
 ])
 def test_the_verdict_grades_the_contract_module_and_the_dropin(block, word):
     r = _bash('cambox_tally_verdict "$1" "$2"', block, "cafe beef c0de d00d")

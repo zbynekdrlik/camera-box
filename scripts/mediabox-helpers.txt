@@ -14,6 +14,7 @@ scripts/bundle_state_log.py
 scripts/bundle_state_output.py
 scripts/bundle_state_serverlog.py
 scripts/bundle_state_status.py
+scripts/bundle_state_switch.py
 scripts/bundle_state_vban.py
 scripts/bundle_state_video.py
 scripts/bundle_state_video_nodes.py
@@ -58,6 +59,7 @@ scripts/lib/cambox-jxs-target.sh
 scripts/lib/cambox-live-target.sh
 scripts/lib/cambox-offline-ack.sh
 scripts/lib/cambox-ro-units.sh
+scripts/lib/cambox-state.sh
 scripts/lib/cambox-tally.sh
 scripts/lib/cambox-zram.sh
 scripts/lib/camera-box-free-device.sh

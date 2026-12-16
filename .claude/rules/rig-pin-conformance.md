@@ -31,11 +31,11 @@ graded the relay / intercom / service pins or a scene's sender. Design: issue co
 
 | App | Box | Pin (its existing reader, never a copy) | Read on the box |
 |---|---|---|---|
-| camera-box | every cambox | origin/main's Cargo.toml OR the checkout's (the issue-875 pair) | installed binary `--version` |
+| camera-box | every cambox | origin/main's `capture-release.pin` OR the checkout's (the issue-875 pair) | installed binary `--version` |
 | dsync | every box | `dantesync_install_pinned_version` | `dsync --version`, else the pre-rename `dantesync` |
 | bkshading-relay | every cambox | `shading_pin_version_for_box <camN>` (per box) | installed binary; never provisioned = NOTE |
 | intercom-cambox | a camera whose `CAMERA_INTERCOM_MODES` line is `service` | `cambox_intercom_build_for` (release, or the TEST build's commit) | installed binary |
-| bkshading-service | the strih | `shading_pin_version_for_box <strih fact box>` | the RUNNING `127.0.0.1:8770/api/version`, else the binary |
+| bkshading-service | the strih | `shading_pin_version_for_box <strih fact box>` | the RUNNING `127.0.0.1:8770/api/version`, else the binary; a release newer than the pin = NOTE (issue 1612: shading deploys its panel itself, our pin never makes it wait; move the pin) |
 
 - **Boxes:** every camera `camera_resolve` knows, dialed at its camera_resolve (home rig) address, plus the
   strih + stream the caller passes. ONE bounded ssh per box (`RIG_PIN_SSH_TIMEOUT`, 20 s), all in parallel.

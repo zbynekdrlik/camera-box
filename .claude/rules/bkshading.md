@@ -22,8 +22,8 @@ dev2 MVP `pybridge/mapping.py`). Owner architecture: issue 808 comments 53558360
 - **Transports are USB-relay / SBC-relay / ethernet-REST ONLY — NEVER Bluetooth.** The BLE path
   from the dev2 MVP is dead; do not reintroduce it. ONE owner exception (14.12.2026, shading issue 45):
   the gimbal handheld, whose USB-C the gimbal holds, runs the shading relay's own Bluetooth LE
-  transport (shading v0.2.20+, the panel's switch since v0.2.24); camera-box's side is the SBC
-  provision only (issue 1556, `bkshading-sbc.md`). Cambox, deploy and CI paths stay Bluetooth-free.
+  transport (shading v0.2.20+, the panel's switch since v0.2.24); the board is
+  shading's, install script included (shading v0.2.29). Cambox, deploy and CI paths stay Bluetooth-free.
 - Camera list is config-driven (`shading:bkshading/service/bkshading.example.toml`): a camera is a record
   (id, transport, address, optional `ndi_preview`). **A camera with no `ndi_preview` renders a
   params-only block** (no preview). M2 delivers the LIVE preview (JPEG over HTTP; see M2 section).
@@ -77,13 +77,6 @@ dev2 MVP `pybridge/mapping.py`). Owner architecture: issue 808 comments 53558360
   retries forever — fail-loud, non-crashing, no silent stub. **libndi provisioning on the strih
   service host + the live end-to-end verify against a cambox NDI source remain the supervisor's rig
   steps.**
-
-
-## SBC / handheld provisioning → `.claude/rules/bkshading-sbc.md`
-The handheld SBC (the device-agnostic zero-class arm64 board, the reused relay unit, the read-only
-root from the shared `scripts/lib/ro-root.sh` canon, the arm64 relay deploy that reads the target's
-root, the supervisor bench checklist) lives in its own rule. It auto-loads on the SBC scripts,
-`scripts/lib/ro-root.sh` and the relay deploy.
 
 
 ## Service DEPLOY path onto strih (Windows) — issue 808 (repeatable, mirrors the relay canon)

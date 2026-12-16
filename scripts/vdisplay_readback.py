@@ -30,6 +30,8 @@ def _screen(status, key):
 
 def flowing(prev, now, key, source, sound=True):
     """(True, why) once screen KEY shows SOURCE and its picture (and, with SOUND, its sound) counters moved."""
+    if (now or {}).get("state") == "off":
+        return True, "vdisplay is switched off by its own on/off: no picture is expected"
     s1 = _screen(now, key)
     if not s1:
         return False, f"no screen {key} in vdisplay's status yet"
@@ -44,6 +46,16 @@ def flowing(prev, now, key, source, sound=True):
     if s1.get("window") is None:
         return False, f"screen {key} flows; its health window is not full yet"
     return True, f"screen {key} shows {source!r}: {'picture and sound move' if sound else 'the picture moves, its sound is off'}, health window full"
+
+
+def picked_source(doc, key):
+    """The NDI source of screen KEY in a vdisplay config, or in the config a status carries; "" for none."""
+    for part in ("config", "screens", key, "video", "ndi_source"):
+        if not isinstance(doc, dict):
+            return ""
+        if part != "config" or "config" in doc:
+            doc = doc.get(part)
+    return doc if isinstance(doc, str) and doc.isprintable() else ""
 
 
 def _num(v, fmt="{:.1f}"):
@@ -85,6 +97,9 @@ def report(status, sources, key, source, pcm, version, box, flowing_note):
         fails.append(f"vdisplay reports version {status.get('version')!r}, the pin installs {version!r}")
     if status.get("config_error"):
         fails.append(f"vdisplay refused its config file: {status.get('config_error')}")
+    if status.get("state") == "off":  # issue 1602: on purpose, so only the program itself is graded
+        warns.append("vdisplay is switched off by its own on/off: no picture and no sound are expected")
+        return _result(out, fails, warns)
     if status and not s:
         fails.append(f"vdisplay has no screen {key}")
     if s:
@@ -121,6 +136,11 @@ def report(status, sources, key, source, pcm, version, box, flowing_note):
     else:
         warns.append("vdisplay's /api/sources was not read: the PCM and connector listing is unchecked")
 
+    return _result(out, fails, warns)
+
+
+def _result(out, fails, warns):
+    """(lines, rc): OUT with the FAIL and WARNING lines and the result line."""
     out += [f"FAIL: [issue 1598] {f}" for f in fails]
     out += [f"WARNING: [issue 1598] {w}" for w in warns]
     if fails:
@@ -150,7 +170,17 @@ def main(argv=None):
     pr.add_argument("sources")
     for a in ("--key", "--source", "--pcm", "--version", "--box", "--flowing"):
         pr.add_argument(a, required=True)
+    ps = sub.add_parser("source")
+    ps.add_argument("file")
+    ps.add_argument("--key", required=True)
     a = p.parse_args(argv)
+    if a.cmd == "source":
+        try:
+            doc = _load(a.file)
+        except ValueError:  # vdisplay refuses that file too: no source to keep
+            doc = {}
+        print(picked_source(doc, a.key))
+        return 0
     if a.cmd == "wait":
         ok, why = flowing(_load(a.prev), _load(a.now), a.key, a.source, a.sound == "yes")
         print(why)

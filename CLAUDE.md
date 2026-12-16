@@ -14,7 +14,6 @@ Rules live in `.claude/rules/` and auto-load on their `paths:`. One short line p
 - bkshading deploy + operation here → bkshading.md
 - The release's helper bundle for dcontroller → mediabox-helpers.md
 - Fleet upgrade = camera-box AND the pinned … → fleet-relay-upgrade.md
-- bkshading handheld SBC → bkshading-sbc.md
 - Read-only-root rw windows → ro-window.md
 - E2E `[0/8]` test-camera shutter/ISO ENFORCE → camera-test-settings.md
 - The intercom = a pinned release of … → intercom-pinned-release.md
@@ -26,6 +25,7 @@ Rules live in `.claude/rules/` and auto-load on their `paths:`. One short line p
 - Cambox video counters (`:8896/video.json`) → cambox-video-stats.md
 - The forked OBS on the Linux AND Windows OBS … → obs-pinned-release.md
 - strih-snv + stream-snv program audio over … → strih-dante-input.md
+- camera-box + probe tools = a pinned vstack release → capture-pinned-release.md
 - Pinned vstack tag → vstack-pin.md
 - vdisplay media box install → vdisplay-install.md
 - Media-box agent → mediabox-status.md
@@ -262,9 +262,9 @@ Rules live in `.claude/rules/` and auto-load on their `paths:`. One short line p
 
 ## Local Build Policy
 
-CI (GitHub runners) builds the deployable `camera-box` release binary AND the probe/verdict
-binaries (`--features probe`) via two artifact uploads (`camera-box-linux-amd64`,
-`probe-tools-linux-amd64`); deploys and E2E runs use those CI artifacts. Before a push:
+CI (GitHub runners) publishes the pinned vstack `camera-box` release binary AND its probe/verdict
+binaries as two artifacts (`camera-box-linux-amd64`, `probe-tools-linux-amd64`); deploys and E2E
+runs use those CI artifacts. Before a push:
 ```bash
 cargo fmt --all --check
 cargo clippy --all-targets -- -D warnings

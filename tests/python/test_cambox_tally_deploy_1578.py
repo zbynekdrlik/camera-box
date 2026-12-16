@@ -14,7 +14,7 @@ from tally_release_fake_1599 import IMAGES, SERVICE, fake_release_env, firmware_
 REPO = Path(__file__).resolve().parent.parent.parent
 LIB = REPO / "scripts/lib/cambox-tally.sh"
 CLI = REPO / "scripts/cambox-tally-deploy.sh"
-EXTRA_TOOLS = ("find", "mkdir", "python3", "stat", "hostname", "cut", "tar", "tee")
+EXTRA_TOOLS = ("find", "mkdir", "python3", "stat", "hostname", "cut", "tar", "tee", "ln")
 SECRETS = {"CAMBOX_TALLY_WIFI_SSID": "ven ue'ssid", "CAMBOX_TALLY_WIFI_PASSWORD": "p$w`d\"x",
            "CAMBOX_TALLY_WIFI_OTA": "ota-secret-of-the-test"}
 
@@ -23,6 +23,13 @@ def _box(tmp_path):
     box = fk.make_box(tmp_path)
     for t in EXTRA_TOOLS:
         (box["stub"] / t).symlink_to(shutil.which(t, path="/usr/bin:/bin"))
+    # issue 1602: the read-back of the state place, as a camera with the journal partition answers
+    for tool, case in (("findmnt", "'-no FSTYPE /var/lib/private') echo ext4"),
+                       ("readlink", "/var/lib/cambox-tally) echo private/cambox-tally")):
+        real = box["state"] / (tool + ".real")
+        shutil.move(box["stub"] / tool, real)
+        (box["stub"] / tool).write_text('#!/bin/bash\ncase "$*" in %s; exit 0 ;; esac\nexec %s "$@"\n' % (case, real))
+        (box["stub"] / tool).chmod(0o755)
     return box
 
 
@@ -74,6 +81,16 @@ def test_program_installs_inside_one_window_and_starts_after_the_close(tmp_path)
     assert conf.read_text() == "SSID=ven ue'ssid\nPASSWORD=p$w`d\"x\nOTA=ota-secret-of-the-test\n"
     for v in SECRETS.values():
         assert v not in r.stdout + r.stderr
+
+
+def test_the_install_makes_the_persistent_place_of_the_on_off(tmp_path):
+    """Issue 1602: the unit and the link inside the window; the drop-in's Wants= starts the unit."""
+    box = _box(tmp_path)
+    root = tmp_path / "root"
+    r = fk.run_text(box, _program(_stage(tmp_path)), strict="set -euo pipefail", CAMBOX_TALLY_ROOT=str(root))
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "mount --bind" in (root / "etc/systemd/system/cambox-state.service").read_text()
+    assert os.readlink(root / "var/lib/cambox-tally") == "private/cambox-tally"
 
 
 def test_a_first_install_on_a_camera_without_the_unit_installs_and_starts(tmp_path):
@@ -276,7 +293,7 @@ def test_cli_apply_installs_reads_back_and_never_puts_a_secret_on_argv(tmp_path)
     # issue 1606: the contract module + the drop-in rendered for cam3 (its ExecStart names the machine)
     assert (tmp_path / "root/usr/local/lib/camera-box/rig_contract.py").read_text() == SERVICE["scripts/rig_contract.py"]
     dropin = (tmp_path / "root/etc/systemd/system/cambox-tally.service.d/zz-camera-box.conf").read_text()
-    assert "--machine-name cam3 --machine-address 10.77.9.63 --state-file /run/cambox-tally/state.json" in dropin
+    assert "--machine-name cam3 --machine-address 10.77.9.63" in dropin
     argv = (tmp_path / "ssh.log").read_text()
     assert "bash -s" in argv
     for v in SECRETS.values():

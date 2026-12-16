@@ -291,7 +291,7 @@
 #        the port, its program / unit / config the pinned ones (staged here from the pin), its
 #        --version the pinned one, its config accepted, the loaded unit Nice=10 with no real-time
 #        priority and DynamicUser, its cpus PID 1's housekeeping set, and its status page on
-#        127.0.0.1:8793 healthy for this camera). A box that does not fit is read 3 times 3 s apart;
+#        port 8793 healthy for this camera). A box that does not fit is read 3 times 3 s apart;
 #        one fitting read passes, and each read is reported. So it FAILs when the in-program intercom
 #        is not steadily running, a wait for the headset card or for DNS included. An unreadable fact FAILs, and a declared
 #        TEST build is named. cam2 in the rig's TEST direct feed passes with its intercom stopped
@@ -2127,6 +2127,8 @@ case "$BC_V" in
     ok "intercom mode ${BC_MODE}: the drop-in, camera-box, the service unit and the owners of the card and UDP ${CAMBOX_INTERCOM_PORT} fit it${BC_READ}${BC_NOTE:+ (${BC_NOTE}${BC_RUNS})} (issue 1566)" ;;
   "ok-rig "*)
     ok "intercom mode ${BC_MODE}, stopped for now by the rig's TEST direct feed; rig-mode.sh event brings the declared mode back${BC_READ}${BC_NOTE:+ (${BC_NOTE})} (issue 1566)" ;;
+  "ok-off "*)
+    ok "intercom mode ${BC_MODE}: the service runs and was switched off by its own on/off, so nobody holds the card and UDP ${CAMBOX_INTERCOM_PORT}${BC_READ}${BC_NOTE:+ (${BC_NOTE})} (issue 1602)" ;;
   "FAIL: could not read the intercom state "*)
     fail "${BC_V#FAIL: } (issue 1566)" ;;
   *)

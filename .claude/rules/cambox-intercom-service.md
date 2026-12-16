@@ -125,7 +125,7 @@ Without a pin everything refuses. Never commit a placeholder.
 - The released unit runs EXACTLY `/usr/local/bin/intercom-cambox --config /etc/intercom-cambox/config.toml`;
   the switch program refuses a staged unit with any other `ExecStart`.
 - The config: `stream_name` = the camera, `hub = "strih.lan"` (the same target as camera-box's own
-  `[intercom] target`, a parity test pins both), the status page on the loopback port 8793, card `HID`, the
+  `[intercom] target`, a parity test pins both), the status page on the camera LAN address, port 8793 (issue 1566), card `HID`, the
   button on. ONE hub per camera, no hub list (owner, 30.11.2026).
 - Facts printed: `bin=`, `unit=`, `conf=` (sha256) and `version=`. verify (bc) and the switch program grade
   against them; verify without them FAILs ("the pinned intercom-cambox package could not be read").
@@ -136,10 +136,13 @@ The installed program, unit and config match the staged sha256s; the rig conditi
 the program's version and config check; the loaded unit has `Nice=10`, `CPUSchedulingPolicy=0`,
 `LimitRTPRIO` 0..10, `DynamicUser=yes`; the RUNNING main thread is SCHED_OTHER with rt_priority 0 and EVERY
 thread (`/proc/<pid>/task/*`, stat fields 40 and 41, so a unit property cannot hide a thread that raised
-itself) is SCHED_OTHER or the one `audio` thread at SCHED_FIFO 1..10, each on PID 1's housekeeping CPUs
+itself) is SCHED_OTHER or one `audio` / one `vban-rx` thread at SCHED_FIFO 1..10, each on PID 1's housekeeping CPUs
 (issue 1367); the status
 page reads schema 1, healthy, the camera's stream name and the pinned version; the service alone holds the
 card and UDP 6980 and camera-box runs with `CAMERA_BOX_INTERCOM=off`.
+Switched off by its own on/off (issue 1602) the service runs, its page reads healthy and its top-level `state` is
+`off`: then the card and UDP 6980 must both be free (`ok-off`; a deploy accepts the same, `_cic_service_off`).
+An on/off that would be lost at a reboot (`IC_STATE`: `/var/lib/private` not on the persistent partition) FAILs.
 
 ## The real-time allowance: the `audio` thread at SCHED_FIFO <= 10 (7.12.2026)
 
@@ -147,8 +150,8 @@ intercom v1.9.46's unit carries `LimitRTPRIO=10`: its ONE `audio` thread asks SC
 At nice 10 under SCHED_OTHER the held 128-frame sidetone lead underran the headset 0..50 times per 10 s
 (audible clicks; intercom#55, the owner wants his own voice back in ~10 ms). The supervisor agreed it
 with intercom as a BOUNDED, graded allowance, never a blanket opening:
-- **The ceiling is ONE constant:** `CAMBOX_INTERCOM_RTPRIO_MAX="10"` (and the thread name
-  `CAMBOX_INTERCOM_RT_THREAD="audio"`) in `scripts/lib/cambox-intercom.sh`; the switch and verify read
+- **The ceiling is ONE constant:** `CAMBOX_INTERCOM_RTPRIO_MAX="10"` (and the thread names
+  `CAMBOX_INTERCOM_RT_THREADS="audio vban-rx"`; `vban-rx` since v1.9.60: it holds the lock `audio` waits for) in `scripts/lib/cambox-intercom.sh`; the switch and verify read
   only that. 10 sits below every camera-box real-time thread (capture/emit FIFO 90, the painter 40,
   `realtime-isolation.md`), and the thread runs on the housekeeping cpus, never the isolated capture core.
 - **The switch** (`_cic_unit_rt_ok`) reads the unit the way systemd does (a trailing `\` joins the next
@@ -217,3 +220,11 @@ with no Environment keeps camera-box's default.
 - Which program is a cambox's intercom: the declared mode per camera (in-program / service / off), the
   switch program and its rollback, the pin and the one-camera TEST build, the package staging, verify
   (bc), the live deploy, the burn units, the rig's TEST direct feed (issue 1566) → `.claude/rules/cambox-intercom-service.md` (auto-loads on its `paths:`)
+
+## Its on/off survives a reboot (issue 1602)
+
+The config names `state_file = "/var/lib/intercom-cambox/state.json"` and the drop-in
+`camera-box-rig-direct.conf` carries `StateDirectory=intercom-cambox` + `Wants=`/`After=cambox-state.service`
+(`scripts/lib/cambox-state.sh`), so the service answers `switchable: true`. The key exists since intercom
+v1.9.60; an older program refuses the config (exit 78), so the pin never goes below that. A rollback leaves
+`cambox-state.service` in place: cambox-tally uses it too.

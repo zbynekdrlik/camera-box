@@ -17,6 +17,13 @@ LIB = pathlib.Path(__file__).resolve().parents[2] / "scripts" / "lib"
 SHA = "3efd322dad" + "0" * 30
 
 
+def _pin(tmp_path, sha):
+    """issue 1599: the build's commit is the pinned vstack release's"""
+    p = tmp_path / "capture-release.pin"
+    p.write_text("CAPTURE_RELEASE_TAG=v1.8.31\nCAPTURE_RELEASE_COMMIT=%s\n" % sha)
+    return str(p)
+
+
 def _fake_bin(tmp_path, name, line):
     p = tmp_path / name
     p.write_text("#!/bin/sh\necho '%s'\n" % line)
@@ -30,7 +37,7 @@ def _frame_probe(tmp_path, version_line, sha=SHA):
     _fake_bin(art, "frame-probe", "frame-probe")
     _fake_bin(art, "camera-box-probe", version_line)
     env = dict(os.environ, FRAME_PROBE_ALIGN_ARTIFACT_DIR=str(art), FRAME_PROBE_ALIGN_CANDIDATE="1.8.31",
-               FRAME_PROBE_ALIGN_CANDIDATE_SHA=sha)
+               CAPTURE_RELEASE_PIN_FILE=_pin(tmp_path, sha))
     r = subprocess.run(["bash", "-c", 'set -euo pipefail; . "$1"; frame_probe_align_resolve_ci_bin',
                         "harness", str(LIB / "frame-probe-parity-align.sh")],
                        capture_output=True, text=True, env=env, check=False)
@@ -66,7 +73,7 @@ def _cambox_deploy(tmp_path, version_line, sha=SHA):
     fleet = _fake_bin(tmp_path, "deploy-fleet.sh", "deployed")
     fleet.write_text('#!/bin/sh\necho "CAMERA_SET=$CAMERA_SET $*" >> "%s"\n' % log)
     env = dict(os.environ, CAMBOX_ALIGN_CANDIDATE_BIN=str(cand), CAMBOX_ALIGN_DEPLOY_FLEET=str(fleet),
-               CAMBOX_ALIGN_CANDIDATE_SHA=sha)
+               CAPTURE_RELEASE_PIN_FILE=_pin(tmp_path, sha))
     r = subprocess.run(["bash", "-c", 'set -euo pipefail; . "$1"; cambox_align_deploy 1.8.31 "cam2 cam3"',
                         "harness", str(LIB / "camera-box-parity-align.sh")],
                        capture_output=True, text=True, env=env, check=False)

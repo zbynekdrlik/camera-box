@@ -10,7 +10,7 @@ SCRIPT_DIR="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
                                        # the SAME no-menu, no-countdown GRUB settings as create-usb-linux.sh
 # shellcheck source=scripts/lib/ro-root.sh
 . "$SCRIPT_DIR/lib/ro-root.sh"  # ro_root_tmpfs_lines (issue 1400) -- the SAME tmpfs set as
-                                # setup-device.sh STEP 18 and the handheld SBC
+                                # setup-device.sh STEP 18
 BINARY_TARBALL="${1:-}"
 OUTPUT_IMAGE="camera-box-image.img"
 IMAGE_SIZE="4G"
@@ -88,7 +88,7 @@ create_image() {
 
 # Issue 1400: the image's /etc/fstab. Pure: prints the text, bootstrap_rootfs writes it.
 # - The tmpfs set is the read-only-root canon (scripts/lib/ro-root.sh), the same lines
-#   setup-device.sh STEP 18 and the handheld SBC write, so a canon change reaches this image too.
+#   setup-device.sh STEP 18 writes, so a canon change reaches this image too.
 # - NO root line, on purpose: this image's / is the overlayfs configure_overlay's initramfs hook
 #   assembles (the root partition as its read-only lower layer, the overlay partition as its
 #   writable upper layer). A `UUID=... / ext4 ro` entry would make systemd-remount-fs remount that

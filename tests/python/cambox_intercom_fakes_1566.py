@@ -101,6 +101,8 @@ def service_up():
         log("condition-failed " + SVC)
         return
     s.update(active="active", sub="running", pid=spawn("intercom-cambox", {"A": "1"}), age=0)
+    if "svc-off" in KNOBS:  # switched off by its own on/off: it runs, and holds nothing
+        return
     take(s["pid"], ("p", "port") if "svc-one-way" in KNOBS else ("c", "p", "port"))
 
 
@@ -341,7 +343,7 @@ class Box:
                  "[Service]\nEnvironment=CAMERA_BOX_INTERCOM_TARGET=hub.example\n")
         for tool, body in (("systemctl", _SIM + _SYSTEMCTL), ("sleep", _SIM + _SLEEP), ("ss", _SIM + _SS)):
             self.tool(tool, body)
-        for tool in ("cp", "mv", "rm", "mkdir", "chmod", "rmdir"):
+        for tool in ("cp", "mv", "rm", "mkdir", "chmod", "rmdir", "ln"):
             self.tool(tool, _GUARD)
         self.tool("hostname", f"print({name!r})")
         (self.stub / "timeout").symlink_to(shutil.which("timeout", path="/usr/bin:/bin"))
@@ -443,11 +445,12 @@ class Box:
         return (self.state / "root").read_text().strip()
 
     def files(self):
-        """Every provisioned file -> its text (the saved copy, /proc and /run are not part of it)."""
+        """Every provisioned file -> its text (the saved copy, /proc and /run are not part of it; nor is
+        the state unit of issue 1602: cambox-tally uses it too, so a rollback leaves it)."""
         out = {}
         for top in ("etc", "usr/local/bin"):
             for p in sorted((self.fs / top).rglob("*")):
-                if p.is_file():
+                if p.is_file() and p.name != "cambox-state.service":
                     out[str(p.relative_to(self.fs))] = p.read_text()
         return out
 

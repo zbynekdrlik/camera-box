@@ -115,6 +115,9 @@ def declared(got, a):
     faults = config_faults(cfg, a, hk)
     check(not faults, f"the config is the declared one: {a.source} on {', '.join(sorted(screens(cfg)))}, sound {a.sound}, cores {got.get('HK')}",
           "the config is not the declared one: " + clean("; ".join(faults), 600))
+    place, _, fstype = got.get("PLACE", "").partition(" ")
+    check(place == "ours" and fstype == "ext4", "its on/off is kept on the persistent partition",
+          f"the state place reads '{clean(place) or 'none'}', mounted from '{clean(fstype) or 'none'}': vdisplay forgets an off at a reboot (issue 1602)")
     active = got.get("ACTIVE") == "active"
     check(got.get("ENABLED") == "enabled", "vdisplay.service is enabled", f"vdisplay.service is not enabled ({clean(got.get('ENABLED'))})")
     check(active, "vdisplay.service is running", f"vdisplay.service is not running ({clean(got.get('ACTIVE'))})")
@@ -152,6 +155,8 @@ def running(got, a, cfg):
         rows.append(("FAIL", f"the running vdisplay is {clean(two.get('version'))}, the pin is {a.version}"))
     if two.get("config_error"):
         rows.append(("FAIL", f"vdisplay refused its config: {clean(two['config_error'])}"))
+    if two.get("state") == "off":
+        return rows + [("NOTE", "vdisplay is switched off by its own on/off: no picture is expected")]
     soft = "FAIL" if a.want_picture else "NOTE"
     for n, port in enumerate(sorted(live) if a.ports == "auto" else a.ports.split(",")):
         source = live.get(port, (a.source,))[0]

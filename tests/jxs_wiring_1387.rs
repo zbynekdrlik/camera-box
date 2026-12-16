@@ -182,20 +182,6 @@ fn in_burn_mode_the_link_moves_to_the_burn_thread_and_production_keeps_the_raw_o
     assert!(!prev.starts_with("#[cfg("), "{prev}");
 }
 
-#[test]
-fn the_deployed_appliance_and_the_probe_tools_are_built_with_the_codec() {
-    let ci = read(".github/workflows/ci.yml");
-    assert!(ci.contains(
-        "      - name: Build release\n        run: cargo build --release --features jxs\n"
-    ));
-    assert!(ci.contains("cargo build --release --features probe,jxs \\"));
-    assert!(ci.contains("run: cargo build --release --features jxs --bin jxs-recv-probe"));
-    assert!(ci.contains("            target/release/jxs-recv-probe\n"));
-    let rel = read(".github/workflows/release.yml");
-    assert!(rel.contains("run: cargo build --release --features jxs"));
-    assert!(rel.contains("libv4l-dev libasound2-dev nasm"));
-}
-
 /// Byte offset of the next top-level job key (`  name:` on its own line) in `rest`.
 fn next_job_offset(rest: &str) -> usize {
     let mut pos = 0;
@@ -213,13 +199,7 @@ fn next_job_offset(rest: &str) -> usize {
 #[test]
 fn every_ci_job_that_builds_all_features_installs_nasm() {
     let ci = read(".github/workflows/ci.yml");
-    for job in [
-        "  lint:\n",
-        "  test:\n",
-        "  coverage:\n",
-        "  mutants:\n",
-        "  build:\n",
-    ] {
+    for job in ["  lint:\n", "  test:\n", "  coverage:\n", "  mutants:\n"] {
         let start = ci.find(job).unwrap_or_else(|| panic!("job {job:?}"));
         let rest = &ci[start + job.len()..];
         let body = &rest[..next_job_offset(rest)];

@@ -19,6 +19,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 REPO = Path(__file__).resolve().parents[2]
 SCRIPTS = REPO / "scripts"
 LIB = SCRIPTS / "lib" / "rig-pin-conformance.sh"
@@ -167,6 +169,24 @@ def test_the_strih_shading_service_off_its_pin_fails():
     p = plan("strih-snv", role="strih", bkshading_service=["0.2.17"], dsync=[DSYNC_PIN])
     rows = m.grade_box(p, box_read(service="bkshading 0.2.16"))
     assert fails(rows) == ["FAIL (pin) strih-snv / bkshading-service: reads 0.2.16, pin 0.2.17"]
+
+
+@pytest.mark.parametrize("live, head", [
+    ("0.2.18", "NOTE"), ("0.3.0", "NOTE"), ("0.2.100", "NOTE"),  # shading released and deployed ahead of our pin
+    ("0.2.9", "FAIL"), ("0.1.99", "FAIL"), ("0.2.18-rc1", "FAIL"),  # old, or no release
+])
+def test_a_shading_service_newer_than_the_pin_never_holds_a_run(live, head):
+    """issue 1612 (owner 16.12.2026): shading deploys its own panel; our pin must not make it wait."""
+    m = rpc_mod()
+    p = plan("strih-snv", role="strih", bkshading_service=["0.2.17"], dsync=[DSYNC_PIN])
+    row = next(r for r in m.grade_box(p, box_read(service=f"bkshading {live}")) if "bkshading-service" in r)
+    assert row.startswith(f"{head} (pin) strih-snv / bkshading-service: reads {live}, pin 0.2.17"), row
+
+
+def test_only_the_shading_service_may_run_ahead_of_its_pin():
+    m = rpc_mod()
+    rows = m.grade_box(plan("cam5", bkshading_relay=["0.2.17"]), box_read(relay="0.2.18"))
+    assert rows == ["FAIL (pin) cam5 / bkshading-relay: reads 0.2.18, pin 0.2.17"]
 
 
 def test_dsync_off_the_fleet_pin_or_missing_fails():

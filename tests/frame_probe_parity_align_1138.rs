@@ -426,7 +426,7 @@ fn orchestrator_version_guard_refuses_an_unresolvable_candidate() {
     let body = format!(
         r#"export FRAME_PROBE_ALIGN_ARTIFACT_DIR="{dir}"
 export FRAME_PROBE_ALIGN_CANDIDATE=""
-export FRAME_PROBE_ALIGN_CARGO_TOML="/nonexistent-cargo-1138"
+export CAPTURE_RELEASE_PIN_FILE="/nonexistent-pin-1138"
 export FRAME_PROBE_GATE_SHA_CAM2="deadbeef"
 export FRAME_PROBE_ALIGN_DEPLOY_CMD='echo DEPLOYED > "{marker}"'
 frame_probe_parity_align_before_gate "cam2=root@10.0.0.2"

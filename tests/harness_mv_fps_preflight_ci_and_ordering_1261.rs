@@ -2,7 +2,7 @@
 //!
 //! 1. BLIND ON CI. `mv-fps-gate` was absent from BOTH probe-binary resolution lists in
 //!    `scripts/recording-e2e.sh` — the `USE_PREBUILT_PROBE_DIR` presence/chmod loop AND the
-//!    local-build fallback. `full-path-e2e.yml` does not set `USE_PREBUILT_PROBE_DIR`, so the E2E
+//!    local-build fallback (since issue 1599: the pinned vstack release). `full-path-e2e.yml` does not set `USE_PREBUILT_PROBE_DIR`, so the E2E
 //!    run takes the local-build branch, `target/release/mv-fps-gate` was never built, the gate exec
 //!    failed, and `mv_fps_verdict` mapped that to UNKNOWN — the gate NEVER decided on CI (live NOTE
 //!    path `target/release/mv-fps-gate`, run 33513175938). ci.yml already builds+uploads
@@ -73,13 +73,17 @@ fn mv_fps_gate_is_in_the_prebuilt_probe_dir_presence_check_1261() {
 }
 
 #[test]
-fn mv_fps_gate_is_built_in_the_local_build_fallback_1261() {
-    let s = e2e();
-    let build_line = line_containing(&s, "cargo build --release --bin frozen-camera-gate");
+fn mv_fps_gate_is_in_the_pinned_probe_tools_1261() {
+    // issue 1599: without USE_PREBUILT_PROBE_DIR the E2E fetches the pinned vstack release, and
+    // capture_release_fetch refuses a release that lacks one of CAPTURE_PROBE_TOOLS.
+    let path = manifest_dir().join("scripts/lib/capture-release.sh");
+    let lib = std::fs::read_to_string(&path).expect("read capture-release.sh");
+    let at = lib
+        .find("CAPTURE_PROBE_TOOLS=\"")
+        .expect("the list of required probe tools");
+    let tools = lib[at..].split('"').nth(1).expect("a quoted list");
     assert!(
-        build_line.contains("--bin mv-fps-gate"),
-        "issue 1261: the local-build fallback must build the mv-fps-gate bin (full-path-e2e.yml \
-         does not set USE_PREBUILT_PROBE_DIR, so it takes this branch — else target/release/\
-         mv-fps-gate is never built and the gate stays blind). Got:\n{build_line}"
+        tools.split_whitespace().any(|t| t == "mv-fps-gate"),
+        "issue 1261: the pinned probe tools must include mv-fps-gate, or the gate stays blind: {tools}"
     );
 }

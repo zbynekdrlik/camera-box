@@ -201,7 +201,7 @@ def _grade(tmp_path, json_text, want_line):
     f = tmp_path / "v.json"
     f.write_text(json_text)
     bin_ = _script(tmp_path / "bks", "#!/bin/sh\necho 'bkshading 0.0.1'\n")
-    r = _lib('ok() { echo "OK $*"; }\nbad() { echo "BAD $*"; }\nstrih_bkshading_version_grade http://x',
+    r = _lib('ok() { echo "OK $*"; }\nbad() { echo "BAD $*"; }\nnote() { echo "NOTE $*"; }\nstrih_bkshading_version_grade http://x',
              env={"STRIH_BKSHADING_VERSION_JSON_FILE": str(f), "STRIH_BKSHADING_BIN": str(bin_)})
     assert r.returncode == 0, r.stderr
     assert want_line in r.stdout, r.stdout
@@ -211,5 +211,22 @@ def test_the_verify_row_grades_the_running_service_then_the_binary(tmp_path):
     pin = next(ln.split("=v")[1] for ln in (REPO / "scripts/shading-release.pin").read_text().splitlines()
                if ln.startswith("SHADING_RELEASE_TAG"))
     _grade(tmp_path, '{"version":"%s"}' % pin, "OK (bkshading-service) version %s" % pin)
-    _grade(tmp_path, '{"version":"1.8.6"}', "BAD (bkshading-service) version '1.8.6'")
+    _grade(tmp_path, '{"version":"0.0.9"}', "BAD (bkshading-service) version '0.0.9'")
+    # issue 1612: shading deploys its own service; a release ahead of our pin is no defect of the box
+    _grade(tmp_path, '{"version":"1.8.6"}', "NOTE (bkshading-service) version 1.8.6")
+    _grade(tmp_path, '{"version":"1.8.6-rc1"}', "BAD (bkshading-service) version '1.8.6-rc1'")
     _grade(tmp_path, "", "BAD (bkshading-service) version '0.0.1'")
+
+
+@pytest.mark.parametrize("installed, kept", [("99.0.0", True), ("0.0.9", False), ("", False), ("99.0.0-rc1", False)])
+def test_a_setup_run_never_downgrades_a_newer_shading_service(tmp_path, installed, kept):
+    """issue 1612: shading deploys its own service, so step 16c keeps a release newer than the pin."""
+    bin_ = _script(tmp_path / "bks", "#!/bin/sh\necho 'bkshading %s'\n" % installed)
+    r = _lib('strih_bkshading_service_keep "$1" "$2" && echo KEEP || echo INSTALL', str(bin_), "0.2.29")
+    assert r.returncode == 0, r.stderr
+    assert r.stdout.strip().splitlines()[-1] == ("KEEP" if kept else "INSTALL"), r.stdout
+
+
+def test_setup_step_16c_asks_before_it_installs_the_service():
+    step = (REPO / "scripts/setup-strih.sh").read_text().split('step "16c"')[1].split('step "16d"')[0]
+    assert step.index("strih_bkshading_service_keep ") < step.index("strih_bkshading_service_install ")

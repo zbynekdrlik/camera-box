@@ -57,6 +57,8 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$HERE/lib/cambox-offline-ack.sh"
 # shellcheck source=scripts/lib/release-version.sh
 . "$HERE/lib/release-version.sh"
+# shellcheck source=scripts/lib/capture-release.sh
+. "$HERE/lib/capture-release.sh"
 
 DEFAULT_FLEET_FILE="$HERE/../rig-fleet.txt"
 
@@ -315,7 +317,7 @@ Options:
                     ${DEFAULT_FLEET_FILE}) — same file recording-e2e.sh's fleet preflight reads.
   --main-pin VERSION  the expected main camera-box version (skips the git read). Also settable via
                     CAMERA_BOX_VERSION_GATE_MAIN_PIN. When unset, the pin is read from
-                    \`git show origin/main:Cargo.toml\` (a best-effort \`git fetch origin main\` first).
+                    origin/main's scripts/capture-release.pin (a best-effort \`git fetch origin main\` first).
   --no-main-pin     DISABLE the pin layer — relative cross-box parity only (legacy #875). Also
                     settable via CAMERA_BOX_VERSION_GATE_NO_MAIN_PIN=1. The documented escape for a
                     deliberate pre-merge / operator soak where the fleet is not yet on main; the
@@ -375,8 +377,8 @@ read_camera_box_version_output() {
     '/usr/local/bin/camera-box --version' 2>/dev/null || true
 }
 
-# read_main_cargo_version -> the camera-box package version on origin/main (the PIN), read from
-# `git show origin/main:Cargo.toml`. This is a MOVING pin (issue 1136): it advances automatically
+# read_main_cargo_version -> the camera-box version origin/main installs (the PIN), read from
+# `git show origin/main:scripts/capture-release.pin` (issue 1599; Cargo.toml on an older main). This is a MOVING pin (issue 1136): it advances automatically
 # when a version merges to main AND the push-to-main auto-deploy pushes that same binary to the
 # fleet, so the pin and the deployed reality move together — no stale-pin spurious-fail window (the
 # #875-header objection to a FIXED pin). "" on ANY failure (no git repo / no origin/main / no version
@@ -393,18 +395,22 @@ read_main_cargo_version() {
     printf ''
     return 0
   fi
-  local root cargo=""
+  local root cargo="" ref pin=""
   root="$(git -C "$HERE" rev-parse --show-toplevel 2>/dev/null)" || { printf ''; return 0; }
   # Best-effort refresh so origin/main is current (bounded; a fetch failure is tolerated — we fall
   # back to whatever origin/main ref is already present). Never let the fetch's own exit abort us.
   # Only trust FETCH_HEAD when THIS fetch just succeeded (a stale FETCH_HEAD from an unrelated prior
   # fetch would name the wrong ref); otherwise read the local origin/main ref.
-  if git -C "$root" fetch --quiet --depth=1 origin main >/dev/null 2>&1; then
-    cargo="$(git -C "$root" show FETCH_HEAD:Cargo.toml 2>/dev/null)" || cargo=""
+  ref=origin/main
+  if git -C "$root" fetch --quiet --depth=1 origin main >/dev/null 2>&1; then ref=FETCH_HEAD; fi
+  # issue 1599: main's capture pin names the fleet's build. A main without that file predates it and
+  # built camera-box itself: then its Cargo.toml version. An unreadable pin is UNKNOWN, never Cargo.toml.
+  if git -C "$root" cat-file -e "${ref}:${CAPTURE_RELEASE_PIN}" 2>/dev/null; then
+    pin="$(git -C "$root" show "${ref}:${CAPTURE_RELEASE_PIN}" 2>/dev/null)" || pin=""
+    capture_release_version_of_text "$pin"
+    return 0
   fi
-  if [ -z "$cargo" ]; then
-    cargo="$(git -C "$root" show origin/main:Cargo.toml 2>/dev/null)" || cargo=""
-  fi
+  cargo="$(git -C "$root" show "${ref}:Cargo.toml" 2>/dev/null)" || cargo=""
   [ -n "$cargo" ] || { printf ''; return 0; }
   camera_box_version_from_cargo_toml "$cargo"
 }
@@ -759,7 +765,7 @@ main() {
     pin="$(read_main_cargo_version)"
   fi
   if [ -z "$pin" ]; then
-    echo "ERROR: [camera-box-version-gate] could not determine the origin/main camera-box pin (Cargo.toml unreadable) — failing CLOSED (issue 1136)." >&2
+    echo "ERROR: [camera-box-version-gate] could not determine the origin/main camera-box pin (scripts/capture-release.pin unreadable) — failing CLOSED (issue 1136)." >&2
     echo "The pin gate MUST know main's expected camera-box version; a fleet must NOT run on a random/stale build unverified. Run inside a git checkout with origin/main reachable, or pass --main-pin <version> / --no-main-pin (the documented escape)." >&2
     exit 11
   fi

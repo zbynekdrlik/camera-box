@@ -852,16 +852,12 @@ def test_the_soak_defaults_from_the_resolver_and_an_env_override_still_wins():
     assert loop.index("camera_strih_input") < loop.index('[ -z "$STRIH_INPUT_FMT" ] ||') < loop.index('BURN_TARGETS+=')
 
 
-def test_the_e2e_builds_its_burn_binary_with_the_jpeg_xs_link():
-    """The live run 41335442079: the burn unit got its CAMERA_BOX_JXS_TARGET, but the binary the E2E
-    built itself had no `jxs` feature, logged `the JPEG XS link stays off`, and the measured input
-    never moved. ci.yml's probe artifact already carried the feature; every other build must too."""
-    text = (Path(__file__).resolve().parents[2] / "scripts" / "recording-e2e.sh").read_text()
-    builds = [ln for ln in text.splitlines()
-              if ln.lstrip().startswith("cargo build") and "--bin camera-box" in ln]
-    assert builds, "the E2E build line"
-    for ln in builds:
-        assert "--features probe,jxs" in ln, ln
+def test_the_e2e_burn_binary_must_carry_the_jpeg_xs_link():
+    """The live run 41335442079: the burn unit got its CAMERA_BOX_JXS_TARGET, but its binary had no
+    `jxs` feature, logged `the JPEG XS link stays off`, and the measured input never moved. The E2E runs
+    the pinned release now (issue 1599); test_capture_release_1599.py drives the refusal."""
+    lib = (Path(__file__).resolve().parents[2] / "scripts" / "lib" / "capture-release.sh").read_text()
+    assert "svt_jpeg_xs_encoder" in lib
 
 
 def test_the_burn_unit_takes_a_jumbo_cameras_datagram_permission_too(tmp_path):

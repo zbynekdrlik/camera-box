@@ -69,7 +69,7 @@ venue step, so without this an SNV holder taking the lease in that gap turned th
 
 The handheld SBC (arm64, registered via `register:<id>`) is not a cambox: it is not in any
 `CAMERA_SET` and stays out of `deploy-fleet`. Its relay is `bkshading-deploy-relay.sh --host <sbc>
---arch arm64` (`bkshading-sbc.md`).
+--arch arm64`; the board itself is installed by shading (its repo, since v0.2.29).
 
 ## The readiness row (rig-dev-handover-check item 15, shading)
 

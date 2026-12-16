@@ -13,11 +13,10 @@
 # LIB_DIR). The release's unit keeps its on/off in StateDirectory=cambox-tally under DynamicUser=yes,
 # i.e. /var/lib/private/cambox-tally -- on the READ-ONLY root (only /tmp /var/log /var/tmp /var/cache
 # /var/spool are tmpfs, scripts/lib/ro-root.sh), so systemd could not create it at start and the unit
-# would never start. camera-box's drop-in CAMBOX_TALLY_DROPIN_PATH (cambox_tally_dropin_text) clears it,
-# keeps the state in /run/cambox-tally (RuntimeDirectoryPreserve=restart: an off survives a restart of
-# the service -- systemctl restart, Restart=always; a stop/start, e.g. a deploy, and a reboot start it on.
-# Never `yes`: a dir kept across a stop stays owned by a released dynamic uid another unit can get. The
-# persistent state is camera-box issue 1602's work) and names this camera's machine on the ExecStart
+# would never start. Issue 1602: scripts/lib/cambox-state.sh puts /var/lib/private on the box's persistent
+# partition, so the release's own StateDirectory works and an off survives a reboot. camera-box's drop-in
+# CAMBOX_TALLY_DROPIN_PATH (cambox_tally_dropin_text) orders the unit after that mount and names this
+# camera's machine on the ExecStart
 # (its mediabox identity, tally_machine_identity) until /etc/mediabox/machine.json exists.
 # Sourced; defines functions only.
 # airuleset:script-ok source-only lib (functions + constants only) -- the sibling scripts/lib/*.sh
@@ -28,6 +27,10 @@ if ! declare -F tally_fw_install >/dev/null; then
     # shellcheck source=scripts/lib/tally-firmware.sh
     . "$(dirname "${BASH_SOURCE[0]}")/tally-firmware.sh"
 fi
+if ! declare -F cambox_state_write >/dev/null; then
+    # shellcheck source=scripts/lib/cambox-state.sh
+    . "$(dirname "${BASH_SOURCE[0]}")/cambox-state.sh"
+fi
 if ! declare -F ro_window_close_cmds >/dev/null; then
     # shellcheck source=scripts/lib/ro-window.sh
     . "$(dirname "${BASH_SOURCE[0]}")/ro-window.sh"
@@ -37,15 +40,13 @@ CAMBOX_TALLY_BIN_PATH="/usr/local/sbin/cambox-tally"
 CAMBOX_TALLY_SERVICE_NAME="cambox-tally"
 CAMBOX_TALLY_SERVICE_PATH="/etc/systemd/system/cambox-tally.service"
 # issue 1606: the release's contract module (where cambox_tally.py looks: its LIB_DIR) and camera-box's
-# read-only-root drop-in; the contract's on/off file it points the service at (a tmpfs)
+# drop-in (the mount its StateDirectory needs, this camera's machine)
 CAMBOX_TALLY_CONTRACT_PATH="/usr/local/lib/camera-box/rig_contract.py"
 CAMBOX_TALLY_DROPIN_PATH="/etc/systemd/system/cambox-tally.service.d/zz-camera-box.conf"
-CAMBOX_TALLY_STATE_FILE="/run/cambox-tally/state.json"
 
 # cambox_tally_dropin_text UNIT FLAGS -> camera-box's drop-in for the release's unit file UNIT
-# (issue 1606): StateDirectory= cleared (the read-only root), the state in /run/cambox-tally, and the
-# release's ONE ExecStart reset and given again with FLAGS (the machine options,
-# tally_machine_flags_of) + --state-file. rc 1 + a stderr line when UNIT has not exactly one ExecStart,
+# (issues 1606, 1602): the mount the release's StateDirectory= needs, and the release's ONE ExecStart
+# reset and given again with FLAGS (the machine options, tally_machine_flags_of). rc 1 + a stderr line when UNIT has not exactly one ExecStart,
 # that ExecStart continues on the next line (a trailing backslash), it sets one of those options
 # itself, or FLAGS are not machine options. Pure (reads UNIT only).
 cambox_tally_dropin_text() {
@@ -69,20 +70,18 @@ cambox_tally_dropin_text() {
         || { echo "cambox-tally: '${flags}' are not the machine options (issue 1606)" >&2; return 1; }
     cat <<DROPIN
 # camera-box (issue 1606): the pinned tally release's cambox-tally.service on THIS camera box.
-# The root is read-only (setup-device STEP 18) and /var/lib is on it: the release's StateDirectory=
-# (/var/lib/private/cambox-tally under DynamicUser=) could not be created at start and the unit would
-# not start. It is cleared and the contract's on/off kept in /run/cambox-tally, a tmpfs: an off
-# survives a restart of the service (systemctl restart, Restart=always); a stop/start (a deploy) and a
-# reboot start it on. "restart", never "yes": a dir kept across a stop stays owned by a released
-# dynamic uid another unit can get.
+# The root is read-only: the release's StateDirectory= (/var/lib/private/cambox-tally) lives on the box's
+# persistent partition, mounted there by cambox-state.service (scripts/lib/cambox-state.sh, issue 1602),
+# so an off survives a restart and a reboot.
 # The machine (rig-service contract v2 section 2) = this box's mediabox identity, the same name and
 # addresses as /etc/mediabox/machine.json (issue 1602), which the service reads first once it exists.
+[Unit]
+Wants=${CAMBOX_STATE_UNIT}
+After=${CAMBOX_STATE_UNIT}
+
 [Service]
-StateDirectory=
-RuntimeDirectory=cambox-tally
-RuntimeDirectoryPreserve=restart
 ExecStart=
-ExecStart=${exec} ${flags} --state-file ${CAMBOX_TALLY_STATE_FILE}
+ExecStart=${exec} ${flags}
 DROPIN
 }
 
@@ -117,7 +116,8 @@ cambox_tally_install() {
         echo "cambox-tally: the drop-in for ${camera} could not be rendered (above, issue 1606); nothing was installed" >&2
         return 1
     fi
-    install -D -m 0644 "$svc/zz-camera-box.conf" "$CAMBOX_TALLY_DROPIN_PATH" \
+    cambox_state_write "${CAMBOX_TALLY_DROPIN_PATH%/etc/systemd/*}" "$CAMBOX_TALLY_SERVICE_NAME" \
+        && install -D -m 0644 "$svc/zz-camera-box.conf" "$CAMBOX_TALLY_DROPIN_PATH" \
         && install -D -m 0644 "$svc/scripts/rig_contract.py" "$CAMBOX_TALLY_CONTRACT_PATH" \
         && install -D -m 0755 "$svc/scripts/cambox_tally.py" "$CAMBOX_TALLY_BIN_PATH" \
         && install -D -m 0644 "$svc/systemd/cambox-tally.service" "$CAMBOX_TALLY_SERVICE_PATH" || rc=1
@@ -181,6 +181,7 @@ cambox_tally_gather_snippet() {
     [ "$wait" -gt 0 ] && retry="--retry ${wait} --retry-delay 1 --retry-connrefused --retry-max-time ${wait} "
     printf '%s' "s=\$(sha256sum $CAMBOX_TALLY_BIN_PATH 2>/dev/null | cut -d' ' -f1); echo \"SHA \${s:-none}\"; u=\$(sha256sum $CAMBOX_TALLY_SERVICE_PATH 2>/dev/null | cut -d' ' -f1); echo \"UNITSHA \${u:-none}\"; echo \"ENABLED \$(systemctl is-enabled $CAMBOX_TALLY_SERVICE_NAME 2>/dev/null || echo none)\"; echo \"ACTIVE \$(systemctl is-active $CAMBOX_TALLY_SERVICE_NAME 2>/dev/null || echo none)\"; "
     printf '%s' "k=\$(sha256sum $CAMBOX_TALLY_CONTRACT_PATH 2>/dev/null | cut -d' ' -f1); echo \"CONTRACTSHA \${k:-none}\"; d=\$(sha256sum $CAMBOX_TALLY_DROPIN_PATH 2>/dev/null | cut -d' ' -f1); echo \"DROPINSHA \${d:-none}\"; j=\$(curl -fsS ${retry}--max-time 3 http://127.0.0.1:${TALLY_CONTRACT_PORT}/api/status 2>/dev/null | head -c 65536 | tr -d '\n'); echo \"CONTRACT \${j}\"; "
+    cambox_state_gather_snippet "$CAMBOX_TALLY_SERVICE_NAME"
     tally_fw_gather_snippet
 }
 
@@ -202,7 +203,7 @@ cambox_tally_contract_verdict() {
 # drop-in's]]]> [<the tally_fw_want line>] -- prints "ok" or one reason line. Each further sha256
 # (cambox_tally_want_sha) grades that file by bytes too; with the third argument the firmware dir + conf.
 cambox_tally_verdict() {
-    local block="$1" want wantunit wantcontract wantdropin fwwant="${3:-}" sha unit contract dropin enabled active fw=ok
+    local block="$1" want wantunit wantcontract wantdropin fwwant="${3:-}" sha unit contract dropin enabled active fw=ok place=ok
     read -r want wantunit wantcontract wantdropin _ <<<"${2:-}"
     sha="$(printf '%s\n' "$block" | sed -n 's/^SHA //p' | head -n 1)"
     unit="$(printf '%s\n' "$block" | sed -n 's/^UNITSHA //p' | head -n 1)"
@@ -210,6 +211,7 @@ cambox_tally_verdict() {
     dropin="$(printf '%s\n' "$block" | sed -n 's/^DROPINSHA //p' | head -n 1)"
     enabled="$(printf '%s\n' "$block" | sed -n 's/^ENABLED //p' | head -n 1)"
     active="$(printf '%s\n' "$block" | sed -n 's/^ACTIVE //p' | head -n 1)"
+    [ -z "$wantdropin" ] || place="$(cambox_state_verdict "$block" "$CAMBOX_TALLY_SERVICE_NAME")"
     if [ -z "$sha" ] || [ "$sha" = "none" ]; then
         echo "$CAMBOX_TALLY_BIN_PATH is not installed"
     elif [ "$sha" != "$want" ]; then
@@ -223,9 +225,11 @@ cambox_tally_verdict() {
     elif [ -n "$wantcontract" ] && [ "$contract" != "$wantcontract" ]; then
         echo "$CAMBOX_TALLY_CONTRACT_PATH differs from the pinned tally release's scripts/rig_contract.py (sha ${contract:0:12} != ${wantcontract:0:12})"
     elif [ -n "$wantdropin" ] && { [ -z "$dropin" ] || [ "$dropin" = "none" ]; }; then
-        echo "$CAMBOX_TALLY_DROPIN_PATH is not installed (camera-box's read-only-root drop-in: without it the release's StateDirectory keeps the unit from starting, issue 1606)"
+        echo "$CAMBOX_TALLY_DROPIN_PATH is not installed (camera-box's drop-in: without it the unit can start before its state place is mounted, issues 1606 + 1602)"
     elif [ -n "$wantdropin" ] && [ "$dropin" != "$wantdropin" ]; then
         echo "$CAMBOX_TALLY_DROPIN_PATH is not camera-box's drop-in for this camera (sha ${dropin:0:12} != ${wantdropin:0:12}, issue 1606)"
+    elif [ "$place" != ok ]; then
+        echo "$place"
     elif [ "$enabled" != "enabled" ]; then
         echo "${CAMBOX_TALLY_SERVICE_NAME}.service is-enabled='${enabled:-<none>}'"
     elif [ "$active" != "active" ]; then
@@ -255,6 +259,7 @@ cambox_tally_live_program() {
         if [ -n "${!k:-}" ]; then printf 'export %s=%q\n' "$k" "${!k}"; else printf 'unset %s\n' "$k"; fi
     done
     printf 'TALLY_FW_DIR=%q\nTALLY_FW_CONF=%q\n_ct_stage=%q\n' "$TALLY_FW_DIR" "$TALLY_FW_CONF" "$stage"
+    cambox_state_defs
     declare -p TALLY_FW_IMAGES  # issue 1587: the image list tally_fw_src_ok / tally_fw_install read
     declare -f tally_fw_src_ok tally_fw_install tally_fw_conf_write ro_root_mount_mode
     # One function, so a program cut off in transfer runs nothing; no lost ssh ends it inside the window.
@@ -265,6 +270,7 @@ mkdir -p "\$_ct_root/run"
 _ct_log="\$_ct_root/run/cambox-tally-deploy.\$\$.log"
 exec > >(tee -p -a "\$_ct_log") 2> >(tee -p -a "\$_ct_log" >&2)
 _ct_work() {
+    cambox_state_write "\$_ct_root" $CAMBOX_TALLY_SERVICE_NAME || return 1
     install -D -m 0644 "\$_ct_stage/zz-camera-box.conf" "\$_ct_root$CAMBOX_TALLY_DROPIN_PATH" || return 1
     install -D -m 0644 "\$_ct_stage/rig_contract.py" "\$_ct_root$CAMBOX_TALLY_CONTRACT_PATH" || return 1
     install -D -m 0755 "\$_ct_stage/cambox_tally.py" "\$_ct_root$CAMBOX_TALLY_BIN_PATH" || return 1

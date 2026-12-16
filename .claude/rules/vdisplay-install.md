@@ -32,6 +32,9 @@ The first box: `mediabox-besiedka-snv` (NUC7CJYHN, Ubuntu 26.04, i915 `card1`, H
 - **Run a declared box by NAME:** `scripts/vdisplay-install.sh --plan|--apply|--verify --box NAME`. What it shows is its
   row of `scripts/vdisplay-screens.txt` (ports, source, sound, cores, bandwidth); whether it runs at all is `vdisplay` in
   `MEDIABOX_SERVICES` of its fact. A row alone switches nothing on.
+- **The row's source is the FIRST install's** (plain media box). Later the operator picks it over vdisplay's API
+  (besiedka: Companion, companion-updater issue 91), so `--apply --box NAME` reads the box's config first and keeps its
+  source, and `--verify` grades the picked one. To force one: the ADDR form with `--screen`. A camera box still gets its row.
 - **Sound `off` is a declared value** (besiedka: dstack's dlisten plays there since 15.12.2026, vstack issue 76). The
   installer writes `audio.source: "off"` and refuses any other `--audio` for an address whose row says off.
 - **An undeclared box by address:** `scripts/vdisplay-install.sh --plan|--apply|--verify --box ADDR --screen HDMI-A-1='STRIH-SNV (2ME PGM)' --audio auto [--cpus 0,1] [--bandwidth full|preview] [--user newlevel]`.
@@ -118,6 +121,10 @@ The first box: `mediabox-besiedka-snv` (NUC7CJYHN, Ubuntu 26.04, i915 `card1`, H
 - **Writable state:** vdisplay saves its config (`PUT /api/config`: tmp + rename beside `--config`) and a usage log. Our unit
   drop-in points both to `/run/vdisplay` and seeds it from the declared `/etc/vstack/vdisplay.json`. A setting saved over the
   API lives until the next reboot or `--apply`, which names it; what stays goes in `scripts/vdisplay-screens.txt`.
+- **Its on/off (issue 1602):** `--state /var/lib/private/vdisplay/state.json`, on the persistent partition that
+  `cambox-state.service` mounts. The unit's own `/var/lib/vdisplay` is on the read-only root: `PUT /api/state` fails there.
+  vdisplay runs as root, so it gets no `StateDirectory=` and no link (systemd undoes a link into `private/` for such a unit).
+  Taking vdisplay off the box deletes its saved off, never the shared place. A switched-off vdisplay grades as a NOTE.
 - **Order of `--apply`:** download + sha256 on dev1, rig lease + broadcast check, every on-box check, stop vdisplay, ONE rw
   window, verified close, daemon-reload, camera-box restarted only when it still draws (and proven dark), vdisplay started.
 - **A lost ssh does not stop the on-box program:** it ignores PIPE, HUP, INT and TERM, its `echo` survives a gone reader, and

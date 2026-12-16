@@ -1,14 +1,12 @@
 #!/usr/bin/env python3
-"""The ONE read-only-root canon shared by the cambox and the handheld SBC (issue 808, slice B).
+"""The ONE read-only-root canon of the camboxes (issue 808, slice B).
 
-Owner ruling 5948648089 (2.10.2026): the handheld SBC's root goes read-only once development ends,
-"the same as the camboxes". The main design (comment 5971558113, Approach 1) puts the cambox canon
--- `setup-device.sh` STEP 18's read-only root line + its five tmpfs mounts -- into ONE pure lib,
-`scripts/lib/ro-root.sh`, that STEP 18 and `bkshading-provision-sbc.sh --install` both use.
+`setup-device.sh` STEP 18's read-only root line and its five tmpfs mounts live in ONE pure lib,
+`scripts/lib/ro-root.sh`. The handheld shading board has its own copy in the shading repo.
 
 These tests pin:
   - the lib's pure functions (the tmpfs set + order, each line byte-for-byte, the root line, the
-    first-token root-mode reading, the SBC whole-fstab builder that keeps a board's own mounts);
+    first-token root-mode reading);
   - PARITY of `ro_root_mount_mode` with `setup-device.sh`'s own `root_mount_is_readonly`;
   - the GOLDEN: STEP 18's heredoc, lifted verbatim and run with the lib, writes byte-for-byte the
     fstab it wrote before the lib existed (`tests/fixtures/ro_root_fstab_808/`, captured from
@@ -131,58 +129,6 @@ def test_setup_device_reads_the_root_through_the_lib():
     start = body.index("root_mount_is_readonly() {")
     fn = body[start:body.index("\n}\n", start)]
     assert "ro_root_mount_mode" in fn, "setup-device.sh must not keep its own copy of the reading"
-
-
-# ---------------------------------------------------------------------------------------------
-# the SBC whole-fstab builder
-# ---------------------------------------------------------------------------------------------
-ARMBIAN_FSTAB = (
-    "UUID=7c1e2c5a-0000-4b6c-9a1d-123456789abc / ext4 defaults,noatime,commit=120,errors=remount-ro 0 1\n"
-    "tmpfs /tmp tmpfs defaults,nosuid 0 0\n"
-)
-PIOS_FSTAB = (
-    "proc            /proc           proc    defaults          0       0\n"
-    "PARTUUID=1234abcd-01  /boot/firmware  vfat    defaults          0       2\n"
-    "PARTUUID=1234abcd-02  /               ext4    defaults,noatime  0       1\n"
-    "# a swapfile is not a swap partition, use  dphys-swapfile swap[on|off]  for that\n"
-)
-
-
-def _fstab_text(uuid, fstype, original):
-    r = _src('ro_root_fstab_text "$U" "$F" "$ORIG"', U=uuid, F=fstype, ORIG=original)
-    return r
-
-
-def test_sbc_fstab_is_ro_root_plus_the_cambox_tmpfs_set():
-    r = _fstab_text("7c1e2c5a-0000-4b6c-9a1d-123456789abc", "ext4", ARMBIAN_FSTAB)
-    assert r.returncode == 0, r.stderr
-    lines = r.stdout.splitlines()
-    mounts = [l for l in lines if l and not l.startswith("#")]
-    assert mounts[0] == "UUID=7c1e2c5a-0000-4b6c-9a1d-123456789abc / ext4 ro 0 1", mounts
-    assert mounts[1:] == [l for _, l in TMPFS], "exactly the cambox tmpfs set, in order:\n" + r.stdout
-    # the original rw root line and Armbian's own /tmp line are replaced, never kept
-    assert "defaults,noatime,commit=120" not in r.stdout
-    assert "tmpfs /tmp tmpfs defaults,nosuid 0 0" not in r.stdout
-
-
-def test_sbc_fstab_keeps_a_boards_own_mounts_verbatim():
-    r = _fstab_text("ROOTUUID", "ext4", PIOS_FSTAB)
-    assert r.returncode == 0, r.stderr
-    assert "PARTUUID=1234abcd-01  /boot/firmware  vfat    defaults          0       2\n" in r.stdout
-    assert "proc            /proc           proc    defaults          0       0\n" in r.stdout
-    assert "PARTUUID=1234abcd-02" not in r.stdout, "the original root entry is replaced"
-    assert "dphys-swapfile" not in r.stdout, "original comments are not carried over"
-
-
-def test_sbc_fstab_is_idempotent():
-    first = _fstab_text("ROOTUUID", "ext4", PIOS_FSTAB).stdout
-    second = _fstab_text("ROOTUUID", "ext4", first).stdout
-    assert second == first
-
-
-def test_sbc_fstab_refuses_an_empty_uuid():
-    r = _src('ro_root_fstab_text "" ext4 "$ORIG" || echo rc=$?', ORIG=ARMBIAN_FSTAB)
-    assert r.stdout == "rc=1\n", r.stdout
 
 
 # ---------------------------------------------------------------------------------------------

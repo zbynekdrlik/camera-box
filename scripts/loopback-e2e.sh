@@ -93,8 +93,11 @@ if [ "${BASH_SOURCE[0]}" != "${0}" ]; then
   return 0
 fi
 
-echo ">> Building frame-probe (release, --features probe)"
-cargo build --release --features probe --bin frame-probe
+echo ">> frame-probe from the pinned capture release (issue 1599)"
+_LOOPBACK_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# shellcheck source=scripts/lib/capture-release.sh
+. "$_LOOPBACK_ROOT/scripts/lib/capture-release.sh"
+capture_release_fetch "$_LOOPBACK_ROOT" probe target/release
 
 echo ">> Deploying to ${CAM_IP}:${REMOTE_BIN}"
 sshpass -p "$CAM_PASS" scp -o StrictHostKeyChecking=no target/release/frame-probe "root@${CAM_IP}:${REMOTE_BIN}"

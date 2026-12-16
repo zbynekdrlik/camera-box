@@ -78,8 +78,8 @@ FOR = 'cambox_intercom_build_for "$1" {0}'
 
 # Stage 2: the ONE pinned release (owner approved the ~13 ms latency, 6.12.2026). No test build is
 # declared, so every camera resolves to it, decided from the tree alone (no network).
-PINNED_TAG = "v1.9.57"
-PINNED_SHA = "d0ffc8cb54b982565e7a075c4704427848066eaf436a53b78b8f84d8794d1068"
+PINNED_TAG = "v1.9.60"
+PINNED_SHA = "429ba3a1d41ccdfccc379558ec711c58ddc67f7bb549855eb4761720e8c370a3"
 
 
 def test_the_fleet_pins_exactly_one_release_and_no_test_build():

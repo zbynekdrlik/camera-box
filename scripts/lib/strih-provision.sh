@@ -1589,6 +1589,10 @@ strih_bkshading_config_text() {
 # Web panel bind address (the operator opens http://strih.lan:8770/).
 bind = "${bind}"
 
+# The shutter every camera must run, as 1/N s (owner 16.12.2026, issue 1612): the panel shows a red alert on
+# another one. It must stay above the first table; below one it is ignored.
+expected_shutter = 100
+
 # Live-preview tuning (M2). Optional -- every field defaults sensibly.
 [preview]
 fps = 3.0

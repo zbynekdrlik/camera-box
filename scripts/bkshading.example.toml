@@ -14,6 +14,10 @@
 # Web panel bind address (the operator opens http://strih.lan:8770/).
 bind = "0.0.0.0:8770"
 
+# The shutter every camera must run, as 1/N s (owner 16.12.2026, issue 1612): the panel shows a red alert on
+# another one. It must stay above the first table; below one it is ignored.
+expected_shutter = 100
+
 # Live-preview tuning (M2, issue 808). Optional — every field defaults sensibly. Each camera
 # with an `ndi_preview` name gets a low-bandwidth NDI receiver decimated to `fps` and served
 # as JPEG at /api/cameras/<id>/preview.jpg. A preview is a colour/exposure reference, not a

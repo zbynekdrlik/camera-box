@@ -64,6 +64,9 @@ READ_KEY = {"camera-box": "camera-box", "bkshading-relay": "relay", "dsync": "ds
 # A relay that is not on the box at all = never provisioned for shading (bkshading-relay-version.sh's
 # RELAY-NONE): named, never a FAIL. Every other app expected on a box must be there.
 ABSENT_IS_NOTE = ("bkshading-relay",)
+# issue 1612 (owner 16.12.2026): shading deploys its panel itself, at any time. Our pin must not make it
+# wait, so a newer release is a NOTE; an older or unreadable one still FAILs (the 12.12.2026 incident).
+AHEAD_IS_NOTE = ("bkshading-service",)
 EXIT_HEALABLE = 3
 
 SceneGrade = collections.namedtuple("SceneGrade", "rows ok healable")
@@ -145,6 +148,13 @@ def live_of(app, raw):
     return ("unreadable", None, None)
 
 
+def _ahead(version, accepted):
+    """`version` is a clean release newer than every accepted one."""
+    nums = [tuple(map(int, v.split("."))) if re.fullmatch(r"\d+\.\d+\.\d+", v) else None
+            for v in (version, *accepted)]
+    return None not in nums and nums[0] > max(nums[1:])
+
+
 def _want_text(want):
     return " or ".join(want)
 
@@ -175,6 +185,9 @@ def grade_app(name, app, want, error, raw):
         if version == w:
             build = f" ({commit})" if commit and app == "camera-box" else ""
             return row("PASS", "pin", name, app, f"reads {version}{build}, pin {w}")
+    if app in AHEAD_IS_NOTE and _ahead(version, accepted):
+        return row("NOTE", "pin", name, app, f"reads {version}, pin {_want_text(accepted)}: a newer release, "
+                   "deployed by its own project -- move the pin")
     have = f"{version} ({commit})" if commit else version
     return row("FAIL", "pin", name, app, f"reads {have}, pin {_want_text(accepted)}")
 

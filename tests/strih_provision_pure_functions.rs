@@ -352,7 +352,7 @@ fn setup_strih_gates_release_parity_before_installing_the_bundle() {
         .find("strih_lx_release_parity_ok")
         .expect("setup-strih must call strih_lx_release_parity_ok in step 4");
     let install = s
-        .find("cp -a \"${STRIH_LX_BUNDLE_SRC%/}/.\"")
+        .find("cp -a --remove-destination \"${STRIH_LX_BUNDLE_SRC%/}/.\"")
         .expect("setup-strih must install the bundle via cp -a");
     assert!(
         gate < install,

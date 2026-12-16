@@ -3,13 +3,16 @@
 live deploy (scripts/cambox-intercom-deploy.sh). No box, no network: the release is a file:// fake whose
 program is a tiny shell script answering --version and --check-config --config like the real one."""
 import hashlib
+import http.server
 import io
+import json
 import pathlib
 import re
 import shutil
 import subprocess
 import sys
 import tarfile
+import threading
 
 import pytest
 # issue 1569: these tests fix the `separate` cameras (cam7 = a Poprad camera at 10.76.9.67)
@@ -27,7 +30,8 @@ UNIT = ("[Service]\nExecStart=/usr/local/bin/intercom-cambox --config /etc/inter
         "Nice=10\nLimitRTPRIO=0\nDynamicUser=yes\n")
 VERSION = "intercom-cambox 1.2.3 (abc123)"
 CONFIG_CAM7 = ("# issue 1566: written by camera-box (scripts/lib/cambox-intercom.sh); intercom-cambox belongs to the intercom project.\n"
-               'stream_name = "cam7"\nhub = "strih.lan"\nstatus_bind = "127.0.0.1:8793"\ncard = "HID"\nbutton = true\n')
+               'stream_name = "cam7"\nhub = "strih.lan"\nstatus_bind = "10.77.9.67:8793"\ncard = "HID"\n'
+               'state_file = "/var/lib/intercom-cambox/state.json"\nbutton = true\n')
 
 
 def program(version=VERSION, check_rc=0):
@@ -126,11 +130,23 @@ def test_the_root_entry_of_a_dot_package_is_no_member(tmp_path):
     assert r.returncode == 1 and "'sub/' is no regular file" in r.stderr, r.stderr
 
 
-def test_the_config_names_the_camera_the_hub_and_the_loopback_status_page(tmp_path):
+def test_the_config_names_the_camera_the_hub_and_the_lan_status_page(tmp_path):
     rel = Release(tmp_path)
     for n in range(1, 8):
         out = rel.bash('cambox_intercom_config_content "$1"', f"cam{n}").stdout
-        assert out == CONFIG_CAM7.replace('"cam7"', f'"cam{n}"').rstrip("\n"), out
+        assert out == CONFIG_CAM7.replace('"cam7"', f'"cam{n}"').replace("9.67:", f"9.6{n}:").rstrip("\n"), out
+
+
+def test_a_camera_without_an_address_gets_no_config(tmp_path):
+    r = Release(tmp_path).bash('cambox_intercom_config_content "$1"', "cam99")
+    assert r.returncode != 0 and "status_bind" not in r.stdout
+
+
+def test_the_on_box_read_asks_the_address_the_config_names():
+    """issue 1566: the page is on the box's LAN address, so a loopback read would see nothing."""
+    lib = (REPO / "scripts" / "lib" / "cambox-intercom.sh").read_text()
+    read = lib[lib.index('_ic_st="$('):lib.index('echo "IC_STATUS=')]
+    assert "127.0.0.1" not in read and "_ic_bind" in read
 
 
 @pytest.mark.parametrize("members, why", [
@@ -214,7 +230,60 @@ def service_block(tmp_path_factory):
     return _set(r.stdout, BIN=EXPECT["bin"], UNITF=EXPECT["unit"], CONF=EXPECT["conf"], COND=cond,
                 VERSION=EXPECT["version"], CHECK="0",
                 PROPS="CPUSchedulingPolicy=0 DynamicUser=yes LimitRTPRIO=0 Nice=10 ",
-                SVC_CPUS="0-1", PID1_CPUS="0-1", STATUS="schema=1 healthy=true stream=cam7 version=1.9.43 reasons=-")
+                SVC_CPUS="0-1", PID1_CPUS="0-1", STATE="ext4 private/intercom-cambox",
+                STATUS="schema=1 healthy=true stream=cam7 version=1.9.43 state=on reasons=-")
+
+
+OFF = "schema=1 healthy=true stream=cam7 version=1.9.43 state=off reasons=-"
+NOBODY = {"CARD": "free", "CARD_PIDS": "", "CARD_OPEN": "", "PORT": "free", "PORT_PIDS": ""}
+
+
+def test_a_service_switched_off_fits_only_when_it_says_so_and_holds_nothing(service_block):
+    """issue 1602: dcontroller switched this camera's intercom off; that is no fault."""
+    assert _verdict(_set(service_block, STATUS=OFF, **NOBODY)) == "ok-off"
+    on = _verdict(_set(service_block, **NOBODY))
+    assert "must be the only owner of the card" in on and "must be the only owner of UDP 6980" in on
+    assert "healthy=false" in _verdict(_set(service_block, STATUS=OFF.replace("=true", "=false"), **NOBODY))
+
+
+@pytest.mark.parametrize("state,want", [("off", "ok-off"), ("on", "ok")])
+def test_the_verdict_reads_the_state_the_gather_really_prints(tmp_path, service_block, state, want):
+    """The gather's own IC_STATUS and IC_STATE lines, unmodified, off a real HTTP answer."""
+    page = json.dumps({"schema_version": 1, "healthy": True, "stream_name": "cam7", "version": "1.9.43",
+                       "state": state, "reasons": []}).encode()
+
+    class Page(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(page)
+
+        def log_message(self, *a):
+            pass
+
+    srv = http.server.HTTPServer(("127.0.0.1", 0), Page)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        box = Box(tmp_path, "service")
+        box.put("etc/intercom-cambox/config.toml", 'status_bind = "127.0.0.1:%d"\n' % srv.server_port)
+        box.tool("findmnt", "import sys\nprint('ext4' if 'FSTYPE' in sys.argv else 'ro,relatime')\n")
+        link = box.fs / "var/lib/intercom-cambox"
+        link.parent.mkdir(parents=True, exist_ok=True)
+        link.symlink_to("private/intercom-cambox")
+        if not (box.stub / "python3").exists():
+            (box.stub / "python3").symlink_to(sys.executable)
+        r = box.run(box.lib("cambox_intercom_gather_remote_snippet"))
+    finally:
+        srv.shutdown()
+        srv.server_close()
+    read = dict(ln.split("=", 1) for ln in r.stdout.splitlines() if ln.startswith(("IC_STATUS=", "IC_STATE=")))
+    block = _set(service_block, STATUS=read["IC_STATUS"], STATE=read["IC_STATE"], **(NOBODY if state == "off" else {}))
+    assert _verdict(block) == want, (read, r.stderr)
+
+
+def test_verify_device_names_a_switched_off_intercom():
+    text = (REPO / "scripts" / "verify-device.sh").read_text()
+    assert '"ok-off "*)' in text and "switched off" in text[text.index('"ok-off "*)'):][:300]
 
 
 def test_a_service_on_its_pinned_facts_passes(service_block):
@@ -245,6 +314,9 @@ def test_a_service_on_its_pinned_facts_passes(service_block):
     ({"STATUS": "__NONE__ ConnectionRefusedError"}, "reads __NONE__ ConnectionRefusedError"),
     ({"STATUS": "__UNREAD__"}, "IC_STATUS could not be read"),
     ({"VERSION": "__UNREAD__"}, "IC_VERSION could not be read"),
+    ({"STATE": "tmpfs private/intercom-cambox"}, "forgets an off at a reboot"),
+    ({"STATE": "ext4 none"}, "cannot set up its StateDirectory"),
+    ({"STATUS": OFF}, "switched off, but the card is held"),
 ])
 def test_each_service_facet_fails_on_its_own(service_block, change, why):
     out = _verdict(_set(service_block, **change))

@@ -300,8 +300,7 @@ going into a production (the issue-868 class). TEST aborted before the painter s
   test fails only the first `cam_ssh`, the issue-868 cam-side restore).
 
 Audit, left as they are:
-- `setup-device.sh` `restore_root_mode` and `bkshading-provision-sbc.sh` are provisioning-time and
-  already fail loud.
+- `setup-device.sh` `restore_root_mode` is provisioning-time and already fails loud.
 
 ### rt-kernel-plan.sh prints the shared close (design addendum item 3)
 
