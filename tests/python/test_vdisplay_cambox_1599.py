@@ -785,14 +785,14 @@ def _cli(tmp_path, box, *args, busy=False, **env):
     d = tmp_path / "dev1"
     d.mkdir(exist_ok=True)
     (d / "sshpass").write_text(
-        '#!/bin/bash\nwhile [[ "$1" != *@* ]]; do shift; done\necho "$1 :: ${*:2}" >>"$SSH_LOG"\nshift\n'
+        '#!/bin/bash\nwhile [ "$#" -gt 0 ] && [[ "$1" != *@* ]]; do shift; done; [ "$#" -gt 0 ] || exit 2\necho "$1 :: ${*:2}" >>"$SSH_LOG"\nshift\n'
         '[ -z "${SSH_DOWN:-}" ] || exit 255\n'
         'exec env -i PATH="$BOX_PATH" FAKE_STATE="$FAKE_STATE" HOME=/ VDISPLAY_INSTALL_ROOT="$BOX_ROOT" BOX_ROOT="$BOX_ROOT" bash -c "$*"\n')
     (d / "gh").write_text("#!/bin/bash\nexit 1\n")
     # dev1's own reads: the release (file://) is the real curl, the box's API and dsync are fakes
     (d / "curl").write_text(
         '#!/bin/bash\nurl="${!#}"\ncase "$url" in file://*) exec /usr/bin/curl "$@" ;; esac\n'
-        'while [ "$1" != -o ]; do shift; done\nout="$2"\necho "$url" >>"$HTTP_LOG"\ncase "$url" in\n'
+        'while [ "$#" -gt 0 ] && [ "$1" != -o ]; do shift; done; [ "$#" -gt 0 ] || exit 2\nout="$2"\necho "$url" >>"$HTTP_LOG"\ncase "$url" in\n'
         '  *:8898/status) echo \'{"is_locked": true, "version": "1"}\' >"$out" ;;\n'
         '  *:8790/api/status) PATH="$BOX_PATH" curl >"$out" ;;\n'
         '  *:8896/video.json) n=$(($(cat "$FAKE_STATE/video-n" 2>/dev/null || echo 0) + 1)); echo "$n" >"$FAKE_STATE/video-n"\n'
