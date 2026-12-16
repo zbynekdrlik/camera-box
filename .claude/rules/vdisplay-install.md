@@ -121,6 +121,10 @@ The first box: `mediabox-besiedka-snv` (NUC7CJYHN, Ubuntu 26.04, i915 `card1`, H
 - **Writable state:** vdisplay saves its config (`PUT /api/config`: tmp + rename beside `--config`) and a usage log. Our unit
   drop-in points both to `/run/vdisplay` and seeds it from the declared `/etc/vstack/vdisplay.json`. A setting saved over the
   API lives until the next reboot or `--apply`, which names it; what stays goes in `scripts/vdisplay-screens.txt`.
+- **Its on/off (issue 1602):** `--state /var/lib/private/vdisplay/state.json`, on the persistent partition that
+  `cambox-state.service` mounts. The unit's own `/var/lib/vdisplay` is on the read-only root: `PUT /api/state` fails there.
+  vdisplay runs as root, so it gets no `StateDirectory=` and no link (systemd undoes a link into `private/` for such a unit).
+  Taking vdisplay off the box deletes its saved off, never the shared place. A switched-off vdisplay grades as a NOTE.
 - **Order of `--apply`:** download + sha256 on dev1, rig lease + broadcast check, every on-box check, stop vdisplay, ONE rw
   window, verified close, daemon-reload, camera-box restarted only when it still draws (and proven dark), vdisplay started.
 - **A lost ssh does not stop the on-box program:** it ignores PIPE, HUP, INT and TERM, its `echo` survives a gone reader, and

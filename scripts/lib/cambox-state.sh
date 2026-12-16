@@ -34,14 +34,29 @@ cambox_state_unit_content() {
   printf '%s' "ExecStart=/bin/sh -c 'mountpoint -q ${CAMBOX_STATE_DIR} && exit 0; findmnt -n -t ext4 /var/log/journal >/dev/null && { [ -d ${CAMBOX_STATE_SRC} ] || mkdir -m 0700 ${CAMBOX_STATE_SRC}; } && chown 0:0 ${CAMBOX_STATE_SRC} && chmod 00700 ${CAMBOX_STATE_SRC} && mount --bind ${CAMBOX_STATE_SRC} ${CAMBOX_STATE_DIR} && exit 0; echo \"no persistent partition: an off is forgotten at the next boot\" >&2; exec mount -t tmpfs -o mode=0700,size=1M,nosuid,nodev tmpfs ${CAMBOX_STATE_DIR}'"
 }
 
-# cambox_state_write FSROOT SERVICE -> with the root WRITABLE: the unit, the mount point and SERVICE's link.
-# rc 1 + the reason when /var/lib/SERVICE is something else (a real directory is never replaced).
-cambox_state_write() {
-  local fs="${1-}" svc="${2:?service required}" link unit
-  link="$fs/var/lib/$svc" unit="$fs/etc/systemd/system/$CAMBOX_STATE_UNIT"
+# cambox_state_place FSROOT -> with the root WRITABLE: the unit and the mount point. Enough for a service that runs
+# as root and names its own file under CAMBOX_STATE_DIR (vdisplay); systemd undoes a link into private/ for such a
+# unit's StateDirectory=, which a read-only root refuses.
+cambox_state_place() {
+  local fs="${1-}" unit
+  unit="$fs/etc/systemd/system/$CAMBOX_STATE_UNIT"
   mkdir -p "${unit%/*}" "$fs/var/lib" || return 1
   cambox_state_unit_content >"$unit.new" && echo >>"$unit.new" && chmod 0644 "$unit.new" && mv -f "$unit.new" "$unit" || return 1
-  [ -d "$fs$CAMBOX_STATE_DIR" ] || mkdir -m 0700 "$fs$CAMBOX_STATE_DIR" || return 1
+  [ -d "$fs$CAMBOX_STATE_DIR" ] || mkdir -m 0700 "$fs$CAMBOX_STATE_DIR"
+}
+
+# cambox_state_place_ok FSROOT -> rc 0 when both are there as this tree writes them.
+cambox_state_place_ok() {
+  [ -d "${1-}$CAMBOX_STATE_DIR" ] \
+    && [ "$(cat "${1-}/etc/systemd/system/$CAMBOX_STATE_UNIT" 2>/dev/null)" = "$(cambox_state_unit_content)" ]
+}
+
+# cambox_state_write FSROOT SERVICE -> cambox_state_place and SERVICE's link (a unit with DynamicUser=).
+# rc 1 + the reason when /var/lib/SERVICE is something else (a real directory is never replaced).
+cambox_state_write() {
+  local fs="${1-}" svc="${2:?service required}" link
+  link="$fs/var/lib/$svc"
+  cambox_state_place "$fs" || return 1
   if [ -L "$link" ] && [ "$(readlink "$link")" = "private/$svc" ]; then return 0; fi
   if [ -e "$link" ] || [ -L "$link" ]; then
     echo "cambox-state: $link exists and is not the link to private/$svc (issue 1602)" >&2
@@ -54,7 +69,7 @@ cambox_state_write() {
 cambox_state_defs() {
   printf 'CAMBOX_STATE_SRC=%q\nCAMBOX_STATE_DIR=%q\nCAMBOX_STATE_UNIT=%q\n' \
     "$CAMBOX_STATE_SRC" "$CAMBOX_STATE_DIR" "$CAMBOX_STATE_UNIT"
-  declare -f cambox_state_unit_content cambox_state_write
+  declare -f cambox_state_unit_content cambox_state_place cambox_state_place_ok cambox_state_write
 }
 
 # cambox_state_gather_snippet SERVICE -> remote read-only text: "STATE <fstype|none> <link target|none>".
