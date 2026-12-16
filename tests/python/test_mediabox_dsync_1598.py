@@ -22,8 +22,10 @@ import pytest
 REPO = Path(__file__).resolve().parents[2]
 SCRIPTS = REPO / "scripts"
 sys.path.insert(0, str(SCRIPTS))
+sys.path.insert(0, str(Path(__file__).parent))
 import dantesync_fleet  # noqa: E402
 import mediabox_manifest  # noqa: E402
+import vdisplay_install_fakes_1598 as V  # noqa: E402
 
 FLEET_LIB = SCRIPTS / "lib" / "dantesync-fleet.sh"
 LIB = SCRIPTS / "lib" / "mediabox-dsync.sh"
@@ -200,6 +202,7 @@ for n in names or [""]:
         if now: s["active"] = "inactive"
     elif verb == "mask": s["enabled"] = "masked"
     elif verb in ("start", "restart"): s["active"] = "failed" if os.environ.get("FAKE_DSYNC_DIES") else "active"
+    elif verb == "stop": s["active"] = "inactive"
     elif verb == "daemon-reload": pass
     else: sys.exit("fake systemctl: " + verb)
 if verb not in ("is-enabled", "is-active"): json.dump(u, open(p, "w"))
@@ -265,7 +268,10 @@ class FakeBox:
         (self.state / "units.json").write_text(json.dumps(
             {d: {"enabled": "enabled", "active": "active"} for d in daemons}))
         self.statuses(statuses or [_status()])
-        self._put("findmnt", f"#!/bin/bash\necho {root_mode},relatime\n")
+        (self.state / "root-options").write_text(f"{root_mode},relatime\n")
+        self._put("findmnt", '#!/bin/bash\ncat "$FAKE_STATE/root-options"\n')
+        self._put("mount", f"#!{sys.executable}\n{V.RO_MOUNT}")
+        self._put("sync", "#!/bin/bash\nexit 0\n")
         self._put("uname", "#!/bin/bash\necho x86_64\n")
         self._put("id", "#!/bin/bash\necho 0\n")
         self._put("hostname", "#!/bin/bash\necho besiedka-test\n")
@@ -281,6 +287,12 @@ class FakeBox:
     def _put(self, name, body):
         (self.stub / name).write_text(body)
         (self.stub / name).chmod(0o755)
+
+    def read_only(self):
+        """The root of this box is mounted ro from now on (issue 1615)."""
+        subprocess.run([str(self.stub / "mount"), "-o", "remount,ro", "/"], check=True,
+                       env={"FAKE_STATE": str(self.state), "FAKE_ROOT": str(self.root)})
+        (self.state / "log").write_text("")
 
     def rtc(self, off):
         (self.root / "sys/class/rtc/rtc0/since_epoch").write_text(f"{int(time.time()) + off}\n")
@@ -359,6 +371,42 @@ def test_a_fresh_box_gets_the_pinned_dsync_bound_locked_and_its_rtc_fixed(tmp_pa
     assert any(f"releases/tags/v{PIN}" in ln for ln in log)
 
 
+def test_a_read_only_box_gets_its_dsync_in_windows_and_the_clock_starts_after_them(tmp_path):
+    """issue 1615: a media box is pulled from the mains, so its root is read-only."""
+    box = FakeBox(tmp_path, daemons=("chrony", "linuxptp"), rtc_off=3600)
+    box.read_only()
+    r = box.run("apply", wait=30)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "RESULT-BOX: changed=binary time-daemons config unit enabled rtc" in r.stdout
+    assert V.starts_outside_the_window(box.log()), box.log()
+    assert (box.state / "root-options").read_text().startswith("ro")
+    assert not box.path("/etc/dsync/.restart-pending").exists()
+    (box.state / "log").write_text("")
+    r = box.run("apply")
+    assert r.returncode == 0 and "changed=none" in r.stdout, r.stdout + r.stderr
+    assert box.log() == [], "nothing to write: no window"
+
+
+def test_a_dsync_upgrade_on_a_read_only_box_stops_the_old_one_before_the_window_closes(tmp_path):
+    box = FakeBox(tmp_path)
+    box.hand_install()
+    box.path(FILES[0]).write_text("#!/bin/bash\necho dantesync 1.0.0\n")
+    box.read_only()
+    r = box.run("apply")
+    assert r.returncode == 0, r.stdout + r.stderr
+    log = box.log()
+    stop, close = log.index("systemctl stop dsync"), log.index("mount -o remount,ro /")
+    assert log.index("mount -o remount,rw /") < stop < close < log.index("systemctl restart dsync"), log
+
+
+def test_a_failed_dsync_install_closes_its_window(tmp_path):
+    box = FakeBox(tmp_path)
+    box.read_only()
+    r = box.run("apply", FAKE_NO_GITHUB="1")
+    assert r.returncode == 1 and "systemctl restart dsync" not in box.log()
+    assert (box.state / "root-options").read_text().startswith("ro"), "the window was left open"
+
+
 def test_a_rerun_on_the_hand_installed_box_touches_nothing(tmp_path):
     box = FakeBox(tmp_path)
     box.hand_install()
@@ -407,7 +455,7 @@ def test_an_interrupted_apply_still_restarts_on_the_next_run(tmp_path):
 
 
 @pytest.mark.parametrize("kw,env,why", [
-    ({"root_mode": "ro"}, {}, "READ-ONLY"),
+    ({"root_mode": "odd"}, {}, "neither rw nor ro"),
     ({"addrs": ADDRS.replace("10.77.9.27/23", "10.77.9.118/23")}, {}, "no interface carries 10.77.9.27"),
     ({}, {"FAKE_NO_DNS": "1"}, "video-clock.lan"),
 ])

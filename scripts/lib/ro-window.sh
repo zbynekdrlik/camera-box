@@ -152,6 +152,27 @@ fi;
 CMDS
 }
 
+# ro_window_lazy_defs TAG BOX CONSEQUENCE HINT -> code for an on-box installer that may meet either root (issue
+# 1615: a media box). `rw_open` opens the window at the first write of the run and does nothing on a rw root or in
+# an open window; `rw_close` closes an open one through ro_window_close_cmds. The installer calls rw_close before
+# every start and in its EXIT trap (`trap rw_close EXIT`), so no end of the run leaves the root writable. It sets
+# RW_ROOT (ro|rw) itself, from ro_root_mount_mode.
+ro_window_lazy_defs() {
+  cat <<'CMDS'
+RW_ROOT=""; RW_WINDOW=0
+rw_open() {
+  [ "$RW_ROOT" = ro ] && [ "$RW_WINDOW" = 0 ] || return 0
+  mount -o remount,rw / || { echo "FAIL: the rw remount of / was refused; nothing more was written" >&2; exit 1; }
+  RW_WINDOW=1
+}
+rw_close() {
+  [ "$RW_WINDOW" = 1 ] || return 0
+  RW_WINDOW=0
+CMDS
+  ro_window_close_cmds "$@"
+  printf '}\n'
+}
+
 # ro_window_deleted_holders LSOF_TEXT -> ONE line `command[pid] path; command[pid] path` naming the
 # holders of deleted-but-open files in `lsof +L1` columns (the header row skipped, the `(deleted)`
 # marker dropped). Empty input -> empty output. Pure (awk over the argument), never fails the caller.
