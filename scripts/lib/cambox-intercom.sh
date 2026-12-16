@@ -54,8 +54,9 @@ CAMBOX_INTERCOM_RIG_NAME="zz-rig-direct-intercom-off.conf"
 CAMBOX_INTERCOM_SAVED="/usr/local/lib/intercom-cambox/previous"
 # Stage 2 (the v1.9.43 release, unchanged in v1.9.44): the config camera-box renders for the service. The hub is the SAME
 # name the in-program intercom sends to (setup-device STEP 6 `target`), re-resolved by the service
-# every 10 s, so a camera follows the strih behind strih.lan (issue 1431). The status page is local
-# only; 8793 is no other port of this repo (8790 the hub, 8791 the tray).
+# every 10 s, so a camera follows the strih behind strih.lan (issue 1431). The status page is on the
+# camera's LAN address, where dcontroller reads it (intercom issue 69); on/off is taken only from the box
+# itself (its mediabox-status relays it). The service retries the bind every 10 s. 8793 is no other port of this repo (8790 the hub, 8791 the tray).
 CAMBOX_INTERCOM_HUB="strih.lan"
 CAMBOX_INTERCOM_STATUS_PORT="8793"
 # What the released unit must say about priority (graded on the LOADED unit, drop-ins included).
@@ -176,17 +177,33 @@ cambox_intercom_condition_content() {
   printf '%s' "StateDirectory=${CAMBOX_INTERCOM_UNIT%.service}"
 }
 
+# _cambox_intercom_lan_ip CAMERA -> its LAN address (camera_resolve), in a subshell; rc 1 without one.
+_cambox_intercom_lan_ip() {
+  (
+    # shellcheck disable=SC2034  # read by camera-set.sh: a given set prints no NOTE
+    CAMERA_ACTIVE_SET="$1"
+    # shellcheck source=scripts/camera-set.sh
+    . "${BASH_SOURCE[0]%/*}/../camera-set.sh" || exit 1
+    CAMERA_IP=""
+    camera_resolve "$1" 2>/dev/null || exit 1
+    [[ "$CAMERA_IP" =~ ^[0123456789]+(\.[0123456789]+){3}$ ]] || exit 1
+    printf '%s\n' "$CAMERA_IP"
+  )
+}
+
 # cambox_intercom_config_content CAMERA -> the service's config (a writer adds one newline). Pure. The
 # keys are those of the release's intercom-cambox.example.toml; card and button are written although
 # they are the defaults, so the file says which card and button it takes. The gains are left to the
 # service's defaults, which are the in-program defaults (sidetone 100, mic 12, headphone 15).
 cambox_intercom_config_content() {
   [[ "${1-}" =~ ^cam[123456789][0123456789]?$ ]] || { echo "cambox-intercom: bad camera '${1-}' (issue 1566)" >&2; return 1; }
+  local ip
+  ip="$(_cambox_intercom_lan_ip "$1")" || { echo "cambox-intercom: no LAN address for $1 in scripts/camera-set.sh (issue 1566)" >&2; return 1; }
   printf '%s\n' \
     "# issue 1566: written by camera-box (scripts/lib/cambox-intercom.sh); intercom-cambox belongs to the intercom project." \
     "stream_name = \"$1\"" \
     "hub = \"${CAMBOX_INTERCOM_HUB}\"" \
-    "status_bind = \"127.0.0.1:${CAMBOX_INTERCOM_STATUS_PORT}\"" \
+    "status_bind = \"${ip}:${CAMBOX_INTERCOM_STATUS_PORT}\"" \
     "card = \"${CAMBOX_INTERCOM_CARD}\"" \
     "state_file = \"/var/lib/${CAMBOX_INTERCOM_UNIT%.service}/state.json\""
   printf '%s' "button = true"
@@ -475,10 +492,11 @@ if [ "$_ic_svc_pid" != 0 ]; then
   done
 fi
 echo "IC_SVC_TASKS=${_ic_tasks# }"
-_ic_st="$(timeout 10 python3 - "$CAMBOX_INTERCOM_STATUS_PORT" <<'PYST' 2>/dev/null
+_ic_bind="$(sed -n 's/^status_bind = "\([^"]*\)"$/\1/p' "$CAMBOX_INTERCOM_FS$CAMBOX_INTERCOM_CONFIG" 2>/dev/null)" || _ic_bind=""
+_ic_st="$(timeout 10 python3 - "$_ic_bind" <<'PYST' 2>/dev/null
 import json, sys, urllib.request
 try:
-    d = json.load(urllib.request.urlopen("http://127.0.0.1:%s/api/status" % sys.argv[1], timeout=3))
+    d = json.load(urllib.request.urlopen("http://%s/api/status" % sys.argv[1], timeout=3))
     print("schema=%s healthy=%s stream=%s version=%s reasons=%s" % (
         d.get("schema_version"), str(d.get("healthy")).lower(), d.get("stream_name"), d.get("version"),
         ",".join(str(r).replace(" ", "_") for r in (d.get("reasons") or [])) or "-"))
@@ -656,7 +674,7 @@ _cambox_intercom_service_facts() {
   want="${want%% *}"
   case "${_v[IC_STATUS]}" in
     "schema=1 healthy=true stream=${camera} version=${want} "* | "schema=1 healthy=true stream=${camera} version=v${want} "*) ;;
-    *) printf 'FAIL: the status page (127.0.0.1:%s/api/status) reads %s; it must be schema 1, healthy, stream %s, version %s\n' \
+    *) printf 'FAIL: the status page (port %s, /api/status) reads %s; it must be schema 1, healthy, stream %s, version %s\n' \
       "$CAMBOX_INTERCOM_STATUS_PORT" "${_v[IC_STATUS]}" "$camera" "$want" ;;
   esac
 }

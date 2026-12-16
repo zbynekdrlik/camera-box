@@ -125,7 +125,7 @@ Without a pin everything refuses. Never commit a placeholder.
 - The released unit runs EXACTLY `/usr/local/bin/intercom-cambox --config /etc/intercom-cambox/config.toml`;
   the switch program refuses a staged unit with any other `ExecStart`.
 - The config: `stream_name` = the camera, `hub = "strih.lan"` (the same target as camera-box's own
-  `[intercom] target`, a parity test pins both), the status page on the loopback port 8793, card `HID`, the
+  `[intercom] target`, a parity test pins both), the status page on the camera LAN address, port 8793 (issue 1566), card `HID`, the
   button on. ONE hub per camera, no hub list (owner, 30.11.2026).
 - Facts printed: `bin=`, `unit=`, `conf=` (sha256) and `version=`. verify (bc) and the switch program grade
   against them; verify without them FAILs ("the pinned intercom-cambox package could not be read").

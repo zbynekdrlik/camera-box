@@ -291,7 +291,7 @@
 #        the port, its program / unit / config the pinned ones (staged here from the pin), its
 #        --version the pinned one, its config accepted, the loaded unit Nice=10 with no real-time
 #        priority and DynamicUser, its cpus PID 1's housekeeping set, and its status page on
-#        127.0.0.1:8793 healthy for this camera). A box that does not fit is read 3 times 3 s apart;
+#        port 8793 healthy for this camera). A box that does not fit is read 3 times 3 s apart;
 #        one fitting read passes, and each read is reported. So it FAILs when the in-program intercom
 #        is not steadily running, a wait for the headset card or for DNS included. An unreadable fact FAILs, and a declared
 #        TEST build is named. cam2 in the rig's TEST direct feed passes with its intercom stopped
