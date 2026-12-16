@@ -7,7 +7,8 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 /// The lock makes parallel test processes wait for one download; the directory appears by a rename,
-/// so a broken-off download never leaves half a program behind.
+/// so a broken-off download never leaves half a program behind. A directory without every tool is fetched
+/// again: CI's cache of `target/` keeps the directory and drops the programs in it.
 const FETCH: &str = r#"set -euo pipefail
 . scripts/lib/capture-release.sh
 sha="$(sed -n 's/^CAPTURE_PROBE_SHA256=//p' "$CAPTURE_RELEASE_PIN")"
@@ -15,8 +16,10 @@ dir="target/capture-tools/${sha:0:16}"
 mkdir -p target/capture-tools
 exec 9>"${dir}.lock"
 flock 9
-if [ ! -d "$dir" ]; then
-  rm -rf -- "${dir}.new"
+whole=1
+for t in $CAPTURE_PROBE_TOOLS; do [ -x "$dir/$t" ] || whole=0; done
+if [ "$whole" = 0 ]; then
+  rm -rf -- "${dir}.new" "$dir"
   capture_release_fetch . probe "${dir}.new"
   mv -- "${dir}.new" "$dir"
 fi
