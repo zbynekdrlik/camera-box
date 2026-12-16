@@ -94,9 +94,9 @@ def test_the_shipped_pin_carries_the_tray_release_or_later():
     assert len(pin["INTERCOM_RELEASE_SHA256"]) == 64
     assert ('intercom-vban = { git = "https://github.com/zbynekdrlik/intercom", tag = "%s" }' % tag) in \
         (REPO / "Cargo.toml").read_text()
-    # the routing files of the pinned release (v1.9.28+: intercom#38 level sliders; v1.9.38+: strih-pp Dante receive_buffer_ms 7.0 = P 8 ms; v1.9.42+: strih-pp phones on the in-hub WebRTC; v1.9.43+: Janus removed; v1.9.60: the hub names its machine)
+    # the routing files of the pinned release (v1.9.28+: intercom#38 level sliders; v1.9.61+: strih-pp Dante receive_buffer_ms 5.0 = P 6 ms, dstack#381; v1.9.42+: strih-pp phones on the in-hub WebRTC; v1.9.43+: Janus removed; v1.9.60: the hub names its machine)
     for name, sha in (("intercom.strih-snv.toml", "1cc8754d77a61f833648c1f884439986457d60c47b74dfbfe1dc456d8f8f5d25"),
-                      ("intercom.strih-pp.toml", "bc0e41b2477be4644b2008cc972bbd1baee330aa3ff29c5d72ffbb65fb040ddc")):
+                      ("intercom.strih-pp.toml", "20f6c4346a7f8498902596d1f8b14f971e6eb17dbfc16fd231651f282b242186")):
         assert hashlib.sha256((PINNED / name).read_bytes()).hexdigest() == sha, name
 
 
