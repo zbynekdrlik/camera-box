@@ -61,7 +61,8 @@ def load_json(text):
         return None
 
 
-def grade(block, name, want_manifest, want_ident, want_unit_sha, want_sha=None, want_hook_sha=None):
+def grade(block, name, want_manifest, want_ident, want_unit_sha, want_sha=None, want_hook_sha=None,
+          want_awake_sha=None):
     """The rows [(OK|NOTE|FAIL, text)] of box NAME (pure)."""
     facts, units = parse_block(block)
     rows = []
@@ -98,6 +99,14 @@ def grade(block, name, want_manifest, want_ident, want_unit_sha, want_sha=None, 
     enabled, active = facts.get("ENABLED", "none"), facts.get("ACTIVE", "none")
     row(enabled == "enabled" and active == "active", "mediabox-status is enabled and running",
         f"mediabox-status is {clean(enabled)} / {clean(active)}, want enabled / active")
+
+    # issue 1614: nothing on the box sleeps or saves power, read live; the boot run is one of the units below
+    if want_awake_sha:
+        row(facts.get("AWAKESHA") == want_awake_sha, "rig-awake (script, unit, udev rules) is this tree's",
+            "rig-awake is missing or not this tree's: the box may sleep after its next boot (issue 1614)")
+        said = facts.get("AWAKE", "")
+        row(said.startswith("rig-awake: OK"), clean(said, 300),
+            f"the box can sleep or save power (issue 1614): {clean(said, 1500) or 'its check gave no answer'}")
 
     # every declared service: its units on the box, whatever the agent says
     seen = {(sid, unit): states for sid, unit, *states in units}
@@ -206,9 +215,11 @@ def main(argv=None):
         print(net)
         return 0
     unit = (Path(args.root) / "systemd" / "mediabox-status.service").read_bytes()
+    awake = b"".join((Path(args.root) / p).read_bytes()
+                     for p in ("scripts/rig-awake.sh", "systemd/rig-awake.service", "systemd/99-rig-awake.rules"))
     want_hook = hashlib.sha256(lease_hook(args.root, net)).hexdigest() if net else None
     for state, text in grade(sys.stdin.read(), args.box, mm.manifest(args.box, services, boxes), ident,
-                             hashlib.sha256(unit).hexdigest(), args.want_sha, want_hook):
+                             hashlib.sha256(unit).hexdigest(), args.want_sha, want_hook, hashlib.sha256(awake).hexdigest()):
         print(f"{state}|{text}")
     return 0
 

@@ -1,0 +1,5 @@
+# camera-box issue 1614: a device or driver that appears after the boot run of rig-awake.service gets no power
+# saving either. Installed as /etc/udev/rules.d/99-rig-awake.rules by scripts/lib/mediabox-status.sh.
+ACTION=="add|bind", SUBSYSTEM=="pci|usb", TEST=="power/control", ATTR{power/control}="on"
+ACTION=="add", SUBSYSTEM=="module", KERNEL=="snd_hda_intel", TEST=="parameters/power_save", ATTR{parameters/power_save}="0"
+ACTION=="add", SUBSYSTEM=="nvme", TEST=="power/pm_qos_latency_tolerance_us", ATTR{power/pm_qos_latency_tolerance_us}="0"

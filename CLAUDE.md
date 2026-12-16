@@ -91,6 +91,7 @@ Rules live in `.claude/rules/` and auto-load on their `paths:`. One short line p
 - `setup-device.sh`/`verify-device.sh` … → provisioning-scripts.md
 - cambox off-box remote logging → cambox-remote-logging.md
 - Realtime isolation subsystem → realtime-isolation.md
+- No rig box sleeps or saves power → rig-awake.md
 - The vendored genlock render-tick CPU pin on … → genlock-render-tick-pin.md
 - DanteSync clock-offset gate → dantesync-clock-offset-gate.md
 - dev1 dante-clock alert watchdog → dantesync-clock-alert-watchdog.md
