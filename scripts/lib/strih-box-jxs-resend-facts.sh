@@ -11,10 +11,10 @@
 # exists anyway to line the picture up with the sound, so it adds no latency:
 #   R = STRIH_JXS_PROGRAM_PIN_MS - one frame (33.333 ms at the program's 30 fps) - decode + margin (60 ms),
 #   rounded to the ms, at least 0, at most 1000 (obs clamps resend_hold_ms and jxs_hold_ms at 1000:
-#   cb_jxs_out_resend_hold_ms / cb_jxs_hold_ms). stream-snv's pin 893 gives 800; stream-pp's 100 gives 7.
+#   cb_jxs_out_resend_hold_ms / cb_jxs_hold_ms). stream-snv's pin 893 gives 800; stream-pp's 163 gives 70.
 # The SAME R goes to the strih's jxs-output.json resend_hold_ms (the sender's datagram history) and to the
-# stream's `JXS PGM src` jxs_hold_ms (how long the receiver waits for the resends); resend_cap = 64, vstack#38's
-# default. STRIH_JXS_PROGRAM_RESEND = on | off on the STREAM box (the receiver) is the ONE switch: off writes
+# stream's `JXS PGM src` jxs_hold_ms (how long the receiver waits for the resends); resend_cap =
+# STRIH_JXS_PROGRAM_RESEND_CAP. STRIH_JXS_PROGRAM_RESEND = on | off on the STREAM box (the receiver) is the ONE switch: off writes
 # R = 0 on both ends (resend off). The strih carries `none` and reads its venue stream box's switch the way it
 # reads that box's pin (strih_jxs_program_target resend), so the two ends can never disagree.
 STRIH_JXS_RESEND_FRAME_US=33333
@@ -22,6 +22,15 @@ STRIH_JXS_RESEND_MARGIN_MS=60
 STRIH_JXS_RESEND_HOLD_MAX_MS=1000
 # shellcheck disable=SC2034  # read by strih-jxs-provision.sh (step 6 + the verify row)
 STRIH_JXS_RESEND_CAP=64
+# issue 1553, stream-pp 16.12.2026 18:08-19:20: 679 of 743 damaged pictures were in 5 s windows where one frame
+# missed more than 64 datagrams (vstack's default cap, the camera link's). A 4 bpp 1080p frame has about 770, so the
+# program link's sender may resend 512 of a frame; vstack's 10 % per second budget still bounds it.
+# shellcheck disable=SC2034  # read by strih-jxs-provision.sh (step 6 + the verify row)
+STRIH_JXS_PROGRAM_RESEND_CAP=512
+# The smallest program reserve a resend that is ON may run with: one program frame (33.333 ms, rounded up). With R = 7
+# the stream-pp resend read "on" and 1567 of the 1564 slices it asked for came too late (owner 16.12.2026: the
+# smallest reserve that safely works, 70 ms there; 800 at SNV is only mbc's latency).
+STRIH_JXS_PROGRAM_RESEND_HOLD_MIN_MS=34
 
 # issue 1553 (vstack#64, vstack v0.1.40: the cambox sender resends on CAMERA_BOX_JXS_RESEND_HOLD_MS): the camera ->
 # strih link's resend reserve, DERIVED from the strih's camera pin by the same rule. The program input runs the
@@ -133,4 +142,17 @@ strih_jxs_resend_hold_from_pin() {
   else
     printf '%s\n' $(( (us + 500) / 1000 ))
   fi
+}
+
+# strih_jxs_program_hold_of_pin PIN_MS -> R of a program link whose resend is ON; rc 1 and one stderr line when PIN_MS
+# derives nothing or a reserve under STRIH_JXS_PROGRAM_RESEND_HOLD_MIN_MS (both ends and verify-strih refuse it).
+strih_jxs_program_hold_of_pin() {
+  local r
+  r="$(strih_jxs_resend_hold_from_pin "${1-}")" \
+    || { echo "strih-jxs: the program pin '${1-}' derives no resend hold (issue 1553)" >&2; return 1; }
+  if [ "$r" -lt "$STRIH_JXS_PROGRAM_RESEND_HOLD_MIN_MS" ]; then
+    echo "strih-jxs: the program pin ${1} leaves a ${r} ms resend reserve, under one program frame (${STRIH_JXS_PROGRAM_RESEND_HOLD_MIN_MS} ms): the resends come too late -- raise STRIH_JXS_PROGRAM_PIN_MS (and STRIH_PROGRAM_AUDIO_SYNC_MS by the same), or switch STRIH_JXS_PROGRAM_RESEND off (issue 1553)" >&2
+    return 1
+  fi
+  printf '%s\n' "$r"
 }

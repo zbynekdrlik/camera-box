@@ -100,7 +100,7 @@ def test_the_four_fact_files_declare_the_live_snv_path_and_the_pp_path_of_issue_
     # issue 1589 (owner 13.12.2026): the separate rig caps no camera input on either strih (the issue-1569 4 bpp
     # cap is the joint rig's, rig_layout.JOINT_CAMERA_MAX_BPP)
     assert (_fact("strih-snv", "STRIH_JXS_CAMERA_MAX_BPP"), _fact("strih-pp", "STRIH_JXS_CAMERA_MAX_BPP")) == ("0", "0")
-    assert (_fact("stream-pp", "STRIH_JXS_PROGRAM_PORT"), _fact("stream-pp", "STRIH_JXS_PROGRAM_PIN_MS")) == ("7100", "100")
+    assert (_fact("stream-pp", "STRIH_JXS_PROGRAM_PORT"), _fact("stream-pp", "STRIH_JXS_PROGRAM_PIN_MS")) == ("7100", "163")
     # the program facts stay none on a strih, the camera facts none on a stream
     for box, keys in (("strih-snv", JXS_KEYS[3:]), ("strih-pp", JXS_KEYS[3:]),
                       ("stream-snv", JXS_KEYS[:3]), ("stream-pp", JXS_KEYS[:3])):
@@ -275,8 +275,8 @@ def test_the_pp_boxes_declare_their_four_camera_inputs_and_the_program_input():
     sid = int(re.search(r"#define CB_JXS_OUT_STREAM_ID_DEFAULT (\d+)u", OUT_DECIDE.read_text()).group(1))
     (s,) = oji.parse_manifest(_manifest("stream-pp"))
     assert s.name == "JXS PGM src" and s.scene == "JXS PGM"
-    assert s.settings == {"jxs_port": 7100, "jxs_camera": sid, "jxs_max_bpp": 0, "genlock_latency_ms_src": 100,
-                          "genlock_fifo": True, "genlock_grid": False, "jxs_hold_ms": 7,
+    assert s.settings == {"jxs_port": 7100, "jxs_camera": sid, "jxs_max_bpp": 0, "genlock_latency_ms_src": 163,
+                          "genlock_fifo": True, "genlock_grid": False, "jxs_hold_ms": 70,
                           "jxs_sender": _fact("strih-pp", "STRIH_IP")}  # issue 1561: only from strih-pp
 
 

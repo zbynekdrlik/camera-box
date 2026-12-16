@@ -216,7 +216,7 @@ def test_the_render_writes_the_resend_keys_and_keeps_the_operators(tmp_path):
     f = tmp_path / "jxs-output.json"
     f.write_text('{"jxs_pace_mbps": 900, "x": 1, "resend_hold_ms": 0}')
     out = json.loads(_bash(f'strih_jxs_output_render "$1" {STREAM_SNV}:7100 100 "" "" 33 64', f).stdout)
-    assert out["resend_hold_ms"] == 33 and out["resend_cap"] == 512
+    assert out["resend_hold_ms"] == 33 and out["resend_cap"] == 64
     assert out["jxs_pace_mbps"] == 900 and out["x"] == 1 and out["enabled"] is True
 
 

@@ -142,7 +142,7 @@ def test_the_layouts_declare_the_audio_offsets(layout):
     assert {box: _audio_offset(boxes, box) for box in AUDIO_OFFSETS[name]} == AUDIO_OFFSETS[name]
     # the joint program's sound comes through dsg, 120 ms later than the SNV mix (12.12.2026, on air): the PICTURE
     # waits for it, four whole frames, never the audio offset. stream-pp's picture pin has no layout.
-    for box, pin in (("stream-snv", {"separate": "893", "joint": "1026"}[name]), ("stream-pp", "100")):
+    for box, pin in (("stream-snv", {"separate": "893", "joint": "1026"}[name]), ("stream-pp", "163")):
         assert [ln for ln in (boxes / f"{box}.env").read_text().splitlines()
                 if ln.startswith("STRIH_JXS_PROGRAM_PIN_MS=")] == [f"STRIH_JXS_PROGRAM_PIN_MS={pin}"], box
 

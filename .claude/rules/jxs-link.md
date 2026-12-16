@@ -2041,22 +2041,30 @@ strih -> stream program link's reserve R lives INSIDE the stream box's program p
 delay exists anyway), so it adds no latency.
 - **R is derived, never a fact:** `strih_jxs_resend_hold_from_pin` (scripts/lib/strih-box-jxs-resend-facts.sh)
   = pin - one frame (33.333 ms) - decode + margin (60 ms), rounded, floor 0, cap 1000 (obs clamps
-  `resend_hold_ms` / `jxs_hold_ms` at 1000). stream-snv 893 -> 800, stream-pp 100 -> 7. A strih camera
+  `resend_hold_ms` / `jxs_hold_ms` at 1000). stream-snv 893 -> 800, stream-pp 163 -> 70. A strih camera
   pin change never moves it: its A/V is the audio offsets' (issue 1553, ROZHODNUTE 7553152348).
 - **ONE switch, on the stream box:** `STRIH_JXS_PROGRAM_RESEND` = on | off on the stream role, `none` on
   the strih (the validator is role-aware). The strih reads the switch and the pin from its venue's stream
   fact file (`strih_jxs_program_target resend` / `pin`), so the two ends can never hold different
   reserves. `strih_jxs_program_resend_hold` gives R on both ends (`none` with no program link, 0 = off).
-- **Where it lands:** the strih's jxs-output.json `resend_hold_ms` R + `resend_cap` 64 (setup-strih
+- **Where it lands:** the strih's jxs-output.json `resend_hold_ms` R + `resend_cap` 512 (setup-strih
   step 6); the stream's `JXS PGM src` `jxs_hold_ms` R (the seed manifest). The camera inputs hold the
   camera link's own reserve (the next section).
 - **Off** writes `resend_hold_ms` 0 and REMOVES `resend_cap`: the render takes the value `drop` for a key
   to delete (an empty / `none` value keeps the key as it is).
-- **verify item 49:** `(jxs-resend)` grades the strih's file (R + 64, or `0 -` when off: a cap left on an
+- **verify item 49:** `(jxs-resend)` grades the strih's file (R + 512, or `0 -` when off: a cap left on an
   off sender FAILs); `(jxs-hold)` grades the stream's running `JXS PGM src` `hold_ms=` and is silent on the
   strih role.
 - The vendored jxs-source.cpp predates the pinned obs release's `jxs_hold_ms` (`NEWER_THAN_VENDOR` in
   the key pin test); the release has it.
+- **"On" is not "works" (stream-pp, 16.12.2026, owner).** With the pin at 100 the reserve was 7 ms: the resend read on,
+  verify passed (7 = 7), and an hour of the service lost 631 pictures (1564 slices asked, 1567 too late). So R under one
+  program frame (34 ms) is refused by both ends and by verify (`strih_jxs_program_hold_of_pin`). A reserve is the
+  smallest that works (70 ms here); SNV's 800 comes from mbc's latency and is never copied.
+- **The cap is sized to the burst:** 679 of 743 damaged pictures were in windows where one frame missed more than 64
+  datagrams, so the program link's cap is 512 (`STRIH_JXS_PROGRAM_RESEND_CAP`); the camera link keeps 64.
+- Judge it on the live window line of `JXS PGM src`: `asked_slices` / `recovered` / `too_late` / `concealed`, and the
+  sender's `resent` / `resend_capped`.
 - Tests: `tests/python/test_jxs_resend_1553.py`.
 
 ## The camera link's resend reserve (issue 1553, vstack#64 in vstack v0.1.40)

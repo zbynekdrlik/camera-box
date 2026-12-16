@@ -185,7 +185,7 @@ strih_jxs_program_resend_hold() {
   elif [ "$resend" = off ]; then
     printf '0\n'
   else
-    strih_jxs_resend_hold_from_pin "$pin" || { echo "strih-jxs: the program pin '${pin}' derives no resend hold (issue 1553)" >&2; return 1; }
+    strih_jxs_program_hold_of_pin "$pin" || return 1
   fi
 }
 
@@ -222,7 +222,7 @@ strih_jxs_obs_mask() {
 # still equals its record is reset to "", and the record is always dropped (in `disable` mode too).
 # CORES (issue 1569, not in `disable` mode) replaces jxs_cores: step 6 passes the OBS mask.
 # HOLD CAP (issue 1553, not in `disable` mode) = the derived R (strih_jxs_program_resend_hold) and
-# STRIH_JXS_RESEND_CAP: written as resend_hold_ms / resend_cap (the sender's resend reserve); an empty or
+# STRIH_JXS_PROGRAM_RESEND_CAP: written as resend_hold_ms / resend_cap (the sender's resend reserve); an empty or
 # `none` value leaves that key as it is, `drop` removes it (step 6 drops the cap with the resend off: hold 0).
 # NICE SLICE (issue 1553, vstack#45 / obs#124, not in `disable` mode) = STRIH_JXS_SEND_NICE / _SLICE_100US: written as
 # send_nice / send_slice_100us with send_fifo_prio 0 (issue 1357: rtprio stays off); empty or `none` = no change.
@@ -334,7 +334,7 @@ strih_jxs_provision() {
   strih_user_home_dir "$home" "$user" "${file%/*}" || return 1
   mask="$(strih_jxs_obs_mask)"
   rhold="$(strih_jxs_program_resend_hold)" || return 1
-  case "$rhold" in none) rcap="" ;; 0) rcap=drop ;; *) rcap="$STRIH_JXS_RESEND_CAP" ;; esac
+  case "$rhold" in none) rcap="" ;; 0) rcap=drop ;; *) rcap="$STRIH_JXS_PROGRAM_RESEND_CAP" ;; esac
   echo "  JPEG XS program output: resend_hold_ms = ${rhold} (the stream pin's A/V slack, issue 1553; the running output takes it at its next start)"
   sfacts="$(strih_jxs_send_sched_facts)" || return 1
   snice="${sfacts%% *}" sslice="${sfacts#* }"
@@ -454,7 +454,7 @@ strih_jxs_config_verify_row() {
 }
 
 # _strih_jxs_resend_row FILE -> verify item 49's `(jxs-resend)` row (issue 1553): the program output's
-# resend_hold_ms = the derived R (strih_jxs_program_resend_hold) and resend_cap = STRIH_JXS_RESEND_CAP (whole
+# resend_hold_ms = the derived R (strih_jxs_program_resend_hold) and resend_cap = STRIH_JXS_PROGRAM_RESEND_CAP (whole
 # numbers); with the stream box's STRIH_JXS_PROGRAM_RESEND off: resend_hold_ms 0 and no resend_cap. Absent or
 # another value FAILs
 # (setup-strih step 6 writes them, the output takes them at its next start).
@@ -465,7 +465,7 @@ _strih_jxs_resend_row() {
     note "(jxs-resend) no program link in the venue's stream facts -- no resend reserve to grade (issue 1553)"
     return 0
   fi
-  cap="$STRIH_JXS_RESEND_CAP"
+  cap="$STRIH_JXS_PROGRAM_RESEND_CAP"
   [ "$hold" != 0 ] || cap=-  # off: no resend_cap at all
   have="$(python3 - "$file" <<'PY' 2>/dev/null || true
 import json, os, stat, sys
