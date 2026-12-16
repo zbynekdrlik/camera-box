@@ -286,8 +286,9 @@ strih_bkshading_service_install() {
   find "${dest}/web" -type f -exec chmod 0644 {} + || return 1
 }
 
-# strih_bkshading_version_grade BASE_URL -> verify item 31's version row through the caller's ok / bad:
-# the running service (BASE_URL/api/version), else the installed binary, against the pin. A difference
+# strih_bkshading_version_grade BASE_URL -> verify item 31's version row through the caller's ok / note / bad:
+# the running service (BASE_URL/api/version), else the installed binary, against the pin. A newer
+# release is a NOTE (issue 1612: shading deploys its own service); any other difference
 # is a FAIL with the reinstall line (step 16c restarts a running service, so a difference is a real
 # defect, unlike an installed-only unit). Always rc 0. STRIH_BKSHADING_VERSION_JSON_FILE reads the JSON from a file, STRIH_BKSHADING_BIN names the binary.
 strih_bkshading_version_grade() {
@@ -309,6 +310,9 @@ except ValueError:
   [ -n "$have" ] || have="$(timeout 10 "$bin" --version 2>/dev/null | sed -n 's/^bkshading \([^ ]*\)$/\1/p' | head -n 1 || true)"
   if [ -n "$want" ] && [ "$have" = "$want" ]; then
     ok "(bkshading-service) version ${have}, the shading pin"
+  elif [[ "$have" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && "$want" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] \
+    && [ "$(printf '%s\n%s\n' "$want" "$have" | sort -V | tail -n 1)" = "$have" ]; then
+    note "(bkshading-service) version ${have} is ahead of the shading pin ${want}: shading deploys its own service -- move the pin"
   else
     bad "(bkshading-service) version '${have:-unreadable}', the shading pin says '${want:-unreadable}' -- re-run setup-strih.sh step 16c"
   fi
