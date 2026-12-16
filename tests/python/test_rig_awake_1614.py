@@ -128,3 +128,13 @@ def test_the_boot_run_is_graded_by_systemd():
     unit = (REPO / "systemd/rig-awake.service").read_text().splitlines()
     assert "ExecStart=/usr/local/sbin/rig-awake apply" in unit and "RemainAfterExit=yes" in unit
     assert "WantedBy=multi-user.target" in unit
+
+
+def test_the_boot_run_waits_for_nothing_that_starts_after_the_boot_target():
+    """stream-pp, 16.12.2026: cpu-performance.service is ordered after multi-user.target, which wants rig-awake:
+    systemd broke the ordering cycle by deleting rig-awake's start, and the rebooted box slept again."""
+    unit = (REPO / "systemd/rig-awake.service").read_text().splitlines()
+    after = " ".join(ln.partition("=")[2] for ln in unit if ln.startswith(("After=", "Wants=", "Requires="))).split()
+    assert after, "it waits for the modules and the device scan"
+    for name in after:
+        assert name.startswith("systemd-"), f"{name}: only an early boot unit cannot close a cycle"
