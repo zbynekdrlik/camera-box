@@ -250,7 +250,7 @@ def test_a_link_publishes_its_resends(tmp_path):
 
 def test_a_link_whose_log_names_no_resend_publishes_none(tmp_path):
     """An older build's window, or a sender with the resend off (`-`): the keys are absent, never a false 0."""
-    s = _resend_snap(tmp_path, SRC.format(t="19:04:20.647", l=0, c=0),
+    s = _resend_snap(tmp_path, SRC.format(t="19:04:20.647", l=0, c=0).replace("cam3 src", "PGM src"),
                      RESEND_OUT.format(t="19:04:20.706", r="-", s="-", m="-", c="-"))
     assert len(s["connections"]) == 2
     for c in s["connections"]:

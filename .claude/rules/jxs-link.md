@@ -2063,6 +2063,10 @@ delay exists anyway), so it adds no latency.
   smallest that works (70 ms here); SNV's 800 comes from mbc's latency and is never copied.
 - **The cap is sized to the burst:** 679 of 743 damaged pictures were in windows where one frame missed more than 64
   datagrams, so the program link's cap is 512 (`STRIH_JXS_PROGRAM_RESEND_CAP`); the camera link keeps 64.
+- `:8899/video-connections.json` carries it per link for dcontroller (`scripts/bundle_state_video.py`): receiver
+  `resend_hold_ms`, `jxs_asked_datagrams`, `jxs_asked_slices`, `jxs_recovered`, `jxs_too_late`, `jxs_requests_sent`;
+  sender `jxs_resend_requests`, `jxs_resent`, `jxs_resend_missed`, `jxs_resend_capped`. Summed since `counters_since`; a key
+  is absent while the log names no number (older build, resend off), never 0.
 - Judge it on the live window line of `JXS PGM src`: `asked_slices` / `recovered` / `too_late` / `concealed`, and the
   sender's `resent` / `resend_capped`.
 - Tests: `tests/python/test_jxs_resend_1553.py`.
