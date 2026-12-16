@@ -557,7 +557,7 @@ def test_on_a_live_pick_that_kept_its_own_sender_fails_naming_the_pick(tmp_path)
     rows = _row("strih-snv", log, boxes_dir=on)
     assert rows[0].startswith(f"FAIL (jxs-sender) 'JXS cam{a} src': the running OBS takes datagrams from "
                               f"{_camera_ip(a)}, not only from {_camera_ip(b)} (it shows the operator's pick CAM{b}"), rows
-    assert "a LIVE Kamera pick stays black" in rows[0], rows
+    assert "an obs before v0.4.86 leaves a Kamera pick black" in rows[0], rows
 
 
 def test_the_summarys_sender_mode_appends_foreign_binding_and_camera(tmp_path):
