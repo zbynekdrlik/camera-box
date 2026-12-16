@@ -216,3 +216,42 @@ def test_a_server_started_on_a_log_of_an_earlier_day_dates_its_tail_by_the_file(
     conn = [c for c in f.snapshot(end.astimezone() + _dt.timedelta(seconds=2))["connections"]][0]
     assert conn["quality_health"] == "ok", conn
     assert conn["quality_at"] == end.astimezone().isoformat(timespec="milliseconds"), conn
+
+
+# issue 1553 (owner 16.12.2026: "ako to ze stale nevidim nikde v dcontroloeri info, ze sa tie framy pokusal resend
+# zachranit"): the link publishes what the OBS log says about its resends. Lines as read on stream-pp / strih-pp.
+RESEND_SRC = ("{t}: [distroav] jxs-source 'JXS PGM src': fps=29.96 frames=150 lost_slices=0 concealed=0 undecodable=0 "
+              "camera=100 hold_ms=70 max_missing_dgrams=142 asked_datagrams=142 asked_slices=13 asked_again=0 "
+              "recovered=140 too_late=1 requests_sent=2 fec_repaired=0 (issue 1387)\n")
+RESEND_OUT = ("{t}: [distroav] jxs-output 'camera-box JPEG XS program': fps=30.00 frames=150 dropped_busy=0 "
+              "resend_requests={r} resent={s} resend_missed={m} resend_capped={c} resend_fails=0 (issue 1387)\n")
+
+
+def _resend_snap(tmp_path, *lines):
+    p = _log(tmp_path)
+    f = bsv.VideoFollower("stream-pp")
+    _append(p, "".join(lines))
+    f.update(str(tmp_path))
+    return f.snapshot()
+
+
+def test_a_link_publishes_its_resends(tmp_path):
+    s = _resend_snap(tmp_path, RESEND_SRC.format(t="19:04:20.647"), RESEND_SRC.format(t="19:04:25.647"),
+                     RESEND_OUT.format(t="19:04:20.706", r=2, s=142, m=0, c=0),
+                     RESEND_OUT.format(t="19:04:25.706", r=1, s=8, m=3, c=4))
+    src, out = _conn(s, "JXS PGM src"), _conn(s, "camera-box JPEG XS program")
+    assert {k: src[k] for k in ("resend_hold_ms", "jxs_asked_datagrams", "jxs_asked_slices", "jxs_recovered",
+                                "jxs_too_late", "jxs_requests_sent")} == {
+        "resend_hold_ms": 70, "jxs_asked_datagrams": 284, "jxs_asked_slices": 26, "jxs_recovered": 280,
+        "jxs_too_late": 2, "jxs_requests_sent": 4}
+    assert {k: out[k] for k in ("jxs_resend_requests", "jxs_resent", "jxs_resend_missed", "jxs_resend_capped")} == {
+        "jxs_resend_requests": 3, "jxs_resent": 150, "jxs_resend_missed": 3, "jxs_resend_capped": 4}
+
+
+def test_a_link_whose_log_names_no_resend_publishes_none(tmp_path):
+    """An older build's window, or a sender with the resend off (`-`): the keys are absent, never a false 0."""
+    s = _resend_snap(tmp_path, SRC.format(t="19:04:20.647", l=0, c=0).replace("cam3 src", "PGM src"),
+                     RESEND_OUT.format(t="19:04:20.706", r="-", s="-", m="-", c="-"))
+    assert len(s["connections"]) == 2
+    for c in s["connections"]:
+        assert not [k for k in c if "resen" in k or "asked" in k or "recovered" in k or "too_late" in k], c

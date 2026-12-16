@@ -99,6 +99,11 @@ _LOG_NAME = re.compile(r"(\d{4})-(\d\d)-(\d\d) (\d\d)-(\d\d)-(\d\d)")
 # 1561, obs v0.4.77+): datagrams from another address than the input's jxs_sender, dropped by the receiver.
 JXS_SRC_SUMMED = ("frames", "lost_slices", "concealed", "undecodable", "fec_repaired", "dropped_unread", "foreign_sender")
 JXS_OUT_SUMMED = ("frames", "dropped_busy", "offered", "taken", "not_taken", "send_errors", "encode_errors")
+# issue 1553 (owner 16.12.2026): the resend counters of both ends, for dcontroller. Summed like the ones above, but a key
+# exists only once a window line carried its number: an older build names none and a sender with the resend off prints
+# `-`, and neither may read as 0 lost / 0 recovered.
+JXS_SRC_RESEND = ("asked_datagrams", "asked_slices", "recovered", "too_late", "requests_sent")
+JXS_OUT_RESEND = ("resend_requests", "resent", "resend_missed", "resend_capped")
 # The cumulative genlock audit + dante counters reported as the newest value.
 AUDIT_KEPT = ("received", "underruns", "relocks", "dropped_due", "late_holds", "overruns", "latency_ms")
 DANTE_KEPT = ("rx_packets", "rx_loss", "rx_gaps", "rx_holes", "underruns", "overruns", "rebootstraps", "re_anchors")
@@ -311,6 +316,9 @@ class VideoFollower:
             c.setdefault("jxs_since", t)
             for k in JXS_SRC_SUMMED:
                 c["counters"]["jxs_" + k] = c["counters"].get("jxs_" + k, 0) + int(f.get(k, 0))
+            _sum_present(c["counters"], f, JXS_SRC_RESEND)
+            if "hold_ms" in f:  # the receiver's reserve for a resend, 0 = off (the newest window's)
+                c["counters"]["resend_hold_ms"] = int(f["hold_ms"])
             if "camera" in f:
                 c["source"] = source_of(self.node, int(f["camera"]))
                 if self.labels.get(name):
@@ -332,6 +340,7 @@ class VideoFollower:
             c.setdefault("counters_since", t)
             for k in JXS_OUT_SUMMED:
                 c["counters"]["jxs_" + k] = c["counters"].get("jxs_" + k, 0) + int(f.get(k, 0))
+            _sum_present(c["counters"], f, JXS_OUT_RESEND)
             c["quality"] = _window_quality(f, self.clock.when(line), line, ("dropped_busy", "refused"))
             return
         if "dante-input status:" in line:
@@ -417,6 +426,13 @@ def _head_lines(path, limit):
     if len(data) >= limit:
         parts = parts[:-1]
     return [raw.decode("utf-8", errors="replace").rstrip("\r") for raw in parts]
+
+
+def _sum_present(counters, f, keys):
+    """Add each window number of KEYS the line carries to its `jxs_` running sum; an absent one adds no key."""
+    for k in keys:
+        if k in f:
+            counters["jxs_" + k] = counters.get("jxs_" + k, 0) + int(f[k])
 
 
 def _window_quality(f, at, line, loss_keys):

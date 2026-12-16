@@ -108,7 +108,7 @@ def test_a_fact_file_with_a_bad_resend_fact_refuses_to_load(tmp_path, box, old, 
 
 # R = pin - one frame (33.333 ms at 30 fps) - decode + margin (60 ms), rounded to the ms, inside 0..1000
 # (obs clamps resend_hold_ms and jxs_hold_ms at 1000: cb_jxs_out_resend_hold_ms / cb_jxs_hold_ms).
-@pytest.mark.parametrize("pin, hold", [("893", "800"), ("100", "7"), ("94", "1"), ("93", "0"), ("50", "0"),
+@pytest.mark.parametrize("pin, hold", [("893", "800"), ("163", "70"), ("100", "7"), ("94", "1"), ("93", "0"), ("50", "0"),
                                        ("0", "0"), ("1093", "1000"), ("5000", "1000")])
 def test_the_hold_is_derived_from_the_program_pin(pin, hold):
     r = _bash('strih_jxs_resend_hold_from_pin "$1"', pin)
@@ -129,7 +129,7 @@ def _hold(box, env=None):
 
 def test_the_box_hold_follows_the_venue_stream_pin():
     assert _hold("stream-snv") == "800" and _hold("strih-snv") == "800"
-    assert _hold("stream-pp") == "7" and _hold("strih-pp") == "7"
+    assert _hold("stream-pp") == "70" and _hold("strih-pp") == "70"
 
 
 def _boxes(tmp_path, edits):
@@ -148,12 +148,31 @@ def test_the_strih_reads_the_hold_from_its_venue_stream_fact_file(tmp_path):
     assert _hold("strih-snv", env) == "400" and _hold("stream-snv", env) == "400"
 
 
+@pytest.mark.parametrize("pin, ok", [("126", False), ("127", True), ("100", False), ("93", False)])
+def test_a_reserve_under_one_frame_is_refused(tmp_path, pin, ok):
+    """Owner 16.12.2026: stream-pp ran the resend ON with R = 7 ms, so 1567 of 1564 asked slices came too late and
+    631 pictures stayed damaged in an hour. A resend that is on needs at least one program frame (33.3 -> 34 ms)."""
+    env = _boxes(tmp_path, [("stream-pp", "STRIH_JXS_PROGRAM_PIN_MS=163", f"STRIH_JXS_PROGRAM_PIN_MS={pin}")])
+    for box in ("stream-pp", "strih-pp"):
+        r = _bash('strih_box_load "$1"\nstrih_jxs_program_resend_hold', box, env=env)
+        assert (r.returncode == 0) is ok, (box, pin, r.stdout, r.stderr)
+        if not ok:
+            assert r.stdout == "" and "one program frame" in r.stderr, (box, r.stdout, r.stderr)
+
+
+def test_the_program_cap_covers_a_burst_and_the_camera_cap_stays():
+    """stream-pp, 16.12.2026 18:08-19:20: 679 of 743 damaged pictures were in windows where one frame missed more than
+    64 datagrams (a 4 bpp frame has about 770). The camera link keeps vstack's 64."""
+    r = _bash('printf "%s %s\\n" "$STRIH_JXS_PROGRAM_RESEND_CAP" "$STRIH_JXS_RESEND_CAP"')
+    assert r.stdout.split() == ["512", "64"], r.stdout
+
+
 def test_the_stream_switch_alone_turns_both_ends_off(tmp_path):
     # ONE switch on the receiver: the strih reads it from its venue's stream fact file (review finding 1:
     # a strih switch of its own could hold 800 against a stream at 0, or the reverse).
     env = _boxes(tmp_path, [("stream-snv", f"{RESEND_KEY}=on", f"{RESEND_KEY}=off")])
     assert _hold("strih-snv", env) == "0" and _hold("stream-snv", env) == "0"
-    assert _hold("strih-pp", env) == "7" and _hold("stream-pp", env) == "7"
+    assert _hold("strih-pp", env) == "70" and _hold("stream-pp", env) == "70"
 
 
 def test_no_program_link_manages_nothing(tmp_path):
@@ -171,7 +190,7 @@ def _manifest(box):
 
 
 def test_the_program_input_holds_the_derived_reserve_for_the_senders_resends():
-    for box, hold in (("stream-snv", 800), ("stream-pp", 7)):
+    for box, hold in (("stream-snv", 800), ("stream-pp", 70)):
         (s,) = _manifest(box)
         assert s.name == "JXS PGM src" and s.settings["jxs_hold_ms"] == hold, (box, s.settings)
 
@@ -238,7 +257,7 @@ def test_step6_on_strih_snv_turns_the_sender_reserve_on(tmp_path):
     r, out = _provision(tmp_path, "strih-snv")
     assert r.returncode == 0, r.stdout + r.stderr
     d = json.loads(out.read_text())
-    assert (d["resend_hold_ms"], d["resend_cap"]) == (800, 64), d
+    assert (d["resend_hold_ms"], d["resend_cap"]) == (800, 512), d
     assert d["jxs_target"] == f"{STREAM_SNV}:7100"
     r, _ = _provision(tmp_path, "strih-snv")
     assert r.returncode == 0 and "written" not in r.stdout, r.stdout
@@ -247,7 +266,7 @@ def test_step6_on_strih_snv_turns_the_sender_reserve_on(tmp_path):
 def test_step6_turning_the_resend_off_writes_hold_0_and_drops_the_cap(tmp_path):
     # on -> off on a provisioned box (review finding 2): the cap the "on" run wrote must go, not stay behind.
     _, out = _provision(tmp_path, "strih-snv")
-    assert json.loads(out.read_text())["resend_cap"] == 64
+    assert json.loads(out.read_text())["resend_cap"] == 512
     env_dir = tmp_path / "boxes"
     env_dir.mkdir()
     env = _boxes(env_dir, [("stream-snv", f"{RESEND_KEY}=on", f"{RESEND_KEY}=off")])
@@ -265,7 +284,7 @@ def test_step6_turning_the_resend_off_writes_hold_0_and_drops_the_cap(tmp_path):
 
 def test_the_render_drop_sentinel_removes_a_key(tmp_path):
     f = tmp_path / "jxs-output.json"
-    f.write_text(LIVE_OUTPUT.replace("}", ', "resend_hold_ms": 800, "resend_cap": 64}'))
+    f.write_text(LIVE_OUTPUT.replace("}", ', "resend_hold_ms": 800, "resend_cap": 512}'))
     out = json.loads(_bash(f'strih_jxs_output_render "$1" {STREAM_SNV}:7100 100 "" "" 0 drop', f).stdout)
     assert out["resend_hold_ms"] == 0 and "resend_cap" not in out, out
 
@@ -288,7 +307,7 @@ def test_verify_fails_a_sender_file_without_the_resend_keys(tmp_path):
 
 def test_verify_fails_a_sender_file_with_another_hold(tmp_path):
     for hold in (0, 33):
-        out = _resend_row(tmp_path, LIVE_OUTPUT.replace("}", f', "resend_hold_ms": {hold}, "resend_cap": 64}}'))
+        out = _resend_row(tmp_path, LIVE_OUTPUT.replace("}", f', "resend_hold_ms": {hold}, "resend_cap": 512}}'))
         assert out.startswith("FAIL (jxs-resend)") and "800" in out, out
 
 
@@ -297,14 +316,14 @@ def test_verify_fails_an_off_sender_that_still_carries_a_cap(tmp_path):
     boxes.mkdir()
     env = _boxes(boxes, [("stream-snv", f"{RESEND_KEY}=on", f"{RESEND_KEY}=off")])
     f = tmp_path / "jxs-output.json"
-    f.write_text(LIVE_OUTPUT.replace("}", ', "resend_hold_ms": 0, "resend_cap": 64}'))
+    f.write_text(LIVE_OUTPUT.replace("}", ', "resend_hold_ms": 0, "resend_cap": 512}'))
     r = _bash('ok() { echo "PASS $1"; }\nbad() { echo "FAIL $1"; }\nnote() { echo "NOTE $1"; }\n'
               'strih_box_load strih-snv\n_strih_jxs_resend_row "$1"', f, env=env)
     assert r.stdout.startswith("FAIL (jxs-resend)"), r.stdout + r.stderr
 
 
 def test_verify_passes_the_derived_sender_reserve(tmp_path):
-    out = _resend_row(tmp_path, LIVE_OUTPUT.replace("}", ', "resend_hold_ms": 800, "resend_cap": 64}'))
+    out = _resend_row(tmp_path, LIVE_OUTPUT.replace("}", ', "resend_hold_ms": 800, "resend_cap": 512}'))
     assert out.startswith("PASS (jxs-resend)"), out
 
 
@@ -378,7 +397,7 @@ def test_the_pp_fact_comments_carry_the_pp_numbers():
         t = (FACTS_DIR / f"{box}.env").read_text()
         i = t.index(f"{RESEND_KEY}=")
         block = t[t.rindex("\n#", 0, t.rindex("issue 1553", 0, i)):i]
-        assert "stream-pp" in block and "7 ms" in block and "893" not in block, (box, block)
+        assert "stream-pp" in block and "70 ms" in block and "893" not in block, (box, block)
 
 
 def test_verify_strih_runs_the_hold_row_with_the_derived_hold():

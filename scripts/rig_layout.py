@@ -79,9 +79,9 @@ SEPARATE = {
         "STRIH_JXS_CAMERA_RESEND": "on",
         AUDIO_KEY: str(CAMERA_RESERVE_AUDIO_MS),
     },
-    # stream-pp: 277 (180 measured with the 3 ms program pin + 97 for its 100 ms resend reserve, issue 1569) + the
-    # strih-pp cameras' added frame. Its program pin (100) and so its resend reserve stay.
-    STREAM_PP: {AUDIO_KEY: str(277 + CAMERA_RESERVE_AUDIO_MS)},
+    # stream-pp: 340 (180 measured with the 3 ms program pin + 160 for its pin 163 = the 70 ms resend reserve, issue
+    # 1553, owner 16.12.2026) + the strih-pp cameras' added frame. Its program pin is the same in both layouts.
+    STREAM_PP: {AUDIO_KEY: str(340 + CAMERA_RESERVE_AUDIO_MS)},
     STREAM_SNV: {PIN_KEY: "893"},
 }
 

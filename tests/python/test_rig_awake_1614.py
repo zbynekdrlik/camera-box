@@ -79,7 +79,7 @@ def test_apply_switches_everything_off(sysfs):
     cpu = sysfs / "devices/system/cpu/cpu1"
     assert (cpu / "cpufreq/scaling_min_freq").read_text() == (cpu / "cpufreq/scaling_max_freq").read_text() == "3600000\n"
     off = [(cpu / f"cpuidle/state{i}/disable").read_text().strip() for i in range(4)]
-    assert off == ["0", "1", "1", "1"], "no C-state stays, the owner 16.12.2026: C1 and C1E off too"
+    assert off == ["0", "1", "1", "1"], "C1E and everything deeper is off (owner 16.12.2026)"
     assert _run(sysfs, "check").returncode == 0
 
 
@@ -139,3 +139,20 @@ def test_the_boot_run_waits_for_nothing_that_starts_after_the_boot_target():
     assert after, "it waits for the modules and the device scan"
     for name in after:
         assert name.startswith("systemd-"), f"{name}: only an early boot unit cannot close a cycle"
+
+
+def test_the_plain_halt_stays_like_a_bios_with_c_states_off(sysfs):
+    """A BIOS with C-states disabled leaves the plain halt (C1) and nothing else. Measured on strih-snv, 16.12.2026, two
+    threads per core: no C-state at all doubled the intercom's bad seconds (7.7 / 6.3 a minute against 4.0 / 3.0), because
+    an idle thread then busy-waits and takes part of its core from the other one."""
+    s = sysfs
+    for c in (0, 1):
+        (s / f"devices/system/cpu/cpu{c}/cpuidle/state1/name").write_text("C1\n")
+        (s / f"devices/system/cpu/cpu{c}/cpuidle/state1/disable").write_text("1\n")
+    r = _run(s, "apply")
+    assert r.returncode == 0, r.stdout + r.stderr
+    got = [(s / f"devices/system/cpu/cpu0/cpuidle/state{i}/disable").read_text().strip() for i in range(4)]
+    assert got == ["0", "0", "1", "1"]
+    (s / "devices/system/cpu/cpu0/cpuidle/state1/disable").write_text("1\n")
+    r = _run(s, "check")
+    assert r.returncode == 1 and "C1" in r.stdout, r.stdout

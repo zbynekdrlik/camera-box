@@ -30,6 +30,7 @@ on our own.
 - PCIe: read the link register, not `pcie_aspm/parameters/policy`. The cameras' BIOS keeps ASPM
   ("FADT indicates ASPM is unsupported, using BIOS configuration"): the policy cannot be written and the
   links save power all the same. `lspci` / `setpci` are not on the cameras; the script reads PCI config space.
-- No C-state stays on, C1 and C1E neither (owner, 16.12.2026: "normalne vzdy ked je moznost tak c-states v biose
-  vypnem a nespekulujem!! na stratu samplu pri spracovani zvuku netreba vel a us!"). Only POLL is left: a core never
-  halts. Never bring one back because it is "only microseconds"; a hot box gets cooling, not a C-state.
+- Every C-state is off except the plain halt C1 (owner, 16.12.2026: "normalne vzdy ked je moznost tak c-states v biose
+  vypnem a nespekulujem!!"): a BIOS with C-states off leaves exactly that. C1E and deeper never come back because they are
+  "only microseconds"; a hot box gets cooling, not a C-state. C1 off as well makes an idle thread busy-wait and take part
+  of its core from the other thread: strih-snv's intercom had 7.7 / 6.3 bad seconds a minute against 4.0 / 3.0.

@@ -97,6 +97,9 @@ Blackmagic Camera Setup -> Network access -> "Web media manager" ON (else 404 = 
    and the copies hold; `tests/python/test_bkshading_ndi_provision_1157.py` compares
    `scripts/lib/bkshading-ndi-runtime.sh` with the copy. Read the contract's diff: a gphoto2 key,
    a port or an env name is a camera-box change too.
+4. Roll the relays BEFORE the push that starts an E2E: `scripts/bkshading-deploy-relay.sh --box camN --host <ip>`
+   on every camera of the layout on that pin, under the rig lease. The E2E's pin gate (issue 1588) refuses a
+   rig whose relay is not on the pin (16.12.2026, one release run lost).
 
 ## Router entry (moved from CLAUDE.md, issue 1552)
 
