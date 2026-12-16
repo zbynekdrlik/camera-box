@@ -699,6 +699,46 @@ else:
   esac
 }
 
+# strih_intercom_hub_headset_grade URL -> the `(intercom-headset)` rows (issue 1539) off the hub's level
+# page (`/api/levels`, loopback only): `cameras[].headset`, what each camera's box reports it really
+# plays (intercom issue 53). Silent while fed, a test tone not heard or an unknown state FAILs and names
+# the camera; a camera that does not report (switched off, or an in-program intercom) is a note, never a
+# pass. It starts no tone. A loose jack stays invisible to it. Seam: STRIH_HUB_LEVELS_FILE. Always rc 0.
+strih_intercom_hub_headset_grade() {
+  local url="${1:?hub levels url required}" doc rows row
+  if [ -n "${STRIH_HUB_LEVELS_FILE:-}" ]; then doc="$(cat -- "$STRIH_HUB_LEVELS_FILE" 2>/dev/null || true)"
+  else doc="$(curl -fsS --max-time 3 "$url" 2>/dev/null || true)"; fi
+  rows="$(python3 -c '
+import json, sys
+try:
+    cams = [(c["name"], c["headset"]["state"], (c["headset"].get("tone") or {}).get("result")) for c in json.loads(sys.argv[1])["cameras"]]
+    assert cams
+except Exception as e:
+    print("FAIL\tthe hub gives no headset proof (%s)" % type(e).__name__); sys.exit(0)
+bad, good, off = [], [], []
+for name, state, tone in cams:
+    if state in ("no_proof", "reports_stopped", "gone"):
+        off.append("%s %s" % (name, state))
+    elif state != "ok":
+        bad.append("%s %s" % (name, state))
+    elif tone in ("not_heard", "no_report"):
+        bad.append("%s test tone %s" % (name, tone))
+    else:
+        good.append(name + (" (test tone heard)" if tone == "heard" else ""))
+if bad: print("FAIL\tthe headset does not play: " + ", ".join(bad))
+if good: print("PASS\tthe headset path works on " + ", ".join(good))
+if off: print("NOTE\tno headset report (the camera is off, or its intercom runs in camera-box): " + ", ".join(off))
+' "$doc" 2>/dev/null || true)"
+  [ -n "$rows" ] || rows=$'FAIL\tthe headset grade printed nothing'
+  while IFS= read -r row; do
+    case "$row" in
+      PASS$'\t'*) ok "(intercom-headset) ${row#PASS$'\t'}" ;;
+      NOTE$'\t'*) note "(intercom-headset) ${row#NOTE$'\t'}" ;;
+      *) bad "(intercom-headset) ${row#FAIL$'\t'}" ;;
+    esac
+  done <<<"$rows"
+}
+
 # issue 1579 (intercom#69, 7.12.2026): hub >= v1.9.50 answers every PUT /api/config with 403 unless
 # /etc/intercom-hub/site.toml names the controllers allowed to write it = dcontroller's server, the venue
 # companion PC (the box fact STRIH_COMPANION_HOST). The file is kept out of the public intercom repo.
