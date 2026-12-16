@@ -27,7 +27,7 @@
 //!
 //! ## #431 hardening — RUNNING is not audible
 //!
-//! The QPSK emitter (`src/probe/qpsk_emit.rs`) is a CONTINUOUS-FEED design: it ALWAYS writes to
+//! The QPSK emitter (`vstack:cambox/src/probe/qpsk_emit.rs`) is a CONTINUOUS-FEED design: it ALWAYS writes to
 //! the ALSA ring — silence between markers, marker samples when one is due — precisely so the PCM
 //! never underruns. So the `#420` check above (`state: RUNNING`) is satisfied by the silence
 //! carrier ALONE, even if the painter's refresh tick stalls and ZERO discrete markers ever fire.

@@ -304,11 +304,12 @@ def test_an_xorg_core_logged_only_as_dumped_core_counts_once(tmp_path):
     assert _run_gather(text)["x_core"] == "2"
 
 
-def _kiosk_row(gpu_wait, x_core):
+def _kiosk_row(gpu_wait, x_core, x_abort=""):
     facts = "\n".join([
         "gather_done=1", "lightdm=install ok installed", "openbox=install ok installed",
         "dm=/usr/lib/systemd/system/lightdm.service", "dm_lightdm=/usr/lib/systemd/system/lightdm.service",
-        "autologin=1", "gdm3=", "gnome_shell=", f"gpu_wait={gpu_wait}", "dsync_ready=1", f"x_core={x_core}"]) + "\n"
+        "autologin=1", "gdm3=", "gnome_shell=", f"gpu_wait={gpu_wait}", "dsync_ready=1", f"x_core={x_core}",
+        f"x_abort={x_abort}"]) + "\n"
     r = subprocess.run(["bash", "-c", '. "$1"; obs_box_baseline_verdict', "h", str(VERIFY_LIB)],
                        input=facts, capture_output=True, text=True, timeout=30)
     rows = [line for line in r.stdout.splitlines() if line.startswith("kiosk|")]
@@ -323,3 +324,34 @@ def test_the_kiosk_row_needs_the_gpu_wait_and_a_boot_without_an_xorg_core():
     crashed = _kiosk_row("1", "1")
     assert crashed.startswith("kiosk|FAIL|") and "Xorg core dumps this boot=1" in crashed
     assert _kiosk_row("1", "").startswith("kiosk|FAIL|"), "an unread count is never a pass"
+
+
+# The last aborted X start of strih-pp, 12.12.2026 12:11 (issue 1424), error lines verbatim.
+XORG_ABORT_LOG = """\t(WW) warning, (EE) error, (NI) not implemented, (??) unknown.
+[   252.003] (EE) open /dev/dri/card0: No such file or directory
+[   252.293] (EE) NVIDIA(GPU-0): Unable to add conservative default mode "nvidia-auto-select".
+[   252.294] (EE) NVIDIA(0): Failing initialization of X screen
+[   252.372] (EE) no screens found(EE)
+[   252.411] (EE) Server terminated with error (1). Closing log file.
+"""
+
+
+def test_the_gather_names_why_the_last_x_start_aborted(tmp_path, monkeypatch):
+    """Issue 1424: 145 core dumps alone do not say the monitor had no usable mode."""
+    log = tmp_path / "Xorg.0.log.old"
+    monkeypatch.setenv("OBS_BOX_XORG_OLD_LOG", str(log))
+    _, _, text = _gather_facts(tmp_path, "Process 2461 (Xorg) of user 0 dumped core.\n")
+    assert _run_gather(text)["x_abort"] == "", "no log, no reason"
+    log.write_text(XORG_ABORT_LOG)
+    assert _run_gather(text)["x_abort"] == 'NVIDIA(GPU-0): Unable to add conservative default mode "nvidia-auto-select".'
+    log.write_text(XORG_ABORT_LOG.replace("NVIDIA(", "OTHER("))
+    assert _run_gather(text)["x_abort"] == 'OTHER(GPU-0): Unable to add conservative default mode "nvidia-auto-select".'
+    log.write_text(XORG_ABORT_LOG.replace("terminated with error (1)", "terminated successfully (0)"))
+    assert _run_gather(text)["x_abort"] == "", "a clean end is no abort"
+
+
+def test_the_kiosk_row_shows_the_abort_reason_only_with_a_core_dump():
+    why = 'NVIDIA(0): Failing initialization of X screen'
+    assert f"last X start abort: {why}" in _kiosk_row("1", "145", why)
+    assert "abort" not in _kiosk_row("1", "0", why), "an abort of an earlier boot is not this boot's"
+    assert "last X start abort: no reason in the log" in _kiosk_row("1", "2")

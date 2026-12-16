@@ -46,7 +46,9 @@ The first box: `mediabox-besiedka-snv` (NUC7CJYHN, Ubuntu 26.04, i915 `card1`, H
   `tests/fixtures/vdisplay_pinned_1598/` (verbatim unit + `vdisplay-config` `lib.rs`/`cpus.rs`, blob ids in
   `SOURCE.txt`); the tests grade the config against that source, so a renamed field fails them.
 - **A port without a monitor is refused by name** (`mode: auto` finds no usable mode there and vdisplay reads bad).
-- **A read-only root is refused on the ADDR path** (no rw window there); a camera box is installed by name (below).
+- **A read-only root (issue 1615: a media box is pulled from the mains)** gets one rw window, opened by the first write
+  (`ro_window_lazy_defs`, `ro-window.md`) and closed before every start. A camera box by address is refused by its unit
+  `camera-box.service`; it is installed by name (below). `mediabox-dsync.sh` uses the same window.
   Every step reads first and writes only what differs: a second `--apply` prints `RESULT-BOX: changed=none`
   and restarts nothing. The unit is restarted only when the binary, unit, config or NDI runtime changed.
 - **Downloads happen on the box** (curl, by tag), sha256-proved, `--version` run before `install -m 0755`

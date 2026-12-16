@@ -33,6 +33,14 @@ OBS_BIN="${STRIH_OBS_BIN:-/usr/bin/obs}"
 OBS_CFG="$HOME/.config/obs-studio"
 SCN="${STRIH_SCENES_BIN:-/usr/local/bin/strih_scenes.py}"   # issue 1317: the input/scene/Studio seeder
 
+# strih_obs_log_rotate LOG -> the last 5 MB of LOG go to LOG.prev and LOG starts empty. OBS repeats its whole log on
+# stdout and /tmp is RAM: never shortened, it was 465 MB on strih-snv after three days. LOG is cut in place (this
+# script and OBS append to the same open file); a failed copy leaves LOG as it is.
+strih_obs_log_rotate() {
+  [ -s "$1" ] || return 0
+  tail -c 5242880 -- "$1" > "$1.prev" && : > "$1" || echo "WARN: $1 could not be shortened"
+}
+
 # strih_resolve_session_env -> print the resolved graphical-session display env assignment (one
 # KEY=VALUE line) to stdout and return 0; return non-zero (printing nothing) when no X socket exists.
 # issue 1357: X11 ONLY -- the kiosk is plain Xorg (openbox), exactly like imag; a Wayland socket is
@@ -174,6 +182,8 @@ if pgrep -x obs >/dev/null; then
   echo "OBS uz bezi -- nic nerobim."
   exit 0
 fi
+
+strih_obs_log_rotate "$LOG"
 
 # Resolve + export the Xorg display (DISPLAY=:0, else FAIL LOUD).
 if ! SESSION_ENV="$(strih_resolve_session_env)"; then

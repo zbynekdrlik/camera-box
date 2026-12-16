@@ -177,7 +177,7 @@ fn the_whole_source_compiles_against_the_vendored_libobs_and_the_ffi_header() {
             .arg("-I")
             .arg(repo("vendor/distroav/src"))
             .arg("-I")
-            .arg(vstack::path("jxs/recv-ffi/include"))
+            .arg(vstack::ffi_path("jxs/recv-ffi/include"))
             .arg(repo(SOURCE)),
         "g++ -fsyntax-only jxs-source.cpp",
     );

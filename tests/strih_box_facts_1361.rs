@@ -112,6 +112,7 @@ const FACT_KEYS: &[&str] = &[
     "STRIH_DANTESYNC_ROLE",
     "STRIH_DANTESYNC_UPSTREAM",
     "STRIH_INTERCOM_CONFIG",
+    "STRIH_INTERCOM_HUB_CPUS",
     "STRIH_NIC_DRIVER",
     "STRIH_NIC_OOT_DRIVER",
     "STRIH_NIC_MIN_USB_MBPS",
@@ -232,6 +233,7 @@ fn loader_loads_strih_lx_facts() {
         "STRIH_DANTESYNC_ROLE=server",
         "STRIH_DANTESYNC_UPSTREAM=",
         "STRIH_INTERCOM_CONFIG=intercom.strih-snv.toml",
+        "STRIH_INTERCOM_HUB_CPUS=0-1",
         // issue 1411: the new notebook's rig NIC is the 10 GbE Thunderbolt Aquantia (in-tree atlantic,
         // PCIe, no USB device), replacing the returned notebook's USB RTL8157 (r8152).
         "STRIH_NIC_DRIVER=atlantic",
@@ -317,8 +319,8 @@ fn loader_loads_strih_lx_facts() {
         // issue 1553 (vstack#45): the program sender's jxs-send at nice -5 and a 0.3 ms slice.
         "STRIH_JXS_SEND_NICE=-5",
         "STRIH_JXS_SEND_SLICE_100US=3",
-        // issue 1561: the camera sender binding ships off until the obs Kamera pick writes jxs_sender.
-        "STRIH_JXS_CAMERA_SENDER_BIND=off",
+        // issue 1561: the camera sender binding ships on: the obs Kamera pick moves the sender (v0.4.86).
+        "STRIH_JXS_CAMERA_SENDER_BIND=on",
         "LOADED=strih-snv",
     ] {
         assert!(

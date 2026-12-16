@@ -20,6 +20,10 @@ use std::process::Command;
 #[path = "support/snv_facts.rs"]
 mod snv_facts;
 use snv_facts::{snv, strih_snv};
+#[path = "support/capture_tools.rs"]
+mod capture_tools;
+#[path = "support/vstack.rs"]
+mod vstack;
 
 fn manifest_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -35,10 +39,6 @@ fn watchdog() -> PathBuf {
 
 fn probe_py() -> PathBuf {
     manifest_dir().join("scripts/obs-liveness-probe.py")
-}
-
-fn gate_bin_src() -> PathBuf {
-    manifest_dir().join("src/bin/obs-watchdog-gate.rs")
 }
 
 fn readme() -> PathBuf {
@@ -458,7 +458,7 @@ fn watchdog_runs_main_only_when_executed_not_sourced() {
 
 #[test]
 fn gate_binary_source_uses_the_pure_classify_function() {
-    let src = fs::read_to_string(gate_bin_src()).unwrap();
+    let src = vstack::cambox("src/bin/obs-watchdog-gate.rs");
     assert!(
         src.contains("camera_box::obs_watchdog::classify")
             || src.contains("obs_watchdog::{classify"),
@@ -466,23 +466,10 @@ fn gate_binary_source_uses_the_pure_classify_function() {
     );
 }
 
+/// Issue 1599: the watchdog runs the gate program of the pinned release.
 #[test]
-fn gate_binary_is_registered_in_cargo_toml_without_probe_feature() {
-    let cargo_toml = fs::read_to_string(manifest_dir().join("Cargo.toml")).unwrap();
-    let idx = cargo_toml
-        .find("name = \"obs-watchdog-gate\"")
-        .expect("#391: obs-watchdog-gate must be a [[bin]] target");
-    // The bin block for obs-watchdog-gate must NOT require the probe feature (default
-    // features only — Tier-0 checkable, no probe deps, like frozen-camera-gate/render-budget-gate).
-    // Bound the slice to THIS block only (up to the next `[[bin]]`), so a `required-features`
-    // line belonging to the NEXT bin target is never mistaken for this one's.
-    let rest = &cargo_toml[idx..];
-    let block_end = rest.find("[[bin]]").unwrap_or(rest.len());
-    let block = &rest[..block_end];
-    assert!(
-        !block.contains("required-features"),
-        "#391: obs-watchdog-gate must build on default features (no probe deps)"
-    );
+fn the_pinned_release_carries_the_gate_program() {
+    capture_tools::tool("obs-watchdog-gate");
 }
 
 #[test]

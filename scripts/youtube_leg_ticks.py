@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Issue 1404 -- the cam2 painter tick of every frame of a video, for the YouTube-leg verdict.
 
-The painter's dual-QR Vernier (src/probe/painter.rs `vernier_ids`) paints the latest EVEN tick on the
+The painter's dual-QR Vernier (vstack:cambox/src/probe/painter.rs `vernier_ids`) paints the latest EVEN tick on the
 LEFT half and the latest ODD tick on the RIGHT half, each as `P{run}.{tick}.{gen_ts_ns}.{crc32}`
-(src/probe/payload.rs). A frame captured on painter tick T therefore reads right = left + 1 when T is
+(vstack:cambox/src/probe/payload.rs). A frame captured on painter tick T therefore reads right = left + 1 when T is
 odd and right = left - 1 when T is even (its capture PHASE); the half that changed at T is the FRESH
 half (left when T is even), the other is SETTLED. A frame's tick is the even value (left's).
 
@@ -17,7 +17,7 @@ Measured on the real session-3 files (issue 1404):
     left + 1, between even-phase neighbours). Such a frame reads exactly like a camera frame captured
     one tick late, so it is left undecoded ('x'), never guessed: a guess would be a false dup + skip.
 
-Why not the repo's Rust Vernier decoder (src/probe/recording_decode.rs): the probe feature compiles in
+Why not the repo's Rust Vernier decoder (vstack:cambox/src/probe/recording_decode.rs): the probe feature compiles in
 CI only (Tier-0), every iteration would cost a CI cycle, and the tool is shared with restreamer's
 gate; the Rust binary is still used for the A/V measurement (design comment 6016521807).
 """

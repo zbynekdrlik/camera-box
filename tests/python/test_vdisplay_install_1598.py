@@ -431,14 +431,83 @@ def test_a_binary_that_names_another_version_is_not_installed(tmp_path):
     _nothing_installed(box)
 
 
-def test_a_read_only_root_is_refused_by_name_and_nothing_is_written(tmp_path):
-    box = V.Box(tmp_path / "box", root_mode="ro", installed=[])
+def test_a_read_only_box_is_installed_in_a_window_and_starts_after_it(tmp_path):
+    """issue 1615: a media box is pulled from the mains, so its root is read-only."""
+    box = V.Box(tmp_path / "box", installed=[])
+    box.read_only()
+    cli = V.Cli(tmp_path / "cli", box)
+    mirror = cli.mirror()
+    r = cli.run(*V.APPLY, mirror=mirror)
+    assert r.returncode == 0, r.stdout + r.stderr
+    log = box.log()
+    assert V.starts_outside_the_window(log), log
+    assert (box.state / "root-options").read_text().startswith("ro")
+    assert len(box.written()) == 3
+    (box.state / "log").write_text("")
+    r = V.Cli(tmp_path / "again", box).run(*V.APPLY, mirror=mirror)
+    assert r.returncode == 0 and "changed=none" in r.stdout, r.stdout
+    assert not [ln for ln in box.log() if ln.startswith("mount")], "nothing to write: no window"
+
+
+def test_an_upgrade_on_a_read_only_box_stops_the_old_program_before_the_window_closes(tmp_path):
+    """A running program whose file was replaced keeps the old one open, and the root could not go back to ro."""
+    box = V.Box(tmp_path / "box")
+    cli = V.Cli(tmp_path / "cli", box)
+    mirror = cli.mirror()
+    assert cli.run(*V.APPLY, mirror=mirror).returncode == 0
+    box.path("usr/local/bin/vdisplay").write_text("old\n")
+    box.read_only()
+    r = V.Cli(tmp_path / "again", box).run(*V.APPLY, mirror=mirror)
+    assert r.returncode == 0, r.stdout + r.stderr
+    log = [ln for ln in box.log() if ln.startswith("mount") or "stop vdisplay" in ln or "start vdisplay" in ln]
+    assert log == ["mount -o remount,rw /", "systemctl stop vdisplay.service", "mount -o remount,ro /",
+                   "systemctl restart vdisplay.service"], log
+
+
+def test_a_camera_box_given_by_address_is_refused_before_any_write(tmp_path):
+    """Its HDMI and its cores have their own program (--box camN); until issue 1615 the ro root alone refused it."""
+    box = V.Box(tmp_path / "box", installed=[])
+    unit = box.path("etc/systemd/system/camera-box.service")
+    unit.parent.mkdir(parents=True, exist_ok=True)
+    unit.write_text("[Service]\n")
+    box.read_only()
     cli = V.Cli(tmp_path / "cli", box)
     r = cli.run(*V.APPLY, mirror=cli.mirror())
-    assert r.returncode == 1
-    assert "is mounted READ-ONLY (a cambox-style appliance)" in r.stdout
+    assert r.returncode == 1 and "is a camera box" in r.stdout
     _nothing_installed(box)
-    assert box.log() == [], "not even apt or systemctl ran"
+    assert box.log() == []
+
+
+def test_a_root_that_stays_writable_is_named_and_a_failed_install_closes_its_window(tmp_path):
+    box = V.Box(tmp_path / "box", installed=[])
+    box.read_only()
+    cli = V.Cli(tmp_path / "cli", box, binary_version="0.1.40")
+    r = cli.run(*V.APPLY, mirror=cli.mirror())
+    assert r.returncode == 1 and "says 'vdisplay 0.1.40'" in r.stdout
+    assert (box.state / "root-options").read_text().startswith("ro"), "the window was left open"
+    _nothing_installed(box)
+    cli = V.Cli(tmp_path / "cli2", box)
+    (box.state / "ro-busy").write_text("")
+    r = cli.run(*V.APPLY, mirror=cli.mirror())
+    assert r.returncode == 1 and "root is NOT read-only after the remount-rw window" in r.stdout + r.stderr
+    assert "systemctl restart vdisplay.service" not in box.log()
+
+
+def test_an_upgrade_that_fails_half_way_still_closes_the_window_and_the_program_runs_again(tmp_path):
+    """issue 1615: the new binary is in place, the unit's download fails; the old program still holds its file."""
+    box = V.Box(tmp_path / "box")
+    cli = V.Cli(tmp_path / "cli", box)
+    assert cli.run(*V.APPLY, mirror=cli.mirror()).returncode == 0
+    box.path("usr/local/bin/vdisplay").write_text("old\n")
+    box.path("etc/systemd/system/vdisplay.service").write_text("old\n")
+    (box.state / "ro-held-by").write_text("vdisplay.service")
+    box.read_only_held()
+    again = V.Cli(tmp_path / "again", box)
+    r = again.run(*V.APPLY, mirror=again.mirror(unit=False))
+    assert r.returncode == 1 and "the unit was not installed" in r.stdout
+    assert (box.state / "root-options").read_text().startswith("ro"), "the root was left writable"
+    assert "vdisplay.service" in json.loads((box.state / "units.json").read_text())["active"], "left stopped"
+    assert V.starts_outside_the_window(box.log()), box.log()
 
 
 def test_a_connector_the_box_lacks_is_refused_naming_its_connectors(tmp_path):

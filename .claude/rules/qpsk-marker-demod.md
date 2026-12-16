@@ -1,17 +1,11 @@
 ---
 paths:
   - "vendor/av-sync-dock/src/camera-box-marker-scan.hpp"
-  - "tests/qpsk_marker_scan_1381.rs"
-  - "tests/av_sync_dock_streaming_decoder_1381.rs"
-  - "src/qpsk_channel_select.rs"
-  - "src/qpsk_probe_decision.rs"
-  - "src/probe/av_sync_recording.rs"
   - "scripts/lib/marker-decodability-preflight.sh"
   - "vendor/av-sync-dock/src/camera-box-audio.hpp"
   - "vendor/av-sync-dock/src/camera-box-channel-pick.hpp"
   - "vendor/av-sync-dock/test/camera-box-selftest.cpp"
   - "vendor/av-sync-dock/test/channel-pick-parity.cpp"
-  - "src/av_sync_dock_channels.rs"
   - "tests/qpsk_channel_pick_parity_1367.rs"
   - "tests/fixtures/qpsk_channel_pick_parity.tsv"
 ---
@@ -61,9 +55,9 @@ cheap without changing a decoded marker or a counter of the batch decode:
 - **Stats changed meaning for the streaming decoder**: each screen counts once, a cut-tail position
   again when re-screened -- about half the old whole-window over-count. The dock diag's `preambles=`
   dropped accordingly (still monotonic; the #1153 watchdog only needs "advanced > 0").
-- **Proof**: `tests/qpsk_marker_scan_1381.rs` = the batch decode vs a FROZEN copy of the old Rust
+- **Proof**: `vstack:cambox/tests/qpsk_marker_scan_1381.rs` = the batch decode vs a FROZEN copy of the old Rust
   kernel (markers and counters, noise/music/tone/every index/non-finite/the stereo fixture);
-  `tests/av_sync_dock_streaming_decoder_1381.rs` = streaming vs whole-window, callback by callback;
+  `vstack:cambox/tests/av_sync_dock_streaming_decoder_1381.rs` = streaming vs whole-window, callback by callback;
   the bench checks the C++ decoder against a frozen copy of the old C++ kernel (including music +
   markers, where false decodes and skips exercise the scan path); the refine window vs the linear
   rule on tie-heavy data in both `qpsk_marker_scan`'s tests and the camera-box self-test.
@@ -98,7 +92,7 @@ SUM smears every symbol into another: on the
 real 4 s clip the old `-ac 1` path read `preamble_screens 9212, cluster 2, crc_ok 3` → **POLLUTED**,
 while L alone read `653 / cluster 7 / crc_ok 7` and R alone `8 / cluster 8 / crc_ok 8`, both OK. The owner
 ruled the skew is not his to fix — the gate must be robust to it.
-- **The ONE pick:** `src/qpsk_channel_select.rs` (crate root, default features) — `decode_best_channel`
+- **The ONE pick:** `vstack:cambox/src/qpsk_channel_select.rs` (crate root, default features) — `decode_best_channel`
   runs the unchanged demod + the #1324 `consistency_cluster_size` on EACH channel, and
   `pick_marker_channel` keeps the LOWEST-index channel whose cluster clears the decodability floor;
   when none clears it, the largest cluster, ties to the lowest (design 5856569255); a mono track is
@@ -189,7 +183,7 @@ channels. It hands every channel's plane to `camerabox::ChannelMarkerPicker`
   `publish_max_us` (0-based channel).
   A channel-count change restarts the decode and `cb_audio_pushed`. `reset_window()` (the pairing
   recovery) resets every decoder but keeps the histories and the pick.
-- **The Rust reference** is `src/av_sync_dock_channels.rs` (`ChannelMarkerPicker::dock`).
+- **The Rust reference** is `vstack:cambox/src/av_sync_dock_channels.rs` (`ChannelMarkerPicker::dock`).
   `tests/qpsk_channel_pick_parity_1367.rs` compiles `vendor/av-sync-dock/test/channel-pick-parity.cpp`
   with g++ and compares it with the Rust: the pick over the shared table
   `tests/fixtures/qpsk_channel_pick_parity.tsv`, the cluster over 400 generated + crafted (even-count
@@ -230,4 +224,4 @@ channels. It hands every channel's plane to `camerabox::ChannelMarkerPicker`
 
 ## Router entry (moved from CLAUDE.md, issue 1552)
 
-- QPSK marker demod gate (`vstack:av/marker/src/qpsk_marker.rs` ↔ `vendor/av-sync-dock/src/camera-box-audio.hpp`: the 20-bit word's 4-nibble redundancy — preamble 0xF / ZERO nibble bits[15:12] / index bits[11:4] / CRC-4 — gate ALL of it, #1153 reclaimed the unchecked zero nibble = 16× fewer false decodes; "98.7% CRC fail" is inherent CRC-4 physics not a bug, tune the CLUSTER not the crc_ok/crc_fail ratio; reading the live dock diag line; issue 1367: NEVER downmix the measurement audio — the stereo mbc track carries the marker on L and R 10.17 ms apart and their mono sum is undecodable, so `src/qpsk_channel_select.rs` decodes EVERY channel and keeps the LOWEST channel that clears the decodability floor, else the largest cluster (`pick_marker_channel`, one floor `DEFAULT_MIN_CLUSTERS`) for the `[4b3/8]` preflight, `--av-sync`, the fused A/V gate AND the live dock (`camera-box-channel-pick.hpp` `ChannelMarkerPicker`, Rust reference `src/av_sync_dock_channels.rs`, C++/Rust parity table + push-by-push transcripts, the diag line appends `marker_channel`/`channel_clusters`/`channel_switches`, a pick switch logs `av-sync-dock: marker channel A -> B` rate-limited via the mirrored `ChannelSwitchLog`), the offset pairs only the chosen channel, `audio_channel_pick` in the outputs; the real-signal stereo fixture) → `.claude/rules/qpsk-marker-demod.md` (auto-loads on its `paths:`)
+- QPSK marker demod gate (`vstack:av/marker/src/qpsk_marker.rs` ↔ `vendor/av-sync-dock/src/camera-box-audio.hpp`: the 20-bit word's 4-nibble redundancy — preamble 0xF / ZERO nibble bits[15:12] / index bits[11:4] / CRC-4 — gate ALL of it, #1153 reclaimed the unchecked zero nibble = 16× fewer false decodes; "98.7% CRC fail" is inherent CRC-4 physics not a bug, tune the CLUSTER not the crc_ok/crc_fail ratio; reading the live dock diag line; issue 1367: NEVER downmix the measurement audio — the stereo mbc track carries the marker on L and R 10.17 ms apart and their mono sum is undecodable, so `vstack:cambox/src/qpsk_channel_select.rs` decodes EVERY channel and keeps the LOWEST channel that clears the decodability floor, else the largest cluster (`pick_marker_channel`, one floor `DEFAULT_MIN_CLUSTERS`) for the `[4b3/8]` preflight, `--av-sync`, the fused A/V gate AND the live dock (`camera-box-channel-pick.hpp` `ChannelMarkerPicker`, Rust reference `vstack:cambox/src/av_sync_dock_channels.rs`, C++/Rust parity table + push-by-push transcripts, the diag line appends `marker_channel`/`channel_clusters`/`channel_switches`, a pick switch logs `av-sync-dock: marker channel A -> B` rate-limited via the mirrored `ChannelSwitchLog`), the offset pairs only the chosen channel, `audio_channel_pick` in the outputs; the real-signal stereo fixture) → `.claude/rules/qpsk-marker-demod.md` (auto-loads on its `paths:`)

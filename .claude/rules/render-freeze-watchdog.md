@@ -22,7 +22,7 @@ silent on-air A/V drift issue 1318 first surfaced. Same dev1 alert-watchdog fami
 | `relock_bursts` (+ `_age_s`) | issue 1318's `summarize_relock_bursts` PORTED to the gather (`relock_bursts_from_log`): MAX per-input burst count (≥8 relocks within 1 s) | RELOCK | `bursts >= 1` **and** age fresh → `RELOCK_STORM` |
 
 `relock_bursts_from_log` is a **Python mirror** of the Rust `summarize_relock_bursts`
-(`src/jitter_audit.rs`) — the summarizer is NOT re-implemented across languages beyond this one
+(`vstack:cambox/src/jitter_audit.rs`) — the summarizer is NOT re-implemented across languages beyond this one
 mirror (the `ndi_halving_decision` / #1199 precedent), and `test_relock_bursts_gather_1320.py`'s
 parity block feeds the SAME synthetic event sequences the Rust tests use and asserts identical
 `bursts`/`max_per_second`, so the Python mirror can never silently drift.

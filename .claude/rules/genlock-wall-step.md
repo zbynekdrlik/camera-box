@@ -1,6 +1,5 @@
 ---
 paths:
-  - "src/genlock_wall_step_bench.rs"
   - "vendor/obs-studio/libobs/obs-genlock-wall-step.h"
   - "vendor/obs-studio/libobs/obs-video.c"
   - "tests/genlock_wall_step_parity_1372.rs"
@@ -22,7 +21,7 @@ three of them. The decision is ROZHODNUTÉ 5841039244 on the ticket.
 |---|---|---|
 | render tick, `genlock_next_deadline` (obs-video.c) | the correction toward the stepped wall grid is clamped to 2 ms/tick: ~9 ticks off phase at 30 fps, and the NDI sender (DistroAV floors the wall clock AT EMIT) stamps off phase meanwhile | ONE detector (`obs-genlock-wall-step.h` ↔ `vstack:rig/core/src/genlock_wall_step.rs`): a bracketed mono/wall/mono read; a wall−media jump > 2 ms vs the previous tick is a step; the deadline takes the wall-grid target UNCLAMPED in that one tick. One `genlock-regrid:` log line. |
 | LOCK indicator `qpc_drift` (OBSBasicStatusBar.cpp) | the single-sample jump sat in the 300 s history: DEGRADED for 300 s | `genlock_qpc_wall_step_rebase_ms` (GenlockLockState.hpp ↔ `vstack:rig/core/src/genlock_lock_state/qpc_step.rs`) BOOKS a jump with 33 ms < \|jump\| ≤ 66 ms (two frames; dantesync steps the date at a 50 ms error), at most 1 per window: the history is re-based by it, one `genlock-wall-step:` line, LOCKED. A bigger jump (> 66 ms: a clock set, an NTP-fallback step) or a second step in the window stays in the history and DEGRADES through the unchanged `genlock_qpc_drift_beyond_bound`. |
-| ASRC (asrc-compensator.c ↔ `src/asrc_bench.rs`) | the stream `mbc` really lost 44 ms of Dante samples (upstream of OBS); the re-base armed the proportional ±100 ppm restore: 3–4 min | a re-based step the buffer level CONFIRMS is booked as `step_recover_ms` with a setpoint move of the same size, and paid back at `ASRC_STEP_RECOVER_PPM` = 1000 ppm as `step_recover_ppm`, a separate term on top of `applied_ppm`. `recover_ms=` on the `asrc:` line. |
+| ASRC (asrc-compensator.c ↔ `vstack:cambox/src/asrc_bench.rs`) | the stream `mbc` really lost 44 ms of Dante samples (upstream of OBS); the re-base armed the proportional ±100 ppm restore: 3–4 min | a re-based step the buffer level CONFIRMS is booked as `step_recover_ms` with a setpoint move of the same size, and paid back at `ASRC_STEP_RECOVER_PPM` = 1000 ppm as `step_recover_ppm`, a separate term on top of `applied_ppm`. `recover_ms=` on the `asrc:` line. |
 
 DistroAV needs no change: its video stamp is `floor(wall at emit)`, so once the tick is on the new
 grid the stamps are too. Its audio stamp stays raw wall (the sender contract).
@@ -104,7 +103,7 @@ sender) is the supervisor's rig investigation, not this code.
   issue 1505 retired them — review
   round 2 found the pwsh copy still requiring the round-0 line, which would have failed both Windows
   builds at the guard step.
-- `src/genlock_wall_step_bench.rs` (test-only): the logged step against all three. Production: 1
+- `vstack:cambox/src/genlock_wall_step_bench.rs` (test-only): the logged step against all three. Production: 1
   off-grid tick, 0 duplicate/skipped stamps (also on a 0–30 ms emit spread, where the legacy slew
   stamps a repeat and a skip), a stalled re-grid still landing within one more tick, 0 s DEGRADED,
   the `mbc` level within 2 ms of target from +60 s. Legacy on the same feed: 8 off-grid ticks, 300 s

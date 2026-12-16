@@ -6,11 +6,10 @@
 # cheap checks (cargo check / clippy / test --no-run). But cargo's project-local target/ has NO
 # garbage collection (rust-lang/cargo#5026): every (features x profile x bin x rustc x cfg) combo
 # leaves artifacts that are never auto-removed, plus the incremental cache + rust-analyzer pile up
-# across a day's workers. It ballooned to 18 GB and filled dev1's disk to 93%. The ROOT fix is in
-# CLAUDE.md (cheap checks run on DEFAULT features only — never --features probe / --all-features,
-# which pulled qrcode/rqrr/image/drm/lz4_flex + 5 extra probe bins into the shared target/). This
-# script is the BACKSTOP: it purges target/ when it crosses a size budget, so even with default-only
-# checks the cache resets between sessions instead of growing forever.
+# across a day's workers. It ballooned to 18 GB and filled dev1's disk to 93%. Since
+# issue 1599 the programs are not built here, but the Rust tests still are. This script is the
+# BACKSTOP: it purges target/ when it crosses a size budget, so the cache resets between sessions
+# instead of growing forever.
 #
 # Usage:
 #   scripts/purge-target.sh              # purge if target/ > THRESHOLD_MB (default 4096 = 4 GB)

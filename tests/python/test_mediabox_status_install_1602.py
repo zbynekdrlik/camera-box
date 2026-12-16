@@ -26,7 +26,7 @@ CLI = SCRIPTS / "mediabox-status-deploy.sh"
 GRADE = SCRIPTS / "mediabox_status_grade.py"
 HOOK = "etc/NetworkManager/dispatcher.d/62-mediabox-dante-lease"
 UNIT = "mediabox-status.service"
-TOOLS = ("mkdir", "cp", "chmod", "stat", "cmp", "cut", "hostname", "tar", "ln", "touch", "setsid", "true", "tee")
+TOOLS = ("od", "env", "head", "mkdir", "cp", "chmod", "stat", "cmp", "cut", "hostname", "tar", "ln", "touch", "setsid", "true", "tee")
 BESIEDKA = "mediabox-besiedka-snv"
 DHCP_BOX = "stream-pp"  # its Dante leg is dhcp:10.77.7.0/24
 
@@ -73,7 +73,24 @@ def _box(tmp_path, root="ro"):
                        '[ -f "$FAKE_STATE/active-mediabox-status.service" ] && exec cat "$FAKE_STATE/api.json"\nexit 7\n')
     box["root"] = tmp_path / "root"
     box["root"].mkdir()
+    # issue 1614: the installed rig-awake is the real one; the box's /sys is this fake one
+    (box["state"] / "sys").mkdir()
+    # issue 1615: the real power-cut runs on this box's own fstab, boot menu and kernel files
+    for d in ("etc/default", "boot/grub", "proc/sys/kernel", "dev"):
+        (box["root"] / d).mkdir(parents=True)
+    (box["root"] / "etc/fstab").write_text("UUID=1 / ext4 ro 0 1\nUUID=A-B /boot/efi vfat umask=0077 0 1\n")
+    (box["root"] / "proc/sys/kernel/panic").write_text("10\n")
+    _stub(box, "update-grub", '#!/bin/bash\necho update-grub >>"$FAKE_STATE/log"\n[ -z "${FAKE_GRUB_FAIL:-}" ] || exit 1\n'
+                              'echo "linux fsck.repair=yes panic=10" >"$POWER_CUT_ROOT/boot/grub/grub.cfg"\n')
+    (box["stub"] / "findmnt").rename(box["stub"] / "findmnt-root")
+    _stub(box, "findmnt", '#!/bin/bash\ncase "$*" in *boot/efi*) echo ro,relatime ;; *) exec findmnt-root "$@" ;; esac\n')
     return box
+
+
+def _untouched(box):
+    """Only the files every fake box starts with: no install wrote anything."""
+    files = {str(p.relative_to(box["root"])) for p in box["root"].rglob("*") if p.is_file()}
+    return files == {"etc/fstab", "proc/sys/kernel/panic"} and "ro,nofail" not in (box["root"] / "etc/fstab").read_text()
 
 
 def _bin(tmp_path, text="one"):
@@ -248,7 +265,6 @@ def test_a_refused_window_leaves_the_old_service_running(tmp_path):
 
 def test_a_failed_write_closes_the_window_and_fails(tmp_path):
     box = _box(tmp_path)
-    (box["root"] / "etc").mkdir()
     (box["root"] / "etc/mediabox").write_text("a file where the directory goes")
     r = _install(box, _stage(tmp_path, "cam5"))
     assert r.returncode == 1 and "the install failed" in r.stderr, r.stdout + r.stderr
@@ -259,7 +275,7 @@ def test_a_masked_unit_and_an_unreadable_root_mode_are_refused_before_any_write(
     box = _box(tmp_path)
     st = _stage(tmp_path, "cam5")
     r = _install(box, st, FAKE_FINDMNT_EMPTY="1")
-    assert r.returncode == 1 and "nothing was changed" in r.stderr and list(box["root"].iterdir()) == []
+    assert r.returncode == 1 and "nothing was changed" in r.stderr and _untouched(box)
     d = box["root"] / "etc/systemd/system"
     d.mkdir(parents=True)
     (d / UNIT).symlink_to("/dev/null")
@@ -523,7 +539,7 @@ def test_setup_strih_starts_and_a_second_run_changes_nothing(tmp_path):
 def test_setup_without_any_binary_is_refused_before_a_write(tmp_path):
     box = _box(tmp_path, "rw")
     r = _setup(box, "cam5", "enable")
-    assert r.returncode == 1 and "MEDIABOX_STATUS_BINARY" in r.stderr and list(box["root"].iterdir()) == []
+    assert r.returncode == 1 and "MEDIABOX_STATUS_BINARY" in r.stderr and _untouched(box)
     r = _sh("mediabox_status_setup_precheck", env=fk.box_env(box, MEDIABOX_STATUS_ROOT=str(box["root"])))
     assert r.returncode == 1
 
@@ -593,7 +609,7 @@ def _cli(tmp_path, box, *args, **env):
         '#!/bin/bash\nwhile [ "$#" -gt 0 ] && [[ "$1" != *@* ]]; do shift; done; [ "$#" -gt 0 ] || exit 2\necho "$1 :: ${*:2}" >>"$SSH_LOG"\nshift\n'
         '[ -z "${SSH_DOWN:-}" ] || exit 255\n'
         'case "$*" in "bash "*program.sh) [ -z "${SSH_DROP_PROGRAM:-}" ] || exit 255 ;; esac\n'
-        'exec env -i PATH="$BOX_PATH" FAKE_STATE="$FAKE_STATE" HOME=/ MEDIABOX_STATUS_ROOT="$BOX_ROOT" MEDIABOX_LOG_DIR="$FAKE_STATE" '
+        'exec env -i PATH="$BOX_PATH" FAKE_STATE="$FAKE_STATE" HOME=/ MEDIABOX_STATUS_ROOT="$BOX_ROOT" MEDIABOX_LOG_DIR="$FAKE_STATE" RIG_AWAKE_SYS="$FAKE_STATE/sys" '
         'FAKE_NOT_LOADED_UNITS="${FAKE_NOT_LOADED_UNITS:-}" bash -c "$*"\n')
     (d / "sshpass").chmod(0o755)
     (d / "gh").write_text("#!/bin/bash\nexit 1\n")  # a lease holder's run state is never asked on GitHub
@@ -790,3 +806,87 @@ def test_help_ends_with_the_header(cli):
     r = subprocess.run([str(cli), "--help"], capture_output=True, text=True, timeout=30)
     assert r.returncode == 0 and "Exit: 0 ok" in r.stdout.rstrip().splitlines()[-1]
     assert "HERE=" not in r.stdout and "shellcheck" not in r.stdout
+
+
+# --- issue 1614: no box sleeps or saves power ---------------------------------------------------------
+
+AWAKE = "rig-awake.service"
+
+
+def test_every_install_carries_the_no_sleep_run_and_starts_it_after_the_close(tmp_path):
+    box = _box(tmp_path)
+    r = _install(box, _stage(tmp_path, "cam5"))
+    assert r.returncode == 0, r.stdout + r.stderr
+    root, lines = box["root"], fk.log(box)
+    assert (root / "usr/local/sbin/rig-awake").read_bytes() == (SCRIPTS / "rig-awake.sh").read_bytes()
+    assert stat.S_IMODE((root / "usr/local/sbin/rig-awake").stat().st_mode) == 0o755
+    assert (root / "etc/systemd/system" / AWAKE).read_bytes() == (REPO / "systemd" / AWAKE).read_bytes()
+    assert (root / "etc/udev/rules.d/99-rig-awake.rules").exists()
+    assert (box["state"] / f"enabled-{AWAKE}").exists(), "it has to run at every boot"
+    assert fk.index(lines, "mount -o remount,ro") < fk.index(lines, f"systemctl restart {AWAKE}")
+
+
+def test_a_box_that_can_still_sleep_fails_the_install(tmp_path):
+    box = _box(tmp_path)
+    r = _install(box, _stage(tmp_path, "cam5"), FAKE_RESTART_FAIL_UNIT=AWAKE)
+    assert r.returncode == 1 and "can still sleep" in r.stderr, r.stdout + r.stderr
+
+
+def test_a_disabled_no_sleep_run_is_a_change(tmp_path):
+    box = _installed(tmp_path, "cam5", root="ro")
+    (box["state"] / f"enabled-{AWAKE}").unlink()
+    r = _install(box, _stage(tmp_path, "cam5"))
+    assert "RESULT-BOX: changed=enabled\n" in r.stdout and (box["state"] / f"enabled-{AWAKE}").exists()
+
+
+def test_the_read_back_reads_the_live_power_state(tmp_path):
+    box = _installed(tmp_path, "cam5")
+    gov = box["state"] / "sys/module/usbcore/parameters/autosuspend"
+    gov.parent.mkdir(parents=True)
+    gov.write_text("-1\n")
+    rows = _rows(box, "cam5")
+    assert not [t for t in _fails(rows) if "1614" in t], rows
+    assert [t for s, t in rows if s == "OK" and "nothing can sleep" in t]
+    gov.write_text("2\n")
+    assert [t for t in _fails(_rows(box, "cam5")) if "can sleep" in t and "USB autosuspend" in t]
+    (box["root"] / "usr/local/sbin/rig-awake").unlink()
+    assert len([t for t in _fails(_rows(box, "cam5")) if "1614" in t]) == 2, "a missing check is no pass"
+
+
+# --- issue 1615: a box cut off from power comes back by itself ------------------------------------------
+
+CUT = "power-cut.service"
+
+
+def test_every_install_writes_the_power_cut_protection_inside_the_window(tmp_path):
+    box = _box(tmp_path, root="ro")
+    r = _install(box, _stage(tmp_path, "cam5"))
+    assert r.returncode == 0, r.stdout + r.stderr
+    root, lines = box["root"], fk.log(box)
+    assert (root / "usr/local/sbin/power-cut").read_bytes() == (SCRIPTS / "power-cut.sh").read_bytes()
+    assert "/boot/efi vfat ro,nofail" in (root / "etc/fstab").read_text()
+    assert fk.index(lines, "mount -o remount,rw") < fk.index(lines, "update-grub") < fk.index(lines, "mount -o remount,ro")
+    assert fk.index(lines, "mount -o remount,ro") < fk.index(lines, f"systemctl restart {CUT}")
+    assert (box["state"] / f"enabled-{CUT}").exists(), "it has to run at every boot"
+
+
+def test_a_lost_fstab_protection_is_a_change(tmp_path):
+    box = _installed(tmp_path, "cam5", root="ro")
+    f = box["root"] / "etc/fstab"
+    f.write_text(f.read_text().replace("ro,nofail,", ""))
+    r = _install(box, _stage(tmp_path, "cam5"))
+    assert "RESULT-BOX: changed=boot\n" in r.stdout and "nofail" in f.read_text()
+
+
+def test_a_failed_boot_menu_update_fails_the_install_and_closes_the_window(tmp_path):
+    box = _box(tmp_path, root="ro")
+    r = _install(box, _stage(tmp_path, "cam5"), FAKE_GRUB_FAIL="1")
+    assert r.returncode == 1 and "1615" in r.stderr, r.stdout + r.stderr
+    assert fk.index(fk.log(box), "update-grub") < fk.index(fk.log(box), "mount -o remount,ro")
+
+
+def test_the_read_back_names_a_missing_protection(tmp_path):
+    box = _installed(tmp_path, "cam5")
+    assert not [t for t in _fails(_rows(box, "cam5")) if "1615" in t]
+    (box["root"] / "usr/local/sbin/power-cut").unlink()
+    assert len([t for t in _fails(_rows(box, "cam5")) if "1615" in t]) == 2

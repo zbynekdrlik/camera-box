@@ -5,8 +5,8 @@
 #
 # scripts/lib/painter-display-mode.sh -- opt-in painter display-mode override passthrough (#1179).
 #
-# The painter-side `--display-mode WxH@RR` flag is merged on frame-probe (src/bin/frame-probe.rs +
-# src/painter_mode.rs, the 2560x1080@100 experiment from issue 881). This lib lets the E2E harness
+# The painter-side `--display-mode WxH@RR` flag is merged on frame-probe (vstack:cambox/src/bin/frame-probe.rs +
+# vstack:cambox/src/painter_mode.rs, the 2560x1080@100 experiment from issue 881). This lib lets the E2E harness
 # (scripts/recording-e2e.sh) run a full cam->strih->stream sweep at that override: when the operator
 # sets PAINTER_DISPLAY_MODE, every painter recording-e2e.sh LAUNCHES gets `--display-mode <mode>`;
 # when it is unset/empty the painter launch is BYTE-IDENTICAL to today (no flag at all -> frame-probe

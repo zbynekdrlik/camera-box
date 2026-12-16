@@ -16,6 +16,8 @@ and installs it. A capture bug is a vstack issue, never a change here.
 
 - **One pin:** `scripts/capture-release.pin` (tag, commit, one sha256 per asset), read only through
   `scripts/lib/capture-release.sh`. No "latest", no other build, no fallback.
+- **This repo holds no source of it:** `src/`, the benches and the program's own tests left with issue
+  1599. `tests/` compares our files with the pinned crate (`vstack-pin.md`).
 - **CI builds none of it:** ci.yml `build` / `windows-probe` fetch + prove the assets and publish them
   under the old artifact names (`camera-box-linux-amd64`, `probe-tools-linux-amd64`,
   `probe-tools-windows-amd64`), so the deploy, the E2E and setup-device find them by run as before.
@@ -25,7 +27,8 @@ and installs it. A capture bug is a vstack issue, never a change here.
 - **Two versions, on purpose:** `camera-box --version` is vstack's (`1.9.1+g1f58b4394d`); this repo's
   release, its tag and `mediabox-status` keep the root `Cargo.toml` version. Never compare the two.
 - **Who grades the fleet:** the version gate's main pin, the two [0/8] aligns, `--candidate-pin` and the
-  rig pin gate read the capture pin. While origin/main has no pin file they read its Cargo.toml.
+  rig pin gate read the capture pin. No pin file, or an unreadable one, is UNKNOWN: refused.
 - **Moving the pin:** tag, commit and the five sha256 from the release's `.sha256` files, in one commit;
-  then a full-path E2E (the [0/8] align installs the candidate on the measured cameras), then merge.
+  with the tag of the `camera-box` dev-dependency in the root `Cargo.toml` and, when the program changed
+  one, `scripts/av-gate-bounds.env`; then a full-path E2E (the [0/8] align installs the candidate on the measured cameras), then merge.
 - The Windows job checks out with `core.autocrlf false`: git-bash reads the pin and the lib.

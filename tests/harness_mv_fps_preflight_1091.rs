@@ -2,7 +2,7 @@
 //!
 //! Root cause (issue 771 / issue 1083): vendored libobs `render_display()` emits
 //! `multiview-audit: monitor=N divisor=D rendered_fps=X target=Z floor=F …` ~every 5 s per
-//! throttleable Multiview projector; `src/mv_audit.rs` parses+gates it, the `mv-fps-gate` bin is the
+//! throttleable Multiview projector; `vstack:cambox/src/mv_audit.rs` parses+gates it, the `mv-fps-gate` bin is the
 //! decision engine, and issue 1083 shipped the LIVE always-on dev1 watchdog over it. But the E2E gate
 //! never read the audit line — a box whose Multiview render already collapsed (imag monitor-3 ~12fps
 //! for 5 min, strih 4K MV 9–11fps under contention) still ran, wasting a ~40-min recording. This

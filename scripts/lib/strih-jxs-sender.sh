@@ -80,13 +80,12 @@ strih_jxs_program_sender() {
 # 10.77.9.6N; dev1's 10.76.x view is a NAT, never the box's own address). rc 1 + a named line for a camera
 # camera_resolve does not know. Runs in a subshell (camera-set.sh's globals stay out of the caller).
 #
-# Known limit (obs v0.4.82, jxs-source.cpp jxs_pick_modified): the Kamera list writes only jxs_port + jxs_camera,
-# so a LIVE pick of another camera takes that camera's port with this camera's sender, and the input stays black
-# (its datagrams count as foreign_sender, verify item 49's (jxs-sender) row FAILs) until the next OBS start
-# (the seeder gives a pick the picked camera's sender) or rig-mode TEST / EVENT (--enforce-mapping).
+# The obs Kamera pick moves jxs_sender with the camera since obs v0.4.86. An older obs writes only the port and the
+# camera: such a pick stays black (verify item 49's (jxs-sender) row FAILs) until the next OBS start or rig-mode
+# TEST / EVENT (--enforce-mapping).
 strih_jxs_camera_sender() {
   local n="${1-}" bind
-  # supervisor decision 10.12.2026 (issue 1561): off until the obs Kamera pick writes jxs_sender. "" is a real
+  # off (issue 1561) is for an obs whose Kamera pick does not move the sender (before v0.4.86). "" is a real
   # value: the launch seed and rig-mode's enforce write it over a stale address, so an armed box disarms.
   bind="$(strih_box_fact STRIH_JXS_CAMERA_SENDER_BIND)" || return 1
   if [ "$bind" != on ]; then
@@ -135,7 +134,7 @@ _strih_jxs_camera_bind_off_row() {
       fi
       ;;
   esac
-  note "(jxs-sender) '${name}': camera sender binding off (fact STRIH_JXS_CAMERA_SENDER_BIND), obs Kamera pick does not write jxs_sender yet -- it takes datagrams from any sender (supervisor decision 10.12.2026, issue 1561)"
+  note "(jxs-sender) '${name}': camera sender binding off (fact STRIH_JXS_CAMERA_SENDER_BIND) -- it takes datagrams from any sender (issue 1561)"
 }
 
 # strih_jxs_sender_verify_row LOG -> verify item 49's `(jxs-sender)` rows, one per JPEG XS input the box's facts
@@ -190,7 +189,7 @@ strih_jxs_sender_verify_row() {
         refused) bind="a refused sender value (the filter kept its previous state)" ;;
         - | "") bind="no binding line (the filter was never set: an OBS before v0.4.77, or the input runs with jxs_sender empty)" ;;
       esac
-      bad "(jxs-sender) '${name}': the running OBS takes datagrams from ${bind}, not only from ${want_eff}${pick} -- the launch seeder writes the right jxs_sender at the next OBS start (off air: obs_jxs_inputs.py --bootstrap now); a LIVE Kamera pick stays black until then, or until rig-mode TEST / EVENT puts the declared camera back (issue 1561)"
+      bad "(jxs-sender) '${name}': the running OBS takes datagrams from ${bind}, not only from ${want_eff}${pick} -- the launch seeder writes the right jxs_sender at the next OBS start (off air: obs_jxs_inputs.py --bootstrap now); an obs before v0.4.86 leaves a Kamera pick black until then, or until rig-mode TEST / EVENT puts the declared camera back (issue 1561)"
     elif [ "$foreign" = - ]; then
       bad "(jxs-sender) '${name}': its window line carries no foreign_sender= -- the running OBS predates the sender filter (obs v0.4.77); deploy the pinned OBS (issue 1561)"
     else

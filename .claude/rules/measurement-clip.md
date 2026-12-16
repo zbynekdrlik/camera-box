@@ -4,15 +4,8 @@ paths:
   - "tests/python/test_gen_measurement_clip_1404.py"
   - "tests/measurement_clip_decode_1404.rs"
   - "tests/fixtures/measurement-clip-1404/**"
-  - "src/av_run_pairing.rs"
   - "tests/av_run_pairing_clip_1404.rs"
-  - "tests/av_run_recording_1404.rs"
   - "tests/av_sync_dock_reserved_origin_1404.rs"
-  - "src/av_sync_decode_plan.rs"
-  - "src/probe/av_sync_recording.rs"
-  - "tests/av_sync_decode_plan_1404.rs"
-  - "tests/av_sync_painter_head_1404.rs"
-  - "tests/av_sync_painter_request_1404.rs"
 ---
 
 # The camera-box measurement clip (issue 1404 Task 5 part a)
@@ -90,7 +83,7 @@ The tick rule lives in `TICK_HZ` / `TICKS_PER_FRAME` / `MARKER_EVERY_TICKS`; `TI
   the clip is never decoded there, whatever plays next to it; a clip-only program reads STALE. Camera-node burns (9110xx below 911013) are still paired, as decided;
   see the ticket's follow-up note.
 - **The CG A/V is measured offline from the clip's own marker:** `recording-verdict --av-sync <rec>
-  --av-marker-log <clip>.markers.csv --av-run 911016` (`src/av_run_pairing.rs`: the clip's own tick
+  --av-marker-log <clip>.markers.csv --av-run 911016` (`vstack:cambox/src/av_run_pairing.rs`: the clip's own tick
   per frame, refused when the clip restarts inside the cut; `--av-run` requires `--av-sync`). On the
   committed fixture it reads -0.15 ms clean, +99.85 ms with the audio 100 ms early.
 
@@ -118,7 +111,7 @@ The tick rule lives in `TICK_HZ` / `TICKS_PER_FRAME` / `MARKER_EVERY_TICKS`; `TI
 
 - **The painter path still never reads the clip** (by design): `recording-verdict --av-sync` without
   `--av-run` pairs through `RecordingFrame::tick`, which excludes `NODE_BURN_RUN_IDS`, so on a clip it
-  measures nothing (pinned by `tests/av_run_recording_1404.rs`). Since the CI-timeout fix it stops
+  measures nothing (pinned by `vstack:cambox/tests/av_run_recording_1404.rs`). Since the CI-timeout fix it stops
   after a cheap 60-frame head with "no cam2 painter tick ... measure the clip with --av-run 911016"
   (next section). Use `--av-run 911016`.
 - **A loop seam (ROZHODNUTE 6048179415 item 2 decided 128 s; the generator's `SECONDS` and the
@@ -163,14 +156,14 @@ The tick rule lives in `TICK_HZ` / `TICKS_PER_FRAME` / `MARKER_EVERY_TICKS`; `TI
 - `tests/av_run_pairing_clip_1404.rs` (default features): the fixture's tick map + its REAL audio
   through the probe glue's own crate-root calls read 0 within a frame, +100 / -100 +/- 17 ms with the
   audio shifted by ffmpeg (`atrim=start=0.1,asetpts=PTS-STARTPTS` = audio early = picture lags = +;
-  `adelay=100:all=1` = -). `tests/av_run_recording_1404.rs` (probe) runs the compiled CLI on it.
+  `adelay=100:all=1` = -). `vstack:cambox/tests/av_run_recording_1404.rs` (probe) runs the compiled CLI on it.
 
 ## The `--av-sync` decode request and the painter head (the 480 s CI timeout)
 
-The first CI run of `tests/av_run_recording_1404.rs` killed three tests at nextest's 480 s limit.
+The first CI run of `vstack:cambox/tests/av_run_recording_1404.rs` killed three tests at nextest's 480 s limit.
 `--av-sync` decoded the clip with `analyze_recording`, which requires the cam1/strih/stream burns. The
 clip carries none, so every frame ran the robust recovery: the issue-423 class (`.config/nextest.toml`).
-`src/av_sync_decode_plan.rs` now decides the request:
+`vstack:cambox/src/av_sync_decode_plan.rs` now decides the request:
 - **`--av-run <run>`** requires only the run's own dual-QR (both halves), no node burn.
 - **The painter path** first reads a 60-frame head that requires nothing
   (`probe::recording::analyze_recording_head`, which stops ffmpeg). It stops only when the head
@@ -230,7 +223,7 @@ Re-making the clips:
 - The 540p scale keeps the debug decode short (60 head + 120 full frames).
 - `base-rec-A-4s-540p.avsync.json` is the OLD code's output on that clip. It is identical with
   dev1's ffmpeg 6.1.1 and CI's pinned N-126264.
-- `tests/av_sync_painter_request_1404.rs` pins that JSON with the compiled CLI, plus >= 95 % fast
+- `vstack:cambox/tests/av_sync_painter_request_1404.rs` pins that JSON with the compiled CLI, plus >= 95 % fast
   frames read from the last `recording analysis complete` line (`this_analysis_fast`).
 - If the pinned ffmpeg or the decoder changes, regenerate the JSON with the OLD request on the same
   clip. Never write it with the new code. No CLI path runs the old request any more, so use a small
@@ -248,4 +241,4 @@ Re-making the clips:
 
 ## Router entry (moved from CLAUDE.md, issue 1552)
 
-- The CG segments' measurement clip, never music on YouTube (issue 1404 Task 5 part a: `scripts/gen_measurement_clip.py` writes `measurement-clip-v1.mp4`, a synthesized 30 fps recording of the cam2 painter — the dual-QR Vernier of the 60 Hz tick under the reserved, tick-excluded origin id 911016, the QPSK marker every 0.5 s with index = tick & 0xFF over the guard's imported -30 dBFS tone bed; one parameter set pinned to the Rust/C++ sources, the shim and the vendored norihiro encoder; deterministic, the CLI prints the sha256; the YouTube-leg tick decoder reads 911016 only with `runs=CLIP_RUNS` (the run-scoped timeline keeps it apart); the stream av-sync dock never pairs a reserved origin QR (911014/15/16); the CG A/V via `recording-verdict --av-sync --av-run 911016` (`src/av_run_pairing.rs`) and its 4 s fixture; the deliverable's sha256 and its checks with the real consumers; the loop-seam limit; the `--av-sync` painter path's full decode requests exactly the node burns its 60-frame head read (`painter_full_request`, ROZHODNUTÉ 6051603225): the 5.10 YouTube-leg fixtures are burns-OFF, their VODs are gone, how to re-make the clips, the pinned 540p CI clip) → `.claude/rules/measurement-clip.md` (auto-loads on its `paths:`)
+- The CG segments' measurement clip, never music on YouTube (issue 1404 Task 5 part a: `scripts/gen_measurement_clip.py` writes `measurement-clip-v1.mp4`, a synthesized 30 fps recording of the cam2 painter — the dual-QR Vernier of the 60 Hz tick under the reserved, tick-excluded origin id 911016, the QPSK marker every 0.5 s with index = tick & 0xFF over the guard's imported -30 dBFS tone bed; one parameter set pinned to the Rust/C++ sources, the shim and the vendored norihiro encoder; deterministic, the CLI prints the sha256; the YouTube-leg tick decoder reads 911016 only with `runs=CLIP_RUNS` (the run-scoped timeline keeps it apart); the stream av-sync dock never pairs a reserved origin QR (911014/15/16); the CG A/V via `recording-verdict --av-sync --av-run 911016` (`vstack:cambox/src/av_run_pairing.rs`) and its 4 s fixture; the deliverable's sha256 and its checks with the real consumers; the loop-seam limit; the `--av-sync` painter path's full decode requests exactly the node burns its 60-frame head read (`painter_full_request`, ROZHODNUTÉ 6051603225): the 5.10 YouTube-leg fixtures are burns-OFF, their VODs are gone, how to re-make the clips, the pinned 540p CI clip) → `.claude/rules/measurement-clip.md` (auto-loads on its `paths:`)

@@ -2,7 +2,7 @@
 
 Loads scripts/youtube_leg_verdict.py once (it re-exports the tick, timeline and audio parts), and
 builds synthetic painter frames / videos: real QR codes carrying CRC-valid painter payloads
-(src/probe/payload.rs), the left QR optionally in equal-gray colours only the blue channel reads.
+(vstack:cambox/src/probe/payload.rs), the left QR optionally in equal-gray colours only the blue channel reads.
 """
 import importlib.util
 import pathlib

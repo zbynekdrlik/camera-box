@@ -1,7 +1,7 @@
 """#1276 -- STATIC parity pins for the recordings-retention SIZE floor.
 
 The production-size PROTECT floor (owner ruling 15.9.2026, issue 1276) lives in TWO places that
-must stay byte-identical: the canonical pure decision src/recordings_retention.rs
+must stay byte-identical: the canonical pure decision in the pinned vstack cambox/src/recordings_retention.rs
 (``PRODUCTION_SIZE_FLOOR_BYTES``) and its PowerShell delete-gate mirror
 scripts/strih-recordings-retention.ps1 (``$ProductionSizeFloorBytes``). There is no pwsh on dev1
 CI, so this test validates the .ps1 STRUCTURALLY (the pattern the issue-1199 NIC watcher test
@@ -13,15 +13,16 @@ in the header block so a reviewer sees it in every dry-run.
 import pathlib
 import re
 
+import vstack_src
+
 _ROOT = pathlib.Path(__file__).resolve().parents[2]
-_RS = _ROOT / "src" / "recordings_retention.rs"
 _PS1 = _ROOT / "scripts" / "strih-recordings-retention.ps1"
 
 _ONE_GIB = 1_073_741_824
 
 
 def _rs():
-    return _RS.read_text(encoding="utf-8")
+    return vstack_src.cambox("src/recordings_retention.rs")
 
 
 def _ps1():

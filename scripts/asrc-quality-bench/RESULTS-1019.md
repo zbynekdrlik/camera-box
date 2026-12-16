@@ -117,7 +117,7 @@ python3 analyze_thdn.py /tmp/prod_30.f32 --corrected --duration 10 --label "ppm=
 
 ## 4. `thdn_segmented()` -- realistic WALKING 30->60 ppm target, three cadences
 
-A real `RealtimeAsrcCompensator` slew-limits its target to <=5 ppm/s (`src/asrc_bench.rs`), so any
+A real `RealtimeAsrcCompensator` slew-limits its target to <=5 ppm/s (`vstack:cambox/src/asrc_bench.rs`), so any
 short segment sees an almost-constant local ppm -- `thdn_segmented()` splits the signal into
 `--seg-s`-second segments, estimates each segment's OWN local frequency via a 3-point parabolic
 (sub-bin) interpolation on a Blackman-windowed FFT peak (no dependency on knowing the ppm

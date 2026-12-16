@@ -253,7 +253,8 @@ def make_box(tmp_path, root="ro"):
 
 
 def box_env(box, **fake):
-    env = {"PATH": str(box["stub"]), "FAKE_STATE": str(box["state"]), "HOME": str(box["state"])}
+    env = {"PATH": str(box["stub"]), "FAKE_STATE": str(box["state"]), "HOME": str(box["state"]),
+           "RIG_AWAKE_SYS": str(box["state"] / "sys")}  # issue 1614: never the test host's own power state
     env.update({k: v for k, v in fake.items() if v is not None})
     return env
 

@@ -659,6 +659,15 @@ def _await_prefetch(ctx, stage):
     _end_prefetch(stage, "it ran past its own bounds")
 
 
+def _await_pull(stage):
+    """Wait until the prefetch has the recording on the measurement host (its decode needs no rig)."""
+    pid = _prefetch_pid(stage)
+    end = time.monotonic() + ylh.PULL_TIMEOUT_S + 120
+    while (pid is not None and _alive(pid) and time.monotonic() < end
+           and not (stage.read().get("prefetch") or {}).get("pulled")):
+        time.sleep(PREFETCH_POLL_S)
+
+
 def _measure_on_host(ctx, stage, host, windows, dropped):
     """The verdict tool on the measurement host: (verdict, reasons, result, tool_exit, windows, dropped)."""
     a = ctx.a
@@ -668,6 +677,8 @@ def _measure_on_host(ctx, stage, host, windows, dropped):
     name = recording_name(a.stream_path)
     pre = stage.read().get("prefetch") or {}
     if not (pre.get("pulled") and host.has(name)):
+        if stage.read().get("handed_over"):  # issue 1580: the stream box may belong to another holder now
+            raise ylh.HostError("the recording is gone from the measurement host after the rig was handed back")
         _set(stage, f"the early pull did not deliver the recording ({pre.get('reason') or 'it never ran'}): "
                     "pulling it now (the one retry)")
         host.pull(a.user, os.environ.get("AV_GATE_SSH_PASSWORD", ""), a.host, a.stream_path, name)
@@ -725,6 +736,64 @@ def _windows(a, st):
     return [("w01-steady", st["record_start_utc"] + 5.0, end - 3.0)], []
 
 
+def _await_vod(ctx, stage):
+    """Wait for the processed VOD (asks restreamer on the stream box) once; None, or why there is none."""
+    st = stage.read()
+    if st.get("vod_id"):
+        return None
+    a = ctx.a
+    rc, d, _ = run_json(ctx.session + ["wait-done", "--id", st["session_id"], "--deadline", str(a.done_deadline)],
+                        a.done_deadline + 120)
+    if rc != 0 or not d.get("vod_id"):
+        return f"no YouTube VOD: {d.get('reason')}"
+    with stage.locked() as st:
+        st["vod_id"] = d["vod_id"]
+        _note(st, f"the YouTube VOD {d['vod_id']} is processed")
+    return None
+
+
+def _handover(ctx, stage):
+    """Everything the measurement still needs from the stream box, brought to the measurement host: the
+    recording (the prefetch), the VOD's id, the restreamer-input capture. None, or why the rig is kept."""
+    a, st = ctx.a, stage.read()
+    if st.get("phase") == "failed" or not (st.get("stream_stopped") and st.get("session_stopped")):
+        return "the YouTube stage did not end cleanly"
+    if not a.stream_path or windows_stream_box_reason(a):
+        return windows_stream_box_reason(a) or "the stream recording's path is unknown"
+    _await_pull(stage)
+    if not (stage.read().get("prefetch") or {}).get("pulled"):
+        return "the stream recording is not on the measurement host"
+    no_vod = _await_vod(ctx, stage)
+    if no_vod:
+        return no_vod
+    host = ctx.measure_host(stage)
+    host.check()
+    if not host.has(recording_name(a.stream_path)):
+        return "the stream recording is not on the measurement host"
+    if not ylp.input_skip_reason(stage.read().get("tap"), True):
+        try:
+            host.pull(a.user, os.environ.get("AV_GATE_SSH_PASSWORD", ""), a.host, stage.read()["tap"]["path"],
+                      ylp.CAPTURE_NAME)
+            _set(stage, "the restreamer-input capture is on the measurement host", capture_on_host=True)
+        except ylh.HostError as e:  # a report-only point: it never keeps the rig
+            _set(stage, f"the restreamer-input capture did not reach the measurement host: {e}")
+    _tap_purge(ctx, stage)
+    return None
+
+
+def do_handover(ctx, stage):
+    """Issue 1580: rc 0 = nothing on the rig is needed any more, the measurement runs without the lease."""
+    _set(stage, handover_t0=time.monotonic())  # the measure budget counts from here (one clock per boot)
+    try:
+        why = _handover(ctx, stage)
+    except Exception as e:  # noqa: BLE001 -- the rig is kept and the gate measures as before
+        traceback.print_exc()
+        why = f"{type(e).__name__}: {e}"
+    _set(stage, f"the rig is kept during the measurement: {why}" if why else
+         "the measurement needs nothing from the rig any more", handed_over=not why)
+    return 1 if why else 0
+
+
 def _measure(ctx, stage):
     """(verdict, reasons, result, tool_exit, windows, dropped)."""
     a = ctx.a
@@ -749,13 +818,9 @@ def _measure(ctx, stage):
     windows, dropped = _windows(a, st)
     if not windows:
         return "UNKNOWN", ["no measurable window"], None, None, [], dropped
-    rc, d, _ = run_json(ctx.session + ["wait-done", "--id", st["session_id"], "--deadline", str(a.done_deadline)],
-                        a.done_deadline + 120)
-    if rc != 0 or not d.get("vod_id"):
-        return "UNKNOWN", [f"no YouTube VOD: {d.get('reason')}"], None, None, windows, dropped
-    with stage.locked() as st:
-        st["vod_id"] = d["vod_id"]
-        _note(st, f"the YouTube VOD {d['vod_id']} is processed")
+    no_vod = _await_vod(ctx, stage)
+    if no_vod:
+        return "UNKNOWN", [no_vod], None, None, windows, dropped
     host = ctx.measure_host(stage)
     _set(stage, f"measuring on {host.host}", measure_host=host.host)
     try:
@@ -813,9 +878,12 @@ def _measure_input_point(ctx, stage, windows, t_start):
         host = ctx.measure_host(stage)
         host.check()
         left = a.measure_budget - (time.monotonic() - t_start) - POINT_SLACK_S - POINT_MIN_S
-        host.pull(a.user, os.environ.get("AV_GATE_SSH_PASSWORD", ""), a.host, tap["path"], ylp.CAPTURE_NAME,
-                  timeout=max(30.0, min(ylh.PULL_TIMEOUT_S, left)))  # the pull spends the point's budget too
-        _tap_purge(ctx, stage)  # the host has it now
+        if st.get("handed_over") and not st.get("capture_on_host"):
+            return ylp.not_measured("the capture did not reach the measurement host before the rig was handed back")
+        if not st.get("handed_over"):
+            host.pull(a.user, os.environ.get("AV_GATE_SSH_PASSWORD", ""), a.host, tap["path"], ylp.CAPTURE_NAME,
+                      timeout=max(30.0, min(ylh.PULL_TIMEOUT_S, left)))  # the pull spends the point's budget too
+            _tap_purge(ctx, stage)  # the host has it now
         bound = point_bound(a.inpoint_timeout, a.measure_budget, time.monotonic() - t_start)
         if bound is None:
             return ylp.not_measured(f"the capture's pull used the {a.measure_budget:.0f} s measure budget: "
@@ -865,7 +933,7 @@ def _write_and_fold(ctx, stage, block):
 
 
 def do_measure(ctx, stage):
-    t_start = time.monotonic()
+    t_start = stage.read().get("handover_t0") or time.monotonic()
     try:
         verdict, reasons, result, tool_exit, windows, dropped = _measure(ctx, stage)
     except Exception as e:  # noqa: BLE001 -- any crash is a red UNKNOWN block, never a missing one
@@ -932,6 +1000,11 @@ def main(argv=None):
     p = sub.add_parser("prefetch")
     p.add_argument("--stream-path", required=True, help="the stream recording on the stream box (StopRecord)")
     p.add_argument("--decode-timeout", type=float, default=tool_timeout)
+    p = sub.add_parser("handover", help="issue 1580: bring all the measurement needs off the rig; rc 0 = done")
+    p.add_argument("--stream-path", default="", help="the stream recording on the stream box (StopRecord)")
+    p.add_argument("--decode-timeout", type=float, default=tool_timeout)
+    p.add_argument("--done-deadline", type=float, default=300.0,
+                   help="the VOD is processed during the merge; a late one keeps the rig, and the gate waits its own time")
     sub.add_parser("purge")
     sub.add_parser("purge-tap", help="issue 1387: delete the restreamer-input capture on the stream box")
     p = sub.add_parser("measure")
@@ -963,6 +1036,8 @@ def main(argv=None):
         return do_watch(ctx, stage)
     if a.cmd == "prefetch":
         return do_prefetch(ctx, stage)
+    if a.cmd == "handover":
+        return do_handover(ctx, stage)
     if a.cmd == "purge":
         if stage.read().get("measure_host"):
             _cleanup_host(ctx, stage)

@@ -144,7 +144,7 @@ def parse_starvation_series(text):
     decimation` line the base rate already parses) -- just projects its `decim` timeline onto the
     starvation field.
 
-    G is PER-INTERVAL, not cumulative: `src/dupe_decimation/gate.rs` emits this line on every ~5 s
+    G is PER-INTERVAL, not cumulative: `vstack:cambox/src/dupe_decimation/gate.rs` emits this line on every ~5 s
     Streaming window and DRAINS+RESETS the accumulator each emit (`DupeShedLog::take_starvation_repeats`
     sets `self.starvation_repeats = 0`; the line's own suffix reads "over the last ~5s"), so each `G`
     already IS that 5-s bucket's increment -> ΔG per bucket == G (no differencing)."""

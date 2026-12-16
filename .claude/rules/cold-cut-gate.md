@@ -1,12 +1,11 @@
 ---
 paths:
-  - "src/cold_cut.rs"
   - "scripts/lib/cold-cut-step.sh"
 ---
 
 # Cold-cut gate — the keepalive-bypass step + the LIVE flip (#768 → #1086, LIVE since 2026-09-17)
 
-`src/cold_cut.rs` is the crate-root seam that measures the onset (first ~1s) of each program cut to
+`vstack:cambox/src/cold_cut.rs` is the crate-root seam that measures the onset (first ~1s) of each program cut to
 a cambox that was hidden `>= COLD_HIDDEN_SECS`. It is **LIVE since #1086** — `gates_overall_pass()`
 returns `true` and the fold reds `overall_pass` on a genuine cold-cut miss. This rule keeps the
 keepalive-bypass runbook (still the way to MANUFACTURE a genuine cold cut) + the calibration that
@@ -106,7 +105,7 @@ is True`) + its `_report_only_tripped` branch guarded `is not True` so the two h
    "steady-state receive healthy", the issue #1/#799 class), and use the issue-793 discriminator
    (`onset_miss_attribution`: a miss whose switch is `< SEGFAULT_WINDOW_MAX_SECS` into the run is a
    PossibleSegfaultWindow, not a genuine cold-cut miss) to exclude a startup-segfault confound.
-   All of this is unit-tested in `src/cold_cut.rs`; the flip itself is a one-line change to
+   All of this is unit-tested in `vstack:cambox/src/cold_cut.rs`; the flip itself is a one-line change to
    `gates_overall_pass()`.
 
 ## Status of the prerequisites (2026-09-01, issue #1086 data-mine)

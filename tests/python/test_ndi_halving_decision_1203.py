@@ -1,14 +1,14 @@
-"""#1203 -- tests for the PURE decision core of the NDI per-connection rate-halving auto-heal
-watchdog (`scripts/ndi_halving_decision.py`).
+"""#1203 -- tests for the PURE decision core of a half-rate NDI receiver connection
+(`scripts/ndi_halving_decision.py`).
 
 Layer 1 (this file, RED->GREEN, local + CI): the pure decision matrix -- parse the recv-timing
 #797 tap, measure the WITHIN-PASS rate + cap_avg, classify HALVED/HEALTHY/BORDERLINE/UNKNOWN/SKIP,
-and the cure-vs-page escalation (cooldown). No I/O, no ssh, no OBS -- the strih-nic-selfheal #1199
+and the cure-arm escalation (cure_plan). No I/O, no ssh, no OBS -- the strih-nic-selfheal #1199
 python-mirror precedent, chosen so the decision RED->GREENs LOCALLY under Tier-0 #557 (cargo,
 even --no-run, cannot run; the family `tests/harness_*.rs` are CI-only).
 
-The bash orchestrator's confirm/throttle/cure GLUE has its own family-standard harness
-(`tests/harness_ndi_halving_watchdog_1203.rs`); this file owns the pure matrix.
+The bash glue that drives it has its own harness (`tests/harness_ndi_cadence_heal_1203.rs`); this file
+owns the pure matrix. (The dev1 watchdog it was written for is retired, issue 1567.)
 """
 
 import pathlib
@@ -249,32 +249,7 @@ def test_analyze_missing_line_is_unknown_and_blind():
 
 
 # =================================================================================================
-# cooldown + cure-decision
-# =================================================================================================
-
-def test_cooldown_elapsed_when_never_cured():
-    assert d.cooldown_elapsed("", 1000, 600) is True
-    assert d.cooldown_elapsed(None, 1000, 600) is True
-
-def test_cooldown_not_elapsed_within_window():
-    assert d.cooldown_elapsed("1000", 1300, 600) is False   # only 300 s since last cure
-
-def test_cooldown_elapsed_past_window():
-    assert d.cooldown_elapsed("1000", 1700, 600) is True    # 700 s >= 600
-
-def test_cure_decision_page_when_cure_disabled():
-    assert d.cure_decision(False, True) == "page"     # report-only: always alert, never cure
-
-def test_cure_decision_cure_when_enabled_and_cooldown_ok():
-    assert d.cure_decision(True, True) == "cure"
-
-def test_cure_decision_page_when_enabled_but_within_cooldown():
-    # already cured this episode + still halved -> page, never reattach-spam.
-    assert d.cure_decision(True, False) == "page"
-
-
-# =================================================================================================
-# CLI (the seam the bash orchestrator actually calls)
+# CLI (the seam scripts/lib/ndi-cadence-heal.sh actually calls)
 # =================================================================================================
 
 def _cli(args, stdin=""):
@@ -302,17 +277,6 @@ def test_cli_analyze_halved():
     assert kv["verdict"] == "HALVED"
     assert abs(float(kv["fps"]) - 15.0) < 0.2
     assert int(kv["samples"]) >= 2
-
-def test_cli_cure_decision():
-    r = _cli(["cure-decision", "--cure-enabled", "1", "--last-cure-ts", "1000",
-              "--now", "1700", "--cooldown-s", "600"])
-    assert r.returncode == 0, r.stderr
-    assert _kv(r.stdout)["action"] == "cure"
-
-    r2 = _cli(["cure-decision", "--cure-enabled", "0", "--last-cure-ts", "",
-               "--now", "1700", "--cooldown-s", "600"])
-    assert _kv(r2.stdout)["action"] == "page"
-
 
 class TestAnalyzeStdinNonUtf8Crlf:
     """#1203 hotfix regression: the REAL stream OBS log carries non-UTF-8 bytes (the `÷` in

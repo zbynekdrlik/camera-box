@@ -8,18 +8,21 @@
 
 use std::fs;
 
+#[path = "support/vstack.rs"]
+mod vstack;
+
 fn read(path: &str) -> String {
     fs::read_to_string(path).unwrap_or_else(|e| panic!("cannot read {path}: {e}"))
 }
 
-/// Parse `<N>` from `pub const RIG_VIDEO_LEG_OFFSET_MS: f64 = <N>;` in src/av_window.rs.
+/// Parse `<N>` from `pub const RIG_VIDEO_LEG_OFFSET_MS: f64 = <N>;` in vstack:cambox/src/av_window.rs.
 fn rust_constant_ms() -> f64 {
-    let src = read("src/av_window.rs");
+    let src = vstack::cambox("src/av_window.rs");
     let marker = "pub const RIG_VIDEO_LEG_OFFSET_MS: f64 =";
     let after = src
         .split(marker)
         .nth(1)
-        .expect("RIG_VIDEO_LEG_OFFSET_MS const not found in src/av_window.rs");
+        .expect("RIG_VIDEO_LEG_OFFSET_MS const not found in vstack:cambox/src/av_window.rs");
     let val: String = after
         .trim_start()
         .chars()

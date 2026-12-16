@@ -1,16 +1,6 @@
 ---
 paths:
   - "vendor/av-sync-dock/**"
-  - "tests/fixtures/av-sync-dock-*/**"
-  - "src/av_sync_dock.rs"
-  - "src/aux_tick.rs"
-  - "src/probe/painter.rs"
-  - "src/probe/qr.rs"
-  - "src/probe/qr_tests.rs"
-  - "src/probe/recording_decode.rs"
-  - "src/probe/recording_decode_tests.rs"
-  - "src/burn_quiet_zone.rs"
-  - "src/probe/burn_region_decode.rs"
 ---
 
 # Zmena vzoru => decode fixture test (#921, #690, #751/#754)
@@ -27,8 +17,8 @@ first (see #921's finding below — the geometry was innocent, a completely diff
 
 ## How to build such a fixture harness without touching the rig or adding an `image`-crate dependency (#921 pattern)
 
-The existing `tests/fixtures/burn-unreadable/*.png` pattern (`tests/burn_fixture_decode.rs`) needs
-`--features probe` (the `image` crate) — fine for `src/probe/qr.rs` work, but the A/V-sync dock's
+The existing `tests/fixtures/burn-unreadable/*.png` pattern (`vstack:cambox/tests/burn_fixture_decode.rs`) needs
+`--features probe` (the `image` crate) — fine for `vstack:cambox/src/probe/qr.rs` work, but the A/V-sync dock's
 mirror headers (`camera-box-video.hpp`, `camera-box-qr.hpp`) are dependency-free STL-only C++ that
 must stay testable under default features — #921's version of the same fixture-proof pattern:
 
@@ -71,7 +61,7 @@ with `c++`).
 When the change ADDS a new painted element (not just a decode-parameter tweak), the two proof
 layers split in time: (1) the painter-level synthetic render→decode round-trip (the
 `CapturingPresenter` + `decode_qr_luma_all` pattern — see
-`aux_tick_pair_round_trips_alongside_the_dual_qr_1196` in `src/probe/painter.rs`) MUST land in the
+`aux_tick_pair_round_trips_alongside_the_dual_qr_1196` in `vstack:cambox/src/probe/painter.rs`) MUST land in the
 SAME PR as the pattern change — it proves geometry + wire format + decoder reach; (2) the
 REAL-captured-frame fixture structurally CANNOT exist yet (the rig has not painted the new element
 until the painter deploys), so it is mined from the FIRST rig run after the deploy and committed
@@ -92,7 +82,7 @@ the REAL production rqrr decode output for those exact pixels — if the payload
 there, the committed test asserting the same decode function on the committed PNG is
 deterministic; (2) `zbarimg -q --raw` (full-frame AND crops of the pattern's design rectangles) is
 the independent second decoder, the #921/#186 "cv2 reads the same pixels" discriminator. Commit
-the PNGs verbatim. Worked example: `tests/aux_tick_fixture_decode_1196.rs` +
+the PNGs verbatim. Worked example: `vstack:cambox/tests/aux_tick_fixture_decode_1196.rs` +
 `tests/fixtures/tear-781/stream-2099068429-frame-{1399,4792}.png`.
 
 ## #921's own finding — a useful discriminator for THIS class of problem
@@ -128,7 +118,7 @@ Confirmed live (issue 1270's co-located aux pair, `AUX_QR_SIZE_PX=210`): `zbarim
 both marks cleanly at pad=0 on every mined frame, because the design already renders the quiet
 zone INSIDE the box (`render_payload_qr(...).quiet_zone(true)`, box size == qr_px) — so the Rust
 test's `image::imageops::crop_imm` can safely use the bare design rect too, matching the sibling
-`dual_render_places_two_decodable_qrs_left_and_right` pattern in `src/probe/qr_tests.rs`.
+`dual_render_places_two_decodable_qrs_left_and_right` pattern in `vstack:cambox/src/probe/qr_tests.rs`.
 
 **A geometry-only pattern change (no algorithm/decode-parameter tweak) can still use the RED→GREEN
 staging this rule mandates, by staging the TEST's OWN crop source, not production code.** When the
@@ -138,7 +128,7 @@ module doc's own "History" note) and assert the decode that the new fixture cann
 GREEN = swap the crop source to the LIVE geometry function (e.g. `aux_tick::aux_tick_rects(...)`,
 never re-hardcoded literals) and the same assertion passes. This keeps the standard TDD commit
 order meaningful even when no PRODUCTION line changes between RED and GREEN — only the test's own
-"which geometry am I decoding at" pivots. Worked example: `tests/aux_tick_colocated_fixture_decode_1270.rs`
+"which geometry am I decoding at" pivots. Worked example: `vstack:cambox/tests/aux_tick_colocated_fixture_decode_1270.rs`
 + `tests/fixtures/tear-781/stream-255477892-frame-{2422,2423}.png` (RED `test(#1270): [red] ...`,
 GREEN `fix(#1270): [green] ...`).
 
@@ -190,7 +180,7 @@ loop (a per-region isolated decode is coverage, not a blind retry).
 
 **Follow-up (deferred, needs a CI run):** the RED→GREEN diagnostic
 (`dual_qr_plus_aux_four_code_canvas_decodes_all_four_across_masks_1280`, in
-`src/probe/recording_decode_tests.rs` since the issue-1374 split) uses
+`vstack:cambox/src/probe/recording_decode_tests.rs` since the issue-1374 split) uses
 FIXED `gen_ts_ns` seeds so it is deterministic, but it reproduces the plain-pass miss only
 PROBABILISTICALLY across a seed set — a DETERMINISTIC RED needs the real failing canvas captured as a
 committed fixture, mineable only from a CI run (per this rule's own "mine the real-frame fixture"

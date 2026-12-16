@@ -1,7 +1,6 @@
 ---
 paths:
-  - "src/window_gate.rs"
-  - "src/probe/recording_segments.rs"
+  - "scripts/cambox_segments.py"
 ---
 
 # Walking WINDOW_COPIES_GAPS_TOLERANCE down (or up) is a DATA-FIRST step, gated on rig-verified deploy segregation
@@ -95,7 +94,7 @@ change needed there either). When a NEW seam is layered on top of an existing ti
 `if`/`else if` chain (rather than a flat boolean OR), re-arming the OUTER (wider) seam is a
 ONE-FUNCTION flip that transparently supersedes the inner one — verify this by testing the inner
 seam's pure helper fns DIRECTLY (not just through the combined decision fn) to prove they read as
-permanently dormant, the way `src/window_gate.rs`'s `singleton_helper_fns_are_dormant_while_the_
+permanently dormant, the way `vstack:cambox/src/window_gate.rs`'s `singleton_helper_fns_are_dormant_while_the_
 1220_tolerance_channel_is_armed` test does.
 
 **Even a "doc/test-only, self-adjusting, zero production logic change" claim still needs the review
@@ -129,7 +128,7 @@ matching `frozen_leg.stale_replay` (CAM2×1/CAM3×1, the same event surfaced twi
 
 ---
 
-`WINDOW_COPIES_GAPS_TOLERANCE` (`src/window_gate.rs`) is the per-window `copies`/`gaps` tolerance the
+`WINDOW_COPIES_GAPS_TOLERANCE` (`vstack:cambox/src/window_gate.rs`) is the per-window `copies`/`gaps` tolerance the
 RELAXED verdict applies. It is walked between 0 and 3 as the upstream genlock residual changes
 (issue 889 walked it UP 0→3; issue 1031 walked it back DOWN 3→1). Each step is decided from the
 per-window distribution in the retained verdict JSONs, never from taste. The procedure:
@@ -182,7 +181,7 @@ of site pin a literal and must move WITH the const:
   the same op every prior recalibration did.
 Over-tolerance fixtures with a literal well above the new tolerance (4, 9) stay green; fix their
 stale "tolerance+1" comments. `recording-verdict.rs` reads the const dynamically (self-adjusting).
-Before pushing, grep `\.(copies|gaps),\s*[0-9]` and `decide(` literals across `src/`+`tests/` for any
+Before pushing, grep `\.(copies|gaps),\s*[0-9]` and `decide(` literals across `vstack:cambox/{src,tests}` for any
 PASS-asserting fixture carrying a count that would flip at the new value.
 
 **Correction, issue 1243 (2026-08-31): the "PASS-asserting" framing above is INCOMPLETE — a walk
@@ -208,13 +207,13 @@ green post-fix runs at the lower value).
 
 ## Third walk step (issue 1243, 2026-08-31): `WINDOW_COPIES_GAPS_TOLERANCE` 3 -> 5
 Same doctrine, a DIFFERENT seam than the two `UNIFORM_FRACTION_MIN` steps documented above (that
-constant lives in `src/presentation_cadence.rs`; this one lives in `src/window_gate.rs` — see this
+constant lives in `vstack:cambox/src/presentation_cadence.rs`; this one lives in `vstack:cambox/src/window_gate.rs` — see this
 file's own header for the full ownership split). Three complete post-fix 7-cam verdicts
 (1629895310, 1230380558, 1142514714) gave per-run worst `max(copies,gaps)` of `{1, 1, 4}` — run
 1142514714's seg3 CAM4 measured 4 separate single-frame duplicates over ~14s, the run's sole
 blocking-gate failure. Stepped to 5 (one event of margin above the observed ceiling, not the bare
 ceiling itself — the n=3 variance already showed the same "flaky at its own ceiling" pattern every
-earlier step on this const hit). Full evidence: `src/window_gate.rs`'s own "2026-08-31
+earlier step on this const hit). Full evidence: `vstack:cambox/src/window_gate.rs`'s own "2026-08-31
 RE-CALIBRATION" module-doc section + the design-addendum comment on issue 1243. Walk-back trail
 stays on issue 1242, unchanged.
 
@@ -227,7 +226,7 @@ in bursts (copies/gaps up to 18) while cam3+cam5 (same card, same splitter) stay
 single global tolerance cannot tell the sick box from the healthy ones.
 
 - **The seam:** `WINDOW_COPIES_GAPS_TOLERANCE_PER_CAMBOX: &[(&str, u32)] = &[("CAM2", 25)]` +
-  `copies_gaps_tolerance_for_cambox(cambox)` (both `src/window_gate.rs`). `decide` is now a thin
+  `copies_gaps_tolerance_for_cambox(cambox)` (both `vstack:cambox/src/window_gate.rs`). `decide` is now a thin
   wrapper over `decide_with_tolerance(..., tolerance)`; `decide_for_cambox` applies the override;
   `relaxed_failure_reasons` wraps `relaxed_failure_reasons_with_tolerance`. Behaviour is
   byte-identical to the pre-1251 `decide` at the default (locked by
@@ -300,7 +299,7 @@ deploy time on the RIG" doctrine of section 2 above), via the new pure mining to
 
 **CAM2 per-cambox 25 KEPT + its removal precondition PINNED data-conditionally.** cam2 was still
 the imag-HDMI projection tap at 15.9 22:31 (180691712); it became splitter-fed only ~16.9 13:00, so
-NO post-16.9 splitter-fed run exists yet. `tests/verdict_gate_strict_fold_1242.rs` pins the current
+NO post-16.9 splitter-fed run exists yet. `vstack:cambox/tests/verdict_gate_strict_fold_1242.rs` pins the current
 `&[("CAM2", 25)]` state + documents the removal precondition (first post-16.9 splitter-fed run whose
 CAM2 windows sit within the default tolerance -> set the map to `&[]`) — a report-only,
 data-conditional pin, never a widen.
@@ -370,7 +369,7 @@ boundary). **Flipping a FOLD SEAM (`copies_gaps_tolerance_gates_overall_pass()` 
 `segment_singleton_allowance_gates_overall_pass()` true<->false) is DIFFERENT and breaks a set the
 const-walk sweep misses:** every probe-gated test that folds `overall_pass` through
 `segment_continuity` -> `decide_with_tolerance(...).overall_pass_term`. These live in
-`src/probe/recording_segments.rs` + `src/bin/recording-verdict.rs`, are `#[cfg(feature="probe")]`,
+`vstack:cambox/src/probe/recording_segments.rs` + `vstack:cambox/src/bin/recording-verdict.rs`, are `#[cfg(feature="probe")]`,
 so a default-feature check never compiles them. Issue 1242's strict-zero restore shipped a first pass that
 left ALL of them asserting the OLD absorbing behavior; an adversarial review caught it.
 
@@ -384,11 +383,11 @@ at-tolerance fixture), so ALSO grep every positive `overall_pass`/`json!(true)` 
 window is genuinely clean (0/0) vs a nonzero absorbed one.
 
 **The full consumer list a seam flip must sweep (issue 1242):**
-- `src/probe/recording_segments.rs`: the copies/gaps absorption tests (single-copy, copy-stale,
+- `vstack:cambox/src/probe/recording_segments.rs`: the copies/gaps absorption tests (single-copy, copy-stale,
   non-adjacent-freeze, benign-reorder-gap, mixed-run, two-or-three-copies) + the per-cambox override
   end-to-end test (`per_cambox_override_...` — dropping the map also changes its
   `copies_gaps_tolerance`/`relaxed_pass`/`windows_over_copies_gaps_tolerance` assertions).
-- `src/bin/recording-verdict.rs`: `all_cambox_continuity_single_copy_...` + the boundary
+- `vstack:cambox/src/bin/recording-verdict.rs`: `all_cambox_continuity_single_copy_...` + the boundary
   differential `copies_gaps_tolerance_boundary_gates_overall_pass_...` at-tolerance fixture (+ its
   fn doc + the "(a) must NOT swing" inline comment).
 - NOT affected: the v4l2 CAPTURE-leg band (`camleg_capture_band` / `v4l2_dropped`, issue 1169) is a
@@ -461,7 +460,7 @@ perfect cadence would not guarantee zero (a genlock FIFO hold can still create a
 Task 1's attribution (churn is DOWNSTREAM, irreducible, per-box cadence a covariate) was accepted
 by the supervisor ROZHODNUTÉ (comment 5706131227): absolute strict-zero is DROPPED (unattainable on
 an irreducible floor; it RED-ed run 443513281), and task 2 is REDEFINED as the walk-down to the
-owner's 22.8. issue-1169 `<=1/<=1` singleton band. The three code changes (in `src/window_gate.rs`):
+owner's 22.8. issue-1169 `<=1/<=1` singleton band. The three code changes (in `vstack:cambox/src/window_gate.rs`):
 
 - **`copies_gaps_tolerance_gates_overall_pass()` `true` -> `false`** (seam 2 DISARMED). `decide`'s
   `if`/`else if` fold then falls through to the still-armed seam 4 singleton band.
@@ -494,11 +493,11 @@ gaps=1 — inside the band; a 2 reds. CAM2's own windows are all within the defa
 override is safe to drop.
 
 **This is the SEAM-FLIP consumer sweep in action** — the probe-gated `overall_pass`-fold tests in
-`src/probe/recording_segments.rs` + `src/bin/recording-verdict.rs` (the single-copy/copy-stale/
+`vstack:cambox/src/probe/recording_segments.rs` + `vstack:cambox/src/bin/recording-verdict.rs` (the single-copy/copy-stale/
 non-adjacent-freeze/benign-reorder/mixed-run absorption tests, the boundary differential, the
 per-cambox override end-to-end test) were re-pinned from the tol-2 absorbing semantics to the
 `<=1/<=1` singleton semantics (singleton note/count now FIRE on a `<=1/<=1` window; 2 copies now RED;
-CAM2 is a normal box). The `tests/verdict_gate_strict_fold_1242.rs` pin file was re-pinned to the new
+CAM2 is a normal box). The `vstack:cambox/tests/verdict_gate_strict_fold_1242.rs` pin file was re-pinned to the new
 state. **Guard rail (the one-line report-only revert):** if a healthy-chain run ever reds
 on ONLY these seams, re-arm `copies_gaps_tolerance_gates_overall_pass() -> true` (back to the tol-2
 fold) — a data-thin false-red safety valve, NEVER a silent widen. Data reproduced by

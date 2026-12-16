@@ -1,11 +1,11 @@
 ---
 paths:
-  - "src/probe/genlock.rs"
+  - "tests/genlock_release_cadence.rs"
 ---
 
 # Re-pinning a probe-gated mirror against OBSERVED output (#1037)
 
-`src/probe/genlock.rs` (`ReleaseCadence` and friends) is `#[cfg(feature = "probe")]`. When a ticket
+`vstack:cambox/src/probe/genlock.rs` (`ReleaseCadence` and friends) is `#[cfg(feature = "probe")]`. When a ticket
 must change the selection/anchor logic here to mirror the deployed C, DO NOT hand-trace the re-pinned
 expectations, and DO NOT guess them — run the tick-driven sims (`run_cadence_sim*`) and pin the
 OBSERVED presented/dropped/anchor sequences, documenting the derivation in the test comment.

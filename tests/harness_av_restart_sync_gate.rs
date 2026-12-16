@@ -13,6 +13,8 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+#[path = "support/capture_tools.rs"]
+mod capture_tools;
 #[path = "support/temp_path.rs"]
 mod temp_path;
 use temp_path::TempPath;
@@ -31,7 +33,7 @@ fn write_json(name: &str, json: &str) -> TempPath {
     TempPath { path, _dir: dir }
 }
 
-fn run(bin: &str, args: &[&Path]) -> (i32, String) {
+fn run(bin: &Path, args: &[&Path]) -> (i32, String) {
     let out = Command::new(bin)
         .args(args)
         .output()
@@ -42,23 +44,10 @@ fn run(bin: &str, args: &[&Path]) -> (i32, String) {
     )
 }
 
-/// The Rust gate binary source must exist.
-#[test]
-fn av_restart_sync_gate_bin_src_exists() {
-    let path = format!(
-        "{}/src/bin/av-restart-sync-gate.rs",
-        env!("CARGO_MANIFEST_DIR")
-    );
-    assert!(
-        Path::new(&path).exists(),
-        "src/bin/av-restart-sync-gate.rs not found (#137)."
-    );
-}
-
 /// A trusted before/after pair within tolerance MUST exit 0 PASS.
 #[test]
 fn gate_binary_passes_a_healthy_restart() {
-    let bin = env!("CARGO_BIN_EXE_av-restart-sync-gate");
+    let bin = &capture_tools::tool("av-restart-sync-gate");
     let before = write_json(
         "before-healthy",
         r#"{"av_offset_ms": -70.2, "matched": 32, "mad_ms": 8.0}"#,
@@ -82,7 +71,7 @@ fn gate_binary_passes_a_healthy_restart() {
 /// exit 1 FAIL (never silently pass).
 #[test]
 fn gate_binary_fails_the_reported_200ms_drift() {
-    let bin = env!("CARGO_BIN_EXE_av-restart-sync-gate");
+    let bin = &capture_tools::tool("av-restart-sync-gate");
     let before = write_json(
         "before-drift",
         r#"{"av_offset_ms": -70.0, "matched": 32, "mad_ms": 8.0}"#,
@@ -106,7 +95,7 @@ fn gate_binary_fails_the_reported_200ms_drift() {
 /// and is reported as UNKNOWN, not a silent pass.
 #[test]
 fn gate_binary_never_passes_an_untrustworthy_measurement() {
-    let bin = env!("CARGO_BIN_EXE_av-restart-sync-gate");
+    let bin = &capture_tools::tool("av-restart-sync-gate");
     let before = write_json(
         "before-untrusted",
         r#"{"av_offset_ms": -70.0, "matched": 1, "mad_ms": 8.0}"#,
@@ -129,7 +118,7 @@ fn gate_binary_never_passes_an_untrustworthy_measurement() {
 /// An explicit tolerance override (3rd positional arg) is honoured.
 #[test]
 fn gate_binary_honours_explicit_tolerance_override() {
-    let bin = env!("CARGO_BIN_EXE_av-restart-sync-gate");
+    let bin = &capture_tools::tool("av-restart-sync-gate");
     let before = write_json(
         "before-tol",
         r#"{"av_offset_ms": 0.0, "matched": 32, "mad_ms": 8.0}"#,
@@ -157,7 +146,7 @@ fn gate_binary_honours_explicit_tolerance_override() {
 /// Missing file / malformed JSON fails closed (exit 2), never silently passes.
 #[test]
 fn gate_binary_missing_file_fails_closed() {
-    let bin = env!("CARGO_BIN_EXE_av-restart-sync-gate");
+    let bin = &capture_tools::tool("av-restart-sync-gate");
     let missing = PathBuf::from("/tmp/does-not-exist-av-restart-sync-gate.json");
     let after = write_json(
         "after-for-missing",
@@ -172,7 +161,7 @@ fn gate_binary_missing_file_fails_closed() {
 
 #[test]
 fn gate_binary_too_few_args_fails_closed() {
-    let bin = env!("CARGO_BIN_EXE_av-restart-sync-gate");
+    let bin = &capture_tools::tool("av-restart-sync-gate");
     let out = Command::new(bin).output().expect("spawn");
     assert_eq!(
         out.status.code().expect("exit code"),
@@ -186,7 +175,7 @@ fn gate_binary_too_few_args_fails_closed() {
 /// unambiguous value must still gate (robustness, not a spurious exit-2).
 #[test]
 fn gate_binary_accepts_float_encoded_matched() {
-    let bin = env!("CARGO_BIN_EXE_av-restart-sync-gate");
+    let bin = &capture_tools::tool("av-restart-sync-gate");
     let before = write_json(
         "before-floatmatched",
         r#"{"av_offset_ms": -70.0, "matched": 32.0, "mad_ms": 8.0}"#,

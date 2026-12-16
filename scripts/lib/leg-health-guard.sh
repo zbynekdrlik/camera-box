@@ -15,7 +15,7 @@
 # preflight never looks at:
 #   * vstack:av/capture/src/capture_stall.rs  -> `#707 V4L2 capture DEQUEUE STALL: N.Nms ...` (the blocking
 #     VIDIOC_DQBUF itself stalled -> a capture-device/driver/USB fault)
-#   * src/emit_skip_log.rs  -> `#707 genlock emit-gate SKIPPED boundaries in N gate call(s)
+#   * vstack:cambox/src/emit_skip_log.rs  -> `#707 genlock emit-gate SKIPPED boundaries in N gate call(s)
 #     totalling M boundary interval(s) ...` (frames that were never emitted)
 #   * kernel uvcvideo       -> `uvcvideo ...: Non-zero status (-71) in video completion handler`
 #     (-EPROTO -> a USB protocol error ON THE WIRE: grabber/cable/port electrically defective)
@@ -85,7 +85,7 @@
 leg_health_dequeue_stall_grep_pattern() { echo '#707 V4L2 capture DEQUEUE STALL'; }
 
 # HARD-fail signal (NEW #1133): sustained CAPTURE FRAME LOSS, derived from the `Streaming:` report
-# the appliance already logs every ~5s (src/main.rs): `Streaming: <e> fps emitted / <c> fps captured
+# the appliance already logs every ~5s (vstack:cambox/src/main.rs): `Streaming: <e> fps emitted / <c> fps captured
 # (<N> sent, <M> captured, <K> capture-dropped, <C> corrupted)`. N=emit_count (the genlock SEND
 # cadence — what the output demanded), M=frame_count (frames actually captured from the device); when
 # capture drops frames the emit gate repeats to fill, so per-window LOST = max(0, N-M) is exactly the
@@ -95,7 +95,7 @@ leg_health_dequeue_stall_grep_pattern() { echo '#707 V4L2 capture DEQUEUE STALL'
 # non-genlock `Streaming: <c> fps (<f> frames, ...)` form has no ` sent, ` and never matches.
 leg_health_streaming_grep_pattern() { echo 'Streaming:.*[0-9]+ sent, [0-9]+ captured'; }
 
-# HARD-fail signal 2: the rate-limited emit-gate skip aggregate (src/emit_skip_log.rs). Anchors on
+# HARD-fail signal 2: the rate-limited emit-gate skip aggregate (vstack:cambox/src/emit_skip_log.rs). Anchors on
 # the "#707 genlock emit-gate SKIPPED boundaries" head so it matches the #752 aggregate line
 # regardless of the events/total numbers that follow.
 leg_health_emit_skip_grep_pattern() { echo '#707 genlock emit-gate SKIPPED boundaries'; }
@@ -105,7 +105,7 @@ leg_health_emit_skip_grep_pattern() { echo '#707 genlock emit-gate SKIPPED bound
 # variable bus-id between "uvcvideo" and "Non-zero status" with `.*`.
 leg_health_eproto_grep_pattern() { echo 'uvcvideo.*Non-zero status'; }
 
-# REPORT-ONLY signal: the periodic emit-1s/cap-1s bucket dump (src/main.rs). Used only to surface a
+# REPORT-ONLY signal: the periodic emit-1s/cap-1s bucket dump (vstack:cambox/src/main.rs). Used only to surface a
 # sustained capture over-rate (never to abort — see the file header's HONEST NUANCE).
 leg_health_cap1s_grep_pattern() { echo '#707 emit-1s:.*cap-1s:'; }
 

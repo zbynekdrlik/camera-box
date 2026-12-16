@@ -1,6 +1,5 @@
 ---
 paths:
-  - "src/program_render_audit.rs"
   - "vendor/obs-studio/libobs/obs-video.c"
 ---
 
@@ -11,9 +10,9 @@ cam→canvas→scanout path — keep them straight when diagnosing a stutter/jum
 
 | Marker | Emitter | What it measures |
 |---|---|---|
-| `genlock-fifo audit '<src>'` | `obs-source.c` (per input) | receive-side NDI FIFO: received/consumed/holds/dropped_due/relocks/underruns (`src/jitter_audit.rs`) |
-| `multiview-audit:` | `obs-display.c render_display()` (per throttleable projector, `divisor>1`) | MONITORING-surface render cadence (`src/mv_audit.rs`, #771) |
-| `program-render-audit:` | `obs-video.c obs_graphics_thread_loop()` (once, ~5s) | **PROGRAM output** render cadence: `render_fps target_fps avg_frame_ms lagged total` (`src/program_render_audit.rs`, #1029) |
+| `genlock-fifo audit '<src>'` | `obs-source.c` (per input) | receive-side NDI FIFO: received/consumed/holds/dropped_due/relocks/underruns (`vstack:cambox/src/jitter_audit.rs`) |
+| `multiview-audit:` | `obs-display.c render_display()` (per throttleable projector, `divisor>1`) | MONITORING-surface render cadence (`vstack:cambox/src/mv_audit.rs`, #771) |
+| `program-render-audit:` | `obs-video.c obs_graphics_thread_loop()` (once, ~5s) | **PROGRAM output** render cadence: `render_fps target_fps avg_frame_ms lagged total` (`vstack:cambox/src/program_render_audit.rs`, #1029) |
 
 The three markers are **mutually non-substring**, so each parser family runs over one log
 independently — a new marker MUST keep that property.

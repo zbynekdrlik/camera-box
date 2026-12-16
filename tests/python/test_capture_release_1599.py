@@ -168,15 +168,15 @@ PIN = "CAPTURE_RELEASE_TAG=v1.9.0\nCAPTURE_RELEASE_COMMIT=%s\n" % COMMIT
 
 
 def _main_pin(work):
-    r = bash('. "$1"; read_main_cargo_version', work / "scripts/camera-box-version-gate.sh")
+    r = bash('. "$1"; read_main_capture_version', work / "scripts/camera-box-version-gate.sh")
     assert r.returncode == 0, r.stderr
     return r.stdout.strip()
 
 
-def test_the_gate_reads_mains_pin_and_an_older_mains_cargo_toml(tree):
+def test_the_gate_reads_mains_pin_and_never_its_cargo_toml(tree):
     work, commit = tree
     commit(cargo=CARGO)
-    assert _main_pin(work) == "1.8.36"
+    assert _main_pin(work) == "", "a main without the pin file is UNKNOWN"
     commit(pin=PIN)
     assert _main_pin(work) == "1.9.0"
     commit(pin="CAPTURE_RELEASE_TAG=latest\n")
@@ -185,11 +185,12 @@ def test_the_gate_reads_mains_pin_and_an_older_mains_cargo_toml(tree):
 
 def test_the_rig_accepts_mains_build_and_the_candidates(tree):
     work, commit = tree
-    commit(cargo=CARGO)
+    older = PIN.replace("v1.9.0", "v1.8.9")
+    commit(cargo=CARGO, pin=older)
     body = '. "$1"; _rig_pin_camera_box_accept "$2"'
     lib = LIB / "rig-pin-conformance.sh"
     (work / "scripts/capture-release.pin").write_text(PIN)
-    assert bash(body, lib, work).stdout.split() == ["1.8.36", "1.9.0"]
+    assert bash(body, lib, work).stdout.split() == ["1.8.9", "1.9.0"]
     commit(pin=PIN)
     assert bash(body, lib, work).stdout.split() == ["1.9.0"]
 

@@ -814,7 +814,7 @@ outside dstack's slots 4440-4471, and a leg VBAN sender on a Dante box. A box wi
   `scripts/lib/strih-dante-leg-filter.sh`. Every dstack device binds fixed ports from its slot (dstack >=
   0.6.117: slot k receives on 29800+64k..+31, sends from the next 32), so the file names no device.
   - **A test fixture never types the leg-filter tag** (the strih-snv deploy tests' file:// mirror read a literal v0.6.119 and broke CI at the v0.6.129 bump, run 43584925476): it reads `DSTACK_LEG_FILTER_TAG` from the pin.
-  - **The pin** `scripts/dstack-leg-filter.pin`: the tag (v0.6.141, issue 1531: + the query-only cap of 10/s before the 50/s mDNS out limit, dstack#288 step 2; v0.6.129 issue 1524 added the 50/s), its COMMIT (355aaf74 for v0.6.141; read
+  - **The pin** `scripts/dstack-leg-filter.pin`: the tag (v0.6.299, issue 1618, dstack#609: UDP out only to Dante ports, our answers and DHCP; v0.6.141, issue 1531: + the query-only cap of 10/s before the 50/s mDNS out limit, dstack#288 step 2; v0.6.129 issue 1524 added the 50/s), its COMMIT (c764708e for v0.6.299; read
     `refs/tags/<tag>^{}`: the bare ref is the annotated TAG object, not a commit), the sha256 of `tools/linux/dante-leg.nft` and
     `tools/linux/dante-leg-notrack.nft`. `strih_dante_leg_filter_ensure ROOT` fetches both by the exact tag
     (raw.githubusercontent) into `<tree>/dstack-release/<tag>/` (git-ignored), proves each against the pin,
@@ -841,7 +841,7 @@ outside dstack's slots 4440-4471, and a leg VBAN sender on a Dante box. A box wi
     (`strih_dante_leg_nat_problems`: a masquerade / snat / dnat outside dstack's tables, ufw ENABLED=yes in
     /etc/ufw/ufw.conf -- ufw.service reads active even when disabled -- or an active firewalld) and then
     changes nothing; verify item 9's `(dante-leg) nat` row FAILs it.
-  - **What it admits on the leg:** Dante's ports + the flow range 29800-31847 (incl. PTP 319/320, 4321,
+  - **What it admits on the leg:** Dante's ports + the flow range 29800-31879 (incl. PTP 319/320, 4321,
     4440-4486, 5353, 8700-8708, 8800-8831, 14336-14591), the multicast groups, mDNS answers to the ephemeral
     ports, DHCP answers, icmp/igmp, ssh + the MCP agent (22, 8092: issue 1517 covered), established
     replies; everything else dropped. Out: established, udp/icmp/igmp, tcp to 22/8092.

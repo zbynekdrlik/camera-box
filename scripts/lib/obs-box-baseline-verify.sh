@@ -301,6 +301,12 @@ echo "x_core=$(if [ -n "$(journalctl -b -q --no-pager -o cat -n 1 _PID=1 2>/dev/
         | grep -oE 'Process [0-9]+ \(Xorg\) of user [0-9]+ (terminated abnormally|dumped core)' \
         | grep -oE '^Process [0-9]+' | sort -u | wc -l
 fi)"
+# issue 1424: why the last X start aborted = the first error of the previous X log, when that log ends in an
+# abort (the missing boot-time DRM node is in every log here, so it is never the reason).
+_xo="${OBS_BOX_XORG_OLD_LOG:-/var/log/Xorg.0.log.old}"
+echo "x_abort=$(if grep -aq "Server terminated with error" "$_xo" 2>/dev/null; then
+    LC_ALL=C sed -nE "s/^\[ *[0-9.]+\] \(EE\) (.*[^ ]) *$/\1/p" "$_xo" | grep -avF "open /dev/dri/" | head -n 1
+fi)"
 echo "gdm3=$(pkg gdm3)"
 echo "gnome_shell=$(pkg gnome-shell)"
 echo "pyws=$(pkg python3-websocket)"
@@ -376,7 +382,7 @@ obs_box_baseline_verdict() {
         done
         return 1
     fi
-    local ok tz_verdict
+    local ok tz_verdict why
     # timezone -- issue 1415: the box runs the rig time zone, read off the /etc/localtime link (never
     # timedatectl, whose read-back lies on a read-only root); graded by the ONE rig-timezone.sh verdict.
     # Set by setup step 1 (obs_box_timezone).
@@ -500,7 +506,11 @@ obs_box_baseline_verdict() {
         && [ -n "$(_obs_box_f dm)" ] && [ "$(_obs_box_f dm)" = "$(_obs_box_f dm_lightdm)" ] && [ "$(_obs_box_f autologin)" = 1 ] \
         && [ "$(_obs_box_f gdm3)" != "install ok installed" ] && [ "$(_obs_box_f gnome_shell)" != "install ok installed" ] \
         && [ "$(_obs_box_f gpu_wait)" = 1 ] && [ "$(_obs_box_f dsync_ready)" = 1 ] && [ "$(_obs_box_f x_core)" = 0 ] && ok=1
-    _obs_box_item kiosk "$ok" "lightdm='$(_obs_box_f lightdm)' openbox='$(_obs_box_f openbox)' display-manager=$(_obs_box_f dm) autologin->session=$(_obs_box_f autologin) gdm3='$(_obs_box_f gdm3)' gnome-shell='$(_obs_box_f gnome_shell)' gpu-ready wait installed=$(_obs_box_f gpu_wait) dsync-ready order installed=$(_obs_box_f dsync_ready) Xorg core dumps this boot=$(_obs_box_f x_core)"
+    why=""
+    case "$(_obs_box_f x_core)" in '' | 0) ;; *)
+        why="$(_obs_box_f x_abort)"; why=" last X start abort: ${why:-no reason in the log}" ;;
+    esac
+    _obs_box_item kiosk "$ok" "lightdm='$(_obs_box_f lightdm)' openbox='$(_obs_box_f openbox)' display-manager=$(_obs_box_f dm) autologin->session=$(_obs_box_f autologin) gdm3='$(_obs_box_f gdm3)' gnome-shell='$(_obs_box_f gnome_shell)' gpu-ready wait installed=$(_obs_box_f gpu_wait) dsync-ready order installed=$(_obs_box_f dsync_ready) Xorg core dumps this boot=$(_obs_box_f x_core)${why}"
     # websocket -- python3-websocket installed AND importable by the system python3 (issue 1361): the
     # strih/imag OBS launchers run a websocket scene seeder and strih-obs-start.sh refuses to start OBS
     # without it

@@ -8,6 +8,10 @@ description: >
 
 # Camera-box Ops
 
+**Since issue 1599 the capture program, the probes and their tests live in vstack's `cambox/`.** A
+`vstack:cambox/…` path, `--features probe`, `--lib` or `--bin` command below runs in a vstack clone;
+this repo only pins the release (`.claude/rules/capture-pinned-release.md`).
+
 ## Diagnostika: "multiview nejde plynulo" pri ČISTOM renderi = počítaj dantesync Stepped (2026-07-18)
 
 Operator feel "MV nie je 30fps" while strih GetStats shows a PERFECT render (30.0fps, 0% skips)
@@ -1147,7 +1151,7 @@ here the cam2 painted-tick) in RECORDED order and treats a backward step as an u
 will manufacture THREE phantom gaps from ONE benign swap (`a,a+4,a+2,a+6` instead of
 `a,a+2,a+4,a+6`) — for zero actual loss. `probe::burn_contiguity` was already hardened against
 this for node bursts; the all-cambox painted-tick window check (`recording_segments.rs::
-window_segment`) was not, until #625 (`src/painted_tick_gaps.rs`: sort the DISTINCT present
+window_segment`) was not, until #625 (`vstack:cambox/src/painted_tick_gaps.rs`: sort the DISTINCT present
 values before walking — a monotone-at-the-source counter's sorted order recovers the true
 delivery-order-independent sequence; sorting can never make a genuinely-missing value appear, so a
 real drop is still caught). **Lesson for the next monotone-counter continuity check:** if the
@@ -1202,7 +1206,7 @@ Reinstall a pinned commit via `git+https://github.com/zbynekdrlik/remoteos-mcp.g
 deviation from the negotiated rate for 6 consecutive 5s windows, ~30s) — recovery still needed a
 human/agent to notice the WARN, SSH in, and manually run the USB reset. #663's live finding: that
 manual fix is only TEMPORARY — cam1's ShadowCast 2 recurred the SAME defect within hours, three
-times in one day (2026-07-10). `src/capture_rate_selfheal.rs` closes the loop: the capture loop now
+times in one day (2026-07-10). `vstack:cambox/src/capture_rate_selfheal.rs` closes the loop: the capture loop now
 acts automatically the instant #656's WARN fires.
 
 **Mechanism (fully in-process, no external script):** `systemd/camera-box.service` has no `User=`
@@ -1276,7 +1280,7 @@ live on cam1 (2026-07-11): `/etc/camera-box/config.toml` has no `hostname = "...
 NOT the box's real identity. `capture_rate_health::grabber_model_for_hostname("camera-box")` can
 never match `CAM1`-`CAM6`, so it silently resolves `GrabberModel::Unknown` (the strict 1% floor) on
 EVERY box in the fleet as deployed, defeating the whole #685 recalibration even after the fixed
-binary is running. The FIX (`os_hostname()` in `src/main.rs`, a small `gethostname(2)` wrapper):
+binary is running. The FIX (`os_hostname()` in `vstack:cambox/src/main.rs`, a small `gethostname(2)` wrapper):
 prefer the box's real OS-level hostname (correctly set per-box by `scripts/setup-device.sh` —
 confirmed live: cam1 → `"CAM1"`) over the config-derived value, falling back to config only if the
 syscall itself fails. **Any future feature that needs "which physical box is this" must use
@@ -1351,7 +1355,7 @@ tail): **`dantesync`'s `[PTP] NANO Drift: ...` line, logged ~once per SECOND, fo
 total log volume — roughly 5x camera-box's own routine `Streaming: ...` line at 1/5s). At that
 combined rate the 50MB tmpfs fills in ~4-5 days of uptime with zero external trigger. The
 `ndi_display` "Waiting for display... /dev/fb0" WARN is NOT a contributor — it's already correctly
-throttled to 1 line/30s in `src/ndi_display.rs`.
+throttled to 1 line/30s in `vstack:cambox/src/ndi_display.rs`.
 
 **Health check (run fleet-wide when investigating ANY cam box weirdness — a full log disk can
 cause silent, hard-to-diagnose service instability):**

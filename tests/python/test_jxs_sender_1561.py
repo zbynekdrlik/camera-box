@@ -359,8 +359,8 @@ def _boxes_bind(tmp_path, value):
     d.mkdir()
     for f in BOXES.glob("*.env"):
         t = f.read_text()
-        assert t.count(f"{BIND}=off\n") == 1, (f.name, "every box ships the camera binding off")
-        (d / f.name).write_text(t.replace(f"{BIND}=off\n", f"{BIND}={value}\n"))
+        assert t.count(f"{BIND}=on\n") == 1, (f.name, "every box ships the camera binding on")
+        (d / f.name).write_text(t.replace(f"{BIND}=on\n", f"{BIND}={value}\n"))
     return d
 
 
@@ -371,9 +371,9 @@ def _camera_ip(n):
     return r.stdout
 
 
-def test_every_box_ships_the_camera_binding_off_and_the_switch_closes_the_fact_list():
+def test_every_box_ships_the_camera_binding_on_and_the_switch_closes_the_fact_list():
     for f in sorted(BOXES.glob("*.env")):
-        assert _fact(f.stem, BIND) == "off", f.stem
+        assert _fact(f.stem, BIND) == "on", f.stem
     r = subprocess.run(["bash", "-c", '. "$1/lib/strih-box-facts.sh"\nstrih_box_fact_keys', "h", str(SCRIPTS)],
                        capture_output=True, text=True, timeout=30)
     assert r.returncode == 0 and r.stdout.split()[-1] == BIND, r.stdout[-200:]
@@ -395,13 +395,14 @@ def test_the_switch_is_on_or_off_and_a_bad_value_refuses_to_load(tmp_path, value
         assert want in r.stderr, r.stderr
 
 
-def test_off_gives_the_camera_inputs_no_sender_and_keeps_the_program_binding():
-    r = _render("strih-snv")
+def test_off_gives_the_camera_inputs_no_sender_and_keeps_the_program_binding(tmp_path):
+    off = _boxes_bind(tmp_path, "off")
+    r = _render("strih-snv", off)
     assert r.returncode == 0, r.stderr
     ents = json.loads(r.stdout)["inputs"]
     assert ents and all(e["settings"]["jxs_sender"] == "" for e in ents), ents
     for stream, strih in (("stream-snv", "strih-snv"), ("stream-pp", "strih-pp")):
-        (ent,) = json.loads(_render(stream).stdout)["inputs"]
+        (ent,) = json.loads(_render(stream, off).stdout)["inputs"]
         assert ent["settings"]["jxs_sender"] == _fact(strih, "STRIH_IP"), ent  # the program: bound whatever the fact
 
 
@@ -414,9 +415,10 @@ def test_the_switch_never_moves_the_program_input(tmp_path):
 
 
 def test_off_disarms_a_stale_camera_sender_and_never_touches_the_program(tmp_path):
+    off = _boxes_bind(tmp_path, "off")
     # a box a previous seed armed (each camera bound to its cambox): the launch seed under `off` writes "" (any
     # sender) onto every camera input, so the live filter disarms; the stream's program input is a pure read
-    specs = oji.parse_manifest(_render("strih-snv").stdout)
+    specs = oji.parse_manifest(_render("strih-snv", off).stdout)
     armed = {s.name: (oji.INPUT_KIND, dict(s.settings, jxs_sender=_camera_ip(s.settings["jxs_camera"])))
              for s in specs}
     obs = FakeObs(armed)
@@ -426,7 +428,7 @@ def test_off_disarms_a_stale_camera_sender_and_never_touches_the_program(tmp_pat
         assert obs.inputs[s.name][1]["jxs_sender"] == "", (s.name, lines)
         assert ("SetInputSettings", {"inputName": s.name, "inputSettings": {"jxs_sender": ""}, "overlay": True}) \
             in obs.writes(), obs.writes()
-    pspecs = oji.parse_manifest(_render("stream-snv").stdout)
+    pspecs = oji.parse_manifest(_render("stream-snv", off).stdout)
     (pgm,) = pspecs
     stream = FakeObs({pgm.name: (oji.INPUT_KIND, dict(pgm.settings))})
     lines, ok = oji.bootstrap(stream.rpc, pspecs)
@@ -451,37 +453,40 @@ def _camera_lines(ents, bind, fs=0):
 
 
 def test_off_grades_a_disarmed_camera_input_as_a_note(tmp_path):
-    ents = json.loads(_render("strih-snv").stdout)["inputs"]
+    off = _boxes_bind(tmp_path, "off")
+    ents = json.loads(_render("strih-snv", off).stdout)["inputs"]
     lines = _camera_lines(ents, lambda n: CAMANY.format(t="09:59:59.000", cam=f"cam{n}"), fs=4)
-    rows = _row("strih-snv", _log(tmp_path, *lines))
+    rows = _row("strih-snv", _log(tmp_path, *lines), boxes_dir=off)
     assert len(rows) == len(ents), rows
     for r in rows:
         assert r.startswith("NOTE (jxs-sender)") and "camera sender binding off (fact STRIH_JXS_CAMERA_SENDER_BIND)" in r \
-            and "obs Kamera pick does not write jxs_sender yet" in r, r
+            and "any sender" in r, r
     # no binding line at all (an OBS that never armed one) is the same NOTE
-    rows = _row("strih-snv", _log(tmp_path, *_camera_lines(ents, lambda n: "09:59:59.000: [distroav] other")))
+    rows = _row("strih-snv", _log(tmp_path, *_camera_lines(ents, lambda n: "09:59:59.000: [distroav] other")), boxes_dir=off)
     assert all(r.startswith("NOTE (jxs-sender)") and "binding off" in r for r in rows), rows
 
 
 def test_off_fails_a_camera_input_whose_filter_is_still_armed(tmp_path):
+    off = _boxes_bind(tmp_path, "off")
     # the disarm is graded too: a running OBS that still takes one address only (seeded before the switch) is the
     # black-on-pick risk the switch removes, so it FAILs until the next launch seed disarms it
-    ents = json.loads(_render("strih-snv").stdout)["inputs"]
+    ents = json.loads(_render("strih-snv", off).stdout)["inputs"]
     lines = _camera_lines(ents, lambda n: CAMONLY.format(t="09:59:59.000", cam=f"cam{n}", ip=_camera_ip(n)))
-    rows = _row("strih-snv", _log(tmp_path, *lines))
+    rows = _row("strih-snv", _log(tmp_path, *lines), boxes_dir=off)
     assert all(r.startswith("FAIL (jxs-sender)") and "still takes datagrams only from" in r
                and "camera sender binding off" in r for r in rows), rows
 
 
 def test_off_keeps_grading_the_program_input(tmp_path):
+    off = _boxes_bind(tmp_path, "off")
     log = _log(tmp_path, ONLY.format(t="09:59:59.000", ip=_fact("strih-snv", "STRIH_IP")), *_windows())
-    (row,) = _row("stream-snv", log)
+    (row,) = _row("stream-snv", log, boxes_dir=off)
     assert row.startswith("PASS (jxs-sender) 'JXS PGM src': takes datagrams only from "), row
-    (row,) = _row("stream-snv", _log(tmp_path, ANY.format(t="09:59:59.000"), *_windows()))
+    (row,) = _row("stream-snv", _log(tmp_path, ANY.format(t="09:59:59.000"), *_windows()), boxes_dir=off)
     assert row.startswith("FAIL (jxs-sender) 'JXS PGM src'") and "any sender" in row, row
 
 
-# --- `on` = the camera binding as the lane built it (every test below runs on a copy switched on) ------------------
+# --- `on` = the camera binding as the lane built it (what every box ships since obs v0.4.86) ------------------
 
 def test_on_binds_every_strih_camera_input_to_its_cambox(tmp_path):
     on = _boxes_bind(tmp_path, "on")
@@ -552,7 +557,7 @@ def test_on_a_live_pick_that_kept_its_own_sender_fails_naming_the_pick(tmp_path)
     rows = _row("strih-snv", log, boxes_dir=on)
     assert rows[0].startswith(f"FAIL (jxs-sender) 'JXS cam{a} src': the running OBS takes datagrams from "
                               f"{_camera_ip(a)}, not only from {_camera_ip(b)} (it shows the operator's pick CAM{b}"), rows
-    assert "a LIVE Kamera pick stays black" in rows[0], rows
+    assert "an obs before v0.4.86 leaves a Kamera pick black" in rows[0], rows
 
 
 def test_the_summarys_sender_mode_appends_foreign_binding_and_camera(tmp_path):

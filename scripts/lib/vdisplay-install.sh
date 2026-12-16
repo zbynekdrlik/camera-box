@@ -5,8 +5,8 @@
 #
 # scripts/lib/vdisplay-install.sh -- issue 1598: vstack's vdisplay (vstack#51: one NDI source's picture on an
 # HDMI output through KMS, its sound on an ALSA PCM, a standalone root service on :8790) onto ONE plain Linux
-# media box (the first: mediabox-besiedka-snv): a read-WRITE root, so no rw window; a read-only root is refused by
-# name here. A camera box has its own program (scripts/lib/vdisplay-cambox.sh) on the same pin, settings table,
+# media box (the first: mediabox-besiedka-snv). On a read-only root (issue 1615) every write goes through one lazily
+# opened window (ro_window_lazy_defs), closed before every start. A camera box has its own program (scripts/lib/vdisplay-cambox.sh) on the same pin, settings table,
 # config writer and PCM pick. The CLI is scripts/vdisplay-install.sh.
 #
 # What a declared box shows: its row of scripts/vdisplay-screens.txt (vdisplay_screen_row). Whether it runs
@@ -28,7 +28,7 @@
 # PCM), the NDI runtime, the PCM, the binary, the unit, the config, enable + (re)start. Every step reads
 # first and writes only what differs, so a second apply changes nothing (`RESULT-BOX: changed=none`).
 #
-# --audio auto picks the connector's own HDMI PCM by the issue-1424 rule (src/drm_output_audio_match.rs):
+# --audio auto picks the connector's own HDMI PCM by the issue-1424 rule (vstack:cambox/src/drm_output_audio_match.rs):
 # the connector's EDID (sysfs) bytes 8..11 == one HDMI PCM's ELD (ALSA control iface=PCM,name=ELD) bytes
 # 16..19; exactly one match, never a guess. The id written is alsa-lib's `hdmi:CARD=<id>,DEV=<k>`
 # (cards/HDA-Intel.conf: hdmi.0..4 = PCM devices 3,7,8,9,10), the plugin that also turns that PCM's
@@ -41,6 +41,10 @@
 if ! declare -F ro_root_mount_mode >/dev/null; then
   # shellcheck source=scripts/lib/ro-root.sh
   . "${BASH_SOURCE[0]%/*}/ro-root.sh"
+fi
+if ! declare -F ro_window_lazy_defs >/dev/null; then
+  # shellcheck source=scripts/lib/ro-window.sh
+  . "${BASH_SOURCE[0]%/*}/ro-window.sh"
 fi
 if ! declare -F ndi_runtime_version_matches_pin >/dev/null; then
   # shellcheck source=scripts/lib/ndi-provision.sh
@@ -430,12 +434,14 @@ PROG
     ndi_runtime_install_cmds "$peer" "$pw" root "${VDISPLAY_INSTALL_ROOT:-}${VDISPLAY_NDI_DIR}"
     printf '}\n'
   done
+  ro_window_lazy_defs "issue 1615" "\$(hostname)" "vdisplay was NOT started." \
+    "find the writer above, stop it, remount ro until findmnt reads ro, then run scripts/vdisplay-install.sh again"
   cat <<'PROG'
 fail() { echo "FAIL: [issue 1598] $*" >&2; exit 1; }
 _vd_sha() { local s; s="$(sha256sum "$1" 2>/dev/null)" || return 0; printf '%s\n' "${s%% *}"; }
 _vd_box="$(hostname 2>/dev/null || echo 'this box')"
 _vd_tmp="$(mktemp -d "${TMPDIR:-/tmp}/vdisplay-install.XXXXXX")"
-trap 'rm -rf -- "$_vd_tmp"' EXIT
+trap '_vd_rc=$?; rm -rf -- "$_vd_tmp"; rw_end "$_vd_rc"' EXIT
 _vd_changed=""
 echo "== vdisplay $_vd_tag on $_vd_box: screen $_vd_conn <- '$_vd_src', audio $_vd_audio, cpus ${_vd_cpus:-all}, bandwidth $_vd_bw (issue 1598) =="
 
@@ -444,9 +450,12 @@ echo "== vdisplay $_vd_tag on $_vd_box: screen $_vd_conn <- '$_vd_src', audio $_
 _vd_mode="$(ro_root_mount_mode "$(findmnt -no OPTIONS / 2>/dev/null || awk '$2=="/"{print $4; exit}' /proc/mounts 2>/dev/null || true)")"
 case "$_vd_mode" in
   rw) echo "CHECK root: read-write" ;;
-  ro) fail "the root of $_vd_box is mounted READ-ONLY (a cambox-style appliance): this path opens no rw window and never writes there; a camera box is installed by name (--box cam5) -- nothing was written" ;;
+  ro) echo "CHECK root: read-only, writes go through a window (issue 1615)" ;;
   *) fail "the root mount of $_vd_box reads neither rw nor ro (findmnt -no OPTIONS /): refused -- nothing was written" ;;
 esac
+RW_ROOT="$_vd_mode"
+[ ! -e "$_vd_root/etc/systemd/system/camera-box.service" ] \
+  || fail "$_vd_box is a camera box: its HDMI and its cores have their own program, install it by name (--box cam5) -- nothing was written"
 _vd_arch="$(uname -m)"
 [ "$_vd_arch" = x86_64 ] || fail "$_vd_box is $_vd_arch: the pinned asset $_vd_asset runs on x86_64 only -- nothing was written"
 command -v systemctl >/dev/null 2>&1 || fail "no systemctl on $_vd_box (vdisplay ships a systemd unit) -- nothing was written"
@@ -490,6 +499,7 @@ for _vd_p in $_vd_packages; do
 done
 if [ -n "$_vd_need" ]; then
   echo "STEP packages: apt-get install$_vd_need"
+  rw_open
   # shellcheck disable=SC2086 # the package list splits on purpose
   if ! DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends $_vd_need </dev/null; then
     echo "  apt-get install failed: apt-get update, then once more"
@@ -502,10 +512,12 @@ else
   echo "CHECK packages: installed ($_vd_packages)"
 fi
 if ! systemctl is-enabled --quiet avahi-daemon.service 2>/dev/null; then
+  rw_open
   systemctl enable avahi-daemon.service || fail "systemctl enable avahi-daemon failed on $_vd_box (NDI finds its sources over mDNS)"
   _vd_changed="$_vd_changed avahi-enabled"
 fi
 if ! systemctl is-active --quiet avahi-daemon.service 2>/dev/null; then
+  rw_close
   systemctl start avahi-daemon.service || fail "systemctl start avahi-daemon failed on $_vd_box (NDI finds its sources over mDNS)"
   _vd_changed="$_vd_changed avahi-started"
 fi
@@ -517,6 +529,8 @@ esac
 _vd_ndir="$_vd_root$_vd_ndi_rel"
 if [ ! -e "$_vd_ndir/libndi.so.6" ]; then
   echo "STEP ndi: no $_vd_ndi_rel/libndi.so.6 -> the fleet runtime from a cambox peer (setup-device's peer order, the shared ndi-runtime recipe)"
+  rw_open
+  rw_holder vdisplay.service
   _vd_ndi_ok=0
   _vd_tried=""
   _vd_n=0
@@ -567,6 +581,8 @@ else
   chmod 0755 "$_vd_tmp/vdisplay"
   _vd_ver="$("$_vd_tmp/vdisplay" --version 2>&1)" || fail "the downloaded vdisplay does not start on $_vd_box: $_vd_ver -- vdisplay was not installed"
   [ "$_vd_ver" = "vdisplay ${_vd_tag#v}" ] || fail "the downloaded vdisplay says '$_vd_ver', not 'vdisplay ${_vd_tag#v}' -- vdisplay was not installed"
+  rw_open
+  rw_holder vdisplay.service
   install -D -m 0755 "$_vd_tmp/vdisplay" "$_vd_bin" || fail "install of $_vd_bin_rel failed on $_vd_box"
   _vd_changed="$_vd_changed binary"
 fi
@@ -584,6 +600,7 @@ else
     || fail "sha256 mismatch for $_vd_unit_asset $_vd_tag on $_vd_box: downloaded $_vd_got, the pin says $_vd_unit_sha -- the unit was not installed"
   grep -Fqx -- "$_vd_execstart" "$_vd_tmp/vdisplay.service" \
     || fail "the pinned unit's ExecStart is not '$_vd_execstart' (where this installer writes the config and reads the API): move scripts/lib/vdisplay-install.sh with the pin"
+  rw_open
   install -D -m 0644 "$_vd_tmp/vdisplay.service" "$_vd_unit" || fail "install of $_vd_unit_rel failed on $_vd_box"
   systemctl daemon-reload || fail "systemctl daemon-reload failed on $_vd_box"
   _vd_changed="$_vd_changed unit"
@@ -597,6 +614,7 @@ if cmp -s "$_vd_tmp/vdisplay.json" "$_vd_cfg"; then
 else
   echo "STEP config: $_vd_cfg_rel"
   sed 's/^/  /' "$_vd_tmp/vdisplay.json"
+  rw_open
   mkdir -p "${_vd_cfg%/*}"
   install -m 0644 "$_vd_tmp/vdisplay.json" "$_vd_cfg.new" || fail "writing $_vd_cfg_rel failed on $_vd_box"
   mv -f "$_vd_cfg.new" "$_vd_cfg" || fail "writing $_vd_cfg_rel failed on $_vd_box"
@@ -605,12 +623,15 @@ fi
 
 # --- 8. the service: enabled, (re)started only when its binary, unit, config or runtime changed ---
 if ! systemctl is-enabled --quiet vdisplay.service 2>/dev/null; then
+  rw_open
   systemctl enable vdisplay.service || fail "systemctl enable vdisplay.service failed on $_vd_box"
   _vd_changed="$_vd_changed enabled"
 fi
+rw_close
 case " $_vd_changed " in
   *" binary "* | *" unit "* | *" config "* | *" ndi-runtime "*)
     echo "STEP service: restart vdisplay.service"
+    RW_STOPPED=""
     systemctl restart vdisplay.service || fail "systemctl restart vdisplay.service failed on $_vd_box"
     ;;
   *)

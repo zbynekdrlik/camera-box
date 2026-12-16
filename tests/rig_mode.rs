@@ -396,7 +396,7 @@ fn test_mode_painter_stamps_wall_clock_1312() {
 /// capture+emit too). It installs a TRANSIENT systemd drop-in that sets
 /// `Environment=CAMERA_BOX_NO_DISPLAY=1` (#528: the HDMI cameraman preview is unconditional now,
 /// so a bare/plain ExecStart no longer means "no display thread" — this dedicated env-var opt-out
-/// is what src/main.rs checks first), reloads + restarts, then WAITS until fb0 is actually free
+/// is what vstack:cambox/src/main.rs checks first), reloads + restarts, then WAITS until fb0 is actually free
 /// (fbdev teardown is async), failing loud if it stays held. Display output is the ONLY thing that
 /// grabs fb0; capture (/dev/video0) + NDI emit do not.
 #[test]
@@ -424,7 +424,7 @@ fn test_mode_frees_fb0_via_no_display_dropin_not_full_stop() {
     assert!(
         p.contains("echo 'Environment=CAMERA_BOX_NO_DISPLAY=1'"),
         "#528: the drop-in must set Environment=CAMERA_BOX_NO_DISPLAY=1 (the display-thread \
-         opt-out src/main.rs checks first). Got:\n{p}"
+         opt-out vstack:cambox/src/main.rs checks first). Got:\n{p}"
     );
     assert!(
         p.contains("systemctl daemon-reload") && p.contains("systemctl restart camera-box"),
@@ -500,7 +500,7 @@ fn test_mode_fails_loud_when_painter_binary_absent() {
 }
 
 /// #420: the QPSK audio-marker emitter is a THREAD inside the SAME `frame-probe --paint-only`
-/// process (src/probe/qpsk_emit.rs) — not a separate process — so TEST mode must launch the
+/// process (vstack:cambox/src/probe/qpsk_emit.rs) — not a separate process — so TEST mode must launch the
 /// painter WITH `--audio-marker` (+ device/cadence/log) or no marker is ever emitted at all. Live
 /// evidence (#420): rig TEST mode started only `--paint-only --dual-qr` (video), no audio flags,
 /// so the whole A/V-sync measurement was silently unmeasured (no marker in the recording).
@@ -674,7 +674,7 @@ fn event_mode_stops_via_pidfile_restores_display() {
 }
 
 /// #420: EVENT mode needs NO separate step to stop the QPSK audio marker — it is a THREAD inside
-/// the same `frame-probe --paint-only` process TEST mode launches (src/probe/qpsk_emit.rs), so
+/// the same `frame-probe --paint-only` process TEST mode launches (vstack:cambox/src/probe/qpsk_emit.rs), so
 /// killing that one process (already covered above: pidfile kill + `pkill -x frame-probe`) stops
 /// BOTH the video painter and the audio marker together. This test locks that invariant so a
 /// future split of the emitter into its own process/service does not silently leave it running.

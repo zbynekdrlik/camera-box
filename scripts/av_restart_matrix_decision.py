@@ -28,7 +28,7 @@ bounds the soak uses:
   UNKNOWN, `false` fails); a camera burn fails only when measured `false`.
 - A breach always wins over missing evidence.
 
-The two bounds are READ from their Rust sources through `av_soak_decision.load_gate_bounds` (never
+The two bounds are READ from `scripts/av-gate-bounds.env` through `av_soak_decision.load_gate_bounds` (never
 retyped). The matrix verdict:
 
 - one **step** per restart repeat (+ the baseline), from `matrix.tsv`: `measured` -> the window's
@@ -400,7 +400,7 @@ def _cmd_report(a):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description="issue 1367 restart-matrix decision core")
-    ap.add_argument("--repo-root", default=None, help="repo root holding src/*.rs (default: ..)")
+    ap.add_argument("--repo-root", default=None, help="repo root holding scripts/av-gate-bounds.env (default: ..)")
     sub = ap.add_subparsers(dest="cmd", required=True)
     r = sub.add_parser("record", help="append ONE step to matrix.tsv")
     r.add_argument("--tsv", required=True)

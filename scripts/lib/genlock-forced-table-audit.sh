@@ -8,7 +8,7 @@
 # scripts/lib/genlock-forced-table-audit.sh -- #1303 part 4: the REPORT-ONLY per-box-class
 # certified-table AUDIO-parity classifier for the genlock deploy preflight.
 #
-# It is a byte-for-byte bash REPLICA of the canonical Rust table src/genlock_forced_table_audit.rs
+# It is a byte-for-byte bash REPLICA of the canonical Rust table vstack:cambox/src/genlock_forced_table_audit.rs
 # (the cg-chain-verify.sh shell-replica-pinned-to-Rust idiom); tests/genlock_forced_table_audit_1303.rs
 # pins the two together over a fixed vector set so they can never drift. Given a box class and a
 # `name<TAB>ndi_audio<TAB>yuv_range<TAB>yuv_colorspace` TSV on stdin (enumerated over OBS-WS by the

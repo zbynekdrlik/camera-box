@@ -190,6 +190,7 @@ scripts/obs_box_stream_profile.py
 scripts/obs_fleet_table.py
 scripts/obs_jxs_inputs.py
 scripts/obs_phase2.py
+scripts/power-cut.sh
 scripts/program_audio.py
 scripts/program_audio_capture.py
 scripts/program_audio_cg.py
@@ -202,6 +203,7 @@ scripts/program_audio_ndi_url.py
 scripts/program_audio_sampler.py
 scripts/program_audio_vban.py
 scripts/qpsk_guard_shim.cpp
+scripts/rig-awake.sh
 scripts/rig_lease_trust.py
 scripts/rig_serve_files.py
 scripts/setup-imag.sh
@@ -230,6 +232,7 @@ scripts/vdisplay_readback.py
 scripts/verify-device.sh
 scripts/youtube_leg_proc.py
 scripts/youtube_leg_ticks.py
+systemd/99-rig-awake.rules
 systemd/bkshading-panel-app.service
 systemd/cambox-egress-pacing.service
 systemd/companion-satellite.service
@@ -240,7 +243,9 @@ systemd/intercom-tray.service
 systemd/mediabox-status.service
 systemd/mediabox-status.sysusers
 systemd/obs-box-cpu-latency.service
+systemd/power-cut.service
 systemd/program-audio-sampler.strih-snv.service
+systemd/rig-awake.service
 systemd/strih-browser-keeper.service
 systemd/strih-display-watch.service
 systemd/strih-satellite-watch.service

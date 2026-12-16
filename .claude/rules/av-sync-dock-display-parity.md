@@ -1,6 +1,5 @@
 ---
 paths:
-  - "src/av_sync_dock.rs"
   - "vendor/av-sync-dock/src/camera-box-audio.hpp"
   - "tests/av_sync_dock_pairing_recover_1153.rs"
   - "vendor/av-sync-dock/src/camera-box-channel-pick.hpp"
@@ -9,7 +8,7 @@ paths:
 # A/V-sync dock display: Rust↔C++ parity seam, which box it locks on, residual pairing
 
 ## The dock's display math is a Rust↔C++ PARITY-MIRRORED VALUE seam — never change the value one-sided
-`dock_lock_display_offset_ms` / `dock_latency_display_ms` in `src/av_sync_dock.rs` are byte-for-byte
+`dock_lock_display_offset_ms` / `dock_latency_display_ms` in `vstack:cambox/src/av_sync_dock.rs` are byte-for-byte
 mirrored by `cb_dock_lock_display_offset_ms` / `cb_dock_latency_display_ms` in
 `vendor/av-sync-dock/src/camera-box-audio.hpp` (the deployed dock is C++; it can't be rig-verified in
 CI). `obs:tests/vendored/tests/av_sync_dock_cpp_mirror_gate.rs` compiles the header standalone with

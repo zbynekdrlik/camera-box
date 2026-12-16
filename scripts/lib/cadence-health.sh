@@ -15,9 +15,9 @@
 # DUPLICATION delivers a genuine 60 NDI frames/s -- so the canonical figures are all clean. The ONE
 # per-source signal that reflects the true NDI DELIVERY rate is the genlock-fifo `received=`
 # cumulative counter on the receiver (strih, for camera inputs): a camera genuinely delivering
-# 50/43 fps advances `received=` at 50/43 per second. The dev1-side watchdog samples the newest
-# `received=` PLUS the audit line's OWN log timestamp per source each pass, PERSISTS them, and turns
-# two consecutive samples into a measured fps -- this lib is the pure kernel of that turn.
+# 50/43 fps advances `received=` at 50/43 per second. scripts/rig-health-audit.py turns two of those
+# lines into a measured fps with cadence_measure_fps. The dev1-side watchdog reads the camera's own
+# frame counter instead since issue 1567 (cadence_measure_counter_fps); both are graded alike.
 #
 # THE LOAD-BEARING DECISION -- the issue-797 "phantom 50.1 fps" avoidance: the rate's numerator
 # (received delta) AND its denominator (elapsed seconds) BOTH come from the SAME two matched audit
@@ -88,6 +88,21 @@ cadence_measure_fps() {
       adv = (dr > 0) ? 1 : 0;
       printf "fps=%.3f window_s=%.3f advanced=%d\n", dr / w, w, adv;
     }'
+}
+
+# cadence_measure_counter_fps <prev_epoch> <prev_frames> <curr_epoch> <curr_frames>
+#   -> the same output and the same "unmeasurable" cases as cadence_measure_fps, for a counter whose
+#      page carries a dated time (unix seconds; issue 1567, a camera's :8896/video.json): no midnight
+#      wrap, so a time that went back is unmeasurable too.
+cadence_measure_counter_fps() {
+  local v
+  for v in "${1:-}" "${2:-}" "${3:-}" "${4:-}"; do
+    case "$v" in '' | *[!0-9]*) printf 'fps= window_s= advanced=\n'; return 0 ;; esac
+  done
+  LC_ALL=C awk -v w="$(($3 - $1))" -v d="$(($4 - $2))" -v maxw="${CADENCE_MAX_WINDOW_S:-21600}" 'BEGIN{
+    if (d < 0 || w <= 0 || w > maxw + 0) { print "fps= window_s= advanced="; exit 0 }
+    printf "fps=%.3f window_s=%.3f advanced=%d\n", d / w, w, (d > 0) ? 1 : 0;
+  }'
 }
 
 # cadence_classify <fps> <window_s> <advanced 0|1> <expected_fps> <tolerance_fps> <min_window_s>

@@ -254,7 +254,7 @@ def test_the_shim_runs_the_dock_decoder_with_the_rig_parameters(decoder):
     assert re.search(r"pub const CARRIER_HZ_DEFAULT: u32 = 442;", rs)
     m = re.search(r"# qpsk-params sr=(\d+) carrier=(\d+) c=(\d+)", rs)
     assert (int(m.group(1)), int(m.group(2)), int(m.group(3))) == (48000, 442, 1)
-    dock = (_ROOT / "src" / "av_sync_dock.rs").read_text(encoding="utf-8")
+    dock = vstack_src.cambox("src/av_sync_dock.rs")
     assert re.search(r"pub const DOCK_QPSK_THRESHOLD: f64 = 0\.35;", dock)
 
 

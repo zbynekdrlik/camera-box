@@ -7,7 +7,7 @@ retention ran there: ``scripts/strih-recordings-retention.sh`` refused every lin
 
 This part adds the Linux executor to the SAME wrapper:
 
-  * ``--local-sweep`` -- a bash port of the canonical pure decision ``src/recordings_retention.rs``
+  * ``--local-sweep`` -- a bash port of the canonical pure decision ``vstack:cambox/src/recordings_retention.rs``
     ``plan()`` (the OBS-timestamp allowlist, the 1 GiB production-size floor, then newest-N UNION
     younger-than-D), run on the current machine over a record dir (``--record-dir``, or resolved from
     the box's active OBS profile). DRY-RUN by default; ``--execute`` deletes ONLY the DELETE set.
@@ -30,10 +30,11 @@ import subprocess
 import tempfile
 # issue 1584: the SNV boxes' addresses are read from their facts (the renumber), never typed here.
 from snv_facts_1584 import STREAM_SNV as STREAM, STRIH_SNV as STRIH  # noqa: E402
+import vstack_src  # noqa: E402
 
 _ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 REC = os.path.join(_ROOT, "scripts", "strih-recordings-retention.sh")
-RS = os.path.join(_ROOT, "src", "recordings_retention.rs")
+RS = str(vstack_src.root() / "cambox" / "src" / "recordings_retention.rs")
 TABLE = os.path.join(_ROOT, "tests", "fixtures", "recordings_retention_parity.tsv")
 
 

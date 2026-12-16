@@ -1,8 +1,6 @@
 ---
 paths:
-  - "src/imag_leg_gate.rs"
   - "scripts/lib/imag-leg-marker.sh"
-  - "src/bin/recording-verdict.rs"
 ---
 
 # imag leg recording verdict — report-only seam + its TWO gating paths (issue 798)
@@ -22,7 +20,7 @@ repeats whole renders during the record window only; "churn, not loss"). So the 
 - **`imag_leg_gate::content_gates_overall_pass()` -> `false` (PER-FRAME CONTENT, REPORT-ONLY):**
   folds the digital-burn contiguity + optical-beat (`imag_content_ok`) AND the per-segment
   `all_cambox_continuity.imag` sweep. Confounded by the observer effect → pending the issue 1143 imag
-  encoder fix (`TODO(#1143)` in `src/imag_leg_gate.rs`), then flip `content_gates_overall_pass` true.
+  encoder fix (`TODO(#1143)` in `vstack:cambox/src/imag_leg_gate.rs`), then flip `content_gates_overall_pass` true.
 - **`partial_schema_gate::box_is_report_only` was RENAMED `box_degrades_on_schema_mismatch`** and
   DECOUPLED from the gate flip (unconditionally `true` for imag): a schema-mismatched imag partial
   still DEGRADES (drop the leg + write a verdict from strih+stream) instead of hard-dying, but the
@@ -128,7 +126,7 @@ RED 4th run correctly reds on the uniformity floor at beat-corrected 0.8901 < 0.
 Two of the flip prerequisites are now IMPLEMENTED, both REPORT-ONLY (the content seam
 `content_gates_overall_pass()` STAYS `false` — none of this reds a run):
 
-- **(0) switch-in transient classifier** — `src/switch_in_transient.rs` (pure). The imag
+- **(0) switch-in transient classifier** — `vstack:cambox/src/switch_in_transient.rs` (pure). The imag
   per-segment sweep classifies each window; a window whose failure is a switch-in transient (an imag
   NDI-receiver spin-up burst right after the program cut: a SUBSTANTIAL + BOUNDED + DENSE leading
   burn-loss burst that RECOVERS, with the optical stuck explained by the burn transient) is
@@ -206,7 +204,7 @@ fixes landed (both crate-root-pure, default-feature):
    on-imag binary against the local one and re-uploads on a mismatch (identical sha keeps the fast
    skip; `--force-upload` still wins; any unreadable sha re-uploads fail-safe). A schema bump can
    never again leave imag on a stale emitter.
-2. **Merge-side degrade** (`src/partial_schema_gate.rs` seam, called by `run_merge`): a schema-
+2. **Merge-side degrade** (`vstack:cambox/src/partial_schema_gate.rs` seam, called by `run_merge`): a schema-
    mismatched partial for the REPORT-ONLY imag box now DEGRADES — drop it, loud stderr WARNING,
    `full_chain.imag_leg_verified=false` + `full_chain.imag_leg_skip_reason`, verdict computed from
    the remaining strih+stream partials. `classify_load_failure(box, found_schema, expected_schema)`

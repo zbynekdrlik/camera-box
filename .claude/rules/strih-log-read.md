@@ -10,9 +10,7 @@ paths:
   - "scripts/lib/mv-fps-preflight.sh"
   - "scripts/lib/genlock-audit-snapshot.sh"
   - "scripts/mv-fps-alert-watchdog.sh"
-  - "scripts/cadence-alert-watchdog.sh"
   - "scripts/frozen-input-alert-watchdog.sh"
-  - "scripts/ndi-halving-watchdog.sh"
   - "scripts/asio-starve-alert-watchdog.sh"
   - "scripts/rig-health-audit.py"
   - "tests/harness_strih_log_read_1360.rs"
@@ -62,8 +60,8 @@ tail is the `gc (gci …).FullName -Tail N` form sent as `-EncodedCommand` (the 
 
 ## Consumers that watch several boxes (the dev1 watchdogs, issue 1360 part 2)
 
-`cadence-alert` / `ndi-halving` / `asio-starve` `fetch_box_log` and `frozen-input` `probe_received`
-watch a configurable box (`*_BOX` / `*_RECEIVER`, stream by default for three of them). The shape:
+`asio-starve` `fetch_box_log` and `frozen-input` `probe_received`
+watch a configurable box (`*_BOX` / `*_RECEIVER`, stream by default for both). The shape:
 source this reader, and right after the tail count is clamped,
 `if [ "$(strih_log_os "$ip")" = linux ]; then strih_log_tail "$ip" "$SSH_USER" "$SSH_PW" "$_tail" "$SSH_TIMEOUT"; return 0; fi`
 — the Windows boxes keep their own `-EncodedCommand` read BYTE-IDENTICAL (the issue-1259
@@ -76,9 +74,8 @@ it for a knob nobody sets.
 
 Live proof recipe (read-only, allowed while an E2E holds the rig lease — log reads never mutate):
 run each watchdog `--dry-run` with `*_STATE_DIR=<scratch>` (NEVER the real dev1 state dir) and the
-box pointed at strih-snv (`FROZEN_INPUT_RECEIVER='strih|10.77.9.202'`, `NDI_HALVING_RECEIVER=…`
-+ `NDI_HALVING_RIGMODE_CMD=true`), twice — pass 1 is UNKNOWN by design (no prev sample), pass 2 must
-read OK / ADVANCING / HEALTHY. strih-snv carries NO `asrc: source … starved_blocks` lines (the ASIO
+box pointed at strih-snv (`FROZEN_INPUT_RECEIVER='strih|10.77.9.202'`), twice — pass 1 is UNKNOWN by design (no prev sample), pass 2 must
+read ADVANCING. strih-snv carries NO `asrc: source … starved_blocks` lines (the ASIO
 sources live on stream), so asio-starve pointed at strih-snv is honestly UNKNOWN.
 
 ## The python twin (`rig-health-audit.py`, the status-page feeder)

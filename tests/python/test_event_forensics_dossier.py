@@ -1,6 +1,6 @@
 """#707 EVENT-FORENSICS — unit tests for scripts/event-forensics-dossier.py, the pure collector
 that groups already-pulled strih genlock-FIFO-audit lines + per-camera sender journal lines under
-each residual copy/gap event (src/residual_events.rs) by wall-clock second.
+each residual copy/gap event (vstack:cambox/src/residual_events.rs) by wall-clock second.
 
 No SSH/MCP, no real rig logs — every test feeds synthetic log lines / verdict dicts, matching this
 repo's established pure-module test pattern (test_switch_schedule.py, test_e2e_discord_report.py).

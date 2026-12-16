@@ -1,29 +1,31 @@
-//! Issue 1487: the pinned vstack source, read from cargo's git checkout of the tag (root Cargo.toml
-//! depends on its crates, so the whole tag is on disk). `tests/python/vstack_src.py` is the same
-//! lookup for pytest. Use with `#[path = "support/vstack.rs"] mod vstack;`.
+//! The pinned vstack sources, read from cargo's git checkouts (the root Cargo.toml depends on both
+//! tags, so each whole tag is on disk). `tests/python/vstack_src.py` is the same lookup for pytest.
+//! Use with `#[path = "support/vstack.rs"] mod vstack;`.
+//!
+//! Issue 1599: the deployed capture program is the release `scripts/capture-release.pin` names, so
+//! that is the source a script or a vendored file is held to ([`read`], [`cambox`]). The strih OBS
+//! build links its JPEG XS archive from `scripts/vstack-release.pin` ([`ffi_read`], [`ffi_path`]).
 
 #![allow(dead_code)] // each test binary uses part of this file
 
 use std::path::{Path, PathBuf};
 
-/// The repo root of this checkout.
-fn repo() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-}
+const CAPTURE: (&str, &str) = ("scripts/capture-release.pin", "CAPTURE_RELEASE_COMMIT");
+const FFI: (&str, &str) = ("scripts/vstack-release.pin", "VSTACK_RELEASE_COMMIT");
 
-/// The pin file's value of KEY.
-pub fn pin(key: &str) -> String {
-    let p = repo().join("scripts/vstack-release.pin");
-    let text = std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("{}: {e}", p.display()));
-    text.lines()
+/// The value of KEY in the pin file FILE of this checkout.
+pub fn pin(file: &str, key: &str) -> String {
+    let p = Path::new(env!("CARGO_MANIFEST_DIR")).join(file);
+    read_path(&p)
+        .lines()
         .find_map(|l| l.strip_prefix(&format!("{key}=")))
         .unwrap_or_else(|| panic!("no {key} in {}", p.display()))
         .to_string()
 }
 
 /// `<cargo home>/git/checkouts/vstack-<hash>/<short commit>/`, the checkout of the pinned commit.
-pub fn root() -> PathBuf {
-    let commit = pin("VSTACK_RELEASE_COMMIT");
+fn root((file, key): (&str, &str)) -> PathBuf {
+    let commit = pin(file, key);
     let home = std::env::var("CARGO_HOME")
         .map(PathBuf::from)
         .unwrap_or_else(|_| PathBuf::from(std::env::var("HOME").unwrap()).join(".cargo"));
@@ -52,15 +54,24 @@ pub fn root() -> PathBuf {
     );
 }
 
-/// A path inside the pinned tag.
-pub fn path(rel: &str) -> PathBuf {
-    root().join(rel)
+/// The text of a file inside the pinned capture release's tag.
+pub fn read(rel: &str) -> String {
+    read_path(&root(CAPTURE).join(rel))
 }
 
-/// The text of a file inside the pinned tag.
-pub fn read(rel: &str) -> String {
-    let p: PathBuf = path(rel);
-    read_path(&p)
+/// The text of a file of the capture program's crate (`cambox/` in vstack), e.g. `src/run.rs`.
+pub fn cambox(rel: &str) -> String {
+    read_path(&root(CAPTURE).join("cambox").join(rel))
+}
+
+/// A path inside the tag the strih OBS build links.
+pub fn ffi_path(rel: &str) -> PathBuf {
+    root(FFI).join(rel)
+}
+
+/// The text of a file inside the tag the strih OBS build links.
+pub fn ffi_read(rel: &str) -> String {
+    read_path(&ffi_path(rel))
 }
 
 fn read_path(p: &Path) -> String {

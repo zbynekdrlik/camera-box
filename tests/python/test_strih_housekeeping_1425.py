@@ -546,6 +546,11 @@ def test_setup_writes_the_sysctl_the_two_dropins_the_launcher_file_and_restarts_
               home / ".config" / "systemd" / "user" / "strih-display-watch.service.d"):
         t = (d / "50-camera-box-housekeeping.conf").read_text()
         assert t.splitlines()[1:] == ["[Service]", "CPUAffinity=0", "Nice=10"]
+    # intercom's issue 92 (16.12.2026): the hub takes its own fact, every other pinned unit the task CPU
+    for u in PIN_UNITS:
+        t = (root / "etc" / "systemd" / "system" / (u + ".d") / "50-camera-box-housekeeping.conf").read_text()
+        want = "CPUAffinity=0-1" if u == "intercom-hub.service" else "CPUAffinity=0"
+        assert t.splitlines()[1:] == ["[Service]", want], u
     rule = (root / "etc" / "udev" / "rules.d" / "71-strih-housekeeping-rss.rules").read_text().splitlines()
     assert rule[1] == ('ACTION=="add", SUBSYSTEM=="net", DRIVERS=="atlantic", TEST=="device/msi_irqs", '
                        'RUN+="/usr/sbin/ethtool -L $name combined 2"')
@@ -636,7 +641,7 @@ def test_a_none_box_with_nothing_of_ours_is_silent(tmp_path):
 # --- verify: item 16's housekeeping rows -----------------------------------------------------------------
 
 def _grade_env(tmp_path, irq_aff=("1", "1", "1"), combined=2, nice=10, cpus="0", running=True,
-               sampler_cpus="2-15", sampler_nice=10):
+               sampler_cpus="2-15", sampler_nice=10, hub_cpus="0-1"):
     tmp_path.mkdir(parents=True, exist_ok=True)
     sysr, irq_dir, bin_dir, eenv = _pcie_box(tmp_path, combined=combined, irqs=(134, 135, 136))
     if isinstance(irq_aff, str):
@@ -660,7 +665,8 @@ def _grade_env(tmp_path, irq_aff=("1", "1", "1"), combined=2, nice=10, cpus="0",
         pinned = unit in PIN_UNITS   # issue 1569: on the task CPU at their own nice (0 here)
         env["FAKE_PID_" + unit.replace("-", "_").replace(".", "_")] = pid if running else "0"
         (proc / pid).mkdir()
-        (proc / pid / "status").write_text("Name:\tx\nCpus_allowed_list:\t%s\n" % (sampler_cpus if sampler else cpus))
+        on = sampler_cpus if sampler else hub_cpus if unit == "intercom-hub.service" else cpus
+        (proc / pid / "status").write_text("Name:\tx\nCpus_allowed_list:\t%s\n" % on)
         fields = ["S"] + ["0"] * 15 + [str(sampler_nice if sampler else 0 if pinned else nice)] + ["1"] * 30
         (proc / pid / "stat").write_text("%s (a b) %s\n" % (pid, " ".join(fields)))
     # issue 1569: the (hk-rustdesk-hold) row reads the service's real exe and a process line holding
@@ -808,6 +814,12 @@ def test_a_unit_on_obs_cpus_or_at_nice_0_fails(tmp_path):
     # a unit left on the whole housekeeping set (beside the IRQ CPU) fails
     assert "FAIL (hk-unit) rustdesk.service: pid 4000 runs on CPUs 0-1 at nice 10, want 0" in _grade(tmp_path / "b", cpus="0-1")
     assert "FAIL (hk-unit) launcher:" in out
+
+
+def test_a_hub_left_on_the_task_cpu_alone_fails(tmp_path):
+    assert "PASS (hk-pin) intercom-hub.service: pid 4004 runs on CPUs 0-1" in _grade(tmp_path)
+    out = _grade(tmp_path / "b", hub_cpus="0")
+    assert "FAIL (hk-pin) intercom-hub.service: pid 4004 runs on CPUs 0, want 0-1" in out
 
 
 def test_units_not_running_fail_but_obs_down_is_a_note(tmp_path):
@@ -1650,7 +1662,9 @@ def test_the_pin_units_get_cpu_affinity_only_no_nice_and_are_never_restarted(tmp
     assert r.returncode == 0, r.stderr + r.stdout
     for u in PIN_UNITS:
         t = _pin_dropin(root, u).read_text().splitlines()
-        assert t[0].startswith("# camera-box issue 1425") and t[1:] == ["[Service]", "CPUAffinity=0"], (u, t)
+        # intercom's issue 92: the hub on its own fact (0-1), the others on the task CPU
+        want = "CPUAffinity=0-1" if u == "intercom-hub.service" else "CPUAffinity=0"
+        assert t[0].startswith("# camera-box issue 1425") and t[1:] == ["[Service]", want], (u, t)
     calls = (tmp_path / "systemctl.log").read_text().splitlines()
     assert not [c for c in calls if any(u in c for u in PIN_UNITS) and ("restart" in c or "start" in c)], calls
     # the four drop-ins share ONE reload after the two restart-class units' own reloads
@@ -1671,7 +1685,7 @@ def test_a_running_pin_unit_is_moved_in_place_every_pid_of_its_cgroup(tmp_path):
     assert calls.index("taskset -a -cp 0 2134") > len(calls) - 1 - calls[::-1].index("daemon-reload"), calls
     assert not [c for c in calls if "dbus.service" in c and "restart" in c], calls
     assert "dbus.service drop-in changed -- 2 running process(es) moved onto CPU 0 in place (never restarted)" in r.stdout
-    assert "intercom-hub.service is not running -- it starts on CPU 0" in r.stdout
+    assert "intercom-hub.service is not running -- it starts on CPU 0-1" in r.stdout
     # a second run with the drop-ins in place moves nothing
     (tmp_path / "systemctl.log").write_text("")
     r = _run('strih_box_load strih-snv; strih_housekeeping_install "$1" "$2"', ME, str(home), env=env, path_prefix=bin_dir)
@@ -1690,7 +1704,7 @@ def test_a_failed_move_is_one_warn_and_a_pid_gone_meanwhile_is_no_failure(tmp_pa
                 "FAKE_CG_intercom_hub_service": "/system.slice/intercom-hub.service"})
     r = _run('strih_box_load strih-snv; strih_housekeeping_install "$1" "$2"', ME, str(home), env=env, path_prefix=bin_dir)
     assert r.returncode == 0, r.stderr + r.stdout
-    assert ("WARN: intercom-hub.service: taskset -a -cp 0 failed for pid(s) 602186 -- they keep their CPUs until "
+    assert ("WARN: intercom-hub.service: taskset -a -cp 0-1 failed for pid(s) 602186 -- they keep their CPUs until "
             "the unit's next start; verify item 16 FAILs it") in r.stdout
     assert "602190" not in r.stdout
 

@@ -19,7 +19,8 @@ set -euo pipefail
 # fleet where every box AGREES on an OLD build passes parity while running objectively different
 # behaviour than main's release — live, the fleet ran dev.462 for a WEEK while main carried the #1111
 # fix, and the parity gate stayed green because the WHOLE fleet was uniformly stale. The fix is a
-# MOVING pin: every active box must run the version in origin/main's Cargo.toml. This is NOT the
+# MOVING pin: every active box must run the build origin/main's
+# scripts/capture-release.pin names (issue 1599). This is NOT the
 # spurious-fail-prone FIXED pin the old header rejected — the pin is READ from origin/main, and the
 # push-to-main auto-deploy (the ci.yml deploy-fleet job) pushes that SAME binary to the fleet, so the
 # pin and the deployed reality move together with no stale-pin window (if the deploy fails, the gate
@@ -173,24 +174,11 @@ camera_box_fleet_report() {
 
 # --- PIN-to-main layer (issue 1136) — PURE functions, unit-tested by sourcing ----------------
 
-# camera_box_version_from_cargo_toml TEXT -> the [package] version in a Cargo.toml TEXT (the FIRST
-# `version = "X"` line that starts at column 0 — a dependency version is `name = { version = "X" }`
-# or lives under a `[dependencies]` table with its own key, never a line START of `version = `, so
-# the `^version = "` anchor picks the package version alone). "" when TEXT has no such line (the
-# caller then fails CLOSED — an unreadable pin is UNKNOWN, never a silent pass). Mirrors the pure
-# parse shape of camera_box_version_from_version_output above.
-camera_box_version_from_cargo_toml() {
-  local text="$1"
-  printf '%s\n' "$text" \
-    | grep -m1 -oE '^version = "[^"]+"' \
-    | sed -E 's/^version = "([^"]+)"$/\1/' || true
-}
-
 # camera_box_pin_verdict NAME VERSION PIN -> prints ONE box->version table row and returns
 # 0 OK / 20 PIN-DRIFT / 11 UNKNOWN. VERSION empty -> UNKNOWN (never a silent pass on an unread box).
 # VERSION non-empty but != PIN -> PIN-DRIFT (the box is NOT on main's release — this catches a single
 # drifted box AND a UNIFORMLY-stale fleet, which relative parity alone misses). This is a PIN compare
-# (issue 1136), mirroring dantesync_version_verdict — the expected value is main's Cargo.toml, not a
+# (issue 1136), mirroring dantesync_version_verdict — the expected value is main's capture pin, not a
 # fleet-derived modal.
 camera_box_pin_verdict() {
   local name="$1" version="$2" pin="$3"
@@ -303,7 +291,7 @@ usage() {
 camera-box-version-gate.sh — cross-box camera-box BINARY version-parity precondition gate (#875).
 
 By DEFAULT (issue 1136) PINS every active cam box's camera-box binary version to origin/main's
-Cargo.toml — a UNIFORMLY-stale fleet is REFUSED, not just a single-box drift. REFUSES (non-zero) on
+scripts/capture-release.pin — a UNIFORMLY-stale fleet is REFUSED, not just a single-box drift. REFUSES (non-zero) on
 ANY box off the pin, any unread-and-unexcluded box, OR an unreadable pin (fail CLOSED). With
 --no-main-pin it falls back to the legacy relative cross-box parity (peers agree) — for a deliberate
 pre-merge / operator soak where the fleet is knowingly not yet on main.
@@ -377,16 +365,17 @@ read_camera_box_version_output() {
     '/usr/local/bin/camera-box --version' 2>/dev/null || true
 }
 
-# read_main_cargo_version -> the camera-box version origin/main installs (the PIN), read from
-# `git show origin/main:scripts/capture-release.pin` (issue 1599; Cargo.toml on an older main). This is a MOVING pin (issue 1136): it advances automatically
+# read_main_capture_version -> the camera-box version origin/main installs (the PIN), read from
+# `git show origin/main:scripts/capture-release.pin` (issue 1599).
+# This is a MOVING pin (issue 1136): it advances automatically
 # when a version merges to main AND the push-to-main auto-deploy pushes that same binary to the
 # fleet, so the pin and the deployed reality move together — no stale-pin spurious-fail window (the
-# #875-header objection to a FIXED pin). "" on ANY failure (no git repo / no origin/main / no version
-# line) -> the caller fails CLOSED (UNKNOWN=11), never a silent pass.
+# #875-header objection to a FIXED pin). "" on ANY failure (no git repo / no origin/main / no pin
+# file / no single tag) -> the caller fails CLOSED (UNKNOWN=11), never a silent pass.
 # Override seams (tests + operator/CI supply):
 #   CAMERA_BOX_VERSION_GATE_MAIN_PIN=<version>       use this value directly (skip git)
 #   CAMERA_BOX_VERSION_GATE_MAIN_PIN_UNAVAILABLE=1   simulate an unreadable pin (returns "")
-read_main_cargo_version() {
+read_main_capture_version() {
   if [ -n "${CAMERA_BOX_VERSION_GATE_MAIN_PIN:-}" ]; then
     printf '%s' "$CAMERA_BOX_VERSION_GATE_MAIN_PIN"
     return 0
@@ -395,7 +384,7 @@ read_main_cargo_version() {
     printf ''
     return 0
   fi
-  local root cargo="" ref pin=""
+  local root ref pin=""
   root="$(git -C "$HERE" rev-parse --show-toplevel 2>/dev/null)" || { printf ''; return 0; }
   # Best-effort refresh so origin/main is current (bounded; a fetch failure is tolerated — we fall
   # back to whatever origin/main ref is already present). Never let the fetch's own exit abort us.
@@ -403,16 +392,9 @@ read_main_cargo_version() {
   # fetch would name the wrong ref); otherwise read the local origin/main ref.
   ref=origin/main
   if git -C "$root" fetch --quiet --depth=1 origin main >/dev/null 2>&1; then ref=FETCH_HEAD; fi
-  # issue 1599: main's capture pin names the fleet's build. A main without that file predates it and
-  # built camera-box itself: then its Cargo.toml version. An unreadable pin is UNKNOWN, never Cargo.toml.
-  if git -C "$root" cat-file -e "${ref}:${CAPTURE_RELEASE_PIN}" 2>/dev/null; then
-    pin="$(git -C "$root" show "${ref}:${CAPTURE_RELEASE_PIN}" 2>/dev/null)" || pin=""
-    capture_release_version_of_text "$pin"
-    return 0
-  fi
-  cargo="$(git -C "$root" show "${ref}:Cargo.toml" 2>/dev/null)" || cargo=""
-  [ -n "$cargo" ] || { printf ''; return 0; }
-  camera_box_version_from_cargo_toml "$cargo"
+  # issue 1599: main's capture pin names the fleet's build. No pin file or an unreadable one is UNKNOWN.
+  pin="$(git -C "$root" show "${ref}:${CAPTURE_RELEASE_PIN}" 2>/dev/null)" || pin=""
+  capture_release_version_of_text "$pin"
 }
 
 # --- #1138 frame-probe (cam2 painter) sha-pin — REPORT-ONLY, dormant unless an expected sha is
@@ -743,7 +725,7 @@ main() {
 
   # --- pin layer (issue 1136): PIN-to-origin/main is the DEFAULT; --no-main-pin drops to the legacy
   # relative-parity supplement. An explicit --main-pin / CAMERA_BOX_VERSION_GATE_MAIN_PIN wins over
-  # the git read (read_main_cargo_version honours the same env seam). An unreadable pin fails CLOSED
+  # the git read (read_main_capture_version honours the same env seam). An unreadable pin fails CLOSED
   # (exit 11) — a fleet must NEVER run on a random/stale build unverified (the owner's hard rule).
   # #1138: resolve the expected frame-probe sha ONCE (dormant "" unless supplied).
   local fp_expected
@@ -762,7 +744,7 @@ main() {
   if [ -n "$main_pin_opt" ]; then
     pin="$main_pin_opt"
   else
-    pin="$(read_main_cargo_version)"
+    pin="$(read_main_capture_version)"
   fi
   if [ -z "$pin" ]; then
     echo "ERROR: [camera-box-version-gate] could not determine the origin/main camera-box pin (scripts/capture-release.pin unreadable) — failing CLOSED (issue 1136)." >&2

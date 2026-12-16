@@ -30,8 +30,8 @@
 #   * CPUAffinity= + Nice=10 drop-ins for rustdesk.service (system) and strih-display-watch.service (the
 #     operator's --user unit); a running unit whose drop-in changed is restarted (a stopped one is never
 #     started);
-#   * issue 1569: CPUAffinity= drop-ins (NO Nice, NEVER a restart) for intercom-hub, nvidia-powerd,
-#     systemd-logind and dbus on the task CPU; a changed one moves the running unit in place (taskset -a over
+#   * issue 1569: CPUAffinity= drop-ins (NO Nice, NEVER a restart) for nvidia-powerd, systemd-logind
+#     and dbus on the task CPU, intercom-hub on the fact STRIH_INTERCOM_HUB_CPUS; a changed one moves the running unit in place (taskset -a over
 #     its cgroup); verify `(hk-pin)`;
 #   * a udev rule that sets the RSS channel count at `add`, before the link is up, so the boot oneshot's
 #     `ethtool -L` (a ring re-init = a link drop) never runs after network-online (review round 1);
@@ -728,13 +728,13 @@ _strih_housekeeping_unit_row() {
 }
 
 # --- issue 1569: the task-CPU pins of the strih-cpu-map (live on strih-snv since 1.12.2026 07:38) ---------
-# System units placed on the task CPU by CPUAffinity= ALONE: no Nice (logind and dbus serve the operator
+# System units placed on the task CPU (the hub: on its own fact, strih_housekeeping_pin_cpus) by CPUAffinity= ALONE: no Nice (logind and dbus serve the operator
 # session, the hub carries the intercom audio; nice was never measured for them) and NEVER restarted (a dbus
 # or logind restart ends the operator session, a hub restart drops the intercom). A changed drop-in moves the
 # running unit in place: every pid of its cgroup, every thread (`taskset -a -cp`). A stopped unit takes the
 # drop-in when it starts; a unit that is not installed (nvidia-powerd on a box without NVIDIA) leaves an
-# inert drop-in. Evidence: the hub floating over the IRQ-only CPUs had late packets every hour, 0 on CPU 0
-# (dstack#526); nvidia-powerd / logind / dbus off the OBS CPUs took OBS idle 31.6 -> ~35 %.
+# inert drop-in. Evidence: the hub floating over the IRQ-only CPUs had late packets every hour (dstack#526), on
+# CPU 0 alone its pump lost blocks every day (intercom's issue 92); nvidia-powerd / logind / dbus off the OBS CPUs took OBS idle 31.6 -> ~35 %.
 # Issue 1602: mediabox-status.service (the media-box machine service, a status read every few seconds) on
 # the task CPU too; setup-strih step 16n installs it after this drop-in, so its first start is already pinned.
 STRIH_HOUSEKEEPING_PIN_UNITS=(intercom-hub.service nvidia-powerd.service systemd-logind.service dbus.service
@@ -753,6 +753,25 @@ strih_housekeeping_pin_units() {
     fi
     printf '%s\n' "$unit"
   done
+}
+
+# strih_housekeeping_pin_cpus UNIT TASK_CPUS -> the CPUs UNIT is pinned to: TASK_CPUS, except the intercom hub,
+# which takes the box fact STRIH_INTERCOM_HUB_CPUS (intercom's issue 92: alone on strih-snv's task CPU its Dante
+# pump waited 19.7 % of the time and dropped blocks). rc 1 + a named line on an unreadable fact or a CPU outside
+# STRIH_HOUSEKEEPING_CPUS (the hub never runs on an OBS CPU).
+strih_housekeeping_pin_cpus() {
+  local cpus="$2" hk c own
+  if [ "$1" = intercom-hub.service ]; then
+    cpus="$(strih_box_fact STRIH_INTERCOM_HUB_CPUS)" && hk="$(strih_lx_housekeeping_cpus)" || return 1
+    if [ "$cpus" = task ]; then cpus="$2"; fi
+    hk=" $(obs_box_cpulist_expand "$hk") " && own="$(obs_box_cpulist_expand "$cpus")" || return 1
+    for c in $own; do
+      case "$hk" in *" $c "*) ;; *)
+        echo "housekeeping: STRIH_INTERCOM_HUB_CPUS ${cpus} is not inside STRIH_HOUSEKEEPING_CPUS" >&2; return 1 ;;
+      esac
+    done
+  fi
+  printf '%s\n' "$cpus"
 }
 # The hand drop-in of 1.12.2026 that the hub's pin replaces: setup removes it when its first line starts so.
 STRIH_HOUSEKEEPING_PIN_LEGACY="intercom-hub.service.d/60-camera-box-cpu.conf"
@@ -798,11 +817,12 @@ strih_housekeeping_pin_move() {
   return 0
 }
 
-# strih_housekeeping_pin_install OWNER CPUS -> the pin drop-ins + the removal of the 1.12.2026 hand drop-in;
+# strih_housekeeping_pin_install OWNER TASK_CPUS -> the pin drop-ins + the removal of the 1.12.2026 hand drop-in;
 # ONE daemon-reload when anything changed, then each changed unit moved in place. rc 1 on a failed write.
 strih_housekeeping_pin_install() {
-  local owner="$1" cpus="$2" unit dest rc changed="" legacy reload=0
+  local owner="$1" task="$2" cpus unit dest rc changed="" legacy reload=0
   for unit in $(strih_housekeeping_pin_units); do
+    cpus="$(strih_housekeeping_pin_cpus "$unit" "$task")" || { echo "housekeeping: the CPUs of ${unit} cannot be read" >&2; return 1; }
     dest="$(strih_housekeeping_dropin_path system "$unit")"
     install -d -m 0755 "${dest%/*}" || { echo "housekeeping: cannot create ${dest%/*}" >&2; return 1; }
     rc=0; _strih_housekeeping_put "$dest" 0644 "$owner" housekeeping strih_housekeeping_pin_dropin_text "$cpus" || rc=$?
@@ -820,7 +840,7 @@ strih_housekeeping_pin_install() {
     echo "  WARN: daemon-reload failed after the pin drop-ins -- run it by hand; the units take their CPUs at their next start"
     return 0
   fi
-  for unit in $changed; do strih_housekeeping_pin_move "$unit" "$cpus"; done
+  for unit in $changed; do strih_housekeeping_pin_move "$unit" "$(strih_housekeeping_pin_cpus "$unit" "$task")"; done
   return 0
 }
 
@@ -841,12 +861,13 @@ strih_housekeeping_pin_remove() {
   return 0
 }
 
-# strih_housekeeping_pin_rows CPUS -> one `(hk-pin)` row per pinned unit: the drop-in as rendered (missing or
+# strih_housekeeping_pin_rows TASK_CPUS -> one `(hk-pin)` row per pinned unit: the drop-in as rendered (missing or
 # drifted FAILs), then the RUNNING main process on CPUS (any nice); a unit that does not run is a NOTE. The
 # 1.12.2026 hand drop-in still present FAILs (setup removes it).
 strih_housekeeping_pin_rows() {
-  local cpus="$1" unit dest pid pl legacy
+  local task="$1" cpus unit dest pid pl legacy
   for unit in $(strih_housekeeping_pin_units); do
+    cpus="$(strih_housekeeping_pin_cpus "$unit" "$task")" || { bad "(hk-pin) ${unit}: its CPUs cannot be read from the box facts"; continue; }
     dest="$(strih_housekeeping_dropin_path system "$unit")"
     if ! [ -f "$dest" ] || ! cmp -s "$dest" <(strih_housekeeping_pin_dropin_text "$cpus"); then
       bad "(hk-pin) ${unit}: ${dest} missing or drifted -- re-run setup-strih.sh step 11b"
@@ -1103,7 +1124,7 @@ strih_housekeeping_grade_report() {
   _strih_housekeeping_unit_row user strih-display-watch.service "$user" "$task" "$home" strih-display-watch.service 1
   _strih_housekeeping_unit_row user strih-obs.service "$user" "$task" "$home" launcher 0
   _strih_housekeeping_unit_row user "${STRIH_PROGRAM_AUDIO_UNIT:-program-audio-sampler.service}" "$user" "${iso:-unread}" "$home" sampler 0
-  # (hk-pin) issue 1569: the hub, nvidia-powerd, logind and dbus on the task CPU (affinity only).
+  # (hk-pin) issue 1569: nvidia-powerd, logind and dbus on the task CPU, the hub on its own fact (affinity only).
   strih_housekeeping_pin_rows "$task"
   # (hk-rebalance) the delayed re-balance after boot: units as rendered, timer enabled, this boot's run.
   strih_housekeeping_rebalance_row

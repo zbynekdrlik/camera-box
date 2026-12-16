@@ -51,7 +51,7 @@ Every camera shows the SAME painter dual-QR via the optical loop (one camera →
 boxes), so its `run_id` is universal; cam1 ALSO carries its own `cam1-burn` QR with a DIFFERENT
 `run_id`. `dominant_run_id()` picks the run_id present in the most screenshots (the universal one);
 `pick_common_run_id()` requires a run_id common to BOTH legs, else drops the sample (honest N/A, never
-a fabricated 0). Payload is `P{run_id}.{frame_id}.{gen_ts_ns}.{crc32}` (src/probe/payload.rs); CRC is
+a fabricated 0). Payload is `P{run_id}.{frame_id}.{gen_ts_ns}.{crc32}` (vstack:cambox/src/probe/payload.rs); CRC is
 standard CRC-32 (`zlib.crc32`) — validate it to reject cv2 misreads. Use `gen_ts_ns` (exact emission
 instant, one painter clock) not `frame_id` — no frame-rate assumption, no cross-box clock skew.
 

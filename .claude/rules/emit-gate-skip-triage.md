@@ -1,7 +1,6 @@
 ---
 paths:
-  - "src/genlock_pacing.rs"
-  - "src/dupe_decimation/**"
+  - "scripts/lib/capture-rate-guard.sh"
 ---
 
 **Issue 1367 slice D2 — on a stamp-driven stream** (`phase_lock=stamp` on the `#707 emit-1s`

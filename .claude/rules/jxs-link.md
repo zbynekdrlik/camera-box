@@ -2,15 +2,8 @@
 paths:
   - "vendor/distroav/src/jxs-source.cpp"
   - "vendor/distroav/src/jxs-source-decide.h"
-  - "tests/jxs_receiver_1387.rs"
   - "tests/distroav_jxs_source_1387.rs"
   - "tests/jxs_strih_build_1387.rs"
-  - "src/bin/jxs-recv-probe.rs"
-  - "src/bin/jxs-encode-bench.rs"
-  - "tests/jxs_loopback_1387.rs"
-  - "tests/jxs_wiring_1387.rs"
-  - "src/probe/burn_jxs.rs"
-  - "tests/jxs_burn_1387.rs"
   - "vendor/distroav/src/jxs-output.cpp"
   - "vendor/distroav/src/jxs-output-decide.h"
   - "vendor/distroav/src/genlock-emit-timecode.h"
@@ -81,18 +74,18 @@ through the DistroAV output `camera_box_jxs_output` (section "Slice 3" below). i
 - **The crates (issue 1487).** The modules of this rule live in `vstack:jxs/link` (crate `camera-box-jxs`), the
   shared `affinity`, `irq_offload`, `genlock_grid` and the `CAM<N>` parser in `vstack:rig/core` (crate `rig-core`).
   The FFI crates depend on those two, never on `camera-box`, so the OBS build needs no appliance code
-  (`cargo tree -p jxs-recv-ffi` shows no camera-box). `src/lib.rs` re-exports every module at its old path.
+  (`cargo tree -p jxs-recv-ffi` shows no camera-box). `vstack:cambox/src/lib.rs` re-exports every module at its old path.
   These crates' unit tests run in vstack's CI, never here (`.claude/rules/vstack-pin.md`). The `jxs`
   feature is forwarded by the root.
-  A crate that logs for the camera-box binary must be named in `src/log_filter.rs`: a target is a module
-  path, so a crate left out is filtered out silently, WARNs included (`tests/log_filter_1487.rs`).
+  A crate that logs for the camera-box binary must be named in `vstack:cambox/src/log_filter.rs`: a target is a module
+  path, so a crate left out is filtered out silently, WARNs included (`vstack:cambox/tests/log_filter_1487.rs`).
 - **Wire format: `vstack:jxs/link/src/jxs_link.rs` module doc is THE definition.** 16 bytes LE: magic `0x4A`,
   version 1, camera id (`CAM<N>`), timecode (56 bits, 100 ns since the epoch, the SAME genlock
   timecode the NDI frame carries), slice index (0 = the picture header packet), slice count, byte
   offset in the slice (u16), slice length (u16). Datagrams <= 1472 bytes (no IP fragmentation; 8972 behind the jumbo permission, issue 1543).
   A 1080p frame = 69 packets (`packets_per_frame`: header + one per 16-line slice); the
   encoder's `slice_height` is set to the SAME 16 (`svt_jpegxs_sys::SLICE_HEIGHT_LINES`, pinned
-  equal by `tests/jxs_loopback_1387.rs`).
+  equal by `vstack:cambox/tests/jxs_loopback_1387.rs`).
 - **Codec: `vstack:jxs/sys`** (crate `svt-jpegxs-sys`). `build.rs` builds `vstack:vendor/svt-jpeg-xs` (pinned
   commit in its `CAMERA-BOX-VENDOR.md`) with cmake, static, Release, no LTO, no -march=native,
   output in `OUT_DIR`. `csrc/jxs_shim.c` includes the real headers and exposes scalars only, so
@@ -149,7 +142,7 @@ through the DistroAV output `camera_box_jxs_output` (section "Slice 3" below). i
   - **Hand-off BEFORE the NDI send:** main.rs calls `jxs.offer(&JxsFrame { .., timecode_100ns:
     capture_timecode_100ns, emit_fps: send_fps })` right after the timecode is fixed
     (`note_emitted_stamp_100ns`) and BEFORE the #1242 stagger sleep and every `emit_one`
-    (`tests/jxs_wiring_1387.rs` pins the order; slice 1 had it after the send, a deliberate
+    (`vstack:cambox/tests/jxs_wiring_1387.rs` pins the order; slice 1 had it after the send, a deliberate
     change). The capture thread converts the YUYV frame straight into one of `FRAMES_IN_FLIGHT`
     (2) reusable planar `Picture`s (AVX2, no separate copy) and queues it; with both in use the
     frame is `dropped_busy`. Never blocks. Its cost lands inside the stagger offset (the sleep
@@ -163,9 +156,9 @@ through the DistroAV output `camera_box_jxs_output` (section "Slice 3" below). i
     instant) right before `emit_one(capture_timecode_100ns)`; a starvation repeat's job carries
     none (NDI-only, as in production). The burn thread runs `burn_then_offer_jxs`: the QR into the
     job's buffer, then `offer` of that same buffer, then the NDI send. Production (no burn) is
-    byte-identical. Pinned by `tests/jxs_burn_1387.rs` (the burned QR decodes from the picture
+    byte-identical. Pinned by `vstack:cambox/tests/jxs_burn_1387.rs` (the burned QR decodes from the picture
     the real decoder rebuilds over loopback) and the main.rs anchors in
-    `tests/jxs_wiring_1387.rs`. In burn mode the hand-off runs after the #1242 stagger sleep, the
+    `vstack:cambox/tests/jxs_wiring_1387.rs`. In burn mode the hand-off runs after the #1242 stagger sleep, the
     ring and the QR draw, so `handoff_age_ms` / `capture_age_ms` read that much later than in
     production; the timecode and the 30 fps choice are the same.
   - **AVX2 conversion** (`jxs_link::planar`): four 32-byte loads per 64 pixels, `packus` of the
@@ -412,7 +405,7 @@ through the DistroAV output `camera_box_jxs_output` (section "Slice 3" below). i
 
 - `include/camera_box_jxs.h` is written by hand. `tests/abi.rs` compiles it with `cc` and pins every
   struct size + field offset against the Rust `#[repr(C)]` twins, and pins that the header declares
-  exactly the functions `src/lib.rs` exports (each `#[no_mangle]`).
+  exactly the functions `vstack:cambox/src/lib.rs` exports (each `#[no_mangle]`).
 - Calls: `cbjxs_open(port, camera, max_bpp, err, err_len)` (0.0.0.0; camera 0 = the first heard;
   max_bpp 0 = no limit, sent in every report), `cbjxs_next_frame(rx, timeout_ms, &frame)` (1 / 0 /
   -1 socket error / -2 NULL or a panic), `cbjxs_set_max_bpp` (the report's cap, no reopen),
@@ -487,7 +480,7 @@ through the DistroAV output `camera_box_jxs_output` (section "Slice 3" below). i
 - `jxs_resolve` repeats ndi-source.cpp's `resolve_obs_export` (dlsym) on purpose: that one is
   `static` in ndi-source.cpp and carries the `_WIN32` branch (it sat under the windows-genlock*.yml
   pwsh anchors until issue 1505); sharing it would touch the Windows builds for a Linux-only source.
-- Tests: `tests/jxs_receiver_1387.rs` (the receiver over real UDP), `vstack:jxs/recv-ffi/tests/{abi,loopback}.rs`
+- Tests: `vstack:cambox/tests/jxs_receiver_1387.rs` (the receiver over real UDP), `vstack:jxs/recv-ffi/tests/{abi,loopback}.rs`
   (the ABI pins; the real encoder -> the C ABI, timecode + PSNR + the report reaching the sender),
   `tests/distroav_jxs_source_1387.rs` (the decide header's truth table compiled as shipped, a g++
   `-fsyntax-only -Werror` of the whole source against the vendored libobs headers + a stub
@@ -1125,7 +1118,7 @@ react to a GROWING QUEUE, before the switch buffer overflows.
   else changes); an old sender sends none. A test or tool that reads the sender's raw datagrams with
   `PacketHeader::decode` must skip `d[0] == FEC_MAGIC` (the loopback tests do).
 - Tests: `fec.rs` (every single loss in every position of slices 0..30 KB, parity before or after,
-  two losses, duplicates, bad parities, eviction), `tests/jxs_receiver_1387.rs`
+  two losses, duplicates, bad parities, eviction), `vstack:cambox/tests/jxs_receiver_1387.rs`
   `a_lost_datagram_is_rebuilt_from_the_fec_parity_and_the_frame_decodes_whole` (the real receiver
   over UDP, the real codec, one datagram dropped per frame: 0 lost slices, PSNR untouched).
 
@@ -1408,27 +1401,17 @@ counts it (`foreign_sender`); obs v0.4.77 hands it the source setting `jxs_sende
   with an explicit set: no NOTE, no fact read); with it `off` = "" (any sender). `obs_jxs_inputs.py` has one string key (`STRING_KEYS`): `parse_manifest`
   takes an ASCII dotted IPv4 (not 0.0.0.0) or "", `setting_diffs` grades it, the launch seed heals it, `(jxs-inputs)`
   FAILs a missing or wrong one. The summary row ends `sender <ip>` / `any sender`.
-- **The camera binding ships OFF: the box fact `STRIH_JXS_CAMERA_SENDER_BIND` (supervisor decision 10.12.2026, before
-  the 12.12.2026 SNV service).** `on` | `off`, the last key of the fact list, validated in `strih_box_jxs_link_facts_ok`;
-  EVERY box ships `off`. Why: the known limit of the pick (next bullet) blacks a camera on an operator action during a
-  service, which is worse than the foreign-sender risk the binding guards. `off`: the strih camera inputs render
-  `jxs_sender: ""`, and since "" is a declared value the launch seed and rig-mode's `--enforce-mapping` write it over a
-  stale address, so a box a previous seed armed DISARMS; `(jxs-inputs)` grades "" like any value; the `(jxs-sender)`
-  row grades each camera input as a NOTE `camera sender binding off (fact STRIH_JXS_CAMERA_SENDER_BIND), obs Kamera
-  pick does not write jxs_sender yet`, and FAILs one whose running OBS still takes one address only (the
-  black-on-pick risk, until the next launch seed). `on`: exactly the camera binding below. The stream's program input
-  has no operator pick and keeps its binding whatever the fact says. Turn it `on` (all four fact files, setup-strih
-  step 6 + an OBS restart on the strih boxes) once an obs release makes the Kamera pick write the picked manifest
-  entry's `jxs_sender`. Tests: the switch section of `tests/python/test_jxs_sender_1561.py` (both states; the `on`
-  tests run on a fact copy switched on).
-- **The pick:** obs's Kamera list writes only `jxs_port` + `jxs_camera` (jxs-source.cpp `jxs_pick_modified`, read at
-  v0.4.82). An input that shows another declared camera wants THAT camera's sender (`wanted_settings`), so the launch
-  seed gives a pick the right sender, and `--enforce-mapping` (rig-mode TEST / EVENT) puts the declared triple back
-  (`MAPPING_KEYS`, lines `... on CAM2 (UDP 7002) from 10.77.9.62`). **Known limit:** a LIVE pick in OBS (between two OBS
-  starts) takes the other camera's port with this input's own sender, so the input stays BLACK (the picked camera's
-  datagrams are `foreign_sender`, `(jxs-sender)` FAILs) until the next OBS start (the launch seed gives the pick the
-  picked camera's sender) or rig-mode TEST / EVENT (`--enforce-mapping` puts the DECLARED camera and sender back). The
-  cure is an obs change (the pick also writes the manifest entry's `jxs_sender`), not done here.
+- **The camera binding ships ON since obs v0.4.86: the box fact `STRIH_JXS_CAMERA_SENDER_BIND`** (`on` | `off`, the last
+  key of the fact list, validated in `strih_box_jxs_link_facts_ok`). It was `off` from 10.12. to 16.12.2026 because an
+  older obs moved only the port and the camera on a Kamera pick, so the picked camera stayed black. `off`: the strih
+  camera inputs render `jxs_sender: ""`, the launch seed and rig-mode's `--enforce-mapping` write it over an address, and
+  the `(jxs-sender)` row is a NOTE (FAIL while the running OBS still takes one address only). Set it only for an obs
+  before v0.4.86. The stream's program input has no pick and keeps its binding whatever the fact says.
+- **The pick:** obs's Kamera list writes `jxs_port`, `jxs_camera` and the picked manifest entry's `jxs_sender`. Seen live on
+  strih-snv 16.12.2026 in the source's window: CAM5 -> CAM3 moved the address 10.77.9.65 -> 10.77.9.63 with the picture,
+  Cancel put CAM5 back. An input that shows another declared camera wants THAT camera's sender (`wanted_settings`), so
+  the launch seed keeps a pick, and `--enforce-mapping` (rig-mode TEST / EVENT) puts the declared triple back
+  (`MAPPING_KEYS`, lines `... on CAM2 (UDP 7002) from 10.77.9.62`).
 - **The live counter + gate (owner 8.12.2026: a feature works only with a live counter showing it ON and a gate that
   FAILs when it is off):** verify item 49's `(jxs-sender)` row per declared input (`strih_jxs_sender_verify_row`, on
   the item-49 config line). The newest `jxs-source '<name>': takes datagrams only from <ip> (vstack#47, obs#134)` line of
@@ -1763,7 +1746,7 @@ source line). Then:
 
 ## Encoder cost on the N150 (29.10.2026, comment 6496253608)
 
-`jxs-encode-bench` (`--features jxs`, `src/bin/jxs-encode-bench.rs`) runs the sender's own
+`jxs-encode-bench` (`--features jxs`, `vstack:cambox/src/bin/jxs-encode-bench.rs`) runs the sender's own
 pipelined session with NO socket, paced at 30 fps or saturated, and prints encode p50/p99/max per
 bpp plus the session open/close cost. It touches no device; on a cambox run it from /dev/shm next
 to the running camera-box (never stop camera-box for it). Its content is synthetic: `noise`
@@ -1818,12 +1801,12 @@ to the running camera-box (never stop camera-box for it). Its content is synthet
 
 ## Build gotchas
 
-- The `jxs` feature needs cmake >= 3.10 and **nasm >= 2.14**. CI installs nasm in lint, test,
-  coverage, build and the on-demand mutants job, which builds `--features probe,jxs`
-  (`tests/jxs_wiring_1387.rs` pins it). dev1 has no system nasm: point
+- The `jxs` feature needs cmake >= 3.10 and **nasm >= 2.14**. Since issue 1599 only
+  vstack's CI and linux-genlock build it (`vstack:cambox/tests/jxs_wiring_1387.rs` pins vstack's). dev1 has no system nasm: point
   `ASM_NASM` at one (an extracted `nasm_*.deb` works) for any `--all-features` / `--features jxs`
   cargo run. A default `cargo build` needs neither.
-- The deployed `camera-box-linux-amd64` is built `--features jxs` (ci.yml `build`, release.yml).
+- The deployed `camera-box-linux-amd64` is vstack's `--features jxs` release build; the fetch refuses one
+  without the encoder (`capture-pinned-release.md`).
 - The upstream CMake writes its outputs into `<source>/Bin` unless `CMAKE_OUTPUT_DIRECTORY` is
   overridden: `vstack:jxs/sys/csrc/CMakeLists.txt` does, so the vendored tree stays clean.
 - A worktree lane cannot type a path containing the word `Source` into a Bash command (the
@@ -1832,7 +1815,7 @@ to the running camera-box (never stop camera-box for it). Its content is synthet
 ## Testing gotchas (auto bpp)
 
 - **A new `JxsFrame` field goes AFTER `emit_fps` in main.rs's hand-off literal.**
-  `tests/jxs_wiring_1387.rs` reads only the 400 bytes after `jxs.offer(` for the timecode and
+  `vstack:cambox/tests/jxs_wiring_1387.rs` reads only the 400 bytes after `jxs.offer(` for the timecode and
   `emit_fps: send_fps`; a field inserted before them pushed `emit_fps` out of the window.
 - **main.rs's `capture_realtime_100ns` is not the capture instant while `phase_lock=stamp`**: it
   is the phase tracker's slot middle (`capture_phase::stamp_instant_100ns`). Anything that needs

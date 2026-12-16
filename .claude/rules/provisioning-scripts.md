@@ -564,7 +564,8 @@ section above), and a box that reads `degraded` hides real failures.
   `logrotate.service.d/zz-camera-box-ro-root.conf`, `--state /run/logrotate.status`). setup-device
   writes it in the issue-679 block right after STEP 18's fstab, before that block's daemon-reload.
 - **apt-daily(-upgrade)** exit 2 on every pass (`/var/lib/apt`), and a package upgrade re-enables a
-  timer that is only DISABLED. STEP 15 MASKS the four units of `ro_root_masked_apt_units` (fail-loud,
+  timer that is only DISABLED. STEP 15 MASKS the units of `ro_root_masked_apt_units` (also dpkg-db-backup and, since issue 1602,
+  motd-news: a daemon-reload started it inside an open rw window and kept the root writable; fail-loud,
   after a best-effort `disable --now`). `apt-get` itself never goes through them, so STEP 16's
   installs are unaffected (and STEP 15 runs before STEP 16 anyway). No cambox provisioner types the
   four names: setup-device, build-image.sh (the overlay image), verify-device and the live apply read

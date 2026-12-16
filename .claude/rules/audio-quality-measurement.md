@@ -1,7 +1,6 @@
 ---
 paths:
   - "scripts/asrc-quality-bench/**"
-  - "src/asrc_compensation_quantization.rs"
 ---
 
 # Offline audio-quality (THD+N) measurement -- coherent sampling + standalone vendor-harness pattern (#929)

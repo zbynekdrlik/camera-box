@@ -12,13 +12,11 @@
 //!
 //! The fix makes every extraction stage byte-safe end to end: `LC_ALL=C grep -a` finds the line
 //! regardless of invalid bytes anywhere in the stream, `LC_ALL=C sed` lets `.*` consume any byte so
-//! the captured group is clean. Applied to the THREE direct consumers of the same
+//! the captured group is clean. Applied to the direct consumers of the same
 //! `genlock-fifo audit '<src>': received=N` tap family (the [4c/8] gate's own read path):
 //!   * `mv_reverify_extract_received` (scripts/lib/mv-reverify-escalate.sh) -- the shared extractor
 //!     `frozen-cam-received.sh` (the [4c/8] gate itself) and `mv_reverify_probe_received` both use;
-//!   * `probe_received` (scripts/frozen-input-alert-watchdog.sh) -- the stream frozen-input tap;
-//!   * `extract_sample` (scripts/cadence-alert-watchdog.sh) -- the non-60 cadence tap (#1259-added,
-//!     same ps_encoded_command fetch mechanism, same `received=` family).
+//!   * `probe_received` (scripts/frozen-input-alert-watchdog.sh) -- the stream frozen-input tap.
 //!
 //! Plus one DEFENSIVE hardening (not independently reproducible as RED via a Tier-0 pipe fixture --
 //! GNU grep's `-o`/piped-stdin binary-detection heuristic did not trigger on any fixture size tried
@@ -168,39 +166,7 @@ fn frozen_input_probe_received_survives_invalid_utf8_bytes_1258() {
     );
 }
 
-// ---- 3. extract_sample (scripts/cadence-alert-watchdog.sh) -------------------------------------
-
-fn cadence_extract_sample(source: &str) -> String {
-    let dir = tmp_dir("cad");
-    let fixture = write_fixture(&dir);
-    let script_path = manifest_dir().join("scripts/cadence-alert-watchdog.sh");
-    let script = format!(
-        "set -uo pipefail\n. \"{sp}\" 2>/dev/null\nraw=\"$(cat \"{fixture}\")\"\nextract_sample \"$raw\" '{source}'",
-        sp = script_path.display(),
-        fixture = fixture.display(),
-    );
-    let out = Command::new("bash")
-        .arg("-c")
-        .arg(&script)
-        .current_dir(manifest_dir())
-        .output()
-        .expect("run bash");
-    let _ = fs::remove_dir_all(&dir);
-    String::from_utf8_lossy(&out.stdout).trim().to_string()
-}
-
-#[test]
-fn cadence_extract_sample_survives_invalid_utf8_bytes_1258() {
-    let sample = cadence_extract_sample("NDI cam1");
-    assert!(
-        sample.starts_with("2656858 "),
-        "#1258 layer 2: cadence-alert-watchdog.sh's extract_sample must return the clean \
-         `<received> <timestamp>` pair despite invalid-UTF-8 bytes in the raw PS-fetched tail -- got \
-         {sample:?}"
-    );
-}
-
-// ---- 4. frozen_input_cambox_sources (scripts/lib/frozen-input-health.sh) -- GREEN-only ---------
+// ---- 3. frozen_input_cambox_sources (scripts/lib/frozen-input-health.sh) -- GREEN-only ---------
 // Defensive hardening: this grep -oE/sed -E pair shares the SAME raw `mv_reverify_probe_raw` stream
 // (via frozen-input-alert-watchdog.sh's probe_enumerate) as the proven-RED functions above, but no
 // Tier-0 pipe fixture reproduced a failure on the UNFIXED code (GNU grep's `-o`+piped-stdin binary

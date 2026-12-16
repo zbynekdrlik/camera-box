@@ -1,16 +1,14 @@
 ---
 paths:
-  - "src/probe/presenter.rs"
-  - "src/probe/kms.rs"
-  - "src/presenter_kind.rs"
-  - "src/probe/painter.rs"
+  - "systemd/cam2-painter.service"
+  - "scripts/lib/painter-display-mode.sh"
 ---
 
 # DRM card numbering is NOT a stable ABI — never hardcode `/dev/dri/cardN` and trust it forever
 
 **Confirmed regression (#854, 2026-07-28):** the CLI `--drm-device` default (`/dev/dri/card1`,
-`src/bin/frame-probe.rs`) genuinely worked on cam2 on 2026-07-04 (the #464 doc comment in
-`src/presenter_kind.rs` quotes a live log line proving it). By 2026-07-28, cam2 (single i915 GPU,
+`vstack:cambox/src/bin/frame-probe.rs`) genuinely worked on cam2 on 2026-07-04 (the #464 doc comment in
+`vstack:cambox/src/presenter_kind.rs` quotes a live log line proving it). By 2026-07-28, cam2 (single i915 GPU,
 one reboot + kernel update later) enumerated the SAME physical device as `/dev/dri/card0` — no
 `card1` node existed at all. `PresenterKind::Auto` treated the failed `KmsPresenter::open` as an
 ordinary silent fallback to the imperfect single-buffered vsync-gated `fbdev` presenter — no
@@ -32,8 +30,8 @@ always: the configured DRM device doesn't exist any more). Cross-check with `ls 
 `dmesg | grep -i i915` (which DRM minor did i915 register as).
 
 **The fix already shipped (#854): `PresenterKind::Auto`'s `open_presenter` (in
-`src/probe/presenter.rs`) now enumerates `/dev/dri/card*` and tries every candidate — ordered
-ascending by `order_drm_card_candidates` (`src/presenter_kind.rs`, pure + tested) — before
+`vstack:cambox/src/probe/presenter.rs`) now enumerates `/dev/dri/card*` and tries every candidate — ordered
+ascending by `order_drm_card_candidates` (`vstack:cambox/src/presenter_kind.rs`, pure + tested) — before
 giving up on KMS and falling back to fbdev.** This means a FUTURE renumbering self-heals
 automatically; you should not need to hand-fix `--drm-device` again for THIS failure mode. If you
 ever see the fallback WARN log (`"configured DRM device ... unavailable, found a working KMS
@@ -42,7 +40,7 @@ signal the CLI default is now stale and worth updating so the fast-path (no disc
 resumes.
 
 **The companion regression this ticket ALSO fixed — the dual-QR Vernier's "settled" half was
-never actually stable.** `paint_one_frame` (`src/probe/painter.rs`) used to stamp ONE fresh
+never actually stable.** `paint_one_frame` (`vstack:cambox/src/probe/painter.rs`) used to stamp ONE fresh
 `gen_ts_ns` into BOTH halves' payloads every tick, even though only ONE side's `frame_id` actually
 changes per refresh (`vernier_ids`). That silently changed the "settled" side's rendered QR pixels
 every tick too, defeating the whole point of the Vernier scheme (a capture straddling the refresh
@@ -52,7 +50,7 @@ last-stamped-`gen_ts_ns` state through the painter loop — only the side whose 
 changed this tick gets a fresh clock read baked into its payload. **If you ever touch the
 dual-QR/Vernier payload logic again: the settled side's payload must be byte-identical
 tick-to-tick — write a real encode→render→decode round-trip test (see
-`settled_left_half_payload_is_byte_identical_across_the_next_tick` in `src/probe/painter.rs`) to
+`settled_left_half_payload_is_byte_identical_across_the_next_tick` in `vstack:cambox/src/probe/painter.rs`) to
 prove it, not just a geometry-level assertion.**
 
 ## Router entry (moved from CLAUDE.md, issue 1552)

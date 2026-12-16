@@ -145,6 +145,33 @@ def test_a_stop_before_the_end_still_reports(panel, tmp_path):
     assert out.startswith("shading: previews="), out
 
 
+def test_the_phones_end_on_a_stop_that_signals_twice():
+    """The stop kills the group and `timeout` passes the TERM on to the same group once more. On bash 5.3
+    (the stream box, the CI runner) a `wait` inside the script's trap then span at full CPU until the time
+    limit and filled its log: 60 of 400 stops (CI runs 49752598393 and 49757483811). 150 stops at one
+    moment hung 5 to 30 of them in each of 6 laps."""
+    procs = []
+    try:
+        for _ in range(150):
+            procs.append(subprocess.Popen(["timeout", "180", "bash", str(PHONES), "1", "120", "http://127.0.0.9:1/x"],
+                                          stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
+                                          start_new_session=True))
+        time.sleep(1.5)
+        for p in procs:
+            os.killpg(p.pid, signal.SIGTERM)
+        end = time.monotonic() + 20
+        while any(p.poll() is None for p in procs) and time.monotonic() < end:
+            time.sleep(0.1)
+        hung = [p.pid for p in procs if p.poll() is None]
+        assert hung == [], f"{len(hung)} of {len(procs)} phone loads survived the stop"
+        assert all("phones: viewer 1 connections=" in p.communicate(timeout=5)[0] for p in procs)
+    finally:
+        for p in procs:
+            if p.poll() is None:
+                os.killpg(p.pid, signal.SIGKILL)
+                p.wait()
+
+
 # --- start + stop, run for real with a fake sshpass ----------------------------------------------
 
 FAKE_SSHPASS = r"""#!/usr/bin/env bash
@@ -201,11 +228,22 @@ def _pid(path):
 
 
 def _alive(pid):
+    """Running. A killed process whose parent has not reaped it yet (state Z) has ended: kill -0 alone
+    still finds it."""
     try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
+        stat = Path(f"/proc/{pid}/stat").read_text()
+    except (FileNotFoundError, ProcessLookupError):
         return False
-    return True
+    return stat.rsplit(")", 1)[1].split()[0] != "Z"
+
+
+def _still_alive_after(pids, secs):
+    """The pids that have not ended SECS after now. They write their summary on the SIGTERM, which takes
+    longer than a fixed half second on a loaded runner (CI run 49752598393)."""
+    end = time.monotonic() + secs
+    while (left := [p for p in pids if _alive(p)]) and time.monotonic() < end:
+        time.sleep(0.1)
+    return left
 
 
 def test_start_runs_every_generator_and_stop_ends_them(tmp_path):
@@ -224,8 +262,7 @@ def test_start_runs_every_generator_and_stop_ends_them(tmp_path):
     stop = _bash('set -euo pipefail\n. "$1"\n. "$2"\ne2e_production_load_stop "$3"\ne2e_production_load_stop "$3"\necho DONE\n',
                  str(CAMSET), str(LIB), str(out), env=env)
     assert stop.returncode == 0 and stop.stdout.rstrip().endswith("DONE"), stop.stdout + stop.stderr
-    time.sleep(0.5)
-    assert not any(_alive(p) for p in pids), pids
+    assert _still_alive_after(pids, 15) == [], pids
     rep = (out / "e2e-load.txt").read_text()
     assert "cam1 monitor: 5s window" in rep and "shading: previews=" in rep and "phones: viewer 1" in rep, rep
     assert not (cam / "ndi-recv-probe").exists() and not (out / "e2e-load.state").exists()

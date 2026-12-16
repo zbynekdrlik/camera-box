@@ -5,6 +5,10 @@ description: V4L2 capture controls (saturation/contrast/hue) — the certified C
 
 # V4L2 capture controls (vstack:av/capture/src/capture.rs)
 
+**Since issue 1599 the capture program, the probes and their tests live in vstack's `cambox/`.** A
+`vstack:cambox/…` path, `--features probe`, `--lib` or `--bin` command below runs in a vstack clone;
+this repo only pins the release (`.claude/rules/capture-pinned-release.md`).
+
 ## Issue 1430 (29.10.2026) — the Cam Link 4K delivers LIMITED range; never re-scale it
 
 `capture luma:` showing p1=0 / p99=255 with 1-2 % of samples below 16 and 4-5 % above 235 looks

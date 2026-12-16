@@ -39,7 +39,7 @@
 #   - at [8/8] (issue 1302): recording-verdict-on-resolume.sh decodes that exact cg file IN PLACE on
 #     RESOLUME-SNV (`--extract-partial cg`), in the background next to the strih/stream extracts, and
 #     pulls back only the small partial; the merge takes it as `--merge-partials cg=<json>` and emits
-#     the REPORT-ONLY cg_chain section (src/cg_chain_gate.rs; never changes overall_pass). The
+#     the REPORT-ONLY cg_chain section (vstack:cambox/src/cg_chain_gate.rs; never changes overall_pass). The
 #     recording is never copied to dev1. A CG-LEG-VERIFIED / -SKIPPED / -NOT-VERIFIED run-log line
 #     names the outcome; resolume away = SKIPPED, never a red.
 #   - at [8/8a]/[8/8b] + the merge (issue 1302 slice 2): the strih/stream extracts and the merge get

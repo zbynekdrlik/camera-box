@@ -1,7 +1,7 @@
 ---
 paths:
-  - "src/burn_hold.rs"
-  - "src/probe/burn_contiguity.rs"
+  - "scripts/event-forensics-dossier.py"
+  - "scripts/residual_churn_attribution.py"
 ---
 
 # Burn-id contiguity is PRESENCE-ONLY — a repeating/freezing hop needs the separate max-hold term (#870)
@@ -18,7 +18,7 @@ frames while `real_drops==0`).
 **Never try to make `burn_contiguity` itself catch repeats** — it is a proven set-based check with
 extensive tests (gap-metric-reconciliation.md: add a new narrowly-gated term, never change an
 existing metric's math). The repeat/freeze question lives in the SEPARATE pure module
-`src/burn_hold.rs` (`burn_hold_distribution` → run-length distribution + `max_hold_frames` +
+`vstack:cambox/src/burn_hold.rs` (`burn_hold_distribution` → run-length distribution + `max_hold_frames` +
 `duplicate_pair_fraction`, asserted `<= MAX_HOLD_FRAMES=4`). It is **LIVE since #870** via the
 one-line `burn_hold::gates_overall_pass() -> true` seam (mirrors LIVE
 `presentation_cadence`/`e2e_latency_gate`): the flip was made once the
@@ -66,4 +66,4 @@ histogram, which is why burn_hold has its own single walk).
 
 ## Router entry (moved from CLAUDE.md, issue 1552)
 
-- Burn-id contiguity is PRESENCE-ONLY (set-based, blind to a REPEATING/freezing hop) — the per-hop max-hold term is the separate `src/burn_hold.rs` (`MAX_HOLD_FRAMES=4`, LIVE since #870; hold input is #575-boundary-trimmed via `recording_boundary_trim::trim_boundary_pairs`); any repeat/run-length metric MUST use `burn_ids_with_frame_index_in` + break on non-adjacent `frame_index`, never `burn_ids_in` → `.claude/rules/burn-hold-uniqueness.md` (auto-loads on its `paths:`)
+- Burn-id contiguity is PRESENCE-ONLY (set-based, blind to a REPEATING/freezing hop) — the per-hop max-hold term is the separate `vstack:cambox/src/burn_hold.rs` (`MAX_HOLD_FRAMES=4`, LIVE since #870; hold input is #575-boundary-trimmed via `recording_boundary_trim::trim_boundary_pairs`); any repeat/run-length metric MUST use `burn_ids_with_frame_index_in` + break on non-adjacent `frame_index`, never `burn_ids_in` → `.claude/rules/burn-hold-uniqueness.md` (auto-loads on its `paths:`)

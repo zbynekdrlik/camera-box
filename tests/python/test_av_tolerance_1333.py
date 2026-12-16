@@ -4,7 +4,7 @@ report classifies the A/V gate from the verdict's OWN recorded gate_pass / gate_
 never re-deriving pass from the tolerance.
 
 Mechanical half (plan items 1 + 3) only. The crate-root Rust authority
-(`AV_OFFSET_GATE_TOLERANCE_MS = 30.0`) is pinned by `src/av_window.rs`'s own unit test
+(`AV_OFFSET_GATE_TOLERANCE_MS = 30.0`) is pinned by `vstack:cambox/src/av_window.rs`'s own unit test
 `tolerance_is_owner_ruling_30ms_1333` (CI-run). Here we pin the python side:
 
   - the live offset ALERT default (`avsync_lineup.OFFSET_ALARM_MS_DEFAULT`, issue 1331) = 30,

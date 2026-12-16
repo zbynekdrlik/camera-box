@@ -5,7 +5,7 @@ The measurement burn (vendor/distroav/src/ndi-burn-filter.cpp) emits its QR in t
 painter wire format `P{run_id}.{frame_id}.{gen_ts_ns}.{crc}` (see that file's own comment: "round-
 trips through the decoder"), differing ONLY in `run_id` -- a fixed per-node id derived from the host
 role: BURN_RUN_ID_STRIH = 911002 on EVERY strih input (plus stream/imag/per-camera burns, the full
-src/probe/recording.rs::NODE_BURN_RUN_IDS set 911001-911012). So "filter by payload SHAPE" cannot
+vstack:cambox/src/probe/recording.rs::NODE_BURN_RUN_IDS set 911001-911012). So "filter by payload SHAPE" cannot
 discriminate them; the discriminator is the run_id.
 
 Under E2E the align step runs AFTER [4b/8] adds the burns, so every barrier screenshot carries the
@@ -27,6 +27,7 @@ if str(_SCRIPTS) not in sys.path:
     sys.path.insert(0, str(_SCRIPTS))
 
 import qr_align_pins as qa  # noqa: E402
+import vstack_src  # noqa: E402
 
 PAINTER_RUN = 1_867_252_327   # a realistic painter epoch run_id (>> any burn id)
 STRIH_BURN = 911002           # BURN_RUN_ID_STRIH -- on EVERY strih input under E2E burns
@@ -210,13 +211,12 @@ class TestNodeBurnRunIdMirror:
     def test_python_mirror_matches_the_rust_authority(self):
         """qr_align_pins.NODE_BURN_RUN_IDS is a hand-mirror of the Rust node-burn ids. Guard it
         against silent drift: parse every `pub const BURN_RUN_ID_*: u32 = N;` from the authority
-        (src/probe/recording_latency.rs -- the values behind src/probe/recording.rs::
+        (the pinned vstack cambox/src/probe/recording_latency.rs -- behind its recording.rs::
         NODE_BURN_RUN_IDS) and assert set-equality with the Python mirror. If a new BURN_RUN_ID_CAM8
         is ever added on the Rust side, this fails loudly instead of letting that burn silently
         hijack the aligner's run_id auto-detect again (#1159)."""
         import re
-        repo = pathlib.Path(__file__).resolve().parents[2]
-        rust = (repo / "src" / "probe" / "recording_latency.rs").read_text()
+        rust = vstack_src.cambox("src/probe/recording_latency.rs")
         # issue 1196: AUX_TICK_RUN_ID (the painted aux Vernier tick pair) is tick-excluded exactly
         # like the burns and lives in the same authority file under its own (non-BURN_) name --
         # include it, or adding it to the Python mirror would false-fail this drift guard.

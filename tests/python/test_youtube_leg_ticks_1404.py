@@ -1,7 +1,7 @@
 """Issue 1404 Task 1 -- the painter-tick decoder of the YouTube-leg tool (scripts/youtube_leg_ticks.py).
 
 The dual-QR Vernier paints the latest EVEN tick on the left and the latest ODD tick on the right
-(src/probe/painter.rs vernier_ids). Pinned here, on generated frames and on REAL session-3 pixels
+(vstack:cambox/src/probe/painter.rs vernier_ids). Pinned here, on generated frames and on REAL session-3 pixels
 (tests/fixtures/youtube_leg_1404/s3-*-frame*.jpg: the QR band of the frame, scaled 0.5 like the
 decoder, JPEG q95 that decodes exactly like the lossless crop):
   - the colour-coded half the gray detector cannot read is read through the blue channel;

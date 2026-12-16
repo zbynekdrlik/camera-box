@@ -10,7 +10,7 @@ Each segment's program switch is timestamped on dev1's CLOCK_REALTIME epoch-ns â
 DanteSync slaves to the painter, so it IS the burn ``gen_ts_ns`` timeline the verdict keys on
 (recording-verdict --switch-schedule). This module turns the captured switch boundaries into
 the ordered, non-overlapping ``[{cambox,start_ns,end_ns}]`` windows the verdict consumes (the
-same shape src/probe/recording_segments.rs validates on load).
+same shape vstack:cambox/src/probe/recording_segments.rs validates on load).
 
 The pure functions here (parse_sweep, n_segments, plan_segments, build_switch_schedule) do NO
 I/O, so they are unit-tested in CI (tests/python/test_switch_schedule.py) with no rig, no OBS.

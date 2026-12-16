@@ -1,9 +1,13 @@
-# Recording-verdict QR decode path (`src/probe/qr.rs` + `src/probe/recording_decode.rs` + `src/probe/recording.rs`)
+# Recording-verdict QR decode path (`vstack:cambox/src/probe/qr.rs` + `vstack:cambox/src/probe/recording_decode.rs` + `vstack:cambox/src/probe/recording.rs`)
+
+**Since issue 1599 the capture program, the probes and their tests live in vstack's `cambox/`.** A
+`vstack:cambox/…` path, `--features probe`, `--lib` or `--bin` command below runs in a vstack clone;
+this repo only pins the release (`.claude/rules/capture-pinned-release.md`).
 
 Since issue 1374 the per-frame RECORDING decode core (the fast-then-robust family, the `_gated`
 core, `robust_tile_passes` / the #202 tiles, the #754 top band, `optical_read_short`,
 `fast_path_gate_satisfied`, `DecodePath`, `decode_path_counts`) lives in
-`src/probe/recording_decode.rs` (tests: `src/probe/recording_decode_tests.rs`). `qr.rs` keeps
+`vstack:cambox/src/probe/recording_decode.rs` (tests: `vstack:cambox/src/probe/recording_decode_tests.rs`). `qr.rs` keeps
 the primitives (`decode_qr_luma_all`, the rqrr/Otsu passes, `merge_payloads`, render) and
 re-exports the public decode items, so every `qr::` name below still resolves.
 
@@ -51,7 +55,7 @@ actually carry all three burns — with no payoff, since the tiles can never fin
 never rendered. This is exactly what made `probe::recording::tests::
 parallel_decode_matches_single_threaded_result_exactly` take >300s (its `dual_qr_luma` frames
 carry ONLY the optical dual-QR, zero node burns) and made
-`tests/recording_latency_decode.rs::dual_vernier_cam2_real_pixels_canonical_tick_and_both_hops`
+`vstack:cambox/tests/recording_latency_decode.rs::dual_vernier_cam2_real_pixels_canonical_tick_and_both_hops`
 take ~50-59s for just 8 frames (each frame carries exactly ONE node burn). Before writing a new
 recording-decode test: pass exactly the burn set the test's own frame-builder actually renders
 (often `&[]` for optical-only synthetic frames), not the full `NODE_BURN_RUN_IDS` — same rule as
@@ -71,7 +75,7 @@ must never hijack the tick.
 
 ## Regression lock — never weaken it
 
-`tests/burn_fixture_decode.rs` + the real grayscale fixtures under
+`vstack:cambox/tests/burn_fixture_decode.rs` + the real grayscale fixtures under
 `tests/fixtures/burn-unreadable/` are the #186/#202/#207 lock: on each real frame the plain
 pass MISSES the node burn, robust/fast-then-robust RECOVERS it. A present digitally-burned QR
 MUST decode — a non-decoding present burn is a decoder defect, never a real drop. Any change to
@@ -87,8 +91,8 @@ genlock skill "#275" section.
 
 ## #275b — cam1 capture-burn renders ASYNC (off the emit loop), or cam1 caps at 30fps
 
-The #174 cam1 capture-burn (`src/probe/qr.rs::burn_qr_yuyv` → `render_payload_qr`) used to render
-the per-frame QR SYNCHRONOUSLY on the capture/emit loop (`src/main.rs` `process_frame`), between
+The #174 cam1 capture-burn (`vstack:cambox/src/probe/qr.rs::burn_qr_yuyv` → `render_payload_qr`) used to render
+the per-frame QR SYNCHRONOUSLY on the capture/emit loop (`vstack:cambox/src/main.rs` `process_frame`), between
 the genlock emit-gate and the NDI send. That per-frame render is too heavy for the 16.6ms 60fps
 budget → cam1's NDI emit capped at **30fps** (`30.0 emitted / 62.5 captured, 0 dropped`; prod = 60),
 so the chain couldn't be MEASURED at 60 (#11). **The burn path is MEASUREMENT-ONLY** (cargo feature
@@ -96,7 +100,7 @@ so the chain couldn't be MEASURED at 60 (#11). **The burn path is MEASUREMENT-ON
 touches the live broadcast.
 
 **The fix (the design the #275 first pass DROPPED as "risky" — now resolved):** a dedicated
-`cam1-burn` thread fed by a bounded FIFO ring (`src/probe/genlock.rs`: `BurnFrameIdSource`,
+`cam1-burn` thread fed by a bounded FIFO ring (`vstack:cambox/src/probe/genlock.rs`: `BurnFrameIdSource`,
 `BurnRing`, `burn_ring`, `run_burn_ring`, `BURN_RING_DEPTH=3`). The burn thread OWNS the single
 NDI sender. The 3 hazards the first pass feared, and how they're each handled — DON'T re-derive:
 
@@ -234,7 +238,7 @@ picture.
 ## #216 GOTCHA — cam1 burn "over-count" is a contiguity-WALK reorder artifact, NOT a CRC gap
 
 The 30-min proof reported 235 cam1 `real_drops`. **CRC is a red herring:** `Payload::decode`
-(src/probe/payload.rs:46) ALREADY validates CRC32 — a HEVC-corrupted read fails CRC → `None`
+(vstack:cambox/src/probe/payload.rs:46) ALREADY validates CRC32 — a HEVC-corrupted read fails CRC → `None`
 (BURN-UNREADABLE), never a wrong VALID id. The real cause: read the proof JSON —
 `cam1.present_count == expected_count == (last_id − first_id + 1)` AND `burn_unreadable == 0` ⇒
 EVERY emitted integer WAS present, nothing lost. Yet `real_drops > 0`. The per-emit forward-gap
@@ -489,7 +493,7 @@ PerRenderTick path used to UNCONDITIONALLY ignore forward gaps — which #11 bel
 strih→stream loss, but on the real rig such loss shows as a SMALL strih step (a held frame), never the
 large gap #11 charged, so the step≥2 charging only ever produced false positives for strih.
 
-`burn_contiguity_in_window_with_step(node, frames, rate, expected_step)` (`src/probe/burn_contiguity.rs`):
+`burn_contiguity_in_window_with_step(node, frames, rate, expected_step)` (`vstack:cambox/src/probe/burn_contiguity.rs`):
 - `expected_step >= 2` ⇒ a forward gap **== step** is the by-design decimation (not loss); a gap
   **> step** charges the excess `gap/expected_step − 1` (INTEGER div, so genlock beat jitter of
   `step ± 1` charges 0) as `RealDrop`. Never a false ZERO — a real drop always opens a gap ≥ 2·step.
@@ -544,7 +548,7 @@ charges every jump (attempt #2's failure — the re-derived 11087); a hardcoded 
 genuine step-1 drops (attempt #1's failure, the #356/#208 never-mask break). The correct
 discriminator is WHETHER THE HOP IS CONFIGURED DECIMATED, not the gap size.
 
-Fix (`src/probe/burn_contiguity.rs` `burn_contiguity_in_window_with_step`, PerEmittedFrame branch):
+Fix (`vstack:cambox/src/probe/burn_contiguity.rs` `burn_contiguity_in_window_with_step`, PerEmittedFrame branch):
 the forward-gap candidate generation (the `(lo..=hi)` scan + the #216/#226 interstitial budget) runs
 **ONLY when `expected_step <= 1` (a 1:1 hop) — byte-identical pre-#571 behavior there**. On a
 DECIMATED hop (`expected_step >= 2`) it is SKIPPED ENTIRELY: no forward-gap candidates exist.
@@ -561,7 +565,7 @@ floor 1; = 2 on the rig: refresh 60 / capture 30) — the DECIMATED-HOP discrimi
 excess-gap step. strih/stream are unchanged (still gap-ignore, #360). `extract_partial_flagged_
 frames` derives the SAME cam1 step so on-box pixel-proof flagging matches the merge.
 
-RED→GREEN lock: `src/probe/burn_contiguity.rs` `#571` test section
+RED→GREEN lock: `vstack:cambox/src/probe/burn_contiguity.rs` `#571` test section
 (`in_window_cam1_decimation_step2_clean_matches_run_554307_signature_571` — the REAL delta-1-bursts
 + ~7-jumps beat → zero loss; `..._forward_gap_of_any_size_is_not_charged_571`;
 `..._none_amid_wide_gap_charges_only_the_none_571`; `..._unreadable_burn_is_not_double_counted_...`;
@@ -574,7 +578,7 @@ tests).
 
 ## #363 — the cam2 OPTICAL dual-QR read is the HARD verdict gate (NEVER re-weaken it)
 
-The verdict PASS gate (`src/bin/recording-verdict.rs` `NodeVerdict::is_zero`) is **two** conditions:
+The verdict PASS gate (`vstack:cambox/src/bin/recording-verdict.rs` `NodeVerdict::is_zero`) is **two** conditions:
 `contiguity.is_contiguous() && optical_undecodable == 0`. The cam2 OPTICAL dual-QR is the ONLY proof
 of the real camera-captured pixel path; the digital node burns are injected at the OBS render tick
 **AFTER capture**, so they prove node→node DIGITAL delivery only — **they can NEVER substitute for the
@@ -593,7 +597,7 @@ actually DECODED on the delivered frames. After the gate was restored (#372) the
 recording still showed **~87% optical-undecodable** — but the optical QR pixels were PRESENT
 and readable. The cause was a DECODER gating bug, NOT the camera.
 
-**THE BUG (`src/probe/qr.rs::decode_qr_luma_all`):** it ran the Otsu-binarized rqrr retry ONLY
+**THE BUG (`vstack:cambox/src/probe/qr.rs::decode_qr_luma_all`):** it ran the Otsu-binarized rqrr retry ONLY
 when the plain rqrr pass found NOTHING:
 ```rust
 let first = rqrr_decode_all(img.clone());
@@ -628,13 +632,13 @@ Otsu pass. The synthetic blit model can NO LONGER reproduce the genuine "full-fr
 tiles recover" gap (a size-disparity / detector-coverage effect that needs real
 encoder-degraded 4K pixels). So:
 - the gap is locked on REAL pixels — `fast_then_robust_falls_back_to_robust_on_a_real_burn_unreadable_frame`
-  (uses `tests/fixtures/burn-unreadable/cam1-frame-1148.png`) + `tests/burn_fixture_decode.rs`;
+  (uses `vstack:cambox/tests/fixtures/burn-unreadable/cam1-frame-1148.png`) + `vstack:cambox/tests/burn_fixture_decode.rs`;
 - the synthetic test was repurposed to lock the #363 improvement itself —
   `full_frame_otsu_union_recovers_a_softened_burn_bare_rqrr_misses` (bare single rqrr misses →
   the Otsu union recovers).
 
-RED→GREEN lock (probe-gated, in `src/probe/qr_tests.rs` since issue 1374):
-`optical_soft_dual_qr_recovered_on_real_stream_frames` (fixtures `tests/fixtures/optical-soft-f5.png`
+RED→GREEN lock (probe-gated, in `vstack:cambox/src/probe/qr_tests.rs` since issue 1374):
+`optical_soft_dual_qr_recovered_on_real_stream_frames` (fixtures `vstack:cambox/tests/fixtures/optical-soft-f5.png`
 / `optical-soft-f150.png`, run 354003): the plain pass returns NO run_id 354003; `decode_qr_luma_all`
 returns BOTH optical halves; the recording per-frame path surfaces it too. Reverting to the
 early-return makes `decode_qr_luma_all` return only the burns → the GREEN assert fails.
@@ -656,7 +660,7 @@ accept the residual as the rig's real optical physics, calibrate the gate thresh
 strict above the floor.
 
 **THE FIX — a calibrated RATE ceiling, not a raw count.** `NodeVerdict::is_zero()`
-(`src/bin/recording-verdict.rs`) used to require `optical_undecodable == 0` (the #363 hard gate).
+(`vstack:cambox/src/bin/recording-verdict.rs`) used to require `optical_undecodable == 0` (the #363 hard gate).
 It now requires `optical_undecodable_ok()`: `optical_undecodable / optical_span_frames <=
 OPTICAL_UNDECODABLE_RATE_MAX` (0.5%, ~2× the measured 0.2445% floor). A RATE (not an absolute
 count) scales correctly with recording length — a raw count ceiling would silently tighten on a
@@ -697,7 +701,7 @@ imag-nb originally had no digital node-burn; its zero-loss proof was the cam2 OP
 first..=last integer contiguity instead. The clean way to add a node whose proof mechanism is
 DIFFERENT from every other node's (burn id vs optical tick):
 
-1. Write the ALGORITHM as a brand-new pure module OUTSIDE `probe::` (`src/imag_tick_gate.rs`),
+1. Write the ALGORITHM as a brand-new pure module OUTSIDE `probe::` (`vstack:cambox/src/imag_tick_gate.rs`),
    even though it duplicates `probe::burn_contiguity::burn_contiguity`'s exact first..=last logic.
    The whole `probe` module is `#[cfg(feature = "probe")]`, so the duplication buys
    default-feature testability, not laziness.
@@ -792,7 +796,7 @@ later:
    generic. Call them again with the new node's OWN frames + its OWN anchor burn run_id (falling
    back to the cam2-optical anchor exactly like strih/stream already do) + the SAME schedule.
 2. **The by-design decimation step is rate-derived per node**, never assumed. Extracted into
-   `src/recording_span_gate.rs::painted_tick_step(refresh_hz, capture_fps)` — a pure
+   `vstack:cambox/src/recording_span_gate.rs::painted_tick_step(refresh_hz, capture_fps)` — a pure
    function (was previously computed INLINE in the probe-gated binary and thus untestable). Reuse
    it for every new node at ITS OWN native capture rate (imag: 60Hz/60fps = step 1; stream:
    60Hz/30fps = step 2).
@@ -898,14 +902,14 @@ Both landed together (PR #578, from the #572 live-rig investigation, run 554307)
 → calibrate step → check contiguity, each its own pure module/function so each stage is
 independently unit-tested on default features:
 
-1. **`src/recording_boundary_trim.rs::trim_boundary_samples`** (#575) — excludes samples whose
+1. **`vstack:cambox/src/recording_boundary_trim.rs::trim_boundary_samples`** (#575) — excludes samples whose
    `frame_index` falls in a small (3-frame) lead/tail window of the RECORDING's own frame-index
    bounds (never the signal's own decoded values — a frame-POSITION trim, not value-range, so it
    structurally cannot mask a genuine mid-recording drop). Applied to BOTH the optical tick and
    the digital burn, via one shared `trim_to_boundary` closure in `node_verdict_for_imag` (don't
    call `trim_boundary_samples` directly twice with repeated trailing args — that already drifted
    once during review).
-2. **`src/imag_tick_gate.rs::calibrate_burn_step`** (#576) — the burn's step is the MODE of
+2. **`vstack:cambox/src/imag_tick_gate.rs::calibrate_burn_step`** (#576) — the burn's step is the MODE of
    consecutive (post-trim) present-id deltas, not the hardcoded `IMAG_BURN_RENDER_STEP` constant
    (#480's confirmed value, since drifted — the real rig now free-runs at 3, not 2). Falls back to
    the constant below 4 distinct ids.
@@ -925,7 +929,7 @@ gap"). Don't conflate the two when touching this function again.
 
 ## GOTCHA — adding a new camera-under-test burn id? `NODE_BURN_RUN_IDS` MUST grow too, or `.tick` silently corrupts (recurred twice, #463 → #624 → #312)
 
-`RecordingFrame::tick` (`src/probe/recording.rs`) is the cam2 OPTICAL Vernier tick used to anchor
+`RecordingFrame::tick` (`vstack:cambox/src/probe/recording.rs`) is the cam2 OPTICAL Vernier tick used to anchor
 `segment_frames_from_recording`'s ALL-CAMBOX per-segment continuity. It is computed as
 `max(frame_id)` across every payload on the frame, so it EXCLUDES node-burn payloads via a
 hardcoded list, `NODE_BURN_RUN_IDS` — any burn run_id NOT in that list can have its (independent,
@@ -945,7 +949,7 @@ strih/stream/imag) and locking it with `node_burn_run_ids_includes_every_camera_
 `src/burn_regions.rs::slot_for_run_id` if it is a fixed-position overlay burn, or the
 burn-isolated recovery never looks for it): reserving a fresh `BURN_RUN_ID_*` constant in
 `recording_latency.rs` is NOT enough by itself — also (1) add it to `NODE_BURN_RUN_IDS` in
-`src/probe/recording.rs` (this file, the tick-exclusion list), (2) add it to `CAMERA_UNDER_TEST_NODES`
+`vstack:cambox/src/probe/recording.rs` (this file, the tick-exclusion list), (2) add it to `CAMERA_UNDER_TEST_NODES`
 in THREE separate places if it's a camera-under-test node (`recording-verdict.rs`,
 `recording_span_gate.rs`'s own default-feature copy, and check whether `switch_latency.rs`'s
 `OPTICAL_INJECTION_NODES` should include it too — these three have NO shared import by design,
@@ -972,7 +976,7 @@ tick-excluded (step 1) + in the two python mirrors (`qr_align_pins.py`, `mv_skew
 every `all_burns` array (step 4), but NEITHER is in `CAMERA_UNDER_TEST_NODES`/`OPTICAL_INJECTION_NODES`.
 A HOP that composites its OWN corner burn also needs a new `burn_geom::Corner` synced across the
 #463 FOUR mirrors + the burn-filter host-role map. The per-hop contiguity+hold verdict is the
-crate-root `src/cg_chain_gate.rs` (generic — reuse it, never copy it), wired as a REPORT-ONLY
+crate-root `vstack:cambox/src/cg_chain_gate.rs` (generic — reuse it, never copy it), wired as a REPORT-ONLY
 `report["cg_chain"]` section gated on its own input so it never touches the camera-chain
 `overall_pass`. Full detail + the LIVE-flip preconditions: `.claude/rules/cg-burn-node-role.md`.
 
@@ -1002,7 +1006,7 @@ own physical camera capturing that monitor -> cam2's NDI emit -> strih's genlock
 genlock skill's `#726` "Mechanism A" note for why a mostly-small-step-plus-periodic-larger-catchup
 shape is exactly what a per-source release-cadence backlog/relock pattern would produce).
 
-**Consequence for any new per-step statistic on this signal** (e.g. `src/presentation_cadence.rs`,
+**Consequence for any new per-step statistic on this signal** (e.g. `vstack:cambox/src/presentation_cadence.rs`,
 #726's presentation-cadence-evenness metric): an exact-delta==expected_step classifier is
 USELESS on real data — it will bucket nearly everything as "other" regardless of whether the
 recording is genuinely smooth or judder-y. `delta==0` (true duplicate) stays a RELIABLE,
@@ -1131,8 +1135,8 @@ tearing). This was settled DECISIVELY offline, using ground truth already on dis
 
 **The trick: `painter-<run>.csv` is exact ground truth, and the Payload encoder is deterministic.**
 `painter-<run>.csv` (`tick,gen_ts_ns,flip_ts_ns`) is the painter's own log of exactly what it
-rendered, every tick. `vernier_ids(tick)` (`src/probe/painter.rs`) is a pure function, and the
-Payload wire format (`P{run_id}.{frame_id}.{gen_ts_ns}.{crc32}`, `src/probe/payload.rs`) is
+rendered, every tick. `vernier_ids(tick)` (`vstack:cambox/src/probe/painter.rs`) is a pure function, and the
+Payload wire format (`P{run_id}.{frame_id}.{gen_ts_ns}.{crc32}`, `vstack:cambox/src/probe/payload.rs`) is
 encoded via `qrcode::QrCode::with_error_correction_level(_, EcLevel::H)` — deterministic given
 the same crate version (Cargo.lock pins `qrcode 0.14.1`, `rqrr 0.9.3`). So for ANY candidate
 painter tick you can reconstruct the EXACT module bit grid that was actually rendered, byte-for-

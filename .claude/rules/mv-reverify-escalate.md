@@ -9,7 +9,6 @@ paths:
   - "tests/harness_received_tap_byte_safety_1258.rs"
   - "scripts/frozen-input-alert-watchdog.sh"
   - "scripts/lib/frozen-input-health.sh"
-  - "scripts/cadence-alert-watchdog.sh"
 ---
 
 # Sender-bounce reverify: painter-order proof + receiver-wedge escalation (#1093)
@@ -213,12 +212,11 @@ source-only lib **`scripts/lib/ps-encoded.sh`**:
 - **`ps_clamp_numeric <value> <default>`** — clamp a caller/env-sourced `-Tail N` to a bare
   non-negative integer BEFORE it enters the encoded payload (rejects empty / non-digit / negative /
   decimal → default), so a typo'd/hostile env value can never inject shell/PS metachars. Apply it at
-  EVERY `-Tail $count` splice (the #1259 review 🟡: it must be consistent — all 5 watchdogs, not 2).
+  EVERY `-Tail $count` splice (the #1259 review 🟡: it must be consistent across every watchdog).
 
 Migrated sites (each sources ps-encoded.sh + emits `-NoProfile -NonInteractive -EncodedCommand`):
 `asio-starve-alert-watchdog.sh` (fetch_box_log), `frozen-input-alert-watchdog.sh` (probe_received),
-`ndi-halving-watchdog.sh` / `cadence-alert-watchdog.sh` (fetch_box_log), `mv-fps-alert-watchdog.sh`
-(probe_mv_log win branch), `scripts/lib/mv-fps-preflight.sh` (mv_fps_preflight_read_cmd win branch —
+`mv-fps-alert-watchdog.sh` (probe_mv_log win branch), `scripts/lib/mv-fps-preflight.sh` (mv_fps_preflight_read_cmd win branch —
 LIVE in the `[4d1/8]` preflight). Python cannot source a bash lib, so `scripts/rig-health-audit.py`
 gets its own `_ps_encoded` / `_windows_obs_log_tail_cmd` / `_windows_obs_count_cmd` (identical base64
 UTF-16LE; both bash `iconv` and Python `utf-16-le` emit NO BOM → byte-identical).
@@ -269,8 +267,6 @@ every DIRECT consumer of the same `genlock-fifo audit '<src>': received=` tap fa
   `[4c/8]` gate itself, `.claude/rules/frozen-cam-received-gate.md`) and `mv_reverify_probe_received`
   both reuse, so this ONE fix covers the actual gate path.
 - `probe_received` (`scripts/frozen-input-alert-watchdog.sh`, `.claude/rules/frozen-input-watchdog.md`).
-- `extract_sample` (`scripts/cadence-alert-watchdog.sh`, `.claude/rules/cadence-watchdog.md`) — a
-  sibling #1259-migrated watchdog reading the SAME tap family via the SAME `ps_encoded_command` fetch.
 - `frozen_input_cambox_sources` (`scripts/lib/frozen-input-health.sh`) — the enumeration reader
   sharing the SAME raw `mv_reverify_probe_raw` stream via `probe_enumerate`; fixed DEFENSIVELY
   (`grep -aoE` + `LC_ALL=C sed -E`) — its specific `-o`+piped-stdin shape did NOT reproduce a
@@ -284,15 +280,14 @@ live in a Rust string literal) to a temp FILE, `cat` it into the sourced functio
 lines carry the invalid byte (one of them the TARGET line itself, right after `received=N`) to prove
 BOTH that an EARLIER corrupted line doesn't blind a LATER clean one, and that the target line's OWN
 corruption doesn't leave garbage. RED against the pre-fix code reliably reproduces
-`grep: (standard input): binary file matches` + empty extraction for the 3 direct-pipe consumers
-(`mv_reverify_extract_received`, `probe_received`, `extract_sample`); `frozen_input_cambox_sources`'s
+`grep: (standard input): binary file matches` + empty extraction for the direct-pipe consumers
+(`mv_reverify_extract_received`, `probe_received`); `frozen_input_cambox_sources`'s
 test is GREEN-only (see above) and is explicitly labeled as such, never overstated as a reproduced
 regression.
 
 **NOT covered by #1258 (deliberately, filed as issue 1262 for someone to verify + apply if warranted):**
 every OTHER `ps_encoded_command` consumer parses a DIFFERENT audit-line family with the SAME
-non-byte-safe grep/sed shape — `mv-fps-alert-watchdog.sh`'s `multiview-audit:` grep, `ndi-halving-
-watchdog.sh`'s `recv-timing` tap, `asio-starve-alert-watchdog.sh`'s `asrc:` tap. Same fetch mechanism,
+non-byte-safe grep/sed shape — `mv-fps-alert-watchdog.sh`'s `multiview-audit:` grep, `asio-starve-alert-watchdog.sh`'s `asrc:` tap. Same fetch mechanism,
 same locale, same theoretical exposure — just unverified and out of #1258's `received=`-scoped remit.
 
 ## Router entry (moved from CLAUDE.md, issue 1552)

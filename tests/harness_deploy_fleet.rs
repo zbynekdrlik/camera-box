@@ -284,7 +284,7 @@ bash -c "$cmd"
 
 const GENLOCK_LINE: &str =
     "INFO camera_box: Streaming: 30.0 fps emitted / 60.0 fps captured (150 sent, 300 captured)";
-// The older, non-decimating shape a box with no genlock decimation configured logs (src/main.rs
+// The older, non-decimating shape a box with no genlock decimation configured logs (vstack:cambox/src/main.rs
 // only emits the "fps emitted / fps captured" report when decimation is ACTIVE). #451 broadens
 // deploy-fleet.sh's alive-signal to accept this shape too (shared with upgrade-fleet-ndi.sh's
 // #445 broadening) — it is genuinely ALIVE, just not decimating, so it must NOT false-fail.

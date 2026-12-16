@@ -1,6 +1,5 @@
 ---
 paths:
-  - "src/av_sync_dock.rs"
   - "vendor/av-sync-dock/src/camera-box-audio.hpp"
 ---
 

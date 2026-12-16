@@ -2,12 +2,16 @@
 name: display
 description: >
   camera-box `--display` (local HDMI preview) path — connector-presence detection,
-  upscale cap, and the capture-dropped counter. Load when touching src/display.rs or
-  src/ndi_display.rs, the framebuffer render, or diagnosing display CPU spikes / a
+  upscale cap, and the capture-dropped counter. Load when touching vstack:cambox/src/display.rs or
+  vstack:cambox/src/ndi_display.rs, the framebuffer render, or diagnosing display CPU spikes / a
   phantom (latched) framebuffer. Relates #130, #135, #131, #105, #125.
 ---
 
 # camera-box `--display` path
+
+**Since issue 1599 the capture program, the probes and their tests live in vstack's `cambox/`.** A
+`vstack:cambox/…` path, `--features probe`, `--lib` or `--bin` command below runs in a vstack clone;
+this repo only pins the release (`.claude/rules/capture-pinned-release.md`).
 
 `--display <NDI source>` renders an NDI return feed to the local HDMI framebuffer
 (`/dev/fb0`) on a low-priority decoupled thread (`main.rs` spawns it; `apply_low_priority`

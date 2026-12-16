@@ -30,7 +30,7 @@ with no loss — so the old "capture-device/USB fault, replace cable/port/grabbe
 
 ## The frame-loss metric — sent vs captured from the `Streaming:` line (field mapping is easy to get backwards)
 
-The appliance already logs every ~5s (src/main.rs, the genlock-box form):
+The appliance already logs every ~5s (vstack:cambox/src/main.rs, the genlock-box form):
 ```
 Streaming: <e> fps emitted / <c> fps captured (<N> sent, <M> captured, <K> capture-dropped, <C> corrupted)
 ```

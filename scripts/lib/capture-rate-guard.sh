@@ -5,7 +5,7 @@
 # scripts/lib/capture-rate-guard.sh — shared "capture-delivery-rate defective" journal signal
 # (#656 prevention item 2).
 #
-# The appliance's OWN capture loop (vstack:av/capture/src/capture_rate_health.rs + its src/main.rs call site)
+# The appliance's OWN capture loop (vstack:av/capture/src/capture_rate_health.rs + its vstack:cambox/src/main.rs call site)
 # already logs a WARN naming #656 once a camera's captured fps has sustained a deviation from
 # its negotiated capture rate (>1% for most grabber models; #685 widens this to >9% for
 # ShadowCast 2 specifically, since that model's own USB output clock free-runs even against its
@@ -23,13 +23,13 @@
 
 # capture_rate_defect_grep_pattern -> the journalctl grep proving the appliance ITSELF already
 # detected a sustained capture-rate defect (see vstack:av/capture/src/capture_rate_health.rs's WARN message,
-# emitted verbatim from src/main.rs's capture-loop report block).
+# emitted verbatim from vstack:cambox/src/main.rs's capture-loop report block).
 capture_rate_defect_grep_pattern() { echo '#656 capture-delivery-rate DEFECTIVE'; }
 
 # capture_rate_preflight_message CAMERA_NAME MATCHED_LINE -> the operator-facing fail message, a
 # pure string formatter (no I/O) so it is directly unit-testable. Extracts the captured/
 # configured fps values straight out of the matched WARN line
-# ("... N.NN fps captured vs M.MM fps configured/negotiated (...) ...", src/main.rs) when the
+# ("... N.NN fps captured vs M.MM fps configured/negotiated (...) ...", vstack:cambox/src/main.rs) when the
 # shape matches; falls back to echoing the raw matched line otherwise (never silently swallows
 # the signal just because the message format drifted).
 capture_rate_preflight_message() {
@@ -131,7 +131,7 @@ capture_rate_recurrence_message() {
 # DECLARATIONS or EVENTS, and must still abort the run (exit 1): #656 (the original jitter WARN,
 # vstack:av/capture/src/capture_rate_health.rs), #971 (the CHRONIC sustained-band escalation -- the appliance's own
 # escalation policy already decided this is a defect), and #663 (the shared self-heal-RESET event
-# line, src/main.rs's SelfHealDecision::Heal arm, the SAME line self_heal_reset_grep_pattern in
+# line, vstack:cambox/src/main.rs's SelfHealDecision::Heal arm, the SAME line self_heal_reset_grep_pattern in
 # scripts/lib/self-heal-attribution.sh keys on -- a reset having fired at all is itself proof a
 # defect recurred and the window may be invalid, e.g. device renumbering).
 #

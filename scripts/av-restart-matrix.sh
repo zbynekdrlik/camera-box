@@ -29,7 +29,7 @@ set -euo pipefail
 #     stream program (the stream program must stay `Development`; each window re-reads it);
 #   - grades every window POINTWISE (scripts/av_restart_matrix_decision.py): A/V per camera within
 #     AV_OFFSET_GATE_TOLERANCE_MS, the camera spread within SPREAD_THRESHOLD_MS, the gate's own loss
-#     term, the hop burns -- both bounds read from their Rust sources; each kind PASS only 3/3.
+#     term, the hop burns -- both bounds read from scripts/av-gate-bounds.env; each kind PASS only 3/3.
 #   The restart kinds (scripts/lib/av-restart-matrix.sh builds every remote text):
 #     strih-obs  -- strih-snv `systemctl --user restart strih-obs.service` over plain ssh (the ONE
 #                   headless restart, mv_reverify_obs_restart_linux_cmd); healthy = the unit active
@@ -396,7 +396,7 @@ for _t in sshpass curl timeout setsid python3; do
   command -v "$_t" >/dev/null 2>&1 || die 4 "'$_t' not found on PATH"
 done
 [ "$(strih_platform "$STRIH_HOST")" = linux ] || die 4 "strih ${STRIH_HOST} is not the Linux strih-snv (the windows decode strih in place on strih-snv)"
-python3 "$SOAK_DECISION" bounds >/dev/null || die 4 "the gate bounds cannot be read from their Rust sources"
+python3 "$SOAK_DECISION" bounds >/dev/null || die 4 "the gate bounds cannot be read from scripts/av-gate-bounds.env"
 GM_IP=""
 if has_kind dantesync; then
   GM_IP="$(rig_grandmaster_ip)" || die 4 "the rig grandmaster does not resolve -- the dantesync health cannot be graded"

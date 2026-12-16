@@ -15,6 +15,10 @@
 #   /etc/systemd/system/mediabox-status.service, /etc/sysusers.d/mediabox-status.conf (the unit's user)
 #   /etc/mediabox/machine.json, services.json  generated from the facts (scripts/mediabox_manifest.py)
 #   /etc/NetworkManager/dispatcher.d/62-mediabox-dante-lease   only where the Dante leg is DHCP
+#   /usr/local/sbin/rig-awake, rig-awake.service, /etc/udev/rules.d/99-rig-awake.rules   issue 1614: nothing on the box sleeps or
+#     saves power. One of the units the agent watches: a box that can sleep is a problem on :8893.
+#   /usr/local/sbin/power-cut, power-cut.service   issue 1615: the box comes back by itself after a power cut. Its
+#     `install` writes fstab, the kernel options and the apt hook inside the same rw window (`boot` in the changes).
 # Every file is compared first and written only when it differs (a rename in its directory, never half a
 # file). An unchanged, enabled, running box: nothing is opened, written or restarted (changed=none).
 # Tests: tests/python/test_mediabox_status_install_1602.py.
@@ -71,7 +75,11 @@ mediabox_status_stage() {
   sha="$(sha256sum "$st/mediabox-status")" || return 1
   src="${src//[$'\n\r']/ }"
   printf 'sha256=%s\nsource=%s\n' "${sha%% *}" "$src" >"$st/mediabox-status.release" || return 1
-  cp -- "$root/systemd/mediabox-status.service" "$root/systemd/mediabox-status.sysusers" "$st/" || return 1
+  cp -- "$root/systemd/mediabox-status.service" "$root/systemd/mediabox-status.sysusers" "$root/systemd/rig-awake.service" \
+    "$root/systemd/power-cut.service" \
+    "$root/systemd/99-rig-awake.rules" "$st/" || return 1
+  cp -- "$root/scripts/rig-awake.sh" "$st/rig-awake" || return 1
+  cp -- "$root/scripts/power-cut.sh" "$st/power-cut" || return 1
   python3 "$root/scripts/mediabox_manifest.py" --box "$box" --out-dir "$st" \
     || { echo "mediabox-status: the facts of '$box' do not generate (above)" >&2; return 1; }
   net="$(python3 "$root/scripts/mediabox_status_grade.py" --box "$box" --root "$root" --print-dante-net)" || return 1
@@ -94,6 +102,11 @@ mediabox-status.sysusers|/etc/sysusers.d/mediabox-status.conf|0644
 machine.json|/etc/mediabox/machine.json|0644
 services.json|/etc/mediabox/services.json|0644
 62-mediabox-dante-lease|/etc/NetworkManager/dispatcher.d/62-mediabox-dante-lease|0755
+rig-awake|/usr/local/sbin/rig-awake|0755
+rig-awake.service|/etc/systemd/system/rig-awake.service|0644
+99-rig-awake.rules|/etc/udev/rules.d/99-rig-awake.rules|0644
+power-cut|/usr/local/sbin/power-cut|0755
+power-cut.service|/etc/systemd/system/power-cut.service|0644
 ITEMS
 }
 
@@ -126,6 +139,7 @@ mediabox_status_changes() {
     _ms_same "$name" "$st/$name" "$root$path" "$mode" || out="$out $name"
   done <<<"$(_ms_items)"
   getent passwd mediabox-status >/dev/null 2>&1 || out="$out user"
+  ! POWER_CUT_ROOT="$root" bash "$st/power-cut" pending >/dev/null 2>&1 || out="$out boot"
   printf '%s\n' "${out# }"
 }
 
@@ -160,7 +174,13 @@ mediabox_status_put() {
     MEDIABOX_STATUS_ROOT="$root" python3 "$st/62-mediabox-dante-lease" \
       || echo "WARNING: [issue 1602] the leased Dante address could not be written (above)" >&2
   fi
-  systemctl enable mediabox-status.service || { echo "FAIL: [issue 1602] systemctl enable mediabox-status.service failed" >&2; return 1; }
+  case " $changes " in *" boot "*)
+    POWER_CUT_ROOT="$root" bash "$st/power-cut" install \
+      || { echo "FAIL: [issue 1615] the power-cut protection could not be written (above)" >&2; return 1; } ;;
+  esac
+  for name in mediabox-status.service rig-awake.service power-cut.service; do
+    systemctl enable "$name" || { echo "FAIL: [issue 1602] systemctl enable $name failed" >&2; return 1; }
+  done
 }
 
 # mediabox_status_program STAGE -> the program (bash, as root) that installs STAGE, a directory ON the box.
@@ -184,7 +204,9 @@ _ms_unit=mediabox-status.service
 [ "$(uname -m)" = x86_64 ] || fail "this box is no x86_64 box; nothing was changed"
 [ ! -L "$_ms_root/etc/systemd/system/$_ms_unit" ] || fail "$_ms_unit is masked (a symlink); nothing was changed"
 _ms_changed="$(mediabox_status_changes "$_ms_stage" "$_ms_root")"
-systemctl is-enabled --quiet "$_ms_unit" >/dev/null 2>&1 || _ms_changed="${_ms_changed:+$_ms_changed }enabled"
+for _ms_u in "$_ms_unit" rig-awake.service power-cut.service; do
+  systemctl is-enabled --quiet "$_ms_u" >/dev/null 2>&1 || { _ms_changed="${_ms_changed:+$_ms_changed }enabled"; break; }
+done
 if [ -z "$_ms_changed" ]; then
   if systemctl is-active --quiet "$_ms_unit" >/dev/null 2>&1; then
     echo "RESULT-BOX: changed=none"
@@ -217,6 +239,9 @@ if [ "$_ms_rc" != 0 ]; then
   fail "the install failed (the line above)"
 fi
 systemctl start "$_ms_unit" || fail "systemctl start $_ms_unit failed: journalctl -u $_ms_unit"
+# issue 1614: only writes to /sys, on every run that changed a file. A box that can still sleep fails the install.
+systemctl restart rig-awake.service || fail "this box can still sleep (issue 1614): journalctl -u rig-awake"
+systemctl restart power-cut.service || fail "this box does not come back by itself after a power cut (issue 1615): journalctl -u power-cut"
 echo "RESULT-BOX: changed=$_ms_changed"
 }
 _ms_main </dev/null
@@ -250,6 +275,10 @@ echo "UNITSHA $(_msg_sha "$_msg_r/etc/systemd/system/mediabox-status.service")";
 echo "MACHINE $(tr -d '\n' <"$_msg_d/machine.json" 2>/dev/null || true)";
 echo "SERVICES $(tr -d '\n' <"$_msg_d/services.json" 2>/dev/null || true)";
 if [ -x "$_msg_r/etc/NetworkManager/dispatcher.d/62-mediabox-dante-lease" ]; then echo "HOOK $(_msg_sha "$_msg_r/etc/NetworkManager/dispatcher.d/62-mediabox-dante-lease")"; else echo "HOOK none"; fi;
+echo "AWAKESHA $(cat "$_msg_r/usr/local/sbin/rig-awake" "$_msg_r/etc/systemd/system/rig-awake.service" "$_msg_r/etc/udev/rules.d/99-rig-awake.rules" 2>/dev/null | sha256sum | cut -d" " -f1)";
+echo "AWAKE $("$_msg_r/usr/local/sbin/rig-awake" check 2>&1 | head -c 2000 | tr '\n' ' ' || true)";
+echo "CUTSHA $(cat "$_msg_r/usr/local/sbin/power-cut" "$_msg_r/etc/systemd/system/power-cut.service" 2>/dev/null | sha256sum | cut -d" " -f1)";
+echo "CUT $(POWER_CUT_ROOT="$_msg_r" "$_msg_r/usr/local/sbin/power-cut" check 2>&1 | head -c 2000 | tr '\n' ' ' || true)";
 echo "ENABLED $(systemctl is-enabled mediabox-status.service 2>/dev/null || true)";
 echo "ACTIVE $(systemctl is-active mediabox-status.service 2>/dev/null || true)";
 while read -r _msg_id _msg_u _msg_w; do

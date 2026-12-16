@@ -1,6 +1,5 @@
 ---
 paths:
-  - "src/optical_preflight.rs"
   - "scripts/lib/optical-preflight.sh"
   - "tests/harness_optical_preflight_1141.rs"
 ---
@@ -38,7 +37,7 @@ capture-rate preflight architecture. If you ever DO need QR decode at the head e
 be deployed to the cam boxes first — do not assume zbar/probe are there.
 
 ## Architecture (mirrors #656 capture-rate + #860 optical-chain-preflight)
-- **Pure crate-root `src/optical_preflight.rs`** = SOURCE OF TRUTH: `OPTICAL_PREFLIGHT_ROUGH_FLOOR`
+- **Pure crate-root `vstack:cambox/src/optical_preflight.rs`** = SOURCE OF TRUTH: `OPTICAL_PREFLIGHT_ROUGH_FLOOR`
   (2.5), `OPTICAL_PREFLIGHT_MIN_SAMPLES` (5), `classify(&[f32]) -> OpticalPreflightVerdict`
   (median-vs-floor; `< MIN` finite samples → `InsufficientData` → NOTE+proceed), and the fixed
   Slovak `OPTICAL_PREFLIGHT_ABORT_MESSAGE`.

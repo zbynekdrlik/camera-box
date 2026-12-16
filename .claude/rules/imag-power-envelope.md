@@ -173,7 +173,7 @@ or the churn leak (#799, a restart clears it). `alert_from_render_discriminator`
 - **`activeFps` LIES during a full stall (#935)** — trust it ONLY when `render_advanced=true`.
   `imag_render_degraded_from_sample` treats `advanced=false` as `stalled` (defers to the #391
   obs-liveness FpsZero path, no double-alert); `avg_ms`/`skip_frac` are trusted always; the fps<58
-  signal only fires when advancement is CONFIRMED. Thresholds MIRROR `src/render_budget.rs` (60fps:
+  signal only fires when advancement is CONFIRMED. Thresholds MIRROR `vstack:cambox/src/render_budget.rs` (60fps:
   budget 1000/60≈16.67ms, fps floor 58, skip 5%) — one source of the physical deadline.
 - **The 3-state `imag_power_throttle_state` (clamped/clean/unknown) shares ONE burst-parse primitive
   (`_imag_power_throttle_parse_burst`) with the 2-state `imag_power_throttle_alert_condition`** — the
@@ -318,7 +318,7 @@ The `[4d0/8]` step-down wait (above) proceeds the instant the RAPL PL1 is back a
 envelope — but the box's Multiview render does NOT recover instantly, and the very next gate,
 `[4d1/8]` (`scripts/lib/mv-fps-preflight.sh`), reads a BACKWARD-LOOKING signal: `mv-fps-gate`
 classifies each projector's WINDOW MEDIAN `rendered_fps` over its most recent ~12 `multiview-audit`
-samples (`median_recent_rendered_fps`, `src/mv_audit.rs`). Right after a 62 s clamp the `[4d0/8]`
+samples (`median_recent_rendered_fps`, `vstack:cambox/src/mv_audit.rs`). Right after a 62 s clamp the `[4d0/8]`
 wait just cleared, that recent window still carries the clamp-era low samples, so the MEDIAN reads
 below floor while the LATEST individual sample is already at target — run 34986461596 aborted with
 `median_fps=23.0 < floor=28.0 ... latest rendered_fps 30.0`. The one-shot 6 s grace re-read re-reads

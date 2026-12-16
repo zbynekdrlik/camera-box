@@ -52,7 +52,10 @@ CLI = REPO / "scripts" / "cambox-ro-units-apply.sh"
 # dpkg-db-backup.service ("savelog: could not touch alternatives.tar", /var/backups on the read-only
 # root), so the daily dpkg database backup is masked with the apt units.
 APT_UNITS = ["apt-daily.timer", "apt-daily-upgrade.timer", "apt-daily.service", "apt-daily-upgrade.service",
-             "dpkg-db-backup.timer", "dpkg-db-backup.service"]
+             "dpkg-db-backup.timer", "dpkg-db-backup.service",
+             # motd-news (live 16.12.2026 07:00:16, cam3): a daemon-reload started it inside an open rw
+             # window and its write kept the root writable, so a deploy failed (issue 1602).
+             "motd-news.timer", "motd-news.service"]
 LR_EXEC = "ExecStart=/usr/sbin/logrotate --state /run/logrotate.status /etc/logrotate.conf"
 LR_RELPATH = "logrotate.service.d/zz-camera-box-ro-root.conf"
 

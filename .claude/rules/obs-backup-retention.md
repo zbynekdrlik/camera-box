@@ -2,8 +2,6 @@
 paths:
   - "scripts/obs-backup-retention.ps1"
   - "scripts/obs-backup-retention.sh"
-  - "src/obs_backup_retention.rs"
-  - "tests/obs_backup_retention.rs"
 ---
 
 # OBS deploy/backup directory retention — dry-run-first sweep (#789 residual B / criterion 5)
@@ -45,7 +43,7 @@ superset (adds the stage dirs, a younger-than-D union, and a deploy-free path).
 
 ## The decision (keep newest-N per kind UNION younger-than-D-days)
 
-Canonical spec: **`src/obs_backup_retention.rs`** (pure, `tests/obs_backup_retention.rs`).
+Canonical spec: **`vstack:cambox/src/obs_backup_retention.rs`** (pure, `vstack:cambox/tests/obs_backup_retention.rs`).
 `scripts/obs-backup-retention.ps1` (win) and the `--local-sweep` bash decision in
 `scripts/obs-backup-retention.sh` (imag) are FAITHFUL PORTS of it — keep all three in sync.
 
@@ -104,4 +102,4 @@ allowlist + per-kind grouping are backup-specific.
 
 ## Router entry (moved from CLAUDE.md, issue 1552)
 
-- OBS deploy/backup DIRECTORY retention (#789 residual B / criterion 5 — a DIFFERENT artifact than #1122 recordings): the fleet deploy leaves dated `<stamp>-789` box-backups (`C:\obs-backup` / `/opt/obs-backup`) + per-sha stage dirs (`stage-genlock-*` under `C:\` / `genlock-stage-*` under `/tmp`) behind, swept only inline during a `--yes` deploy. Standalone dry-run-first sweep: pure `src/obs_backup_retention.rs` decision (keep newest-N PER KIND UNION younger-than-D-days; EXPLICIT allowlist, `previous/` + operator dirs PROTECTED, never a generic sweep) mirrored by `scripts/obs-backup-retention.ps1` (win) + the `--local-sweep` bash decision in `scripts/obs-backup-retention.sh` (imag); DRY-RUN default, `--execute`/`-Execute` = supervisor step; NOTHING wired automatically → `.claude/rules/obs-backup-retention.md` (auto-loads on its `paths:`)
+- OBS deploy/backup DIRECTORY retention (#789 residual B / criterion 5 — a DIFFERENT artifact than #1122 recordings): the fleet deploy leaves dated `<stamp>-789` box-backups (`C:\obs-backup` / `/opt/obs-backup`) + per-sha stage dirs (`stage-genlock-*` under `C:\` / `genlock-stage-*` under `/tmp`) behind, swept only inline during a `--yes` deploy. Standalone dry-run-first sweep: pure `vstack:cambox/src/obs_backup_retention.rs` decision (keep newest-N PER KIND UNION younger-than-D-days; EXPLICIT allowlist, `previous/` + operator dirs PROTECTED, never a generic sweep) mirrored by `scripts/obs-backup-retention.ps1` (win) + the `--local-sweep` bash decision in `scripts/obs-backup-retention.sh` (imag); DRY-RUN default, `--execute`/`-Execute` = supervisor step; NOTHING wired automatically → `.claude/rules/obs-backup-retention.md` (auto-loads on its `paths:`)

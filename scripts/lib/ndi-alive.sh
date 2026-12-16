@@ -7,7 +7,7 @@
 # broadened upgrade-fleet-ndi.sh's copy to tolerate cam3's older, non-decimating log shape and
 # a generic sender-ready line, but deploy-fleet.sh's copy was never updated alongside it — a
 # latent re-break: any box whose camera-box is running WITHOUT genlock decimation configured
-# (see src/main.rs — the "N fps emitted / M fps captured" line is only logged when genlock
+# (see vstack:cambox/src/main.rs — the "N fps emitted / M fps captured" line is only logged when genlock
 # decimation is ACTIVE; otherwise it logs the plain "Streaming: X fps" form) would false-fail
 # deploy-fleet.sh's post-deploy verification even though the deploy succeeded byte-for-byte and
 # the box is genuinely alive. Extracting both patterns into this ONE shared file (sourced by

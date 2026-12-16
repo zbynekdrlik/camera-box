@@ -15,7 +15,7 @@
 //! - another run (the painter's, a burn origin) finds no tick on the clip and measures nothing.
 //!
 //! The probe glue itself (the rqrr decode of the same fixture through `recording-verdict --av-sync
-//! --av-run 911016`) is covered in CI by `tests/av_run_recording_1404.rs`. Needs ffmpeg/ffprobe.
+//! --av-run 911016`) is covered in vstack's CI (`cambox/tests/av_run_recording_1404.rs`). Needs ffmpeg/ffprobe.
 
 use camera_box::av_run_pairing::{
     check_av_run, run_frame_tick, run_tick_samples, SELF_MARKED_RUN_IDS,
@@ -32,6 +32,9 @@ use camera_box::qpsk_marker::{
 use camera_box::qpsk_probe_decision::{ClusterParams, DEFAULT_MIN_CLUSTERS};
 use std::path::{Path, PathBuf};
 use std::process::Command;
+
+#[path = "support/vstack.rs"]
+mod vstack;
 
 const CLIP_RUN: u32 = 911_016;
 const FPS: f64 = 30.0;
@@ -166,10 +169,7 @@ fn the_clip_is_the_only_self_marked_run_1404() {
     assert_eq!(SELF_MARKED_RUN_IDS, [CLIP_RUN]);
     assert!(check_av_run(CLIP_RUN).is_ok());
     // the Rust reserved id it mirrors
-    let rl = std::fs::read_to_string(
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("src/probe/recording_latency.rs"),
-    )
-    .expect("recording_latency.rs");
+    let rl = vstack::cambox("src/probe/recording_latency.rs");
     assert!(rl.contains("pub const MEASUREMENT_CLIP_RUN_ID: u32 = 911016;"));
 }
 

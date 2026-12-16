@@ -1,15 +1,10 @@
 ---
 paths:
-  - "src/cambox_video_stats.rs"
-  - "src/cambox_video_http.rs"
-  - "tests/cambox_video_stats_1540.rs"
-  - "tests/harness_cambox_video_wiring_1540.rs"
-  - "tests/cambox_video_jumbo_1543.rs"
-  - "tests/cambox_video_input_1592.rs"
   - "scripts/capture-loss-alert-watchdog.sh"
   - "scripts/capture_loss_decision.py"
   - "tests/python/test_capture_loss_watchdog_1592.py"
   - "systemd/capture-loss-alert-watchdog.*"
+  - "scripts/cadence-alert-watchdog.sh"
 ---
 
 # The cambox video counters endpoint `:8896/video.json` (issue 1540 slice 2)
@@ -63,7 +58,7 @@ served only loss counters, so nothing outside the box could tell. Top-level keys
   window (the 5-s block only runs when frames arrive).
 - Null until known. **Additive keys, schema stays 1**: dcontroller refuses a schema above 1
   (`dcontroller` `crates/server/src/video.rs` `schema_ok`), so a bump would blank every camera on its map.
-- Pinned by `tests/cambox_video_input_1592.rs` (the schema, the keys, the black bar, the main.rs wiring).
+- Pinned by `vstack:cambox/tests/cambox_video_input_1592.rs` (the schema, the keys, the black bar, the main.rs wiring).
 
 ### Who reads it
 
@@ -87,6 +82,9 @@ served only loss counters, so nothing outside the box could tell. Top-level keys
   `systemd/capture-loss-alert-watchdog.*` (10-min timer, on the watchdog roster); install runbook in its
   README. The counters are CUMULATIVE since the camera-box start, so only the step between two reads
   is graded (the quality-gated-input rule of `watchdog-notify-dedup.md`).
+- **The dev1 wrong-cadence pager** `scripts/cadence-alert-watchdog.sh` (issue 1567, `cadence-watchdog.md`):
+  every 5 min, `capture_frames` over `capture_window_at` (both written at the same 5-s fold) through
+  `capture_loss_decision.py sample`. Never divide by `read_at`: it is the moment of the request.
 - **`capture_lost` alone never pages** (the lane review): it adds `max(0, sent - captured)` per window,
   and a healthy free-running camera slower than the genlock grid emits one starvation repeat per slot
   crossing (~every 17 min, `capture-phase-tracker.md`). 12.12: cam7 read 2 lost, 0 dropped, 0 corrupted

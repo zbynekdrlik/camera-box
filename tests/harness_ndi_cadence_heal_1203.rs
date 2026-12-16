@@ -14,7 +14,7 @@
 //! `NDI_CADENCE_SENDER_CMD` (each records its call and, per an env flag, "heals" the input by
 //! touching a marker the fetch fake reads back — so a re-read reflects the cure). The settle is
 //! pinned to 0 (`NDI_CADENCE_SETTLE_S`), the run dir is a per-test tempdir, and nothing touches OBS
-//! or the rig. Same fixture-shim shape as `tests/harness_ndi_halving_watchdog_1203.rs`.
+//! or the rig. Same fixture-shim shape as `tests/harness_asio_starve_alert_watchdog_1023.rs`.
 
 use std::fs;
 use std::os::unix::fs::PermissionsExt;

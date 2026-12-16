@@ -58,7 +58,7 @@ Keep all diagnostics out of the composer; the shell is fail-open by design.
 
 ## Blocking-vs-report-only is DERIVED from the verdict JSON, mirroring recording-verdict.rs
 
-Do NOT hardcode which gates are blocking. `src/bin/recording-verdict.rs` folds `all_pass &= …`;
+Do NOT hardcode which gates are blocking. `vstack:cambox/src/bin/recording-verdict.rs` folds `all_pass &= …`;
 each LIVE-toggleable seam ships `gates_overall_pass=true` in its JSON node, each report-only seam
 ships `gates_overall_pass=false`. `_blocking_failures()` honors that field; `_report_only_tripped()`
 lists the report-only ones for the `ℹ️` line.

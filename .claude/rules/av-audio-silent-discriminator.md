@@ -1,9 +1,5 @@
 ---
 paths:
-  - "src/av_window.rs"
-  - "src/probe/av_sync_recording.rs"
-  - "src/bin/recording-verdict.rs"
-  - "src/qpsk_probe_decision.rs"
   - "scripts/lib/marker-decodability-preflight.sh"
   - "scripts/e2e_discord_report.py"
 ---
@@ -41,7 +37,7 @@ alert blames the right link:
 ## Gotcha — adding a field to `AvMarkerInputs` (probe-gated)
 
 `AvMarkerInputs` has NO `Default` derive, so a new field must be added to EVERY struct-literal site
-(there were 13: 9 in `recording-verdict.rs` tests, 3 in `tests/recording_verdict_merge_gate_exit_code.rs`,
+(there were 13: 9 in `recording-verdict.rs` tests, 3 in `vstack:cambox/tests/recording_verdict_merge_gate_exit_code.rs`,
 1 in `recording_partial.rs`) plus the real `decode_av_marker_inputs` constructor, or CI fails to
 compile. (Issue 1367 added `audio_channels` to all of them as `Default::default()` — a sed over
 `audio_preamble_screens_passed:` lines hits exactly the literal sites; count them against
@@ -58,7 +54,7 @@ an undecodable mbc chain never burns ~40 min: `recording-verdict --qpsk-probe <w
 SAME `qpsk_marker::decode_markers_with_stats` demod on a short AUDIO-ONLY capture (no emit-log / video
 pairing) and prints ONE JSON line `{preamble_screens,candidates,cluster_samples,crc_ok,crc_fail,
 peak_dbfs,verdict}` (verdict ∈ OK/UNDECODED/SILENT/POLLUTED), exit 0 (a pure reporter). The pure
-decision is `src/qpsk_probe_decision.rs` (crate-root, default-feature): `consistency_cluster_size`,
+decision is `vstack:cambox/src/qpsk_probe_decision.rs` (crate-root, default-feature): `consistency_cluster_size`,
 `peak_dbfs`, `classify`, `build_report`, `report_json`.
 
 - **Why a SELF-CONSISTENCY cluster, not `crc_ok`:** on a drowned chain the demod fires MORE CRC-valid

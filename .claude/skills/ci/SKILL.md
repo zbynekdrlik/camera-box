@@ -8,6 +8,10 @@ description: >
 
 # CI
 
+**Since issue 1599 the capture program, the probes and their tests live in vstack's `cambox/`.** A
+`vstack:cambox/…` path, `--features probe`, `--lib` or `--bin` command below runs in a vstack clone;
+this repo only pins the release (`.claude/rules/capture-pinned-release.md`).
+
 ## Artifact Download
 
 ```bash
@@ -134,35 +138,13 @@ with the targets.md creds, and is now what `E2E_EXECUTE_VERDICT=1` uses for real
 itself breaks (see #701) — for anything sizeable, prefer scp directly.
 ffmpeg/ffprobe are already installed on stream.lan (winget; ffmpeg 8.0.1 on PATH).
 
-## Probe-gated code (`--features probe`)
+## The root package is tests only (issue 1599)
 
-`src/probe/*` and the `required-features=["probe"]` bins compile only under `--features probe`;
-CI's Lint/Test run `--all-features` (#101 C++ gate + #192 probe-tools artifact).
-
-**Convention when adding an integration test that imports `camera_box::probe::…`:** gate the whole
-file with `#![cfg(feature = "probe")]` (after the `//!` doc block, before the first `use`) — exactly
-like `tests/recording_decode.rs`. `tests/local_build_policy_bounds_target.rs` FAILS if any
-probe-using test is ungated (and if the CLAUDE.md local gate command block uses
-`--all-features`/`--features probe`).
-
-**Gotcha — default-feature clippy never compiles `src/probe/*`**, so a lint there passes it and
-fails only under `--all-features` (#312/#324: a `clippy::doc_lazy_continuation` in
-`recording_segments.rs` module-doc). Recurring doc trap: a `[label]:`
-token mid-paragraph (e.g. `` [`crate::x`]: text ``) makes pulldown-cmark parse a link-reference
-definition → the next lines become a `doc_lazy_continuation` lint; reword to drop the `]:` (e.g.
-`` (in [`crate::x`] — text ``) or add a blank line.
-
-**Same class, a COMPILE error not a lint — a `serde::Serialize` (or any trait-bound) that only
-propagates under `--features probe`.** `bin/recording-verdict.rs`'s `NodeVerdict` is
-`#[derive(serde::Serialize)]`, so EVERY field type must be `Serialize`. When you change a field to
-hold a lib-crate struct (e.g. #580 changed `imag_optical_beat` from `Option<bool>` to
-`Option<OpticalBeatVerdict>` so the printers/JSON could report the beat detail), that struct MUST
-ALSO derive `Serialize` — else the whole `--features probe` build breaks with `E0277: the trait
-bound X: serde::Serialize is not satisfied`, red-X'ing Lint + Test + Build + Coverage + Windows
-probe build at once (#580; default-feature `cargo check` never compiles `bin/recording-verdict.rs`).
-Before pushing a `NodeVerdict` (or any `#[derive(Serialize)]` probe-struct) field-TYPE change, add
-the matching derive to the new field's type in `lib` (`serde` is already a default, non-optional
-dep, so `#[derive(..., serde::Serialize)]` compiles on default features too).
+- CI's Lint / Test run `cargo clippy --all-targets` and `cargo nextest run` on it, plus the same for
+  `mediabox-status`. Coverage (94 %) and the mutation job grade `mediabox-status` alone.
+- A test says `camera_box::…` for the pinned vstack crate (probe feature on) and runs a measuring tool
+  through `tests/support/capture_tools.rs`. There is no feature to gate a test on.
+- The capture program's own lint, tests, coverage and mutation gate run in vstack's CI.
 
 **Target purge hook:** `scripts/install-git-hooks.sh` installs a non-blocking pre-push hook running
 `scripts/purge-target.sh` (cargo clean when `target/` > `${THRESHOLD_MB:-4096}`; SKIPS while a live

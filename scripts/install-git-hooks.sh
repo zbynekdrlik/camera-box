@@ -4,8 +4,7 @@
 #
 # Installs a pre-push hook that runs scripts/purge-target.sh, so the shared dev1 Cargo target/ is
 # bounded automatically before each push (it purges when target/ crosses the size budget, and is
-# safe — it skips while a live E2E has probe binaries executing). This is the BACKSTOP to the root
-# fix in CLAUDE.md (cheap checks run on DEFAULT features only, never --features probe). See #185.
+# safe — it skips while a live E2E has probe binaries executing). See #185.
 #
 # Idempotent: re-running overwrites the managed hook with the current version. Run once per checkout:
 #   scripts/install-git-hooks.sh

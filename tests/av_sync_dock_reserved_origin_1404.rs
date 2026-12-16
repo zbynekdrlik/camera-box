@@ -13,7 +13,7 @@
 //! self-test `camera-box-selftest.cpp` (a 911016 QR
 //! is not recorded, a painter QR is), which `obs:tests/vendored/tests/av_sync_dock_cpp_mirror_gate.rs` runs:
 //! - the dock's id list equals the Rust reserved origin ids (`BURN_RUN_ID_SONGPLAYER`,
-//!   `BURN_RUN_ID_CG`, `MEASUREMENT_CLIP_RUN_ID` in `src/probe/recording_latency.rs`);
+//!   `BURN_RUN_ID_CG`, `MEASUREMENT_CLIP_RUN_ID` in `vstack:cambox/src/probe/recording_latency.rs`);
 //! - the record starts with the predicate and returns false before touching the ring;
 //! - both callers run the guarded record right after the decode, before any signal.
 
@@ -25,6 +25,8 @@ use cpp_source::{squish, strip_cpp_comments, unique_body_of};
 #[allow(dead_code)]
 #[path = "support/av_sync_dock_output.rs"]
 mod av_sync_dock_output;
+#[path = "support/vstack.rs"]
+mod vstack;
 
 const QR_HEADER: &str = "vendor/av-sync-dock/src/camera-box-qr.hpp";
 const RECORDING_LATENCY: &str = "src/probe/recording_latency.rs";
@@ -81,7 +83,7 @@ fn dock_ids() -> Vec<u32> {
 
 #[test]
 fn the_dock_list_is_the_rust_reserved_origin_ids_1404() {
-    let rl = read(RECORDING_LATENCY);
+    let rl = vstack::cambox(RECORDING_LATENCY);
     let rust = vec![
         rust_u32(&rl, "BURN_RUN_ID_SONGPLAYER"),
         rust_u32(&rl, "BURN_RUN_ID_CG"),

@@ -3,7 +3,6 @@ paths:
   - "vendor/obs-studio/libobs/obs-drm-output-retry.c"
   - "vendor/obs-studio/libobs/obs-drm-output-retry.h"
   - "vendor/obs-studio/libobs/obs-drm-output-logcap.h"
-  - "src/drm_output_retry.rs"
   - "tests/drm_output_retry_1424.rs"
   - "scripts/lib/obs-box-panel.sh"
   - "scripts/strih_display_watch.py"
@@ -67,6 +66,23 @@ design 6386467303 (Approach 1, three layers); finding 6386340389; validation 638
   refusal there is one of: X had no other display at all, HDMI-0 was the boot display, or it was the
   RandR primary. The watch clears the primary when no operator output is on; the in-OBS retry (layer 3)
   re-acquires as soon as the state that refused it changes.
+
+## The X start ladder -- a monitor connected but without a usable mode (16.12.2026)
+
+- strih-pp, 12.12.2026: the cutter's monitor was plugged in but off, the NVIDIA driver refused every mode (`Unable to add
+  conservative default mode`), X aborted 145 times (`no screens found`) and there was no OBS for 4 min. `AllowEmpty...`
+  does not cover it: the monitor counts as connected.
+- `obs-box-gpu-ready-wait` (scripts/lib/obs-box-kiosk.sh, lightdm's ExecStartPre, so it runs before EVERY restart) reads the
+  last X log. An abort of that kind in this boot (`/run/obs-box-x-start` exists) writes
+  `/etc/X11/xorg.conf.d/16-obs-box-x-fallback.conf` for ONE start: step 1 `ModeValidation
+  "NoDisplayPortBandwidthCheck"`, step 2 `MetaModes "NULL"`, then the normal config again. Any other start removes it.
+- **`NULL` is never the permanent config:** X then starts in every state, but OBS cannot take HDMI-0 for the life of that
+  X (`vkAcquireXlibDisplayEXT` -13 with no X CRTC on it; an OBS restart or lighting HDMI-0 and turning it off again do not
+  help). The Multiview output waits for the next X start with the monitor on.
+- `auto-select; NULL` as two MetaModes, in either order, still aborts. `UseDisplayDevice "none"` starts X without outputs.
+- To provoke the abort on a box: add to a COPY of the config dir `UseEDID false`, `HorizSync`/`VertRefresh` `1.0-2.0` and
+  `ModeValidation "DFP-n: NoVesaModes, NoXServerModes, NoPredefinedModes, NoEdidModes"`, stop lightdm, run
+  `Xorg :7 vt9 -configdir <copy>`. Tests: `tests/python/test_x_start_fallback_1424.py`.
 
 ## Layer 2 -- the session display watch (`scripts/strih_display_watch.py`)
 
@@ -221,4 +237,4 @@ Read the state after each step: `xrandr --current`, `journalctl --user -u strih-
 
 ## Router entry (moved from CLAUDE.md, issue 1552)
 
-- Linux OBS boxes without / after plugging / after switching on a monitor (issue 1424, owner 24.10.2026): the in-OBS retry supervisor of the vk-direct outputs (`obs-drm-output-retry.{c,h}` ↔ `src/drm_output_retry.rs` parity, a dormant output retried 2 s / 5 s / 30 s while unplugged, a dead loop released + retried, the present loop keeping a display acquired through an unplug beside another output, `drm_output_blog` capturing a failed attempt's lines), the X config keeping the fixed outputs out of X (`scripts/lib/strih-x-display.sh`, MetaModes over the operator outputs, step 6), the session display watch + the tint2 guard (`scripts/strih_display_watch.py`), item 4c reading the retry lines, the deploy + live runbook → `.claude/rules/display-hotplug.md` (auto-loads on its `paths:`)
+- Linux OBS boxes without / after plugging / after switching on a monitor (issue 1424, owner 24.10.2026): the in-OBS retry supervisor of the vk-direct outputs (`obs-drm-output-retry.{c,h}` ↔ `vstack:cambox/src/drm_output_retry.rs` parity, a dormant output retried 2 s / 5 s / 30 s while unplugged, a dead loop released + retried, the present loop keeping a display acquired through an unplug beside another output, `drm_output_blog` capturing a failed attempt's lines), the X config keeping the fixed outputs out of X (`scripts/lib/strih-x-display.sh`, MetaModes over the operator outputs, step 6), the session display watch + the tint2 guard (`scripts/strih_display_watch.py`), item 4c reading the retry lines, the deploy + live runbook → `.claude/rules/display-hotplug.md` (auto-loads on its `paths:`)

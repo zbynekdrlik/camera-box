@@ -35,7 +35,7 @@ import qr_align_pins as qa  # noqa: E402
 
 
 # ---------------------------------------------------------------------------
-# helpers: build a valid painter QR wire string (same CRC-32 as src/probe/payload.rs)
+# helpers: build a valid painter QR wire string (same CRC-32 as vstack:cambox/src/probe/payload.rs)
 # ---------------------------------------------------------------------------
 def _payload(run_id: int, frame_id: int, gen_ts_ns: int) -> str:
     body = f"{run_id}.{frame_id}.{gen_ts_ns}"

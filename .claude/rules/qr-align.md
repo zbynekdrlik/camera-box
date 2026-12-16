@@ -17,7 +17,7 @@ model (90/160/184) was owner-REJECTED and REVERTED — never re-derive absolute 
 
 ## The signal is `gen_ts_ns` + `t_send`, NOT `frame_id × fps`
 
-- The painter QR is `P{run_id}.{frame_id}.{gen_ts_ns}.{crc32}` (`src/probe/payload.rs`). ONE camera
+- The painter QR is `P{run_id}.{frame_id}.{gen_ts_ns}.{crc32}` (`vstack:cambox/src/probe/payload.rs`). ONE camera
   is optically split to every box, so at a SIMULTANEOUS barrier `GetSourceScreenshot` each strih
   input decodes a DIFFERENT painter frame; **`gen_ts_ns` (the painter's own per-frame timestamp,
   identical across boxes for a given frame) is the EXACT, frame-rate-independent latency signal** —
@@ -99,7 +99,7 @@ per-source burn QR. The burn (`vendor/distroav/src/ndi-burn-filter.cpp`) emits i
 in `run_id` (a fixed per-node id derived from the host role: **strih=911002 on EVERY strih input**,
 stream=911004, imag=911003, plus per-camera capture burns — the full set is
 `NODE_BURN_RUN_IDS` = 911001-911012, mirrored in `qr_align_pins.py` from
-`src/probe/recording.rs::NODE_BURN_RUN_IDS`). So `parse_payload` accepts a burn as a valid painter
+`vstack:cambox/src/probe/recording.rs::NODE_BURN_RUN_IDS`). So `parse_payload` accepts a burn as a valid painter
 payload; a "filter by payload SHAPE" cannot tell them apart — **the discriminator is the run_id.**
 
 Two defects both followed from this (fixed #1159):
@@ -647,7 +647,7 @@ is touched. Turn the whole loop off with `QR_ALIGN_REINIT=0`.
 "qr_align_reinit_spread_frames": S, "rounds_detail": [{"round": N, "spread": S, "reinit":
 ["cam3","cam7"], "measure_retries": M}, …]}` (issue 1349 item 3 — `rounds_detail` names the set
 re-inited per round + the measure-retry count). Wiring this INTO the verdict JSON's
-`all_cambox_continuity` needs a `src/probe/*` Rust change and is deferred — the file + the
+`all_cambox_continuity` needs a `vstack:cambox/src/probe/` change and is deferred — the file + the
 `[qr-align-reinit] round N: spread=S re-init=camX,camY` run-log lines are the current surface.
 
 **Live acceptance (supervisor):** a release E2E whose `[4i/8align]` logs ≥ 1 re-init round and then

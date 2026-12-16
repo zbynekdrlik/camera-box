@@ -20,7 +20,7 @@ field shapes, never an invented approximation:
 
 Blocking-vs-report-only is DERIVED from the verdict JSON's own gate semantics (each LIVE seam node
 carries gates_overall_pass=true; report-only seams carry gates_overall_pass=false, mirroring how
-src/bin/recording-verdict.rs folds `all_pass`) — never a hardcoded guess.
+vstack:cambox/src/bin/recording-verdict.rs folds `all_pass`) — never a hardcoded guess.
 """
 import json
 import pathlib

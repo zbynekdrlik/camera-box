@@ -1,8 +1,6 @@
 ---
 paths:
-  - "src/probe/recording_segments.rs"
-  - "src/cold_cut.rs"
-  - "src/bin/recording-verdict.rs"
+  - "scripts/cambox_segments.py"
 ---
 
 # The cam2 Vernier tick decodes on EVERY cambox window on the splitter rig (the `recording_segments.rs` "non-cam2 → None" doc is stale)
@@ -55,7 +53,7 @@ imag-nb was returned to the owner 16.9.2026; cam2's grabber now receives the SPL
 every other cambox (owner: „do cam2 uz ide obraz zo splitru ako do ostatnych kamier"). This does
 NOT change the "every cambox window decodes the cam2 Vernier tick" conclusion above — the tick is
 painted by cam2's fb0 painter and filmed through the splitter, which is unchanged. What changed is
-the PROJECTION-tap aux tick (issue 1196, `src/tear_detect.rs`), which was fed by imag's HDMI
+the PROJECTION-tap aux tick (issue 1196, `vstack:cambox/src/tear_detect.rs`), which was fed by imag's HDMI
 scanout and now has no source on cam2 → those windows read `Unproven` and PASS the tear gate
 (never a red; "no aux source" is surfaced report-only, `.claude/rules/projection-tap-tear-detect.md`).
 The primary Vernier tick decodability on every

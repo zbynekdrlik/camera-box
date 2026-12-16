@@ -106,7 +106,7 @@ for a camera whose lag outgrows it.
 - Transport cadence → `ndi_halving_decision.parse_recv_timing` (each line's OWN timestamp, the issue-797
   phantom-rate discipline — never a wall-clock divisor).
 - Skew / FIFO pin → the harness's `qr-align-jitter-<RUN>.json` artefact (= `genlock-jitter-report
-  --json`, i.e. `src/jitter_audit.rs`). The tool CONSUMES that JSON — it does not re-parse the
+  --json`, i.e. `vstack:cambox/src/jitter_audit.rs`). The tool CONSUMES that JSON — it does not re-parse the
   `genlock-fifo audit` `ts_head_skew_ms` line with a new regex.
 - Only the cambox `Streaming:`/`#707` grabber parsers are genuinely new (that signal isn't parsed
   elsewhere for this).

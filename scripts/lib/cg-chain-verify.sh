@@ -285,7 +285,7 @@ cg_chain_parse_asrc_ppm() {
 # cg_chain_parse_audio_facet <source> -- stdin: OBS-log text; stdout: the NEWEST audio parity facet
 #   for <source> as ONE pipe line `enabled|delay_ms|pairing_offset_ms`, or EMPTY if the source has
 #   no `genlock-fifo audit` line carrying the #1303 audio tokens (a pre-#1303 log). Mirrors the
-#   src/jitter_audit.rs AuditSample.audio_* parse: last-seen line wins, the tokens are read by the
+#   vstack:cambox/src/jitter_audit.rs AuditSample.audio_* parse: last-seen line wins, the tokens are read by the
 #   same whitespace key=value scan (a strict-integer match; a missing token -> its default 0). Always
 #   exits 0.
 cg_chain_parse_audio_facet() {

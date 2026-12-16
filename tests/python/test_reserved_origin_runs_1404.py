@@ -2,7 +2,7 @@
 
 The dock (vendor/av-sync-dock/src/camera-box-qr.hpp `CAMERA_BOX_RESERVED_ORIGIN_RUN_IDS`) refuses to
 pair a QR of the CG path's origin runs: SongPlayer 911014, the cg OBS 911015, the measurement clip
-911016. The list is pinned here against the Rust ids (src/probe/recording_latency.rs) and every
+911016. The list is pinned here against the Rust ids (vstack:cambox/src/probe/recording_latency.rs) and every
 python mirror that lists the reserved ids, so a new CG origin id lands everywhere or fails here.
 tests/av_sync_dock_reserved_origin_1404.rs pins the dock's wiring; the g++ self-test its behaviour.
 """
@@ -15,6 +15,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 
 import mv_skew_snapshot as mvs  # noqa: E402
 import qr_align_pins as qa  # noqa: E402
+import vstack_src  # noqa: E402
 import youtube_leg_ticks as ylt  # noqa: E402
 
 RUST_NAMES = ("BURN_RUN_ID_SONGPLAYER", "BURN_RUN_ID_CG", "MEASUREMENT_CLIP_RUN_ID")
@@ -28,7 +29,7 @@ def _dock_ids():
 
 
 def _rust_ids():
-    text = (ROOT / "src/probe/recording_latency.rs").read_text()
+    text = vstack_src.cambox("src/probe/recording_latency.rs")
     out = []
     for name in RUST_NAMES:
         m = re.search(rf"pub const {name}: u32 = ([0-9_]+);", text)
@@ -50,9 +51,9 @@ def test_every_python_mirror_reserves_each_origin_id():
 
 
 def test_the_self_marked_runs_of_av_run_are_the_clip_runs_of_the_tick_decoder():
-    """`recording-verdict --av-run` (src/av_run_pairing.rs SELF_MARKED_RUN_IDS) accepts exactly the
+    """`recording-verdict --av-run` (cambox/src/av_run_pairing.rs SELF_MARKED_RUN_IDS) accepts exactly the
     runs the YouTube-leg tick decoder reads with `runs=CLIP_RUNS`."""
-    text = (ROOT / "src/av_run_pairing.rs").read_text()
+    text = vstack_src.cambox("src/av_run_pairing.rs")
     m = re.findall(r"pub const SELF_MARKED_RUN_IDS: \[u32; \d+\] = \[([^\]]*)\];", text)
     assert len(m) == 1, m
     rust = [int(v.strip().replace("_", "")) for v in m[0].split(",") if v.strip()]

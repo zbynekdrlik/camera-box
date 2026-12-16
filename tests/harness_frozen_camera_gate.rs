@@ -7,6 +7,9 @@
 use std::fs;
 use std::path::Path;
 
+#[path = "support/capture_tools.rs"]
+mod capture_tools;
+
 fn read(p: &str) -> String {
     let path = format!("{}/{}", env!("CARGO_MANIFEST_DIR"), p);
     fs::read_to_string(&path).unwrap_or_else(|e| panic!("read {path}: {e}"))
@@ -38,18 +41,10 @@ fn frozen_camera_gate_py_exists() {
     );
 }
 
-/// #365: The Rust binary (src/bin/frozen-camera-gate.rs) must exist.
+/// #365: the verdict program the harness feeds is in the pinned release (issue 1599).
 #[test]
-fn frozen_camera_gate_bin_src_exists() {
-    let path = format!(
-        "{}/src/bin/frozen-camera-gate.rs",
-        env!("CARGO_MANIFEST_DIR")
-    );
-    assert!(
-        Path::new(&path).exists(),
-        "src/bin/frozen-camera-gate.rs not found (#365). \
-         Create the thin CLI binary that reads JSON from stdin and calls frozen_cameras()."
-    );
+fn the_pinned_release_carries_the_frozen_camera_gate() {
+    capture_tools::tool("frozen-camera-gate");
 }
 
 /// #365: The JSON contract between Python and Rust uses the same per-camera array-of-nullable-hashes

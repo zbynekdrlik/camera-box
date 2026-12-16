@@ -5,13 +5,13 @@ calibrated set PERSISTED.
 
 What is landed vs what this adds:
   - MEASUREMENT: `camera_box::probe::recording_latency::{n_camera_strih_samples,
-    n_camera_median_latency_ms}` (src/probe/recording_latency.rs) reuse the proven
+    n_camera_median_latency_ms}` (vstack:cambox/src/probe/recording_latency.rs) reuse the proven
     `cam_strih_samples` pairing, once per camera's distinct capture-burn run_id, to compute
     each camera's cam->strih latency from ONE strih recording. The offset math itself is the
-    pure Tier-0 kernel `camera_box::phase_sync::compute_phase_sync_offsets` (src/phase_sync.rs)
+    pure Tier-0 kernel `camera_box::phase_sync::compute_phase_sync_offsets` (vstack:cambox/src/phase_sync.rs)
     -- already locked by its own Rust unit tests. #438: this script no longer duplicates that
     kernel in Python -- it shells out to the compiled `phase-sync-gate` Rust binary
-    (src/bin/phase-sync-gate.rs), the SAME pattern `render-budget-gate.py` uses for
+    (vstack:cambox/src/bin/phase-sync-gate.rs), the SAME pattern `render-budget-gate.py` uses for
     `render_budget::classify`, so there is exactly ONE implementation of the offset formula and
     the two can never silently drift (closes #438, an EPIC #406 gate-coverage audit finding).
   - CONTROLLER (this script, the actual gap #286 closes): nothing turns the measured per-camera
@@ -69,7 +69,7 @@ import obs_fleet_table  # noqa: E402
 GENLOCK_SRC_LATENCY_KEY = "genlock_latency_ms_src"
 
 # Mirrors `camera_box::phase_sync::PHASE_SYNC_FLOOR_MS` / `PHASE_SYNC_CAP_MS`
-# (src/phase_sync.rs), which themselves mirror the DistroAV clamp
+# (vstack:cambox/src/phase_sync.rs), which themselves mirror the DistroAV clamp
 # PROP_GENLOCK_LATENCY_MS_MIN=3 / PROP_GENLOCK_SOURCE_LATENCY_MS_MAX=2000 (same range
 # av_sync_calibrate.py's LATENCY_MIN/LATENCY_MAX use). Keep all three in lock-step. (Only used
 # here as `read_current_latency`'s sane display default when a source has no genlock setting
@@ -78,7 +78,7 @@ GENLOCK_SRC_LATENCY_KEY = "genlock_latency_ms_src"
 #
 # Raising this to 55 was tried on 2026-07-29 (issue 707) on the strength of a live FIFO relock
 # audit; a controlled before/after on the real rig REFUTED the hypothesis (continuity events
-# 12 -> 11, unchanged -- see src/phase_sync.rs's own doc for the full account). Do not raise
+# 12 -> 11, unchanged -- see vstack:cambox/src/phase_sync.rs's own doc for the full account). Do not raise
 # this again without a fresh controlled before/after measurement.
 PHASE_SYNC_FLOOR_MS = 3
 PHASE_SYNC_CAP_MS = 2000
@@ -207,7 +207,7 @@ def _find_gate_bin(explicit: "str | None") -> str:
     raise SystemExit(
         "[phase-sync] ERROR: phase-sync-gate binary not found. "
         "Pass --gate-bin, set PHASE_SYNC_GATE_BIN, or set PROBE_BIN_DIR. "
-        "To build: cargo build --release --bin phase-sync-gate  # airuleset:build-ok"
+        "It is in the pinned vstack release: . scripts/lib/capture-release.sh && capture_release_fetch . probe target/release"
     )
 
 
@@ -241,7 +241,7 @@ def compute_phase_sync_offsets(measured: dict, gate_bin: "str | None" = None) ->
     """measured: {source_name: cam->strih latency_ms}. Returns {source_name: offset_ms (int)}.
 
     #438: DELEGATES to the compiled `phase-sync-gate` Rust binary, which wraps the SAME
-    `camera_box::phase_sync::compute_phase_sync_offsets` kernel `src/phase_sync.rs`'s 9 unit
+    `camera_box::phase_sync::compute_phase_sync_offsets` kernel `vstack:cambox/src/phase_sync.rs`'s 9 unit
     tests already lock -- so there is exactly ONE implementation of the offset formula (the
     SLOWEST source pinned at the floor, every other source held back by exactly how much
     earlier it would otherwise present, clamped to [floor, cap]), never two to keep in

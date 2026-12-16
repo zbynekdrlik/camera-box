@@ -1,8 +1,7 @@
 ---
 paths:
-  - "src/residual_events.rs"
-  - "src/painted_tick_gaps.rs"
-  - "src/probe/recording_segments.rs"
+  - "scripts/event-forensics-dossier.py"
+  - "scripts/residual_churn_attribution.py"
 ---
 
 # Two independently-correct gap metrics WILL disagree in both directions — reconcile with a fallback, never by changing either metric's own math

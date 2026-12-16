@@ -4,7 +4,7 @@
 //! The decisions are pinned elsewhere: `vstack:rig/core/src/genlock_audio_pairing.rs` `audio_asrc_placement` /
 //! `audio_place_measured` / `audio_asrc_rate_point` (their C port by
 //! `tests/genlock_audio_asrc_basis_parity_1425.rs`), the behaviour by the two-clock bench
-//! `src/asrc_stamp_bench.rs` (+ its `asrc_stamp_bench_stall.rs` rows), the compensator's confirmed
+//! `vstack:cambox/src/asrc_stamp_bench.rs` (+ its `asrc_stamp_bench_stall.rs` rows), the compensator's confirmed
 //! booking by `tests/asrc_compensator_stamp_parity_1425.rs`. This file pins that `obs-source.c`
 //! CALLS them where the designs say:
 //!

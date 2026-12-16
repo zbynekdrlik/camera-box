@@ -28,9 +28,9 @@ verdict JSON / the CSV and two Rust source files, so it is exhaustively pytest-a
   The passive soak grades `av_spread_ms` by default (ROZHODNUTÉ 5860604301); a run with capture
   burns can pick the gate's two spreads.
 - **loss per camera** (`loss <cam>`): the term the gate itself folds for each of the camera's windows
-  in `all_cambox_continuity.segments` (`gate_window_term`): src/window_gate.rs
+  in `all_cambox_continuity.segments` (`gate_window_term`): vstack:cambox/src/window_gate.rs
   `decide_with_tolerance(...).overall_pass_term` with the issue-1367 multi-source scope
-  (src/multi_source_window.rs `scoped_continuity_term`: a `multi_source` window's copies/gaps are
+  (vstack:cambox/src/multi_source_window.rs `scoped_continuity_term`: a `multi_source` window's copies/gaps are
   dropped, its presence + optical floor still gate), evaluated with the verdict's OWN serialized
   seam flags (`copies_gaps_tolerance_gates_overall_pass`, the singleton allowance, the per-window
   undecodable floor + `undecodable_floor_gates_overall_pass`). On real runs the AND of these terms is
@@ -40,7 +40,7 @@ verdict JSON / the CSV and two Rust source files, so it is exhaustively pytest-a
   and the raw copies/gaps/undecodable are recorded and reported.
 - **continuity gate**: the verdict's OWN `all_cambox_continuity.overall_pass` per window. It adds
   what the per-window term cannot see: the run-wide undecodable sum over `RUN_UNDECODABLE_FLOOR`
-  (src/probe/recording_segments.rs `overall_pass &= run_wide_undecodable_within_floor ||
+  (vstack:cambox/src/probe/recording_segments.rs `overall_pass &= run_wide_undecodable_within_floor ||
   !optical_floor::gates_overall_pass()`, recorded as `loss_run_wide_pass`) and an empty schedule.
   A `false` window fails; a verdict without the field leaves the series NOT_MEASURED. A window
   where the soak's mirrored terms (every camera's loss term AND the run-wide term) disagree with
@@ -65,9 +65,9 @@ verdict JSON / the CSV and two Rust source files, so it is exhaustively pytest-a
 - The windows the E2E gate itself failed (`verdict_rc` != 0 on a decoded window) are counted and
   printed; informational, the soak grades its own series.
 
-The two gate bounds are READ from their single sources (`src/av_window.rs`
-`AV_OFFSET_GATE_TOLERANCE_MS`, `src/switch_latency.rs` `SPREAD_THRESHOLD_MS`); a missing constant
-fails closed (`BoundsError`, exit 3). They are never retyped here.
+The two gate bounds are READ from `scripts/av-gate-bounds.env` (`AV_OFFSET_GATE_TOLERANCE_MS`,
+`SPREAD_THRESHOLD_MS`: the constants of the pinned recording-verdict, a test compares them with its
+source); a missing one fails closed (`BoundsError`, exit 3). They are never retyped here.
 
 ## Verdicts and exit codes
 
@@ -133,10 +133,11 @@ DEFAULT_SPREAD_COLUMNS = ("av_spread_ms",)
 # shows the QR), so it is not a camera path and is left out of the stream-output spread.
 AV_SPREAD_EXCLUDED_CAMS = ("cam2",)
 
-# (file under the repo root, constant name) -- the ONE place each gate bound lives.
+# The bounds file under the repo root, and each bound's name in it and in the pinned crate.
+BOUNDS_FILE = "scripts/av-gate-bounds.env"
 _BOUND_SOURCES = {
-    "av_tolerance_ms": ("src/av_window.rs", "AV_OFFSET_GATE_TOLERANCE_MS"),
-    "spread_threshold_ms": ("src/switch_latency.rs", "SPREAD_THRESHOLD_MS"),
+    "av_tolerance_ms": "AV_OFFSET_GATE_TOLERANCE_MS",
+    "spread_threshold_ms": "SPREAD_THRESHOLD_MS",
 }
 
 # The two OBS hops whose own measurement burns (strih 911002 / stream 911004) the soak turns on.
@@ -172,14 +173,13 @@ class CsvSchemaError(Exception):
 # --- bounds -------------------------------------------------------------------------------------
 
 
-def parse_rust_f64_const(text, name):
-    """`pub const NAME: f64 = <number>;` -> float, or None when absent. Exact-name match."""
-    m = re.search(r"\bpub\s+const\s+" + re.escape(name) + r"\s*:\s*f64\s*=\s*([-+0-9._eE]+)\s*;",
-                  text or "")
-    if not m:
+def parse_bound(text, name):
+    """`NAME=<number>` on its own line -> float; None unless it is there exactly once."""
+    found = re.findall(r"^" + re.escape(name) + r"=([-+0-9.eE]+)$", text or "", re.M)
+    if len(found) != 1:
         return None
     try:
-        return float(m.group(1).replace("_", ""))
+        return float(found[0])
     except ValueError:
         return None
 
@@ -189,21 +189,20 @@ def default_repo_root():
 
 
 def load_gate_bounds(repo_root=None):
-    """Read both gate bounds from their Rust sources. Raises BoundsError on any miss."""
-    root = repo_root or default_repo_root()
+    """Read both gate bounds from BOUNDS_FILE. Raises BoundsError on any miss."""
+    path = os.path.join(repo_root or default_repo_root(), BOUNDS_FILE)
+    try:
+        with open(path, encoding="utf-8") as f:
+            text = f.read()
+    except OSError as e:
+        raise BoundsError(f"cannot read {path}: {e}") from e
     out = {"sources": {}}
-    for key, (rel, name) in _BOUND_SOURCES.items():
-        path = os.path.join(root, rel)
-        try:
-            with open(path, encoding="utf-8") as f:
-                text = f.read()
-        except OSError as e:
-            raise BoundsError(f"cannot read {path}: {e}") from e
-        val = parse_rust_f64_const(text, name)
+    for key, name in _BOUND_SOURCES.items():
+        val = parse_bound(text, name)
         if val is None or not math.isfinite(val) or val <= 0:
-            raise BoundsError(f"{name} not found as a positive `pub const {name}: f64` in {path}")
+            raise BoundsError(f"{name} not found once as a positive `{name}=<ms>` line in {path}")
         out[key] = val
-        out["sources"][key] = f"{rel} {name}"
+        out["sources"][key] = f"{BOUNDS_FILE} {name}"
     return out
 
 
@@ -344,8 +343,8 @@ def _int(v):
 
 def gate_window_term(seg, cont):
     """The per-window term the gate folds into `all_cambox_continuity.overall_pass`, from the
-    verdict's OWN serialized seam flags: src/window_gate.rs `decide_with_tolerance(frames,
-    undecodable, copies, gaps, tolerance).overall_pass_term`, with src/multi_source_window.rs
+    verdict's OWN serialized seam flags: vstack:cambox/src/window_gate.rs `decide_with_tolerance(frames,
+    undecodable, copies, gaps, tolerance).overall_pass_term`, with vstack:cambox/src/multi_source_window.rs
     `scoped_continuity_term` dropping a multi-source window's copies/gaps. None when the verdict
     does not carry the flags (an older verdict)."""
     if not isinstance(seg, dict) or not isinstance(cont, dict):
@@ -372,7 +371,7 @@ def gate_window_term(seg, cont):
 
 
 def run_wide_term(cont):
-    """The run-wide half of the gate's continuity fold: src/probe/recording_segments.rs
+    """The run-wide half of the gate's continuity fold: vstack:cambox/src/probe/recording_segments.rs
     `overall_pass &= run_wide_undecodable_within_floor || !optical_floor::gates_overall_pass()`
     (the verdict serializes the latter as `undecodable_floor_gates_overall_pass`). None when the
     verdict does not carry both flags."""
@@ -685,7 +684,7 @@ def evaluate(rows, cams, *, bounds, min_duration_s, max_gap_s=None,
         rep["reasons"].append(
             f"the soak's mirrored loss terms disagree with the verdict's own "
             f"all_cambox_continuity.overall_pass in {mismatch} window(s) -- the Python copy of the "
-            f"Rust gate term may have drifted (src/window_gate.rs, src/probe/recording_segments.rs)")
+            f"Rust gate term may have drifted (vstack:cambox/src/window_gate.rs, vstack:cambox/src/probe/recording_segments.rs)")
 
     for node in list(cams) + list(HOP_NODES):
         bpts = [(_f(r["epoch_s"]), r.get(f"burn_{node}_zero_loss")) for r in rows
@@ -873,9 +872,9 @@ def _cmd_report(a):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description="issue 1367 A/V soak decision core")
-    ap.add_argument("--repo-root", default=None, help="repo root holding src/*.rs (default: ..)")
+    ap.add_argument("--repo-root", default=None, help="repo root holding scripts/av-gate-bounds.env (default: ..)")
     sub = ap.add_subparsers(dest="cmd", required=True)
-    sub.add_parser("bounds", help="print the gate bounds read from their Rust sources")
+    sub.add_parser("bounds", help="print the gate bounds")
 
     r = sub.add_parser("row", help="append ONE window's row to the CSV")
     r.add_argument("--csv", required=True)

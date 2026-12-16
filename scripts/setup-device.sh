@@ -208,7 +208,7 @@ resolve_device_name() {
 # approach (camboxes have no keyboard/mouse; the preview monitor moves between cameras during an
 # event, so a static per-box table can never track it) -- the HDMI cameraman preview is now
 # UNCONDITIONAL and fleet-wide, baked directly into the binary's default (`DEFAULT_DISPLAY_SOURCE`
-# in src/main.rs). Neither STEP 6 (config.toml) nor STEP 7 (ExecStart) needs to wire anything for
+# in vstack:cambox/src/main.rs). Neither STEP 6 (config.toml) nor STEP 7 (ExecStart) needs to wire anything for
 # it any more; both pure functions are gone.
 
 # cleanup_bak_cruft DIR PATTERN... -- removes any files directly under DIR matching the given
@@ -267,7 +267,7 @@ EOF
 # painter (#863 -- "V devel režime má na cam2 monitore trvale bežať QR"). Mirrors the exact
 # pinned flags rig-mode.sh's TEST-mode painter uses (qr-size 700, paint-fps 60, --dual-qr) --
 # colour-scale/motion-sweep AND (#984) the QPSK audio marker all default ON under --paint-only
-# (src/audio_marker_policy.rs / src/bin/frame-probe.rs), so nothing else needs to be passed for
+# (vstack:cambox/src/audio_marker_policy.rs / vstack:cambox/src/bin/frame-probe.rs), so nothing else needs to be passed for
 # this unit to be audible. #984: a permanently-missing --audio-marker flag here is exactly the
 # bug that left this unit painting QR forever with zero sound -- the marker's ALSA device is now
 # resolved LIVE (never a hardcoded pin) and a failure to open it degrades (loud ERROR, keeps
@@ -2041,6 +2041,8 @@ $(ro_root_tmpfs_line /var/tmp)
 $(ro_root_tmpfs_line /var/cache)
 $(ro_root_tmpfs_line /var/spool)
 FSTABEOF
+# issue 1615: the boot partition's line above is the first setup's, from before its protection
+/usr/local/sbin/power-cut install || fail "the boot partition's protection could not be written back to /etc/fstab (issue 1615)"
 
 echo "  Root filesystem: read-only (ro)"
 echo "  tmpfs mounts: /tmp, /var/log, /var/tmp, /var/cache, /var/spool"

@@ -9,7 +9,7 @@
 //! recording measured the transient: per-window derived_uniform_fraction 0.644 -> 0.967 monotone
 //! convergence, strict-contiguity faults concentrated in win0-win2, tail already >= the issue-1142
 //! floor. The FIFO carries the direct steady-state signal itself -- the `genlock-fifo audit '<src>':`
-//! line (src/jitter_audit.rs) appends ~every 5.017s with cumulative relocks/underruns/dropped_due/
+//! line (vstack:cambox/src/jitter_audit.rs) appends ~every 5.017s with cumulative relocks/underruns/dropped_due/
 //! late_holds counters -- so the settle WAITS ON A MEASURED signal, it is NOT a blind sleep.
 //!
 //! THE LOAD-BEARING DECISION -- the issue-797 phantom-rate avoidance: the quiet verdict compares

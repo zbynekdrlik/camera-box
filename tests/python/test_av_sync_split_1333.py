@@ -8,7 +8,7 @@ sub-frame A/V remainder has no actuator at all. The fix splits the correction:
   * whole frames -> the pin, ALWAYS phase-snapped (deterministic ceil-hold), step/hw clamps kept;
   * the sub-frame remainder -> the `mbc` audio sync offset (OBS SetInputAudioSyncOffset, ms).
 
-Sign convention (matches src/av_window.rs + required_delay_ms):
+Sign convention (matches vstack:cambox/src/av_window.rs + required_delay_ms):
   residual_ms = video_time - audio_time; residual > 0 => video LAGS audio.
   * pin: residual > 0 => pin DOWN (video presented earlier).
   * audio: OBS sync offset POSITIVE DELAYS audio; residual (remainder) > 0 => video still lags =>

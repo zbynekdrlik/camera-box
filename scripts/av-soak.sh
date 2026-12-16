@@ -351,7 +351,7 @@ fi
 for _t in sshpass curl timeout setsid python3; do
   command -v "$_t" >/dev/null 2>&1 || die 4 "'$_t' not found on PATH"
 done
-python3 "$DECISION" bounds >/dev/null || die 4 "the gate bounds cannot be read from their Rust sources (a renamed constant?)"
+python3 "$DECISION" bounds >/dev/null || die 4 "the gate bounds cannot be read from scripts/av-gate-bounds.env"
 
 # a run dir is one run: a second --run there would reset a live run's recording.state, delete its
 # STOP file and append to its CSV (two runs graded as one series)
