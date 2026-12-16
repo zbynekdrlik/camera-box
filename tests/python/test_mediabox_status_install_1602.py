@@ -26,7 +26,7 @@ CLI = SCRIPTS / "mediabox-status-deploy.sh"
 GRADE = SCRIPTS / "mediabox_status_grade.py"
 HOOK = "etc/NetworkManager/dispatcher.d/62-mediabox-dante-lease"
 UNIT = "mediabox-status.service"
-TOOLS = ("mkdir", "cp", "chmod", "stat", "cmp", "cut", "hostname", "tar", "ln", "touch", "setsid", "true", "tee")
+TOOLS = ("od", "env", "head", "mkdir", "cp", "chmod", "stat", "cmp", "cut", "hostname", "tar", "ln", "touch", "setsid", "true", "tee")
 BESIEDKA = "mediabox-besiedka-snv"
 DHCP_BOX = "stream-pp"  # its Dante leg is dhcp:10.77.7.0/24
 
@@ -73,6 +73,8 @@ def _box(tmp_path, root="ro"):
                        '[ -f "$FAKE_STATE/active-mediabox-status.service" ] && exec cat "$FAKE_STATE/api.json"\nexit 7\n')
     box["root"] = tmp_path / "root"
     box["root"].mkdir()
+    # issue 1614: the installed rig-awake is the real one; the box's /sys is this fake one
+    (box["state"] / "sys").mkdir()
     return box
 
 
@@ -121,7 +123,8 @@ def _rows(box, name, want_sha="", **fake):
     """The real gather on the fake box, graded by the real grader."""
     g = _sh('mediabox_status_gather_snippet "$1" "$2" 5', REPO, name)
     assert g.returncode == 0, g.stderr
-    b = fk.run_text(box, g.stdout, strict="", MEDIABOX_STATUS_ROOT=str(box["root"]), **fake)
+    b = fk.run_text(box, g.stdout, strict="", MEDIABOX_STATUS_ROOT=str(box["root"]),
+                    RIG_AWAKE_SYS=str(box["state"] / "sys"), **fake)
     assert b.returncode == 0, b.stderr
     r = _sh('mediabox_status_rows "$1" "$2" "$3" "$4"', REPO, name, b.stdout, want_sha)
     assert r.returncode == 0, r.stderr
@@ -790,3 +793,48 @@ def test_help_ends_with_the_header(cli):
     r = subprocess.run([str(cli), "--help"], capture_output=True, text=True, timeout=30)
     assert r.returncode == 0 and "Exit: 0 ok" in r.stdout.rstrip().splitlines()[-1]
     assert "HERE=" not in r.stdout and "shellcheck" not in r.stdout
+
+
+# --- issue 1614: no box sleeps or saves power ---------------------------------------------------------
+
+AWAKE = "rig-awake.service"
+
+
+def test_every_install_carries_the_no_sleep_run_and_starts_it_after_the_close(tmp_path):
+    box = _box(tmp_path)
+    r = _install(box, _stage(tmp_path, "cam5"))
+    assert r.returncode == 0, r.stdout + r.stderr
+    root, lines = box["root"], fk.log(box)
+    assert (root / "usr/local/sbin/rig-awake").read_bytes() == (SCRIPTS / "rig-awake.sh").read_bytes()
+    assert stat.S_IMODE((root / "usr/local/sbin/rig-awake").stat().st_mode) == 0o755
+    assert (root / "etc/systemd/system" / AWAKE).read_bytes() == (REPO / "systemd" / AWAKE).read_bytes()
+    assert (root / "etc/udev/rules.d/99-rig-awake.rules").exists()
+    assert (box["state"] / f"enabled-{AWAKE}").exists(), "it has to run at every boot"
+    assert fk.index(lines, "mount -o remount,ro") < fk.index(lines, f"systemctl restart {AWAKE}")
+
+
+def test_a_box_that_can_still_sleep_fails_the_install(tmp_path):
+    box = _box(tmp_path)
+    r = _install(box, _stage(tmp_path, "cam5"), FAKE_RESTART_FAIL_UNIT=AWAKE)
+    assert r.returncode == 1 and "can still sleep" in r.stderr, r.stdout + r.stderr
+
+
+def test_a_disabled_no_sleep_run_is_a_change(tmp_path):
+    box = _installed(tmp_path, "cam5", root="ro")
+    (box["state"] / f"enabled-{AWAKE}").unlink()
+    r = _install(box, _stage(tmp_path, "cam5"))
+    assert "RESULT-BOX: changed=enabled\n" in r.stdout and (box["state"] / f"enabled-{AWAKE}").exists()
+
+
+def test_the_read_back_reads_the_live_power_state(tmp_path):
+    box = _installed(tmp_path, "cam5")
+    gov = box["state"] / "sys/module/usbcore/parameters/autosuspend"
+    gov.parent.mkdir(parents=True)
+    gov.write_text("-1\n")
+    rows = _rows(box, "cam5")
+    assert not [t for t in _fails(rows) if "1614" in t], rows
+    assert [t for s, t in rows if s == "OK" and "nothing can sleep" in t]
+    gov.write_text("2\n")
+    assert [t for t in _fails(_rows(box, "cam5")) if "can sleep" in t and "USB autosuspend" in t]
+    (box["root"] / "usr/local/sbin/rig-awake").unlink()
+    assert len([t for t in _fails(_rows(box, "cam5")) if "1614" in t]) == 2, "a missing check is no pass"

@@ -1,0 +1,123 @@
+"""Issue 1614 (owner, 16.12.2026): no rig box may sleep or save power. scripts/rig-awake.sh on a fake /sys:
+`apply` switches every saving off, `check` names what can still sleep. 16.12.2026 every camera ran the governor
+`performance` and still idled its capture core at 700 MHz in C6-C10: the governor alone proves nothing."""
+import pathlib
+import subprocess
+
+import pytest
+
+REPO = pathlib.Path(__file__).resolve().parents[2]
+SCRIPT = REPO / "scripts" / "rig-awake.sh"
+CPUFREQ = {"scaling_governor": "performance", "energy_performance_preference": "balance_performance",
+           "scaling_min_freq": "700000", "scaling_max_freq": "3400000", "cpuinfo_max_freq": "3600000"}
+STATES = [("POLL", 0), ("C1E", 2), ("C6", 220), ("C10", 660)]
+CAP = 0x40  # the first capability (power management), the PCIe one follows at 0x80
+
+
+def _config(aspm, kind=0):
+    c = bytearray(256)
+    c[0x34], c[CAP], c[CAP + 1] = CAP, 1, 0x80
+    c[0x80], c[0x82], c[0x90] = 0x10, kind << 4, 0x40 | aspm  # 0x40 = common clock: it has to survive
+    return bytes(c)
+
+
+def _w(path, value):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(value) if isinstance(value, bytes) else path.write_text(value + "\n")
+
+
+@pytest.fixture
+def sysfs(tmp_path):
+    s = tmp_path / "sys"
+    for c in range(2):
+        for k, v in CPUFREQ.items():
+            _w(s / f"devices/system/cpu/cpu{c}/cpufreq/{k}", v)
+        for i, (name, lat) in enumerate(STATES):
+            d = s / f"devices/system/cpu/cpu{c}/cpuidle/state{i}"
+            _w(d / "name", name), _w(d / "latency", str(lat)), _w(d / "disable", "0")
+    _w(s / "module/usbcore/parameters/autosuspend", "2")
+    _w(s / "module/snd_hda_intel/parameters/power_save", "1")
+    _w(s / "module/pcie_aspm/parameters/policy", "[default] performance powersave")
+    _w(s / "bus/usb/devices/1-1/power/control", "auto")
+    for name, cls, aspm in (("0000:00:1c.0", "0x060400", 3), ("0000:01:00.0", "0x020000", 2)):
+        d = s / "bus/pci/devices" / name
+        _w(d / "config", _config(aspm, 4 if cls.startswith("0x0604") else 0)), _w(d / "class", cls)
+        _w(d / "power/control", "auto")
+    for h, supported in ((0, "0"), (1, "1")):
+        d = s / f"class/scsi_host/host{h}"
+        _w(d / "link_power_management_supported", supported)
+        _w(d / "link_power_management_policy", "med_power_with_dipm")
+    _w(s / "class/nvme/nvme0/power/pm_qos_latency_tolerance_us", "100000")
+    return s
+
+
+def _run(sysfs, verb):
+    return subprocess.run(["bash", str(SCRIPT), verb], capture_output=True, text=True, timeout=60,
+                          env={"PATH": "/usr/bin:/bin", "RIG_AWAKE_SYS": str(sysfs)})
+
+
+def test_the_check_names_every_saving_a_box_comes_with(sysfs):
+    r = _run(sysfs, "check")
+    assert r.returncode == 1
+    for what in ("energy preference", "lowest CPU clock is below the maximum on 2 core(s)",
+                 "deep CPU sleep is allowed in 4 state(s)", "USB autosuspend", "USB power control", "PCI power control",
+                 "(ASPM) is on in 2 device(s)", "SATA link power management", "NVMe", "HDA audio"):
+        assert what in r.stdout, (what, r.stdout)
+    assert "the CPU governor" not in r.stdout, "performance was set, and the cores slept all the same"
+
+
+def test_apply_switches_everything_off(sysfs):
+    r = _run(sysfs, "apply")
+    assert r.returncode == 0 and "rig-awake: OK nothing can sleep" in r.stdout, r.stdout + r.stderr
+    cpu = sysfs / "devices/system/cpu/cpu1"
+    assert (cpu / "cpufreq/scaling_min_freq").read_text() == (cpu / "cpufreq/scaling_max_freq").read_text() == "3600000\n"
+    off = [(cpu / f"cpuidle/state{i}/disable").read_text().strip() for i in range(4)]
+    assert off == ["0", "0", "1", "1"], "the plain halt stays"
+    assert _run(sysfs, "check").returncode == 0
+
+
+def test_apply_clears_only_the_aspm_bits_of_the_link_register(sysfs):
+    assert _run(sysfs, "apply").returncode == 0
+    for name, kind in (("0000:00:1c.0", 4), ("0000:01:00.0", 0)):
+        assert (sysfs / "bus/pci/devices" / name / "config").read_bytes() == _config(0, kind), name
+
+
+def test_a_port_without_link_power_management_is_not_asked_for_it(sysfs):
+    assert _run(sysfs, "apply").returncode == 0
+    h = sysfs / "class/scsi_host"
+    assert (h / "host0/link_power_management_policy").read_text() == "med_power_with_dipm\n"
+    assert (h / "host1/link_power_management_policy").read_text() == "max_performance\n"
+
+
+@pytest.mark.parametrize("path,value,what", [
+    ("devices/system/cpu/cpu1/cpuidle/state3/disable", "0", "C10"),
+    ("devices/system/cpu/cpu0/cpufreq/scaling_governor", "schedutil", "governor"),
+    ("devices/system/cpu/cpu0/cpufreq/scaling_min_freq", "700000", "700000 of 3600000"),
+    ("devices/system/cpu/cpu0/cpuidle/state2/latency", "?", "cannot be read"),
+    ("bus/pci/devices/0000:01:00.0/config", _config(1), "ASPM"),
+])
+def test_one_saving_that_comes_back_fails_the_check(sysfs, path, value, what):
+    assert _run(sysfs, "apply").returncode == 0
+    _w(sysfs / path, value)
+    r = _run(sysfs, "check")
+    assert r.returncode == 1 and what in r.stdout and r.stdout.count("FAIL") == 1, r.stdout
+
+
+def test_links_a_login_may_not_read_are_said_to_be_unread(sysfs):
+    assert _run(sysfs, "apply").returncode == 0
+    for d in (sysfs / "bus/pci/devices").iterdir():
+        (d / "config").write_bytes((d / "config").read_bytes()[:64])
+    r = _run(sysfs, "check")
+    assert r.returncode == 0 and "PCIe links only by the boot run" in r.stdout
+
+
+def test_a_box_whose_firmware_runs_the_clocks_has_nothing_to_check_there(tmp_path):
+    (tmp_path / "sys").mkdir()
+    r = _run(tmp_path / "sys", "check")
+    assert r.returncode == 0 and "0 core clocks" in r.stdout
+
+
+def test_the_boot_run_is_graded_by_systemd():
+    unit = (REPO / "systemd/rig-awake.service").read_text().splitlines()
+    assert "ExecStart=/usr/local/sbin/rig-awake apply" in unit and "RemainAfterExit=yes" in unit
+    assert "WantedBy=multi-user.target" in unit
