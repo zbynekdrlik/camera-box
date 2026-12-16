@@ -112,6 +112,7 @@ const FACT_KEYS: &[&str] = &[
     "STRIH_DANTESYNC_ROLE",
     "STRIH_DANTESYNC_UPSTREAM",
     "STRIH_INTERCOM_CONFIG",
+    "STRIH_INTERCOM_HUB_CPUS",
     "STRIH_NIC_DRIVER",
     "STRIH_NIC_OOT_DRIVER",
     "STRIH_NIC_MIN_USB_MBPS",
@@ -232,6 +233,7 @@ fn loader_loads_strih_lx_facts() {
         "STRIH_DANTESYNC_ROLE=server",
         "STRIH_DANTESYNC_UPSTREAM=",
         "STRIH_INTERCOM_CONFIG=intercom.strih-snv.toml",
+        "STRIH_INTERCOM_HUB_CPUS=0-1",
         // issue 1411: the new notebook's rig NIC is the 10 GbE Thunderbolt Aquantia (in-tree atlantic,
         // PCIe, no USB device), replacing the returned notebook's USB RTL8157 (r8152).
         "STRIH_NIC_DRIVER=atlantic",
