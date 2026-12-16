@@ -243,8 +243,8 @@ systemd/intercom-tray.service
 systemd/mediabox-status.service
 systemd/mediabox-status.sysusers
 systemd/obs-box-cpu-latency.service
-systemd/program-audio-sampler.strih-snv.service
 systemd/power-cut.service
+systemd/program-audio-sampler.strih-snv.service
 systemd/rig-awake.service
 systemd/strih-browser-keeper.service
 systemd/strih-display-watch.service

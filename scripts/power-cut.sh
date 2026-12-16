@@ -92,14 +92,18 @@ check() {
   opts=",$(findmnt -no OPTIONS /boot/efi 2>/dev/null || true),"
   case "$opts" in *,rw,*) gap "the boot partition is writable" ;; esac
   same "$APT_CFG" "$APT_TEXT" || gap "the apt hook of the boot partition is missing"
-  grep -q 'fsck.repair=yes panic=10' "$R/boot/grub/grub.cfg" 2>/dev/null || gap "the boot options are not in grub.cfg"
-  ! grep -q 'set timeout=30' "$R/boot/grub/grub.cfg" 2>/dev/null || gap "30 s boot menu after a cut boot"
+  if [ -e "$R/boot/grub/grub.cfg" ] && [ ! -r "$R/boot/grub/grub.cfg" ]; then
+    next=" (only the boot run reads the boot menu)"
+  else
+    grub_done || gap "the boot options are not in grub.cfg"
+    ! grep -q 'set timeout=30' "$R/boot/grub/grub.cfg" 2>/dev/null || gap "30 s boot menu after a cut boot"
+  fi
   kdump_loaded || [ "$(cat "$R/proc/sys/kernel/panic" 2>/dev/null || echo 0)" != 0 ] || gap "a crashed kernel stays down"
   wd="no hardware watchdog on this board"
   if [ -e "$R/dev/watchdog0" ]; then
     case "$(watchdog_us)" in '' | 0) gap "the hardware watchdog is not armed" ;; *) wd="hardware watchdog armed, ${WATCHDOG_S} s" ;; esac
   fi
-  grep -q 'fsck.repair=yes' "$R/proc/cmdline" 2>/dev/null || next=" (the boot options count from the next boot)"
+  grep -q 'fsck.repair=yes' "$R/proc/cmdline" 2>/dev/null || next="$next (the boot options count from the next boot)"
   [ "$gaps" != 0 ] || echo "power-cut: OK comes back by itself: boot partition read-only, $wd$next"
   return "$gaps"
 }
