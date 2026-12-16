@@ -113,7 +113,9 @@ ro_root_logrotate_dropin_content() {
 # cambox live apply (scripts/lib/cambox-ro-units.sh) and verify-device (ar) all read this ONE list.
 # dpkg-db-backup (live 8.10.2026): its daily savelog into /var/backups fails on the read-only root
 # (exit 4) and left cam3/cam4/cam6/cam7 degraded after the apt masks, so it is masked here too.
+# motd-news (live 16.12.2026, cam3): a daemon-reload started it inside an open rw window; its write kept
+# the root writable and the deploy failed (issue 1602). A camera shows nobody the Ubuntu news.
 ro_root_masked_apt_units() {
   printf '%s\n' apt-daily.timer apt-daily-upgrade.timer apt-daily.service apt-daily-upgrade.service \
-    dpkg-db-backup.timer dpkg-db-backup.service
+    dpkg-db-backup.timer dpkg-db-backup.service motd-news.timer motd-news.service
 }
