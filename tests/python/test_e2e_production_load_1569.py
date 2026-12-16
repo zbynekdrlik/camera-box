@@ -148,16 +148,17 @@ def test_a_stop_before_the_end_still_reports(panel, tmp_path):
 def test_the_phones_end_on_a_stop_that_signals_twice():
     """The stop kills the group and `timeout` passes the TERM on to the same group once more. On bash 5.3
     (the stream box, the CI runner) a `wait` inside the script's trap then span at full CPU until the time
-    limit: 60 of 400 stops (CI runs 49752598393 and 49757483811). Many stops at once, so one lap shows it."""
+    limit and filled its log: 60 of 400 stops (CI runs 49752598393 and 49757483811). 150 stops at one
+    moment hung 5 to 30 of them in each of 6 laps."""
     procs = []
     try:
-        for _ in range(60):
+        for _ in range(150):
             procs.append(subprocess.Popen(["timeout", "180", "bash", str(PHONES), "1", "120", "http://127.0.0.9:1/x"],
-                                          stdout=subprocess.PIPE, text=True, start_new_session=True))
-        time.sleep(2)
+                                          stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
+                                          start_new_session=True))
+        time.sleep(1.5)
         for p in procs:
             os.killpg(p.pid, signal.SIGTERM)
-            time.sleep(0.01)
         end = time.monotonic() + 20
         while any(p.poll() is None for p in procs) and time.monotonic() < end:
             time.sleep(0.1)
