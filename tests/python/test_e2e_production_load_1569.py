@@ -145,6 +145,32 @@ def test_a_stop_before_the_end_still_reports(panel, tmp_path):
     assert out.startswith("shading: previews="), out
 
 
+def test_the_phones_end_on_a_stop_that_signals_twice():
+    """The stop kills the group and `timeout` passes the TERM on to the same group once more. On bash 5.3
+    (the stream box, the CI runner) a `wait` inside the script's trap then span at full CPU until the time
+    limit: 60 of 400 stops (CI runs 49752598393 and 49757483811). Many stops at once, so one lap shows it."""
+    procs = []
+    try:
+        for _ in range(60):
+            procs.append(subprocess.Popen(["timeout", "180", "bash", str(PHONES), "1", "120", "http://127.0.0.9:1/x"],
+                                          stdout=subprocess.PIPE, text=True, start_new_session=True))
+        time.sleep(2)
+        for p in procs:
+            os.killpg(p.pid, signal.SIGTERM)
+            time.sleep(0.01)
+        end = time.monotonic() + 20
+        while any(p.poll() is None for p in procs) and time.monotonic() < end:
+            time.sleep(0.1)
+        hung = [p.pid for p in procs if p.poll() is None]
+        assert hung == [], f"{len(hung)} of {len(procs)} phone loads survived the stop"
+        assert all("phones: viewer 1 connections=" in p.communicate(timeout=5)[0] for p in procs)
+    finally:
+        for p in procs:
+            if p.poll() is None:
+                os.killpg(p.pid, signal.SIGKILL)
+                p.wait()
+
+
 # --- start + stop, run for real with a fake sshpass ----------------------------------------------
 
 FAKE_SSHPASS = r"""#!/usr/bin/env bash
