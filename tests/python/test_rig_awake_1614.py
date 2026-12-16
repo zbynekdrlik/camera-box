@@ -47,13 +47,19 @@ def sysfs(tmp_path):
         d = s / f"class/scsi_host/host{h}"
         _w(d / "link_power_management_supported", supported)
         _w(d / "link_power_management_policy", "med_power_with_dipm")
+    _w(s / "class/drm/card0/gt/gt0/rps_min_freq_mhz", "200"), _w(s / "class/drm/card0/gt/gt0/rps_max_freq_mhz", "1000")
+    _w(s / "class/drm/card1/device/power_dpm_force_performance_level", "auto")
+    (s / "class/net/wlan0/phy80211").mkdir(parents=True)
+    _w(tmp_path / "bin/iw", '#!/bin/bash\nif [ "$3" = set ]; then echo "$5" >"${0}.state"; '
+       'else echo "Power save: $(cat "${0}.state" 2>/dev/null || echo on)"; fi')
+    (tmp_path / "bin/iw").chmod(0o755)
     _w(s / "class/nvme/nvme0/power/pm_qos_latency_tolerance_us", "100000")
     return s
 
 
 def _run(sysfs, verb):
     return subprocess.run(["bash", str(SCRIPT), verb], capture_output=True, text=True, timeout=60,
-                          env={"PATH": "/usr/bin:/bin", "RIG_AWAKE_SYS": str(sysfs)})
+                          env={"PATH": f"{sysfs.parent}/bin:/usr/bin:/bin", "RIG_AWAKE_SYS": str(sysfs)})
 
 
 def test_the_check_names_every_saving_a_box_comes_with(sysfs):
@@ -61,7 +67,8 @@ def test_the_check_names_every_saving_a_box_comes_with(sysfs):
     assert r.returncode == 1
     for what in ("energy preference", "lowest CPU clock is below the maximum on 2 core(s)",
                  "deep CPU sleep is allowed in 4 state(s)", "USB autosuspend", "USB power control", "PCI power control",
-                 "(ASPM) is on in 2 device(s)", "SATA link power management", "NVMe", "HDA audio"):
+                 "(ASPM) is on in 2 device(s)", "SATA link power management", "NVMe", "HDA audio", "Intel graphics minimum clock", "AMD graphics",
+                 "Wi-Fi power saving of wlan0"):
         assert what in r.stdout, (what, r.stdout)
     assert "the CPU governor" not in r.stdout, "performance was set, and the cores slept all the same"
 
