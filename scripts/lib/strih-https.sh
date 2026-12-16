@@ -553,6 +553,8 @@ strih_https_grade_rows() {
   problems=""
   te="$(systemctl is-enabled certbot.timer 2>/dev/null | head -n 1 || true)"
   [ "$te" = enabled ] || problems="${problems} certbot.timer=${te:-unreadable}"
+  # the timer alone proves nothing: on strih-pp every run failed for days behind an enabled timer (16.12.2026)
+  ! systemctl is-failed --quiet certbot.service 2>/dev/null || problems="${problems} last-renewal-run=failed(journalctl -u certbot)"
   hook="$(strih_https_hook_path)"
   tmp="$(mktemp -d)"
   if [ -n "$tmp" ] && strih_https_hook_text > "${tmp}/hook" 2>/dev/null; then

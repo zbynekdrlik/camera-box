@@ -317,8 +317,8 @@ fn loader_loads_strih_lx_facts() {
         // issue 1553 (vstack#45): the program sender's jxs-send at nice -5 and a 0.3 ms slice.
         "STRIH_JXS_SEND_NICE=-5",
         "STRIH_JXS_SEND_SLICE_100US=3",
-        // issue 1561: the camera sender binding ships off until the obs Kamera pick writes jxs_sender.
-        "STRIH_JXS_CAMERA_SENDER_BIND=off",
+        // issue 1561: the camera sender binding ships on: the obs Kamera pick moves the sender (v0.4.86).
+        "STRIH_JXS_CAMERA_SENDER_BIND=on",
         "LOADED=strih-snv",
     ] {
         assert!(

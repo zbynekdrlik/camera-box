@@ -75,7 +75,22 @@ def _box(tmp_path, root="ro"):
     box["root"].mkdir()
     # issue 1614: the installed rig-awake is the real one; the box's /sys is this fake one
     (box["state"] / "sys").mkdir()
+    # issue 1615: the real power-cut runs on this box's own fstab, boot menu and kernel files
+    for d in ("etc/default", "boot/grub", "proc/sys/kernel", "dev"):
+        (box["root"] / d).mkdir(parents=True)
+    (box["root"] / "etc/fstab").write_text("UUID=1 / ext4 ro 0 1\nUUID=A-B /boot/efi vfat umask=0077 0 1\n")
+    (box["root"] / "proc/sys/kernel/panic").write_text("10\n")
+    _stub(box, "update-grub", '#!/bin/bash\necho update-grub >>"$FAKE_STATE/log"\n[ -z "${FAKE_GRUB_FAIL:-}" ] || exit 1\n'
+                              'echo "linux fsck.repair=yes panic=10" >"$POWER_CUT_ROOT/boot/grub/grub.cfg"\n')
+    (box["stub"] / "findmnt").rename(box["stub"] / "findmnt-root")
+    _stub(box, "findmnt", '#!/bin/bash\ncase "$*" in *boot/efi*) echo ro,relatime ;; *) exec findmnt-root "$@" ;; esac\n')
     return box
+
+
+def _untouched(box):
+    """Only the files every fake box starts with: no install wrote anything."""
+    files = {str(p.relative_to(box["root"])) for p in box["root"].rglob("*") if p.is_file()}
+    return files == {"etc/fstab", "proc/sys/kernel/panic"} and "ro,nofail" not in (box["root"] / "etc/fstab").read_text()
 
 
 def _bin(tmp_path, text="one"):
@@ -250,7 +265,6 @@ def test_a_refused_window_leaves_the_old_service_running(tmp_path):
 
 def test_a_failed_write_closes_the_window_and_fails(tmp_path):
     box = _box(tmp_path)
-    (box["root"] / "etc").mkdir()
     (box["root"] / "etc/mediabox").write_text("a file where the directory goes")
     r = _install(box, _stage(tmp_path, "cam5"))
     assert r.returncode == 1 and "the install failed" in r.stderr, r.stdout + r.stderr
@@ -261,7 +275,7 @@ def test_a_masked_unit_and_an_unreadable_root_mode_are_refused_before_any_write(
     box = _box(tmp_path)
     st = _stage(tmp_path, "cam5")
     r = _install(box, st, FAKE_FINDMNT_EMPTY="1")
-    assert r.returncode == 1 and "nothing was changed" in r.stderr and list(box["root"].iterdir()) == []
+    assert r.returncode == 1 and "nothing was changed" in r.stderr and _untouched(box)
     d = box["root"] / "etc/systemd/system"
     d.mkdir(parents=True)
     (d / UNIT).symlink_to("/dev/null")
@@ -525,7 +539,7 @@ def test_setup_strih_starts_and_a_second_run_changes_nothing(tmp_path):
 def test_setup_without_any_binary_is_refused_before_a_write(tmp_path):
     box = _box(tmp_path, "rw")
     r = _setup(box, "cam5", "enable")
-    assert r.returncode == 1 and "MEDIABOX_STATUS_BINARY" in r.stderr and list(box["root"].iterdir()) == []
+    assert r.returncode == 1 and "MEDIABOX_STATUS_BINARY" in r.stderr and _untouched(box)
     r = _sh("mediabox_status_setup_precheck", env=fk.box_env(box, MEDIABOX_STATUS_ROOT=str(box["root"])))
     assert r.returncode == 1
 
@@ -837,3 +851,42 @@ def test_the_read_back_reads_the_live_power_state(tmp_path):
     assert [t for t in _fails(_rows(box, "cam5")) if "can sleep" in t and "USB autosuspend" in t]
     (box["root"] / "usr/local/sbin/rig-awake").unlink()
     assert len([t for t in _fails(_rows(box, "cam5")) if "1614" in t]) == 2, "a missing check is no pass"
+
+
+# --- issue 1615: a box cut off from power comes back by itself ------------------------------------------
+
+CUT = "power-cut.service"
+
+
+def test_every_install_writes_the_power_cut_protection_inside_the_window(tmp_path):
+    box = _box(tmp_path, root="ro")
+    r = _install(box, _stage(tmp_path, "cam5"))
+    assert r.returncode == 0, r.stdout + r.stderr
+    root, lines = box["root"], fk.log(box)
+    assert (root / "usr/local/sbin/power-cut").read_bytes() == (SCRIPTS / "power-cut.sh").read_bytes()
+    assert "/boot/efi vfat ro,nofail" in (root / "etc/fstab").read_text()
+    assert fk.index(lines, "mount -o remount,rw") < fk.index(lines, "update-grub") < fk.index(lines, "mount -o remount,ro")
+    assert fk.index(lines, "mount -o remount,ro") < fk.index(lines, f"systemctl restart {CUT}")
+    assert (box["state"] / f"enabled-{CUT}").exists(), "it has to run at every boot"
+
+
+def test_a_lost_fstab_protection_is_a_change(tmp_path):
+    box = _installed(tmp_path, "cam5", root="ro")
+    f = box["root"] / "etc/fstab"
+    f.write_text(f.read_text().replace("ro,nofail,", ""))
+    r = _install(box, _stage(tmp_path, "cam5"))
+    assert "RESULT-BOX: changed=boot\n" in r.stdout and "nofail" in f.read_text()
+
+
+def test_a_failed_boot_menu_update_fails_the_install_and_closes_the_window(tmp_path):
+    box = _box(tmp_path, root="ro")
+    r = _install(box, _stage(tmp_path, "cam5"), FAKE_GRUB_FAIL="1")
+    assert r.returncode == 1 and "1615" in r.stderr, r.stdout + r.stderr
+    assert fk.index(fk.log(box), "update-grub") < fk.index(fk.log(box), "mount -o remount,ro")
+
+
+def test_the_read_back_names_a_missing_protection(tmp_path):
+    box = _installed(tmp_path, "cam5")
+    assert not [t for t in _fails(_rows(box, "cam5")) if "1615" in t]
+    (box["root"] / "usr/local/sbin/power-cut").unlink()
+    assert len([t for t in _fails(_rows(box, "cam5")) if "1615" in t]) == 2

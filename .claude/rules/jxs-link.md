@@ -1401,27 +1401,17 @@ counts it (`foreign_sender`); obs v0.4.77 hands it the source setting `jxs_sende
   with an explicit set: no NOTE, no fact read); with it `off` = "" (any sender). `obs_jxs_inputs.py` has one string key (`STRING_KEYS`): `parse_manifest`
   takes an ASCII dotted IPv4 (not 0.0.0.0) or "", `setting_diffs` grades it, the launch seed heals it, `(jxs-inputs)`
   FAILs a missing or wrong one. The summary row ends `sender <ip>` / `any sender`.
-- **The camera binding ships OFF: the box fact `STRIH_JXS_CAMERA_SENDER_BIND` (supervisor decision 10.12.2026, before
-  the 12.12.2026 SNV service).** `on` | `off`, the last key of the fact list, validated in `strih_box_jxs_link_facts_ok`;
-  EVERY box ships `off`. Why: the known limit of the pick (next bullet) blacks a camera on an operator action during a
-  service, which is worse than the foreign-sender risk the binding guards. `off`: the strih camera inputs render
-  `jxs_sender: ""`, and since "" is a declared value the launch seed and rig-mode's `--enforce-mapping` write it over a
-  stale address, so a box a previous seed armed DISARMS; `(jxs-inputs)` grades "" like any value; the `(jxs-sender)`
-  row grades each camera input as a NOTE `camera sender binding off (fact STRIH_JXS_CAMERA_SENDER_BIND), obs Kamera
-  pick does not write jxs_sender yet`, and FAILs one whose running OBS still takes one address only (the
-  black-on-pick risk, until the next launch seed). `on`: exactly the camera binding below. The stream's program input
-  has no operator pick and keeps its binding whatever the fact says. Turn it `on` (all four fact files, setup-strih
-  step 6 + an OBS restart on the strih boxes) once an obs release makes the Kamera pick write the picked manifest
-  entry's `jxs_sender`. Tests: the switch section of `tests/python/test_jxs_sender_1561.py` (both states; the `on`
-  tests run on a fact copy switched on).
-- **The pick:** obs's Kamera list writes only `jxs_port` + `jxs_camera` (jxs-source.cpp `jxs_pick_modified`, read at
-  v0.4.82). An input that shows another declared camera wants THAT camera's sender (`wanted_settings`), so the launch
-  seed gives a pick the right sender, and `--enforce-mapping` (rig-mode TEST / EVENT) puts the declared triple back
-  (`MAPPING_KEYS`, lines `... on CAM2 (UDP 7002) from 10.77.9.62`). **Known limit:** a LIVE pick in OBS (between two OBS
-  starts) takes the other camera's port with this input's own sender, so the input stays BLACK (the picked camera's
-  datagrams are `foreign_sender`, `(jxs-sender)` FAILs) until the next OBS start (the launch seed gives the pick the
-  picked camera's sender) or rig-mode TEST / EVENT (`--enforce-mapping` puts the DECLARED camera and sender back). The
-  cure is an obs change (the pick also writes the manifest entry's `jxs_sender`), not done here.
+- **The camera binding ships ON since obs v0.4.86: the box fact `STRIH_JXS_CAMERA_SENDER_BIND`** (`on` | `off`, the last
+  key of the fact list, validated in `strih_box_jxs_link_facts_ok`). It was `off` from 10.12. to 16.12.2026 because an
+  older obs moved only the port and the camera on a Kamera pick, so the picked camera stayed black. `off`: the strih
+  camera inputs render `jxs_sender: ""`, the launch seed and rig-mode's `--enforce-mapping` write it over an address, and
+  the `(jxs-sender)` row is a NOTE (FAIL while the running OBS still takes one address only). Set it only for an obs
+  before v0.4.86. The stream's program input has no pick and keeps its binding whatever the fact says.
+- **The pick:** obs's Kamera list writes `jxs_port`, `jxs_camera` and the picked manifest entry's `jxs_sender`. Seen live on
+  strih-snv 16.12.2026 in the source's window: CAM5 -> CAM3 moved the address 10.77.9.65 -> 10.77.9.63 with the picture,
+  Cancel put CAM5 back. An input that shows another declared camera wants THAT camera's sender (`wanted_settings`), so
+  the launch seed keeps a pick, and `--enforce-mapping` (rig-mode TEST / EVENT) puts the declared triple back
+  (`MAPPING_KEYS`, lines `... on CAM2 (UDP 7002) from 10.77.9.62`).
 - **The live counter + gate (owner 8.12.2026: a feature works only with a live counter showing it ON and a gate that
   FAILs when it is off):** verify item 49's `(jxs-sender)` row per declared input (`strih_jxs_sender_verify_row`, on
   the item-49 config line). The newest `jxs-source '<name>': takes datagrams only from <ip> (vstack#47, obs#134)` line of
