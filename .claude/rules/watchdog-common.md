@@ -67,8 +67,8 @@ recovery one-liner under three names, and the three fetches that only differed b
   every `--dedup-key` (notify discipline: `watchdog-notify-dedup.md`). The recovery DECISION is
   `recovery_latch_fires <was_alerted>`; what a recovery DOES (a machine-channel log line, clearing
   the latch) stays in the watchdog.
-- **Where the source line goes:** after `obs-watchdog-decision.sh`. The exceptions are
-  bundle-state and ndi-halving, whose `--help` prints a line range that reaches into the
+- **Where the source line goes:** after `obs-watchdog-decision.sh`. The exception is
+  bundle-state, whose `--help` prints a line range that reaches into the
   source block. There it goes after the last source line, so `--help` stays byte-identical.
 
 ## Proving a helper move is behaviour-neutral (the issue-1386 recipe)

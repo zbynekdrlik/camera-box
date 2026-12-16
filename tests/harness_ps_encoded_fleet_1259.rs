@@ -3,12 +3,10 @@
 //! default cmd.exe shell on strih/stream MANGLES the naive triple-quoted form (the bash -> ssh ->
 //! cmd.exe -> powershell three-layer quoting hazard win-ssh-exec.sh documents): the unescaped `|`
 //! pipes leak to cmd.exe -> the read returns non-tail noise -> a blind/empty result. #1258 fixed
-//! ONLY `mv_reverify_probe_raw`; this proves the 6 SHELL sites now emit `-EncodedCommand`:
+//! ONLY `mv_reverify_probe_raw`; this proves the SHELL sites now emit `-EncodedCommand`:
 //!   * the shared helper `scripts/lib/ps-encoded.sh::ps_encoded_command` (base64 UTF-16LE, round-trip);
 //!   * `scripts/asio-starve-alert-watchdog.sh` `fetch_box_log`;
 //!   * `scripts/frozen-input-alert-watchdog.sh` `probe_received`;
-//!   * `scripts/ndi-halving-watchdog.sh` `fetch_box_log`;
-//!   * `scripts/cadence-alert-watchdog.sh` `fetch_box_log`;
 //!   * `scripts/mv-fps-alert-watchdog.sh` `probe_mv_log` (win branch);
 //!   * `scripts/lib/mv-fps-preflight.sh` `mv_fps_preflight_read_cmd` (win branch, LIVE `[4d1/8]`).
 //!
@@ -79,8 +77,6 @@ fn ssh_invocation(script_rel: &str, call: &str) -> String {
         .env("SSHPASS_ARGV_LOG", &log)
         .env_remove("ASIO_STARVE_PROBE_CMD")
         .env_remove("FROZEN_INPUT_PROBE_CMD")
-        .env_remove("NDI_HALVING_PROBE_CMD")
-        .env_remove("CADENCE_PROBE_CMD")
         .env_remove("MV_FPS_PROBE_CMD")
         .output()
         .expect("run bash");
@@ -217,23 +213,6 @@ fn frozen_input_probe_received_uses_encoded_command_1259() {
     );
     assert_encoded_not_naive(&inv, "frozen-input probe_received");
     assert_simple_tail_payload(&decode_encoded_payload(&inv), "frozen-input probe_received");
-}
-
-#[test]
-fn ndi_halving_fetch_box_log_uses_encoded_command_1259() {
-    let inv = ssh_invocation("scripts/ndi-halving-watchdog.sh", "fetch_box_log 10.0.0.1");
-    assert_encoded_not_naive(&inv, "ndi-halving fetch_box_log");
-    assert_simple_tail_payload(&decode_encoded_payload(&inv), "ndi-halving fetch_box_log");
-}
-
-#[test]
-fn cadence_fetch_box_log_uses_encoded_command_1259() {
-    let inv = ssh_invocation(
-        "scripts/cadence-alert-watchdog.sh",
-        "fetch_box_log 10.0.0.1",
-    );
-    assert_encoded_not_naive(&inv, "cadence fetch_box_log");
-    assert_simple_tail_payload(&decode_encoded_payload(&inv), "cadence fetch_box_log");
 }
 
 #[test]
