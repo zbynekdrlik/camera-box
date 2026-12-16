@@ -302,11 +302,10 @@ fn the_version_gate_reads_both_forms_from_camera_box_output() {
     let out = run_lib(
         "scripts/camera-box-version-gate.sh",
         r#"camera_box_version_from_version_output "camera-box 1.8.0"
-           camera_box_version_from_version_output "camera-box 1.7.0-dev.830"
-           camera_box_version_from_cargo_toml 'version = "1.8.0"'"#,
+           camera_box_version_from_version_output "camera-box 1.7.0-dev.830""#,
         &[],
     );
-    assert_eq!(out, "1.8.0\n1.7.0-dev.830\n1.8.0\n");
+    assert_eq!(out, "1.8.0\n1.7.0-dev.830\n");
 }
 
 #[test]

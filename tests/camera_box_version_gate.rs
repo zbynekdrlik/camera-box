@@ -5,8 +5,8 @@
 //! by eye or by post-mortem; the gate must REFUSE (fail-closed).
 //!
 //! TWO comparison layers (issue 1136 added the pin on top of the original #875 parity):
-//!   * PIN-to-origin/main (DEFAULT) — every active box must run the version in origin/main's
-//!     Cargo.toml. This catches a UNIFORMLY-stale fleet, which parity alone misses. The pin is a
+//!   * PIN-to-origin/main (DEFAULT) — every active box must run the build origin/main's
+//!     scripts/capture-release.pin names (issue 1599). This catches a UNIFORMLY-stale fleet, which parity alone misses. The pin is a
 //!     MOVING reference (read from origin/main, advanced automatically by the push-to-main
 //!     auto-deploy), not the spurious-fail-prone FIXED pin the #875 header once rejected. Fail
 //!     CLOSED when the pin itself is unreadable.
@@ -401,10 +401,10 @@ fn cli_refuses_when_no_node_is_given() {
 // ---------------------------------------------------------------------------
 // #1136 — PIN-to-main layer. Relative parity alone lets a UNIFORMLY-STALE fleet
 // pass (every box agrees on an OLD build, live: dev.462 fleet for a week while
-// main carried the #1111 fix). With the origin/main Cargo.toml pin available, a
+// main carried the #1111 fix). With the origin/main capture pin available, a
 // uniformly-stale fleet MUST be REFUSED — the owner's exact requirement. The pin
 // is injected via the CAMERA_BOX_VERSION_GATE_MAIN_PIN fixture seam (production
-// reads it from `git show origin/main:Cargo.toml`).
+// reads it from `git show origin/main:scripts/capture-release.pin`).
 // ---------------------------------------------------------------------------
 
 #[test]
@@ -455,28 +455,9 @@ fn cli_uniformly_stale_fleet_is_refused_against_the_main_pin_1136() {
 }
 
 // ---------------------------------------------------------------------------
-// #1136 PURE pin functions — camera_box_version_from_cargo_toml (Cargo.toml
-// parse), camera_box_pin_verdict (per-box vs the pin), camera_box_fleet_report_pinned
+// #1136 PURE pin functions — camera_box_pin_verdict (per-box vs the pin), camera_box_fleet_report_pinned
 // (fleet roll-up vs the pin). Mirror the parity pure-function tests above.
 // ---------------------------------------------------------------------------
-
-#[test]
-fn cargo_toml_version_extracts_package_version_ignoring_deps() {
-    let out = run_sourced(
-        r#"camera_box_version_from_cargo_toml "$(printf '[package]\nname = "camera-box"\nversion = "1.7.0-dev.487"\n\n[dependencies]\nserde = { version = "1.0.200" }\n')""#,
-        &[],
-    );
-    assert_eq!(out.trim(), "1.7.0-dev.487");
-}
-
-#[test]
-fn cargo_toml_version_empty_when_no_package_version() {
-    let out = run_sourced(
-        r#"camera_box_version_from_cargo_toml "$(printf '[dependencies]\nserde = { version = "1.0" }\n')""#,
-        &[],
-    );
-    assert_eq!(out.trim(), "");
-}
 
 #[test]
 fn pin_verdict_ok_when_version_matches_the_main_pin() {

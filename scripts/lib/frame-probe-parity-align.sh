@@ -201,7 +201,7 @@ frame_probe_align_read_sha() {
 # the successful ci.yml run for THIS run's candidate COMMIT (issue 1245 -- resolved BY COMMIT via
 # frame_probe_align_candidate_sha, NEVER "newest successful run on a branch", see that function's
 # own header for why) and VERSION-GUARDS it: the artifact's co-located camera-box-probe --version
-# MUST equal the Cargo.toml candidate -- else the candidate's own ci.yml has not published yet, so
+# MUST equal this checkout's capture pin (the candidate) -- else the candidate's own ci.yml has not published yet, so
 # we do NOT align a stale build (self-heals once it completes), exactly like cambox_align_deploy's
 # guard. The gh-download path creates a mktemp dir with the FRAME_PROBE_ALIGN_DIST_PREFIX name so
 # the [1/8] pin can still read the returned frame-probe path for the rest of the run; this function

@@ -112,16 +112,12 @@ _rig_pin_emit() {
   rm -f -- "$err"
 }
 
-# _rig_pin_camera_box_accept ROOT -> the accepted camera-box versions: origin/main's capture pin (an
-# older main: its Cargo.toml) and this checkout's pin (deduplicated); nothing when neither reads.
+# _rig_pin_camera_box_accept ROOT -> the accepted camera-box versions: origin/main's capture pin and
+# this checkout's pin (deduplicated); nothing when neither reads.
 _rig_pin_camera_box_accept() {
   if [ -n "${RIG_PIN_CAMERA_BOX_ACCEPT:-}" ]; then printf '%s\n' "$RIG_PIN_CAMERA_BOX_ACCEPT"; return 0; fi
   local root="$1" main cand
-  if git -C "$root" cat-file -e "origin/main:${CAPTURE_RELEASE_PIN}" 2>/dev/null; then
-    main="$(capture_release_version_of_text "$(git -C "$root" show "origin/main:${CAPTURE_RELEASE_PIN}" 2>/dev/null)")"
-  else
-    main="$(git -C "$root" show origin/main:Cargo.toml 2>/dev/null | sed -n 's/^version = "\(.*\)"$/\1/p' | head -n 1 || true)"
-  fi
+  main="$(capture_release_version_of_text "$(git -C "$root" show "origin/main:${CAPTURE_RELEASE_PIN}" 2>/dev/null || true)")"
   cand="$(capture_release_version "$root" 2>/dev/null || true)"
   if [ -n "$main" ] && [ "$main" != "$cand" ]; then printf '%s %s\n' "$main" "$cand"; else printf '%s\n' "$cand"; fi
 }
