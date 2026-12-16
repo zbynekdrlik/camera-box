@@ -12,8 +12,10 @@ set -euo pipefail
 #
 # The knobs (one the box does not have is skipped; a write the kernel refuses shows up in the check):
 #   - every core: governor + EPP performance, scaling_min_freq = scaling_max_freq = the hardware maximum;
-#   - every C-state disabled, C1 and C1E too (owner, 16.12.2026: "c-states v biose vypnem a nespekulujem"):
-#     only POLL stays, the kernel's busy wait with no exit latency. A core never halts, whatever the BIOS allows;
+#   - every C-state disabled except the plain halt C1 (owner, 16.12.2026: "c-states v biose vypnem a nespekulujem"): that
+#     is what a BIOS with C-states off leaves. C1 saves no voltage or clock and wakes in about 1 us; C1E and deeper are
+#     off. With C1 off too an idle thread busy-waits and takes part of its core from the other thread (strih-snv's
+#     intercom: 7.7 / 6.3 bad seconds a minute against 4.0 / 3.0). A CPU that names no C1 (the N150 cameras) polls;
 #   - USB and PCI runtime power management off;
 #   - PCIe link power saving (ASPM) off in every device's own link register. The kernel's policy knob alone
 #     is not the truth: the cameras' BIOS keeps ASPM to itself ("FADT indicates ASPM is unsupported"), the
@@ -94,7 +96,7 @@ apply() {
     put "$(rd "$p/cpuinfo_max_freq")" "$p/scaling_min_freq"
   done
   for s in "$CPU"/cpu[0-9]*/cpuidle/state[0-9]*; do
-    [ "$(rd "$s/name")" = POLL ] || put 1 "$s/disable"
+    case "$(rd "$s/name")" in POLL) ;; C1) put 0 "$s/disable" ;; *) put 1 "$s/disable" ;; esac
   done
   put -1 "$SYS/module/usbcore/parameters/autosuspend"
   for f in "$SYS"/bus/usb/devices/*/power/control "$SYS"/bus/pci/devices/*/power/control; do put on "$f"; done
@@ -138,7 +140,11 @@ check() {
     states=$((states + 1))
     name="$(rd "$s/name")"
     [ -n "$name" ] || { bad "an idle state cannot be read: $s"; continue; }
-    [ "$name" = POLL ] || [ "$(rd "$s/disable")" = 1 ] || { n=$((n + 1)); ex="${ex:-$s $name ($(rd "$s/latency") us)}"; }
+    case "$name" in
+      POLL) ;;
+      C1) [ "$(rd "$s/disable")" = 0 ] || bad "the plain halt C1 is off at $s: an idle thread then busy-waits" ;;
+      *) [ "$(rd "$s/disable")" = 1 ] || { n=$((n + 1)); ex="${ex:-$s $name ($(rd "$s/latency") us)}"; } ;;
+    esac
   done
   [ "$n" = 0 ] || bad "a CPU idle state is allowed in $n place(s), e.g. $ex"
   want -1 "the USB autosuspend default" "$SYS/module/usbcore/parameters/autosuspend"
