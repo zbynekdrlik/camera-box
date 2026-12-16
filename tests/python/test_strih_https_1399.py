@@ -108,6 +108,8 @@ elif verb == "is-active":
         print("active")
     else:
         print("inactive"); sys.exit(3)
+elif verb == "is-failed":
+    sys.exit(0 if os.path.exists(flag("failed", a[-1])) else 1)
 elif verb == "enable":
     rest = a[1:]
     now = rest and rest[0] == "--now"
@@ -809,6 +811,8 @@ def test_the_row_count_matches_the_declared_sites(tmp_path):
     (lambda rig: rig.http(SNV_INTERKOM[0], "/api/state", "502"), "(https-upstream) interkom"),
     (lambda rig: rig.http(SNV_SHADING, "/api/version", "000"), "(https-upstream) shading"),
     (lambda rig: (rig.state / "enabled-certbot.timer").unlink(), "(https-renewal)"),
+    # strih-pp 16.12.2026: the timer was enabled and every run failed on a broken python library
+    (lambda rig: (rig.state / "failed-certbot.service").touch(), "(https-renewal) last-renewal-run=failed"),
     (lambda rig: (rig.le / "cloudflare.ini").unlink(), "(https-renewal)"),
     (lambda rig: (rig.le / "cloudflare.ini").chmod(0o644), "(https-renewal)"),
     (lambda rig: (rig.le / "renewal-hooks" / "deploy" / "nginx-reload.sh").unlink(), "(https-renewal)"),
