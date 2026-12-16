@@ -154,6 +154,7 @@ scripts/lib/udev-camera-box.sh
 scripts/lib/v4l2-neutral.sh
 scripts/lib/vdisplay-cambox.sh
 scripts/lib/vdisplay-install.sh
+scripts/lib/watchdog-common.sh
 scripts/lib/win-ssh-exec.sh
 scripts/measurement_audio_meter_probe.py
 scripts/mediabox-boxes/cam1.env

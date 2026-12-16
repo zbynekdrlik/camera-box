@@ -13,7 +13,7 @@ on a **dev1 systemd --user timer**, reusing the SAME session-visibility probe #9
 `obs-session` facet = strih-snv <strih-snv> + stream-snv <stream-snv> + resolume `resolume.lan`
 while home. **Since issue 1474 the probe is picked by fleet class:** a linux-genlock box (strih-snv,
 stream-snv) gets the recording-e2e `[0/8]` Linux check instead -- `systemctl --user is-active
-strih-obs.service` over plain ssh plus a bounded obs-websocket round-trip
+strih-obs.service` word of the box's `:8899` snapshot (issue 1567: never an ssh login) plus a bounded obs-websocket round-trip
 (`scripts/lib/strih-platform.sh`) -- and never the PowerShell probe. A dead obs-websocket is
 `obs-liveness-watchdog.sh`'s page (same boxes, same unit-restart recovery), so this watchdog decides
 nothing then; it pages only OBS answering on :4455 while `strih-obs.service` is not active (an OBS
@@ -89,7 +89,7 @@ systemctl --user disable --now obs-session-watchdog.timer
 | `OBS_SESSION_WATCHDOG_CONFIRM_THRESHOLD` | `2` | consecutive invisible readings before alerting |
 | `OBS_SESSION_WATCHDOG_ALERT_THROTTLE_PASSES` | `10` | passes between repeat alerts for the same condition |
 | `OBS_SESSION_WATCHDOG_BOXES` | the obs-fleet `obs-session` facet (`strih-snv\|<strih-snv> stream-snv\|<stream-snv> resolume-snv\|resolume.lan`) | roster override (`name\|host` pairs; a name with no windows-genlock / linux-genlock fleet row is skipped) |
-| `OBS_SESSION_LINUX_SSH_TIMEOUT` | `20` | the Linux unit probe's ssh bound (issue 1474) |
+| `OBS_SESSION_CURL_TIMEOUT` | `10` | the Linux unit probe's bound: an HTTP read of the box's `:8899` snapshot (issue 1567) |
 | `OBS_SESSION_OBS_PHASE2_DIR` | the script's own dir | where `obs_phase2.py` (the Linux obs-websocket round-trip) is read from -- a test seam |
 | `<NAME>_HOST` (e.g. `STREAM_SNV_HOST`, `RESOLUME_SNV_HOST`; the names follow the issue-1414 box names) | the roster's host | per-box address override; `<NAME>` = the fleet name upper-cased, every non-alphanumeric turned into `_` |
 | `<NAME>_USER` / `<NAME>_PW` (e.g. `STREAM_SNV_PW`, `RESOLUME_SNV_PW`) | `OBS_SESSION_DEFAULT_USER` / `OBS_SESSION_DEFAULT_PW` | per-box ssh creds (same `<NAME>` rule) |

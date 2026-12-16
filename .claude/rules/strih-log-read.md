@@ -60,14 +60,14 @@ tail is the `gc (gci …).FullName -Tail N` form sent as `-EncodedCommand` (the 
 
 ## Consumers that watch several boxes (the dev1 watchdogs, issue 1360 part 2)
 
-`asio-starve` `fetch_box_log` and `frozen-input` `probe_received`
-watch a configurable box (`*_BOX` / `*_RECEIVER`, stream by default for both). The shape:
+`asio-starve` `fetch_box_log` watches a configurable box (`*_BOX`, stream by default). `frozen-input`
+left this reader for a Linux box (issue 1567: its `:8899` snapshot, no login) and keeps only
+`strih_log_os`. The shape:
 source this reader, and right after the tail count is clamped,
 `if [ "$(strih_log_os "$ip")" = linux ]; then strih_log_tail "$ip" "$SSH_USER" "$SSH_PW" "$_tail" "$SSH_TIMEOUT"; return 0; fi`
 — the Windows boxes keep their own `-EncodedCommand` read BYTE-IDENTICAL (the issue-1259
 `harness_ps_encoded_fleet_1259` payload tests keep pinning it) and the `*_PROBE_CMD` seam stays the
-FIRST branch, so every `--dry-run`/fixture test is unaffected. `frozen-input`'s enumeration read was
-already on the reader via `mv_reverify_probe_raw`. The Linux branch takes the watchdog's
+FIRST branch, so every `--dry-run`/fixture test is unaffected. The Linux branch takes the watchdog's
 `*_SSH_USER` / `*_SSH_PW` / `*_SSH_TIMEOUT`, but NOT its `*_SSH_OPTS` override — the reader builds its
 own ssh options (the stale-key rule above); threading options through the shared reader is not worth
 it for a knob nobody sets.

@@ -14,7 +14,8 @@ The dev1 alert watchdogs used to copy their state-file helpers, the recovery dec
 `scripts/lib/watchdog-common.sh`, sourced next to `scripts/lib/obs-watchdog-decision.sh`
 (confirm / throttle / `watchdog_notify_key`): `read_state_field`, `write_state_field`,
 `clear_throttle`, `clear_box_throttle`, `clear_source_throttle`, `source_key`,
-`netreach_box_alerted`, `recovery_latch_fires`, `fetch_bundle_json`. The first pass moved every
+`netreach_box_alerted`, `recovery_latch_fires`, `fetch_bundle_json` (refuses a snapshot over 90 s old, issue
+1567), `bundle_json_facet`. The first pass moved every
 helper that was the same code (bash `declare -f`) in at least three watchdogs. The follow-up
 (slice C) removed the remaining copies whose code differed: every local `write_state_field`, the
 recovery one-liner under three names, and the three fetches that only differed by a test seam.
