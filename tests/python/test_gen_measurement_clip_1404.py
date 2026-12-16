@@ -107,11 +107,16 @@ def test_the_default_tick_decode_still_refuses_the_clip_id():
     restarts its tick every play, so a clip tick there would read as replay dups."""
     import cv2
 
-    det = cv2.QRCodeDetector()
-    for f in (1, 151):
+    # One named frame is no proof either way: OpenCV misses a half on about 2 % of these frames (0, 58, 67
+    # ... on dev1), and which ones are marginal is the machine's: CI run 49697746143 missed frame 1.
+    det, frames, read = cv2.QRCodeDetector(), [*range(1, 31), *range(151, 181)], 0
+    for f in frames:
         frame = cv2.cvtColor(gen.render_frame(f), cv2.COLOR_GRAY2BGR)
-        assert ylt.half_ticks(frame, det) == (None, None)
-        assert ylt.half_ticks(frame, det, runs=ylt.CLIP_RUNS) == (2 * f, 2 * f - 1)
+        assert ylt.half_ticks(frame, det) == (None, None), f
+        left, right = ylt.half_ticks(frame, det, runs=ylt.CLIP_RUNS)
+        assert left in (None, 2 * f) and right in (None, 2 * f - 1), (f, left, right)
+        read += (left, right) == (2 * f, 2 * f - 1)
+    assert read >= 0.9 * len(frames), f"only {read}/{len(frames)} frames read both halves"
 
 
 def test_the_dock_decoder_finds_every_marker_on_both_channels_and_nothing_else(clip, clip_audio, decoder):
