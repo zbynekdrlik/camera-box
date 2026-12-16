@@ -86,6 +86,37 @@ if "install" in sys.argv:
     json.dump(sorted(set(inst)), open(p, "w"))
 '''
 
+# The read-only root of a box (issue 1615): a remount really takes the write bit off /etc and /usr of the fake root,
+# so a write outside the window fails the way it does on the box. Both media-box installers' tests use it.
+RO_MOUNT = r"""
+import os, sys
+st, root = os.environ["FAKE_STATE"], os.environ["FAKE_ROOT"]
+a = " ".join(sys.argv[1:])
+open(st + "/log", "a").write("mount " + a + "\n")
+if "remount,ro" in a and os.environ.get("FAKE_RO_BUSY"):
+    sys.exit("mount: /: mount point is busy.")
+mode = "ro" if "remount,ro" in a else "rw"
+for top in ("etc", "usr"):
+    for d, _, fs in os.walk(os.path.join(root, top), topdown=(mode == "rw")):
+        for p in [d] + [os.path.join(d, f) for f in fs]:
+            if not os.path.islink(p):
+                m = os.stat(p).st_mode & 0o7777
+                os.chmod(p, (m | 0o200) if mode == "rw" else (m & ~0o222))
+open(st + "/root-options", "w").write(mode + ",relatime\n")
+"""
+
+
+def starts_outside_the_window(log):
+    """True when no start/restart happened between a rw and the next ro remount."""
+    rw = False
+    for ln in log:
+        if ln.startswith("mount "):
+            rw = "remount,rw" in ln
+        elif rw and ln.startswith(("systemctl start", "systemctl restart")):
+            return False
+    return not rw
+
+
 _SYSTEMCTL = r'''
 import json, os, sys
 st = os.environ["FAKE_STATE"]
@@ -112,6 +143,8 @@ if verb in ("start", "restart"):
     if os.environ.get("FAKE_UNIT_DIES") and unit == "vdisplay.service":
         u["active"] = [x for x in u["active"] if x != unit]; save(); sys.exit(0)
     u["active"] = sorted(set(u["active"] + [unit])); u.setdefault("starts", []).append(verb + " " + unit); save(); sys.exit(0)
+if verb == "stop":
+    u["active"] = [x for x in u["active"] if x != unit]; save(); sys.exit(0)
 if verb == "daemon-reload":
     sys.exit(0)
 if verb == "show":
@@ -241,6 +274,8 @@ class Box:
             (nd / "libndi.so.6.3.2").write_text("fake libndi\n")
             (nd / "libndi.so.6").symlink_to("libndi.so.6.3.2")
         self._put("findmnt", '#!/bin/bash\ncat "$FAKE_STATE/root-options"\n')
+        self._put("mount", f"#!{sys.executable}\n{RO_MOUNT}")
+        self._put("sync", "#!/bin/bash\nexit 0\n")
         self._put("uname", '#!/bin/bash\ncat "$FAKE_STATE/arch"\n')
         self._put("id", '#!/bin/bash\necho 0\n')
         self._put("hostname", '#!/bin/bash\necho mediabox-test\n')
@@ -260,7 +295,7 @@ class Box:
         p.chmod(0o755)
 
     def env(self, **more):
-        e = {"PATH": str(self.stub), "FAKE_STATE": str(self.state), "HOME": str(self.state),
+        e = {"PATH": str(self.stub), "FAKE_STATE": str(self.state), "FAKE_ROOT": str(self.root), "HOME": str(self.state),
              "TMPDIR": str(self.tmp), "LC_ALL": "C.UTF-8"}
         e.update({k: v for k, v in more.items() if v is not None})
         return e
@@ -276,6 +311,11 @@ class Box:
 
     def path(self, rel):
         return self.root / rel.lstrip("/")
+
+    def read_only(self):
+        """The root of this box is mounted ro from now on."""
+        subprocess.run([str(self.stub / "mount"), "-o", "remount,ro", "/"], env=self.env(), check=True)
+        (self.state / "log").write_text("")
 
     def written(self):
         """Every regular file and link under the box root that the installer may write, relative."""
