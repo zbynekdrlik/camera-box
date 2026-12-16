@@ -31,7 +31,7 @@
 # back; 4 failed and NOT rolled back.
 #
 # Every wait is a bounded number of reads, never a fixed sleep. Never: a reboot, a USB or device reset, a
-# real-time priority beyond the service's one `audio` thread at SCHED_FIFO <= CAMBOX_INTERCOM_RTPRIO_MAX
+# real-time priority beyond the service's `audio` and `vban-rx` threads at SCHED_FIFO <= CAMBOX_INTERCOM_RTPRIO_MAX
 # (its unit's LimitRTPRIO), a start of a stopped camera-box outside a rollback, a retry of a failed close.
 
 if ! declare -F _cambox_intercom_emit >/dev/null; then
@@ -573,12 +573,12 @@ _cic_staged_ok() {
     *) _cic_why="the staged unit does not run exactly $CAMBOX_INTERCOM_BIN --config $CAMBOX_INTERCOM_CONFIG"; return 1 ;;
   esac
   # every way a unit can give its program a real-time priority. The ONE allowance (intercom v1.9.46):
-  # `LimitRTPRIO=` 0..CAMBOX_INTERCOM_RTPRIO_MAX, which lets its `audio` thread ask SCHED_FIFO up to that
+  # `LimitRTPRIO=` 0..CAMBOX_INTERCOM_RTPRIO_MAX, which lets its `audio` and `vban-rx` threads ask SCHED_FIFO up to that
   # for itself; a fifo/rr policy, a CPUSchedulingPriority, cap_sys_nice or any other LimitRTPRIO
   # (larger, `infinity`, `soft:hard`, empty) is refused. The LOADED unit and the running threads are
   # graded by verify-device (bc).
   if ! _cic_unit_rt_ok "$_cic_stage/intercom-cambox.service"; then
-    _cic_why="the staged unit asks for a real-time priority (allowed: only LimitRTPRIO=0..$CAMBOX_INTERCOM_RTPRIO_MAX, its $CAMBOX_INTERCOM_RT_THREAD thread FIFO <= $CAMBOX_INTERCOM_RTPRIO_MAX)"
+    _cic_why="the staged unit asks for a real-time priority (allowed: only LimitRTPRIO=0..$CAMBOX_INTERCOM_RTPRIO_MAX, its threads $CAMBOX_INTERCOM_RT_THREADS FIFO <= $CAMBOX_INTERCOM_RTPRIO_MAX)"
     return 1
   fi
   [ -x "$_cic_stage/intercom-cambox" ] || { _cic_why="the staged program is not executable"; return 1; }

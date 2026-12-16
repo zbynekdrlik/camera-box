@@ -136,7 +136,7 @@ The installed program, unit and config match the staged sha256s; the rig conditi
 the program's version and config check; the loaded unit has `Nice=10`, `CPUSchedulingPolicy=0`,
 `LimitRTPRIO` 0..10, `DynamicUser=yes`; the RUNNING main thread is SCHED_OTHER with rt_priority 0 and EVERY
 thread (`/proc/<pid>/task/*`, stat fields 40 and 41, so a unit property cannot hide a thread that raised
-itself) is SCHED_OTHER or the one `audio` thread at SCHED_FIFO 1..10, each on PID 1's housekeeping CPUs
+itself) is SCHED_OTHER or one `audio` / one `vban-rx` thread at SCHED_FIFO 1..10, each on PID 1's housekeeping CPUs
 (issue 1367); the status
 page reads schema 1, healthy, the camera's stream name and the pinned version; the service alone holds the
 card and UDP 6980 and camera-box runs with `CAMERA_BOX_INTERCOM=off`.
@@ -147,8 +147,8 @@ intercom v1.9.46's unit carries `LimitRTPRIO=10`: its ONE `audio` thread asks SC
 At nice 10 under SCHED_OTHER the held 128-frame sidetone lead underran the headset 0..50 times per 10 s
 (audible clicks; intercom#55, the owner wants his own voice back in ~10 ms). The supervisor agreed it
 with intercom as a BOUNDED, graded allowance, never a blanket opening:
-- **The ceiling is ONE constant:** `CAMBOX_INTERCOM_RTPRIO_MAX="10"` (and the thread name
-  `CAMBOX_INTERCOM_RT_THREAD="audio"`) in `scripts/lib/cambox-intercom.sh`; the switch and verify read
+- **The ceiling is ONE constant:** `CAMBOX_INTERCOM_RTPRIO_MAX="10"` (and the thread names
+  `CAMBOX_INTERCOM_RT_THREADS="audio vban-rx"`; `vban-rx` since v1.9.60: it holds the lock `audio` waits for) in `scripts/lib/cambox-intercom.sh`; the switch and verify read
   only that. 10 sits below every camera-box real-time thread (capture/emit FIFO 90, the painter 40,
   `realtime-isolation.md`), and the thread runs on the housekeeping cpus, never the isolated capture core.
 - **The switch** (`_cic_unit_rt_ok`) reads the unit the way systemd does (a trailing `\` joins the next

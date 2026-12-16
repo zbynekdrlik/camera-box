@@ -62,12 +62,13 @@ CAMBOX_INTERCOM_STATUS_PORT="8793"
 CAMBOX_INTERCOM_NICE="10"
 # The ONE real-time allowance (7.12.2026, intercom v1.9.46, intercom#55): the service's `audio` thread
 # may ask SCHED_FIFO 1..CAMBOX_INTERCOM_RTPRIO_MAX for itself (at nice 10 under SCHED_OTHER the held
-# sidetone lead underran the headset). Below every camera-box real-time thread (capture/emit 90, the
+# sidetone lead underran the headset). Since v1.9.60 its receiver `vban-rx` does too: it holds the lock the
+# audio thread waits for. One thread of each name, no other. Below every camera-box real-time thread (capture/emit 90, the
 # painter 40) and on the housekeeping cpus, never the isolated capture core. The switch accepts only
 # `LimitRTPRIO=` 0..MAX in the staged unit; verify (bc) grades the loaded LimitRTPRIO <= MAX and every
 # thread of the running service. Cited by .claude/rules/cambox-intercom-service.md.
 CAMBOX_INTERCOM_RTPRIO_MAX="10"
-CAMBOX_INTERCOM_RT_THREAD="audio"
+CAMBOX_INTERCOM_RT_THREADS="audio vban-rx"
 # The one test seam: a directory every on-box path (/etc, /run, /usr, /proc) is read under.
 CAMBOX_INTERCOM_FS="${CAMBOX_INTERCOM_FS:-}"
 }
@@ -388,7 +389,7 @@ _CAMBOX_INTERCOM_READERS="_cic_num _cic_unit_read _cic_is_down _cic_start _cic_g
 _cambox_intercom_emit() {
   local v
   for v in FS UNIT BIN CONFIG CHECK_FLAG CAMERA_UNIT CARD PORT VAR DROPIN UNIT_FILE CONDITION RIG_NAME SAVED \
-    STATUS_PORT RTPRIO_MAX RT_THREAD; do
+    STATUS_PORT RTPRIO_MAX RT_THREADS; do
     v="CAMBOX_INTERCOM_$v"
     printf '%s=%q\n' "$v" "${!v}"
   done
@@ -605,7 +606,7 @@ cambox_intercom_verdict() {
 # service's own facts: the installed files are the pinned ones, the program is the pinned version and
 # accepts its config, the LOADED unit grants at most LimitRTPRIO=CAMBOX_INTERCOM_RTPRIO_MAX and no
 # real-time policy, the service runs on the housekeeping cpus (PID 1's set, issue 1367: never the capture
-# core), its main thread is SCHED_OTHER, every thread is SCHED_OTHER or the one `audio` thread at
+# core), its main thread is SCHED_OTHER, every thread is SCHED_OTHER or an `audio` / `vban-rx` thread at
 # SCHED_FIFO 1..MAX on those cpus (_cambox_intercom_thread_facts), and its status page reads healthy. The process facts and the
 # status page are not read while the rig's direct feed has the service stopped.
 _cambox_intercom_service_facts() {
@@ -636,12 +637,12 @@ _cambox_intercom_service_facts() {
   done
   # AmbientCapabilities is a space-separated list, so it is read from the whole props text, case-blind
   if [[ " ${_v[IC_PROPS],,} " == *cap_sys_nice* ]]; then
-    printf "FAIL: the loaded %s grants cap_sys_nice in AmbientCapabilities, it must not (its %s thread may only use LimitRTPRIO <= %s)\n" \
-      "$CAMBOX_INTERCOM_UNIT" "$CAMBOX_INTERCOM_RT_THREAD" "$CAMBOX_INTERCOM_RTPRIO_MAX"
+    printf "FAIL: the loaded %s grants cap_sys_nice in AmbientCapabilities, it must not (its threads %s may only use LimitRTPRIO <= %s)\n" \
+      "$CAMBOX_INTERCOM_UNIT" "$CAMBOX_INTERCOM_RT_THREADS" "$CAMBOX_INTERCOM_RTPRIO_MAX"
   fi
   if ! _cambox_intercom_rtprio_ok "${pr[LimitRTPRIO]-}"; then
-    printf "FAIL: the loaded %s has LimitRTPRIO=%s, it must be 0..%s (only its %s thread may run SCHED_FIFO, at most %s)\n" \
-      "$CAMBOX_INTERCOM_UNIT" "${pr[LimitRTPRIO]-<none>}" "$CAMBOX_INTERCOM_RTPRIO_MAX" "$CAMBOX_INTERCOM_RT_THREAD" "$CAMBOX_INTERCOM_RTPRIO_MAX"
+    printf "FAIL: the loaded %s has LimitRTPRIO=%s, it must be 0..%s (only its threads %s may run SCHED_FIFO, at most %s)\n" \
+      "$CAMBOX_INTERCOM_UNIT" "${pr[LimitRTPRIO]-<none>}" "$CAMBOX_INTERCOM_RTPRIO_MAX" "$CAMBOX_INTERCOM_RT_THREADS" "$CAMBOX_INTERCOM_RTPRIO_MAX"
   fi
   [ -z "$rig" ] || return 0
   if [ -z "${_v[IC_SVC_CPUS]-}" ] || [ "${_v[IC_SVC_CPUS]}" != "${_v[IC_PID1_CPUS]-}" ]; then
@@ -671,11 +672,11 @@ _cambox_intercom_rtprio_ok() {
 
 # _cambox_intercom_thread_facts TASKS PID1_CPUS -> the FAIL lines (each with its newline) of the running
 # service's threads (TASKS = the gather's IC_SVC_TASKS, `tid|comm|policy|rtprio|cpus` words): every thread
-# runs on PID 1's housekeeping cpus, and is SCHED_OTHER (policy 0, rtprio 0) or the ONE
-# CAMBOX_INTERCOM_RT_THREAD thread at SCHED_FIFO (policy 1) 1..CAMBOX_INTERCOM_RTPRIO_MAX. Nothing read is
+# runs on PID 1's housekeeping cpus, and is SCHED_OTHER (policy 0, rtprio 0) or ONE
+# thread of each CAMBOX_INTERCOM_RT_THREADS name at SCHED_FIFO (policy 1) 1..CAMBOX_INTERCOM_RTPRIO_MAX. Nothing read is
 # a failure, never a pass.
 _cambox_intercom_thread_facts() {
-  local tasks="${1-}" pid1="${2-}" t tid comm pol prio cpus extra rt=0 rtnames=""
+  local tasks="${1-}" pid1="${2-}" t tid comm pol prio cpus extra rt rtnames=" "
   case "$tasks" in
     __UNREAD__) printf 'FAIL: IC_SVC_TASKS could not be read (a thread of %s is unreadable)\n' "$CAMBOX_INTERCOM_UNIT"; return 0 ;;
     "") printf 'FAIL: no thread of the running %s could be read\n' "$CAMBOX_INTERCOM_UNIT"; return 0 ;;
@@ -692,16 +693,17 @@ _cambox_intercom_thread_facts() {
       printf "FAIL: %s thread %s[%s] runs on cpus '%s', the housekeeping cpus (PID 1) are '%s'\n" "$CAMBOX_INTERCOM_UNIT" "$comm" "$tid" "$cpus" "$pid1"
     fi
     if [ "$pol" = 0 ] && [ "$prio" = 0 ]; then continue; fi
-    if [ "$pol" = 1 ] && [ "$comm" = "$CAMBOX_INTERCOM_RT_THREAD" ] && [ "$prio" -ge 1 ] && [ "$prio" -le "$CAMBOX_INTERCOM_RTPRIO_MAX" ]; then
-      rt=$((rt + 1)) rtnames="${rtnames:+$rtnames }${comm}[${tid}]"
+    if [ "$pol" = 1 ] && [[ " $CAMBOX_INTERCOM_RT_THREADS " == *" $comm "* ]] && [ "$prio" -ge 1 ] && [ "$prio" -le "$CAMBOX_INTERCOM_RTPRIO_MAX" ]; then
+      rtnames="$rtnames$comm "
       continue
     fi
-    printf "FAIL: %s thread %s[%s] reads policy %s rtprio %s; it must be SCHED_OTHER (policy 0 rtprio 0), or the one %s thread at SCHED_FIFO 1..%s\n" \
-      "$CAMBOX_INTERCOM_UNIT" "$comm" "$tid" "$pol" "$prio" "$CAMBOX_INTERCOM_RT_THREAD" "$CAMBOX_INTERCOM_RTPRIO_MAX"
+    printf "FAIL: %s thread %s[%s] reads policy %s rtprio %s; it must be SCHED_OTHER (policy 0 rtprio 0), or one of its real-time threads (%s) at SCHED_FIFO 1..%s\n" \
+      "$CAMBOX_INTERCOM_UNIT" "$comm" "$tid" "$pol" "$prio" "$CAMBOX_INTERCOM_RT_THREADS" "$CAMBOX_INTERCOM_RTPRIO_MAX"
   done
-  if [ "$rt" -gt 1 ]; then
-    printf 'FAIL: %s threads run real-time, at most 1 may (its %s thread): %s\n' "$rt" "$CAMBOX_INTERCOM_RT_THREAD" "$rtnames"
-  fi
+  for comm in $CAMBOX_INTERCOM_RT_THREADS; do
+    rt="$(tr ' ' '\n' <<<"$rtnames" | grep -cFx -- "$comm" || true)"
+    [ "$rt" -le 1 ] || printf 'FAIL: %s %s threads run real-time, at most 1 may\n' "$rt" "$comm"
+  done
 }
 
 # _cambox_intercom_oneline TEXT -> the FAIL lines of a verdict joined by `; `, the prefixes cut.
