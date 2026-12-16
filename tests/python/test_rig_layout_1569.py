@@ -124,9 +124,9 @@ AUDIO_OFFSETS = {
     # issue 1553 (owner 9.12.2026, comment 7553152348): a strih camera's one more frame of reserve (pin 36 -> 70) is
     # aligned by moving the AUDIO by the same 34 ms, never by shrinking a resend reserve: the strih's own program
     # audio (its recording, its NDI outputs) and its venue stream box's program audio. A strih with no camera (strih-pp
-    # in `joint`) has nothing to compensate, so strih-pp keeps none and stream-pp its 277.
-    "separate": {"strih-snv": "34", "strih-pp": "34", "stream-snv": "147", "stream-pp": "311"},
-    "joint": {"strih-snv": "34", "strih-pp": "none", "stream-snv": "147", "stream-pp": "277"},
+    # in `joint`) has nothing to compensate, so strih-pp keeps none and stream-pp its 340.
+    "separate": {"strih-snv": "34", "strih-pp": "34", "stream-snv": "147", "stream-pp": "374"},
+    "joint": {"strih-snv": "34", "strih-pp": "none", "stream-snv": "147", "stream-pp": "340"},
 }
 
 
@@ -509,7 +509,7 @@ def test_verify_strih_passes_a_strih_without_cameras(joint, tmp_path):
     out = home / ".config" / "obs-studio" / "plugin_config" / "distroav" / "jxs-output.json"
     out.parent.mkdir(parents=True)
     out.write_text('{"enabled": true, "jxs_target": "10.77.8.204:7100", "jxs_stream_id": 100, "jxs_cores": "", '
-                   '"resend_hold_ms": 7, "resend_cap": 64, '  # issue 1553: step 6 writes the resend reserve
+                   '"resend_hold_ms": 70, "resend_cap": 512, '  # issue 1553: step 6 writes the resend reserve
                    '"send_nice": -5, "send_slice_100us": 3, "send_fifo_prio": 0}')  # + the sender's nice / slice
     man = tmp_path / "jxs-seed.json"
     # issue 1553: the sender's RLIMIT_NICE grant in a temp limits.d (never the host's /etc), no obs process (no /proc)

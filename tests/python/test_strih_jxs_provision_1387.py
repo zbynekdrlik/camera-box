@@ -34,7 +34,7 @@ LIVE_OUTPUT = (f'{{"enabled": true, "jxs_target": "{STREAM_SNV}:7100", "jxs_stre
                '"jxs_bpp_max": 0, "jxs_cores": "", "jxs_pace_mbps": 0}\n')  # strih-snv, 31.10.2026, 147 bytes
 # issue 1553: step 6 adds the program link's resend reserve (stream-snv's pin 893 - one frame - 60 ms = 800)
 RESEND_OUTPUT = LIVE_OUTPUT.replace('"jxs_pace_mbps": 0}', '"jxs_pace_mbps": 0, "resend_hold_ms": 800, '
-                                    '"resend_cap": 64, "send_nice": -5, "send_slice_100us": 3, "send_fifo_prio": 0}')
+                                    '"resend_cap": 512, "send_nice": -5, "send_slice_100us": 3, "send_fifo_prio": 0}')
 
 
 def _load(name, path):
