@@ -5,6 +5,10 @@ paths:
   - "tests/python/test_power_cut_1615.py"
   - "scripts/create-usb-linux.sh"
   - "scripts/install-imag-nb.sh"
+  - scripts/mediabox-ro-root.sh
+  - scripts/lib/mediabox-ro-root.sh
+  - scripts/mediabox-keep.sh
+  - tests/python/test_mediabox_ro_root_1615.py
 ---
 # A box comes back by itself after a hard power cut (issue 1615)
 
@@ -30,3 +34,14 @@ Owner, 16.12.2026: the boxes lose power without a shutdown; every one has to com
 ## Router entry
 
 - A box comes back by itself after a hard power cut, a crash or a freeze (issue 1615) → power-cut.md
+
+## The read-only system disk of a plain media box (besiedka)
+
+- `scripts/mediabox-ro-root.sh --plan|--apply|--verify --box NAME`. A camera has it from setup-device STEP 18, a work PC
+  never gets it (owner 16.12.2026); both are refused by name.
+- `--apply` writes the files and restarts nothing: it counts from the next boot. The fstab is written last.
+- **What a service must keep** is a line of `mediabox_keep_dirs` (by declared service). `mediabox-keep.service` binds each
+  directory to its copy on the journal partition before the services start, so units and installers keep their own paths.
+  Without the partition the copy is in memory. A service the list does not know stops the program: read first what it writes.
+- Before a switch every installer that writes there needs its own window (`ro-window.md`): vdisplay and dsync have it, the
+  remoteos agent's updater is remoteos-mcp's (its issue 174): never switch besiedka before that is installed there.
