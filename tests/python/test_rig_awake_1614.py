@@ -66,7 +66,7 @@ def test_the_check_names_every_saving_a_box_comes_with(sysfs):
     r = _run(sysfs, "check")
     assert r.returncode == 1
     for what in ("energy preference", "lowest CPU clock is below the maximum on 2 core(s)",
-                 "deep CPU sleep is allowed in 4 state(s)", "USB autosuspend", "USB power control", "PCI power control",
+                 "a CPU idle state is allowed in 6 place(s)", "USB autosuspend", "USB power control", "PCI power control",
                  "(ASPM) is on in 2 device(s)", "SATA link power management", "NVMe", "HDA audio", "Intel graphics minimum clock", "AMD graphics",
                  "Wi-Fi power saving of wlan0"):
         assert what in r.stdout, (what, r.stdout)
@@ -79,7 +79,7 @@ def test_apply_switches_everything_off(sysfs):
     cpu = sysfs / "devices/system/cpu/cpu1"
     assert (cpu / "cpufreq/scaling_min_freq").read_text() == (cpu / "cpufreq/scaling_max_freq").read_text() == "3600000\n"
     off = [(cpu / f"cpuidle/state{i}/disable").read_text().strip() for i in range(4)]
-    assert off == ["0", "0", "1", "1"], "the plain halt stays"
+    assert off == ["0", "1", "1", "1"], "no C-state stays, the owner 16.12.2026: C1 and C1E off too"
     assert _run(sysfs, "check").returncode == 0
 
 
@@ -100,7 +100,8 @@ def test_a_port_without_link_power_management_is_not_asked_for_it(sysfs):
     ("devices/system/cpu/cpu1/cpuidle/state3/disable", "0", "C10"),
     ("devices/system/cpu/cpu0/cpufreq/scaling_governor", "schedutil", "governor"),
     ("devices/system/cpu/cpu0/cpufreq/scaling_min_freq", "700000", "700000 of 3600000"),
-    ("devices/system/cpu/cpu0/cpuidle/state2/latency", "?", "cannot be read"),
+    ("devices/system/cpu/cpu0/cpuidle/state1/disable", "0", "C1E"),
+    ("devices/system/cpu/cpu0/cpuidle/state2/name", "", "cannot be read"),
     ("bus/pci/devices/0000:01:00.0/config", _config(1), "ASPM"),
 ])
 def test_one_saving_that_comes_back_fails_the_check(sysfs, path, value, what):
