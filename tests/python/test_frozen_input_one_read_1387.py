@@ -2,14 +2,15 @@
 
 The owner's 1.11.2026 rule: no measurement and no watchdog may risk a frame on a broadcast box. The
 watchdog read the receiver log once for its enumeration and again for every watched input: on the
-JPEG XS strih that was 1 + 5 ssh logins and tail runs every 5 minutes. Now one bounded read per pass
-feeds the enumeration and every per-source `received=` extraction, and the Linux reader runs its file
-commands at nice 19. A direct `probe_received` call outside a pass still reads by itself (the issue
-1258 / 1259 / 1360 harnesses call it that way).
+JPEG XS strih that was 1 + 5 ssh logins and tail runs every 5 minutes. Now one read per pass feeds the
+enumeration and every per-source `received=` extraction. Issue 1567: on a Linux OBS box that read is one
+HTTP request of the box's :8899 snapshot, never a login; the box's own cost is the nice-19 server. A
+direct `probe_received` call outside a pass still reads by itself (the issue 1258 / 1259 / 1360
+harnesses call it that way).
 
-Tier-0: the real watchdog with NO probe/enumerate seams. A PATH-stubbed `sshpass` logs its argv and
-execs the rest; a PATH-stubbed `ssh` logs one line per login and RUNS the Linux remote command against
-a fixture HOME, so the number of logins and the commands that ran on the "box" are both observable.
+Tier-0: the real watchdog with NO probe/enumerate seams. A PATH-stubbed `curl` logs one line per request
+and answers what the box would serve: the real facet (bundle_state_video.genlock_audit_lines) over the
+newest log of a fixture HOME. PATH-stubbed `ssh` / `sshpass` log every login.
 """
 import os
 import pathlib
@@ -29,20 +30,26 @@ _SCRUB = ("E2E_PROGRAM_PATH", "CAMERA_STRIH_JXS_SET", "STRIH_PROG_SOURCE", "STRE
           "FROZEN_INPUT_PROBE_CMD", "FROZEN_INPUT_ENUMERATE_CMD", "FROZEN_INPUT_ALERT_STATE_FILE",
           "STRIH_PLATFORM")
 
-SSHPASS = """#!/usr/bin/env bash
-printf '%s\\n' "$*" >> "$STUB_DIR/sshpass.log"
-shift 2
-exec "$@"
+REMOTE = """#!/usr/bin/env bash
+printf 'login\\n' >> "$STUB_DIR/ssh.log"
+exit 255
 """
 
-# one line per login; the last argument is the remote command, run for real against the fixture HOME
-# (an empty FAIL_READ file makes the "box" answer nothing, the failed-read case)
-SSH = """#!/usr/bin/env bash
-printf 'login\\n' >> "$STUB_DIR/ssh.log"
-for last; do :; done
-printf '%s\\n' "$last" >> "$STUB_DIR/remote.log"
-[ -e "$STUB_DIR/FAIL_READ" ] && exit 255
-HOME="$STUB_HOME" exec bash -c "$last"
+# one line per request; the body is the real facet over the newest fixture log, a new snapshot each time
+# (a FAIL_READ file makes the "box" answer nothing, the failed-read case)
+CURL = f"""#!{sys.executable}
+import glob, json, os, sys
+sys.path.insert(0, {str(_ROOT / "scripts")!r})
+import bundle_state_video
+d = os.environ["STUB_DIR"]
+with open(d + "/curl.log", "a") as f:
+    f.write(sys.argv[-1] + "\\n")
+if os.path.exists(d + "/FAIL_READ"):
+    sys.exit(22)
+logs = glob.glob(os.environ["STUB_HOME"] + "/.config/obs-studio/logs/*.txt")
+text = open(max(logs, key=os.path.getmtime)).read()
+print(json.dumps({{"genlock_audit_lines": bundle_state_video.genlock_audit_lines(text), "snapshot_age_s": "4",
+                  "snapshot_epoch": str(os.times().elapsed)}}))
 """
 
 NOTIFY = """#!/usr/bin/env python3
@@ -67,8 +74,9 @@ class Box:
         self.dir = tmp_path
         self.bin = tmp_path / "bin"
         self.bin.mkdir()
-        _exe(self.bin / "sshpass", SSHPASS)
-        _exe(self.bin / "ssh", SSH)
+        _exe(self.bin / "sshpass", REMOTE)
+        _exe(self.bin / "ssh", REMOTE)
+        _exe(self.bin / "curl", CURL)
         self.home = tmp_path / "home"
         self.logs = self.home / ".config" / "obs-studio" / "logs"
         self.logs.mkdir(parents=True)
@@ -85,17 +93,14 @@ class Box:
         body = "".join(_audit(s, self.counter) for s in sources)
         (self.logs / "2026-11-01 12-00-00.txt").write_text("12:00:00.000: OBS start\n" + body)
 
-    def logins(self):
-        p = self.dir / "ssh.log"
+    def reads(self):
+        """the requests of the box's snapshot; a login is never allowed"""
+        assert not (self.dir / "ssh.log").exists(), "the pass logged in to the box"
+        p = self.dir / "curl.log"
         return len(p.read_text().splitlines()) if p.exists() else 0
 
-    def remote(self):
-        p = self.dir / "remote.log"
-        return p.read_text() if p.exists() else ""
-
     def reset_logs(self):
-        for name in ("ssh.log", "remote.log", "sshpass.log"):
-            (self.dir / name).unlink(missing_ok=True)
+        (self.dir / "curl.log").unlink(missing_ok=True)
 
     def run(self, env):
         e = {k: v for k, v in os.environ.items() if k not in _SCRUB}
@@ -123,11 +128,11 @@ DECLARED = tuple(f"JXS cam{e.split(':')[0]} src" for e in _JXS_LINE.split("=", 1
 ON_AIR = (*DECLARED, "NDI cam3")
 
 
-def test_a_strih_pass_logs_in_once_for_the_enumeration_and_every_watched_input(tmp_path):
+def test_a_strih_pass_reads_once_for_the_enumeration_and_every_watched_input(tmp_path):
     box = Box(tmp_path)
     box.write_log(ON_AIR)
     r = box.run(STRIH_SNV)
-    assert box.logins() == 1, f"one ssh login per pass, got {box.logins()}:\n{r.stderr}"
+    assert box.reads() == 1, f"one read per pass, got {box.reads()}:\n{r.stderr}"
     # the one read still fed the enumeration and every declared + enumerated input
     assert "enumerated" in r.stderr and "NDI cam3" in r.stderr, r.stderr
     for src in ON_AIR:
@@ -141,7 +146,7 @@ def test_the_second_pass_reads_once_again_and_grades_every_input_advancing(tmp_p
     box.reset_logs()
     box.write_log(ON_AIR)
     r = box.run(STRIH_SNV)
-    assert box.logins() == 1, r.stderr
+    assert box.reads() == 1, r.stderr
     for src in ON_AIR:
         assert f"'{src}' on strih: prev=1500 curr=2000 live=1 sender_reachable=1 -> ADVANCING" in r.stderr, r.stderr
 
@@ -164,7 +169,7 @@ def test_the_stream_instance_reads_once_too(tmp_path):
     box = Box(tmp_path)
     box.write_log(("JXS PGM src",))
     r = box.run(STREAM_SNV)
-    assert box.logins() == 1, r.stderr
+    assert box.reads() == 1, r.stderr
     assert "'JXS PGM src' on stream: prev=<none> curr=1500 " in r.stderr, r.stderr
 
 
@@ -175,7 +180,7 @@ def test_a_failed_read_leaves_every_input_unknown_without_a_retry_per_input(tmp_
     box.reset_logs()
     (tmp_path / "FAIL_READ").write_text("")
     r = box.run(STRIH_SNV)
-    assert box.logins() == 1, r.stderr
+    assert box.reads() == 1, r.stderr
     assert "FROZEN" not in r.stderr and box.notify_log.read_text() == "", r.stderr
     # the enumeration found nothing, so only the declared JPEG XS inputs are graded -- all UNKNOWN
     assert DECLARED, "strih-snv declares JPEG XS cameras"
@@ -188,14 +193,13 @@ def test_a_box_down_pass_reads_nothing(tmp_path):
     box.write_log(ON_AIR)
     (box.state / "netreach.state").write_text("alerted_strih=1\n")
     r = box.run(STRIH_SNV)
-    assert box.logins() == 0, r.stderr
+    assert box.reads() == 0, r.stderr
 
 
-def test_the_linux_box_runs_the_read_at_nice_19(tmp_path):
-    box = Box(tmp_path)
-    box.write_log(ON_AIR)
-    box.run(STRIH_SNV)
-    assert "nice -n 19 tail -n 800 " in box.remote(), box.remote()
+def test_the_linux_box_runs_the_read_at_nice_19():
+    # the one thing that reads the log on the box now is its snapshot server
+    unit = (_ROOT / "systemd" / "strih-bundle-state-server.service").read_text()
+    assert "\nNice=19\n" in unit and "bundle-state-server.py" in unit
 
 
 def _reader(op, arg=""):
