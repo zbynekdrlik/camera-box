@@ -432,7 +432,7 @@ def _functions(path):
 
 
 # The server-side modules (slice D): imported by the server directly, never through the facade.
-_SERVER_MODULES = ("bundle_state_windows", "bundle_state_serverlog")
+_SERVER_MODULES = ("bundle_state_windows", "bundle_state_serverlog", "bundle_state_snapshot")
 
 
 def test_the_split_files_and_functions_stay_inside_the_budget():
