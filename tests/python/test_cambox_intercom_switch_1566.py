@@ -577,3 +577,44 @@ def test_the_public_program_takes_service_facts_only_for_a_service_camera(tmp_pa
                 facts, str(box.stage), check=False)
     assert r.returncode == 1 and r.stdout == "" and "takes no service files" in r.stderr, r.stderr
     assert box.calls() == [] and box.calls("mount") == []
+
+
+# --- a service switched off by its own on/off (issue 1602): it runs and holds neither card nor port ----
+
+CONFIG = 'status_bind = "10.77.9.67:8793"\n'
+
+
+def _switched_off(tmp_path, start, state):
+    """A camera whose service runs, holds nothing and whose status page says STATE (None = no answer)."""
+    box = Box(tmp_path, start)
+    (box.stage / "config.toml").write_text(CONFIG)
+    if start == "service":
+        box.put("etc/intercom-cambox/config.toml", CONFIG)
+        box.sim("kill(m['svc']['pid']); service_up()", knobs=("svc-off",))
+    body = "sys.exit(7)" if state is None else (
+        "sys.exit(0 if sys.argv[-1] == 'http://10.77.9.67:8793/api/status' and not print('{\"state\": \"%s\"}') else 7)" % state)
+    box.tool("curl", "import sys\n" + body + "\n")
+    return box
+
+
+@pytest.mark.parametrize("start", ["in-program", "service"])
+def test_a_service_switched_off_is_deployed_and_stays_off(tmp_path, start):
+    box = _switched_off(tmp_path, start, "off")
+    r = box.switch("service", knobs=("svc-off",))
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert box.owners() == ("-", "-", "-") and box.machine()["svc"]["sub"] == "running"
+    assert box.files()["usr/local/bin/intercom-cambox"].startswith("#!/bin/sh") and box.root() == "ro"
+
+
+@pytest.mark.parametrize("state", ["on", None])
+def test_a_service_that_holds_nothing_without_saying_off_is_not_proven(tmp_path, state):
+    box = _switched_off(tmp_path, "in-program", state)
+    r = box.switch("service", knobs=("svc-off",))
+    assert r.returncode == 3 and "is not the only owner of the card" in r.stderr, r.stdout + r.stderr
+    assert box.owners() == ("cam", "cam", "cam")
+
+
+def test_a_service_that_says_off_but_holds_a_part_is_not_proven(tmp_path):
+    box = _switched_off(tmp_path, "in-program", "off")
+    r = box.switch("service", knobs=("svc-one-way",))
+    assert r.returncode == 3, r.stdout + r.stderr

@@ -101,6 +101,8 @@ def service_up():
         log("condition-failed " + SVC)
         return
     s.update(active="active", sub="running", pid=spawn("intercom-cambox", {"A": "1"}), age=0)
+    if "svc-off" in KNOBS:  # switched off by its own on/off: it runs, and holds nothing
+        return
     take(s["pid"], ("p", "port") if "svc-one-way" in KNOBS else ("c", "p", "port"))
 
 

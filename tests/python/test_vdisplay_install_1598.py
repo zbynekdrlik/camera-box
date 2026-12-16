@@ -569,6 +569,16 @@ def test_readback_warns_but_passes_on_warn(tmp_path):
     assert "WARNING: [issue 1598] vdisplay judges itself warn" in r.stdout and "RESULT-READBACK: ok with 1 warning(s)" in r.stdout
 
 
+def test_a_vdisplay_switched_off_on_purpose_is_a_note(tmp_path):
+    """issue 1602: its own on/off; no picture and no sound are expected, the version still is."""
+    seq = [{**V.status(i), "state": "off", "screens": {}} for i in range(1, 4)]
+    r, _ = _apply_with(tmp_path / "a", seq)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "switched off by its own on/off" in r.stdout and "FAIL" not in r.stdout
+    r, _ = _apply_with(tmp_path / "b", [{**s, "version": "0.1.40"} for s in seq])
+    assert r.returncode == 1 and "vdisplay reports version '0.1.40'" in r.stdout
+
+
 def test_readback_fails_when_the_api_is_unreachable(tmp_path):
     r, _ = _apply_with(tmp_path, [V.status(1)], FAKE_HTTP_DOWN="1")
     assert r.returncode == 1

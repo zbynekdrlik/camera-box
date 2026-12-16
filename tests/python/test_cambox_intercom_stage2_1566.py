@@ -227,7 +227,30 @@ def service_block(tmp_path_factory):
     return _set(r.stdout, BIN=EXPECT["bin"], UNITF=EXPECT["unit"], CONF=EXPECT["conf"], COND=cond,
                 VERSION=EXPECT["version"], CHECK="0",
                 PROPS="CPUSchedulingPolicy=0 DynamicUser=yes LimitRTPRIO=0 Nice=10 ",
-                SVC_CPUS="0-1", PID1_CPUS="0-1", STATUS="schema=1 healthy=true stream=cam7 version=1.9.43 reasons=-")
+                SVC_CPUS="0-1", PID1_CPUS="0-1", STATE="ext4 private/intercom-cambox",
+                STATUS="schema=1 healthy=true stream=cam7 version=1.9.43 state=on reasons=-")
+
+
+OFF = "schema=1 healthy=true stream=cam7 version=1.9.43 state=off reasons=-"
+NOBODY = {"CARD": "free", "CARD_PIDS": "", "CARD_OPEN": "", "PORT": "free", "PORT_PIDS": ""}
+
+
+def test_a_service_switched_off_fits_only_when_it_says_so_and_holds_nothing(service_block):
+    """issue 1602: dcontroller switched this camera's intercom off; that is no fault."""
+    assert _verdict(_set(service_block, STATUS=OFF, **NOBODY)) == "ok-off"
+    on = _verdict(_set(service_block, **NOBODY))
+    assert "must be the only owner of the card" in on and "must be the only owner of UDP 6980" in on
+    assert "healthy=false" in _verdict(_set(service_block, STATUS=OFF.replace("=true", "=false"), **NOBODY))
+
+
+def test_the_gather_reads_the_state_and_its_place():
+    lib = (REPO / "scripts" / "lib" / "cambox-intercom.sh").read_text()
+    assert 'd.get("state")' in lib and 'echo "IC_STATE=' in lib
+
+
+def test_verify_device_names_a_switched_off_intercom():
+    text = (REPO / "scripts" / "verify-device.sh").read_text()
+    assert '"ok-off "*)' in text and "switched off" in text[text.index('"ok-off "*)'):][:300]
 
 
 def test_a_service_on_its_pinned_facts_passes(service_block):
@@ -258,6 +281,9 @@ def test_a_service_on_its_pinned_facts_passes(service_block):
     ({"STATUS": "__NONE__ ConnectionRefusedError"}, "reads __NONE__ ConnectionRefusedError"),
     ({"STATUS": "__UNREAD__"}, "IC_STATUS could not be read"),
     ({"VERSION": "__UNREAD__"}, "IC_VERSION could not be read"),
+    ({"STATE": "tmpfs private/intercom-cambox"}, "forgets an off at a reboot"),
+    ({"STATE": "ext4 none"}, "cannot set up its StateDirectory"),
+    ({"STATUS": OFF}, "switched off, but the card is held"),
 ])
 def test_each_service_facet_fails_on_its_own(service_block, change, why):
     out = _verdict(_set(service_block, **change))
