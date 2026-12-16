@@ -27,7 +27,7 @@ UNIT = ("[Service]\nExecStart=/usr/local/bin/intercom-cambox --config /etc/inter
         "Nice=10\nLimitRTPRIO=0\nDynamicUser=yes\n")
 VERSION = "intercom-cambox 1.2.3 (abc123)"
 CONFIG_CAM7 = ("# issue 1566: written by camera-box (scripts/lib/cambox-intercom.sh); intercom-cambox belongs to the intercom project.\n"
-               'stream_name = "cam7"\nhub = "strih.lan"\nstatus_bind = "127.0.0.1:8793"\ncard = "HID"\n'
+               'stream_name = "cam7"\nhub = "strih.lan"\nstatus_bind = "10.77.9.67:8793"\ncard = "HID"\n'
                'state_file = "/var/lib/intercom-cambox/state.json"\nbutton = true\n')
 
 
@@ -127,11 +127,23 @@ def test_the_root_entry_of_a_dot_package_is_no_member(tmp_path):
     assert r.returncode == 1 and "'sub/' is no regular file" in r.stderr, r.stderr
 
 
-def test_the_config_names_the_camera_the_hub_and_the_loopback_status_page(tmp_path):
+def test_the_config_names_the_camera_the_hub_and_the_lan_status_page(tmp_path):
     rel = Release(tmp_path)
     for n in range(1, 8):
         out = rel.bash('cambox_intercom_config_content "$1"', f"cam{n}").stdout
-        assert out == CONFIG_CAM7.replace('"cam7"', f'"cam{n}"').rstrip("\n"), out
+        assert out == CONFIG_CAM7.replace('"cam7"', f'"cam{n}"').replace("9.67:", f"9.6{n}:").rstrip("\n"), out
+
+
+def test_a_camera_without_an_address_gets_no_config(tmp_path):
+    r = Release(tmp_path).bash('cambox_intercom_config_content "$1"', "cam99")
+    assert r.returncode != 0 and "status_bind" not in r.stdout
+
+
+def test_the_on_box_read_asks_the_address_the_config_names():
+    """issue 1566: the page is on the box's LAN address, so a loopback read would see nothing."""
+    lib = (REPO / "scripts" / "lib" / "cambox-intercom.sh").read_text()
+    read = lib[lib.index('_ic_st="$('):lib.index('echo "IC_STATUS=')]
+    assert "127.0.0.1" not in read and "_ic_bind" in read
 
 
 @pytest.mark.parametrize("members, why", [
