@@ -308,6 +308,38 @@ case "$budget" in '' | *[!0123456789]*) budget=30 ;; esac
 root="${OBS_BOX_GPU_READY_SYSFS:-/sys}"
 udevadm="${OBS_BOX_GPU_READY_UDEVADM:-udevadm}"
 
+# issue 1424: the NVIDIA driver can refuse every mode of a monitor that is plugged in but off, and X then
+# aborts at every start (strih-pp 12.12.2026: 145 times, 4 minutes without OBS). When the last X start of
+# this boot ended that way, this start takes the next step: 1 = no DisplayPort link-speed check, 2 = no
+# display at all (the display watch lights the monitor when it can), then the normal config again. A start
+# that worked, and the first one of a boot, use the normal config.
+x_log="${OBS_BOX_X_LOG:-/var/log/Xorg.0.log}"
+x_state="${OBS_BOX_X_STATE:-/run/obs-box-x-start}"
+x_conf="${OBS_BOX_X_FALLBACK_CONF:-/etc/X11/xorg.conf.d/16-obs-box-x-fallback.conf}"
+x_watch="${OBS_BOX_X_WATCH:-/usr/local/bin/strih_display_watch.py}"
+x_fallback() {
+    local step=0 opt=""
+    [ -e "$x_watch" ] || return 0    # nothing on this box would light a monitor later
+    if [ -e "$x_state" ] && grep -aqF "no screens found" "$x_log" 2>/dev/null \
+        && grep -aqE 'NVIDIA.*Unable to add conservative default mode' "$x_log"; then
+        read -r step < "$x_state" || step=0
+        case "$step" in 0) step=1 ;; 1) step=2 ;; *) step=0 ;; esac
+    fi
+    echo "$step" > "$x_state" || echo "WARNING obs-box-x: could not write ${x_state}"
+    case "$step" in
+        0) rm -f -- "$x_conf"; return 0 ;;
+        1) opt='"ModeValidation" "NoDisplayPortBandwidthCheck"'
+            echo "WARNING obs-box-x: the last X start found no usable mode (issue 1424) -- step 1: without the DisplayPort link-speed check" ;;
+        2) opt='"MetaModes" "NULL"'
+            echo "WARNING obs-box-x: the last X start found no usable mode (issue 1424) -- step 2: X starts without a display; the fixed HDMI outputs (Multiview) stay dark until the next X start" ;;
+    esac
+    { printf '# WRITTEN BY obs-box-gpu-ready-wait for ONE X start (camera-box issue 1424), removed at the next normal one.\n'
+        printf 'Section "OutputClass"\n    Identifier "obs-box-x-fallback"\n    MatchDriver "nvidia-drm"\n'
+        printf '    Driver "nvidia"\n    Option %s\nEndSection\n' "$opt"; } > "$x_conf" \
+        || echo "WARNING obs-box-x: could not write ${x_conf} -- X starts with the normal config"
+}
+x_fallback 2>/dev/null
+
 # pending -> one line per display GPU that is not ready yet (none = ready).
 pending() {
     local dev cls card c props
