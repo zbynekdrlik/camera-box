@@ -4,7 +4,7 @@
 //! The #707 residual is a genuine ~2.7s NDI delivery interruption (strih shows frozen frames then a
 //! +170-id JUMP) whose frames NEVER arrive at strih, while every BOX-side instrument reads clean —
 //! so the final layer (link vs box-emit vs NDI SDK) was unnamed. Prong 1 is the box-side
-//! `emit_rate_ring` 1s WARN (src/emit_rate_ring.rs). This prong records, on each cambox, the
+//! `emit_rate_ring` 1s WARN (vstack:cambox/src/emit_rate_ring.rs). This prong records, on each cambox, the
 //! box->strih TCP Send-Q + retransmit totals and the egress NIC error/drop counters every ~250ms
 //! during the recording window, so the NEXT freeze's discriminator can be READ from the harvested
 //! CSVs, not guessed.

@@ -15,7 +15,7 @@
 # recording measured a rocking chain: per-window derived_uniform_fraction 0.644 -> 0.967 monotone
 # convergence, strict-contiguity faults concentrated in win0-win2, tail already >= 0.95. The FIFO
 # carries the direct steady-state signal itself -- the `genlock-fifo audit '<src>':` line
-# (src/jitter_audit.rs) appends ~every 5.017s with cumulative relocks/underruns/dropped_due/
+# (vstack:cambox/src/jitter_audit.rs) appends ~every 5.017s with cumulative relocks/underruns/dropped_due/
 # late_holds counters -- so this WAITS ON A MEASURED settle signal, it is NOT a blind sleep
 # (no-timeout-band-aids: a fixed sleep would over-wait a fast run and under-wait a slow one, and
 # would measure nothing so a lengthening relock era could silently return).

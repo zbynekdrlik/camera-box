@@ -968,7 +968,7 @@ fn throttle_alert_sig_is_stable_across_bursts_with_different_counts() {
 //   imag_power_throttle_state         — the burst -> clamped|clean|unknown (3-state; shares ONE parse
 //                                       with the existing 2-state imag_power_throttle_alert_condition)
 //   imag_render_cause_from_signals    — fuses them -> <cause>|<detail> (churn-leak|power-clamp|healthy|stalled|unknown)
-// Thresholds mirror src/render_budget.rs (60fps: budget 1000/60=16.67ms, fps floor 58, skip 5%),
+// Thresholds mirror vstack:cambox/src/render_budget.rs (60fps: budget 1000/60=16.67ms, fps floor 58, skip 5%),
 // and activeFps is only trusted when render_advanced=true (#935: activeFps LIES during a stall).
 // =================================================================================================
 

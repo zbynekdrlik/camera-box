@@ -102,7 +102,7 @@ fn setup_device_writes_genlock_dropin() {
 /// The owner rejected the whole per-box-config approach (camboxes have no keyboard/mouse; the
 /// preview monitor moves between cameras during an event) — the HDMI cameraman preview is now
 /// UNCONDITIONAL and fleet-wide, baked into the binary's own default (`DEFAULT_DISPLAY_SOURCE` in
-/// src/main.rs). setup-device.sh no longer wires anything display-related into config.toml OR
+/// vstack:cambox/src/main.rs). setup-device.sh no longer wires anything display-related into config.toml OR
 /// ExecStart.
 #[test]
 fn setup_device_no_longer_wires_any_per_box_display_mechanism() {

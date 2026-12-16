@@ -193,9 +193,9 @@ fn the_whole_output_compiles_against_the_vendored_libobs_and_both_ffi_headers() 
                 .arg("-I")
                 .arg(repo("vendor/distroav/src"))
                 .arg("-I")
-                .arg(vstack::path("jxs/recv-ffi/include"))
+                .arg(vstack::ffi_path("jxs/recv-ffi/include"))
                 .arg("-I")
-                .arg(vstack::path("jxs/send-ffi/include"))
+                .arg(vstack::ffi_path("jxs/send-ffi/include"))
                 .arg(repo(file)),
             &format!("g++ -fsyntax-only {file}"),
         );

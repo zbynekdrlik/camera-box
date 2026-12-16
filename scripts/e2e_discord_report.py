@@ -474,7 +474,7 @@ def _section_overall(verdict, meta):
 
 def _section_presentation_cadence(verdict):
     """#726 -- presentation-cadence EVENNESS, REPORTED only (not yet gate-enforced; the threshold
-    is not calibrated against a known-healthy run -- see src/presentation_cadence.rs). Sourced
+    is not calibrated against a known-healthy run -- see vstack:cambox/src/presentation_cadence.rs). Sourced
     from all_cambox_continuity.segments[] (STRIH's OWN per-cambox sweep, not .imag.segments) --
     populated only for cam2's own window(s), the only place with a continuously-decodable painted
     tick. This is the "smooth 30 = uniform 2-tick spacing; 15-like = paired spacing" number the
@@ -746,7 +746,7 @@ def _section_genlock_conveyor(verdict, meta):
 
 
 def _section_residual_events(verdict):
-    """#707 EVENT-FORENSICS -- the per-event residual copy/gap breakdown (src/residual_events.rs),
+    """#707 EVENT-FORENSICS -- the per-event residual copy/gap breakdown (vstack:cambox/src/residual_events.rs),
     surfaced per the user's binding #707 decision ("every residual deviation must have its own
     documented reason"). Reads the flat `all_cambox_continuity.residual_events` list (each event
     optionally carries a `reason` once a human/tool has investigated it -- absent means still
@@ -832,7 +832,7 @@ def _missing_slot_pixels_line(verdict):
 #            ownership), then at most ONE collapsed "ℹ️ sledované (negatuje verdikt)" line.
 #
 # BLOCKING-vs-REPORT-ONLY is DERIVED from the verdict JSON's own gate semantics, mirroring how
-# src/bin/recording-verdict.rs folds `all_pass`: a LIVE-toggleable seam blocks only while its own
+# vstack:cambox/src/bin/recording-verdict.rs folds `all_pass`: a LIVE-toggleable seam blocks only while its own
 # node carries `gates_overall_pass=true`; a report-only seam ships `gates_overall_pass=false` and
 # is never a blocking failure. The full detail moves OUT of Discord — it stays the plain-text /
 # CI-log rendering (`compose_report`, unchanged) and lives in the uploaded verdict JSON artifact.

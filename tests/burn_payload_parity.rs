@@ -1,8 +1,8 @@
 //! #111 — DistroAV QR render-time burn (Path B): byte-identity + vendored-source guards.
 //!
 //! The burn filter stamps each rendered frame with a QR carrying a payload that is
-//! BYTE-IDENTICAL to the camera-box probe payload (src/probe/payload.rs), so the
-//! existing `rqrr` recorded-file decoder (src/probe/recording.rs / #106) reads the
+//! BYTE-IDENTICAL to the camera-box probe payload (vstack:cambox/src/probe/payload.rs), so the
+//! existing `rqrr` recorded-file decoder (vstack:cambox/src/probe/recording.rs / #106) reads the
 //! node's stamp UNCHANGED, and #108's per-hop subtraction is valid. This test proves
 //! that identity AT THE BYTE LEVEL by COMPILING AND RUNNING the actual vendored C++
 //! encoder (vendor/distroav/src/burn-payload.hpp) and comparing its output to the Rust
@@ -14,8 +14,6 @@
 //!   2. Vendored-source + CMake guards so a future
 //!      `git subtree pull` (#44) or a build-wiring regression can't silently drop the
 //!      burn filter / encoder.
-
-#![cfg(feature = "probe")]
 
 use camera_box::probe::luma::bgra_to_luma;
 use camera_box::probe::painter::next_wall_boundary_ns;
@@ -268,7 +266,7 @@ int main(int argc, char **argv) {{
 fn cpp_rendered_burn_qr_decodes_back_through_rqrr() {
     // THE end-to-end proof: the C++ render path (qrcodegen modules -> BGRA, EC-High,
     // white quiet zone — burn-qr.hpp) must produce a QR that the PRODUCTION recorded-file
-    // decoder (rqrr -> decode_qr_luma_all, src/probe/qr.rs / #106) reads back to the EXACT
+    // decoder (rqrr -> decode_qr_luma_all, vstack:cambox/src/probe/qr.rs / #106) reads back to the EXACT
     // burned payloads. A dual-QR frame (left=even tick, right=odd tick — the anti-blur
     // Vernier layout the rig uses) is rendered by a compiled C++ harness to a raw BGRA
     // file; Rust loads it, converts to luma, decodes BOTH QRs, and asserts they equal the

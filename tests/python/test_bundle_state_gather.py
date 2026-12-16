@@ -302,7 +302,7 @@ def test_record_dir_stats_unreadable_dir_returns_zeros_never_raises():
 # Owner ruling (14.9.2026, "B varovanie ma byt ked 50gb uz len ostava miesta!!!"): the E2E
 # preflight WARN must fire when the recordings VOLUME has <= 50 GB of FREE space left, NOT when
 # the sum of recording files exceeds a 50 GB budget. recordings_free_verdict is the python mirror
-# of the canonical Rust free_space_verdict (src/recordings_retention.rs); the bash preflight calls
+# of the canonical Rust free_space_verdict (vstack:cambox/src/recordings_retention.rs); the bash preflight calls
 # it. Threshold in decimal GB (1e9 bytes).
 
 

@@ -3,7 +3,7 @@
 //! of a window whose MEDIAN can straddle a `[4d0/8]`-cleared 25 W PL1 clamp episode.
 //!
 //! Root cause: `mv-fps-gate` classifies each projector's WINDOW MEDIAN `rendered_fps`
-//! (`median_recent_rendered_fps`, `src/mv_audit.rs`), so right after the `[4d0/8]` step-down
+//! (`median_recent_rendered_fps`, `vstack:cambox/src/mv_audit.rs`), so right after the `[4d0/8]` step-down
 //! pre-gate waited out a 62 s clamp the recent window still carries clamp-era samples — run
 //! 34986461596 aborted with `median_fps=23.0 < floor=28.0 … latest rendered_fps 30.0`: the LATEST
 //! sample was already at target, the box had recovered, but the median hadn't. The 6 s grace re-read

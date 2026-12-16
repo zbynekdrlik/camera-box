@@ -197,7 +197,7 @@ REMOTE
 
 # rig_test_ledger_clean_paint_fallback_cmds [FB_DEVICE] -> REMOTE bash: the #660 fallback
 # screen-clear — when an entry's process had to be SIGKILLed, it never got the chance to run its
-# own graceful teardown blank (src/probe/fb.rs::blank_fbdev, called from KmsPresenter's Drop,
+# own graceful teardown blank (vstack:cambox/src/probe/fb.rs::blank_fbdev, called from KmsPresenter's Drop,
 # which SIGKILL bypasses entirely). Best-effort raw-zero write of the fbdev's frame buffer so a
 # frozen QR frame does not linger on the broadcast monitor for the few seconds until camera-box
 # restarts and re-grabs it. This is a stopgap EXTERNAL clear (no real fbdev-geometry awareness),

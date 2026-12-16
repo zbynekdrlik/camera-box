@@ -13,6 +13,8 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+#[path = "support/capture_tools.rs"]
+mod capture_tools;
 #[path = "support/temp_path.rs"]
 mod temp_path;
 use temp_path::TempPath;
@@ -31,7 +33,7 @@ fn write_json(name: &str, json: &str) -> TempPath {
     TempPath { path, _dir: dir }
 }
 
-fn run(bin: &str, args: &[&Path]) -> (i32, String) {
+fn run(bin: &Path, args: &[&Path]) -> (i32, String) {
     let out = Command::new(bin)
         .args(args)
         .output()
@@ -42,23 +44,10 @@ fn run(bin: &str, args: &[&Path]) -> (i32, String) {
     )
 }
 
-/// The Rust gate binary source must exist.
-#[test]
-fn zero_loss_restart_gate_bin_src_exists() {
-    let path = format!(
-        "{}/src/bin/zero-loss-restart-gate.rs",
-        env!("CARGO_MANIFEST_DIR")
-    );
-    assert!(
-        Path::new(&path).exists(),
-        "src/bin/zero-loss-restart-gate.rs not found (#109)."
-    );
-}
-
 /// A clean before/after pair (both a genuine zero-loss PASS) MUST exit 0 PASS.
 #[test]
 fn gate_binary_passes_a_healthy_restart() {
-    let bin = env!("CARGO_BIN_EXE_zero-loss-restart-gate");
+    let bin = &capture_tools::tool("zero-loss-restart-gate");
     let before = write_json(
         "before-healthy",
         r#"{"overall_pass": true, "full_chain": {"zero_loss": true, "real_drops": 0, "burn_unreadable": 0}}"#,
@@ -82,7 +71,7 @@ fn gate_binary_passes_a_healthy_restart() {
 /// (never silently pass).
 #[test]
 fn gate_binary_fails_when_restart_breaks_zero_loss() {
-    let bin = env!("CARGO_BIN_EXE_zero-loss-restart-gate");
+    let bin = &capture_tools::tool("zero-loss-restart-gate");
     let before = write_json(
         "before-drift",
         r#"{"overall_pass": true, "full_chain": {"zero_loss": true, "real_drops": 0, "burn_unreadable": 0}}"#,
@@ -106,7 +95,7 @@ fn gate_binary_fails_when_restart_breaks_zero_loss() {
 /// never be claimed from a dirty baseline.
 #[test]
 fn gate_binary_fails_a_dirty_baseline() {
-    let bin = env!("CARGO_BIN_EXE_zero-loss-restart-gate");
+    let bin = &capture_tools::tool("zero-loss-restart-gate");
     let before = write_json(
         "before-dirty",
         r#"{"overall_pass": false, "full_chain": {"zero_loss": false, "real_drops": 0, "burn_unreadable": 2}}"#,
@@ -131,7 +120,7 @@ fn gate_binary_fails_a_dirty_baseline() {
 /// pass and not a confirmed FAIL either.
 #[test]
 fn gate_binary_never_passes_an_inconsistent_measurement() {
-    let bin = env!("CARGO_BIN_EXE_zero-loss-restart-gate");
+    let bin = &capture_tools::tool("zero-loss-restart-gate");
     let before = write_json(
         "before-inconsistent",
         r#"{"overall_pass": true, "full_chain": {"zero_loss": false, "real_drops": 0, "burn_unreadable": 0}}"#,
@@ -154,7 +143,7 @@ fn gate_binary_never_passes_an_inconsistent_measurement() {
 /// Missing file / malformed JSON fails closed (exit 2), never silently passes.
 #[test]
 fn gate_binary_missing_file_fails_closed() {
-    let bin = env!("CARGO_BIN_EXE_zero-loss-restart-gate");
+    let bin = &capture_tools::tool("zero-loss-restart-gate");
     let missing = PathBuf::from("/tmp/does-not-exist-zero-loss-restart-gate.json");
     let after = write_json(
         "after-for-missing",
@@ -171,7 +160,7 @@ fn gate_binary_missing_file_fails_closed() {
 /// fails closed (exit 2), never silently treated as zero-loss.
 #[test]
 fn gate_binary_missing_full_chain_fails_closed() {
-    let bin = env!("CARGO_BIN_EXE_zero-loss-restart-gate");
+    let bin = &capture_tools::tool("zero-loss-restart-gate");
     let before = write_json("before-no-full-chain", r#"{"overall_pass": true}"#);
     let after = write_json(
         "after-for-no-full-chain",
@@ -186,7 +175,7 @@ fn gate_binary_missing_full_chain_fails_closed() {
 
 #[test]
 fn gate_binary_too_few_args_fails_closed() {
-    let bin = env!("CARGO_BIN_EXE_zero-loss-restart-gate");
+    let bin = &capture_tools::tool("zero-loss-restart-gate");
     let out = Command::new(bin).output().expect("spawn");
     assert_eq!(
         out.status.code().expect("exit code"),

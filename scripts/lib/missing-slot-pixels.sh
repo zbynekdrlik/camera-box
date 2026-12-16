@@ -24,7 +24,7 @@
 #
 # THE INDEXING CONTRACT (the load-bearing part): the verdict's `frame_index` is the ordinal of the
 # raw frame on the pipe of `ffmpeg -v error -nostdin -i <rec> -f rawvideo -pix_fmt gray pipe:1`
-# (src/probe/recording.rs `read_frames`). That output is CFR: a timestamp gap in the recording is
+# (vstack:cambox/src/probe/recording.rs `read_frames`). That output is CFR: a timestamp gap in the recording is
 # filled with a duplicate, so a naive `select=eq(n,k)` on the source is off after the first gap. So
 # stage 1 here IS that decode, byte-for-byte, and stage 2 selects by raw-frame ordinal:
 #   ffmpeg <verdict decode> | ffmpeg -f rawvideo -pixel_format gray -video_size WxH -framerate 1
@@ -114,7 +114,7 @@ missing_slot_pixels_select_expr() {
   printf 'select=%s' "$out"
 }
 
-# Stage 1 = the verdict's own decode (src/probe/recording.rs read_frames), split around the input
+# Stage 1 = the verdict's own decode (vstack:cambox/src/probe/recording.rs read_frames), split around the input
 # path. The Tier-0 test pins both halves to the Rust argument arrays. Pure.
 missing_slot_pixels_decode_head() { printf '%s' '-v error -nostdin -i'; }
 missing_slot_pixels_decode_tail() { printf '%s' '-f rawvideo -pix_fmt gray pipe:1'; }

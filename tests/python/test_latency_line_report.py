@@ -18,6 +18,7 @@ import re
 import sys
 
 import pytest
+import vstack_src
 
 # Import scripts/latency-line-report.py by path (it is a script, not an installed module).
 _MOD_PATH = (
@@ -73,13 +74,7 @@ def test_plotter_header_equals_the_rust_LatencyCsvRow_HEADER_const():
     # column reorder/rename stays green in CI (the Rust test pins the const against itself)
     # and only breaks at runtime ON THE RIG when the plotter rejects the real CSV. This
     # test reads the const STRAIGHT FROM THE RUST SOURCE so CI catches the drift.
-    rust_src = (
-        pathlib.Path(__file__).resolve().parents[2]
-        / "src"
-        / "probe"
-        / "recording_latency.rs"
-    )
-    text = rust_src.read_text()
+    text = vstack_src.cambox("src/probe/recording_latency.rs")
     # Match: pub const HEADER: &'static str = "<...>";  (the value may wrap to the next
     # line after `=`, as rustfmt does — capture the first quoted string after HEADER =).
     m = re.search(

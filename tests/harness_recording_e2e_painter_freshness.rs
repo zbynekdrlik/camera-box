@@ -3,7 +3,7 @@
 //! ## The bug (run 354002)
 //!
 //! frame-probe writes the painter ground-truth `/tmp/painter.csv` ONLY on its clean
-//! `--duration-secs` self-exit (src/probe/run.rs). The harness `pkill -x frame-probe`'d the
+//! `--duration-secs` self-exit (vstack:cambox/src/probe/run.rs). The harness `pkill -x frame-probe`'d the
 //! painter at ~DURATION — BEFORE that self-exit — so it never wrote a fresh CSV, and the
 //! best-effort `scp ... || warn` then pulled a STALE leftover from a prior run. The verdict
 //! trusted it → a fake catastrophic FAIL (cam2→cam1 latency 14.9h, 86% "undecodable") that was

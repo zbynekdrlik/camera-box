@@ -4,7 +4,7 @@
 #
 # scripts/lib/display-owner.sh -- vstack issue 51 (tracked on issue 1599): who drives a camera box's HDMI.
 # Three programs can: camera-box's own preview (fbdev writes to /dev/fb0, ON by default on every camera box, no
-# --display needed: src/main.rs), the rig's painter / program monitor on cam2, and vstack's vdisplay (DRM master).
+# --display needed: vstack:cambox/src/main.rs), the rig's painter / program monitor on cam2, and vstack's vdisplay (DRM master).
 # Two at once overwrite or lock out each other, so the box fact names ONE owner:
 #   `vdisplay` in MEDIABOX_SERVICES of scripts/mediabox-boxes/<cam>.env -> vdisplay
 #   else cam2                                                          -> rig (TEST painter, EVENT monitor)

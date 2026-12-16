@@ -304,7 +304,7 @@ main() {
       echo "[lipsync-cross-check] WARN: SyncNet measurement failed on $chunk (continuing)" >&2
     fi
   done
-  # src/lipsync_cross_check.rs's tolerance math assumes >=2 confident SyncNet windows went into
+  # vstack:cambox/src/lipsync_cross_check.rs's tolerance math assumes >=2 confident SyncNet windows went into
   # the aggregate -- silently proceeding on 0 or 1 measured chunks (the old `|| true` behavior)
   # would let a near-total measurement failure produce a bogus-precision cross-check verdict.
   if [ "$measured" -lt 2 ]; then

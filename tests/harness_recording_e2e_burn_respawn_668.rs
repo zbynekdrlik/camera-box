@@ -5,7 +5,7 @@
 //!
 //! `[2/8]` (cam1, the resolved SOURCE camera) and `[2b/8]` (cam2/cam3/cam4/cam5/cam6 under
 //! `ALL_CAMBOX=1`) used to deploy the probe-featured burn-enabled `camera-box` binary as a plain
-//! `nohup $BIN >log 2>&1 &` process — NOT a systemd unit. `src/capture_rate_selfheal.rs`'s #663
+//! `nohup $BIN >log 2>&1 &` process — NOT a systemd unit. `vstack:cambox/src/capture_rate_selfheal.rs`'s #663
 //! self-heal is designed AROUND "the process exits(SELF_HEAL_EXIT_CODE=77), systemd's
 //! `Restart=always` picks it back up" (see that module's own header doc) — but a bare nohup'd
 //! process has NOTHING watching it, so a real #656 capture-rate defect firing mid-test silently

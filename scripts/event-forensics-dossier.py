@@ -3,7 +3,7 @@
 journal lines matching each residual copy/gap event's wall-clock second into a per-event dossier.
 
 The user's binding #707 decision (2026-07-13): every residual copy/gap event a run's
-`all_cambox_continuity` reports must get its OWN documented reason. `src/residual_events.rs`
+`all_cambox_continuity` reports must get its OWN documented reason. `vstack:cambox/src/residual_events.rs`
 locates each event (frame index, tick values, switch-schedule offset, and a
 `wall_clock_epoch_s` cross-reference key); THIS script is the OFFLINE second half — given the
 verdict JSON plus log files ALREADY PULLED from the rig (this script does no SSH/MCP itself, per
@@ -65,7 +65,7 @@ def extract_time_of_day(line: str) -> float | None:
 
 def epoch_to_time_of_day(epoch_s: int, tz_offset_hours: float = 0.0) -> float:
     """Convert a Unix epoch second (`ResidualEvent.wall_clock_epoch_s`, always computed on the
-    UTC-domain `gen_ts_ns` timeline — see src/residual_events.rs) to seconds-since-midnight,
+    UTC-domain `gen_ts_ns` timeline — see vstack:cambox/src/residual_events.rs) to seconds-since-midnight,
     shifted by `tz_offset_hours` to align with a log source printed in local time. Wraps
     correctly across a UTC day boundary."""
     shifted = epoch_s + tz_offset_hours * 3600
@@ -120,7 +120,7 @@ def assemble_dossier(
 
     Returns ``{"events": [ {..event fields.., "strih_fifo_lines": [...],
     "camera_journal_lines": [...]}, ... ], "summary": {"total": N, "with_reason": N, "open": N}}``.
-    An event's own ``reason`` field (see src/residual_events.rs) is carried through unchanged —
+    An event's own ``reason`` field (see vstack:cambox/src/residual_events.rs) is carried through unchanged —
     this tool ASSEMBLES evidence, it does not itself decide a reason.
     """
     strih_lines = strih_lines or []

@@ -14,26 +14,17 @@
 //! 3. It drives scenarios (live-like dantesync steering, a rate flip between polls, disabled /
 //!    missing API, clamping, odd QPC frequencies, a sleep on a clock 100 ms ahead of raw QPC, a
 //!    WASAPI raw-QPC stamp). It requires the C output to equal the Tier-0 authority
-//!    `src/os_clock_discipline.rs` exactly, read by read.
+//!    `vstack:cambox/src/os_clock_discipline.rs` exactly, read by read.
 //! 4. It compiles the same block a SECOND time against a threaded fake (pthreads, GCC atomics,
 //!    `CLOCK_MONOTONIC` as QPC, the rate flipping ±1000 ppm on every 250 µs poll) and requires
 //!    that no thread ever reads a value below one another thread already returned.
 //!
-//! The Rust authority is included by `#[path]`, so this file is std-only. It runs under
-//! `cargo test` in CI AND standalone, with no cargo, via the vendored-libobs Tier-0 recipe:
-//!
-//! ```text
-//! CARGO_MANIFEST_DIR=<worktree-abs> rustc --test --edition 2021 tests/os_clock_discipline_parity_1372.rs -o /tmp/t && /tmp/t
-//! ```
+//! The Rust authority is the deployed capture program's (the pinned vstack release, issue 1599).
 //!
 //! `cc` is required. Per the project's test-strictness rule this FAILS LOUDLY rather than
 //! skipping when the toolchain is missing.
 
-#[allow(dead_code)]
-#[path = "../src/os_clock_discipline.rs"]
-mod os_clock_discipline;
-
-use os_clock_discipline::{
+use camera_box::os_clock_discipline::{
     map_foreign_clock_ns, mul_div64, Discipline, DisciplinedClock, FOREIGN_STAMP_MAX_AGE_NS,
     NS_PER_SEC,
 };
@@ -802,7 +793,7 @@ fn c_os_gettime_ns_matches_the_rust_authority_read_by_read() {
         assert!(
             diffs.is_empty(),
             "issue 1372 `{}`: the shipped C os_gettime_ns diverges from \
-             src/os_clock_discipline.rs:\n{}",
+             vstack:cambox/src/os_clock_discipline.rs:\n{}",
             s.name,
             diffs.join("\n")
         );
@@ -949,7 +940,7 @@ fn a_wasapi_raw_qpc_stamp_is_mapped_onto_the_disciplined_clock() {
     assert_eq!(
         mapped,
         map_foreign_clock_ns(raw_stamp_ns, raw_now_ns, now),
-        "issue 1372: the C raw-QPC mapper diverges from src/os_clock_discipline.rs"
+        "issue 1372: the C raw-QPC mapper diverges from vstack:cambox/src/os_clock_discipline.rs"
     );
     assert_eq!(mapped, now - WASAPI_AGE_100NS * 100);
     assert!(

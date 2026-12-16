@@ -4,7 +4,7 @@
 //! Root cause (issue 1128, live 2026-08-19 on CAM1): the GENKI ShadowCast 2 grabber can free-run at
 //! ~62.5 fps AND deliver persistent corrupted frames — a state `systemctl restart camera-box` does
 //! NOT clear (only a USB re-enumeration does). The camera-box appliance's crate-root detector
-//! (`src/grabber_stuck.rs`) decides this and logs the report-only marker `#1128 grabber STUCK`
+//! (`vstack:cambox/src/grabber_stuck.rs`) decides this and logs the report-only marker `#1128 grabber STUCK`
 //! every 5s to its journal regardless of whether the in-process re-auth is enabled. This lib is the
 //! ALERT half's decision core: given one cambox's raw ssh journal probe, classify STUCK / OK /
 //! NODATA — ONE source of truth for the verdict (the Rust detector decides; the watchdog relays).

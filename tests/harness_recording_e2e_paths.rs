@@ -1649,7 +1649,7 @@ fn recording_e2e_all_cambox_sweep_runs_on_stream_box() {
 /// frame-probe painter process, via a transient CAMERA_BOX_NO_DISPLAY=1 relaunch —
 /// `scripts/rig-mode.sh` verbatim: "display output is the ONLY thing that grabs fb0; /dev/video0
 /// capture + NDI emit do not, so cam2 stays a MEASURABLE camera during the test"). CAMBOX_SWEEP
-/// and CAMERA_UNDER_TEST_NODES (src/bin/recording-verdict.rs) were never updated after #291
+/// and CAMERA_UNDER_TEST_NODES (vstack:cambox/src/bin/recording-verdict.rs) were never updated after #291
 /// landed — #312 fixes both: cam2 is now included, deployed via the `[2b/8]` loop with its OWN
 /// reserved digital capture-burn id (mirroring cam1/cam3/cam4 exactly) and
 /// CAMERA_BOX_NO_DISPLAY=1 so the frame-probe painter can still own /dev/fb0.

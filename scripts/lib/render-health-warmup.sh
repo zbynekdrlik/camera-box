@@ -31,7 +31,7 @@
 # windows are the ones that FOLLOW it (at least 4 of them, all must pass). This is a strict
 # generalization: when the box settles inside window 1 (the common case), the phase machine behaves
 # byte-for-byte like the old fixed rule (1 non-counting window + 4 strict windows that follow).
-# Do NOT weaken the render-health verdict itself (src/render_budget.rs::classify stays exactly as
+# Do NOT weaken the render-health verdict itself (vstack:cambox/src/render_budget.rs::classify stays exactly as
 # strict, #882 principle unchanged) — this only decides whether a FAILED window counts toward
 # aborting the sweep, and how long a still-settling box is tolerated before that tolerance itself
 # is judged a real failure.

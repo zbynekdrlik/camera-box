@@ -305,7 +305,7 @@ def test_the_rollback_lib_holds_the_rule_and_the_programs():
                "dantesync_windows_rollback_ps", "dantesync_rollback_date_state_note"):
         assert f"{fn}() {{" in lib and f"{fn}() {{" not in upgrade, fn
     assert '. "$HERE/lib/dantesync-rollback.sh"' in upgrade
-    # the same persisted paths dantesync 1.15.0 uses (src/main.rs DATE_STATE_PATH)
+    # the same persisted paths dantesync 1.15.0 uses (vstack:cambox/src/main.rs DATE_STATE_PATH)
     assert "DANTESYNC_LINUX_DATE_STATE='/etc/dsync/date-offset.json'" in lib
     assert "DANTESYNC_WIN_DATE_STATE='C:\\ProgramData\\dsync\\date-offset.json'" in lib
     # the comparison is the script's own version helper, never a second semver

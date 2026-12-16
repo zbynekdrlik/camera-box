@@ -8,7 +8,7 @@
 # signal that catches exactly that failure class, never a stub that always passes.
 #
 # #431 HARDENING: `state: RUNNING` alone is NOT proof of audible marker emission. The QPSK emitter
-# (src/probe/qpsk_emit.rs) is a CONTINUOUS-FEED design — it ALWAYS writes to the ALSA ring, silence
+# (vstack:cambox/src/probe/qpsk_emit.rs) is a CONTINUOUS-FEED design — it ALWAYS writes to the ALSA ring, silence
 # between markers, marker samples when one is due, precisely so the PCM never underruns. So
 # `state: RUNNING` is satisfied by the silence carrier ALONE, even if the painter's refresh tick
 # stalls and ZERO discrete markers ever fire. `audio_marker_emission_check_cmds` (below) closes
@@ -84,7 +84,7 @@ CHECK
 # audio_marker_emission_check_cmds MARKER_LOG_PATH [ON_FAIL_CMD] [EXTRA_CONTEXT] -> the REMOTE bash
 # snippet (#431) that asserts actual QPSK marker EMISSION, not merely that the ALSA PCM reports
 # `state: RUNNING` (that check alone is satisfied by the continuous-feed silence carrier even when
-# zero discrete markers ever fire — see the file header). The emitter (src/probe/qpsk_emit.rs)
+# zero discrete markers ever fire — see the file header). The emitter (vstack:cambox/src/probe/qpsk_emit.rs)
 # appends one CSV data row per emitted marker to MARKER_LOG_PATH AS IT FIRES, so this polls that
 # file's data-row count across POLL_ATTEMPTS reads POLL_INTERVAL_SECS apart — both overridable via
 # the REMOTE environment (AUDIO_MARKER_EMIT_POLL_INTERVAL_SECS / AUDIO_MARKER_EMIT_POLL_ATTEMPTS;

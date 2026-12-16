@@ -55,7 +55,7 @@ MIN_MEASURED_CAMS = 2
 # Measured offsets spanning more than this many ms no longer look like ONE rig-wide constant
 # (see module doc). Chosen well above the ~28ms band the #856 issue's own healthy measurement
 # showed (so a normal run's natural per-camera spread never trips it) and well below the
-# ~200-300ms restart-drift magnitude src/av_restart_sync.rs (#137) already treats as a real
+# ~200-300ms restart-drift magnitude vstack:cambox/src/av_restart_sync.rs (#137) already treats as a real
 # problem (so a genuinely broken/inconsistent measurement IS caught).
 MAX_SPREAD_MS = 100.0
 

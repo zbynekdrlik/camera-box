@@ -3,7 +3,7 @@
 scripts/switch_schedule.py turns the recording-e2e ALL_CAMBOX sweep (cut each cambox into strih
 program ~SEGMENT_SECS, cycling the sweep to cover DURATION) into the ordered, non-overlapping
 ``[{cambox,start_ns,end_ns}]`` windows recording-verdict --switch-schedule consumes (the same
-shape src/probe/recording_segments.rs validates). These tests pin the pure logic — sweep parsing
+shape vstack:cambox/src/probe/recording_segments.rs validates). These tests pin the pure logic — sweep parsing
 (scene names contain spaces), segment cycling, duration coverage, and the ordered/non-overlapping
 window assembly — with NO rig and NO OBS.
 """

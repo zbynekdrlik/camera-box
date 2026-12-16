@@ -11,6 +11,9 @@ use camera_box::painter_priority::{parse_task_nice, set_all_threads_nice, CAMERA
 use std::path::Path;
 use std::sync::mpsc;
 
+#[path = "support/vstack.rs"]
+mod vstack;
+
 fn repo(rel: &str) -> String {
     std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join(rel)).unwrap()
 }
@@ -39,7 +42,7 @@ fn the_painter_runs_below_both_copies_of_the_camera_box_unit_nice() {
             "{file} must set camera-box's Nice= once, at CAMERA_BOX_UNIT_NICE"
         );
     }
-    // PAINTER_NICE < CAMERA_BOX_UNIT_NICE is a compile-time assert in src/painter_priority.rs
+    // PAINTER_NICE < CAMERA_BOX_UNIT_NICE is a compile-time assert in vstack:cambox/src/painter_priority.rs
 }
 
 /// The nice of the CALLING thread.
@@ -79,7 +82,7 @@ fn every_thread_of_the_process_gets_the_nice_and_a_later_thread_inherits_it() {
 
 #[test]
 fn run_paint_only_raises_the_painter_before_it_spawns_a_thread() {
-    let run = repo("src/probe/run.rs");
+    let run = vstack::cambox("src/probe/run.rs");
     let body = &run[run.find("pub fn run_paint_only(").unwrap()..];
     let raise = body
         .find("painter_priority::raise_painter_priority()")
@@ -97,7 +100,7 @@ fn run_paint_only_raises_the_painter_before_it_spawns_a_thread() {
 fn the_paint_thread_takes_its_fifo_before_it_opens_the_presenter() {
     // The E2E run 41336635338: at nice -15 the painter still missed 10 % of its vsyncs beside the
     // burn camera-box (54 fps), so the marker chain broke again.
-    let painter = repo("src/probe/painter.rs");
+    let painter = vstack::cambox("src/probe/painter.rs");
     let body = &painter[painter
         .find("crate::affinity::pin_off_capture_core(\"painter\")")
         .unwrap()..];

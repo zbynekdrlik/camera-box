@@ -76,7 +76,7 @@ def _find_gate_bin(explicit: "str | None") -> str:
     raise SystemExit(
         "ERROR: phase-sync-active-floor-gate binary not found. Pass --gate-bin, set "
         "PHASE_SYNC_ACTIVE_FLOOR_GATE_BIN, or set PROBE_BIN_DIR. "
-        "To build: cargo build --release --bin phase-sync-active-floor-gate  # airuleset:build-ok"
+        "It is in the pinned vstack release: . scripts/lib/capture-release.sh && capture_release_fetch . probe target/release"
     )
 
 

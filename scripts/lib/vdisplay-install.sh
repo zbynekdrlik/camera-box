@@ -28,7 +28,7 @@
 # PCM), the NDI runtime, the PCM, the binary, the unit, the config, enable + (re)start. Every step reads
 # first and writes only what differs, so a second apply changes nothing (`RESULT-BOX: changed=none`).
 #
-# --audio auto picks the connector's own HDMI PCM by the issue-1424 rule (src/drm_output_audio_match.rs):
+# --audio auto picks the connector's own HDMI PCM by the issue-1424 rule (vstack:cambox/src/drm_output_audio_match.rs):
 # the connector's EDID (sysfs) bytes 8..11 == one HDMI PCM's ELD (ALSA control iface=PCM,name=ELD) bytes
 # 16..19; exactly one match, never a guess. The id written is alsa-lib's `hdmi:CARD=<id>,DEV=<k>`
 # (cards/HDA-Intel.conf: hdmi.0..4 = PCM devices 3,7,8,9,10), the plugin that also turns that PCM's

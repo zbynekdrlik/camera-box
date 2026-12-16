@@ -5,7 +5,7 @@ every OTHER signal (process checks, burn flags) can lie about what is actually O
 reading the actual rendered pixels catches a QR that is genuinely live on air.
 
 These tests generate REAL QR codes (via the `qrcode` package) and decode them back via
-`cv2.QRCodeDetector` (the same library src/probe/qr.rs's own comments reference as the tool used
+`cv2.QRCodeDetector` (the same library vstack:cambox/src/probe/qr.rs's own comments reference as the tool used
 in prior debugging sessions) -- proving genuine pixel-level detection, never a stub that always
 returns "found nothing".
 """

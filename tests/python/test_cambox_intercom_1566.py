@@ -11,6 +11,7 @@ import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from cambox_intercom_fakes_1566 import LIB, REPO, Box  # noqa: E402
+import vstack_src  # noqa: E402
 
 SETUP = REPO / "scripts" / "setup-device.sh"
 VERIFY = REPO / "scripts" / "verify-device.sh"
@@ -121,7 +122,7 @@ def test_the_drop_in_has_its_own_name_and_the_variable_is_camera_boxs_own():
         if not lib.name.startswith("cambox-intercom"):
             others.update(re.findall(r"([\w-]+\.conf)\b", lib.read_text()))
     assert name == "intercom-mode.conf" and name not in others
-    assert 'INTERCOM_SWITCH_ENV: &str = "CAMERA_BOX_INTERCOM"' in (REPO / "src/intercom_target.rs").read_text()
+    assert 'INTERCOM_SWITCH_ENV: &str = "CAMERA_BOX_INTERCOM"' in vstack_src.cambox("src/intercom_target.rs")
     assert _bash('printf %s "$CAMBOX_INTERCOM_VAR"').stdout == "CAMERA_BOX_INTERCOM"
 
 

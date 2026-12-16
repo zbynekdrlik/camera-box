@@ -15,7 +15,7 @@ set -euo pipefail
 # systemd/imag-jitter-monitor.{service,timer}. Each run reads ONLY the OBS log content written
 # since its last run (resumable byte-offset tracking, scripts/lib/imag-jitter-state.sh — safe
 # across log rotation/replacement) and feeds that window to `genlock-jitter-report`
-# (src/bin/genlock-jitter-report.rs, already exists — the #272 pure delta summarizer).
+# (vstack:cambox/src/bin/genlock-jitter-report.rs, already exists — the #272 pure delta summarizer).
 #
 # Restart correlation: `scripts/mark-imag-restart.sh` (run from dev1, which has an SSH key on
 # imag-nb, #541) writes a RESTART-MARKER line into the SAME `imag-jitter-monitor` journald stream

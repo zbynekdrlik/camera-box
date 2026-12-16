@@ -5,7 +5,7 @@
 The Multiview-fps alert watchdog (`scripts/mv-fps-alert-watchdog.sh`) closes the LIVE half of #771:
 #771 shipped the observability CORE — vendored libobs `render_display()` emits
 `multiview-audit: monitor=N divisor=D rendered_fps=X target=Z floor=F cx=.. cy=..` ~every 5 s per
-throttleable Multiview projector, `src/mv_audit.rs` parses+gates it, and `mv-fps-gate` is an
+throttleable Multiview projector, `vstack:cambox/src/mv_audit.rs` parses+gates it, and `mv-fps-gate` is an
 E2E-preflight / drift-guard consumer — but **nothing read it LIVE**, so a MV render collapse went
 unalarmed unless someone ran `mv-fps-gate` by hand. This dev1 `--user` timer reads each OBS box's
 newest log over ssh (a session-agnostic FILE read, allowed for a headless dev1 watchdog per
@@ -46,7 +46,7 @@ of merging the PR.
 The floor emitted in each audit line and read back by the gate is `obs_multiview_floor_fps(target)
 = target − MULTIVIEW_AUDIT_FLOOR_TOLERANCE_FPS` (target = canvas/effective_divisor — both boxes render
 30fps cells, so both floor at 28; tolerance **2.0**, `obs-display-budget.h` mirrored in
-`src/mv_audit.rs`; #776 retargeted it from the pre-divisor-derivation `canvas/2` model). The floor
+`vstack:cambox/src/mv_audit.rs`; #776 retargeted it from the pre-divisor-derivation `canvas/2` model). The floor
 was **validated by measurement** (2026-08-17, ~45 min per box; full distribution in issue #1083's
 validation comment):
 
@@ -59,7 +59,7 @@ Both healthy states stay cleanly above their floor, and BOTH observed collapses 
 9–11fps) fall below it — the watchdog would have correctly paged on each while never touching a
 healthy sample. The **tightest point is imag's ~1–2fps clearance** (floor 28 vs healthy ≥29.0); if
 live production load ever pushes imag's healthy MV toward 28, bump `MULTIVIEW_AUDIT_FLOOR_TOLERANCE_FPS`
-(one constant, in `obs-display-budget.h` + `src/mv_audit.rs`, redeploy the OBS build) — the current
+(one constant, in `obs-display-budget.h` + `vstack:cambox/src/mv_audit.rs`, redeploy the OBS build) — the current
 data does not require it.
 
 ## Supervisor install + live-verify procedure

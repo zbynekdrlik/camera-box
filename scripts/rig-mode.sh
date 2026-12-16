@@ -147,7 +147,7 @@ RIG_MODE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$RIG_MODE_DIR/lib/event-mode-discord-confirm.sh"
 # #464: SINGLE SOURCE OF TRUTH for the presenter-aware painter-liveness check (KMS page-flip vs
 # fbdev) — see scripts/lib/presenter-liveness-check.sh for the full #464 story. Mirrors
-# src/presenter_kind.rs::resolve_presenter_kind's "will this run ever touch /dev/fb0?" answer.
+# vstack:cambox/src/presenter_kind.rs::resolve_presenter_kind's "will this run ever touch /dev/fb0?" answer.
 # shellcheck source=scripts/lib/presenter-liveness-check.sh
 . "$RIG_MODE_DIR/lib/presenter-liveness-check.sh"
 # #1008/#937: the durable steady-state handoff -- TEST mode ends by handing the painter to the
@@ -318,7 +318,7 @@ PAINTER_DURATION_SECS="${PAINTER_DURATION_SECS:-7200}"
 PAINTER_PIDFILE="${PAINTER_PIDFILE:-/run/rig-painter.pid}"
 PAINTER_EXTRA_FLAGS="${PAINTER_EXTRA_FLAGS:-}"
 # #420: the QPSK A/V-sync audio marker — a THREAD inside the SAME frame-probe --paint-only process
-# (src/probe/qpsk_emit.rs), never a separate daemon. TEST mode used to launch the painter WITHOUT
+# (vstack:cambox/src/probe/qpsk_emit.rs), never a separate daemon. TEST mode used to launch the painter WITHOUT
 # these flags at all (live evidence 2026-07-02: no audio-marker process running on cam2), so the
 # whole A/V-sync measurement (#188/#398) was silently unmeasured. Defaults match the proven
 # av-sync skill recipe (.claude/skills/av-sync).
@@ -334,7 +334,7 @@ AUDIO_MARKER_LOG="${AUDIO_MARKER_LOG:-/run/rig-qpsk-markers.csv}"      # emitted
 # a --display flag (a bare ExecStart previously meant "no display thread at all"). Now that the
 # HDMI cameraman preview is UNCONDITIONAL on every cambox (baked into the binary's own
 # DEFAULT_DISPLAY_SOURCE default), a bare ExecStart no longer frees /dev/fb0 — the drop-in instead
-# sets `Environment=CAMERA_BOX_NO_DISPLAY=1`, the dedicated opt-out src/main.rs checks first (wins
+# sets `Environment=CAMERA_BOX_NO_DISPLAY=1`, the dedicated opt-out vstack:cambox/src/main.rs checks first (wins
 # over everything, including any --display flag). ExecStart itself is never touched any more.
 
 # --- PURE functions (no network, no ssh — unit-tested by sourcing this script) --------------------
@@ -431,7 +431,7 @@ $(cam2_painter_service_stop_cmds)
 #     all three and dropped cam2 as a measurable camera. Instead install a TRANSIENT systemd
 #     drop-in that sets CAMERA_BOX_NO_DISPLAY=1 (#528: the preview is now unconditional on every
 #     cambox, so a bare/plain ExecStart no longer means "no display thread" — this dedicated env
-#     var opt-out is what src/main.rs::resolve_display_config checks FIRST, winning over
+#     var opt-out is what vstack:cambox/src/main.rs::resolve_display_config checks FIRST, winning over
 #     everything else), then reload + restart: display output stops (fb0 freed for the painter)
 #     while capture+emit keep running. The drop-in lives in /run (tmpfs) so a reboot auto-reverts
 #     to the deployed unconditional-preview unit; EVENT mode removes it explicitly. Because the
@@ -482,7 +482,7 @@ BIN_MTIME=\$(stat -c '%y' "$bin" 2>/dev/null || echo unknown)
 echo "WARNING: [#440] painter binary $bin build/deploy mtime=\$BIN_MTIME -- if the #431 marker-log-growth check below FAILS, this binary may be a STALE pre-#431 deploy; redeploy the fresh CI artifact: gh run download <latest CI run> -n probe-tools-linux-amd64 && scp frame-probe root@$PAINTER_IP:$bin"
 # (4) launch the PINNED dual-QR vernier painter WITH the QPSK A/V-sync audio marker (#420: both on
 #     the SAME process — the marker is a thread inside frame-probe, in lock-step with the painter's
-#     frame_id via the shared refresh tick, src/probe/qpsk_emit.rs); record its PID for a clean
+#     frame_id via the shared refresh tick, vstack:cambox/src/probe/qpsk_emit.rs); record its PID for a clean
 #     event-mode stop (stopping this one process stops both painter AND marker).
 #     --paint-fps $fps pins the rate to the 60fps capture (#290): the painter must paint 60 distinct
 #     ticks/s or no 60fps optical timing can be resolved. Under KMS the painter is vblank-locked at the
@@ -507,7 +507,7 @@ $(rig_test_ledger_register_remote_cmds "frame-probe --paint-only (rig-mode TEST 
 sleep 3
 # (5) verify the painter is UP and ACTUALLY PAINTING — presenter-aware (#464). --presenter auto
 #     (the default here) may land on the KMS page-flip presenter, which by design NEVER opens
-#     /dev/fb0 (see src/presenter_kind.rs::resolve_presenter_kind) — a bare 'fuser -s /dev/fb0'
+#     /dev/fb0 (see vstack:cambox/src/presenter_kind.rs::resolve_presenter_kind) — a bare 'fuser -s /dev/fb0'
 #     reported a healthy, correctly-painting KMS run as FAIL (confirmed live on cam2, #464).
 #     scripts/lib/presenter-liveness-check.sh reads the painter's own log to know which presenter
 #     actually came up and asserts the matching signal (KMS: the DRM device held + vblank-locked;

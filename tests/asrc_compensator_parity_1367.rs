@@ -1,6 +1,6 @@
 //! #1367 — an EXECUTABLE C-vs-Rust parity gate for the per-source ASRC servo.
 //!
-//! `src/asrc_bench.rs` `RealtimeAsrcCompensator` is the Tier-0 authority; the vendored
+//! `vstack:cambox/src/asrc_bench.rs` `RealtimeAsrcCompensator` is the Tier-0 authority; the vendored
 //! `vendor/obs-studio/libobs/media-io/asrc-compensator.c` is its line-by-line C port, and the two
 //! are required to be numerically identical. Until now that was asserted only by static text
 //! anchors (`tests/genlock_preload.rs`) plus one-off scratch lifts recorded in
@@ -730,7 +730,7 @@ fn c_asrc_compensator_matches_the_rust_authority_1367() {
     for (i, (cl, rl)) in c.iter().zip(&r).enumerate() {
         assert_eq!(
             cl, rl,
-            "#1367: asrc-compensator.c diverges from src/asrc_bench.rs at trace line {i}:\n  C:    \
+            "#1367: asrc-compensator.c diverges from vstack:cambox/src/asrc_bench.rs at trace line {i}:\n  C:    \
              {cl}\n  Rust: {rl}"
         );
     }

@@ -70,7 +70,7 @@ fn emit_ok_grep_pattern_matches_genlock_report_line() {
 }
 
 /// The pattern must also match the older, non-decimating "Streaming: X.Y fps" shape a box with
-/// no genlock decimation configured logs (src/main.rs: only logs "fps emitted / fps captured"
+/// no genlock decimation configured logs (vstack:cambox/src/main.rs: only logs "fps emitted / fps captured"
 /// when decimation is active, else the plain "Streaming: X fps" form).
 #[test]
 fn emit_ok_grep_pattern_matches_older_streaming_fps_shape() {

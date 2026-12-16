@@ -14,7 +14,7 @@
 //! These tests spawn fake "verdict" processes (sleep/echo loops) and assert the monitor's
 //! exit code + that it printed a clear diagnostic. They use short timeouts so the suite is
 //! fast. This is the harness half of the #166 fix (the decode-parallelization half is unit
-//! -tested in src/probe/recording.rs).
+//! -tested in vstack:cambox/src/probe/recording.rs).
 
 use std::io::Write;
 use std::path::{Path, PathBuf};

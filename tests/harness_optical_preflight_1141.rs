@@ -172,7 +172,7 @@ fn shell_and_rust_classify_agree_at_floor_and_just_above_1141() {
 }
 
 /// A bare number on an unrelated journal line (e.g. "NDI display: 16.0 fps") must NOT be counted
-/// as a rough= sample — the shell extraction mirrors src/optical_preflight.rs::parse_rough_samples.
+/// as a rough= sample — the shell extraction mirrors vstack:cambox/src/optical_preflight.rs::parse_rough_samples.
 #[test]
 fn shell_classify_ignores_bare_numbers_on_other_lines_1141() {
     let mixed = "\

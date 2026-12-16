@@ -8,9 +8,8 @@
 //! - NEITHER decision the recovery script needs is reimplemented in PowerShell: the wedge
 //!   VERDICT is reused via `obs-watchdog-gate.exe` (never a re-derived threshold — the emitted
 //!   PowerShell must NOT contain the magic numbers `obs_watchdog::classify` uses), and the
-//!   RECOVERY decision (confirm/throttle/lock) is reused via `obs-self-heal-gate.exe`, which this
-//!   test suite ALSO invokes directly (via `CARGO_BIN_EXE_obs-self-heal-gate`) to prove the real
-//!   compiled binary's behavior — not just that the PowerShell text mentions it.
+//!   RECOVERY decision (confirm/throttle/lock) is reused via `obs-self-heal-gate.exe`, which
+//!   ci.yml's Windows job runs with the exact PowerShell payloads (the pinned release's bytes).
 //! - the AHK-race-safe step order is preserved verbatim in the generated PowerShell (StopAhk
 //!   before the obs64 kill, RestartAhk after the post-recovery verify),
 //! - the kill+relaunch step REUSES `launch-obs-genlock.sh`'s `build_launch_program` byte-for-byte
@@ -818,7 +817,7 @@ fn main_cli_default_omits_overrides_so_rust_kernel_defaults_apply() {
         "#411: `scripts/obs-self-heal-install.sh --box stream` with NO override flags — the exact \
          command the install plan tells the supervisor to run — must emit $null overrides so the \
          Rust kernel's DEFAULT_* constants are authoritative. A stale hardcoded bash literal here \
-         would silently diverge from src/obs_self_heal.rs if the Rust consts are ever retuned. \
+         would silently diverge from vstack:cambox/src/obs_self_heal.rs if the Rust consts are ever retuned. \
          out=\n{out}"
     );
 }
@@ -1005,80 +1004,43 @@ fn recover_arm_handles_reboot_pc_and_empty_plan_branches() {
     );
 }
 
-// ─── behavioral cross-check: the REAL compiled obs-self-heal-gate binary ───────────────────────
-//
-// The tests above only prove the PowerShell TEXT calls obs-self-heal-gate.exe correctly. These
-// tests invoke the ACTUAL compiled binary (built as a normal cargo test dependency via
-// CARGO_BIN_EXE_*) with the exact JSON shape the PowerShell sends, proving the real end-to-end
-// contract works — not just that the two sides' textual claims agree.
+// ─── behavioral cross-check: the REAL obs-self-heal-gate.exe ───────────────────────────────────
 
-fn self_heal_gate_bin() -> PathBuf {
-    PathBuf::from(env!("CARGO_BIN_EXE_obs-self-heal-gate"))
-}
-
-fn run_self_heal_gate(json: &str) -> (i32, String) {
-    use std::io::Write;
-    let mut child = Command::new(self_heal_gate_bin())
-        .stdin(std::process::Stdio::piped())
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::piped())
-        .spawn()
-        .expect("failed to spawn obs-self-heal-gate");
-    child
-        .stdin
-        .take()
-        .unwrap()
-        .write_all(json.as_bytes())
-        .unwrap();
-    let out = child.wait_with_output().expect("failed to wait");
-    (
-        out.status.code().unwrap_or(-1),
-        String::from_utf8_lossy(&out.stdout).into_owned(),
-    )
-}
-
-/// The EXACT JSON shape `build_recovery_script`'s PowerShell sends (field names/order don't
-/// matter for JSON, but every field it emits must be accepted) — a healthy pass.
+/// The tests above only prove the PowerShell TEXT calls obs-self-heal-gate.exe correctly. The program
+/// itself exists only for Windows (the pinned release, issue 1599), so ci.yml's Windows job feeds the
+/// deployed bytes the exact JSON shape the PowerShell sends: a healthy pass (exit 0) and a confirmed
+/// wedge (exit 1, the AHK-race-safe step order). This pins that the job asks exactly that.
 #[test]
-fn real_binary_accepts_the_exact_powershell_payload_shape_healthy() {
-    let json = r#"{"confirm_count":0,"last_attempt_epoch_s":null,"recovery_in_progress":false,
-        "wedged":false,"now_epoch_s":1700000000,"threshold":null,"min_interval_s":null,
-        "stale_lock_s":null}"#;
-    let (code, out) = run_self_heal_gate(json);
-    assert_eq!(
-        code, 0,
-        "healthy pass must exit 0 to skip the recovery steps. out={out}"
-    );
-    assert!(out.contains("\"decision\":\"Healthy\""));
-    assert!(
-        out.contains("\"next_state\""),
-        "next_state must always be present so PowerShell can persist it. out={out}"
-    );
-    assert!(
-        out.contains("\"stale_lock_cleared\":false"),
-        "stale_lock_cleared must always be present (false here — nothing was abandoned) so the \
-         PowerShell side can log it distinctly when true. out={out}"
-    );
-}
-
-/// The EXACT JSON shape for a confirmed wedge — exit 1 tells PowerShell to actually run the
-/// switch's 'Recover' arm, and the returned `steps` array matches `recovery_plan()`'s order.
-#[test]
-fn real_binary_confirmed_wedge_returns_recover_with_the_ahk_safe_step_order() {
-    let json = r#"{"confirm_count":1,"last_attempt_epoch_s":null,"recovery_in_progress":false,
-        "wedged":true,"now_epoch_s":1700000000,"threshold":null,"min_interval_s":null,
-        "stale_lock_s":null}"#;
-    let (code, out) = run_self_heal_gate(json);
-    assert_eq!(
-        code, 1,
-        "a confirmed wedge must exit 1 so PowerShell's switch runs 'Recover'. out={out}"
-    );
-    assert!(out.contains("\"decision\":\"Recover\""));
-    assert!(
-        out.contains(r#""steps":["StopAhk","KillAndRelaunchObs","VerifyRecovered","RestartAhk"]"#),
-        "the returned step order must be the AHK-race-safe order PowerShell's switch depends on \
-         (StopAhk first, RestartAhk last). out={out}"
-    );
+fn the_windows_job_runs_the_pinned_gate_with_the_exact_powershell_payloads() {
+    let ci = std::fs::read_to_string(manifest_dir().join(".github/workflows/ci.yml")).unwrap();
+    let at = ci
+        .find("  windows-probe:\n")
+        .expect("the windows-probe job");
+    let job = &ci[at..at + ci[at..].find("\n  security:\n").expect("the next job")];
+    for needle in [
+        r#"$healthy = '{"confirm_count":0,"last_attempt_epoch_s":null,"recovery_in_progress":false,"wedged":false,"now_epoch_s":1700000000,"threshold":null,"min_interval_s":null,"stale_lock_s":null}'"#,
+        "$out = $healthy | ./dist-win/obs-self-heal-gate.exe",
+        r#"-or $got.decision -ne "Healthy" -or $null -eq $got.next_state -or $got.stale_lock_cleared -ne $false"#,
+        r#"$wedged = '{"confirm_count":1,"last_attempt_epoch_s":null,"recovery_in_progress":false,"wedged":true,"now_epoch_s":1700000000,"threshold":null,"min_interval_s":null,"stale_lock_s":null}'"#,
+        "$out = $wedged | ./dist-win/obs-self-heal-gate.exe",
+        r#"-or $got.decision -ne "Recover" -or ($got.steps -join ",") -ne "StopAhk,KillAndRelaunchObs,VerifyRecovered,RestartAhk""#,
+    ] {
+        assert!(job.contains(needle), "windows-probe lacks `{needle}`");
+    }
+    // the payload's fields are the ones the generated PowerShell sends
+    let p = recovery_script_ahk_box();
+    for field in [
+        "confirm_count",
+        "last_attempt_epoch_s",
+        "recovery_in_progress",
+        "wedged",
+        "now_epoch_s",
+        "threshold",
+        "min_interval_s",
+        "stale_lock_s",
+    ] {
+        assert!(p.contains(field), "the PowerShell payload lacks `{field}`");
+    }
 }
 
 /// #1295 -- Get-Process obs64 can enumerate a STALE handle for an already-EXITED obs64 (HasExited=

@@ -9,7 +9,7 @@ Reuses the SAME OBS WebSocket connection helpers as scripts/obs_phase2.py (`_con
 never a second client implementation -- and the SAME `GetSourceScreenshot` call shape
 scripts/obs_phase2.py's own `_program_luma` already uses for its non-black self-check. QR
 decoding is `cv2.QRCodeDetector` (already a dev1 dependency; the same library
-src/probe/qr.rs's own comments reference as the tool used in prior debugging sessions) -- no new
+vstack:cambox/src/probe/qr.rs's own comments reference as the tool used in prior debugging sessions) -- no new
 runtime dependency (`qrcode` is only used by this file's own tests, to GENERATE fixture QR
 codes; it is never needed at gather time).
 

@@ -1,7 +1,7 @@
 //! Issue 1425 (E2 slice 1, design 6206822792) — an EXECUTABLE C-vs-Rust parity gate for the STAMP
 //! basis of the per-source ASRC: its CONFIRMED placement-jump booking.
 //!
-//! `src/asrc_bench_timecode.rs` (`set_basis`, `observe_placement` and the confirmation candidate) is
+//! `vstack:cambox/src/asrc_bench_timecode.rs` (`set_basis`, `observe_placement` and the confirmation candidate) is
 //! the Tier-0 authority; `vendor/obs-studio/libobs/media-io/asrc-compensator.c` is its port. This
 //! gate compiles the REAL `asrc-compensator.c` (its own header, no stub) under `-Wall -Wextra
 //! -Wconversion -Wformat=2 -Werror`, drives it from a small C `main` and requires the printed
@@ -538,7 +538,7 @@ fn c_stamp_basis_matches_the_rust_authority_1425() {
     for (i, (cl, rl)) in c.iter().zip(&r).enumerate() {
         assert_eq!(
             cl, rl,
-            "issue 1425: asrc-compensator.c diverges from src/asrc_bench_timecode.rs at trace line \
+            "issue 1425: asrc-compensator.c diverges from vstack:cambox/src/asrc_bench_timecode.rs at trace line \
              {i}:\n  C:    {cl}\n  Rust: {rl}"
         );
     }
@@ -654,6 +654,6 @@ fn the_basis_values_and_the_confirmation_constants_agree_1425() {
             "#define ASRC_PLACE_CONFIRM_RING {PLACE_CONFIRM_RING}u"
         )),
         "issue 1425: the confirmation constants differ between asrc-compensator.h and \
-         src/asrc_bench_timecode.rs"
+         vstack:cambox/src/asrc_bench_timecode.rs"
     );
 }

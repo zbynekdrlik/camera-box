@@ -18,7 +18,6 @@ use std::path::{Path, PathBuf};
 /// Files allowed to keep a pid-named temp path, as `"<file under tests/>: <why it does not leak>"`.
 const ALLOWLIST: &[&str] = &[
     "aux_sender_budget_879.rs: every workdir() caller removes it at the end",
-    "av_run_recording_1404.rs: the test removes its dir at the end",
     "av_stack_update.rs: each test removes its temp README",
     "burn_regions_cpp_parity_1370.rs: cpp_placements() removes its dir",
     "deploy_genlock_fleet.rs: the one pid dir is removed by its test",
@@ -33,7 +32,6 @@ const ALLOWLIST: &[&str] = &[
     "harness_cg_chain_hops_1302.rs: the test removes its dir at the end",
     "harness_e2e_execute_verdict_703.rs: the test removes its dir at the end",
     "harness_frozen_input_enum_1069.rs: a Drop guard removes the dir",
-    "harness_genlock_jitter_report.rs: each test removes its temp log",
     "harness_genlock_settle_1221.rs: the test removes its stub dir",
     "harness_imag_cmdline_isolation_preflight_1105.rs: the test removes its fake-ssh dir",
     "harness_manifest_autosource_1082.rs: every tmpdir() caller removes it",
@@ -54,8 +52,6 @@ const ALLOWLIST: &[&str] = &[
     "os_clock_discipline_parity_1372.rs: std-only lift: pid + counter, a Drop guard removes it",
     "provisioning_defects_1311.rs: pid + counter, both callers remove their dir",
     "qpsk_channel_pick_parity_1367.rs: a Drop guard removes the dir",
-    "recording_decode.rs: both tests remove their dir",
-    "recording_verdict.rs: one test removes its dir, the other never creates one",
     "setup_imag_hardware_agnostic.rs: every test removes its stub dir",
     "strih_drm_output_provision_1346.rs: every scratch() caller removes it",
     "strih_provision_pure_functions.rs: the one pid dir is removed by its test",

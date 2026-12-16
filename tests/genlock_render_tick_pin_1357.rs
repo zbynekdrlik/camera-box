@@ -7,7 +7,7 @@
 //!
 //! 1. PARITY: the pure decision `genlock_render_tick_pin_set` (isolated AND nohz_full, parsed by the
 //!    shipped `genlock_parse_cpulist_into_set`) over a spread of vectors, byte-identical to the Tier-0
-//!    authority `src/genlock_render_tick_pin.rs`.
+//!    authority `vstack:cambox/src/genlock_render_tick_pin.rs`.
 //! 2. DECISION TRACE: the startup + per-tick code against recording stubs of
 //!    `pthread_setaffinity_np` / `pthread_getaffinity_np` / `sched_setscheduler`, the sysfs paths
 //!    pointed at fixture files. It proves: no isolated core = no syscall at all + one "not pinned"
@@ -17,21 +17,12 @@
 //!    SCHED_OTHER; a control thread created inside the sleep window has the pin mask, which proves
 //!    the harness sees inheritance at all.
 //!
-//! The Rust authority is included by `#[path]`, so this file is std-only. It runs under `cargo test`
-//! in CI AND standalone with no cargo:
-//!
-//! ```text
-//! CARGO_MANIFEST_DIR=<worktree-abs> rustc --test --edition 2021 tests/genlock_render_tick_pin_1357.rs -o /tmp/t && /tmp/t
-//! ```
+//! The Rust authority is the deployed capture program's (the pinned vstack release, issue 1599).
 //!
 //! `cc` is required. Per the project's test-strictness rule this FAILS LOUDLY rather than skipping
 //! when the toolchain is missing.
 
-#[allow(dead_code)]
-#[path = "../src/genlock_render_tick_pin.rs"]
-mod genlock_render_tick_pin;
-
-use genlock_render_tick_pin::{parse_cpulist, render_tick_pin_cores};
+use camera_box::genlock_render_tick_pin::{parse_cpulist, render_tick_pin_cores};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -310,7 +301,7 @@ fn pin_cores_c_matches_the_rust_authority() {
     }
     assert!(
         diffs.is_empty(),
-        "issue 1357: the C render-tick pin decision diverges from src/genlock_render_tick_pin.rs \
+        "issue 1357: the C render-tick pin decision diverges from vstack:cambox/src/genlock_render_tick_pin.rs \
          on {} of {} vectors:\n{}",
         diffs.len(),
         vectors.len(),

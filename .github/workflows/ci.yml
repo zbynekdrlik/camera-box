@@ -48,7 +48,7 @@ jobs:
       - name: Install dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y libv4l-dev libasound2-dev nasm  # nasm: issue 1387, the jxs feature builds the vendored SVT-JPEG-XS (vstack's jxs/sys/build.rs)
+          sudo apt-get install -y libv4l-dev libasound2-dev  # the pinned capture crate the tests link (issue 1599)
 
       - name: Cache cargo
         uses: Swatinem/rust-cache@v2
@@ -58,18 +58,20 @@ jobs:
       - name: Check formatting
         run: cargo fmt --all -- --check
 
+      # Issue 1599: the root package is this repo's Rust tests only; the capture program's own lint,
+      # tests, coverage and mutation gate run in vstack's CI.
       - name: Clippy
-        run: cargo clippy --all-targets --all-features -- -D warnings
+        run: cargo clippy --all-targets -- -D warnings
 
       # Issue 1602: the media-box agent is a workspace member a bare cargo command at the root does not
-      # select (the root package is the default member). `cargo fmt --all` above already covers it.
+      # select. `cargo fmt --all` above already covers it.
       - name: Clippy (mediabox-status)
         run: cargo clippy -p mediabox-status --all-targets --all-features -- -D warnings
 
   test:
     name: Test
     runs-on: ubuntu-latest
-    # #416: a flaky/hanging test in the --all-features suite must FAIL FAST
+    # #416: a flaky/hanging test must FAIL FAST
     # instead of blocking the run up to GitHub's 6h default job limit (a real
     # 44min hang was observed on the #411 merge; main baseline is ~10.5min).
     # 25min is ~2.5x the baseline — generous headroom, still bounded.
@@ -80,7 +82,7 @@ jobs:
       # incident SHAs + a genuine vendor/obs-studio skew pair) to prove the #949 fix end-to-end.
       # actions/checkout@v4's default shallow (depth=1) clone does not carry those commits, so
       # they'd fail to resolve and fail CLOSED (never equivalent) — a false RED here, not a real
-      # bug. Mirrors the `mutants` job below, which already needed the same for `--in-diff`.
+      # bug.
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
@@ -91,7 +93,7 @@ jobs:
       - name: Install dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y libv4l-dev libasound2-dev libsimde-dev nasm  # nasm: issue 1387 (the jxs feature's vendored SVT-JPEG-XS); libsimde-dev: issue 1439, the obs-vban source lift includes libobs's util/sse-intrin.h
+          sudo apt-get install -y libv4l-dev libasound2-dev libsimde-dev  # libv4l + libasound: the pinned capture crate the tests link (issue 1599); libsimde-dev: issue 1439, the obs-vban source lift includes libobs's util/sse-intrin.h
 
       - name: Install cargo-nextest
         uses: taiki-e/install-action@cargo-nextest
@@ -101,21 +103,18 @@ jobs:
         with:
           key: test
 
-      # ffmpeg/ffprobe: the recorded-file rqrr analysis entrypoint (#106) spawns
-      # them to emit gray8 rawvideo frames; the recording_decode integration test
-      # drives that full path. ffmpeg is already a camera-box runtime dependency
-      # (ndi.rs MJPEG decode).
+      # ffmpeg/ffprobe: the missing-slot pixel export (issue 1367) and the measurement-clip tests
+      # (issue 1404) run them on real fixtures.
       - name: Install ffmpeg
         run: |
           # ffmpeg via a prebuilt STATIC binary from GitHub releases (BtbN), NOT apt.
           # `apt-get install ffmpeg` pulls 87 packages / ~63 MB from the (often throttled)
           # Ubuntu mirror and intermittently stalls for many minutes, wedging CI (#114/#127).
           # A single static tarball (GitHub-hosted, retried) is fast + self-contained and
-          # ships ffmpeg+ffprobe with all codecs built in — exactly what the #106 recording
-          # path needs.
+          # ships ffmpeg+ffprobe with all codecs built in.
           # PINNED to a REPO-OWNED mirror release (ci-assets-ffmpeg-*), never any BtbN tag:
           # BtbN "latest" is rebuilt daily and its assets 503 during the replacement window
-          # (the 2026-08-12 coverage failures), and BtbN PRUNES dated autobuild releases
+          # (the 2026-08-12 CI failures), and BtbN PRUNES dated autobuild releases
           # after ~2 weeks, so a dated-tag pin rots too (2026-08-25: autobuild-2026-08-11
           # 404'd, Test+Coverage red on the fetch, run 32872811863). An asset mirrored on
           # THIS repo's own release cannot be pruned by a third party; sha256-verified.
@@ -129,12 +128,10 @@ jobs:
       # #416: cargo-nextest instead of `cargo test` — the per-test slow-timeout
       # in .config/nextest.toml TERMINATES + NAMES a wedged test (instead of
       # letting it silently hang the job to the timeout-minutes cap above).
-      # nextest does not run doctests — this crate has NONE (grep for
-      # ` ```rust ` doc-comment fences finds only ` ```text `/` ```c `, never
-      # rust), so no coverage is dropped and no separate `cargo test --doc`
-      # step is needed. If a rust doctest is ever added, add that step here.
+      # nextest does not run doctests; the root package has no library, so it has none.
+      # Tests that run a measuring tool fetch the pinned release (tests/support/capture_tools.rs).
       - name: Run tests (nextest)
-        run: cargo nextest run --all-features
+        run: cargo nextest run
 
       # Issue 1602: the media-box machine service's tests (a workspace member the bare root command does
       # not select): its pure decisions, the real binary on a free port against python3 stubs first on its
@@ -144,51 +141,16 @@ jobs:
       - name: Run tests (mediabox-status)
         run: cargo nextest run -p mediabox-status
 
-      - name: Build benchmarks (compile check only)
-        run: cargo bench --no-run
-
   coverage:
     name: Code Coverage
     runs-on: ubuntu-latest
     steps:
-      # #949: same fetch-depth 0 reason as the `test` job above — this job runs the exact same
-      # test suite (cargo llvm-cov nextest) and hits the same real-git-history tests.
       - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
 
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
         with:
           components: llvm-tools-preview
-
-      - name: Install dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libv4l-dev libasound2-dev libsimde-dev nasm  # nasm: issue 1387 (the jxs feature's vendored SVT-JPEG-XS); libsimde-dev: issue 1439 (the obs-vban source lift)
-
-      # ffmpeg/ffprobe for the #106 recorded-file analysis path covered by the
-      # recording_decode integration test (run under llvm-cov here too).
-      - name: Install ffmpeg
-        run: |
-          # ffmpeg via a prebuilt STATIC binary from GitHub releases (BtbN), NOT apt.
-          # `apt-get install ffmpeg` pulls 87 packages / ~63 MB from the (often throttled)
-          # Ubuntu mirror and intermittently stalls for many minutes, wedging CI (#114/#127).
-          # A single static tarball (GitHub-hosted, retried) is fast + self-contained and
-          # ships ffmpeg+ffprobe with all codecs built in — exactly what the #106 recording
-          # path needs.
-          # PINNED to a REPO-OWNED mirror release (ci-assets-ffmpeg-*), never any BtbN tag:
-          # BtbN "latest" is rebuilt daily and its assets 503 during the replacement window
-          # (the 2026-08-12 coverage failures), and BtbN PRUNES dated autobuild releases
-          # after ~2 weeks, so a dated-tag pin rots too (2026-08-25: autobuild-2026-08-11
-          # 404'd, Test+Coverage red on the fetch, run 32872811863). An asset mirrored on
-          # THIS repo's own release cannot be pruned by a third party; sha256-verified.
-          url=https://github.com/zbynekdrlik/camera-box/releases/download/ci-assets-ffmpeg-20260825/ffmpeg-N-126264-g007cd1fd43-linux64-gpl.tar.xz
-          curl -fsSL --retry 3 --retry-delay 5 "$url" -o /tmp/ffmpeg.tar.xz
-          echo "aa86544042631a525b03d1b732614d705f74ca971efdb73f298d75e50288ed3e  /tmp/ffmpeg.tar.xz" | sha256sum -c -
-          mkdir -p /tmp/ff && tar xf /tmp/ffmpeg.tar.xz -C /tmp/ff --strip-components=1
-          sudo install /tmp/ff/bin/ffmpeg /tmp/ff/bin/ffprobe /usr/local/bin/
-          ffmpeg -version | head -1
 
       - name: Install cargo-llvm-cov
         uses: taiki-e/install-action@cargo-llvm-cov
@@ -198,21 +160,11 @@ jobs:
         with:
           key: coverage
 
-      - name: Generate coverage report
-        # Probe hardware glue (painter/reader/run/fb/kms) and the bin drive /dev/fb0,
-        # /dev/dri (DRM page-flip) + NDI and cannot be unit-tested; exclude them so the
-        # threshold reflects testable logic. kms.rs's PURE decision functions (pick_mode,
-        # copy_plan, copy_bgra_into, next_bo_index) are unit-tested, but its live DRM
-        # `hw` glue cannot be, so the file follows the same exclusion as fb.rs.
-        # src/bin/jxs-recv-probe.rs (issue 1387): the probe's CLI + print loop; the pieces it runs
-        # (jxs_link, jxs_recv) are library code covered by tests/jxs_loopback_1387.rs.
-        run: cargo llvm-cov --all-features --lcov --output-path lcov.info --ignore-filename-regex 'src/probe/(painter|reader|run|fb|kms|multi_reader|colour_sample)\.rs|src/bin/(frame-probe|recording-probe|recording-verdict|jxs-recv-probe)\.rs' --fail-under-lines ${{ vars.COVERAGE_THRESHOLD || '47' }}
-
-      # Issue 1602: the media-box machine service is a workspace member the root run above does not
-      # select, so it has its own gate (the threshold above is the appliance's and stays as it is). Its
-      # integration tests stop the spawned agent with SIGTERM, so the binary's own coverage counts
-      # (96.4 % of lines measured 14.12.2026 after the second review round; the gate keeps headroom for
-      # a new uncovered error path, never a drop).
+      # Issue 1602: the media-box machine service is the only Rust program built here (issue 1599: the
+      # capture program's coverage gate runs in vstack's CI). Its integration tests stop the spawned
+      # agent with SIGTERM, so the binary's own coverage counts (96.4 % of lines measured 14.12.2026
+      # after the second review round; the gate keeps headroom for a new uncovered error path, never a
+      # drop).
       - name: Coverage (mediabox-status)
         run: cargo llvm-cov -p mediabox-status --summary-only --fail-under-lines 94
 
@@ -232,11 +184,6 @@ jobs:
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
 
-      - name: Install dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libv4l-dev libasound2-dev libsimde-dev nasm  # nasm: issue 1387 (the jxs feature's vendored SVT-JPEG-XS); libsimde-dev: issue 1439 (the obs-vban source lift)
-
       - name: Install cargo-mutants
         uses: taiki-e/install-action@cargo-mutants
 
@@ -248,96 +195,14 @@ jobs:
       - name: Build PR diff
         run: git diff origin/main...HEAD > pr.diff
 
+      # Issue 1602: the media-box agent. The capture program's mutation gate runs in vstack's CI
+      # (issue 1599). Skipped when the diff touches none of the agent's Rust files.
       - name: Mutation testing (PR diff only)
-        # cargo-mutants runs a full unmutated baseline build+test first; skip it
-        # entirely when the PR touches no Rust, so doc/CI-only PRs stay fast.
-        # --features probe,jxs: the probe modules and the issue-1387 JPEG XS link's codec
-        #   paths are feature-gated, so mutants must be built+tested with both features or
-        #   they all "survive" vacuously (jxs needs nasm, installed above).
-        # -e <glue>: painter/reader/run/fb/bin drive /dev/fb0 + NDI and are
-        #   verified by the on-device loopback E2E, not unit tests — exclude them
-        #   (same rationale as the coverage exclusion).
-        # --exclude-re NdiSender::send_frame_data: the NDI SDK send path is
-        #   integration-only glue (builds the NDIlib frame struct + FFI send,
-        #   genlock sleep) — its body-replacement mutant is uncatchable by any
-        #   unit test and is covered by the on-device loopback E2E. The genlock
-        #   fps math it calls (fps_from_frame_rate, next_boundary_100ns) is a
-        #   separate, fully-mutation-tested pure function. Function-scoped, so
-        #   the rest of ndi.rs stayed mutated. Issue 1487: ndi.rs now lives in vstack (av-ndi),
-        #   so this repo no longer mutates it; the NDI excludes here are inert until removed.
-        # --exclude-re wall_clock_ns / run_capture_loop: the syscall wrapper and
-        #   the async capture->NDI hardware loop are integration-only glue
-        #   (verified by the on-device loopback E2E). The genlock DECISION logic
-        #   they drive (ndi::genlock_emit_gate) is a separate, fully
-        #   mutation-tested pure function.
-        # --exclude-re set_external_pacing: a one-line setter storing a bool flag
-        #   consumed only on the FFI send path (NdiSender::send_frame_data, also
-        #   excluded). Its body-replacement mutant is uncatchable by a unit test
-        #   without a live NDI sender and is covered by the on-device loopback E2E.
-        # --exclude-re clock_ns: reads the real wall/monotonic clock
-        #   (SystemTime::now / Instant::elapsed) — the same hardware-glue that lived
-        #   in the (already-excluded) painter/multi_reader before it was de-duped
-        #   into probe/mod.rs (#7). A return-value mutant (->0/1/-1) is uncatchable
-        #   by any unit test that cannot pin a live clock reading; the CONSUMERS of
-        #   its output (absolute_latency_stats, the gate, the differ) are fully
-        #   mutation-tested pure functions.
-        # --exclude-re KmsPresenter / fbcon:: : the DRM/KMS page-flip glue (#79) —
-        #   open card / take master / set_crtc / page_flip / map dumb buffer, and the
-        #   fbcon sysfs bind/unbind — drives /dev/dri + the live HDMI console and is
-        #   verified by the on-device tear-free loopback, not unit tests. Its PURE
-        #   decision functions (pick_mode, copy_plan, copy_bgra_into, next_bo_index,
-        #   is_phase_lockable) are free functions OUTSIDE these patterns and stay
-        #   mutated + are covered by kms unit + kms_pitch_roundtrip integration tests.
-        # #208 excludes (decode_for / extract_partial / run_merge / RecordingPartial::{save,load}
-        # / report_recording_diag): I/O glue — ffmpeg recording decode, partial-JSON file
-        # read/write, and pixel-proof PNG extraction + stdout printing. Uncatchable by a unit test
-        # without a live recording on disk, exactly like the run_capture_loop / clock_ns glue. The
-        # PURE logic they wrap IS mutated + covered: build_and_print_verdict (the merge==fused +
-        # zero-loss/real-drop assertions in merge_of_partials_reproduces_the_fused_verdict), the
-        # burn-id contiguity engine, and RecordingPartial::{from_frames,to_json,from_json} (the
-        # recording_partial roundtrip + schema unit tests).
-        # #364 colour-gate I/O glue (src/probe/colour_sample.rs ffmpeg colour pass + ffprobe;
-        # build_node_colour_fail in recording-verdict): uncatchable by a unit test without a live
-        # recording on disk (exercised by the on-rig recorded fixture), exactly like decode_for /
-        # run_merge. The JUDGEMENT they wrap IS mutated + covered: the pure src/colour_verify.rs
-        # (classify_patch / summarize_node_colour) and NodeVerdict::is_zero's colour_fail term.
         run: |
-          if git diff --name-only origin/main...HEAD | grep -q '\.rs$'; then
-            cargo mutants --in-diff pr.diff --features probe,jxs \
-              -e 'crates/**' \
-              -e 'src/probe/painter.rs' \
-              -e 'src/probe/reader.rs' \
-              -e 'src/probe/run.rs' \
-              -e 'src/probe/fb.rs' \
-              -e 'src/probe/multi_reader.rs' \
-              -e 'src/probe/colour_sample.rs' \
-              -e 'src/bin/frame-probe.rs' \
-              -e 'src/bin/jxs-recv-probe.rs' \
-              --exclude-re 'NdiSender::send_frame_data' \
-              --exclude-re 'NdiSender::set_external_pacing' \
-              --exclude-re '\bwall_clock_ns\b' \
-              --exclude-re '\brun_capture_loop\b' \
-              --exclude-re '\bclock_ns\b' \
-              --exclude-re 'KmsPresenter' \
-              --exclude-re 'fbcon::' \
-              --exclude-re '\bdecode_for\b' \
-              --exclude-re '\bextract_partial\b' \
-              --exclude-re '\brun_merge\b' \
-              --exclude-re 'RecordingPartial::save' \
-              --exclude-re 'RecordingPartial::load' \
-              --exclude-re '\breport_recording_diag\b' \
-              --exclude-re '\bbuild_node_colour_fail\b' \
-              --timeout 120
-          else
-            echo "No Rust source changes in this PR — skipping mutation testing."
-          fi
-          # Issue 1602: the media-box agent is its own package without the appliance's probe/jxs
-          # features (cargo refuses `--features probe,jxs` for it), so it gets its own run above's
-          # `-e 'crates/**'` leaves out, into its own output directory.
           if git diff --name-only origin/main...HEAD | grep -q '^crates/mediabox-status/.*\.rs$'; then
             cargo mutants --in-diff pr.diff -p mediabox-status -o mutants-mediabox-status --timeout 120
           else
-            echo "No mediabox-status source changes in this PR — skipping its mutation run."
+            echo "No mediabox-status source changes in this PR — skipping mutation testing."
           fi
 
   # issue 1597: the suite is CPU-bound on one 4-vCPU runner (CI run 49432355218: 147 worker-minutes over
@@ -544,6 +409,18 @@ jobs:
           '{"wedged":true}' | ./dist-win/obs-self-heal-gate.exe
           $selfHealExit = $LASTEXITCODE
           if ($selfHealExit -ne 2) { throw "obs-self-heal-gate.exe: expected exit 2 on a payload missing required fields, got $selfHealExit" }
+          # #411: the exact JSON shape scripts/obs-self-heal-install.sh's PowerShell sends
+          # (tests/obs_self_heal_install.rs holds these lines): a healthy pass, then a confirmed wedge.
+          $healthy = '{"confirm_count":0,"last_attempt_epoch_s":null,"recovery_in_progress":false,"wedged":false,"now_epoch_s":1700000000,"threshold":null,"min_interval_s":null,"stale_lock_s":null}'
+          $out = $healthy | ./dist-win/obs-self-heal-gate.exe
+          $code = $LASTEXITCODE
+          $got = "$out" | ConvertFrom-Json
+          if ($code -ne 0 -or $got.decision -ne "Healthy" -or $null -eq $got.next_state -or $got.stale_lock_cleared -ne $false) { throw "obs-self-heal-gate.exe: a healthy pass gave exit $code, $out" }
+          $wedged = '{"confirm_count":1,"last_attempt_epoch_s":null,"recovery_in_progress":false,"wedged":true,"now_epoch_s":1700000000,"threshold":null,"min_interval_s":null,"stale_lock_s":null}'
+          $out = $wedged | ./dist-win/obs-self-heal-gate.exe
+          $code = $LASTEXITCODE
+          $got = "$out" | ConvertFrom-Json
+          if ($code -ne 1 -or $got.decision -ne "Recover" -or ($got.steps -join ",") -ne "StopAhk,KillAndRelaunchObs,VerifyRecovered,RestartAhk") { throw "obs-self-heal-gate.exe: a confirmed wedge gave exit $code, $out" }
           # GH Actions fails a pwsh step on any lingering non-zero $LASTEXITCODE at script end —
           # exit 2 above is the EXPECTED pass condition, so explicitly clear it here.
           exit 0

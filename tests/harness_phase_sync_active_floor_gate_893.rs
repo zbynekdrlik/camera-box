@@ -1,6 +1,6 @@
 //! #893 — phase-sync-active-floor-gate: cross-boundary + wiring guards.
 //!
-//! The decision itself is unit-tested in `src/phase_sync_active_floor.rs` (7 pure tests). These
+//! The decision itself is unit-tested in `vstack:cambox/src/phase_sync_active_floor.rs` (7 pure tests). These
 //! tests lock the CLI boundary (correct JSON in/out, correct exit codes) through the actual
 //! built binary, and that `scripts/recording-e2e.sh` actually wires the preflight (mirrors
 //! `harness_render_budget_gate.rs`'s own wiring guard for its gate) — so a broken pin set fails
@@ -9,6 +9,9 @@
 use std::fs;
 use std::path::Path;
 use std::process::Command;
+
+#[path = "support/capture_tools.rs"]
+mod capture_tools;
 
 fn read(p: &str) -> String {
     let path = format!("{}/{}", env!("CARGO_MANIFEST_DIR"), p);
@@ -26,20 +29,8 @@ fn recording_e2e_sh_wires_the_active_floor_gate() {
 }
 
 #[test]
-fn gate_bin_src_exists() {
-    let path = format!(
-        "{}/src/bin/phase-sync-active-floor-gate.rs",
-        env!("CARGO_MANIFEST_DIR")
-    );
-    assert!(
-        Path::new(&path).exists(),
-        "src/bin/phase-sync-active-floor-gate.rs not found (#893)."
-    );
-}
-
-#[test]
 fn gate_binary_passes_when_an_active_camera_is_at_the_floor() {
-    let bin = env!("CARGO_BIN_EXE_phase-sync-active-floor-gate");
+    let bin = &capture_tools::tool("phase-sync-active-floor-gate");
     let input = r#"{"active_set":["cam1","cam2","cam3","cam4"],"pins":{"cam1":21,"cam2":3,"cam3":26,"cam4":55,"cam5":13}}"#;
     let (code, out) = run(bin, input);
     assert_eq!(
@@ -54,7 +45,7 @@ fn gate_binary_passes_when_an_active_camera_is_at_the_floor() {
 
 #[test]
 fn gate_binary_fails_the_exact_live_893_regression() {
-    let bin = env!("CARGO_BIN_EXE_phase-sync-active-floor-gate");
+    let bin = &capture_tools::tool("phase-sync-active-floor-gate");
     // The exact live pin table from #893's own evidence: only the RETIRED cam5 sits at the
     // floor, every ACTIVE camera (cam1-4) drifted above it.
     let input = r#"{"active_set":["cam1","cam2","cam3","cam4"],"pins":{"cam1":21,"cam2":16,"cam3":26,"cam4":55,"cam5":3,"cam6":62,"cam7":41}}"#;
@@ -72,14 +63,14 @@ fn gate_binary_fails_the_exact_live_893_regression() {
 
 #[test]
 fn gate_binary_bad_json_fails_closed() {
-    let bin = env!("CARGO_BIN_EXE_phase-sync-active-floor-gate");
+    let bin = &capture_tools::tool("phase-sync-active-floor-gate");
     let (code, _out) = run(bin, "not json");
     assert_eq!(code, 2, "bad JSON must exit 2 (fail closed)");
 }
 
 #[test]
 fn gate_binary_empty_active_set_fails_closed() {
-    let bin = env!("CARGO_BIN_EXE_phase-sync-active-floor-gate");
+    let bin = &capture_tools::tool("phase-sync-active-floor-gate");
     let (code, _out) = run(bin, r#"{"active_set":[],"pins":{"cam1":3}}"#);
     assert_eq!(
         code, 2,
@@ -87,7 +78,7 @@ fn gate_binary_empty_active_set_fails_closed() {
     );
 }
 
-fn run(bin: &str, stdin: &str) -> (i32, String) {
+fn run(bin: &Path, stdin: &str) -> (i32, String) {
     use std::io::Write;
     let mut child = Command::new(bin)
         .stdin(std::process::Stdio::piped())

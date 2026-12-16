@@ -11,7 +11,7 @@
 #
 # WHY (#1083): #771 shipped the observability CORE -- vendored libobs `render_display()` emits
 # `multiview-audit: monitor=N divisor=D rendered_fps=X target=Z floor=F cx=.. cy=..` ~every 5 s per
-# throttleable Multiview projector, `src/mv_audit.rs` parses+gates it, and the `mv-fps-gate` bin is
+# throttleable Multiview projector, `vstack:cambox/src/mv_audit.rs` parses+gates it, and the `mv-fps-gate` bin is
 # an E2E-preflight / drift-guard consumer. But NOTHING read it LIVE, so a MV render collapse
 # (measured live: imag monitor-3 to ~12fps for 5 min, strih 4K MV to 9-11fps under contention) went
 # unalarmed unless someone ran `mv-fps-gate` by hand. The dev1-side watchdog reads each box's newest

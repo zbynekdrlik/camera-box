@@ -3,9 +3,13 @@
 //! crate is never built here).
 //!
 //! A pin bump fails here until `tests/fixtures/intercom_pinned/` is refreshed from the new release and
-//! every contract below holds at it. `src/drm_output_audio_match.rs` is deliberately two copies.
+//! every contract below holds at it. `vstack:cambox/src/drm_output_audio_match.rs`
+//! and the hub's file are deliberately two copies.
 
 use std::path::{Path, PathBuf};
+
+#[path = "support/vstack.rs"]
+mod vstack;
 
 fn root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -98,7 +102,7 @@ fn the_pinned_copy_is_the_tags_routing_files_and_unit() {
 #[test]
 fn the_hubs_copy_of_the_audio_match_rule_equals_ours() {
     let hub = read(&checkout().join("hub/src/drm_output_audio_match.rs"));
-    let ours = read(&root().join("src/drm_output_audio_match.rs"));
+    let ours = vstack::cambox("src/drm_output_audio_match.rs");
     let note = "//! The hub's copy (intercom#1).";
     let start = hub.find(note).expect("the hub's copy note");
     let end = start

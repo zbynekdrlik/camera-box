@@ -6,8 +6,8 @@ Covers, with NO live OBS:
   a. compute_phase_sync_offsets() / _find_gate_bin() / _run_gate_bin() -- #438: the offset
      MATH is no longer duplicated here. compute_phase_sync_offsets() DELEGATES to the compiled
      `phase-sync-gate` Rust binary (the SAME camera_box::phase_sync::compute_phase_sync_offsets
-     kernel src/phase_sync.rs's 9 unit tests lock, proven identical at the CLI boundary by
-     tests/harness_phase_sync_gate.rs) -- these tests cover the I/O WIRING (binary located
+     kernel vstack:cambox/src/phase_sync.rs's 9 unit tests lock, proven identical at the CLI boundary by
+     vstack:cambox/tests/harness_phase_sync_gate.rs) -- these tests cover the I/O WIRING (binary located
      correctly, correct JSON piped in, correct JSON parsed out, failures surfaced loudly),
      never re-derive the formula in Python.
   b. load_measured_json() -- reads the {source: latency_ms} measurement input; fails loud on
@@ -47,7 +47,7 @@ from snv_facts_1584 import STREAM_SNV as STREAM, STRIH_SNV as STRIH  # noqa: E40
 # ---------------------------------------------------------------------------
 # (a) compute_phase_sync_offsets / _find_gate_bin / _run_gate_bin -- #438: I/O wiring to the
 # compiled phase-sync-gate Rust binary. The FORMULA itself is proven only in Rust (9 kernel
-# unit tests in src/phase_sync.rs + tests/harness_phase_sync_gate.rs's CLI-boundary parity
+# unit tests in vstack:cambox/src/phase_sync.rs + vstack:cambox/tests/harness_phase_sync_gate.rs's CLI-boundary parity
 # checks against those same kernel test vectors) -- these tests never re-derive it.
 # ---------------------------------------------------------------------------
 
@@ -515,7 +515,7 @@ class TestCLI:
         monkeypatch.setattr(phase_sync_calibrate, "_conn", lambda host, password="": None)
         # #438: the offset math is delegated to the compiled phase-sync-gate binary, not
         # reimplemented here -- mock the I/O boundary with the SAME values the Rust kernel's
-        # own unit tests prove for this input (src/phase_sync.rs's
+        # own unit tests prove for this input (vstack:cambox/src/phase_sync.rs's
         # slowest_camera_maps_to_the_floor).
         monkeypatch.setattr(
             phase_sync_calibrate, "_run_gate_bin",
@@ -536,7 +536,7 @@ class TestCLI:
         monkeypatch.setattr(phase_sync_calibrate, "_rpc", fake.rpc)
         monkeypatch.setattr(phase_sync_calibrate, "_conn", lambda host, password="": None)
         # slowest = cam5 (100ms) -> floor(3). cam1 (90ms) -> 3+10=13. cam3 (80ms) -> 3+20=23
-        # (same vectors as src/phase_sync.rs's faster_camera_gets_floor_plus_the_deficit).
+        # (same vectors as vstack:cambox/src/phase_sync.rs's faster_camera_gets_floor_plus_the_deficit).
         monkeypatch.setattr(
             phase_sync_calibrate, "_run_gate_bin",
             lambda measured, gate_bin=None: {"NDI cam5": 3, "NDI cam1": 13, "NDI cam3": 23},

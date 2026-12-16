@@ -12,7 +12,7 @@
 #
 # WHY THIS IS A SEPARATE CHECK FROM capture-rate-guard.sh's existing [7b/8] mid-recording recheck
 # (#705, already shipped): that check greps ONLY the literal "#656 capture-delivery-rate
-# DEFECTIVE" text -- the WARN src/main.rs logs on its JITTER-band trigger branch. The self-heal
+# DEFECTIVE" text -- the WARN vstack:cambox/src/main.rs logs on its JITTER-band trigger branch. The self-heal
 # trigger has a SECOND, independent branch, the SUSTAINED band (#717, a narrower, longer-window
 # tolerance for a chronic deviation that stays inside the wide jitter envelope), which logs a
 # DIFFERENT literal: "#717 capture-delivery-rate SUSTAINED defect: ...". A self-heal reset
@@ -24,20 +24,20 @@
 #
 # THE FIX: grep for the RESET event ITSELF (see self_heal_reset_grep_pattern below) rather than
 # either upstream detection band's WARN text -- this is the ONE line both trigger branches share
-# (src/main.rs's shared SelfHealDecision::Heal match arm), so a hypothetical future THIRD detection
+# (vstack:cambox/src/main.rs's shared SelfHealDecision::Heal match arm), so a hypothetical future THIRD detection
 # band is automatically covered too, with no further harness change needed. The design decision is
 # ALLOW, not SUPPRESS: self-heal keeps firing during a measurement (the underlying rate defect is
 # real, tracked separately -- disabling the safety net would trade today's misdiagnosis for a
 # worse, silent one). Every detected reset is (1) printed loudly right here, at the point it is
 # discovered (never only in post-hoc forensics), and (2) threaded into recording-verdict.rs via a
-# repeatable --self-heal-reset CAMBOX:EPOCH_NS flag, so the pure src/self_heal_attribution.rs
+# repeatable --self-heal-reset CAMBOX:EPOCH_NS flag, so the pure vstack:cambox/src/self_heal_attribution.rs
 # module can correlate it against the classified per-window frozen_leg data and re-attribute
 # honestly -- while STILL gating the run (the reset itself is a real run-integrity concern,
 # whether or not it also produced a classified-Frozen window; #895 acceptance criterion 4).
 
 # self_heal_reset_grep_pattern -> the journalctl grep proving capture_rate_selfheal ITSELF
-# actually performed a USB reset (src/capture_rate_selfheal.rs's perform_usb_reset success path,
-# logged verbatim from src/main.rs's SelfHealDecision::Heal match arm) -- the ONE signal shared by
+# actually performed a USB reset (vstack:cambox/src/capture_rate_selfheal.rs's perform_usb_reset success path,
+# logged verbatim from vstack:cambox/src/main.rs's SelfHealDecision::Heal match arm) -- the ONE signal shared by
 # BOTH the #656 jitter-band and #717 sustained-band trigger paths.
 self_heal_reset_grep_pattern() { echo '#663 self-heal: USB reset attempt #[0-9]+ succeeded'; }
 
@@ -78,7 +78,7 @@ self_heal_reset_window_journalctl_cmd() {
 # ---------------------------------------------------------------------------------------------
 
 # restart_event_kind_patterns -> the recognised-event TABLE, one `LABEL<TAB>GREP_PATTERN` row per
-# kind. The label is the SAME string src/self_heal_attribution.rs's RestartEventKind::label()
+# kind. The label is the SAME string vstack:cambox/src/self_heal_attribution.rs's RestartEventKind::label()
 # emits (the tagged CLI token `--restart-event LABEL:CAMBOX:EPOCH_NS`), so the bash scan and the
 # Rust correlator can never drift. Each pattern keys on the ONE distinct line that kind logs (the
 # shared #663 reset line, or each watchdog's uniquely-worded CRITICAL line) -- never an upstream

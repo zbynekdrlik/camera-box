@@ -11,7 +11,7 @@
 #
 # WHY (#1128): the GENKI ShadowCast 2 grabber can free-run at ~62.5 fps AND deliver persistent
 # corrupted frames — a state a `systemctl restart camera-box` does NOT clear (only a USB
-# re-enumeration does). The camera-box appliance's own crate-root detector (src/grabber_stuck.rs)
+# re-enumeration does). The camera-box appliance's own crate-root detector (vstack:cambox/src/grabber_stuck.rs)
 # decides this and, on a STUCK verdict, logs the report-only marker `#1128 grabber STUCK` every 5s
 # to its journal REGARDLESS of whether the in-process re-auth action is enabled. This watchdog is
 # the ALERT half: a dev1 timer ssh-reads each ACTIVE cambox's journal for that marker and pages

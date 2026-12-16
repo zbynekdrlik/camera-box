@@ -31,7 +31,7 @@ So this watchdog:
    program into the box's win-strih / win-stream-snv MCP Shell).
 3. **Recovery is agent-mediated from THIS dev1 timer** — consistent with 100% of existing
    Windows-recovery precedent in this repo. **#411 additionally ships a Windows-LOCAL unattended
-   self-heal** (`scripts/obs-self-heal-install.sh` + `src/obs_self_heal.rs`) — a per-box Task
+   self-heal** (`scripts/obs-self-heal-install.sh` + `vstack:cambox/src/obs_self_heal.rs`) — a per-box Task
    Scheduler job that runs the SAME `obs_watchdog::classify` verdict locally (via
    `obs-watchdog-gate.exe` against local process signals) and force-kills + relaunches obs64
    itself when a wedge is confirmed, closing the exact overnight/no-agent-watching gap this dev1

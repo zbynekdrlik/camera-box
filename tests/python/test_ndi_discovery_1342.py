@@ -41,6 +41,7 @@ import tempfile
 import unittest
 # issue 1584: the SNV boxes' addresses are read from their facts (the renumber), never typed here.
 from snv_facts_1584 import STREAM_SNV as STREAM, STRIH_SNV as STRIH  # noqa: E402
+import vstack_src  # noqa: E402
 
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 LIB = os.path.join(REPO, "scripts", "lib", "ndi-discovery.sh")
@@ -139,13 +140,13 @@ def _pinned() -> str:
 class ThirtyPStreamRemoved(unittest.TestCase):
     def test_publish_30p_module_is_deleted(self):
         self.assertFalse(
-            os.path.exists(os.path.join(REPO, "src", "publish_30p.rs")),
-            "src/publish_30p.rs must be deleted (0 consumers of CAMn (30p), issue 1342)",
+            (vstack_src.root() / "cambox" / "src" / "publish_30p.rs").exists(),
+            "the pinned program has a 30p publisher again (0 consumers of CAMn (30p), issue 1342)",
         )
 
     def test_lib_and_main_carry_no_publish_30p_reference(self):
         for rel in ("src/lib.rs", "src/main.rs"):
-            text = _read(os.path.join(REPO, rel))
+            text = vstack_src.cambox(rel)
             self.assertNotRegex(
                 text, r"publish_30p|PUBLISH_30P|publish-30p", f"{rel} still references the 30p publisher"
             )

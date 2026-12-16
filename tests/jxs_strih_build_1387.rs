@@ -130,7 +130,7 @@ fn the_crates_the_obs_build_links_never_depend_on_the_appliance() {
         "jxs/sys/Cargo.toml",
         "rig/core/Cargo.toml",
     ] {
-        let text = vstack::read(manifest);
+        let text = vstack::ffi_read(manifest);
         let dep = text.lines().map(str::trim_start).find(|l| {
             l.starts_with("camera-box =")
                 || l.starts_with("camera-box.")

@@ -42,7 +42,7 @@ fn capture_rate_defect_grep_pattern_is_the_exact_656_signal() {
     assert_eq!(out.trim(), "#656 capture-delivery-rate DEFECTIVE");
 }
 
-/// The pattern must actually MATCH the real WARN line src/main.rs's capture loop emits
+/// The pattern must actually MATCH the real WARN line vstack:cambox/src/main.rs's capture loop emits
 /// (vstack:av/capture/src/capture_rate_health.rs's message, verbatim shape).
 #[test]
 fn capture_rate_defect_grep_pattern_matches_the_real_warn_line() {

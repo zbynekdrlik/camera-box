@@ -97,7 +97,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$HERE/lib/cambox-egress-pacing.sh"
 # #1141: the head-end OPTICAL blur/shutter fail-fast — reads the source box's rough= capture
 # telemetry (the #216 slow-shutter class the capture-RATE gate above is blind to). Sourced-lib
-# invoked with ONE call line below (the #675 pattern), pinned to src/optical_preflight.rs by
+# invoked with ONE call line below (the #675 pattern), pinned to vstack:cambox/src/optical_preflight.rs by
 # tests/harness_optical_preflight_1141.rs. shellcheck source=scripts/lib/optical-preflight.sh
 . "$HERE/lib/optical-preflight.sh"
 # #675: cleanup()'s cam1/cam3/cam4/cam2 `systemctl restart camera-box` restore used to
@@ -397,7 +397,7 @@ IMAG_OFFLINE_ACK_REASON="$(cambox_offline_ack_reason "imag")"
 # (right after a fresh OBS start) can measure a real, transient warm-up dip that is not a
 # regression; a settle-adaptive PHASE (bounded by a wall budget) absorbs however many leading
 # windows it actually takes, then the same strict windows as before must all pass. The pure
-# decision lives here so classify() itself (src/render_budget.rs) stays untouched/strict.
+# decision lives here so classify() itself (vstack:cambox/src/render_budget.rs) stays untouched/strict.
 # shellcheck source=scripts/lib/render-health-warmup.sh
 . "$HERE/lib/render-health-warmup.sh"
 # issue 1091 (issue 771 point 3): synchronous MV-fps floor preflight — read each OBS box's newest
@@ -727,7 +727,7 @@ camera_secondary_burn_run_id() {
 # SOURCE-camera role THIS run ($CAMERA_NAME, resolved via CAM= at the top; NEVER cam2 — see
 # camera_strih_route()'s own doc). The ids are already mutually distinct and already read
 # INDEPENDENTLY by recording-verdict's full-chain verdict (CAMERA_UNDER_TEST_NODES,
-# src/bin/recording-verdict.rs) — deploying the resolved camera under the id that matches its
+# vstack:cambox/src/bin/recording-verdict.rs) — deploying the resolved camera under the id that matches its
 # OWN role below, and leaving the other ids at their own (never-deployed-this-run, so
 # never-present) defaults, is all that's needed. No recording-verdict changes: every
 # `--burn-cam1-run-id "$BURN_CAM1_RUN_ID"` call site elsewhere in this script stays untouched
@@ -2896,7 +2896,7 @@ echo "[2/8] $CAMERA_NAME (${CAM1_IP}) — probe-featured camera-box with the #17
 # #668: deploy under a TRANSIENT systemd-run unit (Restart=on-failure), not a bare `nohup ... &`.
 # A bare nohup'd process has NOTHING watching it — when a real #656/#663 self-heal fires mid-test
 # on this SOURCE camera (it exits(77) BY DESIGN, expecting systemd's Restart=always to bring it
-# back — src/capture_rate_selfheal.rs), the ad-hoc nohup'd burn process just dies for the rest of
+# back — vstack:cambox/src/capture_rate_selfheal.rs), the ad-hoc nohup'd burn process just dies for the rest of
 # the recording window, silently losing this camera's digital-burn measurement (live evidence,
 # #668: RUN_ID 1783724370 — cam1's burn ids stopped dead at id 4738 the instant the self-heal's
 # USB reset exited it, ~290s before the recording ended). Wrapping it in a transient unit with
@@ -4719,7 +4719,7 @@ fi
 
 # [5b/8] #707 B1 (freeze+jump discriminator, SECOND prong) — arm a lightweight per-cambox TCP-to-
 # strih + NIC-counter sampler for the WHOLE [5/8]->[7/8] recording window (stopped + harvested in
-# [7c/8] below). Prong 1 (the box-side emit_rate_ring 1s WARN, src/emit_rate_ring.rs) answers "did
+# [7c/8] below). Prong 1 (the box-side emit_rate_ring 1s WARN, vstack:cambox/src/emit_rate_ring.rs) answers "did
 # the box's OWN emit path dip during the freeze?"; THIS answers "did the box->strih LINK stall at
 # the same instant?" — a ballooning Send-Q / retransmit spike / NIC error+drop increment. On the
 # next ~2.7s FREEZE the two prongs' CSVs discriminate the unnamed final layer: transport spike ->
@@ -5222,7 +5222,7 @@ if [ "${ALL_CAMBOX:-0}" = "1" ]; then
 fi
 
 # #359: an UNCONDITIONAL early kill is still wrong -- frame-probe writes the ground-truth CSV
-# ONLY on a clean self-exit or a graceful shutdown (src/probe/run.rs); the old unconditional
+# ONLY on a clean self-exit or a graceful shutdown (vstack:cambox/src/probe/run.rs); the old unconditional
 # `pkill -x frame-probe` here fired at ~DURATION, BEFORE the painter's own
 # DURATION+PAINTER_PRE_RECORD_SLACK_SECS self-exit deadline, so it never wrote a fresh CSV and a
 # STALE leftover got pulled → a fake catastrophic FAIL (run 354002). That history is why this
@@ -6081,7 +6081,7 @@ export RUST_LOG="${RUST_LOG:-info}"
 # bash -c body: $0=verdict binary (absolute), $1=marker path, $2.. = verdict args. The
 # single-quoted body is expanded by the INNER bash (SC2016 is expected here), and every
 # path is passed as an argument (no string interpolation), so a path with spaces/quotes is
-# safe. The verdict binary comes from $PROBE_BIN_DIR (target/release for a local build, or
+# safe. The verdict binary comes from $PROBE_BIN_DIR (target/release = the pinned release, or
 # the downloaded CI probe-tools artifact when USE_PREBUILT_PROBE_DIR is set, #133) —
 # resolved to an absolute path so the inner bash can run it without a cwd assumption.
 VERDICT_BIN="$(cd "$PROBE_BIN_DIR" && pwd)/recording-verdict"

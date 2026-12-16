@@ -32,7 +32,7 @@ const OBS_INTERNAL: &str = "vendor/obs-studio/libobs/obs-internal.h";
 #[test]
 fn graphics_loop_emits_the_program_render_audit_line() {
     let src = read(OBS_VIDEO);
-    // The exact format string the parser (`src/program_render_audit.rs`) and any future forensic
+    // The exact format string the parser (`vstack:cambox/src/program_render_audit.rs`) and any future forensic
     // consumer read. Mirror it byte-identically in the parser if this ever changes.
     assert!(
         src.contains(

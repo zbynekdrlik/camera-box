@@ -1,5 +1,5 @@
 //! #1179 — the painter-side `--display-mode WxH@RR` override is merged on frame-probe
-//! (`src/bin/frame-probe.rs` + `src/painter_mode.rs`, the 2560x1080@100 experiment from issue 881),
+//! (`vstack:cambox/src/bin/frame-probe.rs` + `vstack:cambox/src/painter_mode.rs`, the 2560x1080@100 experiment from issue 881),
 //! but the E2E harness (`scripts/recording-e2e.sh`) launches every painter it manages with a
 //! hard-coded `nohup /tmp/frame-probe --paint-only …` invocation that carries NO `--display-mode`,
 //! so `PAINTER_DISPLAY_MODE=… bash scripts/recording-e2e.sh …` cannot run a full sweep at the

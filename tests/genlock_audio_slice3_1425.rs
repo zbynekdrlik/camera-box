@@ -10,12 +10,12 @@
 //! - the floor define and `FLOOR_MS` are 0, the reset log names it as a dynamic start;
 //! - the absolute target, its offset store, its rule switch and its UNREACHABLE fallback (a runtime
 //!   re-latch of the setpoint) are gone from asrc-compensator.{h,c}, obs-source.c, obs-audio.c and
-//!   `src/asrc_bench.rs`; the arrival basis captures the depth at lock, the placement bases 0;
+//!   `vstack:cambox/src/asrc_bench.rs`; the arrival basis captures the depth at lock, the placement bases 0;
 //! - the floor-sized band (its error, its reach, its nominal base) is gone with the target it served;
 //! - the #786 launch gates no longer call a clean draw 85 ms, nor a high draw an A/V fault.
 //!
-//! The behaviour is pinned by the benches (`src/asrc_bench.rs`
-//! `an_arrival_source_holds_its_depth_at_lock_and_never_walks_1425`, `src/asrc_stamp_bench.rs`
+//! The behaviour is pinned by the benches (`vstack:cambox/src/asrc_bench.rs`
+//! `an_arrival_source_holds_its_depth_at_lock_and_never_walks_1425`, `vstack:cambox/src/asrc_stamp_bench.rs`
 //! `the_arrival_servo_keeps_the_av_it_locked_at_1425`); this file pins the TEXT.
 //!
 //! Std-only: `CARGO_MANIFEST_DIR=<wt> rustc --edition 2021 --test tests/genlock_audio_slice3_1425.rs`.

@@ -13,7 +13,7 @@
 //!      mechanism (the owner rejected static per-box preview config — camboxes have no
 //!      keyboard/mouse and the monitor moves between cameras during an event) in favor of an
 //!      UNCONDITIONAL, fleet-wide default baked into the binary itself
-//!      (`DEFAULT_DISPLAY_SOURCE` in `src/main.rs`). ExecStart is back to being the exact
+//!      (`DEFAULT_DISPLAY_SOURCE` in `vstack:cambox/src/main.rs`). ExecStart is back to being the exact
 //!      canonical PLAIN line, on every box, with zero exceptions.
 //!   3. Fail-loud posture (script-failure-policy) — `set -euo pipefail`; hard-exit non-zero on
 //!      binary/NDI/ALSA/dantesync install failure instead of warn-and-continue.
@@ -32,6 +32,9 @@
 //! exit-0-on-missing-NDI); GREEN after.
 
 use std::path::PathBuf;
+
+#[path = "support/vstack.rs"]
+mod vstack;
 
 const SCRIPT: &str = "scripts/setup-device.sh";
 const USB_SCRIPT: &str = "scripts/create-usb-linux.sh";
@@ -147,7 +150,7 @@ fn setup_device_execstart_is_canonical_plain_unconditionally() {
     // --display flag into ExecStart is GONE -- the owner rejected the whole per-box-config
     // approach (camboxes have no keyboard/mouse; the preview monitor moves between cameras during
     // an event). The HDMI cameraman preview is now UNCONDITIONAL and fleet-wide, baked into the
-    // binary's own default (DEFAULT_DISPLAY_SOURCE in src/main.rs) -- ExecStart is the exact
+    // binary's own default (DEFAULT_DISPLAY_SOURCE in vstack:cambox/src/main.rs) -- ExecStart is the exact
     // canonical PLAIN line on EVERY box, no exceptions, no per-cam variance, no table lookup.
     let body = read_script();
     assert!(
@@ -1168,4 +1171,28 @@ fn setup_device_takes_its_nic_values_from_dstacks_standard_1577() {
             "1577: setup-device.sh must not carry its own NIC value `{banned}` -- dstack's standard owns it"
         );
     }
+}
+
+/// Issue 1539 + 1599: the capture program discards a full receive queue packet by packet, and its limit
+/// covers a queue of exactly this size. The program lives in vstack, whose test holds the limit to the
+/// number written there, so the queue the boxes get and that number must stay the same.
+#[test]
+fn the_receive_queue_size_is_the_one_the_pinned_program_covers_1539() {
+    let sizes: Vec<String> = read_script()
+        .lines()
+        .filter_map(|l| l.strip_prefix("net.core.rmem_default = "))
+        .map(str::to_string)
+        .collect();
+    assert_eq!(sizes, ["1048576"], "{SCRIPT}: one net.core.rmem_default");
+
+    let receiver = vstack::cambox("src/intercom/receiver.rs");
+    let covered: Vec<String> = receiver
+        .lines()
+        .filter_map(|l| l.trim().strip_prefix("let queue_bytes: usize = "))
+        .map(|v| v.trim_end_matches(';').replace('_', ""))
+        .collect();
+    assert_eq!(
+        covered, sizes,
+        "the queue the pinned program's limit covers"
+    );
 }

@@ -226,7 +226,7 @@ def _find_verdict_bin(explicit: "str | None") -> str:
     sys.exit(
         "ERROR: obs-watchdog-gate binary not found. "
         "Pass --verdict-bin, set OBS_WATCHDOG_GATE_BIN, or set PROBE_BIN_DIR. "
-        "To build: cargo build --release --bin obs-watchdog-gate  # airuleset:build-ok"
+        "It is in the pinned vstack release: . scripts/lib/capture-release.sh && capture_release_fetch . probe target/release"
     )
 
 
