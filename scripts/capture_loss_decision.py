@@ -34,6 +34,9 @@ less than SETTLE_S after `run_start` never becomes a base -- the next pass takes
 CLI (the watchdog's I/O stays in bash):
   analyze --cam C --reachable 0|1 --now EPOCH [--base-run R --base-lost N --base-dropped N
           --base-corrupted N --base-epoch EPOCH]    the page body on stdin -> key=value lines
+  sample --cam C                                    the page body on stdin -> the camera's frame counter
+                                                    and the time it last moved, for the cadence pager
+                                                    (scripts/cadence-alert-watchdog.sh, issue 1567)
   roster                                            `camN|<dev1 address>` per layout camera of
                                                     both venues (dantesync_fleet.camera_rows)
 """
@@ -140,6 +143,25 @@ def decide(cam: str, doc, base, now: int) -> dict:
     return out
 
 
+def frame_sample(cam: str, doc) -> dict:
+    """DOC -> {state, run, frames, epoch, why}: `capture_frames` and `capture_window_at`, the two values
+    camera-box writes at the same 5-s fold (`read_at` is the moment of the request, up to 5 s later).
+    state: OK / SETTLING (the first SETTLE_S of a run) / NO_WINDOW (nothing captured yet) / INVALID."""
+    out = {"state": "INVALID", "run": "", "frames": "", "epoch": "", "why": ""}
+    reading = _reading(cam, doc)
+    if isinstance(reading, str):
+        return {**out, "why": reading}
+    frames, at = _count(doc.get("capture_frames")), doc.get("capture_window_at", "")
+    if at is None:
+        return {**out, "state": "NO_WINDOW"}
+    epoch = _utc_epoch(at)
+    if frames is None or epoch is None:
+        return {**out, "why": "no usable capture_frames / capture_window_at"}
+    if settling(doc):
+        return {**out, "state": "SETTLING"}
+    return {**out, "state": "OK", "run": reading[0], "frames": frames, "epoch": epoch}
+
+
 def roster() -> list:
     """`camN|<dev1 address>` for every camera a venue fact file lists, both venues (the one reader:
     scripts/dantesync_fleet.py camera_rows). Raises on a broken fact, like that reader."""
@@ -165,6 +187,7 @@ def main(argv=None) -> int:
     a.add_argument("--now", type=int, required=True)
     for k in ("run", "lost", "dropped", "corrupted", "epoch"):
         a.add_argument(f"--base-{k}", default="")
+    sub.add_parser("sample").add_argument("--cam", required=True)
     sub.add_parser("roster")
     args = ap.parse_args(argv)
     if args.cmd == "roster":
@@ -172,11 +195,15 @@ def main(argv=None) -> int:
             print(line)
         return 0
     doc = None
-    if args.reachable:
+    if args.cmd == "sample" or args.reachable:
         try:
             doc = json.loads(sys.stdin.read())
         except ValueError:
             doc = "unparsable"
+    if args.cmd == "sample":
+        for k, v in frame_sample(args.cam, doc).items():
+            print(f"{k}={v}")
+        return 0
     base = None
     if args.base_run or args.base_epoch:
         base = {"run": args.base_run, "epoch": _int_or_none(args.base_epoch)}

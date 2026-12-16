@@ -10,6 +10,7 @@ paths:
   - "scripts/capture_loss_decision.py"
   - "tests/python/test_capture_loss_watchdog_1592.py"
   - "systemd/capture-loss-alert-watchdog.*"
+  - "scripts/cadence-alert-watchdog.sh"
 ---
 
 # The cambox video counters endpoint `:8896/video.json` (issue 1540 slice 2)
@@ -87,6 +88,9 @@ served only loss counters, so nothing outside the box could tell. Top-level keys
   `systemd/capture-loss-alert-watchdog.*` (10-min timer, on the watchdog roster); install runbook in its
   README. The counters are CUMULATIVE since the camera-box start, so only the step between two reads
   is graded (the quality-gated-input rule of `watchdog-notify-dedup.md`).
+- **The dev1 wrong-cadence pager** `scripts/cadence-alert-watchdog.sh` (issue 1567, `cadence-watchdog.md`):
+  every 5 min, `capture_frames` over `capture_window_at` (both written at the same 5-s fold) through
+  `capture_loss_decision.py sample`. Never divide by `read_at`: it is the moment of the request.
 - **`capture_lost` alone never pages** (the lane review): it adds `max(0, sent - captured)` per window,
   and a healthy free-running camera slower than the genlock grid emits one starvation repeat per slot
   crossing (~every 17 min, `capture-phase-tracker.md`). 12.12: cam7 read 2 lost, 0 dropped, 0 corrupted

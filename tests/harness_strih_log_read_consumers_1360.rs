@@ -1,7 +1,7 @@
 //! issue 1360 part 2 — the REMAINING strih OBS-log readers onto the ONE platform-resolved reader
-//! (`scripts/lib/strih-log-read.sh`): the dev1 watchdogs
-//! `frozen-input-alert` (`probe_received`) and `asio-starve-alert` (`fetch_box_log`),
-//! plus the opt-in `[4g/8]` pre-record calibration in `recording-e2e.sh`.
+//! (`scripts/lib/strih-log-read.sh`): the dev1 watchdogs `frozen-input-alert`
+//! (`probe_received`) and `asio-starve-alert` (`fetch_box_log`), plus
+//! the opt-in `[4g/8]` pre-record calibration in `recording-e2e.sh`.
 //!
 //! Root cause: each still built ONLY the Windows `gc (gci $env:APPDATA\obs-studio\logs\*.txt …)
 //! -Tail N` PowerShell read, so against the Linux strih-snv notebook (10.77.9.202, production strih
@@ -244,15 +244,12 @@ fn a_failed_strih_lx_read_stays_empty_and_never_aborts_1360() {
 #[test]
 fn windows_boxes_keep_their_powershell_read_1360() {
     // a Windows fleet box: resolume-snv (stream-snv runs the Linux stream role since issue 1462)
-    for (script, call) in [(
-        "scripts/asio-starve-alert-watchdog.sh",
-        "fetch_box_log resolume.lan",
-    )] {
-        let o = run_case(&format!(
-            "export STUB_WIN_OUT=WIN-TAIL-TEXT\nset --\n. \"$R/{script}\"\nset +e\necho 'OUT<<'\n{call}\necho '>>OUT'"
-        ));
-        assert_windows_read_kept(&o, script, "WIN-TAIL-TEXT");
-    }
+    let script = "scripts/asio-starve-alert-watchdog.sh";
+    let o = run_case(&format!(
+        "export STUB_WIN_OUT=WIN-TAIL-TEXT\nset --\n. \"$R/{script}\"\nset +e\necho 'OUT<<'\n\
+         fetch_box_log resolume.lan\necho '>>OUT'"
+    ));
+    assert_windows_read_kept(&o, script, "WIN-TAIL-TEXT");
     let o = run_case(
         "export STUB_WIN_OUT=\"09:00:00.000: genlock-fifo audit 'NDI cam1': received=77 x WIN-TAIL-TEXT\"\n\
          set --\n. \"$R/scripts/frozen-input-alert-watchdog.sh\"\nset +e\necho 'OUT<<'\n\
@@ -263,23 +260,19 @@ fn windows_boxes_keep_their_powershell_read_1360() {
 
 #[test]
 fn probe_cmd_seams_still_override_the_strih_lx_read_1360() {
-    for (script, var, call) in [(
-        "scripts/asio-starve-alert-watchdog.sh",
-        "ASIO_STARVE_PROBE_CMD",
-        snv("fetch_box_log @STRIH_SNV@"),
-    )] {
-        let o = run_case(&format!(
-            "printf '#!/usr/bin/env bash\\necho SEAM-READ\\n' > \"$T/bin/seam\"\nchmod +x \"$T/bin/seam\"\n\
-             export {var}=seam\nset --\n. \"$R/{script}\"\nset +e\necho 'OUT<<'\n{call}\necho '>>OUT'"
-        ));
-        assert_done(&o, script);
-        assert!(
-            has_line(&out_block(&o), "SEAM-READ") && !o.log.contains("SSHPASS:"),
-            "{script}: the {var} dry-run/fixture seam must still replace the whole read: {}\n{}",
-            o.stdout,
-            o.log
-        );
-    }
+    let script = "scripts/asio-starve-alert-watchdog.sh";
+    let call = snv("fetch_box_log @STRIH_SNV@");
+    let o = run_case(&format!(
+        "printf '#!/usr/bin/env bash\\necho SEAM-READ\\n' > \"$T/bin/seam\"\nchmod +x \"$T/bin/seam\"\n\
+         export ASIO_STARVE_PROBE_CMD=seam\nset --\n. \"$R/{script}\"\nset +e\necho 'OUT<<'\n{call}\necho '>>OUT'"
+    ));
+    assert_done(&o, script);
+    assert!(
+        has_line(&out_block(&o), "SEAM-READ") && !o.log.contains("SSHPASS:"),
+        "{script}: the dry-run/fixture seam must still replace the whole read: {}\n{}",
+        o.stdout,
+        o.log
+    );
 }
 
 // ---------------------------------------------------------------------------------------------
