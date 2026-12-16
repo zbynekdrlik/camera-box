@@ -190,6 +190,7 @@ now = "--now" in sys.argv; quiet = "--quiet" in sys.argv
 if verb not in ("is-enabled", "is-active"):
     open(st + "/log", "a").write("systemctl " + " ".join(sys.argv[1:]) + "\n")
 rc = 0
+if verb == os.environ.get("FAKE_FAIL_VERB"): sys.exit(1)
 for n in names or [""]:
     s = u.setdefault(n, {"enabled": "not-found", "active": "inactive"}) if n else None
     if verb in ("is-enabled", "is-active"):
@@ -397,6 +398,23 @@ def test_a_dsync_upgrade_on_a_read_only_box_stops_the_old_one_before_the_window_
     log = box.log()
     stop, close = log.index("systemctl stop dsync"), log.index("mount -o remount,ro /")
     assert log.index("mount -o remount,rw /") < stop < close < log.index("systemctl restart dsync"), log
+
+
+def test_a_dsync_upgrade_that_fails_half_way_closes_the_window_and_the_clock_runs_again(tmp_path):
+    """issue 1615: the new binary is in place, the next step fails; the old dsync still holds its file."""
+    box = FakeBox(tmp_path)
+    box.hand_install()
+    box.path(FILES[0]).write_text("#!/bin/bash\necho dantesync 1.0.0\n")
+    box.read_only()
+    (box.state / "ro-held-by").write_text("dsync")
+    units = json.loads((box.state / "units.json").read_text())
+    units["dsync"]["enabled"] = "disabled"
+    (box.state / "units.json").write_text(json.dumps(units))
+    r = box.run("apply", FAKE_FAIL_VERB="enable")
+    assert r.returncode == 1, r.stdout + r.stderr
+    assert (box.state / "root-options").read_text().startswith("ro"), "the root was left writable"
+    assert V.starts_outside_the_window(box.log()), box.log()
+    assert "systemctl start dsync" in box.log(), "the box was left without a clock"
 
 
 def test_a_failed_dsync_install_closes_its_window(tmp_path):

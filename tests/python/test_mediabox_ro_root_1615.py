@@ -53,11 +53,13 @@ class Box:
         (self.state / "log").write_text("")
         (self.state / "root-options").write_text("rw,relatime\n")
         (self.state / "mounts").write_text("")
+        (self.state / "tmp-type").write_text("tmpfs\n")
         self.put("systemctl", f"#!{sys.executable}\n{SYSTEMCTL}")
         self.put("mount", f'#!/bin/bash\nif [ "$1" = --bind ]; then echo "$2 $3" >>"$FAKE_STATE/mounts"; exit 0; fi\n'
                           f'exec "{self.stub}/remount" "$@"\n')
         self.put("remount", f"#!{sys.executable}\n{V.RO_MOUNT}")
         self.put("findmnt", '#!/bin/bash\ncase "$*" in *"OPTIONS /") cat "$FAKE_STATE/root-options" ;;\n'
+                            '*" /tmp") cat "$FAKE_STATE/tmp-type" ;;\n'
                             f'*var/log/journal) echo {journal} ;;\n*) grep -q " ${{@: -1}}$" "$FAKE_STATE/mounts" && echo ext4 ;; esac\n')
         self.put("mountpoint", '#!/bin/bash\ngrep -q " $2$" "$FAKE_STATE/mounts"\n')
         for n, body in (("id", "echo 0"), ("hostname", "echo besiedka-test"), ("sync", "exit 0"), ("chown", "exit 0")):
@@ -185,3 +187,32 @@ def test_the_cli_takes_only_a_plain_media_box(box, why):
     assert r.returncode == 2 and why in r.stderr
     r = subprocess.run([str(CLI), "--plan", "--box", "mediabox-besiedka-snv"], capture_output=True, text=True)
     assert r.returncode == 0 and "_mr_mode=apply" in r.stdout
+
+
+def test_a_box_whose_tmp_is_on_the_disk_is_refused(tmp_path):
+    box = Box(tmp_path)
+    (box.state / "tmp-type").write_text("")
+    r = box.run("apply")
+    assert r.returncode == 1 and "/tmp" in r.stderr
+    assert (box.root / "etc/fstab").read_text() == FSTAB and box.log() == []
+
+
+def test_a_damaged_partition_mounted_read_only_still_gives_the_services_a_place(tmp_path):
+    box = Box(tmp_path)
+    assert box.run("apply").returncode == 0
+    (box.root / "var/log/journal").chmod(0o555)
+    try:
+        r = box.keep()
+    finally:
+        (box.root / "var/log/journal").chmod(0o755)
+    assert r.returncode == 0 and "forgotten at the next boot" in r.stderr, r.stderr
+    assert (box.root / "run/mediabox-keep/etc-vstack/vdisplay.json").read_text() == "picked\n"
+
+
+def test_one_directory_that_cannot_be_bound_does_not_take_the_others_down(tmp_path):
+    box = Box(tmp_path)
+    assert box.run("apply").returncode == 0
+    (box.root / "var/lib/vdisplay").rmdir()
+    r = box.keep()
+    assert r.returncode == 1 and "/var/lib/vdisplay" in r.stderr
+    assert "/var/lib/dlisten" in (box.state / "mounts").read_text()

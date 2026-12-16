@@ -493,6 +493,23 @@ def test_a_root_that_stays_writable_is_named_and_a_failed_install_closes_its_win
     assert "systemctl restart vdisplay.service" not in box.log()
 
 
+def test_an_upgrade_that_fails_half_way_still_closes_the_window_and_the_program_runs_again(tmp_path):
+    """issue 1615: the new binary is in place, the unit's download fails; the old program still holds its file."""
+    box = V.Box(tmp_path / "box")
+    cli = V.Cli(tmp_path / "cli", box)
+    assert cli.run(*V.APPLY, mirror=cli.mirror()).returncode == 0
+    box.path("usr/local/bin/vdisplay").write_text("old\n")
+    box.path("etc/systemd/system/vdisplay.service").write_text("old\n")
+    (box.state / "ro-held-by").write_text("vdisplay.service")
+    box.read_only_held()
+    again = V.Cli(tmp_path / "again", box)
+    r = again.run(*V.APPLY, mirror=again.mirror(unit=False))
+    assert r.returncode == 1 and "the unit was not installed" in r.stdout
+    assert (box.state / "root-options").read_text().startswith("ro"), "the root was left writable"
+    assert "vdisplay.service" in json.loads((box.state / "units.json").read_text())["active"], "left stopped"
+    assert V.starts_outside_the_window(box.log()), box.log()
+
+
 def test_a_connector_the_box_lacks_is_refused_naming_its_connectors(tmp_path):
     box = V.Box(tmp_path / "box")
     cli = V.Cli(tmp_path / "cli", box)

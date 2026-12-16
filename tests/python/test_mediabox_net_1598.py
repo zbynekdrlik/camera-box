@@ -401,6 +401,17 @@ def test_unreadable_generated_files_are_never_applied(tmp_path):
     assert box.files() == before and box.on_lan() and not box.armed()
 
 
+def test_a_read_only_root_is_refused_before_any_write(tmp_path):
+    """issue 1615: the change, its rollback and its boot unit all write /etc and /var; a person opens the root first."""
+    box = FakeBox(tmp_path)
+    (box.stub / "findmnt").write_text("#!/bin/bash\necho ro,relatime\n")
+    (box.stub / "findmnt").chmod(0o755)
+    before = box.files()
+    r = box.run("apply")
+    assert r.returncode == 1 and "read-only" in r.stderr and "remount,rw" in r.stderr, r.stdout + r.stderr
+    assert box.files() == before and not box.path("var/lib/mediabox-net").exists()
+
+
 def test_a_failed_generate_restores_and_stops(tmp_path):
     box = FakeBox(tmp_path, lan=LIVE_LAN)
     before = box.files()
