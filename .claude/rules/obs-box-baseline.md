@@ -234,7 +234,7 @@ strih-pp, 25.10.2026: OBS came up 48 s before dsync (the PP date master) stepped
   touching nothing, when it is older; roll the box with `dantesync-fleet-upgrade.sh`. An unreadable
   version is a named WARN; no binary yet (a fresh box) needs no read.
 - **The worst case is a 120 s black boot, not 30 s.** dsync waits for its pinned `--interface` NIC
-  BEFORE its 30 s READY bound starts (v1.35.2 `src/main.rs`: the pinned wait at ~717, the ReadyGate at
+  BEFORE its 30 s READY bound starts (v1.35.2 `vstack:cambox/src/main.rs`: the pinned wait at ~717, the ReadyGate at
   ~871), and that wait is unbounded. A rig NIC that never appears (a missing cable, an unauthorized
   Thunderbolt NIC, stream-snv's renamed USB `rig0`) leaves lightdm waiting until `TimeoutStartSec=120`;
   `Wants=` then lets it start, and systemd restarts dsync every ~125 s while the NIC stays away.

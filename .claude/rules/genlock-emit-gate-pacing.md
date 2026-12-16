@@ -1,8 +1,6 @@
 ---
 paths:
-  - "src/dupe_decimation/**"
-  - "src/genlock_pacing.rs"
-  - "src/emit_skip_log.rs"
+  - "scripts/lib/capture-rate-guard.sh"
 ---
 
 # Cam-box capture→emit genlock pacing (the #707/#889/#1111 gate)
@@ -11,7 +9,7 @@ The cam box captures faster than 60 (ShadowCast free-runs ~61–64 fps) and DECI
 wall-clock 60 fps grid before NDI-emitting to the strih genlock-FIFO. Four cooperating pieces,
 all pure `cfg(target_os="linux")` logic (NOT probe-gated → `cargo test --lib`):
 
-The pacing GATE math lives in its own crate-root module `src/genlock_pacing.rs` (issue 1113 —
+The pacing GATE math lives in its own crate-root module `vstack:cambox/src/genlock_pacing.rs` (issue 1113 —
 extracted verbatim out of the then-2555-line `ndi.rs`), gated `#[cfg(target_os="linux")]` in
 lock-step with `ndi`. Gotcha when you move doc-commented code between modules like this: BARE-name
 intra-doc links (`[`next_boundary_100ns`]`) that resolved inside `ndi.rs` BREAK in the new module —
@@ -550,7 +548,7 @@ cam1 vs 19–21 on cam2/3/4) → depth 1→8→1 → converge_shed → the prese
 live evidence closing the chain: PTP LOCK everywhere + 0 dantesync steps (clock ruled out).
 
 The fix — replace the rate gate with a REGIME-INDEPENDENT "live capture takt" signal so the
-empty-queue fill fires in BOTH wander directions (`src/dupe_decimation/gate.rs`,
+empty-queue fill fires in BOTH wander directions (`vstack:cambox/src/dupe_decimation/gate.rs`,
 `apply_starvation_fill`'s Emit-arm gate):
 - **`has_live_capture_takt()` = `takt_ema_interval_ns != 0`, replacing `sustained_under_rate()`.**
   The gate becomes `!copy && !queue_had_frame && has_live_capture_takt() && !converging_deep_backlog

@@ -224,7 +224,7 @@ def thdn_segmented(samples, sample_rate, test_freq, seg_s=1.0, skip_s=1.0, n_seg
     search (_estimate_peak_freq), then (2) finds a coherent sub-window near that estimate and
     measures THD+N in it exactly like thdn_corrected() does, per segment.
 
-    A real ASRC servo (RealtimeAsrcCompensator, src/asrc_bench.rs) slew-limits its target to
+    A real ASRC servo (RealtimeAsrcCompensator, vstack:cambox/src/asrc_bench.rs) slew-limits its target to
     <=5ppm/s, so any segment much shorter than a second sees an almost-constant local ppm -- this
     is what makes per-segment coherent analysis valid for a realistic walk, unlike a single
     whole-file window (which would need ONE true_freq for the entire signal).

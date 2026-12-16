@@ -3,7 +3,7 @@
 applied over the OBS WebSocket, with the calibrated absolute value PERSISTED.
 
 What is landed vs what this adds:
-  - MEASUREMENT (PR #397): `recording-verdict --av-sync` (src/bin/recording-verdict.rs) decodes
+  - MEASUREMENT (PR #397): `recording-verdict --av-sync` (vstack:cambox/src/bin/recording-verdict.rs) decodes
     the cam2 QPSK marker + audio track and prints a JSON with a top-level `av_offset_ms` field.
     The sign+clamp controller math it documents is ALREADY the pure Tier-0 kernel
     `camera_box::qpsk_marker::required_delay_ms` (vstack:av/marker/src/qpsk_marker.rs) — already locked by its own
@@ -247,7 +247,7 @@ def split_av_correction(
     NO actuator. So: the whole-frame part goes to the pin (always phase-snapped so the ceil-hold is
     deterministic), and the sub-frame remainder goes to the audio sync offset (sample-fine).
 
-    Sign convention (matches src/av_window.rs + required_delay_ms):
+    Sign convention (matches vstack:cambox/src/av_window.rs + required_delay_ms):
       residual_ms = video_time - audio_time; residual > 0 => video LAGS audio.
       * VIDEO PIN: residual > 0 => REDUCE the pin (video presented earlier).
           frames    = round(gain * residual / frame_ms)          (whole frames only)
@@ -326,7 +326,7 @@ def split_av_correction(
 def offset_from_verdict_json(path: str) -> float:
     """Read the measured `av_offset_ms` from a `recording-verdict --av-sync` JSON.
 
-    This is the ACTUAL top-level field `run_av_sync` (src/bin/recording-verdict.rs) prints — not
+    This is the ACTUAL top-level field `run_av_sync` (vstack:cambox/src/bin/recording-verdict.rs) prints — not
     nested under an "av_sync" key. Fails LOUD (SystemExit) if the field is missing or null: an
     unresolved measurement must never silently be treated as a zero offset.
     """

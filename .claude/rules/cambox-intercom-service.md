@@ -8,7 +8,6 @@ paths:
   - "scripts/lib/cambox-intercom-release.sh"
   - "scripts/cambox-intercom-*.pin"
   - "scripts/lib/rig-test-feed.sh"
-  - "src/intercom_target.rs"
   - "tests/python/cambox_intercom_fakes_1566.py"
   - "tests/python/test_cambox_intercom*_1566.py"
 ---

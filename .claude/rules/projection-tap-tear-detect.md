@@ -1,11 +1,6 @@
 ---
 paths:
-  - "src/tear_detect.rs"
-  - "src/aux_tick.rs"
-  - "tests/tear_detect_781.rs"
-  - "tests/tear_detect_torn_fixture_1196.rs"
-  - "tests/aux_tick_fixture_decode_1196.rs"
-  - "tests/fixtures/tear-781/**"
+  - "tests/harness_imag_tearfix_1146.rs"
 ---
 
 # Projection-tap scanout-TEAR detector (issue 781/1196) — LIVE gate; the AUX SINGLE-MARK cross-band is the operative signal (the primary band is blind)
@@ -27,7 +22,7 @@ The painted content is cam2's optical **dual-QR Vernier**: LEFT QR = latest EVEN
 ODD tick, so a HEALTHY captured frame carries exactly two cam2-optical payloads whose `frame_id`s are
 adjacent (`max-min == 1` = `VERNIER_MAX_SPREAD`). The ticket's tear ("halves of two consecutive ticks
 in one frame") generalizes to: a captured frame whose optical span is `> 1` carried ≥2 paint
-GENERATIONS = a scanout tear. `src/tear_detect.rs` is the pure classifier (span → torn),
+GENERATIONS = a scanout tear. `vstack:cambox/src/tear_detect.rs` is the pure classifier (span → torn),
 consumed by the `all_cambox_continuity.tear` block in `recording-verdict.rs`.
 
 **Measured across 5 real `stream-partial-*.json` (~48k frames): the per-frame optical span is
@@ -47,7 +42,7 @@ Approach 1 of the design synthesis on that ticket):
 
 - **Painter:** `paint_one_frame`'s dual-QR branch additionally blits two SMALL (~210px,
   payload-minimal) QRs into the burn-free bottom gaps — geometry in the pure crate-root
-  `src/aux_tick.rs`. **Positions since issue 1270 (de-confliction): BOTH marks are CO-LOCATED in
+  `vstack:cambox/src/aux_tick.rs`. **Positions since issue 1270 (de-confliction): BOTH marks are CO-LOCATED in
   the RIGHT gap `[1120,1578)` — even x[1137,1347), odd x[1351,1561), y[745,955) at the rig
   1920×1080/700/24 layout** (was one-per-gap, even x[466,676) / odd x[1224,1434), before 1270; see
   the SATURATED section at the bottom for why co-location is forced). Machine-proven disjoint from
@@ -57,7 +52,7 @@ Approach 1 of the design synthesis on that ticket):
   (`vernier_ids`), reserved run_id `recording_latency::AUX_TICK_RUN_ID` (911013), `gen_ts_ns = 0`
   (constant → the settled aux mark is byte-identical across ticks by construction, the #854
   property with zero state). Pinned by `both_aux_marks_clear_the_imag_burn_zone_1270` +
-  `canonical_rects_are_the_design_values` in `src/aux_tick.rs` (the former replaced the pre-1270
+  `canonical_rects_are_the_design_values` in `vstack:cambox/src/aux_tick.rs` (the former replaced the pre-1270
   `left_aux_overlaps_the_imag_burn_zone_by_documented_exception` occlusion pin).
 - **Decoder: NO changes** — the existing passes find the aux QRs; they flow into the partial's
   per-frame `payloads` with zero schema change. `AUX_TICK_RUN_ID` joined `NODE_BURN_RUN_IDS`
@@ -113,7 +108,7 @@ frame is not separable from inter-tile skew (`{100,101,102,103}` from a single-t
 byte-identical to two tiles offset by 2), so such frames are conservatively suspect-not-torn; and a
 count-2 frame whose two ids come from two tiles' single surviving halves (8 of 9690 real frames)
 still reads single-source. The COMPLETE fix is **geometric per-cluster scoping** — carry the QR
-centre/bbox on each payload (partial schema bump + `src/probe/qr.rs` position capture + fleet
+centre/bbox on each payload (partial schema bump + `vstack:cambox/src/probe/qr.rs` position capture + fleet
 redeploy), group decoded QRs by pixel position, compute the span WITHIN each tile. That is the
 named follow-up design on the ticket (Approach: "positions available end-to-end → per-cluster
 union"), deliberately OUT of this sub-step's scope. A `multi_path_suspect_fraction` ceiling is added
@@ -142,22 +137,22 @@ The aux is fully operative on the projection leg via single marks; an aux-covera
 the right gate. Ceiling 0.005: GREEN Observed max 0.003546 (37 v2.1 verdicts) < 0.005 < the 0.018846
 induced floor — 0 false positives on history, 3.77x margin.
 
-**LIVE lock-step consumers (all landed):** `src/tear_detect.rs` (const + scoped `tear_gate_pass` +
-`gates_overall_pass()` true + `aux_any_decode_fraction` field), `src/bin/recording-verdict.rs`
+**LIVE lock-step consumers (all landed):** `vstack:cambox/src/tear_detect.rs` (const + scoped `tear_gate_pass` +
+`gates_overall_pass()` true + `aux_any_decode_fraction` field), `vstack:cambox/src/bin/recording-verdict.rs`
 (`tear_gate` string + comment + any/both aux coverage line), `scripts/e2e_discord_report.py`
 `_blocking_failures` item 13 (guarded `gates_overall_pass is True`), and the real-frame TORN fixture
-`tests/tear_detect_torn_fixture_1196.rs` + `tests/fixtures/tear-781/stream-1700989544-frame-*.png`.
+`vstack:cambox/tests/tear_detect_torn_fixture_1196.rs` + `tests/fixtures/tear-781/stream-1700989544-frame-*.png`.
 Re-disarm = one line (`gates_overall_pass()` → `false`); the mechanism stays dormant.
 
 **Historical promotion preconditions (ALL MET — kept for the audit trail):**
 
 1. **Real-captured-frame fixture WITH aux marks — LANDED** (`tests/fixtures/tear-781/
-   stream-2099068429-frame-{1399,4792}.png` + probe-gated `tests/aux_tick_fixture_decode_1196.rs`):
+   stream-2099068429-frame-{1399,4792}.png` + probe-gated `vstack:cambox/tests/aux_tick_fixture_decode_1196.rs`):
    real frames from run 2099068429's box-side pixel-proof retention, pinning that the PRODUCTION
    stream-extraction decode AND the plain robust decode read both aux marks (ids == the primary
    pair) and that the ids flow through v2.1 as clean single-source content. The painter-level
    synthetic round-trip (`aux_tick_pair_round_trips_alongside_the_dual_qr_1196`,
-   `src/probe/painter.rs`) was deliberately NOT sufficient — small-optical-QR decodability through
+   `vstack:cambox/src/probe/painter.rs`) was deliberately NOT sufficient — small-optical-QR decodability through
    the real chain (optical → grabber → 2×NDI → 4K upscale → mp4) was THE open risk
    (`pattern-change-needs-decode-fixture`), now proven. HONEST residual: the fixture frames are
    CAM3-window (the splitter grabber leg) — the run had no cam2/projection window — so the
@@ -234,7 +229,7 @@ Re-disarm = one line (`gates_overall_pass()` → `false`); the mechanism stays d
   0 torn); the healthy-run aux-decode PNGs `stream-2099068429-frame-{1399,4792}.png`
   (`aux_tick_fixture_decode_1196.rs`); and the known-torn PNGs `stream-1700989544-frame-8090-torn.png`
   (+ `-849{7,8}-healthy.png`) proving the aux single-mark cross-band tear on real projection-leg
-  pixels (`tests/tear_detect_torn_fixture_1196.rs`). `recording-verdict.rs` is probe-gated; the new
+  pixels (`vstack:cambox/tests/tear_detect_torn_fixture_1196.rs`). `recording-verdict.rs` is probe-gated; the new
   `TearStats` fields flow into `all_cambox_continuity.tear.windows[]` via `serde_to_value` with no
   consumer change.
 
@@ -296,7 +291,7 @@ above is the fit). The evidence:
 
 **Consequence:** the single-mark gate is sufficient (RIGHT 0.995, `TEAR_FRAME_COUNT_FLOOR` 6). The
 real fix is DE-CONFLICTING the painted aux band and the OBS burn layout — cross-cutting
-(`vendor/distroav/src/burn-geom.hpp` `Corner` assignment + `src/aux_tick.rs` + decoder ROIs +
+(`vendor/distroav/src/burn-geom.hpp` `Corner` assignment + `vstack:cambox/src/aux_tick.rs` + decoder ROIs +
 `tests/fixtures/tear-781/` + the `scripts/qr_align_pins.py`/`mv_skew_snapshot.py` mirrors), tracked
 as issue 1270. If a painted best-effort is ever demanded, it must be ADDITIVE (a THIRD mark, LEFT
 and RIGHT byte-identical/untouched so the splitter control + committed fixtures are safe) with a
@@ -325,7 +320,7 @@ camera window (primary dual-QR decodes from the fb0 painter path, aux never deco
 - **NO new viability state — the existing `Unproven` already tolerates it (issue 1316).** A first
   attempt added a `TearSignalViability::Absent` for "decodable primary + zero aux", but that is
   UNSOUND: from window stats alone a no-projection-source cam2 window is INDISTINGUISHABLE from an
-  ordinary aux-empty content window — exactly the pre-aux `tests/tear_detect_781.rs` fixtures (a
+  ordinary aux-empty content window — exactly the pre-aux `vstack:cambox/tests/tear_detect_781.rs` fixtures (a
   healthy 847-frame window, and a multi-tile window with a couple single-source frames, BOTH with an
   empty aux slice), which legitimately read `Unproven`. An automatic `Absent` reclassified those and
   broke the 781 tests (caught in review). So the classifier is UNCHANGED (`Observed` iff a tear
@@ -334,7 +329,7 @@ camera window (primary dual-QR decodes from the fb0 painter path, aux never deco
   `aux_any_decode_fraction == 0.0`, `signal_operable()` false, and `ProjectionProof::hdmi1_proof_backed`
   false (aux coverage 0 < `AUX_ANY_OPERABLE_FLOOR`). Pinned by the inline
   `no_projection_source_cam2_window_passes_report_only_1316` +
-  `tests/tear_detect_imag_no_projection_1316.rs` (whose `pre_aux_empty_content_windows_are_not_reclassified`
+  `vstack:cambox/tests/tear_detect_imag_no_projection_1316.rs` (whose `pre_aux_empty_content_windows_are_not_reclassified`
   guards the 781-fixture shape).
 - **The LIVE gate stays armed and honest:** a genuine cross-band tear is still `Observed` and still
   fails (the `a_real_tear_still_fails_the_gate` regression guard). On the current no-imag rig cam2

@@ -77,7 +77,7 @@ shows the strih program on its HDMI. cam2 is on no strih camera list (`JOINT_OFF
   - It must go: `UnsetEnvironment` would also cancel TEST's own `/run` no-display drop-in.
   - TEST's `Environment` check still reads `CAMERA_BOX_NO_DISPLAY=1` (the property lists assignments, not the
     unset), so a leftover would show up only as the fb0-still-held FAIL.
-- **An explicit source is taken by its exact name.** `follows_strih_lan` in `src/ndi_display.rs` follows only
+- **An explicit source is taken by its exact name.** `follows_strih_lan` in `vstack:cambox/src/ndi_display.rs` follows only
   the default cameraman preview: the strih.lan rule picks a strih INTERKOM output, so a followed program monitor
   would show the interkom.
 - **The cabling is physical and not ours to see.** cam2's HDMI must go to the program monitor, never into the
@@ -356,7 +356,7 @@ stops every E2E at the `[0/8]` issue-1421 preflight. It looks like foreign audio
   FIFOs): nice -15 alone still missed 10 % of the vsyncs beside the burn camera-box; E2E 41338338452 with it: 60.001 fps,
   0 missed over 34979 frames.
 - `run_paint_only` calls `painter_priority::raise_painter_priority()` before its first spawn: every
-  thread at `PAINTER_NICE` -15 (`src/painter_priority.rs`), which covers all three launch paths (the
+  thread at `PAINTER_NICE` -15 (`vstack:cambox/src/painter_priority.rs`), which covers all three launch paths (the
   unit, rig-mode's transient painter, the E2E painter). camera-box's FIFO capture threads still
   outrank it. The relation to the unit nice is a const assert; both unit copies are pinned by
   `tests/painter_priority_1387.rs`.

@@ -1,25 +1,27 @@
-"""Issue 1487: the pinned vstack source, read from cargo's git checkout of the tag.
+"""The pinned vstack source, read from cargo's git checkout of the tag.
 
-The same lookup as tests/support/vstack.rs. A cargo build or `cargo fetch` puts the checkout on disk
-(ci.yml's python-tests job runs `cargo fetch`); a missing one fails loudly, it never skips.
+The same lookup as tests/support/vstack.rs. Issue 1599: the source is the one of the deployed capture
+program, the release scripts/capture-release.pin names. A cargo build or `cargo fetch` puts the checkout
+on disk (ci.yml's python-tests job runs `cargo fetch`); a missing one fails loudly, it never skips.
 """
 import os
 from pathlib import Path
 
 _REPO = Path(__file__).resolve().parents[2]
+_PIN = Path("scripts") / "capture-release.pin"
 
 
 def pin(key):
-    """The value of KEY in scripts/vstack-release.pin."""
-    for line in (_REPO / "scripts" / "vstack-release.pin").read_text(encoding="utf-8").splitlines():
+    """The value of KEY in scripts/capture-release.pin."""
+    for line in (_REPO / _PIN).read_text(encoding="utf-8").splitlines():
         if line.startswith(key + "="):
             return line[len(key) + 1 :]
-    raise AssertionError(f"no {key} in scripts/vstack-release.pin")
+    raise AssertionError(f"no {key} in {_PIN}")
 
 
 def root():
     """`<cargo home>/git/checkouts/vstack-<hash>/<short commit>/` of the pinned commit."""
-    commit = pin("VSTACK_RELEASE_COMMIT")
+    commit = pin("CAPTURE_RELEASE_COMMIT")
     home = Path(os.environ.get("CARGO_HOME") or Path.home() / ".cargo")
     checkouts = home / "git" / "checkouts"
     for db in checkouts.glob("vstack-*"):
@@ -32,3 +34,8 @@ def root():
 def read(rel):
     """The text of a file inside the pinned tag."""
     return (root() / rel).read_text(encoding="utf-8")
+
+
+def cambox(rel):
+    """The text of a file of the capture program's crate (`cambox/` in vstack), e.g. `src/av_window.rs`."""
+    return read(f"cambox/{rel}")

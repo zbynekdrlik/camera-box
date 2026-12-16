@@ -28,7 +28,7 @@ HH:MM:SS.mmm: asrc: source '<name>' estimated=…ppm applied=…ppm outer_bias=�
   prev/curr delta (unlike the #794/#1052 `received=` counter, which is cumulative). Do not "fix" it
   into a delta.
 - **This `asrc:` line is a DIFFERENT family from `genlock-fifo audit '<src>':` (input) and
-  `genlock-ndi-output/-filter audit` (send-side).** `src/jitter_audit.rs` parses the latter two, NOT
+  `genlock-ndi-output/-filter audit` (send-side).** `vstack:cambox/src/jitter_audit.rs` parses the latter two, NOT
   `asrc:` — so the tap is a fresh `grep -F "asrc: source '<name>'"` in `scripts/lib/asio-starve-health.sh`
   (`asio_starve_parse_blocks`), anchored on the trailing `'` so `'mbc'` never matches a `'mbc2'` line.
 - **The signature:** healthy source = `starved_blocks=0` every interval; a source that started before

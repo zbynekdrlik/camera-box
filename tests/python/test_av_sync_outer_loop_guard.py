@@ -1,6 +1,6 @@
 """#806 -- unit tests for scripts/av_sync_outer_loop_guard.py.
 
-MIRRORS the test vectors in `src/asrc_outer_loop.rs`'s own `#[cfg(test)]` module literally (same
+MIRRORS the test vectors in `vstack:cambox/src/asrc_outer_loop.rs`'s own `#[cfg(test)]` module literally (same
 numbers, same expected outcomes) -- proving numeric parity between the Rust reference and this
 Python port, the same convention `tests/python/test_av_sync_calibrate.py`'s
 `TestRequiredDelayMs` already established for `required_delay_ms` vs `vstack:av/marker/src/qpsk_marker.rs`.

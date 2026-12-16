@@ -1,10 +1,6 @@
 ---
 paths:
-  - "src/capture_phase_bench.rs"
-  - "src/dupe_decimation/stamp.rs"
-  - "src/dupe_decimation/stamp/**"
-  - "src/dupe_decimation/gate.rs"
-  - "src/main.rs"
+  - "tests/obs_frame_stamp_parity_1367.rs"
 ---
 
 # Capture phase tracker + the stamp-driven emit gate (issue 1367 slice D2)
@@ -287,10 +283,10 @@ existing parsers match the prefix:
 `residual_churn_attribution._B707_RE` (pinned by
 `test_b707_line_with_the_capture_phase_tokens_still_parses_1367`) and the leg-health
 `cap-1s: \[..\]` grep (`cap1s_band_warn_reads_the_line_with_the_capture_phase_tokens_1367`).
-`tests/harness_capture_phase_wiring_1367.rs` pins the main.rs wiring (tracking before the gate,
+`vstack:cambox/tests/harness_capture_phase_wiring_1367.rs` pins the main.rs wiring (tracking before the gate,
 the staged slot before the ONE poll, the stamp instant, the emitted-stamp record, the tokens).
 
-## The bench (`src/capture_phase_bench.rs`)
+## The bench (`vstack:cambox/src/capture_phase_bench.rs`)
 
 A +-16 ppm camera, 2300 s (two crossings), driven frame by frame through the REAL
 `DecimationGate::poll` (raw) and through `CapturePhase` + `note_stamp_slot` (tracked), exactly as
@@ -420,4 +416,4 @@ A +-16 ppm camera, 2300 s (two crossings), driven frame by frame through the REA
 
 ## Router entry (moved from CLAUDE.md, issue 1552)
 
-- Capture PHASE tracker + the STAMP-DRIVEN emit gate (issue 1367 slice D2: a free-running camera's ~17 min slot-edge crossing was a 15-20 s burst of random shed+repeat flips; `vstack:av/capture/src/capture_phase.rs` fits period + phase over the V4L2 `sequence` + capture time by exact-`i128` least squares (256 frames; from 30 samples an outlier is not folded, a whole-period residual = a device-skipped frame re-indexed, half a period or 3 in a row / a backward or >8 sequence step / a gap over (step + 1) x 100 ms = re-seed; `nb^2 / d` without forming `nb^2`; locked at 120 samples, RMS <= 1 ms and white residuals, released above 2 ms), `SlotHysteresis` advances the slot by the sequence advance with 500 us edge hysteresis = ONE dup or ONE gap per crossing; it drives the stamp AND the gate only while locked and within 2000 ppm of the emit rate (left above 2500; a realtime clock step re-anchors the slot, never a crossing) — over-rate ShadowCasts and seeding keep today's raw stamp + poll-time gate; the gate decides via the staged `note_stamp_slot` + pure `dupe_decimation::stamp_slot_action` (+1 emit / same = drop / +2..+9 = existing starvation-repeat fill / else re-latch), the poll wall clock unread, and back on the poll-time gate the buffered backlog drains before the re-latch; `phase_lock=`/`phase_ppm=`/`jitter_us=`/`crossings=`/`reseeds=`/`hidden_drops=` appended to the 5 s `#707 emit-1s` line; the two-clock bench `src/capture_phase_bench.rs` and its calibrated jitter model; the cam5-first canary; issue 1372: the mono->real stamp offset (`genlock_stamp::StampOffset`, one bracketed read per frame) re-sampled in the frame the wall steps 2 ms or more, so the stamps change epoch within one frame) → `.claude/rules/capture-phase-tracker.md` (auto-loads on its `paths:`)
+- Capture PHASE tracker + the STAMP-DRIVEN emit gate (issue 1367 slice D2: a free-running camera's ~17 min slot-edge crossing was a 15-20 s burst of random shed+repeat flips; `vstack:av/capture/src/capture_phase.rs` fits period + phase over the V4L2 `sequence` + capture time by exact-`i128` least squares (256 frames; from 30 samples an outlier is not folded, a whole-period residual = a device-skipped frame re-indexed, half a period or 3 in a row / a backward or >8 sequence step / a gap over (step + 1) x 100 ms = re-seed; `nb^2 / d` without forming `nb^2`; locked at 120 samples, RMS <= 1 ms and white residuals, released above 2 ms), `SlotHysteresis` advances the slot by the sequence advance with 500 us edge hysteresis = ONE dup or ONE gap per crossing; it drives the stamp AND the gate only while locked and within 2000 ppm of the emit rate (left above 2500; a realtime clock step re-anchors the slot, never a crossing) — over-rate ShadowCasts and seeding keep today's raw stamp + poll-time gate; the gate decides via the staged `note_stamp_slot` + pure `dupe_decimation::stamp_slot_action` (+1 emit / same = drop / +2..+9 = existing starvation-repeat fill / else re-latch), the poll wall clock unread, and back on the poll-time gate the buffered backlog drains before the re-latch; `phase_lock=`/`phase_ppm=`/`jitter_us=`/`crossings=`/`reseeds=`/`hidden_drops=` appended to the 5 s `#707 emit-1s` line; the two-clock bench `vstack:cambox/src/capture_phase_bench.rs` and its calibrated jitter model; the cam5-first canary; issue 1372: the mono->real stamp offset (`genlock_stamp::StampOffset`, one bracketed read per frame) re-sampled in the frame the wall steps 2 ms or more, so the stamps change epoch within one frame) → `.claude/rules/capture-phase-tracker.md` (auto-loads on its `paths:`)

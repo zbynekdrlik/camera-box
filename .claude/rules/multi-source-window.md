@@ -1,9 +1,5 @@
 ---
 paths:
-  - "src/multi_source_window.rs"
-  - "src/probe/recording_segments.rs"
-  - "tests/multi_source_window_1367.rs"
-  - "tests/fixtures/multi-source-1367/**"
   - "scripts/e2e_discord_report.py"
   - "scripts/window_gate_walkdown.py"
   - "tests/python/fixtures/e2e_discord_report/regen_multi_source_1367.py"
@@ -49,7 +45,7 @@ frame once (its node burn: zero loss, max hold 2).
 
 ## Where it lives
 
-- `src/multi_source_window.rs` (pure crate-root) holds the logic:
+- `vstack:cambox/src/multi_source_window.rs` (pure crate-root) holds the logic:
   - `window_is_multi_source`, `window_check_scope`, `scope_at` (fail-closed);
   - `multi_source_tag` (`None` on single-source, so no new JSON key there);
   - `tag_line`;
@@ -94,7 +90,7 @@ frame once (its node burn: zero loss, max hold 2).
 ## Verifying
 
 - **Pure module:** the real per-window numbers of both PR-1373 runs are in
-  `tests/fixtures/multi-source-1367/cam_windows.tsv`, read by `tests/multi_source_window_1367.rs`.
+  `vstack:cambox/tests/fixtures/multi-source-1367/cam_windows.tsv`, read by `vstack:cambox/tests/multi_source_window_1367.rs`.
 - **Probe wiring:** the end-to-end probe-gated differential is
   `multi_source_window_is_judged_by_its_node_burn_1367` in `recording-verdict.rs`:
   - single-source copies FAIL;
@@ -108,4 +104,4 @@ frame once (its node burn: zero loss, max hold 2).
 
 ## Router entry (moved from CLAUDE.md, issue 1552)
 
-- A MULTI-SOURCE cambox window (issue 1367: the camera films an OBS monitor, e.g. cam2 on the strih-snv multiview) is judged by its node burn — the tear detector's `multi_path_suspect_fraction` over `MULTI_PATH_SUSPECT_CEILING` (0.10, NOT the 0.005 tear-rate ceiling) makes its copies/gaps, the three cadence gates and its `frozen_leg` REPORT-ONLY while the node-burn contiguity + hold, presence, the optical floor, the tear gate and self-heal stay blocking; pure `src/multi_source_window.rs` + `segment_continuity_scoped`, tear stats computed before the continuity fold, the `multi-source (report-only by #1367 decision)` tag in the JSON and both Discord renderings, the real-window TSV fixture → `.claude/rules/multi-source-window.md` (auto-loads on its `paths:`)
+- A MULTI-SOURCE cambox window (issue 1367: the camera films an OBS monitor, e.g. cam2 on the strih-snv multiview) is judged by its node burn — the tear detector's `multi_path_suspect_fraction` over `MULTI_PATH_SUSPECT_CEILING` (0.10, NOT the 0.005 tear-rate ceiling) makes its copies/gaps, the three cadence gates and its `frozen_leg` REPORT-ONLY while the node-burn contiguity + hold, presence, the optical floor, the tear gate and self-heal stay blocking; pure `vstack:cambox/src/multi_source_window.rs` + `segment_continuity_scoped`, tear stats computed before the continuity fold, the `multi-source (report-only by #1367 decision)` tag in the JSON and both Discord renderings, the real-window TSV fixture → `.claude/rules/multi-source-window.md` (auto-loads on its `paths:`)

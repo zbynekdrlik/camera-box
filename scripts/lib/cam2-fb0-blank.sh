@@ -8,7 +8,7 @@
 # scripts/lib/cam2-fb0-blank.sh -- the EVENT-mode-stop framebuffer blank (#1176).
 #
 # WHY (#1176): rig-mode.sh event stops the cam2 painter with SIGTERM (kill $PID / pkill -x
-# frame-probe). The issue-660 clean blank (src/probe/fb.rs::blank_fbdev) runs ONLY inside
+# frame-probe). The issue-660 clean blank (vstack:cambox/src/probe/fb.rs::blank_fbdev) runs ONLY inside
 # KmsPresenter's Drop (a clean --duration-secs self-exit), which SIGTERM bypasses -- so /dev/fb0
 # memory keeps the last painted frame (e.g. a lipsync-test-mode.sh ffmpeg raw-fbdev write). On cam2
 # (the #892 painter box) camera-box carries the permanent CAMERA_BOX_NO_DISPLAY=1 drop-in, so after

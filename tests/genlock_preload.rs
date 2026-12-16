@@ -14,8 +14,6 @@
 //!     asserts the C patch is present in vendor/obs-studio so a future
 //!     `git subtree pull` (#44) can't silently revert it.
 
-#![cfg(feature = "probe")]
-
 use camera_box::probe::genlock::{
     genlock_build_drain, genlock_decide, genlock_drop_cap, genlock_empty_run_next,
     genlock_rearm_on_resume, ms_to_frames, parse_preload, preload_to_ms, steady_state_depth,
@@ -1264,7 +1262,7 @@ mod vendored_source {
         // (multi-source IN-SYNC). #257: ts-align is a BUILD DEFAULT (genlock_ts_align_enabled
         // returns true, no OBS_GENLOCK_TS_ALIGN env) but the per-frame wall-clock guard +
         // present_ts deadline stay. A subtree pull (#44) dropping them silently reverts the
-        // desync fix. Mirror of src/probe/genlock.rs genlock_release.
+        // desync fix. Mirror of vstack:cambox/src/probe/genlock.rs genlock_release.
         use camera_box::probe::genlock::{WALLCLOCK_TS_MAX_NS, WALLCLOCK_TS_MIN_NS};
         let src = squish(&vendor_file(OBS_SOURCE));
         assert!(
@@ -1279,7 +1277,7 @@ mod vendored_source {
              hoisted single wall-clock read `wall_now`) is gone; re-apply."
         );
         // #136 boundary-churn fix: the C genlock_present_ts BODY must carry the +interval/2
-        // half-interval bias (mirror of src/probe/genlock.rs genlock_present_ts'
+        // half-interval bias (mirror of vstack:cambox/src/probe/genlock.rs genlock_present_ts'
         // .saturating_add(interval_ns / 2)). Without asserting the body, a subtree pull (#44)
         // could revert it to `return base;` while every Rust unit test AND the call-site guard
         // above stay green — silently reintroducing the ~3 fps boundary hold/drop churn on the
@@ -1309,7 +1307,7 @@ mod vendored_source {
         // step (NTP/PTP sawtooth) instead of HOLDing (freezing the program feed) forever.
         // A subtree pull (#44) dropping the guard silently reverts the freeze fix while the
         // Rust mirror unit tests stay green (the probe-gated mirror compiles to nothing in
-        // the default gate). Mirror of src/probe/genlock.rs genlock_release_guarded.
+        // the default gate). Mirror of vstack:cambox/src/probe/genlock.rs genlock_release_guarded.
         let src = squish(&vendor_file(OBS_SOURCE));
         // #269 [3]: the backward-step detection tests the MAX queued ts (a frame far AHEAD of
         // the real wall clock = captured before a backward step, impossible for a live cap).
@@ -1444,7 +1442,7 @@ mod vendored_source {
         // lowest-latency lever (held latency ≈ reserve_ms, not a whole 33ms preload
         // frame). Env-gated (OBS_GENLOCK_RESERVE_MS, default 0 = disabled = the #136
         // frame path unchanged). A subtree pull (#44) dropping it silently reverts the
-        // lowest-latency capability. Mirror of src/probe/genlock.rs
+        // lowest-latency capability. Mirror of vstack:cambox/src/probe/genlock.rs
         // genlock_present_ts_reserve / parse_reserve_ms.
         use camera_box::probe::genlock::{GENLOCK_RESERVE_MS_DEFAULT, GENLOCK_RESERVE_MS_MAX};
         let src = squish(&vendor_file(OBS_SOURCE));
@@ -1498,7 +1496,7 @@ mod vendored_source {
         // #235: the C side must read the canonical OBS_GENLOCK_LATENCY_MS knob, KEEP the
         // OBS_GENLOCK_RESERVE_MS back-compat alias, imply ts-align ON when the ms knob is
         // set, and auto-derive the internal FIFO depth. A subtree pull (#44) dropping any
-        // of these silently reverts the single-knob UX. Mirror of src/probe/genlock.rs
+        // of these silently reverts the single-knob UX. Mirror of vstack:cambox/src/probe/genlock.rs
         // resolve_latency_ms / genlock_auto_preload.
         use camera_box::probe::genlock::{
             GENLOCK_AUTO_PRELOAD_MIN, GENLOCK_LATENCY_MS_DEFAULT, GENLOCK_LATENCY_MS_MAX,
@@ -1582,7 +1580,7 @@ mod vendored_source {
         // must equal the Rust mirror, a per-source override must imply ts-align ON for that
         // source, the drop-cap must scale with the override, and the audit log must surface
         // the per-source value. A `git subtree pull` (#44) dropping any of these silently
-        // reverts the per-source UX. Mirror of src/probe/genlock.rs effective_latency_ms +
+        // reverts the per-source UX. Mirror of vstack:cambox/src/probe/genlock.rs effective_latency_ms +
         // GENLOCK_SOURCE_LATENCY_MS_MAX.
         use camera_box::probe::genlock::GENLOCK_SOURCE_LATENCY_MS_MAX;
         let src = squish(&vendor_file(OBS_SOURCE));
@@ -1689,7 +1687,7 @@ mod vendored_source {
             h.contains("#define ASRC_MAX_SANE_INSTANTANEOUS_PPM 100000.0"),
             "{ASRC_COMPENSATOR_H}: #960 — the starvation-guard sanity ceiling \
              (ASRC_MAX_SANE_INSTANTANEOUS_PPM) is missing or its value changed; re-apply/re-sync \
-             with src/asrc_bench.rs's MAX_SANE_INSTANTANEOUS_PPM."
+             with vstack:cambox/src/asrc_bench.rs's MAX_SANE_INSTANTANEOUS_PPM."
         );
         assert!(
             h.contains("uint32_t starved_block_count;"),
@@ -1734,7 +1732,7 @@ mod vendored_source {
             h.contains("#define ASRC_WINDOW_S 1.0"),
             "{ASRC_COMPENSATOR_H}: #962 — the measurement-window duration constant \
              (ASRC_WINDOW_S) is missing or its value changed; re-apply/re-sync with \
-             src/asrc_bench.rs's WINDOW_S."
+             vstack:cambox/src/asrc_bench.rs's WINDOW_S."
         );
         assert!(
             h.contains("double window_raw_s;")
@@ -1760,7 +1758,7 @@ mod vendored_source {
         // (over the #962 window points), NOT the pre-#1084 fixed-gain time-EMA -- the EMA's variance
         // under the 1 s window's endpoint wall-jitter was the global A/V-wander root cause. A
         // `git subtree pull` (#44) or hand-edit reverting to the EMA would silently reintroduce it.
-        // Src authority + Tier-0 gate: tests/asrc_endpoint_jitter_1084.rs + src/asrc_bench.rs.
+        // Src authority + Tier-0 gate: vstack:cambox/tests/asrc_endpoint_jitter_1084.rs + vstack:cambox/src/asrc_bench.rs.
         let h = squish(&vendor_file(ASRC_COMPENSATOR_H));
         assert!(
             h.contains("#define ASRC_REGRESSION_SPAN_S 600.0")
@@ -1768,7 +1766,7 @@ mod vendored_source {
                 && h.contains("#define ASRC_REGRESSION_MIN_POINTS 30"),
             "{ASRC_COMPENSATOR_H}: #1084 — a regression constant (ASRC_REGRESSION_SPAN_S / \
              LOCK_SPAN_S / MIN_POINTS) is missing or its value changed; re-apply/re-sync with \
-             src/asrc_bench.rs's REGRESSION_* constants."
+             vstack:cambox/src/asrc_bench.rs's REGRESSION_* constants."
         );
         assert!(
             h.contains("double reg_x[ASRC_REGRESSION_CAP];") && h.contains("bool reg_locked;"),
@@ -1813,7 +1811,7 @@ mod vendored_source {
         //       COMPRESSED a slow source and drained the mix buffer (live discriminator 16.9.,
         //       issue 1325 comments 5703177274 / 5703688577).
         // Src authority: obs-source.c asrc_process_audio(). Tier-0 sign gate:
-        // src/asrc_compensation_quantization.rs::servo_negates_applied_ppm_so_a_slow_source_stretches_1325.
+        // vstack:cambox/src/asrc_compensation_quantization.rs::servo_negates_applied_ppm_so_a_slow_source_stretches_1325.
         let src = squish(&vendor_file(OBS_SOURCE));
         assert!(
             src.contains("const uint64_t mixer_now_ns = os_gettime_ns();"),
@@ -1841,7 +1839,7 @@ mod vendored_source {
     fn asrc_holds_buffer_level_with_integral_1335() {
         // issue #1335: the ASRC servo (a pure RATE loop) must gain a buffer-LEVEL holding integral
         // driven by buffered_ms, or a residual it cannot remove drifts the mix buffer ~3 ms/h to an
-        // underrun (live mbc root cause). Src authority + Tier-0 gate: src/asrc_bench.rs
+        // underrun (live mbc root cause). Src authority + Tier-0 gate: vstack:cambox/src/asrc_bench.rs
         // (RealtimeAsrcCompensator::compensate_with_level + the level integral) — this static guard
         // keeps the vendored C mirror in lock-step (a `git subtree pull` / hand-edit reverting the
         // level term would ship an obs.dll that drifts again). Keep numerically identical to the Rust.
@@ -1852,7 +1850,7 @@ mod vendored_source {
                 && h.contains("#define ASRC_LEVEL_INTEGRAL_MAX_PPM 3.0"),
             "{ASRC_COMPENSATOR_H}: #1335 — a level-integral constant (ASRC_LEVEL_KI_PPM_PER_MS_S / \
              ASRC_LEVEL_INTEGRAL_MAX_PPM) is missing or its value changed; re-sync with \
-             src/asrc_bench.rs's LEVEL_KI_PPM_PER_MS_S / LEVEL_INTEGRAL_MAX_PPM."
+             vstack:cambox/src/asrc_bench.rs's LEVEL_KI_PPM_PER_MS_S / LEVEL_INTEGRAL_MAX_PPM."
         );
         assert!(
             h.contains("double level_target_ms;")
@@ -1922,7 +1920,7 @@ mod vendored_source {
         // placement (in.timestamp += sync_offset) and thus its ASRC mix-buffer depth by the same
         // delta; the level integral must move its setpoint by that delta (shift_level_target),
         // NOT refill toward the old one and cancel the deliberate trim (issue 1333). Src authority
-        // + Tier-0 gate: src/asrc_bench.rs (RealtimeAsrcCompensator::shift_level_target + the
+        // + Tier-0 gate: vstack:cambox/src/asrc_bench.rs (RealtimeAsrcCompensator::shift_level_target + the
         // shift_level_target_holds_setpoint_after_offset_jump_1335 bench). This static guard keeps
         // the vendored C mirror in lock-step (a subtree pull / hand-edit reverting the shift would
         // ship an obs.dll where the servo fights the trim again). Keep byte-exact with the shipped
@@ -1944,7 +1942,7 @@ mod vendored_source {
             "{ASRC_COMPENSATOR_C}: #1335 follow-up — asrc_compensator_shift_level_target no longer \
              moves level_target_ms/level_last_ms by delta_ms behind the level_captured gate; the \
              deliberate audio trim would be cancelled again. Keep numerically identical to \
-             src/asrc_bench.rs shift_level_target."
+             vstack:cambox/src/asrc_bench.rs shift_level_target."
         );
         // issue #1335 follow-up 3: a DELIBERATE setpoint shift of >= the restore's own exit band must
         // ALSO arm the fast bounded level restore (asrc_compensator_shift_level_target sets
@@ -1964,7 +1962,7 @@ mod vendored_source {
             "{ASRC_COMPENSATOR_C}: #1335 follow-up 3 — asrc_compensator_shift_level_target no longer \
              arms level_restore when |delta_ms| >= ASRC_LEVEL_RESTORE_ARM_MS; a deliberate offset \
              trim would ring for hours at the +/-3 ppm rail again. Keep numerically identical to \
-             src/asrc_bench.rs shift_level_target."
+             vstack:cambox/src/asrc_bench.rs shift_level_target."
         );
 
         // issue #1335 follow-up 4: a SUSTAINED buffer-level error (a disturbance that arrives with NO
@@ -1973,7 +1971,7 @@ mod vendored_source {
         // whose |level - target| >= the band. Src authority + Tier-0 gate: the
         // sustained_level_error_arms_fast_restore_1335 / sub_band_level_offset_never_arms_but_band_is_live_1335
         // benches. Keep the two ARM constants and the accepted-window counter byte-exact with the
-        // shipped C and numerically identical to src/asrc_bench.rs.
+        // shipped C and numerically identical to vstack:cambox/src/asrc_bench.rs.
         assert!(
             h.contains("#define ASRC_LEVEL_RESTORE_ARM_ERR_MS 12.0"),
             "{ASRC_COMPENSATOR_H}: #1335 follow-up 4 -- the ASRC_LEVEL_RESTORE_ARM_ERR_MS = 12.0 \
@@ -1989,7 +1987,7 @@ mod vendored_source {
             "{ASRC_COMPENSATOR_C}: #1335 follow-up 4 -- the accepted-window branch no longer counts \
              consecutive >= ASRC_LEVEL_RESTORE_ARM_ERR_MS windows into level_err_windows and arms the \
              restore at ASRC_LEVEL_RESTORE_ARM_WINDOWS; a sustained level error would ring for ~an hour \
-             at the +/-3 ppm rail again. Keep numerically identical to src/asrc_bench.rs \
+             at the +/-3 ppm rail again. Keep numerically identical to vstack:cambox/src/asrc_bench.rs \
              compensate_with_level."
         );
 
@@ -2000,13 +1998,13 @@ mod vendored_source {
         // above; here pin the two NEW constants, the two NEW struct fields, and the EMA update line.
         // Src authority + Tier-0 gate: the smoothed_p_term_holds_level_against_tick_noise_1335 /
         // smoothed_p_term_does_not_chatter_on_tick_noise_1335 / deliberate_shift_does_not_spike_the_p_term_1335
-        // benches. Keep byte-exact with the shipped C and numerically identical to src/asrc_bench.rs.
+        // benches. Keep byte-exact with the shipped C and numerically identical to vstack:cambox/src/asrc_bench.rs.
         assert!(
             h.contains("#define ASRC_LEVEL_KP_MAX_PPM 50.0")
                 && h.contains("#define ASRC_LEVEL_EMA_TAU_S 10.0"),
             "{ASRC_COMPENSATOR_H}: #1335 follow-up 5 -- the ASRC_LEVEL_KP_MAX_PPM = 50.0 P clamp and/or \
              the ASRC_LEVEL_EMA_TAU_S = 10.0 EMA time constant are no longer defined; re-sync with \
-             src/asrc_bench.rs LEVEL_KP_MAX_PPM / LEVEL_EMA_TAU_S."
+             vstack:cambox/src/asrc_bench.rs LEVEL_KP_MAX_PPM / LEVEL_EMA_TAU_S."
         );
         assert!(
             h.contains("double level_err_ema_ms;") && h.contains("bool level_err_ema_seeded;"),
@@ -2018,7 +2016,7 @@ mod vendored_source {
             "{ASRC_COMPENSATOR_C}: #1335 follow-up 5 -- the accepted-window branch no longer updates \
              the level-error EMA (alpha = window_master_s / (ASRC_LEVEL_EMA_TAU_S + window_master_s)); \
              the strong Kp=2.0 P term would then amplify the +/-10 ms mixer-tick noise. Keep \
-             numerically identical to src/asrc_bench.rs compensate_with_level."
+             numerically identical to vstack:cambox/src/asrc_bench.rs compensate_with_level."
         );
 
         let src = squish(&vendor_file(OBS_SOURCE));
@@ -2040,7 +2038,7 @@ mod vendored_source {
         // Once synced nothing may move a buffer (owner, 16.10.2026), so both are gone: an arrival
         // source captures the window-mean depth at its lock, a placement-judged source (timecode /
         // stamp basis) holds its placement error at 0. Src authority + Tier-0 gates:
-        // src/asrc_bench.rs (an_arrival_source_holds_its_depth_at_lock_and_never_walks_1425), the
+        // vstack:cambox/src/asrc_bench.rs (an_arrival_source_holds_its_depth_at_lock_and_never_walks_1425), the
         // executable parity gate tests/asrc_compensator_parity_1367.rs and the std-only
         // tests/genlock_audio_slice3_1425.rs. Keep byte-exact with the shipped lines.
         let h = squish(&vendor_file(ASRC_COMPENSATOR_H));
@@ -2065,7 +2063,7 @@ mod vendored_source {
                 "if (c->timecode) c->level_target_ms = 0.0; else c->level_target_ms = window_level_ms;"
             ),
             "{ASRC_COMPENSATOR_C}: issue 1425 -- the level capture is no longer the window-mean depth \
-             at lock (0 in timecode mode); keep numerically identical to src/asrc_bench.rs \
+             at lock (0 in timecode mode); keep numerically identical to vstack:cambox/src/asrc_bench.rs \
              compensate_core."
         );
         assert!(
@@ -2109,7 +2107,7 @@ mod vendored_source {
         // issue #1367: the level loop reads the per-window MEAN of every callback's buffered_ms, not
         // the one reading of the window-closing callback (which lands on the 21.33 ms mixer-tick
         // sawtooth and made Kp 2 dither the resampler rate, applied - estimated sd ~7 ppm live).
-        // Src authority + Tier-0 gate: src/asrc_bench.rs
+        // Src authority + Tier-0 gate: vstack:cambox/src/asrc_bench.rs
         // per_window_level_mean_kills_tick_sawtooth_rate_chatter_1367 /
         // level_avg_is_the_window_mean_and_feeds_the_level_loop_1367 /
         // mid_window_shift_moves_the_open_window_mean_1367, plus the executable C-vs-Rust parity
@@ -2174,7 +2172,7 @@ mod vendored_source {
         // is judged by the ASRC on the packet PLACEMENT error (the level, setpoint 0), its jumps are
         // booked at ASRC_STEP_RECOVER_PPM with their own sign, and the rate regression is fed the
         // stamp advance (obs-source.c asrc_timecode_ingest). Src authority + Tier-0 gates:
-        // src/asrc_bench_timecode.rs, the two-clock bench src/asrc_timecode_bench.rs, the executable
+        // vstack:cambox/src/asrc_bench_timecode.rs, the two-clock bench vstack:cambox/src/asrc_timecode_bench.rs, the executable
         // parity scenario `tc` in tests/asrc_compensator_parity_1367.rs; the obs-source.c wiring is
         // pinned by tests/genlock_audio_timecode_placement_1367.rs.
         let h = squish(&vendor_file(ASRC_COMPENSATOR_H));
@@ -2207,7 +2205,7 @@ mod vendored_source {
         // or wall-clock STEP out of the 600 s regression (a step point biased the slope by ~83 ppm,
         // the live 17.9. 18:52 swing) instead of inserting it; (2) FAST-RESTORE the buffer level when
         // the step is level-corroborated; (3) fold a LEVEL P term to damp the I-only oscillation.
-        // Src authority + Tier-0 gate: src/asrc_bench.rs (the four *_1335 follow-up-2 benches) +
+        // Src authority + Tier-0 gate: vstack:cambox/src/asrc_bench.rs (the four *_1335 follow-up-2 benches) +
         // bit-identical cc parity. This static guard keeps the vendored C mirror in lock-step; keep
         // byte-exact with the shipped lines.
         let h = squish(&vendor_file(ASRC_COMPENSATOR_H));
@@ -2236,7 +2234,7 @@ mod vendored_source {
             ),
             "{ASRC_COMPENSATOR_C}: #1335 follow-up 2 — the single-window step residual (increment \
              minus the locked slope's expected increment) is gone; keep numerically identical to \
-             src/asrc_bench.rs."
+             vstack:cambox/src/asrc_bench.rs."
         );
         assert!(
             c.contains("if (c->reg_locked && fabs(r_s * 1000.0) > ASRC_STEP_RESIDUAL_MS) {")
@@ -2553,7 +2551,7 @@ mod vendored_source {
         // #800: the 5s audit line must carry the wall(RTC)-vs-monotonic(QPC) clock-domain drift
         // term (anchored at OBS start) so the leading remaining A/V-shift candidate — the two
         // clock domains the WALL-slaved video deadline and the QPC-slaved audio live in —
-        // is answerable from the log alone. Mirror: src/jitter_audit.rs AuditSample.wall_qpc_drift_ms
+        // is answerable from the log alone. Mirror: vstack:cambox/src/jitter_audit.rs AuditSample.wall_qpc_drift_ms
         // + the std-only tests/genlock_wall_qpc_emit.rs anchor.
         let src = squish(&vendor_file(OBS_SOURCE));
         assert!(
@@ -2635,7 +2633,7 @@ mod vendored_source {
         // #269 [0]/[1]/[2]: genlock_video_fps must keep a LAST-GOOD cache and return it on
         // a persistent tear (not false/0), so genlock_source_drop_cap never collapses to the
         // 30-frame floor and genlock_frame_interval_ns never returns 0 (disengaging ts-align)
-        // on a transient ovi-fps tear. Mirror of src/probe/genlock.rs genlock_fps_cached.
+        // on a transient ovi-fps tear. Mirror of vstack:cambox/src/probe/genlock.rs genlock_fps_cached.
         let src = squish(&vendor_file(OBS_SOURCE));
         assert!(
             src.contains("static bool genlock_fps_cache_load("),
@@ -3139,7 +3137,7 @@ mod vendored_source {
         // window), so the multiview fps is VISIBLE in the OBS log (drift-guard / rig-health-audit
         // / E2E preflight facet) and can be alarmed on a collapse. A subtree pull dropping any of
         // these silently loses the observability + the floor gate. Pure Tier-0 consumer:
-        // src/mv_audit.rs (parser + target floor, byte-identical to obs_multiview_floor_fps()).
+        // vstack:cambox/src/mv_audit.rs (parser + target floor, byte-identical to obs_multiview_floor_fps()).
         let disp = squish(&vendor_file(OBS_DISPLAY));
         assert!(
             disp.contains(
@@ -3168,7 +3166,7 @@ mod vendored_source {
         assert!(
             bud.contains("static inline double obs_multiview_floor_fps(double target_fps)"),
             "{OBS_DISPLAY_BUDGET}: #771/#776/#1212 — the pure target floor helper is gone (or grew \
-             params back); the C log line and the Rust gate (src/mv_audit.rs) would diverge. #1212 \
+             params back); the C log line and the Rust gate (vstack:cambox/src/mv_audit.rs) would diverge. #1212 \
              retired the issue-1110 area sentinel, so the helper takes only target_fps."
         );
         assert!(

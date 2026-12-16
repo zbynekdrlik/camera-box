@@ -168,7 +168,7 @@ fn c_effective_divisor_matches_rust_authority_879() {
         assert_eq!(
             got[i], rust,
             "#879 PARITY DIVERGENCE: obs_effective_render_divisor({c}, {iv}) = {} (C) vs {} (Rust \
-             authority). The vendored C must mirror src/render_budget.rs byte-for-byte.",
+             authority). The vendored C must mirror vstack:cambox/src/render_budget.rs byte-for-byte.",
             got[i], rust
         );
     }

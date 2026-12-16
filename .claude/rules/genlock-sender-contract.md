@@ -1,6 +1,5 @@
 ---
 paths:
-  - "src/genlock_pacing.rs"
   - "vendor/distroav/src/ndi-output.cpp"
   - "vendor/distroav/src/ndi-source.cpp"
 ---
@@ -42,7 +41,7 @@ The load-bearing invariants the contract pins to this code (keep them honest):
 - **Pacing on the SAME per-second grid as the stamps** (#1355 step 3 — before it the emit gate
   paced on `now % interval` from 1970, 40 ns/s off the stamps at 60 fps) — one frame per boundary,
   catch-up `GENLOCK_MAX_CATCHUP_INTERVALS` ≤ 8 grid slots, grid-resync beyond, backward-step
-  re-latch, starvation repeat with the NEW boundary timecode (`src/genlock_pacing.rs`:
+  re-latch, starvation repeat with the NEW boundary timecode (`vstack:cambox/src/genlock_pacing.rs`:
   `genlock_emit_gate` / `genlock_latched_boundary` / `genlock_advance_boundary` /
   `starvation_repeat_timecode_100ns`, all over `vstack:rig/core/src/genlock_grid.rs`).
 - **Audio timecode = raw wall clock, no snap** (`vendor/distroav/src/ndi-output.cpp`), delivered
@@ -56,7 +55,7 @@ The load-bearing invariants the contract pins to this code (keep them honest):
   cross-source spread).
 
 Acceptance is ground truth on the RECEIVER's `genlock-fifo audit` counters, not the sender's own
-— the verdict is `src/resolume_playback.rs` `evaluate()` over the `src/jitter_audit.rs`-parsed
+— the verdict is `vstack:cambox/src/resolume_playback.rs` `evaluate()` over the `vstack:cambox/src/jitter_audit.rs`-parsed
 counters (±20 ms `ts_head_skew_ms`, zero `underruns`/`dropped_due`/`relocks`/`late_holds`/
 `backward_steps`). See `.claude/rules/jitter-audit-parser.md` for the parser itself.
 

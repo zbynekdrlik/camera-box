@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Phase-1 NDI frame-loss/latency loopback E2E.
 #
-# Builds frame-probe on the dev machine, deploys it to a camera-box device (the
+# Fetches the pinned frame-probe (issue 1599), deploys it to a camera-box device (the
 # off-air rig), runs the QR HDMI-loopback probe, pulls the JSON artifact, and
 # exits non-zero on a failing verdict.
 #

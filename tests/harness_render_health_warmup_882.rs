@@ -24,7 +24,7 @@
 //! the strict windows are the ones that FOLLOW it (at least `RENDER_HEALTH_WINDOWS`, default 4, all
 //! must pass). This is a strict generalization: when the box settles inside window 1 (the common
 //! case), the phase machine behaves byte-for-byte like the old fixed rule.
-//! `render_budget::classify` (src/render_budget.rs) itself is UNTOUCHED — this only decides
+//! `render_budget::classify` (vstack:cambox/src/render_budget.rs) itself is UNTOUCHED — this only decides
 //! whether a FAILED window counts toward aborting the sweep.
 //!
 //! Pure-shell tests — no rig, no OBS. Mirrors the sourcing pattern in

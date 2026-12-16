@@ -23,7 +23,7 @@ or `overall_pass`.
 
 The verdict's `frame_index` is the ordinal on the pipe of
 `ffmpeg -v error -nostdin -i <rec> -f rawvideo -pix_fmt gray pipe:1` (`read_frames` in
-`src/probe/recording.rs`). The rawvideo output is **CFR**: a timestamp gap in the recording is
+`vstack:cambox/src/probe/recording.rs`). The rawvideo output is **CFR**: a timestamp gap in the recording is
 filled with a duplicate (measured: a 29-packet VFR fixture decodes to 30 frames). A `select=eq(n,k)`
 on the source file is therefore off by one after every gap. So:
 

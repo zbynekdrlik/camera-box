@@ -7,8 +7,7 @@ the same recording-verdict the E2E gate uses, and appends ONE CSV row per window
 that CSV into the verdict:
 
   - every sample graded against the gate's own bounds, READ from their single sources
-    (`AV_OFFSET_GATE_TOLERANCE_MS` in src/av_window.rs, `SPREAD_THRESHOLD_MS` in
-    src/switch_latency.rs) -- never retyped;
+    (scripts/av-gate-bounds.env, compared below with the pinned recording-verdict) -- never retyped;
   - a least-squares slope per series (ms/h), bound 2 ms/h;
   - a 1 h partial report and the full report;
   - an empty / partial / gappy CSV is UNKNOWN, never a false PASS.
@@ -19,11 +18,13 @@ import csv
 import importlib.util
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
 
 import pytest
+import vstack_src
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.normpath(os.path.join(HERE, "..", ".."))
@@ -107,41 +108,43 @@ def _stringify(row):
 # --- the bounds are READ from their single sources ----------------------------------------------
 
 
-def test_bounds_are_read_from_the_rust_sources():
+def test_the_bounds_are_the_pinned_recording_verdicts_own():
     b = asd.load_gate_bounds(REPO)
-    assert b["av_tolerance_ms"] > 0 and b["spread_threshold_ms"] > 0
-    assert b["sources"]["av_tolerance_ms"].endswith("src/av_window.rs AV_OFFSET_GATE_TOLERANCE_MS")
-    assert b["sources"]["spread_threshold_ms"].endswith(
-        "src/switch_latency.rs SPREAD_THRESHOLD_MS")
+    for key, name, rel in (("av_tolerance_ms", "AV_OFFSET_GATE_TOLERANCE_MS", "src/av_window.rs"),
+                           ("spread_threshold_ms", "SPREAD_THRESHOLD_MS", "src/switch_latency.rs")):
+        rust = re.findall(rf"^pub const {name}: f64 = ([0-9._]+);", vstack_src.cambox(rel), re.M)
+        assert [float(v.replace("_", "")) for v in rust] == [b[key]], (name, rust)
+        assert b["sources"][key] == f"scripts/av-gate-bounds.env {name}"
 
 
-def test_bounds_follow_the_source_file_not_a_literal(tmp_path):
-    (tmp_path / "src").mkdir()
-    (tmp_path / "src" / "av_window.rs").write_text(
-        "/// doc\npub const AV_OFFSET_GATE_TOLERANCE_MS: f64 = 31.5;\n")
-    (tmp_path / "src" / "switch_latency.rs").write_text(
-        "pub const SPREAD_THRESHOLD_MS: f64 = 17.25;\n")
+def _bounds_file(tmp_path, text):
+    (tmp_path / "scripts").mkdir(exist_ok=True)
+    (tmp_path / asd.BOUNDS_FILE).write_text(text)
+
+
+def test_bounds_follow_the_file_not_a_literal(tmp_path):
+    _bounds_file(tmp_path, "# doc\nAV_OFFSET_GATE_TOLERANCE_MS=31.5\nSPREAD_THRESHOLD_MS=17.25\n")
     b = asd.load_gate_bounds(str(tmp_path))
     assert b["av_tolerance_ms"] == 31.5
     assert b["spread_threshold_ms"] == 17.25
 
 
-def test_a_missing_bound_constant_fails_closed(tmp_path):
-    (tmp_path / "src").mkdir()
-    (tmp_path / "src" / "av_window.rs").write_text("pub const OTHER: f64 = 1.0;\n")
-    (tmp_path / "src" / "switch_latency.rs").write_text(
-        "pub const SPREAD_THRESHOLD_MS: f64 = 24.0;\n")
+@pytest.mark.parametrize("text", ["OTHER=1.0\nSPREAD_THRESHOLD_MS=24.0\n",
+                                  "AV_OFFSET_GATE_TOLERANCE_MS=0\nSPREAD_THRESHOLD_MS=24.0\n"])
+def test_a_missing_bound_fails_closed(tmp_path, text):
+    _bounds_file(tmp_path, text)
     with pytest.raises(asd.BoundsError):
         asd.load_gate_bounds(str(tmp_path))
     with pytest.raises(asd.BoundsError):
         asd.load_gate_bounds(str(tmp_path / "nope"))
 
 
-def test_parse_rust_f64_const():
-    assert asd.parse_rust_f64_const("pub const X: f64 = 12.5;", "X") == 12.5
-    assert asd.parse_rust_f64_const("pub const X: f64 = 3.0; // c", "X") == 3.0
-    assert asd.parse_rust_f64_const("pub const XY: f64 = 3.0;", "X") is None
-    assert asd.parse_rust_f64_const("", "X") is None
+def test_parse_bound():
+    assert asd.parse_bound("X=12.5\n", "X") == 12.5
+    assert asd.parse_bound("# X=1\nX=3.0", "X") == 3.0
+    assert asd.parse_bound("XY=3.0", "X") is None
+    assert asd.parse_bound("X=1\nX=2\n", "X") is None, "two values are no value"
+    assert asd.parse_bound("", "X") is None
 
 
 # --- slope fit ----------------------------------------------------------------------------------
@@ -806,7 +809,7 @@ def test_an_older_verdict_skips_a_multi_source_window_in_the_loss_grade():
 
 def test_a_window_with_no_decoded_frames_fails_the_gate_term():
     # presence: a camera window that decoded nothing is a loss window, even with zero copies/gaps
-    # and the undecodable floor disarmed (src/window_gate.rs: `frame_count > 0 && floor_term && ..`)
+    # and the undecodable floor disarmed (vstack:cambox/src/window_gate.rs: `frame_count > 0 && floor_term && ..`)
     cont = _tolerance_cont(2)
     cont["undecodable_floor_gates_overall_pass"] = False
     assert asd.gate_window_term({"frames": 0, "undecodable": 0, "copies": 0, "gaps": 0},
@@ -827,7 +830,7 @@ def test_a_derived_offset_that_carries_a_number_is_still_not_a_sample():
 
 def _run_wide_cont(run_wide_ok, overall, floor_gates=True, undecodable=4):
     """A continuity block whose per-window terms all pass; only the run-wide undecodable sum can
-    fail it (src/probe/recording_segments.rs: overall_pass &= run_wide || !floor_gates)."""
+    fail it (vstack:cambox/src/probe/recording_segments.rs: overall_pass &= run_wide || !floor_gates)."""
     segs = [{"cambox": c.upper(), "pass": True, "relaxed_pass": True, "frames": 900,
              "undecodable": undecodable, "copies": 0, "gaps": 0} for c in CAMS]
     return {"segments": segs, "overall_pass": overall,

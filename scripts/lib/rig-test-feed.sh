@@ -46,7 +46,7 @@ RIG_EVENT_CAMERA_BOX_BIN="${RIG_EVENT_CAMERA_BOX_BIN:-/usr/local/bin/camera-box}
 
 # rig_event_program_display_text -> the EVENT drop-in: the provisioned cam2-no-display.conf opt-out is unset
 # (camera-box reads ANY value of CAMERA_BOX_NO_DISPLAY as "off") and camera-box runs with the program source as
-# an explicit --display, which it takes by exact name (src/ndi_display.rs follows_strih_lan: only the default
+# an explicit --display, which it takes by exact name (vstack:cambox/src/ndi_display.rs follows_strih_lan: only the default
 # cameraman preview follows strih.lan's interkom). rc 2 for a source with a quote, `$`, `%` or `\` (systemd
 # expands `$`/`%` and the line quotes the source).
 rig_event_program_display_text() {

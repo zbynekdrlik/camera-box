@@ -1,6 +1,5 @@
 ---
 paths:
-  - "src/genlock_fifo_relabel_bench.rs"
   - "vendor/obs-studio/libobs/obs-genlock-fifo-relabel.h"
   - "tests/genlock_fifo_relabel_parity_1372.rs"
 ---
@@ -27,7 +26,7 @@ Approach 1 (dantesync quantizes, the FIFO relabels its old-epoch frames by +S).
 | arrivals | `arrival_add` + `RelabelState::receive` | `genlock_fifo_relabel_arrival_add` / `_receive` | producer push, before `genlock_stamp_track_observe` |
 | predicates | `dev_ns`, `continuous`, `delta_carries_step`, `step_relabels`, `jump_recorded`, `sender_stepped_before`, `window_ns` | same names, `genlock_fifo_relabel_` prefix | — |
 | state | `RelabelState` | `struct genlock_fifo_relabel_state` | `obs_source.genlock_relabel` (obs-internal.h includes the header) |
-| audit | — | — | `relabelled=` right after `n2_early=`; `src/jitter_audit.rs` `relabelled` / `delta_relabelled` |
+| audit | — | — | `relabelled=` right after `n2_early=`; `vstack:cambox/src/jitter_audit.rs` `relabelled` / `delta_relabelled` |
 
 Log lines: `genlock-fifo-relabel: the wall clock stepped +S ms -- booked step N ...` once per box,
 `genlock-fifo-relabel '<src>': step +S ms -- relabelled A of B queued frame(s), boundary_moved=0|1
@@ -78,7 +77,7 @@ arrivals=judged|closed window_ms=W` once per source per booking.
   guard, the source-multiple measure and the N>=2 select; the producer relabels before the stamp
   tracker and the arrival lag.
 
-## Measured (the two-clock bench, `src/genlock_fifo_relabel_bench.rs`)
+## Measured (the two-clock bench, `vstack:cambox/src/genlock_fifo_relabel_bench.rs`)
 
 Content id advance per tick (one source frame on N==1, two on N>=2), step run minus the identical
 no-step run; sender stepping -30 / -15 / 0 / +15 / +30 ms against the receiver:

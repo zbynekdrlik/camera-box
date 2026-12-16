@@ -1,6 +1,6 @@
 ---
 paths:
-  - "tests/harness_send_stagger_1242.rs"
+  - "scripts/lib/cambox-egress-pacing.sh"
 ---
 
 # Per-camera NDI SEND stagger (#1242)
@@ -43,7 +43,7 @@ costs 2–5 cameras ~380 ms of video at once: strih `recv-timing` n≈277, genlo
   An occasional skip is INFO: a bursty grabber hands over back-to-back frames even with plenty of
   margin.
 
-`src/main.rs` `run_capture_loop` wires it in:
+`vstack:cambox/src/main.rs` `run_capture_loop` wires it in:
 
 1. `plan()` at startup, logged once.
 2. At the top of each loop iteration, BEFORE `process_frame`, it takes the previous sleep:
@@ -71,7 +71,7 @@ costs 2–5 cameras ~380 ms of video at once: strih `recv-timing` n≈277, genlo
 - **Upper bound:** the send is synchronous on the capture thread, which is also the only V4L2
   drainer. The sleep shortens the next dequeue, and the `idle_wait_ms` add-back only stays sound
   while the sleep is under `BUFFERED_DEQUEUE_FRACTION` (0.5) of a CAPTURE interval. That is why the
-  clamp uses the shorter interval. `src/lib.rs` has `const _: () = assert!(...)` pins against the
+  clamp uses the shorter interval. `vstack:cambox/src/lib.rs` has `const _: () = assert!(...)` pins against the
   REAL fraction (the clamp below it, `ADDBACK_SOUND_FRACTION` equal to it; write the equality as
   `==`, since a `<= && >=` pair trips clippy `double_comparisons`). The measured sleep includes
   scheduler OVERSLEEP. CAM7's margin is 8.33 − 7.2 ≈ 1.1 ms, and the capture thread is SCHED_FIFO,
@@ -87,7 +87,7 @@ costs 2–5 cameras ~380 ms of video at once: strih `recv-timing` n≈277, genlo
 ## Invariants — do not break
 
 - **The timecode never moves.** It is computed BEFORE the sleep, and `vstack:av/ndi/src/ndi.rs` does not know about
-  the stagger (`tests/harness_send_stagger_1242.rs` pins both).
+  the stagger (`vstack:cambox/tests/harness_send_stagger_1242.rs` pins both).
 - **The emit grid never moves.** `decimation_gate.poll(wall_clock_ns(), …)` runs before the anchor,
   and the next boundary never derives from the send instant. On a stamp-driven stream (issue 1367
   D2, `note_stamp_slot` staged before that same call) the gate decides on the tracked capture slot,
@@ -108,7 +108,7 @@ costs 2–5 cameras ~380 ms of video at once: strih `recv-timing` n≈277, genlo
 ## Verifying a change
 
 `cargo test --lib send_stagger`, `cargo test --test harness_send_stagger_1242` (it reads only
-`src/main.rs` / `vstack:av/ndi/src/ndi.rs` text) and `cargo clippy --all-targets -- -D warnings` (on #1242 clippy
+`vstack:cambox/src/main.rs` / `vstack:av/ndi/src/ndi.rs` text) and `cargo clippy --all-targets -- -D warnings` (on #1242 clippy
 caught a `double_comparisons` error in the first draft of the lib.rs equality pin).
 
 ## Live acceptance (supervisor)

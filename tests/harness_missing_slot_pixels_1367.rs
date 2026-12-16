@@ -12,6 +12,9 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+#[path = "support/vstack.rs"]
+mod vstack;
+
 fn manifest_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
 }
@@ -87,7 +90,7 @@ fn vfr_fixture(dir: &Path) -> PathBuf {
     p
 }
 
-/// The verdict's own decode (src/probe/recording.rs read_frames), frame `k` of it.
+/// The verdict's own decode (vstack:cambox/src/probe/recording.rs read_frames), frame `k` of it.
 fn verdict_frame(rec: &Path, k: usize) -> Vec<u8> {
     let raw = ffmpeg(&[
         "-v",
@@ -203,7 +206,7 @@ fn every_slot_brings_its_two_neighbours_never_below_zero() {
 fn stage_one_is_the_verdict_decode_byte_for_byte() {
     // The verdict's frame_index is the ordinal on THIS pipe; drifting from it would silently export
     // the wrong frames.
-    let rs = read("src/probe/recording.rs");
+    let rs = vstack::cambox("src/probe/recording.rs");
     assert!(rs.contains(".args([\"-v\", \"error\", \"-nostdin\", \"-i\"])"));
     assert!(rs.contains(".args([\"-f\", \"rawvideo\", \"-pix_fmt\", \"gray\", \"pipe:1\"])"));
     let (ok, head, err) = run("missing_slot_pixels_decode_head", &[]);

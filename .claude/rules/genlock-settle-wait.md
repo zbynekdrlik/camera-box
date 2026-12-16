@@ -15,7 +15,7 @@ using the FIFO's OWN signal.
 
 ## The signal + the #797-immune decision
 
-- The `genlock-fifo audit '<src>':` line (`src/jitter_audit.rs`) appends ~every 5.017 s per source
+- The `genlock-fifo audit '<src>':` line (`vstack:cambox/src/jitter_audit.rs`) appends ~every 5.017 s per source
   with cumulative `relocks` / `underruns` / `dropped_due` / `late_holds` counters. All FOUR are
   parsed every pass, but "quiet for this pass" watches only THREE of them — `relocks`, `underruns`,
   `late_holds` — whose **DELTAS must be zero** between two consecutive snapshots of that source's

@@ -38,7 +38,7 @@ def verdict(offsets=None, expected=0.0, loss=None, hops=(True, True), cont=True,
          "all_cambox_continuity": {"segments": [], "overall_pass": cont},
          "full_chain": {"loss": {}}}
     if run_wide is not None:
-        # the run-wide half of the gate's fold (src/probe/recording_segments.rs), as serialized
+        # the run-wide half of the gate's fold (vstack:cambox/src/probe/recording_segments.rs), as serialized
         v["all_cambox_continuity"].update(run_wide_undecodable_within_floor=run_wide,
                                           undecodable_floor_gates_overall_pass=True)
     for c, off in offsets.items():
@@ -190,12 +190,11 @@ def test_the_window_row_is_read_from_the_soaks_own_csv(tmp_path):
 
 
 def test_the_bounds_are_never_retyped(tmp_path):
-    (tmp_path / "src").mkdir()
-    (tmp_path / "src" / "av_window.rs").write_text("pub const AV_OFFSET_GATE_TOLERANCE_MS: f64 = 5.0;\n")
-    (tmp_path / "src" / "switch_latency.rs").write_text("pub const SPREAD_THRESHOLD_MS: f64 = 24.0;\n")
+    (tmp_path / "scripts").mkdir()
+    (tmp_path / soak.BOUNDS_FILE).write_text("AV_OFFSET_GATE_TOLERANCE_MS=5.0\nSPREAD_THRESHOLD_MS=24.0\n")
     b = soak.load_gate_bounds(str(tmp_path))
     g = m.grade_window(row(verdict({"cam1": 6.0, "cam2": 0.0, "cam3": 0.0})), CAMS, b)
-    assert g["verdict"] == m.FAIL, "a 6 ms offset fails a 5 ms bound read from the source"
+    assert g["verdict"] == m.FAIL, "a 6 ms offset fails a 5 ms bound read from the bounds file"
 
 
 # --- the matrix ----------------------------------------------------------------------------------

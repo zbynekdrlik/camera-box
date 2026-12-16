@@ -131,7 +131,7 @@ mv_fps_preflight_term_is_report_only() {
 # issue 1040 -- the fresh-sample SETTLE for the STRICT (imag) term after a BELOW first read.
 #
 # WHY: mv-fps-gate classifies each projector's WINDOW MEDIAN rendered_fps over its most recent ~12
-# samples (median_recent_rendered_fps, src/mv_audit.rs). Right after a [4d0/8] 25W PL1 step-down the
+# samples (median_recent_rendered_fps, vstack:cambox/src/mv_audit.rs). Right after a [4d0/8] 25W PL1 step-down the
 # pre-gate just waited out (issue 1268), that recent window STRADDLES the clamp era -- the median
 # reads below floor while the LATEST sample is already at target (run 34986461596: median 23.0 while
 # latest rendered_fps 30.0 >= floor 28.0). The one-shot 6 s grace re-read re-reads the SAME tail and

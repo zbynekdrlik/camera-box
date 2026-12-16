@@ -5,7 +5,7 @@ Covers, with NO live OBS:
   a. required_delay_ms() -- MUST mirror camera_box::qpsk_marker::required_delay_ms
      (vstack:av/marker/src/qpsk_marker.rs) sign + clamp EXACTLY (same 5 cases pinned on the Rust side).
   b. offset_from_verdict_json() -- reads the REAL landed `recording-verdict --av-sync`
-     top-level `av_offset_ms` field (src/bin/recording-verdict.rs::run_av_sync); fails loud
+     top-level `av_offset_ms` field (vstack:cambox/src/bin/recording-verdict.rs::run_av_sync); fails loud
      on a missing/unresolved measurement, never guesses 0.
   c. read_current_latency() -- reads genlock_latency_ms_src via GetInputSettings.
   d. apply_latency() happy path -- builds the correct SetInputSettings payload, verifies via
@@ -111,7 +111,7 @@ class TestRequiredDelayMsStepClamp:
 
 class TestOffsetFromVerdictJson:
     def test_reads_top_level_av_offset_ms(self, tmp_path):
-        # This is the ACTUAL shape src/bin/recording-verdict.rs::run_av_sync prints -- flat,
+        # This is the ACTUAL shape vstack:cambox/src/bin/recording-verdict.rs::run_av_sync prints -- flat,
         # NOT nested under an "av_sync" key.
         p = tmp_path / "verdict.json"
         p.write_text(json.dumps({

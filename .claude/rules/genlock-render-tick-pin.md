@@ -2,7 +2,6 @@
 paths:
   - "vendor/obs-studio/libobs/obs-genlock-render-tick-pin.h"
   - "vendor/obs-studio/libobs/obs-video.c"
-  - "src/genlock_render_tick_pin.rs"
   - "tests/genlock_render_tick_pin_1357.rs"
   - "tests/genlock_rt_pin.rs"
   - "scripts/lib/obs-box-baseline.sh"
@@ -98,7 +97,7 @@ the two `video_sleep` calls.
 
 ## Verification
 
-`tests/genlock_render_tick_pin_1357.rs` is std-only. The Rust authority `src/genlock_render_tick_pin.rs`
+`tests/genlock_render_tick_pin_1357.rs` is std-only. The Rust authority `vstack:cambox/src/genlock_render_tick_pin.rs`
 is included via `#[path]`. It lifts the header's block between `/* camera-box issue 1357 render-tick
 pin BEGIN` and its END marker and compiles it three ways:
 

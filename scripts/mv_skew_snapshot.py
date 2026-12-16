@@ -4,7 +4,7 @@
 WHAT it measures: for every active camera, the skew between what the operator sees in the multiview
 cell (OBS scene "MV Cam N") and the program (scene "Cam N"). Both scenes carry the painter's QR
 burn via the optical loop (one camera -> splitter -> every box), so each screenshot's frame identity
-is decodable as `P{run_id}.{frame_id}.{gen_ts_ns}.{crc32}` (src/probe/payload.rs). `gen_ts_ns` is the
+is decodable as `P{run_id}.{frame_id}.{gen_ts_ns}.{crc32}` (vstack:cambox/src/probe/payload.rs). `gen_ts_ns` is the
 exact per-frame emission instant from ONE painter clock -> a direct ns->ms skew, no frame-rate
 assumption and no cross-box clock skew.
 
@@ -101,7 +101,7 @@ def tick_map(qr_texts: "list[str]") -> "dict[int, int]":
 
 
 # The reserved node ids that must NEVER be auto-detected as "the painter" -- a mirror of
-# qr_align_pins.NODE_BURN_RUN_IDS (itself mirroring src/probe/recording.rs::NODE_BURN_RUN_IDS).
+# qr_align_pins.NODE_BURN_RUN_IDS (itself mirroring vstack:cambox/src/probe/recording.rs::NODE_BURN_RUN_IDS).
 # 911001-911012 are the digital node burns (#1159 class: universal-on-strih under E2E, id far
 # below the painter's ~1.8e9 epoch, so they win a count tie via the smallest-id tie-break).
 # 911013 (issue 1196) is the PAINTED aux Vernier tick pair: universal on EVERY screenshot even

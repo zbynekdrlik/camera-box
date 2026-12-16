@@ -21,7 +21,7 @@ OWN burn log and classifies the SOURCE side. Run it over run dirs or bare RUN_ID
   repeats ..`** — `L` = a duplicate the cambox ITSELF emitted into NDI (a genuine source-origin
   copy); `G` = the emit-fill / starvation repeat (the emit gate finding NO new frame at a boundary
   with capture at 60.0 — a duplicate produced ON the box in the capture→emit hand-off, issue 889
-  mechanics). **`G` is PER-INTERVAL, not cumulative** — `src/dupe_decimation/gate.rs` emits this line
+  mechanics). **`G` is PER-INTERVAL, not cumulative** — `vstack:cambox/src/dupe_decimation/gate.rs` emits this line
   every ~5 s Streaming window and DRAINS+RESETS the accumulator each emit
   (`DupeShedLog::take_starvation_repeats` → `= 0`; the line's suffix reads "over the last ~5s"), so
   each `G` already IS that bucket's ΔG (no differencing). Parsed by `parse_starvation_series` (reuses

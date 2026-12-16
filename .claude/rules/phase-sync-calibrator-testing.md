@@ -38,7 +38,7 @@ separate "restore" is usually unnecessary; just don't skip the real recalibratio
 # Recalibrating live pins does NOT require a fresh ~1-hour E2E measurement run — reuse a RECENT green run's own verdict JSON (#893)
 
 The proper per-camera cam→strih transit measurement (`n_camera_strih_samples`/
-`n_camera_median_latency_ms`, `src/probe/recording_latency.rs`) only ever gets computed as part
+`n_camera_median_latency_ms`, `vstack:cambox/src/probe/recording_latency.rs`) only ever gets computed as part
 of a genuine `recording-e2e.sh --all-cambox`-shaped run's `recording-verdict` post-processing —
 there is no lighter-weight standalone measurement path. Running a FRESH one just to recalibrate
 stale pins costs real rig time (a full hardware E2E run took ~59 minutes end-to-end on this repo's
@@ -103,9 +103,8 @@ pure constant −18ms shift that preserves the mutual differences (0/+1/+2) EXAC
 presents the whole set 18ms earlier. **Expect the mirror-image shift when the camera comes
 back**: re-adding the slowest box makes it the anchor again and pushes every other pin back up by
 that same constant, so re-activation is never just the one-line `CAMERA_ACTIVE_SET` edit — run
-the calibrator in the same breath. Note that `phase-sync-active-floor-gate` is NOT in the CI
-`probe-tools-linux-amd64` artifact (the harness builds these gate bins itself at
-`recording-e2e.sh`'s own build step); build it by hand: `cargo build --release --bin phase-sync-active-floor-gate`.
+the calibrator in the same breath. Note that `phase-sync-active-floor-gate` comes with the
+pinned probe tools: `. scripts/lib/capture-release.sh && capture_release_fetch . probe target/release`.
 
 # The `[4h/8]` floor gate now HAS an automatic establisher — `phase_sync_reanchor.py` (#900)
 

@@ -337,18 +337,13 @@ systemd-analyze blame | head -20
 **IMPORTANT:** Use IP addresses, not `.lan` hostnames (DNS may not resolve).
 
 ```bash
-# Build release on dev machine
-cargo build --release
-
-# Deploy to a camera (replace X with camera number: 1, 2, 3, or 4)
-sshpass -p 'newlevel' ssh root@10.77.9.6X "mount -o remount,rw / && systemctl stop camera-box"
-sshpass -p 'newlevel' scp target/release/camera-box root@10.77.9.6X:/usr/local/bin/
-sshpass -p 'newlevel' ssh root@10.77.9.6X "systemctl start camera-box && mount -o remount,ro / 2>/dev/null; true"
+# The pinned build of the last main run, on one camera (or without CAMERA_SET: the whole fleet)
+CAMERA_SET="cam2" scripts/deploy-fleet.sh
 ```
 
 **Notes:**
-- `rw-mode`/`ro-mode` scripts may not exist on all devices - use `mount -o remount,rw /` instead
-- The `mount -o remount,ro` may show "mount point is busy" warning - this is harmless
+- Nothing is built by hand: the binary is the vstack release `scripts/capture-release.pin` names
+- The script opens and closes the read-only root itself and proves the new version on every camera
 - Password for all devices: `newlevel`
 
 ---

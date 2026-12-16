@@ -1,6 +1,6 @@
 """#1320 — unit tests for the `relock_bursts` bundle-state facet in scripts/bundle_state_gather.py.
 
-`relock_bursts_from_log(text)` PORTS issue 1318's `summarize_relock_bursts` (src/jitter_audit.rs) to
+`relock_bursts_from_log(text)` PORTS issue 1318's `summarize_relock_bursts` (vstack:cambox/src/jitter_audit.rs) to
 Python so the dev1 render-freeze watchdog can page on a receiver FIFO overshoot storm off :8899. A
 `genlock-relock '<src>':` line == one relock event; a BURST is a gap-separated cluster whose densest
 1 s sub-window holds >= N (=8) relocks. The facet exposes `(max_bursts_str, age_s_str)` — the MAX
@@ -8,7 +8,7 @@ bursts across sources + the in-log age (whole seconds) of the newest relock even
 there is NO relock line at all (steady state; absent -> UNKNOWN downstream, never a fabricated 0).
 
 The PARITY block below feeds the SAME synthetic event sequences the Rust
-`src/jitter_audit.rs::tests` use and asserts byte-for-byte identical bursts/max_per_second so the
+`vstack:cambox/src/jitter_audit.rs::tests` use and asserts byte-for-byte identical bursts/max_per_second so the
 Python mirror can never silently drift from the authoritative Rust summarizer.
 """
 import pathlib
@@ -58,7 +58,7 @@ def test_parser_reads_the_timestamp_token_before_the_marker_wrapper_robust():
     assert bsg._parse_relock_event("00:00:01: genlock-relock 'X': z") == ("X", 1000)
 
 
-# ── the summarizer (byte-for-byte parity with src/jitter_audit.rs::tests) ────────────────────────
+# ── the summarizer (byte-for-byte parity with vstack:cambox/src/jitter_audit.rs::tests) ────────────────────────
 def _ev(source, at_ms):
     return (source, at_ms)
 

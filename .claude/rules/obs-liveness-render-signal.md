@@ -1,7 +1,5 @@
 ---
 paths:
-  - "src/obs_watchdog.rs"
-  - "src/bin/obs-watchdog-gate.rs"
   - "scripts/obs-liveness-probe.py"
   - "scripts/obs-liveness-watchdog.sh"
 ---
@@ -36,9 +34,9 @@ pages (fail-safe). `classify()` checks `render_advanced == Some(false)` BEFORE t
 
 A new WS-derived signal must be threaded through THREE places or it silently does nothing:
 1. `scripts/obs-liveness-probe.py::_render_sample` — compute + add to the returned dict.
-2. `src/bin/obs-watchdog-gate.rs::sample_from_json` — parse via `opt_bool`/`opt_f64` (absent =
+2. `vstack:cambox/src/bin/obs-watchdog-gate.rs::sample_from_json` — parse via `opt_bool`/`opt_f64` (absent =
    `None`, backward-compatible JSON — never make it required) + update the doc-comment example JSON.
-3. `src/obs_watchdog.rs` — add the `ObsHealthSample` field + the `classify()` branch. Every FULL
+3. `vstack:cambox/src/obs_watchdog.rs` — add the `ObsHealthSample` field + the `classify()` branch. Every FULL
    struct literal in the tests needs the field (the `..healthy_ws_only(...)` / `..Default::default()`
    spreads inherit it automatically). `classify()` is unit-tested; the probe pure helpers are
    pytest-tested (`tests/python/test_obs_liveness_probe.py`).

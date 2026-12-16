@@ -1,6 +1,6 @@
 # Claude Code Guidelines for camera-box
 
-Rust app for embedded NDI cameras (CAM1-4): multi-camera NDI streaming with software genlock + intercom/sidetone audio. Built locally, deployed to the camera devices over SSH.
+Setup, deploy and E2E of the camera rig: the Linux media boxes (cambox), the OBS boxes, genlock, intercom. The capture program is a pinned release of `zbynekdrlik/vstack` (its `cambox/`, issue 1599); a `vstack:<path>` in prose is that path there. The one Rust program here is `crates/mediabox-status`.
 
 <!-- Global rules inherited from ~/.claude/CLAUDE.md (managed by airuleset) -->
 <!-- PR merge policy, CI monitoring, TDD, two-branch git workflow, test strictness, security, comprehensive logging apply automatically. This file holds ONLY camera-box-specific context — do not duplicate global rules here. -->
@@ -44,7 +44,7 @@ Rules live in `.claude/rules/` and auto-load on their `paths:`. One short line p
 - Rig TEST/EVENT mode switch (#247 `scripts/rig-mode.sh`: pinned QR/burns/genlock per mode) → load `.claude/skills/e2e`
 - The stream box is the Linux stream-snv since … → stream-box-linux.md
 - Stream OBS `Development` scene → stream-development-scene.md
-- Recording-verdict QR decode path (core `src/probe/recording_decode.rs`) → load `.claude/skills/recording-decode`
+- Recording-verdict QR decode path (core `vstack:cambox/src/probe/recording_decode.rs`) → load `.claude/skills/recording-decode`
 - Burn-isolated slot recovery in the recording … → burn-region-recovery.md
 - CG-chain receiver-side verdict → cg-chain-verify.md
 - RESOLUME-SNV cg OBS on the genlock fleet → resolume-cg-obs.md
@@ -263,14 +263,11 @@ Rules live in `.claude/rules/` and auto-load on their `paths:`. One short line p
 
 CI (GitHub runners) publishes the pinned vstack `camera-box` release binary AND its probe/verdict
 binaries as two artifacts (`camera-box-linux-amd64`, `probe-tools-linux-amd64`); deploys and E2E
-runs use those CI artifacts. Before a push:
+runs use those CI artifacts. The root package holds only the Rust tests (no lib, no bin). Before a push:
 ```bash
 cargo fmt --all --check
-cargo clippy --all-targets -- -D warnings
+cargo clippy --workspace --all-targets -- -D warnings
 ```
 
-**Pure probe logic goes in a crate-root module, not in `src/probe/`.** The whole `probe` module is
-`#[cfg(feature = "probe")]` (lib.rs); extract the PURE logic (geometry, decisions, tables) into a
-crate-root module that compiles on default features — the `vstack:av/ndi/src/reannounce.rs` /
-`src/colour_scale.rs` (#367) pattern — and have the probe-gated code (`src/probe/…`) call it, so
-its tests run without the heavy probe deps.
+A change of the capture program or a measuring tool is a vstack change, then a pin move
+(`capture-pinned-release.md`); a test here reads its source through `tests/support/vstack.rs`.

@@ -1,6 +1,5 @@
 ---
 paths:
-  - "src/grabber_stuck.rs"
   - "scripts/lib/grabber-stuck-health.sh"
   - "scripts/grabber-stuck-alert-watchdog.sh"
   - "systemd/grabber-stuck-alert-watchdog.*"
@@ -17,7 +16,7 @@ free-runs at ~62.5 fps (16.0 ms/frame) AND it delivers persistent corrupted buff
 internal state — the cadence stays 62.x. Only a USB re-enumeration (`echo 0/1 > .../authorized`)
 re-negotiates the device and clears it.
 
-The USB re-auth MECHANISM already existed before #1128 (`src/capture_rate_selfheal.rs::
+The USB re-auth MECHANISM already existed before #1128 (`vstack:cambox/src/capture_rate_selfheal.rs::
 perform_usb_reset` — the exact unbind → `authorized` 0→sleep→1 → process-exit-and-restart dance,
 with a rate-limit + escalation state file at `/run/camera-box/capture-rate-selfheal.state`). The
 GAP #1128 filled was the DETECTOR: the existing trigger
@@ -30,7 +29,7 @@ the `Streaming:` line, fed NO decision at all.
 
 ## The corrupted band is the DISCRIMINATOR — do not remove it
 
-`src/grabber_stuck.rs::GrabberStuckTracker` keys on the COMBINED signature: over-rate
+`vstack:cambox/src/grabber_stuck.rs::GrabberStuckTracker` keys on the COMBINED signature: over-rate
 (`captured_fps >= OVER_RATE_FPS_FLOOR` = 61.5) AND persistent-corrupted (per-window delta of the
 cumulative counter `> 0`), BOTH held for `STUCK_CONFIRM_WINDOWS` (6 = ~30 s) consecutive windows.
 The corrupted band is what makes it safe to ACT where the plain over-rate band is not: a benign
@@ -41,7 +40,7 @@ calibrated from #1128's non-overlapping live data (healthy 60.0 ± 0.2 fps / 0 c
 non-overlapping and keep the corrupted band mandatory — dropping it turns this back into an
 over-rate-only reset-spammer.**
 
-**Sibling trigger (#1193 sustained OVER-RATE):** `src/capture_overrate.rs` is the THIRD self-heal
+**Sibling trigger (#1193 sustained OVER-RATE):** `vstack:cambox/src/capture_overrate.rs` is the THIRD self-heal
 trigger, built on THIS exact two-band-discriminator pattern but for a DIFFERENT signature — over-rate
 (a majority of the `cap-1s` buckets ≥ 61) AND dupe-victim SHED CHURN (≥ 3/window), no corrupted
 requirement. It catches the cam2 ShadowCast state (61.1 fps + ~6 sheds/5 s, 0 corrupted) that stays
@@ -57,7 +56,7 @@ from masquerading as one window's corruption. The `first_window_baseline...` /
 
 ## The re-auth ACTION ships GATED OFF — the default build only logs
 
-`src/main.rs`'s capture loop feeds each 5 s window into one `GrabberStuckTracker`. On `Stuck` it
+`vstack:cambox/src/main.rs`'s capture loop feeds each 5 s window into one `GrabberStuckTracker`. On `Stuck` it
 ALWAYS logs the report-only marker `#1128 grabber STUCK` (no I/O — the dev1 watchdog greps this).
 The actual USB re-auth runs ONLY when `CAMERA_BOX_GRABBER_STUCK_SELFHEAL=1` (default OFF), reusing
 the SAME `decide_selfheal`/`perform_usb_reset` path (shared `/run/camera-box/…` state, so both
@@ -97,7 +96,7 @@ the pure classify (`STUCK`/`OK`/`NODATA`) + marker-fps parse — tested
 
 ## Verification
 
-`src/grabber_stuck.rs` is a pure crate-root module (default features). The bash lib + watchdog:
+`vstack:cambox/src/grabber_stuck.rs` is a pure crate-root module (default features). The bash lib + watchdog:
 `bash -n`, `shellcheck -S warning`, and a direct sourced run (`. scripts/lib/grabber-stuck-health.sh;
 …` and the `--dry-run` driver with `probe_box`/`sshpass` overridden) — the same net the harnesses
 encode, runnable with zero rig.

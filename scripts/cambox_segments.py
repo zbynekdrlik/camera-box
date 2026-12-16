@@ -66,7 +66,7 @@ def per_camera(segments, cams=None, flags=(), key="cambox"):
 
 def over_copies_gaps_tolerance(seg, tol):
     """True iff the window's copies or gaps exceed `tol` -- the copies/gaps half of the gate's
-    per-window term (src/window_gate.rs, with the per-cambox tolerance a window carries). A
+    per-window term (vstack:cambox/src/window_gate.rs, with the per-cambox tolerance a window carries). A
     multi-source window (issue 1367, a truthy `multi_source` tag) is never over: its copies/gaps are
     report-only, it is judged by its node burn. `tol` must be a number."""
     if seg.get("multi_source"):

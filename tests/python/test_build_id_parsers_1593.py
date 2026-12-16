@@ -1,6 +1,6 @@
 """issue 1593: every reader of `camera-box --version` copes with the `+build` metadata.
 
-`camera-box --version` prints `camera-box 1.8.31+g0123456789` now (tests/build_id_1593.rs). The
+`camera-box --version` prints `camera-box 1.8.31+g0123456789` now (vstack:cambox/tests/build_id_1593.rs). The
 regex readers (the version gate, the E2E parity align) stop at `+` and read the release; the
 last-token readers (verify-device's format check, the pin gate's camera-box row) must accept the
 build and the pin gate shows it next to the version.

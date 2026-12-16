@@ -1515,7 +1515,7 @@ fi
 # The per-box config.toml [display] / ExecStart --display acceptance check (#528/#557/#558/#562)
 # no longer applies: the HDMI cameraman preview is UNCONDITIONAL and fleet-wide, baked into the
 # binary's own DEFAULT_DISPLAY_SOURCE default -- there is no per-box config left to drift from or
-# lose. See src/main.rs::resolve_display_config (unit tested) for the current contract.
+# lose. See vstack:cambox/src/main.rs::resolve_display_config (unit tested) for the current contract.
 
 # (v) cam2-only: the PERMANENT devel-mode dual-QR painter is installed, active, and genuinely
 # painting -- and camera-box on cam2 must never contest /dev/fb0 (#863) --------------------------

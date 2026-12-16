@@ -3,7 +3,7 @@
 The `avlatency` development-handover item (rig_dev_handover_decision.py /
 scripts/measurement-chain-latency.sh) pairs cam2's painter `emit_ts_ns` markers against dev1's
 wall-clock `mbc` meter onsets. `frame-probe --paint-only` defaults to a MONOTONIC
-`start.elapsed()` emit clock; only `--wall-clock` (src/bin/frame-probe.rs, stamps `gen_ts_ns` on
+`start.elapsed()` emit clock; only `--wall-clock` (vstack:cambox/src/bin/frame-probe.rs, stamps `gen_ts_ns` on
 CLOCK_REALTIME) makes the emit comparable to the absolute onset clock. So BOTH painters that write
 the steady-state marker log `/run/rig-qpsk-markers.csv` -- the PERMANENT `cam2-painter.service`
 (scripts/setup-device.sh) and the TRANSIENT rig-mode TEST painter (scripts/rig-mode.sh

@@ -62,7 +62,7 @@ compare-then-rewrite) and verify item 16's `(hub-site)` row FAILs a missing or d
    `scripts/lib/dtray.sh`); `Cargo.toml` tag; `cargo update -p intercom-vban`.
 2. Copy the four TOMLs and the unit into `tests/fixtures/intercom_pinned/`.
 3. `cargo test --test intercom_pin_1487`: it reads cargo's git checkout of the tag and fails until the
-   copy, `src/drm_output_audio_match.rs` (apart from the hub's doc note), the TURN credential contract and
+   copy, `vstack:cambox/src/drm_output_audio_match.rs` (apart from the hub's doc note), the TURN credential contract and
    the Dante ports all hold at the tag. A routing change moves the golden's `intercom-toml` sha:
    update `tests/fixtures/strih_box_1361/strih-snv.golden` IN THE SAME COMMIT and run
    `cargo test --test strih_box_facts_1361` (the v1.9.43 pin commit missed it, issue 1487; the strih-pp

@@ -308,8 +308,8 @@ GENLOCK_FPS="${GENLOCK_FPS:-60}"
 # no keyboard/mouse, and the preview monitor gets physically MOVED between cameras during an
 # event, so a static per-box table can never track it. The HDMI cameraman preview is now
 # UNCONDITIONAL and fleet-wide, baked directly into the binary's default
-# (`DEFAULT_DISPLAY_SOURCE` in src/main.rs) — every cambox previews the same source with zero
-# provisioning, and the existing ~1s DRM-connector poll (src/ndi_display.rs) handles plug/unplug/
+# (`DEFAULT_DISPLAY_SOURCE` in vstack:cambox/src/main.rs) — every cambox previews the same source with zero
+# provisioning, and the existing ~1s DRM-connector poll (vstack:cambox/src/ndi_display.rs) handles plug/unplug/
 # move for free. Nothing about the preview source lives in this table any more.
 camera_resolve() {
   local name="${1:-}"

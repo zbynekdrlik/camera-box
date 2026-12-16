@@ -103,14 +103,14 @@ fn cpp_mirror_carries_the_watchdog_and_the_kernel_sanitize() {
             src.contains(marker),
             "{DOCK_AUDIO_HPP} + {DOCK_SCAN_HPP}: #1153 marker `{marker}` is gone — the C++ mirror of the \
              dead-pairing watchdog / decoder window reset / kernel non-finite sanitize regressed. \
-             Re-apply in lockstep with src/av_sync_dock.rs + vstack:av/marker/src/qpsk_marker.rs."
+             Re-apply in lockstep with vstack:cambox/src/av_sync_dock.rs + vstack:av/marker/src/qpsk_marker.rs."
         );
     }
 }
 
 #[test]
 fn rust_reference_carries_the_watchdog_and_the_kernel_sanitize() {
-    let dock = squish(&repo_file(RUST_DOCK));
+    let dock = squish(&vstack::cambox(RUST_DOCK));
     for marker in [
         "pub const DOCK_PAIRING_DEAD_NS",
         "pub const DOCK_PAIRING_MIN_RING_HITS",

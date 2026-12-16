@@ -305,7 +305,7 @@ def test_the_tick_decoder_reads_the_clip_id_only_when_asked_and_never_another_re
 
 def test_the_geometry_is_the_painters():
     assert (gen.WIDTH, gen.HEIGHT) == (1920, 1080)
-    fp = _src("src/bin/frame-probe.rs")
+    fp = vstack_src.cambox("src/bin/frame-probe.rs")
     assert "#[arg(long, default_value_t = 1920)]\n    canvas_w: u32" in fp
     assert "#[arg(long, default_value_t = 1080)]\n    canvas_h: u32" in fp
     assert gen.TOP_MARGIN_PX == _rust_const(vstack_src.read("av/burn/src/colour_scale.rs"), "TOP_MARGIN_PX")
@@ -476,8 +476,8 @@ def test_911016_is_a_reserved_tick_excluded_origin_id_everywhere_the_ids_are_lis
 
     assert gen.RUN_ID in qa.NODE_BURN_RUN_IDS
     assert gen.RUN_ID in mvs.RESERVED_RUN_IDS
-    assert _rust_const(_src("src/probe/recording_latency.rs"), "MEASUREMENT_CLIP_RUN_ID") == gen.RUN_ID
-    rec = _src("src/probe/recording.rs")
+    assert _rust_const(vstack_src.cambox("src/probe/recording_latency.rs"), "MEASUREMENT_CLIP_RUN_ID") == gen.RUN_ID
+    rec = vstack_src.cambox("src/probe/recording.rs")
     block = rec[rec.index("pub const NODE_BURN_RUN_IDS"):]
     block = block[:block.index("];")]
     assert "recording_latency::MEASUREMENT_CLIP_RUN_ID" in block

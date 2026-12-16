@@ -1,7 +1,6 @@
 ---
 paths:
   - "vendor/obs-studio/libobs/media-io/asrc-compensator.*"
-  - "src/asrc_bench.rs"
   - "scripts/av_step_decision.py"
   - "scripts/av-step-alert-watchdog.sh"
   - "scripts/dantesync-fleet-upgrade.sh"
@@ -90,7 +89,7 @@ but it never reaches the buffer, so every dock/E2E A/V-offset reading inherits a
 
 Root cause traced in code: `asrc_compensator_compensate()` returns a corrected timeline via its OWN
 model `corrected = raw / (1 + applied/1e6)` (a slow source, applied<0, DIVIDES → stretches raw UP to
-master; this return is what `src/asrc_bench.rs` / the issue-804 harness validate as "locked"). But
+master; this return is what `vstack:cambox/src/asrc_bench.rs` / the issue-804 harness validate as "locked"). But
 `asrc_process_audio()` in `obs-source.c` **DISCARDS that corrected return** and feeds only
 `applied_ppm` to `swr_set_compensation`, whose contract (measured in
 `scripts/asrc-quality-bench/RESULTS-1016.md`: requested +50 ppm → out/in=+50 ppm) is `output = input
@@ -114,7 +113,7 @@ buffer; the call now passes `-applied_ppm`. The on-box discriminator that decide
 `SetAsrcOuterBiasPpm` +10 (comment 5703688577): the drain tracked `applied` 1:1, `drain ≈ −applied +
 5 ppm`, flat at `applied ≈ +5` (stretch) — so BOTH master-only (compress 5 → drain 10) and sign-only
 (stretch 18 vs a mixer needing 5 → grow 13) are individually wrong; both together flatten it. The
-sign gate: `src/asrc_compensation_quantization.rs::servo_applied_ppm_to_sample_delta` (parity:
+sign gate: `vstack:cambox/src/asrc_compensation_quantization.rs::servo_applied_ppm_to_sample_delta` (parity:
 applied<0 ⇒ POSITIVE sample_delta); anchor: `tests/genlock_preload.rs::vendored_source::
 asrc_servo_master_clock_is_os_gettime_ns_and_sign_negated_1325` (+ both `windows-genlock*.yml` until issue 1505).
 

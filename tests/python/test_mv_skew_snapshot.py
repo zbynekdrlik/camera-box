@@ -29,7 +29,7 @@ MS = 1_000_000  # ns per ms
 
 
 def _mk(run_id, frame_id, gen_ts_ns, *, corrupt_crc=False):
-    """Build a valid (or CRC-corrupt) painter QR wire string, exactly as src/probe/payload.rs."""
+    """Build a valid (or CRC-corrupt) painter QR wire string, exactly as vstack:cambox/src/probe/payload.rs."""
     body = f"{run_id}.{frame_id}.{gen_ts_ns}"
     crc = zlib.crc32(body.encode()) & 0xFFFFFFFF
     if corrupt_crc:

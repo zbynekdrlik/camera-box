@@ -13,7 +13,6 @@ paths:
   - "tests/python/test_av_soak_orchestrator_1367.py"
   - "tests/python/test_av_soak_lease_inherit_1367.py"
   - "tests/python/test_av_soak_transition_1367.py"
-  - "tests/soak_first_cut_burn_domain_1367.rs"
 ---
 
 # The 8 h stream-output A/V soak (issue 1367) -- measure-only harness + runbook
@@ -155,9 +154,9 @@ check/add/remove`, the E2E sweep (`switch_schedule.py plan/build`), `recording-v
   and a decode bound under 60 s refuses the run (exit 3, the message names the budget that does not
   fit). Every slot writes a `timing.tsv` line -- read it after the 1 h run before trusting the
   budget.
-- **The bounds are read, never retyped:** `AV_OFFSET_GATE_TOLERANCE_MS` from `src/av_window.rs`,
-  `SPREAD_THRESHOLD_MS` from `src/switch_latency.rs` (a missing constant = exit 3 for `report`, exit
-  4 before `--run` starts). The slope bound 2 ms/h (`SLOPE_BOUND_MS_PER_H`) is the issue's
+- **The bounds are read, never retyped:** `AV_OFFSET_GATE_TOLERANCE_MS` and
+  `SPREAD_THRESHOLD_MS` from `scripts/av-gate-bounds.env` (a missing one = exit 3 for `report`, exit 4
+  before `--run` starts). A test holds the file equal to the pinned recording-verdict's constants. The slope bound 2 ms/h (`SLOPE_BOUND_MS_PER_H`) is the issue's
   acceptance, defined once in the decision module.
 - **The verdict's own defaults are single sources too:** the soak never passes `--burn-*-run-id`
   (it deploys no burn). `--av-expected-ms` is the TEST FEED's leg, the same one the E2E passes
@@ -185,7 +184,7 @@ check/add/remove`, the E2E sweep (`switch_schedule.py plan/build`), `recording-v
   sweep pair. A failed cut is the row
   `skipped:first_scene_cut_failed`, with nothing started. Never "fix" this in the verdict: a
   backward jump on the SAME counter at window 0's start must stay a real drop
-  (`tests/soak_first_cut_burn_domain_1367.rs`, a trimmed real fixture, probe-gated = CI).
+  (`vstack:cambox/tests/soak_first_cut_burn_domain_1367.rs`, a trimmed real fixture, probe-gated = CI).
 - `av_<cam>_ms` = the verdict's MEASURED `all_cambox_av_sync.<cam>.av_offset_ms` only (a `derived`
   or `unknown` value is never a sample); graded `|offset - expected_ms| <= tolerance`, inclusive.
 - Spreads -- three columns, the graded set is `--spread-columns` (default `av_spread_ms`, ROZHODNUTÉ 5860604301):
@@ -198,7 +197,7 @@ check/add/remove`, the E2E sweep (`switch_schedule.py plan/build`), `recording-v
   the passive soak (ROZHODNUTÉ 5860604301); a run WITH capture burns can pick the gate spreads with
   `--spread-columns source_spread_ms,delivery_spread_ms`.
 - Loss: the gate's OWN per-window term (`gate_window_term`) over the camera's segments -- the
-  src/window_gate.rs `decide_with_tolerance(...).overall_pass_term` with the multi-source scope
+  vstack:cambox/src/window_gate.rs `decide_with_tolerance(...).overall_pass_term` with the multi-source scope
   (a `multi_source` window's copies/gaps dropped, presence + the optical floor still gate), read
   from the verdict's own serialized seam flags. NOT `relaxed_pass`: that field is a different,
   looser term. The AND of `gate_window_term` equals the verdict's `overall_pass` on 25 real local
@@ -211,7 +210,7 @@ check/add/remove`, the E2E sweep (`switch_schedule.py plan/build`), `recording-v
   shared with the report's continuity failure line.
 - Continuity gate: the verdict's OWN `all_cambox_continuity.overall_pass` per window. It adds
   what the per-window term cannot see -- the run-wide undecodable sum over
-  `RUN_UNDECODABLE_FLOOR` (`loss_run_wide_pass`, src/probe/recording_segments.rs) and an empty
+  `RUN_UNDECODABLE_FLOOR` (`loss_run_wide_pass`, vstack:cambox/src/probe/recording_segments.rs) and an empty
   schedule. A window where the soak's mirrored terms (every camera's loss term AND the run-wide
   term) disagree with the fold is counted (`gate_term_mismatch_windows`) and named: the Python
   copy of the Rust term drifted, so the live data itself checks the copy. A mismatch makes the run
@@ -313,7 +312,7 @@ program at each StartRecord is replayed from the call log (`_strih_program_at_st
 test that sends a signal once the sweep runs waits for a cut AFTER a StartRecord
 (`_wait_for_sweep`), because the slot's first cut now comes before the recording. The switch-count
 knobs (`FAKE_LIVE_AFTER_SWITCHES`, `FAKE_UNREADABLE_AFTER_SWITCHES`) count that cut too.
-The contract test `tests/soak_first_cut_burn_domain_1367.rs` is probe-gated.
+The contract test `vstack:cambox/tests/soak_first_cut_burn_domain_1367.rs` is probe-gated.
 
 ## Router entry (moved from CLAUDE.md, issue 1552)
 

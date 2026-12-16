@@ -20,22 +20,22 @@
 # 2026-08-20: the cam boxes have no zbar and no probe binary), immune to the imag x264 OBSERVER
 # EFFECT (#1130) because it reads the capture chain BEFORE the recorder.
 #
-# DECISION PARITY: the pure crate-root src/optical_preflight.rs is the SOURCE OF TRUTH for the
+# DECISION PARITY: the pure crate-root vstack:cambox/src/optical_preflight.rs is the SOURCE OF TRUTH for the
 # thresholds + the classify decision + the Slovak abort message; the three const/message functions
 # and the classify awk below REPLICATE it, and tests/harness_optical_preflight_1141.rs pins the two
 # together so they can never drift (the repo's python/shell anchor-replication pattern).
 
 # optical_preflight_rough_floor -> the head-end roughness ABORT floor (MUST equal
-# OPTICAL_PREFLIGHT_ROUGH_FLOOR in src/optical_preflight.rs). A sustained median at/below this = a
+# OPTICAL_PREFLIGHT_ROUGH_FLOOR in vstack:cambox/src/optical_preflight.rs). A sustained median at/below this = a
 # blurred, misconfigured camera.
 optical_preflight_rough_floor() { echo '2.5'; }
 
 # optical_preflight_min_samples -> the minimum finite rough= sample count before JUDGING (MUST equal
-# OPTICAL_PREFLIGHT_MIN_SAMPLES in src/optical_preflight.rs). Fewer = INSUFFICIENT -> NOTE + proceed.
+# OPTICAL_PREFLIGHT_MIN_SAMPLES in vstack:cambox/src/optical_preflight.rs). Fewer = INSUFFICIENT -> NOTE + proceed.
 optical_preflight_min_samples() { echo '5'; }
 
 # optical_preflight_abort_message -> the operator-facing NAMED abort message (Slovak). BYTE-for-byte
-# equal to OPTICAL_PREFLIGHT_ABORT_MESSAGE in src/optical_preflight.rs (pinned by the harness test).
+# equal to OPTICAL_PREFLIGHT_ABORT_MESSAGE in vstack:cambox/src/optical_preflight.rs (pinned by the harness test).
 optical_preflight_abort_message() {
   printf '%s' 'kamera je zle nastavená — snímaný obraz je rozmazaný (pomalý shutter / anti-flicker), dual-QR sa opticky nedá čítať. Nastav shutter 1/500+, 60p, anti-flicker/flicker OFF. Treba FYZICKY nastaviť kameru — softvér to nevyrieši.'
 }
@@ -58,7 +58,7 @@ optical_preflight_journalctl_cmd() {
 #   "INSUFFICIENT"            (fewer than min finite rough= samples -> NOTE + proceed)
 #   "SICK_BLUR <median>"      (median at/below the floor -> ABORT)
 #   "HEALTHY <median>"        (median above the floor -> proceed)
-# Extracts ONLY `rough=<number>` tokens (mirrors src/optical_preflight.rs::parse_rough_samples — a
+# Extracts ONLY `rough=<number>` tokens (mirrors vstack:cambox/src/optical_preflight.rs::parse_rough_samples — a
 # bare number like the "16.0" in "NDI display: 16.0 fps" is NOT counted) and uses the MEDIAN (not the
 # mean or a single dip) as the "sustained" test: a lone spurious low sample can never cross the floor,
 # so a healthy run is never false-aborted (the owner's hardest constraint). READS STDIN.

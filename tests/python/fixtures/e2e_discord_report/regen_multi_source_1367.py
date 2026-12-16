@@ -5,8 +5,8 @@ Rust `json!` bodies emit). Nothing else in the verdict is touched.
 
 Usage: regen_multi_source_1367.py /tmp/recording-e2e-2059624745/verdict-2059624745.json \
     tests/python/fixtures/e2e_discord_report/verdict_multi_source_pass_2059624745_1367.json
-Keep the shapes in step with the `json!` bodies in src/bin/recording-verdict.rs (grep
-`multi_source_report_only`) and `MultiSourceTag` in src/multi_source_window.rs."""
+Keep the shapes in step with the `json!` bodies in vstack:cambox/src/bin/recording-verdict.rs (grep
+`multi_source_report_only`) and `MultiSourceTag` in vstack:cambox/src/multi_source_window.rs."""
 import json
 import sys
 

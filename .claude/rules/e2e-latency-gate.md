@@ -1,10 +1,7 @@
 ---
 paths:
-  - "src/e2e_latency_gate.rs"
-  - "src/bin/recording-verdict.rs"
-  - "src/probe/differ.rs"
-  - "src/probe/analyzer.rs"
-  - "src/bin/frame-probe.rs"
+  - "scripts/latency-line-report.py"
+  - "scripts/av-gate-bounds.env"
 ---
 
 # Absolute latency / freeze BOUNDS live in TWO separate E2E subsystems — don't wire the wrong one
@@ -13,12 +10,12 @@ camera-box has **two independent E2E latency-gate mechanisms**. A ticket that ci
 for the other's behavior (issue 1035 did exactly this) will send you to wire a gate that never runs
 in the target harness.
 
-- **MAIN E2E = `scripts/recording-e2e.sh` → `src/bin/recording-verdict.rs`** (recorded OBS-program
+- **MAIN E2E = `scripts/recording-e2e.sh` → `vstack:cambox/src/bin/recording-verdict.rs`** (recorded OBS-program
   files). Its per-hop latency lives in `probe::recording_latency` (`hop_latency`/`HopLatency`),
   emitted as `report["latency"]["cam_strih"]` / `full_chain.latency.*` / `all_cambox_latency` /
   `all_cambox_delivery_latency`. Its absolute cam→strih p99 BOUND is
-  `src/e2e_latency_gate.rs` (issue 1035), folded into `overall_pass`.
-- **LOOPBACK E2E = `scripts/loopback-e2e.sh` → `src/bin/frame-probe.rs`** (Phase-1/2 NDI-tap
+  `vstack:cambox/src/e2e_latency_gate.rs` (issue 1035), folded into `overall_pass`.
+- **LOOPBACK E2E = `scripts/loopback-e2e.sh` → `vstack:cambox/src/bin/frame-probe.rs`** (Phase-1/2 NDI-tap
   differencing). Its bounds are `differ::absolute_latency_gate_pass` / `analyzer::
   latency_freeze_gate_pass` (`--max-p99-latency-ms 350 --max-freeze-periods 6`).
 
@@ -56,7 +53,7 @@ Set the bound with honest margin above the WORST green value (issue 1035: worst 
 ## Mirror the crate-root `gates_overall_pass()` seam (unit-testable, one-line-restorable)
 
 Put the PURE gate logic + calibrated constant + `gates_overall_pass()->bool` seam in a **crate-root**
-module (`src/e2e_latency_gate.rs`, mirroring `src/optical_floor.rs` / `src/self_heal_attribution.rs`)
+module (`vstack:cambox/src/e2e_latency_gate.rs`, mirroring `vstack:cambox/src/optical_floor.rs` / `vstack:cambox/src/self_heal_attribution.rs`)
 so it unit-tests on default features. The probe-gated verdict body only CALLS it: `all_pass &= pass ||
 !gates_overall_pass()`. Relax/re-tighten is then a one-line flip. Make a necessary gate DEFAULT-ON (CLI
 default = the constant, hard-locked) — not a forgettable flag a script must remember to pass.

@@ -6,9 +6,9 @@
 //! `scripts/rig-mode.sh` launches the QR painter with the default `--presenter auto` (no
 //! `--presenter` flag in `painter_launch_remote`). On cam2's Intel i915 with a connected HDMI,
 //! `auto` acquires DRM master and runs the KMS page-flip presenter
-//! (`crate::probe::kms::KmsPresenter`, via `src/probe/presenter.rs::open_presenter`) — which BY
+//! (`crate::probe::kms::KmsPresenter`, via `vstack:cambox/src/probe/presenter.rs::open_presenter`) — which BY
 //! DESIGN never opens `/dev/fb0` (only the fbdev fallback, `crate::probe::fb::VsyncFb`, does; see
-//! `src/presenter_kind.rs::resolve_presenter_kind`). The rig's liveness gate was a bare
+//! `vstack:cambox/src/presenter_kind.rs::resolve_presenter_kind`). The rig's liveness gate was a bare
 //! `fuser -s /dev/fb0`, so a healthy, correctly-painting KMS run was reported
 //! `FAIL: painter PID <pid> alive but NOT writing /dev/fb0` — a false failure.
 //!

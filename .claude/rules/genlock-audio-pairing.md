@@ -2,23 +2,17 @@
 paths:
   - "vendor/obs-studio/libobs/obs-audio.c"
   - "vendor/obs-studio/libobs/media-io/audio-io.c"
-  - "src/genlock_audio_pairing_bench.rs"
   - "tests/genlock_audio_pairing_parity.rs"
   - "tests/genlock_audio_timecode_placement_1367.rs"
-  - "src/genlock_shallow_av_bench.rs"
-  - "src/genlock_forced_table_audit.rs"
   - "scripts/lib/genlock-forced-table-audit.sh"
   - "tests/genlock_forced_table_audit_1303.rs"
   - "tests/genlock_audio_step_hold_parity_1381.rs"
   - "tests/genlock_audio_step_hold_wiring_1381.rs"
   - "tests/genlock_audio_pairing_lift/mod.rs"
-  - "src/asrc_timecode_pending_bench.rs"
   - "tests/genlock_audio_relabel_pending_parity_1381.rs"
-  - "src/asrc_stamp_bench.rs"
   - "tests/genlock_audio_stamp_basis_wiring_1425.rs"
   - "tests/genlock_audio_asrc_basis_parity_1425.rs"
   - "tests/asrc_compensator_stamp_parity_1425.rs"
-  - "src/asrc_stamp_bench_stall.rs"
 ---
 
 # Receiver-side AUDIO genlock parity (#1303)
@@ -50,7 +44,7 @@ the AUDIO leg a first-class genlocked signal with the same evidence bar.
    carries the audit-line-only `audio_hold=off|latency|timecode|pending video_delay_ms=<smoothed>
    audio_health=<decide_audio_health, -1 = fps unknown>` (issue 1367), printed BEFORE
    `audio_enabled=` so `(long long)gs.audio_pairing_offset_ms);` stays the last argument (a
-   `obs:tests/vendored/tests/genlock_lock_indicator_guards.rs` anchor). Parsed by `src/jitter_audit.rs` (additive,
+   `obs:tests/vendored/tests/genlock_lock_indicator_guards.rs` anchor). Parsed by `vstack:cambox/src/jitter_audit.rs` (additive,
    forward-compatible; the three new keys are ignored there). Since ROZHODNUTÉ 5827497952 the line
    also carries `shallow_depth= shallow_capped= shallow_latches= audio_slew_ms= audio_slews=
    audio_steps= audio_withheld= audio_place_err_ms=` right after `n1_grows=` (audit-line-only;
@@ -319,7 +313,7 @@ must stay ABSENT), the `tests/genlock_preload.rs` slew + placement anchors, the
 `tests/genlock_release_cadence.rs`, and (until issue 1505) the matching `-notmatch` / `-match` / `Count -ne 3`
 anchors in BOTH `windows-genlock*.yml`.
 
-**The two-clock bench** (`src/genlock_audio_pairing_bench.rs`, a test-only child): wall and QPC
+**The two-clock bench** (`vstack:cambox/src/genlock_audio_pairing_bench.rs`, a test-only child): wall and QPC
 clocks with 300 ms of drift over an hour, scripted depth changes of the FREE tracker (the N>=2
 path), a sender restart (3 s silence, audio resync) and an OBS restart (all receiver state zeroed),
 a first-order ASRC (rate servo that locks after 5 s with τ = 20 s, plus a clamped P level loop).
@@ -330,7 +324,7 @@ each event and outside a deliberate slew (1 ms per second toward the new depth).
 slew. `LatchedOffset` and `LegacyLatency` still fail (> 50 ms). A 2× source pairs on the presented
 frame; `HeadSample` over-reads by a source interval.
 
-**The shallow two-clock bench** (`src/genlock_shallow_av_bench.rs`, a child of the bench above)
+**The shallow two-clock bench** (`vstack:cambox/src/genlock_shallow_av_bench.rs`, a child of the bench above)
 drives the REAL N==1 release port (`genlock_grid_bench::Fifo`, now with the shallow rule) from a
 jittery sender at the live floors (`NDI test` 22–31 ms → D 2, `sp-slow_video` 40–64 ms → D 3,
 `CG-obs` 28–40 ms straddling a frame → D 3), with an OBS restart and a sender restart per hour.
@@ -354,7 +348,7 @@ provably inside — for 990 ticks (33 s); the settled `|A/V| ≤ 5 ms` excludes 
 40 ms slew bound is proven for ONE-frame re-times only: a two-frame re-time trails by up to ~66 ms
 for ~26 s and has no bench scenario yet (a follow-up candidate). The bench's rate estimate converges on the TRUE
 drift by construction, so it ASSUMES drift is absorbed between placements (the real servo is
-proven by `src/asrc_bench.rs`). What it proves is that each placement lands on the live offset.
+proven by `vstack:cambox/src/asrc_bench.rs`). What it proves is that each placement lands on the live offset.
 
 **Live acceptance (supervisor).** Full-bundle deploy on resolume, strih-snv and stream. On resolume
 the `sp-*_video` audit shows `audio_hold=timecode`, `audio_delay_ms` = the latched
@@ -668,7 +662,7 @@ The skew hold cannot help: it moves the genlock term, not OBS's place-vs-append 
   - The harness's stamp leap and restart now carry their real arrival gap. With continuous arrival
     a stamp jump IS a pending relabel.
   - The `PENDING_WIRING` needles are in the wiring test and both pwsh gates.
-  - The bench is `src/asrc_timecode_pending_bench.rs` (`asrc-timecode-step-bench.md`).
+  - The bench is `vstack:cambox/src/asrc_timecode_pending_bench.rs` (`asrc-timecode-step-bench.md`).
 - **The log (review round 1).** `pending=` is appended after `relabels=` on the
   `genlock-audio-step-hold` line. It is 1 on the release line of a pending relabel, whether it
   resolved (`released=relabel-pending`), ran out (`released=timeout`) or was reset
@@ -820,7 +814,7 @@ The skew hold cannot help: it moves the genlock term, not OBS's place-vs-append 
     pending timeout or a reset, the window's strict edge, the wrong sign, a zero jump, timecode
     off). Round 3: the timeout's one-slot edge (± one packet − 100 ns places, one ns under does
     not) and the folded pending that times out with −966 ns (booked).
-  - Bench (`src/asrc_timecode_pending_bench.rs`, `asrc-timecode-step-bench.md`): the grid premise,
+  - Bench (`vstack:cambox/src/asrc_timecode_pending_bench.rs`, `asrc-timecode-step-bench.md`): the grid premise,
     the one-slot steps on all three positions, the never-follows case (placed on every position), a
     skipped block, a duplicated block and N = −1 steps byte for byte, a late follow (50–66 /
     260 ms, 12 / 20 s after this box's step, on every position) that never starts a pending, and
@@ -888,11 +882,11 @@ every other source out of it.
   `tests/genlock_audio_asrc_basis_parity_1425.rs` (the issue-1303 parity file is at the line budget);
   the one needle list `tests/genlock_audio_stamp_basis_wiring_1425.rs` (`STAMP_BASIS_WIRING` /
   `_ABSENT`), required (until issue 1505) in both `windows-genlock*.yml` pwsh gates; and the two-clock bench
-  `src/asrc_stamp_bench.rs` (mbc 128-sample /
+  `vstack:cambox/src/asrc_stamp_bench.rs` (mbc 128-sample /
   PulseAudio 1024-frame packets, −20/0/+20 ppm, an 8 h ±1 ppm wander, buffering 0..6 extra ticks, four
   launch phases): |A/V| ≤ 0.72 ms, spread ≤ 0.34 ms, 8 h drift ≤ 0.60 ms, 0 booked jumps under its
   1–2 ms delivery jitter. Its `Arrival` variant spreads the A/V by ~95 ms over the buffering,
-  `Unservoed` drifts with the rate. Round 2 adds the rows of `src/asrc_stamp_bench_stall.rs`
+  `Unservoed` drifts with the rate. Round 2 adds the rows of `vstack:cambox/src/asrc_stamp_bench_stall.rs`
   (stalls 8–60 ms: 0 jumps, ≤ 0.21 ms; the 120 ms stall above; a real 44 ms loss booked once within
   1.5 s, back within 1 ms by 746 s and no later than the arrival servo + 2 s; equal-stamp bursts:
   8 h drift ≤ 0.24 ms from 1800 s, the A/V settled p·d late, pinned), the rate-point parity `c_asrc_rate_point_matches_the_rust_authority_1425`
@@ -945,7 +939,7 @@ every other source out of it.
 `libvlc_clock()` relative to plugin load, not direct) drifted from its resampled continuation at
 ~3.6 ms/h per ppm. At 70 ms OBS placed the packet at its stamp (a 70 ms gap or overwrite of its own
 audio), the level loop then compressed that gap away, which is stretch again: the two-clock bench
-(`src/asrc_arrival_rebase_bench.rs`) measures 62 placements in 8 h at +20 ppm, the depth up to 575 ms
+(`vstack:cambox/src/asrc_arrival_rebase_bench.rs`) measures 62 placements in 8 h at +20 ppm, the depth up to 575 ms
 off. Past 2 s `handle_ts_jump` dropped the buffer and re-latched `timing_adjust`; a 70 ms jump of the
 video-written `timing_adjust` (F3) placed the packet too. Owner rule (16.10.2026): once synced, nothing
 moves a placement at runtime.
@@ -1053,7 +1047,7 @@ input there would be DOUBLE audio in the mix.
 | **resolume** (cg OBS) | camera inputs → silent; `sp-*`/SongPlayer/`cg`/music program inputs (the 8 keys) → **audio**; any other input → audio (the cg-box default). The ONLY program-audio box. |
 | **strih** / **stream** / **imag** | **EVERY** NDI input silent — cameras AND `cg` AND `2ME PGM` alike (the stream music input and its `hudba` key were removed 27.9.2026, issue 1380). Program audio comes from Dante/ASIO, never NDI. |
 
-The classifier `src/genlock_forced_table_audit.rs` (canonical) + the byte-for-byte bash replica
+The classifier `vstack:cambox/src/genlock_forced_table_audit.rs` (canonical) + the byte-for-byte bash replica
 `scripts/lib/genlock-forced-table-audit.sh` encode exactly this; `tests/genlock_forced_table_audit_1303.rs`
 pins the two together over a fixed vector set (bash verdict == Rust `audio_verdict` for every
 box×name×`ndi_audio`). That verdict parity is BLIND to the program key set (no verdict depends on

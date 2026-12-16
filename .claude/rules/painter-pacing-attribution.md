@@ -1,8 +1,6 @@
 ---
 paths:
-  - "src/painter_pacing.rs"
-  - "src/painted_tick_gaps.rs"
-  - "src/window_gate.rs"
+  - "scripts/residual_churn_attribution.py"
 ---
 
 # Attributing a DUPLICATE / `copies` residual — painter-stall vs downstream (issue 859)
@@ -26,7 +24,7 @@ The painter logs `tick,gen_ts_ns,flip_ts_ns` (one row/painted-frame) to `painter
 run dir (`/tmp/recording-e2e-*/`). `flip_ts_ns` = page-flip-COMPLETE = on-screen instant.
 (dev1 keeps only the newest 9 run dirs since issue 1395; to mine more, see the
 `scripts/lib/e2e-rundir-retention.sh` header.)
-`src/painter_pacing.rs::analyze_csv(text)` computes, purely + unit-tested:
+`vstack:cambox/src/painter_pacing.rs::analyze_csv(text)` computes, purely + unit-tested:
 - painted-tick **duplicates / skips / non-monotonic** (the painter emitting a bad logical sequence);
 - **missed DRM-vsync deadlines**: an inter-flip interval `>= 1.5x` the run's OWN median (nominal)
   interval — integer-safe `iv*2 >= nominal*3`; `>= 2x` = a "duplicate-class stall" long enough to
@@ -51,4 +49,4 @@ not a per-box or painter software bug — and a per-box software fix can never b
 
 ## Router entry (moved from CLAUDE.md, issue 1552)
 
-- Attributing a DUPLICATE / `copies` residual — painter-stall vs downstream (the painter's own `painter-*.csv` `tick,gen_ts_ns,flip_ts_ns` exonerates/incriminates stage 1 via `src/painter_pacing.rs`: painted-tick faults + missed-DRM-vsync-deadline detection; clean painter ⇒ residual is downstream optical/genlock, never a per-box fix; surfaced report-only under `all_cambox_continuity.painter_pacing`, never gates, #859) → `.claude/rules/painter-pacing-attribution.md` (auto-loads on its `paths:`)
+- Attributing a DUPLICATE / `copies` residual — painter-stall vs downstream (the painter's own `painter-*.csv` `tick,gen_ts_ns,flip_ts_ns` exonerates/incriminates stage 1 via `vstack:cambox/src/painter_pacing.rs`: painted-tick faults + missed-DRM-vsync-deadline detection; clean painter ⇒ residual is downstream optical/genlock, never a per-box fix; surfaced report-only under `all_cambox_continuity.painter_pacing`, never gates, #859) → `.claude/rules/painter-pacing-attribution.md` (auto-loads on its `paths:`)

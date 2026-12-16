@@ -442,7 +442,7 @@ fn main_removes_stale_chunks_from_a_reused_workdir_930() {
 
 /// When fewer than 2 chunks measure successfully, `main` must FAIL LOUD (non-zero exit, clear
 /// message) rather than silently proceeding with `|| true` into a bogus-precision aggregate
-/// (930 finding 6 -- `src/lipsync_cross_check.rs`'s tolerance math assumes >=2 confident windows).
+/// (930 finding 6 -- `vstack:cambox/src/lipsync_cross_check.rs`'s tolerance math assumes >=2 confident windows).
 #[test]
 fn main_fails_loud_when_fewer_than_two_chunks_measure_930() {
     let fakes = MainFakes::setup();

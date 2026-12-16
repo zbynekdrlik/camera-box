@@ -27,7 +27,6 @@ paths:
   - "vendor/obs-studio/libobs/obs-drm-output-audio.c"
   - "vendor/obs-studio/libobs/obs-drm-output-audio.h"
   - "vendor/obs-studio/libobs/obs-drm-output-audio-match.h"
-  - "src/drm_output_audio_match.rs"
   - "tests/drm_output_audio_1424.rs"
   - "scripts/lib/drm-output-audio.sh"
   - "tests/python/test_drm_output_audio_1424.py"
@@ -76,7 +75,7 @@ the `HDMI-1` name), and the DRM connector id is discovered from the LEASED fd
 lease request; on the leased fd there is then exactly one crtc+connector.
 
 The lease fd IS DRM master of the leased objects — so **no `SET_MASTER` ioctl and no fbcon-detach**
-(unlike the cam2 full-master path in `src/probe/kms.rs`, which is only the page-flip SEQUENCE
+(unlike the cam2 full-master path in `vstack:cambox/src/probe/kms.rs`, which is only the page-flip SEQUENCE
 reference here). Linux/EGL/DRM only — strih+stream are libobs-d3d11 where xcb/libdrm/lease don't
 exist; the whole TU is under `#if defined(__linux__)` and the obs.c call site is `__linux__`-guarded,
 so there is **no `windows-genlock*.yml` pwsh mirror** (nothing to assert on Windows).
@@ -334,7 +333,7 @@ absent = program, so imag is byte-for-byte unchanged in behaviour):
     version carried a render across a stop/restart into a tick that did not contain it.
   - The `multiview-render` line carries `self_ns=` (the value the gate last used). On a healthy
     30 fps view it reads about the Multiview cost (~14e6).
-  - Pure mirror: `src/render_budget.rs` (`display_should_skip` + `aux_consumed_ns` +
+  - Pure mirror: `vstack:cambox/src/render_budget.rs` (`display_should_skip` + `aux_consumed_ns` +
     `aux_sender_should_skip_excluding`). C parity + the live numbers (pre 15 + mv 14 = 30/30, the
     wrapper 15/30, pre 25 + mv 14 = the floor 7/30): `tests/drm_output_view_mv_budget_1346.rs`.
   - Any NEW surface that renders inside the graphics tick and asks this gate must pass its own
@@ -506,7 +505,7 @@ from the per-box fact `STRIH_HDMI_OUTPUT_BACKEND` (strih-snv = `vk-direct`).
 ## Display hotplug: retry, X config, display watch (issue 1424, owner 24.10.2026)
 
 A vk-direct output never stays dark until the next OBS start: the retry supervisor
-(`obs-drm-output-retry.{c,h}`, pure decision parity-gated with `src/drm_output_retry.rs`) retries a dormant
+(`obs-drm-output-retry.{c,h}`, pure decision parity-gated with `vstack:cambox/src/drm_output_retry.rs`) retries a dormant
 output's start and releases + retries one whose present loop died; the present loop keeps a display
 acquired through an unplug beside another open display; X never sets a mode on a fixed output (an
 xorg.conf.d MetaModes, `scripts/lib/strih-x-display.sh`); a session display watch keeps a usable screen
@@ -546,7 +545,7 @@ The fixed HDMI output plays the OBS program mix (mix 0) on ITS OWN connector's H
 straight into that connector's ALSA hw PCM (`hw:<card>,<device>`) -- owner: "Ziadnych milion vrstiev
 po ceste": no PipeWire, no OBS monitoring device, no mixer in between, never a per-box setting.
 
-- **The match** (`obs-drm-output-audio-match.h`, pure C, Rust twin `src/drm_output_audio_match.rs`,
+- **The match** (`obs-drm-output-audio-match.h`, pure C, Rust twin `vstack:cambox/src/drm_output_audio_match.rs`,
   parity gate `tests/drm_output_audio_1424.rs` over the strih-pp fixtures in
   `tests/fixtures/drm_output_audio_1424.tsv`): the connector's EDID (X RandR output property `EDID`,
   read by output name BEFORE the backend takes the connector; readable while vk-direct holds it)

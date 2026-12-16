@@ -2,7 +2,6 @@
 paths:
   - "scripts/strih-recordings-retention.ps1"
   - "scripts/strih-recordings-retention.sh"
-  - "src/recordings_retention.rs"
   - "tests/recordings_retention.rs"
   - "tests/fixtures/recordings_retention_parity.tsv"
   - "tests/python/test_strih_lx_recordings_retention_1317.py"
@@ -83,7 +82,7 @@ free). Since **#1276** the WARN fires when the recordings VOLUME has at most `RE
 (default 50, env-overridable) of **FREE space left**:
 
 - Canonical pure decision: **`recordings_retention::free_space_verdict(free_bytes, min_free_gb)`**
-  (`src/recordings_retention.rs`, `tests/recordings_retention.rs`) → `Ok` (free ≥ threshold) /
+  (`vstack:cambox/src/recordings_retention.rs`, `tests/recordings_retention.rs`) → `Ok` (free ≥ threshold) /
   `Warn` (free < threshold) / `Unknown` (`free_bytes` None — never a false low-space WARN). Decimal
   GB (1e9 B). Exactly `min_free_gb` free is `Ok` (no warn).
 - Python mirror: **`bundle_state_gather.recordings_free_verdict`** (same spec,
@@ -111,7 +110,7 @@ regardless of age or newest-N rank; only the small E2E-run files are eligible fo
 No archive step, no age-based deletion of production files.
 
 - ONE named constant **`PRODUCTION_SIZE_FLOOR_BYTES = 1_073_741_824`** (1 GiB) in
-  `src/recordings_retention.rs`, calibrated from the 2.9. dry-run: E2E runs were 0.0–0.8 GB,
+  `vstack:cambox/src/recordings_retention.rs`, calibrated from the 2.9. dry-run: E2E runs were 0.0–0.8 GB,
   production recordings 5.6 / 7.9 / 17.3 GB — so 1 GiB sits above the E2E max and well below the
   smallest production file. `plan()` pulls at/above-floor files out of the newest-N pool into the
   kept set with the new `KeepReason::ProductionSized` reason (so a big production recording never
@@ -140,7 +139,7 @@ No archive step, no age-based deletion of production files.
 
 ## The decision (keep newest-N runs UNION younger-than-D-days)
 
-Canonical spec: **`src/recordings_retention.rs`** (pure, `tests/recordings_retention.rs`).
+Canonical spec: **`vstack:cambox/src/recordings_retention.rs`** (pure, `tests/recordings_retention.rs`).
 `scripts/strih-recordings-retention.ps1` (Windows) and `rr_plan()` in
 `scripts/strih-recordings-retention.sh` (Linux, `--local-sweep`) are FAITHFUL PORTS of it — keep all
 three in sync.
@@ -231,4 +230,4 @@ strih (read-only, deletes nothing). The bash side is pure pytest
 
 ## Router entry (moved from CLAUDE.md, issue 1552)
 
-- E2E recordings retention — dry-run-first sweep of the OBS record dir (strih `C:\_REC` since 17.9.2026 — the D: NVMe failed, owner left recordings on C:, issue 1338; historically `D:\_REC`, ~691 GiB of old runs vs the 50 GB budget): pure `src/recordings_retention.rs` decision (keep newest-N runs UNION younger-than-D-days; EXPLICIT OBS-timestamp allowlist, NEVER a generic `*.mkv` sweep — `strih700105.mkv` stays PROTECTED) mirrored by `scripts/strih-recordings-retention.ps1` (scp -O + `powershell -File`, DRY-RUN default, `-Execute` = supervisor's reviewed step) AND, for the Linux strih-snv `/srv/_REC`, by the bash `--local-sweep` in `strih-recordings-retention.sh --box strih-snv` (record dir from the OBS profile, parity-pinned to the Rust plan() by ONE shared `tests/fixtures/recordings_retention_parity.tsv`, issue 1317); #1122 → `.claude/rules/recordings-retention.md` (auto-loads on its `paths:`)
+- E2E recordings retention — dry-run-first sweep of the OBS record dir (strih `C:\_REC` since 17.9.2026 — the D: NVMe failed, owner left recordings on C:, issue 1338; historically `D:\_REC`, ~691 GiB of old runs vs the 50 GB budget): pure `vstack:cambox/src/recordings_retention.rs` decision (keep newest-N runs UNION younger-than-D-days; EXPLICIT OBS-timestamp allowlist, NEVER a generic `*.mkv` sweep — `strih700105.mkv` stays PROTECTED) mirrored by `scripts/strih-recordings-retention.ps1` (scp -O + `powershell -File`, DRY-RUN default, `-Execute` = supervisor's reviewed step) AND, for the Linux strih-snv `/srv/_REC`, by the bash `--local-sweep` in `strih-recordings-retention.sh --box strih-snv` (record dir from the OBS profile, parity-pinned to the Rust plan() by ONE shared `tests/fixtures/recordings_retention_parity.tsv`, issue 1317); #1122 → `.claude/rules/recordings-retention.md` (auto-loads on its `paths:`)

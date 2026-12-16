@@ -97,9 +97,8 @@ cambox_align_action() {
 
 # cambox_align_version_from_output TEXT -> the camera-box version in TEXT (raw `camera-box
 # --version` stdout). LAST match wins (defensive against a leading SSH banner), "" if none.
-# DELIBERATE byte-for-byte copy of camera-box-version-gate.sh's camera_box_version_from_version_output
-# (and cambox_align_candidate_version mirrors its camera_box_version_from_cargo_toml): the align +
-# the gate MUST parse identically, but this lib must NOT `source` the gate -- the gate has a top-level
+# DELIBERATE byte-for-byte copy of camera-box-version-gate.sh's camera_box_version_from_version_output:
+# the align + the gate MUST parse identically, but this lib must NOT `source` the gate -- the gate has a top-level
 # `set -euo pipefail` that would leak into recording-e2e.sh (violating the source-only-lib convention).
 # The copy is the intentional trade-off; a shared set-e-free parser lib both could source would avoid
 # the drift risk if these ever diverge.
@@ -278,7 +277,7 @@ cambox_align_deploy() {
 # cambox_parity_align_before_gate NODE_LIST -> the orchestrator recording-e2e.sh calls right before
 # the [0/8] camera-box version-parity gate. NODE_LIST is the SAME space-separated "name=user@target"
 # string it passes to the gate as --linux. Reads each box's version, decides via cambox_align_action
-# against the Cargo.toml candidate, and on ALIGN deploys the candidate + logs. ALWAYS returns 0 --
+# against this checkout's capture pin (the candidate), and on ALIGN deploys the candidate + logs. ALWAYS returns 0 --
 # the version-parity gate that runs immediately after is the authority (a failed/partial align just
 # leaves the gate to REFUSE loudly, unchanged). SKIPPED under the --no-main-pin operator soak (the
 # gate is in relative-parity mode; never auto-realign over a build an operator deliberately deployed).

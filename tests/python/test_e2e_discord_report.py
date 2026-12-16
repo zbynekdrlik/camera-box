@@ -353,7 +353,7 @@ class TestPresentationCadenceSection:
 
 class TestResidualEventsSection:
     """#707 EVENT-FORENSICS -- the "Odchýlky s dôvodmi" line, sourced from
-    all_cambox_continuity.residual_events (src/residual_events.rs)."""
+    all_cambox_continuity.residual_events (vstack:cambox/src/residual_events.rs)."""
 
     def test_absent_when_no_all_cambox_continuity_at_all(self):
         # The legacy single-camera fixture has no all_cambox_* blocks whatsoever -- no sweep ran,

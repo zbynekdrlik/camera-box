@@ -15,7 +15,7 @@ The owner's binding rework mandate (issue 1003, ODMIETNUTÉ + REVERTNUTÉ, 2026-
      cannot align.
 
 WHY the painter QR is the signal, and why gen_ts_ns is exact:
-  The painter QR wire string is `P{run_id}.{frame_id}.{gen_ts_ns}.{crc32}` (src/probe/payload.rs).
+  The painter QR wire string is `P{run_id}.{frame_id}.{gen_ts_ns}.{crc32}` (vstack:cambox/src/probe/payload.rs).
   ONE camera is optically split to every cam box, so the SAME painted frame reaches all boxes; a
   SIMULTANEOUS barrier `GetSourceScreenshot` of every strih input decodes a DIFFERENT frame per box,
   and gen_ts_ns (the painter's own per-frame emission timestamp, IDENTICAL across boxes for a given
@@ -166,8 +166,8 @@ DEFAULT_SETTLE_S = 4.0        # let the genlock FIFO re-lock after a pin change 
 # (surfaced in the summary) but not written. A bounded diagnostic aid, never a disk hazard.
 DEFAULT_SCREENSHOT_SAVE_CAP = 8
 
-# The reserved node-burn run_ids -- a MIRROR of src/probe/recording.rs::NODE_BURN_RUN_IDS
-# (BURN_RUN_ID_* in src/probe/recording_latency.rs; keep in sync -- they are load-bearing consts,
+# The reserved node-burn run_ids -- a MIRROR of vstack:cambox/src/probe/recording.rs::NODE_BURN_RUN_IDS
+# (BURN_RUN_ID_* in vstack:cambox/src/probe/recording_latency.rs; keep in sync -- they are load-bearing consts,
 # not tunables). The measurement burn (vendor/distroav/src/ndi-burn-filter.cpp) emits its QR in the
 # BYTE-IDENTICAL painter wire format `P{run_id}.{frame_id}.{gen_ts_ns}.{crc}`, differing ONLY in
 # run_id (derived from the host role: strih=911002 on EVERY strih input, stream=911004, imag=911003,

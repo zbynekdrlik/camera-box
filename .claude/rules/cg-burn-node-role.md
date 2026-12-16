@@ -1,6 +1,5 @@
 ---
 paths:
-  - "src/cg_chain_gate.rs"
   - "scripts/lib/cg-chain-e2e.sh"
   - "tests/harness_cg_chain_hops_1302.rs"
   - "tests/harness_cg_chain_e2e_1301.rs"
@@ -46,7 +45,7 @@ every exclusion array and python mirror, no slot, never `CAMERA_UNDER_TEST_NODES
 5 part b): its audio is the cam2 painter's marker, so a CG tick line would feed it a meaningless
 offset. A new CG origin id goes into that list too (its parity tests fail otherwise).
 
-Both ids ARE tick-excluded (`src/probe/recording.rs::NODE_BURN_RUN_IDS`) + in the python mirrors
+Both ids ARE tick-excluded (`vstack:cambox/src/probe/recording.rs::NODE_BURN_RUN_IDS`) + in the python mirrors
 (`qr_align_pins.py`, `mv_skew_snapshot.py`) + in EVERY `all_burns`/`latency_all_burns` exclusion
 array + the `#638` push site in `recording-verdict.rs` — because a CG burn can ride into a
 strih/stream recording during a CG_CHAIN run and must never hijack the cam2 Vernier tick (the
@@ -54,7 +53,7 @@ strih/stream recording during a CG_CHAIN run and must never hijack the cam2 Vern
 
 ## The verdict — REPORT-ONLY, provably never touches the camera-chain `overall_pass`
 
-The pure decision is the crate-root `src/cg_chain_gate.rs` (default-feature, mirrors `imag_tick_gate.rs` +
+The pure decision is the crate-root `vstack:cambox/src/cg_chain_gate.rs` (default-feature, mirrors `imag_tick_gate.rs` +
 reuses `burn_hold`): per hop (`cg_obs`/`strih`/`stream`) the SongPlayer (911014) and cg (911015)
 burn-id contiguity + max-hold (`MAX_HOLD_FRAMES=4`, #575-boundary-trimmed). Contiguity is
 decimation-aware since issue 1302 slice 2 (`hop_contiguity_with_step`, below); `cg_obs` is the 1:1
@@ -269,7 +268,7 @@ renders only while that input's `genlock_burn` is true, toggled by the existing
 - Tests: `tests/python/test_cg_chain_cg_burn_1302.py` (fake `obs_burn_filter.py` / `obs_phase2.py` /
   `cg_chain_scene.py` run by the real python3, a fake SongPlayer `curl`, a pass-through `timeout`
   logging the per-call budget). Verdict side needs nothing new: `--cg-chain-burns` and
-  `src/cg_chain_gate.rs` already expect 911015. The live proof is the next supervisor CG_CHAIN=1 run
+  `vstack:cambox/src/cg_chain_gate.rs` already expect 911015. The live proof is the next supervisor CG_CHAIN=1 run
   (911015 present on the cg recording and, inside the CG window, on strih/stream).
 
 ### SongPlayer's OWN program, cut through its `:4456` facade (issue 1302 slice 3)
@@ -481,4 +480,4 @@ GOTCHA has the full ~5-site checklist.
 
 ## Router entry (moved from CLAUDE.md, issue 1552)
 
-- CG-path burn-id node role (SongPlayer 911014 chain-ORIGIN painted by songplayer#151 — never in `CAMERA_UNDER_TEST_NODES`; cg OBS 911015 HOP at `burn_geom::Corner::BottomCenterRight` via the `resolume` host-role; both tick-excluded + `all_burns`-excluded; the crate-root `src/cg_chain_gate.rs` per-hop contiguity+hold REPORT-ONLY seam that never touches the camera-chain `overall_pass`; the opt-in `CG_CHAIN=1` leak-guarded E2E profile whose cg recording is decoded IN PLACE on RESOLUME-SNV (`recording-verdict-on-resolume.sh` / `--extract-partial cg`, a bounded-grace background collect, one CG-LEG run-log line, issue 1302 job-budget slice); issue 1302 slice 3: every SongPlayer burn POST logs its HTTP code + body and is polled back on `/health` (404/409 named, never retried), SongPlayer's OWN program is cut through its `:4456` obs-websocket facade (snapshot, both programs read back, the burn only after the cuts, restored before the cg `:4455` restore), and rig-mode EVENT + the E2E pre-run sweep the cg OBS burn while obs-fleet says it is home; the GENERATED decode fixture a real cg-OBS frame must replace once songplayer#151 ships; #1301) → `.claude/rules/cg-burn-node-role.md` (auto-loads on its `paths:`)
+- CG-path burn-id node role (SongPlayer 911014 chain-ORIGIN painted by songplayer#151 — never in `CAMERA_UNDER_TEST_NODES`; cg OBS 911015 HOP at `burn_geom::Corner::BottomCenterRight` via the `resolume` host-role; both tick-excluded + `all_burns`-excluded; the crate-root `vstack:cambox/src/cg_chain_gate.rs` per-hop contiguity+hold REPORT-ONLY seam that never touches the camera-chain `overall_pass`; the opt-in `CG_CHAIN=1` leak-guarded E2E profile whose cg recording is decoded IN PLACE on RESOLUME-SNV (`recording-verdict-on-resolume.sh` / `--extract-partial cg`, a bounded-grace background collect, one CG-LEG run-log line, issue 1302 job-budget slice); issue 1302 slice 3: every SongPlayer burn POST logs its HTTP code + body and is polled back on `/health` (404/409 named, never retried), SongPlayer's OWN program is cut through its `:4456` obs-websocket facade (snapshot, both programs read back, the burn only after the cuts, restored before the cg `:4455` restore), and rig-mode EVENT + the E2E pre-run sweep the cg OBS burn while obs-fleet says it is home; the GENERATED decode fixture a real cg-OBS frame must replace once songplayer#151 ships; #1301) → `.claude/rules/cg-burn-node-role.md` (auto-loads on its `paths:`)

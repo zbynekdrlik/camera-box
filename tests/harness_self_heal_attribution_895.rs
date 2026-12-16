@@ -1,7 +1,7 @@
 //! #895 -- the mid-recording self-heal-RESET scan (`scripts/lib/self-heal-attribution.sh`) and its
 //! wiring into `recording-e2e.sh` + `recording-verdict.rs`, so a `capture_rate_selfheal` (#663)
 //! USB reset firing during an E2E measurement is never again misreported as `frozen_leg` (a camera
-//! fault). See `src/self_heal_attribution.rs` for the pure Rust correlation logic this feeds.
+//! fault). See `vstack:cambox/src/self_heal_attribution.rs` for the pure Rust correlation logic this feeds.
 //!
 //! These tests (a) source the REAL `scripts/lib/self-heal-attribution.sh` for its pure parser/
 //! builder functions (the `harness_udev_camera_box_894.rs` "fake the remote, not the ssh"
@@ -53,7 +53,7 @@ fn run_sourced(body: &str) -> String {
 fn grep_pattern_matches_the_real_663_reset_success_line() {
     let pattern = run_sourced("self_heal_reset_grep_pattern");
     let pattern = pattern.trim();
-    // The exact text src/main.rs logs on capture_rate_selfheal's SelfHealDecision::Heal success
+    // The exact text vstack:cambox/src/main.rs logs on capture_rate_selfheal's SelfHealDecision::Heal success
     // arm (both jitter-band #656 AND sustained-band #717 triggers share this ONE line).
     let sample =
         "#663 self-heal: USB reset attempt #3 succeeded -- will exit (code 77) after graceful shutdown";

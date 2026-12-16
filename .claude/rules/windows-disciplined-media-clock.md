@@ -5,7 +5,6 @@ paths:
   - "vendor/obs-studio/plugins/win-wasapi/win-wasapi.cpp"
   - "vendor/obs-studio/plugins/obs-browser/browser-client.cpp"
   - "vendor/obs-studio/plugins/vlc-video/vlc-video-source.c"
-  - "src/os_clock_discipline.rs"
   - "tests/os_clock_discipline_parity_1372.rs"
 ---
 
@@ -19,7 +18,7 @@ slews `CLOCK_MONOTONIC` too.
 
 `os_gettime_ns()` in `vendor/obs-studio/libobs/util/platform-windows.c` (the
 `camera-box issue 1372 BEGIN … END` block) now integrates QPC deltas at the current system-time
-rate. The pure authority is `src/os_clock_discipline.rs`.
+rate. The pure authority is `vstack:cambox/src/os_clock_discipline.rs`.
 
 ## What it follows, and what it does NOT
 
@@ -43,7 +42,7 @@ os_gettime_discipline_state` + `EXPORT int os_gettime_discipline(void)` live in 
 under `_WIN32` (a new obs.dll export). The GENLOCK LOCK indicator reads it for its media-clock term
 (`genlock-lock-indicator.md`): a fallback while dantesync answers is DEGRADED
 `media_clock:undisciplined`. Rust model: `Discipline` / `discipline_of` / `DisciplinedClock::now_read`
-in `src/os_clock_discipline.rs`; the fake-Win32 gate lifts the platform.h enum and checks the outcome
+in `vstack:cambox/src/os_clock_discipline.rs`; the fake-Win32 gate lifts the platform.h enum and checks the outcome
 and the clock value read by read (`the_discipline_outcome_is_published_read_by_read_part_d`, the
 fake adjustment returns `g_read_ok`). The values must equal `genlock_media_discipline` in
 `GenlockLockState.hpp` (`the_discipline_values_match_the_lock_indicator_mirror_part_d`).
@@ -262,4 +261,4 @@ its stamp is not verified.
 
 ## Router entry (moved from CLAUDE.md, issue 1552)
 
-- Windows OBS media clock runs at the dantesync-disciplined RATE (issue 1372 part A: `os_gettime_ns()` in `platform-windows.c` integrates QPC at the system-time rate `inc / adj` from GetSystemTimeAdjustmentPrecise -- a LARGER adj is SLOWER, measured 1:1 per second live; units are QPC counts; resolved at runtime from kernelbase.dll, kernel32 does not export it; follows the rate, never dantesync phase STEPS, and is not the Dante GM clock (`f_phase` remains vs a Dante-clocked peer); rebase only on a rate change, 250 ms poll, one writer, lock-free sequence-counter readers that sample QPC inside the validated window; 1000 ppm clamp, rate 1 without dantesync; `os_sleepto_ns` waits on the same clock; WASAPI raw-QPC and CEF TimeTicks stamps mapped by their age on their own clock via the header-only `util/windows/qpc-timestamp.h` (so a deploy needs the FULL bundle, not only the fast obs.dll); vlc-video is not built (ENABLE_VLC=OFF), so a stock VLC source drifts (known limit); the authority `src/os_clock_discipline.rs` + the scripted AND threaded fake-Win32 parity gates with injected stalls + the mutation proof; post-deploy the mbc ASRC `estimated` moves to ≈ −f_phase by design) → `.claude/rules/windows-disciplined-media-clock.md` (auto-loads on its `paths:`)
+- Windows OBS media clock runs at the dantesync-disciplined RATE (issue 1372 part A: `os_gettime_ns()` in `platform-windows.c` integrates QPC at the system-time rate `inc / adj` from GetSystemTimeAdjustmentPrecise -- a LARGER adj is SLOWER, measured 1:1 per second live; units are QPC counts; resolved at runtime from kernelbase.dll, kernel32 does not export it; follows the rate, never dantesync phase STEPS, and is not the Dante GM clock (`f_phase` remains vs a Dante-clocked peer); rebase only on a rate change, 250 ms poll, one writer, lock-free sequence-counter readers that sample QPC inside the validated window; 1000 ppm clamp, rate 1 without dantesync; `os_sleepto_ns` waits on the same clock; WASAPI raw-QPC and CEF TimeTicks stamps mapped by their age on their own clock via the header-only `util/windows/qpc-timestamp.h` (so a deploy needs the FULL bundle, not only the fast obs.dll); vlc-video is not built (ENABLE_VLC=OFF), so a stock VLC source drifts (known limit); the authority `vstack:cambox/src/os_clock_discipline.rs` + the scripted AND threaded fake-Win32 parity gates with injected stalls + the mutation proof; post-deploy the mbc ASRC `estimated` moves to ≈ −f_phase by design) → `.claude/rules/windows-disciplined-media-clock.md` (auto-loads on its `paths:`)

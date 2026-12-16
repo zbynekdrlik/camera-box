@@ -1,8 +1,6 @@
 ---
 paths:
-  - "src/optical_floor.rs"
-  - "src/window_gate.rs"
-  - "src/probe/recording_segments.rs"
+  - "scripts/lib/optical-preflight.sh"
 ---
 
 # The #881 optical undecodable floor: report-only (issue 915) → RE-GATED (issue 905 item 3)
@@ -23,7 +21,7 @@ paths:
 > threshold.** A #707-class emit-gate skip is caught by the copies/gaps tolerance + the emit-gate-
 > skip triage, and a stuck/frozen leg by frozen_leg/self-heal — NEVER by the run-wide undecodable
 > sum. The 905-item-3 block below is HISTORY for the VALUE (6) but correct for the MECHANISM (the
-> gate went LIVE); `src/optical_floor.rs`'s module doc + `run_wide_floor_recalibrated_to_fifteen_915`
+> gate went LIVE); `vstack:cambox/src/optical_floor.rs`'s module doc + `run_wide_floor_recalibrated_to_fifteen_915`
 > carry the current data.
 
 > **SUPERSEDED — issue 905 item 3 (2026-09-04): the floor is LIVE-GATING again.**
@@ -42,7 +40,7 @@ paths:
 
 ## The seam — `optical_floor::gates_overall_pass()`, mirrors issue 914 exactly
 
-`window_within_floor`/`run_within_floor` (both in `src/optical_floor.rs`) are **UNCHANGED** —
+`window_within_floor`/`run_within_floor` (both in `vstack:cambox/src/optical_floor.rs`) are **UNCHANGED** —
 still fully computed, still feed `CamboxSegment::pass` (the STRICT verdict) byte-for-byte. Only
 the CALLERS decide whether the floor's result folds into the RELAXED verdict that actually
 decides `overall_pass`, gated on `optical_floor::gates_overall_pass()` (hardcoded `false`):
@@ -135,16 +133,16 @@ Flipping the gate or changing a floor VALUE touches ONE production line (`optica
 its EXPECTATIONS live at five sites — miss one and CI (its first type-check for the probe-gated
 two) reds:
 
-- **`src/optical_floor.rs`** (pure): the constants + `gates_overall_pass()` + its own tests
+- **`vstack:cambox/src/optical_floor.rs`** (pure): the constants + `gates_overall_pass()` + its own tests
   (`gates_overall_pass_is_live_gating_again_905`, `run_wide_floor_boundary_*`,
   `run_wide_floor_recalibrated_to_fifteen_915`).
-- **`src/window_gate.rs`** (pure): `decide_with_tolerance` + `relaxed_failure_reasons` fold on
+- **`vstack:cambox/src/window_gate.rs`** (pure): `decide_with_tolerance` + `relaxed_failure_reasons` fold on
   `undecodable_ok || !gates_overall_pass()`; tests `undecodable_over_floor_now_fails_both_verdicts_905`,
   `over_floor_fails_overall_pass_term_via_905_floor_regate`, `relaxed_failure_reasons_over_floor_now_gates_905`.
-- **`src/probe/recording_segments.rs`** (probe-gated): the run-wide fold + the
+- **`vstack:cambox/src/probe/recording_segments.rs`** (probe-gated): the run-wide fold + the
   three tests `single_window_five_undecodable_..._905` / `spread_over_run_wide_floor_fails_overall_pass_915`
   / `undecodable_over_per_window_floor_..._1132`.
-- **`src/bin/recording-verdict.rs`** (probe-gated): the job-log line MUST branch
+- **`vstack:cambox/src/bin/recording-verdict.rs`** (probe-gated): the job-log line MUST branch
   on `run_wide_undecodable_within_floor` (a loud `✗ #905 FLOOR FAIL` vs an OK line — a single
   unconditional line reads identically for pass/fail, review 🟡1); the JSON emits numeric
   `per_window_undecodable_floor`/`run_undecodable_floor` keys + the `undecodable_floor_gate` prose

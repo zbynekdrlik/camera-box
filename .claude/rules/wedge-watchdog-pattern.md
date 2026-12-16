@@ -1,11 +1,7 @@
 ---
 paths:
-  - "src/emit_freeze.rs"
-  - "src/painter_wedge.rs"
-  - "src/main.rs"
-  - "src/probe/run.rs"
-  - "src/probe/painter.rs"
-  - "src/probe/qpsk_emit.rs"
+  - "scripts/lib/camera-box-deadman.sh"
+  - "scripts/lib/cam2-painter-deadman.sh"
 ---
 
 # Heartbeat wedge-watchdog — the reusable recipe for a blocking-hardware call that can hang forever (#945, #936)
@@ -41,7 +37,7 @@ and it doesn't beat the external-watchdog approach on detection speed anyway.
 2. **A pure decision module** (`vstack:av/capture/src/capture_wedge.rs` is the canonical one — REUSE its
    `evaluate_wedge(seconds_since_last_progress, threshold_s) -> WedgeVerdict` and `WedgeVerdict`
    enum verbatim for a new site; the threshold math is fully generic, nothing capture-specific is
-   baked in. `src/painter_wedge.rs` mirrors this exact non-duplication choice). Each NEW site gets
+   baked in. `vstack:cambox/src/painter_wedge.rs` mirrors this exact non-duplication choice). Each NEW site gets
    its own tiny module with just: a threshold constant (justify it against whatever
    ALREADY-EXISTING internal timeout the site has — see below), a distinct exit code constant, and
    a `..._message(seconds, threshold) -> String` pure formatter naming the ticket number, the
@@ -91,7 +87,7 @@ that call keeps returning — `VideoCapture::process_frame` returns `Ok(())` on 
 `V4L2_BUF_FLAG_ERROR` buffer BEFORE the emit callback (`vstack:av/capture/src/capture.rs`), so on a corrupted-but-
 returning stream the `#945` heartbeat advances forever while NO good frame is emitted and the NDI
 sender publishes a frozen frame — every health signal green. `#945`'s return-based heartbeat
-structurally cannot see this; `#944` (`src/emit_freeze.rs`) adds the EMIT-side sibling.
+structurally cannot see this; `#944` (`vstack:cambox/src/emit_freeze.rs`) adds the EMIT-side sibling.
 
 **When a second liveness watchdog SHARES a failure mode with an existing one, two rules keep them
 from fighting over one event:**

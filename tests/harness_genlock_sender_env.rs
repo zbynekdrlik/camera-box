@@ -7,7 +7,7 @@
 //!
 //! The deployed camera-box runs as a systemd service that gets `CAMERA_BOX_GENLOCK_FPS=30`
 //! from the drop-in `/etc/systemd/system/camera-box.service.d/genlock.conf` (#50). With that
-//! env set, `src/main.rs` enables genlock decimation + external pacing: the 60 fps capture is
+//! env set, `vstack:cambox/src/main.rs` enables genlock decimation + external pacing: the 60 fps capture is
 //! decimated to 30 fps emitted on DanteSync wall-clock boundaries, which the genlocked OBS
 //! (`genlock_fifo`, one frame per wall-clock render tick) consumes 1:1 → zero loss.
 //!

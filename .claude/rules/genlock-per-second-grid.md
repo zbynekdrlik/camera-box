@@ -1,10 +1,7 @@
 ---
 paths:
-  - "src/genlock_grid_bench.rs"
   - "vendor/obs-studio/libobs/obs-genlock-grid.h"
   - "vendor/obs-studio/libobs/obs-video.c"
-  - "src/genlock_pacing.rs"
-  - "src/dupe_decimation/gate.rs"
 ---
 
 # ONE per-second genlock grid + the grid-drift bench + the stamp counters (#1355)
@@ -54,7 +51,7 @@ phase_pinned_deadline` delegates). Rules for anyone touching it:
 
 ## The camera emit gate (step 3) — pacing on the stamp grid
 
-The camera stamps on the per-second grid but its emit gate (`src/genlock_pacing.rs`) paced on the
+The camera stamps on the per-second grid but its emit gate (`vstack:cambox/src/genlock_pacing.rs`) paced on the
 1970 grid (`now % interval`, `boundary + interval`, `(now − boundary) / interval`) — 40 ns/s at the
 production 60 fps (`16_666_666 × 60 = 999_999_960`), 8.3 ms apart on 24.9.2026. A capture in that
 window crossed the gate boundary of one slot and was stamped into the neighbouring one. Now the
@@ -101,7 +98,7 @@ described here. Now:
   latency beat above still produces a dup + gap pair per grabber beat cycle. (Since issue 1367 D2 a
   stamp-driven 1:1 camera drops to at most one per ~17 min crossing; the beat remains on
   `phase_lock=band` over-rate grabbers.)
-- **frame-probe's synth-ndi sender** (`src/bin/frame-probe.rs`, probe-gated) sleeps to
+- **frame-probe's synth-ndi sender** (`vstack:cambox/src/bin/frame-probe.rs`, probe-gated) sleeps to
   `genlock_grid::grid_next_boundary_ns` too — it was the last `now % interval` pacer.
 
 ## What changes live on deploy (tell the supervisor)
@@ -119,7 +116,7 @@ described here. Now:
   against every per-second sender and the receiver. The contract (§3/§4) was corrected to the
   per-second formula in the same change; SongPlayer / the cg OBS must be checked against §4.
 
-## The bench (`src/genlock_grid_bench.rs`)
+## The bench (`vstack:cambox/src/genlock_grid_bench.rs`)
 
 A tick-by-tick port of the N==1 branches of `genlock_release_tick` (ACQUIRE / BACKLOG relock via
 `relock_select_nearest`, STEADY, GAP RESYNC, HOLD / late HOLD, the erase loop, the #859 drain)
@@ -185,7 +182,7 @@ count nothing; the
 explicit flush resets `genlock_rx_last_ts` + `genlock_rx_min_delta_ns` (counters survive).
 Audit-line-only (not in `obs_genlock_stats`), printed right after `wall_qpc_drift_ms=` so the
 `(long long)gs.audio_pairing_offset_ms);` last-argument anchor stays; parsed by
-`src/jitter_audit.rs` (0 on older lines, `delta_stamp_dup` / `delta_stamp_gap` in the summary,
+`vstack:cambox/src/jitter_audit.rs` (0 on older lines, `delta_stamp_dup` / `delta_stamp_gap` in the summary,
 never in the #757 `--json`). A connection that HALVES while tracked (#1203) reads as one gap per
 frame — honest, the sender's stamps really are missing; one that is already halved when the
 tracking starts (or after a flush) learns the halved step and counts nothing.
@@ -203,4 +200,4 @@ so compare a camera against its own earlier rate, never against zero.
 
 ## Router entry (moved from CLAUDE.md, issue 1552)
 
-- ONE per-second genlock grid (#1355: the receiver ts-align deadline + render tick AND the camera emit gate (step 3: `genlock_advance_boundary` / grid slots, never `+ interval` / `/ interval`) now floor on the SAME per-second grid the senders stamp on — the 1970 grid lost 10 ns/s and walked the 2ME PGM FIFO 31↔32 with the date; shared header `obs-genlock-grid.h` ↔ `vstack:rig/core/src/genlock_grid.rs`, integer rates only, day-long C↔Rust parity + sender-coincidence gate; the `src/genlock_grid_bench.rs` N==1 bench that reproduces the live flip on the 1970 grid and 0 drains on the production grid; the arrival-side `stamp_dup=` / `stamp_gap=` audit counters; what changes on deploy + the ≥30 min post-deploy audit) → `.claude/rules/genlock-per-second-grid.md` (auto-loads on its `paths:`)
+- ONE per-second genlock grid (#1355: the receiver ts-align deadline + render tick AND the camera emit gate (step 3: `genlock_advance_boundary` / grid slots, never `+ interval` / `/ interval`) now floor on the SAME per-second grid the senders stamp on — the 1970 grid lost 10 ns/s and walked the 2ME PGM FIFO 31↔32 with the date; shared header `obs-genlock-grid.h` ↔ `vstack:rig/core/src/genlock_grid.rs`, integer rates only, day-long C↔Rust parity + sender-coincidence gate; the `vstack:cambox/src/genlock_grid_bench.rs` N==1 bench that reproduces the live flip on the 1970 grid and 0 drains on the production grid; the arrival-side `stamp_dup=` / `stamp_gap=` audit counters; what changes on deploy + the ≥30 min post-deploy audit) → `.claude/rules/genlock-per-second-grid.md` (auto-loads on its `paths:`)

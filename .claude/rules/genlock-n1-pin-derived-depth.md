@@ -1,16 +1,10 @@
 ---
 paths:
-  - "src/genlock_grid_bench.rs"
-  - "src/genlock_grid_bench_tests.rs"
   - "tests/genlock_relock_selection_parity.rs"
   - "vendor/obs-studio/libobs/obs-source.c"
-  - "src/probe/genlock.rs"
-  - "src/probe/genlock_n1_tests.rs"
-  - "src/genlock_shallow_av_bench.rs"
   - "tests/genlock_shallow_depth_wiring_1367.rs"
   - "tests/genlock_shallow_depth_parity_1367.rs"
   - "tests/genlock_shallow_sticky_parity_1367.rs"
-  - "src/genlock_shallow_av_bench_sticky.rs"
   - "tests/genlock_n1_lift/mod.rs"
 ---
 
@@ -90,7 +84,7 @@ Plus the 1 µs pin tolerance (a whole-frame pin like 1000 ms must not count one 
 
 - Bench + authority: the `genlock_grid` / `genlock_backlog` / `genlock_n1_depth` /
   `genlock_grid_bench` unit tests; the probe mirror's N==1 tests live in
-  `src/probe/genlock_n1_tests.rs` (a `#[path]` child of `genlock`, `--features probe`).
+  `vstack:cambox/src/probe/genlock_n1_tests.rs` (a `#[path]` child of `genlock`, `--features probe`).
 - Parity gate: `tests/genlock_relock_selection_parity.rs`. Mutation-proof it by pointing `CARGO_MANIFEST_DIR` at a scratch repo
   with a mutated obs-source.c AND a copy of `obs-genlock-grid.h` (the on-grid case `#include`s it via `CARGO_MANIFEST_DIR`; without it every mutation reads RED for the wrong reason) (17 mutations, all RED at landing). The source-side
   `genlock_n1_tick_is_on_grid` has its own parity case against the REAL `obs-genlock-grid.h`.
@@ -232,7 +226,7 @@ What carries it (do not undo):
   onto D (0 slews). Under the same lock the hold follows the smoothed realized delay only after it
   stayed half a frame off for 180 consecutive ticks; leaving a lock clears the count.
 
-Bench (`src/genlock_shallow_av_bench.rs`, `Scenario::burst` = +300 ms on the frames after the sender
+Bench (`vstack:cambox/src/genlock_shallow_av_bench.rs`, `Scenario::burst` = +300 ms on the frames after the sender
 restart): a 150 ms / 1 s / 4 s transient all end on D 3 with 0 backlog relocks once settled and
 settled |A/V| ≤ 1.97 ms; the 1 s one is rejected (spread) and re-latches the same D (0 slews); the 4 s
 one latches the clamp 4 (reported), re-measures once the floor fell and slews twice. Parity: the
@@ -280,7 +274,7 @@ mutation; 0/20 when only the run-time env was set). The std-only
   gate reopens seconds after a re-latch; the slew's first seconds are its largest |A/V|). Sample the
   transient on its own, outside the gate, and LOWER-bound its peak so a late start fails.
 
-**The grid-bench port carries the rule** (`Fifo` in `src/genlock_grid_bench.rs`, now `pub(crate)`
+**The grid-bench port carries the rule** (`Fifo` in `vstack:cambox/src/genlock_grid_bench.rs`, now `pub(crate)`
 for the shallow bench), with `BenchConfig::shallow_depth_rule` (default true; false = the
 pre-rule floating conveyor, the anti-tautology) and `min_latency_box`. The deep 2ME PGM bench results
 are unchanged. The probe `ReleaseCadence` mirror does NOT carry the shallow rule (a test-only

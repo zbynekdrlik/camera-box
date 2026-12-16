@@ -1,19 +1,31 @@
-//! Issue 1487: camera-box builds on one pinned vstack tag: the pin file, every git dependency, the
-//! lock and the OBS strih build agree, and no copy of the moved code stays here.
+//! Issue 1487 + 1599: this repo holds two pinned vstack tags and no copy of vstack's code.
+//!
+//! - `scripts/capture-release.pin`: the release of the capture program and its tools. The tests read
+//!   its source and link its library, so the dev-dependency and the lock must name the same commit.
+//! - `scripts/vstack-release.pin`: the tag the strih OBS build links its JPEG XS archive from.
 
 #[path = "support/vstack.rs"]
 mod vstack;
 
 use std::path::PathBuf;
 
-const CRATES: [&str; 7] = [
-    "camera-box-jxs",
-    "rig-core",
-    "qpsk-marker",
-    "svt-jpegxs-sys",
-    "burn-geom",
-    "av-capture",
-    "av-ndi",
+const CAPTURE_PIN: &str = "scripts/capture-release.pin";
+const FFI_PIN: &str = "scripts/vstack-release.pin";
+
+/// (dependency, pin file, tag key, commit key) of every vstack dependency.
+const DEPS: [(&str, &str, &str, &str); 2] = [
+    (
+        "camera-box",
+        CAPTURE_PIN,
+        "CAPTURE_RELEASE_TAG",
+        "CAPTURE_RELEASE_COMMIT",
+    ),
+    (
+        "rig-core",
+        FFI_PIN,
+        "VSTACK_RELEASE_TAG",
+        "VSTACK_RELEASE_COMMIT",
+    ),
 ];
 
 fn root() -> PathBuf {
@@ -26,140 +38,60 @@ fn read(rel: &str) -> String {
 }
 
 #[test]
-fn every_vstack_dependency_carries_the_pinned_tag() {
-    let tag = vstack::pin("VSTACK_RELEASE_TAG");
+fn every_vstack_dependency_carries_its_pins_tag() {
     let cargo = read("Cargo.toml");
-    let want = format!("{{ git = \"https://github.com/zbynekdrlik/vstack\", tag = \"{tag}\"");
-    for c in CRATES {
-        assert!(
-            cargo.contains(&format!("{c} = {want}")),
-            "{c} must depend on {want}"
+    for (dep, file, tag, _) in DEPS {
+        let want = format!(
+            "{dep} = {{ git = \"https://github.com/zbynekdrlik/vstack\", tag = \"{}\"",
+            vstack::pin(file, tag)
         );
+        assert_eq!(cargo.matches(&want).count(), 1, "{dep} must be `{want}`");
     }
     assert_eq!(
-        cargo.matches("zbynekdrlik/vstack").count(),
-        CRATES.len(),
+        cargo.matches("github.com/zbynekdrlik/vstack").count(),
+        DEPS.len(),
         "a vstack dependency outside the pinned list"
     );
 }
 
 #[test]
-fn the_lock_resolves_every_crate_to_the_pinned_commit() {
-    let tag = vstack::pin("VSTACK_RELEASE_TAG");
-    let commit = vstack::pin("VSTACK_RELEASE_COMMIT");
-    assert_eq!(commit.len(), 40);
+fn the_lock_resolves_every_tag_to_its_pinned_commit() {
     let lock = read("Cargo.lock");
-    let source = format!("git+https://github.com/zbynekdrlik/vstack?tag={tag}#{commit}");
-    assert_eq!(lock.matches(&source).count(), CRATES.len(), "{source}");
-    assert_eq!(
-        lock.matches("zbynekdrlik/vstack").count(),
-        CRATES.len(),
-        "the lock carries a second vstack source"
-    );
-}
-
-/// `jxs-recv-ffi` depends on the codec unconditionally: as a root dependency it would make every
-/// default build need cmake and nasm.
-#[test]
-fn a_default_build_needs_no_codec() {
-    let cargo = read("Cargo.toml");
-    for c in ["jxs-recv-ffi", "jxs-send-ffi"] {
-        assert!(!cargo.contains(&format!("{c} =")), "{c}");
+    for (dep, file, tag, commit) in DEPS {
+        let (tag, commit) = (vstack::pin(file, tag), vstack::pin(file, commit));
+        assert_eq!(commit.len(), 40);
+        let want = format!(
+            "name = \"{dep}\"\nversion = \"{}\"\nsource = \"git+https://github.com/zbynekdrlik/vstack?tag={tag}#{commit}\"",
+            tag.trim_start_matches('v')
+        );
+        assert_eq!(lock.matches(&want).count(), 1, "{want}");
     }
-    assert!(cargo.contains("jxs = [\"dep:svt-jpegxs-sys\", \"camera-box-jxs/jxs\"]"));
-    let tag = vstack::pin("VSTACK_RELEASE_TAG");
-    assert!(cargo.contains(&format!(
-        "svt-jpegxs-sys = {{ git = \"https://github.com/zbynekdrlik/vstack\", tag = \"{tag}\", optional = true }}"
-    )));
 }
 
+/// Issue 1599: the capture program and its tools are vstack's. This repo holds no copy of the code and
+/// no target that could build one: the root package is `tests/` only.
 #[test]
-fn the_moved_code_left_this_repo() {
+fn the_capture_code_left_this_repo() {
     for gone in [
+        "src",
+        "benches",
+        "build.rs",
         "jxs",
         "rig",
         "vendor/svt-jpeg-xs",
-        "src/genlock_audio_buffering.rs",
-        "src/genlock_audio_pairing.rs",
-        "src/genlock_audio_pairing_arrival_tests.rs",
-        "src/genlock_audio_pairing_pending_slice3_tests.rs",
-        "src/genlock_audio_pairing_pending_tests.rs",
-        "src/genlock_audio_pairing_step_tests.rs",
-        "src/genlock_audio_pairing_tests.rs",
-        "src/genlock_audio_step_hold.rs",
-        "src/genlock_backlog.rs",
-        "src/genlock_fifo_relabel.rs",
-        "src/genlock_fifo_relabel_tests.rs",
-        "src/genlock_jxs_state.rs",
-        "src/genlock_lock_state",
-        "src/genlock_lock_state.rs",
-        "src/genlock_n1_depth.rs",
-        "src/genlock_n2_grid.rs",
-        "src/genlock_wall_step.rs",
-        "src/burn_regions.rs",
-        "src/burn_quiet_zone.rs",
-        "src/burn_tick_cache.rs",
-        "src/colour_scale.rs",
-        "src/qpsk_marker.rs",
-        "src/qpsk_marker_scan.rs",
-        "tests/fixtures/genlock_n2_present_age_1367.tsv",
-        // vstack v0.1.8 / v0.1.9: the capture side and the stamp / send-stall decisions.
-        "src/capture.rs",
-        "src/capture_phase.rs",
-        "src/capture_phase",
-        "src/capture_rate_health.rs",
-        "src/capture_stall.rs",
-        "src/capture_wedge.rs",
-        "src/genlock_stamp.rs",
-        "src/send_stall.rs",
-        "tests/obs_frame_stamp_1367.rs",
-        // vstack v0.1.10: the NDI side.
-        "src/ndi.rs",
-        "src/send_stagger.rs",
-        "src/reannounce.rs",
-        "src/preview_source.rs",
     ] {
         assert!(!root().join(gone).exists(), "{gone} must be gone");
     }
     let cargo = read("Cargo.toml");
-    assert!(!cargo.contains("path = \"jxs/") && !cargo.contains("path = \"rig/"));
-    // The stamp floor lives in rig_core::genlock_stamp since v0.1.8; the pinned ndi.rs imports it.
-    assert!(!vstack::read("av/ndi/src/ndi.rs").contains("fn floor_boundary_100ns("));
-}
-
-#[test]
-fn the_old_paths_stay_as_reexports() {
-    let lib = read("src/lib.rs");
-    for line in [
-        "pub use ::qpsk_marker::qpsk_marker;",
-        "pub use burn_geom::burn_regions;",
-        "pub use burn_geom::burn_quiet_zone;",
-        "pub use burn_geom::burn_tick_cache;",
-        "pub use burn_geom::colour_scale;",
-        "pub use ::qpsk_marker::qpsk_marker_scan;",
-        "pub use rig_core::genlock_audio_buffering;",
-        "pub use rig_core::genlock_audio_pairing::*;",
-        "pub use rig_core::genlock_backlog;",
-        "pub use rig_core::genlock_fifo_relabel;",
-        "pub use rig_core::genlock_grid;",
-        "pub use rig_core::genlock_jxs_state;",
-        "pub use rig_core::genlock_lock_state;",
-        "pub use rig_core::genlock_n1_depth;",
-        "pub use rig_core::genlock_n2_grid;",
-        "pub use rig_core::genlock_wall_step;",
-        "pub use rig_core::genlock_stamp;",
-        "pub use rig_core::send_stall;",
-        "pub use av_capture::capture;",
-        "pub use av_capture::capture_phase;",
-        "pub use av_capture::capture_rate_health;",
-        "pub use av_capture::capture_stall;",
-        "pub use av_capture::capture_wedge;",
-        "pub use av_ndi::ndi;",
-        "pub use av_ndi::send_stagger;",
-        "pub use av_ndi::reannounce;",
-        "pub use av_ndi::preview_source;",
-    ] {
-        assert!(lib.contains(line), "{line}");
+    for table in ["\n[lib]", "\n[[bin]]", "\n[[bench]]", "\n[dependencies]"] {
+        assert!(!cargo.contains(table), "the root manifest has {table:?}");
+    }
+    for wf in std::fs::read_dir(root().join(".github/workflows")).unwrap() {
+        let path = wf.unwrap().path();
+        let text = std::fs::read_to_string(&path).unwrap();
+        for build in ["--bin ", "--features probe", "cargo bench"] {
+            assert!(!text.contains(build), "{}: {build:?}", path.display());
+        }
     }
 }
 

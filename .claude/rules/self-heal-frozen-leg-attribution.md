@@ -1,8 +1,5 @@
 ---
 paths:
-  - "src/self_heal_attribution.rs"
-  - "src/frozen_leg.rs"
-  - "src/capture_rate_selfheal.rs"
   - "scripts/lib/self-heal-attribution.sh"
   - "scripts/lib/capture-rate-guard.sh"
 ---
@@ -11,7 +8,7 @@ paths:
 
 ## Two WARN texts, one underlying event — a check that greps only ONE band misses the other
 
-`capture_rate_selfheal` triggers on EITHER of two independent bands in `src/main.rs`:
+`capture_rate_selfheal` triggers on EITHER of two independent bands in `vstack:cambox/src/main.rs`:
 `jitter_confirmed` (the wide, per-grabber-model `#656` tolerance) OR `sustained_confirmed` (a
 narrower, longer-window `#717` tolerance for a CHRONIC deviation that stays inside the wide jitter
 envelope). Each band logs a DIFFERENT literal WARN text
@@ -52,7 +49,7 @@ funnels through that exact log line before assuming this coverage holds.
 
 ## ALLOW, never SUPPRESS — the correlation module doesn't silence the underlying defect
 
-`src/self_heal_attribution.rs::attribute_self_heal` re-attributes a classified-`Frozen` window to
+`vstack:cambox/src/self_heal_attribution.rs::attribute_self_heal` re-attributes a classified-`Frozen` window to
 `self_heal_reset` ONLY when a same-camera reset event correlates (within
 `SELF_HEAL_CORRELATION_MARGIN_NS`, 5s either side of the window). It does NOT drop the event —
 `any_self_heal()` stays true even for an event that never correlates to any classified window, and
@@ -96,7 +93,7 @@ exactly `#861`'s own precedent
 (`all_cambox_av_sync_gate_failure_no_longer_forces_the_overall_verdict_to_fail_861`) and it fully
 sidesteps needing to know or guess the absolute pass/fail value of the OTHER gates — see
 `frozen_leg_and_self_heal_reset_restored_to_blocking_905` in
-`src/bin/recording-verdict.rs` for the worked example (a genuinely HARD-FROZEN window forced via 5
+`vstack:cambox/src/bin/recording-verdict.rs` for the worked example (a genuinely HARD-FROZEN window forced via 5
 duplicate-tick frames at density 0.20, well above `frozen_leg::FROZEN_DENSITY_THRESHOLD`, plus an
 unattributed self-heal event on a cambox name that never appears in the schedule).
 
@@ -108,7 +105,7 @@ actual root cause one layer upstream: `should_trigger_selfheal` OR-combines TWO 
 (jitter #656 + sustained #717) into ONE `SelfHealDecision::Heal` USB reset. cam1's chronic
 62-64fps deviation trips ONLY the sustained band (the jitter band's tolerance was deliberately
 widened by #685 so ShadowCast 2's model-typical wobble never reaches it) — and the genlock
-decimation gate in `src/main.rs` (emit the first capture at/after each DanteSync wall-clock
+decimation gate in `vstack:cambox/src/main.rs` (emit the first capture at/after each DanteSync wall-clock
 boundary, drop the rest) already absorbs ANY capture over-rate into exact NDI output BY DESIGN.
 So the sustained-band trigger was resetting a card for behavior the appliance's own architecture
 already neutralizes — the USB reset firing mid-measured-window was the actual defect the E2E gate
@@ -116,7 +113,7 @@ was catching, not a hardware fault worth replacing the card over.
 
 **Fix:** `should_trigger_selfheal(jitter_confirmed, _sustained_confirmed)` now returns
 `jitter_confirmed` only — the sustained band is still fully computed and logged
-(`tracing::info!`, informational-only) at its `src/main.rs` call site, never silently dropped,
+(`tracing::info!`, informational-only) at its `vstack:cambox/src/main.rs` call site, never silently dropped,
 just decoupled from the reset action (the same "ALLOW never SUPPRESS" shape as #914 above). Only
 a genuinely out-of-envelope jitter-band deviation still triggers an actual USB reset.
 
@@ -212,7 +209,7 @@ The self-heal reset joined the two watchdog restarts in ONE table (`restart_even
 `LABEL<TAB>GREP_PATTERN` rows), keyed on each kind's ONE distinct line (the shared #663 reset line;
 each watchdog's uniquely-worded `CRITICAL #NNN` line — NOT an upstream detection band's WARN
 wording, the generalisable lesson above). To add a future FOURTH restart kind: add a row to
-`restart_event_kind_patterns` (bash) and a variant to `RestartEventKind` (`src/self_heal_attribution.rs`,
+`restart_event_kind_patterns` (bash) and a variant to `RestartEventKind` (`vstack:cambox/src/self_heal_attribution.rs`,
 with `label`/`from_label`/`detail` arms — the compiler forces you through the matches). The event
 correlates through the SAME `attribute_self_heal` engine + ALLOW-not-SUPPRESS gating; only the
 `kind` label/message differs. **Design decision (extend, don't fork):** all restart kinds share the

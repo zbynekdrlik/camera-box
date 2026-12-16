@@ -21,7 +21,7 @@ on:
         options: [coverage, full-rate]
         default: coverage
       duration_secs:
-        description: "Run duration in seconds (job ceiling 30 min incl. build — keep ≤1500)"
+        description: "Run duration in seconds (job ceiling 30 min incl. the fetch — keep ≤1500)"
         default: "300"
       cam_ip:
         description: "cam2 IP"

@@ -1,7 +1,5 @@
 ---
 paths:
-  - "src/window_gate.rs"
-  - "src/probe/recording_segments.rs"
   - "vendor/obs-studio/libobs/obs-source.c"
   - "scripts/av_sync_calibrate.py"
   - "scripts/e2e_measurement_pins.py"
@@ -140,7 +138,7 @@ can:
 
 Full reasoning lives in code, where a worker lands first: the extended "WHY the #940 grid pin was
 not enough" narrative block in `vstack:rig/core/src/genlock_backlog.rs` (MECHANISM half) + the
-`AV_OFFSET_GATE_TOLERANCE_MS` doc in `src/av_window.rs` (GATE half, why the A/V tolerance is ±30 —
+`AV_OFFSET_GATE_TOLERANCE_MS` doc in `vstack:cambox/src/av_window.rs` (GATE half, why the A/V tolerance is ±30 —
 owner ruling 17.9.2026 / issue 1333 — not the older ±90 or ±20).
 
 ## Sender render-freeze -> receiver relock STORM + a transient phase excursion (issue 1318, 2026-09-15)
@@ -168,7 +166,7 @@ at a CONSTANT pin. Two distinct phenomena share that symptom — separate them b
    receiver-side. Do NOT chase it with an aggressive relock erase — the phase-continuity
    "erase-nothing" relock is deliberate.
 
-The detection metric shipped for this: the `relock_bursts` family in `src/jitter_audit.rs` +
+The detection metric shipped for this: the `relock_bursts` family in `vstack:cambox/src/jitter_audit.rs` +
 `genlock-jitter-report`'s relock-burst table (a cumulative `relocks=` counter freezes after the
 storm; the per-event burst metric preserves WHEN + HOW-INTENSE). A dev1 watchdog / bundle-state
 facet paging on `bursts>=1` catches the NEXT sender stall in minutes instead of ~90 min via the
@@ -204,7 +202,7 @@ moved. **±30 ms cannot be held with a frame-quantized actuator.**
   shift; `audio_new = current_audio + gain·residual_eff`, ±step-clamped, ±500 ms hardware-clamped.
   Nothing read/wrote this actuator before #1333 (the sub-frame residual had nowhere to go).
 
-Sign convention (matches `src/av_window.rs`): `residual = video − audio`; `> 0` = video lags ⇒
+Sign convention (matches `vstack:cambox/src/av_window.rs`): `residual = video − audio`; `> 0` = video lags ⇒
 pin DOWN (video earlier) AND audio DELAYED (offset up). Both actuators are read-back verified and
 rolled back BOTH on any failure (never a half-set pair); the issue-1265 apply guard (unchanged)
 HOLDs both writes. The applied audio offset + source are persisted additively into

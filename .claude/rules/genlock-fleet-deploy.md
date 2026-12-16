@@ -572,7 +572,7 @@ OBS-WS (reusing `latency_pins_verify.py`'s `_conn` + `GetInputList` + `GetInputS
 `MISMATCH-*` row (and any yuv NOTE) over OBS-WS BEFORE the swap.
 
 - **The classifier is a byte-for-byte bash REPLICA of the canonical Rust table**
-  `src/genlock_forced_table_audit.rs` (the `cg-chain-verify.sh` shell-replica-pinned-to-Rust idiom);
+  `vstack:cambox/src/genlock_forced_table_audit.rs` (the `cg-chain-verify.sh` shell-replica-pinned-to-Rust idiom);
   `tests/genlock_forced_table_audit_1303.rs` pins the two together over an 88-vector parity set, so
   a change to the per-box-class expectations must land in BOTH (the parity test fails otherwise).
 - **Report-only, never a gate.** The preflight prints and never writes; the audit function ALWAYS

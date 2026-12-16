@@ -15,8 +15,6 @@
 //! - the echo-gated grouped decode the strih/stream analysis runs reads them (911016 has no slot);
 //! - the robust optical decode (a strict superset) reads them too.
 
-#![cfg(feature = "probe")]
-
 use camera_box::probe::payload::Payload;
 use camera_box::probe::qr::{
     decode_qr_luma_all_fast_then_robust_grouped_pathed_optical, decode_qr_luma_all_robust_optical,
