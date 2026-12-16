@@ -132,7 +132,7 @@ def test_the_v1_9_46_service_with_its_audio_thread_at_fifo_10_passes(tmp_path, k
     (("svc-audio-fifo11",), "10", "thread audio[" ),
     (("svc-audio-rr10",), "10", "policy 2 rtprio 10"),
     (("svc-worker-fifo5",), "10", "thread worker["),
-    (("svc-two-audio",), "10", "2 threads run real-time, at most 1 may (its audio thread)"),
+    (("svc-two-audio",), "10", "2 audio threads run real-time, at most 1 may"),
     (("svc-audio-cpu3",), "10", "runs on cpus '3', the housekeeping cpus (PID 1) are '0-1'"),
     (("svc-rt",), "10", "reads 'policy=1 rtprio=50'"),
 ], ids=["limit-11", "limit-99", "limit-infinity", "audio-fifo11", "audio-rr", "other-thread-fifo", "two-audio",
@@ -141,6 +141,22 @@ def test_anything_beyond_the_one_audio_thread_at_fifo_10_fails(tmp_path, knobs, 
     out = _verdict(_gather(tmp_path, knobs, limit))
     assert out.startswith("FAIL") and why in out, out
     assert all(ln.startswith("FAIL: ") for ln in out.splitlines()), out
+
+
+MAIN, AUDIO, RX = "10|intercom-cambox|0|0|0-1", "11|audio|1|10|0-1", "12|vban-rx|1|10|0-1"
+
+
+@pytest.mark.parametrize("tasks, why", [
+    (f"{MAIN} {AUDIO} {RX}", None),  # live on PP cam7, 16.12.2026: intercom v1.9.60 (its issue 55)
+    (f"{MAIN} {RX}", None),  # the audio thread not up yet, or its request refused
+    (f"{MAIN} {AUDIO} {RX} 13|vban-rx|1|10|0-1", "2 vban-rx threads run real-time, at most 1 may"),
+    (f"{MAIN} {AUDIO} 12|vban-rx|1|11|0-1", "thread vban-rx[12] reads policy 1 rtprio 11"),
+    (f"{MAIN} {AUDIO} 12|vban-rx|1|10|3", "thread vban-rx[12] runs on cpus '3'"),
+    (f"{MAIN} {AUDIO} 12|vban|1|10|0-1", "thread vban[12] reads policy 1 rtprio 10"),
+], ids=["audio+vban-rx", "vban-rx", "two-vban-rx", "fifo11", "capture-core", "a-part-of-the-name"])
+def test_the_receiver_may_run_fifo_10_beside_the_audio_thread(tmp_path, tasks, why):
+    out = _verdict(_set(_gather(tmp_path), SVC_TASKS=tasks))
+    assert (out == "ok") if why is None else (out.startswith("FAIL") and why in out), out
 
 
 @pytest.mark.parametrize("ambient", ["cap_sys_nice", "cap_net_raw cap_sys_nice", "CAP_SYS_NICE"])
@@ -202,7 +218,7 @@ def test_the_threads_are_not_graded_while_the_rig_has_the_service_stopped(tmp_pa
 def test_the_ceiling_is_declared_once_and_cited_by_the_rule():
     lib = (REPO / "scripts" / "lib" / "cambox-intercom.sh").read_text()
     assert re.search(r'(?m)^CAMBOX_INTERCOM_RTPRIO_MAX="10"$', lib), "the ONE named ceiling"
-    assert re.search(r'(?m)^CAMBOX_INTERCOM_RT_THREAD="audio"$', lib)
+    assert re.search(r'(?m)^CAMBOX_INTERCOM_RT_THREADS="audio vban-rx"$', lib)
     for path in ("scripts/lib/cambox-intercom-switch.sh", "scripts/lib/cambox-intercom.sh"):
         text = (REPO / path).read_text()
         assert not re.search(r"rtprio\D{0,6}(<=|-le|>|-gt)\s*10\b", text, re.I), f"{path}: a literal 10 beside the constant"
