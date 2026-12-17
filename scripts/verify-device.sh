@@ -105,8 +105,8 @@
 #   (z) [REMOVED, issue 1342] the retired secondary 30fps NDI stream; the box publishes ONE output.
 #   (aa) interkom audio bake-in (#782): /etc/asound.conf is the by-NAME form (CARD=HID, not the old
 #       enumeration-time card NUMBER that dangles on re-enumeration), alsa-utils is installed, and
-#       the live `amixer -c HID` Mic/PCM percents match this box's per-box table (cam1-4 75%/79%,
-#       cam5-7 80%/94%). A re-provisioned box that drifts back to a dangling config or the CSCTEK
+#       the live `amixer -c HID` Mic/PCM percents match this box's per-box table (cam1-4 75%/100%,
+#       cam5-7 80%/100%). A re-provisioned box that drifts back to a dangling config or the CSCTEK
 #       power-on gain (Mic 91%) FAILs.
 #   (ab) RemoteOS MCP control-channel agent (#1066): remoteos-mcp.service (the linux-camN MCP surface
 #       on :8092, provisioned by setup-device.sh STEP 17b) is ENABLED (reboot-survival) AND active
@@ -1025,7 +1025,7 @@ Checks:
   (y) camera-box ExecStartPre device-free bake-in present (drop-in + helper) so every start frees
       /dev/video from a killed E2E run's stray capture burn (#772)
   (aa) interkom audio bake-in: by-NAME /etc/asound.conf (CARD=HID), alsa-utils installed, and the
-      live amixer Mic/PCM gain matches the per-box table (cam1-4 75%/79%, cam5-7 80%/94%) (#782)
+      live amixer Mic/PCM gain matches the per-box table (cam1-4 75%/100%, cam5-7 80%/100%) (#782)
   (ab) RemoteOS MCP agent: remoteos-mcp.service enabled (reboot-survival) + active, :8092 listening, unauthenticated /mcp refused
       (the linux-camN MCP control surface, provisioned by setup-device.sh STEP 17b) (#1066)
   (ac) realtime-isolation drift (issue 899, WARN-only): kernel PREEMPT_RT status + the xhci capture

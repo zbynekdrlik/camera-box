@@ -1479,7 +1479,7 @@ echo "  Installed: avahi-daemon, libavahi-client3, libavahi-common3, avahi-utils
 # the mixer gain was never set in provisioning at all -- a fresh box kept the CSCTEK headset's
 # power-on default (Mic 91%/-3dB) while the hand-tuned older boxes ran quieter, so cam5-7 shipped
 # ~5dB louder mics in the intercom. Per-box compensation table (owner 2026-07-15, analog headset
-# differences): cam1-4 Mic 75%/PCM 79%, cam5-7 Mic 80%/PCM 94%. `alsactl store` persists it to
+# differences): cam1-4 Mic 75%, cam5-7 Mic 80%, PCM 100% on every box (intercom#96). `alsactl store` persists it to
 # /var/lib/alsa/asound.state so it survives the box's next reboot (verify-device.sh's (aa) check
 # reads it back). Best-effort with a warning (never a hard fail): STEP 5 already asserted the HID
 # card is present, so a failure here means a transient amixer/HID glitch, not a wrong box -- and
