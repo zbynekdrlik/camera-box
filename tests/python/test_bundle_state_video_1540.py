@@ -36,6 +36,11 @@ def _log(d, name="2026-11-21 02-43-11.txt"):
     return p
 
 
+def _dir(d, name):
+    (d / name).mkdir()
+    return d / name
+
+
 def _append(p, text):
     with open(p, "a") as f:
         f.write(text)
@@ -246,6 +251,16 @@ def test_a_link_publishes_its_resends(tmp_path):
         "jxs_too_late": 2, "jxs_requests_sent": 4}
     assert {k: out[k] for k in ("jxs_resend_requests", "jxs_resent", "jxs_resend_missed", "jxs_resend_capped")} == {
         "jxs_resend_requests": 3, "jxs_resent": 150, "jxs_resend_missed": 3, "jxs_resend_capped": 4}
+
+
+def test_a_link_publishes_the_pictures_of_which_nothing_came(tmp_path):
+    """Owner 17.12.2026: lost on receiving or not processed in time? `dropped_unread` is the second, `frames_skipped` the
+    first for a whole picture (stream-pp 08:41:15: 5 and 8 in one window while the card counted 33 packets)."""
+    line = RESEND_SRC.replace("requests_sent=2", "requests_sent=10 frames_skipped=5").replace("camera=100", "dropped_unread=8 camera=100")
+    c = _conn(_resend_snap(tmp_path, line.format(t="08:41:15.899"), line.format(t="08:41:20.899")), "JXS PGM src")
+    assert (c["jxs_frames_skipped"], c["jxs_dropped_unread"]) == (10, 16), c
+    old = _conn(_resend_snap(_dir(tmp_path, "old"), RESEND_SRC.format(t="08:41:15.899")), "JXS PGM src")
+    assert "jxs_frames_skipped" not in old, old
 
 
 def test_a_link_whose_log_names_no_resend_publishes_none(tmp_path):
