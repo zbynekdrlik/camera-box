@@ -1859,6 +1859,10 @@ children and a best-effort gdb backtrace into `~/.camera-box/obs-hang-<stamp>/` 
 them), SIGKILLs OBS and exits 0, so `Restart=on-failure` leaves the asked-for close alone. gdb usually
 fails there: `ptrace_scope` 1 and gdb is not OBS's ancestor; the bt file then says so. Send a dump to
 the obs project (obs#40) when one appears.
+- **This session's log is the file whose NAME was not there before the launch** (`strih_obs_logs_before`, issue 1553), never the newest
+  by time: a PC can start with its clock behind (stream-pp 17.12.2026: 79 s, the board clock nobody writes, dstack#624), so the log of
+  the run before the restart read newer than the launch, its `==== Shutting down` was taken for this run's, and a healthy OBS was
+  killed 2 min after the start, exit 0, never restarted. In the first minutes after a start compare no file times.
 
 ## Router entry (moved from CLAUDE.md, issue 1552)
 
