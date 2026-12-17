@@ -9,7 +9,7 @@ link. So a box listed on scripts/shading-release-rest.pin in scripts/shading-rel
   * `rig-mode.sh test` ENABLES + STARTS its relay (the EVENT program), never stop + disable;
   * the E2E pause never stops it (was-active "0", so the restore stays a no-op) and makes no ssh call;
   * setup-device / verify-device (ao) expect it `enabled` in TEST mode.
-A gphoto2 box keeps the old behaviour (the cam2 painter box stays stop + disable in TEST).
+A gphoto2 box keeps the old behaviour (a box off the REST map stays stop + disable in TEST; cam2 is on it since shading#37, 17.12.2026).
 """
 import os
 import pathlib
@@ -40,9 +40,9 @@ def _map(tmp_path, text):
 def test_always_on_follows_the_real_pin_map():
     r = _bash(f'set -euo pipefail; . "{LIB}/bkshading-relay-runtime.sh"; '
               'for b in "$@"; do if bkshading_relay_box_always_on "$b"; then echo "$b yes"; else echo "$b no"; fi; done',
-              args=["cam3", "CAM5", "cam2", "cam1", "bogus/x", ""])
+              args=["cam3", "CAM5", "cam8", "cam1", "bogus/x", ""])
     assert r.returncode == 0, r.stderr
-    assert r.stdout.split("\n")[:6] == ["cam3 yes", "CAM5 yes", "cam2 no", "cam1 yes", "bogus/x no", " no"], r.stdout
+    assert r.stdout.split("\n")[:6] == ["cam3 yes", "CAM5 yes", "cam8 no", "cam1 yes", "bogus/x no", " no"], r.stdout
 
 
 def test_always_on_reads_the_map_not_a_literal(tmp_path):
@@ -77,18 +77,18 @@ def _fake_sshpass(tmp_path):
 def test_test_mode_keeps_a_rest_box_running_and_stops_a_gphoto2_box(tmp_path):
     d, log = _fake_sshpass(tmp_path)
     r = _bash(f'set -euo pipefail; . "{LIB}/bkshading-relay-mode.sh"; '
-              'bkshading_relay_mode_apply test pw cam3=192.0.2.63 cam2=192.0.2.62',
+              'bkshading_relay_mode_apply test pw cam3=192.0.2.63 cam8=192.0.2.62',
               env={"PATH": d + ":" + os.environ["PATH"]})
     assert r.returncode == 0, r.stdout + r.stderr
     assert log.read_text().splitlines() == ["192.0.2.63 enable+start", "192.0.2.62 stop+disable"]
     assert "kept enabled+running (TEST mode -- REST relay v0.2.x" in r.stdout and "on cam3" in r.stdout, r.stdout
-    assert "stopped+disabled (TEST mode" in r.stdout and "on cam2" in r.stdout, r.stdout
+    assert "stopped+disabled (TEST mode" in r.stdout and "on cam8" in r.stdout, r.stdout
 
 
 def test_event_mode_unchanged_for_both(tmp_path):
     d, log = _fake_sshpass(tmp_path)
     r = _bash(f'set -euo pipefail; . "{LIB}/bkshading-relay-mode.sh"; '
-              'bkshading_relay_mode_apply event pw cam3=192.0.2.63 cam2=192.0.2.62',
+              'bkshading_relay_mode_apply event pw cam3=192.0.2.63 cam8=192.0.2.62',
               env={"PATH": d + ":" + os.environ["PATH"]})
     assert r.returncode == 0, r.stderr
     assert log.read_text().splitlines() == ["192.0.2.63 enable+start", "192.0.2.62 enable+start"]
@@ -155,7 +155,7 @@ def test_rest_session_on_an_always_on_box_holds_the_relay_and_starts_it_again(tm
 
 
 def test_rest_session_on_a_gphoto2_box_still_refuses_an_active_relay(tmp_path):
-    run, state, calls = _rest_session(tmp_path, "cam2", "active")
+    run, state, calls = _rest_session(tmp_path, "cam8", "active")
     assert run.returncode == 97 and "CTS_RELAY_ACTIVE active" in run.stdout, run.stdout
     assert state == "active" and not any(c.startswith(("stop", "start")) for c in calls), calls
 
@@ -185,10 +185,10 @@ def test_e2e_pause_still_stops_a_gphoto2_box(tmp_path):
 
 def test_expected_enable_state_is_enabled_for_a_rest_box_in_test_mode():
     r = _bash(f'set -euo pipefail; . "{LIB}/bkshading-relay-provision.sh"; '
-              'for b in cam3 cam5 cam2; do echo "$b $(bkshading_relay_expected_enable_state "$b" test cam3 cam2)"; done; '
-              'echo "cam3-empty-src $(bkshading_relay_expected_enable_state cam3 test "" cam2)"')
+              'for b in cam3 cam5 cam8; do echo "$b $(bkshading_relay_expected_enable_state "$b" test cam3 cam8)"; done; '
+              'echo "cam3-empty-src $(bkshading_relay_expected_enable_state cam3 test "" cam8)"')
     assert r.returncode == 0, r.stderr
-    assert r.stdout.splitlines() == ["cam3 enabled", "cam5 enabled", "cam2 disabled", "cam3-empty-src enabled"], r.stdout
+    assert r.stdout.splitlines() == ["cam3 enabled", "cam5 enabled", "cam8 disabled", "cam3-empty-src enabled"], r.stdout
 
 
 def test_rest_session_holds_a_relay_caught_in_its_restart_window(tmp_path):

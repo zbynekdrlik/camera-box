@@ -210,8 +210,9 @@ def test_test_failed_relay_close_still_runs_the_painter_steps_then_fails(tmp_pat
                                    "toggle_burn test", "enforce_strih_ndi_mapping",
                                    "print_genlock_relaunch_note test")]
     assert order == sorted(order), "\n".join(ran)
-    # the healthy box was disabled inside its window and closed read-only
-    assert any(c.startswith("systemctl disable bkshading-relay.service root=rw") for c in log(boxes[PAINTER_IP]))
+    # the healthy box was handled inside its window and closed read-only: cam2 is on the REST relay since
+    # shading#37 (17.12.2026), so TEST keeps it enabled + running (issue 1452) instead of disabling it
+    assert any(c.startswith("systemctl enable bkshading-relay.service root=rw") for c in log(boxes[PAINTER_IP]))
     result = [ln for ln in proc.stderr.splitlines() if ln.startswith("RESULT:") and "bkshading relay" in ln]
     assert result, proc.stderr
     assert f"cam1 ({SOURCE_IP})" in result[0] and WRITER in result[0], result[0]

@@ -126,6 +126,7 @@ scripts/lib/shell-quote.sh
 scripts/lib/stray-session-check.sh
 scripts/lib/stream-box.sh
 scripts/lib/strih-box-dante-facts.sh
+scripts/lib/strih-box-display-facts.sh
 scripts/lib/strih-box-facts.sh
 scripts/lib/strih-box-jxs-resend-facts.sh
 scripts/lib/strih-box-recordings-facts.sh
