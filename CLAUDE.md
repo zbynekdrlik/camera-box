@@ -188,7 +188,8 @@ Rules live in `.claude/rules/` and auto-load on their `paths:`. One short line p
 - The E2E's BLOCKING whole-session video gate → genlock-session-continuity.md
 - E2E per-run Discord report → e2e-discord-report.md
 - YouTube-leg verdict tool → youtube-leg-verdict.md
-- The full-path E2E's BLOCKING YouTube stage → youtube-leg-e2e-stage.md
+- The E2E's YouTube stage → youtube-leg-e2e-stage.md
+- PP rig check → rig-links-check.md
 - The CG segments' measurement clip, never … → measurement-clip.md
 - Pixel proof for merge-classified slots with … → missing-slot-pixels.md
 - Recordings → recordings-retention.md + strih-recordings-keep.md
