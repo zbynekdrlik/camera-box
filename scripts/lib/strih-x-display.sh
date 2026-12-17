@@ -42,6 +42,61 @@ strih_x_display_conf_path() {
 
 strih_x_display_xorg_log() { printf '%s' "${STRIH_X_XORG_LOG:-/var/log/Xorg.0.log}"; }
 
+# issue 1424 (owner 17.12.2026, "nemozme mat ... ze ak je vypnuty monitor tak vlastne je rig nefunkcny"): an X that starts
+# with no display of the NVIDIA screen lit refuses OBS's acquire of a fixed HDMI output (-13) for its whole life (strih-pp
+# 16.12./17.12.2026). The box fact STRIH_X_OPERATOR_OUTPUT names the operator monitor's connector; X keeps it connected
+# (`ConnectedMonitor`) with a 1920x1080 EDID of ours (`CustomEDID`), so the screen always has that display and OBS takes the
+# HDMI output whether the monitor is on at the PC start or not (proven live 17.12.2026 10:18). `none` = no such options.
+strih_x_display_edid_path() { printf '%s' "${STRIH_X_EDID_PATH:-/etc/X11/camera-box-operator-1080p.bin}"; }
+
+# strih_x_display_forced -> the connector X keeps connected: STRIH_X_OPERATOR_OUTPUT from the env (tests), else the box
+# fact, else `none` (no facts loaded: the file of before). rc 1 when the fact cannot be read.
+strih_x_display_forced() {
+  if [ -n "${STRIH_X_OPERATOR_OUTPUT:-}" ]; then
+    printf '%s' "$STRIH_X_OPERATOR_OUTPUT"
+  elif declare -F strih_box_fact >/dev/null; then
+    strih_box_fact STRIH_X_OPERATOR_OUTPUT
+  else
+    printf 'none'
+  fi
+}
+
+# strih_x_display_edid_write PATH -> write the 128-byte EDID 1.3 of a 1920x1080 60 Hz monitor named "camera-box" (CEA
+# timing, 148.5 MHz) to PATH. Built from its fields here, never a stored byte blob. rc 1 when it cannot be written.
+strih_x_display_edid_write() {
+  python3 - "${1:?path required}" <<'PY'
+import sys
+b = bytearray(128)
+b[0:8] = bytes([0, 255, 255, 255, 255, 255, 255, 0])
+v = ((ord("C") - 64) << 10) | ((ord("B") - 64) << 5) | (ord("X") - 64)
+b[8], b[9] = v >> 8, v & 255
+b[10:18] = bytes([0x24, 0x14, 1, 0, 0, 0, 1, 36])
+b[18:25] = bytes([1, 3, 0x80, 52, 29, 120, 0x0A])
+b[25:35] = bytes([0xEE, 0x91, 0xA3, 0x54, 0x4C, 0x99, 0x26, 0x0F, 0x50, 0x54])
+b[38:54] = bytes([1, 1] * 8)
+clk, ha, hb, va, vb, hso, hsw, vso, vsw = 14850, 1920, 280, 1080, 45, 88, 44, 4, 5
+b[54:72] = bytes([clk & 255, clk >> 8, ha & 255, hb & 255, ((ha >> 8) << 4) | (hb >> 8), va & 255, vb & 255,
+                  ((va >> 8) << 4) | (vb >> 8), hso & 255, hsw & 255, ((vso & 15) << 4) | (vsw & 15),
+                  ((hso >> 8) << 6) | ((hsw >> 8) << 4) | ((vso >> 4) << 2) | (vsw >> 4), 0x09, 0x05, 0x32, 0, 0, 0x1E])
+b[72:90] = bytes([0, 0, 0, 0xFC, 0]) + b"camera-box\n  "
+b[90:108] = bytes([0, 0, 0, 0xFD, 0, 50, 75, 30, 81, 16, 0, 10, 32, 32, 32, 32, 32, 32])
+b[108:113] = bytes([0, 0, 0, 0x10, 0])
+b[127] = (-sum(b[:127])) & 255
+with open(sys.argv[1], "wb") as f:
+    f.write(b)
+PY
+}
+
+# strih_x_display_edid_ok PATH -> 0 iff PATH holds exactly the EDID strih_x_display_edid_write writes.
+strih_x_display_edid_ok() {
+  local want rc=1
+  [ -f "${1:?path required}" ] || return 1
+  want="$(mktemp)" || return 1
+  if strih_x_display_edid_write "$want" && cmp -s "$want" "$1"; then rc=0; fi
+  rm -f "$want"
+  return "$rc"
+}
+
 # strih_x_display_name_ok NAME -> 0 iff NAME is a plain connector name (letters, digits, '.', '-'; 1..63
 # bytes): nothing that could break out of a quoted xorg.conf value.
 strih_x_display_name_ok() {
@@ -76,13 +131,21 @@ strih_x_display_metamodes() {
   printf '%s' "$out"
 }
 
-# strih_x_display_conf_text FIXED OUTPUTS -> the xorg.conf.d file. rc 1 (nothing printed) when FIXED is
-# empty, a name is not plain, or no operator output remains.
+# strih_x_display_conf_text FIXED OUTPUTS [FORCED] -> the xorg.conf.d file. rc 1 (nothing printed) when FIXED is
+# empty, a name is not plain, or no operator output remains. FORCED (issue 1424, default `none`) = the operator connector X
+# keeps connected; it must be one plain non-HDMI connector X lists and not a fixed one. With `none` the file is the one of
+# before, byte for byte.
 strih_x_display_conf_text() {
-  local f mm
+  local f mm forced="${3:-none}"
   [ -n "${1// /}" ] || return 1
   for f in ${1-}; do strih_x_display_name_ok "$f" || return 1; done
   mm="$(strih_x_display_metamodes "${1-}" "${2-}")" || return 1
+  if [ "$forced" != none ]; then
+    strih_x_display_name_ok "$forced" || return 1
+    case "$forced" in HDMI*) return 1 ;; esac
+    case " ${2-} " in *" ${forced} "*) ;; *) return 1 ;; esac
+    case " ${1-} " in *" ${forced} "*) return 1 ;; esac
+  fi
   cat <<EOF
 # WRITTEN BY setup-strih.sh step 6 (camera-box issue 1424, design 6386467303 layer 1). Do not hand-edit.
 # The fixed HDMI outputs of the drm-output config (${1}) never enter the X layout: X starts with only the
@@ -96,9 +159,11 @@ Section "OutputClass"
     MatchDriver "nvidia-drm"
     Driver "nvidia"
     Option "AllowEmptyInitialConfiguration" "true"
-    Option "MetaModes" "${mm}"
-EndSection
 EOF
+  if [ "$forced" != none ]; then
+    printf '    Option "ConnectedMonitor" "%s"\n    Option "CustomEDID" "%s:%s"\n' "$forced" "$forced" "$(strih_x_display_edid_path)"
+  fi
+  printf '    Option "MetaModes" "%s"\nEndSection\n' "$mm"
 }
 
 # strih_x_display_fixed SCRIPTS_DIR CONF -> the connectors CONF arms, space-separated ("" when CONF is
@@ -127,11 +192,20 @@ PY
 # after the drm-output config: write the file when it differs, remove it when the config arms nothing.
 # Never restarts X. Uses the caller's warn and strih_drm_xrandr_query (strih-drm-output.sh). Always rc 0.
 strih_x_display_provision() {
-  local home="$1" user="$2" sd="$3" conf="$4" path fixed xr outs text
+  local home="$1" user="$2" sd="$3" conf="$4" path fixed xr outs text forced edid
   path="$(strih_x_display_conf_path)"
+  edid="$(strih_x_display_edid_path)"
   if ! fixed="$(strih_x_display_fixed "$sd" "$conf")"; then
     warn "  issue 1424: ${conf} cannot be classified -- the X config ${path} is left as it is"
     return 0
+  fi
+  if ! forced="$(strih_x_display_forced)"; then
+    warn "  issue 1424: the box fact STRIH_X_OPERATOR_OUTPUT cannot be read -- the X config ${path} is left as it is"
+    return 0
+  fi
+  [ -n "$fixed" ] || forced=none
+  if [ "$forced" = none ] && [ -f "$edid" ]; then
+    rm -f "$edid" && echo "  removed ${edid} (no operator connector kept connected; applies at the next X start)"
   fi
   if [ -z "$fixed" ]; then
     if [ -e "$path" ] || [ -L "$path" ]; then
@@ -145,9 +219,20 @@ strih_x_display_provision() {
     warn "  SKIP issue 1424: xrandr on :0 named no output (Xorg :0 not up yet?) -- ${path} NOT written; re-run setup-strih.sh after the kiosk session is up"
     return 0
   fi
-  if ! text="$(strih_x_display_conf_text "$fixed" "$outs")"; then
-    warn "  SKIP issue 1424: no operator output besides the fixed '${fixed}' among '${outs% }' (or a name is not plain) -- ${path} NOT written"
+  if ! text="$(strih_x_display_conf_text "$fixed" "$outs" "$forced")"; then
+    warn "  SKIP issue 1424: no operator output besides the fixed '${fixed}' among '${outs% }', a name is not plain, or the operator connector '${forced}' is not one X lists -- ${path} NOT written"
     return 0
+  fi
+  # the EDID before the file that names it: an X start between the two never reads a CustomEDID that is missing
+  if [ "$forced" != none ] && ! strih_x_display_edid_ok "$edid"; then
+    if install -d -m 0755 "$(dirname "$edid")" && strih_x_display_edid_write "${edid}.new" && chmod 0644 "${edid}.new" \
+       && mv -f "${edid}.new" "$edid"; then
+      echo "  wrote ${edid} (the 1920x1080 EDID X gives ${forced} while the operator monitor is off)"
+    else
+      rm -f "${edid}.new"
+      warn "  issue 1424: could not write ${edid} -- ${path} NOT written (verify's (display-x-config) row FAILs until it is)"
+      return 0
+    fi
   fi
   if [ -f "$path" ] && [ ! -L "$path" ] && [ "$(cat "$path" 2>/dev/null || true)" = "$text" ]; then
     echo "  ${path} unchanged (fixed HDMI outputs ${fixed} stay out of X)"
@@ -204,7 +289,7 @@ strih_display_watch_env_put() {
 # next X start), and no fixed output has an X mode now. Reads X through strih_kiosk_x_run
 # (strih-session-apps.sh). Always rc 0.
 strih_x_display_grade_row() {
-  local repo="$1" home="$2" user="$3" conf path fixed xr outs want mm f inx="" envp envw
+  local repo="$1" home="$2" user="$3" conf path fixed xr outs want mm f inx="" envp envw forced edid
   conf="${home}/.camera-box/drm-output.json"
   path="$(strih_x_display_conf_path)"
   envp="${home}/${STRIH_DISPLAY_WATCH_ENV_REL}"
@@ -235,8 +320,17 @@ strih_x_display_grade_row() {
     printf 'FAIL|(display-x-config) xrandr on :0 named no output (X not answering for %s) -- cannot grade %s\n' "$user" "$path"
     return 0
   fi
-  if ! want="$(strih_x_display_conf_text "$fixed" "$outs")"; then
-    printf 'FAIL|(display-x-config) no operator output besides the fixed %s among %s -- no X config can keep them out of X\n' "$fixed" "${outs% }"
+  if ! forced="$(strih_x_display_forced)"; then
+    printf 'FAIL|(display-x-config) the box fact STRIH_X_OPERATOR_OUTPUT cannot be read -- cannot grade %s\n' "$path"
+    return 0
+  fi
+  if ! want="$(strih_x_display_conf_text "$fixed" "$outs" "$forced")"; then
+    printf 'FAIL|(display-x-config) no operator output besides the fixed %s among %s, or the operator connector %s is not one X lists -- no X config can keep them out of X\n' "$fixed" "${outs% }" "$forced"
+    return 0
+  fi
+  edid="$(strih_x_display_edid_path)"
+  if [ "$forced" != none ] && ! strih_x_display_edid_ok "$edid"; then
+    printf 'FAIL|(display-x-config) %s is missing or not the 1920x1080 EDID step 6 writes for %s -- the multiview stays dark when X starts with the operator monitor off; re-run setup-strih.sh step 6 (issue 1424)\n' "$edid" "$forced"
     return 0
   fi
   if [ ! -f "$path" ] || [ "$(cat "$path" 2>/dev/null || true)" != "$want" ]; then

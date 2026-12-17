@@ -9,6 +9,8 @@ paths:
   - "systemd/strih-display-watch.service"
   - "systemd/obs-box-panel.service"
   - "scripts/lib/strih-x-display.sh"
+  - "scripts/lib/strih-box-display-facts.sh"
+  - "tests/python/test_strih_x_operator_monitor_1424.py"
   - "tests/python/test_strih_display_watch_1424.py"
   - "tests/python/test_strih_x_display_1424.py"
   - "tests/python/test_drm_output_retry_grade_1424.py"
@@ -83,6 +85,27 @@ design 6386467303 (Approach 1, three layers); finding 6386340389; validation 638
 - To provoke the abort on a box: add to a COPY of the config dir `UseEDID false`, `HorizSync`/`VertRefresh` `1.0-2.0` and
   `ModeValidation "DFP-n: NoVesaModes, NoXServerModes, NoPredefinedModes, NoEdidModes"`, stop lightdm, run
   `Xorg :7 vt9 -configdir <copy>`. Tests: `tests/python/test_x_start_fallback_1424.py`.
+
+## The operator connector is always connected for X (17.12.2026, owner: "nemozme mat ... ze ak je vypnuty monitor tak vlastne je rig nefunkcny")
+
+- **Root cause, read live on strih-pp:** an X started with NO display of the NVIDIA screen lit refuses OBS's
+  `vkAcquireXlibDisplayEXT('HDMI-0')` (-13) for its whole life (16.12. 12:50, 17.12. 08:26, 09:24, 10:13). An X started
+  with the cutter's NEC (DP-2) lit lets it through, also after the NEC is switched off later (16.12. 21:03, 17.12. 07:31).
+  A second X provider added at run time (vkms) does not help: the NVIDIA screen itself needs a display.
+- **Fix:** box fact `STRIH_X_OPERATOR_OUTPUT` (strih-pp `DP-2`, `none` elsewhere, validated in
+  `scripts/lib/strih-box-display-facts.sh`). Step 6 adds `Option "ConnectedMonitor" "DP-2"` + `Option "CustomEDID"
+  "DP-2:/etc/X11/camera-box-operator-1080p.bin"` and writes that EDID (1920x1080 60 Hz, built from its fields in
+  `strih_x_display_edid_write`, never a stored blob; the EDID before the file that names it). `none` = the file of
+  before, byte for byte. verify `(display-x-config)` FAILs a missing / different EDID.
+- **`ConnectedMonitor` REPLACES detection for the whole X:** every connector it does not name reads `disconnected` in
+  xrandr (HDMI-0 too, while the BenQ is plugged in). OBS still acquires HDMI-0: Vulkan reads the real connector state.
+  So name only the operator connector; never a fixed HDMI output (the conf refuses it).
+- A connector NAME works (`DP-2`; the Xorg log reads `Using ConnectedMonitor string "DFP-4"`). The forced EDID caps that
+  monitor at 1920x1080 (the NEC EX231Wp is 1080p native); a larger operator monitor needs its own EDID.
+- Proven 17.12.2026 10:18-10:20, NEC off, three X restarts: `display acquired output='HDMI-0'`, `multiview bind LIVE`,
+  `program scanout LIVE`, desktop + tint2 on DP-2. **UNVERIFIED** (read after the next PP service): the NEC shows the
+  desktop at once when switched on; HDMI-1 (vestibule, X now reads it disconnected) still goes `LIVE again` when the TV
+  comes on (Vulkan's state, not X's).
 
 ## Layer 2 -- the session display watch (`scripts/strih_display_watch.py`)
 
