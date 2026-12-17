@@ -11,6 +11,7 @@ scripts/bundle_state_gather.py
 scripts/bundle_state_genlock.py
 scripts/bundle_state_host.py
 scripts/bundle_state_log.py
+scripts/bundle_state_loss.py
 scripts/bundle_state_output.py
 scripts/bundle_state_serverlog.py
 scripts/bundle_state_status.py
