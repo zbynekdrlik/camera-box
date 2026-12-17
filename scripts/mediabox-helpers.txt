@@ -11,6 +11,7 @@ scripts/bundle_state_gather.py
 scripts/bundle_state_genlock.py
 scripts/bundle_state_host.py
 scripts/bundle_state_log.py
+scripts/bundle_state_loss.py
 scripts/bundle_state_output.py
 scripts/bundle_state_serverlog.py
 scripts/bundle_state_status.py
@@ -125,6 +126,7 @@ scripts/lib/shell-quote.sh
 scripts/lib/stray-session-check.sh
 scripts/lib/stream-box.sh
 scripts/lib/strih-box-dante-facts.sh
+scripts/lib/strih-box-display-facts.sh
 scripts/lib/strih-box-facts.sh
 scripts/lib/strih-box-jxs-resend-facts.sh
 scripts/lib/strih-box-recordings-facts.sh

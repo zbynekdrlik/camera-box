@@ -78,7 +78,10 @@ def _paths(tmp_path):
 def _emit(fn, env):
     e = {"PATH": "/usr/bin:/bin", "HOME": os.environ.get("HOME", "/tmp")}
     e.update(env)
-    r = subprocess.run(["bash", "-c", 'set -euo pipefail\n. "$1"\n' + fn, "h", str(FEED)],
+    # these tests are about the persistent drop-ins; cam2's real mode is `service` since 17.12.2026 and what TEST / EVENT do
+    # with that service is tested on a full fake box in test_cambox_intercom_rig_1566.py
+    r = subprocess.run(["bash", "-c", 'set -euo pipefail\n. "$1"\n. "$2"\ncambox_intercom_mode() { echo in-program; }\n' + fn,
+                        "h", str(FEED), str(LIB / "cambox-intercom-switch.sh")],
                        capture_output=True, text=True, env=e, timeout=30)
     assert r.returncode == 0 and "unbound variable" not in r.stderr, r.stderr
     return r.stdout

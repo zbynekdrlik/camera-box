@@ -192,6 +192,8 @@ const FACT_KEYS: &[&str] = &[
     "STRIH_JXS_SEND_SLICE_100US",
     // issue 1561 (supervisor decision 10.12.2026): the camera inputs' sender binding switch (on | off).
     "STRIH_JXS_CAMERA_SENDER_BIND",
+    // issue 1424 (owner 17.12.2026): the operator monitor's connector X keeps connected (strih-pp DP-2).
+    "STRIH_X_OPERATOR_OUTPUT",
 ];
 
 // ---------------------------------------------------------------------------------------------

@@ -1781,6 +1781,12 @@ def test_the_stream_role_pins_no_intercom_hub_1425(tmp_path):
     # moved it aside again, and verify-strih FAILed `(hk-pin) intercom-hub.service ... missing` after
     # every deploy (8.12.2026, obs v0.4.80 to stream-snv). The hub pin belongs to the strih role only.
     root, home, bin_dir, env = _install_env(tmp_path)
+    # issue 1553: the stream role also keeps programs off the network card's core, read from the box's CPU topology
+    cpus = root / "sys" / "devices" / "system" / "cpu"
+    for c, sib in {0: "0-1", 1: "0-1", **{c: str(c) for c in range(12, 20)}}.items():  # stream-snv's housekeeping CPUs
+        (cpus / f"cpu{c}" / "topology").mkdir(parents=True)
+        (cpus / f"cpu{c}" / "topology" / "thread_siblings_list").write_text(sib + "\n")
+    (cpus / "online").write_text("0-19\n")
     r = _run('strih_box_load stream-snv; strih_housekeeping_install "$1" "$2"', ME, str(home), env=env,
              path_prefix=bin_dir, real_boxes=True)
     assert r.returncode == 0, r.stderr + r.stdout

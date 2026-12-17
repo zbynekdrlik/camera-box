@@ -8,7 +8,6 @@
 # role + upstream, intercom config, NIC rule + its out-of-tree driver and speeds, OBS profile/collection,
 # NDI-runtime peer, Companion controller, CG sender, cameras) is read from the loaded file -- one script
 # for every strih box, never a per-box copy (the unified-design ruling, umbrella issue 1357).
-#
 # The fact file is PARSED, never sourced/executed: each non-comment line must be `KEY=value`, the value
 # is taken literally and may not carry a shell metacharacter. Loading REFUSES (rc 1, one stderr line per
 # problem) on: an unknown / duplicate / missing key, an unsafe value, any `TODO_OWNER` value (the
@@ -29,6 +28,8 @@ STRIH_BOX_UNSAFE_CHARS='$`\"'"'"';|&<>*?!{}[]~#'
 . "$(dirname "${BASH_SOURCE[0]}")/strih-box-recordings-facts.sh"
 # shellcheck source=scripts/lib/strih-box-jxs-resend-facts.sh
 . "$(dirname "${BASH_SOURCE[0]}")/strih-box-jxs-resend-facts.sh"
+# shellcheck source=scripts/lib/strih-box-display-facts.sh
+. "$(dirname "${BASH_SOURCE[0]}")/strih-box-display-facts.sh"
 
 # _strih_box_nic_rename_ok NAME VALUE -> issue 1502: rc 0 for `none` or `<mac>=<name>`: a lower-case
 # unicast MAC (aa:bb:cc:dd:ee:ff, never all zero) and a name of 1-10 lower-case letters / digits starting
@@ -97,7 +98,7 @@ strih_box_fact_keys() {
     STRIH_DESKTOP \
     STRIH_DANTE_NETWORK_LATENCY_MS STRIH_DANTE_RECEIVE_BUFFER_MS STRIH_DANTE_TX STRIH_DANTE_TX_TRACK STRIH_DANTE_RX_STAMP_MARGIN_MS STRIH_DANTE_RESEND_FROM \
     STRIH_NIC_RENAME \
-    STRIH_HOUSEKEEPING_CPUS STRIH_DANTE_GM_ADDR STRIH_EGRESS_PACING_RATE STRIH_PROGRAM_AUDIO_SYNC_MS STRIH_RECORDINGS_KEEP STRIH_RECORDINGS_KEEP_TIMER STRIH_JXS_PROGRAM_RESEND STRIH_JXS_CAMERA_RESEND STRIH_JXS_SEND_NICE STRIH_JXS_SEND_SLICE_100US STRIH_JXS_CAMERA_SENDER_BIND
+    STRIH_HOUSEKEEPING_CPUS STRIH_DANTE_GM_ADDR STRIH_EGRESS_PACING_RATE STRIH_PROGRAM_AUDIO_SYNC_MS STRIH_RECORDINGS_KEEP STRIH_RECORDINGS_KEEP_TIMER STRIH_JXS_PROGRAM_RESEND STRIH_JXS_CAMERA_RESEND STRIH_JXS_SEND_NICE STRIH_JXS_SEND_SLICE_100US STRIH_JXS_CAMERA_SENDER_BIND STRIH_X_OPERATOR_OUTPUT
 }
 
 # strih_box_repo_root -> the repo root this lib lives in (scripts/lib/../..).
@@ -307,6 +308,7 @@ strih_box_validate() {
     *) strih_box_hdmi_outputs_ok "$v" \
       || { echo "strih-box ${name}: STRIH_HDMI_OUTPUTS '${v}' must be auto, none or 1..2 space-separated CONNECTOR:program|multiview[:noaudio] (no connector twice)" >&2; bad=1; } ;;
   esac
+  strih_box_x_operator_ok "$name" "${f[STRIH_X_OPERATOR_OUTPUT]}" "${f[STRIH_HDMI_OUTPUT_BACKEND]}" || bad=1 # issue 1424
   # issue 1412: the box ROLE (strih = the cutter, stream = the stream OBS box), the PTP grandmaster the
   # dantesync config allows (setup-strih step 2 writes it into a FRESH box's /etc/dsync/config.json)
   # and whether the box runs the YouTube-guard program-audio sampler (setup-strih step 16e / verify 41).
@@ -462,8 +464,7 @@ strih_box_validate() {
     done
   done
   # issue 1453: whether the intercom page is published off the LAN (the outbound Cloudflare Tunnel +
-  # TURN, scripts/lib/strih-interkom-public.sh). `yes` needs an intercom site to publish, so never on
-  # the stream role.
+  # TURN, scripts/lib/strih-interkom-public.sh). `yes` needs an intercom site to publish, so never on the stream role.
   case "${f[STRIH_HTTPS_PUBLIC]}" in
     no) ;;
     yes)
@@ -689,8 +690,7 @@ strih_box_loaded_name() {
   printf '%s' "$STRIH_BOX_LOADED"
 }
 
-# strih_box_fact KEY -> print the loaded box's value for KEY (no newline); rc 1 for an unknown key or
-# a failed load.
+# strih_box_fact KEY -> print the loaded box's value for KEY (no newline); rc 1 for an unknown key or a failed load.
 strih_box_fact() {
   local key="${1:?fact key required}"
   strih_box_ensure_loaded || return 1

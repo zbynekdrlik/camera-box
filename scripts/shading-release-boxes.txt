@@ -6,6 +6,9 @@
 # camera's shading reads offline. The box is the relay host's own name (hostname, lower case, no domain):
 # a cambox camN, a handheld SBC by its hostname. Add a box here only after its camera answers
 # `GET /control/api/v1/lens/iris` on the link (.claude/rules/shading-pinned-release.md).
+# cam2 (owner 17.12.2026 via shading#37: the SNV panel reads cam2 relay-too-old; v0.2.33 runs before the SNV event of
+# 17.12. and shading checks the camera's REST link at it, the camera is plugged in at 17:00).
+cam2 shading-release-rest.pin
 cam3 shading-release-rest.pin
 cam5 shading-release-rest.pin
 # The handheld SBC boards (owner 10.11.2026 via shading: REST relay 0.2.x on cam1-shading + the SNV Orange, renamed

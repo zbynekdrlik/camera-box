@@ -71,7 +71,7 @@ def test_the_desktop_fact_is_the_last_key_and_the_accessor_reads_it():
     # issues 1510 + 1513 appended the four Dante latency / TX facts + issue 1425 the RX hand-off margin after it, issue 1502 the rig-NIC rename,
     # issue 1425 the housekeeping CPUs, issue 1553 the grading address + the sender egress pacing + the Dante resend links
     # + the camera link's resend switch + the program sender's nice and slice + the camera sender binding switch
-    r = _bash("strih_box_fact_keys | tail -n 19 | head -n 1; strih_box_desktop; echo")
+    r = _bash("strih_box_fact_keys | tail -n 20 | head -n 1; strih_box_desktop; echo")
     assert r.stdout.split() == ["STRIH_DESKTOP", "xfce"], r.stderr
 
 

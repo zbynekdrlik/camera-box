@@ -111,3 +111,45 @@ def test_a_shutdown_line_written_in_two_pieces_is_still_seen_1512(tmp_path):
     r = subprocess.run(["bash", "-c", script, "h", str(START), str(logs), str(dump)],
                        capture_output=True, text=True, timeout=60)
     assert "OBS_RC=137" in r.stdout and dump.is_dir(), r.stdout + r.stderr
+
+
+# --- issue 1553, stream-pp 17.12.2026 08:24: a healthy OBS killed two minutes after a PC start -----------------------
+# After the start the clock was 79 s behind, so the log of the OBS that ran before the restart read NEWER than the launch.
+# The watch took it, found its `==== Shutting down` and killed the new OBS; exit 0, so nothing brought it back.
+
+def _watch_behind(tmp_path, new_text, life_s, bound_s):
+    logs = tmp_path / "logs"
+    logs.mkdir()
+    old = logs / "2026-12-17 07-53-38.txt"
+    old.write_text("08:25:24.000: ==== Shutting down ====\n")
+    os.utime(old, (time.time() + 79, time.time() + 79))  # written by the same PC before its clock fell back
+    dump = tmp_path / "dump"
+    script = (
+        'set -euo pipefail\n. "$1"\n'
+        'before="$(strih_obs_logs_before "$2")"\n'
+        'sleep "$3" & pid=$!\n'
+        '( sleep 1; printf "%s" "$5" > "$2/2026-12-17 08-24-54.txt" ) &\n'
+        'strih_obs_shutdown_watch "$pid" "$2" "$(date +%s)" "$4" "$6" "$before"\n'
+        'rc=0; wait "$pid" || rc=$?\necho "OBS_RC=$rc"\n'
+    )
+    r = subprocess.run(["bash", "-c", script, "harness", str(START), str(logs), str(life_s), str(bound_s), new_text, str(dump)],
+                       capture_output=True, text=True, timeout=60)
+    return r, dump
+
+
+def test_the_log_of_the_run_before_is_never_read_when_the_clock_is_behind(tmp_path):
+    r, dump = _watch_behind(tmp_path, "08:24:54.464: Command Line Arguments\n", 6, 2)
+    assert r.returncode == 0, r.stderr
+    assert "OBS_RC=0" in r.stdout and not dump.exists(), r.stdout + r.stderr
+
+
+def test_a_hung_shutdown_of_this_run_is_still_killed_when_the_clock_is_behind(tmp_path):
+    r, dump = _watch_behind(tmp_path, "08:40:41.461: ==== Shutting down ====\n", 30, 2)
+    assert "OBS_RC=137" in r.stdout and dump.exists(), r.stdout + r.stderr
+
+
+def test_the_logs_are_listed_before_the_launch():
+    text = START.read_text()
+    listed = text.index('OBS_LOGS_BEFORE="$(strih_obs_logs_before "${HOME}/.config/obs-studio/logs")"')
+    assert listed < text.index('"$OBS_BIN" "${OBS_ARGS[@]}" &')
+    assert '"${STRIH_OBS_SHUTDOWN_BOUND_S:-60}" "$HANG_DUMP" "$OBS_LOGS_BEFORE"' in text

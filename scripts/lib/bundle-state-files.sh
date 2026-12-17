@@ -31,6 +31,7 @@ BUNDLE_STATE_SERVER_FILES=(
   bundle_state_windows.py
   bundle_state_serverlog.py
   bundle_state_video.py
+  bundle_state_loss.py
   bundle_state_video_nodes.py
   bundle_state_output.py
   bundle_state_status.py

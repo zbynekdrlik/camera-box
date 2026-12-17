@@ -87,13 +87,26 @@ strih_wait_rig_address() {
 # session's). Once it carries `==== Shutting down` and OBS is still alive BOUND_S later, write a dump
 # for the obs project (obs#40: threads, per-task wait channels, children, a best-effort gdb backtrace)
 # into DUMP_DIR, then SIGKILL OBS. rc 0 always; DUMP_DIR exists only when it killed.
+# BEFORE (issue 1553) = strih_obs_logs_before, listed before the launch: the names of the logs that were there. The
+# session's log is then the one file whose name is new. Times alone are not enough: after a PC start the clock can be
+# behind (stream-pp 17.12.2026: 79 s), so the log of the run before the restart read newer than the launch, its
+# `==== Shutting down` was taken for this one's, and a healthy OBS was killed and left closed.
+strih_obs_logs_before() { # LOGDIR -> its *.txt names, one per line
+  find "$1" -maxdepth 1 -name '*.txt' -printf '%f\n' 2>/dev/null || true
+}
 strih_obs_shutdown_watch() {
   local pid="$1" logdir="$2" since="$3" bound="$4" dump="$5" log="" seen="" t off=0 size
+  local before="${6-}" listed="${6+1}"
   [[ "$bound" =~ ^[0123456789]{1,4}$ ]] && [ "$bound" -gt 0 ] || bound=60
   while kill -0 "$pid" 2>/dev/null; do
     if [ -z "$log" ]; then
-      log="$(find "$logdir" -maxdepth 1 -name '*.txt' -newermt "@${since}" -printf '%T@ %p\n' 2>/dev/null \
-        | sort -rn | head -n 1 | cut -d' ' -f2- || true)"
+      if [ -n "$listed" ]; then
+        log="$(strih_obs_logs_before "$logdir" | grep -vxF -f <(printf '%s\n' "$before") | sort | tail -n 1 || true)"
+        log="${log:+${logdir}/${log}}"
+      else
+        log="$(find "$logdir" -maxdepth 1 -name '*.txt' -newermt "@${since}" -printf '%T@ %p\n' 2>/dev/null \
+          | sort -rn | head -n 1 | cut -d' ' -f2- || true)"
+      fi
     fi
     # only what was appended since the last look (+ 64 bytes, so a line written in two pieces is
     # still read whole): a multi-day OBS log is hundreds of MB, never re-read every second
@@ -278,6 +291,7 @@ else
   echo "NOTE issue 1569: /usr/local/bin/obs-box-gpu-perf not installed (no discrete NVIDIA GPU, or setup-strih.sh step 11d not run)"
 fi
 
+OBS_LOGS_BEFORE="$(strih_obs_logs_before "${HOME}/.config/obs-studio/logs")" # issue 1553: the shutdown watch below
 if [ -n "$ISOLATED_CPUS" ]; then
   echo "launching: taskset -c ${ISOLATED_CPUS} ${OBS_BIN} ${OBS_ARGS[*]}"
   taskset -c "$ISOLATED_CPUS" "$OBS_BIN" "${OBS_ARGS[@]}" &
@@ -348,7 +362,7 @@ strih_launcher_housekeeping_place "${STRIH_HOUSEKEEPING_CPUS_FILE:-/etc/strih-ho
 strih_launcher_irq_rebalance_arm "${STRIH_HOUSEKEEPING_CPUS_FILE:-/etc/strih-housekeeping-cpus.conf}" \
   "${STRIH_IRQ_REBALANCE_OBS_TIMER:-/etc/systemd/system/strih-nic-irq-rebalance-obs.timer}"
 strih_obs_shutdown_watch "$OBS_PID" "${HOME}/.config/obs-studio/logs" "$OBS_LAUNCH_EPOCH" \
-  "${STRIH_OBS_SHUTDOWN_BOUND_S:-60}" "$HANG_DUMP"
+  "${STRIH_OBS_SHUTDOWN_BOUND_S:-60}" "$HANG_DUMP" "$OBS_LOGS_BEFORE"
 OBS_EXIT=0
 wait "$OBS_PID" || OBS_EXIT=$?
 echo "=== $(date '+%F %T') obs exited (code $OBS_EXIT) ==="
