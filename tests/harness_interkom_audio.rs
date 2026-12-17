@@ -111,34 +111,19 @@ fn mic_pct_per_box_table() {
     );
 }
 
-/// Per-box PCM (playback / headphone) gain: cam2 = 100 (its output is only the marker XLR into
-/// mbc, issue 1553), cam5-7 = 94, every other box = 79.
+/// PCM (playback / headphone) = 100 on every box (intercom#96, owner 17.12.2026): the card at its
+/// maximum, the loudness is intercom-cambox's own gain (v1.9.66+). cam2 was 100 before (issue 1553).
 #[test]
-fn pcm_pct_per_box_table() {
-    assert_eq!(
-        sourced_stdout("interkom_pcm_pct CAM2").trim(),
-        "100",
-        "CAM2 PCM gain must be 100% (the marker line out to mbc, issue 1553)"
-    );
-    for name in ["CAM1", "CAM3", "CAM4"] {
+fn pcm_pct_is_the_cards_maximum_on_every_box() {
+    for name in [
+        "CAM1", "CAM2", "CAM3", "CAM4", "CAM5", "CAM6", "CAM7", "CAM9",
+    ] {
         assert_eq!(
             sourced_stdout(&format!("interkom_pcm_pct {name}")).trim(),
-            "79",
-            "{name} PCM gain must be 79%"
+            "100",
+            "{name} PCM gain must be 100%"
         );
     }
-    for name in ["CAM5", "CAM6", "CAM7"] {
-        assert_eq!(
-            sourced_stdout(&format!("interkom_pcm_pct {name}")).trim(),
-            "94",
-            "{name} PCM gain must be 94% (per-box compensation)"
-        );
-    }
-    assert_eq!(
-        sourced_stdout("interkom_pcm_pct CAM9").trim(),
-        "79",
-        "an unknown box must default to the 79% reference baseline"
-    );
 }
 
 /// `interkom_amixer_pct` extracts the FIRST `[NN%]` from a real `amixer sget` block, "" if none.
