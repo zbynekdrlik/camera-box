@@ -40,8 +40,9 @@ The jxs-output program encoder threads run on the OBS mask 4-15 (`jxs_cores`, se
 
 ## stream-pp: programs off the network card's core (issue 1553, 17.12.2026)
 
-The stream PC's rig card is a USB one (RTL8156B) with ONE interrupt, on the last housekeeping CPU (stream-pp CPU 1, its core is
-0-1). Off air, stream + recording, moving picture, 130 s per row, `rx_missed` = what the card dropped itself:
+The stream PC's rig card is a USB one (RTL8156B) with ONE interrupt. It sits on one of the housekeeping CPUs, which one
+moves with the re-balance (stream-pp CPU 1 of 0-1; stream-snv CPU 1 of 0-1,12-19, read 17.12.2026), so programs stay off
+EVERY housekeeping CPU's core: stream-pp and stream-snv both 2-11. Off air, stream + recording, moving picture, 130 s per row, `rx_missed` = what the card dropped itself:
 
 | Extra load | PC busy | Programs | rx_missed | damaged pictures |
 |---|---|---|---|---|
@@ -52,6 +53,8 @@ The stream PC's rig card is a USB one (RTL8156B) with ONE interrupt, on the last
 
 - The same was measured on 29.11.2026 (A/B/A, ~6.7 x fewer losses) and not made a setting: it came back on 16.12.2026.
 - The setting: `scripts/lib/strih-app-cpus.sh`, `[Manager] CPUAffinity=` (every program from the next boot), verify `(hk-apps)`.
+  The first version (17.12.2026 morning) took only the LAST housekeeping CPU's core: right on stream-pp by chance, on
+  stream-snv it freed CPU 19 and left the card's CPU 1 to the programs.
   Never `AllowedCPUs=` on `user.slice`: our own units pinned to CPU 0 / 1 then fail to start (215/CPUAFFINITY).
 - Above about 85 % the PC is too small whatever the placement: keep the load down (one control room, no second browser).
 

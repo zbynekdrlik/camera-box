@@ -3,9 +3,10 @@
 # here would leak.
 #
 # scripts/lib/strih-app-cpus.sh -- issue 1553: on a STREAM box no program runs on the core that empties the rig network
-# card. The card there is a USB one with a single interrupt (the last housekeeping CPU, strih-nic-irq.sh). When programs
+# card. The card there is a USB one with a single interrupt (on a housekeeping CPU, strih-nic-irq.sh). When programs
 # take time on that core the kernel empties the card too late and the card itself drops packets (`ethtool -S`:
-# rx_missed): the JPEG XS program and the Dante sound lose data together.
+# rx_missed): the JPEG XS program and the Dante sound lose data together. Which housekeeping CPU takes it moves with the
+# re-balance (stream-snv 17.12.2026: CPU 1 of 0-1,12-19), so programs stay off every housekeeping CPU's core.
 #   stream-pp, 17.12.2026, stream + recording off air, the load of a service (72 %), 130 s each: programs anywhere =
 #   227 packets dropped, 8 pictures damaged; every program off CPUs 0-1 = 0 and 0. The A/B/A of 29.11.2026 said the same
 #   (about 6.7 times fewer losses) and never became a setting, so the fault came back on 16.12.2026.
@@ -14,7 +15,7 @@
 # housekeeping units stay where they are. NOT a cpuset (`AllowedCPUs=` on user.slice): tried live on 16.12.2026, it
 # made our own pinned services fail to start (status 215/CPUAFFINITY).
 # It counts from the next boot: a running program keeps its CPUs.
-#   strih_app_cpus_want     the CPUs programs may use: online minus the last housekeeping CPU's whole core; `none` on
+#   strih_app_cpus_want     the CPUs programs may use: online minus every housekeeping CPU's whole core; `none` on
 #                           a box without the rule (a strih: its card has many queues, scripts/lib/strih-housekeeping.sh)
 #   strih_app_cpus_install  setup-strih step 11b: write the drop-in, or remove ours where the rule does not apply
 #   strih_app_cpus_row      verify-strih item 16: the file and what PID 1 really runs with
@@ -42,21 +43,28 @@ _strih_app_cpus_minus() {
 }
 
 strih_app_cpus_want() {
-  local hk role last cpu="${STRIH_APP_CPUS_ROOT:-${STRIH_HOUSEKEEPING_ROOT:-}}/sys/devices/system/cpu" core online
+  local hk role last cpu="${STRIH_APP_CPUS_ROOT:-${STRIH_HOUSEKEEPING_ROOT:-}}/sys/devices/system/cpu" core cores="" online
   role="$(strih_box_fact STRIH_ROLE)" && hk="$(strih_lx_housekeeping_cpus)" || return 1
   if [ "$role" != stream ] || [ "$hk" = none ]; then
     printf 'none\n'
     return 0
   fi
-  last="$(obs_box_cpulist_expand "$hk")" || return 1
-  last="${last##* }"
-  core="$(head -n 1 "${cpu}/cpu${last}/topology/thread_siblings_list" 2>/dev/null || true)"
+  # every housekeeping CPU may take the card's interrupt (the re-balance places it by load), so every one of them
+  # leaves with its whole core
+  for last in $(obs_box_cpulist_expand "$hk") ; do
+    core="$(head -n 1 "${cpu}/cpu${last}/topology/thread_siblings_list" 2>/dev/null || true)"
+    if [ -z "$core" ]; then
+      echo "app-cpus: the core of CPU ${last} cannot be read" >&2
+      return 1
+    fi
+    cores="${cores:+${cores},}${core}"
+  done
   online="$(head -n 1 "${cpu}/online" 2>/dev/null || true)"
-  if [ -z "$core" ] || [ -z "$online" ]; then
-    echo "app-cpus: the core of CPU ${last} or the online CPUs cannot be read" >&2
+  if [ -z "$online" ]; then
+    echo "app-cpus: the online CPUs cannot be read" >&2
     return 1
   fi
-  _strih_app_cpus_minus "$online" "$core"
+  _strih_app_cpus_minus "$online" "$cores"
 }
 
 strih_app_cpus_text() { printf '%s\n[Manager]\nCPUAffinity=%s\n' "$STRIH_APP_CPUS_HEADER" "${1:?cpus required}"; }
