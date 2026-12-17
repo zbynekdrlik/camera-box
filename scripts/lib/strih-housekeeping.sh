@@ -63,6 +63,11 @@ if ! declare -F obs_box_cpulist_expand >/dev/null; then
   . "$(dirname "${BASH_SOURCE[0]}")/obs-box-background.sh"
 fi
 
+if ! declare -F strih_app_cpus_want >/dev/null; then
+  # shellcheck source=/dev/null
+  . "$(dirname "${BASH_SOURCE[0]}")/strih-app-cpus.sh" # issue 1553: programs off the network card's core (stream)
+fi
+
 STRIH_HOUSEKEEPING_HEADER="# camera-box issue 1425: housekeeping off the OBS CPUs (scripts/lib/strih-housekeeping.sh) -- do not edit"
 STRIH_HOUSEKEEPING_NICE=10
 # The units placed on the housekeeping CPUs: <scope>:<unit>.
@@ -640,6 +645,7 @@ strih_housekeeping_install() {
       echo "  WARN: ${unit}: the restart failed -- restart it by hand ($([ "$scope" = user ] && printf 'systemctl --user' || printf 'systemctl') restart ${unit}); verify item 16 FAILs it until then"
     fi
   done
+  strih_app_cpus_install || { echo "housekeeping: the CPUs for programs are not set (issue 1553)" >&2; return 1; }
   # issue 1569: the task-CPU pins (affinity only, moved in place, never restarted).
   strih_housekeeping_pin_install "$owner" "$task"
 }
@@ -1052,6 +1058,7 @@ strih_housekeeping_grade_report() {
   else
     ok "(hk-cpus) housekeeping CPUs ${hk} = online ${online} minus the OBS mask ${iso}: rig NIC IRQs on ${irq}, tasks on ${task}"
   fi
+  strih_app_cpus_row # (hk-apps) issue 1553
   # (hk-irq) + (hk-rss) every IRQ of the rig NIC on ONE of the IRQ CPUs; RSS queues = their count.
   nic="$(strih_lx_rig_nic "$sys" "${STRIH_HOUSEKEEPING_IPADDR-$(ip -o -4 addr show 2>/dev/null || true)}" "$(strih_lx_ip)" 2>/dev/null || true)"
   if [ -z "$nic" ]; then
