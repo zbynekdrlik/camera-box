@@ -2067,6 +2067,10 @@ delay exists anyway), so it adds no latency.
   `resend_hold_ms`, `jxs_asked_datagrams`, `jxs_asked_slices`, `jxs_recovered`, `jxs_too_late`, `jxs_requests_sent`;
   sender `jxs_resend_requests`, `jxs_resent`, `jxs_resend_missed`, `jxs_resend_capped`. Summed since `counters_since`; a key
   is absent while the log names no number (older build, resend off), never 0.
+- **Where was it lost?** The same page's `loss_stages` (`scripts/bundle_state_loss.py`, every Linux OBS box) counts what the
+  box itself dropped, with the time: `card` (the PC did not empty the network card in time), `kernel`, `queue` (a program
+  did not read its socket in time), `queue_video` (the JPEG XS ones of them). A loss that none of them shows happened
+  before the box. Read it before naming a cause: on 16.12.2026 the totals had no times and the cause was guessed three times.
 - Judge it on the live window line of `JXS PGM src`: `asked_slices` / `recovered` / `too_late` / `concealed`, and the
   sender's `resent` / `resend_capped`.
 - Tests: `tests/python/test_jxs_resend_1553.py`.

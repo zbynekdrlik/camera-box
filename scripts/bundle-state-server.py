@@ -68,6 +68,7 @@ import bundle_state_gather as bsg  # noqa: E402
 # never rebound.
 from bundle_state_serverlog import log  # noqa: E402
 import bundle_state_video  # noqa: E402  (issue 1540: the per-connection video counters)
+import bundle_state_loss  # noqa: E402  (issue 1553: where received data was lost)
 import bundle_state_switch  # noqa: E402  (issue 1561: the on/off of OBS)
 import bundle_state_output  # noqa: E402  (issue 1575: the stream-output zero-loss window)
 from bundle_state_windows import (  # noqa: E402
@@ -525,6 +526,7 @@ class _State:
         self.lock = threading.Lock()
         self.last_record_dir = None
         self.video = bundle_state_video.VideoFollower(bundle_state_video.node_name())  # issue 1540
+        self.loss = None  # issue 1553: where received data was lost (Linux only, main() starts it)
         self.output = None  # issue 1575: the OutputCollector main() starts (None = not sampling)
 
 
@@ -547,7 +549,7 @@ def make_handler(args, state):
                 self._serve_record_dir_stats()
             elif path == "/video-connections.json":
                 state.video.update(args.obs_log_dir)
-                self._send_json(state.video.snapshot())
+                self._send_json(dict(state.video.snapshot(), **({"loss_stages": state.loss.snapshot()} if state.loss else {})))
             elif path == "/video-nodes.json":  # issue 1540 slice 3: the venue's node list
                 self._serve_video_nodes()
             elif path == "/stream-output.json":  # issue 1575: served from memory, no gather
@@ -749,6 +751,8 @@ def main(argv=None):
     if args.obs_rig:
         state.output.status.switch = bundle_state_switch.Switch(args.obs_rig)
     state.output.start()
+    if not IS_WINDOWS:
+        state.loss = bundle_state_loss.start(log)
     handler = make_handler(args, state)
     httpd = ThreadingHTTPServer(("0.0.0.0", args.port), handler)
     log(
