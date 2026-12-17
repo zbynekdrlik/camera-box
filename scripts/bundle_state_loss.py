@@ -9,8 +9,10 @@ Received data passes three places before a program has it, and each has its own 
 What none of them counts was lost before the box (the sender or the switch), and what the program lost after its queue is
 in the link's own counters (`jxs_dropped_unread`, `jxs_undecodable`).
 
-One sample every PERIOD_S: three small /proc files and one read of the card's counters. A change becomes an event with its
-time and one journal line; a quiet box writes nothing. The totals count from the server's start (`since`). A number that
+One sample every PERIOD_S: the small /proc files and one read of the card's counters. A change becomes an event with its
+time and one journal line; a quiet box writes nothing. The event also names how busy the PC was since the sample before
+(`busy_pct`) and the programs behind it (`top`, percent of the whole PC, by name), because the service of 16.12.2026 left no
+record of that. The totals count from the server's start (`since`). A number that
 cannot be read is named in `unread`, never shown as 0. Served inside `:8899/video-connections.json` as `loss_stages`.
 Linux only. Ships in the :8899 server tree declared in `scripts/lib/bundle-state-files.txt`.
 """
@@ -19,6 +21,7 @@ from __future__ import annotations
 import array
 import collections
 import datetime as _dt
+import os
 import socket
 import struct
 import threading
@@ -32,6 +35,7 @@ except ImportError:  # Windows: the server loads this module and never starts it
 PERIOD_S = 10
 KEEP_EVENTS = 200
 VIDEO_PORTS = range(7000, 7200)
+TOP_PROGRAMS, TOP_MIN_PCT = 6, 2
 PLACES = ("card", "kernel", "queue", "queue_video")
 # r8152: rx_missed; atlantic: InDroppedDma; ixgbe / igc: the other two
 CARD_COUNTERS = ("rx_missed", "InDroppedDma", "rx_missed_errors", "rx_no_dma_resources")
@@ -75,6 +79,7 @@ class LossStages:
         self.proc, self.card, self.log = proc, card, log
         self.lock = threading.Lock()
         self.last, self.lost = {}, dict.fromkeys(PLACES)
+        self.cpu = None  # the sample before: (busy ticks, all ticks, {(pid, name): ticks})
         self.events = collections.deque(maxlen=KEEP_EVENTS)
         self.since = self.read_at = self.nic = None
         self.unread = []
@@ -111,8 +116,38 @@ class LossStages:
                 out[place] = None
         return out
 
+    def _cpu(self):
+        with open(f"{self.proc}/stat", encoding="ascii") as f:
+            v = [int(x) for x in f.readline().split()[1:9]]
+        ticks = {}
+        for pid in filter(str.isdigit, os.listdir(self.proc)):
+            try:
+                with open(f"{self.proc}/{pid}/stat", encoding="utf-8", errors="replace") as f:
+                    head, rest = f.read().rsplit(")", 1)
+            except (OSError, ValueError):
+                continue  # it ended since the listing
+            f14 = rest.split()
+            ticks[(pid, head.split("(", 1)[1])] = int(f14[11]) + int(f14[12])
+        return sum(v) - v[3] - v[4], sum(v), ticks
+
+    def _load(self):
+        """{"busy_pct", "top"} since the sample before; {} while there is none or it cannot be read."""
+        before = self.cpu
+        try:
+            self.cpu = self._cpu()
+        except (OSError, ValueError, IndexError):
+            self.cpu = None
+        if before is None or self.cpu is None or self.cpu[1] <= before[1]:
+            return {}
+        span = self.cpu[1] - before[1]
+        by_name = collections.Counter()
+        for key, n in self.cpu[2].items():
+            by_name[key[1]] += max(0, n - before[2].get(key, 0))
+        top = [(name, round(100 * n / span)) for name, n in by_name.most_common(TOP_PROGRAMS)]
+        return {"busy_pct": round(100 * (self.cpu[0] - before[0]) / span), "top": [f"{n} {p}" for n, p in top if p >= TOP_MIN_PCT]}
+
     def sample(self, at):
-        now = self._now()
+        now, load = self._now(), self._load()
         with self.lock:
             self.since, self.read_at = self.since or at, at
             self.unread = [p for p in PLACES if now[p] is None]
@@ -130,9 +165,10 @@ class LossStages:
                         event[p] = d
                 self.last[p] = v
             if event:
-                self.events.append({"at": at, **event})
+                self.events.append({"at": at, **event, **load})
         if event:
-            self.log("received data lost: " + ", ".join(f"{k} +{v}" for k, v in event.items()) + f" (nic {self.nic})")
+            why = f"; PC busy {load['busy_pct']} %: {', '.join(load['top'])}" if load else ""
+            self.log("received data lost: " + ", ".join(f"{k} +{v}" for k, v in event.items()) + f" (nic {self.nic}{why})")
 
     def snapshot(self):
         with self.lock:

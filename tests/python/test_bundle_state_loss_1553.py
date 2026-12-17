@@ -93,3 +93,34 @@ def test_the_server_ships_starts_and_serves_it():
     assert "bundle_state_loss.py" in (ROOT / "scripts/lib/bundle-state-files.txt").read_text().split()
     src = (ROOT / "scripts/bundle-state-server.py").read_text()
     assert "bundle_state_loss.start(" in src and '"loss_stages"' in src
+
+
+def _procs(tmp_path, ticks, idle):
+    (tmp_path / "stat").write_text(f"cpu  {sum(ticks.values())} 0 0 {idle} 0 0 0 0 0 0\ncpu0 1 0 0 1 0 0 0 0 0 0\n")
+    for i, (name, n) in enumerate(ticks.items(), 100):
+        d = tmp_path / str(i)
+        d.mkdir(exist_ok=True)
+        (d / "stat").write_text(f"{i} ({name}) S 1 1 1 0 -1 0 0 0 0 0 {n} 0 0 0 20 0 1 0 5 0 0\n")
+
+
+def test_an_event_names_the_load_and_the_programs_behind_it(tmp_path):
+    """The service of 16.12.2026 left no record of what loaded the PC, so "why on Wednesday and not on Sunday" had no answer."""
+    card = {"n": 0, "log": []}
+    s = _stages(tmp_path, card)
+    _procs(tmp_path, {"obs": 1000, "chrome (gpu)": 500, "vlc": 10}, idle=4000)
+    s.sample("t0")
+    card["n"] = 9
+    _procs(tmp_path, {"obs": 1400, "chrome (gpu)": 700, "vlc": 11}, idle=4399)
+    s.sample("t1")
+    e = s.snapshot()["events"][0]
+    assert e["busy_pct"] == 60 and e["top"] == ["obs 40", "chrome (gpu) 20"], e
+    assert "busy 60 %" in card["log"][0] and "obs 40" in card["log"][0]
+
+
+def test_a_box_without_the_process_files_still_counts(tmp_path):
+    card = {"n": 0, "log": []}
+    s = _stages(tmp_path, card)
+    s.sample("t0")
+    card["n"] = 9
+    s.sample("t1")
+    assert s.snapshot()["events"] == [{"at": "t1", "card": 9}]
