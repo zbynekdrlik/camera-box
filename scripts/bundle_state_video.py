@@ -102,7 +102,8 @@ JXS_OUT_SUMMED = ("frames", "dropped_busy", "offered", "taken", "not_taken", "se
 # issue 1553 (owner 16.12.2026): the resend counters of both ends, for dcontroller. Summed like the ones above, but a key
 # exists only once a window line carried its number: an older build names none and a sender with the resend off prints
 # `-`, and neither may read as 0 lost / 0 recovered.
-JXS_SRC_RESEND = ("asked_datagrams", "asked_slices", "recovered", "too_late", "requests_sent")
+# frames_skipped = pictures of which no packet came; dropped_unread above = pictures that came and OBS did not take in time.
+JXS_SRC_RESEND = ("asked_datagrams", "asked_slices", "recovered", "too_late", "requests_sent", "frames_skipped")
 JXS_OUT_RESEND = ("resend_requests", "resent", "resend_missed", "resend_capped")
 # The cumulative genlock audit + dante counters reported as the newest value.
 AUDIT_KEPT = ("received", "underruns", "relocks", "dropped_due", "late_holds", "overruns", "latency_ms")

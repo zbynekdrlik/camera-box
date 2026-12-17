@@ -2064,7 +2064,8 @@ delay exists anyway), so it adds no latency.
 - **The cap is sized to the burst:** 679 of 743 damaged pictures were in windows where one frame missed more than 64
   datagrams, so the program link's cap is 512 (`STRIH_JXS_PROGRAM_RESEND_CAP`); the camera link keeps 64.
 - `:8899/video-connections.json` carries it per link for dcontroller (`scripts/bundle_state_video.py`): receiver
-  `resend_hold_ms`, `jxs_asked_datagrams`, `jxs_asked_slices`, `jxs_recovered`, `jxs_too_late`, `jxs_requests_sent`;
+  `resend_hold_ms`, `jxs_asked_datagrams`, `jxs_asked_slices`, `jxs_recovered`, `jxs_too_late`, `jxs_requests_sent`,
+  `jxs_frames_skipped` (pictures of which nothing came; `jxs_dropped_unread` = pictures that came and OBS took too late);
   sender `jxs_resend_requests`, `jxs_resent`, `jxs_resend_missed`, `jxs_resend_capped`. Summed since `counters_since`; a key
   is absent while the log names no number (older build, resend off), never 0.
 - **Where was it lost?** The same page's `loss_stages` (`scripts/bundle_state_loss.py`, every Linux OBS box) counts what the
