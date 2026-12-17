@@ -33,10 +33,12 @@ def _bash(root, body, box):
 
 
 PP = ({0: "0-1", 1: "0-1"}, "0-11")
-SNV = ({19: "19"}, "0-19")
+# stream-snv (i7-12700H, read live 17.12.2026 10:2x): the card's single xhci IRQ sat on CPU 1, while its housekeeping set is
+# 0-1,12-19 and the re-balance may put it on any of them. Programs stay off every CPU that may take it.
+SNV = ({0: "0-1", 1: "0-1", **{c: str(c) for c in range(12, 20)}}, "0-19")
 
 
-@pytest.mark.parametrize("box, tree, want", [("stream-pp", PP, "2-11"), ("stream-snv", SNV, "0-18"), ("strih-pp", PP, "none"), ("strih-snv", PP, "none")])
+@pytest.mark.parametrize("box, tree, want", [("stream-pp", PP, "2-11"), ("stream-snv", SNV, "2-11"), ("strih-pp", PP, "none"), ("strih-snv", PP, "none")])
 def test_programs_stay_off_the_network_cards_core(tmp_path, box, tree, want):
     r = _bash(_tree(tmp_path, *tree, "0-11"), "strih_app_cpus_want", box)
     assert r.returncode == 0 and r.stdout.strip() == want, (box, r.stdout, r.stderr)
