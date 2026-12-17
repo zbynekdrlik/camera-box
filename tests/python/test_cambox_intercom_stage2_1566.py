@@ -605,6 +605,11 @@ def test_the_print_only_cli_sends_a_service_camera_to_the_deploy_path(tmp_path):
     assert r.returncode == 2 and r.stdout == "" and "cambox-intercom-deploy.sh --plan --box cam7" in r.stderr
     r = subprocess.run([cli, "cam7"], env=env, capture_output=True, text=True, timeout=60)
     assert r.returncode == 0 and "only by scripts/cambox-intercom-deploy.sh" in r.stdout, r.stderr
+    # a camera declared in-program still gets the printed program (none is today: the copied tree declares one)
+    camset = d.root / "scripts" / "camera-set.sh"
+    text = camset.read_text()
+    assert text.count("\ncam2 service\n") == 1
+    camset.write_text(text.replace("\ncam2 service\n", "\ncam2 in-program\n"))
     r = subprocess.run([cli, "--program", "cam2"], env=env, capture_output=True, text=True, timeout=60)
     assert r.returncode == 0 and "_cic_main" in r.stdout, r.stderr
 

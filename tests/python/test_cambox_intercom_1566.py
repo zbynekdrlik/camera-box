@@ -34,9 +34,9 @@ def _bash(body, *args, env=None):
 
 # --- the declared mode ------------------------------------------------------------------------------
 
-# Every camera runs the intercom service (owner 12.12.2026); cam2, the TEST feed box whose jack carries the
-# QPSK marker, stays in-program.
-DECLARED = {cam: "service" for cam in CAMERAS} | {"cam2": "in-program"}
+# Every camera runs the intercom service (owner 12.12.2026, one software state). cam2 was kept in-program until
+# 17.12.2026 because its headset card plays the TEST marker; rig-mode TEST stops the service for that (issue 1482).
+DECLARED = {cam: "service" for cam in CAMERAS}
 
 
 def test_every_camera_declares_its_stage_2_mode():
@@ -48,9 +48,9 @@ def test_every_camera_declares_its_stage_2_mode():
 
 
 def test_the_environment_cannot_change_a_declared_mode():
-    env = {"CAMERA_INTERCOM_MODES": "cam2 service", "CAMERA_ACTIVE_SET": "cam1", "CAMERA_MEASURE_EXCLUDE": "cam2"}
+    env = {"CAMERA_INTERCOM_MODES": "cam2 in-program", "CAMERA_ACTIVE_SET": "cam1", "CAMERA_MEASURE_EXCLUDE": "cam2"}
     r = _bash("cambox_intercom_mode cam2", env=env)
-    assert (r.returncode, r.stdout, r.stderr) == (0, "in-program\n", "")
+    assert (r.returncode, r.stdout, r.stderr) == (0, "service\n", "")
 
 
 @pytest.mark.parametrize("table, cam, why", [
@@ -85,12 +85,10 @@ def test_the_table_is_assigned_once_and_unconditionally():
 
 
 def test_every_camera_runs_the_same_intercom_program():
-    # owner 12.12.2026: the mixed rig passed its gates with cam1/4/6 on camera-box's own intercom and
-    # cam3/7 on the service. cam2 is the one exception: its headset card carries the rig's TEST sound.
+    # owner 12.12.2026, again 17.12.2026: every camera runs the service, cam2 (the rig's TEST feed box) too.
     table = re.search(r'(?m)^CAMERA_INTERCOM_MODES="\n((?:.*\n)*?)"$', CAMSET.read_text()).group(1)
     modes = dict(line.split() for line in table.splitlines())
-    assert modes.pop("cam2") == "in-program"
-    assert set(modes.values()) == {"service"}, modes
+    assert set(modes) == set(CAMERAS) and set(modes.values()) == {"service"}, modes
 
 
 def test_every_declared_mode_is_available_since_stage_2():
@@ -361,7 +359,9 @@ def _run_bc(tmp_path, block, rc=0, pre=""):
             f' return "${{_r[$(( _bc_n <= {len(rcs)} ? _bc_n - 1 : {len(rcs)} - 1 ))]}}"; }}\n'
             f'sleep() {{ echo "$*" >> "{tmp_path}/sleeps"; }}\n')
     return _bash(f'. "{REPO}/scripts/lib/cambox-intercom-release.sh"\nHERE="{root}/scripts"\nCAMERA_NAME=cam2\n'
-                 'ok() { echo "OK $1"; }\nfail() { echo "FAIL $1"; }\n' + stub + f'{pre}\n' + _bc_block())
+                 'ok() { echo "OK $1"; }\nfail() { echo "FAIL $1"; }\n' + stub
+                 # the box under grade is an in-program one; PRE may override it (no real camera is, since 17.12.2026)
+                 + 'cambox_intercom_mode() { echo in-program; }\n' + f'{pre}\n' + _bc_block())
 
 
 def _sleeps(tmp_path):
@@ -516,10 +516,11 @@ def test_setup_accepts_in_program_and_off_but_never_with_a_running_service(tmp_p
 
 
 def test_setups_provision_of_an_in_program_camera_changes_nothing(tmp_path):
-    box = Box(tmp_path, name="CAM2")  # cam2 is declared in-program
+    box = Box(tmp_path, name="CAM2")  # a camera declared in-program (none is today, so the mode is given here)
     (box.state / "root").write_text("rw\n")
     before = box.files()
     r = subprocess.run(["/bin/bash", "-c", f'set -euo pipefail\n. "{REPO}/scripts/lib/cambox-intercom-switch.sh"\n'
+                        "cambox_intercom_mode() { echo in-program; }\n"
                         "cambox_intercom_provision cam2"], capture_output=True, text=True, timeout=60,
                        env={**box.env(), "PATH": f"{box.stub}:/usr/bin:/bin", "CAMBOX_INTERCOM_FS": str(box.fs)})
     assert r.returncode == 0 and "OK intercom mode in-program (provision)" in r.stdout, r.stderr
@@ -539,12 +540,12 @@ def test_the_cli_only_prints(tmp_path):
         return subprocess.run([str(CLI), *args], capture_output=True, text=True, timeout=60,
                               env={"PATH": f"{bin_dir}:/usr/bin:/bin", "HOME": str(tmp_path)})
     plan = cli("CAM2")
-    assert plan.returncode == 0 and "cam2: the declared intercom mode is in-program" in plan.stdout
+    assert plan.returncode == 0 and "cam2: the declared intercom mode is service" in plan.stdout
     assert "contacted no camera" in plan.stdout and "_cic_main" not in plan.stdout
-    assert cli("--mode", "cam2").stdout == "in-program\n"
+    assert cli("--mode", "cam2").stdout == "service\n"
+    # a service camera's program goes only through the deploy; an in-program one's printing is in the stage 2 tests
     program = cli("--program", "cam2")
-    assert program.returncode == 0 and program.stdout.rstrip().endswith("_cic_main </dev/null")
-    assert subprocess.run(["bash", "-n"], input=program.stdout, text=True).returncode == 0
+    assert program.returncode == 2 and program.stdout == "" and "cambox-intercom-deploy.sh --plan --box cam2" in program.stderr
     for bad in (["cam9"], ["--program", "cam9"], ["--mode", "strih-snv"]):
         r = cli(*bad)
         assert r.returncode == 1 and r.stdout == "", bad

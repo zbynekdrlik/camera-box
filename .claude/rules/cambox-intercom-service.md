@@ -84,7 +84,7 @@ copy, then the files), reload, camera-box proven, then the service proven, then 
 
 ## The rig's TEST direct feed (issue 1482)
 
-It's a temporary stop and never changes the mode. On a cam2 declared `in-program` or `off`, rig-mode's
+It's a temporary stop and never changes the mode (cam2 is `service` since 17.12.2026, as every camera; owner 12.12.2026). On a cam2 declared `in-program` or `off`, rig-mode's
 commands are byte-identical to before. TEST decides the mode FIRST: an invalid table ends the remote script before anything is written or
 removed. On `service`:
 - TEST writes its usual drop-in, then stops the service and proves both are released. The service stays
@@ -115,7 +115,7 @@ Without a pin everything refuses. Never commit a placeholder.
 - The deploy sources `obs-fleet.sh` + `remote-logging.sh`: the rig-busy guard dials the camera's own venue
   strih/stream from the fleet list (`STRIH_HOST`/`STREAM_HOST` override it, each on its own; without the
   fleet lib every camera was refused, 7.12.2026). A camera no strih lists (cam2 the painter, cam5 in the
-  joint layout) is guarded by the home venue's strih/stream (issue 1588, 11.12.2026: cam2's in-program
+  joint layout) is guarded by the home venue's strih/stream (issue 1588, 11.12.2026: cam2's then in-program
   switch was refused); it still needs `--ip` for the dial.
 - The unpacked program's `--version` must read `intercom-cambox <pin without v> (<commit>)` (a TEST build:
   ends `(<commit>)`), and `--check-config --config <file>` must accept the camera's rendered config.
