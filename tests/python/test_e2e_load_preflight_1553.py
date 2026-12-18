@@ -125,3 +125,33 @@ def test_a_stop_counts_the_bytes_of_an_endless_stream():
     line = next(l for l in out.splitlines() if l.startswith("phones: viewer 1"))
     assert int(line.split("connections=")[1].split()[0]) >= 1, line
     assert int(line.split("bytes=")[1]) > 10000, line
+
+
+STUBBORN = "trap '' TERM; echo \"phones: viewer 1 connections=1 bytes=1\"; while :; do sleep 0.2; done"
+
+
+def test_the_stop_kills_a_loop_that_outlives_its_term(tmp_path):
+    """dcontroller#259 (18.12.2026): under heavy parallel load a phone loop now and then outlived the stop's
+    TERM. The stop waits up to 10 s for each load's group to end, then kills what is left, so no load ever
+    outlives the stop (the rig test's clean-up)."""
+    env, probe_dir, cam, st, out = base._rig(tmp_path)
+    leader = subprocess.Popen(["setsid", "bash", "-c", STUBBORN], stdout=open(st / "e2e-load-phones.log", "w"),
+                              stderr=subprocess.DEVNULL)
+    base.time.sleep(0.5)
+    sid = int(subprocess.run(["ps", "-o", "sid=", "-p", str(leader.pid)], capture_output=True, text=True).stdout)
+    (st / "e2e-load-phones.pid").write_text(f"{sid}\n")
+    (out / "e2e-load.state").write_text("stream 127.0.0.8\n")
+    try:
+        t0 = base.time.monotonic()
+        r = base._bash('set -euo pipefail\n. "$1"\n. "$2"\ne2e_production_load_stop "$3"\necho DONE\n',
+                       str(base.CAMSET), str(base.LIB), str(out), env=env, timeout=60)
+        took = base.time.monotonic() - t0
+        assert r.returncode == 0 and "DONE" in r.stdout, r.stdout + r.stderr
+        leader.wait(timeout=5)
+        assert not base._alive(sid), "the stubborn phone loop outlived the stop"
+        assert took < 25, took
+        assert "phones: viewer 1 connections=1 bytes=1" in (out / "e2e-load.txt").read_text()
+    finally:
+        if leader.poll() is None:
+            os.killpg(sid, base.signal.SIGKILL)
+            leader.wait()
