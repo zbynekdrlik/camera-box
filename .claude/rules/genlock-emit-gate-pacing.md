@@ -685,7 +685,7 @@ Port `genlock_emit_gate` + `DecimationGate` + `boundary_skip_count` verbatim to 
 drive it with the real pattern (62 fps, isolated dupe every ~15 captures). It reproduced the
 EXACT live `9 boundary interval(s)` skip and the 18-skips/8 s rate — pinning the deterministic
 root cause before touching code, and giving exact RED/GREEN test thresholds. Read the live
-proof read-only over ssh: `journalctl -u camera-box | grep -E 'Streaming:|#707|dupe-preferring'`.
+proof read-only over ssh: `journalctl -u vcapture | grep -E 'Streaming:|#707|dupe-preferring'`.
 
 ## GOTCHA — an emit-side GRACE on the empty-queue fill can't reduce the churn without reintroducing the sawtooth (issue 1170)
 

@@ -46,25 +46,25 @@ jobs:
           # shellcheck source=scripts/lib/capture-release.sh
           . scripts/lib/capture-release.sh
           capture_release_fetch . linux target/release
-          capture_release_check_binary . target/release/camera-box
+          capture_release_check_binary . target/release/vcapture
 
       - name: Create tarball
         run: |
           mkdir -p dist
-          cp target/release/camera-box dist/
-          cp systemd/camera-box.service dist/
-          tar -czvf camera-box-linux-amd64.tar.gz -C dist .
+          cp target/release/vcapture dist/
+          cp systemd/vcapture.service dist/
+          tar -czvf vcapture-linux-amd64.tar.gz -C dist .
 
       - name: Generate SHA256
-        run: sha256sum camera-box-linux-amd64.tar.gz > camera-box-linux-amd64.tar.gz.sha256
+        run: sha256sum vcapture-linux-amd64.tar.gz > vcapture-linux-amd64.tar.gz.sha256
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
         with:
           name: release-binary
           path: |
-            camera-box-linux-amd64.tar.gz
-            camera-box-linux-amd64.tar.gz.sha256
+            vcapture-linux-amd64.tar.gz
+            vcapture-linux-amd64.tar.gz.sha256
 
   # issue 1599: the box-side helpers dcontroller's rig tree pins (.claude/rules/mediabox-helpers.md),
   # built from the tagged commit. The builder refuses a version that is not the tag and a bundle that
@@ -130,8 +130,8 @@ jobs:
           # takes Latest from the newest release.
           make_latest: ${{ inputs.tag != '' }}
           files: |
-            artifacts/camera-box-linux-amd64.tar.gz
-            artifacts/camera-box-linux-amd64.tar.gz.sha256
+            artifacts/vcapture-linux-amd64.tar.gz
+            artifacts/vcapture-linux-amd64.tar.gz.sha256
             artifacts/install.sh
             artifacts/install-binary.sh
             artifacts/mediabox-helpers.tar.gz

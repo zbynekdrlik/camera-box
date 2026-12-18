@@ -2,7 +2,7 @@
 Description=Rig box: no CPU, USB, PCIe, disk or audio power saving (camera-box issue 1614)
 Documentation=https://github.com/zbynekdrlik/camera-box/issues/1614
 After=systemd-modules-load.service systemd-udev-trigger.service
-Before=camera-box.service display-manager.service
+Before=vcapture.service display-manager.service
 
 [Service]
 Type=oneshot

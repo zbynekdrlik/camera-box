@@ -862,7 +862,7 @@ a functional test of the mutation/restore pair in isolation.
 
 **What this does NOT fix, and doesn't need to:** a genuine SIGKILL of the whole harness stays
 structurally untrappable by ANY mechanism (the file's own `#878`-area comment already documents
-this as an accepted risk for other pre-trap state, e.g. `camera-box.service` itself) — recovery
+this as an accepted risk for other pre-trap state, e.g. `vcapture.service` itself) — recovery
 from THAT class of loss is the existing NEXT-RUN startup-self-heal pattern, not something an
 in-run trap can ever cover. Don't over-scope a pre-trap-mutation fix into also solving SIGKILL
 recovery; that is separate, pre-existing, accepted scope.

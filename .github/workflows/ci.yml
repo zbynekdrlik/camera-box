@@ -349,17 +349,17 @@ jobs:
           . scripts/lib/capture-release.sh
           capture_release_fetch . linux dist
           capture_release_fetch . probe dist-probe
-          capture_release_check_binary . dist/camera-box
-          capture_release_check_binary . dist-probe/camera-box-probe
+          capture_release_check_binary . dist/vcapture
+          capture_release_check_binary . dist-probe/vcapture-probe
 
       - name: Upload binary
         uses: actions/upload-artifact@v4
         with:
           name: camera-box-linux-amd64
-          path: dist/camera-box
+          path: dist/vcapture
           if-no-files-found: error
 
-      # recording-verdict, frame-probe, camera-box-probe (the probe-featured camera-box with the capture
+      # recording-verdict, frame-probe, vcapture-probe (the probe-featured camera-box with the capture
       # burn, never the production binary), jxs-recv-probe, ndi-recv-probe and the gate programs.
       - name: Upload probe tools
         uses: actions/upload-artifact@v4
@@ -556,9 +556,9 @@ jobs:
       - name: Deploy to the active cam fleet (acked-offline boxes skipped)
         run: |
           set -euo pipefail
-          chmod +x dist/camera-box
+          chmod +x dist/vcapture
           chmod +x dist-probe/frame-probe
-          echo "Deploying camera-box $(dist/camera-box --version 2>/dev/null | awk '{print $NF}') to the active fleet"
+          echo "Deploying camera-box $(dist/vcapture --version 2>/dev/null | awk '{print $NF}') to the active fleet"
           # shellcheck source=scripts/camera-set.sh
           . scripts/camera-set.sh            # CAMERA_ACTIVE_SET
           # shellcheck source=scripts/lib/cambox-offline-ack.sh
@@ -573,7 +573,7 @@ jobs:
             exit 1
           fi
           echo "Active set: [$CAMERA_ACTIVE_SET]  ->  deploy set (minus acked): [$deploy_set]"
-          CAMERA_SET="$deploy_set" scripts/deploy-fleet.sh --binary dist/camera-box --frame-probe dist-probe/frame-probe
+          CAMERA_SET="$deploy_set" scripts/deploy-fleet.sh --binary dist/vcapture --frame-probe dist-probe/frame-probe
 
       # issue 1432: release the SNV rig lease right after the SNV deploy (also on a failure or a
       # cancellation); the other venues' deploy below is a different rig the lease does not cover.
@@ -593,7 +593,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           set -euo pipefail
-          chmod +x dist/camera-box
+          chmod +x dist/vcapture
           # shellcheck source=scripts/lib/dantesync-fleet.sh
           venues="$(. scripts/lib/dantesync-fleet.sh && dantesync_fleet_away_venues)"
           if [ -z "$venues" ]; then
@@ -602,9 +602,9 @@ jobs:
           fi
           rc=0
           for v in $venues; do
-            echo "Deploying camera-box $(dist/camera-box --version 2>/dev/null | awk '{print $NF}') to venue $v"
+            echo "Deploying camera-box $(dist/vcapture --version 2>/dev/null | awk '{print $NF}') to venue $v"
             v_rc=0
-            scripts/deploy-fleet.sh --binary dist/camera-box --venue "$v" || v_rc=$?
+            scripts/deploy-fleet.sh --binary dist/vcapture --venue "$v" || v_rc=$?
             if [ "$v_rc" -ne 0 ]; then
               echo "::error::deploy-fleet.sh --venue $v exited $v_rc (its lines above name the cause)"
               rc=1
@@ -678,8 +678,8 @@ jobs:
           ver="$(grep -m1 -oE '^version = "[^"]+"' Cargo.toml | sed -E 's/^version = "([^"]+)"$/\1/' || true)"
           # shellcheck source=scripts/lib/capture-release.sh
           . scripts/lib/capture-release.sh
-          chmod +x dist/camera-box
-          bin="$(capture_release_check_binary . dist/camera-box)" || {
+          chmod +x dist/vcapture
+          bin="$(capture_release_check_binary . dist/vcapture)" || {
             echo "::error::release tag refused: the camera-box artifact is not the pinned capture release"
             exit 1
           }

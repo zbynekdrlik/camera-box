@@ -77,7 +77,7 @@ trap rw_end EXIT
 [ "$(id -u)" = 0 ] || fail "run as root on $_mr_name"
 RW_ROOT="$(ro_root_mount_mode "$(findmnt -no OPTIONS / 2>/dev/null || true)")"
 case "$RW_ROOT" in ro | rw) ;; *) fail "the root of $_mr_name reads neither ro nor rw" ;; esac
-[ ! -e "$_mr_r/etc/systemd/system/camera-box.service" ] || fail "$_mr_name is a camera box: setup-device.sh owns its disk"
+[ ! -e "$_mr_r/etc/systemd/system/vcapture.service" ] || fail "$_mr_name is a camera box: setup-device.sh owns its disk"
 [ "$(findmnt -no FSTYPE /tmp 2>/dev/null || true)" = tmpfs ] \
   || fail "/tmp of $_mr_name is not in memory: on a read-only root nothing could write there -- nothing was written"
 _mr_changed=""

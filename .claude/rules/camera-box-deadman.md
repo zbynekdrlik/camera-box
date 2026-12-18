@@ -11,7 +11,7 @@ paths:
   - "tests/harness_cam2_painter_deadman_run_aware_1246.rs"
 ---
 
-# On-box dead-man for PRODUCTION camera-box.service + the ExecStartPre device-free bake-in (#772)
+# On-box dead-man for PRODUCTION vcapture.service + the ExecStartPre device-free bake-in (#772)
 
 The cancel-in-progress SIGKILL problem (recording-e2e.sh restores state ONLY in cleanup(), which a
 killed run never reaches) has TWO independent on-box self-heals, both dev1-independent — the same
@@ -20,7 +20,7 @@ family as cam2-painter-deadman (#872/#1072), rig-restore (#844), startup-self-he
 - `scripts/lib/camera-box-deadman.sh` — a transient systemd timer armed (`$(camera_box_deadman_arm_cmds
   "$MIN")`) before EACH of the 4 camera-box stops in recording-e2e.sh (cam1 [2/8], the [2b/8]
   ALL_CAMBOX loop, cam2 non-sweep [3/8], AV_RESTART). Restores production between runs.
-- `scripts/lib/camera-box-free-device.sh` — a helper + camera-box.service.d ExecStartPre drop-in
+- `scripts/lib/camera-box-free-device.sh` — a helper + vcapture.service.d ExecStartPre drop-in
   (baked by setup-device.sh, checked by verify-device.sh's `(y)`) so EVERY start path frees
   /dev/video first.
 
@@ -86,7 +86,7 @@ That premise has a GAP: in the ALL_CAMBOX `[2b/8]` path the harness stops the de
 (its frame-probe exits) and starts the `camera-box-burn-cam2-<id>` capture burn MANY
 seconds/minutes BEFORE it launches its own `[3/8]` `/tmp/frame-probe` painter. A periodic deadman
 fire in that no-frame-probe window passed the guard and ran `systemctl start cam2-painter` — whose
-`Wants=camera-box.service` pulls production camera-box, whose `ExecStartPre=camera-box-free-capture-device.sh`
+`Wants=vcapture.service` pulls production camera-box, whose `ExecStartPre=camera-box-free-capture-device.sh`
 stops every `camera-box-burn-*` unit — KILLING the live burn mid-measurement (live 2026-08-31 run
 1635844760: burn Started 19:01:02.787, deadman fired 19:01:49.544 in the gap, burn Stopped
 19:01:49.624; the `[7b/8]` run-integrity check correctly failed an otherwise-green verdict).
@@ -149,7 +149,7 @@ fire-time:
 - **Avoid `awk` inside the single-quoted action** — `awk '{print $1}'` needs its own single quotes,
   which collide with the action's outer single quotes. Use `while read -r u _` (no nested quotes).
 - End the arm's last statement with `;` (it ends `fi;`) — `$(...)` strips the trailing newline, so
-  without the `;` the following `systemctl stop camera-box` glues on as argv (the #744/#746 class).
+  without the `;` the following `systemctl stop vcapture` glues on as argv (the #744/#746 class).
 - The `echo "..."` double quotes inside the arm output are for the BOX's shell, not dev1's outer
   `"..."` ssh string — command-substitution output is inserted literally, quotes and all, and never
   re-expanded. This is why the whole thing works even though it looks like triple-nested quoting.
@@ -224,4 +224,4 @@ Rust twin is `tests/harness_deploy_fleet_frame_probe_swap_1351.rs`. The `[0/8]` 
 
 ## Router entry (moved from CLAUDE.md, issue 1552)
 
-- On-box dead-man for PRODUCTION camera-box.service + the ExecStartPre device-free bake-in (#772): the KEY difference from cam2-painter-deadman — the burn never self-terminates, so DELAY the first fire past the run window instead of a presence-guard; + the systemd-run-action nested-quoting layering → `.claude/rules/camera-box-deadman.md` (auto-loads on its `paths:`)
+- On-box dead-man for PRODUCTION vcapture.service + the ExecStartPre device-free bake-in (#772): the KEY difference from cam2-painter-deadman — the burn never self-terminates, so DELAY the first fire past the run window instead of a presence-guard; + the systemd-run-action nested-quoting layering → `.claude/rules/camera-box-deadman.md` (auto-loads on its `paths:`)

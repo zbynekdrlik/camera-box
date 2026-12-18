@@ -31,7 +31,7 @@ is blind to.
 The cam boxes have **NO zbar and NO probe binary** (only the default-features `camera-box` — verified
 live 2026-08-20: `command -v zbarimg` empty, `/usr/local/bin` has only `camera-box`). So on-box QR
 decode is impossible, and pulling frames to dev1 + a v4l2 grab would need a `systemctl stop
-camera-box` (free the device) + a verified restore — fragile. Journal-mining `rough=` needs none of
+vcapture` (free the device) + a verified restore — fragile. Journal-mining `rough=` needs none of
 that, is immune to the observer effect (capture chain, before the recorder), and mirrors the #656
 capture-rate preflight architecture. If you ever DO need QR decode at the head end, the decoder must
 be deployed to the cam boxes first — do not assume zbar/probe are there.

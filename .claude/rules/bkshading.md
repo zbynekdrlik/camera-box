@@ -198,7 +198,7 @@ mitigated contention source, not a mystery regression in camera-box/genlock code
 - **This is deliberately its OWN, dedicated ssh call — never spliced into the existing
   `CAMBOX_PARALLEL_*` device-restore group** in `cleanup()` (`cambox_parallel_retry_failed`'s own
   retry command is camera-box-specific and would be wrong to apply to a bkshading-relay-only
-  restore). It runs LAST in `cleanup()`, after the `#684`-class FINAL camera-box.service verify,
+  restore). It runs LAST in `cleanup()`, after the `#684`-class FINAL vcapture.service verify,
   so this non-safety-critical restore never delays the safety-critical device-restore phase.
 
 ### The CANCELLED-run case — a persistent ON-BOX marker, not just the in-memory was-active var (issue 1278)

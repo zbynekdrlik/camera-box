@@ -158,7 +158,7 @@ lipsync_subtract_baseline() {
 
 # lipsync_cadence_attribution -- issue 1174: read cam2's `dupe-preferring decimation` summary
 # lines (from stdin -- the camera-box journal window captured over the lipsync recording, e.g.
-# `journalctl -u camera-box --since ... | grep 'dupe-preferring decimation'`) and classify whether
+# `journalctl -u vcapture --since ... | grep 'dupe-preferring decimation'`) and classify whether
 # the emit path warped the lip-motion cadence during that window.
 #
 # WHY this is the decisive #1174 signal: SyncNet correlates lip motion against a clean, continuous

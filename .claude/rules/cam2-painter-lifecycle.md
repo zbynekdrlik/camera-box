@@ -66,11 +66,11 @@ strih-pp used to feed the program to an HDMI output, and it stays off. So in EVE
 shows the strih program on its HDMI. cam2 is on no strih camera list (`JOINT_OFF`), so it sends nothing to strih-obs.
 
 - **EVENT writes the drop-in.** `rig_test_feed_painter_dropin_clear_cmds` writes
-  `camera-box.service.d/zz-event-program-display.conf` (`rig_event_program_display_text`). This happens in the
+  `vcapture.service.d/zz-event-program-display.conf` (`rig_event_program_display_text`). This happens in the
   SAME verified rw window that removes the direct-feed drop-ins, before the EVENT camera-box restart. The file:
   - `UnsetEnvironment=CAMERA_BOX_NO_DISPLAY` (the provisioned `cam2-no-display.conf` opt-out; camera-box reads
     ANY value as "off");
-  - `ExecStart=` reset, then `ExecStart=/usr/local/bin/camera-box --display "STRIH-SNV (2ME PGM)"`.
+  - `ExecStart=` reset, then `ExecStart=/usr/local/bin/vcapture --display "STRIH-SNV (2ME PGM)"`.
   - The source comes from `RIG_EVENT_PROGRAM_SOURCE`. A quote, `$`, `%` or `\` is refused (rc 2).
 - **TEST removes it** in the window that writes the intercom-off drop-in, before the camera-box restart that
   frees the framebuffer for the painter.
@@ -88,7 +88,7 @@ shows the strih program on its HDMI. cam2 is on no strih camera list (`JOINT_OFF
 ## The direct test feed's drop-ins are PERSISTENT like the unit (issue 1482, 30.10.2026)
 
 In the direct feed (`scripts/lib/rig-test-feed.sh`) TEST writes `cam2-painter.service.d/zz-rig-direct-marker.conf`
-(the jack as the marker device) and `camera-box.service.d/zz-rig-direct-intercom-off.conf` under
+(the jack as the marker device) and `vcapture.service.d/zz-rig-direct-intercom-off.conf` under
 `/etc/systemd/system`, never `/run`. The unit is enabled and survives a reboot, so its marker device must too:
 the 29.10.2026 reboot with the drop-ins in `/run` brought the painter back on the HDMI PCM, the intercom took
 the jack, the program-audio guard read FOREIGN and the E2E `[0/8]` preflight refused.

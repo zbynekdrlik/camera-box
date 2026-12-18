@@ -65,7 +65,7 @@ over MCP: download the release asset on the box, `sha256sum -c` against the pin,
 
 ## `setup-device.sh` never starts/restarts services live — it only writes files + `enable`s
 
-Every STEP that touches a systemd unit (camera-box.service at STEP 7, cam2-painter.service at
+Every STEP that touches a systemd unit (vcapture.service at STEP 7, cam2-painter.service at
 STEP 3b, dsync.service, etc.) writes the unit/drop-in file and runs `systemctl daemon-reload`
 + `systemctl enable <unit>` — it never calls `systemctl start`/`restart`. The whole provisioning
 run defers taking effect to the box's NEXT REBOOT (STEP 19's own summary literally tells the
@@ -91,7 +91,7 @@ executable check itself.
 ## `cam2-painter.service` + camera-box display ownership (#863)
 
 cam2 is the ONE fixed painter box (permanently excluded from `camera_strih_route()`). Its
-`camera-box.service` carries a PERMANENT `camera-box.service.d/cam2-no-display.conf`
+`vcapture.service` carries a PERMANENT `vcapture.service.d/cam2-no-display.conf`
 (`Environment=CAMERA_BOX_NO_DISPLAY=1`) so camera-box's own `--display` thread (a plain
 `/dev/fb0` writer) never contests the framebuffer/DRM master with `cam2-painter.service` (a KMS
 page-flip presenter, `presenter=auto` per `.claude/rules/presenter-drm-selection.md`). Both
@@ -111,7 +111,7 @@ demands a `|| true`/`2>/dev/null` guard, comments included. Reword so the two li
 never land on the same line (e.g. "...came back active + painting after cleanup() restarts it
 below..." instead of quoting the actual command in the same sentence).
 
-## Adding a new `camera-box.service.d` drop-in + its `verify-device.sh` acceptance check (#1087)
+## Adding a new `vcapture.service.d` drop-in + its `verify-device.sh` acceptance check (#1087)
 
 To bake a NEW env drop-in into provisioning AND prove it takes effect, follow the (e) genlock pattern
 (historical worked example: the retired (z) publish-30p check, `CAMERA_BOX_PUBLISH_30P=1`, removed with
@@ -122,7 +122,7 @@ instead of a journal marker):
 
 - **`setup-device.sh` write**: put the `cat > .../<name>.conf` heredoc INSIDE STEP 7, right beside the
   `genlock.conf` write — it shares STEP 7's existing `mkdir` + `daemon-reload` + `enable camera-box`,
-  keeping every `camera-box.service.d` drop-in write co-located. Do NOT add a separate late step: a step
+  keeping every `vcapture.service.d` drop-in write co-located. Do NOT add a separate late step: a step
   after STEP 18 writes to a read-only root (STEP 18 flips root ro) and fails. Use `<< 'EOF'` (quoted) for
   a literal env drop-in and confirm byte-faithfulness by hashing the live fleet file
   (`sha256sum` on a box) against the heredoc body.
@@ -386,7 +386,7 @@ Load-bearing fact for anything that must SURVIVE a reboot/power-cycle: the cam b
 root ext4 (STEP 18 fstab `/ ext4 ro`), `/var/log` + `/var/tmp` + `/var/cache` + `/var/spool` + `/tmp`
 are all volatile **tmpfs**, and `/var/lib` (where the #369 grow-root marker lives) is on the `ro`
 root — readable but NOT writable at runtime. `/root/.itmp` is writable only during PROVISIONING (the
-rw window before STEP 18 flips root ro), never at runtime. camera-box.service itself only gets
+rw window before STEP 18 flips root ro), never at runtime. vcapture.service itself only gets
 `ReadWritePaths=/dev /sys /run` (all volatile). create-usb-linux.sh partitions ONLY EFI + root (root
 took `100%` of the disk pre-#1309). So a journal / any state that must outlive a power-cycle CANNOT
 live on the existing layout — it needs a **dedicated writable partition**.

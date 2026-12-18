@@ -48,7 +48,7 @@ The first box: `mediabox-besiedka-snv` (NUC7CJYHN, Ubuntu 26.04, i915 `card1`, H
 - **A port without a monitor is refused by name** (`mode: auto` finds no usable mode there and vdisplay reads bad).
 - **A read-only root (issue 1615: a media box is pulled from the mains)** gets one rw window, opened by the first write
   (`ro_window_lazy_defs`, `ro-window.md`) and closed before every start. A camera box by address is refused by its unit
-  `camera-box.service`; it is installed by name (below). `mediabox-dsync.sh` uses the same window.
+  `vcapture.service`; it is installed by name (below). `mediabox-dsync.sh` uses the same window.
   Every step reads first and writes only what differs: a second `--apply` prints `RESULT-BOX: changed=none`
   and restarts nothing. The unit is restarted only when the binary, unit, config or NDI runtime changed.
 - **Downloads happen on the box** (curl, by tag), sha256-proved, `--version` run before `install -m 0755`
@@ -109,7 +109,7 @@ The first box: `mediabox-besiedka-snv` (NUC7CJYHN, Ubuntu 26.04, i915 `card1`, H
   the line and run the same two commands; the five files go and camera-box draws its preview again.
 - **One owner per HDMI** (`scripts/lib/display-owner.sh`): `vdisplay` (declared), else cam2 = the rig, else camera-box.
   camera-box draws on `/dev/fb0` by DEFAULT (no `--display` in its ExecStart since issue 528), so the switch is the drop-in
-  `camera-box.service.d/zzz-vdisplay-owns-hdmi.conf` = `CAMERA_BOX_NO_DISPLAY=1`. `zzz-` sorts after EVENT's
+  `vcapture.service.d/zzz-vdisplay-owns-hdmi.conf` = `CAMERA_BOX_NO_DISPLAY=1`. `zzz-` sorts after EVENT's
   `zz-event-program-display.conf`, which unsets that variable. The proof is the RUNNING process's environment.
   - rig-mode TEST refuses while cam2 declares vdisplay or carries the drop-in (the painter needs that HDMI); `--apply`
     refuses while a painter runs. Declaring cam2 also takes EVENT's program monitor away: keep it off cam2.

@@ -24,7 +24,7 @@ therefore INVISIBLE to that check, reached `recording-verdict.rs` unflagged, and
 duplicate/stale frames got classified `frozen_leg` on the camera.
 
 **UPDATE (issue 992 / PR #993, 2026-08-05) — the `[7b/8]` check now reads BOTH journald AND the
-burn-instance's own log (`/tmp/cbox-burn.log` — the E2E harness stops `camera-box.service` and
+burn-instance's own log (`/tmp/cbox-burn.log` — the E2E harness stops `vcapture.service` and
 runs the burn as a transient systemd-run unit logging straight to that file, so journald alone is
 blind to the actual recording window), and its bands are SPLIT by severity:**
 - **HARD (`exit 1`):** `capture_rate_defect_grep_pattern_hard()` = `#656 ... DEFECTIVE` |
@@ -179,7 +179,7 @@ already escalates to a USB reset via issue-971 (it FIRED on cam1 at 05:36Z that 
 offline gate already hard-fails on the `#971` chronic line — folding the plain sustained band in
 would recreate the issue-909 mistake (see the issue-992 section above). targets.md also lied
 (claimed cam1 = Elgato post-#728); live truth was a ShadowCast. Always re-measure via
-`journalctl -u camera-box` on the boxes (`ssh root@10.77.9.6N`, pw newlevel) before pinning a bound.
+`journalctl -u vcapture` on the boxes (`ssh root@10.77.9.6N`, pw newlevel) before pinning a bound.
 
 ## #946 + #910 (2026-08-14) — one recognised-event table, and the burn-instance-log restart source
 
@@ -187,7 +187,7 @@ Two reusable findings from bundling capture-wedge/emit-freeze attribution (#946)
 source blind spot (#910):
 
 **1. The burn-instance log is journald-BLIND tracing stdout — ANSI-wrapped, microsecond RFC3339-Z.**
-During an E2E burn the harness stops `camera-box.service` and runs each camera's capture as a
+During an E2E burn the harness stops `vcapture.service` and runs each camera's capture as a
 transient `systemd-run` unit with `StandardOutput=append:/tmp/cbox-burn.log` (source) /
 `/tmp/cbox-burn-<cam>.log` (secondary), so journald sees NOTHING in the recording window (the exact
 issue-910 blind spot; issue-992 already hit it for capture-rate). A restart event (`#663` reset,

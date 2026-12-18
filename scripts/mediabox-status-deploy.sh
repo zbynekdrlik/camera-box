@@ -82,7 +82,7 @@ VENUE="$(python3 "$FACTS/scripts/mediabox_manifest.py" --box "$BOX" --print mach
 SERVICES="$(python3 "$FACTS/scripts/mediabox_manifest.py" --box "$BOX" --print services \
   | python3 -c 'import json, sys; print(" ".join(s["id"] for s in json.load(sys.stdin)["services"]))')" || die "the facts of $BOX do not load (above)"
 case " $SERVICES " in
-  *" camera-box "*) KIND="camera box" RES="${VENUE}-cams" ;;
+  *" vcapture "*) KIND="camera box" RES="${VENUE}-cams" ;;
   *" obs "*) KIND="OBS box" RES="$BOX" ;;
   *) KIND="display media box" RES="" ;;
 esac

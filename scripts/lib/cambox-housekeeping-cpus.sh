@@ -56,7 +56,7 @@ CAMBOX_HK_DROPIN="${CAMBOX_HK_DROPIN:-/etc/systemd/system.conf.d/60-camera-box-h
 # The camera-box drop-in that runs the IRQ split (`camera-box --setup-irq-affinity`: the capture IRQ
 # onto the reserved core, every other device IRQ off it). setup-device's base unit never carried it
 # (only the build-image unit did), so the split never ran on the fleet (live 15.10.2026).
-CAMBOX_HK_IRQ_DROPIN="${CAMBOX_HK_IRQ_DROPIN:-/etc/systemd/system/camera-box.service.d/irq-affinity.conf}"
+CAMBOX_HK_IRQ_DROPIN="${CAMBOX_HK_IRQ_DROPIN:-/etc/systemd/system/vcapture.service.d/irq-affinity.conf}"
 
 # cambox_hk_cpulist_expand LIST -> the cpus of a kernel cpulist ("0-2,5") one per line, sorted,
 # unique. Anything that is not a cpulist prints nothing and returns 1.
@@ -210,7 +210,7 @@ cambox_hk_irq_dropin_content() {
 # '-' never blocks the start; '+' runs it outside the unit sandbox (ProtectSystem=strict and
 # ReadOnlyPaths=/ would make /proc/irq read-only).
 [Service]
-ExecStartPre=-+/usr/local/bin/camera-box --setup-irq-affinity
+ExecStartPre=-+/usr/local/bin/vcapture --setup-irq-affinity
 EOF
 }
 
@@ -273,8 +273,8 @@ _hk_rtf="$(cat /sys/kernel/realtime 2>/dev/null)"; case "${_hk_rtf//[[:space:]]/
 echo "PID1=$(awk '/^Cpus_allowed_list:/ {print $2; exit}' /proc/1/status 2>/dev/null)"
 # the LOADED unit (a file on disk without a daemon-reload, or an empty ExecStartPre= reset, is not
 # running): 1 = runs privileged ('+') or with /proc/irq writable, 2 = runs inside the sandbox, 0 = absent
-_hk_show="$(systemctl show -p ExecStartPreEx -p ReadWritePaths camera-box.service 2>/dev/null)"
-_hk_pre="$(printf '%s\n' "$_hk_show" | sed -n 's/^ExecStartPreEx=//p' | tr '}' '\n' | grep -F 'argv[]=/usr/local/bin/camera-box --setup-irq-affinity ;')"
+_hk_show="$(systemctl show -p ExecStartPreEx -p ReadWritePaths vcapture.service 2>/dev/null)"
+_hk_pre="$(printf '%s\n' "$_hk_show" | sed -n 's/^ExecStartPreEx=//p' | tr '}' '\n' | grep -F 'argv[]=/usr/local/bin/vcapture --setup-irq-affinity ;')"
 _hk_rwp=" $(printf '%s\n' "$_hk_show" | sed -n 's/^ReadWritePaths=//p') "
 if [ -z "$_hk_pre" ]; then echo "IRQ_DROPIN=0"
 elif printf '%s\n' "$_hk_pre" | grep -q 'flags=[^;]*privileged'; then echo "IRQ_DROPIN=1"
@@ -342,8 +342,8 @@ cambox_hk_verdict() {
   # the IRQ split runs on every box, a PREEMPT_RT one too (the capture IRQ onto the capture core)
   case "$irq_dropin" in
     1) ;;
-    0) irq_fail="FAIL: camera-box.service does not run 'camera-box --setup-irq-affinity' before its start (${CAMBOX_HK_IRQ_DROPIN} missing or not loaded) -- the capture-IRQ split never runs; ${fix}${nl}" ;;
-    2) irq_fail="FAIL: camera-box.service runs 'camera-box --setup-irq-affinity' inside the unit sandbox, where /proc/irq is read-only -- every IRQ write fails; ${fix}${nl}" ;;
+    0) irq_fail="FAIL: vcapture.service does not run 'camera-box --setup-irq-affinity' before its start (${CAMBOX_HK_IRQ_DROPIN} missing or not loaded) -- the capture-IRQ split never runs; ${fix}${nl}" ;;
+    2) irq_fail="FAIL: vcapture.service runs 'camera-box --setup-irq-affinity' inside the unit sandbox, where /proc/irq is read-only -- every IRQ write fails; ${fix}${nl}" ;;
     *) irq_fail="FAIL: the camera-box IRQ setup could not be read (no IRQ_DROPIN) -- ${fix}${nl}" ;;
   esac
   if ! hk="$(cambox_hk_cpus "$online" "$iso" "$rt" 2>&1)"; then

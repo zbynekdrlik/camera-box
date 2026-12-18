@@ -41,7 +41,7 @@ optical_preflight_abort_message() {
 }
 
 # optical_preflight_journalctl_cmd INVOCATION_ID [LINES] -> the REMOTE journalctl command text that
-# reads ONLY the CURRENT camera-box.service process instance's log lines (via _SYSTEMD_INVOCATION_ID,
+# reads ONLY the CURRENT vcapture.service process instance's log lines (via _SYSTEMD_INVOCATION_ID,
 # the #693 freshness scoping the capture-rate preflight established) so a `rough=` line from a killed
 # prior instance can never leak into the window. Falls back to the unscoped `-u camera-box` form when
 # INVOCATION_ID is empty (systemctl show failed). Pure string builder (no ssh) -> directly testable.
@@ -50,7 +50,7 @@ optical_preflight_journalctl_cmd() {
   if [ -n "$invocation_id" ]; then
     printf 'journalctl _SYSTEMD_INVOCATION_ID=%s --no-pager -n %s 2>/dev/null' "$invocation_id" "$lines"
   else
-    printf 'journalctl -u camera-box --no-pager -n %s 2>/dev/null' "$lines"
+    printf 'journalctl -u vcapture --no-pager -n %s 2>/dev/null' "$lines"
   fi
 }
 
@@ -107,7 +107,7 @@ optical_preflight_assert() {
   local invocation_id journal verdict state median
 
   invocation_id="$(timeout 15 sshpass -p "$cam_pw" ssh -o StrictHostKeyChecking=no -o ConnectTimeout=8 \
-    "${cam_user}@${cam_ip}" "systemctl show -p InvocationID --value camera-box 2>/dev/null" 2>/dev/null || true)"
+    "${cam_user}@${cam_ip}" "systemctl show -p InvocationID --value vcapture 2>/dev/null" 2>/dev/null || true)"
 
   journal="$(timeout 20 sshpass -p "$cam_pw" ssh -o StrictHostKeyChecking=no -o ConnectTimeout=8 \
     "${cam_user}@${cam_ip}" "$(optical_preflight_journalctl_cmd "$invocation_id") | grep -F 'capture chroma:'" 2>/dev/null || true)"

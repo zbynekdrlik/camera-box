@@ -9,16 +9,16 @@
 # (issue 1202).
 #
 # WHY (root cause). camera-box-version-gate.sh (#875/#1136) reads each active box's
-# /usr/local/bin/camera-box --version and PINS it to origin/main, with a --candidate-pin ACCEPT
+# /usr/local/bin/vcapture --version and PINS it to origin/main, with a --candidate-pin ACCEPT
 # that passes only when the whole active fleet is uniformly on THIS run's candidate build. During
 # active dev, origin/main lags dev by dozens of builds (live killed run 32883434208: pin dev.481,
 # fleet cam3 dev.550, candidate dev.551), so the candidate-pin accept is the only passing path --
 # but each dev commit bumps the candidate, leaving the fleet one build behind (candidate-1).
 # recording-e2e.sh [2/8]/[2b/8] DO scp the candidate binary to each box, but only to a transient
-# /tmp/camera-box-burn-* path run via systemd-run -- they never write /usr/local/bin/camera-box
+# /tmp/camera-box-burn-* path run via systemd-run -- they never write /usr/local/bin/vcapture
 # (what the gate reads) and run AFTER the [0/8] gate. So the gate refuses every run until a manual
 # deploy-fleet. This lib closes the ORDER gap: BEFORE the gate, when the fleet is uniformly on ONE
-# stale build != candidate, it deploys the candidate to /usr/local/bin/camera-box fleet-wide (via
+# stale build != candidate, it deploys the candidate to /usr/local/bin/vcapture fleet-wide (via
 # the existing deploy-fleet.sh), so the gate's own candidate-pin accept then passes.
 #
 # MIXED-FLEET PROTECTION IS PRESERVED. Only the ALIGN verdict (every active box read AND uniform on
@@ -105,9 +105,9 @@ cambox_align_action() {
 cambox_align_version_from_output() {
   local text="$1"
   printf '%s\n' "$text" \
-    | grep -oE 'camera-box [0-9]+\.[0-9]+\.[0-9]+(-[.A-Za-z0-9]+)?' \
+    | grep -oE '(vcapture|camera-box) [0-9]+\.[0-9]+\.[0-9]+(-[.A-Za-z0-9]+)?' \
     | tail -1 \
-    | sed 's/^camera-box //' || true
+    | sed -E 's/^(vcapture|camera-box) //' || true
 }
 
 # cambox_align_candidate_version -> THIS run's candidate camera-box version = this checkout's
@@ -159,7 +159,7 @@ cambox_align_candidate_sha() {
 # --- impure read + deploy (not unit-tested for their SSH/deploy side; the orchestrator IS exercised
 # end-to-end via the CAMERA_BOX_VERSION_GATE_VERSION_<NAME> read seam + CAMBOX_ALIGN_DEPLOY_CMD) ---
 
-# cambox_align_read_version NAME TARGET -> the box's /usr/local/bin/camera-box version, over SSH via
+# cambox_align_read_version NAME TARGET -> the box's /usr/local/bin/vcapture version, over SSH via
 # the ABSOLUTE binary path. "" if unreachable/absent (UNKNOWN downstream, never guessed). Overridable
 # per-node for tests/offline via the SAME seam the gate uses -- CAMERA_BOX_VERSION_GATE_VERSION_<NAME>
 # (NAME uppercased, "-" -> "_") pointing at a file holding raw `camera-box --version` output -- so a
@@ -178,7 +178,7 @@ cambox_align_read_version() {
   cambox_align_version_from_output "$(sshpass -p "${CAM_PW:-${CAMERA_BOX_VERSION_GATE_SSH_PASS:-newlevel}}" ssh \
     -o StrictHostKeyChecking=no -o BatchMode=no \
     -o "ConnectTimeout=${CAMERA_BOX_VERSION_GATE_SSH_TIMEOUT:-8}" \
-    "$target" '/usr/local/bin/camera-box --version' 2>/dev/null || true)"
+    "$target" '/usr/local/bin/vcapture --version' 2>/dev/null || true)"
 }
 
 # cambox_align_binary_version BIN -> the camera-box version a binary reports (`BIN --version` last
@@ -199,7 +199,7 @@ cambox_align_binary_version() {
 # which resolved a PREHISTORIC run inside the E2E job's own runner environment (see
 # cambox_align_candidate_sha's header for the full incident). This binary EXISTS at [0/8] (ci.yml
 # built it on the dev push that produced the candidate), whereas the harness's own
-# $PROBE_BIN_DIR/camera-box is not built until [1/8] -- AFTER this align -- so sourcing it here
+# $PROBE_BIN_DIR/vcapture is not built until [1/8] -- AFTER this align -- so sourcing it here
 # would deploy a STALE (previous-candidate) build or none (the original review 🔴). Deploying the
 # CLEAN artifact is also the architecturally-correct production binary (not the probe-featured
 # one). A hard version GUARD stays: if the resolved build != the candidate, NOT deployed -- never
@@ -247,7 +247,7 @@ cambox_align_deploy() {
       rm -rf "$dist"
       return 1
     fi
-    bin="$dist/camera-box"
+    bin="$dist/vcapture"
   fi
   if [ ! -f "$bin" ]; then
     echo "[0/8] camera-box parity auto-align (#1202): candidate camera-box artifact missing ('$bin'); the gate below decides." >&2
@@ -316,7 +316,7 @@ cambox_parity_align_before_gate() {
   action="$(cambox_align_action "$candidate" "${entries[@]}")"
   case "$action" in
     ALIGN)
-      echo "[0/8] camera-box parity auto-align (#1202): active fleet uniformly on a stale build, candidate ${candidate} -- deploying the candidate to /usr/local/bin/camera-box before the gate (${names[*]})."
+      echo "[0/8] camera-box parity auto-align (#1202): active fleet uniformly on a stale build, candidate ${candidate} -- deploying the candidate to /usr/local/bin/vcapture before the gate (${names[*]})."
       if cambox_align_deploy "$candidate" "${names[*]}"; then
         echo "[0/8] camera-box parity auto-align (#1202): deploy complete -- the version-parity gate below now sees the fleet on ${candidate}."
       else

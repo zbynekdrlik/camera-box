@@ -38,7 +38,7 @@ set -euo pipefail
 # via the SAME CAMBOX_OFFLINE_ACK / rig-fleet.txt mechanism scripts/lib/cambox-offline-ack.sh already
 # provides (#758/#827), reused verbatim exactly as issue 862's gate does — never a second mechanism.
 #
-# VERSION SOURCE. `/usr/local/bin/camera-box --version` prints `camera-box X.Y.Z` (a historical
+# VERSION SOURCE. `/usr/local/bin/vcapture --version` prints `camera-box X.Y.Z` (a historical
 # build: `camera-box 1.7.0-dev.NNN`; both forms parse, issue 1476) and is read
 # over the SAME SSH transport (absolute path, NOT relied on via the remote PATH — mirrors
 # scripts/deploy-fleet.sh's own per-box version read).
@@ -74,9 +74,9 @@ DEFAULT_FLEET_FILE="$HERE/../rig-fleet.txt"
 camera_box_version_from_version_output() {
   local text="$1"
   printf '%s\n' "$text" \
-    | grep -oE 'camera-box [0-9]+\.[0-9]+\.[0-9]+(-[.A-Za-z0-9]+)?' \
+    | grep -oE '(vcapture|camera-box) [0-9]+\.[0-9]+\.[0-9]+(-[.A-Za-z0-9]+)?' \
     | tail -1 \
-    | sed 's/^camera-box //' || true
+    | sed -E 's/^(vcapture|camera-box) //' || true
 }
 
 # camera_box_modal_version LIST_NEWLINE -> the MOST FREQUENT version among the non-empty lines in
@@ -317,7 +317,7 @@ Options:
                     uniformly-stale hole. Also settable via CAMERA_BOX_VERSION_GATE_CANDIDATE_PIN.
   --linux "N=U@IP ..."  one or more SSH-reachable cam boxes (space-separated "name=user@ip" pairs
                     in ONE argument, mirrors dantesync-version-gate.sh's --linux). Repeatable. Read
-                    via \`/usr/local/bin/camera-box --version\` over SSH.
+                    via \`/usr/local/bin/vcapture --version\` over SSH.
   --other-venues    (issue 1413) ALSO print report-only rows for every camera of ANOTHER venue (a
                     strih fact file other than the home rig's, e.g. Poprad), each read at its dev1
                     address (bounded by CAMERA_BOX_VERSION_GATE_VENUE_READ_TIMEOUT, default 20 s);
@@ -362,7 +362,7 @@ read_camera_box_version_output() {
     -o StrictHostKeyChecking=no -o BatchMode=no \
     -o "ConnectTimeout=${CAMERA_BOX_VERSION_GATE_SSH_TIMEOUT:-8}" \
     "$target" \
-    '/usr/local/bin/camera-box --version' 2>/dev/null || true
+    '/usr/local/bin/vcapture --version' 2>/dev/null || true
 }
 
 # read_main_capture_version -> the camera-box version origin/main installs (the PIN), read from

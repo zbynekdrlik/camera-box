@@ -9,7 +9,7 @@
 #   off         nothing runs it, camera-box has it off
 # A missing, unknown or duplicate entry refuses setup and FAILs verify-device (bc).
 #
-# The mode drop-in is camera-box.service.d/intercom-mode.conf, for `service` and `off`. Three drop-ins
+# The mode drop-in is vcapture.service.d/intercom-mode.conf, for `service` and `off`. Three drop-ins
 # can touch camera-box's intercom and systemd merges them by FILE NAME, the last assignment winning:
 #   intercom-mode.conf                  this one, CAMERA_BOX_INTERCOM=off (the declared mode)
 #   zz-intercom-target.conf (/run)      CAMERA_BOX_INTERCOM_TARGET, another variable
@@ -42,11 +42,11 @@ CAMBOX_INTERCOM_UNIT="intercom-cambox.service"
 CAMBOX_INTERCOM_BIN="/usr/local/bin/intercom-cambox"
 CAMBOX_INTERCOM_CONFIG="/etc/intercom-cambox/config.toml"
 CAMBOX_INTERCOM_CHECK_FLAG="--check-config"
-CAMBOX_INTERCOM_CAMERA_UNIT="camera-box.service"
+CAMBOX_INTERCOM_CAMERA_UNIT="vcapture.service"
 CAMBOX_INTERCOM_CARD="HID"
 CAMBOX_INTERCOM_PORT="6980"
 CAMBOX_INTERCOM_VAR="CAMERA_BOX_INTERCOM"
-CAMBOX_INTERCOM_DROPIN="/etc/systemd/system/camera-box.service.d/intercom-mode.conf"
+CAMBOX_INTERCOM_DROPIN="/etc/systemd/system/vcapture.service.d/intercom-mode.conf"
 CAMBOX_INTERCOM_UNIT_FILE="/etc/systemd/system/intercom-cambox.service"
 # The service's own condition: it never starts while the rig's direct feed holds the card (below).
 CAMBOX_INTERCOM_CONDITION="/etc/systemd/system/intercom-cambox.service.d/camera-box-rig-direct.conf"
@@ -390,7 +390,7 @@ _cic_fsha() {
 # rc 1 = one of them is unreadable.
 _cic_setters() {
   local f rc own="$CAMBOX_INTERCOM_FS$CAMBOX_INTERCOM_DROPIN"
-  for f in "${own%/*}"/*.conf "$CAMBOX_INTERCOM_FS"/run/systemd/system/camera-box.service.d/*.conf; do
+  for f in "${own%/*}"/*.conf "$CAMBOX_INTERCOM_FS"/run/systemd/system/vcapture.service.d/*.conf; do
     if [ ! -e "$f" ] && [ ! -L "$f" ]; then continue; fi
     [ "$f" != "$own" ] || continue
     rc=0

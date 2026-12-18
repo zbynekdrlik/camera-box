@@ -52,7 +52,7 @@ CAM2_PAINTER_DEADMAN_UNIT="${CAM2_PAINTER_DEADMAN_UNIT:-cam2-painter-deadman}"
 # deployed cam2-painter (its frame-probe exits) and starts the `camera-box-burn-cam2-<id>` capture
 # burn MANY seconds/minutes before it launches its own [3/8] /tmp/frame-probe painter. A periodic
 # fire in that window saw no frame-probe, passed the guard, and ran `systemctl start cam2-painter`
-# -- whose `Wants=camera-box.service` pulls production camera-box, whose ExecStartPre
+# -- whose `Wants=vcapture.service` pulls production camera-box, whose ExecStartPre
 # camera-box-free-capture-device.sh stops every camera-box-burn-* unit -- KILLING the live burn
 # mid-measurement (live 2026-08-31 run 1635844760: burn Started 19:01:02.787, deadman fired
 # 19:01:49.544 in the no-frame-probe gap, burn Stopped 19:01:49.624; the [7b/8] integrity check

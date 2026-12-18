@@ -75,7 +75,7 @@ OBS_TIMEOUT="${RIG_WATCHDOG_OBS_TIMEOUT:-15}"
 # wrapper shell" trick: the ERE still matches the real process cmdlines, but the literal pattern
 # STRING (carried in the ssh `sh -c '<pattern>'` wrapper's own argv) does NOT contain the matched
 # substring, so pgrep never returns its own wrapper's PID → no false "stale probe" on a healthy box.
-PROBE_PATTERNS="${RIG_WATCHDOG_PROBE_PATTERNS:-[c]amera-box-burn-|[r]ecording-verdict|[f]rame-probe|[/]tmp/camera-box-probe}"
+PROBE_PATTERNS="${RIG_WATCHDOG_PROBE_PATTERNS:-[c]amera-box-burn-|[r]ecording-verdict|[f]rame-probe|[/]tmp/vcapture-probe}"
 
 # Confirm-counter state file (persists across timer invocations).
 STATE_DIR="${RIG_WATCHDOG_STATE_DIR:-${XDG_RUNTIME_DIR:-/tmp}}"
@@ -109,7 +109,7 @@ _ssh_cam() {
 probe_cam() {
   local name="$1" ip="$2"
   local active down=0 probe=0 reachable=1
-  active="$(_ssh_cam "$ip" "systemctl is-active camera-box" )" || reachable=0
+  active="$(_ssh_cam "$ip" "systemctl is-active vcapture" )" || reachable=0
   if [ "$reachable" -eq 0 ] && [ -z "$active" ]; then
     log "cam $name ($ip): UNREACHABLE — skipping (not treated as stranded)"
     return 0
@@ -231,9 +231,9 @@ restore_cam() {
   local rc=0
   _ssh_cam "$ip" "pkill -9 -f '[c]amera-box-burn-' 2>/dev/null; \
                   pkill -f '[r]ecording-verdict|[f]rame-probe' 2>/dev/null; \
-                  pkill -x camera-box 2>/dev/null; sleep 1; \
-                  rm -f /tmp/camera-box-probe /tmp/camera-box-[b]urn-* 2>/dev/null; \
-                  systemctl restart camera-box 2>/dev/null" || rc=$?
+                  pkill -x vcapture 2>/dev/null; sleep 1; \
+                  rm -f /tmp/vcapture-probe /tmp/camera-box-[b]urn-* 2>/dev/null; \
+                  systemctl restart vcapture 2>/dev/null" || rc=$?
   if [ "$rc" -eq 0 ]; then
     log "RESTORE cam $name: done"
   else

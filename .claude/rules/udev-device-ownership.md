@@ -10,7 +10,7 @@ paths:
 
 ## Who owns `/dev/videoN` during a recording
 
-`recording-e2e.sh` deliberately STOPS production `camera-box.service` at `[2/8]` and runs its own
+`recording-e2e.sh` deliberately STOPS production `vcapture.service` at `[2/8]` and runs its own
 probe-featured `camera-box-burn-<RUN_ID>.service` instead — that service is what emits the E2E
 capture burn. For the whole recording window, the BURN unit owns the capture device, not
 production. Any code path that reacts to a `video4linux` hot-plug event MUST know this and never
@@ -22,7 +22,7 @@ blindly hand the device back to production while a burn unit is active — that 
 The fleet's rule (`/etc/udev/rules.d/99-camera-box.rules`) used to be:
 
 ```
-ACTION=="add", SUBSYSTEM=="video4linux", RUN+="/bin/systemctl restart camera-box.service"
+ACTION=="add", SUBSYSTEM=="video4linux", RUN+="/bin/systemctl restart vcapture.service"
 ```
 
 Any benign USB re-enumeration (a self-heal reset, a cable bounce, a hub power-cycle) fired this
@@ -34,7 +34,7 @@ rule (`scripts/lib/udev-camera-box.sh`) instead `RUN+=` a small helper
 1. **Unconditionally** re-asserts USB autosuspend `power/control=on` on the firing device's own USB
    ancestor (walked from udev's `$DEVPATH`). This runs every time, burn or no burn — see the next
    section for why.
-2. **Conditionally** restarts production `camera-box.service` — ONLY when no
+2. **Conditionally** restarts production `vcapture.service` — ONLY when no
    `camera-box-burn-*.service` unit is currently `active` (checked via `systemctl list-units
    --type=service --state=active --plain 'camera-box-burn-*'`).
 
@@ -81,7 +81,7 @@ wait for cam1's own characterized over-rate defect to spontaneously self-heal du
    (`systemd-run --unit=... --collect /bin/sleep 120`) to simulate an in-flight E2E burn.
 2. Fire `udevadm trigger --action=add --subsystem-match=video4linux` — a benign, non-destructive
    re-fire of the existing rule for the already-enumerated device (no unplug, no data loss).
-3. Read back: `systemctl show -p MainPID -p ActiveEnterTimestamp camera-box` UNCHANGED (production
+3. Read back: `systemctl show -p MainPID -p ActiveEnterTimestamp vcapture` UNCHANGED (production
    not restarted) while the burn unit is active; the USB ancestor's `power/control` == `on`
    regardless.
 4. Stop the throwaway unit, force `power/control` back to `auto`, trigger again — this time

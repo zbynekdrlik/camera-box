@@ -7,7 +7,7 @@
 # -euo pipefail itself.
 #
 # scripts/lib/camera-box-deadman.sh -- SINGLE SOURCE OF TRUTH for the ON-BOX dead-man restart of
-# the PRODUCTION `camera-box.service` (#772). The direct analogue of cam2-painter-deadman.sh, but
+# the PRODUCTION `vcapture.service` (#772). The direct analogue of cam2-painter-deadman.sh, but
 # for the production NDI streaming service every box feeds the operator's multiview from -- NOT the
 # cam2 fb0 painter (which its own #872/#1072 dead-man already covers).
 #
@@ -18,11 +18,11 @@
 # run the trap never runs -- camera-box stays STOPPED on every box the sweep touched and the burn
 # unit (systemd-owned, NOT a runner child; no --duration-secs, so it runs FOREVER) keeps holding
 # /dev/videoN. Result: the operator's multiview freezes BETWEEN runs, and the eventual manual /
-# next-run `systemctl start camera-box` crash-loops on "Device or resource busy" until the stray
+# next-run `systemctl start vcapture` crash-loops on "Device or resource busy" until the stray
 # burn unit is stopped. This is a ROUTINE event, not an edge case: full-path-e2e.yml's concurrency
 # group is `cancel-in-progress: true`, so ANY push to `dev` cancels an in-flight hardware run and
 # GitHub SIGKILLs the runner tree. Live re-occurrence 2026-08-03: a cancelled run left cam1's
-# camera-box.service inactive mid its own cleanup window.
+# vcapture.service inactive mid its own cleanup window.
 #
 # The recovery deliberately lives ON THE CAMERA BOX (same rationale as cam2-painter-deadman): a
 # dev1-side retry still runs on the machine being killed. A transient systemd timer armed by the
@@ -30,7 +30,7 @@
 #
 # HOW THIS DIFFERS FROM cam2-painter-deadman (and why): the painter's frame-probe is nohup'd with
 # --duration-secs and SELF-TERMINATES, so its dead-man can fire every 5 min harmlessly guarded by
-# `pgrep -x frame-probe`. The camera-box BURN has NO self-exit -- it runs forever -- so a
+# `pgrep -x frame-probe`. The vcapture BURN has NO self-exit -- it runs forever -- so a
 # process-presence guard would keep this dead-man permanently disarmed. Instead the FIRST fire is
 # DELAYED past this run's entire window (--on-active, computed by the caller from the real run
 # duration + a generous overhead margin), so the dead-man can NEVER fire during a live measurement
@@ -57,11 +57,11 @@ CAMERA_BOX_DEADMAN_UNIT="${CAMERA_BOX_DEADMAN_UNIT:-camera-box-deadman}"
 CAMERA_BOX_DEADMAN_REFIRE_MIN="${CAMERA_BOX_DEADMAN_REFIRE_MIN:-5}"
 
 # camera_box_deadman_arm_cmds FIRST_FIRE_MIN -> REMOTE bash (embed via
-# `$(camera_box_deadman_arm_cmds "$MIN")` IMMEDIATELY BEFORE a `systemctl stop camera-box` in the
+# `$(camera_box_deadman_arm_cmds "$MIN")` IMMEDIATELY BEFORE a `systemctl stop vcapture` in the
 # same remote ssh command string). FIRST_FIRE_MIN is the minutes-from-now of the FIRST fire and MUST
 # comfortably exceed THIS run's entire wall-clock window (the caller computes it from the real run
 # duration + overhead) so the dead-man can never fire during the measurement. A box without
-# camera-box.service installed is a guarded no-op. Re-arming is idempotent: any previous transient
+# vcapture.service installed is a guarded no-op. Re-arming is idempotent: any previous transient
 # unit is cleared first.
 #
 # NOTE the trailing `;` on the last statement -- `$(...)` strips trailing newlines, so without it
@@ -73,12 +73,12 @@ CAMERA_BOX_DEADMAN_REFIRE_MIN="${CAMERA_BOX_DEADMAN_REFIRE_MIN:-5}"
 camera_box_deadman_arm_cmds() {
   local first="${1:-45}"
   cat <<ARM
-if systemctl list-unit-files camera-box.service >/dev/null 2>&1; then
+if systemctl list-unit-files vcapture.service >/dev/null 2>&1; then
   systemctl stop ${CAMERA_BOX_DEADMAN_UNIT}.timer 2>/dev/null || true
   systemctl stop ${CAMERA_BOX_DEADMAN_UNIT}.service 2>/dev/null || true
   systemctl reset-failed ${CAMERA_BOX_DEADMAN_UNIT}.service 2>/dev/null || true
   systemd-run --quiet --on-active=${first}min --on-unit-active=${CAMERA_BOX_DEADMAN_REFIRE_MIN}min --unit=${CAMERA_BOX_DEADMAN_UNIT} \\
-    /bin/bash -c 'systemctl list-units --all --plain --no-legend "camera-box-burn-*" 2>/dev/null | while read -r u _; do [ -n "\$u" ] && { systemctl stop "\$u" 2>/dev/null; systemctl reset-failed "\$u" 2>/dev/null; }; done; pkill -9 -x camera-box-burn 2>/dev/null; systemctl is-active --quiet camera-box || systemctl start camera-box; systemctl is-active --quiet camera-box && { systemctl stop ${CAMERA_BOX_DEADMAN_UNIT}.timer 2>/dev/null; systemctl reset-failed ${CAMERA_BOX_DEADMAN_UNIT}.service 2>/dev/null; }; true' 2>/dev/null \\
+    /bin/bash -c 'systemctl list-units --all --plain --no-legend "camera-box-burn-*" 2>/dev/null | while read -r u _; do [ -n "\$u" ] && { systemctl stop "\$u" 2>/dev/null; systemctl reset-failed "\$u" 2>/dev/null; }; done; pkill -9 -x camera-box-burn 2>/dev/null; systemctl is-active --quiet vcapture || systemctl start vcapture; systemctl is-active --quiet vcapture && { systemctl stop ${CAMERA_BOX_DEADMAN_UNIT}.timer 2>/dev/null; systemctl reset-failed ${CAMERA_BOX_DEADMAN_UNIT}.service 2>/dev/null; }; true' 2>/dev/null \\
     && echo "[#772] camera-box dead-man armed (first fire +${first}min, then periodic every ${CAMERA_BOX_DEADMAN_REFIRE_MIN}min) -- a killed run restores production camera-box on this box without dev1" \\
     || echo "WARNING #772: could not arm the camera-box dead-man -- a killed run WILL leave camera-box stopped (operator MV frozen) until the next run" >&2
 fi;

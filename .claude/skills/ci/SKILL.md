@@ -18,7 +18,7 @@ this repo only pins the release (`.claude/rules/capture-pinned-release.md`).
 # Main camera-box binary (Linux amd64)
 gh run download --repo zbynekdrlik/camera-box -n camera-box-linux-amd64 --dir ./dist
 
-# Probe tools — Linux (recording-verdict, frame-probe, camera-box-probe)
+# Probe tools — Linux (recording-verdict, frame-probe, vcapture-probe)
 gh run download --repo zbynekdrlik/camera-box -n probe-tools-linux-amd64 --dir ./probe-bins
 
 # Probe tools — Windows (recording-verdict.exe, obs-watchdog-gate.exe, obs-self-heal-gate.exe —
@@ -29,7 +29,7 @@ gh run download --repo zbynekdrlik/camera-box -n probe-tools-windows-amd64 --dir
 
 **`gh run download` strips the +x bit** — always re-add:
 ```bash
-chmod +x ./probe-bins/*   # or ./dist/camera-box
+chmod +x ./probe-bins/*   # or ./dist/vcapture
 ```
 
 ## Python harness tests (`tests/python/`)
@@ -403,7 +403,7 @@ the step that depends on it.
 **Diagnosing a widespread ALL_CAMBOX continuity/AV-sync gate failure — check for a recurring
 known hardware defect BEFORE assuming a new bug.** When the fused verdict fails broadly (every
 camera, not one), cross-reference the SOURCE camera's OWN journal against the recording's exact
-timestamp window (`journalctl -u camera-box --since '<start>' --until '<end>'`) for the #656/#663
+timestamp window (`journalctl -u vcapture --since '<start>' --until '<end>'`) for the #656/#663
 ShadowCast over-delivery signature (`NN fps captured` where NN > 61, `V4L2_BUF_FLAG_ERROR` WARNs)
 and its `/run/camera-box/capture-rate-selfheal.state`'s `recurrence_heal_count` — a nonzero,
 climbing count during the EXACT recording window is a strong signal the whole failure is that

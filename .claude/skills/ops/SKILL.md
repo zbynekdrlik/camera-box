@@ -417,18 +417,18 @@ Camera devices (CAM1-4) run x86_64 Ubuntu. Build in CI; download artifact, deplo
 ```bash
 # 1. Download the CI-built binary for the commit to deploy
 gh run download --repo zbynekdrlik/camera-box -n camera-box-linux-amd64 --dir ./dist
-chmod +x ./dist/camera-box
+chmod +x ./dist/vcapture
 
 # DEVICE_ROOT_PW: the box root password (NOT committed — export it from your password store before deploying)
 # 2. Deploy to device (device root pw — NOT committed)
-# Prefer scripts/deploy-fleet.sh --binary ./dist/camera-box (CAMERA_SET=camN): it closes the rw
+# Prefer scripts/deploy-fleet.sh --binary ./dist/vcapture (CAMERA_SET=camN): it closes the rw
 # window with the ONE verified ro close (scripts/lib/ro-window.sh, issue 1407) BEFORE the start.
 # By hand, the same order -- never start inside the window, never swallow the ro remount:
-sshpass -p "$DEVICE_ROOT_PW" ssh root@10.77.9.6X "mount -o remount,rw / && systemctl stop camera-box"
-sshpass -p "$DEVICE_ROOT_PW" scp ./dist/camera-box root@10.77.9.6X:/usr/local/bin/
+sshpass -p "$DEVICE_ROOT_PW" ssh root@10.77.9.6X "mount -o remount,rw / && systemctl stop vcapture"
+sshpass -p "$DEVICE_ROOT_PW" scp ./dist/vcapture root@10.77.9.6X:/usr/local/bin/
 sshpass -p "$DEVICE_ROOT_PW" ssh root@10.77.9.6X "sync -f /; mount -o remount,ro /; findmnt -no OPTIONS /"
 # findmnt must print ro,... -- only then:
-sshpass -p "$DEVICE_ROOT_PW" ssh root@10.77.9.6X "systemctl start camera-box"
+sshpass -p "$DEVICE_ROOT_PW" ssh root@10.77.9.6X "systemctl start vcapture"
 ```
 
 Use IP addresses — `.lan` DNS may not resolve.
@@ -438,7 +438,7 @@ dev→main PR builds + uploads the artifacts and stops there. Nothing pushes the
 cam boxes. So "merged + main green" ≠ deployed: after every merge whose diff changes the
 `camera-box` binary's runtime behavior, the SUPERVISOR runs the recipe above against every
 `CAMERA_ACTIVE_SET` member (read the set from `scripts/camera-set.sh`, never a hardcoded list) and
-proves the new version live (`/usr/local/bin/camera-box --version` + `systemctl is-active` on each
+proves the new version live (`/usr/local/bin/vcapture --version` + `systemctl is-active` on each
 box, and the box's journal showing the new behavior). A box still logging the OLD message text
 after a merge is the tell that this step was skipped.
 
@@ -549,7 +549,7 @@ The cam-box grab/emit must run ALONE on the `isolcpus`-reserved core or it wobbl
   fallback last online; `CAMERA_BOX_CAPTURE_CORE` override) — **never hardcode a core number**.
 - USB capture IRQ routed onto the isolated core via `/proc/irq/<n>/smp_affinity`, discovered from
   `/proc/interrupts` — run by `camera-box --setup-irq-affinity` from the unit's `ExecStartPre`.
-- `systemd/camera-box.service` carries `CPUAffinity=3` (soft belt-and-braces; the binary refines).
+- `systemd/vcapture.service` carries `CPUAffinity=3` (soft belt-and-braces; the binary refines).
 - **Provisioned by `scripts/setup-device.sh`** (#450): STEP 10 adds `isolcpus=3` to `GRUB_CMDLINE_LINUX`
   (idempotent, INSIDE the #295 initrd-guaranteed grub block — that block is the ONE safe place to touch
   grub, so this does NOT contradict the "never ad-hoc edit grub" rule below); STEP 7 writes the
@@ -568,8 +568,8 @@ The cam-box grab/emit must run ALONE on the `isolcpus`-reserved core or it wobbl
   failure instead of warn-and-continue, and STEP 19 hard-fails (never prints "Setup Complete!") if
   the binary or `/usr/lib/ndi/libndi.so.6` is still missing. Guard:
   `tests/setup_device_provisioner_hardening.rs`.
-- Verify on a box: `taskset -acp $(pidof camera-box)` (capture threads on the isolated core),
-  `journalctl -u camera-box | grep '#289'` (pin + IRQ log lines), `grep . /proc/irq/*/smp_affinity`.
+- Verify on a box: `taskset -acp $(pidof vcapture)` (capture threads on the isolated core),
+  `journalctl -u vcapture | grep '#289'` (pin + IRQ log lines), `grep . /proc/irq/*/smp_affinity`.
 - **Kernel-cmdline quiet-core tuning SHIPPED in code (#303, PR closing #303):** `setup-device.sh`
   STEP 10 now also appends `nohz_full=3 rcu_nocbs=3 irqaffinity=0-2` (alongside #289's `isolcpus=3`)
   through the SAME idempotent per-flag append, INSIDE the #295 safe-grub path (initrd-guaranteed
@@ -740,9 +740,9 @@ default strings (decision + watchdog — the two-file sync the marker eliminates
 fail to match. All current names are hyphenated. Locked by #352 (code comment + lock test).
 
 **Watchdog** `scripts/rig-restore-watchdog.sh` (runs on dev1 from a `systemd --user` timer,
-session-independent): probes cam1/2/4 (`systemctl is-active camera-box` + stale-probe `pgrep`) + the
+session-independent): probes cam1/2/4 (`systemctl is-active vcapture` + stale-probe `pgrep`) + the
 E2E marker + OBS program scene (`obs_phase2.py program-scene` reader, reuses `_conn`/`_rpc`), persists
-the confirm counter across runs in a state file, restores prod (`systemctl restart camera-box` /
+the confirm counter across runs in a state file, restores prod (`systemctl restart vcapture` /
 `obs_phase2.py teardown`), clears the marker **only after a POSITIVE full OBS restore** (pure
 `rig_marker_should_clear`: marker present + acted + no OBS box unreadable + every teardown succeeded —
 else KEEP so a later pass retries; clearing while an OBS box was unreadable/failed would mask a
@@ -847,7 +847,7 @@ when it closes; on 28.9.2026 an mDNS-only finder listed every cambox source in <
 `CAMn (usb)` is an mDNS question, never a reason to add a cambox IP. The part-1 Discovery Server was dropped because a configured SENDER
 stops mDNS; see `.claude/rules/ndi-discovery.md`. When diagnosing "camera missing from OBS dropdown", check WHICH case it is
 (boot-race/flap → re-announce should cure within ~2s; a stable cambox whose announce was lost → a
-`camera-box.service` restart re-registers it; a missing OBS-box source on strih-snv → check it has the
+`vcapture.service` restart re-registers it; a missing OBS-box source on strih-snv → check it has the
 generated `networks.ips` list, `verify-strih` item 34).
 
 **Rig verify (supervisor):** reboot a box, confirm it reappears in the OBS NDI dropdown within
@@ -1069,7 +1069,7 @@ retired by #449 — noted as a follow-up.
 
 ## #626 — `pkill -f PATTERN` sent over ssh can self-match the invoking shell
 
-`ssh host "pkill -9 -f 'camera-box-burn-' ...; systemctl restart camera-box ..."` self-matches:
+`ssh host "pkill -9 -f 'camera-box-burn-' ...; systemctl restart vcapture ..."` self-matches:
 `pkill -f` greps every process's full `/proc/*/cmdline`, and the remote `sh -c "..."` process
 running that very command literally CONTAINS the pattern text as its own argument. It SIGKILLs
 itself mid-script — everything after the pkill in the chain (the `systemctl restart`) never runs,
@@ -1098,8 +1098,8 @@ recovery is:**
 fuser -v /dev/video0                       # find the PID holding it (a stray camera-box-burn-*)
 kill -9 <pid>; sleep 1
 rm -f /tmp/camera-box-burn-*
-systemctl restart camera-box
-systemctl is-active camera-box             # confirm active, then fuser /dev/fb0 shows the NEW pid
+systemctl restart vcapture
+systemctl is-active vcapture             # confirm active, then fuser /dev/fb0 shows the NEW pid
 ```
 Check ALL of cam2/cam3/cam4/cam5/cam6 (not just the one you noticed) — an interrupted ALL_CAMBOX
 run orphans all of them at once, not just one.
@@ -1209,7 +1209,7 @@ manual fix is only TEMPORARY — cam1's ShadowCast 2 recurred the SAME defect wi
 times in one day (2026-07-10). `vstack:cambox/src/capture_rate_selfheal.rs` closes the loop: the capture loop now
 acts automatically the instant #656's WARN fires.
 
-**Mechanism (fully in-process, no external script):** `systemd/camera-box.service` has no `User=`
+**Mechanism (fully in-process, no external script):** `systemd/vcapture.service` has no `User=`
 (runs as root) and already grants `ReadWritePaths=/dev /sys /run /proc/irq` (added for #289's IRQ
 affinity `ExecStartPre`) on top of `ProtectSystem=strict` — so the binary can already write
 `/sys/bus/usb/drivers/uvcvideo/unbind` + `/sys/bus/usb/devices/*/authorized` directly. On a
@@ -1288,16 +1288,16 @@ syscall itself fails. **Any future feature that needs "which physical box is thi
 box's real identity on the live fleet**, unless a future provisioning change starts actually
 populating it (grep `config.toml` on a live box first to check, don't assume).
 
-**Verifying it worked on a box:** `journalctl -u camera-box | grep -E "#656|#663"` — look for the
+**Verifying it worked on a box:** `journalctl -u vcapture | grep -E "#656|#663"` — look for the
 `#656 capture-delivery-rate DEFECTIVE` WARN immediately followed by `#663 self-heal: USB-resetting
 capture device ...` / `USB reset complete` / `shutdown cleanup complete — exiting now (code 77)`,
-then a fresh `camera-box.service` start (PID changes) with `Streaming: ... fps` settling back near
-the negotiated rate (~60.0) within a few seconds. `systemctl status camera-box` shows the recent
+then a fresh `vcapture.service` start (PID changes) with `Streaming: ... fps` settling back near
+the negotiated rate (~60.0) within a few seconds. `systemctl status vcapture` shows the recent
 restart with exit code 77 if it just self-healed, or **78** if the reset attempt itself failed
 (check the CRITICAL journal line right above it — the device may need manual
 `echo 1 > <authorized path>` recovery).
 
-**GOTCHA — a plain `journalctl -u camera-box -n N` tail can silently MISS the actual heal-action
+**GOTCHA — a plain `journalctl -u vcapture -n N` tail can silently MISS the actual heal-action
 lines during live verification.** The capture loop's own intercom (`recv N pkt/s...`) and #299
 chroma lines fire every ~5s alongside the fps report, at a high enough rate that a small `-n`
 window (e.g. `-n 30`) can scroll straight past the one-shot `USB-resetting`/`USB reset complete`/
@@ -1305,10 +1305,10 @@ window (e.g. `-n 30`) can scroll straight past the one-shot `USB-resetting`/`USB
 verification): a `-n 30` tail showed only `#663 self-heal rate-limited: ...s remaining` lines
 (the routine per-window log) with the actual reset action nowhere visible, even though it had
 JUST happened — the reset lines were already pushed out by ~15+ intervening intercom/chroma
-lines. **Fix:** bracket the known event time with `journalctl -u camera-box --since "HH:MM:SS"
+lines. **Fix:** bracket the known event time with `journalctl -u vcapture --since "HH:MM:SS"
 --until "HH:MM:SS"` (from the "Xs remaining" countdown you were already watching, which pins the
 attempt's timestamp precisely) rather than trusting a small `-n` tail — or grep the FULL
-unbounded journal (`journalctl -u camera-box | grep -E "..."`) when hunting a specific one-shot
+unbounded journal (`journalctl -u vcapture | grep -E "..."`) when hunting a specific one-shot
 event rather than the routine per-window noise.
 
 **For a SCRIPTED windowed read (a gate, not a human doing live verification), prefer
@@ -1329,24 +1329,24 @@ config. Any cam box (cam1, cam3, or any future box) running a ShadowCast-class o
 capture dongle that drifts off its negotiated rate self-heals identically once deployed.
 
 **GOTCHA — `recording-e2e.sh`'s cleanup can silently leave the SOURCE camera's (and/or cam2's)
-production `camera-box.service` INACTIVE after the run — the harness's own log shows no failure
+production `vcapture.service` INACTIVE after the run — the harness's own log shows no failure
 signal (#675, 2026-07-11).** Confirmed 4x in one session (cam2 twice, cam4 once, cam1 once, always
 on a box that dispatch actually used, including after a FULLY GREEN `Full-path E2E` CI run) — the
-cleanup's remote restore one-liner (`systemctl restart camera-box`) is wrapped in `2>/dev/null ||
+cleanup's remote restore one-liner (`systemctl restart vcapture`) is wrapped in `2>/dev/null ||
 true`, so any failure (ssh timeout/refused, a hiccup earlier in the same remote one-liner) is
 swallowed with zero visible signal. Manually re-running the SAME one-liner standalone succeeds
 cleanly in ~3s — so it's likely session/connection-contention-specific (suspect sshd
 `MaxStartups`/`MaxSessions` hit during a busy dispatch with many concurrent MCP/ssh sessions to
 the same box), not a broken command. **Practical rule: after ANY `recording-e2e.sh` dispatch,
-before trusting the rig is restored, run `systemctl is-active camera-box` on EVERY box the run
+before trusting the rig is restored, run `systemctl is-active vcapture` on EVERY box the run
 touched (the SOURCE camera + cam2, and cam1/cam3-6 too if `ALL_CAMBOX=1`) — do not trust the
 harness's own cleanup log.** This bit a live PR's REQUIRED CI gate (#676) purely from leftover
 state an earlier, unrelated dispatch left behind. Root cause not yet fixed — tracked on #675
 (suggested fix: an explicit post-restart `systemctl is-active` verification that fails LOUD).
 
-## GOTCHA — every cam box's `/var/log` is a fixed 50MB tmpfs; it fills in ~4-5 days and CAN crash `camera-box.service` (#679, 2026-07-11)
+## GOTCHA — every cam box's `/var/log` is a fixed 50MB tmpfs; it fills in ~4-5 days and CAN crash `vcapture.service` (#679, 2026-07-11)
 
-Live incident: cam2's `camera-box.service` was found `inactive (dead)` (SIGTERM'd, no auto-restart)
+Live incident: cam2's `vcapture.service` was found `inactive (dead)` (SIGTERM'd, no auto-restart)
 because `/var/log` (a RAM-backed `tmpfs`, 50MB, on every cam box by image design) was 100% full —
 `rsyslogd` was spamming `No space left on device`. Checking the WHOLE active fleet found
 **cam1/cam2/cam3/cam4/cam5/cam6 all at 48-50M/50M** simultaneously; cam2 was just the first to
@@ -1364,12 +1364,12 @@ cause silent, hard-to-diagnose service instability):**
 df -h /var/log   # 100%/50M used = the box is at risk NOW
 ```
 
-**Stopgap mitigation (safe, reversible, does not touch camera-box.service or its config):**
+**Stopgap mitigation (safe, reversible, does not touch vcapture.service or its config):**
 ```bash
 tail -c 500000 /var/log/syslog > /tmp/syslog_tail_backup.txt 2>/dev/null   # keep recent context
 : > /var/log/syslog
 systemctl restart rsyslog
-systemctl is-active camera-box   # confirm it wasn't already down; restart if it was
+systemctl is-active vcapture   # confirm it wasn't already down; restart if it was
 ```
 This is a STOPGAP ONLY — the tmpfs refills on the same ~4-5 day cadence until dantesync's own
 per-second PTP debug logging is throttled/leveled down (dantesync is a separate repo, tracked on

@@ -21,7 +21,7 @@ set -euo pipefail
 
 # The TRANSIENT intercom-target drop-in path (#1345). In /run (tmpfs) so a reboot auto-reverts to the
 # deployed unit's config.toml/CLI target. Overridable for a test; this default IS the single source.
-INTERCOM_TARGET_DROPIN="${INTERCOM_TARGET_DROPIN:-/run/systemd/system/camera-box.service.d/zz-intercom-target.conf}"
+INTERCOM_TARGET_DROPIN="${INTERCOM_TARGET_DROPIN:-/run/systemd/system/vcapture.service.d/zz-intercom-target.conf}"
 
 # intercom_target_dropin_set_cmds <host> [DROPIN] -> the REMOTE bash that WRITES the drop-in setting
 # `Environment=CAMERA_BOX_INTERCOM_TARGET=<host>`, `daemon-reload`s, `restart`s camera-box, then reads
@@ -43,8 +43,8 @@ intercom_target_dropin_set_cmds() {
 mkdir -p '$dropin_dir' ;
 printf '%s\n' '[Service]' 'Environment=CAMERA_BOX_INTERCOM_TARGET=$host' > '$dropin' ;
 systemctl daemon-reload ;
-systemctl restart camera-box ;
-systemctl show -p Environment --value camera-box | grep -q 'CAMERA_BOX_INTERCOM_TARGET=$host' ;
+systemctl restart vcapture ;
+systemctl show -p Environment --value vcapture | grep -q 'CAMERA_BOX_INTERCOM_TARGET=$host' ;
 SET
 }
 
@@ -59,6 +59,6 @@ intercom_target_dropin_clear_cmds() {
 rm -f '$dropin' 2>/dev/null || true ;
 rmdir '$dropin_dir' 2>/dev/null || true ;
 systemctl daemon-reload 2>/dev/null || true ;
-systemctl restart camera-box ;
+systemctl restart vcapture ;
 CLEAR
 }

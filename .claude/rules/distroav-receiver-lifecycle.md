@@ -73,7 +73,7 @@ needed** (a fix that only armed one would miss half the sender-restart shapes):
 - **`no_connections > 0` (half-open, e.g. a hard sender reboot with no graceful TCP close):** the
   #767 stale watchdog fires (genlocked + connected + silent past `GENLOCK_RECONNECT_STALE_NS`) and
   arms `reset_ndi_receiver` — the reset then runs the fresh finder. #767 is the trigger here.
-- **`no_connections == 0` (a GRACEFUL `systemctl restart camera-box` sends a clean FIN, dropping
+- **`no_connections == 0` (a GRACEFUL `systemctl restart vcapture` sends a clean FIN, dropping
   the receiver to 0):** #767 explicitly returns false for `no_connections <= 0`, and a by-URL
   receiver has no name for NDI's own internal rebind while a name-based one re-consults the poisoned
   finder — so this case has NO recovery via #767. #1096 therefore ALSO arms a fresh-finder reset
@@ -310,7 +310,7 @@ the std-only lift-compile/truth-table gate; the impure wiring is source-anchored
 `if (helper) { force_by_name_next_reset_1180 = true;` adjacency per arm, so deleting only the set is
 caught) + pwsh-mirrored in BOTH `windows-genlock*.yml`. The live receive-path cure is NOT
 offline-verifiable — confirmed only by the supervisor's post-deploy rig repro (a graceful
-`systemctl restart camera-box` on a cambox whose usb sender lands on the other port; expect strih
+`systemctl restart vcapture` on a cambox whose usb sender lands on the other port; expect strih
 `#1287 ... forcing BY-NAME` → `#1180 connect BY-NAME` → `received=` Δ>0 within ~2 stale windows).
 The `[1/8]` frozen-camera gate (pixel-hash, 2 samples) was RIGHT to fail on the live incident —
 cross-check with the `received=` Δ before calling any FROZEN a false positive.

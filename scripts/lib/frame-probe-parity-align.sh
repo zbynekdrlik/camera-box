@@ -113,7 +113,7 @@ frame_probe_align_candidate_version() {
 
 # frame_probe_align_binary_version BIN -> the camera-box version a binary reports (`BIN --version`
 # last field), "" if unreadable. Used to VERSION-GUARD the fetched probe-tools artifact via its
-# co-located camera-box-probe (frame-probe itself has no --version -- issue 1138 premise).
+# co-located vcapture-probe (frame-probe itself has no --version -- issue 1138 premise).
 frame_probe_align_binary_version() {
   local bin="$1"
   "$bin" --version 2>/dev/null | awk '{print $NF}' | head -1 || true
@@ -200,7 +200,7 @@ frame_probe_align_read_sha() {
 # candidate build), or "" (dormant NOCANDIDATE downstream). Downloads probe-tools-linux-amd64 from
 # the successful ci.yml run for THIS run's candidate COMMIT (issue 1245 -- resolved BY COMMIT via
 # frame_probe_align_candidate_sha, NEVER "newest successful run on a branch", see that function's
-# own header for why) and VERSION-GUARDS it: the artifact's co-located camera-box-probe --version
+# own header for why) and VERSION-GUARDS it: the artifact's co-located vcapture-probe --version
 # MUST equal this checkout's capture pin (the candidate) -- else the candidate's own ci.yml has not published yet, so
 # we do NOT align a stale build (self-heals once it completes), exactly like cambox_align_deploy's
 # guard. The gh-download path creates a mktemp dir with the FRAME_PROBE_ALIGN_DIST_PREFIX name so
@@ -258,12 +258,12 @@ frame_probe_align_resolve_ci_bin() {
     return 0
   fi
   chmod +x "$fp" 2>/dev/null || true
-  # VERSION-GUARD via the co-located camera-box-probe (frame-probe has no --version). Skippable for
+  # VERSION-GUARD via the co-located vcapture-probe (frame-probe has no --version). Skippable for
   # tests whose fixture has no --version.
   if [ "${FRAME_PROBE_ALIGN_SKIP_VERSION_GUARD:-0}" != "1" ]; then
-    cbp="$dir/camera-box-probe"
+    cbp="$dir/vcapture-probe"
     if [ ! -x "$cbp" ]; then
-      echo "[0/8] frame-probe parity auto-align (#1138): probe-tools artifact has no camera-box-probe to version-guard against; the [1/8] hard pin below REFUSES the run (fail-closed, issue 1235)." >&2
+      echo "[0/8] frame-probe parity auto-align (#1138): probe-tools artifact has no vcapture-probe to version-guard against; the [1/8] hard pin below REFUSES the run (fail-closed, issue 1235)." >&2
       printf ''
       return 0
     fi

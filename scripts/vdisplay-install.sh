@@ -107,7 +107,7 @@ if [[ "$BOX" =~ ^[abcdefghijklmnopqrstuvwxyz0123456789-]+$ ]] && [ -f "$HERE/med
   esac
   SERVICES=" $(vdisplay_cambox_fact "$REPO_ROOT" "$BOX" MEDIABOX_SERVICES) " || exit 2
   case "$SERVICES" in
-    *" camera-box "*) CAMBOX=yes ;;
+    *" vcapture "*) CAMBOX=yes ;;
     *" vdisplay "*) ;;
     *) die "$BOX does not declare vdisplay (MEDIABOX_SERVICES of scripts/mediabox-boxes/$BOX.env) and is no camera box" ;;
   esac

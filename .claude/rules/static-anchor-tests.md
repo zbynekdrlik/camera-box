@@ -69,7 +69,7 @@ moved, then reword your new text (or relocate it) so it no longer matches/breaks
 
 **Prevention pattern (#675) — ADD new behavior via a sourced helper, never edit the literal
 anchor line itself.** When the new logic needs to run right after an EXISTING pinned line (e.g.
-"verify camera-box came back active after `systemctl restart camera-box`"), don't touch that
+"verify camera-box came back active after `systemctl restart vcapture`"), don't touch that
 line's text at all — append a call to a NEW function in a NEW `scripts/lib/*.sh` file via command
 substitution on the line(s) immediately after it (`$(my_new_helper_cmds "label")`). The static
 anchor test suite reads ONLY `scripts/recording-e2e.sh`'s own text, never a sourced lib's — the

@@ -18,7 +18,7 @@
 
 # The TRANSIENT no-display drop-in path (#291). In /run (tmpfs) so a reboot auto-reverts to the
 # deployed --display unit. Overridable for a non-default rig; this default IS the single source.
-RIG_TEST_DROPIN="${RIG_TEST_DROPIN:-/run/systemd/system/camera-box.service.d/zz-rig-test-no-display.conf}"
+RIG_TEST_DROPIN="${RIG_TEST_DROPIN:-/run/systemd/system/vcapture.service.d/zz-rig-test-no-display.conf}"
 
 # rig_test_dropin_clear_cmds [DROPIN] -> the REMOTE bash that REMOVES the rig-test no-display drop-in
 # (and its now-empty drop-in dir) + `daemon-reload`s, so a following `systemctl restart/start

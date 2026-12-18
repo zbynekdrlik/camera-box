@@ -174,7 +174,7 @@ scripts/mediabox-dante-lease.py
 scripts/mediabox-net.sh
 scripts/mediabox-services/bkshading-relay.env
 scripts/mediabox-services/bkshading-service.env
-scripts/mediabox-services/camera-box.env
+scripts/mediabox-services/vcapture.env
 scripts/mediabox-services/dlisten.env
 scripts/mediabox-services/dsync.env
 scripts/mediabox-services/intercom-cambox.env

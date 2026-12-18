@@ -163,7 +163,7 @@ _ndi_cadence_default_sender() {
   verify="$(camera_box_verify_active_cmds "$cam (sender)")" || verify=""
   # shellcheck disable=SC2086
   timeout "$NDI_CADENCE_SSH_TIMEOUT" sshpass -p "$NDI_CADENCE_SENDER_SSH_PW" ssh $NDI_CADENCE_SSH_OPTS \
-    "$NDI_CADENCE_SENDER_SSH_USER@$cam" "systemctl restart camera-box 2>/dev/null; true
+    "$NDI_CADENCE_SENDER_SSH_USER@$cam" "systemctl restart vcapture 2>/dev/null; true
 $verify" >&2 2>&1 || return 1
   return 0
 }

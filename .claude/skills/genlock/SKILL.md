@@ -33,7 +33,7 @@ time retrying config-based transport switches; the post-event paths are on camer
 per-connection degradation to exactly ~50/60fps against the LINUX receiver only (Windows strih
 receiver clean, sender-wire capture proved 14-15ms burst pacing originates in the sender's lib).
 **Re-read (issue 1342):** that test was probably not valid, for two reasons. First,
-`camera-box.service` runs with `ProtectHome=yes`, so `/root/.ndi/` is invisible to it. Second,
+`vcapture.service` runs with `ProtectHome=yes`, so `/root/.ndi/` is invisible to it. Second,
 `"rudp":{"recv":false}` is not the SDK schema; the SDK wants `"rudp":{"recv":{"enable":false}}`.
 An `NDI_CONFIG_DIR` drop-in pointing libndi at `/etc/ndi` is how a SYSTEM service reads an NDI
 config (strih-snv's intercom-hub does). The camboxes carry none since issue 1389: they are mDNS-only
@@ -1053,7 +1053,7 @@ stale "known gap" framing (`verify-issue-still-valid.md`'s general lesson, appli
 `preflight_mv_reverify` (the sender-bounce liveness re-check after a camera's `[2/8]`/`[2b/8]`
 service→burn-unit swap) originally budgeted ~13s total (one ~3.5s check, one re-attach, a fixed 2s
 settle, one more ~3.5s check) before declaring the leg dead. TWO real CI acceptance runs failed cam1
-on this exact mechanism. A direct timed `systemctl restart camera-box` on cam1 + repeated
+on this exact mechanism. A direct timed `systemctl restart vcapture` on cam1 + repeated
 `frozen-camera-gate.py` polling against `MV NDI cam1` measured genuine recovery at **t+11.4s** — a
 real, physical NDI reconnect latency (v4l2 device re-open + USB renegotiation + NDI announce +
 strih's receiver re-discovery), not a dead camera. Widened to a 3-attempt × 6s-settle retry loop

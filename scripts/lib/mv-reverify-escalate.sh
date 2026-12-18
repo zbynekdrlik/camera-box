@@ -529,7 +529,7 @@ mv_reverify_resolve_wait() {
 
 # mv_reverify_proactive_reset BOX CAM_N [CALL_TIMEOUT] -> issue 1114 ROOT FIX (deploy-context
 # proactive receiver reset). At a burn-deploy site the strih receiver for this leg is KNOWN-STALE the
-# instant its production sender was stopped (systemctl stop camera-box) and the burn sender came up at
+# instant its production sender was stopped (systemctl stop vcapture) and the burn sender came up at
 # a NEW URL under the SAME NDI name -- the DistroAV finder still holds the dead pre-bounce URL, so a
 # pixel poll run FIRST is GUARANTEED to read "no pixel change" until something resets the receiver.
 # preflight_mv_reverify's attempt-1 therefore always fails on a bounced leg (logging the alarming

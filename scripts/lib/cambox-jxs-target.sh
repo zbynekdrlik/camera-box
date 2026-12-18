@@ -8,14 +8,14 @@
 #
 # camera-box sends its JPEG XS copy of the camera to CAMERA_BOX_JXS_TARGET (vstack:jxs/link/src/jxs_send.rs); unset =
 # NDI only. Until this lib the target lived only in a RUNTIME drop-in (/run/systemd/system/
-# camera-box.service.d/jxs.conf, `systemctl edit --runtime`): the root is read-only, and a reboot
+# vcapture.service.d/jxs.conf, `systemctl edit --runtime`): the root is read-only, and a reboot
 # reverted the camera to NDI only. Now:
 #   * the target is DERIVED from the venue fact files, never typed: the venue strih is the strih-role
 #     scripts/strih-boxes/*.env whose STRIH_CAMERAS lists the camera (the ONE camera -> venue-strih
 #     lookup of scripts/lib/remote-logging.sh, issue 1394), the address its STRIH_IP, the port the
 #     camera's N:PORT entry of its STRIH_JXS_CAMERAS (`none` = this camera stays NDI only; every PP
 #     file declares none, the PP rollout is deferred by the owner);
-#   * setup-device.sh STEP 7 writes /etc/systemd/system/camera-box.service.d/jxs.conf (the SAME name as
+#   * setup-device.sh STEP 7 writes /etc/systemd/system/vcapture.service.d/jxs.conf (the SAME name as
 #     the runtime file, so /etc masks /run) -- enable-only, the next camera-box start takes it -- and
 #     removes it on a camera its venue does not declare;
 #   * verify-device.sh (ay) grades the file, the LOADED unit environment and the RUNNING camera-box's
@@ -64,8 +64,8 @@ CAMBOX_JXS_SEND_LINES="${CAMBOX_JXS_SEND_LINES:-600}"
 # must then run with the SAME value, or (ay) FAILs the camera as hand state (fail-closed by design).
 CAMBOX_JXS_JUMBO_SET="${CAMBOX_JXS_JUMBO_SET-}"
 # The persistent drop-in and the runtime drop-in dir. Overridable so a test points them at a temp tree.
-CAMBOX_JXS_DROPIN="${CAMBOX_JXS_DROPIN:-/etc/systemd/system/camera-box.service.d/jxs.conf}"
-CAMBOX_JXS_RUNTIME_DIR="${CAMBOX_JXS_RUNTIME_DIR:-/run/systemd/system/camera-box.service.d}"
+CAMBOX_JXS_DROPIN="${CAMBOX_JXS_DROPIN:-/etc/systemd/system/vcapture.service.d/jxs.conf}"
+CAMBOX_JXS_RUNTIME_DIR="${CAMBOX_JXS_RUNTIME_DIR:-/run/systemd/system/vcapture.service.d}"
 # The /proc root the running environ is read from (a test seam).
 CAMBOX_JXS_PROC="${CAMBOX_JXS_PROC:-/proc}"
 
@@ -265,7 +265,7 @@ cambox_jxs_gather_remote_snippet() {
     "$CAMBOX_JXS_SEND_LINES"
   cat <<'REMOTE'
 if [ -e "$_cjx_dropin" ]; then _cjx_s="$(sha256sum <"$_cjx_dropin" 2>/dev/null || true)"; echo "JXS_DROPIN_SHA=${_cjx_s%% *}"; else echo "JXS_DROPIN_SHA=__ABSENT__"; fi
-if _cjx_env="$(systemctl show -p Environment --value camera-box 2>/dev/null)"; then
+if _cjx_env="$(systemctl show -p Environment --value vcapture 2>/dev/null)"; then
   echo "JXS_LOADED_READ=1"
   echo "JXS_LOADED=$(printf '%s\n' "$_cjx_env" | tr ' ' '\n' | awk -v k="$_cjx_var=" 'index($0, k) == 1 { v = substr($0, length(k) + 1) } END { print v }')"
   echo "JXS_LOADED_DGRAM=$(printf '%s\n' "$_cjx_env" | tr ' ' '\n' | awk -v k="$_cjx_dvar=" 'index($0, k) == 1 { v = substr($0, length(k) + 1) } END { print v }')"
@@ -274,7 +274,7 @@ if _cjx_env="$(systemctl show -p Environment --value camera-box 2>/dev/null)"; t
 else
   echo "JXS_LOADED_READ=0"
 fi
-_cjx_pid="$(systemctl show -p MainPID --value camera-box 2>/dev/null || true)"
+_cjx_pid="$(systemctl show -p MainPID --value vcapture 2>/dev/null || true)"
 case "$_cjx_pid" in
   "" | 0 | *[!0123456789]*)
     echo "JXS_RUNNING=__UNREAD__"; echo "JXS_RUNNING_DGRAM=__UNREAD__"
@@ -298,7 +298,7 @@ case "$_cjx_pid" in
     fi
     ;;
 esac
-_cjx_inv="$(systemctl show -p InvocationID --value camera-box 2>/dev/null || true)"
+_cjx_inv="$(systemctl show -p InvocationID --value vcapture 2>/dev/null || true)"
 case "$_cjx_inv" in
   "" | *[!0123456789abcdef]*) echo "JXS_SEND_RESEND=__UNREAD__" ;;
   *)
@@ -378,9 +378,9 @@ cambox_jxs_verdict() {
   if [ "$lread" != 1 ] || [ "$have_loaded" = 0 ]; then
     fails="${fails}FAIL: the loaded camera-box environment could not be read (systemctl show -p Environment); ${fix}${nl}"
   elif [ "$want" = none ] && [ -n "$loaded" ]; then
-    fails="${fails}FAIL: camera-box.service loads ${CAMBOX_JXS_ENV}=${loaded}, but the venue declares no JPEG XS link for this camera (hand state); ${fix}${nl}"
+    fails="${fails}FAIL: vcapture.service loads ${CAMBOX_JXS_ENV}=${loaded}, but the venue declares no JPEG XS link for this camera (hand state); ${fix}${nl}"
   elif [ "$want" != none ] && [ "$loaded" != "$want" ]; then
-    fails="${fails}FAIL: camera-box.service loads ${CAMBOX_JXS_ENV}=${loaded:-<unset>}, not ${want} -- a daemon-reload is missing or another drop-in overrides it; ${fix}${nl}"
+    fails="${fails}FAIL: vcapture.service loads ${CAMBOX_JXS_ENV}=${loaded:-<unset>}, not ${want} -- a daemon-reload is missing or another drop-in overrides it; ${fix}${nl}"
   fi
   if [ "$have_running" = 0 ] || [ -z "$running" ] || [ "$running" = __UNREAD__ ]; then
     fails="${fails}FAIL: the running camera-box's ${CAMBOX_JXS_ENV} could not be read (no running process or an unreadable /proc environ) -- read the (c) row first${nl}"
@@ -396,7 +396,7 @@ cambox_jxs_verdict() {
     if [ "$have_ldgram" = 0 ]; then
       fails="${fails}FAIL: the loaded camera-box ${CAMBOX_JXS_DGRAM_ENV} was not read (an old gather?); ${fix}${nl}"
     elif [ "$effl" != "$wantd" ]; then
-      fails="${fails}FAIL: camera-box.service loads ${CAMBOX_JXS_DGRAM_ENV}=${ldgram:-<unset>}, not ${wantd} (CAMBOX_JXS_JUMBO_SET='${CAMBOX_JXS_JUMBO_SET}' declares it -- an A/B set through the environment needs the same value here, issue 1543); ${fix}${nl}"
+      fails="${fails}FAIL: vcapture.service loads ${CAMBOX_JXS_DGRAM_ENV}=${ldgram:-<unset>}, not ${wantd} (CAMBOX_JXS_JUMBO_SET='${CAMBOX_JXS_JUMBO_SET}' declares it -- an A/B set through the environment needs the same value here, issue 1543); ${fix}${nl}"
     fi
   fi
   if [ "$have_running" = 1 ] && [ -n "$running" ] && [ "$running" != __UNREAD__ ]; then
@@ -415,7 +415,7 @@ cambox_jxs_verdict() {
       if [ "$have_lrhold" = 0 ] || [ "$have_lrcap" = 0 ]; then
         fails="${fails}FAIL: the loaded camera-box ${CAMBOX_JXS_RESEND_HOLD_ENV} / ${CAMBOX_JXS_RESEND_CAP_ENV} were not read (an old gather?); ${fix}${nl}"
       elif [ "${lrhold:-0}" != "$wanth" ] || [ "$lrcap" != "$wantc" ]; then
-        fails="${fails}FAIL: camera-box.service loads ${CAMBOX_JXS_RESEND_HOLD_ENV}=${lrhold:-<unset>} ${CAMBOX_JXS_RESEND_CAP_ENV}=${lrcap:-<unset>}, not ${wanth} ${wantc:-<unset>} (the venue strih's camera resend reserve, issue 1553); ${fix}${nl}"
+        fails="${fails}FAIL: vcapture.service loads ${CAMBOX_JXS_RESEND_HOLD_ENV}=${lrhold:-<unset>} ${CAMBOX_JXS_RESEND_CAP_ENV}=${lrcap:-<unset>}, not ${wanth} ${wantc:-<unset>} (the venue strih's camera resend reserve, issue 1553); ${fix}${nl}"
       fi
     fi
     if [ "$have_running" = 1 ] && [ -n "$running" ] && [ "$running" != __UNREAD__ ]; then
@@ -518,14 +518,14 @@ _cjx_sha() { if [ -e "$1" ]; then _cjx_s="$(sha256sum <"$1")"; echo "${_cjx_s%% 
 # __UNREAD__ (no running process).
 _cjx_running() {
   local pid var="${1:-$_cjx_var}"
-  pid="$(systemctl show -p MainPID --value camera-box 2>/dev/null || true)"
+  pid="$(systemctl show -p MainPID --value vcapture 2>/dev/null || true)"
   case "$pid" in "" | 0 | *[!0123456789]*) echo __UNREAD__; return 0 ;; esac
   [ -r "$_cjx_proc/$pid/environ" ] || { echo __UNREAD__; return 0; }
   tr '\0' '\n' <"$_cjx_proc/$pid/environ" | awk -v k="$var=" 'index($0, k) == 1 { v = substr($0, length(k) + 1); f = 1 } END { if (f) print v; else print "__NONE__" }'
 }
 _cjx_loaded() {
   local var="${1:-$_cjx_var}"
-  systemctl show -p Environment --value camera-box 2>/dev/null | tr ' ' '\n' \
+  systemctl show -p Environment --value vcapture 2>/dev/null | tr ' ' '\n' \
     | awk -v k="$var=" 'index($0, k) == 1 { v = substr($0, length(k) + 1) } END { print v }'
 }
 # issue 1543: the running datagram as camera-box reads it (unset = 1472), or __UNREAD__.
@@ -610,10 +610,10 @@ if [ "$_cjx_run0" = __UNREAD__ ]; then
 elif [ "$_cjx_rc" != 0 ]; then
   echo "FAIL: [issue 1387] camera-box NOT restarted on $_cjx_box: a step above failed, a restart would only reload the old unit" >&2
 elif [ "$_cjx_run0" != "$_cjx_wantrun" ] || [ "$_cjx_rund0" != "$_cjx_wantd" ] || { [ "$_cjx_want" != none ] && [ "$_cjx_runr0" != "$_cjx_wantr" ]; }; then
-  if systemctl restart camera-box; then
+  if systemctl restart vcapture; then
     echo "  restarted camera-box ($_cjx_run0 -> $_cjx_want) (datagram $_cjx_rund0 -> $_cjx_wantd) (resend hold+cap $_cjx_runr0 -> $_cjx_wantr)"
   else
-    echo "FAIL: [issue 1387] camera-box did not restart on $_cjx_box -- read: journalctl -u camera-box -n 30" >&2
+    echo "FAIL: [issue 1387] camera-box did not restart on $_cjx_box -- read: journalctl -u vcapture -n 30" >&2
     _cjx_rc=1
   fi
 else

@@ -13,7 +13,7 @@
 # existing pre-[4/8] rig-busy re-check stays).
 #
 # WHY (issue 1271, TWO live incidents): the check used to sit inside `[0/8] OBS pre-run state`, AFTER
-# the fleet MUTATIONS — cambox_parity_align_before_gate (issue 1202, restarts camera-box.service on
+# the fleet MUTATIONS — cambox_parity_align_before_gate (issue 1202, restarts vcapture.service on
 # the whole active cam fleet) and frame_probe_parity_align_before_gate (issue 1138, redeploys cam2's
 # painter). Run 33571774966: a broadcast started AFTER the job-start rig-busy-gate.sh passed but
 # BEFORE `[0/8]`, so the harness restarted every camera's binary while the stream box was

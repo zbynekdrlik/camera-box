@@ -22,7 +22,7 @@ paths:
   mapping).
   - The issue-792 `CAMn (30p)` blend stream is gone. The main's read-only OBS-WS read on 24.9.2026
     found 0 of the 16 NDI inputs on strih-snv + stream bound to a `(30p)` source.
-  - Setup-device STEP 7 DELETES a leftover `camera-box.service.d/publish-30p.conf`, and the old
+  - Setup-device STEP 7 DELETES a leftover `vcapture.service.d/publish-30p.conf`, and the old
     verify check `(z)` is removed. Owner ruling 24.9.2026: "ak na nic tak prosim nech maju iba jeden
     spravny".
 - **The OBS boxes and laptops query the managed OBS-box SENDERS by IP, in addition to mDNS.** mDNS
@@ -201,7 +201,7 @@ The CLI, for boxes this repo does not provision and for the issue-1389 runbook:
 
 | Receiver | Config path | Written by | Graded by |
 |---|---|---|---|
-| cambox camera-box.service (receives `STRIH-SNV (interkom)` for the cameraman preview; root, `ProtectHome=yes`) | NONE: mDNS only. The issue-1342 `/etc/ndi/ndi-config.v1.json` + `camera-box.service.d/ndi-discovery.conf` are removed | setup-device STEP 7 strips them; on a live box `--cambox-apply` | verify-device `(an)`: no `networks.ips` |
+| cambox vcapture.service (receives `STRIH-SNV (interkom)` for the cameraman preview; root, `ProtectHome=yes`) | NONE: mDNS only. The issue-1342 `/etc/ndi/ndi-config.v1.json` + `vcapture.service.d/ndi-discovery.conf` are removed | setup-device STEP 7 strips them; on a live box `--cambox-apply` | verify-device `(an)`: no `networks.ips` |
 | strih-snv OBS + bkshading-service (User=newlevel) | `~newlevel/.ndi/ndi-config.v1.json` | setup-strih step 4b | verify-strih item 34 |
 | strih-snv intercom-hub (`ProtectHome=true`) | `/etc/ndi/ndi-config.v1.json` + `intercom-hub.service.d/ndi-discovery.conf` | setup-strih step 4b (the config) + step 13 (the drop-in, with the hub; none on the stream role, issue 1439) | verify-strih item 34 |
 | Windows stream / resolume / any Windows laptop | `%ProgramData%\NDI\ndi-config.v1.json` | `scripts/ndi-discovery-laptop.ps1` (supervisor / owner) | the script's own read-back |
@@ -317,7 +317,7 @@ Receiver config only, no gate. Run it when no E2E / soak holds the rig lease
   - SongPlayer through its own session;
   - Resolume Arena (the owner's CG app, its own bundled NDI 6.1.1) holds a finder too. If the step-3
     read-back names Arena, ask the owner to restart it; never restart Arena or its AHK loop yourself.
-- **cam1 … cam7:** `systemctl restart camera-box` on each, one box at a time (the deploy's restart,
+- **cam1 … cam7:** `systemctl restart vcapture` on each, one box at a time (the deploy's restart,
   never a reboot).
   - The camera-box that starts now reads no config (the drop-in is gone), so it opens no discovery
     connection to the OBS boxes or the other camboxes.
@@ -327,7 +327,7 @@ Receiver config only, no gate. Run it when no E2E / soak holds the rig lease
 - **Per cambox** (over ssh):
   - `ss -Htnp state established '( sport = :5960 or dport = :5960 )'` must print 0 lines: no remote
     finder holds a discovery connection into camera-box, and camera-box holds none out.
-  - The `disc:recv` threads: `pid=$(systemctl show -p MainPID --value camera-box)` then
+  - The `disc:recv` threads: `pid=$(systemctl show -p MainPID --value vcapture)` then
     `grep -cx 'disc:recv' /proc/$pid/task/*/comm | awk -F: '{s+=$2} END {print s}'`. It must drop
     from 19–20. Its value with no connection is not measured yet (libndi may keep a thread per
     listener), so record the first box's count as the baseline. The `ss` line is the authoritative
@@ -343,7 +343,7 @@ Receiver config only, no gate. Run it when no E2E / soak holds the rig lease
   - any row names the NDI app still holding a cambox connection: restart it (Arena: ask the owner).
 - **Acceptance (the design):**
   - restart the strih-snv OBS, the stream OBS, SongPlayer and the cg OBS one at a time; each restart
-    aborts no camera-box: `journalctl -u camera-box --since '<t>' | grep -c 'status=6/ABRT'` = 0 on
+    aborts no camera-box: `journalctl -u vcapture --since '<t>' | grep -c 'status=6/ABRT'` = 0 on
     every box;
   - 0 aborts on cam1/cam2/cam4 over 24 h;
   - the cameraman HDMI preview on each cambox still shows `STRIH-SNV (interkom)` after its

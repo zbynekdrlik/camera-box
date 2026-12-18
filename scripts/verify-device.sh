@@ -42,7 +42,7 @@
 #
 # Checks (all must pass):
 #   (a) camera-box --version is a valid, well-formed fleet version string
-#   (b) systemctl is-active camera-box == active
+#   (b) systemctl is-active vcapture == active
 #   (c) NDI sender is streaming (journalctl emit-fps / genlock-report line), no FATAL/panic
 #   (d) dantesync running + logging (LIVENESS, #600) THEN PTP servo LOCKED + a FRESH clock offset
 #       within bound (#550/#591 -- rejects a stale boot-step "[NTP] offset:" line; a fresh
@@ -71,7 +71,7 @@
 #   (s) /var/log tmpfs is bounded against runaway growth -- /etc/logrotate.d/rsyslog has a `size`
 #       cap AND a systemd timer drop-in checks far more often than the stock daily cadence (#679;
 #       a chatty logger filled the fixed 50MB tmpfs in ~4-5 days and crashed cam2's
-#       camera-box.service). SUPERSEDED by #762 once rsyslog is genuinely purged (the (u) check
+#       vcapture.service). SUPERSEDED by #762 once rsyslog is genuinely purged (the (u) check
 #       below) -- /etc/logrotate.d/rsyslog is one of rsyslog's OWN conffiles and is removed with
 #       it, so this check passes as "N/A, superseded" on a #762-hardened box instead of FAILing
 #       on a file that can no longer exist
@@ -99,7 +99,7 @@
 #   (x2) mpv is installed AND runs (`mpv --version`) -- the #1187 lipsync-test-mode DRM/KMS
 #       playback runtime (mpv --vo=drm replaced the legacy raw-fbdev ffmpeg write, issue 1176);
 #       checked fleet-wide like (x), never cam2-only.
-#   (y) camera-box.service has the ExecStartPre device-free bake-in (drop-in wired to the helper,
+#   (y) vcapture.service has the ExecStartPre device-free bake-in (drop-in wired to the helper,
 #       helper stops the stray E2E burn UNIT + pkills the burn, never the painter) so every start
 #       frees /dev/video instead of crash-looping on "Device or resource busy" (#772).
 #   (z) [REMOVED, issue 1342] the retired secondary 30fps NDI stream; the box publishes ONE output.
@@ -195,7 +195,7 @@
 #        networks.ips at all (ROZHODNUTÉ 5879261962: an mDNS-only receiver, so no discovery connection
 #        in or out that libndi could abort camera-box on). /etc/ndi/ndi-config.v1.json, when present,
 #        lists no IP (each listed one is named) and no networks.discovery and parses as JSON; a
-#        camera-box.service.d/ndi-discovery.conf drop-in, when present, points NDI_CONFIG_DIR at /etc/ndi
+#        vcapture.service.d/ndi-discovery.conf drop-in, when present, points NDI_CONFIG_DIR at /etc/ndi
 #        (setup-device.sh STEP 7 and `ndi-discovery.sh --cambox-apply` remove both).
 #   (bb) the camera's USB-C link (issue 1452, shading#6) -- HARD FAIL: /etc/systemd/network/
 #        05-bkshading-camera.network byte-equals the shading contract's file, systemd-networkd is
@@ -270,7 +270,7 @@
 #        the venue at a joint event, scripts/lib/strih-follow.sh).
 #   (ay) the JPEG XS link target (issue 1387) -- HARD FAIL: the target its venue declares (strih.lan,
 #        issue 1569, + the camera's STRIH_JXS_CAMERAS port, or none) is the persistent drop-in
-#        camera-box.service.d/jxs.conf, the LOADED unit environment and the RUNNING camera-box's
+#        vcapture.service.d/jxs.conf, the LOADED unit environment and the RUNNING camera-box's
 #        environ; a target on a camera its venue does not declare, and a runtime (/run) drop-in that
 #        sets it, FAIL (scripts/lib/cambox-jxs-target.sh, whose --apply-program fixes a live box).
 #        Issue 1553: the camera link's resend reserve its venue strih derives (CAMERA_BOX_JXS_RESEND_HOLD_MS
@@ -589,7 +589,7 @@ dantesync_journal_fresh() {
 # --- (e) genlock.conf drop-in --------------------------------------------------------------------
 
 # genlock_dropin_fps TEXT -> the numeric value of CAMERA_BOX_GENLOCK_FPS in TEXT (the contents of
-# the camera-box.service.d/genlock.conf drop-in), "" if absent. `|| true` (per the #458 footgun:
+# the vcapture.service.d/genlock.conf drop-in), "" if absent. `|| true` (per the #458 footgun:
 # a `grep`-into-`tail`-into-`cut` pipeline with no match fails under pipefail even though `tail`/
 # `cut` both succeed on empty input) -- a bare bareword-assignment caller (`X="$(genlock_dropin_fps
 # ...)"`, as the live flow below does) must NEVER abort the whole script on a merely-missing value.
@@ -605,7 +605,7 @@ genlock_fps_matches() {
 # --- (f) cpu-affinity.conf drop-in ----------------------------------------------------------------
 
 # cpu_affinity_dropin_value TEXT -> the numeric value of CPUAffinity in TEXT (the contents of the
-# camera-box.service.d/cpu-affinity.conf drop-in), "" if absent (#289). `|| true` -- same #458
+# vcapture.service.d/cpu-affinity.conf drop-in), "" if absent (#289). `|| true` -- same #458
 # footgun as genlock_dropin_fps above (a bare-assignment caller must never abort on a merely-
 # missing value).
 cpu_affinity_dropin_value() {
@@ -827,7 +827,7 @@ rt_irq_placement_verdict() {
 # capture+emit hot path); this generous ceiling exists only to catch the pre-899 process-wide
 # `CPUSchedulingPolicy=fifo` regression, which put ~27 threads FIFO on the isolated core -- it
 # is NOT an exact-count pin (a probe/E2E burn adds one more emit thread, but the acceptance
-# gate runs against the production camera-box.service, never a burn unit).
+# gate runs against the production vcapture.service, never a burn unit).
 rt_fifo_thread_ceiling() { printf '4'; }
 
 # --- (am) bkshading-relay blast-radius ceiling + info logging (#1309) — pure verdict -------------
@@ -920,7 +920,7 @@ ndi_version_matches() {
 # --- (q) .bak cruft drift -- WARNING only, never a FAIL (#453) ----------------------------------
 # Inert `.bak` backups left behind by a manual NDI upgrade (fleet cam1/cam2/cam4:
 # /usr/lib/ndi/libndi.so.6*.bak) or a stale drop-in edit (cam1:
-# camera-box.service.d/genlock.conf.bak-30) are DEAD files -- ldconfig/systemd never load them --
+# vcapture.service.d/genlock.conf.bak-30) are DEAD files -- ldconfig/systemd never load them --
 # so they are drift to surface, not a functional defect. setup-device.sh's cleanup_bak_cruft
 # (#453) makes a fresh/re-provisioned box self-heal; this check makes the drift visible on boxes
 # provisioned BEFORE that fix landed, without failing their acceptance gate for something with
@@ -974,7 +974,7 @@ bak_cruft_names() {
 bak_cruft_report() {
   local ndi_ls="$1" dropin_ls="$2"
   bak_cruft_names "$ndi_ls" | sed 's#^#/usr/lib/ndi/#'
-  bak_cruft_names "$dropin_ls" | sed 's#^#/etc/systemd/system/camera-box.service.d/#'
+  bak_cruft_names "$dropin_ls" | sed 's#^#/etc/systemd/system/vcapture.service.d/#'
   return 0
 }
 
@@ -999,7 +999,7 @@ NAME is resolved via scripts/camera-set.sh (cam1-6), case-insensitive (CAM5 / ca
 
 Checks:
   (a) camera-box --version is a valid, well-formed fleet version string
-  (b) systemctl is-active camera-box == active
+  (b) systemctl is-active vcapture == active
   (c) NDI sender is streaming (journalctl emit-fps / genlock-report line), no FATAL/panic
   (d) dantesync PTP servo LOCKED + a FRESH clock offset within bound (#550/#591)
   (e) genlock.conf drop-in present, CAMERA_BOX_GENLOCK_FPS matches camera-set.sh's per-cam value
@@ -1096,7 +1096,7 @@ Checks:
   (ax) which strih this cambox follows (issue 1431): strih.lan resolved on the box is a strih
       box's STRIH_IP (scripts/strih-boxes/*.env), named in the OK line
   (ay) the JPEG XS link target (issue 1387): the target the venue fact files declare (or none) is the
-      persistent camera-box.service.d/jxs.conf, the loaded unit env and the running camera-box's
+      persistent vcapture.service.d/jxs.conf, the loaded unit env and the running camera-box's
       environ; no runtime drop-in sets it; issue 1553: the declared resend reserve loaded + running
       and the live 'jxs send:' resend counters ON (numbers, never a dash)
   (az) cameraman preview capped at 1080p (issue 1387): the kernel cmdline carries
@@ -1188,7 +1188,7 @@ ssh_ip() {
 
 # (a) version -------------------------------------------------------------------------------------
 rc=0
-VERSION="$(ssh_box "/usr/local/bin/camera-box --version 2>/dev/null | awk '{print \$NF}'")" || rc=$?
+VERSION="$(ssh_box "/usr/local/bin/vcapture --version 2>/dev/null | awk '{print \$NF}'")" || rc=$?
 if [ "$rc" -ne 0 ] || [ -z "$VERSION" ]; then
   fail "camera-box --version unreadable (ssh rc=$rc)"
 elif ! version_is_valid_format "$VERSION"; then
@@ -1199,21 +1199,21 @@ fi
 
 # (b) service active --------------------------------------------------------------------------
 rc=0
-SVC_STATE="$(ssh_box "systemctl is-active camera-box 2>/dev/null")" || rc=$?
+SVC_STATE="$(ssh_box "systemctl is-active vcapture 2>/dev/null")" || rc=$?
 if active_state_is_active "$SVC_STATE"; then
-  ok "camera-box.service active"
+  ok "vcapture.service active"
 else
-  fail "camera-box.service not active (state='${SVC_STATE:-<none>}', ssh rc=$rc)"
+  fail "vcapture.service not active (state='${SVC_STATE:-<none>}', ssh rc=$rc)"
 fi
 
 # (c) + (i) camera-box journal: NDI emit alive, no FATAL, capture-chroma colour -----------------
 # #694: same stale-journal-across-restart exposure #693 fixed for recording-e2e.sh's preflight --
-# `journalctl -u camera-box` spans ACROSS a service restart, so a line from a PREVIOUS process
+# `journalctl -u vcapture` spans ACROSS a service restart, so a line from a PREVIOUS process
 # instance could leak into the lookback window. Resolve the CURRENT InvocationID and scope the
 # read via the shared capture_rate_journalctl_cmd(); empty on failure falls back to the old
 # unscoped read (never silently skip the whole acceptance check).
 rc=0
-CB_INVOCATION_ID="$(ssh_box "systemctl show -p InvocationID --value camera-box 2>/dev/null" || true)"
+CB_INVOCATION_ID="$(ssh_box "systemctl show -p InvocationID --value vcapture 2>/dev/null" || true)"
 CB_JOURNAL="$(ssh_box "$(capture_rate_journalctl_cmd "$CB_INVOCATION_ID" 300)")" || rc=$?
 if [ "$rc" -ne 0 ] || [ -z "$CB_JOURNAL" ]; then
   fail "camera-box journal unreadable (ssh rc=$rc)"
@@ -1336,7 +1336,7 @@ fi
 # purged) -------------------------------------------------------------------------------------
 # Every box's /var/log is a fixed 50MB tmpfs; the stock logrotate config rotates ONLY on a weekly
 # calendar with no `size` cap, so a chatty logger (dantesync's per-second [PTP] Drift line was the
-# fleet's dominant volume driver) filled it in ~4-5 days and crashed cam2's camera-box.service
+# fleet's dominant volume driver) filled it in ~4-5 days and crashed cam2's vcapture.service
 # (2026-07-11). log_bound_verdict (scripts/lib/log-bound.sh) requires a `size` cap on
 # /etc/logrotate.d/rsyslog AND a systemd timer drop-in that checks far more often than daily.
 #
@@ -1407,7 +1407,7 @@ fi
 
 # (e) genlock.conf drop-in --------------------------------------------------------------------
 rc=0
-GL_CONF="$(ssh_box "cat /etc/systemd/system/camera-box.service.d/genlock.conf 2>/dev/null")" || rc=$?
+GL_CONF="$(ssh_box "cat /etc/systemd/system/vcapture.service.d/genlock.conf 2>/dev/null")" || rc=$?
 ACTUAL_FPS="$(genlock_dropin_fps "$GL_CONF")"
 if [ -z "$ACTUAL_FPS" ]; then
   fail "genlock.conf drop-in missing or CAMERA_BOX_GENLOCK_FPS not set (ssh rc=$rc)"
@@ -1419,7 +1419,7 @@ fi
 
 # (f) cpu-affinity.conf drop-in -----------------------------------------------------------------
 rc=0
-CA_CONF="$(ssh_box "cat /etc/systemd/system/camera-box.service.d/cpu-affinity.conf 2>/dev/null")" || rc=$?
+CA_CONF="$(ssh_box "cat /etc/systemd/system/vcapture.service.d/cpu-affinity.conf 2>/dev/null")" || rc=$?
 CA_VAL="$(cpu_affinity_dropin_value "$CA_CONF")"
 if [ -n "$CA_VAL" ]; then
   ok "cpu-affinity.conf present (CPUAffinity=$CA_VAL)"
@@ -1555,7 +1555,7 @@ if [ "$NAME_UPPER" = "CAM2" ]; then
   # baked in so a reboot can't silently regress this (see cam2_painter_no_display_dropin_content
   # in setup-device.sh).
   rc=0
-  NODISPLAY_ENV="$(ssh_box "systemctl show -p Environment --value camera-box 2>/dev/null")" || rc=$?
+  NODISPLAY_ENV="$(ssh_box "systemctl show -p Environment --value vcapture 2>/dev/null")" || rc=$?
   if [ "$rc" -eq 0 ] && grep -q 'CAMERA_BOX_NO_DISPLAY=1' <<<"$NODISPLAY_ENV"; then
     ok "camera-box permanently no-display on cam2 (#863 -- cam2-painter.service owns /dev/fb0)"
   else
@@ -1564,7 +1564,7 @@ if [ "$NAME_UPPER" = "CAM2" ]; then
 fi
 
 # (w) udev hotplug rule is burn-gated + live USB autosuspend has not drifted back to auto (#894) -
-# The fleet's OLD rule unconditionally restarted production camera-box.service on every
+# The fleet's OLD rule unconditionally restarted production vcapture.service on every
 # video4linux "add" event, stealing the device back from an in-flight E2E camera-box-burn-*.service
 # (77/NOPERM, misreported as frozen_leg on the camera). The fix (scripts/lib/udev-camera-box.sh) is
 # a guarded rule + helper script installed by setup-device.sh/create-usb-linux.sh; this check
@@ -1632,7 +1632,7 @@ for the DRM/KMS lipsync playback path (#1187)"
 fi
 
 # (y) camera-box ExecStartPre device-free bake-in (#772) -----------------------------------------
-# setup-device.sh installs a helper + a camera-box.service.d/free-capture-device.conf drop-in whose
+# setup-device.sh installs a helper + a vcapture.service.d/free-capture-device.conf drop-in whose
 # ExecStartPre frees /dev/video before every camera-box start, so a killed E2E run's stray
 # camera-box-burn-*.service can never crash-loop production on "Device or resource busy". Prove the
 # box actually has BOTH, and that the helper is burn-scoped (stops the burn UNIT, never the painter)
@@ -1643,14 +1643,14 @@ fi
 # sentinel) -- otherwise a bare `cat <missing> 2>/dev/null` exit-1 conflates the two and the
 # dedicated "is missing" message is unreachable dead code.
 yrc=0
-FREE_DEV_DROPIN="$(ssh_box "if [ -f /etc/systemd/system/camera-box.service.d/free-capture-device.conf ]; then cat /etc/systemd/system/camera-box.service.d/free-capture-device.conf; else echo __FREE_DEV_DROPIN_ABSENT__; fi")" || yrc=$?
+FREE_DEV_DROPIN="$(ssh_box "if [ -f /etc/systemd/system/vcapture.service.d/free-capture-device.conf ]; then cat /etc/systemd/system/vcapture.service.d/free-capture-device.conf; else echo __FREE_DEV_DROPIN_ABSENT__; fi")" || yrc=$?
 FREE_DEV_HELPER="$(ssh_box "cat /usr/local/bin/camera-box-free-capture-device.sh 2>/dev/null")" || true
 if [ "$yrc" -ne 0 ]; then
-  fail "could not reach the box to read camera-box.service.d/free-capture-device.conf (ssh rc=$yrc)"
+  fail "could not reach the box to read vcapture.service.d/free-capture-device.conf (ssh rc=$yrc)"
 elif [ -z "$FREE_DEV_DROPIN" ] || [ "$FREE_DEV_DROPIN" = "__FREE_DEV_DROPIN_ABSENT__" ]; then
-  fail "camera-box.service.d/free-capture-device.conf is missing -- a killed E2E run's stray capture burn will crash-loop camera-box on 'Device or resource busy' (#772)"
+  fail "vcapture.service.d/free-capture-device.conf is missing -- a killed E2E run's stray capture burn will crash-loop camera-box on 'Device or resource busy' (#772)"
 elif ! camera_box_free_device_dropin_wired "$FREE_DEV_DROPIN"; then
-  fail "camera-box.service.d/free-capture-device.conf is not wired to the ExecStartPre device-free helper (#772): $FREE_DEV_DROPIN"
+  fail "vcapture.service.d/free-capture-device.conf is not wired to the ExecStartPre device-free helper (#772): $FREE_DEV_DROPIN"
 elif ! camera_box_free_device_script_is_burn_scoped "$FREE_DEV_HELPER"; then
   fail "/usr/local/bin/camera-box-free-capture-device.sh missing or not burn-scoped -- it must stop the stray burn UNIT + pkill the burn and never touch the painter (#772)"
 else
@@ -1908,8 +1908,8 @@ fi
 ahrc=0
 RT_POL_STATE="$(ssh_box '
   haspol=0
-  grep -qE "^[[:space:]]*CPUSchedulingPolicy[[:space:]]*=" /etc/systemd/system/camera-box.service 2>/dev/null && haspol=1
-  cbpid="$(pgrep -x camera-box 2>/dev/null | head -1)"
+  grep -qE "^[[:space:]]*CPUSchedulingPolicy[[:space:]]*=" /etc/systemd/system/vcapture.service 2>/dev/null && haspol=1
+  cbpid="$(pgrep -x vcapture 2>/dev/null | head -1)"
   fifo=""
   [ -n "$cbpid" ] && fifo="$(ps -L -o class= -p "$cbpid" 2>/dev/null | awk "\$1==\"FF\"{n++} END{print n+0}")"
   printf "%s\n%s\n%s\n" "$haspol" "$fifo" "$cbpid"
@@ -1928,7 +1928,7 @@ else
     ok-config-only)
       warn "unit has no process-wide CPUSchedulingPolicy (issue 899 defect 2 fix present), but the live SCHED_FIFO thread count is unreadable (camera-box not running? pid='${RT_CBPID:-none}') -- (ah) live-thread facet incomplete; liveness is another check's job" ;;
     unit-has-process-wide-fifo)
-      fail "camera-box.service still sets a process-wide CPUSchedulingPolicy -- every thread inherits SCHED_FIFO on the isolated core (the pre-899 defect 2, ~27 threads on cam1); re-provision with the current setup-device.sh (docs/runbooks/899-realtime-isolation.md, issue 899 defect 2)" ;;
+      fail "vcapture.service still sets a process-wide CPUSchedulingPolicy -- every thread inherits SCHED_FIFO on the isolated core (the pre-899 defect 2, ~27 threads on cam1); re-provision with the current setup-device.sh (docs/runbooks/899-realtime-isolation.md, issue 899 defect 2)" ;;
     too-many-fifo-threads:*)
       fail "the live camera-box process has ${RT_POL_VERDICT#too-many-fifo-threads:} SCHED_FIFO threads (> ${RT_CEIL}) -- the process-wide FIFO policy is still in effect (pre-899 defect 2, was ~27 on cam1); only the capture+emit hot path should be FIFO (issue 899 defect 2)" ;;
     no-fifo-thread)
@@ -2548,7 +2548,7 @@ fi
 # receives only `STRIH-SNV (interkom)` (the cameraman preview), which mDNS finds; any listed host would
 # give it a TCP discovery connection whose teardown can abort camera-box inside libndi 6.3.2.
 # setup-device.sh STEP 7 (and, on a live box, `scripts/lib/ndi-discovery.sh --cambox-apply`) removes
-# the issue-1342 /etc/ndi/ndi-config.v1.json and its camera-box.service.d NDI_CONFIG_DIR drop-in. This
+# the issue-1342 /etc/ndi/ndi-config.v1.json and its vcapture.service.d NDI_CONFIG_DIR drop-in. This
 # grades both, read-only, in one ssh round trip: no config is ok; a config that lists ANY IP FAILs
 # naming it (with or without the drop-in, which would load it again), as does a networks.discovery, a
 # config that is not JSON, or a drop-in pointing NDI_CONFIG_DIR anywhere but /etc/ndi. Inserted BEFORE
@@ -2572,7 +2572,7 @@ fi
 # rollup, but it must NEVER fail this box's acceptance gate -- setup-device.sh's cleanup_bak_cruft
 # self-heals it on the box's next provisioning pass.
 drc=0
-DROPIN_LS="$(ssh_box "ls -1 /etc/systemd/system/camera-box.service.d 2>/dev/null")" || drc=$?
+DROPIN_LS="$(ssh_box "ls -1 /etc/systemd/system/vcapture.service.d 2>/dev/null")" || drc=$?
 BAK_CRUFT="$(bak_cruft_report "$NDI_LS" "$DROPIN_LS")"
 if [ "$drc" -ne 0 ]; then
   # A transient ssh failure (or a missing drop-in dir) must NOT be silently reported as "clean" --

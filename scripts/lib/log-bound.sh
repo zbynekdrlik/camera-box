@@ -11,7 +11,7 @@
 # (/etc/logrotate.d/rsyslog) rotates ONLY on a weekly calendar schedule with NO `size` cap, so a
 # chatty logger (dantesync's per-second [PTP] Drift line was the dominant driver, ~65% of the
 # fleet's volume) can fill the whole 50MB tmpfs in ~4-5 days -- well before the first weekly
-# rotation ever fires -- and crash camera-box.service when rsyslog can no longer write
+# rotation ever fires -- and crash vcapture.service when rsyslog can no longer write
 # ("No space left on device", confirmed live on cam2, 2026-07-11). A checked-only-once-a-day
 # `size` cap alone is still not enough (a chatty logger can overshoot within that day), so
 # camera-box also ships a systemd timer drop-in that runs logrotate every 15 minutes instead of

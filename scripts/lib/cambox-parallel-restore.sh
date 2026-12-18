@@ -12,7 +12,7 @@
 # for a bash trap's SEQUENTIAL per-cambox restore loop (one ssh round-trip per box, each up to
 # CLEANUP_SSH_TIMEOUT=30s) to finish every iteration before the hard kill lands. Live incident
 # (2026-07-12): cancelling an ALL_CAMBOX `recording-e2e.sh` run mid-sweep left cam3/4/5/6
-# stranded -- their `camera-box-burn-*` binaries still held `/dev/videoN`, `camera-box.service`
+# stranded -- their `camera-box-burn-*` binaries still held `/dev/videoN`, `vcapture.service`
 # crash-looping ("Device or resource busy"), and burns left ON on every strih NDI input (a
 # visible-QR risk on a live broadcast) -- while cam1/cam2 (restored outside this loop) were
 # already clean by the time the cancellation landed. Backgrounding every box's restore call
@@ -108,9 +108,9 @@ cambox_parallel_stagger() {
 # _cambox_retry_remote_cmd [painter] -> print the REMOTE bash text for a single sequential
 # recovery attempt (#715). Generic (source cam1/cam3): STOP any transient burn unit FIRST (the
 # #668 stop-before-pkill ordering -- otherwise a `Restart=on-failure` respawn races the pkill and
-# `systemctl restart camera-box` fails "Device or resource busy", the exact stranded-burn case
+# `systemctl restart vcapture` fails "Device or resource busy", the exact stranded-burn case
 # #715 targets; a `camera-box-burn-*` glob needs no per-box RUN_ID), then the #626 self-match-safe
-# anchored burn pkill, restart camera-box, poll `is-active` (bounded, the outer `timeout` caps it),
+# anchored burn pkill, restart vcapture, poll `is-active` (bounded, the outer `timeout` caps it),
 # and END with the is-active test so the ssh status reflects GENUINE camera-box recovery (the
 # caller prunes a source cam on that). For a "painter" box it ALSO restarts cam2-painter.service
 # (an extra restart the #684 FINAL pass does NOT do) but ENDS with `true`: the painter is NEVER
@@ -120,11 +120,11 @@ cambox_parallel_stagger() {
 _cambox_retry_remote_cmd() {
   if [ "${1:-}" = painter ]; then
     cat <<'CBOX715P'
-systemctl stop 'camera-box-burn-*' 2>/dev/null || true; systemctl reset-failed 'camera-box-burn-*' 2>/dev/null || true; pkill -9 -f 'camera-box-burn-[a-z0-9]' 2>/dev/null || true; pkill -x camera-box 2>/dev/null || true; sleep 1; systemctl restart camera-box 2>/dev/null || true; _cbr=0; while [ "$(systemctl is-active camera-box 2>/dev/null)" != active ] && [ $_cbr -lt 8 ]; do sleep 1; _cbr=$((_cbr+1)); done; systemctl restart cam2-painter 2>/dev/null || true; true
+systemctl stop 'camera-box-burn-*' 2>/dev/null || true; systemctl reset-failed 'camera-box-burn-*' 2>/dev/null || true; pkill -9 -f 'camera-box-burn-[a-z0-9]' 2>/dev/null || true; pkill -x vcapture 2>/dev/null || true; sleep 1; systemctl restart vcapture 2>/dev/null || true; _cbr=0; while [ "$(systemctl is-active vcapture 2>/dev/null)" != active ] && [ $_cbr -lt 8 ]; do sleep 1; _cbr=$((_cbr+1)); done; systemctl restart cam2-painter 2>/dev/null || true; true
 CBOX715P
   else
     cat <<'CBOX715G'
-systemctl stop 'camera-box-burn-*' 2>/dev/null || true; systemctl reset-failed 'camera-box-burn-*' 2>/dev/null || true; pkill -9 -f 'camera-box-burn-[a-z0-9]' 2>/dev/null || true; pkill -x camera-box 2>/dev/null || true; sleep 1; systemctl restart camera-box 2>/dev/null || true; _cbr=0; while [ "$(systemctl is-active camera-box 2>/dev/null)" != active ] && [ $_cbr -lt 8 ]; do sleep 1; _cbr=$((_cbr+1)); done; [ "$(systemctl is-active camera-box 2>/dev/null)" = active ]
+systemctl stop 'camera-box-burn-*' 2>/dev/null || true; systemctl reset-failed 'camera-box-burn-*' 2>/dev/null || true; pkill -9 -f 'camera-box-burn-[a-z0-9]' 2>/dev/null || true; pkill -x vcapture 2>/dev/null || true; sleep 1; systemctl restart vcapture 2>/dev/null || true; _cbr=0; while [ "$(systemctl is-active vcapture 2>/dev/null)" != active ] && [ $_cbr -lt 8 ]; do sleep 1; _cbr=$((_cbr+1)); done; [ "$(systemctl is-active vcapture 2>/dev/null)" = active ]
 CBOX715G
   fi
 }

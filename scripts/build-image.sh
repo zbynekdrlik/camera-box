@@ -150,16 +150,16 @@ bootstrap_rootfs() {
 install_camera_box() {
     log "Installing camera-box binary..."
     tar -xzf "$BINARY_TARBALL" -C "${WORK_DIR}/rootfs/usr/local/bin/"
-    chmod +x "${WORK_DIR}/rootfs/usr/local/bin/camera-box"
+    chmod +x "${WORK_DIR}/rootfs/usr/local/bin/vcapture"
 
     log "Installing systemd service..."
-    cp "${WORK_DIR}/rootfs/usr/local/bin/camera-box.service" \
+    cp "${WORK_DIR}/rootfs/usr/local/bin/vcapture.service" \
        "${WORK_DIR}/rootfs/etc/systemd/system/" 2>/dev/null || \
-    cp "${SCRIPT_DIR}/../systemd/camera-box.service" \
+    cp "${SCRIPT_DIR}/../systemd/vcapture.service" \
        "${WORK_DIR}/rootfs/etc/systemd/system/"
 
     # Enable services
-    chroot "${WORK_DIR}/rootfs" systemctl enable camera-box.service
+    chroot "${WORK_DIR}/rootfs" systemctl enable vcapture.service
     chroot "${WORK_DIR}/rootfs" systemctl enable avahi-daemon.service
     chroot "${WORK_DIR}/rootfs" systemctl enable ssh.service
 

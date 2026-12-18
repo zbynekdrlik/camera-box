@@ -6,7 +6,7 @@
 # scripts/grabber-stuck-alert-watchdog.sh -- #1128: fast-capture grabber STUCK alert, DEV1-SIDE.
 #
 # WHY (#1128, live 2026-08-19 on CAM1): the GENKI ShadowCast 2 grabber can free-run at ~62.5 fps
-# AND deliver persistent corrupted frames -- a state `systemctl restart camera-box` does NOT clear
+# AND deliver persistent corrupted frames -- a state `systemctl restart vcapture` does NOT clear
 # (only a USB re-enumeration does). The camera-box appliance's crate-root detector
 # (vstack:cambox/src/grabber_stuck.rs) decides this and logs the report-only marker `#1128 grabber STUCK` every
 # 5s to its journal REGARDLESS of whether the in-process re-auth is enabled -- so this state is
@@ -91,7 +91,7 @@ log() { printf '%s [grabber-stuck-alert-watchdog] %s\n' "$(date '+%Y-%m-%dT%H:%M
 probe_box() {
   local ip="$1" since_epoch remote_cmd
   since_epoch="$(( $(date +%s) - JOURNAL_WINDOW ))"
-  remote_cmd="echo PROBE_OK; journalctl -u camera-box --since \"@${since_epoch}\" --no-pager 2>/dev/null | grep -F '#1128 grabber STUCK' | tail -1"
+  remote_cmd="echo PROBE_OK; journalctl -u vcapture --since \"@${since_epoch}\" --no-pager 2>/dev/null | grep -F '#1128 grabber STUCK' | tail -1"
   sshpass -p "$CAM_PW" ssh -o StrictHostKeyChecking=no -o ConnectTimeout="$SSH_TIMEOUT" \
     -o BatchMode=no "${SSH_USER}@${ip}" "$remote_cmd" 2>/dev/null
 }

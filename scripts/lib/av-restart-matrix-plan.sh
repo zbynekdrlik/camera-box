@@ -28,7 +28,7 @@ EOF
   for k in $KINDS; do
     case "$k" in
       strih-obs) echo "  strih-obs = strih-snv ${STRIH_HOST} (strih-obs.service, the --user unit; $(strih_platform "$STRIH_HOST"))" ;;
-      cambox) echo "  cambox = ${CAMBOX} ${CAMBOX_IP} (camera-box.service)" ;;
+      cambox) echo "  cambox = ${CAMBOX} ${CAMBOX_IP} (vcapture.service)" ;;
       dantesync) echo "  dantesync = ${DANTE_NODE} ${DANTE_IP} (dsync.service; with no --dantesync-node it follows the cambox)" ;;
       stream-obs)
         if [ "$STREAM_OBS_MODE" = restart ]; then

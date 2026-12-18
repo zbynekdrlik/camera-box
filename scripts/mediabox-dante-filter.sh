@@ -45,7 +45,7 @@ SERVICES="$(python3 "$HERE/mediabox_manifest.py" --box "$BOX" --print services |
 import json, sys
 print(" ".join(s["id"] for s in json.load(sys.stdin)["services"]))')" || die "the facts of $BOX do not load (above)"
 case " $SERVICES " in
-  *" camera-box "*) die "$BOX is a cambox: it has no Dante leg" ;;
+  *" vcapture "*) die "$BOX is a cambox: it has no Dante leg" ;;
   *" obs "*) die "$BOX is an OBS box: setup-strih.sh step 13 filters its Dante leg" ;;
 esac
 FACTS="$(python3 "$HERE/mediabox_manifest.py" --box "$BOX" --print net | python3 -c '

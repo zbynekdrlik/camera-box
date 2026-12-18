@@ -33,7 +33,7 @@
 # EPROTO/DQBUF remain a "secondary observation, monitor" item on #1110). So:
 #   * emit-gate SKIPPED aggregates + uvcvideo EPROTO -> HARD FAIL (genuine emit/USB degradation).
 #     #1133 reopen: the EPROTO term counts only STEADY-STATE -71 — a -71 within +-3s of a
-#     camera-box.service / camera-box-burn-* lifecycle line is a UVC stream teardown/re-open
+#     vcapture.service / camera-box-burn-* lifecycle line is a UVC stream teardown/re-open
 #     ARTIFACT (the harness's own restart churn, one -71 per restart at the same second) and is
 #     EXCLUDED from the bar; a genuine wire fault (-71 BETWEEN restarts) still refuses. See
 #     leg_health_eproto_restart_adjacent_secs / leg_health_eproto_steady_count.
@@ -136,7 +136,7 @@ leg_health_skip_fail_threshold() { echo 8; }
 leg_health_eproto_fail_threshold() { echo 6; }
 
 # RESTART-ADJACENCY window for the EPROTO term, in seconds (#1133 reopen). A kernel uvcvideo -71
-# (EPROTO) is emitted once per camera-box.service / camera-box-burn-* stream teardown+reopen (a UVC
+# (EPROTO) is emitted once per vcapture.service / camera-box-burn-* stream teardown+reopen (a UVC
 # stream-stop/re-open ARTIFACT, not a wire fault): the reopen cam4 evidence showed one -71 at the
 # SAME second as each of nine restarts across two hours of chained runs, over_current_count 0, and
 # zero -71 in steady state. A -71 whose epoch is within +-this window of a camera-box(-burn)
@@ -201,7 +201,7 @@ leg_health_cap1s_warn_min_buckets() { echo 5; }
 # ---------------------------------------------------------------------------------------------
 
 # leg_health_journal_count_cmd INVOCATION_ID SINCE_EPOCH UNTIL_EPOCH PATTERN -> the remote command
-# that counts PATTERN occurrences in the CURRENT camera-box.service instance's journal within
+# that counts PATTERN occurrences in the CURRENT vcapture.service instance's journal within
 # [SINCE_EPOCH, UNTIL_EPOCH] (#693 _SYSTEMD_INVOCATION_ID scoping so a killed prior instance's sick
 # lines can never leak in, same freshness contract as capture_rate_window_journalctl_cmd). Falls
 # back to the unscoped `-u camera-box` form when INVOCATION_ID is empty. `grep -Ec` always prints a
@@ -212,7 +212,7 @@ leg_health_journal_count_cmd() {
     printf 'journalctl _SYSTEMD_INVOCATION_ID=%s --since=@%s --until=@%s --no-pager 2>/dev/null | grep -Ec '\''%s'\''' \
       "$invocation_id" "$since_epoch" "$until_epoch" "$pattern"
   else
-    printf 'journalctl -u camera-box --since=@%s --until=@%s --no-pager 2>/dev/null | grep -Ec '\''%s'\''' \
+    printf 'journalctl -u vcapture --since=@%s --until=@%s --no-pager 2>/dev/null | grep -Ec '\''%s'\''' \
       "$since_epoch" "$until_epoch" "$pattern"
   fi
 }
@@ -248,19 +248,19 @@ leg_health_eproto_ts_read_cmd() {
 }
 
 # leg_health_restart_ts_read_cmd SINCE_EPOCH UNTIL_EPOCH -> the remote command that reads the
-# integer-second EPOCHS of every camera-box.service / camera-box-burn-*.service systemd lifecycle
+# integer-second EPOCHS of every vcapture.service / camera-box-burn-*.service systemd lifecycle
 # line in [SINCE, UNTIL] (#1133 reopen). This is a FULL-journal read (NOT `-u 'camera-box*'`
 # scoped): a transient camera-box-burn-* unit is stopped + reset-failed after each run, so a `-u`
 # glob may no longer resolve it, but its `systemd[1]` lifecycle line survives in the full journal.
 # On the fleet's Ubuntu-noble systemd 255 the unit NAME is in the Started/Stopped message, so three
 # chained greps — (1) the systemd process signature, (2) mentions camera-box, (3) a lifecycle verb —
-# match in either field order (`Started camera-box.service …` and `camera-box.service: Deactivated
+# match in either field order (`Started vcapture.service …` and `vcapture.service: Deactivated
 # successfully.` both pass) while an APP log line (`camera-box[PID]: Started …`, not `systemd[…]:`)
 # and a foreign unit's lifecycle line are both rejected. `grep -oE '^[0-9]+'` extracts the epoch;
 # trailing `|| true` keeps a zero-match pipeline safe in the read_all compound.
 leg_health_restart_ts_read_cmd() {
   local since_epoch="${1:-}" until_epoch="${2:-}"
-  printf 'journalctl -o short-unix --since=@%s --until=@%s --no-pager 2>/dev/null | grep -E '\''systemd\[[0-9]+\]:'\'' | grep -F camera-box | grep -E '\''Started|Starting|Stopping|Stopped|Deactivated'\'' | grep -oE '\''^[0-9]+'\'' || true' \
+  printf 'journalctl -o short-unix --since=@%s --until=@%s --no-pager 2>/dev/null | grep -E '\''systemd\[[0-9]+\]:'\'' | grep -E '\''vcapture\.service|camera-box-burn-'\'' | grep -E '\''Started|Starting|Stopping|Stopped|Deactivated'\'' | grep -oE '\''^[0-9]+'\'' || true' \
     "$since_epoch" "$until_epoch"
 }
 
@@ -275,7 +275,7 @@ leg_health_cap1s_read_cmd() {
     printf 'journalctl _SYSTEMD_INVOCATION_ID=%s --since=@%s --until=@%s --no-pager 2>/dev/null | grep -E '\''%s'\'' | tail -40' \
       "$invocation_id" "$since_epoch" "$until_epoch" "$pat"
   else
-    printf 'journalctl -u camera-box --since=@%s --until=@%s --no-pager 2>/dev/null | grep -E '\''%s'\'' | tail -40' \
+    printf 'journalctl -u vcapture --since=@%s --until=@%s --no-pager 2>/dev/null | grep -E '\''%s'\'' | tail -40' \
       "$since_epoch" "$until_epoch" "$pat"
   fi
 }
@@ -293,7 +293,7 @@ leg_health_streaming_read_cmd() {
     printf 'journalctl _SYSTEMD_INVOCATION_ID=%s --since=@%s --until=@%s --no-pager 2>/dev/null | grep -E '\''%s'\'' | tail -80' \
       "$invocation_id" "$since_epoch" "$until_epoch" "$pat"
   else
-    printf 'journalctl -u camera-box --since=@%s --until=@%s --no-pager 2>/dev/null | grep -E '\''%s'\'' | tail -80' \
+    printf 'journalctl -u vcapture --since=@%s --until=@%s --no-pager 2>/dev/null | grep -E '\''%s'\'' | tail -80' \
       "$since_epoch" "$until_epoch" "$pat"
   fi
 }

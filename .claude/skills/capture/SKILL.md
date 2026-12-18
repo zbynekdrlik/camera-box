@@ -56,7 +56,7 @@ compromise) stays fully in code, reachable via an explicit env override, as a sw
 fallback (never dead code).
 
 **Live swap-test acceptance (rig-provable):** set garbage via `v4l2-ctl --set-ctrl=
-contrast=20,saturation=200` on a card, `systemctl restart camera-box`, then `v4l2-ctl --get-ctrl`
+contrast=20,saturation=200` on a card, `systemctl restart vcapture`, then `v4l2-ctl --get-ctrl`
 must show the card's own defaults with ZERO manual repair — same self-healing philosophy as the
 #150/#257 genlock lockdown. Unit-level acceptance: `vstack:av/capture/src/capture.rs`'s
 `elgato_swap_smeared_state_resets_to_manufacturer_neutral_at_open_745` (a pre-smeared FakeDevice
@@ -122,7 +122,7 @@ mismatch. See `.claude/skills/ops`'s `#663`/`#685` section for the self-heal-env
 same shared detection.
 
 **Before assuming "the code" explains a box's current control state, check for a per-host
-`camera-box.service.d/*.conf` systemd env override** (`systemctl show camera-box -p Environment`
+`vcapture.service.d/*.conf` systemd env override** (`systemctl show vcapture -p Environment`
 on the live box) — an explicit override is invisible to `git grep` (nothing in this repo writes
 one) and always wins over whatever the code's own policy would otherwise pick. See the dedicated
 GOTCHA further down this file (cam6, 2026-07-12) for a live example of a stale one.
@@ -208,7 +208,7 @@ capture chroma: u_dev=3.1 v_dev=4.7 -> colour
 capture chroma: u_dev=0.2 v_dev=0.1 -> grayscale (source likely monochrome)
 ```
 
-To check colour on a live box: `journalctl -u camera-box | grep 'capture chroma'`.
+To check colour on a live box: `journalctl -u vcapture | grep 'capture chroma'`.
 A steady `-> grayscale` while a coloured source is on-camera is the regression.
 
 **Gotcha — sampling MUST honor `stride`.** The V4L2 mmap buffer length is
@@ -279,7 +279,7 @@ and there is NO `v4l2-ctl`/`ffmpeg`/`opencv`/`python3-v4l2` installed — `apt-g
 ```bash
 mkdir -p /tmp/pylibs
 python3 -m pip install --target=/tmp/pylibs --no-warn-script-location v4l2py   # ~4.4MB, pypi reachable
-sudo systemctl stop camera-box                       # frees /dev/video0 for exclusive mmap streaming
+sudo systemctl stop vcapture                       # frees /dev/video0 for exclusive mmap streaming
 PYTHONPATH=/tmp/pylibs python3 - <<'PY'
 from v4l2py import Device
 dev = Device("/dev/video0"); dev.open()
@@ -289,7 +289,7 @@ for frame in dev:
     ...                                   # inspect bytes(frame); break after N frames
 dev.close()
 PY
-sudo systemctl start camera-box                      # ALWAYS restore before ending the session
+sudo systemctl start vcapture                      # ALWAYS restore before ending the session
 rm -rf /tmp/pylibs /tmp/<your-grab-dir>               # tmpfs is tiny — clean up your own files
 ```
 
@@ -435,7 +435,7 @@ per-model policy entry.
 ever needs a similar corrective set.**
 
 1. **Sweep ONE control at a time on the LIVE box**, reading the `capture chroma:` journal line
-   after each change (`journalctl -u camera-box -n 5 | grep 'capture chroma' | tail -1`; wait
+   after each change (`journalctl -u vcapture -n 5 | grep 'capture chroma' | tail -1`; wait
    ~6-8s between changes for a fresh sample — `CHROMA_SAMPLE_FRAMES=60` @ 60fps ≈ 1 sample/s, and
    the log line only appears on the 5s streaming report). Changing a V4L2 control via `v4l2-ctl
    -d /dev/videoN --set-ctrl=name=value` takes effect on the ALREADY-RUNNING capture immediately —
@@ -464,7 +464,7 @@ ever needs a similar corrective set.**
    this card's queried `[0,255]` range, `reference_pct=12` resolves to `round(0.12×255)=31` (1 LSB
    off the literal `32` tested live — negligible, confirmed by the post-deploy reading below).
 6. **Verify PERSISTENCE across a genuine service restart**, not just the live v4l2-ctl tweak:
-   deploy the binary, `systemctl stop/start camera-box` (or a fresh reboot), then read
+   deploy the binary, `systemctl stop/start vcapture` (or a fresh reboot), then read
    `v4l2-ctl -d /dev/video1 --list-ctrls` — the corrective set is enforced at EVERY capture open
    (same self-healing philosophy as the ShadowCast 2 COLOUR set), so it must show the corrective
    value with ZERO manual intervention. Confirmed live on both cam1 and cam6 post-deploy: fresh
@@ -555,7 +555,7 @@ against real broadcast content remains the final acceptance; if it ever looks wr
 retune `grey_world_gains`'s `damping` (currently 0.6-0.8 in practice) or revert to the
 `elgato_4k_s_corrective_controls()` V4L2 fallback (still fully in code, one env-var away).
 
-## GOTCHA — a per-host `camera-box.service.d/*.conf` systemd env override can silently smear a
+## GOTCHA — a per-host `vcapture.service.d/*.conf` systemd env override can silently smear a
 ## LITERAL control value outside any code path OR provisioning script (#729, cam6, 2026-07-12)
 
 `CAMERA_BOX_CAPTURE_CONTROLS` set via `Environment=` in a systemd drop-in ALWAYS wins over
@@ -564,15 +564,15 @@ select — this is correct, intentional behavior (an operator override should wi
 means a drop-in written by hand YEARS before a later code fix (here: pre-#456's range-aware
 resolution) can sit forever, invisible in `git grep`, silently defeating a later redesign (#729's
 zero-touch policy) that assumes "no override = the code decides". Found live: cam6 had
-`/etc/systemd/system/camera-box.service.d/capture-controls.conf` setting a literal
+`/etc/systemd/system/vcapture.service.d/capture-controls.conf` setting a literal
 `contrast=128,saturation=128` — its own comment said "Proper fix = range-aware colour in
 camera-box", i.e. it was ALREADY known to be a stopgap the day it was written, and nobody ever
 came back to remove it once #456 shipped the real fix.
 
 **When auditing/fixing ANY per-box V4L2/capture-control behavior, check
-`/etc/systemd/system/camera-box.service.d/*.conf` on the LIVE box for a leftover
+`/etc/systemd/system/vcapture.service.d/*.conf` on the LIVE box for a leftover
 `CAMERA_BOX_CAPTURE_CONTROLS` override BEFORE trusting the code's own logic to explain what's
-actually happening** — `systemctl show camera-box -p Environment` shows the fully-merged env,
+actually happening** — `systemctl show vcapture -p Environment` shows the fully-merged env,
 which is the ground truth, not `grep`-ing the repo (this override was never written by any
 provisioning script, so `git grep` finds nothing). If a stopgap override predates a later proper
 code fix and now just duplicates what the code already does correctly, remove the drop-in +

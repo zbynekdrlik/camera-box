@@ -6,7 +6,7 @@ Documentation=https://github.com/zbynekdrlik/camera-box
 After=network-online.target bkshading.service
 Wants=network-online.target
 
-# Bound any runaway restart storm (mirrors camera-box.service #828 / bkshading-relay.service).
+# Bound any runaway restart storm (mirrors vcapture.service #828 / bkshading-relay.service).
 # StartLimit* are UNIT-level directives (placing them in [Service] silently no-ops).
 StartLimitIntervalSec=300
 StartLimitBurst=20

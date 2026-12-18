@@ -96,7 +96,7 @@ Aug-5 predates the WHOLE dupe-decimation era, so ANY nonzero WARPING count durin
 is cadence damage that decorrelates lips from the continuous audio → conf collapses.
 
 **Confirm it in ONE command** (`lipsync-cross-check.sh` gained a code-side diagnostic, issue 1174):
-capture cam2's window (`journalctl -u camera-box --since … --until … | grep 'dupe-preferring
+capture cam2's window (`journalctl -u vcapture --since … --until … | grep 'dupe-preferring
 decimation' > cadence.log`) and pass `--lipsync-cadence-log cadence.log` to the SAME paired-run
 cross-check command. It prints `lipsync_cadence: verdict=CADENCE-WARP|CADENCE-CLEAN|CADENCE-UNKNOWN
 …`: WARP (warp_events>0) = emit path confirmed contributing; CLEAN (=0, ≥1 line) = emit exonerated,

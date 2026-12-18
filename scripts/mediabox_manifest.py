@@ -91,7 +91,7 @@ BOX_KEYS = ("MEDIABOX_NAME", "MEDIABOX_VENUE", "MEDIABOX_LAN_IP", "MEDIABOX_DANT
 LAN_KEYS = ("MEDIABOX_LAN_MAC", "MEDIABOX_LAN_PREFIX", "MEDIABOX_LAN_GATEWAY", "MEDIABOX_LAN_DNS")
 DANTE_KEYS = ("MEDIABOX_DANTE_VLAN", "MEDIABOX_DANTE_PREFIX")
 # services whose setup owns the box's network: such a box carries no network facts here
-OWN_NETWORK = ("camera-box", "obs")
+OWN_NETWORK = ("vcapture", "obs")
 MAC = re.compile(r"^[0-9a-f][02468ace](:[0-9a-f]{2}){5}$")
 NUMBER = re.compile(r"^[1-9][0-9]{0,3}$")
 WORD = re.compile(r"^[a-z0-9][a-z0-9-]*$")

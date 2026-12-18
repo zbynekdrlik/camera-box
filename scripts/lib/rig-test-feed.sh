@@ -33,16 +33,16 @@ RIG_TEST_FEED="${RIG_TEST_FEED:-direct}"
 RIG_DIRECT_MARKER_DEVICE="${RIG_DIRECT_MARKER_DEVICE:-hw:CARD=HID,DEV=0}"
 RIG_OPTICAL_MARKER_DEVICE="${RIG_OPTICAL_MARKER_DEVICE:-hw:CARD=PCH,DEV=3}"
 RIG_TEST_FEED_PAINTER_DROPIN="${RIG_TEST_FEED_PAINTER_DROPIN:-/etc/systemd/system/cam2-painter.service.d/zz-rig-direct-marker.conf}"
-RIG_TEST_FEED_INTERCOM_DROPIN="${RIG_TEST_FEED_INTERCOM_DROPIN:-/etc/systemd/system/camera-box.service.d/zz-rig-direct-intercom-off.conf}"
+RIG_TEST_FEED_INTERCOM_DROPIN="${RIG_TEST_FEED_INTERCOM_DROPIN:-/etc/systemd/system/vcapture.service.d/zz-rig-direct-intercom-off.conf}"
 RIG_TEST_FEED_PAINTER_DROPIN_LEGACY="${RIG_TEST_FEED_PAINTER_DROPIN_LEGACY:-/run/systemd/system/cam2-painter.service.d/zz-rig-direct-marker.conf}"
-RIG_TEST_FEED_INTERCOM_DROPIN_LEGACY="${RIG_TEST_FEED_INTERCOM_DROPIN_LEGACY:-/run/systemd/system/camera-box.service.d/zz-rig-direct-intercom-off.conf}"
+RIG_TEST_FEED_INTERCOM_DROPIN_LEGACY="${RIG_TEST_FEED_INTERCOM_DROPIN_LEGACY:-/run/systemd/system/vcapture.service.d/zz-rig-direct-intercom-off.conf}"
 # issue 1569 (owner 2.12.2026: strih-pp, which fed the program to an HDMI output, stays off): in EVENT the free
 # painter box cam2 is the PROGRAM MONITOR. Its camera-box shows the strih program NDI output on its HDMI; it sends
 # nothing to strih (cam2 is on no strih list). TEST removes this drop-in before its camera-box restart, so the
 # painter owns the HDMI again; EVENT writes it in the same verified rw window that removes the direct-feed drop-ins.
-RIG_EVENT_PROGRAM_DISPLAY_DROPIN="${RIG_EVENT_PROGRAM_DISPLAY_DROPIN:-/etc/systemd/system/camera-box.service.d/zz-event-program-display.conf}"
+RIG_EVENT_PROGRAM_DISPLAY_DROPIN="${RIG_EVENT_PROGRAM_DISPLAY_DROPIN:-/etc/systemd/system/vcapture.service.d/zz-event-program-display.conf}"
 RIG_EVENT_PROGRAM_SOURCE="${RIG_EVENT_PROGRAM_SOURCE:-STRIH-SNV (2ME PGM)}"
-RIG_EVENT_CAMERA_BOX_BIN="${RIG_EVENT_CAMERA_BOX_BIN:-/usr/local/bin/camera-box}"
+RIG_EVENT_CAMERA_BOX_BIN="${RIG_EVENT_CAMERA_BOX_BIN:-/usr/local/bin/vcapture}"
 
 # rig_event_program_display_text -> the EVENT drop-in: the provisioned cam2-no-display.conf opt-out is unset
 # (camera-box reads ANY value of CAMERA_BOX_NO_DISPLAY as "off") and camera-box runs with the program source as
@@ -252,7 +252,7 @@ rig_test_feed_intercom_dropin_cmds() {
 }
 
 # rig_test_feed_burn_setenv -> the systemd-run argument the E2E's cam2 burn camera-box needs: a transient unit
-# never reads camera-box.service's drop-ins, so in the direct feed its intercom would open the jack and the QPSK
+# never reads vcapture.service's drop-ins, so in the direct feed its intercom would open the jack and the QPSK
 # marker fails "Device or resource busy". Empty in the optical feed. Ends in a space (it prefixes the next arg).
 rig_test_feed_burn_setenv() {
   local f

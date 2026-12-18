@@ -51,7 +51,7 @@ av_matrix_default_cambox() {
 #                 restart (mv_reverify_obs_restart_linux_cmd, scripts/lib/mv-reverify-escalate.sh:
 #                 unit-installed guard, reset-failed, a BLOCKING restart so the old OBS is gone
 #                 before the health read; markers MV_REVERIFY_OBS_RESTART / _NO_UNIT / _FAILED).
-#   cambox     -- `systemctl restart camera-box` on the camera (root);
+#   cambox     -- `systemctl restart vcapture` on the camera (root);
 #   dantesync  -- `systemctl restart dsync` on the camera (root); both first echo
 #                 `AV_MATRIX_INVOCATION_BEFORE=<the unit's systemd InvocationID>` so the health read
 #                 can require a NEW process, then the outcome marker.
@@ -63,7 +63,7 @@ av_matrix_restart_remote_cmd() {
   local unit
   case "${1:-}" in
     strih-obs | stream-obs) mv_reverify_obs_restart_linux_cmd; return 0 ;;
-    cambox) unit=camera-box ;;
+    cambox) unit=vcapture ;;
     dantesync) unit=dsync ;;
     *) echo "av-restart-matrix: no remote restart for kind '${1:-}'" >&2; return 1 ;;
   esac
@@ -116,8 +116,8 @@ av_matrix_health_remote_cmd() {
       printf '%s\n' "printf 'active=%s\\n' \"\$(systemctl --user is-active strih-obs.service 2>/dev/null || true)\";"
       ;;
     cambox)
-      printf '%s\n' "printf 'active=%s\\n' \"\$(systemctl is-active camera-box 2>/dev/null || true)\";"
-      printf '%s\n' "inv=\"\$(systemctl show -p InvocationID --value camera-box 2>/dev/null || true)\"; printf 'invocation=%s\\n' \"\$inv\";"
+      printf '%s\n' "printf 'active=%s\\n' \"\$(systemctl is-active vcapture 2>/dev/null || true)\";"
+      printf '%s\n' "inv=\"\$(systemctl show -p InvocationID --value vcapture 2>/dev/null || true)\"; printf 'invocation=%s\\n' \"\$inv\";"
       printf '%s\n' "printf 'streaming=%s\\n' \"\$({ [ -n \"\$inv\" ] && journalctl _SYSTEMD_INVOCATION_ID=\"\$inv\" -o cat --no-pager 2>/dev/null | grep -c 'Streaming: '; } || true)\";"
       ;;
     *) echo "av-restart-matrix: no remote health read for kind '${1:-}'" >&2; return 1 ;;
@@ -158,7 +158,7 @@ av_matrix_ensure_running_remote_cmd() {
   local sc unit
   case "${1:-}" in
     strih-obs | stream-obs) sc="systemctl --user"; unit=strih-obs.service ;;  # stream-obs: Linux box only
-    cambox) sc="systemctl"; unit=camera-box ;;
+    cambox) sc="systemctl"; unit=vcapture ;;
     dantesync) sc="systemctl"; unit=dsync ;;
     *) echo "av-restart-matrix: no remote ensure-running for kind '${1:-}'" >&2; return 1 ;;
   esac

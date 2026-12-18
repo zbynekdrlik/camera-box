@@ -26,7 +26,7 @@ history.
 
 ## The treadmill (why the [0/8] camera-box gate refuses "for no reason")
 
-`camera-box-version-gate.sh` (#875/#1136) reads each active box's `/usr/local/bin/camera-box
+`camera-box-version-gate.sh` (#875/#1136) reads each active box's `/usr/local/bin/vcapture
 --version` and PINS it to `origin/main`'s Cargo.toml, with a `--candidate-pin` ACCEPT that passes
 only when the whole active fleet is uniformly on THIS run's candidate. **During active dev,
 `origin/main` lags `dev` by dozens of builds** (live: pin `dev.481` while the fleet ran `dev.550`),
@@ -39,7 +39,7 @@ is not a bug in the gate — it is a missing deploy step.
 
 Wired into `recording-e2e.sh` right before the `[0/8]` gate call, on the SAME node list. It reads
 each active box's version and, **only when the fleet is uniformly on ONE build != candidate (every
-active box read)**, deploys the candidate to `/usr/local/bin/camera-box` fleet-wide so the gate's
+active box read)**, deploys the candidate to `/usr/local/bin/vcapture` fleet-wide so the gate's
 own candidate-pin accept then passes. The gate is UNTOUCHED (still the single authority); the align
 is best-effort. `cambox_align_action` verdicts: `NOCANDIDATE|UNKNOWN|MIXED|NOACTIVE|OK|ALIGN` (only
 `ALIGN` deploys; `UNKNOWN` > `MIXED`; honours `CAMBOX_OFFLINE_ACK`). Mixed-between-boxes / any unread
@@ -48,8 +48,8 @@ box → NO deploy → the gate refuses exactly as before. Skipped under `CAMERA_
 
 ## THE BUILD-ORDER TRAP (cost a review round, issue 1202) — a [0/8] step CANNOT use `$PROBE_BIN_DIR`
 
-`$PROBE_BIN_DIR/camera-box` (the harness's own candidate binary) is **built/normalized at `[1/8]`,
-AFTER the `[0/8]` gate** (recording-e2e.sh: `PROBE_BIN_DIR` assigned + the CI `camera-box-probe`→
+`$PROBE_BIN_DIR/vcapture` (the harness's own candidate binary) is **built/normalized at `[1/8]`,
+AFTER the `[0/8]` gate** (recording-e2e.sh: `PROBE_BIN_DIR` assigned + the CI `vcapture-probe`→
 `camera-box` rename + the local `cargo build` all live in the `[1/8]` block). The workflow sets no
 `PROBE_BIN_DIR`/`USE_PREBUILT_PROBE_DIR` before the harness. So at `[0/8]` that path is `target/release/
 camera-box` = **STALE (a prior run's build) or ABSENT** — a `[0/8]` step that sources it silently
@@ -125,7 +125,7 @@ Key differences from the camera-box align (do NOT copy them across blindly):
   does NOT set `USE_PREBUILT_PROBE_DIR`, so `[1/8]` builds frame-probe LOCALLY on dev1 — a
   byte-different sha for the same source. Pinning against the CI artifact makes the sha compare
   EXACT (both sides = the artifact bytes) and matches what ci.yml deploy-fleet actually ships.
-- **Version-guard has no `--version` on frame-probe** — guard via the co-located `camera-box-probe
+- **Version-guard has no `--version` on frame-probe** — guard via the co-located `vcapture-probe
   --version` in the SAME probe-tools artifact == the Cargo.toml candidate; an UNRESOLVABLE candidate
   ("") REFUSES (never align blindly — the align decision keys on the SHA, so unlike camera-box an
   empty candidate would otherwise disable the guard entirely).
@@ -242,7 +242,7 @@ minute in. Before opening a release PR, put every tested box back on main:
 
 ## The version guard reads the build's commit (issue 1593, 13.12.2026)
 
-`camera-box --version` (and `camera-box-probe --version`) print `camera-box X.Y.Z+g<10 hex>` since
+`camera-box --version` (and `vcapture-probe --version`) print `camera-box X.Y.Z+g<10 hex>` since
 4b399f42fc. Both aligns' version guards read the last `--version` token, so a literal compare with the
 Cargo.toml candidate refused the candidate's own artifact (release 1.8.31 E2E 49124594286 attempt 3,
 the frame-probe align: `newest ci.yml probe build=1.8.31+g3efd322dad -- NOT deploying`). Both guards now

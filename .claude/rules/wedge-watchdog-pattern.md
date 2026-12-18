@@ -51,7 +51,7 @@ and it doesn't beat the external-watchdog approach on detection speed anyway.
    graceful in-process teardown path available — the wedged thread cannot be joined, so exiting
    from the watchdog thread (which the kernel CAN still terminate, since it isn't the stuck one) is
    the most the process can do. Recovery is external: `systemd Restart=always` where the unit has
-   it (`cam2-painter.service`, `camera-box.service`), or the calling script's own retry.
+   it (`cam2-painter.service`, `vcapture.service`), or the calling script's own retry.
 4. **Threshold sizing — always relate it to an EXISTING internal timeout on the same call path if
    one exists**, never pick a number in isolation. `#936`'s `PAINTER_WEDGE_THRESHOLD_S = 3.0` is
    ~6x `KmsPresenter::wait_flip_complete()`'s own 500ms event-poll timeout specifically so this

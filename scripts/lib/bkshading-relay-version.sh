@@ -33,7 +33,7 @@ bkshading_relay_versions_cmd() {
   bin="$(bkshading_relay_bin_path)"
   unit="/etc/systemd/system/$(bkshading_relay_unit_name)"
   # shellcheck disable=SC2016  # every $ here expands on the REMOTE box
-  printf '%s' 'cb=absent; if [ -e /usr/local/bin/camera-box ]; then cb=$(/usr/local/bin/camera-box --version 2>/dev/null) || cb=""; cb=${cb##* }; [ -n "$cb" ] || cb=unreadable; fi; echo "camera-box=$cb"; '
+  printf '%s' 'cb=absent; if [ -e /usr/local/bin/vcapture ]; then cb=$(/usr/local/bin/vcapture --version 2>/dev/null) || cb=""; cb=${cb##* }; [ -n "$cb" ] || cb=unreadable; fi; echo "camera-box=$cb"; '
   # shellcheck disable=SC2016
   printf 'rl=absent; if [ -e %s ] || [ -e %s ]; then if [ -x %s ]; then rl=$(%s --version 2>/dev/null) || rl=""; rl=${rl##* }; [ -n "$rl" ] || rl=unreadable; else rl=missing-binary; fi; fi; echo "relay=$rl";\n' \
     "$bin" "$unit" "$bin" "$bin"

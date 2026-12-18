@@ -269,7 +269,7 @@ CAMERA_SET="${CAMERA_SET:-$CAMERA_ACTIVE_SET}"
 # GENLOCK_FPS = the genlock/broadcast emit rate the harness starts the manual camera-box
 # sender at, so it wall-paces EXACTLY like the deployed camera-box service (#66). The deployed
 # cam1 gets this from the systemd drop-in
-# `/etc/systemd/system/camera-box.service.d/genlock.conf` = `CAMERA_BOX_GENLOCK_FPS=60` — cam
+# `/etc/systemd/system/vcapture.service.d/genlock.conf` = `CAMERA_BOX_GENLOCK_FPS=60` — cam
 # boxes are UNAFFECTED by the strih topology move (#459, EPIC #466): cam1 still emits 60fps NDI.
 # Topology v2 (#459, was #11 mixed 60/30): strih is now cut-to-stream only at 30fps and
 # DECIMATES that 60fps camera feed to its own 30fps canvas on ingest (the 60fps LED-wall IMAG

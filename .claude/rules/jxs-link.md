@@ -100,7 +100,7 @@ through the DistroAV output `camera_box_jxs_output` (section "Slice 3" below). i
     recovered. Now the cambox entry (`start_retrying` -> `JxsLink`) tries once at start as before;
     on a failure other than `Unsupported` (IPv6, `connect_error_retries`) a `jxs-connect` thread
     tries again every `CONNECT_RETRY` (1 s). That thread pins itself OFF the capture core first
-    (`pin_off_capture_core`: camera-box.service starts the process on core 3, and the encoder
+    (`pin_off_capture_core`: vcapture.service starts the process on core 3, and the encoder
     threads it spawns on connect start from its mask), logs a WARN on the first failure, each other
     error text once (at most 8, `RetryLog`) and `still retrying (N tries, no connect yet)` every 600
     tries (10 min), and an INFO `connected after N tries` before the usual "link ON" line. Until then
@@ -228,7 +228,7 @@ through the DistroAV output `camera_box_jxs_output` (section "Slice 3" below). i
     29.10: a 23 ms slice spread at 4 bpp, 33 ms at 6 bpp, a 162 ms backlog at 8 bpp). The pacing's
     root is now a `prio` whose `fw` filter on this mark sends the flow to an unpaced class at line
     rate (`.claude/rules/cambox-egress-pacing.md`). The mark is set in `JxsSocket::connect`, so it
-    exists only while the link is on. It needs CAP_NET_ADMIN or CAP_NET_RAW (camera-box.service
+    exists only while the link is on. It needs CAP_NET_ADMIN or CAP_NET_RAW (vcapture.service
     runs as root); a refused mark logs one WARN with the errno, and the "link ON" line reads
     `egress mark NONE: paced with NDI`. The unit test reads the capability from `CapEff`, and an
     unprivileged run must see EPERM (proof the setsockopt was attempted).
@@ -1237,7 +1237,7 @@ cameras and program together, a mixed venue is refused everywhere.
   ONE camera -> venue-strih lookup of issue 1394: `_remote_log_strih_row` (remote-logging.sh) prints a
   third field, the camera's `STRIH_JXS_CAMERAS` port (`strih_box_jxs_port_of`) or `none`.
 - setup-device resolves it right after the log sink (fail when none resolves) and STEP 7 writes
-  `/etc/systemd/system/camera-box.service.d/jxs.conf` (`[Service]` + `Environment=CAMERA_BOX_JXS_TARGET=...`)
+  `/etc/systemd/system/vcapture.service.d/jxs.conf` (`[Service]` + `Environment=CAMERA_BOX_JXS_TARGET=...`)
   next to genlock.conf, enable-only; a camera that stays NDI only gets the file REMOVED. The name equals
   the runtime file's, so `/etc` masks `/run` for the same name.
 - verify-device `(ay)` (after `(ak)`, before `(ax)`): the file byte-identical to the renderer (or absent
@@ -1912,7 +1912,7 @@ its two cores against the 33.3 ms budget. The first `offer` allocates the pictur
 
 1. On strih-snv (or dev1): `jxs-recv-probe --listen 0.0.0.0:7000 --window-s 5`.
 2. On the cambox: a RUNTIME drop-in (gone at reboot), then the deploy's restart:
-   `systemctl edit --runtime camera-box` -> `[Service]` `Environment=CAMERA_BOX_JXS_TARGET=<strih ip>:7000`.
+   `systemctl edit --runtime vcapture` -> `[Service]` `Environment=CAMERA_BOX_JXS_TARGET=<strih ip>:7000`.
    Optional in the same drop-in: `Environment=CAMERA_BOX_JXS_BPP=8` (pins 8, auto off) OR
    `Environment=CAMERA_BOX_JXS_BPP_MAX=10` (auto, default 4..=8), `Environment=CAMERA_BOX_JXS_FIFO_PRIO=50`
    (the encoder FIFO A/B) and `Environment=CAMERA_BOX_JXS_CORES=0-1` (must lie inside the
