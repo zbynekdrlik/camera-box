@@ -543,6 +543,7 @@ PROG
   printf '_cjx_rundir=%q\n_cjx_proc=%q\n_cjx_var=%q\n' "$CAMBOX_JXS_RUNTIME_DIR" "$CAMBOX_JXS_PROC" "$CAMBOX_JXS_ENV"
   printf '_cjx_dvar=%q\n_cjx_wantd=%q\n_cjx_dflt=%q\n' "$CAMBOX_JXS_DGRAM_ENV" "$d" "$CAMBOX_JXS_DGRAM_DEFAULT"
   printf '_cjx_hvar=%q\n_cjx_cvar=%q\n_cjx_wanth=%q\n_cjx_wantc=%q\n' "$CAMBOX_JXS_RESEND_HOLD_ENV" "$CAMBOX_JXS_RESEND_CAP_ENV" "$h" "$c"
+  printf '_cjx_nvar=%q\n_cjx_wantn=%q\n' "$CAMBOX_JXS_TARGET_NAME_ENV" "$n"
   printf '%s\n' "$(declare -f ro_root_mount_mode)"
   cat <<'PROG'
 _cjx_box="$(hostname 2>/dev/null || echo this cambox)"
@@ -589,6 +590,8 @@ done
 _cjx_run0="$(_cjx_running)"
 _cjx_rund0="$(_cjx_running_d)"
 _cjx_runr0="$(_cjx_running_r)"
+# issue 1599 / vstack#98: the receiving strih's name is read at the program's start, so a new name needs a restart too
+_cjx_runn0="$(_cjx_running "$_cjx_nvar")"
 _cjx_wantrun="$_cjx_want"
 [ "$_cjx_want" != none ] || _cjx_wantrun=__NONE__
 _cjx_wantr="$_cjx_wanth ${_cjx_wantc:--}"
@@ -642,9 +645,10 @@ if [ "$_cjx_run0" = __UNREAD__ ]; then
   echo "NOTE: camera-box is not running on $_cjx_box -- never started here; it takes the target at its next start"
 elif [ "$_cjx_rc" != 0 ]; then
   echo "FAIL: [issue 1387] camera-box NOT restarted on $_cjx_box: a step above failed, a restart would only reload the old unit" >&2
-elif [ "$_cjx_run0" != "$_cjx_wantrun" ] || [ "$_cjx_rund0" != "$_cjx_wantd" ] || { [ "$_cjx_want" != none ] && [ "$_cjx_runr0" != "$_cjx_wantr" ]; }; then
+elif [ "$_cjx_run0" != "$_cjx_wantrun" ] || [ "$_cjx_rund0" != "$_cjx_wantd" ] || { [ "$_cjx_want" != none ] && [ "$_cjx_runr0" != "$_cjx_wantr" ]; } ||
+  { [ "$_cjx_want" != none ] && [ "$_cjx_wantn" != none ] && [ "$_cjx_runn0" != "$_cjx_wantn" ]; }; then
   if systemctl restart vcapture; then
-    echo "  restarted camera-box ($_cjx_run0 -> $_cjx_want) (datagram $_cjx_rund0 -> $_cjx_wantd) (resend hold+cap $_cjx_runr0 -> $_cjx_wantr)"
+    echo "  restarted camera-box ($_cjx_run0 -> $_cjx_want) (datagram $_cjx_rund0 -> $_cjx_wantd) (resend hold+cap $_cjx_runr0 -> $_cjx_wantr) (target name $_cjx_runn0 -> $_cjx_wantn)"
   else
     echo "FAIL: [issue 1387] camera-box did not restart on $_cjx_box -- read: journalctl -u vcapture -n 30" >&2
     _cjx_rc=1

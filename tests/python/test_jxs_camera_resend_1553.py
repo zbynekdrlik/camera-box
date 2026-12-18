@@ -571,3 +571,19 @@ def test_the_burn_unit_resends_like_the_production_unit(tmp_path):
     for line in (f"CAMERA_BOX_JXS_TARGET={T} {HOLD}=0", f"CAMERA_BOX_JXS_TARGET={T} {HOLD}=2x", f"{HOLD}=27"):
         r = _burn_setenv(tmp_path, line)
         assert "RESEND" not in r.stdout.rsplit("[", 1)[1], (line, r.stdout)
+
+
+def test_apply_restarts_a_camera_whose_running_program_lacks_the_strih_name_and_only_once(tmp_path):
+    # issue 1599 / vstack#98: vcapture reads CAMERA_BOX_JXS_TARGET_NAME at its start; the PP cameras kept running
+    # without it after the drop-in was written (18.12.2026), so the apply restarts on the name alone too
+    box = _box(tmp_path, etc=_content(T, "", "27"), running=[TGT, f"{HOLD}=27", f"{CAP}=64"], live=LIVE_ON)
+    prog = build(f'. "{CAMBOX_LIB}"\ncambox_jxs_apply_program "$1" "$2" "$3" "$4"', T, "", "27", "strih-snv",
+                 env=box["env"])
+    r = run_text(box, prog, strict="set -euo pipefail", **box["fake"])
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "(target name __NONE__ -> strih-snv)" in r.stdout, r.stdout
+    assert "CAMERA_BOX_JXS_TARGET_NAME=strih-snv" in pathlib.Path(box["env"]["CAMBOX_JXS_DROPIN"]).read_text()
+    (box["state"] / "log").write_text("")
+    r = run_text(box, prog, strict="set -euo pipefail", **box["fake"])
+    assert r.returncode == 0 and "already runs the declared target -- not restarted" in r.stdout, r.stdout + r.stderr
+    assert not any(ln.startswith("systemctl restart") for ln in log(box))
