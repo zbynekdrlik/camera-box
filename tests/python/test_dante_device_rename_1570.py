@@ -27,9 +27,11 @@ HEADER = ("# ~/.camera-box/dante-input.toml -- written by camera-box setup-strih
 
 
 def _toml(name, margin=True, extra=""):
+    # issue 1553 (18.12.2026): stream-pp carries the +10 ms dsg resend reserve, strih-pp does not
+    rb = "22.041666" if name.startswith("stream") else "12.041666"
     return (HEADER + "\n\n" + 'name = "%s"\n' % name + 'iface = "enp5s0f1.70"\nnetwork_rate = 96000\n'
             'rx = ["Program L", "Program R"]\narc_port = 4440\ncmc_port = 8800\nflows_port = 4455\n'
-            "network_latency_ms = 1.0\nreceive_buffer_ms = 12.041666\n" + ("rx_stamp_margin_ms = 10.0\n" if margin else "")
+            "network_latency_ms = 1.0\nreceive_buffer_ms = %s\n" % rb + ("rx_stamp_margin_ms = 10.0\n" if margin else "")
             + extra + '\n[[subscribe]]\nrx = 1\ntx_channel = "STREAM master L"\ntx_device = "dsg"\n\n'
             '[[subscribe]]\nrx = 2\ntx_channel = "STREAM master R"\ntx_device = "dsg"\n')
 
