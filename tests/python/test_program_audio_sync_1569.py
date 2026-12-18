@@ -325,7 +325,9 @@ def _hub_fed_strih_pp(tmp_path, sync):
                      ("STRIH_PROGRAM_AUDIO_INPUT=ASIO zvuk\n", "STRIH_PROGRAM_AUDIO_INPUT=none\n"),
                      ("STRIH_DANTE_RX_STAMP_MARGIN_MS=10\n", "STRIH_DANTE_RX_STAMP_MARGIN_MS=none\n"),
                      ("STRIH_DANTE_NETWORK_LATENCY_MS=1\n", "STRIH_DANTE_NETWORK_LATENCY_MS=none\n"),
-                     ("STRIH_DANTE_RECEIVE_BUFFER_MS=12.041666\n", "STRIH_DANTE_RECEIVE_BUFFER_MS=none\n")):
+                     ("STRIH_DANTE_RECEIVE_BUFFER_MS=12.041666\n", "STRIH_DANTE_RECEIVE_BUFFER_MS=none\n"),
+                     # issue 1553 (18.12.2026): strih-pp asks dsg again; no program device = no resend link
+                     ("STRIH_DANTE_RESEND_FROM=dsg\n", "STRIH_DANTE_RESEND_FROM=none\n")):
         assert t.count(old) == 1, old
         t = t.replace(old, new)
     p.write_text(t)

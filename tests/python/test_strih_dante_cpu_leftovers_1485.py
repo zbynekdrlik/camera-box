@@ -169,7 +169,9 @@ def _install(tmp_path, box, root_env):
     site = tmp_path / "site.conf"
     site.write_text("RX1=Program L|foh-tx|MASTER-L\nRX2=Program R|foh-tx|MASTER-R\n")
     pin = tmp_path / "pin"
-    pin.write_text("OBS_RELEASE_DSTACK_VERSION=v0.6.19\nINTERCOM_RELEASE_DSTACK_VERSION=v0.6.19\n")
+    # the intercom pin below dstack v0.6.23 keeps the PTP right off (strih_dante_ptp_all_ready); the obs pin carries
+    # the resend receiver (v0.6.264+), which strih-pp's resend link to dsg needs (issue 1553, 18.12.2026)
+    pin.write_text("OBS_RELEASE_DSTACK_VERSION=v0.6.298\nINTERCOM_RELEASE_DSTACK_VERSION=v0.6.19\n")
     env = dict(root_env, STRIH_DANTE_INPUT_TOML=str(tmp_path / "home" / ".camera-box" / "dante-input.toml"),
                STRIH_DANTE_INPUT_IFACE="enp7s0.70", STRIH_DANTE_INPUT_SITE_FILE=str(site),
                STRIH_DANTE_PTP_OBS_PIN=str(pin), STRIH_DANTE_PTP_INTERCOM_PIN=str(pin))
