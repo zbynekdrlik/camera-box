@@ -144,7 +144,16 @@ fn version_from_output_reads_the_vcapture_name_1599() {
             &format!(r#"camera_box_version_from_version_output "$(printf '{line}\n')""#),
             &[],
         );
-        assert_eq!(out.trim(), line.split_whitespace().nth(1).unwrap().split('+').next().unwrap(), "{line}");
+        assert_eq!(
+            out.trim(),
+            line.split_whitespace()
+                .nth(1)
+                .unwrap()
+                .split('+')
+                .next()
+                .unwrap(),
+            "{line}"
+        );
     }
 }
 

@@ -645,9 +645,7 @@ fn event_mode_stops_via_pidfile_restores_display() {
     // never fully stopped — it was reconfigured to no-display — so a plain `start` would not revert).
     // Assert the FULL removal command + the same effective Environment check TEST uses (symmetric).
     assert!(
-        p.contains(
-            "rm -f \"/run/systemd/system/vcapture.service.d/zz-rig-test-no-display.conf\""
-        ),
+        p.contains("rm -f \"/run/systemd/system/vcapture.service.d/zz-rig-test-no-display.conf\""),
         "#291: EVENT mode must remove the transient no-display drop-in installed by TEST mode. \
          Got:\n{p}"
     );

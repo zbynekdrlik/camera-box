@@ -453,10 +453,7 @@ fn release_yml_runs_on_a_tag_push_and_as_a_reusable_workflow() {
         rel.contains("tag_name: ${{ inputs.tag || github.ref_name }}"),
         "{rel}"
     );
-    assert!(
-        rel.contains("vcapture-linux-amd64.tar.gz.sha256"),
-        "{rel}"
-    );
+    assert!(rel.contains("vcapture-linux-amd64.tar.gz.sha256"), "{rel}");
     assert!(rel.contains("softprops/action-gh-release@v2"), "{rel}");
     // only the per-merge release takes Latest, never a re-issued tag pushed by hand
     assert!(
