@@ -604,3 +604,21 @@ def test_bad_network_facts_are_refused(tmp_path, text, needle):
 def test_a_box_with_its_own_network_path_carries_no_network_facts(tmp_path, service):
     text = NETBOX.replace("MEDIABOX_SERVICES=", f"MEDIABOX_SERVICES={service} ")
     refused(fact_root(tmp_path, services={service: CAPTURE}, boxes={"box1": text}), "has its own network path")
+
+
+# ---- issue 1614 / 1553: the owner's power exceptions of a box --------------------------------------------
+def test_only_stream_pp_carries_a_power_exception_and_it_is_the_amd_graphics(facts):
+    _, boxes = facts
+    assert {n: b["power_exceptions"] for n, b in boxes.items() if b["power_exceptions"]} == {"stream-pp": ["amd-gpu-auto"]}
+    out = subprocess.run([sys.executable, str(SCRIPTS / "mediabox_manifest.py"), "--box", "stream-pp", "--print", "rig-awake"],
+                         capture_output=True, text=True, check=True).stdout
+    assert out.splitlines()[-1] == "AMD_GPU_LEVEL=auto"
+    snv = subprocess.run([sys.executable, str(SCRIPTS / "mediabox_manifest.py"), "--box", "stream-snv", "--print", "rig-awake"],
+                         capture_output=True, text=True, check=True).stdout
+    assert all(line.startswith("#") for line in snv.splitlines())
+
+
+@pytest.mark.parametrize("value", ["cpu-cstates", "", "amd-gpu-auto amd-gpu-auto"])
+def test_an_exception_rig_awake_does_not_know_is_refused(tmp_path, value):
+    root = fact_root(tmp_path, boxes={"box1": BOX + f"MEDIABOX_POWER_EXCEPTIONS={value}\n"})
+    refused(root, "MEDIABOX_POWER_EXCEPTIONS")

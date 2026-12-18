@@ -90,6 +90,10 @@ SERVICE_KEYS = (
 BOX_KEYS = ("MEDIABOX_NAME", "MEDIABOX_VENUE", "MEDIABOX_LAN_IP", "MEDIABOX_DANTE_IP", "MEDIABOX_SERVICES")
 LAN_KEYS = ("MEDIABOX_LAN_MAC", "MEDIABOX_LAN_PREFIX", "MEDIABOX_LAN_GATEWAY", "MEDIABOX_LAN_DNS")
 DANTE_KEYS = ("MEDIABOX_DANTE_VLAN", "MEDIABOX_DANTE_PREFIX")
+# issue 1614: nothing on a rig box saves power unless the OWNER named an exception for that box. Optional; each
+# word one exception rig-awake knows (scripts/rig-awake.sh reads them from /etc/rig-awake.conf).
+POWER_KEYS = ("MEDIABOX_POWER_EXCEPTIONS",)
+POWER_EXCEPTIONS = {"amd-gpu-auto": "AMD_GPU_LEVEL=auto"}   # owner 18.12.2026 for stream-pp (issue 1553)
 # services whose setup owns the box's network: such a box carries no network facts here
 OWN_NETWORK = ("vcapture", "obs")
 MAC = re.compile(r"^[0-9a-f][02468ace](:[0-9a-f]{2}){5}$")
@@ -336,10 +340,17 @@ def load_net(path, values, ip, dante, problems):
 
 def load_box(path):
     """One scripts/mediabox-boxes/<name>.env -> the box dict (raises FactError)."""
-    values, problems = parse_env(path, BOX_KEYS, (LAN_KEYS, DANTE_KEYS))
+    values, problems = parse_env(path, BOX_KEYS, (LAN_KEYS, DANTE_KEYS, POWER_KEYS))
     if problems:
         raise FactError(problems)
     name = values["MEDIABOX_NAME"]
+    power = values.get("MEDIABOX_POWER_EXCEPTIONS", "").split()
+    for word in power:
+        if word not in POWER_EXCEPTIONS:
+            problems.append(f"{path}: MEDIABOX_POWER_EXCEPTIONS {word!r} is no exception rig-awake knows "
+                            f"({' '.join(sorted(POWER_EXCEPTIONS))})")
+    if "MEDIABOX_POWER_EXCEPTIONS" in values and (not power or len(set(power)) != len(power)):
+        problems.append(f"{path}: MEDIABOX_POWER_EXCEPTIONS must name each exception once, or be left out")
     if name != path.stem:
         problems.append(f"{path}: MEDIABOX_NAME {name!r} is not the file's name {path.stem!r}")
     if not WORD.match(name):
@@ -369,7 +380,7 @@ def load_box(path):
     if problems:
         raise FactError(problems)
     return {"name": name, "venue": values["MEDIABOX_VENUE"], "lan_ip": ip, "dante_ip": dante,
-            "services": services, "net": net}
+            "services": services, "net": net, "power_exceptions": power}
 
 
 def load_facts(root):
@@ -458,6 +469,13 @@ def manifest(name, services, boxes):
     }
 
 
+def rig_awake_conf(box):
+    """/etc/rig-awake.conf of BOX (issue 1614): a header and one line per owner exception; no line = no exception."""
+    lines = ["# /etc/rig-awake.conf -- written by camera-box from scripts/mediabox-boxes/%s.env (issue 1614)" % box["name"],
+             "# Only the owner names an exception; an empty file = nothing on this box saves power."]
+    return "\n".join(lines + [POWER_EXCEPTIONS[w] for w in box["power_exceptions"]]) + "\n"
+
+
 def identity(name, boxes):
     """The machine identity file of box NAME (contract v2 section 2): its rig name, venue and every
     address the facts give it on the rig's networks (the LAN, and the Dante side when it is fixed),
@@ -509,7 +527,7 @@ def main(argv=None):
     group.add_argument("--all-dir")
     group.add_argument("--check", action="store_true")
     ap.add_argument("--out-dir")
-    ap.add_argument("--print", choices=("services", "machine", "net"))
+    ap.add_argument("--print", choices=("services", "machine", "net", "rig-awake"))
     args = ap.parse_args(argv)
     if args.box is None and (args.out_dir or args.print):
         print("mediabox-manifest: --out-dir / --print go with --box", file=sys.stderr)
@@ -535,6 +553,8 @@ def main(argv=None):
             sys.stdout.write(render(manifest(args.box, services, boxes)))
         elif args.print == "machine":
             sys.stdout.write(render(identity(args.box, boxes)))
+        elif args.print == "rig-awake":
+            sys.stdout.write(rig_awake_conf(boxes[args.box]))
         elif args.print == "net":
             if boxes[args.box]["net"] is None:
                 print(f"mediabox-manifest: {args.box} carries no network facts ({LAN_KEYS[0]} ...)", file=sys.stderr)

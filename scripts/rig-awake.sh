@@ -30,6 +30,20 @@ set -euo pipefail
 
 SYS="${RIG_AWAKE_SYS:-/sys}"
 CPU="$SYS/devices/system/cpu"
+# The owner's exceptions for THIS box (scripts/mediabox-boxes/<box>.env MEDIABOX_POWER_EXCEPTIONS, written here by
+# scripts/lib/mediabox-status.sh). One today: AMD_GPU_LEVEL=auto (stream-pp, owner 18.12.2026, issue 1553: its APU
+# shares 20 W, a GPU forced high starved the CPU and the USB rig card missed packets). No file = no exception.
+CONF="${RIG_AWAKE_CONF:-/etc/rig-awake.conf}"
+AMD_GPU_LEVEL=high
+if [ -r "$CONF" ]; then
+  while IFS= read -r line; do
+    case "$line" in
+      '' | '#'*) ;;
+      AMD_GPU_LEVEL=auto) AMD_GPU_LEVEL=auto ;;
+      *) echo "rig-awake: $CONF: '$line' is no exception rig-awake knows -- ignored, nothing saves power" >&2 ;;
+    esac
+  done <"$CONF"
+fi
 shopt -s nullglob
 
 rd() { cat "$1" 2>/dev/null || true; }
@@ -108,7 +122,7 @@ apply() {
   for f in "$SYS"/class/nvme/nvme*/power/pm_qos_latency_tolerance_us; do put 0 "$f"; done
   put 0 "$SYS/module/snd_hda_intel/parameters/power_save"
   for f in "$SYS"/class/drm/card*/gt/gt*; do put "$(rd "$f/rps_max_freq_mhz")" "$f/rps_min_freq_mhz"; done
-  for f in "$SYS"/class/drm/card*/device/power_dpm_force_performance_level; do put high "$f"; done
+  for f in "$SYS"/class/drm/card*/device/power_dpm_force_performance_level; do put "$AMD_GPU_LEVEL" "$f"; done
   for f in $(wifi); do
     iw dev "$f" set power_save off || echo "rig-awake: Wi-Fi power saving of $f could not be switched off" >&2
   done
@@ -167,7 +181,7 @@ check() {
   for f in "$SYS"/class/drm/card*/gt/gt*; do
     [ ! -e "$f/rps_min_freq_mhz" ] || want "$(rd "$f/rps_max_freq_mhz")" "the Intel graphics minimum clock" "$f/rps_min_freq_mhz"
   done
-  want high "the AMD graphics performance level" "$SYS"/class/drm/card*/device/power_dpm_force_performance_level
+  want "$AMD_GPU_LEVEL" "the AMD graphics performance level" "$SYS"/class/drm/card*/device/power_dpm_force_performance_level
   for f in $(wifi); do
     [[ "$(iw dev "$f" get power_save 2>&1)" == *"Power save: off"* ]] || bad "Wi-Fi power saving of $f is not off"
   done
@@ -175,6 +189,7 @@ check() {
   p=("$CPU"/cpu[0-9]*/cpufreq)
   f="${links} PCIe links"
   [ "$unread" = 0 ] || f="the PCIe links only by the boot run"
+  [ "$AMD_GPU_LEVEL" = high ] || f="${f}; the owner's exception: AMD graphics on auto"
   echo "rig-awake: OK nothing can sleep (${#p[@]} core clocks at maximum, ${states} idle states and ${f} checked)"
 }
 

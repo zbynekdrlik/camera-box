@@ -57,9 +57,10 @@ def sysfs(tmp_path):
     return s
 
 
-def _run(sysfs, verb):
+def _run(sysfs, verb, conf=None):
     return subprocess.run(["bash", str(SCRIPT), verb], capture_output=True, text=True, timeout=60,
-                          env={"PATH": f"{sysfs.parent}/bin:/usr/bin:/bin", "RIG_AWAKE_SYS": str(sysfs)})
+                          env={"PATH": f"{sysfs.parent}/bin:/usr/bin:/bin", "RIG_AWAKE_SYS": str(sysfs),
+                               "RIG_AWAKE_CONF": str(conf or sysfs.parent / "no-rig-awake.conf")})
 
 
 def test_the_check_names_every_saving_a_box_comes_with(sysfs):
@@ -156,3 +157,36 @@ def test_the_plain_halt_stays_like_a_bios_with_c_states_off(sysfs):
     (s / "devices/system/cpu/cpu0/cpuidle/state1/disable").write_text("1\n")
     r = _run(s, "check")
     assert r.returncode == 1 and "C1" in r.stdout, r.stdout
+
+
+
+# --- the owner's exception (issue 1553: stream-pp's AMD graphics on auto, owner 18.12.2026) ----------------
+
+GPU = "class/drm/card1/device/power_dpm_force_performance_level"
+
+
+def test_without_an_exception_the_amd_graphics_is_forced_high(sysfs):
+    r = _run(sysfs, "apply")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert (sysfs / GPU).read_text().strip() == "high" and "exception" not in r.stdout
+
+
+def test_the_owners_exception_leaves_the_amd_graphics_on_auto_and_the_check_says_so(sysfs, tmp_path):
+    conf = tmp_path / "rig-awake.conf"
+    conf.write_text("# written by camera-box\nAMD_GPU_LEVEL=auto\n")
+    _w(sysfs / GPU, "high")
+    r = _run(sysfs, "apply", conf)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert (sysfs / GPU).read_text().strip() == "auto"
+    assert "the owner's exception: AMD graphics on auto" in r.stdout
+    _w(sysfs / GPU, "high")
+    r = _run(sysfs, "check", conf)
+    assert r.returncode == 1 and "the AMD graphics performance level is not 'auto'" in r.stdout, r.stdout
+
+
+def test_an_unknown_line_is_named_and_never_lets_anything_save_power(sysfs, tmp_path):
+    conf = tmp_path / "rig-awake.conf"
+    conf.write_text("CPU_CSTATES=on\n")
+    r = _run(sysfs, "apply", conf)
+    assert r.returncode == 0 and (sysfs / GPU).read_text().strip() == "high", r.stdout + r.stderr
+    assert "'CPU_CSTATES=on' is no exception rig-awake knows" in r.stderr
