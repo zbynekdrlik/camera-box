@@ -448,7 +448,7 @@ fn test_mode_frees_fb0_via_no_display_dropin_not_full_stop() {
 fn test_mode_keeps_camera_box_capturing_and_emitting() {
     let p = painter_launch();
     assert!(
-        p.contains("is-active camera-box"),
+        p.contains("is-active vcapture"),
         "#291: TEST mode must verify camera-box is STILL active (capture+emit must keep running). \
          Got:\n{p}"
     );
@@ -661,7 +661,7 @@ fn event_mode_stops_via_pidfile_restores_display() {
          with TEST, not a `systemctl cat` that could false-pass on the base unit). Got:\n{p}"
     );
     assert!(
-        p.contains("is-active camera-box") && p.contains("not active after restart"),
+        p.contains("is-active vcapture") && p.contains("not active after restart"),
         "#247: EVENT mode must verify the camera-box service is active (fail loud otherwise)"
     );
     assert!(

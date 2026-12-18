@@ -1173,9 +1173,9 @@ fn setup_device_takes_its_nic_values_from_dstacks_standard_1577() {
     }
 }
 
-/// Issue 1539 + 1599: the capture program discards a full receive queue packet by packet, and its limit
-/// covers a queue of exactly this size. The program lives in vstack, whose test holds the limit to the
-/// number written there, so the queue the boxes get and that number must stay the same.
+/// Issue 1539 + 1599: the boxes keep one receive queue size. It was sized for the capture program's own
+/// intercom receiver; since vstack v1.9.7 vcapture has no in-program intercom (the intercom-cambox service
+/// receives), so the pin of that receiver's limit is gone and the size itself stays.
 #[test]
 fn the_receive_queue_size_is_the_one_the_pinned_program_covers_1539() {
     let sizes: Vec<String> = read_script()
@@ -1184,15 +1184,8 @@ fn the_receive_queue_size_is_the_one_the_pinned_program_covers_1539() {
         .map(str::to_string)
         .collect();
     assert_eq!(sizes, ["1048576"], "{SCRIPT}: one net.core.rmem_default");
-
-    let receiver = vstack::cambox("src/intercom/receiver.rs");
-    let covered: Vec<String> = receiver
-        .lines()
-        .filter_map(|l| l.trim().strip_prefix("let queue_bytes: usize = "))
-        .map(|v| v.trim_end_matches(';').replace('_', ""))
-        .collect();
-    assert_eq!(
-        covered, sizes,
-        "the queue the pinned program's limit covers"
+    assert!(
+        !vstack::cambox("src/lib.rs").contains("pub mod intercom"),
+        "vcapture of the pin carries no in-program intercom any more (vstack v1.9.7)"
     );
 }
