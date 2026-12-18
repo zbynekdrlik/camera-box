@@ -98,8 +98,10 @@ def test_stream_snv_takes_the_10_ms_reserve_and_moves_its_audio_offset_not_its_p
     # 123 - 10: the audio plays 10 ms later; + 34 = the strih camera pin's added frame (issue 1553, comment 7553152348)
     assert f["STRIH_PROGRAM_AUDIO_SYNC_MS"] == "147"
     assert f["STRIH_JXS_PROGRAM_PIN_MS"] == "893"              # whole frames, phase kept (issue 1482)
-    for box in ("strih-snv", "strih-pp", "stream-pp"):
+    for box in ("strih-snv", "strih-pp"):
         assert _facts(box)["STRIH_DANTE_RECEIVE_BUFFER_MS"] == "12.041666", box
+    # issue 1553 (18.12.2026): stream-pp takes the same +10 ms reserve for dsg's resends
+    assert _facts("stream-pp")["STRIH_DANTE_RECEIVE_BUFFER_MS"] == "22.041666"
 
 
 def test_the_expected_dante_latency_follows_the_new_term():
