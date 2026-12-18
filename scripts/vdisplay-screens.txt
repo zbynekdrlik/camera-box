@@ -12,8 +12,9 @@
 #   cpus       housekeeping (every camera box: never the capture core or the capture-IRQ core) | all | a list
 #   bandwidth  full | preview
 #
-# mediabox-besiedka-snv: its sound is dstack's dlisten (vstack issue 76, owner 15.12.2026). Never turn it on here.
-mediabox-besiedka-snv | HDMI-A-1 | STRIH-SNV (2ME PGM) | off | 0,1 | full
+# mediabox-besiedka-snv: its sound comes over NDI through vdisplay on the HDMI PCM (owner 18.12.2026, vstack#51); dlisten
+# played it 15.-18.12.2026 (vstack issue 76) and is off on the box.
+mediabox-besiedka-snv | HDMI-A-1 | STRIH-SNV (2ME PGM) | plughw:CARD=PCH,DEV=3 | 0,1 | full
 cam1 | auto | STRIH-PP (2ME PGM) | off | housekeeping | full
 cam2 | auto | STRIH-SNV (2ME PGM) | off | housekeeping | full
 cam3 | auto | STRIH-SNV (2ME PGM) | off | housekeeping | full

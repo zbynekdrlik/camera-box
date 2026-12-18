@@ -99,7 +99,8 @@ def test_the_box_kinds_the_ticket_names(facts):
     for strih in ("strih-snv", "strih-pp"):
         for sid in ("intercom-hub", "strih-tally", "bkshading-service"):
             assert sid in boxes[strih]["services"], (strih, sid)
-    assert boxes["mediabox-besiedka-snv"]["services"] == ["vdisplay", "dlisten", "dsync", "mediabox-status"]
+    # owner 18.12.2026 (vstack#51): besiedka's sound comes over NDI through vdisplay, no dlisten any more
+    assert boxes["mediabox-besiedka-snv"]["services"] == ["vdisplay", "dsync", "mediabox-status"]
 
 
 def strih_loaded(box, *keys):
@@ -498,11 +499,7 @@ def test_status_url_names_only_a_contract_status(facts):
     assert strih["bkshading-service"]["status_url"] == f"http://{STRIH_SNV}:8770/api/status"
     besiedka = {s["id"]: s for s in M.manifest("mediabox-besiedka-snv", services, boxes)["services"]}
     assert besiedka["vdisplay"]["status_url"] == "http://10.77.9.27:8790/api/status"
-    # dstack's dlisten (its project installs it; the facts only declare it, issue 1598)
-    assert besiedka["dlisten"] == {
-        "id": "dlisten", "app": "dlisten", "units": ["dlisten.service"], "user": None,
-        "status_url": "http://10.77.9.27:8711/api/status", "probe_url": "http://10.77.9.27:8711/api/status",
-        "version": {"from": "status"}}
+    assert "dlisten" not in besiedka   # owner 18.12.2026: the sound over NDI through vdisplay (vstack#51)
 
 
 # ---- `MEDIABOX_LAN_IP=strih-fact`: an OBS box's address lives only in its strih fact (issue 1584's rule)

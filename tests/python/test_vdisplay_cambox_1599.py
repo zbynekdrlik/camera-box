@@ -524,7 +524,8 @@ def test_no_real_camera_box_is_switched_on_and_every_one_has_a_row():
         venue = {"snv": "STRIH-SNV (2ME PGM)", "pp": "STRIH-PP (2ME PGM)"}[boxes[name]["venue"]]
         assert src == venue and bw == "full"
         assert (cpus == "housekeeping") == (name in CAMS)
-        assert name in CAMS or (conn, audio) == ("HDMI-A-1", "off"), "dlisten plays the besiedka's sound"
+        # owner 18.12.2026 (vstack#51): besiedka's sound comes over NDI on its HDMI PCM, no dlisten any more
+        assert name in CAMS or (conn, audio) == ("HDMI-A-1", "plughw:CARD=PCH,DEV=3"), "besiedka plays the NDI sound"
 
 
 @pytest.mark.parametrize("rows,want", [
