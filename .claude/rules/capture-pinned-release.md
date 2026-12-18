@@ -24,7 +24,7 @@ and installs it. A capture bug is a vstack issue, never a change here.
 - **The E2E builds nothing:** `[1/8]` and loopback-e2e.sh fetch the pinned probe tools into
   `target/release`. A release without one of `CAPTURE_PROBE_TOOLS`, or a camera program without the
   JPEG XS encoder, is refused.
-- **Two versions, on purpose:** `vcapture --version` is vstack's (`1.9.9+g3849079e2e`); this repo's
+- **Two versions, on purpose:** `vcapture --version` is vstack's (`1.9.12+gc76e4e9d5c`); this repo's
   release, its tag and `mediabox-status` keep the root `Cargo.toml` version. Never compare the two.
 - **Who grades the fleet:** the version gate's main pin, the two [0/8] aligns, `--candidate-pin` and the
   rig pin gate read the capture pin. No pin file, or an unreadable one, is UNKNOWN: refused.
