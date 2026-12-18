@@ -383,9 +383,7 @@ else
 fi
 if WHY="$(obs_box_step_applies 13)"; then
   if strih_dlisten_declared; then
-    strih_dlisten_grade "http://127.0.0.1:8711/api/status"   # intercom#85: dlisten plays the vestibule, not the hub
-  else
-    strih_intercom_hub_hdmi_leg_grade "http://${WS_HOST}:8790/api/state"   # issue 1424: the hub's HDMI audio legs
+    strih_dlisten_grade "http://127.0.0.1:8711/api/status"   # intercom#85: dlisten plays the vestibule (hub >= v1.9.68 has no HDMI leg)
   fi
   strih_intercom_hub_alsa_leg_grade "http://${WS_HOST}:8790/api/state"   # issue 1438: the cutters' card, opened through ALSA
 fi

@@ -126,11 +126,12 @@ def test_strih_pp_declares_dlisten_and_strih_snv_does_not():
         assert r.stdout.strip() == want, (box, r.stdout, r.stderr)
 
 
-def test_verify_item9_grades_dlisten_instead_of_the_hub_leg_on_a_dlisten_box():
+def test_verify_item9_grades_dlisten_and_no_hub_hdmi_leg():
+    """intercom v1.9.68 has no vestibule HDMI leg: item 9 grades dlisten where a box declares it, and the
+    hub's HDMI-leg grade is gone (it read `vestibule.hdmi`, which the hub no longer has)."""
     v = VERIFY.read_text()
     assert v.count('. "${HERE}/lib/strih-dlisten-grade.sh"') == 1
-    i = v.index('if strih_dlisten_declared; then')
-    g = v.index('strih_dlisten_grade "http://127.0.0.1:8711/api/status"', i)
-    e = v.index("else", g)
-    h = v.index('strih_intercom_hub_hdmi_leg_grade "http://${WS_HOST}:8790/api/state"', e)
-    assert i < g < e < h < v.index("fi", h)
+    i = v.index('  if strih_dlisten_declared; then\n    strih_dlisten_grade "http://127.0.0.1:8711/api/status"')
+    assert v.index('if WHY="$(obs_box_step_applies 13)"; then') < i < v.index("strih_intercom_hub_alsa_leg_grade")
+    assert "hdmi_leg_grade" not in v
+    assert "hdmi_leg_grade" not in (REPO / "scripts" / "lib" / "strih-intercom-hub-unit.sh").read_text()

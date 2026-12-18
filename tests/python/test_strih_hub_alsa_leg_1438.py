@@ -134,5 +134,5 @@ def test_verify_item_9_calls_the_grade_in_place_of_the_minifuse_note():
     item9 = v[v.index("# 9) program audio"):v.index("# 9b)")]
     assert item9.count('strih_intercom_hub_alsa_leg_grade "http://${WS_HOST}:8790/api/state"') == 1
     assert "talkback: MiniFuse" not in item9
-    assert item9.index("strih_intercom_hub_hdmi_leg_grade") \
+    assert item9.index("strih_dlisten_grade") \
         < item9.index("strih_intercom_hub_alsa_leg_grade") < item9.index("strih_vban_leg_grade")
