@@ -62,6 +62,13 @@ _e2e_load_scp() {
     -o ConnectTimeout=10 -o LogLevel=ERROR "$2" "$3"
 }
 
+# _e2e_load_kill_text PIDFILE -> the box-side lines that end a load's session: TERM the group (the loops
+# print their totals on it), wait up to 10 s for the group to end, then KILL what is left. A loop that
+# outlives its TERM (seen under heavy parallel load, dcontroller#259) never outlives the stop.
+_e2e_load_kill_text() {
+  printf 'p="$(cat %q 2>/dev/null || true)"; if [ -n "$p" ]; then kill -- "-$p" 2>/dev/null || true; for _i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do kill -0 -- "-$p" 2>/dev/null || break; sleep 0.5; done; kill -KILL -- "-$p" 2>/dev/null || true; fi\n' "$1"
+}
+
 # _e2e_load_start_text DIR NAME SECS WORD... -> the box-side lines that start WORD... detached in its own
 # session under nice + timeout SECS+60 (the pidfile holds the session leader: the stop kills the group).
 _e2e_load_start_text() {
@@ -178,13 +185,14 @@ e2e_production_load_stop() {
   while read -r kind name host; do
     case "$kind" in
       cam)
-        out="$(printf 'p="$(cat %q 2>/dev/null || true)"; [ -z "$p" ] || kill -- "-$p" 2>/dev/null || true; sleep 1; tail -n 1 %q 2>/dev/null; rm -f %q %q\n' \
-          "$cam_dir/e2e-load-display.pid" "$cam_dir/e2e-load-display.log" "$cam_dir/e2e-load-display.pid" "$cam_dir/ndi-recv-probe" \
+        out="$( { _e2e_load_kill_text "$cam_dir/e2e-load-display.pid"
+                  printf 'tail -n 1 %q 2>/dev/null; rm -f %q %q\n' \
+          "$cam_dir/e2e-load-display.log" "$cam_dir/e2e-load-display.pid" "$cam_dir/ndi-recv-probe"; } \
           | _e2e_load_ssh "${CAM_PW:-}" "root@${host}" 2>&1)" || out="(no answer)"
         printf '%s monitor: %s\n' "$name" "$out" >> "$report" ;;
       stream)
         out="$( { for n in phones shading; do
-                    printf 'p="$(cat %q 2>/dev/null || true)"; [ -z "$p" ] || kill -- "-$p" 2>/dev/null || true\n' "$st_dir/e2e-load-$n.pid"
+                    _e2e_load_kill_text "$st_dir/e2e-load-$n.pid"
                   done
                   printf 'sleep 1; for n in phones shading; do grep -ah "^$n:" %q/e2e-load-$n.log 2>/dev/null; rm -f %q/e2e-load-$n.pid %q/e2e-load-$n.sh; done; true\n' "$st_dir" "$st_dir" "$st_dir"
                 } | _e2e_load_ssh "${STREAM_PW:-}" "${STREAM_USER:-newlevel}@${name}" 2>&1)" || out="(no answer)"
