@@ -403,7 +403,7 @@ def test_the_old_camera_box_must_be_gone_before_the_service_starts(tmp_path):
     r = box.switch("service", ["cam-old-stays"])
     assert r.returncode == 4 and f"the old camera-box process {old} has not gone" in r.stderr, r.stderr
     assert not [c for c in box.calls() if c.startswith(f"systemctl start {SVC}")]
-    assert f"held camera-box[{old}]" in r.stderr, "the holder is named"
+    assert f"held vcapture[{old}]" in r.stderr, "the holder is named"
     assert box.root() == "ro"
     _never_two_owners(box)
 
