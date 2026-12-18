@@ -694,8 +694,8 @@ fn setup_device_wires_per_box_gain_table() {
     );
     assert_eq!(
         out.trim(),
-        "75 79 / 80 94",
-        "cam1-4 = Mic 75/PCM 79, cam5-7 = Mic 80/PCM 94 (owner's per-box table)"
+        "75 100 / 80 100",
+        "cam1-4 = Mic 75, cam5-7 = Mic 80 (owner's per-box mic table); PCM 100 on every box (intercom#96, owner's go 17.12.2026)"
     );
 }
 
