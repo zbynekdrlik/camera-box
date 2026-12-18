@@ -653,7 +653,7 @@ def _ci_steps(tmp_path, boxes):
     for name in ("lib", "camera-set.sh"):
         (tree / "scripts" / name).symlink_to(SCRIPTS / name)
     (tree / "rig-fleet.txt").write_text("cam6:a test ack\n")
-    for d, f in (("dist", "camera-box"), ("dist-probe", "frame-probe")):
+    for d, f in (("dist", "vcapture"), ("dist-probe", "frame-probe")):
         (tree / d).mkdir()
         (tree / d / f).write_text("#!/bin/sh\necho camera-box 9.9.9\n")
     log = tmp_path / "calls"
@@ -670,9 +670,9 @@ def _ci_steps(tmp_path, boxes):
 def test_ci_deploys_every_camera_once_in_both_layouts(layout, tmp_path):
     name, boxes = layout
     calls = _ci_steps(tmp_path, boxes)
-    home = "--binary dist/camera-box --frame-probe dist-probe/frame-probe"
+    home = "--binary dist/vcapture --frame-probe dist-probe/frame-probe"
     if name == "separate":
-        assert calls == [f"[cam2 cam3 cam5] {home}", "[] --binary dist/camera-box --venue pp"]
+        assert calls == [f"[cam2 cam3 cam5] {home}", "[] --binary dist/vcapture --venue pp"]
     else:  # cam6 is acked offline in this tree, JOINT_OFF is on no strih; no other venue lists a camera
         assert "cam6" in JOINT_CAMS
         assert calls == [f"[{' '.join(c for c in JOINT_CAMS if c != 'cam6')}] {home}"]

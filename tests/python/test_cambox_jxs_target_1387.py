@@ -161,7 +161,7 @@ def test_target_shape():
 # --- the drop-in (setup-device STEP 7) ---------------------------------------------------------------
 
 def test_dropin_install_writes_rewrites_and_removes(tmp_path):
-    path = tmp_path / "etc/systemd/system/camera-box.service.d/jxs.conf"
+    path = tmp_path / "etc/systemd/system/vcapture.service.d/jxs.conf"
     r = _bash('cambox_jxs_dropin_install "$1" "$2"', str(tmp_path), "10.77.9.202:7003")
     assert r.returncode == 0, r.stderr
     text = path.read_text()
@@ -187,7 +187,7 @@ def test_setup_device_resolves_after_the_log_sink_and_writes_in_step7_before_its
     step7 = s[s.index("# STEP 7: Create systemd service"):s.index("# STEP 8")]
     call = step7.index('cambox_jxs_dropin_install "" "$CAMBOX_JXS_TARGET"')
     assert call < step7.index("systemctl daemon-reload", call), "the drop-in lands before STEP 7's reload"
-    assert "systemctl restart camera-box" not in step7 and "systemctl start camera-box" not in step7
+    assert "systemctl restart vcapture" not in step7 and "systemctl start vcapture" not in step7
     assert re.search(r'(?m)^\. "\$HERE/lib/cambox-jxs-target\.sh"', s)
 
 
@@ -230,7 +230,7 @@ elif args[:3] == ["show", "-p", "Environment"]:
     print(env + (f" CAMERA_BOX_JXS_TARGET={t}" if t else ""))
 elif args[:1] == ["daemon-reload"] and not os.environ.get("FAKE_DAEMON_RELOAD_RC"):
     open(os.path.join(st, "loaded"), "w").write(loaded_from_dropins() + "\n")
-elif args[:2] == ["restart", "camera-box"]:
+elif args[:2] == ["restart", "vcapture"]:
     pid = read("mainpid", "0")
     t = read("loaded")
     env = b"NDI_RUNTIME_DIR_V6=/usr/lib/ndi\0CAMERA_BOX_GENLOCK_FPS=60\0"
@@ -280,8 +280,8 @@ def box_env_min(box):
     return {"PATH": str(box["stub"]), "FAKE_STATE": str(box["state"]), **box["fake"]}
 
 
-def _content(t):
-    return build(f'. "{LIB}"\nprintf "%s\\n" "$(cambox_jxs_dropin_content "$1")"', t)
+def _content(t, n="none"):
+    return build(f'. "{LIB}"\nprintf "%s\\n" "$(cambox_jxs_dropin_content "$1" "" "" "$2")"', t, n)
 
 
 def _program(box, t):
@@ -343,7 +343,7 @@ def test_ay_fails_a_loaded_unit_that_differs_from_the_file(tmp_path):
     box = _box(tmp_path, etc=_content("10.77.9.202:7003"), running="10.77.9.202:7003")
     (box["state"] / "loaded").write_text("10.77.9.202:7000\n")
     v = _verdict(_gather(box), "10.77.9.202:7003")
-    assert v.startswith("FAIL: camera-box.service loads CAMERA_BOX_JXS_TARGET=10.77.9.202:7000, not 10.77.9.202:7003")
+    assert v.startswith("FAIL: vcapture.service loads CAMERA_BOX_JXS_TARGET=10.77.9.202:7000, not 10.77.9.202:7003")
     assert v.count("FAIL:") == 1, v
 
 
@@ -363,7 +363,8 @@ def test_verify_device_documents_places_and_runs_ay(tmp_path):
     block = s[ay:s.find("\n# (", ay + 10)]
     assert "fail " in block and 'warn "' not in block
     assert re.search(r'(?m)^\. "\$HERE/lib/cambox-jxs-target\.sh"', s)
-    box = _box(tmp_path, etc=_content("strih.lan:7003"), running="strih.lan:7003")  # issue 1569
+    # issue 1599 (vstack#98): the verify block wants cam3's receiving strih by name in the drop-in
+    box = _box(tmp_path, etc=_content("strih.lan:7003", "strih-snv"), running="strih.lan:7003")  # issue 1569
     canned = _gather(box)
     prelude = ('ok() { echo "OK $1"; }\nfail() { echo "FAIL $1"; }\n'
                'ssh_box() { printf "%s" "$AY_BLOCK"; return "${AY_RC:-0}"; }\nCAMERA_NAME=cam3\n')
@@ -415,7 +416,7 @@ def test_apply_restarts_camera_box_after_the_close_only_on_a_different_target(tm
     assert r.returncode == 0, r.stdout + r.stderr
     lines = log(box)
     ro = index(lines, "mount -o remount,ro /")
-    restart = index(lines, "systemctl restart camera-box", ro)
+    restart = index(lines, "systemctl restart vcapture", ro)
     assert index(lines, "systemctl daemon-reload", ro) < restart
     assert starts_on_rw(lines) == [] and root(box) == "ro"
     assert "restarted camera-box (10.77.9.202:7000 -> 10.77.9.202:7005)" in r.stdout
@@ -428,7 +429,7 @@ def test_apply_takes_a_hand_target_off_a_none_camera_without_a_window(tmp_path):
     assert r.returncode == 0, r.stdout + r.stderr
     lines = log(box)
     assert not any(ln.startswith("mount") for ln in lines), lines
-    assert index(lines, "systemctl daemon-reload") < index(lines, "systemctl restart camera-box")
+    assert index(lines, "systemctl daemon-reload") < index(lines, "systemctl restart vcapture")
     assert _verdict(_gather(box), "none") == "ok\n"
 
 
@@ -517,3 +518,27 @@ def test_the_cli_prints_the_target_and_the_program():
     assert r.returncode == 0 and r.stdout == "none\n", "no venue lists cam9 (issue 1569)"
     r = subprocess.run(["bash", str(LIB), "--target", "camx"], capture_output=True, text=True, timeout=60)
     assert r.returncode != 0 and r.stdout == ""
+
+
+# --- issue 1599 / vstack#98: the receiving strih by its rig name -------------------------------------------
+
+def test_every_camera_with_a_target_names_its_venue_strih_and_a_none_camera_names_nothing():
+    for f in sorted((REPO / "scripts" / "strih-boxes").glob("*.env")):
+        text = f.read_text()
+        if "STRIH_ROLE=strih" not in text:
+            continue
+        cams = re.search(r"^STRIH_CAMERAS=(.*)$", text, re.M).group(1).split()
+        for n in cams:
+            t = build(f'. "{LIB}"\ncambox_jxs_target "$1"', f"cam{n}").strip()
+            name = build(f'. "{LIB}"\ncambox_jxs_target_name "$1"', f"cam{n}").strip()
+            assert name == ("none" if t == "none" else f.stem), (f.stem, n, t, name)
+
+
+def test_the_name_is_one_line_after_the_target_and_none_adds_nothing():
+    plain = _content("strih.lan:7003")
+    named = _content("strih.lan:7003", "strih-snv")
+    assert named.splitlines() == plain.splitlines()[:3] + ["Environment=CAMERA_BOX_JXS_TARGET_NAME=strih-snv"] \
+        + plain.splitlines()[3:]
+    bad = subprocess.run(["bash", "-c", f'. "{LIB}"; cambox_jxs_dropin_content strih.lan:7003 "" "" "Strih SNV"'],
+                         capture_output=True, text=True)
+    assert bad.returncode == 1 and bad.stdout == ""

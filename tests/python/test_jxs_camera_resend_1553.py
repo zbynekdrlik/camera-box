@@ -313,8 +313,8 @@ def test_the_cli_prints_the_reserve_and_the_program_carries_it():
 
 # --- the drop-in ------------------------------------------------------------------------------------------------
 
-def _content(t, d="", h=""):
-    return build(f'. "{CAMBOX_LIB}"\nprintf "%s\\n" "$(cambox_jxs_dropin_content "$1" "$2" "$3")"', t, d, h)
+def _content(t, d="", h="", n="none"):
+    return build(f'. "{CAMBOX_LIB}"\nprintf "%s\\n" "$(cambox_jxs_dropin_content "$1" "$2" "$3" "$4")"', t, d, h, n)
 
 
 def test_a_camera_with_a_reserve_gets_exactly_the_two_resend_lines():
@@ -353,7 +353,7 @@ def test_dropin_install_writes_the_resend_lines(tmp_path):
 _INVOCATION = r'''
 import os, sys
 st = os.environ["FAKE_STATE"]
-if sys.argv[1:] == ["show", "-p", "InvocationID", "--value", "camera-box"]:
+if sys.argv[1:] == ["show", "-p", "InvocationID", "--value", "vcapture"]:
     p = os.path.join(st, "invocation")
     print(open(p).read().strip() if os.path.exists(p) else "")
     sys.exit(0)
@@ -484,12 +484,12 @@ def test_the_ay_block_runs_with_the_live_counters_of_a_real_venue_camera(tmp_pat
     block = s[ay:s.find("\n# (", ay + 10)]
     prelude = ('ok() { echo "OK $1"; }\nfail() { echo "FAIL $1"; }\n'
                'ssh_box() { printf "%s" "$AY_BLOCK"; return "${AY_RC:-0}"; }\n' f"CAMERA_NAME=cam{n}\n")
-    on = _box(tmp_path / "on", etc=_content(t, "", "27"), running=[f"CAMERA_BOX_JXS_TARGET={t}", f"{HOLD}=27",
+    on = _box(tmp_path / "on", etc=_content(t, "", "27", box_name), running=[f"CAMERA_BOX_JXS_TARGET={t}", f"{HOLD}=27",
                                                                    f"{CAP}=64"], live=LIVE_ON)
     r = jumbo._bash(prelude + block, env={"AY_BLOCK": jumbo._gather(on)})
     assert r.returncode == 0 and r.stdout.startswith(f"OK JPEG XS link target {t}"), r.stdout + r.stderr
     assert "resend hold 27 ms, live counters on" in r.stdout, r.stdout
-    off = _box(tmp_path / "off", etc=_content(t, "", "27"), running=[f"CAMERA_BOX_JXS_TARGET={t}", f"{HOLD}=27",
+    off = _box(tmp_path / "off", etc=_content(t, "", "27", box_name), running=[f"CAMERA_BOX_JXS_TARGET={t}", f"{HOLD}=27",
                                                                      f"{CAP}=64"], live=LIVE_OFF)
     r = jumbo._bash(prelude + block, env={"AY_BLOCK": jumbo._gather(off)})
     assert r.stdout.startswith("FAIL JPEG XS link target:") and "does NOT resend" in r.stdout, r.stdout
@@ -508,7 +508,7 @@ def test_apply_puts_a_running_camera_on_the_resend_after_the_close_and_is_idempo
     assert "resend hold+cap 27 64 (camera-box runs 0 -)" in r.stdout, r.stdout
     lines = log(box)
     ro = index(lines, "mount -o remount,ro /")
-    restart = index(lines, "systemctl restart camera-box", ro)
+    restart = index(lines, "systemctl restart vcapture", ro)
     assert index(lines, "systemctl daemon-reload", ro) < restart
     assert starts_on_rw(lines) == [] and root(box) == "ro"
     assert f"restarted camera-box ({T} -> {T}) (datagram 1472 -> 1472) (resend hold+cap 0 - -> 27 64)" in r.stdout

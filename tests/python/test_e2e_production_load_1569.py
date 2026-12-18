@@ -335,7 +335,7 @@ def test_the_e2e_takes_its_tools_from_the_pin_and_builds_nothing():
     block = s[s.index('echo "[1/8] the pinned capture release'):]
     block = block[:block.index("\nfi\n")]
     assert 'capture_release_fetch "$HERE/.." probe "$PROBE_BIN_DIR" || exit 1' in block
-    assert 'capture_release_check_binary "$HERE/.." "$PROBE_BIN_DIR/camera-box" || exit 1' in block
+    assert 'capture_release_check_binary "$HERE/.." "$PROBE_BIN_DIR/vcapture" || exit 1' in block
 
 
 

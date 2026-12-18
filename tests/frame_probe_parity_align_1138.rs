@@ -373,11 +373,11 @@ frame_probe_parity_align_before_gate "cam2=root@10.0.0.2"
 
 #[test]
 fn orchestrator_version_guard_refuses_a_non_candidate_artifact() {
-    // A probe-tools artifact whose co-located camera-box-probe reports a DIFFERENT version than the
+    // A probe-tools artifact whose co-located vcapture-probe reports a DIFFERENT version than the
     // candidate (the candidate's own ci.yml is not published yet) must NOT deploy a stale painter.
     let art = tempfile::tempdir().expect("tempdir");
     fs::write(art.path().join("frame-probe"), b"STALE-FRAME-PROBE\n").unwrap();
-    let cbp = art.path().join("camera-box-probe");
+    let cbp = art.path().join("vcapture-probe");
     fs::write(
         &cbp,
         "#!/usr/bin/env bash\necho 'camera-box 1.7.0-dev.999'\n",
@@ -412,11 +412,11 @@ frame_probe_parity_align_before_gate "cam2=root@10.0.0.2"
 #[test]
 fn orchestrator_version_guard_refuses_an_unresolvable_candidate() {
     // review 1138 (🟡-2): an UNRESOLVABLE candidate version ("") must REFUSE, not pass vacuously
-    // ("" == ""). Artifact present + a camera-box-probe that reports NO version, candidate forced
+    // ("" == ""). Artifact present + a vcapture-probe that reports NO version, candidate forced
     // empty (blank override + a nonexistent Cargo.toml) => the guard must refuse (no deploy).
     let art = tempfile::tempdir().expect("tempdir");
     fs::write(art.path().join("frame-probe"), b"X\n").unwrap();
-    let cbp = art.path().join("camera-box-probe");
+    let cbp = art.path().join("vcapture-probe");
     fs::write(&cbp, "#!/usr/bin/env bash\nexit 0\n").unwrap(); // prints no version
     use std::os::unix::fs::PermissionsExt;
     let mut perm = fs::metadata(&cbp).unwrap().permissions();

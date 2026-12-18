@@ -1,5 +1,5 @@
 //! #828 item 2 — the fleet preflight must name the PHYSICAL cause "no capture card present"
-//! instead of the generic "camera-box.service is <state>, not active" when that is detectable.
+//! instead of the generic "vcapture.service is <state>, not active" when that is detectable.
 //!
 //! Detected binary-independently from the box's own `/dev/video*` nodes (the issue's own repro
 //! signal: `ls /dev/video*` -> "No such file or directory"): the remote gather reports a

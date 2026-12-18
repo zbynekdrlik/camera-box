@@ -15,7 +15,7 @@ from test_rig_mode_relay_rc_1407 import _run as run_mode  # noqa: E402
 
 FEED = REPO / "scripts" / "lib" / "rig-test-feed.sh"
 RIG = REPO / "scripts" / "rig-mode.sh"
-RIG_REL = "etc/systemd/system/camera-box.service.d/zz-rig-direct-intercom-off.conf"
+RIG_REL = "etc/systemd/system/vcapture.service.d/zz-rig-direct-intercom-off.conf"
 SVC = "intercom-cambox.service"
 
 

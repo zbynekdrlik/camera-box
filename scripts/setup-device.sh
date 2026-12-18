@@ -610,6 +610,9 @@ CAMBOX_JXS_DATAGRAM="$(cambox_jxs_datagram "$CAMERA_NAME")" \
 # issue 1553: the camera link's resend reserve its venue strih derives (none = no target, 0 = off).
 CAMBOX_JXS_RESEND_HOLD="$(cambox_jxs_resend_hold "$CAMERA_NAME")" \
     || fail "no JPEG XS resend reserve derives for ${CAMERA_NAME} from its venue strih fact file (issue 1553)"
+# issue 1599 / vstack#98: the receiving strih's rig name beside the target (vcapture 1.9.8 names the link by it)
+CAMBOX_JXS_TARGET_NAME="$(cambox_jxs_target_name "$CAMERA_NAME")" \
+    || fail "no strih rig name resolves for ${CAMERA_NAME}'s JPEG XS link (issue 1599)"
 # issue 1566: the declared intercom mode, and whether setup can apply it, also before anything is written.
 CAMBOX_INTERCOM_MODE="$(cambox_intercom_mode "$CAMERA_NAME")" \
     || fail "no valid intercom mode is declared for ${CAMERA_NAME} (CAMERA_INTERCOM_MODES in scripts/camera-set.sh, issue 1566)"
@@ -1116,7 +1119,7 @@ EOF
 # issue 1387: the JPEG XS link target its venue declares (resolved above) as a PERSISTENT drop-in (the
 # hand-made one lived in /run and a reboot dropped it); removed for a camera that stays NDI only.
 # verify-device.sh (ay) grades it; a live box gets it from scripts/lib/cambox-jxs-target.sh --apply-program.
-cambox_jxs_dropin_install "" "$CAMBOX_JXS_TARGET" "$CAMBOX_JXS_DATAGRAM" "$CAMBOX_JXS_RESEND_HOLD" \
+cambox_jxs_dropin_install "" "$CAMBOX_JXS_TARGET" "$CAMBOX_JXS_DATAGRAM" "$CAMBOX_JXS_RESEND_HOLD" "$CAMBOX_JXS_TARGET_NAME" \
     || fail "could not write the JPEG XS drop-in ${CAMBOX_JXS_DROPIN} (issue 1387)"
 # issue 1566: the declared intercom mode -- the switch program's `provision` phase: files and
 # enable/disable only, the next boot takes it. verify-device.sh (bc) grades it; a running camera is

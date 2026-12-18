@@ -68,9 +68,9 @@ def _run_remote(tmp_path, text, aplay=APLAY):
 def _env(tmp_path, feed="direct"):
     return {"RIG_TEST_FEED": feed,
             "RIG_TEST_FEED_PAINTER_DROPIN": str(tmp_path / "run/cam2-painter.service.d/zz-rig-direct-marker.conf"),
-            "RIG_TEST_FEED_INTERCOM_DROPIN": str(tmp_path / "run/camera-box.service.d/zz-rig-direct-intercom-off.conf"),
+            "RIG_TEST_FEED_INTERCOM_DROPIN": str(tmp_path / "run/vcapture.service.d/zz-rig-direct-intercom-off.conf"),
             # issue 1569: the EVENT program-monitor drop-in (never the real /etc in a test)
-            "RIG_EVENT_PROGRAM_DISPLAY_DROPIN": str(tmp_path / "run/camera-box.service.d/zz-event-program-display.conf")}
+            "RIG_EVENT_PROGRAM_DISPLAY_DROPIN": str(tmp_path / "run/vcapture.service.d/zz-event-program-display.conf")}
 
 
 # issue 1566: these two tests pin the drop-in mechanics of an IN-PROGRAM cam2. cam2 is declared
@@ -133,7 +133,7 @@ def test_rig_mode_wiring():
     assert s.count('. "$RIG_MODE_DIR/lib/rig-test-feed.sh"') == 1
     # TEST: the intercom drop-in is written in the camera-box switch, before its restart
     launch = s[s.index("painter_launch_remote() {"):s.index("\n}\n", s.index("painter_launch_remote() {"))]
-    assert launch.index("$(rig_test_feed_intercom_dropin_cmds)") < launch.index("systemctl restart camera-box")
+    assert launch.index("$(rig_test_feed_intercom_dropin_cmds)") < launch.index("systemctl restart vcapture")
     # TEST: the painter drop-in right before the steady-state handoff
     t = s[s.index("do_test() {"):s.index("do_event() {")]
     assert t.index('cam_ssh "$(rig_test_feed_painter_dropin_cmds)"') \
@@ -157,7 +157,7 @@ def test_recording_e2e_follows_the_feed():
 
 
 def test_the_burn_unit_gets_the_intercom_off_env_in_the_direct_feed_only():
-    # The E2E's cam2 burn camera-box runs as a transient systemd-run unit, which never reads camera-box.service's
+    # The E2E's cam2 burn camera-box runs as a transient systemd-run unit, which never reads vcapture.service's
     # drop-ins: without this env its intercom opens the jack and the QPSK marker fails "Device or resource busy"
     # (E2E 40222056776 attempt 2, 25.10.2026).
     assert _lib("rig_test_feed_burn_setenv").stdout == "--setenv=CAMERA_BOX_INTERCOM=off "

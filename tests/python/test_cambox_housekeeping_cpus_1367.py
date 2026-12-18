@@ -407,7 +407,7 @@ def test_the_real_gather_lists_the_irqs_with_flag_affinity_and_deltas():
 def test_the_irq_affinity_dropin_runs_the_irq_setup_outside_the_unit_sandbox():
     body = _bash("cambox_hk_irq_dropin_content").stdout
     assert "[Service]\n" in body
-    assert "ExecStartPre=-+/usr/local/bin/camera-box --setup-irq-affinity\n" in body
+    assert "ExecStartPre=-+/usr/local/bin/vcapture --setup-irq-affinity\n" in body
     assert "ReadWritePaths" not in body
 
 
@@ -515,14 +515,14 @@ def _gather_irq_dropin(tmp_path, show: str) -> str:
 
 def test_the_gather_reads_the_loaded_unit_for_the_irq_setup(tmp_path):
     pre = ("ExecStartPreEx={ path=/usr/local/bin/camera-box-free-capture-device.sh ; argv[]=/usr/local/bin/camera-box-free-capture-device.sh ; flags=ignore-failure ; start_time=[n/a] ; stop_time=[n/a] ; pid=0 ; code=(null) ; status=0/0 }"
-           " ; { path=/usr/local/bin/camera-box ; argv[]=/usr/local/bin/camera-box --setup-irq-affinity ; flags=ignore-failure privileged ; start_time=[n/a] ; stop_time=[n/a] ; pid=0 ; code=(null) ; status=0/0 }\n")
+           " ; { path=/usr/local/bin/vcapture ; argv[]=/usr/local/bin/vcapture --setup-irq-affinity ; flags=ignore-failure privileged ; start_time=[n/a] ; stop_time=[n/a] ; pid=0 ; code=(null) ; status=0/0 }\n")
     assert _gather_irq_dropin(tmp_path, pre + "ReadWritePaths=/dev /sys /run\n") == "IRQ_DROPIN=1"
     # loaded without '+' and without a /proc/irq grant: the write would fail EROFS
     sandboxed = pre.replace("flags=ignore-failure privileged", "flags=ignore-failure")
     assert _gather_irq_dropin(tmp_path, sandboxed + "ReadWritePaths=/dev /sys /run\n") == "IRQ_DROPIN=2"
     assert _gather_irq_dropin(tmp_path, sandboxed + "ReadWritePaths=/dev /sys /run /proc/irq\n") == "IRQ_DROPIN=1"
     # the file on disk but no daemon-reload yet, or an empty ExecStartPre= reset: not loaded
-    only_free = pre.split(" ; { path=/usr/local/bin/camera-box ;")[0] + "\n"
+    only_free = pre.split(" ; { path=/usr/local/bin/vcapture ;")[0] + "\n"
     assert _gather_irq_dropin(tmp_path, only_free + "ReadWritePaths=/dev /sys /run\n") == "IRQ_DROPIN=0"
 
 

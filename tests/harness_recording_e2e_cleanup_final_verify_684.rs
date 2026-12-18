@@ -1,18 +1,18 @@
 //! #684 — recording-e2e.sh cleanup() must end with an INDEPENDENT, unconditional
-//! camera-box.service verify pass for every box the run touched (source cam always;
+//! vcapture.service verify pass for every box the run touched (source cam always;
 //! cam2/painter always; cam3-4 under ALL_CAMBOX=1 -- #827: cam5/cam6/cam7 retired) -- not just
 //! the early-cleanup restore sites #675 already covers.
 //!
 //! ## The bug (live incident, 2026-07-11)
 //!
-//! cam1's `camera-box.service` was found INACTIVE after BOTH the PR #680 and PR #683 "Full-path
+//! cam1's `vcapture.service` was found INACTIVE after BOTH the PR #680 and PR #683 "Full-path
 //! E2E" gate runs, despite the #675 early-cleanup restore already existing (`camera_box_verify_
-//! active_cmds` immediately after cam1's `systemctl restart camera-box`, live-diagnosed in
+//! active_cmds` immediately after cam1's `systemctl restart vcapture`, live-diagnosed in
 //! `scripts/lib/camera-box-restart-verify.sh`). For the cam1 RUN_ID 1573931971 run (#682), the
 //! deploy-launched `camera-box-burn-1573931971.service` itself deactivated cleanly ~11 minutes
 //! after launch (`journalctl` on cam1, 2026-07-11: "Started ... 08:46:00" / "Deactivated
 //! successfully ... 08:57:10" -- consistent with cleanup() actually having run), yet
-//! camera-box.service was never observed restarting until a human found it down 55 minutes
+//! vcapture.service was never observed restarting until a human found it down 55 minutes
 //! later and hand-started it. Something between the early #675 restore and the true end of
 //! cleanup() left the source cam down with no trace of a second attempt.
 //!
@@ -75,7 +75,7 @@ fn cleanup_has_a_final_independent_verify_after_the_burn_clear_loop() {
 
 /// The final verify must ALSO cover cam2/painter and, under ALL_CAMBOX=1, every camera in
 /// camera_active_secondary_set() (#827: cam5/cam6/cam7 retired, but reversibly -- see
-/// scripts/camera-set.sh) -- every box this run's deploy could have stopped camera-box.service on.
+/// scripts/camera-set.sh) -- every box this run's deploy could have stopped vcapture.service on.
 #[test]
 fn cleanup_final_verify_covers_painter_and_all_cambox_secondaries() {
     let body = cleanup_body(&read("scripts/recording-e2e.sh"));

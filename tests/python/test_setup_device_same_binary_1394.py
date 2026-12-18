@@ -48,7 +48,7 @@ def test_a_missing_destination_is_installed(tmp_path):
 
 def test_every_camera_box_install_goes_through_it():
     s = SETUP.read_text()
-    assert "install -m 0755 \"$BINARY_SRC\" /usr/local/bin/camera-box" not in s
-    assert "install -m 0755 \"$_camera_box_dl_tmp\" /usr/local/bin/camera-box" not in s
-    assert "install -m 0755 \"$DIST_DIR/camera-box\" /usr/local/bin/camera-box" not in s
+    assert "install -m 0755 \"$BINARY_SRC\" /usr/local/bin/vcapture" not in s
+    assert "install -m 0755 \"$_camera_box_dl_tmp\" /usr/local/bin/vcapture" not in s
+    assert "install -m 0755 \"$DIST_DIR/vcapture\" /usr/local/bin/vcapture" not in s
     assert s.count("install_executable_if_changed") >= 4

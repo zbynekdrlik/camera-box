@@ -6,13 +6,13 @@
 //! ## Root cause (proven live on cam2 10.77.9.62 → strih 10.77.9.202, 2026-06-15)
 //!
 //! The deployed camera-box runs as a systemd service that gets `CAMERA_BOX_GENLOCK_FPS=30`
-//! from the drop-in `/etc/systemd/system/camera-box.service.d/genlock.conf` (#50). With that
+//! from the drop-in `/etc/systemd/system/vcapture.service.d/genlock.conf` (#50). With that
 //! env set, `vstack:cambox/src/main.rs` enables genlock decimation + external pacing: the 60 fps capture is
 //! decimated to 30 fps emitted on DanteSync wall-clock boundaries, which the genlocked OBS
 //! (`genlock_fifo`, one frame per wall-clock render tick) consumes 1:1 → zero loss.
 //!
 //! The harness's step [2/5] started camera-box MANUALLY as
-//! `nohup /usr/local/bin/camera-box` WITHOUT that env, so `genlock_fps` is `None`: NO
+//! `nohup /usr/local/bin/vcapture` WITHOUT that env, so `genlock_fps` is `None`: NO
 //! decimation, NO external pacing, and the sender emits the full ~60 fps capture with
 //! per-frame (non-boundary) timecodes. strih's 30 fps genlock FIFO cannot reconcile that
 //! free-running 60 fps stream against its wall-clock render tick → ~half the frames are

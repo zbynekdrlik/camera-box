@@ -56,7 +56,7 @@ fn assert_all_statements_semicolon_terminated(out: &str) {
     }
 }
 
-const PROD_DROPIN: &str = "/run/systemd/system/camera-box.service.d/zz-intercom-target.conf";
+const PROD_DROPIN: &str = "/run/systemd/system/vcapture.service.d/zz-intercom-target.conf";
 
 #[test]
 fn set_cmds_emit_environment_reload_restart_readback() {
@@ -74,7 +74,7 @@ fn set_cmds_emit_environment_reload_restart_readback() {
         "must daemon-reload: {out}"
     );
     assert!(
-        out.contains("systemctl restart camera-box"),
+        out.contains("systemctl restart vcapture"),
         "must restart camera-box: {out}"
     );
     assert!(
@@ -105,7 +105,7 @@ fn clear_cmds_emit_rm_reload_restart() {
         "must daemon-reload: {out}"
     );
     assert!(
-        out.contains("systemctl restart camera-box"),
+        out.contains("systemctl restart vcapture"),
         "must restart camera-box: {out}"
     );
     assert_all_statements_semicolon_terminated(&out);

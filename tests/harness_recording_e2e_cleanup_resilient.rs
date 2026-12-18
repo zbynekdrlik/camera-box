@@ -96,7 +96,7 @@ fn cleanup_obs_calls_are_timeout_bounded() {
 /// #626/#640: the pattern must be anchored (`camera-box-burn-[a-z0-9]`), not the bare
 /// `camera-box-burn-` this test used to require — the bare pattern self-matches the invoking
 /// remote shell's own cmdline (it literally contains the pkill argument text) and SIGKILLs the
-/// shell running the whole cleanup command before `systemctl restart camera-box` ever executes.
+/// shell running the whole cleanup command before `systemctl restart vcapture` ever executes.
 /// (Widened from the original digit-only `[0-9]` to `[a-z0-9]` by #640 — see
 /// `cleanup_kills_the_cam_name_infixed_all_cambox_burn_binaries` for why digit-only wasn't enough.)
 #[test]

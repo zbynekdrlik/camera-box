@@ -1,5 +1,5 @@
 //! #772 (provisioning bake-in half) -- `scripts/lib/camera-box-free-device.sh` installs a helper +
-//! a `camera-box.service.d/free-capture-device.conf` drop-in whose ExecStartPre frees /dev/video
+//! a `vcapture.service.d/free-capture-device.conf` drop-in whose ExecStartPre frees /dev/video
 //! before EVERY camera-box start (the dead-man, cleanup(), the next-run preflight, OR a manual
 //! operator restart), so a killed E2E run's stray `camera-box-burn-*.service` can never crash-loop
 //! production on "Device or resource busy" (os error 16).
@@ -86,7 +86,7 @@ fn dropin_wired_rejects_an_unwired_dropin_772() {
     assert!(
         !predicate(
             "camera_box_free_device_dropin_wired",
-            "[Service]\nExecStart=/usr/local/bin/camera-box\n"
+            "[Service]\nExecStart=/usr/local/bin/vcapture\n"
         ),
         "#772: a drop-in with no ExecStartPre to the helper must NOT be accepted as wired"
     );
@@ -192,7 +192,7 @@ fn setup_device_sources_the_lib_and_writes_both_files_772() {
         "#772: setup-device.sh must install the ExecStartPre helper to /usr/local/bin"
     );
     assert!(
-        s.contains("camera_box_free_capture_device_dropin_content > /etc/systemd/system/camera-box.service.d/free-capture-device.conf"),
+        s.contains("camera_box_free_capture_device_dropin_content > /etc/systemd/system/vcapture.service.d/free-capture-device.conf"),
         "#772: setup-device.sh must install the free-capture-device.conf drop-in"
     );
 }

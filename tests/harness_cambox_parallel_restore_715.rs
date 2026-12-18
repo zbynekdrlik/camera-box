@@ -15,7 +15,7 @@
 //!   * gated on `[ -n "$CAM_PW" ]` — no credential (unit tests) → never touches the rig.
 //!   * the recovery STOPS any transient burn unit FIRST (`systemctl stop 'camera-box-burn-*'`, the
 //!     #668 stop-before-pkill ordering so a `Restart=on-failure` respawn can't race the pkill into
-//!     "Device or resource busy"), the anchored #626 burn-kill, `systemctl restart camera-box`, a
+//!     "Device or resource busy"), the anchored #626 burn-kill, `systemctl restart vcapture`, a
 //!     bounded is-active poll; bounded by `CAMBOX_PARALLEL_RETRY_TIMEOUT` (default 15s).
 //!   * a SOURCE cam (cam1/cam3) that comes genuinely active is PRUNED (+ "recovered" line). A
 //!     PAINTER box is NEVER pruned here — the retry gives it an extra early restart of camera-box

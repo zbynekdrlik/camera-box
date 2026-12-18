@@ -203,11 +203,11 @@ case "$text" in
       echo "MV_REVERIFY_NO_UNIT: strih-obs.service is not installed on strih-snv"; exit 2
     fi
     echo "MV_REVERIFY_OBS_RESTART: strih-obs.service restarted" ;;
-  *"systemctl restart camera-box"* | *"systemctl restart dsync"*)
+  *"systemctl restart vcapture"* | *"systemctl restart dsync"*)
     printf 'AV_MATRIX_INVOCATION_BEFORE=inv-old\n'
     if [ -n "${FAKE_RESTART_FAIL:-}" ]; then echo AV_MATRIX_RESTART_FAILED; exit 1; fi
     echo AV_MATRIX_RESTART_OK ;;
-  *"start strih-obs.service"* | *"systemctl start camera-box"* | *"systemctl start dsync"*)
+  *"start strih-obs.service"* | *"systemctl start vcapture"* | *"systemctl start dsync"*)
     # issue 1474: a Linux stream box whose OBS stays dead after cleanup's start
     if [ "$host" = "${FAKE_STREAM_HOST:-}" ] && [ -n "${FAKE_STREAM_DEAD_AT_CLEANUP:-}" ]; then
       printf '%s' "${FAKE_STREAM_DEAD_READS:-}" > "$FAKE_STATE/stream-ws-dead"
@@ -333,7 +333,7 @@ def _restart_kinds(log):
         host, text = d
         if "systemctl --user restart strih-obs.service" in text:
             kinds.append(("strih-obs", host))
-        elif "systemctl restart camera-box" in text:
+        elif "systemctl restart vcapture" in text:
             kinds.append(("cambox", host))
         elif "systemctl restart dsync" in text:
             kinds.append(("dantesync", host))
@@ -358,7 +358,7 @@ def test_plan_is_the_default_and_touches_nothing(rig):
     out = r.stdout
     for needle in ("rig_lease_acquire", "camera-box-av-restart-matrix", "stray_session_check_assert",
                    "--run --hours 0", "--lease-run-id av-matrix-", "w-00-baseline",
-                   "systemctl --user restart strih-obs.service", "systemctl restart camera-box",
+                   "systemctl --user restart strih-obs.service", "systemctl restart vcapture",
                    "systemctl restart dsync", "_SYSTEMD_INVOCATION_ID",
                    ":8898/status", "dantesync_clock_decision.py analyze",
                    "launch-obs-genlock.sh --box stream --force", "win-stream-snv",
@@ -427,7 +427,7 @@ def test_run_measures_a_baseline_then_every_kind_three_times_under_one_lease(rig
         if k == "soak" and "--run" in d:
             seq.append("window")
         elif k == "ssh" and ("systemctl --user restart strih-obs" in d[1]
-                             or "systemctl restart camera-box" in d[1]
+                             or "systemctl restart vcapture" in d[1]
                              or "systemctl restart dsync" in d[1]):
             seq.append("restart")
     assert seq == ["window"] + ["restart", "window"] * 9
@@ -462,7 +462,7 @@ def test_the_health_checks_gate_each_window(rig):
     assert any("is-active strih-obs.service" in t for t in texts)
     assert any("_SYSTEMD_INVOCATION_ID" in t and "Streaming: " in t for t in texts), \
         "the cambox Streaming: lines are counted for the NEW process only (its systemd invocation)"
-    assert any("systemctl restart camera-box" in t and "InvocationID" in t for t in texts), \
+    assert any("systemctl restart vcapture" in t and "InvocationID" in t for t in texts), \
         "the restart reports the invocation it replaced"
     assert any(k == "curl" and f"{CAM1}:8898/status" in d for k, d in ev)
     assert any(k == "obs" and d[:1] == ["program-scene"] and STRIH in d for k, d in ev)
@@ -474,7 +474,7 @@ def test_cleanup_leaves_every_restarted_component_running(rig):
     assert r.returncode == 0, r.stdout + r.stderr
     texts = [d[1] for k, d in _events(p["log"]) if k == "ssh"]
     assert any("systemctl --user start strih-obs.service" in t for t in texts)
-    assert any("systemctl start camera-box" in t for t in texts)
+    assert any("systemctl start vcapture" in t for t in texts)
     assert any("systemctl start dsync" in t for t in texts)
 
 
@@ -500,7 +500,7 @@ def test_a_component_that_never_comes_back_stops_the_matrix_and_is_left_running(
     steps = _steps(p["run"])
     assert steps[-1]["outcome"] == "not_healthy" and steps[-1]["healthy"] == "0"
     texts = [d[1] for k, d in _events(p["log"]) if k == "ssh"]
-    assert any("systemctl start camera-box" in t for t in texts)
+    assert any("systemctl start vcapture" in t for t in texts)
     assert not p["lease"].exists()
 
 
@@ -641,11 +641,11 @@ def test_sigterm_during_a_window_waits_for_the_windows_own_cleanup(rig):
     done = [i for i, line in enumerate(lines) if line.startswith("soak-cleanup-done")]
     assert done, "the running window got SIGTERM and ran its own cleanup"
     ensure = [i for i, (k, d) in enumerate(_events(p["log"]))
-              if k == "ssh" and "systemctl start camera-box" in d[1]]
+              if k == "ssh" and "systemctl start vcapture" in d[1]]
     assert ensure, "cleanup leaves the restarted camera-box running"
     # _events drops no line kind that matters here, so compare positions in the raw log
     ensure_raw = [i for i, line in enumerate(lines) if line.startswith("sshpass")
-                  and "systemctl start camera-box" in base64.b64decode(line.split(" ", 2)[2]).decode()]
+                  and "systemctl start vcapture" in base64.b64decode(line.split(" ", 2)[2]).decode()]
     assert done[0] < ensure_raw[0], "the matrix waited for the window's cleanup before its own"
     steps = _steps(p["run"])
     assert steps[-1]["kind"] == "cambox" and steps[-1]["outcome"] == "window_aborted"

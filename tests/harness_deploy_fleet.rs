@@ -93,9 +93,9 @@ fn deploy_fleet_uses_exact_remount_stop_start_cycle() {
     let s = read("scripts/deploy-fleet.sh");
     for needle in [
         "mount -o remount,rw /",
-        "systemctl stop camera-box",
-        "/usr/local/bin/camera-box",
-        "systemctl start camera-box",
+        "systemctl stop vcapture",
+        "/usr/local/bin/vcapture",
+        "systemctl start vcapture",
         "lib/ro-window.sh",
         "close_ro_or_fail",
         "ro_window_close_cmds",
@@ -132,8 +132,8 @@ fn deploy_fleet_verifies_version_after_deploy() {
     // scp-to-read-only-fs or wrong-binary failure must be caught, not reported as success.
     let s = read("scripts/deploy-fleet.sh");
     assert!(
-        s.contains("camera-box --version"),
-        "deploy-fleet.sh must read `camera-box --version` from each box to confirm the new \
+        s.contains("/usr/local/bin/vcapture --version"),
+        "deploy-fleet.sh must read `vcapture --version` from each box to confirm the new \
          binary is actually running."
     );
     assert!(
@@ -178,7 +178,7 @@ fn run_fleet(remote_version: &str, journal_line: &str, sha_match: bool) -> RunRe
     let fakebin = tmp.join("camera-box-artifact");
     fs::write(
         &fakebin,
-        "#!/usr/bin/env bash\necho 'camera-box 9.9.9-test'\n",
+        "#!/usr/bin/env bash\necho 'vcapture 9.9.9-test'\n",
     )
     .unwrap();
     set_exec(&fakebin);
@@ -190,8 +190,8 @@ fn run_fleet(remote_version: &str, journal_line: &str, sha_match: bool) -> RunRe
         set_exec(&p);
     };
     stub(
-        "camera-box",
-        format!("#!/usr/bin/env bash\necho 'camera-box {remote_version}'\n"),
+        "vcapture",
+        format!("#!/usr/bin/env bash\necho 'vcapture {remote_version}'\n"),
     );
     // journalctl emits the chosen streaming text (genlock present/absent/panic). `printf '%b'`
     // so an embedded `\n` in `journal_line` yields multiple log lines.
@@ -227,13 +227,13 @@ fn run_fleet(remote_version: &str, journal_line: &str, sha_match: bool) -> RunRe
     stub(
         "sha256sum",
         format!(
-            "#!/usr/bin/env bash\ncase \"$1\" in\n  */usr/local/bin/camera-box) echo '{remote_hash}  /usr/local/bin/camera-box' ;;\n  *) echo 'aaaa  '\"$1\" ;;\nesac\n"
+            "#!/usr/bin/env bash\ncase \"$1\" in\n  */usr/local/bin/vcapture) echo '{remote_hash}  /usr/local/bin/vcapture' ;;\n  *) echo 'aaaa  '\"$1\" ;;\nesac\n"
         ),
     );
 
     // sshpass: drop `-p <pass>`, then for scp no-op success; for ssh EXECUTE the remote command
     // (the last arg) through bash so the real pipes run against the stubs above. Rewrite the
-    // absolute `/usr/local/bin/camera-box --version` invocation to bare `camera-box` so the PATH
+    // absolute `/usr/local/bin/vcapture --version` invocation to bare `camera-box` so the PATH
     // stub catches it (the absolute path the script uses in prod won't resolve to a PATH stub).
     // The sha256sum invocation keeps its absolute path arg (the sha256sum stub matches on it).
     stub(
@@ -243,7 +243,7 @@ shift 2          # drop -p <pass>
 mode="$1"; shift # ssh | scp
 if [ "$mode" = "scp" ]; then exit 0; fi
 cmd="${@: -1}"
-cmd="${cmd//\/usr\/local\/bin\/camera-box --version/camera-box --version}"
+cmd="${cmd//\/usr\/local\/bin\/vcapture --version/vcapture --version}"
 bash -c "$cmd"
 "#
         .to_string(),
@@ -373,8 +373,8 @@ fn deploy_fleet_sources_shared_ndi_alive_lib() {
 
 // ---------------------------------------------------------------------------------------------
 // #694 — same stale-journal-across-restart exposure #693 fixed for recording-e2e.sh's preflight:
-// deploy-fleet.sh's post-restart genlock-report + FATAL scan both read `journalctl -u camera-box
-// -n 200/300` unscoped -- a WARN/FATAL line from the box's PREVIOUS camera-box.service instance
+// deploy-fleet.sh's post-restart genlock-report + FATAL scan both read `journalctl -u vcapture
+// -n 200/300` unscoped -- a WARN/FATAL line from the box's PREVIOUS vcapture.service instance
 // (killed by the restart this very deploy just performed) can leak into the lookback window.
 // Fix: reuse scripts/lib/capture-rate-guard.sh's capture_rate_journalctl_cmd(), scoped to the
 // CURRENT process's _SYSTEMD_INVOCATION_ID (resolved via `systemctl show -p InvocationID`).
@@ -405,12 +405,12 @@ fn deploy_fleet_scopes_post_restart_journal_reads_to_the_current_invocation() {
         "#694: the invocation id must be resolved BEFORE it is used to scope the journalctl read"
     );
     assert!(
-        !s.contains("journalctl -u camera-box --no-pager -n 200 2>/dev/null | grep"),
+        !s.contains("journalctl -u vcapture --no-pager -n 200 2>/dev/null | grep"),
         "#694: the OLD unscoped-across-restarts genlock-report literal must be gone (replaced by \
          capture_rate_journalctl_cmd)."
     );
     assert!(
-        !s.contains("journalctl -u camera-box --no-pager -n 300 2>/dev/null | grep"),
+        !s.contains("journalctl -u vcapture --no-pager -n 300 2>/dev/null | grep"),
         "#694: the OLD unscoped-across-restarts FATAL-scan literal must be gone (replaced by \
          capture_rate_journalctl_cmd)."
     );

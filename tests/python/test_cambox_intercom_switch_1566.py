@@ -14,9 +14,9 @@ import pytest
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from cambox_intercom_fakes_1566 import SWITCH, Box, UNIT_TEXT  # noqa: E402
 
-CAM, SVC = "camera-box.service", "intercom-cambox.service"
+CAM, SVC = "vcapture.service", "intercom-cambox.service"
 OWNER = {"in-program": ("cam",) * 3, "service": ("svc",) * 3, "off": ("-",) * 3}
-DROPIN = "etc/systemd/system/camera-box.service.d/intercom-mode.conf"
+DROPIN = "etc/systemd/system/vcapture.service.d/intercom-mode.conf"
 
 
 def _never_two_owners(box):
@@ -260,7 +260,7 @@ def test_the_rigs_direct_feed_and_a_hand_made_drop_in_are_refused(tmp_path):
     assert r.returncode == 1 and "run rig-mode.sh event first" in r.stderr and rig.calls() == []
     (tmp_path / "b").mkdir()
     hand = Box(tmp_path / "b")
-    hand.put("run/systemd/system/camera-box.service.d/hand.conf", '[Service]\nEnvironment="A=1" "CAMERA_BOX_INTERCOM=on"\n')
+    hand.put("run/systemd/system/vcapture.service.d/hand.conf", '[Service]\nEnvironment="A=1" "CAMERA_BOX_INTERCOM=on"\n')
     r = hand.switch("off")
     assert r.returncode == 1 and "another drop-in sets CAMERA_BOX_INTERCOM: /run/systemd" in r.stderr and hand.calls() == []
 

@@ -1,16 +1,16 @@
-//! #772 -- the PRODUCTION `camera-box.service` needs the same on-box dead-man restore that
+//! #772 -- the PRODUCTION `vcapture.service` needs the same on-box dead-man restore that
 //! cam2-painter got in #872/#1072, adapted for a genuinely different device lifecycle.
 //!
 //! ## The bug
 //!
-//! `scripts/recording-e2e.sh` STOPS `camera-box.service` and launches a probe-featured capture
+//! `scripts/recording-e2e.sh` STOPS `vcapture.service` and launches a probe-featured capture
 //! BURN as a transient `systemd-run --unit=camera-box-burn-<id> --property=Restart=on-failure`
 //! unit at FOUR sites (cam1 [2/8], the [2b/8] ALL_CAMBOX loop, cam2 non-sweep [3/8], AV_RESTART),
 //! and restarts production ONLY in `cleanup()` (the bash EXIT trap). A cancel-in-progress SIGKILL
 //! (routine: any push to `dev` cancels an in-flight run) never runs the trap -- camera-box is left
 //! STOPPED and the burn unit (systemd-owned, NO `--duration-secs`, so it runs FOREVER) keeps
 //! holding `/dev/videoN`. The operator's multiview freezes BETWEEN runs; the eventual
-//! `systemctl start camera-box` crash-loops on "Device or resource busy". Live re-occurrence
+//! `systemctl start vcapture` crash-loops on "Device or resource busy". Live re-occurrence
 //! 2026-08-03 on this ticket.
 //!
 //! ## The fix
@@ -69,7 +69,7 @@ fn deadman_action_stops_the_stray_burn_unit_not_just_pkill_772() {
     assert!(
         s.contains("pkill -9 -x camera-box-burn"),
         "#772: the action must ALSO pkill the burn by its EXACT 15-char comm (-x camera-box-burn), \
-         never `pkill -f` (self-match footgun) and never the 10-char production `camera-box`"
+         never `pkill -f` (self-match footgun) and never the 10-char production `vcapture`"
     );
 }
 
@@ -77,14 +77,14 @@ fn deadman_action_stops_the_stray_burn_unit_not_just_pkill_772() {
 fn deadman_action_starts_production_only_when_inactive_772() {
     let s = read(LIB);
     assert!(
-        s.contains("is-active --quiet camera-box || systemctl start camera-box"),
+        s.contains("is-active --quiet vcapture || systemctl start vcapture"),
         "#772: the action must start camera-box only if it is not already active"
     );
 }
 
 /// Slice the systemd-run action body (between `/bin/bash -c '` and its closing `' 2>/dev/null`) out
 /// of the lib text -- anchoring WITHIN the action, never the whole lib, so the lib's header COMMENT
-/// (which also contains "systemctl start camera-box" and a `.timer` mention) can never satisfy an
+/// (which also contains "systemctl start vcapture" and a `.timer` mention) can never satisfy an
 /// ordering assertion vacuously (the repo's documented bare-anchor footgun class).
 fn action_body(lib: &str) -> String {
     const OPEN: &str = "/bin/bash -c '";
@@ -103,12 +103,12 @@ fn action_body(lib: &str) -> String {
 fn deadman_action_self_disarms_after_start_and_only_when_active_772() {
     let action = action_body(&read(LIB));
     let start = action
-        .find("systemctl start camera-box")
+        .find("systemctl start vcapture")
         .expect("#772: expected the guarded start inside the action");
     // The disarm must be GUARDED by an `is-active … &&` (never unconditional -- a failed start must
     // leave the timer armed), and must come AFTER the start.
     let guard = action
-        .find("is-active --quiet camera-box &&")
+        .find("is-active --quiet vcapture &&")
         .expect("#772: the self-disarm must be GUARDED by an is-active check, never unconditional");
     let disarm = action.find("stop ${CAMERA_BOX_DEADMAN_UNIT}.timer").expect(
         "#772: expected the self-disarm stop of the dead-man's own timer inside the action",
@@ -147,7 +147,7 @@ fn deadman_never_touches_frame_probe_772() {
 /// Sources the real lib, generates the arm (first=17), extracts the `/bin/bash -c '...'` action,
 /// and runs it under a PATH-restricted fake `systemctl`/`pkill`. Returns the fake bins' call log.
 /// Simulates a killed run: camera-box inactive on first check. `start_succeeds` decides whether the
-/// fake `systemctl start camera-box` actually makes it go active (so a subsequent is-active reads
+/// fake `systemctl start vcapture` actually makes it go active (so a subsequent is-active reads
 /// active) -- letting a caller prove BOTH the happy path (start works → self-disarm) and the
 /// failed-start path (start never takes → NO self-disarm, timer left armed to retry).
 fn run_action_call_log(start_succeeds: bool) -> String {
@@ -166,8 +166,8 @@ case "\$1 \$2" in
   "list-units --all") echo "camera-box-burn-99001.service" ;;
 esac
 case "\$*" in
-  "is-active --quiet camera-box") if [ -f "$FAKE/started" ]; then exit 0; else exit 3; fi ;;
-  "start camera-box") if [ "\$START_OK" = "1" ]; then : > "$FAKE/started"; fi ;;
+  "is-active --quiet vcapture") if [ -f "$FAKE/started" ]; then exit 0; else exit 3; fi ;;
+  "start vcapture") if [ "\$START_OK" = "1" ]; then : > "$FAKE/started"; fi ;;
 esac
 exit 0
 FAKESC
@@ -213,7 +213,7 @@ fn deadman_action_restores_a_killed_run_and_self_disarms_772() {
         "#772: the action must pkill the stray burn. Got:\n{log}"
     );
     assert!(
-        log.contains("systemctl start camera-box"),
+        log.contains("systemctl start vcapture"),
         "#772: the action must start production when it was inactive. Got:\n{log}"
     );
     assert!(
@@ -233,7 +233,7 @@ fn deadman_action_leaves_timer_armed_when_the_start_fails_772() {
     // self-disarm is genuinely is-active-gated at RUNTIME, not merely ordered in the text.
     let log = run_action_call_log(false);
     assert!(
-        log.contains("systemctl start camera-box"),
+        log.contains("systemctl start vcapture"),
         "#772: the action must still ATTEMPT the start. Got:\n{log}"
     );
     assert!(
@@ -263,7 +263,7 @@ fn harness_sources_the_deadman_lib_772() {
 #[test]
 fn deadman_arm_embeds_without_gluing_the_following_command_772() {
     // The #744/#746 class: `$(...)` strips the arm's trailing newline, so if the arm's last
-    // statement did not self-terminate (`fi;`), the caller's following `systemctl stop camera-box`
+    // statement did not self-terminate (`fi;`), the caller's following `systemctl stop vcapture`
     // would glue onto it. Reproduce the REAL embedding shape ($(...)-stripped arm + a following
     // command on the same line) and prove it PARSES -- a dropped `fi;` yields a loud syntax error.
     let out = Command::new("bash")
@@ -272,7 +272,7 @@ fn deadman_arm_embeds_without_gluing_the_following_command_772() {
             r#"set -uo pipefail
 . "$SCRIPT"
 armtext="$(camera_box_deadman_arm_cmds 17)"
-glued="$armtext systemctl stop camera-box; pkill -x camera-box 2>/dev/null"
+glued="$armtext systemctl stop vcapture; pkill -x vcapture 2>/dev/null"
 printf '%s' "$glued" | bash -n"#,
         )
         .env("SCRIPT", manifest_dir().join(LIB))
@@ -331,7 +331,7 @@ fn assert_armed_before_stop(s: &str, start_anchor: &str, end_anchor: &str, label
     let armed = win.find("camera_box_deadman_arm_cmds").unwrap_or_else(|| {
         panic!("#772 [{label}]: the dead-man must be armed in this site. Window:\n{win}")
     });
-    let stopped = win.find("systemctl stop camera-box").unwrap_or_else(|| {
+    let stopped = win.find("systemctl stop vcapture").unwrap_or_else(|| {
         panic!(
             "#772 [{label}]: expected the production camera-box stop in this site. Window:\n{win}"
         )
@@ -368,7 +368,7 @@ fn all_cambox_loop_arms_the_deadman_before_stopping_camera_box_772() {
 fn non_sweep_prep_arms_the_deadman_before_stopping_camera_box_772() {
     let s = read(HARNESS);
     // The non-sweep `_cam2_prep` else arm is the ONLY site putting the arm on the same line between
-    // `systemctl stop cam2-painter` and `systemctl stop camera-box; pkill -x camera-box ...; rm -f
+    // `systemctl stop cam2-painter` and `systemctl stop vcapture; pkill -x vcapture ...; rm -f
     // /tmp/painter.csv`.
     assert_armed_before_stop(
         &s,

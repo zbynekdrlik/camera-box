@@ -45,6 +45,9 @@
 
 # The env var camera-box reads (vstack:jxs/link/src/jxs_send.rs JxsSender::start_from_env, pinned by pytest).
 CAMBOX_JXS_ENV="CAMERA_BOX_JXS_TARGET"
+# vstack#98 (issue 1599): the receiving strih by its rig name; vcapture 1.9.8 names the link's `to` with it
+# (dcontroller matches a link by name, never by address); older releases ignore it.
+CAMBOX_JXS_TARGET_NAME_ENV="CAMERA_BOX_JXS_TARGET_NAME"
 # The datagram-size permission camera-box reads (vstack:jxs/link DatagramSize::from_env, vstack#58):
 # unset or 1472 = 1472 only, 8972 = may try jumbo.
 CAMBOX_JXS_DGRAM_ENV="CAMERA_BOX_JXS_DATAGRAM"
@@ -158,6 +161,26 @@ cambox_jxs_resend_hold_ok() {
 }
 
 # cambox_jxs_dgram_ok VALUE -> 0 iff VALUE is one of the two sizes vstack allows (1472, 8972).
+# cambox_jxs_target_name_ok NAME -> rc 0 for `none` or a rig box name (lower case, digits, dashes).
+cambox_jxs_target_name_ok() {
+  [ "${1-}" = none ] || [[ "${1-}" =~ ^[abcdefghijklmnopqrstuvwxyz][abcdefghijklmnopqrstuvwxyz0123456789-]*$ ]]
+}
+
+# cambox_jxs_target_name CAMERA -> the rig name of the strih that receives this camera's JPEG XS (its fact file,
+# e.g. strih-snv), or `none` for a camera with no JPEG XS target (vstack#98, issue 1599). rc 1 exactly where
+# cambox_jxs_target refuses.
+cambox_jxs_target_name() {
+  local t row rc=0 n
+  t="$(cambox_jxs_target "${1-}")" || return 1
+  [ "$t" != none ] || { printf 'none\n'; return 0; }
+  row="$(_remote_log_strih_row "${1-}")" || rc=$?
+  [ "$rc" = 0 ] || return 1
+  n="$(_cambox_jxs_row_field "$row" 6)"
+  cambox_jxs_target_name_ok "$n" && [ "$n" != none ] ||
+    { echo "cambox-jxs: ${1-}: '${n}' is not a strih rig name (issue 1599)" >&2; return 1; }
+  printf '%s\n' "$n"
+}
+
 cambox_jxs_dgram_ok() {
   [ "${1-}" = "$CAMBOX_JXS_DGRAM_DEFAULT" ] || [ "${1-}" = "$CAMBOX_JXS_DGRAM_JUMBO" ]
 }
@@ -193,12 +216,16 @@ _cambox_jxs_hold_arg() {
 # sender's resend reserve + its cap. rc 1 for `none`, a malformed target, datagram or hold: such a camera
 # carries no drop-in.
 cambox_jxs_dropin_content() {
-  local d="${2:-$CAMBOX_JXS_DGRAM_DEFAULT}" h
+  local d="${2:-$CAMBOX_JXS_DGRAM_DEFAULT}" h n="${4:-none}"
   h="$(_cambox_jxs_hold_arg "${3-}")"
-  [ "${1-}" != none ] && cambox_jxs_target_ok "${1-}" && cambox_jxs_dgram_ok "$d" && cambox_jxs_resend_hold_ok "$h" || return 1
+  [ "${1-}" != none ] && cambox_jxs_target_ok "${1-}" && cambox_jxs_dgram_ok "$d" && cambox_jxs_resend_hold_ok "$h" &&
+    cambox_jxs_target_name_ok "$n" || return 1
   printf '%s\n%s\n%s' \
     "# issue 1387: the JPEG XS link target, derived from the venue fact files (scripts/lib/cambox-jxs-target.sh)." \
     "[Service]" "Environment=${CAMBOX_JXS_ENV}=$1"
+  if [ "$n" != none ]; then
+    printf '\n%s' "Environment=${CAMBOX_JXS_TARGET_NAME_ENV}=${n}"
+  fi
   if [ "$d" = "$CAMBOX_JXS_DGRAM_JUMBO" ]; then
     printf '\n%s\n%s' \
       "# issue 1543: this camera may TRY 8972-byte datagrams (DF probe, automatic fallback to 1472; CAMBOX_JXS_JUMBO_SET)." \
@@ -215,7 +242,7 @@ cambox_jxs_dropin_content() {
 # newline), or __ABSENT__ for `none` (no file at all).
 cambox_jxs_sha() {
   local c s
-  c="$(cambox_jxs_dropin_content "${1-}" "${2-}" "${3-}")" || { printf '__ABSENT__\n'; return 0; }
+  c="$(cambox_jxs_dropin_content "${1-}" "${2-}" "${3-}" "${4-}")" || { printf '__ABSENT__\n'; return 0; }
   s="$(printf '%s\n' "$c" | sha256sum)"
   printf '%s\n' "${s%% *}"
 }
@@ -224,8 +251,9 @@ cambox_jxs_sha() {
 # written (temp file + rename, 0644) for a target, removed for `none`. Enable-only: the next camera-box
 # start takes it. rc 1 + a stderr line on a bad target / datagram / hold or a failed write.
 cambox_jxs_dropin_install() {
-  local path="${1:-}${CAMBOX_JXS_DROPIN}" t="${2-}" d="${3:-$CAMBOX_JXS_DGRAM_DEFAULT}" c h
+  local path="${1:-}${CAMBOX_JXS_DROPIN}" t="${2-}" d="${3:-$CAMBOX_JXS_DGRAM_DEFAULT}" c h n="${5:-none}"
   h="$(_cambox_jxs_hold_arg "${4-}")"
+  cambox_jxs_target_name_ok "$n" || { echo "FAIL: [issue 1599] '${n}' is not a strih rig name (vstack#98)" >&2; return 1; }
   cambox_jxs_target_ok "$t" || { echo "FAIL: [issue 1387] '${t}' is not a JPEG XS target (strih.lan:PORT, IPv4:PORT or none)" >&2; return 1; }
   cambox_jxs_dgram_ok "$d" || { echo "FAIL: [issue 1543] '${d}' is not a JPEG XS datagram size (1472 or 8972)" >&2; return 1; }
   cambox_jxs_resend_hold_ok "$h" || { echo "FAIL: [issue 1553] '${4-}' is not a JPEG XS resend hold (whole ms 0..${STRIH_JXS_RESEND_HOLD_MAX_MS}, or none)" >&2; return 1; }
@@ -238,7 +266,7 @@ cambox_jxs_dropin_install() {
     fi
     return 0
   fi
-  c="$(cambox_jxs_dropin_content "$t" "$d" "$h")"
+  c="$(cambox_jxs_dropin_content "$t" "$d" "$h" "$n")"
   if mkdir -p "${path%/*}" && printf '%s\n' "$c" >"$path.new" && chmod 0644 "$path.new" && mv -f "$path.new" "$path"; then
     echo "  JPEG XS: ${path} -> ${CAMBOX_JXS_ENV}=${t}, datagram ${d}$([ "$d" = "$CAMBOX_JXS_DGRAM_JUMBO" ] && echo ' (may try jumbo, falls back to 1472)'), resend $([ "$h" = 0 ] && echo off || echo "hold ${h} ms cap ${STRIH_JXS_RESEND_CAP}") (the next camera-box start sends JPEG XS to its venue strih)"
     return 0
@@ -324,7 +352,7 @@ REMOTE
 # numbers (`-` = the sender does not resend); a hold of 0 FAILs live counters (resend on although declared off).
 # Fail-closed: an unread fact is a FAIL. Pure bash.
 cambox_jxs_verdict() {
-  local block="${1:-}" want="${2-}" wantd="${3:-$CAMBOX_JXS_DGRAM_DEFAULT}" rawh="${4-}" line sha="" lread="" loaded="" running="" rt="" fails="" nl=$'\n'
+  local block="${1:-}" want="${2-}" wantd="${3:-$CAMBOX_JXS_DGRAM_DEFAULT}" rawh="${4-}" wantn="${5:-none}" line sha="" lread="" loaded="" running="" rt="" fails="" nl=$'\n'
   local have_sha=0 have_loaded=0 have_running=0 have_rt=0 fix wantsha
   local ldgram="" rdgram="" have_ldgram=0 have_rdgram=0 effl effr
   local wanth wantc lrhold="" lrcap="" rrhold="" rrcap="" live="" have_lrhold=0 have_lrcap=0 have_rrhold=0 have_rrcap=0 have_live=0
@@ -363,7 +391,11 @@ cambox_jxs_verdict() {
   fi
   wantc=""
   [ "$wanth" = 0 ] || wantc="$STRIH_JXS_RESEND_CAP"
-  wantsha="$(cambox_jxs_sha "$want" "$wantd" "$wanth")"
+  if ! cambox_jxs_target_name_ok "$wantn"; then
+    printf 'FAIL: no strih rig name resolved for this box (got %s) -- its venue strih fact file names it (issue 1599, vstack#98)\n' "'${wantn}'"
+    return 0
+  fi
+  wantsha="$(cambox_jxs_sha "$want" "$wantd" "$wanth" "$wantn")"
   if [ "$have_sha" = 0 ] || [ -z "$sha" ]; then
     fails="${fails}FAIL: ${CAMBOX_JXS_DROPIN} could not be read (no JXS_DROPIN_SHA); ${fix}${nl}"
   elif [ "$sha" != "$wantsha" ]; then
@@ -488,8 +520,9 @@ cambox_jxs_verdict_oneline() {
 # cap in the drop-in, a restart when only the running hold or cap differs, both read back.
 # rc 1 (nothing printed) for a malformed TARGET, DATAGRAM or RESEND_HOLD.
 cambox_jxs_apply_program() {
-  local t="${1-}" d="${2:-$CAMBOX_JXS_DGRAM_DEFAULT}" body="" h c=""
+  local t="${1-}" d="${2:-$CAMBOX_JXS_DGRAM_DEFAULT}" body="" h c="" n="${4:-none}"
   h="$(_cambox_jxs_hold_arg "${3-}")"
+  cambox_jxs_target_name_ok "$n" || { echo "FAIL: [issue 1599] '${n}' is not a strih rig name (vstack#98)" >&2; return 1; }
   cambox_jxs_target_ok "$t" || { echo "FAIL: [issue 1387] '${t}' is not a JPEG XS target (strih.lan:PORT, IPv4:PORT or none)" >&2; return 1; }
   cambox_jxs_dgram_ok "$d" || { echo "FAIL: [issue 1543] '${d}' is not a JPEG XS datagram size (1472 or 8972)" >&2; return 1; }
   cambox_jxs_resend_hold_ok "$h" || { echo "FAIL: [issue 1553] '${3-}' is not a JPEG XS resend hold (whole ms 0..${STRIH_JXS_RESEND_HOLD_MAX_MS}, or none)" >&2; return 1; }
@@ -499,14 +532,14 @@ cambox_jxs_apply_program() {
     # shellcheck source=scripts/lib/ro-window.sh
     . "${BASH_SOURCE[0]%/*}/ro-window.sh"
   fi
-  [ "$t" = none ] || body="$(cambox_jxs_dropin_content "$t" "$d" "$h")"
+  [ "$t" = none ] || body="$(cambox_jxs_dropin_content "$t" "$d" "$h" "$n")"
   cat <<'PROG'
 # scripts/lib/cambox-jxs-target.sh (issue 1387): this cambox's JPEG XS link target.
 _cjx_main() {
 set -eu
 PROG
   printf '_cjx_want=%q\n_cjx_dropin=%q\n_cjx_body=%q\n_cjx_want_sha=%q\n' \
-    "$t" "$CAMBOX_JXS_DROPIN" "$body" "$(cambox_jxs_sha "$t" "$d" "$h")"
+    "$t" "$CAMBOX_JXS_DROPIN" "$body" "$(cambox_jxs_sha "$t" "$d" "$h" "$n")"
   printf '_cjx_rundir=%q\n_cjx_proc=%q\n_cjx_var=%q\n' "$CAMBOX_JXS_RUNTIME_DIR" "$CAMBOX_JXS_PROC" "$CAMBOX_JXS_ENV"
   printf '_cjx_dvar=%q\n_cjx_wantd=%q\n_cjx_dflt=%q\n' "$CAMBOX_JXS_DGRAM_ENV" "$d" "$CAMBOX_JXS_DGRAM_DEFAULT"
   printf '_cjx_hvar=%q\n_cjx_cvar=%q\n_cjx_wanth=%q\n_cjx_wantc=%q\n' "$CAMBOX_JXS_RESEND_HOLD_ENV" "$CAMBOX_JXS_RESEND_CAP_ENV" "$h" "$c"
@@ -667,11 +700,13 @@ if [ "${BASH_SOURCE[0]}" = "${0}" ]; then
     --target) _cjx_t="$(cambox_jxs_target "${2:-}")"; printf '%s\n' "$_cjx_t" ;;
     --datagram) _cjx_d="$(cambox_jxs_datagram "${2:-}")"; printf '%s\n' "$_cjx_d" ;;
     --resend-hold) _cjx_h="$(cambox_jxs_resend_hold "${2:-}")"; printf '%s\n' "$_cjx_h" ;;
+    --target-name) _cjx_n="$(cambox_jxs_target_name "${2:-}")"; printf '%s\n' "$_cjx_n" ;;
     --apply-program)
       _cjx_t="$(cambox_jxs_target "${2:-}")"
       _cjx_d="$(cambox_jxs_datagram "${2:-}")"
       _cjx_h="$(cambox_jxs_resend_hold "${2:-}")"
-      _cjx_p="$(cambox_jxs_apply_program "$_cjx_t" "$_cjx_d" "$_cjx_h")"
+      _cjx_n="$(cambox_jxs_target_name "${2:-}")"
+      _cjx_p="$(cambox_jxs_apply_program "$_cjx_t" "$_cjx_d" "$_cjx_h" "$_cjx_n")"
       printf '%s\n' "$_cjx_p"
       ;;
     *)

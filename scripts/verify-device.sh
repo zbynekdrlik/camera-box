@@ -2221,7 +2221,8 @@ JXS_BLOCK="$(ssh_box "$(cambox_jxs_gather_remote_snippet)")" || ayrc=$?
 JXS_WANT="$(cambox_jxs_target "$CAMERA_NAME")" || JXS_WANT=""   # the reason goes to stderr
 JXS_WANTD="$(cambox_jxs_datagram "$CAMERA_NAME")" || JXS_WANTD=""   # issue 1543; the reason goes to stderr
 JXS_WANTR="$(cambox_jxs_resend_hold "$CAMERA_NAME")" || JXS_WANTR=""   # issue 1553; the reason goes to stderr
-JXS_VERDICT="$(cambox_jxs_verdict "$JXS_BLOCK" "$JXS_WANT" "${JXS_WANTD:-unparsed}" "${JXS_WANTR:-unparsed}")"
+JXS_WANTN="$(cambox_jxs_target_name "$CAMERA_NAME")" || JXS_WANTN=""   # issue 1599; the reason goes to stderr
+JXS_VERDICT="$(cambox_jxs_verdict "$JXS_BLOCK" "$JXS_WANT" "${JXS_WANTD:-unparsed}" "${JXS_WANTR:-unparsed}" "${JXS_WANTN:-unparsed}")"
 if [ "$ayrc" -ne 0 ]; then
   fail "could not reach the box to read the JPEG XS link target (ssh rc=$ayrc, issue 1387)"
 elif [ "$JXS_VERDICT" != "ok" ]; then

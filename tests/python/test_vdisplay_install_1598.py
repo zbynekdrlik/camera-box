@@ -467,7 +467,7 @@ def test_an_upgrade_on_a_read_only_box_stops_the_old_program_before_the_window_c
 def test_a_camera_box_given_by_address_is_refused_before_any_write(tmp_path):
     """Its HDMI and its cores have their own program (--box camN); until issue 1615 the ro root alone refused it."""
     box = V.Box(tmp_path / "box", installed=[])
-    unit = box.path("etc/systemd/system/camera-box.service")
+    unit = box.path("etc/systemd/system/vcapture.service")
     unit.parent.mkdir(parents=True, exist_ok=True)
     unit.write_text("[Service]\n")
     box.read_only()

@@ -137,6 +137,18 @@ fn version_from_output_extracts_dev_build() {
 }
 
 #[test]
+fn version_from_output_reads_the_vcapture_name_1599() {
+    // vstack v1.9.7 names the program vcapture (issue 1599); a box not yet moved still prints camera-box.
+    for line in ["vcapture 1.9.7+g95ce023ad3", "camera-box 1.9.1+g1f58b4394d"] {
+        let out = run_sourced(
+            &format!(r#"camera_box_version_from_version_output "$(printf '{line}\n')""#),
+            &[],
+        );
+        assert_eq!(out.trim(), line.split_whitespace().nth(1).unwrap().split('+').next().unwrap(), "{line}");
+    }
+}
+
+#[test]
 fn version_from_output_last_match_wins_amid_banner_noise() {
     // A leading SSH banner/MOTD must never be read as the version — the LAST match wins.
     let out = run_sourced(

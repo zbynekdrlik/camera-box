@@ -14,7 +14,7 @@ spec = importlib.util.spec_from_file_location("rig_links_check", ROOT / "scripts
 rlc = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(rlc)
 
-PINS = {"obs": "v0.4.88", "dsync": "1.35.26", "camera-box": "1.9.6", "intercom-cambox": "1.9.66"}
+PINS = {"obs": "v0.4.88", "dsync": "1.35.26", "vcapture": "1.9.7", "intercom-cambox": "1.9.66"}
 
 
 def _jxs(name, frames, **kw):
@@ -39,7 +39,7 @@ def _snap(frames, packets, cams=("cam6",)):
          "load": {"streaming": True, "recording": True}, "cams": {}}
     for c in cams:
         s["cams"][c] = {"capture_frames": frames * 2, "capture_lost": 0, "capture_dropped": 0, "capture_corrupted": 0,
-                        "counters_since": "x", "versions": {"camera-box": "1.9.6+gdf1aad020e", "intercom-cambox": "1.9.66", "dsync": "1.35.26"}}
+                        "counters_since": "x", "versions": {"vcapture": "1.9.7+g95ce023ad3", "intercom-cambox": "1.9.66", "dsync": "1.35.26"}}
     return s
 
 
@@ -127,7 +127,7 @@ def test_a_resend_switched_off_is_named():
 
 def test_the_pins_come_from_the_pin_files():
     p = rlc.pins()
-    assert p["obs"].startswith("v0.") and p["dsync"].count(".") == 2 and p["camera-box"] and p["intercom-cambox"] and p["intercom-hub"]
+    assert p["obs"].startswith("v0.") and p["dsync"].count(".") == 2 and p["vcapture"] and p["intercom-cambox"] and p["intercom-hub"]
 
 
 def test_the_venue_comes_from_the_box_facts():

@@ -854,7 +854,7 @@ fn watchdog_executes_the_restore_actions_it_decides() {
     let src = fs::read_to_string(watchdog()).expect("read watchdog");
     // cam restore = restart prod camera-box; obs restore = teardown to the prod scene.
     assert!(
-        src.contains("systemctl restart camera-box"),
+        src.contains("systemctl restart vcapture"),
         "#281: cam restore must restart the prod camera-box service"
     );
     assert!(
@@ -1516,7 +1516,7 @@ fn pkill_f_pattern_in_its_own_wrapper_cmdline_kills_the_wrapper() {
     // the bash -c wrapper this test spawns). A `pkill -9 -f <pattern>` whose wrapper shell's own
     // argv contains <pattern> SIGKILLs the wrapper before the rest of the command runs — exactly
     // what restore_cam's remote `ssh … sh -c '…pkill -9 -f "camera-box-burn-"…'` did on every
-    // pass: the remote shell died at its first pkill, ssh returned non-zero, and camera-box was
+    // pass: the remote shell died at its first pkill, ssh returned non-zero, and vcapture was
     // NEVER restarted (the "restore always fails" half of #396). The first-char-class disguise
     // ([c]…, the same trick PROBE_PATTERNS already documents) breaks the self-match: the ERE still
     // matches the real processes, but the literal pattern text no longer contains the matched

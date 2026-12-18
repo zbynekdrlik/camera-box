@@ -5,7 +5,7 @@
 //! 1. `multitap-e2e.sh`'s cleanup ran `pkill -f 'frame-probe'` INSIDE the inline ssh
 //!    command string. `pkill -f` matches the full cmdline, and the remote shell's own
 //!    cmdline contains the pattern text — so pkill killed the remote shell itself and the
-//!    following `systemctl restart camera-box` NEVER ran. Every multitap run left cam2
+//!    following `systemctl restart vcapture` NEVER ran. Every multitap run left cam2
 //!    with a manual camera-box orphan and a stopped service.
 //! 2. The loopback dispatch then hit that orphan still holding /dev/video0 → the manual
 //!    camera-box start died with EBUSY (rc=3).
@@ -70,17 +70,17 @@ fn rig_scripts_never_use_cmdline_matching_pkill() {
 fn loopback_waits_for_video0_free_before_manual_start() {
     let s = read("scripts/loopback-e2e.sh");
     let stop = s
-        .find("systemctl stop camera-box")
-        .expect("loopback-e2e.sh: 'systemctl stop camera-box' not found");
+        .find("systemctl stop vcapture")
+        .expect("loopback-e2e.sh: 'systemctl stop vcapture' not found");
     let start = s[stop..]
-        .find("nohup /usr/local/bin/camera-box")
+        .find("nohup /usr/local/bin/vcapture")
         .map(|i| stop + i)
         .expect("loopback-e2e.sh: manual camera-box start not found after the stop");
     let window = &s[stop..start];
     assert!(
-        window.contains("pkill -x camera-box"),
+        window.contains("pkill -x vcapture"),
         "loopback-e2e.sh: between `systemctl stop` and the manual start there must be an \
-         orphan sweep (`pkill -x camera-box`) — a leftover manual instance from a broken \
+         orphan sweep (`pkill -x vcapture`) — a leftover manual instance from a broken \
          earlier cleanup otherwise holds /dev/video0 and the start dies with EBUSY."
     );
     assert!(

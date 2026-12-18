@@ -404,7 +404,7 @@ fn ci_tags_the_merge_on_main_only_after_the_binary_gates() {
     assert!(job.contains("release_tag_decision"), "{job}");
     // issue 1599: no tag for an artifact that is not the pinned capture release
     assert!(
-        job.contains("capture_release_check_binary . dist/camera-box"),
+        job.contains("capture_release_check_binary . dist/vcapture"),
         "{job}"
     );
     assert!(job.contains("scripts/lib/release-version.sh"), "{job}");
@@ -445,7 +445,7 @@ fn release_yml_runs_on_a_tag_push_and_as_a_reusable_workflow() {
         "{rel}"
     );
     assert!(
-        rel.contains("capture_release_check_binary . target/release/camera-box"),
+        rel.contains("capture_release_check_binary . target/release/vcapture"),
         "{rel}"
     );
     assert!(!rel.contains("cargo build"), "{rel}");
@@ -454,7 +454,7 @@ fn release_yml_runs_on_a_tag_push_and_as_a_reusable_workflow() {
         "{rel}"
     );
     assert!(
-        rel.contains("camera-box-linux-amd64.tar.gz.sha256"),
+        rel.contains("vcapture-linux-amd64.tar.gz.sha256"),
         "{rel}"
     );
     assert!(rel.contains("softprops/action-gh-release@v2"), "{rel}");

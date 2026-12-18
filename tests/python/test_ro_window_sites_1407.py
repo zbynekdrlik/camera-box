@@ -130,7 +130,7 @@ def _deploy(tmp_path, args, enabled=None, deadman=False, live=None, probe_live=N
     st = box["state"]
     (st / "fs" / "usr" / "local" / "bin").mkdir(parents=True)
     if live is not None:
-        (st / "fs" / "usr" / "local" / "bin" / "camera-box").write_bytes(live)
+        (st / "fs" / "usr" / "local" / "bin" / "vcapture").write_bytes(live)
     if probe_live is not None:
         (st / "fs" / "usr" / "local" / "bin" / "frame-probe").write_bytes(probe_live)
     if enabled:
@@ -157,7 +157,7 @@ def _camera_box_artifact(tmp_path):
 # ---- deploy-fleet.sh: the camera-box swap ------------------------------------------------------- #
 
 
-def _live_bin(box, name="camera-box"):
+def _live_bin(box, name="vcapture"):
     return box["state"] / "fs" / "usr" / "local" / "bin" / name
 
 
@@ -171,19 +171,19 @@ def test_deploy_fleet_camera_box_starts_only_after_the_verified_close(tmp_path):
     # design addendum item 2: the copy lands in a SIDECAR, is byte-verified THERE, and only then goes
     # live by one atomic rename -- all inside the window; the start waits for the verified close
     rw = index(calls, "mount -o remount,rw /")
-    stop = index(calls, "systemctl stop camera-box root=rw")
-    scp = index(calls, "SCP /usr/local/bin/camera-box.new root=rw")
-    verify = index(calls, "sha256sum /usr/local/bin/camera-box.new root=rw")
-    swap = index(calls, "mv -f /usr/local/bin/camera-box.new /usr/local/bin/camera-box root=rw")
+    stop = index(calls, "systemctl stop vcapture root=rw")
+    scp = index(calls, "SCP /usr/local/bin/vcapture.new root=rw")
+    verify = index(calls, "sha256sum /usr/local/bin/vcapture.new root=rw")
+    swap = index(calls, "mv -f /usr/local/bin/vcapture.new /usr/local/bin/vcapture root=rw")
     ro = index(calls, "mount -o remount,ro / root=rw")
     read = index(calls, "findmnt -no OPTIONS / root=ro")
-    start = index(calls, "systemctl start camera-box root=ro")
+    start = index(calls, "systemctl start vcapture root=ro")
     assert rw < stop < scp < verify < swap < ro < read < start, "\n".join(calls)
     assert root(box) == "ro"
-    assert [c for c in calls if c.startswith("SCP /usr/local/bin/camera-box root")] == [], (
+    assert [c for c in calls if c.startswith("SCP /usr/local/bin/vcapture root")] == [], (
         "the copy must never write the live binary in place:\n" + "\n".join(calls))
     assert _live_bin(box).read_bytes() == artifact.read_bytes()
-    assert not _live_bin(box, "camera-box.new").exists(), "the sidecar is renamed away, never left behind"
+    assert not _live_bin(box, "vcapture.new").exists(), "the sidecar is renamed away, never left behind"
 
 
 def test_deploy_fleet_camera_box_partial_copy_never_reaches_the_live_binary(tmp_path):
@@ -198,10 +198,10 @@ def test_deploy_fleet_camera_box_partial_copy_never_reaches_the_live_binary(tmp_
     assert proc.returncode != 0, out
     assert "cam2(scp-failed)" in out, out
     assert _live_bin(box).read_bytes() == _OLD_CAMERA_BOX, "a partial copy must never reach the live binary"
-    assert not _live_bin(box, "camera-box.new").exists(), "the partial sidecar is removed:\n" + "\n".join(calls)
+    assert not _live_bin(box, "vcapture.new").exists(), "the partial sidecar is removed:\n" + "\n".join(calls)
     assert [c for c in calls if c.startswith("mv ")] == [], "\n".join(calls)
     assert starts_on_rw(calls) == [], "\n".join(calls)
-    assert index(calls, "findmnt -no OPTIONS / root=ro") < index(calls, "systemctl start camera-box root=ro")
+    assert index(calls, "findmnt -no OPTIONS / root=ro") < index(calls, "systemctl start vcapture root=ro")
     assert root(box) == "ro"
 
 
@@ -215,10 +215,10 @@ def test_deploy_fleet_camera_box_corrupt_sidecar_is_never_moved_into_place(tmp_p
     assert proc.returncode != 0, out
     assert "cam2(sidecar-sha-mismatch)" in out, out
     assert _live_bin(box).read_bytes() == _OLD_CAMERA_BOX, "a corrupt sidecar must never go live"
-    assert not _live_bin(box, "camera-box.new").exists(), "the corrupt sidecar is removed:\n" + "\n".join(calls)
+    assert not _live_bin(box, "vcapture.new").exists(), "the corrupt sidecar is removed:\n" + "\n".join(calls)
     assert [c for c in calls if c.startswith("mv ")] == [], "\n".join(calls)
     assert starts_on_rw(calls) == [], "\n".join(calls)
-    assert index(calls, "findmnt -no OPTIONS / root=ro") < index(calls, "systemctl start camera-box root=ro")
+    assert index(calls, "findmnt -no OPTIONS / root=ro") < index(calls, "systemctl start vcapture root=ro")
     assert root(box) == "ro"
 
 
@@ -241,7 +241,7 @@ def test_deploy_fleet_camera_box_failed_scp_closes_before_the_restart(tmp_path):
     assert "cam2(scp-failed)" in proc.stdout + proc.stderr
     assert starts_on_rw(calls) == [], "\n".join(calls)
     ro = index(calls, "mount -o remount,ro /")
-    start = index(calls, "systemctl start camera-box root=ro")
+    start = index(calls, "systemctl start vcapture root=ro")
     assert ro < start, "\n".join(calls)
     assert root(box) == "ro"
 

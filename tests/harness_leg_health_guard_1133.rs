@@ -629,7 +629,7 @@ fn journal_count_cmd_is_invocation_scoped_and_windowed() {
 fn journal_count_cmd_falls_back_to_unit_when_invocation_id_empty() {
     let out = run_ok("leg_health_journal_count_cmd '' 1000 2000 'FOO'");
     assert!(
-        out.contains("journalctl -u camera-box"),
+        out.contains("journalctl -u vcapture"),
         "empty id -> unscoped unit read: {out}"
     );
     assert!(
@@ -877,7 +877,7 @@ fn extract_cap1s_returns_only_the_lines_between_the_markers() {
 
 // ---------------------------------------------------------------------------------------------
 // 5c. #1133 reopen: EPROTO restart-adjacency exclusion. A kernel uvcvideo -71 (EPROTO) is emitted
-//     once per camera-box.service / camera-box-burn-* teardown+reopen (UVC stream artifact), so
+//     once per vcapture.service / camera-box-burn-* teardown+reopen (UVC stream artifact), so
 //     chained E2E runs' OWN restart churn tripped the >=6/hr bar and refused a HEALTHY leg. The fix
 //     reads BOTH journals with epoch timestamps and counts only STEADY-STATE -71 (none within ±3s
 //     of a restart line); a genuine wire fault (-71 BETWEEN restarts) still refuses at the same bar.

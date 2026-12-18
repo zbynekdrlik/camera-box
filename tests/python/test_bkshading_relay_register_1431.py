@@ -82,7 +82,7 @@ def _prov_env(tmp):
         "BKSHADING_RELAY_UNIT_DEST": os.path.join(tmp, "sysd", "bkshading-relay.service"),
         "BKSHADING_RELAY_ENV_FILE": os.path.join(tmp, "etc", "relay.env"),
         "BKSHADING_RELAY_BIN": os.path.join(tmp, "bin", "bkshading-relay"),
-        "BKSHADING_RELAY_DROPIN_DIR": os.path.join(tmp, "sysd", "camera-box.service.d"),
+        "BKSHADING_RELAY_DROPIN_DIR": os.path.join(tmp, "sysd", "vcapture.service.d"),
         "BKSHADING_RELAY_GPHOTO2": "true",
         "BKSHADING_RELAY_SYSTEMCTL": _calls_systemctl(tmp),
     }

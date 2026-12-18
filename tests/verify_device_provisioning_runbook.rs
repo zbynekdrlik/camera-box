@@ -84,9 +84,9 @@ fn verify_device_reuses_ndi_alive_and_clock_offset_guard_instead_of_reinventing(
 
 // -----------------------------------------------------------------------------------------
 // #694 — same stale-journal-across-restart exposure #693 fixed for recording-e2e.sh's
-// preflight: verify-device.sh's (c)+(i) camera-box journal read (`journalctl -u camera-box
+// preflight: verify-device.sh's (c)+(i) camera-box journal read (`journalctl -u vcapture
 // -n 300`, feeding ndi_emit_ok / ndi_journal_has_fatal / chroma_state_from_journal) is
-// unscoped -- a line from a PREVIOUS camera-box.service instance (e.g. bounced by an earlier
+// unscoped -- a line from a PREVIOUS vcapture.service instance (e.g. bounced by an earlier
 // gate run) can leak into the lookback window and produce a false verdict. Fix: reuse
 // scripts/lib/capture-rate-guard.sh's capture_rate_journalctl_cmd(), scoped to the CURRENT
 // process's _SYSTEMD_INVOCATION_ID (resolved via `systemctl show -p InvocationID`).
@@ -118,7 +118,7 @@ fn verify_device_scopes_the_journal_read_to_the_current_invocation() {
         "#694: the invocation id must be resolved BEFORE it is used to scope the journalctl read"
     );
     assert!(
-        !body.contains("journalctl -u camera-box --no-pager -n 300 2>/dev/null"),
+        !body.contains("journalctl -u vcapture --no-pager -n 300 2>/dev/null"),
         "#694: the OLD unscoped-across-restarts journal literal must be gone (replaced by \
          capture_rate_journalctl_cmd)."
     );
@@ -143,7 +143,7 @@ fn verify_device_covers_every_acceptance_check() {
     let body = read(VERIFY_SCRIPT);
     let required = [
         ("--version", "(a) camera-box --version check"),
-        ("is-active", "(b) systemctl is-active camera-box check"),
+        ("is-active", "(b) systemctl is-active vcapture check"),
         ("journalctl", "(c)/(d)/(i) journalctl-based checks"),
         ("genlock.conf", "(e) genlock.conf drop-in check"),
         ("cpu-affinity.conf", "(f) cpu-affinity.conf drop-in check"),

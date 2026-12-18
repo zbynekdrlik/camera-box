@@ -7,7 +7,7 @@
 //!      `DEVICE_NAME -> IP / VBAN stream / genlock FPS`, dropping the free-text 3-positional-arg
 //!      form (`setup-device.sh CAM5` alone must work).
 //!   2. Canonical PLAIN `ExecStart` — no baked `--display "STRIH-SNV (interkom)"` STRING LITERAL,
-//!      and no per-box variance at all: `ExecStart=/usr/local/bin/camera-box`, unconditionally, on
+//!      and no per-box variance at all: `ExecStart=/usr/local/bin/vcapture`, unconditionally, on
 //!      EVERY box. #562 (2026-07-07) had briefly made cam2 an exception via a table-driven
 //!      `execstart_display_flag()`; #528's 2026-07-08 design pivot retired that whole per-box
 //!      mechanism (the owner rejected static per-box preview config — camboxes have no
@@ -167,19 +167,19 @@ fn setup_device_execstart_is_canonical_plain_unconditionally() {
          retired CAMERA_DISPLAY_EXECSTART_SOURCE table -- ExecStart is unconditionally plain"
     );
     assert!(
-        on_noncomment_line(&body, "ExecStart=/usr/local/bin/camera-box") && {
+        on_noncomment_line(&body, "ExecStart=/usr/local/bin/vcapture") && {
             let line = body
                 .lines()
                 .find(|l| {
                     l.trim_start()
-                        .starts_with("ExecStart=/usr/local/bin/camera-box")
+                        .starts_with("ExecStart=/usr/local/bin/vcapture")
                         && !l.trim_start().starts_with('#')
                 })
                 .expect("the ExecStart line must be present");
-            line.trim() == "ExecStart=/usr/local/bin/camera-box"
+            line.trim() == "ExecStart=/usr/local/bin/vcapture"
         },
         "setup-device.sh's STEP 7 ExecStart line must be EXACTLY \
-         `ExecStart=/usr/local/bin/camera-box` -- unconditionally, on every box (#528)"
+         `ExecStart=/usr/local/bin/vcapture` -- unconditionally, on every box (#528)"
     );
 }
 
@@ -221,7 +221,7 @@ fn setup_device_binary_install_fails_loud_never_warns() {
     let body = read_script();
     // The old warn-and-continue text must be gone.
     assert!(
-        !body.contains("Please install manually to /usr/local/bin/camera-box"),
+        !body.contains("Please install manually to /usr/local/bin/vcapture"),
         "setup-device.sh must no longer warn-and-continue when the --binary URL download fails \
          (#450)"
     );
@@ -315,7 +315,7 @@ fn setup_device_never_prints_action_required_and_exits_zero() {
 fn setup_device_exits_nonzero_on_half_configured_box_before_reporting_complete() {
     let body = read_script();
     assert!(
-        on_noncomment_line(&body, "/usr/local/bin/camera-box") && body.contains("MISSING"),
+        on_noncomment_line(&body, "/usr/local/bin/vcapture") && body.contains("MISSING"),
         "setup-device.sh STEP 19 must check for the camera-box binary and accumulate a MISSING \
          reason before deciding whether to report success (#450)"
     );
@@ -659,10 +659,10 @@ fn setup_device_install_from_temp_fails_loud_and_cleans_up_on_failure_1289() {
     for (tmp_var, dest, needle) in [
         (
             "_camera_box_dl_tmp",
-            "/usr/local/bin/camera-box",
+            "/usr/local/bin/vcapture",
             // issue 1394: the camera-box install goes through install_executable_if_changed (a
             // byte-identical binary keeps its inode, so a re-run can remount the root read-only).
-            "install_executable_if_changed \"$_camera_box_dl_tmp\" /usr/local/bin/camera-box || {",
+            "install_executable_if_changed \"$_camera_box_dl_tmp\" /usr/local/bin/vcapture || {",
         ),
         (
             "_frame_probe_dl_tmp",

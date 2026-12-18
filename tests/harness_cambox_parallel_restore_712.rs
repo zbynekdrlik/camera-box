@@ -7,7 +7,7 @@
 //!
 //! `gh run cancel` on an in-progress ALL_CAMBOX run left the rig PARTIALLY cleaned:
 //! cam3/4/5/6's `camera-box-burn-*` binaries were still running (holding their `/dev/videoN`
-//! capture devices), those 4 boxes' `camera-box.service` was crash-looping ("Device or resource
+//! capture devices), those 4 boxes' `vcapture.service` was crash-looping ("Device or resource
 //! busy"), and burns were left ON on every strih NDI input (a visible-QR risk on a live
 //! broadcast) — cam1 and cam2 (restored OUTSIDE this loop, earlier/later) were already clean.
 //!
@@ -174,7 +174,7 @@ fn all_cambox_loop_preserves_existing_restore_command_content() {
         "_cip=\"$(camera_secondary_ip \"$_ccn\")\"",
         "systemctl stop camera-box-burn-",
         "pkill -9 -f 'camera-box-burn-[a-z0-9]'",
-        "systemctl restart camera-box 2>/dev/null; true",
+        "systemctl restart vcapture 2>/dev/null; true",
         "camera_box_verify_active_cmds",
     ] {
         assert!(

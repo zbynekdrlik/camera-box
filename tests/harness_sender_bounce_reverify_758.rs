@@ -2,7 +2,7 @@
 //! measurement (2026-07-14), not guessed. The mechanism's first two real "Full-path E2E"
 //! acceptance runs after this batch's push both failed cam1 with the ORIGINAL tight budget (a
 //! single ~3.5s check, one re-attach, a fixed 2s settle, one more ~3.5s check — ~13s total after
-//! the caller's own upfront `sleep 4`). A direct timed `systemctl restart camera-box` on cam1 +
+//! the caller's own upfront `sleep 4`). A direct timed `systemctl restart vcapture` on cam1 +
 //! repeated `frozen-camera-gate.py` polling against the SAME "MV NDI cam1" clone measured genuine
 //! recovery at t+11.4s — inside the old budget's margin, but only barely, matching the two real
 //! failures. A follow-up live repro (restart cam1, immediately call the ACTUAL new
