@@ -28,7 +28,7 @@ version = "1.8.41"
 # vendored C/C++ file equal to it, and for the tests that read its text (tests/support/vstack.rs,
 # tests/python/vstack_src.py). The tag must equal scripts/capture-release.pin
 # (tests/vstack_pin_1487.rs). `probe` adds the burn and recording modules (pure Rust).
-camera-box = { git = "https://github.com/zbynekdrlik/vstack", tag = "v1.9.1", features = ["probe"] }
+camera-box = { git = "https://github.com/zbynekdrlik/vstack", tag = "v1.9.6", features = ["probe"] }
 # The tag the strih OBS build links its JPEG XS archive from (scripts/vstack-release.pin): this puts
 # its checkout on disk, so the DistroAV tests compile against the C headers that build uses.
 rig-core = { git = "https://github.com/zbynekdrlik/vstack", tag = "v0.1.40" }
