@@ -81,7 +81,8 @@ SEPARATE = {
     },
     # stream-pp: 340 (180 measured with the 3 ms program pin + 160 for its pin 163 = the 70 ms resend reserve, issue
     # 1553, owner 16.12.2026) + the strih-pp cameras' added frame. Its program pin is the same in both layouts.
-    STREAM_PP: {AUDIO_KEY: str(340 + CAMERA_RESERVE_AUDIO_MS)},
+    # issue 1553 (18.12.2026): 330 = 340 - 10 for the +10 ms Dante resend reserve from dsg (stream-pp.env).
+    STREAM_PP: {AUDIO_KEY: str(330 + CAMERA_RESERVE_AUDIO_MS)},
     STREAM_SNV: {PIN_KEY: "893"},
 }
 
