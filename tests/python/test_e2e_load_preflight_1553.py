@@ -87,3 +87,41 @@ def test_the_urls_default_to_the_strih_address_given_to_the_start():
     assert 'mjpeg="${E2E_LOAD_MJPEG_URL:-http://${strih}:8790/interkom.mjpeg}"' in lib
     assert 'panel="${E2E_LOAD_PANEL_URL:-http://${strih}:8770}"' in lib
     assert os.access(base.PHONES, os.R_OK)
+
+
+class _Endless(base._Panel):
+    """The real hub: its MJPEG stream does not end while it has frames."""
+
+    def do_GET(self):
+        if self.path != "/interkom.mjpeg":
+            return super().do_GET()
+        self.send_response(200)
+        self.send_header("Content-Type", "multipart/x-mixed-replace; boundary=f")
+        self.end_headers()
+        try:
+            while True:
+                self.wfile.write(b"--f\r\nContent-Type: image/jpeg\r\n\r\n" + b"x" * 1000 + b"\r\n")
+                self.wfile.flush()
+                base.time.sleep(0.1)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+
+
+def test_a_stop_counts_the_bytes_of_an_endless_stream():
+    """PP 18.12.2026 19:30: the phones pulled the live hub for ten minutes and the stop reported
+    connections=0 bytes=0, because one pull spanned the whole window and was counted only on return."""
+    srv = base.http.server.ThreadingHTTPServer(("127.0.0.1", 0), _Endless)
+    base.threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        p = subprocess.Popen(["bash", str(base.PHONES), "1", "120",
+                              f"http://127.0.0.1:{srv.server_address[1]}/interkom.mjpeg"],
+                             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, start_new_session=True)
+        base.time.sleep(12)
+        os.killpg(p.pid, base.signal.SIGTERM)
+        out, _ = p.communicate(timeout=20)
+    finally:
+        srv.shutdown()
+        srv.server_close()
+    line = next(l for l in out.splitlines() if l.startswith("phones: viewer 1"))
+    assert int(line.split("connections=")[1].split()[0]) >= 1, line
+    assert int(line.split("bytes=")[1]) > 10000, line
