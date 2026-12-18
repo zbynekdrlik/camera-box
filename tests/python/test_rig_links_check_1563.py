@@ -14,7 +14,7 @@ spec = importlib.util.spec_from_file_location("rig_links_check", ROOT / "scripts
 rlc = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(rlc)
 
-PINS = {"obs": "v0.4.88", "dsync": "1.35.26", "vcapture": "1.9.8", "intercom-cambox": "1.9.66"}
+PINS = {"obs": "v0.4.88", "dsync": "1.35.26", "vcapture": "1.9.9", "intercom-cambox": "1.9.66"}
 
 
 def _jxs(name, frames, **kw):
@@ -39,7 +39,7 @@ def _snap(frames, packets, cams=("cam6",)):
          "load": {"streaming": True, "recording": True}, "cams": {}}
     for c in cams:
         s["cams"][c] = {"capture_frames": frames * 2, "capture_lost": 0, "capture_dropped": 0, "capture_corrupted": 0,
-                        "counters_since": "x", "versions": {"vcapture": "1.9.8+g52eee0b225", "intercom-cambox": "1.9.66", "dsync": "1.35.26"}}
+                        "counters_since": "x", "versions": {"vcapture": "1.9.9+g3849079e2e", "intercom-cambox": "1.9.66", "dsync": "1.35.26"}}
     return s
 
 
