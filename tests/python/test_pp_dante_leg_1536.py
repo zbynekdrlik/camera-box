@@ -105,7 +105,8 @@ def test_the_pp_fact_files_are_the_snv_shape(box, addr, device):
               "STRIH_PROGRAM_VBAN_SENDER", "STRIH_DANTE_TX", "STRIH_DANTE_TX_TRACK"):
         assert f[k] == "none", k
     assert f["STRIH_DANTE_NETWORK_LATENCY_MS"] == "1"
-    assert f["STRIH_DANTE_RECEIVE_BUFFER_MS"] == "12.041666"
+    # issue 1553 (18.12.2026): stream-pp carries the +10 ms dsg resend reserve, like stream-snv
+    assert f["STRIH_DANTE_RECEIVE_BUFFER_MS"] == ("22.041666" if box == "stream-pp" else "12.041666")
 
 
 def test_the_pp_boxes_keep_their_program_input_names_and_clock_roles():
@@ -117,7 +118,8 @@ def test_the_pp_boxes_keep_their_program_input_names_and_clock_roles():
 
 def test_the_pp_dante_terms_equal_snvs():
     for k in ("STRIH_DANTE_NETWORK_LATENCY_MS", "STRIH_DANTE_RECEIVE_BUFFER_MS"):
-        assert _facts("strih-pp")[k] == _facts("strih-snv")[k] == _facts("stream-pp")[k], k
+        assert _facts("strih-pp")[k] == _facts("strih-snv")[k], k
+        assert _facts("stream-pp")[k] == _facts("stream-snv")[k], k   # issue 1553: the resend reserve on both
 
 
 def test_stream_pp_renames_its_usb_rig_nic_to_rig0():

@@ -34,7 +34,7 @@ BOXES = SCRIPTS / "strih-boxes"
 # issue 1553 (owner 9.12.2026, comment 7553152348): the PP offsets follow the rig layout. In `separate` strih-pp
 # carries its cameras at pin 70, so strih-pp delays its own program audio by the added frame (34) and stream-pp
 # moves 340 -> 374 (issue 1553, 16.12.2026: the 70 ms resend reserve, +63); in `joint` strih-pp has no camera, so neither changes (scripts/rig_layout.py writes both).
-PP_SYNC = "374" if committed_layout() == "separate" else "340"
+PP_SYNC = "364" if committed_layout() == "separate" else "330"   # issue 1553 (18.12.2026): - 10 ms, the dsg resend reserve
 STRIH_PP_SYNC = "34" if committed_layout() == "separate" else "none"
 LEAKY = ("STRIH_LX_IP", "STRIH_LX_HOST", "STRIH_BOXES_DIR", "OBS_FLEET", "OBS_BOX_AUDIO_SYNC_READER",
          "OBS_BOX_AUDIO_SYNC_MANIFEST", "OBS_WS_HOST")

@@ -125,8 +125,9 @@ AUDIO_OFFSETS = {
     # aligned by moving the AUDIO by the same 34 ms, never by shrinking a resend reserve: the strih's own program
     # audio (its recording, its NDI outputs) and its venue stream box's program audio. A strih with no camera (strih-pp
     # in `joint`) has nothing to compensate, so strih-pp keeps none and stream-pp its 340.
-    "separate": {"strih-snv": "34", "strih-pp": "34", "stream-snv": "147", "stream-pp": "374"},
-    "joint": {"strih-snv": "34", "strih-pp": "none", "stream-snv": "147", "stream-pp": "340"},
+    # issue 1553 (18.12.2026): stream-pp - 10 ms for the +10 ms dsg resend reserve (its sound reaches OBS 10 ms later)
+    "separate": {"strih-snv": "34", "strih-pp": "34", "stream-snv": "147", "stream-pp": "364"},
+    "joint": {"strih-snv": "34", "strih-pp": "none", "stream-snv": "147", "stream-pp": "330"},
 }
 
 

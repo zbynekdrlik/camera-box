@@ -90,7 +90,8 @@ def test_every_dante_program_box_keeps_todays_latency_explicitly():
         f = _facts(box)
         assert f["STRIH_DANTE_NETWORK_LATENCY_MS"] == "1", box
         # issue 1553 (owner 8.12.2026, dstack#524): stream-snv +10 ms = the mbc-snv resend reserve, P 23.041666 ms
-        assert f["STRIH_DANTE_RECEIVE_BUFFER_MS"] == ("22.041666" if box == "stream-snv" else "12.041666"), box
+        # issue 1553 (18.12.2026): stream-pp +10 ms = the dsg resend reserve, the stream-snv design (PP = SNV)
+        assert f["STRIH_DANTE_RECEIVE_BUFFER_MS"] == ("22.041666" if box.startswith("stream-") else "12.041666"), box
 
 
 def test_only_stream_snv_sends_the_program_to_dante():

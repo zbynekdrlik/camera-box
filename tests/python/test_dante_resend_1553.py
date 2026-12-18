@@ -84,9 +84,11 @@ def _install(tmp_path, box, version="v0.6.264", state=None):
 
 # --- the facts ----------------------------------------------------------------------------------------------------
 
-def test_only_stream_snv_asks_mbc_snv_again():
+def test_only_the_stream_boxes_ask_their_program_transmitter_again():
     assert _facts("stream-snv")["STRIH_DANTE_RESEND_FROM"] == "mbc-snv"
-    for box in ("strih-snv", "strih-pp", "stream-pp"):
+    # issue 1553 (owner 18.12.2026, dstack#524): dsg serves resends since 18.12. 11:16 CET; PP = SNV
+    assert _facts("stream-pp")["STRIH_DANTE_RESEND_FROM"] == "dsg"
+    for box in ("strih-snv", "strih-pp"):
         assert _facts(box)["STRIH_DANTE_RESEND_FROM"] == "none", box
 
 
