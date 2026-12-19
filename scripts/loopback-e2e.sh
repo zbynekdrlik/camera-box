@@ -121,21 +121,21 @@ cleanup() {
   # with the opt-out still set (the interkom return monitor stays dark). The clear commands are
   # single-sourced + passed in via the env prefix; idempotent (rm -f is a no-op if absent).
   eval "${RIG_TEST_DROPIN_CLEAR:-}"
-  systemctl start camera-box
-  echo ">> CLEANUP: camera-box service restarted ($(systemctl is-active camera-box))"
+  systemctl start vcapture
+  echo ">> CLEANUP: camera-box service restarted ($(systemctl is-active vcapture))"
 }
 trap cleanup EXIT HUP INT TERM
 
-# issue 1566: the manual camera-box below reads no camera-box.service.d drop-in, so read the LOADED
+# issue 1566: the manual camera-box below reads no vcapture.service.d drop-in, so read the LOADED
 # unit's intercom value first: on a `service` / `off` camera it runs without its own intercom, never a
 # second one next to intercom-cambox (cambox-intercom-burn.sh).
 CAMBOX_INTERCOM_BURN_SETENV=""
 eval "${CAMBOX_INTERCOM_RESOLVE:-}"
 echo ">> stop camera-box (release fb0 + video0)"
-systemctl stop camera-box
+systemctl stop vcapture
 # Sweep any orphaned manual camera-box (a broken earlier cleanup can leave one outside
 # systemd holding /dev/video0) — pkill -x is exact-name and cannot match this shell.
-pkill -x camera-box 2>/dev/null || true
+pkill -x vcapture 2>/dev/null || true
 # WAIT until /dev/video0 is actually free instead of racing uvcvideo's async teardown
 # with a fixed sleep (the EBUSY rc=3 failure of the first #9 dispatch). ~15s ceiling.
 # fuser errors are silenced in the loop, so fail loudly if it's missing entirely —
@@ -156,7 +156,7 @@ echo ">> start camera-box with CAMERA_BOX_NO_DISPLAY=1 (capture->NDI only)"
 # (CAPTURE_FPS=60). Do NOT add the genlock env here "to match the full-path run" — it would change
 # what loopback measures.
 if [[ "$CAMBOX_INTERCOM_BURN_SETENV" = *CAMERA_BOX_INTERCOM=off* ]]; then export CAMERA_BOX_INTERCOM=off; fi
-CAMERA_BOX_NO_DISPLAY=1 nohup /usr/local/bin/camera-box >/tmp/cam-manual.log 2>&1 &
+CAMERA_BOX_NO_DISPLAY=1 nohup /usr/local/bin/vcapture >/tmp/cam-manual.log 2>&1 &
 MANUAL_PID=$!
 sleep 7
 if ! kill -0 "$MANUAL_PID" 2>/dev/null; then

@@ -39,8 +39,10 @@ imag_so_gather_cmd() {
 
 # _obs_box_so_gather_cmd PREFIX PATH... -> the ONE remote gather snippet behind imag_so_gather_cmd and
 # linux_obs_box_so_gather_cmd (issue 1474): `<path> <sha256>` per readable PREFIX/PATH, nothing for an
-# unreadable one, `TOOL_MISSING:sha256sum` (#833) when the box has no sha256sum. imag's text is
-# byte-identical to the issue-1082 heredoc this replaced (pinned by tests/python/test_linux_bytes_gate_1474.py).
+# unreadable one, `TOOL_MISSING:sha256sum` (#833) when the box has no sha256sum. imag's text is pinned
+# by tests/python/test_linux_bytes_gate_1474.py. Each hash runs at nice 19 + idle IO (issue 1553): the
+# gather reads the OBS bundle files while OBS runs, and a strih camera input repeated a frame in the
+# audit window that held it (release E2E 50442962665 attempt 3); a measurement never costs a frame.
 # The replacement words are quoted (bash 5.2 patsub_replacement would expand an `&` in them).
 _obs_box_so_gather_cmd() {
   local prefix="$1"; shift
@@ -50,7 +52,7 @@ if command -v sha256sum >/dev/null 2>&1; then
   for _p in __PATHS__; do
     _f="__PREFIX__/$_p"
     if [ -r "$_f" ]; then
-      _h="$(sha256sum "$_f" 2>/dev/null | awk '{print $1}')"
+      _h="$(nice -n 19 ionice -c 3 sha256sum "$_f" 2>/dev/null | awk '{print $1}')"
       [ -n "$_h" ] && printf '%s %s\n' "$_p" "$_h"
     fi
   done

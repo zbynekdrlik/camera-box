@@ -1,5 +1,5 @@
 //! #1246 — the cam2-painter dead-man must be RUN-AWARE: it must NEVER start `cam2-painter`
-//! (whose `Wants=camera-box.service` pulls in production `camera-box`, whose ExecStartPre
+//! (whose `Wants=vcapture.service` pulls in production `camera-box`, whose ExecStartPre
 //! `camera-box-free-capture-device.sh` stops every `camera-box-burn-*` unit) while a LIVE capture
 //! burn owns `/dev/video`.
 //!
@@ -10,7 +10,7 @@
 //! deployed `cam2-painter` (its frame-probe exits) and starts the `camera-box-burn-cam2-<id>`
 //! capture burn MANY seconds/minutes before it launches its own `[3/8]` `/tmp/frame-probe` painter.
 //! A periodic deadman fire in that window sees no frame-probe, passes the guard, and runs
-//! `systemctl start cam2-painter` → `Wants=camera-box.service` → its ExecStartPre frees the device
+//! `systemctl start cam2-painter` → `Wants=vcapture.service` → its ExecStartPre frees the device
 //! by stopping the LIVE burn. Live incident (cam2 journal, run 1635844760): burn Started
 //! 19:01:02.787; deadman fired 19:01:49.544 (no-frame-probe gap); burn Stopped 19:01:49.624 —
 //! invalidating an otherwise-green verdict via the `[7b/8]` run-integrity check.
@@ -92,17 +92,17 @@ fn burn_guard_uses_the_exact_15char_comm_not_bare_camera_box_1246() {
     let action = action_body(&read_lib());
     // The burn PROCESS guard must use the exact 15-char comm form (`-x camera-box-burn`),
     // mirroring free-capture-device.sh's own `pkill -9 -x camera-box-burn` — never a bare
-    // `pgrep camera-box` that could match the 10-char production comm.
+    // `pgrep vcapture` that could match the 10-char production comm.
     assert!(
         action.contains("pgrep -x camera-box-burn"),
         "#1246: the burn process guard must be the exact-comm `pgrep -x camera-box-burn`. Action:\n{action}"
     );
-    // Never a bare `pgrep -x camera-box` (would match production and disarm the deadman forever).
+    // Never a bare `pgrep -x vcapture` (would match production and disarm the deadman forever).
     assert!(
-        !action.contains("pgrep -x camera-box\n")
-            && !action.contains("pgrep -x camera-box ")
-            && !action.contains("pgrep -x camera-box;")
-            && !action.contains("pgrep -x camera-box'"),
+        !action.contains("pgrep -x vcapture\n")
+            && !action.contains("pgrep -x vcapture ")
+            && !action.contains("pgrep -x vcapture;")
+            && !action.contains("pgrep -x vcapture'"),
         "#1246: the burn guard must never key on the 10-char production comm `camera-box` — only \
          the 15-char `camera-box-burn`. Action:\n{action}"
     );
@@ -145,7 +145,7 @@ case "\$1 \$2" in
     pat=""
     for a in "\$@"; do case "\$a" in camera-box-burn-*) pat="\$a" ;; esac; done
     emit() { if [ -z "\$pat" ]; then echo "\$1 loaded active running \$2"; else case "\$1" in \$pat) echo "\$1 loaded active running \$2" ;; esac; fi; }
-    emit "camera-box.service" "Camera Box - USB Video Capture to NDI"
+    emit "vcapture.service" "Camera Box - USB Video Capture to NDI"
     emit "cam2-painter-deadman.service" "/bin/bash -c pgrep -x camera-box-burn grep camera-box-burn"
     [ "\$BURN_UNIT" = 1 ] && emit "camera-box-burn-cam2-99.service" "/tmp/camera-box-burn-cam2-99"
     ;;

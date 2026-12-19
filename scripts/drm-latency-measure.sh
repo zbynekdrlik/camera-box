@@ -12,7 +12,7 @@ set -euo pipefail
 # existing QR burn whose gen_ts_ns field is the emit wall clock (genlock CLOCK_REALTIME ns). This
 # script (run FROM dev1 by the supervisor's rig campaign) does, in order:
 #   1. burn ON the imag program input   (obs_burn_filter.py add, over OBS WebSocket to imag)
-#   2. stop cam2 camera-box.service     (free /dev/video0 -- udev-device-ownership discipline)
+#   2. stop cam2 vcapture.service     (free /dev/video0 -- udev-device-ownership discipline)
 #   3. bounded V4L2 grab on cam2, STREAMED over the ssh pipe straight into a dev1-local file
 #      (ffmpeg -use_wallclock_as_timestamps 1 ... -f nut - ; a raw grab cannot fit cam2's /tmp,
 #      proven live -- and the remote program keeps stdout CLEAN: every progress echo goes to
@@ -88,13 +88,13 @@ drm_latency_cam2_program() {
 set +e
 _drm_restore() {
   echo "[drm-latency] restoring camera-box on cam2 (label=$label)" >&2
-  systemctl restart camera-box 2>/dev/null || true
+  systemctl restart vcapture 2>/dev/null || true
 $(camera_box_verify_active_cmds "cam2 (drm-latency $label)")
 } >&2
 _drm_cap=/dev/shm/drm-lat-$label.nut
 trap '_drm_restore; rm -f "\$_drm_cap"' EXIT
 echo "[drm-latency] stop camera-box to free $node (label=$label)" >&2
-systemctl stop camera-box 2>/dev/null || true
+systemctl stop vcapture 2>/dev/null || true
 sleep 1
 echo "[drm-latency] grab $frames frames from $node ($fmt $size@$fps) with wallclock ts into RAM (\$_drm_cap)" >&2
 timeout -k 5 $((seconds + 30)) ffmpeg -hide_banner -loglevel warning -nostdin -use_wallclock_as_timestamps 1 -f v4l2 -input_format $fmt -video_size $size -framerate $fps -i $node -frames:v $frames -copyts -avoid_negative_ts disabled -c:v copy -f nut -y "\$_drm_cap"

@@ -64,7 +64,7 @@ independently; an OK pass clears that box's confirm+throttle and, if it was page
 The per-box signal is the #299 chroma metric camera-box logs every ~5s to its journal:
 `capture chroma: u_dev=X.X v_dev=Y.Y -> colour|grayscale (source likely monochrome)`. The watchdog
 ssh-reads each ACTIVE cambox's last such line within a freshness window
-(`journalctl -u camera-box --since "@<epoch>"`, epoch computed on dev1 and passed absolute since the
+(`journalctl -u vcapture --since "@<epoch>"`, epoch computed on dev1 and passed absolute since the
 rig is dantesync-synced). The line's PRESENCE = liveness; its `-> colour|grayscale` = the content
 signal. The active fleet is derived from `CAMERA_ACTIVE_SET` via `camera_resolve` (the #827
 camera-active-set discipline — never a literal cam range). sshpass is fail-loud-preflighted (issue

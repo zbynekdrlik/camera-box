@@ -165,7 +165,7 @@ elif args[:3] == ["show", "-p", "Environment"]:
     print(" ".join(["NDI_RUNTIME_DIR_V6=/usr/lib/ndi"] + read("loaded").split()))
 elif args[:1] == ["daemon-reload"]:
     open(os.path.join(st, "loaded"), "w").write(" ".join(f"{k}={v}" for k, v in loaded_from_dropins().items()) + "\n")
-elif args[:2] == ["restart", "camera-box"]:
+elif args[:2] == ["restart", "vcapture"]:
     env = b"NDI_RUNTIME_DIR_V6=/usr/lib/ndi\0" + b"".join(f"{kv}\0".encode() for kv in read("loaded").split())
     open(os.path.join(os.environ["PROC_DIR"], read("mainpid", "0"), "environ"), "wb").write(env)
 sys.exit(subprocess.run([base] + args).returncode)
@@ -284,7 +284,7 @@ def test_apply_puts_a_running_1472_camera_on_jumbo_after_the_close_and_is_idempo
     assert "datagram 8972 (camera-box runs 1472)" in r.stdout
     lines = log(box)
     ro = index(lines, "mount -o remount,ro /")
-    restart = index(lines, "systemctl restart camera-box", ro)
+    restart = index(lines, "systemctl restart vcapture", ro)
     assert index(lines, "systemctl daemon-reload", ro) < restart
     assert starts_on_rw(lines) == [] and root(box) == "ro"
     assert f"restarted camera-box ({T} -> {T}) (datagram 1472 -> 8972)" in r.stdout

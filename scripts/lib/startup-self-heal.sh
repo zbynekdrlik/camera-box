@@ -11,7 +11,7 @@
 # back inside cleanup(), the bash EXIT trap -- structurally unreachable on SIGKILL, which
 # full-path-e2e.yml's `cancel-in-progress: true` concurrency group makes a ROUTINE event (any push
 # to `dev` cancels an in-flight hardware run). A dead harness strands whatever it took over --
-# camera-box.service on every cambox the ALL_CAMBOX sweep stopped, the permanent cam2-painter, and
+# vcapture.service on every cambox the ALL_CAMBOX sweep stopped, the permanent cam2-painter, and
 # a leaked genlock_burn (#844) -- and the NEXT run then fails at [0/8] preflight on a leftover
 # precondition instead of a measurement. Live evidence 2026-07-30: four consecutive runs died this
 # way, `SERVICE_ACTIVE=inactive` on cam2/cam3/cam4, ten seconds apart (the ALL_CAMBOX sweep walking

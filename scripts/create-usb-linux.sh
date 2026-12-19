@@ -394,7 +394,7 @@ EOF
 
     # #894: bake the SAME conditional hotplug-restart + autosuspend-reapply udev rule setup-device.sh
     # installs (see scripts/lib/udev-camera-box.sh) into the base image too -- a fresh USB build must
-    # never regress to the old fleet's UNCONDITIONAL "restart camera-box.service on hotplug" rule
+    # never regress to the old fleet's UNCONDITIONAL "restart vcapture.service on hotplug" rule
     # (traced to the retired scripts/setup.sh, #563) for even one boot before a re-provisioning pass.
     # Plain file writes, no chroot needed (nothing here calls apt/systemctl).
     mkdir -p "$MOUNT_ROOT/etc/udev/rules.d" "$MOUNT_ROOT/usr/local/bin"

@@ -114,7 +114,7 @@ caught a `double_comparisons` error in the first draft of the lib.rs equality pi
 ## Live acceptance (supervisor)
 
 1. Deploy the camera-box binary to the fleet (never a cambox reboot).
-2. Read each box's startup line: `journalctl -u camera-box | grep 'NDI send stagger'`.
+2. Read each box's startup line: `journalctl -u vcapture | grep 'NDI send stagger'`.
 3. Read CAM7's 5 s `#1242 send stagger:` line: no `OVER BUDGET` / `OVERSLEEP` / `MANY SKIPS`, and
    note the margin (`W + O` vs `C`) and the worst oversleep. Check that its `Streaming:` captured
    fps / capture-dropped are unchanged.

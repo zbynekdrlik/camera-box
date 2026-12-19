@@ -17,6 +17,12 @@ end=$((SECONDS + SECS))
 previews=0 perr=0 steps=0 serr=0 skipped=0 next_step=$SECONDS i=0
 cams=("$@")
 report() { echo "shading: previews=${previews} preview_errors=${perr} steps=${steps} step_errors=${serr} skipped=${skipped}"; }
+# Preflight (owner 18.12.2026): the panel must serve the first camera's preview, else this exits and the
+# caller's check reads the shading load as down, naming this line.
+curl -s -m 2 -o /dev/null -X POST "$PANEL/api/preview/viewer" || true
+curl -sf -m 3 -o /dev/null "$PANEL/api/cameras/${cams[0]}/preview.jpg" \
+  || { echo "preflight: shading: ${PANEL} serves no preview of ${cams[0]} -- the shading load cannot run" >&2; exit 3; }
+echo "preflight: shading: ${PANEL} serves previews" >&2
 trap 'report; exit 0' TERM INT
 while [ "$SECONDS" -lt "$end" ]; do
   curl -s -m 2 -o /dev/null -X POST "$PANEL/api/preview/viewer" || true

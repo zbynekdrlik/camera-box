@@ -101,7 +101,7 @@ fn journalctl_cmd_scopes_by_invocation_id_and_window_with_short_unix_output() {
 #[test]
 fn journalctl_cmd_falls_back_to_unscoped_unit_query_when_invocation_id_empty() {
     let cmd = run_sourced("self_heal_reset_window_journalctl_cmd '' 1 2");
-    assert!(cmd.contains("-u camera-box"), "{cmd}");
+    assert!(cmd.contains("-u vcapture"), "{cmd}");
     assert!(!cmd.contains("_SYSTEMD_INVOCATION_ID"), "{cmd}");
 }
 

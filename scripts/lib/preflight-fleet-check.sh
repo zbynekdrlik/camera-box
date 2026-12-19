@@ -8,7 +8,7 @@
 #
 #   1. `PAINT_COUNT` there counts --paint-only PROCESSES (the frame-probe painter) -- this repo's
 #      #758 preflight instead needs the CAMERA-BOX EMITTER process count (a different process
-#      entirely). `pgrep -cx camera-box` matches the process's exact `comm` name (-x), which
+#      entirely). `pgrep -cx vcapture` matches the process's exact `comm` name (-x), which
 #      NEVER self-matches the enclosing `bash -c "$SCRIPT"` shell that runs this over ssh (unlike
 #      `pgrep -f`, whose #722-documented self-match footgun needed a base64-encoded pattern to
 #      dodge -- `-x`'s exact-name match has no such risk, so no encoding trick is needed here).
@@ -38,8 +38,8 @@ PREFLIGHT_CPU_PCT_FAIL="${PREFLIGHT_CPU_PCT_FAIL:-20}"
 # preflight_fleet_check_cmds -> the REMOTE bash run on EACH cam box (over ssh) that reports, in
 # one round trip (AFTER the caller has already run tmp_burn_sweep_stale_units_cmds +
 # tmp_burn_sweep_stale_cmds to self-heal routine leftover junk from a prior run):
-#   SERVICE_ACTIVE=<state>   — `systemctl is-active camera-box`
-#   EMITTER_COUNT=<n>        — exact-name pgrep count for the camera-box process itself
+#   SERVICE_ACTIVE=<state>   — `systemctl is-active vcapture`
+#   EMITTER_COUNT=<n>        — exact-name pgrep count for the vcapture process itself
 #   STRAY_UNITS=<comma-list> — any camera-box-burn-* systemd unit STILL present (empty when clean
 #                               — i.e. the self-heal sweep actually worked)
 #   DISK_LOG_PCT=<n>         — `/var/log` tmpfs used% (#762)
@@ -53,8 +53,8 @@ PREFLIGHT_CPU_PCT_FAIL="${PREFLIGHT_CPU_PCT_FAIL:-20}"
 #                               unambiguous trailing `VIDEO_NODES=`.
 preflight_fleet_check_cmds() {
   cat <<'REMOTE'
-SERVICE_ACTIVE=$(systemctl is-active camera-box 2>/dev/null); SERVICE_ACTIVE="${SERVICE_ACTIVE:-unknown}"
-EMITTER_COUNT=$(pgrep -cx camera-box 2>/dev/null); EMITTER_COUNT="${EMITTER_COUNT:-0}"
+SERVICE_ACTIVE=$(systemctl is-active vcapture 2>/dev/null); SERVICE_ACTIVE="${SERVICE_ACTIVE:-unknown}"
+EMITTER_COUNT=$(pgrep -cx vcapture 2>/dev/null); EMITTER_COUNT="${EMITTER_COUNT:-0}"
 STRAY_UNITS=$(systemctl list-units --all --plain --no-legend 'camera-box-burn-*' 2>/dev/null | awk '{print $1}' | paste -sd, -)
 DISK_LOG_PCT=$(df --output=pcent /var/log 2>/dev/null | tail -1 | tr -d '% '); DISK_LOG_PCT="${DISK_LOG_PCT:-0}"
 DISK_TMP_PCT=$(df --output=pcent /tmp 2>/dev/null | tail -1 | tr -d '% '); DISK_TMP_PCT="${DISK_TMP_PCT:-0}"
@@ -96,7 +96,7 @@ preflight_fleet_check_verdict() {
   rsyslogd_cpu="$(printf '%s' "$line" | grep -oP 'RSYSLOGD_CPU=\K[0-9]+' || true)"
   journald_cpu="$(printf '%s' "$line" | grep -oP 'JOURNALD_CPU=\K[0-9]+' || true)"
   if [ "${service_active:-unknown}" != "active" ]; then
-    echo "camera-box.service is ${service_active:-unreachable/unknown}, not active"
+    echo "vcapture.service is ${service_active:-unreachable/unknown}, not active"
     return 0
   fi
   if [ "${emitter_count:-0}" != "1" ]; then

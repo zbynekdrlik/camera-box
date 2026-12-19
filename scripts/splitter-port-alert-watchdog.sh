@@ -132,7 +132,7 @@ log() { printf '%s [splitter-port-alert-watchdog] %s\n' "$(date '+%Y-%m-%dT%H:%M
 probe_box() {
   local ip="$1" since_epoch remote_cmd
   since_epoch="$(( $(date +%s) - JOURNAL_WINDOW ))"
-  remote_cmd="echo PROBE_OK; journalctl -u camera-box --since \"@${since_epoch}\" --no-pager 2>/dev/null | grep 'capture chroma:' | tail -1"
+  remote_cmd="echo PROBE_OK; journalctl -u vcapture --since \"@${since_epoch}\" --no-pager 2>/dev/null | grep 'capture chroma:' | tail -1"
   sshpass -p "$CAM_PW" ssh -o StrictHostKeyChecking=no -o ConnectTimeout="$SSH_TIMEOUT" \
     -o BatchMode=no "${SSH_USER}@${ip}" "$remote_cmd" 2>/dev/null
 }

@@ -54,7 +54,7 @@ Pro; a STEP 2 input for the owner, not adopted.)
   and correct (preempt=full is not full RT). It only reads "PREEMPT_RT" after STEP 2.
 - **Defect 2 — per-thread SCHED_FIFO (code-fixed in this lane, replaces the old runbook Step B).**
   The process-wide `CPUSchedulingPolicy=fifo` is DROPPED from BOTH appliance unit copies
-  (`scripts/setup-device.sh` STEP 7 heredoc + the checked-in `systemd/camera-box.service` that
+  (`scripts/setup-device.sh` STEP 7 heredoc + the checked-in `systemd/vcapture.service` that
   `build-image.sh` bakes) — it forced every thread (tokio/NDI ndis:*/disc:*/self-heal) onto
   SCHED_FIFO prio 50 on the isolated core (27 on cam1). The binary now raises SCHED_FIFO prio 90
   PER THREAD only on the capture+emit hot path — `vstack:rig/core/src/affinity.rs::set_current_thread_realtime`
@@ -82,7 +82,7 @@ Pro; a STEP 2 input for the owner, not adopted.)
     to the same set, so an IRQ allocated later (a NIC re-open) does not land there.
   - **the split never ran on the fleet at all:** setup-device's unit had no
     `ExecStartPre=... --setup-irq-affinity` (only build-image's unit did). setup-device STEP 7 now
-    writes `camera-box.service.d/irq-affinity.conf` with `ExecStartPre=-+...` ('+' runs it outside
+    writes `vcapture.service.d/irq-affinity.conf` with `ExecStartPre=-+...` ('+' runs it outside
     `ProtectSystem=strict`/`ReadOnlyPaths=/`, which make /proc/irq read-only). verify-device `(au)`
     grades the LOADED unit (`systemctl show ExecStartPreEx` flags `privileged`), a 2 s
     /proc/interrupts sample (a non-capture IRQ that FIRED on the reserved core fails; an idle IRQ

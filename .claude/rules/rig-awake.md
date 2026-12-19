@@ -34,3 +34,12 @@ on our own.
   vypnem a nespekulujem!!"): a BIOS with C-states off leaves exactly that. C1E and deeper never come back because they are
   "only microseconds"; a hot box gets cooling, not a C-state. C1 off as well makes an idle thread busy-wait and take part
   of its core from the other thread: strih-snv's intercom had 7.7 / 6.3 bad seconds a minute against 4.0 / 3.0.
+
+## The owner's exceptions (issue 1553, owner 18.12.2026)
+
+- An exception lives ONLY as a box fact: `MEDIABOX_POWER_EXCEPTIONS=<word>` in `scripts/mediabox-boxes/<box>.env`,
+  with the owner's date and reason in a comment above it. The words rig-awake knows are `POWER_EXCEPTIONS` in
+  `scripts/mediabox_manifest.py`; a new word needs the owner's ruling, then both places.
+- mediabox-status stages `/etc/rig-awake.conf` on every box (an empty one = no exception); rig-awake applies and
+  checks from it. Today: stream-pp `amd-gpu-auto` (its APU shares 20 W; GPU forced high starved the CPU and the
+  USB rig card missed packets, 9/9 rounds against 0/6 on auto). The CPU rules stay.

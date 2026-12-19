@@ -199,7 +199,7 @@ fn fail_renders_the_exact_pre_568_bytes_after_sourcing_the_shared_lib() {
 //
 // Live fleet fingerprint (2026-07-06, issue #453) found inert `.bak` leftovers from a manual NDI
 // upgrade / a stale drop-in edit on cam1/cam2/cam4: `/usr/lib/ndi/libndi.so.6*.bak` and
-// `camera-box.service.d/*.bak*`. Neither is loaded by anything (ldconfig never resolves a `.bak`
+// `vcapture.service.d/*.bak*`. Neither is loaded by anything (ldconfig never resolves a `.bak`
 // suffix; systemd only reads `*.conf` drop-ins) -- pure inert cruft that setup-device.sh should
 // self-heal on every (re-)provisioning pass instead of carrying forward forever.
 //
@@ -312,7 +312,7 @@ fn bak_cruft_cleanup_is_wired_into_ndi_and_dropin_provisioning_steps() {
         "STEP 4 (NDI library) must call cleanup_bak_cruft on /usr/lib/ndi (#453)"
     );
     assert!(
-        live_flow.contains("cleanup_bak_cruft /etc/systemd/system/camera-box.service.d"),
+        live_flow.contains("cleanup_bak_cruft /etc/systemd/system/vcapture.service.d"),
         "STEP 7 (systemd service) must call cleanup_bak_cruft on the drop-in dir (#453)"
     );
 }
@@ -338,7 +338,7 @@ fn publish_30p_dropin_is_removed_not_written_in_step_7_1342() {
         "STEP 7 must not enable the removed 30p stream any more (issue 1342)"
     );
     assert!(
-        live_flow.contains("rm -f /etc/systemd/system/camera-box.service.d/publish-30p.conf"),
+        live_flow.contains("rm -f /etc/systemd/system/vcapture.service.d/publish-30p.conf"),
         "STEP 7 must DELETE a leftover publish-30p.conf so a live box converges (issue 1342)"
     );
 }
@@ -694,8 +694,8 @@ fn setup_device_wires_per_box_gain_table() {
     );
     assert_eq!(
         out.trim(),
-        "75 79 / 80 94",
-        "cam1-4 = Mic 75/PCM 79, cam5-7 = Mic 80/PCM 94 (owner's per-box table)"
+        "75 100 / 80 100",
+        "cam1-4 = Mic 75, cam5-7 = Mic 80 (owner's per-box mic table); PCM 100 on every box (intercom#96, owner's go 17.12.2026)"
     );
 }
 

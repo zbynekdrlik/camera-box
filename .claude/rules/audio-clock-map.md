@@ -45,6 +45,7 @@ constants named here. Never present a computed number as measured.
 | `pw-cat` PLAYBACK (a hub `program_out` to OBS) | The same egress resampler (pw-cat reads 1024-frame graph quanta). The PipeWire graph is driven by the card or a dummy driver. | DONE (lane 2). No deployed box uses it since 24.10.2026: strih-pp's program goes obs-vban (issue 1439). |
 | Phones (in-hub WebRTC) egress | `phone_pacing::PacedRing` (`RING_TARGET_FRAMES`, a `NetworkFill` resampler leg: pushes timed before the lock, one 960-frame frame rendered per 20 ms tick) -> Opus per phone. | DONE (lane 2; the Janus leg's ring, kept by v1.9.43). |
 | Phones (in-hub WebRTC) ingress | One `PacedRing` per phone's mic (`webrtc_room::PHONE_MIC_TARGET_FRAMES`, cap 120 ms, a mic silent 500 ms re-primes), mixed as the `phones` participant. | DONE (intercom v1.9.42/v1.9.43, replaced the Janus room mix). |
+| The hub's alive pip (each camera's headset card) | A short tone at -30 dBFS every 10 s, mixed into what the hub sends each camera (on at PP; intercom read 18.12.2026: it reaches each card at -15.2 dBFS), so a card's level proves the hub -> card path with nobody talking. | The intercom's (issue 1487 split); read, never set, by camera-box. |
 | VBAN egress to the camboxes | No crossing at the hub: one packet per hub block. The cambox's own receive buffer (`vstack:cambox/src/intercom.rs`) crosses into its headset ADC clock. | Not mapped by this ticket (cambox side). |
 
 **The resampler leg's fixed latencies** (the hub's ingress, computed):

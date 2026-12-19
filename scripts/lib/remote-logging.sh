@@ -182,7 +182,8 @@ remote_log_camera_on_no_strih() {
   [ "$rc" -eq 3 ]
 }
 
-# _remote_log_strih_row CAMERA -> "<STRIH_IP><TAB><STRIH_VENUE><TAB><JXS port><TAB><JXS pin><TAB><JXS resend>"
+# _remote_log_strih_row CAMERA -> "<STRIH_IP><TAB><STRIH_VENUE><TAB><JXS port><TAB><JXS pin><TAB><JXS resend><TAB><strih name>"
+# (the strih name = its fact file without .env, e.g. strih-snv: issue 1599, vstack#98)
 # of the ONE strih fact file that lists CAMERA (the lookup + checks remote_log_sink_ip documents above). The third
 # field is the UDP port that file's STRIH_JXS_CAMERAS gives the camera, or `none` (issue 1387: the cambox JPEG XS
 # target of scripts/lib/cambox-jxs-target.sh is the same venue strih -- ONE camera -> venue-strih lookup); the
@@ -242,7 +243,7 @@ _remote_log_strih_row() {
     esac
     remote_log_ipv4_ok "$sink" \
       || { echo "remote-logging: ${hits} STRIH_IP '${sink}' is not an IPv4 address -- no log sink for ${cam} (issue 1394)" >&2; exit 1; }
-    printf '%s\t%s\t%s\t%s\t%s\n' "$sink" "$venue" "$jxs" "$jpin" "$jres"
+    printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$sink" "$venue" "$jxs" "$jpin" "$jres" "${hits%.env}"
   )
 }
 

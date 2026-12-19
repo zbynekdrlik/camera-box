@@ -64,7 +64,7 @@ check — keep those signals separate.
 ## The EPROTO term counts only STEADY-STATE -71 — restart-adjacent artifacts are excluded (#1133 reopen)
 
 A kernel `uvcvideo … Non-zero status (-71)` (EPROTO) is NOT only a wire fault — it is ALSO emitted
-once per UVC stream teardown/re-open, i.e. once per `camera-box.service` restart AND per
+once per UVC stream teardown/re-open, i.e. once per `vcapture.service` restart AND per
 `camera-box-burn-*` transient-unit start/stop, at the SAME second as the restart. So the harness's
 OWN restart churn manufactures -71 lines. Reopen evidence (15.9.2026, E2E run 34977348169 refused
 on cam4): nine `camera-box` restarts in two hours of chained runs (the parity auto-align of

@@ -33,7 +33,7 @@ Elgato 4K S).
 
 **The bkshading shading relay is part of step 3 (issue 808, 25.9.2026).** The box fetches the relay of the pinned shading
 release (scripts/shading-release.pin) with curl. A box without that network: scp the release asset
-`bkshading-relay-linux-amd64` to the box, then `setup-device.sh --binary /tmp/camera-box --relay-binary
+`bkshading-relay-linux-amd64` to the box, then `setup-device.sh --binary /tmp/vcapture --relay-binary
 /tmp/bkshading-relay-linux-amd64 [--rig-mode test|event] NAME`. Without it STEP 19 refuses Setup Complete.
 `--rig-mode` defaults to `test` (source box + cam2 relay installed disabled). verify-device `(ao)`
 grades it; pass `CAMERA_BOX_RIG_MODE=test|event` (the SAME env setup-device reads) or let it read cam2's painter state.
@@ -178,21 +178,21 @@ It checks (all must pass, exit 0 only if every check is OK):
 | # | Check | How |
 |---|---|---|
 | (a) | `camera-box --version` is a valid, well-formed fleet version | regex on the binary's own `--version` output |
-| (b) | `camera-box.service` is active | `systemctl is-active camera-box` |
-| (c) | NDI sender is actually streaming, no crash | `journalctl -u camera-box`, reuses `scripts/lib/ndi-alive.sh`'s `emit_ok_grep_pattern()` / `fatal_grep_pattern()` (shared with `deploy-fleet.sh` / `upgrade-fleet-ndi.sh`) |
+| (b) | `vcapture.service` is active | `systemctl is-active vcapture` |
+| (c) | NDI sender is actually streaming, no crash | `journalctl -u vcapture`, reuses `scripts/lib/ndi-alive.sh`'s `emit_ok_grep_pattern()` / `fatal_grep_pattern()` (shared with `deploy-fleet.sh` / `upgrade-fleet-ndi.sh`) |
 | (d) | dantesync PTP servo LOCKED + a **FRESH** clock offset within bound | `journalctl -u dsync -o short-iso`; `dantesync_offset_verdict()` reads the FRESHEST `[NTP] offset:` line, rejects a stale boot-step line (`DANTESYNC_OFFSET_FRESHNESS_S` default 300s), FAILs on a fresh offset outside ±`CLOCK_GUARD_BOUND_US` (2000µs). A fresh out-of-bound offset = a real desync (#550/#591); stale/absent + PTP LOCKED passes (gate (r) guarantees sole authority). Supersedes the age-blind `dantesync_offset_ok` |
 | (e) | `genlock.conf` drop-in present, `CAMERA_BOX_GENLOCK_FPS` matches `camera-set.sh`'s per-cam table | `cat` the drop-in, compare against `camera_resolve()`'s `CAMERA_GENLOCK_FPS` |
 | (f) | `cpu-affinity.conf` drop-in present (`CPUAffinity=<isolated core>`) | `cat` the drop-in (#289) |
 | (g) | `/usr/lib/ndi/libndi.so.6` is a root-owned SYMLINK to a root-owned regular file | `ls -la /usr/lib/ndi` — the CANONICAL layout; the #445 cam3-outlier real-file/user-owned layout deliberately FAILS this check |
 | (h) | avahi mDNS sees this box's NDI source | `avahi-browse -tp _ndi._tcp` |
-| (i) | capture-chroma metric reports "colour", not "grayscale" | `journalctl -u camera-box`, the #299 regression signal (`vstack:cambox/src/main.rs`'s periodic `capture chroma: ... -> colour\|grayscale` line) |
+| (i) | capture-chroma metric reports "colour", not "grayscale" | `journalctl -u vcapture`, the #299 regression signal (`vstack:cambox/src/main.rs`'s periodic `capture chroma: ... -> colour\|grayscale` line) |
 | (j) | root filesystem mounted **read-only** | `findmnt -no OPTIONS /` — the ro appliance (#547); a `rw` box FAILs |
 | (k) | exactly **ONE** installed kernel, equal to the running one | `ls -1 /boot/vmlinuz-*` vs `uname -r`; two kernels (the cam4 drift) or a mismatch FAILs (#547). Optional exact fleet pin via `KERNEL_PIN=6.8.0-134-generic` |
 | (l) | **fwupd purged** | `systemctl is-enabled fwupd` must be gone/not-found (#547 — fwupd holds a write handle that blocks the `ro` remount) |
 | (m) | `systemd-networkd-wait-online` **masked** | `systemctl is-enabled …` == `masked` (#547 — unmasked it stalled boot ~120s) |
 | (n) | core-isolation kernel cmdline | `/proc/cmdline` carries `isolcpus=3` (#289) + `nohz_full=3` + `rcu_nocbs=3` + `irqaffinity=0-2` (#303), each a whole token |
 | (o) | NDI runtime pinned to the fleet version | version of the `libndi.so.6` symlink target; `NDI_VERSION_PIN` (default `6.3.2`, #132/#547) |
-| (p) | `config.toml`'s `[display]` section matches `camera-set.sh`'s `CAMERA_DISPLAY_SOURCE` table entry, PLUS the `ExecStart` `--display` flag matches `CAMERA_DISPLAY_EXECSTART_SOURCE` | `cat /etc/camera-box/config.toml` over SSH + `systemctl show -p ExecStart --value camera-box` over SSH, each compared against its own per-cam table (#528/#557/#558/#562) — catches a box that lost either mechanism's HDMI-preview config, or wrongly gained one |
+| (p) | `config.toml`'s `[display]` section matches `camera-set.sh`'s `CAMERA_DISPLAY_SOURCE` table entry, PLUS the `ExecStart` `--display` flag matches `CAMERA_DISPLAY_EXECSTART_SOURCE` | `cat /etc/camera-box/config.toml` over SSH + `systemctl show -p ExecStart --value vcapture` over SSH, each compared against its own per-cam table (#528/#557/#558/#562) — catches a box that lost either mechanism's HDMI-preview config, or wrongly gained one |
 | (q) | no stale `.bak`/`.bak-*` cruft under `/usr/lib/ndi` or the systemd drop-in dir | `ls` both dirs over SSH — **WARNING only, never a FAIL** (#453). Inert leftovers (ldconfig/systemd never load a `.bak`) are surfaced as drift but don't fail an otherwise-healthy box; `setup-device.sh`'s `cleanup_bak_cruft` self-heals them on the next provisioning pass |
 | (r) | dantesync is the **SOLE** timesync authority — NO competing daemon | one SSH call gathers, per `systemd-timesyncd`/`chrony`/`ntp`/`ntpsec`/`openntpd`, its `dpkg -s` install state + `systemctl is-active` + `is-enabled` into a `NAME\|DPKG\|ACTIVE\|ENABLED` block; `timesync_authority_verdict()` HARD-FAILs any that is INSTALLED (even masked) / ACTIVE / enabled (#591 — cam5/6 ran `systemd-timesyncd` alongside dantesync → a real 5.28s desync). A minimalist appliance PURGES them (`setup-device.sh` STEP 17 + `create-usb-linux.sh` chroot); masking is only a backstop |
 
@@ -320,7 +320,7 @@ something `verify-device.sh` should be loosened to tolerate.
   --unit=cam2-setupN --collect --working-directory=/tmp/<stage>/scripts --setenv=FRAME_PROBE_BINARY_URL=
   /tmp/frame-probe --setenv=TMPDIR=/root/.itmp --property=StandardInput=file:/tmp/yes.txt
   --property=StandardOutput=append:/tmp/setup-deviceN.log bash ./setup-device.sh --binary
-  /tmp/camera-box CAMn` (the box's own `/usr/local/bin` binaries copied to `/tmp` — no `gh` on the box,
+  /tmp/vcapture CAMn` (the box's own `/usr/local/bin` binaries copied to `/tmp` — no `gh` on the box,
   defect D5).
 
 - **Boot hangs with no console/SSH** was `systemd-networkd-wait-online.service` blocking
@@ -383,7 +383,7 @@ something `verify-device.sh` should be loosened to tolerate.
   the script is no longer required for THIS purpose — it self-heals. Verified live on CAM1
   (booted `ro,relatime`): sourcing the fixed script (no positional arg -> the `BASH_SOURCE` guard
   skips the destructive flow) and calling `ensure_root_writable` / `restore_root_mode` directly
-  flipped `ro -> rw -> ro` correctly with `camera-box.service` undisturbed throughout.
+  flipped `ro -> rw -> ro` correctly with `vcapture.service` undisturbed throughout.
 - **Verifying a setup-device.sh fix live WITHOUT running the destructive flow** — fetch the raw
   script + `scripts/lib/cli-log.sh` + `scripts/camera-set.sh` from
   `raw.githubusercontent.com/zbynekdrlik/camera-box/main/...` onto the box (same relative layout
@@ -408,7 +408,7 @@ something `verify-device.sh` should be loosened to tolerate.
   running before provisioning can be powered off by an accidental power-button press, looking like
   a dead box. Run `setup-device.sh` promptly after first boot.
 - **Journal reads as EMPTY over SSH as `newlevel` on a read-only-root / volatile-journal box**
-  (`journalctl -u camera-box` returns nothing, "insufficient permissions") — this is a READ
+  (`journalctl -u vcapture` returns nothing, "insufficient permissions") — this is a READ
   artifact (no `/var/log/journal`, `newlevel` not in `systemd-journal`), NOT proof the service is
   silent. Read as root (`sudo journalctl ...`), or check sockets (VBAN udp/6980 bound = intercom
   up; NDI :596x bound = sender up). `verify-device.sh` runs its journal reads over the `root@`
@@ -500,8 +500,8 @@ unconditional bare `ExecStart=`) silently erased it (the #379 recurrence risk), 
 any given box); `setup-device.sh` STEP 7 builds its `ExecStart` line via the new
 `execstart_display_flag()` pure helper (mirrors `config_toml_display_section()`'s escaping) instead
 of a hardcoded literal, so a box with no ExecStart-mechanism entry still renders the exact
-pre-#562 canonical plain `ExecStart=/usr/local/bin/camera-box`; `verify-device.sh` gained
-`execstart_display_source()` (parses `systemctl show -p ExecStart --value camera-box`, the SAME
+pre-#562 canonical plain `ExecStart=/usr/local/bin/vcapture`; `verify-device.sh` gained
+`execstart_display_source()` (parses `systemctl show -p ExecStart --value vcapture`, the SAME
 command `rig-mode.sh` already uses) and extended check (p) to compare it via the EXISTING, reused
 `display_config_verdict()`. **Design decision (mechanism (a), issue #562, issuecomment-4898996033):**
 keep cam2 on ExecStart (not migrate it to config.toml, which would have required teaching

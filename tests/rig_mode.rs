@@ -392,7 +392,7 @@ fn test_mode_painter_stamps_wall_clock_1312() {
     );
 }
 
-/// #291: TEST mode frees /dev/fb0 WITHOUT a full `systemctl stop camera-box` (which killed cam2's
+/// #291: TEST mode frees /dev/fb0 WITHOUT a full `systemctl stop vcapture` (which killed cam2's
 /// capture+emit too). It installs a TRANSIENT systemd drop-in that sets
 /// `Environment=CAMERA_BOX_NO_DISPLAY=1` (#528: the HDMI cameraman preview is unconditional now,
 /// so a bare/plain ExecStart no longer means "no display thread" — this dedicated env-var opt-out
@@ -407,7 +407,7 @@ fn test_mode_frees_fb0_via_no_display_dropin_not_full_stop() {
     // EXECUTABLE lines only (a future explanatory comment may legitimately mention the old command).
     let stops_service = p.lines().any(|l| {
         let code = l.trim_start();
-        !code.starts_with('#') && code.contains("systemctl stop camera-box")
+        !code.starts_with('#') && code.contains("systemctl stop vcapture")
     });
     assert!(
         !stops_service,
@@ -418,7 +418,7 @@ fn test_mode_frees_fb0_via_no_display_dropin_not_full_stop() {
     // CAMERA_BOX_NO_DISPLAY=1, then reloads + restarts to apply it. Assert the FULL write-redirect
     // + the FULL env-var override line (not loose substrings that a comment could satisfy).
     assert!(
-        p.contains("> \"/run/systemd/system/camera-box.service.d/zz-rig-test-no-display.conf\""),
+        p.contains("> \"/run/systemd/system/vcapture.service.d/zz-rig-test-no-display.conf\""),
         "#291: TEST mode must write a transient no-display systemd drop-in to /run. Got:\n{p}"
     );
     assert!(
@@ -427,7 +427,7 @@ fn test_mode_frees_fb0_via_no_display_dropin_not_full_stop() {
          opt-out vstack:cambox/src/main.rs checks first). Got:\n{p}"
     );
     assert!(
-        p.contains("systemctl daemon-reload") && p.contains("systemctl restart camera-box"),
+        p.contains("systemctl daemon-reload") && p.contains("systemctl restart vcapture"),
         "#291: TEST mode must daemon-reload + restart to apply the no-display drop-in. Got:\n{p}"
     );
     assert!(
@@ -448,7 +448,7 @@ fn test_mode_frees_fb0_via_no_display_dropin_not_full_stop() {
 fn test_mode_keeps_camera_box_capturing_and_emitting() {
     let p = painter_launch();
     assert!(
-        p.contains("is-active camera-box"),
+        p.contains("is-active vcapture"),
         "#291: TEST mode must verify camera-box is STILL active (capture+emit must keep running). \
          Got:\n{p}"
     );
@@ -461,7 +461,7 @@ fn test_mode_keeps_camera_box_capturing_and_emitting() {
     );
     assert!(
         p.contains(
-            "systemctl show -p Environment --value camera-box 2>/dev/null | grep -q -- 'CAMERA_BOX_NO_DISPLAY=1'"
+            "systemctl show -p Environment --value vcapture 2>/dev/null | grep -q -- 'CAMERA_BOX_NO_DISPLAY=1'"
         ),
         "#528: TEST mode must verify the EFFECTIVE Environment carries CAMERA_BOX_NO_DISPLAY=1 \
          (so a Restart=always respawn cannot re-grab fb0). Got:\n{p}"
@@ -541,7 +541,7 @@ fn test_mode_starts_qpsk_audio_marker_alongside_painter() {
 fn test_mode_audio_marker_params_are_positional_overrides() {
     let p = run_sourced(
         "painter_launch_remote /usr/local/bin/frame-probe 7200 700 /run/rig-painter.pid '' 60 \
-         /run/systemd/system/camera-box.service.d/zz-rig-test-no-display.conf \
+         /run/systemd/system/vcapture.service.d/zz-rig-test-no-display.conf \
          hw:CARD=USB,DEV=0 60 /tmp/markers.csv",
     );
     assert!(
@@ -645,25 +645,23 @@ fn event_mode_stops_via_pidfile_restores_display() {
     // never fully stopped — it was reconfigured to no-display — so a plain `start` would not revert).
     // Assert the FULL removal command + the same effective Environment check TEST uses (symmetric).
     assert!(
-        p.contains(
-            "rm -f \"/run/systemd/system/camera-box.service.d/zz-rig-test-no-display.conf\""
-        ),
+        p.contains("rm -f \"/run/systemd/system/vcapture.service.d/zz-rig-test-no-display.conf\""),
         "#291: EVENT mode must remove the transient no-display drop-in installed by TEST mode. \
          Got:\n{p}"
     );
     assert!(
-        p.contains("systemctl daemon-reload") && p.contains("systemctl restart camera-box"),
+        p.contains("systemctl daemon-reload") && p.contains("systemctl restart vcapture"),
         "#291: EVENT mode must daemon-reload + RESTART to revert the Environment back to plain"
     );
     assert!(
         p.contains(
-            "systemctl show -p Environment --value camera-box 2>/dev/null | grep -q -- 'CAMERA_BOX_NO_DISPLAY=1'"
+            "systemctl show -p Environment --value vcapture 2>/dev/null | grep -q -- 'CAMERA_BOX_NO_DISPLAY=1'"
         ),
         "#528: EVENT mode must verify the opt-out is gone via the EFFECTIVE Environment (symmetric \
          with TEST, not a `systemctl cat` that could false-pass on the base unit). Got:\n{p}"
     );
     assert!(
-        p.contains("is-active camera-box") && p.contains("not active after restart"),
+        p.contains("is-active vcapture") && p.contains("not active after restart"),
         "#247: EVENT mode must verify the camera-box service is active (fail loud otherwise)"
     );
     assert!(
@@ -1233,7 +1231,7 @@ fn script_is_source_safe() {
 /// #868 — on the PAINTER box, EVENT mode must NOT demand that `CAMERA_BOX_NO_DISPLAY=1` has
 /// disappeared, and must NOT demand that camera-box owns `/dev/fb0`.
 ///
-/// #863 made `/etc/systemd/system/camera-box.service.d/cam2-no-display.conf` PERMANENT on cam2,
+/// #863 made `/etc/systemd/system/vcapture.service.d/cam2-no-display.conf` PERMANENT on cam2,
 /// because `cam2-painter.service` is the sole owner of that box's monitor. EVENT mode's step (5)
 /// still encoded the pre-#863 contract, so on cam2 it could only ever FAIL:
 ///

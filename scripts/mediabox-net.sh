@@ -56,7 +56,7 @@ fi
 SERVICES="$(python3 "$HERE/mediabox_manifest.py" --box "$BOX" --print services | python3 -c '
 import json, sys
 print(" ".join(s["id"] for s in json.load(sys.stdin)["services"]))')" || die "the facts of $BOX do not load (above)"
-case " $SERVICES " in *" camera-box "*) die "$BOX is a cambox: setup-device.sh writes its network (STEP 2)" ;; esac
+case " $SERVICES " in *" vcapture "*) die "$BOX is a cambox: setup-device.sh writes its network (STEP 2)" ;; esac
 case " $SERVICES " in *" obs "*) die "$BOX is an OBS box: its network belongs to setup-strih.sh and its strih fact" ;; esac
 FACTS="$(python3 "$HERE/mediabox_manifest.py" --box "$BOX" --print net | python3 -c '
 import json, sys

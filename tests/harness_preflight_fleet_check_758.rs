@@ -1,5 +1,5 @@
 //! #758 item 1 — `scripts/lib/preflight-fleet-check.sh`: the per-box minute-0 preflight check
-//! (`systemctl is-active camera-box` + exact-name `pgrep -cx camera-box` emitter count + stray
+//! (`systemctl is-active vcapture` + exact-name `pgrep -cx vcapture` emitter count + stray
 //! `camera-box-burn-*` unit survival AFTER the self-heal sweep). Proven for real by executing the
 //! REMOTE command against a fake `systemctl`/`pgrep` on PATH (mirrors
 //! `tests/harness_event_assert_wired_722.rs`'s `run_with_fake_bins` convention), plus the PURE

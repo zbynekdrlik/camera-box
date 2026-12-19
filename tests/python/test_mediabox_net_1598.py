@@ -890,4 +890,4 @@ def test_every_display_box_carries_its_network_facts():
         services = re.search(r"^MEDIABOX_SERVICES=(.*)$", f.read_text(), re.M).group(1).split()
         r = subprocess.run([sys.executable, str(SCRIPTS / "mediabox_manifest.py"), "--box", f.stem, "--print", "net"],
                            capture_output=True, text=True, check=False)
-        assert (r.returncode == 0) == (not {"camera-box", "obs"} & set(services)), (f.stem, r.stderr)
+        assert (r.returncode == 0) == (not {"vcapture", "obs"} & set(services)), (f.stem, r.stderr)

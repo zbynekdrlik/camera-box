@@ -48,7 +48,7 @@ print(" ".join(s["id"] for s in json.load(sys.stdin)["services"]))')" || die "th
 LAN_IP="$(python3 "$HERE/mediabox_manifest.py" --box "$BOX" --print machine | python3 -c '
 import json, sys
 print(json.load(sys.stdin)["addresses"][0])')" || die "the facts of $BOX do not load (above)"
-case " $FACTS " in *" camera-box "*) die "$BOX is a cambox: setup-device.sh $BOX installs its dsync (STEP 17)" ;; esac
+case " $FACTS " in *" vcapture "*) die "$BOX is a cambox: setup-device.sh $BOX installs its dsync (STEP 17)" ;; esac
 case " $FACTS " in *" obs "*) die "$BOX is an OBS box: setup-strih.sh installs its dsync" ;; esac
 case " $FACTS " in *" dsync "*) ;; *) die "$BOX does not declare dsync (MEDIABOX_SERVICES in scripts/mediabox-boxes/$BOX.env)" ;; esac
 ADDR="$(dantesync_fleet_field "$BOX" addr)" && ROLE="$(dantesync_fleet_field "$BOX" role)" \

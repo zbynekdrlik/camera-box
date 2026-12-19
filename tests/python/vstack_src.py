@@ -38,4 +38,4 @@ def read(rel):
 
 def cambox(rel):
     """The text of a file of the capture program's crate (`cambox/` in vstack), e.g. `src/av_window.rs`."""
-    return read(f"cambox/{rel}")
+    return read(f"vcapture/{rel}")

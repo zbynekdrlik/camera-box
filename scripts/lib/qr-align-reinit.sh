@@ -20,7 +20,7 @@ set -euo pipefail
 # transient burn unit the [2/8]/[2b/8] step created (cam1/source-role: camera-box-burn-<RUN_ID>;
 # secondaries: camera-box-burn-<cam>-<RUN_ID>). Re-running the FULL start block is structurally WRONG
 # for a re-init — its `systemd-run --unit=<same>` fails on an already-existing unit, and its
-# `systemctl stop camera-box; pkill -x camera-box` would kill the running burn (the burn binary's
+# `systemctl stop vcapture; pkill -x vcapture` would kill the running burn (the burn binary's
 # process name IS camera-box). Restarting the unit re-execs the same binary → reopens the device →
 # re-draws k, without touching the heavily anchor-tested inline [2/8]/[2b/8] lines.
 #

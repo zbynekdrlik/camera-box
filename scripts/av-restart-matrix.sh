@@ -34,7 +34,7 @@ set -euo pipefail
 #     strih-obs  -- strih-snv `systemctl --user restart strih-obs.service` over plain ssh (the ONE
 #                   headless restart, mv_reverify_obs_restart_linux_cmd); healthy = the unit active
 #                   AND its OBS WebSocket answers.
-#     cambox     -- `systemctl restart camera-box` on ONE camera (root ssh), NEVER a reboot (a remote
+#     cambox     -- `systemctl restart vcapture` on ONE camera (root ssh), NEVER a reboot (a remote
 #                   cambox reboot is banned); healthy = active AND a `Streaming:` journal line of the
 #                   NEW process (its systemd invocation, never the old process's last lines).
 #     dantesync  -- `systemctl restart dsync` on ONE camera node; healthy = its :8898/status

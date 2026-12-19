@@ -3,12 +3,12 @@
 //! ## The bug
 //!
 //! #291's `scripts/rig-mode.sh test` installs a TRANSIENT systemd drop-in
-//! (`/run/systemd/system/camera-box.service.d/zz-rig-test-no-display.conf`) that sets
+//! (`/run/systemd/system/vcapture.service.d/zz-rig-test-no-display.conf`) that sets
 //! `Environment=CAMERA_BOX_NO_DISPLAY=1` (#528 — was an ExecStart --display override before the
 //! HDMI cameraman preview became unconditional) to run camera-box without its display thread
 //! (frees /dev/fb0 for the QR painter). The sibling harnesses restore camera-box in their own
 //! cleanup with NO knowledge of that drop-in — `recording-e2e.sh` cleanup runs `systemctl restart
-//! camera-box`, `loopback-e2e.sh` cleanup runs `systemctl start camera-box`.
+//! camera-box`, `loopback-e2e.sh` cleanup runs `systemctl start vcapture`.
 //!
 //! If an operator ran `rig-mode.sh test` and then one of these harnesses standalone, the harness
 //! "restore" brings camera-box back in NO-DISPLAY mode — the interkom return monitor stays dark while
@@ -74,7 +74,7 @@ fn shared_clear_removes_the_dropin() {
     // A throwaway drop-in tree under target/ (CI-writable), mirroring the real /run path shape.
     let base = manifest_dir().join(format!("target/it-rig-dropin-{}", std::process::id()));
     let _ = fs::remove_dir_all(&base);
-    let dropin_dir = base.join("camera-box.service.d");
+    let dropin_dir = base.join("vcapture.service.d");
     fs::create_dir_all(&dropin_dir).expect("mk fake drop-in dir");
     let dropin = dropin_dir.join(DROPIN_BASENAME);
     fs::write(&dropin, "[Service]\nEnvironment=CAMERA_BOX_NO_DISPLAY=1\n")
@@ -116,7 +116,7 @@ fn shared_clear_is_noop_when_absent() {
     let lib = manifest_dir().join(LIB_REL);
     assert!(lib.exists(), "#309: {} must exist", lib.display());
     let absent = manifest_dir().join(format!(
-        "target/it-rig-dropin-absent-{}/camera-box.service.d/{DROPIN_BASENAME}",
+        "target/it-rig-dropin-absent-{}/vcapture.service.d/{DROPIN_BASENAME}",
         std::process::id()
     ));
     let harness =
@@ -168,7 +168,7 @@ fn rig_mode_sources_the_shared_helper() {
 }
 
 /// recording-e2e.sh must source the helper and CLEAR the drop-in in its cam2 camera-box restore —
-/// BEFORE `systemctl restart camera-box` — so a leftover `rig-mode.sh test` drop-in can't bring
+/// BEFORE `systemctl restart vcapture` — so a leftover `rig-mode.sh test` drop-in can't bring
 /// camera-box back in no-display mode (dark interkom monitor).
 #[test]
 fn recording_e2e_clears_dropin_before_restart() {
@@ -181,17 +181,17 @@ fn recording_e2e_clears_dropin_before_restart() {
         .find("rig_test_dropin_clear_cmds")
         .expect("#309: recording-e2e.sh must call rig_test_dropin_clear_cmds in its cam2 restore");
     let restart = s[clear..]
-        .find("systemctl restart camera-box")
+        .find("systemctl restart vcapture")
         .map(|i| clear + i)
         .expect("#309: recording-e2e.sh cam2 restore must restart camera-box after the clear");
     assert!(
         clear < restart,
-        "#309: the drop-in clear must come BEFORE the cam2 `systemctl restart camera-box`"
+        "#309: the drop-in clear must come BEFORE the cam2 `systemctl restart vcapture`"
     );
 }
 
 /// loopback-e2e.sh must source the helper, carry the clear commands into the remote shell, and RUN
-/// them in its remote cleanup BEFORE `systemctl start camera-box`.
+/// them in its remote cleanup BEFORE `systemctl start vcapture`.
 #[test]
 fn loopback_e2e_clears_dropin_before_start() {
     let s = read("scripts/loopback-e2e.sh");
@@ -208,11 +208,11 @@ fn loopback_e2e_clears_dropin_before_start() {
         .or_else(|| s.find("eval \"$RIG_TEST_DROPIN_CLEAR"))
         .expect("#309: loopback-e2e.sh remote cleanup must eval the passed-in clear commands");
     let start = s[eval..]
-        .find("systemctl start camera-box")
+        .find("systemctl start vcapture")
         .map(|i| eval + i)
         .expect("#309: loopback-e2e.sh remote cleanup must start camera-box after the clear");
     assert!(
         eval < start,
-        "#309: the drop-in clear must come BEFORE the remote `systemctl start camera-box`"
+        "#309: the drop-in clear must come BEFORE the remote `systemctl start vcapture`"
     );
 }

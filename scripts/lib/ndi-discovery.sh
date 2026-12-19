@@ -50,7 +50,7 @@
 # Config LOCATION: the Linux SDK reads `$HOME/.ndi/ndi-config.v1.json`, or
 # `$NDI_CONFIG_DIR/ndi-config.v1.json` when that env var is set. strih-snv's intercom-hub runs with
 # `ProtectHome=true`, so its config lives in the system dir /etc/ndi and an intercom-hub.service.d
-# drop-in points NDI_CONFIG_DIR at it. The camboxes used the same pair (/etc/ndi + a camera-box.service.d
+# drop-in points NDI_CONFIG_DIR at it. The camboxes used the same pair (/etc/ndi + a vcapture.service.d
 # drop-in) until issue 1389; the cambox writer below now removes both, so camera-box (root,
 # `ProtectHome=yes`, no readable $HOME/.ndi) runs on libndi's defaults: mDNS only.
 #
@@ -76,10 +76,10 @@ fi
 NDI_DISCOVERY_CONFIG_NAME="ndi-config.v1.json"
 # System config dir for root / ProtectHome services (pointed at by NDI_CONFIG_DIR). Overridable for tests.
 NDI_DISCOVERY_SYSTEM_DIR="${NDI_DISCOVERY_SYSTEM_DIR:-/etc/ndi}"
-# The camera-box.service drop-in that pointed the appliance's libndi at NDI_DISCOVERY_SYSTEM_DIR (issue
+# The vcapture.service drop-in that pointed the appliance's libndi at NDI_DISCOVERY_SYSTEM_DIR (issue
 # 1342); since issue 1389 the cambox writer removes it with the config. Overridable for tests.
 # shellcheck disable=SC2034  # consumed cross-file by setup-device.sh (removal) + verify-device.sh (an)
-NDI_DISCOVERY_CAMBOX_DROPIN="${NDI_DISCOVERY_CAMBOX_DROPIN:-/etc/systemd/system/camera-box.service.d/ndi-discovery.conf}"
+NDI_DISCOVERY_CAMBOX_DROPIN="${NDI_DISCOVERY_CAMBOX_DROPIN:-/etc/systemd/system/vcapture.service.d/ndi-discovery.conf}"
 # The strih-snv intercom-hub drop-in (ProtectHome hides ~/.ndi from it). Overridable for tests.
 # shellcheck disable=SC2034  # consumed cross-file by setup-strih.sh (install) + verify-strih.sh (item 34)
 NDI_DISCOVERY_INTERCOM_DROPIN="${NDI_DISCOVERY_INTERCOM_DROPIN:-/etc/systemd/system/intercom-hub.service.d/ndi-discovery.conf}"
@@ -630,7 +630,7 @@ ndi_discovery_cambox_apply_plan() {
 ndi_discovery_cambox_verdict() {
   local text="$1" dropin="${2-}" dropdir ips disc out=""
   if dropdir="$(_ndi_discovery_dropin_foreign "$dropin" "$NDI_DISCOVERY_SYSTEM_DIR")"; then
-    out="${out}FAIL: camera-box.service.d/ndi-discovery.conf points NDI_CONFIG_DIR at '${dropdir:-<nothing>}', not ${NDI_DISCOVERY_SYSTEM_DIR} -- not this repo's drop-in, inspect it"$'\n'
+    out="${out}FAIL: vcapture.service.d/ndi-discovery.conf points NDI_CONFIG_DIR at '${dropdir:-<nothing>}', not ${NDI_DISCOVERY_SYSTEM_DIR} -- not this repo's drop-in, inspect it"$'\n'
   fi
   if [ -n "$(_ndi_discovery_norm_list "$text")" ]; then
     # utf-8-sig: a leading BOM is valid here exactly as it is for the plan's reader.
@@ -713,7 +713,7 @@ trap - EXIT
 if [ "$_ndi_had_dropin" = 1 ] && [ ! -e "$_ndi_dropin" ]; then
   systemctl daemon-reload
 fi
-echo "OK: ${_ndi_plan} done -- this cambox carries no networks.ips now (mDNS only); restart camera-box.service to load it"
+echo "OK: ${_ndi_plan} done -- this cambox carries no networks.ips now (mDNS only); restart vcapture.service to load it"
 NDI_APPLY
 }
 

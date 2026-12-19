@@ -82,6 +82,8 @@ mediabox_status_stage() {
   cp -- "$root/scripts/power-cut.sh" "$st/power-cut" || return 1
   python3 "$root/scripts/mediabox_manifest.py" --box "$box" --out-dir "$st" \
     || { echo "mediabox-status: the facts of '$box' do not generate (above)" >&2; return 1; }
+  # issue 1614: the owner's power exceptions of this box (none = an empty file), read by rig-awake
+  python3 "$root/scripts/mediabox_manifest.py" --box "$box" --print rig-awake >"$st/rig-awake.conf" || return 1
   net="$(python3 "$root/scripts/mediabox_status_grade.py" --box "$box" --root "$root" --print-dante-net)" || return 1
   # mediabox_status_grade.py lease_hook() renders the same bytes for the read-back
   [ -z "$net" ] || {
@@ -103,6 +105,7 @@ machine.json|/etc/mediabox/machine.json|0644
 services.json|/etc/mediabox/services.json|0644
 62-mediabox-dante-lease|/etc/NetworkManager/dispatcher.d/62-mediabox-dante-lease|0755
 rig-awake|/usr/local/sbin/rig-awake|0755
+rig-awake.conf|/etc/rig-awake.conf|0644
 rig-awake.service|/etc/systemd/system/rig-awake.service|0644
 99-rig-awake.rules|/etc/udev/rules.d/99-rig-awake.rules|0644
 power-cut|/usr/local/sbin/power-cut|0755

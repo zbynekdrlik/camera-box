@@ -4,7 +4,7 @@ Documentation=https://github.com/zbynekdrlik/camera-box
 After=network-online.target
 Wants=network-online.target
 
-# Bound any runaway restart storm (mirrors camera-box.service #828). StartLimit* are UNIT-level
+# Bound any runaway restart storm (mirrors vcapture.service #828). StartLimit* are UNIT-level
 # directives (placing them in [Service] silently no-ops). 20 starts / 5 min is a generous cap.
 StartLimitIntervalSec=300
 StartLimitBurst=20
@@ -14,7 +14,7 @@ Type=simple
 # The relay drives the local Blackmagic camera over USB-PTP by shelling out to the `gphoto2` CLI
 # (a RUNTIME dep installed by scripts/bkshading-provision-relay.sh; NOT a build/link dep -- the
 # relay uses the Gphoto2Runner trait / shell-out, keeping a clean ARM cross-build). It runs as
-# root (no User=) for raw USB device access, exactly like camera-box.service. On a headless cambox
+# root (no User=) for raw USB device access, exactly like vcapture.service. On a headless cambox
 # there is no gvfs-gphoto2-volume-monitor to contend for the PTP device.
 ExecStart=/usr/local/bin/bkshading-relay --bind 0.0.0.0:8771
 # issue 1228: on-failure (not always) -- restarts on a genuine crash (a non-zero exit, an

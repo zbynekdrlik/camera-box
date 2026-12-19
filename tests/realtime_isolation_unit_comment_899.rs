@@ -1,4 +1,4 @@
-//! issue 899 defect 2 — the `camera-box.service` unit must NOT carry a process-wide
+//! issue 899 defect 2 — the `vcapture.service` unit must NOT carry a process-wide
 //! `CPUSchedulingPolicy=fifo`, and its CPU-isolation comment must describe the honest
 //! per-thread reality.
 //!
@@ -15,7 +15,7 @@ use std::fs;
 use std::path::PathBuf;
 
 fn service_text() -> String {
-    let p = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("systemd/camera-box.service");
+    let p = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("systemd/vcapture.service");
     fs::read_to_string(&p).unwrap_or_else(|e| panic!("read {}: {e}", p.display()))
 }
 
@@ -35,13 +35,13 @@ fn unit_has_no_process_wide_cpuscheduling_policy_899() {
     // inherits SCHED_FIFO on the isolated core again — the exact pre-899 defect.
     assert!(
         !on_directive_line(&text, "CPUSchedulingPolicy"),
-        "camera-box.service must NOT set a process-wide CPUSchedulingPolicy — it forces \
+        "vcapture.service must NOT set a process-wide CPUSchedulingPolicy — it forces \
          EVERY thread to SCHED_FIFO on the isolated core (issue 899 defect 2); the binary \
          raises FIFO per-thread instead (vstack:rig/core/src/affinity.rs set_current_thread_realtime)"
     );
     assert!(
         !on_directive_line(&text, "CPUSchedulingPriority"),
-        "camera-box.service must NOT set a process-wide CPUSchedulingPriority (it is \
+        "vcapture.service must NOT set a process-wide CPUSchedulingPriority (it is \
          meaningless once CPUSchedulingPolicy is dropped — issue 899 defect 2)"
     );
 }

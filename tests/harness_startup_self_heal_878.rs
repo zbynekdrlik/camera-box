@@ -1,5 +1,5 @@
 //! #878 — a dead `recording-e2e.sh` (SIGKILLed / GH Actions cancelled) strands whatever it took
-//! over: `camera-box.service` on every cambox the ALL_CAMBOX sweep stopped, plus the permanent
+//! over: `vcapture.service` on every cambox the ALL_CAMBOX sweep stopped, plus the permanent
 //! cam2-painter, plus a leaked genlock_burn (#844). `cleanup()` — the bash `EXIT` trap — is the
 //! ONLY place that gives rig state back, and it is structurally unreachable on SIGKILL, which
 //! `full-path-e2e.yml`'s `cancel-in-progress: true` concurrency group makes routine. The NEXT run
@@ -12,7 +12,7 @@
 //! cleanup gives it back. The fix here is an IDEMPOTENT STARTUP self-heal — gated STRICTLY on the
 //! SAME durable "a harness entered a test state and did not clean up" evidence
 //! `rig-restore-watchdog.sh` already trusts (`rig_e2e_marker_present()`, #353) — that repairs
-//! `camera-box.service` + the painter + any leaked burn BEFORE the `[0/8]` fleet preflight below
+//! `vcapture.service` + the painter + any leaked burn BEFORE the `[0/8]` fleet preflight below
 //! asserts anything. It deliberately does NOT change the fleet preflight's own pass/fail policy —
 //! that self-heal-vs-hard-fail question for an UNPROVEN inactive box is left open for the user.
 //!

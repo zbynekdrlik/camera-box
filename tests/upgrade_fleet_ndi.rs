@@ -362,7 +362,7 @@ fn ndi_swap_remote_backs_up_before_repointing_never_deletes_old_runtime() {
     );
     let old_base_pos = p.find("OLD_BASE=").unwrap();
     let restart_pos = p
-        .find("systemctl restart camera-box")
+        .find("systemctl restart vcapture")
         .expect("#132: expected a camera-box restart to load the new runtime");
     assert!(
         old_base_pos < restart_pos,
@@ -393,7 +393,7 @@ fn ndi_rollback_remote_repoints_symlinks_back_and_restarts() {
     );
     assert!(p.contains("ldconfig"), "Got:\n{p}");
     assert!(
-        p.contains("systemctl restart camera-box"),
+        p.contains("systemctl restart vcapture"),
         "#132: rollback must restart camera-box to load the restored runtime. Got:\n{p}"
     );
 }
@@ -503,7 +503,7 @@ fn fatal_grep_pattern_matches_deploy_fleet_signatures() {
 // ---------------------------------------------------------------------------------------------
 // #694 — same stale-journal-across-restart exposure #693 fixed for recording-e2e.sh's preflight:
 // verify_camera_after_swap's post-restart emit-ok + FATAL scan both read `journalctl -u
-// camera-box -n 200/300` unscoped -- a line from the box's PREVIOUS camera-box.service instance
+// camera-box -n 200/300` unscoped -- a line from the box's PREVIOUS vcapture.service instance
 // (killed by the restart this very swap just performed) can leak into the lookback window.
 // Fix: reuse scripts/lib/capture-rate-guard.sh's capture_rate_journalctl_cmd(), scoped to the
 // CURRENT process's _SYSTEMD_INVOCATION_ID (resolved via `systemctl show -p InvocationID`).
@@ -534,12 +534,12 @@ fn verify_camera_after_swap_scopes_journal_reads_to_the_current_invocation() {
         "#694: the invocation id must be resolved BEFORE it is used to scope the journalctl read"
     );
     assert!(
-        !s.contains("journalctl -u camera-box --no-pager -n 200 2>/dev/null | grep"),
+        !s.contains("journalctl -u vcapture --no-pager -n 200 2>/dev/null | grep"),
         "#694: the OLD unscoped-across-restarts emit-ok literal must be gone (replaced by \
          capture_rate_journalctl_cmd)."
     );
     assert!(
-        !s.contains("journalctl -u camera-box --no-pager -n 300 2>/dev/null | grep"),
+        !s.contains("journalctl -u vcapture --no-pager -n 300 2>/dev/null | grep"),
         "#694: the OLD unscoped-across-restarts FATAL-scan literal must be gone (replaced by \
          capture_rate_journalctl_cmd)."
     );
@@ -783,7 +783,7 @@ fn ndi_swap_remote_regular_layout_backs_up_and_copies_both_names() {
         "#452: must print the VERSION-SCOPED OLD_BASE so the caller's rollback restores from the \
          right generation. Got:\n{p}"
     );
-    assert!(p.contains("systemctl restart camera-box"), "Got:\n{p}");
+    assert!(p.contains("systemctl restart vcapture"), "Got:\n{p}");
 }
 
 /// #452: when NO old-version is supplied (defensive fallback — the real call site always has one
@@ -833,7 +833,7 @@ fn ndi_rollback_remote_regular_layout_restores_from_backup_file() {
         "#445: regular-layout rollback must never symlink-repoint. Got:\n{p}"
     );
     assert!(
-        p.contains("ldconfig") && p.contains("systemctl restart camera-box"),
+        p.contains("ldconfig") && p.contains("systemctl restart vcapture"),
         "Got:\n{p}"
     );
 }

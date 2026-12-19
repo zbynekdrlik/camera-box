@@ -107,7 +107,7 @@ if [[ "$BOX" =~ ^[abcdefghijklmnopqrstuvwxyz0123456789-]+$ ]] && [ -f "$HERE/med
   esac
   SERVICES=" $(vdisplay_cambox_fact "$REPO_ROOT" "$BOX" MEDIABOX_SERVICES) " || exit 2
   case "$SERVICES" in
-    *" camera-box "*) CAMBOX=yes ;;
+    *" vcapture "*) CAMBOX=yes ;;
     *" vdisplay "*) ;;
     *) die "$BOX does not declare vdisplay (MEDIABOX_SERVICES of scripts/mediabox-boxes/$BOX.env) and is no camera box" ;;
   esac
@@ -138,7 +138,7 @@ vdisplay_connector_ok "$CONN" \
   || die "'$CONN' is no DRM connector name: the kernel's spelling and case, e.g. HDMI-A-1, HDMI-A-2, DP-1 (never auto)"
 vdisplay_ndi_source_ok "$SOURCE" || die "'$SOURCE' is no exact NDI source name 'MACHINE (SOURCE)', e.g. 'STRIH-SNV (2ME PGM)'"
 vdisplay_pcm_ok "$AUDIO" || die "'$AUDIO' is no ALSA PCM id (or off, auto)"
-# A box declared silent stays silent: another program plays there (mediabox-besiedka-snv: dlisten, vstack issue 76).
+# A box declared silent stays silent: another program may play there (the cameras' rows; besiedka until 18.12.2026).
 if NAME="$(mediabox_dsync_box_of "$BOX" 2>/dev/null)" && [ "$AUDIO" != off ] \
   && [[ "$(vdisplay_screen_row "$REPO_ROOT" "$NAME" 2>/dev/null || true)" = *"|off|"* ]]; then
   die "$NAME declares its vdisplay sound off ($VDISPLAY_SCREENS_FILE): --audio '$AUDIO' is refused"

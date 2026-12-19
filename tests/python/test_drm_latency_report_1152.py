@@ -325,12 +325,12 @@ def test_sh_cam2_program_builder_is_pure_and_shaped():
     )
     assert out.returncode == 0, f"builder failed: {out.stderr}"
     prog = out.stdout
-    assert "systemctl stop camera-box" in prog
+    assert "systemctl stop vcapture" in prog
     assert "ffmpeg" in prog
     assert "/dev/video0" in prog
     assert "use_wallclock_as_timestamps" in prog
     assert "trap" in prog  # the always-restore trap
-    assert "systemctl restart camera-box" in prog
+    assert "systemctl restart vcapture" in prog
     assert "-f nut -" in prog  # the capture is NUT; dev1 reads it from the ssh pipe
 
 

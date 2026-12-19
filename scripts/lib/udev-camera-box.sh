@@ -6,20 +6,20 @@
 # chroot, verify-device.sh, recording-e2e.sh all already set their own).
 #
 # scripts/lib/udev-camera-box.sh -- SINGLE SOURCE OF TRUTH for the #894 fix: the udev rule that
-# restarts production camera-box.service on a video4linux hot-plug must never fight an in-flight
+# restarts production vcapture.service on a video4linux hot-plug must never fight an in-flight
 # E2E burn measurement, and USB autosuspend must stay OFF across a re-enumeration, not just at boot.
 #
 # WHY (#894): the fleet's `/etc/udev/rules.d/99-camera-box.rules` (traced to the retired
 # scripts/setup.sh, #563 -- the rule never made it into setup-device.sh/create-usb-linux.sh during
 # that migration, which is why only cam1 still carries it live) was UNCONDITIONAL:
-#   ACTION=="add", SUBSYSTEM=="video4linux", RUN+="/bin/systemctl restart camera-box.service"
-# recording-e2e.sh deliberately stops camera-box.service and runs its own probe-featured
+#   ACTION=="add", SUBSYSTEM=="video4linux", RUN+="/bin/systemctl restart vcapture.service"
+# recording-e2e.sh deliberately stops vcapture.service and runs its own probe-featured
 # camera-box-burn-<RUN_ID>.service during a run. Any video4linux "add" event (a benign USB
 # re-enumeration) restarts PRODUCTION, which steals /dev/videoN back from the burn unit --
 # 77/NOPERM, then a restart-loop into 1/FAILURE. recording-verdict.rs then reports this as
 # `frozen_leg` on the camera (it looks identical to a genuinely stuck capture from the outside),
 # which cost a session two full gate runs chasing the wrong hypothesis. Live evidence, gate run
-# 30554124753: cam1's grabber re-enumerated 3s into the CAM1 segment window; camera-box.service
+# 30554124753: cam1's grabber re-enumerated 3s into the CAM1 segment window; vcapture.service
 # restarted; the burn unit's next few open() attempts got NOPERM.
 #
 # Second defect found while root-causing the first (same file, same mechanism): USB autosuspend
@@ -28,7 +28,7 @@
 # fleet (#894 comment): the box still at `on` (cam3) had ZERO re-enumerations that day; the two
 # that had drifted to `auto` (cam1, cam2) had 5 and 1, an amplifying feedback loop
 # (autosuspend_delay_ms=2000 is enough idle time to suspend a live capture device during the exact
-# window between camera-box.service stopping and the burn unit opening the node).
+# window between vcapture.service stopping and the burn unit opening the node).
 #
 # THE FIX: ONE video4linux "add" rule, scoped by construction to the grabber that actually fired
 # the event (never a blanket SUBSYSTEM=="usb" match, which would also catch every keyboard/hub/
@@ -36,7 +36,7 @@
 #   1. walks up from the firing device's OWN sysfs path ($DEVPATH, set by udev) to its USB
 #      ancestor (the nearest parent carrying idVendor -- the real usb_device node, not an
 #      interface sub-node) and re-asserts power/control=on there;
-#   2. restarts production camera-box.service UNLESS a camera-box-burn-*.service unit is
+#   2. restarts production vcapture.service UNLESS a camera-box-burn-*.service unit is
 #      currently active (an E2E run owns the device -- restarting production here is exactly the
 #      steal this ticket fixes).
 #
@@ -52,7 +52,7 @@ udev_camera_box_rules_content() {
   cat <<'EOF'
 # camera-box udev rules (#894): on every video4linux "add" (a capture grabber (re-)enumerating),
 # re-assert USB autosuspend=off on its own USB ancestor, then restart production
-# camera-box.service -- but ONLY when no camera-box-burn-*.service (an in-flight E2E measurement
+# vcapture.service -- but ONLY when no camera-box-burn-*.service (an in-flight E2E measurement
 # run's own unit) currently owns the device. See /usr/local/bin/camera-box-udev-video-add.sh.
 ACTION=="add", SUBSYSTEM=="video4linux", RUN+="/usr/local/bin/camera-box-udev-video-add.sh"
 EOF
@@ -72,7 +72,7 @@ udev_camera_box_helper_script_content() {
 #     autosuspend_delay_ms=2000 is enough idle time to suspend a LIVE capture device -- measured
 #     fleet-wide (#894): the box still at `on` had zero re-enumerations; the two that had drifted
 #     to `auto` had 5 and 1, an amplifying feedback loop.
-#  2. Restart production camera-box.service -- but ONLY when no camera-box-burn-*.service (the
+#  2. Restart production vcapture.service -- but ONLY when no camera-box-burn-*.service (the
 #     E2E harness's own probe-featured measurement unit, scripts/recording-e2e.sh) is currently
 #     active. That harness deliberately stops production and holds the device itself during a
 #     run; restarting production here steals the device back (77/NOPERM in the burn unit, #894).
@@ -105,7 +105,7 @@ fi
 if "$_CBX_SYSTEMCTL" list-units --type=service --state=active --no-legend --plain 'camera-box-burn-*' 2>/dev/null | grep -q .; then
   exit 0
 fi
-exec "$_CBX_SYSTEMCTL" restart camera-box.service
+exec "$_CBX_SYSTEMCTL" restart vcapture.service
 EOF
 }
 
@@ -126,7 +126,7 @@ udev_camera_box_rule_is_burn_gated() {
 udev_camera_box_helper_has_burn_guard() {
   local script_text="${1:-}"
   case "$script_text" in
-    *'camera-box-burn-'*'restart camera-box.service'*) return 0 ;;
+    *'camera-box-burn-'*'restart vcapture.service'*) return 0 ;;
     *) return 1 ;;
   esac
 }

@@ -72,7 +72,7 @@ waits the 30 s window (`the_old_named_strih_is_still_picked_after_the_window_141
 
 - `cargo test --lib preview_source` + `cargo clippy --all-targets -- -D warnings`.
 - Live acceptance (supervisor, after the fleet deploy): read the journal on a cambox with a
-  monitor (`journalctl -u camera-box | grep 'NDI display'`) for `preview source resolved to
+  monitor (`journalctl -u vcapture | grep 'NDI display'`) for `preview source resolved to
   'STRIH-SNV (interkom)'` + `connected to 'STRIH-SNV (interkom)'`. The deploy's own service
   restart is the test. Never remote-reboot a cambox for it, and after a strih rename the next
   reconnect re-resolves on its own.

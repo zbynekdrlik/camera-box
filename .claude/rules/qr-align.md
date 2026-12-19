@@ -629,7 +629,7 @@ and runs `qr_align_reinit_loop "$STRIH" "$SOURCES"`:
    `systemctl restart` of the SAME transient burn unit the `[2/8]`/`[2b/8]` step created
    (source-role: `camera-box-burn-<RUN_ID>`; secondaries: `camera-box-burn-<cam>-<RUN_ID>`), NOT a
    re-run of the full start block — that block's `systemd-run --unit=<same>` fails on an existing
-   unit and its `pkill -x camera-box` would kill the running burn; restarting the unit re-execs the
+   unit and its `pkill -x vcapture` would kill the running burn; restarting the unit re-execs the
    same binary → reopens `/dev/videoN` → re-draws `k`.
 4. settle `QR_ALIGN_SETTLE_S` (default 15, mirroring qr-align.sh's `QR_ALIGN_RESET_SETTLE_S`),
    re-measure, repeat — at most `REINIT_MAX_ROUNDS` (default 3). Then fall through to the existing

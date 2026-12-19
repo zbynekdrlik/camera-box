@@ -145,7 +145,7 @@ def test_a_stop_before_the_end_still_reports(panel, tmp_path):
     assert out.startswith("shading: previews="), out
 
 
-def test_the_phones_end_on_a_stop_that_signals_twice():
+def test_the_phones_end_on_a_stop_that_signals_twice(panel):
     """The stop kills the group and `timeout` passes the TERM on to the same group once more. On bash 5.3
     (the stream box, the CI runner) a `wait` inside the script's trap then span at full CPU until the time
     limit and filled its log: 60 of 400 stops (CI runs 49752598393 and 49757483811). 150 stops at one
@@ -153,10 +153,10 @@ def test_the_phones_end_on_a_stop_that_signals_twice():
     procs = []
     try:
         for _ in range(150):
-            procs.append(subprocess.Popen(["timeout", "180", "bash", str(PHONES), "1", "120", "http://127.0.0.9:1/x"],
+            procs.append(subprocess.Popen(["timeout", "180", "bash", str(PHONES), "1", "120", f"{panel}/interkom.mjpeg"],
                                           stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
                                           start_new_session=True))
-        time.sleep(1.5)
+        time.sleep(5)  # past the 3 s preflight, into the viewers
         for p in procs:
             os.killpg(p.pid, signal.SIGTERM)
         end = time.monotonic() + 20
@@ -194,6 +194,13 @@ while true; do echo "5s window: 300 frames = 60.00 fps"; sleep 1; done
 """
 
 
+def _served():
+    """A fake hub + panel for the stream-box loops (their preflight needs a picture and a preview)."""
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _Panel)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    return f"http://127.0.0.1:{srv.server_address[1]}"
+
+
 def _rig(tmp_path, probe=FAKE_PROBE):
     bin_ = tmp_path / "bin"
     bin_.mkdir()
@@ -209,6 +216,8 @@ def _rig(tmp_path, probe=FAKE_PROBE):
     env = dict(os.environ, PATH=f"{bin_}:{os.environ['PATH']}", FAKE_LOG=str(tmp_path / "ssh.log"),
                E2E_LOAD_CAM_DIR=str(cam), E2E_LOAD_STREAM_DIR=str(st), E2E_LOAD_SETTLE_S="2",
                CAMERA_ACTIVE_SET="cam1 cam3 cam4", CAM_PW="campw", STREAM_PW="streampw", STREAM_USER="nl")
+    served = _served()
+    env.update(E2E_LOAD_PANEL_URL=served, E2E_LOAD_MJPEG_URL=f"{served}/interkom.mjpeg")
     env.pop("E2E_PRODUCTION_LOAD", None)
     env.pop("E2E_LOAD_DISPLAY_CAMS", None)
     return env, probe_dir, cam, st, out
@@ -335,7 +344,7 @@ def test_the_e2e_takes_its_tools_from_the_pin_and_builds_nothing():
     block = s[s.index('echo "[1/8] the pinned capture release'):]
     block = block[:block.index("\nfi\n")]
     assert 'capture_release_fetch "$HERE/.." probe "$PROBE_BIN_DIR" || exit 1' in block
-    assert 'capture_release_check_binary "$HERE/.." "$PROBE_BIN_DIR/camera-box" || exit 1' in block
+    assert 'capture_release_check_binary "$HERE/.." "$PROBE_BIN_DIR/vcapture" || exit 1' in block
 
 
 

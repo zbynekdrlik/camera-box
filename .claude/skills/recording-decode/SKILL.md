@@ -204,9 +204,9 @@ The harness only EMITS the per-box plan (`VERDICT_ON_STREAM=1`); you RUN it via 
   can't reach it. To push a file (e.g. the fresh `recording-verdict.exe`) to a box, run a temp
   `python3 -m http.server <port> --bind 0.0.0.0` on dev1 and `Invoke-WebRequest` it from the box
   (dev1 LAN IP, e.g. `10.77.9.165`).
-- **Cleanup leaves cam1 DOWN sometimes:** the harness EXIT trap's `systemctl restart camera-box` on
+- **Cleanup leaves cam1 DOWN sometimes:** the harness EXIT trap's `systemctl restart vcapture` on
   cam1 can RACE `/dev/video0` release by the burn binary and fail silently → cam1 service inactive
-  after the run. ALWAYS re-verify `systemctl is-active camera-box` + `fuser /dev/fb0` on BOTH cams in
+  after the run. ALWAYS re-verify `systemctl is-active vcapture` + `fuser /dev/fb0` on BOTH cams in
   the rig-reset step and restart cam1 if needed (a retry a minute later succeeds).
 
 ## Per-frame latency CSV pairing (#209/#216) — optical-read dropout ≠ chain loss

@@ -132,7 +132,7 @@ def test_apply_on_a_read_only_box_closes_its_window(tmp_path):
 
 def test_a_camera_box_is_refused_untouched(tmp_path):
     box = Box(tmp_path)
-    (box.root / "etc/systemd/system/camera-box.service").write_text("")
+    (box.root / "etc/systemd/system/vcapture.service").write_text("")
     r = box.run("apply")
     assert r.returncode == 1 and "is a camera box" in r.stderr
     assert (box.root / "etc/fstab").read_text() == FSTAB and box.log() == []

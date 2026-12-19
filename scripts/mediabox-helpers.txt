@@ -153,6 +153,7 @@ scripts/lib/tally-release.sh
 scripts/lib/timesync-authority.sh
 scripts/lib/udev-camera-box.sh
 scripts/lib/v4l2-neutral.sh
+scripts/lib/vcapture-unit-migrate.sh
 scripts/lib/vdisplay-cambox.sh
 scripts/lib/vdisplay-install.sh
 scripts/lib/win-ssh-exec.sh
@@ -174,7 +175,6 @@ scripts/mediabox-dante-lease.py
 scripts/mediabox-net.sh
 scripts/mediabox-services/bkshading-relay.env
 scripts/mediabox-services/bkshading-service.env
-scripts/mediabox-services/camera-box.env
 scripts/mediabox-services/dlisten.env
 scripts/mediabox-services/dsync.env
 scripts/mediabox-services/intercom-cambox.env
@@ -182,6 +182,7 @@ scripts/mediabox-services/intercom-hub.env
 scripts/mediabox-services/mediabox-status.env
 scripts/mediabox-services/obs.env
 scripts/mediabox-services/strih-tally.env
+scripts/mediabox-services/vcapture.env
 scripts/mediabox-services/vdisplay.env
 scripts/mediabox_manifest.py
 scripts/mediabox_status_grade.py

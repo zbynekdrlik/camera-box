@@ -100,7 +100,7 @@ def test_the_grade_reads_a_real_install_through_the_snippet(tmp_path):
               'b="$(bash -c "$(tally_fw_gather_snippet)")"; printf "%s\\n" "$b"; tally_fw_verdict "$b" "$2"')
     r = _bash(script, str(root), want)
     lines = r.stdout.splitlines()
-    assert "FWVER 3" in lines and "FWMANIFEST %s" % want.split()[5] in lines
+    assert "FWVER 3" in lines and "FWMANIFEST %s" % want.split()[2 + len(IMAGES)] in lines
     for img in IMAGES:
         assert "FWSHA %s %s" % (img, want.split()[2 + IMAGES.index(img)]) in lines
     owner = subprocess.run(["id", "-un"], capture_output=True, text=True).stdout.strip()
@@ -114,10 +114,11 @@ def test_the_grade_reads_a_real_install_through_the_snippet(tmp_path):
 def _good(want):
     w = want.split()
     return "\n".join(["FWVER %s" % w[0]] + ["FWSHA %s %s" % (img, w[2 + i]) for i, img in enumerate(IMAGES)]
-                     + ["FWMANIFEST %s" % w[5], "CONF 600:root"])
+                     + ["FWMANIFEST %s" % w[2 + len(IMAGES)], "CONF 600:root"])
 
 
-WANT = "3 v9.9.9 " + " ".join(c * 64 for c in "abcd")
+# one sha per image (tally v0.1.3: esp8266, the S3 pair, the C3 pair), then the manifest
+WANT = "3 v9.9.9 " + " ".join(c * 64 for c in "abcdef")
 
 
 def _v(block, want=WANT):
@@ -133,9 +134,9 @@ def test_verdict_rows():
     other = _v(good.replace("a" * 64, "d" * 64))
     assert "tally-firmware.bin is not the pinned image (sha256 dddddddddddd, the tally pin v9.9.9 says aaaaaaaaaaaa)" in other
     # issue 1599 review: the whole dir by bytes (the flashers included), not six files that exist
-    other = _v(good.replace("FWMANIFEST " + "d" * 64, "FWMANIFEST " + "9" * 64))
-    assert "is not the pinned release's (manifest sha256 999999999999, the tally pin v9.9.9 says dddddddddddd)" in other
-    assert "could not be read" in _v(good.replace("FWMANIFEST " + "d" * 64, "FWMANIFEST none"))
+    other = _v(good.replace("FWMANIFEST " + "f" * 64, "FWMANIFEST " + "9" * 64))
+    assert "is not the pinned release's (manifest sha256 999999999999, the tally pin v9.9.9 says ffffffffffff)" in other
+    assert "could not be read" in _v(good.replace("FWMANIFEST " + "f" * 64, "FWMANIFEST none"))
     assert "want 600:root" in _v(good.replace("CONF 600:root", "CONF 644:root"))
     assert "want 600:root" in _v(good.replace("CONF 600:root", "CONF none"))
     assert "the tally pin (scripts/tally-release.pin) is unreadable" in _v(good, "")

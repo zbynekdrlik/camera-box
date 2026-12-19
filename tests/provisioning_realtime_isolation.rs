@@ -3,8 +3,8 @@
 //!
 //! The live fleet known-good target (verified against cam1/cam2/cam4) is `isolcpus=3` on the kernel
 //! cmdline (core 3 reserved for the SCHED_FIFO capture/emit path, #289), the drop-in
-//! `camera-box.service.d/cpu-affinity.conf` → `CPUAffinity=3`, and the drop-in
-//! `camera-box.service.d/genlock.conf` → `Environment=CAMERA_BOX_GENLOCK_FPS=60`.
+//! `vcapture.service.d/cpu-affinity.conf` → `CPUAffinity=3`, and the drop-in
+//! `vcapture.service.d/genlock.conf` → `Environment=CAMERA_BOX_GENLOCK_FPS=60`.
 //!
 //! #450 rescope: the genlock.conf FPS is now READ from the per-cam `CAMERA_GENLOCK_FPS` table
 //! (`scripts/camera-set.sh`, resolved via `resolve_device_name`, #451) instead of a hardcoded
@@ -55,9 +55,9 @@ fn first_idx(body: &str, needle: &str) -> Option<usize> {
 fn setup_device_writes_cpu_affinity_dropin() {
     let body = read_script();
     assert!(
-        on_noncomment_line(&body, "camera-box.service.d/cpu-affinity.conf"),
+        on_noncomment_line(&body, "vcapture.service.d/cpu-affinity.conf"),
         "setup-device.sh must WRITE the drop-in \
-         /etc/systemd/system/camera-box.service.d/cpu-affinity.conf — today no script creates it and \
+         /etc/systemd/system/vcapture.service.d/cpu-affinity.conf — today no script creates it and \
          CPUAffinity was a manual SSH edit that drifted across the fleet (#450/#289)"
     );
     assert!(
@@ -74,7 +74,7 @@ fn setup_device_writes_cpu_affinity_dropin() {
 fn setup_device_writes_genlock_dropin() {
     let body = read_script();
     assert!(
-        on_noncomment_line(&body, "camera-box.service.d/genlock.conf"),
+        on_noncomment_line(&body, "vcapture.service.d/genlock.conf"),
         "setup-device.sh must WRITE the drop-in .../genlock.conf so a reinstalled box emits at the \
          fleet-correct rate instead of free-running/uncapped (#450/#11)"
     );

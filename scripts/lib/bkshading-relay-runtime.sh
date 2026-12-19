@@ -18,7 +18,7 @@
 
 # --- Constants (KEEP IN SYNC with systemd/bkshading-relay.service; the python test cross-checks) ---
 
-# Where the relay binary is installed (mirrors setup-device.sh's /usr/local/bin/camera-box idiom).
+# Where the relay binary is installed (mirrors setup-device.sh's /usr/local/bin/vcapture idiom).
 bkshading_relay_bin_path() { printf '%s\n' /usr/local/bin/bkshading-relay; }
 
 # The relay's HTTP bind port (matches bkshading-relay's --bind default and the service poller).
@@ -54,7 +54,7 @@ bkshading_relay_id_for_device() {
 
 # --- Pure helpers ---
 
-# Extract the LAST CAMERA_BOX_CAPTURE_FPS value from concatenated camera-box.service.d drop-in text
+# Extract the LAST CAMERA_BOX_CAPTURE_FPS value from concatenated vcapture.service.d drop-in text
 # (a systemd `Environment=CAMERA_BOX_CAPTURE_FPS=N` line, or a bare KEY=N). Echoes the WHOLE value
 # TOKEN (everything up to whitespace/EOL), or NOTHING when unset — deliberately NOT `[0-9]+`, which
 # would PREFIX-match a decimal (`=30.5` -> `30`) and thus REPORT 30 while the appliance's own

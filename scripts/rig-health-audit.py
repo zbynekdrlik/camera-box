@@ -353,8 +353,8 @@ def http_get(url: str, timeout: int = 6) -> str | None:
 
 
 def check_cam(name: str, ip: str) -> None:
-    out = ssh(ip, "systemctl is-active camera-box; "
-                  "journalctl -u camera-box -n 120 --no-pager | grep -E 'Streaming:|capture chroma' | tail -4; "
+    out = ssh(ip, "systemctl is-active vcapture; "
+                  "journalctl -u vcapture -n 120 --no-pager | grep -E 'Streaming:|capture chroma' | tail -4; "
                   "journalctl -u dsync -n 40 --no-pager | grep -oE 'offset:[+-][0-9]+us' | tail -1; "
                   "awk '$2==\"/\"{print $4}' /proc/mounts | cut -d, -f1; "
                   "journalctl -u dsync --since '-1 hour' --no-pager 2>/dev/null | awk '" + NTP_STEP_COUNT_AWK + "'; "

@@ -28,14 +28,14 @@ def test_the_lib_declares_every_drop_in_path_once():
     paths = r.stdout.split()
     assert paths == [
         "/etc/systemd/system/cam2-painter.service.d/zz-rig-direct-marker.conf",
-        "/etc/systemd/system/camera-box.service.d/zz-rig-direct-intercom-off.conf",
+        "/etc/systemd/system/vcapture.service.d/zz-rig-direct-intercom-off.conf",
         "/run/systemd/system/cam2-painter.service.d/zz-rig-direct-marker.conf",
-        "/run/systemd/system/camera-box.service.d/zz-rig-direct-intercom-off.conf",
+        "/run/systemd/system/vcapture.service.d/zz-rig-direct-intercom-off.conf",
     ], paths
 
 
 def test_the_artifacts_check_names_a_leftover_drop_in(tmp_path):
-    left = tmp_path / "etc" / "camera-box.service.d" / "zz-rig-direct-intercom-off.conf"
+    left = tmp_path / "etc" / "vcapture.service.d" / "zz-rig-direct-intercom-off.conf"
     left.parent.mkdir(parents=True)
     left.write_text("[Service]\nEnvironment=CAMERA_BOX_INTERCOM=off\n")
     gone = tmp_path / "etc" / "cam2-painter.service.d" / "zz-rig-direct-marker.conf"
@@ -64,16 +64,16 @@ def test_a_purged_drop_in_systemd_still_has_loaded_is_reloaded_and_its_unit_rest
     stub.mkdir()
     (stub / "systemctl").write_text(
         "#!/bin/bash\necho \"$*\" >> \"%s\"\n"
-        "if [ \"$1\" = show ]; then case \"$*\" in *camera-box.service*) echo yes ;; *) echo no ;; esac; fi\n" % log)
+        "if [ \"$1\" = show ]; then case \"$*\" in *vcapture.service*) echo yes ;; *) echo no ;; esac; fi\n" % log)
     (stub / "systemctl").chmod(0o755)
     r = _bash('bash -c "$(rig_test_feed_dropin_reload_cmds $(rig_test_feed_dropin_paths))"',
               env={"PATH": "%s:%s" % (stub, os.environ["PATH"])})
     assert r.returncode == 0, r.stderr
     calls = log.read_text().splitlines()
-    assert "show -p NeedDaemonReload --value camera-box.service" in calls, calls
+    assert "show -p NeedDaemonReload --value vcapture.service" in calls, calls
     assert "show -p NeedDaemonReload --value cam2-painter.service" in calls, calls
     assert "daemon-reload" in calls, calls
-    assert "try-restart camera-box.service" in calls, calls
+    assert "try-restart vcapture.service" in calls, calls
     assert "try-restart cam2-painter.service" not in calls, calls
 
 

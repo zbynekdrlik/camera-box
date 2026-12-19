@@ -81,22 +81,22 @@ jobs:
       - name: Install camera-box
         run: |
           # Download latest release
-          curl -fsSL https://github.com/${{ github.repository }}/releases/latest/download/camera-box-linux-amd64.tar.gz -o camera-box.tar.gz || \
-          curl -fsSL https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/camera-box-linux-amd64.tar.gz -o camera-box.tar.gz
+          curl -fsSL https://github.com/${{ github.repository }}/releases/latest/download/vcapture-linux-amd64.tar.gz -o camera-box.tar.gz || \
+          curl -fsSL https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/vcapture-linux-amd64.tar.gz -o camera-box.tar.gz
 
           tar -xzf camera-box.tar.gz
           sudo cp camera-box /mnt/camera-root/usr/local/bin/
-          sudo chmod 755 /mnt/camera-root/usr/local/bin/camera-box
+          sudo chmod 755 /mnt/camera-root/usr/local/bin/vcapture
 
           # Install service
-          sudo tee /mnt/camera-root/etc/systemd/system/camera-box.service << 'EOF'
+          sudo tee /mnt/camera-root/etc/systemd/system/vcapture.service << 'EOF'
           [Unit]
-          Description=Camera Box - USB Video Capture to NDI
+          Description=vcapture - USB video capture to NDI and JPEG XS (vstack)
           After=network.target
 
           [Service]
           Type=simple
-          ExecStart=/usr/local/bin/camera-box
+          ExecStart=/usr/local/bin/vcapture
           Restart=always
           RestartSec=5
 
@@ -112,7 +112,7 @@ jobs:
           EOF
 
           # Enable service
-          sudo ln -sf /etc/systemd/system/camera-box.service /mnt/camera-root/etc/systemd/system/multi-user.target.wants/
+          sudo ln -sf /etc/systemd/system/vcapture.service /mnt/camera-root/etc/systemd/system/multi-user.target.wants/
 
       - name: Configure power savings
         run: |

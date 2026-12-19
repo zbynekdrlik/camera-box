@@ -133,7 +133,7 @@ def grade(a, b, minutes, pin, cameras):
                 fails.append(f"{cam}: capture_lost not published")
             elif lost:
                 (fails if lost > CAPTURE_LOST_PER_MIN * minutes else notes).append(f"{cam}: {lost} captured frames lost")
-        _versions(cam, y.get("versions"), pin, ("camera-box", "intercom-cambox", "dsync"), fails)
+        _versions(cam, y.get("versions"), pin, ("vcapture", "intercom-cambox", "dsync"), fails)
     _link("JXS PGM src", ta.get("JXS PGM src"), tb.get("JXS PGM src"), minutes, True, fails, notes)
     _sound("strih", sa.get("dante-input"), sb.get("dante-input"), fails)
     _sound("stream", ta.get("dante-input"), tb.get("dante-input"), fails)
@@ -155,7 +155,7 @@ def pins():
     gate = (HERE / "dantesync-version-gate.sh").read_text()
     return {"obs": _pin("obs-release.pin", "OBS_RELEASE_TAG"),
             "dsync": re.search(r"DANTESYNC_VERSION_PIN:-([0-9.]+)\}", gate).group(1),
-            "camera-box": _pin("capture-release.pin", "CAPTURE_RELEASE_TAG"),
+            "vcapture": _pin("capture-release.pin", "CAPTURE_RELEASE_TAG"),
             "intercom-cambox": _pin("cambox-intercom-release.pin", "INTERCOM_CAMBOX_RELEASE_TAG"),
             "intercom-hub": _pin("intercom-release.pin", "INTERCOM_RELEASE_TAG")}
 

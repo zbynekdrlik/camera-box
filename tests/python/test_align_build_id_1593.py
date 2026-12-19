@@ -1,6 +1,6 @@
 """issue 1593: the [0/8] auto-aligns accept a candidate build that names its commit.
 
-`camera-box --version` (and `camera-box-probe --version`) print `camera-box X.Y.Z+g<10 hex>` since
+`camera-box --version` (and `vcapture-probe --version`) print `camera-box X.Y.Z+g<10 hex>` since
 4b399f42fc. Both aligns version-guarded the fetched CI artifact with a literal compare of the last
 `--version` token against the Cargo.toml candidate `X.Y.Z`, so the release 1.8.31 E2E (run
 49124594286 attempt 3) refused: `candidate version=1.8.31, newest ci.yml probe build=1.8.31+g3efd322dad
@@ -35,7 +35,7 @@ def _frame_probe(tmp_path, version_line, sha=SHA):
     art = tmp_path / "art"
     art.mkdir()
     _fake_bin(art, "frame-probe", "frame-probe")
-    _fake_bin(art, "camera-box-probe", version_line)
+    _fake_bin(art, "vcapture-probe", version_line)
     env = dict(os.environ, FRAME_PROBE_ALIGN_ARTIFACT_DIR=str(art), FRAME_PROBE_ALIGN_CANDIDATE="1.8.31",
                CAPTURE_RELEASE_PIN_FILE=_pin(tmp_path, sha))
     r = subprocess.run(["bash", "-c", 'set -euo pipefail; . "$1"; frame_probe_align_resolve_ci_bin',

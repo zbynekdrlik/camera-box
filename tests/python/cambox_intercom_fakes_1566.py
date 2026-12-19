@@ -32,7 +32,7 @@ _SIM = r'''
 import json, os, shutil, sys
 ST = os.environ["FAKE_STATE"]
 FS = os.path.join(ST, "fs")
-CAM, SVC = "camera-box.service", "intercom-cambox.service"
+CAM, SVC = "vcapture.service", "intercom-cambox.service"
 ETC = FS + "/etc/systemd/system/"
 KNOBS = set(os.environ.get("FAKE_KNOBS", "").split())
 m = json.load(open(ST + "/machine.json"))
@@ -72,7 +72,7 @@ def take(pid, what=("c", "p", "port")):
 
 def merged_env():
     files = {}
-    for d in (FS + "/run/systemd/system/camera-box.service.d", ETC + "camera-box.service.d"):
+    for d in (FS + "/run/systemd/system/vcapture.service.d", ETC + "vcapture.service.d"):
         if os.path.isdir(d):
             for n in os.listdir(d):
                 if n.endswith(".conf"):
@@ -87,7 +87,7 @@ def merged_env():
 
 
 def camera_up():
-    m["cam"].update(active="active", sub="running", pid=spawn("camera-box", dict(m["loaded"])))
+    m["cam"].update(active="active", sub="running", pid=spawn("vcapture", dict(m["loaded"])))
     if "cam-no-env" in KNOBS:
         m["procs"][str(m["cam"]["pid"])]["env"] = {}
     if m["loaded"].get("CAMERA_BOX_INTERCOM") != "off" and "cam-no-intercom" not in KNOBS:
@@ -96,7 +96,7 @@ def camera_up():
 
 def service_up():
     s = m["svc"]
-    cond = ETC + "camera-box.service.d/zz-rig-direct-intercom-off.conf"
+    cond = ETC + "vcapture.service.d/zz-rig-direct-intercom-off.conf"
     if os.path.exists(ETC + "intercom-cambox.service.d/camera-box-rig-direct.conf") and os.path.exists(cond):
         log("condition-failed " + SVC)
         return
@@ -180,7 +180,7 @@ _SYSTEMCTL = r'''
 args = sys.argv[1:]
 verb = args[0] if args else ""
 units = [a for a in args[1:] if not a.startswith("-") and a.endswith(".service")]
-if "camera-box" in args:
+if "vcapture" in args:
     units.append(CAM)
 unit = units[-1] if units else ""
 if verb == "show":
@@ -329,8 +329,8 @@ class Box:
         box = make_box(tmp_path)
         self.stub, self.state = box["stub"], box["state"]
         self.fs = self.state / "fs"
-        for d in ("etc/systemd/system/camera-box.service.d", "etc/systemd/system/intercom-cambox.service.d",
-                  "run/systemd/system/camera-box.service.d", "usr/local/bin", "proc/asound/card0/pcm3p/sub0",
+        for d in ("etc/systemd/system/vcapture.service.d", "etc/systemd/system/intercom-cambox.service.d",
+                  "run/systemd/system/vcapture.service.d", "usr/local/bin", "proc/asound/card0/pcm3p/sub0",
                   "proc/asound/card1/pcm0c/sub0", "proc/asound/card1/pcm0p/sub0", "proc/asound/card1/pcm0p/sub1"):
             (self.fs / d).mkdir(parents=True)
         self.put("proc/uptime", "1 1\n")
@@ -338,8 +338,8 @@ class Box:
         self.put("proc/asound/card0/pcm3p/sub0/status", "state: RUNNING\nowner_pid   : 999999\n")
         self.put("proc/asound/card1/id", "HID\n")
         self.put("proc/asound/card1/pcm0p/sub1/status", "closed\n")
-        self.put("etc/systemd/system/camera-box.service.d/genlock.conf", "[Service]\nEnvironment=CAMERA_BOX_GENLOCK_FPS=60\n")
-        self.put("run/systemd/system/camera-box.service.d/zz-intercom-target.conf",
+        self.put("etc/systemd/system/vcapture.service.d/genlock.conf", "[Service]\nEnvironment=CAMERA_BOX_GENLOCK_FPS=60\n")
+        self.put("run/systemd/system/vcapture.service.d/zz-intercom-target.conf",
                  "[Service]\nEnvironment=CAMERA_BOX_INTERCOM_TARGET=hub.example\n")
         for tool, body in (("systemctl", _SIM + _SYSTEMCTL), ("sleep", _SIM + _SLEEP), ("ss", _SIM + _SS)):
             self.tool(tool, body)
@@ -357,7 +357,7 @@ class Box:
                       "cam": {"active": "inactive", "sub": "dead", "pid": 0, "enabled": True},
                       "svc": {"active": "inactive", "sub": "dead", "pid": 0, "enabled": False, "loaded": False}})
         if mode != "in-program":
-            self.put("etc/systemd/system/camera-box.service.d/intercom-mode.conf", self.lib("cambox_intercom_dropin_content service") + "\n")
+            self.put("etc/systemd/system/vcapture.service.d/intercom-mode.conf", self.lib("cambox_intercom_dropin_content service") + "\n")
         if mode == "service":
             self.put("etc/systemd/system/intercom-cambox.service", "[Service]\nExecStart=/usr/local/bin/intercom-cambox old\n")
             self.put("etc/systemd/system/intercom-cambox.service.d/camera-box-rig-direct.conf",
@@ -365,7 +365,7 @@ class Box:
             self.put("usr/local/bin/intercom-cambox", "old program\n")
             self.put("etc/intercom-cambox/config.toml", "old config\n")
         if rig:
-            self.put("etc/systemd/system/camera-box.service.d/zz-rig-direct-intercom-off.conf",
+            self.put("etc/systemd/system/vcapture.service.d/zz-rig-direct-intercom-off.conf",
                      "[Service]\nEnvironment=CAMERA_BOX_INTERCOM=off\n")
         m = self.machine()
         m["svc"]["enabled"] = mode == "service"

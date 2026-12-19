@@ -30,7 +30,7 @@ setup-device (provision).
   `service` or `off`. Read it only through `cambox_intercom_mode`.
 - There is no default. One missing, unknown or duplicate line makes the WHOLE table invalid, for every
   camera. The environment can't change it. A new camera in `camera_resolve` needs its line too.
-- `service` and `off` have `camera-box.service.d/intercom-mode.conf` (`CAMERA_BOX_INTERCOM=off`). On
+- `service` and `off` have `vcapture.service.d/intercom-mode.conf` (`CAMERA_BOX_INTERCOM=off`). On
   `in-program` that file must not exist.
 - **How the drop-ins combine:** systemd sorts them by file name and the last assignment wins. Only
   `intercom-mode.conf` and the rig's `zz-rig-direct-intercom-off.conf` (issue 1482) may set the variable,
@@ -165,7 +165,7 @@ with intercom as a BOUNDED, graded allowance, never a blanket opening:
   of them, or any thread whose cpus differ from PID 1's FAILs (equality on purpose, like the service's own
   `IC_SVC_CPUS` check: a thread pinned to a subset would be a new placement decision for this rule). An unreadable thread list never passes. Not graded while
   the rig's direct feed has the service stopped.
-- **verify (ah)** counts the FIFO threads of camera-box's OWN process (`pgrep -x camera-box`, then
+- **verify (ah)** counts the FIFO threads of camera-box's OWN process (`pgrep -x vcapture`, then
   `ps -L -p <pid>`), so the intercom thread neither pushes it over `rt_fifo_thread_ceiling` nor stands in
   for a camera-box thread that lost FIFO (pinned by `test_ah_counts_the_fifo_threads_of_camera_box_alone`).
   Never widen that read to the whole box.
@@ -199,7 +199,7 @@ with intercom as a BOUNDED, graded allowance, never a blanket opening:
 
 ## The E2E burn units and loopback
 
-A transient `camera-box-burn-*` unit and loopback's manual camera-box read no camera-box.service.d
+A transient `camera-box-burn-*` unit and loopback's manual camera-box read no vcapture.service.d
 drop-in. `scripts/lib/cambox-intercom-burn.sh` reads the LOADED unit's `CAMERA_BOX_INTERCOM` on the
 box and passes `off` on (both burn sites in `recording-e2e.sh`, loopback through its remote env), so a
 `service`/`off` camera (and cam2 in the TEST direct feed) never gets a second intercom. An unreadable

@@ -10,7 +10,7 @@
 #   * the fact decides: `vdisplay` in the box's MEDIABOX_SERVICES = install, not there = take it off again and
 #     give the HDMI back to camera-box. The same --apply does both; an untouched box reads changed=none.
 #   * five files, compared before any write: the pinned binary and unit, OUR unit drop-in, the config, and the
-#     display-owner drop-in of camera-box.service (scripts/lib/display-owner.sh). One rw window, verified close,
+#     display-owner drop-in of vcapture.service (scripts/lib/display-owner.sh). One rw window, verified close,
 #     every start after it.
 #   * vdisplay writes its config (PUT /api/config: <config>.tmp + rename) and its usage log while it runs. On a
 #     read-only root both go to /run/vdisplay: the drop-in starts it on a copy of the declared config. A setting
@@ -105,7 +105,7 @@ DROPIN
 # its window leaves a dark HDMI, never two programs on it.
 _vdc_items() {
   cat <<'ITEMS'
-zzz-vdisplay-owns-hdmi.conf|/etc/systemd/system/camera-box.service.d/zzz-vdisplay-owns-hdmi.conf|0644
+zzz-vdisplay-owns-hdmi.conf|/etc/systemd/system/vcapture.service.d/zzz-vdisplay-owns-hdmi.conf|0644
 vdisplay|/usr/local/bin/vdisplay|0755
 vdisplay.service|/etc/systemd/system/vdisplay.service|0644
 camera-box-cambox.conf|/etc/systemd/system/vdisplay.service.d/camera-box-cambox.conf|0644
@@ -125,8 +125,8 @@ _vdc_hk() {
 # without a restart changes nothing.
 _vdc_cam_display() {
   local pid env
-  systemctl is-active --quiet camera-box.service >/dev/null 2>&1 || { echo down; return 0; }
-  pid="$(systemctl show -p MainPID --value camera-box.service 2>/dev/null || true)"
+  systemctl is-active --quiet vcapture.service >/dev/null 2>&1 || { echo down; return 0; }
+  pid="$(systemctl show -p MainPID --value vcapture.service 2>/dev/null || true)"
   env="$(tr '\0' '\n' <"$_vd_root/proc/${pid:-0}/environ" 2>/dev/null)" || { echo unread; return 0; }
   [ -n "$env" ] || { echo unread; return 0; }
   case $'\n'"$env" in *$'\n'CAMERA_BOX_NO_DISPLAY=*) echo dark ;; *) echo draws ;; esac
@@ -143,7 +143,7 @@ _vdc_loaded() {
 # draws); rc 1 after 20 s.
 _vdc_cam_restart() {
   local i good=0 now=""
-  systemctl restart camera-box.service || return 1
+  systemctl restart vcapture.service || return 1
   for ((i = 0; i < 20; i++)); do
     now="$(_vdc_cam_display)"
     if [ "$now" = "$1" ]; then good=$((good + 1)); else good=0; fi
@@ -222,7 +222,7 @@ _vd_settle() {
   [ "$(ro_root_mount_mode "$(findmnt -no OPTIONS / 2>/dev/null)")" = ro ] || return 0
   systemctl daemon-reload || return 0
   [ "$(_vdc_cam_display)" = dark ] || return 0
-  if [ -e "$_vd_root/etc/systemd/system/camera-box.service.d/zzz-vdisplay-owns-hdmi.conf" ]; then
+  if [ -e "$_vd_root/etc/systemd/system/vcapture.service.d/zzz-vdisplay-owns-hdmi.conf" ]; then
     systemctl start vdisplay.service
   else
     _vdc_cam_restart draws
@@ -270,7 +270,7 @@ systemctl daemon-reload || fail "systemctl daemon-reload failed on $_vd_box; run
 [ "${_vd_rc:-0}" = 0 ] || fail "vdisplay was not fully removed on $_vd_box (the line above); run --apply again"
 if [ "$(_vdc_cam_display)" != draws ]; then
   echo "STEP camera-box: restart (its preview comes back)"
-  _vdc_cam_restart draws || fail "camera-box on $_vd_box does not draw its preview again (above): journalctl -u camera-box; run --apply again"
+  _vdc_cam_restart draws || fail "camera-box on $_vd_box does not draw its preview again (above): journalctl -u vcapture; run --apply again"
   _vd_files="$_vd_files camera-box-restarted"
 fi
 rm -rf -- "$_vd_root/run/vdisplay"
@@ -293,8 +293,8 @@ PROG
 # --- 1. checks: nothing is written before every one passes ---
 [ "$(uname -m)" = x86_64 ] || fail "$_vd_box is no x86_64 box -- nothing was changed"
 _vd_ro_root
-systemctl is-active --quiet camera-box.service >/dev/null 2>&1 \
-  || fail "camera-box.service is not active on $_vd_box: repair the capture first -- nothing was changed"
+systemctl is-active --quiet vcapture.service >/dev/null 2>&1 \
+  || fail "vcapture.service is not active on $_vd_box: repair the capture first -- nothing was changed"
 if systemctl is-enabled --quiet cam2-painter.service >/dev/null 2>&1 || systemctl is-active --quiet cam2-painter.service >/dev/null 2>&1; then
   fail "cam2-painter holds the HDMI of $_vd_box (rig TEST mode): switch the rig to EVENT first -- nothing was changed"
 fi
@@ -379,7 +379,7 @@ if [ -f "$_vd_live" ] && ! cmp -s "$_vd_stage/vdisplay.json" "$_vd_live"; then
   fi
 fi
 _vd_reload=no
-for _vd_n in vdisplay.service camera-box.service; do
+for _vd_n in vdisplay.service vcapture.service; do
   [ "$(systemctl show -p NeedDaemonReload --value "$_vd_n" 2>/dev/null || true)" != yes ] || _vd_reload=yes
 done
 
@@ -405,7 +405,7 @@ fi
 # --- 4. camera-box gives the HDMI up first, then vdisplay takes it ---
 if [ "$(_vdc_cam_display)" != dark ]; then
   echo "STEP camera-box: restart without its preview"
-  _vdc_cam_restart dark || fail "camera-box on $_vd_box did not come back without its preview (above); vdisplay was not started. journalctl -u camera-box"
+  _vdc_cam_restart dark || fail "camera-box on $_vd_box did not come back without its preview (above); vdisplay was not started. journalctl -u vcapture"
   _vd_changed="$_vd_changed camera-box-restarted"
 fi
 [ "$_vd_drop" = no ] || rm -f -- "$_vd_live"
@@ -448,7 +448,7 @@ if _vdc_loaded || [ -e "$_vd_root$_vd_run" ]; then echo "LOADED yes"; else echo 
 echo "BIN $(_vdg_sha "$_vd_root/usr/local/bin/vdisplay")";
 echo "UNIT $(_vdg_sha "$_vd_root/etc/systemd/system/vdisplay.service")";
 echo "DROPIN $(_vdg_same "$_vd_root/etc/systemd/system/vdisplay.service.d/camera-box-cambox.conf" "$(vdisplay_cambox_dropin_text "$_vdg_hk")")";
-echo "OWNER $(_vdg_same "$_vd_root/etc/systemd/system/camera-box.service.d/zzz-vdisplay-owns-hdmi.conf" "$(display_owner_dropin_text)")";
+echo "OWNER $(_vdg_same "$_vd_root/etc/systemd/system/vcapture.service.d/zzz-vdisplay-owns-hdmi.conf" "$(display_owner_dropin_text)")";
 echo "CONFIG $(_vdg_json "$_vd_root/etc/vstack/vdisplay.json")";
 echo "RUNCONFIG $(_vdg_json "$_vd_root$_vd_run/vdisplay.json")";
 echo "PLACE $(cambox_state_place_ok "$_vd_root" && echo ours || echo missing) $(findmnt -no FSTYPE /var/lib/private 2>/dev/null || echo none)";

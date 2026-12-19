@@ -409,14 +409,15 @@ def test_the_pp_matrix_satisfies_the_hub_load_rules():
     assert not any(p["adapter"] == "pipewire" for p in parts), "nothing on strih-pp needs PipeWire (issue 1440)"
     # issue 1431: cam1-7, so a joint event's SNV cameras are served here too
     # issue 1536 (18.11.2026): + the hub's own Dante device dsg_dante (adapter dlink), the program from dsg
-    assert len(parts) == 12 and len(m["point"]) == 164, (len(parts), len(m["point"]))
-    # dsg's program over Dante feeds the vestibule at unity and the cutters' cans 8 dB down; lv1 feeds nothing
+    # intercom v1.9.68 (intercom#85, owner 18.12.2026): minus the vestibule participant and its two points;
+    # dstack's dlisten plays the vestibule TV now
+    assert len(parts) == 11 and len(m["point"]) == 162, (len(parts), len(m["point"]))
+    # dsg's program over Dante feeds the cutters' cans 8 dB down; lv1 feeds nothing
     assert not [pt for pt in m["point"] if pt["src"] == "lv1"]
     dante = next(p for p in parts if p["name"] == "dsg_dante")
     assert (dante["role"], dante["adapter"], dante["in_channels"], dante["out_channels"]) == ("program_ref", "dlink", 2, 0)
     assert sorted((pt["dst"], pt["in_ch"], pt["out_ch"], pt.get("gain_db", 0.0)) for pt in m["point"]
-                  if pt["src"] == "dsg_dante") == [("cutters", 1, 1, -8.0), ("cutters", 2, 2, -8.0),
-                                             ("vestibule", 1, 1, 0.0), ("vestibule", 2, 2, 0.0)]
+                  if pt["src"] == "dsg_dante") == [("cutters", 1, 1, -8.0), ("cutters", 2, 2, -8.0)]
     src = next(p for p in parts if p["name"] == "lv1")
     assert (src["role"], src["host"], src["in_channels"], src["in_stream"]) == ("program_ref", "lv1.lan", 2, "strih")
 
@@ -505,16 +506,11 @@ def test_the_pp_cutters_hear_the_intercom_on_the_mg_xu_stereo_card_1412():
         assert {pt["out_ch"] for pt in m["point"] if pt["src"] == src and pt["dst"] == "cutters"} == {1, 2}, src
 
 
-def test_the_pp_vestibule_hears_the_lv1_program_on_hdmi_1_1424():
-    # issue 1424 part 3 (owner 13.10.2026, "mozme to tak spravit"): the vestibule TV's audio comes
-    # straight from the hub on strih-pp HDMI-1 (the Blackmagic HDMI-to-SDI converter), the program only
+def test_the_hub_no_longer_plays_the_pp_vestibule_1424():
+    # issue 1424 part 3 played the vestibule TV from the hub on HDMI-1; since intercom v1.9.68 (intercom#85,
+    # owner 18.12.2026) dstack's dlisten plays it (scripts/mediabox-boxes/strih-pp.env declares it, verify
+    # item 9 grades it), and the hub's routing names no vestibule and no alsa_hdmi participant
     m = tomllib.loads(PP_TOML.read_text())
-    ves = {p["name"]: p for p in m["participant"]}["vestibule"]
-    assert (ves["role"], ves["adapter"], ves["hdmi_connector"]) == ("program_monitor", "alsa_hdmi", "HDMI-1")
-    assert (ves["in_channels"], ves["out_channels"]) == (0, 2)
-    assert not any(k in ves for k in ("host", "pipewire_target", "pipewire_source", "out_stream"))
-    assert sorted((pt["src"], pt["in_ch"], pt["out_ch"], pt.get("gain_db", 0.0))
-                  for pt in m["point"] if pt["dst"] == "vestibule") == [("dsg_dante", 1, 1, 0.0), ("dsg_dante", 2, 2, 0.0)]  # issue 1536
-    assert not [pt for pt in m["point"] if pt["src"] == "vestibule"], "an output only"
-    hdmi = [p for p in m["participant"] if p["adapter"] == "alsa_hdmi"]
-    assert len({p["hdmi_connector"] for p in hdmi}) == len(hdmi), "one participant per connector"
+    assert "vestibule" not in {p["name"] for p in m["participant"]}
+    assert not [p for p in m["participant"] if p["adapter"] == "alsa_hdmi"]
+    assert not [pt for pt in m["point"] if "vestibule" in (pt["src"], pt["dst"])]

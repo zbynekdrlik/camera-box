@@ -136,7 +136,7 @@ fi
 # --- Install Camera-Box ---
 log "Fetching latest camera-box release..."
 RELEASE_URL=$(curl -fsSL "https://api.github.com/repos/${REPO}/releases/latest" | \
-    grep -o '"browser_download_url": *"[^"]*camera-box-linux-amd64.tar.gz"' | \
+    grep -o '"browser_download_url": *"[^"]*vcapture-linux-amd64.tar.gz"' | \
     head -1 | cut -d'"' -f4)
 
 if [[ -z "$RELEASE_URL" ]]; then
@@ -149,12 +149,12 @@ curl -fsSL "$RELEASE_URL" -o "$TMP_DIR/camera-box.tar.gz"
 
 log "Installing to $INSTALL_DIR..."
 tar -xzf "$TMP_DIR/camera-box.tar.gz" -C "$TMP_DIR"
-install -m 755 "$TMP_DIR/camera-box" "$INSTALL_DIR/"
+install -m 755 "$TMP_DIR/vcapture" "$INSTALL_DIR/"
 
-if [[ -f "$TMP_DIR/camera-box.service" ]]; then
-    install -m 644 "$TMP_DIR/camera-box.service" /etc/systemd/system/
+if [[ -f "$TMP_DIR/vcapture.service" ]]; then
+    install -m 644 "$TMP_DIR/vcapture.service" /etc/systemd/system/
     systemctl daemon-reload
-    systemctl enable camera-box 2>/dev/null || true
+    systemctl enable vcapture 2>/dev/null || true
     log "Systemd service installed and enabled"
 fi
 
@@ -188,10 +188,10 @@ if [[ ! -f "$NDI_DIR/libndi.so.6" ]] && [[ ! -f "$NDI_DIR/libndi.so" ]]; then
 fi
 
 # Start camera-box service
-systemctl start camera-box 2>/dev/null || true
+systemctl start vcapture 2>/dev/null || true
 
 log "Installation complete!"
 echo ""
 echo "Configuration: $CONFIG_DIR/config.toml"
 echo "Usage: camera-box [--device /dev/video0]"
-echo "Service: systemctl status camera-box"
+echo "Service: systemctl status vcapture"

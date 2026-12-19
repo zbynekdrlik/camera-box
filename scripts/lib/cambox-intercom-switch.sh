@@ -282,7 +282,7 @@ _cic_service_proven() {
 _cic_rig_free() {
   local f
   for f in "$CAMBOX_INTERCOM_FS${CAMBOX_INTERCOM_DROPIN%/*}/$CAMBOX_INTERCOM_RIG_NAME" \
-    "$CAMBOX_INTERCOM_FS/run/systemd/system/camera-box.service.d/$CAMBOX_INTERCOM_RIG_NAME"; do
+    "$CAMBOX_INTERCOM_FS/run/systemd/system/vcapture.service.d/$CAMBOX_INTERCOM_RIG_NAME"; do
     if [ -e "$f" ] || [ -L "$f" ]; then
       _cic_why="the rig's TEST direct feed has the headset card ($f): run rig-mode.sh event first"
       return 1

@@ -81,7 +81,7 @@ WARN (`no_frame_log_level` / `NoFrameLevel`). Otherwise it floods the journal at
 ## Verifying on a cam
 
 cam boxes are Linux, ssh allowed: `sshpass -p "$CAM_PW" ssh root@10.77.9.6x` (cam2 = .62).
-- Counter: `journalctl -u camera-box -n 400 | grep capture-dropped` — must read 0 / small, never k*2^32+1.
-- Spurious WARN: `journalctl -u camera-box | grep "No frames"` — must NOT flood during normal flow.
+- Counter: `journalctl -u vcapture -n 400 | grep capture-dropped` — must read 0 / small, never k*2^32+1.
+- Spurious WARN: `journalctl -u vcapture | grep "No frames"` — must NOT flood during normal flow.
 - Connector: read the sysfs `status`/`enabled`/`modes` for each connector to confirm the skip/render decision.
 - cam2 normally has a CONNECTED 1:1 1080p monitor → the connected-render no-regression target.

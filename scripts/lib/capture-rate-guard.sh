@@ -44,14 +44,14 @@ capture_rate_preflight_message() {
 }
 
 # capture_rate_journalctl_cmd INVOCATION_ID [LINES] -> the REMOTE journalctl command text that
-# reads ONLY the CURRENT camera-box.service process instance's log lines (scoped via
+# reads ONLY the CURRENT vcapture.service process instance's log lines (scoped via
 # _SYSTEMD_INVOCATION_ID), falling back to the OLD unscoped "-u camera-box -n LINES" form when
 # INVOCATION_ID is empty (systemctl show failed/unavailable -- never silently skip the whole
 # preflight just because the invocation id couldn't be read). LINES defaults to 200 (the original
 # recording-e2e.sh call site passes only the invocation id and is unaffected by this default).
 #
 # WHY (#693): `journalctl -u <unit>` spans ACROSS service restarts -- it is NOT scoped to the
-# CURRENTLY RUNNING process. Live-diagnosed 2026-07-11: cam1's camera-box.service was bounced by
+# CURRENTLY RUNNING process. Live-diagnosed 2026-07-11: cam1's vcapture.service was bounced by
 # an earlier gate run's routine cleanup() restart; the OLD process instance's #656 DEFECTIVE WARN
 # (logged 2s BEFORE the restart) was still inside the NEW instance's "-n 200" lookback window and
 # false-failed the preflight even though the new process's own captured rate was already healthy
@@ -74,12 +74,12 @@ capture_rate_journalctl_cmd() {
   if [ -n "$invocation_id" ]; then
     printf 'journalctl _SYSTEMD_INVOCATION_ID=%s --no-pager -n %s 2>/dev/null' "$invocation_id" "$lines"
   else
-    printf 'journalctl -u camera-box --no-pager -n %s 2>/dev/null' "$lines"
+    printf 'journalctl -u vcapture --no-pager -n %s 2>/dev/null' "$lines"
   fi
 }
 
 # capture_rate_window_journalctl_cmd INVOCATION_ID SINCE_EPOCH UNTIL_EPOCH -> the REMOTE
-# journalctl command text that reads ONLY the CURRENT camera-box.service process instance's
+# journalctl command text that reads ONLY the CURRENT vcapture.service process instance's
 # (#693 _SYSTEMD_INVOCATION_ID scoping) log lines whose OWN timestamp falls within
 # [SINCE_EPOCH, UNTIL_EPOCH] (systemd's native absolute-time `--since=@N`/`--until=@N` form -- no
 # bash-side timestamp parsing needed here, unlike scripts/clock-offset-guard.sh's
@@ -100,7 +100,7 @@ capture_rate_window_journalctl_cmd() {
     printf 'journalctl _SYSTEMD_INVOCATION_ID=%s --since=@%s --until=@%s --no-pager 2>/dev/null' \
       "$invocation_id" "$since_epoch" "$until_epoch"
   else
-    printf 'journalctl -u camera-box --since=@%s --until=@%s --no-pager 2>/dev/null' \
+    printf 'journalctl -u vcapture --since=@%s --until=@%s --no-pager 2>/dev/null' \
       "$since_epoch" "$until_epoch"
   fi
 }
@@ -163,7 +163,7 @@ capture_rate_sustained_band_grep_pattern() {
 # (#992) capture_rate_burn_log_grep_cmd LOG_PATH PATTERN -> the REMOTE command text that greps a
 # capture burn instance's OWN log FILE (e.g. /tmp/cbox-burn.log) for the caller-supplied PATTERN,
 # the journald-blind sibling of capture_rate_window_journalctl_cmd. During an E2E recording the
-# harness stops the camera-box.service unit and launches the SOURCE camera's capture as a
+# harness stops the vcapture.service unit and launches the SOURCE camera's capture as a
 # transient systemd-run unit whose stdout/stderr are redirected DIRECTLY to this log file
 # (--property=StandardOutput=append:... / StandardError=append:...) -- journald never sees a
 # single line of it, so a #705 check scoped to journalctl alone reads an empty/stale window and

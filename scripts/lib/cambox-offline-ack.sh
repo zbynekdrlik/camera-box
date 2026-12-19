@@ -77,7 +77,7 @@ cambox_offline_ack_stale_message() {
 
 # #827: the E2E workflow had NO way to feed CAMBOX_OFFLINE_ACK from CI at all, and the ack
 # mechanism above conflated "reachable" with "healthy" -- a box whose OS/network answers ping but
-# whose camera-box.service is stuck (e.g. "activating" forever, cam4's grabber card physically
+# whose vcapture.service is stuck (e.g. "activating" forever, cam4's grabber card physically
 # removed, 2026-07-27) could never be acked without hitting the STALE hard-fail above, because
 # staleness was decided purely on ping success. The three functions below fix both: a repo-level
 # default-ack file the harness reads when CI sets no explicit override, and a single decision

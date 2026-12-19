@@ -38,7 +38,8 @@ def test_the_real_pin_names_the_tag_the_commit_every_asset_and_the_firmware_vers
     assert r.returncode == 0, r.stderr
     out = r.stdout.split()
     assert out[0] == pin["TALLY_RELEASE_TAG"] and out[1] == pin["TALLY_FIRMWARE_VERSION"]
-    assert len(out) == 7 and all(re.fullmatch(r"[0-9a-f]{64}", x) for x in out[2:]), out
+    # tag, version, the 2 tarballs and the 5 images (tally v0.1.3 adds the ESP32-C3 pair)
+    assert len(out) == 9 and all(re.fullmatch(r"[0-9a-f]{64}", x) for x in out[2:]), out
 
 
 def test_the_asset_names_carry_the_tag():
@@ -199,7 +200,8 @@ def test_the_firmware_want_line_carries_the_pinned_dirs_manifest(tmp_path):
     r = _lib('tally_fw_want "$1"', str(REPO), env=env, lib=FWLIB)
     assert r.returncode == 0, r.stderr
     words = r.stdout.split()
-    assert words[:2] == ["7", "v9.9.9"] and len(words) == 6
+    # version, tag, one sha per image (5 since tally v0.1.3), the manifest
+    assert words[:2] == ["7", "v9.9.9"] and len(words) == 8
     assert r.stdout.strip() == want_line(env)
     shutil.rmtree(served(env))                                  # once fetched, the cache serves it
     assert _lib('tally_fw_want "$1"', str(REPO), env=env, lib=FWLIB).stdout == r.stdout

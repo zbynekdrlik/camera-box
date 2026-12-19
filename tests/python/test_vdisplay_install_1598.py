@@ -467,7 +467,7 @@ def test_an_upgrade_on_a_read_only_box_stops_the_old_program_before_the_window_c
 def test_a_camera_box_given_by_address_is_refused_before_any_write(tmp_path):
     """Its HDMI and its cores have their own program (--box camN); until issue 1615 the ro root alone refused it."""
     box = V.Box(tmp_path / "box", installed=[])
-    unit = box.path("etc/systemd/system/camera-box.service")
+    unit = box.path("etc/systemd/system/vcapture.service")
     unit.parent.mkdir(parents=True, exist_ok=True)
     unit.write_text("[Service]\n")
     box.read_only()
@@ -747,6 +747,16 @@ def test_the_plan_names_the_clock_read(tmp_path):
 # --- sound off, a declared value (vstack#76: dlisten plays the sound of mediabox-besiedka-snv) ------------
 
 BESIEDKA = "mediabox-besiedka-snv"
+
+
+def test_the_committed_besiedka_row_plays_the_ndi_sound_on_its_hdmi_pcm():
+    # owner 18.12.2026 (vstack#51): besiedka's sound comes over NDI through vdisplay, no dlisten; the other
+    # tests of this section run on a test copy where its row is still off (vdisplay_install_fakes_1598.Cli)
+    rows = (HERE.parent.parent / "scripts" / "vdisplay-screens.txt").read_text().splitlines()
+    row = [r for r in rows if r.startswith(BESIEDKA + " |")]
+    assert row == [BESIEDKA + " | HDMI-A-1 | STRIH-SNV (2ME PGM) | plughw:CARD=PCH,DEV=3 | 0,1 | full"], row
+    facts = (HERE.parent.parent / "scripts" / "mediabox-boxes" / (BESIEDKA + ".env")).read_text()
+    assert "MEDIABOX_SERVICES=vdisplay dsync mediabox-status\n" in facts and "dlisten" not in facts.split("MEDIABOX_SERVICES=")[1]
 
 
 def test_sound_off_is_vdisplays_own_off_and_names_no_pcm():

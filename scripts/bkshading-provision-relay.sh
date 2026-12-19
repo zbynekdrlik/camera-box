@@ -12,7 +12,7 @@ set -euo pipefail
 # the relay never started and the derive saw capture_fps=None (static-config fallback). This script
 # provisions all three.
 #
-# It DERIVES the env value from the box's OWN appliance capture-fps config (the camera-box.service.d
+# It DERIVES the env value from the box's OWN appliance capture-fps config (the vcapture.service.d
 # drop-ins), mirroring vstack:av/capture/src/capture.rs requested_capture_denominator — ONE source of truth, so the
 # reported rate matches what the box actually grabs at (no hard-coded 60 duplicate).
 #

@@ -3,7 +3,7 @@
 # run under their own errexit, e.g. recording-e2e.sh through the two [0/8] align libs).
 #
 # scripts/lib/capture-release.sh -- issue 1599: the pinned vstack release of the capture program
-# (`camera-box`) and its measuring tools. vstack develops and builds them (vstack issue 72); this repo
+# (`vcapture`) and its measuring tools. vstack develops and builds them (vstack issue 72); this repo
 # only pins (scripts/capture-release.pin), fetches and installs them. CI's `build` and `windows-probe`
 # jobs fetch here and publish the bytes as this run's artifacts, so every consumer keeps its artifact
 # names. No "latest", no other build: a missing or malformed pin, a failed download, a wrong sha256 or
@@ -14,7 +14,7 @@
 CAPTURE_RELEASE_BASE="https://github.com/zbynekdrlik/vstack/releases/download"
 CAPTURE_RELEASE_PIN="scripts/capture-release.pin"
 # every measuring tool the E2E and the rig scripts run: a release without one of them is refused
-CAPTURE_PROBE_TOOLS="av-restart-sync-gate camera-box-probe frame-probe frozen-camera-gate
+CAPTURE_PROBE_TOOLS="av-restart-sync-gate vcapture-probe frame-probe frozen-camera-gate
 genlock-jitter-report jxs-recv-probe mv-fps-gate ndi-recv-probe obs-watchdog-gate
 phase-sync-active-floor-gate phase-sync-gate recording-verdict render-budget-gate zero-loss-restart-gate"
 
@@ -85,15 +85,15 @@ _capture_get() {
 _capture_drop() { local t; for t in $2; do rm -f -- "${1}/${t}"; done; }
 
 # capture_release_fetch ROOT linux|probe|windows DIR -> the proven programs in DIR:
-#   linux    camera-box
-#   probe    the measuring tools (frame-probe, recording-verdict, camera-box-probe, the gates)
+#   linux    vcapture
+#   probe    the measuring tools (frame-probe, recording-verdict, vcapture-probe, the gates)
 #   windows  recording-verdict.exe, obs-watchdog-gate.exe, obs-self-heal-gate.exe
 capture_release_fetch() {
-  local root="$1" kind="$2" dir="$3" asset key tmp tool tools=camera-box exe
+  local root="$1" kind="$2" dir="$3" asset key tmp tool tools=vcapture exe
   mkdir -p "$dir" || return 1
   case "$kind" in
-    linux) asset=camera-box-linux-amd64.tar.gz key=CAPTURE_LINUX_SHA256 ;;
-    probe) asset=probe-tools-linux-amd64.tar.gz key=CAPTURE_PROBE_SHA256 tools="$CAPTURE_PROBE_TOOLS" ;;
+    linux) asset=vcapture-linux-amd64.tar.gz key=CAPTURE_LINUX_SHA256 ;;
+    probe) asset=vcapture-probe-tools-linux-amd64.tar.gz key=CAPTURE_PROBE_SHA256 tools="$CAPTURE_PROBE_TOOLS" ;;
     windows)
       _capture_get "$root" recording-verdict.exe CAPTURE_VERDICT_EXE_SHA256 "$dir/recording-verdict.exe" &&
         _capture_get "$root" obs-watchdog-gate.exe CAPTURE_WATCHDOG_EXE_SHA256 "$dir/obs-watchdog-gate.exe" &&
@@ -112,7 +112,7 @@ capture_release_fetch() {
     [ -x "$dir/$tool" ] || { _capture_err "${asset} has no program ${tool}"; _capture_drop "$dir" "$tools"; return 1; }
     # a camera program built without the codec runs, but its JPEG XS link stays off (issue 1387)
     case "$tool" in
-      camera-box*)
+      vcapture*)
         grep -qa svt_jpeg_xs_encoder "$dir/$tool" ||
           { _capture_err "${tool} has no JPEG XS encoder"; _capture_drop "$dir" "$tools"; return 1; }
         ;;

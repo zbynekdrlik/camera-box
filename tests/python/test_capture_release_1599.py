@@ -13,7 +13,7 @@ import pytest
 REPO = pathlib.Path(__file__).resolve().parents[2]
 LIB = REPO / "scripts/lib"
 COMMIT = "8af5c43831" + "a" * 30
-TOOLS = ["av-restart-sync-gate", "camera-box-probe", "frame-probe", "frozen-camera-gate", "genlock-jitter-report",
+TOOLS = ["av-restart-sync-gate", "vcapture-probe", "frame-probe", "frozen-camera-gate", "genlock-jitter-report",
          "jxs-recv-probe", "mv-fps-gate", "ndi-recv-probe", "obs-watchdog-gate", "phase-sync-active-floor-gate",
          "phase-sync-gate", "recording-verdict", "render-budget-gate", "zero-loss-restart-gate"]
 EXES = {"recording-verdict.exe": "VERDICT", "obs-watchdog-gate.exe": "WATCHDOG", "obs-self-heal-gate.exe": "SELF_HEAL"}
@@ -40,14 +40,14 @@ def release(tmp_path, request):
         src.mkdir()
         with tarfile.open(rel / name, "w:gz") as t:
             for m in members:
-                (src / m).write_text("#!/bin/sh\necho 'camera-box 1.9.0+g%s'\n%s"
+                (src / m).write_text("#!/bin/sh\necho 'vcapture 1.9.0+g%s'\n%s"
                                      % (COMMIT[:10], "# svt_jpeg_xs_encoder\n" if codec else ""))
                 (src / m).chmod(0o755)
                 t.add(src / m, "./" + m)
         return sha(rel / name)
     lines = ["CAPTURE_RELEASE_TAG=v1.9.0", "CAPTURE_RELEASE_COMMIT=" + COMMIT,
-             "CAPTURE_LINUX_SHA256=" + tar("camera-box-linux-amd64.tar.gz", ["camera-box"]),
-             "CAPTURE_PROBE_SHA256=" + tar("probe-tools-linux-amd64.tar.gz", TOOLS)]
+             "CAPTURE_LINUX_SHA256=" + tar("vcapture-linux-amd64.tar.gz", ["vcapture"]),
+             "CAPTURE_PROBE_SHA256=" + tar("vcapture-probe-tools-linux-amd64.tar.gz", TOOLS)]
     for name, key in EXES.items():
         (rel / name).write_text(name)
         lines.append(f"CAPTURE_{key}_EXE_SHA256=" + sha(rel / name))
@@ -65,13 +65,13 @@ def test_every_set_is_fetched_and_the_programs_are_the_pinned_build(release, tmp
     for kind in ("linux", "probe", "windows"):
         r = bash(FETCH, LIB / "capture-release.sh", kind, out, **env)
         assert r.returncode == 0, r.stderr
-    assert {p.name for p in out.iterdir()} == {"camera-box", *TOOLS, *EXES}
-    r = bash('. "$1"; capture_release_check_binary / "$2"', LIB / "capture-release.sh", out / "camera-box", **env)
+    assert {p.name for p in out.iterdir()} == {"vcapture", *TOOLS, *EXES}
+    r = bash('. "$1"; capture_release_check_binary / "$2"', LIB / "capture-release.sh", out / "vcapture", **env)
     assert (r.returncode, r.stdout) == (0, "1.9.0+g8af5c43831\n")
 
 
-@pytest.mark.parametrize("kind,asset", [("linux", "camera-box-linux-amd64.tar.gz"),
-                                        ("probe", "probe-tools-linux-amd64.tar.gz"),
+@pytest.mark.parametrize("kind,asset", [("linux", "vcapture-linux-amd64.tar.gz"),
+                                        ("probe", "vcapture-probe-tools-linux-amd64.tar.gz"),
                                         ("windows", "obs-self-heal-gate.exe")])
 def test_other_bytes_or_no_bytes_are_refused_and_leave_nothing(release, tmp_path, kind, asset):
     env, rel, _ = release
@@ -82,10 +82,10 @@ def test_other_bytes_or_no_bytes_are_refused_and_leave_nothing(release, tmp_path
     (rel / asset).unlink()
     r = bash(FETCH, LIB / "capture-release.sh", kind, out, **env)
     assert r.returncode != 0 and "never another build" in r.stderr
-    assert not (out / asset).exists() and not (out / "camera-box").exists()
+    assert not (out / asset).exists() and not (out / "vcapture").exists()
 
 
-@pytest.mark.parametrize("kind,program", [("linux", "camera-box"), ("probe", "camera-box-probe")])
+@pytest.mark.parametrize("kind,program", [("linux", "vcapture"), ("probe", "vcapture-probe")])
 @pytest.mark.parametrize("release", [False], indirect=True)
 def test_a_camera_program_without_the_jpeg_xs_encoder_is_refused(release, tmp_path, kind, program):
     env, _, _ = release
@@ -111,8 +111,8 @@ def test_a_windows_set_that_fails_at_its_last_program_leaves_none(release, tmp_p
 
 @pytest.mark.parametrize("version", ["1.9.0+g0123456789", "1.9.1+g8af5c43831", "1.9.0", ""])
 def test_a_binary_of_another_build_is_refused(release, tmp_path, version):
-    b = tmp_path / "camera-box"
-    b.write_text("#!/bin/sh\necho 'camera-box %s'\n" % version)
+    b = tmp_path / "vcapture"
+    b.write_text("#!/bin/sh\necho 'vcapture %s'\n" % version)
     b.chmod(0o755)
     r = bash('. "$1"; capture_release_check_binary / "$2"', LIB / "capture-release.sh", b, **release[0])
     assert r.returncode != 0 and "the pin is 1.9.0+g8af5c43831" in r.stderr

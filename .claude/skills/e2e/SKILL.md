@@ -249,7 +249,7 @@ The DEFINITIVE proof = `scripts/recording-e2e.sh` (records strih+stream OBS prog
 emits the on-stream verdict plan). Run:
 `RUN_ID=N DURATION=300 USE_PREBUILT_PROBE_DIR=<CI probe-tools-linux dir> VERDICT_ON_STREAM=1 NDI_RUNTIME_DIR_V6=/usr/lib/ndi nohup bash scripts/recording-e2e.sh`.
 Use the FRESH CI probe-tools (linux for cam1/cam2 deploy, windows verdict.exe) at HEAD —
-`gh run download <run> -n probe-tools-{linux,windows}-amd64`; symlink `camera-box-probe`→`camera-box`.
+`gh run download <run> -n probe-tools-{linux,windows}-amd64`; symlink `vcapture-probe`→`camera-box`.
 
 **TWO things silently waste a run (verify BEFORE recording):**
 1. **stream's measurement burn must be ON** (#195/#257). **The harness AUTO-CHECKS this** before
@@ -483,10 +483,10 @@ scripts/rig-mode.sh event    # rig BACK to clean broadcast (stop QR + print OBS 
 - **cam2 (10.77.9.62):** free /dev/fb0 WITHOUT killing capture+emit (#291). cam2 does THREE
   independent things — DISPLAY (`--display` → /dev/fb0/HDMI), CAPTURE (/dev/video0) and EMIT (NDI to
   strih); ONLY display grabs fb0. So TEST mode installs a TRANSIENT systemd drop-in
-  (`/run/systemd/system/camera-box.service.d/zz-rig-test-no-display.conf` — overrides ExecStart to
+  (`/run/systemd/system/vcapture.service.d/zz-rig-test-no-display.conf` — overrides ExecStart to
   run camera-box WITHOUT `--display`) then `daemon-reload` + `restart camera-box`: display output
   stops (fb0 freed) while capture+emit KEEP RUNNING → **cam2 stays a measurable camera in test mode**
-  (the old `systemctl stop camera-box` killed all three and wrongly dropped cam2). The drop-in lives
+  (the old `systemctl stop vcapture` killed all three and wrongly dropped cam2). The drop-in lives
   in /run (tmpfs) so a reboot auto-reverts; EVENT mode removes it. The unit's Restart=always now
   respawns the no-display command, so a restart can never re-grab fb0. → launch the painter
   `frame-probe --paint-only --dual-qr --qr-size 700 --paint-fps 60 --duration-secs N` (700px = the
@@ -589,7 +589,7 @@ comment** — use single quotes (`'systemctl show'`). Verify after editing: `bas
 painter_launch_remote … >/dev/null; painter_stop_remote … >/dev/null'` must print ZERO stderr.
 
 **Why a systemd drop-in, not loopback's manual `nohup camera-box`:** `loopback-e2e.sh` runs a manual
-no-display camera-box (stop service → `nohup /usr/local/bin/camera-box &`), fine for a single-box
+no-display camera-box (stop service → `nohup /usr/local/bin/vcapture &`), fine for a single-box
 loopback. rig-mode TEST (#291) instead installs a `/run` ExecStart drop-in so cam2 stays UNDER systemd
 with all its directives (Nice=-10, SCHED_FIFO, CPUAffinity, NDI env, Restart=always) — cam2 must emit
 PRODUCTION-quality NDI to strih during the whole test, and Restart=always must respawn the no-display
@@ -600,7 +600,7 @@ drop-in is single-sourced in **`scripts/lib/rig-test-dropin.sh`** — the `RIG_T
 constant + the pure `rig_test_dropin_clear_cmds` builder (`rm -f` drop-in + `rmdir` + `daemon-reload`,
 idempotent). `rig-mode.sh` (EVENT restore), `recording-e2e.sh` (cleanup cam2 restore) and
 `loopback-e2e.sh` (remote cleanup, carried in via `build_remote_env`'s `RIG_TEST_DROPIN_CLEAR=%q` then
-`eval`'d) all source it and clear BEFORE their `systemctl restart/start camera-box`. Reason: a leftover
+`eval`'d) all source it and clear BEFORE their `systemctl restart/start vcapture`. Reason: a leftover
 `rig-mode.sh test` drop-in would otherwise make a sibling harness's plain restart bring camera-box back
 WITHOUT `--display` (dark interkom return monitor) while the operator believes broadcast is restored —
 a #246-class silent test-state leak. NEVER hard-code the drop-in path in a script; add the sourced
@@ -620,7 +620,7 @@ NOT remove the bound.
 
 **`recording-e2e.sh` cleanup() FREES the cam capture devices FIRST, independent of OBS (#328/#281).**
 The cam1/cam2 device restore (`pkill -9 -f 'camera-box-burn-'` → `rm -f /tmp/camera-box-burn-*` →
-`systemctl restart camera-box`) leads cleanup(); the OBS record-stop/teardown runs AFTER, and EVERY
+`systemctl restart vcapture`) leads cleanup(); the OBS record-stop/teardown runs AFTER, and EVERY
 cam ssh + EVERY `obs_phase2.py`/`obs_burn_filter.py` call is wrapped in `timeout`
 (`CLEANUP_SSH_TIMEOUT`=30s, `OBS_CLEANUP_TIMEOUT`=90s, env-overridable). Reason: in the #312 run the
 OBS teardown ran first and hung, so the trap never reached the cam1 restore and the #174 burn binary
@@ -637,15 +637,15 @@ directly — it does not wait for a bash trap's SEQUENTIAL per-cambox loop (`pki
 'camera-box-burn-'` → restart, once per active box in `CAMBOX_SWEEP`) to finish all six iterations.
 Live incident: cancelling a redundant (docs-only, no new verification value) ALL_CAMBOX run mid-sweep
 left `camera-box-burn-cam3/4/5/6` still holding their video devices and those four boxes'
-`camera-box.service` crash-looping ("Device or resource busy") — cam1/cam2 were ALREADY restored
+`vcapture.service` crash-looping ("Device or resource busy") — cam1/cam2 were ALREADY restored
 (cleanup had reached them before the cancel landed), the burns were left ON on every strih NDI input
-(visible-QR risk on a live broadcast), and cam2's own `camera-box.service` was ALSO crash-looping on
+(visible-QR risk on a live broadcast), and cam2's own `vcapture.service` was ALSO crash-looping on
 `/dev/video1` from a stray `camera-box-burn-cam2-*`. **Whenever you cancel an ALL_CAMBOX (or any
 multi-cambox) run, do NOT trust the cancellation to have finished cleanup — explicitly re-verify
-EVERY cambox** (`ps aux | grep camera-box-burn` + `systemctl is-active camera-box` on all 6 boxes),
+EVERY cambox** (`ps aux | grep camera-box-burn` + `systemctl is-active vcapture` on all 6 boxes),
 EVERY strih NDI input's burn state (`obs_burn_filter.py check` on `NDI cam1`..`NDI cam6`, not just
 the default program source), and the rig-busy-check, before considering the rig clean. Fix pattern:
-`pkill -9 -f 'camera-box-burn-'` + `rm -f /tmp/camera-box-burn-*` + `systemctl restart camera-box`
+`pkill -9 -f 'camera-box-burn-'` + `rm -f /tmp/camera-box-burn-*` + `systemctl restart vcapture`
 per stray box, `obs_burn_filter.py remove` per stray-burn input.
 
 **#712 (2026-07-12) — the cam3/4/5/6 loop is now PARALLEL, shrinking (not eliminating) this
@@ -723,7 +723,7 @@ three signals instead of guessing:
   TEST-MEASUREMENT artifact, NOT the production mechanism. Re-check emit rate in PRODUCTION (no burn,
   post-cleanup): the genuine defect is the box that STAYS degraded (live #707: only CAM1 = 55.8fps +
   ~64 emit-gate skips/30s; cam3/4/5/2 = 60fps/0 skips, cam6 minor). Chronic if it survives a
-  `systemctl restart camera-box`.
+  `systemctl restart vcapture`.
 - The `#707 emit-gate SKIPPED` diagnostic is unthrottled (~10/s → rsyslogd ~37% + journald ~15% CPU on
   3 cores) — a logging-CPU feedback loop that WORSENS the emit stall (filed #752). Suspect it whenever
   a box shows rsyslogd/journald high in `ps` during an emit deficit.
@@ -731,11 +731,11 @@ three signals instead of guessing:
 ## GOTCHA — the E2E harness does NOT deploy the main `camera-box` binary; new `vstack:cambox/src/main.rs` instrumentation won't be on the boxes after an E2E run
 
 `recording-e2e.sh` `[2/8]`/`[2b/8]` deploys + runs the **burn binary** (`camera-box-burn-<RUN_ID>.service`
-from `USE_PREBUILT_PROBE_DIR`) and `systemctl restart camera-box` — but the restarted service is the
-**INSTALLED `/usr/local/bin/camera-box`** (the production build), NOT a HEAD build. So a change to
+from `USE_PREBUILT_PROBE_DIR`) and `systemctl restart vcapture` — but the restarted service is the
+**INSTALLED `/usr/local/bin/vcapture`** (the production build), NOT a HEAD build. So a change to
 `vstack:cambox/src/main.rs` / any lib the main binary uses (e.g. the #707 `vstack:cambox/src/emit_rate_ring.rs` emit-1s report) is
 CI-green but **NOT present on the cam boxes after an E2E gate run** — verify with
-`strings /usr/local/bin/camera-box | grep <your-new-log-string>` (0 = not deployed). To exercise
+`strings /usr/local/bin/vcapture | grep <your-new-log-string>` (0 = not deployed). To exercise
 main-binary instrumentation on the rig you must fleet-deploy camera-box (`scripts/deploy-fleet.sh` /
 upgrade-fleet), separately from the E2E run. The strih/stream `obs.dll` (genlock) IS what a genlock
 deploy updates; the cam-box main binary is a DIFFERENT artifact on a DIFFERENT deploy path.
@@ -993,7 +993,7 @@ daemon keeps CAPTURING + EMITTING its own NDI feed throughout a TEST run (`CAMER
 frees only its framebuffer for the separate painter process) — so cam2's OWN chain is now measured
 too, via its own reserved digital burn (`BURN_RUN_ID_CAM2`, see `.claude/skills/recording-decode`).
 If you ever see code/docs saying "cam2 is excluded from the sweep, it can't also be captured" —
-that claim is WRONG and stale; verify live (`systemctl is-active camera-box` on cam2 during a
+that claim is WRONG and stale; verify live (`systemctl is-active vcapture` on cam2 during a
 TEST-mode run) before trusting an old comment over the current `#291`/`#312` behavior.
 
 CAM3/.63 down #301 is excluded only when genuinely unreachable — the default sweep above assumes
@@ -1124,7 +1124,7 @@ reproduces the exact same proof the built-in mode's internal helper would produc
   dispatch.** `[1/8]` always builds fresh into `target/release` regardless of `PROBE_BIN_DIR`
   (there is no "skip the build" mode), and `[2/8]`'s cam1 upload then looks for a binary literally
   named `camera-box` in `$PROBE_BIN_DIR` — the CI `probe-tools-linux-amd64` artifact ships that
-  same binary as `camera-box-probe` instead, so overriding the var produces
+  same binary as `vcapture-probe` instead, so overriding the var produces
   `scp: stat local ".../camera-box": No such file or directory` and an early, silent-looking abort
   (cleanup trap fires, log ends after ~2 minutes with no obvious error unless you scroll up). Just
   leave `PROBE_BIN_DIR` at its default (CI runs the identical build step on the same self-hosted box).
@@ -1211,7 +1211,7 @@ NOT this now-fixed class — investigate fresh.
 captured`) — `journalctl -u camera-box-burn-<RUN_ID>` is EMPTY of application output; the real
 source is `/tmp/cbox-burn.log`, and it is OVERWRITTEN before every new burn (2026-07-12, #674
 confirmation, #716 filed).** During an actual gate-run recording, the PERSISTENT
-`camera-box.service` is stopped (to free the capture device) and the transient burn unit above
+`vcapture.service` is stopped (to free the capture device) and the transient burn unit above
 takes over — but `systemd-run`'s `--property=StandardOutput=append:/tmp/cbox-burn.log
 --property=StandardError=append:/tmp/cbox-burn.log` redirects the binary's own stdout/stderr
 DIRECTLY to that file, never to journald. `journalctl -u camera-box-burn-<RUN_ID>` only ever shows
@@ -1227,7 +1227,7 @@ granularity. **#716 (open)** proposes persisting `/tmp/cbox-burn.log` to dev1 pe
 way. Until it lands: if you need a SPECIFIC past run's fps history and it's not the latest one,
 it's gone — don't waste time hunting journald or CI logs for it (checked both, neither has it).
 Workaround for "pick a currently-healthy `CAM=` before starting a NEW test" (a live, forward-
-looking check, not a past-run lookup): `journalctl -u camera-box | grep -iE 'Streaming:|WARN'` on
+looking check, not a past-run lookup): `journalctl -u vcapture | grep -iE 'Streaming:|WARN'` on
 each candidate box IS valid for this — that reads the PERSISTENT service, which only runs
 between/before tests, not during one.
 
@@ -1626,7 +1626,7 @@ supervisor re-decode of 572001 is the real proof.** The honest gate uses RUN-LEN
 - **cam1 ShadowCast 2 grabber judder is NOT permanently fixed by #656's USB reset — it recurred
   same-day, filed as #663.** #656's `authorized` 0→1 toggle fixes the symptom for a while, but the
   underlying quantized-~64fps drift can return within hours; when it does, expect BOTH (a) a
-  gross version (captured fps visibly >61 in `journalctl -u camera-box | grep Streaming:`, fixed
+  gross version (captured fps visibly >61 in `journalctl -u vcapture | grep Streaming:`, fixed
   the same way) and (b) a SUBTLER version that still averages ~60fps but fails imag's `#588`
   systematic-judder gate (Δ0 duplication density over its 1% ceiling) — the existing
   `capture-rate-guard.sh` E2E preflight only catches (a), not (b). If a restart-survival or
@@ -1867,7 +1867,7 @@ IDENTICAL video signal. There are NOT separate cameras per box. Consequences:
   degraded" was actually both boxes' ShadowCast USB grabbers over-delivering ~62-64fps instead of
   60, creating source-side duplicate/corrupt frames; fixed by remote USB reset — unbind →
   `authorized` 0→1 → rebind, no physical access needed).
-- Capture-rate health check first: `journalctl -u camera-box | grep Streaming:` — captured fps
+- Capture-rate health check first: `journalctl -u vcapture | grep Streaming:` — captured fps
   must be ≈ the configured rate (60). Over-delivery (62-64fps) = defective USB grabber state →
   USB-reset it (#656 prevention adds an automatic WARN + E2E preflight for this).
 
@@ -1934,7 +1934,7 @@ When `copies`/`gaps` look elevated or growing across a run, don't guess — run 
    Group by source, diff `underruns`/`holds`/`overruns`/`backward_steps`/`depth` first-vs-last in
    the window. Flat + zero-growth across the whole window on BOTH boxes = genlock/FIFO is clean,
    the cause is elsewhere.
-3. **Pull live `journalctl -u camera-box --since <window start> --until <window end> | grep -E
+3. **Pull live `journalctl -u vcapture --since <window start> --until <window end> | grep -E
    "Streaming:|DEFECTIVE|WARN"` on the PHYSICAL boxes** (translate schedule labels first, see
    above) for the exact window. A `captured` fps that stays healthy (~60) while `emitted` sags
    below it — sometimes with an explicit `#666 emit-delivery-rate DEFECTIVE` WARN in the log — is
@@ -1943,7 +1943,7 @@ When `copies`/`gaps` look elevated or growing across a run, don't guess — run 
    `all_cambox_continuity` red run that traces to it is that defect's materialization, not a new
    root cause — link back to them instead of re-diagnosing from scratch.
 4. **Two DIRECT diagnostics now exist (#707, 2026-07-12) — check these FIRST, before falling back
-   to fps-delta archaeology.** `journalctl -u camera-box | grep '#707'` on the affected box for the
+   to fps-delta archaeology.** `journalctl -u vcapture | grep '#707'` on the affected box for the
    SAME window: `#707 NDI blocking send STALL on '<sender>'` means the SYNCHRONOUS
    `NDIlib_send_send_video_v2` call itself blocked (network/receiver backpressure — confirms the
    #656/#663/#665/#666 family's long-standing "network/genlock-gate hiccup" suspicion for THIS
@@ -2305,7 +2305,7 @@ process instance that was just killed by a routine restart. This exact bug has r
 times in this codebase, each time as "a currently-healthy node/box false-fails a gate because the
 gate read a stale line": DanteSync journal reads (#550/#591/#595/#607), the #679 log-throttle
 variant that hit the DanteSync PTP-lock POSITION comparison (#686), and — live, 2026-07-11 —
-`recording-e2e.sh`'s `[0/8]` capture-rate preflight (#656/#693): cam1's `camera-box.service` was
+`recording-e2e.sh`'s `[0/8]` capture-rate preflight (#656/#693): cam1's `vcapture.service` was
 bounced by a routine `cleanup()` restart, and the OLD process instance's `#656 DEFECTIVE` WARN
 (logged 2s before the restart) was still inside the NEW instance's `-n 200` lookback and false-
 failed the **required merge gate**, even though the new process's own captured rate was already
@@ -2327,15 +2327,15 @@ checks), `scripts/verify-device.sh` (device acceptance), `scripts/upgrade-fleet-
 Any kernel/USB message that fires at nearly the SAME wall-clock second across ALL 6 cam boxes
 (observed: `uvcvideo ... Non-zero status (-71) in video completion handler` on every box, #687) is
 NOT automatically evidence of a mysterious external network/avahi/MCP trigger — check whether it
-is simply a SIDE EFFECT of `camera-box.service` being restarted fleet-wide first.
-`scripts/recording-e2e.sh` / `scripts/rig-mode.sh` explicitly `systemctl restart camera-box` on
+is simply a SIDE EFFECT of `vcapture.service` being restarted fleet-wide first.
+`scripts/recording-e2e.sh` / `scripts/rig-mode.sh` explicitly `systemctl restart vcapture` on
 each involved cambox as part of E2E test setup/cleanup (`scripts/lib/camera-box-restart-verify.sh`,
 `rig-mode.sh:242`, `recording-e2e.sh:552/828/878/1253`), SSH'd to each box in SEQUENCE (never in
 parallel) — this is why the restarts (and any USB-open-quirk side effect) land within a ~10-45s
 window across the fleet rather than the literal same second, and why the pattern recurs
 irregularly (matching however often E2E gate cycles have been dispatched, not a fixed cadence).
 **Confirm/rule out fast**: `journalctl --since '<T-5s>' --until '<T+5s>'` on the box at the exact
-anomaly timestamp — if `systemd[1]: Starting camera-box.service` appears in the SAME second, the
+anomaly timestamp — if `systemd[1]: Starting vcapture.service` appears in the SAME second, the
 anomaly is that restart's side effect, done (#687's EPROTO -71 is the well-known harmless
 first-open UVC-driver quirk: it fires once right as the freshly-opened `/dev/videoN` settles, with
 no re-enumeration or speed downgrade following). **Journalctl retention gotcha (bit this
@@ -2489,7 +2489,7 @@ cam5/6/7 powered off). Two fixes, both in `scripts/lib/cambox-offline-ack.sh`:
   `rig-fleet.txt` — keep that file in sync with the physical rig state, or a genuinely-down box
   will hard-fail the gate again.
 - **The subtler bug:** the OLD stale-ack check decided "stale" purely from `ping` success — so a
-  box that is REACHABLE (OS/network up) but UNHEALTHY (`camera-box.service` stuck `activating`
+  box that is REACHABLE (OS/network up) but UNHEALTHY (`vcapture.service` stuck `activating`
   forever because its grabber card is physically absent — exactly cam4's case) could never be
   acked at all; acking it hit the STALE hard-fail immediately. Fixed by
   `cambox_offline_ack_decide(status, acked)` — a single healthy/unhealthy/unreachable ×

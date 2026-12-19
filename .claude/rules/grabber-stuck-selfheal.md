@@ -12,7 +12,7 @@ paths:
 The GENKI ShadowCast 2 grabber (CAM1) can enter a state where its internal USB output clock
 free-runs at ~62.5 fps (16.0 ms/frame) AND it delivers persistent corrupted buffers
 (`V4L2_BUF_FLAG_ERROR`, ~4 per 5 s window). Live-confirmed 2026-08-19 (#1110 comment 5338231650):
-`systemctl restart camera-box` merely re-opens the V4L2 device and does NOT clear the grabber's
+`systemctl restart vcapture` merely re-opens the V4L2 device and does NOT clear the grabber's
 internal state — the cadence stays 62.x. Only a USB re-enumeration (`echo 0/1 > .../authorized`)
 re-negotiates the device and clears it.
 

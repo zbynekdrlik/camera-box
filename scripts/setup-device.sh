@@ -97,7 +97,7 @@ fail() {
 . "$HERE/lib/camera-box-free-device.sh"  # camera_box_free_capture_device_script_content /
                                           # camera_box_free_capture_device_dropin_content (#772) --
                                           # also sourced by verify-device.sh's (y) check; the
-                                          # ExecStartPre device-free bake-in for camera-box.service
+                                          # ExecStartPre device-free bake-in for vcapture.service
 # shellcheck source=scripts/lib/interkom-audio.sh
 . "$HERE/lib/interkom-audio.sh"  # interkom_asound_conf_content / interkom_mic_pct / interkom_pcm_pct
                                   # (#782) -- also sourced by verify-device.sh's (aa) check, single
@@ -124,6 +124,7 @@ fail() {
 
 # shellcheck source=scripts/lib/cambox-tally.sh
 . "$HERE/lib/cambox-tally.sh"  # issue 1578: the [tally-usb] sub-step (tally light over USB, WiFi fallback)
+. "$HERE/lib/vcapture-unit-migrate.sh"  # issue 1599: camera-box.service -> vcapture.service before STEP 3
 # shellcheck source=scripts/lib/mediabox-status.sh
 . "$HERE/lib/mediabox-status.sh"  # issue 1602: the [mediabox-status] sub-step (the machine service, :8893)
 # shellcheck source=scripts/lib/cambox-intercom-switch.sh
@@ -214,7 +215,7 @@ resolve_device_name() {
 # cleanup_bak_cruft DIR PATTERN... -- removes any files directly under DIR matching the given
 # glob PATTERN(s) (#453: fleet self-heal for inert `.bak` leftovers -- a manual NDI upgrade left
 # stale `/usr/lib/ndi/libndi.so.6*.bak` files on cam1/cam2/cam4, and a stale drop-in edit left
-# `camera-box.service.d/genlock.conf.bak-30` on cam1; neither is loaded by anything -- ldconfig
+# `vcapture.service.d/genlock.conf.bak-30` on cam1; neither is loaded by anything -- ldconfig
 # never resolves a `.bak` suffix, systemd only reads `*.conf` -- but a fresh/re-provisioned box
 # should not carry the cruft forward forever). Idempotent (a no-op when nothing matches); exact
 # glob-scoped to DIR + the given PATTERN(s) ONLY -- never a broad/recursive rm. Echoes one line
@@ -290,8 +291,8 @@ cam2_painter_service_unit_content() {
 [Unit]
 Description=cam2 permanent dual-QR devel-mode painter (#863)
 Documentation=https://github.com/zbynekdrlik/camera-box
-After=camera-box.service
-Wants=camera-box.service
+After=vcapture.service
+Wants=vcapture.service
 
 [Service]
 Type=simple
@@ -585,8 +586,8 @@ if [ -z "$DEVICE_NAME_ARG" ]; then
     echo ""
     echo "Examples:"
     echo "  $0 CAM5"
-    echo "  $0 --binary ./dist/camera-box CAM2"
-    echo "  $0 --binary ./dist/camera-box --probe-binary ./dist/frame-probe CAM2   # cam2: stage BOTH binaries from dev1 (#1066 D5, gh-less box)"
+    echo "  $0 --binary ./dist/vcapture CAM2"
+    echo "  $0 --binary ./dist/vcapture --probe-binary ./dist/frame-probe CAM2   # cam2: stage BOTH binaries from dev1 (#1066 D5, gh-less box)"
     echo "  $0 --run <ci.yml run id> CAM1     # pin an exact CI artifact (#1066); default = latest main"
     exit 1
 fi
@@ -609,6 +610,9 @@ CAMBOX_JXS_DATAGRAM="$(cambox_jxs_datagram "$CAMERA_NAME")" \
 # issue 1553: the camera link's resend reserve its venue strih derives (none = no target, 0 = off).
 CAMBOX_JXS_RESEND_HOLD="$(cambox_jxs_resend_hold "$CAMERA_NAME")" \
     || fail "no JPEG XS resend reserve derives for ${CAMERA_NAME} from its venue strih fact file (issue 1553)"
+# issue 1599 / vstack#98: the receiving strih's rig name beside the target (vcapture 1.9.8 names the link by it)
+CAMBOX_JXS_TARGET_NAME="$(cambox_jxs_target_name "$CAMERA_NAME")" \
+    || fail "no strih rig name resolves for ${CAMERA_NAME}'s JPEG XS link (issue 1599)"
 # issue 1566: the declared intercom mode, and whether setup can apply it, also before anything is written.
 CAMBOX_INTERCOM_MODE="$(cambox_intercom_mode "$CAMERA_NAME")" \
     || fail "no valid intercom mode is declared for ${CAMERA_NAME} (CAMERA_INTERCOM_MODES in scripts/camera-set.sh, issue 1566)"
@@ -770,16 +774,19 @@ echo -e "${GREEN}[3/${TOTAL_STEPS}] Installing camera-box binary...${NC}"
 #      fresh box matches the fleet's pin with no manual copy. #1394: the run comes from the ONE
 #      shared resolver (scripts/lib/ci-run-resolve.sh) -- the branch head's own run, or a loud
 #      fallback / refusal -- never an inline listing query, which GitHub sometimes serves STALE.
+# issue 1599: a box provisioned before vstack v1.9.7 runs camera-box.service; it moves to vcapture.service
+# (unit, drop-ins, binary) before the binary and the unit below are written, never two capture units.
+( eval "$(vcapture_unit_migrate_cmds)" ) || fail "could not move camera-box.service to vcapture.service (issue 1599)"
 BINARY_SRC="${BINARY_ARG:-${CAMERA_BOX_BINARY_URL:-}}"
 if [ -n "$BINARY_SRC" ] && [ -f "$BINARY_SRC" ]; then
     echo "  Using local binary: $BINARY_SRC"
-    install_executable_if_changed "$BINARY_SRC" /usr/local/bin/camera-box
-    echo "  Binary installed: $(/usr/local/bin/camera-box --version 2>/dev/null || echo 'unknown version')"
+    install_executable_if_changed "$BINARY_SRC" /usr/local/bin/vcapture
+    echo "  Binary installed: $(/usr/local/bin/vcapture --version 2>/dev/null || echo 'unknown version')"
 elif [ -n "$BINARY_SRC" ]; then
     echo "  Downloading binary from: $BINARY_SRC"
     # #1289: download to a temp file, never `curl -o` straight onto the live path -- that
     # truncates the destination inode IN PLACE, which the kernel refuses (ETXTBSY) when
-    # camera-box.service is currently running the old binary on a re-run. `install -m 0755` (like
+    # vcapture.service is currently running the old binary on a re-run. `install -m 0755` (like
     # the local-path branch above) replaces the path via a NEW inode instead, which is safe over
     # a running executable.
     _camera_box_dl_tmp="$(mktemp)"
@@ -792,12 +799,12 @@ elif [ -n "$BINARY_SRC" ]; then
         rm -f "$_camera_box_dl_tmp"
         fail "downloaded binary from $BINARY_SRC is empty"
     }
-    install_executable_if_changed "$_camera_box_dl_tmp" /usr/local/bin/camera-box || {
+    install_executable_if_changed "$_camera_box_dl_tmp" /usr/local/bin/vcapture || {
         rm -f "$_camera_box_dl_tmp"
-        fail "could not install downloaded binary from $BINARY_SRC to /usr/local/bin/camera-box"
+        fail "could not install downloaded binary from $BINARY_SRC to /usr/local/bin/vcapture"
     }
     rm -f "$_camera_box_dl_tmp"
-    echo "  Binary installed: $(/usr/local/bin/camera-box --version 2>/dev/null || echo 'unknown version')"
+    echo "  Binary installed: $(/usr/local/bin/vcapture --version 2>/dev/null || echo 'unknown version')"
 elif command -v gh >/dev/null 2>&1 && [ -n "${GH_TOKEN:-}" ]; then
     if [ -n "$CI_RUN_ID_ARG" ]; then
         echo "  Fetching CI artifact from the explicit --run $CI_RUN_ID_ARG..."
@@ -809,9 +816,9 @@ elif command -v gh >/dev/null 2>&1 && [ -n "${GH_TOKEN:-}" ]; then
     fi
     DIST_DIR="$(mktemp -d)"
     if gh run download "$RUN_ID" --repo "$GITHUB_REPO" -n camera-box-linux-amd64 --dir "$DIST_DIR" 2>/dev/null \
-        && [ -f "$DIST_DIR/camera-box" ]; then
-        install_executable_if_changed "$DIST_DIR/camera-box" /usr/local/bin/camera-box
-        echo "  Binary installed from CI run $RUN_ID: $(/usr/local/bin/camera-box --version 2>/dev/null || echo 'unknown version')"
+        && [ -f "$DIST_DIR/vcapture" ]; then
+        install_executable_if_changed "$DIST_DIR/vcapture" /usr/local/bin/vcapture
+        echo "  Binary installed from CI run $RUN_ID: $(/usr/local/bin/vcapture --version 2>/dev/null || echo 'unknown version')"
     else
         rm -rf "$DIST_DIR"
         fail "gh run download failed for run $RUN_ID -- install manually, or re-run with --binary <url|path> / CAMERA_BOX_BINARY_URL"
@@ -887,13 +894,13 @@ if cam2_is_painter_box "$DEVICE_NAME"; then
 
     # #863: cam2's OWN camera-box must never contest /dev/fb0 -- see the cam2_painter_no_display_
     # dropin_content() header comment above for the full story.
-    mkdir -p /etc/systemd/system/camera-box.service.d
-    cam2_painter_no_display_dropin_content > /etc/systemd/system/camera-box.service.d/cam2-no-display.conf
+    mkdir -p /etc/systemd/system/vcapture.service.d
+    cam2_painter_no_display_dropin_content > /etc/systemd/system/vcapture.service.d/cam2-no-display.conf
     cam2_painter_service_unit_content > /etc/systemd/system/cam2-painter.service
     systemctl daemon-reload
     systemctl enable cam2-painter.service
     echo "  cam2-painter.service installed + enabled (permanent dual-QR, qr-size 700, 60fps -- takes effect after reboot, #863)"
-    echo "  camera-box.service.d/cam2-no-display.conf installed -- camera-box will never grab /dev/fb0 on cam2 (after reboot)"
+    echo "  vcapture.service.d/cam2-no-display.conf installed -- camera-box will never grab /dev/fb0 on cam2 (after reboot)"
 fi
 
 # =============================================================================
@@ -1031,16 +1038,16 @@ echo -e "${GREEN}[7/${TOTAL_STEPS}] Creating systemd service...${NC}"
 # #528: ExecStart is the canonical PLAIN line on every box, unconditionally -- no per-cam
 # --display flag is ever baked in any more (the #556/#562 per-box table this used to read from is
 # gone; the preview is a fleet-wide default in the binary itself, see camera-set.sh's comment).
-cat > /etc/systemd/system/camera-box.service << 'EOF'
+cat > /etc/systemd/system/vcapture.service << 'EOF'
 [Unit]
-Description=Camera Box - USB Video Capture to NDI
+Description=vcapture - USB video capture to NDI and JPEG XS (vstack)
 Documentation=https://github.com/zbynekdrlik/camera-box
 After=network-online.target avahi-daemon.service
 Wants=network-online.target
 
 [Service]
 Type=simple
-ExecStart=/usr/local/bin/camera-box
+ExecStart=/usr/local/bin/vcapture
 Restart=always
 RestartSec=3
 
@@ -1058,7 +1065,7 @@ Environment=NDI_RUNTIME_DIR_V6=/usr/lib/ndi
 # Logging
 StandardOutput=journal
 StandardError=journal
-SyslogIdentifier=camera-box
+SyslogIdentifier=vcapture
 
 # Security hardening
 NoNewPrivileges=yes
@@ -1084,15 +1091,15 @@ EOF
 # free-running/uncapped and with the grab NOT pinned to the isolated core). Writing
 # them here makes a fresh box match the fleet in one run. Idempotent: re-running
 # overwrites with identical content, and the daemon-reload below picks them up.
-mkdir -p /etc/systemd/system/camera-box.service.d
-cleanup_bak_cruft /etc/systemd/system/camera-box.service.d '*.bak' '*.bak-*'   # #453: drop stale
+mkdir -p /etc/systemd/system/vcapture.service.d
+cleanup_bak_cruft /etc/systemd/system/vcapture.service.d '*.bak' '*.bak-*'   # #453: drop stale
                                                                                 # drop-in leftovers
 # #289 — pin the SCHED_FIFO grab onto the isolcpus=3 reserved core. Soft (inherited)
 # CPUAffinity mask, NOT a hard cpuset: the per-thread sched_setaffinity calls in the
 # binary still move painter / --display / intercom threads OFF onto the general cores
 # and re-pin capture+emit to the /sys-derived isolated core (vstack:rig/core/src/affinity.rs, the
 # authoritative path). This static value just matches the fleet's isolcpus=3.
-cat > /etc/systemd/system/camera-box.service.d/cpu-affinity.conf << 'EOF'
+cat > /etc/systemd/system/vcapture.service.d/cpu-affinity.conf << 'EOF'
 [Service]
 # #289: pin grab to the isolated core (isolcpus=3) so box load never starves capture/emit
 CPUAffinity=3
@@ -1105,14 +1112,14 @@ EOF
 # ExecStartPre); this drop-in runs `camera-box --setup-irq-affinity` before every start.
 cambox_hk_irq_dropin_install "" \
     || fail "could not write ${CAMBOX_HK_IRQ_DROPIN} -- the capture-IRQ split would never run (issue 1367)"
-cat > /etc/systemd/system/camera-box.service.d/genlock.conf << EOF
+cat > /etc/systemd/system/vcapture.service.d/genlock.conf << EOF
 [Service]
 Environment=CAMERA_BOX_GENLOCK_FPS=${CAMERA_GENLOCK_FPS}
 EOF
 # issue 1387: the JPEG XS link target its venue declares (resolved above) as a PERSISTENT drop-in (the
 # hand-made one lived in /run and a reboot dropped it); removed for a camera that stays NDI only.
 # verify-device.sh (ay) grades it; a live box gets it from scripts/lib/cambox-jxs-target.sh --apply-program.
-cambox_jxs_dropin_install "" "$CAMBOX_JXS_TARGET" "$CAMBOX_JXS_DATAGRAM" "$CAMBOX_JXS_RESEND_HOLD" \
+cambox_jxs_dropin_install "" "$CAMBOX_JXS_TARGET" "$CAMBOX_JXS_DATAGRAM" "$CAMBOX_JXS_RESEND_HOLD" "$CAMBOX_JXS_TARGET_NAME" \
     || fail "could not write the JPEG XS drop-in ${CAMBOX_JXS_DROPIN} (issue 1387)"
 # issue 1566: the declared intercom mode -- the switch program's `provision` phase: files and
 # enable/disable only, the next boot takes it. verify-device.sh (bc) grades it; a running camera is
@@ -1126,19 +1133,19 @@ cambox_intercom_provision "$CAMERA_NAME" "$HERE/.." \
 # verify-device.sh's (y) check. Enable-only convention: files written now, take effect next start.
 camera_box_free_capture_device_script_content > /usr/local/bin/camera-box-free-capture-device.sh
 chmod +x /usr/local/bin/camera-box-free-capture-device.sh
-camera_box_free_capture_device_dropin_content > /etc/systemd/system/camera-box.service.d/free-capture-device.conf
-echo "  camera-box.service.d/free-capture-device.conf installed -- frees /dev/video on every start (#772)"
+camera_box_free_capture_device_dropin_content > /etc/systemd/system/vcapture.service.d/free-capture-device.conf
+echo "  vcapture.service.d/free-capture-device.conf installed -- frees /dev/video on every start (#772)"
 # issue 1342 -- the camera box publishes ONE NDI output, `CAMn (usb)`. The retired secondary
 # 30fps blend stream had no consumer (the main's read-only OBS-WS read on 24.9.2026 found 0 of the
 # strih-snv + stream NDI inputs bound to a (30p) source, and no mapping/pin/scene table in this repo
 # names one); its code is gone and a re-provision DELETES the drop-in that used to enable it, so a
 # live box that still carries it converges (the env var is ignored by the new binary either way).
-rm -f /etc/systemd/system/camera-box.service.d/publish-30p.conf
+rm -f /etc/systemd/system/vcapture.service.d/publish-30p.conf
 # issue 1389 (ROZHODNUTÉ 5879261962) -- a cambox carries NO receiver-side networks.ips at all: the
 # camera-box service receives only `STRIH-SNV (interkom)` for the cameraman HDMI preview, which mDNS finds
 # in milliseconds, and ANY listed host would give it a TCP discovery connection whose teardown (at every
 # strih / stream / resolume restart) can abort camera-box inside libndi 6.3.2. Issue 1342 wrote
-# /etc/ndi/ndi-config.v1.json + a camera-box.service.d NDI_CONFIG_DIR drop-in here; this step now takes
+# /etc/ndi/ndi-config.v1.json + a vcapture.service.d NDI_CONFIG_DIR drop-in here; this step now takes
 # them OFF through the shared plan/apply pair in scripts/lib/ndi-discovery.sh (the same pair the live-box
 # `--cambox-apply` program embeds): networks.ips / networks.discovery stripped, any other key kept with
 # its drop-in, the config AND the drop-in removed when nothing else is left (this step's daemon-reload
@@ -1160,7 +1167,7 @@ case "$NDI_PLAN" in
 esac
 
 systemctl daemon-reload
-systemctl enable camera-box
+systemctl enable vcapture
 echo "  Service created and enabled"
 echo "  Drop-ins: cpu-affinity.conf (CPUAffinity=3, isolcpus core) + genlock.conf (CAMERA_BOX_GENLOCK_FPS=${CAMERA_GENLOCK_FPS})"
 
@@ -1183,8 +1190,8 @@ echo "  Auto-login: root on tty1"
 # =============================================================================
 echo ""
 echo -e "${GREEN}[9/${TOTAL_STEPS}] Setting binary capabilities...${NC}"
-if [ -f /usr/local/bin/camera-box ]; then
-    setcap 'cap_sys_nice,cap_ipc_lock+ep' /usr/local/bin/camera-box
+if [ -f /usr/local/bin/vcapture ]; then
+    setcap 'cap_sys_nice,cap_ipc_lock+ep' /usr/local/bin/vcapture
     echo "  Capabilities set (real-time priority, memory lock)"
 else
     echo -e "  ${YELLOW}Skipped - binary not installed${NC}"
@@ -1479,7 +1486,7 @@ echo "  Installed: avahi-daemon, libavahi-client3, libavahi-common3, avahi-utils
 # the mixer gain was never set in provisioning at all -- a fresh box kept the CSCTEK headset's
 # power-on default (Mic 91%/-3dB) while the hand-tuned older boxes ran quieter, so cam5-7 shipped
 # ~5dB louder mics in the intercom. Per-box compensation table (owner 2026-07-15, analog headset
-# differences): cam1-4 Mic 75%/PCM 79%, cam5-7 Mic 80%/PCM 94%. `alsactl store` persists it to
+# differences): cam1-4 Mic 75%, cam5-7 Mic 80%, PCM 100% on every box (intercom#96). `alsactl store` persists it to
 # /var/lib/alsa/asound.state so it survives the box's next reboot (verify-device.sh's (aa) check
 # reads it back). Best-effort with a warning (never a hard fail): STEP 5 already asserted the HID
 # card is present, so a failure here means a transient amixer/HID glitch, not a wrong box -- and
@@ -1543,7 +1550,7 @@ echo "  Created: /etc/rc.local (USB autosuspend off, CPU performance)"
 # amplifying feedback loop). Install a udev rule that re-applies it on EVERY video4linux "add",
 # scoped to the grabber that actually fired (never a blanket SUBSYSTEM=="usb" match) via the
 # helper script below. The SAME rule also replaces the fleet's old UNCONDITIONAL
-# "restart camera-box.service on hotplug" rule (traced to the retired scripts/setup.sh, #563 --
+# "restart vcapture.service on hotplug" rule (traced to the retired scripts/setup.sh, #563 --
 # it never migrated into this script) with a CONDITIONAL one: skip the restart while an E2E
 # camera-box-burn-*.service owns the device, so a benign USB re-enumeration during a measurement
 # run can no longer steal the capture node back from the burn unit (77/NOPERM, mislabeled as a
@@ -1553,7 +1560,7 @@ udev_camera_box_rules_content > /etc/udev/rules.d/99-camera-box.rules
 udev_camera_box_helper_script_content > /usr/local/bin/camera-box-udev-video-add.sh
 chmod +x /usr/local/bin/camera-box-udev-video-add.sh
 # Reload the rule DB now so a re-provisioning pass against an already-booted box picks it up
-# immediately -- this is NOT starting/restarting camera-box.service itself (that stays deferred to
+# immediately -- this is NOT starting/restarting vcapture.service itself (that stays deferred to
 # the next reboot, per this script's own convention), just refreshing udev's own rule cache.
 udevadm control --reload-rules 2>/dev/null || true
 echo "  Installed: /etc/udev/rules.d/99-camera-box.rules + /usr/local/bin/camera-box-udev-video-add.sh (#894 -- conditional hotplug restart + autosuspend re-apply)"
@@ -1582,7 +1589,7 @@ dsync_box_purge_time_daemons "$_TD_META"
 echo "  #591/#597: purged + masked competing timesync daemons (dantesync is the sole clock authority)"
 
 # #762: rsyslog is REDUNDANT on this appliance -- journald already captures everything (the
-# ACTUAL log store any operator/harness reads, e.g. `journalctl -u camera-box`), and nothing
+# ACTUAL log store any operator/harness reads, e.g. `journalctl -u vcapture`), and nothing
 # reads /var/log/syslog on a read-only appliance with no operator logging in. A live incident
 # (cam1, 2026-07-15) showed rsyslogd enter a write-error feedback loop once the 50MB /var/log
 # tmpfs filled -- write fails, logs the failure, journald forwards it, write fails again -- at
@@ -2052,7 +2059,7 @@ echo "  To remount read-write: mount -o remount,rw /"
 # #679: bound /var/log (the fixed 50MB tmpfs above) against runaway growth from ANY chatty
 # logger. The stock logrotate config rotates ONLY on a weekly calendar with no `size` cap -- a
 # chatty logger (dantesync's per-second [PTP] Drift line was the dominant driver) filled the whole
-# tmpfs in ~4-5 days and crashed cam2's camera-box.service (2026-07-11, see scripts/lib/log-bound.sh
+# tmpfs in ~4-5 days and crashed cam2's vcapture.service (2026-07-11, see scripts/lib/log-bound.sh
 # for the full writeup). Idempotent full-file overwrite (same pattern as the fstab rewrite above) --
 # safe to re-run on an already-hardened box.
 # =============================================================================
@@ -2089,7 +2096,7 @@ echo -e "${GREEN}[19/${TOTAL_STEPS}] Verifying installation...${NC}"
 # legitimate NON-fatal branch in STEP 4 (it fetches from itself) -- so it alone can still reach
 # here without libndi.so.6 actually present. This is the belt-and-braces final gate.
 MISSING=""
-[ -f /usr/local/bin/camera-box ] || MISSING="${MISSING}camera-box binary (/usr/local/bin/camera-box) "
+[ -f /usr/local/bin/vcapture ] || MISSING="${MISSING}camera-box binary (/usr/local/bin/vcapture) "
 [ -f /usr/lib/ndi/libndi.so.6 ] || MISSING="${MISSING}NDI library (/usr/lib/ndi/libndi.so.6) "
 # Issue 1311: STEP 17d records (never aborts on) a cam-box UEFI entry it could not verify.
 [ -z "${EFI_ENTRY_PROBLEM:-}" ] || MISSING="${MISSING}a verified '${EFI_CAM_BOX_LABEL}' UEFI entry (STEP 17d: ${EFI_ENTRY_PROBLEM}) "

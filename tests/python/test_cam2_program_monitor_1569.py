@@ -2,7 +2,7 @@
 
 strih-pp fed the program to an HDMI output and stays off. cam2 is on no strih camera list, so it sends nothing to
 strih-obs; in EVENT its camera-box shows the strih program NDI output (`STRIH-SNV (2ME PGM)`) on its HDMI. EVENT
-writes `camera-box.service.d/zz-event-program-display.conf` in the same verified rw window that removes the
+writes `vcapture.service.d/zz-event-program-display.conf` in the same verified rw window that removes the
 direct-feed drop-ins; TEST removes it before its camera-box restart, so the painter owns the HDMI again (the
 painter and a camera-box display must never race the framebuffer). The emitted text RUNS on the issue-1407 fake
 read-only-root box (the harness of test_rig_test_feed_persist_1482.py, imported as a module).
@@ -51,7 +51,7 @@ def test_the_event_line_runs_camera_box_with_the_program_as_one_argument():
     assert "UnsetEnvironment=CAMERA_BOX_NO_DISPLAY" in lines
     starts = [ln for ln in lines if ln.startswith("ExecStart=")]
     assert starts[0] == "ExecStart=", starts   # the reset, then the one command
-    assert shlex.split(starts[1][len("ExecStart="):]) == ["/usr/local/bin/camera-box", "--display", "STRIH-SNV (2ME PGM)"]
+    assert shlex.split(starts[1][len("ExecStart="):]) == ["/usr/local/bin/vcapture", "--display", "STRIH-SNV (2ME PGM)"]
     # systemd expands $VAR and %x before the command runs
     assert "$" not in starts[1] and "%" not in starts[1]
 

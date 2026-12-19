@@ -3,11 +3,11 @@
 //! without a manual `deploy-fleet` on the version-parity treadmill.
 //!
 //! ROOT CAUSE the align fixes: `camera-box-version-gate.sh` (#875/#1136) pins the fleet's
-//! `/usr/local/bin/camera-box` to `origin/main`, with a candidate-pin accept that passes only when
+//! `/usr/local/bin/vcapture` to `origin/main`, with a candidate-pin accept that passes only when
 //! the whole active fleet is uniformly ON this run's candidate. During active dev `origin/main`
 //! lags `dev` by dozens of builds, so the candidate-pin accept is the only passing path — but each
 //! dev commit bumps the candidate, leaving the fleet one build behind (candidate-1). `[2/8]`/`[2b/8]`
-//! scp the candidate binary only to a transient `/tmp` burn path (never `/usr/local/bin/camera-box`)
+//! scp the candidate binary only to a transient `/tmp` burn path (never `/usr/local/bin/vcapture`)
 //! and run AFTER the gate. So the gate refuses every run until a manual `deploy-fleet` (live killed
 //! runs 32883434208 / 32892551674).
 //!

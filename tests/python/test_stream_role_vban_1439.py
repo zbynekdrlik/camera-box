@@ -915,12 +915,12 @@ def test_verify_wiring_and_budget():
     assert len(v.splitlines()) <= 1000
     item9 = v[v.index("# 9) program audio"):v.index("# 9b)")]
     # issue 1439 phase 2: the obs-vban grade follows the facts (every role), the hub-fed program verdict a
-    # box that declares none, the hub-only rows (the HDMI leg, the cutters' card leg) every hub box
+    # box that declares none, the hub-box rows (the dlisten vestibule, the cutters' card leg) every hub box
     # issue 1485: the dispatcher picks the Dante grade on a Dante box, else this obs-vban grade
     assert ('if strih_program_audio_declared; then   # issue 1485: the Dante device strih-obs, else the console\'s VBAN\n'
             '  strih_program_audio_grade "$SCN_BIN" "$WS_HOST" "$LOG"\nelse\n') in item9
     assert item9.index("strih_program_audio_grade") < item9.index("\nelse\n") < item9.index("AUDIO_SINK=0") \
-        < item9.index("strih_intercom_hub_hdmi_leg_grade") < item9.index("strih_intercom_hub_alsa_leg_grade") \
+        < item9.index("strih_dlisten_grade") < item9.index("strih_intercom_hub_alsa_leg_grade") \
         < item9.rindex("\nfi\n")
     item16 = v[v.index("# 16) intercom hub unit"):v.index("# 17)")]
     assert item16.index('if ! WHY="$(obs_box_step_applies 13)"; then strih_intercom_hub_absent_grade "$WHY"') \

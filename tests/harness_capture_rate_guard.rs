@@ -174,14 +174,14 @@ fn recording_e2e_preflight_uses_the_shared_message_formatter() {
 }
 
 // ---------------------------------------------------------------------------------------------
-// #693 — `journalctl -u camera-box -n 200` spans ACROSS service restarts (not scoped to the
+// #693 — `journalctl -u vcapture -n 200` spans ACROSS service restarts (not scoped to the
 // CURRENTLY RUNNING process). Live incident 2026-07-11: a routine cleanup() restart bounced
-// cam1's camera-box.service; the OLD process instance's stale #656 DEFECTIVE WARN (logged 2s
+// cam1's vcapture.service; the OLD process instance's stale #656 DEFECTIVE WARN (logged 2s
 // before the restart) was still inside the NEW instance's 200-line lookback and false-failed the
 // required merge gate's preflight even though the new process's own captured rate was already
 // healthy. Same journal-freshness bug class already fixed for DanteSync reads (#550/#591/#595/
 // #607/#686). Fix: scope the read to the CURRENT process instance via
-// `_SYSTEMD_INVOCATION_ID=<uuid>` (from `systemctl show -p InvocationID --value camera-box`).
+// `_SYSTEMD_INVOCATION_ID=<uuid>` (from `systemctl show -p InvocationID --value vcapture`).
 // ---------------------------------------------------------------------------------------------
 
 #[test]
@@ -195,7 +195,7 @@ fn capture_rate_journalctl_cmd_scopes_to_the_given_invocation_id() {
          leak into the lookback window. Got: {cmd}"
     );
     assert!(
-        !cmd.contains("-u camera-box"),
+        !cmd.contains("-u vcapture"),
         "#693: an invocation-id-scoped read must not ALSO use the unscoped -u camera-box form \
          (that would defeat the scoping). Got: {cmd}"
     );
@@ -208,7 +208,7 @@ fn capture_rate_journalctl_cmd_falls_back_to_the_unscoped_unit_read_when_invocat
     let out = run_sourced("capture_rate_journalctl_cmd ''");
     let cmd = out.trim();
     assert!(
-        cmd.contains("-u camera-box"),
+        cmd.contains("-u vcapture"),
         "#693: with an empty invocation id, must fall back to the original -u camera-box form \
          (never silently produce no command at all). Got: {cmd}"
     );
@@ -257,7 +257,7 @@ fn capture_rate_journalctl_cmd_accepts_a_custom_line_count_unscoped_fallback() {
     let out = run_sourced("capture_rate_journalctl_cmd '' 300");
     let cmd = out.trim();
     assert!(
-        cmd.contains("-u camera-box"),
+        cmd.contains("-u vcapture"),
         "#694: an empty invocation id must still fall back to the unscoped -u camera-box form \
          even with a custom line count. Got: {cmd}"
     );
@@ -282,9 +282,9 @@ fn capture_rate_journalctl_cmd_output_is_valid_remote_shell() {
     );
 }
 
-/// recording-e2e.sh must resolve the CURRENT camera-box.service invocation id BEFORE reading the
+/// recording-e2e.sh must resolve the CURRENT vcapture.service invocation id BEFORE reading the
 /// journal for the #656 defect line, and use capture_rate_journalctl_cmd instead of the old bare
-/// `journalctl -u camera-box --no-pager -n 200` literal (which read across restarts, #693).
+/// `journalctl -u vcapture --no-pager -n 200` literal (which read across restarts, #693).
 #[test]
 fn recording_e2e_preflight_scopes_the_journal_read_to_the_current_invocation() {
     let s = read("scripts/recording-e2e.sh");
@@ -299,7 +299,7 @@ fn recording_e2e_preflight_scopes_the_journal_read_to_the_current_invocation() {
         "#693: the invocation id must be resolved BEFORE it is used to scope the journalctl read"
     );
     assert!(
-        !s.contains("journalctl -u camera-box --no-pager -n 200 2>/dev/null | grep"),
+        !s.contains("journalctl -u vcapture --no-pager -n 200 2>/dev/null | grep"),
         "#693: the OLD unscoped-across-restarts journalctl literal must be gone from the \
          preflight (replaced by the invocation-id-scoped capture_rate_journalctl_cmd)"
     );
@@ -337,7 +337,7 @@ fn capture_rate_window_journalctl_cmd_scopes_to_invocation_id_and_time_window() 
          absolute-time --until=@epoch form. Got: {cmd}"
     );
     assert!(
-        !cmd.contains("-u camera-box"),
+        !cmd.contains("-u vcapture"),
         "#705: an invocation-id-scoped read must not ALSO use the unscoped -u camera-box form \
          (defeats the scoping). Got: {cmd}"
     );
@@ -348,7 +348,7 @@ fn capture_rate_window_journalctl_cmd_falls_back_to_unscoped_unit_read_when_invo
     let out = run_sourced("capture_rate_window_journalctl_cmd '' 1000 2000");
     let cmd = out.trim();
     assert!(
-        cmd.contains("-u camera-box"),
+        cmd.contains("-u vcapture"),
         "#705: an empty invocation id must fall back to the unscoped -u camera-box form (mirrors \
          capture_rate_journalctl_cmd's own fallback contract). Got: {cmd}"
     );
@@ -541,7 +541,7 @@ fn recording_e2e_post_check_reresolves_invocation_id_after_start_record_not_the_
 
 // -------------------------------------------------------------------------------------------
 // (#992) the [7b/8] #705 post-recording check is JOURNALD-BLIND during a real E2E run: the
-// harness stops camera-box.service and launches the source camera's capture as a transient
+// harness stops vcapture.service and launches the source camera's capture as a transient
 // systemd-run unit whose stdout/stderr are redirected DIRECTLY to /tmp/cbox-burn.log --
 // journald never sees a line of it. Live false-negative (gate run 19150595): the check printed
 // "ok" while cam1's burn instance captured at 63.5-64.0fps for the whole window. Fix: ALSO grep
@@ -856,7 +856,7 @@ fn recording_e2e_post_check_also_scans_the_burn_instance_log_when_journald_is_cl
     assert!(
         this_check_block.contains("capture_rate_burn_log_grep_cmd"),
         "#992: the post-recording check must ALSO grep the burn instance's own log file (the \
-         harness stops camera-box.service and redirects the burn's stdout/stderr straight to a \
+         harness stops vcapture.service and redirects the burn's stdout/stderr straight to a \
          file, never journald) -- journald alone false-passed a live over-rate recurrence \
          (gate run 19150595). Block:\n{this_check_block}"
     );

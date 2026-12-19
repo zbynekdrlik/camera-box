@@ -9,10 +9,10 @@
 # firmware tarball carries.
 #
 # The assets camera-box installs (named by the tag):
-#   tally-firmware-<tag>.tar.gz  tally-firmware/ = the three images (TALLY_RELEASE_IMAGES),
+#   tally-firmware-<tag>.tar.gz  tally-firmware/ = the images (TALLY_RELEASE_IMAGES),
 #                                FIRMWARE_VERSION, flasher/
 #   tally-service-<tag>.tar.gz   TALLY_SERVICE_FILES under their camera-box paths
-# The three images are pinned one by one too (they are also attached on their own): the firmware
+# The images are pinned one by one too (they are also attached on their own): the firmware
 # tarball's images must carry those bytes, and verify reads the installed images against them.
 #
 # tally_release_fetch takes an asset by the EXACT tag into <cache>/<tag>/ (default cache
@@ -31,8 +31,10 @@
 
 TALLY_RELEASE_REPO_URL="https://github.com/zbynekdrlik/tally/releases/download"
 TALLY_RELEASE_SUMS="SHA256SUMS"
-# the three images, one set per board (esp8266, then esp32s3: merged for USB, the app for OTA)
-TALLY_RELEASE_IMAGES=(tally-firmware.bin tally-firmware-esp32s3.bin tally-firmware-esp32s3-ota.bin)
+# the images, one set per board (esp8266, then esp32s3 and esp32c3: merged for USB, the app for OTA; the C3 set
+# since tally v0.1.3, PP's lights, tally#2)
+TALLY_RELEASE_IMAGES=(tally-firmware.bin tally-firmware-esp32s3.bin tally-firmware-esp32s3-ota.bin
+  tally-firmware-esp32c3.bin tally-firmware-esp32c3-ota.bin)
 # what the service tarball must carry (the release keeps camera-box's old paths; issue 1606: v0.1.1's
 # rig_contract.py, which strih_tally.py and cambox_tally.py import)
 TALLY_SERVICE_FILES=(scripts/strih_tally.py scripts/strih_tally_decision.py scripts/cambox_tally.py
@@ -80,13 +82,15 @@ tally_asset_name() {
   esac
 }
 
-# _tally_sha_key ROOT NAME -> the pin key of NAME (a tarball or one of the three images).
+# _tally_sha_key ROOT NAME -> the pin key of NAME (a tarball or one of the images).
 _tally_sha_key() {
   local root="$1" name="${2:-}"
   case "$name" in
     tally-firmware.bin) printf '%s\n' TALLY_FIRMWARE_BIN_SHA256; return 0 ;;
     tally-firmware-esp32s3.bin) printf '%s\n' TALLY_FIRMWARE_ESP32S3_BIN_SHA256; return 0 ;;
     tally-firmware-esp32s3-ota.bin) printf '%s\n' TALLY_FIRMWARE_ESP32S3_OTA_BIN_SHA256; return 0 ;;
+    tally-firmware-esp32c3.bin) printf '%s\n' TALLY_FIRMWARE_ESP32C3_BIN_SHA256; return 0 ;;
+    tally-firmware-esp32c3-ota.bin) printf '%s\n' TALLY_FIRMWARE_ESP32C3_OTA_BIN_SHA256; return 0 ;;
   esac
   if [ "$name" = "$(tally_asset_name "$root" firmware 2>/dev/null)" ]; then
     printf '%s\n' TALLY_FIRMWARE_TARBALL_SHA256
@@ -202,7 +206,7 @@ _tally_extract() {
 }
 
 # tally_release_firmware ROOT DEST -> DEST (created, must not exist or be empty) holds the pinned
-# firmware dir: the three images, FIRMWARE_VERSION and flasher/. Each image must carry its pinned
+# firmware dir: the images, FIRMWARE_VERSION and flasher/. Each image must carry its pinned
 # sha256 and FIRMWARE_VERSION the pinned one. rc 1 + a named line otherwise, DEST left empty.
 tally_release_firmware() {
   local root="${1:?tree required}" dest="${2:?dest required}" name tb x img want got ver wver

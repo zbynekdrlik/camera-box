@@ -11,10 +11,14 @@ import shutil
 import tarfile
 from pathlib import Path
 
-IMAGES = ("tally-firmware.bin", "tally-firmware-esp32s3.bin", "tally-firmware-esp32s3-ota.bin")
+# tally v0.1.3 (tally#2): the ESP32-C3 board of PP's lights adds two images
+IMAGES = ("tally-firmware.bin", "tally-firmware-esp32s3.bin", "tally-firmware-esp32s3-ota.bin",
+          "tally-firmware-esp32c3.bin", "tally-firmware-esp32c3-ota.bin")
 IMAGE_KEYS = {"tally-firmware.bin": "TALLY_FIRMWARE_BIN_SHA256",
               "tally-firmware-esp32s3.bin": "TALLY_FIRMWARE_ESP32S3_BIN_SHA256",
-              "tally-firmware-esp32s3-ota.bin": "TALLY_FIRMWARE_ESP32S3_OTA_BIN_SHA256"}
+              "tally-firmware-esp32s3-ota.bin": "TALLY_FIRMWARE_ESP32S3_OTA_BIN_SHA256",
+              "tally-firmware-esp32c3.bin": "TALLY_FIRMWARE_ESP32C3_BIN_SHA256",
+              "tally-firmware-esp32c3-ota.bin": "TALLY_FIRMWARE_ESP32C3_OTA_BIN_SHA256"}
 
 # The service files under their paths; the unit template keeps the one `User=@USER@` line the
 # installer fills, and the credential line the units read.
@@ -57,6 +61,9 @@ def firmware_dir(d, ver="3"):
     # issue 1587: the ESP32-S3 images (merged for USB, the app for OTA) and their flasher
     (d / "tally-firmware-esp32s3.bin").write_bytes(b"\xe9" + b"s" * 100)
     (d / "tally-firmware-esp32s3-ota.bin").write_bytes(b"\xe9" + b"o" * 100)
+    # tally v0.1.3: the ESP32-C3 images (merged for USB, the app for OTA)
+    (d / "tally-firmware-esp32c3.bin").write_bytes(b"\xe9" + b"c" * 100)
+    (d / "tally-firmware-esp32c3-ota.bin").write_bytes(b"\xe9" + b"p" * 100)
     (d / "FIRMWARE_VERSION").write_text(ver + "\n")
     fl = d / "flasher"
     for sub in ("serial", "espressif", "flasher_stub", "esp32s3/esptool", "esp32s3/intelhex", "esp32s3/serial"):

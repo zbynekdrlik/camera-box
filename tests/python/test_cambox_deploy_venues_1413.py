@@ -143,7 +143,7 @@ def _venue_deploy(tmp_path, args, home, live=_OLD_CAMERA_BOX, extra_env=None, **
     st = box["state"]
     (st / "fs" / "usr" / "local" / "bin").mkdir(parents=True)
     if live is not None:
-        (st / "fs" / "usr" / "local" / "bin" / "camera-box").write_bytes(live)
+        (st / "fs" / "usr" / "local" / "bin" / "vcapture").write_bytes(live)
     dev1 = tmp_path / "dev1-bin"
     dev1.mkdir()
     (dev1 / "sshpass").write_text(f"#!{sys.executable}\n{_HOST_LOG}{_SSHPASS}")
@@ -170,7 +170,7 @@ def test_deploy_venue_skips_the_away_cameras_and_deploys_the_reachable_one_at_it
     assert "cam1(" not in out and "FLEET NOT FULLY ALIGNED" not in out, out
     # every call went to cam7's PP address -- never an SNV address, never an away camera
     assert hosts and set(hosts) == {"root@10.76.9.67"}, hosts
-    assert (box["state"] / "fs" / "usr" / "local" / "bin" / "camera-box").read_bytes() == artifact.read_bytes()
+    assert (box["state"] / "fs" / "usr" / "local" / "bin" / "vcapture").read_bytes() == artifact.read_bytes()
     # the per-box swap is the unchanged issue-1407 one: nothing started on a writable root
     assert starts_on_rw(log(box)) == [], "\n".join(log(box))
     assert root(box) == "ro"
@@ -194,7 +194,7 @@ def test_deploy_venue_fails_a_reachable_camera_whose_swap_fails(tmp_path):
     out = proc.stdout + proc.stderr
     assert proc.returncode == 1, out
     assert "cam7(scp-failed)" in out, out
-    assert (box["state"] / "fs" / "usr" / "local" / "bin" / "camera-box").read_bytes() == _OLD_CAMERA_BOX
+    assert (box["state"] / "fs" / "usr" / "local" / "bin" / "vcapture").read_bytes() == _OLD_CAMERA_BOX
 
 
 def test_deploy_venue_with_every_camera_away_dials_nothing_and_passes(tmp_path):
@@ -307,7 +307,7 @@ def test_ci_deploy_job_also_deploys_every_away_venue_after_the_snv_step():
     assert snv < venue, job
     step = job[venue:]
     assert "dantesync_fleet_away_venues" in step, step
-    assert re.search(r'scripts/deploy-fleet\.sh --binary dist/camera-box --venue "\$v"', step), step
+    assert re.search(r'scripts/deploy-fleet\.sh --binary dist/vcapture --venue "\$v"', step), step
     assert "if: ${{ !cancelled() }}" in step, "a failed SNV deploy must not stop the other venues' deploy"
     assert "continue-on-error" not in job, "CI steps are binary (no-continue-on-error.md)"
     assert not re.search(r"--venue\s+pp\b", step), "no venue literal: a third venue is a fact-file edit"
@@ -328,7 +328,7 @@ def _ci_step_run(tmp_path, fake_rc):
     fake.write_text(f'#!/usr/bin/env bash\necho "$*" >> "{tmp_path}/argv.log"\nexit {fake_rc}\n')
     fake.chmod(0o755)
     (tree / "dist").mkdir()
-    (tree / "dist" / "camera-box").write_text("#!/bin/sh\necho camera-box 9.9.9-test\n")
+    (tree / "dist" / "vcapture").write_text("#!/bin/sh\necho camera-box 9.9.9-test\n")
     script = tmp_path / "step.sh"
     script.write_text(run)
     r = subprocess.run(["bash", "-e", str(script)], cwd=tree, capture_output=True, text=True, env=_env())
@@ -339,13 +339,13 @@ def _ci_step_run(tmp_path, fake_rc):
 def test_ci_step_deploys_each_away_venue_and_passes_when_they_pass(tmp_path):
     r, argv = _ci_step_run(tmp_path, 0)
     assert r.returncode == 0, r.stdout + r.stderr
-    assert argv == ["--binary dist/camera-box --venue pp"], argv
+    assert argv == ["--binary dist/vcapture --venue pp"], argv
 
 
 def test_ci_step_reds_the_job_when_a_venue_deploy_fails_and_names_its_exit(tmp_path):
     r, argv = _ci_step_run(tmp_path, 1)
     assert r.returncode == 1, r.stdout + r.stderr
-    assert argv == ["--binary dist/camera-box --venue pp"], argv
+    assert argv == ["--binary dist/vcapture --venue pp"], argv
     err = next(ln for ln in r.stdout.splitlines() if ln.startswith("::error::"))
     assert "venue pp" in err and "exited 1" in err, err
 

@@ -18,7 +18,7 @@ VERIFY = REPO / "scripts" / "verify-device.sh"
 CAMSET = REPO / "scripts" / "camera-set.sh"
 CLI = REPO / "scripts" / "cambox-intercom.sh"
 RULE = REPO / ".claude" / "rules" / "cambox-intercom-service.md"
-RIG_DROPIN = "/etc/systemd/system/camera-box.service.d/zz-rig-direct-intercom-off.conf"
+RIG_DROPIN = "/etc/systemd/system/vcapture.service.d/zz-rig-direct-intercom-off.conf"
 CAMERAS = [f"cam{n}" for n in range(1, 8)]
 NO_PACKAGE = "the pinned intercom-cambox package could not be read, so the service cannot be graded"
 
@@ -120,7 +120,9 @@ def test_the_drop_in_has_its_own_name_and_the_variable_is_camera_boxs_own():
         if not lib.name.startswith("cambox-intercom"):
             others.update(re.findall(r"([\w-]+\.conf)\b", lib.read_text()))
     assert name == "intercom-mode.conf" and name not in others
-    assert 'INTERCOM_SWITCH_ENV: &str = "CAMERA_BOX_INTERCOM"' in vstack_src.cambox("src/intercom_target.rs")
+    # vstack v1.9.7 (issue 1599): vcapture has no in-program intercom any more; the variable stays ours and is unread
+    assert not (vstack_src.root() / "vcapture" / "src" / "intercom_target.rs").exists()
+    assert "CAMERA_BOX_INTERCOM" not in vstack_src.cambox("src/main.rs")
     assert _bash('printf %s "$CAMBOX_INTERCOM_VAR"').stdout == "CAMERA_BOX_INTERCOM"
 
 
@@ -461,7 +463,7 @@ def test_setup_device_decides_before_its_first_write_and_applies_in_step_7():
     step7 = s[s.index("# STEP 7: Create systemd service"):s.index("# STEP 8")]
     call = step7.index('cambox_intercom_provision "$CAMERA_NAME"')
     assert call < step7.index("systemctl daemon-reload", call)
-    assert "systemctl restart camera-box" not in step7 and "systemctl start" not in step7
+    assert "systemctl restart vcapture" not in step7 and "systemctl start" not in step7
 
 
 def _run_setup_gate(tmp_path, modes, knobs=(), start="in-program", here=REPO / "scripts"):

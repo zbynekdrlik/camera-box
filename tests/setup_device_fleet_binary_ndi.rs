@@ -38,7 +38,7 @@ fn on_noncomment_line(body: &str, needle: &str) -> bool {
 fn setup_device_no_longer_installs_a_github_release_binary() {
     let body = read_script();
     assert!(
-        !body.contains("releases/latest/download/camera-box-linux-amd64.tar.gz"),
+        !body.contains("releases/latest/download/vcapture-linux-amd64.tar.gz"),
         "setup-device.sh must NOT install a GitHub *release* binary any more — the fleet runs CI \
          dev-builds (e.g. 1.7.0-dev.157), and a release install silently version-drifts a fresh \
          box from the fleet (cam6, #457)"

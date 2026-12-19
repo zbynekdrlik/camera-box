@@ -310,7 +310,7 @@ the reusable playbook for turning a blind pixel signal Viable:
 Not every new `gates_overall_pass()` seam gates a CALIBRATED THRESHOLD mined from the verdict-JSON
 distribution. `vstack:cambox/src/own_burn_absent.rs` (issue 1247) is a PRESENCE seam: it flags a SCHEDULED cambox
 whose OWN digital burn was entirely absent from the recording (`full_chain.burn_ids_present.<cam> ==
-0`) — the issue-1246 symptom where a cam's leg is live but served by production `camera-box.service`
+0`) — the issue-1246 symptom where a cam's leg is live but served by production `vcapture.service`
 (no digital burn), so the per-segment optical-tick verdict can overstate it as a clean pass. It keys
 off the `--switch-schedule` DEPLOYED set (`SwitchWindow.cambox`), NOT a mined metric distribution, so
 §1–§3 (calibrate-from-JSONs, tightest-green-ceiling, honest-margin-threshold) DO NOT APPLY — there is

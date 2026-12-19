@@ -156,7 +156,7 @@ def _fake_gh(tmp, runs, artifacts_by_run, log, head=None):
         'if [ "$1 $2" = "run view" ]; then echo "sha-of-$3"; exit 0; fi\n'
         'if [ "$1 $2" = "run download" ]; then\n'
         '  d=""; while [ $# -gt 0 ]; do [ "$1" = "--dir" ] && d="$2"; shift; done\n'
-        '  mkdir -p "$d"; printf "RELAYBIN" > "$d/bkshading-relay"; printf "CAMBOX" > "$d/camera-box"; exit 0\n'
+        '  mkdir -p "$d"; printf "RELAYBIN" > "$d/bkshading-relay"; printf "CAMBOX" > "$d/vcapture"; exit 0\n'
         "fi\n"
         "exit 0\n"
     ).replace("__LOG__", log).replace("__RUNS__", runs_json).replace("__ARTS__", arts)
@@ -421,7 +421,7 @@ def _prov_env(tmp):
         "BKSHADING_RELAY_UNIT_DEST": os.path.join(tmp, "sysd", "bkshading-relay.service"),
         "BKSHADING_RELAY_ENV_FILE": os.path.join(tmp, "etc", "relay.env"),
         "BKSHADING_RELAY_BIN": os.path.join(tmp, "bin", "bkshading-relay"),
-        "BKSHADING_RELAY_DROPIN_DIR": os.path.join(tmp, "sysd", "camera-box.service.d"),
+        "BKSHADING_RELAY_DROPIN_DIR": os.path.join(tmp, "sysd", "vcapture.service.d"),
         "BKSHADING_RELAY_GPHOTO2": "true",
         "BKSHADING_RELAY_SYSTEMCTL": _fake_systemctl(tmp, calls),
     }, calls

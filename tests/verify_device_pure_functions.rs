@@ -1177,7 +1177,7 @@ fn fwupd_verdict_unreadable_on_ssh_failure_ok_on_purged_present_on_installed() {
 //
 // Live fleet fingerprint (2026-07-06, issue #453): cam1/cam2/cam4 carry inert `.bak` leftovers
 // from a manual NDI upgrade (`/usr/lib/ndi/libndi.so.6*.bak`) and a stale drop-in edit (cam1's
-// `camera-box.service.d/genlock.conf.bak-30`). Neither is loaded by anything -- ldconfig never
+// `vcapture.service.d/genlock.conf.bak-30`). Neither is loaded by anything -- ldconfig never
 // resolves a `.bak` suffix, systemd only reads `*.conf` -- so this is drift to SURFACE, never a
 // functional defect to FAIL the box's acceptance gate on (the "gate on real signals" philosophy).
 // setup-device.sh's cleanup_bak_cruft (#453) makes a freshly (re-)provisioned box self-heal; this
@@ -1249,7 +1249,7 @@ fn bak_cruft_report_combines_both_dirs_with_full_paths() {
     assert_eq!(code, 0, "stderr: {err}");
     assert_eq!(
         out.trim(),
-        "/usr/lib/ndi/libndi.so.6.bak\n/etc/systemd/system/camera-box.service.d/genlock.conf.bak-30",
+        "/usr/lib/ndi/libndi.so.6.bak\n/etc/systemd/system/vcapture.service.d/genlock.conf.bak-30",
         "bak_cruft_report must prefix each finding with its real absolute path"
     );
 }
@@ -1369,7 +1369,7 @@ fn check_dantesync_liveness_is_wired_into_the_d_live_flow() {
 //
 // Every cam box's /var/log is a fixed 50MB tmpfs; the stock logrotate config only rotates on a
 // weekly calendar with no `size` cap, so a chatty logger (dantesync's per-second [PTP] Drift line
-// was ~65% of the fleet's volume) filled it in ~4-5 days and crashed cam2's camera-box.service
+// was ~65% of the fleet's volume) filled it in ~4-5 days and crashed cam2's vcapture.service
 // (2026-07-11). log_bound_verdict (scripts/lib/log-bound.sh) requires BOTH a `size` cap on
 // /etc/logrotate.d/rsyslog AND a systemd timer drop-in that checks far more often than the stock
 // daily cadence.
@@ -1966,8 +1966,8 @@ fn verify_device_wires_per_box_gain_table() {
     );
     assert_eq!(
         out.trim(),
-        "75 79 / 80 94",
-        "cam1-4 = Mic 75/PCM 79, cam5-7 = Mic 80/PCM 94 (owner's per-box table)"
+        "75 100 / 80 100",
+        "cam1-4 = Mic 75, cam5-7 = Mic 80 (owner's per-box mic table); PCM 100 on every box (intercom#96, owner's go 17.12.2026)"
     );
 }
 

@@ -16,7 +16,7 @@ Log-pulling recipes (run these FIRST, save the output to files, then feed this s
     copies/gaps growth" section, step 2 (PowerShell `Select-String -Path $log -Pattern
     "genlock-fifo audit"` against strih's OBS log, scoped to the run's StartRecord..StopRecord
     window).
-  - per-camera sender journal lines: the SAME section, step 3 (`journalctl -u camera-box --since
+  - per-camera sender journal lines: the SAME section, step 3 (`journalctl -u vcapture --since
     <window start> --until <window end>` on the physical cambox, translating the schedule label
     to the physical box per the project CLAUDE.md's #708 correction — labels are 1:1 with boxes).
 

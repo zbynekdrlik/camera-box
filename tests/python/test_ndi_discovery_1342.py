@@ -140,7 +140,7 @@ def _pinned() -> str:
 class ThirtyPStreamRemoved(unittest.TestCase):
     def test_publish_30p_module_is_deleted(self):
         self.assertFalse(
-            (vstack_src.root() / "cambox" / "src" / "publish_30p.rs").exists(),
+            (vstack_src.root() / "vcapture" / "src" / "publish_30p.rs").exists(),
             "the pinned program has a 30p publisher again (0 consumers of CAMn (30p), issue 1342)",
         )
 
@@ -160,7 +160,7 @@ class ThirtyPStreamRemoved(unittest.TestCase):
         live = _strip_comments(_live_flow(SETUP_DEVICE, "stop here -- never run the destructive"))
         self.assertRegex(
             live,
-            r"rm -f /etc/systemd/system/camera-box\.service\.d/publish-30p\.conf",
+            r"rm -f /etc/systemd/system/vcapture\.service\.d/publish-30p\.conf",
             "a re-provision must DELETE a leftover publish-30p.conf (the live boxes still carry it)",
         )
         rm = live.find("publish-30p.conf")

@@ -115,11 +115,13 @@ build_launch_program() {
   # #786/#411 — the AHK bracket is emitted ONLY for a box that actually runs the AHK watcher.
   local ahk_decl ahk_stop_ps ahk_restart_ps ahk_best_effort_restart_ps
   if [ "$has_ahk" = "guard" ]; then
-    # issue 1372: the owner's watcher -- stop-if-running at every obs64-kill site, never started.
-    ahk_decl='# (AutoHotkey64 GUARD box, issue 1372: a running watcher is stopped, NEVER restarted)'
+    # issue 1372 + issue 1627: the owner's watcher -- stop-if-running (recorded) at every obs64-kill
+    # site; what was stopped is started again once after the launch (verified) and best-effort before
+    # an early failure exit; a watcher that was off is never started.
+    ahk_decl='# (AutoHotkey64 GUARD box, issues 1372 + 1627: a running watcher is recorded + stopped, started again after the launch)'
     ahk_stop_ps="$(ahk_guard_stop_ps)"
-    ahk_restart_ps='# AutoHotkey64: NEVER restarted by this program (issue 1372 owner ruling -- the owner decides whether it runs)'
-    ahk_best_effort_restart_ps='# AutoHotkey64 best-effort restart: none (issue 1372 -- this program never starts AutoHotkey64)'
+    ahk_restart_ps="$(ahk_guard_restore_ps verified)"
+    ahk_best_effort_restart_ps="# #1627: best-effort start of a stopped watcher before failing loud"$'\n'"$(ahk_guard_restore_ps best-effort)"
   elif [ "$has_ahk" = "1" ]; then
     ahk_decl='$ahkStopped = $false'
     ahk_stop_ps=$(cat <<'PSAHK'
@@ -226,8 +228,8 @@ PSAHKSESS
   # bracket; a guard box (issue 1372) gets its own wording so its program never reads as managed.
   local ahk_decl_note ahk_restart_note
   if [ "$has_ahk" = "guard" ]; then
-    ahk_decl_note='# issue 1372: no $ahkStopped flag on a guard box -- nothing in this program ever restarts AutoHotkey64.'
-    ahk_restart_note='# issue 1372: this is where a managed box restarts AutoHotkey64; a guard box never does.'
+    ahk_decl_note='# issues 1372 + 1627: a guard box keeps its record on the box (not a $ahkStopped flag), so a deploy stop is restored here too.'
+    ahk_restart_note='# issue 1627: start again the AutoHotkey64 watcher a guard stop recorded (never one that was off).'
   else
     ahk_decl_note=$(cat <<'NOTE'
 # issue 1272: $ahkStopped is declared ONCE, here -- so both the --force kill below (kill_block,

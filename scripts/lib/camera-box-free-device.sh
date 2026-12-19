@@ -6,15 +6,15 @@
 # sources it.
 #
 # scripts/lib/camera-box-free-device.sh -- the PROVISIONING bake-in half of #772: a small helper
-# script + a camera-box.service drop-in whose ExecStartPre frees /dev/video before camera-box
+# script + a vcapture.service drop-in whose ExecStartPre frees /dev/video before camera-box
 # (re)starts, from ANY trigger -- the on-box dead-man (camera-box-deadman.sh), cleanup(), the
-# next-run [0/8] preflight, OR a MANUAL operator `systemctl restart camera-box` to unfreeze the MV.
+# next-run [0/8] preflight, OR a MANUAL operator `systemctl restart vcapture` to unfreeze the MV.
 #
 # WHY: a cancel-in-progress SIGKILL of an E2E run leaves a stray `camera-box-burn-*.service`
-# (systemd-owned, Restart=on-failure) holding /dev/video; the next `systemctl start camera-box`
+# (systemd-owned, Restart=on-failure) holding /dev/video; the next `systemctl start vcapture`
 # then crash-loops on "Device or resource busy" (os error 16). The dead-man's own action already
 # stops the stray burn before it starts camera-box, but that only covers the dead-man's OWN start.
-# Baking the same device-free into camera-box.service's ExecStartPre makes EVERY start path
+# Baking the same device-free into vcapture.service's ExecStartPre makes EVERY start path
 # self-heal on the box, independent of dev1 and independent of whether this box has been
 # re-provisioned with the dead-man yet.
 #
@@ -23,7 +23,7 @@
 # DIFFERENT device, owned by cam2-painter.service / its own dead-man); killing it here would darken
 # the operator's cam2 QR monitor on every camera-box start.
 #
-# DELIBERATE TRADEOFF (#772): this makes a MID-RUN manual `systemctl start camera-box` (operator
+# DELIBERATE TRADEOFF (#772): this makes a MID-RUN manual `systemctl start vcapture` (operator
 # error -- the only remaining mid-run start path after #894's burn-gated udev rule) KILL the
 # in-flight E2E burn and hand the device to production, where before it crash-looped harmlessly
 # while the burn kept /dev/video. It is fail-LOUD downstream, never a false PASS: the verdict fails
@@ -58,7 +58,7 @@ HELPER
 }
 
 # camera_box_free_capture_device_dropin_content -> the systemd drop-in text written to
-# /etc/systemd/system/camera-box.service.d/free-capture-device.conf. The `-` prefix makes a
+# /etc/systemd/system/vcapture.service.d/free-capture-device.conf. The `-` prefix makes a
 # non-zero helper exit non-fatal to camera-box's own start.
 camera_box_free_capture_device_dropin_content() {
   cat <<DROPIN

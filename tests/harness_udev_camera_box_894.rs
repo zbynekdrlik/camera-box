@@ -1,5 +1,5 @@
 //! #894 -- `/etc/udev/rules.d/99-camera-box.rules` used to unconditionally restart production
-//! `camera-box.service` on every video4linux "add" event (a benign USB re-enumeration). During an
+//! `vcapture.service` on every video4linux "add" event (a benign USB re-enumeration). During an
 //! E2E run `scripts/recording-e2e.sh` deliberately stops production and runs its own probe-featured
 //! `camera-box-burn-<RUN_ID>.service` instead -- any hotplug during the run restarted production,
 //! which stole `/dev/videoN` back from the burn unit (`77/NOPERM`, then a restart-loop into
@@ -85,7 +85,7 @@ fn rules_content_points_at_the_guarded_helper_script() {
         "must RUN+= the guarded helper script, not a bare systemctl call: {rules}"
     );
     assert!(
-        !rules.contains(r#"RUN+="/bin/systemctl restart camera-box.service""#),
+        !rules.contains(r#"RUN+="/bin/systemctl restart vcapture.service""#),
         "must NOT reintroduce the fleet's old UNCONDITIONAL restart rule: {rules}"
     );
 }
@@ -102,7 +102,7 @@ fn helper_script_content_is_executable_bash_with_the_burn_guard() {
         "must check for an active camera-box-burn-*.service: {script}"
     );
     assert!(
-        script.contains("restart camera-box.service"),
+        script.contains("restart vcapture.service"),
         "must still restart production when no burn unit is active: {script}"
     );
 }
@@ -111,7 +111,7 @@ fn helper_script_content_is_executable_bash_with_the_burn_guard() {
 fn rule_is_burn_gated_rejects_the_old_unconditional_literal() {
     assert!(!predicate(
         "udev_camera_box_rule_is_burn_gated",
-        r#"ACTION=="add", SUBSYSTEM=="video4linux", RUN+="/bin/systemctl restart camera-box.service""#
+        r#"ACTION=="add", SUBSYSTEM=="video4linux", RUN+="/bin/systemctl restart vcapture.service""#
     ), "the OLD unconditional rule must NOT pass the burn-gated check -- this is the exact #894 regression");
 }
 
@@ -131,7 +131,7 @@ fn helper_has_burn_guard_accepts_the_generated_content() {
 fn helper_has_burn_guard_rejects_a_helper_with_no_burn_check() {
     assert!(!predicate(
         "udev_camera_box_helper_has_burn_guard",
-        "#!/bin/bash\nexec /bin/systemctl restart camera-box.service\n"
+        "#!/bin/bash\nexec /bin/systemctl restart vcapture.service\n"
     ));
 }
 
@@ -150,7 +150,7 @@ impl FakeRig {
     /// starting at "auto") with a video4linux child at .../2-2/2-2:1.0/video4linux/video0 -- the
     /// SAME shape confirmed live on cam1 (readlink -f /sys/class/video4linux/video0).
     /// Also drops a fake `systemctl` stub on disk: `list-units ...camera-box-burn-*` echoes ONE
-    /// line iff `$FAKE_BURN_ACTIVE=1`; `restart camera-box.service` appends a marker to a log file
+    /// line iff `$FAKE_BURN_ACTIVE=1`; `restart vcapture.service` appends a marker to a log file
     /// the test reads back afterward.
     fn new() -> Self {
         let dir = tempfile::tempdir().expect("tempdir");
@@ -212,7 +212,7 @@ impl FakeRig {
     fn restart_was_called(&self) -> bool {
         fs::read_to_string(&self.systemctl_log)
             .unwrap_or_default()
-            .contains("RESTART_CALLED:camera-box.service")
+            .contains("RESTART_CALLED:vcapture.service")
     }
 
     /// Run the GENERATED helper script content against this fake rig. `devpath` mirrors the real

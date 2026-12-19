@@ -15,7 +15,7 @@
 # E2E burn unit reads no drop-in). Tests: tests/python/test_vdisplay_cambox_1599.py.
 
 # Sorts after every other camera-box drop-in (zz-event-program-display.conf unsets the opt-out).
-DISPLAY_OWNER_DROPIN="${DISPLAY_OWNER_DROPIN:-/etc/systemd/system/camera-box.service.d/zzz-vdisplay-owns-hdmi.conf}"
+DISPLAY_OWNER_DROPIN="${DISPLAY_OWNER_DROPIN:-/etc/systemd/system/vcapture.service.d/zzz-vdisplay-owns-hdmi.conf}"
 _DISPLAY_OWNER_LIB="${BASH_SOURCE[0]%/*}"
 [ "$_DISPLAY_OWNER_LIB" != "${BASH_SOURCE[0]}" ] || _DISPLAY_OWNER_LIB=.
 

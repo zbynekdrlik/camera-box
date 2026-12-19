@@ -42,7 +42,7 @@
 self_heal_reset_grep_pattern() { echo '#663 self-heal: USB reset attempt #[0-9]+ succeeded'; }
 
 # self_heal_reset_window_journalctl_cmd INVOCATION_ID SINCE_EPOCH UNTIL_EPOCH -> the REMOTE
-# journalctl command text that reads ONLY the CURRENT camera-box.service process instance's
+# journalctl command text that reads ONLY the CURRENT vcapture.service process instance's
 # (#693 _SYSTEMD_INVOCATION_ID scoping, same discipline as capture_rate_window_journalctl_cmd) log
 # lines whose OWN timestamp falls within [SINCE_EPOCH, UNTIL_EPOCH] -- `-o short-unix` so each
 # matched line's own timestamp is directly extractable as EPOCH.MICROSEC with no bash-side date
@@ -56,7 +56,7 @@ self_heal_reset_window_journalctl_cmd() {
     printf 'journalctl _SYSTEMD_INVOCATION_ID=%s --since=@%s --until=@%s -o short-unix --no-pager 2>/dev/null' \
       "$invocation_id" "$since_epoch" "$until_epoch"
   else
-    printf 'journalctl -u camera-box --since=@%s --until=@%s -o short-unix --no-pager 2>/dev/null' \
+    printf 'journalctl -u vcapture --since=@%s --until=@%s -o short-unix --no-pager 2>/dev/null' \
       "$since_epoch" "$until_epoch"
   fi
 }
@@ -72,7 +72,7 @@ self_heal_reset_window_journalctl_cmd() {
 # issue 946 + issue 910 -- the UNIFIED recognised-event table (one table, never three parallel
 # greps). The #663 self-heal reset joins the issue-945 capture-wedge (exit 79) and issue-944
 # emit-freeze (exit 81) watchdog CRITICAL lines as attributable run-integrity restart events. All
-# three are read from BOTH journald AND -- during an E2E burn, when camera-box.service is stopped
+# three are read from BOTH journald AND -- during an E2E burn, when vcapture.service is stopped
 # and each camera runs as a transient systemd-run burn unit logging to /tmp/cbox-burn*.log
 # (issue 910, mirroring the issue-992 capture-rate burn-log read) -- the burn instance's own log.
 # ---------------------------------------------------------------------------------------------

@@ -14,7 +14,7 @@ spec = importlib.util.spec_from_file_location("rig_links_check", ROOT / "scripts
 rlc = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(rlc)
 
-PINS = {"obs": "v0.4.87", "dsync": "1.35.26", "camera-box": "1.9.1", "intercom-cambox": "1.9.60"}
+PINS = {"obs": "v0.4.90", "dsync": "1.35.26", "vcapture": "1.9.15", "intercom-cambox": "1.9.66"}
 
 
 def _jxs(name, frames, **kw):
@@ -33,13 +33,13 @@ def _dante(packets, **kw):
 
 
 def _snap(frames, packets, cams=("cam6",)):
-    s = {"strih": {"connections": [_jxs("JXS cam6 src", frames), _dante(packets)], "versions": {"obs": "v0.4.87", "dsync": "1.35.26"}},
+    s = {"strih": {"connections": [_jxs("JXS cam6 src", frames), _dante(packets)], "versions": {"obs": "v0.4.90", "dsync": "1.35.26"}},
          "stream": {"connections": [_jxs("JXS PGM src", frames, resend_hold_ms=70), _dante(packets)],
-                    "versions": {"obs": "v0.4.87", "dsync": "1.35.26"}},
+                    "versions": {"obs": "v0.4.90", "dsync": "1.35.26"}},
          "load": {"streaming": True, "recording": True}, "cams": {}}
     for c in cams:
         s["cams"][c] = {"capture_frames": frames * 2, "capture_lost": 0, "capture_dropped": 0, "capture_corrupted": 0,
-                        "counters_since": "x", "versions": {"camera-box": "1.9.1+g1f58b4394d", "intercom-cambox": "1.9.60", "dsync": "1.35.26"}}
+                        "counters_since": "x", "versions": {"vcapture": "1.9.15+g7af4f6b3c8", "intercom-cambox": "1.9.66", "dsync": "1.35.26"}}
     return s
 
 
@@ -107,8 +107,8 @@ def test_a_link_that_stood_still_fails():
 
 def test_a_version_off_its_pin_fails():
     a, b = _clean()
-    b["stream"]["versions"]["obs"] = "v0.4.86"
-    assert any("stream obs v0.4.86, pinned v0.4.87" in f for f in _grade(a, b)["fails"])
+    b["stream"]["versions"]["obs"] = "v0.4.89"
+    assert any("stream obs v0.4.89, pinned v0.4.90" in f for f in _grade(a, b)["fails"])
 
 
 def test_single_lost_captures_are_a_note_and_many_a_fail():
@@ -127,7 +127,7 @@ def test_a_resend_switched_off_is_named():
 
 def test_the_pins_come_from_the_pin_files():
     p = rlc.pins()
-    assert p["obs"].startswith("v0.") and p["dsync"].count(".") == 2 and p["camera-box"] and p["intercom-cambox"] and p["intercom-hub"]
+    assert p["obs"].startswith("v0.") and p["dsync"].count(".") == 2 and p["vcapture"] and p["intercom-cambox"] and p["intercom-hub"]
 
 
 def test_the_venue_comes_from_the_box_facts():

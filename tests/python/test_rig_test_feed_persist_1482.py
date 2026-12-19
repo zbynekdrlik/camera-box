@@ -27,7 +27,7 @@ INTERCOM_WANT = "[Service]\nEnvironment=CAMERA_BOX_INTERCOM=off\n"
 # issue 1569: cam2's EVENT program-monitor drop-in (unset the provisioned no-display opt-out, show the program)
 PROGRAM_WANT = ("[Service]\n# camera-box issue 1569: EVENT shows the strih program on cam2's HDMI (TEST removes this file)\n"
                 "UnsetEnvironment=CAMERA_BOX_NO_DISPLAY\nExecStart=\n"
-                'ExecStart=/usr/local/bin/camera-box --display "STRIH-SNV (2ME PGM)"\n')
+                'ExecStart=/usr/local/bin/vcapture --display "STRIH-SNV (2ME PGM)"\n')
 
 # A write tool that refuses (and logs) any write under the fake box's /etc while its root reads ro. The `printf >
 # X.new` redirect is a shell builtin and is not intercepted; the drop-in itself only appears through the guarded
@@ -68,11 +68,11 @@ def _box(tmp_path):
 def _paths(tmp_path):
     etc, run = tmp_path / "etc" / "systemd" / "system", tmp_path / "run" / "systemd" / "system"
     return {"RIG_TEST_FEED_PAINTER_DROPIN": str(etc / "cam2-painter.service.d" / "zz-rig-direct-marker.conf"),
-            "RIG_TEST_FEED_INTERCOM_DROPIN": str(etc / "camera-box.service.d" / "zz-rig-direct-intercom-off.conf"),
+            "RIG_TEST_FEED_INTERCOM_DROPIN": str(etc / "vcapture.service.d" / "zz-rig-direct-intercom-off.conf"),
             "RIG_TEST_FEED_PAINTER_DROPIN_LEGACY": str(run / "cam2-painter.service.d" / "zz-rig-direct-marker.conf"),
-            "RIG_TEST_FEED_INTERCOM_DROPIN_LEGACY": str(run / "camera-box.service.d" / "zz-rig-direct-intercom-off.conf"),
+            "RIG_TEST_FEED_INTERCOM_DROPIN_LEGACY": str(run / "vcapture.service.d" / "zz-rig-direct-intercom-off.conf"),
             # issue 1569: the EVENT program-monitor drop-in, a third persistent file in the same window
-            "RIG_EVENT_PROGRAM_DISPLAY_DROPIN": str(etc / "camera-box.service.d" / "zz-event-program-display.conf")}
+            "RIG_EVENT_PROGRAM_DISPLAY_DROPIN": str(etc / "vcapture.service.d" / "zz-event-program-display.conf")}
 
 
 def _emit(fn, env):
@@ -108,9 +108,9 @@ def test_the_drop_ins_default_to_etc_and_the_old_run_paths_are_the_legacy():
                 '"$RIG_TEST_FEED_PAINTER_DROPIN_LEGACY" "$RIG_TEST_FEED_INTERCOM_DROPIN_LEGACY"', {})
     assert out.splitlines() == [
         "/etc/systemd/system/cam2-painter.service.d/zz-rig-direct-marker.conf",
-        "/etc/systemd/system/camera-box.service.d/zz-rig-direct-intercom-off.conf",
+        "/etc/systemd/system/vcapture.service.d/zz-rig-direct-intercom-off.conf",
         "/run/systemd/system/cam2-painter.service.d/zz-rig-direct-marker.conf",
-        "/run/systemd/system/camera-box.service.d/zz-rig-direct-intercom-off.conf"]
+        "/run/systemd/system/vcapture.service.d/zz-rig-direct-intercom-off.conf"]
 
 
 def test_direct_test_writes_both_drop_ins_inside_a_verified_window_and_drops_the_run_copies(tmp_path):

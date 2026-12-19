@@ -313,8 +313,8 @@ def test_the_cli_prints_the_reserve_and_the_program_carries_it():
 
 # --- the drop-in ------------------------------------------------------------------------------------------------
 
-def _content(t, d="", h=""):
-    return build(f'. "{CAMBOX_LIB}"\nprintf "%s\\n" "$(cambox_jxs_dropin_content "$1" "$2" "$3")"', t, d, h)
+def _content(t, d="", h="", n="none"):
+    return build(f'. "{CAMBOX_LIB}"\nprintf "%s\\n" "$(cambox_jxs_dropin_content "$1" "$2" "$3" "$4")"', t, d, h, n)
 
 
 def test_a_camera_with_a_reserve_gets_exactly_the_two_resend_lines():
@@ -353,7 +353,7 @@ def test_dropin_install_writes_the_resend_lines(tmp_path):
 _INVOCATION = r'''
 import os, sys
 st = os.environ["FAKE_STATE"]
-if sys.argv[1:] == ["show", "-p", "InvocationID", "--value", "camera-box"]:
+if sys.argv[1:] == ["show", "-p", "InvocationID", "--value", "vcapture"]:
     p = os.path.join(st, "invocation")
     print(open(p).read().strip() if os.path.exists(p) else "")
     sys.exit(0)
@@ -484,12 +484,12 @@ def test_the_ay_block_runs_with_the_live_counters_of_a_real_venue_camera(tmp_pat
     block = s[ay:s.find("\n# (", ay + 10)]
     prelude = ('ok() { echo "OK $1"; }\nfail() { echo "FAIL $1"; }\n'
                'ssh_box() { printf "%s" "$AY_BLOCK"; return "${AY_RC:-0}"; }\n' f"CAMERA_NAME=cam{n}\n")
-    on = _box(tmp_path / "on", etc=_content(t, "", "27"), running=[f"CAMERA_BOX_JXS_TARGET={t}", f"{HOLD}=27",
+    on = _box(tmp_path / "on", etc=_content(t, "", "27", box_name), running=[f"CAMERA_BOX_JXS_TARGET={t}", f"{HOLD}=27",
                                                                    f"{CAP}=64"], live=LIVE_ON)
     r = jumbo._bash(prelude + block, env={"AY_BLOCK": jumbo._gather(on)})
     assert r.returncode == 0 and r.stdout.startswith(f"OK JPEG XS link target {t}"), r.stdout + r.stderr
     assert "resend hold 27 ms, live counters on" in r.stdout, r.stdout
-    off = _box(tmp_path / "off", etc=_content(t, "", "27"), running=[f"CAMERA_BOX_JXS_TARGET={t}", f"{HOLD}=27",
+    off = _box(tmp_path / "off", etc=_content(t, "", "27", box_name), running=[f"CAMERA_BOX_JXS_TARGET={t}", f"{HOLD}=27",
                                                                      f"{CAP}=64"], live=LIVE_OFF)
     r = jumbo._bash(prelude + block, env={"AY_BLOCK": jumbo._gather(off)})
     assert r.stdout.startswith("FAIL JPEG XS link target:") and "does NOT resend" in r.stdout, r.stdout
@@ -508,7 +508,7 @@ def test_apply_puts_a_running_camera_on_the_resend_after_the_close_and_is_idempo
     assert "resend hold+cap 27 64 (camera-box runs 0 -)" in r.stdout, r.stdout
     lines = log(box)
     ro = index(lines, "mount -o remount,ro /")
-    restart = index(lines, "systemctl restart camera-box", ro)
+    restart = index(lines, "systemctl restart vcapture", ro)
     assert index(lines, "systemctl daemon-reload", ro) < restart
     assert starts_on_rw(lines) == [] and root(box) == "ro"
     assert f"restarted camera-box ({T} -> {T}) (datagram 1472 -> 1472) (resend hold+cap 0 - -> 27 64)" in r.stdout
@@ -571,3 +571,19 @@ def test_the_burn_unit_resends_like_the_production_unit(tmp_path):
     for line in (f"CAMERA_BOX_JXS_TARGET={T} {HOLD}=0", f"CAMERA_BOX_JXS_TARGET={T} {HOLD}=2x", f"{HOLD}=27"):
         r = _burn_setenv(tmp_path, line)
         assert "RESEND" not in r.stdout.rsplit("[", 1)[1], (line, r.stdout)
+
+
+def test_apply_restarts_a_camera_whose_running_program_lacks_the_strih_name_and_only_once(tmp_path):
+    # issue 1599 / vstack#98: vcapture reads CAMERA_BOX_JXS_TARGET_NAME at its start; the PP cameras kept running
+    # without it after the drop-in was written (18.12.2026), so the apply restarts on the name alone too
+    box = _box(tmp_path, etc=_content(T, "", "27"), running=[TGT, f"{HOLD}=27", f"{CAP}=64"], live=LIVE_ON)
+    prog = build(f'. "{CAMBOX_LIB}"\ncambox_jxs_apply_program "$1" "$2" "$3" "$4"', T, "", "27", "strih-snv",
+                 env=box["env"])
+    r = run_text(box, prog, strict="set -euo pipefail", **box["fake"])
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "(target name __NONE__ -> strih-snv)" in r.stdout, r.stdout
+    assert "CAMERA_BOX_JXS_TARGET_NAME=strih-snv" in pathlib.Path(box["env"]["CAMBOX_JXS_DROPIN"]).read_text()
+    (box["state"] / "log").write_text("")
+    r = run_text(box, prog, strict="set -euo pipefail", **box["fake"])
+    assert r.returncode == 0 and "already runs the declared target -- not restarted" in r.stdout, r.stdout + r.stderr
+    assert not any(ln.startswith("systemctl restart") for ln in log(box))

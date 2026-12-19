@@ -181,13 +181,13 @@ fn setup_device_installs_cam2_painter_only_when_the_box_is_cam2() {
         block.contains("systemctl enable cam2-painter.service"),
         "STEP 3b must enable the unit so it survives the next reboot: {block}"
     );
-    // #863: this script never STARTS services live (see camera-box.service's own STEP 7,
+    // #863: this script never STARTS services live (see vcapture.service's own STEP 7,
     // enable-only) -- everything takes effect on the box's next reboot.
     assert!(
         !block.contains("systemctl start cam2-painter")
             && !block.contains("systemctl restart cam2-painter"),
         "STEP 3b must not start/restart the service live -- this provisioner only enables \
-         (reboot picks it up), matching STEP 7's own camera-box.service convention: {block}"
+         (reboot picks it up), matching STEP 7's own vcapture.service convention: {block}"
     );
 }
 

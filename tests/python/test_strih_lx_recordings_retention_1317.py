@@ -34,7 +34,7 @@ import vstack_src  # noqa: E402
 
 _ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 REC = os.path.join(_ROOT, "scripts", "strih-recordings-retention.sh")
-RS = str(vstack_src.root() / "cambox" / "src" / "recordings_retention.rs")
+RS = str(vstack_src.root() / "vcapture" / "src" / "recordings_retention.rs")
 TABLE = os.path.join(_ROOT, "tests", "fixtures", "recordings_retention_parity.tsv")
 
 

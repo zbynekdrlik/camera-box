@@ -169,19 +169,19 @@ loses the `pull_request` event context). This is rig-state cleanup, not a code r
 preflight is doing exactly its job; don't waste a cycle by clearing one input and rerunning into
 the next one it hasn't gotten to yet.
 
-## 7. A FAILED gate run leaves camera-box.service STOPPED on the cam boxes it already touched AND the standing TEST painter DEAD — verify BOTH camboxes + painter before `gh run rerun` (2026-08-04)
+## 7. A FAILED gate run leaves vcapture.service STOPPED on the cam boxes it already touched AND the standing TEST painter DEAD — verify BOTH camboxes + painter before `gh run rerun` (2026-08-04)
 
-The gate stops `camera-box.service` on the cam boxes as part of its flow; on an early abort
+The gate stops `vcapture.service` on the cam boxes as part of its flow; on an early abort
 (prerequisite/preflight failure, mid-run error) its cleanup does NOT restore them, and the
 standing TEST-mode painter (`frame-probe --paint-only`) is killed and not restarted either. Live
 sequence 2026-08-04: run 1 failed mid-run and left cam1 AND cam2 stopped (11:27:40 / 11:27:59 UTC,
 ~19 s apart); only cam1 was noticed and restored, so the rerun failed at fleet preflight on
-`cam2: camera-box.service is inactive` — a full wasted cycle. Before ANY rerun:
+`cam2: vcapture.service is inactive` — a full wasted cycle. Before ANY rerun:
 
 ```bash
 for ip in 61 62; do sshpass -p "$CAM_PW" ssh root@10.77.9.$ip \
-  'hostname; systemctl is-active camera-box; pgrep -c frame-probe || true'; done
-# restore: systemctl start camera-box (per box) + OBS_WS_PASSWORD=... scripts/rig-mode.sh test
+  'hostname; systemctl is-active vcapture; pgrep -c frame-probe || true'; done
+# restore: systemctl start vcapture (per box) + OBS_WS_PASSWORD=... scripts/rig-mode.sh test
 ```
 
 Two compounding cam2 gotchas (both burned cycles the same day, tracked on issue 971):

@@ -35,14 +35,14 @@ _bkrp_init() {
   BKRP_UNIT_DEST="${BKSHADING_RELAY_UNIT_DEST:-/etc/systemd/system/$BKRP_UNIT_NAME}"
   BKRP_ENV_FILE="${BKSHADING_RELAY_ENV_FILE:-$(bkshading_relay_env_path)}"
   BKRP_BIN="${BKSHADING_RELAY_BIN:-$(bkshading_relay_bin_path)}"
-  BKRP_DROPIN_DIR="${BKSHADING_RELAY_DROPIN_DIR:-/etc/systemd/system/camera-box.service.d}"
+  BKRP_DROPIN_DIR="${BKSHADING_RELAY_DROPIN_DIR:-/etc/systemd/system/vcapture.service.d}"
   BKRP_GPHOTO2="${BKSHADING_RELAY_GPHOTO2:-gphoto2}"
   BKRP_SYSTEMCTL="${BKSHADING_RELAY_SYSTEMCTL:-systemctl}"
   BKRP_APT_PKG="$(bkshading_relay_apt_package)"
 }
 
 # bkshading_relay_provision_derive_capture_fps -> the effective capture fps from the box's
-# camera-box.service.d drop-ins (or the appliance default). Pure logic lives in the runtime lib.
+# vcapture.service.d drop-ins (or the appliance default). Pure logic lives in the runtime lib.
 bkshading_relay_provision_derive_capture_fps() {
   _bkrp_init
   local text="" f raw

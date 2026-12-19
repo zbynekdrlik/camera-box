@@ -23,6 +23,8 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "${HERE}/lib/strih-dantesync.sh"   # issue 1372: item 6c grades the dantesync unit
 # shellcheck source=scripts/lib/strih-nic-driver.sh
 . "${HERE}/lib/strih-nic-driver.sh"   # issue 1391: item 36 grades the rig NIC driver + its links
+# shellcheck source=scripts/lib/strih-dlisten-grade.sh
+. "${HERE}/lib/strih-dlisten-grade.sh"   # intercom#85: item 9's vestibule row on a box that declares dlisten
 # shellcheck source=scripts/lib/strih-drm-output.sh
 . "${HERE}/lib/strih-drm-output.sh"   # issue 1346: item 4c grades the DRM-lease HDMI output
 # shellcheck source=scripts/lib/ndi-discovery.sh
@@ -380,7 +382,9 @@ else
   esac
 fi
 if WHY="$(obs_box_step_applies 13)"; then
-  strih_intercom_hub_hdmi_leg_grade "http://${WS_HOST}:8790/api/state"   # issue 1424: the hub's HDMI audio legs
+  if strih_dlisten_declared; then
+    strih_dlisten_grade "http://127.0.0.1:8711/api/status"   # intercom#85: dlisten plays the vestibule (hub >= v1.9.68 has no HDMI leg)
+  fi
   strih_intercom_hub_alsa_leg_grade "http://${WS_HOST}:8790/api/state"   # issue 1438: the cutters' card, opened through ALSA
 fi
 strih_vban_leg_grade   # the leg (issue 1439)

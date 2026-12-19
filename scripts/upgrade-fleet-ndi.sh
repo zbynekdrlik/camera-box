@@ -247,7 +247,7 @@ cp -a "$dest/$new_base" "$dest/libndi.so.6"
 cp -a "$dest/$new_base" "$dest/libndi.so"
 ldconfig
 echo "OLD_BASE=$bak_base"
-systemctl restart camera-box
+systemctl restart vcapture
 EOF
   else
     cat <<EOF
@@ -261,7 +261,7 @@ ln -sf $new_base "\$dest/libndi.so.6"
 ln -sf $new_base "\$dest/libndi.so"
 ldconfig
 echo "OLD_BASE=\$OLD_BASE"
-systemctl restart camera-box
+systemctl restart vcapture
 EOF
   fi
 }
@@ -285,7 +285,7 @@ set -e
 cp -a "$dest/$old_base" "$dest/libndi.so.6"
 cp -a "$dest/$old_base" "$dest/libndi.so"
 ldconfig
-systemctl restart camera-box
+systemctl restart vcapture
 EOF
   else
     cat <<EOF
@@ -294,7 +294,7 @@ dest="$dest"
 ln -sf $old_base "\$dest/libndi.so.6"
 ln -sf $old_base "\$dest/libndi.so"
 ldconfig
-systemctl restart camera-box
+systemctl restart vcapture
 EOF
   fi
 }
@@ -394,15 +394,15 @@ declare -a FAILED=()
 verify_camera_after_swap() {
   local cam="$1" ip="$2" line="" tries="${GENLOCK_WAIT_TRIES:-12}" secs="${GENLOCK_WAIT_SECS:-5}"
   # #694: same stale-journal-across-restart exposure #693 fixed for recording-e2e.sh's preflight
-  # -- `journalctl -u camera-box` spans ACROSS the restart this swap just performed, so a line
+  # -- `journalctl -u vcapture` spans ACROSS the restart this swap just performed, so a line
   # from the box's PREVIOUS process instance could leak into the lookback window. Resolve the
-  # CURRENT camera-box.service InvocationID each retry (the service was JUST restarted) and scope
+  # CURRENT vcapture.service InvocationID each retry (the service was JUST restarted) and scope
   # both reads to it via the shared capture_rate_journalctl_cmd(); empty on failure falls back to
   # the old unscoped read.
   local cb_invocation_id=""
   for _ in $(seq 1 "$tries"); do
     sleep "$secs"
-    cb_invocation_id="$(ssh_box "$ip" "systemctl show -p InvocationID --value camera-box 2>/dev/null" || true)"
+    cb_invocation_id="$(ssh_box "$ip" "systemctl show -p InvocationID --value vcapture 2>/dev/null" || true)"
     line="$(ssh_box "$ip" "$(capture_rate_journalctl_cmd "$cb_invocation_id") | grep -E '$(emit_ok_grep_pattern)' | tail -1" || true)"
     if [ -n "$line" ]; then
       break

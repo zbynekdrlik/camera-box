@@ -84,5 +84,5 @@ jobs:
           sshpass -p "$PASS" ssh -o StrictHostKeyChecking=no -o ConnectTimeout=10 \
             "root@${CAM_IP}" \
             "pkill -x frame-probe 2>/dev/null; \
-             systemctl is-active camera-box >/dev/null || { pkill -x camera-box 2>/dev/null; sleep 1; systemctl restart camera-box; }; \
-             echo -n 'camera-box: '; systemctl is-active camera-box || { sleep 5; systemctl is-active camera-box; }"
+             systemctl is-active vcapture >/dev/null || { pkill -x vcapture 2>/dev/null; sleep 1; systemctl restart vcapture; }; \
+             echo -n 'camera-box: '; systemctl is-active vcapture || { sleep 5; systemctl is-active vcapture; }"

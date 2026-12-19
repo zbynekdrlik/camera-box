@@ -16,7 +16,7 @@
 # showed zero Send-Q, zero retransmits both legs) -- the loss was CPU-side on the sender.
 #
 # rsyslog is REDUNDANT on the cam appliances: journald already captures everything (it is the
-# ACTUAL log store any operator/harness reads, e.g. `journalctl -u camera-box`), and nothing
+# ACTUAL log store any operator/harness reads, e.g. `journalctl -u vcapture`), and nothing
 # reads /var/log/syslog on a read-only appliance with no operator logging in. So the permanent
 # fix is architecturally the SAME class as #591's competing-timesync-daemon purge: rsyslog must
 # be PURGED (masking alone is not enough -- an installed-but-masked daemon can still be

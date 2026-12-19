@@ -100,9 +100,9 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # invoked with ONE call line below (the #675 pattern), pinned to vstack:cambox/src/optical_preflight.rs by
 # tests/harness_optical_preflight_1141.rs. shellcheck source=scripts/lib/optical-preflight.sh
 . "$HERE/lib/optical-preflight.sh"
-# #675: cleanup()'s cam1/cam3/cam4/cam2 `systemctl restart camera-box` restore used to
+# #675: cleanup()'s cam1/cam3/cam4/cam2 `systemctl restart vcapture` restore used to
 # be a bare `2>/dev/null; true`/`|| true` that silently swallowed a failed restart, leaving the
-# rig's production camera-box.service down and undetected — poll+retry+loud-warn builder.
+# rig's production vcapture.service down and undetected — poll+retry+loud-warn builder.
 # shellcheck source=scripts/lib/camera-box-restart-verify.sh
 . "$HERE/lib/camera-box-restart-verify.sh"
 # #682: imag never had its program scene set by THIS harness -- a prior session's leftover scene
@@ -173,7 +173,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # killed run self-heals there, with no dev1 involvement.
 # shellcheck source=scripts/lib/cam2-painter-deadman.sh
 . "$HERE/lib/cam2-painter-deadman.sh"
-# #772: the SAME on-box dead-man idea for the PRODUCTION camera-box.service (not the fb0 painter).
+# #772: the SAME on-box dead-man idea for the PRODUCTION vcapture.service (not the fb0 painter).
 # recording-e2e.sh stops camera-box + launches a forever-running burn unit at four sites and
 # restarts production only in cleanup() -- unreachable on a cancel-in-progress SIGKILL, so a killed
 # run leaves camera-box stopped + a stray burn holding /dev/video (operator MV frozen between runs).
@@ -226,7 +226,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$HERE/lib/imag-cmdline-isolation.sh"
 # #878 (same family as #844/#869/#872): the PURE decision for the STARTUP self-heal below -- a
 # dead harness only ever restores rig state inside cleanup() (the bash EXIT trap), which SIGKILL
-# never reaches, so the leftover camera-box.service/painter/burn state strands until a human
+# never reaches, so the leftover vcapture.service/painter/burn state strands until a human
 # clears it by hand. The repair-vs-skip decision this file provides is derived from the SAME
 # durable rig_e2e_marker_present() evidence rig-restore-watchdog.sh already trusts (#353) -- never a proxy
 # for "is the box currently healthy", which stays entirely the [0/8] fleet preflight's own call.
@@ -294,8 +294,8 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=scripts/lib/v4l2-neutral.sh
 . "$HERE/lib/v4l2-neutral.sh"
 # #707: give the [2/8]/[2b/8] burn-mode systemd-run unit the SAME CPU affinity mask production's
-# camera-box.service carries (issue 289's CPUAffinity= drop-in only ever applies to a unit
-# literally named camera-box.service -- the transient burn unit got none at all). Derived from
+# vcapture.service carries (issue 289's CPUAffinity= drop-in only ever applies to a unit
+# literally named vcapture.service -- the transient burn unit got none at all). Derived from
 # the box's own /sys/devices/system/cpu/isolated at deploy time, never a hardcoded core number.
 # shellcheck source=scripts/lib/cpu-affinity-burn.sh
 . "$HERE/lib/cpu-affinity-burn.sh"
@@ -1328,10 +1328,10 @@ for _cb_cn in $(camera_active_excluding "$CAMERA_NAME cam2"); do
   CAMBOX_VERSION_LINUX="$CAMBOX_VERSION_LINUX ${_cb_cn}=root@$(camera_secondary_ip "$_cb_cn")"
 done
 # issue 1202: BEFORE the gate, auto-align the SAME node set to this run's candidate when the fleet
-# is uniformly stale-vs-candidate (deploys the candidate to /usr/local/bin/camera-box so the gate's
+# is uniformly stale-vs-candidate (deploys the candidate to /usr/local/bin/vcapture so the gate's
 # candidate-pin accept passes). Best-effort: mixed/unread fleets are never auto-deployed, and the
 # gate below is the authority (it REFUSES if the fleet is not on the candidate).
-# issue 1271: guard immediately BEFORE this fleet MUTATION (it deploys + restarts camera-box.service
+# issue 1271: guard immediately BEFORE this fleet MUTATION (it deploys + restarts vcapture.service
 # on the whole active fleet, and the painter align below redeploys cam2). A broadcast that started
 # during the read-only [0/8] gates above must be caught here, before the fleet's binary is touched.
 genlock_session_touch begin "$RUN_ID" "$STRIH" || true   # issue 1534: the run's own camera handling starts
@@ -1380,7 +1380,7 @@ fi
 # full-path-e2e.yml's `cancel-in-progress: true` concurrency group -- a ROUTINE event, any push to
 # `dev` kills an in-flight hardware run) only ever restores rig state inside cleanup(), the bash
 # EXIT trap -- structurally unreachable on SIGKILL. The NEXT run then fails at [0/8] preflight on a
-# leftover precondition (camera-box.service inactive, painter dark, a leaked genlock_burn #844)
+# leftover precondition (vcapture.service inactive, painter dark, a leaked genlock_burn #844)
 # instead of a measurement: four consecutive runs died this way live, 2026-07-30, ten seconds
 # apart on cam2/cam3/cam4 -- the ALL_CAMBOX sweep walking the fleet, not independent failures.
 #
@@ -1401,14 +1401,14 @@ if [ "${ALL_CAMBOX:-0}" = "1" ]; then
   _shr_reason="$(startup_self_heal_reason "$_shr_marker")"
   echo "[0/8] startup self-heal (#878): ${_shr_action} -- ${_shr_reason}"
   if [ "$_shr_action" = "repair" ]; then
-    # camera-box.service on every box THIS harness's own EXIT-trap teardown restarts -- cam1
+    # vcapture.service on every box THIS harness's own EXIT-trap teardown restarts -- cam1
     # (source), cam2 (painter), and every camera_active_secondary_set() member (#827, never a
     # literal cam-number range). Reuses the SAME restart+verify primitive that teardown's own
     # FINAL verify pass uses (via the startup_self_heal_cambox_verify_cmds/_painter_verify_cmds
     # wrappers, scripts/lib/startup-self-heal.sh -- see that file for why the indirection exists)
     # STANDALONE: idempotent and cheap on an already-healthy box, a genuine restart+retry attempt
     # on one the previous run left down.
-    echo "    restoring camera-box.service on every fleet box (idempotent restart+verify, #675/#684)"
+    echo "    restoring vcapture.service on every fleet box (idempotent restart+verify, #675/#684)"
     timeout -k 5 "$CLEANUP_SSH_TIMEOUT" sshpass -p "$CAM_PW" ssh -o StrictHostKeyChecking=no -o ConnectTimeout=8 root@"$CAM1_IP" \
       "$(startup_self_heal_cambox_verify_cmds "$CAMERA_NAME (source, $CAM1_IP) STARTUP-#878")" || true
     for _shr_cn in $(camera_active_secondary_set); do
@@ -1460,7 +1460,7 @@ if [ "${ALL_CAMBOX:-0}" = "1" ]; then
     if cambox_offline_ack_is_acked "$_pfbox"; then _pfacked=1; fi
     if ping -c1 -W2 "$_pfip" >/dev/null 2>&1; then
       # Reachable — but reachable is NOT the same as healthy (#827): a box whose OS/network is up
-      # but whose camera-box.service never leaves e.g. "activating" (a physically-removed grabber
+      # but whose vcapture.service never leaves e.g. "activating" (a physically-removed grabber
       # card, 2026-07-27) must still be excludable via an ack — so the health check now always
       # runs here, and cambox_offline_ack_decide (not a raw ping result) makes the call.
       #
@@ -1488,7 +1488,7 @@ if [ "${ALL_CAMBOX:-0}" = "1" ]; then
         PREFLIGHT_EXCLUDED_CAMS="${PREFLIGHT_EXCLUDED_CAMS:+$PREFLIGHT_EXCLUDED_CAMS }${_pfbox}"
         ;;
       fail)
-        echo "ERROR: [preflight] FAIL: ${_pfbox} (${_pfip}): ${_pfverdict} — ssh in and investigate (systemctl status camera-box; systemctl restart camera-box if needed)." >&2
+        echo "ERROR: [preflight] FAIL: ${_pfbox} (${_pfip}): ${_pfverdict} — ssh in and investigate (systemctl status vcapture; systemctl restart vcapture if needed)." >&2
         exit 1
         ;;
       *)
@@ -1771,12 +1771,12 @@ fi
 # camera's recent journal for that WARN and fail FAST — before burning a doomed 30-minute run —
 # rather than re-deriving the fps math a second time here (single source of truth stays in Rust).
 echo "[0/8] capture-delivery-rate preflight — $CAMERA_NAME must not show a sustained rate defect (#656)"
-# #693: resolve the CURRENT camera-box.service InvocationID first, so the journal read below is
+# #693: resolve the CURRENT vcapture.service InvocationID first, so the journal read below is
 # scoped to THIS process instance only -- a stale WARN from a prior instance (killed by a routine
 # cleanup() restart) must never leak into the lookback window. Empty on failure (older systemd /
 # transient ssh hiccup) -- capture_rate_journalctl_cmd falls back to the unscoped read then.
 CAPTURE_RATE_INVOCATION_ID="$(sshpass -p "$CAM_PW" ssh -o StrictHostKeyChecking=no -o ConnectTimeout=8 root@"$CAM1_IP" \
-  "systemctl show -p InvocationID --value camera-box 2>/dev/null" 2>/dev/null || true)"
+  "systemctl show -p InvocationID --value vcapture 2>/dev/null" 2>/dev/null || true)"
 CAPTURE_RATE_DEFECT_LINE="$(sshpass -p "$CAM_PW" ssh -o StrictHostKeyChecking=no -o ConnectTimeout=8 root@"$CAM1_IP" \
   "$(capture_rate_journalctl_cmd "$CAPTURE_RATE_INVOCATION_ID") | grep -E '$(capture_rate_defect_grep_pattern)' | tail -1" \
   2>/dev/null || true)"
@@ -1840,14 +1840,14 @@ for _lht in $LEG_HEALTH_TARGETS; do
     echo "    skip: cam2 — capture leg excluded from measurement (issue 1170, not in CAMERA_ACTIVE_SET); painter clock/reachability still gated"
     continue
   fi
-  # Resolve THIS box's CURRENT camera-box.service InvocationID so the journal read is scoped to
+  # Resolve THIS box's CURRENT vcapture.service InvocationID so the journal read is scoped to
   # the running instance only (#693 — a killed prior instance's sick lines never leak in). The
   # source reuses the id already resolved by the #656 preflight above.
   if [ "$_lhbox" = "$CAMERA_NAME" ]; then
     _lhinv="$CAPTURE_RATE_INVOCATION_ID"
   else
     _lhinv="$(sshpass -p "$CAM_PW" ssh -o StrictHostKeyChecking=no -o ConnectTimeout=8 root@"$_lhip" \
-      "systemctl show -p InvocationID --value camera-box 2>/dev/null" 2>/dev/null || true)"
+      "systemctl show -p InvocationID --value vcapture 2>/dev/null" 2>/dev/null || true)"
   fi
   _lhout="$(sshpass -p "$CAM_PW" ssh -o StrictHostKeyChecking=no -o ConnectTimeout=8 root@"$_lhip" \
     "$(leg_health_read_all_cmd "$_lhinv" "$LEG_HEALTH_SINCE" "$LEG_HEALTH_NOW" "$LEG_HEALTH_EP_SINCE" "$LEG_HEALTH_NOW")" \
@@ -1942,7 +1942,7 @@ sshpass -p "$CAM_PW" ssh -o StrictHostKeyChecking=no -o ConnectTimeout=8 root@"$
 # Retry/settle budget calibrated from a LIVE measurement (2026-07-14), not guessed: this
 # mechanism's first two real CI exercises both failed cam1 with the ORIGINAL tight budget (a
 # single ~3.5s check, one re-attach, a 2s settle, one more ~3.5s check -- ~13s total after the
-# caller's own upfront `sleep 4`). A direct timed `systemctl restart camera-box` + repeated
+# caller's own upfront `sleep 4`). A direct timed `systemctl restart vcapture` + repeated
 # frozen-camera-gate polling against the SAME "MV NDI cam1" clone (the pre-#761 target)
 # measured genuine recovery at t+11.4s -- inside the OLD budget's margin, but only barely,
 # matching the two real failures. The mid-run [3/8]-area frozen-camera-gate retry loop below
@@ -2129,7 +2129,7 @@ cleanup() {
   # sequential retry (cambox_parallel_retry_failed) no longer has to parse the IP out of the display
   # label -- the interim label->IP coupling #715's mitigation introduced is retired here.
   CAMBOX_PARALLEL_IPS=()
-  # cam1: FORCE-kill the manual #174 burn binary (pkill -9 -f, its own basename) AND any camera-box,
+  # cam1: FORCE-kill the manual #174 burn binary (pkill -9 -f, its own basename) AND any vcapture,
   # remove the deployed test binary, restore the clean deployed service — reliably frees /dev/video0.
   # #626: the pattern MUST be anchored ('camera-box-burn-[a-z0-9]') — a bare 'camera-box-burn-'
   # is a SELF-MATCH: the remote `sh -c "..."` process invoked BY ssh has this exact substring in
@@ -2156,8 +2156,8 @@ cleanup() {
     cambox_parallel_stagger
     timeout -k 5 "$CLEANUP_SSH_TIMEOUT" sshpass -p "$CAM_PW" ssh -o StrictHostKeyChecking=no -o ConnectTimeout=8 root@"$CAM1_IP" \
       "systemctl stop camera-box-burn-${RUN_ID} 2>/dev/null; systemctl reset-failed camera-box-burn-${RUN_ID} 2>/dev/null; \
-       pkill -9 -f 'camera-box-burn-[a-z0-9]' 2>/dev/null; pkill -x camera-box 2>/dev/null; sleep 1; \
-       rm -f /tmp/camera-box-burn-* 2>/dev/null; systemctl restart camera-box 2>/dev/null; true
+       pkill -9 -f 'camera-box-burn-[a-z0-9]' 2>/dev/null; pkill -x vcapture 2>/dev/null; sleep 1; \
+       rm -f /tmp/camera-box-burn-* 2>/dev/null; systemctl restart vcapture 2>/dev/null; true
 $(camera_box_verify_active_cmds "$CAMERA_NAME (source, $CAM1_IP)")"
   ) &
   CAMBOX_PARALLEL_PIDS+=("$!")
@@ -2182,8 +2182,8 @@ $(camera_box_verify_active_cmds "$CAMERA_NAME (source, $CAM1_IP)")"
         cambox_parallel_stagger
         timeout -k 5 "$CLEANUP_SSH_TIMEOUT" sshpass -p "$CAM_PW" ssh -o StrictHostKeyChecking=no -o ConnectTimeout=8 root@"$_cip" \
           "systemctl stop camera-box-burn-${_ccn}-${RUN_ID} 2>/dev/null; systemctl reset-failed camera-box-burn-${_ccn}-${RUN_ID} 2>/dev/null; \
-           pkill -9 -f 'camera-box-burn-[a-z0-9]' 2>/dev/null; pkill -x camera-box 2>/dev/null; sleep 1; \
-           rm -f /tmp/camera-box-burn-* 2>/dev/null; systemctl restart camera-box 2>/dev/null; true
+           pkill -9 -f 'camera-box-burn-[a-z0-9]' 2>/dev/null; pkill -x vcapture 2>/dev/null; sleep 1; \
+           rm -f /tmp/camera-box-burn-* 2>/dev/null; systemctl restart vcapture 2>/dev/null; true
 $(camera_box_verify_active_cmds "$_ccn ($_cip)")"
       ) &
       CAMBOX_PARALLEL_PIDS+=("$!")
@@ -2209,7 +2209,7 @@ systemctl reset-failed camera-box-burn-cam2-${RUN_ID} 2>/dev/null || true
 pkill -9 -f 'camera-box-burn-[a-z0-9]' 2>/dev/null || true
 rm -f /tmp/camera-box-burn-* 2>/dev/null || true
 $(rig_test_dropin_clear_cmds)
-systemctl restart camera-box 2>/dev/null || true
+systemctl restart vcapture 2>/dev/null || true
 $(camera_box_verify_active_cmds "cam2/painter, $PAINTER_IP")
 systemctl start cam2-painter 2>/dev/null || true
 $(cam2_painter_restore_verify_cmds)
@@ -2410,21 +2410,21 @@ fi"
     timeout "$OBS_CLEANUP_TIMEOUT" python3 "$HERE/obs_burn_filter.py" sweep-off --host "$_swbip" 2>&1 \
       | sed "s/^/    [$_swbn burn-sweep] /" || true
   done
-  # #684: FINAL, INDEPENDENT camera-box.service verify -- the LAST thing cleanup() does, for
+  # #684: FINAL, INDEPENDENT vcapture.service verify -- the LAST thing cleanup() does, for
   # EVERY box this run touched (source cam always; cam2/painter always; cam3-4 when
   # ALL_CAMBOX=1). Live incident (2026-07-11): cam1 was found INACTIVE after BOTH the PR #680 and
   # PR #683 "Full-path E2E" gate runs despite the early-cleanup restore above (#675) -- for the
   # cam1 RUN_ID 1573931971 run (#682) the deploy-launched camera-box-burn-1573931971.service
   # itself deactivated cleanly ~11 min after launch (journalctl on cam1: "Started ... 08:46:00" /
   # "Deactivated successfully ... 08:57:10" -- consistent with THIS cleanup() actually having
-  # run), yet camera-box.service was never observed restarting until a human found it down 55 min
+  # run), yet vcapture.service was never observed restarting until a human found it down 55 min
   # later and hand-started it -- something between the early restore and the true end of
   # cleanup() left the source cam down with no trace of a second attempt. This pass is a cheap,
   # IDEMPOTENT camera_box_verify_active_cmds call used STANDALONE (no preceding stop/pkill/rm --
   # nothing here tears anything down): a healthy box costs one quick SSH round trip; a box the
   # early restore missed gets a genuine INDEPENDENT restart attempt + the same loud #675 WARNING
   # if that ALSO fails, so it can never again go undetected until a human stumbles on it later.
-  echo "[cleanup] #684 FINAL camera-box.service verify (every box this run touched, independent of the restore above)"
+  echo "[cleanup] #684 FINAL vcapture.service verify (every box this run touched, independent of the restore above)"
   timeout -k 5 "$CLEANUP_SSH_TIMEOUT" sshpass -p "$CAM_PW" ssh -o StrictHostKeyChecking=no -o ConnectTimeout=8 root@"$CAM1_IP" \
     "$(camera_box_verify_active_cmds "$CAMERA_NAME (source, $CAM1_IP) FINAL")" || true
   if [ "${ALL_CAMBOX:-0}" = "1" ]; then
@@ -2624,21 +2624,21 @@ rig_heartbeat_start "recording-e2e" || echo "WARNING: could not start rig-active
 rig_e2e_marker_set "recording-e2e" || echo "WARNING: could not write rig-in-e2e marker (#353)" >&2
 
 # PROBE_BIN_DIR holds the three probe binaries the harness deploys/runs:
-#   $PROBE_BIN_DIR/camera-box      — PROBE-featured appliance with the #174 cam1 burn
+#   $PROBE_BIN_DIR/vcapture      — PROBE-featured appliance with the #174 cam1 burn
 #   $PROBE_BIN_DIR/frame-probe     — cam2 dual-QR painter
 #   $PROBE_BIN_DIR/recording-verdict — the #186/#198 burn-id contiguity verdict
 # Default: the pinned vstack release (scripts/capture-release.pin, issue 1599), fetched and proven into
 # target/release (the path the gate helpers look in). Nothing is built here.
 # USE_PREBUILT_PROBE_DIR (#133): point at a directory holding another build's probe tools instead. There
-# the PROBE camera-box is named `camera-box-probe` (never confused with the clean production
+# the PROBE camera-box is named `vcapture-probe` (never confused with the clean production
 # camera-box-linux-amd64); the harness copies it to the `camera-box` name it deploys.
 PROBE_BIN_DIR="${PROBE_BIN_DIR:-target/release}"
 if [ -n "${USE_PREBUILT_PROBE_DIR:-}" ]; then
   PROBE_BIN_DIR="$USE_PREBUILT_PROBE_DIR"
   echo "[1/8] USE_PREBUILT_PROBE_DIR=$PROBE_BIN_DIR — using CI-built probe binaries, NO dev1 build (#133)"
-  # Normalise the CI artifact's camera-box-probe → camera-box (the name the deploy uses).
-  if [ ! -x "$PROBE_BIN_DIR/camera-box" ] && [ -f "$PROBE_BIN_DIR/camera-box-probe" ]; then
-    cp "$PROBE_BIN_DIR/camera-box-probe" "$PROBE_BIN_DIR/camera-box"
+  # Normalise the CI artifact's vcapture-probe → camera-box (the name the deploy uses).
+  if [ ! -x "$PROBE_BIN_DIR/vcapture" ] && [ -f "$PROBE_BIN_DIR/vcapture-probe" ]; then
+    cp "$PROBE_BIN_DIR/vcapture-probe" "$PROBE_BIN_DIR/vcapture"
   fi
   for b in camera-box frame-probe recording-verdict frozen-camera-gate render-budget-gate mv-fps-gate av-restart-sync-gate zero-loss-restart-gate; do
     if [ ! -f "$PROBE_BIN_DIR/$b" ]; then
@@ -2650,11 +2650,11 @@ if [ -n "${USE_PREBUILT_PROBE_DIR:-}" ]; then
   done
 else
   echo "[1/8] the pinned capture release $(capture_release_expected "$HERE/..") -> $PROBE_BIN_DIR (issue 1599)"
-  # camera-box-probe carries the #174 capture burn and the jxs codec; the burn is gated at runtime by
+  # vcapture-probe carries the #174 capture burn and the jxs codec; the burn is gated at runtime by
   # CAMERA_BOX_BURN_RUN_ID.
   capture_release_fetch "$HERE/.." probe "$PROBE_BIN_DIR" || exit 1
-  cp -f "$PROBE_BIN_DIR/camera-box-probe" "$PROBE_BIN_DIR/camera-box"
-  capture_release_check_binary "$HERE/.." "$PROBE_BIN_DIR/camera-box" || exit 1
+  cp -f "$PROBE_BIN_DIR/vcapture-probe" "$PROBE_BIN_DIR/vcapture"
+  capture_release_check_binary "$HERE/.." "$PROBE_BIN_DIR/vcapture" || exit 1
 fi
 
 # [1/8] frame-probe (cam2 painter) sha-pin — the PIN that CONFIRMS the [0/8] frame-probe auto-align
@@ -2881,7 +2881,7 @@ stray_session_check_assert "$HERE" "$STRIH" "$STREAM" "the cam1 camera-box deplo
 echo "[2/8] $CAMERA_NAME (${CAM1_IP}) — probe-featured camera-box with the #174 capture BURN (emits NDI w/ $CAMERA_NAME mark, NO grab #179)"
 # #174 + #179: deploy the freshly-built PROBE-featured camera-box (carries the #174 capture
 # burn) to a $CAMERA_NAME-LOCAL /tmp path and launch THAT — NOT the prod
-# /usr/local/bin/camera-box (the clean production binary with no burn). The burn is
+# /usr/local/bin/vcapture (the clean production binary with no burn). The burn is
 # runtime-gated by CAMERA_BOX_BURN_RUN_ID, so it draws the resolved SOURCE camera's own
 # run_id (#24: $SRC_BURN_RUN_ID, matching $CAMERA_NAME) + per-emit frame_id + CAPTURE
 # wall-clock ts into the EMITTED frame, which rides through NDI → strih → stream. #179: the
@@ -2902,7 +2902,7 @@ echo "[2/8] $CAMERA_NAME (${CAM1_IP}) — probe-featured camera-box with the #17
 # USB reset exited it, ~290s before the recording ended). Wrapping it in a transient unit with
 # Restart=on-failure gives the self-heal's own respawn expectation a REAL systemd unit to hold —
 # no change to capture_rate_selfheal.rs itself, the ad-hoc test deploy now behaves exactly like
-# the production camera-box.service it's standing in for. cleanup() stops this unit explicitly
+# the production vcapture.service it's standing in for. cleanup() stops this unit explicitly
 # (an explicit `systemctl stop` is never followed by an automatic restart) before the belt-and-
 # suspenders pkill, so a stopped test can never leave a unit trying to respawn.
 # #894: StartLimitIntervalSec=0 disables systemd's default 5-in-10s restart-burst limit. Without
@@ -2924,10 +2924,10 @@ CAM1_BURN_UNIT="camera-box-burn-${RUN_ID}"
 sshpass -p "$CAM_PW" ssh -o StrictHostKeyChecking=no -o ConnectTimeout=8 root@"$CAM1_IP" \
   "$(tmp_burn_sweep_stale_cmds)" 2>/dev/null || true
 sshpass -p "$CAM_PW" scp -o StrictHostKeyChecking=no \
-  "$PROBE_BIN_DIR"/camera-box root@"$CAM1_IP":"$CAM1_BURN_BIN"
+  "$PROBE_BIN_DIR"/vcapture root@"$CAM1_IP":"$CAM1_BURN_BIN"
 sshpass -p "$CAM_PW" ssh -o StrictHostKeyChecking=no root@"$CAM1_IP" \
   "$(camera_box_deadman_arm_cmds "$CAMERA_BOX_DEADMAN_FIRST_FIRE_MIN") \
-   systemctl stop camera-box; pkill -x camera-box 2>/dev/null; \
+   systemctl stop vcapture; pkill -x vcapture 2>/dev/null; \
    chmod +x $CAM1_BURN_BIN; \
    $(v4l2_neutral_resolve_node_cmd) \
    i=0; while fuser -s \$V4L2_NEUTRAL_NODE 2>/dev/null && [ \$i -lt 30 ]; do sleep 0.5; i=\$((i+1)); done; \
@@ -3018,11 +3018,11 @@ if [ "${ALL_CAMBOX:-0}" = "1" ]; then
     sshpass -p "$CAM_PW" ssh -o StrictHostKeyChecking=no -o ConnectTimeout=8 root@"$_cip" \
       "$(tmp_burn_sweep_stale_cmds)" 2>/dev/null || true
     sshpass -p "$CAM_PW" scp -o StrictHostKeyChecking=no \
-      "$PROBE_BIN_DIR"/camera-box root@"$_cip":"$_cbin"
+      "$PROBE_BIN_DIR"/vcapture root@"$_cip":"$_cbin"
     sshpass -p "$CAM_PW" ssh -o StrictHostKeyChecking=no root@"$_cip" \
       "systemctl stop cam2-painter 2>/dev/null || true; \
        $(camera_box_deadman_arm_cmds "$CAMERA_BOX_DEADMAN_FIRST_FIRE_MIN") \
-       systemctl stop camera-box; pkill -x camera-box 2>/dev/null; \
+       systemctl stop vcapture; pkill -x vcapture 2>/dev/null; \
        chmod +x $_cbin; \
        $(v4l2_neutral_resolve_node_cmd) \
        i=0; while fuser -s \$V4L2_NEUTRAL_NODE 2>/dev/null && [ \$i -lt 30 ]; do sleep 0.5; i=\$((i+1)); done; \
@@ -3110,7 +3110,7 @@ else
   # #772: this arm ALSO stops the production camera-box on cam2 (single-camera mode) -- so arm the
   # camera-box dead-man here too, before that stop.
   _cam2_prep="$(cam2_painter_deadman_arm_cmds)
-systemctl stop cam2-painter 2>/dev/null || true; $(camera_box_deadman_arm_cmds "$CAMERA_BOX_DEADMAN_FIRST_FIRE_MIN") systemctl stop camera-box; pkill -x camera-box 2>/dev/null; rm -f /tmp/painter.csv;"
+systemctl stop cam2-painter 2>/dev/null || true; $(camera_box_deadman_arm_cmds "$CAMERA_BOX_DEADMAN_FIRST_FIRE_MIN") systemctl stop vcapture; pkill -x vcapture 2>/dev/null; rm -f /tmp/painter.csv;"
 fi
 # #734: unconditionally kill any PRE-EXISTING frame-probe on cam2 and VERIFY it is actually dead
 # (not merely "started a kill") BEFORE waiting for /dev/fb0 / launching this run's own painter. A
@@ -4013,7 +4013,7 @@ if [ "${AV_RESTART_GATE:-0}" = "1" ]; then
       "$(cam2_painter_deadman_arm_cmds)
        systemctl stop cam2-painter 2>/dev/null || true; \
        $(camera_box_deadman_arm_cmds "$CAMERA_BOX_DEADMAN_FIRST_FIRE_MIN") \
-       systemctl stop camera-box; pkill -x camera-box 2>/dev/null; pkill -x frame-probe 2>/dev/null || true; \
+       systemctl stop vcapture; pkill -x vcapture 2>/dev/null; pkill -x frame-probe 2>/dev/null || true; \
        rm -f /tmp/av-restart-markers.csv; \
        i=0; while fuser -s /dev/fb0 2>/dev/null && [ \$i -lt 30 ]; do sleep 0.5; i=\$((i+1)); done; \
        (nohup /tmp/frame-probe --paint-only --dual-qr --paint-fps $PAINT_FPS --qr-size $QR_SIZE \
@@ -5010,10 +5010,10 @@ fi
 # (fired via EITHER the #656 jitter band OR the #717 sustained band), PLUS the issue-945
 # capture-wedge (exit 79) and issue-944 emit-freeze (exit 81) watchdog CRITICAL lines -- so all
 # three are caught by ONE scan rather than three parallel greps. Read from BOTH sources: (a) the
-# box's journald window, scoped to the EXACT recording window via its CURRENT camera-box.service
+# box's journald window, scoped to the EXACT recording window via its CURRENT vcapture.service
 # InvocationID (re-resolved here -- the [2/8] redeploy restarts camera-box, same #693/#705
 # discipline), AND (b) the burn instance's OWN log (issue 910: during an E2E burn the harness
-# stops camera-box.service and runs the source/secondary capture as a transient systemd-run unit
+# stops vcapture.service and runs the source/secondary capture as a transient systemd-run unit
 # logging to /tmp/cbox-burn*.log, so journald is STRUCTURALLY blind to the recording window --
 # mirroring the issue-992 capture-rate burn-log read). Swept across EVERY active camera. Detected
 # events are printed loudly NOW (never only in post-hoc forensics) and threaded into
@@ -5026,7 +5026,7 @@ RESTART_EVENTS=()
 _restart_event_scan() {  # camname ip burnlog
   local _scn="$1" _sip="$2" _sblog="$3" _sinv _sjournal _sburn _scombined _sline _skind _sns _sfound=0
   _sinv="$(sshpass -p "$CAM_PW" ssh -o StrictHostKeyChecking=no -o ConnectTimeout=8 root@"$_sip" \
-    "systemctl show -p InvocationID --value camera-box 2>/dev/null" 2>/dev/null || true)"
+    "systemctl show -p InvocationID --value vcapture 2>/dev/null" 2>/dev/null || true)"
   _sjournal="$(sshpass -p "$CAM_PW" ssh -o StrictHostKeyChecking=no -o ConnectTimeout=8 root@"$_sip" \
     "$(self_heal_reset_window_journalctl_cmd "$_sinv" "$CAPTURE_RATE_WINDOW_START_EPOCH" "$CAPTURE_RATE_WINDOW_END_EPOCH")" \
     2>/dev/null || true)"
@@ -5034,7 +5034,7 @@ _restart_event_scan() {  # camname ip burnlog
     "$(restart_event_burn_log_grep_cmd "$_sblog")" \
     2>/dev/null || true)"
   # KIND:EPOCH_NS from journald AND the burn-instance log (issue 910). During a real E2E burn the
-  # two sources are effectively mutually exclusive (camera-box.service is stopped, so journald is
+  # two sources are effectively mutually exclusive (vcapture.service is stopped, so journald is
   # blind and only the burn log yields events); the `sort -u` is a defensive dedup for the edge
   # case where the unit genuinely runs and both sources happen to observe the same event.
   _scombined="$( { restart_events_from_journal_output "$_sjournal"; restart_events_from_burn_log_output "$_sburn"; } | sort -u )"
@@ -5087,7 +5087,7 @@ fi
 # is confirmed to RECUR mid-session (PR #704's own real-verdict CI run: cam1's own
 # recurrence_heal_count=30 at the time of that incident), so a clean preflight does not
 # guarantee the recording stayed clean for its whole duration. Re-resolve the CURRENT
-# camera-box.service InvocationID here -- NOT the stale $CAPTURE_RATE_INVOCATION_ID the [0/8]
+# vcapture.service InvocationID here -- NOT the stale $CAPTURE_RATE_INVOCATION_ID the [0/8]
 # preflight resolved: [2/8] (which already ran by this point) redeploys + restarts camera-box,
 # so that id names a KILLED prior process instance and a query scoped to it would silently see
 # NOTHING that happened during the actual recording. Re-query the SAME #656 journal signal,
@@ -5115,7 +5115,7 @@ fi
 # masked by `tail -1` landing on the sustained line instead), at BOTH call sites below.
 echo "[7b/8] capture-delivery-rate POST-recording check — $CAMERA_NAME must not have recurred a #656/#663/#971 HARD defect during the recording (checked via BOTH journald AND the burn instance's own log); #717 SUSTAINED band is measured too but is REPORT-ONLY by design (issue 909 -- absorbed by the genlock decimation gate) and never fails this gate (#705/#992)"
 CAPTURE_RATE_WINDOW_INVOCATION_ID="$(sshpass -p "$CAM_PW" ssh -o StrictHostKeyChecking=no -o ConnectTimeout=8 root@"$CAM1_IP" \
-  "systemctl show -p InvocationID --value camera-box 2>/dev/null" 2>/dev/null || true)"
+  "systemctl show -p InvocationID --value vcapture 2>/dev/null" 2>/dev/null || true)"
 CAPTURE_RATE_RECURRENCE_LINE="$(sshpass -p "$CAM_PW" ssh -o StrictHostKeyChecking=no -o ConnectTimeout=8 root@"$CAM1_IP" \
   "$(capture_rate_window_journalctl_cmd "$CAPTURE_RATE_WINDOW_INVOCATION_ID" "$CAPTURE_RATE_WINDOW_START_EPOCH" "$CAPTURE_RATE_WINDOW_END_EPOCH") | grep -E '$(capture_rate_defect_grep_pattern_hard)' | tail -1" \
   2>/dev/null || true)"
@@ -5133,10 +5133,10 @@ if [ -n "$CAPTURE_RATE_WINDOW_SUSTAINED_LINE" ]; then
   echo "$(capture_rate_sustained_band_warn_message "$CAMERA_NAME" "$CAPTURE_RATE_WINDOW_SUSTAINED_LINE")"
 fi
 # (#992) journald is BLIND to the actual E2E burn instance: the deploy step above
-# unconditionally does `systemctl stop camera-box` and launches $CAMERA_NAME's capture as a
+# unconditionally does `systemctl stop vcapture` and launches $CAMERA_NAME's capture as a
 # TRANSIENT systemd-run unit whose stdout/stderr are redirected DIRECTLY to /tmp/cbox-burn.log
 # (--property=StandardOutput=append:.../StandardError=append:...) -- never through journald at
-# all. A clean journald read above therefore only proves the (killed) camera-box.service
+# all. A clean journald read above therefore only proves the (killed) vcapture.service
 # process instance was clean before the stop; it says NOTHING about what actually ran during
 # this recording. Read the burn instance's own log file directly -- no epoch window needed here
 # (unlike the journalctl read above): the deploy step already does `rm -f /tmp/cbox-burn.log`
@@ -5178,7 +5178,7 @@ echo "    ok: no capture-rate defect recurrence in $CAMERA_NAME's journal during
 _capture_rate_secondary_scan() {  # camname ip burnlog
   local _cn="$1" _cip="$2" _cblog="$3" _cinv _cline
   _cinv="$(sshpass -p "$CAM_PW" ssh -o StrictHostKeyChecking=no -o ConnectTimeout=8 root@"$_cip" \
-    "systemctl show -p InvocationID --value camera-box 2>/dev/null" 2>/dev/null || true)"
+    "systemctl show -p InvocationID --value vcapture 2>/dev/null" 2>/dev/null || true)"
   # journald window, HARD band -> report-only WARN
   _cline="$(sshpass -p "$CAM_PW" ssh -o StrictHostKeyChecking=no -o ConnectTimeout=8 root@"$_cip" \
     "$(capture_rate_window_journalctl_cmd "$_cinv" "$CAPTURE_RATE_WINDOW_START_EPOCH" "$CAPTURE_RATE_WINDOW_END_EPOCH") | grep -E '$(capture_rate_defect_grep_pattern_hard)' | tail -1" \
@@ -5262,8 +5262,8 @@ sshpass -p "$CAM_PW" ssh -o StrictHostKeyChecking=no root@"$PAINTER_IP" "pkill -
 # 'camera-box-burn-' self-matches the invoking remote shell's own cmdline and kills it before
 # the rest of the command runs.
 sshpass -p "$CAM_PW" ssh -o StrictHostKeyChecking=no root@"$CAM1_IP" \
-  "pkill -INT -f 'camera-box-burn-[0-9]' 2>/dev/null; pkill -INT -x camera-box 2>/dev/null; \
-   sleep 3; pkill -9 -f 'camera-box-burn-[0-9]' 2>/dev/null; pkill -9 -x camera-box 2>/dev/null; true"
+  "pkill -INT -f 'camera-box-burn-[0-9]' 2>/dev/null; pkill -INT -x vcapture 2>/dev/null; \
+   sleep 3; pkill -9 -f 'camera-box-burn-[0-9]' 2>/dev/null; pkill -9 -x vcapture 2>/dev/null; true"
 
 # Download the cam2 painter ground-truth CSV (tick,gen_ts_ns) for the honest cam→strih
 # optical assessment. (cam2→cam1 latency no longer needs it — #179 reads cam2's paint-ts

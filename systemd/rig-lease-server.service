@@ -4,7 +4,7 @@ Documentation=https://github.com/zbynekdrlik/camera-box
 # No ordering on network-online.target: dev1's user manager reads it as LoadState=not-found (a user
 # manager cannot see system targets, checked 7.10.2026), so it only looked like one.
 
-# Bound any runaway restart storm (mirrors camera-box.service #828 / bkshading-relay.service).
+# Bound any runaway restart storm (mirrors vcapture.service #828 / bkshading-relay.service).
 # StartLimit* are UNIT-level directives (placing them in [Service] silently no-ops).
 StartLimitIntervalSec=300
 StartLimitBurst=20

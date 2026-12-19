@@ -3,8 +3,8 @@
 //! crate is never built here).
 //!
 //! A pin bump fails here until `tests/fixtures/intercom_pinned/` is refreshed from the new release and
-//! every contract below holds at it. `vstack:cambox/src/drm_output_audio_match.rs`
-//! and the hub's file are deliberately two copies.
+//! every contract below holds at it. (Since v1.9.68 the hub has no HDMI audio leg, so it no longer
+//! carries a copy of `vstack:cambox/src/drm_output_audio_match.rs`; intercom#85.)
 
 use std::path::{Path, PathBuf};
 
@@ -95,23 +95,6 @@ fn the_pinned_copy_is_the_tags_routing_files_and_unit() {
         read(&fix.join("intercom-hub.service")),
         "the unit"
     );
-}
-
-/// The hub's copy adds a 3-line doc note saying it is a copy; everything else is the same rule. The C
-/// twin, its parity test and the fixtures stay here, so a rule change lands in both repositories.
-#[test]
-fn the_hubs_copy_of_the_audio_match_rule_equals_ours() {
-    let hub = read(&checkout().join("hub/src/drm_output_audio_match.rs"));
-    let ours = vstack::cambox("src/drm_output_audio_match.rs");
-    let note = "//! The hub's copy (intercom#1).";
-    let start = hub.find(note).expect("the hub's copy note");
-    let end = start
-        + hub[start..]
-            .find("//!\n")
-            .expect("the note's blank doc line")
-        + 4;
-    let stripped = format!("{}{}", &hub[..start], &hub[end..]);
-    assert_eq!(stripped, ours);
 }
 
 /// The other half of `test_our_side_of_the_turn_credential_contract` (the pytest): the file name, path

@@ -59,6 +59,15 @@ fn assets() -> Vec<(&'static str, String)> {
             "TALLY_FIRMWARE_ESP32S3_OTA_BIN_SHA256",
             "tally-firmware-esp32s3-ota.bin".into(),
         ),
+        // tally v0.1.3 (PP's ESP32-C3 lights, tally#2): one more board, two more images
+        (
+            "TALLY_FIRMWARE_ESP32C3_BIN_SHA256",
+            "tally-firmware-esp32c3.bin".into(),
+        ),
+        (
+            "TALLY_FIRMWARE_ESP32C3_OTA_BIN_SHA256",
+            "tally-firmware-esp32c3-ota.bin".into(),
+        ),
     ]
 }
 

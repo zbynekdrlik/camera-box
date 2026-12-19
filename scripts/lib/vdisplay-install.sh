@@ -454,7 +454,7 @@ case "$_vd_mode" in
   *) fail "the root mount of $_vd_box reads neither rw nor ro (findmnt -no OPTIONS /): refused -- nothing was written" ;;
 esac
 RW_ROOT="$_vd_mode"
-[ ! -e "$_vd_root/etc/systemd/system/camera-box.service" ] \
+[ ! -e "$_vd_root/etc/systemd/system/vcapture.service" ] \
   || fail "$_vd_box is a camera box: its HDMI and its cores have their own program, install it by name (--box cam5) -- nothing was written"
 _vd_arch="$(uname -m)"
 [ "$_vd_arch" = x86_64 ] || fail "$_vd_box is $_vd_arch: the pinned asset $_vd_asset runs on x86_64 only -- nothing was written"

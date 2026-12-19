@@ -92,8 +92,8 @@ def _deploy_with_relay(tmp_path, args, relay_live=_OLD_RELAY, relay_active=False
     st = box["state"]
     fs = st / "fs" / "usr" / "local" / "bin"
     fs.mkdir(parents=True)
-    (fs / "camera-box").write_bytes(_OLD_CAMERA_BOX)
-    (fs / "camera-box").chmod(0o755)
+    (fs / "vcapture").write_bytes(_OLD_CAMERA_BOX)
+    (fs / "vcapture").chmod(0o755)
     if relay_live is not None:
         (fs / "bkshading-relay").write_bytes(relay_live)
         (fs / "bkshading-relay").chmod(0o755)
@@ -133,7 +133,7 @@ def test_fleet_upgrade_swaps_an_old_relay_to_the_pin_and_names_both_versions(tmp
     calls = log(box)
     assert proc.returncode == 0, out + "\n".join(calls)
     assert _live(box, "bkshading-relay").read_bytes() == rl.read_bytes(), out
-    assert _live(box, "camera-box").read_bytes() == cb.read_bytes(), out
+    assert _live(box, "vcapture").read_bytes() == cb.read_bytes(), out
     # the relay swap is bkshading-deploy-relay.sh's own (staged copy + atomic mv + verified close)
     assert "[bkshading-deploy-relay]" in out, out
     assert any("mv -f /usr/local/bin/bkshading-relay.deploy." in c for c in calls), "\n".join(calls)
@@ -198,7 +198,7 @@ def test_a_relay_refused_by_a_foreign_rig_lease_is_named_and_camera_box_still_al
     assert proc.returncode == 1, out
     assert f"{_CAM}-relay(rig lease held" in out, out
     assert _live(box, "bkshading-relay").read_bytes() == _OLD_RELAY
-    assert _live(box, "camera-box").read_bytes() == _camera_box_artifact(tmp_path).read_bytes()
+    assert _live(box, "vcapture").read_bytes() == _camera_box_artifact(tmp_path).read_bytes()
 
 
 def test_the_callers_own_rig_lease_lets_the_relay_deploy_through(tmp_path):
@@ -240,7 +240,7 @@ def _fake_gh(tmp_path, cb, rl):
         "    dir=''; name=''\n"
         "    while [ $# -gt 0 ]; do case \"$1\" in --dir) dir=$2; shift 2;; -n) name=$2; shift 2;; *) shift;; esac; done\n"
         "    mkdir -p \"$dir\"\n"
-        f"    if [ \"$name\" = camera-box-linux-amd64 ]; then cp '{cb}' \"$dir/camera-box\"; "
+        f"    if [ \"$name\" = camera-box-linux-amd64 ]; then cp '{cb}' \"$dir/vcapture\"; "
         f"elif [ \"$name\" = bkshading-linux-amd64 ]; then cp '{rl}' \"$dir/bkshading-relay\"; else exit 1; fi ;;\n"
         "  *) exit 1 ;;\n"
         "esac\n")
@@ -421,7 +421,7 @@ def test_a_ci_run_deploy_takes_the_pinned_relay_never_the_runs(tmp_path):
         "  'run download')\n"
         "    dir=''\n"
         "    while [ $# -gt 0 ]; do case \"$1\" in --dir) dir=$2; shift 2;; *) shift;; esac; done\n"
-        f"    mkdir -p \"$dir\"; cp '{cb}' \"$dir/camera-box\" ;;\n"
+        f"    mkdir -p \"$dir\"; cp '{cb}' \"$dir/vcapture\" ;;\n"
         "  *) exit 1 ;;\n"
         "esac\n")
     (d / "gh").chmod(0o755)

@@ -56,7 +56,7 @@ def test_checkout_programs_parses_prefixes_and_ignores_interpreters():
         "ExecStartPre=-%h/devel/camera-box/scripts/a.sh --x",
         "ExecStart=%h/devel/camera-box/scripts/b.sh",
         "ExecStart=/usr/bin/python3 %h/devel/camera-box/scripts/c.py",
-        "ExecStopPost=/usr/local/bin/camera-box",
+        "ExecStopPost=/usr/local/bin/vcapture",
         "# ExecStart=%h/devel/camera-box/scripts/commented.sh",
     ])
     assert checkout_programs(unit) == ["scripts/a.sh", "scripts/b.sh"]

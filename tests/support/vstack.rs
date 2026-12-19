@@ -61,7 +61,7 @@ pub fn read(rel: &str) -> String {
 
 /// The text of a file of the capture program's crate (`cambox/` in vstack), e.g. `src/run.rs`.
 pub fn cambox(rel: &str) -> String {
-    read_path(&root(CAPTURE).join("cambox").join(rel))
+    read_path(&root(CAPTURE).join("vcapture").join(rel))
 }
 
 /// A path inside the tag the strih OBS build links.

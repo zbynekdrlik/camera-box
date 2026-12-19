@@ -29,10 +29,7 @@ fn unit_nices(text: &str) -> Vec<i32> {
 #[test]
 fn the_painter_runs_below_both_copies_of_the_camera_box_unit_nice() {
     for (file, text) in [
-        (
-            "systemd/camera-box.service",
-            repo("systemd/camera-box.service"),
-        ),
+        ("systemd/vcapture.service", repo("systemd/vcapture.service")),
         ("scripts/setup-device.sh", repo("scripts/setup-device.sh")),
     ] {
         let nices = unit_nices(&text);

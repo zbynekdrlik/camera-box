@@ -96,10 +96,11 @@ def test_the_wanted_copy_is_the_pinned_release_cambox_tally_and_its_unit(tmp_pat
     assert r.stdout.split()[:3] == [sha(p), sha(u), sha(c)] and len(r.stdout.split()) == 4
 
 
-WANT = "3 v9.9.9 " + " ".join(c * 64 for c in "abcd")
+# one sha per image (5 since tally v0.1.3), then the manifest
+WANT = "3 v9.9.9 " + " ".join(c * 64 for c in "abcdef")
 GOOD = ("SHA cafe\nUNITSHA beef\nENABLED enabled\nACTIVE active\nFWVER 3\n"
-        + "".join("FWSHA %s %s\n" % (img, c * 64) for img, c in zip(IMAGES, "abc"))
-        + "FWMANIFEST " + "d" * 64 + "\nCONF 600:root\n")
+        + "".join("FWSHA %s %s\n" % (img, c * 64) for img, c in zip(IMAGES, "abcde"))
+        + "FWMANIFEST " + "f" * 64 + "\nCONF 600:root\n")
 
 
 def test_verdict_grades_the_firmware_only_when_asked():
@@ -109,7 +110,7 @@ def test_verdict_grades_the_firmware_only_when_asked():
     assert v(GOOD) == "ok"
     assert v(GOOD.replace("FWVER 3", "FWVER 2"), WANT) == "tally firmware v2 installed, the tally pin v9.9.9 carries v3"
     assert "want 600:root" in v(GOOD.replace("CONF 600:root", "CONF 644:root"), WANT)
-    assert "is not the pinned release's" in v(GOOD.replace("FWMANIFEST " + "d" * 64, "FWMANIFEST " + "e" * 64), WANT)
+    assert "is not the pinned release's" in v(GOOD.replace("FWMANIFEST " + "f" * 64, "FWMANIFEST " + "9" * 64), WANT)
     assert "is not the pinned image" in v(GOOD.replace("b" * 64, "f" * 64), WANT)
     assert v(GOOD.replace("FWVER 3", "FWVER none")) == "ok"  # the 2-argument call ignores it
     assert "is-active" in v(GOOD.replace("ACTIVE active", "ACTIVE failed"), WANT)

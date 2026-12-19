@@ -16,6 +16,7 @@ for the read-back that serves vdisplay status JSON from a sequence.
 """
 import hashlib
 import json
+import re
 import os
 import shutil
 import subprocess
@@ -480,8 +481,15 @@ class Cli:
         scripts = self.tree / "scripts"
         scripts.mkdir(parents=True)
         for entry in (REPO / "scripts").iterdir():
-            if entry.name not in ("vdisplay-release.pin", "mediabox-net.sh", "mediabox-dante-filter.sh"):
+            if entry.name not in ("vdisplay-release.pin", "mediabox-net.sh", "mediabox-dante-filter.sh",
+                                  "vdisplay-screens.txt"):
                 (scripts / entry.name).symlink_to(entry)
+        # the declared-off rule keeps its test box: besiedka's committed row with its sound off (the real row plays
+        # the NDI sound since 18.12.2026; tests/python/test_vdisplay_install_1598.py pins that row on its own)
+        rows = (REPO / "scripts" / "vdisplay-screens.txt").read_text()
+        rows = re.sub(r"^(mediabox-besiedka-snv \| [^|]+\| [^|]+\| )[^|]+\|", r"\1off |", rows, flags=re.M)
+        assert "mediabox-besiedka-snv | HDMI-A-1 | STRIH-SNV (2ME PGM) | off |" in rows
+        (scripts / "vdisplay-screens.txt").write_text(rows)
         # the network verify is its own program over its own ssh (test_mediabox_net_1598.py runs the real one)
         (scripts / "mediabox-net.sh").write_text(
             '#!/bin/bash\necho "$* pw=${BOX_PW:-}" >>"$FAKE_DIR/net-calls"\nexit "${FAKE_NET_RC:-0}"\n')

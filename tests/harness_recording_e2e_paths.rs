@@ -1783,7 +1783,7 @@ fn recording_e2e_cam2_deploy_stops_the_permanent_painter_service_before_launchin
     //
     // The slice is BOUNDED to the loop's own `done` (the first one after the header — this loop
     // has no nested loop of its own) — NOT left open to end-of-file. recording-e2e.sh contains
-    // near-identical "systemctl stop cam2-painter" / "systemctl stop camera-box; pkill -x
+    // near-identical "systemctl stop cam2-painter" / "systemctl stop vcapture; pkill -x
     // camera-box" text elsewhere (the plain single-camera [3/8] painter launch, and the
     // unrelated av_restart_record_and_emit_plan() helper) — an unbounded slice would let those
     // LATER occurrences silently satisfy these assertions even if the real [2b/8] loop body were
@@ -1800,7 +1800,7 @@ fn recording_e2e_cam2_deploy_stops_the_permanent_painter_service_before_launchin
         .find("systemctl stop cam2-painter")
         .expect("#312/#440: the [2b/8] loop must stop the PERMANENT cam2-painter.service");
     let stop_camerabox_pos = loop_body
-        .find("systemctl stop camera-box; pkill -x camera-box")
+        .find("systemctl stop vcapture; pkill -x vcapture")
         .expect("#312: the [2b/8] loop must stop/replace the deployed camera-box service");
     assert!(
         stop_painter_pos < stop_camerabox_pos,

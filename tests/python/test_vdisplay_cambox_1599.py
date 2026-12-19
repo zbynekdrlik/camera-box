@@ -31,7 +31,7 @@ BIN = "usr/local/bin/vdisplay"
 UNIT = "etc/systemd/system/vdisplay.service"
 DROPIN = "etc/systemd/system/vdisplay.service.d/camera-box-cambox.conf"
 CONFIG = "etc/vstack/vdisplay.json"
-OWNER = "etc/systemd/system/camera-box.service.d/zzz-vdisplay-owns-hdmi.conf"
+OWNER = "etc/systemd/system/vcapture.service.d/zzz-vdisplay-owns-hdmi.conf"
 FILES = (BIN, UNIT, DROPIN, CONFIG, OWNER)
 STATE_UNIT = "etc/systemd/system/cambox-state.service"
 RUN = "run/vdisplay/vdisplay.json"
@@ -55,8 +55,8 @@ case "$1" in
     n=$(($(cat "$s/pids" 2>/dev/null || echo 4000) + 1)); echo "$n" >"$s/pids"; echo "$n" >"$s/pid-$u"
     mkdir -p "$r/proc/$n/task/$n"
     case "$u" in
-      camera-box.service)
-        { printf 'PATH=/usr/bin\0'; [ ! -e "$r/etc/systemd/system/camera-box.service.d/zzz-vdisplay-owns-hdmi.conf" ] || [ -n "$FAKE_DEAF_CAMERA_BOX" ] || printf 'CAMERA_BOX_NO_DISPLAY=1\0'; } >"$r/proc/$n/environ"
+      vcapture.service)
+        { printf 'PATH=/usr/bin\0'; [ ! -e "$r/etc/systemd/system/vcapture.service.d/zzz-vdisplay-owns-hdmi.conf" ] || [ -n "$FAKE_DEAF_CAMERA_BOX" ] || printf 'CAMERA_BOX_NO_DISPLAY=1\0'; } >"$r/proc/$n/environ"
         [ -z "$FAKE_CAMERA_BOX_DIES" ] || rm -f "$s/active-$u" ;;
       vdisplay.service)
         mkdir -p "$r/run/vdisplay"; [ -s "$r/run/vdisplay/vdisplay.json" ] || cp "$r/etc/vstack/vdisplay.json" "$r/run/vdisplay/vdisplay.json"
@@ -119,8 +119,8 @@ def _box(tmp_path, root="ro"):
     (ndi / "libndi.so.6").symlink_to("libndi.so.6.3.2")
     st = box["state"]
     (st / "active-avahi-daemon.service").write_text("active\n")
-    (st / "active-camera-box.service").write_text("active\n")
-    (st / "pid-camera-box.service").write_text("3000\n")
+    (st / "active-vcapture.service").write_text("active\n")
+    (st / "pid-vcapture.service").write_text("3000\n")
     (root_dir / "proc/3000").mkdir()
     (root_dir / "proc/3000/environ").write_bytes(b"PATH=/usr/bin\0")
     _api(box)
@@ -192,7 +192,7 @@ def test_one_window_then_camera_box_gives_the_hdmi_up_then_vdisplay_starts(tmp_p
     log = fk.log(box)
     rw, ro = fk.index(log, "mount -o remount,rw"), fk.index(log, "mount -o remount,ro")
     reload_, cam, vd = (fk.index(log, f"systemctl {x}") for x in
-                        ("daemon-reload", "restart camera-box.service", "start vdisplay.service"))
+                        ("daemon-reload", "restart vcapture.service", "start vdisplay.service"))
     assert rw < fk.index(log, "systemctl enable vdisplay.service") < ro < reload_ < cam < vd
     assert sum("remount,rw" in x for x in log) == 1 and fk.root(box) == "ro" and fk.starts_on_rw(log) == []
     root = box["root"]
@@ -281,7 +281,7 @@ def test_a_new_binary_stops_vdisplay_first_and_never_restarts_the_capture(tmp_pa
     assert "RESULT-BOX: changed=vdisplay\n" in r.stdout, r.stdout + r.stderr
     log = fk.log(box)
     assert fk.index(log, "systemctl stop vdisplay.service") < fk.index(log, "mount -o remount,rw")
-    assert not [x for x in log if "restart camera-box" in x], "its process has no display already"
+    assert not [x for x in log if "restart vcapture" in x], "its process has no display already"
 
 
 def test_audio_auto_is_the_connectors_own_hdmi_pcm(tmp_path):
@@ -329,7 +329,7 @@ def _file(rel, text):
     (_flag("enabled-cam2-painter.service"), {}, "cam2-painter"),
     (_flag("active-cam2-painter.service"), {}, "cam2-painter"),
     (_flag("frame-probe"), {}, "frame-probe"),
-    (lambda b: (b["state"] / "active-camera-box.service").unlink(), {}, "camera-box.service"),
+    (lambda b: (b["state"] / "active-vcapture.service").unlink(), {}, "vcapture.service"),
     (lambda b: (b["state"] / "active-avahi-daemon.service").unlink(), {}, "avahi"),
     (lambda b: (b["state"] / "root").write_text("rw\n"), {}, "read-only"),
     (_file("sys/devices/system/cpu/isolated", "\n"), {}, "isolated"),
@@ -387,11 +387,11 @@ def test_a_run_that_died_after_its_window_is_finished_by_the_next_one(tmp_path):
     box = _installed(tmp_path)
     (box["state"] / "active-vdisplay.service").unlink()
     (box["state"] / "needs-reload").write_text("yes\n")
-    (box["root"] / "proc" / (box["state"] / "pid-camera-box.service").read_text().strip() / "environ").write_bytes(b"A=1\0")
+    (box["root"] / "proc" / (box["state"] / "pid-vcapture.service").read_text().strip() / "environ").write_bytes(b"A=1\0")
     r = _on(tmp_path, box)
     assert r.returncode == 0 and "changed=none" not in r.stdout, r.stdout + r.stderr
     log = fk.log(box)
-    assert fk.index(log, "systemctl daemon-reload") < fk.index(log, "systemctl restart camera-box") < fk.index(log, "systemctl start vdisplay")
+    assert fk.index(log, "systemctl daemon-reload") < fk.index(log, "systemctl restart vcapture") < fk.index(log, "systemctl start vdisplay")
     assert not [x for x in log if x.startswith("mount")]
 
 
@@ -412,9 +412,9 @@ def test_switching_back_restores_the_box_exactly(tmp_path):
     log = fk.log(box)
     stop, rw = fk.index(log, "systemctl stop vdisplay.service"), fk.index(log, "mount -o remount,rw")
     dis, ro = fk.index(log, "systemctl disable vdisplay.service"), fk.index(log, "mount -o remount,ro")
-    assert stop < rw < dis < ro < fk.index(log, "systemctl daemon-reload") < fk.index(log, "systemctl restart camera-box")
+    assert stop < rw < dis < ro < fk.index(log, "systemctl daemon-reload") < fk.index(log, "systemctl restart vcapture")
     assert fk.root(box) == "ro" and fk.starts_on_rw(log) == []
-    pid = (box["state"] / "pid-camera-box.service").read_text().strip()
+    pid = (box["state"] / "pid-vcapture.service").read_text().strip()
     assert b"NO_DISPLAY" not in (box["root"] / "proc" / pid / "environ").read_bytes(), "the preview is back"
     (box["state"] / "log").write_text("")
     r = _off(box)
@@ -427,7 +427,7 @@ def test_a_switch_back_that_died_before_the_restart_is_finished(tmp_path):
     assert r.returncode == 1 and not (box["root"] / OWNER).exists()
     r = _off(box)
     assert r.returncode == 0 and "changed=" in r.stdout and "changed=none" not in r.stdout, r.stdout + r.stderr
-    assert [x for x in fk.log(box) if "restart camera-box" in x]
+    assert [x for x in fk.log(box) if "restart vcapture" in x]
 
 
 def test_a_box_that_never_had_vdisplay_is_not_touched(tmp_path):
@@ -457,7 +457,7 @@ def _cut(box, program, at, how):
         shutil.move(box["stub"] / "mount", box["state"] / "mount.real")
     _stub(box, "mount", '#!/bin/bash\n"$FAKE_STATE/mount.real" "$@" || exit $?\ncase "$*" in *remount,rw*) ;; *) exit 0 ;; esac\n'
           + GATE % ("window", real_sleep) + "exit 0\n")
-    _stub(box, "systemctl", SYSTEMCTL.replace('case "$1" in\n', GATE.replace('if [', 'if [ "$1 $2" = "restart camera-box.service" ] && [', 1)
+    _stub(box, "systemctl", SYSTEMCTL.replace('case "$1" in\n', GATE.replace('if [', 'if [ "$1 $2" = "restart vcapture.service" ] && [', 1)
           % ("restart", real_sleep) + 'case "$1" in enable | disable) echo "symlink of $2" >&2 ;; esac\ncase "$1" in\n', 1))
     (box["state"] / "go").unlink(missing_ok=True)
     (box["state"] / "at-gate").unlink(missing_ok=True)
@@ -478,8 +478,8 @@ def _cut(box, program, at, how):
 
 def _owners(box):
     """The programs that draw on the HDMI now."""
-    pid = (box["state"] / "pid-camera-box.service").read_text().strip()
-    cam = (box["state"] / "active-camera-box.service").exists() \
+    pid = (box["state"] / "pid-vcapture.service").read_text().strip()
+    cam = (box["state"] / "active-vcapture.service").exists() \
         and b"CAMERA_BOX_NO_DISPLAY=" not in (box["root"] / "proc" / pid / "environ").read_bytes()
     return ["camera-box"] * cam + ["vdisplay"] * (box["state"] / "active-vdisplay.service").exists()
 
@@ -524,7 +524,8 @@ def test_no_real_camera_box_is_switched_on_and_every_one_has_a_row():
         venue = {"snv": "STRIH-SNV (2ME PGM)", "pp": "STRIH-PP (2ME PGM)"}[boxes[name]["venue"]]
         assert src == venue and bw == "full"
         assert (cpus == "housekeeping") == (name in CAMS)
-        assert name in CAMS or (conn, audio) == ("HDMI-A-1", "off"), "dlisten plays the besiedka's sound"
+        # owner 18.12.2026 (vstack#51): besiedka's sound comes over NDI on its HDMI PCM, no dlisten any more
+        assert name in CAMS or (conn, audio) == ("HDMI-A-1", "plughw:CARD=PCH,DEV=3"), "besiedka plays the NDI sound"
 
 
 @pytest.mark.parametrize("rows,want", [
@@ -569,7 +570,7 @@ def test_the_owner_drop_in_wins_over_every_other_camera_box_drop_in():
     r = _sh('printf "%s\\n" "$DISPLAY_OWNER_DROPIN"; display_owner_dropin_text', lib=OWNER_LIB)
     path, *text = r.stdout.splitlines()
     assert path == "/" + OWNER
-    names = set(re.findall(r"camera-box\.service\.d/([\w.-]+\.conf)", "".join(
+    names = set(re.findall(r"vcapture\.service\.d/([\w.-]+\.conf)", "".join(
         p.read_text() for p in SCRIPTS.rglob("*.sh") if p.name != "display-owner.sh")))
     assert "zz-event-program-display.conf" in names
     assert all(n <= Path(OWNER).name for n in names), names
@@ -664,7 +665,7 @@ def _thread(cpus):
 
 
 def _lit(b):
-    pid = (b["state"] / "pid-camera-box.service").read_text().strip()
+    pid = (b["state"] / "pid-vcapture.service").read_text().strip()
     (b["root"] / "proc" / pid / "environ").write_bytes(b"A=1\0")
 
 

@@ -9,12 +9,12 @@
 # VERIFY it genuinely came back active" remote command text. Sourced by scripts/recording-e2e.sh.
 #
 # WHY (#675): recording-e2e.sh's cleanup() restore of the SOURCE camera (cam1/cam3/cam4/cam5/cam6)
-# and cam2's PRODUCTION `camera-box.service` used to be a bare `systemctl restart camera-box
+# and cam2's PRODUCTION `vcapture.service` used to be a bare `systemctl restart vcapture
 # 2>/dev/null; true` (or `|| true`) — the trailing `; true`/`|| true` swallows EVERY failure
 # silently, including an ssh-level hiccup/connection-contention (several concurrent MCP/ssh
 # sessions are routinely open against these same boxes during a dispatch) or an earlier step in
 # the same remote one-liner failing first. Live incident (2026-07-11): cam1, cam2, AND cam4's
-# PRODUCTION camera-box.service were each left INACTIVE after a `recording-e2e.sh` cleanup
+# PRODUCTION vcapture.service were each left INACTIVE after a `recording-e2e.sh` cleanup
 # completed normally (no error printed anywhere in the harness's own log) — hit 4 times in one
 # session, twice breaking the REQUIRED "Full-path E2E (rig zero-loss gate)" CI check on an
 # unrelated PR (#676) because the gate correctly detected the now-dark camera's NDI feed as
@@ -22,7 +22,7 @@
 # broken (it succeeds instantly in isolation) — something about the busy harness-execution
 # context intermittently drops it, so the fix is detect-and-retry, not a rewritten command.
 #
-# This restart+verify sequence polls `systemctl is-active camera-box` after the restart, RETRIES
+# This restart+verify sequence polls `systemctl is-active vcapture` after the restart, RETRIES
 # the restart exactly ONCE if it is not active yet (retried INSIDE the SAME already-open ssh
 # session — no new connection, so it sidesteps the suspected connection-contention cause), and —
 # only if it is STILL not active after the retry — prints a WARNING #675 line to stderr that is
@@ -37,11 +37,11 @@
 # rig_test_dropin_clear_cmds in scripts/lib/rig-test-dropin.sh.
 
 # camera_box_verify_active_cmds LABEL -> the REMOTE bash text that polls `systemctl is-active
-# camera-box` (~8s), retries `systemctl restart camera-box` ONCE if it is not active yet, re-polls
+# camera-box` (~8s), retries `systemctl restart vcapture` ONCE if it is not active yet, re-polls
 # (~8s), and — only if STILL not active — echoes a loud WARNING naming LABEL. Meant to be spliced
-# in via command substitution immediately AFTER an existing `systemctl restart camera-box` call in
+# in via command substitution immediately AFTER an existing `systemctl restart vcapture` call in
 # the SAME remote ssh command string, e.g.:
-#     "... systemctl restart camera-box 2>/dev/null; true
+#     "... systemctl restart vcapture 2>/dev/null; true
 # $(camera_box_verify_active_cmds "$CAMERA_NAME (source, $CAM1_IP)")"
 #
 # PURE string builder: every remote-side `$`/`$(...)` in the heredoc body is backslash-escaped so
@@ -53,15 +53,15 @@ camera_box_verify_active_cmds() {
   local label="$1"
   cat <<VERIFY
 _cbv=0
-while [ "\$(systemctl is-active camera-box 2>/dev/null)" != "active" ] && [ \$_cbv -lt 8 ]; do sleep 1; _cbv=\$((_cbv+1)); done
-if [ "\$(systemctl is-active camera-box 2>/dev/null)" != "active" ]; then
+while [ "\$(systemctl is-active vcapture 2>/dev/null)" != "active" ] && [ \$_cbv -lt 8 ]; do sleep 1; _cbv=\$((_cbv+1)); done
+if [ "\$(systemctl is-active vcapture 2>/dev/null)" != "active" ]; then
   echo "WARNING #675: camera-box not active on $label after restart -- retrying restart once" >&2
-  systemctl restart camera-box 2>/dev/null || true
+  systemctl restart vcapture 2>/dev/null || true
   _cbv=0
-  while [ "\$(systemctl is-active camera-box 2>/dev/null)" != "active" ] && [ \$_cbv -lt 8 ]; do sleep 1; _cbv=\$((_cbv+1)); done
+  while [ "\$(systemctl is-active vcapture 2>/dev/null)" != "active" ] && [ \$_cbv -lt 8 ]; do sleep 1; _cbv=\$((_cbv+1)); done
 fi
-if [ "\$(systemctl is-active camera-box 2>/dev/null)" != "active" ]; then
-  echo "WARNING #675: camera-box FAILED to come back active on $label after restart+retry -- rig may be degraded, verify manually (systemctl status camera-box)" >&2
+if [ "\$(systemctl is-active vcapture 2>/dev/null)" != "active" ]; then
+  echo "WARNING #675: camera-box FAILED to come back active on $label after restart+retry -- rig may be degraded, verify manually (systemctl status vcapture)" >&2
 else
   echo "[cleanup] camera-box active on $label"
 fi

@@ -25,12 +25,12 @@
 # Usage:
 #   scripts/deploy-fleet.sh                       # deploy the main head's ci.yml artifact to cam1-6
 #   scripts/deploy-fleet.sh --run <run-id>        # pin a specific GitHub Actions run id
-#   scripts/deploy-fleet.sh --binary ./dist/camera-box   # deploy an already-downloaded CI binary
+#   scripts/deploy-fleet.sh --binary ./dist/vcapture   # deploy an already-downloaded CI binary
 #   scripts/deploy-fleet.sh --frame-probe ./dist-probe/frame-probe   # ALSO deploy the cam2-painter
 #                                                 # (frame-probe) binary to cam2 with #1138 #892
 #                                                 # enable-state-preserving lifecycle (opt-in)
 #   CAMERA_SET="cam2" scripts/deploy-fleet.sh     # restrict to a subset (default: $CAMERA_ACTIVE_SET, camera-set.sh; today cam1-4, #827)
-#   scripts/deploy-fleet.sh --binary ./dist/camera-box --venue pp   # issue 1413: ANOTHER venue's
+#   scripts/deploy-fleet.sh --binary ./dist/vcapture --venue pp   # issue 1413: ANOTHER venue's
 #                                                 # camboxes (its strih fact file's STRIH_CAMERAS) at
 #                                                 # their dev1 address; one that does not answer ssh
 #                                                 # :22 or is acked offline (rig-fleet.txt /
@@ -90,6 +90,7 @@ USER_CAMERA_SET="${CAMERA_SET:-}"
 . "$HERE/lib/remote-logging.sh"  # issue 1588: which strih lists a camera (the home relay guard hosts)
 # shellcheck source=scripts/lib/stray-session-check.sh
 . "$HERE/lib/stray-session-check.sh"  # issue 1588: stray_session_hosts_for_home_camera
+. "$HERE/lib/vcapture-unit-migrate.sh"  # issue 1599: camera-box.service -> vcapture.service, inside the rw window
 # The deadman re-fire window used when RESTORING a prior-armed deadman after the swap (#1351). The
 # canonical value is 5 min (#1072); overridable, matching cam2-painter-deadman.sh's own convention.
 CAM2_PAINTER_DEADMAN_MINUTES="${CAM2_PAINTER_DEADMAN_MINUTES:-5}"
@@ -545,7 +546,7 @@ else
   info "Downloading artifact '$ARTIFACT' from run $RUN_ID (sha ${RUN_SHA:0:9})..."
   DIST="$(mktemp -d)"
   gh run download "$RUN_ID" --repo "$REPO" -n "$ARTIFACT" --dir "$DIST"
-  BINARY="$DIST/camera-box"
+  BINARY="$DIST/vcapture"
   [ -f "$BINARY" ] || { err "artifact did not contain camera-box"; exit 1; }
 fi
 chmod +x "$BINARY"
@@ -610,7 +611,8 @@ for cam in $SET; do
   echo ">> [$cam] $ip"
   echo "================================================================"
 
-  before="$(ssh_box "$ip" "/usr/local/bin/camera-box --version 2>/dev/null | awk '{print \$NF}'" || echo "unreachable")"
+  # issue 1599: a box not yet moved to vcapture still runs /usr/local/bin/camera-box
+  before="$(ssh_box "$ip" "{ /usr/local/bin/vcapture --version 2>/dev/null || /usr/local/bin/camera-box --version 2>/dev/null; } | awk '{print \$NF}'" || echo "unreachable")"
   if [ "$before" = "unreachable" ]; then
     err "[$cam] unreachable — skipping"; FAILED+=("$cam(unreachable)"); continue
   fi
@@ -629,7 +631,10 @@ for cam in $SET; do
   info "[$cam] stop service + remount rw + copy to a sidecar + byte-verify + atomic rename + remount ro (verified) + start"
   OPEN_WINDOW="$ip|$cam|$cam"
   PENDING_START="$cam|$cam"
-  if ! ssh_box "$ip" "mount -o remount,rw / && systemctl stop camera-box"; then
+  # issue 1599: a box still on camera-box.service moves to vcapture.service first (stop, unit + drop-ins
+  # renamed, old binary moved), so the stop below and the start after the swap find vcapture.service.
+  if ! ssh_box "$ip" "mount -o remount,rw / && { $(vcapture_unit_migrate_cmds)
+} && systemctl stop vcapture"; then
     err "[$cam] remount-rw / stop failed"; FAILED+=("$cam(stop-failed)")
     # the rw remount may have landed before the failed stop (close_ro_or_fail records its own entry)
     close_ro_or_fail "$ip" "$cam" "$cam" "The camera-box stop for the swap failed; nothing was copied or started." || true
@@ -645,30 +650,30 @@ for cam in $SET; do
   # new one if the rename landed before the step failed), with the box FAILED. A sidecar mismatch is
   # FAILED as sidecar-sha-mismatch, apart from the final-path sha-mismatch below.
   swap_fail=""
-  if ! scp_box "$ip" "$BINARY" "/usr/local/bin/camera-box.new"; then
+  if ! scp_box "$ip" "$BINARY" "/usr/local/bin/vcapture.new"; then
     err "[$cam] scp failed"; swap_fail="scp-failed"
   else
-    sidecar_sha="$(ssh_box "$ip" "sha256sum /usr/local/bin/camera-box.new 2>/dev/null | awk '{print \$1}'" || echo "")"
+    sidecar_sha="$(ssh_box "$ip" "sha256sum /usr/local/bin/vcapture.new 2>/dev/null | awk '{print \$1}'" || echo "")"
     if [ "$sidecar_sha" != "$BINARY_SHA" ]; then
       err "[$cam] sidecar byte-verify FAILED: local $BINARY_SHA != sidecar ${sidecar_sha:-<none>} -- not moved over the live binary"
       swap_fail="sidecar-sha-mismatch"
-    elif ! ssh_box "$ip" "chmod 0755 /usr/local/bin/camera-box.new && mv -f /usr/local/bin/camera-box.new /usr/local/bin/camera-box && sync"; then
+    elif ! ssh_box "$ip" "chmod 0755 /usr/local/bin/vcapture.new && mv -f /usr/local/bin/vcapture.new /usr/local/bin/vcapture && sync"; then
       err "[$cam] the rename step of the verified sidecar failed -- the live binary is a whole build (the old one, or the new one if the rename landed before the failure)"
       swap_fail="swap-failed"
     fi
   fi
   if [ -n "$swap_fail" ]; then
     FAILED+=("$cam($swap_fail)")
-    ssh_box "$ip" "rm -f /usr/local/bin/camera-box.new" || err "[$cam] could not remove the sidecar /usr/local/bin/camera-box.new"
-    if close_ro_or_fail "$ip" "$cam" "$cam" "A cambox must never run on a writable root, so camera-box.service is NOT started (the swap failed; the live binary is a whole build)."; then
-      ssh_box "$ip" "systemctl start camera-box" || err "[$cam] camera-box start after the failed swap failed"
+    ssh_box "$ip" "rm -f /usr/local/bin/vcapture.new" || err "[$cam] could not remove the sidecar /usr/local/bin/vcapture.new"
+    if close_ro_or_fail "$ip" "$cam" "$cam" "A cambox must never run on a writable root, so vcapture.service is NOT started (the swap failed; the live binary is a whole build)."; then
+      ssh_box "$ip" "systemctl start vcapture" || err "[$cam] camera-box start after the failed swap failed"
     fi
     PENDING_START=""
     continue
   fi
-  close_ro_or_fail "$ip" "$cam" "$cam" "A cambox must never run on a writable root, so camera-box.service is NOT started (the new binary is in place)." || continue
+  close_ro_or_fail "$ip" "$cam" "$cam" "A cambox must never run on a writable root, so vcapture.service is NOT started (the new binary is in place)." || continue
   start_rc=0
-  ssh_box "$ip" "systemctl start camera-box" || start_rc=$?
+  ssh_box "$ip" "systemctl start vcapture" || start_rc=$?
   PENDING_START=""
   if [ "$start_rc" -ne 0 ]; then
     err "[$cam] start failed"; FAILED+=("$cam(start-failed)"); continue
@@ -678,7 +683,7 @@ for cam in $SET; do
   # Layer 3 — a --version match alone does NOT prove byte-identity; a partial scp or a stale same-version
   # binary would pass a version check but fail this). The sidecar was verified before the rename; this
   # reads the FINAL path, so it also proves the rename landed.
-  remote_sha="$(ssh_box "$ip" "sha256sum /usr/local/bin/camera-box 2>/dev/null | awk '{print \$1}'" || echo "")"
+  remote_sha="$(ssh_box "$ip" "sha256sum /usr/local/bin/vcapture 2>/dev/null | awk '{print \$1}'" || echo "")"
   if [ "$BINARY_SHA" != "$remote_sha" ]; then
     err "[$cam] byte-verify FAILED: local $BINARY_SHA != remote ${remote_sha:-<none>}"
     FAILED+=("$cam(sha-mismatch)"); continue
@@ -686,7 +691,7 @@ for cam in $SET; do
   info "[$cam] byte-verify OK (sha256 ${BINARY_SHA:0:12})"
 
   # Verify version (absolute path — don't rely on the remote PATH resolving camera-box).
-  after="$(ssh_box "$ip" "/usr/local/bin/camera-box --version 2>/dev/null | awk '{print \$NF}'" || echo "unknown")"
+  after="$(ssh_box "$ip" "/usr/local/bin/vcapture --version 2>/dev/null | awk '{print \$NF}'" || echo "unknown")"
   if [ "$after" != "$NEW_VER" ]; then
     err "[$cam] version mismatch after deploy: expected $NEW_VER, got '$after'"
     FAILED+=("$cam(version=$after)"); continue
@@ -696,9 +701,9 @@ for cam in $SET; do
   # Give the service a moment to produce a streaming report, then verify genlock emit + no FATAL.
   # GENLOCK_WAIT_TRIES / GENLOCK_WAIT_SECS are overridable (the test harness sets them small).
   # #694: same stale-journal-across-restart exposure #693 fixed for recording-e2e.sh's preflight
-  # -- `journalctl -u camera-box` spans ACROSS the restart this deploy just performed, so a
+  # -- `journalctl -u vcapture` spans ACROSS the restart this deploy just performed, so a
   # WARN/FATAL from the box's PREVIOUS process instance could leak into the lookback window.
-  # Resolve the CURRENT camera-box.service InvocationID each retry (the service was JUST
+  # Resolve the CURRENT vcapture.service InvocationID each retry (the service was JUST
   # restarted, so early tries may still be racing systemd) and scope both reads to it via the
   # shared capture_rate_journalctl_cmd(); empty on failure falls back to the old unscoped read.
   info "[$cam] waiting for genlock report..."
@@ -706,7 +711,7 @@ for cam in $SET; do
   cb_invocation_id=""
   for _ in $(seq 1 "${GENLOCK_WAIT_TRIES:-12}"); do
     sleep "${GENLOCK_WAIT_SECS:-5}"
-    cb_invocation_id="$(ssh_box "$ip" "systemctl show -p InvocationID --value camera-box 2>/dev/null" || true)"
+    cb_invocation_id="$(ssh_box "$ip" "systemctl show -p InvocationID --value vcapture 2>/dev/null" || true)"
     genlock_line="$(ssh_box "$ip" "$(capture_rate_journalctl_cmd "$cb_invocation_id") | grep -E '$(emit_ok_grep_pattern)' | tail -1" || true)"
     [ -n "$genlock_line" ] && break
   done

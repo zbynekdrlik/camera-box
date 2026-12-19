@@ -357,7 +357,7 @@ def test_provision_stages_the_pinned_package_and_installs_it_enable_only(tmp_pat
     assert files["usr/local/bin/intercom-cambox"] == program()
     assert files["etc/systemd/system/intercom-cambox.service"] == UNIT
     assert files["etc/intercom-cambox/config.toml"] == CONFIG_CAM7
-    assert "etc/systemd/system/camera-box.service.d/intercom-mode.conf" in files
+    assert "etc/systemd/system/vcapture.service.d/intercom-mode.conf" in files
     assert [c for c in box.calls() if "enable" not in c] == [] and box.owners() == owners, "nothing started"
     assert list(tmp_path.glob("intercom-cambox-stage.*")) == [], "the stage directory is removed"
     r = rel.bash('cambox_intercom_mode() { echo service; }\ncambox_intercom_provision cam7', env=env)
@@ -427,7 +427,7 @@ def test_the_loopback_manual_camera_box_takes_the_intercom_value_through_its_rem
     for line in ('eval "${CAMBOX_INTERCOM_RESOLVE:-}"', 'then export CAMERA_BOX_INTERCOM=off; fi'):
         assert s.count(line) == 1 and line in s.split("<<'REMOTE'", 1)[1], line
     assert (s.index('eval "${CAMBOX_INTERCOM_RESOLVE:-}"') < s.index('echo ">> stop camera-box (release')
-            < s.index("then export CAMERA_BOX_INTERCOM=off; fi") < s.index("nohup /usr/local/bin/camera-box"))
+            < s.index("then export CAMERA_BOX_INTERCOM=off; fi") < s.index("nohup /usr/local/bin/vcapture"))
 
 
 def test_both_burn_launches_carry_the_intercom_value():

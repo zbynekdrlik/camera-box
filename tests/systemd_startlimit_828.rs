@@ -1,4 +1,4 @@
-//! #828 — the `camera-box.service` unit must cap ANY runaway restart storm.
+//! #828 — the `vcapture.service` unit must cap ANY runaway restart storm.
 //!
 //! With `Restart=always` + `RestartSec=3` and NO `StartLimit*`, a box that exits repeatedly (the
 //! original no-device `bail!`, or any other crash loop) restarts every ~3 s forever (cam4:
@@ -12,7 +12,7 @@ use std::fs;
 use std::path::PathBuf;
 
 fn service_text() -> String {
-    let p = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("systemd/camera-box.service");
+    let p = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("systemd/vcapture.service");
     fs::read_to_string(&p).unwrap_or_else(|e| panic!("read {}: {e}", p.display()))
 }
 

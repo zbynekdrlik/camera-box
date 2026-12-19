@@ -264,7 +264,7 @@ def _non_roster_cambox():
 
 def _run_provision(mode, root, extra_env=None):
     sysd = os.path.join(root, "systemd-system")
-    dropin = os.path.join(sysd, "camera-box.service.d")
+    dropin = os.path.join(sysd, "vcapture.service.d")
     envfile = os.path.join(root, "bkshading", "relay.env")
     binp = os.path.join(root, "bin", "bkshading-relay")
     calls = os.path.join(root, "systemctl-calls.log")
@@ -308,7 +308,7 @@ def test_install_then_check_end_to_end_enable_only_and_derives_fps():
         open(os.path.join(root, "bin", "bkshading-relay"), "w").close()
         os.chmod(os.path.join(root, "bin", "bkshading-relay"), 0o755)
         # a capture-fps drop-in on the box -> the derived env must match it (not the 60 default).
-        dropin = os.path.join(root, "systemd-system", "camera-box.service.d")
+        dropin = os.path.join(root, "systemd-system", "vcapture.service.d")
         os.makedirs(dropin, exist_ok=True)
         with open(os.path.join(dropin, "capture.conf"), "w", encoding="utf-8") as f:
             f.write("[Service]\nEnvironment=CAMERA_BOX_CAPTURE_FPS=30\n")

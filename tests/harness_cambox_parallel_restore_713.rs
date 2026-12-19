@@ -210,7 +210,7 @@ fn device_restore_phase_preserves_existing_restore_command_content() {
     for needle in [
         "systemctl stop camera-box-burn-${RUN_ID}",
         "pkill -9 -f 'camera-box-burn-[a-z0-9]'",
-        "systemctl restart camera-box 2>/dev/null; true",
+        "systemctl restart vcapture 2>/dev/null; true",
         "camera_box_verify_active_cmds",
         "for _ccn in $(camera_active_secondary_set); do",
         "_cip=\"$(camera_secondary_ip \"$_ccn\")\"",

@@ -1,5 +1,5 @@
 [Unit]
-Description=Camera Box - USB Video Capture to NDI
+Description=vcapture - USB video capture to NDI and JPEG XS (vstack)
 Documentation=https://github.com/zbynekdrlik/camera-box
 After=network-online.target avahi-daemon.service
 Wants=network-online.target
@@ -23,8 +23,8 @@ StartLimitBurst=20
 Type=simple
 # #289 — route the USB capture-controller IRQ(s) onto the isolated core before the
 # grab starts (best-effort; the leading '-' means a failure never blocks startup).
-ExecStartPre=-/usr/local/bin/camera-box --setup-irq-affinity
-ExecStart=/usr/local/bin/camera-box
+ExecStartPre=-/usr/local/bin/vcapture --setup-irq-affinity
+ExecStart=/usr/local/bin/vcapture
 Restart=always
 RestartSec=3
 
@@ -64,7 +64,7 @@ Environment=NDI_RUNTIME_DIR_V6=/usr/lib/ndi
 # Logging
 StandardOutput=journal
 StandardError=journal
-SyslogIdentifier=camera-box
+SyslogIdentifier=vcapture
 
 # Security hardening
 NoNewPrivileges=yes

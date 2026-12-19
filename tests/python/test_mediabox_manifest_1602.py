@@ -91,7 +91,7 @@ def test_the_box_kinds_the_ticket_names(facts):
     cams = [n for n in boxes if re.fullmatch(r"cam[0-9]+", n)]
     assert cams, "no camera box"
     for c in cams:
-        assert boxes[c]["services"][0] == "camera-box", c
+        assert boxes[c]["services"][0] == "vcapture", c
         assert "dsync" in boxes[c]["services"], c
     for obs_box in ("strih-snv", "stream-snv", "strih-pp", "stream-pp"):
         assert "obs" in boxes[obs_box]["services"], obs_box
@@ -99,7 +99,8 @@ def test_the_box_kinds_the_ticket_names(facts):
     for strih in ("strih-snv", "strih-pp"):
         for sid in ("intercom-hub", "strih-tally", "bkshading-service"):
             assert sid in boxes[strih]["services"], (strih, sid)
-    assert boxes["mediabox-besiedka-snv"]["services"] == ["vdisplay", "dlisten", "dsync", "mediabox-status"]
+    # owner 18.12.2026 (vstack#51): besiedka's sound comes over NDI through vdisplay, no dlisten any more
+    assert boxes["mediabox-besiedka-snv"]["services"] == ["vdisplay", "dsync", "mediabox-status"]
 
 
 def strih_loaded(box, *keys):
@@ -320,8 +321,8 @@ SERVICE_SCOPE=system
 SERVICE_STATUS=lan:8893/api/status
 SERVICE_VERSION=self
 """
-CAPTURE = """SERVICE_APP=camera-box
-SERVICE_UNITS=camera-box.service
+CAPTURE = """SERVICE_APP=vcapture
+SERVICE_UNITS=vcapture.service
 SERVICE_SCOPE=system
 SERVICE_STATUS=lan:8896/video.json
 SERVICE_VERSION=status
@@ -364,13 +365,13 @@ def test_the_minimal_fact_root_loads(tmp_path):
     (CAPTURE + "SERVICE_COLOUR=red\n", "unknown fact SERVICE_COLOUR"),
     (CAPTURE + "SERVICE_APP=other\n", "SERVICE_APP is set twice"),
     (CAPTURE.replace("SERVICE_SCOPE=system\n", ""), "SERVICE_SCOPE is missing"),
-    (CAPTURE.replace("SERVICE_APP=camera-box", "SERVICE_APP=cam;rm"), "unsafe character"),
+    (CAPTURE.replace("SERVICE_APP=vcapture", "SERVICE_APP=cam;rm"), "unsafe character"),
     (CAPTURE + "just words\n", "not KEY=value"),
-    (CAPTURE.replace("camera-box.service", "-camera-box.service"), "is not a unit name"),
-    (CAPTURE.replace("camera-box.service", "camera-box"), "is not a unit name"),
+    (CAPTURE.replace("vcapture.service", "-vcapture.service"), "is not a unit name"),
+    (CAPTURE.replace("vcapture.service", "camera-box"), "is not a unit name"),
     # a bare template unit: systemctl show refuses it (and with it the agent's ONE batched read)
-    (CAPTURE.replace("camera-box.service", "camera-box@.service"), "is a template"),
-    (CAPTURE.replace("camera-box.service", "a.service a.service"), "names a unit twice"),
+    (CAPTURE.replace("vcapture.service", "camera-box@.service"), "is a template"),
+    (CAPTURE.replace("vcapture.service", "a.service a.service"), "names a unit twice"),
     (CAPTURE.replace("SERVICE_SCOPE=system", "SERVICE_SCOPE=user:Root"), "must be system or user:<name>"),
     (CAPTURE.replace("lan:8896/video.json", "wan:8896/video.json"), "SERVICE_STATUS"),
     (CAPTURE.replace("lan:8896/video.json", "lan:99999/video.json"), "SERVICE_STATUS"),
@@ -422,8 +423,8 @@ def test_a_malformed_box_fact_is_refused_by_name(tmp_path, text, needle):
 
 
 def test_two_services_of_one_box_on_one_status_port_are_refused(tmp_path):
-    twin = CAPTURE.replace("SERVICE_APP=camera-box", "SERVICE_APP=twin").replace(
-        "camera-box.service", "twin.service")
+    twin = CAPTURE.replace("SERVICE_APP=vcapture", "SERVICE_APP=twin").replace(
+        "vcapture.service", "twin.service")
     box = BOX.replace("capture mediabox-status", "capture twin mediabox-status")
     refused(fact_root(tmp_path, services={"twin": twin}, boxes={"box1": box}),
             "twin and capture both serve their status on port 8896")
@@ -484,8 +485,8 @@ def test_status_url_names_only_a_contract_status(facts):
                 assert s["probe_url"] == s["status_url"], s
     doc = M.manifest("cam5", services, boxes)
     by_id = {s["id"]: s for s in doc["services"]}
-    assert by_id["camera-box"]["status_url"] is None
-    assert by_id["camera-box"]["probe_url"] == "http://10.77.9.65:8896/video.json"
+    assert by_id["vcapture"]["status_url"] is None
+    assert by_id["vcapture"]["probe_url"] == "http://10.77.9.65:8896/video.json"
     # rig-service contract v2 since shading v0.2.28 and intercom v1.9.60 (camera-box 1.8.37)
     assert by_id["bkshading-relay"]["status_url"] == "http://10.77.9.65:8771/api/status"
     assert by_id["dsync"]["status_url"] is None
@@ -498,11 +499,7 @@ def test_status_url_names_only_a_contract_status(facts):
     assert strih["bkshading-service"]["status_url"] == f"http://{STRIH_SNV}:8770/api/status"
     besiedka = {s["id"]: s for s in M.manifest("mediabox-besiedka-snv", services, boxes)["services"]}
     assert besiedka["vdisplay"]["status_url"] == "http://10.77.9.27:8790/api/status"
-    # dstack's dlisten (its project installs it; the facts only declare it, issue 1598)
-    assert besiedka["dlisten"] == {
-        "id": "dlisten", "app": "dlisten", "units": ["dlisten.service"], "user": None,
-        "status_url": "http://10.77.9.27:8711/api/status", "probe_url": "http://10.77.9.27:8711/api/status",
-        "version": {"from": "status"}}
+    assert "dlisten" not in besiedka   # owner 18.12.2026: the sound over NDI through vdisplay (vstack#51)
 
 
 # ---- `MEDIABOX_LAN_IP=strih-fact`: an OBS box's address lives only in its strih fact (issue 1584's rule)
@@ -603,7 +600,25 @@ def test_bad_network_facts_are_refused(tmp_path, text, needle):
     refused(fact_root(tmp_path, boxes={"box1": text}), needle)
 
 
-@pytest.mark.parametrize("service", ["camera-box", "obs"])
+@pytest.mark.parametrize("service", ["vcapture", "obs"])
 def test_a_box_with_its_own_network_path_carries_no_network_facts(tmp_path, service):
     text = NETBOX.replace("MEDIABOX_SERVICES=", f"MEDIABOX_SERVICES={service} ")
     refused(fact_root(tmp_path, services={service: CAPTURE}, boxes={"box1": text}), "has its own network path")
+
+
+# ---- issue 1614 / 1553: the owner's power exceptions of a box --------------------------------------------
+def test_only_stream_pp_carries_a_power_exception_and_it_is_the_amd_graphics(facts):
+    _, boxes = facts
+    assert {n: b["power_exceptions"] for n, b in boxes.items() if b["power_exceptions"]} == {"stream-pp": ["amd-gpu-auto"]}
+    out = subprocess.run([sys.executable, str(SCRIPTS / "mediabox_manifest.py"), "--box", "stream-pp", "--print", "rig-awake"],
+                         capture_output=True, text=True, check=True).stdout
+    assert out.splitlines()[-1] == "AMD_GPU_LEVEL=auto"
+    snv = subprocess.run([sys.executable, str(SCRIPTS / "mediabox_manifest.py"), "--box", "stream-snv", "--print", "rig-awake"],
+                         capture_output=True, text=True, check=True).stdout
+    assert all(line.startswith("#") for line in snv.splitlines())
+
+
+@pytest.mark.parametrize("value", ["cpu-cstates", "", "amd-gpu-auto amd-gpu-auto"])
+def test_an_exception_rig_awake_does_not_know_is_refused(tmp_path, value):
+    root = fact_root(tmp_path, boxes={"box1": BOX + f"MEDIABOX_POWER_EXCEPTIONS={value}\n"})
+    refused(root, "MEDIABOX_POWER_EXCEPTIONS")

@@ -42,23 +42,32 @@ hand the TVs a frameless ghost. For cg OBS the same ordering discipline applies 
 confirm `RESOLUME-SNV (cg-obs)` is the sender the downstream consumers resolve (the NDI port-map
 watchdog baseline, `.claude/rules/ndi-portmap-watchdog.md`, is the durable guard once registered).
 
-## AHK on this box — the OWNER's watcher, our tooling never starts it (issue 1372, was `has_ahk=1` in issue 1295)
+## AHK on this box — the OWNER's watcher: never started when off, restored when we stopped it (issues 1372 + 1627)
 
 RESOLUME-SNV has an AutoHotkey **v2** auto-respawn watcher installed:
 `C:\Program Files\AutoHotkey\v2\AutoHotkey64.exe` runs `C:\Users\Resolume\Documents\_NLMEDIA
 resolume\_APPS\NL_STARTUP.ahk` (Startup shortcut `NL_STARTUP.ahk - Shortcut.lnk`, `SafeLoop := 1`).
 It respawns **both Resolume Arena AND OBS**.
 
-**Owner ruling 25.9.2026 (issue 1372, "ale ahk nespustaj"): do NOT start AHK on this box.** Whether
-the watcher runs is the owner's choice, never a deploy or launch postcondition. So both planners pass
+**Owner ruling 25.9.2026 (issue 1372, "ale ahk nespustaj"): do NOT start an AHK the owner left OFF.**
+Whether an off watcher runs is the owner's choice, never a deploy or launch postcondition; one our
+tooling stopped is ours to start again (issue 1627, owner 19.12.2026). So both planners pass
 the AHK mode `guard` for resolume (`fleet_box_ahk_mode` in `scripts/lib/genlock-fleet-boxes.sh`):
 
 - **Stop it only if it is running**, so it cannot respawn a second obs64 during the byte copy or the
   relaunch. A deploy or relaunch that leaves a running watcher up races a **second obs64** (the likely
   origin of the dead 0-thread pid seen 2026-09-12). The stop sits before the byte copy, before every
   obs64 kill, and (plain launch) after the "already running" refusal.
-- **Never start or restart it.** The guard programs carry no relaunch primitive, no `exit 9`, no
-  best-effort restart.
+- **Start again what the tooling stopped (issue 1627, owner 19.12.2026: "ty ho vypnes a ja mam ho
+  zapinat?!").** Before stopping a running watcher, `ahk_guard_stop_ps` records its command line in
+  `%ProgramData%\camera-box\ahk-stopped-by-camera-box.json` (an unreadable command line = exit 11, the
+  watcher is NOT stopped). The launch program's `ahk_guard_restore_ps verified` (after the launch + audio
+  verify, before the session gate) starts exactly that again, waits up to 10 s for AutoHotkey64, removes
+  the record, and exits 9 when it does not come back (record kept); a best-effort copy runs before the
+  early exits 5 and 6. A deploy only records (OBS stays down), so its STEP-2 relaunch restores. No record =
+  nothing is started: a watcher the owner left OFF stays off (the issue-1372 half). The managed relaunch
+  primitive (`$ahkScriptPath` / `$ahkRelaunchVerified`) is never used here. Tests: `tests/python/test_ahk_guard_restore_1627.py`
+  (the fragments run in pwsh against a modelled box).
 - **The AutoHotkey64 count is report-only** (`#1372 AHK REPORT (report-only, never a gate)`), logged
   in deploy step (8) and after the launch's session gate. The old #978 "exactly 1 AutoHotkey64" gate
   failed the launch whenever the owner had AHK off.
@@ -104,7 +113,7 @@ live `getent hosts resolume.lan` address.
    program into the **win-resolume MCP Shell** (timeout ≥ 360 s, issue 1367 clean close). It stops the AutoHotkey64 watcher
    ONLY if it is running (so it can't respawn obs64 mid-copy) + obs64, backs up, swaps the bytes,
    writes the markers, byte-verifies the deployed obs.dll/distroav.dll, and only REPORTS the
-   AutoHotkey64 count. It never restarts AHK (issue 1372); OBS stays down until STEP 2.
+   AutoHotkey64 count. It records the watcher it stopped; the STEP-2 relaunch starts it again (issue 1627).
 
 2. **RELAUNCH** OBS in the interactive session (NEVER over ssh — `win-ssh-vs-mcp`):
 
@@ -115,7 +124,7 @@ live `getent hosts resolume.lan` address.
    Paste its emitted program into the **win-resolume MCP Shell**. It stops a running AutoHotkey64
    before the obs64 force-kill (so the watcher can't race a duplicate obs64), launches OBS directly
    via the box's `OBS Studio.lnk` (the #786 guarded launcher when the shortcut points at it), and
-   NEVER starts AutoHotkey64 (issue 1372). It then verifies `render tick ENABLED` + DistroAV loaded,
+   then starts again the watcher it (or the deploy) stopped, verified (issue 1627; one that was off stays off). It then verifies `render tick ENABLED` + DistroAV loaded,
    exactly one LIVE obs64 in the active session, and the title `build <short sha> - <label>: cg`,
    failing loud otherwise. The AutoHotkey64 count is only logged (`#1372 AHK REPORT`).
 
@@ -158,4 +167,4 @@ the per-frame pixel contiguity of the CG chain → issue 1301.
 
 ## Router entry (moved from CLAUDE.md, issue 1552)
 
-- RESOLUME-SNV cg OBS on the genlock fleet (the `resolume` arm in deploy-genlock-fleet.sh / launch-obs-genlock.sh: win-resolume MCP, AHK mode `guard` (the owner's AHK v2 safe-loop respawns Arena+OBS — issue 1372 ruling: stop it only if running, NEVER start/restart it, AutoHotkey64 count report-only, OBS launched directly + verified by one live obs64 and the `build <sha> - <label>: cg` title (label localized); the old #1295 stop→restart-AHK contract is retired), hostname-not-pinned-IP + live identity-confirm, explicit-only never the empty-default fleet; the genlock build DEFAULTS genlock_fifo=true + latency 3 + certified coercion so the "pin" step is a CONFIRM not a WS write; the `_ndi_inputs_matching` sp-*_video prefix-floor sentinel in latency_pins_verify.py/latency-pins-baseline.json; NDI output `RESOLUME-SNV (cg-obs)` + #1185 :5961 pin; the supervisor deploy→relaunch→confirm→cg-chain-verify runbook; #1295) → `.claude/rules/resolume-cg-obs.md` (auto-loads on its `paths:`)
+- RESOLUME-SNV cg OBS on the genlock fleet (the `resolume` arm in deploy-genlock-fleet.sh / launch-obs-genlock.sh: win-resolume MCP, AHK mode `guard` (the owner's AHK v2 safe-loop respawns Arena+OBS — issue 1372 ruling: stop it only if running (recorded), start again what it stopped (issue 1627), never start one that was off, AutoHotkey64 count report-only, OBS launched directly + verified by one live obs64 and the `build <sha> - <label>: cg` title (label localized); the old #1295 stop→restart-AHK contract is retired), hostname-not-pinned-IP + live identity-confirm, explicit-only never the empty-default fleet; the genlock build DEFAULTS genlock_fifo=true + latency 3 + certified coercion so the "pin" step is a CONFIRM not a WS write; the `_ndi_inputs_matching` sp-*_video prefix-floor sentinel in latency_pins_verify.py/latency-pins-baseline.json; NDI output `RESOLUME-SNV (cg-obs)` + #1185 :5961 pin; the supervisor deploy→relaunch→confirm→cg-chain-verify runbook; #1295) → `.claude/rules/resolume-cg-obs.md` (auto-loads on its `paths:`)

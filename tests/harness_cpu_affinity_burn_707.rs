@@ -1,9 +1,9 @@
 //! #707 (root-cause follow-up, measured 2026-07-30) — the transient burn-mode `systemd-run` unit
 //! in `scripts/recording-e2e.sh` ([2/8] cam1 deploy and [2b/8] ALL_CAMBOX loop) launches the SAME
-//! `camera-box` binary production runs under `camera-box.service` (which carries the #289
+//! `camera-box` binary production runs under `vcapture.service` (which carries the #289
 //! `CPUAffinity=<isolated core>` drop-in written by `scripts/setup-device.sh`), but with NO such
 //! property at all — a systemd drop-in only ever applies to a unit literally named
-//! `camera-box.service`, never a differently-named transient unit.
+//! `vcapture.service`, never a differently-named transient unit.
 //!
 //! Measured live on cam2, same binary, minutes apart: production keeps 28/32 threads on the
 //! isolated core; the exact same binary under burn-mode `systemd-run` keeps only 1/45 threads

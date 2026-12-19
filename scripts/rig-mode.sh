@@ -444,7 +444,7 @@ mkdir -p "$dropin_dir"
 } > "$dropin"
 $(rig_test_feed_intercom_dropin_cmds)
 systemctl daemon-reload
-systemctl restart camera-box
+systemctl restart vcapture
 # (2) wait until /dev/fb0 is actually free (the no-display camera-box released it; teardown is async).
 i=0; while fuser -s /dev/fb0 2>/dev/null && [ \$i -lt 30 ]; do sleep 0.5; i=\$((i+1)); done
 if fuser -s /dev/fb0 2>/dev/null; then echo "FAIL: /dev/fb0 still held after switching camera-box to no-display mode" >&2; exit 1; fi
@@ -454,13 +454,13 @@ echo "ok: /dev/fb0 free (camera-box NOT stopped — only display output dropped;
 #      Restart=always respawn can never re-grab fb0. NOTE: this is a systemd is-active check
 #      (Type=simple → 'active' == process forked); it does NOT itself prove the NDI emit reached
 #      strih — that optical/network proof is a rig step (see the e2e skill).
-i=0; while [ "\$(systemctl is-active camera-box 2>/dev/null)" != "active" ] && [ \$i -lt 20 ]; do sleep 0.5; i=\$((i+1)); done
-if [ "\$(systemctl is-active camera-box 2>/dev/null)" != "active" ]; then
+i=0; while [ "\$(systemctl is-active vcapture 2>/dev/null)" != "active" ] && [ \$i -lt 20 ]; do sleep 0.5; i=\$((i+1)); done
+if [ "\$(systemctl is-active vcapture 2>/dev/null)" != "active" ]; then
   echo "FAIL: camera-box not active after switching to no-display mode (capture+emit must keep running)" >&2
-  systemctl status camera-box --no-pager >&2 2>/dev/null || true
+  systemctl status vcapture --no-pager >&2 2>/dev/null || true
   exit 1
 fi
-if ! systemctl show -p Environment --value camera-box 2>/dev/null | grep -q -- 'CAMERA_BOX_NO_DISPLAY=1'; then
+if ! systemctl show -p Environment --value vcapture 2>/dev/null | grep -q -- 'CAMERA_BOX_NO_DISPLAY=1'; then
   echo "FAIL: camera-box Environment missing CAMERA_BOX_NO_DISPLAY=1 — the unconditional preview would re-grab fb0" >&2
   exit 1
 fi
@@ -577,17 +577,17 @@ $(cam2_painter_service_disable_cmds)
 #     override.)
 i=0; while fuser -s /dev/fb0 2>/dev/null && [ \$i -lt 20 ]; do sleep 0.5; i=\$((i+1)); done
 $(rig_test_dropin_clear_cmds "$dropin")
-systemctl restart camera-box
+systemctl restart vcapture
 # (4) verify the service is active.
-i=0; while [ "\$(systemctl is-active camera-box 2>/dev/null)" != "active" ] && [ \$i -lt 20 ]; do sleep 0.5; i=\$((i+1)); done
-if [ "\$(systemctl is-active camera-box 2>/dev/null)" != "active" ]; then
+i=0; while [ "\$(systemctl is-active vcapture 2>/dev/null)" != "active" ] && [ \$i -lt 20 ]; do sleep 0.5; i=\$((i+1)); done
+if [ "\$(systemctl is-active vcapture 2>/dev/null)" != "active" ]; then
   echo "FAIL: camera-box service not active after restart" >&2
-  systemctl status camera-box --no-pager >&2 2>/dev/null || true
+  systemctl status vcapture --no-pager >&2 2>/dev/null || true
   exit 1
 fi
 # (5) verify the monitor is left CLEAN. WHICH state is correct depends on the box (#868/#892): a
 #     box with a dedicated cam2-painter.service carries a PERMANENT no-display drop-in
-#     (/etc/systemd/system/camera-box.service.d/cam2-no-display.conf, #863) precisely so camera-box's
+#     (/etc/systemd/system/vcapture.service.d/cam2-no-display.conf, #863) precisely so camera-box's
 #     display thread NEVER grabs /dev/fb0 or DRM master there — the painter service is the sole owner
 #     of that monitor, EVEN when it is stopped. Asserting the pre-#863 contract on such a box could
 #     only ever FAIL, and the non-zero exit stranded EVENT mode's own burn-clear sweep (a burn left
@@ -616,7 +616,7 @@ else
   #     The EFFECTIVE Environment no longer carries CAMERA_BOX_NO_DISPLAY=1 (same resolved-check
   #     shape TEST mode uses — 'systemctl show', NOT 'systemctl cat', so a silently-failed drop-in
   #     removal can't false-pass on the base unit) AND camera-box re-grabbed /dev/fb0.
-  if systemctl show -p Environment --value camera-box 2>/dev/null | grep -q -- 'CAMERA_BOX_NO_DISPLAY=1'; then
+  if systemctl show -p Environment --value vcapture 2>/dev/null | grep -q -- 'CAMERA_BOX_NO_DISPLAY=1'; then
     echo "FAIL: camera-box Environment still carries CAMERA_BOX_NO_DISPLAY=1 — interkom monitor not restored" >&2
     exit 1
   fi

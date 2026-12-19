@@ -4,15 +4,15 @@
 # reason -- sourcing this file must never mutate the CALLING script's own shell options).
 #
 # scripts/lib/cpu-affinity-burn.sh -- SINGLE SOURCE OF TRUTH for giving a transient burn-mode
-# `systemd-run` unit the SAME CPU affinity mask production's camera-box.service carries (#707,
+# `systemd-run` unit the SAME CPU affinity mask production's vcapture.service carries (#707,
 # a root-cause follow-up to the all_cambox_continuity gate investigation).
 #
-# WHY: scripts/setup-device.sh writes /etc/systemd/system/camera-box.service.d/cpu-affinity.conf
+# WHY: scripts/setup-device.sh writes /etc/systemd/system/vcapture.service.d/cpu-affinity.conf
 # (`CPUAffinity=<isolated core(s)>`, issue 289) so the WHOLE process inherits that mask by
 # default -- every thread the binary itself doesn't explicitly sched_setaffinity() (tokio
 # workers, NDI SDK internals, intercom) sits on the isolated core alongside the pinned
 # capture+emit thread. A systemd drop-in only ever applies to a unit literally named
-# `camera-box.service` -- the burn-mode `systemd-run --unit=<transient>` deploy in
+# `vcapture.service` -- the burn-mode `systemd-run --unit=<transient>` deploy in
 # scripts/recording-e2e.sh ([2/8] cam1 / [2b/8] ALL_CAMBOX loop) gets NO mask at all, so those
 # same unpinned auxiliary threads default to the GENERAL cores instead.
 #

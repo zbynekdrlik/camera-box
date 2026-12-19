@@ -20,7 +20,7 @@ systemd degrades gracefully (no error, no unit failure) instead of refusing to s
 directives provide REAL isolation on dev1 without re-checking live at the time — a comment claiming
 "PrivateTmp isolates this from X" can be simply FALSE on this box today, even though the exact same
 directive genuinely WOULD isolate a `system`-level unit (root-owned, `WantedBy=multi-user.target`,
-e.g. `bkshading-relay.service`/`camera-box.service`) or a future dev1 whose kernel policy changes.
+e.g. `bkshading-relay.service`/`vcapture.service`) or a future dev1 whose kernel policy changes.
 Keep the directives declared (harmless, and correct if this unit is ever promoted to a system unit,
 or the kernel policy is loosened) but describe them as **declared intent**, not an active guarantee,
 in any accompanying comment or README — see `rig-lease-server.service`'s own

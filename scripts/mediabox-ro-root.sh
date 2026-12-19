@@ -30,7 +30,7 @@ SERVICES="$(python3 "$HERE/mediabox_manifest.py" --box "$BOX" --print services |
 import json, sys
 print(" ".join(s["id"] for s in json.load(sys.stdin)["services"]))')" || die "the facts of $BOX do not load (above)"
 case " $SERVICES " in
-  *" camera-box "*) die "$BOX is a camera box: setup-device.sh owns its disk (STEP 18)" ;;
+  *" vcapture "*) die "$BOX is a camera box: setup-device.sh owns its disk (STEP 18)" ;;
   *" obs "*) die "$BOX is a work PC: its system disk stays writable (issue 1615)" ;;
 esac
 LAN_IP="$(python3 "$HERE/mediabox_manifest.py" --box "$BOX" --print machine | python3 -c '

@@ -15,7 +15,8 @@ const FFI_PIN: &str = "scripts/vstack-release.pin";
 /// (dependency, pin file, tag key, commit key) of every vstack dependency.
 const DEPS: [(&str, &str, &str, &str); 2] = [
     (
-        "camera-box",
+        // the package is `vcapture` since vstack v1.9.7 (issue 1599)
+        "vcapture",
         CAPTURE_PIN,
         "CAPTURE_RELEASE_TAG",
         "CAPTURE_RELEASE_COMMIT",

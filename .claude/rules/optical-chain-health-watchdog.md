@@ -93,7 +93,7 @@ route to `clear_throttle` like a healthy pass, with a distinct suppression log l
 
 **When to add E2E-window suppression to ANOTHER dev1 watchdog (the #1117 gap-b audit rule):** ONLY
 where the E2E harness DELIBERATELY creates the exact condition the watchdog pages on. optical-chain
-(painter stopped by design) qualifies; splitter-port already reports its `systemctl stop camera-box`
+(painter stopped by design) qualifies; splitter-port already reports its `systemctl stop vcapture`
 E2E-stop as report-only `NO_CAPTURE`. cadence / mv-fps / network-reach / avsync-heartbeat /
 bundle-state / obs-liveness / imag-obs / imag-power-envelope page on conditions the E2E does NOT
 deliberately create — suppressing them during a run would MASK a real fault in the exact window it
