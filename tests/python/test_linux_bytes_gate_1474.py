@@ -298,7 +298,7 @@ def _seam(tmp_path, ok=True):
 
 def _helper(tmp_path, rig, *, ok_manifest=True, state_sha=SHA, down=False):
     root = _fake_root(tmp_path)
-    link_box_tools(rig, "sha256sum", "awk")
+    link_box_tools(rig, "sha256sum", "awk", "nice", "ionice")
     state = tmp_path / "strih-state.json"
     state.write_text(json.dumps(dict(STRIH_LX, genlock_build_sha=state_sha)))
     seam, rec = _seam(tmp_path, ok_manifest)
@@ -356,7 +356,7 @@ def test_a_box_that_does_not_answer_passes_no_bytes_and_says_so(tmp_path):
 def _both_boxes(tmp_path, rig, ok_manifest):
     """strih then stream of ONE build (the same marker sha) through the helper, in one shell."""
     root = _fake_root(tmp_path)
-    link_box_tools(rig, "sha256sum", "awk")
+    link_box_tools(rig, "sha256sum", "awk", "nice", "ionice")
     state = tmp_path / "state.json"
     state.write_text(json.dumps(STRIH_LX))
     seam, rec = _seam(tmp_path, ok_manifest)
