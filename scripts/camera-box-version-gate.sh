@@ -41,7 +41,8 @@ set -euo pipefail
 # VERSION SOURCE. `/usr/local/bin/vcapture --version` prints `camera-box X.Y.Z` (a historical
 # build: `camera-box 1.7.0-dev.NNN`; both forms parse, issue 1476) and is read
 # over the SAME SSH transport (absolute path, NOT relied on via the remote PATH — mirrors
-# scripts/deploy-fleet.sh's own per-box version read).
+# scripts/deploy-fleet.sh's own per-box version read). A box deploy-fleet has not moved to vcapture
+# yet answers from /usr/local/bin/camera-box (issue 1599: SNV cams on main's layout read UNKNOWN).
 #
 # Usage:
 #   camera-box-version-gate.sh [--fleet-file PATH] [--main-pin VERSION | --no-main-pin] \
@@ -362,7 +363,7 @@ read_camera_box_version_output() {
     -o StrictHostKeyChecking=no -o BatchMode=no \
     -o "ConnectTimeout=${CAMERA_BOX_VERSION_GATE_SSH_TIMEOUT:-8}" \
     "$target" \
-    '/usr/local/bin/vcapture --version' 2>/dev/null || true
+    '/usr/local/bin/vcapture --version 2>/dev/null || /usr/local/bin/camera-box --version' 2>/dev/null || true
 }
 
 # read_main_capture_version -> the camera-box version origin/main installs (the PIN), read from

@@ -178,7 +178,7 @@ cambox_align_read_version() {
   cambox_align_version_from_output "$(sshpass -p "${CAM_PW:-${CAMERA_BOX_VERSION_GATE_SSH_PASS:-newlevel}}" ssh \
     -o StrictHostKeyChecking=no -o BatchMode=no \
     -o "ConnectTimeout=${CAMERA_BOX_VERSION_GATE_SSH_TIMEOUT:-8}" \
-    "$target" '/usr/local/bin/vcapture --version' 2>/dev/null || true)"
+    "$target" '/usr/local/bin/vcapture --version 2>/dev/null || /usr/local/bin/camera-box --version' 2>/dev/null || true)"
 }
 
 # cambox_align_binary_version BIN -> the camera-box version a binary reports (`BIN --version` last
