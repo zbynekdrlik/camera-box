@@ -24,7 +24,7 @@ the intercom preview EITHER on a monitor plugged into his cambox OR on his phone
 |---|---|---|
 | cambox monitor (HDMI preview) | `ndi-recv-probe '<STRIH_NDI_PREFIX> (interkom)'` (the same NDI receive as the cambox preview, HIGHEST bandwidth) | each monitor cambox, from `/dev/shm` |
 | phones | `scripts/e2e-load/phones.sh N`: MJPEG viewers of `http://<strih>:8790/interkom.mjpeg` (640x360 10 fps, ~2.1 Mbit/s each) | the stream box |
-| Štefan | `scripts/e2e-load/shading.sh`: the panel preview loop (`POST /api/preview/viewer` + every camera's `preview.jpg`, ~3/s) + one kelvin re-write of the CURRENT value every ~2 s through `PUT /api/cameras/<id>/params` (a camera on program tally is skipped) | the stream box |
+| Štefan | `scripts/e2e-load/shading.sh`: the panel preview loop (`POST /api/preview/viewer` + every camera's `preview.jpg`, ~3/s) + one kelvin re-write of the CURRENT value every ~2 s through `PUT /api/cameras/<id>/params` (a camera on program tally is skipped). The kelvin is read from `state.params.kelvin` of `GET /api/cameras`, where bkshading publishes the relay's last read (no top-level `params`: a fake panel serving one kept every real step skipped, steps=0, until dcontroller#259); every camera that got no step is printed as `shading: no step on CAM: <why>` | the stream box |
 
 - The cameras = `camera_active_excluding "cam2 $PREFLIGHT_EXCLUDED_CAMS"`; the monitors default to the
   first two (`E2E_LOAD_DISPLAY_CAMS` names others), the phones = cameras minus monitors
