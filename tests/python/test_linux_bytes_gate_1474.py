@@ -220,7 +220,7 @@ def test_the_imag_gather_text_is_unchanged():
         " lib/x86_64-linux-gnu/libobs-opengl.so.30; do\n"
         '    _f="/usr/$_p"\n'
         '    if [ -r "$_f" ]; then\n'
-        "      _h=\"$(sha256sum \"$_f\" 2>/dev/null | awk '{print $1}')\"\n"
+        "      _h=\"$(nice -n 19 ionice -c 3 sha256sum \"$_f\" 2>/dev/null | awk '{print $1}')\"\n"
         "      [ -n \"$_h\" ] && printf '%s %s\\n' \"$_p\" \"$_h\"\n"
         "    fi\n"
         "  done\n"
