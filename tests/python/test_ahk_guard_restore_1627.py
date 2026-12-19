@@ -208,12 +208,16 @@ def _cli(*args):
 class LaunchWiring1627(unittest.TestCase):
     def test_the_resolume_relaunch_restores_after_the_launch_and_before_the_session_gate(self):
         p = _cli("--box", "resolume", "--force")
-        restore = p.find("#1627: AutoHotkey64 watcher started again")
+        # the shared restore fragment also sits before the early exits (best-effort copies), so the
+        # one verified restore point is the LAST occurrence -- and only it carries the exit 9 fail line
+        restore = p.rfind("#1627: AutoHotkey64 watcher started again")
         self.assertGreater(restore, 0, "the resolume relaunch must restore the watcher it stopped:\n" + p)
         last_launch = p.rfind("Start-Process -FilePath $lnk")
         gate = p.find("expected exactly 1 LIVE obs64 process")
         self.assertTrue(last_launch < restore < gate,
                         f"launch@{last_launch} < restore@{restore} < session gate@{gate} expected:\n{p}")
+        self.assertIn("exit 9", p[restore:gate], "the verified restore fails loud:\n" + p)
+        self.assertEqual(p.count("exit 9"), 1, "only the one verified restore point may exit 9:\n" + p)
         # the verified restore is the one with the fail-loud exit; the early exits carry best-effort ones
         for code in ("exit 5", "exit 6"):
             at = p.find(code)
