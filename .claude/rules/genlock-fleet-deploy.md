@@ -380,7 +380,8 @@ loud (`exit 9`) if it doesn't come back. This leaves AHK count==1 so `launch`'s 
 resolume, and its watcher is the OWNER's. The planner now passes HAS_AHK=`guard`
 (`fleet_box_ahk_mode`): step (1) stops AutoHotkey64 only if it is running, step (8) only logs the
 count (`#1372 AHK REPORT`), and the launch's AutoHotkey64 gate is report-only too, so nothing
-restarts AHK and nothing fails when it is off. The HAS_AHK=1 contract above still describes the
+fails when it is off. Since issue 1627 the step-(1) stop records the watcher it stopped and the STEP-2
+relaunch starts it again (verified); a watcher that was off stays off. The HAS_AHK=1 contract above still describes the
 builders' managed mode, which no planner chooses any more. Full detail:
 `.claude/rules/resolume-cg-obs.md`.
 

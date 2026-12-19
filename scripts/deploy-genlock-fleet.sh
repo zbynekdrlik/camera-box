@@ -150,9 +150,9 @@ build_windows_deploy_program() {
 
   local ahk_stop ahk_restart
   if [ "$has_ahk" = "guard" ]; then
-    # issue 1372 (owner ruling): the owner's watcher is stopped only if running, NEVER restarted.
-    ahk_stop="# (1) AutoHotkey64 guard -- stopped only if running, before the copy:"$'\n'"$(ahk_guard_stop_ps)"
-    ahk_restart="# (8) AutoHotkey64: NEVER restarted by this deploy (issue 1372) -- report only:"$'\n'"$(ahk_guard_report_ps)"
+    # issues 1372 + 1627: stopped only if running and recorded; the STEP-2 relaunch starts it again.
+    ahk_stop="# (1) AutoHotkey64 guard -- stopped only if running (recorded first, issue 1627), before the copy:"$'\n'"$(ahk_guard_stop_ps)"
+    ahk_restart="# (8) AutoHotkey64: started again by the STEP-2 relaunch (issue 1627) -- report only here:"$'\n'"$(ahk_guard_report_ps)"
   elif [ "$has_ahk" = "1" ]; then
     ahk_stop=$(cat <<'PSAHK'
 # (1) Stop the box's AHK watchdog FIRST -- NL_STARTUP.ahk respawns obs64 via the bare exe within
