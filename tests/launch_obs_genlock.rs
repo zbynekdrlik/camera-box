@@ -518,20 +518,26 @@ fn cli_box_resolume_selects_win_resolume_ahk_guard_1372() {
             && out.contains("Stop-Process -Name AutoHotkey64"),
         "resolume must stop a RUNNING AutoHotkey64 before touching obs64:\n{out}"
     );
-    // ... and NEVER started again: no relaunch machinery, no restart line, no AHK exit code.
+    // ... and the managed relaunch machinery stays out: a guard box never starts a watcher that was
+    // OFF (issue 1372). Issue 1627 (owner 19.12.2026): what the program itself stopped, it starts
+    // again -- only through the recorded command line, gated on the guard stop's record.
     for banned in [
         "$ahkScriptPath",
         "$ahkRelaunchVerified",
         "$ahkLnk",
         "AHK watchdog restarted",
         "best-effort AHK restart",
-        "exit 9",
     ] {
         assert!(
             !out.contains(banned),
-            "issue 1372: the resolume program must NEVER start AutoHotkey64 (found {banned:?}):\n{out}"
+            "issue 1372: the resolume program carries no managed AHK relaunch (found {banned:?}):\n{out}"
         );
     }
+    assert!(
+        out.contains("if (Test-Path -LiteralPath $ahkMark)")
+            && out.contains("#1627: AutoHotkey64 watcher started again"),
+        "issue 1627: the resolume program starts again only the watcher its guard stop recorded:\n{out}"
+    );
     // the #978 AutoHotkey64 count is REPORT-ONLY: logged, never a failure on 0.
     assert!(
         !out.contains("expected exactly 1 AutoHotkey64")
@@ -605,9 +611,21 @@ fn guard_mode_stops_ahk_before_every_obs_kill_and_only_reports_after_1372() {
         redraw_stop > force_kill,
         "the #786 redraw loop must stop a running AutoHotkey64 before its own obs64 kill:\n{p}"
     );
+    // issue 1627: after the last obs64 kill nothing stops AutoHotkey64 again, and the only start is
+    // the restore of what the guard stop recorded (never a bare start of an OFF watcher).
     assert!(
         !p[redraw_kill..].contains(stop) && !p.contains("Start-Process -FilePath $ahk"),
-        "after the last obs64 kill nothing stops or starts AutoHotkey64 again:\n{p}"
+        "after the last obs64 kill nothing stops AutoHotkey64, and no bare AHK start exists:\n{p}"
+    );
+    let restore = p
+        .rfind("#1627: AutoHotkey64 watcher started again")
+        .expect("issue 1627: the verified restore of a watcher the program stopped");
+    let gate_at = p
+        .find("expected exactly 1 LIVE obs64 process")
+        .expect("the obs64 session gate");
+    assert!(
+        redraw_kill < restore && restore < gate_at,
+        "the restore sits after the last obs64 kill and before the session gate:\n{p}"
     );
     let report = p
         .find("#1372 AHK REPORT (report-only")
