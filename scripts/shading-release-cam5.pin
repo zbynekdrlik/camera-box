@@ -1,0 +1,11 @@
+# issue 1634 + 1632: cam5's own shading pin (20.12.2026). autofocus v0.4.0 on cam5 needs the relay's
+# /api/focus + /api/focus-assist of shading v0.2.41; every other REST relay stays on
+# shading-release-rest.pin until issue 1632 moves that pin, then cam5 returns to it. Same format as
+# shading-release.pin; the sha256 are the v0.2.41 release's own assets.
+SHADING_RELEASE_TAG=v0.2.41
+SHADING_RELEASE_COMMIT=9ae953cd36a2dc0889b6b20c90d3697d5d769ba3
+SHADING_RELAY_LINUX_AMD64_SHA256=5f25ef8f4149117d8bd3ee1ba640ff71d0d8700e083b48a22e3a425b6bcf9d1c
+SHADING_RELAY_LINUX_ARM64_SHA256=834f9f88d8cd48435ed31753c651e9fa1095f8412160c1f6d1a9107b066dd24c
+SHADING_SERVICE_LINUX_AMD64_SHA256=1cc35951daf1535d2bee21e4efc76d3391b8b63cfbc09a3a3c01eb1320b24a78
+SHADING_SERVICE_WINDOWS_AMD64_SHA256=7d075e193fcb4a414b20d880841538330b346eff9ccd53270d813dbeac8431d6
+SHADING_RELAY_TRANSPORT=rest
