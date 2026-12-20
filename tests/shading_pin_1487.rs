@@ -31,7 +31,7 @@ fn pin_in(file: &str, key: &str) -> String {
 }
 
 /// Every pin file of the tree with the fixture dir holding its tag's contract copy.
-const PINS: [(&str, &str); 2] = [
+const PINS: [(&str, &str); 3] = [
     (
         "scripts/shading-release.pin",
         "tests/fixtures/shading_pinned",
@@ -39,6 +39,11 @@ const PINS: [(&str, &str); 2] = [
     (
         "scripts/shading-release-rest.pin",
         "tests/fixtures/shading_pinned_rest",
+    ),
+    // issue 1634: cam5's relay on v0.2.41 (autofocus's PUT /api/focus) until the rest pin moves (issue 1632).
+    (
+        "scripts/shading-release-cam5.pin",
+        "tests/fixtures/shading_pinned_cam5",
     ),
 ];
 
