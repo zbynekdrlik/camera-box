@@ -433,7 +433,9 @@ def test_watchdog_sends_a_time_bucketed_key(tmp_path):
         _run(tmp_path, _body(4), state, dry_run=False, notify=str(notify))
     sent = calls.read_text(encoding="utf-8").splitlines()
     assert len(sent) == 1, sent
-    assert re.search(r"--dedup-key program-rx-stream-pp-\d+$", sent[0]), sent[0]
+    # issue 1553 (dcontroller, 20.12.2026): the owner policy lets through only the `page:<check>:...`
+    # class, so a bare `program-rx-...` key was answered `suppressed` and the page never arrived.
+    assert re.search(r"--dedup-key page:program-rx-stream-pp:program-rx-stream-pp-\d+$", sent[0]), sent[0]
     assert "✅" not in sent[0]
 
 
