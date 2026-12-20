@@ -124,3 +124,12 @@ until the DESIGN marker exists. Three things bite on THIS repo specifically:
   word (`still valid`/`stále plat`/`already fixed`/`current code`/…). A comment that only says
   "re-validation" / "Re-derived the current state" matches the evidence tier but NOT the action tier →
   `missing: validation action` → no marker. Add an explicit "I verified … and confirmed …".
+
+## Never `gh issue comment --edit-last` on a long ticket: it can overwrite an OLD comment (issue 1553)
+
+On #1553 (hundreds of comments), `gh issue comment 1553 --edit-last` six seconds after posting a new
+comment replaced a 29.11.2026 analysis comment instead (its body became the new text). To correct a
+comment, PATCH it by id: `gh api -X PATCH repos/<owner>/<repo>/issues/comments/<id> -F body=@file`
+(the id is the number in the URL `gh issue comment` printed). If a comment was overwritten, its old
+body is in the GraphQL `userContentEdits` of the comment's `node_id`: write that `diff` to a file and
+PATCH it back.
