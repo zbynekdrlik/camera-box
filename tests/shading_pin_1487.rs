@@ -40,7 +40,7 @@ const PINS: [(&str, &str); 3] = [
         "scripts/shading-release-rest.pin",
         "tests/fixtures/shading_pinned_rest",
     ),
-    // issue 1634: cam5's relay on v0.2.41 (autofocus's PUT /api/focus) until the rest pin moves (issue 1632).
+    // issue 1634: cam5's relay on v0.2.43 (autofocus's PUT /api/focus) until the rest pin moves (issue 1632).
     (
         "scripts/shading-release-cam5.pin",
         "tests/fixtures/shading_pinned_cam5",
