@@ -2286,7 +2286,7 @@ eval "$(strih_lx_obs_global_ini_cmds "$d/obs")"
 grep -q '^\[General\]' "$d/obs/global.ini" && grep -q '^BrowserHWAccel=false' "$d/obs/global.ini" && echo FIRST_OK
 printf '[General]\nMaxLogs=10\nBrowserHWAccel=true\n[Video]\nFPSCommon=30\n' > "$d/obs/global.ini"
 eval "$(strih_lx_obs_global_ini_cmds "$d/obs")"
-grep -q '^BrowserHWAccel=false' "$d/obs/global.ini" && grep -q '^MaxLogs=10' "$d/obs/global.ini" && grep -q '^FPSCommon=30' "$d/obs/global.ini" && echo UPSERT_OK
+grep -q '^BrowserHWAccel=false' "$d/obs/global.ini" && [ "$(grep '^MaxLogs' "$d/obs/global.ini")" = MaxLogs=40 ] && grep -q '^FPSCommon=30' "$d/obs/global.ini" && echo UPSERT_OK
 n="$(grep -c '^BrowserHWAccel' "$d/obs/global.ini")"; echo "count=$n"
 rm -rf "$d"
 "#;
@@ -2320,6 +2320,8 @@ fn setup_strih_seeds_browserhwaccel_in_step_7_and_verify_checks_it() {
         v.contains("BrowserHWAccel=false"),
         "verify-strih must assert BrowserHWAccel=false"
     );
+    // issue 1616: an event's OBS log outlives 10 OBS starts
+    assert!(v.contains("^MaxLogs=40$"), "verify-strih must read MaxLogs");
 }
 
 /// (B) the prune LIST (3 basenames, never distroav/browser) + the two obs-plugins DIRS are the ONE
