@@ -1481,6 +1481,15 @@ run queue (vstack#45; a manual `nice -5` cut the wait 14.6 % -> 7.9 %, dropped_b
   and `raised user@1000.service ... RLIMIT_NICE`), then restart strih-obs.service, then verify-strih item 49: the three
   `(jxs-send-*)` rows PASS. An OBS restarted before the raise FAILs `(jxs-send-live)` with its RLIMIT_NICE named.
 - Tests: `tests/python/test_jxs_send_sched_1553.py` (fake id / systemctl / prlimit on PATH, a fake /proc tree).
+- **Every OBS box gets the grant (issue 1637).** obs v0.4.91+ raises its own threads to nice -5 on EVERY box (Dante
+  `thread_nice`, the JPEG XS source `jxs_nice`, the graphics thread, v0.4.94 the encoder `encoder_nice`). With the grant
+  tied to `STRIH_JXS_SEND_NICE` (`none` on the stream role) stream-snv's OBS ran at RLIMIT_NICE 0 and refused them all
+  (E2E 50724350032: its Dante pump missed 9 blocks late, strih at -5 none). The grant now allows the lower of the lib
+  constant `STRIH_OBS_THREAD_NICE` (-5, moves with the obs pin, never a box fact) and a numeric send nice
+  (`strih_obs_nice_grant_nice`), same file, every role. Verify item 49's `(obs-nice-grant)` + `(obs-nice-live)`
+  (`strih_obs_nice_rows "$USER_HOME"`, every role) grade the file and the running OBS's limit; the strih-only
+  `(jxs-send-sched)` + `(jxs-send-live)` keep the file keys and the live jxs-send thread. A box takes it at its next
+  OBS start after step 6 (the prlimit raise of the running user manager).
 
 ## The Kamera list: the operator picks the camera (owner 1.11.2026, design 6558038959)
 
