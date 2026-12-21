@@ -19,12 +19,20 @@
 # `user@<uid>.service`, which gets pam_limits from the systemd-user PAM stack when it starts (boot: the operator
 # lingers). So setup-strih step 6 writes /etc/security/limits.d/95-<box>-jxs-send-nice.conf (`<user> - nice N`,
 # soft = hard) and raises the RUNNING user manager's RLIMIT_NICE with prlimit (only up, never down), so the next
-# OBS start gets it without a reboot. A box whose fact is >= 0 gets no grant (our file is removed).
+# OBS start gets it without a reboot.
 #
+# Issue 1637: the grant is for EVERY OBS box, not only the strih's sender. obs v0.4.91+ raises its own threads to
+# nice -5 on every box (Dante `thread_nice`, the JPEG XS source `jxs_nice`, the graphics thread, since v0.4.94 the
+# program encoder `encoder_nice`); the stream role (STRIH_JXS_SEND_NICE none) had no grant, so stream-snv's OBS held
+# RLIMIT_NICE 0 and refused them all (E2E 50724350032: its Dante pump missed 9 blocks late, strih at -5 none). The
+# grant is the lower of STRIH_OBS_THREAD_NICE (the nice the pinned obs asks for) and a numeric STRIH_JXS_SEND_NICE.
+#
+#   strih_obs_nice_grant_nice SEND_NICE      -> the nice the grant allows (issue 1637)
 #   strih_jxs_send_nice_grant_text USER NICE -> the grant file's text (nothing for NICE >= 0)
-#   strih_jxs_send_nice_grant_apply USER     -> setup step 6 (rc 1 + a named line on a failed write)
-#   strih_jxs_send_sched_rows FILE USER      -> verify item 49's `(jxs-send-sched)` / `(jxs-send-grant)` /
-#                                               `(jxs-send-live)` rows (the caller's ok / bad / note)
+#   strih_jxs_send_nice_grant_apply USER     -> setup step 6, every role (rc 1 + a named line on a failed write)
+#   strih_jxs_send_sched_rows FILE USER      -> verify item 49's `(jxs-send-sched)` / `(jxs-send-live)` rows (strih)
+#   strih_obs_nice_rows HOME                 -> verify item 49's `(obs-nice-grant)` / `(obs-nice-live)`, every role
+#                                               (the caller's ok / bad / note)
 # Tests: tests/python/test_jxs_send_sched_1553.py.
 
 # Overridable (test seams); the defaults are the box paths (the limits dir follows the baseline's OBS_BOX_LIMITS_DIR).
@@ -32,6 +40,10 @@
 # manager runs); STRIH_JXS_GRANT_OWNER the grant's owner (root:root).
 STRIH_JXS_LIMITS_DIR="${STRIH_JXS_LIMITS_DIR:-${OBS_BOX_LIMITS_DIR:-/etc/security/limits.d}}"
 STRIH_JXS_PROC="${STRIH_JXS_PROC:-/proc}"
+# Issue 1637: the nice the pinned obs release asks for its own threads on every OBS box (obs v0.4.91+ thread_nice /
+# jxs_nice, v0.4.94 encoder_nice, each default -5). A constant, not a box fact: the same on every box (a per-box
+# difference would be a defect). A later obs that asks for another nice moves this line with its pin.
+STRIH_OBS_THREAD_NICE=-5
 
 # strih_jxs_send_sched_facts -> `<nice> <slice>` of the loaded box (`none none` on the stream role). rc 1 when the
 # facts do not load.
@@ -40,6 +52,16 @@ strih_jxs_send_sched_facts() {
   nice="$(strih_box_fact STRIH_JXS_SEND_NICE)" || return 1
   slice="$(strih_box_fact STRIH_JXS_SEND_SLICE_100US)" || return 1
   printf '%s %s\n' "$nice" "$slice"
+}
+
+# strih_obs_nice_grant_nice SEND_NICE -> the nice the grant allows: the lower of STRIH_OBS_THREAD_NICE and SEND_NICE
+# when that is a whole number (`none`, empty or garbage = the OBS thread nice alone). Issue 1637.
+strih_obs_nice_grant_nice() {
+  local send="${1-}" want="$STRIH_OBS_THREAD_NICE"
+  if [[ "$send" =~ ^(0|-?[123456789][0123456789]?)$ ]] && [ "$send" -lt "$want" ]; then
+    want="$send"
+  fi
+  printf '%s\n' "$want"
 }
 
 # strih_jxs_send_nice_grant_path -> the grant file of the loaded box.
@@ -53,9 +75,10 @@ strih_jxs_send_nice_grant_text() {
   local user="${1-}" nice="${2-}"
   [[ "$nice" =~ ^-[123456789][0123456789]?$ ]] || return 0
   printf '%s\n' \
-    "# camera-box issue 1553 (vstack#45): the JPEG XS program sender's jxs-send thread runs at nice ${nice}" \
-    "# (box fact STRIH_JXS_SEND_NICE, setup-strih step 6). pam_limits (the systemd-user PAM stack) applies it" \
-    "# to user@<uid>.service when it starts; strih-obs.service inherits it. Never a realtime grant (issue 1357)." \
+    "# camera-box issue 1553 + issue 1637: OBS may run its threads at nice ${nice} (the obs release's thread_nice /" \
+    "# jxs_nice / encoder_nice on every box, the strih's jxs-send STRIH_JXS_SEND_NICE; setup-strih step 6)." \
+    "# pam_limits (the systemd-user PAM stack) applies it to user@<uid>.service when it starts;" \
+    "# strih-obs.service inherits it. Never a realtime grant (issue 1357)." \
     "${user}   -   nice   ${nice}"
 }
 
@@ -77,26 +100,26 @@ _strih_jxs_rlimit_raised() {
   if _strih_jxs_rlimit_at_least "${1-}" "${2:-0}"; then printf '%s\n' "$1"; else printf '%s\n' "${2:-0}"; fi
 }
 
-# strih_jxs_send_nice_grant_apply USER -> setup-strih step 6's grant: the limits.d file as its render (written
-# when it differs, 0644, removed when the box's nice needs none), then the RUNNING user manager raised to it with
-# prlimit (best effort: a failure is a WARN, the file applies at the next boot). rc 1 on a failed file write.
+# strih_jxs_send_nice_grant_apply USER -> setup-strih step 6's grant, every role (issue 1637): the limits.d file as
+# its render (written when it differs, 0644, removed when the nice needs none), then the RUNNING user manager raised
+# to it with prlimit (best effort: a failure is a WARN, the file applies at the next boot). rc 1 on a failed write.
 strih_jxs_send_nice_grant_apply() {
   local user="${1-}" facts nice text file uid pid have want soft hard
   facts="$(strih_jxs_send_sched_facts)" || { echo "strih-jxs: the box facts do not load (issue 1553)" >&2; return 1; }
-  nice="${facts%% *}"
+  nice="$(strih_obs_nice_grant_nice "${facts%% *}")"
   file="$(strih_jxs_send_nice_grant_path)"
   text="$(strih_jxs_send_nice_grant_text "$user" "$nice")"
   if [ -z "$text" ]; then
     if [ -e "$file" ] || [ -L "$file" ]; then
       rm -f "$file" || { echo "strih-jxs: cannot remove ${file} (issue 1553)" >&2; return 1; }
-      echo "  JPEG XS sender nice: ${file} removed (STRIH_JXS_SEND_NICE ${nice} needs no grant)"
+      echo "  OBS thread nice: ${file} removed (nice ${nice} needs no grant)"
     fi
     return 0
   fi
   mkdir -p "$STRIH_JXS_LIMITS_DIR" || return 1
   # the ONE compare-then-write of the baseline (content, mode AND owner; root:root like every limits.d file)
   printf '%s\n' "$text" | obs_box_write_if_changed "$file" 0644 "${STRIH_JXS_GRANT_OWNER:-root:root}" \
-    "JPEG XS sender nice grant (${user} may run at nice ${nice}; pam_limits applies it at the next user@ start)" || return 1
+    "OBS thread nice grant (${user} may run at nice ${nice}; pam_limits applies it at the next user@ start, issue 1637)" || return 1
   want="$(_strih_jxs_rlimit_nice_want "$nice")"
   uid="$(id -u "$user" 2>/dev/null || true)"
   if [ -n "${STRIH_JXS_USER_MANAGER_PID+set}" ]; then
@@ -111,9 +134,9 @@ strih_jxs_send_nice_grant_apply() {
   have="$(prlimit --pid "$pid" --nice --noheadings --output SOFT,HARD 2>/dev/null || true)"
   read -r soft hard <<<"$have" || true
   if _strih_jxs_rlimit_at_least "${soft-}" "$want" && _strih_jxs_rlimit_at_least "${hard-}" "$want"; then
-    echo "  JPEG XS sender nice: user@${uid}.service (pid ${pid}) already holds RLIMIT_NICE ${soft}/${hard} >= ${want}"
+    echo "  OBS thread nice: user@${uid}.service (pid ${pid}) already holds RLIMIT_NICE ${soft}/${hard} >= ${want}"
   elif prlimit --pid "$pid" --nice="${want}:$(_strih_jxs_rlimit_raised "${hard-}" "$want")" 2>/dev/null; then
-    echo "  JPEG XS sender nice: raised user@${uid}.service (pid ${pid}) RLIMIT_NICE ${have:-?} -> ${want}:$(_strih_jxs_rlimit_raised "${hard-}" "$want"); OBS takes it at its next start (restart strih-obs.service off air)"
+    echo "  OBS thread nice: raised user@${uid}.service (pid ${pid}) RLIMIT_NICE ${have:-?} -> ${want}:$(_strih_jxs_rlimit_raised "${hard-}" "$want"); OBS takes it at its next start (restart strih-obs.service off air)"
   else
     echo "  WARN: could not raise user@${uid}.service (pid ${pid}) RLIMIT_NICE to ${want} -- the grant applies at the next boot (issue 1553)"
   fi
@@ -165,11 +188,12 @@ PY
 }
 
 # strih_jxs_send_sched_rows FILE USER -> verify item 49's rows for the program sender's scheduling, strih role with
-# an enabled jxs-output.json FILE (the caller decides); USER = the desktop user the grant names. Owner 8.12.2026: a feature works only with a LIVE counter
-# showing it ON and a gate that FAILs when it is off, so besides the file and the grant the RUNNING jxs-send
-# thread must run at the declared nice and slice. Always rc 0.
+# an enabled jxs-output.json FILE (the caller decides). Owner 8.12.2026: a feature works only with a LIVE counter
+# showing it ON and a gate that FAILs when it is off, so besides the file the RUNNING jxs-send thread must run at the
+# declared nice and slice. The grant and the running OBS's RLIMIT_NICE are strih_obs_nice_rows (every role, issue
+# 1637). USER is kept for the callers. Always rc 0.
 strih_jxs_send_sched_rows() {
-  local file="${1-}" user="${2-}" facts nice slice have want_file gfile gtext pid lim soft want threads n tid pol prio sl bad_t=""
+  local file="${1-}" facts nice slice have want_file pid threads n tid pol prio sl bad_t=""
   if ! facts="$(strih_jxs_send_sched_facts 2>/dev/null)"; then
     bad "(jxs-send-sched) the box facts do not load STRIH_JXS_SEND_NICE / STRIH_JXS_SEND_SLICE_100US (issue 1553)"
     return 0
@@ -187,33 +211,11 @@ strih_jxs_send_sched_rows() {
   else
     bad "(jxs-send-sched) ${file}: send_nice / send_slice_100us / send_fifo_prio read '${have:-unreadable}', not '${want_file}' (- = absent; FIFO stays 0, issue 1357) -- re-run setup-strih.sh step 6, then restart OBS off air (issue 1553)"
   fi
-  # the grant
-  gfile="$(strih_jxs_send_nice_grant_path)"
-  gtext="$(strih_jxs_send_nice_grant_text "$user" "$nice")"
-  if [ -z "$gtext" ]; then
-    if [ -e "$gfile" ]; then
-      bad "(jxs-send-grant) ${gfile} exists, but STRIH_JXS_SEND_NICE ${nice} needs no grant -- re-run setup-strih.sh step 6 (issue 1553)"
-    else
-      ok "(jxs-send-grant) no RLIMIT_NICE grant: STRIH_JXS_SEND_NICE ${nice} needs none"
-    fi
-  elif [ -f "$gfile" ] && [ "$(cat "$gfile" 2>/dev/null)" = "$gtext" ]; then
-    ok "(jxs-send-grant) ${gfile}: the desktop user may run at nice ${nice} (pam_limits)"
-  else
-    bad "(jxs-send-grant) ${gfile} is missing or differs from the box facts (the sender's nice ${nice} is refused without it) -- re-run setup-strih.sh step 6 (issue 1553)"
-  fi
-  # the live counter: the running OBS's limit and the running jxs-send thread
+  # the live counter: the running jxs-send thread (the OBS limit it needs is graded by (obs-nice-live))
   pid="$(_strih_jxs_obs_pid)"
   if [ -z "$pid" ]; then
     note "(jxs-send-live) no obs process -- the sender's live nice / slice are not graded (issue 1553)"
     return 0
-  fi
-  want="$(_strih_jxs_rlimit_nice_want "$nice")"
-  if [ -n "$want" ]; then
-    lim="$(awk '/^Max nice priority/ { print $4; exit }' "${STRIH_JXS_PROC}/${pid}/limits" 2>/dev/null || true)"
-    soft="$lim"
-    if ! _strih_jxs_rlimit_at_least "$soft" "$want"; then
-      bad "(jxs-send-live) the running OBS (pid ${pid}) holds RLIMIT_NICE '${lim:-unreadable}', below ${want}: the sender's nice ${nice} is refused -- it started before the grant; restart strih-obs.service off air (after setup-strih step 6 raised user@), or reboot (issue 1553)"
-    fi
   fi
   threads="$(_strih_jxs_send_threads "$pid")"
   if [ -z "$threads" ]; then
@@ -236,6 +238,46 @@ strih_jxs_send_sched_rows() {
     bad "(jxs-send-live) the running sender is not at the declared scheduling${bad_t} -- read the OBS log's 'jxs send: jxs-send nice' / 'EEVDF slice' lines (a refusal is a WARN there), restart OBS off air (issue 1553)"
   else
     ok "(jxs-send-live) ${n} running jxs-send thread(s) at nice ${nice}$([ "$slice" != 0 ] && printf ', EEVDF slice %s us' "$((slice * 100))"), SCHED_OTHER (the live sender, /proc)"
+  fi
+  return 0
+}
+
+# strih_obs_nice_rows HOME [USER] -> verify item 49's `(obs-nice-grant)` + `(obs-nice-live)` rows on EVERY role
+# (issue 1637): the grant file = its render for USER (default: the owner of HOME, the desktop user), and the RUNNING
+# OBS's RLIMIT_NICE (its soft limit, the one setpriority checks) >= 20 - the granted nice. No OBS = a NOTE. rc 0.
+strih_obs_nice_rows() {
+  local home="${1-}" user="${2-}" facts nice gfile gtext pid lim want
+  if ! facts="$(strih_jxs_send_sched_facts 2>/dev/null)"; then
+    bad "(obs-nice-grant) the box facts do not load -- cannot grade the OBS thread nice grant (issue 1637)"
+    return 0
+  fi
+  nice="$(strih_obs_nice_grant_nice "${facts%% *}")"
+  [ -n "$user" ] || user="$(stat -c %U "$home" 2>/dev/null || true)"
+  gfile="$(strih_jxs_send_nice_grant_path)"
+  gtext="$(strih_jxs_send_nice_grant_text "${user:-?}" "$nice")"
+  if [ -z "$gtext" ]; then
+    if [ -e "$gfile" ]; then
+      bad "(obs-nice-grant) ${gfile} exists, but nice ${nice} needs no grant -- re-run setup-strih.sh step 6 (issue 1637)"
+    else
+      ok "(obs-nice-grant) no RLIMIT_NICE grant: nice ${nice} needs none"
+    fi
+  elif [ -f "$gfile" ] && [ "$(cat "$gfile" 2>/dev/null)" = "$gtext" ]; then
+    ok "(obs-nice-grant) ${gfile}: the desktop user ${user} may run OBS threads at nice ${nice} (pam_limits)"
+  else
+    bad "(obs-nice-grant) ${gfile} is missing or differs from its render for '${user:-unreadable}' (OBS's nice ${nice} threads are refused without it) -- re-run setup-strih.sh step 6 (issue 1637)"
+  fi
+  pid="$(_strih_jxs_obs_pid)"
+  if [ -z "$pid" ]; then
+    note "(obs-nice-live) no obs process -- the running OBS's RLIMIT_NICE is not graded (issue 1637)"
+    return 0
+  fi
+  want="$(_strih_jxs_rlimit_nice_want "$nice")"
+  [ -n "$want" ] || return 0
+  lim="$(awk '/^Max nice priority/ { print $4; exit }' "${STRIH_JXS_PROC}/${pid}/limits" 2>/dev/null || true)"
+  if _strih_jxs_rlimit_at_least "$lim" "$want"; then
+    ok "(obs-nice-live) the running OBS (pid ${pid}) holds RLIMIT_NICE ${lim} >= ${want}: its nice ${nice} threads are allowed"
+  else
+    bad "(obs-nice-live) the running OBS (pid ${pid}) holds RLIMIT_NICE '${lim:-unreadable}', below ${want}: its nice ${nice} threads are refused -- it started before the grant; restart strih-obs.service off air (after setup-strih step 6 raised user@), or reboot (issue 1637)"
   fi
   return 0
 }
