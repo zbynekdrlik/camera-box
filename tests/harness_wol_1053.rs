@@ -307,14 +307,18 @@ fn enable_nic_wol_ps1_contract() {
 #[test]
 fn wol_targets_table_has_both_boxes_with_live_macs() {
     let s = read("scripts/wol-targets.txt");
-    // strih + stream rows, IPs per targets.md, MACs live-read from each box's active NIC (stream 2026-08-17,
-    // the Linux strih-snv's enp7s0 15.12.2026, issue 1584).
+    // strih + stream ROWS (box, ip, mac as one table line, never a comment), IPs per the box facts, MACs
+    // live-read from each Linux box's rig NIC on 15.12.2026 (strih-snv enp7s0, stream-snv rig0; issue 1584).
+    let row = |box_: &str, ip: &str, mac: &str| {
+        s.lines()
+            .any(|l| l.split_whitespace().collect::<Vec<_>>() == [box_, ip, mac])
+    };
     assert!(
-        s.contains("strih") && s.contains(&strih_snv()) && s.contains("00:24:27:15:E4:DA"),
+        row("strih", &strih_snv(), "00:24:27:15:E4:DA"),
         "#1053: strih row (ip + live MAC)"
     );
     assert!(
-        s.contains("stream") && s.contains(&stream_snv()) && s.contains("E8:9C:25:CE:B6:EA"),
+        row("stream", &stream_snv(), "00:E0:4C:68:01:85"),
         "#1053: stream row (ip + live MAC)"
     );
 }

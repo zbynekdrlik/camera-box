@@ -81,7 +81,9 @@ def _facts(box):
 def test_stream_snv_is_one_nic_and_dante():
     f = _facts("stream-snv")
     assert f["STRIH_PROGRAM_VBAN_LEG"] == "vlan:70", "the USB-C NIC leg is retired"
-    assert f["STRIH_PROGRAM_VBAN_LEG_ADDR"] == "dhcp:10.77.7.0/24", "issue 1553: the Dante leg is DHCP"
+    # issue 1584 (owner 9.12.2026): an SNV PC's Dante leg is static in the OS; stream-snv's since 15.12.2026
+    # (issue 1553's DHCP leg before it, the form PP keeps)
+    assert f["STRIH_PROGRAM_VBAN_LEG_ADDR"] == "static:10.77.7.24/24", "issue 1584: the SNV Dante leg is static"
     assert (f["STRIH_PROGRAM_VBAN_STREAMS"], f["STRIH_PROGRAM_VBAN_PORT"], f["STRIH_PROGRAM_VBAN_RESERVE_MS"]) == ("none",) * 3
     assert f["STRIH_PROGRAM_AUDIO_INPUT"] == "mbc", "the SNV stream tooling keys on the name"
     assert f["STRIH_DANTE_DEVICES"] == "stream-snv-obs=4440:8800:4455"   # issue 1519: no RX range
