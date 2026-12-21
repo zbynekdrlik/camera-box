@@ -86,6 +86,8 @@ fi
 #                read while its ssh answers, never a failed gate while it is off. Every box file there
 #                that declares dsync needs a row here or a DSYNC_FLEET_HANDED_OVER entry
 #                (tests/python/test_mediabox_dsync_1598.py); scripts/mediabox-dsync.sh installs it.
+#   mediabox-moderatori-snv -- issue 1620: a media box on a notebook, only on the audio VLAN, so it locks to
+#                the audio grandmaster like alex-nb; `reach`, it can be switched off.
 #   mbc / fohabl -- issue 1487: no longer rows here (since 15.11.2026). The audio-VLAN PCs (the
 #                Master Broadcast Console and the FOH Ableton PC) are dsync's: it grades and upgrades
 #                both itself; DSYNC_FLEET_HANDED_OVER below keeps the outside-fleet scan from flagging
@@ -117,6 +119,7 @@ stream-snv|obs:stream-snv|linux|video|obsfleet|-|
 resolume-snv|obs:resolume-snv|windows|video|obsfleet|-|
 imag|obs:imag|linux|video|obsfleet|-|
 mediabox-besiedka-snv|10.77.9.27|linux|video|reach|-|
+mediabox-moderatori-snv|10.77.7.28|linux|audio|reach|-|
 strih-pp|obs:strih-pp|linux|ntp-master-pp|reach|-|
 stream-pp|obs:stream-pp|linux|video-pp|reach|-|
 alex-nb|10.77.7.109|windows|audio|reach|alexnb|}"

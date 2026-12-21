@@ -170,6 +170,7 @@ scripts/mediabox-boxes/cam5.env
 scripts/mediabox-boxes/cam6.env
 scripts/mediabox-boxes/cam7.env
 scripts/mediabox-boxes/mediabox-besiedka-snv.env
+scripts/mediabox-boxes/mediabox-moderatori-snv.env
 scripts/mediabox-boxes/stream-pp.env
 scripts/mediabox-boxes/stream-snv.env
 scripts/mediabox-boxes/strih-pp.env
