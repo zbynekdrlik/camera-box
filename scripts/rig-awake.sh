@@ -24,7 +24,10 @@ set -euo pipefail
 #     HDA power_save 0;
 #   - the processor's own graphics: Intel minimum clock = its maximum, AMD performance level `high`. (NVIDIA:
 #     scripts/lib/obs-box-gpu-perf.sh; the network cards: dstack's NIC standard);
-#   - Wi-Fi power saving off, where the box has a Wi-Fi card and `iw`.
+#   - Wi-Fi power saving off, where the box has a Wi-Fi card and `iw`;
+#   - the lid switch taken from systemd-logind (issue 1425): under a CLOSED lid logind re-checks it after every event
+#     and walks all of /sys/class each time, 16 % of strih-snv's CPU 0 for an action that is `ignore` anyway.
+#     The rule is in 99-rig-awake.rules; `apply` makes it count without a reboot.
 # Installed as /usr/local/sbin/rig-awake on every box type by scripts/lib/mediabox-status.sh, run at every boot by
 # systemd/rig-awake.service. RIG_AWAKE_SYS points the tests at a fake /sys.
 
@@ -101,6 +104,13 @@ wifi() { # the Wi-Fi interfaces whose power saving `iw` can set
   for d in "$SYS"/class/net/*/phy80211; do d="${d%/phy80211}"; printf '%s\n' "${d##*/}"; done
 }
 
+lids() { # the input devices that are a lid switch
+  local f
+  for f in "$SYS"/class/input/event*/device/name; do
+    [ "$(rd "$f")" != "Lid Switch" ] || printf '%s\n' "${f%/device/name}"
+  done
+}
+
 apply() {
   local p s f
   for p in "$CPU"/cpu[0-9]*/cpufreq; do
@@ -125,6 +135,10 @@ apply() {
   for f in "$SYS"/class/drm/card*/device/power_dpm_force_performance_level; do put "$AMD_GPU_LEVEL" "$f"; done
   for f in $(wifi); do
     iw dev "$f" set power_save off || echo "rig-awake: Wi-Fi power saving of $f could not be switched off" >&2
+  done
+  for f in $(lids); do
+    { udevadm control --reload && udevadm trigger --action=change --settle "$f"; } \
+      || echo "rig-awake: the lid switch ${f##*/} could not be taken from logind" >&2
   done
 }
 
@@ -184,6 +198,10 @@ check() {
   want "$AMD_GPU_LEVEL" "the AMD graphics performance level" "$SYS"/class/drm/card*/device/power_dpm_force_performance_level
   for f in $(wifi); do
     [[ "$(iw dev "$f" get power_save 2>&1)" == *"Power save: off"* ]] || bad "Wi-Fi power saving of $f is not off"
+  done
+  for f in $(lids); do
+    [[ "$(udevadm info --query=property "$f" 2>&1)" != *CURRENT_TAGS=*:power-switch:* ]] \
+      || bad "logind watches the lid switch ${f##*/}: a closed lid costs it CPU on every event"
   done
   [ "$BAD" = 0 ] || return 1
   p=("$CPU"/cpu[0-9]*/cpufreq)
