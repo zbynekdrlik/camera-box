@@ -127,6 +127,7 @@ fail() {
 . "$HERE/lib/cambox-autofocus.sh"  # issue 1634: the [autofocus] sub-step (the cameras of autofocus-release.pin)
 . "$HERE/lib/vcapture-unit-migrate.sh"  # issue 1599: camera-box.service -> vcapture.service before STEP 3
 . "$HERE/lib/vcapture-core-dump.sh"  # issue 1638: vcapture.service.d/core-dump.conf (a core on abort)
+. "$HERE/lib/vcapture-cpu-weight.sh"  # issue 1629: the CPU weights (vcapture first)
 # shellcheck source=scripts/lib/mediabox-status.sh
 . "$HERE/lib/mediabox-status.sh"  # issue 1602: the [mediabox-status] sub-step (the machine service, :8893)
 # shellcheck source=scripts/lib/cambox-intercom-switch.sh
@@ -1099,6 +1100,8 @@ cleanup_bak_cruft /etc/systemd/system/vcapture.service.d '*.bak' '*.bak-*'   # #
 # issue 1638 (vstack issue 101): an abort of vcapture leaves a core in /run/vcapture (LimitCORE +
 # the working directory), the drop-in shared with deploy-fleet.sh.
 ( eval "$(vcapture_core_dropin_cmds)" ) || fail "could not write vcapture.service.d/core-dump.conf (issue 1638)"
+# issue 1629: vcapture goes before every login and small job on the box's CPU (shared with deploy-fleet.sh).
+( eval "$(vcapture_weight_dropin_cmds)" ) || fail "could not write the cpu-weight.conf drop-ins (issue 1629)"
 # #289 — pin the SCHED_FIFO grab onto the isolcpus=3 reserved core. Soft (inherited)
 # CPUAffinity mask, NOT a hard cpuset: the per-thread sched_setaffinity calls in the
 # binary still move painter / --display / intercom threads OFF onto the general cores

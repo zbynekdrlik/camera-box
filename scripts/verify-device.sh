@@ -422,6 +422,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=scripts/lib/cambox-zram.sh
 . "$HERE/lib/cambox-zram.sh"  # cambox_zram_gather_remote_snippet / cambox_zram_verdict -- the (at) zram
                               # swap check (issue 1428; SAME lib setup-device.sh / create-usb-linux.sh write with)
+. "$HERE/lib/vcapture-cpu-weight.sh"  # issue 1629: vcapture_weight_gather_snippet / _verdict -- the (bi) check
 # shellcheck source=scripts/lib/cambox-dsync-unit.sh
 . "$HERE/lib/cambox-dsync-unit.sh"  # cambox_dsync_gather_remote_snippet / cambox_dsync_verify_verdict --
                                     # the (ba) dsync PTP NIC check (issue 1439; SAME lib setup-device STEP 17 writes with)
@@ -1125,6 +1126,8 @@ Checks:
       it does, the pinned build, its cores and config, and a camera-box without its preview
   (bh) the autofocus service (issue 1634), only on the cameras of scripts/autofocus-release.pin: the pinned
       binary + unit, enabled + active, :8797/api/status names the pinned version (its on/off is shown)
+  (bi) the CPU weights (issue 1629): system.slice 1000, user.slice 100, vcapture.service 10000 in the
+      live cgroups, and both cpu-weight.conf drop-ins on disk
   (aw) fleet kernel line (issue 1446): linux-lowlatency-hwe-24.04 installed (held reads installed),
       the running kernel booted with preempt=full, and uname -r = the image the installed
       linux-image-generic-hwe-24.04 meta depends on (resolute: linux-lowlatency-7.0 /
@@ -2071,6 +2074,18 @@ elif [ "$bhw" -eq 0 ]; then
   else
     fail "autofocus: ${AF_VERDICT#fail } -- re-run setup-device.sh or scripts/cambox-autofocus-deploy.sh (issue 1634)"
   fi
+fi
+
+# (bi) the CPU weights (issue 1629) -- HARD FAIL ---------------------------------------------------------
+birc=0
+BI_BLOCK="$(ssh_box "$(vcapture_weight_gather_snippet)")" || birc=$?
+BI_VERDICT="$(vcapture_weight_verdict "$BI_BLOCK")"
+if [ "$birc" -ne 0 ]; then
+  fail "could not read the CPU weights over SSH (rc=$birc, issue 1629)"
+elif [ "${BI_VERDICT%% *}" = ok ]; then
+  ok "CPU weights: ${BI_VERDICT#ok } (issue 1629)"
+else
+  fail "CPU weights: ${BI_VERDICT#fail } -- re-run setup-device.sh or deploy-fleet.sh (issue 1629)"
 fi
 
 # (bg) who drives the HDMI (vstack issue 51) -- HARD FAIL ----------------------------------------------

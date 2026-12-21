@@ -688,6 +688,15 @@ were the starts. With PID 1 off the core: 2 re-seeds in 9 min, none near a unit 
   PID 1's own work on a unit start, not the started service.
 - Tests: `tests/python/test_cambox_housekeeping_cpus_1367.py`.
 
+## vcapture goes first on the camera's CPU (issue 1629)
+
+`scripts/lib/vcapture-cpu-weight.sh` writes two drop-ins from setup-device AND deploy-fleet:
+`system.slice.d/cpu-weight.conf` (1000, against user.slice 100 = every ssh login) and
+`vcapture.service.d/cpu-weight.conf` (10000, against its siblings' 100). vcapture's nice counts only inside
+its own cgroup, so without them a login or a small job takes the CPU from the encoder. verify-device `(bi)`
+reads the live cgroups and the files. `CPUWeight=idle` on ssh / user.slice was measured and brings nothing.
+The weight does not protect against a deploy on the box: a deploy still costs 1-3 pictures.
+
 ## The cambox intercom mode in setup/verify (issue 1566)
 
 setup-device's intercom STEP runs the provision phase of the cambox intercom switch: a `service` camera
