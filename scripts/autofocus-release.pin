@@ -2,8 +2,8 @@
 # Read by scripts/lib/cambox-autofocus.sh. The sha256 are the release's own assets
 # (autofocus-linux-amd64, autofocus.service). AUTOFOCUS_CAMERAS = the cameras that carry it, by name,
 # space-separated: a camera not listed here gets nothing and verify-device does not ask for it.
-AUTOFOCUS_RELEASE_TAG=v0.6.0
-AUTOFOCUS_RELEASE_COMMIT=ef9722948cc9346caf14e7762a85e053894ddd11
-AUTOFOCUS_LINUX_AMD64_SHA256=6721b5380ff6998dd9e0d40ec25fc1a5ba087b4c599e7cefdae40f49c5a95311
+AUTOFOCUS_RELEASE_TAG=v0.7.0
+AUTOFOCUS_RELEASE_COMMIT=ba93b29f0ef9c047a87095c3d63176457477a2a1
+AUTOFOCUS_LINUX_AMD64_SHA256=f211416cb2edcaefcb668ee5372624fc05b1fc945ab66238d9615a18e1272015
 AUTOFOCUS_UNIT_SHA256=d52fc9ed82fbb63c8e2915a235b42f98afff47875e83ad88c2ff9a94381fc196
 AUTOFOCUS_CAMERAS="cam5"
