@@ -154,6 +154,7 @@ scripts/lib/timesync-authority.sh
 scripts/lib/udev-camera-box.sh
 scripts/lib/v4l2-neutral.sh
 scripts/lib/vcapture-unit-migrate.sh
+scripts/lib/vcapture-core-dump.sh
 scripts/lib/vdisplay-cambox.sh
 scripts/lib/vdisplay-install.sh
 scripts/lib/win-ssh-exec.sh
