@@ -663,6 +663,12 @@ if grep -qE '^BrowserHWAccel=false' "$GLOBAL_INI" 2>/dev/null; then
 else
   bad "(browser-hwaccel) ${GLOBAL_INI} missing BrowserHWAccel=false -- CEF browser sources int3 crash-loop; re-run setup-strih.sh step 7"
 fi
+# issue 1616: the log of an event outlives 10 OBS starts
+if grep -q '^MaxLogs=40$' "$GLOBAL_INI" 2>/dev/null; then
+  ok "(obs-logs) global.ini [General] MaxLogs=40"
+else
+  bad "(obs-logs) ${GLOBAL_INI} has no MaxLogs=40 -- an event's OBS log is deleted after 10 OBS starts; re-run setup-strih.sh step 7 with OBS stopped"
+fi
 
 # 27) unused obs-plugins pruned (issue 1317): decklink*.so / obs-qsv11.so / obs-vst.so must be ABSENT
 #     in BOTH the /opt bundle copy AND the /usr-prefix copy the running OBS loads. The prune LIST +

@@ -294,6 +294,8 @@ EOF
 # strict=False): idempotent, and NEVER clobbers an unparseable ini. Emitted via an UNQUOTED heredoc
 # that interpolates ONLY ${ini}; the inner `<<'PYBHW'` python body carries no `$` / backtick.
 # `eval`-consumed as a standalone command (no `$(...)` embedding).
+# issue 1616: also MaxLogs=40 (OBS keeps 10): the log of the 12.12.2026 event was deleted by 10 later OBS
+# starts within 4 days. 10 logs of strih-snv are 2.4 GB (22.12.2026), so 40 are about 10 GB.
 strih_lx_obs_global_ini_cmds() {
   local dir="${1:?obs config dir required}"
   local ini="${dir%/}/global.ini"
@@ -312,6 +314,7 @@ if os.path.exists(path):
 if not cp.has_section("General"):
     cp.add_section("General")
 cp.set("General", "BrowserHWAccel", "false")
+cp.set("General", "MaxLogs", "40")
 with open(path, "w") as fh:
     cp.write(fh, space_around_delimiters=False)
 PYBHW

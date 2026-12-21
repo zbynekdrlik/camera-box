@@ -469,7 +469,7 @@ fi
 if command -v python3 >/dev/null 2>&1; then
   if eval "$(strih_lx_obs_global_ini_cmds "$OBS_CFG")"; then
     chown "$DESKTOP_USER":"$DESKTOP_USER" "${OBS_CFG}/global.ini" 2>/dev/null || true
-    echo "  seeded [General] BrowserHWAccel=false in ${OBS_CFG}/global.ini (CEF crash-loop guard)"
+    echo "  seeded [General] BrowserHWAccel=false (CEF crash-loop guard) and MaxLogs=40 in ${OBS_CFG}/global.ini"
   else
     warn "  could not seed [General] BrowserHWAccel=false in ${OBS_CFG}/global.ini (non-fatal; set it in OBS Settings > Advanced > Browser Source Hardware Acceleration OFF, or re-run)"
   fi
