@@ -224,4 +224,4 @@ def test_apply_takes_the_lid_from_logind_without_a_reboot_and_leaves_the_power_b
 def test_the_udev_rule_takes_only_the_lid_and_after_the_rule_that_tags_it():
     rules = (REPO / "systemd/99-rig-awake.rules").read_text()
     line = [ln for ln in rules.splitlines() if "power-switch" in ln and not ln.startswith("#")]
-    assert line == ['ACTION!="remove", SUBSYSTEM=="input", KERNEL=="event*", ATTRS{name}=="Lid Switch", TAG-="power-switch"']
+    assert line == ['ACTION!="remove", SUBSYSTEM=="input", KERNEL=="event*", ATTRS{name}=="Lid Switch", TAG-="power-switch", TAG+="rig-lid"']
