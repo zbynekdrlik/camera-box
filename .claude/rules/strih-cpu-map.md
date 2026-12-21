@@ -22,6 +22,14 @@ The owner, 1.12.2026: for weeks the cores have been moved back and forth as if e
 
 strih-snv CPU map -> strih-cpu-map.md
 
+## Frozen (owner, 21.12.2026, issue 1637)
+
+- **Thread priorities, cores and IRQs on the strih stay as they are at obs v0.4.90.** Months of switching them
+  up and down only moved the loss between programs. A loss is fixed by less work, never by another order of the
+  threads. A change here needs the owner's go and the rows below it builds on.
+- **Under load the multiview's fps and the JPEG XS quality give way.** That is the feature, not a fault. The
+  program picture and sound and the camera inputs never do; `Grading` / `interkom` go before the multiview (obs#155).
+
 ## The box
 
 AMD Ryzen 7 250 (Zen 4, Hawk Point), 8 cores / 16 threads. The SMT pairs are (0,1) (2,3) ... (14,15). Kernel cmdline isolation: see realtime-isolation.md.
@@ -86,5 +94,6 @@ EVERY housekeeping CPU's core: stream-pp and stream-snv both 2-11. Off air, stre
 | 21.12 03:21-04:2x | 1553 (vstack A/B) | the JPEG XS inputs back to `jxs_nice` 0 over OBS-WS, everything else as v0.4.93; restored to -5 afterwards | The drops moved side: sender `dropped_busy` 0, but inputs `dropped_unread` 7 / 5 / 4, `underruns` +16 / +15 / +6, camera copies up to 7/7. The stream-snv Dante input lost 11456 frames at 02:39:42 (from mbc-snv) in the same run (comment 7900677339) |
 | 21.12 04:42 | 1637, obs#163 | obs v0.4.94: also the program encoder threads (`jxe-*`, `jxs-feed`, `jxs-open`) at -5 (`encoder_nice`) | E2E 50724350032 FAIL: sender `dropped_busy` 4, copies CAM3 2/2 + 1/1 + 1/1, strih inputs `underruns` cam2 +3 / cam3 +3; strih Dante 0 missed; YouTube, A/V offset and spread PASS. stream-snv's Dante pump `missed=9 cause=late behind_max_us=11614` at 04:59:32: its OBS held RLIMIT_NICE 0, every -5 refused (comment 7902304849; obs read 7902415270: with all threads at -5 the nice only picks which side drops) |
 | 21.12 06:26 | 1637 | stream-snv: the RLIMIT_NICE grant (95-stream-snv-jxs-send-nice.conf, nice -5) + the user-manager raise, OBS restarted; the code grants every OBS box | stream OBS threads (graphics, dante-input, dlink, dstack-*, jxs-source, jxd-*) read nice -5, no `refused`. Effect on the stream Dante pump: read after the next E2E (with obs v0.4.95, which only logs the sender's slowest frame) |
+| 21.12 12:20 | 1637, vstack#117 | obs v0.4.96: the program sender holds 8 pictures (was 3) | E2E 50789322096 FAIL: `dropped_busy` 2 (v0.4.95: 8), 1 camera window; stream Dante 0 late. obs read (obs#163 comments 7912536882, 7912610168): v0.4.90 had no sender stall in 46 h, every release from v0.4.91 / v0.4.92 on has. **The priority changes of v0.4.91-v0.4.94 are FAILED: they come out, see Frozen** |
 
 Capacity fact, not a placement: 7 JPEG XS cameras do not fit (CPU-bound, issue 1569 audit). The joint rig runs 6.
