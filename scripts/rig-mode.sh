@@ -251,6 +251,9 @@ RIG_MODE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # rc recorded and folded into the exit. Source-only lib, no side effects at source time.
 # shellcheck source=scripts/lib/jxs-mapping-enforce.sh
 . "$RIG_MODE_DIR/lib/jxs-mapping-enforce.sh"
+# issue 1629: the OBS boxes' periodic NIC-IRQ check, parked in EVENT mode.
+# shellcheck source=scripts/lib/irq-check-park.sh
+. "$RIG_MODE_DIR/lib/irq-check-park.sh"
 # issue 1387 slice 1b: the measured strih/stream inputs (NDI or JPEG XS) resolved from the box facts.
 # Source-only lib; the one resolve call sits after the pinned constants below.
 # shellcheck source=scripts/lib/program-inputs.sh
@@ -1500,6 +1503,9 @@ do_test() {
   echo "[obs] #985: PARK stream's PROGRAM on the development scene (never on a measurement-only scene):"
   park_stream_program_dev
   echo
+  echo "[obs] issue 1629: start the periodic NIC-IRQ check on strih + stream again:"
+  irq_check_rearm "$STRIH_IP" "$STREAM_IP" || true   # the named WARNING is above; no test needs the timer
+  echo
   print_genlock_relaunch_note test
   echo
   echo "ACHIEVED (cam side): cam2 STEADY-STATE painter is now the PERMANENT cam2-painter.service (#1008/#937: durable dual-QR ${QR_SIZE}px + QPSK marker, Restart=always, enabled — survives crash + reboot; the disposable 2h nohup is gone, so TEST mode no longer dies silently)."
@@ -1906,6 +1912,10 @@ do_event() {
   local _jxsmap_rc=0
   jxs_mapping_enforce event "$STRIH_IP" "$OBS_WS_PASSWORD" || _jxsmap_rc=$?
   echo
+  echo "[obs] issue 1629: run the periodic NIC-IRQ check once on strih + stream, then park its timer:"
+  local _irq_rc=0
+  irq_check_park "$STRIH_IP" "$STREAM_IP" || _irq_rc=$?
+  echo
   print_genlock_relaunch_note event
   echo
   echo "ACHIEVED (cam side): cam2 painter stopped, camera-box active + unconditional HDMI preview restored."
@@ -1922,6 +1932,7 @@ do_event() {
   [ "$_burn_rc" -eq 0 ] || _obs_failed="${_obs_failed:+$_obs_failed, }vypnutie meracích QR (burn)"
   [ "$_ndimap_rc" -eq 0 ] || _obs_failed="${_obs_failed:+$_obs_failed, }nastavenie NDI kamier na strihu"
   [ "$_jxsmap_rc" -eq 0 ] || _obs_failed="${_obs_failed:+$_obs_failed, }nastavenie JPEG XS kamier na strihu"
+  [ "$_irq_rc" -eq 0 ] || _obs_failed="${_obs_failed:+$_obs_failed, }odloženie pravidelnej kontroly sieťovky"
   [ -z "$_obs_failed" ] || event_mode_discord_note_add "${EVENT_ASSERT_DISCORD_MSG_PATH:-}" "⚠️ Prepnutie do EVENT: na OBS boxoch sa nepodarilo: ${_obs_failed}. Niektorý OBS box (strih, stream alebo imag) asi nebol dosiahnuteľný. Ostatné kroky prepnutia prebehli, výsledok kontroly je nižšie. Napíš Claudovi, nech to skontroluje." top
   echo "=================================================================================="
   echo
@@ -1934,7 +1945,7 @@ do_event() {
   # #868: fold the recorded cam-side restore failure (and, issue 1407, the relay step's; issue 1410,
   # the stray-recording guard's, the burn clear's and the mapping enforce's) into the final verdict —
   # deferring them past the burn-clear must never SWALLOW them. Every failure gets its own RESULT line.
-  if [ "$EVENT_ASSERT_PASS" -eq 0 ] && [ "${_cam_restore_rc:-0}" -eq 0 ] && [ "${_relay_rc:-0}" -eq 0 ] && [ "${_stray_rc:-0}" -eq 0 ] && [ "${_burn_rc:-0}" -eq 0 ] && [ "${_ndimap_rc:-0}" -eq 0 ] && [ "${_jxsmap_rc:-0}" -eq 0 ]; then
+  if [ "$EVENT_ASSERT_PASS" -eq 0 ] && [ "${_cam_restore_rc:-0}" -eq 0 ] && [ "${_relay_rc:-0}" -eq 0 ] && [ "${_stray_rc:-0}" -eq 0 ] && [ "${_burn_rc:-0}" -eq 0 ] && [ "${_ndimap_rc:-0}" -eq 0 ] && [ "${_jxsmap_rc:-0}" -eq 0 ] && [ "${_irq_rc:-0}" -eq 0 ]; then
     echo "RESULT: EVENT mode — cam side PASS, burns OFF, #722 CONTRACT CONFIRMED clean for broadcast."
     exit 0
   fi
@@ -1949,6 +1960,9 @@ do_event() {
   fi
   if [ "${_jxsmap_rc:-0}" -ne 0 ]; then
     echo "RESULT: EVENT mode — strih JPEG XS camera mapping enforce FAILED (issue 1387, rc=${_jxsmap_rc}). The strih JPEG XS inputs were not verified on their declared cameras — see the [strih jxs-map] lines above." >&2
+  fi
+  if [ "${_irq_rc:-0}" -ne 0 ]; then
+    echo "RESULT: EVENT mode — the periodic NIC-IRQ check was NOT parked on every OBS box (issue 1629) — it may move an IRQ during the event, see the WARNING lines above." >&2
   fi
   bkshading_relay_mode_result event "${_relay_rc:-0}"
   if [ "${_cam_restore_rc:-0}" -ne 0 ]; then

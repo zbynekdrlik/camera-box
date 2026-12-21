@@ -130,6 +130,8 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # plain ssh on the Linux stream-snv, the unchanged PowerShell through win_ssh_run on a Windows box.
 # shellcheck source=scripts/lib/stream-box.sh
 . "$HERE/lib/stream-box.sh"
+# shellcheck source=scripts/lib/irq-check-park.sh
+. "$HERE/lib/irq-check-park.sh"  # issue 1629: the OBS boxes' periodic NIC-IRQ check, parked while recording
 # issue 1462: the [8/8b] file moves to/from the Linux stream box around its on-box stream decode.
 # shellcheck source=scripts/lib/stream-lx-verdict.sh
 . "$HERE/lib/stream-lx-verdict.sh"
@@ -2098,6 +2100,8 @@ cleanup() {
   # issue 1485: an abort before [7/8] never reached the normal-path disarm; the background watch loop
   # then held the job open ~50 min. An instant kill, a no-op when it was never armed.
   live_freeze_watch_stop "${FREEZE_WATCH_PID_FILE:-}"
+  # issue 1629: the periodic NIC-IRQ check runs again on the two OBS boxes.
+  if [ "${IRQ_CHECK_PARKED:-0}" = 1 ]; then irq_check_rearm "$STRIH" "$STREAM" || true; fi
   e2e_production_load_stop "${OUTDIR:-}"   # issue 1569: an abort before [7/8] never stopped the event load
   # #281 Fix#3: clear the rig-active heartbeat + stop its refresher — before the cam/OBS
   # restores (which may hang). Once the heartbeat lapses, the rig-restore watchdog is free to
@@ -4682,6 +4686,9 @@ echo "[5/8] StartRecord on strih + stream (program = certified prod scene) + ima
 # seconds instead of silently discovered only when the file is fetched at the end of the run.
 # `set -euo pipefail` (top of this script) makes that nonzero exit abort this run immediately;
 # no extra guard needed at this call site.
+# issue 1629: no NIC-IRQ move while the recordings run (cleanup() starts the timer again).
+IRQ_CHECK_PARKED=1
+irq_check_park "$STRIH" "$STREAM" || true
 python3 "$HERE/obs_phase2.py" record --host "$STRIH"  --action start
 STRIH_RECORDING_STARTED=1   # #649: flag so cleanup()'s StopRecord-first block stops THIS box
 python3 "$HERE/obs_phase2.py" record --host "$STREAM" --action start
