@@ -8,9 +8,9 @@ hop burn correctly stayed OFF. Three defects, three fixes (design comment 589858
       every POST logs its HTTP code + body, a 2xx is followed by a bounded POLL of `/health`, and a
       404 / 409 is a named failure that is never retried.
   (b) since SongPlayer plays its OWN program, a cg OBS cut over :4455 no longer starts anything in
-      SongPlayer. Now SongPlayer's program is snapshotted and pressed through its obs-websocket
-      facade (:4456), BOTH programs are read back before any burn goes on, and the snapshot is
-      restored through the facade after the recording and in cleanup().
+      SongPlayer. Now SongPlayer's program source is snapshotted and cut over its HTTP API
+      (issue 1628), BOTH programs are read back before any burn goes on, and the source is cut back
+      after the recording and in cleanup().
   (c) the cg OBS hop burn is saved in the cg OBS scene collection and no sweep covered that box.
       Now rig-mode EVENT and the E2E pre-run normalize sweep it while it is home (obs-fleet).
 
@@ -40,6 +40,10 @@ API = "http://resolume.lan:8920"
 #        $FAKE_HEALTH_SEQ, one value per call (the last one repeats);
 #   GET  .../api/v1/program     -> `curl GET program`; answers the JSON in $FAKE_SP_PROGRAM_FILE (no
 #        file = a refused connection, exit 7);
+#   GET  .../api/v1/playlists   -> `curl GET playlists`; answers $FAKE_PLAYLISTS (sp-fast = 7,
+#        sp-slow = 3 by default; `down` = a refused connection);
+#   POST .../api/v1/program/cut -> `curl POST-CUT <body> snapshot=yes|no` (does the snapshot exist
+#        at that moment); moves the program unless $FAKE_CUT_NOOP; answers $FAKE_CUT_CODE;
 #   POST .../api/v1/ndi/burn    -> `curl POST <body>`; writes $FAKE_POST_BODY to the `-o` file and
 #        prints $FAKE_POST_CODE (default 204) for `-w %{http_code}`; code 000 = no answer (curl's
 #        error on stderr, exit 7).
@@ -68,11 +72,16 @@ case "$url" in
     if [ -f "${FAKE_SP_PROGRAM_FILE:-/nonexistent}" ]; then cat "$FAKE_SP_PROGRAM_FILE"; else
       echo "curl: (7) Failed to connect" >&2; exit 7; fi
     ;;
+  */api/v1/playlists)
+    printf 'curl GET playlists\n' >> "$CALL_LOG"
+    if [ "$FAKE_PLAYLISTS" = down ]; then echo "curl: (7) Failed to connect" >&2; exit 7; fi
+    printf '%s' "$FAKE_PLAYLISTS"
+    ;;
   */api/v1/program/cut)
-    # SongPlayer's dashboard cut by source: the program moves to that source (no scene name).
-    printf 'curl POST-CUT %s\n' "$body" >> "$CALL_LOG"
+    snap=no; if [ -f "$SP_SNAPSHOT" ]; then snap=yes; fi
+    printf 'curl POST-CUT %s snapshot=%s\n' "$body" "$snap" >> "$CALL_LOG"
     if [ -z "${FAKE_CUT_NOOP:-}" ]; then
-      python3 -c 'import json,sys; d=json.loads(sys.argv[1]); p=sys.argv[2]; json.dump({"source": d["source"], "remote": {"program_scene": None}}, open(p, "w"))' "$body" "$FAKE_SP_PROGRAM_FILE"
+      python3 -c 'import json,sys; d=json.loads(sys.argv[1]); p=sys.argv[2]; json.dump({"source": d["source"]}, open(p, "w"))' "$body" "$FAKE_SP_PROGRAM_FILE"
     fi
     if [ -n "$ofile" ]; then printf '%s' "${FAKE_CUT_BODY:-}" > "$ofile"; fi
     printf '%s' "${FAKE_CUT_CODE:-200}"
@@ -87,35 +96,13 @@ case "$url" in
 esac
 '''
 
-# The scene helper: `program` (the :4455 cut, exit $FAKE_CUT_RC), `facade-program` (logs whether the
-# SongPlayer snapshot already exists, then — unless $FAKE_FACADE_NOOP — moves SongPlayer's program
-# to the pressed scene; exit $FAKE_FACADE_RC), `restore`.
+# The scene helper: `program` (the :4455 cut, exit $FAKE_CUT_RC), `restore`.
 _FAKE_SCENE = r'''
-import json, os, sys
-args = sys.argv[1:]
-cmd = args[0]
-def arg(name):
-    return args[args.index(name) + 1]
-snap = os.environ.get("SP_SNAPSHOT", "")
-extra = ""
-if cmd == "facade-program":
-    extra = " snapshot=" + ("yes" if snap and os.path.exists(snap) else "no")
+import os, sys
 with open(os.environ["CALL_LOG"], "a") as f:
-    f.write("cg_chain_scene.py " + " ".join(args) + extra + "\n")
-if cmd == "program":
+    f.write("cg_chain_scene.py " + " ".join(sys.argv[1:]) + "\n")
+if sys.argv[1] == "program":
     sys.exit(int(os.environ.get("FAKE_CUT_RC", "0")))
-if cmd == "facade-program":
-    rc = int(os.environ.get("FAKE_FACADE_RC", "0"))
-    if rc == 0 and not os.environ.get("FAKE_FACADE_NOOP"):
-        # A press of a playlist scene: SP-program is cut to that playlist (its id) and published
-        # with the scene name, like SongPlayer's switch_scene.
-        path = os.environ["FAKE_SP_PROGRAM_FILE"]
-        doc = json.load(open(path)) if os.path.exists(path) else {"source": None, "remote": {}}
-        doc.setdefault("remote", {})["program_scene"] = arg("--scene")
-        doc["source"] = json.loads(os.environ.get("FAKE_FACADE_SOURCE_MAP", "{}")).get(
-            arg("--scene"), 7)
-        json.dump(doc, open(path, "w"))
-    sys.exit(rc)
 '''
 
 _FAKE_OBS_PHASE2 = r'''
@@ -126,7 +113,7 @@ if sys.argv[1] == "program-scene":
     lag = os.environ.get("FAKE_CG_LAG_FILE")
     if lag and not os.path.exists(lag):
         open(lag, "w").close()
-        print("sp-slow")  # the facade's mirror has not landed on cg OBS yet
+        print("sp-slow")  # the cut has not landed on cg OBS yet
     else:
         print(os.environ.get("FAKE_CG_PROGRAM", "sp-fast"))
 if "start" in sys.argv:
@@ -159,16 +146,22 @@ exec "$@"
 '''
 
 
-def _program_doc(scene, source):
-    return json.dumps({"ndi_name": "SP-program", "source": source,
-                       "remote": {"program_scene": scene}})
+_PLAYLISTS = json.dumps([
+    {"id": 3, "is_active": True, "ndi_output_name": "SP-slow"},
+    {"id": 6, "is_active": False, "ndi_output_name": "SP-fast"},
+    {"id": 7, "is_active": True, "ndi_output_name": "SP-fast"},
+])
 
 
-def _run(tmp_path, snippet, env=None, sp_program=("sp-fast", 7), timeout=None):
+def _program_doc(source):
+    return json.dumps({"ndi_name": "SP-program", "source": source})
+
+
+def _run(tmp_path, snippet, env=None, sp_program=7, timeout=None):
     """Source the lib under `set -euo pipefail` with every fake installed and run `snippet`.
 
-    `sp_program` = SongPlayer's program before the run as (scene, source), or None for an
-    unreachable program API. Returns (rc, stdout, stderr, calls)."""
+    `sp_program` = SongPlayer's program source before the run ("none" = nothing on program), or
+    None for an unreachable program API. Returns (rc, stdout, stderr, calls)."""
     scripts = tmp_path / "scripts"
     scripts.mkdir(exist_ok=True)
     (scripts / "cg_chain_scene.py").write_text(_FAKE_SCENE)
@@ -184,7 +177,7 @@ def _run(tmp_path, snippet, env=None, sp_program=("sp-fast", 7), timeout=None):
     call_log.touch()
     program_file = tmp_path / "sp-program.json"
     if sp_program is not None:
-        program_file.write_text(_program_doc(*sp_program))
+        program_file.write_text(_program_doc(None if sp_program == "none" else sp_program))
     full_env = {
         "PATH": f"{fbin}:/usr/local/bin:/usr/bin:/bin",
         "HOME": str(tmp_path),
@@ -204,7 +197,7 @@ def _run(tmp_path, snippet, env=None, sp_program=("sp-fast", 7), timeout=None):
         "BF": str(scripts / "obs_burn_filter.py"),
         "HOST": HOST,
         "OBS_FLEET_HOME": "none",
-        "FAKE_FACADE_SOURCE_MAP": json.dumps({"sp-fast": 7, "sp-slow": 3}),
+        "FAKE_PLAYLISTS": _PLAYLISTS,
     }
     if env:
         full_env.update(env)
@@ -216,8 +209,18 @@ def _run(tmp_path, snippet, env=None, sp_program=("sp-fast", 7), timeout=None):
 
 
 def _posts(calls):
-    """The burn toggle POSTs (never the dashboard program cut, logged as `curl POST-CUT`)."""
+    """The burn toggle POSTs (never the program cut, logged as `curl POST-CUT`)."""
     return [c for c in calls if c.startswith("curl POST ")]
+
+
+def _cuts(calls):
+    return [c for c in calls if c.startswith("curl POST-CUT")]
+
+
+def _snap(tmp_path, source):
+    f = tmp_path / "cg-chain-sp-program-state.json"
+    f.write_text(json.dumps({"source": source}))
+    return f
 
 
 def _health_reads(calls):
@@ -344,79 +347,98 @@ def test_the_read_back_poll_ends_when_the_wall_clock_stands_still(tmp_path):
 
 def test_poll_knobs_default_and_reject_garbage(tmp_path):
     snippet = r'''
-unset CG_CHAIN_BURN_READBACK_S CG_CHAIN_PROGRAM_READBACK_S CG_CHAIN_READBACK_POLL_MS CG_CHAIN_SP_FACADE_PORT
-printf '%s %s %s %s\n' "$(cg_chain_burn_readback_secs)" "$(cg_chain_program_readback_secs)" "$(cg_chain_readback_poll_ms)" "$(cg_chain_sp_facade_port)"
-CG_CHAIN_BURN_READBACK_S=x CG_CHAIN_PROGRAM_READBACK_S=-1 CG_CHAIN_READBACK_POLL_MS=0 CG_CHAIN_SP_FACADE_PORT=abc
-printf '%s %s %s %s\n' "$(cg_chain_burn_readback_secs)" "$(cg_chain_program_readback_secs)" "$(cg_chain_readback_poll_ms)" "$(cg_chain_sp_facade_port)"
-CG_CHAIN_BURN_READBACK_S=08 CG_CHAIN_READBACK_POLL_MS=250 CG_CHAIN_SP_FACADE_PORT=4457
-printf '%s %s %s\n' "$(cg_chain_burn_readback_secs)" "$(cg_chain_readback_poll_ms)" "$(cg_chain_sp_facade_port)"
+unset CG_CHAIN_BURN_READBACK_S CG_CHAIN_PROGRAM_READBACK_S CG_CHAIN_READBACK_POLL_MS
+printf '%s %s %s\n' "$(cg_chain_burn_readback_secs)" "$(cg_chain_program_readback_secs)" "$(cg_chain_readback_poll_ms)"
+CG_CHAIN_BURN_READBACK_S=x CG_CHAIN_PROGRAM_READBACK_S=-1 CG_CHAIN_READBACK_POLL_MS=0
+printf '%s %s %s\n' "$(cg_chain_burn_readback_secs)" "$(cg_chain_program_readback_secs)" "$(cg_chain_readback_poll_ms)"
+CG_CHAIN_BURN_READBACK_S=08 CG_CHAIN_READBACK_POLL_MS=250
+printf '%s %s\n' "$(cg_chain_burn_readback_secs)" "$(cg_chain_readback_poll_ms)"
 '''
     rc, out, err, _ = _run(tmp_path, snippet)
     assert rc == 0, err
-    assert out.splitlines() == ["3 5 500 4456", "3 5 500 4456", "8 250 4457"]
+    assert out.splitlines() == ["3 5 500", "3 5 500", "8 250"]
 
 
-# ---- (b) SongPlayer's own program: snapshot, facade cut, both programs read back -----------------
+# ---- (b) SongPlayer's own program: snapshot, cut by source, both programs read back (issue 1628) --
+
+_START = ('CG_CHAIN=1\nif cg_chain_record_start "$HOST" "$PY" 30; then echo STARTED; fi\n'
+          'printf "SP=%s CG=%s\\n" "${CG_SP_BURN_ON:-unset}" "${CG_BURN_ON:-unset}"')
 
 
-def test_program_fields_reads_scene_and_source(tmp_path):
+def test_program_source_reads_the_id_or_nothing(tmp_path):
     snippet = r'''
-printf '%s' '{"source":7,"remote":{"program_scene":"sp-fast"}}' | cg_chain_program_fields; echo "|"
-printf '%s' '{"source":null,"remote":{"program_scene":null}}' | cg_chain_program_fields; echo "|"
-printf '%s' '{"source":-1}' | cg_chain_program_fields; echo "|"
-if printf 'not json' | cg_chain_program_fields; then echo PARSED; else echo REJECTED; fi
-if printf '[1]' | cg_chain_program_fields; then echo PARSED; else echo REJECTED; fi
+for d in '{"source":7}' '{"source":null}' '{"source":-1}' '{"source":true}' '{}'; do
+  printf '%s' "$d" | cg_chain_program_source; echo "|"
+done
+if printf 'not json' | cg_chain_program_source; then echo PARSED; else echo REJECTED; fi
+if printf '[1]' | cg_chain_program_source; then echo PARSED; else echo REJECTED; fi
 '''
     rc, out, err, _ = _run(tmp_path, snippet)
     assert rc == 0, err
-    assert out.splitlines() == ["sp-fast\t7|", "\t|", "\t-1|", "REJECTED", "REJECTED"]
+    assert out.splitlines() == ["7|", "|", "-1|", "|", "|", "REJECTED", "REJECTED"]
+
+
+def test_playlist_id_is_the_one_active_playlist_of_the_scene(tmp_path):
+    snippet = r'''
+one() { if printf '%s' "$2" | cg_chain_playlist_id "$1"; then echo; else echo NONE; fi; }
+one sp-fast "$FAKE_PLAYLISTS"
+one PRO "$FAKE_PLAYLISTS"
+one sp-x '[{"id":4,"is_active":false,"ndi_output_name":"SP-x"}]'
+one sp-x '[{"id":4,"is_active":true,"ndi_output_name":"SP-x"},{"id":5,"is_active":true,"ndi_output_name":"sp-x"}]'
+one sp-x '{"id":4}'
+one sp-x 'not json'
+'''
+    rc, out, err, _ = _run(tmp_path, snippet)
+    assert rc == 0, err
+    assert out.splitlines() == ["7", "NONE", "NONE", "NONE", "NONE", "NONE"]
 
 
 def test_record_start_cuts_both_programs_reads_both_back_then_burns(tmp_path):
-    rc, out, err, calls = _run(
-        tmp_path,
-        'CG_CHAIN=1\nif cg_chain_record_start "$HOST" "$PY" 30; then echo STARTED; fi\n'
-        'printf "SP=%s CG=%s\\n" "$CG_SP_BURN_ON" "${CG_BURN_ON:-unset}"',
-        env={"FAKE_HEALTH_SEQ": "true"}, sp_program=("sp-slow", 3))
+    rc, out, err, calls = _run(tmp_path, _START, env={"FAKE_HEALTH_SEQ": "true"}, sp_program=3)
     assert rc == 0, err
     assert "STARTED" in out and "SP=1 CG=1" in out, out + err
     idx = {name: next(i for i, c in enumerate(calls) if c.startswith(prefix)) for name, prefix in (
         ("cg_cut", "cg_chain_scene.py program --host"),
-        ("facade", "cg_chain_scene.py facade-program"),
+        ("sp_cut", "curl POST-CUT"),
         ("cg_read", "obs_phase2.py program-scene"),
-        ("sp_post", "curl POST"),
+        ("sp_post", "curl POST "),
         ("cg_add", "obs_burn_filter.py add"),
         ("start", "obs_phase2.py record"),
     )}
-    assert idx["cg_cut"] < idx["facade"] < idx["cg_read"] < idx["sp_post"] < idx["cg_add"] < idx["start"], calls
-    assert f"cg_chain_scene.py facade-program --host {HOST} --port 4456 --scene sp-fast snapshot=yes" in calls, (
-        "SongPlayer's program is snapshotted BEFORE the facade press")
+    assert idx["cg_cut"] < idx["sp_cut"] < idx["cg_read"] < idx["sp_post"] < idx["cg_add"] < idx["start"], calls
+    assert _cuts(calls) == ['curl POST-CUT {"source":7} snapshot=yes'], (
+        "SongPlayer's program is snapshotted BEFORE the cut")
     snap = json.loads((tmp_path / "cg-chain-sp-program-state.json").read_text())
-    assert snap == {"host": HOST, "port": 4456, "scene": "sp-slow", "source": 3}
+    assert snap == {"source": 3}
 
 
 def test_record_start_re_kicks_a_playlist_already_on_air_without_a_snapshot(tmp_path):
-    # review round 1: SongPlayer's own design -- a press of the scene already on air re-kicks a
-    # playlist paused out of band (program_on_air.rs on_air_changes; ProgramCore::cut is a no-op on
-    # the same source). The program does not change, so there is nothing to snapshot or restore.
-    rc, out, err, calls = _run(
-        tmp_path, 'CG_CHAIN=1\nif cg_chain_record_start "$HOST" "$PY" 30; then echo STARTED; fi',
-        env={"FAKE_HEALTH_SEQ": "true"}, sp_program=("sp-fast", 7))
+    # A cut to the source already on program re-kicks a playlist paused out of band and changes
+    # nothing else, so there is nothing to snapshot or restore.
+    rc, out, err, calls = _run(tmp_path, _START, env={"FAKE_HEALTH_SEQ": "true"}, sp_program=7)
     assert rc == 0, err
-    assert f"cg_chain_scene.py facade-program --host {HOST} --port 4456 --scene sp-fast snapshot=no" in calls
+    assert _cuts(calls) == ['curl POST-CUT {"source":7} snapshot=no']
     assert not (tmp_path / "cg-chain-sp-program-state.json").exists(), "nothing to undo = no snapshot"
     assert "already on air" in out and "re-kick" in out and _posts(calls), out
 
 
+def test_the_manual_input_on_program_is_snapshotted_and_restored(tmp_path):
+    # -1 is SongPlayer's NDI input "OBS manuál", -2 is "Blank": sources like any other.
+    for source in (-1, -2):
+        rc, _, err, calls = _run(
+            tmp_path, _START + '\ncg_chain_sp_program_restore',
+            env={"FAKE_HEALTH_SEQ": "true"}, sp_program=source)
+        assert rc == 0, err
+        assert f'curl POST-CUT {{"source":{source}}} snapshot=yes' in calls, calls
+        assert json.loads((tmp_path / "sp-program.json").read_text()) == {"source": source}
+
+
 def test_a_songplayer_program_mismatch_keeps_both_burns_off(tmp_path):
-    # SongPlayer answers the press but its program never moves (e.g. the scene is not a playlist).
+    # SongPlayer accepts the cut but its program never moves.
     rc, out, err, calls = _run(
-        tmp_path,
-        'CG_CHAIN=1\nif cg_chain_record_start "$HOST" "$PY" 30; then echo STARTED; fi\n'
-        'printf "SP=%s CG=%s\\n" "${CG_SP_BURN_ON:-unset}" "${CG_BURN_ON:-unset}"',
-        env={"FAKE_FACADE_NOOP": "1", "FAKE_HEALTH_SEQ": "true"}, sp_program=("sp-slow", 3))
+        tmp_path, _START, env={"FAKE_CUT_NOOP": "1", "FAKE_HEALTH_SEQ": "true"}, sp_program=3)
     assert rc == 0, err
-    assert "program mismatch after the cut" in err and "SongPlayer program 'sp-slow'" in err, err
+    assert "program mismatch after the cut" in err and "source '3' (want 7)" in err, err
     assert _posts(calls) == [], "no program read back = the SongPlayer burn is never turned on"
     assert not any(c.startswith("obs_burn_filter.py add") for c in calls)
     assert "STARTED" in out and "SP=unset CG=unset" in out, out
@@ -424,119 +446,123 @@ def test_a_songplayer_program_mismatch_keeps_both_burns_off(tmp_path):
 
 def test_a_cg_obs_program_mismatch_keeps_both_burns_off(tmp_path):
     rc, out, err, calls = _run(
-        tmp_path, 'CG_CHAIN=1\nif cg_chain_record_start "$HOST" "$PY" 30; then echo STARTED; fi',
-        env={"FAKE_CG_PROGRAM": "CG bridge", "FAKE_HEALTH_SEQ": "true"})
+        tmp_path, _START, env={"FAKE_CG_PROGRAM": "CG bridge", "FAKE_HEALTH_SEQ": "true"})
     assert rc == 0, err
     assert "cg OBS program 'CG bridge', want 'sp-fast'" in err, err
     assert _posts(calls) == [] and "STARTED" in out
 
 
-def test_an_unreadable_songplayer_program_is_never_pressed(tmp_path):
+def test_a_refused_cut_keeps_both_burns_off_and_logs_the_code(tmp_path):
     rc, out, err, calls = _run(
-        tmp_path, 'CG_CHAIN=1\nif cg_chain_record_start "$HOST" "$PY" 30; then echo STARTED; fi',
-        env={"FAKE_HEALTH_SEQ": "true"}, sp_program=None)
+        tmp_path, _START, sp_program=3,
+        env={"FAKE_CUT_NOOP": "1", "FAKE_CUT_CODE": "404", "FAKE_CUT_BODY": "no such source"})
     assert rc == 0, err
-    assert "could not read SongPlayer's program" in err, err
-    assert not any(c.startswith("cg_chain_scene.py facade-program") for c in calls)
-    assert not (tmp_path / "cg-chain-sp-program-state.json").exists()
+    assert "source 7: HTTP 404 no such source" in out and "cut to 'sp-fast' (source 7) failed" in err, out + err
     assert _posts(calls) == [] and "STARTED" in out
 
 
-def test_the_program_read_back_polls_until_the_mirror_lands(tmp_path):
-    # The cg OBS read lags one poll behind (the facade's mirror is not awaited by SongPlayer).
+def test_an_unreadable_program_or_catalog_is_never_cut(tmp_path):
+    for env, program, named in (({}, None, "could not read SongPlayer's program"),
+                                ({"FAKE_PLAYLISTS": "down"}, 3, "no single active playlist"),
+                                ({"FAKE_PLAYLISTS": "[]"}, 3, "no single active playlist")):
+        rc, out, err, calls = _run(tmp_path, _START, env=env, sp_program=program)
+        assert rc == 0, err
+        assert named in err, err
+        assert _cuts(calls) == [] and _posts(calls) == [] and "STARTED" in out
+        assert not (tmp_path / "cg-chain-sp-program-state.json").exists()
+
+
+def test_the_program_read_back_polls_until_the_cut_lands(tmp_path):
     rc, out, err, calls = _run(
         tmp_path, 'if cg_chain_program_readback "$HOST" "$PY"; then echo MATCH; fi',
         env={"CG_CHAIN_PROGRAM_READBACK_S": "2", "FAKE_CG_LAG_FILE": str(tmp_path / "lag")})
     assert rc == 0, err
-    assert "MATCH" in out and "programs read back: SongPlayer 'sp-fast' (source 7) + cg OBS" in out, out + err
+    assert "MATCH" in out and "programs read back: SongPlayer source 7 ('sp-fast') + cg OBS" in out, out + err
     assert sum(c.startswith("obs_phase2.py program-scene") for c in calls) == 2, calls
 
 
-def test_after_stoprecord_restores_songplayer_through_the_facade_before_the_cg_restore(tmp_path):
+def test_the_read_back_never_matches_an_unknown_playlist_on_an_empty_program(tmp_path):
+    # Both unreadable / absent must not compare equal.
+    rc, out, err, _ = _run(
+        tmp_path, 'if cg_chain_program_readback "$HOST" "$PY"; then echo MATCH; else echo NO; fi',
+        env={"FAKE_PLAYLISTS": "[]"}, sp_program="none")
+    assert rc == 0 and out.strip() == "NO", out + err
+
+
+def test_after_stoprecord_restores_songplayer_before_the_cg_restore(tmp_path):
     (tmp_path / "cg-chain-cg-program-state.json").write_text("{}")
-    (tmp_path / "cg-chain-sp-program-state.json").write_text(
-        json.dumps({"host": HOST, "port": 4456, "scene": "sp-slow", "source": 3}))
+    state = _snap(tmp_path, 3)
     rc, out, err, calls = _run(
         tmp_path, 'CG_CHAIN=1 CG_RECORDING_STARTED=0\ncg_chain_after_stoprecord "$HOST" "$PY" 30\n'
-                  'cg_chain_cleanup "$HOST" "$PY" 30',
-        env={"FAKE_HEALTH_SEQ": "false"}, sp_program=("sp-fast", 7))
+                  'cg_chain_cleanup "$HOST" "$PY" 30', env={"FAKE_HEALTH_SEQ": "false"})
     assert rc == 0, err
-    press = calls.index(f"cg_chain_scene.py facade-program --host {HOST} --port 4456 --scene sp-slow snapshot=yes")
+    cut = calls.index('curl POST-CUT {"source":3} snapshot=yes')
     cg_restore = next(i for i, c in enumerate(calls) if c.startswith("cg_chain_scene.py restore"))
-    assert press < cg_restore, f"cg OBS is restored LAST, over :4455: {calls}"
-    assert "SongPlayer program restored -> 'sp-slow'" in out, out
-    assert (tmp_path / "cg-chain-sp-program-state.json.restored").exists()
-    assert sum(c.startswith("cg_chain_scene.py facade-program") for c in calls) == 1, \
-        "the cleanup() pass after a restore is a no-op"
+    assert cut < cg_restore, f"cg OBS is restored LAST, over :4455: {calls}"
+    assert "SongPlayer program restored -> source 3" in out, out
+    assert not state.exists() and state.with_suffix(".json.restored").exists()
+    assert len(_cuts(calls)) == 1, "the cleanup() pass after a restore is a no-op"
 
 
 def test_cleanup_restores_songplayer_after_an_early_abort(tmp_path):
-    (tmp_path / "cg-chain-sp-program-state.json").write_text(
-        json.dumps({"host": HOST, "port": 4456, "scene": "sp-slow", "source": 3}))
-    rc, out, err, calls = _run(tmp_path, 'CG_CHAIN=1\ncg_chain_cleanup "" "$PY" 30',
-                               env={"FAKE_HEALTH_SEQ": "false"}, sp_program=("sp-fast", 7))
+    _snap(tmp_path, 3)
+    rc, _, err, calls = _run(tmp_path, 'CG_CHAIN=1\ncg_chain_cleanup "" "$PY" 30',
+                             env={"FAKE_HEALTH_SEQ": "false"})
     assert rc == 0, err
-    assert f"cg_chain_scene.py facade-program --host {HOST} --port 4456 --scene sp-slow snapshot=yes" in calls
+    assert _cuts(calls) == ['curl POST-CUT {"source":3} snapshot=yes']
 
 
-def test_restore_does_not_press_a_program_that_is_already_back(tmp_path):
-    (tmp_path / "cg-chain-sp-program-state.json").write_text(
-        json.dumps({"host": HOST, "port": 4456, "scene": "sp-slow", "source": 3}))
-    rc, out, err, calls = _run(tmp_path, 'cg_chain_sp_program_restore "$PY" 30',
-                               sp_program=("sp-slow", 3))
+def test_restore_does_not_cut_a_program_that_is_already_back(tmp_path):
+    state = _snap(tmp_path, 3)
+    rc, out, err, calls = _run(tmp_path, "cg_chain_sp_program_restore", sp_program=3)
     assert rc == 0, err
-    assert not any(c.startswith("cg_chain_scene.py facade-program") for c in calls)
-    assert "already back on 'sp-slow'" in out
-    assert (tmp_path / "cg-chain-sp-program-state.json.restored").exists()
+    assert _cuts(calls) == [] and "already back on source 3" in out
+    assert state.with_suffix(".json.restored").exists()
 
 
-def test_restore_without_a_scene_cuts_by_source_and_reads_it_back(tmp_path):
-    # review round 1: a snapshot with no scene name (a scene-less playlist, or the NDI input -1)
-    # cannot be pressed through the facade; SongPlayer's dashboard cut by SOURCE (the same
-    # switch_source path) restores it, and the source is read back before the snapshot retires.
-    (tmp_path / "cg-chain-sp-program-state.json").write_text(
-        json.dumps({"host": HOST, "port": 4456, "scene": None, "source": 5}))
-    rc, out, err, calls = _run(tmp_path, 'cg_chain_sp_program_restore "$PY" 30')
+def test_a_restore_that_never_reads_back_keeps_the_snapshot_and_names_the_command(tmp_path):
+    for code, word in (("200", "accepted"), ("500", "refused")):
+        state = _snap(tmp_path, 3)
+        rc, out, err, _ = _run(tmp_path, "cg_chain_sp_program_restore; echo REACHED",
+                               env={"FAKE_CUT_NOOP": "1", "FAKE_CUT_CODE": code})
+        assert rc == 0 and "REACHED" in out and "program restored" not in out
+        assert f"did not read back (the cut was {word})" in err, err
+        assert "-d '{\"source\":3}' " + f"{API}/api/v1/program/cut" in err, err
+        assert state.exists() and not state.with_suffix(".json.restored").exists()
+
+
+def test_restore_with_nothing_on_program_before_the_run_names_it(tmp_path):
+    state = _snap(tmp_path, None)
+    rc, _, err, calls = _run(tmp_path, "cg_chain_sp_program_restore")
     assert rc == 0, err
-    assert not any(c.startswith("cg_chain_scene.py facade-program") for c in calls)
-    assert 'curl POST-CUT {"source":5}' in calls, calls
-    assert "SongPlayer program restored -> source 5" in out and "HTTP 200" in out, out
-    assert (tmp_path / "cg-chain-sp-program-state.json.restored").exists()
-
-
-def test_restore_of_a_scene_less_cut_that_never_reads_back_keeps_the_snapshot(tmp_path):
-    (tmp_path / "cg-chain-sp-program-state.json").write_text(
-        json.dumps({"host": HOST, "port": 4456, "scene": None, "source": 5}))
-    rc, out, err, calls = _run(tmp_path, 'cg_chain_sp_program_restore "$PY" 30; echo REACHED',
-                               env={"FAKE_CUT_NOOP": "1"})
-    assert rc == 0 and "REACHED" in out
-    assert "did not read back" in err and f"{API}/api/v1/program/cut" in err, err
-    assert (tmp_path / "cg-chain-sp-program-state.json").exists()
-
-
-def test_restore_with_nothing_on_program_before_the_run_names_it_and_keeps_the_snapshot(tmp_path):
-    (tmp_path / "cg-chain-sp-program-state.json").write_text(
-        json.dumps({"host": HOST, "port": 4456, "scene": None, "source": None}))
-    rc, out, err, calls = _run(tmp_path, 'cg_chain_sp_program_restore "$PY" 30')
-    assert rc == 0, err
-    assert not any("POST-CUT" in c or "facade-program" in c for c in calls), calls
+    assert _cuts(calls) == [] and state.exists()
     assert "nothing was on SongPlayer's program before this run" in err, err
-    assert (tmp_path / "cg-chain-sp-program-state.json").exists()
 
 
-def test_a_failed_restore_press_keeps_the_snapshot_and_names_the_command(tmp_path):
-    (tmp_path / "cg-chain-sp-program-state.json").write_text(
-        json.dumps({"host": HOST, "port": 4456, "scene": "sp-slow", "source": 3}))
-    rc, out, err, _ = _run(tmp_path, 'cg_chain_sp_program_restore "$PY" 30; echo REACHED',
-                           env={"FAKE_FACADE_RC": "1"})
-    assert rc == 0 and "REACHED" in out
-    assert "restore through the facade failed" in err and "--port 4456 --scene 'sp-slow'" in err, err
-    assert (tmp_path / "cg-chain-sp-program-state.json").exists()
+def test_an_unreadable_snapshot_is_loud_never_fatal(tmp_path):
+    state = _snap(tmp_path, 3)
+    state.write_text("{broken")
+    rc, out, err, calls = _run(tmp_path, "cg_chain_sp_program_restore; echo REACHED")
+    assert rc == 0 and "REACHED" in out and "is unreadable" in err, err
+    assert calls == [] and state.exists()
+
+
+def test_a_snapshot_that_cannot_be_retired_is_loud_never_fatal(tmp_path):
+    locked = tmp_path / "locked"
+    locked.mkdir()
+    _snap(locked, 3)
+    locked.chmod(0o555)
+    try:
+        rc, out, err, _ = _run(tmp_path, "cg_chain_sp_program_restore; echo REACHED",
+                               env={"CG_CHAIN_STATE_DIR": str(locked)}, sp_program=3)
+    finally:
+        locked.chmod(0o755)
+    assert rc == 0 and "REACHED" in out, "the restore promises rc 0 under the caller's set -e"
+    assert "could not retire" in err, err
 
 
 def test_disabled_profile_never_restores_a_songplayer_snapshot(tmp_path):
-    (tmp_path / "cg-chain-sp-program-state.json").write_text(
-        json.dumps({"host": HOST, "port": 4456, "scene": "sp-slow", "source": 3}))
+    _snap(tmp_path, 3)
     rc, out, err, calls = _run(
         tmp_path, 'unset CG_CHAIN\ncg_chain_after_stoprecord "$HOST" "$PY" 5\n'
                   'cg_chain_cleanup "$HOST" "$PY" 5\necho DONE')
@@ -556,67 +582,6 @@ def test_an_off_answered_404_while_health_reads_true_is_a_leak(tmp_path):
     assert "LEAK" in err and "HTTP 404" in err, err
     assert "nothing to turn off" not in out
     assert "OWED=1" in out
-
-
-def test_a_manual_program_carrying_the_scene_name_is_not_the_playlist_on_air(tmp_path):
-    # SongPlayer's switch_manual cuts SP-program to the NDI input (source -1) and still publishes
-    # the scene name, so `program_scene` alone reads sp-fast while no playlist plays.
-    rc, out, err, calls = _run(
-        tmp_path,
-        'CG_CHAIN=1\nif cg_chain_record_start "$HOST" "$PY" 30; then echo STARTED; fi\n'
-        'printf "SP=%s\\n" "${CG_SP_BURN_ON:-unset}"',
-        env={"FAKE_FACADE_NOOP": "1", "FAKE_HEALTH_SEQ": "true"}, sp_program=("sp-fast", -1))
-    assert rc == 0, err
-    snap = json.loads((tmp_path / "cg-chain-sp-program-state.json").read_text())
-    assert snap == {"host": HOST, "port": 4456, "scene": "sp-fast", "source": -1}, (
-        "not on air: the program is snapshotted and pressed")
-    assert "program mismatch after the cut" in err and "source -1" in err, err
-    assert _posts(calls) == [] and "SP=unset" in out
-
-
-def test_the_program_read_back_needs_a_playlist_source(tmp_path):
-    for source in (-1, None, 0):
-        (tmp_path / "sp-program.json").unlink(missing_ok=True)
-        rc, out, err, _ = _run(
-            tmp_path, 'if cg_chain_program_readback "$HOST" "$PY"; then echo MATCH; else echo NO; fi',
-            sp_program=("sp-fast", source))
-        assert rc == 0, err
-        assert out.strip().endswith("NO"), (source, out, err)
-    rc, out, err, _ = _run(
-        tmp_path, 'if cg_chain_program_readback "$HOST" "$PY"; then echo MATCH; fi',
-        sp_program=("sp-fast", 12))
-    assert "MATCH" in out, out + err
-
-
-def test_a_restore_press_that_does_not_read_back_keeps_the_snapshot(tmp_path):
-    # SongPlayer answers OK for a press it kept (session.rs maps Switched::Kept to Reply::ok).
-    (tmp_path / "cg-chain-sp-program-state.json").write_text(
-        json.dumps({"host": HOST, "port": 4456, "scene": "sp-slow", "source": 3}))
-    rc, out, err, calls = _run(tmp_path, 'cg_chain_sp_program_restore "$PY" 30; echo REACHED',
-                               env={"FAKE_FACADE_NOOP": "1"}, sp_program=("sp-fast", 7))
-    assert rc == 0 and "REACHED" in out
-    assert any(c.startswith("cg_chain_scene.py facade-program") for c in calls)
-    assert "did not read back" in err and "SongPlayer program restored" not in out, out + err
-    assert (tmp_path / "cg-chain-sp-program-state.json").exists()
-    assert not (tmp_path / "cg-chain-sp-program-state.json.restored").exists()
-
-
-def test_a_snapshot_that_cannot_be_retired_is_loud_never_fatal(tmp_path):
-    (tmp_path / "cg-chain-sp-program-state.json").write_text(
-        json.dumps({"host": HOST, "port": 4456, "scene": "sp-slow", "source": 3}))
-    locked = tmp_path / "locked"
-    locked.mkdir()
-    (locked / "cg-chain-sp-program-state.json").write_text(
-        (tmp_path / "cg-chain-sp-program-state.json").read_text())
-    locked.chmod(0o555)
-    try:
-        rc, out, err, _ = _run(
-            tmp_path, 'cg_chain_sp_program_restore "$PY" 30; echo REACHED',
-            env={"CG_CHAIN_STATE_DIR": str(locked)}, sp_program=("sp-slow", 3))
-    finally:
-        locked.chmod(0o755)
-    assert rc == 0 and "REACHED" in out, "the restore promises rc 0 under the caller's set -e"
-    assert "could not retire" in err, err
 
 
 def test_uint_knobs_refuse_an_overlong_value(tmp_path):

@@ -86,8 +86,8 @@ if sys.argv[1] == "program":
 '''
 
 # Fake curl: a GET of the SongPlayer health URL answers SP-fast burn_on=$FAKE_SP_BURN_ON; a GET of
-# its program URL answers SP-program already on `sp-fast` (issue 1302 slice 3: so the record start
-# presses no facade); the burn POST is logged and answers like curl `-o <file> -w '%{http_code}'`
+# its program URL answers SP-program already on `sp-fast`'s playlist (a re-kick cut, answered 204 and
+# not logged); the burn POST is logged and answers like curl `-o <file> -w '%{http_code}'`
 # does, an empty body + 204 (slice 3 reads the code, the answer is no longer discarded).
 _FAKE_CURL = r'''#!/usr/bin/env bash
 url=""; ofile=""; prev=""
@@ -100,7 +100,11 @@ case "$url" in
   */api/v1/ndi/health)
     printf '[{"ndi_name":"SP-fast","burn_on":%s}]' "${FAKE_SP_BURN_ON:-false}" ;;
   */api/v1/program)
-    printf '{"source":7,"remote":{"program_scene":"sp-fast"}}' ;;
+    printf '{"source":7}' ;;
+  */api/v1/playlists)
+    printf '%s' '[{"id":3,"is_active":true,"ndi_output_name":"SP-slow"},{"id":7,"is_active":true,"ndi_output_name":"SP-fast"}]' ;;
+  */api/v1/program/cut)
+    printf '204' ;;
   *)
     if [ -n "${FAKE_CURL_POST_SLEEP:-}" ]; then sleep "$FAKE_CURL_POST_SLEEP"; fi
     printf 'curl POST %s\n' "$url" >> "$CALL_LOG"
@@ -435,9 +439,8 @@ def test_record_start_burn_calls_use_the_short_burn_budget_not_the_record_timeou
         'if cg_chain_record_start "$HOST" "$PY" 90; then echo STARTED; fi',
         env={"FAKE_SP_BURN_ON": "true"})
     assert rc == 0, err
-    assert (tmp_path / "timeout.log").read_text().split() == ["90", "90", "10", "10", "10", "90"], (
-        "the cut, the SongPlayer facade press (issue 1302 slice 3: a re-kick, SongPlayer's program "
-        "is already on the scene) and StartRecord keep the record timeout; the cg program read-back "
+    assert (tmp_path / "timeout.log").read_text().split() == ["90", "10", "10", "10", "90"], (
+        "the cg OBS cut and StartRecord keep the record timeout; the cg program read-back "
         "and the burn add + check run under CG_CHAIN_BURN_OBS_TIMEOUT (default 10)"
     )
 

@@ -1063,9 +1063,9 @@ def _save_state(state):
 
 
 def _conn(host, password="", port=None):
-    """Open + identify an obs-websocket 5 session to *host* on *port* (default PORT, 4455). issue
-    1302 slice 3: the port is an argument so SongPlayer's obs-websocket facade (:4456) is reached
-    through this same client (and so through `_rpc`'s production-scene guard), never a second one."""
+    """Open + identify an obs-websocket 5 session to *host* on *port* (default PORT, 4455). The
+    port is an argument so an obs-websocket server on another port is reached through this same
+    client (and so through `_rpc`'s production-scene guard), never a second one."""
     import base64
     import hashlib
 

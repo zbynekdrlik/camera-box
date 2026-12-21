@@ -4704,7 +4704,7 @@ CAPTURE_RATE_WINDOW_START_EPOCH="$(date +%s)"
 # loud but NEVER aborts the camera-chain run; the SongPlayer burn OFF + cg OBS StopRecord run in
 # cleanup() (the #246/#844 leak-guard class). Pure no-op unless CG_CHAIN=1. The lib's record start
 # does it in order (issue 1302 slice 3): the cg OBS program cut, SongPlayer's own program through
-# its facade, both read back, THEN the SongPlayer burn ON (SongPlayer registers a burn OFF when a
+# its HTTP cut, both read back, THEN the SongPlayer burn ON (SongPlayer registers a burn OFF when a
 # playlist pipeline spawns), then the cg OBS hop burn (911015) after a verified SongPlayer burn.
 if cg_chain_enabled; then
   echo "[5/8] #1301 CG_CHAIN=1 — cg OBS + SongPlayer program cut (both read back) + SongPlayer burn ON (verified on its health endpoint) + StartRecord"
