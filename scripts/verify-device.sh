@@ -254,6 +254,9 @@
 #   (bg) who drives the HDMI (vstack issue 51) -- HARD FAIL: a camera that does not declare vdisplay carries
 #       none of it; one that does runs the pinned build on its housekeeping cores, shows one NDI source, and
 #       its running camera-box has no preview (scripts/lib/display-owner.sh: one owner per box).
+#   (bh) the autofocus service (issue 1634) -- HARD FAIL on a camera scripts/autofocus-release.pin names
+#       (no row on any other): binary + unit are the pin's by sha256, enabled + active, its on/off on the
+#       persistent partition, and :8797/api/status names the pinned version. Its on/off is only shown.
 #   (aw) fleet kernel line (issue 1446) -- HARD FAIL: linux-lowlatency-hwe-24.04 installed (dpkg
 #        Status install|hold ok installed), the running kernel booted with preempt=full, and uname -r
 #        = the image the installed linux-image-generic-hwe-24.04 meta depends on (issue 1598: on a
@@ -374,6 +377,8 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$HERE/lib/vdisplay-cambox.sh"  # vdisplay_cambox_gather_snippet / _rows -- the (bg) check (vstack issue 51)
 # shellcheck source=scripts/lib/cambox-tally.sh
 . "$HERE/lib/cambox-tally.sh"  # cambox_tally_gather_snippet / cambox_tally_verdict -- the (be) check (issue 1578)
+# shellcheck source=scripts/lib/cambox-autofocus.sh
+. "$HERE/lib/cambox-autofocus.sh"  # autofocus_wanted / _gather_snippet / _verdict -- the (bh) check (issue 1634)
 # shellcheck source=scripts/lib/nic-standard.sh
 . "$HERE/lib/nic-standard.sh"  # nic_standard_gather_snippet / nic_standard_verdict -- the (bd) check (issue 1577)
 # shellcheck source=scripts/lib/dantesync-fleet.sh
@@ -1118,6 +1123,8 @@ Checks:
       generated from this camera's fact, :8893/api/status, and every service the fact declares installed
   (bg) who drives the HDMI (vstack issue 51): no vdisplay where the camera's fact does not declare it; where
       it does, the pinned build, its cores and config, and a camera-box without its preview
+  (bh) the autofocus service (issue 1634), only on the cameras of scripts/autofocus-release.pin: the pinned
+      binary + unit, enabled + active, :8797/api/status names the pinned version (its on/off is shown)
   (aw) fleet kernel line (issue 1446): linux-lowlatency-hwe-24.04 installed (held reads installed),
       the running kernel booted with preempt=full, and uname -r = the image the installed
       linux-image-generic-hwe-24.04 meta depends on (resolute: linux-lowlatency-7.0 /
@@ -2047,6 +2054,23 @@ if [ "$berc" -eq 0 ]; then
   off) warn "tally contract API: :${TALLY_CONTRACT_PORT}/api/status reads state OFF, machine ${TALLY_API#off }: switched off through PUT /api/state (dcontroller); the light runs on its own WiFi. The off is kept in /run on the read-only root: a restart keeps it, a stop/start or a reboot starts it on (issue 1606)" ;;
   *) fail "tally contract API: :${TALLY_CONTRACT_PORT}/api/status ${TALLY_API#fail } -- re-run setup-device.sh or scripts/cambox-tally-deploy.sh (issue 1606)" ;;
   esac
+fi
+
+# (bh) the autofocus service (issue 1634) -- HARD FAIL, only on a camera the pin names --------------------
+bhw=0 bhrc=0
+autofocus_wanted "$HERE/.." "$CAMERA_NAME" || bhw=$?
+if [ "$bhw" -gt 1 ]; then
+  fail "autofocus: scripts/autofocus-release.pin could not be read (above, issue 1634)"
+elif [ "$bhw" -eq 0 ]; then
+  AF_BLOCK="$(ssh_box "$(autofocus_gather_snippet)")" || bhrc=$?
+  AF_VERDICT="$(autofocus_verdict "$AF_BLOCK" "$HERE/..")"
+  if [ "$bhrc" -ne 0 ]; then
+    fail "could not read autofocus over SSH (rc=$bhrc, issue 1634)"
+  elif [ "${AF_VERDICT%% *}" = ok ]; then
+    ok "autofocus ${AF_VERDICT#ok } (version, state): the pinned release, enabled and running (issue 1634)"
+  else
+    fail "autofocus: ${AF_VERDICT#fail } -- re-run setup-device.sh or scripts/cambox-autofocus-deploy.sh (issue 1634)"
+  fi
 fi
 
 # (bg) who drives the HDMI (vstack issue 51) -- HARD FAIL ----------------------------------------------

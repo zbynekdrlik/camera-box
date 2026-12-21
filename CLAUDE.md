@@ -66,11 +66,12 @@ Rules live in `.claude/rules/` and auto-load on their `paths:`. One short line p
 - PipeWire OUT of the strih role → strih-pipewire-purge.md
 - The operator desktop = box fact … → obs-box-xfce.md
 - The kiosk panel of the Linux OBS boxes → obs-box-panel.md
-- Tally lights = a pinned release of … → strih-tally.md
-- strih box's OWN intercom + shading HTTPS … → strih-https.md
+- Tally lights = a pinned release → strih-tally.md
+- cambox autofocus → cambox-autofocus.md
+- strih's intercom + shading HTTPS → strih-https.md
 - strih OPERATOR surface → strih-operator.md
 - strih-snv in-place recording decode → recording-verdict-on-strih-snv.md
-- Reading the strih OBS log from a … → strih-log-read.md
+- Reading the strih OBS log → strih-log-read.md
 - E2E gate preconditions → rig-standing-services.md
 - Never mutate the rig while a broadcast may be … → rig-mutation-broadcast-guard.md
 - Why strih+stream OBS auto-RECORD on stream … → strih-autorecord-coupling.md
@@ -103,7 +104,7 @@ Rules live in `.claude/rules/` and auto-load on their `paths:`. One short line p
 - Early-gate PIN doctrine → early-gate-pin-doctrine.md + rig-pin-conformance.md
 - dantesync became dsync → dsync-rename.md
 - dantesync FLEET UPGRADE mechanism → dantesync-fleet-upgrade.md
-- The ONE declared dantesync fleet → dantesync-fleet.md
+- The dantesync fleet → dantesync-fleet.md
 - Inter-PC VBAN rate + loss → vban-rate.md
 - obs-vban send pacing → obs-vban-pacing.md
 - obs-vban RECEIVE side + the stream role's … → obs-vban-receive.md

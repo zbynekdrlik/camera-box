@@ -1,5 +1,6 @@
 Cargo.toml
 rig-fleet.txt
+scripts/autofocus-release.pin
 scripts/bkshading-deploy-relay.sh
 scripts/bkshading_panel_app.py
 scripts/build-qpsk-guard-shim.sh
@@ -50,6 +51,7 @@ scripts/lib/bkshading-deploy-runtime.sh
 scripts/lib/bkshading-relay-provision.sh
 scripts/lib/bkshading-relay-runtime.sh
 scripts/lib/bundle-state-files.sh
+scripts/lib/cambox-autofocus.sh
 scripts/lib/cambox-dsync-unit.sh
 scripts/lib/cambox-egress-pacing.sh
 scripts/lib/cambox-housekeeping-cpus.sh

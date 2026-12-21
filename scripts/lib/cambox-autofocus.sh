@@ -1,0 +1,199 @@
+#!/usr/bin/env bash
+# airuleset:script-ok source-only lib (functions + constants only) -- the scripts/lib/*.sh convention:
+# sourcing runs in the CALLER's shell, so strict mode here would leak into it.
+#
+# scripts/lib/cambox-autofocus.sh -- issue 1634 (owner 20.12.2026): the autofocus service on the cameras
+# scripts/autofocus-release.pin names. The project zbynekdrlik/autofocus owns the code and the unit;
+# camera-box installs the pinned RELEASE of it, proved by sha256, never another build. Used by
+# setup-device.sh ([autofocus], enable-only), verify-device.sh (bh) and scripts/cambox-autofocus-deploy.sh.
+# The unit runs under DynamicUser= with StateDirectory=autofocus, so its on/off lives on the persistent
+# partition (scripts/lib/cambox-state.sh). A first install starts switched OFF; no function here touches
+# the switch, so a deploy keeps what the operator set.
+# A running binary cannot be replaced inside the rw window: the deleted file stays open and / refuses to go
+# back to ro (cam5 20.12.2026, ~2 min rw). So the live program stops the service BEFORE the window.
+# Seams (tests): AUTOFOCUS_RELEASE_URL (the download base), AUTOFOCUS_PIN_FILE, AUTOFOCUS_ROOT (a file
+# prefix on the box). Tests: tests/python/test_cambox_autofocus_1634.py.
+
+if ! declare -F cambox_state_write >/dev/null; then
+    # shellcheck source=scripts/lib/cambox-state.sh
+    . "$(dirname "${BASH_SOURCE[0]}")/cambox-state.sh"
+fi
+if ! declare -F ro_window_close_cmds >/dev/null; then
+    # shellcheck source=scripts/lib/ro-window.sh
+    . "$(dirname "${BASH_SOURCE[0]}")/ro-window.sh"
+fi
+
+AUTOFOCUS_RELEASE_REPO_URL="https://github.com/zbynekdrlik/autofocus/releases/download"
+AUTOFOCUS_BIN_PATH="/usr/local/bin/autofocus"
+AUTOFOCUS_UNIT_PATH="/etc/systemd/system/autofocus.service"
+AUTOFOCUS_PORT=8797
+
+# _autofocus_pin ROOT KEY REGEX -> the value of KEY in the pin (quotes stripped); rc 1 + a line when it does
+# not match.
+_autofocus_pin() {
+    local file="${AUTOFOCUS_PIN_FILE:-${1%/}/scripts/autofocus-release.pin}" v
+    v="$(sed -n "s/^${2}=//p" "$file" 2>/dev/null | head -n 1 | tr -d '"')"
+    [[ "$v" =~ $3 ]] || { echo "autofocus: no valid $2 in $file (issue 1634)" >&2; return 1; }
+    printf '%s\n' "$v"
+}
+autofocus_pin_tag() { _autofocus_pin "$1" AUTOFOCUS_RELEASE_TAG '^v[0123456789]+\.[0123456789]+\.[0123456789]+$'; }
+# autofocus_want_sha ROOT -> `<binary sha256> <unit sha256>` of the pin.
+autofocus_want_sha() {
+    local b u
+    b="$(_autofocus_pin "$1" AUTOFOCUS_LINUX_AMD64_SHA256 '^[0123456789abcdef]{64}$')" || return 1
+    u="$(_autofocus_pin "$1" AUTOFOCUS_UNIT_SHA256 '^[0123456789abcdef]{64}$')" || return 1
+    printf '%s %s\n' "$b" "$u"
+}
+
+# autofocus_wanted ROOT CAMERA -> rc 0 = CAMERA carries autofocus, rc 1 = it does not, rc 2 = the pin is
+# unreadable (a line on stderr).
+autofocus_wanted() {
+    local list
+    list="$(_autofocus_pin "$1" AUTOFOCUS_CAMERAS '^cam[0123456789]+( cam[0123456789]+)*$')" || return 2
+    case " $list " in *" ${2:-} "*) return 0 ;; esac
+    return 1
+}
+
+# autofocus_fetch ROOT DIR -> DIR/autofocus + DIR/autofocus.service, the pinned release's, sha256-checked.
+# rc 1 + a line on any failure; an unproved file never stays in DIR.
+autofocus_fetch() {
+    local root="${1:?tree required}" dir="${2:?directory required}" tag want got base
+    tag="$(autofocus_pin_tag "$root")" && want="$(autofocus_want_sha "$root")" || return 1
+    base="${AUTOFOCUS_RELEASE_URL:-$AUTOFOCUS_RELEASE_REPO_URL}/$tag"
+    mkdir -p "$dir" || return 1
+    if ! curl -fsSL --retry 3 --connect-timeout 15 -o "$dir/autofocus" "$base/autofocus-linux-amd64" \
+        || ! curl -fsSL --retry 3 --connect-timeout 15 -o "$dir/autofocus.service" "$base/autofocus.service"; then
+        rm -f "$dir/autofocus" "$dir/autofocus.service"
+        echo "autofocus: the release $tag could not be downloaded from $base (issue 1634)" >&2
+        return 1
+    fi
+    got="$(sha256sum "$dir/autofocus" | cut -d' ' -f1) $(sha256sum "$dir/autofocus.service" | cut -d' ' -f1)"
+    if [ "$got" != "$want" ]; then
+        rm -f "$dir/autofocus" "$dir/autofocus.service"
+        echo "autofocus: the assets of $tag are not the pinned ones (sha256 $got, the pin $want, issue 1634)" >&2
+        return 1
+    fi
+}
+
+# autofocus_install_files STAGE FSROOT -> with the root WRITABLE: the persistent place of the on/off, the
+# unit, the binary (a new file renamed over the old one).
+autofocus_install_files() {
+    local stage="$1" fs="${2-}"
+    cambox_state_write "$fs" autofocus || return 1
+    install -D -m 0644 "$stage/autofocus.service" "$fs$AUTOFOCUS_UNIT_PATH" || return 1
+    install -D -m 0755 "$stage/autofocus" "$fs$AUTOFOCUS_BIN_PATH.new" || return 1
+    mv -f "$fs$AUTOFOCUS_BIN_PATH.new" "$fs$AUTOFOCUS_BIN_PATH"
+}
+
+# autofocus_setup ROOT CAMERA -- setup-device.sh [autofocus]: installed + ENABLED on a listed camera, never
+# started (the reboot starts it). A camera not on the list: one line, rc 0. Checks every step's rc
+# (setup-device calls it after `||`).
+autofocus_setup() {
+    local root="${1:?tree required}" camera="${2:?camera required}" tmp rc=0 state
+    autofocus_wanted "$root" "$camera" || rc=$?
+    [ "$rc" != 1 ] || { echo "  $camera carries no autofocus (scripts/autofocus-release.pin)"; return 0; }
+    [ "$rc" = 0 ] || return 1
+    tmp="$(mktemp -d)" || { echo "autofocus: mktemp failed" >&2; return 1; }
+    if ! autofocus_fetch "$root" "$tmp" || ! autofocus_install_files "$tmp" "${AUTOFOCUS_ROOT:-}"; then
+        rm -rf "$tmp"
+        return 1
+    fi
+    rm -rf "$tmp"
+    systemctl daemon-reload || { echo "autofocus: systemctl daemon-reload failed" >&2; return 1; }
+    systemctl enable autofocus >/dev/null || { echo "autofocus: systemctl enable failed" >&2; return 1; }
+    state="$(systemctl is-enabled autofocus 2>/dev/null || true)"
+    [ "$state" = enabled ] || { echo "autofocus: is-enabled='${state:-<none>}' after install (issue 1634)" >&2; return 1; }
+    echo "  Installed: $AUTOFOCUS_BIN_PATH + autofocus.service $(autofocus_pin_tag "$root") (enabled, switched off; starts at next boot)"
+}
+
+# autofocus_gather_snippet [WAIT_S] -> remote read-only text: SHA / UNITSHA / ENABLED / ACTIVE, STATUS <the
+# /api/status body on one line>, STATE <the persistent place>. WAIT_S: wait that long for the API after a start.
+autofocus_gather_snippet() {
+    local wait="${1:-0}" retry=""
+    [[ "$wait" =~ ^[0123456789]+$ ]] || wait=0
+    [ "$wait" -gt 0 ] && retry="--retry ${wait} --retry-delay 1 --retry-connrefused --retry-max-time ${wait} "
+    printf '%s' "s=\$(sha256sum $AUTOFOCUS_BIN_PATH 2>/dev/null | cut -d' ' -f1); echo \"SHA \${s:-none}\"; u=\$(sha256sum $AUTOFOCUS_UNIT_PATH 2>/dev/null | cut -d' ' -f1); echo \"UNITSHA \${u:-none}\"; echo \"ENABLED \$(systemctl is-enabled autofocus 2>/dev/null || echo none)\"; echo \"ACTIVE \$(systemctl is-active autofocus 2>/dev/null || echo none)\"; j=\$(curl -fsS ${retry}--max-time 3 http://127.0.0.1:${AUTOFOCUS_PORT}/api/status 2>/dev/null | head -c 65536 | tr -d '\n'); echo \"STATUS \${j}\"; "
+    cambox_state_gather_snippet autofocus
+}
+
+# autofocus_verdict BLOCK ROOT -> ONE line: `ok <version> <state>` or `fail <reason>`. Always rc 0.
+autofocus_verdict() {
+    local block="$1" root="${2:?tree required}" want tag b u sha unit enabled active json version state place
+    if ! want="$(autofocus_want_sha "$root" 2>/dev/null)" || ! tag="$(autofocus_pin_tag "$root" 2>/dev/null)"; then
+        echo "fail scripts/autofocus-release.pin is unreadable: nothing to grade against"
+        return 0
+    fi
+    read -r b u <<<"$want"
+    _af_line() { printf '%s\n' "$block" | sed -n "s/^$1 //p" | head -n 1; }
+    sha="$(_af_line SHA)" unit="$(_af_line UNITSHA)" enabled="$(_af_line ENABLED)" active="$(_af_line ACTIVE)"
+    json="$(_af_line STATUS)"
+    unset -f _af_line
+    version="$(printf '%s' "$json" | python3 -c 'import json,sys; print(json.load(sys.stdin)["version"])' 2>/dev/null)" || version=""
+    state="$(printf '%s' "$json" | python3 -c 'import json,sys; print(json.load(sys.stdin)["state"])' 2>/dev/null)" || state=""
+    place="$(cambox_state_verdict "$block" autofocus)"
+    if [ "$sha" != "$b" ]; then
+        echo "fail $AUTOFOCUS_BIN_PATH is not the pinned $tag (sha ${sha:0:12} != ${b:0:12})"
+    elif [ "$unit" != "$u" ]; then
+        echo "fail $AUTOFOCUS_UNIT_PATH is not the pinned $tag's (sha ${unit:0:12} != ${u:0:12})"
+    elif [ "$place" != ok ]; then
+        echo "fail $place"
+    elif [ "$enabled" != enabled ] || [ "$active" != active ]; then
+        echo "fail autofocus.service is-enabled='${enabled:-<none>}' is-active='${active:-<none>}'"
+    elif [ "$version" != "${tag#v}" ]; then
+        echo "fail :$AUTOFOCUS_PORT/api/status names version '${version:-<no answer>}', the pin is ${tag#v}"
+    else
+        echo "ok $version ${state:-<no state>}"
+    fi
+}
+
+# autofocus_live_program STAGE -- the remote program (`bash -s` stdin) of scripts/cambox-autofocus-deploy.sh
+# on a LIVE read-only camera. STAGE there holds autofocus + autofocus.service. The service is stopped first
+# (a first install has none to stop), then ONE rw window with file writes and `systemctl enable` only, the
+# verified close, and only then daemon-reload + start -- also after a failed write, on what is installed.
+# Exit 0 = installed and started; 1 = failed by name.
+autofocus_live_program() {
+    local stage="${1:?stage required}"
+    # shellcheck disable=SC2016  # remote text: expands on the camera
+    printf 'set -euo pipefail\n_af_root="${AUTOFOCUS_ROOT:-}"\n_af_stage=%q\n' "$stage"
+    printf 'AUTOFOCUS_BIN_PATH=%q\nAUTOFOCUS_UNIT_PATH=%q\n' "$AUTOFOCUS_BIN_PATH" "$AUTOFOCUS_UNIT_PATH"
+    cambox_state_defs
+    declare -f autofocus_install_files ro_root_mount_mode
+    # One function, so a program cut off in transfer runs nothing; no lost ssh ends it inside the window.
+    cat <<'PROG'
+_af_main() {
+trap '' HUP INT TERM PIPE
+mkdir -p "$_af_root/run"
+_af_log="$_af_root/run/cambox-autofocus-deploy.$$.log"
+exec > >(tee -p -a "$_af_log") 2> >(tee -p -a "$_af_log" >&2)
+_af_load="$(systemctl show -p LoadState --value autofocus 2>/dev/null || true)"
+if [ "$_af_load" = loaded ]; then
+    systemctl stop autofocus || { echo "FAIL: [issue 1634] systemctl stop autofocus failed; nothing was changed" >&2; exit 1; }
+fi
+if [ "$(ro_root_mount_mode "$(findmnt -no OPTIONS / 2>/dev/null || true)")" = ro ]; then
+    if ! mount -o remount,rw /; then
+        echo "FAIL: [issue 1634] the rw remount was refused; nothing was changed" >&2
+        if [ "$_af_load" = loaded ]; then systemctl start autofocus; fi
+        exit 1
+    fi
+fi
+_af_rc=0
+{ autofocus_install_files "$_af_stage" "$_af_root" && systemctl enable autofocus; } </dev/null || _af_rc=$?
+PROG
+    ro_window_close_cmds "issue 1634" "\$(hostname)" "autofocus was NOT started." \
+        "find the writer above, stop it, remount ro until findmnt reads ro, then re-run scripts/cambox-autofocus-deploy.sh"
+    cat <<'PROG'
+systemctl daemon-reload || { echo "FAIL: [issue 1634] systemctl daemon-reload failed after the ro close; autofocus was NOT started" >&2; exit 1; }
+if [ "$_af_rc" != 0 ] && [ "$_af_load" != loaded ]; then
+    echo "FAIL: [issue 1634] the first install failed (rc=$_af_rc, the line above); the root is read-only again" >&2
+    exit 1
+fi
+systemctl start autofocus || { echo "FAIL: [issue 1634] systemctl start autofocus failed (journalctl -u autofocus)" >&2; exit 1; }
+if [ "$_af_rc" != 0 ]; then
+    echo "FAIL: [issue 1634] the install failed (rc=$_af_rc, the line above); the root is read-only again and autofocus was started on what is installed" >&2
+    exit 1
+fi
+echo "OK: [issue 1634] autofocus installed, the root read-only ($_row_opts), the service started"
+}
+_af_main </dev/null
+PROG
+}

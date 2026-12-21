@@ -124,6 +124,7 @@ fail() {
 
 # shellcheck source=scripts/lib/cambox-tally.sh
 . "$HERE/lib/cambox-tally.sh"  # issue 1578: the [tally-usb] sub-step (tally light over USB, WiFi fallback)
+. "$HERE/lib/cambox-autofocus.sh"  # issue 1634: the [autofocus] sub-step (the cameras of autofocus-release.pin)
 . "$HERE/lib/vcapture-unit-migrate.sh"  # issue 1599: camera-box.service -> vcapture.service before STEP 3
 . "$HERE/lib/vcapture-core-dump.sh"  # issue 1638: vcapture.service.d/core-dump.conf (a core on abort)
 # shellcheck source=scripts/lib/mediabox-status.sh
@@ -1817,6 +1818,16 @@ tfrc=0
 cambox_tally_firmware_install "$HERE/.." || tfrc=$?
 [ "$tfrc" = 0 ] || [ "$tfrc" = 2 ] || fail "cambox-tally firmware / credential could not be installed (above, issue 1578)"
 echo "  Installed: $CAMBOX_TALLY_BIN_PATH + ${CAMBOX_TALLY_SERVICE_NAME}.service + $CAMBOX_TALLY_CONTRACT_PATH + $CAMBOX_TALLY_DROPIN_PATH (enabled; starts at next boot)"
+
+# =============================================================================
+# [autofocus]: the pinned autofocus release (issue 1634, unnumbered sub-step, ENABLE-only)
+# =============================================================================
+# Only on the cameras scripts/autofocus-release.pin names (cam5); any other camera gets one line. It starts
+# switched off and keeps its on/off on the persistent partition. In the rw window, before STEP 18;
+# verify-device.sh (bh) grades it after the reboot; a live camera: scripts/cambox-autofocus-deploy.sh.
+echo ""
+echo -e "${GREEN}[autofocus] Installing the autofocus service where the pin asks for it (issue 1634)...${NC}"
+autofocus_setup "$HERE/.." "$CAMERA_NAME" || fail "autofocus could not be installed (above, issue 1634)"
 
 # =============================================================================
 # [mediabox-status]: the machine service on :8893 (issue 1602, unnumbered sub-step, ENABLE-only)
