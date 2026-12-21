@@ -147,7 +147,9 @@ DEFAULT_FLEET_FILE="$HERE/../rig-fleet.txt"
 # 2026-12-16: v1.35.26 -- a follower rides a PTP outage and refreshes its IGMP membership (dsync#235), the rig-service
 # contract v2 on /api/status (dsync#233); rolled canary-first before the SNV event of 17.12. (owner 16.12.2026: every
 # finished upgrade is pinned, released and tested before an event).
-DANTESYNC_VERSION_PIN="${DANTESYNC_VERSION_PIN:-1.35.26}"
+# 2026-12-22: v1.35.27 -- Linux keeps the board clock in step while locked (dsync#237), an unpinned node re-joins PTP
+# on the NIC of its grandmaster's subnet (dsync#239); the rig version of dstack#633.
+DANTESYNC_VERSION_PIN="${DANTESYNC_VERSION_PIN:-1.35.27}"
 
 # --- PURE functions (no network, no SSH — unit-tested by sourcing this file) ------------------
 
