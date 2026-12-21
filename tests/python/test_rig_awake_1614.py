@@ -190,3 +190,38 @@ def test_an_unknown_line_is_named_and_never_lets_anything_save_power(sysfs, tmp_
     r = _run(sysfs, "apply", conf)
     assert r.returncode == 0 and (sysfs / GPU).read_text().strip() == "high", r.stdout + r.stderr
     assert "'CPU_CSTATES=on' is no exception rig-awake knows" in r.stderr
+
+
+# --- issue 1425: logind re-checks a CLOSED lid after every event (16 % of strih-snv's CPU 0, 22.12.2026) -----
+def _lid(sysfs, tags):
+    """A lid switch and a power button; the fake udevadm keeps the lid's current tags in a file."""
+    _w(sysfs / "class/input/event0/device/name", "Lid Switch")
+    _w(sysfs / "class/input/event1/device/name", "Power Button")
+    b = sysfs.parent / "bin/udevadm"
+    _w(sysfs.parent / "lid.tags", tags)
+    _w(b, '#!/bin/bash\necho "$*" >>"${0%/bin/*}/udevadm.log"\n'
+       'case "$1" in info) echo "CURRENT_TAGS=$(cat "${0%/bin/*}/lid.tags")" ;; '
+       'trigger) echo "" >"${0%/bin/*}/lid.tags" ;; esac')
+    b.chmod(0o755)
+
+
+def test_a_lid_that_logind_watches_is_named(sysfs):
+    _run(sysfs, "apply")
+    _lid(sysfs, ":power-switch:")
+    r = _run(sysfs, "check")
+    assert r.returncode == 1 and "FAIL logind watches the lid switch" in r.stdout
+
+
+def test_apply_takes_the_lid_from_logind_without_a_reboot_and_leaves_the_power_button(sysfs):
+    _lid(sysfs, ":power-switch:")
+    r = _run(sysfs, "apply")
+    assert r.returncode == 0, r.stdout + r.stderr
+    log = (sysfs.parent / "udevadm.log").read_text()
+    assert "control --reload" in log and f"trigger --action=change --settle {sysfs}/class/input/event0" in log
+    assert "event1" not in log
+
+
+def test_the_udev_rule_takes_only_the_lid_and_after_the_rule_that_tags_it():
+    rules = (REPO / "systemd/99-rig-awake.rules").read_text()
+    line = [ln for ln in rules.splitlines() if "power-switch" in ln and not ln.startswith("#")]
+    assert line == ['ACTION!="remove", SUBSYSTEM=="input", KERNEL=="event*", ATTRS{name}=="Lid Switch", TAG-="power-switch"']
