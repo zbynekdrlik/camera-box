@@ -32,3 +32,11 @@ and installs it. A capture bug is a vstack issue, never a change here.
   with the tag of the `camera-box` dev-dependency in the root `Cargo.toml` and, when the program changed
   one, `scripts/av-gate-bounds.env`; then a full-path E2E (the [0/8] align installs the candidate on the measured cameras), then merge.
 - The Windows job checks out with `core.autocrlf false`: git-bash reads the pin and the lib.
+
+## Deploying the pin to a camera
+
+- `scripts/deploy-fleet.sh` with no `--binary` installs the artifact of the **main** head's ci.yml run, i.e. main's pin.
+  While dev's pin is ahead of main (a release PR not merged yet) that is an OLDER vcapture: 21.12.2026 cam5 went
+  1.9.19 -> 1.9.15 for ~3 min. Deploy dev's pin this way:
+  `bash -c '. scripts/lib/capture-release.sh; capture_release_fetch "$PWD" linux "$1"' _ <dir>` then
+  `CAMERA_SET=camN scripts/deploy-fleet.sh --binary <dir>/vcapture --no-relay`, and check the `version a -> b` line.
