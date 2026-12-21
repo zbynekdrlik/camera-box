@@ -125,6 +125,7 @@ fail() {
 # shellcheck source=scripts/lib/cambox-tally.sh
 . "$HERE/lib/cambox-tally.sh"  # issue 1578: the [tally-usb] sub-step (tally light over USB, WiFi fallback)
 . "$HERE/lib/vcapture-unit-migrate.sh"  # issue 1599: camera-box.service -> vcapture.service before STEP 3
+. "$HERE/lib/vcapture-core-dump.sh"  # issue 1638: vcapture.service.d/core-dump.conf (a core on abort)
 # shellcheck source=scripts/lib/mediabox-status.sh
 . "$HERE/lib/mediabox-status.sh"  # issue 1602: the [mediabox-status] sub-step (the machine service, :8893)
 # shellcheck source=scripts/lib/cambox-intercom-switch.sh
@@ -1094,6 +1095,9 @@ EOF
 mkdir -p /etc/systemd/system/vcapture.service.d
 cleanup_bak_cruft /etc/systemd/system/vcapture.service.d '*.bak' '*.bak-*'   # #453: drop stale
                                                                                 # drop-in leftovers
+# issue 1638 (vstack issue 101): an abort of vcapture leaves a core in /run/vcapture (LimitCORE +
+# the working directory), the drop-in shared with deploy-fleet.sh.
+( eval "$(vcapture_core_dropin_cmds)" ) || fail "could not write vcapture.service.d/core-dump.conf (issue 1638)"
 # #289 — pin the SCHED_FIFO grab onto the isolcpus=3 reserved core. Soft (inherited)
 # CPUAffinity mask, NOT a hard cpuset: the per-thread sched_setaffinity calls in the
 # binary still move painter / --display / intercom threads OFF onto the general cores
