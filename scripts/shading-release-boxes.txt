@@ -10,7 +10,7 @@
 # 17.12. and shading checks the camera's REST link at it, the camera is plugged in at 17:00).
 cam2 shading-release-rest.pin
 cam3 shading-release-rest.pin
-cam5 shading-release-cam5.pin
+cam5 shading-release-rest.pin
 # The handheld SBC boards (owner 10.11.2026 via shading: REST relay 0.2.x on cam1-shading + the SNV Orange, renamed
 # cam2-shading -> cam3-shading by issue 1556 when it moved to cam3; their
 # cameras plug in later -- cam4-shading joins with its camera in PP).

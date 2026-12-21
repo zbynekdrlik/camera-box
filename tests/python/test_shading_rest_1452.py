@@ -59,9 +59,8 @@ def test_the_map_entry_parser_skips_comments_and_matches_a_box_case_and_domain_f
         assert r.returncode == 0 and r.stdout.strip() == want, (box, r.stdout, r.stderr)
 
 
-def test_the_tree_puts_the_rest_boxes_on_the_rest_pin_cam5_on_its_own_and_every_other_box_on_the_default():
-    # issue 1634: cam5 runs relay v0.2.43 (autofocus) on its own pin until the rest pin moves (issue 1632).
-    for box, want in (("cam3", "shading-release-rest.pin"), ("CAM5", "shading-release-cam5.pin"),
+def test_the_tree_puts_the_rest_boxes_on_the_rest_pin_and_every_other_box_on_the_default():
+    for box, want in (("cam3", "shading-release-rest.pin"), ("CAM5", "shading-release-rest.pin"),
                       ("cam1", "shading-release-rest.pin"), ("cam4", "shading-release-rest.pin"),  # cam1: issue 1537
                       ("cam7", "shading-release-rest.pin"), ("cam4-shading", "shading-release-rest.pin"),
                       ("handheld-1", "shading-release-rest.pin"), ("cam2", "shading-release-rest.pin"),  # cam2: shading#37

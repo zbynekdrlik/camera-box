@@ -214,7 +214,6 @@ scripts/rig_lease_trust.py
 scripts/rig_serve_files.py
 scripts/setup-imag.sh
 scripts/shading-release-boxes.txt
-scripts/shading-release-cam5.pin
 scripts/shading-release-rest.pin
 scripts/shading-release.pin
 scripts/stream_dev_safe.py

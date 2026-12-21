@@ -40,7 +40,7 @@ floor camera-box's own CI builds had. A box with an older glibc cannot run them.
   last word is the version (camera-box `scripts/lib/bkshading-relay-version.sh`).
 - **Listen:** `0.0.0.0:8771` by default (`--bind`). HTTP routes: `GET /api/state`,
   `PUT /api/params`, `GET /api/detect`, `GET /healthz` (since v0.2.24 also the Bluetooth
-  controls, below).
+  controls, since v0.2.40 `PUT` / `GET /api/focus` and `GET /api/focus-assist`, all below).
 - **Install path:** camera-box installs it as `/usr/local/bin/bkshading-relay` and owns the unit
   (`systemd/bkshading-relay.service` stays in camera-box).
 - **Environment** (camera-box writes it into the `relay.env` the unit loads):
@@ -191,11 +191,12 @@ UseDomains=no
 | `video/whiteBalanceTint` | `{whiteBalanceTint}` | read + set | `d005` |
 | `lens/iris` | `{apertureStop, normalised, apertureNumber, continuousApertureAutoExposure}` | read + set, **set `apertureStop` only** (the other two answer 204 and do not move the iris, live on cam5); `normalised` is read as `params.irisRangePos` (v0.2.3) | `f-number` / `0x5007` |
 | `lens/iris/description` | `{controllable, apertureStop: {min, max}}` | read (the aperture grid's ends) | `f-number` choices |
-| `lens/focus` | `{normalised}` | read only | `d003` |
-| `lens/zoom` | `{focalLength, normalised}` | read only (v0.2.5): `focalLength` keys what the relay learns about the lens's aperture steps; a body without it is fine | — |
-| `system/format` | `{codec, frameRate, offSpeedFrameRate, min/maxOffSpeedFrameRate, recordResolution, …}` | read; set `{frameRate}` | `d006` / `d007` |
+| `lens/focus` | `{normalised}` (0..1) | read; set only through the relay's `PUT /api/focus` (v0.2.40, shading#74), never by `PUT /api/params` | `d003` |
+| `lens/zoom` | `{focalLength, normalised}` | read only (v0.2.5): `focalLength` keys what the relay learns about the lens's aperture steps; a body without it is fine. Also read for `GET /api/focus-assist` (v0.2.41, shading#74) | — |
+| `system/format` | `{codec, frameRate, offSpeedFrameRate, min/maxOffSpeedFrameRate, recordResolution, …}` | read; set `{codec, frameRate, recordResolution, sensorResolution}` = the camera's own values (one it does not report is left out) with the new rate (v0.2.43, shading#79; before that `{frameRate}` alone, which the Pocket 4K refuses), never `offSpeedEnabled`. Its `offSpeedEnabled` is also read for `GET /api/focus-assist` (v0.2.42, shading#77) | `d006` / `d007` |
 | `system/supportedFormats` | `{supportedFormats: [{codecs, frameRates, recordResolution}]}` | read (the settable frame rates) | `d006` choices |
-| `monitoring/display` | `{displays: [name]}` | read only (v0.2.31, shading#47), once per camera link: the displays whose LUT state is read | — |
+| `monitoring/display` | `{displays: [name]}` | read only: once per camera link for the displays whose LUT state is read (v0.2.31, shading#47), and once more, repeated until it names a display, for `GET /api/focus-assist` (v0.2.40, shading#74) | — |
+| `monitoring/{display}/focusAssist` | `{enabled}` | read only, and only for `GET /api/focus-assist` (v0.2.40, shading#74); the name percent-encoded | — |
 | `monitoring/{display}/displayLUT` | `{enabled}` | read only (v0.2.31, shading#47): whether the display LUT is applied on that output; the name percent-encoded | — |
 | `presets/active` | — | NOT read since v0.2.32: a preset is not a LUT (owner 16.12.2026, shading#47). v0.2.31 read it | — |
 
@@ -326,7 +327,7 @@ UseDomains=no
 | `video/shutter`, `video/gain` | manual | 200 |
 | `video/supportedISOs`, `video/supportedShutters` | manual | **404** |
 | `video/whiteBalance/description`, `video/shutter/description` | manual | **404** |
-| `system/format`, `system/supportedFormats` | manual | 200 |
+| `system/format`, `system/supportedFormats` | 200 (PUT landed live) | 200 |
 | `video/ndFilter`, `system/supportedCodecFormats`, `system/supportedVideoFormats` | manual | **501** |
 
   "manual" = documented, not read live on that body. The 6K's own `/control/documentation.html`
@@ -337,7 +338,6 @@ UseDomains=no
   fw 8.6 (cam3) answered every endpoint in the table above, and the iris walk landed on each of
   its 1/6-stop steps. The following come from Blackmagic's manual and are UNVERIFIED on a camera until the
   first live run:
-  - the `PUT system/format` body with `frameRate` alone;
   - `doAuto` (its read-back may still show the Kelvin from before auto WB finished);
   - `PUT video/shutter`;
   - the `supportedFormats` / `supportedShutters` shapes;
@@ -396,7 +396,8 @@ UseDomains=no
     - `422 <text starting "fps-not-settable:">` for an `fps` the camera does not list. Nothing was
       written.
     - `502 <text>` when the camera is offline, did not answer, or refused a write. The text names
-      the PUT and the camera's own status and body.
+      the request that failed (the PUT as sent, or the `GET system/format` a frame-rate write starts
+      with) and the camera's own status and body.
   - **New, additive (v0.2.14, shading#17): why a write was not applied.** Every key above keeps
     its name, status and text.
     - **State field `notAppliedReason`:** an object with the same keys as `notApplied`, each with
@@ -418,6 +419,69 @@ UseDomains=no
   - `autoWb: true` now runs the camera's auto white balance.
   - A camera that refuses a write (e.g. 403 while auto exposure owns the iris) answers 502 with
     the camera's own status and text.
+- **Focus for autofocus on the same box: `PUT` / `GET /api/focus`, `GET /api/focus-assist` (since
+  v0.2.40, shading#74, additive).** Agreed with autofocus. autofocus sets only focus, shading everything else.
+  - **Loopback only.** Any other client gets 403, because the relay's API has no login on the rig
+    LAN.
+  - `PUT /api/focus {"normalised": x}`, `x` a number from 0 to 1. The relay sends it to the camera
+    (`PUT lens/focus`) and answers as soon as the camera does: no settle wait, no read-back.
+    - 200 `{"superseded": false, "normalised": x, "waitedMs": a, "cameraMs": b}`: sent. `waitedMs` =
+      from the relay receiving it to sending it, `cameraMs` = the camera's answer; whole
+      milliseconds.
+    - 200 `{"superseded": true}`: a newer value replaced it before it was sent. One value goes to
+      the camera at a time, and while it does only the newest waiting one is kept. The replaced
+      caller is answered at once.
+  - `GET /api/focus` answers 200 `{"normalised": x, "cameraMs": b}` from one direct camera read,
+    without the read floor. Requests that arrive while that read runs share its answer, so a
+    read that began before another client's PUT can still give the older position. While the
+    lens moves the camera reports intermediate positions (read live on cam5 by autofocus).
+  - `GET /api/focus-assist` answers 200 `{"displays": {"LCD": true, "HDMI": false},
+    "unread": [], "focalLength": 162, "offSpeed": false}`:
+    whether focus assist (peaking) is on, per display the camera lists in `monitoring/display`. No
+    read floor; requests that arrive while a read runs share it. The list is read once while the
+    camera is known, then each display with its own request. **A display in `unread` was not read:
+    its state is not known, never "off".** The displays are
+    read one after another, so a camera that answers nothing takes up to 300 ms per display (plus
+    300 ms for the list) to answer; a client needs a longer timeout than that. A request that joins
+    a running read can get a value read before it, up to one whole answer time old. The
+    relay never writes focus assist.
+    - `focalLength` (since v0.2.41, additive): the current focal length in whole mm from
+      `lens/zoom`, read after the displays (up to 300 ms more). `null` = not known this time (not
+      served, no answer, no usable number), never a zoom change; it never fails the answer and is
+      never named in `unread`.
+    - `offSpeed` (since v0.2.42, additive, shading#77): `system/format offSpeedEnabled`, toggled by
+      the camera's HFR button; `true` or `false`, read last (up to 300 ms more). `null` = not known
+      this time (not served, an error, no answer, no usable field), so compare only with the last
+      known value. It is a state, not a press counter: two presses between two reads are not seen.
+      It never fails the answer and is never named in `unread`. The relay never writes
+      `offSpeedEnabled`, and the camera keeps it when the operator aligns the frame rate (measured
+      on cam5, on and off).
+  - None of the three waits for a shading write (an iris press), for a state read or for each
+    other.
+  - The camera gets 300 ms per request. A value that waited longer than 300 ms is dropped, never sent.
+  - Errors, all JSON `{"error": text}`:
+
+| Status | Meaning |
+|---|---|
+| 403 | the client is not this box itself |
+| 422 | `normalised` is missing, not a number or outside 0..1, or the body is not JSON or over 1 KiB |
+| 501 | the relay drives its camera over Bluetooth; for focus-assist also a camera that does not serve it (404/501 for the display list or for every display) |
+| 503 | nothing was sent: no camera is known (yet), the value waited over 300 ms, or the relay is switched off |
+| 502 | the camera refused or did not answer within 300 ms; for focus-assist: no display could be read |
+| 500 | the relay itself failed |
+
+  - After a 502 "no answer" the camera may still have taken the value.
+  - A focus failure never drops the camera, and a focus request never looks for one. A state read or
+    a shading write the camera does not answer drops it; then all three answer 503 until the
+    relay has found the camera again: at its start, at the next `GET /api/state` that reads the
+    camera, at `GET /api/detect`, or at a shading write.
+  - `PUT /api/params` still has no focus field, and `params.focusNorm` in `GET /api/state` keeps the
+    read floor.
+  - Journal: one WARN when commands, reads or focus-assist reads start failing and one INFO
+    when they work again, plus one INFO
+    summary per minute of use: counts of commands and reads, and the median and maximum `cameraMs`
+    and `waitedMs` of the commands that were sent. Failed and dropped commands are only counted,
+    not timed. Each command is logged at debug only.
 - **Rig-service contract v2: the status and the on/off (since v0.2.28, shading#54, additive).**
   dcontroller's contract (`zbynekdrlik/dcontroller` `docs/rig-service-contract.md`) §1.1, §2, §3
   and §5. Two NEW routes; `GET /api/state` (`RelayState`), `PUT /api/params` and every other route
@@ -690,6 +754,22 @@ UseDomains=no
     the service's user, read at every connect, never logged, never in any answer). A bad table is
     refused at load (`--check-config` catches it). Without `[[panel]]` nothing is watched and no
     `obs` key appears.
+- **Each camera's control in `GET /api/status` (since v0.2.39, shading#72, additive; contract
+  stays 2; requested by dcontroller#294).**
+  - The service's `GET /api/status` gains `cameras: {<camera id>: {control}}`, one entry per camera
+    `GET /api/cameras` lists, `control` the SAME word as that camera's `CameraView.control` (`ok`,
+    `relay-unreachable`, `relay-too-old`, `no-camera-link`, `camera-not-answering`, `rest-off`,
+    `camera-offline`). Read from the service's latest aggregate (refreshed every ~2 s while on), so
+    the route still polls no relay and may lag `/api/cameras` (a fresh poll) by up to one ~2 s
+    cycle. With `state: off` nothing is polled and every camera reads `relay-unreachable`: compare
+    `control` only while `state` is `on`. Always present on the service (`{}` with no listed camera); the relay's
+    `/api/status` has no `cameras`. A visiting camera that has not announced itself is not listed,
+    so it has no key: a reader treats a missing key as not `ok`.
+  - `health` and `problems` do not change with a camera's control (a camera off between events is
+    no fault of the service); the reader decides which cameras an event needs and compares their
+    `control` with `ok`.
+  - camera-box: nothing to change (no pinned key or asset changed); pin v0.2.39 when the strihs
+    should report it.
 - **Shading presets (since v0.2.38, shading#69, additive).** Service<->panel only; four NEW routes,
   every existing route keeps its shape.
   - `GET /api/presets` -> `{presets: [{name, savedAtMs, cameras: {<id>: {fNumber?, iso?,
