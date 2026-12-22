@@ -807,6 +807,23 @@ def test_a_repeated_apply_keeps_the_source_the_operator_picked(tmp_path):
     assert f"shows '{PICKED}'" in r.stdout and "picked on the box" in r.stdout
 
 
+def test_a_repeated_apply_keeps_the_delay_and_gain_set_on_the_box(tmp_path):
+    """22.12.2026: the install of a new version put besiedka's sound delay from 120 back to 60 ms."""
+    box, cli = _picked_on_the_box(tmp_path)
+    cfg = box.path(CONFIG_PATH)
+    tuned = cfg.read_text().replace('"latency_ms": 60', '"latency_ms": 120').replace('"gain_db": 0.0', '"gain_db": -3.5')
+    assert tuned != cfg.read_text()
+    cfg.write_text(tuned)
+    r = cli.run("--apply", "--box", BESIEDKA, mirror=cli.mirror_again())
+    assert r.returncode == 0 and "RESULT-BOX: changed=none" in r.stdout, r.stdout + r.stderr
+    assert cfg.read_text() == tuned
+    assert "latency_ms 120, gain_db -3.5" in r.stdout and "they stay" in r.stdout
+    cfg.write_text(tuned.replace("120", '"x"').replace("-3.5", "1e9"))      # not a number vdisplay writes
+    r = cli.run("--apply", "--box", BESIEDKA, mirror=cli.mirror_again())
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert '"latency_ms": 60' in cfg.read_text() and '"gain_db": 0.0' in cfg.read_text()
+
+
 def test_verify_grades_the_source_the_operator_picked(tmp_path):
     _, cli = _picked_on_the_box(tmp_path)
     n = len(cli.calls())
