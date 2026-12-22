@@ -14,6 +14,7 @@ Every run here is hermetic: a fake ffmpeg/ffprobe/python on PATH, a temp HOME, n
 import fcntl
 import os
 import pathlib
+import re
 import subprocess
 # issue 1584: stream-snv's address is read from its fact (the SNV renumber), never typed here.
 from snv_facts_1584 import STREAM_SNV  # noqa: E402
@@ -256,3 +257,14 @@ def test_installer_ships_the_venue_table_libs_and_fact_files():
     }
     src = _DEV2_INSTALL.read_text()
     assert "scripts/strih-boxes/" in src
+
+
+def test_the_installer_ships_every_lib_the_shipped_libs_source():
+    # issue 1642: strih-box-facts.sh began to source strih-box-display-facts.sh (issue 1424), the installer's list
+    # did not follow, and from the next install (22.12.2026 10:46) every measurement of both venues died at start.
+    scripts, installer = _ROOT / "scripts", _DEV2_INSTALL.read_text()
+    shipped = re.search(r"^LIB_FILES=\(([^)]*)\)", installer, re.M).group(1).split()
+    sources = re.compile(r'^\s*\. "\$(?:\(dirname "\$\{BASH_SOURCE\[0\]\}"\)|\{BASH_SOURCE\[0\]%/\*\})/([\w.-]+\.sh)"', re.M)
+    missing = {f"{lib} sources {dep}" for lib in shipped for dep in sources.findall((scripts / "lib" / lib).read_text())
+               if dep not in shipped}
+    assert not missing, missing
