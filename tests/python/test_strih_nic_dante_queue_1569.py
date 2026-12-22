@@ -66,6 +66,7 @@ RATES = {134: 300, 135: 18000, 136: 52000, 137: 90, 138: 32000, 139: 26000, 140:
 def _aq_box(tmp_path, rules=(), table=None, start=None, rates=RATES, env=None, render_env=None):
     import json
     sysr, irq_dir, bin_dir, e = hk._pcie_box(tmp_path, irqs=sorted(rates))
+    (tmp_path / "online").write_text("0-15\n")
     hk._exe(bin_dir / "ethtool", FAKE_AQ)
     state = {"rules": [dict(r) for r in rules], "table": table or [i % 8 for i in range(64)]}
     (tmp_path / "aq.json").write_text(json.dumps(state))
@@ -76,7 +77,7 @@ def _aq_box(tmp_path, rules=(), table=None, start=None, rates=RATES, env=None, r
     hk._exe(bin_dir / "sleep", hk.SWAP_SLEEP)
     (tmp_path / "sleep.log").write_text("")
     e.update({"FAKE_AQ_STATE": str(tmp_path / "aq.json"), "PROC_INTERRUPTS": str(tmp_path / "interrupts"),
-              "IRQ_RATE_SAMPLE_S": "2", "FAKE_SLEEP_LOG": str(tmp_path / "sleep.log"),
+              "IRQ_RATE_SAMPLE_S": "2", "CPU_ONLINE_FILE": str(tmp_path / "online"), "FAKE_SLEEP_LOG": str(tmp_path / "sleep.log"),
               "FAKE_SLEEP_SWAP": "%s:%s" % (tmp_path / "interrupts.after", tmp_path / "interrupts"),
               "STRIH_HOUSEKEEPING_IRQ_ONLY_CPUS": ""})
     e.update(env or {})
@@ -211,7 +212,8 @@ def _row(tmp_path, state, rules=({"loc": 0, "vlan": 70, "queue": 1},), table=Non
     if state is not None:
         sf.write_text(state + "\n")
     env = {"ETHTOOL": str(eth), "FAKE_AQ_STATE": str(tmp_path / "aq.json"), "FAKE_ETHTOOL_LOG": str(tmp_path / "ethtool.log"),
-           "STRIH_HOUSEKEEPING_PROC": str(proc), "STRIH_NIC_DANTE_STATE": str(sf)}
+           "STRIH_HOUSEKEEPING_PROC": str(proc), "STRIH_NIC_DANTE_STATE": str(sf),
+           "STRIH_HOUSEKEEPING_SYS": str(tmp_path / "sys")}
     r = hk._run('strih_housekeeping_dante_queue_row enp7s0 "$1"', " ".join(str(n) for n in sorted(aff)), env=env)
     assert r.returncode == 0, r.stderr
     calls = (tmp_path / "ethtool.log").read_text().splitlines()
@@ -267,3 +269,44 @@ def test_item_16_calls_the_dante_queue_row():
     text = (hk.SCRIPTS / "lib" / "strih-housekeeping.sh").read_text()
     body = text[text.index("strih_housekeeping_grade_report() {"):]
     assert body.count('strih_housekeeping_dante_queue_row "$nic" "$irqs"') == 1
+
+
+# --- issue 1425 (22.12.2026): the SEND side. With no XPS map the kernel hashes every sender onto any tx queue, so an
+# OBS start could put the program picture on queue 1: its completions then ran on the Dante CPU (strih-snv: softirq
+# 16.7 % of CPU 1, the intercom hub lost sound dozens of times an hour; 1.3 % with the map).
+def _tx(sysr, masks):
+    for q, m in enumerate(masks):
+        d = sysr / f"class/net/enp7s0/queues/tx-{q}"
+        d.mkdir(parents=True, exist_ok=True)
+        (d / "xps_cpus").write_text(m + "\n")
+
+
+def _masks(sysr):
+    return [(sysr / f"class/net/enp7s0/queues/tx-{q}/xps_cpus").read_text().strip() for q in range(8)]
+
+
+def test_no_sender_is_put_on_the_dante_queue(tmp_path):
+    _tx(tmp_path / "sys", ["0000"] * 8)
+    r, aff, calls, st = _aq_box(tmp_path)
+    assert r.returncode == 0, r.stderr + r.stdout
+    assert _masks(tmp_path / "sys") == ["ffff", "0", "ffff", "ffff", "ffff", "ffff", "ffff", "ffff"]
+    assert "send queues: every CPU sends on the queues other than 1" in r.stdout
+
+
+def test_without_a_reservation_the_send_queues_stay_as_they_are(tmp_path):
+    _tx(tmp_path / "sys", ["0000"] * 8)
+    r, aff, calls, st = _aq_box(tmp_path, env={"FAKE_AQ_REFUSE_N": "1"})
+    assert r.returncode == 0, r.stderr + r.stdout
+    assert _masks(tmp_path / "sys") == ["0000"] * 8
+
+
+def test_verify_fails_a_sender_that_may_use_the_dante_queue(tmp_path):
+    _tx(tmp_path / "sys", ["0000"] * 8)
+    out = _row(tmp_path, RESERVED)
+    assert out.startswith("FAIL (hk-dante-queue)") and "tx queue" in out, out
+
+
+def test_verify_passes_send_queues_that_leave_the_dante_queue_out(tmp_path):
+    _tx(tmp_path / "sys", ["ffff", "0000"] + ["ffff"] * 6)
+    out = _row(tmp_path, RESERVED)
+    assert out.startswith("PASS (hk-dante-queue)") and "no sender on it" in out, out

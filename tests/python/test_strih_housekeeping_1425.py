@@ -159,7 +159,7 @@ def _pcie_box(tmp_path, combined=8, irqs=range(134, 143)):
     drv.mkdir(parents=True)
     (dev / "driver").symlink_to(drv)
     net = sysr / "class" / "net" / "enp7s0"
-    net.mkdir(parents=True)
+    net.mkdir(parents=True, exist_ok=True)
     (net / "device").symlink_to(dev)
     irq_dir = tmp_path / "irq"
     for n in irqs:
