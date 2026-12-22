@@ -94,6 +94,11 @@ OBS-WebSocket call for it: dcontroller reads every 2 s (an answered read is not 
   switch, user unit `obs-rig.service`, loopback :8897); `scripts/bundle_state_switch.py` polls it once per pass. A box
   without `--obs-rig` (imag, Windows) reports `switchable: false`. Switched off and not running = off / ok; switched
   off but running = bad; on but closed = warn, bad when its unit failed; obs-rig silent = warn. Facts read before a change are never judged against it.
+- **Settings (issue 1644, obs v0.4.101):** `GET`/`PUT :8899/api/config` and `GET /api/schema` pass to obs-rig byte for
+  byte (`ETag`, `If-Match`, `Authorization`). The launch seeders and verify-strih read their manifest through `obs-rig seeded`
+  (`strih_scenes.seeded_text`), so a saved value outlives an OBS restart; a failing obs-rig = the plain seed + WARN.
+  `--enforce-mapping` still restores the box facts. An input on its own box camera while a saved value moved it is healed
+  to the saved value (a crash that lost the collection reads the same as a pick).
 - `strih-obs.service.d/20-obs-rig.conf` (`ExecCondition`): only obs-rig's "off" (exit 1) holds OBS back. A missing or
   broken obs-rig lets it start. An OBS that "does not start" with no error: read `:8899/api/status` `state` first.
 - OBS up is judged by its log, not its process. Log liveness = the file's mtime (in-log times carry no date).
