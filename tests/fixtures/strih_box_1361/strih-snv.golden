@@ -65,6 +65,8 @@ Wants=network.target
 Type=notify
 NotifyAccess=main
 TimeoutStartSec=120
+# issue 1640: approved on the Dante leg (dstack issue 629)
+Slice=dleg.slice
 ExecStart=/usr/local/bin/dsync --interface enp7s0
 Restart=always
 RestartSec=5
