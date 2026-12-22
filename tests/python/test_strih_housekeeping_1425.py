@@ -567,6 +567,8 @@ def test_setup_writes_the_sysctl_the_two_dropins_the_launcher_file_and_restarts_
                      "daemon-reload", "is-active -q rustdesk.service", "restart rustdesk.service",
                      "--user daemon-reload", "--user is-active -q strih-display-watch.service",
                      "--user restart strih-display-watch.service",
+                     # issue 1637: a oneshot between its passes: the drop-in applies at the next one
+                     "--user daemon-reload", "--user is-active -q strih-satellite-watch.service",
                      # issue 1569: the four pin drop-ins, ONE reload, each unit's cgroup read (none runs
                      # here), never a restart
                      "daemon-reload"] + ["show -p ControlGroup --value " + u for u in PIN_UNITS], calls
@@ -623,7 +625,7 @@ def test_a_box_with_none_removes_ours_and_keeps_a_foreign_file(tmp_path):
     assert calls == ["disable --now strih-nic-irq-rebalance-check.timer",
                      "stop strih-nic-irq-rebalance-obs.timer", "disable --now strih-nic-irq-rebalance.timer", "daemon-reload",
                      "reset-failed strih-nic-irq-rebalance.service",
-                     "daemon-reload", "--user daemon-reload",
+                     "daemon-reload", "--user daemon-reload", "--user daemon-reload",
                      # issue 1569: the four pin drop-ins go with ONE reload
                      "daemon-reload"], calls
     for u in PIN_UNITS:

@@ -80,11 +80,11 @@ def test_the_new_keys_close_the_fact_list():
     assert tuple(keys[i + 1:i + 4]) == NEW_KEYS
 
 
-def test_strih_lx_is_the_strih_role_on_the_snv_grandmaster_with_the_sampler():
+def test_strih_lx_is_the_strih_role_on_the_snv_grandmaster_without_the_sampler():
     r = _bash('strih_box_load strih-snv || exit 9\nprintf "%s|%s|%s\\n" "$(strih_box_role)" '
               '"$(strih_lx_dante_gm)" "$(strih_lx_program_audio_sampler)"')
     assert r.returncode == 0, r.stderr
-    assert r.stdout.strip() == "strih|video-clock.lan|on"
+    assert r.stdout.strip() == "strih|video-clock.lan|off"  # issue 1637: the sampler runs on stream-snv
 
 
 def test_strih_pp_loads_with_every_fact_answered():
@@ -371,11 +371,11 @@ def _applies(env, step):
     return r.stdout.strip()
 
 
-def test_strih_lx_runs_the_irq_unit_and_the_sampler():
+def test_strih_lx_runs_the_irq_unit_and_no_sampler():
     # issue 1411: the new strih-snv rig NIC is the 10 GbE Thunderbolt Aquantia (PCIe, not USB); issue 1425:
     # its STRIH_HOUSEKEEPING_CPUS (0-1) runs step 11b anyway, placing every rig-NIC IRQ there.
     assert _applies(("lx", None), "11b") == "RUN"
-    assert _applies(("lx", None), "16e") == "RUN"
+    assert _applies(("lx", None), "16e").startswith("SKIP STRIH_PROGRAM_AUDIO_SAMPLER=off")  # issue 1637
     assert _applies(("lx", None), "16c") == "RUN"
 
 

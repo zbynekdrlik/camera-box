@@ -6,9 +6,9 @@
 # verify-strih.sh set their own. Every function checks its own return codes.
 #
 # scripts/lib/strih-program-audio.sh -- issue 1404 (ROZHODNUTÉ 6039368611): the stream program-audio
-# sampler (the YouTube channel guard) moved off dev1 to strih-snv. It runs there as the operator's
+# sampler (the YouTube channel guard) moved off dev1 to strih-snv, and to stream-snv in issue 1637. It runs there as the operator's
 # `--user` unit program-audio-sampler.service, pinned to the E-cores at normal priority, and serves its
-# own read-only endpoint http://<strih-snv>:8891/program-audio.json (scripts/program_audio_http.py).
+# own read-only endpoint http://<stream-snv>:8891/program-audio.json (scripts/program_audio_http.py).
 #
 # Moved here from setup-strih.sh / verify-strih.sh (issue 1417: both sit at their 1000-line budget):
 #   setup-strih step 16e: issue 1404 (ROZHODNUTE 6039368611): the YouTube channel guard's sampler moved
@@ -157,11 +157,13 @@ _strih_program_audio_housekeeping() {
 }
 
 # strih_program_audio_cpus [SYSFS_ROOT] -> the sampler's CPU list (issue 1485), never every CPU:
-#   - a box with housekeeping CPUs (issue 1425, design 7119179275): the OBS mask
+#   - a hybrid box: its E-cores (strih_program_audio_ecores), housekeeping CPUs or not (issue 1637: on the
+#     OBS mask of strih-snv the sampler made 41 of 49 five-second windows hold a late camera frame, 0 of 49
+#     while it was stopped; it runs on stream-snv's E-cores 12-19 since);
+#   - a box with housekeeping CPUs and no E-cores (issue 1425, design 7119179275): the OBS mask
 #     (/etc/strih-isolated-cpus.conf, strih-snv 4-15 since ROZHODNUTE 7183885100), at nice 10
 #     (strih_program_audio_nice): the rig NIC IRQs are spread over every housekeeping CPU, and the sampler
 #     (up to 83 % of a core) must never share one with the RX softirq again;
-#   - a hybrid box: its E-cores (strih_program_audio_ecores);
 #   - otherwise: the box's BACKGROUND set = online minus the OBS mask (obs_box_background_cpus, the set
 #     rig-background.slice uses), off OBS's cores.
 # rc 1 + nothing + a stderr line when no set can be derived (no OBS mask yet, an unreadable online list):
@@ -173,12 +175,12 @@ strih_program_audio_cpus() {
   obs="$(head -n 1 "$conf" 2>/dev/null | tr -d '[:space:]' || true)"
   _strih_program_audio_housekeeping || rc=$?
   [ "$rc" != 2 ] || return 1
-  if [ "$rc" = 0 ]; then
+  ecores="$(strih_program_audio_ecores "$root")"
+  if [ "$rc" = 0 ] && [ -z "$ecores" ]; then
     if obs="$(obs_box_cpulist_canon "$obs" 2>/dev/null)"; then printf '%s' "$obs"; return 0; fi
     echo "strih-program-audio: no OBS mask for the sampler in ${conf} -- setup-strih step 11 writes the mask" >&2
     return 1
   fi
-  ecores="$(strih_program_audio_ecores "$root")"
   if [ -n "$ecores" ]; then
     printf '%s' "$ecores"
     return 0
@@ -192,8 +194,8 @@ strih_program_audio_cpus() {
   return 1
 }
 
-# strih_program_audio_nice -> the sampler's Nice= value: 10 on a box with housekeeping CPUs (it shares the OBS
-# mask, so it yields to OBS there), else nothing (normal priority: the program-audio-guard rule measured nice 10
+# strih_program_audio_nice -> the sampler's Nice= value: 10 on a box with housekeeping CPUs (it yields to OBS and
+# to the box's own helpers there), else nothing (normal priority: the program-audio-guard rule measured nice 10
 # costing it audio on dev1, a loaded box whose CPUs other projects' CI shared). rc 1 on an unreadable fact.
 strih_program_audio_nice() {
   local rc=0
@@ -350,6 +352,21 @@ strih_program_audio_install() {
     fi
   fi
   return 0
+}
+
+# strih_program_audio_retire HOME USER -> a box whose fact says off (setup-strih step 16e): an earlier
+# install's unit is stopped, disabled and removed with its TEST marker, so nothing starts it again (issue
+# 1637: strih-snv until 22.12.2026). Without the unit file nothing happens. rc 1 when it cannot be removed.
+strih_program_audio_retire() {
+  local home="${1:?user home required}" user="${2:?desktop user required}" unit
+  unit="${home}/.config/systemd/user/${STRIH_PROGRAM_AUDIO_UNIT}"
+  [ -e "$unit" ] || return 0
+  strih_session_apps_user_systemctl "$user" disable --now "$STRIH_PROGRAM_AUDIO_UNIT" \
+    || echo "  WARN: systemctl --user disable --now ${STRIH_PROGRAM_AUDIO_UNIT} failed -- stop it by hand"
+  rm -f "$unit" "${home}/${STRIH_PROGRAM_AUDIO_TEST_MARKER}" \
+    || { echo "strih-program-audio: cannot remove ${unit}" >&2; return 1; }
+  strih_session_apps_user_systemctl "$user" daemon-reload || true
+  echo "  removed ${STRIH_PROGRAM_AUDIO_UNIT}: this box runs no program-audio sampler"
 }
 
 # --- verify-strih item 41 ------------------------------------------------------------------------------

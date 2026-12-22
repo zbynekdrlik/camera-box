@@ -251,7 +251,7 @@ fn loader_loads_strih_lx_facts() {
         "STRIH_HDMI_OUTPUT_BACKEND=vk-direct",
         "STRIH_ROLE=strih",
         "STRIH_DANTE_GM=video-clock.lan",
-        "STRIH_PROGRAM_AUDIO_SAMPLER=on",
+        "STRIH_PROGRAM_AUDIO_SAMPLER=off",
         // issue 1439 phase 2: the FOH console's `strih-obs` VBAN straight into the OBS obs-vban source
         // `ASIO zvuk` on UDP 6981 (the hub keeps 6980), a low fixed Receive Buffer.
         // issue 1485: the program comes over Dante (the strih-snv-obs device below, issue 1570), no VBAN program

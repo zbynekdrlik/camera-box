@@ -710,7 +710,7 @@ strih_housekeeping_proc_placement() {
 # _strih_housekeeping_unit_row SCOPE UNIT USER HK HOME LABEL REQUIRED -> one `(hk-unit)` row: the drop-in
 # as rendered (skipped for the launcher and the sampler, which have none) and the RUNNING main process on HK
 # at nice 10.
-# REQUIRED=1: a unit that is not running FAILs; 0: a NOTE.
+# REQUIRED=1: a unit that is not running FAILs; 0: a NOTE; oneshot: down between its passes, its drop-in is the proof.
 _strih_housekeeping_unit_row() {
   local scope="$1" unit="$2" user="$3" hk="$4" home="$5" label="$6" required="$7" dest pid pl cpus nice
   if [ "$label" != launcher ] && [ "$label" != sampler ]; then
@@ -723,6 +723,7 @@ _strih_housekeeping_unit_row() {
   pid="$(_strih_housekeeping_systemctl "$scope" "$user" show -p MainPID --value "$unit" 2>/dev/null || true)"
   if ! pl="$(strih_housekeeping_proc_placement "$pid")"; then
     if [ "$required" = 1 ]; then bad "(hk-unit) ${unit}: no running main process to read (MainPID '${pid}')"
+    elif [ "$required" = oneshot ]; then ok "(hk-unit) ${label}: its drop-in puts every pass on CPUs ${hk} at nice ${STRIH_HOUSEKEEPING_NICE}"
     else note "(hk-unit) ${label}: ${unit} is not running -- its placement is graded once it runs"; fi
     return 0
   fi
@@ -1136,13 +1137,15 @@ strih_housekeeping_grade_report() {
   # (hk-slice) rig-background.slice keeps off the IRQ CPUs (its exact CPUs: the baseline `background` row).
   strih_housekeeping_slice_row "$(strih_housekeeping_slice_exclude "$hk")"
   # (hk-unit) each placed unit's RUNNING process, and the OBS launcher (its shutdown watch), on the task CPU;
-  # the program-audio sampler (TEST mode only: down is a NOTE) on the OBS mask, off every IRQ CPU.
+  # the program-audio sampler (TEST mode only: down is a NOTE) on the E-cores or the OBS mask.
   _strih_housekeeping_unit_row system rustdesk.service "$user" "$task" "$home" rustdesk.service 1
   # (hk-rustdesk-hold) issue 1569: RustDesk's hourly server restart held (it stalls the OBS program).
   strih_housekeeping_rustdesk_hold_row
   _strih_housekeeping_unit_row user strih-display-watch.service "$user" "$task" "$home" strih-display-watch.service 1
-  _strih_housekeeping_unit_row user strih-satellite-watch.service "$user" "$task" "$home" strih-satellite-watch.service 0
+  _strih_housekeeping_unit_row user strih-satellite-watch.service "$user" "$task" "$home" strih-satellite-watch.service oneshot
   _strih_housekeeping_unit_row user strih-obs.service "$user" "$task" "$home" launcher 0
+  # issue 1637: the E-cores where the box has them, else the OBS mask (strih_program_audio_cpus)
+  if declare -F strih_program_audio_ecores >/dev/null; then iso="$(strih_program_audio_ecores "${STRIH_HOUSEKEEPING_SYS:-/sys}")${iso:+|$iso}"; iso="${iso#|}"; iso="${iso%%|*}"; fi
   _strih_housekeeping_unit_row user "${STRIH_PROGRAM_AUDIO_UNIT:-program-audio-sampler.service}" "$user" "${iso:-unread}" "$home" sampler 0
   # (hk-pin) issue 1569: nvidia-powerd, logind and dbus on the task CPU, the hub on its own fact (affinity only).
   strih_housekeeping_pin_rows "$task"

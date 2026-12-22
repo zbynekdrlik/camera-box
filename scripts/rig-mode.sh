@@ -1448,8 +1448,8 @@ do_test() {
   fi
   bkshading_relay_mode_warn_continue test "$_relay_rc"
   echo
-  echo "[program-audio] issue 1404: start the stream program-audio sampler on the Linux strih (the test-stream YouTube guard, :8891):"
-  program_audio_mode_apply test "$STRIH_IP"
+  echo "[program-audio] issue 1404: start the stream program-audio sampler on stream-snv (the test-stream YouTube guard, :8891):"
+  program_audio_mode_apply test "$STREAM_IP"
   echo
   echo "[cam2 ${PAINTER_IP}] #725 resolve the QPSK audio-marker device from cam2's LIVE aplay -l (never trust the hardcoded default):"
   local resolved_marker_device
@@ -1874,8 +1874,8 @@ do_event() {
   bkshading_relay_mode_apply event "$CAM_PW" "${RIG_SOURCE_BOX}=$RIG_SOURCE_IP" "cam2=$PAINTER_IP" || _relay_rc=$?
   bkshading_relay_mode_warn_continue event "$_relay_rc"
   echo
-  echo "[program-audio] issue 1404: stop the stream program-audio sampler on the Linux strih (EVENT: it stays down, across a reboot too):"
-  program_audio_mode_apply event "$STRIH_IP"
+  echo "[program-audio] issue 1404: stop the stream program-audio sampler on stream-snv (EVENT: it stays down, across a reboot too):"
+  program_audio_mode_apply event "$STREAM_IP"
   echo
   # #721 (live 2026-08-16): the painter stop + the ledger sweep above leave every painter dead, but
   # the marker CSV they wrote (/run/rig-qpsk-markers.csv, root-owned on tmpfs) SURVIVES -- and item 8

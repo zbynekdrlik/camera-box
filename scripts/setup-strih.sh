@@ -910,7 +910,7 @@ step "16e" "Stream program-audio sampler (issue 1404): numpy, the sampler files 
 if WHY="$(obs_box_step_applies 16e)"; then   # issue 1412 (G11): a box fact, never the box name
   strih_program_audio_install "${HERE}/.." "$USER_HOME" "$DESKTOP_USER" \
     || fail "issue 1404: the program-audio sampler (numpy, its files, the decoder shim, its unit) could not be provisioned (above)"
-else echo "  SKIP: ${WHY}"; fi
+else echo "  SKIP: ${WHY}"; strih_program_audio_retire "$USER_HOME" "$DESKTOP_USER" || fail "issue 1637: the old program-audio sampler could not be removed"; fi
 
 # ---------------------------------------------------------------------------------------------
 step "16f" "Camera tally (issue 1417): strih-tally relay + OBS client, atemrpi.local -- system units"

@@ -1,8 +1,8 @@
 [Unit]
-# issue 1404 -- the stream program-audio sampler on strih-snv (ROZHODNUTÉ 6039368611: it moved off
+# issue 1404 -- the stream program-audio sampler on stream-snv (issue 1637; on strih-snv before, ROZHODNUTÉ 6039368611: it moved off
 # dev1, whose other projects' CI starved it). Receives the stream program's audio (stream OBS's NDI
 # output "STREAM-SNV (stream)", audio-only, read-only) and every 2 s classifies it MEASUREMENT /
-# FOREIGN / SILENT / UNKNOWN; serves the verdict itself at http://<strih-snv>:8891/program-audio.json
+# FOREIGN / SILENT / UNKNOWN; serves the verdict itself at http://<stream-snv>:8891/program-audio.json
 # (scripts/program_audio_http.py), read by scripts/program_audio_guard.py (the YouTube channel guard).
 # This is a TEMPLATE: setup-strih.sh step 16e (scripts/lib/strih-program-audio.sh) fills the
 # CPUAffinity= line in (strih_program_audio_cpus: the OBS mask + a Nice=10 line on a box with housekeeping
@@ -10,7 +10,7 @@
 # and
 # installs it as ~/.config/systemd/user/program-audio-sampler.service, enable-only. rig-mode.sh test
 # starts it, rig-mode.sh event stops it (scripts/lib/program-audio-mode.sh); verify-strih.sh grades it.
-Description=strih-snv stream program-audio sampler (issue 1404) -- NDI audio-only -> :8891/program-audio.json
+Description=SNV stream program-audio sampler (issue 1404) -- NDI audio-only -> :8891/program-audio.json
 Documentation=https://github.com/zbynekdrlik/camera-box
 # No ordering on network-online.target: a user manager cannot see system targets. The NDI receiver
 # waits for the source itself (and Restart=on-failure covers a start before the network).
@@ -41,8 +41,8 @@ Environment=OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
 # glibc's maximum (32 MB); no array of a window is larger. The measured values stay bit-identical.
 Environment=MALLOC_MMAP_THRESHOLD_=33554432 MALLOC_TRIM_THRESHOLD_=268435456
 EnvironmentFile=-%h/.config/camera-box/program-audio-sampler.env
-# A box with housekeeping CPUs (strih-snv): the OBS mask at Nice=10, never beside the rig NIC's RX softirq
-# (issue 1425, design 7119179275). Else off the OBS cores: the E-cores of a hybrid box, else the background
+# The E-cores of a hybrid box (stream-snv 12-19, issue 1637). A box with housekeeping CPUs and no E-cores: the
+# OBS mask at Nice=10, never beside the rig NIC's RX softirq (issue 1425, design 7119179275). Else the background
 # set (online minus /etc/strih-isolated-cpus.conf; issue 1485: the sampler on an OBS core at normal priority
 # cost the Dante receive a rebootstrap every window). Never ahead of OBS (no CPUWeight).
 CPUAffinity=@E_CORES@

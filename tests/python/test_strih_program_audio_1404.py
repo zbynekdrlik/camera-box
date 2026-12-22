@@ -733,6 +733,6 @@ def test_rig_mode_starts_it_in_test_and_stops_it_in_event():
     test_body = s[s.index("\ndo_test() {"):s.index("\ndo_event() {")]
     event_body = s[s.index("\ndo_event() {"):]
     event_body = event_body[:event_body.index("\n}\n")]
-    assert test_body.count('program_audio_mode_apply test "$STRIH_IP"') == 1
-    assert event_body.count('program_audio_mode_apply event "$STRIH_IP"') == 1
+    assert test_body.count('program_audio_mode_apply test "$STREAM_IP"') == 1
+    assert event_body.count('program_audio_mode_apply event "$STREAM_IP"') == 1
     assert 'program_audio_mode_apply event' not in test_body and 'program_audio_mode_apply test' not in event_body
