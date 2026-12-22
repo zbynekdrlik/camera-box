@@ -10,6 +10,7 @@ paths:
   - "tests/python/test_youtube_leg_inpoint_1387.py"
   - "scripts/e2e_report_youtube.py"
   - "scripts/lib/youtube-leg.sh"
+  - "scripts/youtube_leg_tiles.py"
   - "tests/python/test_av_gate_session_1404.py"
   - "tests/python/test_youtube_leg_e2e_1404.py"
   - "tests/python/test_youtube_leg_host_1404.py"
@@ -37,6 +38,15 @@ switch to skip it in that mode. A refused delivery, a guard refusal, no VOD or a
 | `scripts/youtube_leg_host.py` | the measurement host (dev2) over key-auth ssh: stage, pull from the stream box, early decode, the verdict tool, fetch-back, cleanup |
 | `scripts/lib/youtube-leg.sh` | the call surface for recording-e2e.sh (issue-675 pattern): `youtube_leg_start` / `_stop` / `_cleanup_stop` / `_gate` |
 | `scripts/e2e_report_youtube.py` | the `youtube_leg` block in the Discord report + the per-point table (job summary + PR comment) |
+
+## The ingest deaths and the tiles (issue 1624)
+
+- The watch cuts each live ingest of "e2e rtmp" once through restreamer's `POST .../fault`: `primary` 90 s and
+  `backup` 190 s after the recording start (`YOUTUBE_LEG_FAULTS`, empty = none). A refused or missing cut is
+  never retried and makes the leg UNKNOWN.
+- The windows skip the seconds at each camera cut; the TILES (`youtube_leg_tiles.py`) do not. A tile over a
+  cut is judged like a window: the painter never restarts and a tick the rig repeated cancels out (three stored
+  runs: 0 / 0 / 0 over 301 s). So a red tile without a red window is a loss AT a cut or at an ingest death.
 
 ## restreamer's interface (read-only contract; restreamer owns it)
 
