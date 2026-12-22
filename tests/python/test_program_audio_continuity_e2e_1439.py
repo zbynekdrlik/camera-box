@@ -208,7 +208,7 @@ def test_the_window_stop_mark_is_taken_right_after_stop_record():
     s = _e2e()
     stop_rec = s.index('STREAM_HOST_PATH=$(python3 "$HERE/obs_phase2.py" record --host "$STREAM" --action stop)')
     mark = s.index('program_audio_continuity_mark stop "$OUTDIR" "$STREAM"')
-    assert stop_rec < mark < s.index("cg_chain_after_stoprecord ")
+    assert stop_rec < mark < s.index("# [7b/8] #894")
     assert s.count("program_audio_continuity_mark stop") == 1
 
 

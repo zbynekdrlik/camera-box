@@ -2,7 +2,7 @@
 # scripts/cg-chain-verify.sh -- receiver-side ground-truth verdict for the CG chain (#1300).
 set -euo pipefail
 
-# Per-hop genlock-FIFO playback verdict for SongPlayer SP-* -> cg OBS (RESOLUME-SNV) -> strih `cg`
+# Per-hop genlock-FIFO playback verdict for SongPlayer SP-program -> strih `CG-obs`
 # (-> stream, only on request -- see HOPS below), the way recording-e2e.sh answers cam2 -> strih ->
 # stream. For each hop
 # it reads ONE aligned `genlock-fifo audit` window, runs the cadence-agnostic resolume_playback
@@ -27,13 +27,13 @@ set -euo pipefail
 # .claude/rules/ps-log-byte-safety-extraction.md (the audit line carries the `~=` glyph).
 #
 # Usage:
-#   scripts/cg-chain-verify.sh [--hops "cg-obs strih"] [--skew-bound-ms 20] [--min-samples 2]
+#   scripts/cg-chain-verify.sh [--hops "strih"] [--skew-bound-ms 20] [--min-samples 2]
 #       [--asrc-floor-ppm 10] [--soak-hours N] [--interval-s 300] [--csv <path>] [--report-only]
 # Exit: 0 all hops PASS (or --report-only); 3 any hop/source FAIL, a hop log is UNREADABLE, or
 #   NO source was verified at all (every requested source ABSENT -> OVERALL: NO-DATA).
 #
-# HOPS (issue 1380, ROZHODNUTIE 27.9.2026): the default is `cg-obs strih`. The owner removed the
-# stream OBS input the stream hop used to read, so the stream hop runs ONLY when asked for
+# HOPS: default `strih` (issue 1647: resolume-snv's cg OBS is retired, the strih receives SP-program
+# directly; `cg-obs` only by name). issue 1380: the owner removed the stream OBS input the stream hop used to read, so the stream hop runs ONLY when asked for
 # (`--hops "... stream"` or env CG_CHAIN_HOPS). Its input is CG_CHAIN_STREAM_SRC (default
 # `NDIA cg stream`, the CG-named NDI input of the live stream production scene read 27.9.2026; it is
 # currently senderless). When that input has no `genlock-fifo audit` line in the window -- it is
@@ -51,7 +51,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=scripts/lib/cg-chain-verify.sh
 . "$HERE/lib/cg-chain-verify.sh"
 
-HOPS="${CG_CHAIN_HOPS:-cg-obs strih}"
+HOPS="${CG_CHAIN_HOPS:-strih}"
 CG_CHAIN_STREAM_SRC="${CG_CHAIN_STREAM_SRC:-NDIA cg stream}"
 # issue 1302: the strih input that receives SongPlayer's SP-program (named `CG-obs` on strih-snv since
 # songplayer 221 B4). Overridable; the default is strih-snv's `CG-obs` (the only strih).

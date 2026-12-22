@@ -29,7 +29,6 @@ const ALLOWLIST: &[&str] = &[
     "harness_cam2_paint_signal_1148.rs: the test removes its scratch dir",
     "harness_cam_disk_guard.rs: the test removes its scratch dir",
     "harness_camera_set.rs: the injection marker file is removed after the test",
-    "harness_cg_chain_hops_1302.rs: the test removes its dir at the end",
     "harness_e2e_execute_verdict_703.rs: the test removes its dir at the end",
     "harness_frozen_input_enum_1069.rs: a Drop guard removes the dir",
     "harness_genlock_settle_1221.rs: the test removes its stub dir",

@@ -301,7 +301,7 @@ def test_the_marks_sit_next_to_the_program_audio_marks():
     assert s.index('program_audio_continuity_mark start "$OUTDIR" "$STREAM"') < start
     assert start < s.index('record --host "$STREAM" --action start\nSTREAM_RECORDING_STARTED=1')
     stop = s.index('jxs_link_continuity_mark stop "$OUTDIR" "$STRIH" "$STREAM" || true')
-    assert s.index('program_audio_continuity_mark stop "$OUTDIR" "$STREAM"') < stop < s.index("cg_chain_after_stoprecord ")
+    assert s.index('program_audio_continuity_mark stop "$OUTDIR" "$STREAM"') < stop < s.index("# [7b/8] #894")
     assert s.count("jxs_link_continuity_mark start") == 1 and s.count("jxs_link_continuity_mark stop") == 1
 
 

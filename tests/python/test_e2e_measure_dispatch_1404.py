@@ -56,11 +56,6 @@ def test_the_verdict_binary_comes_from_the_dispatched_commit():
     assert 'SHA="${{ github.event.pull_request.head.sha || github.sha }}"' in run
 
 
-def test_cg_chain_stays_a_pull_request_only_profile():
-    env = _step("Recording-based 4-node")["env"]
-    assert "inputs.measure" not in env["CG_CHAIN"]
-
-
 def test_a_dispatch_report_has_no_pr_comment_and_names_its_caller():
     step = _step("Per-point E2E report")
     assert step["env"]["E2E_CALLER"] == "${{ inputs.caller }}"
