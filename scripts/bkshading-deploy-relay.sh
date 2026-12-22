@@ -328,7 +328,6 @@ fi
 # rig-busy-gate.sh before deploy-fleet.sh, which calls this script per box) is ours, not a foreign
 # holder: the identity is rig-busy-gate.sh's own (RIG_LEASE_REPO/RIG_LEASE_RUN_ID, else the Actions
 # GITHUB_REPOSITORY/GITHUB_RUN_ID); an operator shell has neither and is refused as before.
-OWN_LEASE_REPO="${RIG_LEASE_REPO:-${GITHUB_REPOSITORY:-}}"
 OWN_LEASE_RUN="${RIG_LEASE_RUN_ID:-${GITHUB_RUN_ID:-}}"
 # issue 1538: a --box camera without an explicit resource declares its own venue's cameras
 # (`<venue>-cams`, the issue-1450 atom), so a lease held only for another box never blocks it. A camera
@@ -337,18 +336,19 @@ if [ -z "${BKSHADING_DEPLOY_LEASE_RESOURCE:-}" ] && [ -n "$BOX" ]; then
   _lease_venue="$(remote_log_camera_venue "$BOX" 2>/dev/null)" && [ -n "$_lease_venue" ] \
     && BKSHADING_DEPLOY_LEASE_RESOURCE="${_lease_venue}-cams"
 fi
-if ! rig_lease_is_stale "${RIG_LEASE_STALE_SECS:-5400}"; then
-  if rig_lease_held_by "$OWN_LEASE_REPO" "$OWN_LEASE_RUN"; then
-    echo "the rig lease is held by this run itself ($OWN_LEASE_REPO#$OWN_LEASE_RUN) -- proceeding with the relay deploy to $HOST"
-  elif [ -n "${BKSHADING_DEPLOY_LEASE_RESOURCE:-}" ] && ! rig_lease_holder_covers "$BKSHADING_DEPLOY_LEASE_RESOURCE"; then
-    # issue 1452: deploy-fleet --venue <v> names the target's own cameras (<v>-cams); a holder that
-    # declared other resources (issue 1450) does not own this box.
-    echo "the rig lease is held by $(rig_lease_holder_summary) for other resources, not $BKSHADING_DEPLOY_LEASE_RESOURCE -- proceeding with the relay deploy to $HOST"
-  else
-    echo "ERROR: the rig lease is held by $(rig_lease_holder_summary) -- an E2E owns the camboxes; no relay deploy to $HOST until it releases (re-run then). --force-live does not bypass the lease." >&2
-    exit 6
-  fi
-fi
+# issue 1599: several holders may share the rig, so the question is "does another live run hold this box",
+# never who the top holder.json names. A lease that cannot be read refuses too.
+_lease_rc=0
+_lease_holder="$(rig_lease_atom_holder "${BKSHADING_DEPLOY_LEASE_RESOURCE:-all}" "$OWN_LEASE_RUN")" || _lease_rc=$?
+case "$_lease_rc" in
+  0)
+    echo "ERROR: the rig lease is held by $_lease_holder -- an E2E owns the camboxes; no relay deploy to $HOST until it releases (re-run then). --force-live does not bypass the lease." >&2
+    exit 6 ;;
+  1) echo "no other run holds ${BKSHADING_DEPLOY_LEASE_RESOURCE:-the rig} -- proceeding with the relay deploy to $HOST" ;;
+  *)
+    echo "ERROR: the rig lease cannot be read ($_lease_holder) -- no relay deploy to $HOST." >&2
+    exit 6 ;;
+esac
 
 # --- rig-busy PREFLIGHT (2026-09-13 escalation): NEVER deploy a cambox relay while a broadcast may
 # be LIVE. A relay deploy DURING live production fork-wedged cam1 (gphoto2 PTP contention with the

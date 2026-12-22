@@ -278,13 +278,12 @@ def test_a_deploy_restart_never_pages(tmp_path):
 
 
 def _lease(tmp_path, resources):
+    import shutil
     import time
-    d = tmp_path / "lease"
-    d.mkdir(exist_ok=True)
-    (d / "holder.json").write_text(json.dumps({
-        "repo": "r", "run_id": "1", "run_url": "", "job": "j", "acquired_at": "2026-12-12T10:00:00Z",
-        "expected_release_at": "2036-12-12T10:00:00Z", "resources": resources}))
-    (d / "heartbeat").write_text("")
+
+    import rig_live_1599
+    shutil.rmtree(tmp_path / "lease", ignore_errors=True)
+    rig_live_1599.hold(tmp_path / "lease", "r", "1", ",".join(resources), "j")
     return int(time.time())
 
 

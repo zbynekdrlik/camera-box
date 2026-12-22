@@ -41,41 +41,6 @@ Verdicts, thresholds, calibration and limits: `.claude/rules/program-audio-guard
 main (its PRs 384 and 385) and the camera-box guard's `DEFAULT_URL`. So:
 - the dev1 `--user` unit file is deleted from the repo;
 - the dev1 unit was disabled live (`systemctl --user disable --now program-audio-sampler.service`);
-- the dev1 rig-lease server answers 404 for `/program-audio.json` once it runs this code. Until its
-  restart it still serves the last file the dev1 sampler left, an UNKNOWN "sampler stopped"
-  (fail closed, nobody reads it).
-
-Post-merge, on dev1 (supervisor). Restart the lease server only while the lease reads
-`held=false`; the restart is the only step that touches a running service:
-
-```bash
-# dev1 ONLY: on strih-snv ~/.config/systemd/user/program-audio-sampler.service is the production
-# sampler unit setup-strih renders, so the block refuses any other host (if, not exit: it is pasted)
-if [ "$(hostname)" = dev1 ]; then
-  if curl -sf http://127.0.0.1:8890/rig-lease.json \
-       | python3 -c 'import json, sys; sys.exit(0 if json.load(sys.stdin).get("held") is False else 1)'; then
-    systemctl --user restart rig-lease-server.service
-    # Type=simple: the restart returns before the server listens -- wait for /healthz (max ~10 s)
-    for _ in 1 2 3 4 5 6 7 8 9 10; do
-      [ "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8890/healthz)" = 200 ] && break
-      sleep 1
-    done
-    [ "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8890/healthz)" = 200 ] \
-      || echo "LEASE SERVER NOT ANSWERING -- journalctl --user -u rig-lease-server -n 30"
-    # the proof, read while the dev1 sampler's last file is still in the serve dir: the old code
-    # serves it (200), only the new code answers 404 (on a re-run the file is gone: proves nothing)
-    curl -s -o /dev/null -w 'program-audio.json %{http_code} (want 404)\n' http://127.0.0.1:8890/program-audio.json
-    curl -s -o /dev/null -w 'rig-lease.json %{http_code} (want 200)\n' http://127.0.0.1:8890/rig-lease.json
-    rm -f "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/rig-lease-serve/program-audio.json"   # the dev1 sampler's last file
-  else
-    echo "rig lease held or unreadable -- lease server NOT restarted (it still serves the stale UNKNOWN,"
-    echo "fail closed); retry later"
-  fi
-  rm -f ~/.config/systemd/user/program-audio-sampler.service && systemctl --user daemon-reload
-else
-  echo "not dev1 -- nothing done"
-fi
-```
 
 ## What the sampler does (issue 1404, designs 6030385284, 6036098516, 6037613222)
 

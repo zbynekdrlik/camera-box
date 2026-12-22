@@ -75,7 +75,7 @@ Rules live in `.claude/rules/` and auto-load on their `paths:`. One short line p
 - E2E gate preconditions → rig-standing-services.md
 - Never mutate the rig while a broadcast may be … → rig-mutation-broadcast-guard.md
 - Why strih+stream OBS auto-RECORD on stream … → strih-autorecord-coupling.md
-- Rig lease read-only HTTP exposure on dev1 → rig-lease-http.md
+- The rig lease = dcontroller's pinned client → rig-lease-http.md
 - stream program-audio guard → program-audio-guard.md
 - ANY new dev1 `--user` systemd unit's … → dev1-systemd-user-unit-hardening.md
 - CI/workflow concurrency-cancel risk … → ci-testing-gotchas.md

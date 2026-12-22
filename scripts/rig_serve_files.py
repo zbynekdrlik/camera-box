@@ -2,7 +2,7 @@
 """issue 1404 -- the read-only file serving shared by the dev1 rig-lease server (:8890) and the
 program-audio sampler's own endpoint on strih-snv (:8891), stdlib only.
 
-The dev1 rig-lease server (`scripts/rig-lease-server.py`) serves one file from its SERVE dir:
+The dev1 rig-lease server (dcontroller's `rig-lease-server.py`) serves one file from its SERVE dir:
 
   rig-qpsk-markers.csv  <- scripts/rig_marker_mirror.py (the --user service rig-marker-mirror,
                            one ssh `tail -F` stream from cam2): cam2's `/run/rig-qpsk-markers.csv`,
@@ -25,7 +25,7 @@ The dev1 serve dir:
     10 s, which must not wear dev1's SSD. It used to be the account's runtime dir (`/run/user/<uid>`,
     0700), which the other account cannot read;
   * is NEVER the lease dir or inside it: the lease dir's mere existence means `held=true`
-    (`scripts/rig_lease_state.py`), so a writer's `mkdir -p` there would fake a held lease;
+    (its `rig_lease_state.py`), so a writer's `mkdir -p` there would fake a held lease;
   * is served only file by file, opened without following a symlink: a file is served when
     `rig_lease_trust` trusts it (this account's or root's, or the other lease account's in a dir no
     outsider can write; never a world-writable one). No account outside the lease can plant a file

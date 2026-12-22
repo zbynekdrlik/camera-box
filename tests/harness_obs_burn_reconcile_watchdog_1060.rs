@@ -172,7 +172,7 @@ fn watchdog_reuses_existing_coordination_primitives_never_a_new_one() {
         .expect("rig-heartbeat.sh defines rig_held_reason");
     let held = &lib[start..start + lib[start..].find("\n}\n").expect("function end")];
     assert!(
-        held.contains("rig_heartbeat_active") && held.contains("rig_lease_is_stale"),
+        held.contains("rig_heartbeat_active") && held.contains("rig_lease_atom_holder"),
         "rig_held_reason must read the #281 rig-active heartbeat AND the #830 rig lease: {held}"
     );
 }

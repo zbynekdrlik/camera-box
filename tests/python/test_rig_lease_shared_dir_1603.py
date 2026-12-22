@@ -12,8 +12,7 @@ same ACL shape (a second uid named in it, written through `os.setxattr`: no acl 
 read back, for everything camera-box's writers create, what that second account may do.
 
 What only the live dev1 proves (no second uid without root here): the other account actually removing
-a held lockdir this account made, with its files inside. That is the cutover's held-lease read-back
-(`.claude/rules/rig-lease-http.md`, "The cutover to the dcontroller account").
+a held lockdir this account made, with its files inside. That was read back at the cutover of 15.12.2026.
 
 The trust rule is camera-box's copy of dcontroller's `rig/lease/rig_lease_trust.py` (lane fc7aefc):
 the decisions are tested as pure functions on stat data (a second real uid needs root), the wiring
@@ -42,9 +41,9 @@ SYSTEMD = ROOT / "systemd"
 if str(SCRIPTS) not in sys.path:
     sys.path.insert(0, str(SCRIPTS))
 
-import rig_lease_booking as rlb  # noqa: E402
+import rig_live_1599  # noqa: E402
+rig_live_1599.on_path()
 import rig_lease_queue as rlq  # noqa: E402
-import rig_lease_sidecar as rlsc  # noqa: E402
 import rig_serve_files as rsf  # noqa: E402
 
 DEFAULT_LOCK = "/var/lib/rig-lease/lock"
@@ -117,13 +116,6 @@ def _trust():
     return importlib.import_module("rig_lease_trust")
 
 
-def _load_server():
-    spec = importlib.util.spec_from_file_location("rig_lease_server_1603", SCRIPTS / "rig-lease-server.py")
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
-
-
 # --- the defaults --------------------------------------------------------------------------------
 
 
@@ -140,37 +132,19 @@ def test_the_shell_lib_defaults_to_the_shared_lockdir_and_rig_lease_dir_override
     assert r.stdout == "/elsewhere/lock\n", "RIG_LEASE_DIR still overrides it"
 
 
-def test_every_python_default_names_the_same_lockdir(monkeypatch):
-    monkeypatch.delenv("RIG_LEASE_DIR", raising=False)
-    srv = _load_server()
-    assert rsf.DEFAULT_LEASE_DIR == DEFAULT_LOCK
-    assert rsf.default_lease_dir() == DEFAULT_LOCK
-    assert rlb._default_lease_dir() == DEFAULT_LOCK
-    assert srv._default_lease_dir() == DEFAULT_LOCK
-    assert srv.RigLeaseHandler.lease_dir == DEFAULT_LOCK
-    monkeypatch.setenv("RIG_LEASE_DIR", "/elsewhere/lock")
-    assert rsf.default_lease_dir() == rlb._default_lease_dir() == srv._default_lease_dir() == "/elsewhere/lock"
-
-
 def test_the_gate_reads_the_line_beside_the_lockdir_the_lib_names():
     """rig-busy-gate.sh used to repeat the old default three times for the line's queue file; it now
     asks the lib, so the queue can never sit beside another lockdir than the lease itself."""
     src = GATE.read_text(encoding="utf-8")
     assert "/var/tmp/rig-lease" not in src
-    assert src.count('rig_lease_queue.py" clear "$(rig_lease_dir)"') == 2
-    assert src.count('rig_lease_queue.py" beat "$(rig_lease_dir)"') == 1
+    assert src.count('$RIG_LEASE_QUEUE_PY" clear "$(rig_lease_dir)"') == 2
+    assert src.count('$RIG_LEASE_QUEUE_PY" beat "$(rig_lease_dir)"') == 1
 
 
 def test_no_lease_writer_names_the_old_lockdir():
     """Every camera-box lease writer reads one default; the old place in sticky /var/tmp is gone."""
-    for name in ("lib/rig-lease.sh", "rig-busy-gate.sh", "rig_lease_booking.py", "rig-lease-server.py",
-                 "rig_serve_files.py", "rig-marker-mirror.sh", "rig_marker_mirror.py"):
+    for name in ("lib/rig-lease.sh", "rig-busy-gate.sh", "rig_serve_files.py", "rig-marker-mirror.sh", "rig_marker_mirror.py"):
         assert "/var/tmp/rig-lease" not in (SCRIPTS / name).read_text(encoding="utf-8"), name
-
-
-def test_the_side_files_sit_beside_the_lockdir_in_the_shared_parent():
-    assert rlq.queue_path(DEFAULT_LOCK) == "/var/lib/rig-lease/lock-queue.json"
-    assert rlb.bookings_path(DEFAULT_LOCK) == "/var/lib/rig-lease/lock-bookings.json"
 
 
 def test_the_serve_dir_defaults_beside_the_lockdir_never_inside_it(monkeypatch):
@@ -192,10 +166,10 @@ def _unit_env(name: str) -> list:
     return [ln.strip() for ln in text.splitlines() if ln.strip().startswith("Environment=")]
 
 
-def test_the_server_and_the_mirror_units_name_the_shared_lockdir_and_one_serve_dir():
+def test_the_mirror_unit_names_the_shared_lockdir_and_one_serve_dir():
     """The mirror writes where the server reads: both units name the same serve dir, the tmpfs one
     dcontroller's server reads after the cutover (the marker file is rewritten every 10 s)."""
-    for name in ("rig-lease-server.service", "rig-marker-mirror.service"):
+    for name in ("rig-marker-mirror.service",):
         env = _unit_env(name)
         assert f"Environment=RIG_LEASE_DIR={DEFAULT_LOCK}" in env, (name, env)
         assert f"Environment=RIG_LEASE_SERVE_DIR={UNIT_SERVE}" in env, (name, env)
@@ -221,17 +195,15 @@ def test_everything_the_writers_create_in_the_shared_parent_is_usable_by_the_oth
     # the keep-alive replaces holder.json through a temp file (rig_lease_refresh.py)
     r = _bash(lease, 'rig_lease_refresh_if_mine "zbynekdrlik/restreamer" "run-2" 86400')
     assert r.returncode == 0 and "refreshed" in r.stdout, r.stdout + r.stderr
-    # the side files: the line and camera-box's bookings, each with its .lock
+    # the side files: the line with its .lock
     rlq.beat(str(lease), "zbynekdrlik/camera-box", "run-3", "https://x/3", "full-path", now=NOW)
-    rlb.grant(str(lease), repo="zbynekdrlik/restreamer", max_hold_s=6000, reason="PR 451",
-              valid_for_s=3600, now=NOW)
     # the marker mirror's serve dir
     rsf.ensure_serve_dir(str(parent / "serve"), str(lease))
 
     made = sorted(p for p in parent.rglob("*"))
     names = {str(p.relative_to(parent)) for p in made}
     assert {"lock", "lock/holder.json", "lock/heartbeat", "lock-queue.json", "lock-queue.json.lock",
-            "lock-bookings.json", "lock-bookings.json.lock", "serve"} <= names, names
+            "serve"} <= names, names
     for p in made:
         want = 0o7 if p.is_dir() else 0o6
         assert _granted(p, other) & want == want, (
@@ -260,44 +232,6 @@ def test_a_leaked_releasing_copy_in_the_shared_parent_is_swept_by_the_next_acqui
                      '"2026-12-15T10:00:00Z"')
     assert "RIG_LEASE_ACQUIRED" in r.stdout, r.stdout + r.stderr
     assert not leaked.exists()
-
-
-def test_the_side_file_lock_and_content_give_the_other_account_read_and_write(tmp_path):
-    """The `.lock` is created 0660 and the JSON through an O_EXCL 0660 temp (never mkstemp's fixed
-    0600), so in the shared parent the mask is rw-; the temp is gone after the rename."""
-    parent, other = _shared_parent(tmp_path)
-    path = str(parent / "lock-queue.json")
-    with rlsc.locked(path):
-        rlsc.write_json(path, {"tickets": []})
-    for p in (path, path + ".lock"):
-        assert _granted(p, other) == 0o6, f"{p}: {_granted(p, other):o}"
-        assert os.stat(p).st_mode & 0o007 == 0, p
-    assert sorted(x.name for x in parent.iterdir()) == ["lock-queue.json", "lock-queue.json.lock"]
-    assert rlsc.read_json(path, "queue") == {"tickets": []}
-
-
-def test_the_side_files_never_give_their_lock_or_content_to_the_world(tmp_path):
-    """Outside an ACL dir the side files keep their old floor: nothing for other accounts."""
-    lease = tmp_path / "rig-lease"
-    rlq.beat(str(lease), "zbynekdrlik/camera-box", "run-3", "https://x/3", "full-path", now=NOW)
-    for p in (rlq.queue_path(str(lease)), rlq.queue_path(str(lease)) + ".lock"):
-        assert os.stat(p).st_mode & 0o007 == 0, p
-
-
-def test_outside_an_acl_dir_the_side_files_follow_the_writers_umask(tmp_path):
-    """0660 is the create mode, not a forced mode: outside a default ACL the umask still narrows it
-    (a 0077 writer keeps its queue and bookings to itself); inside one the ACL mask decides."""
-    lease = tmp_path / "rig-lease"
-    old = os.umask(0o077)
-    try:
-        rlq.beat(str(lease), "zbynekdrlik/camera-box", "run-3", "https://x/3", "full-path", now=NOW)
-        rlb.grant(str(lease), repo="zbynekdrlik/restreamer", max_hold_s=6000, reason="PR 451",
-                  valid_for_s=3600, now=NOW)
-    finally:
-        os.umask(old)
-    for p in (rlq.queue_path(str(lease)), rlq.queue_path(str(lease)) + ".lock",
-              rlb.bookings_path(str(lease)), rlb.bookings_path(str(lease)) + ".lock"):
-        assert os.stat(p).st_mode & 0o077 == 0, f"{p}: mode {os.stat(p).st_mode & 0o777:o}"
 
 
 def test_the_marker_file_the_mirror_writes_in_the_shared_serve_dir_is_readable_by_the_server_account(tmp_path):
@@ -437,23 +371,19 @@ def test_a_directory_in_place_of_the_markers_file_never_leaks_an_fd(tmp_path):
 def test_another_accounts_file_in_a_dir_not_shared_by_acl_is_never_trusted(tmp_path, monkeypatch):
     """The refusal through the real code paths: seen from another uid, this account's files in a
     plain temp dir (no ACL, a parent nobody shared) are another account's, and neither the served
-    marker file nor a side file (the line, the bookings) is trusted."""
+    marker file nor the line is trusted."""
     serve = tmp_path / "serve"
     serve.mkdir(mode=0o700)
     f = serve / rsf.MARKERS_NAME
     f.write_bytes(b"index,frame_id,emit_ts_ns\n")
     lease = tmp_path / "rig-lease"
     rlq.beat(str(lease), "zbynekdrlik/camera-box", "run-3", "https://x/3", "full-path", now=NOW)
-    rlb.grant(str(lease), repo="zbynekdrlik/restreamer", max_hold_s=6000, reason="PR 451",
-              valid_for_s=3600, now=NOW)
     assert rsf.read_mirror(str(f), time.time()) is not None
     assert [q["run_id"] for q in rlq.queue(str(lease), NOW)] == ["run-3"]
-    assert rlb.view(str(lease), NOW)["bookings"]
     real = os.geteuid()
     monkeypatch.setattr(os, "geteuid", lambda: real + 1)
     assert rsf.read_mirror(str(f), time.time()) is None
     assert rlq.queue(str(lease), NOW) == []
-    assert rlb.view(str(lease), NOW)["bookings"] == []
 
 
 def test_a_planted_symlink_never_serves_its_target(tmp_path):

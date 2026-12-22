@@ -85,6 +85,7 @@ if os.environ.get("FAKE_SOAK_TOUCH_STOP_WINDOW") == str(n):
 if os.environ.get("FAKE_SOAK_FOREIGN_LEASE_WINDOW") == str(n):
     hp = os.path.join(os.environ["RIG_LEASE_DIR"], "holder.json")
     h = json.load(open(hp))
+    __import__("shutil").rmtree(os.path.join(os.environ["RIG_LEASE_DIR"], "holders"), ignore_errors=True)
     h["run_id"] = "foreign-run"
     json.dump(h, open(hp, "w"))
 if os.environ.get("FAKE_SOAK_STOP_WINDOW") == str(n):

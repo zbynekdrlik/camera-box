@@ -4,31 +4,20 @@ lease held only for another box (songplayer `e2e-resolume` holding `resolume-snv
 PP relay deploy. A lease that holds the camera's venue cameras still refuses (exit 6), and a holder
 without `resources` (today's whole-rig holder) still refuses every box.
 """
-import json
 import os
 import sys
 import tempfile
-import time
 from pathlib import Path
 
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import rig_live_1599  # noqa: E402
 from test_bkshading_deploy_relay_808 import _local_sha, _rig_env, _run_script  # noqa: E402
 
 
 def _lease(lease_dir, resources=None):
-    os.makedirs(lease_dir, exist_ok=True)
-    holder = {"repo": "zbynekdrlik/songplayer", "run_id": "44819268351", "run_url": "u",
-              "job": "e2e-resolume", "expected_release_at": ""}
-    if resources is not None:
-        holder["resources"] = resources
-    with open(os.path.join(lease_dir, "holder.json"), "w") as f:
-        f.write(json.dumps(holder))
-    hb = os.path.join(lease_dir, "heartbeat")
-    open(hb, "w").close()
-    t = time.time()
-    os.utime(hb, (t, t))
+    rig_live_1599.hold(lease_dir, "zbynekdrlik/songplayer", "44819268351", ",".join(resources or []), "e2e-resolume")
 
 
 def _deploy(box, resources):
@@ -49,7 +38,7 @@ def _deploy(box, resources):
 def test_a_lease_holding_only_resolume_snv_lets_a_pp_camera_deploy():
     r, out, calls = _deploy("cam6", ["resolume-snv"])
     assert r.returncode == 0, out
-    assert "for other resources, not pp-cams" in out, out
+    assert "no other run holds pp-cams" in out, out
     assert "SCP" in calls, calls
 
 

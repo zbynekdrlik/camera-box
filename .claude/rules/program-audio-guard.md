@@ -45,7 +45,7 @@ paths:
 
 Two read-only endpoints:
 - **The cam2 marker mirror is a dev1 endpoint** next to the rig lease on :8890.
-  `scripts/rig-lease-server.py` serves it from its SERVE dir (`scripts/rig_serve_files.py`):
+  dcontroller's `rig-lease-server.py` serves it from its SERVE dir (`scripts/rig_serve_files.py`):
   `$RIG_LEASE_SERVE_DIR` (the units: `/run/rig-lease/serve`, shared by ACL with the dcontroller lease
   server since issue 1603; code default `/var/lib/rig-lease/serve`).
   - **tmpfs:** the mirror rewrites a multi-MB file every 10 s, which must not wear the SSD.

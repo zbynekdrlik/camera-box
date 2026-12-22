@@ -24,6 +24,8 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
+import rig_live_1599
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.normpath(os.path.join(HERE, "..", ".."))
 LEASE_LIB = os.path.join(REPO, "scripts", "lib", "rig-lease.sh")
@@ -32,7 +34,7 @@ LEASE_LIB = os.path.join(REPO, "scripts", "lib", "rig-lease.sh")
 def _default_hold_ceiling_s():
     """The lib's default hold ceiling (RIG_LEASE_MAX_HOLD_SECS), read from its source."""
     import re
-    return int(re.search(r"RIG_LEASE_MAX_HOLD_SECS:-(\d+)", open(LEASE_LIB).read()).group(1))
+    return int(re.search(r"RIG_LEASE_MAX_HOLD_SECS:-(\d+)", (rig_live_1599.release() / "lib" / "rig-lease.sh").read_text()).group(1))
 
 
 PAST_THE_CEILING_S = _default_hold_ceiling_s() + 100
@@ -447,7 +449,7 @@ def test_an_unanchored_hold_is_refused_never_beaten_forever(tmp_path, lease):
 
 def test_the_default_hold_ceiling_matches_the_full_path_job_timeout():
     import re
-    lib = open(LEASE_LIB).read()
+    lib = (rig_live_1599.release() / "lib" / "rig-lease.sh").read_text()
     m = re.search(r"RIG_LEASE_MAX_HOLD_SECS:-(\d+)", lib)
     assert m, "rig-lease.sh names the default hold ceiling"
     timeouts = [int(t) for t in re.findall(r"^\s+timeout-minutes:\s*(\d+)\s*$",

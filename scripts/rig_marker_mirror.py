@@ -6,7 +6,7 @@ WHAT: holds one ssh connection to cam2 that announces the size of `/run/rig-qpsk
 and then streams it with `tail -c +1 -F --pid=$PPID`. The streamed bytes become complete rows in
 memory, written into the rig-lease server's serve dir (scripts/rig_serve_files.py) by temp + atomic
 rename -- at most every WRITE_INTERVAL_S, only after the replay is complete, and only when the copy
-has new rows. `scripts/rig-lease-server.py` serves it at `http://dev1:8890/rig-qpsk-markers.csv`
+has new rows. dcontroller's `rig-lease-server.py` serves it at `http://dev1:8890/rig-qpsk-markers.csv`
 with `X-Mirror-Age-S` = seconds since the mirror last received new rows (the file's mtime): with
 the painter running that is <= ~10 s; a stopped painter, a purged file (EVENT mode) or a dead
 connection all read as a growing age.

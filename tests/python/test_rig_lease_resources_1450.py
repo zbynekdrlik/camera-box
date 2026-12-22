@@ -3,7 +3,7 @@
 On 17.10.2026 SongPlayer's win-resolume deploy waited on camera-box's av-soak, which touches only the
 SNV cameras, strih-snv and stream-snv: the lease was one mutex with one holder, so every reader had to
 treat ANY hold as "the whole rig". Since issue 1450 a holder names its resources (atoms or groups of
-`scripts/rig-lease-resources.txt`) in `RIG_LEASE_RESOURCES`; `rig_lease_acquire` resolves them and
+dcontroller rig/lease/rig-lease-resources.txt) in `RIG_LEASE_RESOURCES`; `rig_lease_acquire` resolves them and
 writes the resolved atom list into holder.json, so the :8890 view can tell a reader which boxes are
 held (test_rig_lease_view_1450.py).
 
@@ -24,6 +24,7 @@ import time
 
 import pytest
 # issue 1584: stream-snv's address is read from its fact (the SNV renumber), never typed here.
+import rig_live_1599
 from snv_facts_1584 import STREAM_SNV  # noqa: E402
 
 HERE = pathlib.Path(__file__).resolve().parent
@@ -31,7 +32,7 @@ ROOT = HERE.parents[1]
 SCRIPTS = ROOT / "scripts"
 LIB = SCRIPTS / "lib" / "rig-lease.sh"
 GATE = SCRIPTS / "rig-busy-gate.sh"
-TABLE = SCRIPTS / "rig-lease-resources.txt"
+TABLE = rig_live_1599.on_path() / "lease" / "rig-lease-resources.txt"
 if str(SCRIPTS) not in sys.path:
     sys.path.insert(0, str(SCRIPTS))
 
@@ -65,56 +66,6 @@ def _holder(lease_dir):
 
 
 # --- the table ------------------------------------------------------------------------------------
-
-def test_the_table_declares_the_atoms_in_canonical_order_and_the_groups():
-    t = _rlr().load_table()
-    assert list(t.atoms) == ATOMS
-    assert {g: list(m) for g, m in t.groups.items()} == {
-        "snv-video": SNV_VIDEO,
-        "snv": SNV_VIDEO + ["resolume-snv"],
-        "pp-video": ["pp-cams", "strih-pp", "stream-pp"],
-        "pp": ["pp-cams", "strih-pp", "stream-pp", "resolume-pp"],
-        "all": ATOMS,
-    }
-
-
-def test_resolve_takes_atoms_and_groups_and_returns_canonical_unique_atoms():
-    rlr = _rlr()
-    t = rlr.load_table()
-    assert rlr.resolve(["resolume-snv", "snv-video", "imag"], t) == SNV_VIDEO + ["resolume-snv"]
-    assert rlr.resolve(["all"], t) == ATOMS
-    assert rlr.split_names(" snv-video , ,resolume-snv ") == ["snv-video", "resolume-snv"]
-    with pytest.raises(rlr.UnknownResources) as e:
-        rlr.resolve(["snv-video", "snv-vidoe", "Imag"], t)
-    assert e.value.names == ["snv-vidoe", "Imag"]
-
-
-@pytest.mark.parametrize("bad, why", [
-    ("atom|snv-cams|a\natom|snv-cams|b\n", "twice"),
-    ("atom|all|a\n", "reserved"),
-    ("atom|a|x\ngroup|g|a nope\n", "nope"),
-    ("atom|a|x\ngroup|g|later\ngroup|later|a\n", "later"),
-    ("atom|Bad_Name|x\n", "Bad_Name"),
-    ("thing|a|x\n", "line 1"),
-    ("# only a comment\n", "no atom"),
-])
-def test_a_broken_table_fails_loud_by_name(tmp_path, bad, why):
-    p = tmp_path / "t.txt"
-    p.write_text(bad)
-    rlr = _rlr()
-    with pytest.raises(rlr.TableError) as e:
-        rlr.load_table(str(p))
-    assert why in str(e.value)
-
-
-def test_the_cli_resolves_and_names_unknown_names():
-    cli = [sys.executable, str(SCRIPTS / "rig_lease_resources.py"), "resolve"]
-    ok = subprocess.run(cli + ["snv-video,resolume-snv"], capture_output=True, text=True, timeout=30)
-    assert (ok.returncode, ok.stdout.strip()) == (0, ",".join(SNV_VIDEO + ["resolume-snv"]))
-    bad = subprocess.run(cli + ["snv-video,snv-vidoe"], capture_output=True, text=True, timeout=30)
-    assert (bad.returncode, bad.stdout.strip()) == (2, "snv-vidoe")
-    blank = subprocess.run(cli + [" , "], capture_output=True, text=True, timeout=30)
-    assert (blank.returncode, blank.stdout.strip()) == (0, "")
 
 
 # --- rig_lease_acquire ------------------------------------------------------------------------------
@@ -184,14 +135,16 @@ def test_a_reclaim_writes_the_declared_atoms(tmp_path):
     assert _holder(lease)["run_id"] == "2" and _holder(lease)["resources"] == ["snv-cams"]
 
 
-def test_a_refused_scoped_acquire_keeps_the_one_held_by_line(tmp_path):
+def test_two_runs_on_different_boxes_hold_the_rig_together_and_an_overlap_is_refused_by_name(tmp_path):
+    """issue 1599: songplayer's E2E on resolume-snv no longer keeps camera-box off stream-snv."""
     lease = tmp_path / "rig-lease"
-    _acquire(lease, "snv-video", run_id="111", repo="zbynekdrlik/restreamer")
-    r = _acquire(lease, "resolume-snv", run_id="222")
-    assert r.stdout.splitlines() == [
-        "RIG_LEASE_HELD_BY=zbynekdrlik/restreamer#111 run_url=https://x job=full-path-e2e "
-        "expected_release_at=2099-01-01T00:00:00Z", "rc=1"], r.stdout
-    assert _holder(lease)["run_id"] == "111"
+    assert "RIG_LEASE_ACQUIRED" in _acquire(lease, "resolume-snv", run_id="111", repo="zbynekdrlik/songplayer").stdout
+    assert "RIG_LEASE_ACQUIRED" in _acquire(lease, "stream-snv", run_id="222").stdout
+    r = _acquire(lease, "snv", run_id="333")
+    assert r.stdout.startswith("RIG_LEASE_HELD_BY=") and r.stdout.endswith("rc=1\n"), r.stdout
+    _bash(lease, 'rig_lease_release "222"')
+    r = _acquire(lease, "snv", run_id="333")
+    assert r.stdout.startswith("RIG_LEASE_HELD_BY=zbynekdrlik/songplayer#111 "), r.stdout
 
 
 def test_the_refresh_keeps_the_declared_atoms(tmp_path):
@@ -288,7 +241,7 @@ def test_the_gate_stops_at_45_when_the_table_breaks_after_its_check(tmp_path):
     """The table is read again by every acquire; if it breaks after the up-front check, the wait loop
     must stop at 45 (a configuration error), never wait out its budget as if the rig were held."""
     table = tmp_path / "table.txt"
-    table.write_text((ROOT / "scripts" / "rig-lease-resources.txt").read_text())
+    table.write_text(TABLE.read_text())
     wrapper = tmp_path / "bin" / "python3"
     wrapper.parent.mkdir()
     # the first resolve (the up-front check) reads the good table, every later one a broken file
@@ -356,7 +309,7 @@ def test_each_holder_script_declares_its_resources_on_its_acquire(script, declar
 def test_no_script_takes_the_lease_without_a_declaration():
     """A NEW holder must say which boxes it touches (an undeclared acquire holds the whole rig, the
     17.10.2026 SongPlayer wait). rig-busy-gate.sh reads RIG_LEASE_RESOURCES from its caller's env
-    (each workflow step declares it, pinned above); rig_lease_write.py passes the POST body's."""
+    (each workflow step declares it, pinned above)."""
     offenders = []
     for p in sorted(SCRIPTS.rglob("*.sh")):
         if p.name in ("rig-lease.sh", "rig-busy-gate.sh"):
