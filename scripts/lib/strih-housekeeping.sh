@@ -1029,7 +1029,18 @@ strih_housekeeping_dante_queue_row() {
   if [ -n "$others" ]; then
     bad "(hk-dante-queue) ${nic}: IRQ(s) ${others} share the Dante cpu ${rc} with IRQ ${ri} -- ${fix}"; return 0
   fi
-  ok "(hk-dante-queue) ${nic}: VLAN ${vlan} on queue ${q} (out of RSS), its IRQ ${ri} alone on cpu ${rc}"
+  # issue 1425: the send side. A queue with an empty map beside queues that have one is never picked; with no map
+  # at all every sender may be hashed onto the Dante queue.
+  others=""
+  for f in "${STRIH_HOUSEKEEPING_SYS:-/sys}/class/net/${nic}/queues/"tx-*/xps_cpus; do
+    [ -e "$f" ] || continue
+    n="${f%/xps_cpus}"; n="${n##*/tx-}"; st="$(tr -d '0,[:space:]' < "$f" 2>/dev/null || true)"
+    if [ "$n" = "$q" ]; then [ -z "$st" ] || others="${others} ${n}"; else [ -n "$st" ] || others="${others} ${n}"; fi
+  done
+  if [ -n "$others" ]; then
+    bad "(hk-dante-queue) ${nic}: a sender may use the Dante queue ${q}: wrong xps_cpus map on tx queue(s)${others} -- ${fix}"; return 0
+  fi
+  ok "(hk-dante-queue) ${nic}: VLAN ${vlan} on queue ${q} (out of RSS), its IRQ ${ri} alone on cpu ${rc}, no sender on it"
 }
 
 # strih_housekeeping_grade_report HOME USER -> verify-strih item 16 on a box with housekeeping CPUs: the

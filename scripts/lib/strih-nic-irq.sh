@@ -498,6 +498,20 @@ if [ "$IRQ_CPUS" != none ] && [ -d "$msi_dir" ]; then
       if [ -n "$_ok" ]; then
         resv_irq="${_rv[$DANTE_QUEUE]}"; resv_cpu="${_pl[0]}"; dante_why=""
         log "${_dv}: queue ${DANTE_QUEUE} (IRQ ${resv_irq}) reserved alone on cpu ${resv_cpu}, the other IRQs over the rest of ${place}"
+        # issue 1425: the SEND side of the same queue. With no XPS map the kernel hashes every sender onto any tx
+        # queue at each start: the program picture landed on this one and its completions ran on the Dante CPU
+        # (21.12.2026: 16.7 % of that CPU, the intercom hub lost sound). Every CPU sends on the others.
+        _n="$(cat "$CPU_ONLINE_FILE" 2>/dev/null || true)"; _n="${_n##*[-,]}"; _xb=""; _xn=0
+        case "$_n" in ''|*[!0123456789]*) _n=99 ;; esac
+        for _x in "${SYS_ROOT}/class/net/${iface}/queues/"tx-*/xps_cpus; do
+          { [ -e "$_x" ] && [ "$_n" -lt 32 ]; } || continue
+          _q="${_x%/xps_cpus}"; _q="${_q##*/tx-}"; _xn=$((_xn + 1))
+          if [ "$_q" = "$DANTE_QUEUE" ]; then _m=0; else _m="$(printf '%x' "$(((1 << (_n + 1)) - 1))")"; fi
+          { printf '%s\n' "$_m" > "$_x"; } 2>/dev/null || _xb="${_xb} ${_q}"
+        done
+        if [ "$_xn" = 0 ]; then log "${_dv}: send queues: none settable -- left alone"
+        elif [ -n "$_xb" ]; then log "${_dv}: send queues: the kernel refused the map of queue(s)${_xb}"
+        else log "${_dv}: send queues: every CPU sends on the queues other than ${DANTE_QUEUE}"; fi
       fi
     fi
   fi

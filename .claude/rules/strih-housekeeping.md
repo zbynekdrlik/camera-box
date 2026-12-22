@@ -212,6 +212,9 @@ takes a VLAN filter rule with a queue action, and every Dante flow arrives on th
     (strih-snv CPU 1); every other IRQ is placed by load over the rest (2-3), also in the idle branch;
   - the skew check re-places when the Dante IRQ is not on its CPU or another IRQ shares it, whatever the
     load numbers say (a balanced-by-load map that breaks the reservation is still wrong).
+  - **the send side (issue 1425, 22.12.2026):** `queues/tx-*/xps_cpus` = every CPU on every tx queue but queue 1 (0).
+    With no map a sender is hashed onto any tx queue at each start; the program picture on tx queue 1 put its
+    completions on the Dante CPU (one OBS start in eight). An interrupt handles BOTH directions of its queue.
   - Both NIC writes are register writes in the aq driver (no ring re-init; applied live 2.12.2026
     01:55 while the rig ran). Never `-G` (the 24.11 GOTCHA below).
 - **Refusals keep the plain placement:** one placement CPU (stream-pp), a USB NIC (no msi_irqs), fewer
