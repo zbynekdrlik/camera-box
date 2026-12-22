@@ -215,6 +215,12 @@ strih_lx_remote_sweep_cmd() {
   printf 'bash -s -- %s\n' "$STRIH_LX_RETENTION_ARGS"
 }
 
+# after the read-back: the installed build's staged copy goes (/tmp is RAM, 2.3 GB of it stayed until the next
+# deploy, issue 1553). repo/ (15 MB) stays: the acceptance gate and a later verify run from it.
+strih_lx_remote_unstage_cmd() {
+  printf "rm -rf '%s/bundle'\n" "$1"
+}
+
 # the deploying stage must still be there; any OTHER stage dir the sweep left is printed LEFTOVER.
 strih_lx_remote_stage_check_cmd() {
   printf "test -d '%s/bundle' && test -d '%s/repo' || exit 3; for d in /tmp/genlock-stage-* /tmp/stage-genlock-*; do if [ -d \"\$d\" ] && [ \"\$d\" != '%s' ]; then echo \"LEFTOVER \$d\"; fi; done; exit 0\n" "$1" "$1" "$1"
@@ -859,6 +865,8 @@ strih_lx_apply() {
   [ "$rc" = 0 ] || { _strih_lx_fail start "$rc" 4 "systemctl --user start strih-obs.service failed"; return; }
 
   _strih_lx_verify "$sha" || return
+  _strih_lx_ssh "$(strih_lx_remote_unstage_cmd "$stage")" ||
+    echo "WARNING: [${box} unstage] ${stage}/bundle stayed on the box's memory disk (issue 1553) -- the next deploy sweeps it" >&2
   if [ "$accept" = 1 ]; then
     # [accept] the acceptance gate setup-strih.sh could not run meaningfully with OBS stopped. A
     # failure here is exit 5, NOT 4: the new build is installed, running and read back; only the
@@ -1005,6 +1013,7 @@ strih_lx_plan_steps() {
 #          /usr/lib/x86_64-linux-gnu/libobs.so.30 sha256 == the manifest's, strih-obs.service active with
 #          the SAME MainPID + NRestarts, 'render tick ENABLED' in the OBS log written after the start,
 #          and $(strih_lx_bundle_state_url "$host") genlock_build_sha == ${sha}.
+#          then the staged build leaves the memory disk: $(strih_lx_remote_unstage_cmd "$stage")
 # STEP 9 (accept): setup-strih.sh's own final gate runs with OBS stopped; when that gate is its ONLY
 #          failure ($(strih_lx_remote_setup_gate_cmd "$stage")), execute runs the gate itself now:
 #            $(strih_lx_remote_accept_cmd "$stage" "$box")   < (the sudo password line)
