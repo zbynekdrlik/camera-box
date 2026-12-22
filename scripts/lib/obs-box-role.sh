@@ -444,7 +444,7 @@ obs_box_stream_audio_sync_grade() {
     note "(audio-sync) not graded: the box declares no STRIH_PROGRAM_AUDIO_SYNC_MS (issue 1569)"; return 0
   fi
   # issue 1644: a value saved through obs-rig's /api/config wins over the fact, as in the launch seeding.
-  saved="$(timeout 20 python3 "${here}/strih_scenes.py" --seeded-audio-sync --manifest "$seed" 2>/dev/null)" || saved=""
+  saved="$(timeout 20 python3 "${here}/obs_rig_seed.py" "$seed" 2>/dev/null)" || saved=""
   if [[ "$saved" =~ ^-?[0-9]+$ ]] && [ "$saved" != "$want" ]; then want="$saved" from="the value saved through obs-rig"; fi
   out="$(timeout 20 python3 "${OBS_BOX_AUDIO_SYNC_READER:-${here}/program_audio_vban.py}" --sync-offset \
     --host "${OBS_WS_HOST:-127.0.0.1}" --manifest "$seed" 2>&1)" || rc=$?

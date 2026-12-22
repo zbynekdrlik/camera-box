@@ -207,6 +207,7 @@ scripts/obs_fleet_table.py
 scripts/obs_handles_decision.py
 scripts/obs_jxs_inputs.py
 scripts/obs_phase2.py
+scripts/obs_rig_seed.py
 scripts/power-cut.sh
 scripts/program_audio.py
 scripts/program_audio_capture.py

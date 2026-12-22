@@ -85,3 +85,42 @@ class Switch:
         if code == 202 and isinstance(doc, dict) and doc.get("state") in STATES:
             self.changed_at, self.state = clock(), doc["state"]
         return code, doc
+
+
+def send_raw(h, code, body, headers):
+    """obs-rig's answer through the request handler H, unchanged."""
+    h.send_response(code)
+    for k, v in headers.items():
+        h.send_header(k, v)
+    h.send_header("Content-Length", str(len(body)))
+    h.end_headers()
+    h.wfile.write(body)
+
+
+def serve_put(h, switch, output):
+    """One PUT of the :8899 handler H: the on/off (issue 1561) or the settings (issue 1644) of OBS."""
+    try:
+        length = int(h.headers.get("Content-Length") or 0)
+    except ValueError:
+        length = -1
+    # read first: an unread body resets the answer
+    body = h.rfile.read(min(max(length, 0), MAX_CONFIG_BODY + 1))
+    caller = "%s (%s) user=%s via :8899" % (
+        h.address_string(), h.headers.get("User-Agent", "-")[:80],
+        h.headers.get("X-Dcontroller-User", "-")[:40])
+    caller = caller.encode("ascii", "replace").decode()
+    if h.path == "/api/config" and switch is not None:
+        if 0 < length <= MAX_CONFIG_BODY:
+            send_raw(h, *switch.config("PUT", h.path, h.headers, body, caller))
+        else:
+            h._send_json({"error": "the body must be the settings, at most %d bytes"
+                                      % MAX_CONFIG_BODY}, 400)
+    elif h.path != "/api/state":
+        h._send_json({"error": "only /api/state and, with obs-rig, /api/config take a PUT"}, 404)
+    elif not 0 < length <= MAX_BODY:
+        h._send_json({"error": "the body must be {\"state\": \"on\"|\"off\"}"}, 400)
+    elif switch is None:
+        h._send_json({"error": "this OBS has no remote switch"}, 400)
+    else:
+        code, answer = switch.put(body, caller, output.clock)
+        h._send_json(output.status_document() if code == 202 else answer, code)

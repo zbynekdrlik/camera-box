@@ -588,7 +588,7 @@ def make_handler(args, state):
             elif path == "/api/status":  # issue 1600: the rig-service contract status, from memory
                 self._serve_status()
             elif path in bundle_state_switch.CONFIG_READS and self._switch() is not None:  # issue 1644
-                self._send_raw(*self._switch().config("GET", path, self.headers))
+                bundle_state_switch.send_raw(self, *self._switch().config("GET", path, self.headers))
             elif path.startswith("/api/"):  # the contract's other reads: never a recording lookup over OBS-WS
                 self.send_response(404)
                 self.end_headers()
@@ -598,42 +598,9 @@ def make_handler(args, state):
         def _switch(self):
             return state.output.status.switch if state.output is not None else None
 
-        def _send_raw(self, code, body, headers):
-            self.send_response(code)
-            for k, v in headers.items():
-                self.send_header(k, v)
-            self.send_header("Content-Length", str(len(body)))
-            self.end_headers()
-            self.wfile.write(body)
-
         def do_PUT(self):
             """issue 1561 / 1644: the contract's on/off and settings of OBS, handed to obs-rig; every other path is 404."""
-            try:
-                length = int(self.headers.get("Content-Length") or 0)
-            except ValueError:
-                length = -1
-            # read first: an unread body resets the answer
-            body = self.rfile.read(min(max(length, 0), bundle_state_switch.MAX_CONFIG_BODY + 1))
-            switch = self._switch()
-            caller = "%s (%s) user=%s via :8899" % (
-                self.address_string(), self.headers.get("User-Agent", "-")[:80],
-                self.headers.get("X-Dcontroller-User", "-")[:40])
-            caller = caller.encode("ascii", "replace").decode()
-            if self.path == "/api/config" and switch is not None:
-                if 0 < length <= bundle_state_switch.MAX_CONFIG_BODY:
-                    self._send_raw(*switch.config("PUT", self.path, self.headers, body, caller))
-                else:
-                    self._send_json({"error": "the body must be the settings, at most %d bytes"
-                                              % bundle_state_switch.MAX_CONFIG_BODY}, 400)
-            elif self.path != "/api/state":
-                self._send_json({"error": "only /api/state and, with obs-rig, /api/config take a PUT"}, 404)
-            elif not 0 < length <= bundle_state_switch.MAX_BODY:
-                self._send_json({"error": "the body must be {\"state\": \"on\"|\"off\"}"}, 400)
-            elif switch is None:
-                self._send_json({"error": "this OBS has no remote switch"}, 400)
-            else:
-                code, answer = switch.put(body, caller, state.output.clock)
-                self._send_json(state.output.status_document() if code == 202 else answer, code)
+            bundle_state_switch.serve_put(self, self._switch(), state.output)
 
         def _serve_video_nodes(self):
             payload = bundle_state_video.nodes_payload(state.video.node)

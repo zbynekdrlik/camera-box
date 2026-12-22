@@ -96,7 +96,7 @@ OBS-WebSocket call for it: dcontroller reads every 2 s (an answered read is not 
   off but running = bad; on but closed = warn, bad when its unit failed; obs-rig silent = warn. Facts read before a change are never judged against it.
 - **Settings (issue 1644, obs v0.4.101):** `GET`/`PUT :8899/api/config` and `GET /api/schema` pass to obs-rig byte for
   byte (`ETag`, `If-Match`, `Authorization`). The launch seeders and verify-strih read their manifest through `obs-rig seeded`
-  (`strih_scenes.seeded_text`), so a saved value outlives an OBS restart; a failing obs-rig = the plain seed + WARN.
+  (`obs_rig_seed.seeded_text`), so a saved value outlives an OBS restart; a failing obs-rig = the plain seed + WARN.
   `--enforce-mapping` still restores the box facts. An input on its own box camera while a saved value moved it is healed
   to the saved value (a crash that lost the collection reads the same as a pick).
 - `strih-obs.service.d/20-obs-rig.conf` (`ExecCondition`): only obs-rig's "off" (exit 1) holds OBS back. A missing or

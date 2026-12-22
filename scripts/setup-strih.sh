@@ -415,7 +415,7 @@ fi
 # 8), so install it locally -- no GH_TOKEN dependency. The 5 STRIH-SNV NDI OUTPUTS are a SEPARATE
 # ticket; the seeder never touches outputs.
 [ -f "${HERE}/strih_scenes.py" ] && [ -f "${HERE}/drm_output_config.py" ] || fail "scripts/strih_scenes.py or drm_output_config.py not found next to this script (the strih-obs-start.sh --bootstrap seed target)"
-install -m 0755 "${HERE}/strih_scenes.py" /usr/local/bin/strih_scenes.py && install -m 0644 "${HERE}/drm_output_config.py" /usr/local/bin/drm_output_config.py   # issue 1424: strih_scenes imports the HDMI-output grammar
+install -m 0755 "${HERE}/strih_scenes.py" /usr/local/bin/strih_scenes.py && install -m 0644 "${HERE}/drm_output_config.py" /usr/local/bin/drm_output_config.py && install -m 0644 "${HERE}/obs_rig_seed.py" /usr/local/bin/obs_rig_seed.py   # issue 1424: strih_scenes imports the HDMI-output grammar
 install -m 0755 "${HERE}/stream_dev_safe.py" /usr/local/bin/stream_dev_safe.py && install -m 0644 "${HERE}/program_audio_vban.py" /usr/local/bin/program_audio_vban.py || fail "stream_dev_safe.py / program_audio_vban.py (issue 1380 / 1439: strih_scenes imports the latter) not installed"
 rm -f /opt/camera-box/strih-lx-seed.json   # issue 1414: the pre-rename seed, now the new seeder is in
 echo "  installed strih_scenes.py + drm_output_config.py -> /usr/local/bin (input/scene/Studio-Mode seeder; strih-obs-start.sh runs --bootstrap on launch)"
