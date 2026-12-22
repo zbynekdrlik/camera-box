@@ -887,7 +887,10 @@ def test_refused_by_name(tmp_path, args, why):
 def test_every_display_box_carries_its_network_facts():
     """A box that is neither a cambox nor an OBS box has no other path to its network."""
     for f in sorted((SCRIPTS / "mediabox-boxes").glob("*.env")):
-        services = re.search(r"^MEDIABOX_SERVICES=(.*)$", f.read_text(), re.M).group(1).split()
+        text = f.read_text()
+        services = re.search(r"^MEDIABOX_SERVICES=(.*)$", text, re.M).group(1).split()
+        # issue 1620: a box whose one port sits untagged in the Dante network has no LAN port + tagged leg to write
+        one_leg = re.search(r"^MEDIABOX_DANTE_IP=none$", text, re.M) is not None
         r = subprocess.run([sys.executable, str(SCRIPTS / "mediabox_manifest.py"), "--box", f.stem, "--print", "net"],
                            capture_output=True, text=True, check=False)
-        assert (r.returncode == 0) == (not {"vcapture", "obs"} & set(services)), (f.stem, r.stderr)
+        assert (r.returncode == 0) == (not {"vcapture", "obs"} & set(services) and not one_leg), (f.stem, r.stderr)
