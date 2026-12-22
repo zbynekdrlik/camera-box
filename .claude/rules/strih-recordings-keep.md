@@ -352,6 +352,9 @@ after a reboot a person does, and until then `(rec-keep-timer)` FAILs on a box w
    rmdir "$D"
    ```
    Lagged frames or loss during the delete (not during the `dd`) = don't enable the rule; report it.
+   strih-snv, 22.12.2026: the delete took 0.41 s with 0 lagged frames and 0 loss. The `dd` itself dropped
+   frames and JPEG XS slices for its whole 5 minutes, so never run it on air or before a measurement
+   without an OBS restart after it.
 6. **Enable** (only with the precondition above): set `STRIH_RECORDINGS_KEEP_TIMER` to `enabled` in `scripts/strih-boxes/<box>.env`. With
    only one strih box ready, add the `venue-parity-exceptions.txt` line, and remove it when the other
    one follows. Commit, release, re-run setup **with OBS running** (it enables the timer only after
