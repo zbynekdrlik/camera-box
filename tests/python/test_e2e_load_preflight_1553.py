@@ -32,7 +32,7 @@ def test_the_phones_stop_at_once_when_the_hub_gives_no_picture():
     r = subprocess.run(["bash", str(base.PHONES), "2", "60", url], capture_output=True, text=True, timeout=20)
     assert r.returncode == 3, r.stdout + r.stderr
     assert f"preflight: phones: {url} gave no picture in 3 s" in r.stderr, r.stderr
-    assert "phones: viewer" not in r.stdout, r.stdout
+    assert "phones: viewer" not in r.stdout, r.stdout + r.stderr
 
 
 def test_the_shading_loop_stops_at_once_when_the_panel_serves_no_preview():
@@ -64,22 +64,22 @@ def _start(tmp_path, **urls):
 def test_the_start_fails_by_name_when_the_phone_load_reaches_nothing(tmp_path):
     url = _closed_url() + "/interkom.mjpeg"
     r = _start(tmp_path, E2E_LOAD_MJPEG_URL=url)
-    assert "START-FAILED" in r.stdout, r.stdout
-    assert f"down phones preflight: phones: {url} gave no picture" in r.stdout, r.stdout
+    assert "START-FAILED" in r.stdout, r.stdout + r.stderr
+    assert f"down phones preflight: phones: {url} gave no picture" in r.stdout, r.stdout + r.stderr
     assert "the event load is NOT running" in r.stderr, r.stderr
 
 
 def test_the_start_fails_by_name_when_the_shading_load_reaches_nothing(tmp_path):
     panel = _closed_url()
     r = _start(tmp_path, E2E_LOAD_PANEL_URL=panel)
-    assert "START-FAILED" in r.stdout, r.stdout
-    assert f"down shading preflight: shading: {panel} serves no preview" in r.stdout, r.stdout
+    assert "START-FAILED" in r.stdout, r.stdout + r.stderr
+    assert f"down shading preflight: shading: {panel} serves no preview" in r.stdout, r.stdout + r.stderr
 
 
 def test_the_start_names_the_urls_it_loads(tmp_path):
     r = _start(tmp_path)
     assert r.returncode == 0, r.stdout + r.stderr
-    assert "phones on " in r.stdout and "/interkom.mjpeg" in r.stdout and "panel " in r.stdout, r.stdout
+    assert "phones on " in r.stdout and "/interkom.mjpeg" in r.stdout and "panel " in r.stdout, r.stdout + r.stderr
 
 
 def test_the_urls_default_to_the_strih_address_given_to_the_start():

@@ -199,7 +199,8 @@ if [ "$tool" = ssh ]; then
   shift  # the destination
   exec "$@"
 fi
-cp "$1" "${2#*:}"
+# the fake cameras share one directory: a plain cp over the program the first one runs is "Text file busy"
+cp --remove-destination "$1" "${2#*:}"
 """
 
 FAKE_PROBE = r"""#!/usr/bin/env bash
