@@ -712,6 +712,7 @@ if WHY="$(obs_box_step_applies 13)"; then   # issue 1439: the stream role runs n
   mkdir -p "$(dirname "$NDI_DISCOVERY_INTERCOM_DROPIN")" /etc/systemd/system/intercom-hub.service.d
   install -d -m 755 /etc/intercom-hub   # every run: the hub (User=operator) reads its TOML there (24.9.2026 outage)
   ndi_discovery_dropin_content > "$NDI_DISCOVERY_INTERCOM_DROPIN"
+  obs_box_dleg_hub_dropin_install /etc/systemd/system/intercom-hub.service.d || fail "issue 1640: the hub's dleg.slice drop-in could not be written"
   strih_intercom_audio_dropin "$DESKTOP_USER" "$DESKTOP_UID" "$(strih_pipewire_purge_dropin_mode)" > /etc/systemd/system/intercom-hub.service.d/10-local-audio.conf   # issue 1440: no pipewire group on a purged box
   [ -f "${IH_BUNDLE}/$(strih_lx_intercom_config)" ] || fail "no routing file $(strih_lx_intercom_config) (fact STRIH_INTERCOM_CONFIG) in the release ${IH_BUNDLE}"
   strih_intercom_hub_config_install "${IH_BUNDLE}/$(strih_lx_intercom_config)" /etc/intercom-hub/intercom.toml /usr/local/bin/intercom-hub || fail "intercom routing file install failed (above)"

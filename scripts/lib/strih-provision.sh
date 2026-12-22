@@ -103,6 +103,11 @@ if ! declare -F obs_box_lease_host_install >/dev/null; then
   # shellcheck source=scripts/lib/obs-box-lease-host.sh
   . "$(dirname "${BASH_SOURCE[0]}")/obs-box-lease-host.sh"
 fi
+# issue 1640: the Dante programs of an OBS box run in dleg.slice (setup-strih step 13, verify-strih).
+if ! declare -F obs_box_dleg_grade_report >/dev/null; then
+  # shellcheck source=scripts/lib/obs-box-dleg-slice.sh
+  . "$(dirname "${BASH_SOURCE[0]}")/obs-box-dleg-slice.sh"
+fi
 # issue 1412: step 4's prefix install never writes into a file a running OBS maps.
 if ! declare -F strih_bundle_tree_install >/dev/null; then
   # shellcheck source=scripts/lib/strih-bundle-install.sh
@@ -1145,6 +1150,8 @@ Wants=network.target
 Type=notify
 NotifyAccess=main
 TimeoutStartSec=120
+# issue 1640: approved on the Dante leg (dstack issue 629)
+Slice=dleg.slice
 ExecStart=/usr/local/bin/dsync${execargs}${iface}
 Restart=always
 RestartSec=5
