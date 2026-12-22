@@ -2,7 +2,7 @@
 STRIH_DANTE_DEVICES=stream-snv-obs=4440:8800:4455
 STRIH_DANTE_NETWORK_LATENCY_MS=1
 STRIH_DANTE_RECEIVE_BUFFER_MS=22.041666
-STRIH_DANTE_TX=OBS program L,OBS program R
+STRIH_DANTE_TX=PGM L,PGM R
 STRIH_DANTE_TX_TRACK=1
 STRIH_DANTE_RX_STAMP_MARGIN_MS=none
 STRIH_DANTE_RESEND_FROM=mbc-snv
@@ -39,7 +39,7 @@ cmc_port = 8800
 flows_port = 4455
 network_latency_ms = 1.0
 receive_buffer_ms = 22.041666
-tx = ["OBS program L", "OBS program R"]
+tx = ["PGM L", "PGM R"]
 tx_track = 1
 
 [[subscribe]]
@@ -61,7 +61,7 @@ keep|the stream role keeps its locked operator PipeWire for the headphones (issu
 dante
 === verify-rows ===
 OK|(program-dante) <WORK>/good.toml declares the stream-snv-obs device (2 subscription(s))
-OK|(program-dante) latency terms in <WORK>/good.toml: network_latency_ms = 1.0 receive_buffer_ms = 22.041666 tx = ["OBS program L", "OBS program R"] tx_track = 1
+OK|(program-dante) latency terms in <WORK>/good.toml: network_latency_ms = 1.0 receive_buffer_ms = 22.041666 tx = ["PGM L", "PGM R"] tx_track = 1
 BAD|(program-dante) resend state: <WORK>/dante-input.state.toml is missing: no link asks again (want mbc-snv) -- re-run setup-strih.sh step 13, then restart OBS
 OK|(program-dante) OBS 'mbc' is the dante_input source
 OK|(program-dante) both channels carry the program: both
@@ -77,7 +77,7 @@ BAD|(program-dante) resend links: no 'resend: links on' line in <WORK>/obs.log w
 NOTE|(program-dante) resend counters (report-only): no 'resend: a link's last minute' line yet (one per minute with traffic)
 NOTE|(program-dante) timing (report-only): 0 'dante-input timing:' line(s), 0 pump WARN line(s) in this OBS log
 BAD|(program-dante) <WORK>/wrong.toml is missing or names no stream-snv-obs device -- re-run setup-strih.sh step 13 (the site file /etc/camera-box/dante-input.site.conf must exist), then restart OBS
-OK|(program-dante) latency terms in <WORK>/wrong.toml: network_latency_ms = 1.0 receive_buffer_ms = 22.041666 tx = ["OBS program L", "OBS program R"] tx_track = 1
+OK|(program-dante) latency terms in <WORK>/wrong.toml: network_latency_ms = 1.0 receive_buffer_ms = 22.041666 tx = ["PGM L", "PGM R"] tx_track = 1
 BAD|(program-dante) resend state: <WORK>/dante-input.state.toml is missing: no link asks again (want mbc-snv) -- re-run setup-strih.sh step 13, then restart OBS
 OK|(program-dante) OBS 'mbc' is the dante_input source
 OK|(program-dante) both channels carry the program: both

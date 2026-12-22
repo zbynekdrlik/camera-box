@@ -162,7 +162,7 @@ def test_the_stream_box_toml_names_its_own_device_on_the_vlan(tmp_path):
     # issues 1510 + 1513: the named terms (P kept at 13.041666 ms) + the program TX to mbc
     # issue 1553 (owner 8.12.2026): +10 ms = the resend reserve, P 23.041666 ms
     assert (d["network_latency_ms"], d["receive_buffer_ms"]) == (1.0, 22.041666)
-    assert (d["tx"], d["tx_track"]) == (["OBS program L", "OBS program R"], 1)
+    assert (d["tx"], d["tx_track"]) == (["PGM L", "PGM R"], 1)
 
 
 def test_the_install_writes_the_stream_toml(tmp_path):

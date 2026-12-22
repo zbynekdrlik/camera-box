@@ -95,7 +95,7 @@ def test_every_dante_program_box_keeps_todays_latency_explicitly():
 
 
 def test_only_stream_snv_sends_the_program_to_dante():
-    assert _facts("stream-snv")["STRIH_DANTE_TX"] == "OBS program L,OBS program R"
+    assert _facts("stream-snv")["STRIH_DANTE_TX"] == "PGM L,PGM R"
     assert _facts("stream-snv")["STRIH_DANTE_TX_TRACK"] == "1"
     for box in ("strih-snv", "strih-pp", "stream-pp"):
         f = _facts(box)
@@ -120,7 +120,7 @@ def test_a_program_device_needs_both_terms_explicit(tmp_path, key):
 
 @pytest.mark.parametrize("key,value", [("STRIH_DANTE_NETWORK_LATENCY_MS", "1"),
                                        ("STRIH_DANTE_RECEIVE_BUFFER_MS", "12.041666"),
-                                       ("STRIH_DANTE_TX", "OBS program L,OBS program R"),
+                                       ("STRIH_DANTE_TX", "PGM L,PGM R"),
                                        ("STRIH_DANTE_TX_TRACK", "1")])
 def test_a_box_without_a_program_device_sets_every_term_none(tmp_path, key, value):
     # issue 1536: strih-pp's VBAN rollback shape is the box without a program device
@@ -217,7 +217,7 @@ def test_stream_snv_toml_sends_the_program_and_carries_the_resend_reserve(tmp_pa
     r = _render(tmp_path, "stream-snv", "enp56s0.70")
     assert r.returncode == 0, r.stderr
     d = tomllib.loads(r.stdout)
-    assert d["tx"] == ["OBS program L", "OBS program R"] and d["tx_track"] == 1
+    assert d["tx"] == ["PGM L", "PGM R"] and d["tx_track"] == 1
     # issue 1553 (owner 8.12.2026): +10 ms = the resend reserve of the program link, P 23.041666 ms
     assert d["network_latency_ms"] == 1.0 and d["receive_buffer_ms"] == 22.041666
     assert d["rx"] == ["Program L", "Program R"] and len(d["subscribe"]) == 2
