@@ -157,6 +157,32 @@ def test_an_old_camera_box_outside_the_measured_set_fails_by_name():
     assert rows == [f"FAIL (pin) cam2 / camera-box: reads 1.8.25, pin {MAIN} or {FLEET}"]
 
 
+@pytest.mark.parametrize("live, head", [
+    ("1.8.30+g5fb97c296b", "PASS"),
+    ("1.8.30+g9d9d56cfb5", "FAIL"),    # the release's number on another commit: a dev build
+    ("1.8.30", "FAIL"),                # no build at all: nobody can say it is the released one
+])
+def test_the_camera_program_is_graded_by_its_build_not_only_its_number(live, head):
+    """issue 1593: the gate showed the build and graded the number, so a dev build read as pinned."""
+    m = rpc_mod()
+    rows = m.grade_box(plan("cam2", camera_box=[f"{FLEET}+g5fb97c296b"]), box_read(camera_box=live))
+    assert len(rows) == 1 and rows[0].startswith(f"{head} (pin) cam2 / camera-box: "), rows
+    if head == "FAIL":
+        assert live.replace("+", " (") in rows[0] or live in rows[0], rows
+        assert f"pin {FLEET} (g5fb97c296b)" in rows[0], rows
+
+
+def test_the_accepted_camera_builds_carry_the_pinned_commit():
+    """What the gather plans is what `vcapture --version` prints for the pinned release."""
+    r = subprocess.run(["bash", "-c", 'set -euo pipefail; . scripts/lib/capture-release.sh; '
+                        '. scripts/lib/rig-pin-conformance.sh; _rig_pin_camera_box_accept "$PWD"; '
+                        'capture_release_expected "$PWD"'], cwd=REPO, capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    accepted, expected = r.stdout.splitlines()
+    assert expected in accepted.split()
+    assert all(re.fullmatch(r"\d+\.\d+\.\d+\+g[0-9a-f]{10}", v) for v in accepted.split()), accepted
+
+
 def test_a_relay_off_its_per_box_pin_fails_and_on_it_passes():
     m = rpc_mod()
     rows = m.grade_box(plan("cam5", bkshading_relay=["0.2.17"]), box_read(relay="0.2.16"))
