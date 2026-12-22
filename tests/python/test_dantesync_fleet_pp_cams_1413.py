@@ -260,9 +260,20 @@ def _source_upgrade(tmp_path, body, **env):
 def test_upgrade_verifies_a_pp_camera_against_the_pp_grandmaster_and_skips_it_while_away(tmp_path):
     r = _source_upgrade(tmp_path, 'echo "P=[$(dantesync_gate_env_for cam7)]"; echo "S=[$(dantesync_gate_env_for cam3)]";'
                                   ' for n in cam1 cam7 cam3; do dantesync_skip_away_traveling "$n" && echo "$n=skip" || echo "$n=roll"; done',
-                        OBS_FLEET_HOME="strih-snv stream-snv resolume-snv cam7")
+                        OBS_FLEET_HOME="strih-snv stream-snv resolume-snv cam7 strih-pp")
     assert f"P=[RIG_GRANDMASTER_IP={PP_GM_IP}]" in r.stdout and "S=[]" in r.stdout, r.stdout + r.stderr
     assert "cam1=skip" in r.stdout and "cam7=roll" in r.stdout and "cam3=roll" in r.stdout
+
+
+def test_a_pp_camera_waits_for_its_time_server_before_a_dsync_roll(tmp_path):
+    """22.12.2026: cam1 answered while strih-pp (its NTP server) was off. The new dsync never got a date, the
+    verify failed after 12 min and the old binary went back, every 90 min of the night."""
+    r = _source_upgrade(tmp_path, 'for n in cam7 stream-pp strih-pp cam3; do why="$(dantesync_skip_why "$n")" '
+                                  '&& echo "$n=skip:$why" || echo "$n=roll"; done',
+                        OBS_FLEET_HOME="strih-snv stream-snv resolume-snv cam7 stream-pp")
+    assert "cam7=skip:its time server strih-pp is off" in r.stdout, r.stdout + r.stderr
+    assert "stream-pp=skip:its time server strih-pp is off" in r.stdout, r.stdout
+    assert "strih-pp=skip:traveling box away or unreachable" in r.stdout and "cam3=roll" in r.stdout, r.stdout
 
 
 def _status(gm, now):
