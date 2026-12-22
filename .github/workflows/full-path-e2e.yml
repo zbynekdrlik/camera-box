@@ -138,10 +138,6 @@ jobs:
     concurrency:
       group: loopback-e2e-hardware
       cancel-in-progress: false
-    env:
-      # vstack issue 130 (owner 22.12.2026): cam3 is lent to vstack as a vdisplay test box, its vcapture is off.
-      # Back by 26.12.2026: remove this and the same line in ci.yml's fleet deploy.
-      CAMERA_MEASURE_EXCLUDE: cam3
     steps:
       # #949: fetch-depth 0 (full history) — version-integrity-gate.sh's cross-box genlock-parity
       # facet now runs a REAL `git diff`/`git rev-parse` (scripts/drift-guard.sh's
