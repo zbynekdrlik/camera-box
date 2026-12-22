@@ -64,7 +64,7 @@ time" and "dev1's own wall-clock step" mean strih-snv's own.
   smallest offset over them: bridged or a restart, as before.
 * CG ARM (issue 1404, the 3.11.2026 Content ID claim): the sampler also receives, audio-only, the
   CG chain's own NDI senders (scripts/program_audio_cg.py: `RESOLUME-SNV (SP-program)` +
-  `RESOLUME-SNV (cg-obs)`, from the one declaration there). Any of them heard at or over the
+  nothing else, from the one declaration there). Any of them heard at or over the
   -60 dBFS silence bar turns the window FOREIGN (`cg-audio`, latched); while the CG box is home, one
   not heard turns a MEASUREMENT/SILENT window UNKNOWN. The payload carries a `cg` block.
 
