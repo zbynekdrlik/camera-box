@@ -451,6 +451,14 @@ def test_a_chain_over_the_clock_change_is_measured_in_real_seconds(start, first)
         assert out.splitlines() == ["rc=0 rows=3", str(want)], (out, err)
 
 
+def test_a_thursday_event_is_a_service_day():
+    """The SNV event is every Thursday, live 19:00-21:00 (owner 16.12.2026); 22.12.2026 strih-snv held those of
+    10.12. and 17.12. beside the Sundays, and only the Sundays counted."""
+    thursday = [service("2026-11-19"), service("2026-11-26")]
+    assert deleted([service("2026-11-15")] + thursday + [service("2026-11-22")]) == [
+        "2026-11-15 09-58-00.mkv", "2026-11-19 17-58-00.mkv"]
+
+
 def test_an_event_on_another_weekday_is_no_service_and_goes_once_it_is_older():
     event = rec("2026-11-20 18-00-00.mkv", size=40 * GIB)      # a Friday
     assert deleted([event, service("2026-11-22")]) == []
@@ -725,11 +733,11 @@ def test_the_zone_is_the_rigs_one_declared_zone():
 
 def test_the_rule_is_named_constants_in_one_place():
     code = "\n".join(x for x in SCRIPT.read_text().splitlines() if not x.lstrip().startswith("#"))
-    assert 'SRK_SERVICE_WINDOWS=("7 070000 140000" "3 150000 210000")' in code
+    assert 'SRK_SERVICE_WINDOWS=("7 070000 140000" "3 150000 210000" "4 150000 210000")' in code
     assert "SRK_SERVICE_DAY_BYTES=10000000000" in code
     # 070000 is also the end of the delete window, its own constant
     assert "SRK_CHAIN_MIN_S=4500 " in code and "SRK_CHAIN_GAP_S=120 " in code and "SRK_CHAIN_OVERLAP_S=30\n" in code
-    for literal, n in (("070000", 2), ("140000", 1), ("150000", 1), ("210000", 1), ("10000000000", 1), ("4500", 1)):
+    for literal, n in (("070000", 2), ("140000", 1), ("150000", 2), ("210000", 2), ("10000000000", 1), ("4500", 1)):
         assert len(re.findall(r"(?<!\d)%s(?!\d)" % literal, code)) == n, literal      # whole numbers only
 
 
