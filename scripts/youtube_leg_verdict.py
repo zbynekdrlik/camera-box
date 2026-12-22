@@ -67,6 +67,7 @@ if _HERE not in sys.path:
 from youtube_leg_audio import (FOREIGN_DB, LAG_JUMP, LEVEL_DROP_DB, LOW_CORR, SILENT_VOD_DBFS,  # noqa: E402
                                SR, audio_blocks, audio_window, dbfs, drop_samples, load_audio,
                                ncc_best)
+import youtube_leg_tiles as ylt  # noqa: E402
 from youtube_leg_proc import install_cleanup, run_bounded  # noqa: E402
 from youtube_leg_ticks import (CLIP_RUNS, DECODE_SCALE, DECODER_VERSION, PHASE_RADIUS, _qr_tick,  # noqa: E402
                                band_ticks, container_frames, decode_raw, decode_ticks, half_ticks,
@@ -330,7 +331,28 @@ def _audio_findings(name, au):
     return out
 
 
-def verdict(windows, publishes):
+def _dupskip_findings(name, ds):
+    """[(kind, message)] of one judged stretch's dup/skip block (a window's or a tile's)."""
+    if ds.get("dup") is None or ds.get("skip") is None:
+        return [("UNKNOWN", f"{name}: dup/skip not measured ({ds.get('error') or 'missing'})")]
+    out = []
+    if ds["dup"] or ds["skip"]:
+        out.append(("FAIL", f"{name}: {ds['dup']} downstream dup / {ds['skip']} skip"))
+    if (ds.get("vod_ends_early_s") or 0) > END_SLACK_S:
+        out.append(("FAIL", f"{name}: the VOD ends {ds['vod_ends_early_s']:.1f} s before the recording's "
+                            "last decoded frame of the window"))
+    if (ds.get("vod_blind_s") or 0) > VOD_BLIND_MAX_S:
+        out.append(("UNKNOWN", f"{name}: the VOD decodes nothing for {ds['vod_blind_s']:.2f} s (runs of 2+ frames) "
+                               "where the recording decodes (black or a slate on YouTube?)"))
+    if (ds.get("unanchored_s") or 0) > END_SLACK_S:
+        out.append(("UNKNOWN", f"{name}: {ds['unanchored_s']:.1f} s of the window has no frame both files show "
+                               "unambiguously"))
+    if ds.get("unjudged", 0) > UNJUDGED_MAX:
+        out.append(("UNKNOWN", f"{name}: {ds['unjudged']} VOD frame pairs could not be judged"))
+    return out
+
+
+def verdict(windows, publishes, tiles=(), faults=()):
     """{overall: PASS|FAIL|UNKNOWN, reasons, criteria}. A proven FAIL anywhere wins over an UNKNOWN."""
     fails, unknowns = [], []
     status = {k: "PASS" for k in ("av", "dupskip", "publish", "audio", "coverage")}
@@ -352,19 +374,8 @@ def verdict(windows, publishes):
             if not w.get("errors"):
                 bad("dupskip", f"{name}: dup/skip not measured ({ds.get('error', 'missing')})", "UNKNOWN")
             continue  # nothing of this window was measured
-        if ds["dup"] or ds["skip"]:
-            bad("dupskip", f"{name}: {ds['dup']} downstream dup / {ds['skip']} skip", "FAIL")
-        if (ds.get("vod_ends_early_s") or 0) > END_SLACK_S:
-            bad("dupskip", f"{name}: the VOD ends {ds['vod_ends_early_s']:.1f} s before the recording's "
-                           "last decoded frame of the window", "FAIL")
-        if (ds.get("vod_blind_s") or 0) > VOD_BLIND_MAX_S:
-            bad("dupskip", f"{name}: the VOD decodes nothing for {ds['vod_blind_s']:.2f} s (runs of 2+ frames) "
-                           "where the recording decodes (black or a slate on YouTube?)", "UNKNOWN")
-        if (ds.get("unanchored_s") or 0) > END_SLACK_S:
-            bad("dupskip", f"{name}: {ds['unanchored_s']:.1f} s of the window has no frame both files show "
-                           "unambiguously", "UNKNOWN")
-        if ds.get("unjudged", 0) > UNJUDGED_MAX:
-            bad("dupskip", f"{name}: {ds['unjudged']} VOD frame pairs could not be judged", "UNKNOWN")
+        for kind, msg in _dupskip_findings(name, ds):
+            bad("dupskip", msg, kind)
         cov = w.get("coverage") or {}
         for side in ("rec", "vod"):
             pct = cov.get(f"{side}_cadence_pct")
@@ -390,8 +401,12 @@ def verdict(windows, publishes):
         elif p["gap_s"] > PUBLISH_GAP_MAX_S:
             bad("publish", f"publish {when}: first VOD frame {p['gap_s']:.2f} s late "
                            f"(> {PUBLISH_GAP_MAX_S} s)", "FAIL")
+    # issue 1624: the tiles judge every frame of the sweep, the camera cuts and the ingest deaths included
+    found, fault_rows = ylt.judge(list(tiles), list(faults), _dupskip_findings)
+    for kind, msg in found:
+        bad("dupskip", msg, kind)
     overall = "FAIL" if fails else ("UNKNOWN" if unknowns else "PASS")
-    return {"overall": overall, "reasons": fails + unknowns, "criteria": status}
+    return {"overall": overall, "reasons": fails + unknowns, "criteria": status, "faults": fault_rows}
 
 
 # ---------------------------------------------------------------- CLI
@@ -665,7 +680,10 @@ def measure(args):
     for (w, _), av in zip(av_jobs, run_av_jobs([job for _, job in av_jobs], pool)):
         w["av"] = av
     pubs = publish_gaps(ctx["rec_rows"], ctx["vod_rows"], ctx["t0"], publishes)
-    v = verdict(windows, pubs)
+    tiles = [{"name": name, "start_utc": a, "end_utc": b,
+              "dupskip": _guard(dupskip, ctx["rec_rows"], ctx["vod_rows"], ctx["t0"], a, b)}
+             for name, a, b in map(parse_window, args.tiles)]
+    v = verdict(windows, pubs, tiles, [parse_fault(f) for f in args.faults])
     for p in pubs:
         for key in ("utc", "first_vod_frame_utc", "last_vod_frame_before_utc"):
             p[key] = fmt_utc(p[key])
@@ -679,7 +697,13 @@ def measure(args):
                          "silent_vod_dbfs": SILENT_VOD_DBFS, "level_drop_db": LEVEL_DROP_DB, "foreign_db": FOREIGN_DB,
                          "vod_blind_max_s": VOD_BLIND_MAX_S},
             "recording_starts": [fmt_utc(s) for s in ctx["starts"]], "windows": windows, "publishes": pubs,
-            "reasons": v["reasons"]}
+            "tiles": tiles, "faults": v["faults"], "reasons": v["reasons"]}
+
+
+def parse_fault(s):
+    """'primary:1797958400.5' -> (ingest, epoch seconds)."""
+    ingest, _, utc = s.partition(":")
+    return ingest, float(utc)
 
 
 def _load():
@@ -707,6 +731,9 @@ def main(argv=None):
     ap.add_argument("--recording", action="append", default=[])
     ap.add_argument("--markers")
     ap.add_argument("--windows", action="append", default=[])
+    ap.add_argument("--tiles", action="append", default=[],
+                    help="issue 1624: NAME:START:END, dup/skip only; together they cover the sweep without a hole")
+    ap.add_argument("--faults", action="append", default=[], help="issue 1624: INGEST:UTC, an ingest cut on purpose")
     ap.add_argument("--publish", action="append", default=[])
     ap.add_argument("--unpublish", action="append", default=[], help="a StopStream time (utc)")
     ap.add_argument("--out")

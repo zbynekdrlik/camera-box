@@ -19,6 +19,7 @@ a log line or this script's output.
   av_gate_session.py --host H --user U wait-ready --id ID [--deadline S]
   av_gate_session.py --host H --user U stop --id ID
   av_gate_session.py --host H --user U wait-done --id ID [--deadline S]
+  av_gate_session.py --host H --user U fault --id ID --ingest primary|backup   (issue 1624: cut that live ingest once)
 
 stdout = ONE JSON object: `{"ok": true, ...}` or `{"ok": false, "reason": "..."}`.
 exit 0 = OK, 2 = UNKNOWN (every refusal, failure, unreachable API and timeout; fail closed).
@@ -38,6 +39,7 @@ EXIT_OK, EXIT_UNKNOWN = 0, 2
 DEFAULT_API = "http://127.0.0.1:8910"
 DEFAULT_TOKEN_FILE = "~/.config/restreamer/av-gate/api-token"
 SESSION_PATH = "/api/v1/av-gate/session"
+FAULT_ALIAS = "e2e rtmp"     # the only delivery the fault endpoint may touch
 SSH_OPTS = ["-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null",
             "-o", "LogLevel=ERROR", "-o", "ConnectTimeout=10"]
 REQUEST_TIMEOUT_S = 60       # one request, ssh included
@@ -153,6 +155,17 @@ class Client:
             return {"stopped": True, "http": code}
         raise Unknown(f"session {sid} stop refused: " + refusal_text(code, j if isinstance(j, dict) else {}))
 
+    def fault(self, sid, ingest, alias=FAULT_ALIAS):
+        """Issue 1624: restreamer aborts that ingest's live socket once (its 17.12.2026 death). Never retried:
+        a second cut would be a second fault."""
+        code, j = self.request("POST", f"{SESSION_PATH}/{sid}/fault", {"alias": alias, "ingest": ingest})
+        j = j if isinstance(j, dict) else {}
+        if code in (200, 202) and isinstance(j.get("unix_ms"), (int, float)):
+            return {"ingest": ingest, "unix_ms": j["unix_ms"], "last_pushed_chunk_id": j.get("last_pushed_chunk_id")}
+        if code in (200, 202):
+            raise Unknown(f"restreamer's answer to the {ingest} ingest fault names no unix_ms")
+        raise Unknown(f"restreamer refused the {ingest} ingest fault: " + refusal_text(code, j))
+
     def _wait(self, sid, want, deadline_s, what):
         end, errors, last = self.clock() + deadline_s, 0, None
         while True:
@@ -222,6 +235,9 @@ def main(argv=None):
         p.add_argument("--id", required=True)
         if name.startswith("wait-"):
             p.add_argument("--deadline", type=float, default=420.0 if name == "wait-ready" else 1800.0)
+    p = sub.add_parser("fault")
+    p.add_argument("--id", required=True)
+    p.add_argument("--ingest", required=True, choices=("primary", "backup"))
     a = ap.parse_args(argv)
     c = Client(a.host, a.user, a.api, a.token_file, a.poll)
     try:
@@ -231,6 +247,8 @@ def main(argv=None):
             out = c.status(a.id)
         elif a.cmd == "stop":
             out = c.stop(a.id)
+        elif a.cmd == "fault":
+            out = c.fault(a.id, a.ingest)
         elif a.cmd == "wait-ready":
             out = c.wait_ready(a.id, a.deadline)
         else:

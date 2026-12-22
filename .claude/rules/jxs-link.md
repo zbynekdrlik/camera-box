@@ -50,6 +50,11 @@ through the DistroAV output `camera_box_jxs_output` (section "Slice 3" below). i
 
 The full text of this rule is in `.claude/rules-reference/jxs-link.md`, which is not loaded automatically: before you change this area, grep that file for the topic, or take the line number from the index, and read that section there.
 
+
+**The rig test names a loss inside the PC (issue 1553, report-only):** after the link gate `scripts/e2e_wire_loss.py`
+prints `[wire-loss]` lines and the verdict's `wire_loss` block: what the card, the kernel and the program queues of both
+OBS boxes lost in the recording window, with the time. A red link with zeros there was lost before the box.
+
 ## Index of the full text (line number: section)
 
 - 10: The owner's binding choices (do not re-open them)

@@ -1354,3 +1354,54 @@ def test_apply_on_a_box_with_lpm_already_off_writes_the_dropin_only_1534(tmp_pat
 def test_setup_step1c_applies_the_lpm_quirk_1534():
     text = SETUP.read_text()
     assert 'strih_nic_lpm_apply /sys "$(ip -o -4 addr show 2>/dev/null || true)"' in text
+
+
+# --- Secure Boot (issue 1553): an unsigned DKMS module cannot load there and shadows the in-tree one ---
+
+FAKE_MOKUTIL = '#!/bin/bash\n[ "$1" = --test-key ] || exit 9\n%s\n'
+ENROLLED = 'echo "$2 is already enrolled"; exit 1'  # mokutil's own exit code for an enrolled key
+NOT_ENROLLED = 'echo "$2 is not enrolled"; exit 0'
+
+
+def _secure_boot(sysroot, value, tmp_path, bindir, answer=None):
+    """The efivar as the kernel shows it (4 attribute bytes + the value) and the signing key's state."""
+    efi = Path(sysroot) / "firmware/efi/efivars"
+    efi.mkdir(parents=True)
+    (efi / "SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c").write_bytes(b"\x06\x00\x00\x00" + value)
+    key = tmp_path / "mok.der"
+    if answer:
+        key.write_text("a key")
+        _exe(bindir / "mokutil", FAKE_MOKUTIL % answer)
+    return {"STRIH_NIC_DRV_MOK_KEYS": str(key)}
+
+
+@pytest.mark.parametrize("answer", [None, NOT_ENROLLED])
+def test_secure_boot_without_an_enrolled_key_refuses_before_any_change(tmp_path, answer):
+    box = Box(tmp_path, plain=None)
+    env = _secure_boot(tmp_path / "sys", b"\x01", tmp_path, box.bin, answer)
+    r = box.apply(**env)
+    assert r.returncode != 0 and "Secure Boot" in r.stderr, r.stdout + r.stderr
+    assert box.calls() == [] and box.db() == [] and not box.src.exists() and not box.udev.exists()
+
+
+@pytest.mark.parametrize("value,answer", [(b"\x00", None), (b"\x01", ENROLLED)])
+def test_secure_boot_off_or_an_enrolled_key_installs(tmp_path, value, answer):
+    box = Box(tmp_path, plain=None)
+    r = box.apply(**_secure_boot(tmp_path / "sys", value, tmp_path, box.bin, answer))
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert any("installed" in x for x in box.db())
+
+
+@pytest.mark.parametrize("value,answer,want", [(b"\x00", None, None), (b"\x01", ENROLLED, "OK"),
+                                               (b"\x01", NOT_ENROLLED, "FAIL"), (b"", None, "FAIL")])
+def test_grade_names_secure_boot(tmp_path, value, answer, want):
+    s = Sysfs(tmp_path)
+    boxes = tmp_path / "usb-box"
+    boxes.mkdir()
+    facts = dict(_fixture(boxes, []), **_secure_boot(s.sys, value, tmp_path, s.bin, answer))
+    assert _states(s.grade(facts_env=facts)).get("(nic-secureboot)") == want
+
+
+def test_the_missing_driver_text_never_says_the_in_tree_driver_cannot_bind(tmp_path):
+    rows = Sysfs(tmp_path, loaded=None).grade()
+    assert not any("cannot bind" in d for _, d in rows), rows

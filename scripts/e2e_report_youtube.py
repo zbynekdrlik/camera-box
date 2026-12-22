@@ -156,9 +156,18 @@ def _yt_cells_raw(b):
     audio_ok, av_ok = _crit(st.get("audio")), _crit(st.get("av"))
     deltas = [w.get("av_delta_ms") for w in ws if isinstance(w.get("av_delta_ms"), (int, float))]
     av_txt = f"VOD−nahrávka {min(deltas):+.1f}..{max(deltas):+.1f} ms" if deltas else "nemerané"
-    return [(_crit(video_ok), f"dup {dup} / skip {skip} v {len(ws)} oknách" + (f", {errs} okien s chybou" if errs else "")),
+    return [(_crit(video_ok), f"dup {dup} / skip {skip} v {len(ws)} oknách" + (f", {errs} okien s chybou" if errs else "")
+             + _faults_text(b)),
             (_crit(audio_ok), "kontinuita bloku 0,25 s (skoky / korelácia / ticho)"),
             (_crit(av_ok), av_txt)]
+
+
+def _faults_text(b):
+    """Issue 1624: the ingest deaths of the run and what the tiles around each one lost."""
+    rows = b.get("faults") or []
+    return "".join(f"; výpadok {'hlavného' if f.get('ingest') == 'primary' else 'záložného'} vstupu YouTube: "
+                   f"dup {'?' if f.get('dup') is None else f['dup']} / skip {'?' if f.get('skip') is None else f['skip']}"
+                   for f in rows)
 
 
 def _crit(s):
