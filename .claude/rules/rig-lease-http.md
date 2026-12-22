@@ -66,3 +66,10 @@ once the peer reports "window closed".
 ## Router entry (moved from CLAUDE.md, issue 1552)
 
 - The rig lease = dcontroller's pinned client, sourced as a checked copy (`scripts/rig-live.pin`); several holders at once, ask `rig_lease_atom_holder`; the cam2 marker log; giving a peer a rig window → `.claude/rules/rig-lease-http.md` (auto-loads on its `paths:`)
+
+## The fleet gateway honours the lease (remoteos-mcp#165, 22.12.2026)
+
+A fleet `Call` to strih-snv, stream-snv, strih-pp or stream-pp is refused while ANOTHER project holds that box in the
+lease. A peer working in a window under camera-box's lease is refused too: tell it to give a reason per call
+(`override_rig_lease` in `Call`, or `remoteos-call --override-rig-lease "<reason>"`). camera-box itself never
+overrides a foreign lease: a refused lease means stop.
