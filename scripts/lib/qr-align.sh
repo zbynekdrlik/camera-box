@@ -52,6 +52,10 @@ qr_align_run() {
     echo "::error::[qr-align] no align sources — CAMERA_ALIGN_SET is empty and QR_ALIGN_SOURCES unset" >&2
     return 2
   fi
+  if [ "$sources" = "${sources#*,}" ]; then   # issue 1643: a phase between cameras needs two of them
+    echo "NOTE: [qr-align] one camera in the align set (${sources}) -- nothing to align it with, its pin stays"
+    return 0
+  fi
 
   # #1161 TWO-PHASE reset + audit -> each source's TRUE arrival transport floor, so qr_align_pins.py
   # can pin each FASTER camera ABOVE its floor (a pin below the floor is structurally inert —
