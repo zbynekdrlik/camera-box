@@ -420,14 +420,43 @@ _strih_nic_driver_udev_rule() {
   echo "  udev rule installed -> ${dst} (rules reloaded; applies at the next plug / boot)"
 }
 
+# strih_nic_secure_boot_verdict SYSROOT -> `OFF|...`, `OK|...` or `FAIL|...` (rc 1). With Secure Boot on the
+# kernel loads a DKMS module only when its signing key is enrolled; without it the installed module cannot
+# load and still shadows the in-tree r8152, so the box would boot without its rig NIC (issue 1553). The state
+# is the EFI variable's fifth byte; no variable = no Secure Boot. The key is the first existing one of
+# STRIH_NIC_DRV_MOK_KEYS (Ubuntu's shim key, else dkms's own).
+strih_nic_secure_boot_verdict() {
+  local f="${1:-/sys}/firmware/efi/efivars/SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c" v key="" k said=""
+  [ -e "$f" ] || { printf 'OFF|(nic-secureboot) no Secure Boot on this machine\n'; return 0; }
+  v="$(od -An -tu1 -j4 -N1 "$f" 2>/dev/null | tr -d ' ')" || v=""
+  case "$v" in
+    0) printf 'OFF|(nic-secureboot) Secure Boot is off\n'; return 0 ;;
+    1) ;;
+    *) printf 'FAIL|(nic-secureboot) the Secure Boot state is unreadable (%s)\n' "$f"; return 1 ;;
+  esac
+  for k in ${STRIH_NIC_DRV_MOK_KEYS:-/var/lib/shim-signed/mok/MOK.der /var/lib/dkms/mok.pub}; do
+    [ -e "$k" ] && { key="$k"; break; }
+  done
+  # mokutil exits 1 for an enrolled key: only its text counts
+  [ -z "$key" ] || said="$(LC_ALL=C mokutil --test-key "$key" 2>/dev/null)" || true
+  if [[ "$said" == *"is already enrolled"* ]]; then
+    printf 'OK|(nic-secureboot) Secure Boot is on and the DKMS signing key %s is enrolled\n' "$key"
+    return 0
+  fi
+  printf 'FAIL|(nic-secureboot) Secure Boot is on and the DKMS signing key (%s) is not enrolled: the driver could not load and would shadow the in-tree one -- turn Secure Boot off in the BIOS, or enroll the key\n' "${key:-none exists}"
+  return 1
+}
+
 # strih_nic_driver_apply REPO_ROOT SPEC NIC_DRIVER -> setup-strih step 1b for the box facts SPEC
 # (STRIH_NIC_OOT_DRIVER) + NIC_DRIVER (STRIH_NIC_DRIVER). Idempotent: a NOOP plan changes no driver
 # state. Ends with the planner re-run, which must read NOOP. rc 1 + a stderr line on any failure.
 strih_nic_driver_apply() {
-  local repo="${1:?repo root required}" spec="${2-}" nicdrv="${3-}" k plan loaded ok_k
+  local repo="${1:?repo root required}" spec="${2-}" nicdrv="${3-}" k plan loaded ok_k sb
   strih_nic_driver_spec_check "$spec" "$nicdrv" || return 1
   k="$(strih_nic_driver_kernel)" || return 1
   [ -n "$k" ] || { echo "strih-nic-driver: no running kernel release" >&2; return 1; }
+  sb="$(strih_nic_secure_boot_verdict "${STRIH_NIC_DRV_SYSROOT:-/sys}")" || {
+    echo "strih-nic-driver: ${sb#*|} -- nothing was installed" >&2; return 1; }
   _strih_nic_driver_prereqs "$k" || return 1
   plan="$(strih_nic_driver_live_plan "$spec" "$k")" || return 1
   echo "  ${spec} on ${k}: ${plan}"
@@ -507,7 +536,7 @@ strih_nic_module_verdict() {
     return 1
   fi
   if ! v="$(strih_nic_driver_version_norm "$raw")"; then
-    printf 'FAIL|(nic-driver) %s is not loaded or has no version (the in-tree driver has none and cannot bind the RTL8157) -- setup-strih step 1b + a reboot\n' "$STRIH_NIC_DRV_MODULE"
+    printf 'FAIL|(nic-driver) %s is not loaded or has no version (the in-tree driver has none) -- setup-strih step 1b + a reboot\n' "$STRIH_NIC_DRV_MODULE"
     return 1
   fi
   if [ "$v" = "$STRIH_NIC_DRV_VERSION" ]; then
@@ -850,6 +879,7 @@ strih_nic_grade_rows() {
     strih_nic_driver_spec_check "$spec" "$nicdrv" 2>/dev/null \
       || printf 'FAIL|(nic-driver) STRIH_NIC_OOT_DRIVER %s / STRIH_NIC_DRIVER %s do not match the vendored %s\n' "$spec" "$nicdrv" "$(strih_nic_driver_vendored_spec)"
     strih_nic_module_verdict "$spec" "$(cat "${sysroot}/module/${STRIH_NIC_DRV_MODULE}/version" 2>/dev/null || true)" || true
+    strih_nic_secure_boot_verdict "$sysroot" | grep -v '^OFF|' || true
     k="$(strih_nic_driver_kernel 2>/dev/null || true)"
     if command -v dkms >/dev/null 2>&1; then
       strih_nic_driver_dkms_status | strih_nic_dkms_verdict "$spec" "$k" || true
