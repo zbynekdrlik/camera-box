@@ -1772,6 +1772,11 @@ event_mode_assert() {
   so_json="$(event_stream_output_json "$here" strih "$STRIH_IP" stream "$STREAM_IP")" || so_json="{}"
   echo "    [stream-output] $so_json"
 
+  # --- issue 1565: room for the next service's recording, from the same server ---------------------
+  local space_json
+  space_json="$(event_recording_space_json strih "$STRIH_IP" stream "$STREAM_IP")" || space_json="{}"
+  echo "    [recording-space] $space_json"
+
   # --- assemble the facts JSON + decide -------------------------------------------------------
   jq -n \
     --argjson fleet_paint_process_counts "$paint_json" \
@@ -1786,6 +1791,7 @@ event_mode_assert() {
     --argjson artifacts_existing "$artifacts_json" \
     --argjson jxs_windows "$jxs_json" \
     --argjson stream_output "$so_json" \
+    --argjson recording_space "$space_json" \
     --arg latency_detail "$latency_detail" \
     '{
       fleet_paint_process_counts: $fleet_paint_process_counts,
@@ -1800,6 +1806,7 @@ event_mode_assert() {
       artifacts_existing: $artifacts_existing,
       jxs_windows: $jxs_windows,
       stream_output: $stream_output,
+      recording_space: $recording_space,
       details: {latency_calibrated: $latency_detail}
     }' > "$facts_json"
 

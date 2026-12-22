@@ -271,7 +271,7 @@ def test_the_free_space_facet_reads_both_boxes_and_an_unread_one_is_null():
     srv = HTTPServer(("127.0.0.1", 0), Stats)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     try:
-        r = _lib('event_recording_space_json strih 127.0.0.1 gone 192.0.2.1\n', "-", port=srv.server_port)
+        r = _lib('event_recording_space_json strih 127.0.0.1 gone 192.0.2.1\n', port=str(srv.server_port))
     finally:
         srv.shutdown()
         srv.server_close()
