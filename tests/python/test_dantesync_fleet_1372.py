@@ -342,10 +342,13 @@ def _run_drift(tmp_path, stub, *args, **env):
 
 
 def test_orchestrator_reports_the_live_audio_drift(tmp_path):
-    # issue 1487: the only audio row left is alex-nb, which dsync grades; an empty DSYNC_GRADED_NODES
-    # grades it here again, against the live mbc capture (the audio template is unchanged).
+    # issue 1487: alex-nb is graded by dsync; an empty DSYNC_GRADED_NODES grades it here again, against the live
+    # mbc capture. resolume-snv is an audio row too (dstack#633): pinned to its Dante card, it matches.
+    dante = json.loads((_FIX / "stream-snv.json").read_text())
+    dante["system"].update({"gm_allowlist": ["10.77.7.10"], "interface": "Dante70"})
+    (tmp_path / "resolume.json").write_text(json.dumps(dante))
     stub = _fetch_stub(tmp_path, {"alex-nb": "mbc.json", "stream-snv": "stream-snv.json",
-                                  "resolume-snv": "stream-snv.json", "strih-snv": "strih-snv.json"})
+                                  "resolume-snv": tmp_path / "resolume.json", "strih-snv": "strih-snv.json"})
     r = _run_drift(tmp_path, stub, OBS_FLEET_HOME="strih-snv stream-snv resolume-snv alex-nb", DSYNC_GRADED_NODES="")
     assert r.returncode == 20, r.stdout + r.stderr
     assert "node=alex-nb role=audio verdict=DRIFT" in r.stdout

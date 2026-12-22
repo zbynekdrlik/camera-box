@@ -64,6 +64,12 @@ storm the rig boxes + mbc already cured by enabling `phase_slew`.
   (`resolume=newlevel@<ip>`); `dantesync_skip_away_traveling` SKIPS a traveling box that is away
   (`obs_fleet_is_home` false) from a roll instead of failing it — so a fleet roll may always list it.
 
+## Pinned to the Dante card (dstack#633, 22.12.2026)
+
+`system.interface` = `Dante70` and `gm_allowlist` = `["10.77.7.10"]`, always BOTH: with `video-clock.lan` (the
+grandmaster's LAN address) the pinned node refuses the same grandmaster and never locks. Role `audio` in
+`scripts/lib/dantesync-fleet.sh`; as `video` the clock watchdog reads NO_CLOCK `wrong_gm` on a healthy PC.
+
 ## SUPERVISOR RUNBOOK (the on-box flip — run only when the box is HOME + its identity is CONFIRMED)
 
 resolume.lan is a DHCP reservation at SNV (since 22.12.2026) and a venue lease elsewhere. ALWAYS
