@@ -72,7 +72,10 @@ STRIH_HOUSEKEEPING_HEADER="# camera-box issue 1425: housekeeping off the OBS CPU
 STRIH_HOUSEKEEPING_NICE=10
 # The units placed on the housekeeping CPUs: <scope>:<unit>.
 # issue 1637: the Satellite watch is a oneshot, a new python3 every 30 s (0.3-0.5 s, on an OBS core before).
-STRIH_HOUSEKEEPING_UNITS=(system:rustdesk.service user:strih-display-watch.service user:strih-satellite-watch.service)
+# issue 1425: the two IRQ placement oneshots start ~100 short processes; unpinned they ran on the CPUs that serve
+# the camera queues, and two card losses (22.12.2026) fell inside a check.
+STRIH_HOUSEKEEPING_UNITS=(system:rustdesk.service user:strih-display-watch.service user:strih-satellite-watch.service
+  system:strih-nic-irq-rebalance-check.service system:strih-nic-irq-rebalance.service)
 
 strih_housekeeping_conf_path() { printf '%s/etc/strih-housekeeping-cpus.conf\n' "${STRIH_HOUSEKEEPING_ROOT:-}"; }
 strih_housekeeping_sysctl_path() { printf '%s/etc/sysctl.d/60-strih-housekeeping.conf\n' "${STRIH_HOUSEKEEPING_ROOT:-}"; }
@@ -1143,6 +1146,9 @@ strih_housekeeping_grade_report() {
   strih_housekeeping_rustdesk_hold_row
   _strih_housekeeping_unit_row user strih-display-watch.service "$user" "$task" "$home" strih-display-watch.service 1
   _strih_housekeeping_unit_row user strih-satellite-watch.service "$user" "$task" "$home" strih-satellite-watch.service oneshot
+  local irqu; for irqu in "${STRIH_HOUSEKEEPING_REBALANCE}-check.service" "${STRIH_HOUSEKEEPING_REBALANCE}.service"; do
+    _strih_housekeeping_unit_row system "$irqu" "$user" "$task" "$home" "$irqu" oneshot
+  done
   _strih_housekeeping_unit_row user strih-obs.service "$user" "$task" "$home" launcher 0
   # issue 1637: the E-cores where the box has them, else the OBS mask (strih_program_audio_cpus)
   if declare -F strih_program_audio_ecores >/dev/null; then iso="$(strih_program_audio_ecores "${STRIH_HOUSEKEEPING_SYS:-/sys}")${iso:+|$iso}"; iso="${iso#|}"; iso="${iso%%|*}"; fi
