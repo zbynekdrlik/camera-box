@@ -42,3 +42,56 @@ def test_the_satellite_watch_runs_on_the_task_cpu():
     r = subprocess.run(["bash", "-c", f'. "{HOUSEKEEPING}"; printf "%s\\n" "${{STRIH_HOUSEKEEPING_UNITS[@]}}"'],
                        capture_output=True, text=True, timeout=30)
     assert "user:strih-satellite-watch.service" in r.stdout.splitlines(), r.stdout + r.stderr
+
+
+# --- the sampler runs on the stream box, on its E-cores (A/B 22.12.2026: 41 of 49 windows with a late camera
+# frame while it ran on strih-snv, 0 of 49 while it was stopped) ---------------------------------------------
+
+BOXES = REPO / "scripts" / "strih-boxes"
+
+
+def _lib(script, **env):
+    pre = f'. "{REPO}/scripts/lib/strih-box-facts.sh"; . "{HOUSEKEEPING}"; . "{REPO}/scripts/lib/strih-provision.sh"; '
+    return subprocess.run(["bash", "-c", pre + script], capture_output=True, text=True, timeout=60,
+                          env={"PATH": "/usr/bin:/bin:/usr/sbin", "HOME": str(pathlib.Path.home()), **env})
+
+
+def test_only_the_stream_box_runs_the_sampler():
+    on = [f.stem for f in sorted(BOXES.glob("*.env")) if "\nSTRIH_PROGRAM_AUDIO_SAMPLER=on\n" in f.read_text()]
+    assert on == ["stream-snv"]
+
+
+def test_the_sampler_takes_the_e_cores_of_a_housekeeping_box(tmp_path):
+    (tmp_path / "devices" / "cpu_atom").mkdir(parents=True)
+    (tmp_path / "devices" / "cpu_atom" / "cpus").write_text("12-19\n")
+    (tmp_path / "iso").write_text("2-11\n")
+    r = _lib("strih_box_load stream-snv; strih_program_audio_cpus", STRIH_PROGRAM_AUDIO_SYSFS=str(tmp_path),
+             STRIH_PROGRAM_AUDIO_ISOLATED_CONF=str(tmp_path / "iso"))
+    assert (r.returncode, r.stdout) == (0, "12-19"), r.stderr
+
+
+def test_every_reader_asks_the_stream_box():
+    import sys
+    sys.path.insert(0, str(REPO / "scripts"))
+    import obs_fleet_table
+    import program_audio_guard
+    assert program_audio_guard.SAMPLER_BOX == "stream-snv"
+    assert program_audio_guard.default_url() == f"http://{obs_fleet_table.fleet_host('stream-snv')}:8891/program-audio.json"
+    mode = (REPO / "scripts" / "rig-mode.sh").read_text()
+    for m in ("test", "event"):
+        assert f'program_audio_mode_apply {m} "$STREAM_IP"' in mode
+    assert "$(obs_fleet_host stream-snv):8891/" in (REPO / "scripts" / "measurement-audio-alert-watchdog.sh").read_text()
+
+
+def test_a_box_that_no_longer_runs_the_sampler_gets_its_unit_removed(tmp_path):
+    unit = tmp_path / ".config" / "systemd" / "user" / "program-audio-sampler.service"
+    unit.parent.mkdir(parents=True)
+    unit.write_text("[Service]\n")
+    marker = tmp_path / ".config" / "camera-box" / "program-audio-sampler.test-mode"
+    marker.parent.mkdir(parents=True)
+    marker.write_text("")
+    r = _lib('strih_session_apps_user_systemctl() { echo "CALL $*"; }; strih_program_audio_retire "$H" op; '
+             'strih_program_audio_retire "$H" op', H=str(tmp_path))
+    assert r.returncode == 0, r.stderr
+    assert "CALL op disable --now program-audio-sampler.service" in r.stdout and r.stdout.count("disable") == 1
+    assert not unit.exists() and not marker.exists()
