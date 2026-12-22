@@ -297,6 +297,7 @@ def test_main_creates_every_receiver_through_the_pin(monkeypatch, tmp_path):
     monkeypatch.setattr(pcg, "HomeProbe", _Probe)
     for k in (pcg.CG_SOURCES_ENV, pcg.CG_BOX_ENV, "OBS_FLEET_IDENTITY"):
         monkeypatch.delenv(k, raising=False)
+    monkeypatch.setenv(pcg.CG_SOURCES_ENV, f"{SP}|{CGOBS}")   # two sources: every receiver is pinned
     monkeypatch.setattr(pas, "run", lambda receiver, serve_dir, **kw: None)
     assert pas.main(["--serve-dir", str(tmp_path / "serve"), "--source", "STREAM-SNV (stream)",
                      "--http-port", "0"]) == 0

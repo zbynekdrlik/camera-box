@@ -59,8 +59,10 @@ fn run_sourced(body: &str) -> String {
 
 /// Run the script as a subprocess; return (exit_code, stdout, stderr).
 fn run_script(args: &[&str]) -> (i32, String, String) {
+    // issue 1647: resolume-snv's own OBS is retired; the tests drive the Windows path of a box with one
     let out = Command::new(script())
         .args(args)
+        .env("OBS_FLEET_NO_OBS", "")
         .current_dir(manifest_dir())
         .env("OBS_FLEET", win_stream_fleet())
         .output()

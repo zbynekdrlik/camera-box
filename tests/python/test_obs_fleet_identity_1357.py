@@ -13,6 +13,7 @@ and nothing is copied. Every reader gets it; win-baseline-check, obs-session and
 Offline: the identity seam `OBS_FLEET_IDENTITY_CMD`, `OBS_FLEET_HOME`, a fake `sshpass` for the
 default reader, the win-baseline `WIN_BASELINE_FETCH_CMD` seam and the obs-liveness echo probe.
 """
+import pytest
 import os
 import pathlib
 import subprocess
@@ -29,6 +30,12 @@ FIX = pathlib.Path(__file__).resolve().parent / "fixtures" / "win_baseline_1357"
 STRIP = ("OBS_FLEET", "OBS_FLEET_HOME", "OBS_FLEET_IDENTITY", "OBS_FLEET_IDENTITY_CMD",
          "OBS_SESSION_WATCHDOG_BOXES", "STRIH_SNV_HOST", "STREAM_SNV_HOST", "RESOLUME_SNV_HOST",
          "WIN_BASELINE_FETCH_CMD")
+
+@pytest.fixture(autouse=True)
+def _the_windows_path_of_a_box_with_an_obs(monkeypatch):
+    """issue 1647: resolume-snv's own OBS is retired; these tests drive the Windows path every box with
+    an OBS (resolume-pp, grading-pp) still takes, so they switch that fact off."""
+    monkeypatch.setenv("OBS_FLEET_NO_OBS", "")
 
 
 def _env(**extra):

@@ -24,8 +24,9 @@ def test_obs_fleet_audio_mixer_facet_is_every_obs_box_that_mixes_audio():
     assert r.returncode == 0, r.stderr
     # issue 1441: the PP Linux OBS boxes are watched too (traveling rows, polled while home)
     assert r.stdout == "strih-snv stream-snv resolume-snv strih-pp stream-pp"
+    # issue 1647: resolume-snv has no OBS any more, so the roster leaves it out
     r = _bash(f'. "{_SCRIPTS}/lib/obs-fleet.sh"; obs_fleet_boxes audio-mixer')
-    assert r.stdout == f"strih-snv|{STRIH} stream-snv|{STREAM} resolume-snv|resolume.lan strih-pp|strih-pp.remote.lan stream-pp|stream-pp.remote.lan"
+    assert r.stdout == f"strih-snv|{STRIH} stream-snv|{STREAM} strih-pp|strih-pp.remote.lan stream-pp|stream-pp.remote.lan"
 
 
 def test_obs_fleet_unknown_facet_message_names_audio_mixer():

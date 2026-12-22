@@ -72,10 +72,10 @@ def test_the_cg_sources_come_from_the_fleet_identity_and_the_one_output_list(mon
     monkeypatch.delenv(pcg.CG_SOURCES_ENV, raising=False)
     monkeypatch.delenv("OBS_FLEET_IDENTITY", raising=False)
     assert pcg.CG_BOX_DEFAULT == "resolume-snv"
-    assert pcg.CG_NDI_OUTPUTS == ("SP-program", "cg-obs")
-    assert pcg.cg_sources("resolume-snv") == [SP, CGOBS]
+    assert pcg.CG_NDI_OUTPUTS == ("SP-program",)   # issue 1647: the cg OBS is retired
+    assert pcg.cg_sources("resolume-snv") == [SP]
     # an old fleet name reaches the renamed row (issue 1414 aliases)
-    assert pcg.cg_sources("resolume") == [SP, CGOBS]
+    assert pcg.cg_sources("resolume") == [SP]
 
 
 def test_a_cg_box_without_a_declared_computer_name_fails_loud(monkeypatch):

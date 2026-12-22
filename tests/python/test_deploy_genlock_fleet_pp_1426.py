@@ -43,7 +43,8 @@ DATE_RE = re.compile(r"^#   \d{4}-\d{2}-\d{2}T[^\t]*\t", re.M)
 
 
 def _env(extra=None, home="/home/newlevel"):
-    env = {"PATH": os.environ["PATH"], "HOME": home, "LC_ALL": "C.UTF-8"}
+    env = {"PATH": os.environ["PATH"], "HOME": home, "LC_ALL": "C.UTF-8",
+           "OBS_FLEET_NO_OBS": ""}   # issue 1647: the Windows path, driven on a box that has an OBS
     env.update(extra or {})
     return env
 

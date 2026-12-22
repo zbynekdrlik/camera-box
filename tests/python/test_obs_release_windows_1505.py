@@ -8,6 +8,7 @@ tree, the required files and the markers naming the pinned tag + commit. No fall
 removes DEST. The deploy planner stages THAT tree for a Windows box instead of the anchor run's
 windows-genlock artifact. A fake release is served from file://, so nothing reaches GitHub.
 """
+import pytest
 import hashlib
 import json
 import os
@@ -21,6 +22,12 @@ DEPLOY = REPO / "scripts" / "deploy-genlock-fleet.sh"
 TAG = "v9.9.7"
 COMMIT = "abc1505"
 ZIP = f"obs-windows-x64-{TAG}.zip"
+
+@pytest.fixture(autouse=True)
+def _the_windows_path_of_a_box_with_an_obs(monkeypatch):
+    """issue 1647: resolume-snv's own OBS is retired; these tests drive the Windows path every box with
+    an OBS (resolume-pp, grading-pp) still takes, so they switch that fact off."""
+    monkeypatch.setenv("OBS_FLEET_NO_OBS", "")
 
 
 def _sha(p):
