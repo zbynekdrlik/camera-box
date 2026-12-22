@@ -18,7 +18,6 @@ from pathlib import Path
 
 import pytest
 # issue 1584: stream-snv's address is read from its fact (the SNV renumber), never typed here.
-from snv_facts_1584 import STREAM_SNV  # noqa: E402
 
 REPO = Path(__file__).resolve().parent.parent.parent
 SCRIPTS = REPO / "scripts"
@@ -190,10 +189,10 @@ def test_the_grant_text_names_the_obs_threads_1637():
 def test_the_render_writes_the_send_keys_and_fifo_stays_off(tmp_path):
     f = tmp_path / "jxs-output.json"
     f.write_text('{"send_fifo_prio": 50, "jxs_pace_mbps": 0}')
-    out = json.loads(_bash(f'strih_jxs_output_render "$1" {STREAM_SNV}:7100 100 "" "" 800 64 -5 3', f).stdout)
+    out = json.loads(_bash(f'strih_jxs_output_render "$1" stream-snv.lan:7100 100 "" "" 800 64 -5 3', f).stdout)
     assert (out["send_nice"], out["send_slice_100us"], out["send_fifo_prio"]) == (-5, 3, 0), out
     # without the facts (the stream role, an old caller) the keys stay as they are; disable never writes them
-    out = json.loads(_bash(f'strih_jxs_output_render "$1" {STREAM_SNV}:7100 100', f).stdout)
+    out = json.loads(_bash(f'strih_jxs_output_render "$1" stream-snv.lan:7100 100', f).stdout)
     assert "send_nice" not in out and out["send_fifo_prio"] == 50
     out = json.loads(_bash('strih_jxs_output_render "$1" none 0 disable "" "" "" -5 3', f).stdout)
     assert "send_nice" not in out and out["send_fifo_prio"] == 50
@@ -220,7 +219,7 @@ def _proc(tmp_path, nice_limit=25, threads=((7001, "jxs-send", 0, 115, 300000), 
 def _rows(tmp_path, file_keys=(-5, 3, 0), grant=True, proc=None, pid="555", fn="strih_jxs_send_sched_rows",
           box="strih-snv"):
     f = tmp_path / "jxs-output.json"
-    d = {"enabled": True, "jxs_target": f"{STREAM_SNV}:7100", "jxs_stream_id": 100}
+    d = {"enabled": True, "jxs_target": f"stream-snv.lan:7100", "jxs_stream_id": 100}
     if file_keys is not None:
         d.update(zip(("send_nice", "send_slice_100us", "send_fifo_prio"), file_keys))
     f.write_text(json.dumps(d))

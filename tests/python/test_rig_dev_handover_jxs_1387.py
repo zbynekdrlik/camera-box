@@ -98,7 +98,7 @@ def _out(t, frames):
 STRIH_ROWS = ("PASS (jxs-inputs) 'JXS cam2 src': UDP 7002, camera 2, pin 36 ms\n"
               "NOTE (jxs-place) 'JXS cam2 src' is shown in: Cam 2 (report-only, the scenes are the operator's)\n"
               "PASS (jxs-inputs) 'JXS cam5 src': UDP 7000, camera 5, pin 36 ms\n"
-              f"PASS (jxs-output-live) 'camera-box JPEG XS program' running: the program to {STREAM}:7100 "
+              f"PASS (jxs-output-live) 'camera-box JPEG XS program' running: the program to stream-snv.lan:7100 "
               "(stream id 100)\n")
 STREAM_ROWS = "PASS (jxs-inputs) 'JXS PGM src': UDP 7100, camera 100, pin 1054 ms\n"
 LIVE_OK = json.dumps({
@@ -177,7 +177,7 @@ def test_a_shown_ndi_input_beside_another_input_fault_gets_both_advices_1553():
 
 def test_a_stopped_program_output_is_forgot_by_owner():
     strih = STRIH_ROWS.replace(
-        f"PASS (jxs-output-live) 'camera-box JPEG XS program' running: the program to {STREAM}:7100 (stream id 100)",
+        f"PASS (jxs-output-live) 'camera-box JPEG XS program' running: the program to stream-snv.lan:7100 (stream id 100)",
         "FAIL (jxs-output-live) 'camera-box JPEG XS program' is not running -- the program is not on the JPEG XS "
         "link; restart OBS (it starts from jxs-output.json) or StartOutput (issue 1387)")
     e = _decide(strih, STREAM_ROWS, LIVE_OK)
@@ -280,7 +280,7 @@ def test_the_lib_runs_the_verifier_against_the_facts_render_with_the_program_out
     assert _rows(tmp_path, here, SNV_STREAM, "stream") == STREAM_ROWS
     strih_call, stream_call = [json.loads(line) for line in log.read_text().splitlines()]
     assert "--verify" in strih_call and strih_call[strih_call.index("--host") + 1] == SNV_STRIH
-    assert strih_call[strih_call.index("--output-target") + 1] == f"{STREAM}:7100"
+    assert strih_call[strih_call.index("--output-target") + 1] == f"stream-snv.lan:7100"
     manifest = json.loads(pathlib.Path(strih_call[strih_call.index("--manifest") + 1]).read_text())
     assert [i["name"] for i in manifest["inputs"]] == ["JXS cam2 src", "JXS cam3 src", "JXS cam5 src"]
     assert "--output-target" not in stream_call and "--bootstrap" not in stream_call

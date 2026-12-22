@@ -18,7 +18,7 @@
 #     * on the strih role, upserts ~/.config/obs-studio/plugin_config/distroav/jxs-output.json (the
 #       ONLY persistent store of the program output, vendor/distroav/src/jxs-output.cpp): enabled +
 #       jxs_target = the VENUE's stream box (the stream-role fact file of this box's STRIH_VENUE: its
-#       STRIH_IP + STRIH_JXS_PROGRAM_PORT) + jxs_stream_id; the operator's bpp / cores / pace keys are
+#       name (SNV) or STRIH_IP (PP) + STRIH_JXS_PROGRAM_PORT) + jxs_stream_id; the operator's bpp / cores / pace keys are
 #       kept. A venue whose stream box declares no program port gets an enabled file DISABLED (every
 #       other key kept), anything else left alone. setup runs as root in the user's tree: a symlinked
 #       file is refused, the reads are O_NOFOLLOW, an unparseable file is moved aside (mv -T).
@@ -117,8 +117,8 @@ strih_jxs_seed_manifest_json() {
   printf '{"issue": 1387, "inputs": [%s]}\n' "$ents"
 }
 
-# strih_jxs_program_target [pin] -> where the loaded STRIH box sends its JPEG XS program: `<STRIH_IP>:<port>` of
-# the ONE stream-role fact file of the same STRIH_VENUE that declares STRIH_JXS_PROGRAM_PORT, or `none`
+# strih_jxs_program_target [pin] -> where the loaded STRIH box sends its JPEG XS program: `<box>.lan:<port>` at SNV,
+# `<STRIH_IP>:<port>` at PP, of the ONE stream-role fact file of the same STRIH_VENUE that declares STRIH_JXS_PROGRAM_PORT, or `none`
 # (the stream role; a venue with no stream box, or one that declares none). With `pin` (issue 1553): that
 # stream box's STRIH_JXS_PROGRAM_PIN_MS instead; with `resend`: its STRIH_JXS_PROGRAM_RESEND switch (both
 # `none` where the target is none). rc 1 + a stderr line for
@@ -154,7 +154,12 @@ strih_jxs_program_target() {
       hits="${hits:+${hits} }${f##*/}"
       case "${fport:-none}" in
         none) target=none pin=none resend=none ;;
-        *) target="${fip}:${fport}" pin="${fpin:-none}" resend="${fresend:-none}" ;;
+        *)
+          # issue 1584 (owner 22.12.2026: names, not typed addresses): the SNV router serves <box>.lan for every
+          # fixed box, the sender resolves it at each start and its retry covers a router that is not up yet.
+          # PP keeps the address: its router (admin Marcel) serves no such names.
+          case "$fvenue" in snv) fhost="${f##*/}" fhost="${fhost%.env}.lan" ;; *) fhost="$fip" ;; esac
+          target="${fhost}:${fport}" pin="${fpin:-none}" resend="${fresend:-none}" ;;
       esac
     done
     case "$hits" in

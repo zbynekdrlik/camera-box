@@ -17,7 +17,6 @@ from pathlib import Path
 
 import pytest
 # issue 1584: stream-snv's address is read from its fact (the SNV renumber), never typed here.
-from snv_facts_1584 import STREAM_SNV  # noqa: E402
 
 REPO = Path(__file__).resolve().parent.parent.parent
 SCRIPTS = REPO / "scripts"
@@ -30,7 +29,7 @@ VERIFY = SCRIPTS / "verify-strih.sh"
 START = SCRIPTS / "strih-obs-start.sh"
 OUT_DECIDE = REPO / "vendor" / "distroav" / "src" / "jxs-output-decide.h"
 SRC_DECIDE = REPO / "vendor" / "distroav" / "src" / "jxs-source-decide.h"
-LIVE_OUTPUT = (f'{{"enabled": true, "jxs_target": "{STREAM_SNV}:7100", "jxs_stream_id": 100, "jxs_bpp_min": 0, '
+LIVE_OUTPUT = (f'{{"enabled": true, "jxs_target": "stream-snv.lan:7100", "jxs_stream_id": 100, "jxs_bpp_min": 0, '
                '"jxs_bpp_max": 0, "jxs_cores": "", "jxs_pace_mbps": 0}\n')  # strih-snv, 31.10.2026, 147 bytes
 # issue 1553: step 6 adds the program link's resend reserve (stream-snv's pin 893 - one frame - 60 ms = 800)
 RESEND_OUTPUT = LIVE_OUTPUT.replace('"jxs_pace_mbps": 0}', '"jxs_pace_mbps": 0, "resend_hold_ms": 800, '
@@ -289,7 +288,7 @@ def test_a_venue_that_declares_no_jpeg_xs_declares_nothing(tmp_path):
 
 def test_the_program_target_is_the_venues_stream_box():
     r = _bash('for b in strih-snv stream-snv strih-pp stream-pp; do strih_box_load "$b"; strih_jxs_program_target; done')
-    assert r.stdout.splitlines() == [f"{STREAM_SNV}:7100", "none", "10.77.8.204:7100", "none"], r.stderr
+    assert r.stdout.splitlines() == [f"stream-snv.lan:7100", "none", "10.77.8.204:7100", "none"], r.stderr
     assert _fact("stream-pp", "STRIH_IP") == "10.77.8.204"
 
 
@@ -312,15 +311,15 @@ def test_two_stream_boxes_in_one_venue_refuse(tmp_path):
 def test_the_render_of_the_live_file_is_the_live_file(tmp_path):
     f = tmp_path / "jxs-output.json"
     f.write_text(LIVE_OUTPUT)
-    r = _bash(f'strih_jxs_output_render "$1" {STREAM_SNV}:7100 100', f)
+    r = _bash(f'strih_jxs_output_render "$1" stream-snv.lan:7100 100', f)
     assert r.stdout == LIVE_OUTPUT
 
 
 def test_the_render_keeps_the_operators_keys_and_refuses_garbage(tmp_path):
     f = tmp_path / "jxs-output.json"
     f.write_text('{"jxs_pace_mbps": 900, "jxs_bpp_max": 6, "enabled": false, "x": 1}')
-    out = json.loads(_bash(f'strih_jxs_output_render "$1" {STREAM_SNV}:7100 100', f).stdout)
-    assert out == {"enabled": True, "jxs_target": f"{STREAM_SNV}:7100", "jxs_stream_id": 100, "jxs_bpp_min": 0,
+    out = json.loads(_bash(f'strih_jxs_output_render "$1" stream-snv.lan:7100 100', f).stdout)
+    assert out == {"enabled": True, "jxs_target": f"stream-snv.lan:7100", "jxs_stream_id": 100, "jxs_bpp_min": 0,
                    "jxs_bpp_max": 6, "jxs_cores": "", "jxs_pace_mbps": 900, "x": 1}
     f.write_text("[]")
     assert _bash('strih_jxs_output_render "$1" t 100', f).returncode == 3
@@ -421,7 +420,7 @@ def test_step6_disables_a_hand_enabled_output_where_the_venue_declares_none(tmp_
     r, home = _provision(tmp_path, "strih-pp", ndi)
     assert r.returncode == 0, r.stderr
     d = json.loads(out.read_text())
-    assert d["enabled"] is False and d["jxs_target"] == f"{STREAM_SNV}:7100" and d["jxs_pace_mbps"] == 0
+    assert d["enabled"] is False and d["jxs_target"] == f"stream-snv.lan:7100" and d["jxs_pace_mbps"] == 0
     r = _verify(tmp_path, "strih-pp", home, env=ndi)
     assert "FAIL" not in r.stdout, r.stdout
     # a disabled file is left alone
@@ -459,18 +458,18 @@ def test_verify_passes_a_provisioned_strih_with_obs_down(tmp_path):
     lines = r.stdout.splitlines()
     assert lines[0].startswith("PASS (jxs-seed)")
     assert lines[1].startswith("NOTE (jxs-inputs) OBS WebSocket 127.0.0.1:")
-    assert lines[2].startswith("PASS (jxs-output)") and f"{STREAM_SNV}:7100" in lines[2]
+    assert lines[2].startswith("PASS (jxs-output)") and f"stream-snv.lan:7100" in lines[2]
 
 
 def test_verify_fails_a_hand_state_strih(tmp_path):
     home = tmp_path / "home"
     out = home / ".config/obs-studio/plugin_config/distroav/jxs-output.json"
     out.parent.mkdir(parents=True)
-    out.write_text(LIVE_OUTPUT.replace(f"{STREAM_SNV}:7100", f"{STREAM_SNV}:7101"))
+    out.write_text(LIVE_OUTPUT.replace(f"stream-snv.lan:7100", f"stream-snv.lan:7101"))
     r = _verify(tmp_path, "strih-snv", home)
     fails = [ln for ln in r.stdout.splitlines() if ln.startswith("FAIL")]
     assert any("(jxs-seed)" in ln and "missing or differs" in ln for ln in fails), r.stdout
-    assert any("(jxs-output)" in ln and f"{STREAM_SNV}:7101" in ln for ln in fails), r.stdout
+    assert any("(jxs-output)" in ln and f"stream-snv.lan:7101" in ln for ln in fails), r.stdout
 
 
 def test_verify_fails_a_stale_installed_manifest(tmp_path):
@@ -549,7 +548,7 @@ def test_the_launcher_runs_the_jxs_seed_after_the_scene_seed_only_with_a_manifes
 def test_the_render_puts_the_given_cores_over_the_operators_and_disable_keeps_them(tmp_path):
     f = tmp_path / "jxs-output.json"
     f.write_text(LIVE_OUTPUT.replace('"jxs_cores": ""', '"jxs_cores": "2-14"'))
-    out = json.loads(_bash(f'strih_jxs_output_render "$1" {STREAM_SNV}:7100 100 "" 4-15', f).stdout)
+    out = json.loads(_bash(f'strih_jxs_output_render "$1" stream-snv.lan:7100 100 "" 4-15', f).stdout)
     assert out["jxs_cores"] == "4-15", out
     out = json.loads(_bash('strih_jxs_output_render "$1" none 0 disable 4-15', f).stdout)
     assert out["jxs_cores"] == "2-14" and out["enabled"] is False, out

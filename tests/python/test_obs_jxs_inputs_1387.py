@@ -14,7 +14,6 @@ from pathlib import Path
 
 import pytest
 # issue 1584: stream-snv's address is read from its fact (the SNV renumber), never typed here.
-from snv_facts_1584 import STREAM_SNV  # noqa: E402
 
 REPO = Path(__file__).resolve().parent.parent.parent
 MOD_PATH = REPO / "scripts" / "obs_jxs_inputs.py"
@@ -237,17 +236,17 @@ def test_nothing_is_written_while_obs_streams_or_records():
 # --- the running program output (strih) ------------------------------------------------------------------
 
 def test_output_rows_grade_the_running_output():
-    good = {"jxs_target": f"{STREAM_SNV}:7100", "jxs_stream_id": 100, "jxs_pace_mbps": 0}
+    good = {"jxs_target": f"stream-snv.lan:7100", "jxs_stream_id": 100, "jxs_pace_mbps": 0}
     cases = [
         (None, "FAIL", "has no output"),
         ((False, good), "FAIL", "is not running"),
-        ((True, dict(good, jxs_target=f"{STREAM_SNV}:7101")), "FAIL", f"runs to {STREAM_SNV}:7101"),
+        ((True, dict(good, jxs_target=f"stream-snv.lan:7101")), "FAIL", f"runs to stream-snv.lan:7101"),
         ((True, dict(good, jxs_stream_id=5)), "FAIL", "stream id 5"),
-        ((True, good), "PASS", f"running: the program to {STREAM_SNV}:7100 (stream id 100)"),
+        ((True, good), "PASS", f"running: the program to stream-snv.lan:7100 (stream id 100)"),
     ]
     for output, level, text in cases:
         obs = FakeObs(output=output)
-        (row,) = oji.output_rows(obs.rpc, f"{STREAM_SNV}:7100", 100)
+        (row,) = oji.output_rows(obs.rpc, f"stream-snv.lan:7100", 100)
         assert row[0] == level and text in row[1], (output, row)
         assert obs.writes() == []
 
@@ -317,7 +316,7 @@ def test_cli_with_obs_down_notes_verify_and_fails_bootstrap(tmp_path, capsys):
     assert oji.main(["--bootstrap", "--manifest", str(m), "--port", port]) == 1
     # a strih with no input manifest still grades its program output (it tries to connect)
     assert oji.main(["--verify", "--manifest", str(tmp_path / "absent"), "--port", port,
-                     "--output-target", f"{STREAM_SNV}:7100", "--output-stream-id", "100"]) == 0
+                     "--output-target", f"stream-snv.lan:7100", "--output-stream-id", "100"]) == 0
     out = capsys.readouterr().out.splitlines()
     assert out[0].startswith("NOTE (jxs-inputs) this box declares no JPEG XS input")
     assert out[1].startswith("NOTE (jxs-inputs) OBS WebSocket")
@@ -325,7 +324,7 @@ def test_cli_with_obs_down_notes_verify_and_fails_bootstrap(tmp_path, capsys):
 
 def test_cli_output_target_needs_its_stream_id(tmp_path):
     with pytest.raises(SystemExit):
-        oji.main(["--verify", "--manifest", str(tmp_path / "x"), "--output-target", f"{STREAM_SNV}:7100"])
+        oji.main(["--verify", "--manifest", str(tmp_path / "x"), "--output-target", f"stream-snv.lan:7100"])
 
 
 # --- pinned to the shipped DistroAV source --------------------------------------------------------------

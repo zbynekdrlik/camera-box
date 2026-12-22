@@ -382,7 +382,7 @@ def test_the_jpeg_xs_step_grades_both_boxes_against_the_facts_and_measures_repor
     assert "RC=" not in r.stdout, r.stdout + r.stderr
     strih_call = json.loads(calls[0].split(" ", 1)[1])
     stream_call = json.loads(calls[1].split(" ", 1)[1])
-    target = f"{_fact('stream-snv', 'STRIH_IP')}:{_fact('stream-snv', 'STRIH_JXS_PROGRAM_PORT')}"
+    target = f"stream-snv.lan:{_fact('stream-snv', 'STRIH_JXS_PROGRAM_PORT')}"
     assert strih_call[strih_call.index("--output-target") + 1] == target
     assert strih_call[strih_call.index("--output-stream-id") + 1] == "100"
     assert "--output-target" not in stream_call
