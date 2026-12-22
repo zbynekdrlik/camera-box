@@ -103,9 +103,9 @@ STRIH_ROWS = ("PASS (jxs-inputs) 'JXS cam2 src': UDP 7002, camera 2, pin 36 ms\n
 STREAM_ROWS = "PASS (jxs-inputs) 'JXS PGM src': UDP 7100, camera 100, pin 1054 ms\n"
 LIVE_OK = json.dumps({
     "strih": {"head": "13:30:10.559", "lines": [_src("13:30:05.000", "JXS cam2 src", 150),
-                                                _src("13:30:05.050", "JXS cam3 src", 150),
                                                 _src("13:30:05.100", "JXS cam5 src", 150),
-                                                _out("13:30:06.000", 150)]},
+                                                _out("13:30:06.000", 150),
+                                                _src("13:30:05.050", "JXS cam3 src", 150)]},
     "stream": {"head": "13:30:09.000", "lines": [_src("13:30:05.000", "JXS PGM src", 150)]},
 })
 NONE_ROW = "NONE (jxs) strih 192.0.2.10: no fact file names this box -- it declares no JPEG XS input\n"
