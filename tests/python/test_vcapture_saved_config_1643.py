@@ -143,6 +143,24 @@ def test_the_resend_is_graded_against_the_config_that_runs():
     assert _verdict("JXS_CONFIG=saved none none 0", "__NOLINE__") == "ok"
 
 
+def test_a_saved_target_other_than_the_declared_one_is_a_warning():
+    other = 'cambox_jxs_saved_other "$1" strih.lan:7003 strih-snv'
+    assert _run(other, "JXS_CONFIG=drop-in") == ""
+    assert _run(other, "JXS_CONFIG=saved 10.77.9.22:7003 strih-snv 70") == ""
+    assert "sends JPEG XS nowhere" in _run(other, "JXS_CONFIG=saved none none 0")
+    for saved in ("10.76.9.22:7003 strih-pp 70", "10.77.9.22:7005 strih-snv 70"):
+        assert f"{saved.split()[0]}" in _run(other, f"JXS_CONFIG=saved {saved}")
+    assert "10.77.9.22:7003" in _run('cambox_jxs_saved_other "$1" none none', "JXS_CONFIG=saved 10.77.9.22:7003 strih-snv 70")
+    verify = (REPO / "scripts" / "verify-device.sh").read_text()
+    assert verify.count('cambox_jxs_saved_other "$JXS_BLOCK" "$JXS_WANT" "$JXS_WANTN"') == 1
+
+
+def test_a_place_that_forgets_the_settings_fails():
+    assert _verdict("JXS_CONFIG=drop-in\nJXS_KEEP=ext4 1") == "ok"
+    for bad in ("tmpfs 1", "ext4 0", "none 0"):
+        assert "forgets a saved config at a reboot" in _verdict(f"JXS_CONFIG=drop-in\nJXS_KEEP={bad}")
+
+
 def test_a_refused_or_unread_config_fails():
     assert "refused its saved config: bad port" in _verdict("JXS_CONFIG=refused bad port")
     assert "could not be read" in _verdict("JXS_CONFIG=__UNREAD__")

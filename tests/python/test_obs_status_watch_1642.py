@@ -151,6 +151,16 @@ def test_leaking_handles_are_said_after_three_growing_reads():
     assert w._handles(4300.0) is None
 
 
+def test_a_restarted_obs_is_not_told_to_restart_again():
+    count = {"n": 500000}
+    w = bsw.Watch("strih", handles_reader=lambda: {"obs_handles": str(count["n"]), "obs_handles_pid": "7",
+                                                   "obs_handles_run": "b:1", "obs_handles_limit": "524288"})
+    assert w._handles(1000.0)[0] == "bad"
+    count["n"] = 900
+    w.new_run()
+    assert w._handles(1070.0) is None
+
+
 def test_the_file_count_is_read_once_in_five_minutes():
     calls = []
     w = bsw.Watch("strih", handles_reader=lambda: calls.append(1) or {})
@@ -169,11 +179,13 @@ BURN = ("[distroav] [burn] burned QR run_id=911004 frame_id=48900 gen_ts_ns=1797
         "band_x=1578 band_cy=889 px=302 overlay (30.000 fps)")
 
 
-def broadcast(tmp_path, rms, connected=True, burn_until=0, written_until=300):
+def broadcast(tmp_path, rms, connected=True, burn_until=0, written_until=300, test_mode=True):
     """300 s of the stream box; the program's level is RMS in the sampler's own file."""
     b = Box(tmp_path, node="stream-snv")
-    path = tmp_path / "program-audio.json"
-    b.c.program_audio_file = str(path)
+    path, marker = tmp_path / "program-audio.json", tmp_path / "sampler.test-mode"
+    b.c.program_audio_file, b.c.program_audio_marker = str(path), str(marker)
+    if test_mode:
+        marker.write_text("")
     b.c.restreamer_reader = lambda u: {"ok": True, "connected": connected}
     for sec in range(0, 300, 10):
         if rms != "none" and sec <= written_until:
@@ -202,6 +214,14 @@ def test_a_dead_sampler_is_said_and_a_box_without_one_is_not(tmp_path):
     assert broadcast(tmp_path / "a", -23.5, written_until=100) == (
         "warn", ["Nevie sa, či má vysielaný program zvuk: jeho meranie nebeží"])
     assert broadcast(tmp_path / "b", "none") == ("ok", [])
+
+
+def test_a_sampler_that_event_mode_switched_off_is_no_warning(tmp_path):
+    assert broadcast(tmp_path, -23.5, written_until=100, test_mode=False) == ("ok", [])
+
+
+def test_a_sampler_that_measures_nothing_is_said(tmp_path):
+    assert broadcast(tmp_path, None) == ("warn", ["Nevie sa, či má vysielaný program zvuk: jeho meranie nič neprijíma"])
 
 
 def test_a_test_burn_in_the_broadcast_is_said_and_only_there(tmp_path):
