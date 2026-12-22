@@ -6,7 +6,8 @@
 pub mod cpus;
 pub mod form;
 pub mod health;
-pub mod rig;
+// The rig-service contract v2 (vstack#75), shared with the camera-box capture program (vstack#91).
+pub use rig_service as rig;
 pub mod schema;
 pub mod usage;
 
@@ -448,24 +449,14 @@ impl Config {
     /// The config's revision for `ETag` / `If-Match` (dcontroller#197): a 64-bit FNV-1a of its
     /// JSON, quoted. Equal configs give equal tags, and a write against another tag is stale.
     pub fn etag(&self) -> String {
-        let mut h: u64 = 0xcbf2_9ce4_8422_2325;
-        for b in self.to_json().bytes() {
-            h ^= b as u64;
-            h = h.wrapping_mul(0x0000_0100_0000_01b3);
-        }
-        format!("\"{h:016x}\"")
+        rig_service::etag(&self.to_json())
     }
 
     /// Whether a PUT's `If-Match` header lets it replace this config (RFC 9110 13.1.1): `*`
     /// (any config: there always is one), or a list naming this config's tag. A weak tag (`W/`)
     /// never matches: If-Match compares strongly.
     pub fn if_match_allows(&self, header: &str) -> bool {
-        let header = header.trim();
-        if header == "*" {
-            return true;
-        }
-        let now = self.etag();
-        header.split(',').map(str::trim).any(|t| t == now)
+        rig_service::if_match_allows(header, &self.etag())
     }
 
     /// The pretty JSON a config file holds.
@@ -674,6 +665,10 @@ pub struct ScreenStatus {
     /// vstack#51); `None` while not connected.
     #[serde(default)]
     pub ndi_color: Option<String>,
+    /// The size of the last frame the source sent, `WxH` (vstack#51): one other than the
+    /// output's mode is drawn scaled. `None` while no frame has arrived from the source.
+    #[serde(default)]
+    pub ndi_frame: Option<String>,
     /// The stream the connected receiver takes; `None` while not connected.
     #[serde(default)]
     pub ndi_bandwidth: Option<VideoBandwidth>,
