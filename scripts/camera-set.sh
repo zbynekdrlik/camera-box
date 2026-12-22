@@ -629,6 +629,8 @@ camera_align_default() {
   (
     out="" n=1
     while [ "$n" -le 99 ] && camera_resolve "cam$n" 2>/dev/null; do
+      # a camera the run excludes (CAMERA_MEASURE_EXCLUDE, above) has no picture to align, cam3 included
+      case " ${CAMERA_MEASURE_EXCLUDE:-} " in *" cam$n "*) n=$((n + 1)); continue ;; esac
       if [ "cam$n" = cam3 ] || { camera_is_active "cam$n" && camera_strih_route "cam$n" 2>/dev/null; }; then
         out="${out:+$out }cam$n"
       fi
