@@ -38,6 +38,7 @@ SILENT_S = 60.0
 SAMPLER_MAX_AGE_S = 60.0  # the sampler writes every 2 s
 HANDLES_EVERY_S = 300.0   # the watchdog's timer
 _MV = re.compile(r"multiview-audit: monitor=(\d+) .*?rendered_fps=([\d.]+) target=([\d.]+) floor=([\d.]+)")
+_MIX = re.compile(r" mix_peak_dbfs=(-?[\d.]+|none)")  # obs v0.4.100 (obs#177), a line per 10 s
 _LOCK_REASONS = {
     "clock": "hodiny počítača nie sú zosynchronizované",
     "output": "výstup neposiela časové značky",
@@ -66,13 +67,16 @@ class Watch:
         self.relocks, self.dock = collections.deque(), collections.deque()
         self.monitors = {}
         self.burn_at = None
+        self.mix = None               # (t, peak dBFS or None = unknown) of OBS's own mix, before the encoder
         self.on_air, self.sound, self.silent_since, self.unmeasured_since = False, None, None, None
         self.handles_ref, self.handles_at, self.handles_growing = (None, None, None), None, 0
         self.handles_problem = None
 
     def feed_program(self, now, on_air, sound):
         """The stream box only: ON_AIR = OBS publishes to restreamer, SOUND = (epoch, dBFS) of the program that
-        leaves OBS (the sampler's file), None on a box without a sampler or with one that EVENT mode switched off."""
+        leaves OBS (the sampler's file), None on a box without a sampler or with one that EVENT mode switched off: then
+        OBS's own level in the Dante status line speaks."""
+        sound = self.mix if sound is None else sound
         self.on_air, self.sound = on_air, sound
         unmeasured = on_air and sound is not None and sound[1] is None
         self.unmeasured_since = (self.unmeasured_since or now) if unmeasured else None
@@ -88,6 +92,11 @@ class Watch:
             m, t = _AUDIO_TS_LAG_RE.search(line), epoch_of(line)
             if m and t is not None:
                 self.lags[m.group(1)] = (t, int(m.group(2)))
+        elif "dante-input status:" in line and self.role == "stream":
+            m = _MIX.search(line)
+            t = epoch_of(line) if m else None
+            if t is not None:
+                self.mix = (t, None if m.group(1) == "none" else float(m.group(1)))
         elif "audio-stall #1367" in line:
             m, t = _AUDIO_STALL_RE.search(line), epoch_of(line)
             if m and t is not None:
