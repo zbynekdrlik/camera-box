@@ -34,7 +34,7 @@ def test_the_user_units_name_the_slice(unit):
     assert "Slice=dleg.slice" in _service_lines((REPO / "systemd" / unit).read_text())
 
 
-@pytest.mark.parametrize("role", ["server", "client"])
+@pytest.mark.parametrize("role", ["server", 'client "--ntp-server strih.lan"'])
 def test_the_dsync_unit_names_the_slice(role):
     r = _bash(f'. "{PROVISION}"; strih_dantesync_unit_text {role}')
     assert r.returncode == 0, r.stderr
