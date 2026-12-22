@@ -4,6 +4,7 @@ window (9400 page faults, each page zeroed) and gave it back; the Companion Sate
 python3 on an OBS core every 30 s."""
 import pathlib
 import subprocess
+import sys
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
 UNIT = REPO / "systemd" / "program-audio-sampler.strih-snv.service"
@@ -32,7 +33,7 @@ print((resource.getrusage(resource.RUSAGE_SELF).ru_minflt - a) // 20)
 
 def test_the_sampler_keeps_its_memory_between_windows():
     env = {"PATH": "/usr/bin:/bin", **_unit_env()}
-    r = subprocess.run(["python3", "-c", CHILD], env={**env, "HOME": str(pathlib.Path.home())},
+    r = subprocess.run([sys.executable, "-c", CHILD], env={**env, "HOME": str(pathlib.Path.home())},
                        capture_output=True, text=True, timeout=60)
     assert r.returncode == 0, r.stderr
     assert int(r.stdout) < 100, f"{r.stdout.strip()} page faults per window: the memory goes back to the kernel"
