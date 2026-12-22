@@ -35,6 +35,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # issue 1357: the ONE grader for the shared OBS-box appliance baseline (verify-imag.sh runs it too).
 # shellcheck source=scripts/lib/obs-box-baseline-verify.sh
 . "${HERE}/lib/obs-box-baseline-verify.sh"
+. "${HERE}/lib/obs-release.sh"   # issue 1553: the running OBS build == the pin
 # issue 1479: item 8 grades the agent remoteos-mcp owns (the owned verdict); issue 1361: item 35 the Downstream Keyer plugin.
 # shellcheck source=scripts/lib/remoteos-mcp.sh
 . "${HERE}/lib/remoteos-mcp.sh"
@@ -330,6 +331,7 @@ fi
 
 # 7) bundle-state :8899.
 tcp_open "$WS_HOST" 8899 && ok "bundle-state :8899 answering" || bad "bundle-state :8899 not answering"
+obs_release_running_row "${HERE}/.." "http://${WS_HOST}:8899/bundle-state.json"
 
 # 8) remoteos-mcp agent (issue 1479): the agent is remoteos-mcp's -- it installs, keys and upgrades it on the OBS
 #    boxes itself (owner 14.12.2026, zbynekdrlik/remoteos-mcp#174) -- so this grades only what the agent shows from
