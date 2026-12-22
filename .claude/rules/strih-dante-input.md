@@ -24,7 +24,7 @@ paths:
 # strih-snv's program audio over Dante: the obs release's `dante_input` source (issue 1485)
 
 Owner 2.11.2026: each application is its own Dante device; strih-snv only, PP and the stream role keep
-obs-vban. The FOH program (TX `foh-abl-yamaha-accelerator`, `PA 0DB L` / `R`) reaches the strih OBS through the
+obs-vban. The FOH program (TX `foh-card-snv`, `PA 0DB L` / `R`) reaches the strih OBS through the
 Dante device `strih-snv-obs` (`strih-obs` until the SNV line of issue 1570) that the obs release's
 `dante-input.so` runs (dstack's dlink).
 
