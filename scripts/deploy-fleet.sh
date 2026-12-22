@@ -91,6 +91,7 @@ USER_CAMERA_SET="${CAMERA_SET:-}"
 # shellcheck source=scripts/lib/stray-session-check.sh
 . "$HERE/lib/stray-session-check.sh"  # issue 1588: stray_session_hosts_for_home_camera
 . "$HERE/lib/vcapture-unit-migrate.sh"  # issue 1599: camera-box.service -> vcapture.service, inside the rw window
+. "$HERE/lib/cambox-state.sh"  # issue 1643: vcapture.service.d/state.conf (vcapture keeps its settings), same window
 . "$HERE/lib/vcapture-core-dump.sh"  # issue 1638: vcapture.service.d/core-dump.conf, inside the rw window
 . "$HERE/lib/vcapture-cpu-weight.sh"  # issue 1629: the CPU weights (vcapture first), inside the rw window
 # The deadman re-fire window used when RESTORING a prior-armed deadman after the swap (#1351). The
@@ -639,6 +640,7 @@ for cam in $SET; do
   if ! ssh_box "$ip" "mount -o remount,rw / && { $(vcapture_unit_migrate_cmds)
 } && { $(vcapture_core_dropin_cmds)
 } && { $(vcapture_weight_dropin_cmds)
+} && { $(vcapture_state_dropin_cmds)
 } && systemctl stop vcapture"; then
     err "[$cam] remount-rw / stop failed"; FAILED+=("$cam(stop-failed)")
     # the rw remount may have landed before the failed stop (close_ro_or_fail records its own entry)

@@ -2267,9 +2267,9 @@ if [ "$ayrc" -ne 0 ]; then
 elif [ "$JXS_VERDICT" != "ok" ]; then
   fail "JPEG XS link target: $(cambox_jxs_verdict_oneline "$JXS_VERDICT")"
 elif [ "$JXS_WANT" = none ]; then
-  ok "JPEG XS link: none declared for this camera by its venue -- NDI only, no drop-in, no target loaded or running (issue 1387)"
+  ok "JPEG XS link: none declared for this camera by its venue -- NDI only, no drop-in, no target loaded or running (issue 1387)$(cambox_jxs_saved_note "$JXS_BLOCK")"
 else
-  ok "JPEG XS link target ${JXS_WANT} (this box's venue strih), datagram ${JXS_WANTD}, resend $([ "$JXS_WANTR" = 0 ] && echo off || echo "hold ${JXS_WANTR} ms, live counters on"): persistent drop-in, loaded and running (issue 1387, 1543, 1553)"
+  ok "JPEG XS link target ${JXS_WANT} (this box's venue strih), datagram ${JXS_WANTD}, resend $([ "$JXS_WANTR" = 0 ] && echo off || echo "hold ${JXS_WANTR} ms, live counters on"): persistent drop-in, loaded and running (issue 1387, 1543, 1553)$(cambox_jxs_saved_note "$JXS_BLOCK")"
 fi
 
 # (ax) which strih this cambox follows (issue 1431) -- HARD FAIL -------------------------------------

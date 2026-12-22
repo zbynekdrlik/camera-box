@@ -276,6 +276,34 @@ cambox_jxs_dropin_install() {
   return 1
 }
 
+# cambox_jxs_config_remote_snippet -> REMOTE read-only text, one line: which config vcapture itself says it runs
+# (issue 1643, vstack issue 126; a saved one wins over jxs.conf). `JXS_CONFIG=` + `drop-in` (also a vcapture before
+# v1.9.25, whose status has no config_source) | `saved <host:port|none> <rig name|none> <resend hold ms>` |
+# `refused <reason>` (it fell back to the drop-in) | `__UNREAD__`.
+cambox_jxs_config_remote_snippet() {
+  cat <<'REMOTE'
+_cjx_get() { curl -fsS -m 5 "http://127.0.0.1:8896/api/$1" 2>/dev/null | tr -d '\n'; }
+_cjx_key() { printf '%s' "$1" | sed -n 's/.*"'"$2"'"[[:space:]]*:[[:space:]]*"\{0,1\}\([^",}]*\).*/\1/p'; }
+_cjx_st="$(_cjx_get status || true)"; _cjx_src="$(_cjx_key "$_cjx_st" config_source)"; _cjx_err="$(_cjx_key "$_cjx_st" config_error)"
+if [ -z "$_cjx_st" ]; then echo "JXS_CONFIG=__UNREAD__"
+elif [ -n "$_cjx_err" ] && [ "$_cjx_err" != null ]; then echo "JXS_CONFIG=refused $_cjx_err"
+elif [ "$_cjx_src" != saved ]; then echo "JXS_CONFIG=drop-in"
+else
+  _cjx_cf="$(_cjx_get config || true)"; _cjx_h="$(_cjx_key "$_cjx_cf" host)"; _cjx_n="$(_cjx_key "$_cjx_cf" name)"
+  if [ -z "$_cjx_cf" ]; then echo "JXS_CONFIG=__UNREAD__"
+  elif [ -z "$_cjx_h" ]; then echo "JXS_CONFIG=saved none none 0"
+  else echo "JXS_CONFIG=saved $_cjx_h:$(_cjx_key "$_cjx_cf" port) ${_cjx_n:-none} $(_cjx_key "$_cjx_cf" resend_hold_ms)"; fi
+fi
+REMOTE
+}
+
+# cambox_jxs_saved_note BLOCK -> what the (ay) line adds when a saved config runs, else nothing.
+cambox_jxs_saved_note() {
+  local src to name hold
+  read -r src to name hold <<<"$(printf '%s\n' "$1" | sed -n 's/^JXS_CONFIG=//p' | head -n 1)"
+  [ "$src" != saved ] || printf '; it RUNS a saved config (:8896/api/config): %s (%s), resend %s ms' "$to" "$name" "$hold"
+}
+
 # cambox_jxs_gather_remote_snippet -> the REMOTE read-only bash verify-device (ay) runs over ssh. One
 # KEY=VALUE line per fact: the drop-in's sha (__ABSENT__), the loaded unit's LAST target assignment
 # (systemctl show Environment; empty = none), whether that read worked, the running camera-box's
@@ -340,8 +368,9 @@ for _cjx_f in "$_cjx_rundir"/*.conf; do
   [ -f "$_cjx_f" ] || continue
   if grep -qE "^Environment=.*($_cjx_var|$_cjx_dvar|$_cjx_hvar|$_cjx_cvar)=" "$_cjx_f" 2>/dev/null; then _cjx_rt="$_cjx_rt $_cjx_f"; fi
 done
-echo "JXS_RUNTIME_DROPINS=${_cjx_rt# }"
 REMOTE
+  cambox_jxs_config_remote_snippet
+  printf '%s\n' 'echo "JXS_RUNTIME_DROPINS=${_cjx_rt# }"'
 }
 
 # cambox_jxs_verdict BLOCK WANT [WANT_DATAGRAM] [WANT_RESEND_HOLD] -> `ok`, or one `FAIL: ...` line per broken
@@ -356,6 +385,7 @@ cambox_jxs_verdict() {
   local have_sha=0 have_loaded=0 have_running=0 have_rt=0 fix wantsha
   local ldgram="" rdgram="" have_ldgram=0 have_rdgram=0 effl effr
   local wanth wantc lrhold="" lrcap="" rrhold="" rrcap="" live="" have_lrhold=0 have_lrcap=0 have_rrhold=0 have_rrcap=0 have_live=0
+  local conf=drop-in liveto="$want" liveh c_to c_hold   # issue 1643: no JXS_CONFIG line = the callers before it
   while IFS= read -r line; do
     case "$line" in
       JXS_DROPIN_SHA=*) sha="${line#*=}"; have_sha=1 ;;
@@ -370,6 +400,7 @@ cambox_jxs_verdict() {
       JXS_RUNNING=*) running="${line#*=}"; have_running=1 ;;
       JXS_SEND_RESEND=*) live="${line#*=}"; have_live=1 ;;
       JXS_RUNTIME_DROPINS=*) rt="${line#*=}"; have_rt=1 ;;
+      JXS_CONFIG=*) conf="${line#*=}" ;;
     esac
   done <<<"$block"
   fix="fix: bash scripts/lib/cambox-jxs-target.sh --apply-program <this box> | ssh root@<this box> bash -s (issue 1387)"
@@ -440,6 +471,14 @@ cambox_jxs_verdict() {
       fails="${fails}FAIL: the running camera-box has ${CAMBOX_JXS_DGRAM_ENV}=${rdgram/__NONE__/<unset>}, not ${wantd} -- it was not restarted onto the declared datagram (issue 1543); ${fix}${nl}"
     fi
   fi
+  # issue 1643: the live counters belong to the config that RUNS; a saved one wins over the drop-in.
+  liveh="$wanth"
+  case "$conf" in
+    drop-in) ;;
+    saved\ *) read -r _ c_to _ c_hold <<<"$conf"; liveto="$c_to"; liveh="${c_hold:-0}" ;;
+    refused\ *) fails="${fails}FAIL: vcapture refused its saved config: ${conf#refused } -- it runs the drop-in's; set it again over :8896/api/config (issue 1643)${nl}" ;;
+    *) fails="${fails}FAIL: the config vcapture runs could not be read (:8896/api/status, /api/config; issue 1643)${nl}" ;;
+  esac
   # issue 1553: the camera link's resend reserve, loaded, running and LIVE. Unset reads as off (0, no cap). A
   # camera with no target is not graded on it: without a target camera-box starts no sender at all.
   if [ "$want" != none ]; then
@@ -462,13 +501,15 @@ cambox_jxs_verdict() {
         fi
       fi
     fi
-    if [ "$wanth" != 0 ]; then
+  fi
+  if [ "$liveto" != none ]; then
+    if [ "$liveh" != 0 ]; then
       case "$live" in
         "" | __UNREAD__ | __NOLINE__)
-          fails="${fails}FAIL: no live 'jxs send:' status line read from this camera-box run ($([ "$have_live" = 1 ] && echo "${live:-empty}" || echo 'not gathered')) -- the camera link's resend (hold ${wanth} ms) is not proven ON; the link may not be connected yet (issue 1553)${nl}"
+          fails="${fails}FAIL: no live 'jxs send:' status line read from this camera-box run ($([ "$have_live" = 1 ] && echo "${live:-empty}" || echo 'not gathered')) -- the camera link's resend (hold ${liveh} ms) is not proven ON; the link may not be connected yet (issue 1553)${nl}"
           ;;
         *=-*)
-          fails="${fails}FAIL: the live 'jxs send:' status line reads '${live}' -- the sender does NOT resend although the hold ${wanth} ms is declared (a camera-box built on vstack before v0.1.40, or the hold not loaded); ${fix}${nl}"
+          fails="${fails}FAIL: the live 'jxs send:' status line reads '${live}' -- the sender does NOT resend although the hold ${liveh} ms is declared (a camera-box built on vstack before v0.1.40, or the hold not loaded); ${fix}${nl}"
           ;;
         *)
           if ! [[ "$live" =~ ^resend_requests=[0123456789]+\ resent=[0123456789]+\ resend_missed=[0123456789]+\ resend_capped=[0123456789]+\ resend_fails=[0123456789]+$ ]]; then
