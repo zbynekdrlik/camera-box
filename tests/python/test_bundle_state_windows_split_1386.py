@@ -374,6 +374,10 @@ def _served_steps(fake, tmp):
                 st.enter_context(mock.patch.object(
                     bss.bsg, "linux_obs_handles",
                     functools.partial(bss.bsg.linux_obs_handles, str(host / "no-proc"))))
+                # issue 1567: the host's systemctl + dsync --version, pinned in
+                # test_bundle_state_linux_facets_1567.py.
+                st.enter_context(mock.patch.object(bss.bsg, "linux_box_facets", lambda: dict(
+                    strih_obs_service="active", dsync_version_output="dsync 1.22.0")))
                 st.enter_context(mock.patch.dict(os.environ, env, clear=True))
                 for request in (1, 2):
                     step = _run_step(fake, tmp, f"gather[{log_name},windows={windows},#{request}]",

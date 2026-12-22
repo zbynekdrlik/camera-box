@@ -122,6 +122,7 @@ from bundle_state_host import (  # noqa: E402 -- after the sibling path setup ab
     distroav_dll_paths,
     filetime_to_epoch,
     genlock_build_sha_from_file,
+    linux_box_facets,
     linux_obs_handles,
     ndi_input_latency_csv,
     obs_handles_facet,
@@ -224,6 +225,7 @@ __all__ = [
     "distroav_dll_paths",
     "filetime_to_epoch",
     "genlock_build_sha_from_file",
+    "linux_box_facets",
     "linux_obs_handles",
     "ndi_input_latency_csv",
     "obs_handles_facet",
@@ -399,6 +401,11 @@ BUNDLE_STATE_KEYS = (
     # the positive "OBS is still logging now" proof the dev1 audio-mixer STALLED verdict needs.
     # "0" is a reading and is KEPT; no timestamped line omits it -> no proof downstream.
     "obs_log_head_age_s",
+    # issue 1567 -- Linux only: the state word of strih-obs.service (the dev1 obs-session watchdog) and
+    # the raw `dsync --version` output (the fleet-parity pass of dantesync-version-gate.sh). "" = the
+    # read could not run -> omitted -> UNKNOWN downstream.
+    "strih_obs_service",
+    "dsync_version_output",
     # issue 1406 -- the OBS process's handle count (Windows, from NtQuerySystemInformation) or
     # open-fd count (Linux /proc), its pid + start epoch, the Linux run token (boot id + start
     # ticks: the process identity that a clock step never moves -- a new identity resets the dev1
@@ -458,7 +465,8 @@ def build_bundle_state(**facets):
     Note: `dantesync_version` was added here for #862, then REVERTED in its own follow-up fix —
     the deployed strih/stream servers never picked up the new key (half-wired), and the gate now
     reads every node's dantesync version uniformly via `dsync --version` over SSH instead
-    (scripts/dantesync-version-gate.sh), with no bundle-state involvement at all."""
+    (scripts/dantesync-version-gate.sh). Issue 1567: the dev1 fleet-parity pass alone reads the Linux
+    OBS boxes' own `dsync_version_output` here, so a standing watchdog never logs in to them."""
     unknown = [k for k in facets if k not in _BUNDLE_STATE_KEY_SET]
     if unknown:
         raise TypeError(f"build_bundle_state() got an unexpected keyword argument {unknown[0]!r}")

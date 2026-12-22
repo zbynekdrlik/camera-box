@@ -39,11 +39,17 @@
 #                                         absent -- the no-double-page guard (issue 1001)
 #   fetch_bundle_json <ip> [SEAM_VAR]  -> the box's :8899 bundle-state body on stdout, rc 0 only for
 #                                         a `{`-body (a curl failure or a non-JSON answer is rc 1 =
-#                                         SKIP for that pass, never a false page). SEAM_VAR names the
+#                                         SKIP for that pass, never a false page); so is a body whose
+#                                         `snapshot_age_s` is over BUNDLE_SNAPSHOT_MAX_AGE_S (180,
+#                                         issue 1567). SEAM_VAR names the
 #                                         caller's own Tier-0 fetch seam (AUDIO_MIXER_FETCH_CMD, ...):
 #                                         when that variable is non-empty, `<its value> <ip>` replaces
 #                                         curl (one executable path runs whole, anything else is
 #                                         split on whitespace with no quote handling)
+#   bundle_json_facet <key>            -> one facet of a fetched body on stdin: a string as it is, a
+#                                         list one item per line; rc 1 + nothing when it is absent or
+#                                         empty (an older server, a read the box could not make) =
+#                                         UNKNOWN for that pass (issue 1567)
 #
 # write_state_field has NO local copy anywhere: the sixteen the watchdogs used to carry (the older
 # write-through-the-state-file-on-mktemp-failure copy, the literal-newline read-first variant, the
@@ -185,7 +191,30 @@ fetch_bundle_json() {
                                             # BOM; a hypothetical BOM'd body fails the {* case -> SKIP,
                                             # the safe direction — never a false page)
   case "$body" in
-    \{*) printf '%s' "$body"; return 0 ;;
+    \{*) ;;
     *) return 1 ;;
   esac
+  # issue 1567: a Linux box serves a background snapshot with its age. Past the limit the body is refused
+  # like an unreachable box (UNKNOWN), never graded. No key = a per-request gather or /video.json.
+  local age_re='"snapshot_age_s": ?"([^"]*)"' age
+  if [[ "$body" =~ $age_re ]]; then
+    age="${BASH_REMATCH[1]}"
+    if [[ ! "$age" =~ ^[0-9]{1,9}$ ]] || [ "$age" -gt "${BUNDLE_SNAPSHOT_MAX_AGE_S:-180}" ]; then
+      printf 'fetch_bundle_json: the bundle-state snapshot of %s is %s s old (limit %s s) -- UNKNOWN this pass\n' \
+        "$ip" "$age" "${BUNDLE_SNAPSHOT_MAX_AGE_S:-180}" >&2
+      return 1
+    fi
+  fi
+  printf '%s' "$body"
+}
+
+bundle_json_facet() {
+  # python3 reads the value (a facet may hold quotes or be a list), never a regex over the body.
+  python3 -c 'import json, sys
+v = json.load(sys.stdin).get(sys.argv[1])
+if isinstance(v, list):
+    v = "\n".join(str(x) for x in v)
+if not isinstance(v, str) or not v:
+    sys.exit(1)
+sys.stdout.buffer.write(v.encode("utf-8", "replace"))' "$1" 2>/dev/null
 }

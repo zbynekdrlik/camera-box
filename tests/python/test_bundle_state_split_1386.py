@@ -204,6 +204,9 @@ def _server_env(host, windows, logs):
             obs_handles="812", obs_handles_pid="4242", obs_handles_start="1791190000",
             obs_handles_run="1b4e28ba-2fa1-11d2-883f-0016d3cca427:360000",
             obs_handles_limit="1024")))
+        # issue 1567: the Linux box facets (systemctl + dsync --version of the host).
+        st.enter_context(mock.patch.object(bss.bsg, "linux_box_facets", lambda: dict(
+            strih_obs_service="active", dsync_version_output="dsync 1.22.0")))
         st.enter_context(mock.patch.object(bss, "log", logs.append))
         env = {k: v for k, v in os.environ.items() if k not in ("AUDIO_REF_BAND_SRC",)}
         env["BUNDLE_STATE_TIMING"] = "1"
@@ -432,7 +435,7 @@ def _functions(path):
 
 
 # The server-side modules (slice D): imported by the server directly, never through the facade.
-_SERVER_MODULES = ("bundle_state_windows", "bundle_state_serverlog")
+_SERVER_MODULES = ("bundle_state_windows", "bundle_state_serverlog", "bundle_state_snapshot")
 
 
 def test_the_split_files_and_functions_stay_inside_the_budget():

@@ -1,7 +1,7 @@
 [Unit]
 # issue 1317 -- strih-snv's :8899 bundle-state HTTP server, the Linux twin of the Windows
 # strih/stream Scheduled-Task bundle-state-server (and the sibling of imag-bundle-state-server,
-# #1299). It serves /bundle-state.json (fresh per request) so the dev1 genlock-lock alert watchdog
+# #1299). It serves /bundle-state.json (one background snapshot, issue 1567) so the dev1 genlock-lock alert watchdog
 # (scripts/genlock-lock-alert-watchdog.sh) -- which lists strih-snv in the obs-fleet genlock-lock
 # facet -- can page a strih-snv genlock LOCK loss. The canonical scripts/bundle-state-server.py runs
 # here unchanged; its Windows-only identity facets (obs_installs / shortcut_* / AHK) degrade to
@@ -26,7 +26,7 @@ RestartSec=5
 # marker reads this server needs, and is inert under the --user manager anyway
 # (.claude/rules/dev1-systemd-user-unit-hardening.md) -- declared-intent only, no isolation claimed.
 NoNewPrivileges=true
-# issue 1387: one gather holds a core for seconds. It never competes with OBS, which runs on cores 2-15.
+# issue 1387 / 1567: one gather holds a core for over a second, once a minute. It never competes with OBS, which runs on cores 2-15.
 Nice=19
 CPUAffinity=0 1
 

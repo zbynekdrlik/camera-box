@@ -16,7 +16,8 @@ set -euo pipefail
 #      `:8899` `genlock_build_sha`. The pure decision
 #      scripts/fleet_build_parity_decision.py grades the set (OK / DRIFT / INCOMPLETE / UNKNOWN).
 #   2. dantesync: scripts/dantesync-version-gate.sh --fleet (it skips an away reach / traveling node
-#      by itself). Exit 20 = a present node is not on DANTESYNC_VERSION_PIN.
+#      by itself). Issue 1567: it reads the Linux OBS boxes' version from their :8899 snapshot, never
+#      over ssh (down or stale = UNKNOWN). Exit 20 = a present node is not on DANTESYNC_VERSION_PIN.
 #   3. dantesync CATCH-UP (FLEET_PARITY_DANTESYNC_CATCHUP, default 1): on a dantesync drift of at most
 #      FLEET_PARITY_CATCHUP_MAX nodes (a larger drift is a pin bump = a deliberate supervisor roll),
 #      run scripts/dantesync-fleet-upgrade.sh --fleet (canary-first, at-pin nodes untouched, away
@@ -156,12 +157,14 @@ main() {
   if [ -n "${FLEET_PARITY_DSYNC_GATE_CMD:-}" ]; then
     dout="$($FLEET_PARITY_DSYNC_GATE_CMD 2>&1)"
   else
-    dout="$(DANTESYNC_FLEET_SCAN_CMD=true timeout 900 bash "$HERE/dantesync-version-gate.sh" --fleet 2>&1)"
+    dout="$(DANTESYNC_VERSION_GATE_OBS_HTTP=1 DANTESYNC_FLEET_SCAN_CMD=true timeout 900 bash "$HERE/dantesync-version-gate.sh" --fleet 2>&1)"
   fi
   drc=$?
   ddrift="$(printf '%s\n' "$dout" | awk '$3 == "DRIFT" {printf "%s%s=%s", sep, $1, $2; sep=","}')"
   [ -n "$ddrift" ] && ndrift="$(printf '%s' "$ddrift" | tr ',' '\n' | grep -c .)"
-  log "dantesync: gate rc=$drc drift=${ddrift:-none}"
+  local dunknown
+  dunknown="$(printf '%s\n' "$dout" | awk '$2 == "UNKNOWN" || $3 == "UNKNOWN" {printf "%s%s", sep, $1; sep=","}')"
+  log "dantesync: gate rc=$drc drift=${ddrift:-none}${dunknown:+ UNKNOWN=$dunknown}"
 
   # 3. dantesync catch-up
   if [ "$drc" -eq 20 ] && [ "$ndrift" -gt 0 ]; then

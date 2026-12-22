@@ -1,6 +1,6 @@
 [Unit]
 # #1299 — imag's :8899 bundle-state HTTP server, the Linux twin of the strih/stream
-# Scheduled-Task bundle-state-server. It serves /bundle-state.json (fresh per request) so the dev1
+# Scheduled-Task bundle-state-server. It serves /bundle-state.json (one background snapshot, issue 1567) so the dev1
 # genlock-lock alert watchdog (scripts/genlock-lock-alert-watchdog.sh) — which already lists imag in
 # the obs-fleet genlock-lock facet — stops SKIPping imag ":8899 not fetchable" and can page an imag
 # genlock LOCK loss. The canonical scripts/bundle-state-server.py runs here unchanged; its

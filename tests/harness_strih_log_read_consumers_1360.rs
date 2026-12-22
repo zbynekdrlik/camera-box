@@ -179,11 +179,28 @@ fn assert_windows_read_kept(o: &CaseOut, ctx: &str, want_out: &str) {
 // (a) each watchdog's strih read on strih-snv
 // ---------------------------------------------------------------------------------------------
 
+/// issue 1567: the box's :8899 body (the facet bundle_state_video.genlock_audit_lines over the fixture
+/// log), through the watchdog's own fetch seam.
+const AUDIT_FETCH: &str = r#"cat > "$T/bin/fetch" <<'FETCH'
+#!/usr/bin/env bash
+[ -z "${STUB_SSH_FAIL:-}" ] || exit 22
+python3 -c 'import json,sys
+sys.path.insert(0, "scripts")
+import bundle_state_video as v
+print(json.dumps({"genlock_audit_lines": v.genlock_audit_lines(open(sys.argv[1]).read())}))' \
+  "$FAKE_HOME/.config/obs-studio/logs/2026-09-23 09-23-36.txt"
+FETCH
+chmod +x "$T/bin/fetch"
+export FROZEN_INPUT_FETCH_CMD="$T/bin/fetch""#;
+
 #[test]
 fn frozen_input_probe_received_reads_the_linux_strih_log_1360() {
     let o = watchdog_call(
         "scripts/frozen-input-alert-watchdog.sh",
-        &snv("probe_received @STRIH_SNV@ 'NDI cam1'"),
+        &format!(
+            "{AUDIT_FETCH}\n{}",
+            snv("probe_received @STRIH_SNV@ 'NDI cam1'")
+        ),
     );
     assert_done(&o, "frozen-input probe_received");
     assert!(
@@ -192,9 +209,10 @@ fn frozen_input_probe_received_reads_the_linux_strih_log_1360() {
         o.stdout,
         o.log
     );
+    // issue 1567: a Linux OBS box is read through its own :8899 snapshot, never a login
     assert!(
-        !o.log.contains("EncodedCommand") && o.log.contains("-o UserKnownHostsFile=/dev/null"),
-        "probe_received must read a Linux strih through the shared reader, never PowerShell: {}",
+        !o.log.contains("REMOTE:") && !o.log.contains("SSHPASS:"),
+        "probe_received must never log in to a Linux strih: {}",
         o.log
     );
 }
@@ -226,7 +244,7 @@ fn a_failed_strih_lx_read_stays_empty_and_never_aborts_1360() {
         ),
     ] {
         let o = run_case(&format!(
-            "export STUB_SSH_FAIL=1\nset --\n. \"$R/{script}\"\nset +e\nv=\"$({call})\"\necho \"EMPTY:[$v]\""
+            "{AUDIT_FETCH}\nexport STUB_SSH_FAIL=1\nset --\n. \"$R/{script}\"\nset +e\nv=\"$({call})\"\necho \"EMPTY:[$v]\""
         ));
         assert_done(&o, script);
         assert!(
@@ -290,11 +308,16 @@ fn watchdogs_source_the_shared_strih_reader_1360() {
             s.contains(r#". "$HERE/lib/strih-log-read.sh""#),
             "{rel} must source the ONE shared strih OBS-log reader"
         );
-        assert!(
-            s.contains("strih_log_tail "),
-            "{rel} must read a Linux strih through strih_log_tail"
-        );
     }
+    assert!(
+        read("scripts/asio-starve-alert-watchdog.sh").contains("strih_log_tail "),
+        "asio-starve must read a Linux strih through strih_log_tail"
+    );
+    // issue 1567: frozen-input keeps the lib for its one platform decision (strih_log_os) and reads a
+    // Linux box over HTTP; the lib's ssh readers must not come back there.
+    let s = read("scripts/frozen-input-alert-watchdog.sh");
+    assert!(s.contains("strih_log_os ") && s.contains("fetch_bundle_json "));
+    assert!(!s.contains("strih_log_tail "));
 }
 
 /// The `[4g/8]` pre-record calibration block (opt-in `PRERECORD_PHASE_CALIBRATE=1`).

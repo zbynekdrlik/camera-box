@@ -43,6 +43,20 @@ SCHEMA = 1
 _TS = re.compile(r"^(\d\d):(\d\d):(\d\d)(?:\.(\d+))?: ")
 _FIELD = re.compile(r"(?:^|\s)([a-z_0-9]+)=(-?\d+(?:\.\d+)?)(?=\s|$)")
 _AUDIT = re.compile(r"genlock-fifo audit '([^']+)':")
+AUDIT_LINES_TAIL = 800   # the log lines the dev1 frozen-input watchdog looks back over
+
+
+def genlock_audit_lines(log_text):
+    """issue 1567: the newest raw audit line of every input among the log's last AUDIT_LINES_TAIL lines,
+    in log order -- what the dev1 frozen-input watchdog reads instead of an ssh login. None (the facet is
+    omitted, like every other one) when there is none."""
+    newest = {}
+    for line in log_text.splitlines()[-AUDIT_LINES_TAIL:]:
+        m = _AUDIT.search(line)
+        if m:
+            newest.pop(m.group(1), None)
+            newest[m.group(1)] = line
+    return list(newest.values()) or None
 _JXS_SRC = re.compile(r"jxs-source '([^']+)':")
 _JXS_OUT = re.compile(r"jxs-output '([^']+)':")
 _CAM_INPUT = re.compile(r"^JXS (cam\d+) src$")

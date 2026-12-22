@@ -12,9 +12,28 @@ paths:
   - "tests/python/test_bundle_state_split_1386.py"
   - "tests/python/test_bundle_state_files_1386.py"
   - "tests/python/test_bundle_state_windows_split_1386.py"
+  - "tests/python/test_bundle_state_*_1567.py"
+  - "tests/python/test_linux_obs_readers_no_ssh_1567.py"
 ---
 
 # bundle-state gather latency + caching (#1222)
+
+## One background snapshot on Linux, `?fresh=1` after a change (issue 1567)
+
+- `bundle_state_snapshot.SnapshotCollector` gathers every 60 s (`--snapshot-every-s`); every GET of
+  `/bundle-state.json` is served from it with `snapshot_age_s` (since the gather BEGAN) and
+  `snapshot_epoch` (its identity). Every other `*_age_s` in the body is as of the snapshot.
+- Older than 3 intervals (180 s) = 503. `curl -f` then fails, so every reader takes its unreadable path
+  and the bundle-state watchdog restarts the server. `fetch_bundle_json` refuses an over-age body too.
+- **A read that follows a change asks `?fresh=1`**: a gather begun after the request, under the one gather
+  lock (E2E version gate, self-heal, A/V apply guard, strih deploy verify, verify-imag; pinned by
+  `test_bundle_state_fresh_consumers_1567.py`). A poller never does. An older server ignores the query
+  and gathers per request.
+- Windows default is 0: no thread, a gather per request, the payload unchanged (the cg OBS box has the
+  lowest priority; a standing gather there would be new load).
+- Linux-only facets for the dev1 readers: `genlock_audit_lines`, `strih_obs_service`,
+  `dsync_version_output`. **A standing dev1 reader never logs in to a Linux OBS box**
+  (`test_linux_obs_readers_no_ssh_1567.py`): need something new there = a facet here.
 
 ## File layout + the ONE deployed file list (issue 1386)
 

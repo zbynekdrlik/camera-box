@@ -112,6 +112,13 @@ before any code was written. When a gate's read path depends on "X can only be r
 verify that claim against the real target BEFORE designing around it — especially when the
 gate is fail-closed and will hard-block real work the moment it's wrong.
 
+## The fleet-parity pass reads the Linux OBS boxes over :8899 (issue 1567)
+
+`DANTESYNC_VERSION_GATE_OBS_HTTP=1` (set only by `fleet-parity-alert-watchdog.sh`) makes the gate take a
+`linux-genlock` box's version from its snapshot facet `dsync_version_output` (the raw `dsync --version`
+text, read once per installed binary). Down, stale or absent = UNKNOWN, no ssh fallback. The E2E gate and a
+run by hand keep the ssh read: they ask what the box runs now.
+
 ## Sourcing this gate exposes only the PURE parser + the PIN — not the SSH reader (#876)
 
 `read_dantesync_version_output` (the function that actually does the ssh / local read) lives BELOW

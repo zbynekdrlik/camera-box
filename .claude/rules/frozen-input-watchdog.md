@@ -80,10 +80,10 @@ with `FROZEN_INPUT_PROBE_CMD` (run with `<receiver_ip> <source>`, stdout = raw l
   `TAP_BROKEN_THRESHOLD` (~2 h). A SKIP pass (a box down per #1001, no probe) leaves the counter
   untouched.
 
-- **Future enhancement (recorded, not built here):** extend the `:8899` bundle-state server to
-  surface per-source `received=` so dev1 reads it via a clean HTTP GET (the mechanism #1001 already
-  TCP-probes), retiring the ssh read. Deferred: it needs an updated `bundle-state-server.py` deployed
-  to BOTH Windows boxes — extra surface not needed while the box is reachable by definition.
+- **A Linux OBS box is read over HTTP (issue 1567):** its `:8899` snapshot serves `genlock_audit_lines`, the
+  newest audit line per input of the log's last 800 lines. Server down, snapshot stale or facet absent =
+  no data (UNKNOWN, the blind counters count it), never an ssh fallback. Two passes that saw the same
+  `snapshot_epoch` hold one sample: the second is UNKNOWN, never FROZEN. Seam: `FROZEN_INPUT_FETCH_CMD`.
 
 ## Byte-safety of the received= extraction (#1258 layer 2)
 
@@ -184,13 +184,13 @@ SKIP gate and the `frozen-input-$RECEIVER_NAME-$source` dedup key are unchanged 
   `main` calls `pass_log_fill` once, outside any command substitution, when a real read is needed
   (no `FROZEN_INPUT_PROBE_CMD`, or enumerate mode without `FROZEN_INPUT_ENUMERATE_CMD`); the
   enumeration and every `probe_received` extract from `PASS_LOG`. It is a bounded tail
-  (`read_receiver_log` = `strih_log_tail`, `nice -n 19 tail -n 800` of the newest log on a Linux box;
-  the Windows PowerShell read unchanged). One login per pass, was 1 + one per watched input (6 on the
+  (`read_receiver_log`: one HTTP read of a Linux box's snapshot since issue 1567, whose server runs at
+  nice 19; the Windows PowerShell read unchanged). One read per pass, was 1 + one per watched input (6 on the
   JPEG XS strih). A failed read is EMPTY: every input UNKNOWN, the blind counters count it, no retry
   per input. A box-down pass reads nothing. A direct `probe_received` call outside a pass (the issue
   1258 / 1259 / 1360 harnesses) still reads by itself. Tests:
-  `tests/python/test_frozen_input_one_read_1387.py` (a PATH-stubbed sshpass/ssh that counts logins and
-  RUNS the Linux command against a fixture HOME).
+  `tests/python/test_frozen_input_one_read_1387.py` (a PATH-stubbed curl that serves the real
+  facet over a fixture log; any ssh login fails the test).
 
 ### bash quoting traps hit while building this (both cost a live debug loop)
 

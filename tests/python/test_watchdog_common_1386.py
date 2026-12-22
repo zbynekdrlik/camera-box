@@ -31,7 +31,7 @@ _LIB = _SCRIPTS / "lib" / "watchdog-common.sh"
 _SOURCE_LINE = '. "$HERE/lib/watchdog-common.sh"'
 
 LIB_FUNCS = {
-    "read_state_field", "write_state_field", "clear_throttle", "clear_box_throttle",
+    "read_state_field", "bundle_json_facet", "write_state_field", "clear_throttle", "clear_box_throttle",
     "clear_source_throttle", "source_key", "netreach_box_alerted", "fetch_bundle_json",
     "recovery_latch_fires",
 }
