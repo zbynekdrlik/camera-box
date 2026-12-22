@@ -179,7 +179,7 @@ CPU could not carry them: CPU 1 ~86 % softirq (ksoftirqd/1 ~67 %), `time_squeeze
   FAIL row when unreadable) as the baseline gather's 5th (`BG_EXCLUDE`, the `bg_exclude` key,
   `obs_box_background_grade`'s 18th): the baseline `background` row then wants exactly the task CPU. imag
   passes nothing (unchanged).
-- **The sampler** is not in the slice: it is the operator's `--user` unit with its own `CPUAffinity=`
+- **The sampler** left strih-snv for stream-snv's E-cores (issue 1637). It is not in the slice: it is the operator's `--user` unit with its own `CPUAffinity=`
   (`strih_program_audio_cpus`). On a box with housekeeping CPUs it is the OBS mask
   (`/etc/strih-isolated-cpus.conf`, strih-snv 2-15: 14 CPUs with ~9 idle) with `Nice=10`
   (`strih_program_audio_nice`, the line rendered right under `CPUAffinity=`), so it never shares a CPU

@@ -42,7 +42,7 @@ AMD Ryzen 7 250 (Zen 4, Hawk Point), 8 cores / 16 threads. The SMT pairs are (0,
 | 0-1 | intercom-hub since 16.12.2026 (fact `STRIH_INTERCOM_HUB_CPUS`, strih-pp: `task`), ~40 % of a core | CPU 0 60 %, CPU 1 54 % busy |
 | 1 | Dante RX: VLAN 70 -> queue 1 (IRQ 135, ~19k pkt/s), out of RSS (issue 1569, strih-housekeeping.md "The reserved Dante RX queue") | read after the next E2E |
 | 2-3 | IRQ-only: the other 8 vectors of the rig NIC enp7s0, placed by load (02:17: ~80k + ~68k pkt/s) | read after the next E2E |
-| 4-15 | OBS, plus the program-audio sampler at nice 10 (by design) | ~65 % busy |
+| 4-15 | OBS alone. No helper of ours computes here, whatever its nice value: the program-audio sampler did (nice 10, ~0.3 s every 2 s) and 41 of 49 five-second windows held a late camera frame, 0 of 49 while it was stopped (issue 1637, 22.12.2026) | ~65 % busy |
 
 The jxs-output program encoder threads run on the OBS mask 4-15 (`jxs_cores`, setup step 6 + verify `(jxs-cores)` since 1.12.2026; before: 2-14, on the IRQ CPUs 2-3).
 

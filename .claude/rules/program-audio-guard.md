@@ -53,8 +53,8 @@ Two read-only endpoints:
     served only when `scripts/rig_lease_trust.py` trusts it, never through a symlink
     (`.claude/rules/rig-lease-http.md`, "The shared lease dir").
   - **Never the lease dir or inside it:** the lease dir's existence means `held=true`.
-- **The program-audio verdict is served by the sampler itself on strih-snv**
-  (`http://10.77.9.202:8891/program-audio.json`, "The host" below). Its serve dir is its own
+- **The program-audio verdict is served by the sampler itself on stream-snv** (issue 1637)
+  (`http://<stream-snv>:8891/program-audio.json`, "The host" below). Its serve dir is its own
   `$XDG_RUNTIME_DIR/program-audio-sampler` (override `$PROGRAM_AUDIO_SERVE_DIR`), never the lease
   server's. The dev1 copy was retired on 8.10.2026 (design 6054654255): the dev1 unit file is
   deleted, and once the dev1 lease server runs this code (a restart while `held=false`, the
@@ -64,7 +64,7 @@ Two read-only endpoints:
 | Route | Writer | Contract |
 |---|---|---|
 | dev1 `:8890/rig-qpsk-markers.csv` | `rig-marker-mirror` `--user` service (`scripts/rig-marker-mirror.sh` → `rig_marker_mirror.py`) | cam2's `/run/rig-qpsk-markers.csv`, complete rows; `text/csv`; `X-Mirror-Age-S` = seconds since new rows last arrived; 404 absent |
-| strih-snv `:8891/program-audio.json` | the `program-audio-sampler` `--user` service on strih-snv, which serves it itself | `{schema, ts_utc, age_s, verdict, rms_dbfs, outside_band_pct, window_s, source, last_foreign_ts_utc, last_foreign_age_s, markers_decoded, marker_chain, holes_bridged, bridged_ms, queue_drops, lag_ms, sender_stalls[, cg][, reason]}` (`cg`: the CG arm's block, below); both ages recomputed by the endpoint per request; the two marker counts are null without a full marker span; `holes_bridged`/`bridged_ms` count the bridged holes, `queue_drops` the frames the sampler's own capture queue dropped and `sender_stalls` the sender stalls the look-ahead found, since the sampler started (null while it is not sampling); `lag_ms` = how long the block that completed the judged window waited in the capture queue before the consumer took it (the consumer's backlog, the window's own ~17–85 ms of processing on top; null with no window); 404 absent; unreadable or foreign-owned = UNKNOWN |
+| stream-snv `:8891/program-audio.json` | the `program-audio-sampler` `--user` service on stream-snv, which serves it itself | `{schema, ts_utc, age_s, verdict, rms_dbfs, outside_band_pct, window_s, source, last_foreign_ts_utc, last_foreign_age_s, markers_decoded, marker_chain, holes_bridged, bridged_ms, queue_drops, lag_ms, sender_stalls[, cg][, reason]}` (`cg`: the CG arm's block, below); both ages recomputed by the endpoint per request; the two marker counts are null without a full marker span; `holes_bridged`/`bridged_ms` count the bridged holes, `queue_drops` the frames the sampler's own capture queue dropped and `sender_stalls` the sender stalls the look-ahead found, since the sampler started (null while it is not sampling); `lag_ms` = how long the block that completed the judged window waited in the capture queue before the consumer took it (the consumer's backlog, the window's own ~17–85 ms of processing on top; null with no window); 404 absent; unreadable or foreign-owned = UNKNOWN |
 
 The consumer CLI is `scripts/program_audio_guard.py`, used by both YouTube gates (camera-box and
 restreamer issue 357):
@@ -895,7 +895,14 @@ is at a venue. So the mirror is a long-running service holding one
 - **Restart the lease server only while `held=false`.** `/rig-lease.json`, `/healthz` and the 404
   are pinned to golden bytes captured from the pre-change server.
 
-## The host: strih-snv, its own endpoint :8891 (ROZHODNUTÉ 6039368611)
+## The host: stream-snv since 22.12.2026 (issue 1637), its own endpoint :8891
+
+The sampler runs on stream-snv's E-cores 12-19 at nice 10. It left strih-snv because it made camera frames late
+there: A/B, 4 min each, 41 of 49 five-second windows with it, 0 of 49 without it (the strih's own part 61 -> 11 ms).
+Making it cheaper on the strih (no page faults, half the cycles) changed nothing: the box has one memory channel and
+its OBS cores are full. stream.lan had been rejected on 7.10.2026 only because it ran Windows. strih-snv forwards :8891
+(`program-audio-forward.socket`, by hand, temporary) until restreamer issue 475 is live. The history of the
+strih-snv time (ROZHODNUTÉ 6039368611) follows; read "strih-snv" there as the box of that time.
 
 The owner rejected dev1 for the sampler (shared, loaded by other projects' CI: "naozaj to musi bezat tu
 na dev1?!"). It needs only NDI reach to `STREAM-SNV (stream)` and an HTTP endpoint, so it moves to
