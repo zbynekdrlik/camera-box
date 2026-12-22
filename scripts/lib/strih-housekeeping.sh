@@ -955,26 +955,38 @@ strih_housekeeping_dma_drops() {
   printf '%s\n' "$v"
 }
 
+# strih_housekeeping_rx_missed SYS NIC -> `<counter name>|<value>`: the driver's own `rx_missed` of `ethtool -S` when it
+# has one (r8152 never fills the sysfs counter: 384 against 0 on stream-pp, issue 1553), else sysfs rx_missed_errors.
+strih_housekeeping_rx_missed() {
+  local v
+  v="$("${ETHTOOL:-ethtool}" -S "$2" 2>/dev/null | awk '$1 == "rx_missed:" { print $2; exit }' || true)"
+  case "$v" in
+    '' | *[!0123456789]*) printf 'rx_missed_errors|%s\n' "$(cat "$1/class/net/$2/statistics/rx_missed_errors" 2>/dev/null || true)" ;;
+    *) printf 'rx_missed (ethtool -S)|%s\n' "$v" ;;
+  esac
+}
+
 # strih_housekeeping_rx_note SYS NIC CPUS -> two REPORT-ONLY NOTEs over ONE sample of STRIH_HOUSEKEEPING_SAMPLE_S
-# (default 2 s): `(hk-rx)` = the NIC's rx_missed_errors + rx_dropped increase; `(hk-softnet)` = the
+# (default 2 s): `(hk-rx)` = the NIC's missed (strih_housekeeping_rx_missed) + rx_dropped increase; `(hk-softnet)` = the
 # time_squeeze increase of each housekeeping CPU (the RX softirq ran out of budget) and the NIC's InDroppedDma
 # increase. Never a FAIL: the load is traffic-dependent; read them after a production. Always rc 0.
 strih_housekeeping_rx_note() {
   local sys="$1" nic="$2" cpus="$3" s="${STRIH_HOUSEKEEPING_SAMPLE_S:-2}" m0 d0 m1 d1 q0 q1 x0 x1 sq="" e a b
   local softnet="${STRIH_HOUSEKEEPING_PROC:-/proc}/net/softnet_stat"
   case "$s" in ''|*[!0123456789]*) s=2 ;; esac
-  m0="$(cat "${sys}/class/net/${nic}/statistics/rx_missed_errors" 2>/dev/null || true)"
+  m0="$(strih_housekeeping_rx_missed "$sys" "$nic")"
   d0="$(cat "${sys}/class/net/${nic}/statistics/rx_dropped" 2>/dev/null || true)"
   q0="$(strih_housekeeping_softnet_squeeze "$softnet" "$cpus" || true)"
   x0="$(strih_housekeeping_dma_drops "$nic" || true)"
   sleep "$s"
-  m1="$(cat "${sys}/class/net/${nic}/statistics/rx_missed_errors" 2>/dev/null || true)"
+  m1="$(strih_housekeeping_rx_missed "$sys" "$nic")"
   d1="$(cat "${sys}/class/net/${nic}/statistics/rx_dropped" 2>/dev/null || true)"
   q1="$(strih_housekeeping_softnet_squeeze "$softnet" "$cpus" || true)"
   x1="$(strih_housekeeping_dma_drops "$nic" || true)"
+  local name="${m1%%|*}"; m0="${m0#*|}" m1="${m1#*|}"
   case "$m0$m1$d0$d1" in
-    *[!0123456789]* | '') note "(hk-rx) ${nic}: rx_missed_errors / rx_dropped unreadable (report-only)" ;;
-    *) note "(hk-rx) ${nic}: rx_missed_errors +$((m1 - m0)), rx_dropped +$((d1 - d0)) over ${s} s, total missed ${m1} (report-only)" ;;
+    *[!0123456789]* | '') note "(hk-rx) ${nic}: ${name} / rx_dropped unreadable (report-only)" ;;
+    *) note "(hk-rx) ${nic}: ${name} +$((m1 - m0)), rx_dropped +$((d1 - d0)) over ${s} s, total missed ${m1} (report-only)" ;;
   esac
   if [ -n "$q0" ] && [ -n "$q1" ]; then
     for e in $q1; do
