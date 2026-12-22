@@ -163,7 +163,9 @@ def camera_label(pair):
 
 def picked_camera(spec, specs, effective):
     """The OTHER declared spec whose camera this input shows (its pair is that spec's declared pair: the
-    operator's pick in the "Kamera" list), else None. Its own declared pair is no pick."""
+    operator's pick in the "Kamera" list), else None. Its own declared pair is no pick, and neither is its own
+    camera of the box manifest when a saved value moved it (issue 1644): an OBS that died before it wrote its
+    collection reads the same, so the saved value wins."""
     have = pair_of(effective)
     if have == declared_pair(spec):
         return None
@@ -349,7 +351,14 @@ def stop_ndi_twins(rpc, specs, live=False):
     return lines, ok
 
 
-def bootstrap(rpc, specs, live=False):
+def pick_cameras(specs, box_specs):
+    """Every camera an operator may pick: the seeded ones, plus the box manifest's a saved value moved away
+    (issue 1644). The seeded entry wins a pair both declare."""
+    have = {declared_pair(s) for s in specs}
+    return list(specs) + [s for s in box_specs if declared_pair(s) not in have]
+
+
+def bootstrap(rpc, specs, live=False, cameras=None):
     """Apply the plan of every spec. Returns (lines, ok): one log line per input, ok False when an input
     was refused. Writes only CreateScene / CreateInput (an absent input, in its holding scene) and
     SetInputSettings (the differing declared keys, overlay); a failed write raises through rpc. With
@@ -359,8 +368,8 @@ def bootstrap(rpc, specs, live=False):
     lines, ok = [], True
     for spec in specs:
         eff = _effective(rpc, spec.name) if kinds.get(spec.name) == INPUT_KIND else {}
-        action, detail = plan_input(spec, kinds, eff, specs)
-        pick = picked_camera(spec, specs, eff) if action in ("update", "ok") else None
+        action, detail = plan_input(spec, kinds, eff, cameras or specs)
+        pick = picked_camera(spec, cameras or specs, eff) if action in ("update", "ok") else None
         kept = f"; {_pick_note(spec, pick)}" if pick else ""
         if live and action in ("create", "update"):
             ok = False
@@ -409,7 +418,7 @@ def _shown_in(rpc, scene_names, name):
     return out
 
 
-def verify_rows(rpc, specs):
+def verify_rows(rpc, specs, cameras=None):
     """[(level, text)] for verify-strih item 49's config rows: PASS / FAIL per declared input (present,
     the JPEG XS kind, the declared settings) + a report-only NOTE naming the scenes it is shown in."""
     kinds = _kinds(rpc)
@@ -418,8 +427,8 @@ def verify_rows(rpc, specs):
     rows = []
     for spec in specs:
         eff = effs.get(spec.name, {})
-        action, detail = plan_input(spec, kinds, eff, specs)
-        pick = picked_camera(spec, specs, eff) if action in ("update", "ok") else None
+        action, detail = plan_input(spec, kinds, eff, cameras or specs)
+        pick = picked_camera(spec, cameras or specs, eff) if action in ("update", "ok") else None
         if action == "create":
             rows.append(("FAIL", f"(jxs-inputs) '{spec.name}' is missing -- strih-obs-start.sh creates it in the "
                                  f"scene '{spec.scene}' at the next OBS start (or obs_jxs_inputs.py --bootstrap "
@@ -544,6 +553,16 @@ def output_rows(rpc, target, stream_id):
     return [("PASS", f"(jxs-output-live) '{OUTPUT_NAME}' running: the program to {target} (stream id {stream_id})")]
 
 
+def _seeded(path, plain):
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    try:
+        import strih_scenes  # installed beside this file
+    except ImportError as e:  # _client() reports it as the reason OBS cannot be asked
+        print(f"WARN issue 1644: strih_scenes does not load ({e}) -- saved values are not read", file=sys.stderr)
+        return plain
+    return strih_scenes.seeded_text(path)
+
+
 def _client(args):
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     import strih_scenes  # the minimal OBS-WS client installed beside this file
@@ -567,10 +586,12 @@ def main(argv=None):
     args = ap.parse_args(argv)
     if (args.output_target is None) != (args.output_stream_id is None):
         ap.error("--output-target and --output-stream-id go together")
-    specs = []
+    specs, cameras = [], []
     try:
         with open(args.manifest) as fh:
-            text = fh.read()
+            text = box_text = fh.read()
+        if not args.enforce_mapping:  # the mapping it puts back is the box facts' (issue 1644)
+            text = _seeded(args.manifest, box_text)
     except FileNotFoundError:
         if args.verify:
             print("NOTE (jxs-inputs) this box declares no JPEG XS input (no manifest: STRIH_JXS_CAMERAS / "
@@ -584,6 +605,7 @@ def main(argv=None):
     else:
         try:
             specs = parse_manifest(text)
+            cameras = pick_cameras(specs, parse_manifest(box_text))
         except ManifestError as e:
             if not args.verify:
                 print(f"jxs inputs: FAIL the manifest {args.manifest} is not valid: {e}", file=sys.stderr)
@@ -608,13 +630,13 @@ def main(argv=None):
             print(ln)
         return 0 if ok else 3
     if args.verify:
-        rows = verify_rows(rpc, specs)
+        rows = verify_rows(rpc, specs, cameras)
         if args.output_target is not None:
             rows += output_rows(rpc, args.output_target, args.output_stream_id)
         for level, text in rows:
             print(f"{level} {text}")
         return 0
-    lines, ok = bootstrap(rpc, specs, live=obs_live(rpc))
+    lines, ok = bootstrap(rpc, specs, live=obs_live(rpc), cameras=cameras)
     for ln in lines:
         print(ln)
     return 0 if ok else 3

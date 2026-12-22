@@ -51,6 +51,7 @@ never crash the boot seed).
 import argparse
 import json
 import os
+import subprocess
 import sys
 
 from websocket import create_connection
@@ -842,6 +843,31 @@ def _read_manifest(path):
         return fh.read()
 
 
+def seeded_text(path, config_file=None):
+    """The seed at PATH with the values saved through obs-rig's /api/config over it (issue 1644: `obs-rig
+    seeded`), else the plain seed: OBS must come up on something. Asked right before the seeding connects, so a
+    change made meanwhile is in it. A box without obs-rig has nothing saved; an obs-rig that fails is a WARN."""
+    plain = _read_manifest(path)
+    exe = os.environ.get("OBS_RIG_BIN", "/opt/obs-genlock/bin/obs-rig")
+    if not os.access(exe, os.X_OK):
+        return plain
+    config_file = config_file or os.environ.get("OBS_RIG_CONFIG_FILE") or os.path.expanduser(
+        "~/.local/state/obs-rig/config.json")
+    try:
+        r = subprocess.run([exe, "seeded", "--config-file", config_file, path], capture_output=True, text=True,
+                           timeout=10)
+        if r.stderr.strip():
+            print("WARN " + r.stderr.strip(), file=sys.stderr)
+        if r.returncode != 0:
+            raise ValueError("exit %d" % r.returncode)
+        json.loads(r.stdout)
+        return r.stdout
+    except (OSError, ValueError, subprocess.SubprocessError) as e:
+        print("WARN issue 1644: `obs-rig seeded` failed for %s (%s) -- the box's own seed is used, values saved "
+              "through /api/config are not" % (path, e), file=sys.stderr)
+        return plain
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--host", default="127.0.0.1")
@@ -851,6 +877,8 @@ def main():
                     help="path to strih-seed.json (default %s)" % SEED_MANIFEST_PATH)
     ap.add_argument("--bootstrap", action="store_true",
                     help="seed scenes/inputs with the certified genlock settings + Studio Mode")
+    ap.add_argument("--seeded-audio-sync", action="store_true",
+                    help="print the program audio offset the seeding would set (the saved value over the box fact)")
     ap.add_argument("--verify-parity", action="store_true",
                     help="read-only: report whether the 10 seed inputs exist as genlock_fifo sources")
     ap.add_argument("--audio-input-kind", action="store_true",
@@ -877,7 +905,7 @@ def main():
     # An explicit mode is REQUIRED (issue 1317 review): a bare invocation must never silently connect
     # and MUTATE OBS. --bootstrap seeds; --verify-parity is read-only; --projector sets the HDMI
     # output view (issue 1346).
-    if (not args.bootstrap and not args.verify_parity and args.projector is None
+    if (not args.bootstrap and not args.seeded_audio_sync and not args.verify_parity and args.projector is None
             and not args.audio_input_kind and not args.audio_monitor_type and not args.pulse_capture_inputs
             and not args.browser_audio):
         ap.error("specify a mode: --bootstrap (seed), --verify-parity (read-only), "
@@ -947,7 +975,11 @@ def main():
                                              DRM_OUTPUT_CONF))
         return
 
-    manifest_text = _read_manifest(args.manifest)
+    manifest_text = seeded_text(args.manifest)
+    if args.seeded_audio_sync:   # issue 1644: read-only, for verify-strih's (audio-sync) row; no OBS needed
+        value = parse_program_audio_sync_ms(manifest_text)
+        print("none" if value is None else value)
+        return
 
     obs = Obs(args.host, args.port, args.password)
     if args.verify_parity:

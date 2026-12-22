@@ -198,13 +198,12 @@ def test_a_saved_camera_and_pin_survive_the_launch_seeding(tmp_path, monkeypatch
     assert obs.inputs["JXS cam3 src"][1]["genlock_latency_ms_src"] == 50
 
 
-@pytest.mark.parametrize("name", ["JXS_cam2_src", "JXS_cam3_src"])
-def test_a_pick_of_a_camera_only_the_box_manifest_declares_is_kept(tmp_path, monkeypatch, name):
-    """The saved config moved cam3's input to camera 9; the operator then picks camera 3 on an input."""
-    obs = _obs(JXS_cam3_src=dict(jxs_port=7009, jxs_camera=9), **{})
-    obs.inputs[name.replace("_", " ")][1].update(jxs_port=7003, jxs_camera=3)
+def test_a_pick_of_a_camera_only_the_box_manifest_declares_is_kept(tmp_path, monkeypatch):
+    """The saved config moved cam3's input to camera 9; the operator then picks camera 3 on cam2's input."""
+    obs = _obs(JXS_cam3_src=dict(jxs_port=7009, jxs_camera=9), JXS_cam2_src=dict(jxs_port=7003, jxs_camera=3))
     assert _run_seeder(tmp_path, monkeypatch, obs) == 0
-    assert _pair(obs, name.replace("_", " ")) == (7003, 3)
+    assert _pair(obs, "JXS cam2 src") == (7003, 3)
+    assert _pair(obs, "JXS cam3 src") == (7009, 9)
 
 
 def test_enforce_mapping_puts_the_box_facts_back_not_the_saved_values(tmp_path, monkeypatch):

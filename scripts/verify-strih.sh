@@ -77,6 +77,7 @@ warn() { echo -e "  ${YELLOW}WARN${NC} $1"; WARNS=$((WARNS+1)); }
 WS_HOST="${OBS_WS_HOST:-127.0.0.1}"
 GENLOCK_DIR="${STRIH_GENLOCK_DIR:-/opt/obs-genlock}"   # installed bundle root (setup-strih.sh step 4)
 USER_HOME="/home/${STRIH_LX_USER:-newlevel}"
+export OBS_RIG_CONFIG_FILE="${USER_HOME}/.local/state/obs-rig/config.json"   # issue 1644: the settings saved through :8899
 OBS_LOG_DIR="${OBS_LOG_DIR:-${USER_HOME}/.config/obs-studio/logs}"
 newest_log() { ls -1t "${OBS_LOG_DIR}"/*.txt 2>/dev/null | head -1; }
 tcp_open()   { timeout 4 bash -c "exec 3<>/dev/tcp/${1}/${2}" 2>/dev/null; }

@@ -219,6 +219,7 @@ def _grade(tmp_path, mode, box="stream-pp", boxes=None):
             'strih_box_load "$1" >/dev/null; obs_box_stream_audio_sync_grade "$2"')
     r = _bash(body, box, str(SCRIPTS), env={"OBS_BOX_AUDIO_SYNC_READER": str(fake), "FAKE_MODE": mode,
                                            "OBS_BOX_AUDIO_SYNC_MANIFEST": str(tmp_path / "seed.json"),
+                                           "OBS_RIG_BIN": os.environ.get("OBS_RIG_BIN", "/nonexistent"),
                                            **({"STRIH_BOXES_DIR": str(boxes)} if boxes else {})})
     assert r.returncode == 0, r.stderr
     lines = r.stdout.splitlines()
