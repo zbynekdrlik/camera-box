@@ -27,5 +27,5 @@ stream    10.77.9.24     00:E0:4C:68:01:85
 # Owner confirmed Wake-on-LAN works ("simple" mode) and provided BOTH NIC MACs at the rig
 # (2026-08-21) -- primary row below; the second NIC is listed as resolume-alt so a wake sweep
 # can fire both when the active NIC is unknown.
-resolume      10.77.9.201    3C:7C:3F:20:22:51
-resolume-alt  10.77.9.201    E0:51:D8:14:84:98
+resolume      10.77.9.21     3C:7C:3F:20:22:51
+resolume-alt  10.77.9.21     E0:51:D8:14:84:98

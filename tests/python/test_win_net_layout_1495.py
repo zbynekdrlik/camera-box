@@ -55,7 +55,7 @@ def _variant(tmp_path, old, new):
 def test_live_resolume_layout_is_ok():
     rc, verdict, row = _grade(LIVE)
     assert (rc, verdict) == (0, "OK"), row
-    assert "Dante70" in row and "10.77.9.201" in row
+    assert "Dante70" in row and "10.77.9.21" in row
 
 
 def test_live_capture_with_crlf_is_ok(tmp_path):
@@ -78,9 +78,9 @@ BREAKS = [
     ("AX200 160MHz|Disabled", "AX200 160MHz|Disconnected", "disabled_nic"),
     ("virt=Dante70|Realtek Virtual Adapter|Up", "virt=Dante70|Realtek Virtual Adapter|Disconnected", "dante_up"),
     ("virt=Dante70|Realtek Virtual Adapter|Up\n", "", "dante_adapter"),
-    ("ip=Dante70|10.77.7.107|24|Manual", "ip=Dante70|10.77.7.107|24|Dhcp", "dante_ip"),
-    ("ip=Dante70|10.77.7.107|24|Manual", "ip=Dante70|10.77.7.199|24|Manual", "dante_ip"),
-    ("ip=Ethernet 4|10.77.9.201|23|Dhcp", "ip=Ethernet 4|10.77.9.150|23|Dhcp", "lan_ip"),
+    ("ip=Dante70|10.77.7.21|24|Manual", "ip=Dante70|10.77.7.21|24|Dhcp", "dante_ip"),
+    ("ip=Dante70|10.77.7.21|24|Manual", "ip=Dante70|10.77.7.199|24|Manual", "dante_ip"),
+    ("ip=Ethernet 4|10.77.9.21|23|Dhcp", "ip=Ethernet 4|10.77.9.150|23|Dhcp", "lan_ip"),
     ("defroute=Ethernet 4|10.77.8.1|0", "defroute=Ethernet 4|10.77.8.1|0\ndefroute=Dante70|10.77.7.1|0",
      "default_route"),
     ("defroute=Ethernet 4|10.77.8.1|0\n", "", "default_route"),
@@ -93,8 +93,8 @@ BREAKS = [
     ("binding=ms_tcpip6|False\n", "", "dante_binding: ms_tcpip6"),
     ("binding=ms_lltdio|False", "binding=ms_lltdio|True", "dante_binding: ms_lltdio"),
     ("binding=ms_rspndr|False", "binding=ms_rspndr|True", "dante_binding: ms_rspndr"),
-    ("ndi_allowed=10.77.9.201", "ndi_allowed=10.77.9.201,10.77.7.107", "ndi_allowed"),
-    ("ndi_allowed=10.77.9.201", "ndi_allowed_unread=file not found", "ndi_allowed"),
+    ("ndi_allowed=10.77.9.21", "ndi_allowed=10.77.9.21,10.77.7.21", "ndi_allowed"),
+    ("ndi_allowed=10.77.9.21", "ndi_allowed_unread=file not found", "ndi_allowed"),
 ]
 
 
@@ -182,9 +182,9 @@ def test_gate_report_rows_carry_the_net_layout_row():
 
 def test_a_failed_read_in_the_section_is_unknown_never_drift(tmp_path):
     # review finding: a Get-* read that failed used to leave its lines out and grade as DRIFT
-    p = _variant(tmp_path, "ip=Ethernet 4|10.77.9.201|23|Dhcp\n",
+    p = _variant(tmp_path, "ip=Ethernet 4|10.77.9.21|23|Dhcp\n",
                  "err=ip|The WS-Management service cannot process the request.\n")
-    p.write_text(p.read_text().replace("ip=Dante70|10.77.7.107|24|Manual\n", ""))
+    p.write_text(p.read_text().replace("ip=Dante70|10.77.7.21|24|Manual\n", ""))
     rc, verdict, row = _grade(p)
     assert (rc, verdict) == (11, "UNKNOWN"), row
     assert "err=ip" in row, row

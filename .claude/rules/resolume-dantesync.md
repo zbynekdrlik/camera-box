@@ -66,7 +66,7 @@ storm the rig boxes + mbc already cured by enabling `phase_slew`.
 
 ## SUPERVISOR RUNBOOK (the on-box flip — run only when the box is HOME + its identity is CONFIRMED)
 
-resolume.lan's DHCP lease drifts and COLLIDES with `bridge` on 10.77.9.201 (`targets.md`). ALWAYS
+resolume.lan is a DHCP reservation at SNV (since 22.12.2026) and a venue lease elsewhere. ALWAYS
 confirm identity first (`getent hosts resolume.lan` + its OBS profile, `rig-state-inspection.md`
 §2). All on-box steps run through the `win-resolume` MCP Shell — NOT ssh, NOT from a code lane.
 

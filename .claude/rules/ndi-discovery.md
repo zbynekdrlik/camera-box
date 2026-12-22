@@ -287,7 +287,7 @@ Receiver config only, no gate. Run it when no E2E / soak holds the rig lease
 
 **1. Write the new state on every receiver.** Any order, no restart yet. On dev1:
 `bash scripts/lib/ndi-discovery.sh --ips` prints the OBS-box list including resolume's current IP
-(today `10.77.9.202,10.77.9.204,10.77.9.201`).
+(`resolume.lan` resolved at write time).
 - **strih-snv** (OBS + bkshading-service read `~newlevel/.ndi`, intercom-hub reads `/etc/ndi`):
   `sudo ./scripts/setup-strih.sh --box strih-snv` (step 4b). The next genlock deploy runs it anyway.
   - Grade: `sudo ./scripts/verify-strih.sh --box strih-snv`, item 34 = 3 PASS, no `cambox` FAIL.

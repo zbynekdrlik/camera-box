@@ -52,8 +52,8 @@ RESOLUME-SNV is registered in the ONE declared managed-OBS-box list
 **SUPERVISOR on-box install checklist — the `:8899` BundleStateServer on RESOLUME-SNV** (mirrors the
 strih/stream install in `.claude/skills/genlock` / `.claude/skills/ops`; a rig step, NOT a code-PR
 step). Run it when the box is home + its identity is CONFIRMED (`getent hosts resolume.lan` + its OBS
-profile name, `.claude/rules/rig-state-inspection.md` §2 — it currently resolves to `10.77.9.201`,
-which collides with `bridge`):
+profile name, `.claude/rules/rig-state-inspection.md` §2 — at SNV a DHCP reservation since 22.12.2026,
+issue 1584):
 
 1. Deploy the server tree to `C:\ProgramData\camera-box\` — EVERY file named in
    `scripts/lib/bundle-state-files.txt` (issue 1386: the server imports all of them, a partial copy

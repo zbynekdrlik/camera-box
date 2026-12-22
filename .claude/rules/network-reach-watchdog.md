@@ -58,7 +58,7 @@ in `systemd/`). Runs entirely dev1-side; nothing is deployed to strih/stream.
 
 resolume-snv (RESOLUME-SNV, the CG box) is watched too, but it is a **traveling box normally
 powered off/away between events** — paging on its (normal) absence would be pure false-alarm noise.
-So it is a REPORT-ONLY node: `BOXES` default carries `resolume|10.77.9.201`, and
+So it is a REPORT-ONLY node: `BOXES` default carries `resolume|<its address>`, and
 `NETWORK_REACH_REPORT_ONLY_BOXES` (default `resolume`) names it. A report-only box is probed,
 classified, logged and per-box state-tracked exactly like strih/stream, but it **NEVER pages** (no
 alert, no recovery ping) — `handle_box` gates both POSTs on `net_reach_box_is_report_only` (the pure

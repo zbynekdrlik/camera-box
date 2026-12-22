@@ -96,7 +96,7 @@ Tooling NEVER reads, echoes, or copies the `.ahk` body; it only stops the watche
 ## SUPERVISOR RUNBOOK — the exact ordered commands for the live sitting
 
 Run when the box is home + its IDENTITY is CONFIRMED (the plan prints this step; `resolume.lan`
-currently resolves to `10.77.9.201`, which collides with `bridge` — confirm the cg OBS profile /
+is a DHCP reservation at SNV since 22.12.2026 and a venue lease elsewhere — confirm the cg OBS profile /
 OBS-WS identity before touching it, `.claude/rules/rig-state-inspection.md §2`). `<ip>` below is the
 live `getent hosts resolume.lan` address.
 
