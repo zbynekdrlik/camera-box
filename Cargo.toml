@@ -21,7 +21,7 @@ resolver = "2"
 members = ["crates/mediabox-status"]
 
 [workspace.package]
-version = "1.8.43"
+version = "1.8.44"
 
 [dev-dependencies]
 # The deployed capture program's source (library `camera_box`), for the tests that hold a script or a
