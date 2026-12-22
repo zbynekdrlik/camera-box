@@ -54,7 +54,7 @@ CAM_SCENE_RE = re.compile(r"^Cam ([0-9]+)$")
 _VER_RE = re.compile(r"([0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.]+)?)")
 _DSYNC_RE = re.compile(r"(?:dantesync|dsync) v?([0-9]+\.[0-9]+\.[0-9]+)")
 # issue 1593: camera-box --version carries the build as semver metadata (`1.8.31+g<commit>`); the
-# release part is graded, the build is shown.
+# release part and, when the pin names one (`X.Y.Z+g<commit>`), the build are both graded.
 _CAMERA_BOX_RE = re.compile(r"([0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.]+)?)(?:\+([0-9A-Za-z]+))?")
 _INTERCOM_RE = re.compile(r"^intercom-cambox v?(\S+)(?:.*\(([0-9a-f]+)\))?\s*$")
 _SERVICE_RE = re.compile(r"^bkshading v?(\S+)\s*$")
