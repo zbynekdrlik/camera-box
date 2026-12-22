@@ -7,7 +7,7 @@ Most programs come from other repositories as pinned releases, and a bug in one 
 ## The rig
 
 - **cam1 to cam7** (10.77.9.61 to .67): a small Linux box per camera that turns HDMI into NDI and carries the cameraman's intercom and preview.
-- **strih-snv**: the Linux OBS where the picture is cut, and the clock master of the fleet. **stream-snv**: the Linux OBS that streams and records. **resolume-snv**: the Windows PC for graphics, often away.
+- **strih-snv**: the Linux OBS where the picture is cut, and the clock master of the fleet. **stream-snv**: the Linux OBS that streams and records. **resolume-snv**: the Windows PC for graphics (no OBS on it any more), often away.
 - A second set in the other venue: strih-pp, stream-pp, resolume-pp, grading-pp.
 - **dev1**: runs the watchdogs and the CI runner that drives the rig.
 
@@ -72,7 +72,7 @@ Rules:
 - strih → strih-linux-provisioning.md, strih-session-apps.md, strih-operator.md, strih-cpu-map.md, strih-housekeeping.md, strih-dante-input.md, strih-pipewire-purge.md, strih-egress-pacing.md, strih-log-read.md, strih-autorecord-coupling.md, strih-recordings-keep.md, recording-verdict-on-strih-snv.md
 - stream → stream-box-linux.md, stream-development-scene.md, stream-headphone-monitor.md, stream-operator-audio.md, stream-output-verdict.md, stream-output-stuck-watchdog.md, srt-tap-safety.md
 - imag notebook and projection → imag-nb-provisioning.md, imag-obs-supervision.md, imag-display-path.md, imag-power-envelope.md, imag-record-encoder.md, imag-leg-report-only.md, imag-offline-ack.md, imag-ndi-active-set-policy.md, imag-ssh-remote-tool-preflight.md, obs-drm-output.md, obs-projector-vsync.md, obs-projector-stock-toplevel.md, projection-tap-tear-detect.md, drm-latency-measurement.md
-- Graphics PC → resolume-cg-obs.md, cg-chain-verify.md, cg-burn-node-role.md, cg-overlay-preflight.md
+- Graphics PC → resolume-cg-obs.md, cg-chain-verify.md, cg-overlay-preflight.md
 - Genlock buffer → genlock-per-second-grid.md, genlock-n1-pin-derived-depth.md, genlock-n2-grid-conveyor.md, genlock-conveyor-jitter-budget.md, genlock-fifo-relabel.md, genlock-fifo-limit-cycle-diagnosis.md, genlock-hold-collapse-diagnosis.md, genlock-wall-step.md, genlock-settle-wait.md, genlock-render-tick-pin.md, arrival-floor-decompose.md, multi-source-window.md
 - Genlock deploy, status, contract → genlock-fleet-deploy.md, genlock-lock-facet.md, genlock-lock-indicator.md, genlock-sender-contract.md, jitter-audit-parser.md, program-render-audit.md
 - Changing OBS or NDI sources → vendored-libobs-change-safety.md, vendored-obs-frontend-crash-safety.md, distroav-receiver-lifecycle.md, distroav-sender-output-lifecycle.md, obs-ws-lockdown-writes.md

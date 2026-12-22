@@ -2502,45 +2502,15 @@ cam5/6/7 powered off). Two fixes, both in `scripts/lib/cambox-offline-ack.sh`:
   jq-merged into the run's verdict JSON as `.excluded_cams` right after the merge writes it — so a
   partial-fleet run can never be misread as full-fleet-clean from the JSON alone.
 
-## CG-chain receiver-side verdict (#1300) — `scripts/cg-chain-verify.sh`
+## Graphics chain receiver-side verdict (#1300) — `scripts/cg-chain-verify.sh`
 
-The FIFO-audit-level equivalent of this harness for the CG chain (SongPlayer `SP-*` → cg OBS /
-RESOLUME-SNV → strih `cg`; the stream hop only on request, issue 1380). It runs the cadence-agnostic
-`resolume_playback` verdict per hop off one aligned `genlock-fifo audit` window + the per-source
-`asrc:` ppm residual, prints a per-hop table + overall PASS/FAIL, and exits non-zero (3) on FAIL.
-This is what ACCEPTS the songplayer genlock series (songplayer 146–151) from the RECEIVER side
-(sender contract = issue 1294 §8); pixel-level burn-id contiguity is issue 1301. Full detail:
-`.claude/rules/cg-chain-verify.md`.
-
-The per-hop log tail is supplied explicitly (the tool ships no untested ssh/MCP default):
+Reads the strih's SongPlayer input (`CG-obs`) from its OBS log and prints a table + PASS/FAIL (exit 3 on
+FAIL). The graphics OBS hop is gone (issue 1647). Details: `.claude/rules/cg-chain-verify.md`.
 
 ```bash
-# LIVE run (rig ON) — wire each hop's reader, then run:
-#   strih / stream: a byte-safe PowerShell gc tail over ssh (or a bundle-state :8899 fetch)
-#   cg-obs (RESOLUME-SNV): paste the win-resolume MCP FileRead of its OBS log to a file
-export CG_CHAIN_CG_OBS_LOG=/tmp/cg-obs-obs.log     # from win-resolume MCP FileRead
-# strih is the LINUX strih-snv since the M4 cut-over; read it through the ONE platform-resolved strih
-# log reader (`.claude/rules/strih-log-read.md`, bounded ssh). The tool evals the command where HERE is
-# set, and STRIH_PW must be EXPORTED (an unset one reads the hop UNREADABLE). Its SongPlayer input is
-# `CG-obs` (issue 1302), held at a latched shallow depth, so its skew is graded as the excursion
-# from that depth (`.claude/rules/cg-chain-verify.md`):
 export STRIH_PW=...                                  # the strih-snv ssh password (targets.md)
 export CG_CHAIN_STRIH_SRC=CG-obs
-export CG_CHAIN_STRIH_CMD='. "$HERE/lib/strih-log-read.sh"; strih_log_tail 10.77.9.202 newlevel "$STRIH_PW" 1500 30'
-export CG_CHAIN_STREAM_CMD='ssh -o StrictHostKeyChecking=no newlevel@10.77.9.204 "powershell -c \"gc (gci \$env:APPDATA\\obs-studio\\logs\\*.txt | sort LastWriteTime | select -last 1).FullName | select -last 4000\""'
-scripts/cg-chain-verify.sh                          # one window, default hops cg-obs + strih → table + OVERALL, exit 3 on FAIL
-# the stream hop only on request (its old input `NDI obs hudba` was removed 27.9.2026); an input with no
-# audit line is a named ABSENT row, never a FAIL:
-CG_CHAIN_STREAM_SRC='NDIA cg stream' scripts/cg-chain-verify.sh --hops "cg-obs strih stream"
-
-# 24 h soak → CSV (issue 1294 §8 flatness plot), then share the CSV:
+export CG_CHAIN_STRIH_CMD='. "$HERE/lib/obs-fleet.sh"; . "$HERE/lib/strih-log-read.sh"; strih_log_tail "$(obs_fleet_host strih-snv)" newlevel "$STRIH_PW" 1500 30'
+scripts/cg-chain-verify.sh                           # one window
 scripts/cg-chain-verify.sh --soak-hours 24 --interval-s 300 --csv /tmp/cg-chain-soak.csv
-python3 ~/devel/airuleset/airuleset.py share /tmp/cg-chain-soak.csv
-
-# tune the bounds if needed (defaults mirror resolume_playback: skew 20 ms, min-samples 2, asrc ±10 ppm):
-scripts/cg-chain-verify.sh --hops "cg-obs strih" --skew-bound-ms 20 --asrc-floor-ppm 10
 ```
-
-Acceptance (#1300): with SongPlayer still on synthesized timecodes the cg-obs hop FAILs with the
-count-gate signature (the BEFORE picture); after songplayer 146–151 land, all hops PASS over a 1 h
-window and the 24 h CSV is flat within ±20 ms.

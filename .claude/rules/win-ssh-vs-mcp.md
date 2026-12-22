@@ -7,7 +7,6 @@ paths:
   - "scripts/recording-e2e.sh"
   - "scripts/recording-verdict-on-strih.sh"
   - "scripts/recording-verdict-on-stream.sh"
-  - "scripts/recording-verdict-on-resolume.sh"
   - "scripts/launch-obs-genlock.sh"
   - "scripts/rig-mode.sh"
 ---
@@ -98,8 +97,7 @@ aborts its `set -euo pipefail` caller on a perfectly normal run. Guard it
 matter, and never let a silenced cmdlet be the last statement. Also: a path probe should go through
 `win_ssh_run` + `Test-Path` (works whatever the box's OpenSSH default shell is), not
 `win_ssh_path_exists`'s cmd.exe `if exist`, on a box whose default shell was never checked; and tell
-PowerShell's own exit 1 (absent) from an ssh transport rc (255 / sshpass 5-6). Worked example + a test
-fake that models the rule: `scripts/recording-verdict-on-resolume.sh`, `tests/harness_cg_chain_onbox_1302.rs`.
+PowerShell's own exit 1 (absent) from an ssh transport rc (255 / sshpass 5-6).
 
 ## Router entry (moved from CLAUDE.md, issue 1552)
 

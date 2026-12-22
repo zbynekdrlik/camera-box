@@ -143,24 +143,9 @@ because it carried no dantesync — this brings it under the fleet clock-discipl
   D=3). `--verdict-source` grades that ABSOLUTE head age and FAILs it by design. Verify the CG feed
   with `scripts/cg-chain-verify.sh` (`CG_CHAIN_STRIH_SRC=CG-obs`), which grades the excursion from D
   and counts re-latches (`.claude/rules/cg-chain-verify.md`).
-- **Dev1 fleet registration — the ONE declared OBS_FLEET list (#1296).** resolume is now a member of
-  `scripts/lib/obs-fleet.sh` (`OBS_FLEET`, class `windows-genlock`, host `resolume.lan`, home-check
-  `traveling`), from which all six dev1 watchdogs DERIVE their box rosters (`.claude/rules/obs-fleet-list.md`).
-  It is watched by **bundle-state** (`:8899` health + auto-restart) and **obs-liveness**
-  (`render_advanced`, polled only while home); surfaced REPORT-ONLY by **version-integrity-gate**
-  (`--win-state-report-only`, out of the `[0/8]` blocking set) and **rig-health-audit** (genlock-build
-  + bundle-state facets, rate-EXEMPT #787). It is NOT in audio-lag/av-step/vb-matrix (no mbc audio, no
-  VB-Matrix). The on-box `:8899` BundleStateServer install is a SUPERVISOR checklist in `targets.md`
-  (RESOLUME-SNV section).
-- **Reachability watchdog — REPORT-ONLY unless HOME (#811/#1296).** resolume is in the dev1-side
-  network-reach watchdog's `BOXES` roster (derived from `obs_fleet_boxes network-reach`), probed
-  (ping OR :4455) + logged + per-box state-tracked. By default it is REPORT-ONLY — **NEVER pages**
-  while away (the normal state for a traveling box, so a page would be noise) — and #1296 AUTO-PROMOTES
-  it to a paging node ONLY while `obs_fleet_is_home resolume` holds (it resolves AND its OBS-WS :4455
-  answers; NOT dantesync :8898 — resolume carries none). To force it permanently required regardless
-  of home-state, set `NETWORK_REACH_REPORT_ONLY_BOXES=""` (the explicit env override still wins). The
-  watchdog ships DISABLED — enable on dev1 with `systemctl --user enable --now
-  network-reach-alert-watchdog.timer`. (`.claude/rules/network-reach-watchdog.md` / `.claude/rules/obs-fleet-list.md`.)
+- **What watches it (issue 1647).** Its OBS is retired, so no OBS watchdog asks it. `scripts/lib/obs-fleet.sh`
+  keeps the row for the clock watchdog, network-reach, ndi-sender and win-baseline, and reads the box home
+  when dsync answers on `:8898`. While away it is report-only and never pages.
 - **Remote wake (#811).** resolume's WoL MACs are in `scripts/wol-targets.txt` as TWO rows —
   `resolume` (primary NIC) + `resolume-alt` (2nd NIC, same `.201`, different MAC). `scripts/wake-box.sh
   resolume` fires ONLY the primary row's MAC, so when the active NIC is unknown wake BOTH before a

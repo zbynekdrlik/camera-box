@@ -126,14 +126,11 @@ The full text of this rule is in `.claude/rules-reference/obs-fleet-list.md`, wh
 
 ## Scope beyond the watchdogs
 
-- `scripts/version-integrity-gate.sh` — `--win-state-report-only NAME=FILE` surfaces RESOLUME-SNV as
-  an informational row that NEVER enters the pass/fail roll-up (it stays OUT of the `[0/8]` blocking
-  set; `targets.md`). Pinned by `tests/version_integrity_gate.rs`.
-- `scripts/rig-health-audit.py` — `grade_resolume_bundle`/`check_resolume` render resolume's genlock
-  build + bundle-state facets WHEN PRESENT (omitted when away), never graded for rate (the issue-787
-  exemption stays), never FAIL/WARN. Pinned by `tests/python/test_rig_health_audit_resolume_1296.py`.
-- The ON-BOX `:8899` BundleStateServer install on RESOLUME-SNV (Scheduled Task) is a SUPERVISOR rig
-  step — see the `resolume-snv` section of `.claude/skills/ops/SKILL.md` + `targets.md`.
+- `scripts/version-integrity-gate.sh` has `--win-state-report-only NAME=FILE`: an informational row that never
+  enters the pass/fail roll-up. Pinned by `tests/version_integrity_gate.rs`.
+- **A box without an OBS (issue 1647):** `OBS_FLEET_NO_OBS` (today resolume-snv) keeps its row and its PC facets
+  (network-reach, ndi-sender, win-baseline) and leaves every OBS facet; `obs_fleet_home_port` reads it home by
+  dsync 8898. `obs_fleet_facet_members` still lists it, like a retired box.
 
 ## The `retired` home-check state (issue 1316) — a box that is GONE but whose ROLE returns
 
