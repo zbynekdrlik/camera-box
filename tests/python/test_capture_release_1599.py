@@ -5,6 +5,7 @@ scripts/lib/capture-release.sh is run for real against a file:// release built h
 """
 import hashlib
 import pathlib
+import re
 import subprocess
 import tarfile
 
@@ -188,11 +189,12 @@ def test_the_rig_accepts_mains_build_and_the_candidates(tree):
     older = PIN.replace("v1.9.0", "v1.8.9")
     commit(cargo=CARGO, pin=older)
     body = '. "$1"; _rig_pin_camera_box_accept "$2"'
+    build = "+g" + re.search(r"^CAPTURE_RELEASE_COMMIT=([0-9a-f]{40})$", PIN, re.M).group(1)[:10]
     lib = LIB / "rig-pin-conformance.sh"
     (work / "scripts/capture-release.pin").write_text(PIN)
-    assert bash(body, lib, work).stdout.split() == ["1.8.9", "1.9.0"]
+    assert bash(body, lib, work).stdout.split() == ["1.8.9" + build, "1.9.0" + build]
     commit(pin=PIN)
-    assert bash(body, lib, work).stdout.split() == ["1.9.0"]
+    assert bash(body, lib, work).stdout.split() == ["1.9.0" + build]
 
 
 @pytest.mark.parametrize("lib,fn", [("camera-box-parity-align.sh", "cambox_align_candidate_version"),

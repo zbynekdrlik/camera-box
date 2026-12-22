@@ -181,8 +181,9 @@ def grade_app(name, app, want, error, raw):
             continue
         if app == "intercom-cambox" and kind == "release":
             w = value
-        accepted.append(w)
-        if version == w:
+        w, _, build_pin = w.partition("+") if app == "camera-box" else (w, "", "")
+        accepted.append(f"{w} ({build_pin})" if build_pin else w)
+        if version == w and (not build_pin or commit == build_pin):
             build = f" ({commit})" if commit and app == "camera-box" else ""
             return row("PASS", "pin", name, app, f"reads {version}{build}, pin {w}")
     if app in AHEAD_IS_NOTE and _ahead(version, accepted):

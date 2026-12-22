@@ -112,13 +112,14 @@ _rig_pin_emit() {
   rm -f -- "$err"
 }
 
-# _rig_pin_camera_box_accept ROOT -> the accepted camera-box versions: origin/main's capture pin and
-# this checkout's pin (deduplicated); nothing when neither reads.
+# _rig_pin_camera_box_accept ROOT -> the accepted camera-box builds, X.Y.Z+g<commit> as `vcapture --version`
+# prints them (issue 1593: the number alone let a dev build of the same version pass): origin/main's capture
+# pin and this checkout's pin (deduplicated); nothing when neither reads.
 _rig_pin_camera_box_accept() {
   if [ -n "${RIG_PIN_CAMERA_BOX_ACCEPT:-}" ]; then printf '%s\n' "$RIG_PIN_CAMERA_BOX_ACCEPT"; return 0; fi
   local root="$1" main cand
-  main="$(capture_release_version_of_text "$(git -C "$root" show "origin/main:${CAPTURE_RELEASE_PIN}" 2>/dev/null || true)")"
-  cand="$(capture_release_version "$root" 2>/dev/null || true)"
+  main="$(capture_release_expected_of_text "$(git -C "$root" show "origin/main:${CAPTURE_RELEASE_PIN}" 2>/dev/null || true)")"
+  cand="$(capture_release_expected "$root" 2>/dev/null || true)"
   if [ -n "$main" ] && [ "$main" != "$cand" ]; then printf '%s %s\n' "$main" "$cand"; else printf '%s\n' "$cand"; fi
 }
 

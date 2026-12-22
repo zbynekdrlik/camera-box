@@ -30,6 +30,15 @@ capture_release_version_of_text() {
   printf '%s\n' "${v#v}"
 }
 
+# capture_release_expected_of_text PIN_TEXT -> the build (X.Y.Z+g<10 hex>) a pin file's TEXT names, or nothing.
+capture_release_expected_of_text() {
+  local v c
+  v="$(capture_release_version_of_text "${1-}")"
+  c="$(sed -n 's/^CAPTURE_RELEASE_COMMIT=//p' <<<"${1-}")"
+  [ -n "$v" ] && [ "${#c}" = 40 ] && [[ "$c" =~ ^[0123456789abcdef]+$ ]] || return 0
+  printf '%s+g%s\n' "$v" "${c:0:10}"
+}
+
 # _capture_field ROOT KEY HEXLEN -> KEY's value; rc 1 unless it is there exactly once and is HEXLEN hex.
 _capture_field() {
   local file="${CAPTURE_RELEASE_PIN_FILE:-${1%/}/${CAPTURE_RELEASE_PIN}}" v
