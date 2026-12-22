@@ -375,6 +375,32 @@ def test_verify_passes_links_on_and_notes_the_counters(tmp_path):
     assert "state=Granted" in note[0]
 
 
+# dstack v0.6.313 (obs v0.4.103): no `links on` line, dlink asks every dstack source by itself and logs it by device
+ASKS = ("00:35:01.816: dante-input dlink:  INFO dstack::subscribe: resend: the source's ARC record carries dstack_vers; "
+        "asking it for a lease (dstack #524) slot=1 device=mbc-snv resend=10.77.7.32:31849\n")
+GRANTED = ("00:35:01.855: dante-input dlink:  INFO dstack::resend::run: resend: lease granted, lost packets of the flow "
+           "are asked again (dstack #524) slot=1 source=10.77.7.32:31849 lease_ms=3000 history=256\n")
+
+
+def test_verify_passes_a_source_that_granted_its_lease_1650(tmp_path):
+    r = _log_grade(tmp_path, "stream-snv", ASKS + GRANTED)
+    assert "OK|(program-dante) resend links: mbc-snv" in r.stdout and "BAD|" not in r.stdout, r.stdout + r.stderr
+
+
+@pytest.mark.parametrize("text", [ASKS, GRANTED, ASKS.replace("device=mbc-snv", "device=other") + GRANTED,
+                                  ASKS.replace("device=mbc-snv", "device=mbc-snv2") + GRANTED,
+                                  ASKS + GRANTED.replace("slot=1", "slot=2")])
+def test_verify_fails_a_declared_source_without_a_lease_1650(tmp_path, text):
+    r = _log_grade(tmp_path, "stream-snv", text)
+    assert "BAD|(program-dante) resend links" in r.stdout and "mbc-snv" in r.stdout, r.stdout + r.stderr
+
+
+def test_verify_needs_no_link_in_the_state_where_dlink_asks_by_itself_1650(tmp_path):
+    text = 'name = "stream-obs"\nrx = []\ntx = []\n'
+    assert _state_grade(tmp_path, "stream-snv", text, "v0.6.322").stdout.startswith("OK|(program-dante) resend state")
+    assert _state_grade(tmp_path, "stream-snv", text, "v0.6.312").stdout.startswith("BAD|(program-dante) resend state")
+
+
 def test_verify_fails_links_on_that_miss_a_declared_device(tmp_path):
     r = _log_grade(tmp_path, "stream-snv", LINKS_ON.replace('"mbc-snv"', '"other"'))
     assert "BAD|(program-dante) resend links" in r.stdout, r.stdout
