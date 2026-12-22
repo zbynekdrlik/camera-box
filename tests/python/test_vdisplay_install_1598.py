@@ -818,6 +818,7 @@ def test_a_repeated_apply_keeps_the_delay_and_gain_set_on_the_box(tmp_path):
     assert r.returncode == 0 and "RESULT-BOX: changed=none" in r.stdout, r.stdout + r.stderr
     assert cfg.read_text() == tuned
     assert "latency_ms 120, gain_db -3.5" in r.stdout and "they stay" in r.stdout
+    cli.set_status([V.status(i, source=PICKED, sound="off") for i in range(1, 4)])
     cfg.write_text(tuned.replace("120", '"x"').replace("-3.5", "1e9"))      # not a number vdisplay writes
     r = cli.run("--apply", "--box", BESIEDKA, mirror=cli.mirror_again())
     assert r.returncode == 0, r.stdout + r.stderr
