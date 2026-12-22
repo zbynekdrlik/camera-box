@@ -10,11 +10,14 @@
 
 use crate::identity;
 use crate::manifest::{self, ServiceDef, VersionSource};
+use crate::network;
 use crate::probe::{self, Health};
 use crate::systemd::{self, UnitProps};
 use crate::Config;
 use serde::Serialize;
 use serde_json::Value;
+use std::collections::BTreeMap;
+use std::sync::Arc;
 
 /// The rig-service contract version this status follows.
 pub const CONTRACT: u32 = 2;
@@ -106,6 +109,8 @@ pub struct StatusDoc {
     pub machine: Option<MachineView>,
     pub state: &'static str,
     pub switchable: bool,
+    /// The wired network cards by name (issue 1649).
+    pub network: BTreeMap<String, network::Card>,
     pub services: Vec<ServiceStatus>,
 }
 
@@ -363,8 +368,13 @@ pub async fn services_status(
 }
 
 /// The whole `GET /api/status` document (contract v2 sections 1-4).
-pub async fn machine_status(cfg: &Config, run_id: &str) -> StatusDoc {
+pub async fn machine_status(cfg: &Config, run_id: &str, links: &Arc<network::Links>) -> StatusDoc {
     let mut problems = Vec::new();
+    let (links, root) = (links.clone(), cfg.fs_root.clone());
+    let network = tokio::time::timeout(
+        SERVICE_DEADLINE,
+        tokio::task::spawn_blocking(move || links.read(&root)),
+    );
     let identity = match identity::load(&cfg.identity_path) {
         Ok(id) => {
             if id.dante_address_missing() {
@@ -405,6 +415,20 @@ pub async fn machine_status(cfg: &Config, run_id: &str) -> StatusDoc {
             Vec::new()
         }
     };
+    let network = match network.await {
+        Ok(Ok(cards)) => cards,
+        e => {
+            problems.push(Problem::warn(format!(
+                "the network cards cannot be read: {}",
+                if e.is_err() {
+                    "timed out"
+                } else {
+                    "the read failed"
+                }
+            )));
+            BTreeMap::new()
+        }
+    };
     let health = box_health(&problems);
     tracing::debug!(health = health.as_str(), problems = ?problems, "status");
     StatusDoc {
@@ -420,6 +444,7 @@ pub async fn machine_status(cfg: &Config, run_id: &str) -> StatusDoc {
         }),
         state: "on",
         switchable: false,
+        network,
         services,
     }
 }

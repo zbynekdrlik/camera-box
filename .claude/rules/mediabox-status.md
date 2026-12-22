@@ -73,6 +73,9 @@ service's on/off request goes to that service's project.
   `services: [{id, app, status_url, probe_url, active, state, health, version, units, status_error?}]`.
   `state` / `health` are the service's OWN word from its status. The manifest and identity are re-read
   per gather.
+- `network: {<card>: {link, speed_mbit, duplex}}` (issue 1649): the wired cards from sysfs, `null` = not known.
+  Speed and duplex are read again only when `carrier_changes` or the card's index moved, because each read
+  asks the driver (USB traffic on stream-snv). The expected speed is dcontroller's site fact, never judged here.
 - **A read is bounded and shared**: every system unit is read in ONE `systemctl show -p ... u1 u2 ...`
   (1.5 s; when the batch fails for any reason but a timeout, e.g. a unit systemctl refuses, every unit is
   re-read on its own, concurrently, so only that one is unreadable); each service's own reads (user units

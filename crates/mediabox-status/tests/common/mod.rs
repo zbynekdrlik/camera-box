@@ -83,6 +83,7 @@ impl FakeBox {
             "versions",
             "root/etc",
             "root/sys/fs/cgroup",
+            "root/sys/class/net/rig0/device",
         ] {
             fs::create_dir_all(p.join(d)).unwrap();
         }
@@ -91,6 +92,15 @@ impl FakeBox {
             "root:x:0:0:root:/root:/bin/bash\n",
         )
         .unwrap();
+        for (file, text) in [
+            ("ifindex", "2"),
+            ("carrier", "1"),
+            ("carrier_changes", "1"),
+            ("speed", "1000"),
+            ("duplex", "full"),
+        ] {
+            fs::write(p.join("root/sys/class/net/rig0").join(file), text).unwrap();
+        }
         write_exec(&p.join("bin").join("systemctl"), SYSTEMCTL);
         write_exec(&p.join("bin").join("systemd-run"), SYSTEMD_RUN);
         fs::write(p.join("log"), "").unwrap();

@@ -113,6 +113,11 @@ fn the_status_is_the_contract_v2_machine_service() {
     // section 3: on, never switchable
     assert_eq!(doc["state"], "on");
     assert_eq!(doc["switchable"], false);
+    // issue 1649: the wired cards by name, so a reader can point at /network/rig0/duplex
+    assert_eq!(
+        doc["network"],
+        json!({"rig0": {"link": "up", "speed_mbit": 1000, "duplex": "full"}})
+    );
     // section 4: every service with id, app, status_url
     let ids: Vec<&str> = doc["services"]
         .as_array()
