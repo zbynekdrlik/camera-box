@@ -149,7 +149,9 @@ DEFAULT_FLEET_FILE="$HERE/../rig-fleet.txt"
 # finished upgrade is pinned, released and tested before an event).
 # 2026-12-22: v1.35.27 -- Linux keeps the board clock in step while locked (dsync#237), an unpinned node re-joins PTP
 # on the NIC of its grandmaster's subnet (dsync#239); the rig version of dstack#633.
-DANTESYNC_VERSION_PIN="${DANTESYNC_VERSION_PIN:-1.35.27}"
+# 2026-12-22: v1.35.29 -- a node keeps PTP beside a second follower on its NIC, no first lock on a wrong rate (dsync#235),
+# dsync in dleg.slice (dsync#241); dstack's decision after 20 min with two followers on mediabox-besiedka-snv.
+DANTESYNC_VERSION_PIN="${DANTESYNC_VERSION_PIN:-1.35.29}"
 
 # --- PURE functions (no network, no SSH — unit-tested by sourcing this file) ------------------
 

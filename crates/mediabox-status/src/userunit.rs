@@ -9,7 +9,7 @@
 //!   first one found is a `/dev/null` link, `not-found` when none is;
 //! - `UnitFileState`: `enabled` when a `*.wants/` or `*.requires/` link of the user or of
 //!   `/etc/systemd/user` names it, else `disabled`;
-//! - `ActiveState`: `active` when its cgroup under `user@<uid>.service` is populated, else `inactive`
+//! - `ActiveState`: `active` when its cgroup in `user@<uid>.service` or a slice of it is populated, else `inactive`
 //!   (a cgroup does not say `failed`).
 //!
 //! A home this agent may not read (a 0750 home and the agent's own unprivileged user) makes the home
@@ -134,9 +134,15 @@ pub fn read(root: &Path, user: &str, unit: &str) -> Result<UnitProps, String> {
         root,
         &format!("/sys/fs/cgroup/user.slice/user-{uid}.slice/user@{uid}.service"),
     );
-    let running = ["app.slice", "session.slice", ""].iter().any(|slice| {
-        std::fs::read_to_string(manager.join(slice).join(unit).join("cgroup.events"))
-            .is_ok_and(|t| populated(&t))
+    // The manager itself and every slice in it: a drop-in may move a unit out of app.slice.
+    let slices = std::fs::read_dir(&manager)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.extension().is_some_and(|x| x == "slice"));
+    let running = std::iter::once(manager.clone()).chain(slices).any(|dir| {
+        std::fs::read_to_string(dir.join(unit).join("cgroup.events")).is_ok_and(|t| populated(&t))
     });
     Ok(UnitProps {
         load_state: load.to_string(),
@@ -269,6 +275,25 @@ mod tests {
         fs::create_dir_all(&cg).unwrap();
         fs::write(cg.join("cgroup.events"), "populated 1\n").unwrap();
         assert_eq!(read(r, "op", "x.service").unwrap().active_state, "active");
+    }
+
+    /// issue 1640: strih-obs.service runs in `dleg.slice` since 22.12.2026, and the box said "inactive" of a live OBS.
+    #[test]
+    fn a_unit_in_any_slice_of_its_manager_is_active() {
+        let d = root_with("op:x:1000:1000:Op:/home/op:/bin/bash");
+        let m = d
+            .path()
+            .join("sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service");
+        let cg = m.join("dleg.slice/strih-obs.service");
+        fs::create_dir_all(&cg).unwrap();
+        fs::write(cg.join("cgroup.events"), "populated 1\nfrozen 0\n").unwrap();
+        let state = |u| read(d.path(), "op", u).unwrap().active_state;
+        assert_eq!(state("strih-obs.service"), "active");
+        // a unit of the same name inside another SERVICE's cgroup is not this unit
+        let inner = m.join("box.service/other.service");
+        fs::create_dir_all(&inner).unwrap();
+        fs::write(inner.join("cgroup.events"), "populated 1\n").unwrap();
+        assert_eq!(state("other.service"), "inactive");
     }
 
     #[test]

@@ -415,7 +415,7 @@ fi
 # 8), so install it locally -- no GH_TOKEN dependency. The 5 STRIH-SNV NDI OUTPUTS are a SEPARATE
 # ticket; the seeder never touches outputs.
 [ -f "${HERE}/strih_scenes.py" ] && [ -f "${HERE}/drm_output_config.py" ] || fail "scripts/strih_scenes.py or drm_output_config.py not found next to this script (the strih-obs-start.sh --bootstrap seed target)"
-install -m 0755 "${HERE}/strih_scenes.py" /usr/local/bin/strih_scenes.py && install -m 0644 "${HERE}/drm_output_config.py" /usr/local/bin/drm_output_config.py   # issue 1424: strih_scenes imports the HDMI-output grammar
+install -m 0755 "${HERE}/strih_scenes.py" /usr/local/bin/strih_scenes.py && install -m 0644 "${HERE}/drm_output_config.py" /usr/local/bin/drm_output_config.py && install -m 0644 "${HERE}/obs_rig_seed.py" /usr/local/bin/obs_rig_seed.py   # issue 1424: strih_scenes imports the HDMI-output grammar
 install -m 0755 "${HERE}/stream_dev_safe.py" /usr/local/bin/stream_dev_safe.py && install -m 0644 "${HERE}/program_audio_vban.py" /usr/local/bin/program_audio_vban.py || fail "stream_dev_safe.py / program_audio_vban.py (issue 1380 / 1439: strih_scenes imports the latter) not installed"
 rm -f /opt/camera-box/strih-lx-seed.json   # issue 1414: the pre-rename seed, now the new seeder is in
 echo "  installed strih_scenes.py + drm_output_config.py -> /usr/local/bin (input/scene/Studio-Mode seeder; strih-obs-start.sh runs --bootstrap on launch)"
@@ -618,7 +618,7 @@ obs_box_kiosk "$DESKTOP_USER" strih keep-bluetooth "$(strih_box_desktop)"   # is
 obs_box_power_envelope "$STRIH_PL1_W" strih_fetch_repo_file "$STRIH_PL1_STEPDOWN_W"
 obs_box_touchpad strih
 obs_box_maxperf_persistence strih
-obs_box_cpu_latency strih_fetch_repo_file   # issue 1357: the PM QoS idle wake-up latency bound (150 us)
+obs_box_cpu_latency_off   # issue 1614: the retired PM QoS idle bound; rig-awake switches the idle states off
 # Self-heal: the retired strih never-sleep logind drop-in -- obs_box_never_sleep's 99-strih-no-sleep.conf
 # + 99-production-no-powerkey.conf now own the lid/suspend/power-key policy, one source of truth.
 if [ -e /etc/systemd/logind.conf.d/90-strih-lx.conf ]; then

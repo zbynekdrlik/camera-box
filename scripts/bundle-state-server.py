@@ -587,32 +587,20 @@ def make_handler(args, state):
                 self._serve_stream_output()
             elif path == "/api/status":  # issue 1600: the rig-service contract status, from memory
                 self._serve_status()
+            elif path in bundle_state_switch.CONFIG_READS and self._switch() is not None:  # issue 1644
+                bundle_state_switch.send_raw(self, *self._switch().config("GET", path, self.headers))
             elif path.startswith("/api/"):  # the contract's other reads: never a recording lookup over OBS-WS
                 self.send_response(404)
                 self.end_headers()
             else:
                 self._serve_record_file(path)
 
+        def _switch(self):
+            return state.output.status.switch if state.output is not None else None
+
         def do_PUT(self):
-            """issue 1561: the contract's on/off of OBS, handed to obs-rig; every other path is 404."""
-            try:
-                length = int(self.headers.get("Content-Length") or 0)
-            except ValueError:
-                length = -1
-            body = self.rfile.read(min(max(length, 0), 65536))  # read first: an unread body resets the answer
-            switch = state.output.status.switch if state.output is not None else None
-            if self.path != "/api/state":
-                self._send_json({"error": "only /api/state takes a PUT"}, 404)
-            elif not 0 < length <= bundle_state_switch.MAX_BODY:
-                self._send_json({"error": "the body must be {\"state\": \"on\"|\"off\"}"}, 400)
-            elif switch is None:
-                self._send_json({"error": "this OBS has no remote switch"}, 400)
-            else:
-                caller = "%s (%s) user=%s via :8899" % (
-                    self.address_string(), self.headers.get("User-Agent", "-")[:80],
-                    self.headers.get("X-Dcontroller-User", "-")[:40])
-                code, answer = switch.put(body, caller.encode("ascii", "replace").decode(), state.output.clock)
-                self._send_json(state.output.status_document() if code == 202 else answer, code)
+            """issue 1561 / 1644: the contract's on/off and settings of OBS, handed to obs-rig; every other path is 404."""
+            bundle_state_switch.serve_put(self, self._switch(), state.output)
 
         def _serve_video_nodes(self):
             payload = bundle_state_video.nodes_payload(state.video.node)

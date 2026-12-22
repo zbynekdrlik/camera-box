@@ -11,13 +11,18 @@ def _run(env, *cmd):
                           capture_output=True, text=True)
 
 
+def test_the_wifi_password_never_changes_the_ota_password():
+    r = _run({"TS": "rig net", "TP": "new pass"}, "bash", "-c", 'echo "${CAMBOX_TALLY_WIFI_OTA-kept}"')
+    assert (r.returncode, r.stdout) == (0, "kept\n"), r.stderr  # the camera keeps the OTA= it has
+
+
 def test_exports_wifi_and_the_derived_ota_and_drops_the_raw_vars():
-    r = _run({"TS": "rig net", "TP": "pa ss$"}, "bash", "-c",
+    r = _run({"TS": "rig net", "TP": "new pass", "TO": "pa ss$"}, "bash", "-c",
              'printf "%s\\n%s\\n%s\\n%s\\n" "$CAMBOX_TALLY_WIFI_SSID" "$CAMBOX_TALLY_WIFI_PASSWORD" '
-             '"$CAMBOX_TALLY_WIFI_OTA" "${TS-unset}${TP-unset}"')
+             '"$CAMBOX_TALLY_WIFI_OTA" "${TS-unset}${TP-unset}${TO-unset}"')
     assert r.returncode == 0, r.stderr
     ssid, pw, ota, raw = r.stdout.splitlines()
-    assert (ssid, pw, raw) == ("rig net", "pa ss$", "unsetunset")
+    assert (ssid, pw, raw) == ("rig net", "new pass", "unsetunsetunset")
     assert ota == hashlib.sha256(b"tally-ota|pa ss$").hexdigest()[:24]
 
 

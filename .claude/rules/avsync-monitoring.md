@@ -131,6 +131,9 @@ The full text of this rule is in `.claude/rules-reference/avsync-monitoring.md`,
 
 [… the earlier parts of this section are in the reference file]
 
+- **`GET http://10.77.9.12:9898/api/status`** (issue 1642, `scripts/avsync_status.py`, unit `avsync-status`):
+  both venues for dcontroller. `no-signal` stays ok there, because a stopped stream looks the same as a stream
+  that cannot be read; only the dev1 `avsync-lineup` pager, which asks OBS, tells the two apart.
 - **One SyncNet run at a time on dev2:** `run_measure` takes the shared flock
   (`avsync_measure_lock_path`, in the clip dir), waiting up to the 180 s cap for the other venue's run;
   past that the heartbeat carries `ERROR: SyncNet lock busy ...` (never two models on the GPU at once).

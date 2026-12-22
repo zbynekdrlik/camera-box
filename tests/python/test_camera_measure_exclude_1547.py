@@ -6,6 +6,7 @@ only, prints a loud NOTE naming the ticket on every source, and is set in ONE pl
 workflow, next to the ticket number. An explicit CAMERA_ACTIVE_SET is never filtered.
 """
 import os
+import re
 import subprocess
 from pathlib import Path
 
@@ -48,7 +49,18 @@ def test_an_explicit_active_set_is_never_filtered():
     assert active == "cam2 cam3"
 
 
-def test_cam3_is_back_in_the_measured_set_after_the_replug():
-    # issue 1547 (owner 23.11.2026): cam3's HDMI re-plugged, capture chroma reads colour again,
-    # so the E2E workflow carries no exclusion any more (the mechanism in camera-set.sh stays)
-    assert "CAMERA_MEASURE_EXCLUDE" not in WORKFLOW.read_text()
+@pytest.mark.separate_layout  # issue 1569: the default set is strih-snv's cameras
+@pytest.mark.parametrize("exclude,want", [("", "cam3 cam5"), ("cam3", "cam5")])
+def test_an_excluded_camera_is_not_phase_aligned_either(exclude, want):
+    e = {k: v for k, v in os.environ.items() if not k.startswith("CAMERA_")}
+    r = subprocess.run(["bash", "-c", '. "$1"; printf "%s" "$CAMERA_ALIGN_SET"', "h", str(CAMSET)],
+                       capture_output=True, text=True, env=dict(e, CAMERA_MEASURE_EXCLUDE=exclude))
+    assert r.stdout == want, r.stderr
+
+
+def test_a_lent_camera_is_out_of_the_rig_test_and_of_the_fleet_deploy_alike():
+    # A rig test that leaves a lent camera out while the deploy starts vcapture on it (or the other way round)
+    # breaks one of the two. cam3 was lent to vstack on 22.12.2026 (vstack issue 130) and is back: nobody is out.
+    pat = re.compile(r"^\s+CAMERA_MEASURE_EXCLUDE: ([a-z0-9 ]+?)\s*(?:#.*)?$", re.M)
+    e2e, ci = (pat.findall(p.read_text()) for p in (WORKFLOW, WORKFLOW.parent / "ci.yml"))
+    assert e2e == ci == []

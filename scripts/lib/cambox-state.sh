@@ -89,3 +89,55 @@ cambox_state_verdict() {
     echo ok
   fi
 }
+
+# --- issue 1643 (vstack issue 126): vcapture's own settings ------------------------------------------------
+# vcapture (v1.9.25 on) keeps what PUT :8896/api/config sets in /var/lib/private/vcapture/config.json. Its unit is
+# ProtectSystem=strict, so the drop-in state.conf opens the place (`-`: a box without it still starts), and orders
+# the start after the mount: a vcapture started before it would miss the saved config and use the drop-in's target.
+vcapture_state_dropin_text() {
+  printf '%s\n' \
+    '# camera-box issue 1643 (vstack issue 126): vcapture keeps its settings on the persistent partition' \
+    '[Unit]' "Wants=$CAMBOX_STATE_UNIT" "After=$CAMBOX_STATE_UNIT" \
+    '[Service]' "ReadWritePaths=-$CAMBOX_STATE_DIR"
+}
+
+# vcapture_state_dropin_cmds -> a bash snippet, run as root on a WRITABLE root (the shape of
+# vcapture_core_dropin_cmds): the state place and the drop-in, a reload only on a change, nothing on a root without
+# vcapture.service. rc != 0 = the write failed. Seam: VCAPTURE_STATE_ROOT = a root prefix (the test's fake box).
+vcapture_state_dropin_cmds() {
+  cambox_state_defs
+  printf '_vs_want=%q\n' "$(vcapture_state_dropin_text)"
+  cat <<'EOS'
+_vs_root="${VCAPTURE_STATE_ROOT:-}"; _vs_d="$_vs_root/etc/systemd/system/vcapture.service.d"; _vs_new=""
+if [ -e "${_vs_d%.d}" ]; then
+  if ! cambox_state_place_ok "$_vs_root"; then cambox_state_place "$_vs_root" || exit 1; _vs_new=1; fi
+  if [ "$(cat "$_vs_d/state.conf" 2>/dev/null)" != "$_vs_want" ]; then
+    mkdir -p "$_vs_d" || exit 1
+    printf '%s\n' "$_vs_want" > "$_vs_d/state.conf.tmp" || exit 1
+    mv -f "$_vs_d/state.conf.tmp" "$_vs_d/state.conf" || exit 1
+    echo "vcapture-state: wrote vcapture.service.d/state.conf (issue 1643)"; _vs_new=1
+  fi
+  if [ -n "$_vs_new" ]; then systemctl daemon-reload || exit 1; fi
+fi
+EOS
+}
+
+# vcapture_state_gather_snippet -> remote read-only text: "VSTATE <fstype under the saved config|none> <1|0>", 1 = the
+# LOADED unit may write there (state.conf). vcapture_state_verdict BLOCK -> ok | one reason line.
+vcapture_state_gather_snippet() {
+  cat <<'EOS'
+_vs_w=0; case " $(systemctl show -p ReadWritePaths --value vcapture 2>/dev/null || true) " in *" -/var/lib/private "* | *" /var/lib/private "*) _vs_w=1 ;; esac
+echo "VSTATE $(findmnt -no FSTYPE /var/lib/private 2>/dev/null || echo none) $_vs_w";
+EOS
+}
+vcapture_state_verdict() {
+  local fstype writable
+  read -r fstype writable <<<"$(printf '%s\n' "$1" | sed -n 's/^VSTATE //p' | head -n 1)"
+  if [ "${fstype:-none}" != ext4 ]; then
+    echo "$CAMBOX_STATE_DIR is not on the persistent partition (fstype '${fstype:-none}'): vcapture forgets a saved config at a reboot"
+  elif [ "$writable" != 1 ]; then
+    echo "vcapture.service may not write $CAMBOX_STATE_DIR (no state.conf loaded): it cannot save a config"
+  else
+    echo ok
+  fi
+}

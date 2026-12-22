@@ -452,7 +452,8 @@ probe_jxs_live() {
   (
     EVENT_JXS_SSH_TIMEOUT="$(_probe_timeout jxs_live)"
     # shellcheck source=scripts/lib/event-jxs-facet.sh
-    . "$JXS_LIVE_LIB" && event_jxs_windows_json "${args[@]}"
+    . "$JXS_LIVE_LIB" && live="$(event_jxs_windows_json "${args[@]}")" \
+      && event_jxs_declared_add "$live" "$STRIH_HOST" "$STREAM_HOST"  # only the links the box facts declare count
   ) >"$out" 2>/dev/null || true
   return 0
 }

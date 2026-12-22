@@ -673,6 +673,13 @@ fn strih_lx_execute_stages_first_then_stops_sets_up_starts_and_verifies_1317() {
         "stop -> setup -> start -> read-back:\n{}",
         r.calls
     );
+    // issue 1553: /tmp is RAM, so the installed build's copy (2.3 GB) goes once the box is read back.
+    let drop_bundle = r.at(&format!("rm -rf '{stage}/bundle'"));
+    assert!(
+        r.last("GENLOCK_BUILD_SHA.txt").unwrap() < drop_bundle,
+        "the staged bundle goes only after the last read-back:\n{}",
+        r.calls
+    );
     // the read-back needs TWO consecutive good polls (MainPID + NRestarts stable).
     assert!(
         r.calls.matches("GENLOCK_BUILD_SHA.txt").count() >= 2,
@@ -1406,6 +1413,7 @@ fn strih_lx_runs_the_acceptance_gate_itself_after_obs_is_up_1317() {
         "sudo reads the password from stdin"
     );
     assert!(r.fleet_log().contains("strih-snv"), "{}", r.fleet_log());
+    assert!(r.at("rm -rf '/tmp/genlock-stage-") < accept, "{}", r.calls);
 
     let r = run_exec(&[
         ("STUB_SETUP_RC", "1"),

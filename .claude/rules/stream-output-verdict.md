@@ -3,6 +3,7 @@ paths:
   - "scripts/stream_output_verdict.py"
   - "scripts/bundle_state_output.py"
   - "scripts/bundle_state_status.py"
+  - "scripts/bundle_state_watch.py"
   - "scripts/bundle-state-server.py"
   - "scripts/lib/event-stream-output-facet.sh"
   - "scripts/event_assert.py"
@@ -82,11 +83,22 @@ OBS-WebSocket call for it: dcontroller reads every 2 s (an answered read is not 
 | a JPEG XS input with 0 frames: it delivered in this OBS run / it never did | bad / warn |
 | loss in the last 60 s, under 27 fps, or no window line for > 20 s | warn |
 | no JPEG XS input at all on a stream box, or on a strih whose venue has cameras | warn |
+| issue 1642 (`bundle_state_watch.py`, the limits are the watchdogs' `*_decision.py`): the lock lost for 60 s | bad (UNLOCKED) / warn |
+| a sound source > 5 s behind, the mixer standing or off its rate / over 30 late blocks a minute | bad / warn |
+| a relock storm in the last 10 min, a sound-to-picture step (stream), a multiview under its floor for a minute | warn |
+| while OBS publishes to restreamer: the program digitally silent for 60 s / its sampler stopped or receiving nothing, a test burn in the picture | bad / warn |
+| in EVENT mode the program's sound is NOT watched: `rig-mode.sh event` stops the sampler and removes its marker | nothing said |
+| OBS's open files at the ceiling / growing on 3 reads in a row (one read per 5 min) | bad / warn |
 
 - **On/off (issue 1561, camera-box 1.8.37):** `PUT :8899/api/state` goes unchanged to obs-rig (the pinned obs release's
   switch, user unit `obs-rig.service`, loopback :8897); `scripts/bundle_state_switch.py` polls it once per pass. A box
   without `--obs-rig` (imag, Windows) reports `switchable: false`. Switched off and not running = off / ok; switched
   off but running = bad; on but closed = warn, bad when its unit failed; obs-rig silent = warn. Facts read before a change are never judged against it.
+- **Settings (issue 1644, obs v0.4.101):** `GET`/`PUT :8899/api/config` and `GET /api/schema` pass to obs-rig byte for
+  byte (`ETag`, `If-Match`, `Authorization`). The launch seeders and verify-strih read their manifest through `obs-rig seeded`
+  (`obs_rig_seed.seeded_text`), so a saved value outlives an OBS restart; a failing obs-rig = the plain seed + WARN.
+  `--enforce-mapping` still restores the box facts. An input on its own box camera while a saved value moved it is healed
+  to the saved value (a crash that lost the collection reads the same as a pick).
 - `strih-obs.service.d/20-obs-rig.conf` (`ExecCondition`): only obs-rig's "off" (exit 1) holds OBS back. A missing or
   broken obs-rig lets it start. An OBS that "does not start" with no error: read `:8899/api/status` `state` first.
 - OBS up is judged by its log, not its process. Log liveness = the file's mtime (in-log times carry no date).

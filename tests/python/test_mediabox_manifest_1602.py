@@ -485,8 +485,8 @@ def test_status_url_names_only_a_contract_status(facts):
                 assert s["probe_url"] == s["status_url"], s
     doc = M.manifest("cam5", services, boxes)
     by_id = {s["id"]: s for s in doc["services"]}
-    assert by_id["vcapture"]["status_url"] is None
-    assert by_id["vcapture"]["probe_url"] == "http://10.77.9.65:8896/video.json"
+    # contract v2 since vcapture v1.9.5 (vstack#72): dcontroller reads the capture program's own state there
+    assert by_id["vcapture"]["status_url"] == "http://10.77.9.65:8896/api/status"
     # rig-service contract v2 since shading v0.2.28 and intercom v1.9.60 (camera-box 1.8.37)
     assert by_id["bkshading-relay"]["status_url"] == "http://10.77.9.65:8771/api/status"
     assert by_id["dsync"]["status_url"] is None
@@ -622,3 +622,18 @@ def test_only_stream_pp_carries_a_power_exception_and_it_is_the_amd_graphics(fac
 def test_an_exception_rig_awake_does_not_know_is_refused(tmp_path, value):
     root = fact_root(tmp_path, boxes={"box1": BOX + f"MEDIABOX_POWER_EXCEPTIONS={value}\n"})
     refused(root, "MEDIABOX_POWER_EXCEPTIONS")
+
+
+def test_every_camera_lists_its_tally_service(facts):
+    """cambox-tally runs on every camera box and takes PUT /api/state on :9247. While the manifest left it
+    out, dcontroller could neither show it nor switch it off (issue 1602, read on cam1-cam7 22.12.2026)."""
+    services, boxes = facts
+    cams = [b for b in boxes if b.startswith("cam")]
+    assert len(cams) == 7, cams
+    for cam in cams:
+        doc = M.manifest(cam, services, boxes)
+        by_id = {s["id"]: s for s in doc["services"]}
+        assert "cambox-tally" in by_id, cam
+        tally = by_id["cambox-tally"]
+        assert tally["units"] == ["cambox-tally.service"]
+        assert tally["status_url"].endswith(":9247/api/status"), tally

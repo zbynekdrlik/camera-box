@@ -10,7 +10,7 @@ verdicts, production-critical TIME-BUCKETED dedup key `dante-clock-dev1-<bucket>
 
 These tests drive the REAL orchestrator scripts/dantesync-clock-alert-watchdog.sh in --dry-run via
 the DANTE_CLOCK_* seams (fetch stub + inline env), NO live rig -- the sibling
-test_cg_bridge_alert_watchdog / test_ndi_portmap_watchdog bash-driving pattern. Run under pytest
+test_ndi_portmap_watchdog bash-driving pattern. Run under pytest
 (subprocess bash inside the python process, so the worktree-isolation guard never sees a `bash -c`).
 The pure-decision half (analyze_local / --local) is in test_dantesync_clock_decision_1307.py.
 """

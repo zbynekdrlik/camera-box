@@ -269,6 +269,25 @@ def test_a_camera_out_of_measurement_is_a_note(tmp_path):
             "(CAMERA_MEASURE_EXCLUDE, issue 1547): not graded") in rows, rows
 
 
+def test_a_lent_camera_fails_neither_its_pins_nor_its_scene(tmp_path):
+    # vstack issue 130 (22.12.2026): cam3 is lent, answers ssh, runs an older program or none, sends no picture.
+    m = rpc_mod()
+    (tmp_path / "10-cam3.plan").write_text("name\tcam3\nrole\tcambox\ndial\t10.0.0.3\nlayout\t1\n"
+                                           "excluded\tCAMERA_MEASURE_EXCLUDE\nexpect\tcamera-box\t1.9.26\n")
+    (tmp_path / "10-cam3.read").write_text(box_read(camera_box="1.9.25", video=video(p99=0, black=True)))
+    rows, ok = m.grade_dir(str(tmp_path))
+    assert ok, rows
+    pin = [r for r in rows if "cam3 / camera-box" in r]
+    assert len(pin) == 1 and pin[0].startswith("NOTE (pin) ") and "1.9.25" in pin[0], rows
+    assert "excluded from measurement" in pin[0], rows
+    assert "cam3" in m.away_cameras(str(tmp_path))
+    # not excluded: the same read fails, and its scene is graded
+    plan = tmp_path / "10-cam3.plan"
+    plan.write_text(plan.read_text().replace("excluded\tCAMERA_MEASURE_EXCLUDE\n", ""))
+    rows, ok = m.grade_dir(str(tmp_path))
+    assert not ok and m.away_cameras(str(tmp_path)) == {}, rows
+
+
 def test_only_an_input_that_may_be_settling_is_healable(tmp_path):
     # Release E2E 49234799519 (14.12.2026): the painter parity align swapped cam2's painter at 09:18:39, the
     # monitor the cameras film went black for the swap, and the gate read cam2/cam3/cam5 black (p99=19) at

@@ -721,9 +721,9 @@ def test_a_placed_box_passes_every_row(tmp_path):
     out = _grade(tmp_path)
     rows = out.splitlines()
     # issue 1569: the fixture's NIC lists no filter rule, so its Dante-queue row is the `none` NOTE
-    assert all(r.startswith("PASS") or r.startswith("NOTE (hk-rx)") or r.startswith("NOTE (hk-softnet)")
+    assert all(r.startswith("PASS") or r.startswith("PASS (hk-rx)") or r.startswith("NOTE (hk-softnet)")
                or r.startswith("NOTE (hk-dante-queue)") for r in rows), out
-    assert "NOTE (hk-rx) enp7s0: rx_missed_errors +0, rx_dropped +0 over 0 s, total missed 7 (report-only)" in out
+    assert "PASS (hk-rx) enp7s0: rx_missed_errors +0, rx_dropped +0 over 0 s, total missed 7" in out
     assert "PASS (hk-cpus) housekeeping CPUs 0-1 = online 0-15 minus the OBS mask 2-15: rig NIC IRQs on 0-1, tasks on 0" in out
     assert "PASS (hk-irq) enp7s0: every IRQ on one housekeeping CPU of 0-1: 134->1 135->1 136->1" in out
     assert "PASS (hk-slice) rig-background.slice: AllowedCPUs 0, off the IRQ-only CPUs 1" in out
@@ -755,6 +755,27 @@ def test_the_softnet_note_reads_the_time_squeeze_and_the_dma_drops_over_the_samp
     assert ("NOTE (hk-softnet) over 2 s: time_squeeze cpu0 +2, cpu1 +200; enp7s0 InDroppedDma +4 (total 3150) "
             "(report-only)") in r.stdout, r.stdout
     assert "FAIL" not in r.stdout, r.stdout
+
+
+def test_the_missed_packets_come_from_the_drivers_own_counter_when_it_has_one(tmp_path):
+    # issue 1553: r8152 counts rx_missed only in `ethtool -S`; sysfs rx_missed_errors stays 0 (stream-pp 29.11.2026:
+    # 384 against 0, stream-snv 22.12.2026: 151 against 0), so the row said "0 missed" over real losses.
+    home, path, env = _grade_env(tmp_path)
+    (tmp_path / "stats").write_text("     rx_errors: 3\n     rx_missed: 151\n     align_errors: 0\n")
+    (tmp_path / "stats.after").write_text("     rx_errors: 3\n     rx_missed: 155\n     align_errors: 0\n")
+    sleep_dir = tmp_path / "sleepbin"
+    sleep_dir.mkdir()
+    _exe(sleep_dir / "sleep", SWAP_SLEEP)
+    (tmp_path / "sleep.log").write_text("")
+    env.update({"STRIH_HOUSEKEEPING_SAMPLE_S": "2", "FAKE_ETHTOOL_STATS": str(tmp_path / "stats"),
+                "FAKE_SLEEP_LOG": str(tmp_path / "sleep.log"),
+                "FAKE_SLEEP_SWAP": "%s:%s" % (tmp_path / "stats.after", tmp_path / "stats")})
+    r = _run('strih_box_load strih-snv; strih_housekeeping_grade_report "$1" "$2"', str(home), ME, env=env,
+             path_prefix="%s:%s" % (sleep_dir, path))
+    assert r.returncode == 0, r.stderr
+    # its growth is a lost packet: a FAIL, never a note (issue 1553)
+    assert ("FAIL (hk-rx) enp7s0: rx_missed (ethtool -S) +4, rx_dropped +0 over 2 s, total missed 155"
+            ) in r.stdout, r.stdout
 
 
 def test_a_wrapped_time_squeeze_counter_reads_wrapped_never_a_negative_count(tmp_path):

@@ -144,11 +144,12 @@ answers while the service is off.
 - `/etc/camera-box/tally-wifi.conf` (root 0600, `tally_fw_conf_write`, values from the env only, never
   argv) is read by both units through `LoadCredential=tally-wifi:` (the file always exists: a missing
   source fails the unit). The strih needs only `OTA=`; a cambox all three.
-- On dev1 the values come from the vault through `scripts/tally-creds-exec.sh` (the OTA password is
-  derived from the WiFi password, so it is no extra secret):
-  `airuleset.py secret exec --file ~/.secrets/rig-wifi-ssid --env TS -- airuleset.py secret exec --file
-  ~/.secrets/rig-wifi-password --env TP -- scripts/tally-creds-exec.sh scripts/cambox-tally-deploy.sh
-  --apply --box cam3`; setup-strih takes it as `sudo --preserve-env=CAMBOX_TALLY_WIFI_OTA ./scripts/setup-strih.sh ...`.
+- On dev1 the values come from the vault through `scripts/tally-creds-exec.sh`:
+  `airuleset.py secret exec --file ~/.secrets/rig-wifi-ssid-new --env TS -- airuleset.py secret exec --file
+  ~/.secrets/rig-wifi-password-new --env TP -- scripts/tally-creds-exec.sh scripts/cambox-tally-deploy.sh
+  --apply --box cam3`. Both venues' APs take the `-new` files (SNV proven 22.12.2026: a light holding only
+  that password joined). The old `rig-wifi-password` is only the source of the lights' OTA password: a box
+  without `OTA=` gets it with that file as a third `--env TO`; setup-strih takes it as `sudo --preserve-env=CAMBOX_TALLY_WIFI_OTA ./scripts/setup-strih.sh ...`.
 - **A light stores ONE WiFi:** change the cambox `tally-wifi.conf` AT or AFTER the AP switch, never
   before (before, every USB light takes the new password and loses its WiFi fallback). A changed conf
   reaches the lights only after `cambox-tally` restarts (the deploy restarts it).

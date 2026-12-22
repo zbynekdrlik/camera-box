@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # airuleset:script-ok read-only ops audit tool; deliberately `set -uo pipefail` (NOT -e) so one
 # unreadable avahi line / missing baseline never aborts the whole audit mid-pass -- an error is
-# reported and returned, never fatal (same survive-per-pass discipline as scripts/netcfg-audit.sh).
+# reported and returned, never fatal.
 #
 # scripts/ndi-portmap-audit.sh -- #1181: durable, READ-ONLY audit of the strih OBS instance's NDI
 # SENDER port map. Captures a checked-in baseline of the OBS instance's healthy name->port map (from
@@ -222,7 +222,7 @@ out = {
                  "truth: scripts/ndi-portmap-audit.sh --check diffs the live map vs this and reports a "
                  "moved sender port LOUD; it NEVER overwrites (a deliberate re-capture is recorded by "
                  "re-running --capture and committing the change in a PR, exactly like "
-                 "scripts/netcfg-baseline.json / scripts/latency-pins-baseline.json). Seeded from a "
+                 "scripts/latency-pins-baseline.json). Seeded from a "
                  "live `avahi-browse -rtp _ndi._tcp` read (never hand-typed). A moved port silently "
                  "hands stock NDI Studio Monitor / the building TVs the WRONG sender under a cached "
                  "port. See .claude/rules/distroav-receiver-lifecycle.md."),

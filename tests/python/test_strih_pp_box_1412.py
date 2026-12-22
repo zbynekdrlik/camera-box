@@ -410,16 +410,14 @@ def test_the_pp_matrix_satisfies_the_hub_load_rules():
     # issue 1431: cam1-7, so a joint event's SNV cameras are served here too
     # issue 1536 (18.11.2026): + the hub's own Dante device dsg_dante (adapter dlink), the program from dsg
     # intercom v1.9.68 (intercom#85, owner 18.12.2026): minus the vestibule participant and its two points;
-    # dstack's dlisten plays the vestibule TV now
-    assert len(parts) == 11 and len(m["point"]) == 162, (len(parts), len(m["point"]))
-    # dsg's program over Dante feeds the cutters' cans 8 dB down; lv1 feeds nothing
-    assert not [pt for pt in m["point"] if pt["src"] == "lv1"]
+    # dstack's dlisten plays the vestibule TV now. v1.9.69 (intercom#69): minus the dead lv1 participant
+    assert len(parts) == 10 and len(m["point"]) == 162, (len(parts), len(m["point"]))
+    assert not [p for p in parts if p["name"] == "lv1"] and not [pt for pt in m["point"] if pt["src"] == "lv1"]
+    # dsg's program over Dante feeds the cutters' cans 8 dB down
     dante = next(p for p in parts if p["name"] == "dsg_dante")
     assert (dante["role"], dante["adapter"], dante["in_channels"], dante["out_channels"]) == ("program_ref", "dlink", 2, 0)
     assert sorted((pt["dst"], pt["in_ch"], pt["out_ch"], pt.get("gain_db", 0.0)) for pt in m["point"]
                   if pt["src"] == "dsg_dante") == [("cutters", 1, 1, -8.0), ("cutters", 2, 2, -8.0)]
-    src = next(p for p in parts if p["name"] == "lv1")
-    assert (src["role"], src["host"], src["in_channels"], src["in_stream"]) == ("program_ref", "lv1.lan", 2, "strih")
 
 
 # issue 1431: every camera, each at its fixed 10.77.9.6N (the same address at both venues)

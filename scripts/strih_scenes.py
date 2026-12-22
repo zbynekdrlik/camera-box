@@ -73,6 +73,7 @@ FEEDBACK_LATENCY_MODE = 1
 # issue 1424 part 2: the HDMI output config grammar + writers live in drm_output_config.py (installed
 # next to this file); every name stays reachable as strih_scenes.<name>.
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from obs_rig_seed import read_manifest as _read_manifest, seeded_text  # noqa: E402  issue 1644
 from drm_output_config import (  # noqa: E402,F401
     DRM_OUTPUT_BACKENDS,
     DRM_OUTPUT_CONF,
@@ -837,11 +838,6 @@ def verify_parity(obs, manifest_text):
         sys.exit(1)
 
 
-def _read_manifest(path):
-    with open(path) as fh:
-        return fh.read()
-
-
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--host", default="127.0.0.1")
@@ -947,7 +943,7 @@ def main():
                                              DRM_OUTPUT_CONF))
         return
 
-    manifest_text = _read_manifest(args.manifest)
+    manifest_text = seeded_text(args.manifest)
 
     obs = Obs(args.host, args.port, args.password)
     if args.verify_parity:

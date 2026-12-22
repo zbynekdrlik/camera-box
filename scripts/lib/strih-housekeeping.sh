@@ -955,26 +955,40 @@ strih_housekeeping_dma_drops() {
   printf '%s\n' "$v"
 }
 
-# strih_housekeeping_rx_note SYS NIC CPUS -> two REPORT-ONLY NOTEs over ONE sample of STRIH_HOUSEKEEPING_SAMPLE_S
-# (default 2 s): `(hk-rx)` = the NIC's rx_missed_errors + rx_dropped increase; `(hk-softnet)` = the
+# strih_housekeeping_rx_missed SYS NIC -> `<counter name>|<value>`: the driver's own `rx_missed` of `ethtool -S` when it
+# has one (r8152 never fills the sysfs counter: 384 against 0 on stream-pp, issue 1553), else sysfs rx_missed_errors.
+strih_housekeeping_rx_missed() {
+  local v
+  v="$("${ETHTOOL:-ethtool}" -S "$2" 2>/dev/null | awk '$1 == "rx_missed:" { print $2; exit }' || true)"
+  case "$v" in
+    '' | *[!0123456789]*) printf 'rx_missed_errors|%s\n' "$(cat "$1/class/net/$2/statistics/rx_missed_errors" 2>/dev/null || true)" ;;
+    *) printf 'rx_missed (ethtool -S)|%s\n' "$v" ;;
+  esac
+}
+
+# strih_housekeeping_rx_note SYS NIC CPUS -> two rows over ONE sample of STRIH_HOUSEKEEPING_SAMPLE_S
+# (default 2 s): `(hk-rx)` = the NIC's missed (strih_housekeeping_rx_missed) + rx_dropped increase; `(hk-softnet)` = the
 # time_squeeze increase of each housekeeping CPU (the RX softirq ran out of budget) and the NIC's InDroppedDma
-# increase. Never a FAIL: the load is traffic-dependent; read them after a production. Always rc 0.
+# increase. (hk-rx) FAILs when missed grows: a packet the card lost (issue 1553; rx_dropped also counts frames nobody
+# asked for, so it is only printed). (hk-softnet) stays a NOTE: its load is traffic-dependent. Always rc 0.
 strih_housekeeping_rx_note() {
   local sys="$1" nic="$2" cpus="$3" s="${STRIH_HOUSEKEEPING_SAMPLE_S:-2}" m0 d0 m1 d1 q0 q1 x0 x1 sq="" e a b
   local softnet="${STRIH_HOUSEKEEPING_PROC:-/proc}/net/softnet_stat"
   case "$s" in ''|*[!0123456789]*) s=2 ;; esac
-  m0="$(cat "${sys}/class/net/${nic}/statistics/rx_missed_errors" 2>/dev/null || true)"
+  m0="$(strih_housekeeping_rx_missed "$sys" "$nic")"
   d0="$(cat "${sys}/class/net/${nic}/statistics/rx_dropped" 2>/dev/null || true)"
   q0="$(strih_housekeeping_softnet_squeeze "$softnet" "$cpus" || true)"
   x0="$(strih_housekeeping_dma_drops "$nic" || true)"
   sleep "$s"
-  m1="$(cat "${sys}/class/net/${nic}/statistics/rx_missed_errors" 2>/dev/null || true)"
+  m1="$(strih_housekeeping_rx_missed "$sys" "$nic")"
   d1="$(cat "${sys}/class/net/${nic}/statistics/rx_dropped" 2>/dev/null || true)"
   q1="$(strih_housekeeping_softnet_squeeze "$softnet" "$cpus" || true)"
   x1="$(strih_housekeeping_dma_drops "$nic" || true)"
+  local name="${m1%%|*}"; m0="${m0#*|}" m1="${m1#*|}"
   case "$m0$m1$d0$d1" in
-    *[!0123456789]* | '') note "(hk-rx) ${nic}: rx_missed_errors / rx_dropped unreadable (report-only)" ;;
-    *) note "(hk-rx) ${nic}: rx_missed_errors +$((m1 - m0)), rx_dropped +$((d1 - d0)) over ${s} s, total missed ${m1} (report-only)" ;;
+    *[!0123456789]* | '') note "(hk-rx) ${nic}: ${name} / rx_dropped unreadable (not graded)" ;;
+    *) e="(hk-rx) ${nic}: ${name} +$((m1 - m0)), rx_dropped +$((d1 - d0)) over ${s} s, total missed ${m1}"
+      if [ "$m1" -gt "$m0" ]; then bad "${e} -- the card lost packets it had no buffer for"; else ok "$e"; fi ;;
   esac
   if [ -n "$q0" ] && [ -n "$q1" ]; then
     for e in $q1; do
@@ -1127,7 +1141,7 @@ strih_housekeeping_grade_report() {
   else
     ok "(hk-hooks) the udev RSS rule (${n} channels at add) and the NetworkManager re-place hook are installed"
   fi
-  # (hk-rx) + (hk-softnet) report-only: what the NIC and the RX softirq dropped over one short sample.
+  # (hk-rx) + (hk-softnet, report-only): what the NIC and the RX softirq dropped over one short sample.
   [ -z "$nic" ] || strih_housekeeping_rx_note "$sys" "$nic" "$irq"
   # (hk-sysctl) no budget change (kernel 7.0 refuses < 2000 us): our leftover drop-in FAILs, else the running value.
   f="$(strih_housekeeping_sysctl_path)"

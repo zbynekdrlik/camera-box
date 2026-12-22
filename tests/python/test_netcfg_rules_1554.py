@@ -421,68 +421,9 @@ def test_the_committed_snv_baseline_names_every_snv_device():
     assert all(re.fullmatch(r"[0-9a-f]{64}", h) for h in base["snv"].values())
 
 
-# ------------------------------------------------------------- the rig test
-E2E_NETCFG_CALL = '"$HERE/netcfg-rules.sh" --venue snv || echo "NETCFG-RULES-REPORT-ONLY'
-
-
-def test_the_e2e_runs_the_snv_network_gate_before_the_clock_gate():
-    s = E2E.read_text()
-    call = s.index(E2E_NETCFG_CALL)
-    assert s.count("netcfg-rules.sh") == 1
-    assert call < s.index('echo "[0/8] DanteSync NTP+PTP gate')
-    assert call < s.index('echo "[0/8] camera-box version-parity gate')
-
-
-def _e2e_netcfg_block():
-    """recording-e2e.sh's issue-1554 block: from its banner up to the next [0/8] step."""
-    s = E2E.read_text()
-    start = s.index('echo "[0/8] venue network')
-    end = s.index('echo "[0/8] stream output zero-loss window')
-    return s[start:end]
-
-
-def test_a_failing_network_gate_is_reported_and_never_stops_the_run_1554(tmp_path):
-    # Owner 14.12.2026: "test sa ma zastavit az ked realne nieco spadne nejaky frame alebo zvuk" -- two
-    # owner-ordered router changes (12:03, 13:34) each refused a release E2E without touching the rig.
-    block = _e2e_netcfg_block()
-    assert "exit" not in block, block
-    fake = tmp_path / "netcfg-rules.sh"
-    fake.write_text("#!/usr/bin/env bash\necho '  [DRIFT] router_snv: configuration changed since the baseline'\n"
-                    "echo 'NETCFG-RULES-FAIL: venue snv network breaks 1 rule(s)'\nexit 1\n")
-    fake.chmod(0o755)
-    script = "set -euo pipefail\nHERE=\"$1\"\n" + block + "\necho AFTER-THE-GATE\n"
-    r = subprocess.run(["bash", "-c", script, "harness", str(tmp_path)], capture_output=True, text=True, timeout=30)
-    assert r.returncode == 0, (r.stdout, r.stderr)
-    assert "AFTER-THE-GATE" in r.stdout, r.stdout
-    assert "NETCFG-RULES-FAIL" in r.stdout and "NETCFG-RULES-REPORT-ONLY" in r.stdout, r.stdout
-    assert "REPORT-ONLY" in block.split("\n", 1)[0], "the banner names it report-only"
-
-
-def test_a_clean_network_gate_prints_no_report_only_line_1554(tmp_path):
-    block = _e2e_netcfg_block()
-    fake = tmp_path / "netcfg-rules.sh"
-    fake.write_text("#!/usr/bin/env bash\necho 'NETCFG-RULES-PASS: venue snv'\nexit 0\n")
-    fake.chmod(0o755)
-    script = "set -euo pipefail\nHERE=\"$1\"\n" + block + "\necho AFTER-THE-GATE\n"
-    r = subprocess.run(["bash", "-c", script, "harness", str(tmp_path)], capture_output=True, text=True, timeout=30)
-    assert r.returncode == 0 and "AFTER-THE-GATE" in r.stdout, (r.stdout, r.stderr)
-    assert "NETCFG-RULES-REPORT-ONLY" not in r.stdout, r.stdout
-
-
-def test_a_network_check_that_could_not_run_is_named_so_never_as_a_rule_break_1554(tmp_path):
-    # netcfg-rules.sh exits 3 on a broken rule or a drift and 2 when it could not check at all (no
-    # credential, the checker crashed, bad facts): no rule was read then, so the report-only line must
-    # carry the exit code and say what it means, never claim a rule break (review of release 1.8.32).
-    block = _e2e_netcfg_block()
-    fake = tmp_path / "netcfg-rules.sh"
-    fake.write_text("#!/usr/bin/env bash\necho 'netcfg-rules: no credential: the key is not readable' >&2\nexit 2\n")
-    fake.chmod(0o755)
-    script = "set -euo pipefail\nHERE=\"$1\"\n" + block + "\necho AFTER-THE-GATE\n"
-    r = subprocess.run(["bash", "-c", script, "harness", str(tmp_path)], capture_output=True, text=True, timeout=30)
-    assert r.returncode == 0 and "AFTER-THE-GATE" in r.stdout, (r.stdout, r.stderr)
-    line = next(l for l in r.stdout.splitlines() if "NETCFG-RULES-REPORT-ONLY" in l)
-    # "rc", never the word "exit": the block's no-stop guard above refuses any "exit" in it
-    assert "rc 2" in line and "could not run" in line, line
+def test_the_e2e_reads_no_switch():
+    # issue 1642: mikrotik-nlm watches the SNV network every 10 min and opens its own ticket
+    assert "netcfg" not in E2E.read_text()
 
 
 # ------------------------------------------------------------- review round 1

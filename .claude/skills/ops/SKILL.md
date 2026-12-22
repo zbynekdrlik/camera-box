@@ -109,8 +109,8 @@ with strih/stream; `.claude/rules/rig-state-inspection.md` §2), so the SAME two
 service+tray Windows path as strih/stream. #800 found its NDI feeds drifting **~+65 ms/h all day**
 because it carried no dantesync — this brings it under the fleet clock-discipline umbrella.
 
-- **IP is NOT pinned.** `resolume.lan` currently resolves to `10.77.9.201` — the SAME IP `bridge`
-  lists in `targets.md` (event-LAN DHCP drift/collision). Always `getent hosts resolume.lan` and
+- **Dial the name, not an address.** `resolume.lan` is a DHCP reservation at SNV since 22.12.2026
+  (issue 1584) and a venue lease elsewhere. Always `getent hosts resolume.lan` and
   confirm the box identity (DHCP lease / OBS profile name, never "the shared OBS-WS password
   worked") before deploying. It is a **traveling box**, often powered off/away between events.
 - **Deploy dantesync — canary-first, pin-not-latest** (`.claude/rules/dantesync-fleet-upgrade.md`).

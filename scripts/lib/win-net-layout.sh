@@ -43,7 +43,7 @@ win_net_layout_declared() {
             WNL_LAN_DESC="Realtek Gaming USB 2.5GbE Family Controller"
             WNL_LAN_PNP="USB\\VID_0BDA&PID_8156"
             WNL_LAN_SPEED="2.5 Gbps"
-            WNL_LAN_IP="10.77.9.201/23"
+            WNL_LAN_IP="10.77.9.21/23"
             WNL_LAN_ORIGIN="Dhcp"
             WNL_LAN_GATEWAY="10.77.8.1"
             WNL_LAN_METRIC="20"
@@ -51,7 +51,7 @@ win_net_layout_declared() {
             WNL_DANTE_ALIAS="Dante70"
             WNL_DANTE_DESC="Realtek Virtual Adapter"
             WNL_DANTE_VLAN="70"
-            WNL_DANTE_IP="10.77.7.107/24"
+            WNL_DANTE_IP="10.77.7.21/24"
             WNL_DANTE_METRIC="900"
             WNL_DANTE_UNBOUND="ms_server ms_msclient ms_tcpip6 ms_lltdio ms_rspndr"
             WNL_NDI_ALLOWED="${WNL_LAN_IP%/*}"   # issue 1584: the LAN address above, never a 2nd copy

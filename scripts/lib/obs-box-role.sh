@@ -436,25 +436,29 @@ obs_box_stream_dev_grade() {
 # the seeder sets at each OBS start; program_audio_vban.py --sync-offset). Both roles since issue 1553: a strih's
 # offset is its cameras' added frame (ROZHODNUTE 7553152348), a strih with none is one NOTE. OBS not answering is a NOTE. Uses the caller's ok/bad/note; rc 0.
 obs_box_stream_audio_sync_grade() {
-  local here="${1:?scripts dir required}" want name out rc=0
+  local here="${1:?scripts dir required}" want name out rc=0 saved from="the box fact"
+  local seed="${OBS_BOX_AUDIO_SYNC_MANIFEST:-/opt/camera-box/strih-seed.json}"
   want="$(strih_lx_program_audio_sync_ms 2>/dev/null)" || want=""
   name="$(strih_lx_program_audio_input 2>/dev/null)" || name="the program-audio input"
   if [ -z "$want" ] || [ "$want" = none ]; then
     note "(audio-sync) not graded: the box declares no STRIH_PROGRAM_AUDIO_SYNC_MS (issue 1569)"; return 0
   fi
+  # issue 1644: a value saved through obs-rig's /api/config wins over the fact, as in the launch seeding.
+  saved="$(timeout 20 python3 "${here}/obs_rig_seed.py" "$seed" 2>/dev/null)" || saved=""
+  if [[ "$saved" =~ ^-?[0-9]+$ ]] && [ "$saved" != "$want" ]; then want="$saved" from="the value saved through obs-rig"; fi
   out="$(timeout 20 python3 "${OBS_BOX_AUDIO_SYNC_READER:-${here}/program_audio_vban.py}" --sync-offset \
-    --host "${OBS_WS_HOST:-127.0.0.1}" --manifest "${OBS_BOX_AUDIO_SYNC_MANIFEST:-/opt/camera-box/strih-seed.json}" 2>&1)" || rc=$?
+    --host "${OBS_WS_HOST:-127.0.0.1}" --manifest "$seed" 2>&1)" || rc=$?
   out="${out##*$'\n'}"
   if [ "$rc" = 2 ] || [ "$rc" = 124 ]; then
     note "(audio-sync) OBS websocket not answering (${out}) -- the sync offset of ${name} is graded while OBS runs"
   elif [ "$rc" != 0 ]; then
     bad "(audio-sync) the sync-offset reader failed (rc ${rc}: ${out}) -- run program_audio_vban.py --sync-offset by hand"
   elif [ "$out" = "$want" ]; then
-    ok "(audio-sync) ${name} sync offset ${out} ms = the box fact STRIH_PROGRAM_AUDIO_SYNC_MS"
+    ok "(audio-sync) ${name} sync offset ${out} ms = ${from}"
   elif [ "$out" = absent ]; then
     bad "(audio-sync) the program-audio input ${name} is absent from the OBS collection"
   else
-    bad "(audio-sync) ${name} sync offset reads ${out} ms, the box fact says ${want} ms -- the seeder sets it at the next OBS start (strih-obs-start.sh runs strih_scenes.py --bootstrap); a new measured value is a fact change (issue 1569)"
+    bad "(audio-sync) ${name} sync offset reads ${out} ms, ${from} says ${want} ms -- the seeder sets it at the next OBS start (strih-obs-start.sh runs strih_scenes.py --bootstrap); a new measured value is a fact change (issue 1569)"
   fi
   return 0
 }

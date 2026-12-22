@@ -500,7 +500,7 @@ fn qr_align_floor_aware_audit_reads_the_linux_strih_log_1360() {
          printf '#!/usr/bin/env bash\\necho \"{}\"\\n' > \"$T/probe/genlock-jitter-report\"\n\
          chmod +x \"$T/probe/genlock-jitter-report\"\n\
          export STRIH_USER=newlevel PROBE_BIN_DIR=\"$T/probe\" OUTDIR=\"$T/out\" RUN_ID=t1360 \
-         QR_ALIGN_SOURCES='NDI cam1' QR_ALIGN_RESET_SETTLE_S=0 QR_ALIGN_AUDIT_WINDOW_S=0\n\
+         QR_ALIGN_SOURCES='NDI cam1,NDI cam3' QR_ALIGN_RESET_SETTLE_S=0 QR_ALIGN_AUDIT_WINDOW_S=0\n\
          . \"$R/scripts/lib/qr-align.sh\"\nrc=0\nqr_align_run @STRIH_SNV@ pw || rc=$?\necho \"QRRC=$rc\"",
     ));
     assert_done(&o, "qr-align");

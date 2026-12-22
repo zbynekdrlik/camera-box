@@ -349,7 +349,7 @@ loop). The drop finding stays open on issue 1425.
 `(hk-cpus)` (also the launcher's file = the task CPUs), `(hk-rss)` (current combined = the IRQ CPU
 count), `(hk-irq)` (every rig-NIC IRQ's `smp_affinity_list` = exactly ONE CPU of the housekeeping set:
 placement only, the balance is traffic-dependent and never graded), `(hk-irq-task)` (REPORT-ONLY NOTE, only while IRQ-only CPUs exist: an IRQ on the task CPU, a stale placement the next run under load moves), `(hk-hooks)` (the udev rule + the executable hook as rendered), `(hk-rx)`
-(REPORT-ONLY NOTE: rx_missed_errors / rx_dropped delta over `STRIH_HOUSEKEEPING_SAMPLE_S`), `(hk-softnet)`
+(FAIL when the driver's own missed counter grows over `STRIH_HOUSEKEEPING_SAMPLE_S`, issue 1553; rx_dropped is only printed), `(hk-softnet)`
 (REPORT-ONLY NOTE over the SAME sample: each housekeeping CPU's `time_squeeze` increase from
 `/proc/net/softnet_stat` -- one row per CPU, column 3 hex, column 13 the CPU id, else the row index -- and
 the NIC's `InDroppedDma` increase from `ethtool -S`, named "not exposed" when the driver has none), `(hk-sysctl)`

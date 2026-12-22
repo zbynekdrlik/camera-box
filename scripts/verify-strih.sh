@@ -35,6 +35,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # issue 1357: the ONE grader for the shared OBS-box appliance baseline (verify-imag.sh runs it too).
 # shellcheck source=scripts/lib/obs-box-baseline-verify.sh
 . "${HERE}/lib/obs-box-baseline-verify.sh"
+. "${HERE}/lib/obs-release.sh"   # issue 1553: the running OBS build == the pin
 # issue 1479: item 8 grades the agent remoteos-mcp owns (the owned verdict); issue 1361: item 35 the Downstream Keyer plugin.
 # shellcheck source=scripts/lib/remoteos-mcp.sh
 . "${HERE}/lib/remoteos-mcp.sh"
@@ -76,6 +77,7 @@ warn() { echo -e "  ${YELLOW}WARN${NC} $1"; WARNS=$((WARNS+1)); }
 WS_HOST="${OBS_WS_HOST:-127.0.0.1}"
 GENLOCK_DIR="${STRIH_GENLOCK_DIR:-/opt/obs-genlock}"   # installed bundle root (setup-strih.sh step 4)
 USER_HOME="/home/${STRIH_LX_USER:-newlevel}"
+export OBS_RIG_CONFIG_FILE="${USER_HOME}/.local/state/obs-rig/config.json"   # issue 1644: the settings saved through :8899
 OBS_LOG_DIR="${OBS_LOG_DIR:-${USER_HOME}/.config/obs-studio/logs}"
 newest_log() { ls -1t "${OBS_LOG_DIR}"/*.txt 2>/dev/null | head -1; }
 tcp_open()   { timeout 4 bash -c "exec 3<>/dev/tcp/${1}/${2}" 2>/dev/null; }
@@ -330,6 +332,7 @@ fi
 
 # 7) bundle-state :8899.
 tcp_open "$WS_HOST" 8899 && ok "bundle-state :8899 answering" || bad "bundle-state :8899 not answering"
+obs_release_running_row "${HERE}/.." "http://${WS_HOST}:8899/bundle-state.json"
 
 # 8) remoteos-mcp agent (issue 1479): the agent is remoteos-mcp's -- it installs, keys and upgrades it on the OBS
 #    boxes itself (owner 14.12.2026, zbynekdrlik/remoteos-mcp#174) -- so this grades only what the agent shows from
@@ -950,7 +953,7 @@ fi
 
 # 32) the shared OBS-box appliance baseline (issue 1357) -- the ONE grader verify-imag.sh runs too
 #     (scripts/lib/obs-box-baseline-verify.sh): network tuning, governor + strih-maxperf persistence,
-#     the PM QoS CPU idle wake-up latency bound (`cstate`), never-sleep, boot safety net,
+#     the retired PM QoS idle bound gone (`cpu-latency-off`, issue 1614), never-sleep, boot safety net,
 #     preempt=full low-latency kernel, AFFINITY-ONLY core reservation, rtprio off (no genlock grant, no
 #     realtime limit on the running OBS -- the retired item 33), PRIME nvidia-primary, de-jitter, no operator crash popups, the lightdm -> openbox Xorg kiosk with
 #     GNOME purged, the openbox autostart contract, the power envelope, the touchpad InputClass. One

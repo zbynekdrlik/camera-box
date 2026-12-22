@@ -27,6 +27,7 @@
 #   dtray_state                   -> absent | stale:<why> | ok (no network; verify's unit row)
 #   dtray_devices_apply           setup-strih step 16d (the markers)
 #   dtray_print_states EXP...     (stdin = `dtray --print`) -> `present|not-running|unlisted <name>` (pure)
+#   dtray_print                   -> `dtray --print` from inside dleg.slice (bounded)
 #   dtray_devices_row             -> ONE verify row `OK|...` / `NOTE|...` / `FAIL|...`
 #
 # Seams: DTRAY_PIN_FILE, DTRAY_RELEASE_BASE, DTRAY_BIN, DTRAY_RELEASE_FILE, DTRAY_DEVICES_DIR,
@@ -333,6 +334,19 @@ _dtray_print_odd() {
     END { print out }'
 }
 
+# dtray_print -> `dtray --print` (bounded), its output and its rc. dstack's filter lets only dleg.slice send on
+# the Dante leg (issue 1640), so a dtray of the caller's own shell would see no device: with such a slice on the
+# box it runs in it, root in the system's one, a desktop user in the user manager's.
+dtray_print() {
+  local bound="${DTRAY_PRINT_TIMEOUT:-$DTRAY_DEFAULT_PRINT_TIMEOUT}" scope=(--user)
+  local -a run=()
+  [ "$(id -u)" != 0 ] || scope=()
+  if systemctl "${scope[@]}" cat dleg.slice >/dev/null 2>&1; then
+    run=(systemd-run "${scope[@]}" --quiet --collect --pipe --wait --slice=dleg.slice "--property=RuntimeMaxSec=${bound}")
+  fi
+  timeout "$bound" "${run[@]}" "$(dtray_bin)" --print
+}
+
 # dtray_devices_row -> ONE verify-strih row: the declared markers in place and no stale marker of ours,
 # then on a Dante box `dtray --print` (bounded) listing every declared device. Always rc 0.
 dtray_devices_row() {
@@ -365,7 +379,7 @@ dtray_devices_row() {
     printf 'OK|(dtray-devices) no Dante device on this box (STRIH_DANTE_DEVICES none): no device marker, none of ours left\n'
     return 0
   fi
-  out="$(timeout "${DTRAY_PRINT_TIMEOUT:-$DTRAY_DEFAULT_PRINT_TIMEOUT}" "$(dtray_bin)" --print 2>/dev/null)" || rc=$?
+  out="$(dtray_print 2>/dev/null)" || rc=$?
   if [ "$rc" != 0 ]; then
     # shellcheck disable=SC2016  # the backticks quote the command in the row text, nothing expands
     printf 'FAIL|(dtray-devices) `dtray --print` failed (rc %s%s) -- read it by hand: %s --print\n' "$rc" \

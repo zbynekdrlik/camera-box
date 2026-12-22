@@ -12,6 +12,7 @@ Tier-0: the bash lib is driven through `subprocess.run(["bash", <file>])`; the d
 against config.json bytes captured LIVE from the fleet on 25.9.2026 (fixtures/dantesync_config_1372).
 """
 import importlib.util
+import json
 import os
 import pathlib
 import re
@@ -89,7 +90,7 @@ def test_the_fleet_carries_every_dantesync_node_including_the_audio_vlan(tmp_pat
     assert "FOHABL" not in _LIB.read_text()
     # OBS-box addresses come from obs-fleet.sh (never a second literal); strih-snv is the NTP master
     assert rows["strih-snv"] == f"strih-snv|{STRIH}|linux|ntp-master|obsfleet|-|"
-    assert rows["resolume-snv"] == "resolume-snv|resolume.lan|windows|video|obsfleet|-|"
+    assert rows["resolume-snv"] == "resolume-snv|resolume.lan|windows|audio|obsfleet|-|"   # dstack#633: PTP over its Dante card
     assert rows["dev1"] == "dev1|local|linux|video|local|-|"
     # issue 1487: the SNV IEM PC and the SNV Companion box are dsync's now (dsync grades + upgrades
     # both), so they are no rows here any more; DSYNC_FLEET_HANDED_OVER keeps the scan quiet on them.
@@ -342,10 +343,13 @@ def _run_drift(tmp_path, stub, *args, **env):
 
 
 def test_orchestrator_reports_the_live_audio_drift(tmp_path):
-    # issue 1487: the only audio row left is alex-nb, which dsync grades; an empty DSYNC_GRADED_NODES
-    # grades it here again, against the live mbc capture (the audio template is unchanged).
+    # issue 1487: alex-nb is graded by dsync; an empty DSYNC_GRADED_NODES grades it here again, against the live
+    # mbc capture. resolume-snv is an audio row too (dstack#633): pinned to its Dante card, it matches.
+    dante = json.loads((_FIX / "stream-snv.json").read_text())
+    dante["system"].update({"gm_allowlist": ["10.77.7.10"], "interface": "Dante70"})
+    (tmp_path / "resolume.json").write_text(json.dumps(dante))
     stub = _fetch_stub(tmp_path, {"alex-nb": "mbc.json", "stream-snv": "stream-snv.json",
-                                  "resolume-snv": "stream-snv.json", "strih-snv": "strih-snv.json"})
+                                  "resolume-snv": tmp_path / "resolume.json", "strih-snv": "strih-snv.json"})
     r = _run_drift(tmp_path, stub, OBS_FLEET_HOME="strih-snv stream-snv resolume-snv alex-nb", DSYNC_GRADED_NODES="")
     assert r.returncode == 20, r.stdout + r.stderr
     assert "node=alex-nb role=audio verdict=DRIFT" in r.stdout
@@ -381,7 +385,7 @@ def test_orchestrator_skips_an_away_traveling_box_and_excludes_an_acked_one(tmp_
     (tmp_path / "rig-fleet.txt").write_text("cam3:battery swap\n")
     r = _run_drift(tmp_path, stub, "--only", "cam3 stream-snv resolume-snv", OBS_FLEET_HOME="strih-snv stream-snv")
     assert r.returncode == 0, r.stdout + r.stderr
-    assert "node=resolume-snv role=video verdict=SKIPPED" in r.stdout
+    assert "node=resolume-snv role=audio verdict=SKIPPED" in r.stdout
     assert "node=cam3 role=video verdict=EXCLUDED (acked offline: battery swap)" in r.stdout
 
 

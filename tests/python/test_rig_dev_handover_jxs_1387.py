@@ -98,13 +98,14 @@ def _out(t, frames):
 STRIH_ROWS = ("PASS (jxs-inputs) 'JXS cam2 src': UDP 7002, camera 2, pin 36 ms\n"
               "NOTE (jxs-place) 'JXS cam2 src' is shown in: Cam 2 (report-only, the scenes are the operator's)\n"
               "PASS (jxs-inputs) 'JXS cam5 src': UDP 7000, camera 5, pin 36 ms\n"
-              f"PASS (jxs-output-live) 'camera-box JPEG XS program' running: the program to {STREAM}:7100 "
+              f"PASS (jxs-output-live) 'camera-box JPEG XS program' running: the program to stream-snv.lan:7100 "
               "(stream id 100)\n")
 STREAM_ROWS = "PASS (jxs-inputs) 'JXS PGM src': UDP 7100, camera 100, pin 1054 ms\n"
 LIVE_OK = json.dumps({
     "strih": {"head": "13:30:10.559", "lines": [_src("13:30:05.000", "JXS cam2 src", 150),
                                                 _src("13:30:05.100", "JXS cam5 src", 150),
-                                                _out("13:30:06.000", 150)]},
+                                                _out("13:30:06.000", 150),
+                                                _src("13:30:05.050", "JXS cam3 src", 150)]},
     "stream": {"head": "13:30:09.000", "lines": [_src("13:30:05.000", "JXS PGM src", 150)]},
 })
 NONE_ROW = "NONE (jxs) strih 192.0.2.10: no fact file names this box -- it declares no JPEG XS input\n"
@@ -177,7 +178,7 @@ def test_a_shown_ndi_input_beside_another_input_fault_gets_both_advices_1553():
 
 def test_a_stopped_program_output_is_forgot_by_owner():
     strih = STRIH_ROWS.replace(
-        f"PASS (jxs-output-live) 'camera-box JPEG XS program' running: the program to {STREAM}:7100 (stream id 100)",
+        f"PASS (jxs-output-live) 'camera-box JPEG XS program' running: the program to stream-snv.lan:7100 (stream id 100)",
         "FAIL (jxs-output-live) 'camera-box JPEG XS program' is not running -- the program is not on the JPEG XS "
         "link; restart OBS (it starts from jxs-output.json) or StartOutput (issue 1387)")
     e = _decide(strih, STREAM_ROWS, LIVE_OK)
@@ -280,7 +281,7 @@ def test_the_lib_runs_the_verifier_against_the_facts_render_with_the_program_out
     assert _rows(tmp_path, here, SNV_STREAM, "stream") == STREAM_ROWS
     strih_call, stream_call = [json.loads(line) for line in log.read_text().splitlines()]
     assert "--verify" in strih_call and strih_call[strih_call.index("--host") + 1] == SNV_STRIH
-    assert strih_call[strih_call.index("--output-target") + 1] == f"{STREAM}:7100"
+    assert strih_call[strih_call.index("--output-target") + 1] == f"stream-snv.lan:7100"
     manifest = json.loads(pathlib.Path(strih_call[strih_call.index("--manifest") + 1]).read_text())
     assert [i["name"] for i in manifest["inputs"]] == ["JXS cam2 src", "JXS cam3 src", "JXS cam5 src"]
     assert "--output-target" not in stream_call and "--bootstrap" not in stream_call
@@ -323,7 +324,8 @@ def test_a_verifier_that_fails_or_prints_nothing_is_one_error_row(tmp_path):
 def _fake_live_lib(tmp_path, facet):
     log = tmp_path / "live.log"
     lib = tmp_path / "event-jxs-facet.sh"
-    lib.write_text("event_jxs_windows_json() {\n"
+    lib.write_text(f'. "{ORCH.parent}/lib/event-jxs-facet.sh"\n'
+                   "event_jxs_windows_json() {\n"
                    f'  printf \'%s\\n\' "$*" >> "{log}"\n'
                    f"  printf '%s\\n' {json.dumps(json.dumps(facet))}\n"
                    "}\n")
@@ -361,6 +363,17 @@ def test_the_orchestrator_grades_both_boxes_and_reads_the_links_of_the_declaring
     (call,) = live_log.read_text().splitlines()
     assert call.split()[2:4] == ["strih", SNV_STRIH] and call.split()[6:8] == ["stream", SNV_STREAM]
     assert r.returncode == 1
+
+
+def test_a_camera_that_moved_to_the_other_venue_keeps_an_idle_input_and_is_not_missing_1553(tmp_path):
+    # 22.12.2026: cam1/4/6/7 stand in Poprad, their inputs stay in strih-snv's OBS with 0 frames, and the
+    # check named all four. Only the links the box facts declare count, as in the EVENT contract (issue 1569).
+    here, _ = _fake_seeder(tmp_path, {SNV_STRIH: STRIH_ROWS, SNV_STREAM: STREAM_ROWS})
+    live = json.loads(LIVE_OK)
+    live["strih"]["lines"].append(_src("13:30:05.000", "JXS cam1 src", 0))
+    lib, _ = _fake_live_lib(tmp_path, live)
+    entry, r = _orchestrate(tmp_path, here / "obs_jxs_inputs.py", lib)
+    assert entry["status"] == d.OK, (entry, r.stderr)
 
 
 def test_the_orchestrator_never_dials_a_box_that_declares_no_jpeg_xs(tmp_path):

@@ -18,7 +18,6 @@ from pathlib import Path
 
 import pytest
 # issue 1584: stream-snv's address is read from its fact (the SNV renumber), never typed here.
-from snv_facts_1584 import STREAM_SNV  # noqa: E402
 
 REPO = Path(__file__).resolve().parent.parent.parent
 SCRIPTS = REPO / "scripts"
@@ -26,7 +25,7 @@ PROVISION = SCRIPTS / "lib" / "strih-provision.sh"
 BASELINE = SCRIPTS / "lib" / "obs-box-baseline.sh"
 FACTS_DIR = SCRIPTS / "strih-boxes"
 VERIFY_LIB = SCRIPTS / "lib" / "strih-jxs-verify.sh"
-LIVE_OUTPUT = (f'{{"enabled": true, "jxs_target": "{STREAM_SNV}:7100", "jxs_stream_id": 100, "jxs_bpp_min": 0, '
+LIVE_OUTPUT = (f'{{"enabled": true, "jxs_target": "stream-snv.lan:7100", "jxs_stream_id": 100, "jxs_bpp_min": 0, '
                '"jxs_bpp_max": 0, "jxs_cores": "", "jxs_pace_mbps": 0}\n')
 STRIHS, STREAMS = ("strih-snv", "strih-pp"), ("stream-snv", "stream-pp")
 RESEND_KEY = "STRIH_JXS_PROGRAM_RESEND"
@@ -215,7 +214,7 @@ def test_the_seeder_declares_jxs_hold_ms_an_integer_setting():
 def test_the_render_writes_the_resend_keys_and_keeps_the_operators(tmp_path):
     f = tmp_path / "jxs-output.json"
     f.write_text('{"jxs_pace_mbps": 900, "x": 1, "resend_hold_ms": 0}')
-    out = json.loads(_bash(f'strih_jxs_output_render "$1" {STREAM_SNV}:7100 100 "" "" 33 64', f).stdout)
+    out = json.loads(_bash(f'strih_jxs_output_render "$1" stream-snv.lan:7100 100 "" "" 33 64', f).stdout)
     assert out["resend_hold_ms"] == 33 and out["resend_cap"] == 64
     assert out["jxs_pace_mbps"] == 900 and out["x"] == 1 and out["enabled"] is True
 
@@ -223,8 +222,8 @@ def test_the_render_writes_the_resend_keys_and_keeps_the_operators(tmp_path):
 def test_the_render_without_resend_facts_leaves_the_file_as_before(tmp_path):
     f = tmp_path / "jxs-output.json"
     f.write_text(LIVE_OUTPUT)
-    assert _bash(f'strih_jxs_output_render "$1" {STREAM_SNV}:7100 100', f).stdout == LIVE_OUTPUT
-    r = _bash(f'strih_jxs_output_render "$1" {STREAM_SNV}:7100 100 "" "" none none', f)
+    assert _bash(f'strih_jxs_output_render "$1" stream-snv.lan:7100 100', f).stdout == LIVE_OUTPUT
+    r = _bash(f'strih_jxs_output_render "$1" stream-snv.lan:7100 100 "" "" none none', f)
     assert r.stdout == LIVE_OUTPUT, r.stderr
 
 
@@ -258,7 +257,7 @@ def test_step6_on_strih_snv_turns_the_sender_reserve_on(tmp_path):
     assert r.returncode == 0, r.stdout + r.stderr
     d = json.loads(out.read_text())
     assert (d["resend_hold_ms"], d["resend_cap"]) == (800, 512), d
-    assert d["jxs_target"] == f"{STREAM_SNV}:7100"
+    assert d["jxs_target"] == f"stream-snv.lan:7100"
     r, _ = _provision(tmp_path, "strih-snv")
     assert r.returncode == 0 and "written" not in r.stdout, r.stdout
 
@@ -285,7 +284,7 @@ def test_step6_turning_the_resend_off_writes_hold_0_and_drops_the_cap(tmp_path):
 def test_the_render_drop_sentinel_removes_a_key(tmp_path):
     f = tmp_path / "jxs-output.json"
     f.write_text(LIVE_OUTPUT.replace("}", ', "resend_hold_ms": 800, "resend_cap": 512}'))
-    out = json.loads(_bash(f'strih_jxs_output_render "$1" {STREAM_SNV}:7100 100 "" "" 0 drop', f).stdout)
+    out = json.loads(_bash(f'strih_jxs_output_render "$1" stream-snv.lan:7100 100 "" "" 0 drop', f).stdout)
     assert out["resend_hold_ms"] == 0 and "resend_cap" not in out, out
 
 

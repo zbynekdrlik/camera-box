@@ -8,17 +8,14 @@ paths:
   - "tests/python/fixtures/netcfg_rules_1554/**"
 ---
 
-# The venue network rule gate of the rig test (issue 1554, SNV + PP)
+# The venue network rules (issue 1554)
 
-Owner 25.11.2026 (network#18): a network problem or a configuration change at SNV or PP must FAIL
-the rig test, so it gets fixed. `scripts/netcfg-rules.sh --venue snv|pp` reads every MikroTik of
-the venue once and exits 3 on any hard finding; the SNV full-path E2E runs it as the `[0/8] venue
-network rules check` right after the disk preflight, before the DanteSync gate. **REPORT-ONLY in the
-E2E since 14.12.2026** (owner: "test sa ma zastavit az ked realne nieco spadne nejaky frame alebo
-zvuk"): its rows land in the run log, a FAIL prints `NETCFG-RULES-REPORT-ONLY (rc N)` and the run goes on
-(rc 3 = a rule broken or a drift; any other rc = the check could not run and read no rule).
-Two owner-ordered router_snv changes (12:03, 13:34) had each refused a release E2E without touching
-the rig. A drift is still recorded with `--capture` + a PR once the network owner confirms it.
+**SNV is watched by mikrotik-nlm since 22.12.2026** (issue 1642, mikrotik-nlm#60: every 10 min, a red run opens
+its own ticket and wakes that session). So the rig test reads no switch any more, and the drift check with its
+baselines and dev1 timer is deleted here. **Nobody watches the PP switches on their own:** run
+`scripts/netcfg-rules.sh --venue pp` by hand on dev1 when PP is on. It reads every MikroTik of the venue once and
+exits 3 on a hard finding, 2 when it could not check. `--venue snv` still works by hand; its export hashes
+(`netcfg-export-baseline.json`) are no longer kept up to date, so a drift row there says nothing.
 
 ## Files
 

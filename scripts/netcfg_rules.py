@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""issue 1554: the venue network RULE checks of the rig test (SNV + PP), beside the netcfg facet.
+"""issue 1554: the venue network RULE checks, by hand for PP (SNV: mikrotik-nlm watches it, issue 1642).
 
 Owner 25.11.2026 (network#18): "take overovanie v snv/pp v camerabox rig ci testu chcem mat aby sa
 zachytili problemy v sieti, pripadne aj zmeny v konfiguracii a vyvolali fail". So every rule below
-that is `hard` FAILS the rig test (scripts/netcfg-rules.sh exits 3); WARN and UNKNOWN only report.
+that is `hard` FAILS the check (scripts/netcfg-rules.sh exits 3); WARN and UNKNOWN only report.
 
 One read per device (scripts/netcfg-rules.sh, one ssh call, never a loop): the verified read
 commands of READS between `=== <section>` markers and a closing `=== end` (the issue-1439

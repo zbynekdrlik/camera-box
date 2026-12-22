@@ -24,7 +24,7 @@ paths:
 # strih-snv's program audio over Dante: the obs release's `dante_input` source (issue 1485)
 
 Owner 2.11.2026: each application is its own Dante device; strih-snv only, PP and the stream role keep
-obs-vban. The FOH program (TX `master-asio-dante`, stereo, L then R) reaches the strih OBS through the
+obs-vban. The FOH program (TX `foh-abl-yamaha-accelerator`, `PA 0DB L` / `R`) reaches the strih OBS through the
 Dante device `strih-snv-obs` (`strih-obs` until the SNV line of issue 1570) that the obs release's
 `dante-input.so` runs (dstack's dlink).
 
@@ -88,7 +88,7 @@ Dante device `strih-snv-obs` (`strih-obs` until the SNV line of issue 1570) that
   track and an explicit (b) (without it dlink lowers P to 8.365 ms); a box without a program device sets all
   four `none` (so a VBAN rollback of stream-snv is the three VBAN facts + `STRIH_DANTE_DEVICES=none` + these
   four `none`). strih-snv (stream-snv until issue 1553 added its +10 ms resend reserve, P 23.041666 ms): (a) 1 + (b) 12.041666 = P 13.041666 ms, exactly the earlier default
-  (no latency change, owner rule); only stream-snv sends `OBS program L,OBS program R` track 1 (mbc Live RX
+  (no latency change, owner rule); only stream-snv sends `PGM L,PGM R` track 1 (mbc Live RX
   5/6, owner yes on issue 1513). A change of (a) or (b) is an owner decision. Clocks + latencies:
   `.claude/rules/audio-clock-map.md` ("The named Dante latency terms"). Tests:
   `tests/python/test_strih_dante_terms_1513.py`.

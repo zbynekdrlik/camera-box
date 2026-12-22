@@ -58,6 +58,20 @@ obs_pin_commit() {
 obs_pin_sha256() { _obs_pin_hex "${1:?tree required}" OBS_RELEASE_STRIH_SHA256 64; }
 obs_pin_manifest_sha256() { _obs_pin_hex "${1:?tree required}" OBS_RELEASE_MANIFEST_SHA256 64; }
 
+# obs_release_running_row ROOT URL -> one ok/bad row (issue 1553): the build the RUNNING OBS logged (`genlock_build_sha`
+# of URL = the box's :8899/bundle-state.json) is the pinned release's commit. Unreadable = bad. Caller's ok/bad.
+obs_release_running_row() {
+  local want tag got
+  tag="$(obs_pin_tag "$1" 2>/dev/null)" && want="$(obs_pin_commit "$1" 2>/dev/null)" \
+    || { bad "(obs-pin) scripts/obs-release.pin is unreadable"; return 0; }
+  got="$(curl -fsS --max-time 4 "$2" 2>/dev/null \
+    | python3 -c 'import json,sys; print(json.load(sys.stdin).get("genlock_build_sha") or "")' 2>/dev/null || true)"
+  case "${got:-unreadable}" in
+    "$want"*) ok "(obs-pin) the running OBS is the pinned release ${tag} (${got:0:10})" ;;
+    *) bad "(obs-pin) the running OBS is build ${got:-unreadable}, the pin is ${tag} (${want:0:10}) -- deploy the pinned release" ;;
+  esac
+}
+
 # obs_release_tarball_name TAG -> the strih tarball's asset name.
 obs_release_tarball_name() { printf 'obs-strih-linux-x86_64-%s.tar.zst\n' "${1:?tag required}"; }
 

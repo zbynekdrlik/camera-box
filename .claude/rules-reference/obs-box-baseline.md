@@ -451,68 +451,6 @@ Interkom, Odpocet) ran 2 h behind. The zone is ONE declaration, `RIG_TIMEZONE` i
   local time) now fires at 04:00 Bratislava = 02:00-02:30Z in summer, the strih-snv dantesync nightly
   date-step window. 04:00 local is still off-hours; apt is not timing-sensitive.
 
-## The CPU idle wake-up latency bound (item `obs_box_cpu_latency`, grader row `cstate`)
-
-strih-snv runs the ACPI idle driver: POLL / C1_ACPI 1 us / C2_ACPI 127 us / C3_ACPI 1048 us, and C3
-was entered ~106 M times on cpu0 (finding 5839598285). A ~1 ms wake-up can land on the genlock
-render tick, the audio thread and the NDI receive threads. The governor/EPP pins do not touch this.
-
-- **Mechanism = a PM QoS request, never a C-state index.** `systemd/obs-box-cpu-latency.service`
-  (a SYSTEM unit) runs `/usr/local/sbin/obs-box-cpu-latency-hold.sh ${OBS_BOX_CPU_LATENCY_US}`.
-  - The holder opens `/dev/cpu_dma_latency`, writes the bound, then `exec sleep infinity`. The
-    sleep inherits fd 3, and the kernel honours the request while that fd stays open.
-  - Every cpuidle governor then skips the states whose exit latency is longer. Stopping the unit
-    drops the request: reversible, no reboot.
-  - Rejected: a kernel cmdline max_cstate (reboot, GRUB edit, and the ACPI driver ignores
-    `intel_idle.*`), and `/sys/.../stateN/disable` (a state INDEX that differs per box and can be
-    renumbered by a new kernel).
-- **The bound is ONE baseline value**, `obs_box_cpu_latency_bound_us` = 150 us (C1/C2 stay, C3 is
-  out). The unit's `Environment=OBS_BOX_CPU_LATENCY_US=150` is test-pinned to it; never per box.
-- **Write format trap.** The kernel reads a write of EXACTLY 4 bytes as a raw binary s32, and any
-  other length as a hex number. The holder writes `printf '0x%08x'` (10 bytes).
-  - A short hex string like `0x96` is 4 bytes, so it would become a huge garbage bound.
-  - The holder also strips leading zeros with `10#`, so `0150` never reads as octal.
-- **Install:** `obs_box_cpu_latency FETCH`, after `obs_box_maxperf_persistence` in BOTH setup
-  scripts (imag step 26 with `imag_fetch_repo_file`, strih step 11 with `strih_fetch_repo_file`).
-  - It fetches the holder and the unit from the repo, then runs daemon-reload and enable.
-  - It restarts when the installed text changed, else starts, then fails loud unless the unit is
-    active. The apply is the baseline's `enable --now` pattern.
-  - It fails before touching anything when `/dev/cpu_dma_latency` is missing.
-  - imag fetches `?ref=dev`, so the files must be on dev before an imag re-provision.
-- **`Type=notify` + `NotifyAccess=all`.** The holder runs `systemd-notify --ready` only after the
-  bound is written (only when `NOTIFY_SOCKET` is set). So `systemctl start` returns once the bound is
-  held, and a holder that cannot open/write the device FAILS the start. With `Type=simple` the
-  installer's `is-active` check passed a holder that died a moment later. Checked on dev1's systemd
-  255 with a transient `systemd-run --user -p Type=notify -p NotifyAccess=all` unit: a scratch device
-  started `active`/`NRestarts=0`, an unopenable one failed the start.
-- **First install under errexit.** The before/after text hash reads files that do not exist yet on a
-  first install. It is written `{ cat … || true; } | sha256sum`; the bare pipeline aborted setup
-  silently under the callers' `set -euo pipefail`. `tests/obs_box_cpu_latency_1357.rs` runs the real
-  installer under `set -euo pipefail` (paths moved into a temp dir, a logging `systemctl` stub).
-- **Unit hardening:** `DevicePolicy=closed` + `DeviceAllow=/dev/cpu_dma_latency w`,
-  `CapabilityBoundingSet=` (root owns the 0600 device, no capability needed),
-  `RestrictAddressFamilies=AF_UNIX` (the notify socket), `SystemCallArchitectures=native`. Never
-  `PrivateDevices=`, which would hide the device.
-- **imag acceptance (supervisor).** imag runs intel_idle, where 150 us also keeps out C6/C8/C10
-  (dev1, the same Intel family, lists C6 at 195 us). Idle cores then sit in C1E: more idle power
-  inside the imag PL1 envelope. Read the RAPL package power + TCPU and the power-envelope guard
-  state before/after the first imag install.
-- **Grader row `cstate` (after `perf`).** It runs unprivileged, and the device is root-only 0600,
-  so it grades the unit AND the kernel effect.
-  - The unit must be `enabled` + `active`, and its `Environment=` bound (read via
-    `systemctl show -p Environment`) must equal the baseline constant.
-  - At least one cpuidle state must be readable.
-  - The summed `usage` of every state whose `latency` exceeds the bound must not advance over a
-    1 s sample (`cstate_deep_delta=0`).
-  - `/sys/.../cpu0/power/pm_qos_resume_latency_us` is NOT this aggregate; it is the per-device
-    resume latency, so never grade it.
-  - The deepest state stays LISTED and enabled while the bound is held (the governor just skips it),
-    so "deepest enabled state <= bound" would FAIL a healthy box.
-  - dev1 (no holder) reads ~1400 deep entries per second, so the signal discriminates.
-  - The gather's `_cs_root` path and its single `sleep 1` line are the test seams:
-    `tests/obs_box_cpu_latency_1357.rs` rewrites the path to a fixture tree and swaps the sleep
-    for a counter write, so it never races the gather's timing.
-
 ## Tests + the equivalence net
 
 The imag content guards (`setup_imag_guards.rs`, `setup_imag_maxperf_791.rs`, ...) read

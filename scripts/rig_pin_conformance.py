@@ -345,6 +345,16 @@ def read_dir(directory):
     return out
 
 
+def _excluded_rows(plan, rows):
+    """The box rows of a camera the run took out of measurement (CAMERA_MEASURE_EXCLUDE): a FAIL is a NOTE that
+    keeps its text. Such a camera may be lent to another project (vstack issue 130), so its programs are not
+    this run's; every other plan's rows stay as they are."""
+    if plan["role"] != "cambox" or not plan.get("excluded"):
+        return rows
+    return [f"NOTE {r[len('FAIL '):]} -- excluded from measurement ({plan['excluded']}, issue 1547): not graded"
+            if r.startswith("FAIL ") else r for r in rows]
+
+
 def grade_dir(directory):
     """Every planned box of DIRECTORY -> (rows, ok). A malformed plan or an empty / unreadable directory
     fails closed."""
@@ -358,7 +368,7 @@ def grade_dir(directory):
         if plan is None:
             rows.append(row("FAIL", "pin", stem, "gate", "a malformed plan"))
             continue
-        rows.extend(grade_box(plan, text))
+        rows.extend(_excluded_rows(plan, grade_box(plan, text)))
         rows.extend(grade_input(plan, text))
     return rows, not _failed(rows)
 
@@ -370,13 +380,16 @@ AWAY_ANSWERING = "answers, but is outside the layout"
 def away_cameras(directory):
     """{camera: why} for the cameras of DIRECTORY's plans whose `Cam N` scene is not graded: outside the
     layout (it did not answer: not at this venue; it answers: the event does not use it, ROZHODNUTE
-    11.12.2026 on issue 1588, its pins are still graded) or acknowledged offline. An unreadable directory =
+    11.12.2026 on issue 1588, its pins are still graded), acknowledged offline, or excluded from measurement. An unreadable directory =
     none (every scene is then graded, fail-closed)."""
     away = {}
     for _stem, plan, text in read_dir(directory) or []:
         if plan is None or plan["role"] != "cambox":
             continue
         name = plan["name"]
+        if plan.get("excluded"):
+            away[name] = f"is excluded from measurement ({plan['excluded']}, issue 1547)"
+            continue
         rows = grade_box(plan, text)
         if len(rows) == 1 and rows[0].startswith(f"NOTE (pin) {name} / box:"):
             away[name] = (f"is acknowledged offline ({plan['ack']})" if plan.get("ack") and text is None

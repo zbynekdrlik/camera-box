@@ -95,7 +95,7 @@ def test_every_dante_program_box_keeps_todays_latency_explicitly():
 
 
 def test_only_stream_snv_sends_the_program_to_dante():
-    assert _facts("stream-snv")["STRIH_DANTE_TX"] == "OBS program L,OBS program R"
+    assert _facts("stream-snv")["STRIH_DANTE_TX"] == "PGM L,PGM R"
     assert _facts("stream-snv")["STRIH_DANTE_TX_TRACK"] == "1"
     for box in ("strih-snv", "strih-pp", "stream-pp"):
         f = _facts(box)
@@ -120,7 +120,7 @@ def test_a_program_device_needs_both_terms_explicit(tmp_path, key):
 
 @pytest.mark.parametrize("key,value", [("STRIH_DANTE_NETWORK_LATENCY_MS", "1"),
                                        ("STRIH_DANTE_RECEIVE_BUFFER_MS", "12.041666"),
-                                       ("STRIH_DANTE_TX", "OBS program L,OBS program R"),
+                                       ("STRIH_DANTE_TX", "PGM L,PGM R"),
                                        ("STRIH_DANTE_TX_TRACK", "1")])
 def test_a_box_without_a_program_device_sets_every_term_none(tmp_path, key, value):
     # issue 1536: strih-pp's VBAN rollback shape is the box without a program device
@@ -217,7 +217,7 @@ def test_stream_snv_toml_sends_the_program_and_carries_the_resend_reserve(tmp_pa
     r = _render(tmp_path, "stream-snv", "enp56s0.70")
     assert r.returncode == 0, r.stderr
     d = tomllib.loads(r.stdout)
-    assert d["tx"] == ["OBS program L", "OBS program R"] and d["tx_track"] == 1
+    assert d["tx"] == ["PGM L", "PGM R"] and d["tx_track"] == 1
     # issue 1553 (owner 8.12.2026): +10 ms = the resend reserve of the program link, P 23.041666 ms
     assert d["network_latency_ms"] == 1.0 and d["receive_buffer_ms"] == 22.041666
     assert d["rx"] == ["Program L", "Program R"] and len(d["subscribe"]) == 2
@@ -246,7 +246,7 @@ def _start(dev, track):
 SPLIT = "12:00:00.001: dante-input start: latency split dante_latency_ns=13041666 rx_path_ns=14999999 tx_path_ns=28677082"
 DLINK_DEFAULT = ("12:00:00.001: dante-input dlink:  INFO dstack::link: dlink latency: Dante latency P 13.041666 ms = "
                  "network latency (a) 1 ms (default) + receive buffer (b) 12.041666 ms (default)")
-TXLINE = ("12:00:00.002: dante-input start: TX of OBS track 1 on [\"OBS program L\", \"OBS program R\"]: OBS 48000 Hz into "
+TXLINE = ("12:00:00.002: dante-input start: TX of OBS track 1 on [\"PGM L\", \"PGM R\"]: OBS 48000 Hz into "
           "a FIFO held at 22.667 ms (the app buffer) by dlink's ASRC player, read at 48000 Hz; tx_path_ns=19677083 "
           "obs_to_wire_ns=42343749")
 # obs v0.4.61 (plugins/dante-input/ffi/src/lib.rs): printed at start only for a non-zero margin (issue 1425)
@@ -269,7 +269,7 @@ def _status(t, f, tx=True, **k):
 
 
 TOML_STREAM = ('name = "stream-snv-obs"\nnetwork_latency_ms = 1.0\nreceive_buffer_ms = 12.041666\n'
-               'tx = ["OBS program L", "OBS program R"]\ntx_track = 1\n[[subscribe]]\n')
+               'tx = ["PGM L", "PGM R"]\ntx_track = 1\n[[subscribe]]\n')
 # issue 1425 (obs#96): strih-snv's facts declare the 10 ms RX hand-off margin
 TOML_STRIH = 'name = "strih-snv-obs"\nnetwork_latency_ms = 1.0\nreceive_buffer_ms = 12.041666\nrx_stamp_margin_ms = 10.0\n[[subscribe]]\n'
 
@@ -386,7 +386,7 @@ def test_item9_fails_a_start_without_the_latency_split(tmp_path):
     TOML_STREAM.replace("receive_buffer_ms = 12.041666\n", ""),
     TOML_STREAM.replace("network_latency_ms = 1.0", "network_latency_ms = 2.0"),
     TOML_STREAM.replace("tx_track = 1\n", ""),
-    TOML_STREAM.replace('tx = ["OBS program L", "OBS program R"]\n', ""),
+    TOML_STREAM.replace('tx = ["PGM L", "PGM R"]\n', ""),
 ])
 def test_item9_fails_a_toml_whose_terms_differ_from_the_facts(tmp_path, toml):
     r = _stream(tmp_path, toml=toml)

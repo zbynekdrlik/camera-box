@@ -244,7 +244,7 @@ def test_the_e2e_preflight_runs_the_gate_before_the_dantesync_gate():
     assert s.count('. "$HERE/lib/event-stream-output-facet.sh"') == 1
     gate = 'event_stream_output_gate "$HERE" strih "$STRIH" stream "$STREAM" || exit 1'
     assert s.count(gate) == 1
-    assert s.index('"$HERE/netcfg-rules.sh" --venue snv || echo "NETCFG-RULES-REPORT-ONLY') < s.index(gate) < s.index("DanteSync NTP+PTP precondition gate")
+    assert s.index(gate) < s.index("DanteSync NTP+PTP precondition gate")
     assert s.index('. "$HERE/lib/event-stream-output-facet.sh"') < s.index(gate)
 
 

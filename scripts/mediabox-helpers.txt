@@ -1,6 +1,9 @@
 Cargo.toml
 rig-fleet.txt
+scripts/audio_lag_decision.py
+scripts/audio_mixer_decision.py
 scripts/autofocus-release.pin
+scripts/av_step_decision.py
 scripts/bkshading-deploy-relay.sh
 scripts/bkshading_panel_app.py
 scripts/build-qpsk-guard-shim.sh
@@ -21,6 +24,7 @@ scripts/bundle_state_switch.py
 scripts/bundle_state_vban.py
 scripts/bundle_state_video.py
 scripts/bundle_state_video_nodes.py
+scripts/bundle_state_watch.py
 scripts/bundle_state_windows.py
 scripts/cambox-intercom-release.pin
 scripts/camera-set.sh
@@ -164,6 +168,7 @@ scripts/lib/vdisplay-cambox.sh
 scripts/lib/vdisplay-install.sh
 scripts/lib/watchdog-common.sh
 scripts/lib/win-ssh-exec.sh
+scripts/measurement_audio_decision.py
 scripts/measurement_audio_meter_probe.py
 scripts/mediabox-boxes/cam1.env
 scripts/mediabox-boxes/cam2.env
@@ -183,6 +188,7 @@ scripts/mediabox-dante-lease.py
 scripts/mediabox-net.sh
 scripts/mediabox-services/bkshading-relay.env
 scripts/mediabox-services/bkshading-service.env
+scripts/mediabox-services/cambox-tally.env
 scripts/mediabox-services/dlisten.env
 scripts/mediabox-services/dsync.env
 scripts/mediabox-services/intercom-cambox.env
@@ -195,12 +201,13 @@ scripts/mediabox-services/vdisplay.env
 scripts/mediabox_manifest.py
 scripts/mediabox_status_grade.py
 scripts/ndi-discovery/ndi-config.v1.json
-scripts/obs-box-cpu-latency-hold.sh
 scripts/obs-release.pin
 scripts/obs_box_stream_profile.py
 scripts/obs_fleet_table.py
+scripts/obs_handles_decision.py
 scripts/obs_jxs_inputs.py
 scripts/obs_phase2.py
+scripts/obs_rig_seed.py
 scripts/power-cut.sh
 scripts/program_audio.py
 scripts/program_audio_capture.py
@@ -253,7 +260,6 @@ systemd/dtray.service
 systemd/intercom-tray.service
 systemd/mediabox-status.service
 systemd/mediabox-status.sysusers
-systemd/obs-box-cpu-latency.service
 systemd/power-cut.service
 systemd/program-audio-sampler.strih-snv.service
 systemd/rig-awake.service

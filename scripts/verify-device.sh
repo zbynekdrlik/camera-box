@@ -284,7 +284,7 @@
 #        monitor whose EDID prefers 4K60 otherwise reads "no signal"; no fb0 (no monitor at boot) is ok.
 #   (ba) dsync grandmaster allowlist (issue 1553) -- HARD FAIL: /etc/dsync/config.json's
 #        system.gm_allowlist is exactly [the camera's venue grandmaster] (STRIH_DANTE_GM of the venue's
-#        NTP-master fact file: video-clock.lan at SNV, 10.77.7.200 at PP; 22.11.2026 the PP cameras
+#        NTP-master fact file: video-clock.lan, each router names its own; 22.11.2026 the PP cameras
 #        carried the SNV name and locked to nothing).
 #   (bc) the declared intercom mode (issue 1566) -- HARD FAIL: the camera's mode (CAMERA_INTERCOM_MODES
 #        in scripts/camera-set.sh) is what runs: the mode drop-in, the loaded and the running camera-box
@@ -2267,10 +2267,24 @@ if [ "$ayrc" -ne 0 ]; then
 elif [ "$JXS_VERDICT" != "ok" ]; then
   fail "JPEG XS link target: $(cambox_jxs_verdict_oneline "$JXS_VERDICT")"
 elif [ "$JXS_WANT" = none ]; then
-  ok "JPEG XS link: none declared for this camera by its venue -- NDI only, no drop-in, no target loaded or running (issue 1387)"
+  ok "JPEG XS link: none declared for this camera by its venue -- NDI only, no drop-in, no target loaded or running (issue 1387)$(cambox_jxs_saved_note "$JXS_BLOCK")"
 else
-  ok "JPEG XS link target ${JXS_WANT} (this box's venue strih), datagram ${JXS_WANTD}, resend $([ "$JXS_WANTR" = 0 ] && echo off || echo "hold ${JXS_WANTR} ms, live counters on"): persistent drop-in, loaded and running (issue 1387, 1543, 1553)"
+  ok "JPEG XS link target ${JXS_WANT} (this box's venue strih), datagram ${JXS_WANTD}, resend $([ "$JXS_WANTR" = 0 ] && echo off || echo "hold ${JXS_WANTR} ms, live counters on"): persistent drop-in, loaded and running (issue 1387, 1543, 1553)$(cambox_jxs_saved_note "$JXS_BLOCK")"
 fi
+# (bl) vcapture's saved config (issue 1643) -- the place that keeps it HARD FAIL, a saved target elsewhere WARN ----
+# A config saved over :8896 wins over the drop-in graded in the check above. Inserted before the (ax) check.
+blrc=0
+VSTATE_BLOCK="$(ssh_box "$(vcapture_state_gather_snippet)")" || blrc=$?
+VSTATE_VERDICT="$(vcapture_state_verdict "$VSTATE_BLOCK")"
+if [ "$blrc" -ne 0 ]; then
+  fail "could not read where vcapture keeps its saved config (ssh rc=$blrc, issue 1643)"
+elif [ "$VSTATE_VERDICT" != ok ]; then
+  fail "$VSTATE_VERDICT; fix: scripts/deploy-fleet.sh or setup-device.sh writes state.conf (issue 1643)"
+else
+  ok "vcapture keeps a saved config over a reboot (issue 1643)"
+fi
+JXS_OTHER="$(cambox_jxs_saved_other "$JXS_BLOCK" "$JXS_WANT" "$JXS_WANTN")"
+[ -z "$JXS_OTHER" ] || warn "JPEG XS link: $JXS_OTHER"
 
 # (ax) which strih this cambox follows (issue 1431) -- HARD FAIL -------------------------------------
 # strih.lan is the ONE switch at a joint event: the intercom target, the dantesync NTP server, the bkshading

@@ -215,6 +215,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # Keyer made a 40-min recording undecodable) -- invoked with ONE line below.
 # shellcheck source=scripts/lib/cg-overlay-preflight.sh
 . "$HERE/lib/cg-overlay-preflight.sh"
+. "$HERE/lib/camera-qr-preflight.sh"  # issue 1553
 # #780: the SHARED imag display-path drift gather + verdict (picom off, iGPU max-freq pin, tap conf)
 # -- the SAME lib scripts/drift-guard.sh's --check-imag facet uses. Its [0/8] preflight fail-fast is
 # invoked with ONE line below (the #675 sourced-lib pattern -- no anchored line edited).
@@ -998,14 +999,6 @@ if [ "${AVAIL_MB:-0}" -lt "$NEED_MB" ]; then
   echo "       Free space on $(dirname "$OUTDIR") or lower DURATION, then re-run." >&2
   exit 1
 fi
-
-# issue 1554 (owner 25.11.2026): the venue network is read against its rules before any
-# measurement -- IGMP, RSTP edge ports and topology changes, HW offload, Dante QoS, the Dante DHCP
-# pool, and no configuration change since the committed export baseline. Read-only, one ssh call
-# per MikroTik. REPORT-ONLY since 14.12.2026 (owner: the run stops only on a real frame or audio
-# loss): its rows land in this log and a FAIL is fixed in the network or recorded with --capture + PR.
-echo "[0/8] venue network rules check -- REPORT-ONLY, the SNV MikroTiks read against the network rules (issue 1554)"
-"$HERE/netcfg-rules.sh" --venue snv || echo "NETCFG-RULES-REPORT-ONLY (rc $?): rc 3 = the venue network breaks a rule or drifted (rows above), any other rc = the check could not run at all and read no rule (its error above) -- reported, the run goes on: it stops on a real frame or audio loss only (owner 14.12.2026, issue 1554)"
 
 echo "[0/8] stream output zero-loss window -- render, GPU, program input and consumers clean over minutes (issue 1575)"
 event_stream_output_gate "$HERE" strih "$STRIH" stream "$STREAM" || exit 1
@@ -1903,6 +1896,10 @@ cambox_egress_pacing_e2e_report "$LEG_HEALTH_TARGETS" "$CAM_PW"
 # before the recorder.
 echo "[0/8] optical head-end blur/shutter preflight — $CAMERA_NAME must not capture BLURRED (slow shutter/anti-flicker, #1141)"
 optical_preflight_assert "$CAM1_IP" root "$CAM_PW" "$CAMERA_NAME"
+if [ "${ALL_CAMBOX:-0}" = "1" ]; then
+  echo "[0/8] camera QR preflight -- every measured camera must film the QR screen (issue 1553)"
+  camera_qr_preflight_assert "$STRIH" "$(camera_active_ndi_sources_excluding_csv "${PREFLIGHT_EXCLUDED_CAMS:-}")" "$HERE" || exit 1
+fi
 
 echo "[0/8] stream program-audio preflight -- the stream program must carry the measurement signal ALONE, no music (issue 1421)"
 e2e_program_audio_preflight "$HERE" "$STREAM" || exit 1

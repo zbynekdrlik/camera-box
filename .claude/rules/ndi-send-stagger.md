@@ -11,10 +11,10 @@ All camboxes emit on the same 60 Hz genlock grid, and on the splitter rig they a
 SAME HDMI signal, so their frames reached the NDI SDK within ~1 ms of each other. Each 1080p60
 SpeedHQ frame is ~300–350 KB; the seven trains cross the 10 G trunks together and converge on
 strih-snv's ONE 2.5 GbE uplink (`foh1_video ether2`, a USB RTL8156 adapter). The switch tail-drops
-whole packet runs (`tx-drop-queue1` in `scripts/netcfg-audit.sh --check`), and a ~2500-packet run
+whole packet runs (`tx-drop-queue1` of the switch port, read by mikrotik-nlm), and a ~2500-packet run
 costs 2–5 cameras ~380 ms of video at once: strih `recv-timing` n≈277, genlock FIFO underruns
-(repeats), then converge sheds (gaps). The evidence chain is on issue 1242, and the netcfg side is in
-`.claude/rules/netcfg-audit.md`.
+(repeats), then converge sheds (gaps). The evidence chain is on issue 1242, and the switch side is the
+finding at the end of this file.
 
 ## What it does
 
@@ -133,3 +133,37 @@ strih camera input is connected at full bandwidth again. The send stagger stays.
 ## Router entry (moved from CLAUDE.md, issue 1552)
 
 - Per-camera NDI SEND stagger (`vstack:av/ndi/src/send_stagger.rs`: camN hands its frame to the NDI SDK (N-1)×1.2 ms after the emit gate so the seven per-tick bursts stop overflowing the strih-snv 2.5 GbE `foh1_video ether2` port; N from the OS hostname CAM<N> via one pure `plan()`, clamped to 45 % of the SHORTER of the send/capture interval; timecode + emit grid untouched; the sleep is added back into the buffered-queue dequeue signal via `idle_wait_ms` (taken BEFORE the dequeue); a backlogged frame skips the sleep; the per-5 s `#1242 send stagger:` budget line; the E2E burn path proves send timing but NOT the production capture-loop budget; the 1 GbE wire-time vs 2.5 G drain arithmetic + the live acceptance steps; issue 1242) → `.claude/rules/ndi-send-stagger.md` (auto-loads on its `paths:`)
+
+## Finding (issue 1242, 23.9.2026): the strih-snv 2.5 G uplink tail-drops the genlocked camera burst
+
+`foh1_video ether2` → strih-snv (USB RTL8156, 2.5 Gb/s) carries all seven ~170 Mb/s NDI camera
+streams. Genlock makes every sender emit its ~350 KB frame on the SAME 60 Hz boundary, so the frames
+arrive together over the 10 G trunks and overflow the CRS310 egress queue. Measured: dq1 3.79 M packets
+(5.5 GB) on that port, vs **0** lifetime drops on the old Windows strih's 10 G DAC port
+(`foh2_video sfp-sfpplus2`, 73.9 G packets). A burst of ~2500 dropped packets is NOT recovered by
+NDI's reliable UDP: the affected receivers get no video for ~380 ms (`recv-timing #797` n≈277 on
+2–5 inputs AT ONCE, `cap_max` 66–100 ms = the 100 ms SDK capture timeout). The genlock FIFO then
+underruns (burn-id repeats) and converge-sheds. These are the multi-frame residual windows (CAM7 11/11,
+CAM4 10/10). Smaller bursts (≤~650 pkts) cost no frames. The cure is uplink capacity (a faster NIC
+into a 10 G port), not a receiver/FIFO parameter. The strih-snv host itself drops nothing
+(UDP `RcvbufErrors`=0, softnet drops 0).
+
+**Sender-side mitigation (the chosen fix, issue 1242):** each cambox now hands its frame to the NDI
+SDK `(N-1) × 1.2 ms` after its emit gate, so the seven trains no longer arrive together. The emit
+grid and the timecode are unchanged. The mechanism, arithmetic and live acceptance are in
+`.claude/rules/ndi-send-stagger.md`. This dq1 sampler is the acceptance instrument: compare the 30-min
+delta against the 31 bursts / 9.3 min baseline above. A faster uplink stays the fallback if the
+stagger is not enough.
+
+Discriminator recipe for the next "late-arrival burst on strih" question:
+1. One recv-timing shortfall on ≥2 inputs in the SAME 5-s interval, with no sender-side emit deficit
+   (burn log `Streaming:` 300 sent) = transport. One input only, with low cap_max = that sender
+   restarting/stalling.
+2. Sample `:put [/interface ethernet get ether2 tx-drop-queue1-packet]` (dq1, the counter the audit
+   uses) on 10.77.9.4 at ~1 Hz alongside the strih-snv OBS log. The shortfall second should hold the
+   big drop burst. On 23.9. every ether2 drop was in queue1, so the total `tx-drop-packet` counter read
+   the same.
+3. On strih-snv (read-only): `/proc/net/snmp` Udp `RcvbufErrors` and `/proc/net/softnet_stat` col 2.
+   Nonzero would mean the receive side itself is too slow. Zero means the loss is upstream.
+
+## Router entry (moved from CLAUDE.md, issue 1552)

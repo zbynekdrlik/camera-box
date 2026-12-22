@@ -415,7 +415,7 @@ strih_log_since_line() {
   echo "12:00:00.000: genlock-fifo audit 'NDI cam1': received=2 consumed=1 n2_early=0 try=$n"
 }
 export STRIH_USER=newlevel PROBE_BIN_DIR="$T/probe" OUTDIR="$T/out" RUN_ID=t1367 \
-  QR_ALIGN_SOURCES='NDI cam1' QR_ALIGN_RESET_SETTLE_S=0 QR_ALIGN_AUDIT_WINDOW_S=0
+  QR_ALIGN_SOURCES='NDI cam1,NDI cam3' QR_ALIGN_RESET_SETTLE_S=0 QR_ALIGN_AUDIT_WINDOW_S=0
 . "$R/scripts/lib/qr-align.sh"
 rc=0
 qr_align_run 10.77.9.202 pw || rc=$?

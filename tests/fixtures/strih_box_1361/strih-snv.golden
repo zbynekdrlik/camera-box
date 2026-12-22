@@ -614,7 +614,7 @@ else
 fi
 log "done: rig NIC IRQ(s) [${irqs}] placed: ${placed}"
 === intercom-toml ===
-a80439a0fbbe05b6a9d8e5d54cb1387c4afbcda23fbdd524cf554b31d569f894
+56ad746b2d3a631d34ad09a05a00afc990113d8dcf6ebdcafafc1c8c2b634b18
 === ndi-runtime-peer ===
 10.77.9.65
 === companion-host-conf ===

@@ -2,7 +2,6 @@
 paths:
   - "scripts/dantesync-*.sh"
   - "scripts/drift-guard.sh"
-  - "scripts/netcfg-audit.sh"
 ---
 
 # A NIC swap silently poisons dantesync until its service is restarted (2026-08-27, strih)

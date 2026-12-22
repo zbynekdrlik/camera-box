@@ -239,7 +239,7 @@ def test_the_dantesync_fleet_names_follow_the_obs_fleet():
     # issue 1462: stream-snv is Linux since 22.10.2026; a windows row sends the dantesync roll down the
     # Windows ssh path (26.10.2026: --fleet read stream-snv as <unread> / UNKNOWN).
     assert rows["stream-snv"].startswith("stream-snv|obs:stream-snv|linux|video|")
-    assert rows["resolume-snv"].startswith("resolume-snv|obs:resolume-snv|windows|video|obsfleet|")
+    assert rows["resolume-snv"].startswith("resolume-snv|obs:resolume-snv|windows|audio|obsfleet|")
 
 
 def test_the_dantesync_python_twin_rows_carry_the_new_names():

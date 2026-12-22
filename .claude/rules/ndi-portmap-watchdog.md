@@ -15,10 +15,8 @@ hands stock NDI Studio Monitor / building TVs the WRONG sender under a cached po
 doctrine + the reshuffle root cause live in `.claude/rules/distroav-receiver-lifecycle.md`'s #1181
 section; THIS file is the implementation gotchas for the three scripts.
 
-## The three-file model (netcfg-parallel)
+## The three-file model
 
-Same shape as `scripts/netcfg-audit.sh` + `scripts/netcfg-drift-alert-watchdog.sh` +
-`scripts/lib/netcfg-audit.sh`:
 - `scripts/lib/ndi-portmap-health.sh` — PURE map-diff (no I/O), source-only, testable.
 - `scripts/ndi-portmap-audit.sh` — the avahi read + OBS-instance isolation + baseline JSON;
   `--capture`/`--check`/`--json`; exit **0=STABLE / 3=CHANGED (a moved port) / 2=gather error / 4=baseline captured on another strih

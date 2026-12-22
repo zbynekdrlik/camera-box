@@ -179,6 +179,9 @@ def _box(tmp_path, etc=None, run=None, running=None):
     box = make_box(tmp_path, root="ro")
     stub, state = box["stub"], box["state"]
     stub.joinpath("mkdir").symlink_to(shutil.which("mkdir", path="/usr/bin:/bin"))
+    # issue 1643: a vcapture before v1.9.25 answers its status without a config_source = the drop-in runs
+    stub.joinpath("curl").write_text("#!/bin/sh\necho '{\"contract\":2}'\n")
+    stub.joinpath("curl").chmod(0o755)
     stub.joinpath("systemctl").rename(stub / "systemctl-base")
     stub.joinpath("systemctl").write_text(f"#!{sys.executable}\n{_SYSTEMCTL}")
     stub.joinpath("systemctl").chmod(0o755)

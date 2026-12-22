@@ -81,6 +81,9 @@ fi
 #   strih-snv  -- the production strih and the fleet NTP master (ntp_server_mode on, upstream NTP).
 #   stream / resolume / imag -- the other OBS boxes (imag is `retired` in obs-fleet.sh today, so it
 #                drops out automatically and returns with a one-word flip there).
+#   resolume-snv -- role `audio` since 22.12.2026 (dstack#633, dsync#243): its dsync is pinned to the Dante card
+#                (`system.interface` Dante70), where the same grandmaster answers as DANTESYNC_AUDIO_GM_HOST;
+#                video-clock.lan is only its LAN address and is refused there.
 #   mediabox-besiedka-snv -- issue 1598: the SNV display media box (vstack's vdisplay), its address the
 #                MEDIABOX_LAN_IP of scripts/mediabox-boxes/. A display can be switched off, so `reach`:
 #                read while its ssh answers, never a failed gate while it is off. Every box file there
@@ -116,7 +119,7 @@ DANTESYNC_FLEET_SCAN_NETS="${DANTESYNC_FLEET_SCAN_NETS:-10.77.9 10.77.8 10.77.7 
 DANTESYNC_FLEET="${DANTESYNC_FLEET:-dev1|local|linux|video|local|-|
 strih-snv|obs:strih-snv|linux|ntp-master|obsfleet|-|
 stream-snv|obs:stream-snv|linux|video|obsfleet|-|
-resolume-snv|obs:resolume-snv|windows|video|obsfleet|-|
+resolume-snv|obs:resolume-snv|windows|audio|obsfleet|-|
 imag|obs:imag|linux|video|obsfleet|-|
 mediabox-besiedka-snv|10.77.9.27|linux|video|reach|-|
 mediabox-moderatori-snv|10.77.7.28|linux|audio|reach|-|

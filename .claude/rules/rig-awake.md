@@ -5,7 +5,6 @@ paths:
   - "scripts/lib/mediabox-status.sh"
   - "scripts/setup-*.sh"
   - "scripts/lib/obs-box-baseline*.sh"
-  - "systemd/*cpu-latency*"
 ---
 
 # No rig box sleeps or saves power (issue 1614)
