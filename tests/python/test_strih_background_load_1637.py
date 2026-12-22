@@ -96,3 +96,13 @@ def test_a_box_that_no_longer_runs_the_sampler_gets_its_unit_removed(tmp_path):
     assert r.returncode == 0, r.stderr
     assert "CALL op disable --now program-audio-sampler.service" in r.stdout and r.stdout.count("disable") == 1
     assert not unit.exists() and not marker.exists()
+
+
+def test_the_network_card_check_runs_on_the_task_cpu():
+    """issue 1425: unpinned, the check ran its ~100 processes on the CPUs that serve the camera queues too; two of
+    the four card losses of 19.-22.12.2026 fell inside a check that found one of those CPUs overloaded."""
+    r = subprocess.run(["bash", "-c", f'. "{HOUSEKEEPING}"; printf "%s\\n" "${{STRIH_HOUSEKEEPING_UNITS[@]}}"'],
+                       capture_output=True, text=True, timeout=30)
+    units = r.stdout.splitlines()
+    assert "system:strih-nic-irq-rebalance-check.service" in units, r.stdout + r.stderr
+    assert "system:strih-nic-irq-rebalance.service" in units, r.stdout + r.stderr
