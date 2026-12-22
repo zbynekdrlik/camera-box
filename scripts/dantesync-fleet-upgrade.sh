@@ -375,6 +375,26 @@ dantesync_skip_away_traveling() {
   return 0
 }
 
+# dantesync_skip_why NAME -> 0 + the reason iff this pass leaves NAME out: the box is away, or it is a venue
+# node (role video-<venue>) whose NTP server (role ntp-master-<venue>) is. Without a date the new dsync never
+# passes the verify, so the swap is undone after 12 min, every pass (cam1 with strih-pp off, 22.12.2026).
+dantesync_skip_why() {
+  local name="${1:-}" role m
+  if dantesync_skip_away_traveling "$name"; then
+    printf 'traveling box away or unreachable -- not home this pass; will roll when home'
+    return 0
+  fi
+  role="$(dantesync_fleet_field "$name" role 2>/dev/null || true)"
+  case "$role" in video-*) ;; *) return 1 ;; esac
+  for m in $(dantesync_fleet_master_names); do
+    [ "$(dantesync_fleet_field "$m" role 2>/dev/null)" = "ntp-master-${role#video-}" ] || continue
+    dantesync_fleet_present "$m" && return 1
+    printf 'its time server %s is off -- will roll when it is on' "$m"
+    return 0
+  done
+  return 1
+}
+
 # dantesync_upgrade_default_master GIVEN -> the master(s) verified master-aware: GIVEN, else every
 # fleet NTP master (strih-snv + the venue masters, issue 1412: strih-pp), else "strih". Issue 1372:
 # "strih" without --fleet graded the date master as a SLAVE and rolled a healthy swap back twice.
@@ -792,8 +812,9 @@ add_node() {  # NAME KIND ADDR
   fi
   # issue 1297: a TRAVELING obs-fleet box (resolume) that is currently AWAY is SKIPPED from the
   # roll (never a failed node) -- a fleet roll may always list it; it joins only while home.
-  if dantesync_skip_away_traveling "$1"; then
-    log "  $1 SKIPPED (traveling box away or unreachable -- not home this pass; will roll when home)"
+  local why
+  if why="$(dantesync_skip_why "$1")"; then
+    log "  $1 SKIPPED ($why)"
     return 0
   fi
   # issue 1372: a node that needs its OWN ssh credential (a row's credvar) is never dialled without it.
