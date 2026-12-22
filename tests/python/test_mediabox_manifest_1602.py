@@ -485,8 +485,8 @@ def test_status_url_names_only_a_contract_status(facts):
                 assert s["probe_url"] == s["status_url"], s
     doc = M.manifest("cam5", services, boxes)
     by_id = {s["id"]: s for s in doc["services"]}
-    assert by_id["vcapture"]["status_url"] is None
-    assert by_id["vcapture"]["probe_url"] == "http://10.77.9.65:8896/video.json"
+    # contract v2 since vcapture v1.9.5 (vstack#72): dcontroller reads the capture program's own state there
+    assert by_id["vcapture"]["status_url"] == "http://10.77.9.65:8896/api/status"
     # rig-service contract v2 since shading v0.2.28 and intercom v1.9.60 (camera-box 1.8.37)
     assert by_id["bkshading-relay"]["status_url"] == "http://10.77.9.65:8771/api/status"
     assert by_id["dsync"]["status_url"] is None

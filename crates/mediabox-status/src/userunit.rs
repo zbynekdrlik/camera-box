@@ -271,6 +271,25 @@ mod tests {
         assert_eq!(read(r, "op", "x.service").unwrap().active_state, "active");
     }
 
+    /// issue 1640: strih-obs.service runs in `dleg.slice` since 22.12.2026, and the box said "inactive" of a live OBS.
+    #[test]
+    fn a_unit_in_any_slice_of_its_manager_is_active() {
+        let d = root_with("op:x:1000:1000:Op:/home/op:/bin/bash");
+        let m = d
+            .path()
+            .join("sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service");
+        let cg = m.join("dleg.slice/strih-obs.service");
+        fs::create_dir_all(&cg).unwrap();
+        fs::write(cg.join("cgroup.events"), "populated 1\nfrozen 0\n").unwrap();
+        let state = |u| read(d.path(), "op", u).unwrap().active_state;
+        assert_eq!(state("strih-obs.service"), "active");
+        // a unit of the same name inside another SERVICE's cgroup is not this unit
+        let inner = m.join("box.service/other.service");
+        fs::create_dir_all(&inner).unwrap();
+        fs::write(inner.join("cgroup.events"), "populated 1\n").unwrap();
+        assert_eq!(state("other.service"), "inactive");
+    }
+
     #[test]
     fn a_home_the_agent_may_not_read_is_unknown_never_a_guess() {
         use std::os::unix::fs::PermissionsExt;
