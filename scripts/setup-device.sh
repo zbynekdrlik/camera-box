@@ -1643,7 +1643,7 @@ dsync_box_install_pinned
 # closed otherwise); the WRITTEN value is rig_grandmaster_host() = video-clock.lan. Written BEFORE
 # the unit so the enable/restart below picks it up on a first provision.
 # issue 1553: the grandmaster is the camera's VENUE grandmaster (STRIH_DANTE_GM of the venue's NTP-master
-# fact file): video-clock.lan at SNV, 10.77.7.200 at PP, where the SNV name does not resolve (22.11.2026:
+# fact file): video-clock.lan at both venues, each router names its own clock (22.11.2026, before PP had it:
 # the PP cameras locked to nothing). A host name must still resolve; a literal IPv4 needs no DNS.
 _RG_GM_HOST="$(dantesync_fleet_camera_gm_host "$CAMERA_NAME")" \
     || fail "no venue grandmaster for ${CAMERA_NAME} from the fact files in scripts/strih-boxes/ (issue 1553)"

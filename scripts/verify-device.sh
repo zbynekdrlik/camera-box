@@ -284,7 +284,7 @@
 #        monitor whose EDID prefers 4K60 otherwise reads "no signal"; no fb0 (no monitor at boot) is ok.
 #   (ba) dsync grandmaster allowlist (issue 1553) -- HARD FAIL: /etc/dsync/config.json's
 #        system.gm_allowlist is exactly [the camera's venue grandmaster] (STRIH_DANTE_GM of the venue's
-#        NTP-master fact file: video-clock.lan at SNV, 10.77.7.200 at PP; 22.11.2026 the PP cameras
+#        NTP-master fact file: video-clock.lan, each router names its own; 22.11.2026 the PP cameras
 #        carried the SNV name and locked to nothing).
 #   (bc) the declared intercom mode (issue 1566) -- HARD FAIL: the camera's mode (CAMERA_INTERCOM_MODES
 #        in scripts/camera-set.sh) is what runs: the mode drop-in, the loaded and the running camera-box
