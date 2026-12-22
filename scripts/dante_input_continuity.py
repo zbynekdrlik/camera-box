@@ -65,7 +65,9 @@ NAMED = ("rx_late", "overruns", "late_blocks", "rx_packets", "blocks", "delivere
 # played in its slot), so it is reported when both lines carry it and never gated; an older line lacks it.
 # obs v0.4.30 (dstack v0.6.126) appends `start_holes`: the reads before a flow's first packet (the OBS-start
 # burst), no longer in rx_holes; reported, never gated (the gate's window never contains an OBS start).
-OPTIONAL = ("rx_reordered", "start_holes")
+# obs v0.4.103 (dstack v0.6.322) appends `rx_resend_lost` / `rx_resend_recovered`: packets the network lost and
+# those that came again in time. A recovered one costs no sound; one that did not come is in rx_loss (gated).
+OPTIONAL = ("rx_reordered", "start_holes", "rx_resend_lost", "rx_resend_recovered")
 _FIELD_RE = re.compile(r"(?:^|\s)([a-z_]+)=(\S+)")
 _TS_RE = re.compile(r"^\d\d:\d\d:\d\d\.\d\d\d: ")
 _CLOCK_RE = re.compile(r"^(\d\d):(\d\d):(\d\d\.\d\d\d): ")
