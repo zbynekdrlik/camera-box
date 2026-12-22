@@ -6,6 +6,7 @@ only, prints a loud NOTE naming the ticket on every source, and is set in ONE pl
 workflow, next to the ticket number. An explicit CAMERA_ACTIVE_SET is never filtered.
 """
 import os
+import re
 import subprocess
 from pathlib import Path
 
@@ -48,7 +49,10 @@ def test_an_explicit_active_set_is_never_filtered():
     assert active == "cam2 cam3"
 
 
-def test_cam3_is_back_in_the_measured_set_after_the_replug():
-    # issue 1547 (owner 23.11.2026): cam3's HDMI re-plugged, capture chroma reads colour again,
-    # so the E2E workflow carries no exclusion any more (the mechanism in camera-set.sh stays)
-    assert "CAMERA_MEASURE_EXCLUDE" not in WORKFLOW.read_text()
+def test_a_lent_camera_is_out_of_the_rig_test_and_of_the_fleet_deploy_alike():
+    # vstack issue 130 (owner 22.12.2026): cam3 is lent to vstack, vcapture is off there. A rig test that
+    # leaves it out while the deploy starts vcapture on it (or the other way round) breaks one of the two.
+    # When cam3 is back both lines go, and the set below is empty.
+    pat = re.compile(r"^\s+CAMERA_MEASURE_EXCLUDE: ([a-z0-9 ]+?)\s*(?:#.*)?$", re.M)
+    e2e, ci = (pat.findall(p.read_text()) for p in (WORKFLOW, WORKFLOW.parent / "ci.yml"))
+    assert e2e == ci == ["cam3"]

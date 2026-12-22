@@ -568,6 +568,8 @@ jobs:
         run: bash scripts/rig-busy-gate.sh
 
       - name: Deploy to the active cam fleet (acked-offline boxes skipped)
+        env:
+          CAMERA_MEASURE_EXCLUDE: cam3   # vstack issue 130: lent until 26.12.2026, see full-path-e2e.yml
         run: |
           set -euo pipefail
           chmod +x dist/vcapture
