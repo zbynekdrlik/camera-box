@@ -43,7 +43,7 @@ PIP_DEPS=(scenedetect python_speech_features)
 # in the remote heredoc's own loop below (a single-quoted heredoc cannot interpolate this array):
 #   torch numpy scipy cv2 scenedetect python_speech_features tqdm websocket
 # the python helper files the measurer + av_sync_measure.py need co-located at dev2:~/avsync/
-PY_FILES=(av_sync_measure.py avsync_freshness.py av_sync_outer_loop_guard.py obs_phase2.py)
+PY_FILES=(av_sync_measure.py avsync_freshness.py av_sync_outer_loop_guard.py obs_phase2.py avsync_status.py avsync_lineup.py obs_onair_change.py)
 UNITS=(avsync-measure-dev2@.service avsync-measure-dev2@.timer)
 # issue 1441: the measurer's sourced libs (scripts/lib/ -> dev2:~/avsync/scripts/lib/). The venue
 # table needs obs-fleet.sh (the dial host) and strih-box-facts.sh (the fact-file parser), and the fact
@@ -70,6 +70,17 @@ dev2_enable_remote_cmd() {
   for u in "${OLD_UNITS[@]}"; do old="${old} \"\$HOME/.config/systemd/user/${u}\""; done
   printf 'systemctl --user daemon-reload && { systemctl --user disable --now avsync-measure-dev2.timer 2>/dev/null || true; } && rm -f%s && systemctl --user daemon-reload && systemctl --user enable --now %s' \
     "$old" "$units"
+}
+
+# avsync_status_unit -> issue 1642: the unit of the status server (GET :9898/api/status), filled for dev2.
+# dev2 is no rig box: it has no identity file, so its name and rig address are given here.
+avsync_status_unit() {
+  local v args version
+  version="$(sed -n 's/^version = "\(.*\)"/\1/p' "$ROOT/Cargo.toml" | head -n1)"
+  [ -n "$version" ] || { echo "avsync-dev2-install: no version in Cargo.toml" >&2; return 1; }
+  args="--machine-name dev2 --machine-address ${AVSYNC_DEV2_RIG_IP:-10.77.9.12} --version ${version}"
+  for v in $(avsync_venue_names); do args="${args} --venue ${v}"; done
+  sed "s|@ARGS@|${args}|" "$ROOT/systemd/avsync-status.service.in"
 }
 
 usage() { sed -n '4,26p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; }
@@ -122,6 +133,7 @@ for v in "$@"; do
   ta="$(systemctl --user is-active "avsync-measure-dev2@${v}.timer" 2>/dev/null | head -n1)"
   printf 'timer_active.%s=%s\n' "$v" "${ta:-inactive}"
 done
+printf 'status_server=%s\n' "$(systemctl --user is-active avsync-status.service 2>/dev/null | head -n1)"
 # the pre-issue-1441 single timer must be gone once --install ran
 to="$(systemctl --user is-enabled avsync-measure-dev2.timer 2>/dev/null | head -n1)"
 printf 'old_single_timer=%s\n' "${to:-removed}"
@@ -188,6 +200,10 @@ REMOTE
   enable_cmd="$(dev2_enable_remote_cmd)" || die "no venue timer to enable"
   rssh "$enable_cmd" \
     || die "systemctl enable failed (is 'loginctl enable-linger newlevel' set on dev2 for a headless timer?)"
+
+  log "the status server (issue 1642)"
+  avsync_status_unit | rssh "cat > .config/systemd/user/avsync-status.service && systemctl --user daemon-reload && systemctl --user enable avsync-status.service && systemctl --user restart avsync-status.service" \
+    || die "the status server could not be installed on dev2"
 
   log "DONE. Verify: scripts/avsync-dev2-install.sh --check ; dev1's watchdogs read every venue's heartbeat (AVSYNC_HEARTBEAT_HOST=dev2)."
 }

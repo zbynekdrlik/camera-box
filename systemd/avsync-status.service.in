@@ -1,0 +1,14 @@
+[Unit]
+# issue 1642: GET :9898/api/status of the lip-sync measurement on dev2 (scripts/avsync_status.py), read by
+# dcontroller. scripts/avsync-dev2-install.sh fills the @...@ fields.
+Description=camera-box lip-sync measurement status (issue 1642)
+Documentation=https://github.com/zbynekdrlik/camera-box
+
+[Service]
+ExecStart=/usr/bin/python3 %h/avsync/avsync_status.py @ARGS@
+Restart=always
+RestartSec=5
+Nice=19
+
+[Install]
+WantedBy=default.target
