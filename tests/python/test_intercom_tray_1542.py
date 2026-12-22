@@ -94,9 +94,9 @@ def test_the_shipped_pin_carries_the_tray_release_or_later():
     assert len(pin["INTERCOM_RELEASE_SHA256"]) == 64
     assert ('intercom-vban = { git = "https://github.com/zbynekdrlik/intercom", tag = "%s" }' % tag) in \
         (REPO / "Cargo.toml").read_text()
-    # the routing files of the pinned release (v1.9.28+: intercom#38 level sliders; v1.9.61+: strih-pp Dante receive_buffer_ms 5.0 = P 6 ms, dstack#381; v1.9.63+: strih-snv receive_buffer_ms 25.0 = P 26 ms, intercom#92; v1.9.67+: strih-snv work_margin_ms 42.67, intercom#92; v1.9.42+: strih-pp phones on the in-hub WebRTC; v1.9.43+: Janus removed; v1.9.60: the hub names its machine)
-    for name, sha in (("intercom.strih-snv.toml", "a80439a0fbbe05b6a9d8e5d54cb1387c4afbcda23fbdd524cf554b31d569f894"),
-                      ("intercom.strih-pp.toml", "a2a15726f0dbd004f468ceef69e7e68930bf93472670d748c05b02c20845551e")):
+    # the routing files of the pinned release (v1.9.28+: intercom#38 level sliders; v1.9.61+: strih-pp Dante receive_buffer_ms 5.0 = P 6 ms, dstack#381; v1.9.63+: strih-snv receive_buffer_ms 25.0 = P 26 ms, intercom#92; v1.9.67+: strih-snv work_margin_ms 42.67, intercom#92; v1.9.69: the renamed PA source, no lv1, intercom#91; v1.9.42+: strih-pp phones on the in-hub WebRTC; v1.9.43+: Janus removed; v1.9.60: the hub names its machine)
+    for name, sha in (("intercom.strih-snv.toml", "56ad746b2d3a631d34ad09a05a00afc990113d8dcf6ebdcafafc1c8c2b634b18"),
+                      ("intercom.strih-pp.toml", "64547b7aee75ffdd1b58a3cdb91e6be92430e1301d5563b2524d5e5f43cbdc77")):
         assert hashlib.sha256((PINNED / name).read_bytes()).hexdigest() == sha, name
 
 
