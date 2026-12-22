@@ -569,6 +569,9 @@ def test_setup_writes_the_sysctl_the_two_dropins_the_launcher_file_and_restarts_
                      "--user restart strih-display-watch.service",
                      # issue 1637: a oneshot between its passes: the drop-in applies at the next one
                      "--user daemon-reload", "--user is-active -q strih-satellite-watch.service",
+                     # issue 1425: the two IRQ placement oneshots: the same, never started here
+                     "daemon-reload", "is-active -q strih-nic-irq-rebalance-check.service",
+                     "daemon-reload", "is-active -q strih-nic-irq-rebalance.service",
                      # issue 1569: the four pin drop-ins, ONE reload, each unit's cgroup read (none runs
                      # here), never a restart
                      "daemon-reload"] + ["show -p ControlGroup --value " + u for u in PIN_UNITS], calls
@@ -626,6 +629,7 @@ def test_a_box_with_none_removes_ours_and_keeps_a_foreign_file(tmp_path):
                      "stop strih-nic-irq-rebalance-obs.timer", "disable --now strih-nic-irq-rebalance.timer", "daemon-reload",
                      "reset-failed strih-nic-irq-rebalance.service",
                      "daemon-reload", "--user daemon-reload", "--user daemon-reload",
+                     "daemon-reload", "daemon-reload",   # the two IRQ placement oneshots' drop-ins
                      # issue 1569: the four pin drop-ins go with ONE reload
                      "daemon-reload"], calls
     for u in PIN_UNITS:
@@ -1141,7 +1145,7 @@ def test_setup_writes_the_rebalance_units_and_enables_the_timer_without_starting
     calls = (tmp_path / "systemctl.log").read_text().splitlines()
     assert "enable strih-nic-irq-rebalance.timer" in calls
     # the boot re-balance is never started; only the skew check timer is (design 7235012847)
-    assert not [c for c in calls if c.startswith("start") or "rebalance.service" in c
+    assert not [c for c in calls if c.startswith("start") or ("rebalance.service" in c and not c.startswith("is-active"))
                 or ("--now" in c and "rebalance-check.timer" not in c)], calls
 
 
@@ -1669,8 +1673,8 @@ def test_the_pin_units_get_cpu_affinity_only_no_nice_and_are_never_restarted(tmp
         assert t[0].startswith("# camera-box issue 1425") and t[1:] == ["[Service]", want], (u, t)
     calls = (tmp_path / "systemctl.log").read_text().splitlines()
     assert not [c for c in calls if any(u in c for u in PIN_UNITS) and ("restart" in c or "start" in c)], calls
-    # the four drop-ins share ONE reload after the two restart-class units' own reloads
-    assert calls.count("daemon-reload") == 3, calls
+    # the four drop-ins share ONE reload after the restart-class system units' own reloads
+    assert calls.count("daemon-reload") == 5, calls
 
 
 def test_a_running_pin_unit_is_moved_in_place_every_pid_of_its_cgroup(tmp_path):
