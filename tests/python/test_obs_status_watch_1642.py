@@ -179,7 +179,7 @@ BURN = ("[distroav] [burn] burned QR run_id=911004 frame_id=48900 gen_ts_ns=1797
         "band_x=1578 band_cy=889 px=302 overlay (30.000 fps)")
 
 
-def broadcast(tmp_path, rms, connected=True, burn_until=0, written_until=300, test_mode=True):
+def broadcast(tmp_path, rms, connected=True, burn_until=0, written_until=300, test_mode=True, extra=None):
     """300 s of the stream box; the program's level is RMS in the sampler's own file."""
     b = Box(tmp_path, node="stream-snv")
     path, marker = tmp_path / "program-audio.json", tmp_path / "sampler.test-mode"
@@ -191,7 +191,7 @@ def broadcast(tmp_path, rms, connected=True, burn_until=0, written_until=300, te
         if rms != "none" and sec <= written_until:
             stamp = dt.datetime.fromtimestamp(T0 + sec, dt.timezone.utc).isoformat().replace("+00:00", "Z")
             path.write_text(json.dumps({"ts_utc": stamp, "rms_dbfs": rms}))
-        b.write(sec, render(), PROGRAM, *([BURN] if sec < burn_until else []))
+        b.write(sec, render(), PROGRAM, *([BURN] if sec < burn_until else []), *([extra(sec)] if extra else []))
         doc = b.sample(sec + 1)
     return said(doc)
 
@@ -230,3 +230,32 @@ def test_a_test_burn_in_the_broadcast_is_said_and_only_there(tmp_path):
     assert broadcast(tmp_path / "a", -23.5, burn_until=300) == ("warn", ["Vo vysielanom obraze je testovací kód"])
     assert broadcast(tmp_path / "b", -23.5, burn_until=300, connected=False) == ("ok", [])
     assert broadcast(tmp_path / "c", -23.5, burn_until=200) == ("ok", [])
+
+
+def mix(peak):
+    """obs v0.4.100 (obs#177): the program's peak and RMS end the Dante status line, one line per 10 s."""
+    return every(10, lambda s: "[dante-input] dante-input status: rx_packets=1 rx_loss=0 underruns=0 "
+                               f"mix_peak_dbfs={peak} mix_rms_dbfs={peak}")
+
+
+def test_event_mode_without_a_sampler_hears_the_silence_in_obs_itself(tmp_path):
+    for d in "abcd":
+        (tmp_path / d).mkdir()
+    event = {"written_until": 100, "test_mode": False}
+    assert broadcast(tmp_path / "a", -23.5, extra=mix("-200.0"), **event) == (
+        "bad", ["Vysielaný program nemá zvuk už 290 s"])
+    assert broadcast(tmp_path / "b", -23.5, extra=mix("-23.1"), **event) == ("ok", [])
+    assert broadcast(tmp_path / "c", -23.5, extra=mix("none"), **event) == (
+        "warn", ["Nevie sa, či má vysielaný program zvuk: jeho meranie nič neprijíma"])
+    assert broadcast(tmp_path / "d", -23.5, extra=mix("-200.0"), connected=False, **event) == ("ok", [])
+
+
+def test_a_level_line_that_stopped_is_said_and_an_older_obs_without_levels_is_not(tmp_path):
+    for d in "ab":
+        (tmp_path / d).mkdir()
+    event = {"written_until": 100, "test_mode": False}
+    ends = mix("-23.1")
+    assert broadcast(tmp_path / "a", -23.5, extra=lambda s: ends(s) if s < 200 else "x", **event) == (
+        "warn", ["Nevie sa, či má vysielaný program zvuk: jeho meranie nebeží"])
+    old = every(10, lambda s: "[dante-input] dante-input status: rx_packets=1 rx_loss=0 underruns=0")
+    assert broadcast(tmp_path / "b", -23.5, extra=old, **event) == ("ok", [])
