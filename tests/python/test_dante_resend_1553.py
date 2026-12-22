@@ -37,7 +37,7 @@ LOW_LATENCY = ('12:00:01.000: dante-input dlink:  WARN dstack::daemon::media::re
                'low_latency device never asks: every link off (dstack #524) links=["mbc-snv"]\n')
 # a file dlink saved (toml::to_string, no comments): every optional key, the subscriptions, a multicast table
 DLINK_STATE = ('name = "stream-obs"\nconfig_name = "stream-obs"\nrx = ["Program L", "Program R"]\n'
-               'tx = ["OBS program L", "OBS program R"]\nlatency_ns = 5000000\nconfig_latency_ns = 13041666\n\n'
+               'tx = ["PGM L", "PGM R"]\nlatency_ns = 5000000\nconfig_latency_ns = 13041666\n\n'
                '[subscriptions]\n1 = { tx_channel = "MIX-L", tx_device = "mix-tx" }\n\n'
                '[[multicast]]\nslot = 0\nchannels = [1, 2]\n')
 
@@ -146,7 +146,7 @@ def test_a_fresh_state_file_is_what_dlink_derives_plus_resend_from(tmp_path):
     assert text.startswith(HEADER_START), text
     d = tomllib.loads(text)
     assert d == {"name": "stream-snv-obs", "config_name": "stream-snv-obs", "rx": ["Program L", "Program R"],
-                 "tx": ["OBS program L", "OBS program R"], "resend_from": ["mbc-snv"]}
+                 "tx": ["PGM L", "PGM R"], "resend_from": ["mbc-snv"]}
     assert oct(state.stat().st_mode & 0o777) == "0o644"
     r, _ = _install(tmp_path, "stream-snv")
     assert r.returncode == 0 and "unchanged" in r.stdout, r.stdout + r.stderr
