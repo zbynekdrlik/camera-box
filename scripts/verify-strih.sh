@@ -950,7 +950,7 @@ fi
 
 # 32) the shared OBS-box appliance baseline (issue 1357) -- the ONE grader verify-imag.sh runs too
 #     (scripts/lib/obs-box-baseline-verify.sh): network tuning, governor + strih-maxperf persistence,
-#     the PM QoS CPU idle wake-up latency bound (`cstate`), never-sleep, boot safety net,
+#     the retired PM QoS idle bound gone (`cpu-latency-off`, issue 1614), never-sleep, boot safety net,
 #     preempt=full low-latency kernel, AFFINITY-ONLY core reservation, rtprio off (no genlock grant, no
 #     realtime limit on the running OBS -- the retired item 33), PRIME nvidia-primary, de-jitter, no operator crash popups, the lightdm -> openbox Xorg kiosk with
 #     GNOME purged, the openbox autostart contract, the power envelope, the touchpad InputClass. One

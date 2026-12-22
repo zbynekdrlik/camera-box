@@ -15,6 +15,7 @@ import os
 import bundle_state_video
 import bundle_state_switch
 import bundle_state_video_nodes
+import bundle_state_watch
 import stream_output_verdict as sov
 from bundle_state_serverlog import log
 
@@ -60,15 +61,20 @@ class ObsStatus:
         self.node, self.role = node, role
         self.release_file, self.identity_file = release_file, identity_file
         self.facts, self.said = None, None
+        self.watch = bundle_state_watch.Watch(role)  # issue 1642: what the dev1 watchdogs know
+        self.newest = ""
         self.switch = None  # issue 1561: obs-rig, set by the server where it is declared
         self.new_run()
 
     def new_run(self):
         self.inputs, self.received = {}, {}
         self.closed, self.seen_live, self.last_render = False, False, None
+        self.watch.new_run()
 
     def feed(self, line, epoch_of):
         """One log line; EPOCH_OF(line) dates it (called only for a line that is kept)."""
+        self.newest = line
+        self.watch.feed(line, epoch_of)
         if "jxs-source '" in line:
             m = bundle_state_video._JXS_SRC.search(line)
             f = bundle_state_video._fields(line[m.end():]) if m else {}
@@ -114,7 +120,8 @@ class ObsStatus:
             "log_age": log_age, "closed": self.closed, "seen_live": self.seen_live, "starting": now < settled,
             "render_age": None if self.last_render is None else now - self.last_render,
             "render": [r for r in render_rows if r["t"] >= max(now - RECENT_S, settled)],
-            "inputs": [self._input_facts(n, s, now, settled) for n, s in sorted(self.inputs.items())]}
+            "inputs": [self._input_facts(n, s, now, settled) for n, s in sorted(self.inputs.items())],
+            "watch": self.watch.problems(now, settled, self.newest)}
         if self.switch is not None:
             self.switch.poll()
         doc = self.document(now)
@@ -171,7 +178,7 @@ def _judge_obs(f):
         return [("warn", "OBS nebeží a naposledy sa nevyplo riadne")]
     if f["starting"]:
         return [("warn", STARTING)]
-    return _judge_render(f) + _judge_inputs(f)
+    return _judge_render(f) + _judge_inputs(f) + f["watch"]
 
 
 def _judge_render(f):

@@ -220,6 +220,9 @@ resent= resend_missed= resend_capped= resend_fails=` are numbers while the sende
   line) into jxs.conf; R 0 / none adds nothing, so the issue-1387 / 1543 files stay byte for byte.
   `--apply-program camN` writes it on a live box and restarts camera-box when only the running hold or
   cap differs (`(resend hold+cap 0 - -> 27 64)`), then reads both back.
+- **A saved config wins over `jxs.conf` (issue 1643, vcapture v1.9.25):** `PUT :8896/api/config` keeps the target in
+  `/var/lib/private/vcapture/config.json`; `vcapture.service.d/state.conf` opens that place. `(ay)` still proves the
+  drop-in, and names a saved target in its OK line without judging it. Back to the drop-in = remove the saved file.
 - **The gate, verify-device `(ay)`:** the drop-in sha (it includes the lines), the loaded and running
   hold + cap (unset = 0 / no cap), a runtime drop-in setting either is hand state, and the LIVE counters:
   the gather reads the newest `jxs send: fps=` line of the RUNNING process (its InvocationID's journal,

@@ -1634,16 +1634,25 @@ step 25 "Touchpad usability (#779): tap-to-click + natural scroll + gentler scro
 obs_box_touchpad imag
 
 # =============================================================================
-step 26 "Full max-performance persistence (issue 756/#791): EPP/turbo/platform-profile/runtime-PM via imag-maxperf.service + hotplug udev rule + the CPU idle wake-up latency bound (issue 1357)"
+step 26 "Full max-performance persistence (issue 756/#791): EPP/turbo/platform-profile/runtime-PM via imag-maxperf.service + hotplug udev rule"
 # =============================================================================
 # issue 1357: this step's body moved VERBATIM into the shared OBS-box appliance baseline
 # (scripts/lib/obs-box-baseline.sh) -- setup-strih.sh runs the SAME function, so the two boxes can
 # never diverge again. Box facts are its arguments; with these imag values it writes exactly what
 # this step always wrote.
 obs_box_maxperf_persistence imag
-# issue 1357: the baseline's CPU idle wake-up latency bound (the PM QoS holder unit), the same on every
-# OBS box; its unit + holder come from the repo through the step-22 fetch function.
-obs_box_cpu_latency imag_fetch_repo_file
+# issue 1614: no box sleeps. imag has no machine service, which brings rig-awake to the other boxes, so this
+# step installs it; `apply` ends with rig-awake's own check. The retired PM QoS idle bound goes away after it.
+mkdir -p /usr/local/sbin
+imag_fetch_repo_file scripts/rig-awake.sh /usr/local/sbin/rig-awake || fail "issue 1614: could not fetch scripts/rig-awake.sh"
+chmod 755 /usr/local/sbin/rig-awake
+imag_fetch_repo_file systemd/rig-awake.service /etc/systemd/system/rig-awake.service || fail "issue 1614: could not fetch systemd/rig-awake.service"
+imag_fetch_repo_file systemd/99-rig-awake.rules /etc/udev/rules.d/99-rig-awake.rules || fail "issue 1614: could not fetch systemd/99-rig-awake.rules"
+udevadm control --reload-rules 2>/dev/null || true
+systemctl daemon-reload
+systemctl enable rig-awake.service >/dev/null 2>&1 || fail "issue 1614: could not enable rig-awake.service"
+systemctl restart rig-awake.service || fail "issue 1614: this box can still sleep: journalctl -u rig-awake"
+obs_box_cpu_latency_off
 
 # =============================================================================
 step 27 "picom vsync compositor (issue 1146): tear-free HDMI-projector present + enable"

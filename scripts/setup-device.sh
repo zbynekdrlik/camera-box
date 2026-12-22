@@ -126,6 +126,8 @@ fail() {
 . "$HERE/lib/cambox-tally.sh"  # issue 1578: the [tally-usb] sub-step (tally light over USB, WiFi fallback)
 . "$HERE/lib/cambox-autofocus.sh"  # issue 1634: the [autofocus] sub-step (the cameras of autofocus-release.pin)
 . "$HERE/lib/vcapture-unit-migrate.sh"  # issue 1599: camera-box.service -> vcapture.service before STEP 3
+# shellcheck source=scripts/lib/cambox-state.sh
+. "$HERE/lib/cambox-state.sh"  # issue 1643: vcapture.service.d/state.conf (vcapture keeps its settings)
 . "$HERE/lib/vcapture-core-dump.sh"  # issue 1638: vcapture.service.d/core-dump.conf (a core on abort)
 . "$HERE/lib/vcapture-cpu-weight.sh"  # issue 1629: the CPU weights (vcapture first)
 # shellcheck source=scripts/lib/mediabox-status.sh
@@ -1100,6 +1102,8 @@ cleanup_bak_cruft /etc/systemd/system/vcapture.service.d '*.bak' '*.bak-*'   # #
 # issue 1638 (vstack issue 101): an abort of vcapture leaves a core in /run/vcapture (LimitCORE +
 # the working directory), the drop-in shared with deploy-fleet.sh.
 ( eval "$(vcapture_core_dropin_cmds)" ) || fail "could not write vcapture.service.d/core-dump.conf (issue 1638)"
+# issue 1643 (vstack issue 126): vcapture may write its settings on the persistent partition.
+( eval "$(vcapture_state_dropin_cmds)" ) || fail "could not write vcapture.service.d/state.conf (issue 1643)"
 # issue 1629: vcapture goes before every login and small job on the box's CPU (shared with deploy-fleet.sh).
 ( eval "$(vcapture_weight_dropin_cmds)" ) || fail "could not write the cpu-weight.conf drop-ins (issue 1629)"
 # #289 — pin the SCHED_FIFO grab onto the isolcpus=3 reserved core. Soft (inherited)
