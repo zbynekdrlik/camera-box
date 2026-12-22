@@ -121,6 +121,14 @@ def test_apply_writes_once_starts_nothing_and_a_second_run_changes_nothing(tmp_p
     assert r.returncode == 0 and "changed=none" in r.stdout and box.log() == []
 
 
+def test_the_units_that_write_to_the_root_at_every_boot_are_masked(tmp_path):
+    """besiedka's first read-only boot, 22.12.2026 (Ubuntu 26.04): both failed, the box stayed `degraded`."""
+    box = Box(tmp_path)
+    assert box.run("apply").returncode == 0
+    for unit in ("grub2-common.service", "systemd-networkd-persistent-storage.service"):
+        assert f"systemctl mask --no-reload {unit}" in box.log()
+
+
 def test_apply_on_a_read_only_box_closes_its_window(tmp_path):
     box = Box(tmp_path)
     subprocess.run([str(box.stub / "mount"), "-o", "remount,ro", "/"], env=box.env(), check=True)
