@@ -999,14 +999,6 @@ if [ "${AVAIL_MB:-0}" -lt "$NEED_MB" ]; then
   exit 1
 fi
 
-# issue 1554 (owner 25.11.2026): the venue network is read against its rules before any
-# measurement -- IGMP, RSTP edge ports and topology changes, HW offload, Dante QoS, the Dante DHCP
-# pool, and no configuration change since the committed export baseline. Read-only, one ssh call
-# per MikroTik. REPORT-ONLY since 14.12.2026 (owner: the run stops only on a real frame or audio
-# loss): its rows land in this log and a FAIL is fixed in the network or recorded with --capture + PR.
-echo "[0/8] venue network rules check -- REPORT-ONLY, the SNV MikroTiks read against the network rules (issue 1554)"
-"$HERE/netcfg-rules.sh" --venue snv || echo "NETCFG-RULES-REPORT-ONLY (rc $?): rc 3 = the venue network breaks a rule or drifted (rows above), any other rc = the check could not run at all and read no rule (its error above) -- reported, the run goes on: it stops on a real frame or audio loss only (owner 14.12.2026, issue 1554)"
-
 echo "[0/8] stream output zero-loss window -- render, GPU, program input and consumers clean over minutes (issue 1575)"
 event_stream_output_gate "$HERE" strih "$STRIH" stream "$STREAM" || exit 1
 

@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # airuleset:script-ok watchdog must survive every per-pass failure and keep polling on the next timer
-# tick -- same convention as scripts/netcfg-drift-alert-watchdog.sh / network-reach-alert-watchdog.sh
+# tick -- same convention as network-reach-alert-watchdog.sh
 # (set -uo pipefail, not -e).
 #
 # scripts/ndi-portmap-alert-watchdog.sh -- #1181: DEV1-SIDE, REPORT-ONLY alert for a strih OBS
 # NDI SENDER port-map change. Runs `scripts/ndi-portmap-audit.sh --check` (read-only avahi mDNS read,
 # no rig writes), and once a CHANGED map is CONFIRMED across N consecutive passes fires ONE Slovak
 # Discord alert -- exactly the dev1-side alert-watchdog topology + confirm/throttle framework the
-# netcfg-drift / network-reach / cadence / cg-bridge watchdogs already use
+# network-reach / cadence / cg-bridge watchdogs already use
 # (scripts/lib/obs-watchdog-decision.sh). It NEVER writes to any rig box; a deliberate re-capture is
 # recorded by re-running `--capture` and committing scripts/ndi-portmap-baseline.json in a PR (the
 # check then goes STABLE again).

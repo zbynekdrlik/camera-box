@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # airuleset:script-ok source-only lib (defines pure functions only, no top-level statements) --
-# matches the sibling scripts/lib/*.sh convention (obs-watchdog-decision.sh, netcfg-audit.sh,
+# matches the sibling scripts/lib/*.sh convention (obs-watchdog-decision.sh,
 # network-reach-health.sh) of deliberately NOT setting `set -euo pipefail` here: sourcing this file
 # executes it in the CALLER's shell, so strict mode here would leak into whichever caller sources it.
 # The callers (scripts/ndi-portmap-audit.sh, scripts/ndi-portmap-alert-watchdog.sh) set their own.
 #
 # scripts/lib/ndi-portmap-health.sh -- #1181: the SHARED, PURE parse + map-diff core for the dev1-side
 # NDI sender port-map stability watchdog. No I/O, no avahi, no ssh -- so it can be unit-tested
-# exhaustively off-rig against captured `avahi-browse -rtp` output (mirrors netcfg-audit.sh /
+# exhaustively off-rig against captured `avahi-browse -rtp` output (like
 # obs-watchdog-decision.sh). scripts/ndi-portmap-audit.sh does the read-only avahi gather + the
 # baseline-JSON extraction and feeds these functions primitive strings only.
 #

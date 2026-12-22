@@ -32,7 +32,6 @@
 2	.claude/rules/measurement-audio-watchdog.md
 2	.claude/rules/ndi-discovery.md
 2	.claude/rules/ndi-portmap-watchdog.md
-1	.claude/rules/netcfg-audit.md
 1	.claude/rules/network-reach-watchdog.md
 4	.claude/rules/obs-backup-retention.md
 4	.claude/rules/obs-box-baseline-win.md

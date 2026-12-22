@@ -67,7 +67,7 @@ Rules:
 - Intercom, shading, tally → cambox-intercom-service.md, bkshading.md, strih-tally.md, strih-https.md
 - cam2 test picture → cam2-painter-lifecycle.md, painter-pacing-attribution.md, mv-reverify-escalate.md, presenter-drm-selection.md, fb0-blank-on-teardown.md, burn-target-enumeration.md, burn-hold-uniqueness.md, burn-region-recovery.md, obs-burn-reconcile-watchdog.md
 - Clock → dantesync-fleet.md, dantesync-fleet-upgrade.md, dantesync-clock-offset-gate.md, dantesync-clock-alert-watchdog.md, dantesync-version-reading.md, dsync-rename.md, resolume-dantesync.md, nic-swap-timesync-recovery.md, dscp-nft-provisioning.md, windows-disciplined-media-clock.md
-- Network → netcfg-audit.md, netcfg-rules.md, nic-standard.md, network-reach-watchdog.md, wake-on-lan.md, win-ssh-vs-mcp.md
+- Network → netcfg-rules.md, nic-standard.md, network-reach-watchdog.md, wake-on-lan.md, win-ssh-vs-mcp.md
 - OBS boxes → obs-box-baseline.md, obs-box-baseline-win.md, obs-box-gpu-perf.md, obs-box-xfce.md, obs-box-panel.md, obs-launch-paths.md, obs-backup-retention.md, obs-titlebar-build-id.md, display-hotplug.md, rig-awake.md, power-cut.md, ps-log-byte-safety-extraction.md
 - strih → strih-linux-provisioning.md, strih-session-apps.md, strih-operator.md, strih-cpu-map.md, strih-housekeeping.md, strih-dante-input.md, strih-pipewire-purge.md, strih-egress-pacing.md, strih-log-read.md, strih-autorecord-coupling.md, strih-recordings-keep.md, recording-verdict-on-strih-snv.md
 - stream → stream-box-linux.md, stream-development-scene.md, stream-headphone-monitor.md, stream-operator-audio.md, stream-output-verdict.md, stream-output-stuck-watchdog.md, srt-tap-safety.md
