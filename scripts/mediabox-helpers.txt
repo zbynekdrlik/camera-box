@@ -195,7 +195,6 @@ scripts/mediabox-services/vdisplay.env
 scripts/mediabox_manifest.py
 scripts/mediabox_status_grade.py
 scripts/ndi-discovery/ndi-config.v1.json
-scripts/obs-box-cpu-latency-hold.sh
 scripts/obs-release.pin
 scripts/obs_box_stream_profile.py
 scripts/obs_fleet_table.py
@@ -253,7 +252,6 @@ systemd/dtray.service
 systemd/intercom-tray.service
 systemd/mediabox-status.service
 systemd/mediabox-status.sysusers
-systemd/obs-box-cpu-latency.service
 systemd/power-cut.service
 systemd/program-audio-sampler.strih-snv.service
 systemd/rig-awake.service

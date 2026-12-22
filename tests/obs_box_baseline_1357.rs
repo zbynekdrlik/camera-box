@@ -98,7 +98,7 @@ fn the_baseline_libs_are_source_only() {
         "for f in obs_box_network_tuning obs_box_max_performance obs_box_never_sleep \
          obs_box_boot_safety_net obs_box_lowlatency_kernel obs_box_cpu_affinity obs_box_nvidia_prime \
          obs_box_dejitter obs_box_crash_popups_off obs_box_kiosk obs_box_power_envelope obs_box_touchpad \
-         obs_box_maxperf_persistence obs_box_cpu_latency obs_box_cpu_latency_bound_us obs_box_timezone \
+         obs_box_maxperf_persistence obs_box_cpu_latency_off obs_box_timezone \
          obs_box_openbox_menu_xml obs_box_openbox_autostart_preamble \
          obs_box_baseline_gather_snippet obs_box_baseline_verdict \
          obs_box_apt_lock_timeout_conf obs_box_apt_lock_timeout \
@@ -341,7 +341,7 @@ fn setup_imag_runs_every_baseline_item_in_its_original_step() {
         ),
         (25, "obs_box_touchpad imag"),
         (26, "obs_box_maxperf_persistence imag"),
-        (26, "obs_box_cpu_latency imag_fetch_repo_file"),
+        (26, "obs_box_cpu_latency_off"),
     ] {
         let body = imag_step(step);
         assert!(
@@ -716,13 +716,7 @@ governors=performance
 maxperf_active=active
 maxperf_udev=1
 ppd=masked
-cstate_unit=enabled
-cstate_active=active
-cstate_bound=150
-cstate_states=64
-cpuidle_driver=acpi_idle
-cstate_deep=C3_ACPI:1048us
-cstate_deep_delta=0
+cpu_latency_unit=0
 sleep_target=masked
 logind_nosleep=1
 logind_powerkey=1
@@ -801,7 +795,7 @@ const ITEMS: [&str; 23] = [
     "timezone",
     "net",
     "perf",
-    "cstate",
+    "cpu-latency-off",
     "nosleep",
     "boot",
     "kernel",
@@ -858,9 +852,9 @@ fn verdict_passes_a_fully_provisioned_box_with_one_row_per_item() {
     assert!(rows.iter().all(|(_, st)| st == "OK"), "{rows:?}");
 }
 
-/// issue 1412 (strih-pp, Ryzen 7 5800X, BIOS CPPC off): the kernel binds no cpufreq driver, so there
-/// is no governor to pin and cpu-performance.service cannot run. The firmware runs the cores (4.0 GHz
-/// read live), so perf is OK without the unit and the governor rows; any other perf fact still counts.
+/// issue 1412 (strih-pp, Ryzen 7 5800X + RTX 3060, no iGPU): with the NVIDIA the ONLY display adapter,
+/// `prime-select nvidia` answers "no integrated GPU detected" and the query stays on-demand. The row grades
+/// OK on that box, and stays strict everywhere else.
 #[test]
 fn perf_is_ok_on_a_box_without_a_cpufreq_driver_1412() {
     let no_cpufreq = GOOD_FACTS
@@ -900,27 +894,11 @@ fn perf_is_ok_on_a_box_without_a_cpufreq_driver_1412() {
 /// adapter, `prime-select nvidia` answers "no integrated GPU detected" and the query stays on-demand.
 /// Both rows grade OK on that box, and stay strict everywhere else.
 #[test]
-fn cstate_and_gpu_rows_accept_a_box_without_cpuidle_or_igpu_1412() {
+fn gpu_row_accepts_a_box_without_igpu_1412() {
     let row = |facts: &str, item: &str| -> String {
         let (_c, rows) = verdict(facts);
         rows.iter().find(|(n, _)| n == item).unwrap().1.clone()
     };
-    let no_idle = GOOD_FACTS
-        .replace("cstate_states=64", "cstate_states=0")
-        .replace("cpuidle_driver=acpi_idle", "cpuidle_driver=none")
-        .replace("cstate_deep=C3_ACPI:1048us", "cstate_deep=");
-    assert_eq!(row(&no_idle, "cstate"), "OK");
-    assert_eq!(
-        row(
-            &no_idle.replace("cstate_active=active", "cstate_active=inactive"),
-            "cstate"
-        ),
-        "FAIL",
-        "the latency holder itself still counts"
-    );
-    // zero states with a cpuidle driver bound (or unreadable) stays a FAIL
-    let unreadable = GOOD_FACTS.replace("cstate_states=64", "cstate_states=0");
-    assert_eq!(row(&unreadable, "cstate"), "FAIL");
     let only_nvidia = GOOD_FACTS
         .replace("prime=nvidia", "prime=on-demand")
         .replace("display_gpus=2", "display_gpus=1");
@@ -958,8 +936,12 @@ fn verdict_fails_each_item_on_its_own_broken_fact() {
         ("nic-standard", "nicstd_check_rc=0\n", "nicstd_check_rc=1\n"),
         ("nic-standard", "nicstd_check_rc=0\n", "nicstd_check_rc=\n"),
         ("perf", "ppd=masked", "ppd=enabled"),
-        ("cstate", "cstate_active=active", "cstate_active=inactive"),
-        ("cstate", "cstate_deep_delta=0", "cstate_deep_delta=5"),
+        (
+            "cpu-latency-off",
+            "cpu_latency_unit=0",
+            "cpu_latency_unit=1",
+        ),
+        ("cpu-latency-off", "cpu_latency_unit=0", "cpu_latency_unit="),
         ("nosleep", "sleep_target=masked", "sleep_target=static"),
         ("boot", "initrd_hook=1", "initrd_hook=0"),
         (
@@ -1246,7 +1228,7 @@ fn setup_strih_consumes_the_same_baseline() {
         "obs_box_power_envelope",
         "obs_box_touchpad",
         "obs_box_maxperf_persistence",
-        "obs_box_cpu_latency",
+        "obs_box_cpu_latency_off",
         "obs_box_openbox_menu_xml",
     ] {
         assert!(
@@ -1880,4 +1862,66 @@ fn apt_update_logs_the_lock_line_and_never_busy_loops() {
         wait.contains("waiting 1s"),
         "a zero poll still waits 1 s: {wait}"
     );
+}
+
+/// issue 1614: the retired idle bound (issue 1357) is stopped, disabled and removed once; a box without it
+/// is left alone, and a stop that fails is loud. The real function on a fake root with a stub systemctl.
+#[test]
+fn the_retired_cpu_latency_service_is_removed_once_1614() {
+    let d = tempfile::tempdir().unwrap();
+    let t = d.path().to_str().unwrap().to_string();
+    let go = |rc: &str| {
+        run(
+            BASELINE,
+            &[("T", &t), ("RC", rc)],
+            "set -euo pipefail; fail() { echo \"FAIL: $1\" >&2; exit 1; }; \
+             systemctl() { echo \"$*\" >> \"$T/calls\"; return \"$RC\"; }; \
+             eval \"$(declare -f obs_box_cpu_latency_off | sed \"s#=/#=$T/#g\")\"; obs_box_cpu_latency_off",
+        )
+    };
+    let calls = || std::fs::read_to_string(d.path().join("calls")).unwrap_or_default();
+    assert_eq!(go("0").0, 0);
+    assert_eq!(calls(), "", "a box without it is left alone");
+    let unit = d
+        .path()
+        .join("etc/systemd/system/obs-box-cpu-latency.service");
+    let holder = d.path().join("usr/local/sbin/obs-box-cpu-latency-hold.sh");
+    for f in [&unit, &holder] {
+        std::fs::create_dir_all(f.parent().unwrap()).unwrap();
+        std::fs::write(f, "x").unwrap();
+    }
+    let (c, _out, err) = go("1");
+    assert!(
+        c == 1 && err.contains("FAIL: issue 1614") && unit.exists(),
+        "{err}"
+    );
+    let _ = std::fs::remove_file(d.path().join("calls"));
+    let (c, out, err) = go("0");
+    assert_eq!(c, 0, "{out}{err}");
+    assert!(!unit.exists() && !holder.exists());
+    assert_eq!(
+        calls(),
+        "disable --now obs-box-cpu-latency.service\ndaemon-reload\n"
+    );
+}
+
+/// issue 1614: imag has no machine service, so its setup installs rig-awake itself, before the retired
+/// idle bound goes away: the box is never without either.
+#[test]
+fn setup_imag_installs_rig_awake_before_the_idle_bound_goes_1614() {
+    let body = imag_step(26);
+    let at = |s: &str| {
+        body.find(s)
+            .unwrap_or_else(|| panic!("step 26 must run `{s}`:\n{body}"))
+    };
+    let start = at("systemctl restart rig-awake.service || fail");
+    for f in [
+        "imag_fetch_repo_file scripts/rig-awake.sh /usr/local/sbin/rig-awake || fail",
+        "imag_fetch_repo_file systemd/rig-awake.service /etc/systemd/system/rig-awake.service || fail",
+        "imag_fetch_repo_file systemd/99-rig-awake.rules /etc/udev/rules.d/99-rig-awake.rules || fail",
+        "systemctl enable rig-awake.service",
+    ] {
+        assert!(at(f) < start, "{f}");
+    }
+    assert!(start < at("\nobs_box_cpu_latency_off"));
 }

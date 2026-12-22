@@ -15,9 +15,6 @@ paths:
   - "scripts/strih-obs-start.sh"
   - "tests/obs_box_baseline_1357.rs"
   - "tests/obs_box_brightness_1357.rs"
-  - "tests/obs_box_cpu_latency_1357.rs"
-  - "scripts/obs-box-cpu-latency-hold.sh"
-  - "systemd/obs-box-cpu-latency.service"
 ---
 
 # The shared OBS-box appliance baseline (issue 1357 scope A)
@@ -110,59 +107,25 @@ The full text of this rule is in `.claude/rules-reference/obs-box-baseline.md`, 
   - 410: **Tests:** `tests/python/test_obs_box_background_1387.py` (stubs + moved paths, the real installer, runner and gather), the `background`…
 - 413: dstack's NIC standard on every wired NIC (row `nic-standard`, issue 1577)
 - 423: The rig time zone (item `obs_box_timezone`, grader row `timezone`, issue 1415)
-- 454: The CPU idle wake-up latency bound (item `obs_box_cpu_latency`, grader row `cstate`)
-  - 460: Mechanism = a PM QoS request, never a C-state index.
-  - 469: The bound is ONE baseline value
-  - 471: **Write format trap.** The kernel reads a write of EXACTLY 4 bytes as a raw binary s32, and any other length as a hex number.
-  - 475: **Install:** `obs_box_cpu_latency FETCH`, after `obs_box_maxperf_persistence` in BOTH setup scripts (imag step 26 with…
-  - 482: `Type=notify` + `NotifyAccess=all`.
-  - 488: First install under errexit.
-  - 492: **Unit hardening:** `DevicePolicy=closed` + `DeviceAllow=/dev/cpu_dma_latency w`, `CapabilityBoundingSet=` (root owns the 0600 device, no…
-  - 496: imag acceptance (supervisor).
-  - 500: Grader row `cstate` (after `perf`).
-- 516: Tests + the equivalence net
-- 527: The grader is the shared contract
-- 537: Per-box power facts
-- 553: strih-snv conversion (supervisor runbook)
-  - 555: Stop OBS (`strih-obs-stop.sh`), then run `setup-strih.sh` from a checkout (it copies the power-envelope tools from the repo).
-  - 560: Reboot once: the kernel, PRIME nvidia-primary and the lightdm -> openbox Xorg session all take effect together.
-  - 565: Run `verify-strih.sh`: every `(baseline:*)` row must be PASS, including `rtprio` (setup-strih removed the leftover grant; the reviewer…
-  - 568: Live conversion results (strih-snv, 23.9.2026, first kiosk boot on 7.0.0-31 + `preempt=full`):
-  - 570: Every `(baseline:*)` row and the then-separate item 33 (rtprio-off, now the baseline `rtprio` row) PASS; OBS on the RTX via NVIDIA-primary…
-  - 572: power-profiles-daemon 0.30 resets every core's governor to `powersave` when it starts
-  - 575: The kiosk's service-disable list turned **bluetooth** off, which dropped the operator's Bluetooth mouse.
-  - 579: The lowlatency config meta must be installed at the INSTALLED generic-hwe version (an unpinned install pulled a newer HWE image and…
-  - 581: MV projector on Xorg: iconified (`WM_STATE Iconic`) keeps `rendered_fps=30` (GNOME/XWayland fell to 7 fps), and a 40-step drag-resize keeps…
-  - 585: verify item 6 (dantesync offset) can FAIL `unstable` on the fleet NTP master: its upstream is an internet NTP server (`ntp_server`…
-- 590: Router entry (moved from CLAUDE.md, issue 1552)
+- 454: Tests + the equivalence net
+- 465: The grader is the shared contract
+- 475: Per-box power facts
+- 491: strih-snv conversion (supervisor runbook)
+  - 493: Stop OBS (`strih-obs-stop.sh`), then run `setup-strih.sh` from a checkout (it copies the power-envelope tools from the repo).
+  - 498: Reboot once: the kernel, PRIME nvidia-primary and the lightdm -> openbox Xorg session all take effect together.
+  - 503: Run `verify-strih.sh`: every `(baseline:*)` row must be PASS, including `rtprio` (setup-strih removed the leftover grant; the reviewer…
+  - 506: Live conversion results (strih-snv, 23.9.2026, first kiosk boot on 7.0.0-31 + `preempt=full`):
+  - 508: Every `(baseline:*)` row and the then-separate item 33 (rtprio-off, now the baseline `rtprio` row) PASS; OBS on the RTX via NVIDIA-primary…
+  - 510: power-profiles-daemon 0.30 resets every core's governor to `powersave` when it starts
+  - 513: The kiosk's service-disable list turned **bluetooth** off, which dropped the operator's Bluetooth mouse.
+  - 517: The lowlatency config meta must be installed at the INSTALLED generic-hwe version (an unpinned install pulled a newer HWE image and…
+  - 519: MV projector on Xorg: iconified (`WM_STATE Iconic`) keeps `rendered_fps=30` (GNOME/XWayland fell to 7 fps), and a 40-step drag-resize keeps…
+  - 523: verify item 6 (dantesync offset) can FAIL `unstable` on the fleet NTP master: its upstream is an internet NTP server (`ntp_server`…
+- 528: Router entry (moved from CLAUDE.md, issue 1552)
 
 <!-- rules-split e502111e 1a3a144d 0344b304 960de973 9ce6bc9e 58cdd3d2 520f65aa cdf19e99 c6224369 b0f25310 91750f02 87563ecc 253e2052 a8041c0b 6a84e407 b71f0583 3b7841b9 4906acc8 8e1ddf51 80bd202e 04018102 5fb458e9 7636bfed 1f732d4f 81b277aa ca4018d4 ff9b7026 7bf4698d -->
 
 ## Newest sections, in full
-
-## The CPU idle wake-up latency bound (item `obs_box_cpu_latency`, grader row `cstate`)
-
-[… the earlier parts of this section are in the reference file]
-
-- **imag acceptance (supervisor).** imag runs intel_idle, where 150 us also keeps out C6/C8/C10
-  (dev1, the same Intel family, lists C6 at 195 us). Idle cores then sit in C1E: more idle power
-  inside the imag PL1 envelope. Read the RAPL package power + TCPU and the power-envelope guard
-  state before/after the first imag install.
-- **Grader row `cstate` (after `perf`).** It runs unprivileged, and the device is root-only 0600,
-  so it grades the unit AND the kernel effect.
-  - The unit must be `enabled` + `active`, and its `Environment=` bound (read via
-    `systemctl show -p Environment`) must equal the baseline constant.
-  - At least one cpuidle state must be readable.
-  - The summed `usage` of every state whose `latency` exceeds the bound must not advance over a
-    1 s sample (`cstate_deep_delta=0`).
-  - `/sys/.../cpu0/power/pm_qos_resume_latency_us` is NOT this aggregate; it is the per-device
-    resume latency, so never grade it.
-  - The deepest state stays LISTED and enabled while the bound is held (the governor just skips it),
-    so "deepest enabled state <= bound" would FAIL a healthy box.
-  - dev1 (no holder) reads ~1400 deep entries per second, so the signal discriminates.
-  - The gather's `_cs_root` path and its single `sleep 1` line are the test seams:
-    `tests/obs_box_cpu_latency_1357.rs` rewrites the path to a fixture tree and swaps the sleep
-    for a counter write, so it never races the gather's timing.
 
 ## Tests + the equivalence net
 
