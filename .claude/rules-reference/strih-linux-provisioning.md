@@ -1677,7 +1677,7 @@ an unauthenticated `POST /mcp` = 401. So:
   install below until remoteos-mcp takes them over too (issue 1479's last comment).
   `remoteos_mcp_verdict` (the install-shape grade) has no script caller since then.
 
-**G2 — the ONE remoteos-mcp install for the Linux boxes camera-box still provisions it on**
+**G2 — HISTORY, gone since issue 1599 (remoteos-mcp installs its agent itself): the ONE remoteos-mcp install for the Linux boxes camera-box still provisions it on**
 (setup-imag step 23 and setup-device STEP 17b call the same function; until issue 1479 setup-strih step
 10 did too; `.claude/rules/imag-nb-provisioning.md` #858, `provisioning-scripts.md`):
 

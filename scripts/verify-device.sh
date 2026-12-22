@@ -1703,8 +1703,8 @@ fi
 
 # (ab) RemoteOS MCP control-channel agent (#1066) ----------------------------------------------
 # The linux-camN MCP surface (:8092) is served by the SEPARATE zbynekdrlik/remoteos-mcp agent
-# (remoteos-mcp.service), provisioned by setup-device.sh STEP 17b. This POST-REBOOT check proves
-# the LIVE surface (where setup-device.sh's enable-only gate deliberately stops): the unit is
+# (remoteos-mcp.service), which remoteos-mcp installs itself (issue 1599). This check proves
+# the LIVE surface: the unit is
 # ENABLED (reboot-survival) AND active AND :8092 is listening. Every ssh_box read is `|| rc=$?`-
 # guarded (the (aa)/(e)/(z) shape) so an unreachable box FALLS to the first fail branch, never
 # aborts the gate. Inserted BEFORE (q) -- (q) stays the LAST check.
@@ -1729,7 +1729,7 @@ elif [ "${MCP_ACTIVE:-}" != "active" ]; then
 elif [ "${MCP_LISTEN:-0}" = "0" ]; then
   fail "remoteos-mcp is not listening on :8092 (ss rc=$mcplr) -- the linux-camN MCP surface is unreachable (#1066)"
 elif [ "${MCP_UNAUTH:-}" != "401" ]; then
-  fail "remoteos-mcp authentication is not enforced: an unauthenticated POST /mcp answered '${MCP_UNAUTH:-<none>}' (want 401, ssh rc=$mcpaur) -- re-run setup-device.sh STEP 17b (issue 1361)"
+  fail "remoteos-mcp authentication is not enforced: an unauthenticated POST /mcp answered '${MCP_UNAUTH:-<none>}' (want 401, ssh rc=$mcpaur) -- the agent is remoteos-mcp's: ask remoteos-mcp to repair this box (zbynekdrlik/remoteos-mcp#174)"
 else
   ok "remoteos-mcp agent enabled + active + listening on :8092 + unauthenticated /mcp refused (linux-camN MCP surface, #1066)"
 fi

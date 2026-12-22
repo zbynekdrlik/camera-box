@@ -1148,15 +1148,10 @@ the sorted DISTINCT value set, never the raw delivery-order sequence.
 The `win-*`/`linux-*` MCP tools this session (and every session working this rig) uses are served
 by `remoteos-mcp` — its own repo (`~/devel/remoteos-mcp`, GitHub `zbynekdrlik/remoteos-mcp`), with
 its own CLAUDE.md, its own `.claude/skills/install` playbook, and its own versioning
-(`0.7.0.devN`). camera-box does NOT re-implement, re-pin, or UPGRADE this agent — upgrades always
-use the agent's own installer (below). The ONE exception is PROVISIONING a Linux box: since issue
-1361 `setup-imag.sh` step 23 and `setup-device.sh` STEP 17b call the shared
-`scripts/lib/remoteos-mcp.sh` (`setup-strih.sh` step 10 did too until issue 1479: on the four OBS boxes
-remoteos-mcp installs and upgrades its agent itself, owner 14.12.2026, zbynekdrlik/remoteos-mcp#174, and
-step 10 + verify-strih item 8 only read it), which pip-installs the project's own source (GitHub API tarball
-of ONE pinned commit, `remoteos_mcp_pinned_ref` = what strih-snv runs; bump it deliberately) with the
-project's own `constraints.txt` into a venv at `/opt/remoteos-mcp-venv`, so a freshly hardware'd box
-comes up with a working MCP surface. The dependency pins stay the project's own.
+(`0.7.0.devN`). camera-box never installs, pins or upgrades it: remoteos-mcp installs, keys and updates
+the agent on every box with its own daily updater (the OBS boxes since issue 1479, the camera and media
+boxes since 22.12.2026, issue 1599; zbynekdrlik/remoteos-mcp#174). A new box: ask remoteos-mcp to enroll
+it. camera-box only reads the live agent: setup-strih step 10, verify-strih item 8, verify-device `(ab)`.
 
 **How it runs on each box type** (all four rig Windows/Linux boxes, `--enable-all --port 8092`):
 - **Windows (strih/stream):** scheduled task `RemoteOSMCP` (`wscript.exe .remoteos-mcp\
@@ -1170,14 +1165,8 @@ comes up with a working MCP surface. The dependency pins stay the project's own.
   process serving the request — this is expected, not a failure; the upgrade completes
   server-side before the kill. Verify by simply calling `GetSystemInfo`/`Ping` again right after
   (fresh HTTP request, same host:port:auth_key) and `pip show remoteos-mcp`.
-- **Linux (strih-snv/imag-nb/cam1-4):** `systemd` unit `remoteos-mcp.service` running
-  `/opt/remoteos-mcp-venv/bin/python -m remoteos` with the key in the 0600
-  `/etc/remoteos-mcp/remoteos-mcp.env` (issue 1361; strih-snv ran this venv by hand first). Boxes
-  provisioned earlier still carry the upstream installer's system-pip install + a key in ExecStart
-  until their provisioner re-runs (it keeps the key). Upgrade = bump `remoteos_mcp_pinned_ref` (or
-  `REMOTEOS_MCP_REF=<sha>` for one run) and re-run the box's provisioner step: the new commit changes
-  the source id and triggers the pip; never a bare pip command. `REMOTEOS_MCP_AUTH_KEY` pins the key so dev1's `.mcp.json` keeps
-  matching a fresh box.
+- **Linux (OBS, camera and media boxes):** `systemd` unit `remoteos-mcp.service`; its layout and its
+  updates are remoteos-mcp's.
 
 **Rollback point for a specific old version:** find the exact commit via
 `git log --oneline -- pyproject.toml` in the remoteos-mcp checkout + `git show <sha>:pyproject.toml`
