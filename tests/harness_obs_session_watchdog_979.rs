@@ -203,8 +203,8 @@ fn targets_keep_the_per_box_host_env_overrides_1317() {
 fn main_never_sends_powershell_to_a_linux_box_1474() {
     // Behavioral: a stub sshpass records every call it is asked to make (one per line). A full pass
     // over the real fleet must reach the home resolume with the PowerShell probe, and the two Linux
-    // boxes (strih-snv, stream-snv) ONLY with the plain-ssh `systemctl --user` unit probe
-    // (issue 1474) -- never with PowerShell. The obs-websocket round-trip goes to a stub
+    // boxes (strih-snv, stream-snv) never over ssh (issue 1567): their unit state comes from the
+    // box's :8899 snapshot (the OBS_SESSION_FETCH_CMD seam). The obs-websocket round-trip goes to a stub
     // obs_phase2.py (the OBS_SESSION_OBS_PHASE2_DIR seam), so nothing touches the rig.
     let tmp = tempfile::tempdir().expect("tempdir");
     let calls = tmp.path().join("sshpass-calls.log");
@@ -223,6 +223,8 @@ fn main_never_sends_powershell_to_a_linux_box_1474() {
     let p2 = tmp.path().join("p2");
     fs::create_dir(&p2).unwrap();
     fs::write(p2.join("obs_phase2.py"), "import sys\nsys.exit(0)\n").unwrap();
+    let body = tmp.path().join("body.json");
+    fs::write(&body, "{\"strih_obs_service\": \"active\"}").unwrap();
     let path = format!(
         "{}:{}",
         tmp.path().display(),
@@ -230,8 +232,10 @@ fn main_never_sends_powershell_to_a_linux_box_1474() {
     );
     let out = Command::new("bash")
         .arg("-c")
-        .arg(". \"$SCRIPT\"\nDRY_RUN=1\nmain")
+        .arg(". \"$SCRIPT\"\nDRY_RUN=1\nfetch_body() { cat \"$BODY\"; }\nmain")
         .env("SCRIPT", script())
+        .env("BODY", &body)
+        .env("OBS_SESSION_FETCH_CMD", "fetch_body")
         .env("OBS_SESSION_WATCHDOG_STATE_FILE", tmp.path().join("state"))
         .env("OBS_SESSION_OBS_PHASE2_DIR", &p2)
         .env("OBS_FLEET_HOME", "stream-snv resolume-snv")
@@ -253,12 +257,7 @@ fn main_never_sends_powershell_to_a_linux_box_1474() {
     );
     for ip in [strih_snv(), stream_snv()] {
         let mine: Vec<&str> = log.lines().filter(|l| l.contains(ip.as_str())).collect();
-        assert_eq!(mine.len(), 1, "one probe per pass for {ip}: {log}");
-        assert!(
-            mine[0].contains("systemctl --user is-active strih-obs.service")
-                && !mine[0].contains("powershell"),
-            "the Linux box {ip} must get the unit probe, NEVER PowerShell: {log}"
-        );
+        assert!(mine.is_empty(), "no login to the Linux box {ip}: {log}");
     }
     for box_name in ["strih-snv", "stream-snv", "resolume-snv"] {
         assert!(
