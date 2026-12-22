@@ -35,6 +35,11 @@ BUNDLE_STATE_SERVER_FILES=(
   bundle_state_video_nodes.py
   bundle_state_output.py
   bundle_state_status.py
+  bundle_state_watch.py
+  audio_lag_decision.py
+  audio_mixer_decision.py
+  av_step_decision.py
+  obs_handles_decision.py
   bundle_state_switch.py
   bundle_state_snapshot.py
   stream_output_verdict.py

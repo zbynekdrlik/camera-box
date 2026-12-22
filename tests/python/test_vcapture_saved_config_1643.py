@@ -105,8 +105,8 @@ def _run(body, *args):
 
 
 def test_the_read_names_the_source_and_the_saved_target(tmp_path):
-    assert _read(tmp_path, STATUS % ("saved", "null"), CONFIG % ("10.77.9.22", "strih-snv", 70)) \
-        == "JXS_CONFIG=saved 10.77.9.22:7003 strih-snv 70"
+    assert _read(tmp_path, STATUS % ("saved", "null"), CONFIG % ("192.0.2.22", "strih-snv", 70)) \
+        == "JXS_CONFIG=saved 192.0.2.22:7003 strih-snv 70"
     assert _read(tmp_path, STATUS % ("saved", "null"), CONFIG % ("", "", 0)) == "JXS_CONFIG=saved none none 0"
     assert _read(tmp_path, STATUS % ("drop-in", "null"), CONFIG % ("strih.lan", "strih-snv", 70)) == "JXS_CONFIG=drop-in"
     assert _read(tmp_path, STATUS % ("drop-in", '"bad port"'), CONFIG % ("x", "y", 0)) == "JXS_CONFIG=refused bad port"

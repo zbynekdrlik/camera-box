@@ -1,6 +1,9 @@
 Cargo.toml
 rig-fleet.txt
+scripts/audio_lag_decision.py
+scripts/audio_mixer_decision.py
 scripts/autofocus-release.pin
+scripts/av_step_decision.py
 scripts/bkshading-deploy-relay.sh
 scripts/bkshading_panel_app.py
 scripts/build-qpsk-guard-shim.sh
@@ -21,6 +24,7 @@ scripts/bundle_state_switch.py
 scripts/bundle_state_vban.py
 scripts/bundle_state_video.py
 scripts/bundle_state_video_nodes.py
+scripts/bundle_state_watch.py
 scripts/bundle_state_windows.py
 scripts/cambox-intercom-release.pin
 scripts/camera-set.sh
@@ -198,6 +202,7 @@ scripts/ndi-discovery/ndi-config.v1.json
 scripts/obs-release.pin
 scripts/obs_box_stream_profile.py
 scripts/obs_fleet_table.py
+scripts/obs_handles_decision.py
 scripts/obs_jxs_inputs.py
 scripts/obs_phase2.py
 scripts/power-cut.sh
