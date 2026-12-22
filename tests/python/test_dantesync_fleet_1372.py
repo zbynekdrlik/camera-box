@@ -12,6 +12,7 @@ Tier-0: the bash lib is driven through `subprocess.run(["bash", <file>])`; the d
 against config.json bytes captured LIVE from the fleet on 25.9.2026 (fixtures/dantesync_config_1372).
 """
 import importlib.util
+import json
 import os
 import pathlib
 import re
