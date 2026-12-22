@@ -11,7 +11,7 @@ and fail, python3 logs any `obs_phase2.py` call (the OBS-WS client) and runs eve
   * a multi-box watchdog (obs-liveness, mv-fps) keeps watching: it SKIPs the box by name, never polls `""`;
   * a single-box watchdog (asio-starve) refuses the pass by name (FATAL, rc 3), like a
     missing tool, and reads nothing;
-  * a watchdog whose OBS read is one leg of its verdict (optical-chain, cg-bridge) reads that leg as UNKNOWN
+  * a watchdog whose OBS read is one leg of its verdict (optical-chain) reads that leg as UNKNOWN
     and never dials the OBS-WS of no host;
   * a one-shot tool stops with the helper's named error and a non-zero exit before it dials anything;
   * the relay deploy's live-broadcast guard (the same class, found by the lane review) never reads one box alone;
@@ -173,14 +173,6 @@ def test_optical_chain_reads_no_strih_without_its_row(tmp_path):
     # optical-OK veto that would suppress the page
     assert "optical=UNKNOWN" in r.stderr and "verdict=alert:PAINTER-DEAD" in r.stderr, r.stderr
     assert "optical-ok" not in r.stderr, r.stderr
-
-
-def test_cg_bridge_reads_no_strih_without_its_row(tmp_path):
-    r = _run(tmp_path, ["bash", SCRIPTS / "cg-bridge-alert-watchdog.sh", "--dry-run"],
-             {"OBS_FLEET": ONLY_STREAM, "CG_BRIDGE_ALERT_STATE_FILE": str(tmp_path / "s")})
-    assert r.returncode == 0, r.stderr
-    assert "obs_phase2.py" not in _dialed(tmp_path), _dialed(tmp_path)
-    assert _named(r.stderr, "strih-snv", "STRIH") and "unknown" in r.stderr, r.stderr
 
 
 # --- the one-shot tools: a named error and a non-zero exit before anything is dialled -----------------------------

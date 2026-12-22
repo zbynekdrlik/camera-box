@@ -7,7 +7,7 @@
 # NDI SENDER port-map change. Runs `scripts/ndi-portmap-audit.sh --check` (read-only avahi mDNS read,
 # no rig writes), and once a CHANGED map is CONFIRMED across N consecutive passes fires ONE Slovak
 # Discord alert -- exactly the dev1-side alert-watchdog topology + confirm/throttle framework the
-# network-reach / cadence / cg-bridge watchdogs already use
+# network-reach / cadence watchdogs already use
 # (scripts/lib/obs-watchdog-decision.sh). It NEVER writes to any rig box; a deliberate re-capture is
 # recorded by re-running `--capture` and committing scripts/ndi-portmap-baseline.json in a PR (the
 # check then goes STABLE again).

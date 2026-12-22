@@ -198,7 +198,7 @@ lives on ONE fact line and every consumer reads it:
     which leaves the address field empty) and names the miss: a single-box watchdog refuses the pass
     FATAL rc 3 (asio-starve), a multi-box one SKIPs the box by name (obs-liveness,
     mv-fps; no box left = a named "no box with an address" line, the probe not run), an OBS-WS leg
-    reads unknown (optical-chain, cg-bridge).
+    reads unknown (optical-chain).
   - The relay deploy's guard pair (`bkshading-deploy-relay.sh`, no `--box`) looks each box up on its
     own line, exit 1: one assignment of two substitutions takes the LAST one's status, so a missing
     strih row let the live-broadcast guard read the stream box alone.
