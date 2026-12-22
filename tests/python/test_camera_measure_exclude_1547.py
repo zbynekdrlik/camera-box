@@ -49,6 +49,15 @@ def test_an_explicit_active_set_is_never_filtered():
     assert active == "cam2 cam3"
 
 
+@pytest.mark.separate_layout  # issue 1569: the default set is strih-snv's cameras
+@pytest.mark.parametrize("exclude,want", [("", "cam3 cam5"), ("cam3", "cam5")])
+def test_an_excluded_camera_is_not_phase_aligned_either(exclude, want):
+    e = {k: v for k, v in os.environ.items() if not k.startswith("CAMERA_")}
+    r = subprocess.run(["bash", "-c", '. "$1"; printf "%s" "$CAMERA_ALIGN_SET"', "h", str(CAMSET)],
+                       capture_output=True, text=True, env=dict(e, CAMERA_MEASURE_EXCLUDE=exclude))
+    assert r.stdout == want, r.stderr
+
+
 def test_a_lent_camera_is_out_of_the_rig_test_and_of_the_fleet_deploy_alike():
     # vstack issue 130 (owner 22.12.2026): cam3 is lent to vstack, vcapture is off there. A rig test that
     # leaves it out while the deploy starts vcapture on it (or the other way round) breaks one of the two.
