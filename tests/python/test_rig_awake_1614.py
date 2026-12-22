@@ -60,6 +60,7 @@ def sysfs(tmp_path):
 def _run(sysfs, verb, conf=None):
     return subprocess.run(["bash", str(SCRIPT), verb], capture_output=True, text=True, timeout=60,
                           env={"PATH": f"{sysfs.parent}/bin:/usr/bin:/bin", "RIG_AWAKE_SYS": str(sysfs),
+                               "RIG_AWAKE_CPUINFO": str(sysfs.parent / "cpuinfo"),
                                "RIG_AWAKE_CONF": str(conf or sysfs.parent / "no-rig-awake.conf")})
 
 
@@ -225,3 +226,65 @@ def test_the_udev_rule_takes_only_the_lid_and_after_the_rule_that_tags_it():
     rules = (REPO / "systemd/99-rig-awake.rules").read_text()
     line = [ln for ln in rules.splitlines() if "power-switch" in ln and not ln.startswith("#")]
     assert line == ['ACTION!="remove", SUBSYSTEM=="input", KERNEL=="event*", ATTRS{name}=="Lid Switch", TAG-="power-switch", TAG+="rig-lid"']
+
+
+# --- the boot race (cam2, boots of 17.12. and 20.12.2026): the sound driver sets its PCI power control back to `auto` at
+# the end of its own start, after its bind event and after `apply` wrote `on`; the boot run read it and failed.
+def _late_driver(sysfs, times):
+    """The driver writes `auto` once more after each of the first TIMES passes of `apply`."""
+    f = sysfs / "bus/pci/devices/0000:01:00.0/power/control"
+    _w(sysfs.parent / "bin/udevadm", "#!/bin/bash\nexit 0")
+    (sysfs.parent / "bin/udevadm").chmod(0o755)
+    _w(sysfs.parent / "left", str(times))
+    # `iw set` runs after the PCI writes of `apply`: the late driver acts there
+    _w(sysfs.parent / "bin/iw", f'''#!/bin/bash
+if [ "$3" = set ]; then echo off >"$0.state"; n=$(cat {sysfs.parent}/left)
+  if [ "$n" -gt 0 ]; then echo auto >{f}; echo $((n - 1)) >{sysfs.parent}/left; fi
+else echo "Power save: $(cat "$0.state" 2>/dev/null || echo on)"; fi''')
+    (sysfs.parent / "bin/iw").chmod(0o755)
+    _w(sysfs.parent / "bin/sleep", "#!/bin/bash\nexit 0")
+    (sysfs.parent / "bin/sleep").chmod(0o755)
+    return f
+
+
+def test_apply_writes_again_what_a_starting_driver_took_back(sysfs):
+    f = _late_driver(sysfs, 2)
+    r = _run(sysfs, "apply")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert f.read_text() == "on\n" and "FAIL" not in r.stdout and "again" in r.stderr
+
+
+def test_a_saving_that_always_comes_back_still_fails_the_boot_run(sysfs):
+    _late_driver(sysfs, 99)
+    r = _run(sysfs, "apply")
+    assert r.returncode == 1 and "PCI power control" in r.stdout
+
+
+def test_a_sound_card_that_starts_late_runs_the_unit_again():
+    rules = (REPO / "systemd/99-rig-awake.rules").read_text()
+    line = [ln for ln in rules.splitlines() if 'SUBSYSTEM=="sound"' in ln]
+    assert len(line) == 1 and 'DRIVERS=="snd_hda_intel"' in line[0] and 'ACTION=="add"' in line[0]
+    assert 'RUN+="/usr/bin/systemctl --no-block restart rig-awake.service"' in line[0]
+
+
+# --- the power limit of the small Intel boxes: the N150's firmware allows 10 W for long, a loaded camera then slows down
+def _limit(sysfs, model, watts):
+    _w(sysfs.parent / "cpuinfo", f"processor\t: 0\nmodel name\t: Intel(R) {model}")
+    d = sysfs / "class/powercap/intel-rapl:0"
+    for i, (name, w) in enumerate((("long_term", watts), ("short_term", 25), ("peak_power", 78))):
+        _w(d / f"constraint_{i}_name", name), _w(d / f"constraint_{i}_power_limit_uw", str(w * 1000000))
+    return d / "constraint_0_power_limit_uw"
+
+
+def test_the_long_power_limit_of_an_n150_is_raised_and_a_lower_one_fails(sysfs):
+    f = _limit(sysfs, "N150", 10)
+    r = _run(sysfs, "check")
+    assert "FAIL the long-term power limit is 10 W, below 15 W" in r.stdout
+    assert _run(sysfs, "apply").returncode == 0 and f.read_text() == "15000000\n"
+    assert (f.parent / "constraint_1_power_limit_uw").read_text() == "25000000\n"
+
+
+@pytest.mark.parametrize("model,watts", [("N100", 20), ("N150", 25), ("Core(TM) i5-13450HX", 10)])
+def test_a_higher_limit_or_another_cpu_is_left_alone(sysfs, model, watts):
+    f = _limit(sysfs, model, watts)
+    assert _run(sysfs, "apply").returncode == 0 and f.read_text() == f"{watts}000000\n"
