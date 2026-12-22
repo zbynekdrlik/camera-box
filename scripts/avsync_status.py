@@ -63,10 +63,11 @@ def judge(venue, epoch, status, now):
 def document(directory, venues, version, run_id, machine, now):
     health, problems, detail = "ok", [], {}
     for venue in venues:
-        h, problem, detail[venue] = judge(
+        h, problem, fields = judge(
             venue, *read_line(os.path.join(directory, f"avsync-watchdog-heartbeat-{venue}.txt")), now)
-        if problem:
-            problems.append(problem)
+        own = [problem] if problem else []
+        detail[venue] = {"health": h, "problems": own, **fields}  # dcontroller alarms per venue
+        problems += own
         health = max(health, h, key=_RANK.__getitem__)
     return {"app": "lipsync", "version": version, "run_id": run_id, "health": health, "problems": problems,
             "contract": 2, "machine": machine, "state": "on", "switchable": False, "venues": detail}

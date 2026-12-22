@@ -47,9 +47,15 @@ def test_one_venue(tmp_path, age, status, health, word):
 def test_the_worst_venue_wins_and_each_keeps_its_own_reading(tmp_path):
     d = _doc(tmp_path, snv=f"{NOW - 30}\t" + CLIP.format("-1", "-40", "5.6"), pp=f"{NOW - 9000}\tno-signal: x")
     assert d["health"] == "bad" and len(d["problems"]) == 2
-    assert d["venues"]["snv"] == {"age_s": 30, "offset_ms": -40, "confidence": 5.6,
+    assert d["venues"]["snv"] == {"health": "bad", "problems": [d["problems"][0]], "age_s": 30, "offset_ms": -40, "confidence": 5.6,
                                   "last": CLIP.format("-1", "-40", "5.6")}
     assert d["venues"]["pp"]["age_s"] == 9000
+    assert (d["venues"]["pp"]["health"], d["venues"]["pp"]["problems"]) == ("warn", [d["problems"][1]])
+
+
+def test_a_venue_without_a_fault_says_ok_itself(tmp_path):
+    d = _doc(tmp_path, snv=f"{NOW - 30}\tno-signal: x", pp=f"{NOW - 9000}\tno-signal: x")
+    assert (d["venues"]["snv"]["health"], d["venues"]["snv"]["problems"]) == ("ok", [])
 
 
 def test_a_measurement_that_never_ran_is_named(tmp_path):
