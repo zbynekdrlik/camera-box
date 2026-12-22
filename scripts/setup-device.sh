@@ -60,8 +60,6 @@ fail() {
 . "$HERE/lib/ro-root.sh"  # ro_root_root_line / ro_root_tmpfs_line (issue 808) -- the ONE read-only
                           # root canon STEP 18 writes
 
-# shellcheck source=scripts/lib/remoteos-mcp.sh
-. "$HERE/lib/remoteos-mcp.sh"  # remoteos_mcp_install -- the ONE remoteos-mcp venv install (the MCP agent step; issue 1361)
 # shellcheck source=scripts/lib/mgmt-liveness.sh
 . "$HERE/lib/mgmt-liveness.sh"  # mgmt_liveness_selfcheck_script / _service_unit / _timer_unit (#1309)
 # shellcheck source=scripts/lib/remote-logging.sh
@@ -1699,36 +1697,12 @@ DANTESYNC_INSTALLED=true
 echo "  dantesync: installed and enabled"
 
 # =============================================================================
-# STEP 17b: RemoteOS MCP control-channel agent (#1066) -- cam1-4 parity with the 858 imag fix
+# STEP 17b: RemoteOS MCP control-channel agent -- not installed here (issue 1599)
 # =============================================================================
+# remoteos-mcp installs, keys and updates its agent on the camera and media boxes itself
+# (zbynekdrlik/remoteos-mcp#174). verify-device.sh (ab) reads the live agent.
 echo ""
-echo -e "${GREEN}[17b] Provisioning RemoteOS MCP control-channel agent...${NC}"
-
-# The linux-camN MCP surface (:8092) is served by the SEPARATE zbynekdrlik/remoteos-mcp project
-# (ops skill #555). issue 1361: every box installs it through the ONE shared lib
-# scripts/lib/remoteos-mcp.sh (setup-strih step 10, setup-imag step 23): the project's own source +
-# constraints.txt into its own venv at /opt/remoteos-mcp-venv. The upstream install-linux.sh
-# pip-installed into the SYSTEM python, which died on the noble pip-vs-debian RECORD conflict (the
-# cam1 from-scratch re-provision, 2026-09-13) until it was forced with PIP_BREAK_SYSTEM_PACKAGES; a
-# venv never touches a Debian package, so that whole class is gone.
-#
-# Runs HERE, after STEP 17 (dantesync) and BEFORE STEP 18's ro-root flip: the install writes /opt +
-# /etc, which must happen while root is still rw. Per this script's enable-only convention
-# (.claude/rules/provisioning-scripts.md) the policy is `enable-only`: the lib gates on the LITERAL
-# `systemctl is-enabled` = enabled (the reboot-survival property), never starts the agent; the LIVE
-# :8092 surface is proven post-reboot by verify-device.sh's (ab) acceptance check.
-#
-# Auth-key handling (security-boundary): the key is a full-shell-RCE bearer token bound to
-# 0.0.0.0:8092, so it NEVER lands in this repo or in the unit text. REMOTEOS_MCP_AUTH_KEY (the
-# env-secret convention, like CAM_PW/GH_TOKEN) pins it so dev1's gitignored .mcp.json keeps matching
-# a freshly hardware'd box; unset, the box's existing config.json / unit key is kept, and only a bare
-# box gets a fresh one (update dev1's .mcp.json linux-camN entry then). Only 0600 files carry it.
-# The agent keeps the account the box's existing unit already uses (a sudo or systemd-run re-run
-# never moves the MCP shell to another account); a fresh box takes SUDO_USER (the upstream
-# installer's rule), else root.
-remoteos_mcp_install "$(remoteos_mcp_headless_user)" headless enable-only \
-    || fail "remoteos-mcp agent install failed (#1066) -- the linux-camN MCP surface would be dead on the next boot (see the remoteos-mcp line above)"
-echo "  #1066: remoteos-mcp agent installed + enabled (linux-camN MCP surface :8092; proven live post-reboot by verify-device.sh (ab))"
+echo -e "${GREEN}[17b] RemoteOS MCP agent: remoteos-mcp installs it. A new box: ask remoteos-mcp to enroll it (zbynekdrlik/remoteos-mcp#174)${NC}"
 
 # =============================================================================
 # #1309: on-box management-liveness self-heal (unnumbered sub-step, enable-only). Mirrors the
