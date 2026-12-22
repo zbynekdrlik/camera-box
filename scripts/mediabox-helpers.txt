@@ -121,7 +121,6 @@ scripts/lib/obs-release.sh
 scripts/lib/optical-chain-health.sh
 scripts/lib/release-version.sh
 scripts/lib/remote-logging.sh
-scripts/lib/remoteos-mcp.sh
 scripts/lib/rig-grandmaster.sh
 scripts/lib/rig-heartbeat.sh
 scripts/lib/rig-mode-state.sh
