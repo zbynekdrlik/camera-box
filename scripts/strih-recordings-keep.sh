@@ -30,6 +30,9 @@ set -euo pipefail
 # (SRK_SERVICE_WINDOWS) lasts 75 min and has 10 GB. Only chains that are over before the date of the Nth
 # newest service day are deleted: every part of a kept day stays. With fewer than N service days nothing is
 # deleted. Everything else in the directory is IGNOREd: it never counts and is never deleted.
+# A CAMERA'S FILE, `YYYY-MM-DD HH-MM-SS camN.mkv` (vswitcher#6), of at least 1 GiB follows the services: it
+# never makes one and joins no chain. It is deleted when it is dated before the oldest kept recording and
+# the cutoff, and ended before that recording started.
 # NOT COVERED (accepted, issue 1565): a long recording in a window that is no service (a rehearsal, a
 # forgotten recording, test recordings 120 s or less apart) counts as one, and can push out a real one.
 # The whole run refuses (nothing deleted) when the names or times can't be trusted: an impossible date, a
@@ -98,7 +101,7 @@ SRK_CUTOFF="" SRK_SERVICE_DAYS=0 SRK_LARGEST_DAY=0
 SRK_RECS=() SRK_PLAN=() SRK_DAYS=()
 SRK_FREE="" SRK_NEED="" SRK_OVERDUE="" SRK_PLAN_STATE="" SRK_DELETES=0
 # Digit sets are spelled out: a bracket range follows the locale.
-SRK_NAME_RE='^([0123456789]{4}-[0123456789]{2}-[0123456789]{2}) ([0123456789]{2})-([0123456789]{2})-([0123456789]{2})\.(mkv|mp4|mov)$'
+SRK_NAME_RE='^([0123456789]{4}-[0123456789]{2}-[0123456789]{2}) ([0123456789]{2})-([0123456789]{2})-([0123456789]{2})( cam[123456789][0123456789]?)?\.(mkv|mp4|mov)$'
 # One listing record: <type> <dev>:<inode> <size> <mtime, 10 decimals> <name, any byte but NUL>.
 SRK_REC_RE='^([bcdflpsDU?]) ([0123456789]{1,20}:[0123456789]{1,20}) ([0123456789]{1,15}) ([0123456789]{1,12}\.[0123456789]{10}) (.+)$'
 
@@ -166,7 +169,8 @@ srk_plan() {
   local now="${1-}" keep="${2-}" rec kind id size mtime name day hms when sec frac epoch i j n row date stem
   local end_sec=0 end_frac=0 before="" over first=0 bytes=0 from="" inside=0 chain=0   # the chain so far
   local -a ops=() ignored=() kept=() gone=() chain_last=()
-  local -A start_of=() chain_of=() total=() service=()
+  local -A start_of=() chain_of=() total=() service=() camera=()
+  local oldest="" oldest_at=0      # the oldest KEPT recording: its date and its start
   SRK_PLAN=(); SRK_DAYS=(); SRK_CUTOFF=""; SRK_SERVICE_DAYS=0; SRK_LARGEST_DAY=0
   [[ "$now" =~ ^[0123456789]{1,12}$ ]] || { srk_err "the clock reads '${now}', not an epoch"; return 1; }
   srk_keep_ok "$keep" || { srk_err "STRIH_RECORDINGS_KEEP must be a whole number 2..99, got '${keep}'"; return 1; }
@@ -182,6 +186,7 @@ srk_plan() {
       continue
     fi
     date="${BASH_REMATCH[1]}"; hms="${BASH_REMATCH[2]}${BASH_REMATCH[3]}${BASH_REMATCH[4]}"
+    if [ -n "${BASH_REMATCH[5]}" ]; then camera["$name"]=1; fi
     when="$(srk_name_time "$date" "${hms:0:2}" "${hms:2:2}" "${hms:4:2}")" \
       || { srk_err "'${name}' is not a real calendar time in the rig's time zone"; return 1; }
     epoch="${when% *}"; day="${when#* }"
@@ -209,8 +214,11 @@ srk_plan() {
     done
     ops[j]="$rec"
   done
-  for ((i = 1; i < n; i++)); do
-    if [ "${ops[i]:0:19}" = "${ops[i - 1]:0:19}" ]; then
+  stem=""
+  for ((i = 0; i < n; i++)); do
+    row="${ops[i]#*|* * * }"
+    [ -z "${camera["$row"]-}" ] || continue
+    if [ "${ops[i]:0:19}" != "$stem" ]; then stem="${ops[i]:0:19}"; else
       srk_err "two recordings with the same start, ${ops[i]:0:19} (a remux?): both would count towards that day. Move the copy to another directory"
       return 1
     fi
@@ -220,6 +228,10 @@ srk_plan() {
   for ((i = n - 1; i >= 0; i--)); do
     stem="${ops[i]:0:19}"; date="${stem:0:10}"
     row="${ops[i]#*|}"; row="${row#* }"; size="$((10#${row%% *}))"; row="${row#* }"; mtime="${row%% *}"; name="${row#* }"
+    if [ -n "${camera["$name"]-}" ]; then
+      total["$date"]=$((${total["$date"]:-0} + size))      # it needs its room, and that is all
+      continue
+    fi
     sec="$((10#${mtime%.*}))"; frac="$((10#${mtime#*.}))"
     when="${start_of["$stem"]}"; epoch="${when%% *}"; when="${when#* }"; day="${when% *}"; hms="${when#* }"
     if [ -n "$before" ]; then
@@ -257,8 +269,26 @@ srk_plan() {
     if [ "$SRK_SERVICE_DAYS" -eq "$keep" ]; then SRK_CUTOFF="$date"; fi
     if [ "${total["$date"]}" -gt "$SRK_LARGEST_DAY" ]; then SRK_LARGEST_DAY="${total["$date"]}"; fi
   done
+  # The programs that stay decide about the cameras' files: the oldest one of them.
   for ((i = 0; i < n; i++)); do
-    row="${ops[i]#*|}"; date="${chain_last[${chain_of["${ops[i]:0:19}"]}]}"
+    stem="${ops[i]:0:19}"; name="${ops[i]#*|* * * }"
+    [ -z "${camera["$name"]-}" ] || continue
+    date="${chain_last[${chain_of["$stem"]}]}"
+    if [ -z "$SRK_CUTOFF" ] || ! [[ "$date" < "$SRK_CUTOFF" ]]; then
+      oldest="${stem:0:10}"; oldest_at="${start_of["$stem"]%% *}"
+    fi
+  done
+  for ((i = 0; i < n; i++)); do
+    row="${ops[i]#*|}"; stem="${ops[i]:0:19}"; name="${row#* * * }"
+    if [ -n "${camera["$name"]-}" ]; then
+      # a date from the cutoff on keeps it; so does a program that stays and began before this file ended
+      date="${stem:0:10}"; mtime="${row#* * }"; mtime="${mtime%% *}"
+      if [ "${#oldest}" -ne 10 ] || ! [[ "$date" < "$oldest" ]] || [ "$((10#${mtime%.*}))" -ge "$oldest_at" ]; then
+        kept+=("KEEP ${row}"); continue
+      fi
+    else
+      date="${chain_last[${chain_of["$stem"]}]}"
+    fi
     if [ "${#SRK_CUTOFF}" -eq 10 ] && [ "${#date}" -eq 10 ] && [ "$SRK_SERVICE_DAYS" -ge "$keep" ] \
       && [[ "$date" < "$SRK_CUTOFF" ]]; then
       gone=("DELETE ${row}" ${gone[@]+"${gone[@]}"})
