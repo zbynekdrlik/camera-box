@@ -757,6 +757,26 @@ def test_the_softnet_note_reads_the_time_squeeze_and_the_dma_drops_over_the_samp
     assert "FAIL" not in r.stdout, r.stdout
 
 
+def test_the_missed_packets_come_from_the_drivers_own_counter_when_it_has_one(tmp_path):
+    # issue 1553: r8152 counts rx_missed only in `ethtool -S`; sysfs rx_missed_errors stays 0 (stream-pp 29.11.2026:
+    # 384 against 0, stream-snv 22.12.2026: 151 against 0), so the row said "0 missed" over real losses.
+    home, path, env = _grade_env(tmp_path)
+    (tmp_path / "stats").write_text("     rx_errors: 3\n     rx_missed: 151\n     align_errors: 0\n")
+    (tmp_path / "stats.after").write_text("     rx_errors: 3\n     rx_missed: 155\n     align_errors: 0\n")
+    sleep_dir = tmp_path / "sleepbin"
+    sleep_dir.mkdir()
+    _exe(sleep_dir / "sleep", SWAP_SLEEP)
+    (tmp_path / "sleep.log").write_text("")
+    env.update({"STRIH_HOUSEKEEPING_SAMPLE_S": "2", "FAKE_ETHTOOL_STATS": str(tmp_path / "stats"),
+                "FAKE_SLEEP_LOG": str(tmp_path / "sleep.log"),
+                "FAKE_SLEEP_SWAP": "%s:%s" % (tmp_path / "stats.after", tmp_path / "stats")})
+    r = _run('strih_box_load strih-snv; strih_housekeeping_grade_report "$1" "$2"', str(home), ME, env=env,
+             path_prefix="%s:%s" % (sleep_dir, path))
+    assert r.returncode == 0, r.stderr
+    assert ("NOTE (hk-rx) enp7s0: rx_missed (ethtool -S) +4, rx_dropped +0 over 2 s, total missed 155 (report-only)"
+            ) in r.stdout, r.stdout
+
+
 def test_a_wrapped_time_squeeze_counter_reads_wrapped_never_a_negative_count(tmp_path):
     home, path, env = _grade_env(tmp_path)
     proc = pathlib.Path(env["STRIH_HOUSEKEEPING_PROC"])
