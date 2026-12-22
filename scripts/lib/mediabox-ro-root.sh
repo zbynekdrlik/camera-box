@@ -32,6 +32,10 @@ mediabox_keep_dirs() {
   return "$rc"
 }
 
+# mediabox_ro_masked_boot_units -> Ubuntu 26.04's units that write to the root at every boot and fail on a read-only
+# one: grub's "the boot was good" flag (its menu waits 0 s either way) and networkd's own state directory.
+mediabox_ro_masked_boot_units() { printf '%s\n' grub2-common.service systemd-networkd-persistent-storage.service; }
+
 # mediabox_ro_fstab < fstab -> the same fstab with the root line `ro` and the in-memory directories added when no line
 # mounts them. /tmp stays systemd's tmp.mount (the program refuses a box whose /tmp is on the disk). rc 1 when there is not exactly one root line or no journal partition.
 mediabox_ro_fstab() {
@@ -69,7 +73,7 @@ mediabox_ro_root_program() {
     _mr_lr "/etc/systemd/system/$(ro_root_logrotate_dropin_relpath)"
   printf '_mr_r=%q\n' "${MEDIABOX_RO_ROOT_PREFIX:-}"
   declare -f ro_root_mount_mode ro_root_tmpfs_line ro_root_logrotate_state_file ro_root_logrotate_dropin_service \
-    ro_root_logrotate_dropin_content ro_root_masked_apt_units mediabox_ro_fstab
+    ro_root_logrotate_dropin_content ro_root_masked_apt_units mediabox_ro_masked_boot_units mediabox_ro_fstab
   ro_window_lazy_defs "issue 1615" "\$(hostname)" "The files are written." "find the writer above, stop it, remount ro"
   cat <<'PROG'
 fail() { echo "FAIL: [issue 1615] $*" >&2; exit 1; }
@@ -101,7 +105,7 @@ _mr_put /etc/mediabox/keep-dirs 0644 "$_mr_dirs"
 _mr_put /usr/local/sbin/mediabox-keep 0755 "$_mr_keep"
 _mr_put /etc/systemd/system/mediabox-keep.service 0644 "$_mr_unit"
 _mr_put "$_mr_lr" 0644 "$(ro_root_logrotate_dropin_content)"
-for _mr_u in $(ro_root_masked_apt_units); do
+for _mr_u in $(ro_root_masked_apt_units) $(mediabox_ro_masked_boot_units); do
   [ "$(systemctl is-enabled "$_mr_u" 2>/dev/null || true)" != masked ] || continue
   _mr_changed="$_mr_changed $_mr_u"
   [ "$_mr_mode" = apply ] || continue
