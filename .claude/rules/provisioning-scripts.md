@@ -684,6 +684,10 @@ were the starts. With PID 1 off the core: 2 re-seeds in 9 min, none near a unit 
   `ssh root@<box> bash -s` while no E2E holds the lease): the drop-in inside one verified rw window, then
   `taskset -pc <set> 1` and a read-back. Every unit started after that inherits PID 1's mask (checked
   with a transient `systemd-run` unit). Applied live on cam2/cam3/cam5 on 15.10.2026.
+- **The kernel's unbound workers run on the capture-IRQ core alone (issue 1639).** `uvcvideo` copies the USB
+  card's pictures in them; behind dsync, the painter or the encoder on 0-1 the card re-times its picture (cam2:
+  74 re-timings an hour on `7`, 38 on `4`). The `irq-affinity.conf` drop-in writes
+  `/sys/devices/virtual/workqueue/cpumask` before every vcapture start, the same apply program sets it live, `(au)` grades it.
 - A runtime A/B of every SERVICE restricted to 0-1 (PID 1 left alone) changed nothing: the trigger is
   PID 1's own work on a unit start, not the started service.
 - Tests: `tests/python/test_cambox_housekeeping_cpus_1367.py`.

@@ -20,6 +20,10 @@ SETUP = ROOT / "scripts" / "setup-device.sh"
 VERIFY = ROOT / "scripts" / "verify-device.sh"
 
 
+# the apply program writes the kernel workers' mask: never this machine's own
+os.environ["CAMBOX_HK_WQ"] = "/nonexistent/cpumask"
+
+
 def _bash(script: str, *args: str, env: dict | None = None) -> subprocess.CompletedProcess:
     full = dict(os.environ)
     full.update(env or {})
