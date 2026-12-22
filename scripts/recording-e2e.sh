@@ -130,6 +130,8 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # plain ssh on the Linux stream-snv, the unchanged PowerShell through win_ssh_run on a Windows box.
 # shellcheck source=scripts/lib/stream-box.sh
 . "$HERE/lib/stream-box.sh"
+# shellcheck source=scripts/lib/irq-check-park.sh
+. "$HERE/lib/irq-check-park.sh"  # issue 1629: the OBS boxes' periodic NIC-IRQ check, parked while recording
 # issue 1462: the [8/8b] file moves to/from the Linux stream box around its on-box stream decode.
 # shellcheck source=scripts/lib/stream-lx-verdict.sh
 . "$HERE/lib/stream-lx-verdict.sh"
@@ -1075,7 +1077,8 @@ fetch_box_state() {
   # Windows even under a forced strih-platform override -- the lib resolver checks the strih host first).
   _bs_class="$(bundle_state_selfheal_class "$host" "$STRIH")"
   [ -s "$dest" ] && { echo "    using pre-fetched version-integrity state: $dest"; return 0; }
-  if curl -fsS --max-time 30 -o "$dest" "http://${host}:${WIN_BUNDLE_STATE_PORT}/bundle-state.json" 2>/dev/null; then
+  # ?fresh=1 (issue 1567): a gather begun now, never the box's up-to-60 s old snapshot.
+  if curl -fsS --max-time 30 -o "$dest" "http://${host}:${WIN_BUNDLE_STATE_PORT}/bundle-state.json?fresh=1" 2>/dev/null; then
     echo "    fetched version-integrity state from ${host}:${WIN_BUNDLE_STATE_PORT} -> $dest"
   else
     # #817: :8899 is not answering — self-heal (a class-resolved restart over ssh) + a bounded
@@ -2098,6 +2101,8 @@ cleanup() {
   # issue 1485: an abort before [7/8] never reached the normal-path disarm; the background watch loop
   # then held the job open ~50 min. An instant kill, a no-op when it was never armed.
   live_freeze_watch_stop "${FREEZE_WATCH_PID_FILE:-}"
+  # issue 1629: the periodic NIC-IRQ check runs again on the two OBS boxes.
+  if [ "${IRQ_CHECK_PARKED:-0}" = 1 ]; then irq_check_rearm "$STRIH" "$STREAM" || true; fi
   e2e_production_load_stop "${OUTDIR:-}"   # issue 1569: an abort before [7/8] never stopped the event load
   # #281 Fix#3: clear the rig-active heartbeat + stop its refresher — before the cam/OBS
   # restores (which may hang). Once the heartbeat lapses, the rig-restore watchdog is free to
@@ -4682,6 +4687,9 @@ echo "[5/8] StartRecord on strih + stream (program = certified prod scene) + ima
 # seconds instead of silently discovered only when the file is fetched at the end of the run.
 # `set -euo pipefail` (top of this script) makes that nonzero exit abort this run immediately;
 # no extra guard needed at this call site.
+# issue 1629: no NIC-IRQ move while the recordings run (cleanup() starts the timer again).
+IRQ_CHECK_PARKED=1
+irq_check_park "$STRIH" "$STREAM" || true
 python3 "$HERE/obs_phase2.py" record --host "$STRIH"  --action start
 STRIH_RECORDING_STARTED=1   # #649: flag so cleanup()'s StopRecord-first block stops THIS box
 python3 "$HERE/obs_phase2.py" record --host "$STREAM" --action start
@@ -4704,7 +4712,7 @@ CAPTURE_RATE_WINDOW_START_EPOCH="$(date +%s)"
 # loud but NEVER aborts the camera-chain run; the SongPlayer burn OFF + cg OBS StopRecord run in
 # cleanup() (the #246/#844 leak-guard class). Pure no-op unless CG_CHAIN=1. The lib's record start
 # does it in order (issue 1302 slice 3): the cg OBS program cut, SongPlayer's own program through
-# its facade, both read back, THEN the SongPlayer burn ON (SongPlayer registers a burn OFF when a
+# its HTTP cut, both read back, THEN the SongPlayer burn ON (SongPlayer registers a burn OFF when a
 # playlist pipeline spawns), then the cg OBS hop burn (911015) after a verified SongPlayer burn.
 if cg_chain_enabled; then
   echo "[5/8] #1301 CG_CHAIN=1 — cg OBS + SongPlayer program cut (both read back) + SongPlayer burn ON (verified on its health endpoint) + StartRecord"

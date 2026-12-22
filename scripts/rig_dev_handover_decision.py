@@ -530,7 +530,7 @@ ITEMS = [
                 "ako merací signál",
          forgot_msg="merací mikrofón je stlmený/vypnutý — odmutuj kanál 'mbc' v Abletone",
          unknown_msg="stav meracieho mikrofónu sa nepodarilo potvrdiť (stream OBS, cam2 alebo "
-                     "program-audio guard na strih-snv :8891 nedostupné, "
+                     "program-audio guard na stream-snv :8891 nedostupné, "
                      "alebo verdict=POLLUTED: peak nad stropom úrovne — pozri capture)",
          good={"PRESENT"}, forgot={"SILENT"},
          ok_codes={0}, forgot_codes={1},

@@ -91,6 +91,8 @@ USER_CAMERA_SET="${CAMERA_SET:-}"
 # shellcheck source=scripts/lib/stray-session-check.sh
 . "$HERE/lib/stray-session-check.sh"  # issue 1588: stray_session_hosts_for_home_camera
 . "$HERE/lib/vcapture-unit-migrate.sh"  # issue 1599: camera-box.service -> vcapture.service, inside the rw window
+. "$HERE/lib/vcapture-core-dump.sh"  # issue 1638: vcapture.service.d/core-dump.conf, inside the rw window
+. "$HERE/lib/vcapture-cpu-weight.sh"  # issue 1629: the CPU weights (vcapture first), inside the rw window
 # The deadman re-fire window used when RESTORING a prior-armed deadman after the swap (#1351). The
 # canonical value is 5 min (#1072); overridable, matching cam2-painter-deadman.sh's own convention.
 CAM2_PAINTER_DEADMAN_MINUTES="${CAM2_PAINTER_DEADMAN_MINUTES:-5}"
@@ -633,7 +635,10 @@ for cam in $SET; do
   PENDING_START="$cam|$cam"
   # issue 1599: a box still on camera-box.service moves to vcapture.service first (stop, unit + drop-ins
   # renamed, old binary moved), so the stop below and the start after the swap find vcapture.service.
+  # issue 1638: the core-dump drop-in lands in the same window (the start after the swap loads it).
   if ! ssh_box "$ip" "mount -o remount,rw / && { $(vcapture_unit_migrate_cmds)
+} && { $(vcapture_core_dropin_cmds)
+} && { $(vcapture_weight_dropin_cmds)
 } && systemctl stop vcapture"; then
     err "[$cam] remount-rw / stop failed"; FAILED+=("$cam(stop-failed)")
     # the rw remount may have landed before the failed stop (close_ro_or_fail records its own entry)

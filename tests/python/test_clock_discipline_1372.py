@@ -302,8 +302,8 @@ def test_the_version_pin_is_the_release_this_date_grading_implements():
     # 1.19.0 (dantesync#134 fast boot sync) keeps every date field this grading reads; it adds
     # ntp_server_unsynchronized only. 1.20.0 (dantesync#136, the time server + NTP burst on their own
     # threads) changes no /status field. 1.35.25 adds the rig-service contract on /api/status, 1.35.26 a follower's
-    # bridge over a PTP outage and the membership refresh: no date field, no step rule.
-    assert 'DANTESYNC_VERSION_PIN="${DANTESYNC_VERSION_PIN:-1.35.26}"' in body
+    # bridge over a PTP outage and the membership refresh: no date field, no step rule. 1.35.27 keeps the board clock in step
+    assert 'DANTESYNC_VERSION_PIN="${DANTESYNC_VERSION_PIN:-1.35.27}"' in body
 
 
 # ---------------------------------------------------------------------------------------------

@@ -58,7 +58,8 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=scripts/lib/ps-encoded.sh
 . "$HERE/lib/ps-encoded.sh"
 # shellcheck source=scripts/lib/strih-log-read.sh
-# issue 1360: a Linux strih (strih-snv) is read through the ONE shared strih OBS-log reader.
+# strih_log_os = the one Linux / Windows decision of a box's log (issue 1360); the lib's ssh readers are
+# not used here (issue 1567).
 . "$HERE/lib/strih-log-read.sh"
 
 DRY_RUN=0
@@ -138,6 +139,14 @@ SSH_PW="${FROZEN_INPUT_SSH_PW:-newlevel}"
 SSH_TIMEOUT="${FROZEN_INPUT_SSH_TIMEOUT:-20}"
 SSH_OPTS="${FROZEN_INPUT_SSH_OPTS:--o BatchMode=no -o StrictHostKeyChecking=no -o ConnectTimeout=8}"
 OBS_LOG_TAIL="${FROZEN_INPUT_OBS_LOG_TAIL:-800}"
+# issue 1567: a Linux OBS box is read from its own :8899 snapshot (bundle_state_video.py keeps the same
+# 800-line window), never over ssh. FROZEN_INPUT_FETCH_CMD replaces the HTTP read (fixture replay).
+# shellcheck disable=SC2034  # read by scripts/lib/watchdog-common.sh
+BUNDLE_PORT="${FROZEN_INPUT_BUNDLE_PORT:-8899}"
+# shellcheck disable=SC2034  # read by scripts/lib/watchdog-common.sh
+BUNDLE_PATH="${FROZEN_INPUT_BUNDLE_PATH:-/bundle-state.json}"
+# shellcheck disable=SC2034  # read by scripts/lib/watchdog-common.sh
+CURL_TIMEOUT="${FROZEN_INPUT_CURL_TIMEOUT:-10}"
 
 # 2-pass confirm before paging (matches the sibling watchdogs): one missed log read / transient must
 # never page. A genuinely frozen input stays frozen across the 5-min cadence.
@@ -228,8 +237,24 @@ probe_received() {
     | tail -1
 }
 
-# read_receiver_log <receiver_ip> -> stdout: the last OBS_LOG_TAIL lines of the receiver's newest OBS
-# log, or EMPTY when the read failed. One ssh login; on a Linux box the reader runs tail at nice 19.
+# read_linux_audit_lines <receiver_ip> -> stdout: a `#snapshot <epoch>` line, then the newest audit line of
+# every input, from the box's :8899 snapshot (issue 1567). EMPTY + one log line when the server is down,
+# its snapshot stale or the facet absent: UNKNOWN, exactly like a failed ssh read, with no ssh fallback.
+read_linux_audit_lines() {
+  local ip="$1" body lines
+  if ! body="$(fetch_bundle_json "$ip" FROZEN_INPUT_FETCH_CMD)"; then
+    log "UNKNOWN: $RECEIVER_NAME ($ip) :$BUNDLE_PORT did not serve a current snapshot -- no data this pass, no ssh fallback (issue 1567)"
+    return 0
+  fi
+  if ! lines="$(printf '%s' "$body" | bundle_json_facet genlock_audit_lines)"; then
+    log "UNKNOWN: $RECEIVER_NAME ($ip) serves no genlock_audit_lines (no audit line in its log, or a server tree older than issue 1567) -- no data this pass"
+    return 0
+  fi
+  printf '#snapshot %s\n%s' "$(printf '%s' "$body" | bundle_json_facet snapshot_epoch)" "$lines"
+}
+
+# read_receiver_log <receiver_ip> -> stdout: the audit lines of a Linux OBS box (above), or the last
+# OBS_LOG_TAIL lines of a Windows box's newest OBS log over one ssh login; EMPTY when the read failed.
 read_receiver_log() {
   local ip="$1" raw
   # #1259: -EncodedCommand (base64 UTF-16LE), NEVER the naive -Command "…| sort …| select …".
@@ -238,12 +263,10 @@ read_receiver_log() {
   # to a pure-ASCII blob cmd.exe cannot touch; an empty encode -> empty read -> UNKNOWN, never an abort.
   local _enc _tail
   _tail="$(ps_clamp_numeric "$OBS_LOG_TAIL" 800)" # #1259: guard the env count before the payload
-  # issue 1360: a Linux strih (strih-snv, the production strih since the M4 cut-over) is read
-  # through the ONE shared reader (newest ~/.config/obs-studio/logs/*.txt over plain ssh, the
-  # spaced filename quoted) -- the PowerShell read below would come back EMPTY there (UNKNOWN
-  # forever, never a page). Every other box (stream, resolume) keeps the PowerShell read.
+  # issue 1360 / 1567: the platform decides the read (strih_log_os, the one decision); the PowerShell
+  # read below is for a Windows box only.
   if [ "$(strih_log_os "$ip")" = linux ]; then
-    raw="$(strih_log_tail "$ip" "$SSH_USER" "$SSH_PW" "$_tail" "$SSH_TIMEOUT")"
+    raw="$(read_linux_audit_lines "$ip")"
   else
     _enc="$(ps_encoded_command "gc (gci \$env:APPDATA\\obs-studio\\logs\\*.txt | sort LastWriteTime | select -last 1).FullName -Tail $_tail")"
     # shellcheck disable=SC2086
@@ -266,9 +289,19 @@ PASS_LOG=""
 PASS_LOG_READ=0
 
 pass_log_fill() {
-  local ip="$1"
+  local ip="$1" epoch
   PASS_LOG="$(read_receiver_log "$ip")"
   PASS_LOG_READ=1
+  # issue 1567: two passes that saw the SAME snapshot hold one sample, and an unchanged counter would
+  # read FROZEN. No new sample = no data.
+  epoch="$(printf '%s\n' "$PASS_LOG" | LC_ALL=C sed -n '1s/^#snapshot //p')"
+  if [ -n "$epoch" ]; then
+    if [ "$epoch" = "$(read_state_field snapshot_epoch "")" ]; then
+      log "UNKNOWN: $RECEIVER_NAME served the same snapshot as the previous pass ($epoch) -- no new sample"
+      PASS_LOG=""
+    fi
+    write_state_field snapshot_epoch "$epoch"
+  fi
   log "read the $RECEIVER_NAME OBS log once for this pass: $(printf '%s' "$PASS_LOG" | grep -c "genlock-fifo audit '") audit line(s) in the last $OBS_LOG_TAIL lines"
 }
 
@@ -286,6 +319,8 @@ probe_enumerate() {
     raw="$($FROZEN_INPUT_ENUMERATE_CMD "$ip" 2>/dev/null || true)"
   elif [ "$PASS_LOG_READ" = "1" ]; then
     raw="$PASS_LOG" # issue 1387: this pass's one shared read
+  elif [ "$(strih_log_os "$ip")" = linux ]; then
+    raw="$(read_linux_audit_lines "$ip")" # issue 1567: never a login
   else
     # Reuse the #1093 strih OBS-log reader (source name unused for the raw read -> ""). Thread the
     # watchdog's OWN FROZEN_INPUT_SSH_* env into mv_reverify_probe_raw's STRIH_*/tail/timeout knobs so

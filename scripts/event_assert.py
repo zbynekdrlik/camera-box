@@ -28,7 +28,8 @@ import json
 import re
 import sys
 
-# The contract items (8 since #722, + jxs_live since issue 1387, + stream_output since issue 1575), in a FIXED order -- both the
+# The contract items (8 since #722, + jxs_live since issue 1387, + stream_output since issue 1575,
+# + recording_space since issue 1565), in a FIXED order -- both the
 # Slovak summary and the aggregate() failed-items list always follow this order, never
 # dict/insertion order (a missing/absent item must never silently vanish from the printed summary).
 ITEM_ORDER = [
@@ -41,6 +42,7 @@ ITEM_ORDER = [
     "ndi_mapping",
     "artifacts_cleared",
     "jxs_live",
+    "recording_space",
     "stream_output",
 ]
 
@@ -54,6 +56,7 @@ ITEM_LABELS_SK = {
     "ndi_mapping": "mapovanie kamier je spravne (#399)",
     "artifacts_cleared": "testovacie artefakty su vymazane",
     "jxs_live": "vsetky JPEG XS vstupy a vystupy prenasaju snimky",
+    "recording_space": "zaznam dalsej bohosluzby sa zmesti na disk (strih aj stream)",
     "stream_output": "vystup strih/stream OBS bez straty za posledne minuty (render, GPU, vstup programu, odberatelia)",
 }
 
@@ -365,6 +368,38 @@ def stream_output_detail(stream_output) -> str:
 
 
 # ---------------------------------------------------------------------------
+# recording_space (issue 1565) -- the next service's recording fits on both OBS boxes.
+# ---------------------------------------------------------------------------
+
+# 29.11.2026: strih-pp had 6.2 GB free and nothing said so. A service records 13 to 25 GB: two of the
+# largest plus a reserve.
+RECORDING_SPACE_MIN_BYTES = 60 * 10 ** 9
+
+
+def _free_bytes(space, box):
+    v = space.get(box) if isinstance(space, dict) else None
+    return v if isinstance(v, (int, float)) and not isinstance(v, bool) else None
+
+
+def recording_space_ok(space) -> bool:
+    """space: {box: free bytes of the volume OBS records to | None} from each box's
+    :8899/record-dir-stats.json. A missing or unread box fails CLOSED (#1225)."""
+    return all((_free_bytes(space, box) or 0) >= RECORDING_SPACE_MIN_BYTES for box in STREAM_OUTPUT_BOXES)
+
+
+def recording_space_detail(space) -> str:
+    """Each box without the room, with what it has; empty when both have it."""
+    parts = []
+    for box in STREAM_OUTPUT_BOXES:
+        free = _free_bytes(space, box)
+        if free is None:
+            parts.append(f"{box}: necitatelne (:8899/record-dir-stats.json)")
+        elif free < RECORDING_SPACE_MIN_BYTES:
+            parts.append(f"{box}: volnych {int(free // 10 ** 9)} GB, treba {RECORDING_SPACE_MIN_BYTES // 10 ** 9} GB")
+    return "; ".join(parts)
+
+
+# ---------------------------------------------------------------------------
 # Aggregation.
 # ---------------------------------------------------------------------------
 
@@ -430,6 +465,7 @@ def compute_item_results(facts: dict) -> dict:
         "ndi_mapping": ndi_mapping_ok(facts.get("ndi_mismatches", [])),
         "artifacts_cleared": artifacts_cleared_ok(facts.get("artifacts_existing", [])),
         "jxs_live": jxs_live_ok(facts.get("jxs_windows")),
+        "recording_space": recording_space_ok(facts.get("recording_space")),
         "stream_output": stream_output_ok(facts.get("stream_output")),
     }
 
@@ -461,6 +497,9 @@ def main(argv=None):
     jxs_detail = jxs_live_detail(facts.get("jxs_windows"))
     if jxs_detail:
         details.setdefault("jxs_live", jxs_detail)
+    space_detail = recording_space_detail(facts.get("recording_space"))
+    if space_detail:
+        details.setdefault("recording_space", space_detail)
     so_detail = stream_output_detail(facts.get("stream_output"))
     if so_detail:
         details.setdefault("stream_output", so_detail)

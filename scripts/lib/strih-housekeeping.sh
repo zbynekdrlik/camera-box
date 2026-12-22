@@ -71,7 +71,11 @@ fi
 STRIH_HOUSEKEEPING_HEADER="# camera-box issue 1425: housekeeping off the OBS CPUs (scripts/lib/strih-housekeeping.sh) -- do not edit"
 STRIH_HOUSEKEEPING_NICE=10
 # The units placed on the housekeeping CPUs: <scope>:<unit>.
-STRIH_HOUSEKEEPING_UNITS=(system:rustdesk.service user:strih-display-watch.service)
+# issue 1637: the Satellite watch is a oneshot, a new python3 every 30 s (0.3-0.5 s, on an OBS core before).
+# issue 1425: the two IRQ placement oneshots start ~100 short processes; unpinned they ran on the CPUs that serve
+# the camera queues, and two card losses (22.12.2026) fell inside a check.
+STRIH_HOUSEKEEPING_UNITS=(system:rustdesk.service user:strih-display-watch.service user:strih-satellite-watch.service
+  system:strih-nic-irq-rebalance-check.service system:strih-nic-irq-rebalance.service)
 
 strih_housekeeping_conf_path() { printf '%s/etc/strih-housekeeping-cpus.conf\n' "${STRIH_HOUSEKEEPING_ROOT:-}"; }
 strih_housekeeping_sysctl_path() { printf '%s/etc/sysctl.d/60-strih-housekeeping.conf\n' "${STRIH_HOUSEKEEPING_ROOT:-}"; }
@@ -709,7 +713,7 @@ strih_housekeeping_proc_placement() {
 # _strih_housekeeping_unit_row SCOPE UNIT USER HK HOME LABEL REQUIRED -> one `(hk-unit)` row: the drop-in
 # as rendered (skipped for the launcher and the sampler, which have none) and the RUNNING main process on HK
 # at nice 10.
-# REQUIRED=1: a unit that is not running FAILs; 0: a NOTE.
+# REQUIRED=1: a unit that is not running FAILs; 0: a NOTE; oneshot: down between its passes, its drop-in is the proof.
 _strih_housekeeping_unit_row() {
   local scope="$1" unit="$2" user="$3" hk="$4" home="$5" label="$6" required="$7" dest pid pl cpus nice
   if [ "$label" != launcher ] && [ "$label" != sampler ]; then
@@ -722,6 +726,7 @@ _strih_housekeeping_unit_row() {
   pid="$(_strih_housekeeping_systemctl "$scope" "$user" show -p MainPID --value "$unit" 2>/dev/null || true)"
   if ! pl="$(strih_housekeeping_proc_placement "$pid")"; then
     if [ "$required" = 1 ]; then bad "(hk-unit) ${unit}: no running main process to read (MainPID '${pid}')"
+    elif [ "$required" = oneshot ]; then ok "(hk-unit) ${label}: its drop-in puts every pass on CPUs ${hk} at nice ${STRIH_HOUSEKEEPING_NICE}"
     else note "(hk-unit) ${label}: ${unit} is not running -- its placement is graded once it runs"; fi
     return 0
   fi
@@ -1029,7 +1034,18 @@ strih_housekeeping_dante_queue_row() {
   if [ -n "$others" ]; then
     bad "(hk-dante-queue) ${nic}: IRQ(s) ${others} share the Dante cpu ${rc} with IRQ ${ri} -- ${fix}"; return 0
   fi
-  ok "(hk-dante-queue) ${nic}: VLAN ${vlan} on queue ${q} (out of RSS), its IRQ ${ri} alone on cpu ${rc}"
+  # issue 1425: the send side. A queue with an empty map beside queues that have one is never picked; with no map
+  # at all every sender may be hashed onto the Dante queue.
+  others=""
+  for f in "${STRIH_HOUSEKEEPING_SYS:-/sys}/class/net/${nic}/queues/"tx-*/xps_cpus; do
+    [ -e "$f" ] || continue
+    n="${f%/xps_cpus}"; n="${n##*/tx-}"; st="$(tr -d '0,[:space:]' < "$f" 2>/dev/null || true)"
+    if [ "$n" = "$q" ]; then [ -z "$st" ] || others="${others} ${n}"; else [ -n "$st" ] || others="${others} ${n}"; fi
+  done
+  if [ -n "$others" ]; then
+    bad "(hk-dante-queue) ${nic}: a sender may use the Dante queue ${q}: wrong xps_cpus map on tx queue(s)${others} -- ${fix}"; return 0
+  fi
+  ok "(hk-dante-queue) ${nic}: VLAN ${vlan} on queue ${q} (out of RSS), its IRQ ${ri} alone on cpu ${rc}, no sender on it"
 }
 
 # strih_housekeeping_grade_report HOME USER -> verify-strih item 16 on a box with housekeeping CPUs: the
@@ -1124,12 +1140,18 @@ strih_housekeeping_grade_report() {
   # (hk-slice) rig-background.slice keeps off the IRQ CPUs (its exact CPUs: the baseline `background` row).
   strih_housekeeping_slice_row "$(strih_housekeeping_slice_exclude "$hk")"
   # (hk-unit) each placed unit's RUNNING process, and the OBS launcher (its shutdown watch), on the task CPU;
-  # the program-audio sampler (TEST mode only: down is a NOTE) on the OBS mask, off every IRQ CPU.
+  # the program-audio sampler (TEST mode only: down is a NOTE) on the E-cores or the OBS mask.
   _strih_housekeeping_unit_row system rustdesk.service "$user" "$task" "$home" rustdesk.service 1
   # (hk-rustdesk-hold) issue 1569: RustDesk's hourly server restart held (it stalls the OBS program).
   strih_housekeeping_rustdesk_hold_row
   _strih_housekeeping_unit_row user strih-display-watch.service "$user" "$task" "$home" strih-display-watch.service 1
+  _strih_housekeeping_unit_row user strih-satellite-watch.service "$user" "$task" "$home" strih-satellite-watch.service oneshot
+  local irqu; for irqu in "${STRIH_HOUSEKEEPING_REBALANCE}-check.service" "${STRIH_HOUSEKEEPING_REBALANCE}.service"; do
+    _strih_housekeeping_unit_row system "$irqu" "$user" "$task" "$home" "$irqu" oneshot
+  done
   _strih_housekeeping_unit_row user strih-obs.service "$user" "$task" "$home" launcher 0
+  # issue 1637: the E-cores where the box has them, else the OBS mask (strih_program_audio_cpus)
+  if declare -F strih_program_audio_ecores >/dev/null; then iso="$(strih_program_audio_ecores "${STRIH_HOUSEKEEPING_SYS:-/sys}")${iso:+|$iso}"; iso="${iso#|}"; iso="${iso%%|*}"; fi
   _strih_housekeeping_unit_row user "${STRIH_PROGRAM_AUDIO_UNIT:-program-audio-sampler.service}" "$user" "${iso:-unread}" "$home" sampler 0
   # (hk-pin) issue 1569: nvidia-powerd, logind and dbus on the task CPU, the hub on its own fact (affinity only).
   strih_housekeeping_pin_rows "$task"

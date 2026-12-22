@@ -79,9 +79,9 @@ esac
 WS_HOST="${MEASUREMENT_AUDIO_WS_HOST:-$(obs_fleet_host stream-snv)}"
 WS_PORT="${MEASUREMENT_AUDIO_WS_PORT:-4455}"
 INPUT_NAME="${MEASUREMENT_AUDIO_INPUT:-mbc}"
-# issue 1553: the program-audio guard on the strih box decodes the sync marker (a level cannot tell it
+# issue 1553: the program-audio guard on the stream box decodes the sync marker (a level cannot tell it
 # from a foreign signal); its address from the fleet list, never a literal.
-MARKER_GUARD_URL="${MEASUREMENT_MARKER_GUARD_URL:-http://$(obs_fleet_host strih-snv):8891/program-audio.json}"
+MARKER_GUARD_URL="${MEASUREMENT_MARKER_GUARD_URL:-http://$(obs_fleet_host stream-snv):8891/program-audio.json}"
 
 # 2-pass confirm before the FIRST page (matches the siblings): a single blipped reading (a meter
 # hiccup, a one-window renegotiation) must never fire. A genuine silence persists across the cadence.

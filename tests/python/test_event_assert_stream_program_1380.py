@@ -18,7 +18,7 @@ import event_assert as ea  # noqa: E402
 def test_the_contract_has_no_stream_program_item():
     assert not any("stream_program" in name for name in ea.ITEM_ORDER)
     # issue 1387 added the JPEG XS item (jxs_live); still no stream-program item
-    assert len(ea.ITEM_ORDER) == 10  # + stream_output (issue 1575)
+    assert len(ea.ITEM_ORDER) == 11  # + stream_output (issue 1575), recording_space (issue 1565)
 
 
 def test_the_stream_program_scene_never_fails_the_contract():
@@ -37,6 +37,8 @@ def test_the_stream_program_scene_never_fails_the_contract():
         # issue 1575: the stream output zero-loss window of both OBS boxes
         "stream_output": {"strih": {"verdict": "PASS", "scope": "box_only"},
                           "stream": {"verdict": "PASS", "scope": "box_only"}},
+        # issue 1565: free bytes on the recordings volume of both OBS boxes
+        "recording_space": {"strih": 110107213824, "stream": 272109010944},
     }
     for scene in ("Development", "PRO", "PRE", None):
         facts = dict(clean, stream_program_scene=scene)

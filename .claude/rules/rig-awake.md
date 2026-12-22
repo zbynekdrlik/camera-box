@@ -35,6 +35,12 @@ on our own.
   "only microseconds"; a hot box gets cooling, not a C-state. C1 off as well makes an idle thread busy-wait and take part
   of its core from the other thread: strih-snv's intercom had 7.7 / 6.3 bad seconds a minute against 4.0 / 3.0.
 
+- **A driver may write its power control AFTER the boot run** (cam2 failed the boots of 17.12. and 20.12.2026: the sound
+  driver sets `auto` at the end of its start, after its bind event). `apply` repeats up to 5 passes, and a late sound card
+  restarts the unit through the udev rule. A failed `rig-awake.service` after a boot names the knob; look for its driver.
+- **The N100 / N150 long-term power limit is at least 15 W** (vstack#97): the N150's firmware says 10 W and a loaded
+  camera sat on it. Raised only; a higher limit and every other CPU stay as the firmware set them.
+
 ## The owner's exceptions (issue 1553, owner 18.12.2026)
 
 - An exception lives ONLY as a box fact: `MEDIABOX_POWER_EXCEPTIONS=<word>` in `scripts/mediabox-boxes/<box>.env`,

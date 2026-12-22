@@ -469,7 +469,7 @@ fi
 if command -v python3 >/dev/null 2>&1; then
   if eval "$(strih_lx_obs_global_ini_cmds "$OBS_CFG")"; then
     chown "$DESKTOP_USER":"$DESKTOP_USER" "${OBS_CFG}/global.ini" 2>/dev/null || true
-    echo "  seeded [General] BrowserHWAccel=false in ${OBS_CFG}/global.ini (CEF crash-loop guard)"
+    echo "  seeded [General] BrowserHWAccel=false (CEF crash-loop guard) and MaxLogs=40 in ${OBS_CFG}/global.ini"
   else
     warn "  could not seed [General] BrowserHWAccel=false in ${OBS_CFG}/global.ini (non-fatal; set it in OBS Settings > Advanced > Browser Source Hardware Acceleration OFF, or re-run)"
   fi
@@ -553,7 +553,7 @@ if [ -n "${GH_TOKEN:-}" ]; then
   # issue 1386: the files come from origin dev, the list from this checkout -- prove the installed
   # tree is complete (the gather facade imports every facet module, bundle_state_windows the
   # server-side modules) before enabling the unit.
-  python3 -I -B -c 'import sys; sys.path.insert(0, "/opt/camera-box"); import bundle_state_gather, bundle_state_windows, bundle_state_video, bundle_state_loss, bundle_state_output' \
+  python3 -I -B -c 'import sys; sys.path.insert(0, "/opt/camera-box"); import bundle_state_gather, bundle_state_windows, bundle_state_video, bundle_state_loss, bundle_state_output, bundle_state_snapshot' \
     || fail "issue 1386: /opt/camera-box holds a partial bundle-state server tree -- re-run from a current checkout"
   echo "  installed bundle-state server tree -> /opt/camera-box (${BUNDLE_STATE_SERVER_FILES[*]})"
   sudo -u "$DESKTOP_USER" XDG_RUNTIME_DIR="/run/user/$(id -u "$DESKTOP_USER")" sh -c 'systemctl --user enable strih-bundle-state-server.service && systemctl --user try-restart strih-bundle-state-server.service' 2>/dev/null \
@@ -712,6 +712,7 @@ if WHY="$(obs_box_step_applies 13)"; then   # issue 1439: the stream role runs n
   mkdir -p "$(dirname "$NDI_DISCOVERY_INTERCOM_DROPIN")" /etc/systemd/system/intercom-hub.service.d
   install -d -m 755 /etc/intercom-hub   # every run: the hub (User=operator) reads its TOML there (24.9.2026 outage)
   ndi_discovery_dropin_content > "$NDI_DISCOVERY_INTERCOM_DROPIN"
+  obs_box_dleg_hub_dropin_install /etc/systemd/system/intercom-hub.service.d || fail "issue 1640: the hub's dleg.slice drop-in could not be written"
   strih_intercom_audio_dropin "$DESKTOP_USER" "$DESKTOP_UID" "$(strih_pipewire_purge_dropin_mode)" > /etc/systemd/system/intercom-hub.service.d/10-local-audio.conf   # issue 1440: no pipewire group on a purged box
   [ -f "${IH_BUNDLE}/$(strih_lx_intercom_config)" ] || fail "no routing file $(strih_lx_intercom_config) (fact STRIH_INTERCOM_CONFIG) in the release ${IH_BUNDLE}"
   strih_intercom_hub_config_install "${IH_BUNDLE}/$(strih_lx_intercom_config)" /etc/intercom-hub/intercom.toml /usr/local/bin/intercom-hub || fail "intercom routing file install failed (above)"
@@ -909,7 +910,7 @@ step "16e" "Stream program-audio sampler (issue 1404): numpy, the sampler files 
 if WHY="$(obs_box_step_applies 16e)"; then   # issue 1412 (G11): a box fact, never the box name
   strih_program_audio_install "${HERE}/.." "$USER_HOME" "$DESKTOP_USER" \
     || fail "issue 1404: the program-audio sampler (numpy, its files, the decoder shim, its unit) could not be provisioned (above)"
-else echo "  SKIP: ${WHY}"; fi
+else echo "  SKIP: ${WHY}"; strih_program_audio_retire "$USER_HOME" "$DESKTOP_USER" || fail "issue 1637: the old program-audio sampler could not be removed"; fi
 
 # ---------------------------------------------------------------------------------------------
 step "16f" "Camera tally (issue 1417): strih-tally relay + OBS client, atemrpi.local -- system units"

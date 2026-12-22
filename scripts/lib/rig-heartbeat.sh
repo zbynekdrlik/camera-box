@@ -185,12 +185,11 @@ rig_heartbeat_stop() {
   rig_heartbeat_clear
 }
 
-# rig_held_reason [lease_stale_secs] [own_run_id] -> exit 0 and ONE line naming who drives the rig
-# right now, or exit 1 (nothing printed) when nobody does. Held = a FRESH heartbeat above
-# (recording-e2e.sh / rig-mode.sh TEST) OR the issue-830 rig lease held by a LIVE holder
-# (rig_lease_is_stale with lease_stale_secs, default 5400 -- the lease lib's own default; a stale or
-# holder-less lockdir is reclaimable, never "held") that is not own_run_id (a caller holding the
-# lease itself passes its run id). The ONE "is the rig driven right now" read: the burn-reconcile
+# rig_held_reason [lease_stale_secs] [own_run_id] [resources] -> exit 0 and ONE line naming who drives the
+# rig right now, or exit 1 (nothing printed) when nobody does. Held = a FRESH heartbeat above
+# (recording-e2e.sh / rig-mode.sh TEST) OR a LIVE rig lease holder other than own_run_id on one of
+# resources (atoms / groups, default the whole rig): rig_lease_atom_holder, never the top holder.json,
+# which is one of several holders (issue 1599). A lease that cannot be read counts as held. The ONE "is the rig driven right now" read: the burn-reconcile
 # watchdog defers on it, scripts/cambox-ro-units-apply.sh refuses a cambox root write on it before
 # every box (issue 1394).
 rig_held_reason() {
@@ -198,14 +197,13 @@ rig_held_reason() {
     printf 'the issue-281 rig heartbeat at %s is fresh (an E2E or rig-mode TEST run)\n' "$(rig_heartbeat_path)"
     return 0
   fi
-  if [ -d "$(rig_lease_dir)" ] && ! rig_lease_is_stale "${1:-5400}"; then
-    if [ -n "${2:-}" ] && [ "$(rig_lease_read_holder_field run_id)" = "$2" ]; then
-      return 1
-    fi
-    printf 'the rig lease is held: %s\n' "$(rig_lease_holder_summary)"
-    return 0
-  fi
-  return 1
+  local out rc=0
+  out="$(RIG_LEASE_STALE_SECS="${1:-5400}" rig_lease_atom_holder "${3:-all}" "${2:-}")" || rc=$?
+  case "$rc" in
+    0) printf 'the rig lease is held: %s\n' "$out" ;;
+    1) return 1 ;;
+    *) printf 'the rig lease cannot be read: %s\n' "$out" ;;
+  esac
 }
 
 # ── #353: the "rig is in an UNCLEANED E2E test state" MARKER ──────────────────────────────────

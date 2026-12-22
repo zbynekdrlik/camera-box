@@ -11,7 +11,7 @@
 # time). Two parts:
 #   (a)  the SongPlayer burn API: the toggle POST (HTTP code + body logged), the /health read-back
 #        polled by wall time, 404 / 409 named and never retried;
-#   (b2) SongPlayer's OWN program through its obs-websocket facade (:4456): snapshot, press, BOTH
+#   (b2) SongPlayer's OWN program over its HTTP API (issue 1628): snapshot, cut by source, BOTH
 #        programs read back, and the restore after the recording.
 # The rule: .claude/rules/cg-burn-node-role.md.
 
@@ -85,9 +85,8 @@ cg_chain_songplayer_burn_state() {
 
 # ---- bounded polls (issue 1302 slice 3) ----------------------------------------------------------
 #
-# SongPlayer confirms a burn toggle on /health "within 1 s", and its obs-websocket facade mirrors a
-# program cut to cg OBS asynchronously, so one read right after a request misses a state that is
-# only late. Every read-back here is a POLL bounded by wall time, never a fixed number of reads.
+# SongPlayer confirms a burn toggle on /health "within 1 s" and a cut lands on a frame boundary, so
+# one read right after a request misses a state that is only late. Every read-back here is a POLL bounded by wall time, never a fixed number of reads.
 
 # A non-negative integer env value $1 of at most 6 digits (a leading zero is never octal), else the
 # default $2 -- a longer value would wrap bash's 64-bit arithmetic in the budget math. Pure.
@@ -105,7 +104,7 @@ cg_chain_burn_readback_secs() {
 }
 
 # The program read-back budget in seconds after a program cut (env CG_CHAIN_PROGRAM_READBACK_S,
-# default 5: the facade's mirror to cg OBS is not awaited by SongPlayer; 0 = one read). Pure.
+# default 5; 0 = one read). Pure.
 cg_chain_program_readback_secs() {
   _cg_chain_uint_or "${CG_CHAIN_PROGRAM_READBACK_S:-}" 5
 }
@@ -267,34 +266,39 @@ cg_chain_songplayer_burn() {
   return 0
 }
 
-# ---- (b2) SongPlayer's OWN program, cut through its obs-websocket facade (issue 1302 slice 3) ----
+# ---- (b2) SongPlayer's OWN program, cut over its HTTP API (issue 1302 slice 3, issue 1628) ----
 #
 # Since SongPlayer 221 L4b (live 29.9.2026) SongPlayer plays what is on ITS OWN program: a cg OBS
-# program cut over :4455 no longer starts or pauses anything in SongPlayer. Its obs-websocket FACADE
-# (:4456, the same `SetCurrentProgramScene` Companion presses) is the way in: SongPlayer cuts
-# SP-program to that playlist FIRST, then mirrors the same scene to cg OBS (queued, not awaited). So
-# the record start cuts cg OBS over :4455 first (the hard cut + its own snapshot, unchanged), then
-# presses the facade, then reads BOTH programs back; the cleanup restores SongPlayer's program
-# through the facade before the cg OBS :4455 restore puts cg OBS back exactly as it was.
+# program cut over :4455 starts or pauses nothing in SongPlayer. `POST /api/v1/program/cut
+# {"source":N}` is the way in (its obs-websocket facade is gone, songplayer issue 410). So the record
+# start cuts cg OBS over :4455 first (the hard cut + its own snapshot, unchanged), then cuts
+# SongPlayer, then reads BOTH programs back; the cleanup cuts SongPlayer back to its snapshotted
+# source before the cg OBS :4455 restore. SongPlayer's program has ONE identity here, the `source`:
+# a playlist id, -1 for the NDI input "OBS manuál", -2 for "Blank".
 
-# SongPlayer's program API: GET = `source` (the playlist id on SP-program) + `remote.program_scene`
-# (the scene name the facade answers with). Pure.
+# SongPlayer's program API (GET: `source` = what is on SP-program). Pure.
 cg_chain_songplayer_program_url() {
   printf '%s/api/v1/program' "$(cg_chain_songplayer_api_base)"
 }
 
-# The facade port (env CG_CHAIN_SP_FACADE_PORT, default 4456). Pure.
-cg_chain_sp_facade_port() {
-  local p
-  p="$(_cg_chain_uint_or "${CG_CHAIN_SP_FACADE_PORT:-}" 4456)"
-  if [ "$p" = 0 ]; then p=4456; fi
-  printf '%s' "$p"
+# SongPlayer's program cut (POST {"source":N}). Pure.
+cg_chain_songplayer_cut_url() {
+  printf '%s/cut' "$(cg_chain_songplayer_program_url)"
 }
 
-# Read a GET /api/v1/program document on STDIN and print `<scene><TAB><source>`: the
-# `remote.program_scene` ('' when null / absent) and the `source` ('' when null / absent). A
+# SongPlayer's playlist catalog. Pure.
+cg_chain_songplayer_playlists_url() {
+  printf '%s/api/v1/playlists' "$(cg_chain_songplayer_api_base)"
+}
+
+# True iff $1 is a source id SongPlayer can cut to: a non-zero integer. Pure.
+cg_chain_is_source() {
+  [[ "${1:-}" =~ ^-?[1-9][0-9]{0,17}$ ]]
+}
+
+# Read a GET /api/v1/program document on STDIN and print its `source` ('' when null / absent). A
 # document that does not parse as a JSON object prints nothing and returns 1. Pure.
-cg_chain_program_fields() {
+cg_chain_program_source() {
   python3 -c '
 import json, sys
 try:
@@ -303,38 +307,45 @@ except Exception:
     sys.exit(1)
 if not isinstance(doc, dict):
     sys.exit(1)
-remote = doc.get("remote") if isinstance(doc.get("remote"), dict) else {}
-scene = remote.get("program_scene")
 source = doc.get("source")
-scene = scene if isinstance(scene, str) else ""
-source = str(source) if isinstance(source, int) and not isinstance(source, bool) else ""
-print(scene + "\t" + source, end="")
+print(source if isinstance(source, int) and not isinstance(source, bool) else "", end="")
 ' 2>/dev/null
 }
 
-# SongPlayer's live program as `<scene><TAB><source>`; returns 1 (prints nothing) when the program
-# API is unreachable or answers something unreadable. MUST be called from an `if`.
+# Read a GET /api/v1/playlists document on STDIN and print the id of the ACTIVE playlist whose
+# `ndi_output_name`, lowercased, is scene $1. Returns 1 (prints nothing) unless exactly one matches.
+# A scene that is no playlist (the production scene among them) can so never be cut to. Pure.
+cg_chain_playlist_id() {
+  python3 -c '
+import json, sys
+try:
+    doc = json.load(sys.stdin)
+except Exception:
+    sys.exit(1)
+ids = [r["id"] for r in (doc if isinstance(doc, list) else [])
+       if isinstance(r, dict) and r.get("is_active") is True
+       and str(r.get("ndi_output_name") or "").lower() == sys.argv[1].lower()
+       and type(r.get("id")) is int and r["id"] > 0]
+if len(ids) != 1:
+    sys.exit(1)
+print(ids[0], end="")
+' "$1" 2>/dev/null
+}
+
+# SongPlayer's live program source; returns 1 (prints nothing) when the program API is unreachable
+# or answers something unreadable. MUST be called from an `if`.
 cg_chain_songplayer_program_read() {
   local doc
   doc="$(curl -fsS -m "${CG_CHAIN_BURN_TIMEOUT:-10}" "$(cg_chain_songplayer_program_url)" 2>/dev/null)" || return 1
-  printf '%s' "$doc" | cg_chain_program_fields
+  printf '%s' "$doc" | cg_chain_program_source
 }
 
-# The facade session's password is CG_CHAIN_SP_FACADE_PASSWORD, read from the environment by the
-# scene helper itself (never on an argv).
-
-# True iff $1 is a SongPlayer PLAYLIST id: a positive integer. `source` is empty when nothing is
-# selected and -1 for SongPlayer's NDI input "OBS manuál" (PROGRAM_INPUT_ID). Pure.
-cg_chain_is_playlist_source() {
-  [[ "${1:-}" =~ ^[1-9][0-9]{0,17}$ ]]
-}
-
-# True iff SongPlayer's program read $1 (`<scene><TAB><source>`) is a playlist ON AIR in scene $2:
-# the scene name AND a playlist source. SongPlayer's manual path (program_switch switch_manual)
-# publishes the scene name with source -1, so the name alone is never proof a playlist plays. Pure.
-cg_chain_sp_program_is_playlist() {
-  local prog="$1" scene="$2"
-  [ "${prog%%$'\t'*}" = "$scene" ] && cg_chain_is_playlist_source "${prog#*$'\t'}"
+# The playlist id of the measurement scene, read live from SongPlayer's catalog; returns 1 when the
+# catalog is unreadable or names no such active playlist. MUST be called from an `if`.
+cg_chain_scene_source() {
+  local doc
+  doc="$(curl -fsS -m "${CG_CHAIN_BURN_TIMEOUT:-10}" "$(cg_chain_songplayer_playlists_url)" 2>/dev/null)" || return 1
+  printf '%s' "$doc" | cg_chain_playlist_id "$(cg_chain_cg_scene)"
 }
 
 # Retire a restored snapshot $1 (renamed `.restored`, so a second cleanup pass is a no-op). A rename
@@ -345,175 +356,132 @@ _cg_chain_retire_snapshot() {
   return 0
 }
 
-# The facade press of scene $3 on cg host $1 port $2 (cg_chain_scene.py facade-program via
-# obs_phase2.py path $4, under timeout $5). Returns the helper's status. MUST be called from an `if`.
-_cg_chain_facade_press() {
-  timeout "$5" python3 "$(cg_chain_scene_py "$4")" facade-program --host "$1" --port "$2" \
-    --scene "$3" >/dev/null
+# Cut SongPlayer's program to source $1; the HTTP code + body are logged. Returns 0 on a 2xx, 1
+# otherwise. MUST be called from an `if`.
+_cg_chain_sp_cut() {
+  local resp code line
+  resp="$(cg_chain_songplayer_post "{\"source\":$1}" "$(cg_chain_songplayer_cut_url)")"
+  code="${resp%%$'\t'*}"
+  line="${resp#*$'\t'}"
+  echo "[cg_chain] SongPlayer program cut -> source $1: HTTP $code${line:+ $line}"
+  case "$code" in 2??) return 0 ;; *) return 1 ;; esac
 }
 
-# Put SongPlayer's program on the cg scene through the facade. SongPlayer's program is read FIRST
-# and snapshotted (cg_chain_state_file sp-program: host, port, scene, source) before the press; an
-# unreadable program = no press (a mutation is never made without a snapshot to undo it). A
-# playlist ALREADY on air in the scene (cg_chain_sp_program_is_playlist) is pressed anyway with NO
-# snapshot: SongPlayer's re-kick (program_on_air on_air_changes: a press of the scene on air plays a
-# playlist paused out of band; ProgramCore::cut returns early on the same source), so nothing changes
-# that a restore would undo. $1=cg-host $2=obs_phase2.py $3=timeout-secs. Returns 0 when the press
-# was sent (or a re-kick failed on a program already on the scene, with a WARNING), 1 with a WARNING
-# otherwise. MUST be called from an `if`.
+# The command that cuts SongPlayer's program to source $1 by hand (for the WARNING lines). Pure.
+_cg_chain_sp_cut_by_hand() {
+  printf "curl -X POST -H 'Content-Type: application/json' -d '{\"source\":%s}' %s" "$1" "$(cg_chain_songplayer_cut_url)"
+}
+
+# Put SongPlayer's program on the measurement scene's playlist. The program is read FIRST and
+# snapshotted (cg_chain_state_file sp-program: {"source": N}) before the cut; an unreadable program =
+# no cut (a mutation is never made without a snapshot to undo it). A playlist ALREADY on program is
+# cut to anyway with NO snapshot: SongPlayer re-kicks a playlist paused out of band and changes
+# nothing a restore would undo. Returns 0 when the cut was accepted (or a re-kick failed on a program
+# already there, with a WARNING), 1 with a WARNING otherwise. MUST be called from an `if`.
 cg_chain_sp_program_select() {
-  local host="$1" py="$2" tmo="${3:-30}" scene port state prog prev_scene prev_source
+  local scene state want prev
   scene="$(cg_chain_cg_scene)"
-  port="$(cg_chain_sp_facade_port)"
   state="$(cg_chain_state_file sp-program)"
-  if ! prog="$(cg_chain_songplayer_program_read)"; then
-    echo "[cg_chain] WARNING: could not read SongPlayer's program ($(cg_chain_songplayer_program_url)) — not cut through its facade (no snapshot to restore from)" >&2
+  if ! want="$(cg_chain_scene_source)"; then
+    echo "[cg_chain] WARNING: SongPlayer names no single active playlist for '$scene' ($(cg_chain_songplayer_playlists_url)) — its program is not cut" >&2
     return 1
   fi
-  prev_scene="${prog%%$'\t'*}"
-  prev_source="${prog#*$'\t'}"
-  if cg_chain_sp_program_is_playlist "$prog" "$scene"; then
-    if _cg_chain_facade_press "$host" "$port" "$scene" "$py" "$tmo"; then
-      echo "[cg_chain] SongPlayer program already on air on '$scene' (source $prev_source) — facade re-kick, no snapshot"
+  if ! prev="$(cg_chain_songplayer_program_read)"; then
+    echo "[cg_chain] WARNING: could not read SongPlayer's program ($(cg_chain_songplayer_program_url)) — not cut (no snapshot to restore from)" >&2
+    return 1
+  fi
+  if [ "$prev" = "$want" ]; then
+    if _cg_chain_sp_cut "$want"; then
+      echo "[cg_chain] SongPlayer program already on air on '$scene' (source $want) — re-kick, no snapshot"
     else
-      echo "[cg_chain] WARNING: SongPlayer facade re-kick of '$scene' failed ($host:$port) — its program is on the scene, but a playlist paused out of band stays paused" >&2
+      echo "[cg_chain] WARNING: SongPlayer re-kick of '$scene' (source $want) failed — its program is on the scene, but a playlist paused out of band stays paused" >&2
     fi
     return 0
   fi
-  if ! python3 -c '
-import json, sys
-host, port, scene, source, path = sys.argv[1:6]
-state = {"host": host, "port": int(port), "scene": scene or None,
-         "source": int(source) if source else None}
-tmp = path + ".tmp"
-with open(tmp, "w", encoding="utf-8") as f:
-    json.dump(state, f)
-import os
-os.replace(tmp, path)
-' "$host" "$port" "$prev_scene" "$prev_source" "$state"; then
-    echo "[cg_chain] WARNING: could not write the SongPlayer program snapshot ($state) — not cut through its facade" >&2
+  if ! { printf '{"source": %s}\n' "${prev:-null}" >"$state.tmp" && mv -f -- "$state.tmp" "$state"; }; then
+    echo "[cg_chain] WARNING: could not write the SongPlayer program snapshot ($state) — its program is not cut" >&2
     return 1
   fi
-  if _cg_chain_facade_press "$host" "$port" "$scene" "$py" "$tmo"; then
-    echo "[cg_chain] SongPlayer facade ($host:$port) program -> '$scene' OK (was '${prev_scene:-none}', source ${prev_source:-none})"
+  if _cg_chain_sp_cut "$want"; then
+    echo "[cg_chain] SongPlayer program -> '$scene' (source $want) OK (was source ${prev:-none})"
     return 0
   fi
-  echo "[cg_chain] WARNING: SongPlayer facade ($host:$port) cut to '$scene' failed — SongPlayer may not play '$scene' in the cg recording" >&2
+  echo "[cg_chain] WARNING: SongPlayer cut to '$scene' (source $want) failed — SongPlayer may not play '$scene' in the cg recording" >&2
   return 1
 }
 
 # Read BOTH programs back after the cuts until they agree with the cg scene: SongPlayer's program
-# (GET /api/v1/program: `remote.program_scene` on the scene AND `source` a playlist id,
-# cg_chain_sp_program_is_playlist) and cg OBS's program scene over :4455
-# (obs_phase2.py program-scene, each call under cg_chain_burn_obs_timeout). Polled every
-# cg_chain_readback_poll_ms for up to cg_chain_program_readback_secs (the facade's mirror to cg OBS
-# is not awaited by SongPlayer). $1=cg-host $2=obs_phase2.py. Returns 0 on a match; 1 with a loud
-# WARNING naming both reads otherwise — the caller keeps the cg burn OFF. MUST be called from an `if`.
+# `source` = the scene's playlist id, and cg OBS's program scene over :4455 (obs_phase2.py
+# program-scene, each call under cg_chain_burn_obs_timeout). Polled every cg_chain_readback_poll_ms
+# for up to cg_chain_program_readback_secs. $1=cg-host $2=obs_phase2.py. Returns 0 on a match; 1 with
+# a loud WARNING naming both reads otherwise — the caller keeps the cg burn OFF. MUST be called from
+# an `if`.
 cg_chain_program_readback() {
-  local host="$1" py="$2" scene budget poll start prog sp spsrc cg pw=()
+  local host="$1" py="$2" scene want budget poll start sp cg pw=()
   scene="$(cg_chain_cg_scene)"
+  if ! want="$(cg_chain_scene_source)"; then want=""; fi
   budget="$(cg_chain_program_readback_secs)"
   poll="$(cg_chain_readback_poll_ms)"
   if [ -n "${CG_CHAIN_OBS_PASSWORD:-}" ]; then pw=(--password "$CG_CHAIN_OBS_PASSWORD"); fi
   start="$(_cg_chain_now_ms)"
   while :; do
-    prog="" sp="" spsrc=""
-    if prog="$(cg_chain_songplayer_program_read)"; then
-      sp="${prog%%$'\t'*}"
-      spsrc="${prog#*$'\t'}"
-    fi
+    if ! sp="$(cg_chain_songplayer_program_read)"; then sp=unreadable; fi
     cg="$(timeout "$(cg_chain_burn_obs_timeout)" python3 "$py" program-scene --host "$host" \
       ${pw[@]+"${pw[@]}"} 2>/dev/null | tail -n 1)" || cg=""
-    if cg_chain_sp_program_is_playlist "$prog" "$scene" && [ "$cg" = "$scene" ]; then
-      echo "[cg_chain] programs read back: SongPlayer '$sp' (source $spsrc) + cg OBS ($host) '$cg'"
+    if [ -n "$want" ] && [ "$sp" = "$want" ] && [ "$cg" = "$scene" ]; then
+      echo "[cg_chain] programs read back: SongPlayer source $sp ('$scene') + cg OBS ($host) '$cg'"
       return 0
     fi
     _cg_chain_poll_next "$start" "$budget" "$poll" || break
   done
-  echo "[cg_chain] WARNING: program mismatch after the cut — SongPlayer program '${sp:-unreadable}' (source ${spsrc:-none}), cg OBS program '${cg:-unreadable}', want '$scene' on a playlist — the cg burn stays OFF this run" >&2
+  echo "[cg_chain] WARNING: program mismatch after the cut — SongPlayer program source '${sp:-none}' (want ${want:-unknown}), cg OBS program '${cg:-unreadable}', want '$scene' — the cg burn stays OFF this run" >&2
   return 1
 }
 
-# True iff SongPlayer's live program is back on the snapshot: scene $1 (when set) and source $2 (when
-# set), polled like the other read-backs (cg_chain_program_readback_secs). Returns 1 when it never
-# reads back. MUST be called from an `if`.
+# True iff SongPlayer's live program is on source $1, polled like the other read-backs
+# (cg_chain_program_readback_secs). Returns 1 when it never reads back. MUST be called from an `if`.
 _cg_chain_sp_program_back() {
-  local scene="$1" source="$2" budget poll start prog
+  local source="$1" budget poll start now_source
   budget="$(cg_chain_program_readback_secs)"
   poll="$(cg_chain_readback_poll_ms)"
   start="$(_cg_chain_now_ms)"
   while :; do
-    if prog="$(cg_chain_songplayer_program_read)" \
-      && { [ -z "$scene" ] || [ "${prog%%$'\t'*}" = "$scene" ]; } \
-      && { [ -z "$source" ] || [ "${prog#*$'\t'}" = "$source" ]; }; then
+    if now_source="$(cg_chain_songplayer_program_read)" && [ "$now_source" = "$source" ]; then
       return 0
     fi
     _cg_chain_poll_next "$start" "$budget" "$poll" || return 1
   done
 }
 
-# Restore SongPlayer's program from this run's snapshot and retire the snapshot (renamed `.restored`,
-# so the cleanup() second pass is a no-op) only once the program READS BACK on it: the facade answers
-# OK even for a press it kept (its session maps Switched::Kept to an OK reply). No snapshot = nothing
-# to do; a program already back is not pressed again.
-#   - a snapshot with a scene name: pressed through the facade (like the cut), read back on the scene
-#     and, when recorded, the source;
-#   - a snapshot with no scene name but a source (a playlist whose catalog names no scene, or the
-#     NDI input -1): SongPlayer's dashboard cut by source, POST {api}/api/v1/program/cut
-#     {"source":N} (the same switch_source path), its HTTP code logged, read back on the source;
-#   - nothing on SP-program before the run (no scene, no source): nothing can put that back, a
-#     WARNING, snapshot kept.
-# Any restore that fails or never reads back keeps the snapshot and names the manual command.
-# $1=obs_phase2.py $2=timeout-secs. ALWAYS returns 0.
+# Cut SongPlayer's program back to this run's snapshotted source and retire the snapshot (renamed
+# `.restored`, so the cleanup() second pass is a no-op) only once the program READS BACK on it: an
+# accepted cut alone is no proof. No snapshot = nothing to do; a program already back is not cut
+# again. A snapshot with no source (nothing was on SP-program) cannot be put back: a WARNING. Any
+# restore that fails or never reads back keeps the snapshot and names the manual command. ALWAYS
+# returns 0.
 cg_chain_sp_program_restore() {
-  local py="$1" tmo="${2:-30}" state fields host port scene source cut resp code line
+  local state source accepted=accepted
   state="$(cg_chain_state_file sp-program)"
   [ -f "$state" ] || return 0
-  if ! fields="$(python3 -c '
-import json, sys
-d = json.load(open(sys.argv[1], encoding="utf-8"))
-src = d.get("source")
-print("\x1f".join([str(d["host"]), str(d["port"]), d.get("scene") or "", "" if src is None else str(src)]), end="")
-' "$state" 2>/dev/null)"; then
+  if ! source="$(cg_chain_program_source <"$state")"; then
     echo "[cg_chain] WARNING: SongPlayer program snapshot $state is unreadable — SongPlayer's program NOT restored; check it at $(cg_chain_songplayer_program_url)" >&2
     return 0
   fi
-  # A unit separator, never a tab: a tab is IFS whitespace, so an empty scene would collapse.
-  IFS=$'\x1f' read -r host port scene source <<<"$fields"
-  if [ -z "$scene" ] && [ -z "$source" ]; then
+  if ! cg_chain_is_source "$source"; then
     echo "[cg_chain] WARNING: nothing was on SongPlayer's program before this run — nothing can put that back, it stays as it is now (snapshot kept at $state)" >&2
     return 0
   fi
-  if CG_CHAIN_PROGRAM_READBACK_S=0 _cg_chain_sp_program_back "$scene" "$source"; then
+  if CG_CHAIN_PROGRAM_READBACK_S=0 _cg_chain_sp_program_back "$source"; then
     _cg_chain_retire_snapshot "$state"
-    echo "[cg_chain] SongPlayer program already back on '${scene:-source $source}'"
+    echo "[cg_chain] SongPlayer program already back on source $source"
     return 0
   fi
-  if [ -z "$scene" ]; then
-    cut="$(cg_chain_songplayer_api_base)/api/v1/program/cut"
-    if ! [[ "$source" =~ ^-?[0-9]{1,18}$ ]]; then
-      echo "[cg_chain] WARNING: SongPlayer program snapshot $state holds no usable source ('$source') — SongPlayer's program NOT restored; check it at $(cg_chain_songplayer_program_url)" >&2
-      return 0
-    fi
-    resp="$(cg_chain_songplayer_post "{\"source\":$source}" "$cut")"
-    code="${resp%%$'\t'*}"
-    line="${resp#*$'\t'}"
-    echo "[cg_chain] SongPlayer program cut -> source $source: HTTP $code${line:+ $line}"
-    if _cg_chain_sp_program_back "" "$source"; then
-      _cg_chain_retire_snapshot "$state"
-      echo "[cg_chain] SongPlayer program restored -> source $source (dashboard cut, HTTP $code)"
-    else
-      echo "[cg_chain] WARNING: SongPlayer program restore by source did not read back (HTTP $code) — snapshot kept at $state (restore by hand: curl -X POST -H 'Content-Type: application/json' -d '{\"source\":$source}' $cut)" >&2
-    fi
-    return 0
-  fi
-  if ! _cg_chain_facade_press "$host" "$port" "$scene" "$py" "$tmo"; then
-    echo "[cg_chain] WARNING: SongPlayer program restore through the facade failed — snapshot kept at $state (restore by hand: python3 $(cg_chain_scene_py "$py") facade-program --host $host --port $port --scene '$scene')" >&2
-  elif _cg_chain_sp_program_back "$scene" "$source"; then
+  if ! _cg_chain_sp_cut "$source"; then accepted=refused; fi
+  if _cg_chain_sp_program_back "$source"; then
     _cg_chain_retire_snapshot "$state"
-    echo "[cg_chain] SongPlayer program restored -> '$scene' (facade $host:$port)"
+    echo "[cg_chain] SongPlayer program restored -> source $source"
   else
-    echo "[cg_chain] WARNING: SongPlayer program restore through the facade did not read back on '$scene' (source ${source:-any}) — SongPlayer answered but kept its program; snapshot kept at $state (restore by hand: python3 $(cg_chain_scene_py "$py") facade-program --host $host --port $port --scene '$scene')" >&2
+    echo "[cg_chain] WARNING: SongPlayer program restore to source $source did not read back (the cut was $accepted) — snapshot kept at $state (restore by hand: $(_cg_chain_sp_cut_by_hand "$source"))" >&2
   fi
   return 0
 }

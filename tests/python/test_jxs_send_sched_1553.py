@@ -158,15 +158,31 @@ def test_no_running_manager_is_a_note(tmp_path):
     assert not log.exists()
 
 
-def test_the_stream_box_gets_no_grant_and_loses_ours(tmp_path):
+def test_the_stream_box_gets_the_obs_thread_grant_1637(tmp_path):
+    # issue 1637: obs v0.4.91+ runs its Dante / JPEG XS / graphics / encoder threads at nice -5 on EVERY OBS box;
+    # the stream role (STRIH_JXS_SEND_NICE none) used to get no grant and lose ours, so stream-snv refused them all.
     (tmp_path / "limits.d").mkdir()
-    ours = tmp_path / "limits.d" / "95-stream-snv-jxs-send-nice.conf"
-    ours.write_text("x\n")
     other = tmp_path / "limits.d" / "90-other.conf"
     other.write_text("y\n")
-    r, f, log = _apply(tmp_path, box="stream-snv")
-    assert r.returncode == 0 and not ours.exists() and other.exists() and "removed" in r.stdout, r.stdout
-    assert not log.exists()
+    for box in ("stream-snv", "stream-pp"):
+        r, f, log = _apply(tmp_path, box=box)
+        assert r.returncode == 0, r.stderr
+        assert f.read_text().splitlines()[-1] == "newlevel   -   nice   -5", (box, r.stdout)
+        assert log.read_text().splitlines()[-1] == "--pid 4242 --nice=25:25", box
+        log.unlink()
+    assert other.read_text() == "y\n"
+
+
+@pytest.mark.parametrize("send, want", [("-5", "-5"), ("none", "-5"), ("0", "-5"), ("3", "-5"), ("-10", "-10"),
+                                        ("-4", "-5"), ("", "-5")])
+def test_the_grant_is_the_lower_of_the_obs_thread_nice_and_the_sender_nice_1637(send, want):
+    assert _bash('strih_obs_nice_grant_nice "$1"', send).stdout.strip() == want, send
+    assert _bash('printf %s "$STRIH_OBS_THREAD_NICE"').stdout == "-5"
+
+
+def test_the_grant_text_names_the_obs_threads_1637():
+    t = _bash('strih_jxs_send_nice_grant_text newlevel -5').stdout
+    assert "issue 1637" in t and "thread_nice" in t and "encoder_nice" in t, t
 
 
 # --- the output file ------------------------------------------------------------------------------------------
@@ -201,7 +217,8 @@ def _proc(tmp_path, nice_limit=25, threads=((7001, "jxs-send", 0, 115, 300000), 
     return tmp_path / "proc"
 
 
-def _rows(tmp_path, file_keys=(-5, 3, 0), grant=True, proc=None, pid="555"):
+def _rows(tmp_path, file_keys=(-5, 3, 0), grant=True, proc=None, pid="555", fn="strih_jxs_send_sched_rows",
+          box="strih-snv"):
     f = tmp_path / "jxs-output.json"
     d = {"enabled": True, "jxs_target": f"{STREAM_SNV}:7100", "jxs_stream_id": 100}
     if file_keys is not None:
@@ -209,13 +226,13 @@ def _rows(tmp_path, file_keys=(-5, 3, 0), grant=True, proc=None, pid="555"):
     f.write_text(json.dumps(d))
     lim = tmp_path / "limits.d"
     lim.mkdir(exist_ok=True)
-    g = lim / "95-strih-snv-jxs-send-nice.conf"
+    g = lim / f"95-{box}-jxs-send-nice.conf"
     if grant:
         g.write_text(_bash('strih_jxs_send_nice_grant_text newlevel -5').stdout)
     env = {"STRIH_JXS_LIMITS_DIR": str(lim), "STRIH_JXS_PROC": str(proc or _proc(tmp_path)),
            "STRIH_JXS_OBS_PID": pid}
     r = _bash('ok() { echo "PASS $1"; }\nbad() { echo "FAIL $1"; }\nnote() { echo "NOTE $1"; }\n'
-              'strih_box_load strih-snv >/dev/null\nstrih_jxs_send_sched_rows "$1" newlevel\necho DONE', f, env=env)
+              f'strih_box_load {box} >/dev/null\n{fn} "$1" newlevel\necho DONE', f, env=env)
     assert r.returncode == 0 and r.stdout.rstrip().endswith("DONE"), (r.stdout, r.stderr)
     assert "unbound variable" not in r.stderr, r.stderr
     return [ln for ln in r.stdout.splitlines() if ln != "DONE"]
@@ -223,9 +240,8 @@ def _rows(tmp_path, file_keys=(-5, 3, 0), grant=True, proc=None, pid="555"):
 
 def test_a_provisioned_strih_with_the_live_sender_at_its_scheduling_passes(tmp_path):
     rows = _rows(tmp_path)
-    assert [r.split(" ", 2)[:2] for r in rows] == [["PASS", "(jxs-send-sched)"], ["PASS", "(jxs-send-grant)"],
-                                                   ["PASS", "(jxs-send-live)"]], rows
-    assert "1 running jxs-send thread(s) at nice -5, EEVDF slice 300 us, SCHED_OTHER" in rows[2]
+    assert [r.split(" ", 2)[:2] for r in rows] == [["PASS", "(jxs-send-sched)"], ["PASS", "(jxs-send-live)"]], rows
+    assert "1 running jxs-send thread(s) at nice -5, EEVDF slice 300 us, SCHED_OTHER" in rows[1]
 
 
 @pytest.mark.parametrize("keys, why", [(None, "'- - -'"), ((-5, 3, 50), "'-5 3 50'"), ((0, 3, 0), "'0 3 0'"),
@@ -235,14 +251,40 @@ def test_the_file_row_fails_a_missing_or_other_value(tmp_path, keys, why):
     assert rows[0].startswith("FAIL (jxs-send-sched)") and why in rows[0], rows
 
 
-def test_a_missing_grant_fails(tmp_path):
-    rows = _rows(tmp_path, grant=False)
-    assert rows[1].startswith("FAIL (jxs-send-grant)") and "missing or differs" in rows[1], rows
+# --- issue 1637: the grant + the running OBS's RLIMIT_NICE on EVERY role ----------------------------------------
+
+def _nice_rows(tmp_path, box, **kw):
+    return _rows(tmp_path, fn="strih_obs_nice_rows", box=box, **kw)
+
+
+@pytest.mark.parametrize("box", ["strih-snv", "stream-snv", "strih-pp", "stream-pp"])
+def test_a_granted_box_with_obs_at_its_limit_passes_1637(tmp_path, box):
+    rows = _nice_rows(tmp_path, box)
+    assert [r.split(" ", 2)[:2] for r in rows] == [["PASS", "(obs-nice-grant)"], ["PASS", "(obs-nice-live)"]], rows
+    assert "nice -5" in rows[0] and "RLIMIT_NICE 25" in rows[1], rows
+
+
+@pytest.mark.parametrize("box", ["strih-snv", "stream-snv"])
+def test_a_missing_grant_fails_1637(tmp_path, box):
+    rows = _nice_rows(tmp_path, box, grant=False)
+    assert rows[0].startswith("FAIL (obs-nice-grant)") and "missing or differs" in rows[0], rows
 
 
 def test_an_unlimited_obs_limit_passes_the_live_row(tmp_path):
-    rows = _rows(tmp_path, proc=_proc(tmp_path, nice_limit="unlimited"))
-    assert rows[-1].startswith("PASS (jxs-send-live)") and not any(r.startswith("FAIL") for r in rows), rows
+    rows = _nice_rows(tmp_path, "stream-snv", proc=_proc(tmp_path, nice_limit="unlimited"))
+    assert rows[-1].startswith("PASS (obs-nice-live)") and not any(r.startswith("FAIL") for r in rows), rows
+
+
+def test_no_obs_is_a_note_for_the_limit_1637(tmp_path):
+    rows = _nice_rows(tmp_path, "stream-snv", pid="")
+    assert rows[-1].startswith("NOTE (obs-nice-live) no obs process"), rows
+
+
+def test_item_49_grades_the_obs_nice_on_every_role_1637():
+    v = (SCRIPTS / "verify-strih.sh").read_text()
+    assert v.count('strih_obs_nice_rows "$USER_HOME"') == 1
+    line = next(ln for ln in v.splitlines() if 'strih_obs_nice_rows "$USER_HOME"' in ln)
+    assert "# 49)" in line and not line.lstrip().startswith(("if", "[")), line
 
 
 def test_a_grant_with_the_right_text_but_another_mode_is_rewritten(tmp_path):
@@ -261,9 +303,10 @@ def test_the_loader_names_every_refused_link_fact_in_one_call():
     assert _bash('strih_box_jxs_link_facts_ok strih "1:7001" "none" "on" "-5" "3" "off" "p: "').returncode == 0
 
 
-def test_an_obs_started_before_the_grant_fails_the_live_row(tmp_path):
-    rows = _rows(tmp_path, proc=_proc(tmp_path, nice_limit=0))
-    assert any(r.startswith("FAIL (jxs-send-live) the running OBS (pid 555) holds RLIMIT_NICE '0', below 25")
+@pytest.mark.parametrize("box", ["strih-snv", "stream-snv"])
+def test_an_obs_started_before_the_grant_fails_the_live_row(tmp_path, box):
+    rows = _nice_rows(tmp_path, box, proc=_proc(tmp_path, nice_limit=0))
+    assert any(r.startswith("FAIL (obs-nice-live) the running OBS (pid 555) holds RLIMIT_NICE '0', below 25")
                for r in rows), rows
 
 

@@ -216,7 +216,7 @@ command -v sshpass >/dev/null 2>&1 || {
 # reclaimed (rig_lease_acquire). Its identity is this repo's apply + a per-run id.
 RIG_LEASE_REPO_NAME="camera-box-ro-units-apply"
 RIG_LEASE_OURS=""
-# issue 1450: the rig resources the apply touches (scripts/rig-lease-resources.txt) = the
+# issue 1450: the rig resources the apply touches (dcontroller rig/lease/rig-lease-resources.txt) = the
 # `<venue>-cams` atom of every box it is given, the venue read from the same strih fact file as the
 # box's log sink. A box whose venue (or its atom) cannot be read makes it `all`: never a narrower
 # claim than the boxes written to.
@@ -238,7 +238,7 @@ RIG_LEASE_DECLARED="$(ro_units_lease_resources "${NAMES[@]}")"
 # already done still get their summary). Read before EVERY box (review round 2).
 rig_refused() {
   RIG_REFUSAL=""
-  if RIG_REFUSAL="$(rig_held_reason "$RIG_LEASE_STALE_SECS" "$RIG_LEASE_OURS")"; then
+  if RIG_REFUSAL="$(rig_held_reason "$RIG_LEASE_STALE_SECS" "$RIG_LEASE_OURS" "$RIG_LEASE_DECLARED")"; then
     return 0
   fi
   RIG_REFUSAL=""

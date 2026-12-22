@@ -116,8 +116,8 @@ run (songplayer 151 is deployed since 25.9.2026; a supervisor/rig-ops step), per
 
 ## The E2E profile is opt-in + leak-guarded (`scripts/lib/cg-chain-e2e.sh`)
 
-`CG_CHAIN=1` cuts cg OBS program to the SP scene + puts SongPlayer's OWN program on it through its
-`:4456` facade + reads both programs back + THEN turns the SongPlayer burn ON + turns the cg OBS
+`CG_CHAIN=1` cuts cg OBS program to the SP scene + puts SongPlayer's OWN program on it over its
+HTTP API + reads both programs back + THEN turns the SongPlayer burn ON + turns the cg OBS
 hop burn (911015) ON + StartRecords cg OBS at `[5/8]` (no cg recording started ⇒ both burns go
 straight back OFF; issue 1302 slice 3 moved the SongPlayer burn behind the cuts, see below), runs
 ONE tail CG window
@@ -271,79 +271,38 @@ renders only while that input's `genlock_burn` is true, toggled by the existing
   `vstack:cambox/src/cg_chain_gate.rs` already expect 911015. The live proof is the next supervisor CG_CHAIN=1 run
   (911015 present on the cg recording and, inside the CG window, on strih/stream).
 
-### SongPlayer's OWN program, cut through its `:4456` facade (issue 1302 slice 3)
+### SongPlayer's OWN program, cut by source over HTTP (issue 1302 slice 3, issue 1628)
 
 Since SongPlayer 221 L4b (live 29.9.2026) SongPlayer plays what is on ITS OWN program, so a cg OBS
-cut over `:4455` no longer starts or pauses anything in SongPlayer (run 1393 was fine only because
-SongPlayer's program already was `sp-fast`). SongPlayer's obs-websocket FACADE on `:4456`
-(`sp-server/src/remote/`, the same `SetCurrentProgramScene` Companion presses) is the way in: it
-cuts SP-program to the scene's playlist FIRST (`program_switch::switch_scene`), then MIRRORS the
-same scene to cg OBS, queued and NOT awaited.
+cut over `:4455` starts or pauses nothing in SongPlayer. The way in is `POST {api}/api/v1/program/cut
+{"source":N}`. Its obs-websocket facade on `:4456` and `remote{}` of `GET /api/v1/program` are deleted
+(songplayer issue 410): never use them again.
 
-- **Order in `cg_chain_record_start`:** the cg OBS `:4455` hard cut (`cg_chain_scene.py program`,
-  unchanged, writes the `cg-program` snapshot) → `cg_chain_sp_program_select` → both read back
-  (`cg_chain_program_readback`) → the SongPlayer burn ON → the cg hop burn ON → StartRecord. cg OBS
-  is cut over `:4455` FIRST so the program change runs under its Cut transition; the facade's mirror
-  of the same scene is then a no-op (the facade serves no transition list, and its mirror uses
-  whatever transition cg OBS has).
-- **`cg_chain_sp_program_select`:** reads `GET {api}/api/v1/program` (`source` = the playlist id,
-  `remote.program_scene` = the scene name the facade answers with; parsed by the pure
-  `cg_chain_program_fields`). Unreadable = NO press (never a mutation without a snapshot).
-  "On air" is `cg_chain_sp_program_is_playlist`: the scene name AND a POSITIVE playlist source
-  (review round 1). SongPlayer's manual path (`switch_manual`) publishes the scene name with
-  source -1 ("OBS manuál"), so the name alone is never proof a playlist plays.
-  - On air: pressed anyway with NO snapshot. This is SongPlayer's re-kick
-    (`program_on_air.rs` `on_air_changes`: a press of the scene on air plays a playlist paused out of
-    band; `ProgramCore::cut` returns early on the same source), so nothing changes that a restore
-    would undo. A failed re-kick is a WARNING and returns 0 (the program IS on the scene).
-    Known residual (review round 2, accepted): a playlist the operator PAUSED out of band is left
-    PLAYING after the run. The program read shows only the scene and source, not the play state, so
-    there is nothing to snapshot. The run needs a moving chain to measure, so the re-kick stays.
-  - Otherwise it writes the `sp-program` snapshot (`{"host","port","scene","source"}`, RUN_ID-keyed)
-    and presses `cg_chain_scene.py facade-program --host <cg host> --port <CG_CHAIN_SP_FACADE_PORT,
-    4456> --scene <scene>`.
-- **The press rides obs_phase2's own client:** `_conn(host, password, port=None)` gained a port
-  argument, and `facade-program` uses `_facade_session` → `_conn(..., port)` + `_rpc`, so the
-  production-scene guard runs on the facade press too (checked in `main` BEFORE dialing). The facade
-  answers the plain obs-websocket 5 JSON handshake `_conn` speaks (no subprotocol = JSON, its
-  `negotiate_subprotocol`). Its password, when SongPlayer has one set, is
-  `CG_CHAIN_SP_FACADE_PASSWORD` (read by the helper from the environment, never an argv).
-- **Read-back:** SongPlayer's program must be a playlist on the cg scene
-  (`cg_chain_sp_program_is_playlist`) AND cg OBS's program over `:4455` (`obs_phase2.py
-  program-scene`, under `cg_chain_burn_obs_timeout`) must read the cg scene, polled for
-  `CG_CHAIN_PROGRAM_READBACK_S` (5). A mismatch is one loud WARNING naming both reads and
-  SongPlayer's source, and NO burn goes on (the SongPlayer burn is not even sent); the cg recording
-  still starts.
-- **Restore:** `cg_chain_sp_program_restore` runs in `cg_chain_after_stoprecord` and
-  `cg_chain_cleanup` AFTER the strih restore and BEFORE the cg OBS `:4455` restore (so cg OBS ends
-  exactly as its own snapshot recorded it, even when SongPlayer's queued mirror lands first).
-  - The snapshot retires (`.restored`, the cleanup pass is a no-op) ONLY once the program READS BACK
-    on it (`_cg_chain_sp_program_back`: the scene when recorded, the source when recorded, polled).
-    Review round 1: the facade answers OK even for a press it kept (its session maps
-    `Switched::Kept` to an OK reply), so the answer alone proves nothing.
-  - No snapshot = nothing; already back = no press, retired.
-  - A snapshot WITH a scene: pressed through the facade, then read back.
-  - A snapshot with no scene but a source (a scene-less playlist, or the NDI input -1): SongPlayer's
-    dashboard cut by source, `POST {api}/api/v1/program/cut {"source":N}` (the same `switch_source`
-    path; its HTTP code logged through `cg_chain_songplayer_post`), then read back on the source.
-  - Nothing on SP-program before the run (no scene, no source): nothing can put that back, a named
-    WARNING, snapshot kept.
-  - Any failed or unconfirmed restore keeps the snapshot and names the manual command. A snapshot
-    that cannot be renamed is a WARNING (`_cg_chain_retire_snapshot`), never a `set -e` abort.
-- **Residual:** if cg OBS and SongPlayer showed DIFFERENT scenes before the run (a manual cg scene
-  while SongPlayer's program was a playlist), the final cg OBS program is whichever of the queued
-  facade mirror and the `:4455` restore lands last. Normally the mirror (queued at once) lands first.
-- Code layout (review round 1 split the 1180-line lib): `scripts/lib/cg-chain-songplayer.sh` holds
-  the SongPlayer burn API, the polls and this facade section; `scripts/lib/cg-obs-burn-backstop.sh`
-  the backstop; `scripts/lib/cg-chain-e2e.sh` (the rest) sources both. The uint knobs refuse more
-  than 6 digits (a longer value wraps bash's arithmetic).
-- Tests: `tests/python/test_cg_chain_measure_1302.py` (fake curl serving the burn/health/program
-  APIs and the dashboard cut, fake `cg_chain_scene.py` that moves SongPlayer's program on a press,
-  fake `obs_phase2.py program-scene`, the real lib under `set -euo pipefail`; also the burn poll, the
-  backstop and the rig-mode EVENT sweeps with a fake `python3` that can fail one host); the helper's `facade-program` in
-  `tests/python/test_cg_chain_scene_1302.py`; the facade press's production-scene refusal in
-  `tests/python/test_scene_select_guard_clients_1380.py`; the `_conn` port in
-  `tests/python/test_obs_phase2_conn_event_subscriptions.py`.
+- **One identity, the `source`:** a playlist id, -1 = the NDI input "OBS manuál", -2 = "Blank". The
+  scene's id comes live from `GET {api}/api/v1/playlists` (`cg_chain_playlist_id`: exactly ONE active
+  playlist whose `ndi_output_name` lowercased is the scene). No such playlist = no cut, so the
+  production scene can never be cut to here.
+- **Order in `cg_chain_record_start`:** the cg OBS `:4455` hard cut (`cg_chain_scene.py program`, writes
+  the `cg-program` snapshot) → `cg_chain_sp_program_select` → both read back
+  (`cg_chain_program_readback`) → the SongPlayer burn ON → the cg hop burn ON → StartRecord.
+- **`cg_chain_sp_program_select`:** an unreadable catalog or program = NO cut (never a mutation without a
+  snapshot). Else it writes the `sp-program` snapshot (`{"source":N}`, RUN_ID-keyed) and cuts.
+  - Already on that source: cut anyway with NO snapshot (SongPlayer re-kicks a playlist paused out of
+    band). Accepted residual: a playlist the operator PAUSED is left PLAYING after the run.
+- **Read-back:** SongPlayer's `source` = the scene's id AND cg OBS's program over `:4455` = the scene,
+  polled for `CG_CHAIN_PROGRAM_READBACK_S` (5). A mismatch is one WARNING naming both reads and NO burn
+  goes on; the cg recording still starts.
+- **Restore:** `cg_chain_sp_program_restore` runs in `cg_chain_after_stoprecord` and `cg_chain_cleanup`,
+  after the strih restore and before the cg OBS `:4455` restore. The snapshot retires (`.restored`) ONLY
+  once the program READS BACK on it; an accepted cut alone proves nothing. Already back = no cut.
+  Nothing on program before the run = a WARNING, snapshot kept. A failed restore keeps the snapshot and
+  names the `curl` to run by hand; a snapshot that cannot be renamed is a WARNING, never a `set -e` abort.
+- Code: `scripts/lib/cg-chain-songplayer.sh` (the burn API, the polls, this section),
+  `scripts/lib/cg-obs-burn-backstop.sh`, `scripts/lib/cg-chain-e2e.sh` (sources both). The uint knobs
+  refuse more than 6 digits (a longer value wraps bash's arithmetic).
+- Tests: `tests/python/test_cg_chain_measure_1302.py` (fake curl serving the burn / health / program /
+  playlists / cut APIs, the real lib under `set -euo pipefail`; also the burn poll, the backstop and the
+  rig-mode EVENT sweeps).
 
 ### The cg recording is decoded IN PLACE on RESOLUME-SNV (issue 1302, the job-budget slice)
 
@@ -480,4 +439,4 @@ GOTCHA has the full ~5-site checklist.
 
 ## Router entry (moved from CLAUDE.md, issue 1552)
 
-- CG-path burn-id node role (SongPlayer 911014 chain-ORIGIN painted by songplayer#151 — never in `CAMERA_UNDER_TEST_NODES`; cg OBS 911015 HOP at `burn_geom::Corner::BottomCenterRight` via the `resolume` host-role; both tick-excluded + `all_burns`-excluded; the crate-root `vstack:cambox/src/cg_chain_gate.rs` per-hop contiguity+hold REPORT-ONLY seam that never touches the camera-chain `overall_pass`; the opt-in `CG_CHAIN=1` leak-guarded E2E profile whose cg recording is decoded IN PLACE on RESOLUME-SNV (`recording-verdict-on-resolume.sh` / `--extract-partial cg`, a bounded-grace background collect, one CG-LEG run-log line, issue 1302 job-budget slice); issue 1302 slice 3: every SongPlayer burn POST logs its HTTP code + body and is polled back on `/health` (404/409 named, never retried), SongPlayer's OWN program is cut through its `:4456` obs-websocket facade (snapshot, both programs read back, the burn only after the cuts, restored before the cg `:4455` restore), and rig-mode EVENT + the E2E pre-run sweep the cg OBS burn while obs-fleet says it is home; the GENERATED decode fixture a real cg-OBS frame must replace once songplayer#151 ships; #1301) → `.claude/rules/cg-burn-node-role.md` (auto-loads on its `paths:`)
+- CG-path burn-id node role (SongPlayer 911014 chain-ORIGIN painted by songplayer#151 — never in `CAMERA_UNDER_TEST_NODES`; cg OBS 911015 HOP at `burn_geom::Corner::BottomCenterRight` via the `resolume` host-role; both tick-excluded + `all_burns`-excluded; the crate-root `vstack:cambox/src/cg_chain_gate.rs` per-hop contiguity+hold REPORT-ONLY seam that never touches the camera-chain `overall_pass`; the opt-in `CG_CHAIN=1` leak-guarded E2E profile whose cg recording is decoded IN PLACE on RESOLUME-SNV (`recording-verdict-on-resolume.sh` / `--extract-partial cg`, a bounded-grace background collect, one CG-LEG run-log line, issue 1302 job-budget slice); issue 1302 slice 3: every SongPlayer burn POST logs its HTTP code + body and is polled back on `/health` (404/409 named, never retried), SongPlayer's OWN program is cut by source over its HTTP API (snapshot, both programs read back, the burn only after the cuts, restored before the cg `:4455` restore), and rig-mode EVENT + the E2E pre-run sweep the cg OBS burn while obs-fleet says it is home; the GENERATED decode fixture a real cg-OBS frame must replace once songplayer#151 ships; #1301) → `.claude/rules/cg-burn-node-role.md` (auto-loads on its `paths:`)

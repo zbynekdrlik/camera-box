@@ -116,6 +116,7 @@ went black; every gate read green, none read the input. Every camera that ANSWER
 
 ## Limits
 
+- camera-box is graded by its build (`X.Y.Z+g<commit>`), so a test build with a release's number FAILs too.
 - camera-box, the relay, dsync and the intercom service are graded by their INSTALLED binaries: a binary
   replaced without a restart reads as the new version. The strih service is read from the running service.
 - Not graded here: the forked OBS (version-integrity gate), the intercom hub, dtray, vstack/dstack pins.

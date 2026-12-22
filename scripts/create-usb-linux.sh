@@ -183,7 +183,7 @@ create-usb-linux.sh from a full repo checkout (its lib/ and systemd/ siblings MU
 # empty -> the prefix every partition of DEVICE starts with (cleanup_mounts globs it). Pure.
 create_usb_part_path() {
     case "$1" in
-        *nvme* | /dev/loop*) printf '%sp%s' "$1" "${2:-}" ;;
+        *nvme* | *mmcblk* | /dev/loop*) printf '%sp%s' "$1" "${2:-}" ;;
         *) printf '%s%s' "$1" "${2:-}" ;;
     esac
 }
@@ -627,6 +627,8 @@ systemctl enable ssh
 # NAME, never the driver wildcard -- a driver-wildcard match also claims a USB CDC-NCM camera
 # link (bkshading, issue 808) and gives it the box IP + a duplicate default route, making the box
 # PTP-deaf (cam1 live incident 2026-08-20). setup-device.sh STEP 2 later pins the same name: match.
+# issue 1620: a box whose only network card is a USB adapter (enx<mac>) is matched by the adapter CHIP's
+# driver, an explicit list; the camera link is cdc_ncm and stays unclaimed.
 mkdir -p /etc/netplan
 cat > /etc/netplan/01-netcfg.yaml << 'NETEOF'
 network:
@@ -636,6 +638,10 @@ network:
     all-ethernet:
       match:
         name: "enp*"
+      dhcp4: true
+    usb-ethernet:
+      match:
+        driver: ["r8152", "ax88179_178a", "asix", "aqc111", "smsc95xx", "smsc75xx"]
       dhcp4: true
 NETEOF
 
@@ -878,7 +884,9 @@ create_efi_boot_entry() {
     local _host_root_src _host_boot_disk
     _host_root_src="$(findmnt -no SOURCE / 2>/dev/null || true)"
     _host_boot_disk="$(efi_whole_disk_of "$_host_root_src")"
-    if [[ "$DEVICE" != "$_host_boot_disk" ]]; then
+    # issue 1620: a run from our own stick ON the target box writes the entry too (USB host, internal target).
+    if ! efi_entry_belongs_here "$DEVICE" "$_host_boot_disk" \
+        "$(lsblk -dno TRAN "$DEVICE" 2>/dev/null || true)" "$(lsblk -dno TRAN "$_host_boot_disk" 2>/dev/null || true)"; then
         warn "Target $DEVICE is NOT this builder's own boot disk ($_host_boot_disk, from findmnt / of $_host_root_src)"
         warn "— NOT writing a 'cam-box' NVRAM entry into THIS host's firmware (that would pollute the"
         warn "builder, e.g. dev1, and leave the target box with none). The named entry is created ON"
@@ -886,7 +894,7 @@ create_efi_boot_entry() {
         return 0
     fi
 
-    log "Creating named UEFI boot entry '$EFI_CAM_BOX_LABEL' for $DEVICE (ESP = partition 1; on-box install: target IS this host's boot disk)..."
+    log "Creating named UEFI boot entry '$EFI_CAM_BOX_LABEL' for $DEVICE (ESP = partition 1; on-box install)..."
 
     # Issue 1311: `efibootmgr -c` reporting success is NOT proof. On the M.2 migration cam1 ended up
     # with no entry at all and cam2 with a firmware-mangled VenHw(...) path that was not first. The

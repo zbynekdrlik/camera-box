@@ -61,9 +61,12 @@ def test_no_camera_is_refused():
 
 class _Panel(http.server.BaseHTTPRequestHandler):
     puts = []
+    # The shape bkshading's GET /api/cameras really serves (read on strih-snv + strih-pp 19.12.2026):
+    # the relay's last read sits under `state.params`, there is no top-level `params` (dcontroller#259).
     cameras = [
-        {"id": "cam1", "control": "ok", "tally": None, "params": {"kelvin": 5600}},
-        {"id": "cam3", "control": "ok", "tally": "pgm", "params": {"kelvin": 4300}},
+        {"id": "cam1", "control": "ok", "tally": None, "state": {"params": {"kelvin": 5600}}},
+        {"id": "cam3", "control": "ok", "tally": "pgm", "state": {"params": {"kelvin": 4300}}},
+        {"id": "cam5", "control": "no-camera-link", "tally": None, "state": {"params": {}}},
     ]
 
     def log_message(self, *a):
@@ -136,6 +139,17 @@ def test_stefan_rewrites_the_current_kelvin_and_skips_a_camera_on_program(panel)
     assert int(rep["steps"]) >= 1 and int(rep["skipped"]) >= 1 and rep["step_errors"] == "0"
 
 
+def test_every_camera_that_got_no_step_is_named_with_its_reason(panel):
+    r = subprocess.run(["bash", str(SHADING), "6", panel, "cam1", "cam3", "cam5"], capture_output=True,
+                       text=True, timeout=30)
+    assert r.returncode == 0, r.stderr
+    lines = r.stdout.splitlines()
+    assert "shading: no step on cam3: on program" in lines, r.stdout
+    assert "shading: no step on cam5: no-camera-link" in lines, r.stdout
+    assert not any(l.startswith("shading: no step on cam1") for l in lines), r.stdout
+    assert all(p == ("/api/cameras/cam1/params", {"kelvin": 5600}) for p in _Panel.puts), _Panel.puts
+
+
 def test_a_stop_before_the_end_still_reports(panel, tmp_path):
     p = subprocess.Popen(["bash", str(SHADING), "60", panel, "cam1"], stdout=subprocess.PIPE, text=True,
                          start_new_session=True)
@@ -185,7 +199,8 @@ if [ "$tool" = ssh ]; then
   shift  # the destination
   exec "$@"
 fi
-cp "$1" "${2#*:}"
+# the fake cameras share one directory: a plain cp over the program the first one runs is "Text file busy"
+cp --remove-destination "$1" "${2#*:}"
 """
 
 FAKE_PROBE = r"""#!/usr/bin/env bash

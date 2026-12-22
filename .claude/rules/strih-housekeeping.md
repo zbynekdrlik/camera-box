@@ -179,7 +179,7 @@ CPU could not carry them: CPU 1 ~86 % softirq (ksoftirqd/1 ~67 %), `time_squeeze
   FAIL row when unreadable) as the baseline gather's 5th (`BG_EXCLUDE`, the `bg_exclude` key,
   `obs_box_background_grade`'s 18th): the baseline `background` row then wants exactly the task CPU. imag
   passes nothing (unchanged).
-- **The sampler** is not in the slice: it is the operator's `--user` unit with its own `CPUAffinity=`
+- **The sampler** left strih-snv for stream-snv's E-cores (issue 1637). It is not in the slice: it is the operator's `--user` unit with its own `CPUAffinity=`
   (`strih_program_audio_cpus`). On a box with housekeeping CPUs it is the OBS mask
   (`/etc/strih-isolated-cpus.conf`, strih-snv 2-15: 14 CPUs with ~9 idle) with `Nice=10`
   (`strih_program_audio_nice`, the line rendered right under `CPUAffinity=`), so it never shares a CPU
@@ -212,6 +212,9 @@ takes a VLAN filter rule with a queue action, and every Dante flow arrives on th
     (strih-snv CPU 1); every other IRQ is placed by load over the rest (2-3), also in the idle branch;
   - the skew check re-places when the Dante IRQ is not on its CPU or another IRQ shares it, whatever the
     load numbers say (a balanced-by-load map that breaks the reservation is still wrong).
+  - **the send side (issue 1425, 22.12.2026):** `queues/tx-*/xps_cpus` = every CPU on every tx queue but queue 1 (0).
+    With no map a sender is hashed onto any tx queue at each start; the program picture on tx queue 1 put its
+    completions on the Dante CPU (one OBS start in eight). An interrupt handles BOTH directions of its queue.
   - Both NIC writes are register writes in the aq driver (no ring re-init; applied live 2.12.2026
     01:55 while the rig ran). Never `-G` (the 24.11 GOTCHA below).
 - **Refusals keep the plain placement:** one placement CPU (stream-pp), a USB NIC (no msi_irqs), fewer
@@ -403,6 +406,14 @@ the `(hk-softnet)` softnet_stat / InDroppedDma deltas) is tested with a `sleep` 
 (`SWAP_SLEEP`) that copies an "after" fixture over the file being read: the code's own sleep becomes the
 moment the counters move, with no extra env seam and no wall-clock wait. Write greedy expectations from a
 hand-run of the algorithm (ties to the lower CPU decide the light IRQs).
+
+## The periodic IRQ check is parked while the output counts (issue 1629)
+
+On 19.12.2026 the 5-min check moved two IRQs under 168780 pkt/s and Dante lost packets for 0.7 s. So
+`scripts/lib/irq-check-park.sh` runs the check once and stops its timer at the `rig-mode.sh event` switch and
+before the E2E's StartRecord; `rig-mode.sh test` and the E2E cleanup start it again and read it back. The
+timer stays enabled: a box rebooted in EVENT mode checks again until the next switch. PP has no mode switch:
+source the lib and call `irq_check_park` / `irq_check_rearm` with the two PP addresses.
 
 ## Router entry (moved from CLAUDE.md, issue 1552)
 

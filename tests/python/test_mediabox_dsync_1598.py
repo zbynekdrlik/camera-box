@@ -239,10 +239,15 @@ else: shutil.copy(st + "/release-dsync", sys.argv[sys.argv.index("-o") + 1])
 '''
 _HWCLOCK = r'''#!/bin/bash
 echo "hwclock $*" >> "$FAKE_STATE/log"
-date +%s > "$FAKE_ROOT/sys/class/rtc/rtc0/since_epoch"
+echo 0 > "$FAKE_STATE/rtc-off"
 printf '0.0 0 0.0\n0\nUTC\n' > "$FAKE_ROOT/etc/adjtime"
 '''
-TOOLS = ("mktemp rm cat readlink sha256sum chmod install mkdir mv cmp tr grep sed sleep head tail awk cut date "
+# since_epoch of a clock that RUNS: the fixture's offset from now (a standing file read seconds "off" on a loaded machine)
+_CAT = r'''#!/bin/bash
+[[ "$1" = */rtc0/since_epoch ]] && { read -r off < "$FAKE_STATE/rtc-off"; echo $(($(/bin/date +%s) + off)); exit; }
+exec /bin/cat "$@"
+'''
+TOOLS = ("mktemp rm readlink sha256sum chmod install mkdir mv cmp tr grep sed sleep head tail awk cut date "
          "dirname touch tee").split()
 MOVED = ("/usr/local/bin/dsync", "/usr/local/bin/dantesync", "/etc/dsync", "/etc/systemd/system/", "/etc/adjtime",
          "/etc/os-release", "/sys/class/")
@@ -279,6 +284,7 @@ class FakeBox:
         self._put("ip", '#!/bin/bash\ncat "$FAKE_STATE/addrs"\n')
         self._put("getent", '#!/bin/bash\n[ -z "${FAKE_NO_DNS:-}" ] && echo "10.77.9.10 STREAM $3"\n')
         self._put("hwclock", _HWCLOCK)
+        self._put("cat", _CAT)
         for name, body in (("systemctl", _SYSTEMCTL), ("dpkg", _DPKG), ("apt-get", _APT), ("curl", _CURL)):
             self._put(name, f"#!{sys.executable}\n{body}")
         (self.stub / "python3").symlink_to(sys.executable)
@@ -296,7 +302,7 @@ class FakeBox:
         (self.state / "log").write_text("")
 
     def rtc(self, off):
-        (self.root / "sys/class/rtc/rtc0/since_epoch").write_text(f"{int(time.time()) + off}\n")
+        (self.state / "rtc-off").write_text(f"{off}\n")
 
     def statuses(self, seq):
         for i, s in enumerate(seq):

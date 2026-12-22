@@ -1,0 +1,14 @@
+# scripts/rig-live.pin -- the rig lease client (issue 1599, dcontroller#293): dcontroller's release tag and
+# the sha256 of every file camera-box sources or runs from it. scripts/lib/rig-lease.sh copies these files
+# from /opt/rig-live/<tag> into this account's own cache, checks each one and only then sources the copy.
+# A bump is a reviewed commit: scripts/rig-live-pin.sh <tag> rewrites this file from the tag on GitHub.
+tag v0.1.202
+d3914ed4fe0ffdc0cf90a66e704347c13fadd5f646eb4fdadae59de87c8b8dc7  lib/rig-lease.sh
+90f433f08d33c25d6b2d31455933d0402feedc825016f853ed8b7d8c57a0f560  lease/rig_lease_holders.py
+8eb502ba62ba79db78413835ed729ba4bf816d3a52b4349ff4060d5d48aed12c  lease/rig_lease_queue.py
+8afa73a3afad84199a9cffbc7f4343fb41b5202ae021f6778fa1fdf7cc1b2a12  lease/rig_lease_refresh.py
+4ecacf2d3bd42c0915e165357a3b60cea8f1ab0116c91327b5e5d61f0f7e4d85  lease/rig_lease_resources.py
+8f1fa61dbed338cedf1576593c72534073ebd3aca15c4eafeec1acbe42256a94  lease/rig_lease_sidecar.py
+1b860261c679e1043fc5a6e27f53fa8afb580acfd2ad487e384e654b726cb531  lease/rig_lease_state.py
+e4051036bb01cbb79637733e8ad7976f8ba4c3483534c60a48ff5ac600d1e523  lease/rig_lease_trust.py
+4c9a0fce0adfc28392ac8c3f86ad9e6b7dbcb9699f4534dc4a55927febbaad2a  lease/rig-lease-resources.txt

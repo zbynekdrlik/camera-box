@@ -332,3 +332,15 @@ def test_the_release_attaches_the_three_assets_and_fails_on_a_missing_one():
     assert {f"artifacts/{name}" for name in ASSETS} <= set(publish["files"].split())
     assert publish["fail_on_unmatched_files"] is True
     assert "continue-on-error" not in RELEASE.read_text(encoding="utf-8")
+
+
+def test_a_file_the_consumer_reads_itself_joins_the_bundle():
+    # dcontroller issue 259: its version gate reads the camera pin, which no bundled helper names
+    row = extra(mh.BOUNDARY, "also | scripts/x-release.pin | dcontroller | its version gate reads it\n")
+    files = {**SMALL, **row, "scripts/x-release.pin": "TAG=v1\n"}
+    assert any("add scripts/x-release.pin" in p for p in problems_of(files))
+    assert any("the also file scripts/x-release.pin does not exist" in p for p in problems_of({**SMALL, **row}))
+
+
+def test_the_camera_pin_is_in_the_bundle():
+    assert "scripts/capture-release.pin" in mh.parse_list((REPO / mh.LIST).read_text())

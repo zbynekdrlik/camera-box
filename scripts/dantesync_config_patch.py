@@ -25,7 +25,9 @@ a text PowerShell program the supervisor pastes into the win-resolume MCP Shell 
 from __future__ import annotations
 
 import argparse
+import ipaddress
 import json
+import re
 import sys
 
 
@@ -40,7 +42,22 @@ def _nsm_fingerprint(cfg):
     return json.dumps(cfg["ntp_server_mode"], sort_keys=True)
 
 
-def patch_config(text, ntp_server=None, legacy_phase_slew=False):
+def _machine_block(machine):
+    """The `machine` block of (NAME, [ADDRESS, ...]); dsync refuses a bad one with health `warn`."""
+    name, addresses = machine
+    if not re.fullmatch(r"[a-z0-9]+(-[a-z0-9]+)*", name or ""):
+        raise ConfigPatchError(f"machine name {name!r} is not a rig name (<role>-<venue>)")
+    if not addresses:
+        raise ConfigPatchError("machine needs at least one address")
+    for address in addresses:
+        try:
+            ipaddress.IPv4Address(address)
+        except ValueError as exc:
+            raise ConfigPatchError(f"machine address {address!r} is not an IPv4 address") from exc
+    return {"name": name, "addresses": list(addresses)}
+
+
+def patch_config(text, ntp_server=None, legacy_phase_slew=False, machine=None):
     """Return TEXT (a dantesync config.json) with the clock policy set, preserving every other key +
     order, optionally repointing ntp_server, and NEVER touching ntp_server_mode.
 
@@ -88,6 +105,10 @@ def patch_config(text, ntp_server=None, legacy_phase_slew=False):
         if not isinstance(ntp_server, str) or not ntp_server.strip():
             raise ConfigPatchError("ntp_server must be a non-empty string")
         cfg["ntp_server"] = ntp_server
+
+    # Optional rig name of a PC (dsync 1.35.27; a media box has /etc/mediabox/machine.json instead).
+    if machine is not None:
+        cfg["machine"] = _machine_block(machine)
 
     # Hard invariant: ntp_server_mode is byte-identical before and after (never two masters).
     if _nsm_fingerprint(cfg) != nsm_before:
@@ -168,6 +189,12 @@ def _main(argv=None):
         help="repoint ntp_server to this value (default: leave the existing value unchanged)",
     )
     ap.add_argument(
+        "--machine",
+        default=None,
+        metavar="NAME=IP[,IP...]",
+        help="write the PC's rig name and its addresses (default: leave them unchanged)",
+    )
+    ap.add_argument(
         "--config-path",
         default=r"C:\ProgramData\dsync\config.json",
         help="the on-box config.json path baked into the --emit-apply program",
@@ -176,10 +203,14 @@ def _main(argv=None):
     ap.add_argument("--status-port", type=int, default=8898, help="the :PORT/status read-back port")
     args = ap.parse_args(argv)
 
+    machine = None
+    if args.machine is not None:
+        name, _, addresses = args.machine.partition("=")
+        machine = (name, [a for a in addresses.split(",") if a])
     text = sys.stdin.read()
     try:
         patched = patch_config(text, ntp_server=args.ntp_server,
-                               legacy_phase_slew=args.legacy_phase_slew)
+                               legacy_phase_slew=args.legacy_phase_slew, machine=machine)
     except ConfigPatchError as exc:
         print(f"dantesync_config_patch: {exc}", file=sys.stderr)
         return 1

@@ -39,6 +39,18 @@ efi_whole_disk_of() {
     esac
 }
 
+# efi_entry_belongs_here <target-disk> <host-boot-disk> <target-transport> <host-transport> -> exit 0 iff the
+# target box is THIS host: the target is the disk the host booted from, or the host runs from USB (our install
+# stick) and the target is an internal disk (issue 1620). Transports are `lsblk -dno TRAN`; an older lsblk
+# names none for eMMC, any other unknown target is not guessed. Pure predicate.
+efi_entry_belongs_here() {
+    local target="$1" host="$2" target_tran="$3" host_tran="$4"
+    [ "$target" != "$host" ] || return 0
+    [ "$host_tran" = usb ] || return 1
+    case "$target" in *mmcblk*) return 0 ;; esac
+    [ -n "$target_tran" ] && [ "$target_tran" != usb ]
+}
+
 # efi_cam_box_bootnums <efibootmgr-output> -> the boot number(s) (e.g. 0003) whose label is exactly
 # `cam-box`, one per line. Empty output = no such entry. (Mirrors the awk in create-usb's original
 # create_efi_boot_entry: the label is the SECOND whitespace field of a `Boot<hex>[*]` line.)

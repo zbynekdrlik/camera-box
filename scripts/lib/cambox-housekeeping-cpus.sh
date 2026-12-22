@@ -57,6 +57,10 @@ CAMBOX_HK_DROPIN="${CAMBOX_HK_DROPIN:-/etc/systemd/system.conf.d/60-camera-box-h
 # onto the reserved core, every other device IRQ off it). setup-device's base unit never carried it
 # (only the build-image unit did), so the split never ran on the fleet (live 15.10.2026).
 CAMBOX_HK_IRQ_DROPIN="${CAMBOX_HK_IRQ_DROPIN:-/etc/systemd/system/vcapture.service.d/irq-affinity.conf}"
+# issue 1639: the CPUs of the kernel's unbound workers. uvcvideo copies the card's pictures in them; behind
+# dsync, the painter or the encoder on CPUs 0-1 a USB request goes back late and the card re-times its picture
+# (cam2: 74 re-timings an hour, 38 with the workers on the capture-IRQ core).
+CAMBOX_HK_WQ="${CAMBOX_HK_WQ:-/sys/devices/virtual/workqueue/cpumask}"
 
 # cambox_hk_cpulist_expand LIST -> the cpus of a kernel cpulist ("0-2,5") one per line, sorted,
 # unique. Anything that is not a cpulist prints nothing and returns 1.
@@ -211,6 +215,8 @@ cambox_hk_irq_dropin_content() {
 # ReadOnlyPaths=/ would make /proc/irq read-only).
 [Service]
 ExecStartPre=-+/usr/local/bin/vcapture --setup-irq-affinity
+# issue 1639: the kernel's unbound workers (they copy the USB card's pictures) on the capture-IRQ core
+ExecStartPre=-+/bin/sh -c 'grep -qx 3 /sys/devices/system/cpu/isolated && echo 4 >/sys/devices/virtual/workqueue/cpumask'
 EOF
 }
 
@@ -280,6 +286,7 @@ if [ -z "$_hk_pre" ]; then echo "IRQ_DROPIN=0"
 elif printf '%s\n' "$_hk_pre" | grep -q 'flags=[^;]*privileged'; then echo "IRQ_DROPIN=1"
 else case "$_hk_rwp" in *" /proc/irq "* | *" /proc "*) echo "IRQ_DROPIN=1" ;; *) echo "IRQ_DROPIN=2" ;; esac; fi
 echo "DEFAULT_AFF=$(cat /proc/irq/default_smp_affinity 2>/dev/null)"
+echo "WQ_MASK=$(cat /sys/devices/virtual/workqueue/cpumask 2>/dev/null)"
 _hk_i0="$(cat /proc/interrupts 2>/dev/null)"
 sleep "${_hk_sample:-2}"
 _hk_i1="$(cat /proc/interrupts 2>/dev/null)"
@@ -317,7 +324,7 @@ REMOTE
 #   - PID 1's running mask equals the housekeeping set (the drop-in applies at boot, the apply program sets a live box).
 cambox_hk_verdict() {
   local block="${1:-}" line online="" iso="" rt="" nl_ok="" irqs="" irq_dropin="" pid1="" present="" done="" body="" nl=$'\n'
-  local sample_done="" default_aff="" have_default=0 hk why want got have fails="" fix irq_fail=""
+  local sample_done="" default_aff="" have_default=0 wq_mask="" hk why want got have fails="" fix irq_fail=""
   while IFS= read -r line; do
     case "$line" in
       ONLINE=*) online="${line#*=}" ;;
@@ -331,6 +338,7 @@ cambox_hk_verdict() {
       IRQ_DROPIN=*) irq_dropin="${line#*=}" ;;
       IRQ_SAMPLE_DONE=1) sample_done=1 ;;
       DEFAULT_AFF=*) default_aff="${line#*=}" have_default=1 ;;
+      WQ_MASK=*) wq_mask="${line#*=}" ;;
       GATHER_DONE=1) done=1 ;;
     esac
   done <<<"$block"
@@ -379,6 +387,10 @@ cambox_hk_verdict() {
   local -a _hk_dl=()
   reserved="$(cambox_hk_reserved_core "$online" "$iso" "$rt" 2>/dev/null)" || reserved=""
   if [ -n "$reserved" ]; then
+    # issue 1639; one hex group is enough: a camera has 4 cpus
+    if [[ ! "$wq_mask" =~ ^[0-9a-fA-F]{1,8}$ ]] || [ "$((16#$wq_mask))" != "$((1 << reserved))" ]; then
+      fails="${fails}FAIL: the unbound kernel workers may run on cpu mask '${wq_mask}', not on the capture-IRQ core ${reserved} alone -- the capture card's USB copies wait behind other work (issue 1639); ${fix}${nl}"
+    fi
     if [ "$sample_done" != 1 ]; then
       fails="${fails}FAIL: the 2 s interrupt sample could not be read (no IRQ_SAMPLE_DONE) -- cannot certify the reserved capture-IRQ core ${reserved}${nl}"
     fi
@@ -428,6 +440,7 @@ PROG
   printf '_hk_sys=%q\n' "${CAMBOX_HK_SYS:-/sys/devices/system/cpu}"
   printf '_hk_proc=%q\n' "${CAMBOX_HK_PROC:-/proc}"
   printf '_hk_irqd=%q\n' "$CAMBOX_HK_IRQ_DROPIN"
+  printf '_hk_wq=%q\n' "$CAMBOX_HK_WQ"
   printf '_hk_irqbody=%q\n' "$(cambox_hk_irq_dropin_content)"
   printf '%s\n' "$(declare -f ro_root_mount_mode cambox_hk_cpulist_expand cambox_hk_reserved_core cambox_hk_cpus cambox_hk_kernel_rt cambox_hk_dropin_content)"
   cat <<'PROG'
@@ -520,6 +533,17 @@ if [ "$(_hk_pid1)" = "$_hk_want" ]; then
 else
   echo "FAIL: [issue 1367] PID 1 runs on cpus ${_hk_now:-<unreadable>}, not $_hk_set, on $_hk_box" >&2
   _hk_rc=1
+fi
+# --- 4. issue 1639: the unbound kernel workers on the capture-IRQ core now; the drop-in repeats it at every start ---
+if [ -e "$_hk_wq" ]; then
+  _hk_core="$(cambox_hk_reserved_core "$(cat "$_hk_sys/online")" "$(cat "$_hk_sys/isolated")" "$(cambox_hk_kernel_rt)")"
+  printf '%x\n' "$((1 << _hk_core))" >"$_hk_wq" || true
+  if [ "$((16#$(cat "$_hk_wq")))" = "$((1 << _hk_core))" ]; then
+    echo "OK ($_hk_box): unbound kernel workers on cpu $_hk_core (issue 1639)"
+  else
+    echo "FAIL: [issue 1639] $_hk_wq reads $(cat "$_hk_wq"), not cpu $_hk_core alone, on $_hk_box" >&2
+    _hk_rc=1
+  fi
 fi
 return "$_hk_rc"
 }

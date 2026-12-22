@@ -39,7 +39,7 @@ BOUNDARY = "scripts/mediabox-helpers-boundary.txt"
 BUNDLE = "mediabox-helpers.tar.gz"
 MANIFEST = "mediabox-helpers.manifest.json"
 INNER_MANIFEST = "MEDIABOX-HELPERS.json"
-ROW_FIELDS = {"box": 2, "outside": 4, "built": 4, "checkout": 3, "login": 3}
+ROW_FIELDS = {"box": 2, "also": 4, "outside": 4, "built": 4, "checkout": 3, "login": 3}
 # a credential by its shape; never allowed, no row excuses it
 SECRET_SHAPES = re.compile(
     r"-----BEGIN [A-Z ]*PRIVATE KEY-----\s*\n\s*[A-Za-z0-9+/=]{16}|\bgh[pousr]_[A-Za-z0-9]{30,}|\bgithub_pat_\w{30,}"
@@ -116,7 +116,8 @@ class Bundle:
         globs = [pattern for pattern, in self.rows["box"]]
         box = self.closure(p for p in entries if any(fnmatch.fnmatchcase(p, g) for g in globs))
         rig = self.closure(p for p in entries if p not in box) - box
-        return sorted(self.closure({hit for p in rig for hit in self.refs(p) if hit in box}))
+        also = {path for path, _, _ in self.rows["also"] if path in self.tree.paths}
+        return sorted(self.closure({hit for p in rig for hit in self.refs(p) if hit in box} | also))
 
     def needed_by(self, outside):
         return sorted(p for p in self.listed if p in self.tree.paths and outside in self.refs(p))
@@ -163,6 +164,9 @@ class Bundle:
         for path in sorted(self.outside):
             if path not in self.tree.paths:
                 out.append(f"{BOUNDARY}: the outside file {path} does not exist")
+        for path, _, _ in self.rows["also"]:
+            if path not in self.tree.paths:
+                out.append(f"{BOUNDARY}: the also file {path} does not exist")
         return out + self._secret_problems(present)
 
     def _secret_problems(self, present):

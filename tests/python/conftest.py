@@ -52,12 +52,3 @@ def _separate_layout_1569(request):
     if request.node.get_closest_marker("separate_layout"):
         from rig_layout_tree_1569 import use_separate_layout
         use_separate_layout(request.module, request.getfixturevalue("monkeypatch"))
-
-
-# issue 1580: the lease refuses restreamer outside its night window, judged by the wall clock. The lease tests
-# use restreamer as THE foreign holder at any hour, so only the window's own test keeps the shipped table.
-@pytest.fixture(autouse=True)
-def _no_rig_window_1580(request, monkeypatch):
-    mod = sys.modules.get("rig_lease_booking")
-    if mod is not None and request.module.__name__ != "test_rig_lease_window_1580":
-        monkeypatch.setattr(mod, "WINDOWS", {}, raising=False)

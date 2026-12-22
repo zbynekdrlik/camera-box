@@ -253,3 +253,27 @@ def test_the_lib_is_passive():
     code = "\n".join(ln for ln in text.splitlines() if not ln.lstrip().startswith("#"))
     for banned in ("ssh", "obs_phase2", "4455", "websocket"):
         assert banned not in code, banned
+
+
+# --- issue 1565: free space on the recordings volume, from the same :8899 server ------------------------------
+
+def test_the_free_space_facet_reads_both_boxes_and_an_unread_one_is_null():
+    class Stats(BaseHTTPRequestHandler):
+        def do_GET(self):  # noqa: N802
+            body = b'{"total_bytes": 1, "file_count": 1, "oldest_mtime": 1.0, "free_bytes": 110107213824}'
+            self.send_response(200 if self.path == "/record-dir-stats.json" else 404)
+            self.end_headers()
+            self.wfile.write(body if self.path == "/record-dir-stats.json" else b"")
+
+        def log_message(self, *a):
+            pass
+
+    srv = HTTPServer(("127.0.0.1", 0), Stats)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        r = _lib('event_recording_space_json strih 127.0.0.1 gone 192.0.2.1\n', port=str(srv.server_port))
+    finally:
+        srv.shutdown()
+        srv.server_close()
+    assert r.returncode == 0, r.stderr
+    assert json.loads(r.stdout) == {"strih": 110107213824, "gone": None}

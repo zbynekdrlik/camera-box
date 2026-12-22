@@ -251,6 +251,9 @@ RIG_MODE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # rc recorded and folded into the exit. Source-only lib, no side effects at source time.
 # shellcheck source=scripts/lib/jxs-mapping-enforce.sh
 . "$RIG_MODE_DIR/lib/jxs-mapping-enforce.sh"
+# issue 1629: the OBS boxes' periodic NIC-IRQ check, parked in EVENT mode.
+# shellcheck source=scripts/lib/irq-check-park.sh
+. "$RIG_MODE_DIR/lib/irq-check-park.sh"
 # issue 1387 slice 1b: the measured strih/stream inputs (NDI or JPEG XS) resolved from the box facts.
 # Source-only lib; the one resolve call sits after the pinned constants below.
 # shellcheck source=scripts/lib/program-inputs.sh
@@ -1445,8 +1448,8 @@ do_test() {
   fi
   bkshading_relay_mode_warn_continue test "$_relay_rc"
   echo
-  echo "[program-audio] issue 1404: start the stream program-audio sampler on the Linux strih (the test-stream YouTube guard, :8891):"
-  program_audio_mode_apply test "$STRIH_IP"
+  echo "[program-audio] issue 1404: start the stream program-audio sampler on stream-snv (the test-stream YouTube guard, :8891):"
+  program_audio_mode_apply test "$STREAM_IP"
   echo
   echo "[cam2 ${PAINTER_IP}] #725 resolve the QPSK audio-marker device from cam2's LIVE aplay -l (never trust the hardcoded default):"
   local resolved_marker_device
@@ -1499,6 +1502,9 @@ do_test() {
   echo
   echo "[obs] #985: PARK stream's PROGRAM on the development scene (never on a measurement-only scene):"
   park_stream_program_dev
+  echo
+  echo "[obs] issue 1629: start the periodic NIC-IRQ check on strih + stream again:"
+  irq_check_rearm "$STRIH_IP" "$STREAM_IP" || true   # the named WARNING is above; no test needs the timer
   echo
   print_genlock_relaunch_note test
   echo
@@ -1766,6 +1772,11 @@ event_mode_assert() {
   so_json="$(event_stream_output_json "$here" strih "$STRIH_IP" stream "$STREAM_IP")" || so_json="{}"
   echo "    [stream-output] $so_json"
 
+  # --- issue 1565: room for the next service's recording, from the same server ---------------------
+  local space_json
+  space_json="$(event_recording_space_json strih "$STRIH_IP" stream "$STREAM_IP")" || space_json="{}"
+  echo "    [recording-space] $space_json"
+
   # --- assemble the facts JSON + decide -------------------------------------------------------
   jq -n \
     --argjson fleet_paint_process_counts "$paint_json" \
@@ -1780,6 +1791,7 @@ event_mode_assert() {
     --argjson artifacts_existing "$artifacts_json" \
     --argjson jxs_windows "$jxs_json" \
     --argjson stream_output "$so_json" \
+    --argjson recording_space "$space_json" \
     --arg latency_detail "$latency_detail" \
     '{
       fleet_paint_process_counts: $fleet_paint_process_counts,
@@ -1794,6 +1806,7 @@ event_mode_assert() {
       artifacts_existing: $artifacts_existing,
       jxs_windows: $jxs_windows,
       stream_output: $stream_output,
+      recording_space: $recording_space,
       details: {latency_calibrated: $latency_detail}
     }' > "$facts_json"
 
@@ -1868,8 +1881,8 @@ do_event() {
   bkshading_relay_mode_apply event "$CAM_PW" "${RIG_SOURCE_BOX}=$RIG_SOURCE_IP" "cam2=$PAINTER_IP" || _relay_rc=$?
   bkshading_relay_mode_warn_continue event "$_relay_rc"
   echo
-  echo "[program-audio] issue 1404: stop the stream program-audio sampler on the Linux strih (EVENT: it stays down, across a reboot too):"
-  program_audio_mode_apply event "$STRIH_IP"
+  echo "[program-audio] issue 1404: stop the stream program-audio sampler on stream-snv (EVENT: it stays down, across a reboot too):"
+  program_audio_mode_apply event "$STREAM_IP"
   echo
   # #721 (live 2026-08-16): the painter stop + the ledger sweep above leave every painter dead, but
   # the marker CSV they wrote (/run/rig-qpsk-markers.csv, root-owned on tmpfs) SURVIVES -- and item 8
@@ -1906,6 +1919,10 @@ do_event() {
   local _jxsmap_rc=0
   jxs_mapping_enforce event "$STRIH_IP" "$OBS_WS_PASSWORD" || _jxsmap_rc=$?
   echo
+  echo "[obs] issue 1629: run the periodic NIC-IRQ check once on strih + stream, then park its timer:"
+  local _irq_rc=0
+  irq_check_park "$STRIH_IP" "$STREAM_IP" || _irq_rc=$?
+  echo
   print_genlock_relaunch_note event
   echo
   echo "ACHIEVED (cam side): cam2 painter stopped, camera-box active + unconditional HDMI preview restored."
@@ -1922,6 +1939,7 @@ do_event() {
   [ "$_burn_rc" -eq 0 ] || _obs_failed="${_obs_failed:+$_obs_failed, }vypnutie meracích QR (burn)"
   [ "$_ndimap_rc" -eq 0 ] || _obs_failed="${_obs_failed:+$_obs_failed, }nastavenie NDI kamier na strihu"
   [ "$_jxsmap_rc" -eq 0 ] || _obs_failed="${_obs_failed:+$_obs_failed, }nastavenie JPEG XS kamier na strihu"
+  [ "$_irq_rc" -eq 0 ] || _obs_failed="${_obs_failed:+$_obs_failed, }odloženie pravidelnej kontroly sieťovky"
   [ -z "$_obs_failed" ] || event_mode_discord_note_add "${EVENT_ASSERT_DISCORD_MSG_PATH:-}" "⚠️ Prepnutie do EVENT: na OBS boxoch sa nepodarilo: ${_obs_failed}. Niektorý OBS box (strih, stream alebo imag) asi nebol dosiahnuteľný. Ostatné kroky prepnutia prebehli, výsledok kontroly je nižšie. Napíš Claudovi, nech to skontroluje." top
   echo "=================================================================================="
   echo
@@ -1934,7 +1952,7 @@ do_event() {
   # #868: fold the recorded cam-side restore failure (and, issue 1407, the relay step's; issue 1410,
   # the stray-recording guard's, the burn clear's and the mapping enforce's) into the final verdict —
   # deferring them past the burn-clear must never SWALLOW them. Every failure gets its own RESULT line.
-  if [ "$EVENT_ASSERT_PASS" -eq 0 ] && [ "${_cam_restore_rc:-0}" -eq 0 ] && [ "${_relay_rc:-0}" -eq 0 ] && [ "${_stray_rc:-0}" -eq 0 ] && [ "${_burn_rc:-0}" -eq 0 ] && [ "${_ndimap_rc:-0}" -eq 0 ] && [ "${_jxsmap_rc:-0}" -eq 0 ]; then
+  if [ "$EVENT_ASSERT_PASS" -eq 0 ] && [ "${_cam_restore_rc:-0}" -eq 0 ] && [ "${_relay_rc:-0}" -eq 0 ] && [ "${_stray_rc:-0}" -eq 0 ] && [ "${_burn_rc:-0}" -eq 0 ] && [ "${_ndimap_rc:-0}" -eq 0 ] && [ "${_jxsmap_rc:-0}" -eq 0 ] && [ "${_irq_rc:-0}" -eq 0 ]; then
     echo "RESULT: EVENT mode — cam side PASS, burns OFF, #722 CONTRACT CONFIRMED clean for broadcast."
     exit 0
   fi
@@ -1949,6 +1967,9 @@ do_event() {
   fi
   if [ "${_jxsmap_rc:-0}" -ne 0 ]; then
     echo "RESULT: EVENT mode — strih JPEG XS camera mapping enforce FAILED (issue 1387, rc=${_jxsmap_rc}). The strih JPEG XS inputs were not verified on their declared cameras — see the [strih jxs-map] lines above." >&2
+  fi
+  if [ "${_irq_rc:-0}" -ne 0 ]; then
+    echo "RESULT: EVENT mode — the periodic NIC-IRQ check was NOT parked on every OBS box (issue 1629) — it may move an IRQ during the event, see the WARNING lines above." >&2
   fi
   bkshading_relay_mode_result event "${_relay_rc:-0}"
   if [ "${_cam_restore_rc:-0}" -ne 0 ]; then

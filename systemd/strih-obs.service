@@ -6,6 +6,8 @@ Wants=graphical-session.target
 
 [Service]
 Type=simple
+# issue 1640: approved on the Dante leg (dstack issue 629); no core or limit hangs on the slice.
+Slice=dleg.slice
 # The strih-snv OBS launcher (sibling of imag-obs-start.sh / imag-obs-stop.sh) starts OBS with the
 # strih-snv profile + scene collection. It is installed by setup-strih.sh; the launcher itself is
 # the first follow-up (a bespoke start/stop pair like scripts/imag-obs-start.sh, issue 882).

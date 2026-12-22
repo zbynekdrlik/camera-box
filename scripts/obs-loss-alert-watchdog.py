@@ -45,7 +45,6 @@ import subprocess
 import sys
 import tempfile
 import time
-import datetime as _dt
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -55,7 +54,6 @@ _SCRIPTS = Path(__file__).resolve().parent
 sys.path.insert(0, str(_SCRIPTS))
 import obs_loss_decision as dec  # noqa: E402
 import obs_onair_change as onair  # noqa: E402
-import rig_lease_state  # noqa: E402
 
 PORT = 8899
 PATH = "/video-connections.json"
@@ -254,9 +252,11 @@ def own_activity(box: str, venue: str, prev, now: float, snv: tuple) -> bool:
     """Do WE drive BOX now (or did an EVENT switch since its previous read)?"""
     if venue == "snv" and (snv[0] or snv[1] > (prev["read_at"] if prev else now)):
         return True
-    lease_dir = os.environ.get("RIG_LEASE_DIR") or "/var/lib/rig-lease/lock"
-    view = rig_lease_state.lease_view(lease_dir, _dt.datetime.now(_dt.timezone.utc), scope=box)
-    return bool(view["held"]) and not view["stale"]
+    # a name that is no lease atom (rc 2) asks for the whole rig
+    out = _bash('. "$1/rig-lease.sh" || exit 1; rc=0; rig_lease_atom_holder "$2" >/dev/null 2>&1 || rc=$?; '
+                'if [ "$rc" = 2 ]; then rc=0; rig_lease_atom_holder all >/dev/null || rc=$?; fi; echo "rc=$rc"',
+                OWN_TIMEOUT_S, box)
+    return (out or "").strip() == "rc=0"
 
 
 def production(venue: str) -> str:

@@ -59,10 +59,10 @@ SRK_GUARD="$(dirname "${BASH_SOURCE[0]}")/strih_recordings_guard.py"
 # = RR_PRODUCTION_SIZE_FLOOR_BYTES of strih-recordings-retention.sh (1 GiB, issue 1276; a test pins them equal).
 SRK_FLOOR_BYTES=1073741824
 # THE RULE (ROZHODNUTE 29.11.2026). A service window is <weekday, 1 = Monday> [<from> <to>) as HHMMSS of
-# the START time in the name: Sunday 07-14 h, Wednesday 15-21 h. A date is a SERVICE DAY when one chain
+# the START time in the name: Sunday 07-14 h, Wednesday and Thursday 15-21 h. A date is a SERVICE DAY when one chain
 # that started in that day's window has at least SRK_SERVICE_DAY_BYTES (10 GB, decimal) and lasts at least
 # SRK_CHAIN_MIN_S, from the start of its first part to the end of its last one.
-SRK_SERVICE_WINDOWS=("7 070000 140000" "3 150000 210000")
+SRK_SERVICE_WINDOWS=("7 070000 140000" "3 150000 210000" "4 150000 210000")
 SRK_SERVICE_DAY_BYTES=10000000000
 SRK_CHAIN_MIN_S=4500        # 75 min
 SRK_CHAIN_GAP_S=120         # a part joins when it starts at most this long after the end of the one before
@@ -449,7 +449,7 @@ srk_gate_service() {
     out="$(srk_local "$at")" || { SRK_WHY="the local time cannot be read"; return 1; }
     hms="${out#* }"
     if srk_in_service_window "${out%% *}" "${hms//-/}"; then
-      SRK_WHY="it is in a service window, or less than ${SRK_WINDOW_MARGIN_S} s before one (Sunday 07:00-14:00, Wednesday 15:00-21:00)"
+      SRK_WHY="it is in a service window, or less than ${SRK_WINDOW_MARGIN_S} s before one (Sunday 07:00-14:00, Wednesday and Thursday 15:00-21:00)"
       return 3
     fi
   done

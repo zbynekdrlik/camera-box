@@ -18,7 +18,6 @@ A REAL ThreadingHTTPServer on an ephemeral 127.0.0.1 port, never a mock.
 from __future__ import annotations
 
 import http.client
-import importlib.util
 import json
 import os
 import pathlib
@@ -46,13 +45,6 @@ import program_audio_sampler as pas  # noqa: E402
 import rig_serve_files as rsf  # noqa: E402
 from qpsk_guard_shim_1404 import build_shim  # noqa: E402
 from test_program_audio_capture_1404 import _MainRx  # noqa: E402
-
-
-def _load_lease_server():
-    spec = importlib.util.spec_from_file_location("rig_lease_server_http_1404", _SCRIPTS / "rig-lease-server.py")
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
 
 
 @pytest.fixture(scope="session")
@@ -195,17 +187,6 @@ def test_the_server_header_names_the_sampler_and_hides_the_python_version(tmp_pa
         _status, headers, _body = h.request("GET", "/healthz")
     assert headers["Server"].startswith("program-audio-sampler/1404")
     assert "Python" not in headers["Server"]
-
-
-def test_one_response_code_for_both_servers():
-    """The sampler's endpoint and the dev1 lease server share ONE read-only handler base, so the
-    response framing (headers, HEAD, the query string, a client that hangs up) cannot drift."""
-    srv = _load_lease_server()
-    assert issubclass(pah.ProgramAudioHandler, rsf.ReadOnlyHandler)
-    assert issubclass(srv.RigLeaseHandler, rsf.ReadOnlyHandler)
-    for name in ("_send", "_request_path", "do_GET", "do_HEAD"):
-        assert name not in vars(pah.ProgramAudioHandler), name
-        assert name not in vars(srv.RigLeaseHandler), name
 
 
 # ---------------------------------------------------------------------------------------------

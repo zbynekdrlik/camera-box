@@ -24,7 +24,7 @@ VENUES = {'pp': [{'name': 'strih-pp',
          {'name': 'stream-snv',
           'kind': 'obs',
           'role': 'stream',
-          'url': 'http://10.77.9.204:8899/video-connections.json'},
+          'url': 'http://10.77.9.24:8899/video-connections.json'},
          {'name': 'cam2', 'kind': 'cambox', 'url': 'http://10.77.9.62:8896/video.json'},
          {'name': 'cam3', 'kind': 'cambox', 'url': 'http://10.77.9.63:8896/video.json'},
          {'name': 'cam5', 'kind': 'cambox', 'url': 'http://10.77.9.65:8896/video.json'}]}

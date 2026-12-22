@@ -1579,7 +1579,7 @@ elif [ "$BSS_ENABLED" != enabled ] || [ "$BSS_ACTIVE" != active ]; then
 else
   ok "imag-bundle-state-server.service enabled + active (issue 1299)"
   rc=0
-  BSS_BODY="$(ssh_box "curl -s -m 10 http://127.0.0.1:8899/bundle-state.json 2>/dev/null")" || rc=$?
+  BSS_BODY="$(ssh_box "curl -s -m 10 'http://127.0.0.1:8899/bundle-state.json?fresh=1' 2>/dev/null")" || rc=$?
   if [ "$rc" -ne 0 ] || [ -z "$BSS_BODY" ]; then
     fail ":8899 /bundle-state.json not fetchable on the box (ssh/curl rc=$rc) -- the server unit is active but not serving (issue 1299)"
   elif imag_bundle_state_facet_ok "$BSS_BODY"; then

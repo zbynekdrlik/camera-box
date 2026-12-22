@@ -28,35 +28,18 @@ with camera-box.
 
 ## Supervisor install + live check (dev1)
 
-Since issue 1603 the serve dir moves with the lease server to the dcontroller account: the unit's
-`Environment=` lines name `/run/rig-lease/serve`, and the installed unit is a COPY, so the move is
-`install -m 0600 systemd/rig-marker-mirror.service ~/.config/systemd/user/ && systemctl --user
-daemon-reload && systemctl --user restart rig-marker-mirror.service`, done in the cutover window
-(`.claude/rules/rig-lease-http.md`, "The cutover to the dcontroller account"). The block below is the
-original issue-1404 install, kept for a fresh box.
-
-The lease server must run the new code first: it gained the two issue-1404 routes, and the
-running unit serves the old code until it is restarted. `/rig-lease.json`, `/healthz` and the 404
-are byte-identical (golden-pinned by `tests/python/test_rig_serve_routes_1404.py`). Restart only
-while no E2E holds the lease, so restreamer's pre-StartStream read never meets a closed port.
+The lease server is dcontroller's; it reads the serve dir the unit's `Environment=` names (`/run/rig-lease/serve`).
+The installed unit is a COPY: install it again after a change here.
 
 ```bash
-# 0. the integrated dev checkout is what the units run (%h/devel/camera-box)
-curl -s http://127.0.0.1:8890/rig-lease.json        # held must be false before the restart
-
-# 1. reload the lease server on the new code (its serve dir: the unit's RIG_LEASE_SERVE_DIR)
-systemctl --user restart rig-lease-server.service
-curl -s http://127.0.0.1:8890/healthz; echo        # -> ok
-curl -s -o /dev/null -w '%{http_code}\n' http://dev1:8890/rig-qpsk-markers.csv   # -> 404 (no mirror yet)
-
-# 2. a 20 s foreground run, then the service
+# 1. a 20 s foreground run, then the service
 ~/devel/camera-box/scripts/rig-marker-mirror.sh --max-runtime 20
 curl -sI http://dev1:8890/rig-qpsk-markers.csv     # 200, text/csv, X-Mirror-Age-S small
 cp ~/devel/camera-box/systemd/rig-marker-mirror.service ~/.config/systemd/user/
 systemctl --user daemon-reload
 systemctl --user enable --now rig-marker-mirror.service
 
-# 3. verify
+# 2. verify
 sleep 25; curl -sI http://dev1:8890/rig-qpsk-markers.csv | grep -i -E 'x-mirror-age|content-length'   # age <= ~11
 journalctl --user -u rig-marker-mirror -n 20       # "following ...", "replay complete ...", no ERROR lines
 journalctl --user -u rig-marker-mirror | grep -c 'RTT gate cannot measure'   # -> 0 (the gate works under the unit)

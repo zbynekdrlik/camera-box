@@ -34,485 +34,116 @@ installs `xfce4 --no-install-recommends` and autologins into `xfce`; openbox sta
 grader's `autologin` key reads the same session, `obs_box_baseline_gather_snippet`'s 4th argument.
 Details: `.claude/rules/obs-box-xfce.md`.
 
-## Where it lives
+The full text of this rule is in `.claude/rules-reference/obs-box-baseline.md`, which is not loaded automatically: before you change this area, grep that file for the topic, or take the line number from the index, and read that section there.
 
-- `scripts/lib/obs-box-baseline.sh` — the ONE entry point both setup scripts source. The system
-  half: pure helpers (`obs_box_cpu_isolation_plan`, `obs_box_has_discrete_nvidia`,
-  `obs_box_same_unit`, `obs_box_kernel_series`), `safe_grub_regen`, and one function per item:
-  network tuning, max-performance (governor + rc.local), boot safety net, preempt=full lowlatency
-  kernel, AFFINITY-ONLY core reservation, NVIDIA 595-open + PRIME nvidia-primary, power envelope,
-  maxperf persistence. It sources its kiosk half:
-- `scripts/lib/obs-box-kiosk.sh` — never-sleep, de-jitter + the crash-popup item, the
-  lightdm -> openbox kiosk with the owner's GNOME purge list (plus its panel-brightness keys facet),
-  touchpad, and the kiosk openbox autostart preamble + root-menu printer (`user_bus_alive`/`gs` live
-  here too). `obs_box_write_if_changed` / `_rendered` (the compare-then-rewrite install) live in
-  `scripts/lib/obs-box-write.sh`, sourced by the system half.
-- `scripts/lib/obs-box-baseline-verify.sh` — the ONE grader: `obs_box_baseline_gather_snippet`
-  (read-only bash, runs as any user, locally or over ssh) + the pure `obs_box_baseline_verdict`
-  (one `item|OK|FAIL|detail` row per item, fail-closed on a gather that never completed). verify-imag
-  check `(bb)` and verify-strih item 32 both run it.
+## Index of the full text (line number: section)
 
-## Conventions (keep them when adding an item)
+- 17: Where it lives
+- 35: Conventions (keep them when adding an item)
+  - 37: Bodies moved VERBATIM, column-0.
+  - 40: Box facts are arguments, never imag literals.
+  - 44: The power-envelope tool + unit names stay `imag-power-envelope*` on every box.
+  - 47: rtprio stays OFF on every box
+  - 54: The dpkg lock wait is the FIRST action of every provisioning run.
+  - 61: Every list refresh is `obs_box_apt_update`, never a bare `apt-get update`
+  - 68: **Adding an item** = a function in the right half + a call in BOTH setup scripts (imag in the step that owns it, strih inside step 11 in…
+  - 71: Autostart CONTENT stays per box
+- 75: python3-websocket (kiosk package install, issue 1361)
+- 85: The panel-brightness keys (kiosk facet, issue 1357)
+  - 91: `/usr/local/bin/obs-box-brightness up|down` (root 0755): the first sysfs backlight, a tenth of `max_brightness` per step (at least 1)…
+  - 94: `/etc/udev/rules.d/90-obs-box-backlight.rules`: `chgrp video` + `chmod g+w` on every backlight node at `add`, then `udevadm control…
+  - 97: The desktop user in group `video` (`usermod -aG`).
+  - 98: The two `XF86MonBrightnessUp/Down` keybinds in `~/.config/openbox/rc.xml`.
+  - 100: Rules for the facet:
+  - 102: The helper and the rule text are the live strih-snv files byte-for-byte
+  - 105: rc.xml is MERGED, never replaced.
+  - 123: Every file goes through `obs_box_write_if_changed[_rendered]`
+  - 126: **Grader row `brightness`** (after `kiosk`, before `autostart`).
+  - 138: **Re-runs stay quiet.** `obs_box_brightness_keys` reloads and re-triggers udev only when the rule text changed, and runs `usermod` only…
+  - 141: `x="$(cmd; printf x)"` (the keep-trailing-newlines trick) hides cmd's failure
+  - 146: A renderer goes through `obs_box_write_if_changed_rendered DEST MODE OWNER LABEL CMD [ARGS...]`, never a pipe into the stdin form
+  - 156: `obs_box_write_if_changed` details:
+- 161: lightdm waits for every display GPU (kiosk facet, issue 1454)
+  - 170: `obs_box_kiosk` runs `obs_box_gpu_ready_install`: `/usr/local/sbin/obs-box-gpu-ready-wait` (0755) and…
+  - 173: The waiter: every PCI display-class device (sysfs class `0x03*`) needs a DRM card whose udev record is finished (`USEC_INITIALIZED`; the…
+  - 181: Rejected: `AutoAddGPU false` alone (no abort, but a late iGPU never joins and the panel stays black); amdgpu in the initramfs (narrows the…
+  - 183: Grader row `kiosk` also needs `gpu_wait=1` (both files byte-identical to the renderers, embedded by `declare -f`) and `x_core=0`: the…
+  - 188: Tests: `tests/python/test_obs_box_gpu_ready_1454.py` (the waiter against a fake sysfs + udevadm: ready, late card, card udev has not…
+- 193: lightdm waits for dsync's placed boot date (kiosk facet, issue 1483)
+  - 199: The OBS-box dsync unit (`strih_dantesync_unit_text`) is `Type=notify` + `NotifyAccess=main` + `TimeoutStartSec=120`, the lines of dsync's…
+  - 202: `obs_box_kiosk` runs `obs_box_dsync_ready_install` right after the GPU wait…
+  - 207: A `systemctl restart dsync` now returns only after READY (at most ~30 s after the loop starts), so setup-strih step 2's restart of a…
+  - 211: Never the notify unit over a dsync below 1.30
+  - 216: The worst case is a 120 s black boot, not 30 s.
+  - 221: **imag** gets the drop-in through `obs_box_kiosk`, but setup-imag writes its own dsync unit, still `Type=simple`: there the drop-in only…
+  - 224: Grader row `kiosk` also needs `dsync_ready=1` (the drop-in byte-identical to its renderer).
+  - 225: Tests: `tests/python/test_dsync_ready_boot_order_1483.py`, the `dsync_ready` rows in `tests/obs_box_baseline_1357.rs`, the 1361 golden's…
+  - 227: Read-back (supervisor, a cold boot after a day off): `journalctl -b -u dsync` shows `[READY] the wall is placed` before lightdm starts, and…
+- 230: The iGPU panel sink on the modesetting DDX (item `obs_box_igpu_sink_modesetting`, grader row `igpu-sink`, issue 1418)
+  - 238: DEAD END, do not retry: an xorg.conf.d OutputClass does not move the sink.
+  - 244: What works: remove the DDX package.
+    - 251: **Install, in TWO places** (the functions live in the kiosk half; the system half is at its line budget): - `obs_box_kiosk`'s package…
+    - 271: **Grader row `igpu-sink`** (right after `gpu`): on a dGPU box it is OK only when `obs_box_pkg_status` of `obs_box_amdgpu_ddx_package` reads…
+    - 278: **Tests:** `tests/python/test_obs_box_igpu_sink_1418.py` runs the real remover with `dpkg-query` / `apt-get` shadowed by functions (none /…
+    - 283: **Live (supervisor):** strih-snv was fixed by hand on 12.10.2026 (packages removed, the OutputClass file left).
+- 291: Swap (item `obs_box_swap`, grader row `swap`, issue 1428)
+- 309: A crashing OBS never freezes its box (item `obs_box_coredump_bound`, grader row `coredump`, issue 1441)
+  - 315: **The bound:** `/etc/systemd/coredump.conf.d/90-obs-box-coredump.conf` = `ProcessSizeMax` + `ExternalSizeMax` = `obs_box_coredump_size_max`…
+  - 317: Why it works (systemd v255/v258 `coredump.c`, `save_external_coredump`):
+  - 321: **What is lost:** the stack trace of a core bigger than the cap (the trace needs the core on disk, coredump.conf(5)).
+  - 326: imag's issue-882 core capture still holds under the cap.
+  - 331: A FAILing row can be a foreign drop-in
+  - 333: **No restart:** systemd-coredump runs `parse_config()` (coredump.conf + coredump.conf.d) at every invocation, one per crash.
+  - 335: **Install:** `scripts/lib/obs-box-coredump.sh` (sourced by the system half, its line budget), through `obs_box_write_if_changed_rendered`…
+  - 338: **Grader row `coredump`** (last): the drop-in byte-identical to its renderer (`coredump_dropin`) AND the EFFECTIVE values…
+  - 343: Tests: `tests/python/test_obs_box_coredump_1441.py`, the `coredump` rows in `tests/obs_box_baseline_1357.rs`.
+- 345: Background work off the OBS cores (item `obs_box_background_slice`, grader row `background`, issue 1387)
+  - 353: **The slice:** `rig-background.slice`, `AllowedCPUs` = online CPUs minus `/etc/<BOX>-isolated-cpus.conf`, always derived…
+  - 362: **Install:** `scripts/lib/obs-box-background.sh`, sourced by the baseline (the system half is at its line budget), called on the…
+  - 366: fbagent is the fleet-backup project's unit: a drop-in only
+  - 371: **The decode:** `LOWPRIO_SNIPPET` (and its byte-pinned twin in `missing-slot-pixels.sh`) ends with `LP="sudo -n…
+  - 379: **The decode's budget:** `decode_workers` follows `available_parallelism`, which reads the cpuset, so the decode runs 2 workers on…
+  - 385: **Kernel facts:** - `memory.high` reclaims and throttles only this cgroup and never OOM-kills, hence no `MemoryMax`: a full backup's page…
+  - 394: **Who lives on the fence:** `intercom-hub` and `dantesync` are outside the slice (system.slice, weight 100 against 1; `hub-mix` is…
+  - 396: **Grader row `background`** (after `rtprio`), pure `obs_box_background_grade`, fail-closed: slice loaded and enabled with the derived CPUs…
+  - 402: **Bench:** `scripts/background-load-bench.sh` (`--plan` default; `--facts` = one read-only ssh read of SMT pairs, IRQs, realtime threads…
+  - 410: **Tests:** `tests/python/test_obs_box_background_1387.py` (stubs + moved paths, the real installer, runner and gather), the `background`…
+- 413: dstack's NIC standard on every wired NIC (row `nic-standard`, issue 1577)
+- 423: The rig time zone (item `obs_box_timezone`, grader row `timezone`, issue 1415)
+- 454: The CPU idle wake-up latency bound (item `obs_box_cpu_latency`, grader row `cstate`)
+  - 460: Mechanism = a PM QoS request, never a C-state index.
+  - 469: The bound is ONE baseline value
+  - 471: **Write format trap.** The kernel reads a write of EXACTLY 4 bytes as a raw binary s32, and any other length as a hex number.
+  - 475: **Install:** `obs_box_cpu_latency FETCH`, after `obs_box_maxperf_persistence` in BOTH setup scripts (imag step 26 with…
+  - 482: `Type=notify` + `NotifyAccess=all`.
+  - 488: First install under errexit.
+  - 492: **Unit hardening:** `DevicePolicy=closed` + `DeviceAllow=/dev/cpu_dma_latency w`, `CapabilityBoundingSet=` (root owns the 0600 device, no…
+  - 496: imag acceptance (supervisor).
+  - 500: Grader row `cstate` (after `perf`).
+- 516: Tests + the equivalence net
+- 527: The grader is the shared contract
+- 537: Per-box power facts
+- 553: strih-snv conversion (supervisor runbook)
+  - 555: Stop OBS (`strih-obs-stop.sh`), then run `setup-strih.sh` from a checkout (it copies the power-envelope tools from the repo).
+  - 560: Reboot once: the kernel, PRIME nvidia-primary and the lightdm -> openbox Xorg session all take effect together.
+  - 565: Run `verify-strih.sh`: every `(baseline:*)` row must be PASS, including `rtprio` (setup-strih removed the leftover grant; the reviewer…
+  - 568: Live conversion results (strih-snv, 23.9.2026, first kiosk boot on 7.0.0-31 + `preempt=full`):
+  - 570: Every `(baseline:*)` row and the then-separate item 33 (rtprio-off, now the baseline `rtprio` row) PASS; OBS on the RTX via NVIDIA-primary…
+  - 572: power-profiles-daemon 0.30 resets every core's governor to `powersave` when it starts
+  - 575: The kiosk's service-disable list turned **bluetooth** off, which dropped the operator's Bluetooth mouse.
+  - 579: The lowlatency config meta must be installed at the INSTALLED generic-hwe version (an unpinned install pulled a newer HWE image and…
+  - 581: MV projector on Xorg: iconified (`WM_STATE Iconic`) keeps `rendered_fps=30` (GNOME/XWayland fell to 7 fps), and a 40-step drag-resize keeps…
+  - 585: verify item 6 (dantesync offset) can FAIL `unstable` on the fleet NTP master: its upstream is an internet NTP server (`ntp_server`…
+- 590: Router entry (moved from CLAUDE.md, issue 1552)
 
-- **Bodies moved VERBATIM, column-0.** The function bodies keep setup-imag.sh's layout so every
-  heredoc writes byte-identical files for imag. Bind the original variable names as `local` from the
-  arguments (`local NIC="$1" BOX="$2"`) instead of rewriting the body.
-- **Box facts are arguments, never imag literals.** BOX (file/unit name prefix: `imag` | `strih`),
-  desktop user, NIC, SERIES (from `/etc/os-release` via `obs_box_kernel_series`), OBS config dir,
-  PL1 watts, FETCH (installer function). Generated files whose quoted heredoc must keep `$` literal
-  carry an `@BOX@` placeholder expanded by `sed "s/@BOX@/${BOX}/g" > file <<'EOF'`.
-- **The power-envelope tool + unit names stay `imag-power-envelope*` on every box.** The shared
-  gather/verdict lib `scripts/lib/imag-power-envelope.sh` grades exactly those names; renaming them
-  fleet-wide is its own ticket, not a baseline edit.
-- **rtprio stays OFF on every box** (comment 5793075833: the render-tick SCHED_FIFO pin assumed a
-  reserved core and its FIFO + affinity leaked to every NDI receiver thread). `obs_box_rtprio_off`
-  (step 8 on imag, step 11 on strih) removes every retired `95-<box>-genlock-rtprio.conf` grant, and
-  the grader row `rtprio` FAILs while one exists, or while the running OBS still holds a non-zero
-  realtime limit from a grant removed after it started. imag's issue-484 grant was DROPPED, not gated: the
-  pin now serves only isolated nohz_full cores, which the `affinity` row forbids, so a gated grant
-  could never fire. Full story: `genlock-render-tick-pin.md`.
-- **The dpkg lock wait is the FIRST action of every provisioning run.** `obs_box_apt_lock_timeout` writes `/etc/apt/apt.conf.d/90camera-box-lock-timeout` (`DPkg::Lock::Timeout "600";`) right after the root check in BOTH setup scripts, before any apt-get.
-  - It exists because a periodic apt run held the lock and failed the strih-snv deploy twice at step 4 (24.9.2026). apt-get's default lock wait is 0.
-  - Ubuntu's `Version::2.0::Dpkg::Lock::Timeout` applies only to the `apt` front end, never to apt-get.
-  - Never add a per-call `-o DPkg::Lock::Timeout`. A real apt failure must still fail loud after the wait, through a `|| fail` or the caller's `set -e`.
-  - The file is written 0644 through a `.dpkg-tmp` sibling, a name apt ignores silently.
-  - It covers the DPKG lock only (install/remove/purge). `apt-get update` takes the separate lists lock (`/var/lib/apt/lists/lock`), which this setting does not govern.
-  - It is an APT setting: a bare `dpkg -i` never reads it and fails at once on a held lock. Install a local `.deb` with `apt-get install -y <absolute path>.deb` (issue 1440's shim).
-- **Every list refresh is `obs_box_apt_update`, never a bare `apt-get update`** (main ruling 5821855428).
-  - It retries ONLY while the lists lock is HELD (`Could not get lock /var/lib/apt/lists/lock`, the same text on apt 2.8 and 3.2), logs each wait, and gives up after `OBS_BOX_APT_UPDATE_BUDGET_S` (600 s) total.
-  - apt runs under `LC_ALL=C`. The match reads apt's English text, and an ssh session forwards the operator's locale; apt ships translations.
-  - The wait log names the lock line itself, because apt can print `W:` lines before it. Every wait sleeps at least 1 s, never a busy loop.
-  - Any other error fails loud at once, with apt's output shown. A permission failure prints `Could not open lock file` and is not retried.
-  - `add-apt-repository` always passes `-n`, so it never refreshes the lists itself.
-  - `no_bare_apt_get_update_on_the_obs_box_provisioning_paths` sweeps a hand-kept list of files. It covers both setup scripts, the libs they source, and the libs sourced one level down (`obs-fleet.sh`, `camera-set.sh`). It flags any `apt`/`apt-get` with an `update` sub-command, whatever the flag order. A new lib on either path must be added to that list.
-- **Adding an item** = a function in the right half + a call in BOTH setup scripts (imag in the step
-  that owns it, strih inside step 11 in imag's order) + a verdict row + its gather keys. The
-  `gather_and_verdict_share_one_key_set` test fails if the two halves of the grader drift.
-- **Autostart CONTENT stays per box** (which supervised OBS unit, which projector layout): imag keeps
-  its test-pinned step-16 heredoc, strih-snv uses `strih_openbox_autostart_text`. Both MUST carry the
-  preamble lines verbatim and `systemctl --user start <obs unit>` — that is what the verify grades.
+<!-- rules-split e502111e 1a3a144d 0344b304 960de973 9ce6bc9e 58cdd3d2 520f65aa cdf19e99 c6224369 b0f25310 91750f02 87563ecc 253e2052 a8041c0b 6a84e407 b71f0583 3b7841b9 4906acc8 8e1ddf51 80bd202e 04018102 5fb458e9 7636bfed 1f732d4f 81b277aa ca4018d4 ff9b7026 7bf4698d -->
 
-## python3-websocket (kiosk package install, issue 1361)
-
-Both OBS launchers run a websocket scene seeder (`strih-obs-start.sh` refuses to start OBS without
-`python3-websocket`; `imag_scenes.py` imports it). It was only a hand install on strih-snv, so
-`obs_box_kiosk` step (a) installs it with the other kiosk packages, and the grader row `websocket`
-(after `kiosk`, before `brightness`) is OK only when the package is installed AND the system python3
-can `from websocket import create_connection`. setup-imag.sh's own step-11b install stays (a no-op).
-`xinput` rides the same package line (issue 1418): verify-strih item 43 reads the LIVE touchpad
-tapping value and the X input devices with it, and a missing tool is named there, never read as a hung X.
-
-## The panel-brightness keys (kiosk facet, issue 1357)
-
-Openbox has no brightness handler, so a notebook's Fn brightness keys did nothing on the kiosk
-(strih-snv, 24.9.2026 production; imag the same). `obs_box_kiosk` step (f) runs
-`obs_box_brightness_keys "$DESKTOP_USER"`, so BOTH setup scripts get it with no extra call site:
-
-- `/usr/local/bin/obs-box-brightness up|down` (root 0755): the first sysfs backlight, a tenth of
-  `max_brightness` per step (at least 1), clamped to max and to a 5 % floor; exit 2 on a bad argument,
-  exit 1 (logged) on a box with no backlight.
-- `/etc/udev/rules.d/90-obs-box-backlight.rules`: `chgrp video` + `chmod g+w` on every backlight node
-  at `add`, then `udevadm control --reload-rules` + `udevadm trigger --subsystem-match=backlight
-  --action=add`. A failed trigger is a WARNING (the rule still applies at the next boot).
-- The desktop user in group `video` (`usermod -aG`).
-- The two `XF86MonBrightnessUp/Down` keybinds in `~/.config/openbox/rc.xml`.
-
-Rules for the facet:
-
-- **The helper and the rule text are the live strih-snv files byte-for-byte**
-  (`obs_box_brightness_helper_text`, `obs_box_backlight_udev_rule`, sha256 checked 25.9.2026).
-  Change them only together with the box.
-- **rc.xml is MERGED, never replaced.** `obs_box_openbox_rc_with_brightness_keys` is a pure stdin
-  filter, the ONE rc.xml merge. Since issue 1465 it is
-  `obs_box_openbox_rc_with_keys obs_box_brightness_keybinds_xml`: the same filter takes the keybind list as
-  an argument. It has two idempotent callers, each merging only its own missing lines through
-  `obs_box_write_if_changed`: the kiosk's brightness facet, and setup-strih step 12 on the stream role (the
-  headphone volume keys, `obs_box_panel_headphones_keybinds_xml`, which also refuses a symlinked rc.xml).
-  Never a third way to write rc.xml.
-  - It inserts only the missing lines of `obs_box_brightness_keybinds_xml` (the comment only when a
-    keybind is missing) right before the first `</keyboard>` line.
-  - An rc.xml that already has both keybinds comes back unchanged. Without `</keyboard>` it returns 1
-    with NO output, and the install fails loud.
-  - The source is the user's rc.xml when present, else the stock `/etc/xdg/openbox/rc.xml` (openbox
-    reads the user file first). The merged text is written through `obs_box_write_if_changed`.
-  - Merging the strih-snv stock rc.xml reproduces its live rc.xml byte-for-byte (checked under mawk,
-    Ubuntu's default awk).
-  - This is additive, and the only exception to verify-imag's "never rewrite operator rc.xml"
-    doctrine (issue 1095). Operator content and the Root right-click binding stay untouched, so that
-    reachability check keeps its meaning.
-- **Every file goes through `obs_box_write_if_changed[_rendered]`** (obs-box-write.sh): compared, rewritten
-  only on a content, mode or owner difference, logged `unchanged` / `written`, one atomic rename. It is the
-  shared install for rendered config files (setup-strih step 12 uses it for the audio drop-ins).
-- **Grader row `brightness`** (after `kiosk`, before `autostart`). It is OK only when all four hold:
-  - the helper is executable AND byte-identical to `obs_box_brightness_helper_text`;
-  - the udev rule is byte-identical to `obs_box_backlight_udev_rule`;
-  - every keybind line of `obs_box_brightness_keybinds_xml` is in the rc.xml openbox loads. The check
-    counts the renderer's lines and FAILs when there are none, so a missing or broken renderer is
-    never a pass;
-  - the desktop user is in `video`.
-
-  The gather embeds all three renderers via `declare -f`, so the grader and the install read the same
-  text. `tests/obs_box_brightness_1357.rs` runs the real gather against fixture files by rewriting
-  only its three paths. A box provisioned before this facet FAILs the row until setup re-runs (imag
-  included).
-- **Re-runs stay quiet.** `obs_box_brightness_keys` reloads and re-triggers udev only when the rule
-  text changed, and runs `usermod` only when the user is not yet in `video`. The strih-snv genlock
-  deploy re-runs setup-strih every time.
-- **`x="$(cmd; printf x)"` (the keep-trailing-newlines trick) hides cmd's failure** (issue 1474
-  review, reproduced): the substitution's status is printf's, so neither errexit nor a `||` sees a
-  failed `cat` / `awk`, and a root writer then installs an EMPTY or partial file. When the captured
-  text is about to be WRITTEN, use `x="$(cmd && printf x)" || <fail>` (with pipefail for a pipeline)
-  and validate the result before the rename (`obs-box-lease-host.sh`).
-- **A renderer goes through `obs_box_write_if_changed_rendered DEST MODE OWNER LABEL CMD [ARGS...]`,
-  never a pipe into the stdin form** (issue 1474 follow-up). A function at the end of a pipe (or fed
-  by `< <(render)`) cannot see its producer's status: a failed renderer's partial or empty text was
-  written, and pipefail reported it after the replace. The command form runs the renderer itself
-  (`"$@" && printf x`): a failed renderer (rc named) or an empty render is refused, DEST untouched,
-  rc 1; the exact bytes (trailing newlines) are kept. errexit does not apply inside the renderer
-  (left of `&&`): a renderer must return non-zero itself. The stdin form refuses an empty input and is
-  fed ONLY `printf '%s\n' "$var"` of a text already captured with `|| return 1`, or a `< file`
-  redirect. Every call carries `|| return 1` / `|| fail` (a caller run as `fn || fail` has errexit
-  off). `tests/python/test_obs_box_write_rendered_1474.py` sweeps scripts/ for both rules.
-- **`obs_box_write_if_changed` details:** both forms live in `scripts/lib/obs-box-write.sh` (sourced by
-  the baseline, its own file for the line budget) over one core `_obs_box_write_text`; an exclusive
-  `mktemp` sibling (never a predictable root temp inside a user-writable config dir); content, mode
-  AND owner are all part of the unchanged check.
-
-## lightdm waits for every display GPU (kiosk facet, issue 1454)
-
-strih-snv booted to the lightdm LOGIN SCREEN on 21.10.2026 (owner: no login prompt, ever, on any
-Linux rig). lightdm's autologin X server started 0.5 s after the amdgpu iGPU finished its DRM init,
-before udev had finished that card; X added it later as a hotplugged GPU screen and Xorg 21.1 aborted
-in `glamor_init` (`dixRegisterPrivateKey: Assertion '!global_keys[type].created' failed`, an Xorg core
-dump), so lightdm fell back to the greeter. The autologin config was correct; it is a boot race, and
-any dGPU + iGPU notebook has it.
-
-- `obs_box_kiosk` runs `obs_box_gpu_ready_install`: `/usr/local/sbin/obs-box-gpu-ready-wait` (0755)
-  and `/etc/systemd/system/lightdm.service.d/50-obs-box-gpu-ready.conf` (`ExecStartPre=<waiter> 30`),
-  both through `obs_box_write_if_changed`, then a daemon-reload (never a lightdm restart).
-- The waiter: every PCI display-class device (sysfs class `0x03*`) needs a DRM card whose udev record
-  is finished (`USEC_INITIALIZED`; the card directory alone is not enough, X enumerates from the udev
-  database), then one `udevadm settle`. Bounded in microseconds (`EPOCHREALTIME`; `SECONDS` ended a
-  1 s budget early), never fatal: past the bound one WARNING names the pending GPU and lightdm starts.
-  Its journal line (`journalctl -b -u lightdm`) says how long it waited.
-  Every `udevadm` call is under `timeout` (a wedged udevd must never hold lightdm past systemd's 90 s
-  start timeout). A display device that never gets a driver costs the full 30 s + a WARNING each boot;
-  devices without a bound driver are NOT skipped, because the late iGPU binds its driver late too.
-- Rejected: `AutoAddGPU false` alone (no abort, but a late iGPU never joins and the panel stays
-  black); amdgpu in the initramfs (narrows the race, does not close it).
-- Grader row `kiosk` also needs `gpu_wait=1` (both files byte-identical to the renderers, embedded by
-  `declare -f`) and `x_core=0`: the crashed Xorg PIDs (`terminated abnormally` or `dumped core`, each
-  PID once) in this boot's systemd-coredump lines. A journal the gather cannot read (no PID 1 line this
-  boot) prints `x_core=` empty and FAILs, never 0. The boot of 21.10.2026 FAILs the row until the box
-  boots again with the wait.
-- Tests: `tests/python/test_obs_box_gpu_ready_1454.py` (the waiter against a fake sysfs + udevadm:
-  ready, late card, card udev has not finished, never-ready bound, non-display devices, bad budget;
-  the install; the real gather with its paths moved; the row), the `gpu_wait` / `x_core` rows in
-  `tests/obs_box_baseline_1357.rs`.
-
-## lightdm waits for dsync's placed boot date (kiosk facet, issue 1483)
-
-strih-pp, 25.10.2026: OBS came up 48 s before dsync (the PP date master) stepped its own wall back
-3.7 s, so the running OBS saw a 3.5 s wall step; it repeated on every boot. dsync >= 1.30 (the pin is
-1.35.2) sends READY=1 only once the boot date is placed, bounded at 30 s.
-
-- The OBS-box dsync unit (`strih_dantesync_unit_text`) is `Type=notify` + `NotifyAccess=main` +
-  `TimeoutStartSec=120`, the lines of dsync's own installer unit (`install.sh` at the pinned tag). The
-  cambox unit (`cambox_dsync_unit_text`) stays `Type=simple`.
-- `obs_box_kiosk` runs `obs_box_dsync_ready_install` right after the GPU wait:
-  `/etc/systemd/system/lightdm.service.d/55-obs-box-dsync-ready.conf` = `[Unit]` `After=dsync.service`
-  + `Wants=dsync.service`, through `obs_box_write_if_changed_rendered`, then a daemon-reload. The
-  `--user` strih-obs unit cannot order on a system unit, so the order lives on lightdm. Never
-  `Requires=`: a failed or timed-out dsync must still give the operator a desktop.
-- A `systemctl restart dsync` now returns only after READY (at most ~30 s after the loop starts), so
-  setup-strih step 2's restart of a changed unit takes that long. The first setup-strih run after
-  this change rewrites the unit (Type= changed) and restarts dsync once per box: on strih-snv, the
-  date master, schedule it in the nightly window (the date-master rule in strih-linux-provisioning.md).
-- **Never the notify unit over a dsync below 1.30** (it sends no READY: systemd would kill it at every
-  120 s start timeout, a flapping clock). `strih_dantesync_install` reads the installed binary's
-  `--version` first (`strih_dantesync_notify_binary_ok`, scripts/lib/strih-dantesync.sh) and refuses,
-  touching nothing, when it is older; roll the box with `dantesync-fleet-upgrade.sh`. An unreadable
-  version is a named WARN; no binary yet (a fresh box) needs no read.
-- **The worst case is a 120 s black boot, not 30 s.** dsync waits for its pinned `--interface` NIC
-  BEFORE its 30 s READY bound starts (v1.35.2 `vstack:cambox/src/main.rs`: the pinned wait at ~717, the ReadyGate at
-  ~871), and that wait is unbounded. A rig NIC that never appears (a missing cable, an unauthorized
-  Thunderbolt NIC, stream-snv's renamed USB `rig0`) leaves lightdm waiting until `TimeoutStartSec=120`;
-  `Wants=` then lets it start, and systemd restarts dsync every ~125 s while the NIC stays away.
-- **imag** gets the drop-in through `obs_box_kiosk`, but setup-imag writes its own dsync unit, still
-  `Type=simple`: there the drop-in only orders lightdm after dsync STARTED. imag is retired; move it onto
-  `strih_dantesync_unit_text` when it is provisioned again.
-- Grader row `kiosk` also needs `dsync_ready=1` (the drop-in byte-identical to its renderer).
-- Tests: `tests/python/test_dsync_ready_boot_order_1483.py`, the `dsync_ready` rows in
-  `tests/obs_box_baseline_1357.rs`, the 1361 golden's `dantesync-unit` section.
-- Read-back (supervisor, a cold boot after a day off): `journalctl -b -u dsync` shows `[READY] the
-  wall is placed` before lightdm starts, and the first OBS log line is after it.
-
-## The iGPU panel sink on the modesetting DDX (item `obs_box_igpu_sink_modesetting`, grader row `igpu-sink`, issue 1418)
-
-On an NVIDIA-primary notebook (PRIME nvidia-primary) NVIDIA renders the X screen and the iGPU scans
-the panel out as a reverse-PRIME SINK. On strih-snv (AMD Radeon 780M) Xorg ran that sink on
-xf86-video-amdgpu, and the panel's `commit_work` blocked forever on an NVIDIA fence on 11/12.10.2026:
-the panel froze for 18 h while OBS kept rendering. The returned Intel notebook had the same topology
-with the sink on the Xorg `modesetting` DDX and was stable (ROZHODNUTE 6132283178).
-
-**DEAD END, do not retry: an xorg.conf.d OutputClass does not move the sink.** An
-`/etc/X11/xorg.conf.d` `OutputClass` with `MatchDriver "amdgpu"` + `Driver "modesetting"` was tried
-live on strih-snv (12.10.2026) as `20-`, as `05-`, and as a same-named `10-amdgpu.conf` shadow. Every
-time Xorg still applied the package's own `/usr/share/X11/xorg.conf.d/10-amdgpu.conf`
-(`OutputClass "AMDgpu"`, `Driver "amdgpu"`) first and loaded the amdgpu DDX.
-
-**What works: remove the DDX package.** `apt-get remove xserver-xorg-video-amdgpu
-xserver-xorg-video-all` (the meta package is the DDX's only reverse dependency, and the DDX package
-owns that 10-amdgpu.conf). Xorg then logs `Failed to load module "amdgpu"` (harmless) and
-`modeset(G0): glamor X acceleration enabled on AMD Radeon 780M`; `xrandr --listproviders` reads
-`Provider 1: ... Sink Output, Source Offload ... name:modesetting`. The panel output is renamed
-(eDP-1-1 -> eDP-1-2); the kiosk autostart resolves the panel dynamically, so that is fine.
-
-- **Install, in TWO places** (the functions live in the kiosk half; the system half is at its line
-  budget):
-  - `obs_box_kiosk`'s package install (`apt-get install ... xserver-xorg ...`) is followed by
-    `obs_box_amdgpu_ddx_remove` on a discrete-NVIDIA box. On a fresh 26.04 box that install brings
-    xserver-xorg, whose `xserver-xorg-video-all | xorg-driver-video` dependency pulls the amdgpu DDX
-    back in AFTER the NVIDIA step (which runs first in both setup scripts) removed it. Without this a
-    fresh box needs a second setup run (re-review finding);
-  - `obs_box_nvidia_prime` calls `obs_box_igpu_sink_modesetting` right after `prime-select nvidia`,
-    inside the discrete-NVIDIA branch only (an iGPU-only box gets nothing). It:
-    - removes the ones of `obs_box_amdgpu_ddx_packages` that are on the box (`xserver-xorg-video-amdgpu`,
-      `xserver-xorg-video-all`) through `obs_box_amdgpu_ddx_remove`: an `apt-get -s remove` dry run
-      first, and a removal that would take ANY other package (xserver-xorg, lightdm) is REFUSED by name,
-      never done; nothing installed = nothing touched; an apt error fails loud, and so does a
-      `dpkg-query` that cannot answer (`obs_box_pkg_status`: a status, `absent`, or rc 1; any unpacked
-      state, half-installed included, counts as present). No list refresh is needed; the dpkg lock wait is
-      `obs_box_apt_lock_timeout`'s;
-    - still writes `/etc/X11/xorg.conf.d/20-igpu-sink-modesetting.conf` (the OutputClass, belt and
-      braces, its own comment says so) through `obs_box_write_if_changed` (0644 root:root). Never rely
-      on it alone.
-  - Both take effect at the next X start (which restarts OBS).
-- **Grader row `igpu-sink`** (right after `gpu`): on a dGPU box it is OK only when
-  `obs_box_pkg_status` of `obs_box_amdgpu_ddx_package` reads `absent` / `... not-installed` /
-  `... config-files` (gather key `amdgpu_ddx`; `declare -f` embeds both functions). Any unpacked state
-  FAILs, and an empty (unread) status FAILs: never a pass. An
-  iGPU-only box is OK whatever is installed (no reverse-PRIME sink). A dGPU box provisioned before this
-  item with the DDX installed FAILs the row until setup re-runs. Verify-strih's operator item 43
-  grades the EFFECT, the running sink provider's DDX name (`(panel-gpu)`, `strih-operator.md`).
-- **Tests:** `tests/python/test_obs_box_igpu_sink_1418.py` runs the real remover with `dpkg-query` /
-  `apt-get` shadowed by functions (none / both / one installed, an over-wide removal refused, an apt
-  failure), the real `obs_box_nvidia_prime` with its host tools stubbed, the real gather with
-  `dpkg-query` shadowed, and the verdict; `tests/obs_box_baseline_1357.rs` carries the row in ITEMS
-  and the broken-fact table.
-- **Live (supervisor):** strih-snv was fixed by hand on 12.10.2026 (packages removed, the OutputClass
-  file left). The next setup-strih run there logs `not installed -- unchanged` and rewrites the
-  OutputClass file to the baseline text. Before the next deploy, read `apt-get -s remove
-  xserver-xorg-video-amdgpu xserver-xorg-video-all` (read-only) on imag-nb and strih-snv: a leftover
-  meta that depends on the meta (an old desktop package) makes the dry run refuse and stops setup at the
-  NVIDIA step by design. On any other NVIDIA box, after setup + an X restart,
-  `xrandr --listproviders` must name the sink `modesetting`; then soak overnight and read `(drm-hang)`.
-
-## Swap (item `obs_box_swap`, grader row `swap`, issue 1428)
-
-Owner 14.10.2026 (verbatim): "To ze tam nieje swap je hrube a opakovane porusenie pravidiel pre linux
-boxy". stream-pp, strih-pp and strih-snv ran with NO swap; on stream-pp the OOM killer took the strih
-OBS browser source and the restreamer (14.10.2026 09:37).
-
-- **Install:** `obs_box_swap` (`scripts/lib/obs-box-swap.sh`, sourced by the baseline: the system half is at its line budget) creates `/swapfile` = RAM rounded up to whole GiB
-  (`fallocate`, chmod 600, `mkswap`), `swapon` when not active, ONE `/swapfile none swap sw 0 0` line
-  in `/etc/fstab`. Idempotent. A root that is not ext4 fails loud and writes nothing. Both setups call
-  it on the `obs_box_rtprio_off ;` line (setup-strih is at its 1000-line budget; keep the space before
-  `;` -- tests anchor `\nobs_box_rtprio_off `).
-- **Grader row `swap`** (last): active swap >= 90 % of RAM AND an fstab swap line; an unread count
-  FAILs. Gather keys `swap_bytes` / `mem_bytes` / `swap_fstab`.
-- **Camboxes are NOT this item:** read-only root on a stick, so their swap is zram (RAM-backed, no
-  disk writes) from setup-device / create-usb, graded by verify-device.
-- Tests: `tests/python/test_obs_box_swap_1428.py` (stubbed tools, path seams `OBS_BOX_SWAPFILE` /
-  `OBS_BOX_FSTAB` / `OBS_BOX_MEMINFO`), the `swap` rows in `tests/obs_box_baseline_1357.rs`.
-
-## A crashing OBS never freezes its box (item `obs_box_coredump_bound`, grader row `coredump`, issue 1441)
-
-stream-pp, 18.11.2026 17:16: OBS aborted (SIGABRT after `amdgpu: Not enough memory for command
-submission`), then systemd-coredump (installed by the crash-popup item) read, wrote and compressed the
-multi-GB core under its compiled 32G defaults. The notebook froze for minutes until a power cycle.
-
-- **The bound:** `/etc/systemd/coredump.conf.d/90-obs-box-coredump.conf` = `ProcessSizeMax` +
-  `ExternalSizeMax` = `obs_box_coredump_size_max` (256M, the ONE value). Storage stays `external`.
-- **Why it works (systemd v255/v258 `coredump.c`, `save_external_coredump`):** at most
-  `MIN(RLIMIT_CORE, MAX(ProcessSizeMax, <Storage>SizeMax))` bytes are streamed to disk; past it the core
-  is `truncated` (`COREDUMP_TRUNCATED=1`), systemd-coredump exits, the kernel's pipe closes and the dump
-  ends. Both sizes must be capped, and `Storage=journal` would lift it to `JournalSizeMax` (767M).
-- **What is lost:** the stack trace of a core bigger than the cap (the trace needs the core on disk,
-  coredump.conf(5)). The journal still records `Process N (obs) ... dumped core.` with signal, exe and
-  cmdline. Small cores (Xorg, dsync, the hub, the session apps) keep a full core + stack in coredumpctl;
-  that is why a cap, not `Storage=none` + `ProcessSizeMax=0` (which drops every core) and not a per-unit
-  `LimitCORE=` (misses a hand-started OBS, imag's launcher, CEF helpers).
-- **imag's issue-882 core capture still holds under the cap.** imag's OBS unit sets
-  `LimitCORE=infinity` so a segfault leaves an inspectable core; the 30.7.2026 live proof was an 88 MB
-  OBS core, which fits 256M whole (with its stack). Only a multi-GB core (stream-pp's amdgpu OBS) is
-  truncated. If a debuggable OBS core over the cap is ever needed, raise the ONE value
-  (`obs_box_coredump_size_max`) on purpose, never per box.
-- **A FAILing row can be a foreign drop-in**, not a missing setup: a file sorted after `90-` that lifts a
-  size wins in systemd too. The row's detail names `systemd-analyze cat-config systemd/coredump.conf`.
-- **No restart:** systemd-coredump runs `parse_config()` (coredump.conf + coredump.conf.d) at every
-  invocation, one per crash. The item never calls systemctl.
-- **Install:** `scripts/lib/obs-box-coredump.sh` (sourced by the system half, its line budget), through
-  `obs_box_write_if_changed_rendered`, on the `obs_box_rtprio_off ; obs_box_swap ...` line of BOTH setups
-  (`obs_box_coredump_bound || fail`).
-- **Grader row `coredump`** (last): the drop-in byte-identical to its renderer (`coredump_dropin`) AND the
-  EFFECTIVE values (`coredump_effective` = `Storage,ProcessSizeMax,ExternalSizeMax`, the last assignment
-  in the `[Coredump]` section of `systemd-analyze cat-config systemd/coredump.conf`, pure filter
-  `obs_box_coredump_effective`) are `external|none` + the bound. A later drop-in that lifts it FAILs; an
-  unreadable merge prints nothing and FAILs.
-- Tests: `tests/python/test_obs_box_coredump_1441.py`, the `coredump` rows in `tests/obs_box_baseline_1357.rs`.
-
-## Background work off the OBS cores (item `obs_box_background_slice`, grader row `background`, issue 1387)
-
-Owner 2.11.2026: OBS on a broadcast box must be immune to background load; backups are never disabled or
-time-boxed. On strih-snv `/opt/fleetbackup/restic` (`fbagent@main`, nice 19, ionice idle, no CPU fence)
-raised `program-render-audit lagged` from 0 to 57-213 per 10 min and dropped render to 27 fps, with OBS
-render at 23 of 33 ms. The on-box decode did the same. nice is a weight; it fences no core and no SMT
-sibling. The E-core pin of the decode is empty on AMD (no `cpu_atom`).
-
-- **The slice:** `rig-background.slice`, `AllowedCPUs` = online CPUs minus `/etc/<BOX>-isolated-cpus.conf`,
-  always derived (`obs_box_background_cpus`). imag: 0-1 + the E-cores. On a strih box the mask itself
-  follows the fact `STRIH_HOUSEKEEPING_CPUS` (`obs_box_cpu_affinity strih <fact>`, issue 1425 ROZHODNUTE
-  7183885100: strih-snv 0-3 -> mask 4-15; `strih-housekeeping.md`), and the slice keeps the IRQ-only CPUs out.
-  The launcher runs OBS on that whole block (the issue-1485 Dante CPU reservation that narrowed it is
-  removed, `strih-dante-input.md`).
-  `CPUWeight=1`, `IOWeight=1`, `MemoryHigh=30%`. Enabled and started by setup (`[Install]`
-  multi-user.target), so the cpuset controller comes up at setup or boot, never when a backup starts
-  during a broadcast. The genlock deploy runs setup with OBS down; a hand-run setup on a live box does not.
-- **Install:** `scripts/lib/obs-box-background.sh`, sourced by the baseline (the system half is at its
-  line budget), called on the `obs_box_rtprio_off ; obs_box_swap` line of both setups, so it runs after
-  `obs_box_cpu_affinity`. Every file goes through `obs_box_write_if_changed`, daemon-reload only on a
-  change, so the genlock deploy's setup re-run stays quiet. It never stops or restarts a service.
-- **fbagent is the fleet-backup project's unit: a drop-in only**
-  (`/etc/systemd/system/fbagent@.service.d/50-rig-background.conf`, `Slice=` alone), inert while the
-  template is absent. `Slice=` applies at the next start, so a RUNNING instance (read from
-  `ControlGroup`, because the `Slice` property shows the drop-in as soon as it is loaded; `active` or
-  `activating`, a oneshot) gets the limits through `systemctl set-property --runtime`, with no stop.
-- **The decode:** `LOWPRIO_SNIPPET` (and its byte-pinned twin in `missing-slot-pixels.sh`) ends with
-  `LP="sudo -n /usr/local/sbin/obs-box-background-run"` when the runner exists. The runner is a root helper
-  behind a one-line sudoers drop-in (`visudo -cf` before the write). It starts a `systemd-run --scope` in
-  the slice, and `setpriv --reuid --regid --init-groups` drops to the sudo caller inside it, at nice 19 +
-  ionice idle. Never `systemd-run --uid --gid` alone: that keeps root's supplementary group 0 (read live
-  on dev1 by review). A scope keeps the process in the ssh session, so exit status, stdout, a stdin pipe
-  and av-soak's `pkill` are unchanged. It refuses a root caller and pins PATH. The snippet uses the
-  runner only when `sudo -n -l` allows it, else the old `nice` line.
-- **The decode's budget:** `decode_workers` follows `available_parallelism`, which reads the cpuset, so
-  the decode runs 2 workers on strih-snv instead of `MAX_DECODE_WORKERS` 8, on one physical core. Measured
-  before: 111 s for one recording on the whole box. Expect 4-5 x: ~8-10 min per box, NOT measured yet. No wider
-  fence: every CPU given to the decode is a CPU taken from OBS. The E2E job's 115 min and the soak's
-  `DECODE_TIMEOUT_S` (slot - window - merge - overhead) must be checked against the first live run, and
-  so must `MISSING_SLOT_PIXELS_TIMEOUT` (600 s): it bounds a full decode on these 2 CPUs.
-- **Kernel facts:**
-  - `memory.high` reclaims and throttles only this cgroup and never OOM-kills, hence no `MemoryMax`:
-    a full backup's page cache stays in the cgroup and the backup still finishes.
-  - `IOWeight` needs BFQ or io.cost. On an NVMe with scheduler `none` it does nothing, and neither does
-    ionice idle. The row prints the scheduler and never grades it. The fence is CPU + memory.
-  - `AllowedCPUs` enables the cpuset controller on the slice's siblings too (user.slice holds OBS). Since
-    kernel 6.2 the taskset mask is kept across that migration, from memory and unverified on a box; dev1
-    already has `cpuset` in the root `cgroup.subtree_control`. The row's `OBS-runs-on-background-cpu` and
-    the bench's mask compare catch a widened OBS.
-- **Who lives on the fence:** `intercom-hub` and `dantesync` are outside the slice (system.slice, weight
-  100 against 1; `hub-mix` is SCHED_FIFO), so background work only ever gets what they leave.
-- **Grader row `background`** (after `rtprio`), pure `obs_box_background_grade`, fail-closed: slice loaded
-  and enabled with the derived CPUs and byte-identical; runner byte-identical and allowed by `sudo -n -l` for the
-  desktop user; the drop-in present while `fbagent@*` is installed; every running `restic` / `fbagent`
-  inside the CPUs (`Cpus_allowed_list`); OBS's live mask outside them; no background CPU sharing an SMT
-  pair with OBS (an unread sibling list FAILs); the slice cgroup's `cpuset.cpus.effective` equal.
-  `systemctl show` prints `AllowedCPUs` space separated, the gather turns it into a cpulist.
-- **Bench:** `scripts/background-load-bench.sh` (`--plan` default; `--facts` = one read-only ssh read of SMT
-  pairs, IRQs, realtime threads; `--run` behind the rig lease, TEST mode and a proven idle rig). Phases:
-  baseline, inside, outside, in that order so the harmful phase cannot leak into the one under test.
-  It reads `lagged` only past a byte mark through `tail -c +N | head -c 5000000`, never a line count of
-  the 100 MB log. PASS = quiet baseline, inside 0, outside > 0, OBS mask unmoved; a load that never bites
-  or is not proven (rc 124 from the remote `timeout`, a mid-phase cgroup read of every sha256sum) is UNKNOWN
-  (`scripts/background_load_decision.py`). A PASS proves CPU immunity only: the load touches no disk or
-  page cache, so `MemoryHigh` is not measured by it. No sound, no scene change, no recording.
-- **Tests:** `tests/python/test_obs_box_background_1387.py` (stubs + moved paths, the real installer, runner
-  and gather), the `background` row in `tests/obs_box_baseline_1357.rs`.
-
-## dstack's NIC standard on every wired NIC (row `nic-standard`, issue 1577)
-
-The baseline holds NO NIC value and no setter (owner 20.11.2026, dstack#465): `obs_box_network_tuning`
-installs dstack's pinned standard + checker + setter with the `obs-box` launcher
-(`nic_standard_install ROOT obs-box`) and applies it at once (`nic_standard_apply_now`, dry run first);
-the networkd-dispatcher hook and rc.local run the launcher (whole box). v11 says EEE off and pause rx/tx
-off on every wired NIC; an OBS box names no `--no-dante` NIC. Row `nic-standard` FAILs unless the pinned
-files, the obs-box launcher and the udev add rule are installed and dstack's checker exits 0. Full
-detail: `.claude/rules/nic-standard.md`.
-
-## The rig time zone (item `obs_box_timezone`, grader row `timezone`, issue 1415)
-
-Every fresh box used to run the image default `Etc/UTC`, so the browser-source clocks (Camera info,
-Interkom, Odpocet) ran 2 h behind. The zone is ONE declaration, `RIG_TIMEZONE` in
-`scripts/lib/rig-timezone.sh` (Europe/Bratislava), shared with setup-device.sh / create-usb-linux.sh
-/ verify-device.sh `(as)`. Never retype it.
-
-- **Install:** `obs_box_timezone` (kiosk half, which sources the lib) runs in STEP 1 of BOTH setup
-  scripts (imag's static-IP step, strih's static-IP + hostname step), not in step 11. It installs
-  tzdata when the zoneinfo file is missing, then `rig_timezone_apply`.
-- **Never `timedatectl set-timezone`.** The writer writes the `/etc/localtime` symlink +
-  `/etc/timezone` itself, and every reader reads `readlink /etc/localtime`. On a read-only-root
-  cambox systemd-timedated keeps its own mount namespace, so set-timezone fails inside a correct rw
-  window and `timedatectl show -p Timezone` then reports a zone the link does not have (live
-  12.10.2026). `timedatectl set-ntp false` (setup-imag, dantesync owns the clock) is a different call
-  and stays.
-- **Grader row `timezone`** (FIRST, before `net`): the gather embeds `rig_timezone_read` by
-  `declare -f` and prints `timezone=<zone>`; the verdict is `rig_timezone_verdict`. A copied
-  `/etc/localtime` file (no link) reads empty and FAILs.
-- `RIG_TIMEZONE` is the one override for a box outside Slovakia.
-- **A zone change needs a restart of what runs.** glibc `localtime_r` (and so Python) and OBS's CEF
-  sources keep the zone they loaded. When `obs_box_timezone` changed the zone it prints a note: reboot,
-  or restart the OBS unit, the :8899 bundle-state server and the session apps TOGETHER. A restarted
-  OBS beside a UTC bundle-state server reads its own log ~2 h old (`obs_log_head_age_s`), which the
-  audio-mixer watchdog reads as STALE / a CLOCK page. The strih-snv genlock deploy restarts OBS only.
-- **The swap is atomic:** the link and `/etc/timezone` are built as `*.rig-new` beside their names and
-  `mv -Tf`'d over them, so a live reader never sees a missing `/etc/localtime` (glibc: UTC).
-- **Known side effect, accepted:** the `apt-daily-upgrade` off-hours drop-in (`OnCalendar=04:00`,
-  local time) now fires at 04:00 Bratislava = 02:00-02:30Z in summer, the strih-snv dantesync nightly
-  date-step window. 04:00 local is still off-hours; apt is not timing-sensitive.
+## Newest sections, in full
 
 ## The CPU idle wake-up latency bound (item `obs_box_cpu_latency`, grader row `cstate`)
 
-strih-snv runs the ACPI idle driver: POLL / C1_ACPI 1 us / C2_ACPI 127 us / C3_ACPI 1048 us, and C3
-was entered ~106 M times on cpu0 (finding 5839598285). A ~1 ms wake-up can land on the genlock
-render tick, the audio thread and the NDI receive threads. The governor/EPP pins do not touch this.
+[… the earlier parts of this section are in the reference file]
 
-- **Mechanism = a PM QoS request, never a C-state index.** `systemd/obs-box-cpu-latency.service`
-  (a SYSTEM unit) runs `/usr/local/sbin/obs-box-cpu-latency-hold.sh ${OBS_BOX_CPU_LATENCY_US}`.
-  - The holder opens `/dev/cpu_dma_latency`, writes the bound, then `exec sleep infinity`. The
-    sleep inherits fd 3, and the kernel honours the request while that fd stays open.
-  - Every cpuidle governor then skips the states whose exit latency is longer. Stopping the unit
-    drops the request: reversible, no reboot.
-  - Rejected: a kernel cmdline max_cstate (reboot, GRUB edit, and the ACPI driver ignores
-    `intel_idle.*`), and `/sys/.../stateN/disable` (a state INDEX that differs per box and can be
-    renumbered by a new kernel).
-- **The bound is ONE baseline value**, `obs_box_cpu_latency_bound_us` = 150 us (C1/C2 stay, C3 is
-  out). The unit's `Environment=OBS_BOX_CPU_LATENCY_US=150` is test-pinned to it; never per box.
-- **Write format trap.** The kernel reads a write of EXACTLY 4 bytes as a raw binary s32, and any
-  other length as a hex number. The holder writes `printf '0x%08x'` (10 bytes).
-  - A short hex string like `0x96` is 4 bytes, so it would become a huge garbage bound.
-  - The holder also strips leading zeros with `10#`, so `0150` never reads as octal.
-- **Install:** `obs_box_cpu_latency FETCH`, after `obs_box_maxperf_persistence` in BOTH setup
-  scripts (imag step 26 with `imag_fetch_repo_file`, strih step 11 with `strih_fetch_repo_file`).
-  - It fetches the holder and the unit from the repo, then runs daemon-reload and enable.
-  - It restarts when the installed text changed, else starts, then fails loud unless the unit is
-    active. The apply is the baseline's `enable --now` pattern.
-  - It fails before touching anything when `/dev/cpu_dma_latency` is missing.
-  - imag fetches `?ref=dev`, so the files must be on dev before an imag re-provision.
-- **`Type=notify` + `NotifyAccess=all`.** The holder runs `systemd-notify --ready` only after the
-  bound is written (only when `NOTIFY_SOCKET` is set). So `systemctl start` returns once the bound is
-  held, and a holder that cannot open/write the device FAILS the start. With `Type=simple` the
-  installer's `is-active` check passed a holder that died a moment later. Checked on dev1's systemd
-  255 with a transient `systemd-run --user -p Type=notify -p NotifyAccess=all` unit: a scratch device
-  started `active`/`NRestarts=0`, an unopenable one failed the start.
-- **First install under errexit.** The before/after text hash reads files that do not exist yet on a
-  first install. It is written `{ cat … || true; } | sha256sum`; the bare pipeline aborted setup
-  silently under the callers' `set -euo pipefail`. `tests/obs_box_cpu_latency_1357.rs` runs the real
-  installer under `set -euo pipefail` (paths moved into a temp dir, a logging `systemctl` stub).
-- **Unit hardening:** `DevicePolicy=closed` + `DeviceAllow=/dev/cpu_dma_latency w`,
-  `CapabilityBoundingSet=` (root owns the 0600 device, no capability needed),
-  `RestrictAddressFamilies=AF_UNIX` (the notify socket), `SystemCallArchitectures=native`. Never
-  `PrivateDevices=`, which would hide the device.
 - **imag acceptance (supervisor).** imag runs intel_idle, where 150 us also keeps out C6/C8/C10
   (dev1, the same Intel family, lists C6 at 195 us). Idle cores then sit in C1E: more idle power
   inside the imag PL1 envelope. Read the RAPL package power + TCPU and the power-envelope guard

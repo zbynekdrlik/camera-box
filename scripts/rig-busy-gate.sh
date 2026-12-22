@@ -12,10 +12,11 @@ set -euo pipefail
 #                                                   exit 43 (fail CLOSED — never assume "free").
 #   - if still busy after the whole budget      -> ::error RIG BUSY, OUTCOME=RIG_BUSY, exit 42.
 #   - (#830) a LIVE foreign lease holder past the wait budget -> OUTCOME=RIG_LEASE_HELD, exit 44.
-#   - (issue 1450) RIG_LEASE_RESOURCES names a resource scripts/rig-lease-resources.txt does not
+#   - (issue 1450) RIG_LEASE_RESOURCES names a resource dcontroller rig/lease/rig-lease-resources.txt does not
 #     know, or the table is unreadable -> OUTCOME=RIG_LEASE_BAD_RESOURCES, exit 45 (never a wait).
 #   - (issue 1603) the lease's parent dir (/var/lib/rig-lease) is missing or not writable by this
 #     account -> OUTCOME=RIG_LEASE_DIR_UNUSABLE, exit 46 (never a wait, never an OBS read).
+#   - the holders cannot be read or written (issue 1599) -> OUTCOME=RIG_LEASE_IO_ERROR, exit 47.
 #   - (issue 1584) no strih / stream address (an OBS_FLEET list without the row, no STRIH_HOST /
 #     STREAM_HOST) -> the lookup's named ERROR line, exit 2, before the lease or any OBS read.
 #
@@ -94,6 +95,7 @@ report_outcome() {
 # --------------------------------------------------------------------------------------------
 # shellcheck source=lib/rig-lease.sh
 . "$HERE/lib/rig-lease.sh"
+RIG_LEASE_QUEUE_PY="$_RIG_LEASE_RELEASE/lease/rig_lease_queue.py"   # issue 1599: dcontroller's, beside its client
 
 RIG_LEASE_REPO="${RIG_LEASE_REPO:-${GITHUB_REPOSITORY:-camera-box-local}}"
 RIG_LEASE_RUN_ID="${RIG_LEASE_RUN_ID:-${GITHUB_RUN_ID:-local-$$}}"
@@ -124,7 +126,7 @@ case "$RIG_LEASE_FAILFAST_SLACK_SECS" in "" | *[!0123456789]*) RIG_LEASE_FAILFAS
 RIG_LEASE_FAILFAST_SLACK_SECS=$((10#$RIG_LEASE_FAILFAST_SLACK_SECS))  # "0900" is octal to $(( )) otherwise
 
 # issue 1450: the boxes this run touches (RIG_LEASE_RESOURCES, a CSV of the atoms / groups of
-# scripts/rig-lease-resources.txt; each workflow step that runs this gate declares it). Every
+# dcontroller rig/lease/rig-lease-resources.txt; each workflow step that runs this gate declares it). Every
 # rig_lease_acquire below reads it from the env. Checked ONCE here, before any lease or OBS read: a
 # typo is a configuration error that no wait can cure, so it fails fast (exit 45), never a retry
 # loop and never "no protection". Unset = the whole rig, as before (nothing printed).
@@ -134,7 +136,7 @@ if [ -n "${RIG_LEASE_RESOURCES:-}" ]; then
   _lease_resources_raw=${RIG_LEASE_RESOURCES//[$'\r\n']/ }
   _lease_resources="$(rig_lease_resources_resolve "$RIG_LEASE_RESOURCES")" || _lease_resources_rc=$?
   if [ "$_lease_resources_rc" -ne 0 ] || [ -z "$_lease_resources" ]; then
-    echo "::error title=RIG LEASE BAD RESOURCES (issue 1450)::RIG_LEASE_RESOURCES='${_lease_resources_raw}' does not resolve (rc ${_lease_resources_rc}: ${_lease_resources:-the table is unreadable}) -- the names are the atoms and groups of scripts/rig-lease-resources.txt. Refusing before any lease or OBS read."
+    echo "::error title=RIG LEASE BAD RESOURCES (issue 1450)::RIG_LEASE_RESOURCES='${_lease_resources_raw}' does not resolve (rc ${_lease_resources_rc}: ${_lease_resources:-the table is unreadable}) -- the names are the atoms and groups of dcontroller rig/lease/rig-lease-resources.txt. Refusing before any lease or OBS read."
     report_outcome "OUTCOME=RIG_LEASE_BAD_RESOURCES RIG_LEASE_BAD_RESOURCES=${_lease_resources:-unresolvable}"
     exit 45
   fi
@@ -149,11 +151,11 @@ fi
 RIG_LEASE_PROCEEDING=0
 rig_lease_cleanup_on_exit() {
   if [ "$RIG_LEASE_PROCEEDING" -ne 1 ]; then
-    rig_lease_release "$RIG_LEASE_RUN_ID"
+    rig_lease_release "$RIG_LEASE_RUN_ID" || true   # an I/O error said so itself; the exit code stays the gate's
   fi
   # issue 1580: a gate that gave up (a fail-fast, a cancel) leaves the line at once, never keeping
   # the other repos out until its ticket goes stale
-  python3 "$HERE/rig_lease_queue.py" clear "$(rig_lease_dir)" "$RIG_LEASE_RUN_ID" || true
+  python3 -B "$RIG_LEASE_QUEUE_PY" clear "$(rig_lease_dir)" "$RIG_LEASE_RUN_ID" || true
 }
 trap rig_lease_cleanup_on_exit EXIT
 
@@ -189,13 +191,13 @@ rig_lease_acquire_or_wait() {
     echo "[rig-busy-gate] $acquire_out"
     if [ "$acquire_rc" -eq 0 ]; then
       # issue 1580: holding now, so leave the line
-      python3 "$HERE/rig_lease_queue.py" clear "$(rig_lease_dir)" "$RIG_LEASE_RUN_ID" || true
+      python3 -B "$RIG_LEASE_QUEUE_PY" clear "$(rig_lease_dir)" "$RIG_LEASE_RUN_ID" || true
       return 0
     fi
     if [ "$acquire_rc" -eq 2 ]; then
       # issue 1450: the declaration no longer resolves (the table broke after the up-front check):
       # a configuration error no wait can cure, never a held rig.
-      echo "::error title=RIG LEASE BAD RESOURCES (issue 1450)::the rig lease acquire refused the declared resources (${acquire_out}) -- scripts/rig-lease-resources.txt. Not waiting."
+      echo "::error title=RIG LEASE BAD RESOURCES (issue 1450)::the rig lease acquire refused the declared resources (${acquire_out}) -- dcontroller rig/lease/rig-lease-resources.txt. Not waiting."
       report_outcome "OUTCOME=RIG_LEASE_BAD_RESOURCES ${acquire_out}"
       exit 45
     fi
@@ -205,6 +207,12 @@ rig_lease_acquire_or_wait() {
       echo "::error title=RIG LEASE DIR UNUSABLE (issue 1603)::the rig lease cannot be taken: its parent dir ${acquire_out#RIG_LEASE_DIR_UNUSABLE=} is missing or not writable by this account (on dev1 airuleset makes /var/lib/rig-lease with the lease accounts' ACL). Not waiting, never a fallback to /var/tmp."
       report_outcome "OUTCOME=RIG_LEASE_DIR_UNUSABLE ${acquire_out}"
       exit 46
+    fi
+    if [ "$acquire_rc" -ne 1 ]; then
+      # issue 1599: rc 4 = the holders could not be read or written: never a held rig to wait for.
+      echo "::error title=RIG LEASE IO ERROR (issue 1599)::the rig lease cannot be taken (rc ${acquire_rc}): ${acquire_out}. Not waiting."
+      report_outcome "OUTCOME=RIG_LEASE_IO_ERROR ${acquire_out}"
+      exit 47
     fi
 
     local held_by exp_at now_epoch exp_epoch remaining
@@ -231,7 +239,7 @@ rig_lease_acquire_or_wait() {
     fi
     echo "[rig-busy-gate] rig lease held by ${held_by} (expected free ~${exp_at}) -- waiting..."
     # issue 1580: first in line -- the HTTP acquire refuses every other repo while this ticket is fresh
-    python3 "$HERE/rig_lease_queue.py" beat "$(rig_lease_dir)" "$RIG_LEASE_REPO" \
+    python3 -B "$RIG_LEASE_QUEUE_PY" beat "$(rig_lease_dir)" "$RIG_LEASE_REPO" \
       "$RIG_LEASE_RUN_ID" "$RIG_LEASE_RUN_URL" "$RIG_LEASE_JOB" "$RIG_LEASE_REASON" "$RIG_LEASE_HOLD_SECS" || true
     sleep "$SLEEP_SECS"
   done
@@ -388,7 +396,7 @@ for ((i = 1; i <= MAX_ITERATIONS; i++)); do
   if rig_busy_any_streaming; then
     if [ "$LEASE_HELD" -eq 1 ]; then
       echo "[rig-busy-gate] a box is streaming -- releasing our rig lease while we wait (issue 1404)"
-      rig_lease_release "$RIG_LEASE_RUN_ID"
+      rig_lease_release "$RIG_LEASE_RUN_ID" || true
       LEASE_HELD=0
     fi
   elif [ "$LEASE_HELD" -eq 1 ]; then

@@ -200,9 +200,8 @@ strih_linux_visibility_check() {
 
 # strih_linux_visibility_probe HOST USER PW TIMEOUT -> the unit probe's output over plain ssh
 # (strih_linux_visibility_probe_cmd), bounded by TIMEOUT; EMPTY when ssh could not run it. The first
-# of the two reads strih_linux_visibility_check makes; issue 1474: the dev1 obs-session watchdog makes
-# the same two reads itself, so it can read an empty probe as connectivity (its own rule) instead of a
-# fault, and never needs a second copy of the ssh line.
+# of the two reads strih_linux_visibility_check makes. The dev1 obs-session watchdog takes the same word
+# from the box's :8899 snapshot instead (`strih_obs_service`, issue 1567), never a login.
 strih_linux_visibility_probe() {
   local host="$1" user="$2" pw="$3" tmo="$4"
   timeout "$tmo" sshpass -p "$pw" ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=10 \

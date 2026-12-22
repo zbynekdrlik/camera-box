@@ -24,6 +24,9 @@ SCRIPTS = ROOT / "scripts"
 if str(SCRIPTS) not in sys.path:
     sys.path.insert(0, str(SCRIPTS))
 
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import rig_live_1599  # noqa: E402
+rig_live_1599.on_path()
 import rig_lease_queue as rlq  # noqa: E402
 import rig_lease_state as rls  # noqa: E402
 

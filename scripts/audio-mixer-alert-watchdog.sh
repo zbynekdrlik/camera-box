@@ -155,10 +155,15 @@ handle_arm() {
     return 0
   fi
   if [ "${alert_now:-0}" = "1" ]; then
-    log "ALERT: firing Discord notification for $box $verdict"
-    python3 "$NOTIFY" notify --body "$body_text" \
-      --dedup-key "$(watchdog_notify_key "${dedup_base}-${box}" "$(date +%s)")" \
-      >/dev/null 2>&1 || log "ALERT: airuleset.py notify ($verdict) failed (non-fatal)"
+    local page_class="" answer
+    # issue 1553: the owner notify policy lets through only the `page:<check>:...` class; the
+    # PRODUCTION-CRITICAL program-rx arm pages, so it carries it (the capture-loss shape).
+    [ "$dedup_base" = "program-rx" ] && page_class="page:${dedup_base}-${box}:"
+    log "ALERT: firing Discord notification for $box $verdict (class ${page_class:-machine})"
+    answer="$(python3 "$NOTIFY" notify --body "$body_text" \
+      --dedup-key "${page_class}$(watchdog_notify_key "${dedup_base}-${box}" "$(date +%s)")" 2>&1)" \
+      || log "ALERT: airuleset.py notify ($verdict) failed (non-fatal)"
+    log "ALERT: notify answered: $(printf '%s' "$answer" | tr '\n' ' ' | cut -c1-200)"
   else
     log "ALERT: suppressed by throttle (pass ${prior_passes}/${ALERT_THROTTLE_PASSES}) -- still $verdict"
   fi

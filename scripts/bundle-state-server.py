@@ -7,10 +7,12 @@ deploys under). It serves TWO things on ONE port so both `scripts/version-integr
 `--win-state` fetch and `scripts/recording-fetch-windows.sh`'s recording download keep working
 completely unattended, with no operator/agent win-* MCP round-trip:
 
-  GET /bundle-state.json  -> a FRESH (regenerated on every request, never cached/stale) JSON of
-                              the drift-guard `--compare` observed values this box can gather on
-                              its own (see bundle_state_gather.py's module doc for exactly which
-                              keys and why). This is what closed #650: the automatic
+  GET /bundle-state.json  -> JSON of the drift-guard `--compare` observed values this box can
+                              gather on its own (see bundle_state_gather.py's module doc for exactly
+                              which keys and why). Issue 1567: on Linux served from ONE background
+                              snapshot (bundle_state_snapshot.py: `snapshot_age_s`, 503 when stale),
+                              `?fresh=1` = a gather begun after the request; on Windows every GET
+                              gathers. This is what closed #650: the automatic
                               pull_request-triggered full-path-e2e gate previously always saw both
                               boxes UNKNOWN (nothing listened on :8899) and refused (exit 11).
   GET /record-dir-stats.json -> #652: read-only stats over this box's OWN OBS record directory
@@ -71,6 +73,7 @@ import bundle_state_video  # noqa: E402  (issue 1540: the per-connection video c
 import bundle_state_loss  # noqa: E402  (issue 1553: where received data was lost)
 import bundle_state_switch  # noqa: E402  (issue 1561: the on/off of OBS)
 import bundle_state_output  # noqa: E402  (issue 1575: the stream-output zero-loss window)
+import bundle_state_snapshot  # noqa: E402  (issue 1567: the one background gather)
 from bundle_state_windows import (  # noqa: E402
     _parse_tasklist_obs_process_names,
     gather_vb_matrix_facet,
@@ -82,7 +85,6 @@ from bundle_state_windows import (  # noqa: E402
     vb_matrix_start_time,
     windows_obs_handles,
 )
-
 
 try:
     from obs_phase2 import _conn, _rpc  # noqa: E402
@@ -435,7 +437,7 @@ def gather_bundle_state(
     ahk_path=DEFAULT_AHK_PATH,
     obs_dll_path=DEFAULT_OBS_DLL,
 ):
-    """Build the fresh bundle-state dict for THIS request — every gather is attempted
+    """Build the bundle-state dict from one fresh gather — every gather is attempted
     independently so one failing facet (e.g. OBS-WS momentarily unreachable) does not blank out
     the log-derived facets that still read fine; each key that could not be read is simply
     omitted (UNKNOWN downstream), never guessed.
@@ -489,6 +491,9 @@ def gather_bundle_state(
             obs_dll_path=obs_dll_path,
             ndi_runtime_dll=ndi_runtime_dll,
         )
+    else:  # issue 1567: what the dev1 watchdogs read here instead of logging in over ssh
+        identity = _timed(timings, "linux_box", bsg.linux_box_facets)
+        nested["genlock_audit_lines"] = bundle_state_video.genlock_audit_lines(log_text)
     obs_handles = _timed(timings, "obs_handles", _obs_handles_facets)
 
     result = bsg.build_bundle_state(
@@ -528,6 +533,32 @@ class _State:
         self.video = bundle_state_video.VideoFollower(bundle_state_video.node_name())  # issue 1540
         self.loss = None  # issue 1553: where received data was lost (Linux only, main() starts it)
         self.output = None  # issue 1575: the OutputCollector main() starts (None = not sampling)
+        self.snapshot = None  # issue 1567: the SnapshotCollector main() starts (None = gather per request)
+
+
+def _distroav_scan_roots():
+    roots = list(bsg.DISTROAV_SCAN_ROOTS)
+    appdata = os.environ.get("APPDATA")
+    if appdata:
+        roots.append(os.path.join(appdata, APPDATA_DISTROAV_ROOT))
+    return roots
+
+
+def gather_from_args(args):
+    """One gather with the server's own command-line settings."""
+    return gather_bundle_state(
+        args.obs_host, args.password, args.obs_log_dir,
+        args.ndi_runtime_dll, _distroav_scan_roots(),
+        args.genlock_build_sha_file,
+        obs_install_scan_roots=args.obs_install_scan_root,
+        startup_shortcut=args.startup_shortcut,
+        ahk_path=args.ahk_path,
+        obs_dll_path=args.obs_dll,
+    )
+
+
+def snapshot_collector(args):
+    return bundle_state_snapshot.collector(lambda: gather_from_args(args), args.snapshot_every_s)
 
 
 def make_handler(args, state):
@@ -615,28 +646,21 @@ def make_handler(args, state):
             self.wfile.write(body)
 
         def _serve_bundle_state(self):
+            fresh = "fresh=1" in self.path.partition("?")[2].split("&")
             try:
-                payload = gather_bundle_state(
-                    args.obs_host, args.password, args.obs_log_dir,
-                    args.ndi_runtime_dll, self._distroav_scan_roots(),
-                    args.genlock_build_sha_file,
-                    obs_install_scan_roots=args.obs_install_scan_root,
-                    startup_shortcut=args.startup_shortcut,
-                    ahk_path=args.ahk_path,
-                    obs_dll_path=args.obs_dll,
-                )
+                payload = state.snapshot.serve(fresh) if state.snapshot else gather_from_args(args)
+            except bundle_state_snapshot.SnapshotUnavailable as e:
+                log(f"503: /bundle-state.json -- {e}")
+                self._send_json({"error": str(e)}, 503)
+                return
             except Exception as e:  # noqa: BLE001 - never let a gather bug hang the gate forever
                 log(f"ERROR: bundle-state gather failed: {e}")
                 self.send_response(500)
                 self.end_headers()
                 return
-            body = json.dumps(payload, indent=2).encode("utf-8")
-            log(f"served /bundle-state.json ({len(payload)} key(s): {sorted(payload)})")
-            self.send_response(200)
-            self.send_header("Content-Type", "application/json")
-            self.send_header("Content-Length", str(len(body)))
-            self.end_headers()
-            self.wfile.write(body)
+            log(f"served /bundle-state.json ({len(payload)} key(s), "
+                f"snapshot age {payload.get('snapshot_age_s', '-')} s, fresh={fresh})")
+            self._send_json(payload)
 
         def _serve_record_dir_stats(self):
             """#652/#1276: read-only disk-usage stats over the box's OWN OBS record directory (total
@@ -658,13 +682,6 @@ def make_handler(args, state):
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             self.wfile.write(body)
-
-        def _distroav_scan_roots(self):
-            roots = list(bsg.DISTROAV_SCAN_ROOTS)
-            appdata = os.environ.get("APPDATA")
-            if appdata:
-                roots.append(os.path.join(appdata, APPDATA_DISTROAV_ROOT))
-            return roots
 
         def _serve_record_file(self, path):
             name = unquote(path.lstrip("/"))
@@ -717,7 +734,7 @@ def make_handler(args, state):
     return Handler
 
 
-def main(argv=None):
+def parse_args(argv=None):
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--port", type=int, default=DEFAULT_PORT)
     ap.add_argument("--obs-host", default=DEFAULT_OBS_HOST)
@@ -742,11 +759,23 @@ def main(argv=None):
     ap.add_argument("--startup-shortcut", default=DEFAULT_STARTUP_SHORTCUT)
     ap.add_argument("--ahk-path", default=DEFAULT_AHK_PATH)
     ap.add_argument("--obs-rig", default="", help="host:port of obs-rig, the on/off of this OBS (issue 1561)")
+    ap.add_argument(
+        "--snapshot-every-s", type=float,
+        default=0 if IS_WINDOWS else bundle_state_snapshot.DEFAULT_INTERVAL_S,
+        help="gather every N s, serve /bundle-state.json from it (issue 1567); 0 = per request (Windows)",
+    )
     args = ap.parse_args(argv)
     if args.obs_install_scan_root is None:
         args.obs_install_scan_root = list(DEFAULT_OBS_INSTALL_SCAN_ROOTS)
+    return args
 
+
+def main(argv=None):
+    args = parse_args(argv)
     state = _State()
+    state.snapshot = snapshot_collector(args)
+    if state.snapshot:
+        state.snapshot.start()
     state.output = bundle_state_output.OutputCollector(state.video.node, args.obs_log_dir)
     if args.obs_rig:
         state.output.status.switch = bundle_state_switch.Switch(args.obs_rig)

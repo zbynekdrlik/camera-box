@@ -20,6 +20,10 @@ SETUP = ROOT / "scripts" / "setup-device.sh"
 VERIFY = ROOT / "scripts" / "verify-device.sh"
 
 
+# the apply program writes the kernel workers' mask: never this machine's own
+os.environ["CAMBOX_HK_WQ"] = "/nonexistent/cpumask"
+
+
 def _bash(script: str, *args: str, env: dict | None = None) -> subprocess.CompletedProcess:
     full = dict(os.environ)
     full.update(env or {})
@@ -104,6 +108,7 @@ def _block(dropin: str | None = "0,1", pid1="0-1", online="0-3", iso="3", done=T
         lines.append(f"IRQ_DROPIN={irq_dropin}")
     if default_aff is not None:
         lines.append(f"DEFAULT_AFF={default_aff}")
+    lines.append("WQ_MASK=4")
     if sample_done:
         lines.append("IRQ_SAMPLE_DONE=1")
     if dropin is None:
@@ -579,3 +584,40 @@ def test_a_box_without_a_reserved_core_still_gets_the_irq_dropin(tmp_path):
 def test_the_plan_line_names_the_irq_dropin(tmp_path):
     r, _dropin, _log = _apply(tmp_path)
     assert "irq drop-in in-place" in r.stdout, r.stdout
+
+
+# --- the unbound kernel workers run on the capture-IRQ core (issue 1639) ----------------------------
+
+def test_the_dropin_puts_the_unbound_kernel_workers_on_cpu_2(tmp_path):
+    line = next(l for l in _bash("cambox_hk_irq_dropin_content").stdout.splitlines() if "cpumask" in l)
+    assert line.startswith("ExecStartPre=-+/bin/sh -c '") and line.endswith("'"), line
+    cmd = line.split("/bin/sh -c ", 1)[1].strip("'")
+    iso, wq = tmp_path / "isolated", tmp_path / "cpumask"
+    cmd = cmd.replace("/sys/devices/system/cpu/isolated", str(iso)).replace(
+        "/sys/devices/virtual/workqueue/cpumask", str(wq))
+    assert "/sys" not in cmd
+    for isolated, want in (("3", "4"), ("", "7"), ("2-3", "7")):
+        iso.write_text(isolated + "\n")
+        wq.write_text("7\n")
+        subprocess.run(["/bin/sh", "-c", cmd], timeout=30)
+        assert wq.read_text().strip() == want, isolated
+
+
+def test_the_live_apply_sets_the_mask_at_once(tmp_path):
+    b, _log, proc = _stubs(tmp_path)
+    wq = tmp_path / "cpumask"
+    wq.write_text("7\n")
+    env = dict(_apply_env(tmp_path, proc, tmp_path / "d.conf", tmp_path / "irq.conf"), CAMBOX_HK_WQ=str(wq))
+    r = _run_prog(b, env)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert wq.read_text().strip() == "4"
+    assert "unbound kernel workers on cpu 2" in r.stdout
+
+
+def test_verify_fails_unbound_kernel_workers_off_the_capture_irq_core():
+    good = _block()
+    assert "WQ_MASK=4\n" in good and _verdict(good) == "ok\n"
+    for mask in ("7", "", "zz"):
+        v = _verdict(good.replace("WQ_MASK=4\n", f"WQ_MASK={mask}\n"))
+        assert v.startswith("FAIL: ") and "unbound kernel workers" in v, (mask, v)
+    assert _verdict(good.replace("WQ_MASK=4\n", "WQ_MASK=00000004\n")) == "ok\n"

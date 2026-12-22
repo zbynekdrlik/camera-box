@@ -11,6 +11,8 @@ next to the new VLAN carrying the same address. Pinned here:
   * the rig NIC is never brought up / down / reapplied, and a `vban-dante70` profile bound to it is never
     deleted;
   * verify item 9 FAILs a leftover NIC-leg profile and the leg address on any other interface.
+The move runs with the issue-1553 DHCP Dante leg (fk.STREAM_SNV_PRE_1584); issue 1584's static Dante leg
+(`static:<addr>/24`, an SNV PC from its renumber window on) has its own variants at the end of this file.
 Fakes: vban_leg_fakes_1439.py (nmcli keeps saved vs applied profiles, ip derives from the applied ones).
 """
 import json
@@ -32,7 +34,8 @@ OLD_UUID = "565ed2bb-cc72-31b4-88bb-d937e55c3c2d"
 
 
 def _facts(tmp_path, **kv):
-    """A copy of the box facts with stream-snv's KEY=value lines set (the leg on VLAN 70 by default)."""
+    """A copy of the box facts with stream-snv's KEY=value lines set (the leg on VLAN 70 by default, its Dante leg
+    address the DHCP one these tests were written for unless a test names another)."""
     import shutil
     d = tmp_path / "boxes"
     if not d.exists():
@@ -41,6 +44,9 @@ def _facts(tmp_path, **kv):
     t = f.read_text()
     kv.setdefault("STRIH_PROGRAM_VBAN_LEG", "vlan:70")
     for k, v in fk.STREAM_SNV_PRE_1502_NIC.items():  # the 9.11 box: the onboard rig NIC, before issue 1502
+        kv.setdefault(k, v)
+    # issue 1584: stream-snv's committed leg is static since 15.12.2026; the move below is the DHCP one (issue 1553)
+    for k, v in fk.STREAM_SNV_PRE_1584.items():
         kv.setdefault(k, v)
     for k, v in kv.items():
         t, n = re.subn(r"(?m)^%s=.*$" % k, "%s=%s" % (k, v), t)
@@ -309,8 +315,8 @@ def test_an_unplugged_nic_legs_profile_is_deleted(tmp_path):
 
 # --- verify: the leftover ----------------------------------------------------------------------------------
 
-def _converged(tmp_path, **over):
-    b = _box(tmp_path, **over)
+def _converged(tmp_path, make=None, **over):
+    b = (make or _box)(tmp_path, **over)
     assert b.run("strih_vban_leg_install").returncode == 0
     fk.write_proc(b.proc, VLAN_IF, 1, 2)
     p = b.proc / "net" / "ipv4" / "conf" / VLAN_IF / "rp_filter"
@@ -349,3 +355,99 @@ def test_verify_fails_the_leg_address_on_another_interface(tmp_path):
     b.state.write_text(json.dumps(s))
     bad = [x for x in _bad(b.run("strih_vban_leg_grade")) if "leftover" in x]
     assert any(NIC_IF in x and ADDR in x for x in bad), bad
+
+
+# --- issue 1584: the move with a STATIC Dante leg ----------------------------------------------------------
+# An SNV PC's Dante leg is static in the OS from its renumber window on (owner 9.12.2026; stream-snv's fact is
+# static:10.77.7.24/24 since 15.12.2026). The leg lib's static branch is not the DHCP one above: no lease wait,
+# the VLAN reads back on exactly that /24 address and the rule from it, an old NIC leg is the program's leg only
+# when it carries that very address, and the announce names it. The old NIC leg here carries the static address
+# (one address on both legs, the pre-1553 shape of this move).
+STATIC = "static:10.77.7.24/24"
+STATIC_ADDR = "10.77.7.24"
+STATIC_RULE = "priority 100 from %s table 70" % STATIC_ADDR
+
+
+def _static_box(tmp_path, **over):
+    """stream-snv with a static Dante leg: its fact names the address, the live NIC leg carries the same one."""
+    b = _box(tmp_path, facts={"STRIH_PROGRAM_VBAN_LEG_ADDR": STATIC}, **over)
+    s = b.st()
+    nic = {"ipv4.addresses": STATIC_ADDR + "/32", "ipv4.routing-rules": STATIC_RULE}
+    for p in s["profiles"]:
+        if p["uuid"] == OLD_UUID:
+            p["props"].update(nic)
+    if NIC_IF in s["applied"]:
+        s["applied"][NIC_IF].update(nic)
+    b.state.write_text(json.dumps(s))
+    return b
+
+
+def _static_carriers(s):
+    return sorted(d for d, p in s["applied"].items()
+                  if (p.get("ipv4.addresses") or "").split("/")[0] == STATIC_ADDR)
+
+
+def test_a_static_leg_moves_to_the_vlan_on_its_address_and_retires_the_nic_leg_after_the_read_back(tmp_path):
+    b = _static_box(tmp_path)
+    r = b.run("strih_vban_leg_install")
+    assert r.returncode == 0, r.stdout + r.stderr
+    s = b.st()
+    assert _static_carriers(s) == [VLAN_IF], s["applied"]
+    vlan = s["applied"][VLAN_IF]
+    assert (vlan["ipv4.method"], vlan["ipv4.addresses"], vlan["ipv4.routing-rules"], vlan["ipv4.route-table"]) \
+        == ("manual", STATIC_ADDR + "/24", STATIC_RULE, "70"), vlan
+    assert not vlan.get("ipv4.dhcp-client-id"), "a static leg asks no DHCP server"
+    assert all(p["uuid"] != OLD_UUID for p in s["profiles"]), "the old NIC leg's profile is gone"
+    full = s["log"]
+    first_read = next(i for i, c in enumerate(full) if c[0] == "ip" and c[1:5] == ["-4", "-o", "addr", "show"]
+                      and VLAN_IF in c)
+    retire = next(i for i, c in enumerate(full) if c[0] == "nmcli" and OLD_UUID in c
+                  and c[1:3] in (["connection", "delete"], ["connection", "down"]))
+    assert first_read < retire
+    assert _rig_touched(s) == [], _rig_touched(s)
+    assert "%s: %s/24, no route" % (VLAN_IF, STATIC_ADDR) in r.stdout, r.stdout
+    assert NIC_IF in r.stdout and "retired" in r.stdout and "lease" not in r.stdout, r.stdout
+
+
+def test_a_static_vlan_that_does_not_read_back_is_rolled_back_to_the_nic_leg_on_its_address(tmp_path):
+    b = _static_box(tmp_path, extra_default=[VLAN_IF])
+    r = b.run("strih_vban_leg_install")
+    assert r.returncode != 0
+    assert VLAN_IF in r.stderr and NIC_IF in r.stderr, r.stderr
+    s = b.st()
+    assert VLAN_IF not in s["active"], "the new VLAN is taken down again"
+    assert not [p for p in s["profiles"] if p["type"] == "vlan"], "and removed: the next run creates it again"
+    assert s["active"].get(NIC_IF) == OLD_UUID, "the NIC leg keeps the program audio"
+    assert _static_carriers(s) == [NIC_IF]
+    assert _rig_touched(s) == []
+    assert "vban_dante70_retiring" in s.get("nft_other", {}), "the old leg stays filtered"
+
+
+def test_a_static_rule_the_old_leg_took_with_it_comes_back_by_one_reapply(tmp_path):
+    b = _static_box(tmp_path, delete_drops_shared_rules=True)   # both legs carry the rule from the static address
+    r = b.run("strih_vban_leg_install")
+    assert r.returncode == 0, r.stdout + r.stderr
+    s = b.st()
+    assert fk.calls(s, "nmcli", "device", "reapply", VLAN_IF)
+    assert "reapplied once" in r.stdout
+    assert s["applied"][VLAN_IF]["ipv4.routing-rules"] == STATIC_RULE
+
+
+def test_verify_names_no_leftover_once_a_static_leg_is_retired(tmp_path):
+    b = _converged(tmp_path, make=_static_box)
+    r = b.run("strih_vban_leg_grade")
+    assert not [x for x in _bad(r) if "leftover" in x], r.stdout
+    assert any(x.startswith("OK|") and "leftover" in x and "%s only on %s" % (STATIC_ADDR, VLAN_IF) in x
+               for x in r.stdout.splitlines()), r.stdout
+
+
+def test_verify_fails_the_static_leg_address_on_another_interface(tmp_path):
+    b = _converged(tmp_path, make=_static_box)
+    s = b.st()
+    nic = dict(t39.LIVE_PROPS, **{"ipv4.addresses": STATIC_ADDR + "/32", "ipv4.routing-rules": STATIC_RULE})
+    s["profiles"].append({"uuid": OLD_UUID, "type": "802-3-ethernet", "props": nic})
+    s["active"][NIC_IF] = OLD_UUID
+    s["applied"][NIC_IF] = dict(nic)
+    b.state.write_text(json.dumps(s))
+    bad = [x for x in _bad(b.run("strih_vban_leg_grade")) if "leftover" in x]
+    assert any("%s on %s" % (STATIC_ADDR, NIC_IF) in x for x in bad), bad

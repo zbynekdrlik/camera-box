@@ -424,6 +424,7 @@ strih_home_ownership_grade "$USER_HOME"   # issue 1412: a root-owned ~/.config l
 if WHY="$(obs_box_step_applies 3-nvenc)"; then   # issue 1412: the stream role grades its own encoder
 { ffmpeg -hide_banner -encoders 2>/dev/null; cat "$LOG" 2>/dev/null; } | strih_lx_nvenc_available_ok && ok "NVENC encoder available" || bad "NVENC encoder not available"; obs_box_strih_profile_grade "${USER_HOME}/.config/obs-studio/basic/profiles/$(strih_lx_obs_profile)"; obs_box_stream_audio_sync_grade "$HERE"
 else obs_box_stream_encoder_grade "${USER_HOME}/.config/obs-studio/basic/profiles/$(strih_lx_obs_profile)"; obs_box_stream_dev_grade "$HERE"; obs_box_stream_audio_sync_grade "$HERE"; obs_box_stream_restreamer_host_grade; fi
+obs_box_dleg_grade_report "${STRIH_LX_USER:-newlevel}"   # issue 1640: the Dante programs run in dleg.slice
 obs_box_lease_host_grade   # issue 1474: dev1 (the rig-lease host) resolves on the box and answers 200
 
 # 12) single timesync authority (dantesync only).
@@ -663,6 +664,12 @@ if grep -qE '^BrowserHWAccel=false' "$GLOBAL_INI" 2>/dev/null; then
 else
   bad "(browser-hwaccel) ${GLOBAL_INI} missing BrowserHWAccel=false -- CEF browser sources int3 crash-loop; re-run setup-strih.sh step 7"
 fi
+# issue 1616: the log of an event outlives 10 OBS starts
+if grep -q '^MaxLogs=40$' "$GLOBAL_INI" 2>/dev/null; then
+  ok "(obs-logs) global.ini [General] MaxLogs=40"
+else
+  bad "(obs-logs) ${GLOBAL_INI} has no MaxLogs=40 -- an event's OBS log is deleted after 10 OBS starts; re-run setup-strih.sh step 7 with OBS stopped"
+fi
 
 # 27) unused obs-plugins pruned (issue 1317): decklink*.so / obs-qsv11.so / obs-vst.so must be ABSENT
 #     in BOTH the /opt bundle copy AND the /usr-prefix copy the running OBS loads. The prune LIST +
@@ -883,7 +890,7 @@ fi
 strih_nic_grade_report /sys "$(ip -o -4 addr show 2>/dev/null || true)" || bad "(nic) the rig-NIC grader printed no row"; strih_egress_pacing_grade_report || bad "(egress-pacing) the grader did not print its rows"   # issue 1553: the sender egress pacing (scripts/lib/strih-egress-pacing.sh)
 obs_audio_buffering_verify_row "$(strih_lx_audio_buffering_ms)" "$USER_HOME" "$LOG"   # 48) the FIXED OBS audio buffering == the box fact (issue 1425)
 strih_jxs_verify_row "$LOG" "$(strih_box_fact STRIH_JXS_CAMERAS 2>/dev/null || true)"; strih_jxs_hold_verify_row "$LOG" "$(strih_jxs_program_resend_hold 2>/dev/null || true)"; strih_jxs_camera_hold_verify_row "$LOG"   # 49) + (jxs-hold) the program input's and (strih) every camera input's derived resend hold (issue 1553); every running JPEG XS source: lost_slices=0 over its last minute (issue 1387, scripts/lib/strih-jxs-verify.sh)
-strih_jxs_config_verify_row "$USER_HOME"; strih_jxs_output_start_row "$USER_HOME" "$LOG"; strih_obs_dropin_verify_row "$USER_HOME"; strih_obs_rig_verify_row "$USER_HOME"; strih_jxs_sender_verify_row "$LOG"   # 49) + the JPEG XS config vs the box facts (manifest, inputs, program output), the output's start, the OBS network wait (issue 1387, strih-jxs-provision.sh); each input's LIVE sender binding + foreign_sender=0 (issue 1561, strih-jxs-sender.sh)
+strih_jxs_config_verify_row "$USER_HOME"; strih_jxs_output_start_row "$USER_HOME" "$LOG"; strih_obs_dropin_verify_row "$USER_HOME"; strih_obs_rig_verify_row "$USER_HOME"; strih_jxs_sender_verify_row "$LOG"; strih_obs_nice_rows "$USER_HOME"   # 49) + the OBS thread nice grant + the running OBS RLIMIT_NICE, every role (issue 1637); the JPEG XS config vs the box facts (manifest, inputs, program output), the output's start, the OBS network wait (issue 1387, strih-jxs-provision.sh); each input's LIVE sender binding + foreign_sender=0 (issue 1561, strih-jxs-sender.sh)
 
 # 35) Downstream Keyer OBS plugin (issue 1361): setup-strih.sh step 4c installs the pinned upstream
 #     plugin into the /usr prefix OBS loads; FAIL unless the installed .so has the pinned sha256 (the

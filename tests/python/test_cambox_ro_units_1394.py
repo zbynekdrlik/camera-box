@@ -906,7 +906,7 @@ def test_the_rig_held_read_is_one_shared_function():
     lib = (LIB / "rig-heartbeat.sh").read_text()
     body = lib[lib.index("rig_held_reason() {"):]
     body = body[:body.index("\n}\n")]
-    assert "rig_heartbeat_active" in body and "rig_lease_is_stale" in body, body
+    assert "rig_heartbeat_active" in body and "rig_lease_atom_holder" in body, body
     for rel in ("scripts/cambox-ro-units-apply.sh", "scripts/obs-burn-reconcile-watchdog.sh"):
         code = _code((REPO / rel).read_text())
         assert "rig_held_reason" in code, rel
@@ -1103,7 +1103,7 @@ def test_cli_apply_never_leaves_a_lease_behind_on_a_term_during_the_acquire(tmp_
     mark = tmp_path / "acquire-started"
     wrapper = tmp_path / "dev1-bin" / "python3"
     wrapper.write_text("#!/bin/bash\n"
-                       f'case "$*" in *json.dump*) : > "{mark}"; /bin/sleep 3 ;; esac\n'
+                       f'case "$*" in *"rig_lease_holders.py acquire"*|*"rig_lease_holders.py join"*) : > "{mark}"; /bin/sleep 3 ;; esac\n'
                        f'exec {sys.executable} "$@"\n')
     wrapper.chmod(0o755)
     proc = subprocess.Popen(["bash", str(CLI), "--apply", "--box", "cam1"], env=e,

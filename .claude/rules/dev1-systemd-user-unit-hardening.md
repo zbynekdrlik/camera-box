@@ -23,8 +23,7 @@ directive genuinely WOULD isolate a `system`-level unit (root-owned, `WantedBy=m
 e.g. `bkshading-relay.service`/`vcapture.service`) or a future dev1 whose kernel policy changes.
 Keep the directives declared (harmless, and correct if this unit is ever promoted to a system unit,
 or the kernel policy is loosened) but describe them as **declared intent**, not an active guarantee,
-in any accompanying comment or README — see `rig-lease-server.service`'s own
-`VERIFIED-INERT ON DEV1 TODAY` comment for the worked wording.
+in any accompanying comment or README.
 
 **Two directives this does NOT apply to:** `NoNewPrivileges=` (a per-process `prctl`, not a mount
 namespace — engages normally regardless of userns policy) and `StartLimitIntervalSec=`/
@@ -88,8 +87,7 @@ own loop, never a timer.
 `systemctl --user show -p LoadState network-online.target` on dev1 reads `not-found` (7.10.2026): a
 user manager cannot see system targets, so `After=`/`Wants=network-online.target` in a `--user` unit
 orders nothing. Leave it out of a new `--user` unit (strih-snv's user units too); a program that needs
-the network waits for it itself (retry / `Restart=on-failure`). The issue-1404 dev1 units and
-`rig-lease-server.service` dropped it, pinned by a test. A SYSTEM unit (`WantedBy=multi-user.target`,
+the network waits for it itself (retry / `Restart=on-failure`). The issue-1404 dev1 units dropped it, pinned by a test. A SYSTEM unit (`WantedBy=multi-user.target`,
 or a `DynamicUser=` unit like `intercom-hub.service` even with `WantedBy=default.target`) keeps it:
 there it is real.
 

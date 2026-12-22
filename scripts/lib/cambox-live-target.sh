@@ -92,7 +92,7 @@ cambox_live_guard_take() {
     echo "ERROR: refused -- the rig lease is held: ${out#RIG_LEASE_HELD_BY=}. Nothing was touched." >&2
     return 1
   fi
-  if why="$(rig_held_reason "$stale" "$RIG_LEASE_OURS")"; then
+  if why="$(rig_held_reason "$stale" "$RIG_LEASE_OURS" "$res")"; then
     echo "ERROR: refused -- ${why}. Nothing was touched." >&2
     return 1
   fi

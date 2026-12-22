@@ -52,6 +52,8 @@ def _clean_facts():
         # issue 1575: the stream output zero-loss window of both OBS boxes
         "stream_output": {"strih": {"verdict": "PASS", "scope": "box_only"},
                           "stream": {"verdict": "PASS", "scope": "box_only"}},
+        # issue 1565: free bytes on the recordings volume of both OBS boxes
+        "recording_space": {"strih": 110107213824, "stream": 272109010944},
     }
 
 
@@ -162,3 +164,36 @@ def test_compute_item_results_never_raises_when_ndi_or_artifacts_facets_are_none
     results = ea.compute_item_results(facts)
     assert results["ndi_mapping"] is False
     assert results["artifacts_cleared"] is False
+
+
+# ---------------------------------------------------------------------------
+# issue 1565: the next service's recording must fit on both OBS boxes.
+# ---------------------------------------------------------------------------
+
+
+def test_recording_space_needs_60_gb_free_on_both_boxes():
+    """29.11.2026: strih-pp had 6.2 GB free, a service records 13 to 25 GB; no check said so."""
+    gb = 10 ** 9
+    assert ea.recording_space_ok({"strih": 60 * gb, "stream": 272 * gb}) is True
+    for bad in ({"strih": 60 * gb - 1, "stream": 272 * gb}, {"strih": 6200000000, "stream": 272 * gb},
+                {"strih": 100 * gb}, {"strih": None, "stream": 272 * gb}, {"strih": "x", "stream": 272 * gb},
+                {"strih": True, "stream": 272 * gb}, {}, None):
+        assert ea.recording_space_ok(bad) is False, bad
+
+
+def test_recording_space_names_the_box_and_what_is_free():
+    text = ea.recording_space_detail({"strih": 6200000000, "stream": None})
+    assert "strih: volnych 6 GB" in text and "60 GB" in text and "stream: necitatelne" in text
+    assert ea.recording_space_detail({"strih": 100 * 10 ** 9, "stream": 100 * 10 ** 9}) == ""
+
+
+def test_a_full_disk_fails_the_event_contract():
+    facts = dict(_clean_facts(), recording_space={"strih": 6200000000, "stream": 272109010944})
+    overall, failed = ea.aggregate(ea.compute_item_results(facts))
+    assert overall is False and failed == ["recording_space"]
+
+
+def test_rig_mode_reads_the_free_space_over_http_on_both_boxes():
+    text = (_SCRIPTS / "rig-mode.sh").read_text()
+    assert 'event_recording_space_json strih "$STRIH_IP" stream "$STREAM_IP"' in text
+    assert "recording_space: $recording_space," in text

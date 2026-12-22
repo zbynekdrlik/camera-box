@@ -168,7 +168,7 @@ def test_the_strih_role_runs_them(boxes):
     # issue 1411: strih-snv's rig NIC is PCIe (the 10 GbE Thunderbolt Aquantia); issue 1425: its housekeeping
     # CPUs run 11b anyway (every rig-NIC IRQ + RSS onto 0-1).
     assert _steps(boxes, "strih-snv") == {"3-nvenc": "RUN", "6-hdmi": "RUN", "11b": "RUN", "14": "RUN",
-                                        "16": "RUN", "16c": "RUN", "16e": "RUN", "4b": "RUN"}
+                                        "16": "RUN", "16c": "RUN", "16e": "SKIP", "4b": "RUN"}
 
 
 # --- obs_box_role_apply: session apps + the venue's NDI sender list ------------------------------------

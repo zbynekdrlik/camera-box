@@ -20,14 +20,14 @@ shading pin (RELAY-STALE = forgot).
 Every deploy runs WHOLE on the issue-1407 fake read-only-root box (tests/python/ro_window_fakes_1407.py)
 behind a fake `sshpass`. Tier-0: no rig, no network, no cargo.
 """
-import json
 import os
 import pathlib
 import subprocess
 import sys
-import time
 
 import pytest
+
+import rig_live_1599
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from ro_window_fakes_1407 import log, make_box, root, starts_on_rw  # noqa: E402
@@ -178,14 +178,7 @@ def test_no_relay_leaves_the_relay_alone_and_still_names_its_version(tmp_path):
 
 
 def _write_lease(lease_dir, repo, run_id, resources=None):
-    lease_dir.mkdir()
-    holder = {"repo": repo, "run_id": run_id, "run_url": "", "job": "e2e",
-              "acquired_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-              "expected_release_at": ""}
-    if resources is not None:
-        holder["resources"] = resources
-    (lease_dir / "holder.json").write_text(json.dumps(holder))
-    (lease_dir / "heartbeat").write_text("")
+    rig_live_1599.hold(lease_dir, repo, run_id, ",".join(resources or []))
 
 
 def test_a_relay_refused_by_a_foreign_rig_lease_is_named_and_camera_box_still_aligns(tmp_path):
@@ -212,7 +205,7 @@ def test_the_callers_own_rig_lease_lets_the_relay_deploy_through(tmp_path):
     out = proc.stdout + proc.stderr
     assert proc.returncode == 0, out
     assert _live(box, "bkshading-relay").read_bytes() == rl.read_bytes()
-    assert "held by this run itself" in out, out
+    assert "no other run holds" in out, out
 
 
 def test_a_box_whose_camera_box_close_left_the_root_writable_gets_no_relay_deploy(tmp_path):
@@ -320,11 +313,6 @@ def test_the_e2e_parity_align_deploys_camera_box_only():
     assert '--binary "$bin" --no-relay' in s, "the [0/8] align holds the E2E lease and the relay is paused"
 
 
-def test_deploy_relay_accepts_only_the_callers_own_lease():
-    s = DEPLOY_RELAY.read_text()
-    assert "rig_lease_held_by" in s, "the lease preflight lets the holder's own run through"
-
-
 # ---- review round 1 ------------------------------------------------------------------------------ #
 
 
@@ -342,7 +330,7 @@ def test_an_away_venue_relay_is_gated_on_its_own_obs_boxes_and_its_own_cameras_l
     out = proc.stdout + proc.stderr
     assert proc.returncode == 0, out
     assert _live(box, "bkshading-relay").read_bytes() == rl.read_bytes(), out
-    assert "for other resources, not pp-cams" in out, out
+    assert "no other run holds pp-cams" in out, out
     args = (tmp_path / "obs-phase2" / "args.log").read_text()
     assert "--strih-host strih-pp.remote.lan" in args and "--stream-host stream-pp.remote.lan" in args, args
     assert "VENUE pp ALIGNED" in _summary(proc) and "cam7 camera-box=9.9.9-test relay=9.9.9-test" in _summary(proc)

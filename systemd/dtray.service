@@ -18,6 +18,8 @@ StartLimitBurst=5
 
 [Service]
 Type=simple
+# issue 1640: approved on the Dante leg (dstack issue 629).
+Slice=dleg.slice
 # The kiosk's plain Xorg session (the strih-obs-start.sh display); GTK reads ~/.Xauthority.
 Environment=DISPLAY=:0
 ExecStart=/usr/local/bin/dtray

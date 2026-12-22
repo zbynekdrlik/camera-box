@@ -158,7 +158,7 @@
 # companion-pp route, the address its win-grading-pp MCP answers on -- and OBS_FLEET_IDENTITY below
 # declares NOTEBOOKASUS. It is in NO facet: no watchdog polls it.
 OBS_FLEET="${OBS_FLEET:-strih-snv|10.77.9.22|linux-genlock|always
-stream-snv|10.77.9.204|linux-genlock|always
+stream-snv|10.77.9.24|linux-genlock|always
 imag|10.77.9.182|linux-genlock|retired
 resolume-snv|resolume.lan|windows-genlock|traveling
 strih-pp|strih-pp.remote.lan|linux-genlock|traveling

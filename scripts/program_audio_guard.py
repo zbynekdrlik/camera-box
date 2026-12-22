@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """issue 1404 -- the stream program-audio GUARD: may the stream program go to YouTube right now?
 
-Reads `http://<strih-snv>:8891/program-audio.json` (strih-snv since issue 1404 ROZHODNUTE 6039368611;
-the address is strih-snv's fleet fact, scripts/lib/obs-fleet.sh via scripts/obs_fleet_table.py, issue 1584;
+Reads `http://<stream-snv>:8891/program-audio.json` (stream-snv since issue 1637, strih-snv before;
+the address is stream-snv's fleet fact, scripts/lib/obs-fleet.sh via scripts/obs_fleet_table.py, issue 1584;
 the dev1 :8890 route was retired on 8.10.2026), written and served by the sampler itself
 (scripts/program_audio_sampler.py + scripts/program_audio_http.py, `age_s` recomputed per request),
 and answers with an exit code.
@@ -34,7 +34,7 @@ trailing 4 s, and `reason=` explains every non-trivial outcome (stale, unreachab
 own UNKNOWN reason). Consumers act on the EXIT CODE; the line is for logs and people.
 
 Usage:
-  program_audio_guard.py [--url http://<strih-snv>:8891/program-audio.json] [--max-age 10] [--latch-s 30]
+  program_audio_guard.py [--url http://<stream-snv>:8891/program-audio.json] [--max-age 10] [--latch-s 30]
                          [--timeout 5]
 """
 from __future__ import annotations
@@ -49,7 +49,7 @@ import urllib.error
 import urllib.request
 
 # issue 1584: the sampler box, its port and path; the ADDRESS is the box's fleet fact (default_url)
-SAMPLER_BOX = "strih-snv"
+SAMPLER_BOX = "stream-snv"
 DEFAULT_PORT = 8891
 DEFAULT_PATH = "/program-audio.json"
 DEFAULT_MAX_AGE_S = 10.0
@@ -171,7 +171,7 @@ def fetch(url: str, timeout_s: float) -> dict:
 def default_url() -> str:
     """The sampler's endpoint on SAMPLER_BOX's fleet address (scripts/lib/obs-fleet.sh through
     scripts/obs_fleet_table.py next to this file, issue 1584): never a literal here, so a renumbered
-    strih-snv is one fact edit. An unreadable table or a missing row raises ValueError (exit 2)."""
+    box is one fact edit. An unreadable table or a missing row raises ValueError (exit 2)."""
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     try:
         import obs_fleet_table

@@ -54,7 +54,8 @@ health_json() {
 
 /// Fake `curl` on PATH: a GET of a URL ending in /api/v1/ndi/health prints $FAKE_HEALTH_FILE and
 /// logs `GET m=<timeout>` to $FAKE_GETLOG; a GET of /api/v1/program answers SongPlayer's program
-/// already on `sp-fast` (issue 1302 slice 3: no facade press); any other call (the burn POST)
+/// already on `sp-fast`'s playlist (a re-kick, no snapshot) and /api/v1/playlists its catalog; a
+/// program cut answers 204 and is not logged; any other call (the burn POST)
 /// appends its URL, `-d` body, `-X` method, `-H` header and `-m` timeout to $FAKE_LOG and answers
 /// like curl `-o <file> -w '%{http_code}'`: an empty body and 204 (slice 3 reads the code).
 const FAKE_CURL: &str = r#"
@@ -77,7 +78,9 @@ for a in "$@"; do
 done
 case "$url" in
   */api/v1/ndi/health) printf 'GET m=%s\n' "$tmo" >> "$FAKE_GETLOG"; cat "$FAKE_HEALTH_FILE" ;;
-  */api/v1/program) printf '{"source":7,"remote":{"program_scene":"sp-fast"}}' ;;
+  */api/v1/program) printf '{"source":7}' ;;
+  */api/v1/playlists) printf '%s' '[{"id":3,"is_active":true,"ndi_output_name":"SP-slow"},{"id":7,"is_active":true,"ndi_output_name":"SP-fast"}]' ;;
+  */api/v1/program/cut) printf '204' ;;
   *) printf 'POST %s %s METHOD=%s HDR=%s m=%s\n' "$url" "$body" "$method" "$hdr" "$tmo" >> "$FAKE_LOG"
      if [ -n "$ofile" ]; then : > "$ofile"; fi
      printf '204' ;;

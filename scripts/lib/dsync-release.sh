@@ -7,15 +7,15 @@
 # DANTESYNC_VERSION_PIN in scripts/dantesync-version-gate.sh; a pin bump edits that line and the shas
 # below together, and tests/python/test_dsync_swap_1487.py fails when they disagree.
 #
-# The shas are the release's own, read from `gh release view v1.35.26 -R zbynekdrlik/dsync`, so a release
+# The shas are the release's own, read from `gh release view v1.35.27 -R zbynekdrlik/dsync`, so a release
 # asset replaced after the pin is refused even with a matching `.sha256` beside it.
 
 # Empty (a fixture release of its own) = no pinned sha.
-DSYNC_PINNED_SHA_VERSION="${DSYNC_PINNED_SHA_VERSION-1.35.26}"
-DSYNC_SHA256_LINUX="0fc2ccc0339def52ef6ec7f0be0c3e5282aa0280a89653973ae99db3bcd4d9d7"
-DSYNC_SHA256_WINDOWS="dad49ddacb8360e0e28d35d21c17d58d558d6f485b0524c61df0cee094352f64"
-DSYNC_SHA256_TRAY_LINUX="f19b16957b28e018ecbae646e7b842424944c8c851c382365de83197fd7f7b9b"
-DSYNC_SHA256_TRAY_WINDOWS="771e0ce2a9fa2138472d4096916082dfcb78c6668b58c343d586e3e0dc611df8"
+DSYNC_PINNED_SHA_VERSION="${DSYNC_PINNED_SHA_VERSION-1.35.27}"
+DSYNC_SHA256_LINUX="02673484a752627480987a429e471611c2cb0114cc17922c075cfb25048b1137"
+DSYNC_SHA256_WINDOWS="5578807a686cbd121341899f4c9c36406a1a23ad8af19f3cc0e6611d33745f61"
+DSYNC_SHA256_TRAY_LINUX="d74447027191a2e8734aeb2f869fb1c34a60dcf82f25cb9b8d5c8a2cfe683d2d"
+DSYNC_SHA256_TRAY_WINDOWS="281a79526b009dff3970f2f911f1eef51721e1ed7ea930bb5ca31a9efd88deec"
 
 # dsync_release_pinned_sha ASSET VERSION -> the pinned sha256 of ASSET (dsync-linux-amd64,
 # dsync-windows-amd64.exe, dsync-tray-linux-amd64, dsync-tray-windows-amd64.exe) when VERSION is the

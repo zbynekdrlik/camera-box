@@ -17,8 +17,8 @@
 #
 # What the profile does when CG_CHAIN=1 (ALL best-effort + loud, never a camera-chain abort):
 #   - at [5/8]: cut cg OBS program to the scene carrying the SongPlayer output (`sp-fast`, under the
-#     Cut transition), put SongPlayer's OWN program on it through SongPlayer's obs-websocket facade
-#     (:4456, its previous program snapshotted first), read BOTH programs back, then turn the
+#     Cut transition), put SongPlayer's OWN program on it over SongPlayer's HTTP API
+#     (POST /api/v1/program/cut, its previous source snapshotted first), read BOTH programs back, then turn the
 #     SongPlayer output burn ON through the SHIPPED API (POST {base}/api/v1/ndi/burn
 #     {"output":"SP-fast","on":true}, every answer logged with its HTTP code) and POLL it back on
 #     {base}/api/v1/ndi/health (`burn_on` of that output), turn the cg OBS's OWN hop burn (run
@@ -34,7 +34,7 @@
 #     no-tick run after the last optical read); the first live CG_CHAIN=1 run is what confirms it.
 #   - right after [7/8] StopRecord (after the genlock-audit AFTER snapshot): StopRecord cg OBS
 #     (keeping the StopRecord host path for the on-box decode), both burns OFF, strih's scene +
-#     program + transition, SongPlayer's program (through the facade) AND cg OBS's program +
+#     program + transition, SongPlayer's program (cut back by source) AND cg OBS's program +
 #     transition restored — so nothing CG runs during the on-box decodes.
 #   - at [8/8] (issue 1302): recording-verdict-on-resolume.sh decodes that exact cg file IN PLACE on
 #     RESOLUME-SNV (`--extract-partial cg`), in the background next to the strih/stream extracts, and
@@ -62,7 +62,7 @@ if ! declare -F win_ssh_scp_source_path >/dev/null 2>&1; then
   # shellcheck source=scripts/lib/win-ssh-exec.sh
   . "$(dirname "${BASH_SOURCE[0]}")/win-ssh-exec.sh"
 fi
-# The SongPlayer API + SongPlayer's own program through its facade (cg-chain-songplayer.sh) and the
+# The SongPlayer API + SongPlayer's own program over its HTTP API (cg-chain-songplayer.sh) and the
 # home-gated cg OBS burn backstop (cg-obs-burn-backstop.sh, which rig-mode.sh sources on its own)
 # live in their own files; both are source-only, no side effects at source time.
 # shellcheck source=scripts/lib/cg-chain-songplayer.sh
@@ -246,7 +246,7 @@ cg_chain_cg_program_select() {
 }
 
 # Cut cg OBS program to the SongPlayer scene (over :4455, the hard cut), put SongPlayer's own program
-# on it through the facade, read BOTH programs back, and only then turn the SongPlayer burn ON, as
+# on it over its HTTP API, read BOTH programs back, and only then turn the SongPlayer burn ON, as
 # the last SongPlayer step before the cg recording: SongPlayer registers a playlist's burn OFF
 # whenever its pipeline (re)spawns (the flag is never persisted; it pre-creates one pipeline per
 # active playlist at startup, a cut does not spawn one), and a burn with no playlist verified on
@@ -263,7 +263,7 @@ cg_chain_cg_program_select() {
 cg_chain_record_start() {
   local host="$1" py="$2" tmo="${3:-30}" cut_ok=0
   if cg_chain_cg_program_select "$host" "$py" "$tmo" \
-    && cg_chain_sp_program_select "$host" "$py" "$tmo" \
+    && cg_chain_sp_program_select \
     && cg_chain_program_readback "$host" "$py"; then
     cut_ok=1
   fi
@@ -628,7 +628,7 @@ cg_chain_restore_snapshot() {
 # End the CG leg right after [7/8] StopRecord: StopRecord cg OBS (keeping the host path for the
 # on-box decode), the SongPlayer burn OFF and the cg OBS hop burn OFF (each verified; the hop burn
 # only when this run turned it on, CG_BURN_ON=1), strih's CG-window scene + program + transition
-# restored, SongPlayer's program restored through its facade, then cg OBS's program + transition
+# restored, SongPlayer's program cut back to its source, then cg OBS's program + transition
 # restored over :4455 (last, so cg OBS ends exactly as its snapshot recorded it) — so neither the cg
 # recording nor a burn nor any CG program change runs through the long on-box decodes.
 # cleanup() repeats every step (each is idempotent). $1=cg-host-ip-or-empty $2=path-to-obs_phase2.py
@@ -642,7 +642,7 @@ cg_chain_after_stoprecord() {
   cg_chain_songplayer_burn off
   if [ "${CG_BURN_ON:-0}" = 1 ]; then cg_chain_cg_burn off "$host" "$py"; fi
   cg_chain_restore_snapshot strih-scene "$py" "$tmo"
-  cg_chain_sp_program_restore "$py" "$tmo"
+  cg_chain_sp_program_restore
   cg_chain_restore_snapshot cg-program "$py" "$tmo"
   return 0
 }
@@ -680,7 +680,7 @@ cg_chain_cleanup_burns_first() {
 
 # cleanup() leak-guard: the SongPlayer burn OFF and the cg OBS hop burn OFF (each verified; the hop
 # burn only when CG_BURN_ON=1), StopRecord cg OBS, and every scene / program snapshot of this run
-# restored (strih, SongPlayer through its facade, then cg OBS), even on an early abort. The burn requests use a SHORT per-request timeout
+# restored (strih, SongPlayer by source, then cg OBS), even on an early abort. The burn requests use a SHORT per-request timeout
 # (CG_CHAIN_CLEANUP_BURN_TIMEOUT, default 3 s), so an unreachable SongPlayer or cg OBS costs ~20 s
 # each, never a minute in front of the stream/strih teardowns that follow. A pure no-op when CG_CHAIN
 # is not enabled (so it is safe to call unconditionally from cleanup()). Args: $1=cg-host-ip-or-empty
@@ -707,7 +707,7 @@ cg_chain_cleanup() {
     cg_chain_record_stop "$host" "$py" "$tmo"
   fi
   cg_chain_restore_snapshot strih-scene "$py" "$tmo"
-  cg_chain_sp_program_restore "$py" "$tmo"
+  cg_chain_sp_program_restore
   cg_chain_restore_snapshot cg-program "$py" "$tmo"
   return 0
 }

@@ -24,12 +24,21 @@ set -euo pipefail
 #     HDA power_save 0;
 #   - the processor's own graphics: Intel minimum clock = its maximum, AMD performance level `high`. (NVIDIA:
 #     scripts/lib/obs-box-gpu-perf.sh; the network cards: dstack's NIC standard);
-#   - Wi-Fi power saving off, where the box has a Wi-Fi card and `iw`.
+#   - Wi-Fi power saving off, where the box has a Wi-Fi card and `iw`;
+#   - the long-term power limit of an N100 / N150 at least 15 W (vstack#97, 19.12.2026): the N150's firmware says 10 W,
+#     a loaded camera sat on it and encoded a picture in 21 ms instead of 14.4;
+#   - the lid switch taken from systemd-logind (issue 1425): under a CLOSED lid logind re-checks it after every event
+#     and walks all of /sys/class each time, 16 % of strih-snv's CPU 0 for an action that is `ignore` anyway.
+#     The rule is in 99-rig-awake.rules; `apply` makes it count without a reboot.
+# `apply` runs up to 5 passes, 1 s apart, while something reads back wrong: the sound driver puts its PCI power control
+# back to `auto` at the end of its own start (cam2's boots of 17.12. and 20.12.2026 failed on it). A card that starts
+# after the boot run restarts the unit (99-rig-awake.rules).
 # Installed as /usr/local/sbin/rig-awake on every box type by scripts/lib/mediabox-status.sh, run at every boot by
 # systemd/rig-awake.service. RIG_AWAKE_SYS points the tests at a fake /sys.
 
 SYS="${RIG_AWAKE_SYS:-/sys}"
 CPU="$SYS/devices/system/cpu"
+CPUINFO="${RIG_AWAKE_CPUINFO:-/proc/cpuinfo}"
 # The owner's exceptions for THIS box (scripts/mediabox-boxes/<box>.env MEDIABOX_POWER_EXCEPTIONS, written here by
 # scripts/lib/mediabox-status.sh). One today: AMD_GPU_LEVEL=auto (stream-pp, owner 18.12.2026, issue 1553: its APU
 # shares 20 W, a GPU forced high starved the CPU and the USB rig card missed packets). No file = no exception.
@@ -101,6 +110,23 @@ wifi() { # the Wi-Fi interfaces whose power saving `iw` can set
   for d in "$SYS"/class/net/*/phy80211; do d="${d%/phy80211}"; printf '%s\n' "${d##*/}"; done
 }
 
+long_limits() { # the long-term power limit files of an N100 / N150 that read below 15 W
+  local n
+  grep -qE '^model name.*\bN1[05]0\b' "$CPUINFO" 2>/dev/null || return 0
+  for n in "$SYS"/class/powercap/intel-rapl*:[0-9]/constraint_*_name; do
+    [ "$(rd "$n")" = long_term ] || continue
+    n="${n%_name}_power_limit_uw"
+    [ "$(rd "$n")" -ge 15000000 ] 2>/dev/null || printf '%s\n' "$n"
+  done
+}
+
+lids() { # the input devices that are a lid switch
+  local f
+  for f in "$SYS"/class/input/event*/device/name; do
+    [ "$(rd "$f")" != "Lid Switch" ] || printf '%s\n' "${f%/device/name}"
+  done
+}
+
 apply() {
   local p s f
   for p in "$CPU"/cpu[0-9]*/cpufreq; do
@@ -125,6 +151,11 @@ apply() {
   for f in "$SYS"/class/drm/card*/device/power_dpm_force_performance_level; do put "$AMD_GPU_LEVEL" "$f"; done
   for f in $(wifi); do
     iw dev "$f" set power_save off || echo "rig-awake: Wi-Fi power saving of $f could not be switched off" >&2
+  done
+  for f in $(long_limits); do put 15000000 "$f"; done
+  for f in $(lids); do
+    { udevadm control --reload && udevadm trigger --action=change --settle "$f"; } \
+      || echo "rig-awake: the lid switch ${f##*/} could not be taken from logind" >&2
   done
 }
 
@@ -185,6 +216,11 @@ check() {
   for f in $(wifi); do
     [[ "$(iw dev "$f" get power_save 2>&1)" == *"Power save: off"* ]] || bad "Wi-Fi power saving of $f is not off"
   done
+  for f in $(long_limits); do bad "the long-term power limit is $(($(rd "$f") / 1000000)) W, below 15 W"; done
+  for f in $(lids); do
+    [[ "$(udevadm info --query=property "$f" 2>&1)" != *CURRENT_TAGS=*:power-switch:* ]] \
+      || bad "logind watches the lid switch ${f##*/}: a closed lid costs it CPU on every event"
+  done
   [ "$BAD" = 0 ] || return 1
   p=("$CPU"/cpu[0-9]*/cpufreq)
   f="${links} PCIe links"
@@ -194,7 +230,14 @@ check() {
 }
 
 case "${1-}" in
-  apply) apply; check ;;
+  apply)
+    for _ in 1 2 3 4; do
+      apply
+      ! out="$(check)" || { printf '%s\n' "$out"; exit 0; }
+      echo "rig-awake: not kept, written again in 1 s: $out" >&2
+      sleep 1
+    done
+    apply; check ;;
   check) check ;;
   *) echo "usage: rig-awake.sh apply|check" >&2; exit 2 ;;
 esac

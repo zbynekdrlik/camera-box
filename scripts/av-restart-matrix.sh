@@ -351,7 +351,7 @@ STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
 RUN_DIR="${AV_MATRIX_RUN_DIR:-$HOME/.camera-box/av-restart-matrix/$STAMP}"
 RIG_LEASE_REPO_NAME="${AV_MATRIX_LEASE_REPO:-camera-box-av-restart-matrix}"
 RIG_LEASE_OURS="av-matrix-${STAMP}-$$"
-# issue 1450: the rig resources the matrix touches (scripts/rig-lease-resources.txt): the soak's
+# issue 1450: the rig resources the matrix touches (dcontroller rig/lease/rig-lease-resources.txt): the soak's
 # windows (which run under this lease) plus the strih/stream OBS, camera and dantesync restarts.
 RIG_LEASE_DECLARED="snv-video"
 # one window's upper bound: the soak's own slot (read from av-soak.sh, the single source, whatever

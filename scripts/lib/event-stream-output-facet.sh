@@ -26,6 +26,19 @@
 #       EVENT_STREAM_OUTPUT_POLL_S (20 s) for at most EVENT_STREAM_OUTPUT_SETTLE_S (240 s); FAIL is final.
 #       A box whose server answers 404 on the route (no live counter) reads FAIL at once (issue 1553,
 #       owner 8.12.2026); the issue-1575 rollout opt-in that read it as a NOTE is retired.
+#   event_recording_space_json NAME HOST [NAME HOST ...] -> {NAME: free bytes of the volume OBS records to |
+#       null} from the same server's /record-dir-stats.json (issue 1565, event_assert item `recording_space`).
+
+event_recording_space_json() {
+  local obj="{}" v port="${EVENT_STREAM_OUTPUT_PORT:-8899}"
+  [[ $port =~ ^[123456789][0123456789]{0,4}$ ]] || port=8899
+  while [ "$#" -ge 2 ]; do
+    v="$(curl -fsS -m 10 "http://$2:${port}/record-dir-stats.json" 2>/dev/null | jq -c '.free_bytes | numbers' 2>/dev/null || true)"
+    obj="$(jq -c --arg k "$1" --argjson v "${v:-null}" '. + {($k): $v}' <<<"$obj")" || obj="{}"
+    shift 2
+  done
+  printf '%s\n' "$obj"
+}
 
 _event_stream_output_one() {
   local here="$1" host="$2" t="${EVENT_STREAM_OUTPUT_TIMEOUT:-20}"

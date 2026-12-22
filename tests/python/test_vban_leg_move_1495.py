@@ -10,6 +10,8 @@
 3. A leg profile change (`device reapply`) stalls a RUNNING dstack device (the hub's `strih-snv-intercom`,
    ENODEV until a restart): setup restarts a running hub after the leg is final (never starts a stopped one)
    and names a running OBS on a Dante-program box loudly.
+The leg is the issue-1553 DHCP Dante leg (fk.STREAM_SNV_PRE_1584, through t95._box); the announce of issue 1584's
+static Dante leg has its own variant (t95._static_box).
 Fakes: vban_leg_fakes_1439.py (nmcli / ip / nft / systemctl / sysctl / arping / pgrep over one state file).
 """
 import json
@@ -31,8 +33,8 @@ RETIRED = "vban-dante70-retired"
 LEASE_IP = fk.DANTE_LEASE_IP   # issue 1553: the VLAN leg announces its DHCP lease, never a fact address
 
 
-def _box(tmp_path, **over):
-    b = t95._box(tmp_path, **over)
+def _box(tmp_path, make=None, **over):
+    b = (make or t95._box)(tmp_path, **over)
     b.nm_conf = tmp_path / "etc" / "NetworkManager" / "conf.d" / "90-vban-dante70-retired.conf"
     b.env["STRIH_VBAN_LEG_NM_CONF_FILE"] = str(b.nm_conf)
     return b
@@ -189,6 +191,22 @@ def test_the_moved_leg_is_announced_after_it_reads_back_and_after_the_retirement
     s = b.st()
     ann = _arp_announces(s)
     assert ann == [["-q", "-U", "-c", "2", "-I", VLAN_IF, LEASE_IP]] * 2, ann
+    full = s["log"]
+    first_read = next(i for i, c in enumerate(full) if c[0] == "ip" and c[1:5] == ["-4", "-o", "addr", "show"]
+                      and VLAN_IF in c)
+    first_ann = next(i for i, c in enumerate(full) if c[0] == "arping" and "-U" in c)
+    retire = next(i for i, c in enumerate(full) if c[0] == "nmcli" and OLD_UUID in c and "delete" in c)
+    last_ann = max(i for i, c in enumerate(full) if c[0] == "arping" and "-U" in c)
+    assert first_read < first_ann < retire < last_ann
+
+
+def test_a_moved_static_leg_announces_its_address_after_the_read_back_and_after_the_retirement(tmp_path):
+    """issue 1584: a static Dante leg announces the address its fact names (no lease to read)."""
+    b = _box(tmp_path, make=t95._static_box)
+    r = b.run("strih_vban_leg_install")
+    assert r.returncode == 0, r.stdout + r.stderr
+    s = b.st()
+    assert _arp_announces(s) == [["-q", "-U", "-c", "2", "-I", VLAN_IF, t95.STATIC_ADDR]] * 2, _arp_announces(s)
     full = s["log"]
     first_read = next(i for i, c in enumerate(full) if c[0] == "ip" and c[1:5] == ["-4", "-o", "addr", "show"]
                       and VLAN_IF in c)
