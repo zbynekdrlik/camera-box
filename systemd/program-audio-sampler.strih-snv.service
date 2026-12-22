@@ -35,6 +35,11 @@ RestartSec=10
 # numpy's BLAS stays on the calling thread: its worker threads spun to 15x the CG correlation's CPU
 # under load (issue 1404); the sampler's own numpy work never needs them.
 Environment=OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+# issue 1637: keep the freed memory of a window for the next one. With glibc's defaults every 2 s window
+# took about 37 MB of new pages from the kernel (9400 faults, each page zeroed) and gave them back; that
+# memory traffic slowed the strih OBS's picture copies in bursts every 2 s (obs#163). The threshold is
+# glibc's maximum (32 MB); no array of a window is larger. The measured values stay bit-identical.
+Environment=MALLOC_MMAP_THRESHOLD_=33554432 MALLOC_TRIM_THRESHOLD_=268435456
 EnvironmentFile=-%h/.config/camera-box/program-audio-sampler.env
 # A box with housekeeping CPUs (strih-snv): the OBS mask at Nice=10, never beside the rig NIC's RX softirq
 # (issue 1425, design 7119179275). Else off the OBS cores: the E-cores of a hybrid box, else the background

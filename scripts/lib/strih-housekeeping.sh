@@ -71,7 +71,8 @@ fi
 STRIH_HOUSEKEEPING_HEADER="# camera-box issue 1425: housekeeping off the OBS CPUs (scripts/lib/strih-housekeeping.sh) -- do not edit"
 STRIH_HOUSEKEEPING_NICE=10
 # The units placed on the housekeeping CPUs: <scope>:<unit>.
-STRIH_HOUSEKEEPING_UNITS=(system:rustdesk.service user:strih-display-watch.service)
+# issue 1637: the Satellite watch is a oneshot, a new python3 every 30 s (0.3-0.5 s, on an OBS core before).
+STRIH_HOUSEKEEPING_UNITS=(system:rustdesk.service user:strih-display-watch.service user:strih-satellite-watch.service)
 
 strih_housekeeping_conf_path() { printf '%s/etc/strih-housekeeping-cpus.conf\n' "${STRIH_HOUSEKEEPING_ROOT:-}"; }
 strih_housekeeping_sysctl_path() { printf '%s/etc/sysctl.d/60-strih-housekeeping.conf\n' "${STRIH_HOUSEKEEPING_ROOT:-}"; }
@@ -1140,6 +1141,7 @@ strih_housekeeping_grade_report() {
   # (hk-rustdesk-hold) issue 1569: RustDesk's hourly server restart held (it stalls the OBS program).
   strih_housekeeping_rustdesk_hold_row
   _strih_housekeeping_unit_row user strih-display-watch.service "$user" "$task" "$home" strih-display-watch.service 1
+  _strih_housekeeping_unit_row user strih-satellite-watch.service "$user" "$task" "$home" strih-satellite-watch.service 0
   _strih_housekeeping_unit_row user strih-obs.service "$user" "$task" "$home" launcher 0
   _strih_housekeeping_unit_row user "${STRIH_PROGRAM_AUDIO_UNIT:-program-audio-sampler.service}" "$user" "${iso:-unread}" "$home" sampler 0
   # (hk-pin) issue 1569: nvidia-powerd, logind and dbus on the task CPU, the hub on its own fact (affinity only).
