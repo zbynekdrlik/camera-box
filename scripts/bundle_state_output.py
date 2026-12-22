@@ -147,6 +147,24 @@ def default_vlc_state_file():
     return os.path.join(run_dir, VLC_STATE_NAME) if run_dir else ""
 
 
+def default_program_audio_file():
+    """What the program-audio sampler of this box writes every 2 s (program_audio_sampler.default_serve_dir)."""
+    run_dir = os.environ.get("XDG_RUNTIME_DIR") or (f"/run/user/{os.getuid()}" if hasattr(os, "getuid") else "")
+    return os.path.join(run_dir, "program-audio-sampler", "program-audio.json") if run_dir else ""
+
+
+def read_program_audio(path):
+    """(epoch of the measurement, dBFS or None), None on a box without the sampler or with an unreadable file."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            d = json.load(f)
+        rms = d.get("rms_dbfs")
+        return (_dt.datetime.fromisoformat(d["ts_utc"].replace("Z", "+00:00")).timestamp(),
+                None if rms is None else float(rms))
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return None
+
+
 def read_vlc(path, now):
     if not path:
         return {"ok": False, "error": "no stream monitor state file on this box"}
@@ -173,7 +191,9 @@ class OutputCollector:
 
     def __init__(self, node, log_dir, restreamer_url=None, vlc_state_file=None,
                  gpu_reader=read_gpu, restreamer_reader=read_restreamer, clock=time.time,
-                 release_file=bundle_state_status.RELEASE_FILE, identity_file=bundle_state_status.MACHINE_FILE):
+                 release_file=bundle_state_status.RELEASE_FILE, identity_file=bundle_state_status.MACHINE_FILE,
+                 program_audio_file=None):
+        self.program_audio_file = default_program_audio_file() if program_audio_file is None else program_audio_file
         self.node, self.log_dir, self.role = node, log_dir, node_role(node)
         self.restreamer_url = restreamer_url or os.environ.get("BUNDLE_STATE_RESTREAMER_URL") or RESTREAMER_STATUS_URL
         self.vlc_state_file = default_vlc_state_file() if vlc_state_file is None else vlc_state_file
@@ -258,7 +278,8 @@ class OutputCollector:
         consumers = None
         if self.role == "stream":
             consumers = (dict(t=now, **self.restreamer_reader(self.restreamer_url)),
-                         dict(t=now, **read_vlc(self.vlc_state_file, now)))
+                         dict(t=now, **read_vlc(self.vlc_state_file, now)),
+                         read_program_audio(self.program_audio_file))
         gpu = None
         if self.last_gpu is None or now - self.last_gpu >= GPU_EVERY_S:
             self.last_gpu = now
@@ -269,6 +290,7 @@ class OutputCollector:
             if consumers is not None:
                 self.series["restreamer"].append(consumers[0])
                 self.series["vlc"].append(consumers[1])
+                self.status.watch.feed_program(now, bool(consumers[0].get("connected")), consumers[2])
             if gpu is not None:
                 self.series["gpu"].append(gpu)
             self._prune(now)

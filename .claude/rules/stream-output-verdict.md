@@ -86,6 +86,7 @@ OBS-WebSocket call for it: dcontroller reads every 2 s (an answered read is not 
 | issue 1642 (`bundle_state_watch.py`, the limits are the watchdogs' `*_decision.py`): the lock lost for 60 s | bad (UNLOCKED) / warn |
 | a sound source > 5 s behind, the mixer standing or off its rate / over 30 late blocks a minute | bad / warn |
 | a relock storm in the last 10 min, a sound-to-picture step (stream), a multiview under its floor for a minute | warn |
+| while OBS publishes to restreamer: the program digitally silent for 60 s / its sampler stopped, a test burn in the picture | bad / warn |
 | OBS's open files at the ceiling / growing on 3 reads in a row (one read per 5 min) | bad / warn |
 
 - **On/off (issue 1561, camera-box 1.8.37):** `PUT :8899/api/state` goes unchanged to obs-rig (the pinned obs release's

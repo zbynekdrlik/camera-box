@@ -168,6 +168,7 @@ scripts/lib/vdisplay-cambox.sh
 scripts/lib/vdisplay-install.sh
 scripts/lib/watchdog-common.sh
 scripts/lib/win-ssh-exec.sh
+scripts/measurement_audio_decision.py
 scripts/measurement_audio_meter_probe.py
 scripts/mediabox-boxes/cam1.env
 scripts/mediabox-boxes/cam2.env

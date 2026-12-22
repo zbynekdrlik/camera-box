@@ -3,6 +3,7 @@ stands, a sound-to-picture step, a relock storm, leaking handles, a slow multivi
 
 Real log lines (strih-snv / stream-snv, 22.12.2026) go through the real collector pass into the real document.
 """
+import datetime as dt
 import json
 import sys
 from pathlib import Path
@@ -16,7 +17,7 @@ for p in (str(_SCRIPTS), str(Path(__file__).parent)):
         sys.path.insert(0, p)
 
 import bundle_state_watch as bsw  # noqa: E402
-from test_bundle_state_status_1600 import CAMS, Box, jxs, render  # noqa: E402
+from test_bundle_state_status_1600 import CAMS, T0, Box, jxs, render  # noqa: E402
 
 PROGRAM = jxs("JXS PGM src", 100)
 
@@ -162,3 +163,50 @@ def test_the_module_opens_nothing_of_its_own():
     body = (_SCRIPTS / "bundle_state_watch.py").read_text().split('"""', 2)[2]
     for word in ("subprocess", "socket", "urllib", "open(", "Thread", "LogCursor"):
         assert word not in body, word
+
+
+BURN = ("[distroav] [burn] burned QR run_id=911004 frame_id=48900 gen_ts_ns=1797921888701112049 corner=bottom-right "
+        "band_x=1578 band_cy=889 px=302 overlay (30.000 fps)")
+
+
+def broadcast(tmp_path, rms, connected=True, burn_until=0, written_until=300):
+    """300 s of the stream box; the program's level is RMS in the sampler's own file."""
+    b = Box(tmp_path, node="stream-snv")
+    path = tmp_path / "program-audio.json"
+    b.c.program_audio_file = str(path)
+    b.c.restreamer_reader = lambda u: {"ok": True, "connected": connected}
+    for sec in range(0, 300, 10):
+        if rms != "none" and sec <= written_until:
+            stamp = dt.datetime.fromtimestamp(T0 + sec, dt.timezone.utc).isoformat().replace("+00:00", "Z")
+            path.write_text(json.dumps({"ts_utc": stamp, "rms_dbfs": rms}))
+        b.write(sec, render(), PROGRAM, *([BURN] if sec < burn_until else []))
+        doc = b.sample(sec + 1)
+    return said(doc)
+
+
+def test_a_broadcast_with_sound_says_nothing(tmp_path):
+    assert broadcast(tmp_path, -23.5) == ("ok", [])
+
+
+def test_a_broadcast_without_sound_is_bad(tmp_path):
+    assert broadcast(tmp_path, -200.0) == ("bad", ["Vysielaný program nemá zvuk už 290 s"])
+
+
+def test_silence_without_a_broadcast_is_no_problem(tmp_path):
+    assert broadcast(tmp_path, -200.0, connected=False) == ("ok", [])
+
+
+def test_a_dead_sampler_is_said_and_a_box_without_one_is_not(tmp_path):
+    (tmp_path / "a").mkdir()
+    (tmp_path / "b").mkdir()
+    assert broadcast(tmp_path / "a", -23.5, written_until=100) == (
+        "warn", ["Nevie sa, či má vysielaný program zvuk: jeho meranie nebeží"])
+    assert broadcast(tmp_path / "b", "none") == ("ok", [])
+
+
+def test_a_test_burn_in_the_broadcast_is_said_and_only_there(tmp_path):
+    for d in "abc":
+        (tmp_path / d).mkdir()
+    assert broadcast(tmp_path / "a", -23.5, burn_until=300) == ("warn", ["Vo vysielanom obraze je testovací kód"])
+    assert broadcast(tmp_path / "b", -23.5, burn_until=300, connected=False) == ("ok", [])
+    assert broadcast(tmp_path / "c", -23.5, burn_until=200) == ("ok", [])

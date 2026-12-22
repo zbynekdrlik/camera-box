@@ -39,6 +39,7 @@ BUNDLE_STATE_SERVER_FILES=(
   audio_lag_decision.py
   audio_mixer_decision.py
   av_step_decision.py
+  measurement_audio_decision.py
   obs_handles_decision.py
   bundle_state_switch.py
   bundle_state_snapshot.py

@@ -16,6 +16,7 @@ import statistics
 import audio_lag_decision
 import audio_mixer_decision
 import av_step_decision
+import measurement_audio_decision
 import obs_handles_decision
 from bundle_state_audio import _AUDIO_STALL_RE, _AUDIO_TS_LAG_RE
 from bundle_state_av_offset import (
@@ -32,6 +33,9 @@ LOCK_LINE_MAX_AGE_S = 180.0
 RELOCK_KEEP_S = 600.0     # render_freeze_decision's freshness of a storm
 MV_WINDOW_S = 60.0        # a `multiview-audit` line per 5 s
 MV_MIN_LINES = 6
+BURN_AGE_S = 25.0         # a rendered burn logs a line per 10 s
+SILENT_S = 60.0
+SAMPLER_MAX_AGE_S = 60.0  # the sampler writes every 2 s
 HANDLES_EVERY_S = 300.0   # the watchdog's timer
 _MV = re.compile(r"multiview-audit: monitor=(\d+) .*?rendered_fps=([\d.]+) target=([\d.]+) floor=([\d.]+)")
 _LOCK_REASONS = {
@@ -63,6 +67,16 @@ class Watch:
         self.lags, self.stalls = {}, collections.deque(maxlen=2)
         self.relocks, self.dock = collections.deque(), collections.deque()
         self.monitors = {}
+        self.burn_at = None
+        self.on_air, self.sound, self.silent_since = False, None, None
+
+    def feed_program(self, now, on_air, sound):
+        """The stream box only: ON_AIR = OBS publishes to restreamer, SOUND = (epoch, dBFS) of the program that
+        leaves OBS (the sampler's file), None on a box without a sampler."""
+        self.on_air, self.sound = on_air, sound
+        silent = (on_air and sound is not None and sound[1] is not None and now - sound[0] <= SAMPLER_MAX_AGE_S
+                  and sound[1] <= measurement_audio_decision.PROGRAM_DIGITAL_SILENCE_DB)
+        self.silent_since = (self.silent_since or now) if silent else None
 
     def feed(self, line, epoch_of):
         """One log line. EPOCH_OF(line) dates it (called only for a line that is kept)."""
@@ -80,6 +94,10 @@ class Watch:
             self._keep(self.relocks, line, epoch_of)
         elif "av-sync-dock: " in line and self.role == "stream":
             self._keep(self.dock, line, epoch_of)
+        elif "[burn] burned QR" in line:
+            self.burn_at = epoch_of(line)
+        elif "genlock: measurement burn OFF" in line:
+            self.burn_at = None
         elif "multiview-audit:" in line:
             m, t = _MV.search(line), epoch_of(line)
             if m and t is not None:
@@ -110,7 +128,8 @@ class Watch:
         if now < settled:
             return []
         found = [self._lock(now), *self._lag(now), self._mixer(now, settled), self._relock(settled, newest),
-                 self._av_step(newest), self._handles(now), *self._multiview(now, settled)]
+                 self._av_step(newest), self._handles(now), *self._multiview(now, settled),
+                 self._silent(now), self._burn(now)]
         return [p for p in found if p]
 
     def _prune(self, now):
@@ -168,6 +187,20 @@ class Watch:
         if got["verdict"] != "STEP":
             return None
         return "warn", f"Zvuk a obraz sa voči sebe posunuli o {abs(got['step_ms']):.0f} ms"
+
+    def _silent(self, now):
+        if not self.on_air or self.sound is None:
+            return None
+        if now - self.sound[0] > SAMPLER_MAX_AGE_S:
+            return "warn", "Nevie sa, či má vysielaný program zvuk: jeho meranie nebeží"
+        if self.silent_since is None or now - self.silent_since < SILENT_S:
+            return None
+        return "bad", f"Vysielaný program nemá zvuk už {now - self.silent_since:.0f} s"
+
+    def _burn(self, now):
+        if not self.on_air or self.burn_at is None or now - self.burn_at > BURN_AGE_S:
+            return None
+        return "warn", "Vo vysielanom obraze je testovací kód"
 
     def _handles(self, now):
         if self.handles_at is not None and now - self.handles_at < HANDLES_EVERY_S:
