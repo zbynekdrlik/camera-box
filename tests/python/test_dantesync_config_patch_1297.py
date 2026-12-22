@@ -141,3 +141,31 @@ def test_emit_apply_program_honours_custom_path_and_port():
     assert r"D:\dante\config.json" in prog
     assert "9999/status" in prog
     assert "DanteSync" in prog
+
+
+# ---------------------------------------------------------------- the machine's name (dsync 1.35.27)
+# A PC has no /etc/mediabox/machine.json, so its rig name comes from the config's `machine` block.
+def test_machine_block_is_written_and_everything_else_kept():
+    out = json.loads(dcp.patch_config(_RESOLUME_CONFIG, machine=("resolume-snv", ["10.77.9.201", "10.77.7.107"])))
+    assert out.pop("machine") == {"name": "resolume-snv", "addresses": ["10.77.9.201", "10.77.7.107"]}
+    assert out == json.loads(dcp.patch_config(_RESOLUME_CONFIG))
+
+
+def test_machine_is_untouched_by_default():
+    text = json.dumps({"machine": {"name": "a-snv", "addresses": ["10.0.0.1"]}})
+    assert json.loads(dcp.patch_config(text))["machine"] == {"name": "a-snv", "addresses": ["10.0.0.1"]}
+    assert "machine" not in json.loads(dcp.patch_config(_RESOLUME_CONFIG))
+
+
+@pytest.mark.parametrize("machine", [("", ["10.0.0.1"]), ("Bad Name", ["10.0.0.1"]), ("a-snv", []),
+                                     ("a-snv", ["10.0.0"]), ("a-snv", ["10.0.0.1", "x"])])
+def test_a_bad_machine_block_is_refused(machine):
+    with pytest.raises(dcp.ConfigPatchError):
+        dcp.patch_config(_RESOLUME_CONFIG, machine=machine)
+
+
+def test_the_machine_option_of_the_command_line(monkeypatch, capsys):
+    import io
+    monkeypatch.setattr(sys, "stdin", io.StringIO(_RESOLUME_CONFIG))
+    assert dcp._main(["--machine", "resolume-snv=10.77.9.201,10.77.7.107"]) == 0
+    assert json.loads(capsys.readouterr().out)["machine"]["name"] == "resolume-snv"
