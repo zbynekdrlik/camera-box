@@ -7,6 +7,8 @@
 #   outside | PATH | OWNER | WHY
 #       a file the bundle never carries although a bundled helper, or the rig, needs it. The release
 #       manifest repeats the row with the bundled files that need it.
+#   also | PATH | WHO | WHY
+#       a file no bundled helper needs, which the consumer reads itself. It joins the bundle.
 #   built | PATH | COUNT | WHICH FILES
 #       PATH builds COUNT repo file names at run time that the scan cannot resolve; the answer to which
 #       files they are (each is in the list, or no repo file). A new one changes the count: re-answer.
@@ -35,6 +37,8 @@ box | scripts/vdisplay-install.sh
 box | scripts/verify-device.sh
 box | scripts/verify-imag.sh
 box | scripts/verify-strih.sh
+
+also | scripts/capture-release.pin | dcontroller | the vcapture release its version gate compares the cameras with
 
 outside | scripts/lib/rig-lease.sh | dcontroller | the rig lease client goes with the lease server; source yours before a helper that takes the lease, put it at this path for one run as a program
 outside | scripts/lib/strih-snv-deploy.sh | mediabox | the strih / stream install step archives this repo's scripts/ and systemd/ with git, so it runs from a mediabox checkout only

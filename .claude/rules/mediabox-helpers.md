@@ -21,7 +21,7 @@ as `MEDIABOX-HELPERS.json`.
 2. A missing, extra or new file: write `python3 scripts/mediabox_helpers.py derive` into
    `scripts/mediabox-helpers.txt`. Never edit that list by hand; read the diff, a helper that suddenly
    drags in a provisioning tree usually wants a smaller source line instead.
-3. Everything else is a row of `scripts/mediabox-helpers-boundary.txt` (its header explains the five
+3. Everything else is a row of `scripts/mediabox-helpers-boundary.txt` (its header explains the six
    kinds): a file name built at run time, a function that reads the repo through git, a default login.
 
 - Box side = what the `box` globs reach. A new setup / install entry point needs a glob, else it counts
@@ -37,6 +37,9 @@ as `MEDIABOX-HELPERS.json`.
   `bkshading-deploy-relay.sh` runs as a program and sources it by path: a client must lie there.
 - `scripts/lib/strih-snv-deploy.sh` archives this repo with git, so it runs from a mediabox checkout.
 - The manifest's `needs_a_checkout` helpers have one function each that reads this repo through git.
+
+- A moved fleet pin (`capture-release.pin` and the others in the list) reaches dcontroller only with a
+  tagged release: cut one when a pin moves on the fleet, else its gate compares with the old version.
 
 ## Build
 

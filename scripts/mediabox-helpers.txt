@@ -23,6 +23,7 @@ scripts/bundle_state_video_nodes.py
 scripts/bundle_state_windows.py
 scripts/cambox-intercom-release.pin
 scripts/camera-set.sh
+scripts/capture-release.pin
 scripts/clock-offset-guard.sh
 scripts/dante_state_resend.py
 scripts/dantesync-canonical-config.json
