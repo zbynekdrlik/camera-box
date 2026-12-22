@@ -121,3 +121,23 @@ if [ -e "${_vs_d%.d}" ]; then
 fi
 EOS
 }
+
+# vcapture_state_gather_snippet -> remote read-only text: "VSTATE <fstype under the saved config|none> <1|0>", 1 = the
+# LOADED unit may write there (state.conf). vcapture_state_verdict BLOCK -> ok | one reason line.
+vcapture_state_gather_snippet() {
+  cat <<'EOS'
+_vs_w=0; case " $(systemctl show -p ReadWritePaths --value vcapture 2>/dev/null || true) " in *" -/var/lib/private "* | *" /var/lib/private "*) _vs_w=1 ;; esac
+echo "VSTATE $(findmnt -no FSTYPE /var/lib/private 2>/dev/null || echo none) $_vs_w";
+EOS
+}
+vcapture_state_verdict() {
+  local fstype writable
+  read -r fstype writable <<<"$(printf '%s\n' "$1" | sed -n 's/^VSTATE //p' | head -n 1)"
+  if [ "${fstype:-none}" != ext4 ]; then
+    echo "$CAMBOX_STATE_DIR is not on the persistent partition (fstype '${fstype:-none}'): vcapture forgets a saved config at a reboot"
+  elif [ "$writable" != 1 ]; then
+    echo "vcapture.service may not write $CAMBOX_STATE_DIR (no state.conf loaded): it cannot save a config"
+  else
+    echo ok
+  fi
+}

@@ -57,8 +57,6 @@ class Watch:
 
     def __init__(self, role, handles_reader=linux_obs_handles):
         self.role, self.handles_reader = role, handles_reader
-        self.handles_ref, self.handles_at, self.handles_growing = (None, None, None), None, 0
-        self.handles_problem = None
         self.new_run()
 
     def new_run(self):
@@ -68,12 +66,16 @@ class Watch:
         self.relocks, self.dock = collections.deque(), collections.deque()
         self.monitors = {}
         self.burn_at = None
-        self.on_air, self.sound, self.silent_since = False, None, None
+        self.on_air, self.sound, self.silent_since, self.unmeasured_since = False, None, None, None
+        self.handles_ref, self.handles_at, self.handles_growing = (None, None, None), None, 0
+        self.handles_problem = None
 
     def feed_program(self, now, on_air, sound):
         """The stream box only: ON_AIR = OBS publishes to restreamer, SOUND = (epoch, dBFS) of the program that
-        leaves OBS (the sampler's file), None on a box without a sampler."""
+        leaves OBS (the sampler's file), None on a box without a sampler or with one that EVENT mode switched off."""
         self.on_air, self.sound = on_air, sound
+        unmeasured = on_air and sound is not None and sound[1] is None
+        self.unmeasured_since = (self.unmeasured_since or now) if unmeasured else None
         silent = (on_air and sound is not None and sound[1] is not None and now - sound[0] <= SAMPLER_MAX_AGE_S
                   and sound[1] <= measurement_audio_decision.PROGRAM_DIGITAL_SILENCE_DB)
         self.silent_since = (self.silent_since or now) if silent else None
@@ -193,6 +195,8 @@ class Watch:
             return None
         if now - self.sound[0] > SAMPLER_MAX_AGE_S:
             return "warn", "Nevie sa, či má vysielaný program zvuk: jeho meranie nebeží"
+        if self.unmeasured_since is not None and now - self.unmeasured_since >= SILENT_S:
+            return "warn", "Nevie sa, či má vysielaný program zvuk: jeho meranie nič neprijíma"
         if self.silent_since is None or now - self.silent_since < SILENT_S:
             return None
         return "bad", f"Vysielaný program nemá zvuk už {now - self.silent_since:.0f} s"

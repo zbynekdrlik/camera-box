@@ -147,14 +147,20 @@ def default_vlc_state_file():
     return os.path.join(run_dir, VLC_STATE_NAME) if run_dir else ""
 
 
+PROGRAM_AUDIO_MARKER = "~/.config/camera-box/program-audio-sampler.test-mode"  # the sampler unit's ExecCondition
+
+
 def default_program_audio_file():
     """What the program-audio sampler of this box writes every 2 s (program_audio_sampler.default_serve_dir)."""
     run_dir = os.environ.get("XDG_RUNTIME_DIR") or (f"/run/user/{os.getuid()}" if hasattr(os, "getuid") else "")
     return os.path.join(run_dir, "program-audio-sampler", "program-audio.json") if run_dir else ""
 
 
-def read_program_audio(path):
-    """(epoch of the measurement, dBFS or None), None on a box without the sampler or with an unreadable file."""
+def read_program_audio(path, marker):
+    """(epoch of the measurement, dBFS or None), None on a box without the sampler or with an unreadable file, and
+    without MARKER: rig-mode.sh event removes it and stops the sampler, whose last file then says nothing."""
+    if not os.path.exists(marker):
+        return None
     try:
         with open(path, encoding="utf-8") as f:
             d = json.load(f)
@@ -194,6 +200,7 @@ class OutputCollector:
                  release_file=bundle_state_status.RELEASE_FILE, identity_file=bundle_state_status.MACHINE_FILE,
                  program_audio_file=None):
         self.program_audio_file = default_program_audio_file() if program_audio_file is None else program_audio_file
+        self.program_audio_marker = os.path.expanduser(PROGRAM_AUDIO_MARKER)
         self.node, self.log_dir, self.role = node, log_dir, node_role(node)
         self.restreamer_url = restreamer_url or os.environ.get("BUNDLE_STATE_RESTREAMER_URL") or RESTREAMER_STATUS_URL
         self.vlc_state_file = default_vlc_state_file() if vlc_state_file is None else vlc_state_file
@@ -279,7 +286,7 @@ class OutputCollector:
         if self.role == "stream":
             consumers = (dict(t=now, **self.restreamer_reader(self.restreamer_url)),
                          dict(t=now, **read_vlc(self.vlc_state_file, now)),
-                         read_program_audio(self.program_audio_file))
+                         read_program_audio(self.program_audio_file, self.program_audio_marker))
         gpu = None
         if self.last_gpu is None or now - self.last_gpu >= GPU_EVERY_S:
             self.last_gpu = now

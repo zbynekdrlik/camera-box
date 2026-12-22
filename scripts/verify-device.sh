@@ -2271,6 +2271,20 @@ elif [ "$JXS_WANT" = none ]; then
 else
   ok "JPEG XS link target ${JXS_WANT} (this box's venue strih), datagram ${JXS_WANTD}, resend $([ "$JXS_WANTR" = 0 ] && echo off || echo "hold ${JXS_WANTR} ms, live counters on"): persistent drop-in, loaded and running (issue 1387, 1543, 1553)$(cambox_jxs_saved_note "$JXS_BLOCK")"
 fi
+# (bl) vcapture's saved config (issue 1643) -- the place that keeps it HARD FAIL, a saved target elsewhere WARN ----
+# A config saved over :8896 wins over the drop-in graded in the check above. Inserted before the (ax) check.
+blrc=0
+VSTATE_BLOCK="$(ssh_box "$(vcapture_state_gather_snippet)")" || blrc=$?
+VSTATE_VERDICT="$(vcapture_state_verdict "$VSTATE_BLOCK")"
+if [ "$blrc" -ne 0 ]; then
+  fail "could not read where vcapture keeps its saved config (ssh rc=$blrc, issue 1643)"
+elif [ "$VSTATE_VERDICT" != ok ]; then
+  fail "$VSTATE_VERDICT; fix: scripts/deploy-fleet.sh or setup-device.sh writes state.conf (issue 1643)"
+else
+  ok "vcapture keeps a saved config over a reboot (issue 1643)"
+fi
+JXS_OTHER="$(cambox_jxs_saved_other "$JXS_BLOCK" "$JXS_WANT" "$JXS_WANTN")"
+[ -z "$JXS_OTHER" ] || warn "JPEG XS link: $JXS_OTHER"
 
 # (ax) which strih this cambox follows (issue 1431) -- HARD FAIL -------------------------------------
 # strih.lan is the ONE switch at a joint event: the intercom target, the dantesync NTP server, the bkshading

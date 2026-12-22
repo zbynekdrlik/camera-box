@@ -297,6 +297,20 @@ fi
 REMOTE
 }
 
+# cambox_jxs_saved_other BLOCK WANT WANT_NAME -> a warning line when a saved config sends the picture elsewhere than
+# the declared target, else nothing. No FAIL: a rig that lends a camera to the other venue saves such a target on
+# purpose. The saved host may be an address and the declared one a name, so the rig name and the port are compared.
+cambox_jxs_saved_other() {
+  local src to name
+  read -r src to name _ <<<"$(printf '%s\n' "$1" | sed -n 's/^JXS_CONFIG=//p' | head -n 1)"
+  [ "$src" = saved ] || return 0
+  if [ "$to" = none ]; then
+    [ "$2" = none ] || printf 'the saved config sends JPEG XS nowhere, the declared target is %s (%s); issue 1643' "$2" "$3"
+  elif [ "$name" != "$3" ] || [ "${to##*:}" != "${2##*:}" ]; then
+    printf 'the saved config sends JPEG XS to %s (%s), the declared target is %s (%s); issue 1643' "$to" "$name" "$2" "$3"
+  fi
+}
+
 # cambox_jxs_saved_note BLOCK -> what the (ay) line adds when a saved config runs, else nothing.
 cambox_jxs_saved_note() {
   local src to name hold
