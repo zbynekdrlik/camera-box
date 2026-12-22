@@ -103,6 +103,7 @@ STRIH_ROWS = ("PASS (jxs-inputs) 'JXS cam2 src': UDP 7002, camera 2, pin 36 ms\n
 STREAM_ROWS = "PASS (jxs-inputs) 'JXS PGM src': UDP 7100, camera 100, pin 1054 ms\n"
 LIVE_OK = json.dumps({
     "strih": {"head": "13:30:10.559", "lines": [_src("13:30:05.000", "JXS cam2 src", 150),
+                                                _src("13:30:05.050", "JXS cam3 src", 150),
                                                 _src("13:30:05.100", "JXS cam5 src", 150),
                                                 _out("13:30:06.000", 150)]},
     "stream": {"head": "13:30:09.000", "lines": [_src("13:30:05.000", "JXS PGM src", 150)]},
@@ -323,7 +324,8 @@ def test_a_verifier_that_fails_or_prints_nothing_is_one_error_row(tmp_path):
 def _fake_live_lib(tmp_path, facet):
     log = tmp_path / "live.log"
     lib = tmp_path / "event-jxs-facet.sh"
-    lib.write_text("event_jxs_windows_json() {\n"
+    lib.write_text(f'. "{ORCH.parent}/lib/event-jxs-facet.sh"\n'
+                   "event_jxs_windows_json() {\n"
                    f'  printf \'%s\\n\' "$*" >> "{log}"\n'
                    f"  printf '%s\\n' {json.dumps(json.dumps(facet))}\n"
                    "}\n")
@@ -361,6 +363,17 @@ def test_the_orchestrator_grades_both_boxes_and_reads_the_links_of_the_declaring
     (call,) = live_log.read_text().splitlines()
     assert call.split()[2:4] == ["strih", SNV_STRIH] and call.split()[6:8] == ["stream", SNV_STREAM]
     assert r.returncode == 1
+
+
+def test_a_camera_that_moved_to_the_other_venue_keeps_an_idle_input_and_is_not_missing_1553(tmp_path):
+    # 22.12.2026: cam1/4/6/7 stand in Poprad, their inputs stay in strih-snv's OBS with 0 frames, and the
+    # check named all four. Only the links the box facts declare count, as in the EVENT contract (issue 1569).
+    here, _ = _fake_seeder(tmp_path, {SNV_STRIH: STRIH_ROWS, SNV_STREAM: STREAM_ROWS})
+    live = json.loads(LIVE_OK)
+    live["strih"]["lines"].append(_src("13:30:05.000", "JXS cam1 src", 0))
+    lib, _ = _fake_live_lib(tmp_path, live)
+    entry, r = _orchestrate(tmp_path, here / "obs_jxs_inputs.py", lib)
+    assert entry["status"] == d.OK, (entry, r.stderr)
 
 
 def test_the_orchestrator_never_dials_a_box_that_declares_no_jpeg_xs(tmp_path):
