@@ -215,6 +215,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # Keyer made a 40-min recording undecodable) -- invoked with ONE line below.
 # shellcheck source=scripts/lib/cg-overlay-preflight.sh
 . "$HERE/lib/cg-overlay-preflight.sh"
+. "$HERE/lib/camera-qr-preflight.sh"  # issue 1553
 # #780: the SHARED imag display-path drift gather + verdict (picom off, iGPU max-freq pin, tap conf)
 # -- the SAME lib scripts/drift-guard.sh's --check-imag facet uses. Its [0/8] preflight fail-fast is
 # invoked with ONE line below (the #675 sourced-lib pattern -- no anchored line edited).
@@ -1895,6 +1896,10 @@ cambox_egress_pacing_e2e_report "$LEG_HEALTH_TARGETS" "$CAM_PW"
 # before the recorder.
 echo "[0/8] optical head-end blur/shutter preflight — $CAMERA_NAME must not capture BLURRED (slow shutter/anti-flicker, #1141)"
 optical_preflight_assert "$CAM1_IP" root "$CAM_PW" "$CAMERA_NAME"
+if [ "${ALL_CAMBOX:-0}" = "1" ]; then
+  echo "[0/8] camera QR preflight -- every measured camera must film the QR screen (issue 1553)"
+  camera_qr_preflight_assert "$STRIH" "$(camera_active_ndi_sources_excluding_csv "${PREFLIGHT_EXCLUDED_CAMS:-}")" "$HERE" || exit 1
+fi
 
 echo "[0/8] stream program-audio preflight -- the stream program must carry the measurement signal ALONE, no music (issue 1421)"
 e2e_program_audio_preflight "$HERE" "$STREAM" || exit 1
