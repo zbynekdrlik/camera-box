@@ -46,7 +46,7 @@ compares the copies, so change both sides together.
 - **A service day:** a date with a chain that (1) starts in that day's service window (its FIRST part's
   name), (2) lasts at least 75 min (`SRK_CHAIN_MIN_S`), from its first start to its last end, so an
   overlap isn't counted twice, and (3) has at least 10 GB (decimal). The windows are Sunday 07:00-14:00
-  and Wednesday 15:00-21:00; the end isn't included (`SRK_SERVICE_WINDOWS`, `SRK_SERVICE_DAY_BYTES`).
+  and Wednesday or Thursday 15:00-21:00; the end isn't included (`SRK_SERVICE_WINDOWS`, `SRK_SERVICE_DAY_BYTES`).
 - **The cutoff** is the date of the Nth newest service day. DELETE = chains whose LAST part started on
   an earlier date. Nothing from the cutoff date or later is ever deleted, so every part of a kept
   service stays. With fewer than N service days nothing is deleted.
@@ -378,7 +378,7 @@ slot. Before EVERY manual run:
    start again at 1.
 
 `--any-time` skips ONLY the 05:00-07:00 window. **It is refused (exit 3) on Sundays 07:00-14:00 and
-Wednesdays 15:00-21:00, and in the 10 min before both, and nothing overrides that.** It's checked before
+Wednesdays and Thursdays 15:00-21:00, and in the 10 min before both, and nothing overrides that.** It's checked before
 anything else is read, and again before each delete. It knows only these two windows: for any other event the
 agreed slot in point 1 is the only protection. It needs `--execute`, and belongs in no unit, script or
 alias. `(rec-keep-overdue)` and the status command report a forgotten run above N + 2 service days.

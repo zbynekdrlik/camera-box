@@ -488,7 +488,7 @@ def test_a_service_day_needs_ten_decimal_gigabytes_started_in_the_window(total, 
 @pytest.mark.parametrize("stem,counts", [
     ("2026-11-29 06-59-59", False), ("2026-11-29 07-00-00", True), ("2026-11-29 13-59-59", True), ("2026-11-29 14-00-00", False),
     ("2026-11-25 14-59-59", False), ("2026-11-25 15-00-00", True), ("2026-11-25 20-59-59", True), ("2026-11-25 21-00-00", False),
-    ("2026-11-25 09-58-00", False), ("2026-11-29 17-58-00", False), ("2026-11-28 09-58-00", False), ("2026-11-26 17-58-00", False),
+    ("2026-11-25 09-58-00", False), ("2026-11-29 17-58-00", False), ("2026-11-28 09-58-00", False), ("2026-11-26 17-58-00", True), ("2026-11-27 17-58-00", False),
 ])
 def test_the_service_windows_to_the_second(stem, counts):
     base = [service("2026-11-18"), service("2026-11-22")]
