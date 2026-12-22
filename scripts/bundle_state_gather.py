@@ -406,6 +406,7 @@ BUNDLE_STATE_KEYS = (
     # read could not run -> omitted -> UNKNOWN downstream.
     "strih_obs_service",
     "dsync_version_output",
+    "lan_nic",
     # issue 1406 -- the OBS process's handle count (Windows, from NtQuerySystemInformation) or
     # open-fd count (Linux /proc), its pid + start epoch, the Linux run token (boot id + start
     # ticks: the process identity that a clock step never moves -- a new identity resets the dev1

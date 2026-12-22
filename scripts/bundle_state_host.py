@@ -667,7 +667,26 @@ def dsync_version_output(path=None, cache=_DSYNC_CACHE):
     return ""
 
 
+def lan_nic_state(root="/"):
+    """Issue 1553 -- "<boot> <card> <index> <link losses>" of the card that carries the default route, or ""
+    when any part is unreadable. The kernel gives a card that left the bus and came back a new index, so
+    the dev1 reach watchdog sees a drop that was over before its next pass."""
+    try:
+        with open(os.path.join(root, "proc/net/route"), encoding="ascii") as f:
+            card = next(c[0] for c in (line.split() for line in f) if len(c) > 7 and c[1] == c[7] == "00000000")
+        nic = os.path.join(root, "sys/class/net", card)
+        words = [card]
+        for path in (os.path.join(nic, "ifindex"), os.path.join(nic, "carrier_down_count")):
+            with open(path, encoding="ascii") as f:
+                words.append(str(int(f.read())))
+        with open(os.path.join(root, "proc/sys/kernel/random/boot_id"), encoding="ascii") as f:
+            return " ".join([f.read().strip()[:8], *words])
+    except (OSError, ValueError, StopIteration):   # omitted = not known for the reader, like the reads above
+        return ""
+
+
 def linux_box_facets():
     """The flat facets only a Linux OBS box serves; an empty value is omitted from the payload."""
     return {"strih_obs_service": strih_obs_service_state(),
-            "dsync_version_output": dsync_version_output()}
+            "dsync_version_output": dsync_version_output(),
+            "lan_nic": lan_nic_state()}

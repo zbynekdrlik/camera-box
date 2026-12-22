@@ -101,6 +101,9 @@ BUNDLE_PORT="${NETWORK_REACH_BUNDLE_PORT:-8899}"       # bundle-state HTTP, on s
 # issue 1316: 10.77.9.182 (imag-nb) DROPPED — the box was returned to the owner (dark), so it is a
 # dead reference anchor that would WEAKEN the dev1-outage guard (a permanently-unreachable anchor
 # reads like a dev1 path outage). The two cams remain as live anchors.
+# read by fetch_bundle_json (scripts/lib/watchdog-common.sh): the box's lan_nic value, issue 1553
+# shellcheck disable=SC2034
+BUNDLE_PATH="/bundle-state.json" CURL_TIMEOUT="${NETWORK_REACH_CURL_TIMEOUT:-8}"
 REFERENCE_HOSTS="${NETWORK_REACH_REFERENCE_HOSTS:-10.77.9.61 10.77.9.62}"
 
 PING_COUNT="${NETWORK_REACH_PING_COUNT:-2}"
@@ -250,6 +253,31 @@ handle_box() {
   fi
 }
 
+# check_nic <box> <ip> <report_only> -- issue 1553: page a card that dropped out BETWEEN two passes. It is
+# over when we see it, so there is no confirm pass; the new state is stored, so one drop pages once.
+check_nic() {
+  local box="$1" ip="$2" report_only="$3" cur prev event what
+  cur="$(fetch_bundle_json "$ip" NETWORK_REACH_FETCH_CMD | bundle_json_facet lan_nic)" || cur=""
+  [ -n "$cur" ] || return 0
+  prev="$(read_state_field "nic_${box}" "")"
+  event="$(net_reach_nic_event "$prev" "$cur")"
+  write_state_field "nic_${box}" "$cur"
+  log "$box network card: '$cur' (last pass '$prev') -> $event"
+  case "$event" in
+    card) what="sieťová karta na chvíľu zmizla z počítača (USB)" ;;
+    link) what="sieťová linka na chvíľu spadla (kábel alebo port switcha)" ;;
+    *) return 0 ;;
+  esac
+  if [ "$report_only" = "1" ] || [ "$DRY_RUN" -eq 1 ]; then
+    log "$box: $event drop not paged (report_only=$report_only dry_run=$DRY_RUN)"
+    return 0
+  fi
+  python3 "$NOTIFY" notify --body \
+    "🚨 výpadok siete ($REPO_SLUG): **$box** ($ip): $what, od poslednej kontroly pred ~5 min. Karta: ${cur#* }. Počas výpadku nešiel obraz ani zvuk. Skontroluj kábel, port a adaptér." \
+    --dedup-key "$(watchdog_notify_key "network-nic-$box" "$(date +%s)")" \
+    >/dev/null 2>&1 || log "ALERT: airuleset.py notify failed (non-fatal)"
+}
+
 main() {
   log "pass start (dry_run=$DRY_RUN, boxes='$BOXES')"
 
@@ -293,6 +321,7 @@ main() {
   local i
   for i in "${!names[@]}"; do
     handle_box "${names[$i]}" "${ips[$i]}" "${pings[$i]}" "${wss[$i]}" "${bundles[$i]}" "${ronly[$i]}"
+    [ "${bundles[$i]}" != "1" ] || check_nic "${names[$i]}" "${ips[$i]}" "${ronly[$i]}"
   done
   log "pass end"
 }

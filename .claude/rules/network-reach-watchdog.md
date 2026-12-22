@@ -46,6 +46,14 @@ decide" and per-box state is left untouched — never a false "both OBS boxes do
 ticket's own discriminator ("every OTHER rig node is up"). Timeouts are deliberately generous
 (`ping -W2`, TCP 4s) so a slow-but-up event-day mobile link reads REACHABLE, not down.
 
+## A drop that is over before the next pass (issue 1553)
+
+17.12.2026: stream-snv's USB card left the bus and was back in a second; ~10 s without picture and no pass
+saw it. The box serves `lan_nic` (`<boot> <card> <index> <link losses>`) on `:8899`, `check_nic` compares it with
+the last pass (`net_reach_nic_event`): another index in the same boot = the card was gone (`card`), more link
+losses = the cable or port (`link`). It pages at once, once. A change of ours that takes the link down
+(`ethtool -G` on the atlantic card) pages too.
+
 ## Recovery ping + install
 
 `net_reach_recovery_decision <was_alerted> <now_reachable>` fires ONE "reachable again" ping when a
