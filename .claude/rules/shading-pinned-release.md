@@ -54,7 +54,7 @@ shading v0.2.x drives the camera over the Blackmagic REST API on its USB-C link 
 gphoto2 fallback, and REST answers only on a Pocket 6K at fw >= 8.6 / a Pocket 4K at fw >= 9.8 with
 Blackmagic Camera Setup -> Network access -> "Web media manager" ON (else 404 = shading offline).
 - **`scripts/shading-release-boxes.txt`** lists `<box> <pin file>`; a box not listed takes the default.
-  Today `cam3` + `cam5` -> `scripts/shading-release-rest.pin` (v0.2.45 since 22.12.2026, shading#83 + #85: the colour corrector, the skin helper; v0.2.43, issue 1632: focus + HFR state for autofocus, the frame-rate write a Pocket 4K takes; v0.2.38 brought shading#44 snapshot previews (a receiver per tick), presets #69, panel presence #68; v0.2.33 came with issue 1556: the handheld
+  Today `cam3` + `cam5` -> `scripts/shading-release-rest.pin` (v0.2.46 since 22.12.2026, shading#83 + #85: the colour corrector, the skin helper; v0.2.43, issue 1632: focus + HFR state for autofocus, the frame-rate write a Pocket 4K takes; v0.2.38 brought shading#44 snapshot previews (a receiver per tick), presets #69, panel presence #68; v0.2.33 came with issue 1556: the handheld
   Orange's Bluetooth dialog in the panel; its relay writes the operator's camera names
   to `/etc/bkshading/ble-names.json`: a provisioning step never touches that file); PP stays on v0.1.2 until the
   owner turns Web media manager on there. Add a box only after its camera answers
