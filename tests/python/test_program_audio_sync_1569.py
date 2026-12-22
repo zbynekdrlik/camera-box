@@ -340,3 +340,16 @@ def test_a_strih_with_no_program_audio_input_refuses_an_offset(tmp_path):
     assert ok.returncode == 0, ok.stderr   # the fixture itself is a valid hub-fed strih
     r = _bash('strih_box_load strih-pp', env={"STRIH_BOXES_DIR": str(_hub_fed_strih_pp(tmp_path / "b", "34"))})
     assert r.returncode != 0 and "STRIH_PROGRAM_AUDIO_SYNC_MS '34'" in r.stderr and "no program-audio input" in r.stderr, r.stderr
+
+
+def test_the_row_grades_against_the_value_saved_through_obs_rig(tmp_path, monkeypatch):
+    """issue 1644: dcontroller set another offset (obs-rig's /api/config); the launch seeding keeps it."""
+    (tmp_path / "seed.json").write_text('{"program_audio_sync_ms": %s}' % PP_SYNC)
+    rig = tmp_path / "obs-rig"
+    rig.write_text("#!/bin/sh\necho '{\"program_audio_sync_ms\": 180}'\n")
+    rig.chmod(0o755)
+    monkeypatch.setenv("OBS_RIG_BIN", str(rig))
+    st, text = _grade(tmp_path, "180")
+    assert st == "OK" and "180 ms = the value saved through obs-rig" in text, text
+    st, text = _grade(tmp_path, PP_SYNC)
+    assert st == "FAIL" and "the value saved through obs-rig says 180 ms" in text, text
