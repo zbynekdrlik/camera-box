@@ -387,7 +387,7 @@ strih_https_install() {
   # never removed -- nginx serves the first server_name it loads.
   read -r -a hosts <<<"$(cut -d'|' -f2,3 <<<"$sites" | tr '|\n' '  ')"
   for f in "${enabled}"/*; do
-    case "$(basename "$f")" in interkom | shading) continue ;; esac
+    ! cut -d'|' -f1 <<<"$sites" | grep -qxF -- "$(basename "$f")" || continue
     for h in "${hosts[@]}"; do
       _strih_https_file_declares "$f" "$h" \
         && echo "  WARN: ${f} also declares ${h} -- remove it once this box's site serves the name (a duplicate server_name: nginx serves the first it loads)" >&2
