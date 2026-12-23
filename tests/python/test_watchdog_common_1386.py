@@ -21,6 +21,7 @@ keeps a local copy today. This file pins:
 Tier-0: pure python + bash subprocesses (no cargo). The byte-identity of the move itself was proven
 per watchdog with `declare -f` (old vs new) and a network-less --dry-run replay (issue 1386 evidence).
 """
+import os
 import pathlib
 import re
 import subprocess
@@ -393,7 +394,7 @@ def test_only_the_boxs_own_off_counts_as_switched_off(tmp_path, curl, rc):
 
 def test_the_liveness_watchdog_does_not_poll_an_obs_that_is_switched_off():
     """issue 1656: it asks OBS itself, and a closed OBS answers like a hung one."""
-    body = """. "$1/obs-liveness-watchdog.sh"
+    body = """. "$SCRIPTS_DIR/obs-liveness-watchdog.sh"
 obs_fleet_boxes() { echo "strih-snv|1.1.1.1 stream-snv|1.1.1.2"; }
 STRIH_HOST=1.1.1.1; STREAM_HOST=1.1.1.2
 curl() { case "$*" in *1.1.1.1*) echo '{"state": "off"}' ;; *) return 7 ;; esac; }
@@ -401,7 +402,8 @@ python3() { echo "PROBE $*"; }
 measure_boxes
 echo "$VERDICT_LINES"
 """
-    r = subprocess.run(["bash", "-c", body, "case", str(_SCRIPTS)], capture_output=True, text=True, timeout=60)
+    r = subprocess.run(["bash", "-c", body], capture_output=True, text=True, timeout=60,
+                       env={**os.environ, "SCRIPTS_DIR": str(_SCRIPTS)})
     assert "--box stream-snv=1.1.1.2:" in r.stdout and "strih-snv=" not in r.stdout, r.stdout + r.stderr
 
 
