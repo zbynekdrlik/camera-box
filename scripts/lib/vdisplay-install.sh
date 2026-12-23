@@ -221,7 +221,7 @@ vdisplay_json_str() {
 # (the others are off), or `off` = no sound at all (audio.source off, the pcm at vdisplay's default). CPUS =
 # `0,1` or empty (null = the unit's cores); BANDWIDTH = full | preview. Every other field is vdisplay's default
 # (the test pins them to the tag's default functions), but the sound's delay and gain a plain media box already has
-# stay (_vd_latency_ms, _vd_gain_db: set there over vdisplay's API). `audio.dante_channel` is retired since v0.1.46.
+# stay, and a wall's reserve (_vd_latency_ms, _vd_gain_db, _vd_wall_ms: set there over vdisplay's API). `audio.dante_channel` is retired since v0.1.46.
 vdisplay_config_json() {
   local ports="${1-}" src="${2-}" pcm="${3-}" card="${4-}" cpus="${5-}" bw="${6:-full}" cpus_json c sep="" source p
   if [ -z "$cpus" ]; then
@@ -236,8 +236,8 @@ vdisplay_config_json() {
     source="ndi" p="$pcm"
     if [ "$pcm" = off ] || [ "$c" != "${ports%%,*}" ]; then source="off" p="default"; fi
     printf '%s    %s: {\n      "enabled": true,\n' "$sep" "$(vdisplay_json_str "$c")"
-    printf '      "video": {\n        "ndi_source": %s,\n        "bandwidth": %s\n      },\n' \
-      "$(vdisplay_json_str "$src")" "$(vdisplay_json_str "$bw")"
+    printf '      "video": {\n        "ndi_source": %s,\n        "bandwidth": %s,\n        "wall_reserve_ms": %s\n      },\n' \
+      "$(vdisplay_json_str "$src")" "$(vdisplay_json_str "$bw")" "${_vd_wall_ms:-null}"
     printf '      "audio": {\n        "source": "%s",\n        "sync": "lowest_latency",\n' "$source"
     printf '        "pcm": %s,\n        "latency_ms": %s,\n        "gain_db": %s,\n        "limiter_ceiling_dbfs": -1.0\n      },\n' \
       "$(vdisplay_json_str "$p")" "${_vd_latency_ms:-60}" "${_vd_gain_db:-0.0}"
@@ -609,14 +609,16 @@ fi
 
 # --- 7. the config: ONE screen, written only when it differs ---
 _vd_cfg="$_vd_root$_vd_cfg_rel"
-_vd_latency_ms=60 _vd_gain_db=0.0
+_vd_latency_ms=60 _vd_gain_db=0.0 _vd_wall_ms=null
 if [ -f "$_vd_cfg" ]; then
   _vd_got="$(sed -nE 's/^ *"latency_ms": ([1-9][0-9]{0,3}),?$/\1/p' "$_vd_cfg")" || fail "$_vd_cfg_rel cannot be read on $_vd_box"
   if [ -n "$_vd_got" ]; then _vd_latency_ms="${_vd_got%%$'\n'*}"; fi
   _vd_got="$(sed -nE 's/^ *"gain_db": (-?[0-9]{1,2}\.[0-9]{1,3}),?$/\1/p' "$_vd_cfg")" || fail "$_vd_cfg_rel cannot be read on $_vd_box"
   if [ -n "$_vd_got" ]; then _vd_gain_db="${_vd_got%%$'\n'*}"; fi
-  if [ "$_vd_latency_ms $_vd_gain_db" != "60 0.0" ]; then
-    echo "NOTE: latency_ms $_vd_latency_ms, gain_db $_vd_gain_db are set on the box; they stay"
+  _vd_got="$(sed -nE 's/^ *"wall_reserve_ms": ([1-9][0-9]{0,2}),?$/\1/p' "$_vd_cfg")" || fail "$_vd_cfg_rel cannot be read on $_vd_box"
+  if [ -n "$_vd_got" ]; then _vd_wall_ms="${_vd_got%%$'\n'*}"; fi
+  if [ "$_vd_latency_ms $_vd_gain_db $_vd_wall_ms" != "60 0.0 null" ]; then
+    echo "NOTE: latency_ms $_vd_latency_ms, gain_db $_vd_gain_db, wall_reserve_ms $_vd_wall_ms are set on the box; they stay"
   fi
 fi
 vdisplay_config_json "$_vd_conn" "$_vd_src" "$_vd_pcm" "$_vd_card" "$_vd_cpus" "$_vd_bw" >"$_vd_tmp/vdisplay.json"
