@@ -18,6 +18,7 @@ import audio_mixer_decision
 import av_step_decision
 import measurement_audio_decision
 import obs_handles_decision
+import stream_output_verdict as sov
 from bundle_state_audio import _AUDIO_STALL_RE, _AUDIO_TS_LAG_RE
 from bundle_state_av_offset import (
     AV_OFFSET_BASELINE_WINDOW_S,
@@ -37,8 +38,14 @@ BURN_AGE_S = 25.0         # a rendered burn logs a line per 10 s
 SILENT_S = 60.0
 SAMPLER_MAX_AGE_S = 60.0  # the sampler writes every 2 s
 HANDLES_EVERY_S = 300.0   # the watchdog's timer
+NETWORK_KEEP_S = 600.0    # a card that dropped for a second is said this long (issue 1553)
 _MV = re.compile(r"multiview-audit: monitor=(\d+) .*?rendered_fps=([\d.]+) target=([\d.]+) floor=([\d.]+)")
 _MIX = re.compile(r" mix_peak_dbfs=(-?[\d.]+|none)")  # obs v0.4.100 (obs#177), a line per 10 s
+_NETWORK_SAID = {
+    "back": ("warn", "Sieťová karta {} sa odpojila od počítača a vrátila sa"),
+    "link": ("warn", "Sieťová karta {} stratila spojenie"),
+    "gone": ("bad", "Sieťová karta {} chýba"),
+}
 _LOCK_REASONS = {
     "clock": "hodiny počítača nie sú zosynchronizované",
     "output": "výstup neposiela časové značky",
@@ -58,6 +65,7 @@ class Watch:
 
     def __init__(self, role, handles_reader=linux_obs_handles):
         self.role, self.handles_reader = role, handles_reader
+        self.network, self.network_drops = [], []  # the card's, not the OBS run's
         self.new_run()
 
     def new_run(self):
@@ -83,6 +91,15 @@ class Watch:
         silent = (on_air and sound is not None and sound[1] is not None and now - sound[0] <= SAMPLER_MAX_AGE_S
                   and sound[1] <= measurement_audio_decision.PROGRAM_DIGITAL_SILENCE_DB)
         self.silent_since = (self.silent_since or now) if silent else None
+
+    def feed_network(self, now, row):
+        """The network card of this box (the collector's read of this pass)."""
+        found = sov.network_drops(self.network + [row])
+        self.network_drops = [d for d in self.network_drops if d[2] != "gone" and d[0] >= now - NETWORK_KEEP_S] + found
+        if row.get("ok"):
+            self.network = [row]
+        elif self.network:
+            self.network = [self.network[0], row if len(self.network) == 1 else self.network[1]]
 
     def feed(self, line, epoch_of):
         """One log line. EPOCH_OF(line) dates it (called only for a line that is kept)."""
@@ -140,7 +157,7 @@ class Watch:
             return []
         found = [self._lock(now), *self._lag(now), self._mixer(now, settled), self._relock(settled, newest),
                  self._av_step(newest), self._handles(now), *self._multiview(now, settled),
-                 self._silent(now), self._burn(now)]
+                 self._silent(now), self._burn(now), *self._network()]
         return [p for p in found if p]
 
     def _prune(self, now):
@@ -214,6 +231,11 @@ class Watch:
         if not self.on_air or self.burn_at is None or now - self.burn_at > BURN_AGE_S:
             return None
         return "warn", "Vo vysielanom obraze je testovací kód"
+
+    def _network(self):
+        for what, card in sorted({(what, card) for _, card, what in self.network_drops}):
+            health, text = _NETWORK_SAID[what]
+            yield health, text.format(card)
 
     def _handles(self, now):
         if self.handles_at is not None and now - self.handles_at < HANDLES_EVERY_S:

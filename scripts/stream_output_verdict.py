@@ -26,6 +26,9 @@ Stages (each `ok` / `fault` / `unknown` / `idle` / `n/a`):
 
   ndi_output     OBS's NDI output(s): a frame it was handed and did not send (issue 1553) -- idle while no
                  receiver is connected; quiet or offered no frames while received = unknown
+  encoders       frames OBS rendered that never reached an encoder (`skipped=` of program-render-audit, obs
+                 v0.4.107): missing from the stream or the recording. An OBS without the count = unknown
+  network        the network card of the box: it left the bus (a USB card, 17.12.2026) or lost its link
 
 Verdict: FAIL when any stage is `fault`; else UNKNOWN when any graded stage is `unknown` or the window
 covers less than MIN_WINDOW_S; else PASS. `scope` is `end_to_end` only when restreamer AND vlc are `ok`
@@ -66,7 +69,7 @@ GPU_MIN_CLOCK_FRACTION = 0.5     # under load, a graphics clock below this share
 RESTREAMER_LOSS_FIELDS = ("arrival_gaps", "source_ts_jumps", "dropped_frames")
 VLC_LOSS_FIELDS = ("lostpictures", "lostabuffers", "demuxcorrupted", "demuxdiscontinuity")
 NDI_OUTPUT_QUIET_S = 30.0        # OBS writes an output's line every 5 s
-STAGES = ("render", "program_input", "gpu", "audio", "restreamer", "vlc", "ndi_output")
+STAGES = ("render", "program_input", "gpu", "audio", "restreamer", "vlc", "ndi_output", "encoders", "network")
 
 OK, FAULT, UNKNOWN, IDLE, NA = "ok", "fault", "unknown", "idle", "n/a"
 
@@ -279,6 +282,54 @@ def grade_ndi_output(outputs, lo, now):
     return _stage(OK, ", ".join(received) + ", 0 frames dropped")
 
 
+def grade_encoders(rows):
+    counted = [r for r in rows if r.get("skipped") is not None]
+    if not counted:
+        return _stage(UNKNOWN, "OBS writes no count of the frames its encoders missed (before v0.4.107)")
+    skipped = sum(int(_num(r["skipped"])) for r in counted)
+    if skipped:
+        return _stage(FAULT, f"{skipped} frames never reached an encoder (the stream or the recording lacks them)")
+    return _stage(OK, f"{len(counted)} render windows, 0 frames skipped before an encoder")
+
+
+def network_drops(rows):
+    """[(t, card, what)] of the reads in time order. WHAT: "back" = the card left the bus and is there again (a new
+    ifindex), "link" = its link was lost, "gone" = it is not there now."""
+    drops, prev, gone = [], None, None
+    for r in rows:
+        if not r.get("ok"):
+            gone = r["t"] if gone is None and prev else gone
+            continue
+        if prev:
+            if r.get("ifindex") != prev.get("ifindex") or r.get("iface") != prev.get("iface"):
+                drops.append((r["t"], prev["iface"], "back"))
+            elif gone is not None or _num(r.get("carrier_changes")) > _num(prev.get("carrier_changes")):
+                drops.append((r["t"], prev["iface"], "link"))
+        prev, gone = r, None
+    if gone is not None:
+        drops.append((gone, prev["iface"], "gone"))
+    return drops
+
+
+def grade_network(rows):
+    if rows and all(r.get("absent") for r in rows):
+        return _stage(NA, "no network card to read on this box")
+    if not any(r.get("ok") for r in rows):
+        err = next((r.get("error") for r in reversed(rows) if r.get("error")), "no read in the window")
+        return _stage(UNKNOWN, f"network card unread: {err}")
+    drops = network_drops(rows)
+    if not drops:
+        last = [r for r in rows if r.get("ok")][-1]
+        return _stage(OK, f"{len(rows)} reads, {last['iface']} never dropped")
+    said = []
+    for what, text in (("back", "left the computer and came back"), ("link", "lost its link")):
+        cards = [card for _, card, w in drops if w == what]
+        if cards:
+            said.append(f"{cards[-1]} {text} {len(cards)}x")
+    said += [f"{card} is gone" for _, card, w in drops if w == "gone"]
+    return _stage(FAULT, "; ".join(said))
+
+
 def grade(payload, now=None):
     """The verdict dict for one collector payload (see the module doc)."""
     if not isinstance(payload, dict):
@@ -300,6 +351,8 @@ def grade(payload, now=None):
                        if stream_role else _stage(NA, "not the stream box")),
         "vlc": grade_vlc(_rows(payload.get("vlc"), lo), _rows(payload.get("restreamer"), lo)) if stream_role else _stage(NA, "not the stream box"),
         "ndi_output": grade_ndi_output(payload.get("ndi_output"), settled, now),
+        "encoders": grade_encoders(_rows(payload.get("render"), settled)),
+        "network": grade_network(_rows(payload.get("network"), lo)),
     }
     faults = [f"{k}: {v['detail']}" for k, v in stages.items() if v["status"] == FAULT]
     unknowns = [f"{k}: {v['detail']}" for k, v in stages.items() if v["status"] == UNKNOWN]

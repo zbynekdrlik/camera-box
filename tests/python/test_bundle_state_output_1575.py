@@ -157,7 +157,7 @@ def test_a_new_log_is_a_new_run(tmp_path):
     _session(tmp_path, 0, 600, relock_at=0)
     c, clock = _collector(tmp_path, _epoch("08:10:00"))
     c.sample()
-    newer = _write_log(tmp_path, [RENDER.format(t="08:10:05.000", f="60.00", l=0)], name="2026-12-05 08-10-02.txt")
+    newer = _write_log(tmp_path, [RENDER.format(t="08:10:05.000", f="60.00", l=0, x=0)], name="2026-12-05 08-10-02.txt")
     os.utime(newer, (time.time() + 5, time.time() + 5))
     clock["now"] = _epoch("08:10:10")
     c.sample()
@@ -178,7 +178,7 @@ def test_the_first_read_of_a_long_log_starts_at_the_tail(tmp_path, monkeypatch):
 
 def test_a_log_that_started_yesterday_is_dated_by_the_wall_clock(tmp_path):
     # read from a tail start, the clock never saw the midnight: the rows still land at "now"
-    _write_log(tmp_path, [RENDER.format(t="00:05:00.000", f="60.00", l=0)], name="2026-12-04 22-00-00.txt")
+    _write_log(tmp_path, [RENDER.format(t="00:05:00.000", f="60.00", l=0, x=0)], name="2026-12-04 22-00-00.txt")
     now = _epoch("00:05:05") + 0  # 5.12 00:05:05
     c = bso.OutputCollector("stream-snv", str(tmp_path), vlc_state_file="", gpu_reader=lambda: {"ok": False},
                             restreamer_reader=lambda u: {"ok": False}, clock=lambda: now)
@@ -407,8 +407,9 @@ def test_the_skipped_frames_of_the_render_line_reach_the_verdict_1553(tmp_path):
 
 
 def test_a_render_line_of_an_older_obs_has_no_skipped_count_1553(tmp_path):
-    c, _ = _collector(tmp_path, _epoch("08:10:00"))
-    c.feed_line("08:00:05.000: program-render-audit: render_fps=60.00 target_fps=60.00 avg_frame_ms=4.20 lagged=0 total=300\n")
+    _write_log(tmp_path, [RENDER.format(t="08:00:05.000", f="60.00", l=0, x=0).replace(" skipped=0", "")])
+    c, _ = _collector(tmp_path, _epoch("08:01:00"))
+    c.sample()
     row = c.series["render"][-1]
     assert row["lagged"] == 0 and row["skipped"] is None
 

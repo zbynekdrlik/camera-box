@@ -64,8 +64,12 @@ this verdict, and an end-to-end claim needs `scope: end_to_end`** (a box that st
 
 - ndi_output (every box): OBS's `genlock-ndi-output audit` lines; `dropped` (offered and never sent) rising
   = fault. Received but quiet for 30 s, or offered no frames = unknown. No receiver or no output = idle.
-- The recording has no stage: OBS writes no live count of the frames its encoders skipped (asked of obs).
-  The render stage covers what reaches the encoder, the E2E judges the file.
+- encoders (every box): `skipped=` of the `program-render-audit` line (obs v0.4.107, obs#188) = rendered frames
+  that never reached an encoder, so the stream or the recording lacks them. A sender that blocks shows here too. An OBS
+  without the count = unknown. The E2E still judges the recorded file.
+- network (every box): the card of the default route, read once per 10 s pass. A new `ifindex` = it left the bus and
+  came back (the USB card of stream-snv, 17.12.2026: ~10 s without picture, and every reach check passed again), a risen
+  `carrier_changes` = the link was lost. Two drops within one pass read as one. No Linux routes = n/a.
 
 Verdict: any fault = FAIL; else any unknown, or a window covering < 120 s = UNKNOWN; else PASS. The
 first 60 s after an OBS start are not counted (`OBS_START_SETTLE_S`, owner 1.12.2026).
@@ -93,6 +97,7 @@ OBS-WebSocket call for it: dcontroller reads every 2 s (an answered read is not 
 | a relock storm in the last 10 min, a sound-to-picture step (stream), a multiview under its floor for a minute | warn |
 | while OBS publishes to restreamer: the program digitally silent for 60 s / its sampler stopped or receiving nothing, a test burn in the picture | bad / warn |
 | in EVENT mode the program's sound is NOT watched: `rig-mode.sh event` stops the sampler and removes its marker | nothing said |
+| the network card dropped in the last 10 min / is not there | warn / bad |
 | OBS's open files at the ceiling / growing on 3 reads in a row (one read per 5 min) | bad / warn |
 
 - **On/off (issue 1561, camera-box 1.8.37):** `PUT :8899/api/state` goes unchanged to obs-rig (the pinned obs release's
