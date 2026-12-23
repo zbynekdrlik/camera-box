@@ -5,6 +5,7 @@ The real lib with a small cam2 made here: `ssh` runs the text it gets on this co
 import json
 import os
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -116,8 +117,20 @@ def test_a_hole_of_cam2s_own_card_is_named(rig):
 
 def test_the_e2e_uses_it():
     s = E2E.read_text()
-    on, rec = s.index('program_audio_tones_on "$PAINTER_IP"'), s.index("record --host \"$STRIH\"  --action start")
-    assert on < rec < s.index("STREAM_HOST_PATH=$(") < s.index('program_audio_tones_off "$PAINTER_IP" "$OUTDIR"')
+    on, rec = s.index('program_audio_tones_on "$PAINTER_IP"'), s.index("\npython3 \"$HERE/obs_phase2.py\" record --host \"$STRIH\"  --action start")
+    assert on < rec < s.index("STREAM_HOST_PATH=$(", rec) < s.index('program_audio_tones_off "$PAINTER_IP" "$OUTDIR"')
     cleanup = s[s.index("#649 StopRecord FIRST"):s.index("#281 Fix#3: clear the rig-active heartbeat")]
     assert "program_audio_tones_off" in cleanup
     assert s.count("if ! program_audio_tones_gate ") == 2   # the execute path and the legacy one
+
+
+def test_the_report_names_a_hole_and_makes_the_run_red():
+    sys.path.insert(0, str(REPO / "scripts"))
+    import e2e_report_program_audio as rep
+    ok = {"verdict": "PASS", "channels": [{"verdict": "PASS", "events": []}]}
+    bad = {"verdict": "FAIL", "channels": [{"verdict": "FAIL", "events": [{"t": 1.0}, {"t": 2.0}]}]}
+    red = {"program_audio_tones": {"verdict": "FAIL", "recordings": {"strih": ok, "stream": bad}, "cam2_underruns": 0}}
+    assert rep.blocks(red) and "nahrávka streamu: 2 dier" in rep.summary_label(red) and "strihu" not in rep.summary_label(red)
+    green = {"program_audio_tones": {"verdict": "PASS", "recordings": {"strih": ok, "stream": ok}}}
+    assert not rep.blocks(green) and rep.summary_label(green) is None and "PASS" in rep.section(green)
+    assert not rep.blocks({}) and rep.section({}) is None

@@ -12,6 +12,7 @@ Used by scripts/e2e_discord_report.py (kept apart: that file is past its size bu
 """
 
 _KEY = "program_audio_continuity"
+_TONES_KEY = "program_audio_tones"   # issue 1659: every sample from cam2 to both recordings
 _EVIDENCE_MAX = 10
 
 
@@ -20,7 +21,7 @@ def _block(verdict):
     return b if isinstance(b, dict) else None
 
 
-def blocks(verdict):
+def _blocks(verdict):
     b = _block(verdict)
     return bool(b) and b.get("gates_overall_pass") is True and b.get("pass") is not True
 
@@ -35,8 +36,8 @@ def _lost_text(b):
     return f"{lost} stratených slotov ({conc} zamaskované = STRATENÉ, {sil} ticho)"
 
 
-def summary_label(verdict):
-    if not blocks(verdict):
+def _summary_label(verdict):
+    if not _blocks(verdict):
         return None
     b = _block(verdict)
     name = b.get("input") or "?"
@@ -51,7 +52,7 @@ def summary_label(verdict):
     return f"Strata zvuku programu ('{name}', okno nahrávky): ZLYHALA — {', '.join(parts)}"
 
 
-def section(verdict):
+def _section(verdict):
     b = _block(verdict)
     if not b:
         return None
@@ -93,3 +94,38 @@ def section(verdict):
     if b.get("mix_mixed_late_delta"):
         lines.append(f"(informatívne: MIXED_LATE celého mixu +{b['mix_mixed_late_delta']})")
     return "\n".join(lines)
+
+
+def _tones(verdict):
+    """(verdict word, one Slovak sentence) of the tones gate, None when the run has none (issue 1659)."""
+    b = (verdict or {}).get(_TONES_KEY)
+    if not isinstance(b, dict):
+        return None
+    places = {"strih": "nahrávka strihu", "stream": "nahrávka streamu"}
+    parts = []
+    for box, r in (b.get("recordings") or {}).items():
+        bad = [c for c in r.get("channels") or [] if c.get("verdict") != "PASS"]
+        if bad:
+            n = max(len(c.get("events") or []) for c in bad)
+            parts.append(f"{places.get(box, box)}: " + (f"{n} dier alebo skokov" if n else bad[0].get("reason") or "nemerateľné"))
+    if b.get("cam2_underruns"):
+        parts.append(f"zvukovka cam2 vypadla {b['cam2_underruns']}x")
+    return b.get("verdict"), "; ".join(parts) or "obe nahrávky bez diery"
+
+
+def blocks(verdict):
+    t = _tones(verdict)
+    return _blocks(verdict) or bool(t and t[0] != "PASS")
+
+
+def summary_label(verdict):
+    t = _tones(verdict)
+    bad = f"Zvuk od cam2 po nahrávky, vzorka po vzorke: {'ZLYHAL' if t[0] == 'FAIL' else 'NEOVERENÝ = ZLYHANIE'} — {t[1]}" \
+        if t and t[0] != "PASS" else None
+    return " | ".join(x for x in (_summary_label(verdict), bad) if x) or None
+
+
+def section(verdict):
+    t = _tones(verdict)
+    line = f"**🔊 Zvuk od cam2 po nahrávky, vzorka po vzorke: {'✅ PASS' if t[0] == 'PASS' else '❌ ' + str(t[0])}** — {t[1]}" if t else None
+    return "\n".join(x for x in (_section(verdict), line) if x) or None
