@@ -26,6 +26,8 @@ from pathlib import Path
 
 import pytest
 
+import obs_src
+
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import vban_leg_fakes_1439 as fk  # noqa: E402
 
@@ -39,9 +41,9 @@ PROVISION = SCRIPTS / "lib" / "strih-provision.sh"
 SETUP = SCRIPTS / "setup-strih.sh"
 VERIFY = SCRIPTS / "verify-strih.sh"
 BOXES = SCRIPTS / "strih-boxes"
-HEADER = REPO / "vendor" / "obs-vban" / "src" / "vban-receive-timeline.h"
-VBAN_SOURCE_C = REPO / "vendor" / "obs-vban" / "src" / "vban-source.c"
-VBAN_CMAKE = REPO / "vendor" / "obs-vban" / "CMakeLists.txt"
+HEADER = obs_src.path("vendor/obs-vban/src/vban-receive-timeline.h")
+VBAN_SOURCE_C = obs_src.path("vendor/obs-vban/src/vban-source.c")
+VBAN_CMAKE = obs_src.path("vendor/obs-vban/CMakeLists.txt")
 VBAN_KIND = "net.nagater.obs-vban.source"
 
 LEAKY = ("STRIH_LX_IP", "STRIH_LX_HOST", "STRIH_LX_DANTESYNC_ROLE", "STRIH_LX_NTP_SERVER", "STRIH_NIC_IFACE",

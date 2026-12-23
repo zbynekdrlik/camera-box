@@ -2,7 +2,6 @@
 paths:
   - "scripts/genlock_audit_snapshot.py"
   - "scripts/lib/genlock-audit-snapshot.sh"
-  - "vendor/obs-studio/libobs/obs-source.c"
 ---
 
 # N>=2 genlock conveyor arrival-jitter budget + the audit-delta ladder recipe (#1354)
@@ -45,7 +44,7 @@ The constant lives in exactly TWO arithmetic copies kept byte-parallel (the #120
 `c_phase_convergence_matches_the_rust_authority_1049` (`tests/genlock_relock_selection_parity.rs`)
 lifts the helper VERBATIM and lifts each `#define` it references via `lift_define(...)`. A new
 constant the helper uses that is NOT lifted fails the standalone `-Werror` compile. Add the
-`lift_define(...)` in the same commit. (Same lesson as `vendored-libobs-change-safety.md`, which
+`lift_define(...)` in the same commit. (Same lesson as `vendored-libobs-change-safety.md` (obs issue 196), which
 covers the C-side lift-and-compile.)
 
 ## FINDING: SimConveyor1049 CANNOT reproduce the live phase ladder — the arithmetic test is the proof

@@ -15,6 +15,9 @@
 //! `tests/strih_provision_pure_functions.rs::run_sourced` convention), plus the verify-strih item
 //! itself run end-to-end against fake live state.
 
+#[path = "support/obs_src.rs"]
+mod obs_src;
+
 use std::path::PathBuf;
 use std::process::Command;
 
@@ -23,7 +26,7 @@ fn manifest_dir() -> PathBuf {
 }
 
 fn read(rel: &str) -> String {
-    let p = manifest_dir().join(rel);
+    let p = obs_src::path(rel);
     std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("cannot read {}: {e}", p.display()))
 }
 

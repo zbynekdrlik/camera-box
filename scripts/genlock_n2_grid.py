@@ -16,11 +16,9 @@ fed by scripts/lib/qr-align.sh) read this twin instead for a CONFIRMED grid inpu
 audit head is one source frame older than the target, so the old estimate read about 86 ms at pin 3;
 `mean_head_skew_ms` stays only as the arrival-lag diagnostic.
 
-THE CONSTANT is never retyped here: `load_age_base_ns()` reads the `#define GENLOCK_N2_AGE_BASE_NS`
-of vendor/obs-studio/libobs/obs-source.c at run time (the scripts/av_soak_decision.py pattern) and
-fails closed (`N2GridConstantError`) when it cannot. It is the C define, not the Rust authority,
-because this runs inside the full-path E2E job, which has no cargo and so no checkout of the pinned
-vstack tag; tests/genlock_n2_grid_parity_1367.rs holds the define equal to
+THE CONSTANT `AGE_BASE_NS` is the installed OBS's `#define GENLOCK_N2_AGE_BASE_NS`. This runs inside the
+full-path E2E job, which has no OBS source on disk, so the value stands here and
+tests/python/test_genlock_n2_grid_twin_1367.py holds it equal to the pinned obs release and to the pinned
 vstack:rig/core/src/genlock_n2_grid.rs. The per-second grid helpers mirror vstack:rig/core/src/genlock_grid.rs.
 vstack:rig/core/tests/fixtures/genlock_n2_present_age_1367.tsv is the ONE present-age table, read by
 BOTH the Rust test in that module and tests/python/test_genlock_n2_grid_twin_1367.py.
@@ -33,7 +31,7 @@ ratio when the window holds one line with at least a second of ticks). A pre-D1
 log, an N==1 input, or no log at all is never a grid input, so those consumers keep their arithmetic
 byte-for-byte.
 
-Pure: no I/O except the one read of the Rust source (cached per repo root). Tier-0 via pytest.
+Pure: no I/O. Tier-0 via pytest.
 """
 from __future__ import annotations
 
@@ -50,8 +48,8 @@ if _HERE not in sys.path:
 from genlock_audit_snapshot import parse_audit_line  # noqa: E402
 
 NS_PER_SECOND = 1_000_000_000
-# (file under the repo root, constant name) -- where the age base lives. Never retyped.
-AGE_BASE_SOURCE = ("vendor/obs-studio/libobs/obs-source.c", "GENLOCK_N2_AGE_BASE_NS")
+# GENLOCK_N2_AGE_BASE_NS of obs-source.c in the pinned obs release (scripts/obs-release.pin).
+AGE_BASE_NS = 50_000_000
 
 _FPS_RE = re.compile(r"@\s*([0-9]+(?:\.[0-9]+)?)\s*fps")
 # A rate ratio further than this from its nearest integer is inconclusive, never a guessed multiple
@@ -69,62 +67,8 @@ def _ticks(counters):
     return sum(counters.get(k, 0) for k in _TICK_COUNTERS)
 
 
-_AGE_BASE_CACHE: dict = {}
-
-
-class N2GridConstantError(Exception):
-    """GENLOCK_N2_AGE_BASE_NS could not be read from its vendored C source (fail closed)."""
-
-
-# --- the constant -------------------------------------------------------------------------------
-
-
-def parse_rust_u64_const(text, name):
-    """`pub const NAME: u64 = <digits>;` -> int, or None when absent. Exact-name match; `_`
-    digit separators allowed."""
-    m = re.search(r"\bpub\s+const\s+" + re.escape(name) + r"\s*:\s*u64\s*=\s*([0-9_]+)\s*;",
-                  text or "")
-    if not m:
-        return None
-    try:
-        return int(m.group(1).replace("_", ""))
-    except ValueError:
-        return None
-
-
-def parse_c_u64_define(text, name):
-    """`#define NAME <digits>[u][l][l]` -> int, or None when absent. Exact-name match."""
-    m = re.search(r"^\s*#\s*define\s+" + re.escape(name) + r"\s+([0-9]+)[uUlL]*\b",
-                  text or "", re.MULTILINE)
-    return int(m.group(1)) if m else None
-
-
-def default_repo_root():
-    return os.path.normpath(os.path.join(_HERE, ".."))
-
-
-def load_age_base_ns(repo_root=None):
-    """GENLOCK_N2_AGE_BASE_NS read from the vendored C. Raises N2GridConstantError when the
-    file is unreadable or the constant is missing / not positive. Cached per repo root."""
-    root = os.path.normpath(repo_root or default_repo_root())
-    if root in _AGE_BASE_CACHE:
-        return _AGE_BASE_CACHE[root]
-    rel, name = AGE_BASE_SOURCE
-    path = os.path.join(root, rel)
-    try:
-        with open(path, encoding="utf-8") as f:
-            text = f.read()
-    except OSError as e:
-        raise N2GridConstantError(f"cannot read {path}: {e}") from e
-    val = parse_c_u64_define(text, name)
-    if val is None or val <= 0:
-        raise N2GridConstantError(f"{name} not found as a positive `#define {name}` in {path}")
-    _AGE_BASE_CACHE[root] = val
-    return val
-
-
 def _age_base(age_base_ns):
-    return load_age_base_ns() if age_base_ns is None else int(age_base_ns)
+    return AGE_BASE_NS if age_base_ns is None else int(age_base_ns)
 
 
 # --- the per-second grid (mirror of vstack:rig/core/src/genlock_grid.rs) ----------------------------------------

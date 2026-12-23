@@ -20,6 +20,9 @@
 //! Rust authority must print identical output. It FAILS LOUDLY rather than skipping when no C
 //! compiler is present.
 
+#[path = "support/obs_src.rs"]
+mod obs_src;
+
 use camera_box::genlock_backlog::{
     relock_anchor_age_ns, relock_anchor_is_stale, relock_expected_age_ns, relock_select_nearest,
 };
@@ -282,8 +285,7 @@ fn c_n1_expected_depth_matches_the_rust_authority_1367() {
 /// The BACKLOG STORM branch of `genlock_release_tick`, whitespace-squished: from the relock
 /// counter to the branch's terminal `release = sel_1003 + 1;`.
 fn backlog_branch() -> String {
-    let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("vendor/obs-studio/libobs/obs-source.c");
+    let path = obs_src::path("vendor/obs-studio/libobs/obs-source.c");
     let raw = std::fs::read_to_string(&path).expect("read obs-source.c");
     let start = raw
         .find("source->genlock_relocks++;")

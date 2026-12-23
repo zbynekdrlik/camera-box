@@ -17,6 +17,9 @@
 //! - the record starts with the predicate and returns false before touching the ring;
 //! - both callers run the guarded record right after the decode, before any signal.
 
+#[path = "support/obs_src.rs"]
+mod obs_src;
+
 use std::path::PathBuf;
 
 #[path = "support/cpp_source.rs"]
@@ -35,7 +38,7 @@ const GUARDED_CALL: &str =
     "if (!cb_video_qr_record(st, cb.run_id, cb.frame_id, timestamp - st->start_ts)) continue;";
 
 fn read(rel: &str) -> String {
-    let p: PathBuf = [env!("CARGO_MANIFEST_DIR"), rel].iter().collect();
+    let p: PathBuf = obs_src::path(rel);
     std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("cannot read {}: {e}", p.display()))
 }
 

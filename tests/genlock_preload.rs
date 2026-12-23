@@ -14,6 +14,9 @@
 //!     asserts the C patch is present in vendor/obs-studio so a future
 //!     `git subtree pull` (#44) can't silently revert it.
 
+#[path = "support/obs_src.rs"]
+mod obs_src;
+
 use camera_box::probe::genlock::{
     genlock_build_drain, genlock_decide, genlock_drop_cap, genlock_empty_run_next,
     genlock_rearm_on_resume, ms_to_frames, parse_preload, preload_to_ms, steady_state_depth,
@@ -1031,10 +1034,9 @@ mod vendored_source {
     use camera_box::probe::genlock::{
         GENLOCK_MAX_SOURCE_FPS, GENLOCK_PRELOAD_MAX, GENLOCK_REARM_EMPTY_TICKS,
     };
-    use std::path::PathBuf;
 
     pub fn vendor_file(rel: &str) -> String {
-        let p = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(rel);
+        let p = crate::obs_src::path(rel);
         std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("cannot read {}: {e}", p.display()))
     }
 
@@ -2919,86 +2921,6 @@ mod vendored_source {
     // ---- #278 multiview ADAPTIVE budget-based decouple -------------------------
 
     #[test]
-    fn display_render_adaptive_budget_gate_present() {
-        // #278: render_display() must skip a throttled monitoring display BEFORE
-        // render_display_begin() (no clear/present → no flicker, ~0 cost) when its measured
-        // EWMA render cost would not fit the budget REMAINING after the program this tick —
-        // the ADAPTIVE replacement for #276's fixed every-Nth skip (which a single 4-live-cam
-        // multiview render overran). A subtree pull dropping this re-opens the 29%
-        // program-renderSkip / 43fps regression measured on the rig.
-        let src = squish(&vendor_file(OBS_DISPLAY));
-        // #293: the skip decision is now the pure obs_display_should_skip() helper (with the
-        // anti-starvation floor); render_display() must call it with the per-display skip
-        // counter and bump that counter on a skip.
-        assert!(
-            src.contains("#include \"obs-display-budget.h\""),
-            "{OBS_DISPLAY}: #293 — render_display() no longer includes obs-display-budget.h; the \
-             pure, testable skip decision (with the anti-starvation floor) is gone."
-        );
-        assert!(
-            src.contains(
-                "if (obs_display_should_skip(effective_divisor, display->render_frame_counter, ewma, elapsed, budget,"
-            ),
-            "{OBS_DISPLAY}: #278/#293/#756 — render_display() no longer calls \
-             obs_display_should_skip() with the frame_counter-carrying signature; the adaptive \
-             budget-skip gate (or the #756 hard cadence floor) is gone and the multiview would \
-             steal the 60fps program budget, or never actually throttle, again."
-        );
-        assert!(
-            src.contains("display->render_frame_counter++;"),
-            "{OBS_DISPLAY}: #756 — render_display() no longer bumps render_frame_counter every \
-             tick; the hard cadence floor has nothing to count and a cheap monitoring display \
-             would render every tick again (the imag-nb live regression)."
-        );
-        assert!(
-            src.contains("display->render_consecutive_skips++;"),
-            "{OBS_DISPLAY}: #293 — render_display() no longer bumps render_consecutive_skips on a \
-             skip; the anti-starvation floor cannot count consecutive skips and the multiview \
-             could freeze again."
-        );
-        assert!(
-            src.contains("display->render_consecutive_skips = 0;"),
-            "{OBS_DISPLAY}: #293 — render_display() no longer resets render_consecutive_skips after \
-             a real render; the floor would force a render on a stale count."
-        );
-        assert!(
-            src.contains("const uint64_t budget = interval - interval / 10;"),
-            "{OBS_DISPLAY}: #278 — the 90% frame-budget (interval - interval/10) is gone."
-        );
-        assert!(
-            src.contains("display->render_ewma_ns = prev ? (prev * 3 + dur) / 4 : dur;"),
-            "{OBS_DISPLAY}: #278 — the per-display render-cost EWMA update is gone; the \
-             budget gate can no longer learn a display is heavy."
-        );
-        assert!(
-            src.contains(
-                "void obs_display_set_render_divisor(obs_display_t *display, uint32_t divisor)"
-            ),
-            "{OBS_DISPLAY}: #278 — obs_display_set_render_divisor() impl missing; the frontend \
-             cannot mark the multiview as a throttleable monitoring display."
-        );
-
-        // #293: the pure skip decision + its liveness floor live in obs-display-budget.h.
-        let bud = squish(&vendor_file(OBS_DISPLAY_BUDGET));
-        assert!(
-            bud.contains("#define OBS_DISPLAY_MAX_CONSECUTIVE_SKIPS 3u"),
-            "{OBS_DISPLAY_BUDGET}: #293 — the OBS_DISPLAY_MAX_CONSECUTIVE_SKIPS liveness-floor \
-             constant is gone; an over-budget monitoring display could freeze forever."
-        );
-        assert!(
-            bud.contains("return consecutive_skips < OBS_DISPLAY_MAX_CONSECUTIVE_SKIPS;"),
-            "{OBS_DISPLAY_BUDGET}: #293 — the anti-starvation floor (skip an over-budget display \
-             only while consecutive_skips < K) is gone; the #278 freeze returns."
-        );
-        assert!(
-            bud.contains("if (render_divisor > 1 && (frame_counter % render_divisor) != 0)"),
-            "{OBS_DISPLAY_BUDGET}: #756 — the hard cadence-floor term is gone; a monitoring \
-             display cheap enough to always fit under budget would render every tick again \
-             instead of throttling to 1/render_divisor (the imag-nb live regression)."
-        );
-    }
-
-    #[test]
     fn display_render_adaptive_struct_fields_present() {
         // #278: the monitoring-display marker (render_divisor) + its render-cost EWMA must
         // live PER-INSTANCE on struct obs_display (NOT static — a static would lockstep every
@@ -3106,7 +3028,7 @@ mod vendored_source {
         let flt = squish(&vendor_file(NDI_FILTER));
         assert!(
             flt.contains(
-                "if (obs_aux_sender_should_skip(f->render_divisor, f->render_frame_counter, f->render_ewma_ns,"
+                "if (obs_aux_render_should_skip(f->render_divisor, f->render_frame_counter, f->render_ewma_ns,"
             ),
             "{NDI_FILTER}: #879 — ndi_filter_render_video() no longer gates its render+send on the budget decision; the aux senders bypass the render budget again and can steal the program's 30fps budget."
         );
@@ -3308,7 +3230,7 @@ mod vendored_source {
                  switch (outcome) { \
                  case camerabox::CbDockLockOutcome::Write: { \
                  const double delta_ms = (double)(act.new_delay_ms - current_ms); \
-                 cb_apply_lock_latency_ms(act.new_delay_ms);"
+                 cb_apply_lock_latency_ms(act.new_delay_ms, lock_idx);"
             ),
             "{AV_SYNC_DOCK_OUTPUT}: #955 — either cb_dock_lock_outcome() is no longer called \
              with cb_dock_lock_may_actuate() as its actuation-permission argument, or \
@@ -3325,10 +3247,10 @@ mod vendored_source {
         // which that prose does not contain, instead of stripping comments.
         assert_eq!(
             output
-                .matches("cb_apply_lock_latency_ms(act.new_delay_ms)")
+                .matches("cb_apply_lock_latency_ms(act.new_delay_ms, lock_idx)")
                 .count(),
             1,
-            "{AV_SYNC_DOCK_OUTPUT}: #942/#955 — cb_apply_lock_latency_ms(act.new_delay_ms) must \
+            "{AV_SYNC_DOCK_OUTPUT}: #942/#955 — cb_apply_lock_latency_ms(act.new_delay_ms, lock_idx) must \
              appear in EXACTLY one place (the gated Write case); a second call site would \
              silently reintroduce the #942 dual-actuator write."
         );

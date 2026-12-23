@@ -29,6 +29,8 @@ from pathlib import Path
 
 import pytest
 
+import obs_src
+
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from strih_pp_hub_fed_1439 import hub_fed_text  # noqa: E402
 
@@ -71,7 +73,7 @@ def _vban_era_boxes():
 
 
 BOXES = _vban_era_boxes()
-HEADER = REPO / "vendor" / "obs-vban" / "src" / "vban-receive-timeline.h"
+HEADER = obs_src.path("vendor/obs-vban/src/vban-receive-timeline.h")
 VBAN_KIND = "net.nagater.obs-vban.source"
 
 LEAKY = ("STRIH_LX_IP", "STRIH_LX_HOST", "STRIH_LX_DANTESYNC_ROLE", "STRIH_LX_NTP_SERVER", "STRIH_NIC_IFACE",

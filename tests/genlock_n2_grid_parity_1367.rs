@@ -9,6 +9,9 @@
 //! the pick (index + kind) and the drop-cap headroom. Same discipline as `tests/genlock_relock_selection_parity.rs`; it FAILS
 //! LOUDLY rather than skipping when no C compiler is present.
 
+#[path = "support/obs_src.rs"]
+mod obs_src;
+
 use camera_box::genlock_grid::{grid_advance_ns, per_second_floor, UNITS_100NS_PER_SECOND};
 use camera_box::genlock_n2_grid::{
     n2_drop_cap_extra_frames, n2_select, n2_source_interval_ns, n2_target_stamp_ns, n2_tick_ns,
@@ -23,7 +26,7 @@ const OBS_SOURCE: &str = "vendor/obs-studio/libobs/obs-source.c";
 const GRID_H: &str = "vendor/obs-studio/libobs/obs-genlock-grid.h";
 
 fn repo(rel: &str) -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(rel)
+    obs_src::path(rel)
 }
 
 /// Lift the contiguous `genlock_n2_*` block verbatim.

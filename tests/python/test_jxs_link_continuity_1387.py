@@ -11,6 +11,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import obs_src
+
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 REPO = HERE.parent.parent
@@ -46,7 +48,7 @@ def test_the_output_name_is_the_one_the_plugin_creates():
 
 
 def test_the_window_period_is_the_sources_status_period():
-    decide = (REPO / "vendor/distroav/src/jxs-source-decide.h").read_text()
+    decide = obs_src.path("vendor/distroav/src/jxs-source-decide.h").read_text()
     m = re.search(r"#define CB_JXS_STATUS_PERIOD_NS (\d+)ULL", decide)
     assert m and int(m.group(1)) == int(jlc.PERIOD_S * 1e9)
 

@@ -22,6 +22,9 @@
 //! `cc` is required. Per the project's test-strictness rule this FAILS LOUDLY rather than skipping
 //! when the toolchain is missing.
 
+#[path = "support/obs_src.rs"]
+mod obs_src;
+
 use camera_box::genlock_render_tick_pin::{parse_cpulist, render_tick_pin_cores};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -33,7 +36,7 @@ const BEGIN: &str = "/* camera-box issue 1357 render-tick pin BEGIN";
 const END: &str = "/* camera-box issue 1357 render-tick pin END */";
 
 fn repo(rel: &str) -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(rel)
+    obs_src::path(rel)
 }
 
 /// The whole marked block, VERBATIM.

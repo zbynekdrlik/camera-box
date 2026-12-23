@@ -6,9 +6,6 @@
 # CI job silently up to its `timeout-minutes` cap (a real 44min flaky hang
 # was observed on the #411 merge).
 #
-# The slowest test is genlock_manifest::check_is_consistent_on_a_large_real_sized_bundle at
-# ~98s on a CI runner: real shell-script/process-spawn cost over a 1500-file bundle (#239),
-# intrinsic to what it verifies.
 #
 # period = "60s", terminate-after = 8 -> a single test is killed after 8
 # minutes — ~5x headroom over the ~98s observed max on a real CI run,

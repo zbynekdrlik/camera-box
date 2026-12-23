@@ -20,6 +20,9 @@
 //! `camera_box::drm_output_retry` must print the same lines. It FAILS LOUDLY when no C compiler is
 //! present (never skips).
 
+#[path = "support/obs_src.rs"]
+mod obs_src;
+
 use camera_box::drm_output_retry as r;
 use std::fs;
 use std::path::PathBuf;
@@ -39,7 +42,7 @@ const LINUX_CMAKE: &str = "vendor/obs-studio/libobs/cmake/os-linux.cmake";
 const FRONTEND: &str = "vendor/obs-studio/frontend/components/DrmOutputView.cpp";
 
 fn repo(rel: &str) -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(rel)
+    obs_src::path(rel)
 }
 
 fn file(rel: &str) -> String {

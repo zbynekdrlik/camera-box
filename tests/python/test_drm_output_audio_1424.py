@@ -17,13 +17,15 @@ import subprocess
 
 import pytest
 
+import obs_src
+
 _ROOT = pathlib.Path(__file__).resolve().parents[2]
 _LIB = _ROOT / "scripts" / "lib" / "drm-output-audio.sh"
 _STRIH_LIB = _ROOT / "scripts" / "lib" / "strih-drm-output.sh"
 _VERIFY = _ROOT / "scripts" / "verify-strih.sh"
 _SETUP = _ROOT / "scripts" / "setup-strih.sh"
 _SETUP_IMAG = _ROOT / "scripts" / "setup-imag.sh"
-_AUDIO_C = _ROOT / "vendor" / "obs-studio" / "libobs" / "obs-drm-output-audio.c"
+_AUDIO_C = obs_src.path("vendor/obs-studio/libobs/obs-drm-output-audio.c")
 
 WP_05 = "wireplumber\nCompiled with libwireplumber 0.5.13\nLinked with libwireplumber 0.5.13\n"
 WP_04 = "wireplumber\nCompiled with libwireplumber 0.4.17\nLinked with libwireplumber 0.4.17\n"

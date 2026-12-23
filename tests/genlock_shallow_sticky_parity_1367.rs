@@ -7,6 +7,9 @@
 //! project's test-strictness rule this FAILS LOUDLY rather than skipping when the toolchain is
 //! missing.
 
+#[path = "support/obs_src.rs"]
+mod obs_src;
+
 use camera_box::genlock_n1_depth::{
     n1_shallow_sticky_track, ShallowSticky, ShallowTick, N1_SHALLOW_SETTLE_TICKS,
     N1_SHALLOW_STICKY_DECAY_NS,

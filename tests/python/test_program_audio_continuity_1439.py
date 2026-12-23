@@ -15,6 +15,8 @@ import re
 import subprocess
 import sys
 
+import obs_src
+
 _ROOT = pathlib.Path(__file__).resolve().parents[2]
 _SCRIPTS = _ROOT / "scripts"
 if str(_SCRIPTS) not in sys.path:
@@ -24,9 +26,9 @@ import program_audio_continuity as pac  # noqa: E402
 
 FIXTURE = _ROOT / "tests/fixtures/program_audio_continuity_1439/stream-snv-2026-10-23-from-41400.txt"
 FIRST = 41400
-VBAN_C = _ROOT / "vendor/obs-vban/src/vban-source.c"
-OBS_AUDIO = _ROOT / "vendor/obs-studio/libobs/obs-audio.c"
-OBS_SOURCE = _ROOT / "vendor/obs-studio/libobs/obs-source.c"
+VBAN_C = obs_src.path("vendor/obs-vban/src/vban-source.c")
+OBS_AUDIO = obs_src.path("vendor/obs-studio/libobs/obs-audio.c")
+OBS_SOURCE = obs_src.path("vendor/obs-studio/libobs/obs-source.c")
 SCRIPT = _SCRIPTS / "program_audio_continuity.py"
 
 

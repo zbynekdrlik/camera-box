@@ -1,6 +1,8 @@
 ---
 paths:
   - "scripts/obs-release.pin"
+  - "tests/support/obs_src.rs"
+  - "tests/python/obs_src.py"
   - "scripts/lib/obs-release.sh"
   - "scripts/lib/strih-snv-deploy.sh"
   - "scripts/lib/genlock-windows-pin.sh"
@@ -19,8 +21,14 @@ paths:
 release, installs it on the Linux OBS boxes (every obs-fleet `linux-genlock` row with a fact file:
 strih-snv, stream-snv, strih-pp, stream-pp) and on the Windows OBS boxes (resolume-snv, and
 resolume-pp + grading-pp when home), and grades them against the pin. An OBS change goes to the obs
-project; camera-box moves the pin. Only imag still runs camera-box's own `linux-genlock.yml` build of
-`vendor/`.
+project; camera-box moves the pin. There is no copy of the sources and no OBS build here since issue
+1599: a `vendor/obs-studio|distroav|obs-vban|av-sync-dock/…` path in a rule or a test is that path in the
+obs repository at the pinned tag (`obs_src::path` in Rust tests, `obs_src.path` in pytest: cargo's checkout).
+
+- **To move the pin, also:** the `obs-rig` tag in `Cargo.toml` + `cargo update -p obs-rig`, and the four
+  files listed in `tests/obs_pin_1487.rs` copied again when it says they differ. Then the parity tests run
+  against the new sources; a text check that fails on a rewrite is brought up to date after reading that
+  the behaviour is still there.
 
 - **One pin:** `scripts/obs-release.pin`: the tag, the commit, the sha256 of the strih tarball
   (`obs-strih-linux-x86_64-<tag>.tar.zst`) and of its `BUNDLE_MANIFEST.json` (the release publishes no
@@ -78,16 +86,11 @@ project; camera-box moves the pin. Only imag still runs camera-box's own `linux-
   unreachable: the FAST deploy program, its stats-ABI gate (0f) (`genlock_fast_abi_*`), the refusal
   branch of `genlock_stats_abi_resolve` and their tests; `build_windows_deploy_program` refuses a
   fast MODE with rc 2.
-  `linux-genlock.yml`'s header comment still names the two moved tests: an edit to that workflow
-  triggers its full Linux build, so the comment waits for the next real change there.
 - **Deploy-test fixtures carry the Windows zip too:** `tests/python/obs_release_fake_1487.py`
   (`fake_obs_pin_env`, `fake_obs_release_env`) and the strih-snv execute harness
   (`fake_windows_zip` in `tests/deploy_genlock_fleet_strih_lx_exec_1317.rs`) build a pin that names
   one, so a test listing a Windows box is not refused. A test of the refusal strips the
   `OBS_RELEASE_WINDOWS_*` lines (`STUB_NO_WIN_ZIP=1` in the Rust harness).
-- **Still on the vendor build:** imag (`linux-genlock.yml`) and the `vendor/**` tests below. The
-  vendored OBS is removed only after a green E2E on the pin, in a separate change.
-
 ## The Windows half may lag: its own tag + commit (issue 1569, owner 1.12.2026)
 
 Owner: the Linux OBS release must not wait on the Windows build (the Windows CI run attaches its zip
@@ -115,28 +118,15 @@ later). The pin may carry `OBS_RELEASE_WINDOWS_TAG` + `OBS_RELEASE_WINDOWS_COMMI
 2. `cargo test --test obs_pin_1487` reads the release over HTTPS and fails until every value holds.
 3. Deploy: `scripts/deploy-genlock-fleet.sh --boxes strih-snv` (then stream-snv, the PP boxes when home).
 
-## Vendored-only tests live in the obs repo (issues 1504 + 1505)
+## Tests of the OBS sources live in the obs repo (issues 1504, 1505, 1599)
 
-Since obs v0.4.25 the obs repo's CI job `vendored-tests` (`tests/vendored`, its release gated on it)
-runs every test that reads only the vendored OBS/DistroAV/plugin sources, plus their C harnesses
-(`tests/c`). camera-box dropped its copies; a reference written `obs:tests/vendored/tests/<name>.rs`
-or `obs:tests/c/<file>` in these rules points there. A vendored-source change belongs in the obs
-repo with its test. camera-box keeps the tests whose subject it owns: anything that also reads
-`scripts/**` or `linux-genlock.yml` (imag), or calls `camera_box::` (the `genlock_audio_pairing_lift` / `genlock_n1_lift`
-parity users, the av-sync dock twins), and the consumer side of an OBS log contract, such as
-`tests/verify_strih_drm_scanout_marker_1504.rs` (verify-strih greps `drm-output: program scanout LIVE`).
-
-- **Issue 1505 deleted the five of the seven tests issue 1504 kept** that read no camera-box workflow
-  once the Windows ones were gone, each byte-identical to its obs copy except the manifest-dir path:
-  `genlock_audio_buffering_freeze_wiring_1425`, `genlock_fifo_relabel_wiring_1372`,
-  `obs_crash_handler_no_modal_1378`, `obs_titlebar_newlevel`, `obs_updater_disabled`.
-  `drm_output_program_1152` and `jxs_strih_build_1387` stay (they guard `linux-genlock.yml`).
-- **Not yet in obs, so they stay here** (checked against obs main's `tests/vendored/tests/`,
-  13.11.2026): the `distroav_*` / `vban_*` source tests, the vendor-only `av_sync_dock_*`,
-  `obs:tests/vendored/tests/genlock_lock_indicator_guards.rs` and `obs:tests/vendored/tests/distroav_stale_duplicate_retarget_1367.rs` (obs has only its
-  replay half). imag's `linux-genlock.yml` still compiles that `vendor/` tree, and nobody else runs
-  them. Delete each one here only after obs carries it.
+obs's CI job `vendored-tests` runs every test whose subject is the OBS / DistroAV / plugin source; a
+`obs:tests/vendored/tests/<name>.rs` or `obs:tests/c/<file>` in these rules points there, and a source
+change belongs there with its test. camera-box keeps a test only when it checks something of ours against
+those sources: our scripts, a parity with `camera_box::` (the pinned vcapture), or a log line one of our
+readers parses (`tests/program_render_audit_emit.rs`, `tests/verify_strih_drm_scanout_marker_1504.rs`).
+The notes about changing the sources went to obs too (obs issue 196).
 
 ## Router entry (moved from CLAUDE.md, issue 1552)
 
-- The forked OBS on the Linux AND Windows OBS boxes = a pinned release of `zbynekdrlik/obs` (issue 1487: `scripts/obs-release.pin` + `scripts/lib/obs-release.sh`, the tarball proved against the pin + its .sha256, every manifest file checked, the markers naming tag + commit, no fallback; the setup-strih deploy, the Linux bytes gate, the vendor-pin alarm and drift-guard versions read the pin; issue 1505: the Windows boxes take its Windows zip, a pin without it refuses them, camera-box's own windows-genlock build is retired; only imag keeps the vendor build) -> `.claude/rules/obs-pinned-release.md` (auto-loads on its `paths:`)
+- The forked OBS on the Linux AND Windows OBS boxes = a pinned release of `zbynekdrlik/obs` (issue 1487: `scripts/obs-release.pin` + `scripts/lib/obs-release.sh`, the tarball proved against the pin + its .sha256, every manifest file checked, the markers naming tag + commit, no fallback; the setup-strih deploy, the Linux bytes gate, the vendor-pin alarm and drift-guard versions read the pin; issue 1505: the Windows boxes take its Windows zip, a pin without it refuses them, camera-box's own windows-genlock build is retired) -> `.claude/rules/obs-pinned-release.md` (auto-loads on its `paths:`)

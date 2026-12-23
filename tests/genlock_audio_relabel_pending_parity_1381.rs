@@ -32,6 +32,9 @@
 //! of the follow window (its size edge, sign, expiry and saturation). It FAILS LOUDLY when no C
 //! compiler is present.
 
+#[path = "support/obs_src.rs"]
+mod obs_src;
+
 use camera_box::genlock_audio_pairing::{
     audio_relabel_book_ns, audio_relabel_pending, audio_stamp_age_ns, audio_step_hold,
     audio_step_relabel_pending_starts, audio_step_unmatched_follow, AudioStepHold,

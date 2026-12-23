@@ -21,12 +21,15 @@
 //!
 //! Fails loudly (never skips) when no C compiler is present.
 
+#[path = "support/obs_src.rs"]
+mod obs_src;
+
 use camera_box::render_budget::{aux_sender_should_skip_excluding, AuxTickClock};
 use std::path::PathBuf;
 use std::process::Command;
 
 fn libobs() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("vendor/obs-studio/libobs")
+    obs_src::path("vendor/obs-studio/libobs")
 }
 
 /// `obs_aux_sender_should_skip_excluding()` + the `obs_aux_sender_should_skip()` wrapper that must

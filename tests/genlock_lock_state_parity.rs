@@ -18,6 +18,9 @@
 //! toolchain is missing — a parity test that silently passes without running is worse than
 //! no test.
 
+#[path = "support/obs_src.rs"]
+mod obs_src;
+
 use camera_box::genlock_forced_table_audit::is_camera_input;
 use camera_box::genlock_lock_state::{
     decide, input_phase_events, GenlockFacets, InputEventCounts, MediaClock,
@@ -29,7 +32,7 @@ use std::process::Command;
 const HEADER: &str = "vendor/obs-studio/frontend/widgets/GenlockLockState.hpp";
 
 fn repo(rel: &str) -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(rel)
+    obs_src::path(rel)
 }
 
 /// Lift the contiguous `genlock_lock_state` enum + reason enum + facets struct + the

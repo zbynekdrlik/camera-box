@@ -1,6 +1,5 @@
 ---
 paths:
-  - "vendor/distroav/src/burn-geom.hpp"
   - "tests/burn_regions_cpp_parity_1370.rs"
 ---
 

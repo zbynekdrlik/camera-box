@@ -19,12 +19,15 @@
 //! this FAILS LOUDLY rather than skipping if the toolchain is missing — a gate that silently
 //! passes without running is worse than none.
 
+#[path = "support/obs_src.rs"]
+mod obs_src;
+
 use camera_box::render_budget::effective_render_divisor;
 use std::path::PathBuf;
 use std::process::Command;
 
 fn libobs() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("vendor/obs-studio/libobs")
+    obs_src::path("vendor/obs-studio/libobs")
 }
 
 fn workdir(tag: &str) -> PathBuf {

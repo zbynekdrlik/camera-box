@@ -270,4 +270,3 @@ systemd/strih-stream-monitor.service
 vendor/README.md
 vendor/av-sync-dock/src/camera-box-audio.hpp
 vendor/av-sync-dock/src/camera-box-marker-scan.hpp
-vendor/obs-studio/libobs/obs.h

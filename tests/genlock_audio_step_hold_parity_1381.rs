@@ -19,6 +19,9 @@
 //! `tests/genlock_audio_relabel_pending_parity_1381.rs`. It FAILS LOUDLY when no C compiler is
 //! present.
 
+#[path = "support/obs_src.rs"]
+mod obs_src;
+
 use camera_box::genlock_audio_pairing::{
     audio_relabel, audio_stamp_age_ns, audio_step_freezes_video, audio_step_hold,
     audio_step_relabel_jumps, audio_step_release_places, audio_step_residual_ns, AudioStepHold,

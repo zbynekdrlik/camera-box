@@ -22,7 +22,6 @@ box | scripts/build-image.sh
 box | scripts/cambox-*
 box | scripts/create-usb-linux.sh
 box | scripts/dev1-shading-https-install.sh
-box | scripts/genlock-runtime-packages.sh
 box | scripts/install*.sh
 box | scripts/mediabox*
 box | scripts/obs-self-heal-install.sh

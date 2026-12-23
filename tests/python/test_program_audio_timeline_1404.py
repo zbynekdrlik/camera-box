@@ -32,6 +32,8 @@ from typing import NamedTuple
 import numpy as np
 import pytest
 
+import obs_src
+
 _ROOT = pathlib.Path(__file__).resolve().parents[2]
 _SCRIPTS = _ROOT / "scripts"
 _HERE = pathlib.Path(__file__).resolve().parent
@@ -47,7 +49,7 @@ import program_audio_sampler as pas  # noqa: E402
 from qpsk_guard_shim_1404 import FixedChain, NoMarkers, build_shim  # noqa: E402
 
 FIX = _ROOT / "tests" / "fixtures" / "youtube_leg_1404"
-SDK_STRUCTS_H = _ROOT / "vendor" / "distroav" / "lib" / "ndi" / "Processing.NDI.structs.h"
+SDK_STRUCTS_H = obs_src.path("vendor/distroav/lib/ndi/Processing.NDI.structs.h")
 SR = 48000
 TS0 = 17_913_444_397_535_105   # a real sender timestamp read live on 7.10.2026 (100 ns units)
 FRAME = 1024                   # an OBS audio tick, the size NDI delivers

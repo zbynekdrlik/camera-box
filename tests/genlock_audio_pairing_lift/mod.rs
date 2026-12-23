@@ -13,7 +13,7 @@ use std::process::Command;
 pub const SRC: &str = "vendor/obs-studio/libobs/obs-source.c";
 
 pub fn repo(rel: &str) -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(rel)
+    crate::obs_src::path(rel)
 }
 
 /// Lift the contiguous block VERBATIM out of obs-source.c: from the `genlock_audio_present_delay_ns`

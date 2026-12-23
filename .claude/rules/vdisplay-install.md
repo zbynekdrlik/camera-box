@@ -40,8 +40,8 @@ The first box: `mediabox-besiedka-snv` (NUC7CJYHN, Ubuntu 26.04, i915 `card1`, H
 - **An undeclared box by address:** `scripts/vdisplay-install.sh --plan|--apply|--verify --box ADDR --screen HDMI-A-1='STRIH-SNV (2ME PGM)' --audio auto [--cpus 0,1] [--bandwidth full|preview] [--user newlevel]`.
   `--plan` prints every remote command + the whole program and contacts nothing. Env `BOX_PW` (login +
   sudo, stdin only), `CAM_PW` (the cambox peers, only for a missing NDI runtime), `CAMERA_BOX_NDI_PEER`.
-- **Its own pin:** `scripts/vdisplay-release.pin` (tag + both asset sha256), NOT `scripts/vstack-release.pin`
-  (the tag camera-box builds against). vdisplay 0.1.40 reads only the one-screen v1 config; v2 `screens`
+- **Its own pin:** `scripts/vdisplay-release.pin` (tag + both asset sha256), NOT `scripts/capture-release.pin`
+  (the tag the tests build against). vdisplay 0.1.40 reads only the one-screen v1 config; v2 `screens`
   came in v0.1.41, `cpus` in v0.1.43; v0.1.46 retired `audio.dante_channel` (never written any more). A bump: new tag + the two release digests, refresh
   `tests/fixtures/vdisplay_pinned_1598/` (verbatim unit + `vdisplay-config` `lib.rs`/`cpus.rs`, blob ids in
   `SOURCE.txt`); the tests grade the config against that source, so a renamed field fails them.

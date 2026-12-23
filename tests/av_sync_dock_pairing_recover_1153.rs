@@ -18,7 +18,8 @@
 //! tests and the committed C++ self-test (`av_sync_dock_cpp_mirror_gate`). Source-presence
 //! guard, same convention as `av_sync_dock_audio_diag_stats.rs`.
 
-use std::path::PathBuf;
+#[path = "support/obs_src.rs"]
+mod obs_src;
 
 #[allow(dead_code)]
 #[path = "support/av_sync_dock_output.rs"]
@@ -34,7 +35,7 @@ const RUST_DOCK: &str = "src/av_sync_dock.rs";
 const RUST_KERNEL: &str = "av/marker/src/qpsk_marker_scan.rs";
 
 fn repo_file(rel: &str) -> String {
-    let p = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(rel);
+    let p = obs_src::path(rel);
     std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("cannot read {}: {e}", p.display()))
 }
 

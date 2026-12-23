@@ -160,12 +160,12 @@ def test_an_unreadable_pin_or_switch_derives_nothing(pin, sw):
     assert r.returncode != 0 and r.stdout == "", (pin, sw, r.stdout)
 
 
-def test_the_age_base_is_the_vendored_libobs_define():
+def test_the_age_base_is_the_grid_twins():
     spec = importlib.util.spec_from_file_location("genlock_n2_grid_1553", SCRIPTS / "genlock_n2_grid.py")
     g = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(g)
     r = _bash('printf "%s\\n" "$STRIH_JXS_CAMERA_AGE_BASE_MS"', libs=(RESEND_LIB,))
-    assert int(r.stdout) * 1_000_000 == g.load_age_base_ns(REPO), r.stdout
+    assert int(r.stdout) * 1_000_000 == g.AGE_BASE_NS, r.stdout
 
 
 def test_every_strih_box_derives_its_camera_reserve_from_its_own_pin():

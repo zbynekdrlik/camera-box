@@ -26,6 +26,9 @@
 //! the basis values shared with obs-source.c and the confirmation constants. Per the project's
 //! test-strictness rule it FAILS LOUDLY rather than skipping when the C toolchain is missing.
 
+#[path = "support/obs_src.rs"]
+mod obs_src;
+
 use camera_box::asrc_bench::{
     RealtimeAsrcCompensator, PLACE_CONFIRM_MS, PLACE_CONFIRM_PACKETS, PLACE_CONFIRM_RING,
 };
@@ -40,7 +43,7 @@ const C_HDR: &str = "vendor/obs-studio/libobs/media-io/asrc-compensator.h";
 const OBS_SOURCE: &str = "vendor/obs-studio/libobs/obs-source.c";
 
 fn repo(rel: &str) -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(rel)
+    obs_src::path(rel)
 }
 
 /// The C driver. It mirrors `rust_trace()` below statement for statement.

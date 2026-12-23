@@ -16,6 +16,9 @@
 //! vectors; the Rust twin `camera_box::drm_output_audio_match` must print the same lines. It FAILS
 //! LOUDLY when no C compiler is present (never skips).
 
+#[path = "support/obs_src.rs"]
+mod obs_src;
+
 use camera_box::drm_output_audio_match as m;
 use std::fs;
 use std::path::PathBuf;
@@ -38,7 +41,7 @@ const LINUX_CMAKE: &str = "vendor/obs-studio/libobs/cmake/os-linux.cmake";
 const FIXTURES: &str = "tests/fixtures/drm_output_audio_1424.tsv";
 
 fn repo(rel: &str) -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(rel)
+    obs_src::path(rel)
 }
 
 fn file(rel: &str) -> String {

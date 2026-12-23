@@ -15,19 +15,17 @@
 //!      `git subtree pull` (#44) or a build-wiring regression can't silently drop the
 //!      burn filter / encoder.
 
+#[path = "support/obs_src.rs"]
+mod obs_src;
+
 use camera_box::probe::luma::bgra_to_luma;
 use camera_box::probe::painter::next_wall_boundary_ns;
 use camera_box::probe::payload::Payload;
 use camera_box::probe::qr::decode_qr_luma_all;
-use std::path::PathBuf;
 use std::process::Command;
 
-fn manifest() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-}
-
 fn vendor_file(rel: &str) -> String {
-    let p = manifest().join(rel);
+    let p = obs_src::path(rel);
     std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("cannot read {}: {e}", p.display()))
 }
 
@@ -78,8 +76,8 @@ fn cpp_encode(triples: &[(u32, u32, i64)]) -> Vec<String> {
     // bytes equal Payload::encode. BURN_CLOCK_NO_WALL keeps burn-clock.hpp's pure math
     // compilable without linking <chrono>'s wall read (not exercised here — see the
     // boundary-math parity test, which calls next_wall_boundary_ns directly).
-    let payload_hpp = manifest().join(BURN_PAYLOAD_HPP);
-    let clock_hpp = manifest().join(BURN_CLOCK_HPP);
+    let payload_hpp = obs_src::path(BURN_PAYLOAD_HPP);
+    let clock_hpp = obs_src::path(BURN_CLOCK_HPP);
     let src = format!(
         r#"
 #define BURN_CLOCK_NO_WALL 1
@@ -196,7 +194,7 @@ fn cpp_boundary_math_matches_rust_next_wall_boundary_ns() {
     let dir = scratch.path();
     let main_cpp = dir.join("boundary_main.cpp");
     let bin = dir.join("boundary_main");
-    let clock_hpp = manifest().join(BURN_CLOCK_HPP);
+    let clock_hpp = obs_src::path(BURN_CLOCK_HPP);
     let src = format!(
         r#"
 #define BURN_CLOCK_NO_WALL 1
@@ -278,10 +276,10 @@ fn cpp_rendered_burn_qr_decodes_back_through_rqrr() {
     let bin = dir.join("render_main");
     let out_bgra = dir.join("frame.bgra");
 
-    let payload_hpp = manifest().join(BURN_PAYLOAD_HPP);
-    let qr_hpp = manifest().join(BURN_QR_HPP);
-    let qrcg_cpp = manifest().join(QRCODEGEN_CPP);
-    let qrcg_inc = manifest().join("vendor/distroav/src"); // so qrcodegen/qrcodegen.hpp resolves
+    let payload_hpp = obs_src::path(BURN_PAYLOAD_HPP);
+    let qr_hpp = obs_src::path(BURN_QR_HPP);
+    let qrcg_cpp = obs_src::path(QRCODEGEN_CPP);
+    let qrcg_inc = obs_src::path("vendor/distroav/src"); // so qrcodegen/qrcodegen.hpp resolves
 
     // 1920x1080 BGRA, two QRs at ~700px in the L/R halves — the production dual-QR layout.
     const W: u32 = 1920;
@@ -889,11 +887,11 @@ fn four_corner_layout_all_four_qrs_decode_in_one_frame() {
     //    DistroAV filter does to the composited program video on each box.
     std::fs::write(&out_bgra, &frame).unwrap();
 
-    let payload_hpp = manifest().join(BURN_PAYLOAD_HPP);
-    let qr_hpp = manifest().join(BURN_QR_HPP);
-    let geom_hpp = manifest().join("vendor/distroav/src/burn-geom.hpp");
-    let qrcg_cpp = manifest().join(QRCODEGEN_CPP);
-    let qrcg_inc = manifest().join("vendor/distroav/src");
+    let payload_hpp = obs_src::path(BURN_PAYLOAD_HPP);
+    let qr_hpp = obs_src::path(BURN_QR_HPP);
+    let geom_hpp = obs_src::path("vendor/distroav/src/burn-geom.hpp");
+    let qrcg_cpp = obs_src::path(QRCODEGEN_CPP);
+    let qrcg_inc = obs_src::path("vendor/distroav/src");
 
     let strih = (911002u32, 100u32, 1_718_600_000_033_333_333i64); // bottom-left
     let stream = (911004u32, 200u32, 1_718_600_000_050_000_000i64); // bottom-right
@@ -1048,11 +1046,11 @@ fn six_corner_layout_including_imag_and_cg_burn_decodes_in_one_frame_463_1301() 
     let mut frame = camera_box::probe::qr::render_qr_dual_bgra(&cam_left, &cam_right, W, H, CAM_PX);
     std::fs::write(&out_bgra, &frame).unwrap();
 
-    let payload_hpp = manifest().join(BURN_PAYLOAD_HPP);
-    let qr_hpp = manifest().join(BURN_QR_HPP);
-    let geom_hpp = manifest().join("vendor/distroav/src/burn-geom.hpp");
-    let qrcg_cpp = manifest().join(QRCODEGEN_CPP);
-    let qrcg_inc = manifest().join("vendor/distroav/src");
+    let payload_hpp = obs_src::path(BURN_PAYLOAD_HPP);
+    let qr_hpp = obs_src::path(BURN_QR_HPP);
+    let geom_hpp = obs_src::path("vendor/distroav/src/burn-geom.hpp");
+    let qrcg_cpp = obs_src::path(QRCODEGEN_CPP);
+    let qrcg_inc = obs_src::path("vendor/distroav/src");
 
     let strih = (911002u32, 300u32, 1_718_600_100_033_333_333i64); // bottom-left
     let stream = (911004u32, 400u32, 1_718_600_100_050_000_000i64); // bottom-right
@@ -1239,7 +1237,7 @@ fn burn_geom_corner_from_string_and_tiny_frame_clamp() {
     let dir = scratch.path();
     let main_cpp = dir.join("geom_main.cpp");
     let bin = dir.join("geom_main");
-    let geom_hpp = manifest().join("vendor/distroav/src/burn-geom.hpp");
+    let geom_hpp = obs_src::path("vendor/distroav/src/burn-geom.hpp");
 
     let src = format!(
         r#"

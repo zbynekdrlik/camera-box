@@ -5,6 +5,9 @@
 //! `camera_box::genlock_n1_depth` byte for byte. `cc` is required — per the project's
 //! test-strictness rule this FAILS LOUDLY rather than skipping when the toolchain is missing.
 
+#[path = "support/obs_src.rs"]
+mod obs_src;
+
 use camera_box::genlock_n1_depth::{
     n1_shallow_gap_hold_due, n1_shallow_gap_is_relock, n1_shallow_governs, n1_shallow_hist_bin,
     n1_shallow_hold_due, n1_shallow_latch_floor_frames, n1_shallow_percentile_bin,

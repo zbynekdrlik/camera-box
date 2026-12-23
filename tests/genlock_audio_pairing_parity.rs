@@ -19,6 +19,9 @@
 //! Per the project's test-strictness rule this FAILS LOUDLY rather than skipping if the C
 //! toolchain is missing — a parity test that silently passes without running is worse than none.
 
+#[path = "support/obs_src.rs"]
+mod obs_src;
+
 use camera_box::genlock_audio_pairing::{
     audio_actual_place_ns, audio_place_error_ns, audio_place_error_smooth_ns,
     audio_push_back_allowed, audio_realized_delay_ns,

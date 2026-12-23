@@ -2,7 +2,7 @@
 # vdisplay-x86_64-linux + vdisplay.service of this tag's GitHub release). Read by
 # scripts/lib/vdisplay-install.sh; each key exactly once, no other line except comments.
 #
-# A pin of its own beside scripts/vstack-release.pin, which stays the tag camera-box BUILDS against
+# A pin of its own beside scripts/capture-release.pin, the tag the tests build against
 # (v0.1.40): that tag ships vdisplay 0.1.40, which reads only the one-screen v1 config. The v2
 # `screens` file came with vstack#67 (v0.1.41) and the box-wide `cpus` with v0.1.43, so the
 # installer pins the newest release that reads both. v0.1.46 retired `audio.dante_channel` (only null is

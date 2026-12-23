@@ -14,7 +14,7 @@ use std::process::Command;
 const OBS_SOURCE: &str = "vendor/obs-studio/libobs/obs-source.c";
 
 fn repo(rel: &str) -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(rel)
+    crate::obs_src::path(rel)
 }
 
 /// The stub the lifted helpers need: only the fields they actually touch.

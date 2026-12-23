@@ -1,11 +1,7 @@
 ---
 paths:
-  - "vendor/obs-studio/frontend/widgets/OBSBasicStatusBar.*"
-  - "vendor/obs-studio/frontend/widgets/GenlockLockState.hpp"
   - "tests/genlock_lock_state_parity.rs"
-  - "vendor/obs-studio/frontend/widgets/GenlockRecentEvents.hpp"
   - "tests/genlock_phase_baseline_1302.rs"
-  - "vendor/obs-studio/frontend/widgets/GenlockRecentEvents.cpp"
   - "tests/genlock_idle_class_1302.rs"
 ---
 
@@ -41,7 +37,7 @@ no-input-locked; then DEGRADED (amber) precedence some-input-unlocked > recent-e
 lowest)**; else LOCKED (green).
 
 - **The media-clock (audio clock) term — issue 1372 part D.** `os_gettime_ns()` paces the audio
-  mixer, the video thread and every output. Since part A (`windows-disciplined-media-clock.md`) it
+  mixer, the video thread and every output. Since part A (`windows-disciplined-media-clock.md` (obs issue 196)) it
   runs at the dantesync-disciplined rate on Windows too (Linux's `CLOCK_MONOTONIC` always did), so
   the wall-vs-media offset must stay FLAT on every box apart from wall steps.
   - **The widget samples the offset ITSELF, in µs, every tick** (`genlock_wall_minus_media_us`: the
@@ -316,9 +312,9 @@ lowest)**; else LOCKED (green).
   Fix applied + the rule: anchor the function lift on the FULL DEFINITION signature (`static inline
   genlock_lock_state_t genlock_decide_lock_state(`), and keep the header comment from reproducing
   the enum/struct anchor literals verbatim. Same self-collision class the top-level CLAUDE.md +
-  `vendored-libobs-change-safety.md` document for `recording-e2e.sh`/`obs-source.c` anchors.
+  `vendored-libobs-change-safety.md` (obs issue 196) document for `recording-e2e.sh`/`obs-source.c` anchors.
 - **This is a vendored FRONTEND change ⇒ FULL-BUNDLE deploy** (not a fast obs.dll hot-swap), per
-  `vendored-obs-frontend-crash-safety.md`. **A stats-version bump makes a fast deploy UNSAFE, not
+  `vendored-obs-frontend-crash-safety.md` (obs issue 196). **A stats-version bump makes a fast deploy UNSAFE, not
   just incomplete (issue 1302 review):** the caller allocates `struct obs_genlock_stats` and passes no
   size, so a NEW obs.dll writes the bigger struct (memset + fill) past an OLD frontend's stack copy.
   The `version` field only protects the other pairing (an old libobs under a new frontend: the

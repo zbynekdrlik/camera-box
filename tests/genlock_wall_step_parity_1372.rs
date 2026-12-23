@@ -10,6 +10,9 @@
 //! printed value must be byte-identical. `cc` is required — per the project's test-strictness rule
 //! this FAILS LOUDLY rather than skipping when the toolchain is missing.
 
+#[path = "support/obs_src.rs"]
+mod obs_src;
+
 use camera_box::genlock_wall_step::{
     deadline_ns, wall_offset_ns, WallStepState, MAX_SLEW_NS, READ_MAX_NS, WALL_STEP_MIN_NS,
 };
@@ -21,7 +24,7 @@ const HEADER: &str = "vendor/obs-studio/libobs/obs-genlock-wall-step.h";
 const OBS_VIDEO: &str = "vendor/obs-studio/libobs/obs-video.c";
 
 fn repo(rel: &str) -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(rel)
+    obs_src::path(rel)
 }
 
 const WALL0: u64 = 1_790_378_227_000_000_000; // the logged step (epoch ns)

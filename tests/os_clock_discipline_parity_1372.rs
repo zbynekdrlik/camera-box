@@ -24,6 +24,9 @@
 //! `cc` is required. Per the project's test-strictness rule this FAILS LOUDLY rather than
 //! skipping when the toolchain is missing.
 
+#[path = "support/obs_src.rs"]
+mod obs_src;
+
 use camera_box::os_clock_discipline::{
     map_foreign_clock_ns, mul_div64, Discipline, DisciplinedClock, FOREIGN_STAMP_MAX_AGE_NS,
     NS_PER_SEC,
@@ -42,7 +45,7 @@ const BEGIN: &str = "/* camera-box issue 1372 BEGIN";
 const END: &str = "/* camera-box issue 1372 END */";
 
 fn repo(rel: &str) -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(rel)
+    obs_src::path(rel)
 }
 
 fn platform_src() -> String {

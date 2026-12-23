@@ -10,6 +10,9 @@
 //! Kept in its own file (the review of the first cut: `genlock_lock_state_parity.rs` was already
 //! past the file budget). FAILS LOUDLY rather than skipping if the C toolchain is missing.
 
+#[path = "support/obs_src.rs"]
+mod obs_src;
+
 use camera_box::genlock_lock_state::{
     qpc_drift_beyond_bound, qpc_wall_step_rebase_ms, GENLOCK_QPC_STEP_BOUND_MS,
     GENLOCK_QPC_WALL_STEPS_PER_WINDOW, GENLOCK_QPC_WALL_STEP_BOOK_MAX_MS,
@@ -21,7 +24,7 @@ use std::process::Command;
 const HEADER: &str = "vendor/obs-studio/frontend/widgets/GenlockLockState.hpp";
 
 fn repo(rel: &str) -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(rel)
+    obs_src::path(rel)
 }
 
 /// Issue 1372 — lift the `genlock_qpc_wall_step_rebase_ms` function VERBATIM out of the header (it

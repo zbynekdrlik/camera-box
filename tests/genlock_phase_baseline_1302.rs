@@ -21,6 +21,9 @@
 //! Both FAIL LOUDLY rather than skip when no compiler is present (the project's test-strictness
 //! rule: a parity gate that silently passes without running is worse than none).
 
+#[path = "support/obs_src.rs"]
+mod obs_src;
+
 use camera_box::genlock_lock_state::{input_new_phase_events, InputEventCounts, PhaseEventSample};
 use std::collections::{BTreeMap, VecDeque};
 use std::fs;
@@ -35,7 +38,7 @@ const RECENT_CPP: &str = "vendor/obs-studio/frontend/widgets/GenlockRecentEvents
 const WINDOW_MS: i64 = 60_000;
 
 fn repo(rel: &str) -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(rel)
+    obs_src::path(rel)
 }
 
 fn read(rel: &str) -> String {

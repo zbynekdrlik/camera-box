@@ -1,8 +1,5 @@
 ---
 paths:
-  - "vendor/obs-studio/libobs/obs-drm-output-retry.c"
-  - "vendor/obs-studio/libobs/obs-drm-output-retry.h"
-  - "vendor/obs-studio/libobs/obs-drm-output-logcap.h"
   - "tests/drm_output_retry_1424.rs"
   - "scripts/lib/obs-box-panel.sh"
   - "scripts/strih_display_watch.py"

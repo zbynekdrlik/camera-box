@@ -8,7 +8,7 @@
 //! drifted production box is caught or shipped. These tests source the REAL script (its
 //! `BASH_SOURCE != $0` guard skips the executed flow) and exercise the pure functions directly,
 //! plus run the script end-to-end for the `--check-pins` / `--compare` exit-code contracts — the
-//! same convention as tests/av_stack_update.rs.
+//! same convention as tests/clock_offset_guard.rs.
 //!
 //! The OBS-log fixtures below are the ACTUAL lines captured read-only from strih + stream on
 //! 2026-06-14, so the parsers are proven against the real production log format, not a guess.
@@ -396,16 +396,12 @@ fn drift_check_min_compares_semver_numerically() {
 
 #[test]
 fn check_pins_passes_on_the_real_repo_manifest() {
-    // The committed vendor/README.md must always declare a complete, well-formed pin set AND
-    // agree with the vendored DistroAV source. This is the exact invocation CI runs.
+    // The committed vendor/README.md must always declare a complete, well-formed pin set.
+    // This is the exact invocation CI runs.
     let (code, stdout, stderr) = run_script(&["--check-pins"]);
     assert_eq!(
         code, 0,
         "real manifest must pass --check-pins. stdout={stdout:?} stderr={stderr:?}"
-    );
-    assert!(
-        stdout.contains("vendored DistroAV source matches the manifest pin"),
-        "CI check must cross-check the vendored source. stdout={stdout:?}"
     );
 }
 
@@ -437,49 +433,18 @@ fn real_manifest_pins_output_fps_per_box_strih_30_stream_30_459() {
 }
 
 #[test]
-fn check_pins_flags_manifest_vs_vendored_source_drift() {
-    // A manifest that pins a DistroAV version the vendored source does not carry is drift the
-    // guard must catch in CI (subtree pulled but table left stale, or vice versa).
-    let tmp = tempfile::tempdir().unwrap();
-    let dir = tmp.path();
-    std::fs::create_dir_all(dir.join("distroav")).unwrap();
-    let readme = dir.join("README.md");
-    std::fs::write(
-        &readme,
-        "\
-| `vendor/obs-studio` | x | **32.1.2** (commit `a`) | git subtree --squash |
-| `vendor/distroav` | x | **9.9.9** (commit `b`) | git subtree --squash |
-| NDI | x | requires **NDI ≥ 6.3.0** | tree |
-| `output_fps_strih` | `60` | log |
-| `output_fps_stream` | `30` | log |
-| `genlock_wall_clock` | `0` | env |
-| `ndi_input_latency` | `0` | obs-websocket |
-| `canonical_plugin_path` | `C:\\ProgramData\\obs-studio\\plugins\\distroav\\bin\\64bit` | scan paths |
-| `genlock_source_latency_strih` | `NDI cam5=3,NDI cam1=3,NDI cam3=3` | OBS log |
-| `genlock_source_latency_stream` | `NDI 2ME PGM=450` | OBS log |
-| `output_fps_imag` | `60` | log |
-| `genlock_latency_ms_imag` | `3` | log |
-| `dantesync_locked_imag` | `locked` | journalctl |
-",
-    )
-    .unwrap();
-    std::fs::write(
-        dir.join("distroav/buildspec.json"),
-        "{\n    \"version\": \"6.2.1\"\n}\n",
-    )
-    .unwrap();
-
-    let (code, stdout, stderr) =
-        run_script(&["--check-pins", "--readme", readme.to_str().unwrap()]);
-
-    assert_eq!(
-        code, 20,
-        "manifest/vendored DistroAV drift must exit 20. stdout={stdout:?} stderr={stderr:?}"
-    );
-    assert!(
-        stderr.contains("DRIFT") && stderr.contains("9.9.9") && stderr.contains("6.2.1"),
-        "must name both the manifest pin and the vendored version. stderr={stderr:?}"
-    );
+fn the_version_table_names_the_pinned_obs_release() {
+    // drift-guard grades a box against this table; the box runs scripts/obs-release.pin.
+    let env = [("README", "vendor/README.md")];
+    let pin = std::fs::read_to_string(manifest_dir().join("scripts/obs-release.pin")).unwrap();
+    for (func, key) in [
+        ("pinned_obs_version", "OBS_RELEASE_OBS_STUDIO_VERSION="),
+        ("pinned_distroav_version", "OBS_RELEASE_DISTROAV_VERSION="),
+    ] {
+        let want = pin.lines().find_map(|l| l.strip_prefix(key)).unwrap();
+        let got = run_sourced(&format!("{func} \"$README\""), &env);
+        assert_eq!(got.trim(), want, "{func}: update vendor/README.md");
+    }
 }
 
 #[test]
@@ -552,11 +517,6 @@ fn check_pins_flags_source_latency_range_pin_that_disagrees_with_the_code_clamp(
 ",
     )
     .unwrap();
-    std::fs::write(
-        dir.join("distroav/buildspec.json"),
-        "{\n    \"version\": \"6.2.1\"\n}\n",
-    )
-    .unwrap();
 
     let (code, stdout, stderr) =
         run_script(&["--check-pins", "--readme", readme.to_str().unwrap()]);
@@ -603,11 +563,6 @@ fn check_pins_fails_loudly_on_a_missing_imag_pin_463() {
         // genlock_latency_ms_imag row intentionally absent.
     )
     .unwrap();
-    std::fs::write(
-        dir.join("distroav/buildspec.json"),
-        "{\n    \"version\": \"6.2.1\"\n}\n",
-    )
-    .unwrap();
 
     let (code, stdout, stderr) =
         run_script(&["--check-pins", "--readme", readme.to_str().unwrap()]);
@@ -651,11 +606,6 @@ fn check_pins_fails_loudly_on_a_missing_dantesync_locked_pin_489() {
 | `genlock_latency_ms_imag` | `3` | log |
 ",
         // dantesync_locked_imag row intentionally absent.
-    )
-    .unwrap();
-    std::fs::write(
-        dir.join("distroav/buildspec.json"),
-        "{\n    \"version\": \"6.2.1\"\n}\n",
     )
     .unwrap();
 
@@ -3196,38 +3146,7 @@ fn genlock_build_parity_report_still_drifts_on_a_pair_the_equiv_markers_do_not_c
 }
 
 #[test]
-fn genlock_parity_consumed_paths_matches_the_ci_workflow_path_filters_949() {
-    // Lock-step assertion (per this repo's convention, e.g. tests/vendored_cpp_compile_gate.rs):
-    // the pure lookup table must never silently drift out of sync with the REAL CI trigger path
-    // filters it is meant to mirror. imag's own build trigger is linux-genlock.yml's `on.push.paths`
-    // (deliberately WITHOUT vendor/av-sync-dock/**). Issue 1505 retired camera-box's own Windows
-    // build, so a Windows box ships no vendor/ tree at all; its row keeps the fail-closed superset.
-    let linux_wf =
-        std::fs::read_to_string(manifest_dir().join(".github/workflows/linux-genlock.yml"))
-            .expect("read linux-genlock.yml");
-
-    assert!(
-        linux_wf.contains("vendor/obs-studio/**") && linux_wf.contains("vendor/distroav/**"),
-        "linux-genlock.yml must still trigger on vendor/obs-studio/** + vendor/distroav/** — \
-         genlock_parity_consumed_paths(imag) mirrors exactly this set"
-    );
-    // issue 1470: the strih-variant Linux job builds the A/V-sync dock too, so linux-genlock.yml
-    // triggers on vendor/av-sync-dock/** and a Linux strih consumes it; the imag-parity job does not
-    // build it, so imag's set stays the pair (the #949 root cause stays covered for imag).
-    assert!(
-        linux_wf.contains("vendor/av-sync-dock/**"),
-        "linux-genlock.yml must trigger on vendor/av-sync-dock/** (the strih variant builds the \
-         A/V-sync dock, issue 1470) — genlock_parity_consumed_paths(strih, 1) carries it"
-    );
-    // issue 1439: the strih-variant Linux job builds the VBAN receive source, so linux-genlock.yml
-    // triggers on vendor/obs-vban/** and a Linux strih consumes it; the imag-parity job does not
-    // build it (pinned by obs:tests/vendored/tests/vban_receive_wiring_1439.rs), so imag's set stays the pair.
-    assert!(
-        linux_wf.contains("vendor/obs-vban/**"),
-        "linux-genlock.yml must trigger on vendor/obs-vban/** (the strih variant builds the VBAN \
-         receive source, issue 1439) — genlock_parity_consumed_paths(strih, 1) carries it"
-    );
-
+fn genlock_parity_consumed_paths_table_949() {
     let body = r#"
         genlock_parity_consumed_paths imag
         echo "---"
@@ -3245,7 +3164,7 @@ fn genlock_parity_consumed_paths_matches_the_ci_workflow_path_filters_949() {
     assert_eq!(
         sections[0].trim(),
         "vendor/obs-studio\nvendor/distroav",
-        "imag's consumed set must be exactly the linux-genlock.yml pair, no av-sync-dock: {out:?}"
+        "imag's consumed set must be exactly the OBS + DistroAV pair, no av-sync-dock: {out:?}"
     );
     // issue 1372 review: a Linux strih (version-integrity-gate --strih-linux) ships the Linux
     // build, so its consumed set is the Linux pair plus the strih variant's obs-vban (issue 1439)

@@ -12,6 +12,9 @@
 //! byte-identical. `cc` is required — per the project's test-strictness rule this FAILS LOUDLY
 //! rather than skipping when the toolchain is missing.
 
+#[path = "support/obs_src.rs"]
+mod obs_src;
+
 use camera_box::genlock_fifo_relabel::{
     arrival_add, continuous, delta_carries_step, dev_ns, jump_recorded, plan,
     sender_stepped_before, step_relabels, window_ns, Arrival, Booking, RelabelState,
@@ -24,7 +27,7 @@ use std::process::Command;
 const HEADER: &str = "vendor/obs-studio/libobs/obs-genlock-fifo-relabel.h";
 
 fn repo(rel: &str) -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(rel)
+    obs_src::path(rel)
 }
 
 const I30: u64 = 33_333_333;

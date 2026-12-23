@@ -13,11 +13,13 @@ import socket
 from pathlib import Path
 
 import pytest
+
+import obs_src
 # issue 1584: stream-snv's address is read from its fact (the SNV renumber), never typed here.
 
 REPO = Path(__file__).resolve().parent.parent.parent
 MOD_PATH = REPO / "scripts" / "obs_jxs_inputs.py"
-SOURCE = REPO / "vendor" / "distroav" / "src" / "jxs-source.cpp"
+SOURCE = obs_src.path("vendor/distroav/src/jxs-source.cpp")
 
 _spec = importlib.util.spec_from_file_location("obs_jxs_inputs", MOD_PATH)
 oji = importlib.util.module_from_spec(_spec)
@@ -252,7 +254,7 @@ def test_output_rows_grade_the_running_output():
 
 
 def test_the_output_name_is_the_shipped_one():
-    src = (REPO / "vendor" / "distroav" / "src" / "jxs-output.cpp").read_text()
+    src = obs_src.path("vendor/distroav/src/jxs-output.cpp").read_text()
     assert f'#define JXS_OUTPUT_NAME "{oji.OUTPUT_NAME}"' in src
 
 
@@ -329,22 +331,11 @@ def test_cli_output_target_needs_its_stream_id(tmp_path):
 
 # --- pinned to the shipped DistroAV source --------------------------------------------------------------
 
-# issue 1553: keys the pinned obs release (scripts/obs-release.pin, v0.4.81) defines but the vendored
-# jxs-source.cpp does not yet: `#define PROP_JXS_HOLD_MS "jxs_hold_ms"`, default 0, clamp cb_jxs_hold_ms.
-# issue 1561: `#define PROP_JXS_SENDER "jxs_sender"`, default "" (obs#134, obs v0.4.77; read at the v0.4.82 pin).
-NEWER_THAN_VENDOR = {"jxs_hold_ms", "jxs_sender"}
-
-
 def test_the_kind_and_every_declared_key_are_the_shipped_sources():
     src = SOURCE.read_text()
     assert f'#define JXS_SOURCE_ID "{oji.INPUT_KIND}"' in src
     for key in oji.DECLARED_KEYS:
-        if key in NEWER_THAN_VENDOR:
-            # the vendored copy predates it: the exception ends the day vendor/ catches up
-            assert not re.search(r'#define PROP_\w+ "%s"' % re.escape(key), src), key
-            continue
         assert re.search(r'#define PROP_\w+ "%s"' % re.escape(key), src), key
-    assert NEWER_THAN_VENDOR <= set(oji.DECLARED_KEYS)
     # the defaults this test's fake OBS answers with are the shipped getdefaults
     assert "obs_data_set_default_bool(settings, PROP_GENLOCK_GRID, true);" in src
     assert "obs_data_set_default_int(settings, PROP_JXS_MAX_BPP, 0);" in src

@@ -11,8 +11,10 @@
 //! `c++` is required (present on every runner and dev box). Per test-strictness this FAILS
 //! LOUDLY rather than skipping when the toolchain is missing.
 
+#[path = "support/obs_src.rs"]
+mod obs_src;
+
 use camera_box::burn_regions::{slot_rect, BurnSlot};
-use std::path::PathBuf;
 use std::process::Command;
 
 const CORNERS: [(BurnSlot, &str); 4] = [
@@ -38,7 +40,7 @@ const CANVASES: [(u32, u32); 10] = [
 ];
 
 fn harness_source() -> String {
-    let hpp = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("vendor/distroav/src/burn-geom.hpp");
+    let hpp = obs_src::path("vendor/distroav/src/burn-geom.hpp");
     format!(
         r#"
 #include "{hpp}"

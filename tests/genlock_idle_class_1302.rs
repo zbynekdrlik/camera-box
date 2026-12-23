@@ -22,6 +22,9 @@
 //!
 //! Both FAIL LOUDLY rather than skip when no compiler is present.
 
+#[path = "support/obs_src.rs"]
+mod obs_src;
+
 use camera_box::genlock_lock_state::{
     input_idle_class, InputIdleClass, GENLOCK_IDLE_FAST_MIN_FRAMES, GENLOCK_IDLE_FAST_SPAN_MS,
     GENLOCK_IDLE_FULL_SPAN_MS, GENLOCK_IDLE_INPUT_MIN_FRAMES, GENLOCK_IDLE_WINDOW_MS,
@@ -36,7 +39,7 @@ const WIDGETS: &str = "vendor/obs-studio/frontend/widgets";
 const RECENT_CPP: &str = "vendor/obs-studio/frontend/widgets/GenlockRecentEvents.cpp";
 
 fn repo(rel: &str) -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(rel)
+    obs_src::path(rel)
 }
 
 fn read(rel: &str) -> String {

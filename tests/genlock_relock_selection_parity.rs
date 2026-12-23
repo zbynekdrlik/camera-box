@@ -20,6 +20,9 @@
 //! rule this FAILS LOUDLY rather than skipping if the toolchain is missing — a parity test
 //! that silently passes when it never ran is worse than no test.
 
+#[path = "support/obs_src.rs"]
+mod obs_src;
+
 use camera_box::genlock_backlog::{
     relock_anchor_age_ns, relock_select_nearest, should_converge_phase,
 };
@@ -39,7 +42,7 @@ use genlock_n1_lift::{
 const OBS_SOURCE: &str = "vendor/obs-studio/libobs/obs-source.c";
 
 fn repo(rel: &str) -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(rel)
+    obs_src::path(rel)
 }
 
 /// The vectors both sides must agree on: hand-picked edges, exact ties, and a deterministic

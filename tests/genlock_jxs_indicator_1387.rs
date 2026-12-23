@@ -16,18 +16,21 @@
 //!
 //! A compiler missing = FAIL, never a skip.
 
+#[path = "support/obs_src.rs"]
+mod obs_src;
+
 use camera_box::genlock_jxs_state::{
     decide, entry_health, JxsCounts, JxsEntryFacets, JxsHealth, JxsKind,
 };
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 fn repo(rel: &str) -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join(rel)
+    obs_src::path(rel)
 }
 
 fn read(rel: &str) -> String {

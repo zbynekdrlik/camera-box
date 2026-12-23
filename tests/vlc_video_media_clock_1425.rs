@@ -20,6 +20,9 @@
 //! Std-only: it runs under `cargo test` AND standalone with plain rustc. FAILS LOUDLY (never skips)
 //! when no C compiler or no bash is present.
 
+#[path = "support/obs_src.rs"]
+mod obs_src;
+
 use std::fs;
 use std::path::PathBuf;
 use std::process::Command;
@@ -28,10 +31,9 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 const VLC_SOURCE: &str = "vendor/obs-studio/plugins/vlc-video/vlc-video-source.c";
 const QPC_TIMESTAMP_H: &str = "vendor/obs-studio/libobs/util/windows/qpc-timestamp.h";
 const PLUGIN_DEPLOY: &str = "scripts/lib/genlock-plugin-deploy.sh";
-const LINUX_WF: &str = ".github/workflows/linux-genlock.yml";
 
 fn repo(rel: &str) -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(rel)
+    obs_src::path(rel)
 }
 
 fn read(rel: &str) -> String {
@@ -193,38 +195,6 @@ fn a_vlc_stamp_lands_on_the_obs_media_clock_by_its_age_1425() {
         compile_and_run(&mapping_lift(false), "vlc_media_clock_linux_1425"),
         want_linux,
         "issue 1425: a Linux VLC stamp is already on the monotonic clock OBS reads"
-    );
-}
-
-#[test]
-fn every_genlock_build_builds_and_stages_vlc_video_1425() {
-    let linux = read(LINUX_WF);
-    assert!(
-        !linux.contains("-DENABLE_VLC=OFF"),
-        "issue 1425: {LINUX_WF} builds OBS without the vlc-video plugin again"
-    );
-    // the configure argument lines themselves (a comment may name the flag too)
-    assert_eq!(
-        linux
-            .lines()
-            .filter(|l| l.trim() == "-DENABLE_VLC=ON")
-            .count(),
-        2,
-        "issue 1425: both Linux builds (imag parity and strih)"
-    );
-    assert_eq!(
-        linux
-            .matches("if [ ! -f \"$plugin_lib_dir/vlc-video.so\" ]; then echo \"ERROR: vlc-video.so not built (issue 1425)")
-            .count(),
-        2,
-        "issue 1425: both Linux stage steps must fail when vlc-video.so is missing"
-    );
-    let libvlc = linux
-        .lines()
-        .any(|l| l.trim_start().starts_with("libsndio-dev") && l.contains("libvlc-dev"));
-    assert!(
-        libvlc,
-        "issue 1425: the Linux runners need libvlc-dev (the vlc/libvlc.h header the plugin builds against)"
     );
 }
 

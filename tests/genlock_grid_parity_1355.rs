@@ -8,12 +8,15 @@
 //! `vendor/distroav/src/ndi-output.cpp`. `cc` is required — per the project's test-strictness rule
 //! this FAILS LOUDLY rather than skipping when the toolchain is missing.
 
+#[path = "support/obs_src.rs"]
+mod obs_src;
+
 use std::fs;
 use std::path::PathBuf;
 use std::process::Command;
 
 fn repo(rel: &str) -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(rel)
+    obs_src::path(rel)
 }
 
 // ---------------------------------------------------------------------------------------------

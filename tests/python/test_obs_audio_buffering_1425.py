@@ -22,12 +22,14 @@ from pathlib import Path
 
 import pytest
 
+import obs_src
+
 REPO = Path(__file__).resolve().parent.parent.parent
 SCRIPTS = REPO / "scripts"
 BOXES = SCRIPTS / "strih-boxes"
 LIB = SCRIPTS / "lib" / "obs-audio-buffering.sh"
-OBS_C = REPO / "vendor" / "obs-studio" / "libobs" / "obs.c"
-OBS_AUDIO = REPO / "vendor" / "obs-studio" / "libobs" / "obs-audio.c"
+OBS_C = obs_src.path("vendor/obs-studio/libobs/obs.c")
+OBS_AUDIO = obs_src.path("vendor/obs-studio/libobs/obs-audio.c")
 MARKER_REL = ".camera-box/genlock-audio-buffering-ms"
 # issue 1584: the boxes' addresses are read from their facts (the SNV renumber), never typed here.
 sys.path.insert(0, str(Path(__file__).resolve().parent))

@@ -7,6 +7,9 @@
 //! outputs stamp the frame's own `frame->timestamp`. `cc` is required — this FAILS LOUDLY rather
 //! than skipping when the toolchain is missing.
 
+#[path = "support/obs_src.rs"]
+mod obs_src;
+
 use camera_box::genlock_stamp::{obs_frame_stamp_100ns, OBS_FRAME_STAMP_MAX_AGE_NS};
 use std::fs;
 use std::path::PathBuf;
@@ -16,7 +19,7 @@ const NDI_OUTPUT: &str = "vendor/distroav/src/ndi-output.cpp";
 const JXS_OUTPUT: &str = "vendor/distroav/src/jxs-output.cpp";
 
 fn repo(rel: &str) -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(rel)
+    obs_src::path(rel)
 }
 
 fn read(rel: &str) -> String {

@@ -18,12 +18,15 @@
 //! is the direct `cc` selftest in the scratch harness (the header + a truth-table `main`); this
 //! committed form is the CI mirror lock.
 
+#[path = "support/obs_src.rs"]
+mod obs_src;
+
 use camera_box::burn_tick_cache::BurnTickCache;
 use std::path::PathBuf;
 use std::process::Command;
 
 fn burn_dir() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("vendor/distroav/src")
+    obs_src::path("vendor/distroav/src")
 }
 
 fn compile(src: &PathBuf, bin: &PathBuf) {

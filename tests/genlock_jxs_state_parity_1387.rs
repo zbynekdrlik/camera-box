@@ -6,20 +6,23 @@
 //! into a driver over generated vector tables; every row health, every box decision, every name
 //! and every transport tag must equal the Rust side. A compiler missing = FAIL, never a skip.
 
+#[path = "support/obs_src.rs"]
+mod obs_src;
+
 use camera_box::genlock_jxs_state::{
     decide, entry_health, reason_key, state_name, transport_tag, JxsCounts, JxsEntryFacets,
     JxsKind, JxsReason, JxsState, JXS_DOWN_AGE_MS, JXS_MIN_FPS_X100, JXS_REPORT_MAX_AGE_MS,
 };
 use std::fmt::Write as _;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 const HEADER: &str = "vendor/obs-studio/frontend/widgets/GenlockJxsState.hpp";
 
 fn repo(rel: &str) -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join(rel)
+    obs_src::path(rel)
 }
 
 static RUNS: AtomicUsize = AtomicUsize::new(0);

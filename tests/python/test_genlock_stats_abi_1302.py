@@ -34,6 +34,8 @@ import subprocess
 
 import pytest
 
+import obs_src
+
 HERE = pathlib.Path(__file__).resolve().parent
 REPO = HERE.parents[1]
 SCRIPTS = REPO / "scripts"
@@ -42,7 +44,7 @@ MARKERS = SCRIPTS / "lib" / "genlock-markers.sh"
 FLEET = SCRIPTS / "deploy-genlock-fleet.sh"
 SETUP_IMAG = SCRIPTS / "setup-imag.sh"
 SETUP_STRIH = SCRIPTS / "setup-strih.sh"
-OBS_H = REPO / "vendor" / "obs-studio" / "libobs" / "obs.h"
+OBS_H = obs_src.path("vendor/obs-studio/libobs/obs.h")
 BOXES = ["stream-snv", "resolume-snv"]
 
 @pytest.fixture(autouse=True)

@@ -7,6 +7,9 @@
 //! [`camera_box::genlock_audio_pairing`] on every input. Its own file: the issue-1303 parity file is
 //! at the line budget. FAILS LOUDLY (never skips) when the C toolchain is missing.
 
+#[path = "support/obs_src.rs"]
+mod obs_src;
+
 use camera_box::genlock_audio_pairing::{
     audio_arrival_rebase, audio_asrc_placement, audio_asrc_rate_point, audio_place_measured,
     AsrcBasis, AsrcRatePending, AudioHoldMode, AUDIO_TS_SMOOTHING_NS,

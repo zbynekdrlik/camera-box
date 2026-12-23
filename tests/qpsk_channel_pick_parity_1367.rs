@@ -14,6 +14,9 @@
 //!
 //! Default features, no rig, no ffmpeg: g++ and bash are the only tools.
 
+#[path = "support/obs_src.rs"]
+mod obs_src;
+
 use camera_box::av_sync_dock::DOCK_QPSK_THRESHOLD;
 use camera_box::av_sync_dock_channels::{
     ChannelMarkerPicker, ChannelSwitchLog, DOCK_CHANNEL_PICK_MAX_MARKERS,
@@ -25,7 +28,7 @@ use camera_box::qpsk_probe_decision::{
     consistency_cluster_size, ClusterParams, DEFAULT_MIN_CLUSTERS,
 };
 use std::fmt::Write as _;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::Command;
 
 const TABLE: &str = "tests/fixtures/qpsk_channel_pick_parity.tsv";
@@ -34,7 +37,7 @@ const PREFLIGHT_LIB: &str = "scripts/lib/marker-decodability-preflight.sh";
 const FIXTURE: &str = "tests/fixtures/mbc-stereo-skew-1367/mbc-stereo-2s.wav";
 
 fn repo(rel: &str) -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join(rel)
+    obs_src::path(rel)
 }
 
 /// One test's scratch directory: the compiled C++ side and its input files, removed when the test

@@ -1900,8 +1900,7 @@ def align(sources, host, password, *, execute, stable_tail_rounds, stable_tol_id
 def _grid_inputs_from_cli(strih_log):
     """Issue 1367 slice D1b: the confirmed D1 grid inputs of `--strih-log` ({src:
     source_interval_ns}), or None. An unreadable log WARNS and keeps the head-skew arithmetic (the
-    pre-D1 behaviour, never an abort). A log with grid inputs reads GENLOCK_N2_AGE_BASE_NS from the
-    vendored C right away, so a missing constant fails CLOSED before any measurement or pin write."""
+    pre-D1 behaviour, never an abort)."""
     if not strih_log:
         return None
     import genlock_n2_grid
@@ -1912,11 +1911,6 @@ def _grid_inputs_from_cli(strih_log):
             f"WARNING: [qr-align] issue 1367 could not read --strih-log {strih_log!r} ({exc}) -- "
             "every source keeps the latency + head-skew arrival floor.\n")
         return None
-    if grid:
-        try:
-            genlock_n2_grid.load_age_base_ns()
-        except genlock_n2_grid.N2GridConstantError as exc:
-            raise SystemExit(f"[qr-align] issue 1367 N>=2 grid twin: {exc}") from exc
     return grid
 
 

@@ -10,19 +10,20 @@
 //! `genlock-fifo audit` (FIFO) and `multiview-audit` (monitoring-surface render) lines.
 //!
 //! This guard is STD-ONLY (no `use camera_box`, not probe-gated) so it gives an observable local
-//! RED→GREEN via the standalone-rustc recipe (`.claude/rules/vendored-libobs-change-safety.md`,
+//! RED→GREEN via the standalone-rustc recipe (`vendored-libobs-change-safety.md` (obs issue 196),
 //! #1026), even though the vendored C only compiles on CI:
 //!
 //! ```text
 //! CARGO_MANIFEST_DIR=<worktree-abs> rustc --test --edition 2021 tests/program_render_audit_emit.rs -o /tmp/t && /tmp/t
 //! ```
 
+#[path = "support/obs_src.rs"]
+mod obs_src;
+
 use std::fs;
-use std::path::PathBuf;
 
 fn read(rel: &str) -> String {
-    let mut p = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    p.push(rel);
+    let p = obs_src::path(rel);
     fs::read_to_string(&p).unwrap_or_else(|e| panic!("cannot read {}: {e}", p.display()))
 }
 
@@ -33,10 +34,10 @@ const OBS_INTERNAL: &str = "vendor/obs-studio/libobs/obs-internal.h";
 fn graphics_loop_emits_the_program_render_audit_line() {
     let src = read(OBS_VIDEO);
     // The exact format string the parser (`vstack:cambox/src/program_render_audit.rs`) and any future forensic
-    // consumer read. Mirror it byte-identically in the parser if this ever changes.
+    // consumer read (`skipped=%u` follows on the next literal, obs v0.4.107). Mirror it byte-identically in the parser if this ever changes.
     assert!(
         src.contains(
-            "\"program-render-audit: render_fps=%.1f target_fps=%.1f avg_frame_ms=%.2f lagged=%u total=%u\""
+            "\"program-render-audit: render_fps=%.1f target_fps=%.1f avg_frame_ms=%.2f lagged=%u total=%u \""
         ),
         "{OBS_VIDEO}: #1029 program-render-audit blog line gone — program-output renderSkipped is no longer visible in the OBS log."
     );

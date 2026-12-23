@@ -46,6 +46,9 @@
 //! Per the project's test-strictness rule it FAILS LOUDLY rather than skipping when the C
 //! toolchain is missing — a parity test that silently passes without running is worse than none.
 
+#[path = "support/obs_src.rs"]
+mod obs_src;
+
 use camera_box::asrc_bench::RealtimeAsrcCompensator;
 use std::fs;
 use std::path::PathBuf;
@@ -55,7 +58,7 @@ const MEDIA_IO: &str = "vendor/obs-studio/libobs/media-io";
 const C_SRC: &str = "vendor/obs-studio/libobs/media-io/asrc-compensator.c";
 
 fn repo(rel: &str) -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(rel)
+    obs_src::path(rel)
 }
 
 /// The C driver. It mirrors `rust_trace()` below statement for statement — the same constants,
