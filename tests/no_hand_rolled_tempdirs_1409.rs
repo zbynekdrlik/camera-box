@@ -17,13 +17,7 @@ use std::path::{Path, PathBuf};
 
 /// Files allowed to keep a pid-named temp path, as `"<file under tests/>: <why it does not leak>"`.
 const ALLOWLIST: &[&str] = &[
-    "aux_sender_budget_879.rs: every workdir() caller removes it at the end",
-    "burn_regions_cpp_parity_1370.rs: cpp_placements() removes its dir",
     "deploy_genlock_fleet.rs: the one pid dir is removed by its test",
-    "drm_output_audio_1424.rs: std-only, a {tag}-{pid}-{counter} dir compile_and_run() removes",
-    "drm_output_retry_1424.rs: std-only lift: pid + counter, compile_and_run() removes its dir",
-    "drm_output_view_mv_budget_1346.rs: the test removes its workdir at the end",
-    "genlock_render_tick_pin_1357.rs: std-only lift: pid + counter, a Drop guard removes it",
     "harness_cam2_paint_signal_1148.rs: the test removes its scratch dir",
     "harness_cam_disk_guard.rs: the test removes its scratch dir",
     "harness_camera_set.rs: the injection marker file is removed after the test",
@@ -45,7 +39,6 @@ const ALLOWLIST: &[&str] = &[
     "harness_verify_fleet.rs: both callers remove their dir",
     "harness_with_rig_restore.rs: every scratch() caller removes it",
     "intercom_target_dropin_1345.rs: the test removes its workspace at the end",
-    "os_clock_discipline_parity_1372.rs: std-only lift: pid + counter, a Drop guard removes it",
     "provisioning_defects_1311.rs: pid + counter, both callers remove their dir",
     "qpsk_channel_pick_parity_1367.rs: a Drop guard removes the dir",
     "setup_imag_hardware_agnostic.rs: every test removes its stub dir",
