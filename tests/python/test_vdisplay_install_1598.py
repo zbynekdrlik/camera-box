@@ -377,6 +377,28 @@ def test_apply_installs_reads_back_and_a_second_apply_changes_nothing(tmp_path):
     assert {p: box.path(p).stat().st_mtime_ns for p in mtimes} == mtimes
 
 
+def test_a_media_box_receives_ndi_over_one_tcp_connection(tmp_path):
+    """Issue 1553: over UDP a new receiver of resolume-snv's graphics cost strih-snv frames of the same source."""
+    box = V.Box(tmp_path / "box")
+    cli = V.Cli(tmp_path / "cli", box)
+    mirror = cli.mirror()
+    r = cli.run(*V.APPLY, mirror=mirror)
+    assert r.returncode == 0, r.stdout + r.stderr
+    cfg = box.path("etc/ndi/ndi-config.v1.json")
+    off = {"recv": {"enable": False}}
+    want = {"ndi": {"rudp": off, "tcp": off, "unicast": off}}
+    assert json.loads(cfg.read_text()) == want
+    assert "Environment=NDI_CONFIG_DIR=/etc/ndi" in (V.FIX / "vdisplay.service").read_text().splitlines()
+    # another content is shown and replaced; the SDK reads the file at vdisplay's start, so it restarts
+    cfg.write_text('{"ndi": {"networks": {"discovery": "10.0.0.1"}}}\n')
+    n = len(box.units()["starts"])
+    cli.set_status([V.status(i) for i in range(1, 4)])
+    r = cli.run(*V.APPLY, mirror=mirror)
+    assert r.returncode == 0 and "RESULT-BOX: changed=ndi-config\n" in r.stdout, r.stdout + r.stderr
+    assert "10.0.0.1" in r.stdout and json.loads(cfg.read_text()) == want
+    assert box.units()["starts"][n:] == ["restart vdisplay.service"]
+
+
 def test_apply_installs_missing_packages_and_a_config_change_restarts(tmp_path):
     box = V.Box(tmp_path / "box", installed=["curl", "ca-certificates"], enabled=(), active=())
     cli = V.Cli(tmp_path / "cli", box)
