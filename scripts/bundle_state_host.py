@@ -667,13 +667,24 @@ def dsync_version_output(path=None, cache=_DSYNC_CACHE):
     return ""
 
 
+def default_route_card(proc="/proc"):
+    """Issue 1553 -- the network card that carries the default route, or None without one. Raises OSError
+    where there are no Linux routes to read."""
+    with open(os.path.join(proc, "net", "route"), encoding="ascii") as f:
+        for c in (line.split() for line in f):
+            if len(c) > 1 and c[1] == "00000000" and (len(c) < 8 or c[7] == "00000000"):
+                return c[0]
+    return None
+
+
 def lan_nic_state(root="/"):
     """Issue 1553 -- "<boot> <card> <index> <link losses>" of the card that carries the default route, or ""
     when any part is unreadable. The kernel gives a card that left the bus and came back a new index, so
     the dev1 reach watchdog sees a drop that was over before its next pass."""
     try:
-        with open(os.path.join(root, "proc/net/route"), encoding="ascii") as f:
-            card = next(c[0] for c in (line.split() for line in f) if len(c) > 7 and c[1] == c[7] == "00000000")
+        card = default_route_card(os.path.join(root, "proc"))
+        if card is None:
+            return ""
         nic = os.path.join(root, "sys/class/net", card)
         words = [card]
         for path in (os.path.join(nic, "ifindex"), os.path.join(nic, "carrier_down_count")):
@@ -681,7 +692,7 @@ def lan_nic_state(root="/"):
                 words.append(str(int(f.read())))
         with open(os.path.join(root, "proc/sys/kernel/random/boot_id"), encoding="ascii") as f:
             return " ".join([f.read().strip()[:8], *words])
-    except (OSError, ValueError, StopIteration):   # omitted = not known for the reader, like the reads above
+    except (OSError, ValueError):   # omitted = not known for the reader, like the reads above
         return ""
 
 

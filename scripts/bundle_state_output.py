@@ -35,6 +35,7 @@ import bundle_state_status
 import bundle_state_video
 import bundle_state_video_nodes
 import stream_output_verdict as sov
+from bundle_state_host import default_route_card
 from bundle_state_serverlog import log
 
 SAMPLE_S = 10.0
@@ -128,11 +129,9 @@ def read_gpu(run=subprocess.run, sysfs="/sys"):
 def read_network(proc="/proc", sysfs="/sys"):
     """The card of the default route: a new ifindex = it left the bus and came back (issue 1553)."""
     try:
-        with open(os.path.join(proc, "net", "route"), encoding="ascii") as f:
-            rows = [line.split() for line in f]
+        iface = default_route_card(proc)
     except OSError as e:
         return {"ok": False, "absent": True, "error": f"no routes to read: {e}"}
-    iface = next((r[0] for r in rows if len(r) > 1 and r[1] == "00000000"), None)
     if iface is None:
         return {"ok": False, "error": "no default route"}
     card = {}
