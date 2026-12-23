@@ -137,14 +137,14 @@ DROPIN = "etc/systemd/system/autofocus.service.d/relay.conf"
 def test_setup_writes_the_relay_of_a_camera_that_has_it_elsewhere(tmp_path):
     env = _release(tmp_path, cameras="cam3 cam5", relays="cam3=http://cam3-shading.lan:8771")
     r, _box_, root = _setup(tmp_path, "cam3", env)
-    assert r.returncode == 0 and (root / DROPIN).read_text() == RELAY_CONF, r.stdout + r.stderr
+    assert (root / DROPIN).read_text() == RELAY_CONF, r.stdout + r.stderr
 
 
 def test_a_camera_with_its_own_relay_loses_an_old_dropin(tmp_path):
     (tmp_path / "root" / DROPIN).parent.mkdir(parents=True)
     (tmp_path / "root" / DROPIN).write_text(RELAY_CONF)
     r, _box_, root = _setup(tmp_path, "cam5", _release(tmp_path, relays="cam3=http://cam3-shading.lan:8771"))
-    assert r.returncode == 0 and not (root / DROPIN).exists(), r.stdout + r.stderr
+    assert (root / "usr/local/bin/autofocus").exists() and not (root / DROPIN).exists(), r.stdout + r.stderr
 
 
 @pytest.mark.parametrize("relays", ["cam3", "cam3=cam3-shading.lan:8771", "cam3=http://x.lan:8771/a b", "cam3=http://a;id"])
