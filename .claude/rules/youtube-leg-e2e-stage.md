@@ -41,8 +41,10 @@ switch to skip it in that mode. A refused delivery, a guard refusal, no VOD or a
 
 ## The ingest deaths and the tiles (issue 1624)
 
-- The watch cuts each live ingest of "e2e rtmp" once through restreamer's `POST .../fault`: `primary` 90 s and
-  `backup` 190 s after the recording start (`YOUTUBE_LEG_FAULTS`, empty = none). A refused or missing cut is
+- The watch cuts each live ingest of "e2e rtmp" once through restreamer's `POST .../fault`: `primary` 170 s and
+  `backup` 270 s after the recording start (`YOUTUBE_LEG_FAULTS`, empty = none). A cut hits the pictures being SENT,
+  captured 122 to 130 s earlier (restreamer's 120 s buffer): `SENT_BEHIND_S` places it, and a cut whose pictures lie
+  outside the recording is UNKNOWN (23.12.2026: the primary's 54 skipped pictures lay before it, reported as 0 / 0). A refused or missing cut is
   never retried and makes the leg UNKNOWN.
 - The windows skip the seconds at each camera cut; the TILES (`youtube_leg_tiles.py`) do not. A tile over a
   cut is judged like a window: the painter never restarts and a tick the rig repeated cancels out (three stored

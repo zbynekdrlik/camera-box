@@ -13,6 +13,9 @@ Pure logic, shared by the orchestrator (dev1) and the verdict tool (the measurem
 """
 INGESTS = ("primary", "backup")
 TILE_TAIL_S = 2.0      # the last tile ends before the StopStream
+# How long before a cut the pictures were captured that it hits: restreamer sends behind its 120 s buffer. Measured
+# 122 to 126 s (23.12.2026, both deaths) and 126 to 130 s (22.12.2026, restreamer issue 476), with room on both sides.
+SENT_BEHIND_S = (110.0, 135.0)
 BORDER_SLACK_S = 0.01  # two tiles whose borders differ by less have no hole between them
 
 
@@ -56,9 +59,11 @@ def plan_problems(planned, faults):
 
 
 def around(tiles, utc):
-    """The indices of the tile holding `utc` and the one after it ([] when no tile holds it)."""
-    k = next((i for i, t in enumerate(tiles) if t["start_utc"] <= utc < t["end_utc"]), None)
-    return [] if k is None else [i for i in (k, k + 1) if i < len(tiles)]
+    """The indices of the tiles with the pictures that were being sent at `utc` ([] when a part was not judged)."""
+    a, b = utc - SENT_BEHIND_S[1], utc - SENT_BEHIND_S[0]
+    if not tiles or a < tiles[0]["start_utc"] or b > tiles[-1]["end_utc"]:
+        return []
+    return [i for i, t in enumerate(tiles) if t["start_utc"] < b and t["end_utc"] > a]
 
 
 def judge(tiles, faults, findings):
@@ -78,13 +83,13 @@ def judge(tiles, faults, findings):
         if idx and all(c.get("dup") is not None and c.get("skip") is not None for c in counts):
             row.update(dup=sum(c["dup"] for c in counts), skip=sum(c["skip"] for c in counts))
         if not idx:
-            out.append(("UNKNOWN", f"the death of the {ingest} ingest lies outside the judged recording"))
+            out.append(("UNKNOWN", f"the pictures sent at the death of the {ingest} ingest lie outside the judged recording"))
         for i in idx:
             near.setdefault(i, []).append(ingest)
         rows.append(row)
     if faults and not tiles:
         out.append(("UNKNOWN", "an ingest was cut but no tile was judged"))
     for i, t in enumerate(tiles):
-        where = f"{t['name']}" + (f" (the {' and '.join(near[i])} ingest died here or just before)" if i in near else "")
+        where = f"{t['name']}" + (f" (the {' and '.join(near[i])} ingest died while this was sent)" if i in near else "")
         out += findings(where, t["dupskip"])
     return out, rows

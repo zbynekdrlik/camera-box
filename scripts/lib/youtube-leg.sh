@@ -66,9 +66,9 @@ youtube_leg_start() {
   if AV_GATE_SSH_PASSWORD="$pw" python3 "$(_youtube_leg_py "$here")" --dir "$d" --host "$stream" --user "$user" \
       start --tap-inpoint --title "camera-box E2E ${RUN_ID:-}"; then
     (AV_GATE_SSH_PASSWORD="$pw" exec python3 "$(_youtube_leg_py "$here")" --dir "$d" --host "$stream" --user "$user" \
-      watch --parent "$$" --faults "${YOUTUBE_LEG_FAULTS-primary:90,backup:190}") >>"$d/watch.log" 2>&1 &
+      watch --parent "$$" --faults "${YOUTUBE_LEG_FAULTS-primary:170,backup:270}") >>"$d/watch.log" 2>&1 &
     echo "$!" >"$d/watch.pid"
-    # issue 1624: the watch also cuts each YouTube ingest once, 90 s and 190 s into the 300 s recording
+    # issue 1624: the watch also cuts each YouTube ingest once, 170 s and 270 s into the 300 s recording: restreamer sends about 125 s behind
     echo "    issue 1404: YouTube broadcast LIVE; channel guard watch every ${YOUTUBE_LEG_WATCH_POLL_S:-10} s (log $d/watch.log)"
     _youtube_leg_preroll "$d" "${YOUTUBE_LEG_PREROLL_S:-600}"
   else
