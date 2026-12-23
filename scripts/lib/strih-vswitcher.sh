@@ -110,11 +110,15 @@ strih_vswitcher_dante() {
 
 # strih_vswitcher_media_env HOME -> media.env.
 strih_vswitcher_media_env() {
-  local dev iface
-  dev="$(strih_vswitcher_dante)" && iface="$(_strih_dante_input_iface)" || return 1
+  local dev iface label
+  dev="$(strih_vswitcher_dante)" && iface="$(_strih_dante_input_iface)" \
+    && label="$(strih_box_fact STRIH_VSWITCHER_DANTE_LABELS)" || return 1
+  if [[ ! "$label" =~ ^[A-Za-z0-9\ _-]+$ ]] || [ "$label" = none ]; then
+    echo "vswitcher: STRIH_VSWITCHER_DANTE_LABELS='${label}' does not name the receivers (issue 1656)" >&2; return 1
+  fi
   printf '%s\n' "# camera-box issue 1656, written by setup-strih step 16o from the facts of this box" \
     "FOLDER=${VSWITCHER_RECORDINGS}" \
-    "OPTIONS=--dante ${dev% *} --dante-interface ${iface} --dante-slot ${dev#* } --dante-state $1/.local/state/vswitcher/dante.state"
+    "OPTIONS=--dante ${dev% *} --dante-interface ${iface} --dante-slot ${dev#* } --dante-left \"${label} L\" --dante-right \"${label} R\" --dante-state $1/.local/state/vswitcher/dante.state"
 }
 
 strih_vswitcher_tray_env() {

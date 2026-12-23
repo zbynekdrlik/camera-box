@@ -376,7 +376,7 @@ def test_every_box_ships_the_camera_binding_on_and_the_switch_closes_the_fact_li
         assert _fact(f.stem, BIND) == "on", f.stem
     r = subprocess.run(["bash", "-c", '. "$1/lib/strih-box-facts.sh"\nstrih_box_fact_keys', "h", str(SCRIPTS)],
                        capture_output=True, text=True, timeout=30)
-    assert r.returncode == 0 and r.stdout.split()[-3] == BIND, r.stdout[-200:]  # -3: issues 1424 + 1656 appended one key each
+    assert r.returncode == 0 and r.stdout.split()[-4] == BIND, r.stdout[-200:]  # -4: issue 1424 appended one key, issue 1656 two
 
 
 @pytest.mark.parametrize("value, ok", [("on", True), ("off", True), ("none", False), ("ON", False), ("1", False),

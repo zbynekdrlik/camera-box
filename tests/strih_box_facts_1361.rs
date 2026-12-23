@@ -196,6 +196,8 @@ const FACT_KEYS: &[&str] = &[
     "STRIH_X_OPERATOR_OUTPUT",
     // issue 1656: the name of vswitcher's page = vswitcher is installed here (none = not).
     "STRIH_VSWITCHER_HOST",
+    // issue 1656: the name of its two Dante receivers without the L / R.
+    "STRIH_VSWITCHER_DANTE_LABELS",
 ];
 
 // ---------------------------------------------------------------------------------------------
@@ -1020,7 +1022,7 @@ fn every_fact_dependent_output_follows_a_different_box() {
             ),
             // issue 1570 (the SNV line): the program device carries the box name, so a new box names its own.
             (
-                " strih-snv-obs=4440:8800:4455\n",
+                " strih-snv-obs=4440:8800:4455 strih-snv-vswitcher=4442:8802:4457\n",
                 " strih-zz-obs=4440:8800:4455\n",
             ),
         ],
