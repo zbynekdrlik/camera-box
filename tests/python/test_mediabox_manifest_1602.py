@@ -637,3 +637,15 @@ def test_every_camera_lists_its_tally_service(facts):
         tally = by_id["cambox-tally"]
         assert tally["units"] == ["cambox-tally.service"]
         assert tally["status_url"].endswith(":9247/api/status"), tally
+
+
+def test_every_camera_lists_its_shading_relay_1599(facts):
+    """setup-device installs bkshading-relay on every camera box and it always runs (owner 10.11.2026). The facts
+    of cam1-cam4 left it out, so their machine status hid a running service (read 23.12.2026)."""
+    services, boxes = facts
+    cams = [b for b in boxes if b.startswith("cam")]
+    assert len(cams) == 7, cams
+    for cam in cams:
+        by_id = {s["id"]: s for s in M.manifest(cam, services, boxes)["services"]}
+        assert "bkshading-relay" in by_id, cam
+        assert by_id["bkshading-relay"]["status_url"].endswith(":8771/api/status"), cam
