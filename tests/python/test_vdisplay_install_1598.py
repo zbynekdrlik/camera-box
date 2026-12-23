@@ -825,6 +825,18 @@ def test_a_repeated_apply_keeps_the_delay_and_gain_set_on_the_box(tmp_path):
     assert '"latency_ms": 60' in cfg.read_text() and '"gain_db": 0.0' in cfg.read_text()
 
 
+def test_a_repeated_apply_keeps_the_wall_reserve_set_on_the_box(tmp_path):
+    """vdisplay v1.9.29 (vstack#130): `null` = the screen plays alone; a wall's reserve is set on the box."""
+    box, cli = _picked_on_the_box(tmp_path)
+    cfg = box.path(CONFIG_PATH)
+    tuned = cfg.read_text().replace('"wall_reserve_ms": null', '"wall_reserve_ms": 30')
+    assert tuned != cfg.read_text()
+    cfg.write_text(tuned)
+    r = cli.run("--apply", "--box", BESIEDKA, mirror=cli.mirror_again())
+    assert r.returncode == 0 and "RESULT-BOX: changed=none" in r.stdout, r.stdout + r.stderr
+    assert cfg.read_text() == tuned and "wall_reserve_ms 30" in r.stdout
+
+
 def test_verify_grades_the_source_the_operator_picked(tmp_path):
     _, cli = _picked_on_the_box(tmp_path)
     n = len(cli.calls())
