@@ -56,6 +56,8 @@ if ! declare -F ndi_runtime_install_cmds >/dev/null; then
 fi
 
 VDISPLAY_PIN_FILE="scripts/vdisplay-release.pin"
+# vdisplay's unit reads /etc/ndi. All three forbidden leaves the SDK one base TCP connection (vstack issue 51).
+VDISPLAY_NDI_JSON='{"ndi":{"rudp":{"recv":{"enable":false}},"tcp":{"recv":{"enable":false}},"unicast":{"recv":{"enable":false}}}}'
 VDISPLAY_SCREENS_FILE="scripts/vdisplay-screens.txt"
 VDISPLAY_RELEASE_URL_DEFAULT="https://github.com/zbynekdrlik/vstack/releases/download"
 VDISPLAY_ASSET="vdisplay-x86_64-linux"
@@ -423,7 +425,7 @@ PROG
     _vd_conn "$conn" _vd_src "$src" _vd_audio "$audio" _vd_cpus "$cpus" _vd_bw "$bw" \
     _vd_packages "$VDISPLAY_PACKAGES" _vd_execstart "$VDISPLAY_EXECSTART" _vd_bin_rel "$VDISPLAY_BIN" \
     _vd_unit_rel "$VDISPLAY_UNIT_PATH" _vd_cfg_rel "$VDISPLAY_CONFIG" _vd_ndi_rel "$VDISPLAY_NDI_DIR" \
-    NDI_VERSION_PIN "$NDI_VERSION_PIN" _vd_ndi_peers "$*"
+    NDI_VERSION_PIN "$NDI_VERSION_PIN" _vd_ndi_peers "$*" _vd_ndi_json "$VDISPLAY_NDI_JSON"
   declare -f ro_root_mount_mode ndi_runtime_version_matches_pin vdisplay_cpus_list vdisplay_json_str \
     vdisplay_config_json vdisplay_edid_vendor vdisplay_eld_vendor vdisplay_amixer_bytes vdisplay_hdmi_dev \
     vdisplay_pick_pcm _vd_pcm_listed _vd_pcm_auto
@@ -640,9 +642,24 @@ if ! systemctl is-enabled --quiet vdisplay.service 2>/dev/null; then
   systemctl enable vdisplay.service || fail "systemctl enable vdisplay.service failed on $_vd_box"
   _vd_changed="$_vd_changed enabled"
 fi
+
+# --- 9. NDI over one TCP connection: over UDP a new receiver cost strih-snv frames of the same source (issue 1553) ---
+_vd_ndicfg="$_vd_root/etc/ndi/ndi-config.v1.json"
+printf '%s\n' "$_vd_ndi_json" >"$_vd_tmp/ndi-config.v1.json"
+if cmp -s "$_vd_tmp/ndi-config.v1.json" "$_vd_ndicfg"; then
+  echo "CHECK ndi-config: one TCP connection, unchanged"
+else
+  echo "STEP ndi-config: /etc/ndi/ndi-config.v1.json (one TCP connection)"
+  if [ -f "$_vd_ndicfg" ]; then echo "  it replaces:"; sed 's/^/  /' "$_vd_ndicfg"; fi
+  rw_open
+  mkdir -p "${_vd_ndicfg%/*}"
+  install -m 0644 "$_vd_tmp/ndi-config.v1.json" "$_vd_ndicfg.new" || fail "writing /etc/ndi/ndi-config.v1.json failed on $_vd_box"
+  mv -f "$_vd_ndicfg.new" "$_vd_ndicfg" || fail "writing /etc/ndi/ndi-config.v1.json failed on $_vd_box"
+  _vd_changed="$_vd_changed ndi-config"
+fi
 rw_close
 case " $_vd_changed " in
-  *" binary "* | *" unit "* | *" config "* | *" ndi-runtime "*)
+  *" binary "* | *" unit "* | *" config "* | *" ndi-runtime "* | *" ndi-config "*)
     echo "STEP service: restart vdisplay.service"
     RW_STOPPED=""
     systemctl restart vdisplay.service || fail "systemctl restart vdisplay.service failed on $_vd_box"

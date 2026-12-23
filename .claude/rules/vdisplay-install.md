@@ -54,6 +54,10 @@ The first box: `mediabox-besiedka-snv` (NUC7CJYHN, Ubuntu 26.04, i915 `card1`, H
 - **Downloads happen on the box** (curl, by tag), sha256-proved, `--version` run before `install -m 0755`
   (unlink + copy, never written in place). The unit is the release's own file; the program refuses one whose
   `ExecStart` differs from `VDISPLAY_EXECSTART` (config path + port this installer uses).
+- **NDI comes over one TCP connection** (issue 1553, 23.12.2026): the installer writes `/etc/ndi/ndi-config.v1.json` with
+  rudp, tcp (multi-TCP) and unicast receive all off. Over UDP a start of besiedka's vdisplay cost strih-snv's `CG-obs` (the
+  same sender) about 5 to 15 frames in most starts; 9 starts over TCP cost none. Check: `ss -tinp` shows ONE connection to
+  `:5961` with `bytes_received` growing. Plain media boxes only; a camera box does not get the file.
 - **NDI runtime:** setup-device's peer order (`ndi_bootstrap_peer_list`) through the shared non-cambox recipe
   (`ndi_runtime_install_cmds`, as `root@peer`), each peer probed on :22 first, then the fleet pin
   (`ndi_runtime_version_matches_pin`). mDNS only (the unit is root + `ProtectHome`, no `~/.ndi`): the box
