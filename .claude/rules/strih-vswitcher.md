@@ -26,4 +26,6 @@ installs, verify-strih item 51 grades, nothing is enabled or started.
   has a new unit, add it to `VSWITCHER_UNITS`; read its INSTALL.md for new options.
 - The page answers 502 while `vswitcher-server` does not run. That is a NOTE in verify-strih, not a fault.
 - **While OBS is switched off the dev1 watchdogs leave it alone:** `fetch_bundle_json` refuses facts with
-  `obs_switch` = `off`, and a watchdog that asks OBS itself calls `obs_switched_off` first.
+  `obs_switch` = `off`, and a watchdog that asks OBS itself calls `obs_switched_off` first. obs-liveness then judges
+  vswitcher by `:8780/api/status`: `bad` is paged, and no answer only after it was seen on (OBS may be off with
+  nobody cutting). verify-strih does the same once `vswitcher.target` is enabled (`strih_vswitcher_cuts`).

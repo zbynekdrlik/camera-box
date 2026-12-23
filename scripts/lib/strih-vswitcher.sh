@@ -264,6 +264,23 @@ strih_vswitcher_grade_rows() {
   else echo "NOTE|(vswitcher-state) not enabled: OBS cuts on this box"; fi
 }
 
+# strih_vswitcher_cuts HOME -> rc 0 when vswitcher is the program that is chosen (strih-cutter enables its target)
+strih_vswitcher_cuts() { [ -L "${1:?home}/.config/systemd/user/default.target.wants/vswitcher.target" ]; }
+
+# strih_vswitcher_live_grade STATUS_JSON PIN_TAG -> one row about the vswitcher that cuts. Only "ok" passes.
+strih_vswitcher_live_grade() {
+  local got state ver health why
+  got="$(printf '%s' "${1-}" | python3 -c 'import json, sys
+d = json.load(sys.stdin)
+print(d["state"], d["version"], d["health"], " ".join("; ".join(d["problems"]).split()))' 2>/dev/null)" || got=""
+  read -r state ver health why <<< "$got" || true
+  if [ -z "$health" ]; then bad "(vswitcher-live) no status on http://127.0.0.1:8780/api/status -- strih-cutter status"
+  elif [ "v$ver" != "${2-}" ]; then bad "(vswitcher-live) runs v${ver}, the pin is ${2:-unreadable}"
+  elif [ "$state" != on ]; then bad "(vswitcher-live) it is chosen and switched ${state}: nothing cuts"
+  elif [ "$health" != ok ]; then bad "(vswitcher-live) v${ver} says ${health}: ${why:-no reason given}"
+  else ok "(vswitcher-live) v${ver} cuts, no problem told"; fi
+}
+
 # strih_vswitcher_grade_report ROOT HOME USER -> the rows through verify-strih's ok / bad / note.
 strih_vswitcher_grade_report() {
   local s d

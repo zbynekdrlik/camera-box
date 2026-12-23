@@ -232,3 +232,29 @@ def test_setup_installs_it_and_verify_grades_it():
     setup, verify = ((REPO / "scripts" / n).read_text() for n in ("setup-strih.sh", "verify-strih.sh"))
     assert setup.index('step "16n"') < setup.index("\nstrih_vswitcher_install ") < setup.index("step 17 ")
     assert "\nstrih_vswitcher_grade_report " in verify
+
+
+LIVE = {"state": "on", "version": "0.10.0", "health": "ok", "problems": []}
+
+
+@pytest.mark.parametrize("doc,want", [
+    (LIVE, "OK (vswitcher-live) v0.10.0 cuts, no problem told"),
+    (dict(LIVE, version="0.9.0"), "BAD (vswitcher-live) runs v0.9.0, the pin is v0.10.0"),
+    (dict(LIVE, state="off"), "BAD (vswitcher-live) it is chosen and switched off: nothing cuts"),
+    (dict(LIVE, health="warn", problems=["Cam 1 nemá obraz", "bez zvuku"]),
+     "BAD (vswitcher-live) v0.10.0 says warn: Cam 1 nemá obraz; bez zvuku"),
+    (None, "BAD (vswitcher-live) no status on http://127.0.0.1:8780/api/status -- strih-cutter status")])
+def test_the_vswitcher_that_cuts_is_graded_by_its_own_page(box, doc, want):
+    r = box.run('ok() { echo "OK $*"; }; bad() { echo "BAD $*"; }\nstrih_vswitcher_live_grade "$DOC" v0.10.0',
+                DOC=json.dumps(doc) if doc else "")
+    assert (r.returncode, r.stdout.strip()) == (0, want), r.stderr
+
+
+def test_the_chosen_cutter_decides_how_a_switched_off_obs_is_graded(box):
+    script = ('. "$4/scripts/lib/strih-obs-rig.sh"\nok() { echo "OK $*"; }; bad() { echo "BAD $*"; }\nCUTTER=obs; if strih_vswitcher_cuts "$5"; then CUTTER=vswitcher; fi\n'
+              'strih_obs_rig_grade \'{"state": "off", "version": "0.4.108"}\' v0.4.108')
+    assert box.run(script).stdout.startswith("BAD (obs-rig) OBS is switched OFF")
+    wants = box.home / ".config/systemd/user/default.target.wants"
+    wants.mkdir(parents=True)
+    (wants / "vswitcher.target").symlink_to("../vswitcher.target")
+    assert box.run(script).stdout.startswith("OK (obs-rig)")
