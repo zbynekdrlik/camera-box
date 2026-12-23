@@ -31,7 +31,8 @@ def _clean(role="stream", streaming=False):
     """A window that passes every stage: 300 s of collector, the OBS run started long ago."""
     p = {"schema": 1, "node": f"{role}-snv", "role": role, "now_epoch": NOW, "window_s": 300.0,
          "collector_start_epoch": NOW - 3600, "run_start_epoch": NOW - 7200,
-         "render": _series(60, 5, render_fps=60.0, target_fps=60.0, avg_frame_ms=4.1, lagged=0),
+         "render": _series(60, 5, render_fps=60.0, target_fps=60.0, avg_frame_ms=4.1, lagged=0, skipped=0),
+         "network": _series(30, 10, ok=True, iface="rig0", ifindex=4, carrier_changes=2),
          "mix": _series(5, 60, frozen=0, mixed_late=3),
          "gpu": _series(10, 30, ok=True, pstate="P0", clock_mhz=1950, clock_max_mhz=3105, util_pct=40, reasons=[]),
          "inputs": {}, "jxs": {}, "restreamer": [], "vlc": []}
@@ -391,3 +392,60 @@ def test_one_absent_read_among_real_reads_is_not_n_a():
     p = _clean()
     p["gpu"][-1] = dict(t=NOW, ok=False, absent=True, error="no NVIDIA GPU on this box")
     assert _grade(p)["stages"]["gpu"]["status"] == "ok"
+
+
+# -- issue 1553: the frames that never reached an encoder, and the network card ---------------------------
+
+
+def test_frames_skipped_before_an_encoder_fail_1553():
+    p = _clean()
+    assert _grade(p)["stages"]["encoders"]["status"] == "ok"
+    p["render"][20]["skipped"] = 3
+    v = _grade(p)
+    assert v["verdict"] == "FAIL" and "3 frames never reached an encoder" in v["stages"]["encoders"]["detail"], v
+    assert v["stages"]["render"]["status"] == "ok"  # the render itself was on time
+
+
+def test_an_obs_that_does_not_count_the_skipped_frames_is_unknown_1553():
+    p = _clean()
+    for r in p["render"]:
+        r["skipped"] = None
+    v = _grade(p)
+    assert v["verdict"] == "UNKNOWN" and v["stages"]["encoders"]["status"] == "unknown", v
+
+
+def test_a_network_card_that_left_the_bus_fails_1553():
+    p = _clean()
+    for r in p["network"][20:]:
+        r.update(ifindex=9, carrier_changes=2)  # 17.12.2026: gone and back in the same second, a new device
+    v = _grade(p)
+    assert v["verdict"] == "FAIL" and "rig0 left the computer and came back 1x" in v["stages"]["network"]["detail"], v
+
+
+def test_a_lost_link_and_a_missing_card_fail_1553():
+    p = _clean()
+    for r in p["network"][20:]:
+        r["carrier_changes"] = 4
+    assert "rig0 lost its link 1x" in _grade(p)["stages"]["network"]["detail"]
+    p = _clean()
+    p["network"][-1] = dict(t=NOW, ok=False, error="no default route")
+    v = _grade(p)
+    assert v["verdict"] == "FAIL" and "rig0 is gone" in v["stages"]["network"]["detail"], v
+
+
+def test_a_card_that_went_away_and_came_back_between_two_reads_counts_once_1553():
+    p = _clean()
+    p["network"][20] = dict(t=p["network"][20]["t"], ok=False, error="no default route")
+    for r in p["network"][21:]:
+        r["ifindex"] = 9
+    assert "came back 1x" in _grade(p)["stages"]["network"]["detail"]
+
+
+def test_an_unread_card_is_unknown_and_none_to_read_is_not_graded_1553():
+    p = _clean()
+    p["network"] = []
+    assert _grade(p)["stages"]["network"]["status"] == "unknown"
+    p["network"] = _series(30, 10, ok=False, error="no default route")
+    assert _grade(p)["stages"]["network"]["status"] == "unknown"
+    p["network"] = _series(30, 10, ok=False, absent=True, error="not a Linux box")
+    assert _grade(p)["stages"]["network"]["status"] == "n/a"

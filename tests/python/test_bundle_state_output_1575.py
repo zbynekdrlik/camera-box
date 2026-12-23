@@ -22,7 +22,7 @@ import bundle_state_output as bso  # noqa: E402
 import bundle_state_video as bsv  # noqa: E402
 
 LOG_NAME = "2026-12-05 08-00-00.txt"
-RENDER = "{t}: program-render-audit: render_fps={f} target_fps=60.00 avg_frame_ms=4.20 lagged={l} total=300\n"
+RENDER = "{t}: program-render-audit: render_fps={f} target_fps=60.00 avg_frame_ms=4.20 lagged={l} total=300 skipped={x}\n"
 AUDIT = ("{t}: genlock-fifo audit 'JXS PGM src': received={r} consumed={r} underruns=0 holds=0 overruns=0 "
          "backward_steps=0 dropped_due={d} relocks={k} late_holds=6 locked=1 depth=2 latency_ms=41 (x)\n")
 OTHER = ("{t}: genlock-fifo audit 'Zaloha kamera': received={r} consumed={r} underruns=0 holds=0 relocks=9 "
@@ -49,11 +49,12 @@ def _write_log(d, lines, name=LOG_NAME):
     return p
 
 
-def _session(d, start, end, lagged_at=None, relock_at=None):
+def _session(d, start, end, lagged_at=None, relock_at=None, skipped_at=None):
     lines = []
     for sec in range(start, end, 5):
         t = _ts(sec)
-        lines.append(RENDER.format(t=t, f="60.00", l=2 if sec == lagged_at else 0))
+        lines.append(RENDER.format(t=t, f="60.00", l=2 if sec == lagged_at else 0,
+                                   x=4 if sec == skipped_at else 0))
         k = 3 if relock_at is not None and sec >= relock_at else 2
         lines.append(AUDIT.format(t=t, r=1000 + sec * 30, d=0, k=k))
         lines.append(OTHER.format(t=t, r=1000 + sec * 60))
@@ -70,7 +71,8 @@ def _vlc_file(d, now):
     return str(f)
 
 
-def _collector(d, now, gpu=None, restreamer=None, vlc_file=None):
+def _collector(d, now, gpu=None, restreamer=None, vlc_file=None, network=None):
+    network = network or (lambda: {"ok": True, "iface": "rig0", "ifindex": 4, "carrier_changes": 2})
     gpu = gpu or (lambda: {"ok": True, "pstate": "P0", "clock_mhz": 1950, "clock_max_mhz": 3105, "util_pct": 40,
                            "reasons": []})
     restreamer = restreamer or (lambda url: {"ok": True, "connected": False, "arrival_gaps": 0,
@@ -78,7 +80,7 @@ def _collector(d, now, gpu=None, restreamer=None, vlc_file=None):
     clock = {"now": now}
     vlc_file = _vlc_file(d, now) if vlc_file is None else vlc_file
     c = bso.OutputCollector("stream-snv", str(d), vlc_state_file=vlc_file, gpu_reader=gpu,
-                            restreamer_reader=restreamer, clock=lambda: clock["now"])
+                            restreamer_reader=restreamer, network_reader=network, clock=lambda: clock["now"])
     c.started = now - 3600
     return c, clock
 
@@ -391,3 +393,57 @@ def test_read_gpu_without_nvidia_smi_on_an_nvidia_box_stays_an_error(tmp_path, m
     sysfs = _fake_pci(tmp_path / "nv", ("0x1002", "0x030000"), ("0x10de", "0x030000"))
     row = bso.read_gpu(sysfs=sysfs)
     assert row["ok"] is False and not row.get("absent") and "nvidia-smi not found" in row["error"], row
+
+
+# -- issue 1553: the frames that never reached an encoder, and the network card ---------------------------
+
+
+def test_the_skipped_frames_of_the_render_line_reach_the_verdict_1553(tmp_path):
+    _session(tmp_path, 0, 600, skipped_at=450)
+    c, _ = _collector(tmp_path, _epoch("08:10:00"))
+    c.sample()
+    v = c.payload()["verdict"]
+    assert v["verdict"] == "FAIL" and "4 frames never reached an encoder" in v["stages"]["encoders"]["detail"], v
+
+
+def test_a_render_line_of_an_older_obs_has_no_skipped_count_1553(tmp_path):
+    c, _ = _collector(tmp_path, _epoch("08:10:00"))
+    c.feed_line("08:00:05.000: program-render-audit: render_fps=60.00 target_fps=60.00 avg_frame_ms=4.20 lagged=0 total=300\n")
+    row = c.series["render"][-1]
+    assert row["lagged"] == 0 and row["skipped"] is None
+
+
+def _net(d, route, ifindex="4", carrier="2"):
+    (d / "proc" / "net").mkdir(parents=True, exist_ok=True)
+    (d / "proc" / "net" / "route").write_text("Iface\tDestination\tGateway\n" + route)
+    card = d / "sys" / "class" / "net" / "rig0"
+    card.mkdir(parents=True, exist_ok=True)
+    (card / "ifindex").write_text(ifindex + "\n")
+    (card / "carrier_changes").write_text(carrier + "\n")
+    return {"proc": str(d / "proc"), "sysfs": str(d / "sys")}
+
+
+def test_the_network_card_is_the_one_of_the_default_route_1553(tmp_path):
+    roots = _net(tmp_path, "rig0.70\t00074D0A\t00000000\nrig0\t00000000\t01084D0A\n")
+    assert bso.read_network(**roots) == {"ok": True, "iface": "rig0", "ifindex": 4, "carrier_changes": 2}
+    roots = _net(tmp_path, "rig0\t00084D0A\t00000000\n")
+    assert bso.read_network(**roots) == {"ok": False, "error": "no default route"}
+    assert bso.read_network(proc=str(tmp_path / "none"), sysfs="/x")["absent"] is True
+
+
+def test_a_card_that_left_the_bus_is_in_the_verdict_and_in_the_status_1553(tmp_path):
+    _session(tmp_path, 0, 600)
+    card = {"ok": True, "iface": "rig0", "ifindex": 4, "carrier_changes": 2}
+    c, clock = _collector(tmp_path, _epoch("08:09:00"), network=lambda: dict(card))
+    c.sample()
+    assert not any("ieťov" in p for p in c.status_document()["problems"])
+    card["ifindex"] = 9
+    clock["now"] = _epoch("08:09:50")
+    c.sample()
+    assert "came back 1x" in c.payload()["verdict"]["stages"]["network"]["detail"]
+    doc = c.status_document()
+    assert doc["health"] == "warn", doc
+    assert "Sieťová karta rig0 sa odpojila od počítača a vrátila sa" in doc["problems"], doc
+    clock["now"] = _epoch("08:09:50") + 700
+    c.sample()
+    assert not any("ieťov" in p for p in c.status_document()["problems"])
