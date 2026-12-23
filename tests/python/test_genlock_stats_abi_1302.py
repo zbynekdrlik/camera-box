@@ -90,11 +90,6 @@ def _repo_abi(define="OBS_GENLOCK_STATS_VERSION"):
     return found[0]
 
 
-def _repo_pair():
-    """The checkout's `<stats>:<output_stats>` pair."""
-    return _repo_abi() + ":" + _repo_abi("OBS_GENLOCK_OUTPUT_STATS_VERSION")
-
-
 def _head_sha():
     return subprocess.run(["git", "-C", str(REPO), "rev-parse", "HEAD"], capture_output=True, text=True,
                           check=True).stdout.strip()
