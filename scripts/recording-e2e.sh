@@ -331,6 +331,8 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$HERE/lib/camera-box-parity-align.sh"
 # shellcheck source=scripts/lib/frame-probe-parity-align.sh
 . "$HERE/lib/frame-probe-parity-align.sh"   # #1138: pre-gate auto-align of cam2's steady-state painter to the candidate
+# shellcheck source=scripts/lib/relay-parity-align.sh
+. "$HERE/lib/relay-parity-align.sh"   # issue 1651: the shading relay sibling of the two aligns above
 # issue 1271: the READ-ONLY stray recording/streaming preflight, extracted so it can run as the
 # FIRST [0/8] step (right after reachability), BEFORE the two fleet MUTATIONS above (cambox +
 # frame-probe parity auto-align). It reuses the SAME shared rig-busy state read (obs_phase2.py) that
@@ -1342,6 +1344,10 @@ cambox_parity_align_before_gate "$CAMBOX_VERSION_LINUX"
 # cam2-only (frame-probe lives only on the painter box) and unconditional (cam2 is the painter
 # regardless of active-set membership); honours CAMBOX_OFFLINE_ACK + the --no-main-pin soak escape.
 frame_probe_parity_align_before_gate "cam2=root@$PAINTER_IP"
+
+# issue 1651: the shading relay sibling. The pin gate below refuses a relay off its pin, and nothing in the
+# run installed it (two release runs lost). Best-effort, always 0: the gate is the authority.
+relay_parity_align_before_gate "$CAMBOX_VERSION_LINUX" "$STRIH" "$STREAM"
 
 # issue 1588 (owner 10.12.2026): the measured set above is not the whole rig. Every cambox camera_resolve
 # knows that answers, plus strih + stream, must run its pinned apps (camera-box, dsync, the shading relay
