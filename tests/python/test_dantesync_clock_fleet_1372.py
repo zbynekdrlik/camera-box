@@ -27,7 +27,8 @@ _ROOT = pathlib.Path(__file__).resolve().parents[2]
 _WATCHDOG = _ROOT / "scripts" / "dantesync-clock-alert-watchdog.sh"
 _NOW = 1790349506
 VIDEO_GM = "10.77.9.230"
-AUDIO_GM = "10.77.7.10"
+AUDIO_GM = "10.77.7.16"
+AUDIO_GM_STANDBY = "10.77.7.10"
 _LIB = _ROOT / "scripts" / "lib" / "dantesync-fleet.sh"
 _TABLE = re.search(r'DANTESYNC_FLEET="\$\{DANTESYNC_FLEET:-(.*?)\}"', _LIB.read_text(), re.S).group(1)
 # Two test-only always-home audio PCs: the shape mbc + fohabl had until issue 1487.
@@ -118,12 +119,20 @@ def test_audio_vlan_nodes_are_watched_and_graded_against_the_audio_grandmaster(t
     assert "WOULD alert" not in err, err
 
 
+def test_an_audio_node_on_the_standby_leader_is_no_alarm(tmp_path):
+    """The leader may go back to the FOH card: the same clock, no page."""
+    err = _run_dry(tmp_path, {"10.77.7.31": _status(AUDIO_GM_STANDBY), "10.77.7.32": _status(AUDIO_GM)},
+                   DANTESYNC_FLEET=_AUDIO_TABLE)
+    assert "audiopc1 (10.77.7.31): reachable=1 verdict=OK" in err, err
+    assert "WOULD alert" not in err, err
+
+
 def test_an_audio_node_on_the_wrong_grandmaster_pages_with_the_audio_remedy(tmp_path):
     err = _run_dry(tmp_path, {"10.77.7.31": _status(VIDEO_GM), "10.77.7.32": _status(AUDIO_GM)},
                    DANTESYNC_FLEET=_AUDIO_TABLE)
     assert "audiopc1 (10.77.7.31): reachable=1 verdict=NO_CLOCK reason=wrong_gm" in err, err
     assert "WOULD alert" in err and "dante-clock-audiopc1-" in err
-    assert "audio grandmaster na audio VLAN (10.77.7.10" in err
+    assert "audio grandmaster na audio VLAN (10.77.7.16 10.77.7.10" in err
     assert "audiopc2 (10.77.7.32): reachable=1 verdict=OK" in err
 
 
