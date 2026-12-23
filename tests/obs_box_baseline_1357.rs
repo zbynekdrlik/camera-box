@@ -792,7 +792,7 @@ updater_gate=1
 gather_done=1
 ";
 
-const ITEMS: [&str; 23] = [
+const ITEMS: [&str; 24] = [
     "timezone",
     "net",
     "perf",
