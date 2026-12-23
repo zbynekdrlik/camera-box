@@ -109,7 +109,7 @@ def test_the_box_facts_become_the_options_of_the_engine_and_of_the_recordings(bo
     assert "FOLDER=/srv/_REC\n" in media
     assert _options(media) == ["OPTIONS=--dante strih-snv-vswitcher --dante-interface enp7s0.70 --dante-slot 2"
                                ' --dante-left "PA 0DB L" --dante-right "PA 0DB R"'
-                               " --dante-state %s/.local/state/vswitcher/dante.state" % box.home]
+                               " --dante-state %s/.local/state/vswitcher/dante.json" % box.home]
     assert _options(box.read(".config/vswitcher/tray.env")) == ["OPTIONS=--url https://vswitchersnv.newlevel.media"]
 
 
