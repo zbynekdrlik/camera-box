@@ -100,8 +100,8 @@ log() { printf '%s [obs-liveness-watchdog] %s\n' "$(date '+%Y-%m-%dT%H:%M:%S%z')
 # polled and never produces a false wedge verdict (the #391 "no probe output = nothing to decide"
 # short-circuit only covers a box the probe TRIED and couldn't reach).
 measure_boxes() {
-  local -a box_args=()
-  local pair name host fps
+  local -a box_args=() vs_lines=()
+  local pair name host fps vs_line
   for pair in $(obs_fleet_boxes obs-liveness); do
     name="${pair%%|*}"
     host="${pair##*|}"
@@ -144,18 +144,50 @@ measure_boxes() {
       continue
     fi
     if obs_switched_off "$host"; then
-      log "$name: its OBS is switched off (issue 1656) -- not polled"
+      vs_line="$(vswitcher_verdict_line "$name" "$host" "$(read_state_field "${name}_vswitcher" 0)")"
+      case "$vs_line" in
+        off) write_state_field "${name}_vswitcher" 0 ;;
+        ?*) write_state_field "${name}_vswitcher" 1; vs_lines+=("$vs_line") ;;
+      esac
+      [[ "$vs_line" == *:* ]] || log "$name: its OBS is switched off and vswitcher does not cut (issue 1656) -- not polled"
       continue
     fi
     box_args+=(--box "${name}=${host}:${fps}")
   done
   # issue 1584: no box with an address (every row missing / empty, or none home) = nothing measured; the
   # probe is never run with an empty --box list (its argparse refusal read as a probe failure)
-  POLLED_BOXES=$(( ${#box_args[@]} / 2 ))
+  POLLED_BOXES=$(( ${#box_args[@]} / 2 + ${#vs_lines[@]} ))
   VERDICT_LINES=""
-  [ "$POLLED_BOXES" -gt 0 ] || return 0
-  VERDICT_LINES="$(python3 "$PROBE_PY" "${box_args[@]}" \
-    --window-s "$WINDOW_S")" || true
+  if [ "${#box_args[@]}" -gt 0 ]; then
+    VERDICT_LINES="$(python3 "$PROBE_PY" "${box_args[@]}" \
+      --window-s "$WINDOW_S")" || true
+  fi
+  if [ "${#vs_lines[@]}" -gt 0 ]; then
+    VERDICT_LINES="${VERDICT_LINES:+$VERDICT_LINES$'\n'}$(printf '%s\n' "${vs_lines[@]}")"
+  fi
+}
+
+# vswitcher_verdict_line NAME HOST WAS_ON -> the verdict of the vswitcher that cuts in the place of a switched-off
+# OBS (issue 1656), in the shape of the probe's lines. "off" = it says itself that it is off. Nothing = no answer
+# and WAS_ON is not 1: OBS may be off with nobody cutting. After it was seen on, no answer is a fault.
+vswitcher_verdict_line() {
+  local doc
+  doc="$(curl -fsS --max-time 5 "http://${2}:${VSWITCHER_PORT:-8780}/api/status" 2>/dev/null)" || doc=""
+  python3 -c 'import json, sys
+name, was_on, doc = sys.argv[1:]
+try:
+    d = json.loads(doc)
+    state, health, why = d["state"], d["health"], "; ".join(d.get("problems") or [])
+except (ValueError, KeyError, TypeError, AttributeError):
+    if was_on == "1":
+        print("VSWITCHER-UNREACHABLE %s: no status on its page" % name)
+    sys.exit()
+if state != "on":
+    print("off")
+elif health == "bad":
+    print("VSWITCHER-BAD %s: %s" % (name, " ".join(why.split()) or "no reason given"))
+else:
+    print("HEALTHY %s: vswitcher %s %s" % (name, health, " ".join(why.split())))' "$1" "$3" "$doc"
 }
 
 # parse_verdict_line <line> -> echoes "box|label|reasons"
@@ -185,6 +217,10 @@ parse_verdict_line() {
 # is REPLACED for this one verdict; every other verdict keeps the original #391 command.
 recovery_plan_for() {
   local box="$1" label="$2"
+  if [[ "$label" == VSWITCHER-* ]]; then
+    printf 'ssh newlevel@%s "strih-cutter status"   # vswitcher cuts there (issue 1656); "strih-cutter obs" gives the picture back to OBS' "$(obs_fleet_host "$box" 2>/dev/null || printf '%s' "$box")"
+    return 0
+  fi
   # issue 1317: the recovery is CLASS-resolved from the fleet list, BEFORE any verdict-specific
   # text (the #89 DXGI / PC-reboot guidance below is Windows-only). A linux-genlock box (strih-snv,
   # the production strih since M4) runs OBS as a supervised systemd --user unit (`<role>-obs.service`,
@@ -258,8 +294,9 @@ main() {
     fi
 
     if [ "${alert_now:-0}" = "1" ]; then
-      local msg
-      msg="🚨 OBS zamrznuté ($REPO_SLUG): OBS na **$box** je **$label**. Dôvod: ${reasons:-none}. Potvrdené počas ${CONFIRM_THRESHOLD} po sebe idúcich kontrol (nie je to jednorazový výkyv). Rieši Claude automaticky (plán obnovy: \`$(recovery_plan_for "$box" "$label")\`), ty nemusíš nič robiť."
+      local msg what="OBS zamrznuté" who="OBS"
+      [[ "$label" != VSWITCHER-* ]] || { what="Vswitcher má poruchu"; who="Vswitcher"; }
+      msg="🚨 $what ($REPO_SLUG): $who na **$box** je **$label**. Dôvod: ${reasons:-none}. Potvrdené počas ${CONFIRM_THRESHOLD} po sebe idúcich kontrol (nie je to jednorazový výkyv). Rieši Claude automaticky (plán obnovy: \`$(recovery_plan_for "$box" "$label")\`), ty nemusíš nič robiť."
       log "ALERT: firing Discord notification for $box ($label)"
       python3 "$NOTIFY" notify --body "$msg" --dedup-key "$(watchdog_notify_key "obs-liveness-$box-$label" "$(date +%s)")" >/dev/null 2>&1 \
         || log "ALERT: airuleset.py notify failed (non-fatal)"
