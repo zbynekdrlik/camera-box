@@ -5,6 +5,7 @@ paths:
   - "scripts/vswitcher-release.pin"
   - "scripts/lib/strih-intercom-vswitcher.sh"
   - "scripts/intercom-vswitcher-release.pin"
+  - "scripts/lib/strih-bkshading-picture.sh"
   - "scripts/mediabox-services/vswitcher.env"
   - "tests/python/test_strih_vswitcher_1656.py"
 ---
@@ -36,3 +37,6 @@ installs, verify-strih item 51 grades, nothing is enabled or started.
   before that from OBS only, so two pinned hubs lie on the strih and `strih-cutter` chooses with one drop-in
   (`60-vswitcher.conf`). A hub that does not run with vswitcher gives way to the one of OBS. An intercom release
   for vswitcher moves `scripts/intercom-vswitcher-release.pin`, not `intercom-release.pin`.
+- **shading's `bkshading-picture` (issue 1660) is always on and waits for vswitcher.** It and the shading service speak
+  only with their own release: when shading's own deploy of the service is ahead of our pin, it brings the program too.
+  A shading pin of v0.2.55 or newer also needs `SHADING_PICTURE_LINUX_AMD64_SHA256`; without it nothing is installed.

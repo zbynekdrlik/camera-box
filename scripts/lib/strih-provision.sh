@@ -1701,6 +1701,11 @@ if ! declare -F strih_intercom_vswitcher_install >/dev/null; then
   # shellcheck source=scripts/lib/strih-intercom-vswitcher.sh
   . "$(dirname "${BASH_SOURCE[0]}")/strih-intercom-vswitcher.sh"
 fi
+# issue 1660: shading's picture program (setup step 16o + verify item 51)
+if ! declare -F strih_bkshading_picture_install >/dev/null; then
+  # shellcheck source=scripts/lib/strih-bkshading-picture.sh
+  . "$(dirname "${BASH_SOURCE[0]}")/strih-bkshading-picture.sh"
+fi
 
 # --- issue 1357: strih-snv as the OBS-box appliance (the shared baseline's per-box facts) ------------
 # setup-strih.sh now runs the SAME appliance baseline as imag (scripts/lib/obs-box-baseline.sh: plain

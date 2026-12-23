@@ -280,6 +280,7 @@ strih_vswitcher_grade_rows() {
   if strih_vswitcher_cuts "$home"; then echo "NOTE|(vswitcher-state) vswitcher is chosen on this box"
   else echo "NOTE|(vswitcher-state) OBS is chosen on this box"; fi
   strih_intercom_vswitcher_grade_row "$root"   # issue 1658
+  strih_bkshading_picture_grade_row "$root" "$user"   # issue 1660
 }
 
 # strih_vswitcher_cuts HOME -> rc 0 when vswitcher is the program that is chosen (strih-cutter enables its target)
