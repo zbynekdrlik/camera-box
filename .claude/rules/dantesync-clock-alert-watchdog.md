@@ -67,7 +67,7 @@ production-critical watchdog class (umbrella **#1308**).
   mbc + fohabl until they went to dsync on 15.11.2026, issue 1487, and is empty by default now). resolume is traveling →
   paged only while `obs_fleet_is_home`. An OFF box → UNREACHABLE → SKIP (defers to #1001), never a
   page. Roster lines are `NAME|IP|HOMEGATE[|ROLE]`; an **audio** node is graded against the audio
-  grandmaster (`DANTESYNC_AUDIO_GM_HOST`, 10.77.7.104 since 25.9.2026; earlier 10.77.7.106) with an audio remedy text, every other node
+  grandmaster or its standby (`dantesync_fleet_role_gm_accept audio`) with an audio remedy text, every other node
   against video-clock.lan. A 3-field `DANTE_CLOCK_NODES` override still parses (role = video).
   **Issue 1487 (12.11.2026):** every default roster drops the nodes dsync grades itself
   (`DSYNC_GRADED_NODES` = alex-nb, through `dantesync_fleet_graded_here`; an explicit

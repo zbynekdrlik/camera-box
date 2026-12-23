@@ -601,7 +601,7 @@ handle_node() {
   # issue 1372: an audio-VLAN node locks to the audio grandmaster, never video-clock.lan; issue 1412:
   # a venue node (the PP boxes) to its venue's grandmaster.
   local fix_txt="Náprava: over grandmaster (DNS video-clock.lan / DHCP), dantesync na boxe, gm_allowlist." venue
-  [ "$role" = "audio" ] && fix_txt="Náprava: over audio grandmaster na audio VLAN (${DANTESYNC_AUDIO_GM_HOST}, Audinate), dantesync na boxe, gm_allowlist."
+  [ "$role" = "audio" ] && fix_txt="Náprava: over audio grandmaster na audio VLAN (${DANTESYNC_AUDIO_GM_HOST} ${DANTESYNC_AUDIO_GM_STANDBY}, Audinate), dantesync na boxe, gm_allowlist."
   venue="$(dantesync_fleet_role_venue "$role" 2>/dev/null || true)"
   [ -n "$venue" ] && fix_txt="Náprava: over PTP grandmaster miesta ${venue} (${gm:-<neznámy>}), dantesync na boxe, gm_allowlist."
   confirm_then_alert "node_${name}" 1 "dante-clock-${name}" \
@@ -701,7 +701,8 @@ main() {
   # unresolvable one grades those nodes without the gm check (never a false wrong_gm page).
   local audio_gm=""
   if audio_gm="$(dantesync_fleet_role_gm_ip audio 2>/dev/null)" && [ -n "$audio_gm" ]; then
-    log "audio-VLAN grandmaster: $DANTESYNC_AUDIO_GM_HOST -> $audio_gm"
+    [ "$audio_gm" = "${DANTESYNC_AUDIO_GM_STANDBY}" ] || audio_gm="${audio_gm}${DANTESYNC_AUDIO_GM_STANDBY:+ $DANTESYNC_AUDIO_GM_STANDBY}"
+    log "audio-VLAN grandmaster: $DANTESYNC_AUDIO_GM_HOST -> $audio_gm (the leader and its standby)"
   else
     audio_gm=""
     log "audio-VLAN grandmaster UNRESOLVABLE ($DANTESYNC_AUDIO_GM_HOST) -- audio nodes graded without the gm check this pass"

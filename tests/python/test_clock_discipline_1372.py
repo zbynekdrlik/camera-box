@@ -1092,7 +1092,7 @@ def test_the_template_asserts_clock_discipline_not_phase_slew(role, monkeypatch)
     base = json.loads((_CFG / "strih-snv.json").read_text()) if role == "ntp-master" \
         else json.loads((_CFG / "stream-snv.json").read_text())
     if role == "audio":
-        base["system"]["gm_allowlist"] = [df.role_gm_host("audio")]
+        base["system"]["gm_allowlist"] = [df.role_gm_host("audio"), df.audio_gm_standby()]
     del base["system"]["phase_slew"]
     assert df.drift(json.dumps(base).encode(), role) == (df.OK, [])
     base["system"]["clock_discipline"] = "ptp_phase_lock"
