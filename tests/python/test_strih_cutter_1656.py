@@ -46,7 +46,8 @@ elif name == "curl":
     elif w["units"].get("vswitcher-server.service") != "active": rc = 7
 elif a[0] == "--user":
     a = [x for x in a[1:] if x != "--quiet"]
-    if a[0] == "show": print(w["units"].get(a[-1], "inactive"))
+    if a[0] == "show" and "MainPID" in a: w["pid"] += w["engine_restarts"]; print(w["pid"])
+    elif a[0] == "show": print(w["units"].get(a[-1], "inactive"))
     elif a[0] == "enable": w["enabled"] = sorted(set(w["enabled"]) | set(a[1:]))
     elif a[0] == "disable": w["enabled"] = [x for x in w["enabled"] if x not in a[1:]]
     elif a[0] == "is-enabled": print("enabled" if a[1] in w["enabled"] else "disabled")
@@ -71,7 +72,7 @@ class Strih:
         (self.home / ".config/vswitcher/engine.env").write_text(
             "OPTIONS=--box s --camera cam2=0.0.0.0:7002 --output HDMI-0=program --program h:7100\n")
         (tmp / "strih-tally.service").write_text(UNIT)
-        self.set(units={OBS: "active"}, enabled=[], rig="on", log=[], engine_broken=False, rig_broken=False,
+        self.set(units={OBS: "active"}, enabled=[], rig="on", log=[], engine_broken=False, rig_broken=False, pid=100, engine_restarts=False,
                  tally_unit=str(tmp / "strih-tally.service"), tally_restarts=0, tally_rc=0)
 
     def get(self):
@@ -83,7 +84,7 @@ class Strih:
 
     def run(self, *args):
         env = {"PATH": "%s:/usr/bin:/bin" % self.bin, "HOME": str(self.home), "WORLD": str(self.world),
-               "STRIH_CUTTER_WAIT_S": "2", "STRIH_CUTTER_TALLY_DIR": str(self.dropins)}
+               "STRIH_CUTTER_WAIT_S": "2", "STRIH_CUTTER_STEADY_S": "0", "STRIH_CUTTER_TALLY_DIR": str(self.dropins)}
         r = subprocess.run(["bash", str(SCRIPT), *args], env=env, capture_output=True, text=True, timeout=60)
         for unit, ran in self.get()["log"]:
             assert ran != sorted([OBS, ENGINE]), "both ran when %s was started" % unit
@@ -117,8 +118,9 @@ def test_to_vswitcher_and_back(strih):
     assert not list(strih.dropins.iterdir()) and w["tally_restarts"] == 2
 
 
-def test_a_vswitcher_that_does_not_come_up_gives_the_picture_back_to_obs(strih):
-    strih.set(engine_broken=True)
+@pytest.mark.parametrize("fault", ["engine_broken", "engine_restarts"])
+def test_a_vswitcher_that_does_not_come_up_gives_the_picture_back_to_obs(strih, fault):
+    strih.set(**{fault: True})
     r = strih.run("vswitcher")
     assert r.returncode == 1 and "OBS runs again" in r.stderr
     w = strih.get()

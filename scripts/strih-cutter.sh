@@ -9,13 +9,14 @@
 # The picture is gone from the stop of one until the other has started. rc 0 = done and read back; 1 = not done
 # (what runs is said); 4 = the change is done and the lamps did not follow.
 # OBS is switched through obs-rig (issue 1561), which keeps its "off" over a reboot.
-# Seams (tests): STRIH_CUTTER_OBS_URL, STRIH_CUTTER_VS_URL, STRIH_CUTTER_WAIT_S, STRIH_CUTTER_TALLY_DIR; systemctl,
+# Seams (tests): STRIH_CUTTER_OBS_URL, STRIH_CUTTER_VS_URL, STRIH_CUTTER_WAIT_S, STRIH_CUTTER_STEADY_S, STRIH_CUTTER_TALLY_DIR; systemctl,
 # curl and sudo on PATH.
 set -euo pipefail
 
 OBS_URL="${STRIH_CUTTER_OBS_URL:-http://127.0.0.1:8897}"
 VS_URL="${STRIH_CUTTER_VS_URL:-http://127.0.0.1:8780}"
 WAIT_S="${STRIH_CUTTER_WAIT_S:-40}"
+STEADY_S="${STRIH_CUTTER_STEADY_S:-3}"
 TALLY_DIR="${STRIH_CUTTER_TALLY_DIR:-/etc/systemd/system/strih-tally.service.d}"
 OBS=strih-obs.service
 ENGINE=vswitcher-engine.service
@@ -40,7 +41,13 @@ wait_for() {
 }
 gone() { case "$(word "$1")" in inactive | failed) return 0 ;; *) return 1 ;; esac; }
 runs() { [ "$(word "$1")" = active ]; }
-vs_up() { runs "$ENGINE" && curl -fsS -m 3 -o /dev/null "$VS_URL/api/status" 2>/dev/null; }
+# the server answers also while the engine starts again and again, so the engine must stay the same process
+vs_up() {
+  local pid
+  runs "$ENGINE" && curl -fsS -m 3 -o /dev/null "$VS_URL/api/status" 2>/dev/null || return 1
+  pid="$(user show -p MainPID --value "$ENGINE")" && sleep "$STEADY_S" || return 1
+  runs "$ENGINE" && [ "$(user show -p MainPID --value "$ENGINE")" = "$pid" ]
+}
 
 obs_switch() { curl -fsS -m 130 -o /dev/null -X PUT -H 'Content-Type: application/json' -d "{\"state\":\"$1\"}" "$OBS_URL/api/state"; }
 
