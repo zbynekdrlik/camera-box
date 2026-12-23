@@ -180,9 +180,11 @@ hand (25.9.2026). Adding a node is now ONE row; every consumer picks it up. Sinc
   unrelated and unchanged.
 - **lv1 (10.77.7.100) is deliberately absent** (owner ROZHODNUTÉ 25.9.2026: an operational PC, on the
   network temporarily).
-- **The audio grandmaster** is `DANTESYNC_AUDIO_GM_HOST` (default 10.77.7.10, the AIC128-D's static address
-  since 10.12.2026, dcontroller#224; 10.77.7.104 by DHCP from the leader move on 25.9.2026 ~21:07, Audinate 00:1d:c1:08:02:14/15; earlier 10.77.7.106, 00:1d:c1:1a:44:30 — the same clock as video-clock.lan, #1367 comment 5832526338). No DNS name exists
-  for it yet; the address lives in this ONE variable.
+- **The audio grandmaster** is `DANTESYNC_AUDIO_GM_HOST` (10.77.7.16, `stage-rack-snv`, always on, the leader since
+  23.12.2026, dcontroller#334) with `DANTESYNC_AUDIO_GM_STANDBY` (10.77.7.10, the AIC128-D in the FOH PC, which
+  leads when the first is off and always leads the cameras' LAN as video-clock.lan, on the same clock). An audio
+  node carries BOTH in `gm_allowlist`: with one, resolume-snv and the moderators' box ran free when the leader
+  moved. No DNS names; the addresses live only in these two variables.
 - **Python twin:** `scripts/dantesync_fleet.py rows` prints byte-identical rows (parity pinned).
 - **Clock-discipline twin (issue 1372):** `dantesync_fleet.classify_clock_discipline(status)`,
   `clock_discipline_unlocked(status)`, `date_master_micro_capable(status)`,

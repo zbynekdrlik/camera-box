@@ -243,6 +243,18 @@ def venue_gm_host(venue: str) -> str:
     return gm
 
 
+def audio_gm_standby() -> str:
+    """DANTESYNC_AUDIO_GM_STANDBY of scripts/lib/dantesync-fleet.sh; the env var wins, like in bash."""
+    env = os.environ.get("DANTESYNC_AUDIO_GM_STANDBY")
+    if env is not None:
+        return env
+    m = re.search(r'^DANTESYNC_AUDIO_GM_STANDBY="\$\{DANTESYNC_AUDIO_GM_STANDBY-([^}]*)\}"', FLEET_SH.read_text(),
+                  re.MULTILINE)
+    if not m:
+        raise RuntimeError(f"dantesync_fleet: no DANTESYNC_AUDIO_GM_STANDBY default found in {FLEET_SH}")
+    return m.group(1)
+
+
 def role_gm_host(role: str) -> str:
     """The grandmaster HOST a node of ROLE must lock to (the bash dantesync_fleet_role_gm_host)."""
     if role in ("video", "ntp-master"):
@@ -583,12 +595,15 @@ def load_templates(path: Path = TEMPLATES_JSON) -> dict:
 
 def _resolve_tokens(value, role: str = "video"):
     """`@video_gm` = the video grandmaster of ROLE's venue (video-clock.lan for a plain role, the
-    venue's grandmaster for a venue role, issue 1412); `@audio_gm` = the audio grandmaster."""
+    venue's grandmaster for a venue role, issue 1412); `@audio_gm` = the audio grandmaster,
+    `@audio_gm_standby` = the device that leads the audio network when that one is off."""
     if isinstance(value, str):
         if value == "@video_gm":
             return role_gm_host(role if role_venue(role) else "video")
         if value == "@audio_gm":
             return role_gm_host("audio")
+        if value == "@audio_gm_standby":
+            return audio_gm_standby()
         return value
     if isinstance(value, list):
         return [_resolve_tokens(v, role) for v in value]

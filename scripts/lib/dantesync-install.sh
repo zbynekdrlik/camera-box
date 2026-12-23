@@ -80,7 +80,13 @@ dantesync_install_release_url() {
 dantesync_install_config_json() {
   local role="${1:-}" gm="${2:-}" up="${3:-${DANTESYNC_NTP_UPSTREAM:-$DANTESYNC_INSTALL_DEFAULT_NTP_UPSTREAM}}"
   local hostre='^[A-Za-z0-9][A-Za-z0-9.-]*$' ntp_line="" master=false
-  [[ "$gm" =~ $hostre ]] || { echo "dantesync-install: grandmaster '${gm}' is not a host name / address" >&2; return 1; }
+  local one list=""
+  local -a gms=()
+  read -r -a gms <<<"$gm"   # one grandmaster, or the leader and its standby, blank-separated
+  for one in "${gms[@]:-}"; do
+    [[ "$one" =~ $hostre ]] || { echo "dantesync-install: grandmaster '${one}' is not a host name / address" >&2; return 1; }
+    list="${list:+$list,$'\n'}      \"${one}\""
+  done
   case "$role" in
     server)
       [[ "$up" =~ $hostre ]] || { echo "dantesync-install: NTP upstream '${up}' is not a host name / address" >&2; return 1; }
@@ -94,7 +100,7 @@ dantesync_install_config_json() {
   printf '  "http_status": {\n    "enabled": true,\n    "port": 8898\n  },\n'
   [ -z "$ntp_line" ] || printf '%s\n' "$ntp_line"
   printf '  "ntp_server_mode": {\n    "enabled": %s,\n    "max_step_us": 100000,\n    "port": 123,\n    "stratum": 3\n  },\n' "$master"
-  printf '  "system": {\n    "gm_allowlist": [\n      "%s"\n    ],\n    "clock_discipline": "ptp_phase_lock"\n  }\n}\n' "$gm"
+  printf '  "system": {\n    "gm_allowlist": [\n%s\n    ],\n    "clock_discipline": "ptp_phase_lock"\n  }\n}\n' "$list"
 }
 
 # dantesync_install_binary -> install the pinned dantesync binary at DANTESYNC_INSTALL_BIN

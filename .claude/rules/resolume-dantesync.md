@@ -66,7 +66,8 @@ storm the rig boxes + mbc already cured by enabling `phase_slew`.
 
 ## Pinned to the Dante card (dstack#633, 22.12.2026)
 
-`system.interface` = `Dante70` and `gm_allowlist` = `["10.77.7.10"]`, always BOTH: with `video-clock.lan` (the
+`system.interface` = `Dante70` and `gm_allowlist` = `["10.77.7.16", "10.77.7.10"]` (the Dante leader stage-rack-snv
+since 23.12.2026, and the FOH card that leads when it is off), always BOTH settings: with `video-clock.lan` (the
 grandmaster's LAN address) the pinned node refuses the same grandmaster and never locks. Role `audio` in
 `scripts/lib/dantesync-fleet.sh`; as `video` the clock watchdog reads NO_CLOCK `wrong_gm` on a healthy PC.
 
