@@ -1,4 +1,4 @@
-"""issue 1591 -- a production whose sound and picture nobody can measure is said, not passed over.
+"""issue 1591 -- a delay change on air that nobody could measure is said, not passed over.
 
 12.12.2026: every window after 17:21 was unmeasurable (no usable face), the delay was changed wrongly at
 17:31-17:36, and the report kept silent.
@@ -43,43 +43,44 @@ def _replay(rows, production="yes", change_at=None):
     return posts
 
 
-def test_a_production_nobody_can_measure_is_said_once_while_it_runs():
+def test_a_delay_change_nobody_could_measure_is_said_once():
+    posts = _replay(_rows((_clip(0), 30), (BLIND, 100)), change_at=BASE + 40 * 60)
+    said = [p for p in posts if "nedá overiť" in p[1]]
+    assert len(said) == 1, posts
+    minute, text = said[0]
+    assert 64 <= minute < 70  # the change + 4 min to settle + the 20 min window
+    assert f"zmenu oneskorenia z {ar._hm(BASE + 40 * 60)}" in text and "žiadne spoľahlivé meranie" in text
+
+
+def test_a_broadcast_without_a_change_stays_quiet_however_long_nobody_speaks():
+    # songs with no speaking face: 28.10.2026 had more than an hour of them before the first verdict
     posts = _replay(_rows((BLIND, 90)))
-    assert len(posts) == 1, posts
-    minute, text = posts[0]
-    assert minute == 20
-    assert "nedá overiť" in text and "žiadne spoľahlivé meranie" in text and "naposledy" not in text
+    assert len(posts) == 1 and "počas vysielania" in posts[0][1], posts
 
 
-def test_the_last_verified_time_is_named_when_the_measuring_stops():
-    posts = _replay(_rows((_clip(0), 30), (BLIND, 60)))
-    assert len(posts) == 3, posts
-    assert "sedia" in posts[0][1]
-    assert "nedá overiť" in posts[1][1] and f"naposledy overené {ar._hm(BASE + posts[0][0] * 60)}" in posts[1][1]
-    assert posts[1][0] >= 45
-    assert "počas vysielania" in posts[2][1]
+def test_a_change_from_before_the_broadcast_is_not_said():
+    posts = _replay(_rows((BLIND, 90)), change_at=BASE - 60)
+    assert [m for _, m in posts if "nedá overiť" in m] == []
 
 
-def test_a_delay_change_nobody_could_measure_is_said_again():
-    posts = _replay(_rows((_clip(0), 30), (BLIND, 90)), change_at=BASE + 70 * 60)
-    blind = [p for p in posts if "nedá overiť" in p[1]]
-    assert len(blind) == 2, posts
-    assert blind[1][0] >= 90 and "po zmene oneskorenia" in blind[1][1]
-
-
-def test_the_same_verdict_is_said_again_after_a_blind_stretch_and_then_never():
-    posts = _replay(_rows((_clip(0), 30), (BLIND, 40), (_clip(0), 40), (BLIND, 40)))
+def test_the_next_verdict_is_said_even_when_it_is_the_same():
+    posts = _replay(_rows((_clip(0), 30), (BLIND, 60), (_clip(0), 60)), change_at=BASE + 40 * 60)
     live = [m for _, m in posts if "počas vysielania" not in m]
-    assert ["sedia" in live[0], "nedá overiť" in live[1], "znova sa dá merať" in live[2]] == [True] * 3, posts
     assert len(live) == 3, posts
+    assert "sedia" in live[0] and "nedá overiť" in live[1]
+    assert "znova sa dá merať" in live[2] and "sedia" in live[2]
 
 
-def test_a_development_session_and_a_short_one_say_nothing():
-    assert _replay(_rows((BLIND, 90)), production="no") == []
-    assert _replay(_rows((BLIND, 12))) == []
+def test_a_measured_change_says_no_blind():
+    posts = _replay(_rows((_clip(0), 120)), change_at=BASE + 40 * 60)
+    assert [m for _, m in posts if "nedá overiť" in m] == []
 
 
-def test_an_old_state_file_without_the_new_keys_still_works():
-    old = {k: v for k, v in ar.DEFAULT_STATE.items() if not k.startswith("blind")}
-    msgs, st = ar.decide(_rows((BLIND, 30)), old, BASE + 1740, production="yes")
-    assert len(msgs) == 1 and set(ar.DEFAULT_STATE) <= set(st)
+def test_a_development_session_says_nothing():
+    assert _replay(_rows((BLIND, 90)), production="no", change_at=BASE + 10 * 60) == []
+
+
+def test_an_old_state_file_without_the_new_key_still_works():
+    old = {k: v for k, v in ar.DEFAULT_STATE.items() if k != "blind_at"}
+    msgs, st = ar.decide(_rows((BLIND, 60)), old, BASE + 3540, production="yes", knob_since=BASE + 600)
+    assert len(msgs) == 1 and st["blind_at"] == BASE + 3540

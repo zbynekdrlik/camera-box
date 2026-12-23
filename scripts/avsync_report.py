@@ -29,6 +29,9 @@ post and the 1st-clip START post are gone. A session posts at most:
   FIRST VERDICT -- once, the first time the 20-min window holds >= 3 confident clips;
   CHANGE        -- each SEDÍ<->NESEDÍ flip after that, once, and (issue 1591) a still wrong A/V once
                    more after the operator changed the delay, with the new target;
+  BLIND         -- (issue 1591) once per delay change that nobody could measure for WINDOW_S; the next verdict
+                   is then posted even if unchanged. Without a change it stays silent: songs with no speaking
+                   face last longer than that at every service (28.10.2026: over an hour);
   END           -- one summary when the session stops.
 And only a PRODUCTION session posts at all (`production`: the caller's per-pass reading of the
 venue -- SNV = rig EVENT mode, PP = every measured session, since the measurer only gets a clip
@@ -91,6 +94,7 @@ DEFAULT_STATE = {
     "last_measured_epoch": None, # epoch of the last measured row seen (session-end detection)
     "last_verdict": None,        # "SEDI" | "NESEDI" | None -- last DEFINITE window verdict POSTED
     "last_verdict_at": None,     # issue 1591: when it was posted (a later delay change re-posts NESEDI)
+    "blind_at": None,            # issue 1591: when a delay change was last called unverified
     "end_posted": True,          # the END message has been posted for the current/last session
     # Observability only: the max row epoch processed so far. NOT consumed for dedup (idempotency
     # comes entirely from the session state machine above, which re-derives from all fetched rows);
@@ -201,6 +205,13 @@ def _live_sentence(verdict, offsets, knob_input, knob_ms):
     return knob_advice(_median(offsets), knob_input, knob_ms) + note
 
 
+def _blind_message(now, knob_since, clips):
+    """PURE (issue 1591): the delay changed and nobody has measured the result. CLIPS = the usable ones since."""
+    return "📐 A/V {}: zmenu oneskorenia z {} sa nedá overiť, za {} minút {} spoľahlivé meranie " \
+        "(nevidno tvár, ktorá hovorí). Skontroluj zvuk a obraz sám.".format(
+            _hm(now), _hm(knob_since), WINDOW_S // 60, "príliš málo na" if clips else "žiadne")
+
+
 def _end_message(session_rows, knob_since=None):
     """PURE: the end-of-broadcast summary, a fact with no knob advice (nobody is on air any more).
     A delay changed DURING the session leaves only the clips after it."""
@@ -279,6 +290,7 @@ def decide(rows, state, now_epoch, knob_input=None, production="yes", knob_ms=No
         st["production"] = False
         st["last_verdict"] = None
         st["last_verdict_at"] = None
+        st["blind_at"] = None
         st["end_posted"] = False
     st["last_measured_epoch"] = se
 
@@ -305,12 +317,21 @@ def decide(rows, state, now_epoch, knob_input=None, production="yes", knob_ms=No
     verdict, _med = _window_verdict(w_conf)
     again = (verdict == "NESEDI" and knob_since is not None and st["last_verdict_at"] is not None
              and knob_since > st["last_verdict_at"])
-    if verdict is None or (verdict == st["last_verdict"] and not again):
+    if verdict is None:
+        if (knob_since is not None and knob_since > ss and now - knob_since >= KNOB_SETTLE_S + WINDOW_S
+                and (st["blind_at"] is None or knob_since > st["blind_at"])):
+            messages.append(_blind_message(now, knob_since, len(w_conf)))
+            st["blind_at"] = now
+        return messages, st
+    back = st["blind_at"] is not None and st["blind_at"] > (st["last_verdict_at"] or 0)
+    if verdict == st["last_verdict"] and not again and not back:
         return messages, st
     if st["last_verdict"] is None:
         head = " (vysielanie)"
     elif verdict != st["last_verdict"]:
         head = ", verdikt sa zmenil"
+    elif back:
+        head = ", znova sa dá merať"
     else:
         head = ", po zmene oneskorenia to stále nesedí"
     messages.append("📐 A/V overené {}{}: {}".format(
