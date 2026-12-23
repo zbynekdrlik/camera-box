@@ -118,7 +118,7 @@ strih_vswitcher_media_env() {
   fi
   printf '%s\n' "# camera-box issue 1656, written by setup-strih step 16o from the facts of this box" \
     "FOLDER=${VSWITCHER_RECORDINGS}" \
-    "OPTIONS=--dante ${dev% *} --dante-interface ${iface} --dante-slot ${dev#* } --dante-left \"${label} L\" --dante-right \"${label} R\" --dante-state $1/.local/state/vswitcher/dante.state"
+    "OPTIONS=--dante ${dev% *} --dante-interface ${iface} --dante-slot ${dev#* } --dante-left \"${label} L\" --dante-right \"${label} R\" --dante-state $1/.local/state/vswitcher/dante.json"
 }
 
 strih_vswitcher_tray_env() {
