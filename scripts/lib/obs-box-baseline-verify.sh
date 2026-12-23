@@ -149,7 +149,8 @@ obs_box_baseline_gather_snippet() {
         obs_box_background_slice_name obs_box_background_slice_path obs_box_background_dropin_path \
         obs_box_background_run_path obs_box_background_memory_high obs_box_background_slice_text \
         obs_box_background_dropin_text obs_box_background_run_text \
-        obs_box_coredump_size_max obs_box_coredump_dropin_path obs_box_coredump_dropin_text obs_box_coredump_effective
+        obs_box_coredump_size_max obs_box_coredump_dropin_path obs_box_coredump_dropin_text obs_box_coredump_effective \
+        obs_box_updater_gate_check_path obs_box_updater_gate_check_text obs_box_updater_gate_dropin_path obs_box_updater_gate_dropin_text
     # issue 1577: the sha256 the box must carry (dstack's three pinned files, read HERE) + dstack's gather
     nic_standard_expected "$(_nic_standard_root)"
     nic_standard_gather_functions
@@ -307,6 +308,8 @@ echo "swap_fstab=$(grep -cE '^[^#[:space:]]+[[:space:]]+[^[:space:]]+[[:space:]]
 # really use (the cat-config merge; an unreadable merge prints nothing)
 echo "coredump_dropin=$(if cmp -s "$(obs_box_coredump_dropin_path)" <(obs_box_coredump_dropin_text); then echo 1; else echo 0; fi)"
 echo "coredump_effective=$(systemd-analyze cat-config systemd/coredump.conf 2>/dev/null | obs_box_coredump_effective)"
+# issue 1553: no remoteos upgrade while OBS is live -- both files byte-identical to their renderers
+echo "updater_gate=$(if [ -x "$(obs_box_updater_gate_check_path)" ] && cmp -s "$(obs_box_updater_gate_check_path)" <(obs_box_updater_gate_check_text) && cmp -s "$(obs_box_updater_gate_dropin_path)" <(obs_box_updater_gate_dropin_text); then echo 1; else echo 0; fi)"
 echo "gather_done=1"
 GATHER_EOF
 }
@@ -503,6 +506,9 @@ obs_box_baseline_verdict() {
     case "$(_obs_box_f coredump_effective)" in "external,${cd_want},${cd_want}" | "none,${cd_want},${cd_want}")
         [ "$(_obs_box_f coredump_dropin)" = 1 ] && ok=1 ;; esac
     _obs_box_item coredump "$ok" "drop-in=$(_obs_box_f coredump_dropin) effective Storage,ProcessSizeMax,ExternalSizeMax=$(_obs_box_f coredump_effective) (want external,${cd_want},${cd_want}) -- setup obs_box_coredump_bound, or a later drop-in overrides it: systemd-analyze cat-config systemd/coredump.conf (issue 1441)"
+    # updater-gate -- issue 1553: the remoteos updater asks OBS first
+    ok=0; [ "$(_obs_box_f updater_gate)" = 1 ] && ok=1
+    _obs_box_item updater-gate "$ok" "check + drop-in as rendered=$(_obs_box_f updater_gate) -- setup obs_box_updater_gate (issue 1553)"
     # nic-standard -- issue 1577 (dstack#465, owner 20.11.2026: one NIC setting for every project): the pinned
     # standard, checker and setter, the obs-box launcher and the udev add rule installed, AND dstack's own
     # checker exits 0 (every wired NIC, up or down: EEE off, pause rx/tx off, the Realtek entries; an
