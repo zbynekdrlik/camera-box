@@ -12,7 +12,7 @@ The project `zbynekdrlik/autofocus` owns the program, its unit and its tests. ca
 checks it. No autofocus code here.
 
 - **The pin** `scripts/autofocus-release.pin`: tag, commit, the sha256 of the two release assets, and
-  `AUTOFOCUS_CAMERAS`, the cameras that carry it (cam5). Another version or camera = a pin edit.
+  `AUTOFOCUS_CAMERAS`, the cameras that carry it (cam2 since issue 1657, cam5). Another version or camera = a pin edit.
 - **A new release:** move tag + commit + sha256 (`gh release view <tag> -R zbynekdrlik/autofocus --json assets`),
   commit, then `scripts/cambox-autofocus-deploy.sh --apply --box cam5`. It takes the rig lease of the venue's
   cameras and refuses while strih or stream records or streams.

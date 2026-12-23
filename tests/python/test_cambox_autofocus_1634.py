@@ -61,12 +61,13 @@ def _run(tmp_path, box, stage, **fake):
 
 # --- the committed pin ---------------------------------------------------------------------------
 
-def test_the_committed_pin_is_whole_and_names_cam5():
+def test_the_committed_pin_is_whole_and_names_its_cameras():
     assert _lib('autofocus_pin_tag "$1" && autofocus_want_sha "$1"', REPO).returncode == 0
     text = (REPO / "scripts/autofocus-release.pin").read_text()
     assert re.search(r"^AUTOFOCUS_RELEASE_COMMIT=[0-9a-f]{40}$", text, re.M)
-    assert _lib('autofocus_wanted "$1" cam5', REPO).returncode == 0
-    for cam in ("cam1", "cam2", "cam3", "cam4", "cam6", "cam7", "cam", ""):
+    for cam in ("cam2", "cam5"):  # cam2: issue 1657
+        assert _lib('autofocus_wanted "$1" "$2"', REPO, cam).returncode == 0, cam
+    for cam in ("cam1", "cam3", "cam4", "cam6", "cam7", "cam", ""):
         assert _lib('autofocus_wanted "$1" "$2"', REPO, cam).returncode == 1, cam
 
 
