@@ -16,13 +16,14 @@
 #   tray.env     the page's name
 #   /etc/tmpfiles.d/vswitcher-share.conf  /run/vstack/share for the group `video` (the desktop user is in it;
 #                a service that reads the pictures gets SupplementaryGroups=video)
+#   /usr/local/bin/strih-cutter  the change between OBS and vswitcher (scripts/strih-cutter.sh)
 #   <unit>.d/10-camera-box.conf  the cores OBS has (every online CPU without STRIH_HOUSEKEEPING_CPUS); the engine
 #                and the outputs also refuse to start while OBS runs or is switched on (obs-rig, issue 1561). An
 #                `off` of OBS is kept over a reboot, and strih-obs.service refuses to start then: never both.
 # The version before the current one stays on the disk for the way back; older ones are removed.
 #
 # Seams (tests): VSWITCHER_RELEASE_URL, VSWITCHER_PIN_FILE, VSWITCHER_RELEASE_CACHE, STRIH_VSWITCHER_ROOT (a
-# prefix of /etc and /run), OBS_BOX_ONLINE_CPUS, STRIH_DANTE_INPUT_IFACE; systemd-tmpfiles on PATH.
+# prefix of /etc, /usr/local and /run), OBS_BOX_ONLINE_CPUS, STRIH_DANTE_INPUT_IFACE; systemd-tmpfiles on PATH.
 # Tests: tests/python/test_strih_vswitcher_1656.py.
 
 VSWITCHER_RELEASE_REPO_URL="https://github.com/zbynekdrlik/vswitcher/releases/download"
@@ -216,6 +217,8 @@ strih_vswitcher_install() {
     strih_vswitcher_tmpfiles_text "$user" || return 1
   systemd-tmpfiles --create "$fs/etc/tmpfiles.d/vswitcher-share.conf" \
     || { echo "vswitcher: /run/vstack/share could not be made (issue 1656)" >&2; return 1; }
+  install -d "$fs/usr/local/bin" && obs_box_write_if_changed "$fs/usr/local/bin/strih-cutter" 0755 "$(id -un):$(id -gn)" vswitcher \
+    < "${root%/}/scripts/strih-cutter.sh" || return 1
   echo "  vswitcher ${tag} is installed; its units are not enabled and not started here"
 }
 
@@ -243,7 +246,8 @@ strih_vswitcher_grade_rows() {
     t="$("strih_vswitcher_${f}_env" "$home" 2>/dev/null)" || t=""
     [ -n "$t" ] && [ "$(cat "$home/.config/vswitcher/$f.env" 2>/dev/null)" = "$t" ] || bad="$bad $f.env"
   done
-  if [ -z "$bad" ]; then echo "OK|(vswitcher-config) the units, their drop-ins and the three .env files are as the facts say"
+  cmp -s "$fs/usr/local/bin/strih-cutter" "${root%/}/scripts/strih-cutter.sh" || bad="$bad strih-cutter"
+  if [ -z "$bad" ]; then echo "OK|(vswitcher-config) the units, their drop-ins, strih-cutter and the three .env files are as the facts say"
   else echo "FAIL|(vswitcher-config) not as the facts say:${bad} -- re-run setup-strih.sh step 16o"; fi
   got="$(stat -c '%U:%G %a' "$fs/run/vstack/share" 2>/dev/null || true)"
   if [ "$got" = "${user}:${VSWITCHER_SHARE_GROUP} 750" ]; then echo "OK|(vswitcher-share) /run/vstack/share is ${got}"

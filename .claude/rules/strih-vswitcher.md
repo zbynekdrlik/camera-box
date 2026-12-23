@@ -1,6 +1,7 @@
 ---
 paths:
   - "scripts/lib/strih-vswitcher.sh"
+  - "scripts/strih-cutter.sh"
   - "scripts/vswitcher-release.pin"
   - "scripts/mediabox-services/vswitcher.env"
   - "tests/python/test_strih_vswitcher_1656.py"
@@ -13,8 +14,9 @@ installs, verify-strih item 51 grades, nothing is enabled or started.
 
 - **OBS and vswitcher never run together**: both take the camera ports, the connector and the program's target.
   The engine and the outputs refuse to start while OBS runs or is switched on, and OBS refuses while it is
-  switched off (`PUT /api/state` at `:8899`, kept over a reboot). So switch OBS off there, never with a bare
-  `systemctl stop`.
+  switched off (`PUT /api/state` at `:8899`, kept over a reboot). The change is one
+  command on the strih, `strih-cutter obs|vswitcher|status`, never a bare `systemctl stop`: it goes back to OBS when
+  vswitcher does not come up, and turns the camera lamps (`strih-tally`) over.
 - **The options come from the facts OBS uses.** A new camera or port is changed there, not in `engine.env`; the
   next setup run overwrites the file. vswitcher's own settings live in `~/.local/state/vswitcher`, which no
   script of ours touches.
