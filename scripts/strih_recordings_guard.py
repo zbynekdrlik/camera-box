@@ -8,6 +8,8 @@ cannot do safely in bash. Run by that script only.
                                           only until DEADLINE (whole seconds of the boot clock)
   obs-state                               what the local OBS does: idle | recording | streaming | replay-buffer
   obs-record-dir DIR                      0 only when the running OBS records into exactly DIR
+  vs-state                                what the vswitcher here does: idle | recording | off (it does not run)
+  vs-record-dir DIR                       0 only when the running vswitcher records into exactly DIR
   import-check                            the OBS client can be imported here (nothing is connected)
 
 Exit: 0 free / deleted / answered, 3 a file is open or the deadline has passed, 1 not proven (nothing
@@ -38,14 +40,18 @@ it lasts longer than the lease-break time, a process that opened the file meanwh
 """
 import errno
 import fcntl
+import json
 import os
 import re
 import signal
 import stat
 import sys
 import time
+import urllib.request
 
 OBS_PORT = 4455           # the no-auth server setup-strih step 7 seeds, as every on-box tool dials it
+VS_URL = "http://127.0.0.1:8780/api/v1/state"   # vswitcher, issue 1656
+VS_RECORDER = "vswitcher-media"                # its part that writes the recordings
 REQUEST_TIMEOUT_S = 5
 MAX_TURN_S = 30           # = SRK_MAX_TURN_S of the script: no deadline may be further ahead than this
 
@@ -194,10 +200,10 @@ def delete(path, name, ident, size, mtime, deadline):
         os.close(dirfd)
 
 
-def _flag(data, key, default=None):
+def _flag(data, key, default=None, who="OBS"):
     v = data.get(key, default) if isinstance(data, dict) else None
     if not isinstance(v, bool):
-        raise Unproven("OBS answered %s=%r, not true or false" % (key, v))
+        raise Unproven("%s answered %s=%r, not true or false" % (who, key, v))
     return v
 
 
@@ -256,6 +262,52 @@ def obs_record_dir(want, port=OBS_PORT):
         raise Unproven("the running OBS records into %r, the profile says %r" % (live, want))
 
 
+def _vs_recorders(proc="/proc"):
+    """-> the command line of every running recorder of vswitcher, of any user."""
+    found = []
+    for pid in os.listdir(proc):
+        if not pid.isdigit():
+            continue
+        try:
+            with open(os.path.join(proc, pid, "comm"), "rb") as f:
+                if f.read().strip() != VS_RECORDER.encode():
+                    continue
+            with open(os.path.join(proc, pid, "cmdline"), "rb") as f:
+                found.append(os.fsdecode(f.read()).split("\0")[:-1])
+        except (FileNotFoundError, ProcessLookupError):
+            continue                             # it ended meanwhile
+        except OSError as e:
+            raise Unproven("process %s cannot be read: %s" % (pid, e)) from e
+    return found
+
+
+def vs_state(url=VS_URL, proc="/proc"):
+    """idle | recording | off. "off" is said only when no recorder of vswitcher runs."""
+    n = len(_vs_recorders(proc))
+    if n == 0:
+        return "off"
+    if n > 1:
+        raise Unproven("%d recorders of vswitcher run, and only one can answer" % n)
+    try:
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        with opener.open(url, timeout=REQUEST_TIMEOUT_S) as r:
+            state = json.load(r)
+    except (OSError, ValueError) as e:
+        raise Unproven("vswitcher cannot be read at %s: %s" % (url, e)) from e
+    cameras = state.get("cameraRecordings") if isinstance(state, dict) else None
+    if not isinstance(cameras, dict):
+        raise Unproven("vswitcher answered no list of the cameras that are recorded")
+    active = [_flag(r, "active", who="vswitcher") for r in (state.get("recording"), *cameras.values())]
+    return "recording" if any(active) else "idle"
+
+
+def vs_record_dir(want, proc="/proc"):
+    """Unproven unless the one recorder of vswitcher was started with the folder WANT, its last argument."""
+    dirs = [c[-1] if len(c) > 1 else "" for c in _vs_recorders(proc)]
+    if len(dirs) != 1 or not want or dirs[0].rstrip("/") != want:
+        raise Unproven("the running vswitcher records into %r, the profile says %r" % (dirs, want))
+
+
 def main(argv):
     try:
         if len(argv) == 2 and argv[0] == "open-check":
@@ -267,6 +319,11 @@ def main(argv):
             print(obs_state())
         elif len(argv) == 2 and argv[0] == "obs-record-dir":
             obs_record_dir(argv[1])
+            print("same")
+        elif argv == ["vs-state"]:
+            print(vs_state())
+        elif len(argv) == 2 and argv[0] == "vs-record-dir":
+            vs_record_dir(argv[1])
             print("same")
         elif argv == ["import-check"]:
             _client()

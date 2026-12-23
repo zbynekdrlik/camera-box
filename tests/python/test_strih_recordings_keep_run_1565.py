@@ -50,6 +50,8 @@ srk_home() { printf '%s\n' "$T_ROOT/home"; }
 srk_obs_count() { printf '1\n'; }
 srk_obs_ws() { echo ws >> "$T_ROOT/ws.log"; printf 'idle\n'; }
 srk_obs_dir() { [ "$1" = "$T_ROOT/_REC" ]; }
+srk_vs() { printf 'off\n'; }
+srk_vs_dir() { [ "$1" = "$T_ROOT/_REC" ]; }
 eval "$T_HOOK"
 srk_main "$@"
 '''
@@ -266,6 +268,10 @@ STOPS = {
     "ws-odd": ("srk_obs_ws() { echo 'idle?'; }", 1, "cannot be read"),
     "ws-idle-but-failed": ("srk_obs_ws() { echo idle; return 1; }", 1, "cannot be read"),
     "obs-off": ("srk_obs_count() { echo 0; }", 3, "OBS is not running"),
+    "vs-recording": ("srk_obs_count() { echo 0; }; srk_vs() { echo recording; }", 3, "vswitcher is recording"),
+    "vs-unreadable": ("srk_obs_count() { echo 0; }; srk_vs() { echo idle; return 1; }", 1, "vswitcher cannot be read"),
+    "vs-odd": ("srk_obs_count() { echo 0; }; srk_vs() { :; }", 1, "vswitcher cannot be read"),
+    "vs-dir-differs": ("srk_obs_count() { echo 0; }; srk_vs() { echo idle; }; srk_vs_dir() { return 1; }", 1, "vswitcher records into"),
     "two-obs": ("srk_obs_count() { echo 2; }", 1, "2 OBS processes"),
     "obs-count-unreadable": ("srk_obs_count() { return 1; }", 1, "OBS processes"),
     "obs-count-odd": ("srk_obs_count() { echo 1x; }", 1, "OBS processes"),
@@ -281,6 +287,13 @@ STOPS = {
     "home-unreadable": ("srk_home() { return 1; }", 1, "home"),
     "listing-failed": ("find() { printf 'f 1:1 5 5.0000000000 x\\0'; return 1; }", 1, "list"),
 }
+
+
+def test_with_no_obs_an_idle_vswitcher_answers_and_obs_is_never_asked(box):
+    """issue 1656: a strih that vswitcher cuts keeps its two services too."""
+    r = box.run("--execute", hook="srk_obs_count() { echo 0; }; srk_vs() { echo idle; }; srk_obs_dir() { return 1; }")
+    assert r.returncode == 0, (r.stdout, r.stderr)
+    assert box.left() == KEPT and box.ws_reads() == 0
 
 
 @pytest.mark.parametrize("name", sorted(STOPS))
@@ -331,6 +344,7 @@ def test_the_margin_covers_every_guard_call_of_one_turn_and_the_services_time_li
     v = {k: int(re.search(r"^%s=(\d+)" % k, text, re.M).group(1))
          for k in ("SRK_WINDOW_MARGIN_S", "SRK_GUARD_TIMEOUT_S", "SRK_GUARD_KILL_S")}
     calls = len(re.findall(r"\{ srk_guard [a-z]", text))
+    calls -= 2                                     # issue 1656: vs-state and vs-record-dir only instead of the two of OBS
     assert calls == 4                              # obs-state, obs-record-dir, open-check, delete
     assert v["SRK_WINDOW_MARGIN_S"] >= 2 * calls * (v["SRK_GUARD_TIMEOUT_S"] + v["SRK_GUARD_KILL_S"])
     unit = (REPO / "systemd" / "strih-recordings-keep.service.in").read_text()

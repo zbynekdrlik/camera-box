@@ -711,3 +711,79 @@ def test_the_command_line_dials_only_the_local_box_without_a_password():
     assert "environ" not in text and "getenv" not in text
     assert '"127.0.0.1"' in text and "OBS_PORT = 4455" in text
     assert text.count("_conn(") == 1 and "password" not in text.split("_conn(")[1].splitlines()[0]
+
+
+# --- vswitcher (issue 1656) --------------------------------------------------------------------------------
+
+REC_OFF = {"active": False}
+
+
+def _proc(root, *cmds):
+    """A /proc with one shell and these recorders of vswitcher."""
+    for pid, (comm, argv) in enumerate([("bash", ["bash"]), *(("vswitcher-media", c) for c in cmds)], 100):
+        d = root / "proc" / str(pid)
+        d.mkdir(parents=True)
+        (d / "comm").write_text(comm + "\n")
+        (d / "cmdline").write_text("".join(a + "\0" for a in argv))
+    (root / "proc" / "uptime").write_text("1 1")
+    return str(root / "proc")
+
+
+def _vs(root, body, status=200, recorders=(["vswitcher-media", "/srv/_REC"],)):
+    import http.server
+
+    class H(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(status)
+            self.end_headers()
+            self.wfile.write(body if isinstance(body, bytes) else json.dumps(body).encode())
+
+        def log_message(self, *a):
+            pass
+
+    srv = http.server.HTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        return _module().vs_state("http://127.0.0.1:%d/" % srv.server_port, _proc(root, *recorders))
+    finally:
+        srv.shutdown()
+        srv.server_close()
+
+
+@pytest.mark.parametrize("program,cameras,want", [
+    (REC_OFF, {}, "idle"), (REC_OFF, {"cam2": REC_OFF}, "idle"), ({"active": True}, {}, "recording"),
+    (REC_OFF, {"cam2": REC_OFF, "cam3": {"active": True}}, "recording")])
+def test_vswitcher_is_idle_only_when_neither_the_program_nor_a_camera_is_recorded(tmp_path, program, cameras, want):
+    assert _vs(tmp_path, {"recording": program, "cameraRecordings": cameras}) == want
+
+
+@pytest.mark.parametrize("body,status", [
+    (b"", 200), (b"<html>", 200), ([], 200), ({}, 200), ({"recording": REC_OFF}, 200), ({"cameraRecordings": {}}, 200),
+    ({"recording": {}, "cameraRecordings": {}}, 200), ({"recording": REC_OFF, "cameraRecordings": {"cam2": {}}}, 200),
+    ({"recording": {"active": 0}, "cameraRecordings": {}}, 200),
+    ({"recording": REC_OFF, "cameraRecordings": {}}, 503)])
+def test_an_unclear_answer_of_vswitcher_is_never_idle(tmp_path, body, status):
+    with pytest.raises(Exception) as e:
+        _vs(tmp_path, body, status)
+    assert type(e.value).__name__ == "Unproven"
+
+
+def test_a_vswitcher_that_does_not_run_is_off_and_two_recorders_prove_nothing(tmp_path):
+    guard = _module()
+    assert guard.vs_state("http://127.0.0.1:1/", _proc(tmp_path / "none")) == "off"
+    two = _proc(tmp_path / "two", ["m", "/srv/_REC"], ["m", "/srv/_REC"])
+    for call in (lambda: guard.vs_state("http://127.0.0.1:1/", two), lambda: guard.vs_record_dir("/srv/_REC", two)):
+        with pytest.raises(guard.Unproven):
+            call()
+
+
+@pytest.mark.parametrize("argv,same", [
+    (["m", "--dante", "x", "/srv/_REC"], True), (["m", "/srv/_REC/"], True), (["m", "/srv/other"], False),
+    (["m"], False), (["m", "/srv/_REC", "--x"], False)])
+def test_the_folder_is_the_one_the_running_recorder_was_started_with(tmp_path, argv, same):
+    guard, proc = _module(), _proc(tmp_path, argv)
+    if same:
+        guard.vs_record_dir("/srv/_REC", proc)
+    else:
+        with pytest.raises(guard.Unproven):
+            guard.vs_record_dir("/srv/_REC", proc)

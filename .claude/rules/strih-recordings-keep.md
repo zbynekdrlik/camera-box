@@ -145,6 +145,9 @@ reading decides the turn's plan and its checks. In order:
    up" and for a real error.) The client is the house one (`obs_phase2._conn` / `_rpc`) on the no-auth
    `127.0.0.1:4455` server of setup step 7, so there is no password anywhere.
 6. The running OBS records into this directory (`GetRecordDirectory`).
+   With no OBS process the running vswitcher answers for 5 and 6 (issue 1656): `/api/v1/state` says `active` false
+   for the program and every camera, and its one `vswitcher-media` was started with this directory. Neither runs:
+   held, as with OBS off.
 7. No process has any file in the directory open.
 
 The guard then deletes that one file while it holds the file's lease. One run at a time holds a lock on
