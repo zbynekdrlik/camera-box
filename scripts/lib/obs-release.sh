@@ -86,6 +86,19 @@ obs_pin_tag_of_text() {
 
 _obs_release_sha() { sha256sum "$1" 2>/dev/null | cut -d' ' -f1; }
 
+# _obs_release_prune ROOT CACHE TAG -> after a new asset: keep the three newest releases of CACHE, TAG and the tags the
+# pin names; remove the others (0.5 GB each, GitHub has them). Only real folders named vX.Y.Z (issue 1599).
+_obs_release_prune() {
+  local root="$1" cache="$2" keep d n
+  keep=" $3 $(_obs_pin_field "$root" OBS_RELEASE_TAG) $(_obs_pin_field "$root" OBS_RELEASE_WINDOWS_TAG) "
+  while IFS= read -r n; do
+    d="${cache}/${n}"
+    case "$keep" in *" ${n} "*) continue ;; esac
+    rm -rf -- "$d" || return 1
+    echo "obs-release: removed the old ${d}" >&2
+  done < <(find "$cache" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' | { grep -E '^v[0123456789]+\.[0123456789]+\.[0123456789]+$' || true; } | sort -rV | tail -n +4)
+}
+
 # _obs_release_get ROOT ASSET WANT_SHA SIDE [TAG] -> prints the cached path of ASSET, proved against WANT_SHA
 # (and, SIDE=1, the release's own <asset>.sha256). An asset already cached with the pinned bytes needs no
 # network. rc 1 + a named line otherwise; nothing unproved stays at that path.
@@ -113,6 +126,7 @@ _obs_release_get() {
     return 1
   fi
   mv -f "$part" "$file" || { rm -f "$part"; echo "obs-release: cannot keep ${file}" >&2; return 1; }
+  _obs_release_prune "$root" "${dir%/*}" "$tag" || echo "obs-release: old releases in ${dir%/*} could not be removed" >&2
   printf '%s\n' "$file"
 }
 
