@@ -1682,6 +1682,11 @@ if ! declare -F strih_recordings_keep_install >/dev/null; then
   # shellcheck source=scripts/lib/strih-recordings-keep.sh
   . "$(dirname "${BASH_SOURCE[0]}")/strih-recordings-keep.sh"
 fi
+# --- issue 1656: vswitcher, installed and not started (setup step 16o + verify item 51) ------------------
+if ! declare -F strih_vswitcher_install >/dev/null; then
+  # shellcheck source=scripts/lib/strih-vswitcher.sh
+  . "$(dirname "${BASH_SOURCE[0]}")/strih-vswitcher.sh"
+fi
 
 # --- issue 1357: strih-snv as the OBS-box appliance (the shared baseline's per-box facts) ------------
 # setup-strih.sh now runs the SAME appliance baseline as imag (scripts/lib/obs-box-baseline.sh: plain

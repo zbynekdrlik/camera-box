@@ -194,6 +194,8 @@ const FACT_KEYS: &[&str] = &[
     "STRIH_JXS_CAMERA_SENDER_BIND",
     // issue 1424 (owner 17.12.2026): the operator monitor's connector X keeps connected (strih-pp DP-2).
     "STRIH_X_OPERATOR_OUTPUT",
+    // issue 1656: the name of vswitcher's page = vswitcher is installed here (none = not).
+    "STRIH_VSWITCHER_HOST",
 ];
 
 // ---------------------------------------------------------------------------------------------
@@ -267,7 +269,7 @@ fn loader_loads_strih_lx_facts() {
         "STRIH_PROGRAM_VBAN_SENDER=none",
         // issue 1485: the hub's Dante device + the OBS device; issue 1519: no RX range (the fixed slot blocks).
         // issue 1570 (SNV line, dcontroller#169): the OBS device carries the venue, `strih-snv-obs`.
-        "STRIH_DANTE_DEVICES=strih-snv-intercom=4441:8801:4456 strih-snv-obs=4440:8800:4455",
+        "STRIH_DANTE_DEVICES=strih-snv-intercom=4441:8801:4456 strih-snv-obs=4440:8800:4455 strih-snv-vswitcher=4442:8802:4457",
         "STRIH_PROGRAM_SENDER=none",
         "STRIH_VENUE=snv",
         "STRIH_CAMERA_DEV1_NET=direct",

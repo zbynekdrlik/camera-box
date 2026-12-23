@@ -109,6 +109,8 @@ obs-release/
 dstack-release/
 # issue 1599: the pinned tally release assets (scripts/lib/tally-release.sh)
 tally-release/
+# issue 1656: the pinned vswitcher archive (scripts/lib/strih-vswitcher.sh)
+vswitcher-release/
 
 # issue 1417 -- the tally ESP firmware WiFi credentials; the firmware moved to zbynekdrlik/tally (issue
 # 1599), a leftover secrets.h of an old build stays ignored here

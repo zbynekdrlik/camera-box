@@ -57,7 +57,7 @@ STRIH_VLAN_IF = "enp7s0.70"
 STRIH_LEG_ADDR = "10.77.7.202"          # strih-snv's VBAN rollback /32 (its Dante leg is DHCP, issue 1553)
 DANTE_SUBNET = fk.DANTE_SUBNET          # issue 1553: every Dante leg's fact
 # issue 1519: no RX range (the fixed slot blocks), and no VBAN on a Dante leg
-STRIH_DEVICES = "strih-snv-intercom=4441:8801:4456 strih-snv-obs=4440:8800:4455"
+STRIH_DEVICES = "strih-snv-intercom=4441:8801:4456 strih-snv-obs=4440:8800:4455 strih-snv-vswitcher=4442:8802:4457"
 STRIH_SENDER = "none"
 # the two-port sender of the VBAN era (owner 23.10.2026: Ableton-FOH feeds the hub 6980 + the OBS 6981)
 FOH_SENDER = "10.77.7.30:6980,6981"
