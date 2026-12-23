@@ -122,6 +122,21 @@ def test_a_relock_of_the_program_input_fails(tmp_path):
     assert v["verdict"] == "FAIL" and "relocks +1" in v["stages"]["program_input"]["detail"], v
 
 
+NDI_OUT = ("{t}: [distroav] genlock-ndi-output audit 'stream': offered={o} sent={o} dropped={d} send_wait_ms=966.880 "
+           "max_send_wait_ms=4.139 audio_sent=178082 audio_send_max_ms=0.740 audio_gap_max_ms=28.7 connections=1 (#874)\n")
+
+
+def test_the_ndi_outputs_own_count_reaches_the_verdict_1553(tmp_path):
+    _session(tmp_path, 0, 600)
+    _write_log(tmp_path, [NDI_OUT.format(t=_ts(s), o=9000 + s * 30, d=0 if s < 500 else 2) for s in range(300, 600, 5)])
+    c, _ = _collector(tmp_path, _epoch("08:10:00"))
+    c.sample()
+    p = c.payload()
+    assert set(p["ndi_output"]) == {"stream"} and p["ndi_output"]["stream"][-1]["connections"] == 1
+    assert p["verdict"]["verdict"] == "FAIL", p["verdict"]
+    assert "'stream' dropped +2" in p["verdict"]["stages"]["ndi_output"]["detail"]
+
+
 def test_only_new_lines_are_read_and_the_window_slides(tmp_path):
     _session(tmp_path, 0, 600, lagged_at=100)
     c, clock = _collector(tmp_path, _epoch("08:10:00"))

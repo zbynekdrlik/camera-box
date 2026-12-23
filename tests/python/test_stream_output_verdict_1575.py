@@ -226,6 +226,47 @@ def test_a_stream_that_only_starts_in_the_window_is_not_a_reconnect():
     assert _grade(p)["stages"]["restreamer"]["status"] == "ok"
 
 
+def _ndi(n=60, dropped=0, connections=1, **kw):
+    return {"stream": _series(n, 5, offered=lambda i: 9000 + 150 * i, sent=lambda i: 9000 + 150 * i,
+                              dropped=dropped, connections=connections, **kw)}
+
+
+def test_a_received_ndi_output_without_a_drop_is_ok_1553():
+    p = _clean()
+    p["ndi_output"] = _ndi(dropped=5)  # an old count alone is no fault
+    v = _grade(p)
+    assert v["verdict"] == "PASS" and v["stages"]["ndi_output"]["status"] == "ok", v
+    assert "1 receiver" in v["stages"]["ndi_output"]["detail"]
+
+
+def test_a_dropped_frame_of_the_ndi_output_fails_1553():
+    p = _clean()
+    p["ndi_output"] = _ndi(dropped=lambda i: 0 if i < 40 else 3)
+    v = _grade(p)
+    assert v["verdict"] == "FAIL" and "'stream' dropped +3" in v["stages"]["ndi_output"]["detail"], v
+
+
+def test_an_ndi_output_nobody_receives_or_none_at_all_is_idle_1553():
+    p = _clean()
+    assert _grade(p)["stages"]["ndi_output"]["status"] == "idle"
+    p["ndi_output"] = _ndi(connections=0)
+    v = _grade(p)
+    assert v["verdict"] == "PASS" and v["stages"]["ndi_output"]["status"] == "idle", v
+
+
+def test_a_received_ndi_output_that_goes_quiet_is_never_a_pass_1553():
+    p = _clean()
+    p["ndi_output"] = {"stream": [r for r in _ndi()["stream"] if r["t"] < NOW - 60]}
+    v = _grade(p)
+    assert v["verdict"] == "UNKNOWN" and "silent for 65 s" in v["stages"]["ndi_output"]["detail"], v
+
+
+def test_an_ndi_output_that_is_offered_no_frames_is_unknown_1553():
+    p = _clean()
+    p["ndi_output"] = {"stream": _series(60, 5, offered=9000, sent=9000, dropped=0, connections=1)}
+    assert _grade(p)["stages"]["ndi_output"]["status"] == "unknown"
+
+
 def test_an_unread_restreamer_is_unknown():
     p = _clean()
     p["restreamer"] = _series(3, 10, ok=False, error="connection refused")
