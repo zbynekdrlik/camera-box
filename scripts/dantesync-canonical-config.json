@@ -13,7 +13,7 @@
     "Value tokens: '@video_gm' = the video grandmaster of the role's venue: the rig grandmaster name",
     "(scripts/lib/rig-grandmaster.sh, video-clock.lan) for video/ntp-master, the venue's grandmaster",
     "(STRIH_DANTE_GM of its NTP-master strih fact file, issue 1412) for video-<venue>/ntp-master-<venue>;",
-    "'@audio_gm' = DANTESYNC_AUDIO_GM_HOST (scripts/lib/dantesync-fleet.sh).",
+    "'@audio_gm' = DANTESYNC_AUDIO_GM_HOST, '@audio_gm_standby' = DANTESYNC_AUDIO_GM_STANDBY (scripts/lib/dantesync-fleet.sh).",
     "Venue roles (issue 1412): video-pp / ntp-master-pp = the Poprad venue, the home-venue policy with",
     "the PP grandmaster; a PP client's NTP upstream is the PP NTP master strih-pp.lan.",
     "{\"$optional\": V} = the key may be absent, but when present it must equal V (the camboxes pass",
@@ -33,7 +33,7 @@
       "http_status": {"enabled": true, "port": 8898},
       "ntp_server": "strih.lan",
       "ntp_server_mode": {"enabled": false, "max_step_us": 100000, "port": 123, "stratum": 3},
-      "system": {"gm_allowlist": ["@audio_gm"], "interface": {"$ignore": true}, "clock_discipline": {"$optional": "ptp_phase_lock"},
+      "system": {"gm_allowlist": ["@audio_gm", "@audio_gm_standby"], "interface": {"$ignore": true}, "clock_discipline": {"$optional": "ptp_phase_lock"},
                  "phase_slew": {"$ignore": true}}
     },
     "ntp-master": {

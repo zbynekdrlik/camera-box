@@ -219,10 +219,12 @@ if [ "$_md_mode" = apply ]; then
     fail "$_md_name still carries dantesync (the pre-1.25 name): retire it first (dantesync-fleet-upgrade.sh) -- nothing was written"
   fi
   if [ -L "$_md_unit" ]; then fail "$_md_unit is a symlink (masked by an operator?) -- nothing was written"; fi
-  if ! [[ "$_md_gm" =~ ^[0123456789]+\.[0123456789]+\.[0123456789]+\.[0123456789]+$ ]]; then
-    [ -n "$(getent ahostsv4 "$_md_gm" 2>/dev/null || true)" ] \
-      || fail "$_md_name cannot resolve the PTP grandmaster $_md_gm -- nothing was written"
-  fi
+  local one
+  for one in $_md_gm; do   # the leader, and its standby on the audio network
+    [[ "$one" =~ ^[0123456789]+\.[0123456789]+\.[0123456789]+\.[0123456789]+$ ]] && continue
+    [ -n "$(getent ahostsv4 "$one" 2>/dev/null || true)" ] \
+      || fail "$_md_name cannot resolve the PTP grandmaster $one -- nothing was written"
+  done
   _md_rel="$(os_release_codename "$(cat /etc/os-release 2>/dev/null || true)" || true)"
   _md_meta="$(appliance_release_value "$_md_rel" time_daemon_meta)" \
     || fail "$_md_name runs Ubuntu '${_md_rel:-<unknown>}', not a release the rig knows ($(appliance_releases)) -- nothing was written"
