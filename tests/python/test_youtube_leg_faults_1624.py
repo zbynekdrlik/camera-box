@@ -59,16 +59,35 @@ def _verdict(tiles, faults):
 
 
 def test_clean_tiles_pass_and_name_the_windows_around_each_death():
-    v, reasons = _verdict(_tiles(), [("primary", T0 + 90), ("backup", T0 + 190)])
+    v, reasons = _verdict(_tiles(), [("primary", T0 + 170), ("backup", T0 + 270)])
     assert reasons == [] and v["criteria"]["dupskip"] == "PASS"
     assert [(f["ingest"], len(f["tiles"]), f["dup"], f["skip"]) for f in v["faults"]] == \
-        [("primary", 2, 0, 0), ("backup", 2, 0, 0)]
+        [("primary", 2, 0, 0), ("backup", 1, 0, 0)]
+
+
+def test_a_death_is_looked_for_in_the_pictures_that_were_being_sent():
+    """Run 51225949066 (23.12.2026): the backup died at 04:34:22.96; the VOD jumped at the pictures captured at
+    04:32:17 to 04:32:20, because restreamer sends about 125 s behind the capture. The verdict named t06/t07."""
+    cut = 1798000462.964
+    tiles = [{"name": n, "start_utc": a, "end_utc": b, "dupskip": dict(CLEAN, **({"dup": 11, "skip": 11} if n == "t02" else {}))}
+             for n, a, b in (("t01", 1798000270.096, 1798000315.453), ("t02", 1798000315.453, 1798000345.646),
+                             ("t03", 1798000345.646, 1798000375.818), ("t04", 1798000375.818, 1798000496.783))]
+    v, reasons = _verdict(tiles, [("backup", cut)])
+    assert "t02" in v["faults"][0]["tiles"] and (v["faults"][0]["dup"], v["faults"][0]["skip"]) == (11, 11)
+    assert any("backup" in x and "11 skip" in x for x in reasons), reasons
+
+
+def test_a_death_whose_pictures_lie_before_the_recording_is_not_judged():
+    """The same run's primary: cut 98 s into the recording, its pictures lay 28 s before it, reported as 0 / 0."""
+    v, reasons = _verdict(_tiles(), [("primary", T0 + 98)])
+    assert v["criteria"]["dupskip"] == "UNKNOWN" and v["faults"][0]["dup"] is None, v
+    assert any("primary" in x and "outside the judged recording" in x for x in reasons), reasons
 
 
 def test_a_loss_after_a_death_fails_and_names_the_ingest():
     tiles = _tiles()
-    hit = tiles[ylt.around(tiles, T0 + 190)[1]]["name"]
-    v, reasons = _verdict(_tiles(hit, skip=3), [("backup", T0 + 190)])
+    hit = tiles[ylt.around(tiles, T0 + 270)[0]]["name"]
+    v, reasons = _verdict(_tiles(hit, skip=3), [("backup", T0 + 270)])
     assert v["overall"] == "FAIL" and v["criteria"]["dupskip"] == "FAIL"
     assert v["faults"][0]["skip"] == 3 and any("backup" in r and "3 skip" in r for r in reasons)
 
@@ -212,4 +231,12 @@ def test_the_rig_test_asks_for_both_deaths_by_default(tmp_path):
             f"youtube_leg_start {REPO}/scripts strih stream newlevel pw {out}; sleep 1; "
             f"tr '\\0' ' ' </proc/$(cat {out}/youtube-leg/watch.pid)/cmdline; _youtube_leg_watch_end {out}/youtube-leg")
     r = subprocess.run(["bash", "-c", prog], capture_output=True, text=True, env=fk.env, timeout=60)
-    assert "--faults primary:90,backup:190" in r.stdout, r.stdout + r.stderr
+    assert "--faults primary:170,backup:270" in r.stdout, r.stdout + r.stderr
+
+
+@pytest.mark.parametrize("late", (0, 12))
+def test_the_default_plan_hits_pictures_inside_a_300_s_recording(late):
+    plan = ylt.parse_plan("primary:170,backup:270")
+    v, reasons = _verdict(_tiles(), [(i, T0 + at + late) for i, at in plan])
+    assert reasons == [] and all(f["tiles"] for f in v["faults"])
+    assert not set(v["faults"][0]["tiles"]) & set(v["faults"][1]["tiles"])
