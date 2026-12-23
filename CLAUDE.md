@@ -64,7 +64,7 @@ Rules:
 - Camera box: capture → capture-phase-tracker.md, capture-selfheal-action-sequence.md, camera-test-settings.md, cambox-autofocus.md, grabber-stuck-selfheal.md, leg-health-frame-loss.md, splitter-port-health-watchdog.md, optical-chain-health-watchdog.md, optical-head-end-preflight.md
 - Camera box: sending → jxs-link.md, genlock-emit-gate-pacing.md, emit-gate-skip-triage.md, cambox-egress-pacing.md, ndi-send-stagger.md, cambox-video-stats.md, cambox-tick-decodability.md
 - Camera box: system → ro-window.md, provisioning-scripts.md, realtime-isolation.md, cambox-remote-logging.md, camera-box-deadman.md, cambox-parallel-restore.md, udev-device-ownership.md, cameraman-preview-source.md, vdisplay-install.md, mediabox-status.md, mediabox-helpers.md
-- Intercom, shading, tally → cambox-intercom-service.md, bkshading.md, strih-tally.md, strih-https.md
+- Intercom, shading, tally, vswitcher → cambox-intercom-service.md, bkshading.md, strih-tally.md, strih-https.md, strih-vswitcher.md
 - cam2 test picture → cam2-painter-lifecycle.md, painter-pacing-attribution.md, mv-reverify-escalate.md, presenter-drm-selection.md, fb0-blank-on-teardown.md, burn-target-enumeration.md, burn-hold-uniqueness.md, burn-region-recovery.md, obs-burn-reconcile-watchdog.md
 - Clock → dantesync-fleet.md, dantesync-fleet-upgrade.md, dantesync-clock-offset-gate.md, dantesync-clock-alert-watchdog.md, dantesync-version-reading.md, dsync-rename.md, resolume-dantesync.md, nic-swap-timesync-recovery.md, dscp-nft-provisioning.md
 - Network → netcfg-rules.md, nic-standard.md, network-reach-watchdog.md, wake-on-lan.md, win-ssh-vs-mcp.md
