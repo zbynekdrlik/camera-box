@@ -110,6 +110,8 @@ Dante device `strih-snv-obs` (`strih-obs` until the SNV line of issue 1570) that
     `resend: links on, ... links=[...]` must name every declared device; none = no such line; the low_latency
     `every link off` WARN FAILs), plus a report-only `resend counters` NOTE from the newest `resend: a link's last minute`
     line (state, asked, lost, recovered, duplicated, too_late, nacks, nack_errors, dropped, granted, refused).
+  - **From dstack v0.6.313 (obs v0.4.103, issue 1650)** dlink asks every dstack source by itself: no `links on` line, no
+    need for the key. `resend links` then needs a granted lease of each declared device; `resend state` passes.
   - Seam `STRIH_DANTE_INPUT_STATE`; tests `tests/python/test_dante_resend_1553.py`.
 - **The RX hand-off margin (issue 1425, design 7107436350, obs#96, obs v0.4.61):** the fact
   `STRIH_DANTE_RX_STAMP_MARGIN_MS` (right after `STRIH_DANTE_TX_TRACK` in the key list; `none` or ms 0..50,

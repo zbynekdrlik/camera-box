@@ -368,6 +368,9 @@ strih_dante_input_install() {
 # STRIH_DANTE_RESEND_FROM (`none` or device names) decides; camera-box owns ONLY that key of dlink's file
 # (scripts/dante_state_resend.py). Seam: STRIH_DANTE_INPUT_STATE (the state file).
 STRIH_DANTE_RESEND_FIRST_DSTACK=v0.6.264
+# From here dlink asks every dstack source by itself (obs v0.4.103, issue 1650): it needs no `resend_from`, drops the
+# key when it saves its state file, and logs one lease per source instead of the `links on` line.
+STRIH_DANTE_RESEND_SELF_DSTACK=v0.6.313
 
 # strih_dante_input_state_file TOML -> the state file dlink reads beside TOML.
 strih_dante_input_state_file() { printf '%s' "${STRIH_DANTE_INPUT_STATE:-${1%/*}/dante-input.state.toml}"; }
@@ -439,6 +442,9 @@ strih_dante_input_resend_state_grade() {
   if [ "$res" != none ] && ! strih_dante_resend_pin_ready; then
     bad "(program-dante) resend state: STRIH_DANTE_RESEND_FROM=${res} needs dstack >= ${STRIH_DANTE_RESEND_FIRST_DSTACK}, the obs pin carries $(strih_dante_ptp_pin_dstack obs || true)"; return 0
   fi
+  if [ "$res" != none ] && strih_dante_ptp_version_ge "$(strih_dante_ptp_pin_dstack obs)" "$STRIH_DANTE_RESEND_SELF_DSTACK"; then
+    ok "(program-dante) resend state: not needed, dlink asks its sources by itself (dstack >= ${STRIH_DANTE_RESEND_SELF_DSTACK})"; return 0
+  fi
   v="$(python3 "$(_strih_dante_input_state_py)" check "$state" --resend "$res" 2>&1)" || v="bad the check failed: ${v}"
   case "$v" in
     ok\ *) ok "(program-dante) resend state: ${v#ok }" ;;
@@ -449,7 +455,8 @@ strih_dante_input_resend_state_grade() {
 # strih_dante_input_resend_log_grade LOG -> verify item 9's `(program-dante) resend links` row from dlink's start
 # line `resend: links on, ... links=[...]` (dstack daemon/media/resend.rs), and a report-only NOTE with the newest
 # `resend: a link's last minute` counters (resend/run.rs). Fact on: the line must name every declared device;
-# the low_latency WARN (`every link off`) FAILs. Fact none: no such line.
+# the low_latency WARN (`every link off`) FAILs. Fact none: no such line. A dlink that asks by itself (issue 1650)
+# has no such line: every declared device must have granted its lease in this log.
 strih_dante_input_resend_log_grade() {
   local log="$1" res on low dead d miss="" cnt line k out=""
   res="$(strih_box_fact STRIH_DANTE_RESEND_FROM)" || { bad "(program-dante) resend links: the box facts are unreadable"; return 0; }
@@ -464,7 +471,9 @@ strih_dante_input_resend_log_grade() {
   elif [ -n "$on" ] && [ -n "$dead" ]; then
     bad "(program-dante) resend links: on, but dlink asks nothing: ${dead#*WARN } -- the device's resend port (slot / leg filter 31848+)"
   elif [ -z "$on" ]; then
-    bad "(program-dante) resend links: no 'resend: links on' line in ${log} while the facts declare ${res} -- restart OBS (it reads the state file at start; obs >= v0.4.82)"
+    for d in $res; do strih_dante_input_resend_granted "$log" "$d" || miss="${miss}${miss:+ }${d}"; done
+    if [ -z "$miss" ]; then ok "(program-dante) resend links: ${res} (granted its lease)"
+    else bad "(program-dante) resend links: no 'resend: links on' line and no granted lease of ${miss} in ${log} while the facts declare ${res} -- is the source on? then restart OBS (obs >= v0.4.82)"; fi
   else
     for d in $res; do [[ "${on,,}" == *"\"${d,,}\""* ]] || miss="${miss}${miss:+ }${d}"; done
     if [ -n "$miss" ]; then bad "(program-dante) resend links: dlink's links (${on##*links=}) miss ${miss} -- re-run setup-strih.sh step 13, restart OBS"
@@ -481,6 +490,13 @@ strih_dante_input_resend_log_grade() {
     note "(program-dante) resend counters (report-only): no 'resend: a link's last minute' line yet (one per minute with traffic)"
   fi
   return 0
+}
+
+# strih_dante_input_resend_granted LOG DEVICE -> rc 0 iff dlink asked DEVICE for a lease and that slot was granted one.
+strih_dante_input_resend_granted() {
+  local slot
+  slot="$(LC_ALL=C grep -a 'asking it for a lease' "$1" | LC_ALL=C grep -a -i -F " device=$2 " | tail -n 1 | sed -n 's/.* slot=\([0-9]*\) .*/\1/p' || true)"
+  [ -n "$slot" ] && LC_ALL=C grep -a 'resend: lease granted' "$1" | LC_ALL=C grep -a -c -F " slot=${slot} " >/dev/null
 }
 
 # strih_dante_input_field LINE KEY -> the value of KEY=<value> in a dante-input line.
