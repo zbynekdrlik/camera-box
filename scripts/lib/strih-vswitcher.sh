@@ -32,6 +32,8 @@ VSWITCHER_RECORDINGS=/srv/_REC
 VSWITCHER_OBS_RIG=/opt/obs-genlock/bin/obs-rig
 VSWITCHER_UNITS=(vswitcher-engine.service vswitcher-media.service vswitcher-output@.service
   vswitcher-pages.service vswitcher-server.service vswitcher-tray.service vswitcher-view.service vswitcher.target)
+# they run always, whichever program cuts
+VSWITCHER_ALWAYS=(vswitcher-server.service vswitcher-tray.service)
 
 # strih_vswitcher_host -> the fact: the page's name, or none.
 strih_vswitcher_host() { strih_box_fact STRIH_VSWITCHER_HOST; }
@@ -223,7 +225,19 @@ strih_vswitcher_install() {
     || { echo "vswitcher: /run/vstack/share could not be made (issue 1656)" >&2; return 1; }
   install -d "$fs/usr/local/bin" && obs_box_write_if_changed "$fs/usr/local/bin/strih-cutter" 0755 "$(id -un):$(id -gn)" vswitcher \
     < "${root%/}/scripts/strih-cutter.sh" || return 1
-  echo "  vswitcher ${tag} is installed; its units are not enabled and not started here"
+  _strih_vswitcher_always "$user"
+  echo "  vswitcher ${tag} is installed; which program cuts was not changed"
+}
+
+# _strih_vswitcher_always USER -> the page and its icon run also while OBS cuts (vswitcher 0.12.0): they take no port
+# of a camera. Restarted onto the installed release, but not under a vswitcher that cuts. Always rc 0; the grade fails.
+_strih_vswitcher_always() {
+  local verb=restart
+  ! strih_session_apps_user_systemctl "$1" is-active --quiet vswitcher-engine.service || verb=start
+  strih_session_apps_user_systemctl "$1" daemon-reload \
+    && strih_session_apps_user_systemctl "$1" enable --quiet "${VSWITCHER_ALWAYS[@]}" \
+    && strih_session_apps_user_systemctl "$1" "$verb" "${VSWITCHER_ALWAYS[@]}" \
+    || echo "  WARN: ${VSWITCHER_ALWAYS[*]} not started -- once ${1} is logged in: systemctl --user enable --now ${VSWITCHER_ALWAYS[*]}"
 }
 
 # strih_vswitcher_grade_rows ROOT HOME USER -> `OK|FAIL|NOTE|text` per line. Always rc 0.
@@ -256,12 +270,15 @@ strih_vswitcher_grade_rows() {
   got="$(stat -c '%U:%G %a' "$fs/run/vstack/share" 2>/dev/null || true)"
   if [ "$got" = "${user}:${VSWITCHER_SHARE_GROUP} 750" ]; then echo "OK|(vswitcher-share) /run/vstack/share is ${got}"
   else echo "FAIL|(vswitcher-share) /run/vstack/share is '${got:-absent}', wanted ${user}:${VSWITCHER_SHARE_GROUP} 750 -- systemd-tmpfiles --create"; fi
-  got=""
-  for u in vswitcher.target vswitcher-server.service; do
-    [ ! -L "$home/.config/systemd/user/default.target.wants/$u" ] || got="$got $u"
+  bad=""
+  for u in "${VSWITCHER_ALWAYS[@]}"; do
+    [ -L "$home/.config/systemd/user/default.target.wants/$u" ] || bad="$bad $u is not enabled;"
+    strih_session_apps_user_systemctl "$user" is-active --quiet "$u" 2>/dev/null || bad="$bad $u does not run;"
   done
-  if [ -n "$got" ]; then echo "NOTE|(vswitcher-state) starts by itself:${got}"
-  else echo "NOTE|(vswitcher-state) not enabled: OBS cuts on this box"; fi
+  if [ -z "$bad" ]; then echo "OK|(vswitcher-page) the page and its icon run"
+  else echo "FAIL|(vswitcher-page)${bad} systemctl --user enable --now ${VSWITCHER_ALWAYS[*]}"; fi
+  if strih_vswitcher_cuts "$home"; then echo "NOTE|(vswitcher-state) vswitcher is chosen on this box"
+  else echo "NOTE|(vswitcher-state) OBS is chosen on this box"; fi
 }
 
 # strih_vswitcher_cuts HOME -> rc 0 when vswitcher is the program that is chosen (strih-cutter enables its target)

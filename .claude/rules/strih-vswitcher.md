@@ -24,7 +24,8 @@ installs, verify-strih item 51 grades, nothing is enabled or started.
   while OBS cuts. When vswitcher becomes the program that cuts, that exception goes.
 - **Moving the pin:** tag, commit and the archive's sha256 in `scripts/vswitcher-release.pin`. When the release
   has a new unit, add it to `VSWITCHER_UNITS`; read its INSTALL.md for new options.
-- The page answers 502 while `vswitcher-server` does not run. That is a NOTE in verify-strih, not a fault.
+- **The page and its icon run always, also while OBS cuts** (`VSWITCHER_ALWAYS`); a 502 is a fault. "On" pressed in
+  the page starts `vswitcher.target`, so `strih-cutter obs` disables the parts too: next to OBS the target is empty.
 - **While OBS is switched off the dev1 watchdogs leave it alone:** `fetch_bundle_json` refuses facts with
   `obs_switch` = `off`, and a watchdog that asks OBS itself calls `obs_switched_off` first. obs-liveness then judges
   vswitcher by `:8780/api/status`: `bad` is paged, and no answer only after it was seen on (OBS may be off with

@@ -13,6 +13,7 @@ import pytest
 
 SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "strih-cutter.sh"
 OBS, ENGINE, TARGET = "strih-obs.service", "vswitcher-engine.service", "vswitcher.target"
+ALWAYS = ["vswitcher-server.service", "vswitcher-tray.service"]
 UNIT = "[Service]\nExecStart=/usr/bin/python3 /x/strih_tally.py --port 9240 --obs ws://127.0.0.1:4455 --machine-name s\n"
 
 WORLD = r'''#!%s
@@ -114,7 +115,9 @@ def test_to_vswitcher_and_back(strih):
     r = strih.run("obs")
     assert r.returncode == 0, r.stdout + r.stderr
     w = strih.get()
-    assert strih.running() == [OBS] and w["rig"] == "on" and TARGET not in w["enabled"]
+    assert strih.running() == [OBS] and w["rig"] == "on"
+    # the page stays; "on" pressed in it starts the target, which must have nothing to start next to OBS
+    assert w["enabled"] == ALWAYS and all(w["units"][u] == "active" for u in ALWAYS)
     assert not list(strih.dropins.iterdir()) and w["tally_restarts"] == 2
 
 

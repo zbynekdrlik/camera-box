@@ -76,9 +76,13 @@ tally() {
   sudo -n systemctl daemon-reload && sudo -n systemctl restart strih-tally.service
 }
 
+# The page and its icon go on (they say "off"). The parts are disabled too, not only the target: a press of "on" in
+# the page starts the target, and next to OBS it must find nothing to start.
 vs_off() {
-  user stop vswitcher.target "${ALWAYS[@]}" || return 1
-  user disable --quiet vswitcher.target "${ALWAYS[@]}" || return 1
+  local out
+  mapfile -t out < <(outputs)
+  user stop vswitcher.target || return 1
+  user disable --quiet vswitcher.target "${PARTS[@]}" "${out[@]}" || return 1
   wait_for "the engine of vswitcher has ended" gone "$ENGINE"
 }
 

@@ -141,11 +141,21 @@ def test_the_engine_starts_only_when_obs_is_off_and_gone(box, active, rig, start
     assert (r.returncode == 0) == starts
 
 
-def test_nothing_is_enabled_or_started(box):
+@pytest.mark.parametrize("cuts,verb", [(False, "restart"), (True, "start")])
+def test_only_the_page_and_its_icon_are_started_and_never_restarted_under_a_vswitcher_that_cuts(box, cuts, verb):
+    log = box.tmp / "systemctl.log"
+    box._tool("systemctl", 'echo "$*" >> "%s"; case "$*" in *is-active*) exit %d ;; esac' % (log, 0 if cuts else 3))
     r = box.install()
-    assert r.returncode == 0, r.stderr
-    assert not (box.tmp / "systemctl.log").exists()
-    assert not list(box.home.rglob("*.wants"))
+    assert r.returncode == 0 and "WARN" not in r.stdout, r.stdout + r.stderr
+    always = "vswitcher-server.service vswitcher-tray.service"
+    assert log.read_text().splitlines() == ["--user is-active --quiet vswitcher-engine.service", "--user daemon-reload",
+                                            "--user enable --quiet " + always, "--user %s %s" % (verb, always)]
+
+
+def test_a_box_without_a_session_is_installed_and_told(box):
+    r = box.install()
+    assert r.returncode == 0 and "WARN: vswitcher-server.service vswitcher-tray.service not started" in r.stdout
+    assert _state(box.rows(), "vswitcher-page")[0] == "FAIL"
 
 
 def test_a_second_run_changes_nothing(box):
@@ -208,19 +218,22 @@ def test_the_grade_sees_each_kind_of_drift(box):
     assert box.install().returncode == 0
     rows = box.rows()
     assert _state(rows, "vswitcher-release")[0] == "OK" and _state(rows, "vswitcher-config")[0] == "OK"
-    assert _state(rows, "vswitcher-state") == ("NOTE", "(vswitcher-state) not enabled: OBS cuts on this box")
+    assert _state(rows, "vswitcher-state") == ("NOTE", "(vswitcher-state) OBS is chosen on this box")
     assert _state(rows, "vswitcher-share")[0] == "FAIL"   # the fake made no folder
 
     (box.home / ".local/lib/vswitcher/bin/vswitcher-engine").write_text("another")
     (box.home / ".config/vswitcher/engine.env").write_text("OPTIONS=--box x\n")
     wants = box.home / ".config/systemd/user/default.target.wants"
     wants.mkdir()
-    (wants / "vswitcher.target").symlink_to("../vswitcher.target")
+    for u in ("vswitcher.target", "vswitcher-server.service", "vswitcher-tray.service"):
+        (wants / u).symlink_to("../" + u)
+    box._tool("systemctl", "exit 0")
     rows = box.rows()
+    assert _state(rows, "vswitcher-page")[0] == "OK"
     assert _state(rows, "vswitcher-release")[0] == "FAIL"
     state, text = _state(rows, "vswitcher-config")
     assert state == "FAIL" and "engine.env" in text and "media.env" not in text
-    assert _state(rows, "vswitcher-state")[1] == "(vswitcher-state) starts by itself: vswitcher.target"
+    assert _state(rows, "vswitcher-state")[1] == "(vswitcher-state) vswitcher is chosen on this box"
 
 
 def test_the_tray_of_dante_does_not_miss_a_device_that_is_not_meant_to_run(box):
