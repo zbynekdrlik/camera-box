@@ -165,6 +165,7 @@ def test_no_dante_device_name_is_in_two_boxes_facts():
             seen.setdefault(dev.split("=")[0], []).append(f.stem)
     assert {n: b for n, b in seen.items() if len(b) > 1} == {}
     assert seen == {"strih-snv-obs": ["strih-snv"], "strih-snv-intercom": ["strih-snv"],
+                    "strih-snv-vswitcher": ["strih-snv"],
                     "strih-pp-obs": ["strih-pp"], "strih-pp-intercom": ["strih-pp"],
                     "stream-snv-obs": ["stream-snv"], "stream-pp-obs": ["stream-pp"]}
     # issue 1570, SNV line (owner rule via dcontroller#169): every Dante device name carries its venue

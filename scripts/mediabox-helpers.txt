@@ -198,6 +198,7 @@ scripts/mediabox-services/obs.env
 scripts/mediabox-services/strih-tally.env
 scripts/mediabox-services/vcapture.env
 scripts/mediabox-services/vdisplay.env
+scripts/mediabox-services/vswitcher.env
 scripts/mediabox_manifest.py
 scripts/mediabox_status_grade.py
 scripts/ndi-discovery/ndi-config.v1.json

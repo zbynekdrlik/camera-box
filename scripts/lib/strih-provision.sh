@@ -1627,6 +1627,10 @@ EOF
         "$transport" "$n" "$address"
     fi
     printf 'ndi_preview = "CAM%s (usb)"\ngrab_fps = 60\n' "$n"
+    # shading issue 90: the faces come from the autofocus of the box that grabs this camera (the pin's list)
+    e=0; autofocus_wanted "$(strih_box_repo_root)" "cam$n" || e=$?
+    [ "$e" != 2 ] || return 1
+    [ "$e" != 0 ] || printf 'autofocus = "http://cam%s.lan:%s"\n' "$n" "$AUTOFOCUS_PORT"
   done
   for n in $fleet; do
     case " $cams " in *" $n "*) continue ;; esac
@@ -1681,6 +1685,11 @@ fi
 if ! declare -F strih_recordings_keep_install >/dev/null; then
   # shellcheck source=scripts/lib/strih-recordings-keep.sh
   . "$(dirname "${BASH_SOURCE[0]}")/strih-recordings-keep.sh"
+fi
+# --- the cameras that carry autofocus (scripts/autofocus-release.pin): the shading seed names it ----------
+if ! declare -F autofocus_wanted >/dev/null; then
+  # shellcheck source=scripts/lib/cambox-autofocus.sh
+  . "$(dirname "${BASH_SOURCE[0]}")/cambox-autofocus.sh"
 fi
 # --- issue 1656: vswitcher, installed and not started (setup step 16o + verify item 51) ------------------
 if ! declare -F strih_vswitcher_install >/dev/null; then

@@ -28,6 +28,7 @@ openssl / curl / ss on PATH. No root, no rig, no network.
 """
 import os
 import re
+import shutil
 import stat
 import subprocess
 import sys
@@ -227,6 +228,12 @@ class Rig:
         for d in (self.bin, self.state, self.nginx / "sites-available", self.nginx / "sites-enabled",
                   self.le, self.state / "served", self.state / "http"):
             d.mkdir(parents=True, exist_ok=True)
+        # the real facts without the vswitcher site: the tests of the two older sites count rows and calls. The
+        # third site has its own tests (issue 1656).
+        self.boxes = tmp / "rig-boxes"
+        shutil.copytree(BOXES, self.boxes, dirs_exist_ok=True)
+        snv = self.boxes / "strih-snv.env"
+        snv.write_text(re.sub(r"^STRIH_VSWITCHER_HOST=.*$", "STRIH_VSWITCHER_HOST=none", snv.read_text(), flags=re.M))
         for name, body in FAKES.items():
             p = self.bin / name
             p.write_text(body)
@@ -236,7 +243,8 @@ class Rig:
         e = {k: v for k, v in os.environ.items() if k not in LEAKY}
         e.update(PATH="%s:%s" % (self.bin, os.environ["PATH"]), FAKE_STATE=str(self.state),
                  FAKE_LE=str(self.le), STRIH_HTTPS_NGINX_DIR=str(self.nginx),
-                 STRIH_HTTPS_LE_DIR=str(self.le), STRIH_HTTPS_INI_OWNER=self._me())
+                 STRIH_HTTPS_LE_DIR=str(self.le), STRIH_HTTPS_INI_OWNER=self._me(),
+                 STRIH_BOXES_DIR=str(self.boxes))
         e.update(extra)
         return e
 
@@ -410,6 +418,7 @@ def test_strih_snv_sites_carry_local_upstreams():
         ["interkom", "interkom-lx.newlevel.media", "interkom.newlevel.media interkom-snv.newlevel.media",
          "http://127.0.0.1:8790"],
         ["shading", "shading.newlevel.media", "", "http://127.0.0.1:8770"],
+        ["vswitcher", "vswitchersnv.newlevel.media", "", "http://127.0.0.1:8780"],
     ]
 
 
@@ -790,6 +799,24 @@ def test_the_interkom_upstream_row_grades_the_hub_state_only_1487(tmp_path):
     assert len(row) == 1 and row[0][0] == "OK" and "/api/state 200" in row[0][1], row
     row = [t for _, t in row]
     assert "janus" not in row[0].lower(), row
+
+
+@pytest.mark.parametrize("code,want", [("200", "OK"), ("502", "NOTE"), ("404", "FAIL"), ("000", "FAIL")])
+def test_vswitcher_is_the_third_site_and_may_be_off(tmp_path, code, want):
+    """issue 1656: installed and not started while OBS cuts, so nginx has nobody behind it (502)."""
+    rig = Rig(tmp_path)
+    _healthy(rig)
+    host = "vswitchersnv.newlevel.media"
+    rig.live_cert(host, [host])
+    rig.serve(host, [host])
+    rig.http(host, "/api/status", code)
+    r = _install(rig, STRIH_BOXES_DIR=str(BOXES))
+    assert r.returncode == 0, r.stdout + r.stderr
+    site = (rig.nginx / "sites-available" / "vswitcher").read_text()
+    assert _routes(site) == {"/": "http://127.0.0.1:8780"}
+    rows = _rows(rig, STRIH_BOXES_DIR=str(BOXES))
+    assert [st for st, t in rows if t.startswith("(https-upstream) vswitcher")] == [want], rows
+    assert [t for st, t in rows if st == "FAIL" and "(https-upstream) vswitcher" not in t] == [], rows
 
 
 def test_the_row_count_matches_the_declared_sites(tmp_path):
