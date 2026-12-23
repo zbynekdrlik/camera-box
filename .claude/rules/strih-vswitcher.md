@@ -3,6 +3,8 @@ paths:
   - "scripts/lib/strih-vswitcher.sh"
   - "scripts/strih-cutter.sh"
   - "scripts/vswitcher-release.pin"
+  - "scripts/lib/strih-intercom-vswitcher.sh"
+  - "scripts/intercom-vswitcher-release.pin"
   - "scripts/mediabox-services/vswitcher.env"
   - "tests/python/test_strih_vswitcher_1656.py"
 ---
@@ -30,3 +32,7 @@ installs, verify-strih item 51 grades, nothing is enabled or started.
   `obs_switch` = `off`, and a watchdog that asks OBS itself calls `obs_switched_off` first. obs-liveness then judges
   vswitcher by `:8780/api/status`: `bad` is paged, and no answer only after it was seen on (OBS may be off with
   nobody cutting). verify-strih does the same once `vswitcher.target` is enabled (`strih_vswitcher_cuts`).
+- **The intercom changes over too (issue 1658).** From v1.9.78 on its hub has the phones' picture from vswitcher only,
+  before that from OBS only, so two pinned hubs lie on the strih and `strih-cutter` chooses with one drop-in
+  (`60-vswitcher.conf`). A hub that does not run with vswitcher gives way to the one of OBS. An intercom release
+  for vswitcher moves `scripts/intercom-vswitcher-release.pin`, not `intercom-release.pin`.

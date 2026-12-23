@@ -3,13 +3,16 @@
 # the desktop. Kept over a reboot. The two are never there together: both take the cameras' ports.
 #
 #   strih-cutter status      what is chosen and what runs (reads only)
-#   strih-cutter vswitcher   OBS off, vswitcher on, the camera lamps follow it; when it does not come up, back to OBS
-#   strih-cutter obs         vswitcher off, OBS on, the lamps follow OBS
+#   strih-cutter vswitcher   OBS off, vswitcher on, the camera lamps and the intercom follow it; when it does not come up, back to OBS
+#   strih-cutter obs         vswitcher off, OBS on, the lamps and the intercom follow OBS
 #
 # The picture is gone from the stop of one until the other has started. rc 0 = done and read back; 1 = not done
-# (what runs is said); 4 = the change is done and the lamps did not follow.
+# (what runs is said); 4 = the change is done and the lamps or the intercom did not follow.
+# The intercom restarts at a change (the crew hears nothing for some seconds): its hub for vswitcher is another release,
+# because the phones' picture comes from the program that cuts (issue 1658, scripts/lib/strih-intercom-vswitcher.sh).
 # OBS is switched through obs-rig (issue 1561), which keeps its "off" over a reboot.
-# Seams (tests): STRIH_CUTTER_OBS_URL, STRIH_CUTTER_VS_URL, STRIH_CUTTER_WAIT_S, STRIH_CUTTER_STEADY_S, STRIH_CUTTER_TALLY_DIR; systemctl,
+# Seams (tests): STRIH_CUTTER_OBS_URL, STRIH_CUTTER_VS_URL, STRIH_CUTTER_WAIT_S, STRIH_CUTTER_STEADY_S, STRIH_CUTTER_TALLY_DIR,
+# STRIH_CUTTER_HUB_LIB, STRIH_CUTTER_HUB_DROPINS; systemctl,
 # curl and sudo on PATH.
 set -euo pipefail
 
@@ -18,6 +21,10 @@ VS_URL="${STRIH_CUTTER_VS_URL:-http://127.0.0.1:8780}"
 WAIT_S="${STRIH_CUTTER_WAIT_S:-40}"
 STEADY_S="${STRIH_CUTTER_STEADY_S:-3}"
 TALLY_DIR="${STRIH_CUTTER_TALLY_DIR:-/etc/systemd/system/strih-tally.service.d}"
+HUB_LIB="${STRIH_CUTTER_HUB_LIB:-/usr/local/lib/intercom-vswitcher}"
+HUB_LIVE="${STRIH_CUTTER_HUB_DROPINS:-/etc/systemd/system/intercom-hub.service.d}/60-vswitcher.conf"
+HUB=intercom-hub.service
+PICTURE=intercom-picture.service
 OBS=strih-obs.service
 ENGINE=vswitcher-engine.service
 PARTS=("$ENGINE" vswitcher-media.service vswitcher-pages.service vswitcher-view.service)
@@ -76,6 +83,33 @@ tally() {
   sudo -n systemctl daemon-reload && sudo -n systemctl restart strih-tally.service
 }
 
+hub_up() {
+  local pid
+  systemctl is-active --quiet "$HUB" && pid="$(systemctl show -p MainPID --value "$HUB")" && sleep "$STEADY_S" || return 1
+  systemctl is-active --quiet "$HUB" && [ "$(systemctl show -p MainPID --value "$HUB")" = "$pid" ]
+}
+
+# hub SOURCE -> the hub that takes the phones' picture from obs | vswitcher. A hub that does not run with vswitcher
+# gives way to the one of OBS: the crew's sound comes before the phones' picture.
+hub() {
+  if [ "$1" = vswitcher ]; then
+    [ -s "$HUB_LIB/hub.conf" ] || return 0   # not installed here
+    if cmp -s "$HUB_LIB/hub.conf" "$HUB_LIVE"; then return 0; fi
+    if sudo -n install -m 0644 "$HUB_LIB/hub.conf" "$HUB_LIVE" && sudo -n systemctl daemon-reload \
+        && sudo -n systemctl enable --quiet --now "$PICTURE" && sudo -n systemctl restart "$HUB" \
+        && wait_for "the intercom runs" hub_up; then
+      return 0
+    fi
+    say "the intercom for vswitcher did not come up: back to the one of OBS" >&2
+    hub obs || say "THE INTERCOM DOES NOT RUN: journalctl -u $HUB" >&2
+    return 1
+  fi
+  [ -e "$HUB_LIVE" ] || return 0
+  sudo -n rm -f "$HUB_LIVE" && sudo -n systemctl daemon-reload || return 1
+  sudo -n systemctl restart "$HUB" && wait_for "the intercom runs" hub_up || return 1
+  sudo -n systemctl disable --quiet --now "$PICTURE"
+}
+
 # The page and its icon go on (they say "off"). The parts are disabled too, not only the target: a press of "on" in
 # the page starts the target, and next to OBS it must find nothing to start.
 vs_off() {
@@ -115,6 +149,7 @@ status() {
     | python3 -c 'import json, sys; print(json.load(sys.stdin)["state"])' 2>/dev/null || echo unread)"
   echo "vswitcher: engine $(word "$ENGINE"), $(user is-enabled vswitcher.target 2>/dev/null || true)"
   if [ -e "$TALLY_DIR/50-vswitcher.conf" ]; then echo "lamps: vswitcher"; else echo "lamps: OBS"; fi
+  if [ -e "$HUB_LIVE" ]; then echo "intercom: the picture of vswitcher"; else echo "intercom: the picture of OBS"; fi
 }
 
 case "${1:-}" in
@@ -122,6 +157,9 @@ case "${1:-}" in
   obs | vswitcher)
     "to_$1" || exit 1
     say "$1 cuts now"
-    tally "$1" || { say "the camera lamps do not follow $1" >&2; exit 4; } ;;
-  *) sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+    late=0
+    tally "$1" || { say "the camera lamps do not follow $1" >&2; late=4; }
+    hub "$1" || { say "the intercom does not follow $1" >&2; late=4; }
+    exit "$late" ;;
+  *) sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac

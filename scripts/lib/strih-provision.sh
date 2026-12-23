@@ -1696,6 +1696,11 @@ if ! declare -F strih_vswitcher_install >/dev/null; then
   # shellcheck source=scripts/lib/strih-vswitcher.sh
   . "$(dirname "${BASH_SOURCE[0]}")/strih-vswitcher.sh"
 fi
+# issue 1658: the intercom hub of vswitcher, beside the one of OBS (setup step 16o + verify item 51)
+if ! declare -F strih_intercom_vswitcher_install >/dev/null; then
+  # shellcheck source=scripts/lib/strih-intercom-vswitcher.sh
+  . "$(dirname "${BASH_SOURCE[0]}")/strih-intercom-vswitcher.sh"
+fi
 
 # --- issue 1357: strih-snv as the OBS-box appliance (the shared baseline's per-box facts) ------------
 # setup-strih.sh now runs the SAME appliance baseline as imag (scripts/lib/obs-box-baseline.sh: plain
