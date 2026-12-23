@@ -7,6 +7,7 @@ systemctl that fails the test when anything calls it.
 import hashlib
 import json
 import os
+import re
 import subprocess
 from pathlib import Path
 
@@ -118,6 +119,23 @@ def test_it_gets_the_cores_of_obs_and_the_shared_folder(box):
     conf = (box.root / "etc/tmpfiles.d/vswitcher-share.conf").read_text()
     assert "\nd /run/vstack/share 0750 %s video -\n" % USER in conf
     assert (box.tmp / "tmpfiles.log").read_text() == "--create %s/etc/tmpfiles.d/vswitcher-share.conf\n" % box.root
+
+
+@pytest.mark.parametrize("active,on,starts", [(False, False, True), (True, True, False), (True, False, False),
+                                              (False, True, False)])
+def test_the_engine_starts_only_when_obs_is_off_and_gone(box, active, on, starts):
+    assert box.install().returncode == 0
+    for u in UNITS[:-1]:
+        text = box.read(".config/systemd/user/%s.d/10-camera-box.conf" % u)
+        assert ("ExecCondition=" in text) == (u in ("vswitcher-engine.service", "vswitcher-output@.service")), u
+    text = box.read(".config/systemd/user/vswitcher-engine.service.d/10-camera-box.conf")
+    cmd = re.search(r"^ExecCondition=/bin/sh -c '(.*)'$", text, re.M)[1]
+    assert "--state-file %S/obs-rig/state.json" in cmd
+    box._tool("systemctl", "exit %d" % (0 if active else 3))
+    box._tool("obs-rig", "exit %d" % (0 if on else 1))
+    cmd = cmd.replace("/opt/obs-genlock/bin/obs-rig", str(box.fake / "obs-rig"))
+    r = subprocess.run(["/bin/sh", "-c", cmd], env={"PATH": "%s:/usr/bin:/bin" % box.fake})
+    assert (r.returncode == 0) == starts
 
 
 def test_nothing_is_enabled_or_started(box):

@@ -16,7 +16,9 @@
 #   tray.env     the page's name
 #   /etc/tmpfiles.d/vswitcher-share.conf  /run/vstack/share for the group `video` (the desktop user is in it;
 #                a service that reads the pictures gets SupplementaryGroups=video)
-#   <unit>.d/10-camera-box.conf  the cores OBS has (every online CPU without STRIH_HOUSEKEEPING_CPUS)
+#   <unit>.d/10-camera-box.conf  the cores OBS has (every online CPU without STRIH_HOUSEKEEPING_CPUS); the engine
+#                and the outputs also refuse to start while OBS runs or is switched on (obs-rig, issue 1561). An
+#                `off` of OBS is kept over a reboot, and strih-obs.service refuses to start then: never both.
 # The version before the current one stays on the disk for the way back; older ones are removed.
 #
 # Seams (tests): VSWITCHER_RELEASE_URL, VSWITCHER_PIN_FILE, VSWITCHER_RELEASE_CACHE, STRIH_VSWITCHER_ROOT (a
@@ -26,6 +28,7 @@
 VSWITCHER_RELEASE_REPO_URL="https://github.com/zbynekdrlik/vswitcher/releases/download"
 VSWITCHER_SHARE_GROUP=video
 VSWITCHER_RECORDINGS=/srv/_REC
+VSWITCHER_OBS_RIG=/opt/obs-genlock/bin/obs-rig
 VSWITCHER_UNITS=(vswitcher-engine.service vswitcher-media.service vswitcher-output@.service
   vswitcher-pages.service vswitcher-server.service vswitcher-tray.service vswitcher-view.service vswitcher.target)
 
@@ -119,8 +122,10 @@ strih_vswitcher_tray_env() {
   printf '%s\n' "# camera-box issue 1656, written by setup-strih step 16o" "OPTIONS=--url https://${host}"
 }
 
-# strih_vswitcher_cores_text -> the drop-in with the cores OBS has: every online CPU but the housekeeping ones.
-strih_vswitcher_cores_text() {
+# strih_vswitcher_dropin_text UNIT -> the drop-in: the cores OBS has (every online CPU but the housekeeping ones),
+# and for the parts that take the cameras' ports or the connector the refusal while OBS has them. A refused
+# start is no failure to systemd, so Restart= does not try again.
+strih_vswitcher_dropin_text() {
   local hk online mask
   hk="$(strih_box_fact STRIH_HOUSEKEEPING_CPUS)" || return 1
   online="${OBS_BOX_ONLINE_CPUS:-$(cat /sys/devices/system/cpu/online 2>/dev/null)}"
@@ -131,6 +136,10 @@ strih_vswitcher_cores_text() {
   fi
   [ -n "$mask" ] || { echo "vswitcher: the cores of OBS on this box are unreadable (issue 1656)" >&2; return 1; }
   printf '%s\n' "# camera-box issue 1656: the cores OBS has on this box" "[Service]" "CPUAffinity=${mask}"
+  case "$1" in vswitcher-engine.service | vswitcher-output@.service)
+    printf '%s\n' "# never together with OBS: it has the same ports and the same connector" \
+      "ExecCondition=/bin/sh -c '! systemctl --user is-active --quiet strih-obs.service && ! ${VSWITCHER_OBS_RIG} allowed --state-file %S/obs-rig/state.json'" ;;
+  esac
 }
 
 strih_vswitcher_tmpfiles_text() {
@@ -180,7 +189,7 @@ strih_vswitcher_install() {
   [ "$host" != none ] || { echo "  no vswitcher on this box (STRIH_VSWITCHER_HOST none)"; return 0; }
   # every text is rendered once before anything is written
   for t in engine_env media_env; do "strih_vswitcher_$t" "$home" >/dev/null || return 1; done
-  for t in tray_env cores_text; do "strih_vswitcher_$t" >/dev/null || return 1; done
+  strih_vswitcher_tray_env >/dev/null && strih_vswitcher_dropin_text "" >/dev/null || return 1
   tag="$(vswitcher_pin_tag "$root")" && archive="$(vswitcher_release_fetch "$root")" && group="$(id -gn "$user")" || return 1
   lib="$home/.local/lib" units="$home/.config/systemd/user" conf="$home/.config/vswitcher"
   install -d -o "$user" -g "$group" "$home/.local" "$lib" "$home/.local/state" "$home/.local/state/vswitcher" \
@@ -196,7 +205,7 @@ strih_vswitcher_install() {
     obs_box_write_if_changed "$units/$u" 0644 "$user:$group" vswitcher < "$lib/vswitcher/systemd/$u" || return 1
     [ "$u" != vswitcher.target ] || continue
     install -d -o "$user" -g "$group" "$units/$u.d" || return 1
-    obs_box_write_if_changed_rendered "$units/$u.d/10-camera-box.conf" 0644 "$user:$group" vswitcher strih_vswitcher_cores_text || return 1
+    obs_box_write_if_changed_rendered "$units/$u.d/10-camera-box.conf" 0644 "$user:$group" vswitcher strih_vswitcher_dropin_text "$u" || return 1
   done
   obs_box_write_if_changed_rendered "$conf/engine.env" 0644 "$user:$group" vswitcher strih_vswitcher_engine_env "$home" || return 1
   obs_box_write_if_changed_rendered "$conf/media.env" 0644 "$user:$group" vswitcher strih_vswitcher_media_env "$home" || return 1
@@ -224,8 +233,8 @@ strih_vswitcher_grade_rows() {
   else
     echo "OK|(vswitcher-release) ${tag}, every file as released"
   fi
-  t="$(strih_vswitcher_cores_text 2>/dev/null)" || t=""
   for u in "${VSWITCHER_UNITS[@]}"; do
+    t="$(strih_vswitcher_dropin_text "$u" 2>/dev/null)" || t=""
     cmp -s "$home/.config/systemd/user/$u" "$lib/vswitcher/systemd/$u" || bad="$bad $u"
     [ "$u" = vswitcher.target ] || [ "$(cat "$home/.config/systemd/user/$u.d/10-camera-box.conf" 2>/dev/null)" = "${t:-unreadable}" ] || bad="$bad $u.d"
   done
@@ -233,7 +242,7 @@ strih_vswitcher_grade_rows() {
     t="$("strih_vswitcher_${f}_env" "$home" 2>/dev/null)" || t=""
     [ -n "$t" ] && [ "$(cat "$home/.config/vswitcher/$f.env" 2>/dev/null)" = "$t" ] || bad="$bad $f.env"
   done
-  if [ -z "$bad" ]; then echo "OK|(vswitcher-config) the units, their cores and the three .env files are as the facts say"
+  if [ -z "$bad" ]; then echo "OK|(vswitcher-config) the units, their drop-ins and the three .env files are as the facts say"
   else echo "FAIL|(vswitcher-config) not as the facts say:${bad} -- re-run setup-strih.sh step 16o"; fi
   got="$(stat -c '%U:%G %a' "$fs/run/vstack/share" 2>/dev/null || true)"
   if [ "$got" = "${user}:${VSWITCHER_SHARE_GROUP} 750" ]; then echo "OK|(vswitcher-share) /run/vstack/share is ${got}"
