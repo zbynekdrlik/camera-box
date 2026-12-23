@@ -79,7 +79,7 @@ The tick rule lives in `TICK_HZ` / `TICKS_PER_FRAME` / `MARKER_EVERY_TICKS`; `TI
   clip's sound carries the painter's marker format with only an 8-bit index, and the stream
   program's `Development` mixed it next to `mbc`: the dock paired the clip's digital markers with the
   painter's QR and locked on -900.9 ms (scatter 0-1 ms, more readings than the room marker). The dock
-  now decodes only `mbc`'s own share of the mix (`av-sync-dock-decode-worker.md` (obs issue 196), issue 1470), so
+  now decodes only `mbc`'s own share of the mix (`obs:.claude/rules/av-sync-dock.md` (obs issue 196), issue 1470), so
   the clip is never decoded there, whatever plays next to it; a clip-only program reads STALE. Camera-node burns (9110xx below 911013) are still paired, as decided;
   see the ticket's follow-up note.
 - **The CG A/V is measured offline from the clip's own marker:** `recording-verdict --av-sync <rec>

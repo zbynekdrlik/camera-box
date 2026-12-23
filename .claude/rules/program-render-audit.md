@@ -49,7 +49,7 @@ depends on the hardware fix.
 
 ## Changing the emit or the fields
 
-It is the #771 observability pattern (`vendored-libobs-change-safety.md` (obs issue 196) → "Adding a NEW observability
+It is the #771 observability pattern (`obs:.claude/rules/libobs-genlock.md` (obs issue 196) → "Adding a NEW observability
 audit line"): lift-compile the `blog()` format string under `-Wformat=2 -Wconversion` before pushing
 (vendored C compiles only on CI); the C format string must stay BYTE-IDENTICAL to what
 `program_render_audit.rs` parses; the window state lives on `struct obs_graphics_context`

@@ -821,7 +821,7 @@ is on, and per source whether it comes over NDI or JPEG XS.
   Run locally with the portable pwsh (`~/.local/pwsh74/pwsh -File` on the step text from a script).
 - The Qt TUs (`GenlockJxsWidget.cpp`, `OBSBasicStatusBar.cpp`, `SourceTreeItem.cpp`) compile first on
   CI; locally they pass `g++ -fsyntax-only` with the four-stub recipe of
-  `vendored-obs-frontend-crash-safety.md` (obs issue 196) (not in `cargo test`: the runners have no Qt 6 headers).
+  `obs:.claude/rules/obs-frontend.md` (obs issue 196) (not in `cargo test`: the runners have no Qt 6 headers).
 - **Deploy: the FULL bundle** (a frontend change, `obs64` / `obs` + `distroav.so`), SNV first.
   Live check after it: strih-snv's status bar reads `JPEG XS: ...` right of the LOCK label, the log
   carries `jxs-state-proc: ... registered` and a `jxs-state:` line; the `NDI` / `JPEG XS` tags show

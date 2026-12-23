@@ -10,7 +10,7 @@
 //! `genlock-fifo audit` (FIFO) and `multiview-audit` (monitoring-surface render) lines.
 //!
 //! This guard is STD-ONLY (no `use camera_box`, not probe-gated) so it gives an observable local
-//! RED→GREEN via the standalone-rustc recipe (`vendored-libobs-change-safety.md` (obs issue 196),
+//! RED→GREEN via the standalone-rustc recipe (`obs:.claude/rules/libobs-genlock.md` (obs issue 196),
 //! #1026), even though the vendored C only compiles on CI:
 //!
 //! ```text

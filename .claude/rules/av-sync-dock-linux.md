@@ -28,7 +28,7 @@ step 4's bundle install carries it to every Linux OBS box (no second install pat
   standard to what Qt6::Core's `INTERFACE_COMPILE_FEATURES cxx_std_17` requires (Windows relies on
   the same). A local `g++ -std=gnu++11 -fsyntax-only` fails, `-std=gnu++17` is clean: syntax-check
   the TUs at gnu++17 with the stub `plugin-macros.generated.h` + `obsconfig.h`
-  (`av-sync-dock-decode-worker.md` (obs issue 196)) and `-I/usr/include/x86_64-linux-gnu/qt6{,/QtCore,/QtWidgets,/QtGui}`.
+  (`obs:.claude/rules/av-sync-dock.md` (obs issue 196)) and `-I/usr/include/x86_64-linux-gnu/qt6{,/QtCore,/QtWidgets,/QtGui}`.
 - The dock's source anchors are Rust tests in obs since issue 1505
   (`obs:tests/vendored/tests/av_sync_dock_*.rs`); camera-box keeps only the ones that test its own code.
 - `scripts/obs_dock_state.py` is proven against a real Qt in ci.yml's python-tests job

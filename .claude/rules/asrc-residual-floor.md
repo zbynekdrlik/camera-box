@@ -10,7 +10,7 @@ paths:
 
 **CURRENT (25.9.2026, issue 1372).** dantesync 1.9.0 takes the system-clock RATE from the Dante PTP
 tick only (NTP steps the date, `f_phase=0`), and the Windows OBS media clock follows that
-disciplined rate (issue 1372 part A, `windows-disciplined-media-clock.md` (obs issue 196)). So the
+disciplined rate (issue 1372 part A, `obs:.claude/rules/windows-media-clock.md` (obs issue 196)). So the
 stream mixer clock and the Dante audio now tick together. Measured live: `estimated` −0.7 … +0.3 ppm
 per minute and `level` around its 113 ms target (issue 1372 comment 5840207034). The resolume `cg`
 VBAN measured at fohabl reads −0.04 ppm vs the Dante-clocked streams (comment 5840202393).
@@ -218,7 +218,7 @@ Since the #1325 fix the servo measures against `os_gettime_ns()`, the mixer cloc
 was raw QPC, so mbc read ≈ −6 ppm (Dante vs the QPC crystal), and a reading of `|estimated| ≈
 |f_phase|` then meant the obs.dll had regressed to the wall clock. Issue 1372 part A makes the
 Windows `os_gettime_ns()` run at the dantesync-disciplined SYSTEM-TIME rate
-(`windows-disciplined-media-clock.md` (obs issue 196)). After that deploy:
+(`obs:.claude/rules/windows-media-clock.md` (obs issue 196)). After that deploy:
 
 - `estimated ≈ −f_phase` is the EXPECTED reading again (the mixer runs at the wall rate), not a
   regression.

@@ -22,7 +22,7 @@ The Multiview render-cadence stack has THREE layers, don't conflate them:
    from a single collapsed-state observation window). The bursty single-sample noise the sentinel
    papered over now lives in the GATE (layer 2, median window), not in an un-gated area class. The
    `cx=`/`cy=` fields stay on the printed line for observability. Changing the floor is a VENDORED-C
-   change (CI-first-compile + lock-step anchors, per `vendored-libobs-change-safety.md` (obs issue 196)).
+   change (CI-first-compile + lock-step anchors, per `obs:.claude/rules/libobs-genlock.md` (obs issue 196)).
 2. **PARSE/GATE (#771; median #1212):** `vstack:cambox/src/mv_audit.rs` (default features) parses the line
    + `gate_log`; `vstack:cambox/src/bin/mv-fps-gate.rs` reads a log on stdin/arg → exit `0`=all-above-floor /
    `1`=below-floor / `2`=no-samples. **#1212: `gate_log` judges the MEDIAN `rendered_fps` over each

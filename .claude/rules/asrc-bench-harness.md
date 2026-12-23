@@ -169,7 +169,7 @@ re-booked a phantom jump against that stale error: `place_jumps` 0 → 180 → 4
   `|owed − jump|` would pass the cap. The ingest then PLACES that packet (one counted placement)
   instead of appending it and booking only part of it. It runs only outside a skew hold.
 - **The two-clock benches** (the wall step, the relabel, the pending relabel and its slices) moved to
-  `asrc-timecode-step-bench.md` (obs issue 196).
+  `obs:.claude/rules/libobs-genlock.md` (obs issue 196).
 - **Parity** (`tests/asrc_compensator_parity_1367.rs`): `tcs` = the skew, the placement, the
   backstop probes (also on a LOCKED arrival-mode servo). `tcw` = 5 s of skew, the placement, then
   8 s of a 15 ms error that must NOT arm the restore, which proves the sustained count restarts at

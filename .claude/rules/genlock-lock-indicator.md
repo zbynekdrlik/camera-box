@@ -1,6 +1,6 @@
 ---
 paths:
-  - "tests/genlock_lock_state_parity.rs"
+  - "tests/genlock_lock_decision_python_1372.rs"
   - "tests/genlock_phase_baseline_1302.rs"
   - "tests/genlock_idle_class_1302.rs"
 ---
@@ -18,7 +18,7 @@ facet + dev1 watchdog that CONSUMES the same structs over obs-websocket).
 |---|---|---|
 | The DECISION (pure) | `vstack:rig/core/src/genlock_lock_state/decision.rs` (`decide`) | Authority, crate-root, std-only. Since issue 1302 the module is split by concern (`decision` / `phase_events` / `qpc_step` / `media_clock` under `vstack:rig/core/src/genlock_lock_state/`); the root `vstack:rig/core/src/genlock_lock_state.rs` re-exports every item, so `camera_box::genlock_lock_state::<item>` is unchanged. |
 | The DECISION (C port) | `vendor/obs-studio/frontend/widgets/GenlockLockState.hpp` (`genlock_decide_lock_state`) | Byte-for-byte mirror; OBS/Qt-free so the parity gate lifts + `cc`-compiles it. Keep the two enums + struct + fn CONTIGUOUS (the lift slices from the first enum through the fn's closing brace). |
-| C-vs-Rust parity gate | `tests/genlock_lock_state_parity.rs` | Lifts the C block, `cc`-compiles it, compares `(state, reason)` over all 2^9 flag combos × the three media-clock verdicts × a set of `(n_inputs, n_locked, n_absent, n_idle)` tuples (a TABLE + loop harness since issue 1372 part D: ~35k straight-line assignments took ~1 min at `-O1`, the table compiles in < 1 s — keep new axes in the table) (the 8th flag is #1303's `audio_unpaired`; the `n_absent` axis is #1299's — some-absent-but-all-connected-locked → LOCKED, some-absent-with-a-connected-unlocked → DEGRADED, all-absent → HEALTHY-idle, and the impossible `n_absent > n_inputs` both ports saturate to `n_connected=0`). |
+| C-vs-Rust parity gate | `obs:tests/vendored/tests/genlock_lock_state_parity.rs` | Lifts the C block, `cc`-compiles it, compares `(state, reason)` over all 2^9 flag combos × the three media-clock verdicts × a set of `(n_inputs, n_locked, n_absent, n_idle)` tuples (a TABLE + loop harness since issue 1372 part D: ~35k straight-line assignments took ~1 min at `-O1`, the table compiles in < 1 s — keep new axes in the table) (the 8th flag is #1303's `audio_unpaired`; the `n_absent` axis is #1299's — some-absent-but-all-connected-locked → LOCKED, some-absent-with-a-connected-unlocked → DEGRADED, all-absent → HEALTHY-idle, and the impossible `n_absent > n_inputs` both ports saturate to `n_connected=0`). |
 | Per-source stats API | `obs.h` (`struct obs_genlock_stats`, `obs_source_get_genlock_stats`) + `obs-source.c` (`genlock_fill_stats`) | The `genlock-fifo audit` log line and the API BOTH route through `genlock_fill_stats` — they can never disagree. Additive + versioned (`OBS_GENLOCK_STATS_VERSION`, 4 since issue 1302: `audio_hold_mode` / `audio_withheld` / `audio_place_err_ms` / `audio_place_err_seeded`, which the audit line now prints from the same snapshot; the frontend names the mode through the export `obs_genlock_audio_hold_token`, never a copy of the strings). |
 | Per-input event baseline (issue 1302) | `vstack:rig/core/src/genlock_lock_state/phase_events.rs` (`PhaseEventSample`, `input_new_phase_events`) ↔ `GenlockLockState.hpp` (`genlock_input_new_phase_events`, right after `genlock_input_phase_events`); the widget's state + tick in their own plain-C++ unit `GenlockRecentEvents.{hpp,cpp}` (registered in `frontend/cmake/ui-widgets.cmake`; the header does not include `GenlockLockState.hpp`, so the status bar's other includers see only std structs) | `tests/genlock_phase_baseline_1302.rs`: C-vs-Rust parity of the rule (512 vectors) + a replay of the widget's tick on the shipped C++ bytes graded by the C decision. Guards: `genlock_lock_recent_event_baseline_present_1302` + the issue-1302 pwsh block in both ymls. |
 | Fast first idle classification (issue 1302) | `vstack:rig/core/src/genlock_lock_state/phase_events.rs` (`InputIdleClass`, `input_idle_class`, the `GENLOCK_IDLE_*` constants; unit cases in the `#[path]` child `genlock_lock_state/idle_tests.rs`) ↔ `GenlockLockState.hpp` (`genlock_input_idle_class` + the constants as macros, right after `genlock_input_new_phase_events`); the ring tick `genlock_idle_classify_tick` in `GenlockRecentEvents.cpp` (state `GenlockIdleClassifier`, the status bar member `genlockIdle`) | `tests/genlock_idle_class_1302.rs`: C-vs-Rust parity of the rule and its five constants (312 vectors) + a replay of the shipped ring tick and recent-event tick on six scenarios graded by the C decision, every tick's classes checked against a reference ring on the Rust authority. Guards: `genlock_lock_idle_first_classification_present_1302` + the issue-1302 idle-class pwsh block in both ymls. |
@@ -37,7 +37,7 @@ no-input-locked; then DEGRADED (amber) precedence some-input-unlocked > recent-e
 lowest)**; else LOCKED (green).
 
 - **The media-clock (audio clock) term — issue 1372 part D.** `os_gettime_ns()` paces the audio
-  mixer, the video thread and every output. Since part A (`windows-disciplined-media-clock.md` (obs issue 196)) it
+  mixer, the video thread and every output. Since part A (`obs:.claude/rules/windows-media-clock.md` (obs issue 196)) it
   runs at the dantesync-disciplined rate on Windows too (Linux's `CLOCK_MONOTONIC` always did), so
   the wall-vs-media offset must stay FLAT on every box apart from wall steps.
   - **The widget samples the offset ITSELF, in µs, every tick** (`genlock_wall_minus_media_us`: the
@@ -267,7 +267,7 @@ lowest)**; else LOCKED (green).
   The verdict is the pure `genlock_qpc_drift_beyond_bound(rate_ready, drift_delta_ms, elapsed_ms,
   max_step_ms, step_bound_ms, &measured_ppm)` (Rust authority in `vstack:rig/core/src/genlock_lock_state/qpc_step.rs`, C
   mirror in `GenlockLockState.hpp`, python mirror in `scripts/genlock_lock_decision.py`,
-  parity-gated by the 4th lift in `tests/genlock_lock_state_parity.rs`): `|max_step_ms| >
+  parity-gated by the 4th lift in `obs:tests/vendored/tests/genlock_lock_state_parity.rs`): `|max_step_ms| >
   GENLOCK_QPC_STEP_BOUND_MS` (33 ms), judged as soon as two samples exist. `measured_ppm` (once the
   `genlockQpcHistory` ring spans ≥ 90 % of `GENLOCK_QPC_WINDOW_S` = 300 s) and `qpc_expected_ppm`
   (`f_ptp + f_phase` from `:8898/status`) stay in the JSON as REPORT-ONLY telemetry, beside the raw
@@ -304,7 +304,7 @@ lowest)**; else LOCKED (green).
   `genlock-ndi-filter audit '`, `genlock-relock`, `genlock-acquire-bracket '%s':` (guarded by
   `obs:tests/vendored/tests/genlock_lock_indicator_guards.rs`, per `jitter-audit-parser.md`).
 - **The parity gate's lift anchor must NOT appear in the header's own doc comment (#1298 session
-  trap).** `tests/genlock_lock_state_parity.rs` (and any future lift of a pure decision from a
+  trap).** `obs:tests/vendored/tests/genlock_lock_state_parity.rs` (and any future lift of a pure decision from a
   `.hpp`) slices from `typedef enum genlock_lock_state {` through the function's closing brace. The
   header's OWN explanatory comment originally quoted those literal strings (`typedef enum
   genlock_lock_state {`, `genlock_decide_lock_state(`), so `.find()` grabbed the COMMENT occurrence
@@ -312,9 +312,9 @@ lowest)**; else LOCKED (green).
   Fix applied + the rule: anchor the function lift on the FULL DEFINITION signature (`static inline
   genlock_lock_state_t genlock_decide_lock_state(`), and keep the header comment from reproducing
   the enum/struct anchor literals verbatim. Same self-collision class the top-level CLAUDE.md +
-  `vendored-libobs-change-safety.md` (obs issue 196) document for `recording-e2e.sh`/`obs-source.c` anchors.
+  `obs:.claude/rules/libobs-genlock.md` (obs issue 196) document for `recording-e2e.sh`/`obs-source.c` anchors.
 - **This is a vendored FRONTEND change ⇒ FULL-BUNDLE deploy** (not a fast obs.dll hot-swap), per
-  `vendored-obs-frontend-crash-safety.md` (obs issue 196). **A stats-version bump makes a fast deploy UNSAFE, not
+  `obs:.claude/rules/obs-frontend.md` (obs issue 196). **A stats-version bump makes a fast deploy UNSAFE, not
   just incomplete (issue 1302 review):** the caller allocates `struct obs_genlock_stats` and passes no
   size, so a NEW obs.dll writes the bigger struct (memset + fill) past an OLD frontend's stack copy.
   The `version` field only protects the other pairing (an old libobs under a new frontend: the

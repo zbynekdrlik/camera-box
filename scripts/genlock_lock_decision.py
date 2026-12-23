@@ -115,7 +115,7 @@ def media_clock_window(samples, window_s, max_gap_ms, band_us):
     kept), truncated toward zero, scaled to window_s: rate * window_s / 1000 us. Returns
     (drift_us, counted_ms); no pair or a non-positive window_s gives drift 0. Mirror of
     camera_box::genlock_lock_state::media_clock_window, cross-checked run by run against it by
-    tests/genlock_lock_state_parity.rs (python ints never overflow, so the Rust/C saturation only
+    tests/genlock_lock_decision_python_1372.rs (python ints never overflow, so the Rust/C saturation only
     matters at the i64 extremes no real clock reaches; that gate keeps to the real range)."""
     pairs = [(tb - ta, ob - oa) for (ta, oa), (tb, ob) in zip(samples, samples[1:])]
     pairs = [(dt, change) for dt, change in pairs if 0 < dt <= max_gap_ms]

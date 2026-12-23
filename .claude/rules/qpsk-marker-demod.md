@@ -216,7 +216,7 @@ channels. It hands every channel's plane to `camerabox::ChannelMarkerPicker`
   `std::vector<float> mono`, `mono.data()` or `camerabox::StreamingMarkerDecoder(`.
 - **Verify:** `cargo test` + `cargo clippy --all-targets -- -D warnings`, `g++ -std=c++11 -Wall -Wextra
   -Werror` on both test programs, and `-fsyntax-only` of each dock output TU (`sync-test-output{,-video,-audio}.cpp`) with the two
-  stub headers (`av-sync-dock-decode-worker.md` (obs issue 196)). The dock change is live only after a
+  stub headers (`obs:.claude/rules/av-sync-dock.md` (obs issue 196)). The dock change is live only after a
   FULL-bundle Windows deploy (`.claude/rules/rig-state-inspection.md`).
 
 ## Router entry (moved from CLAUDE.md, issue 1552)

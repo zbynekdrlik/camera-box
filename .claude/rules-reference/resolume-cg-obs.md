@@ -35,7 +35,7 @@ SANCTIONED writer `apply_latency_pins.py --box resolume --host <ip> --pins '{...
 
 cg OBS's NDI main output is **`RESOLUME-SNV (cg-obs)`** — the name strih's `cg` input and the stock
 LED TVs cache. DistroAV assigns sender ports by CREATION ORDER from `:5961`
-(`distroav-sender-output-lifecycle.md` (obs issue 196)): the 2ME/program output starts LAST at
+(`obs:.claude/rules/distroav-sender.md` (obs issue 196)): the 2ME/program output starts LAST at
 `FINISHED_LOADING`, and the #1185 reserve-at-`obs_module_post_load` + adopt-in-`ndi_output_start`
 pins the program sender to `:5961` so an `ndi_filter` republish can never steal the low port and
 hand the TVs a frameless ghost. For cg OBS the same ordering discipline applies — after relaunch,
