@@ -24,7 +24,6 @@
 # Tests: tests/python/test_strih_vswitcher_1656.py.
 
 VSWITCHER_RELEASE_REPO_URL="https://github.com/zbynekdrlik/vswitcher/releases/download"
-VSWITCHER_PORT=8780
 VSWITCHER_SHARE_GROUP=video
 VSWITCHER_RECORDINGS=/srv/_REC
 VSWITCHER_UNITS=(vswitcher-engine.service vswitcher-media.service vswitcher-output@.service

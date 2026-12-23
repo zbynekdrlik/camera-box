@@ -26,6 +26,7 @@ fi
 AUTOFOCUS_RELEASE_REPO_URL="https://github.com/zbynekdrlik/autofocus/releases/download"
 AUTOFOCUS_BIN_PATH="/usr/local/bin/autofocus"
 AUTOFOCUS_UNIT_PATH="/etc/systemd/system/autofocus.service"
+AUTOFOCUS_RELAY_DROPIN="/etc/systemd/system/autofocus.service.d/relay.conf"
 AUTOFOCUS_PORT=8797
 
 # _autofocus_pin ROOT KEY REGEX -> the value of KEY in the pin (quotes stripped); rc 1 + a line when it does
@@ -54,6 +55,30 @@ autofocus_wanted() {
     return 1
 }
 
+# autofocus_relay_text ROOT CAMERA -> the drop-in that names CAMERA's shading relay when that runs on another
+# machine (AUTOFOCUS_RELAYS of the pin, issue 1657); nothing when it runs on the camera's own box. rc 1 + a
+# line on a malformed line of the pin.
+autofocus_relay_text() {
+    local file="${AUTOFOCUS_PIN_FILE:-${1%/}/scripts/autofocus-release.pin}" list e url=""
+    list="$(sed -n 's/^AUTOFOCUS_RELAYS=//p' "$file" 2>/dev/null | head -n 1 | tr -d '"')"
+    for e in $list; do
+        if ! [[ "$e" =~ ^cam[0123456789]+=http://[abcdefghijklmnopqrstuvwxyz0123456789.-]+:[0123456789]+$ ]]; then
+            echo "autofocus: '$e' in AUTOFOCUS_RELAYS of $file is not camN=http://HOST:PORT (issue 1657)" >&2
+            return 1
+        fi
+        [ "${e%%=*}" != "$2" ] || url="${e#*=}"
+    done
+    [ -n "$url" ] || return 0
+    printf '%s\n' "# camera-box issue 1657: this camera's shading relay runs on another machine" \
+        "[Service]" "ExecStart=" "ExecStart=$AUTOFOCUS_BIN_PATH --relay $url"
+}
+# autofocus_stage_relay ROOT CAMERA DIR -> DIR/relay.conf, only for a camera that needs one.
+autofocus_stage_relay() {
+    local text
+    text="$(autofocus_relay_text "$1" "$2")" || return 1
+    [ -z "$text" ] || printf '%s\n' "$text" > "$3/relay.conf"
+}
+
 # autofocus_fetch ROOT DIR -> DIR/autofocus + DIR/autofocus.service, the pinned release's, sha256-checked.
 # rc 1 + a line on any failure; an unproved file never stays in DIR.
 autofocus_fetch() {
@@ -76,11 +101,16 @@ autofocus_fetch() {
 }
 
 # autofocus_install_files STAGE FSROOT -> with the root WRITABLE: the persistent place of the on/off, the
-# unit, the binary (a new file renamed over the old one).
+# unit, the relay's drop-in (removed when STAGE has none), the binary (a new file renamed over the old one).
 autofocus_install_files() {
     local stage="$1" fs="${2-}"
     cambox_state_write "$fs" autofocus || return 1
     install -D -m 0644 "$stage/autofocus.service" "$fs$AUTOFOCUS_UNIT_PATH" || return 1
+    if [ -e "$stage/relay.conf" ]; then
+        install -D -m 0644 "$stage/relay.conf" "$fs$AUTOFOCUS_RELAY_DROPIN" || return 1
+    else
+        rm -f "$fs$AUTOFOCUS_RELAY_DROPIN" || return 1
+    fi
     install -D -m 0755 "$stage/autofocus" "$fs$AUTOFOCUS_BIN_PATH.new" || return 1
     mv -f "$fs$AUTOFOCUS_BIN_PATH.new" "$fs$AUTOFOCUS_BIN_PATH"
 }
@@ -94,7 +124,7 @@ autofocus_setup() {
     [ "$rc" != 1 ] || { echo "  $camera carries no autofocus (scripts/autofocus-release.pin)"; return 0; }
     [ "$rc" = 0 ] || return 1
     tmp="$(mktemp -d)" || { echo "autofocus: mktemp failed" >&2; return 1; }
-    if ! autofocus_fetch "$root" "$tmp" || ! autofocus_install_files "$tmp" "${AUTOFOCUS_ROOT:-}"; then
+    if ! autofocus_fetch "$root" "$tmp" || ! autofocus_stage_relay "$root" "$camera" "$tmp" || ! autofocus_install_files "$tmp" "${AUTOFOCUS_ROOT:-}"; then
         rm -rf "$tmp"
         return 1
     fi
@@ -106,23 +136,29 @@ autofocus_setup() {
     echo "  Installed: $AUTOFOCUS_BIN_PATH + autofocus.service $(autofocus_pin_tag "$root") (enabled, switched off; starts at next boot)"
 }
 
-# autofocus_gather_snippet [WAIT_S] -> remote read-only text: SHA / UNITSHA / ENABLED / ACTIVE, STATUS <the
+# autofocus_gather_snippet [WAIT_S] -> remote read-only text: SHA / UNITSHA / RELAY / ENABLED / ACTIVE, STATUS <the
 # /api/status body on one line>, STATE <the persistent place>. WAIT_S: wait that long for the API after a start.
 autofocus_gather_snippet() {
     local wait="${1:-0}" retry=""
     [[ "$wait" =~ ^[0123456789]+$ ]] || wait=0
     [ "$wait" -gt 0 ] && retry="--retry ${wait} --retry-delay 1 --retry-connrefused --retry-max-time ${wait} "
-    printf '%s' "s=\$(sha256sum $AUTOFOCUS_BIN_PATH 2>/dev/null | cut -d' ' -f1); echo \"SHA \${s:-none}\"; u=\$(sha256sum $AUTOFOCUS_UNIT_PATH 2>/dev/null | cut -d' ' -f1); echo \"UNITSHA \${u:-none}\"; echo \"ENABLED \$(systemctl is-enabled autofocus 2>/dev/null || echo none)\"; echo \"ACTIVE \$(systemctl is-active autofocus 2>/dev/null || echo none)\"; j=\$(curl -fsS ${retry}--max-time 3 http://127.0.0.1:${AUTOFOCUS_PORT}/api/status 2>/dev/null | head -c 65536 | tr -d '\n'); echo \"STATUS \${j}\"; "
+    printf '%s' "s=\$(sha256sum $AUTOFOCUS_BIN_PATH 2>/dev/null | cut -d' ' -f1); echo \"SHA \${s:-none}\"; u=\$(sha256sum $AUTOFOCUS_UNIT_PATH 2>/dev/null | cut -d' ' -f1); echo \"UNITSHA \${u:-none}\"; r=\$(sha256sum $AUTOFOCUS_RELAY_DROPIN 2>/dev/null | cut -d' ' -f1); echo \"RELAY \${r:-none}\"; echo \"ENABLED \$(systemctl is-enabled autofocus 2>/dev/null || echo none)\"; echo \"ACTIVE \$(systemctl is-active autofocus 2>/dev/null || echo none)\"; j=\$(curl -fsS ${retry}--max-time 3 http://127.0.0.1:${AUTOFOCUS_PORT}/api/status 2>/dev/null | head -c 65536 | tr -d '\n'); echo \"STATUS \${j}\"; "
     cambox_state_gather_snippet autofocus
 }
 
-# autofocus_verdict BLOCK ROOT -> ONE line: `ok <version> <state>` or `fail <reason>`. Always rc 0.
+# autofocus_verdict BLOCK ROOT CAMERA -> ONE line: `ok <version> <state>` or `fail <reason>`. Always rc 0.
 autofocus_verdict() {
-    local block="$1" root="${2:?tree required}" want tag b u sha unit enabled active json version state place
+    local block="$1" root="${2:?tree required}" camera="${3:?camera required}" want tag b u relay text sha unit enabled active json version state place
     if ! want="$(autofocus_want_sha "$root" 2>/dev/null)" || ! tag="$(autofocus_pin_tag "$root" 2>/dev/null)"; then
         echo "fail scripts/autofocus-release.pin is unreadable: nothing to grade against"
         return 0
     fi
+    if ! text="$(autofocus_relay_text "$root" "$camera" 2>/dev/null)"; then
+        echo "fail AUTOFOCUS_RELAYS of scripts/autofocus-release.pin is malformed"
+        return 0
+    fi
+    relay=none
+    [ -z "$text" ] || relay="$(printf '%s\n' "$text" | sha256sum | cut -d' ' -f1)"
     read -r b u <<<"$want"
     _af_line() { printf '%s\n' "$block" | sed -n "s/^$1 //p" | head -n 1; }
     sha="$(_af_line SHA)" unit="$(_af_line UNITSHA)" enabled="$(_af_line ENABLED)" active="$(_af_line ACTIVE)"
@@ -135,6 +171,8 @@ autofocus_verdict() {
         echo "fail $AUTOFOCUS_BIN_PATH is not the pinned $tag (sha ${sha:0:12} != ${b:0:12})"
     elif [ "$unit" != "$u" ]; then
         echo "fail $AUTOFOCUS_UNIT_PATH is not the pinned $tag's (sha ${unit:0:12} != ${u:0:12})"
+    elif [ "$(printf '%s\n' "$block" | sed -n 's/^RELAY //p' | head -n 1)" != "$relay" ]; then
+        echo "fail $AUTOFOCUS_RELAY_DROPIN is not what the pin says for $camera (its relay, issue 1657)"
     elif [ "$place" != ok ]; then
         echo "fail $place"
     elif [ "$enabled" != enabled ] || [ "$active" != active ]; then
@@ -155,7 +193,8 @@ autofocus_live_program() {
     local stage="${1:?stage required}"
     # shellcheck disable=SC2016  # remote text: expands on the camera
     printf 'set -euo pipefail\n_af_root="${AUTOFOCUS_ROOT:-}"\n_af_stage=%q\n' "$stage"
-    printf 'AUTOFOCUS_BIN_PATH=%q\nAUTOFOCUS_UNIT_PATH=%q\n' "$AUTOFOCUS_BIN_PATH" "$AUTOFOCUS_UNIT_PATH"
+    printf 'AUTOFOCUS_BIN_PATH=%q\nAUTOFOCUS_UNIT_PATH=%q\nAUTOFOCUS_RELAY_DROPIN=%q\n' \
+        "$AUTOFOCUS_BIN_PATH" "$AUTOFOCUS_UNIT_PATH" "$AUTOFOCUS_RELAY_DROPIN"
     cambox_state_defs
     declare -f autofocus_install_files ro_root_mount_mode
     # One function, so a program cut off in transfer runs nothing; no lost ssh ends it inside the window.

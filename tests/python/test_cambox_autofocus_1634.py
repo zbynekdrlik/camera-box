@@ -21,7 +21,14 @@ def _sha(b):
     return hashlib.sha256(b).hexdigest()
 
 
-def _release(tmp_path, served_bin=BIN, cameras="cam5"):
+RELAY_CONF = """# camera-box issue 1657: this camera's shading relay runs on another machine
+[Service]
+ExecStart=
+ExecStart=/usr/local/bin/autofocus --relay http://cam3-shading.lan:8771
+"""
+
+
+def _release(tmp_path, served_bin=BIN, cameras="cam5", relays=None):
     """A release v9.9.9 served from file://, and the pin that names it (sha256 of BIN / UNIT)."""
     d = tmp_path / "release/v9.9.9"
     d.mkdir(parents=True)
@@ -29,7 +36,8 @@ def _release(tmp_path, served_bin=BIN, cameras="cam5"):
     (d / "autofocus.service").write_bytes(UNIT)
     pin = tmp_path / "autofocus-release.pin"
     pin.write_text("AUTOFOCUS_RELEASE_TAG=v9.9.9\nAUTOFOCUS_LINUX_AMD64_SHA256=%s\nAUTOFOCUS_UNIT_SHA256=%s\n"
-                   'AUTOFOCUS_CAMERAS="%s"\n' % (_sha(BIN), _sha(UNIT), cameras))
+                   'AUTOFOCUS_CAMERAS="%s"\n' % (_sha(BIN), _sha(UNIT), cameras)
+                   + ('AUTOFOCUS_RELAYS="%s"\n' % relays if relays is not None else ""))
     return {"AUTOFOCUS_PIN_FILE": str(pin), "AUTOFOCUS_RELEASE_URL": "file://%s" % (tmp_path / "release")}
 
 
@@ -61,12 +69,13 @@ def _run(tmp_path, box, stage, **fake):
 
 # --- the committed pin ---------------------------------------------------------------------------
 
-def test_the_committed_pin_is_whole_and_names_cam5():
+def test_the_committed_pin_is_whole_and_names_its_cameras():
     assert _lib('autofocus_pin_tag "$1" && autofocus_want_sha "$1"', REPO).returncode == 0
     text = (REPO / "scripts/autofocus-release.pin").read_text()
     assert re.search(r"^AUTOFOCUS_RELEASE_COMMIT=[0-9a-f]{40}$", text, re.M)
-    assert _lib('autofocus_wanted "$1" cam5', REPO).returncode == 0
-    for cam in ("cam1", "cam2", "cam3", "cam4", "cam6", "cam7", "cam", ""):
+    for cam in ("cam2", "cam3", "cam5"):  # cam2, cam3: issue 1657
+        assert _lib('autofocus_wanted "$1" "$2"', REPO, cam).returncode == 0, cam
+    for cam in ("cam1", "cam4", "cam6", "cam7", "cam", ""):
         assert _lib('autofocus_wanted "$1" "$2"', REPO, cam).returncode == 1, cam
 
 
@@ -118,6 +127,42 @@ def test_setup_gives_an_unlisted_camera_nothing(tmp_path):
     r, box, root = _setup(tmp_path, "cam3", _release(tmp_path))
     assert r.returncode == 0 and "cam3 carries no autofocus" in r.stdout
     assert not root.exists() and fk.log(box) == []
+
+
+# --- a camera whose relay runs on another machine (issue 1657) ---------------------------------------
+
+DROPIN = "etc/systemd/system/autofocus.service.d/relay.conf"
+
+
+def test_setup_writes_the_relay_of_a_camera_that_has_it_elsewhere(tmp_path):
+    env = _release(tmp_path, cameras="cam3 cam5", relays="cam3=http://cam3-shading.lan:8771")
+    r, _box_, root = _setup(tmp_path, "cam3", env)
+    assert (root / DROPIN).read_text() == RELAY_CONF, r.stdout + r.stderr
+
+
+def test_a_camera_with_its_own_relay_loses_an_old_dropin(tmp_path):
+    (tmp_path / "root" / DROPIN).parent.mkdir(parents=True)
+    (tmp_path / "root" / DROPIN).write_text(RELAY_CONF)
+    r, _box_, root = _setup(tmp_path, "cam5", _release(tmp_path, relays="cam3=http://cam3-shading.lan:8771"))
+    assert (root / "usr/local/bin/autofocus").exists() and not (root / DROPIN).exists(), r.stdout + r.stderr
+
+
+@pytest.mark.parametrize("relays", ["cam3", "cam3=cam3-shading.lan:8771", "cam3=http://x.lan:8771/a b", "cam3=http://a;id"])
+def test_a_malformed_relay_line_installs_nothing(tmp_path, relays):
+    r, _box_, root = _setup(tmp_path, "cam3", _release(tmp_path, cameras="cam3", relays=relays))
+    assert not (root / "usr/local/bin/autofocus").exists() and "AUTOFOCUS_RELAYS" in r.stderr, r.stdout + r.stderr
+
+
+@pytest.mark.parametrize("camera,sha,want", [
+    ("cam3", _sha(RELAY_CONF.encode()), "ok 9.9.9 off"),
+    ("cam3", "none", "fail /etc/systemd/system/autofocus.service.d/relay.conf"),
+    ("cam5", "none", "ok 9.9.9 off"),
+    ("cam5", _sha(RELAY_CONF.encode()), "fail /etc/systemd/system/autofocus.service.d/relay.conf"),
+])
+def test_the_verdict_grades_the_relay_of_the_camera(tmp_path, camera, sha, want):
+    env = _release(tmp_path, cameras="cam3 cam5", relays="cam3=http://cam3-shading.lan:8771")
+    r = _lib('autofocus_verdict "$1" "$2" "$3"', _block(RELAY=sha), REPO, camera, env=env)
+    assert r.returncode == 0 and r.stdout.startswith(want), r.stdout + r.stderr
 
 
 # --- the live program ----------------------------------------------------------------------------
@@ -173,7 +218,7 @@ def test_a_program_cut_off_in_transfer_changes_nothing(tmp_path):
 
 def _block(**kw):
     v = {"SHA": _sha(BIN), "UNITSHA": _sha(UNIT), "ENABLED": "enabled", "ACTIVE": "active",
-         "STATUS": json.dumps({"version": "9.9.9", "state": "off"}), "STATE": "ext4 private/autofocus", **kw}
+         "STATUS": json.dumps({"version": "9.9.9", "state": "off"}), "STATE": "ext4 private/autofocus", "RELAY": "none", **kw}
     return "".join("%s %s\n" % i for i in v.items())
 
 
@@ -189,7 +234,7 @@ def _block(**kw):
     ({"STATUS": ""}, "fail :8797/api/status names version '<no answer>'"),
 ])
 def test_the_verdict(tmp_path, change, want):
-    r = _lib('autofocus_verdict "$1" "$2"', _block(**change), REPO, env=_release(tmp_path))
+    r = _lib('autofocus_verdict "$1" "$2" cam5', _block(**change), REPO, env=_release(tmp_path))
     assert r.returncode == 0 and r.stdout.startswith(want), r.stdout + r.stderr
 
 

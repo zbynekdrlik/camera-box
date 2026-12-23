@@ -63,7 +63,7 @@ TAG="$(autofocus_pin_tag "$ROOT")" || exit 2
 wrc=0
 autofocus_wanted "$ROOT" "$CAMERA" || wrc=$?
 [ "$wrc" = 0 ] || { echo "ERROR: $CAMERA is not in AUTOFOCUS_CAMERAS of scripts/autofocus-release.pin -- nothing was touched" >&2; exit 2; }
-autofocus_fetch "$ROOT" "$LOCAL_TMP/stage" || { echo "ERROR: autofocus $TAG could not be staged (above) -- nothing was touched" >&2; exit 2; }
+autofocus_fetch "$ROOT" "$LOCAL_TMP/stage" && autofocus_stage_relay "$ROOT" "$CAMERA" "$LOCAL_TMP/stage" || { echo "ERROR: autofocus $TAG could not be staged (above) -- nothing was touched" >&2; exit 2; }
 
 if [ "$ACTION" = plan ]; then
   echo "== $CAMERA ($DIAL): nothing was touched =="
@@ -82,7 +82,7 @@ cambox_live_run_program "$(autofocus_live_program "$REMOTE_STAGE")" || rc=$?
 [ "$rc" = 0 ] || { echo "RESULT: FAILED on $CAMERA (rc $rc, the reason is above)." >&2; exit 1; }
 BLOCK="$(cambox_live_ssh "$(autofocus_gather_snippet 20)" </dev/null)" \
   || { echo "RESULT: installed, but the read-back over ssh failed: run scripts/verify-device.sh ${CAMERA^^} (check (bh))" >&2; exit 1; }
-VERDICT="$(autofocus_verdict "$BLOCK" "$ROOT")"
+VERDICT="$(autofocus_verdict "$BLOCK" "$ROOT" "$CAMERA")"
 case "$VERDICT" in
   ok\ *) echo "RESULT: $CAMERA runs autofocus ${VERDICT#ok } (version, state), read back." ;;
   *) echo "RESULT: the read-back FAILS on $CAMERA: ${VERDICT#fail }" >&2; exit 1 ;;

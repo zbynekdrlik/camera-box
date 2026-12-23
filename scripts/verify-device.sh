@@ -2066,7 +2066,7 @@ if [ "$bhw" -gt 1 ]; then
   fail "autofocus: scripts/autofocus-release.pin could not be read (above, issue 1634)"
 elif [ "$bhw" -eq 0 ]; then
   AF_BLOCK="$(ssh_box "$(autofocus_gather_snippet)")" || bhrc=$?
-  AF_VERDICT="$(autofocus_verdict "$AF_BLOCK" "$HERE/..")"
+  AF_VERDICT="$(autofocus_verdict "$AF_BLOCK" "$HERE/.." "$CAMERA_NAME")"
   if [ "$bhrc" -ne 0 ]; then
     fail "could not read autofocus over SSH (rc=$bhrc, issue 1634)"
   elif [ "${AF_VERDICT%% *}" = ok ]; then
