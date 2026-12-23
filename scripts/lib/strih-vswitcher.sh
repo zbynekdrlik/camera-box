@@ -124,7 +124,8 @@ strih_vswitcher_tray_env() {
 
 # strih_vswitcher_dropin_text UNIT -> the drop-in: the cores OBS has (every online CPU but the housekeeping ones),
 # and for the parts that take the cameras' ports or the connector the refusal while OBS has them. A refused
-# start is no failure to systemd, so Restart= does not try again.
+# start is no failure to systemd, so Restart= does not try again. Only obs-rig's plain "off" (exit 1) lets them
+# start: with a broken obs-rig OBS starts (strih-obs-rig.sh), so vswitcher must not.
 strih_vswitcher_dropin_text() {
   local hk online mask
   hk="$(strih_box_fact STRIH_HOUSEKEEPING_CPUS)" || return 1
@@ -138,7 +139,7 @@ strih_vswitcher_dropin_text() {
   printf '%s\n' "# camera-box issue 1656: the cores OBS has on this box" "[Service]" "CPUAffinity=${mask}"
   case "$1" in vswitcher-engine.service | vswitcher-output@.service)
     printf '%s\n' "# never together with OBS: it has the same ports and the same connector" \
-      "ExecCondition=/bin/sh -c '! systemctl --user is-active --quiet strih-obs.service && ! ${VSWITCHER_OBS_RIG} allowed --state-file %S/obs-rig/state.json'" ;;
+      "ExecCondition=/bin/sh -c 'systemctl --user is-active --quiet strih-obs.service && exit 1; ${VSWITCHER_OBS_RIG} allowed --state-file %S/obs-rig/state.json; [ \$\$? -eq 1 ]'" ;;
   esac
 }
 
