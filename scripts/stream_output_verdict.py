@@ -24,6 +24,9 @@ Stages (each `ok` / `fault` / `unknown` / `idle` / `n/a`):
   vlc            the stream monitor's VLC: lost pictures / audio buffers, demux corrupted / discontinuity
                  -- idle while it is not playing
 
+  ndi_output     OBS's NDI output(s): a frame it was handed and did not send (issue 1553) -- idle while no
+                 receiver is connected; quiet or offered no frames while received = unknown
+
 Verdict: FAIL when any stage is `fault`; else UNKNOWN when any graded stage is `unknown` or the window
 covers less than MIN_WINDOW_S; else PASS. `scope` is `end_to_end` only when restreamer AND vlc are `ok`
 (the stream is live and both consumers received it clean); otherwise `box_only` -- never claim the stream
@@ -62,7 +65,8 @@ GPU_LOAD_PCT = 10                # "under load": the graphics clock is only grad
 GPU_MIN_CLOCK_FRACTION = 0.5     # under load, a graphics clock below this share of the GPU's own max = a fault
 RESTREAMER_LOSS_FIELDS = ("arrival_gaps", "source_ts_jumps", "dropped_frames")
 VLC_LOSS_FIELDS = ("lostpictures", "lostabuffers", "demuxcorrupted", "demuxdiscontinuity")
-STAGES = ("render", "program_input", "gpu", "audio", "restreamer", "vlc")
+NDI_OUTPUT_QUIET_S = 30.0        # OBS writes an output's line every 5 s
+STAGES = ("render", "program_input", "gpu", "audio", "restreamer", "vlc", "ndi_output")
 
 OK, FAULT, UNKNOWN, IDLE, NA = "ok", "fault", "unknown", "idle", "n/a"
 
@@ -245,6 +249,36 @@ def grade_vlc(rows, restreamer_rows=()):
     return _stage(OK, f"{len(good)} reads, playing, 0 lost pictures / audio buffers / demux errors")
 
 
+def grade_ndi_output(outputs, lo, now):
+    """OUTPUTS: {name: the rows of its `genlock-ndi-output audit` lines}. `dropped` = offered and never sent."""
+    faults, unknown, received = [], [], []
+    for name, all_rows in sorted((outputs or {}).items()):
+        rows = _rows(all_rows, lo)
+        if not rows:
+            continue
+        dropped, _ = _rises(rows, "dropped")
+        if dropped:
+            faults.append(f"'{name}' dropped +{dropped}")
+        count = int(_num(rows[-1].get("connections")))
+        if count < 1:
+            continue
+        received.append(f"'{name}' {count} receiver{'s' if count > 1 else ''}")
+        quiet = now - _num(rows[-1].get("t"))
+        if quiet > NDI_OUTPUT_QUIET_S:
+            unknown.append(f"'{name}' was received and is silent for {quiet:.0f} s (stopped, or OBS hangs)")
+        elif len(rows) < 2:
+            unknown.append(f"'{name}': 1 line in the window, need 2")
+        elif not _rises(rows, "offered")[0]:
+            unknown.append(f"'{name}' is offered no frames")
+    if faults:
+        return _stage(FAULT, "NDI output " + ", ".join(faults))
+    if unknown:
+        return _stage(UNKNOWN, "NDI output " + "; ".join(unknown))
+    if not received:
+        return _stage(IDLE, "nobody receives an NDI output of this OBS")
+    return _stage(OK, ", ".join(received) + ", 0 frames dropped")
+
+
 def grade(payload, now=None):
     """The verdict dict for one collector payload (see the module doc)."""
     if not isinstance(payload, dict):
@@ -265,6 +299,7 @@ def grade(payload, now=None):
         "restreamer": (grade_restreamer(_rows(payload.get("restreamer"), lo))
                        if stream_role else _stage(NA, "not the stream box")),
         "vlc": grade_vlc(_rows(payload.get("vlc"), lo), _rows(payload.get("restreamer"), lo)) if stream_role else _stage(NA, "not the stream box"),
+        "ndi_output": grade_ndi_output(payload.get("ndi_output"), settled, now),
     }
     faults = [f"{k}: {v['detail']}" for k, v in stages.items() if v["status"] == FAULT]
     unknowns = [f"{k}: {v['detail']}" for k, v in stages.items() if v["status"] == UNKNOWN]

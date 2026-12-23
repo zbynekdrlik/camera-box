@@ -50,6 +50,9 @@ _RENDER = re.compile(r"program-render-audit: render_fps=([0-9.]+) target_fps=([0
                      r"avg_frame_ms=([0-9.]+) lagged=(\d+)")
 # The same line bundle_state_audio's _AUDIO_MIX_LATE_RE reads (issue 1460); the test pins both read it alike.
 _MIX = re.compile(r"audio-telemetry #800 mix: frozen=(\d) mixed_late=(\d+)")
+# issue 1553: OBS's own count of its NDI output(s), a line per output every 5 s
+_NDI_OUTPUT = re.compile(r"genlock-ndi-output audit '([^']*)': (.*)")
+_NDI_OUTPUT_KEPT = ("offered", "dropped", "connections")
 _AUDIT_KEPT = ("received",) + sov.AUDIT_LOSS_FIELDS
 _GPU_FIELDS = ("pstate", "clocks.gr", "clocks.max.gr", "utilization.gpu") + tuple(
     "clocks_event_reasons." + r for r in sov.GPU_THROTTLE_REASONS) + ("clocks_event_reasons.gpu_idle",)
@@ -213,6 +216,7 @@ class OutputCollector:
         self.series = {k: collections.deque() for k in ("render", "mix", "gpu", "restreamer", "vlc")}
         self.inputs = collections.defaultdict(collections.deque)
         self.jxs = collections.defaultdict(collections.deque)
+        self.ndi_output = collections.defaultdict(collections.deque)
         self.last_gpu = None
         self.samples, self.sample_ms_last, self.sample_ms_max, self.errors = 0, 0.0, 0.0, 0
         self.thread = None
@@ -242,6 +246,12 @@ class OutputCollector:
                 f = bundle_state_video._fields(line[m.end():])
                 self._log_row(line, self.jxs[m.group(1)], **{k: int(f.get(k, 0)) for k in sov.JXS_LOSS_FIELDS})
             return
+        m = _NDI_OUTPUT.search(line)
+        if m:
+            f = dict(re.findall(r"(\w+)=(\d+)(?![\d.])", m.group(2)))
+            if all(k in f for k in _NDI_OUTPUT_KEPT):
+                self._log_row(line, self.ndi_output[m.group(1)], **{k: int(f[k]) for k in _NDI_OUTPUT_KEPT})
+            return
         if "#800 mix:" in line:
             m = _MIX.search(line)
             if m:
@@ -269,6 +279,7 @@ class OutputCollector:
             self.run_start = _epoch(bundle_state_video.run_start_of(self.cursor.path))
             self.inputs.clear()  # a new OBS run: its inputs and counters start over
             self.jxs.clear()
+            self.ndi_output.clear()
             self.series["render"].clear()
             self.series["mix"].clear()
             self.status.new_run()
@@ -308,10 +319,11 @@ class OutputCollector:
 
     def _prune(self, now):
         lo = now - KEEP_S
-        for dq in list(self.series.values()) + list(self.inputs.values()) + list(self.jxs.values()):
+        for dq in list(self.series.values()) + [
+                q for per_source in (self.inputs, self.jxs, self.ndi_output) for q in per_source.values()]:
             while dq and dq[0]["t"] < lo:
                 dq.popleft()
-        for per_source in (self.inputs, self.jxs):
+        for per_source in (self.inputs, self.jxs, self.ndi_output):
             for name in [k for k, dq in per_source.items() if not dq]:
                 del per_source[name]  # a source gone for a whole window leaves no empty key
 
@@ -323,6 +335,7 @@ class OutputCollector:
                  "run_start_epoch": self.run_start, "run_id": os.path.basename(self.cursor.path or "") or None,
                  "inputs": {k: list(v) for k, v in self.inputs.items()},
                  "jxs": {k: list(v) for k, v in self.jxs.items()},
+                 "ndi_output": {k: list(v) for k, v in self.ndi_output.items()},
                  "collector": {"samples": self.samples, "sample_s": SAMPLE_S, "errors": self.errors,
                                "sample_ms_last": round(self.sample_ms_last, 1),
                                "sample_ms_max": round(self.sample_ms_max, 1)}}

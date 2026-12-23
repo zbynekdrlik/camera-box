@@ -62,6 +62,11 @@ this verdict, and an end-to-end claim needs `scope: end_to_end`** (a box that st
   `playing` reads of the same VLC start, or VLC leaving `playing` / restarting while restreamer read the
   stream published for the whole window. Not playing = idle.
 
+- ndi_output (every box): OBS's `genlock-ndi-output audit` lines; `dropped` (offered and never sent) rising
+  = fault. Received but quiet for 30 s, or offered no frames = unknown. No receiver or no output = idle.
+- The recording has no stage: OBS writes no live count of the frames its encoders skipped (asked of obs).
+  The render stage covers what reaches the encoder, the E2E judges the file.
+
 Verdict: any fault = FAIL; else any unknown, or a window covering < 120 s = UNKNOWN; else PASS. The
 first 60 s after an OBS start are not counted (`OBS_START_SETTLE_S`, owner 1.12.2026).
 
