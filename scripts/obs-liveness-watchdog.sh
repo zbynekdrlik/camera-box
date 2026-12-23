@@ -143,6 +143,10 @@ measure_boxes() {
       log "$name: SKIP -- no address (issue 1584: the fleet list / override gives none, named above), not polled"
       continue
     fi
+    if obs_switched_off "$host"; then
+      log "$name: its OBS is switched off (issue 1656) -- not polled"
+      continue
+    fi
     box_args+=(--box "${name}=${host}:${fps}")
   done
   # issue 1584: no box with an address (every row missing / empty, or none home) = nothing measured; the
