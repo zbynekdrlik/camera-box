@@ -1200,9 +1200,8 @@ fn songplayer_origin_burn_911014_round_trips_through_the_production_decoder_1301
     // renderer (render_qr_bgra → the Payload wire format SongPlayer will emit) and decode it with
     // the SAME production recorded-file decoder (decode_qr_luma_all) — proves the fleet decode path
     // READS BACK the new origin run_id end-to-end. It is a STAND-IN, NOT proof the burn decodes
-    // through the real lossy chain (projection → grabber → NDI → re-encode): per the rule, a REAL
-    // captured cg-OBS frame with the SP burn MUST replace this fixture, mined from the first
-    // CG_CHAIN=1 rig run after songplayer#151 deploys (a supervisor/rig-ops step).
+    // through the real lossy chain (projection → grabber → NDI → re-encode): the first REAL
+    // captured strih frame with the SP burn replaces this fixture (the cg OBS and its E2E profile are retired, issue 1647).
     let sp = Payload {
         run_id: 911014,
         frame_id: 4242,
