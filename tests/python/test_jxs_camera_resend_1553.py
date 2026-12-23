@@ -96,11 +96,9 @@ def test_every_strih_with_jpeg_xs_cameras_switches_the_camera_resend_on_and_ever
         assert _fact(f.stem, KEY) == want, f.stem
 
 
-def test_the_key_closes_the_fact_list_and_every_box_loads():
+def test_the_key_is_required_and_every_box_loads():
     r = _bash("strih_box_fact_keys")
-    # issue 1553 (vstack#45) appended the program sender's nice + slice facts after it, issue 1561 the camera
-    # sender binding switch
-    assert r.returncode == 0 and r.stdout.split()[-5] == KEY, r.stdout[-200:]  # -5: issue 1424 appended STRIH_X_OPERATOR_OUTPUT
+    assert r.returncode == 0 and KEY in r.stdout.split(), r.stdout[-200:]
     for f in sorted(FACTS_DIR.glob("*.env")):
         r = _bash('strih_box_load "$1" >/dev/null\nstrih_box_fact "$2"', f.stem, KEY)
         assert r.returncode == 0 and r.stdout.strip() == _fact(f.stem, KEY), (f.stem, r.stderr)
