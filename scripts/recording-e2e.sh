@@ -388,6 +388,8 @@ IMAG_OFFLINE_ACK_REASON="$(cambox_offline_ack_reason "imag")"
 # issue 1439: the BLOCKING program-audio continuity gate (a lost or concealed slot in the window = RED).
 # shellcheck source=scripts/lib/program-audio-continuity.sh
 . "$HERE/lib/program-audio-continuity.sh"
+# shellcheck source=scripts/lib/av-dock-compare.sh
+. "$HERE/lib/av-dock-compare.sh"
 # issue 1404: the BLOCKING YouTube end point (restreamer's delivery to e2e rtmp, the VOD verdict).
 # shellcheck source=scripts/lib/youtube-leg.sh
 . "$HERE/lib/youtube-leg.sh"
@@ -5769,6 +5771,8 @@ continuing WITHOUT the imag partial; the merge below will omit --merge-partials 
     fi
     # issue 1439: a program-audio loss (concealed included) or an unprovable window is a blocking FAIL.
     if ! program_audio_continuity_gate "$HERE" "$STREAM" "$OUTDIR" "$REPORT_JSON"; then [ "$GATE" -ne 0 ] || GATE=1; fi
+    # issue 1553: the recording's A/V value and the stream dock's must agree (the log copy of the line above).
+    if ! av_dock_compare_gate "$HERE" "$OUTDIR" "$REPORT_JSON"; then [ "$GATE" -ne 0 ] || GATE=1; fi
     # issue 1387: a JPEG XS link loss (a concealed slice included) or an unprovable window is a blocking FAIL.
     if ! jxs_link_continuity_gate "$HERE" "$STRIH" "$STREAM" "$OUTDIR" "$REPORT_JSON"; then [ "$GATE" -ne 0 ] || GATE=1; fi
     # issue 1534: a repeated frame or a lost slice anywhere in the OBS session (not only the window) is a blocking FAIL.
@@ -6060,6 +6064,8 @@ fi
 
 # issue 1439: the program-audio continuity gate, the LEGACY decode path's twin of the execute branch's.
 if ! program_audio_continuity_gate "$HERE" "$STREAM" "$OUTDIR" "$REPORT_JSON"; then [ "$GATE" -ne 0 ] || GATE=1; fi
+# issue 1553: the A/V value against the stream dock's, the legacy path's twin of the execute branch's.
+if ! av_dock_compare_gate "$HERE" "$OUTDIR" "$REPORT_JSON"; then [ "$GATE" -ne 0 ] || GATE=1; fi
 # issue 1404: the YouTube end point, the legacy path's twin of the execute branch's.
 if ! youtube_leg_gate "$HERE" "$STREAM" "$STREAM_USER" "$STREAM_PW" "$OUTDIR" "$REPORT_JSON" "${STREAM_HOST_PATH:-}" "$MARKER_CSV" "$SWITCH_SCHEDULE_JSON" "$PROBE_BIN_DIR"; then [ "$GATE" -ne 0 ] || GATE=1; fi
 # issue 1387: the JPEG XS link continuity gate, the legacy path's twin of the execute branch's.

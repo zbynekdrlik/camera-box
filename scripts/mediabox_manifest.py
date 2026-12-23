@@ -62,7 +62,8 @@ Usage:
   mediabox_manifest.py --box NAME --print net               its network facts as JSON (exit 1 when it has none)
   mediabox_manifest.py --all-dir DIR                        DIR/<name>/services.json + machine.json, every box
   mediabox_manifest.py --check                              load + validate every fact, write nothing
-  --facts-root DIR    the directory holding mediabox-services/ and mediabox-boxes/ (default: this script's)
+  --facts-root DIR    the directory holding mediabox-services/ and mediabox-boxes/ (default: $MEDIABOX_FACTS_ROOT, which
+                        the tests set, else this script's)
 """
 import argparse
 import ipaddress
@@ -521,7 +522,7 @@ def write_atomic(path, text):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--facts-root", default=str(Path(__file__).resolve().parent))
+    ap.add_argument("--facts-root", default=os.environ.get("MEDIABOX_FACTS_ROOT") or str(Path(__file__).resolve().parent))
     group = ap.add_mutually_exclusive_group(required=True)
     group.add_argument("--box")
     group.add_argument("--all-dir")

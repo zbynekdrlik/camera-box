@@ -307,8 +307,9 @@ def test_the_refresher_start_beat_refreshes_the_e2e_own_lease(tmp_path, lease):
                          GITHUB_REPOSITORY=REPO_ID, GITHUB_RUN_ID=RUN_ID)
     try:
         assert _wait_for(lambda: _hb_age(lease) < 5, 2.5), "the start beat bumps the lease heartbeat"
-        exp = _release_time(lease)
-        assert exp is not None and exp >= _now() + timedelta(seconds=880)
+        # the beat touches the heartbeat first and writes the release time after it: wait for that too
+        assert _wait_for(lambda: (_release_time(lease) or _now()) >= _now()
+                         + timedelta(seconds=880), 3.5), "the start beat rolls expected_release_at"
     finally:
         out, err = p.communicate(timeout=30)
     assert p.returncode == 0, out + err

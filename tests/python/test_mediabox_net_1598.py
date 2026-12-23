@@ -20,6 +20,9 @@ from pathlib import Path
 import pytest
 import yaml
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from besiedka_leg_1598 import facts_root  # noqa: E402
+
 REPO = Path(__file__).resolve().parents[2]
 SCRIPTS = REPO / "scripts"
 LIB = SCRIPTS / "lib" / "mediabox-net.sh"
@@ -774,7 +777,7 @@ def _cli(tmp, box, *args, _ssh=None, **env):
         (tmp / "box-env.json").write_text(json.dumps(box.env))
         (tmp / "moved.json").write_text(json.dumps(MOVED))
     e = {"PATH": f"{b}:/usr/bin:/bin", "HOME": str(tmp), "TMPDIR": str(tmp), "FAKE_DIR": str(tmp), "LC_ALL": "C.UTF-8",
-         "MEDIABOX_NET_POLL_S": "0", "MEDIABOX_NET_WAIT_S": "20", **env}
+         "MEDIABOX_NET_POLL_S": "0", "MEDIABOX_NET_WAIT_S": "20", "MEDIABOX_FACTS_ROOT": facts_root(tmp), **env}
     r = subprocess.run(["bash", str(CLI), *args], capture_output=True, text=True, env=e, timeout=90)
     calls = (tmp / "calls").read_text().splitlines() if (tmp / "calls").exists() else []
     return r, calls
@@ -890,7 +893,7 @@ def test_every_display_box_carries_its_network_facts():
         text = f.read_text()
         services = re.search(r"^MEDIABOX_SERVICES=(.*)$", text, re.M).group(1).split()
         # issue 1620: a box whose one port sits untagged in the Dante network has no LAN port + tagged leg to write
-        one_leg = re.search(r"^MEDIABOX_DANTE_IP=none$", text, re.M) is not None
+        one_leg = re.search(r"^MEDIABOX_LAN_IP=10\.77\.7\.", text, re.M) is not None
         r = subprocess.run([sys.executable, str(SCRIPTS / "mediabox_manifest.py"), "--box", f.stem, "--print", "net"],
                            capture_output=True, text=True, check=False)
         assert (r.returncode == 0) == (not {"vcapture", "obs"} & set(services) and not one_leg), (f.stem, r.stderr)

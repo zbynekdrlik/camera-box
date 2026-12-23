@@ -115,6 +115,7 @@ scripts/lib/obs-box-baseline.sh
 scripts/lib/obs-box-coredump.sh
 scripts/lib/obs-box-kiosk.sh
 scripts/lib/obs-box-swap.sh
+scripts/lib/obs-box-updater-gate.sh
 scripts/lib/obs-box-write.sh
 scripts/lib/obs-fleet.sh
 scripts/lib/obs-release.sh

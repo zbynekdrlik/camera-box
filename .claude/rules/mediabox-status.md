@@ -20,6 +20,10 @@ on `:8893`: the MACHINE SERVICE of dcontroller's rig-service contract v2, sectio
 `docs/rig-service-contract.md`, posted on issue 1602 as comment 7710998959; camera-box's answer 7711038781).
 It names the machine and lists every rig service the box can run, also those that are off or down.
 
+**cam2 reads `warn` in TEST mode, and that is right:** the rig test switches its intercom off
+(`/etc/systemd/system/vcapture.service.d/zz-rig-direct-intercom-off.conf`), so `intercom-cambox.service` is
+enabled and inactive. The same warning in EVENT mode means the test mode was left behind.
+
 **It switches nothing.** The owner ruled on 14.12.2026 (airuleset#1484) that each service owns its own
 on/off (contract section 3: `state`, `PUT /api/state` on the service itself). An earlier cut of this lane
 switched units through systemctl with an rw window; it was removed. Never add unit switching here: a

@@ -422,11 +422,11 @@ def summary_lines(res):
     return out
 
 
-def merge_into(path, res):
-    """Write the block into the verdict JSON as `program_audio_continuity` (temp file + rename)."""
+def merge_into(path, res, key="program_audio_continuity"):
+    """Write the block into the verdict JSON as `key` (temp file + rename)."""
     with open(path, encoding="utf-8") as f:
         verdict = json.load(f)
-    verdict["program_audio_continuity"] = res
+    verdict[key] = res
     d = os.path.dirname(os.path.abspath(path))
     fd, tmp = tempfile.mkstemp(prefix=".pac-", dir=d)
     with os.fdopen(fd, "w", encoding="utf-8") as f:
