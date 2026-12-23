@@ -361,6 +361,8 @@ program_audio_continuity_gate() {
     "${vban[@]}" --out "$block" >/dev/null 2>&1 || true
   [ -z "$sdev" ] || _program_audio_continuity_stream_dante "$here" "$sdev" "$log" "${from:-}" "$scount" "$ecount" "$block" \
     "$host" "$sname" || true
+  # issue 1553: the log line number of the slice's first line, for scripts/av_dock_compare.py
+  [ -z "${from:-}" ] || printf '%s\n' "$from" >"$dir/program-audio-continuity-log.from"
   _program_audio_continuity_strih_gate "$dir" "$block" || true
   rc=0
   if [ -n "$verdict" ] && [ -f "$verdict" ]; then
