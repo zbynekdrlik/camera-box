@@ -34,7 +34,7 @@ vcapture = { git = "https://github.com/zbynekdrlik/vstack", tag = "v1.9.31", fea
 # its checkout on disk, so the DistroAV tests compile against the C headers that build uses.
 rig-core = { git = "https://github.com/zbynekdrlik/vstack", tag = "v0.1.40" }
 # The pinned intercom release's source (scripts/intercom-release.pin, tests/intercom_pin_1487.rs).
-intercom-vban = { git = "https://github.com/zbynekdrlik/intercom", tag = "v1.9.73" }
+intercom-vban = { git = "https://github.com/zbynekdrlik/intercom", tag = "v1.9.74" }
 # The frames of the measurement-clip decode test (the decoder takes this crate's `GrayImage`).
 image = { version = "0.25", default-features = false, features = ["png"] }
 serde_json = "1"
