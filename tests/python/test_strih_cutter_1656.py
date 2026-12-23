@@ -54,6 +54,13 @@ elif a[0] == "--user":
     elif a[0] == "is-enabled": print("enabled" if a[1] in w["enabled"] else "disabled")
     elif a[0] == "start": [start(u) for u in a[1:]]
     elif a[0] == "stop": [stop(u) for u in a[1:]]
+elif a[-1] == "intercom-hub.service":
+    if a[0] == "restart":
+        new = (Path(os.environ["STRIH_CUTTER_HUB_DROPINS"]) / "60-vswitcher.conf").exists()
+        w["hub"].append("new" if new else "old"); w["hub_up"] = not (new and w["hub_broken"]); w["pid"] += 1
+    elif a[0] == "is-active": rc = 0 if w["hub_up"] else 3
+    else: print(w["pid"])
+elif a[-1] == "intercom-picture.service": w["picture"] = a[0] == "enable"
 elif a[0] == "show": print(w["tally_unit"])
 elif a[0] == "restart": w["tally_restarts"] += 1; rc = w["tally_rc"]
 P.write_text(json.dumps(w)); sys.exit(rc)
@@ -63,6 +70,9 @@ P.write_text(json.dumps(w)); sys.exit(rc)
 class Strih:
     def __init__(self, tmp):
         self.home, self.world, self.bin, self.dropins = tmp / "home", tmp / "world.json", tmp / "bin", tmp / "tally.d"
+        self.hub, self.hub_dropins = tmp / "hub", tmp / "hub.d"
+        self.hub.mkdir()
+        self.hub_dropins.mkdir()
         self.bin.mkdir()
         for n in ("systemctl", "curl", "sudo"):
             (self.bin / n).write_text(WORLD)
@@ -74,7 +84,7 @@ class Strih:
             "OPTIONS=--box s --camera cam2=0.0.0.0:7002 --output HDMI-0=program --program h:7100\n")
         (tmp / "strih-tally.service").write_text(UNIT)
         self.set(units={OBS: "active"}, enabled=[], rig="on", log=[], engine_broken=False, rig_broken=False, pid=100, engine_restarts=False,
-                 tally_unit=str(tmp / "strih-tally.service"), tally_restarts=0, tally_rc=0)
+                 tally_unit=str(tmp / "strih-tally.service"), tally_restarts=0, tally_rc=0, hub=[], hub_up=True, hub_broken=False, picture=False)
 
     def get(self):
         return json.loads(self.world.read_text())
@@ -85,7 +95,8 @@ class Strih:
 
     def run(self, *args):
         env = {"PATH": "%s:/usr/bin:/bin" % self.bin, "HOME": str(self.home), "WORLD": str(self.world),
-               "STRIH_CUTTER_WAIT_S": "2", "STRIH_CUTTER_STEADY_S": "0", "STRIH_CUTTER_TALLY_DIR": str(self.dropins)}
+               "STRIH_CUTTER_WAIT_S": "2", "STRIH_CUTTER_STEADY_S": "0", "STRIH_CUTTER_TALLY_DIR": str(self.dropins),
+               "STRIH_CUTTER_HUB_LIB": str(self.hub), "STRIH_CUTTER_HUB_DROPINS": str(self.hub_dropins)}
         r = subprocess.run(["bash", str(SCRIPT), *args], env=env, capture_output=True, text=True, timeout=60)
         for unit, ran in self.get()["log"]:
             assert ran != sorted([OBS, ENGINE]), "both ran when %s was started" % unit
@@ -110,7 +121,7 @@ def test_to_vswitcher_and_back(strih):
     assert ("ExecStart=\nExecStart=/usr/bin/python3 /x/strih_tally.py --port 9240 "
             "--vswitcher ws://127.0.0.1:8780/api/v1/ws --machine-name s\n") in (strih.dropins / "50-vswitcher.conf").read_text()
     assert strih.run("status").stdout.splitlines() == [
-        "OBS: inactive, switched off", "vswitcher: engine active, enabled", "lamps: vswitcher"]
+        "OBS: inactive, switched off", "vswitcher: engine active, enabled", "lamps: vswitcher", "intercom: the picture of OBS"]
 
     r = strih.run("obs")
     assert r.returncode == 0, r.stdout + r.stderr
@@ -148,6 +159,29 @@ def test_lamps_that_do_not_follow_are_said_and_the_picture_stays(strih):
     strih.set(tally_rc=1)
     r = strih.run("vswitcher")
     assert r.returncode == 4 and "lamps" in r.stderr and strih.running() == [ENGINE]
+
+
+def test_the_intercom_follows_there_and_back(strih):
+    """issue 1658: the hub that takes the phones' picture from vswitcher runs only while vswitcher cuts."""
+    (strih.hub / "hub.conf").write_text("[Service]\nExecStart=\nExecStart=/new\n")
+    assert strih.run("vswitcher").returncode == 0
+    w = strih.get()
+    assert w["hub"] == ["new"] and w["picture"] is True
+    assert (strih.hub_dropins / "60-vswitcher.conf").read_text() == (strih.hub / "hub.conf").read_text()
+    assert "intercom: the picture of vswitcher" in strih.run("status").stdout
+    assert strih.run("obs").returncode == 0
+    w = strih.get()
+    assert w["hub"] == ["new", "old"] and w["picture"] is False and not list(strih.hub_dropins.iterdir())
+    assert strih.run("obs").returncode == 0 and strih.get()["hub"] == ["new", "old"]   # nothing to change, no silence
+
+
+def test_a_new_intercom_that_does_not_run_gives_the_crew_the_old_one_back(strih):
+    (strih.hub / "hub.conf").write_text("[Service]\n")
+    strih.set(hub_broken=True)
+    r = strih.run("vswitcher")
+    w = strih.get()
+    assert r.returncode == 4 and "intercom" in r.stderr and strih.running() == [ENGINE]
+    assert w["hub"] == ["new", "old"] and w["hub_up"] and w["picture"] is False and not list(strih.hub_dropins.iterdir())
 
 
 @pytest.mark.parametrize("args", [[], ["nonsense"]])
