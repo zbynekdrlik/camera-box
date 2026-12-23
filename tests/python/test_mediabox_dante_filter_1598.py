@@ -15,6 +15,7 @@ import pytest
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import vban_leg_fakes_1439 as fk  # noqa: E402
+from besiedka_leg_1598 import facts_root  # noqa: E402
 from test_dante_leg_generic_filter_1519 import AVAHI_CONF, FIX, UNIT, _mirror  # noqa: E402
 
 REPO = HERE.parent.parent
@@ -67,7 +68,7 @@ class Besiedka:
         (self.bin / name).chmod(0o755)
 
     def run(self, action, box=BOX):
-        env = {**os.environ, **self.env, "PATH": f"{self.bin}:{os.environ['PATH']}"}
+        env = {**os.environ, **self.env, "MEDIABOX_FACTS_ROOT": facts_root(self.etc.parent), "PATH": f"{self.bin}:{os.environ['PATH']}"}
         return subprocess.run(["bash", str(CLI), action, "--box", box], capture_output=True, text=True, env=env,
                               timeout=60)
 

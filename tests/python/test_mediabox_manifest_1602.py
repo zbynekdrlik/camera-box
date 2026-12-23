@@ -560,10 +560,9 @@ def test_the_besiedka_network_is_the_one_proven_by_its_reboot():
     assert r.returncode == 0, r.stderr
     assert json.loads(r.stdout) == {
         "mac": "88:ae:dd:06:d7:97", "lan": "10.77.9.27/23", "gateway": "10.77.8.1", "dns": "10.77.8.1",
-        "dante_vlan": 70, "dante": "10.77.7.27/24"}
+        "dante_vlan": None, "dante": None}
     ident = json.loads(run("--box", "mediabox-besiedka-snv", "--print", "machine").stdout)
-    assert ident["addresses"] == ["10.77.9.27", "10.77.7.27"]
-    assert (ident["dante"], ident["dante_address"]) == ("fixed", "10.77.7.27")
+    assert ident["addresses"] == ["10.77.9.27"] and ident["dante"] == "none"  # off since 18.12.2026, dstack#539
 
 
 def test_the_network_facts_load_with_and_without_a_dante_leg(tmp_path):
