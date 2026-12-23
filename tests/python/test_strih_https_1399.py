@@ -812,6 +812,7 @@ def test_vswitcher_is_the_third_site_and_may_be_off(tmp_path, code, want):
     rig.http(host, "/api/status", code)
     r = _install(rig, STRIH_BOXES_DIR=str(BOXES))
     assert r.returncode == 0, r.stdout + r.stderr
+    assert "also declares" not in r.stdout + r.stderr   # its own site is no hand-made duplicate
     site = (rig.nginx / "sites-available" / "vswitcher").read_text()
     assert _routes(site) == {"/": "http://127.0.0.1:8780"}
     rows = _rows(rig, STRIH_BOXES_DIR=str(BOXES))
