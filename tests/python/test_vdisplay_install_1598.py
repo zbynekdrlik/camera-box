@@ -280,7 +280,7 @@ def test_the_pin_is_strict(tmp_path, body):
 def test_the_repo_pin_reads():
     r = V.run_lib('vdisplay_pin "$1"', str(V.REPO))
     tag, bsha, usha = r.stdout.split()
-    assert tag == "v2.0.0" and len(bsha) == len(usha) == 64
+    assert tag == "v2.0.3" and len(bsha) == len(usha) == 64
 
 
 # ------------------------------------------------------------------------------------------------
@@ -355,9 +355,9 @@ def test_apply_installs_reads_back_and_a_second_apply_changes_nothing(tmp_path):
     assert validate_config(cfg) == []
     assert box.path(CONFIG_PATH).read_text() == config_json()
     assert "vdisplay.service" in box.units()["enabled"] and "restart vdisplay.service" in box.units()["starts"]
-    assert "READBACK vdisplay 2.0.0 on 10.77.8.118" in r.stdout and "RESULT-READBACK: ok" in r.stdout
+    assert "READBACK vdisplay 2.0.3 on 10.77.8.118" in r.stdout and "RESULT-READBACK: ok" in r.stdout
     assert "NDI 'STRIH-SNV (2ME PGM)'" in r.stdout and "picture: received" in r.stdout and "sound: frames" in r.stdout
-    assert r.stdout.rstrip().splitlines()[-1].startswith("RESULT: vdisplay v2.0.0 runs on 10.77.8.118")
+    assert r.stdout.rstrip().splitlines()[-1].startswith("RESULT: vdisplay v2.0.3 runs on 10.77.8.118")
     calls = cli.calls()
     assert (tmp_path / "cli" / "dev1" / "sudo-stdin").read_text() == "boxpw\n", "the sudo password goes on stdin"
     assert not any("boxpw" in c for c in calls), "never in argv"
@@ -428,9 +428,9 @@ def _nothing_installed(box):
 def test_a_sha_mismatch_installs_nothing(tmp_path):
     box = V.Box(tmp_path / "box")
     cli = V.Cli(tmp_path / "cli", box)
-    r = cli.run(*V.APPLY, mirror=cli.mirror(binary_text=V.fake_binary("2.0.0") + "# tampered\n"))
+    r = cli.run(*V.APPLY, mirror=cli.mirror(binary_text=V.fake_binary("2.0.3") + "# tampered\n"))
     assert r.returncode == 1
-    assert "FAIL: [issue 1598] sha256 mismatch for vdisplay-x86_64-linux v2.0.0" in r.stdout
+    assert "FAIL: [issue 1598] sha256 mismatch for vdisplay-x86_64-linux v2.0.3" in r.stdout
     _nothing_installed(box)
     assert cli.http() == [], "no read-back after a failed program"
 
@@ -440,7 +440,7 @@ def test_a_release_without_the_asset_installs_nothing(tmp_path):
     cli = V.Cli(tmp_path / "cli", box)
     r = cli.run(*V.APPLY, mirror=cli.mirror(binary=False))
     assert r.returncode == 1
-    assert "the download of vdisplay-x86_64-linux v2.0.0 failed" in r.stdout
+    assert "the download of vdisplay-x86_64-linux v2.0.3 failed" in r.stdout
     _nothing_installed(box)
 
 
@@ -449,7 +449,7 @@ def test_a_binary_that_names_another_version_is_not_installed(tmp_path):
     cli = V.Cli(tmp_path / "cli", box, binary_version="0.1.40")
     r = cli.run(*V.APPLY, mirror=cli.mirror())
     assert r.returncode == 1
-    assert "says 'vdisplay 0.1.40', not 'vdisplay 2.0.0'" in r.stdout
+    assert "says 'vdisplay 0.1.40', not 'vdisplay 2.0.3'" in r.stdout
     _nothing_installed(box)
 
 
@@ -646,7 +646,7 @@ def test_readback_fails_on_another_source_a_bad_health_or_another_version(tmp_pa
     r, _ = _apply_with(tmp_path / "b", [V.status(i, health="bad", problems=["no pictures reach the output"]) for i in range(1, 4)])
     assert r.returncode == 1 and "vdisplay judges itself bad" in r.stdout and "HDMI-A-1: no pictures reach the output" in r.stdout
     r, _ = _apply_with(tmp_path / "c", [V.status(i, version="0.1.40") for i in range(1, 4)])
-    assert r.returncode == 1 and "vdisplay reports version '0.1.40', the pin installs '2.0.0'" in r.stdout
+    assert r.returncode == 1 and "vdisplay reports version '0.1.40', the pin installs '2.0.3'" in r.stdout
 
 
 def test_readback_fails_when_vdisplay_does_not_list_the_pcm(tmp_path):
@@ -961,10 +961,10 @@ def test_flowing_needs_the_full_health_window():
 
 def test_report_fails_on_a_config_error_or_another_config():
     lines, rc = RB.report(V.status(2, config_error="screens.HDMI-A-1.audio.pcm: empty"), V.sources(), "HDMI-A-1",
-                          V.SOURCE, "hdmi:CARD=PCH,DEV=0", "2.0.0", "box", "yes")
+                          V.SOURCE, "hdmi:CARD=PCH,DEV=0", "2.0.3", "box", "yes")
     assert rc == 1 and any("refused its config file" in ln for ln in lines)
     lines, rc = RB.report(V.status(2, pcm="default"), V.sources(), "HDMI-A-1", V.SOURCE, "hdmi:CARD=PCH,DEV=0",
-                          "2.0.0", "box", "yes")
+                          "2.0.3", "box", "yes")
     assert rc == 1 and any("runs another config" in ln for ln in lines)
-    lines, rc = RB.report(V.status(2), V.sources(), "HDMI-A-1", V.SOURCE, "hdmi:CARD=PCH,DEV=0", "2.0.0", "box", "yes")
+    lines, rc = RB.report(V.status(2), V.sources(), "HDMI-A-1", V.SOURCE, "hdmi:CARD=PCH,DEV=0", "2.0.3", "box", "yes")
     assert rc == 0 and lines[-1] == "RESULT-READBACK: ok"
