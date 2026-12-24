@@ -24,26 +24,31 @@ FS = 48000
 LEVEL = 10 ** (-30 / 20)
 
 
-def marker(n, rng, every_s=3.0):
-    """cam2's QPSK marker: ten 442 Hz symbols, smoothed at the symbol edges, every 3 s."""
+def marker(n, rng, every_s=0.5):
+    """cam2's QPSK marker: ten 442 Hz symbols, smoothed at the symbol edges, twice a second."""
     out = np.zeros(n)
     length = int(10 / 442 * FS)
     t = np.arange(length) / FS * 442
     frac = t % 1
     env = np.where(frac < .25, .5 - .5 * np.cos(frac / .25 * np.pi),
                    np.where(frac > .75, .5 - .5 * np.cos((1 - frac) / .25 * np.pi), 1.0))
-    for s in range(FS, n - length, int(every_s * FS)):
+    for s in range(FS // 4, n - length, int(every_s * FS)):
         phase = rng.integers(0, 4, 10)[np.minimum(t.astype(int), 9)] * np.pi / 2
         out[s:s + length] = .5 * env * np.sin(2 * np.pi * t + phase)
     return out
 
 
-def track(seconds=20.0, ppm=17.0, level=LEVEL, noise_db=-63.0, seed=3, edit=None, tones=pt.TONES_HZ):
-    """The recorded program: tones + marker, `edit` applied to them, then the analogue noise."""
+def track(seconds=20.0, level=LEVEL, noise_db=-75.0, seed=3, edit=None, tones=pt.TONES_HZ):
+    """The recorded program as the rig gave it on 24.12.2026: cam2's sound card wanders by up to 150 ppm, a limiter
+    takes 10 dB off the tones at each marker; `edit` is applied to that, then the analogue noise."""
     rng = np.random.default_rng(seed)
     n = int(seconds * FS)
-    t = np.arange(n) / FS * (1 + ppm * 1e-6)
-    x = sum(level * np.sin(2 * np.pi * f * t + i) for i, f in enumerate(tones)) + marker(n, rng)
+    t = np.arange(n) / FS
+    t = t + 1e-6 * (3000 * np.sin(2 * np.pi * t / 60) / 6.3 * 3 + 3 * np.sin(2 * np.pi * 9 * t))
+    marks = marker(n, rng)
+    since = (np.arange(n) - FS // 4) % (FS // 2) / FS
+    limiter = 10 ** (-10 / 20 * np.where(np.arange(n) >= FS // 4, np.exp(-since / .08), 0.0))
+    x = limiter * sum(level * np.sin(2 * np.pi * f * t + i) for i, f in enumerate(tones)) + marks
     if edit is not None:
         x = edit(x)
     return x + 10 ** (noise_db / 20) * rng.standard_normal(len(x))
@@ -71,32 +76,39 @@ def repeat(at_s, samples):
 def test_a_clean_track_passes():
     v = pt.judge(track(60))
     assert v["verdict"] == "PASS", v
-    assert v["events"] == [] and v["coverage"] > 0.95
+    assert v["events"] == [] and v["coverage"] > pt.MIN_COVERAGE
 
 
 @pytest.mark.parametrize("samples", [5, 12, 48, 256, 4800, 48000])
 def test_a_hole_fails_and_is_named(samples):
-    v = pt.judge(track(edit=hole(8.5, samples)))
+    v = pt.judge(track(edit=hole(8.45, samples)))
     assert v["verdict"] == "FAIL", v
-    assert abs(v["events"][0]["at_s"] - 8.5) < 0.03
+    assert abs(v["events"][0]["at_s"] - 8.45) < 0.03
 
 
 @pytest.mark.parametrize("edit", [drop, repeat])
 @pytest.mark.parametrize("samples", [1, 16, 48, 96, 192, 256, 480, 960])
 def test_a_lost_or_repeated_block_without_silence_fails(edit, samples):
-    v = pt.judge(track(edit=edit(8.5, samples)))
+    v = pt.judge(track(edit=edit(8.45, samples)))
     assert v["verdict"] == "FAIL", v
-    assert abs(v["events"][0]["at_s"] - 8.5) < 0.03
+    assert abs(v["events"][0]["at_s"] - 8.45) < 0.03
 
 
 def test_the_round_frequencies_would_hide_a_block_of_96_samples():
     """Why the pair is 17527 / 18428: 17500 and 18500 repeat together every 96 samples."""
-    n = np.arange(16, 9601, 16) / FS
+    n = np.array(sorted({b * k for b in (48, 64, 128) for k in range(1, 1920 // b + 1)})) / FS
 
     def trace(tones):
         return min(np.sqrt(sum(np.abs(np.exp(2j * np.pi * f * n) - 1) ** 2 for f in tones)))
     assert trace((17500, 18500)) < 1e-9
-    assert trace(pt.TONES_HZ) > 2 * pt.STEP_MIN * 0.99
+    assert trace(pt.TONES_HZ) > 1.1 * pt.STEP_MIN
+
+
+@pytest.mark.parametrize("edit", [hole(8.257, 960), drop(8.257, 256)])
+def test_a_big_fault_under_the_marker_fails(edit):
+    """The marker sounds from 8.25 s on: clicks are not judged there, a hole and a big step are."""
+    v = pt.judge(track(edit=edit))
+    assert v["verdict"] == "FAIL" and abs(v["events"][0]["at_s"] - 8.257) < 0.03, v
 
 
 def test_no_tones_is_never_a_pass():
@@ -138,7 +150,7 @@ def run_cli(path, *extra):
 
 
 def test_the_recording_codec_keeps_the_fault_and_the_clean_track(tmp_path):
-    clean, bad = track(30), track(30, edit=hole(14.5, 12))
+    clean, bad = track(30), track(30, edit=hole(14.45, 12))
     for name, right, want in (("clean", clean, 0), ("bad", bad, 1)):
         write_wav(tmp_path / f"{name}.wav", [clean, right])
         subprocess.run(["ffmpeg", "-v", "error", "-i", str(tmp_path / f"{name}.wav"), "-c:a", "aac", "-b:a", "320k",

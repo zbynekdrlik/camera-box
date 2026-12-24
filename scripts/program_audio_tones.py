@@ -10,11 +10,14 @@ the recording, also when that box sends its hole on in a gapless flow:
   gone   the tones are missing for a while: a long hole.
 
 The pair is not round on purpose. 17500 and 18500 Hz repeat together every 96 samples, so a lost block of 96,
-192 or 480 samples would leave no trace; the smallest trace of TONES_HZ over every multiple of 16 samples up
-to 200 ms is twice STEP_MIN (a test pins it).
+192 or 480 samples would leave no trace; the smallest trace of TONES_HZ over every block size in use (multiples of
+48, 64 and 128 samples up to 40 ms) is above STEP_MIN (a test pins it).
 
-The marker (442 Hz, about 23 ms every 3 s) is loud and moves the limiters on the way, so the time around it is
-left out and `coverage` says how much was measured. Each channel is judged alone, never a mix of both.
+The first recording on the rig (24.12.2026) set the limits. cam2's USB sound card follows the USB clock, so its
+speed wanders by up to 150 ppm: a step is measured against the turn just before and after it, never against the
+whole track. The marker (442 Hz, 23 ms twice a second) is loud: a limiter on the way takes 10 dB off the tones and
+lets them back within 0.2 s, so only a drop far below that is `gone`; around the marker clicks are not judged and
+only a big step counts. `coverage` says how much was measured in full. Each channel is judged alone.
 
 Verdict: PASS; FAIL = an event; UNKNOWN = not measurable (no tones, too weak, too little coverage, unreadable
 file). The E2E treats UNKNOWN as a failure. A hole of 2 samples (0.04 ms) is mostly found, not always.
@@ -40,21 +43,24 @@ TONES_HZ = (17527, 18428)
 CHUNK = 20 * FS           # analysed per 20 s, with PAD on both sides
 PAD = FS // 2
 EDGE = FS // 4            # the filter's ends of the file are not judged
-CLICK_BAND_HZ = (3000.0, 19500.0)
+CLICK_BAND_HZ = (8000.0, 16500.0)   # above the marker's tail, below the tones
 NOTCH_HZ = 100.0          # a soft notch per tone: a sharp one would ring 100 ms around a step
 CLICK_WIN = 48
-CLICK_DB = 9.0            # a click is this far above the chunk's own median
-HOP = 48                  # steps are looked for every 1 ms
-STEP_GAP = 176            # the tone's phase is read 3.7 to 10.3 ms before and after
-STEP_WIN = 320            # 1/150 s: the other tone, 901 Hz away, averages out over it (6.007 turns)
-NOISE_OFF_HZ = 450        # the noise line: 3 turns from both tones
-STEP_MIN = 0.12           # |change of the unit phasors|, both tones together
+CLICK_DB = 20.0           # a click is this far above the chunk's own median
+HOP = 8                   # steps are looked for every 0.17 ms
+STEP_WIN = 160            # 1/300 s: the other tone, 901 Hz away, averages out over it (3.003 turns)
+STEP_LAG = 88             # the tone's phase is read this far before and after: 3.7 ms apart
+NOISE_WIN = 320
+NOISE_OFF_HZ = 450        # the noise line: 3 turns of NOISE_WIN from both tones
+STEP_MIN = 0.38           # |change of the unit phasors|, both tones together; the wander alone reached 0.30
+STEP_MIN_MARKER = 1.3     # around the marker, where the wander alone reached 0.89
+GONE_DB = -20.0           # against the tone's own level; the limiter takes 10 dB
 MIN_LEVEL_DB = -60.0      # a tone weaker than this in the recording is not a measurement
 MIN_SNR_DB = 12.0         # a tone against the noise of a STEP_WIN window
 MARKER_BAND_HZ = (200.0, 900.0)
 MARKER_DB = -40.0
 MARKER_PAD = int(0.03 * FS)
-MIN_COVERAGE = 0.95
+MIN_COVERAGE = 0.7        # the marker takes 21 %
 MERGE_S = 0.05
 EVENT_LIMIT = 50
 
@@ -85,7 +91,7 @@ def _tone_levels(x):
         part = x[a:a + FS]
         for f in TONES_HZ:
             for i, g in enumerate((f, f + NOISE_OFF_HZ)):
-                z = (part * np.exp(-2j * np.pi * g * t)).reshape(-1, STEP_WIN).mean(1)
+                z = (part * np.exp(-2j * np.pi * g * t)).reshape(-1, NOISE_WIN).mean(1)
                 rows[f][i].append(2.0 * np.abs(z))
     return [tuple(20.0 * np.log10(max(float(np.percentile(np.concatenate(r), 75)), 1e-10)) for r in rows[f])
             for f in TONES_HZ]
@@ -109,29 +115,33 @@ def _chunk_faults(x, levels):
     low_band, keep, mixers = _filters(n)
     spec = np.fft.rfft(x)
     low = np.fft.irfft(spec * low_band, n)
-    usable = ~_widen(_db(2.0 * _moving_mean(low * low, STEP_WIN)) > MARKER_DB, MARKER_PAD)
+    usable = ~_widen(_db(2.0 * _moving_mean(low * low, NOISE_WIN)) > MARKER_DB, MARKER_PAD)
     rest = np.fft.irfft(spec * keep, n)
     power = _db(_moving_mean(rest * rest, CLICK_WIN))
     faults = np.zeros(n, dtype=np.int8)
     if usable.any():
         faults[power > np.median(power[usable]) + CLICK_DB] = 1
-    d = (STEP_GAP + STEP_WIN // 2) // HOP
+    d = STEP_LAG // HOP
+    side = 4 * d              # clear of the windows of the step itself
     change = np.zeros(len(range(0, n, HOP)))
+    lost = np.zeros(len(change), bool)
     for mixer, (level, _noise) in zip(mixers, levels):
-        z = _moving_mean(x * mixer, STEP_WIN)
-        z = z[::HOP]
-        gone = 2.0 * np.abs(z) < 0.5 * 10 ** (level / 20.0)
-        turn = np.zeros(len(z), complex)
-        turn[d:len(z) - d] = z[2 * d:] * np.conj(z[:len(z) - 2 * d])
+        z = _moving_mean(x * mixer, STEP_WIN)[::HOP]
+        gone = 2.0 * np.abs(z) < 10 ** ((level + GONE_DB) / 20.0)
+        turn = np.ones(len(z), complex)
+        turn[d:-d] = z[2 * d:] * np.conj(z[:-2 * d])
         turn /= np.maximum(np.abs(turn), 1e-20)
-        ok = usable[::HOP] & ~_widen(gone, d)
-        if ok.any():
-            rate = np.sum(turn[ok])       # the sender's clock turns the phase evenly: not a step
-            turn *= np.conj(rate) / max(abs(rate), 1e-20)
-        change += np.where(ok, np.abs(turn - 1.0) ** 2, 0.0)
-        faults[np.flatnonzero(gone) * HOP] = 3
-    at = np.flatnonzero(np.sqrt(change) > STEP_MIN) * HOP
+        around = np.ones(len(z), complex)
+        around[side:-side] = turn[:-2 * side] + turn[2 * side:]
+        around /= np.maximum(np.abs(around), 1e-20)
+        change += np.where(_widen(gone, side + d), 0.0, np.abs(turn * np.conj(around) - 1.0) ** 2)
+        lost |= gone
+    full = usable[::HOP]
+    step = np.sqrt(change) > np.where(full, STEP_MIN, STEP_MIN_MARKER)
+    faults[~usable] = 0
+    at = np.flatnonzero(step) * HOP
     faults[at[faults[at] == 0]] = 2
+    faults[np.flatnonzero(lost) * HOP] = 3
     return faults, usable
 
 
@@ -161,7 +171,7 @@ def judge(x):
         faults, usable = faults[start - a:end - a], usable[start - a:end - a]
         total += end - start
         used += int(usable.sum())
-        where = np.flatnonzero((faults > 0) & usable)
+        where = np.flatnonzero(faults)
         marks.extend(zip((where + start).tolist(), faults[where].tolist()))
     events = []
     for pos, kind in marks:
