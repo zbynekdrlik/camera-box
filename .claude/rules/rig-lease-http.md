@@ -39,6 +39,9 @@ ticket, never a change here. The history of the time camera-box owned it: `git l
   heartbeat and reads anything unreadable as held.
 - `rig_lease_acquire`: 0 taken, 1 held (`RIG_LEASE_HELD_BY=`), 2 bad resources, 3 dir unusable, 4 I/O error.
   The gate's exits: 44 held, 45 bad resources, 46 dir unusable, 47 I/O error.
+- **A hold of more than 115 minutes exports `RIG_LEASE_MAX_HOLD_SECS` before the acquire** (at most 14400, as
+  `av-soak.sh` does). Without it the keepalive's refresh is refused past 6900 s, it ends without a word and the
+  lease goes to the next one while the run is still going (24.12.2026, a 4 h run).
 - Release by run id (`rig_lease_release "$RID"`); other holders keep their part.
 - A re-run of the same GitHub run id reclaims its dead attempt's lease (issue 1548).
 - The lockdir `/var/lib/rig-lease/lock` is shared with the dcontroller account by a default ACL: create with
