@@ -743,6 +743,10 @@ fn watchdog_measure(env: &[(&str, &str)]) -> String {
         .arg(harness)
         .env("WD", &wd)
         .env("OBS_FLEET_NO_OBS", "") // issue 1647: a traveling box that has an OBS
+        // issue 1656: the measure also asks the strih whether vswitcher cuts; never the real one from a test
+        .env("http_proxy", "http://127.0.0.1:9")
+        .env("no_proxy", "")
+        .env("NO_PROXY", "")
         .current_dir(manifest_dir());
     for (k, v) in env {
         cmd.env(k, v);
