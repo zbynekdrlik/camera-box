@@ -73,7 +73,7 @@ av_soak_painter_ok() { [ "${FAIL:-}" != painter ]; }
 av_soak_marker_snapshot_cmd() { echo markers; }
 av_soak_marker_rows() { echo 9; }
 av_soak_strih_extract_argv() { local -n v="$1"; v=(log decode "$6"); }
-av_soak_stream_lx_extract_argv() { local -n v="$1"; v=(log decode "$7"); }
+av_soak_stream_lx_extract_argv() { local -n v="$1"; v=(log decode "$6"); }
 av_soak_merge_argv() { local -n v="$1"; log "merge away=$9 av=${13}"; v=(cp "$EVIDENCE/verdict.json" "${12}"); }""",
     "lib/rig-test-feed": "rig_test_feed_av_expected_ms() { echo -46; }",
     "lib/program-audio-tones": 'program_audio_tones_on() { log tones on; }\nprogram_audio_tones_off() { log tones off; }\n'
