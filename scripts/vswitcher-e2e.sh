@@ -143,13 +143,4 @@ av_soak_merge_argv m "$VB" "$OUTDIR/$n-strih.json" "$OUTDIR/$n-stream.json" 300 
 # shellcheck disable=SC2154  # m is filled by the builder
 "${m[@]}" >"$OUTDIR/merge.log" 2>&1 || true   # its result is overall_pass in the verdict, judged below
 program_audio_tones_gate "$HERE" "$STREAM" "$stream_file" "$OUTDIR" "$OUTDIR/verdict.json" || true   # judged below
-# The sound against the picture in the strih's own file, for vswitcher's soundDelayMs (issue 1656). Reported, not judged:
-# its sound comes to the strih another way than to the stream, and nobody has set a limit for it.
-copy="$(mktemp -d "$OUTDIR/strih-copy.XXXXXX")"
-if SSHPASS="$STRIH_PW" sshpass -e scp -q -l 200000 -o StrictHostKeyChecking=no "$STRIH_USER@$STRIH:$strih_file" "$copy/strih.mkv"; then
-  nice -n 19 "$VB" --av-sync "$copy/strih.mkv" --av-marker-log "$OUTDIR/markers.csv" --cam2-run-id "$painter" \
-    >"$OUTDIR/strih-av.log" 2>&1 || true
-fi
-rm -f "$copy/strih.mkv"
-say "sound against picture in the strih's file (not judged):"; grep -iE "offset" "$OUTDIR/strih-av.log" | tail -n 3 || echo "  not measured"
 python3 "$HERE/vswitcher_e2e_judge.py" "$OUTDIR" "$PHONES" "$DUR" "${CAMS[@]}"
