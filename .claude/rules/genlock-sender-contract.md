@@ -1,7 +1,6 @@
 ---
 paths:
-  - "vendor/distroav/src/ndi-output.cpp"
-  - "vendor/distroav/src/ndi-source.cpp"
+  - "docs/genlock-sender-contract.md"
 ---
 
 # Genlocked NDI sender contract (`docs/genlock-sender-contract.md`)

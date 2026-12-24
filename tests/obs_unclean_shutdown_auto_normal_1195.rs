@@ -18,10 +18,11 @@
 //! source-text mirror it once had in the Windows genlock workflows went with those workflows
 //! (retired by issue 1505: the Windows boxes run the pinned obs release).
 
-use std::path::PathBuf;
+#[path = "support/obs_src.rs"]
+mod obs_src;
 
 fn repo_file(rel: &str) -> String {
-    let p = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(rel);
+    let p = obs_src::path(rel);
     std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("cannot read {}: {e}", p.display()))
 }
 

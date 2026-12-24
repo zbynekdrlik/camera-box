@@ -17,11 +17,12 @@ import pytest
 SCRIPTS = pathlib.Path(__file__).resolve().parents[2] / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 
+import obs_src  # noqa: E402
 import vban_bench_log as vl  # noqa: E402
 import vban_bench_obs as vo  # noqa: E402
 
 NAME = "VBAN bench (issue 1460)"
-LIBOBS = pathlib.Path(__file__).resolve().parents[2] / "vendor" / "obs-studio" / "libobs"
+LIBOBS = obs_src.path("vendor/obs-studio/libobs")
 OBS_SOURCE_C = LIBOBS / "obs-source.c"
 OBS_AUDIO_C = LIBOBS / "obs-audio.c"
 

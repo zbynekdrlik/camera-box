@@ -25,6 +25,9 @@
 //! Tier-0: pure functions are driven by sourcing the real shell libs; the script wiring is pinned
 //! by static-text anchors (same convention as `setup_device_fleet_binary_ndi.rs`).
 
+#[path = "support/obs_src.rs"]
+mod obs_src;
+
 use std::path::PathBuf;
 use std::process::Command;
 
@@ -49,8 +52,7 @@ fn splice_step17(body: &str) -> String {
     for line in body.lines() {
         if line.starts_with("dsync_box_") {
             let name = line.split(' ').next().unwrap_or(line);
-            let p =
-                PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("scripts/lib/dsync-box-install.sh");
+            let p = obs_src::path("scripts/lib/dsync-box-install.sh");
             let lib =
                 std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("read {}: {e}", p.display()));
             let start = lib

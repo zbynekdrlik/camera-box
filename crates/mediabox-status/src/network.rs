@@ -168,6 +168,11 @@ mod tests {
         let (t, links) = (tempfile::tempdir().unwrap(), Links::default());
         wired(t.path(), "1\n", "-1\n", "unknown\n");
         assert_eq!(links.read(t.path())["rig0"], up(None, None));
+        // Half an answer is no answer to remember, and a speed of 0 is none.
+        wired(t.path(), "1\n", "1000\n", "unknown\n");
+        assert_eq!(links.read(t.path())["rig0"], up(Some(1000), None));
+        wired(t.path(), "1\n", "0\n", "half\n");
+        assert_eq!(links.read(t.path())["rig0"], up(None, Some("half")));
         wired(t.path(), "1\n", "1000\n", "full\n");
         assert_eq!(links.read(t.path())["rig0"], up(Some(1000), Some("full")));
     }

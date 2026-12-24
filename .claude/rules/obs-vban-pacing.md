@@ -1,6 +1,5 @@
 ---
 paths:
-  - "vendor/obs-vban/**"
   - "scripts/lib/genlock-plugin-deploy.sh"
 ---
 

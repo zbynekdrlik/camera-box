@@ -37,6 +37,8 @@ import subprocess
 import sys
 
 import pytest
+
+import obs_src
 # issue 1584: stream-snv's address is read from its fact (the SNV renumber), never typed here.
 from snv_facts_1584 import STREAM_SNV  # noqa: E402
 
@@ -49,7 +51,7 @@ import audio_mixer_decision as amd  # noqa: E402
 import bundle_state_gather as bsg  # noqa: E402
 
 SEP = bsg.LOG_BOUNDED_READ_SEPARATOR
-OBS_AUDIO = _ROOT / "vendor/obs-studio/libobs/obs-audio.c"
+OBS_AUDIO = obs_src.path("vendor/obs-studio/libobs/obs-audio.c")
 
 # The real lines, verbatim from the stream-snv log `2026-10-15 15-57-52.txt` (read-only).
 FLOOR = ("15:57:53.164: genlock audio buffering floor (issue 1367): total audio buffering is now 85 "

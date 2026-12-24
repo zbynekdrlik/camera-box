@@ -43,7 +43,7 @@ set -euo pipefail
 # Before EACH delete, from scratch: no service window (now, or within 10 min); the time window; the plan from a new listing, where the file is still
 # the same one and still a DELETE row; the box is up for 60 min; nothing in the directory changed for
 # 60 min; exactly one OBS runs, its websocket says that it doesn't record, stream or run a replay buffer,
-# and it records into this directory; no process of ANY user has a file in the directory open
+# and it records into this directory (with no OBS: vswitcher runs, says the same and records here); no process of ANY user has a file in the directory open
 # (strih_recordings_guard.py, a kernel write lease). The delete itself happens while the lease on that
 # file is held. One run deletes at most SRK_MAX_DELETES recordings. Each delete comes at most SRK_MAX_TURN_S after its turn began, measured on a clock that also runs while
 # the box is suspended: a run that was paused deletes nothing more. "Cannot read it" always stops. INT, TERM and HUP stop before the next delete.
@@ -379,6 +379,8 @@ srk_guard() {
 }
 srk_obs_ws() { srk_guard obs-state; }
 srk_obs_dir() { srk_guard obs-record-dir "$1" >/dev/null; }
+srk_vs() { srk_guard vs-state; }
+srk_vs_dir() { srk_guard vs-record-dir "$1" >/dev/null; }
 srk_open_check() { srk_guard open-check "$1" >/dev/null; }
 srk_delete() { srk_guard delete "$@"; }
 
@@ -526,13 +528,15 @@ srk_gate_quiet() {
   done
 }
 
+# SRK_CUTS = the program that answers for this strih: obs, or vswitcher while no OBS runs (issue 1656).
 srk_gate_obs() {
   local n state
+  SRK_CUTS=obs
   if ! n="$(srk_obs_count)" || ! [[ "$n" =~ ^[0123456789]{1,6}$ ]]; then
     SRK_WHY="the number of OBS processes cannot be read"; return 1
   fi
   case "$n" in
-    0) SRK_WHY="OBS is not running, so nothing can say that it is idle"; return 3 ;;
+    0) SRK_CUTS=vswitcher; srk_gate_vs; return ;;
     1) ;;
     *) SRK_WHY="${n} OBS processes run, and only one can answer"; return 1 ;;
   esac
@@ -544,7 +548,22 @@ srk_gate_obs() {
   esac
 }
 
+srk_gate_vs() {
+  local state
+  state="$(srk_vs)" || state="not proven"
+  case "$state" in
+    idle) ;;
+    recording) SRK_WHY="vswitcher is recording"; return 3 ;;
+    off) SRK_WHY="OBS is not running and vswitcher neither, so nothing can say that the box is idle"; return 3 ;;
+    *) SRK_WHY="OBS is not running, and the state of vswitcher cannot be read"; return 1 ;;
+  esac
+}
+
 srk_gate_obs_dir() {
+  if [ "$SRK_CUTS" = vswitcher ]; then
+    srk_vs_dir "$SRK_DIR" || { SRK_WHY="it is not proven that the running vswitcher records into ${SRK_DIR}"; return 1; }
+    return 0
+  fi
   srk_obs_dir "$SRK_DIR" || { SRK_WHY="it is not proven that the running OBS records into ${SRK_DIR}"; return 1; }
 }
 

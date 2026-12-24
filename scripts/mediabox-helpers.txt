@@ -47,6 +47,7 @@ scripts/imag_latency_enforce.py
 scripts/imag_record_encoder.py
 scripts/imag_scenes.py
 scripts/intercom-release.pin
+scripts/intercom-vswitcher-release.pin
 scripts/latency-pins-baseline.json
 scripts/latency_pins_verify.py
 scripts/launch-obs-genlock.sh
@@ -198,6 +199,7 @@ scripts/mediabox-services/obs.env
 scripts/mediabox-services/strih-tally.env
 scripts/mediabox-services/vcapture.env
 scripts/mediabox-services/vdisplay.env
+scripts/mediabox-services/vswitcher.env
 scripts/mediabox_manifest.py
 scripts/mediabox_status_grade.py
 scripts/ndi-discovery/ndi-config.v1.json
@@ -271,4 +273,3 @@ systemd/strih-stream-monitor.service
 vendor/README.md
 vendor/av-sync-dock/src/camera-box-audio.hpp
 vendor/av-sync-dock/src/camera-box-marker-scan.hpp
-vendor/obs-studio/libobs/obs.h

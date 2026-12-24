@@ -11,6 +11,8 @@ import pathlib
 import re
 import sys
 
+import obs_src
+
 _ROOT = pathlib.Path(__file__).resolve().parents[2]
 _SCRIPTS = _ROOT / "scripts"
 if str(_SCRIPTS) not in sys.path:
@@ -18,7 +20,7 @@ if str(_SCRIPTS) not in sys.path:
 
 import bundle_state_gather as bsg  # noqa: E402
 
-OBS_AUDIO = _ROOT / "vendor/obs-studio/libobs/obs-audio.c"
+OBS_AUDIO = obs_src.path("vendor/obs-studio/libobs/obs-audio.c")
 
 
 def _c_format():
@@ -38,7 +40,7 @@ def _py_format(c_fmt):
 def _render(ts, ticks, over, name="NDI PGM"):
     fmt = _py_format(_c_format())
     values = [101.4, 1.7, ticks, over, 21.3, 95.3, 3.1, 12.3, 88.9, 5.6, 1, 98.1, 1.0, 93.1, 12.4,
-              4.0, 80.1, 1, "output", 0x7FF612345678, 0xDEADBEEF00, name]
+              4.0, 80.1, 1, "output", 0x7FF612345678, 0xDEADBEEF00, 0.4, 0.0, name]
     assert fmt.count("%") == len(values), fmt
     return f"{ts}: " + fmt % tuple(values)
 

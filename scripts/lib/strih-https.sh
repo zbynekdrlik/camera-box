@@ -67,6 +67,7 @@ fi
 STRIH_HTTPS_PACKAGES=(nginx-light certbot python3-certbot-dns-cloudflare)
 STRIH_HTTPS_HUB_UPSTREAM="http://127.0.0.1:8790"
 STRIH_HTTPS_SHADING_UPSTREAM="http://127.0.0.1:8770"
+STRIH_HTTPS_VSWITCHER_UPSTREAM="http://127.0.0.1:8780"
 STRIH_HTTPS_MIN_DAYS=14
 
 strih_https_nginx_dir() { printf '%s' "${STRIH_HTTPS_NGINX_DIR:-/etc/nginx}"; }
@@ -81,11 +82,12 @@ strih_https_hook_text() {
 }
 
 # strih_https_sites -> one line per declared site of the loaded box, `site|first|aliases|upstream`
-# (interkom first, then shading); nothing when the box declares none. rc 1 when a fact is unreadable.
+# (interkom first, then shading, then vswitcher); nothing when the box declares none. rc 1 when a fact is unreadable.
 strih_https_sites() {
-  local hosts shading first aliases=""
+  local hosts shading vswitcher first aliases=""
   hosts="$(strih_lx_https_interkom_hosts)" || return 1
   shading="$(strih_lx_https_shading_host)" || return 1
+  vswitcher="$(strih_box_fact STRIH_VSWITCHER_HOST)" || return 1
   if [ "$hosts" != none ]; then
     first="${hosts%% *}"
     [ "$hosts" = "$first" ] || aliases="${hosts#* }"
@@ -93,6 +95,9 @@ strih_https_sites() {
   fi
   if [ "$shading" != none ]; then
     printf 'shading|%s||%s\n' "$shading" "$STRIH_HTTPS_SHADING_UPSTREAM"
+  fi
+  if [ "$vswitcher" != none ]; then   # issue 1656
+    printf 'vswitcher|%s||%s\n' "$vswitcher" "$STRIH_HTTPS_VSWITCHER_UPSTREAM"
   fi
   return 0
 }
@@ -107,6 +112,7 @@ strih_https_site_text() {
   case "$site" in
     interkom) fronted="the intercom hub + phone PWA" ;;
     shading) fronted="the bkshading shading panel" ;;
+    vswitcher) fronted="the vswitcher page" ;;
     *) echo "strih-https: unknown site '${site}'" >&2; return 1 ;;
   esac
   header="# /etc/nginx/sites-available/${site} -- the LAN HTTPS front for ${fronted} ON ${box}
@@ -381,7 +387,7 @@ strih_https_install() {
   # never removed -- nginx serves the first server_name it loads.
   read -r -a hosts <<<"$(cut -d'|' -f2,3 <<<"$sites" | tr '|\n' '  ')"
   for f in "${enabled}"/*; do
-    case "$(basename "$f")" in interkom | shading) continue ;; esac
+    ! cut -d'|' -f1 <<<"$sites" | grep -qxF -- "$(basename "$f")" || continue
     for h in "${hosts[@]}"; do
       _strih_https_file_declares "$f" "$h" \
         && echo "  WARN: ${f} also declares ${h} -- remove it once this box's site serves the name (a duplicate server_name: nginx serves the first it loads)" >&2
@@ -540,6 +546,13 @@ strih_https_grade_rows() {
       else
         printf 'FAIL|(https-upstream) interkom through nginx: the hub /api/state %s (want 200) -- systemctl status intercom-hub\n' "$h1"
       fi
+    elif [ "$site" = vswitcher ]; then   # issue 1656: installed, and not started while OBS cuts
+      h1="$(strih_https_status "$first" /api/status)"
+      case "$h1" in
+        200) printf 'OK|(https-upstream) vswitcher through nginx: /api/status 200\n' ;;
+        502) printf 'NOTE|(https-upstream) vswitcher through nginx: 502, vswitcher-server does not run\n' ;;
+        *) printf 'FAIL|(https-upstream) vswitcher through nginx: /api/status %s (want 200, or 502 while it does not run)\n' "$h1" ;;
+      esac
     else
       h1="$(strih_https_status "$first" /api/version)"
       if [ "$h1" = 200 ]; then

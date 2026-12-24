@@ -266,7 +266,7 @@ through — un-catchable without lifetime tracking (weak-ref/refcount = a redesi
 `config_mutex` lock around the properties build: `ndi_source_update`'s `#93` comment warns of a
 `config_mutex`-vs-`pthread_join` deadlock, and `ndi_source_getproperties` runs on the UI thread.
 Test = std-only Rust source-anchor ONLY (pure crash/NULL-safety guard → no windows-genlock*.yml pwsh
-mirror, per `vendored-obs-frontend-crash-safety.md`); the two `genlock_ensure_saved_source_listed(source_list, s)`
+mirror, per `obs:.claude/rules/obs-frontend.md` (obs issue 196)); the two `genlock_ensure_saved_source_listed(source_list, s)`
 CALL sites (lines ~650/657) ARE pwsh-anchored in both ymls, so keep the call text byte-identical
 (put guards in the function body / lambda head, never on the call line). See #1224.
 

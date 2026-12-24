@@ -3,9 +3,6 @@ paths:
   - "vendor/av-sync-dock/src/camera-box-marker-scan.hpp"
   - "scripts/lib/marker-decodability-preflight.sh"
   - "vendor/av-sync-dock/src/camera-box-audio.hpp"
-  - "vendor/av-sync-dock/src/camera-box-channel-pick.hpp"
-  - "vendor/av-sync-dock/test/camera-box-selftest.cpp"
-  - "vendor/av-sync-dock/test/channel-pick-parity.cpp"
   - "tests/qpsk_channel_pick_parity_1367.rs"
   - "tests/fixtures/qpsk_channel_pick_parity.tsv"
 ---
@@ -219,7 +216,7 @@ channels. It hands every channel's plane to `camerabox::ChannelMarkerPicker`
   `std::vector<float> mono`, `mono.data()` or `camerabox::StreamingMarkerDecoder(`.
 - **Verify:** `cargo test` + `cargo clippy --all-targets -- -D warnings`, `g++ -std=c++11 -Wall -Wextra
   -Werror` on both test programs, and `-fsyntax-only` of each dock output TU (`sync-test-output{,-video,-audio}.cpp`) with the two
-  stub headers (`.claude/rules/av-sync-dock-decode-worker.md`). The dock change is live only after a
+  stub headers (`obs:.claude/rules/av-sync-dock.md` (obs issue 196)). The dock change is live only after a
   FULL-bundle Windows deploy (`.claude/rules/rig-state-inspection.md`).
 
 ## Router entry (moved from CLAUDE.md, issue 1552)

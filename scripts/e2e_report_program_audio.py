@@ -12,6 +12,8 @@ Used by scripts/e2e_discord_report.py (kept apart: that file is past its size bu
 """
 
 _KEY = "program_audio_continuity"
+_TONES_KEY = "program_audio_tones"   # issue 1659: every sample from cam2 to both recordings
+_DANTE_KEY = "dante_loss"   # issue 1659: lost blocks of the sound programs on mbc and FOH
 _EVIDENCE_MAX = 10
 
 
@@ -20,7 +22,7 @@ def _block(verdict):
     return b if isinstance(b, dict) else None
 
 
-def blocks(verdict):
+def _blocks(verdict):
     b = _block(verdict)
     return bool(b) and b.get("gates_overall_pass") is True and b.get("pass") is not True
 
@@ -35,8 +37,8 @@ def _lost_text(b):
     return f"{lost} stratených slotov ({conc} zamaskované = STRATENÉ, {sil} ticho)"
 
 
-def summary_label(verdict):
-    if not blocks(verdict):
+def _summary_label(verdict):
+    if not _blocks(verdict):
         return None
     b = _block(verdict)
     name = b.get("input") or "?"
@@ -51,7 +53,7 @@ def summary_label(verdict):
     return f"Strata zvuku programu ('{name}', okno nahrávky): ZLYHALA — {', '.join(parts)}"
 
 
-def section(verdict):
+def _section(verdict):
     b = _block(verdict)
     if not b:
         return None
@@ -93,3 +95,52 @@ def section(verdict):
     if b.get("mix_mixed_late_delta"):
         lines.append(f"(informatívne: MIXED_LATE celého mixu +{b['mix_mixed_late_delta']})")
     return "\n".join(lines)
+
+
+def _tones(verdict):
+    """(verdict word, one Slovak sentence) of the tones gate, None when the run has none (issue 1659)."""
+    b = (verdict or {}).get(_TONES_KEY)
+    if not isinstance(b, dict):
+        return None
+    places = {"strih": "nahrávka strihu", "stream": "nahrávka streamu"}
+    parts = []
+    for box, r in (b.get("recordings") or {}).items():
+        bad = [c for c in r.get("channels") or [] if c.get("verdict") != "PASS"]
+        if bad:
+            n = max(len(c.get("events") or []) for c in bad)
+            parts.append(f"{places.get(box, box)}: " + (f"{n} dier alebo skokov" if n else bad[0].get("reason") or "nemerateľné"))
+    if b.get("cam2_underruns"):
+        parts.append(f"zvukovka cam2 vypadla {b['cam2_underruns']}x")
+    return b.get("verdict"), "; ".join(parts) or "obe nahrávky bez diery"
+
+
+def _dante(verdict):
+    """(verdict word, one Slovak sentence) of the lost blocks on mbc and FOH, None when the run has none (issue 1659)."""
+    b = (verdict or {}).get(_DANTE_KEY)
+    if not isinstance(b, dict):
+        return None
+    bad = [f"{name}: {d.get('reason')}" for name, d in (b.get("devices") or {}).items() if d.get("verdict") != "PASS"]
+    return b.get("verdict"), "; ".join(bad) or ("nič sa nestratilo" if b.get("devices") else "neprečítané")
+
+
+_ROWS = (("Zvuk od cam2 po nahrávky, vzorka po vzorke", _tones), ("Stratené bloky zvuku na mbc a FOH", _dante))
+
+
+def _rows(verdict):
+    return [(title, r[0], r[1]) for title, f in _ROWS if (r := f(verdict))]
+
+
+def blocks(verdict):
+    return _blocks(verdict) or any(word != "PASS" for _, word, _ in _rows(verdict))
+
+
+def summary_label(verdict):
+    bad = [f"{title}: {'ZLYHAL' if word == 'FAIL' else 'NEOVERENÝ = ZLYHANIE'} — {text}"
+           for title, word, text in _rows(verdict) if word != "PASS"]
+    return " | ".join(x for x in (_summary_label(verdict), *bad) if x) or None
+
+
+def section(verdict):
+    lines = [f"**🔊 {title}: {'✅ PASS' if word == 'PASS' else '❌ ' + str(word)}** — {text}"
+             for title, word, text in _rows(verdict)]
+    return "\n".join(x for x in (_section(verdict), *lines) if x) or None

@@ -293,6 +293,29 @@ def test_start_runs_every_generator_and_stop_ends_them(tmp_path):
     assert not (cam / "ndi-recv-probe").exists() and not (out / "e2e-load.state").exists()
 
 
+FAKE_PHONE = r"""#!/usr/bin/env bash
+echo "$*" > "$PHONE_ARGS"
+trap 'for k in 1 2 3; do echo "phone=$k pictures=90 skipped=0 reconnects=0"; done; exit 0' TERM
+while true; do sleep 0.2; done
+"""
+
+
+def test_the_phone_program_takes_the_place_of_the_mjpeg_viewers_1656(tmp_path):
+    env, probe_dir, cam, st, out = _rig(tmp_path)
+    phone = tmp_path / "intercom-phone"
+    phone.write_text(FAKE_PHONE)
+    phone.chmod(0o755)
+    env.update(E2E_LOAD_PHONE_BIN=str(phone), E2E_LOAD_PHONES="3", PHONE_ARGS=str(tmp_path / "args"),
+               E2E_LOAD_MJPEG_URL="http://127.0.0.1:1/none")  # a hub that has no MJPEG any more
+    r = _bash(CALLER, str(CAMSET), str(LIB), str(out), str(probe_dir), env=env)
+    stop = _bash('set -euo pipefail\n. "$1"\n. "$2"\ne2e_production_load_stop "$3"\n', str(CAMSET), str(LIB), str(out), env=env)
+    assert r.returncode == 0 and "3 phone(s) in the call of the hub" in r.stdout, r.stdout + r.stderr
+    assert (tmp_path / "args").read_text().split() == ["--hub", "http://127.0.0.9:8790", "--phones", "3", "--seconds", "120"]
+    assert stop.returncode == 0 and not (st / "e2e-load-phone").exists()
+    rep = (out / "e2e-load.txt").read_text()
+    assert [x.split()[0] for x in rep.splitlines() if x.startswith("phone=")] == ["phone=1", "phone=2", "phone=3"], rep
+
+
 def test_a_monitor_receiver_that_never_connects_fails_the_start(tmp_path):
     env, probe_dir, cam, st, out = _rig(tmp_path, probe="#!/usr/bin/env bash\necho 'no NDI source found'\nexit 1\n")
     r = _bash(CALLER, str(CAMSET), str(LIB), str(out), str(probe_dir), env=env)

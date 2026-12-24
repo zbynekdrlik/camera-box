@@ -68,6 +68,7 @@ STRIH_KEYS = {
     ("AdvOut", "RecSplitFileType"): "Time",
     ("AdvOut", "RecSplitFileTime"): "15",
     ("AdvOut", "RecTracks"): "1",
+    ("AdvOut", "Track1Bitrate"): "320",
     ("Video", "BaseCX"): "1920",
     ("Video", "OutputCX"): "1920",
     ("Video", "FPSCommon"): "30",

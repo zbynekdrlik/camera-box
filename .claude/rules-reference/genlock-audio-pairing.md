@@ -465,7 +465,7 @@ over a minute.
   - `obs-vban pacing:` shows 0 new `discontinuities`;
   - the SongPlayer A/V gate stays green after the step.
 - **The compensator half (piece 1 re-seed, piece 3 backstop):** `asrc-bench-harness.md`, the
-  issue-1381 section. The two-clock bench: `asrc-timecode-step-bench.md`.
+  issue-1381 section. The two-clock bench: `obs:.claude/rules/libobs-genlock.md` (obs issue 196).
 
 ### Issue 1381 — a sender that RELABELS at the step is APPENDED (design 5900385541)
 
@@ -531,7 +531,7 @@ The skew hold cannot help: it moves the genlock term, not OBS's place-vs-append 
     260 ms / 682 ms / −1.5 s / 2.5 s, split 682 ms, catch-up, stamp leap and restart, plus a count of
     the stock debug lines.
   - The `RELABEL_WIRING` needles in the wiring test and both pwsh gates.
-  - The step bench (`asrc-timecode-step-bench.md`).
+  - The step bench (`obs:.claude/rules/libobs-genlock.md` (obs issue 196)).
   - Mutation proof: 11/11 C / wiring mutants killed by the Rust gates, and every wiring mutant also
     by the real pwsh lines of both ymls (run with the portable pwsh).
 - **Deploy + live acceptance (supervisor).** A FULL bundle, because the change is in libobs. Run a
@@ -647,7 +647,7 @@ The skew hold cannot help: it moves the genlock term, not OBS's place-vs-append 
   - The harness's stamp leap and restart now carry their real arrival gap. With continuous arrival
     a stamp jump IS a pending relabel.
   - The `PENDING_WIRING` needles are in the wiring test and both pwsh gates.
-  - The bench is `vstack:cambox/src/asrc_timecode_pending_bench.rs` (`asrc-timecode-step-bench.md`).
+  - The bench is `vstack:cambox/src/asrc_timecode_pending_bench.rs` (`obs:.claude/rules/libobs-genlock.md` (obs issue 196)).
 - **The log (review round 1).** `pending=` is appended after `relabels=` on the
   `genlock-audio-step-hold` line. It is 1 on the release line of a pending relabel, whether it
   resolved (`released=relabel-pending`), ran out (`released=timeout`) or was reset
@@ -799,7 +799,7 @@ The skew hold cannot help: it moves the genlock term, not OBS's place-vs-append 
     pending timeout or a reset, the window's strict edge, the wrong sign, a zero jump, timecode
     off). Round 3: the timeout's one-slot edge (± one packet − 100 ns places, one ns under does
     not) and the folded pending that times out with −966 ns (booked).
-  - Bench (`vstack:cambox/src/asrc_timecode_pending_bench.rs`, `asrc-timecode-step-bench.md`): the grid premise,
+  - Bench (`vstack:cambox/src/asrc_timecode_pending_bench.rs`, `obs:.claude/rules/libobs-genlock.md` (obs issue 196)): the grid premise,
     the one-slot steps on all three positions, the never-follows case (placed on every position), a
     skipped block, a duplicated block and N = −1 steps byte for byte, a late follow (50–66 /
     260 ms, 12 / 20 s after this box's step, on every position) that never starts a pending, and

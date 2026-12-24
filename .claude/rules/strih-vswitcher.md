@@ -1,0 +1,48 @@
+---
+paths:
+  - "scripts/lib/strih-vswitcher.sh"
+  - "scripts/strih-cutter.sh"
+  - "scripts/vswitcher-release.pin"
+  - "scripts/lib/strih-intercom-vswitcher.sh"
+  - "scripts/intercom-vswitcher-release.pin"
+  - "scripts/lib/strih-bkshading-picture.sh"
+  - "scripts/vswitcher-e2e.sh"
+  - "scripts/vswitcher_e2e_judge.py"
+  - "scripts/mediabox-services/vswitcher.env"
+  - "tests/python/test_strih_vswitcher_1656.py"
+---
+
+# vswitcher on a strih (issue 1656)
+
+vswitcher (its own repository) takes over from OBS. The first part only puts it on the box: setup-strih step 16o
+installs, verify-strih item 51 grades, nothing is enabled or started.
+
+- **OBS and vswitcher never run together**: both take the camera ports, the connector and the program's target.
+  The engine and the outputs refuse to start while OBS runs or is switched on, and OBS refuses while it is
+  switched off (`PUT /api/state` at `:8899`, kept over a reboot). The change is one
+  command on the strih, `strih-cutter obs|vswitcher|status`, never a bare `systemctl stop`: it goes back to OBS when
+  vswitcher does not come up, and turns the camera lamps (`strih-tally`) over.
+- **The options come from the facts OBS uses.** A new camera or port is changed there, not in `engine.env`; the
+  next setup run overwrites the file. vswitcher's own settings live in `~/.local/state/vswitcher`, which no
+  script of ours touches.
+- **dtray does not expect the `*-vswitcher` Dante device** (`dtray_expected_devices`), because it does not run
+  while OBS cuts. When vswitcher becomes the program that cuts, that exception goes.
+- **Moving the pin:** tag, commit and the archive's sha256 in `scripts/vswitcher-release.pin`. When the release
+  has a new unit, add it to `VSWITCHER_UNITS`; read its INSTALL.md for new options.
+- **The page and its icon run always, also while OBS cuts** (`VSWITCHER_ALWAYS`); a 502 is a fault. "On" pressed in
+  the page starts `vswitcher.target`, so `strih-cutter obs` disables the parts too: next to OBS the target is empty.
+- **While OBS is switched off the dev1 watchdogs leave it alone:** `fetch_bundle_json` refuses facts with
+  `obs_switch` = `off`, and a watchdog that asks OBS itself calls `obs_switched_off` first. obs-liveness then judges
+  vswitcher by `:8780/api/status`: `bad` is paged, and no answer only after it was seen on (OBS may be off with
+  nobody cutting). verify-strih does the same once `vswitcher.target` is enabled (`strih_vswitcher_cuts`).
+- **The intercom changes over too (issue 1658).** From v1.9.78 on its hub has the phones' picture from vswitcher only,
+  before that from OBS only, so two pinned hubs lie on the strih and `strih-cutter` chooses with one drop-in
+  (`60-vswitcher.conf`). A hub that does not run with vswitcher gives way to the one of OBS. An intercom release
+  for vswitcher moves `scripts/intercom-vswitcher-release.pin`, not `intercom-release.pin`.
+- **shading's `bkshading-picture` (issue 1660) is always on and waits for vswitcher.** It and the shading service speak
+  only with their own release: when shading's own deploy of the service is ahead of our pin, it brings the program too.
+  A shading pin of v0.2.55 or newer also needs `SHADING_PICTURE_LINUX_AMD64_SHA256`; without it nothing is installed.
+- **The release test with vswitcher is `scripts/vswitcher-e2e.sh`**, because `recording-e2e.sh` drives the strih through
+  OBS's websocket. Same painter, decoder, limits and sound checks; it changes the strih over and back by itself. Not in
+  CI yet. Its phones are `intercom-phone` on stream-snv (the hub has no MJPEG with vswitcher). After each change over (both ways) stream-snv's
+  hidden source `Zaloha kamera` may hang on the wrong NDI port until vswitcher keeps the port order (0.12.5).

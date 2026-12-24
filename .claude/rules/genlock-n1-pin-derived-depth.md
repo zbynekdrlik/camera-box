@@ -1,8 +1,6 @@
 ---
 paths:
   - "tests/genlock_relock_selection_parity.rs"
-  - "vendor/obs-studio/libobs/obs-source.c"
-  - "tests/genlock_shallow_depth_wiring_1367.rs"
   - "tests/genlock_shallow_depth_parity_1367.rs"
   - "tests/genlock_shallow_sticky_parity_1367.rs"
   - "tests/genlock_n1_lift/mod.rs"

@@ -4,6 +4,9 @@
 //! release over HTTPS with curl: a pin bump fails here until every pinned value holds at the new
 //! tag. No network = a FAILED test, never a skip.
 
+#[path = "support/obs_src.rs"]
+mod obs_src;
+
 use std::path::PathBuf;
 use std::process::Command;
 
@@ -229,4 +232,36 @@ fn the_pinned_dstack_version_is_the_releases_lock() {
         pin("OBS_RELEASE_DSTACK_VERSION"),
         "OBS_RELEASE_DSTACK_VERSION must be the release's locked dstack"
     );
+}
+
+/// Issue 1599: the tests read the OBS sources from cargo's checkout of the pinned release, so the
+/// dependency and the lock name that release.
+#[test]
+fn the_obs_sources_the_tests_read_are_the_pinned_release() {
+    let (tag, commit) = (pin("OBS_RELEASE_TAG"), pin("OBS_RELEASE_COMMIT"));
+    let dep =
+        format!("obs-rig = {{ git = \"https://github.com/zbynekdrlik/obs\", tag = \"{tag}\" }}");
+    assert_eq!(read("Cargo.toml").matches(&dep).count(), 1, "{dep}");
+    let src = format!("source = \"git+https://github.com/zbynekdrlik/obs?tag={tag}#{commit}\"");
+    assert_eq!(read("Cargo.lock").matches(&src).count(), 1, "{src}");
+}
+
+/// The files of the obs release that this repository carries, because a box install needs them on disk
+/// (the guard shim of the program audio sampler, the NDI runtime download). Copies, never edited here.
+#[test]
+fn the_obs_files_a_box_install_needs_are_the_pinned_ones() {
+    for rel in [
+        "vendor/av-sync-dock/LICENSE",
+        "vendor/av-sync-dock/src/camera-box-audio.hpp",
+        "vendor/av-sync-dock/src/camera-box-marker-scan.hpp",
+        "vendor/distroav/CI/libndi-get.sh",
+    ] {
+        let ours = std::fs::read(root().join(rel)).unwrap();
+        let theirs = std::fs::read(obs_src::path(rel)).unwrap();
+        assert!(
+            ours == theirs,
+            "{rel}: copy it from obs {} again",
+            pin("OBS_RELEASE_TAG")
+        );
+    }
 }

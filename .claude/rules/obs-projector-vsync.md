@@ -1,9 +1,5 @@
 ---
 paths:
-  - "vendor/obs-studio/libobs/obs-display.c"
-  - "vendor/obs-studio/libobs-opengl/gl-x11-egl.c"
-  - "vendor/obs-studio/libobs-opengl/gl-wayland-egl.c"
-  - "vendor/obs-studio/frontend/widgets/OBSProjector.cpp"
   - "scripts/lib/obs-projector-vsync.sh"
   - "tests/harness_obs_projector_vsync_1151.rs"
 ---

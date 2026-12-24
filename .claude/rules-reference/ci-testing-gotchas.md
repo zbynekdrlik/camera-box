@@ -1238,7 +1238,7 @@ repeatedly this session (a worktree worker on issue 1317):
 - A `.github/workflows/...` PATH in a compound command trips it the same way (issue 1386: a
   `diff <(sed … .github/workflows/a.yml) <(sed … b.yml)` was refused). Put the workflow reads in a
   Python script file; a direct `pwsh` call is refused as well, so drive a portable pwsh from a
-  `bash /abs/script.sh` file (`av-sync-dock-anchor-refactor-safety.md`, the issue-1386 section).
+  `bash /abs/script.sh` file (`obs:.claude/rules/av-sync-dock.md` (obs issue 196), the issue-1386 section).
 - A `python3 - <<'PY' … OUT="$OUT" …` where the program text is built from a shell VARIABLE is
   refused ("runs python with a program computed at runtime"), even with zero git in it.
 - Any two-command sequence joined with `&&`/`|`/`;` or a trailing `| tail`/`echo "${PIPESTATUS[0]}"`

@@ -25,9 +25,12 @@
  * without libobs/quirc/Qt. Keep in sync with `src/av_sync_dock.rs` and `src/qpsk_marker.rs`.
  */
 
+#include <cstddef>
 #include <cstdint>
 #include <cmath>
+#include <cstdio>
 #include <complex>
+#include <string>
 #include <vector>
 #include <deque>
 #include <utility>
@@ -345,6 +348,30 @@ inline double cb_clamp_f64(double v, double lo, double hi)
  * timeout. */
 static const int32_t CB_DOCK_LOCK_MAX_STEP_MS = 5;
 static const double CB_DOCK_LOCK_MIN_REAPPLY_S = 30.0;
+/* obs#108: the program sources whose genlock_latency_ms_src the lock corrector reads (and would
+ * write, #942 keeps that off). The lock source is the FIRST that exists AND is active (shown in the
+ * program output, obs_source_active), so the SUGGESTED value is based on the pin of the source the
+ * measured program comes from. stream-snv 27.11.2026: the dock read 'NDI 2ME PGM' (1120 ms, hidden
+ * in the PRO scene) while the program showed 'JXS PGM src' (1019 ms). */
+static const char *const CB_DOCK_LOCK_SOURCE_NAMES[] = {"JXS PGM src", "NDI 2ME PGM"};
+static const size_t CB_DOCK_LOCK_SOURCE_COUNT = sizeof(CB_DOCK_LOCK_SOURCE_NAMES) / sizeof(CB_DOCK_LOCK_SOURCE_NAMES[0]);
+
+struct CbDockLockCandidate {
+	bool exists = false; // a source of that name exists now
+	bool active = false; // it is shown in the program output
+};
+
+/* The index of the lock source in CB_DOCK_LOCK_SOURCE_NAMES, or -1 when no candidate is shown in
+ * the program (no lock source: no suggestion, no write). Pure, tests/av_sync_dock_lock_source_108.rs. */
+inline int cb_dock_lock_pick_source(const CbDockLockCandidate *candidates, size_t count)
+{
+	for (size_t i = 0; i < count; i++) {
+		if (candidates[i].exists && candidates[i].active)
+			return (int)i;
+	}
+	return -1;
+}
+
 static const int32_t CB_DOCK_LOCK_LATENCY_MIN_MS = 3;
 static const int32_t CB_DOCK_LOCK_LATENCY_MAX_MS = 2000;
 /* #926 fix-up review finding 3 -- mirror of av_sync_dock::DOCK_LOCK_MIN_MARGIN_MS.
@@ -712,6 +739,21 @@ private:
 	uint64_t last_crc_ok_;
 	uint64_t last_advance_ns_;
 };
+
+/* obs#184 -- the diag line's last tokens: the offset the dock measures now, in the sign of the
+ * SUGGESTED line and never held back by the corrector's band. `est` is the estimate last handed to
+ * the dock, `age_ns` ago. `none` while the dock is not locked, was given no value yet, or shows a
+ * frozen one: STALE, or not renewed for CB_DOCK_INPUT_STALE_NS (a marker gone silent under a live QR
+ * neither unlocks the dock nor makes it STALE). Harness: tests/av_sync_dock_diag_offset_184.rs. */
+inline std::string cb_dock_offset_text(bool locked, bool stale, const CbAvOffset &est, uint64_t age_ns)
+{
+	if (!locked || stale || !est.ok || age_ns > CB_DOCK_INPUT_STALE_NS)
+		return "offset_ms=none matched=0 mad_ms=0.0";
+	char text[96];
+	std::snprintf(text, sizeof(text), "offset_ms=%.1f matched=%zu mad_ms=%.1f",
+		      cb_dock_lock_display_offset_ms(est.offset_ms), est.matched, est.mad_ms);
+	return text;
+}
 
 /* #1153 -- how long (ns) the dock's marker<->QR PAIRING may stay dead (no meaningful ring-hit
  * advance, no genuine lock) while the measurement input itself keeps flowing, before the dock

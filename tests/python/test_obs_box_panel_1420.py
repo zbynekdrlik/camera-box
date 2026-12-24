@@ -11,6 +11,8 @@ from pathlib import Path
 
 import pytest
 
+import obs_src
+
 REPO = Path(__file__).resolve().parents[2]
 SCRIPTS = REPO / "scripts"
 FACTS = SCRIPTS / "lib" / "strih-box-facts.sh"
@@ -250,7 +252,7 @@ def test_install_writes_the_obs_launcher_and_its_icon(box):
     text = desk.read_text()
     assert "Exec=systemctl --user start strih-obs.service" in text and "Name=OBS Studio" in text
     icon = box.home / ".local/share/icons/obs-box-panel/obs.png"
-    assert icon.read_bytes() == (REPO / "vendor/obs-studio/frontend/cmake/linux/icons/obs-logo-128.png").read_bytes()
+    assert icon.read_bytes() == obs_src.path("vendor/obs-studio/frontend/cmake/linux/icons/obs-logo-128.png").read_bytes()
     assert "launcher_item_app = %s" % desk in (box.home / ".config/tint2/tint2rc").read_text()
     st, d = [r for r in _rows_after_health(box) if "(panel-launchers)" in r[1]][0]
     assert st == "OK", d

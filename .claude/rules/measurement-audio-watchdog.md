@@ -59,7 +59,7 @@ production-stopping outage reaches his phone, through airuleset's `page:` class 
 The level arm only tells silence from sound. From 10.12. 22:43 to 11.12. 06:09 it read PRESENT (peak -25.7 dB)
 while the program-audio guard decoded 0 markers (FOREIGN): the marker jack was out of cam2 and Hand4 was open in
 the mbc feed. In TEST mode each pass now also reads the guard (`MARKER_GUARD_URL`, default
-`http://<obs_fleet_host strih-snv>:8891/program-audio.json`) through the pure
+`http://<obs_fleet_host stream-snv>:8891/program-audio.json`) through the pure
 `measurement_audio_decision.marker_verdict` (`marker` subcommand): MEASUREMENT = MARKER_OK; a fresh (age_s <= 30)
 FOREIGN or SILENT read with 0 markers decoded = NO_MARKER (a FOREIGN read whose markers still decode is MARKER_OK, e.g.
 the program tree unreadable during an OBS restart; a null count holds), paged after the 2-pass confirm under its own dedup base `measurement-marker`, naming

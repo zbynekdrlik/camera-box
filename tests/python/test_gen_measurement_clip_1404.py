@@ -28,6 +28,8 @@ import sys
 import numpy as np
 import pytest
 
+import obs_src
+
 _ROOT = pathlib.Path(__file__).resolve().parents[2]
 _SCRIPTS = _ROOT / "scripts"
 _HERE = pathlib.Path(__file__).resolve().parent
@@ -376,7 +378,7 @@ def test_the_qpsk_parameters_are_the_rust_painters_the_docks_and_the_shims(decod
     assert gen.QPSK_Q == _rust_const(rs, "Q_FRAMES")
     # c = auto_c(q, f, 60, 1) = q * f // (60 * N_SYMBOLS)
     assert gen.CYCLES_PER_SYMBOL == gen.QPSK_Q * gen.CARRIER_HZ // (gen.TICK_HZ * gen.N_SYMBOLS)
-    hpp = _src("vendor/av-sync-dock/src/camera-box-audio.hpp")
+    hpp = obs_src.path("vendor/av-sync-dock/src/camera-box-audio.hpp").read_text(encoding="utf-8")
     for name, value in (("CB_AUDIO_SAMPLE_RATE", gen.SAMPLE_RATE), ("CB_AUDIO_CARRIER_HZ", gen.CARRIER_HZ),
                         ("CB_AUDIO_C", gen.CYCLES_PER_SYMBOL)):
         assert re.search(rf"static const uint32_t {name} = {value}u;", hpp), name
@@ -398,7 +400,7 @@ def test_the_waveform_is_the_vendored_norihiro_encoders_for_every_index(tmp_path
     import importlib.util
 
     spec = importlib.util.spec_from_file_location(
-        "videogen_1404", _ROOT / "vendor" / "av-sync-dock" / "tool" / "videogen.py")
+        "videogen_1404", obs_src.path("vendor/av-sync-dock/tool/videogen.py"))
     videogen = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(videogen)
     ctx = videogen.Context(str(tmp_path), str(gen.TICK_HZ), str(gen.SAMPLE_RATE))

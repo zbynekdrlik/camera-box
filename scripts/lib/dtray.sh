@@ -207,6 +207,8 @@ dtray_expected_devices() {
     dtray_name_ok "${d%%=*}" || { echo "dtray: '${d%%=*}' (STRIH_DANTE_DEVICES) is not a plain device name" >&2; return 1; }
   done
   for d in "${words[@]}"; do
+    # issue 1656: vswitcher is installed and does not run while OBS cuts, so its device is not missed
+    [ "${d%-vswitcher=*}" = "$d" ] || continue
     printf '%s\n' "${d%%=*}"
   done
 }

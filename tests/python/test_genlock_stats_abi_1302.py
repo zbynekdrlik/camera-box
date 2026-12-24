@@ -34,6 +34,8 @@ import subprocess
 
 import pytest
 
+import obs_src
+
 HERE = pathlib.Path(__file__).resolve().parent
 REPO = HERE.parents[1]
 SCRIPTS = REPO / "scripts"
@@ -42,7 +44,7 @@ MARKERS = SCRIPTS / "lib" / "genlock-markers.sh"
 FLEET = SCRIPTS / "deploy-genlock-fleet.sh"
 SETUP_IMAG = SCRIPTS / "setup-imag.sh"
 SETUP_STRIH = SCRIPTS / "setup-strih.sh"
-OBS_H = REPO / "vendor" / "obs-studio" / "libobs" / "obs.h"
+OBS_H = obs_src.path("vendor/obs-studio/libobs/obs.h")
 BOXES = ["stream-snv", "resolume-snv"]
 
 @pytest.fixture(autouse=True)
@@ -86,11 +88,6 @@ def _repo_abi(define="OBS_GENLOCK_STATS_VERSION"):
     found = re.findall(rf"^\s*#\s*define\s+{define}\s+(\d+)\b", OBS_H.read_text(), re.M)
     assert len(found) == 1, found
     return found[0]
-
-
-def _repo_pair():
-    """The checkout's `<stats>:<output_stats>` pair."""
-    return _repo_abi() + ":" + _repo_abi("OBS_GENLOCK_OUTPUT_STATS_VERSION")
 
 
 def _head_sha():
@@ -343,12 +340,14 @@ def _plan(tmp_path, mode, sha, boxes="imag"):
                           env={**os.environ, "OBS_RELEASE_PIN_FILE": str(pin)})
 
 
-def test_plan_full_records_the_abi_on_imag_1302(tmp_path):
+def test_plan_full_at_a_commit_without_our_obs_copy_warns_and_records_no_abi_1599(tmp_path):
+    # issue 1599: this repository no longer holds the OBS sources, so an imag build at HEAD has no pair to record.
+    # The program that DOES carry a pair is checked by test_the_imag_program_passes_the_abi_to_the_markers_1302.
     sha = _head_sha()
-    stats, out = _repo_pair().split(":")
     r = _plan(tmp_path, "full", sha, "imag")
     assert r.returncode == 0, r.stderr
-    assert f"genlock_write_markers \"$MARKER_DIR\" '{sha}' '{sha}' '' '{stats}:{out}'" in r.stdout
+    assert f"genlock_write_markers \"$MARKER_DIR\" '{sha}' '{sha}' '' ''" in r.stdout
+    assert "REMOVES the box's GENLOCK_STATS_ABI.txt" in r.stderr
 
 
 def test_plan_full_with_an_unreadable_abi_removes_the_marker_1302(tmp_path):

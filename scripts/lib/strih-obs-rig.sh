@@ -47,6 +47,8 @@ print(d["state"], d["version"])' 2>/dev/null)" || got=""
     bad "(obs-rig) the switch of OBS does not answer on ${STRIH_OBS_RIG_URL} -- systemctl --user status obs-rig.service"
   elif [ "v${ver}" != "${2-}" ]; then
     bad "(obs-rig) runs v${ver}, the pinned obs release is ${2-} -- re-run setup-strih.sh step 8"
+  elif [ "$state" != on ] && [ "${CUTTER:-obs}" = vswitcher ]; then
+    ok "(obs-rig) v${ver} answers, OBS is switched off because vswitcher cuts"
   elif [ "$state" != on ]; then
     bad "(obs-rig) OBS is switched OFF (PUT /api/state on :8899, dcontroller): it will not start until it is switched on"
   else

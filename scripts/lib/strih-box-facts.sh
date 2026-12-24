@@ -98,7 +98,7 @@ strih_box_fact_keys() {
     STRIH_DESKTOP \
     STRIH_DANTE_NETWORK_LATENCY_MS STRIH_DANTE_RECEIVE_BUFFER_MS STRIH_DANTE_TX STRIH_DANTE_TX_TRACK STRIH_DANTE_RX_STAMP_MARGIN_MS STRIH_DANTE_RESEND_FROM \
     STRIH_NIC_RENAME \
-    STRIH_HOUSEKEEPING_CPUS STRIH_DANTE_GM_ADDR STRIH_EGRESS_PACING_RATE STRIH_PROGRAM_AUDIO_SYNC_MS STRIH_RECORDINGS_KEEP STRIH_RECORDINGS_KEEP_TIMER STRIH_JXS_PROGRAM_RESEND STRIH_JXS_CAMERA_RESEND STRIH_JXS_SEND_NICE STRIH_JXS_SEND_SLICE_100US STRIH_JXS_CAMERA_SENDER_BIND STRIH_X_OPERATOR_OUTPUT
+    STRIH_HOUSEKEEPING_CPUS STRIH_DANTE_GM_ADDR STRIH_EGRESS_PACING_RATE STRIH_PROGRAM_AUDIO_SYNC_MS STRIH_RECORDINGS_KEEP STRIH_RECORDINGS_KEEP_TIMER STRIH_JXS_PROGRAM_RESEND STRIH_JXS_CAMERA_RESEND STRIH_JXS_SEND_NICE STRIH_JXS_SEND_SLICE_100US STRIH_JXS_CAMERA_SENDER_BIND STRIH_X_OPERATOR_OUTPUT STRIH_VSWITCHER_HOST STRIH_VSWITCHER_DANTE_LABELS
 }
 
 # strih_box_repo_root -> the repo root this lib lives in (scripts/lib/../..).
@@ -438,26 +438,26 @@ strih_box_validate() {
       || { echo "strih-box ${name}: STRIH_CAMERA_DEV1_NET '${f[STRIH_CAMERA_DEV1_NET]}' must be direct, none or the dev1-side /24 prefix A.B.C" >&2; bad=1; } ;;
   esac
   # issue 1399: the TLS front end the box serves itself (setup-strih step 16i, verify-strih item 45):
-  # STRIH_HTTPS_INTERKOM_HOSTS = the cert's first name + its SANs, STRIH_HTTPS_SHADING_HOST = one name;
+  # STRIH_HTTPS_INTERKOM_HOSTS = the cert's first name + its SANs, STRIH_HTTPS_SHADING_HOST / STRIH_VSWITCHER_HOST (issue 1656) = one name;
   # `none` = no such site. The stream role serves no intercom / shading page, and a name is one site.
   local n
   local -a names
   local -A https_seen=()
-  for k in STRIH_HTTPS_INTERKOM_HOSTS STRIH_HTTPS_SHADING_HOST; do
+  for k in STRIH_HTTPS_INTERKOM_HOSTS STRIH_HTTPS_SHADING_HOST STRIH_VSWITCHER_HOST; do
     v="${f[$k]}"
     [ "$v" = none ] && continue
     if [ "${f[STRIH_ROLE]}" = stream ]; then
       echo "strih-box ${name}: ${k} '${v}' must be none for the stream role (it serves no intercom / shading page)" >&2; bad=1; continue
     fi
     IFS=' ' read -r -a names <<<"$v"
-    if [ "$k" = STRIH_HTTPS_SHADING_HOST ] && [ "${#names[@]}" != 1 ]; then
+    if [ "$k" != STRIH_HTTPS_INTERKOM_HOSTS ] && [ "${#names[@]}" != 1 ]; then
       echo "strih-box ${name}: ${k} '${v}' must be ONE DNS name or none" >&2; bad=1; continue
     fi
     for n in "${names[@]}"; do
       if ! _strih_box_https_name "$n"; then
         echo "strih-box ${name}: ${k} '${v}': '${n}' is not a lower-case DNS name (none, or space-separated names like interkom.newlevel.media)" >&2; bad=1
       elif [ -n "${https_seen[$n]+set}" ]; then
-        echo "strih-box ${name}: ${k}: '${n}' is declared twice across STRIH_HTTPS_INTERKOM_HOSTS / STRIH_HTTPS_SHADING_HOST (one name, one site)" >&2; bad=1
+        echo "strih-box ${name}: ${k}: '${n}' is declared twice across STRIH_HTTPS_INTERKOM_HOSTS / STRIH_HTTPS_SHADING_HOST / STRIH_VSWITCHER_HOST (one name, one site)" >&2; bad=1
       else
         https_seen[$n]=1
       fi
