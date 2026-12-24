@@ -79,8 +79,9 @@ def test_off_removes_the_request_and_keeps_the_painters_rows(rig):
     assert "on,2,0,old" in (rig.out / "program-audio-tones.csv").read_text()
 
 
-def gate(rig, strih="/rec/strih a.mkv", stream="/rec/stream.mp4"):
+def gate(rig, strih="/rec/strih a.mkv", stream="/rec/stream.mp4", dante=0):
     (rig.out / "verdict.json").write_text('{"overall_pass": true}')
+    (rig.here / "dante_loss_figures.py").write_text("import sys; sys.exit(%d)" % dante)
     r = rig.run('_program_audio_tones_fetch() { echo sound > "$3"; }\n'
                 'program_audio_tones_gate "%s" 1.1.1.1 "%s" 2.2.2.2 "%s" "%s" "%s"' % (
                     rig.here, strih, stream, rig.out, rig.out / "verdict.json"))
@@ -108,6 +109,19 @@ def test_a_missing_recording_fails_the_run(rig):
     assert r.returncode == 1 and block["verdict"] == "UNKNOWN"
 
 
+def test_a_lost_block_on_mbc_or_foh_fails_the_run_with_whole_recordings(rig):
+    rig.verdicts(strih="PASS", stream="PASS")
+    r, block = gate(rig, dante=1)
+    assert r.returncode == 1 and block["verdict"] == "PASS"
+
+
+def test_the_marks_ask_both_devices_and_a_failed_read_does_not_stop_the_run(rig):
+    (rig.here / "dante_loss_figures.py").write_text("import sys; print(sys.argv[1:]); sys.exit(3)")
+    r = rig.run('dante_loss_mark "%s" "%s" after; echo went on' % (rig.here, rig.out), DANTE_LOSS_SETTLE_S="0")
+    assert "went on" in r.stdout and "dante-loss-after.json" in r.stdout and "WARNING" in r.stderr
+    assert "mbc-snv=mbc.lan/" in r.stdout and "band-snv=fohabl.lan/" in r.stdout
+
+
 def test_a_hole_of_cam2s_own_card_is_named(rig):
     rig.verdicts(strih="FAIL", stream="FAIL")
     (rig.out / "program-audio-tones.csv").write_text("event,ts_ns,samples,detail\nunderrun,5,480,\n")
@@ -121,6 +135,8 @@ def test_the_e2e_uses_it():
     assert on < rec < s.index("STREAM_HOST_PATH=$(", rec) < s.index('program_audio_tones_off "$PAINTER_IP" "$OUTDIR"')
     cleanup = s[s.index("#649 StopRecord FIRST"):s.index("#281 Fix#3: clear the rig-active heartbeat")]
     assert "program_audio_tones_off" in cleanup
+    before, after = (s.index('\ndante_loss_mark "$HERE" "$OUTDIR" %s' % w) for w in ("before", "after"))
+    assert before < rec < s.index("STREAM_HOST_PATH=$(", rec) < after
     assert s.count("if ! program_audio_tones_gate ") == 2   # the execute path and the legacy one
 
 

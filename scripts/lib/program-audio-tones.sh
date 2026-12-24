@@ -11,7 +11,11 @@
 #   program_audio_tones_gate HERE STRIH STRIH_REC STREAM STREAM_REC DIR VERDICT_JSON
 #       rc 0 = both recordings PASS; everything else fails the run, also "not measurable".
 # on/off are always rc 0: without tones the gate reads UNKNOWN and fails the run there.
-# Seams (tests): PROGRAM_AUDIO_TONES_REQUEST / _LOG (cam2's two files), _WAIT_S.
+#   dante_loss_mark HERE DIR before|after     the lost blocks of the sound programs on mbc and FOH (dante_loss_figures.py);
+#       `after` first waits the 12 s in which dasio hands its last counts over. The gate compares the two reads:
+#       the block dante_loss of the verdict, everything but PASS fails the run. Master Ableton on FOH counts
+#       nothing (it plays on the Yamaha card): there only the tones show a loss.
+# Seams (tests): PROGRAM_AUDIO_TONES_REQUEST / _LOG (cam2's two files), _WAIT_S; DANTE_LOSS_DEVICES, DANTE_LOSS_SETTLE_S.
 
 _program_audio_tones_cam2() {
   timeout 30 sshpass -p "${CAM_PW:-}" ssh -n -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
@@ -37,6 +41,17 @@ program_audio_tones_off() {
   rows="$(_program_audio_tones_cam2 "$1" "rm -f '$req'; sleep 1; cat '$log' 2>/dev/null; true" 2>/dev/null)" \
     || echo "    WARNING: [program-audio] issue 1659: cam2 did not answer; its tones end by themselves" >&2
   [ -z "${2:-}" ] || [ -z "$rows" ] || printf '%s\n' "$rows" >"$2/program-audio-tones.csv" || true
+}
+
+# The ids are the devices' own, given by dasio on issue 1659 (the address in hex + the number of the device on it).
+DANTE_LOSS_DEVICES="${DANTE_LOSS_DEVICES:-mbc-snv=mbc.lan/00000a4d07200001 band-snv=fohabl.lan/00000a4d071e0001}"
+
+dante_loss_mark() {
+  local -a devices
+  read -ra devices <<<"$DANTE_LOSS_DEVICES"
+  [ "$3" != after ] || sleep "${DANTE_LOSS_SETTLE_S:-12}"
+  python3 "$1/dante_loss_figures.py" read --out "$2/dante-loss-$3.json" "${devices[@]}" \
+    || echo "    WARNING: [dante-loss] issue 1659: the $3 read failed -- the run will fail on it" >&2
 }
 
 # _program_audio_tones_fetch HOST RECORDING OUT -> the sound of RECORDING without its picture, nothing decoded there.
@@ -89,5 +104,6 @@ with open(path + ".tmp", "w") as f:
 os.replace(path + ".tmp", path)
 sys.exit(out["verdict"] != "PASS")
 PY
+  python3 "$here/dante_loss_figures.py" compare "$dir/dante-loss-before.json" "$dir/dante-loss-after.json" --verdict "$verdict" || rc=1
   return "$rc"
 }

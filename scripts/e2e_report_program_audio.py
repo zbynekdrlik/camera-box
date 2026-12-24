@@ -13,6 +13,7 @@ Used by scripts/e2e_discord_report.py (kept apart: that file is past its size bu
 
 _KEY = "program_audio_continuity"
 _TONES_KEY = "program_audio_tones"   # issue 1659: every sample from cam2 to both recordings
+_DANTE_KEY = "dante_loss"   # issue 1659: lost blocks of the sound programs on mbc and FOH
 _EVIDENCE_MAX = 10
 
 
@@ -113,19 +114,33 @@ def _tones(verdict):
     return b.get("verdict"), "; ".join(parts) or "obe nahrávky bez diery"
 
 
+def _dante(verdict):
+    """(verdict word, one Slovak sentence) of the lost blocks on mbc and FOH, None when the run has none (issue 1659)."""
+    b = (verdict or {}).get(_DANTE_KEY)
+    if not isinstance(b, dict):
+        return None
+    bad = [f"{name}: {d.get('reason')}" for name, d in (b.get("devices") or {}).items() if d.get("verdict") != "PASS"]
+    return b.get("verdict"), "; ".join(bad) or ("nič sa nestratilo" if b.get("devices") else "neprečítané")
+
+
+_ROWS = (("Zvuk od cam2 po nahrávky, vzorka po vzorke", _tones), ("Stratené bloky zvuku na mbc a FOH", _dante))
+
+
+def _rows(verdict):
+    return [(title, r[0], r[1]) for title, f in _ROWS if (r := f(verdict))]
+
+
 def blocks(verdict):
-    t = _tones(verdict)
-    return _blocks(verdict) or bool(t and t[0] != "PASS")
+    return _blocks(verdict) or any(word != "PASS" for _, word, _ in _rows(verdict))
 
 
 def summary_label(verdict):
-    t = _tones(verdict)
-    bad = f"Zvuk od cam2 po nahrávky, vzorka po vzorke: {'ZLYHAL' if t[0] == 'FAIL' else 'NEOVERENÝ = ZLYHANIE'} — {t[1]}" \
-        if t and t[0] != "PASS" else None
-    return " | ".join(x for x in (_summary_label(verdict), bad) if x) or None
+    bad = [f"{title}: {'ZLYHAL' if word == 'FAIL' else 'NEOVERENÝ = ZLYHANIE'} — {text}"
+           for title, word, text in _rows(verdict) if word != "PASS"]
+    return " | ".join(x for x in (_summary_label(verdict), *bad) if x) or None
 
 
 def section(verdict):
-    t = _tones(verdict)
-    line = f"**🔊 Zvuk od cam2 po nahrávky, vzorka po vzorke: {'✅ PASS' if t[0] == 'PASS' else '❌ ' + str(t[0])}** — {t[1]}" if t else None
-    return "\n".join(x for x in (_section(verdict), line) if x) or None
+    lines = [f"**🔊 {title}: {'✅ PASS' if word == 'PASS' else '❌ ' + str(word)}** — {text}"
+             for title, word, text in _rows(verdict)]
+    return "\n".join(x for x in (_section(verdict), *lines) if x) or None

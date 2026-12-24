@@ -4643,6 +4643,7 @@ fi
 e2e_production_load_start "$OUTDIR" "$STRIH" "$STREAM" "$PROBE_BIN_DIR" "$((DURATION + 900))" || exit 1   # issue 1569: the event load
 PROGRAM_AUDIO_TONES_ASKED=1
 program_audio_tones_on "$PAINTER_IP" "$((DURATION + 900))"   # issue 1659: only while the test records (owner 23.12.2026)
+dante_loss_mark "$HERE" "$OUTDIR" before   # issue 1659: lost blocks on mbc + FOH
 genlock_audit_snapshot_capture before "$OUTDIR/genlock-audit-before-${RUN_ID}.txt" || true
 program_audio_continuity_mark start "$OUTDIR" "$STREAM" || true   # issue 1439: program-audio window START (stream OBS log line count)
 jxs_link_continuity_mark start "$OUTDIR" "$STRIH" "$STREAM" || true   # issue 1387: JPEG XS link window START (byte marks)
@@ -4896,6 +4897,7 @@ fi
 # ([5/8] above) to bound the mid-recording capture-rate check immediately below.
 CAPTURE_RATE_WINDOW_END_EPOCH="$(date +%s)"
 program_audio_tones_off "$PAINTER_IP" "$OUTDIR"; PROGRAM_AUDIO_TONES_ASKED=0   # issue 1659
+dante_loss_mark "$HERE" "$OUTDIR" after
 echo "    strih host file:  ${STRIH_HOST_PATH:-<unknown>}"
 echo "    stream host file: ${STREAM_HOST_PATH:-<unknown>}"
 echo "    imag host file:   ${IMAG_HOST_PATH:-<unknown>}  (#462 — stays ON imag, decoded in place below)"
