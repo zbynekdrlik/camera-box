@@ -96,6 +96,8 @@ case "$*" in
   -L) [ -z "${FAKE_SMI_DOWN:-}" ] || exit 9; echo "GPU 0: NVIDIA GeForce RTX 4060 Laptop GPU" ;;
   "-pm 1") echo "Enabled persistence mode" ;;
   "-cc 1") [ -z "${FAKE_SMI_CC_FAIL:-}" ] || { echo "not supported" >&2; exit 3; }; echo "CUDA clocks override on" ;;
+  "--query-gpu=clocks.max.gr --format=csv,noheader,nounits") echo "${FAKE_SMI_MAX_GR:-3090}" ;;
+  "-lgc "*) [ -z "${FAKE_SMI_LGC_FAIL:-}" ] || { echo "not permitted" >&2; exit 4; }; echo "GPU clocks set" ;;
   --query-gpu=driver_version*) if [ -n "${FAKE_SMI_MISMATCH:-}" ]; then echo "Failed to initialize NVML: Driver/library version mismatch"; exit 18; fi; echo "595.112.07" ;;
   --query-gpu=pstate*) cat "$FAKE_SMI_CSV" ;;
   *) echo "fake nvidia-smi: unhandled $*" >&2; exit 3 ;;
@@ -308,6 +310,30 @@ def test_a_failed_live_apply_fails_the_step_by_name(tmp_path):
     r = _install(w, extra={"FAKE_SMI_DOWN": "1"})
     assert r.returncode != 0
     assert "live apply failed" in r.stderr
+
+
+def test_the_graphics_clock_gets_a_lower_bound_of_two_thirds_of_its_own_maximum(tmp_path):
+    # issue 1665, 24.12.2026: strih-snv at 27 % load ran 1267 of 3090 MHz with no throttle reason, the driver
+    # had lowered the clock by the load; the release gate asks for half of the maximum
+    w = _world(tmp_path)
+    r = _install(w)
+    assert r.returncode == 0, r.stderr
+    log = _log(w)
+    assert "nvidia-smi -lgc 2060,3090" in log
+    assert log.index("nvidia-smi -pm 1") < log.index("nvidia-smi -lgc 2060,3090")
+
+
+@pytest.mark.parametrize("extra, why", [
+    ({"FAKE_SMI_LGC_FAIL": "1"}, "not permitted"),
+    ({"FAKE_SMI_MAX_GR": "[N/A]"}, "[N/A]"),
+])
+def test_a_card_without_a_settable_clock_is_a_warn_and_the_rest_still_applies(tmp_path, extra, why):
+    w = _world(tmp_path, fw={"nv_dynamic_boost": (5, 15)})
+    r = _install(w, extra=extra)
+    assert r.returncode == 0, r.stderr
+    assert "WARN the graphics clock has no lower bound" in r.stderr and why in r.stderr
+    fwd = w["sys"] / "class/firmware-attributes/asus-armoury/attributes"
+    assert (fwd / "nv_dynamic_boost/current_value").read_text().strip() == "15"
 
 
 def test_a_refused_cuda_clocks_override_is_a_warn_and_the_firmware_limits_still_apply(tmp_path):
