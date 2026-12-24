@@ -264,6 +264,22 @@ def test_the_vswitcher_that_cuts_is_graded_by_its_own_page(box, doc, want):
     assert (r.returncode, r.stdout.strip()) == (0, want), r.stderr
 
 
+@pytest.mark.parametrize("video,want", [
+    ({"connected": True, "source_live": True, "live": False, "last_error": None},
+     "OK (intercom-picture-live) the phones have vswitcher's picture"),
+    ({"connected": False, "source_live": False, "last_error": "no socket"},
+     "BAD (intercom-picture-live) the hub has no picture program: no socket -- systemctl status intercom-picture"),
+    ({"connected": True, "source_live": False, "last_error": None},
+     "BAD (intercom-picture-live) the picture program gets nothing from vswitcher: no reason given -- systemctl status intercom-picture"),
+    (None, "BAD (intercom-picture-live) no picture state on http://127.0.0.1:8790/api/state -- systemctl status intercom-hub")])
+def test_the_phones_picture_is_graded_where_vswitcher_cuts(box, video, want):
+    r = box.run('ok() { echo "OK $*"; }; bad() { echo "BAD $*"; }\nstrih_intercom_picture_live_grade "$DOC"',
+                DOC=json.dumps({"participants": [], "video": video}) if video else "")
+    assert (r.returncode, r.stdout.strip()) == (0, want), r.stderr
+    verify = (REPO / "scripts/verify-strih.sh").read_text()
+    assert "strih_vswitcher_live_grade" in verify and "strih_intercom_picture_live_grade" in verify
+
+
 def test_the_chosen_cutter_decides_how_a_switched_off_obs_is_graded(box):
     script = ('. "$4/scripts/lib/strih-obs-rig.sh"\nok() { echo "OK $*"; }; bad() { echo "BAD $*"; }\nCUTTER=obs; if strih_vswitcher_cuts "$5"; then CUTTER=vswitcher; fi\n'
               'strih_obs_rig_grade \'{"state": "off", "version": "0.4.108"}\' v0.4.108')
