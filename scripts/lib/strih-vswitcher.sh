@@ -303,6 +303,20 @@ print(d["state"], d["version"], d["health"], " ".join("; ".join(d["problems"]).s
   else ok "(vswitcher-live) v${ver} cuts, no problem told"; fi
 }
 
+# strih_intercom_picture_live_grade HUB_STATE_JSON -> one row: the phones' picture, from vswitcher through
+# intercom-picture to the hub (issue 1658; hub >= v1.9.78, so only where vswitcher cuts).
+strih_intercom_picture_live_grade() {
+  local got connected live why hint="-- systemctl status intercom-picture"
+  got="$(printf '%s' "${1-}" | python3 -c 'import json, sys
+v = json.load(sys.stdin)["video"]
+print(v["connected"], v["source_live"], " ".join(str(v.get("last_error") or "no reason given").split()))' 2>/dev/null)" || got=""
+  read -r connected live why <<< "$got" || true
+  if [ -z "$connected" ]; then bad "(intercom-picture-live) no picture state on http://127.0.0.1:8790/api/state -- systemctl status intercom-hub"
+  elif [ "$connected" != True ]; then bad "(intercom-picture-live) the hub has no picture program: ${why} ${hint}"
+  elif [ "$live" != True ]; then bad "(intercom-picture-live) the picture program gets nothing from vswitcher: ${why} ${hint}"
+  else ok "(intercom-picture-live) the phones have vswitcher's picture"; fi
+}
+
 # strih_vswitcher_grade_report ROOT HOME USER -> the rows through verify-strih's ok / bad / note.
 strih_vswitcher_grade_report() {
   local s d
