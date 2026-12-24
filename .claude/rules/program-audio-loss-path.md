@@ -5,12 +5,13 @@ paths:
   - "scripts/lib/program-audio-tones.sh"
 ---
 
-# Every sample of the program sound, cam2 -> FOH -> mbc -> both recordings (issue 1659)
+# Every sample of the program sound, cam2 -> FOH -> mbc -> the stream's recording (issue 1659)
 
 Two checks, both fail the run, and anything but PASS is a failure:
 
 - **Tones** (`program_audio_tones.py`): cam2 plays 17527 + 18428 Hz only while the E2E records (owner, 23.12.2026; never
-  in standing TEST mode). The recordings need AAC at 320 kb/s: at 160 the codec cuts above ~17 kHz. The speed wanders by
+  in standing TEST mode). The recording needs AAC at 320 kb/s: at 160 the codec cuts above ~17 kHz. The strih's
+  recording can never have them: its sound is `PA 0DB`, FOH's mix for the hall, without cam2 (measured 24.12.2026). The speed wanders by
   up to ~150 ppm before OBS (cam2's USB sound card is the suspect, not proven), and a limiter ducks the tones ~10 dB at
   each marker. A detector that compares with one fixed rate reports both as faults.
 - **Counters** (`dante_loss_figures.py`): mbc and band Live on FOH, dstack v0.6.332+. The ids come from dasio (address

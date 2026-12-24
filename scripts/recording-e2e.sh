@@ -5779,8 +5779,8 @@ continuing WITHOUT the imag partial; the merge below will omit --merge-partials 
     fi
     # issue 1439: a program-audio loss (concealed included) or an unprovable window is a blocking FAIL.
     if ! program_audio_continuity_gate "$HERE" "$STREAM" "$OUTDIR" "$REPORT_JSON"; then [ "$GATE" -ne 0 ] || GATE=1; fi
-    # issue 1659: every sample of that sound, by cam2's quiet tones in both recordings
-    if ! program_audio_tones_gate "$HERE" "$STRIH" "${STRIH_HOST_PATH:-}" "$STREAM" "${STREAM_HOST_PATH:-}" "$OUTDIR" "$REPORT_JSON"; then [ "$GATE" -ne 0 ] || GATE=1; fi
+    # issue 1659: every sample of that sound, by cam2's quiet tones in the stream's recording
+    if ! program_audio_tones_gate "$HERE" "$STREAM" "${STREAM_HOST_PATH:-}" "$OUTDIR" "$REPORT_JSON"; then [ "$GATE" -ne 0 ] || GATE=1; fi
     # issue 1553: the recording's A/V value and the stream dock's must agree (the log copy of the line above).
     if ! av_dock_compare_gate "$HERE" "$OUTDIR" "$REPORT_JSON"; then [ "$GATE" -ne 0 ] || GATE=1; fi
     # issue 1387: a JPEG XS link loss (a concealed slice included) or an unprovable window is a blocking FAIL.
@@ -6074,8 +6074,8 @@ fi
 
 # issue 1439: the program-audio continuity gate, the LEGACY decode path's twin of the execute branch's.
 if ! program_audio_continuity_gate "$HERE" "$STREAM" "$OUTDIR" "$REPORT_JSON"; then [ "$GATE" -ne 0 ] || GATE=1; fi
-# issue 1659: every sample of that sound, by cam2's quiet tones in both recordings
-if ! program_audio_tones_gate "$HERE" "$STRIH" "${STRIH_HOST_PATH:-}" "$STREAM" "${STREAM_HOST_PATH:-}" "$OUTDIR" "$REPORT_JSON"; then [ "$GATE" -ne 0 ] || GATE=1; fi
+# issue 1659: every sample of that sound, by cam2's quiet tones in the stream's recording
+if ! program_audio_tones_gate "$HERE" "$STREAM" "${STREAM_HOST_PATH:-}" "$OUTDIR" "$REPORT_JSON"; then [ "$GATE" -ne 0 ] || GATE=1; fi
 # issue 1553: the A/V value against the stream dock's, the legacy path's twin of the execute branch's.
 if ! av_dock_compare_gate "$HERE" "$OUTDIR" "$REPORT_JSON"; then [ "$GATE" -ne 0 ] || GATE=1; fi
 # issue 1404: the YouTube end point, the legacy path's twin of the execute branch's.

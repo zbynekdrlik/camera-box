@@ -142,7 +142,7 @@ av_soak_merge_argv m "$VB" "$OUTDIR/$n-strih.json" "$OUTDIR/$n-stream.json" 300 
   "$OUTDIR/pixels" "$OUTDIR/verdict.json" "$(rig_test_feed_av_expected_ms)"
 # shellcheck disable=SC2154  # m is filled by the builder
 "${m[@]}" >"$OUTDIR/merge.log" 2>&1 || true   # its result is overall_pass in the verdict, judged below
-program_audio_tones_gate "$HERE" "$STRIH" "$strih_file" "$STREAM" "$stream_file" "$OUTDIR" "$OUTDIR/verdict.json" || true   # judged below
+program_audio_tones_gate "$HERE" "$STREAM" "$stream_file" "$OUTDIR" "$OUTDIR/verdict.json" || true   # judged below
 # The sound against the picture in the strih's own file, for vswitcher's soundDelayMs (issue 1656). Reported, not judged:
 # its sound comes to the strih another way than to the stream, and nobody has set a limit for it.
 copy="$(mktemp -d "$OUTDIR/strih-copy.XXXXXX")"

@@ -13,7 +13,7 @@ import sys
 CAMERA_FAULTS = ("damaged", "lost", "repeated", "dropped", "offClock", "tooLate")
 SOUND_FAULTS = ("lost", "gaps", "underruns")
 # blocks of the verdict that must be there and pass, next to its own overall_pass
-BLOCKS = (("program_audio_tones", "the tones from cam2 to both recordings"), ("dante_loss", "the lost blocks on mbc and FOH"))
+BLOCKS = (("program_audio_tones", "the tones from cam2 to the stream's recording"), ("dante_loss", "the lost blocks on mbc and FOH"))
 
 
 def _load(d, name):

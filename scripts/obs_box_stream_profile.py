@@ -100,9 +100,7 @@ STRIH_PROFILE = {
     "Output": {"Reconnect": "true", "RetryDelay": "2", "MaxRetries": "25",
                "FilenameFormatting": "%CCYY-%MM-%DD %hh-%mm-%ss"},
     "AdvOut": {"RecType": "Standard", "RecEncoder": "obs_nvenc_hevc_soft", "RecFilePath": "/srv/_REC",
-               "RecFormat2": "mkv", "RecSplitFileType": "Time", "RecSplitFileTime": "15", "RecTracks": "1",
-               # issue 1659: at 160 kb/s AAC drops everything above 17 kHz, the test's tones too
-               "Track1Bitrate": "320"},
+               "RecFormat2": "mkv", "RecSplitFileType": "Time", "RecSplitFileTime": "15", "RecTracks": "1"},
     "Video": {"FPSInt": "30", "FPSNum": "30", "FPSDen": "1", "ScaleType": "bicubic"},
     "Audio": {"MonitoringDeviceId": "default", "MonitoringDeviceName": "Default"},
 }

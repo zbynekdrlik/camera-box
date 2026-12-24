@@ -12,7 +12,7 @@ Used by scripts/e2e_discord_report.py (kept apart: that file is past its size bu
 """
 
 _KEY = "program_audio_continuity"
-_TONES_KEY = "program_audio_tones"   # issue 1659: every sample from cam2 to both recordings
+_TONES_KEY = "program_audio_tones"   # issue 1659: every sample from cam2 to the stream's recording
 _DANTE_KEY = "dante_loss"   # issue 1659: lost blocks of the sound programs on mbc and FOH
 _EVIDENCE_MAX = 10
 
@@ -102,16 +102,14 @@ def _tones(verdict):
     b = (verdict or {}).get(_TONES_KEY)
     if not isinstance(b, dict):
         return None
-    places = {"strih": "nahrávka strihu", "stream": "nahrávka streamu"}
     parts = []
-    for box, r in (b.get("recordings") or {}).items():
-        bad = [c for c in r.get("channels") or [] if c.get("verdict") != "PASS"]
-        if bad:
-            n = max(len(c.get("events") or []) for c in bad)
-            parts.append(f"{places.get(box, box)}: " + (f"{n} dier alebo skokov" if n else bad[0].get("reason") or "nemerateľné"))
+    bad = [c for c in b.get("channels") or [] if c.get("verdict") != "PASS"]
+    if bad:
+        n = max(len(c.get("events") or []) for c in bad)
+        parts.append("nahrávka streamu: " + (f"{n} dier alebo skokov" if n else bad[0].get("reason") or "nemerateľné"))
     if b.get("cam2_underruns"):
         parts.append(f"zvukovka cam2 vypadla {b['cam2_underruns']}x")
-    return b.get("verdict"), "; ".join(parts) or "obe nahrávky bez diery"
+    return b.get("verdict"), "; ".join(parts) or "nahrávka streamu bez diery"
 
 
 def _dante(verdict):
@@ -123,7 +121,7 @@ def _dante(verdict):
     return b.get("verdict"), "; ".join(bad) or ("nič sa nestratilo" if b.get("devices") else "neprečítané")
 
 
-_ROWS = (("Zvuk od cam2 po nahrávky, vzorka po vzorke", _tones), ("Stratené bloky zvuku na mbc a FOH", _dante))
+_ROWS = (("Zvuk od cam2 po nahrávku streamu, vzorka po vzorke", _tones), ("Stratené bloky zvuku na mbc a FOH", _dante))
 
 
 def _rows(verdict):

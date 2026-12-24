@@ -1,4 +1,4 @@
-"""issue 1659: the E2E switches cam2's quiet tones on before the recording, off after it, and judges both recordings.
+"""issue 1659: the E2E switches cam2's quiet tones on before the recording, off after it, and judges the stream's recording.
 
 The real lib with a small cam2 made here: `ssh` runs the text it gets on this computer, on files of this test.
 """
@@ -30,11 +30,11 @@ def rig(tmp_path):
     judge = tmp_path / "here"
     judge.mkdir()
 
-    def verdicts(**by_box):
+    def verdict(word):
         (judge / "program_audio_tones.py").write_text(
-            "import json,sys\nd=%r\nk='strih' if 'strih' in sys.argv[1] else 'stream'\n"
-            "print(json.dumps({'verdict':d[k],'channels':[{'verdict':d[k],'reason':'because','events':[]}]}))\n"
-            "sys.exit({'PASS':0,'FAIL':1}.get(d[k],2))\n" % by_box)
+            "import json,sys\nv=%r\n"
+            "print(json.dumps({'verdict':v,'channels':[{'verdict':v,'reason':'because','events':[]}]}))\n"
+            "sys.exit({'PASS':0,'FAIL':1}.get(v,2))\n" % word)
 
     class Rig:
         dir, out, here = tmp_path, tmp_path / "out", judge
@@ -48,7 +48,7 @@ def rig(tmp_path):
                                   capture_output=True, text=True, env=e, timeout=60)
 
     r = Rig()
-    r.verdicts, r.tool = verdicts, tool
+    r.verdict, r.tool = verdict, tool
     r.log.write_text("event,ts_ns,samples,detail\nstart,1,0,\non,2,0,old\noff,3,0,\n")
     return r
 
@@ -79,38 +79,38 @@ def test_off_removes_the_request_and_keeps_the_painters_rows(rig):
     assert "on,2,0,old" in (rig.out / "program-audio-tones.csv").read_text()
 
 
-def gate(rig, strih="/rec/strih a.mkv", stream="/rec/stream.mp4", dante=0):
+def gate(rig, stream="/rec/stream a.mp4", dante=0):
     (rig.out / "verdict.json").write_text('{"overall_pass": true}')
     (rig.here / "dante_loss_figures.py").write_text("import sys; sys.exit(%d)" % dante)
     r = rig.run('_program_audio_tones_fetch() { echo sound > "$3"; }\n'
-                'program_audio_tones_gate "%s" 1.1.1.1 "%s" 2.2.2.2 "%s" "%s" "%s"' % (
-                    rig.here, strih, stream, rig.out, rig.out / "verdict.json"))
+                'program_audio_tones_gate "%s" 2.2.2.2 "%s" "%s" "%s"' % (
+                    rig.here, stream, rig.out, rig.out / "verdict.json"))
     return r, json.loads((rig.out / "verdict.json").read_text())["program_audio_tones"]
 
 
-def test_both_recordings_whole_pass(rig):
-    rig.verdicts(strih="PASS", stream="PASS")
+def test_a_whole_recording_passes(rig):
+    rig.verdict("PASS")
     r, block = gate(rig)
     assert r.returncode == 0, r.stderr
-    assert block["verdict"] == "PASS" and set(block["recordings"]) == {"strih", "stream"}
+    assert block["verdict"] == "PASS" and block["pass"] is True and len(block["channels"]) == 1
 
 
-@pytest.mark.parametrize("strih,stream,want", [("PASS", "FAIL", "FAIL"), ("FAIL", "PASS", "FAIL"), ("UNKNOWN", "PASS", "UNKNOWN")])
-def test_anything_else_fails_the_run_and_names_the_recording(rig, strih, stream, want):
-    rig.verdicts(strih=strih, stream=stream)
+@pytest.mark.parametrize("word", ["FAIL", "UNKNOWN"])
+def test_anything_else_fails_the_run_and_says_why(rig, word):
+    rig.verdict(word)
     r, block = gate(rig)
-    assert r.returncode == 1 and block["verdict"] == want
-    assert ("strih" if strih != "PASS" else "stream") in r.stdout
+    assert r.returncode == 1 and block["verdict"] == word and block["pass"] is False
+    assert "stream channel 1: %s because" % word in r.stdout
 
 
 def test_a_missing_recording_fails_the_run(rig):
-    rig.verdicts(strih="PASS", stream="PASS")
+    rig.verdict("PASS")
     r, block = gate(rig, stream="")
     assert r.returncode == 1 and block["verdict"] == "UNKNOWN"
 
 
-def test_a_lost_block_on_mbc_or_foh_fails_the_run_with_whole_recordings(rig):
-    rig.verdicts(strih="PASS", stream="PASS")
+def test_a_lost_block_on_mbc_or_foh_fails_the_run_with_a_whole_recording(rig):
+    rig.verdict("PASS")
     r, block = gate(rig, dante=1)
     assert r.returncode == 1 and block["verdict"] == "PASS"
 
@@ -123,7 +123,7 @@ def test_the_marks_ask_both_devices_and_a_failed_read_does_not_stop_the_run(rig)
 
 
 def test_a_hole_of_cam2s_own_card_is_named(rig):
-    rig.verdicts(strih="FAIL", stream="FAIL")
+    rig.verdict("FAIL")
     (rig.out / "program-audio-tones.csv").write_text("event,ts_ns,samples,detail\nunderrun,5,480,\n")
     _, block = gate(rig)
     assert block["cam2_underruns"] == 1
@@ -145,8 +145,8 @@ def test_the_report_names_a_hole_and_makes_the_run_red():
     import e2e_report_program_audio as rep
     ok = {"verdict": "PASS", "channels": [{"verdict": "PASS", "events": []}]}
     bad = {"verdict": "FAIL", "channels": [{"verdict": "FAIL", "events": [{"t": 1.0}, {"t": 2.0}]}]}
-    red = {"program_audio_tones": {"verdict": "FAIL", "recordings": {"strih": ok, "stream": bad}, "cam2_underruns": 0}}
-    assert rep.blocks(red) and "nahrávka streamu: 2 dier" in rep.summary_label(red) and "strihu" not in rep.summary_label(red)
-    green = {"program_audio_tones": {"verdict": "PASS", "recordings": {"strih": ok, "stream": ok}}}
+    red = {"program_audio_tones": dict(bad, cam2_underruns=0)}
+    assert rep.blocks(red) and "nahrávka streamu: 2 dier" in rep.summary_label(red)
+    green = {"program_audio_tones": ok}
     assert not rep.blocks(green) and rep.summary_label(green) is None and "PASS" in rep.section(green)
     assert not rep.blocks({}) and rep.section({}) is None
