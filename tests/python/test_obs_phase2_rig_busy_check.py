@@ -538,3 +538,50 @@ def test_rig_busy_check_json_omits_stray_hosts_when_it_is_a_real_broadcast(monke
     out = json.loads(capsys.readouterr().out)
     assert out["busy"] is True
     assert "stray_hosts" not in out
+
+
+# issue 1656: vswitcher cuts on the strih, so there is no OBS to ask there
+def _vswitcher_cuts(monkeypatch, state):
+    """The strih's OBS is off; vswitcher's page answers STATE (an exception = it does not answer)."""
+    fake_conn, fake_rpc = _fake_rpc_factory(False, False, False, False)
+    asked = []
+
+    def conn(host, password=""):
+        if host == STRIH:
+            raise ConnectionRefusedError(111, "Connection refused")
+        return fake_conn(host, password)
+
+    def page(host):
+        asked.append(host)
+        if isinstance(state, Exception):
+            raise state
+        return state
+
+    monkeypatch.setattr(obs_phase2, "RIG_BUSY_QUERY_RETRY_SLEEP_S", 0)
+    monkeypatch.setattr(obs_phase2, "_conn", conn)
+    monkeypatch.setattr(obs_phase2, "_rpc", fake_rpc)
+    monkeypatch.setattr(obs_phase2, "_vswitcher_state", page, raising=False)
+    return asked
+
+
+def test_a_strih_where_vswitcher_cuts_is_read_from_vswitcher(monkeypatch, capsys):
+    asked = _vswitcher_cuts(monkeypatch, {"recording": {"active": False}})
+    obs_phase2.rig_busy_check(_args())
+    out = json.loads(capsys.readouterr().out)
+    assert out["busy"] is False and asked == [STRIH]
+
+
+def test_a_recording_of_vswitcher_is_busy_and_never_our_stray_one(monkeypatch, capsys):
+    _vswitcher_cuts(monkeypatch, {"recording": {"active": True, "file": "a.mkv"}})
+    obs_phase2.rig_busy_check(_args())
+    out = json.loads(capsys.readouterr().out)
+    assert out["busy"] is True and "strih is recording (vswitcher)" in out["reasons"]
+    assert "stray_hosts" not in out and "hint" not in out
+
+
+@pytest.mark.parametrize("state", [OSError("HTTP Error 503"), {}, {"recording": {}}, {"recording": {"active": "no"}}, []])
+def test_a_strih_that_neither_program_answers_for_stays_unreachable(monkeypatch, capsys, state):
+    _vswitcher_cuts(monkeypatch, state)
+    with pytest.raises(SystemExit) as e:
+        obs_phase2.rig_busy_check(_args())
+    assert e.value.code == 3 and json.loads(capsys.readouterr().out)["busy"] is None
