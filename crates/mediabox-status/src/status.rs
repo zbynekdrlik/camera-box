@@ -471,6 +471,15 @@ mod tests {
             load_state: load.into(),
             active_state: active.into(),
             unit_file_state: file.into(),
+            ..UnitProps::default()
+        })
+    }
+
+    /// `props` with systemd's answer on the unit's own start condition.
+    fn conditioned(active: &str, result: &str) -> Result<UnitProps, String> {
+        props("loaded", active, "enabled").map(|p| UnitProps {
+            condition_result: result.into(),
+            ..p
         })
     }
 
@@ -598,6 +607,19 @@ mod tests {
         for file in ["enabled", "enabled-runtime"] {
             let (_, p) = assemble_service(&facts(vec![props("loaded", "inactive", file)], None));
             assert_eq!(box_health(&p), Health::Warn, "{file}");
+        }
+    }
+
+    #[test]
+    fn a_unit_its_own_condition_holds_back_is_off_not_a_problem() {
+        // cam2 in TEST (issue 1666): the condition refused its last start
+        let (s, p) = assemble_service(&facts(vec![conditioned("inactive", "no")], None));
+        assert!(p.is_empty(), "{p:?}");
+        assert_eq!(s.active, "inactive");
+        // the condition let the last start through, so it was stopped or died; `failed` is never held back
+        for (active, result) in [("inactive", "yes"), ("inactive", ""), ("failed", "no")] {
+            let (_, p) = assemble_service(&facts(vec![conditioned(active, result)], None));
+            assert_eq!(box_health(&p), Health::Warn, "{active}/{result}: {p:?}");
         }
     }
 

@@ -10,6 +10,7 @@ pub struct UnitProps {
     pub load_state: String,
     pub active_state: String,
     pub unit_file_state: String,
+    pub condition_result: String,
 }
 
 /// Parse `Key=Value` lines; a missing key stays empty.
@@ -110,6 +111,7 @@ mod tests {
             load_state: load.into(),
             active_state: active.into(),
             unit_file_state: file.into(),
+            ..UnitProps::default()
         }
     }
 
@@ -136,5 +138,8 @@ mod tests {
         let p = parse_show("LoadState=not-found\nActiveState=inactive\nUnitFileState=\n");
         assert_eq!(p, props("not-found", "inactive", ""));
         assert_eq!(parse_show(""), UnitProps::default());
+        let p = parse_show("LoadState=loaded\nConditionResult=no\n");
+        assert_eq!(p.condition_result, "no");
+        assert!(SHOW_PROPS.split(',').any(|k| k == "ConditionResult"));
     }
 }

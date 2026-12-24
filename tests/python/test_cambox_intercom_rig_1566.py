@@ -82,6 +82,10 @@ def test_test_direct_stops_the_service_and_event_brings_it_back(tmp_path):
     assert box.owners() == ("-", "-", "-") and box.root() == "ro"
     m = box.machine()
     assert m["svc"]["enabled"] is True, "the declared mode is unchanged"
+    # issue 1666: one start that its own condition refuses, so systemd says that it stands aside on purpose
+    calls = [c for c in box.calls() if "intercom-cambox.service" in c and (" stop " in c or " start " in c)]
+    assert ["stop" if " stop " in c else "start" for c in calls] == ["stop", "start"], calls
+    assert "condition-failed" in "\n".join(box.log())
     assert {k: v for k, v in box.files().items() if k != RIG_REL} == before
     # a reboot or a Restart= during TEST: the condition keeps it stopped
     box.sim("service_up()")
