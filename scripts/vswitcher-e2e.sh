@@ -9,8 +9,8 @@ set -euo pipefail
 # What was chosen on the strih before (OBS or vswitcher) is chosen again at the end, on every exit.
 #   SEG=60 ROUNDS=2         seconds per camera and rounds over the cameras of CAMERA_ACTIVE_SET (300 s in all at least)
 #   OUTDIR=<new directory>  the evidence; verdict.json has the picture, the sound and vswitcher's own counts
-# Open: the load of the cameramen's phones. From 1.9.78 their picture is in the call, and a phone program for it is asked
-# for in intercom issue 121; until then the load runs without phones and says so.
+#   PHONES=4                cameramen's phones in the load: `intercom-phone` of scripts/intercom-vswitcher-release.pin on
+#                           the stream box. Its key (~/.local/state/intercom-phone/key there) is approved on the strih once.
 # Exit: 0 PASS; 1 FAIL or a step that did not work; the lease refused = 1, nothing touched.
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -30,6 +30,8 @@ read -ra CAMS <<<"$CAMERA_ACTIVE_SET"
 DUR=$((${#CAMS[@]} * SEG * ROUNDS))
 [ "$DUR" -ge 300 ] || { echo "ERROR: ${DUR} s is less than the 300 s of the release test" >&2; exit 1; }
 ST="$(date +%m%d%H%M%S)"; OUTDIR="${OUTDIR:-/tmp/vswitcher-e2e-$ST}"; mkdir -p "$OUTDIR"
+PHONES="${PHONES:-4}"
+[[ "$PHONES" =~ ^[12345678]$ ]] || { echo "ERROR: PHONES=$PHONES: 1 to 8, the hub takes no more from one machine" >&2; exit 1; }
 PAINTER_IP="$(camera_resolve "$PAINTER" >/dev/null && echo "$CAMERA_IP")"
 
 strih() { SSHPASS="$STRIH_PW" timeout "${T:-60}" sshpass -e ssh -n -o StrictHostKeyChecking=no -o ConnectTimeout=10 "$STRIH_USER@$STRIH" "$1"; }
@@ -58,6 +60,12 @@ restore() {
 trap 'restore; exit $?' EXIT
 trap 'exit 1' INT TERM HUP
 
+# the phone program, proved by its sha256 before anything of the rig is touched
+pin="$HERE/intercom-vswitcher-release.pin"; ptar=intercom-phone-linux-amd64.tar.gz; phone="$OUTDIR/phone"; mkdir -p "$phone"
+gh release download "$(sed -n 's/^INTERCOM_RELEASE_TAG=//p' "$pin")" -R zbynekdrlik/intercom -p "$ptar" -D "$phone" --clobber
+echo "$(sed -n 's/^INTERCOM_PHONE_SHA256=//p' "$pin")  $phone/$ptar" | sha256sum -c --quiet - || { echo "ERROR: $ptar is not the pinned one" >&2; exit 1; }
+tar -xzf "$phone/$ptar" -C "$phone" intercom-phone
+
 RID="vswitcher-e2e-$ST"
 RIG_LEASE_RESOURCES=snv-cams,strih-snv,stream-snv rig_lease_acquire camera-box "$RID" "${RIG_LEASE_URL:-https://github.com/zbynekdrlik/camera-box/issues/1656}" \
   "release test with vswitcher" "$(date -u -d "+$((DUR + 900)) sec" +%FT%TZ)" || exit 1
@@ -83,8 +91,8 @@ api ndi/crew '{"on":true}'
 api program "{\"source\":\"${CAMS[0]}\",\"kind\":\"cut\"}"
 sleep "${SETTLE_S:-45}"
 
-say "the load of an event, without the phones (intercom issue 121)"
-load=1; E2E_LOAD_PHONES=0 e2e_production_load_start "$OUTDIR" "$STRIH" "$STREAM" "$PROBE_BIN_DIR" "$((DUR + 600))"
+say "the load of an event, $PHONES phones in it"
+load=1; E2E_LOAD_PHONES="$PHONES" E2E_LOAD_PHONE_BIN="$phone/intercom-phone" e2e_production_load_start "$OUTDIR" "$STRIH" "$STREAM" "$PROBE_BIN_DIR" "$((DUR + 600))"
 tones=1; program_audio_tones_on "$PAINTER_IP" "$((DUR + 600))"
 dante_loss_mark "$HERE" "$OUTDIR" before
 page cameras 0; page sound 0; page state 0
@@ -128,7 +136,8 @@ x=0; wait "$p1" || x=$?; y=0; wait "$p2" || y=$?
 [ "$x$y" = 00 ] || { tail -n 5 "$OUTDIR/strih-extract.log" "$OUTDIR/stream-extract.log" >&2; echo "ERROR: a recording was not decoded" >&2; exit 1; }
 away=""
 for c in cam{1..7}; do   # not in this sweep = not judged
-  [[ " ${CAMS[*]} " == *" $c "* ]] || away="$away $c"; done
+  [[ " ${CAMS[*]} " == *" $c "* ]] || away="$away $c"
+done
 av_soak_merge_argv m "$VB" "$OUTDIR/$n-strih.json" "$OUTDIR/$n-stream.json" 300 30 30 "$painter" "${away# }" "$OUTDIR/sched.json" \
   "$OUTDIR/pixels" "$OUTDIR/verdict.json" "$(rig_test_feed_av_expected_ms)"
 # shellcheck disable=SC2154  # m is filled by the builder
@@ -143,4 +152,4 @@ if SSHPASS="$STRIH_PW" sshpass -e scp -q -l 200000 -o StrictHostKeyChecking=no "
 fi
 rm -f "$copy/strih.mkv"
 say "sound against picture in the strih's file (not judged):"; grep -iE "offset" "$OUTDIR/strih-av.log" | tail -n 3 || echo "  not measured"
-python3 "$HERE/vswitcher_e2e_judge.py" "$OUTDIR" "${CAMS[@]}"
+python3 "$HERE/vswitcher_e2e_judge.py" "$OUTDIR" "$PHONES" "$DUR" "${CAMS[@]}"

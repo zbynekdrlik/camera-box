@@ -3,6 +3,7 @@
 The real script beside small stand-ins for the shared libraries, the two boxes and the tools it calls; each of them
 writes its call into one log, so the order and the way back can be read.
 """
+import hashlib
 import json
 import os
 import shutil
@@ -17,6 +18,7 @@ sys.path.insert(0, str(SCRIPTS))
 import vswitcher_e2e_judge as judge  # noqa: E402
 
 CAMS = ["cam2", "cam3"]
+ARGS = ["2", "300"] + CAMS   # two phones, 300 seconds
 
 
 def evidence(d, **change):
@@ -26,6 +28,8 @@ def evidence(d, **change):
              "cameras-1": [dict(cam, camera=c, received=99) for c in CAMS], "sound-1": dict(sound, packets=99),
              "verdict": {"overall_pass": True, "program_audio_tones": {"pass": True}, "dante_loss": {"pass": True}}}
     files.update(change)
+    load = files.pop("load", "phone=1 pictures=11000 skipped=0 reconnects=0\nphone=2 pictures=11000 skipped=1 reconnects=0\n")
+    (d / "e2e-load.txt").write_text("cam3 monitor: 30.0 fps\nstream box x:\n" + load)
     for name, doc in files.items():
         if doc is not None:
             (d / (name + ".json")).write_text(json.dumps(doc))
@@ -33,7 +37,7 @@ def evidence(d, **change):
 
 
 def test_a_whole_run_passes(tmp_path):
-    assert judge.main([str(evidence(tmp_path))] + CAMS) == 0
+    assert judge.main([str(evidence(tmp_path))] + ARGS) == 0
     doc = json.loads((tmp_path / "verdict.json").read_text())
     assert doc["overall_pass"] is True and doc["vswitcher"] == {"pass": True, "reasons": []}
 
@@ -46,9 +50,13 @@ def test_a_whole_run_passes(tmp_path):
     ({"cameras-1": None}, "cam2: its counts"),
     ({"sound-1": {"packets": 99, "lost": 0, "gaps": 2, "underruns": 0}}, "sound: gaps +2"),
     ({"sound-1": {"packets": 10, "lost": 0, "gaps": 0, "underruns": 0}}, "sound: packets did not grow"),
+    ({"load": "phone=1 pictures=11000 reconnects=0\n"}, "1 of 2 phones"),
+    ({"load": "phone=1 pictures=11000 reconnects=0\nphone=2 pictures=7000 reconnects=0\n"}, "phone 2: 7000 pictures"),
+    ({"load": "phone=1 pictures=11000 reconnects=3\nphone=2 pictures=11000 reconnects=0\n"}, "phone 1: 11000 pictures in at least 300 s, 3 reconnects"),
+    ({"load": "phone=1 reconnects=0\nphone=2 pictures=11000 reconnects=0\n"}, "phone 1: its counts"),
 ])
 def test_every_fault_and_every_missing_part_fails(tmp_path, capsys, change, why):
-    assert judge.main([str(evidence(tmp_path, **change))] + CAMS) == 1
+    assert judge.main([str(evidence(tmp_path, **change))] + ARGS) == 1
     assert why in capsys.readouterr().out
     assert json.loads((tmp_path / "verdict.json").read_text())["overall_pass"] is False
 
@@ -59,7 +67,7 @@ def test_a_lost_picture_of_one_camera_fails(tmp_path, capsys, fault):
     cams = json.loads((tmp_path / "cameras-1.json").read_text())
     cams[1][fault] = 1
     (tmp_path / "cameras-1.json").write_text(json.dumps(cams))
-    assert judge.main([str(tmp_path)] + CAMS) == 1 and "cam3: %s +1" % fault in capsys.readouterr().out
+    assert judge.main([str(tmp_path)] + ARGS) == 1 and "cam3: %s +1" % fault in capsys.readouterr().out
 
 
 LIBS = {
@@ -78,7 +86,7 @@ av_soak_merge_argv() { local -n v="$1"; log "merge away=$9 av=${13}"; v=(cp "$EV
     "lib/rig-test-feed": "rig_test_feed_av_expected_ms() { echo -46; }",
     "lib/program-audio-tones": 'program_audio_tones_on() { log tones on; }\nprogram_audio_tones_off() { log tones off; }\n'
                                'dante_loss_mark() { log dante $3; }\nprogram_audio_tones_gate() { log gate; }',
-    "lib/e2e-production-load": 'e2e_production_load_start() { log load on phones=$E2E_LOAD_PHONES; [ "${FAIL:-}" != load ]; }\n'
+    "lib/e2e-production-load": 'e2e_production_load_start() { log load on phones=$E2E_LOAD_PHONES by $("$E2E_LOAD_PHONE_BIN"); cp "$EVIDENCE/e2e-load.txt" "$1/"; [ "${FAIL:-}" != load ]; }\n'
                                'e2e_production_load_stop() { log load off; }',
 }
 SSH = r'''#!/bin/bash
@@ -107,7 +115,16 @@ def run(tmp_path):
     (here / "obs_phase2.py").write_text("import os,sys\na=' '.join(sys.argv[1:])\nopen(os.environ['LOG'],'a').write('obs '+a+'\\n')\nprint('/rec/b.mp4')\n")
     (here / "obs_burn_filter.py").write_text("import os,sys\nopen(os.environ['LOG'],'a').write('burn '+sys.argv[1]+'\\n')\nprint('burn_on=False')\n")
     (here / "switch_schedule.py").write_text("print('{}')\n")
-    for name, body in {"sshpass": '#!/bin/bash\nshift 2; exec "%s/ssh" "$@"\n' % tools, "ssh": SSH, "sleep": "#!/bin/bash\n"}.items():
+    # the release of the intercom: its archive and the pin that proves it
+    rel = tmp_path / "release"
+    rel.mkdir()
+    (rel / "intercom-phone").write_text("#!/bin/bash\necho the-phone\n")
+    (rel / "intercom-phone").chmod(0o755)
+    subprocess.run(["tar", "-czf", "p.tar.gz", "intercom-phone"], cwd=rel, check=True)
+    sha = hashlib.sha256((rel / "p.tar.gz").read_bytes()).hexdigest()
+    (here / "intercom-vswitcher-release.pin").write_text("INTERCOM_RELEASE_TAG=v9\nINTERCOM_PHONE_SHA256=%s\n" % sha)
+    gh = '#!/bin/bash\n[ "$3" = v9 ] || exit 1\nwhile [ "$1" != -D ]; do [ "$1" != -p ] || n="$2"; shift; done\ncp "%s/p.tar.gz" "$2/$n"\n' % rel
+    for name, body in {"gh": gh, "sshpass": '#!/bin/bash\nshift 2; exec "%s/ssh" "$@"\n' % tools, "ssh": SSH, "sleep": "#!/bin/bash\n"}.items():
         (tools / name).write_text(body)
         (tools / name).chmod(0o755)
     (tmp_path / "probe/recording-verdict").write_text("#!/bin/bash\n")
@@ -116,7 +133,7 @@ def run(tmp_path):
 
     def go(**env):
         r = subprocess.run(["bash", str(here / "vswitcher-e2e.sh")], capture_output=True, text=True, timeout=60, env=dict(
-            os.environ, PATH="%s:%s" % (tools, os.environ["PATH"]), LOG=str(tmp_path / "log"), EVIDENCE=str(ev), SEG="75",
+            os.environ, PATH="%s:%s" % (tools, os.environ["PATH"]), LOG=str(tmp_path / "log"), EVIDENCE=str(ev), SEG="75", PHONES="2",
             OUTDIR=str(tmp_path / "out"), PROBE_BIN_DIR=str(tmp_path / "probe"), CAM_PW="x", STRIH_USER="u", STRIH_PW="x",
             STREAM_USER="u", STREAM_PW="x", **env))
         log = tmp_path / "log"
@@ -127,7 +144,7 @@ def run(tmp_path):
 def test_a_full_run_measures_puts_back_and_passes(run):
     r, log = run()
     assert r.returncode == 0, r.stdout + r.stderr
-    order = ["lease", "strih-cutter vswitcher", "load on phones=0", "tones on", "dante before",
+    order = ["lease", "strih-cutter vswitcher", "load on phones=2 by the-phone", "tones on", "dante before",
              "obs record --host stream-snv.test --action start", 'post recording {"active":true}',
              'post program {"source":"cam3","kind":"cut"}', "obs record --host stream-snv.test --action stop",
              'post recording {"active":false}', "tones off", "dante after", "load off", "burn remove",
@@ -140,6 +157,13 @@ def test_a_full_run_measures_puts_back_and_passes(run):
 def test_a_strih_where_vswitcher_already_cuts_stays_on_it(run):
     r, log = run(CHOSEN="enabled")
     assert r.returncode == 0 and not [x for x in log if x.startswith("strih-cutter")]
+
+
+def test_another_phone_program_than_the_pinned_one_touches_nothing(run, tmp_path):
+    pin = tmp_path / "scripts/intercom-vswitcher-release.pin"
+    pin.write_text("INTERCOM_RELEASE_TAG=v9\nINTERCOM_PHONE_SHA256=%s\n" % ("0" * 64))
+    r, log = run()
+    assert r.returncode == 1 and "is not the pinned one" in r.stderr and log == []
 
 
 def test_a_refused_lease_touches_nothing(run):

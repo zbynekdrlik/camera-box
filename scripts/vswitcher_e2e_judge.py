@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """issue 1656: the judge of the release test with vswitcher cutting (scripts/vswitcher-e2e.sh).
 
-  vswitcher_e2e_judge.py DIR CAM [CAM ...]    rc 0 = PASS; writes the block `vswitcher` into DIR/verdict.json
+  vswitcher_e2e_judge.py DIR PHONES SECS CAM [CAM ...]    rc 0 = PASS; writes the block `vswitcher` into DIR/verdict.json
 DIR holds verdict.json (both recordings, picture and sound) and vswitcher's own pages before and after the window:
-cameras-0/1.json and sound-0/1.json. A missing or unreadable part is a failure, never a pass.
+cameras-0/1.json and sound-0/1.json, and e2e-load.txt with a line per phone of the load. The phones are the load, not the
+measured way: they must have watched all of the SECS seconds (25 of 30 pictures a second, no reconnect). A missing or unreadable part is a failure, never a pass.
 """
 import json
 import os
@@ -33,7 +34,27 @@ def _rose(before, after, faults, flow, who):
         return ["%s: its counts cannot be read" % who]
 
 
-def judge(d, cameras):
+def _phones(d, want, secs):
+    try:
+        with open(os.path.join(d, "e2e-load.txt")) as f:
+            rows = [dict(p.split("=", 1) for p in x.split() if "=" in p) for x in f if x.startswith("phone=")]
+    except OSError:
+        rows = []
+    if len(rows) != want:
+        return ["the load: %d of %d phones reported" % (len(rows), want)]
+    why = []
+    for r in rows:
+        try:
+            pictures, again = int(r["pictures"]), int(r["reconnects"])
+        except (KeyError, ValueError):
+            why.append("the load: phone %s: its counts cannot be read" % r["phone"])
+            continue
+        if pictures < 25 * secs or again:
+            why.append("the load: phone %s: %d pictures in at least %d s, %d reconnects" % (r["phone"], pictures, secs, again))
+    return why
+
+
+def judge(d, phones, secs, cameras):
     why = []
     verdict = _load(d, "verdict.json")
     if not isinstance(verdict, dict):
@@ -47,15 +68,16 @@ def judge(d, cameras):
     for cam in cameras:
         why += _rose(reads[0].get(cam), reads[1].get(cam), CAMERA_FAULTS, "received", cam)
     why += _rose(_load(d, "sound-0.json"), _load(d, "sound-1.json"), SOUND_FAULTS, "packets", "sound")
+    why += _phones(d, phones, secs)
     return why
 
 
 def main(argv):
-    if len(argv) < 2:
+    if len(argv) < 4:
         print(__doc__, file=sys.stderr)
         return 2
-    d, cameras = argv[0], argv[1:]
-    why = judge(d, cameras)
+    d, cameras = argv[0], argv[3:]
+    why = judge(d, int(argv[1]), int(argv[2]), cameras)
     path = os.path.join(d, "verdict.json")
     doc = _load(d, "verdict.json")
     doc = doc if isinstance(doc, dict) else {}
