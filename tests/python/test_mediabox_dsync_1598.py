@@ -519,7 +519,11 @@ def test_a_lost_ssh_does_not_stop_the_install_between_the_purge_and_the_start(tm
     r = box.run("apply", lost=True)
     assert r.returncode == 0, box.log()
     assert json.loads((box.state / "units.json").read_text())["dsync"]["active"] == "active"
-    assert "RESULT-BOX: changed=" in next(Path(tmp_path).glob("mediabox-dsync.*.log")).read_text()
+    # the log is written by a `tee` of its own, which may end just after the program (nobody holds the ssh open here)
+    log, end = next(Path(tmp_path).glob("mediabox-dsync.*.log")), time.monotonic() + 10
+    while "RESULT-BOX: changed=" not in log.read_text() and time.monotonic() < end:
+        time.sleep(0.05)
+    assert "RESULT-BOX: changed=" in log.read_text()
 
 
 def test_a_time_daemon_that_cannot_be_purged_is_refused(tmp_path):
