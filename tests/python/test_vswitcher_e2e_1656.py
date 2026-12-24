@@ -83,6 +83,14 @@ av_soak_marker_rows() { echo 9; }
 av_soak_strih_extract_argv() { local -n v="$1"; v=(log decode "$6"); }
 av_soak_stream_lx_extract_argv() { local -n v="$1"; v=(log decode "$6"); }
 av_soak_merge_argv() { local -n v="$1"; log "merge away=$9 av=${13}"; v=(cp "$EVIDENCE/verdict.json" "${12}"); }""",
+    "lib/stray-session-check": "", "lib/stream-box": "",
+    "lib/youtube-leg": """youtube_leg_enabled() { [ "${E2E_EXECUTE_VERDICT:-0}" = 1 ]; }
+youtube_leg_start() { ! youtube_leg_enabled || log youtube on; }
+youtube_leg_stop() { ! youtube_leg_enabled || log youtube off "$6"; }
+youtube_leg_cleanup_stop() { log youtube cleanup; }
+youtube_leg_late_purge() { :; }
+youtube_leg_handover() { log youtube handover; }
+youtube_leg_gate() { log youtube gate; python3 -c 'import json,os,sys; p=sys.argv[1]; d=json.load(open(p)); d["youtube_leg"]={"pass": os.environ.get("FAIL") != "youtube", "verdict": "X"}; json.dump(d,open(p,"w"))' "$6"; }""",
     "lib/rig-test-feed": "rig_test_feed_av_expected_ms() { echo -46; }",
     "lib/program-audio-tones": 'program_audio_tones_on() { log tones on; }\nprogram_audio_tones_off() { log tones off; }\n'
                                'dante_loss_mark() { log dante $3; }\nprogram_audio_tones_gate() { log gate; }',
@@ -175,7 +183,7 @@ def test_a_refused_lease_touches_nothing(run):
     ("painter", ["lease-back"]),
     ("vswitcher", ["strih-cutter obs", "lease-back"]),
     ("load", ["load off", "burn remove", "strih-cutter obs", "lease-back"]),
-    ("cut", ["tones off", "obs record --host stream-snv.test --action stop", 'post recording {"active":false}',
+    ("cut", ["obs record --host stream-snv.test --action stop", 'post recording {"active":false}', "tones off",
              "load off", "burn remove", 'post measurement-code {"active":false}', "strih-cutter obs", "lease-back"]),
 ])
 def test_a_step_that_fails_puts_everything_back(run, fail, back):
@@ -188,3 +196,61 @@ def test_a_step_that_fails_puts_everything_back(run, fail, back):
 def test_obs_that_does_not_come_back_fails_the_run_loudly(run):
     r, log = run(FAIL="obs")
     assert r.returncode == 1 and "OBS IS NOT BACK" in r.stdout and log[-1] == "lease-back"
+
+
+def test_the_whole_release_test_goes_to_youtube_and_names_its_verdict(run, tmp_path):
+    r, log = run(E2E_EXECUTE_VERDICT="1", RUN_ID="77")
+    assert r.returncode == 0, r.stdout + r.stderr
+    order = ["youtube on", "load on phones=2 by the-phone", "obs record --host stream-snv.test --action start", "obs record --host stream-snv.test --action stop",
+             "youtube off /rec/b.mp4", "lease-back", "gate", "youtube handover", "youtube gate"]
+    at = [log.index(x) for x in order]
+    assert at == sorted(at), log
+    assert json.loads((tmp_path / "out/verdict-77.json").read_text())["overall_pass"] is True
+
+
+def test_a_red_youtube_fails_the_run(run):
+    r, _ = run(E2E_EXECUTE_VERDICT="1", FAIL="youtube")
+    assert r.returncode == 1 and "FAIL the video on YouTube: X" in r.stdout
+
+
+def test_a_run_without_its_verdict_never_asks_youtube(run):
+    _, log = run()
+    assert not [x for x in log if x in ("youtube on", "youtube gate", "youtube handover")]
+
+
+@pytest.mark.parametrize("ci", ["", "9"])
+def test_a_lease_that_the_caller_holds_is_used_and_only_the_ci_gives_it_back(run, tmp_path, ci):
+    (tmp_path / "scripts/rig-lease-release.sh").write_text('echo ci-lease-back >> "$LOG"\n')
+    r, log = run(VSWITCHER_E2E_LEASE="9", GITHUB_RUN_ID=ci)
+    assert r.returncode == 0 and "lease" not in log and "lease-back" not in log
+    assert log.count("ci-lease-back") == (1 if ci else 0)
+
+
+def take_over(tmp_path, chosen, **env):
+    """recording-e2e.sh's own line, with a strih that answers CHOSEN."""
+    tools, here = tmp_path / "bin", tmp_path / "here"
+    tools.mkdir(), here.mkdir()
+    (tools / "sshpass").write_text("#!/bin/bash\n%s\n" % (chosen and "echo " + chosen or "exit 255"))
+    (tools / "sshpass").chmod(0o755)
+    (here / "vswitcher-e2e.sh").write_text('echo "vswitcher test run=$RUN_ID lease=$VSWITCHER_E2E_LEASE tools=$PROBE_BIN_DIR"\n')
+    return subprocess.run(["bash", "-c", 'set -euo pipefail; . "%s/lib/vswitcher-chosen.sh"; capture_release_fetch() { echo "fetch $3"; }\n'
+                           'RUN_ID=5; vswitcher_e2e_take_over "%s" strih u p; echo "OBS test"' % (SCRIPTS, here)],
+                          capture_output=True, text=True, env=dict({k: v for k, v in os.environ.items() if not k.startswith(("RIG_LEASE", "GITHUB_"))},
+                                                                   PATH="%s:%s" % (tools, os.environ["PATH"]), GITHUB_RUN_ID="9", **env))
+
+
+def test_the_release_test_goes_on_as_vswitchers_where_vswitcher_is_chosen(tmp_path):
+    r = take_over(tmp_path, "enabled", E2E_EXECUTE_VERDICT="1")
+    assert r.returncode == 0 and "fetch target/release" in r.stdout and "OBS test" not in r.stdout
+    assert "vswitcher test run=5 lease=9 tools=target/release" in r.stdout
+
+
+@pytest.mark.parametrize("chosen, verdict", [("disabled", "1"), ("", "1"), ("enabled", "0")])
+def test_every_other_run_stays_the_obs_one(tmp_path, chosen, verdict):
+    r = take_over(tmp_path, chosen, E2E_EXECUTE_VERDICT=verdict)
+    assert r.returncode == 0 and r.stdout == "OBS test\n"
+
+
+def test_recording_e2e_asks_before_it_touches_the_rig():
+    s = (SCRIPTS / "recording-e2e.sh").read_text()
+    assert s.index('\n. "$HERE/lib/vswitcher-chosen.sh"; vswitcher_e2e_take_over') < s.index("\ntrap cleanup EXIT")

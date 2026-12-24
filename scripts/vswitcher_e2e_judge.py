@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """issue 1656: the judge of the release test with vswitcher cutting (scripts/vswitcher-e2e.sh).
 
-  vswitcher_e2e_judge.py DIR PHONES SECS CAM [CAM ...]    rc 0 = PASS; writes the block `vswitcher` into DIR/verdict.json
+  vswitcher_e2e_judge.py [--youtube] DIR PHONES SECS CAM [CAM ...]    rc 0 = PASS; writes the block `vswitcher` into DIR/verdict.json
 DIR holds verdict.json (both recordings, picture and sound) and vswitcher's own pages before and after the window:
 cameras-0/1.json and sound-0/1.json, and e2e-load.txt with a line per phone of the load. The phones are the load, not the
 measured way: they must have watched all of the SECS seconds (25 of 30 pictures a second, no reconnect). A missing or unreadable part is a failure, never a pass.
+--youtube: the run went to YouTube, so the verdict must have that block too.
 """
 import json
 import os
@@ -54,14 +55,14 @@ def _phones(d, want, secs):
     return why
 
 
-def judge(d, phones, secs, cameras):
+def judge(d, phones, secs, cameras, youtube=False):
     why = []
     verdict = _load(d, "verdict.json")
     if not isinstance(verdict, dict):
         return ["there is no verdict of the recordings"]
     if verdict.get("overall_pass") is not True:
         why.append("the recordings did not pass (overall_pass)")
-    for key, what in BLOCKS:
+    for key, what in BLOCKS + ((("youtube_leg", "the video on YouTube"),) if youtube else ()):
         if (verdict.get(key) or {}).get("pass") is not True:
             why.append("%s: %s" % (what, (verdict.get(key) or {}).get("verdict", "not measured")))
     reads = [{c.get("camera"): c for c in _load(d, "cameras-%d.json" % n) or []} for n in (0, 1)]
@@ -73,11 +74,13 @@ def judge(d, phones, secs, cameras):
 
 
 def main(argv):
+    youtube = argv[:1] == ["--youtube"]
+    argv = argv[1:] if youtube else argv
     if len(argv) < 4:
         print(__doc__, file=sys.stderr)
         return 2
     d, cameras = argv[0], argv[3:]
-    why = judge(d, int(argv[1]), int(argv[2]), cameras)
+    why = judge(d, int(argv[1]), int(argv[2]), cameras, youtube)
     path = os.path.join(d, "verdict.json")
     doc = _load(d, "verdict.json")
     doc = doc if isinstance(doc, dict) else {}

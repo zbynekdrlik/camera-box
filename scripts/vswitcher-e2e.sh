@@ -11,11 +11,14 @@ set -euo pipefail
 #   OUTDIR=<new directory>  the evidence; verdict.json has the picture, the sound and vswitcher's own counts
 #   PHONES=4                cameramen's phones in the load: `intercom-phone` of scripts/intercom-vswitcher-release.pin on
 #                           the stream box. Its key (~/.local/state/intercom-phone/key there) is approved on the strih once.
+#   E2E_EXECUTE_VERDICT=1   the whole release test: the stream goes to YouTube too (lib/youtube-leg.sh), blocking
+#   VSWITCHER_E2E_LEASE=ID  the caller holds the rig lease as ID (the CI job, through recording-e2e.sh)
+#   RUN_ID=N                the verdict is written as verdict-N.json too, where the workflow reads it
 # Exit: 0 PASS; 1 FAIL or a step that did not work; the lease refused = 1, nothing touched.
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 for l in camera-set lib/obs-fleet lib/strih-platform lib/stream-lx-verdict lib/rig-lease lib/cambox-offline-ack lib/av-soak \
-  lib/rig-test-feed lib/program-audio-tones lib/e2e-production-load; do
+  lib/rig-test-feed lib/program-audio-tones lib/e2e-production-load lib/stray-session-check lib/stream-box lib/youtube-leg; do
   # shellcheck source=/dev/null
   . "$HERE/$l.sh"
 done
@@ -39,22 +42,27 @@ cam2() { SSHPASS="$CAM_PW" timeout 60 sshpass -e ssh -n -o StrictHostKeyChecking
 api() { strih "curl -sf -m 5 -X POST -H 'Content-Type: application/json' -d '$2' http://127.0.0.1:8780/api/v1/$1" >/dev/null; }
 page() { strih "curl -sf -m 5 http://127.0.0.1:8780/api/v1/$1" >"$OUTDIR/$1-$2.json"; }
 cutter() { T=300 strih "XDG_RUNTIME_DIR=/run/user/\$(id -u) strih-cutter $1"; }
+# a signal must reach the trap at once: bash waits for a foreground sleep, and the CI kills the job ~10 s after its signal
+nap() { sleep "$1" & wait $!; }
 say() { echo "[vswitcher-e2e $(date +%T)] $*"; }
 
-leased=0; load=0; tones=0; srec=0; vrec=0; burned=0; code=0; cut=0
+leased=0; load=0; tones=0; srec=0; vrec=0; burned=0; code=0; cut=0; yt=0
 restore() {
   local rc=$?
   trap '' INT TERM HUP
   set +e
-  [ "$tones" = 0 ] || program_audio_tones_off "$PAINTER_IP" "$OUTDIR"
   [ "$srec" = 0 ] || python3 "$HERE/obs_phase2.py" record --host "$STREAM" --action stop >"$OUTDIR/stream-stop.txt" || rc=1
+  if [ "$yt" = 1 ]; then youtube_leg_cleanup_stop "$HERE" "$STREAM" "$STREAM_USER" "$STREAM_PW" "$OUTDIR"; youtube_leg_late_purge "$HERE" "$STREAM" "$STREAM_USER" "$OUTDIR"; fi
   [ "$vrec" = 0 ] || api recording '{"active":false}' || rc=1
+  [ "$tones" = 0 ] || program_audio_tones_off "$PAINTER_IP" "$OUTDIR"
   [ "$load" = 0 ] || e2e_production_load_stop "$OUTDIR"
   [ "$burned" = 0 ] || python3 "$HERE/obs_burn_filter.py" remove --host "$STREAM" --input "$SRC" | tail -1
   [ "$code" = 0 ] || api measurement-code '{"active":false}' || rc=1
   if [ "$cut" = 1 ]; then cutter obs || { say "OBS IS NOT BACK on the strih: strih-cutter status"; rc=1; }; fi
-  [ "$leased" = 0 ] || rig_lease_release "$RID"
-  tones=0; srec=0; vrec=0; load=0; burned=0; code=0; cut=0; leased=0
+  if [ "$leased" = 1 ]; then rig_lease_release "$RID"; fi
+  # the CI job's own lease goes back now, the decoding needs no rig; one that a person holds is theirs
+  if [ "$leased" = 2 ] && [ -n "${GITHUB_RUN_ID:-}" ]; then bash "$HERE/rig-lease-release.sh" || rc=1; fi
+  tones=0; srec=0; vrec=0; load=0; burned=0; code=0; cut=0; leased=0; yt=0
   return "$rc"
 }
 trap 'restore; exit $?' EXIT
@@ -66,11 +74,16 @@ gh release download "$(sed -n 's/^INTERCOM_RELEASE_TAG=//p' "$pin")" -R zbynekdr
 echo "$(sed -n 's/^INTERCOM_PHONE_SHA256=//p' "$pin")  $phone/$ptar" | sha256sum -c --quiet - || { echo "ERROR: $ptar is not the pinned one" >&2; exit 1; }
 tar -xzf "$phone/$ptar" -C "$phone" intercom-phone
 
-RID="vswitcher-e2e-$ST"
-RIG_LEASE_RESOURCES=snv-cams,strih-snv,stream-snv rig_lease_acquire camera-box "$RID" "${RIG_LEASE_URL:-https://github.com/zbynekdrlik/camera-box/issues/1656}" \
-  "release test with vswitcher" "$(date -u -d "+$((DUR + 900)) sec" +%FT%TZ)" || exit 1
-leased=1
-export RIG_LEASE_REPO=camera-box RIG_LEASE_RUN_ID="$RID"
+RID="vswitcher-e2e-$ST"; more=900
+[ "${E2E_EXECUTE_VERDICT:-0}" != 1 ] || more=2700   # the start of the broadcast and its pre-roll
+if [ -n "${VSWITCHER_E2E_LEASE:-}" ]; then
+  leased=2
+else
+  RIG_LEASE_RESOURCES=snv-cams,strih-snv,stream-snv rig_lease_acquire camera-box "$RID" "${RIG_LEASE_URL:-https://github.com/zbynekdrlik/camera-box/issues/1656}" \
+    "release test with vswitcher" "$(date -u -d "+$((DUR + more)) sec" +%FT%TZ)" || exit 1
+  leased=1
+  export RIG_LEASE_REPO=camera-box RIG_LEASE_RUN_ID="$RID"
+fi
 python3 "$HERE/obs_phase2.py" rig-busy-check --strih-host "$STRIH" --stream-host "$STREAM"
 p="$(cam2 "$(av_soak_painter_probe_cmd "$MARKERS")")"
 av_soak_painter_ok "$(av_soak_kv active "$p")" "$(av_soak_kv markers "$p")" "$(av_soak_kv markers2 "$p")" \
@@ -89,7 +102,8 @@ case "$b" in *burn_on=True*) ;; *) burned=1; python3 "$HERE/obs_burn_filter.py" 
 code=1; api measurement-code '{"active":true}'
 api ndi/crew '{"on":true}'
 api program "{\"source\":\"${CAMS[0]}\",\"kind\":\"cut\"}"
-sleep "${SETTLE_S:-45}"
+nap "${SETTLE_S:-45}"
+yt=1; youtube_leg_start "$HERE" "$STRIH" "$STREAM" "$STREAM_USER" "$STREAM_PW" "$OUTDIR"
 
 say "the load of an event, $PHONES phones in it"
 load=1; E2E_LOAD_PHONES="$PHONES" E2E_LOAD_PHONE_BIN="$phone/intercom-phone" e2e_production_load_start "$OUTDIR" "$STRIH" "$STREAM" "$PROBE_BIN_DIR" "$((DUR + 600))"
@@ -98,7 +112,7 @@ dante_loss_mark "$HERE" "$OUTDIR" before
 page cameras 0; page sound 0; page state 0
 srec=1; python3 "$HERE/obs_phase2.py" record --host "$STREAM" --action start
 vrec=1; api recording '{"active":true}'
-sleep 6; page state 1
+nap 6; page state 1
 file="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["recording"]["file"])' "$OUTDIR/state-1.json")"
 [ -n "$file" ] || { echo "ERROR: vswitcher does not record" >&2; exit 1; }
 
@@ -106,14 +120,15 @@ sweep="$(camera_active_sweep_pairs)"; start=""; bounds=()
 for _ in $(seq "$ROUNDS"); do for c in "${CAMS[@]}"; do
   api program "{\"source\":\"$c\",\"kind\":\"cut\"}"; n="$(date +%s%N)"; say "cut to $c"
   if [ -z "$start" ]; then start="$n"; else bounds+=("$n"); fi
-  sleep "$SEG"
+  nap "$SEG"
 done; done
 bounds+=("$(date +%s%N)")
 python3 "$HERE/switch_schedule.py" build --sweep "$sweep" --segment-secs "$SEG" --duration "$DUR" --start-ns "$start" \
   --boundaries "$(IFS=,; echo "${bounds[*]}")" >"$OUTDIR/sched.json"
-sleep 3
+nap 3
 page cameras 1; page sound 1; page state 2
 stream_file="$(python3 "$HERE/obs_phase2.py" record --host "$STREAM" --action stop | tail -n 1)"; srec=0
+youtube_leg_stop "$HERE" "$STREAM" "$STREAM_USER" "$STREAM_PW" "$OUTDIR" "$stream_file"
 api recording '{"active":false}'; vrec=0
 program_audio_tones_off "$PAINTER_IP" "$OUTDIR"; tones=0
 dante_loss_mark "$HERE" "$OUTDIR" after
@@ -121,8 +136,9 @@ cam2 "$(av_soak_marker_snapshot_cmd "$MARKERS" "$(av_soak_marker_rows "$DUR")")"
 strih 'journalctl --user -u "vswitcher*" --since "-20 min" -p warning -o cat --no-pager | tail -40' >"$OUTDIR/vswitcher-warnings.txt" || true
 strih_file="${STRIH_RECORD_DIR:-/srv/_REC}/$file"
 say "recorded: $strih_file and $stream_file"
-restore || exit 1   # the rig is free now, the decoding below runs at low priority
-set -e              # restore had switched it off
+yt=0; restore || exit 1   # the rig is free now, the decoding below runs at low priority
+yt=1; set -e              # restore had switched it off; the measurement host still holds the stream's files
+trap 'restore; exit $?' EXIT; trap 'exit 1' INT TERM HUP
 
 n="vswitcher-e2e-$ST"
 stream_lx_push_file "$STREAM_USER" "$STREAM_PW" "$STREAM" "$OUTDIR/markers.csv" verdict-out "$n-markers.csv"
@@ -143,4 +159,13 @@ av_soak_merge_argv m "$VB" "$OUTDIR/$n-strih.json" "$OUTDIR/$n-stream.json" 300 
 # shellcheck disable=SC2154  # m is filled by the builder
 "${m[@]}" >"$OUTDIR/merge.log" 2>&1 || true   # its result is overall_pass in the verdict, judged below
 program_audio_tones_gate "$HERE" "$STREAM" "$stream_file" "$OUTDIR" "$OUTDIR/verdict.json" || true   # judged below
-python3 "$HERE/vswitcher_e2e_judge.py" "$OUTDIR" "$PHONES" "$DUR" "${CAMS[@]}"
+want=()
+if youtube_leg_enabled; then
+  want=(--youtube)
+  youtube_leg_handover "$HERE" "$STREAM" "$STREAM_USER" "$STREAM_PW" "$OUTDIR" "$stream_file" || true   # the gate says why it cannot measure
+  youtube_leg_gate "$HERE" "$STREAM" "$STREAM_USER" "$STREAM_PW" "$OUTDIR" "$OUTDIR/verdict.json" "$stream_file" "$OUTDIR/markers.csv" \
+    "$OUTDIR/sched.json" "$PROBE_BIN_DIR" || true   # judged below
+fi
+rc=0; python3 "$HERE/vswitcher_e2e_judge.py" "${want[@]}" "$OUTDIR" "$PHONES" "$DUR" "${CAMS[@]}" || rc=$?
+[ -z "${RUN_ID:-}" ] || cp "$OUTDIR/verdict.json" "$OUTDIR/verdict-$RUN_ID.json"
+exit "$rc"

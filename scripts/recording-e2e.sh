@@ -747,6 +747,9 @@ OUTDIR="${OUTDIR:-/tmp/recording-e2e-${RUN_ID}}"
 mkdir -p "$OUTDIR"
 stale_dante_artifact_warn "$OUTDIR"
 e2e_rundir_retention "$(dirname "$OUTDIR")" "$OUTDIR"
+# issue 1656: no OBS on the strih, vswitcher cuts there: its own release test takes this run over
+# shellcheck source=scripts/lib/vswitcher-chosen.sh
+. "$HERE/lib/vswitcher-chosen.sh"; vswitcher_e2e_take_over "$HERE" "$STRIH" "$STRIH_USER" "$STRIH_PW"
 # #359: wall-clock run start. The painter ground-truth CSV (gen_ts_ns = CLOCK_REALTIME epoch
 # ns under --wall-clock) is freshness-gated against this — a stale CSV whose first gen_ts is
 # hours off (run 354002 was 14.9h off) is REJECTED before it can corrupt the verdict.
