@@ -21,7 +21,8 @@ on `:8893`: the MACHINE SERVICE of dcontroller's rig-service contract v2, sectio
 It names the machine and lists every rig service the box can run, also those that are off or down.
 
 **cam2's intercom reads `inactive` without a problem in TEST mode** (issue 1666): its own condition holds it back
-while the test picture has the sound card, and systemd says so (`ConditionResult=no`). systemd judges a condition
+while the test picture has the sound card, and systemd says so (`ConditionResult=no` with a
+`ConditionTimestamp`; without that time nobody started the unit since the boot, a problem, issue 1668). systemd judges a condition
 only at a start, so TEST asks for one after it stopped the service. A program that parks a service another way
 needs that start too, or the machine reads `warn`.
 

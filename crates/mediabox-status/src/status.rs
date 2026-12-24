@@ -125,9 +125,12 @@ fn starts_at_boot(unit_file_state: &str) -> bool {
 }
 
 /// The unit does not run because its own start condition refused it (cam2's intercom while the rig's TEST has
-/// the sound card, issue 1666). A `failed` unit ran, so it is never held back.
+/// the sound card, issue 1666). A `failed` unit ran, so it is never held back; nor is one that nobody started
+/// since the boot: systemd says `no` for it as well, but has no time for the answer (issue 1668).
 fn held_back(p: &UnitProps) -> bool {
-    p.active_state == "inactive" && p.condition_result == "no"
+    p.active_state == "inactive"
+        && p.condition_result == "no"
+        && !p.condition_timestamp.is_empty()
 }
 
 /// Pure: the service's entry and the problems it shows the machine. A service the box does not start

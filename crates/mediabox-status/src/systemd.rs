@@ -2,7 +2,7 @@
 //! read from its files (`crate::userunit`), never through a user manager (that is a PAM login).
 
 /// The properties the agent reads per unit.
-pub const SHOW_PROPS: &str = "LoadState,ActiveState,UnitFileState,ConditionResult";
+pub const SHOW_PROPS: &str = "LoadState,ActiveState,UnitFileState,ConditionResult,ConditionTimestamp";
 
 /// A unit's properties as `systemctl show -p` [`SHOW_PROPS`] prints them.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -13,6 +13,8 @@ pub struct UnitProps {
     /// `no` = the unit's own `Condition...=` refused its LAST start; systemd judges it only at a start.
     /// Empty for a user unit (its files do not hold it).
     pub condition_result: String,
+    /// When systemd judged it; empty = no start since the boot, and `condition_result` then says `no` too.
+    pub condition_timestamp: String,
 }
 
 /// Parse `Key=Value` lines; a missing key stays empty.
@@ -26,6 +28,7 @@ pub fn parse_show(text: &str) -> UnitProps {
                 "ActiveState" => p.active_state = v,
                 "UnitFileState" => p.unit_file_state = v,
                 "ConditionResult" => p.condition_result = v,
+                "ConditionTimestamp" => p.condition_timestamp = v,
                 _ => {}
             }
         }
