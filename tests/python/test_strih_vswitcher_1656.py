@@ -264,6 +264,28 @@ def test_the_vswitcher_that_cuts_is_graded_by_its_own_page(box, doc, want):
     assert (r.returncode, r.stdout.strip()) == (0, want), r.stderr
 
 
+def _cam(n, signal="ok", way="jpeg-xs", **more):
+    counts = {"lost": 2, "damaged": 0} if way == "jpeg-xs" else {}      # NDI tells neither (its CONTROL.md)
+    return {"camera": n, "way": way, "signal": signal, "received": 9, "shown": 9, "repeated": 3, **counts, **more}
+
+
+@pytest.mark.parametrize("doc,cams,want", [
+    ([_cam("cam1", "off"), _cam("cam2"), _cam("cam3", way="ndi")], "2 3",
+     "OK (vswitcher-cameras) every camera of the box gives a picture: "
+     "cam2 jpeg-xs lost=2 damaged=0 repeated=3; cam3 ndi lost=- damaged=- repeated=3"),
+    ([_cam("cam2"), _cam("cam3", "lost")], "2 3 5",
+     "BAD (vswitcher-cameras) no picture from every camera of the box: cam3 is lost, cam5 is unknown to it"),
+    ([_cam("cam2")], "", "BAD (vswitcher-cameras) no picture from every camera of the box: the fact STRIH_CAMERAS names no camera"),
+    ({"ok": False, "error": {"code": "unavailable"}}, "2",
+     "BAD (vswitcher-cameras) no answer on http://127.0.0.1:8780/api/v1/cameras -- strih-cutter status"),
+    (None, "2", "BAD (vswitcher-cameras) no answer on http://127.0.0.1:8780/api/v1/cameras -- strih-cutter status")])
+def test_every_camera_of_the_box_is_graded_where_vswitcher_cuts(box, doc, cams, want):
+    r = box.run('ok() { echo "OK $*"; }; bad() { echo "BAD $*"; }\nstrih_vswitcher_cameras_grade "$DOC" "$CAMS"',
+                DOC=json.dumps(doc) if doc else "", CAMS=cams)
+    assert (r.returncode, r.stdout.strip()) == (0, want), r.stderr
+    assert "strih_vswitcher_cameras_grade" in (REPO / "scripts/verify-strih.sh").read_text()
+
+
 @pytest.mark.parametrize("video,want", [
     ({"connected": True, "source_live": True, "live": False, "last_error": None},
      "OK (intercom-picture-live) the phones have vswitcher's picture"),

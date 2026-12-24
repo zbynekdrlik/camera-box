@@ -303,6 +303,25 @@ print(d["state"], d["version"], d["health"], " ".join("; ".join(d["problems"]).s
   else ok "(vswitcher-live) v${ver} cuts, no problem told"; fi
 }
 
+# strih_vswitcher_cameras_grade CAMERAS_JSON CAMERAS -> one row about what comes from each camera of the box
+# (CAMERAS = the fact STRIH_CAMERAS, "2 3 5"), from vswitcher's /api/v1/cameras. A camera of that list without a
+# picture fails; its counts since vswitcher's start are told, not judged (a camera switched off for a while loses some).
+strih_vswitcher_cameras_grade() {
+  local got
+  got="$(printf '%s' "${1-}" | python3 -c 'import json, sys
+have = {c["camera"]: c for c in json.load(sys.stdin)}
+want = ["cam" + n for n in sys.argv[1].split()]
+bad = [f"{n} is " + (have[n]["signal"] if n in have else "unknown to it") for n in want if have.get(n, {}).get("signal") != "ok"]
+told = [n + " {way} lost={lost} damaged={damaged} repeated={repeated}".format(**{"lost": "-", "damaged": "-", **have[n]}) for n in want if n in have]
+if not want: bad = ["the fact STRIH_CAMERAS names no camera"]
+print("BAD " + ", ".join(bad) if bad else "OK " + "; ".join(told))' "${2-}" 2>/dev/null)" || got=""
+  case "$got" in
+    "OK "*) ok "(vswitcher-cameras) every camera of the box gives a picture: ${got#OK }" ;;
+    "BAD "*) bad "(vswitcher-cameras) no picture from every camera of the box: ${got#BAD }" ;;
+    *) bad "(vswitcher-cameras) no answer on http://127.0.0.1:8780/api/v1/cameras -- strih-cutter status" ;;
+  esac
+}
+
 # strih_intercom_picture_live_grade HUB_STATE_JSON -> one row: the phones' picture, from vswitcher through
 # intercom-picture to the hub (issue 1658; hub >= v1.9.78, so only where vswitcher cuts).
 strih_intercom_picture_live_grade() {

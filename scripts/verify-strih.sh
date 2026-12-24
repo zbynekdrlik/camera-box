@@ -147,6 +147,7 @@ CUTTER=obs; if strih_vswitcher_cuts "$USER_HOME"; then CUTTER=vswitcher; fi
 if [ "$CUTTER" = vswitcher ]; then
   if obs_running; then bad "vswitcher is chosen and OBS runs next to it -- strih-cutter status"; else ok "OBS is off, vswitcher cuts"; fi
   strih_vswitcher_live_grade "$(curl -fsS --max-time 5 http://127.0.0.1:8780/api/status 2>/dev/null || true)" "$(vswitcher_pin_tag "${HERE}/.." 2>/dev/null || true)"
+  strih_vswitcher_cameras_grade "$(curl -fsS --max-time 5 http://127.0.0.1:8780/api/v1/cameras 2>/dev/null || true)" "$(strih_box_fact STRIH_CAMERAS)"
   strih_intercom_picture_live_grade "$(curl -fsS --max-time 5 http://127.0.0.1:8790/api/state 2>/dev/null || true)"   # issue 1658
 elif obs_running; then
   ok "OBS running (strih-obs.service / obs process)"
