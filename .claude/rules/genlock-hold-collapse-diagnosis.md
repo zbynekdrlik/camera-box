@@ -1,7 +1,5 @@
 ---
 paths:
-  - "vendor/obs-studio/libobs/obs-source.c"
-  - "vendor/distroav/src/ndi-output.cpp"
   - "scripts/av_sync_*.py"
 ---
 

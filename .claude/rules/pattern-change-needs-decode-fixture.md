@@ -1,6 +1,7 @@
 ---
 paths:
   - "vendor/av-sync-dock/**"
+  - "tests/burn_payload_parity.rs"
 ---
 
 # Zmena vzoru => decode fixture test (#921, #690, #751/#754)

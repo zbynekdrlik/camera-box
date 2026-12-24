@@ -16,6 +16,8 @@ import subprocess
 from pathlib import Path
 
 import pytest
+
+import obs_src
 # issue 1584: stream-snv's address is read from its fact (the SNV renumber), never typed here.
 
 REPO = Path(__file__).resolve().parent.parent.parent
@@ -27,8 +29,8 @@ FACTS_DIR = SCRIPTS / "strih-boxes"
 SETUP = SCRIPTS / "setup-strih.sh"
 VERIFY = SCRIPTS / "verify-strih.sh"
 START = SCRIPTS / "strih-obs-start.sh"
-OUT_DECIDE = REPO / "vendor" / "distroav" / "src" / "jxs-output-decide.h"
-SRC_DECIDE = REPO / "vendor" / "distroav" / "src" / "jxs-source-decide.h"
+OUT_DECIDE = obs_src.path("vendor/distroav/src/jxs-output-decide.h")
+SRC_DECIDE = obs_src.path("vendor/distroav/src/jxs-source-decide.h")
 LIVE_OUTPUT = (f'{{"enabled": true, "jxs_target": "stream-snv.lan:7100", "jxs_stream_id": 100, "jxs_bpp_min": 0, '
                '"jxs_bpp_max": 0, "jxs_cores": "", "jxs_pace_mbps": 0}\n')  # strih-snv, 31.10.2026, 147 bytes
 # issue 1553: step 6 adds the program link's resend reserve (stream-snv's pin 893 - one frame - 60 ms = 800)

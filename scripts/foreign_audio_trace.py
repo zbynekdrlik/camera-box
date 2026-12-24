@@ -84,7 +84,7 @@ def main(argv=None):
     ap.add_argument("--sampler", default="")
     a = ap.parse_args(argv)
     host = a.host or obs_fleet_table.fleet_host("stream-snv")
-    sampler = _sampler(a.sampler or f"http://{obs_fleet_table.fleet_host('strih-snv')}:8891/program-audio.json")
+    sampler = _sampler(a.sampler or f"http://{obs_fleet_table.fleet_host('stream-snv')}:8891/program-audio.json")
     inv = _inventory(host)
     if sampler:
         print(f"   guard: {sampler.get('verdict')}, {sampler.get('rms_dbfs')} dBFS, "

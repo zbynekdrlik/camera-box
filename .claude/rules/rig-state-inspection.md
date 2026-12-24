@@ -6,7 +6,6 @@ paths:
   - "scripts/obs_burn_filter.py"
   - "vendor/av-sync-dock/**"
   - "vendor/distroav/**"
-  - "vendor/obs-studio/**"
 ---
 
 # Inspecting live rig state without fooling yourself (#942 deploy session, 2026-08-02)

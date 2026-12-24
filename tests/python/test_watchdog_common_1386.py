@@ -21,9 +21,12 @@ keeps a local copy today. This file pins:
 Tier-0: pure python + bash subprocesses (no cargo). The byte-identity of the move itself was proven
 per watchdog with `declare -f` (old vs new) and a network-less --dry-run replay (issue 1386 evidence).
 """
+import os
 import pathlib
 import re
 import subprocess
+
+import pytest
 
 _ROOT = pathlib.Path(__file__).resolve().parents[2]
 _SCRIPTS = _ROOT / "scripts"
@@ -33,7 +36,7 @@ _SOURCE_LINE = '. "$HERE/lib/watchdog-common.sh"'
 LIB_FUNCS = {
     "read_state_field", "bundle_json_facet", "write_state_field", "clear_throttle", "clear_box_throttle",
     "clear_source_throttle", "source_key", "netreach_box_alerted", "fetch_bundle_json",
-    "recovery_latch_fires",
+    "recovery_latch_fires", "obs_switched_off",
 }
 
 # The local copies the lib header documents: name -> watchdogs that keep their own (different) code.
@@ -371,6 +374,37 @@ def test_a_failing_or_non_json_seam_reads_as_unreachable_and_leading_space_is_st
     body += 'X_FETCH_CMD="   "\nfetch_bundle_json 1.1.1.1 X_FETCH_CMD; echo " rc=$?"\n'
     r = _fetch(tmp_path, body)
     assert r.stdout.split("\n")[:4] == [" rc=1", " rc=1", '{"ok":1} rc=0', " rc=1"], (r.stdout, r.stderr)
+
+
+@pytest.mark.parametrize("word,rc", [("off", 1), ("on", 0)])
+def test_the_facts_of_an_obs_that_is_switched_off_are_not_judged(tmp_path, word, rc):
+    """issue 1656: vswitcher cuts, OBS is off on purpose, its last facts stand still."""
+    r = _run(tmp_path, _fetch_env(tmp_path, '{"a": "1", "obs_switch": "%s"}' % word)
+             + 'fetch_bundle_json 10.0.0.1; echo " rc=$?"\n')
+    assert r.stdout.endswith(" rc=%d\n" % rc) and ("switched off" in r.stderr) == (word == "off"), r.stderr
+
+
+@pytest.mark.parametrize("curl,rc", [("printf '{\"state\": \"off\"}'", 0), ("printf '{\"state\": \"on\"}'", 1),
+                                     ("exit 7", 1), ("printf '{\"health\": \"off\"}'", 1)])
+def test_only_the_boxs_own_off_counts_as_switched_off(tmp_path, curl, rc):
+    _stub(tmp_path / "bin", "curl", curl + "\n")
+    r = _run(tmp_path, f'PATH="{tmp_path}/bin:$PATH"\nobs_switched_off 10.0.0.1; echo "rc=$?"\n')
+    assert r.stdout == f"rc={rc}\n", r.stderr
+
+
+def test_the_liveness_watchdog_does_not_poll_an_obs_that_is_switched_off():
+    """issue 1656: it asks OBS itself, and a closed OBS answers like a hung one."""
+    body = """. "$SCRIPTS_DIR/obs-liveness-watchdog.sh"
+obs_fleet_boxes() { echo "strih-snv|1.1.1.1 stream-snv|1.1.1.2"; }
+STRIH_HOST=1.1.1.1; STREAM_HOST=1.1.1.2
+curl() { case "$*" in *1.1.1.1*) echo '{"state": "off"}' ;; *) return 7 ;; esac; }
+python3() { echo "PROBE $*"; }
+measure_boxes
+echo "$VERDICT_LINES"
+"""
+    r = subprocess.run(["bash", "-c", body], capture_output=True, text=True, timeout=60,
+                       env={**os.environ, "SCRIPTS_DIR": str(_SCRIPTS)})
+    assert "--box stream-snv=1.1.1.2:" in r.stdout and "strih-snv=" not in r.stdout, r.stdout + r.stderr
 
 
 def test_a_bad_seam_name_is_a_loud_skip(tmp_path):

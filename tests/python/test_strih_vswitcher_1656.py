@@ -1,0 +1,274 @@
+"""issue 1656: vswitcher is on the strih, as pinned and as the box facts say, and does not run.
+
+The real library (scripts/lib/strih-vswitcher.sh) with the real fact files installs a small release made
+here into a temp home, twice. Fakes only for what leaves the box or needs root: systemd-tmpfiles, and a
+systemctl that fails the test when anything calls it.
+"""
+import hashlib
+import json
+import os
+import re
+import subprocess
+from pathlib import Path
+
+import pytest
+
+REPO = Path(__file__).resolve().parents[2]
+PROVISION = REPO / "scripts" / "lib" / "strih-provision.sh"
+BASELINE = REPO / "scripts" / "lib" / "obs-box-baseline.sh"
+UNITS = ["vswitcher-engine.service", "vswitcher-media.service", "vswitcher-output@.service", "vswitcher-pages.service",
+         "vswitcher-server.service", "vswitcher-tray.service", "vswitcher-view.service", "vswitcher.target"]
+USER = subprocess.run(["id", "-un"], capture_output=True, text=True, check=True).stdout.strip()
+
+
+def _sha(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+class Box:
+    def __init__(self, tmp):
+        self.tmp, self.home, self.root = tmp, tmp / "home", tmp / "fs"
+        (self.home / ".camera-box").mkdir(parents=True)
+        self.root.mkdir()
+        self.output({"connector": "HDMI-0", "view": "program"})
+        self.fake = tmp / "bin"
+        self.fake.mkdir()
+        self._tool("systemctl", 'echo "$*" >> "%s"; exit 1' % (tmp / "systemctl.log"))
+        self._tool("systemd-tmpfiles", 'echo "$*" >> "%s"' % (tmp / "tmpfiles.log"))
+
+    def _tool(self, name, body):
+        p = self.fake / name
+        p.write_text("#!/bin/bash\n%s\n" % body)
+        p.chmod(0o755)
+
+    def output(self, cfg):
+        (self.home / ".camera-box" / "drm-output.json").write_text(json.dumps(cfg))
+
+    def release(self, tag, sha=None):
+        """A release archive as vswitcher builds it, served as a file, and the pin that names it."""
+        top = self.tmp / "src" / tag / ("vswitcher-" + tag)
+        (top / "bin").mkdir(parents=True)
+        (top / "systemd").mkdir()
+        (top / "bin" / "vswitcher-engine").write_text("engine " + tag)
+        for u in UNITS:
+            (top / "systemd" / u).write_text("# %s %s\n" % (u, tag))
+        files = sorted(p for p in top.rglob("*") if p.is_file())
+        (top / "SHA256SUMS").write_text("".join("%s  %s\n" % (_sha(p.read_bytes()), p.relative_to(top)) for p in files))
+        out = self.tmp / "www" / tag
+        out.mkdir(parents=True)
+        archive = out / ("vswitcher-%s-linux-amd64.tar.zst" % tag)
+        subprocess.run(["tar", "--zstd", "-cf", archive, "-C", top.parent, top.name], check=True)
+        (self.tmp / "pin").write_text("VSWITCHER_RELEASE_TAG=%s\nVSWITCHER_LINUX_AMD64_SHA256=%s\n"
+                                      % (tag, sha or _sha(archive.read_bytes())))
+
+    def run(self, script, box="strih-snv", **extra):
+        env = {k: v for k, v in os.environ.items() if not k.startswith(("STRIH_", "OBS_"))}
+        env.update(PATH="%s:%s" % (self.fake, env["PATH"]), VSWITCHER_PIN_FILE=str(self.tmp / "pin"),
+                   VSWITCHER_RELEASE_URL="file://%s" % (self.tmp / "www"),
+                   VSWITCHER_RELEASE_CACHE=str(self.tmp / "cache"), STRIH_VSWITCHER_ROOT=str(self.root),
+                   OBS_BOX_ONLINE_CPUS="0-15", STRIH_DANTE_INPUT_IFACE="enp7s0.70", **extra)
+        return subprocess.run(
+            ["bash", "-c", 'set -euo pipefail\n. "$1"; . "$2"\nstrih_box_load "$3"\n' + script, "t",
+             str(BASELINE), str(PROVISION), box, str(REPO), str(self.home), USER],
+            capture_output=True, text=True, env=env, timeout=120)
+
+    def install(self, **kw):
+        return self.run('strih_vswitcher_install "$4" "$5" "$6"', **kw)
+
+    def rows(self, **kw):
+        r = self.run('strih_vswitcher_grade_rows "$4" "$5" "$6"', **kw)
+        assert r.returncode == 0, r.stderr
+        return dict(reversed(x.split("|", 1)) for x in r.stdout.splitlines())
+
+    def read(self, path):
+        return (self.home / path).read_text()
+
+    def tree(self):
+        return {str(p.relative_to(self.tmp)): (p.lstat().st_mtime_ns, os.readlink(p) if p.is_symlink() else None)
+                for base in (self.home, self.root) for p in base.rglob("*") if not p.is_dir() or p.is_symlink()}
+
+
+@pytest.fixture
+def box(tmp_path):
+    b = Box(tmp_path)
+    b.release("v1.0.0")
+    return b
+
+
+def _options(text):
+    return [x for x in text.splitlines() if x.startswith("OPTIONS=")]
+
+
+def test_the_box_facts_become_the_options_of_the_engine_and_of_the_recordings(box):
+    r = box.install()
+    assert r.returncode == 0, r.stderr
+    assert "\nVSWITCHER_PROGRAM_WAITS=2\n" in box.read(".config/vswitcher/engine.env")
+    assert _options(box.read(".config/vswitcher/engine.env")) == [
+        "OPTIONS=--box strih-snv --camera cam2=0.0.0.0:7002 --camera cam3=0.0.0.0:7003 --camera cam5=0.0.0.0:7000"
+        " --output HDMI-0=program --program stream-snv.lan:7100 --share-group video"]
+    media = box.read(".config/vswitcher/media.env")
+    assert "FOLDER=/srv/_REC\n" in media
+    assert _options(media) == ["OPTIONS=--dante strih-snv-vswitcher --dante-interface enp7s0.70 --dante-slot 2"
+                               ' --dante-left "PA 0DB L" --dante-right "PA 0DB R"'
+                               " --dante-state %s/.local/state/vswitcher/dante.json" % box.home]
+    assert _options(box.read(".config/vswitcher/tray.env")) == ["OPTIONS=--url https://vswitchersnv.newlevel.media"]
+
+
+def test_it_gets_the_cores_of_obs_and_the_shared_folder(box):
+    assert box.install().returncode == 0
+    for u in UNITS[:-1]:
+        assert "\n[Service]\nCPUAffinity=4-15\n" in box.read(".config/systemd/user/%s.d/10-camera-box.conf" % u)
+    conf = (box.root / "etc/tmpfiles.d/vswitcher-share.conf").read_text()
+    assert "\nd /run/vstack/share 0750 %s video -\n" % USER in conf
+    assert (box.tmp / "tmpfiles.log").read_text() == "--create %s/etc/tmpfiles.d/vswitcher-share.conf\n" % box.root
+
+
+# obs-rig allowed: 0 = OBS is on, 1 = off, anything else = it is broken, and then OBS starts
+@pytest.mark.parametrize("active,rig,starts", [(False, 1, True), (True, 0, False), (True, 1, False), (False, 0, False),
+                                               (False, 2, False), (False, 101, False), (False, None, False)])
+def test_the_engine_starts_only_when_obs_is_off_and_gone(box, active, rig, starts):
+    assert box.install().returncode == 0
+    for u in UNITS[:-1]:
+        text = box.read(".config/systemd/user/%s.d/10-camera-box.conf" % u)
+        assert ("ExecCondition=" in text) == (u in ("vswitcher-engine.service", "vswitcher-output@.service")), u
+    text = box.read(".config/systemd/user/vswitcher-engine.service.d/10-camera-box.conf")
+    cmd = re.search(r"^ExecCondition=/bin/sh -c '(.*)'$", text, re.M)[1]
+    assert "--state-file %S/obs-rig/state.json" in cmd
+    box._tool("systemctl", "exit %d" % (0 if active else 3))
+    if rig is not None:
+        box._tool("obs-rig", "exit %d" % rig)
+    cmd = cmd.replace("$$", "$").replace("/opt/obs-genlock/bin/obs-rig", str(box.fake / "obs-rig"))
+    r = subprocess.run(["/bin/sh", "-c", cmd], env={"PATH": "%s:/usr/bin:/bin" % box.fake})
+    assert (r.returncode == 0) == starts
+
+
+@pytest.mark.parametrize("cuts,verb", [(False, "restart"), (True, "start")])
+def test_only_the_page_and_its_icon_are_started_and_never_restarted_under_a_vswitcher_that_cuts(box, cuts, verb):
+    log = box.tmp / "systemctl.log"
+    box._tool("systemctl", 'echo "$*" >> "%s"; case "$*" in *is-active*) exit %d ;; esac' % (log, 0 if cuts else 3))
+    r = box.install()
+    assert r.returncode == 0 and "WARN" not in r.stdout, r.stdout + r.stderr
+    always = "vswitcher-server.service vswitcher-tray.service"
+    assert log.read_text().splitlines() == ["--user is-active --quiet vswitcher-engine.service", "--user daemon-reload",
+                                            "--user enable --quiet " + always, "--user %s %s" % (verb, always)]
+
+
+def test_a_box_without_a_session_is_installed_and_told(box):
+    r = box.install()
+    assert r.returncode == 0 and "WARN: vswitcher-server.service vswitcher-tray.service not started" in r.stdout
+    assert _state(box.rows(), "vswitcher-page")[0] == "FAIL"
+
+
+def test_a_second_run_changes_nothing(box):
+    assert box.install().returncode == 0
+    before = box.tree()
+    r = box.install()
+    assert r.returncode == 0, r.stderr
+    assert box.tree() == before
+
+
+def test_an_update_keeps_the_version_before_and_removes_the_older_one(box):
+    assert box.install().returncode == 0
+    for tag in ("v1.1.0", "v1.2.0"):
+        box.release(tag)
+        r = box.install()
+        assert r.returncode == 0, r.stderr
+    lib = box.home / ".local/lib"
+    assert os.readlink(lib / "vswitcher") == "vswitcher-v1.2.0"
+    assert sorted(p.name for p in lib.iterdir()) == ["vswitcher", "vswitcher-v1.1.0", "vswitcher-v1.2.0"]
+    assert box.read(".config/systemd/user/vswitcher.target") == "# vswitcher.target v1.2.0\n"
+
+
+def test_another_archive_than_the_pinned_one_is_refused_and_nothing_is_written(box):
+    (box.tmp / "pin").write_text("VSWITCHER_RELEASE_TAG=v1.0.0\nVSWITCHER_LINUX_AMD64_SHA256=%s\n" % ("0" * 64))
+    before = box.tree()
+    r = box.install()
+    assert r.returncode == 1 and "is not the pinned one" in r.stderr
+    assert box.tree() == before and not [p for p in (box.tmp / "cache").rglob("*") if p.is_file()]
+
+
+def test_a_screen_setting_that_does_not_parse_stops_before_anything_is_written(box):
+    box.output({"connector": "HDMI-0", "view": "preview"})
+    before = box.tree()
+    r = box.install()
+    assert r.returncode == 1 and "drm-output.json" in r.stderr
+    assert box.tree() == before
+
+
+def test_a_box_without_the_fact_gets_nothing(box):
+    before = box.tree()
+    r = box.install(box="strih-pp")
+    assert r.returncode == 0 and "no vswitcher on this box" in r.stdout
+    assert box.tree() == before
+    assert list(box.rows(box="strih-pp").values()) == ["NOTE"]
+
+
+def test_dante_ports_that_are_not_one_slot_are_refused(box):
+    r = box.run('strih_lx_dante_devices() { echo "x-vswitcher=4442:8803:4457"; }; strih_vswitcher_dante')
+    assert r.returncode == 1 and "not one Dante slot" in r.stderr
+
+
+def _state(rows, name):
+    hit = [(s, t) for t, s in rows.items() if t.startswith("(%s)" % name)]
+    assert len(hit) == 1, rows
+    return hit[0]
+
+
+def test_the_grade_sees_each_kind_of_drift(box):
+    assert _state(box.rows(), "vswitcher-release")[0] == "FAIL"
+    assert box.install().returncode == 0
+    rows = box.rows()
+    assert _state(rows, "vswitcher-release")[0] == "OK" and _state(rows, "vswitcher-config")[0] == "OK"
+    assert _state(rows, "vswitcher-state") == ("NOTE", "(vswitcher-state) OBS is chosen on this box")
+    assert _state(rows, "vswitcher-share")[0] == "FAIL"   # the fake made no folder
+
+    (box.home / ".local/lib/vswitcher/bin/vswitcher-engine").write_text("another")
+    (box.home / ".config/vswitcher/engine.env").write_text("OPTIONS=--box x\n")
+    wants = box.home / ".config/systemd/user/default.target.wants"
+    wants.mkdir()
+    for u in ("vswitcher.target", "vswitcher-server.service", "vswitcher-tray.service"):
+        (wants / u).symlink_to("../" + u)
+    box._tool("systemctl", "exit 0")
+    rows = box.rows()
+    assert _state(rows, "vswitcher-page")[0] == "OK"
+    assert _state(rows, "vswitcher-release")[0] == "FAIL"
+    state, text = _state(rows, "vswitcher-config")
+    assert state == "FAIL" and "engine.env" in text and "media.env" not in text
+    assert _state(rows, "vswitcher-state")[1] == "(vswitcher-state) vswitcher is chosen on this box"
+
+
+def test_the_tray_of_dante_does_not_miss_a_device_that_is_not_meant_to_run(box):
+    r = box.run("dtray_expected_devices")
+    assert r.stdout.split() == ["strih-snv-intercom", "strih-snv-obs"]
+
+
+def test_setup_installs_it_and_verify_grades_it():
+    setup, verify = ((REPO / "scripts" / n).read_text() for n in ("setup-strih.sh", "verify-strih.sh"))
+    assert setup.index('step "16n"') < setup.index("\nstrih_vswitcher_install ") < setup.index("step 17 ")
+    assert "\nstrih_vswitcher_grade_report " in verify
+
+
+LIVE = {"state": "on", "version": "0.10.0", "health": "ok", "problems": []}
+
+
+@pytest.mark.parametrize("doc,want", [
+    (LIVE, "OK (vswitcher-live) v0.10.0 cuts, no problem told"),
+    (dict(LIVE, version="0.9.0"), "BAD (vswitcher-live) runs v0.9.0, the pin is v0.10.0"),
+    (dict(LIVE, state="off"), "BAD (vswitcher-live) it is chosen and switched off: nothing cuts"),
+    (dict(LIVE, health="warn", problems=["Cam 1 nemá obraz", "bez zvuku"]),
+     "BAD (vswitcher-live) v0.10.0 says warn: Cam 1 nemá obraz; bez zvuku"),
+    (None, "BAD (vswitcher-live) no status on http://127.0.0.1:8780/api/status -- strih-cutter status")])
+def test_the_vswitcher_that_cuts_is_graded_by_its_own_page(box, doc, want):
+    r = box.run('ok() { echo "OK $*"; }; bad() { echo "BAD $*"; }\nstrih_vswitcher_live_grade "$DOC" v0.10.0',
+                DOC=json.dumps(doc) if doc else "")
+    assert (r.returncode, r.stdout.strip()) == (0, want), r.stderr
+
+
+def test_the_chosen_cutter_decides_how_a_switched_off_obs_is_graded(box):
+    script = ('. "$4/scripts/lib/strih-obs-rig.sh"\nok() { echo "OK $*"; }; bad() { echo "BAD $*"; }\nCUTTER=obs; if strih_vswitcher_cuts "$5"; then CUTTER=vswitcher; fi\n'
+              'strih_obs_rig_grade \'{"state": "off", "version": "0.4.108"}\' v0.4.108')
+    assert box.run(script).stdout.startswith("BAD (obs-rig) OBS is switched OFF")
+    wants = box.home / ".config/systemd/user/default.target.wants"
+    wants.mkdir(parents=True)
+    (wants / "vswitcher.target").symlink_to("../vswitcher.target")
+    assert box.run(script).stdout.startswith("OK (obs-rig)")

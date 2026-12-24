@@ -231,8 +231,8 @@ jobs:
         with:
           python-version: "3.12"
 
-      # Issue 1487: pytest pins constants against the pinned vstack source; `cargo fetch` puts cargo's
-      # git checkout of the tag on disk (tests/python/vstack_src.py), this job compiles nothing.
+      # Issue 1487: pytest pins constants against the pinned vstack and obs sources; `cargo fetch` puts cargo's
+      # git checkouts of the tags on disk (tests/python/vstack_src.py, tests/python/obs_src.py), this job compiles nothing.
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
 
@@ -272,6 +272,14 @@ jobs:
           sudo apt-get update -q
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends debootstrap
           test -f /usr/share/debootstrap/scripts/gutsy
+
+      # issue 1470: scripts/obs_dock_state.py edits the Qt saveState blob of a stream OBS's saved layout. A
+      # blob Qt cannot read resets the operator's whole dock layout, so the seed is proven with a real Qt.
+      - name: Prove the dock layout seed against the real Qt
+        if: matrix.shard == 1
+        run: |
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends qt6-base-dev pkg-config g++
+          bash tests/qt/run_dock_state_restore_1470.sh
 
       # xfconf: the issue-1466 live xfconf apply is measured against the REAL xfconfd on a private
       # session bus (tests/python/test_obs_box_xfconf_real_daemon_1466.py), never only a fake.
@@ -467,12 +475,10 @@ jobs:
       - uses: actions/checkout@v4
 
       # Validates that vendor/README.md declares a complete, well-formed pinned set
-      # (OBS/DistroAV/NDI versions + critical settings) AND cross-checks the manifest's
-      # DistroAV pin against the vendored source (vendor/distroav/buildspec.json) — catching
-      # the "subtree bumped but manifest stale" drift class with no production access (#45).
+      # (OBS/DistroAV/NDI versions + critical settings) with no production access (#45).
       # The live-prod facet (--compare against strih/stream) is operator/agent-driven via the
       # win-* MCP tools (see .claude/commands/drift-guard.md); CI runners can't reach that LAN.
-      - name: Check pinned set (manifest + vendored source)
+      - name: Check pinned set
         run: ./scripts/drift-guard.sh --check-pins
 
   shellcheck:

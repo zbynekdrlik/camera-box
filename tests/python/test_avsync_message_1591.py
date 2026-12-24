@@ -14,6 +14,8 @@ import sys
 
 import pytest
 
+import obs_src
+
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
 import av_sync_measure  # noqa: E402
@@ -65,7 +67,7 @@ def test_the_measuring_side_still_has_the_sign_the_message_is_built_on():
 
 
 def test_the_applying_side_shows_an_older_frame_for_a_larger_latency():
-    src = (ROOT / "vendor" / "obs-studio" / "libobs" / "obs.h").read_text()
+    src = obs_src.path("vendor/obs-studio/libobs/obs.h").read_text()
     doc = " ".join(src.split("obs_source_set_genlock_latency_ms")[0][-2500:].replace("*", " ").split())
     assert "genlock-disciplined VIDEO DELAY" in doc
     assert "push the program video back to line up with late audio" in doc

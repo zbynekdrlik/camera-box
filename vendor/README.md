@@ -1,31 +1,23 @@
-# vendor/ — the genlock monorepo (one repo, everything needed)
+# vendor/ — the pinned OBS version table
 
-Per the project decision (#41): the WHOLE genlocked AV stack lives in THIS repository —
-fresh copies of the latest upstream releases, with our genlock patches applied on top —
-so the final working state is reproducible from one place and production boxes never run
-an unpinned/stock build.
+The forked OBS lives in zbynekdrlik/obs; camera-box installs its pinned release
+(`scripts/obs-release.pin`) and has held no copy of the sources since issue 1599. A
+`vendor/obs-studio/…`, `vendor/distroav/…`, `vendor/obs-vban/…` or `vendor/av-sync-dock/…` path in a
+text or a test is that path in the obs repository at the pinned tag.
+
+Four files of that release are still here because a box install needs them on disk: the two dock
+headers and their LICENSE (the program audio sampler's shim, `scripts/build-qpsk-guard-shim.sh`) and
+`distroav/CI/libndi-get.sh`. `tests/obs_pin_1487.rs` holds them equal to the pinned tag.
+`realtek-r8152/` is the driver of the USB network cards, not part of OBS.
 
 | dir | upstream | version | imported as |
 |---|---|---|---|
-| `vendor/obs-studio` | github.com/obsproject/obs-studio | **32.2.0** (commit `7546be726`) | git subtree --squash |
-| `vendor/distroav` | github.com/DistroAV/DistroAV | **6.2.1** (commit `038d9d6`) | git subtree --squash |
-| `vendor/av-sync-dock` | github.com/norihiro/obs-audio-video-sync-dock | **0.1.4** | vendored files (#188 A/V-sync dock) |
-| `vendor/av-sync-dock/deps/quirc` | github.com/dlbeer/quirc | commit `927d680904dc95fdff4cd9d022eb374b438ff8f2` | vendored `lib/` sources (pin in `deps/quirc/QUIRC_PINNED_SHA.txt`) |
-| `vendor/obs-vban` | github.com/norihiro/obs-vban | **0.3.1** (commit `58edc8ab4`) | vendored files + the camera-box send-pacing patch (issue 1372, `vendor/obs-vban/CAMERA-BOX-VENDOR.md`) |
+| `vendor/obs-studio` | github.com/obsproject/obs-studio | **32.2.0** (commit `7546be726`) | subtree in obs |
+| `vendor/distroav` | github.com/DistroAV/DistroAV | **6.2.1** (commit `038d9d6`) | subtree in obs |
 | NDI SDK headers | shipped inside DistroAV (`vendor/distroav/lib/ndi/`) | SDK v6 (plugin requires **NDI ≥ 6.3.0**) | part of the DistroAV tree |
 
-The NDI **runtime** (`libndi.so` / `Processing.NDI.Lib.x64.dll`) is NOT committed —
-licensing forbids redistribution (see the License Agreement PDF in `lib/ndi/`). Each
-machine gets it via the NDI installer / `vendor/distroav/CI/libndi-get.sh`.
-**Note (updated 2026-07-06, #132/#547):** the WHOLE fleet now runs NDI runtime **6.3.2.0**
-uniformly (`/usr/lib/ndi/libndi.so.6` -> `libndi.so.6.3.2`, the old `6.2.1` kept as `.bak`) —
-DistroAV needs ≥ 6.3.0. Confirmed live 2026-07-06: dev1, the production OBS boxes strih + stream,
-imag-nb, AND all cameras **cam1-4** (each `libndi.so.6.3.2`, `strings` → `6.3.2.0`; the cams were
-upgraded 2026-07-03 by the #547 fleet convergence, superseding the earlier `cam1-4 still run
-6.2.1.0` state this note used to record). The earlier cross-version period (cams 6.2.1 vs boxes
-6.3.2) is over — the fleet is single-version. `scripts/upgrade-fleet-ndi.sh` (#132) is the
-canary-first tool that rolls a candidate `libndi.so.6.x.y.z` (fetched via `libndi-get.sh`,
-same as dev1's own copy) onto the fleet once an operator runs it against the live rig.
+The NDI **runtime** is not committed (its license forbids it); each machine gets it with
+`distroav/CI/libndi-get.sh`.
 
 ## Pinned production settings — drift guard (#45)
 
@@ -67,7 +59,7 @@ The OBS/DistroAV **versions** come from the version table above (single source o
 runtime is checked `≥` the `NDI ≥ 6.3.0` minimum stated there. The facets:
 
 ```bash
-./scripts/drift-guard.sh --check-pins    # CI: validate the pin set + cross-check vs vendored source
+./scripts/drift-guard.sh --check-pins    # CI: validate the pin set
 ./scripts/drift-guard.sh --compare host=strih obs_version=… distroav_version=… \
     ndi_runtime=… output_fps=… genlock_wall_clock=… ndi_input_latency=… \
     distroav_dll_paths=…   # live box (values read via win-* MCP); distroav_dll_paths = every
@@ -81,200 +73,3 @@ runtime is checked `≥` the `NDI ≥ 6.3.0` minimum stated there. The facets:
 The live read-only run is driven by `/drift-guard` (`.claude/commands/drift-guard.md`), which gathers
 the observed values off strih/stream through the win-* MCP tools and feeds them to `--compare` —
 CI runners can't reach the production LAN, so the live facet is operator/agent-driven, not in CI.
-
-## Per-component SHA manifest in the bundle (#120, EPIC #125)
-
-drift-guard above pins the **marketing versions** (OBS 32.2.0 / DistroAV 6.2.1) — it cannot catch a
-build that shipped the *right version* but the *wrong bytes*. That is exactly #119: the
-windows-genlock artifact once bundled a **pre-#97 DistroAV** (a stale prebuilt `distroav.dll`), so the
-preload knob was inert even though every version check passed. The windows-genlock build now
-**rebuilds every vendored component from this pinned source** (OBS + DistroAV — no checked-in/cached
-DLLs) AND ships a **per-component SHA manifest inside the bundle** (`stage/BUNDLE_MANIFEST.json`),
-generated by `scripts/genlock-manifest.sh` (unit-tested in `tests/genlock_manifest.rs`):
-
-- **`components[]`** — each rebuilt component's pinned SOURCE: OBS + DistroAV `version` + the vendored
-  subtree `commit` (read from the table above), the DistroAV version cross-checked against
-  `vendor/distroav/buildspec.json` (same source-of-truth as drift-guard), plus the non-redistributable
-  NDI runtime `min_version`.
-- **`files[]`** — every shipped file with its `sha256` + byte size, walked from the staged bundle, so
-  the list is **self-consistent** with what ships by construction.
-
-```bash
-scripts/genlock-manifest.sh --stage stage --out stage/BUNDLE_MANIFEST.json   # emit (in the build)
-scripts/genlock-manifest.sh --check stage/BUNDLE_MANIFEST.json --stage stage # self-consistency gate
-```
-
-The windows-genlock build fails if the produced manifest does not match the bundle (extra,
-missing, or sha-drifted file). This is the artifact that **#121** (post-deploy byte/SHA verify) checks
-a deployed stack against, and that **#122** (drift-guard per-component BUILD SHA) consumes.
-
-The OBS **auto-update dialog stays disabled** (#43) is a *build-time* property, not runtime-readable
-off a running box, so it is guarded at its proper layer — `tests/obs_updater_disabled.rs` against the
-vendored source — rather than by this runtime guard.
-
-## Why subtree --squash
-
-- One repo (the user's requirement) — no submodule indirection, the source is HERE.
-- No upstream history bloat — each import is a single squash commit.
-- Updates stay tractable: `git subtree pull --squash` MERGES a new upstream release with
-  our local genlock patches instead of overwriting them. This is the mechanism the
-  release-bump slash command (#44) builds on.
-
-## Updating to a new upstream release — `/update-av-stack` (#44)
-
-Use the slash command `/update-av-stack` (engine `scripts/update-av-stack.sh`, unit-tested in
-`tests/av_stack_update.rs`). It parses the version table above, checks each subtree component
-against the latest upstream **stable** tag, and — for anything behind — runs the catch-up pull,
-re-applying our genlock patches through the subtree merge and reporting conflicts loudly:
-
-```bash
-./scripts/update-av-stack.sh --check    # read-only: report drift + the exact catch-up commands
-./scripts/update-av-stack.sh --apply    # run the git subtree pulls (clean tree required)
-```
-
-Each pull is equivalent to:
-
-```bash
-git subtree pull --prefix=vendor/obs-studio https://github.com/obsproject/obs-studio.git <NEW_TAG> --squash
-git subtree pull --prefix=vendor/distroav  https://github.com/DistroAV/DistroAV.git  <NEW_TAG> --squash
-```
-
-After applying: resolve conflicts patch-by-patch (each `genlock:` commit is one patch), rebuild
-per `BUILD.md`, run the strict harness (#35), and update the table above with the new tag/commit.
-
-## Our patches
-
-Genlock changes (#42) are normal commits in THIS repo touching `vendor/` files — `git log
--- vendor/` after the two import commits IS the patch series. Keep each patch commit
-focused and prefixed `genlock:` so the #44 update flow can review conflicts patch-by-patch.
-
-Beyond the genlock patches, the fork also carries a CORRECTNESS patch on top of upstream
-DistroAV:
-
-- **#93 NDI source-name use-after-free fix** (`src/ndi-source.cpp`): stock DistroAV
-  `ndi_source_update` (UI / obs-websocket thread) `bfree`s + `bstrdup`s
-  `config.ndi_source_name` on every update while the A/V thread borrows that exact pointer
-  into `recv_desc` → heap corruption when a live source is re-pointed (the strih OBS
-  crash). The patch adds a per-source `pthread_mutex_t config_mutex` (held only around the
-  config-mutation section of `update` and the A/V thread's `reset_ndi_receiver` copy — never
-  the render path, never across a blocking NDI call) plus A/V-thread-owned `bstrdup` copies
-  of the name strings that `recv_desc` binds to. Guarded by
-  `tests/distroav_source_config_lock.rs` so a `git subtree pull` can't silently revert it.
-
-- **#97 per-source genlock preload as a runtime video-delay control**
-  (`libobs/obs-source.c`, `libobs/obs-internal.h`, `libobs/obs.h`, `src/ndi-source.cpp`):
-  promotes the #70 global env-set-at-launch preload into a **per-source, runtime-settable**
-  `uint32_t genlock_preload` field (one preload frame = one frame of genlock-disciplined
-  VIDEO DELAY), exposed via `obs_source_set/get_genlock_preload()` (clamped `[0,128]`,
-  read/written under `async_mutex` — the #93 UAF lesson). `GENLOCK_PRELOAD_MAX` raised
-  28→128 and the async FIFO drop-cap made per-source (`genlock_source_drop_cap()` =
-  `preload+RESERVE` for a genlock source, fixed `MAX_ASYNC_FRAMES` otherwise) so a
-  deliberately-delayed source parks its full buffer without force-draining (memory-safe,
-  #89). DistroAV adds a "Genlock preload (video delay)" int slider (0–128) + a read-only
-  "≈ N ms (@ F fps)" info text recomputed from `obs_get_video_info()`, applied in
-  `ndi_source_update` via the runtime-resolved setter; the audit log gains the ms
-  equivalent. Lets the operator delay the program video ~1 s to match late audio on
-  stream.lan. Guarded by `tests/genlock_preload.rs` (+ the windows-genlock.yml pwsh gate)
-  so a `git subtree pull` can't silently revert it.
-
-- **#102 genlock consume-when-queued (the strih→stream frame-loss fix)**
-  (`libobs/obs-source.c`, `libobs/obs-internal.h`): the #70 consume gate held until
-  `depth > preload` on EVERY tick, so any NDI arrival-jitter dip below the preload reserve
-  REPEATED the last frame and lost one DISTINCT frame; at a deep #97 preload (≈1 s) this was
-  catastrophic — after any drain the FIFO refilled PAST the whole reserve (~30 repeats)
-  before one new frame escaped (11.6 % @ preload=1 → 34.3 % @ preload=30 on the live stream
-  box, underrun-dominated 990 vs 72 overruns). The patch replaces `genlock_should_consume`
-  (`depth>preload` → repeat) with `genlock_decide(depth, preload, filled)` + a per-source
-  one-time startup-fill latch `genlock_filled`: the FIFO BUILDS to the preload delay depth
-  once (the delay), then consumes a distinct frame on EVERY tick a frame is queued, repeating
-  ONLY on a TRUE empty. So a deep preload becomes a CLEAN delay line — it holds the ~1 s delay
-  but never repeats/drops a distinct frame ⇒ ~0 distinct-frame loss at any depth. The latch
-  re-arms on an overrun force-drain (`cache_video`) and on a runtime preload change
-  (`obs_source_set_genlock_preload`), all under `async_mutex` (the #93 lesson). Preserves the
-  #97 per-source drop-cap (with its `MAX_ASYNC_FRAMES` floor for burst tolerance) intact.
-  Guarded by `tests/genlock_preload.rs` (+ the windows-genlock.yml pwsh gate) so a
-  `git subtree pull` can't silently revert it.
-
-- **#111 QR render-time burn filter (per-hop latency probe foundation, Path B)**
-  (`src/ndi-burn-filter.cpp`, `src/burn-payload.hpp`, `src/burn-clock.hpp`,
-  `src/burn-qr.hpp`, `src/qrcodegen/` [Nayuki, MIT], `src/plugin-main.cpp`,
-  `CMakeLists.txt`): a NEW DistroAV effect filter ("DistroAV QR Burn (latency probe)")
-  that burns a per-render QR into the rendered video each frame. The QR carries a payload
-  **byte-identical** to the camera-box probe payload (`src/probe/payload.rs`:
-  `P{run_id}.{frame_id}.{gen_ts_ns}.{crc32}`, CRC-32/ISO-HDLC) so the existing `rqrr`
-  recorded-file decoder (`src/probe/recording.rs`, #106) reads the node's stamp UNCHANGED.
-  `gen_ts_ns` is the boundary-snapped wall-clock (epoch ns — cam2's timebase via
-  `burn_clock::gen_ts_ns`), so #108 (post-event) can subtract `node_stamp − cam2_gen_ts`
-  per hop on one shared clock. NO libobs core change — render flow is
-  texrender → `gs_stage_texture`/map → CPU-draw the QR (qrcodegen EC-High, white quiet
-  zone) → re-upload → `gs_draw_sprite` (the same render→stage path as `ndi-filter.cpp`).
-  Node identity: reserved per-node `run_id` derived from the **host role** (#257 — no env;
-  911002 strih / 911004 stream, outside cam2's range), corner derived from the run_id. **Gated
-  by the parent source's per-source `genlock_burn` bool (#257, default OFF)**: with the bool off
-  the filter is a transparent pass-through, so it is inert on the production install until the burn
-  is toggled ON over OBS WebSocket (no env, no relaunch). Guarded by `tests/burn_payload_parity.rs`
-  (which
-  compiles+runs the C++ encoder via g++ and asserts byte-identity with `Payload::encode`,
-  round-trip through the decoder, and that the rendered QR decodes back via rqrr) + the
-  windows-genlock.yml pwsh #111 gate, so a `git subtree pull` can't silently revert it.
-  Scope: this is the BURN only — decoding the burned stamps + computing per-hop latency is
-  #108 (post-event).
-
-- **#505 Linux GL PBO-orphan fix (root-causes #501's imag-nb multiview CPU stall)**
-  (`libobs-opengl/gl-texture2d.c`): `gs_texture_map()` mapped the persistent, per-texture
-  Pixel Unpack Buffer with a bare `glMapBuffer(GL_PIXEL_UNPACK_BUFFER, GL_WRITE_ONLY)`. That
-  PBO is allocated ONCE per dynamic texture and reused every frame with no
-  re-specification, so the driver must guarantee the GPU has finished consuming the
-  PREVIOUS frame's upload before handing back a CPU-writable pointer — an implicit
-  CPU↔GPU sync/fence. Measured live on imag-nb: a 6-source OBS multiview (each source
-  re-uploads its async texture every render) cost ~24ms/frame with the CPU pinned at 101%
-  of one core and the GPU idle 7-9% — the D3D11/Windows backend never pays this because it
-  maps with `D3D11_MAP_WRITE_DISCARD`, which never blocks (why strih's multiview is
-  11.5ms). Fix: map with `glMapBufferRange(GL_PIXEL_UNPACK_BUFFER, 0, size,
-  GL_MAP_WRITE_BIT | GL_MAP_INVALIDATE_BUFFER_BIT)` instead — the same idiom already used
-  by this file's neighbour `gl-helpers.c`'s `update_buffer()` for vertex/index buffer
-  streaming — plus a shared `pixel_unpack_buffer_size()` helper so the map-time size and
-  the allocation size can't drift apart. `gl-texture3d.c`'s mirrored PBO was NOT patched:
-  this vendored OBS has no `gs_texture_map`/`gs_voltexture_map` path for `GS_TEXTURE_3D`
-  on the GL backend at all, so there is no live instance of the anti-pattern there today.
-  Guarded by `tests/gl_pbo_orphan.rs` (pure vendored-source-text assertions, no probe
-  feature / GPU needed) so a `git subtree pull` can't silently revert it — including a
-  guard that fails loudly if a future change ever adds a 3D map path without the same fix.
-
-### POST-EVENT deploy + enable (#111) — USER-TIMED, do NOT run before the live event
-
-The #111 code ships in the genlock distroav.dll. Deploying it is the **same in-place
-DistroAV artifact swap as the 2026-06-13 / 2026-06-17 genlock upgrades** — user-timed,
-off the live-event window (the user controls when). Steps:
-
-1. **Build:** dispatch `windows-genlock.yml` on the merged `main` commit; download the
-   `obs-genlock-windows-x64` artifact (the #111 pwsh gate proves the burn filter compiled
-   in). `GENLOCK_BUILD_SHA.txt` records the commit.
-2. **Deploy (per box, strih + stream):** back up the current install
-   (`C:\obs-backup\<date>-pre111`), then surgical overwrite-keep-extras of
-   `obs64.exe` + `obs.dll` + first-party `obs-plugins` into `C:\Program Files\obs-studio`
-   and the genlock `distroav.dll` into
-   `C:\ProgramData\obs-studio\plugins\distroav\bin\64bit` (3rd-party plugins preserved).
-   Byte-for-byte diff-verify against the artifact. Graceful OBS shutdown (WebSocket
-   `ExitOBS` / `CloseMainWindow`, never force-kill), relaunch with `cwd = bin\64bit`.
-   `drift-guard --check-pins` must show NO DRIFT.
-3. **PROBE scene + enable (#257 — runtime, no env, no relaunch):** on a DEDICATED probe scene
-   (NOT a production scene) toggle the burn ON by setting the program source's per-source
-   `genlock_burn=true` over OBS WebSocket — `scripts/obs_burn_filter.py add --host <ip> --input
-   "<NDI input>"` (or `scripts/rig-mode.sh test`, which does both boxes). The run_id (911002 strih
-   / 911004 stream) and corner (strih → bottom-LEFT, stream → bottom-RIGHT) are derived from the
-   box's host role automatically; the QR size is canvas-relative auto (no `OBS_BURN_QR_PX`). cam2's
-   dual-QR rides through in the **TOP** band, so all four QRs (cam2 left/right + strih burn + stream
-   burn) sit in the recorded frame WITHOUT overlapping — one stream recording carries every stamp.
-   RECORD the probe scene's program output; #108 decodes the burned + ridden-through stamps and
-   computes per-hop latency. (Layout assumes the production 1920×1080 strih/stream OBS canvas.)
-4. **Disable after the probe run:** toggle `genlock_burn=false` (`scripts/obs_burn_filter.py remove`
-   / `scripts/rig-mode.sh event`) — no relaunch. drift-guard's #246 facet asserts no prod source has
-   genlock_burn=on.
-
-## Build
-
-Local prototyping happens on dev1 (Linux). The production target is a Windows build for
-strih/stream against this exact tree. Build docs land with the first proven build (#41
-acceptance); the OBS auto-update dialog is disabled in our build per #43 so a stock OBS
-can never overwrite a genlocked install.

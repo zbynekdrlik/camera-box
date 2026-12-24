@@ -25,7 +25,8 @@ STRIH_INTERCOM_FILES=(intercom-hub intercom-hub.service intercom.strih-snv.toml 
 # issue 1542: members placed when the release carries them, never required: a hub pin rolled back below
 # v1.9.26 (the first with intercom-tray) must still install the hub. intercom_tray_install
 # (scripts/lib/intercom-tray.sh) refuses a bundle without the tray on its own, verify FAILs that row.
-STRIH_INTERCOM_OPTIONAL_FILES=(intercom-tray)
+# issue 1658: from v1.9.78 on the phones' picture is a program of its own (strih-intercom-vswitcher.sh requires it).
+STRIH_INTERCOM_OPTIONAL_FILES=(intercom-tray intercom-picture intercom-picture.service)
 
 # _strih_intercom_pin_field ROOT KEY -> the value of KEY in ROOT's scripts/intercom-release.pin.
 _strih_intercom_pin_field() {

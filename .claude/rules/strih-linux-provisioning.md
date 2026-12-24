@@ -6,7 +6,6 @@ paths:
   - "scripts/lib/strih-dantesync.sh"
   - "tests/python/test_strih_dantesync_keep_running_1372.py"
   - "scripts/lib/ndi-runtime.sh"
-  - "scripts/genlock-runtime-packages.sh"
   - "systemd/strih-obs.service"
   - "scripts/strih-obs-start.sh"
   - "tests/python/test_strih_obs_shutdown_bound_1512.py"

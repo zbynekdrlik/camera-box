@@ -205,7 +205,21 @@ fetch_bundle_json() {
       return 1
     fi
   fi
+  # issue 1656: an OBS that is switched off (`strih-cutter vswitcher`, dcontroller) leaves old facts behind; they
+  # are nobody's fault, so the pass has nothing to decide about that box.
+  if [[ "$body" =~ \"obs_switch\":\ ?\"off\" ]]; then
+    printf 'fetch_bundle_json: the OBS of %s is switched off -- nothing to judge this pass\n' "$ip" >&2
+    return 1
+  fi
   printf '%s' "$body"
+}
+
+# obs_switched_off HOST -> rc 0 only when the box itself says that its OBS is switched off (:8899/api/status,
+# issue 1561); no answer = rc 1, so a dead box is still judged. For a watchdog that asks OBS and not :8899.
+obs_switched_off() {
+  local doc
+  doc="$(curl -fsS --max-time 5 "http://${1}:8899/api/status" 2>/dev/null)" || return 1
+  [[ "$doc" =~ \"state\":\ ?\"off\" ]]
 }
 
 bundle_json_facet() {

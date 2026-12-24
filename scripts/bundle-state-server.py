@@ -646,6 +646,8 @@ def make_handler(args, state):
                 self.send_response(500)
                 self.end_headers()
                 return
+            if self._switch() is not None and self._switch().state:  # issue 1656: the watchdogs leave an OBS that is off alone
+                payload = dict(payload, obs_switch=self._switch().state)
             log(f"served /bundle-state.json ({len(payload)} key(s), "
                 f"snapshot age {payload.get('snapshot_age_s', '-')} s, fresh={fresh})")
             self._send_json(payload)

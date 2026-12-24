@@ -1,7 +1,6 @@
 ---
 paths:
   - "tests/genlock_n2_grid_parity_1367.rs"
-  - "vendor/obs-studio/libobs/obs-source.c"
   - "scripts/genlock_n2_grid.py"
   - "tests/python/test_genlock_n2_grid_twin_1367.py"
 ---
@@ -196,7 +195,7 @@ release re-latches N) — not a regression: that regime drained deep sources bef
   rounding frame, saturation, age base, the fps_num 0 guard, the arrival rate). Rust mutants of
   `genlock_n2_grid.rs` 10/10 RED on the module + bench + probe tests. The `+ 999999999` round-up of
   the age base is an equivalent mutant today (50 ms × 60 fps is exactly 3 frames).
-- The whole `obs-source.c` `gcc -fsyntax-only` (the `vendored-libobs-change-safety.md` recipe) and
+- The whole `obs-source.c` `gcc -fsyntax-only` (the `obs:.claude/rules/libobs-genlock.md` (obs issue 196) recipe) and
   every std-only reader of it (`genlock_release_cadence`, `genlock_n2_grid_wiring_1367`,
   `genlock_shallow_depth_wiring_1367`, `genlock_audio_timecode_placement_1367`, …).
 - pwsh anchors (until issue 1505 retired them): every `Escape('…')` in both `windows-genlock*.yml` checked against the `\s+`-squished

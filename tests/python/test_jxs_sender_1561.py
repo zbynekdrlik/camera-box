@@ -371,12 +371,12 @@ def _camera_ip(n):
     return r.stdout
 
 
-def test_every_box_ships_the_camera_binding_on_and_the_switch_closes_the_fact_list():
+def test_every_box_ships_the_camera_binding_on_and_the_switch_is_a_required_fact():
     for f in sorted(BOXES.glob("*.env")):
         assert _fact(f.stem, BIND) == "on", f.stem
     r = subprocess.run(["bash", "-c", '. "$1/lib/strih-box-facts.sh"\nstrih_box_fact_keys', "h", str(SCRIPTS)],
                        capture_output=True, text=True, timeout=30)
-    assert r.returncode == 0 and r.stdout.split()[-2] == BIND, r.stdout[-200:]  # -2: issue 1424 appended STRIH_X_OPERATOR_OUTPUT
+    assert r.returncode == 0 and BIND in r.stdout.split(), r.stdout[-200:]
 
 
 @pytest.mark.parametrize("value, ok", [("on", True), ("off", True), ("none", False), ("ON", False), ("1", False),

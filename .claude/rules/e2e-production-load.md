@@ -26,6 +26,10 @@ the intercom preview EITHER on a monitor plugged into his cambox OR on his phone
 | phones | `scripts/e2e-load/phones.sh N`: MJPEG viewers of `http://<strih>:8790/interkom.mjpeg` (640x360 10 fps, ~2.1 Mbit/s each) | the stream box |
 | Štefan | `scripts/e2e-load/shading.sh`: the panel preview loop (`POST /api/preview/viewer` + every camera's `preview.jpg`, ~3/s) + one kelvin re-write of the CURRENT value every ~2 s through `PUT /api/cameras/<id>/params` (a camera on program tally is skipped). The kelvin is read from `state.params.kelvin` of `GET /api/cameras`, where bkshading publishes the relay's last read (no top-level `params`: a fake panel serving one kept every real step skipped, steps=0, until dcontroller#259); every camera that got no step is printed as `shading: no step on CAM: <why>` | the stream box |
 
+- From shading v0.2.58 a repeated kelvin is answered without a write to the camera while its automatic grader runs:
+  a step counted then loads the panel, not the camera.
+- `E2E_LOAD_PHONE_BIN` (scripts/vswitcher-e2e.sh): `intercom-phone` runs in the place of phones.sh, because the hub for
+  vswitcher has no MJPEG.
 - **A camera whose own monitor shows the intercom gets no `ndi-recv-probe`** (issue 1651): NDI receivers of
   two processes on one box share UDP 5960 and only one gets the picture. The start reads `display.state` of
   vcapture's `:8896/video.json` on the box; `receiving` = it is a monitor of the load as it is (state row

@@ -1,8 +1,7 @@
-//! Issue 1487 + 1599: this repo holds two pinned vstack tags and no copy of vstack's code.
+//! Issue 1487 + 1599: this repo pins one vstack tag and holds no copy of vstack's code.
 //!
 //! - `scripts/capture-release.pin`: the release of the capture program and its tools. The tests read
 //!   its source and link its library, so the dev-dependency and the lock must name the same commit.
-//! - `scripts/vstack-release.pin`: the tag the strih OBS build links its JPEG XS archive from.
 
 #[path = "support/vstack.rs"]
 mod vstack;
@@ -10,24 +9,15 @@ mod vstack;
 use std::path::PathBuf;
 
 const CAPTURE_PIN: &str = "scripts/capture-release.pin";
-const FFI_PIN: &str = "scripts/vstack-release.pin";
 
 /// (dependency, pin file, tag key, commit key) of every vstack dependency.
-const DEPS: [(&str, &str, &str, &str); 2] = [
-    (
-        // the package is `vcapture` since vstack v1.9.7 (issue 1599)
-        "vcapture",
-        CAPTURE_PIN,
-        "CAPTURE_RELEASE_TAG",
-        "CAPTURE_RELEASE_COMMIT",
-    ),
-    (
-        "rig-core",
-        FFI_PIN,
-        "VSTACK_RELEASE_TAG",
-        "VSTACK_RELEASE_COMMIT",
-    ),
-];
+const DEPS: [(&str, &str, &str, &str); 1] = [(
+    // the package is `vcapture` since vstack v1.9.7 (issue 1599)
+    "vcapture",
+    CAPTURE_PIN,
+    "CAPTURE_RELEASE_TAG",
+    "CAPTURE_RELEASE_COMMIT",
+)];
 
 fn root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -80,6 +70,8 @@ fn the_capture_code_left_this_repo() {
         "jxs",
         "rig",
         "vendor/svt-jpeg-xs",
+        "vendor/obs-studio",
+        "vendor/obs-vban",
     ] {
         assert!(!root().join(gone).exists(), "{gone} must be gone");
     }
@@ -94,33 +86,6 @@ fn the_capture_code_left_this_repo() {
             assert!(!text.contains(build), "{}: {build:?}", path.display());
         }
     }
-}
-
-/// vstack's root declares no release profile, so without these the archive OBS links would lose the
-/// LTO and strip this repo's own release build gives it.
-#[test]
-fn the_strih_build_links_the_pinned_tag_with_this_repos_release_profile() {
-    let wf = read(".github/workflows/linux-genlock.yml");
-    let at = wf
-        .find("- name: Fetch the pinned vstack source")
-        .expect("the fetch step");
-    let fetch = &wf[at..at + wf[at..].find("- name: Build the jxs-recv-ffi").unwrap()];
-    for needle in [
-        "VSTACK_RELEASE_TAG=//p' scripts/vstack-release.pin",
-        "VSTACK_RELEASE_COMMIT=//p' scripts/vstack-release.pin",
-        "--branch \"$tag\" https://github.com/zbynekdrlik/vstack",
-        "if [ \"$have\" != \"$commit\" ]; then",
-        "; exit 1; fi",
-    ] {
-        assert!(fetch.contains(needle), "the fetch step lacks `{needle}`");
-    }
-    assert!(wf.contains("working-directory: ${{ env.VSTACK_SRC }}"));
-    // vstack's root carries the release profile since v0.1.4; a repeat here could only drift.
-    assert!(!wf.contains("CARGO_PROFILE_RELEASE_"));
-    assert!(wf.contains("cargo rustc --locked --release -p jxs-recv-ffi"));
-    assert!(
-        wf.contains("-DCAMERA_BOX_JXS_FFI_LIB=\"$VSTACK_SRC/target/release/libjxs_recv_ffi.a\"")
-    );
 }
 
 /// pytest reads constants from the pinned source, and that job compiles nothing.

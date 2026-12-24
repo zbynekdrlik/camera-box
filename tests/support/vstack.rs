@@ -1,17 +1,15 @@
-//! The pinned vstack sources, read from cargo's git checkouts (the root Cargo.toml depends on both
-//! tags, so each whole tag is on disk). `tests/python/vstack_src.py` is the same lookup for pytest.
+//! The pinned vstack sources, read from cargo's git checkouts (the root Cargo.toml depends on the
+//! tag, so the whole tag is on disk). `tests/python/vstack_src.py` is the same lookup for pytest.
 //! Use with `#[path = "support/vstack.rs"] mod vstack;`.
 //!
 //! Issue 1599: the deployed capture program is the release `scripts/capture-release.pin` names, so
-//! that is the source a script or a vendored file is held to ([`read`], [`cambox`]). The strih OBS
-//! build links its JPEG XS archive from `scripts/vstack-release.pin` ([`ffi_read`], [`ffi_path`]).
+//! that is the source a script or a vendored file is held to ([`read`], [`cambox`]).
 
 #![allow(dead_code)] // each test binary uses part of this file
 
 use std::path::{Path, PathBuf};
 
 const CAPTURE: (&str, &str) = ("scripts/capture-release.pin", "CAPTURE_RELEASE_COMMIT");
-const FFI: (&str, &str) = ("scripts/vstack-release.pin", "VSTACK_RELEASE_COMMIT");
 
 /// The value of KEY in the pin file FILE of this checkout.
 pub fn pin(file: &str, key: &str) -> String {
@@ -62,16 +60,6 @@ pub fn read(rel: &str) -> String {
 /// The text of a file of the capture program's crate (`cambox/` in vstack), e.g. `src/run.rs`.
 pub fn cambox(rel: &str) -> String {
     read_path(&root(CAPTURE).join("vcapture").join(rel))
-}
-
-/// A path inside the tag the strih OBS build links.
-pub fn ffi_path(rel: &str) -> PathBuf {
-    root(FFI).join(rel)
-}
-
-/// The text of a file inside the tag the strih OBS build links.
-pub fn ffi_read(rel: &str) -> String {
-    read_path(&ffi_path(rel))
 }
 
 fn read_path(p: &Path) -> String {

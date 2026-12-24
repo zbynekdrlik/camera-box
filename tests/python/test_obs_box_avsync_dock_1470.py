@@ -26,7 +26,6 @@ PROVISION = SCRIPTS / "lib" / "strih-provision.sh"
 LIB = SCRIPTS / "lib" / "obs-box-avsync-dock.sh"
 SETUP = SCRIPTS / "setup-strih.sh"
 VERIFY = SCRIPTS / "verify-strih.sh"
-WF = REPO / ".github" / "workflows" / "linux-genlock.yml"
 FIX = Path(__file__).resolve().parent / "fixtures" / "obs_dock_state_1470"
 DOCK = "net.nagater.obs-audio-video-sync-dock..main"
 ME = os.environ.get("USER") or "nobody"
@@ -58,62 +57,12 @@ def _ini(tmp_path, box="stream-pp"):
     return p
 
 
-# --- the CI build ---------------------------------------------------------------------------------
+# --- the layout seed against the real Qt ------------------------------------------------------------
 
-def _strih_job(wf):
-    start = wf.index("  linux-genlock-build-strih:")
-    return wf[start:]
-
-
-def test_the_strih_job_builds_the_dock_after_obs_vban_and_before_staging():
-    job = _strih_job(WF.read_text())
-    at = lambda s: job.index(s)
-    vban = at("      - name: Build obs-vban (issue 1439)")
-    conf = at("      - name: Configure av-sync-dock against the genlocked OBS SDK (issue 1470)")
-    build = at("      - name: Build av-sync-dock (issue 1470)")
-    proof = at("      - name: Prove the A/V-sync dock layout seed against the real Qt (issue 1470)")
-    stage = at("      - name: Stage artifact")
-    assert vban < conf < build < proof < stage
-    step = job[conf:build]
-    assert "working-directory: vendor/av-sync-dock" in step
-    assert '-DCMAKE_PREFIX_PATH="$GITHUB_WORKSPACE/obs-sdk"' in step and "-DQT_VERSION=6" in step
-    assert "cmake --build build_ubuntu --parallel" in job[build:proof]
-    assert "run: bash tests/qt/run_dock_state_restore_1470.sh" in job[proof:stage]
-
-
-def test_the_stage_step_puts_the_dock_and_its_data_next_to_obs_vban():
-    job = _strih_job(WF.read_text())
-    stage = job[job.index("      - name: Stage artifact"):job.index("      - name: Record runtime packages")]
-    find = "dock_so=$(find vendor/av-sync-dock/build_ubuntu -name 'obs-audio-video-sync-dock.so' -not -path '*/CMakeFiles/*' | head -1)"
-    assert find in stage
-    assert 'cp "$dock_so" "$plugin_lib_dir/"' in stage
-    assert stage.index('cp "$vban_so" "$plugin_lib_dir/"') < stage.index('cp "$dock_so" "$plugin_lib_dir/"')
-    assert 'cp -a vendor/av-sync-dock/data/. "$data_root/obs-audio-video-sync-dock/"' in stage
-    assert "nm -D --defined-only \"$dock_so\"" in stage and "obs_module_load" in stage
-    # the stage fails loud on a missing dock: never a bundle silently without it
-    assert 'if [ -z "$dock_so" ]; then echo "ERROR: obs-audio-video-sync-dock.so not found' in stage
-    assert "exit 1" in stage[stage.index('if [ -z "$dock_so" ]'):]
-
-
-def test_the_imag_bundle_and_the_compile_check_do_not_build_the_dock():
-    wf = WF.read_text()
-    before = wf[:wf.index("  linux-genlock-build-strih:")]
-    assert "av-sync-dock" not in before.split("\njobs:\n", 1)[1]
-
-
-def test_a_dock_or_seed_change_reruns_the_linux_build():
-    wf = WF.read_text()
-    paths = wf[wf.index("    paths:\n"):wf.index("\npermissions:")]
-    for p in ("'vendor/av-sync-dock/**'", "'scripts/obs_dock_state.py'", "'tests/qt/**'",
-              "'tests/python/fixtures/obs_dock_state_1470/**'"):
-        assert f"      - {p}\n" in paths, p
-
-
-def test_the_linux_workflow_still_carries_no_pwsh_guard_copy():
-    # The dock's source anchors run in obs (obs:tests/vendored/tests/av_sync_dock_*.rs, issue
-    # 1505); this workflow proves the gcc compile + link, never a copy of the text guards.
-    assert "shell: pwsh" not in WF.read_text()
-    assert not (REPO / "tests" / "av_sync_dock_qr_patch_guard.rs").exists()
+def test_ci_runs_the_layout_seed_against_the_real_qt():
+    ci = (REPO / ".github" / "workflows" / "ci.yml").read_text()
+    job = ci[ci.index("  python-tests:"):ci.index("  python-tests-gate:")]
+    assert "qt6-base-dev" in job and "bash tests/qt/run_dock_state_restore_1470.sh" in job
 
 
 def test_the_qt_runner_fails_loud_without_its_tools_and_proves_four_cases():

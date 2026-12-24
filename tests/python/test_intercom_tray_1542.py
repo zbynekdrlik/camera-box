@@ -106,7 +106,7 @@ def test_the_tray_is_an_optional_bundle_member():
     assert r.returncode == 0, r.stderr
     req, opt = r.stdout.split("--\n")
     assert "intercom-tray" not in req.split() and len(req.split()) == 6
-    assert opt.split() == ["intercom-tray"]
+    assert opt.split() == ["intercom-tray", "intercom-picture", "intercom-picture.service"]   # issue 1658: v1.9.78
 
 
 def test_a_bundle_without_the_tray_still_installs_the_hub(tmp_path):

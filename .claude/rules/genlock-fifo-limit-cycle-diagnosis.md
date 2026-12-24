@@ -1,6 +1,5 @@
 ---
 paths:
-  - "vendor/obs-studio/libobs/obs-source.c"
   - "scripts/av_sync_calibrate.py"
   - "scripts/e2e_measurement_pins.py"
 ---
@@ -71,7 +70,7 @@ committed default-feature conveyor sim (`SimConveyor1049`) used a single 8 ms sk
 limit-cycling at 15-30 ms; the existing probe cadence sims that WOULD have caught it
 (`cadence_survives_deep_arrival_skew` at skew 20, `cadence_releases_every_frame_once_at_grid_aligned_reserve`)
 are probe-gated. An adversarial review + a default-feature replica (per
-`probe-mirror-replica-testing.md`) SWEEPING skew 8/15/20/30/59 ms across reserves 3/8/20/26/36
+`probe-mirror-replica-testing.md` (obs issue 196)) SWEEPING skew 8/15/20/30/59 ms across reserves 3/8/20/26/36
 exposed 19-22 spurious drops. **Rule: any no-limit-cycle test for a genlock target MUST sweep BOTH
 the reserve AND the transport-skew axes — a single skew value is exactly the hole that hides this.**
 The natural-phase no-shed test (`convergence_never_sheds_at_the_natural_steady_phase_1049`) now

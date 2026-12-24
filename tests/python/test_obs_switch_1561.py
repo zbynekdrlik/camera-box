@@ -206,6 +206,21 @@ def _put(url, body, path="/api/state", **headers):
         return e.code, json.loads(raw) if raw else None
 
 
+def test_the_bundle_facts_say_what_obs_is_switched_to(server, monkeypatch):
+    """issue 1656: the dev1 watchdogs read these facts, and an OBS that is off on purpose is no fault."""
+    facts = {"obs_version": "32.2.0"}
+    monkeypatch.setattr(bss, "gather_from_args", lambda args: facts)
+
+    def read():
+        with urllib.request.urlopen(server.url + "/bundle-state.json", timeout=10) as r:
+            return json.loads(r.read())
+    assert read() == {"obs_version": "32.2.0", "obs_switch": "on"}
+    _put(server.url, b'{"state":"off"}')
+    assert read()["obs_switch"] == "off" and facts == {"obs_version": "32.2.0"}
+    server.box.c.status.switch.state = None   # obs-rig does not answer: no word, never a guessed one
+    assert "obs_switch" not in read()
+
+
 def test_a_put_switches_and_answers_the_status(server):
     code, doc = _put(server.url, b'{"state":"off"}', **{"User-Agent": "dcontroller/9", "X-Dcontroller-User": "zbynek"})
     assert code == 202 and (doc["app"], doc["state"], doc["switchable"]) == ("obs", "off", True)

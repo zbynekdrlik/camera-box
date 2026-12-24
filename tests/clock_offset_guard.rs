@@ -16,7 +16,7 @@
 //!
 //! These tests source the REAL script (its `BASH_SOURCE != $0` guard skips the executed flow)
 //! and exercise the pure functions directly, plus run the script end-to-end for the exit-code
-//! contract — the same convention as tests/drift_guard.rs and tests/av_stack_update.rs.
+//! contract — the same convention as tests/drift_guard.rs.
 //!
 //! The status-line fixtures below are the ACTUAL formats captured read-only from live nodes on
 //! 2026-06-15, so the parsers are proven against the real production formats, not a guess:

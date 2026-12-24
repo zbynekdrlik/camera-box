@@ -25,6 +25,8 @@ import sys
 
 import pytest
 
+import obs_src
+
 _ROOT = pathlib.Path(__file__).resolve().parents[2]
 _SCRIPTS = _ROOT / "scripts"
 if str(_SCRIPTS) not in sys.path:
@@ -36,7 +38,7 @@ import vban_leg_fakes_1439 as fk  # noqa: E402
 import bundle_state_gather as bsg  # noqa: E402
 import dante_input_continuity as dic  # noqa: E402
 
-VBAN_C = _ROOT / "vendor/obs-vban/src/vban-source.c"
+VBAN_C = obs_src.path("vendor/obs-vban/src/vban-source.c")
 REAL_LOG = _ROOT / "tests/fixtures/program_audio_continuity_1439/stream-snv-2026-10-23-from-41400.txt"
 
 

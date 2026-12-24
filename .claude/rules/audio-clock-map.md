@@ -4,7 +4,6 @@ paths:
   - "scripts/lib/strih-dante-leg.sh"
   - "scripts/lib/strih-intercom-release.sh"
   - "scripts/intercom-release.pin"
-  - "vendor/obs-vban/**"
 ---
 
 # The audio clock-domain + latency map (issue 1461)

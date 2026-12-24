@@ -56,3 +56,12 @@ def test_an_unknown_mixer_state_says_so():
                                         (_guard("MEASUREMENT"), None), (_guard("UNKNOWN", reason="no audio"), _inv())])
 def test_a_missing_reading_is_never_clean(guard, inv):
     assert t.judge(guard, inv)[0] == 2
+
+
+def test_it_reads_the_guard_where_it_runs_the_stream_box(monkeypatch):
+    # the sampler runs on stream-snv since issue 1637; strih-snv only forwarded the port for a while
+    read = []
+    monkeypatch.setattr(t, "_sampler", read.append)
+    monkeypatch.setattr(t, "_inventory", lambda host: None)
+    t.main([])
+    assert read == ["http://%s:8891/program-audio.json" % t.obs_fleet_table.fleet_host("stream-snv")]

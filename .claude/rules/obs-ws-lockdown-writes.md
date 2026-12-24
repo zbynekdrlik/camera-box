@@ -6,7 +6,6 @@ paths:
   - "scripts/set-ndi-mapping.py"
   - "scripts/apply_latency_pins.py"
   - "scripts/glk_wire.py"
-  - "vendor/distroav/src/ndi-source.cpp"
 ---
 
 # OBS-WS writes to a genlocked NDI input: the lockdown rewrites them, and the read-back lies (issue 1242)

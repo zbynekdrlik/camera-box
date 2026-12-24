@@ -388,6 +388,8 @@ IMAG_OFFLINE_ACK_REASON="$(cambox_offline_ack_reason "imag")"
 # issue 1439: the BLOCKING program-audio continuity gate (a lost or concealed slot in the window = RED).
 # shellcheck source=scripts/lib/program-audio-continuity.sh
 . "$HERE/lib/program-audio-continuity.sh"
+# shellcheck source=scripts/lib/program-audio-tones.sh
+. "$HERE/lib/program-audio-tones.sh"
 # shellcheck source=scripts/lib/av-dock-compare.sh
 . "$HERE/lib/av-dock-compare.sh"
 # issue 1404: the BLOCKING YouTube end point (restreamer's delivery to e2e rtmp, the VOD verdict).
@@ -745,6 +747,9 @@ OUTDIR="${OUTDIR:-/tmp/recording-e2e-${RUN_ID}}"
 mkdir -p "$OUTDIR"
 stale_dante_artifact_warn "$OUTDIR"
 e2e_rundir_retention "$(dirname "$OUTDIR")" "$OUTDIR"
+# issue 1656: no OBS on the strih, vswitcher cuts there: its own release test takes this run over
+# shellcheck source=scripts/lib/vswitcher-chosen.sh
+. "$HERE/lib/vswitcher-chosen.sh"; vswitcher_e2e_take_over "$HERE" "$STRIH" "$STRIH_USER" "$STRIH_PW"
 # #359: wall-clock run start. The painter ground-truth CSV (gen_ts_ns = CLOCK_REALTIME epoch
 # ns under --wall-clock) is freshness-gated against this — a stale CSV whose first gen_ts is
 # hours off (run 354002 was 14.9h off) is REJECTED before it can corrupt the verdict.
@@ -2085,6 +2090,7 @@ cleanup() {
       && echo "    [cleanup] imag: StopRecord ok" \
       || echo "    WARNING #649: imag StopRecord failed/timed out in cleanup — recording may still be ON; check GetRecordStatus and stop it manually" >&2
   fi
+  if [ "${PROGRAM_AUDIO_TONES_ASKED:-0}" = 1 ]; then program_audio_tones_off "$PAINTER_IP" "${OUTDIR:-}"; fi   # issue 1659
   # issue 1404: a live YouTube broadcast is stopped (StopStream + the restreamer session) in the background.
   youtube_leg_cleanup_stop "$HERE" "$STREAM" "$STREAM_USER" "$STREAM_PW" "$OUTDIR"
   # issue 1485: an abort before [7/8] never reached the normal-path disarm; the background watch loop
@@ -4638,6 +4644,9 @@ fi
 # Placed here so the delta spans EXACTLY the recording window -- the [4i/8align] + [4j/8settle]
 # transients are already over (design Prístup 3 rejection).
 e2e_production_load_start "$OUTDIR" "$STRIH" "$STREAM" "$PROBE_BIN_DIR" "$((DURATION + 900))" || exit 1   # issue 1569: the event load
+PROGRAM_AUDIO_TONES_ASKED=1
+program_audio_tones_on "$PAINTER_IP" "$((DURATION + 900))"   # issue 1659: only while the test records (owner 23.12.2026)
+dante_loss_mark "$HERE" "$OUTDIR" before   # issue 1659: lost blocks on mbc + FOH
 genlock_audit_snapshot_capture before "$OUTDIR/genlock-audit-before-${RUN_ID}.txt" || true
 program_audio_continuity_mark start "$OUTDIR" "$STREAM" || true   # issue 1439: program-audio window START (stream OBS log line count)
 jxs_link_continuity_mark start "$OUTDIR" "$STRIH" "$STREAM" || true   # issue 1387: JPEG XS link window START (byte marks)
@@ -4890,6 +4899,8 @@ fi
 # #705: snapshot the recording window's END epoch — pairs with CAPTURE_RATE_WINDOW_START_EPOCH
 # ([5/8] above) to bound the mid-recording capture-rate check immediately below.
 CAPTURE_RATE_WINDOW_END_EPOCH="$(date +%s)"
+program_audio_tones_off "$PAINTER_IP" "$OUTDIR"; PROGRAM_AUDIO_TONES_ASKED=0   # issue 1659
+dante_loss_mark "$HERE" "$OUTDIR" after
 echo "    strih host file:  ${STRIH_HOST_PATH:-<unknown>}"
 echo "    stream host file: ${STREAM_HOST_PATH:-<unknown>}"
 echo "    imag host file:   ${IMAG_HOST_PATH:-<unknown>}  (#462 — stays ON imag, decoded in place below)"
@@ -5771,6 +5782,8 @@ continuing WITHOUT the imag partial; the merge below will omit --merge-partials 
     fi
     # issue 1439: a program-audio loss (concealed included) or an unprovable window is a blocking FAIL.
     if ! program_audio_continuity_gate "$HERE" "$STREAM" "$OUTDIR" "$REPORT_JSON"; then [ "$GATE" -ne 0 ] || GATE=1; fi
+    # issue 1659: every sample of that sound, by cam2's quiet tones in the stream's recording
+    if ! program_audio_tones_gate "$HERE" "$STREAM" "${STREAM_HOST_PATH:-}" "$OUTDIR" "$REPORT_JSON"; then [ "$GATE" -ne 0 ] || GATE=1; fi
     # issue 1553: the recording's A/V value and the stream dock's must agree (the log copy of the line above).
     if ! av_dock_compare_gate "$HERE" "$OUTDIR" "$REPORT_JSON"; then [ "$GATE" -ne 0 ] || GATE=1; fi
     # issue 1387: a JPEG XS link loss (a concealed slice included) or an unprovable window is a blocking FAIL.
@@ -6064,6 +6077,8 @@ fi
 
 # issue 1439: the program-audio continuity gate, the LEGACY decode path's twin of the execute branch's.
 if ! program_audio_continuity_gate "$HERE" "$STREAM" "$OUTDIR" "$REPORT_JSON"; then [ "$GATE" -ne 0 ] || GATE=1; fi
+# issue 1659: every sample of that sound, by cam2's quiet tones in the stream's recording
+if ! program_audio_tones_gate "$HERE" "$STREAM" "${STREAM_HOST_PATH:-}" "$OUTDIR" "$REPORT_JSON"; then [ "$GATE" -ne 0 ] || GATE=1; fi
 # issue 1553: the A/V value against the stream dock's, the legacy path's twin of the execute branch's.
 if ! av_dock_compare_gate "$HERE" "$OUTDIR" "$REPORT_JSON"; then [ "$GATE" -ne 0 ] || GATE=1; fi
 # issue 1404: the YouTube end point, the legacy path's twin of the execute branch's.
