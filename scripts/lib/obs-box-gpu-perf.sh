@@ -85,7 +85,8 @@ obs_box_gpu_perf_boot_text() {
 # Run at boot by ${OBS_BOX_GPU_PERF_SERVICE}.service: keep the NVIDIA GPU able to reach P0 under OBS load.
 #  1. persistence mode on, so the settings below outlive a moment with no GPU client;
 #  2. nvidia-smi -cc 1 (CUDA clocks OVERRIDE, against the CUDA / NVENC P2 hold; a refusal is a WARN);
-#  3. every dGPU firmware limit named below at its own max_value (asus-armoury; absent = nothing to do).
+#  3. a lower bound for the graphics clock (nvidia-smi -lgc; a refusal is a WARN);
+#  4. every dGPU firmware limit named below at its own max_value (asus-armoury; absent = nothing to do).
 # rc 1 = a step failed (the unit restarts); rc 2 = a firmware write did not take (never retried).
 set -euo pipefail
 sys="\${OBS_BOX_GPU_PERF_SYS:-/sys}"
@@ -105,6 +106,16 @@ if cc="\$(nvidia-smi -cc 1 2>&1)"; then
   echo "${OBS_BOX_GPU_PERF_SERVICE}: persistence mode on, CUDA clocks override on"
 else
   echo "${OBS_BOX_GPU_PERF_SERVICE}: WARN nvidia-smi -cc 1 (CUDA clocks override) refused: \${cc} -- persistence mode on, firmware limits still applied" >&2
+fi
+# The driver lowers the graphics clock by the load, below what the release gate asks for (issue 1665): a lower bound
+# of two thirds of the card's own maximum. A card that refuses it is a WARN, as with -cc.
+max_gr="\$(nvidia-smi --query-gpu=clocks.max.gr --format=csv,noheader,nounits 2>&1)" || true
+if ! [[ "\$max_gr" =~ ^[0123456789]+\$ ]]; then
+  echo "${OBS_BOX_GPU_PERF_SERVICE}: WARN the graphics clock has no lower bound: its maximum reads '\${max_gr}'" >&2
+elif lgc="\$(nvidia-smi -lgc "\$((max_gr * 2 / 3)),\${max_gr}" 2>&1)"; then
+  echo "${OBS_BOX_GPU_PERF_SERVICE}: graphics clock from \$((max_gr * 2 / 3)) to \${max_gr} MHz"
+else
+  echo "${OBS_BOX_GPU_PERF_SERVICE}: WARN the graphics clock has no lower bound: \${lgc}" >&2
 fi
 for name in ${OBS_BOX_GPU_FW_ATTRS}; do
   for d in "\$sys"/class/firmware-attributes/*/attributes/"\$name"; do
