@@ -14,6 +14,8 @@ import pathlib
 import re
 import subprocess
 
+import pytest
+
 REPO = pathlib.Path(__file__).resolve().parents[2]
 SCRIPTS = REPO / "scripts"
 BASELINE = SCRIPTS / "lib" / "obs-box-baseline.sh"
