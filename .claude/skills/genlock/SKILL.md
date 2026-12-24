@@ -762,7 +762,7 @@ full-path-e2e run always saw both boxes UNKNOWN (exit 11) and refused. Fixed by 
   `scripts/lib/bundle-state-files.txt` (issue 1386: the server, its `bundle_state_*` modules
   and `obs_phase2.py`; the server imports all of them, so a partial copy serves no `:8899`) — plus
   `run-bundle-state-server.ps1` and `obs-ws-password.txt`, launched by a
-  Scheduled Task `BundleStateServer` (ONSTART trigger, InteractiveToken as `newlevel` — mirrors the
+  Scheduled Task `BundleStateServer` (LOGON trigger: an InteractiveToken task never starts at boot; InteractiveToken as `newlevel` — mirrors the
   existing `StartOBS` task). **Both boxes have internet (GitHub) reachability** — deploy/redeploy by
   having the box itself `Invoke-WebRequest` the raw file at a pinned commit SHA
   (`https://raw.githubusercontent.com/zbynekdrlik/camera-box/<sha>/scripts/<file>`: first

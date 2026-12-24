@@ -318,8 +318,8 @@ it's mid-correction rather than genuinely stuck DEGRADED.
 ## The strih/stream `:8899` `BundleStateServer` scheduled task has NO restart-on-failure by default (found 2026-07-10)
 
 `version-integrity-gate` (drift-guard's live stack-state check) reads each Windows box's
-`http://<box>:8899/bundle-state.json`, served by the `BundleStateServer` Scheduled Task (`ONSTART`
-trigger, `run-bundle-state-server.ps1` — see `scripts/bundle-state-server.py`/
+`http://<box>:8899/bundle-state.json`, served by the `BundleStateServer` Scheduled Task (a LOGON
+trigger: it runs as the logged-in user, so a boot trigger never fires, resolume-snv 24.12.2026; `run-bundle-state-server.ps1` — see `scripts/bundle-state-server.py`/
 `bundle_state_gather.py`, #650). This task's default `Settings` ship with **`RestartCount=0`** — if
 the underlying `python.exe` process ever crashes/is killed, the task just sits `Ready` (not
 `Running`) FOREVER until the next reboot, and every subsequent `recording-e2e.sh` preflight reports
