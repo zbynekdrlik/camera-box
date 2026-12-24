@@ -32,7 +32,7 @@ python3 -m pytest tests/python/<file>
 
 ## Rules for every ticket
 
-- The version is a clean `X.Y.Z` in the root `Cargo.toml`, one patch above `main`; every merge to `main` becomes a release → `release-versions.md`
+- The version is a clean `X.Y.Z` in the root `Cargo.toml`, above `main`: a fix raises the last number, a new function the middle one, a big rebuild the first; every merge to `main` becomes a release → `release-versions.md`
 - `fix: #N` or `close #N` in any commit, title or text closes issue N at the merge, even with "not" before it; write `fix(#N):` or `issue N`, and never the bare number of another ticket → `commit-message-gotchas.md`
 - A message with a backtick, `$` or `%` goes through a quoted heredoc (`<<'EOF'`), never a double-quoted `-m` → `commit-message-gotchas.md`
 - The checkout on dev1 is shared: commit named paths, never `git add -A`; branch a worktree from `origin/dev` → `shared-checkout-worktrees.md`
