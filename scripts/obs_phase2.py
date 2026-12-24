@@ -2588,6 +2588,22 @@ def _query_box_status(host, password):
     raise last_exc
 
 
+def _vswitcher_state(host):
+    """issue 1656: vswitcher's own page on a strih; it answers 503 while OBS cuts."""
+    import urllib.request
+    with urllib.request.urlopen(f"http://{host}:8780/api/v1/state", timeout=5) as r:
+        return json.load(r)
+
+
+def _vswitcher_recording(host):
+    """True or False = vswitcher cuts there and records or not; None = it does not say so."""
+    try:
+        active = _vswitcher_state(host)["recording"]["active"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    return active if isinstance(active, bool) else None
+
+
 def _fleet_default_host(name):
     """issue 1584: the address of fleet box NAME from the ONE fleet list (scripts/lib/obs-fleet.sh,
     read by scripts/obs_fleet_table.py next to this script), never a literal here. Imported lazily:
@@ -2625,7 +2641,7 @@ def rig_busy_check(a):
       - busy=false, reasons=[]     -> rig fully idle on both boxes, safe to proceed. Exit 0.
       - busy=true,  reasons=[...]  -> at least one box is streaming and/or recording; the caller must
                                       NOT run the E2E now (exit 0 — the caller decides retry/backoff).
-      - WS unreachable on EITHER box -> never silently reported as busy=false (a rig we can't
+      - WS unreachable on EITHER box (and no vswitcher that answers on the strih, issue 1656) -> never silently reported as busy=false (a rig we can't
                                          observe must FAIL CLOSED). Exit 3.
 
     #649 item 3: when busy, ``diagnostics`` carries per-box streaming/recording booleans + the
@@ -2642,6 +2658,13 @@ def rig_busy_check(a):
         except Exception as e:
             # Every attempt (1 + RIG_BUSY_QUERY_RETRIES retries, #651) failed — a GENUINE
             # persistent outage, not a transient blip. Fail CLOSED (exit 3), never busy=false.
+            # issue 1656: unless it is a strih where vswitcher cuts: there is no OBS then, and vswitcher says
+            # whether it records. Not in `diagnostics`: StopRecord, the cure for our stray one, is OBS's.
+            vsw = _vswitcher_recording(host) if label == "strih" else None
+            if vsw is not None:
+                if vsw:
+                    reasons.append("strih is recording (vswitcher)")
+                continue
             errors.append(f"{label} ({host}) unreachable: {e}")
             continue
         stream_active = bool(stream_status.get("outputActive"))
