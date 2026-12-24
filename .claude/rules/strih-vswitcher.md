@@ -47,3 +47,7 @@ installs, verify-strih item 51 grades, nothing is enabled or started.
   OBS's websocket. Same painter, decoder, limits and sound checks; it changes the strih over and back by itself. Not in
   CI yet. Its phones are `intercom-phone` on stream-snv (the hub has no MJPEG with vswitcher). After each change over (both ways) stream-snv's
   hidden source `Zaloha kamera` may hang on the wrong NDI port until vswitcher keeps the port order (0.12.5).
+- **NDI in vswitcher comes through our own library** (issue 1669, vswitcher 1.1.0): `VSWITCHER_NDI=nstack` in `engine.env`,
+  the private `/usr/lib/nstack/libnstack.so` put on the box by hand, and `ndi.adapters.allowed = [STRIH_IP]` in both
+  NDI configs. OBS reads the user's one too, from its next start. The way back: take the line out, restart
+  `vswitcher.target`. What vswitcher sends still goes through `/usr/lib/ndi`.

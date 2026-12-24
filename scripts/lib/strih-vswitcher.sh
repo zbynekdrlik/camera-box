@@ -33,6 +33,7 @@ VSWITCHER_OBS_RIG=/opt/obs-genlock/bin/obs-rig
 VSWITCHER_UNITS=(vswitcher-engine.service vswitcher-media.service vswitcher-output@.service
   vswitcher-pages.service vswitcher-server.service vswitcher-tray.service vswitcher-view.service vswitcher.target)
 # they run always, whichever program cuts
+VSWITCHER_NSTACK_LIB=/usr/lib/nstack/libnstack.so   # issue 1669: private, never in this public repository
 VSWITCHER_ALWAYS=(vswitcher-server.service vswitcher-tray.service)
 
 # strih_vswitcher_host -> the fact: the page's name, or none.
@@ -97,7 +98,40 @@ strih_vswitcher_engine_env() {
     "OPTIONS=${opts} --program ${target} --share-group ${VSWITCHER_SHARE_GROUP}" \
     "# pictures the program waits, so that it leaves as late as from OBS (0.12.3 was ~86 ms early in the full test)." \
     "# A line of its own: a version before 0.12.5 overlooks it and does not start with an option it does not know." \
-    "VSWITCHER_PROGRAM_WAITS=2"
+    "VSWITCHER_PROGRAM_WAITS=2" \
+    "# NDI is received with our own library (issue 1669); after a start it did not survive, vswitcher takes libndi." \
+    "VSWITCHER_NDI=nstack"
+}
+
+# strih_vswitcher_ndi_files HOME -> the two NDI configs of a strih (setup-strih step 4b writes the sender list there).
+strih_vswitcher_ndi_files() { printf '%s\n' "${1:?home required}/.ndi/ndi-config.v1.json" "${STRIH_VSWITCHER_ROOT:-}/etc/ndi/ndi-config.v1.json"; }
+
+# _strih_vswitcher_ndi_adapters check|write FILE IP -> ndi.adapters.allowed is [IP], so that NDI leaves the network of
+# Dante alone (issue 1669). write keeps every other key, the owner and the mode, and a right file is not touched.
+_strih_vswitcher_ndi_adapters() {
+  python3 -I - "$@" <<'PY'
+import json, os, shutil, sys
+mode, path, ip = sys.argv[1:]
+try:
+    with open(path, encoding="utf-8-sig") as f:
+        doc = json.load(f)
+    adapters = doc["ndi"].setdefault("adapters", {})
+    if adapters.get("allowed") == [ip]:
+        sys.exit(0)
+    if mode == "check":
+        sys.exit(1)
+    adapters["allowed"] = [ip]
+    new = path + ".new"
+    with open(new, "w", encoding="utf-8") as f:
+        f.write(json.dumps(doc, indent=2) + "\n")
+    shutil.copymode(path, new)
+    st = os.stat(path)
+    os.chown(new, st.st_uid, st.st_gid)
+    os.replace(new, path)
+    print("  %s: NDI uses only %s" % (path, ip))
+except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
+    sys.exit("vswitcher: %s: %r (issue 1669)" % (path, e))
+PY
 }
 
 # strih_vswitcher_dante -> `NAME SLOT` of the box's one `*-vswitcher` Dante device. vswitcher takes only the
@@ -195,12 +229,12 @@ _strih_vswitcher_prune() {
 # running parts keep what they started with until somebody restarts them.
 strih_vswitcher_install() {
   local root="${1:?tree required}" home="${2:?home required}" user="${3:?user required}"
-  local host tag archive group lib before units conf u t fs="${STRIH_VSWITCHER_ROOT:-}"
+  local host tag archive group lib before units conf u t ip fs="${STRIH_VSWITCHER_ROOT:-}"
   host="$(strih_vswitcher_host)" || return 1
   [ "$host" != none ] || { echo "  no vswitcher on this box (STRIH_VSWITCHER_HOST none)"; return 0; }
   # every text is rendered once before anything is written
   for t in engine_env media_env; do "strih_vswitcher_$t" "$home" >/dev/null || return 1; done
-  strih_vswitcher_tray_env >/dev/null && strih_vswitcher_dropin_text "" >/dev/null || return 1
+  strih_vswitcher_tray_env >/dev/null && strih_vswitcher_dropin_text "" >/dev/null && ip="$(strih_box_fact STRIH_IP)" || return 1
   tag="$(vswitcher_pin_tag "$root")" && archive="$(vswitcher_release_fetch "$root")" && group="$(id -gn "$user")" || return 1
   lib="$home/.local/lib" units="$home/.config/systemd/user" conf="$home/.config/vswitcher"
   install -d -o "$user" -g "$group" "$home/.local" "$lib" "$home/.local/state" "$home/.local/state/vswitcher" \
@@ -221,6 +255,9 @@ strih_vswitcher_install() {
   obs_box_write_if_changed_rendered "$conf/engine.env" 0644 "$user:$group" vswitcher strih_vswitcher_engine_env "$home" || return 1
   obs_box_write_if_changed_rendered "$conf/media.env" 0644 "$user:$group" vswitcher strih_vswitcher_media_env "$home" || return 1
   obs_box_write_if_changed_rendered "$conf/tray.env" 0644 "$user:$group" vswitcher strih_vswitcher_tray_env || return 1
+  while IFS= read -r t; do _strih_vswitcher_ndi_adapters write "$t" "$ip" || return 1; done < <(strih_vswitcher_ndi_files "$home")
+  [ -f "$fs$VSWITCHER_NSTACK_LIB" ] \
+    || echo "  WARN: ${VSWITCHER_NSTACK_LIB} is not here, vswitcher receives NDI with libndi -- it is private, put it there by hand (issue 1669)"
   install -d "$fs/etc/tmpfiles.d" || return 1
   obs_box_write_if_changed_rendered "$fs/etc/tmpfiles.d/vswitcher-share.conf" 0644 "$(id -un):$(id -gn)" vswitcher \
     strih_vswitcher_tmpfiles_text "$user" || return 1
@@ -270,6 +307,13 @@ strih_vswitcher_grade_rows() {
   cmp -s "$fs/usr/local/bin/strih-cutter" "${root%/}/scripts/strih-cutter.sh" || bad="$bad strih-cutter"
   if [ -z "$bad" ]; then echo "OK|(vswitcher-config) the units, their drop-ins, strih-cutter and the three .env files are as the facts say"
   else echo "FAIL|(vswitcher-config) not as the facts say:${bad} -- re-run setup-strih.sh step 16o"; fi
+  bad=""; t="$(strih_box_fact STRIH_IP 2>/dev/null)" || t=unreadable
+  while IFS= read -r f; do
+    _strih_vswitcher_ndi_adapters check "$f" "$t" 2>/dev/null || bad="$bad $f does not name ${t} as its only network;"
+  done < <(strih_vswitcher_ndi_files "$home")
+  [ -f "$fs$VSWITCHER_NSTACK_LIB" ] || bad="$bad ${VSWITCHER_NSTACK_LIB} is not here (private, by hand);"
+  if [ -z "$bad" ]; then echo "OK|(vswitcher-ndi) our own library is here and NDI uses only ${t}"
+  else echo "FAIL|(vswitcher-ndi)${bad} issue 1669"; fi
   got="$(stat -c '%U:%G %a' "$fs/run/vstack/share" 2>/dev/null || true)"
   if [ "$got" = "${user}:${VSWITCHER_SHARE_GROUP} 750" ]; then echo "OK|(vswitcher-share) /run/vstack/share is ${got}"
   else echo "FAIL|(vswitcher-share) /run/vstack/share is '${got:-absent}', wanted ${user}:${VSWITCHER_SHARE_GROUP} 750 -- systemd-tmpfiles --create"; fi

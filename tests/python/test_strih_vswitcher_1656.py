@@ -30,6 +30,11 @@ class Box:
         self.tmp, self.home, self.root = tmp, tmp / "home", tmp / "fs"
         (self.home / ".camera-box").mkdir(parents=True)
         self.root.mkdir()
+        for d in (self.home / ".ndi", self.root / "etc/ndi"):   # as setup-strih step 4b leaves them
+            d.mkdir(parents=True)
+            (d / "ndi-config.v1.json").write_text('{"ndi": {"networks": {"ips": "10.77.9.22,10.77.9.24"}}}\n')
+        (self.root / "usr/lib/nstack").mkdir(parents=True)
+        (self.root / "usr/lib/nstack/libnstack.so").write_text("nstack")
         self.output({"connector": "HDMI-0", "view": "program"})
         self.fake = tmp / "bin"
         self.fake.mkdir()
@@ -112,6 +117,28 @@ def test_the_box_facts_become_the_options_of_the_engine_and_of_the_recordings(bo
                                ' --dante-left "PA 0DB L" --dante-right "PA 0DB R"'
                                " --dante-state %s/.local/state/vswitcher/dante.json" % box.home]
     assert _options(box.read(".config/vswitcher/tray.env")) == ["OPTIONS=--url https://vswitchersnv.newlevel.media"]
+
+
+def test_ndi_is_received_with_our_library_over_the_one_network(box):
+    """issue 1669: both NDI configs name the network, their sender lists stay, and the grade sees each part missing."""
+    assert box.install().returncode == 0
+    assert "\nVSWITCHER_NDI=nstack\n" in box.read(".config/vswitcher/engine.env")
+    files = [box.home / ".ndi/ndi-config.v1.json", box.root / "etc/ndi/ndi-config.v1.json"]
+    for f in files:
+        assert json.loads(f.read_text()) == {"ndi": {"networks": {"ips": "10.77.9.22,10.77.9.24"},
+                                                     "adapters": {"allowed": ["10.77.9.22"]}}}
+    row = "(vswitcher-ndi) our own library is here and NDI uses only 10.77.9.22"
+    assert box.rows()[row] == "OK"
+    lib = box.root / "usr/lib/nstack/libnstack.so"
+    for f in (*files, lib):
+        kept = f.read_text()
+        f.unlink()
+        bad = [t for t, v in box.rows().items() if t.startswith("(vswitcher-ndi)") and v == "FAIL"]
+        assert len(bad) == 1 and f.name in bad[0], bad
+        f.write_text(kept)
+    lib.unlink()
+    r = box.install()
+    assert r.returncode == 0 and "WARN: /usr/lib/nstack/libnstack.so is not here" in r.stdout
 
 
 def test_it_gets_the_cores_of_obs_and_the_shared_folder(box):
