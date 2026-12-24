@@ -558,6 +558,30 @@ def test_the_tone_line_is_narrow_noise_with_the_bed_stays_foreign():
     assert pa.classify(rms2, outside2, CHAIN_OK) == "FOREIGN"
 
 
+def _load_stereo(path):
+    raw = subprocess.run(["ffmpeg", "-v", "error", "-i", str(path), "-ac", "2", "-f", "f32le", "-"],
+                         capture_output=True, check=True).stdout
+    return np.frombuffer(raw, np.float32).reshape(-1, 2).astype(np.float64)
+
+
+def test_the_two_quiet_tones_of_the_release_test_are_measurement_and_hide_nothing():
+    """Issue 1659: 6 s of a real stream recording of 24.12.2026 with the marker and the tones of
+    program_audio_tones.py. The limiter on the way ducks the tones at every marker, so they are wider than a
+    line. The guard read 48 % outside the band and stopped the release test that plays them."""
+    import program_audio_tones
+
+    windows = _windows(_load_stereo(_ROOT / "tests" / "fixtures" / "program_audio_1404" / "tones-stream-20261224.flac"), SR)
+    assert len(windows) == 3
+    rng = np.random.default_rng(1659)
+    for w in windows:
+        rms, outside = pa.analyse(w, SR)
+        assert pa.classify(rms, outside, CHAIN_OK) == "MEASUREMENT", (rms, outside)
+        assert outside < 20.0
+        foreign = w + _scale_to_dbfs(_pink(len(w), rng), rms)[:, None]
+        assert pa.classify(*pa.analyse(foreign, SR), CHAIN_OK) == "FOREIGN"
+    assert pa.TEST_TONES_HZ == program_audio_tones.TONES_HZ
+
+
 def test_a_nan_sample_is_unknown_never_silent():
     x = _scale_to_dbfs(np.random.default_rng(5).standard_normal(2 * SR), -15.0)
     x[1000] = np.nan
