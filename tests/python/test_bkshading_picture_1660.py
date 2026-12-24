@@ -6,6 +6,7 @@ import hashlib
 import os
 import subprocess
 import tarfile
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -19,6 +20,9 @@ class Box:
     def __init__(self, tmp):
         self.tmp, self.root, self.tree = tmp, tmp / "fs", tmp / "tree"
         (self.root / "etc/systemd/system").mkdir(parents=True)
+        self.config = self.root / "etc/bkshading/bkshading.toml"
+        self.config.parent.mkdir()
+        self.config.write_text('bind = "0.0.0.0:8770"\n\n[tally]\nurl = "http://127.0.0.1:9240/state"\n')
         (self.tree / "scripts").mkdir(parents=True)
         self.fake = tmp / "bin"
         self.fake.mkdir()
@@ -37,9 +41,9 @@ class Box:
         self.tool("id", 'case "$*" in "-nG "*) echo "desk video %s" ;; *) exec /usr/bin/id "$@" ;; esac' % groups)
         self.tool("getent", '[ -n "%s" ]' % groups)
 
-    def service(self, ver):
+    def service(self, ver, check=0):
         self.svc = self.tmp / "bkshading"
-        self.svc.write_text("#!/bin/sh\necho 'bkshading %s'\n" % ver)
+        self.svc.write_text("#!/bin/sh\ncase \"$*\" in *--check-config*) exit %d ;; esac\necho 'bkshading %s'\n" % (check, ver))
         self.svc.chmod(0o755)
 
     def release(self, ver, asset=True):
@@ -120,6 +124,36 @@ def test_a_service_ahead_of_the_pin_keeps_the_program_shading_brought(box):
     r = box.install()
     assert r.returncode == 0 and "0.9.7" in (box.root / BIN).read_text()
     assert box.row().startswith("OK|")
+
+
+def test_the_service_is_told_once_where_vswitcher_answers(box):
+    before = tomllib.loads(box.config.read_text())
+    assert box.install().returncode == 0
+    cfg = tomllib.loads(box.config.read_text())
+    assert cfg.pop("vswitcher") == {"address": "http://127.0.0.1:8780"} and cfg == before
+    text = box.config.read_text()
+    box.install()
+    assert box.config.read_text() == text
+
+
+def test_a_vswitcher_table_somebody_set_is_left_as_it_is(box):
+    box.config.write_text('[vswitcher]\naddress = "http://10.0.0.9:8780"\n')
+    assert box.install().returncode == 0
+    assert box.config.read_text() == '[vswitcher]\naddress = "http://10.0.0.9:8780"\n'
+
+
+def test_a_config_the_service_refuses_is_not_kept(box):
+    box.service("0.9.5", check=1)
+    before = box.config.read_text()
+    r = box.install()
+    assert r.returncode == 1 and "bkshading.toml" in r.stderr and box.config.read_text() == before
+
+
+def test_a_service_that_does_not_know_vswitcher_fails_the_check(box):
+    box.install()
+    box.config.write_text('bind = "0.0.0.0:8770"\n')
+    row = box.row()
+    assert row.startswith("FAIL|") and "[vswitcher]" in row
 
 
 def test_two_versions_side_by_side_fail_the_check(box):
