@@ -102,6 +102,7 @@ def _options(text):
 def test_the_box_facts_become_the_options_of_the_engine_and_of_the_recordings(box):
     r = box.install()
     assert r.returncode == 0, r.stderr
+    assert "\nVSWITCHER_PROGRAM_WAITS=2\n" in box.read(".config/vswitcher/engine.env")
     assert _options(box.read(".config/vswitcher/engine.env")) == [
         "OPTIONS=--box strih-snv --camera cam2=0.0.0.0:7002 --camera cam3=0.0.0.0:7003 --camera cam5=0.0.0.0:7000"
         " --output HDMI-0=program --program stream-snv.lan:7100 --share-group video"]

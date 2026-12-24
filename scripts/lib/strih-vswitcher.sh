@@ -94,7 +94,10 @@ strih_vswitcher_engine_env() {
   for c in $cams; do opts="${opts} --camera cam${c%%:*}=0.0.0.0:${c#*:}"; done
   for o in $outs; do opts="${opts} --output ${o}"; done
   printf '%s\n' "# camera-box issue 1656, written by setup-strih step 16o from the facts of this box" \
-    "OPTIONS=${opts} --program ${target} --share-group ${VSWITCHER_SHARE_GROUP}"
+    "OPTIONS=${opts} --program ${target} --share-group ${VSWITCHER_SHARE_GROUP}" \
+    "# pictures the program waits, so that it leaves as late as from OBS (0.12.3 was ~86 ms early in the full test)." \
+    "# A line of its own: a version before 0.12.5 overlooks it and does not start with an option it does not know." \
+    "VSWITCHER_PROGRAM_WAITS=2"
 }
 
 # strih_vswitcher_dante -> `NAME SLOT` of the box's one `*-vswitcher` Dante device. vswitcher takes only the
