@@ -4,6 +4,7 @@ The real library with the real fact files and a small release made here; `system
 """
 import hashlib
 import os
+import re
 import subprocess
 import tarfile
 from pathlib import Path
@@ -118,7 +119,8 @@ def test_a_box_without_vswitcher_gets_nothing(box):
 
 def test_the_real_pin_setup_and_verify():
     pin = (REPO / "scripts" / "intercom-vswitcher-release.pin").read_text()
-    assert "INTERCOM_RELEASE_TAG=v1.9." in pin
+    tag = re.search(r"^INTERCOM_RELEASE_TAG=v(\d+)\.(\d+)\.(\d+)$", pin, re.M)
+    assert tuple(map(int, tag.groups())) >= (1, 9, 78), "an older hub has no picture from vswitcher"
     setup = (REPO / "scripts" / "setup-strih.sh").read_text()
     assert setup.index("strih_vswitcher_install ") < setup.index("strih_intercom_vswitcher_install ")
     verify = (REPO / "scripts" / "verify-strih.sh").read_text()
