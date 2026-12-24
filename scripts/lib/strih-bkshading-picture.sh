@@ -7,6 +7,7 @@
 # (shading's docs/CONTRACT.md, "Picture program"). It waits while vswitcher is off, so it is simply enabled.
 #   the system user + group bkshading-picture, the service's user in that group (the socket is the group's)
 #   /usr/local/bin/bkshading-picture + bkshading-picture.service, from the pinned shading release
+#   the table [vswitcher] in the service's config (without it the service has no page /view)
 #   bkshading-picture.service.d/10-camera-box.conf: the share's group and the cores OBS has
 # The program and the service speak only with their own release. shading deploys its service itself, ahead of our pin
 # (issue 1612), and brings the program with it: the pinned one is installed only next to a service of that version.
@@ -27,10 +28,28 @@ strih_bkshading_picture_dropin_text() {
   printf '%s\n' "# vswitcher's pictures in /run/vstack/share" "SupplementaryGroups=${VSWITCHER_SHARE_GROUP}"
 }
 
+# strih_bkshading_vswitcher_set FILE -> rc 0 when the service's config FILE has a table [vswitcher] (no page /view without it)
+strih_bkshading_vswitcher_set() { grep -qE '^[[:space:]]*\[vswitcher\][[:space:]]*(#.*)?$' "$1" 2>/dev/null; }
+
+# strih_bkshading_vswitcher_ensure FILE -> adds the table once, only when the service accepts the result. A table that
+# is there is the operator's and stays. Prints `added` when it wrote.
+strih_bkshading_vswitcher_ensure() {
+  local f="$1" new
+  [ -s "$f" ] || { echo "${f} is not there" >&2; return 1; }
+  ! strih_bkshading_vswitcher_set "$f" || return 0
+  new="$(mktemp "${f}.XXXXXX")" || return 1
+  if ! cat "$f" >"$new" || ! printf '\n# vswitcher on this box, for the page /view (issue 1660).\n[vswitcher]\naddress = "http://127.0.0.1:8780"\n' >>"$new" \
+      || ! timeout 10 "${STRIH_BKSHADING_BIN:-/opt/bkshading/bkshading}" --check-config "$new" >&2 \
+      || ! chmod --reference="$f" "$new" || ! mv -f "$new" "$f"; then
+    rm -f "$new"; echo "${f}: the table [vswitcher] could not be added (issue 1660)" >&2; return 1
+  fi
+  echo added
+}
+
 # strih_bkshading_picture_install ROOT SERVICE_USER -> rc 1 + a stderr line on the first failure.
 strih_bkshading_picture_install() {
   local root="${1:?tree required}" user="${2:?service user required}" fs="${STRIH_VSWITCHER_ROOT:-}" n="$STRIH_BKSHADING_PICTURE"
-  local host pin tag tb x own unit bin before changed=""
+  local host pin tag tb x own unit bin before changed="" cfg="${STRIH_VSWITCHER_ROOT:-}/etc/bkshading/bkshading.toml"
   host="$(strih_vswitcher_host)" || return 1
   [ "$host" != none ] || { echo "  no ${n} on this box (STRIH_VSWITCHER_HOST none)"; return 0; }
   pin="$(_strih_bkshading_picture_pin "$root")" || return 1
@@ -57,7 +76,9 @@ strih_bkshading_picture_install() {
   install -d -m 0755 "$unit.d" || return 1
   obs_box_write_if_changed_rendered "$unit.d/10-camera-box.conf" 0644 "$own" "$n" strih_bkshading_picture_dropin_text || return 1
   systemctl daemon-reload || return 1
-  # a service that runs has the groups it started with
+  x="$(strih_bkshading_vswitcher_ensure "$cfg")" || return 1
+  [ -z "$x" ] || changed=1
+  # a service that runs has the groups and the config it started with
   [ -z "$changed" ] || systemctl try-restart bkshading-service.service || return 1
   [ -s "$unit" ] || return 0
   if [ "$before" != "$(sha256sum "$bin" "$unit" "$unit.d/10-camera-box.conf" 2>/dev/null || true)" ]; then
@@ -80,6 +101,7 @@ strih_bkshading_picture_grade_row() {
   [ -n "$have" ] && [ "$have" = "$svc" ] || bad="$bad program '${have:-none}' next to service '${svc:-none}';"
   case " $(id -nG "$user" 2>/dev/null) " in *" $n "*) ;; *) bad="$bad ${user} is not in the group ${n};" ;; esac
   [ -s "$unit" ] && [ "$(cat "$unit.d/10-camera-box.conf" 2>/dev/null)" = "$(strih_bkshading_picture_dropin_text 2>/dev/null)" ] || bad="$bad its unit or drop-in;"
+  strih_bkshading_vswitcher_set "$fs/etc/bkshading/bkshading.toml" || bad="$bad bkshading.toml has no [vswitcher];"
   systemctl is-active --quiet "$n.service" || bad="$bad it does not run;"
   if [ -z "$bad" ]; then echo "OK|(${n}) ${have}, the service's release"
   else echo "FAIL|(${n})${bad} re-run setup-strih.sh step 16o, or shading's own deploy"; fi
