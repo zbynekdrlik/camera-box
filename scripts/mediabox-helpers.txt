@@ -47,6 +47,7 @@ scripts/imag_latency_enforce.py
 scripts/imag_record_encoder.py
 scripts/imag_scenes.py
 scripts/intercom-release.pin
+scripts/intercom-vswitcher-release.pin
 scripts/latency-pins-baseline.json
 scripts/latency_pins_verify.py
 scripts/launch-obs-genlock.sh
