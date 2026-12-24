@@ -143,6 +143,8 @@ mod tests {
         assert_eq!(parse_show(""), UnitProps::default());
         let p = parse_show("LoadState=loaded\nConditionResult=no\n");
         assert_eq!(p.condition_result, "no");
-        assert!(SHOW_PROPS.split(',').any(|k| k == "ConditionResult"));
+        for key in ["ConditionResult", "ConditionTimestamp"] {
+            assert!(SHOW_PROPS.split(',').any(|k| k == key), "{key}");
+        }
     }
 }

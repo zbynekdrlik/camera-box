@@ -484,12 +484,12 @@ mod tests {
         })
     }
 
-    /// `props` with systemd's answer on the unit's own start condition.
-    fn conditioned(active: &str, result: &str) -> Result<UnitProps, String> {
-        props("loaded", active, "enabled").map(|p| UnitProps {
-            condition_result: result.into(),
-            ..p
-        })
+    /// An enabled unit as `systemctl show` prints it, with systemd's answer on its own start condition
+    /// and when it was judged (empty = no start since the boot).
+    fn conditioned(active: &str, result: &str, judged: &str) -> Result<UnitProps, String> {
+        Ok(crate::systemd::parse_show(&format!(
+            "LoadState=loaded\nActiveState={active}\nUnitFileState=enabled\nConditionResult={result}\nConditionTimestamp={judged}\n"
+        )))
     }
 
     fn facts(
@@ -622,13 +622,24 @@ mod tests {
     #[test]
     fn a_unit_its_own_condition_holds_back_is_off_not_a_problem() {
         // cam2 in TEST (issue 1666): the condition refused its last start
-        let (s, p) = assemble_service(&facts(vec![conditioned("inactive", "no")], None));
+        let at = "Thu 2026-12-24 19:19:47 CET";
+        let (s, p) = assemble_service(&facts(vec![conditioned("inactive", "no", at)], None));
         assert!(p.is_empty(), "{p:?}");
         assert_eq!(s.active, "inactive");
-        // the condition let the last start through, so it was stopped or died; `failed` is never held back
-        for (active, result) in [("inactive", "yes"), ("inactive", ""), ("failed", "no")] {
-            let (_, p) = assemble_service(&facts(vec![conditioned(active, result)], None));
-            assert_eq!(box_health(&p), Health::Warn, "{active}/{result}: {p:?}");
+        // the condition let the last start through, so it was stopped or died; `failed` is never held back;
+        // `no` without a time is systemd's first value: nobody started the unit since the boot (issue 1668)
+        for (active, result, judged) in [
+            ("inactive", "yes", at),
+            ("inactive", "", ""),
+            ("failed", "no", at),
+            ("inactive", "no", ""),
+        ] {
+            let (_, p) = assemble_service(&facts(vec![conditioned(active, result, judged)], None));
+            assert_eq!(
+                box_health(&p),
+                Health::Warn,
+                "{active}/{result}/{judged}: {p:?}"
+            );
         }
     }
 
