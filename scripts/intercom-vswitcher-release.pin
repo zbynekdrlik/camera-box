@@ -2,5 +2,5 @@
 # has none from OBS, so it lies beside the hub of scripts/intercom-release.pin and strih-cutter chooses
 # (scripts/lib/strih-intercom-vswitcher.sh). The sha256 is the release's intercom-hub-linux-amd64.tar.gz.
 # Once vswitcher has taken over for good, this release becomes the one pin and this file goes.
-INTERCOM_RELEASE_TAG=v1.9.79
-INTERCOM_RELEASE_SHA256=109d9b3b2eb4510702e2d6ec7357c18a35f75da77ffce8e6d17c971283b95831
+INTERCOM_RELEASE_TAG=v1.9.80
+INTERCOM_RELEASE_SHA256=36310a442be1a14989cd4096669063caf58e2a8585d3d43235a05b2864f21bb0
