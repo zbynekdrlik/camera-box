@@ -124,9 +124,15 @@ fn starts_at_boot(unit_file_state: &str) -> bool {
     matches!(unit_file_state, "enabled" | "enabled-runtime")
 }
 
+/// The unit does not run because its own start condition refused it (cam2's intercom while the rig's TEST has
+/// the sound card, issue 1666). A `failed` unit ran, so it is never held back.
+fn held_back(p: &UnitProps) -> bool {
+    p.active_state == "inactive" && p.condition_result == "no"
+}
+
 /// Pure: the service's entry and the problems it shows the machine. A service the box does not start
-/// (disabled, masked) and that is not running is listed without a problem: whether a service is on
-/// is its own business. Not installed, crashed or stopped while it starts at boot, or an unreadable
+/// (disabled, masked, held back by its own condition) and that is not running is listed without a
+/// problem: whether a service is on is its own business. Not installed, crashed or stopped while it starts at boot, or an unreadable
 /// status while it runs: those are the machine's problems (warn).
 pub fn assemble_service(f: &ServiceFacts) -> (ServiceStatus, Vec<Problem>) {
     let id = &f.def.id;
@@ -140,7 +146,10 @@ pub fn assemble_service(f: &ServiceFacts) -> (ServiceStatus, Vec<Problem>) {
             Ok(p) => {
                 if p.load_state == "not-found" {
                     problems.push(Problem::warn(format!("{id}: {name} is not installed")));
-                } else if starts_at_boot(&p.unit_file_state) && !running(&p.active_state) {
+                } else if starts_at_boot(&p.unit_file_state)
+                    && !running(&p.active_state)
+                    && !held_back(p)
+                {
                     problems.push(Problem::warn(format!(
                         "{id}: {name} is {} although it starts at boot ({})",
                         p.active_state, p.unit_file_state
