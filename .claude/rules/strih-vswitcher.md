@@ -6,6 +6,8 @@ paths:
   - "scripts/lib/strih-intercom-vswitcher.sh"
   - "scripts/intercom-vswitcher-release.pin"
   - "scripts/lib/strih-bkshading-picture.sh"
+  - "scripts/vswitcher-e2e.sh"
+  - "scripts/vswitcher_e2e_judge.py"
   - "scripts/mediabox-services/vswitcher.env"
   - "tests/python/test_strih_vswitcher_1656.py"
 ---
@@ -40,3 +42,7 @@ installs, verify-strih item 51 grades, nothing is enabled or started.
 - **shading's `bkshading-picture` (issue 1660) is always on and waits for vswitcher.** It and the shading service speak
   only with their own release: when shading's own deploy of the service is ahead of our pin, it brings the program too.
   A shading pin of v0.2.55 or newer also needs `SHADING_PICTURE_LINUX_AMD64_SHA256`; without it nothing is installed.
+- **The release test with vswitcher is `scripts/vswitcher-e2e.sh`**, because `recording-e2e.sh` drives the strih through
+  OBS's websocket. Same painter, decoder, limits and sound checks; it changes the strih over and back by itself. Not in
+  CI yet, and without the load of the phones until intercom issue 121. After each change over (both ways) stream-snv's
+  hidden source `Zaloha kamera` may hang on the wrong NDI port until vswitcher keeps the port order (0.12.5).
