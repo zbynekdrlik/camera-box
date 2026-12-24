@@ -2,7 +2,8 @@
 //! read from its files (`crate::userunit`), never through a user manager (that is a PAM login).
 
 /// The properties the agent reads per unit.
-pub const SHOW_PROPS: &str = "LoadState,ActiveState,UnitFileState,ConditionResult,ConditionTimestamp";
+pub const SHOW_PROPS: &str =
+    "LoadState,ActiveState,UnitFileState,ConditionResult,ConditionTimestamp";
 
 /// A unit's properties as `systemctl show -p` [`SHOW_PROPS`] prints them.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
