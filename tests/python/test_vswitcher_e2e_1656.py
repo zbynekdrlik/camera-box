@@ -84,6 +84,12 @@ av_soak_strih_extract_argv() { local -n v="$1"; v=(log decode "$6"); }
 av_soak_stream_lx_extract_argv() { local -n v="$1"; v=(log decode "$6"); }
 av_soak_merge_argv() { local -n v="$1"; log "merge away=$9 av=${13}"; v=(cp "$EVIDENCE/verdict.json" "${12}"); }""",
     "lib/stray-session-check": "", "lib/stream-box": "",
+    # issue 1676: the pinned programs come on the cameras and are read back before anything is measured
+    "lib/camera-box-parity-align": 'cambox_parity_align_before_gate() { log "align cameras $1"; }\ncambox_align_candidate_version() { echo 2.1.0; }',
+    "lib/frame-probe-parity-align": 'frame_probe_parity_align_before_gate() { log "align painter $1"; }',
+    "lib/relay-parity-align": 'relay_parity_align_before_gate() { log "align relay $1"; }',
+    "lib/rig-pin-conformance": 'rig_pin_conformance_gate() { log pins; [ "${FAIL:-}" != pins ]; }',
+    "lib/program-audio-continuity": 'program_audio_session_gate() { log session; [ "${FAIL:-}" != session ]; }',
     "lib/youtube-leg": """youtube_leg_enabled() { [ "${E2E_EXECUTE_VERDICT:-0}" = 1 ]; }
 youtube_leg_start() { ! youtube_leg_enabled || log youtube on; }
 youtube_leg_stop() { ! youtube_leg_enabled || log youtube off "$6"; }
@@ -123,6 +129,8 @@ def run(tmp_path):
     (here / "obs_phase2.py").write_text("import os,sys\na=' '.join(sys.argv[1:])\nopen(os.environ['LOG'],'a').write('obs '+a+'\\n')\nprint('/rec/b.mp4')\n")
     (here / "obs_burn_filter.py").write_text("import os,sys\nopen(os.environ['LOG'],'a').write('burn '+sys.argv[1]+'\\n')\nprint('burn_on=False')\n")
     (here / "switch_schedule.py").write_text("print('{}')\n")
+    (here / "camera-box-version-gate.sh").write_text('#!/bin/bash\necho "versions $*" >> "$LOG"\n[ "${FAIL:-}" != versions ]\n')
+    (here / "camera-box-version-gate.sh").chmod(0o755)
     # the release of the intercom: its archive and the pin that proves it
     rel = tmp_path / "release"
     rel.mkdir()
@@ -206,6 +214,29 @@ def test_the_whole_release_test_goes_to_youtube_and_names_its_verdict(run, tmp_p
     at = [log.index(x) for x in order]
     assert at == sorted(at), log
     assert json.loads((tmp_path / "out/verdict-77.json").read_text())["overall_pass"] is True
+
+
+def test_the_whole_release_test_measures_the_pinned_programs(run):
+    """25.12.2026: the run of 2.1.2 measured vcapture 2.0.4 on the cameras while the pin said 2.1.0."""
+    r, log = run(E2E_EXECUTE_VERDICT="1")
+    nodes = "cam2=root@cam2.test cam3=root@cam2.test"
+    order = ["align cameras " + nodes, "versions --linux %s --other-venues --candidate-pin 2.1.0" % nodes,
+             "align painter cam2=root@cam2.test", "align relay " + nodes, "pins", "session", "strih-cutter vswitcher"]
+    assert r.returncode == 0, r.stdout + r.stderr
+    at = [log.index(x) for x in order]
+    assert at == sorted(at), log
+
+
+@pytest.mark.parametrize("fail", ["versions", "pins", "session"])
+def test_a_rig_off_its_pins_is_not_measured(run, fail):
+    r, log = run(E2E_EXECUTE_VERDICT="1", FAIL=fail)
+    assert r.returncode == 1 and "strih-cutter vswitcher" not in log and "tones on" not in log
+    assert "lease-back" in log
+
+
+def test_a_run_without_its_verdict_leaves_the_programs_of_the_cameras_alone(run):
+    r, log = run()
+    assert r.returncode == 0 and not [x for x in log if x.startswith(("align", "versions", "pins"))]
 
 
 def test_a_red_youtube_fails_the_run(run):
