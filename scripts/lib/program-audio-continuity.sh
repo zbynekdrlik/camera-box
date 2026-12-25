@@ -266,6 +266,44 @@ program_audio_continuity_mark() {
   return 0
 }
 
+# program_audio_session_gate HERE STREAM [STRIH] -> issue 1659: the gate at the end refuses an OBS session that lost
+# sound at ANY time after its start, so a session that already did makes the whole run red 90 minutes later (25.12.2026:
+# two installs on the sender the evening before). Read it here, before anything is recorded. rc 1 = refuse, with the
+# way out; a log that cannot be read is a WARNING (the end gate decides then).
+program_audio_session_gate() {
+  local here="${1:?}" stream="${2:?}" strih="${3-}" tmp name="" count="" box host rc=0 one out
+  tmp="$(mktemp -d)" || return 0
+  for box in stream strih; do
+    : >"$tmp/log"; : >"$tmp/head"
+    if [ "$box" = stream ]; then
+      host="$stream"
+      stream_program_dante_input "$host" >/dev/null 2>&1 || continue
+      IFS=$'\t' read -r name count < <(_program_audio_continuity_read mark "$host" 2>/dev/null | tr -d '\r' | head -n 1) || true
+      if _program_audio_continuity_name_ok "$name" && _program_audio_continuity_count_ok "$count"; then
+        _program_audio_continuity_read dantehead "$host" "$name" 2>/dev/null | tr -d '\r' >"$tmp/head" || true
+        _program_audio_continuity_read slice "$host" "$name" "$((count > 2000 ? count - 2000 : 1))" 2>/dev/null | tr -d '\r' >"$tmp/log" || true
+      fi
+    else
+      host="$strih"
+      _program_audio_continuity_strih_dante "$host" >/dev/null 2>&1 || continue
+      count="$(_program_audio_continuity_strih_read count "$host" 2>/dev/null | tr -d '\r' | head -n 1)" || count=""
+      if _program_audio_continuity_count_ok "$count"; then
+        _program_audio_continuity_strih_read dantehead "$host" 2>/dev/null | tr -d '\r' >"$tmp/head" || true
+        _program_audio_continuity_strih_read since "$host" "$((count > 2000 ? count - 2000 : 0))" 2>/dev/null | tr -d '\r' >"$tmp/log" || true
+      fi
+    fi
+    one=0
+    out="$(python3 "$here/dante_input_continuity.py" --session --box "$box" --log "$tmp/log" --head-log "$tmp/head" 2>&1)" || one=$?
+    case "$one" in
+      0) echo "    [program-audio] $out" ;;
+      1) echo "ERROR: [program-audio] issue 1659: ${out}. The sound gate at the end counts the whole session: restart OBS on ${host}, then run again." >&2; rc=1 ;;
+      *) echo "    WARNING: [program-audio] issue 1659: ${out} -- not checked before the run, the gate at the end decides" >&2 ;;
+    esac
+  done
+  rm -rf "$tmp"
+  return "$rc"
+}
+
 program_audio_continuity_gate() {
   local here="${1-}" host="${2-}" dir="${3-}" verdict="${4-}"
   local py="$here/program_audio_continuity.py" block="$dir/program-audio-continuity.json"

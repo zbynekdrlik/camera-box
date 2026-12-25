@@ -1361,6 +1361,7 @@ relay_parity_align_before_gate "$CAMBOX_VERSION_LINUX" "$STRIH" "$STREAM"
 # / service, the intercom service), and every strih camera scene must show a live camera source.
 # Read-only; a FAIL names the box, the app, live vs pin, and ends the run.
 rig_pin_conformance_gate "$HERE" "$CAM_PW" "$STRIH" "$STRIH_USER" "$STRIH_PW" "$STREAM" "$STREAM_USER" "$STREAM_PW" "${OBS_PASSWORD:-}" || exit 1
+program_audio_session_gate "$HERE" "$STREAM" "$STRIH" || exit 1   # issue 1659: a session that already lost sound ends red 90 minutes later
 
 # dev1<->painter clock-offset gate — ALL_CAMBOX sweep ONLY (#326, #312 Phase-2 robustness). The
 # all-cambox sweep ([6/8] below) stamps each program-switch WINDOW boundary on dev1's
