@@ -101,6 +101,7 @@ OWNER_PULSE = ("pipewire",)
 PW_DUMP_TIMEOUT_S = 10.0
 DEFAULT_HTTP_PORT = 8090  # stream-snv's VLC http port (avsync-vlc-monitor.ps1)
 NETWORK_CACHING_MS = 1000
+AUDIO_DESYNC_MS = 70  # issue 1367: VLC shows the picture ~95 ms late against the sound; between two measured points
 VIDEO_ZOOM = "0.25"
 RETRY_S = 3.0
 POLL_S = 1.0
@@ -398,7 +399,7 @@ def vlc_argv(vlc, device, url, http_port, password, output="alsa"):
     retries with pl_play, never a tight VLC reconnect loop."""
     aout = ["--aout=pulse"] if output == "pulse" else ["--aout=alsa", "--alsa-audio-device=%s" % device]
     return [vlc, "--no-qt-error-dialogs", "--no-qt-privacy-ask", "--zoom=%s" % VIDEO_ZOOM,
-            "--network-caching=%d" % NETWORK_CACHING_MS] + aout + [
+            "--network-caching=%d" % NETWORK_CACHING_MS, "--audio-desync=%d" % AUDIO_DESYNC_MS] + aout + [
             "--extraintf=http", "--http-host=127.0.0.1", "--http-port=%d" % http_port,
             "--http-password=%s" % password, url]
 
