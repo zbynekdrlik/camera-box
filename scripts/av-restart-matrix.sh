@@ -391,7 +391,7 @@ if [ "$(stream_box_platform "$STREAM_HOST")" != linux ]; then
   [ -n "${WIN_VERDICT_EXE_LOCAL:-}" ] && [ -f "$WIN_VERDICT_EXE_LOCAL" ] \
     || die 4 "WIN_VERDICT_EXE_LOCAL must be the CI-built recording-verdict.exe (every window on a Windows stream box needs it)"
 fi
-export PROBE_BIN_DIR WIN_VERDICT_EXE_LOCAL
+export PROBE_BIN_DIR WIN_VERDICT_EXE_LOCAL="${WIN_VERDICT_EXE_LOCAL:-}"
 for _t in sshpass curl timeout setsid python3; do
   command -v "$_t" >/dev/null 2>&1 || die 4 "'$_t' not found on PATH"
 done
