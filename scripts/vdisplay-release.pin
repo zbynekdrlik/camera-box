@@ -8,6 +8,6 @@
 # installer pins the newest release that reads both. v0.1.46 retired `audio.dante_channel` (only null is
 # read, never written back), so the installer no longer writes it. The two sha256 are the release's own asset
 # digests (GitHub `digest`), checked again on the box before anything is installed.
-VDISPLAY_RELEASE_TAG=v2.0.3
-VDISPLAY_BINARY_SHA256=f0624fb9d4037844caa387698d4d7f84ef61b2a6fcdc8ea9862a54e00d9d20ea
+VDISPLAY_RELEASE_TAG=v2.0.4
+VDISPLAY_BINARY_SHA256=445ed9b4283bb6351636f6e924e52c0d1d02583d0fa754d735a88b1e7191fee3
 VDISPLAY_UNIT_SHA256=62c9ac09f3ee34ab6653b0eb8a05444f52522f94e6c25f761496fbda4da27191
