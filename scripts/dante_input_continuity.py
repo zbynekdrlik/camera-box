@@ -253,6 +253,24 @@ def decide(lines, start_idx, end_idx, device="strih-obs", first_line=1, head=Non
 _RANK = {"PASS": 0, "UNKNOWN": 1, "FAIL": 2}
 
 
+def session_so_far(lines, head=None):
+    """issue 1659: what this OBS session has lost up to now, before a run starts, by the rule `decide` applies to it at
+    the end: the last status line of `lines` against the end of the OBS start settle (`head` = parse_head's). ->
+    ({counter: lost}, last clock) | (None, why)."""
+    last = [l for l in lines if parse_status(l) is not None]
+    if not last:
+        return None, "no `dante-input status:` line in the read"
+    end = max(head or {0: ""}) + len(lines) + 1
+    known = dict(head or {})
+    known[end] = last[-1]
+    at, base, _ = start_settle(known, end)
+    now = parse_status(last[-1])
+    if at == end and (_int(now.get("delivered_frames")) or 0) > 2 * SETTLE_S * 48000:
+        base = None   # the head ends inside the settle: the last line is no baseline of itself, count from the start
+    lost = {k: (_int(now.get(k)) or 0) - (_int((base or {}).get(k)) or 0) for k in GATED}
+    return {k: v for k, v in lost.items() if v > 0}, _clock(last[-1])
+
+
 def fold(block, dante, box="strih"):
     """The E2E block with the Dante result folded in: `<box>_dante` = the result, the verdict the worse
     of the two, the Dante failures / unknowns named with a `<box> Dante:` prefix (the report lists them)."""
@@ -310,7 +328,27 @@ def main(argv=None):
     ap.add_argument("--box", choices=("strih", "stream"), default="strih",
                     help="whose OBS log this is (issue 1495: the stream box's own Dante device)")
     ap.add_argument("--device", default="strih-obs", help="the Dante device's name (the result's label)")
+    ap.add_argument("--session", action="store_true", help="issue 1659: only what this OBS session lost up to the end "
+                    "of --log; rc 1 = something, 0 = nothing, 2 = not readable")
     args = ap.parse_args(argv)
+    if args.session:
+        text = {}
+        for key, path in (("log", args.log), ("head", args.head_log)):
+            try:
+                with open(path or "", encoding="utf-8", errors="replace") as f:
+                    text[key] = f.read().split("\n")
+            except OSError:
+                text[key] = []
+        lost, when = session_so_far(text["log"], parse_head(text["head"]))
+        if lost is None:
+            print(f"{args.box}: {when}")
+            return 2
+        if not lost:
+            print(f"{args.box}: no sound lost in this OBS session up to {when}")
+            return 0
+        print(f"{args.box}: this OBS session has lost sound before the run (up to {when}): "
+              + " ".join(f"{k}=+{v}" for k, v in lost.items()))
+        return 1
     if args.unknown:
         res = unknown_block(args.unknown, device=args.device)
     elif not args.log or args.start_line is None or args.end_line is None:
