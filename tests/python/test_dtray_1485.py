@@ -282,7 +282,7 @@ def test_the_markers_follow_the_strih_snv_fact_file():
     r = F.bash('unset DTRAY_DANTE_DEVICES; strih_box_load strih-snv >/dev/null || exit 9; dtray_expected_devices',
                sources=(F.SCRIPTS / "lib" / "strih-box-facts.sh", DTRAY_LIB))
     assert r.returncode == 0, r.stderr
-    assert r.stdout.split() == ["strih-snv-intercom", "strih-snv-obs"]
+    assert r.stdout.split() == ["strih-snv-intercom", "strih-snv-vswitcher"]   # issue 1676
     r = F.bash('unset DTRAY_DANTE_DEVICES; strih_box_load stream-snv >/dev/null || exit 9; dtray_expected_devices',
                sources=(F.SCRIPTS / "lib" / "strih-box-facts.sh", DTRAY_LIB))
     assert r.returncode == 0 and r.stdout.split() == ["stream-snv-obs"], r.stderr   # issue 1495

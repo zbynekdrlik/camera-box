@@ -267,9 +267,10 @@ def test_the_grade_sees_each_kind_of_drift(box):
     assert _state(rows, "vswitcher-state")[1] == "(vswitcher-state) vswitcher is chosen on this box"
 
 
-def test_the_tray_of_dante_does_not_miss_a_device_that_is_not_meant_to_run(box):
+def test_the_tray_of_dante_expects_the_program_that_cuts(box):
+    """vswitcher cuts strih-snv for good since 25.12.2026 (issue 1676), OBS is only the way back."""
     r = box.run("dtray_expected_devices")
-    assert r.stdout.split() == ["strih-snv-intercom", "strih-snv-obs"]
+    assert r.stdout.split() == ["strih-snv-intercom", "strih-snv-vswitcher"]
 
 
 def test_setup_installs_it_and_verify_grades_it():
