@@ -5,14 +5,14 @@ The log lines are rendered from the SHIPPED C format string of vendor/distroav/s
 change of the status line that would blind the grader fails here. Every bash call runs under the
 callers' `set -euo pipefail`; values are passed as ARGUMENTS, never spliced into the script text.
 """
-import re
 import subprocess
 from pathlib import Path
+
+import jxs_link_fakes_1387 as fakes
 
 REPO = Path(__file__).resolve().parent.parent.parent
 SCRIPTS = REPO / "scripts"
 LIB = SCRIPTS / "lib" / "strih-jxs-verify.sh"
-SOURCE = REPO / "vendor" / "distroav" / "src" / "jxs-source.cpp"
 
 
 def _bash(body, *args):
@@ -21,27 +21,9 @@ def _bash(body, *args):
                           text=True, cwd=str(REPO), timeout=60)
 
 
-def _status_format():
-    """The shipped `jxs-source '%s': fps=...` format (adjacent literals joined, PRIu64 -> llu)."""
-    s = SOURCE.read_text()
-    i = s.index("\"jxs-source '%s': fps=%.2f")
-    out, j = "", i
-    while True:
-        m = re.match(r'\s*(?:"((?:[^"\\]|\\.)*)"|(PRIu64|PRId64))', s[j:])
-        if not m:
-            break
-        out += m.group(1) if m.group(1) is not None else "llu"
-        j += m.end()
-    assert out.endswith("(issue 1387)"), out
-    return out
-
-
 def window(t, name, lost, link=1000, frames=150):
-    """One window line as libobs + DistroAV write it (`HH:MM:SS.mmm: [distroav] <message>`)."""
-    vals = [name, 30.0, frames, lost, 1 if lost else 0, 0, 0, 0, 8, 0, 5, 0, 0, 0, 100, link, 0]
-    text = _status_format().replace("%.2f", "{:.2f}").replace("%llu", "{}").replace("%u", "{}").replace(
-        "%s", "{}").replace("%02u", "{:02d}")
-    return f"{t}: [distroav] " + text.format(*vals)
+    """One window line as libobs + DistroAV write it, from the shipped format (jxs_link_fakes_1387)."""
+    return fakes.source_line(t, name, lost_slices=lost, concealed=1 if lost else 0, link_mbps=link, frames=frames)
 
 
 def summary(lines, windows=12, running=30):
@@ -69,7 +51,7 @@ def ts(sec):
 def test_the_rendered_line_is_the_shipped_shape():
     line = window("10:00:00.000", "JXS PGM src", 3)
     assert "jxs-source 'JXS PGM src': fps=30.00 frames=150 lost_slices=3 " in line
-    assert line.endswith(" link_mbps=1000 fec_repaired=0 (issue 1387)"), line
+    assert " link_mbps=1000 " in line and line.endswith(" fec_repaired=0 (issue 1387)"), line
 
 
 def test_a_running_source_sums_its_last_windows_only():

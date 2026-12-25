@@ -46,7 +46,7 @@ EVIDENCE_BASE = "youtube-leg-evidence"  # issue 1534: a red run's VOD + capture,
 EVIDENCE_KEEP = 3
 CAPTURE_FILE = "inpoint-capture.mkv"  # = youtube_leg_points.CAPTURE_NAME (the host has no import of it)
 TOOL_FILES = ("youtube_leg_verdict.py", "youtube_leg_ticks.py", "youtube_leg_timeline.py", "youtube_leg_audio.py",
-              "youtube_leg_proc.py")
+              "youtube_leg_proc.py", "youtube_leg_tiles.py")
 SSH_OPTS = ("-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "-o", "ServerAliveInterval=15",
             "-o", "ServerAliveCountMax=4")
 # the stream box: scripts/lib/stream-box.sh's transport options (a stale known_hosts key with

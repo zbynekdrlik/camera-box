@@ -155,6 +155,7 @@ fn targets_on_the_real_fleet_route_the_linux_boxes_to_the_linux_probe_1474() {
     assert_eq!(
         targets(&[
             ("OBS_FLEET_HOME", "stream-snv resolume-snv"),
+            ("OBS_FLEET_NO_OBS", ""), // issue 1647: a Windows box that has an OBS
             ("OBS_FLEET", ""),
             ("OBS_SESSION_WATCHDOG_BOXES", ""),
         ]),
@@ -239,6 +240,7 @@ fn main_never_sends_powershell_to_a_linux_box_1474() {
         .env("OBS_SESSION_WATCHDOG_STATE_FILE", tmp.path().join("state"))
         .env("OBS_SESSION_OBS_PHASE2_DIR", &p2)
         .env("OBS_FLEET_HOME", "stream-snv resolume-snv")
+        .env("OBS_FLEET_NO_OBS", "") // issue 1647: a Windows box that has an OBS
         .env_remove("OBS_FLEET")
         .env_remove("OBS_SESSION_WATCHDOG_BOXES")
         .env_remove("STRIH_SNV_HOST")

@@ -123,11 +123,11 @@ def test_the_python_twin_honours_the_bash_seams_too(clean_env, tmp_path, name, r
     assert py_probed == bash_probed
 
 
-def test_the_traveling_cg_box_is_probed_on_its_obs_ws_port(clean_env):
+def test_the_traveling_cg_box_is_probed_on_its_clock_service_port(clean_env):   # issue 1647: no OBS there
     seen = []
     assert oft.fleet_is_home("resolume-snv", resolve=lambda h: "10.77.9.201",
                              probe=lambda h, p: seen.append((h, p)) or True)
-    assert seen == [("resolume.lan", 4455)]
+    assert seen == [("resolume.lan", 8898)]
     clean_env.setenv("OBS_FLEET_HOME_PORT", "4460")
     seen.clear()
     oft.fleet_is_home("resolume-snv", resolve=lambda h: "x", probe=lambda h, p: seen.append(p) or False)

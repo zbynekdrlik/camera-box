@@ -5,13 +5,13 @@ to the boxes and runs the whole-system gates (shading#1, agreed 2.11.2026, the i
 Everything below is what camera-box reads. Changing any of it is a breaking change: bump the
 version, update this file, and tell camera-box before the release.
 
-Tests that pin this contract here: `bkshading/relay/tests/contract.rs`,
-`bkshading/service/tests/check_config.rs`, `tests/python/test_release.py`.
+Tests that pin this contract here: `bkshading/relay/tests/it/contract.rs`,
+`bkshading/service/tests/it/check_config.rs`, `tests/python/test_release.py`.
 
 ## Releases
 
 - A release is the GitHub Release `vX.Y.Z` of `zbynekdrlik/shading`, where `X.Y.Z` is
-  `[workspace.package].version` in `Cargo.toml`. All three crates carry that one version.
+  `[workspace.package].version` in `Cargo.toml`. All crates carry that one version.
 - It is published only by the `release` job of CI, on a push to `main`, after every gate passed
   (`bkshading`, `bkshading-windows`, `coverage`, `python-tests`). The tag points at that commit.
 - **Published assets never change.** A re-run leaves a complete release alone; a partial release
@@ -26,6 +26,7 @@ Tests that pin this contract here: `bkshading/relay/tests/contract.rs`,
 | `bkshading-relay-linux-arm64` | relay binary, AArch64 ELF | handheld SBC |
 | `bkshading-service-linux-amd64.tar.gz` | `bkshading-service/bkshading` (executable) + `bkshading-service/web/` | strih (Linux) |
 | `bkshading-service-windows-amd64.exe` | service binary, PE | Windows strih PC, if any still runs it |
+| `bkshading-picture-linux-amd64.tar.gz` | `bkshading-picture/bkshading-picture` (executable) + `bkshading-picture/bkshading-picture.service`; since shading#82, additive | strih (Linux) with an NVIDIA card and vswitcher, optional |
 
 The panel web assets are also embedded in the service binary; `web/` is a copy, not needed at
 runtime.
@@ -49,6 +50,8 @@ floor camera-box's own CI builds had. A box with an older glibc cannot run them.
   - `CAMERA_BOX_CAPTURE_FPS` — the box's grab rate, reported to the service.
   - `BKSHADING_RELAY_MIN_READ_INTERVAL_MS` — tunes the camera read floor (default 10 000 ms; it
     can never be switched off).
+  - `BKSHADING_FOCUS_PEER` — optional, since v0.2.49 (`--focus-peer`, shading#94): the one IPv4
+    address besides the box itself that may use the focus routes (below).
   - `BKSHADING_CAMERA` — optional fixed camera address `host[:port]` (`--camera`); unset = find
     the camera on its `cdc_ncm` link (below).
 - **Bluetooth LE transport (since v0.2.20, shading#45, additive; owner exception 14.12.2026: the
@@ -199,8 +202,10 @@ UseDomains=no
 | `colorCorrection/contrast` | `{pivot, adjust}` | read + set (v0.2.44, shading#83) | — |
 | `colorCorrection/color` | `{hue, saturation}` | read + set (v0.2.44, shading#83) | — |
 | `colorCorrection/lumaContribution` | `{lumaContribution}` | read + set (v0.2.44, shading#83) | — |
-| `transports/0/record` | `{recording}` | read only, right before a switch to Blackmagic RAW (v0.2.44, shading#83) | — |
-| `monitoring/display` | `{displays: [name]}` | read only: once per camera link for the displays whose LUT state is read (v0.2.31, shading#47), and once more, repeated until it names a display, for `GET /api/focus-assist` (v0.2.40, shading#74) | — |
+| `transports/0/record` | `{recording}` | read right before a switch to Blackmagic RAW (v0.2.44, shading#83), and at the read floor (v0.2.48, shading#87); `POST` without a body starts a recording, `PUT {recording}` only where the POST answers 404 or 405 (v0.2.48) | — |
+| `transports/0/stop` | no body | `POST` stops the recording (v0.2.48, shading#87) | — |
+| `media/workingset` | `{workingset: [null \| {activeDisk, volume, deviceName, remainingRecordTime, remainingSpace, totalSpace}]}` | read only, with the recording state (v0.2.48, shading#87) | — |
+| `monitoring/display` | `{displays: [name]}` | read only: once per camera link for the displays whose LUT state is read (v0.2.31, shading#47), and once more, repeated until it names a display or is not served, for `GET /api/focus-assist` (v0.2.40, shading#74) | — |
 | `monitoring/{display}/focusAssist` | `{enabled}` | read only, and only for `GET /api/focus-assist` (v0.2.40, shading#74); the name percent-encoded | — |
 | `monitoring/{display}/displayLUT` | `{enabled}` | read only (v0.2.31, shading#47): whether the display LUT is applied on that output; the name percent-encoded | — |
 | `presets/active` | — | NOT read since v0.2.32: a preset is not a LUT (owner 16.12.2026, shading#47). v0.2.31 read it | — |
@@ -456,10 +461,38 @@ UseDomains=no
     `no-raw-codec`, `camera-refused`, `camera-kept-codec`, `camera-not-answering`,
     `camera-offline`, `not-supported` (Bluetooth), `relay-off`. The relay does not know the tally;
     the service adds that rule. More words may come: read an unknown one as "not switched".
-- **Focus for autofocus on the same box: `PUT` / `GET /api/focus`, `GET /api/focus-assist` (since
+- **Recording on the camera's card (since v0.2.48, shading#87, additive).** No existing key, status or
+  asset changes; nothing for camera-box to change beyond the pin. The relay never starts or stops a
+  recording on its own.
+  - **State field `recording`:** `{state: "recording"|"idle", card: {name, remainingSeconds,
+    remainingBytes, totalBytes} | null, noCard}`. `card` is the one the camera writes to, else the first
+    one; a number the camera does not give is `null`. `noCard: true` = the camera lists its slots and
+    all are empty; `card: null` with `noCard: false` = it does not say. **The whole field is `null` or
+    absent when nobody knows whether the camera records:** not served (404/501), not answering twice in a
+    row, offline, Bluetooth, an older relay. Read `null` as "unknown", never as "idle".
+  - Read at its own read floor (10 s), also while writes go on.
+  - **`POST /api/record/start`** and **`POST /api/record/stop`** (no body). Always 200: `{"ok": true,
+    "state": {…}}` only after the camera itself said that it records (or stopped), else `{"ok": false,
+    "refusal": <word>, "cameraStatus"?, "state"?: {…}}`. Words: `already-recording`, `not-recording`,
+    `no-card`, `card-full` (every card in the camera; both checked before anything is sent),
+    `camera-refused` (with `cameraStatus`), `camera-did-not-follow`, `camera-not-answering`,
+    `camera-offline`, `not-supported`, `bluetooth`, `busy`, `relay-off`. After `camera-not-answering`
+    the camera may still have done it; the next state tells. An answer may take up to 20 s. More words may
+    come: read an unknown one as "not done".
+  - A start waits up to 2 s for a codec or frame-rate change under way, and none begins during a start.
+    A stop waits for neither. The codec switch stays refused while the camera records.
+- **Focus for autofocus: `PUT` / `GET /api/focus`, `GET /api/focus-assist` (since
   v0.2.40, shading#74, additive).** Agreed with autofocus. autofocus sets only focus, shading everything else.
-  - **Loopback only.** Any other client gets 403, because the relay's API has no login on the rig
-    LAN.
+  - **Only for the box itself (loopback) and one allowed address.** Any other client gets 403,
+    because the relay's API has no login on the rig LAN.
+    - The allowed address (since v0.2.49, additive, shading#94) is `BKSHADING_FOCUS_PEER` in
+      relay.env: on a wireless camera autofocus runs on the cambox and the relay on the Orange.
+      One IPv4 address, not loopback, link-local or 0.0.0.0. Not set or empty, or not such an address
+      (one WARN, the relay still starts) = the box itself only.
+    - It is compared with the peer of the connection. No header counts, so a client behind a
+      proxy or NAT is the proxy.
+    - shading's Orange install keeps a valid line and its `--check` shows it. A provisioning check
+      that grades relay.env byte for byte must accept it.
   - `PUT /api/focus {"normalised": x}`, `x` a number from 0 to 1. The relay sends it to the camera
     (`PUT lens/focus`) and answers as soon as the camera does: no settle wait, no read-back.
     - 200 `{"superseded": false, "normalised": x, "waitedMs": a, "cameraMs": b}`: sent. `waitedMs` =
@@ -482,6 +515,13 @@ UseDomains=no
     300 ms for the list) to answer; a client needs a longer timeout than that. A request that joins
     a running read can get a value read before it, up to one whole answer time old. The
     relay never writes focus assist.
+    - **A camera without a display list** (404/501 for `monitoring/display`: the Pocket 6K)
+      answers 200 `{"displays": {}, "unread": ["*"], "focalLength": 24, "offSpeed": false}` since
+      v0.2.49 (additive, shading#94; 501 before). **`"*"` = no display could be read: its focus
+      assist is not known, never "off".** The missing list is asked for once while the camera is
+      known. `focalLength` and `offSpeed` are as below, so both can be `null` when the camera
+      does not answer; 501 only when it serves neither of them. Any other failure of the list is
+      502 as before.
     - `focalLength` (since v0.2.41, additive): the current focal length in whole mm from
       `lens/zoom`, read after the displays (up to 300 ms more). `null` = not known this time (not
       served, no answer, no usable number), never a zoom change; it never fails the answer and is
@@ -500,11 +540,11 @@ UseDomains=no
 
 | Status | Meaning |
 |---|---|
-| 403 | the client is not this box itself |
+| 403 | the client is neither this box itself nor the allowed address |
 | 422 | `normalised` is missing, not a number or outside 0..1, or the body is not JSON or over 1 KiB |
-| 501 | the relay drives its camera over Bluetooth; for focus-assist also a camera that does not serve it (404/501 for the display list or for every display) |
+| 501 | the relay drives its camera over Bluetooth; for focus-assist also a camera that does not serve it (404/501 for every display it lists, or for the display list, `lens/zoom` and `system/format` together) |
 | 503 | nothing was sent: no camera is known (yet), the value waited over 300 ms, or the relay is switched off |
-| 502 | the camera refused or did not answer within 300 ms; for focus-assist: no display could be read |
+| 502 | the camera refused or did not answer within 300 ms; for focus-assist: the display list or every display in it could not be read |
 | 500 | the relay itself failed |
 
   - After a 502 "no answer" the camera may still have taken the value.
@@ -514,7 +554,8 @@ UseDomains=no
     camera, at `GET /api/detect`, or at a shading write.
   - `PUT /api/params` still has no focus field, and `params.focusNorm` in `GET /api/state` keeps the
     read floor.
-  - Journal: one WARN when commands, reads or focus-assist reads start failing and one INFO
+  - Journal: one WARN when commands, reads or focus-assist reads start failing (a camera without a
+    display list is no failure: one INFO when it is found) and one INFO
     when they work again, plus one INFO
     summary per minute of use: counts of commands and reads, and the median and maximum `cameraMs`
     and `waitedMs` of the commands that were sent. Failed and dropped commands are only counted,
@@ -637,6 +678,9 @@ UseDomains=no
   client's last attempt (Unix seconds, `null` before any) and the reason HTTPS is not right (a
   taken port first, then the ACME client's failure, then an unusable stored certificate; `null`
   when all is well). The panel shows it as one Slovak line in the top bar.
+- **`Aggregate.view` (shading#82, additive, `GET /api/cameras` and `/ws`).** Present only with
+  `[vswitcher]`: `{"secureUrl"}` — the address of the page `/view` at the `[tls]` name, `null` without
+  `[tls]`. The panel shows the key that opens the page only when it is there.
 - **Service config `expected_shutter` (v0.2.19, shading#47, optional, additive).** The shutter a
   camera must run, as a denominator (`100` = 1/100 s): `expected_shutter = 100` in a `[[camera]]`
   block, or top-level (before the first table) as the venue-wide value; a camera's own key wins.
@@ -647,8 +691,8 @@ UseDomains=no
   `GET /api/status` problem (`shutter check off for <id>: no expected_shutter in the service
   config`, health `warn`) and a WARN line at start, so an unarmed check is never silent.
 - **`CameraView.expectedShutter` + `CameraView.shutterMismatch` (v0.2.19, shading#47, additive,
-  `GET /api/cameras` and `/ws`).** `expectedShutter` is the effective `expected_shutter` (`null`
-  without one); `shutterMismatch` is `true` when the camera's read `state.params.shutter` differs
+  `GET /api/cameras` and `/ws`).** `expectedShutter` is the value the camera is checked against (since
+  v0.2.51 the panel's choice may replace the venue-wide key, see `/api/settings`; `null` without one); `shutterMismatch` is `true` when the camera's read `state.params.shutter` differs
   from it (`false` when either is unknown). The panel shows a red Slovak alert
   (`Uzávierka 1/60 — má byť 1/100`); the service logs one WARN when a camera enters the mismatch
   and one INFO when it matches again (also when the camera goes offline). `expected_shutter`
@@ -656,6 +700,42 @@ UseDomains=no
   is ignored; the service logs `shutter check: expected 1/N` or `off` per camera at start.
   `CameraView.state.outsideChanges` is the relay's field (shading#46) passed through; the panel
   shows the newest one in the card with its age (`pred 3 min`).
+- **The venue's settings (since v0.2.51, shading#98, additive).** The venue-wide shutter can be chosen in the
+  panel, without a restart. The shutter a camera is checked against is its OWN `expected_shutter` in the
+  config, else the value chosen in the panel, else the config's venue-wide `expected_shutter`.
+  - `GET /api/settings` -> `{"expectedShutter": 60 | null, "source": "panel" | "config" | "none",
+    "ownCameras": ["cam7"]}`: the venue's value (`null` = not checked), who set it, and the cameras whose own
+    key wins over it.
+  - `PUT /api/settings {"expectedShutter": 60 | null}` -> 200, the same fields plus `caller` and `previous`
+    (the value before). A body without the key, or a value that is not a positive integer or `null`, is 200
+    `{"error": "malformed"}` and stores nothing; a failed file write is 500 `{"error": "write"}` and changes
+    nothing. A taken change is pushed over `/ws` at once (`expectedShutter`, `shutterMismatch`) and logged with
+    the caller, the old and the new value. It writes to no camera.
+  - Stored in `bkshading-settings.json` beside `--layout-file` (else beside `--config`; `--settings-file`
+    overrides; with none of the three, or while the file cannot be read, in memory only). It outlives a restart and WINS over a later change of
+    the config's venue-wide value.
+  - A camera left unchecked by the panel's `null` is a `GET /api/status` problem (`shutter check off for <id>:
+    switched off in the panel`, health `warn`), like one the config never armed.
+  - **camera-box:** nothing to change. A rig check that expects a certain shutter reads
+    `CameraView.expectedShutter`, not the config file.
+- **A camera's colours after a power cycle (since v0.2.52, shading#100, additive).** A camera forgets its colour
+  corrector when it is switched off. The service keeps the last one of each camera in `bkshading-colors.json`
+  beside `--layout-file` (else beside `--config`; `--colors-file` overrides) and writes it back when the same
+  model reads neutral for 3 s without a colour write of shading; at most 3 tries until the camera was away. It
+  writes nothing but the corrector. **camera-box:** nothing to change; a tool that sets the corrector to neutral
+  past the service sees it undone, so it goes through `PUT /api/cameras/<id>/params`.
+- **Service config `autofocus` (since v0.2.49, shading#90, optional, additive).** In a `[[camera]]` block:
+  `autofocus = "http://cam5.lan:8797"`, the autofocus service of THAT camera, `http://<host>:<port>` and
+  nothing more (another scheme, a path or a password is refused at load, `--check-config` reports it). The
+  skin helper and the grader then take the faces from its `GET /api/faces?always=true`, asked about twice a
+  second and only while they measure that camera; so long the finding runs there also while autofocus is
+  switched off. Absent, or while it is silent, does not look (no pictures, a fixed area) or is not
+  understood = the service looks for the faces itself, as before.
+  - **camera-box:** the strih seed (`strih_bkshading_config_text`) adds the key for each camera whose box
+    runs autofocus (today cam5). The host is the box that grabs the camera's video. It is NOT derived from
+    `address`: a wireless camera's relay runs on another machine. An older service ignores the key.
+    autofocus must be 0.9.4 or newer: an older one does not say that a square is only the place where the
+    face was a moment ago, so the colour could be read from the backdrop.
 - **Service config `expected_display_lut` (v0.2.31, shading#47, optional, additive).** Whether the
   display LUT must be on or off, per display the camera names: `expected_display_lut = { HDMI =
   true }` in a `[[camera]]` block, or top-level (before the first table) as the venue-wide table;
@@ -841,9 +921,202 @@ UseDomains=no
     before, which then leaves the colour alone). A recall writes it with the camera's other values;
     in PGM it is written, only the aperture waits. A camera that reports no `color` now gets
     `skipped: [{key: "color", reason: "no-corrector"}]`.
+- **Skin helper (since v0.2.45, shading#85, additive).** Service<->panel only; three NEW routes,
+  every existing route keeps its shape, the relay is not involved.
+  - `GET /api/cameras/<id>/skin` -> `{status, reading?: {hue, saturation, brightness}, target?:
+    {hue, saturation}, proposal?: {from: {kelvin, tint}, to: {kelvin, tint}}, reference?: {camera,
+    hue, saturation, savedAtMs}, faces?: "autofocus"|"own", face?: {x, y, width, height}}`. `faces`
+    (since v0.2.49, shading#90, additive) = who found the face, the camera's autofocus or the service itself;
+    absent when nothing was measured in the last seconds. `face` (since v0.2.49, additive) = where the face
+    of the last measurement is, also when its skin could not be read: the top left corner and the size in
+    parts of the picture, 0 to 1, cut at its edges; absent without a face,
+    or when nothing was measured for 4 s. `status`: `no-picture`, `no-face`, `face-too-small`, `too-dark`,
+    `overexposed`, `coloured-light`, `measuring`, `good`, `proposal` (the only one with a
+    `proposal`), `no-white-balance`, `at-limit`, `failed`. `hue` is in degrees on the Rec.709
+    vectorscope, `saturation` the distance from grey over the luma. **The question itself is the
+    demand:** a camera is measured, at most once a second, for 4 s after it; without it nothing is
+    measured and the face detector is not even loaded. Frames themselves still need a preview
+    viewer (shading#19), so this route alone answers `no-picture`. An unknown camera is 404.
+  - `PUT /api/skin/reference {"camera": <id>}` stores the skin the service measures on that camera
+    now as the venue's reference -> `{reference}`; a refusal is 200 `{"error":
+    "no-reading"|"coloured-light"|"unknown-camera"|"malformed"|"too-large"}`, a failed file write 500 `{"error":
+    "write"}`. `DELETE /api/skin/reference` removes it -> `{reference: null}`.
+  - The service never writes a proposal: the panel does, through `PUT /api/cameras/<id>/params`.
+  - The NEW file `bkshading-skin.json` lives beside `bkshading-presets.json` by the same rule
+    (`--skin-file` moves it). For camera-box: one more file in the strih unit's state directory,
+    nothing to provision.
+- **New field `params.focalMm` (v0.2.46, shading#90, additive, read only).** The focal length in whole mm,
+  `null` when the camera does not give it. The relay read it already for its lens memory.
+- **Automatic grader (since v0.2.46, shading#90, additive).** Service<->panel only; NEW routes, every
+  existing route keeps its shape. **New behaviour for camera-box:** with a camera on `auto` the
+  service itself writes `kelvin`, `tint` and `color` through the relay's `PUT /api/params`, also in
+  program and with no panel open. It never writes `apertureNorm`, `apertureStep`, `iso`, `shutter`,
+  `fps`, `autoWb` or the codec. Every camera is `off` until somebody switches it on.
+  - `GET /api/cameras/<id>/grade` -> `{mode: "off"|"propose"|"auto", look, strength: 0..100, status,
+    onAir: true|false|null, corrector: true|false|null, advice?: "more-light"|"less-light"|"clipped", reading?,
+    target?: {hue, saturation, brightness}, picture?, proposal?: [{key, from, to}], undo?: [...],
+    pausedBy?: [key], log: [{atMs, event, onAir, changes?}], faces?: "autofocus"|"own", face?}`. `faces` and `face`
+    as with the skin helper (since v0.2.49). `status`: `off`, `in-look`,
+    `correcting`, `proposal`, `at-limit`, `not-helping`, `paused`, `measuring`, `changing`,
+    `no-picture`, `no-face`, `face-too-small`, `too-dark`, `overexposed`, `coloured-light`,
+    `camera-offline`, `no-white-balance`, `write-failed`, `service-off`, `no-look`, `failed`. `key`:
+    `kelvin`, `tint`, `contrast.adjust`, `contrast.pivot`, `hue`, `saturation`, `lumaMix`,
+    `<wheel>.<red|green|blue|luma>`; in `pausedBy` also `aperture`, `iso`, `shutter`, `codec`,
+    `color`. `event`: `step`, `applied`, `undone`, `restored`, `paused`, `resumed`, `set`, `failed`.
+    `onAir: null` = the tally cannot tell, and it is treated as on air.
+    `picture` = `{black, middle, white, clippedBlack, clippedWhite, saturation, shadows, midtones,
+    highlights}`. In `propose` the question is the demand, as with the skin helper.
+  - `PUT /api/cameras/<id>/grade {mode?, look?, strength?, resume?}` -> the same report.
+  - `POST /api/cameras/<id>/grade/apply|undo|stop {"confirm": bool}` -> the same report. `apply` may
+    carry `proposal` (the list that was on the screen); with another one now it is `nothing-to-do`. For a camera
+    in program, or when the tally cannot tell that ANOTHER camera is, they need `confirm: true`. `stop`
+    switches the grader off before anything else, also when the write of the look is then refused. `stop`
+    and `undo` send every value of the look / from before, also those the last reading shows as right; when
+    the relay answers `notApplied` they send it once more, then `not-written`.
+  - `GET /api/grade` -> `{cameras: {<id>: {mode, status}}}`, only those not `off`.
+  - `GET /api/looks`, `PUT /api/looks/<name> {"camera": <id>}`, `DELETE /api/looks/<name>` ->
+    `{looks: [{name, builtin, camera?, savedAtMs?}]}`. `DELETE` with `{"camera": <id>}` moves that camera
+    to `film-warm` first; a look another graded camera uses is `in-use`. `film-warm`, `natural` and (since v0.2.49)
+    `live` are built in.
+  - A refusal is 200 `{"error": <word>}`: `malformed`, `unknown-look`, `no-preview`, `on-air`,
+    `maybe-on-air`, `nothing-to-do`, `not-written`, `no-reading`, `coloured-light`, `no-values`,
+    `invalid-name`, `full`, `in-use`, `unknown-camera` (in a body), `too-large`; an unknown camera in
+    the address is 404, a failed file write 500 `{"error": "write"}`.
+  - Every other write pauses `auto` on that camera: `PUT .../params`, a preset recall, the codec switch,
+    and any change of a value the service reads that is not its own (an f-number a zoom moved is no hand).
+    Since v0.2.58 a `PUT .../params` that only repeats the camera's `kelvin`, `tint`, `iso` or `shutter`
+    does not: while `auto` runs it is answered `{"ok": true}` and not sent to the relay.
+  - A camera on `auto` keeps its preview receiver running with no viewer, one picture per 900 ms.
+  - The NEW file `bkshading-grade.json` lives beside `bkshading-presets.json` by the same rule
+    (`--grade-file` moves it). For camera-box: one more file in the strih unit's state directory,
+    nothing to provision.
+- **Colour chart (since v0.2.47, shading#86, additive).** Service<->panel only; NEW routes, every existing
+  route keeps its shape. Matches the cameras to a reference camera with a ColorChecker Classic. Nothing
+  here runs by itself. A press of `apply` or `undo` writes `kelvin`, `tint` and `color` through the
+  relay's `PUT /api/params`, never `apertureNorm`, `apertureStep`, `iso`, `shutter`, `fps`, `autoWb` or
+  the codec.
+  - `GET /api/cameras/<id>/chart` -> `{status, role: "first"|"reference"|"other", taken, needed, takenMs?,
+    corners?: [[x, y] x 4], patches?: [[r, g, b] x 24], goal?: [...], ignored?: [patch], reference?:
+    {camera, takenMs}, referenceMoved, error?: {mean, worst}, expected?: {mean, worst}, proposal?: [{key,
+    from, to}], limited, advice?: "more-light"|"less-light", fits, keeps, match?: {reference, savedMs,
+    expected}, undo, automatic, onAir, corrector}`. `status`: `idle`, `reading`, `read`, `changed` (the
+    camera's values are others now), `no-picture`, `not-found`, `not-a-chart`, `several`, `too-small`,
+    `tilted`, `overexposed`, `too-dark`, `uneven-light`, `covered`, `moving`. Errors are CIE 1976 Delta E;
+    places are parts of the picture, colours 0 to 1.
+  - `GET /api/cameras/<id>/chart.jpg` -> the picture of the last reading (204 = none).
+  - `POST /api/cameras/<id>/chart/read {"corners"?: [[x, y] x 4]}` starts a reading. With `corners` (the
+    middles of the four corner patches, any order) the pictures of the last reading are read there.
+  - `POST /api/cameras/<id>/chart/reference|apply|undo|forget {"confirm"?, "proposal"?}` -> the same report.
+    `apply` and `undo` need `confirm: true` on air, as with the grader; `apply` carries the proposal that
+    was on the screen. `forget` on the reference camera forgets every match; the way back stays. `fits` = near enough
+    with nothing to write; `keeps` = and `apply` would store that as the match. `undo` is refused while the
+    grader is on `auto`.
+  - A refusal is 200 `{"error": <word>}` with the grader's words. A write appears in the grader's log as
+    `event: "matched"` (new) or `undone`.
+  - A match is an offset the grader puts under every look of that camera.
+  - During a reading (at most 15 s) the NDI receiver of that camera runs at full bandwidth instead of the
+    proxy, and it runs without a viewer as well.
+  - The NEW file `bkshading-chart.json` lives beside `bkshading-presets.json` by the same rule (`--chart-file`
+    moves it). For camera-box: one more file in the strih unit's state directory, nothing to provision.
+- **Recording on the cameras' cards (since v0.2.48, shading#87, additive).** Every existing route keeps its
+  shape. These two routes are also meant for a Stream Deck or any other client on the rig LAN.
+  - `POST /api/record/start {"cameras"?: [id]}` and `POST /api/record/stop {"cameras"?: [id], "confirm":
+    true}`. Without `cameras` (or with an empty body on a start) they are for every camera: a start for
+    those shown on the panel, a stop for those that say whether they record and those that should, hidden
+    ones too. One camera = a list
+    with its id. **A stop without `confirm: true` does nothing** (`{"error": "confirm"}`): a client sends
+    it on the second press.
+  - Answer, 200, when the last camera is done (up to 20 s, and as long again when a camera first has to
+    finish the opposite press): `{"press": "start"|"stop", "ok": bool, "cameras": [{"id", "ok",
+    "refusal"?, "cameraStatus"?}]}`. `ok` of a camera = it records (or does not) now, also when it did
+    so before. `ok` of the answer = no camera failed, and a start needs one that records. The relay's words, and
+    `relay-unreachable`, `relay-too-old` (older than 0.2.48), `service-off`, `unknown-camera`, and two
+    that are no failure: `hidden` and `bluetooth` (left out). The cameras run side by side; a slow one
+    holds up neither the others nor their state on `/ws`. The same press again while it runs shares its
+    outcome and sends nothing. A caller that hangs up stops nothing.
+  - A press that is not understood does nothing: 200 `{"error": "malformed"|"confirm"|"too-large"}`. An
+    unknown key, an empty list or a bad id never means "every camera".
+  - **`cameras[].record`** in `GET /api/cameras` and `/ws`: `{wanted, expected, working: "start"|"stop"|null,
+    elapsedSeconds, atLeast, alarm}`, beside the camera's own word in `cameras[].state.recording`.
+    `wanted` = the last press asked for it; `expected` = that, or it recorded when it was last heard.
+    `atLeast` = nobody saw it begin, so it records at least this long.
+    `alarm`: `not-recording`, `no-card`, `card-full` (it should record and does not), `silent` (it should,
+    or did, and for 6 s nothing says whether it does), `card-low` (it records and less than 15 minutes are
+    left). Read an unknown word as an alarm.
+  - `wanted` stays until a stop, also for a camera whose start failed. It ends as well when the camera is
+    reached over Bluetooth, where recording is not driven. A restart starts and stops nothing.
+  - The NEW file `bkshading-record.json` lives beside `bkshading-presets.json` by the same rule
+    (`--record-file` moves it). For camera-box: one more file in the strih unit's state directory, nothing
+    to provision.
+
+- **Service config `[vswitcher]` (shading#82, optional, additive).** The page `/view` shows the picture
+  that vswitcher draws for shading on the strih's graphics card. Without the table nothing changes: no
+  route, no task, and everything under `/api/view/` stays a 404.
+  ```toml
+  [vswitcher]
+  address = "http://127.0.0.1:8780"    # required: vswitcher's API on this strih, http://<host>:<port>
+  # picture_socket = "/run/bkshading-picture/picture.sock"   # the default
+  # previews_socket = "/run/bkshading-picture/previews.sock" # the default, since shading#109
+  ```
+  Another key in the table, or an `address` that is more than host and port, is refused at load
+  (`--check-config` reports it). The service connects to the socket only while a page is open and the
+  service is on. A missing socket or program is no error of the service: the page says so, and the
+  service tries again each second. `GET /api/view/ws` (WebSocket, binary), `GET /api/view/layout`
+  (WebSocket, JSON) and `POST /api/view/command` are between the page and the service of one release,
+  not an interface for others.
+  - The page also changes the layout of that picture. For it the service is a client of vswitcher's API
+    (`<address>/api/v1/ws`, client name `shading`), connected only while a page is open and the service
+    is on. It passes on only the commands `divide`, `field` and `false-color` for the view `shading`,
+    with checked values: no page reaches another command of vswitcher.
+  - A browser decodes the picture only on a secure page, so `/view` needs the `[tls]` name; at the bare
+    IP it says that https is needed. The layout can be changed there too.
+
+  - **The previews of the panel (since v0.2.59, shading#109, additive).** With the table the previews,
+    the skin helper and the automatic grader take a camera from vswitcher's picture of all
+    cameras (share `vswitcher/previews`) instead of over NDI. Where a camera is in it, and whether it
+    delivers, says `previews` and `sources` of vswitcher's state; the camera's id there is the first
+    word of its `ndi_preview` in small letters (`CAM5 (usb)` = `cam5`). Over NDI, as without the table,
+    comes a camera that is not in that picture, and every camera while there is none: no program, no
+    share (OBS cuts), an older vswitcher. Also over NDI, for its few seconds, the camera
+    of a chart reading, which needs the full size. It changes over by itself in both directions. A camera that
+    vswitcher calls `lost` or `off` has no preview (`previewLive` false). For it the service is
+    connected to vswitcher and to the socket while somebody watches a preview or a camera is on
+    `auto`, and lets go 5 s after.
+
+## Picture program (`bkshading-picture`, shading#82, optional, additive)
+
+Takes vswitcher's picture `vswitcher/shading` from the graphics card, encodes it there and gives it to
+the service. A process of its own, so the card's driver is never in the service. Without it, and
+without `[vswitcher]`, everything is as before; it needs installing only on a strih that shows `/view`.
+
+- **Version:** `bkshading-picture --version` prints `bkshading-picture X.Y.Z`, the service's release. Install
+  both from one release: when their messages differ, `/view` shows no picture and the service's log
+  says that the other side speaks another format.
+- **Install path:** `/usr/local/bin/bkshading-picture`, and the unit from the same tarball,
+  `bkshading-picture.service` (a system unit). Options go into `/etc/bkshading/picture.env` as
+  `OPTIONS=...` (optional; `bkshading-picture serve --help`): `--codec h264|hevc` (H.264),
+  `--bit-rate` in Mbit/s (60, at most 120), `--frame-rate` (30), `--share` (`vswitcher/shading`),
+  `--previews-share` (`vswitcher/previews`), `--previews-socket` (`previews.sock` beside `--socket`).
+- **The previews' picture (since v0.2.59, shading#109):** the same process gives the share
+  `vswitcher/previews` raw, one picture for each question, on `/run/bkshading-picture/previews.sock`.
+  Nothing more has to be installed or allowed for it.
+- **camera-box must provide:**
+  - the system user and group `bkshading-picture`, which the unit runs as;
+  - the **service's** user in the group `bkshading-picture`: the socket
+    `/run/bkshading-picture/picture.sock` is mode 660 in a directory of mode 750 that the unit makes;
+  - reading vswitcher's share: vswitcher's engine runs with `--share-group <group>`, and a drop-in for
+    this unit says `SupplementaryGroups=<group>`. The folder `/run/vstack/share` is vswitcher's;
+  - an NVIDIA card with its Vulkan driver, usable by that user.
+- **What it does when something is missing:** no share, or vswitcher restarts = it waits and connects
+  again, also with another picture size. No usable card, or a card that fails = it exits with 1 and a
+  message that begins `Error: the graphics card`, and the unit starts it again after 2 s. While no page is
+  open it holds the socket and does no work on the card.
+- **For a measurement without vswitcher:** `bkshading-picture test-picture --share bkshading/test`
+  draws a moving picture with a running number, and `--share bkshading/test` in `OPTIONS` shows it.
+  Never let it draw into vswitcher's own share.
 
 ## Not shading's
 
 camera-box keeps the deploy and provisioning layer: every `scripts/bkshading-*` script and lib,
-the `systemd/bkshading-*` units, the rig gates (`bkshading-e2e-pause.sh`, the preflight, the
+the `systemd/bkshading-*` units (except `bkshading-picture.service`, which comes in its tarball), the rig gates (`bkshading-e2e-pause.sh`, the preflight, the
 relay mode switch), `deploy-fleet.sh`, the SBC flash script and the strih seed generator.

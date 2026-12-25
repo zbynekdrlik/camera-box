@@ -75,7 +75,7 @@ def test_the_tree_puts_the_rest_boxes_on_the_rest_pin_and_every_other_box_on_the
         return line.split("=v", 1)[1]
     # the versions each box's own pin file names, so a pin bump needs no edit here
     assert r.stdout.split() == [_tag("shading-release-rest.pin"), _tag("shading-release.pin")], r.stdout
-    assert _tag("shading-release-rest.pin").startswith("0.2."), r.stdout
+    assert _tag("shading-release-rest.pin").split(".")[:2] not in (["0", "0"], ["0", "1"]), r.stdout  # 0.1.x is the gphoto2 relay
 
 
 def test_a_pin_file_seam_alone_pins_every_box_and_a_map_seam_still_maps(tmp_path):

@@ -54,7 +54,7 @@ shading v0.2.x drives the camera over the Blackmagic REST API on its USB-C link 
 gphoto2 fallback, and REST answers only on a Pocket 6K at fw >= 8.6 / a Pocket 4K at fw >= 9.8 with
 Blackmagic Camera Setup -> Network access -> "Web media manager" ON (else 404 = shading offline).
 - **`scripts/shading-release-boxes.txt`** lists `<box> <pin file>`; a box not listed takes the default.
-  Today `cam3` + `cam5` -> `scripts/shading-release-rest.pin` (v0.2.44 since 22.12.2026, shading#83: the colour corrector; v0.2.43, issue 1632: focus + HFR state for autofocus, the frame-rate write a Pocket 4K takes; v0.2.38 brought shading#44 snapshot previews (a receiver per tick), presets #69, panel presence #68; v0.2.33 came with issue 1556: the handheld
+  Today `cam3` + `cam5` -> `scripts/shading-release-rest.pin` (v1.0.0 since 24.12.2026, the same contract; v0.2.59, shading#109: the panel's previews come from vswitcher's picture, no longer over NDI; from 0.2.54 on, shading#103: one kept connection to the camera; v0.2.53, shading#98 + #100: the default shutter, the colours after a power cycle of a camera, only the service changed; v0.2.50, shading#97: no false "aperture changed" alert while zooming; v0.2.48, shading#87: recording on the camera's card, only on a press; v0.2.47, shading#86: matching the cameras with a colour chart, only on a press; v0.2.46, shading#83 + #85: the colour corrector, the skin helper; v0.2.43, issue 1632: focus + HFR state for autofocus, the frame-rate write a Pocket 4K takes; v0.2.38 brought shading#44 snapshot previews (a receiver per tick), presets #69, panel presence #68; v0.2.33 came with issue 1556: the handheld
   Orange's Bluetooth dialog in the panel; its relay writes the operator's camera names
   to `/etc/bkshading/ble-names.json`: a provisioning step never touches that file); PP stays on v0.1.2 until the
   owner turns Web media manager on there. Add a box only after its camera answers
@@ -97,9 +97,9 @@ Blackmagic Camera Setup -> Network access -> "Web media manager" ON (else 404 = 
    and the copies hold; `tests/python/test_bkshading_ndi_provision_1157.py` compares
    `scripts/lib/bkshading-ndi-runtime.sh` with the copy. Read the contract's diff: a gphoto2 key,
    a port or an env name is a camera-box change too.
-4. Roll the relays BEFORE the push that starts an E2E: `scripts/bkshading-deploy-relay.sh --box camN --host <ip>`
-   on every camera of the layout on that pin, under the rig lease. The E2E's pin gate (issue 1588) refuses a
-   rig whose relay is not on the pin (16.12.2026, one release run lost).
+4. The E2E installs the pinned relay on the cameras it measures by itself, before its pin gate (issue 1651,
+   `scripts/lib/relay-parity-align.sh`). The other cameras of the layout, and strih's service, need their
+   install under the rig lease first: `scripts/bkshading-deploy-relay.sh --box camN --host <ip>`.
 
 ## Router entry (moved from CLAUDE.md, issue 1552)
 

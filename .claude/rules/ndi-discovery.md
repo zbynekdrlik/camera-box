@@ -313,7 +313,7 @@ Receiver config only, no gate. Run it when no E2E / soak holds the rig lease
   `sudo systemctl restart bkshading-service intercom-hub`.
 - **stream:** restart OBS the usual way (`.claude/skills/obs-ops`).
 - **resolume:**
-  - the cg OBS relaunch per `.claude/rules/resolume-cg-obs.md` (AHK guard mode, never start/restart AHK);
+  - the cg OBS relaunch (that OBS is retired since 22.12.2026, `.claude/rules/resolume-cg-obs.md`);
   - SongPlayer through its own session;
   - Resolume Arena (the owner's CG app, its own bundled NDI 6.1.1) holds a finder too. If the step-3
     read-back names Arena, ask the owner to restart it; never restart Arena or its AHK loop yourself.

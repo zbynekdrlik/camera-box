@@ -12,6 +12,7 @@ read over HTTP; no ssh, no OBS-WebSocket, never a whole-log read):
     `[distroav] jxs-source '<input>':` and `audio-telemetry #800 mix:` lines, each timestamped;
   * restreamer's own status (`127.0.0.1:8910/api/v1/status`, `inpoint.details.ingest_gaps`, local HTTP);
   * the stream monitor's state file (`$XDG_RUNTIME_DIR/strih-stream-monitor.json`, VLC's own counters);
+  * the network card of the default route (/proc/net/route, its ifindex and carrier_changes in sysfs);
   * `nvidia-smi --query-gpu` (every GPU_EVERY_S, `nice -n 19`, GPU_TIMEOUT_S bound).
 Each sample's own wall cost is kept (`collector.sample_ms_*`) so the claim "the monitoring causes no
 loss" is a live read. The sampler never raises out of its loop.
@@ -34,6 +35,7 @@ import bundle_state_status
 import bundle_state_video
 import bundle_state_video_nodes
 import stream_output_verdict as sov
+from bundle_state_host import default_route_card
 from bundle_state_serverlog import log
 
 SAMPLE_S = 10.0
@@ -47,9 +49,12 @@ RESTREAMER_STATUS_URL = "http://127.0.0.1:8910/api/v1/status"
 VLC_STATE_NAME = "strih-stream-monitor.json"
 
 _RENDER = re.compile(r"program-render-audit: render_fps=([0-9.]+) target_fps=([0-9.]+) "
-                     r"avg_frame_ms=([0-9.]+) lagged=(\d+)")
+                     r"avg_frame_ms=([0-9.]+) lagged=(\d+)(?: total=\d+ skipped=(\d+))?")
 # The same line bundle_state_audio's _AUDIO_MIX_LATE_RE reads (issue 1460); the test pins both read it alike.
 _MIX = re.compile(r"audio-telemetry #800 mix: frozen=(\d) mixed_late=(\d+)")
+# issue 1553: OBS's own count of its NDI output(s), a line per output every 5 s
+_NDI_OUTPUT = re.compile(r"genlock-ndi-output audit '([^']*)': (.*)")
+_NDI_OUTPUT_KEPT = ("offered", "dropped", "connections")
 _AUDIT_KEPT = ("received",) + sov.AUDIT_LOSS_FIELDS
 _GPU_FIELDS = ("pstate", "clocks.gr", "clocks.max.gr", "utilization.gpu") + tuple(
     "clocks_event_reasons." + r for r in sov.GPU_THROTTLE_REASONS) + ("clocks_event_reasons.gpu_idle",)
@@ -119,6 +124,24 @@ def read_gpu(run=subprocess.run, sysfs="/sys"):
     if r.returncode != 0:
         return {"ok": False, "error": f"nvidia-smi rc {r.returncode}: {(r.stderr or r.stdout).strip()[:160]}"}
     return parse_gpu_csv(r.stdout)
+
+
+def read_network(proc="/proc", sysfs="/sys"):
+    """The card of the default route: a new ifindex = it left the bus and came back (issue 1553)."""
+    try:
+        iface = default_route_card(proc)
+    except OSError as e:
+        return {"ok": False, "absent": True, "error": f"no routes to read: {e}"}
+    if iface is None:
+        return {"ok": False, "error": "no default route"}
+    card = {}
+    for key in ("ifindex", "carrier_changes"):
+        try:
+            with open(os.path.join(sysfs, "class", "net", iface, key), encoding="ascii") as f:
+                card[key] = int(f.read())
+        except (OSError, ValueError) as e:
+            return {"ok": False, "error": f"{iface}: {e}"}
+    return {"ok": True, "iface": iface, **card}
 
 
 def parse_restreamer_status(body):
@@ -196,7 +219,7 @@ class OutputCollector:
     """The window. `sample(now)` is the sampler's one pass; `payload(now)` the served JSON."""
 
     def __init__(self, node, log_dir, restreamer_url=None, vlc_state_file=None,
-                 gpu_reader=read_gpu, restreamer_reader=read_restreamer, clock=time.time,
+                 gpu_reader=read_gpu, restreamer_reader=read_restreamer, network_reader=read_network, clock=time.time,
                  release_file=bundle_state_status.RELEASE_FILE, identity_file=bundle_state_status.MACHINE_FILE,
                  program_audio_file=None):
         self.program_audio_file = default_program_audio_file() if program_audio_file is None else program_audio_file
@@ -205,14 +228,16 @@ class OutputCollector:
         self.restreamer_url = restreamer_url or os.environ.get("BUNDLE_STATE_RESTREAMER_URL") or RESTREAMER_STATUS_URL
         self.vlc_state_file = default_vlc_state_file() if vlc_state_file is None else vlc_state_file
         self.gpu_reader, self.restreamer_reader, self.clock = gpu_reader, restreamer_reader, clock
+        self.network_reader = network_reader
         self.lock = threading.Lock()
         self.cursor = bundle_state_video.LogCursor(start_tail_bytes=START_TAIL_BYTES)
         self.log_clock = bundle_state_video._Clock(None)
         self.started = clock()
         self.run_start = 0.0
-        self.series = {k: collections.deque() for k in ("render", "mix", "gpu", "restreamer", "vlc")}
+        self.series = {k: collections.deque() for k in ("render", "mix", "gpu", "restreamer", "vlc", "network")}
         self.inputs = collections.defaultdict(collections.deque)
         self.jxs = collections.defaultdict(collections.deque)
+        self.ndi_output = collections.defaultdict(collections.deque)
         self.last_gpu = None
         self.samples, self.sample_ms_last, self.sample_ms_max, self.errors = 0, 0.0, 0.0, 0
         self.thread = None
@@ -227,7 +252,8 @@ class OutputCollector:
             if m:
                 self._log_row(line, self.series["render"], render_fps=float(m.group(1)),
                               target_fps=float(m.group(2)), avg_frame_ms=float(m.group(3)),
-                              lagged=int(m.group(4)))
+                              lagged=int(m.group(4)),
+                              skipped=None if m.group(5) is None else int(m.group(5)))
             return
         m = bundle_state_video._AUDIT.search(line)
         if m:
@@ -241,6 +267,12 @@ class OutputCollector:
             if m.group(1) in sov.PROGRAM_INPUTS:
                 f = bundle_state_video._fields(line[m.end():])
                 self._log_row(line, self.jxs[m.group(1)], **{k: int(f.get(k, 0)) for k in sov.JXS_LOSS_FIELDS})
+            return
+        m = _NDI_OUTPUT.search(line)
+        if m:
+            f = dict(re.findall(r"(\w+)=(\d+)(?![\d.])", m.group(2)))
+            if all(k in f for k in _NDI_OUTPUT_KEPT):
+                self._log_row(line, self.ndi_output[m.group(1)], **{k: int(f[k]) for k in _NDI_OUTPUT_KEPT})
             return
         if "#800 mix:" in line:
             m = _MIX.search(line)
@@ -269,6 +301,7 @@ class OutputCollector:
             self.run_start = _epoch(bundle_state_video.run_start_of(self.cursor.path))
             self.inputs.clear()  # a new OBS run: its inputs and counters start over
             self.jxs.clear()
+            self.ndi_output.clear()
             self.series["render"].clear()
             self.series["mix"].clear()
             self.status.new_run()
@@ -287,6 +320,7 @@ class OutputCollector:
             consumers = (dict(t=now, **self.restreamer_reader(self.restreamer_url)),
                          dict(t=now, **read_vlc(self.vlc_state_file, now)),
                          read_program_audio(self.program_audio_file, self.program_audio_marker))
+        network = dict(t=now, **self.network_reader())
         gpu = None
         if self.last_gpu is None or now - self.last_gpu >= GPU_EVERY_S:
             self.last_gpu = now
@@ -300,6 +334,8 @@ class OutputCollector:
                 self.status.watch.feed_program(now, bool(consumers[0].get("connected")), consumers[2])
             if gpu is not None:
                 self.series["gpu"].append(gpu)
+            self.series["network"].append(network)
+            self.status.watch.feed_network(now, network)
             self._prune(now)
             self.status.publish(now, self.cursor.path, self.run_start, list(self.series["render"]))
             self.samples += 1
@@ -308,10 +344,11 @@ class OutputCollector:
 
     def _prune(self, now):
         lo = now - KEEP_S
-        for dq in list(self.series.values()) + list(self.inputs.values()) + list(self.jxs.values()):
+        for dq in list(self.series.values()) + [
+                q for per_source in (self.inputs, self.jxs, self.ndi_output) for q in per_source.values()]:
             while dq and dq[0]["t"] < lo:
                 dq.popleft()
-        for per_source in (self.inputs, self.jxs):
+        for per_source in (self.inputs, self.jxs, self.ndi_output):
             for name in [k for k, dq in per_source.items() if not dq]:
                 del per_source[name]  # a source gone for a whole window leaves no empty key
 
@@ -323,6 +360,7 @@ class OutputCollector:
                  "run_start_epoch": self.run_start, "run_id": os.path.basename(self.cursor.path or "") or None,
                  "inputs": {k: list(v) for k, v in self.inputs.items()},
                  "jxs": {k: list(v) for k, v in self.jxs.items()},
+                 "ndi_output": {k: list(v) for k, v in self.ndi_output.items()},
                  "collector": {"samples": self.samples, "sample_s": SAMPLE_S, "errors": self.errors,
                                "sample_ms_last": round(self.sample_ms_last, 1),
                                "sample_ms_max": round(self.sample_ms_max, 1)}}

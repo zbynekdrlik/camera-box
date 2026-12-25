@@ -23,23 +23,21 @@ def _gate_resources_expr():
     return m.group(1).strip()
 
 
-def _evaluate(expr, event, cg_chain):
-    """Evaluate the GitHub expression `cond && 'a' || 'b'` for one event + CG_CHAIN value."""
+def _evaluate(expr, event):
+    """Evaluate the GitHub expression `cond && 'a' || 'b'` for one event."""
     m = re.fullmatch(r"\$\{\{\s*(.+?)\s*&&\s*'([^']+)'\s*\|\|\s*'([^']+)'\s*\}\}", expr)
     assert m, f"unexpected expression shape: {expr}"
     cond, yes, no = m.groups()
     cond_py = (cond.replace("github.event_name", repr(event))
-               .replace("vars.CG_CHAIN", repr(cg_chain))
                .replace("&&", " and ").replace("||", " or "))
-    return yes if eval(cond_py, {"__builtins__": {}}) else no  # noqa: S307 - a fixed two-variable expression
+    return yes if eval(cond_py, {"__builtins__": {}}) else no  # noqa: S307 - a fixed one-variable expression
 
 
 def test_every_pull_request_run_claims_resolume_snv_1509():
     expr = _gate_resources_expr()
-    for cg in ("", "0", "1"):
-        names = _evaluate(expr, "pull_request", cg).split(",")
-        assert "resolume-snv" in names and "snv-video" in names, (cg, names)
+    names = _evaluate(expr, "pull_request").split(",")
+    assert "resolume-snv" in names and "snv-video" in names, names
 
 
 def test_a_dispatch_run_without_a_recording_keeps_the_video_set_1509():
-    assert _evaluate(_gate_resources_expr(), "workflow_dispatch", "") == "snv-video"
+    assert _evaluate(_gate_resources_expr(), "workflow_dispatch") == "snv-video"

@@ -30,6 +30,9 @@ set -euo pipefail
 # (SRK_SERVICE_WINDOWS) lasts 75 min and has 10 GB. Only chains that are over before the date of the Nth
 # newest service day are deleted: every part of a kept day stays. With fewer than N service days nothing is
 # deleted. Everything else in the directory is IGNOREd: it never counts and is never deleted.
+# A CAMERA'S FILE, `YYYY-MM-DD HH-MM-SS camN.mkv` (vswitcher#6), of at least 1 GiB follows the services: it
+# never makes one and joins no chain. It is deleted when it is dated before the oldest kept recording and
+# the cutoff, and ended before that recording started.
 # NOT COVERED (accepted, issue 1565): a long recording in a window that is no service (a rehearsal, a
 # forgotten recording, test recordings 120 s or less apart) counts as one, and can push out a real one.
 # The whole run refuses (nothing deleted) when the names or times can't be trusted: an impossible date, a
@@ -40,7 +43,7 @@ set -euo pipefail
 # Before EACH delete, from scratch: no service window (now, or within 10 min); the time window; the plan from a new listing, where the file is still
 # the same one and still a DELETE row; the box is up for 60 min; nothing in the directory changed for
 # 60 min; exactly one OBS runs, its websocket says that it doesn't record, stream or run a replay buffer,
-# and it records into this directory; no process of ANY user has a file in the directory open
+# and it records into this directory (with no OBS: vswitcher runs, says the same and records here); no process of ANY user has a file in the directory open
 # (strih_recordings_guard.py, a kernel write lease). The delete itself happens while the lease on that
 # file is held. One run deletes at most SRK_MAX_DELETES recordings. Each delete comes at most SRK_MAX_TURN_S after its turn began, measured on a clock that also runs while
 # the box is suspended: a run that was paused deletes nothing more. "Cannot read it" always stops. INT, TERM and HUP stop before the next delete.
@@ -98,7 +101,7 @@ SRK_CUTOFF="" SRK_SERVICE_DAYS=0 SRK_LARGEST_DAY=0
 SRK_RECS=() SRK_PLAN=() SRK_DAYS=()
 SRK_FREE="" SRK_NEED="" SRK_OVERDUE="" SRK_PLAN_STATE="" SRK_DELETES=0
 # Digit sets are spelled out: a bracket range follows the locale.
-SRK_NAME_RE='^([0123456789]{4}-[0123456789]{2}-[0123456789]{2}) ([0123456789]{2})-([0123456789]{2})-([0123456789]{2})\.(mkv|mp4|mov)$'
+SRK_NAME_RE='^([0123456789]{4}-[0123456789]{2}-[0123456789]{2}) ([0123456789]{2})-([0123456789]{2})-([0123456789]{2})( cam[123456789][0123456789]?)?\.(mkv|mp4|mov)$'
 # One listing record: <type> <dev>:<inode> <size> <mtime, 10 decimals> <name, any byte but NUL>.
 SRK_REC_RE='^([bcdflpsDU?]) ([0123456789]{1,20}:[0123456789]{1,20}) ([0123456789]{1,15}) ([0123456789]{1,12}\.[0123456789]{10}) (.+)$'
 
@@ -166,7 +169,8 @@ srk_plan() {
   local now="${1-}" keep="${2-}" rec kind id size mtime name day hms when sec frac epoch i j n row date stem
   local end_sec=0 end_frac=0 before="" over first=0 bytes=0 from="" inside=0 chain=0   # the chain so far
   local -a ops=() ignored=() kept=() gone=() chain_last=()
-  local -A start_of=() chain_of=() total=() service=()
+  local -A start_of=() chain_of=() total=() service=() camera=()
+  local oldest="" oldest_at=0      # the oldest KEPT recording: its date and its start
   SRK_PLAN=(); SRK_DAYS=(); SRK_CUTOFF=""; SRK_SERVICE_DAYS=0; SRK_LARGEST_DAY=0
   [[ "$now" =~ ^[0123456789]{1,12}$ ]] || { srk_err "the clock reads '${now}', not an epoch"; return 1; }
   srk_keep_ok "$keep" || { srk_err "STRIH_RECORDINGS_KEEP must be a whole number 2..99, got '${keep}'"; return 1; }
@@ -182,6 +186,7 @@ srk_plan() {
       continue
     fi
     date="${BASH_REMATCH[1]}"; hms="${BASH_REMATCH[2]}${BASH_REMATCH[3]}${BASH_REMATCH[4]}"
+    if [ -n "${BASH_REMATCH[5]}" ]; then camera["$name"]=1; fi
     when="$(srk_name_time "$date" "${hms:0:2}" "${hms:2:2}" "${hms:4:2}")" \
       || { srk_err "'${name}' is not a real calendar time in the rig's time zone"; return 1; }
     epoch="${when% *}"; day="${when#* }"
@@ -209,8 +214,11 @@ srk_plan() {
     done
     ops[j]="$rec"
   done
-  for ((i = 1; i < n; i++)); do
-    if [ "${ops[i]:0:19}" = "${ops[i - 1]:0:19}" ]; then
+  stem=""
+  for ((i = 0; i < n; i++)); do
+    row="${ops[i]#*|* * * }"
+    [ -z "${camera["$row"]-}" ] || continue
+    if [ "${ops[i]:0:19}" != "$stem" ]; then stem="${ops[i]:0:19}"; else
       srk_err "two recordings with the same start, ${ops[i]:0:19} (a remux?): both would count towards that day. Move the copy to another directory"
       return 1
     fi
@@ -220,6 +228,10 @@ srk_plan() {
   for ((i = n - 1; i >= 0; i--)); do
     stem="${ops[i]:0:19}"; date="${stem:0:10}"
     row="${ops[i]#*|}"; row="${row#* }"; size="$((10#${row%% *}))"; row="${row#* }"; mtime="${row%% *}"; name="${row#* }"
+    if [ -n "${camera["$name"]-}" ]; then
+      total["$date"]=$((${total["$date"]:-0} + size))      # it needs its room, and that is all
+      continue
+    fi
     sec="$((10#${mtime%.*}))"; frac="$((10#${mtime#*.}))"
     when="${start_of["$stem"]}"; epoch="${when%% *}"; when="${when#* }"; day="${when% *}"; hms="${when#* }"
     if [ -n "$before" ]; then
@@ -257,8 +269,26 @@ srk_plan() {
     if [ "$SRK_SERVICE_DAYS" -eq "$keep" ]; then SRK_CUTOFF="$date"; fi
     if [ "${total["$date"]}" -gt "$SRK_LARGEST_DAY" ]; then SRK_LARGEST_DAY="${total["$date"]}"; fi
   done
+  # The programs that stay decide about the cameras' files: the oldest one of them.
   for ((i = 0; i < n; i++)); do
-    row="${ops[i]#*|}"; date="${chain_last[${chain_of["${ops[i]:0:19}"]}]}"
+    stem="${ops[i]:0:19}"; name="${ops[i]#*|* * * }"
+    [ -z "${camera["$name"]-}" ] || continue
+    date="${chain_last[${chain_of["$stem"]}]}"
+    if [ -z "$SRK_CUTOFF" ] || ! [[ "$date" < "$SRK_CUTOFF" ]]; then
+      oldest="${stem:0:10}"; oldest_at="${start_of["$stem"]%% *}"
+    fi
+  done
+  for ((i = 0; i < n; i++)); do
+    row="${ops[i]#*|}"; stem="${ops[i]:0:19}"; name="${row#* * * }"
+    if [ -n "${camera["$name"]-}" ]; then
+      # a date from the cutoff on keeps it; so does a program that stays and began before this file ended
+      date="${stem:0:10}"; mtime="${row#* * }"; mtime="${mtime%% *}"
+      if [ "${#oldest}" -ne 10 ] || ! [[ "$date" < "$oldest" ]] || [ "$((10#${mtime%.*}))" -ge "$oldest_at" ]; then
+        kept+=("KEEP ${row}"); continue
+      fi
+    else
+      date="${chain_last[${chain_of["$stem"]}]}"
+    fi
     if [ "${#SRK_CUTOFF}" -eq 10 ] && [ "${#date}" -eq 10 ] && [ "$SRK_SERVICE_DAYS" -ge "$keep" ] \
       && [[ "$date" < "$SRK_CUTOFF" ]]; then
       gone=("DELETE ${row}" ${gone[@]+"${gone[@]}"})
@@ -349,6 +379,8 @@ srk_guard() {
 }
 srk_obs_ws() { srk_guard obs-state; }
 srk_obs_dir() { srk_guard obs-record-dir "$1" >/dev/null; }
+srk_vs() { srk_guard vs-state; }
+srk_vs_dir() { srk_guard vs-record-dir "$1" >/dev/null; }
 srk_open_check() { srk_guard open-check "$1" >/dev/null; }
 srk_delete() { srk_guard delete "$@"; }
 
@@ -496,13 +528,15 @@ srk_gate_quiet() {
   done
 }
 
+# SRK_CUTS = the program that answers for this strih: obs, or vswitcher while no OBS runs (issue 1656).
 srk_gate_obs() {
   local n state
+  SRK_CUTS=obs
   if ! n="$(srk_obs_count)" || ! [[ "$n" =~ ^[0123456789]{1,6}$ ]]; then
     SRK_WHY="the number of OBS processes cannot be read"; return 1
   fi
   case "$n" in
-    0) SRK_WHY="OBS is not running, so nothing can say that it is idle"; return 3 ;;
+    0) SRK_CUTS=vswitcher; srk_gate_vs; return ;;
     1) ;;
     *) SRK_WHY="${n} OBS processes run, and only one can answer"; return 1 ;;
   esac
@@ -514,7 +548,22 @@ srk_gate_obs() {
   esac
 }
 
+srk_gate_vs() {
+  local state
+  state="$(srk_vs)" || state="not proven"
+  case "$state" in
+    idle) ;;
+    recording) SRK_WHY="vswitcher is recording"; return 3 ;;
+    off) SRK_WHY="OBS is not running and vswitcher neither, so nothing can say that the box is idle"; return 3 ;;
+    *) SRK_WHY="OBS is not running, and the state of vswitcher cannot be read"; return 1 ;;
+  esac
+}
+
 srk_gate_obs_dir() {
+  if [ "$SRK_CUTS" = vswitcher ]; then
+    srk_vs_dir "$SRK_DIR" || { SRK_WHY="it is not proven that the running vswitcher records into ${SRK_DIR}"; return 1; }
+    return 0
+  fi
   srk_obs_dir "$SRK_DIR" || { SRK_WHY="it is not proven that the running OBS records into ${SRK_DIR}"; return 1; }
 }
 

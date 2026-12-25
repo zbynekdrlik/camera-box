@@ -761,3 +761,93 @@ def test_the_profile_resolver_and_the_floor_are_the_e2e_executors():
 
 def test_strict_mode_is_near_the_top():
     assert "set -euo pipefail" in SCRIPT.read_text().splitlines()[:15]
+
+
+# --- a camera's own file, `<date> <time> camN.mkv` (vswitcher#6): it follows the services, it never makes one
+
+def cam(stem, number="2", size=20 * GIB, mtime=None):
+    return rec("%s cam%s.mkv" % (stem, number), size=size, mtime=mtime)
+
+
+def test_a_cameras_file_goes_and_stays_with_the_programs_of_its_day():
+    cams = [cam(n[:19], c) for n in NINE for c in ("2", "3", "12")]
+    rc, got, err, rows = plan([rec(n) for n in NINE] + cams)
+    assert rc == 0, err
+    for n in NINE:
+        want = "KEEP" if n in NINE[-2:] else "DELETE"
+        assert [got[n]] + [got["%s cam%s.mkv" % (n[:19], c)] for c in ("2", "3", "12")] == [want] * 4
+    gone = [r[4][:19] for r in rows if r[0] == "DELETE"]
+    assert gone == sorted(gone)      # still oldest first
+
+
+def test_cameras_files_alone_are_no_service_and_never_push_one_out():
+    late = [cam("2026-11-29 19-00-00"), cam("2026-11-26 17-58-00", "3")]      # Sunday evening, a Thursday event
+    rc, got, err, _ = plan([rec(n) for n in NINE[-3:]] + late)
+    assert rc == 0, err
+    assert [got[n] for n in NINE[-3:]] == ["DELETE", "KEEP", "KEEP"]
+    assert [got[r.split(" ", 4)[4]] for r in late] == ["KEEP", "KEEP"]
+    # without a cutoff nothing goes
+    rc, got, err, _ = plan([cam(n[:19]) for n in NINE] + [rec(NINE[-1])])
+    assert rc == 0 and set(got.values()) == {"KEEP"}, err
+
+
+def test_a_cameras_file_joins_no_chain_and_fills_no_gap():
+    # two pieces of 45 min with 10 min between them: the camera ran through, the service still does not count
+    pieces = [rec("2026-11-29 09-00-00.mkv", mtime=_epoch("2026-11-29 09-45-00")),
+              rec("2026-11-29 09-55-00.mkv", mtime=_epoch("2026-11-29 10-40-00"))]
+    rc, got, err, _ = plan([rec(n) for n in NINE[-4:-1]] + pieces + [cam("2026-11-29 09-00-00", mtime=_epoch("2026-11-29 10-40-00"))])
+    assert rc == 0, err
+    assert [got[n] for n in NINE[-4:-1]] == ["DELETE", "KEEP", "KEEP"]
+
+
+def test_a_cameras_file_that_reaches_a_kept_program_stays():
+    first = "2026-11-25 17-58-30"                              # the oldest kept program
+    base = [rec(n) for n in NINE]
+    for end, want in ((_epoch(first) - 1, "DELETE"), (_epoch(first), "KEEP"), (_epoch(first) + 60, "KEEP")):
+        rc, got, err, _ = plan(base + [cam("2026-11-25 16-00-00", mtime=end)])
+        assert rc == 0, err
+        # the date of the cutoff itself is always kept
+        assert got["2026-11-25 16-00-00 cam2.mkv"] == "KEEP"
+        rc, got, err, _ = plan(base + [cam("2026-11-24 20-00-00", mtime=end)])
+        assert rc == 0, err
+        assert got["2026-11-24 20-00-00 cam2.mkv"] == want
+
+
+def test_a_cameras_file_of_a_kept_chain_over_midnight_stays():
+    # the kept program chain starts the day before the cutoff date only by its first part
+    chain = [rec("2026-11-25 20-00-00.mkv", mtime=_epoch("2026-11-25 23-59-00")),
+             rec("2026-11-26 00-00-00.mkv", mtime=_epoch("2026-11-26 01-00-00"))]
+    rc, got, err, _ = plan([rec(NINE[0]), rec(NINE[-1])] + chain + [cam("2026-11-25 20-00-00"), cam(NINE[0][:19])])
+    assert rc == 0, err
+    assert got["2026-11-25 20-00-00 cam2.mkv"] == "KEEP"
+    assert got[NINE[0][:19] + " cam2.mkv"] == "DELETE"
+
+
+@pytest.mark.parametrize("name", [
+    "2026-11-01 09-58-00 cam.mkv", "2026-11-01 09-58-00 cam0.mkv", "2026-11-01 09-58-00 cam02.mkv",
+    "2026-11-01 09-58-00 cam100.mkv", "2026-11-01 09-58-00 CAM2.mkv", "2026-11-01 09-58-00  cam2.mkv",
+    "2026-11-01 09-58-00 cam2 .mkv", "2026-11-01 09-58-00_cam2.mkv", "2026-11-01 09-58-00 cam2.mkv.part",
+    "2026-11-01 09-58-00 cam2 (2).mkv", "2026-11-01 09-58-00 cam٢.mkv",
+])
+def test_an_odd_cameras_name_is_ignored(name):
+    rc, got, err, _ = plan([rec(name, mtime=NOW - 99999)] + [rec(n) for n in NINE])
+    assert rc == 0, err
+    assert got[name] == "IGNORE"
+
+
+def test_a_small_cameras_file_is_ignored_and_an_odd_time_refuses():
+    small = cam("2026-11-01 09-58-00", size=GIB - 1)
+    assert plan([small] + [rec(n) for n in NINE])[1]["2026-11-01 09-58-00 cam2.mkv"] == "IGNORE"
+    for bad, why in ((cam("2026-02-30 10-00-00", mtime=NOW - 99999), "calendar"),
+                     (cam("2026-11-29 12-00-00", mtime=NOW + 1), "future"),
+                     (cam("2026-11-13 10-00-00", mtime=_epoch("2026-11-13 10-00-00") + 86401), "does not match")):
+        rc, got, err, _ = plan([bad] + [rec(n) for n in NINE])
+        assert rc != 0 and got == {} and why in err
+
+
+def test_the_e2e_sweep_never_touches_a_cameras_file():
+    text = RETENTION.read_text()
+    allow = re.search(r"^RR_ALLOW_RE='(.*)'$", text, re.M).group(1)
+    r = subprocess.run(["bash", "-c", '[[ "$1" =~ $2 ]]', "t", "2026-11-01 09-58-00 cam2.mkv", allow])
+    assert r.returncode == 1
+    assert subprocess.run(["bash", "-c", '[[ "$1" =~ $2 ]]', "t", "2026-11-01 09-58-00.mkv", allow]).returncode == 0

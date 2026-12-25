@@ -1,7 +1,6 @@
 ---
 paths:
-  - "vendor/obs-studio/libobs/obs-genlock-grid.h"
-  - "vendor/obs-studio/libobs/obs-video.c"
+  - "scripts/genlock_n2_grid.py"
 ---
 
 # ONE per-second genlock grid + the grid-drift bench + the stamp counters (#1355)

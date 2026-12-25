@@ -9,7 +9,7 @@
 # while it records. Anything but exit 0 (FOREIGN = non-measurement audio on the program, UNKNOWN =
 # the program cannot be proven clean) fails the run, prints ONE operator request
 # (E2E_PROGRAM_AUDIO_OPERATOR_MSG, the same text restreamer shows) and names every audible stream
-# OBS input (scripts/stream_audio_inventory.py, read-only).
+# OBS input and the hop (scripts/foreign_audio_trace.py, read-only).
 #
 #   e2e_program_audio_preflight HERE STREAM_HOST           [0/8], rc 0 clean / 1 refused
 #   e2e_program_audio_watch_start HERE STATE_DIR           right after StartRecord: background poll
@@ -50,7 +50,7 @@ _e2e_program_audio_refuse() {
   if [ -n "${E2E_PROGRAM_AUDIO_INVENTORY_CMD:-}" ]; then
     timeout 40 "$E2E_PROGRAM_AUDIO_INVENTORY_CMD" "$stream" >&2 || echo "   (inventory unavailable)" >&2
   else
-    timeout 40 python3 "$here/stream_audio_inventory.py" "$stream" >&2 || echo "   (inventory unavailable)" >&2
+    timeout 40 python3 "$here/foreign_audio_trace.py" "$stream" >&2 || true   # issue 1553: "=>" names the hop; rc 1 = found
   fi
 }
 

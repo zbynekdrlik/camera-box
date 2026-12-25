@@ -22,6 +22,8 @@ import sys
 
 import pytest
 
+import obs_src
+
 _ROOT = pathlib.Path(__file__).resolve().parents[2]
 _SCRIPTS = _ROOT / "scripts"
 if str(_SCRIPTS) not in sys.path:
@@ -29,7 +31,7 @@ if str(_SCRIPTS) not in sys.path:
 
 import bundle_state_gather as bsg  # noqa: E402
 
-_CPP = _ROOT / "vendor" / "obs-studio" / "frontend" / "widgets" / "OBSBasicStatusBar.cpp"
+_CPP = obs_src.path("vendor/obs-studio/frontend/widgets/OBSBasicStatusBar.cpp")
 
 # The struct the builder walks — a minimal stand-in (the real one lives in an anon namespace with
 # Qt types around it; these are the only fields the builder reads).

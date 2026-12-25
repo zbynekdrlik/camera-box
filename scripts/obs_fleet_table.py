@@ -134,7 +134,9 @@ def fleet_class_for_host(host: str, resolve: Callable[[str], str] | None = None)
 # tests/python/test_program_audio_cg_fleet_1404.py, which runs both sides.
 
 _IDENTITY_RE = re.compile(r'^OBS_FLEET_IDENTITY="\$\{OBS_FLEET_IDENTITY-(.*?)\}"', re.MULTILINE)
-DEFAULT_HOME_PORT = 4455      # obs-fleet.sh OBS_FLEET_HOME_PORT default: the OBS-WS port
+DEFAULT_HOME_PORT = 4455      # obs-fleet.sh obs_fleet_home_port: the OBS-WS port of a box with an OBS
+NO_OBS_HOME_PORT = 8898       # ... and the clock service of a box whose OBS is retired (issue 1647)
+_NO_OBS_RE = re.compile(r'^OBS_FLEET_NO_OBS="\$\{OBS_FLEET_NO_OBS-(.*?)\}"', re.MULTILINE)
 DEFAULT_STATUS_TIMEOUT_S = 4  # obs-fleet.sh OBS_FLEET_STATUS_TIMEOUT default
 
 
@@ -187,11 +189,26 @@ def _status_probe(host: str, port: int, timeout_s: float) -> bool:
         return False
 
 
+def fleet_home_port(name: str) -> int:
+    """obs_fleet_home_port: OBS_FLEET_HOME_PORT when set, else the clock service of a box whose OBS is
+    retired (OBS_FLEET_NO_OBS), else the OBS-WebSocket."""
+    forced = os.environ.get("OBS_FLEET_HOME_PORT")
+    if forced:
+        return int(forced)
+    retired = os.environ.get("OBS_FLEET_NO_OBS")
+    if retired is None:
+        m = _NO_OBS_RE.search(OBS_FLEET_SH.read_text())
+        if m is None:
+            raise ValueError("scripts/lib/obs-fleet.sh declares no OBS_FLEET_NO_OBS")
+        retired = m.group(1)
+    return NO_OBS_HOME_PORT if fleet_canonical_name(name) in retired.split() else DEFAULT_HOME_PORT
+
+
 def fleet_is_home(name: str, resolve: Callable[[str], str] | None = None,
                   probe: Callable[[str, int], bool] | None = None) -> bool:
     """obs_fleet_is_home: the OBS_FLEET_HOME force-list (space-separated names, aliases matched) is
     authoritative when set; else `always` is home, `retired` never, `traveling` only when its host
-    resolves AND its OBS-WS port (OBS_FLEET_HOME_PORT, 4455) answers; an unknown name is not home."""
+    resolves AND its fleet_home_port answers; an unknown name is not home."""
     forced = os.environ.get("OBS_FLEET_HOME")
     if forced:
         want = fleet_canonical_name(name)
@@ -206,7 +223,7 @@ def fleet_is_home(name: str, resolve: Callable[[str], str] | None = None,
         resolve = _seam_resolve
     if not host or not (resolve or _resolve)(host):
         return False
-    port = int(os.environ.get("OBS_FLEET_HOME_PORT") or DEFAULT_HOME_PORT)
+    port = fleet_home_port(name)
     if probe is not None:
         return bool(probe(host, port))
     if os.environ.get("OBS_FLEET_STATUS_PROBE_CMD"):

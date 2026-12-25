@@ -34,10 +34,13 @@ The lib is `scripts/lib/obs-box-gpu-perf.sh`, sourced by strih-provision.sh. It 
     holds the launch.
   - The install, at once, on a running `:0`, through `strih_kiosk_x_run`. So a setup run needs no OBS
     or X restart.
-- **The boot unit `obs-box-gpu-boot.service`** (root) does three things:
+- **The boot unit `obs-box-gpu-boot.service`** (root) does four things:
   - `nvidia-smi -pm 1`;
   - `nvidia-smi -cc 1`, the CUDA clocks override. A refusal is only a WARN: not every GPU or driver
     accepts it, and its effect on the CUDA/NVENC P2 hold is not yet measured live;
+  - `nvidia-smi -lgc <2/3 of the max>,<max>` (issue 1665, 24.12.2026): the laptop driver lowers the clock by the load,
+    PowerMizer or not. strih-snv ran 1267-1777 of 3090 MHz at 27 % with no throttle reason and failed the gate; with
+    the bound 2475-2542 MHz for 0.8 W more. A WARN when refused. Undo: `nvidia-smi -rgc`;
   - raises the asus-armoury `nv_dynamic_boost` / `nv_tgp` firmware attributes to their max.
 
   Exit 2 (a firmware write that did not take) is never retried. Other failures are retried at most 5

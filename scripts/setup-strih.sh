@@ -629,7 +629,7 @@ HK_SLICE_EXCL="$(strih_housekeeping_slice_exclude)" || fail "issue 1425: the rig
 # rtprio stays OFF (issue 1357): the retired 11c grant pinned the render tick SCHED_FIFO on cores strih-snv
 # never reserved and the FIFO + affinity leaked to 28 NDI threads (issue comment 5793075833). The shared
 # item removes a leftover grant; the grader's `rtprio` row (verify item 32) FAILs while one exists.
-obs_box_rtprio_off ; obs_box_swap || fail "issue 1428: the RAM-sized swapfile could not be provisioned (above)" ; obs_box_background_slice strih "$DESKTOP_USER" "$HK_SLICE_EXCL" ; obs_box_coredump_bound || fail "issue 1441: the coredump bound could not be installed (above)"   # issue 1357 rtprio off; issue 1428 swap; issue 1387 background slice (issue 1425: off the rig NIC IRQ CPU); issue 1441 coredump bound
+obs_box_rtprio_off ; obs_box_swap || fail "issue 1428: the RAM-sized swapfile could not be provisioned (above)" ; obs_box_background_slice strih "$DESKTOP_USER" "$HK_SLICE_EXCL" ; obs_box_coredump_bound || fail "issue 1441: the coredump bound could not be installed (above)" ; obs_box_updater_gate || fail "issue 1553: the updater gate could not be installed (above)"   # issue 1357 rtprio off; issue 1428 swap; issue 1387 background slice (issue 1425: off the rig NIC IRQ CPU); issue 1441 coredump bound
 
 # ---------------------------------------------------------------------------------------------
 # Lettered sub-step (TOTAL_STEPS unchanged -- the issue 1352/1353 precedent): the NIC-IRQ placement
@@ -704,6 +704,7 @@ step 13 "Intercom hub unit + matrix (issue 1345; issue 1418: started on the stri
 # The strih intercom hub IS the interkom (the N-1 mix for the VBAN camboxes + the phones) since 20.9.2026:
 # unit + routing TOML + drop-ins, enabled; STARTED (stopped) or RESTARTED (its install changed) on the strih role after step 14
 # (issue 1487: v1.9.43 has no Janus leg; the old order only waited for the Janus room credential).
+obs_box_dmdns_install "${HERE}/.." "$(strih_box_loaded_name)" || fail "issue 1670: the box's shared Dante name service dmdns (above)"   # before the hub: a device asks for it once, at its start
 if WHY="$(obs_box_step_applies 13)"; then   # issue 1439: the stream role runs no hub (lib: strih_intercom_hub_remove)
   # issue 1487: binary, unit and routing file come from the ONE bundle of the pinned intercom release.
   strih_intercom_hub_binary_install /usr/local/bin/intercom-hub "$IH_BUNDLE" "${HERE}/.." || fail "intercom-hub install from ${IH_BUNDLE} failed (above)"
@@ -945,6 +946,10 @@ strih_recordings_keep_install "${HERE}/.." "$DESKTOP_USER" || fail "issue 1565: 
 
 step "16n" "Machine service (issue 1602): mediabox-status on :8893, machine.json + services.json from the box facts -- restarted only on a change"
 mediabox_status_setup "${HERE}/.." "$STRIH_FACT_BOX" live || fail "issue 1602: mediabox-status could not be provisioned (above)"
+step "16o" "vswitcher (issue 1656): the pinned release, its user units and its .env from the box facts; its page runs, which program cuts is not changed"
+strih_vswitcher_install "${HERE}/.." "$USER_HOME" "$DESKTOP_USER" || fail "issue 1656: vswitcher could not be installed (above)"
+strih_intercom_vswitcher_install "${HERE}/.." || fail "issue 1658: the intercom hub for vswitcher could not be installed (above)"
+strih_bkshading_picture_install "${HERE}/.." "$DESKTOP_USER" || fail "issue 1660: shading's picture program could not be installed (above)"
 
 step 17 "Final verification (verify-strih.sh acceptance gate)"
 if [ -x "${HERE}/verify-strih.sh" ]; then

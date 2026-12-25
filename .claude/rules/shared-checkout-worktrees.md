@@ -69,14 +69,6 @@ wrong PR with no review of it.
   PR is already open when you're ready to push, you CANNOT open a second one — wait for theirs to
   reach a terminal state (poll `gh pr view <N> --json state,mergedAt`) before pushing, or your
   commits just fold into their PR's diff.
-- **A later push cancels an in-flight `linux-genlock.yml` run via its
-  `linux-genlock-${{ github.ref }}` concurrency group — even if the later push doesn't itself
-  touch `vendor/**`** (the group keys on the ref, not the paths). A cancelled run is NOT a build
-  proof — re-trigger manually once the ref is stable: `gh workflow run "Linux genlock build
-  (vendored OBS + DistroAV, imag-nb parity)" --ref dev`.
-- **`linux-genlock.yml` only triggers on push to `dev`, never `main`** (`on.push.branches` is
-  `[dev]` only) — after a dev→main merge, main never automatically gets a genlock build. If you
-  need proof the exact merged main state compiles, trigger it explicitly with `--ref main`.
 - Note the collision plainly in your evidence block/autopilot-log entry, and if a foreign commit
   auto-closed an issue that wasn't yours, explain it via `gh issue comment <N>` for traceability.
   The supervisor should prefer serial dispatch or per-worker `git worktree` isolation for this

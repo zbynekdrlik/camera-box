@@ -8,7 +8,6 @@ their own transport, or select a scene before the guarded cut, so each one reuse
 a copy of the rule) and refuses before anything is sent:
 
   * glk_wire.py, frozen-camera-gate.py, imag_scenes.py -- own transport: the guard runs at it;
-  * cg_chain_scene.py -- rides obs_phase2._rpc, and refuses the target before its snapshot/writes;
   * warm_cam_scenes.py -- rides obs_phase2._rpc.
 
 A restore of a recorded state never re-selects `PRO` either: it skips that one request with a named
@@ -367,115 +366,6 @@ def test_imag_bootstrap_reuses_the_connection_guard(monkeypatch, tmp_path):
     assert _selects_of(ws.sent) == [("SetCurrentProgramScene", {"sceneName": "Cam 1"})]
 
 
-# ---- cg_chain_scene.py (rides obs_phase2._rpc; refuses the target before its snapshot) ----------
-
-
-def _cg():
-    return _load(SCRIPTS / "cg_chain_scene.py", "cg_chain_scene_pro_guard_1380")
-
-
-class CgRpc:
-    """A scripted rpc(rtype, rdata) for cg_chain_scene's glue; records every call."""
-
-    def __init__(self, items_by_scene, program="Cam 1"):
-        self.items = items_by_scene
-        self.program = program
-        self.calls = []
-
-    def __call__(self, rtype, rdata=None):
-        rdata = dict(rdata or {})
-        self.calls.append((rtype, rdata))
-        if rtype == "GetSceneList":
-            return {"scenes": [{"sceneName": s} for s in self.items]}
-        if rtype == "GetSceneItemList":
-            return {"sceneItems": [dict(i) for i in self.items[rdata["sceneName"]]]}
-        if rtype == "GetCurrentProgramScene":
-            return {"currentProgramSceneName": self.program}
-        if rtype == "GetCurrentSceneTransition":
-            return {"transitionName": "Fade"}
-        if rtype == "GetSceneTransitionList":
-            return {"transitions": [{"transitionName": "Cut", "transitionKind": "cut_transition"}]}
-        return {}
-
-    def writes(self):
-        return [c for c in self.calls if c[0].startswith(("Set", "Create", "Remove"))]
-
-
-def test_cg_program_select_refuses_the_production_scene_before_any_request(tmp_path):
-    cg = _cg()
-    rpc = CgRpc({"PRO": [], "sp-fast": []})
-    state = tmp_path / "cg.json"
-    with pytest.raises(RuntimeError) as exc:
-        cg.program_select(rpc, STREAM_SNV, "PRO", str(state))
-    assert _is_refusal(exc.value)
-    assert rpc.calls == [], "refused before the snapshot and before any request"
-    assert not state.exists()
-
-
-def test_cg_strih_solo_refuses_a_production_scene_before_any_write(tmp_path):
-    cg = _cg()
-    rpc = CgRpc({"PRO": [{"sceneItemId": 1, "sourceName": "CG-obs", "sceneItemEnabled": False}]})
-    state = tmp_path / "strih.json"
-    with pytest.raises(RuntimeError) as exc:
-        cg.strih_solo(rpc, STREAM_SNV, "CG-obs", "", str(state))
-    assert _is_refusal(exc.value)
-    assert rpc.writes() == []
-    assert not state.exists()
-
-
-def test_cg_cli_refusal_exits_2_and_closes_its_session(monkeypatch, tmp_path, capsys):
-    cg = _cg()
-    rpc = CgRpc({"PRO": []})
-    closed = []
-    fake_ws = types.SimpleNamespace(close=lambda: closed.append(True))
-    monkeypatch.setattr(cg, "_ws_session", lambda host: (fake_ws, rpc))
-    rc = cg.main(["program", "--host", STREAM_SNV, "--scene", "PRO",
-                  "--state-file", str(tmp_path / "cg.json")])
-    assert rc == 2
-    assert "PRO" in capsys.readouterr().err
-    assert rpc.writes() == []
-    assert closed == [True]
-
-
-def test_cg_session_transport_refuses_a_scene_uuid(monkeypatch):
-    cg = _cg()
-    ws = ScriptedWS()
-    monkeypatch.setattr(cg._obs_phase2(), "_conn", lambda host, password="": ws)
-    _, rpc = cg._ws_session(STREAM_SNV)
-    with pytest.raises(RuntimeError) as exc:
-        rpc("SetCurrentProgramScene", {"sceneName": "sp-fast", "sceneUuid": "pro-uuid"})
-    assert _is_refusal(exc.value)
-    assert ws.sent == []
-
-
-def test_cg_restore_never_reselects_a_production_program_and_restores_the_rest(tmp_path, capsys):
-    cg = _cg()
-    state = tmp_path / "strih.json"
-    state.write_text(json.dumps({
-        "host": STREAM_SNV, "scene": "CG bridge", "prev_program": "PRO",
-        "prev_transition": "Fade", "items": [{"id": 7, "enabled": False}],
-    }))
-    rpc = CgRpc({"CG bridge": []})
-    assert cg.restore(lambda host: rpc, str(state)) is True
-    assert _selects_of(rpc.calls, "PRO") == []
-    assert ("SetSceneItemEnabled", {"sceneName": "CG bridge", "sceneItemId": 7,
-                                    "sceneItemEnabled": False}) in rpc.calls
-    assert ("SetCurrentSceneTransition", {"transitionName": "Fade"}) in rpc.calls
-    assert not state.exists(), "the snapshot is still retired"
-    err = capsys.readouterr().err
-    assert "never" in err and "PRO" in err
-
-
-def test_cg_restore_calls_drop_only_a_forbidden_program():
-    cg = _cg()
-    state = {"scene": None, "prev_program": "PRO", "prev_transition": "Fade", "items": []}
-    assert cg.restore_calls(state, frozenset({"PRO"})) == [
-        ("SetCurrentSceneTransition", {"transitionName": "Fade"})]
-    state["prev_program"] = "sp-slow"
-    assert cg.restore_calls(state, frozenset({"PRO"}))[0] == (
-        "SetCurrentProgramScene", {"sceneName": "sp-slow"})
-
-
 # ---- warm_cam_scenes.py (rides obs_phase2._rpc; its preview restore) ----------------------------
 
 
@@ -501,8 +391,7 @@ def test_warm_cam_scenes_never_restores_a_production_preview(monkeypatch, capsys
 
 # ---- the rule lives in obs_phase2 only; every scene-selecting client is covered -----------------
 
-_CLIENTS = ("glk_wire.py", "frozen-camera-gate.py", "imag_scenes.py", "cg_chain_scene.py",
-            "warm_cam_scenes.py", "vban_bench_obs.py")
+_CLIENTS = ("glk_wire.py", "frozen-camera-gate.py", "imag_scenes.py", "warm_cam_scenes.py", "vban_bench_obs.py")
 
 
 @pytest.mark.parametrize("name", _CLIENTS)

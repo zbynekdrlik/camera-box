@@ -233,6 +233,7 @@ def _rig(tmp_path, probe=FAKE_PROBE):
                CAMERA_ACTIVE_SET="cam1 cam3 cam4", CAM_PW="campw", STREAM_PW="streampw", STREAM_USER="nl")
     served = _served()
     env.update(E2E_LOAD_PANEL_URL=served, E2E_LOAD_MJPEG_URL=f"{served}/interkom.mjpeg")
+    env["E2E_LOAD_VIDEO_URL"] = f"{served}/none/{{cam}}"  # no camera page: never the machine's own :8896
     env.pop("E2E_PRODUCTION_LOAD", None)
     env.pop("E2E_LOAD_DISPLAY_CAMS", None)
     return env, probe_dir, cam, st, out
@@ -292,6 +293,29 @@ def test_start_runs_every_generator_and_stop_ends_them(tmp_path):
     assert not (cam / "ndi-recv-probe").exists() and not (out / "e2e-load.state").exists()
 
 
+FAKE_PHONE = r"""#!/usr/bin/env bash
+echo "$*" > "$PHONE_ARGS"
+trap 'for k in 1 2 3; do echo "phone=$k pictures=90 skipped=0 reconnects=0"; done; exit 0' TERM
+while true; do sleep 0.2; done
+"""
+
+
+def test_the_phone_program_takes_the_place_of_the_mjpeg_viewers_1656(tmp_path):
+    env, probe_dir, cam, st, out = _rig(tmp_path)
+    phone = tmp_path / "intercom-phone"
+    phone.write_text(FAKE_PHONE)
+    phone.chmod(0o755)
+    env.update(E2E_LOAD_PHONE_BIN=str(phone), E2E_LOAD_PHONES="3", PHONE_ARGS=str(tmp_path / "args"),
+               E2E_LOAD_MJPEG_URL="http://127.0.0.1:1/none")  # a hub that has no MJPEG any more
+    r = _bash(CALLER, str(CAMSET), str(LIB), str(out), str(probe_dir), env=env)
+    stop = _bash('set -euo pipefail\n. "$1"\n. "$2"\ne2e_production_load_stop "$3"\n', str(CAMSET), str(LIB), str(out), env=env)
+    assert r.returncode == 0 and "3 phone(s) in the call of the hub" in r.stdout, r.stdout + r.stderr
+    assert (tmp_path / "args").read_text().split() == ["--hub", "http://127.0.0.9:8790", "--phones", "3", "--seconds", "120"]
+    assert stop.returncode == 0 and not (st / "e2e-load-phone").exists()
+    rep = (out / "e2e-load.txt").read_text()
+    assert [x.split()[0] for x in rep.splitlines() if x.startswith("phone=")] == ["phone=1", "phone=2", "phone=3"], rep
+
+
 def test_a_monitor_receiver_that_never_connects_fails_the_start(tmp_path):
     env, probe_dir, cam, st, out = _rig(tmp_path, probe="#!/usr/bin/env bash\necho 'no NDI source found'\nexit 1\n")
     r = _bash(CALLER, str(CAMSET), str(LIB), str(out), str(probe_dir), env=env)
@@ -323,6 +347,83 @@ def test_stop_without_a_start_is_a_no_op(tmp_path):
     r = _bash('set -euo pipefail\n. "$1"\ne2e_production_load_stop "$2"\ne2e_production_load_stop ""\necho DONE\n',
               str(LIB), str(tmp_path))
     assert r.returncode == 0 and r.stdout == "DONE\n", r.stdout + r.stderr
+
+
+# --- a camera whose own monitor shows the intercom (issue 1651) ----------------------------------
+
+class _Cam(http.server.BaseHTTPRequestHandler):
+    """:8896/video.json of the cameras: cam3's own monitor receives, at 30 pictures a second when `runs`."""
+    runs = True
+    t0 = time.monotonic()
+
+    def log_message(self, *a):
+        pass
+
+    def do_GET(self):
+        own = self.path.endswith("cam3")
+        frames = 1000 + (int((time.monotonic() - self.t0) * 30) if self.runs else 0)
+        body = json.dumps({"display": {"state": "receiving" if own else "off",
+                                       "frames_presented": frames if own else 0}}).encode()
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+
+def _cam_pages(env, runs=True):
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), type("C", (_Cam,), {"runs": runs}))
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    env["E2E_LOAD_VIDEO_URL"] = f"http://127.0.0.1:{srv.server_address[1]}/{{cam}}"
+
+
+def _stop(env, out):
+    return _bash('set -euo pipefail\n. "$1"\n. "$2"\ne2e_production_load_stop "$3"\n', str(CAMSET), str(LIB), str(out), env=env)
+
+
+def test_a_camera_whose_own_monitor_receives_gets_no_second_receiver(tmp_path):
+    env, probe_dir, cam, st, out = _rig(tmp_path)
+    _cam_pages(env)
+    r = _bash(CALLER, str(CAMSET), str(LIB), str(out), str(probe_dir), env=env)
+    try:
+        assert r.returncode == 0, r.stdout + r.stderr
+        state = (out / "e2e-load.state").read_text().splitlines()
+        assert [ln.split()[:3] for ln in state] == [
+            ["own", "cam3", "10.77.9.63"], ["cam", "cam1", "10.77.9.61"], ["stream", "127.0.0.8"]], state
+        assert "cam3 monitor: ok own" in r.stdout and "1 phone(s)" in r.stdout, r.stdout
+    finally:
+        _stop(env, out)
+    rep = (out / "e2e-load.txt").read_text()
+    own = next(ln for ln in rep.splitlines() if ln.startswith("cam3 monitor: its own"))
+    assert 25 < float(own.split(" fps")[0].split()[-1]) < 35, own
+
+
+def test_a_named_monitor_camera_keeps_its_own_receiver(tmp_path):
+    env, probe_dir, cam, st, out = _rig(tmp_path)
+    _cam_pages(env)
+    env["E2E_LOAD_DISPLAY_CAMS"] = "cam3"
+    r = _bash(CALLER, str(CAMSET), str(LIB), str(out), str(probe_dir), env=env)
+    try:
+        assert r.returncode == 0, r.stdout + r.stderr
+        assert (out / "e2e-load.state").read_text().startswith("own cam3 ") and "2 phone(s)" in r.stdout, r.stdout
+        assert not (cam / "ndi-recv-probe").exists()
+    finally:
+        _stop(env, out)
+
+
+def test_an_own_monitor_that_stands_still_fails_the_start(tmp_path):
+    env, probe_dir, cam, st, out = _rig(tmp_path)
+    _cam_pages(env, runs=False)
+    r = _bash(CALLER, str(CAMSET), str(LIB), str(out), str(probe_dir), env=env)
+    _stop(env, out)
+    assert r.returncode == 1 and "the event load is NOT running" in r.stderr, r.stdout + r.stderr
+    assert "cam3 monitor: down own" in r.stdout, r.stdout
+
+
+def test_an_unreadable_camera_page_is_said_and_keeps_the_receiver(tmp_path):
+    env, probe_dir, cam, st, out = _rig(tmp_path)
+    r = _bash(CALLER, str(CAMSET), str(LIB), str(out), str(probe_dir), env=env)
+    _stop(env, out)
+    assert r.returncode == 0 and "NOTE: cam1 does not say what its own monitor shows" in r.stdout, r.stdout + r.stderr
 
 
 # --- the E2E wiring ------------------------------------------------------------------------------

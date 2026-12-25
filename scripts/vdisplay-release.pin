@@ -2,12 +2,12 @@
 # vdisplay-x86_64-linux + vdisplay.service of this tag's GitHub release). Read by
 # scripts/lib/vdisplay-install.sh; each key exactly once, no other line except comments.
 #
-# A pin of its own beside scripts/vstack-release.pin, which stays the tag camera-box BUILDS against
+# A pin of its own beside scripts/capture-release.pin, the tag the tests build against
 # (v0.1.40): that tag ships vdisplay 0.1.40, which reads only the one-screen v1 config. The v2
 # `screens` file came with vstack#67 (v0.1.41) and the box-wide `cpus` with v0.1.43, so the
 # installer pins the newest release that reads both. v0.1.46 retired `audio.dante_channel` (only null is
 # read, never written back), so the installer no longer writes it. The two sha256 are the release's own asset
 # digests (GitHub `digest`), checked again on the box before anything is installed.
-VDISPLAY_RELEASE_TAG=v1.9.27
-VDISPLAY_BINARY_SHA256=229b50006ebe8279a7dc40da2f1e27307570a2d6de499038c8811ff7b378232c
-VDISPLAY_UNIT_SHA256=7a7a82597cd3e3f998ce6a63a28465087d339565f4db808db07bfed5dd4bfc84
+VDISPLAY_RELEASE_TAG=v2.0.4
+VDISPLAY_BINARY_SHA256=445ed9b4283bb6351636f6e924e52c0d1d02583d0fa754d735a88b1e7191fee3
+VDISPLAY_UNIT_SHA256=62c9ac09f3ee34ab6653b0eb8a05444f52522f94e6c25f761496fbda4da27191

@@ -313,13 +313,6 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # byte-for-byte unchanged.
 # shellcheck source=scripts/lib/cold-cut-step.sh
 . "$HERE/lib/cold-cut-step.sh"
-# #1301: the opt-in CG_CHAIN=1 profile for the SongPlayer-originated content chain (SongPlayer ->
-# cg OBS (RESOLUME-SNV) -> strih -> stream). OFF by default (CG_CHAIN unset/0 ⇒ every function the
-# harness calls is a pure no-op). The guarded call lines below follow the #675 sourced-lib pattern
-# (added AFTER anchored lines, never editing one). Since the SongPlayer burn API shipped (songplayer
-# 151, issue 1302) the burn toggle is read back from SongPlayer's own health endpoint.
-# shellcheck source=scripts/lib/cg-chain-e2e.sh
-. "$HERE/lib/cg-chain-e2e.sh"
 # Issue 1367: after the merge, export the classified slots that have no pixel proof as PNGs ON the
 # box holding the recording (the verdict's own decode indexing), before the report + cleanup plan.
 # shellcheck source=scripts/lib/missing-slot-pixels.sh
@@ -338,6 +331,8 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$HERE/lib/camera-box-parity-align.sh"
 # shellcheck source=scripts/lib/frame-probe-parity-align.sh
 . "$HERE/lib/frame-probe-parity-align.sh"   # #1138: pre-gate auto-align of cam2's steady-state painter to the candidate
+# shellcheck source=scripts/lib/relay-parity-align.sh
+. "$HERE/lib/relay-parity-align.sh"   # issue 1651: the shading relay sibling of the two aligns above
 # issue 1271: the READ-ONLY stray recording/streaming preflight, extracted so it can run as the
 # FIRST [0/8] step (right after reachability), BEFORE the two fleet MUTATIONS above (cambox +
 # frame-probe parity auto-align). It reuses the SAME shared rig-busy state read (obs_phase2.py) that
@@ -393,6 +388,10 @@ IMAG_OFFLINE_ACK_REASON="$(cambox_offline_ack_reason "imag")"
 # issue 1439: the BLOCKING program-audio continuity gate (a lost or concealed slot in the window = RED).
 # shellcheck source=scripts/lib/program-audio-continuity.sh
 . "$HERE/lib/program-audio-continuity.sh"
+# shellcheck source=scripts/lib/program-audio-tones.sh
+. "$HERE/lib/program-audio-tones.sh"
+# shellcheck source=scripts/lib/av-dock-compare.sh
+. "$HERE/lib/av-dock-compare.sh"
 # issue 1404: the BLOCKING YouTube end point (restreamer's delivery to e2e rtmp, the VOD verdict).
 # shellcheck source=scripts/lib/youtube-leg.sh
 . "$HERE/lib/youtube-leg.sh"
@@ -748,6 +747,9 @@ OUTDIR="${OUTDIR:-/tmp/recording-e2e-${RUN_ID}}"
 mkdir -p "$OUTDIR"
 stale_dante_artifact_warn "$OUTDIR"
 e2e_rundir_retention "$(dirname "$OUTDIR")" "$OUTDIR"
+# issue 1656: no OBS on the strih, vswitcher cuts there: its own release test takes this run over
+# shellcheck source=scripts/lib/vswitcher-chosen.sh
+. "$HERE/lib/vswitcher-chosen.sh"; vswitcher_e2e_take_over "$HERE" "$STRIH" "$STRIH_USER" "$STRIH_PW"
 # #359: wall-clock run start. The painter ground-truth CSV (gen_ts_ns = CLOCK_REALTIME epoch
 # ns under --wall-clock) is freshness-gated against this — a stale CSV whose first gen_ts is
 # hours off (run 354002 was 14.9h off) is REJECTED before it can corrupt the verdict.
@@ -1350,11 +1352,16 @@ cambox_parity_align_before_gate "$CAMBOX_VERSION_LINUX"
 # regardless of active-set membership); honours CAMBOX_OFFLINE_ACK + the --no-main-pin soak escape.
 frame_probe_parity_align_before_gate "cam2=root@$PAINTER_IP"
 
+# issue 1651: the shading relay sibling. The pin gate below refuses a relay off its pin, and nothing in the
+# run installed it (two release runs lost). Best-effort, always 0: the gate is the authority.
+relay_parity_align_before_gate "$CAMBOX_VERSION_LINUX" "$STRIH" "$STREAM"
+
 # issue 1588 (owner 10.12.2026): the measured set above is not the whole rig. Every cambox camera_resolve
 # knows that answers, plus strih + stream, must run its pinned apps (camera-box, dsync, the shading relay
 # / service, the intercom service), and every strih camera scene must show a live camera source.
 # Read-only; a FAIL names the box, the app, live vs pin, and ends the run.
 rig_pin_conformance_gate "$HERE" "$CAM_PW" "$STRIH" "$STRIH_USER" "$STRIH_PW" "$STREAM" "$STREAM_USER" "$STREAM_PW" "${OBS_PASSWORD:-}" || exit 1
+program_audio_session_gate "$HERE" "$STREAM" "$STRIH" || exit 1   # issue 1659: a session that already lost sound ends red 90 minutes later
 
 # dev1<->painter clock-offset gate — ALL_CAMBOX sweep ONLY (#326, #312 Phase-2 robustness). The
 # all-cambox sweep ([6/8] below) stamps each program-switch WINDOW boundary on dev1's
@@ -1601,11 +1608,6 @@ if [ "${ALL_CAMBOX:-0}" = "1" ]; then
     timeout "$OBS_CLEANUP_TIMEOUT" python3 "$HERE/obs_burn_filter.py" sweep-off --host "$_nsip" 2>&1 \
       | sed "s/^/    [normalize sweep] /" || true
   done
-  # issue 1302: the same sweep on the cg OBS (RESOLUME-SNV) while it is home, on every run of this
-  # sweep (the ALL_CAMBOX gate), CG_CHAIN or not -- a cg hop burn an earlier, killed CG_CHAIN run left
-  # on survives in its scene collection. Away = one SKIP line; a failed sweep is a loud WARNING, never
-  # an abort of the camera-chain run (scripts/lib/cg-obs-burn-backstop.sh).
-  cg_chain_backstop_sweep_off "$HERE/obs_burn_filter.py" "$OBS_CLEANUP_TIMEOUT"
   # issue 1271: the read-only stray recording/streaming check that USED to live here now runs as the
   # FIRST [0/8] step (stray_session_check_assert, right after the reachability preflight), BEFORE the
   # cambox/frame-probe parity auto-align mutations — a broadcast that started after the job-start
@@ -2089,10 +2091,7 @@ cleanup() {
       && echo "    [cleanup] imag: StopRecord ok" \
       || echo "    WARNING #649: imag StopRecord failed/timed out in cleanup — recording may still be ON; check GetRecordStatus and stop it manually" >&2
   fi
-  # #1302: every CG_CHAIN burn this run owes an OFF gets ONE quick OFF now, in the background, for
-  # the same SIGKILL-grace reason (a cg OBS burn survives in its scene collection); cg_chain_cleanup
-  # below waits for those jobs and retries. A no-op unless CG_CHAIN=1 and a burn is owed.
-  cg_chain_cleanup_burns_first "${CG_HOST_IP:-}" "$HERE/obs_phase2.py"
+  if [ "${PROGRAM_AUDIO_TONES_ASKED:-0}" = 1 ]; then program_audio_tones_off "$PAINTER_IP" "${OUTDIR:-}"; fi   # issue 1659
   # issue 1404: a live YouTube broadcast is stopped (StopStream + the restreamer session) in the background.
   youtube_leg_cleanup_stop "$HERE" "$STREAM" "$STREAM_USER" "$STREAM_PW" "$OUTDIR"
   # issue 1485: an abort before [7/8] never reached the normal-path disarm; the background watch loop
@@ -2271,10 +2270,6 @@ fi"
   # Inert no-op unless COLD_CUT_BYPASS_CAM was set AND the machine is still at phase=idled.
   cold_cut_cleanup_restore "$STRIH" "${OBS_PASSWORD:-}" "$HERE/obs_phase2.py"
   strih_transition_restore "$HERE" "$STRIH" "${OBS_PASSWORD:-}"
-  # #1301: CG_CHAIN leak-guard — turn the SongPlayer output burn OFF (it must NEVER stay on the LED
-  # wall, the #246/#844 class) and StopRecord cg OBS, even on an early abort. A pure no-op unless
-  # CG_CHAIN=1; ALWAYS returns 0 so it can never trip cleanup()'s own flow.
-  cg_chain_cleanup "${CG_HOST_IP:-}" "$HERE/obs_phase2.py" "${OBS_CLEANUP_TIMEOUT:-30}"
   # #691: pass the calibrated cross-check value through ONLY when the caller supplied one
   # (empty by default — the common unattended-CI case simply skips the check).
   _stream_teardown_args=(teardown --host "$STREAM")
@@ -2565,29 +2560,6 @@ BURN_TARGETS=("strih=$STRIH=$STRIH_PROG_SOURCE" "stream=$STREAM=$STREAM_PROG_SOU
 STRIH_RECORDING_STARTED=0
 STREAM_RECORDING_STARTED=0
 IMAG_RECORDING_STARTED=0
-# #1301: CG_CHAIN profile state — all default to the inert values BEFORE the trap arms so
-# cleanup()'s cg leak-guard is a safe no-op on an early abort. CG_HOST_IP is resolved + the flag
-# flipped only once cg OBS StartRecord actually succeeds ([5/8] below). Issue 1302: the cg recording
-# is decoded IN PLACE on RESOLUME-SNV at [8/8], never copied here; CG_EXTRACT_PID is that background
-# extract (empty until launched, so cleanup() has nothing to stop on an early abort).
-CG_HOST_IP=""
-CG_RECORDING_STARTED=0
-CG_EXTRACT_PID=""
-# #1302: CG_BURN_ON=1 while this run owes the cg OBS hop burn (911015) an OFF — set by the lib just
-# before its ON is sent — so cleanup() turns it OFF even on an early abort and never touches a burn
-# this run did not turn on. CG_SP_BURN_ON=1 while the SongPlayer burn reads back ON, CG_SP_BURN_OWED=1
-# while this run owes it an OFF; CG_EARLY_BURNS_PIDS are cleanup()'s background first-pass OFFs.
-CG_BURN_ON=0
-CG_SP_BURN_ON=0
-CG_SP_BURN_OWED=0
-CG_EARLY_BURNS_PIDS=""
-# #1302: the cg OBS / strih scene snapshots the CG profile restores in cleanup() live in this run's
-# OUTDIR; CG_HOST_RECORDING_PATH is the cg OBS StopRecord host path the on-box decode reads.
-CG_CHAIN_STATE_DIR="$OUTDIR"
-CG_HOST_RECORDING_PATH=""
-# Issue 1302 slice 2: the strih/stream extracts decode for the SongPlayer + cg burns too, only when
-# CG_CHAIN=1 (empty on a normal run, so their argv stays byte-identical).
-CG_CHAIN_BURN_FLAG="$(cg_chain_extract_burn_flag)"
 # #286 ALL_CAMBOX — strih's OWN render-time burn (911002) must be present on WHICHEVER strih
 # NDI input the sweep currently has cut into program, not just the single default
 # STRIH_PROG_SOURCE (cam1's mapped input under the plain single-camera path). Without this,
@@ -4673,6 +4645,9 @@ fi
 # Placed here so the delta spans EXACTLY the recording window -- the [4i/8align] + [4j/8settle]
 # transients are already over (design Prístup 3 rejection).
 e2e_production_load_start "$OUTDIR" "$STRIH" "$STREAM" "$PROBE_BIN_DIR" "$((DURATION + 900))" || exit 1   # issue 1569: the event load
+PROGRAM_AUDIO_TONES_ASKED=1
+program_audio_tones_on "$PAINTER_IP" "$((DURATION + 900))"   # issue 1659: only while the test records (owner 23.12.2026)
+dante_loss_mark "$HERE" "$OUTDIR" before   # issue 1659: lost blocks on mbc + FOH
 genlock_audit_snapshot_capture before "$OUTDIR/genlock-audit-before-${RUN_ID}.txt" || true
 program_audio_continuity_mark start "$OUTDIR" "$STREAM" || true   # issue 1439: program-audio window START (stream OBS log line count)
 jxs_link_continuity_mark start "$OUTDIR" "$STRIH" "$STREAM" || true   # issue 1387: JPEG XS link window START (byte marks)
@@ -4703,24 +4678,6 @@ fi
 # #656/#663 defect that recurs DURING the recording gets its own distinct diagnostic instead of
 # only surfacing (mis-attributed) via the eventual zero-loss/A-V verdict.
 CAPTURE_RATE_WINDOW_START_EPOCH="$(date +%s)"
-
-# #1301: CG_CHAIN=1 — turn the SongPlayer output burn ON + StartRecord cg OBS (RESOLUME-SNV) for
-# the run. ALL best-effort (the burn is read back from SongPlayer's health endpoint) — a failure is
-# loud but NEVER aborts the camera-chain run; the SongPlayer burn OFF + cg OBS StopRecord run in
-# cleanup() (the #246/#844 leak-guard class). Pure no-op unless CG_CHAIN=1. The lib's record start
-# does it in order (issue 1302 slice 3): the cg OBS program cut, SongPlayer's own program through
-# its HTTP cut, both read back, THEN the SongPlayer burn ON (SongPlayer registers a burn OFF when a
-# playlist pipeline spawns), then the cg OBS hop burn (911015) after a verified SongPlayer burn.
-if cg_chain_enabled; then
-  echo "[5/8] #1301 CG_CHAIN=1 — cg OBS + SongPlayer program cut (both read back) + SongPlayer burn ON (verified on its health endpoint) + StartRecord"
-  if CG_HOST_IP="$(cg_chain_resolve_host)" \
-    && cg_chain_record_start "$CG_HOST_IP" "$HERE/obs_phase2.py" "${CG_CHAIN_RECORD_TIMEOUT:-${OBS_CLEANUP_TIMEOUT:-30}}"; then
-    CG_RECORDING_STARTED=1
-  fi
-  # #1302: no cg recording = nothing will judge the burn, so it must not stay on the LED wall. Sent
-  # only when this run owes one: the burn ON is inside the record start, after the program cuts.
-  if [ "$CG_RECORDING_STARTED" != 1 ] && [ "${CG_SP_BURN_OWED:-0}" = 1 ]; then cg_chain_songplayer_burn off; fi
-fi
 
 # [5b/8] #707 B1 (freeze+jump discriminator, SECOND prong) — arm a lightweight per-cambox TCP-to-
 # strih + NIC-counter sampler for the WHOLE [5/8]->[7/8] recording window (stopped + harvested in
@@ -4915,13 +4872,6 @@ else
   interruptible_sleep "$(( DURATION + RECORD_PAD ))"
 fi
 
-# #1302: CG_CHAIN=1 only — ONE tail CG window AFTER every camera window: strih program is hard-cut
-# to the scene carrying the cg OBS input, so the strih + stream recordings carry the SongPlayer
-# chain. The tail placement is meant to keep the camera-chain verdict out of it (no zero-tick
-# cambox window, nothing in the optical span). Pure no-op unless the profile is on AND cg OBS
-# started recording.
-if cg_chain_window_due; then cg_chain_window "$STRIH" "$HERE/obs_phase2.py" "${OBS_CLEANUP_TIMEOUT:-30}"; fi
-
 echo "[7/8] StopRecord + download strih + stream recordings to dev1 (NO grab #179)"
 # #758 item 3 — disarm the in-run freeze watch now that the recording window has ended (its own
 # verdict is read further below, at recording-verdict time, from the poison file this leaves behind).
@@ -4950,6 +4900,8 @@ fi
 # #705: snapshot the recording window's END epoch — pairs with CAPTURE_RATE_WINDOW_START_EPOCH
 # ([5/8] above) to bound the mid-recording capture-rate check immediately below.
 CAPTURE_RATE_WINDOW_END_EPOCH="$(date +%s)"
+program_audio_tones_off "$PAINTER_IP" "$OUTDIR"; PROGRAM_AUDIO_TONES_ASKED=0   # issue 1659
+dante_loss_mark "$HERE" "$OUTDIR" after
 echo "    strih host file:  ${STRIH_HOST_PATH:-<unknown>}"
 echo "    stream host file: ${STREAM_HOST_PATH:-<unknown>}"
 echo "    imag host file:   ${IMAG_HOST_PATH:-<unknown>}  (#462 — stays ON imag, decoded in place below)"
@@ -4974,12 +4926,6 @@ if measurement_eq_enabled && [ "${ALL_CAMBOX:-0}" = "1" ]; then
   # ever leaves `set +e` (the helper also returns 0 internally; belt-and-suspenders).
   measurement_eq_post_record_stomp_recheck "$MEASUREMENT_EQ_PROFILE" "$STRIH" "$STRIH_PW" "$STREAM" "$STREAM_PW" || true
 fi
-
-# #1302: end the CG leg now that strih + stream stopped recording and the audit/stomp reads above are
-# done — cg StopRecord (the host path is kept for the pull below), SongPlayer burn OFF, the strih and
-# cg OBS program changes restored — so none of it runs through the on-box decodes (cleanup() repeats
-# each step). Pure no-op unless CG_CHAIN=1.
-cg_chain_after_stoprecord "${CG_HOST_IP:-}" "$HERE/obs_phase2.py" "${CG_CHAIN_RECORD_TIMEOUT:-${OBS_CLEANUP_TIMEOUT:-30}}"
 
 # [7b/8] #894: burn-unit run-integrity check. Runs BEFORE the merge/verdict below, so a burn unit
 # that died mid-run (e.g. the exact #894 device-steal race: a hotplug's udev rule restarting
@@ -5536,7 +5482,6 @@ if [ "$VERDICT_ON_STREAM" = "1" ]; then
         --strih-rec "$STRIH_HOST_PATH" \
         -- --extract-partial strih --strih "$STRIH_HOST_PATH" --capture-fps "$STRIH_CAPTURE_FPS" \
            --burn-cam1-run-id "$BURN_CAM1_RUN_ID" --burn-strih-run-id "$BURN_STRIH_RUN_ID" \
-           ${CG_CHAIN_BURN_FLAG:+"$CG_CHAIN_BURN_FLAG"} \
            $CG --out "$STRIH_LX_REMOTE_OUT_DIR/strih-partial-${RUN_ID}.json"
       return
     fi
@@ -5545,7 +5490,6 @@ if [ "$VERDICT_ON_STREAM" = "1" ]; then
       "${EXEC_STRIH_ARGS[@]}" \
       -- --extract-partial strih --strih "$STRIH_REC_WIN" --capture-fps "$STRIH_CAPTURE_FPS" \
          --burn-cam1-run-id "$BURN_CAM1_RUN_ID" --burn-strih-run-id "$BURN_STRIH_RUN_ID" \
-         ${CG_CHAIN_BURN_FLAG:+"$CG_CHAIN_BURN_FLAG"} \
          $CG --out "$STRIH_PARTIAL_WIN"
   }
   STRIH_EXTRACT_PID=""
@@ -5642,7 +5586,6 @@ if [ "$VERDICT_ON_STREAM" = "1" ]; then
            --burn-stream-run-id "$BURN_STREAM_RUN_ID" \
            $_av_marker_args \
            $_switch_schedule_args \
-           ${CG_CHAIN_BURN_FLAG:+"$CG_CHAIN_BURN_FLAG"} \
            $CG --out "$STREAM_LX_REMOTE_OUT_DIR/stream-partial-${RUN_ID}.json"
       return
     fi
@@ -5656,7 +5599,6 @@ if [ "$VERDICT_ON_STREAM" = "1" ]; then
          --burn-stream-run-id "$BURN_STREAM_RUN_ID" \
          $_av_marker_args \
          $_switch_schedule_args \
-         ${CG_CHAIN_BURN_FLAG:+"$CG_CHAIN_BURN_FLAG"} \
          $CG --out "$STREAM_PARTIAL_WIN"
   }
   STREAM_EXTRACT_PID=""
@@ -5675,12 +5617,6 @@ if [ "$VERDICT_ON_STREAM" = "1" ]; then
   echo "      (win-stream-snv FileDownload $STREAM_PARTIAL_WIN -> $STREAM_PARTIAL;"
   echo "       win-stream-snv FileDownload $STREAM_PIXELS_WIN -> $STREAM_PIXELS  [absent on a clean run])"
   fi
-
-  # Issue 1302: CG_CHAIN=1 only — decode the cg OBS recording IN PLACE on RESOLUME-SNV, in the
-  # background, concurrently with the strih/stream (and imag) extracts; the recording is never
-  # copied to dev1. Resolume away = a named CG-LEG-SKIPPED line later, never a red. A pure no-op
-  # unless CG_CHAIN=1 (the cg-chain lib).
-  cg_chain_onbox_extract_launch "$HERE" "${WIN_VERDICT_EXE_LOCAL:-}" "$E2E_EXECUTE_VERDICT"
 
   # #462 (EPIC #466): extract the IMAG partial ON imag-nb — UNLIKE 8/8a/8/8b above, this step
   # ACTUALLY RUNS NOW (imag-nb is a plain Linux box reachable over ssh/scp, same access class as
@@ -5762,10 +5698,6 @@ continuing WITHOUT the imag partial; the merge below will omit --merge-partials 
     fi
     echo "    #703: both partials present — proceeding to the REAL merge (below)."
   fi
-  # Issue 1302: CG_CHAIN=1 only — collect the background cg OBS extract launched next to the stream
-  # extract: wait at most a bounded grace past the camera legs, stop it on an overrun, and print the
-  # CG-LEG run-log line. Report-only: a miss omits the cg partial, never aborts the merge.
-  cg_chain_onbox_extract_wait
 
   echo "    --- [8/8d] MERGE the small partials ON dev1 (no recording on dev1) ---"
   echo "    After pulling both partials (+ their <partial>-pixels dirs) to dev1, run the merge:"
@@ -5800,11 +5732,6 @@ continuing WITHOUT the imag partial; the merge below will omit --merge-partials 
   # silently skipping a requested gate. The carried summary is honored regardless; this just catches
   # a stale/forgotten extract. Empty $CG (COLOUR_GATE=0) adds nothing.
   if [ -n "$CG" ]; then MERGE_ARGS+=("$CG"); fi
-  # #1301 / issue 1302: the CG_CHAIN merge inputs — the burn flag (matching the extracts), this
-  # run's CG window (the strih/stream cg_chain hops are judged only inside it) and, when it reached
-  # dev1, the cg OBS partial decoded ON RESOLUME-SNV (the REPORT-ONLY cg_chain section; no partial =
-  # no section). Never changes the camera-chain pass verdict. A no-op unless CG_CHAIN=1.
-  cg_chain_merge_args_append
   if [ -f "$PAINTER_CSV" ]; then MERGE_ARGS+=(--painter "$PAINTER_CSV"); fi
   if [ -f "$CAM1_CAPTURE_STATS" ]; then MERGE_ARGS+=(--cam1-capture-stats "$CAM1_CAPTURE_STATS"); fi
   # #1003 review finding 2: raise the LIVE #1035 cam->strih p99 bound by the marker camera's pin
@@ -5856,6 +5783,10 @@ continuing WITHOUT the imag partial; the merge below will omit --merge-partials 
     fi
     # issue 1439: a program-audio loss (concealed included) or an unprovable window is a blocking FAIL.
     if ! program_audio_continuity_gate "$HERE" "$STREAM" "$OUTDIR" "$REPORT_JSON"; then [ "$GATE" -ne 0 ] || GATE=1; fi
+    # issue 1659: every sample of that sound, by cam2's quiet tones in the stream's recording
+    if ! program_audio_tones_gate "$HERE" "$STREAM" "${STREAM_HOST_PATH:-}" "$OUTDIR" "$REPORT_JSON"; then [ "$GATE" -ne 0 ] || GATE=1; fi
+    # issue 1553: the recording's A/V value and the stream dock's must agree (the log copy of the line above).
+    if ! av_dock_compare_gate "$HERE" "$OUTDIR" "$REPORT_JSON"; then [ "$GATE" -ne 0 ] || GATE=1; fi
     # issue 1387: a JPEG XS link loss (a concealed slice included) or an unprovable window is a blocking FAIL.
     if ! jxs_link_continuity_gate "$HERE" "$STRIH" "$STREAM" "$OUTDIR" "$REPORT_JSON"; then [ "$GATE" -ne 0 ] || GATE=1; fi
     # issue 1534: a repeated frame or a lost slice anywhere in the OBS session (not only the window) is a blocking FAIL.
@@ -6147,6 +6078,10 @@ fi
 
 # issue 1439: the program-audio continuity gate, the LEGACY decode path's twin of the execute branch's.
 if ! program_audio_continuity_gate "$HERE" "$STREAM" "$OUTDIR" "$REPORT_JSON"; then [ "$GATE" -ne 0 ] || GATE=1; fi
+# issue 1659: every sample of that sound, by cam2's quiet tones in the stream's recording
+if ! program_audio_tones_gate "$HERE" "$STREAM" "${STREAM_HOST_PATH:-}" "$OUTDIR" "$REPORT_JSON"; then [ "$GATE" -ne 0 ] || GATE=1; fi
+# issue 1553: the A/V value against the stream dock's, the legacy path's twin of the execute branch's.
+if ! av_dock_compare_gate "$HERE" "$OUTDIR" "$REPORT_JSON"; then [ "$GATE" -ne 0 ] || GATE=1; fi
 # issue 1404: the YouTube end point, the legacy path's twin of the execute branch's.
 if ! youtube_leg_gate "$HERE" "$STREAM" "$STREAM_USER" "$STREAM_PW" "$OUTDIR" "$REPORT_JSON" "${STREAM_HOST_PATH:-}" "$MARKER_CSV" "$SWITCH_SCHEDULE_JSON" "$PROBE_BIN_DIR"; then [ "$GATE" -ne 0 ] || GATE=1; fi
 # issue 1387: the JPEG XS link continuity gate, the legacy path's twin of the execute branch's.

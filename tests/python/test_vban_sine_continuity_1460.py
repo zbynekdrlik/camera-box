@@ -23,6 +23,7 @@ import pytest
 SCRIPTS = pathlib.Path(__file__).resolve().parents[2] / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 
+import obs_src  # noqa: E402
 import vban_sine_continuity as vs  # noqa: E402
 
 FS = 48000
@@ -230,7 +231,7 @@ def scheduled(x, sched, hold_frames=0, **kw):
 
 def test_the_conceal_bound_is_the_receivers_own():
     # the grade's bound must be the one the receiver conceals with, never a second copy of the rule
-    header = (SCRIPTS.parent / "vendor/obs-vban/src/vban-receive-timeline.h").read_text()
+    header = obs_src.path("vendor/obs-vban/src/vban-receive-timeline.h").read_text()
     m = re.search(r"^#define VBAN_RECV_CONCEAL_MAX_SLOTS (\d+)u?$", header, re.M)
     assert m, "the receiver's conceal bound moved"
     assert vs.CONCEAL_MAX_SLOTS == int(m.group(1))

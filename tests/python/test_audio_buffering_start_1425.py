@@ -17,6 +17,8 @@ import pathlib
 import re
 import sys
 
+import obs_src
+
 _ROOT = pathlib.Path(__file__).resolve().parents[2]
 _SCRIPTS = _ROOT / "scripts"
 if str(_SCRIPTS) not in sys.path:
@@ -26,8 +28,8 @@ import audio_mixer_decision as amd  # noqa: E402
 import bundle_state_gather as bsg  # noqa: E402
 
 SEP = bsg.LOG_BOUNDED_READ_SEPARATOR
-OBS_C = _ROOT / "vendor/obs-studio/libobs/obs.c"
-OBS_AUDIO = _ROOT / "vendor/obs-studio/libobs/obs-audio.c"
+OBS_C = obs_src.path("vendor/obs-studio/libobs/obs.c")
+OBS_AUDIO = obs_src.path("vendor/obs-studio/libobs/obs-audio.c")
 
 
 def _c_string(path, head):

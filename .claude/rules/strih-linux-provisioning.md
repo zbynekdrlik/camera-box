@@ -6,7 +6,6 @@ paths:
   - "scripts/lib/strih-dantesync.sh"
   - "tests/python/test_strih_dantesync_keep_running_1372.py"
   - "scripts/lib/ndi-runtime.sh"
-  - "scripts/genlock-runtime-packages.sh"
   - "systemd/strih-obs.service"
   - "scripts/strih-obs-start.sh"
   - "tests/python/test_strih_obs_shutdown_bound_1512.py"
@@ -173,7 +172,7 @@ The full text of this rule is in `.claude/rules-reference/strih-linux-provisioni
 - 1632: RustDesk is required (issue 1462, owner 25.10.2026: "preco na stream-snv nebezi rustdesk!!!!")
 - 1645: Fresh-install gaps — a fresh run reproduces the live box (issue 1361 slice, 25.9.2026)
   - 1657: G2 on the OBS boxes since issue 1479 — the agent is remoteos-mcp's, camera-box only READS it.
-  - 1680: G2 — the ONE remoteos-mcp install for the Linux boxes camera-box still provisions it on
+  - 1680: G2 — HISTORY: our own remoteos-mcp install, gone since issue 1599 (remoteos-mcp installs it)
   - 1737: G3 — the Downstream Keyer plugin.
   - 1748: **verify placement:** item 35 sits BEFORE item 34.
 - 1753: 22.9.2026 live session — GPU, projector, Janus, NDI naming (issue 1352 + the #1317 findings comment)

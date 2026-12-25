@@ -274,7 +274,7 @@ def _analyze_clock(status_json_text, box_reachable, grandmaster_ip, now=None, fr
     # is simply absent while the node is otherwise locked is report-first OK (mirrors the gate's
     # DANTESYNC_GATE_GM_ENFORCE=0 default) -- the false-page-safe direction, and a genuinely lost
     # clock is is_locked=false, never gm-absent-but-locked.
-    if grandmaster_ip and gm and gm != grandmaster_ip:
+    if grandmaster_ip and gm and gm not in grandmaster_ip.split():
         reasons.append(R_WRONG_GM)
 
     # --- clock_alarm (dantesync#114) is AUTHORITATIVE for NO_CLOCK, derived check folds in as the
@@ -311,7 +311,7 @@ def _main(argv):
 
     a = sub.add_parser("analyze", help="read :8898/status on stdin -> verdict + reason + fields")
     a.add_argument("--box-reachable", type=int, required=True)
-    a.add_argument("--grandmaster-ip", default="")
+    a.add_argument("--grandmaster-ip", default="", help="the right grandmaster; several, blank-separated, are all right")
     a.add_argument("--now", type=int, default=None, help="epoch s for updated_ts freshness (omit = skip)")
     a.add_argument("--freshness-s", type=int, default=FRESHNESS_DEFAULT_S)
     a.add_argument("--box-up", type=int, default=None,

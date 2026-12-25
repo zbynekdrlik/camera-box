@@ -106,6 +106,7 @@ def _run(tmp_path, args=(), **extra):
         "OBS_SESSION_OBS_PHASE2_DIR": str(p2), "AIRULESET_NOTIFY": str(notify),
         "OBS_SESSION_WATCHDOG_STATE_FILE": str(tmp_path / "state"),
         "OBS_FLEET_HOME": "resolume-snv",
+        "OBS_FLEET_NO_OBS": "",   # issue 1647: the pass also drives the Windows probe of a box with an OBS
     })
     env.update(extra)
     return subprocess.run(["bash", str(WATCHDOG), *args], capture_output=True, text=True,
@@ -130,7 +131,7 @@ def test_obs_session_facet_carries_both_linux_snv_boxes_and_resolume():
     assert r.returncode == 0, r.stderr
     members, boxes = r.stdout.splitlines()
     assert members.split() == ["strih-snv", "stream-snv", "resolume-snv"]
-    assert boxes == f"strih-snv|{STRIH} stream-snv|{STREAM} resolume-snv|resolume.lan"
+    assert boxes == f"strih-snv|{STRIH} stream-snv|{STREAM}"   # issue 1647: resolume-snv has no OBS
 
 
 def test_win_baseline_facet_is_the_windows_rows_only():
@@ -147,6 +148,7 @@ def test_win_baseline_facet_is_the_windows_rows_only():
 def test_targets_on_the_real_fleet_send_the_linux_boxes_to_the_linux_probe():
     r = _bash(f'set --; . "{WATCHDOG}"; obs_session_targets',
               {"OBS_FLEET": "", "OBS_SESSION_WATCHDOG_BOXES": "", "OBS_FLEET_HOME": "resolume-snv",
+               "OBS_FLEET_NO_OBS": "",   # the Windows target of a box that has an OBS (issue 1647)
                "STRIH_SNV_HOST": "", "STREAM_SNV_HOST": "", "RESOLUME_SNV_HOST": ""})
     assert r.returncode == 0, r.stderr
     assert r.stdout.splitlines() == [f"strih-snv {STRIH} linux", f"stream-snv {STREAM} linux",

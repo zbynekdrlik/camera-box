@@ -29,6 +29,8 @@ from pathlib import Path
 
 import pytest
 
+import obs_src
+
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from strih_pp_hub_fed_1439 import hub_fed_text  # noqa: E402
 
@@ -54,7 +56,7 @@ def _vban_era_boxes():
                      ("STRIH_PROGRAM_VBAN_PORT=none\n", "STRIH_PROGRAM_VBAN_PORT=6981\n"),
                      ("STRIH_PROGRAM_VBAN_RESERVE_MS=none\n", "STRIH_PROGRAM_VBAN_RESERVE_MS=30\n"),
                      # issue 1519: the VBAN rollback shape has no Dante device and the console's VBAN on the leg
-                     ("STRIH_DANTE_DEVICES=strih-snv-intercom=4441:8801:4456 strih-snv-obs=4440:8800:4455\n",
+                     ("STRIH_DANTE_DEVICES=strih-snv-intercom=4441:8801:4456 strih-snv-obs=4440:8800:4455 strih-snv-vswitcher=4442:8802:4457\n",
                       "STRIH_DANTE_DEVICES=none\n"),
                      ("STRIH_PROGRAM_VBAN_SENDER=none\n", "STRIH_PROGRAM_VBAN_SENDER=10.77.7.30:6980,6981\n"),
                      # issues 1510 + 1513: no program Dante device = the four latency / TX facts none
@@ -71,7 +73,7 @@ def _vban_era_boxes():
 
 
 BOXES = _vban_era_boxes()
-HEADER = REPO / "vendor" / "obs-vban" / "src" / "vban-receive-timeline.h"
+HEADER = obs_src.path("vendor/obs-vban/src/vban-receive-timeline.h")
 VBAN_KIND = "net.nagater.obs-vban.source"
 
 LEAKY = ("STRIH_LX_IP", "STRIH_LX_HOST", "STRIH_LX_DANTESYNC_ROLE", "STRIH_LX_NTP_SERVER", "STRIH_NIC_IFACE",

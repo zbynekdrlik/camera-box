@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# issue 1470: prove the A/V-sync dock layout seed against the REAL Qt (run by linux-genlock.yml's strih job).
+# issue 1470: prove the A/V-sync dock layout seed against the REAL Qt (run by ci.yml's python-tests job).
 set -euo pipefail
 #
 # scripts/obs_dock_state.py edits a binary Qt `QMainWindow::saveState()` blob. A blob Qt cannot read

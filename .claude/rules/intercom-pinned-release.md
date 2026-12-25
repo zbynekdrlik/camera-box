@@ -66,8 +66,8 @@ compare-then-rewrite) and verify item 16's `(hub-site)` row FAILs a missing or d
    HDMI audio leg and no copy of the drm-output audio match rule; the strih-pp vestibule plays through
    dstack's dlisten, verify item 9's `(vestibule)` row, intercom#85). A routing change moves the golden's `intercom-toml` sha:
    update `tests/fixtures/strih_box_1361/strih-snv.golden` IN THE SAME COMMIT and run
-   `cargo test --test strih_box_facts_1361` (the v1.9.43 pin commit missed it, issue 1487; the strih-pp
-   TOML's sha lives in `tests/python/test_intercom_tray_1542.py`).
+   `cargo test --test strih_box_facts_1361` (the v1.9.43 pin commit missed it, issue 1487; both strih
+   TOMLs' shas are also in `tests/python/test_intercom_tray_1542.py`).
 4. Python tests that grade camera-box logic against a routing file read that pinned copy.
 5. Installing a hub-only bump on a RUNNING strih (issue 1566, v1.9.55/v1.9.56, 11.12.2026): a full
    `deploy-genlock-fleet.sh` / setup-strih run stops OBS, so a hub release whose routing files did not

@@ -13,6 +13,7 @@ pub mod changelog;
 pub mod http;
 pub mod identity;
 pub mod manifest;
+pub mod network;
 pub mod probe;
 pub mod runner;
 pub mod status;

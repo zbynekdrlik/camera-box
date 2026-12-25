@@ -13,7 +13,6 @@ paths:
   - "scripts/glk_wire.py"
   - "scripts/frozen-camera-gate.py"
   - "scripts/imag_scenes.py"
-  - "scripts/cg_chain_scene.py"
   - "scripts/warm_cam_scenes.py"
   - "tests/python/test_scene_select_guard_clients_1380.py"
 ---
@@ -84,11 +83,10 @@ reuses the ONE guard: `obs_phase2._refuse_forbidden_scene` + `NEVER_PROGRAM_SCEN
 | `glk_wire.py` | its `_rpc`, plus its `SCENE` target checked before connecting | `sys.exit`, nothing written |
 | `frozen-camera-gate.py` | its `_rpc` | exit **2** (its ERROR code), never 1 (its FROZEN code) |
 | `imag_scenes.py` | `Obs.req`, before sending, also with `ignore_err` | `sys.exit("FAIL: …")` |
-| `cg_chain_scene.py` | `program` / `strih-solo` check the target before the snapshot and any write; its transport is `obs_phase2._rpc` | exit 2 |
 | `warm_cam_scenes.py` | its transport is `obs_phase2._rpc` | (raises) |
 
 - **A restore of a recorded state never re-selects `PRO`.** It skips that one request with a named
-  line and restores the rest, like `teardown`: the `cg_chain_scene.py restore` snapshot, the frozen
+  line and restores the rest, like `teardown`: the frozen
   gate and `warm_cam_scenes.py` preview restores, and the imag `--bootstrap` restore of
   `~/.config/imag-last-program`. That last one falls back to its own `Cam 1` default, because a
   refusal would abort the boot seed and Restart-loop the imag OBS (the issue-1156 class).
@@ -225,4 +223,4 @@ Where it lives:
 
 ## Router entry (moved from CLAUDE.md, issue 1552)
 
-- Stream OBS `Development` scene (issue 1380: development programs `Development` — the production scene `PRO` nested as its one scene source — and the owner's hard rule "nemas ti nikdy v stream obs davat do programu scenu PRO!!!!!": no tool ever puts `PRO` on program/preview (`obs_phase2._rpc` refuses it and every standalone OBS-WS client that selects a scene reuses that one guard — a completeness pytest lists them, teardown and the listed client restores skip it, an obs_phase2 cut off `PRO` in Studio Mode re-asserts the preview against OBS's swap), EVENT leaves the stream program alone, the contract has no stream item; `cg-chain-verify.sh` defaults to `cg-obs strih`, stream hop on request + ABSENT; the ONE name declaration `scripts/lib/stream-dev-scene.sh`; the pure `scripts/stream_dev_scene.py` (idempotent operator-wins seeder) behind `obs_phase2.py dev-scene`, lazily imported because obs_phase2.py is installed alone on the boxes; `switch` skips a same-scene set; `program-rendered-input` descends into a nested scene; the retired stream probe scene/input) → `.claude/rules/stream-development-scene.md` (auto-loads on its `paths:`)
+- Stream OBS `Development` scene (issue 1380: development programs `Development` — the production scene `PRO` nested as its one scene source — and the owner's hard rule "nemas ti nikdy v stream obs davat do programu scenu PRO!!!!!": no tool ever puts `PRO` on program/preview (`obs_phase2._rpc` refuses it and every standalone OBS-WS client that selects a scene reuses that one guard — a completeness pytest lists them, teardown and the listed client restores skip it, an obs_phase2 cut off `PRO` in Studio Mode re-asserts the preview against OBS's swap), EVENT leaves the stream program alone, the contract has no stream item; `cg-chain-verify.sh` defaults to `strih`, stream hop on request + ABSENT; the ONE name declaration `scripts/lib/stream-dev-scene.sh`; the pure `scripts/stream_dev_scene.py` (idempotent operator-wins seeder) behind `obs_phase2.py dev-scene`, lazily imported because obs_phase2.py is installed alone on the boxes; `switch` skips a same-scene set; `program-rendered-input` descends into a nested scene; the retired stream probe scene/input) → `.claude/rules/stream-development-scene.md` (auto-loads on its `paths:`)

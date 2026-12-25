@@ -155,7 +155,8 @@ fn fleet_boxes_reproduces_the_legacy_byte_exact_defaults_1296() {
 
 #[test]
 fn fleet_boxes_carries_resolume_only_where_the_facet_applies_1296() {
-    for facet in ["bundle-state", "network-reach", "obs-liveness"] {
+    // issue 1647: its OBS is retired, so only the facets that watch the PC itself carry it.
+    for facet in ["network-reach", "ndi-sender", "win-baseline"] {
         assert!(
             boxes(facet).contains("resolume-snv|resolume.lan"),
             "facet {facet} must carry resolume-snv: {}",
@@ -163,7 +164,13 @@ fn fleet_boxes_carries_resolume_only_where_the_facet_applies_1296() {
         );
     }
     // resolume has no mbc audio (audio-lag/av-step) and no VB-Matrix — it must NOT be in those.
-    for facet in ["audio-lag", "av-step", "vb-matrix"] {
+    for facet in [
+        "audio-lag",
+        "av-step",
+        "vb-matrix",
+        "bundle-state",
+        "obs-liveness",
+    ] {
         assert!(
             !boxes(facet).contains("resolume-snv"),
             "facet {facet} must NOT carry resolume-snv: {}",
@@ -186,7 +193,7 @@ fn fleet_boxes_genlock_lock_excludes_retired_imag_1316() {
     // issue 1441: the PP Linux OBS boxes (traveling, paged only while home) follow resolume.
     assert_eq!(
         boxes("genlock-lock"),
-        snv("strih-snv|@STRIH_SNV@ stream-snv|@STREAM_SNV@ resolume-snv|resolume.lan strih-pp|strih-pp.remote.lan stream-pp|stream-pp.remote.lan")
+        snv("strih-snv|@STRIH_SNV@ stream-snv|@STREAM_SNV@ strih-pp|strih-pp.remote.lan stream-pp|stream-pp.remote.lan")
     );
     // A retired imag must not appear in ANY facet roster.
     for facet in [
@@ -335,8 +342,8 @@ fn fleet_obs_session_facet_watches_both_snv_linux_boxes_and_resolume_1474() {
     // carries both SNV Linux boxes (stream-snv runs Linux since issue 1462) plus resolume (gated on
     // is_home by the consumer). The PP boxes stay out, like obs-liveness / network-reach.
     assert_eq!(
-        boxes("obs-session"),
-        snv("strih-snv|@STRIH_SNV@ stream-snv|@STREAM_SNV@ resolume-snv|resolume.lan")
+        boxes("obs-session"), // issue 1647: resolume-snv has no OBS
+        snv("strih-snv|@STRIH_SNV@ stream-snv|@STREAM_SNV@")
     );
     for m in fleet_stdout("obs_fleet_facet_members obs-session").split_whitespace() {
         let class = fleet_stdout(&format!("obs_fleet_class {m}"));
@@ -558,13 +565,13 @@ fn sourced_boxes_default_is_byte_exact_for_the_legacy_facets_1296() {
 }
 
 #[test]
-fn bundle_state_default_carries_resolume_1296() {
+fn bundle_state_default_is_the_boxes_with_an_obs_1647() {
     // issue 1317 (M4): the production strih is the Linux strih-snv (the Windows strih row
     // is retired) -- a fully-unreachable traveling box (resolume) is deferred to the reachability
     // watchdog by bundle-state itself, so it is traveling-safe without a gate.
     assert_eq!(
         watchdog_var("bundle-state-alert-watchdog.sh", "BOXES", &[]),
-        snv("strih-snv|@STRIH_SNV@ stream-snv|@STREAM_SNV@ resolume-snv|resolume.lan")
+        snv("strih-snv|@STRIH_SNV@ stream-snv|@STREAM_SNV@")
     );
 }
 
@@ -735,6 +742,11 @@ fn watchdog_measure(env: &[(&str, &str)]) -> String {
     cmd.arg("-c")
         .arg(harness)
         .env("WD", &wd)
+        .env("OBS_FLEET_NO_OBS", "") // issue 1647: a traveling box that has an OBS
+        // issue 1656: the measure also asks the strih whether vswitcher cuts; never the real one from a test
+        .env("http_proxy", "http://127.0.0.1:9")
+        .env("no_proxy", "")
+        .env("NO_PROXY", "")
         .current_dir(manifest_dir());
     for (k, v) in env {
         cmd.env(k, v);

@@ -71,7 +71,8 @@ def test_the_windows_zip_comes_from_the_windows_release(tmp_path):
     assert "%s (%s) Windows bundle" % (w.TAG, w.COMMIT) in r.stderr
 
 
-def test_the_plan_writes_the_windows_commit_into_a_windows_box(tmp_path):
+def test_the_plan_writes_the_windows_commit_into_a_windows_box(tmp_path, monkeypatch):
+    monkeypatch.setenv("OBS_FLEET_NO_OBS", "")   # issue 1647: the Windows path, on a box that has an OBS
     env = _split(tmp_path)
     r, tree = w._bundle(tmp_path, env)
     assert r.returncode == 0, r.stderr

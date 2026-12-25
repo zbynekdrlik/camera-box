@@ -45,7 +45,7 @@ def test_the_default_hop_list_has_no_stream_hop(tmp_path):
     r = _run(tmp_path, logs=_logs(tmp_path))
     rows = [ln.split()[0] for ln in r.stdout.splitlines() if ln and not ln.startswith(("HOP", "OVERALL"))]
     assert "stream" not in rows, r.stdout
-    assert "cg-obs" in rows and "strih" in rows
+    assert "cg-obs" not in rows and "strih" in rows   # issue 1647: the cg OBS is retired
 
 
 def test_the_tool_no_longer_names_the_removed_input():

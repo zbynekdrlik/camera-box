@@ -645,7 +645,7 @@ mid-flight of your OWN repeated manual restarts is not evidence of steady-state 
 filing it as a bug wastes a future session re-diagnosing noise.
 
 
-## #858 — the RemoteOS MCP control-channel agent is PROVISIONED by setup-imag.sh (step 23)
+## #858 — the RemoteOS MCP control-channel agent is PROVISIONED by setup-imag.sh (step 23) (HISTORY: gone since issue 1599, 22.12.2026; remoteos-mcp installs its agent itself)
 
 A fresh imag box used to come up with no `linux-imag-nb` MCP surface — the agent
 (`remoteos-mcp.service` on :8092) survived only as a hand-install on the one original box. Step 23

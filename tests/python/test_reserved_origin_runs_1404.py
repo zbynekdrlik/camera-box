@@ -10,6 +10,8 @@ import pathlib
 import re
 import sys
 
+import obs_src
+
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
 
@@ -22,7 +24,7 @@ RUST_NAMES = ("BURN_RUN_ID_SONGPLAYER", "BURN_RUN_ID_CG", "MEASUREMENT_CLIP_RUN_
 
 
 def _dock_ids():
-    hdr = (ROOT / "vendor/av-sync-dock/src/camera-box-qr.hpp").read_text()
+    hdr = obs_src.path("vendor/av-sync-dock/src/camera-box-qr.hpp").read_text()
     found = re.findall(r"#define CAMERA_BOX_RESERVED_ORIGIN_RUN_IDS \{([^}]*)\}", hdr)
     assert len(found) == 1, found
     return [int(v.strip().rstrip("u")) for v in found[0].split(",")]

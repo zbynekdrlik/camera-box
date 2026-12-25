@@ -40,8 +40,8 @@ The first box: `mediabox-besiedka-snv` (NUC7CJYHN, Ubuntu 26.04, i915 `card1`, H
 - **An undeclared box by address:** `scripts/vdisplay-install.sh --plan|--apply|--verify --box ADDR --screen HDMI-A-1='STRIH-SNV (2ME PGM)' --audio auto [--cpus 0,1] [--bandwidth full|preview] [--user newlevel]`.
   `--plan` prints every remote command + the whole program and contacts nothing. Env `BOX_PW` (login +
   sudo, stdin only), `CAM_PW` (the cambox peers, only for a missing NDI runtime), `CAMERA_BOX_NDI_PEER`.
-- **Its own pin:** `scripts/vdisplay-release.pin` (tag + both asset sha256), NOT `scripts/vstack-release.pin`
-  (the tag camera-box builds against). vdisplay 0.1.40 reads only the one-screen v1 config; v2 `screens`
+- **Its own pin:** `scripts/vdisplay-release.pin` (tag + both asset sha256), NOT `scripts/capture-release.pin`
+  (the tag the tests build against). vdisplay 0.1.40 reads only the one-screen v1 config; v2 `screens`
   came in v0.1.41, `cpus` in v0.1.43; v0.1.46 retired `audio.dante_channel` (never written any more). A bump: new tag + the two release digests, refresh
   `tests/fixtures/vdisplay_pinned_1598/` (verbatim unit + `vdisplay-config` `lib.rs`/`cpus.rs`, blob ids in
   `SOURCE.txt`); the tests grade the config against that source, so a renamed field fails them.
@@ -54,6 +54,10 @@ The first box: `mediabox-besiedka-snv` (NUC7CJYHN, Ubuntu 26.04, i915 `card1`, H
 - **Downloads happen on the box** (curl, by tag), sha256-proved, `--version` run before `install -m 0755`
   (unlink + copy, never written in place). The unit is the release's own file; the program refuses one whose
   `ExecStart` differs from `VDISPLAY_EXECSTART` (config path + port this installer uses).
+- **NDI comes over one TCP connection** (issue 1553, 23.12.2026): the installer writes `/etc/ndi/ndi-config.v1.json` with
+  rudp, tcp (multi-TCP) and unicast receive all off. Over UDP a start of besiedka's vdisplay cost strih-snv's `CG-obs` (the
+  same sender) about 5 to 15 frames in most starts; 9 starts over TCP cost none. Check: `ss -tinp` shows ONE connection to
+  `:5961` with `bytes_received` growing. Plain media boxes only; a camera box does not get the file.
 - **NDI runtime:** setup-device's peer order (`ndi_bootstrap_peer_list`) through the shared non-cambox recipe
   (`ndi_runtime_install_cmds`, as `root@peer`), each peer probed on :22 first, then the fleet pin
   (`ndi_runtime_version_matches_pin`). mDNS only (the unit is root + `ProtectHome`, no `~/.ndi`): the box

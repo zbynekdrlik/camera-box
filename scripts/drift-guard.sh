@@ -9,9 +9,7 @@
 #
 # Three facets, one engine:
 #   * --check-pins (default, CI): validates the manifest declares a complete, well-formed pinned
-#     set AND cross-checks the manifest's DistroAV pin against the vendored source
-#     (vendor/distroav/buildspec.json) — catches the "subtree bumped but manifest stale" drift
-#     class with no production access, so it runs on every CI run.
+#     set. No production access, so it runs on every CI run.
 #   * --compare KEY=VAL … (strih/stream, Windows): compares values OBSERVED on a live box
 #     (gathered read-only via the win-* MCP tools — see .claude/commands/drift-guard.md) against
 #     the pinned set and FAILS loudly on drift. A missing observed value is reported UNKNOWN
@@ -197,20 +195,6 @@ fps_from_log() {
     }' || true
 }
 
-# buildspec_version FILE -> top-level "version" of a DistroAV buildspec.json (vendored source).
-buildspec_version() {
-  local f="$1"
-  [ -f "$f" ] || return 1
-  if command -v jq >/dev/null 2>&1; then
-    jq -r '.version // empty' "$f" 2>/dev/null
-  else
-    # Fallback: the top-level key sits at the document's minimum indent (4 spaces); nested
-    # dependency "version" keys are deeper, so the 4-space anchor selects the canonical one.
-    grep -E '^    "version":' "$f" | head -1 \
-      | sed -n 's/.*"version":[[:space:]]*"\([^"]*\)".*/\1/p' || true
-  fi
-}
-
 # manifest_sha_for_component MANIFEST COMPONENT -> the sha256 recorded in MANIFEST's files[] for the
 # logical COMPONENT's DLL ("obs" -> obs.dll, "distroav" -> distroav.dll), matched by BASENAME so both
 # bundle layouts resolve: the hot-swap fast-dll layout (obs.dll at the stage root) AND the full
@@ -218,7 +202,7 @@ buildspec_version() {
 # MANIFEST side of the #122 per-component BUILD-SHA compare — the bytes drift-guard expects on the
 # rig for a given build. Empty (-> UNKNOWN in the caller, never a false clean) if the component's
 # dll is not listed. Pure text parse: files[] entries are one-per-line `{ "path": "…", "sha256": …`
-# (same format genlock-manifest.sh::generate_manifest emits + tests/genlock_manifest.rs assert).
+# (the BUNDLE_MANIFEST.json format of an obs release).
 manifest_sha_for_component() {
   local manifest="$1" component="$2" dll
   [ -f "$manifest" ] || { echo "manifest_sha_for_component: no such file: $manifest" >&2; return 1; }
@@ -2059,27 +2043,6 @@ check_pins() {
   echo "  output_fps_imag=$p_fps_imag  genlock_latency_ms_imag=$p_latency_imag"
   echo "  dantesync_locked_imag=$p_dantesync_locked_imag"
 
-  # Cross-check: the manifest's DistroAV pin must equal the vendored DistroAV source version.
-  # This catches a `git subtree pull` that bumped vendor/distroav without updating the table
-  # (or a table edit not backed by a real subtree pull) — a real drift, found with no prod access.
-  local buildspec vendored
-  buildspec="$(dirname "$readme")/distroav/buildspec.json"
-  if [ -f "$buildspec" ]; then
-    vendored="$(buildspec_version "$buildspec")"
-    if [ -z "$vendored" ]; then
-      echo "!! could not read the vendored DistroAV version from $buildspec." >&2
-      return 1
-    fi
-    if [ "$vendored" != "$p_distroav" ]; then
-      echo >&2
-      echo "!! DRIFT: manifest pins DistroAV $p_distroav but the vendored source ($buildspec) is $vendored." >&2
-      echo "!! The subtree and the manifest disagree — update the table in $readme or re-pull the subtree." >&2
-      return 20
-    fi
-    echo "  vendored DistroAV source matches the manifest pin ($vendored)."
-  else
-    echo "  (vendored DistroAV buildspec not found at $buildspec — pin-shape validation only.)"
-  fi
   return 0
 }
 

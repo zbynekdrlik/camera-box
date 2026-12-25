@@ -14,6 +14,11 @@ machine = "strih-snv"
 udp_bind = "0.0.0.0:6992"
 turn = "cloudflare"
 
+# intercom#115 (owner 23.12.2026): the cutter approves a new cameraman. Until this day (UTC) every
+# phone that connects is approved by itself: the event of 27.12.2026 puts the crew on the list.
+[phone_access]
+learn_until = "2026-12-28"
+
 [video]
 ndi_source_name = "STRIH-SNV (interkom)"
 fps = 10
@@ -38,22 +43,22 @@ work_margin_ms = 42.67
 [[dlink.subscribe]]
 rx = "PA 0DB L"
 tx_channel = "PA 0DB L"
-tx_device = "foh-abl-yamaha-accelerator"
+tx_device = "foh-card-snv"
 
 [[dlink.subscribe]]
 rx = "PA 0DB R"
 tx_channel = "PA 0DB R"
-tx_device = "foh-abl-yamaha-accelerator"
+tx_device = "foh-card-snv"
 
 [[dlink.subscribe]]
 rx = "CLICK BEAT 3"
 tx_channel = "CLICK BEAT 3"
-tx_device = "band-asio-dante"
+tx_device = "band-snv"
 
 [[dlink.subscribe]]
 rx = "GUIDE"
 tx_channel = "GUIDE IEM"
-tx_device = "band-asio-dante"
+tx_device = "band-snv"
 
 [[participant]]
 name = "cam1"

@@ -27,6 +27,10 @@ Measurement per window (WINDOW_S = 2 s, any sample rate, mono or N channels):
                     measurement instead would let the louder bed dilute foreign content under it.
                     A +-3 Hz line removes nothing measurable from broadband music. The clip
                     generator must import this constant (one parameter set for both sides).
+  TEST_TONES_HZ     the two quiet tones cam2 plays while the release test records (issue 1659,
+                    scripts/program_audio_tones.py), removed the same way +-TEST_TONE_HALF_WIDTH_HZ: the
+                    limiter on the way ducks them at every marker, so they are wider than a line. 188
+                    windows of a real recording: 48 % outside the band with them, at most 11 % without.
 
 Marker requirement (ROZHODNUTÉ issue 1404 comments 6026577906 + 6026826572): the spectral share
 is necessary, not sufficient -- tonal content inside 200-800 Hz has none outside the band. The only
@@ -197,6 +201,8 @@ SILENT_RMS_DBFS = -60.0
 FOREIGN_OUTSIDE_BAND_PCT = 30.0
 MEASUREMENT_TONE_LINES_HZ = (1000.0,)
 TONE_LINE_HALF_WIDTH_HZ = 3.0
+TEST_TONES_HZ = (17527, 18428)
+TEST_TONE_HALF_WIDTH_HZ = 20.0
 DIGITAL_SILENCE_DBFS = -200.0
 # -- the marker requirement (ROZHODNUTÉ issue 1404 comments 6026577906 + 6026826572; the rule and
 #    its calibration in the module doc; pinned by tests/python/test_program_audio_marker_1404.py) --
@@ -598,6 +604,8 @@ def analyse(samples, sample_rate: int, real=None) -> tuple[float, float | None]:
     tone = np.zeros(freqs.shape, dtype=bool)
     for line in MEASUREMENT_TONE_LINES_HZ:
         tone |= np.abs(freqs - line) <= TONE_LINE_HALF_WIDTH_HZ
+    for line in TEST_TONES_HZ:
+        tone |= np.abs(freqs - line) <= TEST_TONE_HALF_WIDTH_HZ
     all_power = float(power.sum())
     rest_power = float(power[~tone].sum())
     if not rest_power > 0.0:

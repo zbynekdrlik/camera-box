@@ -789,6 +789,7 @@ main() {
   mode="full"; [ "$mode_fast" = 1 ] && mode="fast"
 
   local boxes lx_boxes rest lx_sha; boxes="$(fleet_normalize_boxes "$boxes_csv")" || exit 2
+  local nb; for nb in ${boxes//,/ }; do obs_fleet_refuse_no_obs "$nb" deploy-genlock-fleet.sh || exit 2; done   # issue 1647
   { read -r lx_boxes; read -r rest; } < <(fleet_split_setup_strih "$boxes")   # issue 1426: every setup-strih box
   # issue 1487: the setup-strih (Linux OBS) boxes take the pinned obs release, never an anchor build.
   lx_sha="$(obs_pin_commit "$HERE/..")" || exit 3

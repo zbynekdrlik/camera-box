@@ -18,8 +18,12 @@ this repo only pins the release (`.claude/rules/capture-pinned-release.md`).
 mirror in them) are deleted. Every Windows OBS box (resolume-snv; resolume-pp + grading-pp when home)
 deploys ONLY the pinned obs release's Windows zip (`scripts/obs-release.pin`, routing
 `scripts/lib/genlock-windows-pin.sh`, `.claude/rules/obs-pinned-release.md`); a pin without the zip
-refuses a Windows box by name and `--fast` is refused for Windows boxes. imag keeps
-`linux-genlock.yml`. Every Windows-build / FAST-DLL / pwsh-mirror instruction below is HISTORY.
+refuses a Windows box by name and `--fast` is refused for Windows boxes. Every
+Windows-build / FAST-DLL / pwsh-mirror instruction below is HISTORY.
+
+**Since issue 1599 camera-box has no OBS sources and no OBS build at all** (`linux-genlock.yml` is gone too).
+A `vendor/obs-studio|distroav|obs-vban|av-sync-dock/…` path below is that path in the obs repository; a
+source change, its compile proof and its tests happen there.
 
 ## #257 — PRODUCTION-SAFE HARD-LOCK (the CURRENT state; supersedes the env model below)
 
@@ -758,7 +762,7 @@ full-path-e2e run always saw both boxes UNKNOWN (exit 11) and refused. Fixed by 
   `scripts/lib/bundle-state-files.txt` (issue 1386: the server, its `bundle_state_*` modules
   and `obs_phase2.py`; the server imports all of them, so a partial copy serves no `:8899`) — plus
   `run-bundle-state-server.ps1` and `obs-ws-password.txt`, launched by a
-  Scheduled Task `BundleStateServer` (ONSTART trigger, InteractiveToken as `newlevel` — mirrors the
+  Scheduled Task `BundleStateServer` (LOGON trigger: an InteractiveToken task never starts at boot; InteractiveToken as `newlevel` — mirrors the
   existing `StartOBS` task). **Both boxes have internet (GitHub) reachability** — deploy/redeploy by
   having the box itself `Invoke-WebRequest` the raw file at a pinned commit SHA
   (`https://raw.githubusercontent.com/zbynekdrlik/camera-box/<sha>/scripts/<file>`: first

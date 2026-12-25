@@ -100,6 +100,7 @@ def wired(monkeypatch, tmp_path):
         seen["probe_started"] = None if cg is None else cg.home_probe.started
 
     monkeypatch.setattr(pas, "run", fake_run)
+    monkeypatch.setenv(pcg.CG_SOURCES_ENV, f"{SP}|{CGOBS}")   # two sources: the order and the clean-up
     serve = tmp_path / "serve"
     return seen, serve
 
@@ -127,6 +128,7 @@ def test_main_creates_the_cg_receivers_then_the_stream_one_and_runs_a_started_ar
 
 
 def test_main_refuses_a_cg_box_without_ndi_names_before_any_receiver(wired, monkeypatch):
+    monkeypatch.delenv(pcg.CG_SOURCES_ENV)
     _seen, serve = wired
     monkeypatch.setenv("OBS_FLEET_IDENTITY", "strih-pp=strih-pp")
     assert _main(serve) == 1

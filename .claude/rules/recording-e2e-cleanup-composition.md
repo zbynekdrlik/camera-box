@@ -46,11 +46,11 @@ actual byte delta rather than guessing a round number.
 
 A cancelled job gets SIGINT, then SIGKILL a few seconds later. cleanup() runs the StopRecord-first
 block, then the camera device restores (tens of seconds worst case), and only then the late calls
-such as `cg_chain_cleanup`. So a burn or other toggle that is turned OFF only there is still ON after
-a cancel. This matters most when the state PERSISTS: the cg OBS `genlock_burn` is saved in its scene
-collection and no sweep covers that box.
+such as a scene restore. So a burn or other toggle that is turned OFF only there is still ON after
+a cancel. This matters most when the state PERSISTS, like a `genlock_burn` saved
+in the scene collection of a box no sweep covers.
 
-The pattern (`cg_chain_cleanup_burns_first` in `scripts/lib/cg-chain-e2e.sh`):
+The pattern (its worked example, the `CG_CHAIN` profile, was removed with issue 1647):
 - one call line right after the StopRecord-first block;
 - ONE quick OFF per owed mutation, under a short per-call timeout;
 - each OFF is its OWN background job, so it never delays the device restores and one slow endpoint

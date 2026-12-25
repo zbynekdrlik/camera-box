@@ -22,6 +22,7 @@ SHADING_ASSET_RELAY_AMD64="bkshading-relay-linux-amd64"
 SHADING_ASSET_RELAY_ARM64="bkshading-relay-linux-arm64"
 SHADING_ASSET_SERVICE_LINUX="bkshading-service-linux-amd64.tar.gz"
 SHADING_ASSET_SERVICE_WINDOWS="bkshading-service-windows-amd64.exe"
+SHADING_ASSET_PICTURE_LINUX="bkshading-picture-linux-amd64.tar.gz"   # issue 1660, from v0.2.55 on
 
 # issue 1452 (shading#6, owner 9.11.2026): the relay pin is chosen PER BOX. A v0.2.x relay drives the
 # camera over its REST API with no gphoto2 fallback, so it may go only on a box whose camera serves REST.
@@ -145,6 +146,7 @@ _shading_asset_key() {
     "$SHADING_ASSET_RELAY_ARM64") printf '%s\n' SHADING_RELAY_LINUX_ARM64_SHA256 ;;
     "$SHADING_ASSET_SERVICE_LINUX") printf '%s\n' SHADING_SERVICE_LINUX_AMD64_SHA256 ;;
     "$SHADING_ASSET_SERVICE_WINDOWS") printf '%s\n' SHADING_SERVICE_WINDOWS_AMD64_SHA256 ;;
+    "$SHADING_ASSET_PICTURE_LINUX") printf '%s\n' SHADING_PICTURE_LINUX_AMD64_SHA256 ;;
     *) echo "shading-release: unknown asset '${1:-}'" >&2; return 1 ;;
   esac
 }

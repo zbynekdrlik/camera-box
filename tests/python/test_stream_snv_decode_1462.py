@@ -356,7 +356,7 @@ def test_the_8_8b_banner_names_the_transport_the_box_really_takes(tmp_path):
 def test_the_linux_pull_back_note_replaces_the_mcp_download_text():
     s = _e2e()
     a = s.index("run_stream_extract\n  fi\n")
-    region = s[a:s.index("cg_chain_onbox_extract_launch", a)]
+    region = s[a:s.index("# #462 (EPIC #466): extract the IMAG partial ON imag-nb", a)]
     assert 'if [ "$(stream_box_platform "$STREAM")" = "linux" ]; then' in region, region
     assert 'stream_lx_partial_pullback_note "$STREAM_PARTIAL" "$STREAM_PIXELS"' in region, region
     assert region.index("stream_lx_partial_pullback_note") < region.index("win-stream-snv FileDownload")
@@ -407,7 +407,7 @@ def test_run_stream_extract_really_decodes_on_the_linux_stream_box(tmp_path):
         + 'VERDICT_BIN="%s" OUTDIR="%s" STREAM_HOST_PATH="%s" RUN_ID=7\n' % (rig["verdict"], out, rec)
         + 'STREAM_LX_REMOTE_OUT_DIR="%s" STREAM_LX_REMOTE_BIN="%s"\n' % (rig["remote_out"], rig["remote_bin"])
         + 'STREAM_CAPTURE_FPS=30 STRIH_CAPTURE_FPS=30 BURN_CAM1_RUN_ID=1 BURN_STRIH_RUN_ID=2 BURN_STREAM_RUN_ID=3\n'
-        + '_av_marker_args="--av-marker-log %s" _switch_schedule_args="" CG_CHAIN_BURN_FLAG="" CG=""\n' % marker
+        + '_av_marker_args="--av-marker-log %s" _switch_schedule_args="" CG=""\n' % marker
         + fn + "\nrun_stream_extract\necho EXTRACT-DONE\n"
     )
     drv = tmp_path / "extract-driver.sh"

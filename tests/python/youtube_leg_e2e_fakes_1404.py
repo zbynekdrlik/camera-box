@@ -32,7 +32,7 @@ with open(os.path.join(d, "calls.log"), "a") as f:
 marker = os.environ.get("YOUTUBE_LEG_MARKER")
 if kind == "obs" and marker and os.path.exists(marker):
     open(os.path.join(d, "marker-at-" + argv[-1] + ".json"), "w").write(open(marker).read())
-sub = {{"session": lambda a: next((x for x in a if x in ("start", "status", "stop", "wait-ready", "wait-done")), "?"),
+sub = {{"session": lambda a: next((x for x in a if x in ("start", "status", "stop", "wait-ready", "wait-done", "fault")), "?"),
         "obs": lambda a: a[-1],
         "guard": lambda a: "guard",
         "tap": lambda a: next((x for x in a if x in ("start", "stop", "purge")), "?"),
@@ -152,6 +152,7 @@ class Fakes:
         # issue 1551: the stage holds a live broadcast for a pre-roll before it returns; the fakes
         # take none unless a test sets one
         self.env["YOUTUBE_LEG_PREROLL_S"] = "0"
+        self.env["YOUTUBE_LEG_FAULTS"] = ""  # issue 1624: no ingest is cut unless a test asks for it
         for kind in ("session", "obs", "guard", "tap"):  # tap: issue 1387's restreamer-input capture
             exe = self.d / kind
             exe.write_text(FAKE.format(py=sys.executable, kind=kind, d=str(self.d)))
@@ -203,7 +204,7 @@ class Fakes:
         for c in self.calls():
             kind, argv = c[0], c[1:]
             if kind == "session":
-                out.append("session." + next(x for x in argv if x in ("start", "status", "stop", "wait-ready", "wait-done")))
+                out.append("session." + next(x for x in argv if x in ("start", "status", "stop", "wait-ready", "wait-done", "fault")))
             elif kind == "obs":
                 out.append("obs." + argv[-1])
             elif kind == "tap":

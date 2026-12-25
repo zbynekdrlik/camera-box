@@ -17,7 +17,7 @@
 //! before repointing symlinks (never deletes it), and rolls a camera back automatically on any
 //! verification failure.
 //!
-//! Same PURE-PLANNER model as tests/rig_mode.rs / tests/av_stack_update.rs: these tests source
+//! Same PURE-PLANNER model as tests/rig_mode.rs: these tests source
 //! the REAL script (its `BASH_SOURCE != $0` guard skips the network/ssh-mutating main flow) and
 //! exercise its pure functions — version parsing, version ordering, canary selection, and the
 //! exact remote command text — directly. NO test here ever ssh's a real camera.

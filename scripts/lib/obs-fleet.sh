@@ -106,7 +106,8 @@
 #   * bundle-state defers a fully-unreachable box to #1001 already (no page/restart against a dark
 #     box), so it is traveling-safe without an is_home gate.
 #
-# home-check PORT (#1296): the ticket's example home-check was "resolves + :8898/status answers".
+# home-check PORT, since issue 1647 a per-box fact (obs_fleet_home_port): resolume-snv has no OBS any
+# more and is home by :8898. The history below holds for a box WITH an OBS (#1296): the ticket's example home-check was "resolves + :8898/status answers".
 # RESOLUME-SNV DOES run dantesync (1.8.54, :8898 answers whenever the box is up -- supervisor read-back
 # 2026-09-12; the older harness_network_reach_watchdog_811.rs "no dantesync" premise predates the
 # issue-811 deploy), but :8898 alone would read "home" with the cg OBS DOWN -- and every watchdog that
@@ -165,6 +166,41 @@ strih-pp|strih-pp.remote.lan|linux-genlock|traveling
 stream-pp|stream-pp.remote.lan|linux-genlock|traveling
 resolume-pp|resolume-pp.remote.lan|windows-genlock|traveling
 grading-pp|10.76.8.62|windows-genlock|traveling}"
+
+# OBS_FLEET_NO_OBS -- issue 1647 (owner, 22.12.2026): the fleet boxes whose OBS is RETIRED while the PC
+# itself stays (resolume-snv: SongPlayer sends NDI from it on the fleet clock). Space-separated row
+# names. The ONE fact for three things: obs_fleet_boxes leaves such a box out of every facet that asks
+# an OBS (the facets of OBS_FLEET_PC_FACETS keep it), it is home by its clock service (:8898) instead of
+# the OBS-WebSocket, and the launch + deploy planners refuse it (obs_fleet_refuse_no_obs). An OBS that
+# comes back = its name leaves this line.
+OBS_FLEET_NO_OBS="${OBS_FLEET_NO_OBS-resolume-snv}"
+OBS_FLEET_PC_FACETS="network-reach ndi-sender win-baseline"
+
+# obs_fleet_has_obs <name> -> rc 1 when NAME (or the row an old name addresses) is in OBS_FLEET_NO_OBS,
+# rc 0 for every other name. Pure.
+obs_fleet_has_obs() {
+  local want w IFS=$' \t\n'
+  want="$(obs_fleet_canonical_name "${1:-}")"
+  for w in $OBS_FLEET_NO_OBS; do
+    [ "$w" = "$want" ] && return 1
+  done
+  return 0
+}
+
+# obs_fleet_refuse_no_obs <name> <tool> -> rc 0 (silent) when NAME runs an OBS; rc 1 + one named stderr
+# line when its OBS is retired: a tool that starts, restarts or deploys an OBS calls it first.
+obs_fleet_refuse_no_obs() {
+  obs_fleet_has_obs "${1:-}" && return 0
+  echo "ERROR: ${2:-this tool}: $(obs_fleet_canonical_name "$1") has no OBS -- it is retired (issue 1647, OBS_FLEET_NO_OBS in scripts/lib/obs-fleet.sh); nothing is started or deployed there" >&2
+  return 1
+}
+
+# obs_fleet_home_port <name> -> the TCP port whose answer means NAME is home: OBS_FLEET_HOME_PORT when
+# set, else the clock service (8898) for a box without an OBS, else the OBS-WebSocket (4455).
+obs_fleet_home_port() {
+  if [ -n "${OBS_FLEET_HOME_PORT:-}" ]; then printf '%s' "$OBS_FLEET_HOME_PORT"; return 0; fi
+  if obs_fleet_has_obs "${1:-}"; then printf '4455'; else printf '8898'; fi
+}
 
 # OBS_FLEET_ALIASES -- issue 1414 (box names carry the venue): the names the SNV rows had before the
 # rename, as space-separated OLD=NEW pairs. The ONE alias table of the repo (the python twin
@@ -319,6 +355,11 @@ obs_fleet_boxes() {
     # per-consumer edit, and re-adding it next year is a one-word flip of its home-check to `always`.
     check="$(obs_fleet_home_check "$m")" || check=""
     [ "$check" = "retired" ] && continue
+    # issue 1647: a box whose OBS is retired stays only in the facets that watch the PC itself.
+    case " $OBS_FLEET_PC_FACETS " in
+      *" $facet "*) ;;
+      *) obs_fleet_has_obs "$m" || continue ;;
+    esac
     out="${out:+$out }${m}|${host}"
   done
   printf '%s' "$out"
@@ -564,7 +605,7 @@ obs_fleet_identity_check() {
 # obs_fleet_is_home <name> -> returns 0 iff NAME is currently "home" (reachable + serving), 1 if away
 # or unknown. A `home-check=always` box is unconditionally home; a `retired` box (issue 1316) is
 # NEVER home. A `traveling` box is home iff it
-# resolves AND its OBS-WS (OBS_FLEET_HOME_PORT, default 4455) answers. TEST/OPS OVERRIDE: when
+# resolves AND its obs_fleet_home_port (the OBS-WS, or the clock service of a box without an OBS) answers. TEST/OPS OVERRIDE: when
 # OBS_FLEET_HOME is set (space-separated names) it is authoritative -- NAME is home iff it is a word
 # in that list -- so a test (or a supervisor forcing a known state) never depends on live I/O. An
 # unknown name returns 1 (fail-closed: an untracked box is never treated as home).
@@ -587,7 +628,7 @@ obs_fleet_is_home() {
       host="$(obs_fleet_host "$name")" || return 1
       ip="$(obs_fleet_resolve_host "$host")"
       [ -n "$ip" ] || return 1
-      [ "$(obs_fleet_status_probe "$host" "${OBS_FLEET_HOME_PORT:-4455}")" = 1 ] && return 0
+      [ "$(obs_fleet_status_probe "$host" "$(obs_fleet_home_port "$name")")" = 1 ] && return 0
       return 1
       ;;
     *) return 1 ;;

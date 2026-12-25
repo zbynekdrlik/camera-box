@@ -1,6 +1,5 @@
 ---
 paths:
-  - "vendor/obs-studio/libobs/obs-genlock-fifo-relabel.h"
   - "tests/genlock_fifo_relabel_parity_1372.rs"
 ---
 

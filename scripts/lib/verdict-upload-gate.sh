@@ -1,14 +1,12 @@
 #!/usr/bin/env bash
 # airuleset:script-ok source-only lib (defines one pure function, no top-level statements) — the
 # sibling scripts/lib/*.sh convention of NOT setting `set -euo pipefail` here: sourcing runs in the
-# CALLER's shell, and every caller (recording-verdict-on-imag.sh / -on-strih-snv.sh /
-# -on-resolume.sh) already sets it itself.
+# CALLER's shell, and every caller (recording-verdict-on-imag.sh / -on-strih-snv.sh) already sets it itself.
 #
 # scripts/lib/verdict-upload-gate.sh — the ONE issue-1118 sha256 VERSION GATE for deploying the
 # recording-verdict binary to a box before its on-box `--extract-partial` decode. Before issue 1302
 # this decision lived as two identical copies (onimag_upload_decision / onstrihlx_upload_decision);
-# both now delegate here, and the Windows RESOLUME-SNV extract (recording-verdict-on-resolume.sh)
-# uses it too, so the three boxes can never drift apart on WHEN a stale binary is replaced.
+# both now delegate here, so the boxes can never drift apart on WHEN a stale binary is replaced.
 #
 # WHY a version gate at all (issue 1118): an already-present binary whose sha256 DIFFERS from the
 # local one must be re-uploaded — a schema bump (e.g. RecordingPartial v3->v4) leaves a stale

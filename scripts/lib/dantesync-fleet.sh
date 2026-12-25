@@ -144,14 +144,15 @@ DSYNC_GRADED_NODES="${DSYNC_GRADED_NODES-alex-nb}"
 DSYNC_FLEET_HANDED_OVER="${DSYNC_FLEET_HANDED_OVER-iem-snv.lan companion-snv.lan resolume-pp.remote.lan 10.77.7.32 10.77.7.30}"
 
 # The audio-VLAN PTP grandmaster: an Audinate device, locked to the same clock as the video
-# grandmaster video-clock.lan (#1367 comment 5832526338). The leader is the Yamaha AIC128-D primary
-# (MAC 00:1d:c1:08:02:14/15): 10.77.7.104 by DHCP from 25.9.2026 ~21:07, its static 10.77.7.10 since
-# 10.12.2026 (dcontroller#224, camera-box issue 1584); the earlier leader 10.77.7.106 (00:1d:c1:1a:44:30) is
-# unreachable. A 20-min FOH VBAN capture on 26.9. put the audio Dante rate within 0.06 ppm of the
+# grandmaster video-clock.lan (#1367 comment 5832526338). The leader is stage-rack-snv, always on, since
+# 23.12.2026 (dcontroller#334); before it the Yamaha AIC128-D in the FOH PC (10.77.7.10), which stays the
+# STANDBY: it leads when stage-rack-snv is off, and it still leads the cameras' LAN as video-clock.lan, on the
+# same clock. An audio node accepts both (dantesync_fleet_role_gm_accept). A 20-min FOH VBAN capture on 26.9. put the audio Dante rate within 0.06 ppm of the
 # video clock. There is no DNS name for it yet, so it is an address here -- the ONE place it is
 # written; the canonical audio config's gm_allowlist and the clock watchdog's audio grading both read
 # it from this variable.
-DANTESYNC_AUDIO_GM_HOST="${DANTESYNC_AUDIO_GM_HOST:-10.77.7.10}"
+DANTESYNC_AUDIO_GM_HOST="${DANTESYNC_AUDIO_GM_HOST:-10.77.7.16}"
+DANTESYNC_AUDIO_GM_STANDBY="${DANTESYNC_AUDIO_GM_STANDBY-10.77.7.10}"
 
 # The strih box fact files (scripts/strih-boxes/<box>.env, issue 1361) -- a venue role's grandmaster
 # is read from the ONE file whose STRIH_VENUE is that venue and whose STRIH_DANTESYNC_ROLE is `server`
@@ -726,6 +727,17 @@ dantesync_fleet_role_gm_host() {
       return 1
       ;;
   esac
+}
+
+# dantesync_fleet_role_gm_accept <role> -> every grandmaster a node of ROLE may lock to, blank-separated, the
+# leader first: its gm_allowlist, and what the clock watchdog takes as right. Only the audio role has a standby.
+dantesync_fleet_role_gm_accept() {
+  local host
+  host="$(dantesync_fleet_role_gm_host "${1:-}")" || return 1
+  if [ "${1:-}" = audio ] && [ -n "$DANTESYNC_AUDIO_GM_STANDBY" ] && [ "$DANTESYNC_AUDIO_GM_STANDBY" != "$host" ]; then
+    host="$host $DANTESYNC_AUDIO_GM_STANDBY"
+  fi
+  printf '%s\n' "$host"
 }
 
 # dantesync_fleet_role_gm_ip <role> -> that grandmaster's IPv4 (stdout, rc 0), or rc 1 when it does

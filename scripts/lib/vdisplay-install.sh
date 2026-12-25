@@ -56,6 +56,8 @@ if ! declare -F ndi_runtime_install_cmds >/dev/null; then
 fi
 
 VDISPLAY_PIN_FILE="scripts/vdisplay-release.pin"
+# vdisplay's unit reads /etc/ndi. All three forbidden leaves the SDK one base TCP connection (vstack issue 51).
+VDISPLAY_NDI_JSON='{"ndi":{"rudp":{"recv":{"enable":false}},"tcp":{"recv":{"enable":false}},"unicast":{"recv":{"enable":false}}}}'
 VDISPLAY_SCREENS_FILE="scripts/vdisplay-screens.txt"
 VDISPLAY_RELEASE_URL_DEFAULT="https://github.com/zbynekdrlik/vstack/releases/download"
 VDISPLAY_ASSET="vdisplay-x86_64-linux"
@@ -220,7 +222,9 @@ vdisplay_json_str() {
 # vdisplay or dcontroller of the same config leaves the file byte-equal. PCM = the sound of the FIRST port named
 # (the others are off), or `off` = no sound at all (audio.source off, the pcm at vdisplay's default). CPUS =
 # `0,1` or empty (null = the unit's cores); BANDWIDTH = full | preview. Every other field is vdisplay's default
-# (the test pins them to the tag's default functions). `audio.dante_channel` is retired since v0.1.46.
+# (the test pins them to the tag's default functions), but the sound's delay and gain a plain media box already has
+# stay, so do a wall's reserve, the library that receives and the wait after a loss of the source (_vd_latency_ms,
+# _vd_gain_db, _vd_wall_ms, _vd_library, _vd_return_s: set there over vdisplay's API). `audio.dante_channel` is retired since v0.1.46.
 vdisplay_config_json() {
   local ports="${1-}" src="${2-}" pcm="${3-}" card="${4-}" cpus="${5-}" bw="${6:-full}" cpus_json c sep="" source p
   if [ -z "$cpus" ]; then
@@ -235,11 +239,11 @@ vdisplay_config_json() {
     source="ndi" p="$pcm"
     if [ "$pcm" = off ] || [ "$c" != "${ports%%,*}" ]; then source="off" p="default"; fi
     printf '%s    %s: {\n      "enabled": true,\n' "$sep" "$(vdisplay_json_str "$c")"
-    printf '      "video": {\n        "ndi_source": %s,\n        "bandwidth": %s\n      },\n' \
-      "$(vdisplay_json_str "$src")" "$(vdisplay_json_str "$bw")"
+    printf '      "video": {\n        "ndi_source": %s,\n        "bandwidth": %s,\n        "library": "%s",\n        "wall_reserve_ms": %s,\n        "return_wait_s": %s\n      },\n' \
+      "$(vdisplay_json_str "$src")" "$(vdisplay_json_str "$bw")" "${_vd_library:-sdk}" "${_vd_wall_ms:-null}" "${_vd_return_s:-20}"
     printf '      "audio": {\n        "source": "%s",\n        "sync": "lowest_latency",\n' "$source"
-    printf '        "pcm": %s,\n        "latency_ms": 60,\n        "gain_db": 0.0,\n        "limiter_ceiling_dbfs": -1.0\n      },\n' \
-      "$(vdisplay_json_str "$p")"
+    printf '        "pcm": %s,\n        "latency_ms": %s,\n        "gain_db": %s,\n        "limiter_ceiling_dbfs": -1.0\n      },\n' \
+      "$(vdisplay_json_str "$p")" "${_vd_latency_ms:-60}" "${_vd_gain_db:-0.0}"
     printf '      "output": {\n        "card": %s,\n        "mode": "auto"\n      }\n    }' "$(vdisplay_json_str "$card")"
     sep=$',\n'
   done < <(printf '%s\n' "${ports//,/$'\n'}" | LC_ALL=C sort)
@@ -422,7 +426,7 @@ PROG
     _vd_conn "$conn" _vd_src "$src" _vd_audio "$audio" _vd_cpus "$cpus" _vd_bw "$bw" \
     _vd_packages "$VDISPLAY_PACKAGES" _vd_execstart "$VDISPLAY_EXECSTART" _vd_bin_rel "$VDISPLAY_BIN" \
     _vd_unit_rel "$VDISPLAY_UNIT_PATH" _vd_cfg_rel "$VDISPLAY_CONFIG" _vd_ndi_rel "$VDISPLAY_NDI_DIR" \
-    NDI_VERSION_PIN "$NDI_VERSION_PIN" _vd_ndi_peers "$*"
+    NDI_VERSION_PIN "$NDI_VERSION_PIN" _vd_ndi_peers "$*" _vd_ndi_json "$VDISPLAY_NDI_JSON"
   declare -f ro_root_mount_mode ndi_runtime_version_matches_pin vdisplay_cpus_list vdisplay_json_str \
     vdisplay_config_json vdisplay_edid_vendor vdisplay_eld_vendor vdisplay_amixer_bytes vdisplay_hdmi_dev \
     vdisplay_pick_pcm _vd_pcm_listed _vd_pcm_auto
@@ -608,6 +612,22 @@ fi
 
 # --- 7. the config: ONE screen, written only when it differs ---
 _vd_cfg="$_vd_root$_vd_cfg_rel"
+_vd_latency_ms=60 _vd_gain_db=0.0 _vd_wall_ms=null _vd_library=sdk _vd_return_s=20
+if [ -f "$_vd_cfg" ]; then
+  _vd_got="$(sed -nE 's/^ *"latency_ms": ([1-9][0-9]{0,3}),?$/\1/p' "$_vd_cfg")" || fail "$_vd_cfg_rel cannot be read on $_vd_box"
+  if [ -n "$_vd_got" ]; then _vd_latency_ms="${_vd_got%%$'\n'*}"; fi
+  _vd_got="$(sed -nE 's/^ *"gain_db": (-?[0-9]{1,2}\.[0-9]{1,3}),?$/\1/p' "$_vd_cfg")" || fail "$_vd_cfg_rel cannot be read on $_vd_box"
+  if [ -n "$_vd_got" ]; then _vd_gain_db="${_vd_got%%$'\n'*}"; fi
+  _vd_got="$(sed -nE 's/^ *"wall_reserve_ms": ([1-9][0-9]{0,2}),?$/\1/p' "$_vd_cfg")" || fail "$_vd_cfg_rel cannot be read on $_vd_box"
+  if [ -n "$_vd_got" ]; then _vd_wall_ms="${_vd_got%%$'\n'*}"; fi
+  _vd_got="$(sed -nE 's/^ *"library": "(sdk|nstack)",?$/\1/p' "$_vd_cfg")" || fail "$_vd_cfg_rel cannot be read on $_vd_box"
+  if [ -n "$_vd_got" ]; then _vd_library="${_vd_got%%$'\n'*}"; fi
+  _vd_got="$(sed -nE 's/^ *"return_wait_s": (null|[1-9]|[1-5][0-9]|60),?$/\1/p' "$_vd_cfg")" || fail "$_vd_cfg_rel cannot be read on $_vd_box"
+  if [ -n "$_vd_got" ]; then _vd_return_s="${_vd_got%%$'\n'*}"; fi
+  if [ "$_vd_latency_ms $_vd_gain_db $_vd_wall_ms $_vd_library $_vd_return_s" != "60 0.0 null sdk 20" ]; then
+    echo "NOTE: latency_ms $_vd_latency_ms, gain_db $_vd_gain_db, wall_reserve_ms $_vd_wall_ms, library $_vd_library, return_wait_s $_vd_return_s are set on the box; they stay"
+  fi
+fi
 vdisplay_config_json "$_vd_conn" "$_vd_src" "$_vd_pcm" "$_vd_card" "$_vd_cpus" "$_vd_bw" >"$_vd_tmp/vdisplay.json"
 if cmp -s "$_vd_tmp/vdisplay.json" "$_vd_cfg"; then
   echo "CHECK config: $_vd_cfg_rel unchanged"
@@ -627,9 +647,24 @@ if ! systemctl is-enabled --quiet vdisplay.service 2>/dev/null; then
   systemctl enable vdisplay.service || fail "systemctl enable vdisplay.service failed on $_vd_box"
   _vd_changed="$_vd_changed enabled"
 fi
+
+# --- 9. NDI over one TCP connection: over UDP a new receiver cost strih-snv frames of the same source (issue 1553) ---
+_vd_ndicfg="$_vd_root/etc/ndi/ndi-config.v1.json"
+printf '%s\n' "$_vd_ndi_json" >"$_vd_tmp/ndi-config.v1.json"
+if cmp -s "$_vd_tmp/ndi-config.v1.json" "$_vd_ndicfg"; then
+  echo "CHECK ndi-config: one TCP connection, unchanged"
+else
+  echo "STEP ndi-config: /etc/ndi/ndi-config.v1.json (one TCP connection)"
+  if [ -f "$_vd_ndicfg" ]; then echo "  it replaces:"; sed 's/^/  /' "$_vd_ndicfg"; fi
+  rw_open
+  mkdir -p "${_vd_ndicfg%/*}"
+  install -m 0644 "$_vd_tmp/ndi-config.v1.json" "$_vd_ndicfg.new" || fail "writing /etc/ndi/ndi-config.v1.json failed on $_vd_box"
+  mv -f "$_vd_ndicfg.new" "$_vd_ndicfg" || fail "writing /etc/ndi/ndi-config.v1.json failed on $_vd_box"
+  _vd_changed="$_vd_changed ndi-config"
+fi
 rw_close
 case " $_vd_changed " in
-  *" binary "* | *" unit "* | *" config "* | *" ndi-runtime "*)
+  *" binary "* | *" unit "* | *" config "* | *" ndi-runtime "* | *" ndi-config "*)
     echo "STEP service: restart vdisplay.service"
     RW_STOPPED=""
     systemctl restart vdisplay.service || fail "systemctl restart vdisplay.service failed on $_vd_box"

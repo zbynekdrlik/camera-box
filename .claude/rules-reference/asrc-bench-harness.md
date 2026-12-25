@@ -270,7 +270,7 @@ live `mbc` mix buffer (issue 1325). Both are fixed in `obs-source.c asrc_process
   of the true source-vs-mixer residual (~−5 ppm). `asrc-residual-floor.md` carries the reading change.
   Since issue 1372 the Windows mixer clock (`os_gettime_ns()`) itself runs at the
   dantesync-disciplined rate, so the residual reads about −f_phase again. The rule stands: the servo
-  measures against the MIXER's clock (`windows-disciplined-media-clock.md`).
+  measures against the MIXER's clock (`obs:.claude/rules/windows-media-clock.md` (obs issue 196)).
 
 - **Sign.** The compensator's convention (`applied<0` = slow source = STRETCH) is the RECIPROCAL of
   the swresample-native wrapper (`audio_resampler_set_compensation_ppm` → `sample_delta =
@@ -340,7 +340,7 @@ and drifts it monotonically (~3 ms/h, 105→68 over 12.5 h) toward an eventual u
 - **C↔Rust parity is bit-identical** — proven by a standalone `cc` lift of asrc-compensator.c with a
   main running the SAME 12 h buffer sim as the Rust probe: both produce setpoint 99.652, mean 100.000,
   peak 1.789, integral −0.0773, last 98.885 (identical to the last decimal). Reuse that lift for any
-  future change to this pair (per `vendored-libobs-change-safety.md`).
+  future change to this pair (per `obs:.claude/rules/libobs-genlock.md` (obs issue 196)).
 
 ## #1335 follow-up — the LEVEL setpoint must FOLLOW a deliberate audio sync-offset change
 
@@ -564,7 +564,7 @@ law:
   update line are pinned in `asrc_setpoint_follows_sync_offset_1335`. No new pwsh gate (the change
   rides the existing genlock build; the existing `level=/target=/integral= (#1335)` substring is
   preserved intact). C<->Rust parity is a NUMERICAL contract; re-run a standalone lift for any future
-  change to this pair (per `vendored-libobs-change-safety.md`).
+  change to this pair (per `obs:.claude/rules/libobs-genlock.md` (obs issue 196)).
 
 ## Issue 1425 E2 slice 3 (design 6220191978) — the setpoint is the depth at lock; no absolute target, no fallback
 
@@ -795,7 +795,7 @@ re-booked a phantom jump against that stale error: `place_jumps` 0 → 180 → 4
   `|owed − jump|` would pass the cap. The ingest then PLACES that packet (one counted placement)
   instead of appending it and booking only part of it. It runs only outside a skew hold.
 - **The two-clock benches** (the wall step, the relabel, the pending relabel and its slices) moved to
-  `asrc-timecode-step-bench.md`.
+  `obs:.claude/rules/libobs-genlock.md` (obs issue 196).
 - **Parity** (`tests/asrc_compensator_parity_1367.rs`): `tcs` = the skew, the placement, the
   backstop probes (also on a LOCKED arrival-mode servo). `tcw` = 5 s of skew, the placement, then
   8 s of a 15 ms error that must NOT arm the restore, which proves the sustained count restarts at

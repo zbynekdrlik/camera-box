@@ -79,8 +79,10 @@ fn run_sourced_status(path: &PathBuf, body: &str) -> (i32, String, String) {
 
 /// Run the fleet script as a subprocess; return (exit_code, stdout, stderr).
 fn run_script(args: &[&str]) -> (i32, String, String) {
+    // issue 1647: resolume-snv's own OBS is retired; the tests drive the Windows path of a box with one
     let out = Command::new(script())
         .args(args)
+        .env("OBS_FLEET_NO_OBS", "")
         .current_dir(manifest_dir())
         .output()
         .expect("failed to run deploy-genlock-fleet.sh");
@@ -93,7 +95,9 @@ fn run_script(args: &[&str]) -> (i32, String, String) {
 
 fn run_script_env(env: &[(&str, &str)], args: &[&str]) -> (i32, String, String) {
     let mut cmd = Command::new(script());
-    cmd.args(args).current_dir(manifest_dir());
+    cmd.args(args)
+        .env("OBS_FLEET_NO_OBS", "")
+        .current_dir(manifest_dir());
     for (k, v) in env {
         cmd.env(k, v);
     }

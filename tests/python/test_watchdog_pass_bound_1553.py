@@ -63,7 +63,7 @@ def _genlock_worst_case():
     roster = _bash('. "$1"; for p in $(obs_fleet_boxes genlock-lock); do b="${p%%|*}"; '
                    'echo "$b $(obs_fleet_home_check "$b")"; done', str(FLEET)).split("\n")
     rows = [r.split() for r in roster if r.strip()]
-    assert len(rows) >= 5, rows  # strih-snv stream-snv resolume-snv strih-pp stream-pp
+    assert len(rows) >= 4, rows  # strih-snv stream-snv strih-pp stream-pp (issue 1647: resolume-snv has no OBS)
     per_box = (_default(GENLOCK, "GENLOCK_LOCK_CURL_TIMEOUT") + _default(GENLOCK, "GENLOCK_LOCK_DECIDE_TIMEOUT")
                + _default(GENLOCK, "GENLOCK_LOCK_NOTIFY_TIMEOUT"))
     return sum(_home_cost(check) + per_box for _, check in rows)

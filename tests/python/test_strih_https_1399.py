@@ -28,6 +28,7 @@ openssl / curl / ss on PATH. No root, no rig, no network.
 """
 import os
 import re
+import shutil
 import stat
 import subprocess
 import sys
@@ -227,6 +228,12 @@ class Rig:
         for d in (self.bin, self.state, self.nginx / "sites-available", self.nginx / "sites-enabled",
                   self.le, self.state / "served", self.state / "http"):
             d.mkdir(parents=True, exist_ok=True)
+        # the real facts without the vswitcher site: the tests of the two older sites count rows and calls. The
+        # third site has its own tests (issue 1656).
+        self.boxes = tmp / "rig-boxes"
+        shutil.copytree(BOXES, self.boxes, dirs_exist_ok=True)
+        snv = self.boxes / "strih-snv.env"
+        snv.write_text(re.sub(r"^STRIH_VSWITCHER_HOST=.*$", "STRIH_VSWITCHER_HOST=none", snv.read_text(), flags=re.M))
         for name, body in FAKES.items():
             p = self.bin / name
             p.write_text(body)
@@ -236,7 +243,8 @@ class Rig:
         e = {k: v for k, v in os.environ.items() if k not in LEAKY}
         e.update(PATH="%s:%s" % (self.bin, os.environ["PATH"]), FAKE_STATE=str(self.state),
                  FAKE_LE=str(self.le), STRIH_HTTPS_NGINX_DIR=str(self.nginx),
-                 STRIH_HTTPS_LE_DIR=str(self.le), STRIH_HTTPS_INI_OWNER=self._me())
+                 STRIH_HTTPS_LE_DIR=str(self.le), STRIH_HTTPS_INI_OWNER=self._me(),
+                 STRIH_BOXES_DIR=str(self.boxes))
         e.update(extra)
         return e
 
@@ -324,7 +332,7 @@ def test_the_https_keys_close_the_fact_list():
     # issue 1462 the stream Development design.
     # issue 808 the shading relay overrides, issue 1425 the fixed OBS audio buffering, issue 1387 the
     # four JPEG XS link facts, issue 1466 the desktop session, issues 1510 + 1513 the four Dante latency / TX terms + issue 1425 the RX hand-off margin, issue 1502 the rig-NIC rename, issue 1425 the housekeeping CPUs.
-    assert r.stdout.split()[-32:] == ["STRIH_HTTPS_INTERKOM_HOSTS", "STRIH_HTTPS_SHADING_HOST", "STRIH_HDMI_OUTPUTS",
+    assert r.stdout.split()[-34:] == ["STRIH_HTTPS_INTERKOM_HOSTS", "STRIH_HTTPS_SHADING_HOST", "STRIH_HDMI_OUTPUTS",
                                       "STRIH_HTTPS_PUBLIC", "STRIH_STREAM_DEV_SCENE", "STRIH_BKSHADING_RELAYS",
                                       "STRIH_AUDIO_BUFFERING_MS", "STRIH_JXS_CAMERAS", "STRIH_JXS_CAMERA_PIN_MS",
                                       "STRIH_JXS_CAMERA_MAX_BPP",
@@ -335,7 +343,7 @@ def test_the_https_keys_close_the_fact_list():
                             "STRIH_RECORDINGS_KEEP", "STRIH_RECORDINGS_KEEP_TIMER",
                             "STRIH_JXS_PROGRAM_RESEND", "STRIH_JXS_CAMERA_RESEND",
                             "STRIH_JXS_SEND_NICE", "STRIH_JXS_SEND_SLICE_100US",
-                            "STRIH_JXS_CAMERA_SENDER_BIND", "STRIH_X_OPERATOR_OUTPUT"]  # issue 1424 the operator monitor; issues 1553 pacing, 1569 audio sync offset, 1565 recordings keep, 1553 program + camera resend, 1553 sender nice + slice, 1561 camera sender bind
+                            "STRIH_JXS_CAMERA_SENDER_BIND", "STRIH_X_OPERATOR_OUTPUT", "STRIH_VSWITCHER_HOST", "STRIH_VSWITCHER_DANTE_LABELS"]  # issue 1424 the operator monitor; issues 1553 pacing, 1569 audio sync offset, 1565 recordings keep, 1553 program + camera resend, 1553 sender nice + slice, 1561 camera sender bind
 
 
 def test_strih_snv_declares_the_three_interkom_names_and_shading():
@@ -410,6 +418,7 @@ def test_strih_snv_sites_carry_local_upstreams():
         ["interkom", "interkom-lx.newlevel.media", "interkom.newlevel.media interkom-snv.newlevel.media",
          "http://127.0.0.1:8790"],
         ["shading", "shading.newlevel.media", "", "http://127.0.0.1:8770"],
+        ["vswitcher", "vswitchersnv.newlevel.media", "", "http://127.0.0.1:8780"],
     ]
 
 
@@ -790,6 +799,25 @@ def test_the_interkom_upstream_row_grades_the_hub_state_only_1487(tmp_path):
     assert len(row) == 1 and row[0][0] == "OK" and "/api/state 200" in row[0][1], row
     row = [t for _, t in row]
     assert "janus" not in row[0].lower(), row
+
+
+@pytest.mark.parametrize("code,want", [("200", "OK"), ("502", "NOTE"), ("404", "FAIL"), ("000", "FAIL")])
+def test_vswitcher_is_the_third_site_and_may_be_off(tmp_path, code, want):
+    """issue 1656: installed and not started while OBS cuts, so nginx has nobody behind it (502)."""
+    rig = Rig(tmp_path)
+    _healthy(rig)
+    host = "vswitchersnv.newlevel.media"
+    rig.live_cert(host, [host])
+    rig.serve(host, [host])
+    rig.http(host, "/api/status", code)
+    r = _install(rig, STRIH_BOXES_DIR=str(BOXES))
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "also declares" not in r.stdout + r.stderr   # its own site is no hand-made duplicate
+    site = (rig.nginx / "sites-available" / "vswitcher").read_text()
+    assert _routes(site) == {"/": "http://127.0.0.1:8780"}
+    rows = _rows(rig, STRIH_BOXES_DIR=str(BOXES))
+    assert [st for st, t in rows if t.startswith("(https-upstream) vswitcher")] == [want], rows
+    assert [t for st, t in rows if st == "FAIL" and "(https-upstream) vswitcher" not in t] == [], rows
 
 
 def test_the_row_count_matches_the_declared_sites(tmp_path):

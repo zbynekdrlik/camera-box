@@ -1,16 +1,11 @@
 ---
 paths:
-  - "vendor/obs-studio/libobs/obs-audio.c"
-  - "vendor/obs-studio/libobs/media-io/audio-io.c"
   - "tests/genlock_audio_pairing_parity.rs"
-  - "tests/genlock_audio_timecode_placement_1367.rs"
   - "scripts/lib/genlock-forced-table-audit.sh"
   - "tests/genlock_forced_table_audit_1303.rs"
   - "tests/genlock_audio_step_hold_parity_1381.rs"
-  - "tests/genlock_audio_step_hold_wiring_1381.rs"
   - "tests/genlock_audio_pairing_lift/mod.rs"
   - "tests/genlock_audio_relabel_pending_parity_1381.rs"
-  - "tests/genlock_audio_stamp_basis_wiring_1425.rs"
   - "tests/genlock_audio_asrc_basis_parity_1425.rs"
   - "tests/asrc_compensator_stamp_parity_1425.rs"
 ---

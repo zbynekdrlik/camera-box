@@ -2,7 +2,7 @@
 """issue 1404 -- the CG arm of the stream program-audio guard: listen to the CG chain itself.
 
 WHY (the 3.11.2026 Content ID claim, "Praise - Elevation Worship" on the E2E VOD 138687756): a song
-played on the CG box (resolume-snv: Resolume Arena + SongPlayer + the cg OBS) reached the stream
+played on the CG box (resolume-snv: Resolume Arena + SongPlayer + the cg OBS of then) reached the stream
 program audio `mbc` 15-20 dB under the cam2 QPSK marker. The spectral share test
 (program_audio.classify) read 13.6-21.3 % outside the marker band -- inside the calibrated
 measurement range (up to 25.3 %) -- with the marker chain standing, so every window read
@@ -12,9 +12,9 @@ stream, so ANY CG audio above the silence bar is foreign.
 
 The one declaration of the CG sources: the CG box (`CG_BOX_DEFAULT`, env `PROGRAM_AUDIO_CG_BOX`, a
 fleet NAME of scripts/lib/obs-fleet.sh) and its NDI outputs (`CG_NDI_OUTPUTS`: the SongPlayer
-program sender `SP-program` and the cg OBS output `cg-obs`). The NDI machine name is the box's
+program sender `SP-program`; the cg OBS and its `cg-obs` are retired, issue 1647). The NDI machine name is the box's
 declared computer name (obs-fleet.sh `OBS_FLEET_IDENTITY`, read through scripts/obs_fleet_table.py),
-so a source is `<identity> (<output>)` = `RESOLUME-SNV (SP-program)` / `RESOLUME-SNV (cg-obs)`.
+so a source is `<identity> (<output>)` = `RESOLUME-SNV (SP-program)`.
 `PROGRAM_AUDIO_CG_SOURCES` (`|`-separated full NDI names) overrides the list for ops and tests.
 
 The decision (`overlay`, pure), applied to every window the sampler writes:
@@ -30,7 +30,7 @@ The decision (`overlay`, pure), applied to every window the sampler writes:
     the ncc and lag in the reason; UNDECIDED (not computable) stays FOREIGN with its why (fail closed);
     a reading with no correlation (no program ring: `CgArm.state()` without one) is the strict rule;
   * the CG box home (obs_fleet_is_home semantics: a traveling box is home only when its host
-    resolves AND its OBS-WS :4455 answers; not probed yet = home, fail closed) and a CG source with no
+    resolves AND its home port answers -- the clock service :8898, issue 1647; not probed yet = home, fail closed) and a CG source with no
     audio frame for CG_NO_AUDIO_S (5 s, the sampler's own no-audio timeout) -> UNKNOWN over a
     MEASUREMENT/SILENT window (the guard fails closed, exit 2): a CG source we cannot hear cannot be
     proven silent. A stream FOREIGN or UNKNOWN keeps its own verdict. AWAY, this rule is not graded
@@ -73,9 +73,9 @@ import program_audio_cg_corr as pcc  # noqa: E402
 CG_BOX_DEFAULT = "resolume-snv"
 CG_BOX_ENV = "PROGRAM_AUDIO_CG_BOX"
 CG_SOURCES_ENV = "PROGRAM_AUDIO_CG_SOURCES"
-# The CG box's NDI outputs that can carry its audio: the SongPlayer program sender and the cg OBS
-# program output (.claude/rules/cg-burn-node-role.md, resolume-cg-obs.md).
-CG_NDI_OUTPUTS = ("SP-program", "cg-obs")
+# The CG box's NDI output that can carry its audio: the SongPlayer program sender. The cg OBS output
+# `cg-obs` left with that OBS (issue 1647).
+CG_NDI_OUTPUTS = ("SP-program",)
 REASON_CG_AUDIO = "cg-audio"
 STATUS_NOT_IN_PROGRAM = "not-in-program"
 LEVEL_WINDOW_S = pa.WINDOW_S

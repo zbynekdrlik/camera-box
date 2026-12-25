@@ -16,6 +16,7 @@ venue is `visiting = true` and the panel lists it only once its relay registered
 event). A handheld override (`N=sbc-relay@...`) stays exactly as before.
 """
 import os
+import re
 import subprocess
 import tomllib
 from pathlib import Path
@@ -48,6 +49,9 @@ def _bash(body, boxes, *args):
                           cwd=str(REPO), timeout=60)
 
 
+AUTOFOCUS = re.search(r'^AUTOFOCUS_CAMERAS="([^"]+)"', (REPO / "scripts/autofocus-release.pin").read_text(), re.M)[1].split()
+
+
 def _expected(cams, addresses):
     """The venue cameras first (register-first, the literal relay as the fallback; a handheld override as it
     is), then every other camera as a visiting block; each keeps its cambox preview + grab fps (issue 1431)."""
@@ -60,6 +64,8 @@ def _expected(cams, addresses):
         else:
             block["address"] = address
         block.update({"ndi_preview": "CAM%d (usb)" % n, "grab_fps": 60})
+        if "cam%d" % n in AUTOFOCUS:   # shading issue 90
+            block["autofocus"] = "http://cam%d.lan:8797" % n
         want.append(block)
     for n in range(1, 8):
         if n not in cams:

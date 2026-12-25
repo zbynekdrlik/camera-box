@@ -143,24 +143,9 @@ because it carried no dantesync — this brings it under the fleet clock-discipl
   D=3). `--verdict-source` grades that ABSOLUTE head age and FAILs it by design. Verify the CG feed
   with `scripts/cg-chain-verify.sh` (`CG_CHAIN_STRIH_SRC=CG-obs`), which grades the excursion from D
   and counts re-latches (`.claude/rules/cg-chain-verify.md`).
-- **Dev1 fleet registration — the ONE declared OBS_FLEET list (#1296).** resolume is now a member of
-  `scripts/lib/obs-fleet.sh` (`OBS_FLEET`, class `windows-genlock`, host `resolume.lan`, home-check
-  `traveling`), from which all six dev1 watchdogs DERIVE their box rosters (`.claude/rules/obs-fleet-list.md`).
-  It is watched by **bundle-state** (`:8899` health + auto-restart) and **obs-liveness**
-  (`render_advanced`, polled only while home); surfaced REPORT-ONLY by **version-integrity-gate**
-  (`--win-state-report-only`, out of the `[0/8]` blocking set) and **rig-health-audit** (genlock-build
-  + bundle-state facets, rate-EXEMPT #787). It is NOT in audio-lag/av-step/vb-matrix (no mbc audio, no
-  VB-Matrix). The on-box `:8899` BundleStateServer install is a SUPERVISOR checklist in `targets.md`
-  (RESOLUME-SNV section).
-- **Reachability watchdog — REPORT-ONLY unless HOME (#811/#1296).** resolume is in the dev1-side
-  network-reach watchdog's `BOXES` roster (derived from `obs_fleet_boxes network-reach`), probed
-  (ping OR :4455) + logged + per-box state-tracked. By default it is REPORT-ONLY — **NEVER pages**
-  while away (the normal state for a traveling box, so a page would be noise) — and #1296 AUTO-PROMOTES
-  it to a paging node ONLY while `obs_fleet_is_home resolume` holds (it resolves AND its OBS-WS :4455
-  answers; NOT dantesync :8898 — resolume carries none). To force it permanently required regardless
-  of home-state, set `NETWORK_REACH_REPORT_ONLY_BOXES=""` (the explicit env override still wins). The
-  watchdog ships DISABLED — enable on dev1 with `systemctl --user enable --now
-  network-reach-alert-watchdog.timer`. (`.claude/rules/network-reach-watchdog.md` / `.claude/rules/obs-fleet-list.md`.)
+- **What watches it (issue 1647).** Its OBS is retired, so no OBS watchdog asks it. `scripts/lib/obs-fleet.sh`
+  keeps the row for the clock watchdog, network-reach, ndi-sender and win-baseline, and reads the box home
+  when dsync answers on `:8898`. While away it is report-only and never pages.
 - **Remote wake (#811).** resolume's WoL MACs are in `scripts/wol-targets.txt` as TWO rows —
   `resolume` (primary NIC) + `resolume-alt` (2nd NIC, same `.201`, different MAC). `scripts/wake-box.sh
   resolume` fires ONLY the primary row's MAC, so when the active NIC is unknown wake BOTH before a
@@ -333,8 +318,8 @@ it's mid-correction rather than genuinely stuck DEGRADED.
 ## The strih/stream `:8899` `BundleStateServer` scheduled task has NO restart-on-failure by default (found 2026-07-10)
 
 `version-integrity-gate` (drift-guard's live stack-state check) reads each Windows box's
-`http://<box>:8899/bundle-state.json`, served by the `BundleStateServer` Scheduled Task (`ONSTART`
-trigger, `run-bundle-state-server.ps1` — see `scripts/bundle-state-server.py`/
+`http://<box>:8899/bundle-state.json`, served by the `BundleStateServer` Scheduled Task (a LOGON
+trigger: it runs as the logged-in user, so a boot trigger never fires, resolume-snv 24.12.2026; `run-bundle-state-server.ps1` — see `scripts/bundle-state-server.py`/
 `bundle_state_gather.py`, #650). This task's default `Settings` ship with **`RestartCount=0`** — if
 the underlying `python.exe` process ever crashes/is killed, the task just sits `Ready` (not
 `Running`) FOREVER until the next reboot, and every subsequent `recording-e2e.sh` preflight reports
@@ -1163,15 +1148,10 @@ the sorted DISTINCT value set, never the raw delivery-order sequence.
 The `win-*`/`linux-*` MCP tools this session (and every session working this rig) uses are served
 by `remoteos-mcp` — its own repo (`~/devel/remoteos-mcp`, GitHub `zbynekdrlik/remoteos-mcp`), with
 its own CLAUDE.md, its own `.claude/skills/install` playbook, and its own versioning
-(`0.7.0.devN`). camera-box does NOT re-implement, re-pin, or UPGRADE this agent — upgrades always
-use the agent's own installer (below). The ONE exception is PROVISIONING a Linux box: since issue
-1361 `setup-imag.sh` step 23 and `setup-device.sh` STEP 17b call the shared
-`scripts/lib/remoteos-mcp.sh` (`setup-strih.sh` step 10 did too until issue 1479: on the four OBS boxes
-remoteos-mcp installs and upgrades its agent itself, owner 14.12.2026, zbynekdrlik/remoteos-mcp#174, and
-step 10 + verify-strih item 8 only read it), which pip-installs the project's own source (GitHub API tarball
-of ONE pinned commit, `remoteos_mcp_pinned_ref` = what strih-snv runs; bump it deliberately) with the
-project's own `constraints.txt` into a venv at `/opt/remoteos-mcp-venv`, so a freshly hardware'd box
-comes up with a working MCP surface. The dependency pins stay the project's own.
+(`0.7.0.devN`). camera-box never installs, pins or upgrades it: remoteos-mcp installs, keys and updates
+the agent on every box with its own daily updater (the OBS boxes since issue 1479, the camera and media
+boxes since 22.12.2026, issue 1599; zbynekdrlik/remoteos-mcp#174). A new box: ask remoteos-mcp to enroll
+it. camera-box only reads the live agent: setup-strih step 10, verify-strih item 8, verify-device `(ab)`.
 
 **How it runs on each box type** (all four rig Windows/Linux boxes, `--enable-all --port 8092`):
 - **Windows (strih/stream):** scheduled task `RemoteOSMCP` (`wscript.exe .remoteos-mcp\
@@ -1185,14 +1165,8 @@ comes up with a working MCP surface. The dependency pins stay the project's own.
   process serving the request — this is expected, not a failure; the upgrade completes
   server-side before the kill. Verify by simply calling `GetSystemInfo`/`Ping` again right after
   (fresh HTTP request, same host:port:auth_key) and `pip show remoteos-mcp`.
-- **Linux (strih-snv/imag-nb/cam1-4):** `systemd` unit `remoteos-mcp.service` running
-  `/opt/remoteos-mcp-venv/bin/python -m remoteos` with the key in the 0600
-  `/etc/remoteos-mcp/remoteos-mcp.env` (issue 1361; strih-snv ran this venv by hand first). Boxes
-  provisioned earlier still carry the upstream installer's system-pip install + a key in ExecStart
-  until their provisioner re-runs (it keeps the key). Upgrade = bump `remoteos_mcp_pinned_ref` (or
-  `REMOTEOS_MCP_REF=<sha>` for one run) and re-run the box's provisioner step: the new commit changes
-  the source id and triggers the pip; never a bare pip command. `REMOTEOS_MCP_AUTH_KEY` pins the key so dev1's `.mcp.json` keeps
-  matching a fresh box.
+- **Linux (OBS, camera and media boxes):** `systemd` unit `remoteos-mcp.service`; its layout and its
+  updates are remoteos-mcp's.
 
 **Rollback point for a specific old version:** find the exact commit via
 `git log --oneline -- pyproject.toml` in the remoteos-mcp checkout + `git show <sha>:pyproject.toml`

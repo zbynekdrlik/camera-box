@@ -228,13 +228,22 @@ def test_credentials_load_from_the_file_parsed_not_sourced(tmp_path):
 
 def test_role_grandmaster(tmp_path, monkeypatch):
     r = _bash(tmp_path, 'echo "V=$(dantesync_fleet_role_gm_host video)"; echo "A=$(dantesync_fleet_role_gm_ip audio)"')
-    assert "V=video-clock.lan" in r.stdout and "A=10.77.7.10" in r.stdout
+    assert "V=video-clock.lan" in r.stdout and "A=10.77.7.16\n" in r.stdout
     _with_env(monkeypatch)
     assert df.role_gm_host("video") == "video-clock.lan"
-    assert df.role_gm_host("audio") == "10.77.7.10"
+    assert df.role_gm_host("audio") == "10.77.7.16"
     assert df.role_gm_host("ntp-master") == "video-clock.lan"
     _with_env(monkeypatch, DANTESYNC_AUDIO_GM_HOST="10.77.7.99")
     assert df.role_gm_host("audio") == "10.77.7.99"
+
+
+def test_the_audio_nodes_accept_the_leader_and_the_card_that_led_before(tmp_path):
+    """23.12.2026: the leader moved from the FOH card to stage-rack-snv and resolume-snv + the moderators' box ran
+    free, because their list held one address. An audio node names both, a video node its one host."""
+    r = _bash(tmp_path, 'echo "A=[$(dantesync_fleet_role_gm_accept audio)]"; echo "V=[$(dantesync_fleet_role_gm_accept video)]"')
+    assert "A=[10.77.7.16 10.77.7.10]" in r.stdout and "V=[video-clock.lan]" in r.stdout, r.stdout + r.stderr
+    r = _bash(tmp_path, 'echo "A=[$(dantesync_fleet_role_gm_accept audio)]"', DANTESYNC_AUDIO_GM_STANDBY="")
+    assert "A=[10.77.7.16]" in r.stdout, r.stdout + r.stderr
 
 
 # ---------------------------------------------------------------------------------------------
@@ -251,7 +260,7 @@ def test_live_mbc_drift_is_named(monkeypatch):
     _with_env(monkeypatch)
     verdict, diffs = df.drift((_FIX / "mbc.json").read_bytes(), "audio")
     assert verdict == df.DRIFT
-    assert diffs == ['system.gm_allowlist: missing (canonical ["10.77.7.10"])']
+    assert diffs == ['system.gm_allowlist: missing (canonical ["10.77.7.16", "10.77.7.10"])']
 
 
 def test_live_fohabl_drift_names_the_missing_allowlist(monkeypatch):
@@ -260,7 +269,7 @@ def test_live_fohabl_drift_names_the_missing_allowlist(monkeypatch):
     _with_env(monkeypatch)
     verdict, diffs = df.drift((_FIX / "fohabl.json").read_bytes(), "audio")
     assert verdict == df.DRIFT
-    assert diffs == ['system.gm_allowlist: missing (canonical ["10.77.7.10"])']
+    assert diffs == ['system.gm_allowlist: missing (canonical ["10.77.7.16", "10.77.7.10"])']
 
 
 def test_a_byte_order_mark_is_drift_even_when_the_content_matches(monkeypatch):
@@ -346,7 +355,7 @@ def test_orchestrator_reports_the_live_audio_drift(tmp_path):
     # issue 1487: alex-nb is graded by dsync; an empty DSYNC_GRADED_NODES grades it here again, against the live
     # mbc capture. resolume-snv is an audio row too (dstack#633): pinned to its Dante card, it matches.
     dante = json.loads((_FIX / "stream-snv.json").read_text())
-    dante["system"].update({"gm_allowlist": ["10.77.7.10"], "interface": "Dante70"})
+    dante["system"].update({"gm_allowlist": ["10.77.7.16", "10.77.7.10"], "interface": "Dante70"})
     (tmp_path / "resolume.json").write_text(json.dumps(dante))
     stub = _fetch_stub(tmp_path, {"alex-nb": "mbc.json", "stream-snv": "stream-snv.json",
                                   "resolume-snv": tmp_path / "resolume.json", "strih-snv": "strih-snv.json"})

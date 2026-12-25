@@ -142,7 +142,9 @@ def test_a_windows_box_serves_none_of_them(monkeypatch, tmp_path):
     assert not {"genlock_audit_lines", "strih_obs_service", "dsync_version_output"} & set(body)
 
 
-def test_linux_box_facets_names_both_reads(monkeypatch):
+def test_linux_box_facets_names_every_read(monkeypatch):
+    monkeypatch.setattr(host, "lan_nic_state", lambda: "b rig0 3 1")   # issue 1553
     monkeypatch.setattr(host, "strih_obs_service_state", lambda: "failed")
     monkeypatch.setattr(host, "dsync_version_output", lambda: "")
-    assert bsg.linux_box_facets() == {"strih_obs_service": "failed", "dsync_version_output": ""}
+    assert bsg.linux_box_facets() == {"strih_obs_service": "failed", "dsync_version_output": "",
+                                       "lan_nic": "b rig0 3 1"}

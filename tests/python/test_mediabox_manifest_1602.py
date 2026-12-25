@@ -560,10 +560,9 @@ def test_the_besiedka_network_is_the_one_proven_by_its_reboot():
     assert r.returncode == 0, r.stderr
     assert json.loads(r.stdout) == {
         "mac": "88:ae:dd:06:d7:97", "lan": "10.77.9.27/23", "gateway": "10.77.8.1", "dns": "10.77.8.1",
-        "dante_vlan": 70, "dante": "10.77.7.27/24"}
+        "dante_vlan": None, "dante": None}
     ident = json.loads(run("--box", "mediabox-besiedka-snv", "--print", "machine").stdout)
-    assert ident["addresses"] == ["10.77.9.27", "10.77.7.27"]
-    assert (ident["dante"], ident["dante_address"]) == ("fixed", "10.77.7.27")
+    assert ident["addresses"] == ["10.77.9.27"] and ident["dante"] == "none"  # off since 18.12.2026, dstack#539
 
 
 def test_the_network_facts_load_with_and_without_a_dante_leg(tmp_path):
@@ -637,3 +636,15 @@ def test_every_camera_lists_its_tally_service(facts):
         tally = by_id["cambox-tally"]
         assert tally["units"] == ["cambox-tally.service"]
         assert tally["status_url"].endswith(":9247/api/status"), tally
+
+
+def test_every_camera_lists_its_shading_relay_1599(facts):
+    """setup-device installs bkshading-relay on every camera box and it always runs (owner 10.11.2026). The facts
+    of cam1-cam4 left it out, so their machine status hid a running service (read 23.12.2026)."""
+    services, boxes = facts
+    cams = [b for b in boxes if b.startswith("cam")]
+    assert len(cams) == 7, cams
+    for cam in cams:
+        by_id = {s["id"]: s for s in M.manifest(cam, services, boxes)["services"]}
+        assert "bkshading-relay" in by_id, cam
+        assert by_id["bkshading-relay"]["status_url"].endswith(":8771/api/status"), cam

@@ -60,6 +60,7 @@ if _HERE not in sys.path:
 
 import youtube_leg_host as ylh  # noqa: E402
 import youtube_leg_points as ylp  # noqa: E402
+import youtube_leg_tiles as ylt  # noqa: E402
 from youtube_leg_proc import install_cleanup, run_bounded  # noqa: E402
 
 SCHEMA = 1
@@ -426,8 +427,24 @@ def _alive(pid):
         return True
 
 
+def _run_fault(ctx, stage, ingest):
+    """Issue 1624: cut one live ingest once, on purpose. A failed cut is recorded, never retried."""
+    rc, d, _ = run_json(ctx.session + ["fault", "--id", stage.read().get("session_id") or "", "--ingest", ingest],
+                        STEP_TIMEOUT_S)
+    ok = rc == 0 and d.get("unix_ms") is not None
+    row = {"ingest": ingest, "ok": ok, "utc": d["unix_ms"] / 1000.0 if ok else time.time(),
+           "last_pushed_chunk_id": d.get("last_pushed_chunk_id"), "reason": None if ok else str(d.get("reason"))}
+    with stage.locked() as st:
+        st.setdefault("faults", []).append(row)
+        _note(st, f"the {ingest} YouTube ingest was cut on purpose" if ok else
+              f"the {ingest} YouTube ingest could NOT be cut: {row['reason']}")
+
+
 def do_watch(ctx, stage):
     a = ctx.a
+    plan = ylt.parse_plan(a.faults)
+    if plan:
+        _set(stage, faults_planned=[i for i, _ in plan])
     for _ in range(int(a.max_s / max(a.poll, 0.05)) + 1):
         st = stage.read()
         if st.get("phase") != "live":
@@ -450,6 +467,10 @@ def do_watch(ctx, stage):
                 with stage.locked() as st:
                     st.setdefault("record_start_utc", d["record_start_utc"])
                     _note(st, "the stream recording start read from OBS")
+        else:
+            ingest = ylt.due(plan, st.get("faults"), st["record_start_utc"], time.time())
+            if ingest:
+                _run_fault(ctx, stage, ingest)
         time.sleep(a.poll)
     return 0
 
@@ -493,7 +514,8 @@ def make_block(verdict, reasons, st, result=None, tool_exit=None, windows=None, 
             "vod_id": st.get("vod_id"), "publish_utc": st.get("publish_utc"),
             "unpublish_utc": st.get("unpublish_utc"), "record_start_utc": st.get("record_start_utc"),
             "tool_exit": tool_exit, "windows_measured": len(windows or []), "windows_dropped": dropped or [],
-            "windows": summarize(result or {}), "criteria": ((result or {}).get("criteria") or {}).get("status"),
+            "windows": summarize(result or {}),
+            "faults": (result or {}).get("faults") or [], "tiles_judged": len((result or {}).get("tiles") or []), "criteria": ((result or {}).get("criteria") or {}).get("status"),
             "measure_host": st.get("measure_host"), "early": st.get("prefetch"), "events": st.get("events", [])}
 
 
@@ -512,7 +534,7 @@ def fold(verdict_json, block):
     return True
 
 
-def _verdict_args(a, st, windows, host, rec, vod=None, out="verdict"):
+def _verdict_args(a, st, windows, host, rec, vod=None, out="verdict", tiles=()):
     """The verdict tool's arguments on the measurement host (its paths in the host's stage dir); `vod`
     + `out` judge another point (a file on the host) the same way (issue 1387)."""
     # one argv word (issue 1511): a YouTube id may start with '-', which argparse reads as an option after
@@ -522,6 +544,12 @@ def _verdict_args(a, st, windows, host, rec, vod=None, out="verdict"):
             "--probe-bin", host.path("in", "recording-verdict")]
     for w in window_args(windows):
         args += ["--windows", w]
+    for t in window_args(tiles):
+        args += ["--tiles", t]
+    if tiles:
+        for f in st.get("faults") or []:
+            if f.get("ok"):
+                args += ["--faults", f"{f['ingest']}:{f['utc']:.3f}"]
     if st.get("publish_utc") is not None:
         args += ["--publish", f"{st['publish_utc']:.3f}"]
     if st.get("unpublish_utc") is not None:
@@ -691,7 +719,7 @@ def _measure_on_host(ctx, stage, host, windows, dropped):
     host.put_inputs(a.markers, a.probe_bin)
     st = stage.read()
     t0 = time.monotonic()
-    rc, out = host.run_tool(_verdict_args(a, st, windows, host, host.path(name)), a.tool_timeout)
+    rc, out = host.run_tool(_verdict_args(a, st, windows, host, host.path(name), tiles=_tiles(a)), a.tool_timeout)
     stopped = stopped_reason("the YouTube-leg verdict tool", rc, time.monotonic() - t0, a.tool_timeout)
     print(out[-3000:], flush=True)
     if stopped:
@@ -704,10 +732,10 @@ def _measure_on_host(ctx, stage, host, windows, dropped):
         return "UNKNOWN", [stopped], None, None, windows, dropped
     got = host.fetch(os.path.join(a.dir, "verdict"))
     _set(stage, f"from {host.host}: {', '.join(got) or 'nothing'}", tool_ran=True)
-    return _read_result(a, rc, windows, dropped)
+    return _read_result(a, rc, windows, dropped, st)
 
 
-def _read_result(a, tool_exit, windows, dropped):
+def _read_result(a, tool_exit, windows, dropped, st):
     path = os.path.join(a.dir, "verdict", "youtube-leg-verdict.json")
     try:
         with open(path) as f:
@@ -721,14 +749,26 @@ def _read_result(a, tool_exit, windows, dropped):
         reasons = [f"the verdict tool said {overall!r} with exit {tool_exit}"]
     if dropped and verdict == "PASS":
         verdict = "UNKNOWN"  # a part of the recording was never judged on YouTube
+    unproven = ylt.plan_problems(st.get("faults_planned"), st.get("faults"))
+    if unproven:  # issue 1624: a run without its ingest deaths does not prove that YouTube survives one
+        reasons += unproven
+        verdict = "UNKNOWN" if verdict == "PASS" else verdict
     return verdict, reasons, result, tool_exit, windows, dropped
 
 
-def _windows(a, st):
-    schedule = []
+def _schedule(a):
     if a.schedule and os.path.isfile(a.schedule):
         with open(a.schedule) as f:
-            schedule = json.load(f)
+            return json.load(f)
+    return []
+
+
+def _tiles(a):
+    return ylt.tiles_from_schedule(_schedule(a))
+
+
+def _windows(a, st):
+    schedule = _schedule(a)
     if schedule:
         return windows_from_schedule(schedule)
     # no sweep: the one steady-state window inside the recording
@@ -997,6 +1037,7 @@ def main(argv=None):
     p.add_argument("--parent", type=int, required=True)
     p.add_argument("--poll", type=float, default=float(os.environ.get("YOUTUBE_LEG_WATCH_POLL_S", 10)))
     p.add_argument("--max-s", type=float, default=4 * 3600.0)
+    p.add_argument("--faults", default="", help="issue 1624: INGEST:SECONDS after the recording start, comma separated")
     p = sub.add_parser("prefetch")
     p.add_argument("--stream-path", required=True, help="the stream recording on the stream box (StopRecord)")
     p.add_argument("--decode-timeout", type=float, default=tool_timeout)

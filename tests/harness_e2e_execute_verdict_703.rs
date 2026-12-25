@@ -578,7 +578,9 @@ fn recording_e2e_execute_mode_runs_the_merge_and_propagates_its_exit_code() {
     // (one comment line + the `jxs_link_continuity_gate` call folding into $GATE) added ~235 bytes
     // between the merge call and the exit, same justified-growth pattern as above (measured
     // distance 12608 bytes; the issue-1404 YouTube gate had already brought it to 12373).
-    let window = &s[exec_merge_block..(exec_merge_block + 14000).min(s.len())];
+    // issue 1659: widened from 14000 to 15000 bytes -- the BLOCKING gate of cam2's quiet tones (one
+    // comment line + the `program_audio_tones_gate` call folding into $GATE) added ~290 bytes.
+    let window = &s[exec_merge_block..(exec_merge_block + 15000).min(s.len())];
     assert!(
         window.contains(r#"exit "$GATE""#),
         "#703: after running the real merge, the branch must `exit \"$GATE\"` (the merge's own \

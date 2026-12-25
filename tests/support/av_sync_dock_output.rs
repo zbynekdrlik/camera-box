@@ -26,7 +26,7 @@ pub fn is_output_file(name: &str) -> bool {
 
 /// The output's files, in byte order of the file name.
 pub fn files() -> Vec<PathBuf> {
-    let dir: PathBuf = [env!("CARGO_MANIFEST_DIR"), DIR].iter().collect();
+    let dir: PathBuf = crate::obs_src::path(DIR);
     let mut names: Vec<String> = std::fs::read_dir(&dir)
         .unwrap_or_else(|e| panic!("cannot list {}: {e}", dir.display()))
         .map(|e| e.unwrap_or_else(|e| panic!("cannot list {}: {e}", dir.display())))

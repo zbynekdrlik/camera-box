@@ -503,7 +503,7 @@ persisted state dedups). Times are Europe/Bratislava local.
 - **FIRST VERDICT** — once, the first time the 20-min window holds ≥ 3 confident clips:
   `📐 A/V overené HH:MM (vysielanie): <the one sentence, issue 1591>`.
 - **CHANGE** — each SEDÍ↔NESEDÍ flip after that, once; and a still wrong A/V once more after the
-  operator changed the delay (the new target, issue 1591).
+  operator changed the delay (the new target, issue 1591). A change nobody could measure for 20 min is said once (`zmenu oneskorenia … sa nedá overiť`), and the next verdict is then posted even if unchanged; unmeasurable songs without a change stay silent.
 - **END** — at session end, only when the session posted a verdict or ran at least one window
   (a few-minute blip before the real broadcast has none):
   `📐 A/V počas vysielania HH:MM–HH:MM: obraz a zvuk sedeli.` / `… zvuk meškal za obrazom o X ms.`

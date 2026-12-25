@@ -146,13 +146,8 @@ issue 858 — into setup-device.sh). Two adaptations are NOT optional copy-paste
   TOTAL_STEPS unchanged) so nothing renumbers. Place it in the rw window — after its natural
   predecessor and BEFORE STEP 18's ro-root flip (an installer that writes /usr+/etc fails on a ro
   root).
-- **Prefer ONE shared lib over a mirrored copy.** Since issue 1361 the remoteos-mcp step is a single
-  call on every box camera-box installs it on (`remoteos_mcp_install "$(remoteos_mcp_headless_user)"
-  headless enable-only` here -- the existing unit's account, else SUDO_USER on a fresh box, else root --
-  `... desktop restart` in setup-imag, all from `scripts/lib/remoteos-mcp.sh`; setup-strih stopped
-  installing it in issue 1479 -- remoteos-mcp owns the agent on the OBS boxes -- and only reads it with
-  `remoteos_mcp_owned_verdict`); the POLICY argument carries the box-class difference below instead of
-  two drifting step bodies.
+- **Prefer ONE shared lib over a mirrored copy.** A step that several setup scripts need is one call into
+  `scripts/lib/`, with the box-class difference below as an argument, never two drifting step bodies.
 - **Gate on `is-enabled`, not imag's `is-active`.** setup-device.sh is enable-only / defer-to-reboot
   (never live-start); assert the durable reboot-survival property with a LITERAL
   `is-enabled == enabled` compare (`--quiet`'s exit code passes for a `static` unit with no

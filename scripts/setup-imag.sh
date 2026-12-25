@@ -427,8 +427,6 @@ _RG_HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$_RG_HERE/lib/rig-grandmaster.sh"
 # shellcheck source=scripts/lib/ndi-runtime.sh
 . "$_RG_HERE/lib/ndi-runtime.sh"   # issue 1317: shared NDI 6.3.2 runtime install recipe (with setup-strih.sh)
-# shellcheck source=scripts/lib/remoteos-mcp.sh
-. "$_RG_HERE/lib/remoteos-mcp.sh"   # issue 1361: the ONE remoteos-mcp venv install (step 23; with setup-strih.sh + setup-device.sh)
 # shellcheck source=scripts/lib/bundle-state-files.sh
 . "$_RG_HERE/lib/bundle-state-files.sh"   # issue 1386: the ONE declared :8899 server file set (step 28; with setup-strih.sh)
 # shellcheck source=scripts/lib/drm-output-audio.sh
@@ -570,7 +568,7 @@ IMAG_ISOLATED_CPUS="$OBS_BOX_ISOLATED_CPUS"
 # issue 1357: rtprio stays OFF. The #484 grant served the render-tick SCHED_FIFO pin, which now lands only
 # on isolated nohz_full cores; obs_box_cpu_affinity above keeps kernel isolation off, so the grant served
 # nothing and its FIFO leaked to the NDI threads (issue comment 5793075833). Remove a leftover grant.
-obs_box_rtprio_off ; obs_box_swap || fail "issue 1428: the RAM-sized swapfile could not be provisioned (above)" ; obs_box_background_slice imag "$DESKTOP_USER" ; obs_box_coredump_bound || fail "issue 1441: the coredump bound could not be installed (above)"   # issue 1357 rtprio off; issue 1428 swap; issue 1387 background slice; issue 1441 coredump bound
+obs_box_rtprio_off ; obs_box_swap || fail "issue 1428: the RAM-sized swapfile could not be provisioned (above)" ; obs_box_background_slice imag "$DESKTOP_USER" ; obs_box_coredump_bound || fail "issue 1441: the coredump bound could not be installed (above)" ; obs_box_updater_gate || fail "issue 1553: the updater gate could not be installed (above)"   # issue 1357 rtprio off; issue 1428 swap; issue 1387 background slice; issue 1441 coredump bound
 
 # =============================================================================
 step 9 "NVIDIA dGPU driver (#500): nvidia-driver-595-open + PRIME nvidia-primary"
@@ -1572,21 +1570,8 @@ imag_fetch_repo_file() {  # imag_fetch_repo_file REPO_RELPATH DEST
 # for the i7-13620H replacement notebook.
 obs_box_power_envelope "${IMAG_PL1_W:-45}" imag_fetch_repo_file
 
-step 23 "RemoteOS MCP control-channel agent (#858): the venv install from the shared scripts/lib/remoteos-mcp.sh"
-# The linux-imag-nb MCP surface (:8092) is served by the SEPARATE zbynekdrlik/remoteos-mcp project
-# (ops skill #555). issue 1361: every box installs it through the ONE shared lib (setup-strih step 10,
-# setup-device STEP 17b): the project's own source + constraints.txt into /opt/remoteos-mcp-venv (the
-# shape strih-snv runs), never the upstream install-linux.sh, which pip-installs into the system python.
-#
-# Auth-key handling (security-boundary): the key is a full-shell-RCE bearer token bound to
-# 0.0.0.0:8092, so it NEVER lands in this repo or in the unit text. REMOTEOS_MCP_AUTH_KEY (the env-secret
-# convention, like CAM_PW/GH_TOKEN) pins it so dev1's gitignored .mcp.json keeps matching a freshly
-# hardware'd box; unset, the box's existing /etc/remoteos-mcp/config.json key is kept, and only a bare
-# box gets a fresh one (update dev1's .mcp.json linux-imag-nb entry then). It lands in 0600 files only.
-# The restart policy requires the service active + /health on :8092 before this step passes.
-remoteos_mcp_install "$DESKTOP_USER" desktop restart \
-    || fail "#858: remoteos-mcp agent install failed -- the linux-imag-nb MCP surface would be dead (see the remoteos-mcp line above)"
-echo "  #858: remoteos-mcp agent active on :8092 (linux-imag-nb MCP surface provisioned)"
+step 23 "RemoteOS MCP control-channel agent: not installed here (issue 1599), remoteos-mcp installs it"
+echo "  a new box: ask remoteos-mcp to enroll it (zbynekdrlik/remoteos-mcp#174)"
 
 # =============================================================================
 step 24 "imag OBS render watchdog (#764): install alarm-only watchdog + unit, LEFT DISABLED (issue 791)"

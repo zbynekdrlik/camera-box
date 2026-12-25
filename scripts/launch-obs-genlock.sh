@@ -598,6 +598,7 @@ main() {
   # issue 1474: the ONE class gate -- a linux-genlock box (strih-snv; stream-snv since issue 1462) is
   # restarted by its strih-obs.service user unit, never by a Windows program.
   obs_fleet_refuse_linux_target "$box" launch-obs-genlock.sh || exit 2
+  obs_fleet_refuse_no_obs "$box" launch-obs-genlock.sh || exit 2   # issue 1647
   if ! mcp="$(fleet_box_mcp "$box")" || ! box_ip="$(fleet_box_ip "$box")"; then
     echo "ERROR: --box must be a Windows genlock box: 'stream', 'resolume', 'resolume-pp' or 'grading-pp' (got '${box}')" >&2; usage >&2; exit 2
   fi

@@ -1,6 +1,8 @@
 ---
 paths:
   - "scripts/program_audio.py"
+  - "scripts/foreign_audio_trace.py"
+  - "scripts/stream_audio_inventory.py"
   - "scripts/program_audio_ndi.py"
   - "scripts/program_audio_sampler.py"
   - "scripts/program_audio_cg.py"
@@ -81,6 +83,13 @@ It prints one line: `program-audio verdict=<V> rms=<x> outside_band=<y>% age=<s>
 Consumers act on the exit code; the line is for logs and people.
 
 The full text of this rule is in `.claude/rules-reference/program-audio-guard.md`, which is not loaded automatically: before you change this area, grep that file for the topic, or take the line number from the index, and read that section there.
+
+
+## Where does a foreign sound come from (issue 1553)
+
+`python3 scripts/foreign_audio_trace.py` (read-only, ~12 s) names the hop: a stream OBS input besides `mbc`, the
+graphics PC, an open mbc channel (from fohmixer's proof), or the measurement channel itself. The E2E runs it
+by itself when it refuses the program. rc 0 = clean, 1 = a hop is named, 2 = a needed reading is missing.
 
 ## Index of the full text (line number: section)
 

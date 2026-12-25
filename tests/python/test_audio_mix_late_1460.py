@@ -27,6 +27,8 @@ import subprocess
 import sys
 
 import pytest
+
+import obs_src
 # issue 1584: stream-snv's address is read from its fact (the SNV renumber), never typed here.
 from snv_facts_1584 import STREAM_SNV  # noqa: E402
 
@@ -39,7 +41,7 @@ import audio_mixer_decision as amd  # noqa: E402
 import bundle_state_gather as bsg  # noqa: E402
 
 SEP = bsg.LOG_BOUNDED_READ_SEPARATOR
-OBS_AUDIO = _ROOT / "vendor/obs-studio/libobs/obs-audio.c"
+OBS_AUDIO = obs_src.path("vendor/obs-studio/libobs/obs-audio.c")
 
 
 def _c_format_mix():
@@ -346,7 +348,7 @@ def test_watchdog_sends_a_time_bucketed_key(tmp_path):
 # ---------------------------------------------------------------------------------------------
 def _reset(ts):
     """The audio reset block's `buffering type:` line, from the shipped obs.c format string."""
-    src = (_ROOT / "vendor/obs-studio/libobs/obs.c").read_text()
+    src = obs_src.path("vendor/obs-studio/libobs/obs.c").read_text()
     start = src.index('"\\tbuffering type:')
     fmt = re.findall(r'"((?:[^"\\]|\\.)*)"', src[start:src.index('",', start) + 1])[0]
     return f"{ts}: " + fmt.replace("\\t", "\t") % 0

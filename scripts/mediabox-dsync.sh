@@ -55,7 +55,7 @@ ADDR="$(dantesync_fleet_field "$BOX" addr)" && ROLE="$(dantesync_fleet_field "$B
   && LOGIN="$(dantesync_fleet_field "$BOX" user)" \
   || die "$BOX has no row in the dsync fleet list (DANTESYNC_FLEET, scripts/lib/dantesync-fleet.sh): no gate or watchdog would read it -- add the row first"
 [ "$LOGIN" != - ] || LOGIN=newlevel
-GM="$(dantesync_fleet_role_gm_host "$ROLE")" || die "no grandmaster for the role $ROLE of $BOX (above)"
+GM="$(dantesync_fleet_role_gm_accept "$ROLE")" || die "no grandmaster for the role $ROLE of $BOX (above)"
 PIN="$(dantesync_install_pinned_version)" || die "no pinned dsync version (above)"
 MODE="$ACTION"
 [ "$MODE" != plan ] || MODE=apply

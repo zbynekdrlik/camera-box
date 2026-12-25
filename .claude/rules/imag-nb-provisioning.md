@@ -65,6 +65,10 @@ comes back short). See `scripts/verify-imag.sh`'s own header comment for the ful
 
 The full text of this rule is in `.claude/rules-reference/imag-nb-provisioning.md`, which is not loaded automatically: before you change this area, grep that file for the topic, or take the line number from the index, and read that section there.
 
+**No bundle for imag since issue 1599.** `linux-genlock.yml`, which `setup-imag.sh` and the imag branch of
+`deploy-genlock-fleet.sh` download from, is gone. When the role returns on a new device (planned for 2027),
+its OBS step first has to install the pinned obs release, like the strih boxes (`obs-pinned-release.md`).
+
 ## Index of the full text (line number: section)
 
 - 47: The install-layer facts (live-verified 2026-07-27 on a 24.04.2 desktop ISO)

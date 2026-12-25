@@ -550,6 +550,7 @@ fn run_exec_boxes(boxes: &str, extra_env: &[(&str, &str)]) -> Run {
         .current_dir(manifest_dir())
         .env("PATH", path)
         .env("HOME", &home)
+        .env("OBS_FLEET_NO_OBS", "") // issue 1647: a Windows box that has an OBS
         .env("STUB_DIR", dir.path())
         .env("STUB_SHA", SHA)
         .env("STUB_TOKEN", TOKEN)

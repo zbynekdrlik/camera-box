@@ -227,13 +227,6 @@ RIG_MODE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=scripts/lib/stream-dev-scene.sh
 . "$RIG_MODE_DIR/lib/stream-dev-scene.sh"
 
-# issue 1302 slice 3: the home-gated cg OBS burn backstop -- the traveling cg OBS box (RESOLUME-SNV)
-# joins the EVENT burn sweep-off and the contract's sweep-check while it is home (away = one SKIP
-# line, never a failure). Source-only lib (it lazy-sources obs-fleet.sh), no side effects at source
-# time; the rest of the CG_CHAIN profile is E2E-only and is not sourced here.
-# shellcheck source=scripts/lib/cg-obs-burn-backstop.sh
-. "$RIG_MODE_DIR/lib/cg-obs-burn-backstop.sh"
-
 # issue 1404: the stream program-audio sampler (the YouTube channel guard of the test streams) runs on
 # strih-snv in TEST mode only: TEST leaves the marker its unit checks and starts it, EVENT removes it
 # and stops it.
@@ -997,10 +990,7 @@ toggle_burn() {
   # /'NDI cam3', stream 'phase2-probe-src') is invisible to the pinned list and leaks past the
   # switch (the 2026-08-07 pre-broadcast incident; guard class issue 246/844). Route it through the
   # shared exhaustive enumerator (obs_burn_filter.py sweep-off — GetInputList over WS, never a
-  # static/CAMERA_ACTIVE_SET-derived list). ON (TEST) stays pinned-only by design. issue 1302: the
-  # cg OBS (RESOLUME-SNV) is swept too while it is home -- a cg hop burn a killed CG_CHAIN run left
-  # on survives in its scene collection -- through the backstop lib's WARN-only sweep, so the
-  # traveling box never aborts this switch; the EVENT contract's sweep-check carries its verdict.
+  # static/CAMERA_ACTIVE_SET-derived list). ON (TEST) stays pinned-only by design.
   if [ "$mode" = "event" ]; then
     local _sbip _sbbox
     while IFS='|' read -r _sbip _ _sbbox; do
@@ -1013,7 +1003,6 @@ toggle_burn() {
       python3 "$here/obs_burn_filter.py" sweep-off --host "$_sbip" --password "$OBS_WS_PASSWORD" \
         2>&1 | sed "s/^/    [${_sbbox} burn-sweep] /" || rc=$?
     done < <(obs_burn_targets)
-    cg_chain_backstop_sweep_off "$here/obs_burn_filter.py" 60 "$OBS_WS_PASSWORD"
   fi
   return $rc
 }
@@ -1679,8 +1668,7 @@ event_mode_assert() {
   # inputs while an un-enumerable box hides an out-of-set burn (the #1011 fail-open the review
   # caught). A successful sweep re-emits the pinned "box:NDI cam1" key too; its raw reading
   # deliberately SUPERSEDES the pinned check's fail-closed value — the sweep genuinely re-read the
-  # input, and a real burn still reads true in both, so nothing is masked. issue 1302: the cg OBS
-  # (RESOLUME-SNV) joins this sweep while it is home, with the same fail-closed sentinel; away = SKIP.
+  # input, and a real burn still reads true in both, so nothing is masked.
   local _asbip _asbbox sweep_arr sweep_rc
   while IFS='|' read -r _asbip _ _asbbox; do
     [ -n "$_asbip" ] || continue
@@ -1698,7 +1686,7 @@ event_mode_assert() {
     burn_json="$(printf '%s' "$sweep_arr" | jq --argjson j "$burn_json" --arg box "$_asbbox" \
       'reduce .[] as $i ($j; . + {("\($box):\($i.input)"): ($i.burn_on)})' 2>/dev/null \
       || jq --argjson j "$burn_json" --arg k "${_asbbox}:__sweep_parse_error__" -n '$j + {($k): true}')"
-  done < <(obs_burn_targets; cg_chain_backstop_sweep_targets)
+  done < <(obs_burn_targets)
   echo "    [burns] $burn_json"
 
   # --- item 4: no active recordings/streams on strih+stream -----------------------------------

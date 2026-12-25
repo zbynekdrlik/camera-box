@@ -408,7 +408,8 @@ def test_an_installed_box_of_every_kind_reads_back_without_a_fail(tmp_path, name
     assert _install(box, _stage(tmp_path, name)).returncode == 0
     d = box["root"] / "home/newlevel/.config/systemd/user"
     d.mkdir(parents=True)
-    (d / "strih-obs.service").write_text("[Unit]\n")
+    for unit in ("strih-obs.service", "vswitcher-server.service", "vswitcher.target"):   # issue 1656: strih-snv has both
+        (d / unit).write_text("[Unit]\n")
     rows = _rows(box, name)
     assert _fails(rows) == []
     assert any("every declared service is installed" in t for s, t in rows if s == "OK")

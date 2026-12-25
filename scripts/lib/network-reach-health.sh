@@ -92,3 +92,22 @@ net_reach_box_is_report_only() {
   done
   printf 'report_only=0\n'
 }
+
+# net_reach_nic_event <last lan_nic> <lan_nic now> -> stdout: card | link | none (issue 1553)
+#   lan_nic = "<boot> <card> <index> <link losses>" from the box's :8899 page. In one boot another card or
+#   index means the card left the bus (`card`); more link losses mean the cable or the port (`link`).
+#   A first read, a restarted box and an unreadable or malformed value are `none`.
+net_reach_nic_event() {
+  local re='^([0-9A-Za-z]+) ([^ ]+) ([0-9]{1,9}) ([0-9]{1,9})$'
+  local boot card index downs
+  if [[ ! "${1:-}" =~ $re ]]; then printf 'none\n'; return 0; fi
+  boot="${BASH_REMATCH[1]}" card="${BASH_REMATCH[2]}" index="${BASH_REMATCH[3]}" downs="${BASH_REMATCH[4]}"
+  if [[ ! "${2:-}" =~ $re ]] || [ "${BASH_REMATCH[1]}" != "$boot" ]; then printf 'none\n'; return 0; fi
+  if [ "${BASH_REMATCH[2]}" != "$card" ] || [ "${BASH_REMATCH[3]}" != "$index" ]; then
+    printf 'card\n'
+  elif [ "${BASH_REMATCH[4]}" -gt "$downs" ]; then
+    printf 'link\n'
+  else
+    printf 'none\n'
+  fi
+}

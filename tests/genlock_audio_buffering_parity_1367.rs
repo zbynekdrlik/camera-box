@@ -17,6 +17,9 @@
 //!   The plan is also driven at non-zero floors (`plan_with_floor` vs
 //!   `genlock_audio_buffering_make_plan_floor`), so the override and the max lift stay pinned.
 
+#[path = "support/obs_src.rs"]
+mod obs_src;
+
 use camera_box::genlock_audio_buffering::{
     action, frozen, frozen_plan, launch_settled, parse_box_ms, plan, plan_box, plan_with_floor,
     ticks_for_ms, ticks_ns, BufferingAction, AUDIO_OUTPUT_FRAMES, BOX_MAX_MS, DEFAULT_MAX_TICKS,
@@ -29,7 +32,7 @@ use std::process::Command;
 const HEADER: &str = "vendor/obs-studio/libobs/obs-genlock-audio-buffering.h";
 
 fn repo(rel: &str) -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(rel)
+    obs_src::path(rel)
 }
 
 fn read(rel: &str) -> String {

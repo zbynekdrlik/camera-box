@@ -16,7 +16,7 @@ paths:
 
 ## The version scheme since issue 1476
 
-Every camera-box version is a clean `X.Y.Z`; dev = main + one patch; every merge to main is tagged
+Every camera-box version is a clean `X.Y.Z`; dev is above main; every merge to main is tagged
 `vX.Y.Z` with a GitHub Release (CLAUDE.md "Versions and releases"). The gate, the align and
 verify-device read both `X.Y.Z` and a historical `1.7.0-dev.N`; the order rule is ONE lib,
 `scripts/lib/release-version.sh` (a `1.7.0-dev.N` is OLDER than every `1.8.x`), and the gate's

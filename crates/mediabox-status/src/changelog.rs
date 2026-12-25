@@ -149,6 +149,7 @@ mod tests {
             machine: None,
             state: "on",
             switchable: false,
+            network: Default::default(),
             services,
         }
     }

@@ -7,7 +7,7 @@ DockState lines read off the two Linux stream boxes on 23.10.2026 (read-only):
   * stream-pp: no entry for the dock, so OBS would load it hidden + floating.
 These tests pin the pure parser, the three seed actions (insert / redock / keep), the user.ini line
 edit (only the DockState value changes, mode kept, never through a symlink) and the CLI tokens. The
-same seeds restored by the REAL Qt: tests/qt/run_dock_state_restore_1470.sh (linux-genlock.yml).
+same seeds restored by the REAL Qt: tests/qt/run_dock_state_restore_1470.sh (ci.yml).
 """
 
 import base64
@@ -20,6 +20,8 @@ import sys
 from pathlib import Path
 
 import pytest
+
+import obs_src
 
 REPO = Path(__file__).resolve().parents[2]
 SCRIPT = REPO / "scripts" / "obs_dock_state.py"
@@ -383,10 +385,10 @@ def test_a_rewrite_as_a_user_never_chowns(tmp_path, monkeypatch):
 # --- the names are the dock's own --------------------------------------------------------------------
 
 def test_the_dock_object_name_and_module_follow_the_vendored_plugin():
-    cm = (REPO / "vendor" / "av-sync-dock" / "CMakeLists.txt").read_text()
+    cm = obs_src.path("vendor/av-sync-dock/CMakeLists.txt").read_text()
     project = re.search(r"^project\(([\w-]+) ", cm, re.M).group(1)
     prefix = re.search(r'^set\(ID_PREFIX "([^"]+)"\)', cm, re.M).group(1)
-    main = (REPO / "vendor" / "av-sync-dock" / "src" / "plugin-main.c").read_text()
+    main = obs_src.path("vendor/av-sync-dock/src/plugin-main.c").read_text()
     assert 'obs_frontend_add_dock_by_id(ID_PREFIX ".main",' in main
     lib = (REPO / "scripts" / "lib" / "obs-box-avsync-dock.sh").read_text()
     assert f'OBS_BOX_AVSYNC_DOCK_MODULE="{project}"' in lib
@@ -397,9 +399,9 @@ def test_the_dock_object_name_and_module_follow_the_vendored_plugin():
 def test_obs_hides_a_newly_added_plugin_dock_and_restores_the_saved_state_after_the_plugins():
     # The premise of the seed, read from the vendored OBS: the dock is added hidden + floating, and the
     # saved DockState is restored after the plugins' post-load (where the dock adds itself).
-    api = (REPO / "vendor" / "obs-studio" / "frontend" / "OBSStudioAPI.cpp").read_text()
+    api = obs_src.path("vendor/obs-studio/frontend/OBSStudioAPI.cpp").read_text()
     body = api[api.index("bool OBSStudioAPI::obs_frontend_add_dock_by_id("):]
     body = body[:body.index("\n}\n")]
     assert body.index("dock->setVisible(false);") < body.index("dock->setFloating(true);")
-    basic = (REPO / "vendor" / "obs-studio" / "frontend" / "widgets" / "OBSBasic.cpp").read_text()
+    basic = obs_src.path("vendor/obs-studio/frontend/widgets/OBSBasic.cpp").read_text()
     assert basic.index("App()->loadAppModules(mfi);") < basic.index('"BasicWindow", "DockState");')

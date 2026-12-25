@@ -14,6 +14,7 @@ never started) and gains the restore half:
 The fragments RUN in pwsh 7 with stub functions for the process cmdlets (the issue-1367 pattern:
 a function outranks the cmdlet). A missing pwsh FAILS, never skips.
 """
+import pytest
 import json
 import os
 import pathlib
@@ -29,6 +30,12 @@ _DEPLOY = _ROOT / "scripts" / "deploy-genlock-fleet.sh"
 
 _AHK_EXE = r"C:\Program Files\AutoHotkey\v2\AutoHotkey64.exe"
 _AHK_ARGS = r'"C:\Users\Resolume\Documents\_NLMEDIA resolume\_APPS\NL_STARTUP.ahk"'
+
+@pytest.fixture(autouse=True)
+def _the_windows_path_of_a_box_with_an_obs(monkeypatch):
+    """issue 1647: resolume-snv's own OBS is retired; these tests drive the Windows path every box with
+    an OBS (resolume-pp, grading-pp) still takes, so they switch that fact off."""
+    monkeypatch.setenv("OBS_FLEET_NO_OBS", "")
 
 
 def _pwsh():

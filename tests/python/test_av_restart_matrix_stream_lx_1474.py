@@ -28,7 +28,7 @@ LINUX_RESTART = "systemctl --user restart strih-obs.service"
 
 def _linux(env, **extra):
     """The default obs-fleet list: stream-snv is linux-genlock."""
-    e = {k: v for k, v in env.items() if k != "OBS_FLEET"}
+    e = {k: v for k, v in env.items() if k not in ("OBS_FLEET", "WIN_VERDICT_EXE_LOCAL")}   # no .exe on Linux
     # a supervisor wait, should one ever happen on Linux, must not hang the suite for 30 min
     e["AV_MATRIX_SUPERVISOR_TIMEOUT_S"] = "2"
     # cleanup's bounded wait for a stream OBS its own start just launched (review round 1)

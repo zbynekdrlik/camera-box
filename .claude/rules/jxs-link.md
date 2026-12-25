@@ -1,16 +1,5 @@
 ---
 paths:
-  - "vendor/distroav/src/jxs-source.cpp"
-  - "vendor/distroav/src/jxs-source-decide.h"
-  - "tests/distroav_jxs_source_1387.rs"
-  - "tests/jxs_strih_build_1387.rs"
-  - "vendor/distroav/src/jxs-output.cpp"
-  - "vendor/distroav/src/jxs-output-decide.h"
-  - "vendor/distroav/src/genlock-emit-timecode.h"
-  - "tests/distroav_jxs_output_1387.rs"
-  - "vendor/distroav/src/jxs-state-table.h"
-  - "vendor/obs-studio/frontend/widgets/GenlockJxs*"
-  - "vendor/obs-studio/frontend/components/SourceTreeItem.*"
   - "tests/genlock_jxs_state_parity_1387.rs"
   - "tests/genlock_jxs_indicator_1387.rs"
   - "scripts/lib/strih-jxs-verify.sh"
@@ -27,7 +16,6 @@ paths:
   - "tests/python/test_cambox_preview_cap_1387.py"
   - "tests/python/test_obs_jxs_inputs_1387.py"
   - "scripts/lib/jxs-mapping-enforce.sh"
-  - "tests/distroav_jxs_pick_1387.rs"
   - "tests/python/test_jxs_camera_pick_1387.py"
   - "scripts/lib/program-inputs.sh"
   - "tests/python/test_program_inputs_1387.py"
@@ -38,7 +26,6 @@ paths:
   - "tests/python/test_jxs_link_continuity_e2e_1387.py"
   - "tests/python/test_e2e_report_jxs_link_1387.py"
   - "tests/python/jxs_link_fakes_1387.py"
-  - "scripts/vstack-release.pin"
 ---
 
 # The cambox JPEG XS link (issue 1387, slices 1, 1b, 2 + 3, and the in-OBS indicator)
@@ -49,6 +36,11 @@ source `camera_box_jxs_source` (section "Slice 2" below); slice 3 = the strih PR
 through the DistroAV output `camera_box_jxs_output` (section "Slice 3" below). imag stays on NDI.
 
 The full text of this rule is in `.claude/rules-reference/jxs-link.md`, which is not loaded automatically: before you change this area, grep that file for the topic, or take the line number from the index, and read that section there.
+
+
+**The rig test names a loss inside the PC (issue 1553, report-only):** after the link gate `scripts/e2e_wire_loss.py`
+prints `[wire-loss]` lines and the verdict's `wire_loss` block: what the card, the kernel and the program queues of both
+OBS boxes lost in the recording window, with the time. A red link with zeros there was lost before the box.
 
 ## Index of the full text (line number: section)
 

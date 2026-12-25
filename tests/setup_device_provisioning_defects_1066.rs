@@ -2,9 +2,7 @@
 //! noble image on 2026-09-13/14, each fixed in `scripts/setup-device.sh` (+ a `verify-device.sh`
 //! constant move and a new `scripts/lib/ndi-provision.sh`; D5/D6 add a `scripts/lib/efi-boot-entry.sh`):
 //!
-//!   D1. STEP 17b remoteos-mcp install died on the noble pip-vs-debian RECORD conflict; the first
-//!       fix exported `PIP_BREAK_SYSTEM_PACKAGES=1 PIP_IGNORE_INSTALLED=1` for the installer's pip.
-//!       Since issue 1361 the agent installs into its own venv, so the conflict cannot occur.
+//!   D1. STEP 17b's remoteos-mcp install: gone, remoteos-mcp installs its agent itself (issue 1599).
 //!   D2. STEP 4 fetched libndi from ONE hard-coded peer (`NDI_PEER`=cam1); re-provisioning cam1
 //!       itself hit a "nothing to fetch" dead-end. The fix derives an ordered peer list from
 //!       camera-set.sh (`ndi_bootstrap_peer_list`, excluding this box), tries each, then falls back
@@ -25,8 +23,10 @@
 //!       `tests/efi_boot_entry_1066.rs`).
 //!
 //! Tier-0: pure functions are driven by sourcing the real shell libs; the script wiring is pinned
-//! by static-text anchors (same convention as `setup_device_fleet_binary_ndi.rs` /
-//! `setup_device_remoteos_mcp_1066.rs`).
+//! by static-text anchors (same convention as `setup_device_fleet_binary_ndi.rs`).
+
+#[path = "support/obs_src.rs"]
+mod obs_src;
 
 use std::path::PathBuf;
 use std::process::Command;
@@ -52,8 +52,7 @@ fn splice_step17(body: &str) -> String {
     for line in body.lines() {
         if line.starts_with("dsync_box_") {
             let name = line.split(' ').next().unwrap_or(line);
-            let p =
-                PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("scripts/lib/dsync-box-install.sh");
+            let p = obs_src::path("scripts/lib/dsync-box-install.sh");
             let lib =
                 std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("read {}: {e}", p.display()));
             let start = lib
@@ -187,43 +186,6 @@ fn ndi_provision_lib_single_sources_the_pin_1066() {
         !v.contains(r#"NDI_VERSION_PIN="${NDI_VERSION_PIN:-6.3.2}""#),
         "verify-device.sh must NOT keep its own inline NDI_VERSION_PIN literal -- it is now \
          single-sourced from the shared lib (#1066)"
-    );
-}
-
-// ============================================================================
-// D1 -- STEP 17b noble pip-vs-debian conflict
-// ============================================================================
-
-/// D1 is now structurally impossible (issue 1361): the agent installs into its OWN venv
-/// (`scripts/lib/remoteos-mcp.sh`), so its pip never touches the Debian-packaged, RECORD-less
-/// system packages. No `--break-system-packages` / `PIP_BREAK_SYSTEM_PACKAGES` workaround is left,
-/// the pip is the venv's own, and the #555 no-inline-pip guard still holds.
-#[test]
-fn setup_device_remoteos_install_uses_break_system_and_ignore_installed_1066() {
-    let body = setup();
-    let lib = read("scripts/lib/remoteos-mcp.sh");
-    for text in [&body, &lib] {
-        for banned in [
-            "PIP_BREAK_SYSTEM_PACKAGES",
-            "PIP_IGNORE_INSTALLED",
-            "--break-system-packages",
-        ] {
-            assert!(
-                !on_noncomment_line(text, banned),
-                "`{banned}` must be gone: the agent installs into its own venv, never the system python (issue 1361)"
-            );
-        }
-    }
-    assert!(
-        on_noncomment_line(
-            &lib,
-            "\"${venv}/bin/python\" -m pip install --no-cache-dir --upgrade"
-        ),
-        "the pip that installs the agent must be the venv's own (issue 1361)"
-    );
-    assert!(
-        !body.contains("remoteos-mcp.git") && !lib.contains("remoteos-mcp.git"),
-        "never a bare `pip install ...remoteos-mcp.git` (#555 / #1066)"
     );
 }
 

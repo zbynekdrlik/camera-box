@@ -142,7 +142,14 @@ else
 fi
 
 # 1) OBS running under the supervisor.
-if obs_running; then
+# issue 1656: with vswitcher chosen (strih-cutter), its own page is graded and the rows of a RUNNING OBS are left out
+CUTTER=obs; if strih_vswitcher_cuts "$USER_HOME"; then CUTTER=vswitcher; fi
+if [ "$CUTTER" = vswitcher ]; then
+  if obs_running; then bad "vswitcher is chosen and OBS runs next to it -- strih-cutter status"; else ok "OBS is off, vswitcher cuts"; fi
+  strih_vswitcher_live_grade "$(curl -fsS --max-time 5 http://127.0.0.1:8780/api/status 2>/dev/null || true)" "$(vswitcher_pin_tag "${HERE}/.." 2>/dev/null || true)"
+  strih_vswitcher_cameras_grade "$(curl -fsS --max-time 5 http://127.0.0.1:8780/api/v1/cameras 2>/dev/null || true)" "$(strih_box_fact STRIH_CAMERAS)"
+  strih_intercom_picture_live_grade "$(curl -fsS --max-time 5 http://127.0.0.1:8790/api/state 2>/dev/null || true)"   # issue 1658
+elif obs_running; then
   ok "OBS running (strih-obs.service / obs process)"
 else
   bad "OBS not running under the strih-obs.service supervisor"
@@ -157,7 +164,7 @@ else
 fi
 
 # 3) OBS-WebSocket :4455.
-tcp_open "$WS_HOST" 4455 && ok "obs-websocket :4455 answering" || bad "obs-websocket :4455 not answering on ${WS_HOST}"
+[ "$CUTTER" = vswitcher ] || { tcp_open "$WS_HOST" 4455 && ok "obs-websocket :4455 answering" || bad "obs-websocket :4455 not answering on ${WS_HOST}"; }
 
 # 4) NDI outputs namespaced with the box's own prefix (STRIH-SNV (...) on strih-snv). Live enum via
 #    obs_phase2.py when present; fall back to the seed manifest (what the box will publish).
@@ -332,7 +339,7 @@ fi
 
 # 7) bundle-state :8899.
 tcp_open "$WS_HOST" 8899 && ok "bundle-state :8899 answering" || bad "bundle-state :8899 not answering"
-obs_release_running_row "${HERE}/.." "http://${WS_HOST}:8899/bundle-state.json"
+[ "$CUTTER" = vswitcher ] || obs_release_running_row "${HERE}/.." "http://${WS_HOST}:8899/bundle-state.json"
 
 # 8) remoteos-mcp agent (issue 1479): the agent is remoteos-mcp's -- it installs, keys and upgrades it on the OBS
 #    boxes itself (owner 14.12.2026, zbynekdrlik/remoteos-mcp#174) -- so this grades only what the agent shows from
@@ -347,7 +354,9 @@ esac
 
 # 9) program audio by the FACTS (issue 1439): a box declaring the console's VBAN program -> its obs-vban source; a hub-fed one
 #    (issue 1344) -> strih-program sink + pulse capture + hub program rx (FOH level: supervisor). Hub boxes: HDMI legs + the card leg.
-if strih_program_audio_declared; then   # issue 1485: the Dante device strih-obs, else the console's VBAN
+if [ "$CUTTER" = vswitcher ]; then
+  note "program audio of OBS: not graded, vswitcher cuts (its sound is in the vswitcher-live row)"
+elif strih_program_audio_declared; then   # issue 1485: the Dante device strih-obs, else the console's VBAN
   strih_program_audio_grade "$SCN_BIN" "$WS_HOST" "$LOG"
 else
   AUDIO_SINK=0
@@ -428,6 +437,7 @@ if WHY="$(obs_box_step_applies 3-nvenc)"; then   # issue 1412: the stream role g
 { ffmpeg -hide_banner -encoders 2>/dev/null; cat "$LOG" 2>/dev/null; } | strih_lx_nvenc_available_ok && ok "NVENC encoder available" || bad "NVENC encoder not available"; obs_box_strih_profile_grade "${USER_HOME}/.config/obs-studio/basic/profiles/$(strih_lx_obs_profile)"; obs_box_stream_audio_sync_grade "$HERE"
 else obs_box_stream_encoder_grade "${USER_HOME}/.config/obs-studio/basic/profiles/$(strih_lx_obs_profile)"; obs_box_stream_dev_grade "$HERE"; obs_box_stream_audio_sync_grade "$HERE"; obs_box_stream_restreamer_host_grade; fi
 obs_box_dleg_grade_report "${STRIH_LX_USER:-newlevel}"   # issue 1640: the Dante programs run in dleg.slice
+obs_box_dmdns_grade_report "${HERE}/.."   # issue 1670: one Dante name service for the box
 obs_box_lease_host_grade   # issue 1474: dev1 (the rig-lease host) resolves on the box and answers 200
 
 # 12) single timesync authority (dantesync only).
@@ -512,7 +522,7 @@ elif [ -f /etc/systemd/system/intercom-hub.service ]; then
   elif [ "${IH_EN}/${IH_ACT}" = enabled/active ]; then ok "intercom-hub.service enabled + active"
   elif WHY="$(obs_box_step_applies 13-hub-live)"; then bad "intercom-hub.service enabled=${IH_EN:-unknown} active=${IH_ACT:-unknown} -- the interkom is down (issue 1418): systemctl enable --now intercom-hub; journalctl -u intercom-hub"
   else note "intercom-hub.service installed (enabled=${IH_EN:-unknown}, active=${IH_ACT:-unknown}) -- ${WHY}"; fi
-  strih_intercom_hub_memlock_grade "http://${WS_HOST}:8790/api/state"; strih_intercom_hub_dante_rx_grade "http://${WS_HOST}:8790/api/state"; strih_intercom_hub_version_grade "http://${WS_HOST}:8790" "$(strih_box_loaded_name)"; strih_intercom_hub_media_clock_grade; strih_intercom_hub_site_grade "$(strih_companion_satellite_host)"   # issue 1579 site.toml; issue 1401 memory lock; issue 1467 hub version; issue 1485 media clock
+  strih_intercom_hub_memlock_grade "http://${WS_HOST}:8790/api/state"; strih_intercom_hub_dante_rx_grade "http://${WS_HOST}:8790/api/state"; STRIH_INTERCOM_PIN_FILE="$(strih_intercom_vswitcher_pin_env "$CUTTER" "${HERE}/..")" strih_intercom_hub_version_grade "http://${WS_HOST}:8790" "$(strih_box_loaded_name)"; strih_intercom_hub_media_clock_grade; strih_intercom_hub_site_grade "$(strih_companion_satellite_host)"   # issue 1579 site.toml; issue 1401 memory lock; issue 1467 hub version; issue 1485 media clock
   [ "$IH_ACT" != active ] || strih_intercom_hub_headset_grade "http://127.0.0.1:8791/api/levels"   # issue 1539: what each camera's headset really plays
 elif WHY="$(obs_box_step_applies 13-hub-live)"; then bad "intercom-hub.service not installed -- run setup-strih.sh step 13 (issue 1418: the interkom runs on it)"
 else note "intercom-hub.service not installed -- ${WHY}"; fi
@@ -837,6 +847,7 @@ if WHY="$(obs_box_step_applies 16i)"; then strih_https_grade_report || bad "(htt
 if WHY="$(obs_box_step_applies 16k)"; then strih_cambox_log_sink_grade_report || bad "(log-sink) the grader did not print all of its rows"; else note "(log-sink) not graded: ${WHY}"; fi   # 46) issue 1394 cambox log sink (scripts/lib/strih-cambox-log-sink.sh: files, units, listeners)
 obs_box_avsync_dock_grade_report "${STRIH_LIBDIR:-/usr/lib/x86_64-linux-gnu}" "${STRIH_SHAREDIR:-/usr/share}" "${LOG:-}" "${USER_HOME}/.config/obs-studio/user.ini" || bad "(avsync-dock) the grader did not print all of its rows"; obs_box_loudness_dock_grade_report "${STRIH_LIBDIR:-/usr/lib/x86_64-linux-gnu}" "${STRIH_SHAREDIR:-/usr/share}" "${LOG:-}" "${USER_HOME}/.config/obs-studio/user.ini" || bad "(loudness-dock) the grader did not print all of its rows"   # 47) issue 1470 A/V-sync dock + issue 1436 LUFS meter (scripts/lib/obs-box-{avsync,loudness}-dock.sh: installed + loaded on every role, the saved layout on the stream role)
 strih_recordings_keep_grade_report "${HERE}/.." "${STRIH_LX_USER:-newlevel}" || bad "(rec-keep) the grader did not print all of its rows"   # 50) issue 1565: the keep-last-services rule, overdue deletes and the room for the next service (scripts/lib/strih-recordings-keep.sh)
+strih_vswitcher_grade_report "${HERE}/.." "$USER_HOME" "${STRIH_LX_USER:-newlevel}" || bad "(vswitcher) the grader did not print all of its rows"   # 51) issue 1656: vswitcher as pinned, its files as the facts say (scripts/lib/strih-vswitcher.sh)
 
 # 16) NIC IRQs off the OBS cores. issue 1425: with STRIH_HOUSEKEEPING_CPUS the housekeeping rows (scripts/lib/strih-housekeeping.sh).
 #     Else (issue 1317 item H) the USB NIC's xhci IRQ on a SINGLE E-core, its counter ADVANCING over a live 2-s window (never a static read).

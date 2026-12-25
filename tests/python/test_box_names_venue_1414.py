@@ -457,7 +457,8 @@ def test_the_launch_plan_hands_role_tokens_to_the_role_tools(box, role):
     never a fleet name: the plan for `--box stream-snv` must print `--box stream`."""
     r = subprocess.run(["bash", str(SCRIPTS / "launch-obs-genlock.sh"), "--box", box],
                        capture_output=True, text=True, timeout=60,
-                       env={**os.environ, "OBS_FLEET": WIN_STREAM_FLEET})
+                       env={**os.environ, "OBS_FLEET": WIN_STREAM_FLEET,
+                            "OBS_FLEET_NO_OBS": ""})   # issue 1647: the Windows path, driven on a box that has an OBS
     assert r.returncode == 0, r.stderr
     assert f"latency_pins_verify.py --box {role} " in r.stdout
     assert f"mark-imag-restart.sh --box {role} " in r.stdout

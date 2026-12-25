@@ -1,9 +1,6 @@
 ---
 paths:
-  - "vendor/obs-studio/libobs/obs-genlock-render-tick-pin.h"
-  - "vendor/obs-studio/libobs/obs-video.c"
   - "tests/genlock_render_tick_pin_1357.rs"
-  - "tests/genlock_rt_pin.rs"
   - "scripts/lib/obs-box-baseline.sh"
   - "scripts/lib/obs-box-baseline-verify.sh"
 ---

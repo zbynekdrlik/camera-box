@@ -98,6 +98,37 @@ def test_the_pinned_bundle_unpacks_verified_and_needs_no_network_the_second_time
     assert r.returncode == 0, r.stderr
 
 
+def _cached(cache, *names):
+    for n in names:
+        (cache / n).mkdir(parents=True)
+        (cache / n / "BUNDLE_MANIFEST.json").write_text("{}")
+
+
+def test_a_fetch_keeps_the_three_newest_releases_and_the_pinned_ones_1599(tmp_path):
+    env = _release(tmp_path)
+    cache = Path(env["OBS_RELEASE_CACHE"])
+    _cached(cache, "v0.4.9", "v0.4.82", "v0.4.99", "v0.4.100", "v0.4.103", "notes", "v0.4.1-mine")
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (cache / "v0.0.1").symlink_to(outside)
+    pin = Path(env["OBS_RELEASE_PIN_FILE"])
+    pin.write_text(pin.read_text() + f"OBS_RELEASE_WINDOWS_TAG=v0.4.82\nOBS_RELEASE_WINDOWS_COMMIT={COMMIT}\n")
+    r = _lib('obs_release_bundle "$1" "$2"', REPO, tmp_path / "out", env=env)
+    assert r.returncode == 0, r.stderr
+    assert sorted(d.name for d in cache.iterdir()) == sorted(
+        [TAG, "v0.4.103", "v0.4.100", "v0.4.82", "notes", "v0.4.1-mine", "v0.0.1"])
+    assert outside.is_dir()
+
+
+def test_a_refused_or_cached_asset_removes_nothing_1599(tmp_path):
+    env = _release(tmp_path, side_sha="1" * 64)
+    cache = Path(env["OBS_RELEASE_CACHE"])
+    old = ["v0.4.1", "v0.4.2", "v0.4.3", "v0.4.4"]
+    _cached(cache, *old)
+    assert _lib('obs_release_bundle "$1" "$2"', REPO, tmp_path / "out", env=env).returncode == 1
+    assert set(old) <= {d.name for d in cache.iterdir()}
+
+
 def test_a_tarball_the_pin_does_not_name_is_refused_and_nothing_stays(tmp_path):
     env = _release(tmp_path)
     pin = Path(env["OBS_RELEASE_PIN_FILE"])

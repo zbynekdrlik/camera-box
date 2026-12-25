@@ -141,7 +141,8 @@ def test_the_deploy_plan_names_the_box_mcp_host_identity_and_the_pinned_zip(tmp_
     assert out.count("FLEET PLAN: box=") == 1
 
 
-def test_the_resolume_snv_plan_keeps_its_own_identity_note(tmp_path):
+def test_the_resolume_snv_plan_keeps_its_own_identity_note(tmp_path, monkeypatch):
+    monkeypatch.setenv("OBS_FLEET_NO_OBS", "")   # issue 1647: the Windows path, driven on a box that has an OBS
     env = winrel._release(tmp_path)
     r, tree = winrel._bundle(tmp_path, env)
     assert r.returncode == 0, r.stderr

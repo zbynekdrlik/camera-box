@@ -711,7 +711,9 @@ _cic_main() {
 # --- the rig's TEST direct feed on a `service` camera (scripts/lib/rig-test-feed.sh) ---
 
 # _cic_pause -> TEST: stops the service for the marker. It must not come back by itself, so its
-# condition drop-in has to be there. The unit stays enabled: the declared mode is unchanged.
+# condition drop-in has to be there. The unit stays enabled: the declared mode is unchanged. The start after the
+# stop is refused by that condition, and only then does systemd say so (ConditionResult=no): mediabox-status tells
+# by it a service that stands aside from one that died (issue 1666). Were it to start, _cic_free fails TEST here.
 _cic_pause() {
   _cic_unit_read "$CAMBOX_INTERCOM_UNIT" || { _cic_why="the state of $CAMBOX_INTERCOM_UNIT is unreadable"; return 1; }
   if [ "$_cic_load" != not-found ] && [ "$(_cic_fsha "$(_cic_path cond)")" != "$_cic_cond_sha" ]; then
@@ -722,7 +724,11 @@ _cic_pause() {
     _cic_why="the rig's intercom-off drop-in is not there yet: the service would start again"
     return 1
   fi
-  _cic_service_down && _cic_hold 1 _cic_free
+  _cic_service_down || return 1
+  if [ "$_cic_load" != not-found ]; then
+    timeout 30 systemctl start "$CAMBOX_INTERCOM_UNIT" || { _cic_why="systemd did not judge the condition of $CAMBOX_INTERCOM_UNIT"; return 1; }
+  fi
+  _cic_hold 1 _cic_free
 }
 
 # _cic_resume -> EVENT (or TEST back on the optical feed): the declared service, and only a service the

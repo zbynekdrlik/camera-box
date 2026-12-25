@@ -29,6 +29,8 @@ from pathlib import Path
 
 import pytest
 
+import obs_src
+
 REPO = Path(__file__).resolve().parents[2]
 KEEPER_PATH = REPO / "scripts" / "strih_browser_keeper.py"
 
@@ -177,7 +179,7 @@ def test_browser_source_url(settings, want):
 
 
 def test_browser_default_url_is_the_vendored_obs_browser_default():
-    src = (REPO / "vendor/obs-studio/plugins/obs-browser/obs-browser-plugin.cpp").read_text()
+    src = obs_src.path("vendor/obs-studio/plugins/obs-browser/obs-browser-plugin.cpp").read_text()
     assert 'obs_data_set_default_string(settings, "url", "%s")' % k.BROWSER_DEFAULT_URL in src
     assert '"%s", obs_module_text("RefreshNoCache")' % k.REFRESH_BUTTON in src
     assert 'info.id = "%s"' % k.BROWSER_KIND in src

@@ -20,17 +20,19 @@
 //!
 //! Std-only: `CARGO_MANIFEST_DIR=<wt> rustc --edition 2021 --test tests/genlock_audio_slice3_1425.rs`.
 
+#[path = "support/obs_src.rs"]
+mod obs_src;
+
 #[path = "support/vstack.rs"]
 mod vstack;
 
 use std::fs;
-use std::path::PathBuf;
 
 fn read(rel: &str) -> String {
     if let Some(pinned) = rel.strip_prefix("vstack:") {
         return vstack::read(pinned);
     }
-    let p = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(rel);
+    let p = obs_src::path(rel);
     fs::read_to_string(&p).unwrap_or_else(|e| panic!("read {rel}: {e}"))
 }
 

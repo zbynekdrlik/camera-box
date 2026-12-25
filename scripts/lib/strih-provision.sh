@@ -108,6 +108,11 @@ if ! declare -F obs_box_dleg_grade_report >/dev/null; then
   # shellcheck source=scripts/lib/obs-box-dleg-slice.sh
   . "$(dirname "${BASH_SOURCE[0]}")/obs-box-dleg-slice.sh"
 fi
+# issue 1670: the box's one Dante mDNS process (setup-strih step 13, verify-strih).
+if ! declare -F obs_box_dmdns_install >/dev/null; then
+  # shellcheck source=scripts/lib/obs-box-dmdns.sh
+  . "$(dirname "${BASH_SOURCE[0]}")/obs-box-dmdns.sh"
+fi
 # issue 1412: step 4's prefix install never writes into a file a running OBS maps.
 if ! declare -F strih_bundle_tree_install >/dev/null; then
   # shellcheck source=scripts/lib/strih-bundle-install.sh
@@ -1627,6 +1632,10 @@ EOF
         "$transport" "$n" "$address"
     fi
     printf 'ndi_preview = "CAM%s (usb)"\ngrab_fps = 60\n' "$n"
+    # shading issue 90: the faces come from the autofocus of the box that grabs this camera (the pin's list)
+    e=0; autofocus_wanted "$(strih_box_repo_root)" "cam$n" || e=$?
+    [ "$e" != 2 ] || return 1
+    [ "$e" != 0 ] || printf 'autofocus = "http://cam%s.lan:%s"\n' "$n" "$AUTOFOCUS_PORT"
   done
   for n in $fleet; do
     case " $cams " in *" $n "*) continue ;; esac
@@ -1681,6 +1690,26 @@ fi
 if ! declare -F strih_recordings_keep_install >/dev/null; then
   # shellcheck source=scripts/lib/strih-recordings-keep.sh
   . "$(dirname "${BASH_SOURCE[0]}")/strih-recordings-keep.sh"
+fi
+# --- the cameras that carry autofocus (scripts/autofocus-release.pin): the shading seed names it ----------
+if ! declare -F autofocus_wanted >/dev/null; then
+  # shellcheck source=scripts/lib/cambox-autofocus.sh
+  . "$(dirname "${BASH_SOURCE[0]}")/cambox-autofocus.sh"
+fi
+# --- issue 1656: vswitcher, installed and not started (setup step 16o + verify item 51) ------------------
+if ! declare -F strih_vswitcher_install >/dev/null; then
+  # shellcheck source=scripts/lib/strih-vswitcher.sh
+  . "$(dirname "${BASH_SOURCE[0]}")/strih-vswitcher.sh"
+fi
+# issue 1658: the intercom hub of vswitcher, beside the one of OBS (setup step 16o + verify item 51)
+if ! declare -F strih_intercom_vswitcher_install >/dev/null; then
+  # shellcheck source=scripts/lib/strih-intercom-vswitcher.sh
+  . "$(dirname "${BASH_SOURCE[0]}")/strih-intercom-vswitcher.sh"
+fi
+# issue 1660: shading's picture program (setup step 16o + verify item 51)
+if ! declare -F strih_bkshading_picture_install >/dev/null; then
+  # shellcheck source=scripts/lib/strih-bkshading-picture.sh
+  . "$(dirname "${BASH_SOURCE[0]}")/strih-bkshading-picture.sh"
 fi
 
 # --- issue 1357: strih-snv as the OBS-box appliance (the shared baseline's per-box facts) ------------

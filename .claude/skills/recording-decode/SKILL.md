@@ -978,7 +978,7 @@ A HOP that composites its OWN corner burn also needs a new `burn_geom::Corner` s
 #463 FOUR mirrors + the burn-filter host-role map. The per-hop contiguity+hold verdict is the
 crate-root `vstack:cambox/src/cg_chain_gate.rs` (generic — reuse it, never copy it), wired as a REPORT-ONLY
 `report["cg_chain"]` section gated on its own input so it never touches the camera-chain
-`overall_pass`. Full detail + the LIVE-flip preconditions: `.claude/rules/cg-burn-node-role.md`.
+`overall_pass`. Full detail + the LIVE-flip preconditions: `.claude/rules-reference/cg-burn-node-role.md`.
 
 ## The painted (cam2 optical Vernier) `tick` has REAL jitter — never bucket its recorded-order deltas by exact equality (#726)
 

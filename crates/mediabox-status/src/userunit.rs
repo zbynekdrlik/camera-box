@@ -148,6 +148,7 @@ pub fn read(root: &Path, user: &str, unit: &str) -> Result<UnitProps, String> {
         load_state: load.to_string(),
         active_state: if running { "active" } else { "inactive" }.to_string(),
         unit_file_state: enabled.to_string(),
+        ..UnitProps::default()
     })
 }
 

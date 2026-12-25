@@ -1,6 +1,6 @@
 """issue 1387 slice 2 -- shared fixtures of the JPEG XS link continuity tests (not a test module).
 
-The window lines are rendered from the SHIPPED C format strings of vendor/distroav/src/jxs-source.cpp
+The window lines are rendered from the SHIPPED C format strings of the pinned OBS's jxs-source.cpp
 (`jxs_log_status`) and jxs-output.cpp (`jxs_output_log_status`), so a format change that would blind
 the gate fails the tests. A line is `HH:MM:SS.mmm: [distroav] <message>`, as libobs writes the OBS log
 on the Linux boxes.
@@ -9,11 +9,13 @@ import re
 import sys
 from pathlib import Path
 
+import obs_src
+
 REPO = Path(__file__).resolve().parent.parent.parent
 if str(REPO / "scripts") not in sys.path:
     sys.path.insert(0, str(REPO / "scripts"))
-SOURCE_CPP = REPO / "vendor" / "distroav" / "src" / "jxs-source.cpp"
-OUTPUT_CPP = REPO / "vendor" / "distroav" / "src" / "jxs-output.cpp"
+SOURCE_CPP = obs_src.path("vendor/distroav/src/jxs-source.cpp")
+OUTPUT_CPP = obs_src.path("vendor/distroav/src/jxs-output.cpp")
 OUTPUT = "camera-box JPEG XS program"
 LOG_NAME = "2026-11-01 08-00-00.txt"
 
@@ -39,7 +41,10 @@ OUTPUT_FMT = c_format(OUTPUT_CPP, "\"jxs-output '%s': fps=%.2f")
 _CONV = re.compile(r"%[0-9.]*(?:llu|u|s|f|d)")
 SOURCE_DEFAULTS = {"fps": "30.00", "frames": "150", "lost_slices": "0", "concealed": "0", "undecodable": "0",
                    "reopens": "0", "decoder_reopens": "0", "bpp": "8.00", "reports": "5", "report_errors": "0",
-                   "dropped_unread": "0", "foreign": "0", "camera": "5", "link_mbps": "10000",
+                   "dropped_unread": "0", "foreign": "0", "foreign_sender": "0", "camera": "5",
+                   "link_mbps": "10000", "jumbo_dgrams": "0", "probes": "0", "hold_ms": "0", "max_missing_dgrams": "0",
+                   "asked_datagrams": "0", "asked_slices": "0", "asked_again": "0", "recovered": "0", "too_late": "0",
+                   "requests_sent": "0", "frames_skipped": "0", "decoder_opens": "0",
                    "fec_repaired": "0"}
 OUTPUT_DEFAULTS = {"fps": "30.00", "frames": "150", "dropped_busy": "0", "offered": "150", "taken": "150",
                    "not_taken": "0", "refused": "0", "stamp_dup": "0", "encode_ms_avg/max": "9.10/11.20",
@@ -51,7 +56,7 @@ OUTPUT_DEFAULTS = {"fps": "30.00", "frames": "150", "dropped_busy": "0", "offere
 
 
 def _render(fmt, name, defaults, values):
-    text = fmt.replace("'%s'", f"'{name}'", 1)
+    text = fmt.replace("'%s'", f"'{name}'", 1).replace(" %s (issue 1387)", " resend_requests=- (issue 1387)")
     out, pos = [], 0
     for m in re.finditer(r"([a-z_/]+)=((?:%[0-9.]*(?:llu|u|s|f|d)[./]?)+)", text):
         key = m.group(1)

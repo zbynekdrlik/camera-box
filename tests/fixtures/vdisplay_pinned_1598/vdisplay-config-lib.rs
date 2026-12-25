@@ -168,7 +168,7 @@ impl From<ConfigV1> for Config {
     }
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct VideoSettings {
     /// An NDI source's exact name (a pin: never a substring, never another), or `None` = the
@@ -178,7 +178,44 @@ pub struct VideoSettings {
     /// Which of the source's streams to take (vstack#51).
     #[serde(default)]
     pub bandwidth: VideoBandwidth,
+    /// Which library receives it (vstack#154).
+    #[serde(default)]
+    pub library: VideoLibrary,
+    /// The screen is part of a wall (vstack#130): the wall's screens change their pictures in
+    /// the same refresh, matched by the moment the sender sent them, this long (ms) after the earliest
+    /// one could be shown. It is the reserve against uneven arrival. `None` = it plays alone.
+    #[serde(default)]
+    pub wall_reserve_ms: Option<u32>,
+    /// After a loss of the source its last picture stays until the source sends one that is not
+    /// black, at the longest this long (s); then the live picture is faded in (vstack#148).
+    /// `None` = the first picture that comes is shown at once.
+    #[serde(default = "return_wait_s")]
+    pub return_wait_s: Option<u32>,
 }
+
+/// The owner's, 23.12.2026.
+fn return_wait_s() -> Option<u32> {
+    Some(20)
+}
+
+impl Default for VideoSettings {
+    fn default() -> Self {
+        Self {
+            ndi_source: None,
+            bandwidth: VideoBandwidth::default(),
+            library: VideoLibrary::default(),
+            wall_reserve_ms: None,
+            return_wait_s: return_wait_s(),
+        }
+    }
+}
+
+/// The wait for a good picture after a loss (s).
+pub const RETURN_WAIT_S: std::ops::RangeInclusive<u32> = 1..=60;
+
+/// The reserve a wall may have (ms): under it a picture is not drawn in time; over it a 4K
+/// XRGB output's delay line has no room (8 buffers, 133 ms at 60 pictures a second).
+pub const WALL_RESERVE_MS: std::ops::RangeInclusive<u32> = 5..=100;
 
 /// Which of an NDI source's streams the picture comes from (vstack#51).
 #[derive(
@@ -200,6 +237,30 @@ impl VideoBandwidth {
         match self {
             Self::Full => "full",
             Self::Preview => "preview",
+        }
+    }
+}
+
+/// Which library receives a source (vstack#154). The box needs the file of the one that is chosen. Of
+/// the box's NDI config ours keeps only the discovery servers.
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, Default,
+)]
+#[serde(rename_all = "lowercase")]
+pub enum VideoLibrary {
+    /// NDI's own SDK.
+    Sdk,
+    /// Ours, which tells the log of every lost picture, pause and reconnect with its reason.
+    #[default]
+    Nstack,
+}
+
+impl VideoLibrary {
+    /// The config's word for it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Sdk => "sdk",
+            Self::Nstack => "nstack",
         }
     }
 }
@@ -394,6 +455,16 @@ impl ScreenConfig {
                 "{at}video.ndi_source: empty (use null for the fleet default source)"
             ));
         }
+        if let Some(s) = self
+            .video
+            .return_wait_s
+            .filter(|s| !RETURN_WAIT_S.contains(s))
+        {
+            let (min, max) = (RETURN_WAIT_S.start(), RETURN_WAIT_S.end());
+            return Err(format!(
+                "{at}video.return_wait_s: {s} s, allowed {min} to {max}"
+            ));
+        }
         let a = &self.audio;
         if a.source != AudioSource::Off && blank(&a.pcm) {
             return Err(format!("{at}audio.pcm: empty (an ALSA playback device)"));
@@ -430,18 +501,43 @@ impl ScreenConfig {
     }
 }
 
+/// Whether a config is of this format.
+fn v_is(config: &serde_json::Value, version: u32) -> bool {
+    config["version"].as_u64() == Some(version.into())
+}
+
 impl Config {
     /// Parse and validate a config file's text: version 2, or a version 1 file (one screen).
     pub fn from_json(s: &str) -> Result<Self, String> {
-        let v: serde_json::Value = serde_json::from_str(s).map_err(|e| format!("config: {e}"))?;
-        let cfg: Self =
-            if v.get("version").and_then(|n| n.as_u64()) == Some(CONFIG_VERSION_V1 as u64) {
-                serde_json::from_value::<ConfigV1>(v)
-                    .map_err(|e| format!("config: {e}"))?
-                    .into()
-            } else {
-                serde_json::from_value(v).map_err(|e| format!("config: {e}"))?
-            };
+        Self::from_value(serde_json::from_str(s).map_err(|e| format!("config: {e}"))?)
+    }
+
+    /// The same for the service's own file, which a newer version may have saved: what this one does
+    /// not know, a key or a choice, is left out, and its paths come with the config (vstack#159). What
+    /// else does not fit, such as a number outside the bounds or a mode of a new form, still refuses
+    /// the file.
+    pub fn from_file(s: &str) -> Result<(Self, Vec<String>), String> {
+        let mut v = serde_json::from_str(s).map_err(|e| format!("config: {e}"))?;
+        let left_out = if v_is(&v, CONFIG_VERSION_V1) {
+            Vec::new()
+        } else {
+            rig_service::take_unknown(&mut v, &config_schema(&[]))
+        };
+        match Self::from_value(v) {
+            Ok(config) => Ok((config, left_out)),
+            Err(e) if left_out.is_empty() => Err(e),
+            Err(e) => Err(format!("{e} (left out before: {})", left_out.join(", "))),
+        }
+    }
+
+    fn from_value(v: serde_json::Value) -> Result<Self, String> {
+        let cfg: Self = if v_is(&v, CONFIG_VERSION_V1) {
+            serde_json::from_value::<ConfigV1>(v)
+                .map_err(|e| format!("config: {e}"))?
+                .into()
+        } else {
+            serde_json::from_value(v).map_err(|e| format!("config: {e}"))?
+        };
         cfg.validate()?;
         Ok(cfg)
     }
@@ -469,6 +565,17 @@ impl Config {
     /// The screens that show something (`enabled`), in key order.
     pub fn enabled(&self) -> impl Iterator<Item = (&String, &ScreenConfig)> {
         self.screens.iter().filter(|(_, s)| s.enabled)
+    }
+
+    /// The library that lists the sources (vstack#154): ours once every screen that shows something
+    /// uses it, so a box without the closed library's file has a list too.
+    pub fn listing_library(&self) -> VideoLibrary {
+        let ours = |s: &ScreenConfig| s.video.library == VideoLibrary::Nstack;
+        if self.enabled().next().is_some() && self.enabled().all(|(_, s)| ours(s)) {
+            VideoLibrary::Nstack
+        } else {
+            VideoLibrary::Sdk
+        }
     }
 
     /// Every rule a config must meet; the message names the field.
@@ -508,6 +615,36 @@ impl Config {
             seen.push(folded);
             screen.validate(&format!("screens.{key}."))?;
         }
+        self.validate_wall()
+    }
+
+    /// The screens of a wall wait equally long, and none waits for its sound besides.
+    fn validate_wall(&self) -> Result<(), String> {
+        let mut wall: Option<(&String, u32)> = None;
+        for (key, screen) in self.enabled() {
+            let Some(ms) = screen.video.wall_reserve_ms else {
+                continue;
+            };
+            let field = format!("screens.{key}.video.wall_reserve_ms");
+            if !WALL_RESERVE_MS.contains(&ms) {
+                let (min, max) = (WALL_RESERVE_MS.start(), WALL_RESERVE_MS.end());
+                return Err(format!("{field}: {ms} ms, allowed {min} to {max}"));
+            }
+            if screen.audio.source != AudioSource::Off {
+                return Err(format!(
+                    "{field}: a wall's screen plays no sound (set screens.{key}.audio.source to off)"
+                ));
+            }
+            match wall {
+                Some((first, other)) if other != ms => {
+                    return Err(format!(
+                        "{field}: {ms} ms, but {other} ms on {first}: a wall has one reserve"
+                    ));
+                }
+                Some(_) => {}
+                None => wall = Some((key, ms)),
+            }
+        }
         Ok(())
     }
 }
@@ -523,7 +660,20 @@ pub struct Totals {
     pub audio_underruns: u64,
     pub audio_overruns: u64,
     pub audio_reopen_drops: u64,
+    /// Pauses in the sound that the sender's own stamps show too (vstack#51): the sender paused,
+    /// or a frame was lost on the network. One the sender and the way made together counts in both.
+    #[serde(default)]
+    pub audio_pauses_sender: u64,
+    /// Pauses in the sound that arose after the sender's submit: on the way or in vdisplay.
+    #[serde(default)]
+    pub audio_pauses_way: u64,
     pub av_corrections: u64,
+    /// Pictures of a wall this screen showed in another refresh than the wall's first screen.
+    #[serde(default)]
+    pub wall_apart: u64,
+    /// Pictures of a wall that were ready too late for their due time (vstack#130).
+    #[serde(default)]
+    pub wall_late: u64,
     /// The process's minor page faults since it started (getrusage `ru_minflt`, vstack#51): the
     /// kernel work behind mapping memory, which a cambox's USB capture shares the CPUs with.
     #[serde(default)]
@@ -540,6 +690,12 @@ pub struct Rates {
     pub video_received_fps: f64,
     pub video_presented_fps: f64,
     pub video_dropped_ps: f64,
+    /// Pictures of a wall shown in another refresh than on its first screen (vstack#130).
+    #[serde(default)]
+    pub wall_apart_ps: f64,
+    /// Pictures of a wall that were ready too late for their due time.
+    #[serde(default)]
+    pub wall_late_ps: f64,
     pub audio_frames_ps: f64,
     pub audio_underruns_ps: f64,
     /// The process's minor page faults per second (vstack#51).
@@ -568,6 +724,8 @@ impl Rates {
             video_received_fps: r(before.video_received, now.video_received),
             video_presented_fps: r(before.video_presented, now.video_presented),
             video_dropped_ps: r(before.video_dropped, now.video_dropped),
+            wall_apart_ps: r(before.wall_apart, now.wall_apart),
+            wall_late_ps: r(before.wall_late, now.wall_late),
             audio_frames_ps: r(before.audio_frames, now.audio_frames),
             audio_underruns_ps: r(before.audio_underruns, now.audio_underruns),
             minor_faults_ps: r(before.minor_faults, now.minor_faults),
@@ -594,7 +752,8 @@ pub struct Status {
     /// empty when ok.
     pub problems: Vec<String>,
     pub config: Config,
-    /// Why the config file was refused at start (the service then runs on the defaults).
+    /// What was wrong with the config file at start: it was refused (the service then runs on the
+    /// defaults), or used without what this version does not know.
     pub config_error: Option<String>,
     /// Why the box's text console could not be hidden (its VT put in graphics mode): fbcon text
     /// and its cursor may then show whenever no picture is out. `None` = hidden, or no console.
@@ -640,8 +799,8 @@ pub struct Status {
     /// Each screen of the config, by its key.
     #[serde(default)]
     pub screens: std::collections::BTreeMap<String, ScreenStatus>,
-    /// The NDI receivers running: one per distinct source and stream, shared by the screens
-    /// that show it (vstack#67).
+    /// The NDI receivers running: one per distinct source, stream and library, shared by the
+    /// screens that show it (vstack#67).
     #[serde(default)]
     pub receivers: Vec<ReceiverStatus>,
 }
@@ -661,8 +820,9 @@ pub struct ScreenStatus {
     /// The NDI source actually connected (also when `video.ndi_source` is null, the fleet
     /// default); `None` while not connected.
     pub ndi_source_name: Option<String>,
-    /// The pixel format the connected receiver asked the SDK for (`BGRX_BGRA` or `UYVY_BGRA`,
-    /// vstack#51); `None` while not connected.
+    /// The pixel format the connected receiver asked the library for (`BGRX_BGRA`, vstack#51;
+    /// `UYVY_UYVA`, or `UYVY_BGRA` for a source that has to be converted, vstack#170); `None` while
+    /// not connected.
     #[serde(default)]
     pub ndi_color: Option<String>,
     /// The size of the last frame the source sent, `WxH` (vstack#51): one other than the
@@ -696,17 +856,32 @@ pub struct ScreenStatus {
     #[serde(default)]
     pub picture_hold_ms: f64,
     pub limiter_reduction_db: f64,
+    /// Why the screen cannot keep step with its wall (vstack#130); `None` = it can, or it
+    /// plays alone.
+    #[serde(default)]
+    pub wall_problem: Option<String>,
+    /// The source is back after a loss, and its last picture stays until it sends one that is not
+    /// black (vstack#148).
+    #[serde(default)]
+    pub returning: bool,
     /// What `health` is judged on: the last seconds' rates and the A/V offset that held through
     /// them; `None` until the screen has run that long.
     pub window: Option<HealthWindow>,
 }
 
-/// One NDI receiver (vstack#67): the source and stream it takes and the screens it feeds.
+/// One NDI receiver (vstack#67): the source and stream it takes, with which library, and the
+/// screens it feeds.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ReceiverStatus {
     /// The configured source (`None` = the fleet default).
     pub source: Option<String>,
     pub bandwidth: VideoBandwidth,
+    /// The one its screens want.
+    #[serde(default)]
+    pub library: VideoLibrary,
+    /// Why `library` does not receive, and what does in its place; `None` = nothing wrong with it.
+    #[serde(default)]
+    pub library_problem: Option<String>,
     /// The source connected now; `None` while not connected.
     pub connected: Option<String>,
     /// The screens it feeds, by key.

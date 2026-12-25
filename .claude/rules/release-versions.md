@@ -10,8 +10,8 @@ paths:
 
 # Real release versions: the tag + GitHub Release flow (issue 1476)
 
-The scheme lives in the project CLAUDE.md, "Versions and releases": a clean X.Y.Z, dev = main + one
-patch, a tag + Release per merge. This file holds the mechanics and the traps.
+The scheme lives in the project CLAUDE.md, "Versions and releases": a clean X.Y.Z, dev above
+main, a tag + Release per merge. This file holds the mechanics and the traps.
 
 ## The flow on a dev->main merge (ci.yml, main push only)
 
@@ -65,9 +65,10 @@ still decides by equality.
 
 - **Every version is a clean semver `X.Y.Z`**, never a `-dev.N` suffix. The ONE version file is
   `[workspace.package] version` in the root `Cargo.toml` (every member is `version.workspace = true`).
-- **A dev bump = the next patch** (`1.8.0` -> `1.8.1`), made as the first commit after each
-  dev->main merge, so dev is always one patch above main and the next release ships exactly it.
-  Several lanes in one round share that one bump (the supervisor bumps once per release).
+- **The numbers say something since 2.0.0** (owner 24.12.2026, issue 1665): a fix raises the last number, a new
+  function the middle one and sets the last to 0, a big rebuild the first. The first commit after each dev->main
+  merge is the next patch (`2.0.0` -> `2.0.1`), so the gate stays green; the first new function of the round turns
+  it into the next middle number (`2.1.0`). Several lanes in one round share the bump.
 - **Every merge to main is a release:** ci.yml's `release-tag` job checks the
   artifact against the capture pin and pushes `vX.Y.Z` on the merge commit (re-run = OK, a tag on
   another commit = loud FAIL: dev was not bumped), then its `release` job calls

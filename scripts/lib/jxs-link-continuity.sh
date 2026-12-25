@@ -228,6 +228,9 @@ jxs_link_continuity_gate() {
   else
     python3 "$py" --from-block "$block" 2>&1 | sed 's/^/    /' || true
   fi
+  # issue 1553, report-only: where a box itself lost packets in the window (card / kernel / queue, with the time)
+  python3 "$here/e2e_wire_loss.py" --dir "$dir" --box "strih=$strih" --box "stream=$stream" \
+    --verdict-json "$verdict" 2>&1 | sed 's/^/    [wire-loss] /' || true
   rc=0
   python3 "$py" --from-block "$block" >/dev/null 2>&1 || rc=$?
   if [ "$rc" = 0 ]; then

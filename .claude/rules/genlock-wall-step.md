@@ -1,7 +1,5 @@
 ---
 paths:
-  - "vendor/obs-studio/libobs/obs-genlock-wall-step.h"
-  - "vendor/obs-studio/libobs/obs-video.c"
   - "tests/genlock_wall_step_parity_1372.rs"
   - "tests/genlock_qpc_wall_step_parity_1372.rs"
 ---
@@ -10,7 +8,7 @@ paths:
 
 dantesync 1.9.0 takes the system-clock RATE from the Dante tick and steps the fleet DATE with NTP:
 up to ~50 ms, about every 1.8 h, announced (`date_step_pending_ns`) and applied fleet-wide. The
-Windows OBS media clock (`os_gettime_ns`, `windows-disciplined-media-clock.md`) follows the rate and
+Windows OBS media clock (`os_gettime_ns`, `obs:.claude/rules/windows-media-clock.md` (obs issue 196)) follows the rate and
 by design NEVER a step. So at a date step the wall clock jumps against the media clock, and every
 place that combines the two sees it. The first live step (−51.039 ms, 25.9.2026 23:17:07 UTC) hit
 three of them. The decision is ROZHODNUTÉ 5841039244 on the ticket.

@@ -20,6 +20,12 @@ on `:8893`: the MACHINE SERVICE of dcontroller's rig-service contract v2, sectio
 `docs/rig-service-contract.md`, posted on issue 1602 as comment 7710998959; camera-box's answer 7711038781).
 It names the machine and lists every rig service the box can run, also those that are off or down.
 
+**cam2's intercom reads `inactive` without a problem in TEST mode** (issue 1666): its own condition holds it back
+while the test picture has the sound card, and systemd says so (`ConditionResult=no` with a
+`ConditionTimestamp`; without that time nobody started the unit since the boot, a problem, issue 1668). systemd judges a condition
+only at a start, so TEST asks for one after it stopped the service. A program that parks a service another way
+needs that start too, or the machine reads `warn`.
+
 **It switches nothing.** The owner ruled on 14.12.2026 (airuleset#1484) that each service owns its own
 on/off (contract section 3: `state`, `PUT /api/state` on the service itself). An earlier cut of this lane
 switched units through systemctl with an rw window; it was removed. Never add unit switching here: a
@@ -73,6 +79,9 @@ service's on/off request goes to that service's project.
   `services: [{id, app, status_url, probe_url, active, state, health, version, units, status_error?}]`.
   `state` / `health` are the service's OWN word from its status. The manifest and identity are re-read
   per gather.
+- `network: {<card>: {link, speed_mbit, duplex}}` (issue 1649): the wired cards from sysfs, `null` = not known.
+  Speed and duplex are read again only when `carrier_changes` or the card's index moved, because each read
+  asks the driver (USB traffic on stream-snv). The expected speed is dcontroller's site fact, never judged here.
 - **A read is bounded and shared**: every system unit is read in ONE `systemctl show -p ... u1 u2 ...`
   (1.5 s; when the batch fails for any reason but a timeout, e.g. a unit systemctl refuses, every unit is
   re-read on its own, concurrently, so only that one is unreadable); each service's own reads (user units
@@ -102,7 +111,7 @@ service's on/off request goes to that service's project.
   manifest written for another machine, a listed unit not installed, a unit not running while it starts at
   boot (`enabled` / `enabled-runtime` only: a static, indirect, linked, alias, generated or transient unit
   starts when something pulls it in), a running service whose status is unreadable (warn). A service the box does not start (disabled /
-  masked) and that is not running is listed without a problem.
+  masked / held back by its own condition) and that is not running is listed without a problem.
 - **Never judge a camera here** (issue 1600): grading `:8896/video.json` in this agent would be guessing another
   service's health. camera-box serves its own `GET /api/status` on `:8896` (vstack repo), then its fact changes.
 - `GET /api/machines`: the bare `[{name, status_url}]` of the venue (503 `{"error"}` without a manifest).

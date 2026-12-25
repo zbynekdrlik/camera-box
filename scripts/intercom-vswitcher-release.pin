@@ -1,0 +1,8 @@
+# issue 1658: the intercom release for a strih while vswitcher cuts. It takes the phones' picture from vswitcher and
+# has none from OBS, so it lies beside the hub of scripts/intercom-release.pin and strih-cutter chooses
+# (scripts/lib/strih-intercom-vswitcher.sh). The sha256 is the release's intercom-hub-linux-amd64.tar.gz.
+# Once vswitcher has taken over for good, this release becomes the one pin and this file goes.
+INTERCOM_RELEASE_TAG=v2.0.2
+INTERCOM_RELEASE_SHA256=fd7579f71f11c32e11218ba9b4f032d768e9ce83c2670c2b7bd5d4f401198598
+# intercom-phone-linux-amd64.tar.gz of the same release: the phones in the load of scripts/vswitcher-e2e.sh
+INTERCOM_PHONE_SHA256=917193f62f5847936dbeba748572f871bebb927f0ac7fcdc8634c6033ed26c53

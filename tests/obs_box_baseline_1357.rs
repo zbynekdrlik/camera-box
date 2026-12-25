@@ -788,10 +788,11 @@ mem_bytes=16000000000
 swap_fstab=1
 coredump_dropin=1
 coredump_effective=external,256M,256M
+updater_gate=1
 gather_done=1
 ";
 
-const ITEMS: [&str; 23] = [
+const ITEMS: [&str; 24] = [
     "timezone",
     "net",
     "perf",
@@ -814,6 +815,7 @@ const ITEMS: [&str; 23] = [
     "touchpad",
     "swap",
     "coredump",
+    "updater-gate",
     "nic-standard",
 ];
 
@@ -1665,6 +1667,8 @@ fn no_bare_apt_get_update_on_the_obs_box_provisioning_paths() {
         "scripts/lib/obs-box-swap.sh",
         // issue 1441: the coredump bound (sourced by the system half)
         "scripts/lib/obs-box-coredump.sh",
+        // issue 1553: no remoteos upgrade while OBS is live (sourced by the system half)
+        "scripts/lib/obs-box-updater-gate.sh",
         "scripts/lib/strih-provision.sh",
         "scripts/lib/strih-drm-output.sh",
         // issue 1424: the X config of the fixed HDMI outputs (sourced by strih-drm-output.sh)

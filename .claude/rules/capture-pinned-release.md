@@ -40,3 +40,8 @@ and installs it. A capture bug is a vstack issue, never a change here.
   1.9.19 -> 1.9.15 for ~3 min. Deploy dev's pin this way:
   `bash -c '. scripts/lib/capture-release.sh; capture_release_fetch "$PWD" linux "$1"' _ <dir>` then
   `CAMERA_SET=camN scripts/deploy-fleet.sh --binary <dir>/vcapture --no-relay`, and check the `version a -> b` line.
+- **From vcapture 2.0.4 a camera without a setting sends NDI with our library** (issue 1672), whose file
+  `/usr/lib/nstack/libnstack.so` lies there BEFORE the install, by hand (never put it into this public repository); without it
+  the camera takes the closed library and `/api/status` says so (`ndi_library`). A setting equal to the default is not saved, so
+  after a step back to 1.9.43 .. 2.0.3 set `ndi.library` again. A vcapture older than 1.9.43 refuses a settings file with an
+  `ndi` key: `PUT :8896/api/config` `"ndi": {"library": "sdk"}` does not take the key away there, look at the file first.

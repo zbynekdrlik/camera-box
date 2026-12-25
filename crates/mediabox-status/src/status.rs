@@ -10,11 +10,14 @@
 
 use crate::identity;
 use crate::manifest::{self, ServiceDef, VersionSource};
+use crate::network;
 use crate::probe::{self, Health};
 use crate::systemd::{self, UnitProps};
 use crate::Config;
 use serde::Serialize;
 use serde_json::Value;
+use std::collections::BTreeMap;
+use std::sync::Arc;
 
 /// The rig-service contract version this status follows.
 pub const CONTRACT: u32 = 2;
@@ -106,6 +109,8 @@ pub struct StatusDoc {
     pub machine: Option<MachineView>,
     pub state: &'static str,
     pub switchable: bool,
+    /// The wired network cards by name (issue 1649).
+    pub network: BTreeMap<String, network::Card>,
     pub services: Vec<ServiceStatus>,
 }
 
@@ -119,9 +124,16 @@ fn starts_at_boot(unit_file_state: &str) -> bool {
     matches!(unit_file_state, "enabled" | "enabled-runtime")
 }
 
+/// The unit does not run because its own start condition refused it (cam2's intercom while the rig's TEST has
+/// the sound card, issue 1666). A `failed` unit ran, so it is never held back; nor is one that nobody started
+/// since the boot: systemd says `no` for it as well, but has no time for the answer (issue 1668).
+fn held_back(p: &UnitProps) -> bool {
+    p.active_state == "inactive" && p.condition_result == "no" && !p.condition_timestamp.is_empty()
+}
+
 /// Pure: the service's entry and the problems it shows the machine. A service the box does not start
-/// (disabled, masked) and that is not running is listed without a problem: whether a service is on
-/// is its own business. Not installed, crashed or stopped while it starts at boot, or an unreadable
+/// (disabled, masked, held back by its own condition) and that is not running is listed without a
+/// problem: whether a service is on is its own business. Not installed, crashed or stopped while it starts at boot, or an unreadable
 /// status while it runs: those are the machine's problems (warn).
 pub fn assemble_service(f: &ServiceFacts) -> (ServiceStatus, Vec<Problem>) {
     let id = &f.def.id;
@@ -135,7 +147,10 @@ pub fn assemble_service(f: &ServiceFacts) -> (ServiceStatus, Vec<Problem>) {
             Ok(p) => {
                 if p.load_state == "not-found" {
                     problems.push(Problem::warn(format!("{id}: {name} is not installed")));
-                } else if starts_at_boot(&p.unit_file_state) && !running(&p.active_state) {
+                } else if starts_at_boot(&p.unit_file_state)
+                    && !running(&p.active_state)
+                    && !held_back(p)
+                {
                     problems.push(Problem::warn(format!(
                         "{id}: {name} is {} although it starts at boot ({})",
                         p.active_state, p.unit_file_state
@@ -363,8 +378,13 @@ pub async fn services_status(
 }
 
 /// The whole `GET /api/status` document (contract v2 sections 1-4).
-pub async fn machine_status(cfg: &Config, run_id: &str) -> StatusDoc {
+pub async fn machine_status(cfg: &Config, run_id: &str, links: &Arc<network::Links>) -> StatusDoc {
     let mut problems = Vec::new();
+    let (links, root) = (links.clone(), cfg.fs_root.clone());
+    let network = tokio::time::timeout(
+        SERVICE_DEADLINE,
+        tokio::task::spawn_blocking(move || links.read(&root)),
+    );
     let identity = match identity::load(&cfg.identity_path) {
         Ok(id) => {
             if id.dante_address_missing() {
@@ -405,6 +425,20 @@ pub async fn machine_status(cfg: &Config, run_id: &str) -> StatusDoc {
             Vec::new()
         }
     };
+    let network = match network.await {
+        Ok(Ok(cards)) => cards,
+        e => {
+            problems.push(Problem::warn(format!(
+                "the network cards cannot be read: {}",
+                if e.is_err() {
+                    "timed out"
+                } else {
+                    "the read failed"
+                }
+            )));
+            BTreeMap::new()
+        }
+    };
     let health = box_health(&problems);
     tracing::debug!(health = health.as_str(), problems = ?problems, "status");
     StatusDoc {
@@ -420,6 +454,7 @@ pub async fn machine_status(cfg: &Config, run_id: &str) -> StatusDoc {
         }),
         state: "on",
         switchable: false,
+        network,
         services,
     }
 }
@@ -446,7 +481,16 @@ mod tests {
             load_state: load.into(),
             active_state: active.into(),
             unit_file_state: file.into(),
+            ..UnitProps::default()
         })
+    }
+
+    /// An enabled unit as `systemctl show` prints it, with systemd's answer on its own start condition
+    /// and when it was judged (empty = no start since the boot).
+    fn conditioned(active: &str, result: &str, judged: &str) -> Result<UnitProps, String> {
+        Ok(crate::systemd::parse_show(&format!(
+            "LoadState=loaded\nActiveState={active}\nUnitFileState=enabled\nConditionResult={result}\nConditionTimestamp={judged}\n"
+        )))
     }
 
     fn facts(
@@ -573,6 +617,30 @@ mod tests {
         for file in ["enabled", "enabled-runtime"] {
             let (_, p) = assemble_service(&facts(vec![props("loaded", "inactive", file)], None));
             assert_eq!(box_health(&p), Health::Warn, "{file}");
+        }
+    }
+
+    #[test]
+    fn a_unit_its_own_condition_holds_back_is_off_not_a_problem() {
+        // cam2 in TEST (issue 1666): the condition refused its last start
+        let at = "Thu 2026-12-24 19:19:47 CET";
+        let (s, p) = assemble_service(&facts(vec![conditioned("inactive", "no", at)], None));
+        assert!(p.is_empty(), "{p:?}");
+        assert_eq!(s.active, "inactive");
+        // the condition let the last start through, so it was stopped or died; `failed` is never held back;
+        // `no` without a time is systemd's first value: nobody started the unit since the boot (issue 1668)
+        for (active, result, judged) in [
+            ("inactive", "yes", at),
+            ("inactive", "", ""),
+            ("failed", "no", at),
+            ("inactive", "no", ""),
+        ] {
+            let (_, p) = assemble_service(&facts(vec![conditioned(active, result, judged)], None));
+            assert_eq!(
+                box_health(&p),
+                Health::Warn,
+                "{active}/{result}/{judged}: {p:?}"
+            );
         }
     }
 

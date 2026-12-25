@@ -63,6 +63,7 @@ _SCRIPTS = os.path.dirname(os.path.abspath(__file__))
 if _SCRIPTS not in sys.path:
     sys.path.insert(0, _SCRIPTS)
 import cambox_segments  # noqa: E402
+import e2e_report_av_dock as _av_dock  # noqa: E402  (issue 1553)
 import e2e_report_program_audio as _program_audio  # noqa: E402  (issue 1439)
 import e2e_report_youtube as _youtube  # noqa: E402  (issue 1404)
 import e2e_report_jxs_link as _jxs_link  # noqa: E402  (issue 1387)
@@ -400,10 +401,11 @@ def _run_passed(verdict):
     continuity gate, which the E2E folds into its exit after the merge (a FAIL or UNKNOWN block);
     issue 1404: and the BLOCKING YouTube end point (the `youtube_leg` block), folded the same way;
     issue 1387: and the BLOCKING JPEG XS link continuity gate (the `jxs_link_continuity` block);
-    issue 1534: and the BLOCKING whole-session video gate (the `genlock_session_continuity` block)."""
+    issue 1534: and the BLOCKING whole-session video gate (the `genlock_session_continuity` block);
+    issue 1553: and the recording's A/V value against the stream dock's (the `av_dock_compare` block)."""
     return (bool(verdict.get("overall_pass")) and not _program_audio.blocks(verdict)
             and not _youtube.blocks(verdict) and not _jxs_link.blocks(verdict)
-            and not _session.blocks(verdict))
+            and not _session.blocks(verdict) and not _av_dock.blocks(verdict))
 
 
 def _section_overall(verdict, meta):
@@ -436,6 +438,9 @@ def _section_overall(verdict, meta):
     pa_label = _program_audio.summary_label(verdict)  # issue 1439
     if pa_label:
         blockers.append(pa_label)
+    ad_label = _av_dock.summary_label(verdict)  # issue 1553
+    if ad_label:
+        blockers.append(ad_label)
     yt_label = _youtube.summary_label(verdict)  # issue 1404
     if yt_label:
         blockers.append(yt_label)
@@ -1372,6 +1377,9 @@ def compose_summary(verdict: dict, meta: dict | None = None) -> str:
     pa_label = _program_audio.summary_label(verdict)  # issue 1439: the program-audio gate
     if pa_label:
         failures.append((pa_label, _OWN_CLAUDE))
+    ad_label = _av_dock.summary_label(verdict)  # issue 1553: the recording against the stream dock
+    if ad_label:
+        failures.append((ad_label, _OWN_CLAUDE))
     yt_label = _youtube.summary_label(verdict)  # issue 1404: the YouTube end point
     if yt_label:
         failures.append((yt_label, _OWN_CLAUDE))
@@ -1448,6 +1456,9 @@ def compose_report(verdict: dict, meta: dict | None = None) -> str:
     pa_section = _program_audio.section(verdict)  # issue 1439
     if pa_section is not None:
         sections.append(pa_section)
+    ad_section = _av_dock.section(verdict)  # issue 1553
+    if ad_section is not None:
+        sections.append(ad_section)
     yt_section = _youtube.section(verdict)  # issue 1404
     if yt_section is not None:
         sections.append(yt_section)

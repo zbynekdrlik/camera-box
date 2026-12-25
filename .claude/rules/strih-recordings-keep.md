@@ -39,6 +39,10 @@ compares the copies, so change both sides together.
 - **An operator recording:** a regular file directly in the active OBS profile's record directory,
   named `YYYY-MM-DD HH-MM-SS.mkv|mp4|mov`, of at least 1 GiB. Anything else (an OBS `(2)` suffix, a
   symlink, a smaller file) is IGNORE: it never counts and is never deleted.
+- **A camera's own file**, `YYYY-MM-DD HH-MM-SS camN.mkv` (N = 1..99, made by vswitcher, vswitcher#6), of at
+  least 1 GiB: it never makes a service day and joins no chain, but it needs its room (`largest_day`). It
+  goes when its date is before the cutoff and before the oldest kept program, and it ended before that
+  program started. The E2E sweep never matches such a name, so a short camera clip is never deleted.
 - **A chain:** one recording, or several parts. A recording starts at its name and ends at its mtime. The
   next one joins when its start is at most 30 s before (`SRK_CHAIN_OVERLAP_S`) and at most 120 s after
   (`SRK_CHAIN_GAP_S`) the end of the one before. Both limits are included, and the mtime's fraction
@@ -141,6 +145,9 @@ reading decides the turn's plan and its checks. In order:
    up" and for a real error.) The client is the house one (`obs_phase2._conn` / `_rpc`) on the no-auth
    `127.0.0.1:4455` server of setup step 7, so there is no password anywhere.
 6. The running OBS records into this directory (`GetRecordDirectory`).
+   With no OBS process the running vswitcher answers for 5 and 6 (issue 1656): `/api/v1/state` says `active` false
+   for the program and every camera, and its one `vswitcher-media` was started with this directory. Neither runs:
+   held, as with OBS off.
 7. No process has any file in the directory open.
 
 The guard then deletes that one file while it holds the file's lease. One run at a time holds a lock on

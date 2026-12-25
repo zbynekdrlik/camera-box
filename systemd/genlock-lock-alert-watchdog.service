@@ -17,6 +17,6 @@ ExecStart=%h/devel/camera-box/scripts/genlock-lock-alert-watchdog.sh
 # (a killed oneshot is a failed unit and a pass that pages nothing; 60 s did that on 8.12.2026 16:46
 # once issue 1441 grew the roster to 5 boxes, 3 of them traveling). Per box: the :8899 curl 10 s +
 # the decision 5 s + one notify 20 s = 35 s; a traveling box adds its home probe (resolve 2 s +
-# OBS-WS connect 4 s). 5 boxes, 3 traveling: 5 x 35 + 3 x 6 = 193 s.
+# OBS-WS connect 4 s). 4 boxes, 2 traveling: 4 x 35 + 2 x 6 = 152 s.
 # tests/python/test_watchdog_pass_bound_1553.py recomputes it from the scripts' own defaults.
 TimeoutStartSec=240

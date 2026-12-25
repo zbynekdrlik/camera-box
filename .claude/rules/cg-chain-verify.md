@@ -10,7 +10,7 @@ paths:
 # CG-chain receiver-side verdict (#1300)
 
 `scripts/cg-chain-verify.sh` is the CG chain's equivalent of `recording-e2e.sh` for the FIFO-audit
-level: per hop (SongPlayer `SP-*` → cg OBS/RESOLUME-SNV → strih `cg`, stream only on request) it
+level: per hop (SongPlayer → strih `CG-obs`; stream only on request) it
 reads ONE aligned `genlock-fifo audit` window, runs the cadence-agnostic playback verdict, reads
 the per-source `asrc: source '<x>' estimated=` ppm residual, prints a per-hop table + overall
 PASS/FAIL, and **exits non-zero (3) on FAIL** (a verdict tool, NOT an always-exit-0 preflight). It
@@ -120,15 +120,9 @@ drop, no underrun, no re-latch. The old rule would have FAILed it at 102 ms.
 
 ## Hops, sources, and the reader seam
 
-- `cg-obs` → each SongPlayer video input, ENUMERATED dynamically from the log (never a static list
-  — burn-target-enumeration discipline). The name pattern is an operator-overridable ERE,
-  `CG_CHAIN_CGOBS_SRC_RE` (default `sp-.*_video`, the issue-1300 Work spec), matched
-  CASE-INSENSITIVELY (so `SP-1_video`/`sp-1_video` both match). **The EXACT live RESOLUME-SNV source
-  name is NOT yet confirmed against a real OBS log (the rig is off) — confirm it at the first live
-  run and either pin it via `CG_CHAIN_CGOBS_SRC_RE` or update this default; a pattern that matches
-  nothing makes the cg-obs hop report `NO SOURCES` and FAIL (fail-closed, never a false PASS).**
-  `strih` → `cg` (expected: a missing `cg` audit line FAILs).
-- **The default hop list is `cg-obs strih` (issue 1380, ROZHODNUTIE 27.9.2026).** The owner removed
+- `strih` → its graphics input (expected: a missing audit line FAILs). The `cg-obs` hop read the graphics OBS
+  on resolume-snv, retired 22.12.2026 (issue 1647); a run asks for it only with an old log.
+- **The default hop list is `strih` (issues 1380 + 1647).** The owner removed
   the stream input the stream hop used to read (`NDI obs hudba`). The stream hop runs only when asked
   for: `--hops "... stream"` or env `CG_CHAIN_HOPS`. Its input is `CG_CHAIN_STREAM_SRC` (default
   `NDIA cg stream`, the CG-named NDI input of the live stream production scene read 27.9.2026; it is

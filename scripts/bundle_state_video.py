@@ -20,6 +20,8 @@ cumulative `received` that goes backwards is a source restart: that connection's
 moves to that line. Per-window JPEG XS counters are summed since the connection's first window SEEN,
 which `counters_since` names. Each JPEG XS connection also carries its newest window's quality
 (issue 1589: `bpp`, `fps`, `bpp_cap`, `bpp_auto`, `encode_ms_*`, `quality_detail`, `quality_health`).
+An NDI input's `source` + `label` = the machine and the full NDI name of its receiver's newest start
+line (issue 1671).
 
 Raw counters keep their log names; the derived names of the draft contract (frames_duplicated =
 underruns, frames_received = received / frames) are added only where they are exact. Pure except
@@ -65,6 +67,8 @@ _CAM_INPUT = re.compile(r"^JXS (cam\d+) src$")
 # no limit; ...`) or a change (`max bpp A -> B (0 = no limit)`), and the program output's encode time
 # + auto flag, whose values the numeric field pattern does not read.
 _JXS_CAP = re.compile(r"jxs-source '([^']+)': (?:listening on UDP \d+ \([^;]*; max bpp (\d+),|max bpp \d+ -> (\d+) )")
+# Issue 1671: which sender an NDI input is set to, from DistroAV's line at every start of its receiver.
+_NDI_SENDER = re.compile(r"Started Receiver Thread for OBS source: '(.+)' and NDI Source Name: ((\S+) \(.+\))'?\s*$")
 _ENCODE_MS = re.compile(r"(?:^|\s)encode_ms_avg/max=(\d+(?:\.\d+)?)/(\d+(?:\.\d+)?)(?=\s|$)")
 _AUTO = re.compile(r"(?:^|\s)auto=(on|off)(?=\s|$)")
 QUALITY_MAX_AGE_S = 20  # a newest window older than this = a dead link (event_assert's JXS_WINDOW_MAX_AGE_S)
@@ -294,6 +298,7 @@ class VideoFollower:
         self.path = path
         self.clock = _Clock(path)
         self.conns = {}
+        self.senders = {}  # NDI input -> (node, full NDI name), issue 1671
         self.labels = seed_labels(self.seed_path)
 
     def _conn(self, key, **base):
@@ -306,6 +311,8 @@ class VideoFollower:
 
     def feed_line(self, line):
         """One complete log line (no newline)."""
+        if self._note_sender(line):
+            return
         t = self.clock.iso(line)
         m = _AUDIT.search(line)
         if m:
@@ -381,12 +388,21 @@ class VideoFollower:
                 if cursor.cut_start:
                     for line in _head_lines(cursor.path, self.head_bytes):
                         self._note_cap(line)
+                        self._note_sender(line)
                     try:
                         self.clock.start_at_tail(lines, os.path.getmtime(cursor.path))
                     except OSError:
                         pass  # the log was removed under the read: the next pass starts over
             for line in lines:
                 self.feed_line(line)
+
+    def _note_sender(self, line):
+        """Issue 1671: the machine an NDI input receives from. Opens no record: an input is reported once
+        its audit line is there. A start line without a name keeps the last known sender."""
+        m = _NDI_SENDER.search(line)
+        if m:
+            self.senders[m.group(1)] = (m.group(3).lower(), m.group(2))
+        return bool(m)
 
     def _note_cap(self, line):
         """Issue 1589: an input's receiver cap from its start / change line. Opens no counting: a cap read
@@ -407,6 +423,8 @@ class VideoFollower:
                 rec = {"id": f"{c['kind']}:{self.node}:{name}", "sink": self.node,
                        "sink_input": name, "kind": c["kind"], "direction": direction,
                        "counters_since": c.get("counters_since")}
+                if c["kind"] == "ndi" and name in self.senders:
+                    rec["source"], rec["label"] = self.senders[name]
                 if "source" in c:
                     rec["source"] = c["source"]
                 if "label" in c:

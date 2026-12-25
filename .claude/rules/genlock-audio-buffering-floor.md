@@ -1,12 +1,6 @@
 ---
 paths:
-  - "vendor/obs-studio/libobs/obs-genlock-audio-buffering.h"
-  - "vendor/obs-studio/libobs/obs-audio.c"
-  - "vendor/obs-studio/libobs/obs.c"
   - "tests/genlock_audio_buffering_parity_1367.rs"
-  - "tests/genlock_audio_buffering_wiring_1367.rs"
-  - "vendor/obs-studio/libobs/obs-genlock-mix-guard.h"
-  - "vendor/obs-studio/libobs/obs-output.c"
   - "tests/genlock_audio_slice3_1425.rs"
   - "scripts/obs-guarded-launch.ps1"
   - "scripts/rig-health-audit.py"
