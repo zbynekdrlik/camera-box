@@ -569,7 +569,7 @@ jobs:
           RIG_LEASE_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           RIG_LEASE_JOB: ${{ github.job }}
           # issue 1450: this deploy restarts camera-box on the SNV camboxes only
-          # (dcontroller rig/lease/rig-lease-resources.txt); the other venues' deploy below takes no lease.
+          # (dcontroller rig/lease/rig-lease-resources.txt); a merge deploys to no other venue.
           RIG_LEASE_RESOURCES: snv-cams
         run: bash scripts/rig-busy-gate.sh
 
@@ -596,41 +596,15 @@ jobs:
           CAMERA_SET="$deploy_set" scripts/deploy-fleet.sh --binary dist/vcapture --frame-probe dist-probe/frame-probe
 
       # issue 1432: release the SNV rig lease right after the SNV deploy (also on a failure or a
-      # cancellation); the other venues' deploy below is a different rig the lease does not cover.
+      # cancellation).
       - name: Release the shared rig lease (issue 1432, always)
         if: always()
         env:
           RIG_LEASE_RUN_ID: ${{ github.run_id }}
         run: bash scripts/rig-lease-release.sh
 
-      # issue 1413: the camboxes of every OTHER venue (Poprad since 11.10.2026) get the same build.
-      # The venues and their cameras come from the strih fact files (scripts/strih-boxes/*.env), so a
-      # third venue is a fact-file edit. Each camera is dialled at its dev1 address (the venue's
-      # STRIH_CAMERA_DEV1_NET); one that does not answer ssh :22 is SKIPPED by name (exit 0), and a
-      # reachable one that fails its swap reds this job, like an SNV box. Runs even when the SNV step
-      # failed (separate hardware); a binary step, its failure is never tolerated.
-      - name: Deploy to every other venue's camboxes (unreachable skipped)
-        if: ${{ !cancelled() }}
-        run: |
-          set -euo pipefail
-          chmod +x dist/vcapture
-          # shellcheck source=scripts/lib/dantesync-fleet.sh
-          venues="$(. scripts/lib/dantesync-fleet.sh && dantesync_fleet_away_venues)"
-          if [ -z "$venues" ]; then
-            echo "no other venue lists a camera in scripts/strih-boxes/*.env -- nothing to deploy"
-            exit 0
-          fi
-          rc=0
-          for v in $venues; do
-            echo "Deploying camera-box $(dist/vcapture --version 2>/dev/null | awk '{print $NF}') to venue $v"
-            v_rc=0
-            scripts/deploy-fleet.sh --binary dist/vcapture --venue "$v" || v_rc=$?
-            if [ "$v_rc" -ne 0 ]; then
-              echo "::error::deploy-fleet.sh --venue $v exited $v_rc (its lines above name the cause)"
-              rc=1
-            fi
-          done
-          exit "$rc"
+      # The cameras of another venue (Poprad) are never deployed by a merge: the owner approves every change there
+      # first (22.12.2026, issue 1441). By hand: scripts/deploy-fleet.sh --binary <vcapture> --venue pp
 
   version-check:
     name: Version is above main (dev only)
