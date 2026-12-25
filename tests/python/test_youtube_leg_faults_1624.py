@@ -221,22 +221,36 @@ def test_the_report_names_both_deaths():
     assert "výpadok hlavného vstupu YouTube: dup 0 / skip 0" in text and "záložného vstupu YouTube: dup ?" in text
 
 
-def test_the_rig_test_asks_for_both_deaths_by_default(tmp_path):
+BOTH_DEATHS = "primary:170,backup:270"
+
+
+@pytest.mark.parametrize("asked", (None, BOTH_DEATHS))
+def test_the_rig_test_cuts_an_ingest_only_when_asked_to(tmp_path, asked):
+    """Owner 25.12.2026 (issue 1665): camera-box's own release test runs YouTube the way a service does."""
     fk = scripted_fakes(tmp_path)
     fk.env.pop("YOUTUBE_LEG_FAULTS")
+    if asked:
+        fk.env["YOUTUBE_LEG_FAULTS"] = asked
     fk.env.update(E2E_EXECUTE_VERDICT="1", RUN_ID="r")
     out = tmp_path / "out"
     out.mkdir()
     prog = (f". {REPO}/scripts/lib/youtube-leg.sh; stray_session_check_assert() {{ :; }}\n"
             f"youtube_leg_start {REPO}/scripts strih stream newlevel pw {out}; sleep 1; "
-            f"tr '\\0' ' ' </proc/$(cat {out}/youtube-leg/watch.pid)/cmdline; _youtube_leg_watch_end {out}/youtube-leg")
+            f"tr '\\0' '|' </proc/$(cat {out}/youtube-leg/watch.pid)/cmdline; _youtube_leg_watch_end {out}/youtube-leg")
     r = subprocess.run(["bash", "-c", prog], capture_output=True, text=True, env=fk.env, timeout=60)
-    assert "--faults primary:170,backup:270" in r.stdout, r.stdout + r.stderr
+    assert f"--faults|{asked or ''}|" in r.stdout, r.stdout + r.stderr
+
+
+def test_only_restreamers_release_run_asks_for_the_deaths():
+    """`measure` = the run restreamer starts for its own release; a pull request of ours never cuts."""
+    wf = (REPO / ".github/workflows/full-path-e2e.yml").read_text()
+    line = [x.strip() for x in wf.splitlines() if x.strip().startswith("YOUTUBE_LEG_FAULTS:")]
+    assert line == ["YOUTUBE_LEG_FAULTS: ${{ inputs.measure && '%s' || '' }}" % BOTH_DEATHS]
 
 
 @pytest.mark.parametrize("late", (0, 12))
 def test_the_default_plan_hits_pictures_inside_a_300_s_recording(late):
-    plan = ylt.parse_plan("primary:170,backup:270")
+    plan = ylt.parse_plan(BOTH_DEATHS)
     v, reasons = _verdict(_tiles(), [(i, T0 + at + late) for i, at in plan])
     assert reasons == [] and all(f["tiles"] for f in v["faults"])
     assert not set(v["faults"][0]["tiles"]) & set(v["faults"][1]["tiles"])
