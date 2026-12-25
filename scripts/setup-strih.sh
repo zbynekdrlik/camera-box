@@ -704,6 +704,7 @@ step 13 "Intercom hub unit + matrix (issue 1345; issue 1418: started on the stri
 # The strih intercom hub IS the interkom (the N-1 mix for the VBAN camboxes + the phones) since 20.9.2026:
 # unit + routing TOML + drop-ins, enabled; STARTED (stopped) or RESTARTED (its install changed) on the strih role after step 14
 # (issue 1487: v1.9.43 has no Janus leg; the old order only waited for the Janus room credential).
+obs_box_dmdns_install "${HERE}/.." "$(strih_box_loaded_name)" || fail "issue 1670: the box's shared Dante name service dmdns (above)"   # before the hub: a device asks for it once, at its start
 if WHY="$(obs_box_step_applies 13)"; then   # issue 1439: the stream role runs no hub (lib: strih_intercom_hub_remove)
   # issue 1487: binary, unit and routing file come from the ONE bundle of the pinned intercom release.
   strih_intercom_hub_binary_install /usr/local/bin/intercom-hub "$IH_BUNDLE" "${HERE}/.." || fail "intercom-hub install from ${IH_BUNDLE} failed (above)"

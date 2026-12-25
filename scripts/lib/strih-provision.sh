@@ -108,6 +108,11 @@ if ! declare -F obs_box_dleg_grade_report >/dev/null; then
   # shellcheck source=scripts/lib/obs-box-dleg-slice.sh
   . "$(dirname "${BASH_SOURCE[0]}")/obs-box-dleg-slice.sh"
 fi
+# issue 1670: the box's one Dante mDNS process (setup-strih step 13, verify-strih).
+if ! declare -F obs_box_dmdns_install >/dev/null; then
+  # shellcheck source=scripts/lib/obs-box-dmdns.sh
+  . "$(dirname "${BASH_SOURCE[0]}")/obs-box-dmdns.sh"
+fi
 # issue 1412: step 4's prefix install never writes into a file a running OBS maps.
 if ! declare -F strih_bundle_tree_install >/dev/null; then
   # shellcheck source=scripts/lib/strih-bundle-install.sh
