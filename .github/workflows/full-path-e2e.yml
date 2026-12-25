@@ -369,6 +369,9 @@ jobs:
           # is set by the fetch step immediately above (pull_request only). workflow_dispatch
           # (manual operator soak) is UNCHANGED — stays in plan-print mode for the MCP holder.
           E2E_EXECUTE_VERDICT: ${{ (github.event_name == 'pull_request' || inputs.measure) && '1' || '0' }}
+          # issue 1665 (owner 25.12.2026): only the run restreamer starts for its own release (`measure`) cuts both
+          # YouTube connections (issue 1624); our release test runs YouTube the way a service does.
+          YOUTUBE_LEG_FAULTS: ${{ inputs.measure && 'primary:170,backup:270' || '' }}
           # #711: the SAME bot-token #notifications path ci.yml's/this workflow's own "Discord
           # alert" steps already use (see .claude/skills/ci) — recording-e2e.sh's own
           # E2E_EXECUTE_VERDICT=1 branch posts the full Slovak report via

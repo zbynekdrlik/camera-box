@@ -41,8 +41,9 @@ switch to skip it in that mode. A refused delivery, a guard refusal, no VOD or a
 
 ## The ingest deaths and the tiles (issue 1624)
 
-- The watch cuts each live ingest of "e2e rtmp" once through restreamer's `POST .../fault`: `primary` 170 s and
-  `backup` 270 s after the recording start (`YOUTUBE_LEG_FAULTS`, empty = none). A cut hits the pictures being SENT,
+- Only a run restreamer starts for its own release (`measure`) cuts, ours never does (owner 25.12.2026, issue 1665): the workflow
+  sets `YOUTUBE_LEG_FAULTS`, the default is none. The watch then cuts each live ingest of "e2e rtmp" once through restreamer's `POST .../fault`: `primary` 170 s and
+  `backup` 270 s after the recording start. A cut hits the pictures being SENT,
   captured 122 to 130 s earlier (restreamer's 120 s buffer): `SENT_BEHIND_S` places it, and a cut whose pictures lie
   outside the recording is UNKNOWN (23.12.2026: the primary's 54 skipped pictures lay before it, reported as 0 / 0). A refused or missing cut is
   never retried and makes the leg UNKNOWN.
