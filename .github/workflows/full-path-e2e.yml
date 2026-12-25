@@ -58,6 +58,10 @@ name: Full-path E2E (recording-based · hardware · self-hosted dev1)
 on:
   workflow_dispatch:
     inputs:
+      youtube_faults:
+        # issue 1678: the change-over test of the YouTube ingests, only for whoever asks for it.
+        description: "Planned cuts of the YouTube ingests, e.g. primary:170,backup:270 (empty = none)"
+        default: ""
       duration_secs:
         # Default 300 s = the acceptance floor (a regression gate needs >=300 s, not a
         # full 30-min soak each dispatch). cam1's ffv1 grab is ~20 MB/s, so 300 s ≈ 6 GB
@@ -369,9 +373,9 @@ jobs:
           # is set by the fetch step immediately above (pull_request only). workflow_dispatch
           # (manual operator soak) is UNCHANGED — stays in plan-print mode for the MCP holder.
           E2E_EXECUTE_VERDICT: ${{ (github.event_name == 'pull_request' || inputs.measure) && '1' || '0' }}
-          # issue 1665 (owner 25.12.2026): only the run restreamer starts for its own release (`measure`) cuts both
-          # YouTube connections (issue 1624); our release test runs YouTube the way a service does.
-          YOUTUBE_LEG_FAULTS: ${{ inputs.measure && 'primary:170,backup:270' || '' }}
+          # issues 1665 + 1678 (owner 25.12.2026): every run streams to YouTube the way a service does; the planned
+          # cuts of the ingests (issue 1624) only when the starter names them.
+          YOUTUBE_LEG_FAULTS: ${{ inputs.youtube_faults }}
           # #711: the SAME bot-token #notifications path ci.yml's/this workflow's own "Discord
           # alert" steps already use (see .claude/skills/ci) — recording-e2e.sh's own
           # E2E_EXECUTE_VERDICT=1 branch posts the full Slovak report via

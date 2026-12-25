@@ -59,10 +59,10 @@ tx_channel = "MIX R"
 tx_device = "fake-tx"
 === dtray ===
 strih-snv-intercom
-strih-snv-obs
-  dtray expected devices in <WORK>/devices: strih-snv-intercom strih-snv-obs, 2 marker(s) written
+strih-snv-vswitcher
+  dtray expected devices in <WORK>/devices: strih-snv-intercom strih-snv-vswitcher, 2 marker(s) written
 strih-snv-intercom
-strih-snv-obs
+strih-snv-vswitcher
 === purge ===
 purge|strih role, the console program as VBAN (STRIH_PROGRAM_VBAN_STREAMS=dante:strih-snv-obs) and no pipewire participant in hub.toml: nothing on this box needs PipeWire (issue 1440)
 === rx-key ===

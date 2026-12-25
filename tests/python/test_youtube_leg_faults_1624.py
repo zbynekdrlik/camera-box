@@ -241,11 +241,13 @@ def test_the_rig_test_cuts_an_ingest_only_when_asked_to(tmp_path, asked):
     assert f"--faults|{asked or ''}|" in r.stdout, r.stdout + r.stderr
 
 
-def test_only_restreamers_release_run_asks_for_the_deaths():
-    """`measure` = the run restreamer starts for its own release; a pull request of ours never cuts."""
+def test_no_run_cuts_an_ingest_unless_its_starter_asks_for_it():
+    """Owner 25.12.2026 (issue 1678): restreamer's release measurement runs YouTube the way the services do, too."""
     wf = (REPO / ".github/workflows/full-path-e2e.yml").read_text()
     line = [x.strip() for x in wf.splitlines() if x.strip().startswith("YOUTUBE_LEG_FAULTS:")]
-    assert line == ["YOUTUBE_LEG_FAULTS: ${{ inputs.measure && '%s' || '' }}" % BOTH_DEATHS]
+    assert line == ["YOUTUBE_LEG_FAULTS: ${{ inputs.youtube_faults }}"]
+    declared = wf[wf.index("      youtube_faults:\n"):].split("\n      ")[1:]
+    assert 'default: ""' in "\n".join(declared)[:600] and BOTH_DEATHS in "\n".join(declared)[:600]
 
 
 @pytest.mark.parametrize("late", (0, 12))
