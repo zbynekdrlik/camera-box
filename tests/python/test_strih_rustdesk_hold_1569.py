@@ -112,6 +112,17 @@ def test_the_hold_resets_the_pid_file_rustdesk_never_writes():
     assert lines.index("[Service]") < lines.index("PIDFile=")
 
 
+def test_rustdesk_cannot_fill_the_task_cpu():
+    # issue 1680, strih-snv 25.12.2026: a RustDesk session filled CPU 0 (0.84 % idle). Two of our watches on
+    # the same CPU stood inside the kernel with a lock, and the program made no picture for 185 s. The unit is
+    # tied to one CPU, so its ceiling leaves the rest of that CPU to the others.
+    r = hk._run("strih_housekeeping_rustdesk_hold_text")
+    quota = [ln for ln in r.stdout.splitlines() if ln.startswith("CPUQuota=")]
+    assert len(quota) == 1, r.stdout
+    percent = int(re.fullmatch(r"CPUQuota=(\d+)%", quota[0]).group(1))
+    assert 30 <= percent <= 60, "the other tasks of CPU 0 need about a quarter of it"
+
+
 def test_verify_counts_only_a_process_whose_argv0_is_the_hold(tmp_path):
     # verify's own reader (a grep of every cmdline for the string) carries that string as an ARGUMENT, so a
     # whole-cmdline match passes on the reader itself with no hold running (the first deploy read its own
