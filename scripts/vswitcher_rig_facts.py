@@ -57,6 +57,12 @@ def recordings(state):
     return out
 
 
+def free_bytes(state):
+    """The room on the disk of the recordings, None when vswitcher does not say."""
+    gb = ((state.get("recorder") or {}).get("disk") or {}).get("freeGb")
+    return None if gb is None else int(gb * 10**9)
+
+
 def trouble(doc, now):
     """Why vswitcher does not keep up; empty when all is well."""
     out = []
@@ -74,7 +80,7 @@ def trouble(doc, now):
 
 def event_facts(doc, cameras, now):
     if doc is None:
-        return {"jxs": None, "mismatches": ["vswitcher does not answer"], "burns": {"strih:measurement-code": True},
+        return {"jxs": None, "mismatches": ["vswitcher does not answer"], "free_bytes": None, "burns": {"strih:measurement-code": True},
                 "recordings": {"strih:record": True}, "output": {"verdict": "UNKNOWN", "reasons": ["vswitcher does not answer"]}}
     reasons = trouble(doc, now)
     return {"jxs": {"vswitcher": camera_pictures(doc, cameras)},
@@ -82,6 +88,7 @@ def event_facts(doc, cameras, now):
                            if c in doc["second"] and doc["second"][c]["way"] != "jpeg-xs"],
             "burns": {"strih:measurement-code": doc["state"].get("measurementCode") is not False},
             "recordings": recordings(doc["state"]),
+            "free_bytes": free_bytes(doc["state"]),
             "output": {"verdict": "FAIL" if reasons else "PASS", "reasons": reasons}}
 
 
