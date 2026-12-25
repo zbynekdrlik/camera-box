@@ -254,6 +254,8 @@ graphics loop at 05:26:53.500. That loop took 112 ms wall, 100.82 ms of it in th
     the symlink is never seen. The first deploy named the symlink, and verify (reading the real exe)
     failed it. Reading `/proc/<root pid>/exe` needs root: a non-root `readlink` prints nothing.
   - The leading `-` means a failed hold never fails the RustDesk start.
+  - The same drop-in holds `CPUQuota=60%` (issue 1680): a session that fills the task CPU stops the program,
+    because the other tasks there can stand in the kernel with a lock that every core waits for.
   - **GOTCHA, the same drop-in resets `PIDFile=`.** The .deb unit sets `PIDFile=/run/rustdesk.pid` on a
     `Type=simple` service, and RustDesk never writes that file. With any `ExecStartPost`, systemd then
     waits in start-post for the file until the start timeout and kills the unit.

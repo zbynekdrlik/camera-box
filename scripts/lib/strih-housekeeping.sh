@@ -493,7 +493,10 @@ strih_housekeeping_rustdesk_hold_text() {
   # it; with an ExecStartPost systemd waits in start-post for that file until the start timeout and kills
   # the unit (strih-snv 2.12.2026 06:42-06:44). The single quotes are systemd's, around the bash -c text;
   # '-': a failed hold never fails the unit start.
-  printf '[Service]\nPIDFile=\nExecStartPost=-/bin/bash -c '\''exec -a "%s" /bin/sleep infinity & disown'\''\n' \
+  # CPUQuota (issue 1680): the unit is tied to the one task CPU. A session filled it, two watches there stood
+  # in the kernel with a lock, and the program made no picture for 185 s (strih-snv 25.12.2026).
+  printf '%s\n' "# issue 1680: a session leaves the rest of the task CPU to the others"
+  printf '[Service]\nCPUQuota=60%%\nPIDFile=\nExecStartPost=-/bin/bash -c '\''exec -a "%s" /bin/sleep infinity & disown'\''\n' \
     "$STRIH_HOUSEKEEPING_RUSTDESK_HOLD"
 }
 
