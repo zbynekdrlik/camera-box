@@ -252,12 +252,26 @@ _rig_pin_count() {
 rig_pin_scenes() {
   local here="$1" dir="$2" strih="$3" su="$4" sp="$5" obspw="${6-}" tries wait bound try rc=1 out=""
   local -a src
+  local vsw=0
+  # issue 1676: where vswitcher cuts, the OBS of the strih is off; its cameras are read from vswitcher's page
+  # shellcheck source=scripts/lib/vswitcher-chosen.sh
+  if [ -z "${RIG_PIN_SCENE_FACTS:-}" ] && ( . "$_RPC_LIB/vswitcher-chosen.sh" && vswitcher_chosen "$strih" "$su" "$sp" ); then vsw=1; fi
   tries="$(_rig_pin_count "${RIG_PIN_SCENE_TRIES-}" 3)"
   wait="$(_rig_pin_count "${RIG_PIN_SCENE_WAIT_S-}" 10)"
   bound="$(_rig_pin_count "${RIG_PIN_SCENE_READ_TIMEOUT-}" 90)"
   [ "$bound" -ge 1 ] || bound=90
   [ "$tries" -ge 1 ] || tries=1
   for ((try = 1; try <= tries; try++)); do
+    if [ "$vsw" = 1 ]; then
+      rc=0
+      sshpass -p "$sp" timeout "${RIG_PIN_SSH_TIMEOUT:-20}" ssh -n "${RIG_PIN_SSH_OPTS[@]}" "${su}@${strih}" \
+        'curl -s -m 5 http://127.0.0.1:8780/api/v1/cameras' >"$dir/vswitcher.json" 2>/dev/null || true
+      out="$(python3 "$here/rig_pin_conformance.py" scenes --plans-dir "$dir" --vswitcher-file "$dir/vswitcher.json")" || rc=$?
+      [ "$rc" -eq 3 ] && [ "$try" -lt "$tries" ] || break
+      echo "[pin] vswitcher does not get every camera yet (read $try of $tries) -- its capture program may be starting, re-reading in ${wait} s"
+      sleep "$wait"
+      continue
+    fi
     # shellcheck source=/dev/null  # scripts/lib/event-jxs-facet.sh, linted on its own: following it pulls the
     # strih-jxs-provision closure into this lib's analysis (issue 1395 memory bound)
     ( . "$_RPC_LIB/event-jxs-facet.sh" && event_jxs_windows_json "$su" "$sp" strih "$strih" ) >"$dir/jxs.json" 2>/dev/null \
