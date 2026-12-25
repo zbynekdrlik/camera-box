@@ -13,9 +13,12 @@ from pathlib import Path
 
 import pytest
 
+from snv_facts_1584 import STREAM_SNV, STRIH_SNV
+
 REPO = Path(__file__).resolve().parents[2]
 PROVISION = REPO / "scripts" / "lib" / "strih-provision.sh"
 BASELINE = REPO / "scripts" / "lib" / "obs-box-baseline.sh"
+NDI_SENDERS = f"{STRIH_SNV},{STREAM_SNV}"
 UNITS = ["vswitcher-engine.service", "vswitcher-media.service", "vswitcher-output@.service", "vswitcher-pages.service",
          "vswitcher-server.service", "vswitcher-tray.service", "vswitcher-view.service", "vswitcher.target"]
 USER = subprocess.run(["id", "-un"], capture_output=True, text=True, check=True).stdout.strip()
@@ -32,7 +35,7 @@ class Box:
         self.root.mkdir()
         for d in (self.home / ".ndi", self.root / "etc/ndi"):   # as setup-strih step 4b leaves them
             d.mkdir(parents=True)
-            (d / "ndi-config.v1.json").write_text('{"ndi": {"networks": {"ips": "10.77.9.22,10.77.9.24"}}}\n')
+            (d / "ndi-config.v1.json").write_text(json.dumps({"ndi": {"networks": {"ips": NDI_SENDERS}}}) + "\n")
         (self.root / "usr/lib/nstack").mkdir(parents=True)
         (self.root / "usr/lib/nstack/libnstack.so").write_text("nstack")
         self.output({"connector": "HDMI-0", "view": "program"})
@@ -125,9 +128,9 @@ def test_ndi_is_received_with_our_library_over_the_one_network(box):
     assert "\nVSWITCHER_NDI=nstack\n" in box.read(".config/vswitcher/engine.env")
     files = [box.home / ".ndi/ndi-config.v1.json", box.root / "etc/ndi/ndi-config.v1.json"]
     for f in files:
-        assert json.loads(f.read_text()) == {"ndi": {"networks": {"ips": "10.77.9.22,10.77.9.24"},
-                                                     "adapters": {"allowed": ["10.77.9.22"]}}}
-    row = "(vswitcher-ndi) our own library is here and NDI uses only 10.77.9.22"
+        assert json.loads(f.read_text()) == {"ndi": {"networks": {"ips": NDI_SENDERS},
+                                                     "adapters": {"allowed": [STRIH_SNV]}}}
+    row = "(vswitcher-ndi) our own library is here and NDI uses only " + STRIH_SNV
     assert box.rows()[row] == "OK"
     lib = box.root / "usr/lib/nstack/libnstack.so"
     for f in (*files, lib):
