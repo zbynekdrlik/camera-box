@@ -774,3 +774,13 @@ def test_verify_strih_counts_a_warn_and_names_it_in_the_summary():
     r = subprocess.run(["bash", "-c", script.replace('warn "(tally-contract) off"\n', "")],
                        capture_output=True, text=True, timeout=30)
     assert "WARN" not in r.stdout and "ALL CLEAR" in r.stdout, r.stdout
+
+
+def test_where_vswitcher_cuts_the_lamps_are_compared_with_its_program_1676(tmp_path):
+    lib = '. "%s"\nCUTTER=vswitcher\nstrih_tally_program_row "Cam 2"\n' % LIB
+    for program, want in (("cam2", "OK|(tally-obs)"), ("cam5", "FAIL|(tally-obs)"), ("media", "NOTE|(tally-obs)"), ("", "FAIL|(tally-obs)")):
+        doc = tmp_path / "state.json"
+        doc.write_text('{"program":"%s","preview":"cam5"}' % program if program else "")
+        r = subprocess.run(["bash", "-c", "set -euo pipefail\n" + lib], capture_output=True, text=True, timeout=30,
+                           env={**os.environ, "STRIH_VSWITCHER_STATE_URL": doc.as_uri()})
+        assert r.returncode == 0 and r.stdout.startswith(want), (program, r.stdout, r.stderr)

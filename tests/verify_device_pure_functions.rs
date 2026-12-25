@@ -840,6 +840,27 @@ fn avahi_ndi_discoverable_false_on_empty_browse_output() {
     assert_eq!(out.trim(), "NO");
 }
 
+/// issue 1599: a camera whose NDI output is switched off must be gone from avahi, every other one must be there.
+#[test]
+fn ndi_source_verdict_follows_the_cameras_own_setting() {
+    for (status, name, want) in [
+        (r#"{"ndi_output": false}"#, "CAM4", "off"),
+        (r#"{"ndi_output": false}"#, "CAM5", "still-there"),
+        (r#"{"ndi_output": true}"#, "CAM5", "seen"),
+        (r#"{"ndi_output": true}"#, "CAM4", "missing"),
+        (r#"{"health": "ok"}"#, "CAM5", "seen"), // vcapture before 2.1.0
+        (r#"{"health": "ok"}"#, "CAM4", "missing"),
+        ("", "CAM4", "missing"),
+    ] {
+        let (code, out, err) = run_sourced(&format!(
+            "TEXT='{}'\nndi_source_verdict '{status}' \"$TEXT\" {name}",
+            AVAHI_BROWSE_WITH_CAM5.replace('\'', "'\\''")
+        ));
+        assert_eq!(code, 0, "stderr: {err}");
+        assert_eq!(out.trim(), want, "{status} {name}");
+    }
+}
+
 // ---------------------------------------------------------------------------------------------
 // (j)-(o) fleet-uniformity invariants (#547) — every cambox identical: ro-root, ONE kernel, no
 // fwupd, wait-online masked, #289/#303 core-isolation cmdline, pinned NDI runtime.

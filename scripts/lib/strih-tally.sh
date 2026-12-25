@@ -346,6 +346,24 @@ strih_tally_resolve() {
 
 # strih_tally_obs_program -> the strih OBS's own program scene name, EMPTY when OBS does not answer.
 # Always rc 0.
+# strih_tally_program_row SCENE -> the (tally-obs) row where vswitcher cuts (CUTTER=vswitcher, issue 1676): the
+# lamps' program SCENE ("Cam 2") against vswitcher's own ("cam2"). A program that is no camera is a NOTE.
+strih_tally_program_row() {
+  local got
+  got="$(curl -fsS --max-time 5 "${STRIH_VSWITCHER_STATE_URL:-http://127.0.0.1:8780/api/v1/state}" 2>/dev/null \
+    | python3 -c 'import json, sys; print(json.load(sys.stdin)["program"])' 2>/dev/null)" || got=""
+  if [ -z "$got" ]; then
+    printf 'FAIL|(tally-obs) vswitcher cuts and does not say its program on :8780 -- strih-cutter status\n'
+  elif ! [[ "$got" =~ ^cam[0-9]+$ ]]; then
+    printf "NOTE|(tally-obs) vswitcher's program is '%s', no camera: no lamp to compare\n" "$got"
+  elif [ "Cam ${got#cam}" = "$1" ]; then
+    printf "OK|(tally-obs) the service's program scene '%s' = the program of vswitcher\n" "$1"
+  else
+    printf "FAIL|(tally-obs) the service reads program '%s' but vswitcher's program is '%s' -- the tally lights show the wrong camera; journalctl -u %s\n" \
+      "$1" "$got" "${STRIH_TALLY_UNIT:-strih-tally}"
+  fi
+}
+
 strih_tally_obs_program() {
   local -a cmd
   if [ -n "${STRIH_TALLY_OBS_PROGRAM_CMD:-}" ]; then
@@ -509,6 +527,11 @@ _strih_tally_grade_rows_from() {
     return 0
   fi
   strih_tally_lights_row "$url"
+  if [ "${CUTTER:-obs}" = vswitcher ]; then
+    strih_tally_program_row "$scene"
+    printf '%s\n' "$crow"
+    return 0
+  fi
   obs_program="$(strih_tally_obs_program)"
   if [ -n "$obs_program" ] && [ "$obs_program" != "$scene" ]; then
     # a cut between the two reads: read both once more
