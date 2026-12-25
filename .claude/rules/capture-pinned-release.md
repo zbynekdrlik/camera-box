@@ -40,6 +40,9 @@ and installs it. A capture bug is a vstack issue, never a change here.
   1.9.19 -> 1.9.15 for ~3 min. Deploy dev's pin this way:
   `bash -c '. scripts/lib/capture-release.sh; capture_release_fetch "$PWD" linux "$1"' _ <dir>` then
   `CAMERA_SET=camN scripts/deploy-fleet.sh --binary <dir>/vcapture --no-relay`, and check the `version a -> b` line.
+- **NDI output off (vcapture 2.1.0, issue 1599):** `PUT :8896/api/config` with `"ndi": {"output": false}` beside the keys that
+  are there; the camera saves it, `/api/status` says `ndi_output: false`, and `verify-device` (h) then wants no NDI source on avahi.
+  SNV cameras run so (owner 25.12.2026), after `[preview] ndi = false` is possible in shading 1.1.0; Poprad keeps NDI.
 - **From vcapture 2.0.4 a camera without a setting sends NDI with our library** (issue 1672), whose file
   `/usr/lib/nstack/libnstack.so` lies there BEFORE the install, by hand (never put it into this public repository); without it
   the camera takes the closed library and `/api/status` says so (`ndi_library`). A setting equal to the default is not saved, so
