@@ -222,6 +222,14 @@ def test_the_vlc_argv_plays_straight_to_the_alsa_jack_with_its_http_status_on_lo
     assert "--repeat" not in argv, "the supervisor retries with pl_play, never a tight VLC repeat loop"
 
 
+def test_vlc_holds_the_sound_back_by_what_it_shows_the_picture_late():
+    """Issue 1367, measured on stream-snv 25.12.2026: picture minus sound is -53 ms in the local stream; VLC showed
+    +45 and +33 ms without a delay, -94 and -80 ms with 100 ms. 70 ms lies on the stream's own value."""
+    m = _mod()
+    for output in m.OUTPUTS:
+        assert "--audio-desync=70" in m.vlc_argv("vlc", "plughw:X", "rtmp://x/live/y", 8090, "pw", output)
+
+
 def test_the_mixer_goes_to_unity_and_the_speaker_is_muted():
     m = _mod()
     cmds = m.mixer_unity_cmds("amixer", "Generic_1")
