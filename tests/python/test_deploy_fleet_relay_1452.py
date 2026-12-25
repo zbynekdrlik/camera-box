@@ -442,6 +442,6 @@ def test_the_post_merge_deploy_job_takes_the_pinned_relay():
     wf = yaml.safe_load(CI.read_text())
     job = wf["jobs"]["deploy-fleet"]
     runs = [s["run"] for s in job["steps"] if "scripts/deploy-fleet.sh" in s.get("run", "")]
-    assert len(runs) == 2, runs
+    assert len(runs) == 1, runs   # the home rig only (issue 1441)
     for r in runs:
         assert "--relay-binary" not in r and "--no-relay" not in r, r

@@ -661,18 +661,18 @@ def _ci_steps(tmp_path, boxes):
     fake = tree / "scripts" / "deploy-fleet.sh"
     fake.write_text(f'#!/usr/bin/env bash\necho "[${{CAMERA_SET:-}}] $*" >>"{log}"\n')
     fake.chmod(0o755)
-    for start in ("Deploy to the active cam fleet", "Deploy to every other venue"):
-        run = next(s["run"] for s in steps if (s.get("name") or "").startswith(start))
-        _ok(subprocess.run(["bash", "-e", "-c", run], cwd=tree, capture_output=True, text=True, env=_env(boxes)))
+    run = next(s["run"] for s in steps if (s.get("name") or "").startswith("Deploy to the active cam fleet"))
+    _ok(subprocess.run(["bash", "-e", "-c", run], cwd=tree, capture_output=True, text=True, env=_env(boxes)))
     return log.read_text().splitlines()
 
 
-def test_ci_deploys_every_camera_once_in_both_layouts(layout, tmp_path):
+def test_ci_deploys_every_home_camera_once_in_both_layouts(layout, tmp_path):
     name, boxes = layout
     calls = _ci_steps(tmp_path, boxes)
     home = "--binary dist/vcapture --frame-probe dist-probe/frame-probe"
     if name == "separate":
-        assert calls == [f"[cam2 cam3 cam5] {home}", "[] --binary dist/vcapture --venue pp"]
+        # Poprad's cameras wait for the owner's approval (22.12.2026, issue 1441), a merge never deploys them
+        assert calls == [f"[cam2 cam3 cam5] {home}"]
     else:  # cam6 is acked offline in this tree, JOINT_OFF is on no strih; no other venue lists a camera
         assert "cam6" in JOINT_CAMS
         assert calls == [f"[{' '.join(c for c in JOINT_CAMS if c != 'cam6')}] {home}"]

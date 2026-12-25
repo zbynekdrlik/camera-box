@@ -1,0 +1,90 @@
+"""issue 1667: the stream computer takes NDI from our own library (nstack); setup writes it, verify reads it."""
+import os
+import subprocess
+from pathlib import Path
+
+import pytest
+
+REPO = Path(__file__).resolve().parents[2]
+
+
+def run(tmp_path, body, role="stream", maps=""):
+    (tmp_path / "maps").write_text(maps)
+    prog = f"""set -euo pipefail
+. {REPO}/scripts/lib/obs-box-nstack.sh
+strih_box_fact() {{ [ "$1" = STRIH_ROLE ] && echo {role}; }}
+warn() {{ echo "WARN|$*"; }}; ok() {{ echo "OK|$*"; }}; bad() {{ echo "BAD|$*"; }}
+sudo() {{ echo "SUDO|$*"; }}
+{body}"""
+    env = dict(os.environ, OBS_BOX_NSTACK_ROOT=str(tmp_path), OBS_BOX_NSTACK_MAPS=str(tmp_path / "maps"))
+    return subprocess.run(["bash", "-c", prog], capture_output=True, text=True, env=env, timeout=30)
+
+
+def library(tmp_path):
+    lib = tmp_path / "usr/lib/nstack/libnstack.so"
+    lib.parent.mkdir(parents=True)
+    lib.write_text("x")
+
+
+def install(tmp_path, role="stream"):
+    me = subprocess.run(["id", "-un"], capture_output=True, text=True, check=True).stdout.strip()
+    return run(tmp_path, f"obs_box_nstack_install {tmp_path}/home {me}", role)
+
+
+def test_install_gives_obs_and_the_sound_guard_our_library_and_restarts_nothing(tmp_path):
+    library(tmp_path)
+    r = install(tmp_path)
+    assert r.returncode == 0, r.stderr
+    link = tmp_path / "usr/lib/nstack/ndi/libndi.so.6"
+    assert link.is_symlink() and link.resolve() == tmp_path / "usr/lib/nstack/libnstack.so"
+    units = tmp_path / "home/.config/systemd/user"
+    assert "Environment=NDI_RUNTIME_DIR_V6=/usr/lib/nstack/ndi" in (units / "strih-obs.service.d/20-nstack.conf").read_text()
+    assert "Environment=NDI_LIB_PATH=/usr/lib/nstack/libnstack.so" in (
+        units / "program-audio-sampler.service.d/20-nstack.conf").read_text()
+    assert "restart" not in r.stdout
+
+
+@pytest.mark.parametrize("role,lib", (("stream", False), ("strih", True)))
+def test_a_box_without_the_file_or_of_another_role_is_left_alone(tmp_path, role, lib):
+    if lib:
+        library(tmp_path)
+    r = install(tmp_path, role)
+    assert r.returncode == 0, r.stderr
+    assert not (tmp_path / "home").exists()
+    assert ("WARN|" in r.stdout) == (role == "stream")
+
+
+VERIFY = "obs_box_nstack_verify_row {}/home 42"
+
+
+def test_verify_passes_when_obs_runs_on_it(tmp_path):
+    library(tmp_path)
+    install(tmp_path)
+    r = run(tmp_path, VERIFY.format(tmp_path), maps="7f00 r-xp /usr/lib/nstack/libnstack.so\n")
+    assert r.stdout.startswith("OK|(nstack)"), r.stdout + r.stderr
+
+
+@pytest.mark.parametrize("maps", ("7f00 r-xp /usr/lib/ndi/libndi.so.6.3.2\n", ""))
+def test_verify_fails_when_obs_loaded_another_library_or_none(tmp_path, maps):
+    library(tmp_path)
+    install(tmp_path)
+    r = run(tmp_path, VERIFY.format(tmp_path), maps=maps)
+    assert r.stdout.startswith("BAD|(nstack)"), r.stdout + r.stderr
+
+
+def test_verify_fails_when_a_drop_in_is_gone(tmp_path):
+    library(tmp_path)
+    install(tmp_path)
+    (tmp_path / "home/.config/systemd/user/strih-obs.service.d/20-nstack.conf").unlink()
+    r = run(tmp_path, VERIFY.format(tmp_path), maps="7f00 r-xp /usr/lib/nstack/libnstack.so\n")
+    assert r.stdout.startswith("BAD|(nstack)"), r.stdout + r.stderr
+
+
+def test_verify_only_notes_a_stream_box_without_the_file(tmp_path):
+    r = run(tmp_path, VERIFY.format(tmp_path))
+    assert r.returncode == 0 and r.stdout.startswith("NOTE (nstack)"), r.stdout + r.stderr
+
+
+def test_setup_and_verify_call_it():
+    assert "obs_box_nstack_install " in (REPO / "scripts/setup-strih.sh").read_text()
+    assert "obs_box_nstack_verify_row " in (REPO / "scripts/verify-strih.sh").read_text()
