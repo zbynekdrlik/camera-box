@@ -20,7 +20,8 @@ This module is the PURE decision (pytest, no rig). scripts/lib/rig-pin-conforman
                      --host H (read over obs-websocket, --facts-out F keeps what was read for a
                      re-grade), --jxs-facet F (event_jxs_windows_json's object for the strih) and
                      --plans-dir DIR (the boxes' plans: a camera that did not answer and is outside
-                     the layout is not at this venue, its scene is a NOTE).
+                     the layout is not at this venue, its scene is a NOTE). Where vswitcher cuts (issue
+                     1676): --vswitcher-file F (its /api/v1/cameras) instead, a camera = one row.
   phone              the rows on stdin -> one plain Slovak line for the EVENT Discord confirmation.
 
 issue 1592 (the 12.12.2026 Poprad concert: cam4 ran on the Teradek receiver's 1280x720 @ 25 fps, cam1 /
@@ -514,6 +515,40 @@ def grade_scenes(facts, jxs_box, away=frozenset()):
     return SceneGrade(rows, ok, (not ok) and healable)
 
 
+def layout_cameras(directory):
+    """The cameras of the layout by DIRECTORY's plans (the scene grade of vswitcher must see each of them)."""
+    return [p["name"] for _stem, p, _text in read_dir(directory) or []
+            if p is not None and p["role"] == "cambox" and p["layout"] == "1"]
+
+
+def grade_vswitcher(page, layout, away=frozenset()):
+    """issue 1676: the same question where vswitcher cuts and the OBS of the strih is off. PAGE = its
+    `/api/v1/cameras`: every camera on it and every camera of the LAYOUT must come in. `away` as in grade_scenes.
+    healable = every FAIL is a camera on the page without its signal (its capture program may have just started)."""
+    if not isinstance(page, list) or not all(isinstance(c, dict) and isinstance(c.get("camera"), str) for c in page):
+        return SceneGrade([row("FAIL", "scene", "strih", "cameras", "vswitcher's cameras could not be read")],
+                          False, True)
+    seen = {c["camera"]: c for c in page}
+    rows, healable = [], True
+    for cam in sorted(set(seen) | set(layout)):
+        name, c = "Cam " + cam[3:], seen.get(cam)
+        shown = _num(c.get("shown")) if c else None
+        if c and c.get("signal") == "ok" and shown:
+            rows.append(row("PASS", "scene", name, "vswitcher", f"signal ok over {c.get('way')}, {shown:.0f} pictures"))
+            continue
+        text = f"signal {c.get('signal')}, {shown} pictures" if c else "vswitcher does not know this camera"
+        why = away.get(cam) if isinstance(away, dict) else (AWAY_UNANSWERED if cam in away else None)
+        if why is not None:
+            rows.append(row("NOTE", "scene", name, "vswitcher", _away_note(text, cam, why)))
+        else:
+            rows.append(row("FAIL", "scene", name, "vswitcher", text))
+            healable = healable and c is not None
+    if not rows:
+        return SceneGrade([row("FAIL", "scene", "strih", "cameras", "vswitcher has no camera")], False, True)
+    ok = not _failed(rows)
+    return SceneGrade(rows, ok, (not ok) and healable)
+
+
 def gather_scene_facts(rpc):
     """Read the strih OBS over obs-websocket (`rpc(type, data, ignore_err=True)` -> responseData or {})
     into the facts grade_scenes takes: the `Cam N` scenes and everything they reach, and the camera
@@ -673,7 +708,8 @@ def main(argv=None):
     s.add_argument("--facts-file")
     s.add_argument("--facts-out", help="write the facts read over obs-websocket here (a re-grade reads them)")
     s.add_argument("--plans-dir", help="the boxes' plan directory: cameras not at this venue")
-    s.add_argument("--jxs-facet", required=True, help="event_jxs_windows_json output; its `strih` key is read")
+    s.add_argument("--vswitcher-file", help="vswitcher's /api/v1/cameras: it cuts, the scenes of the OBS are not read")
+    s.add_argument("--jxs-facet", help="event_jxs_windows_json output; its `strih` key is read")
     sub.add_parser("phone", help="the gate's rows on stdin -> the Slovak phone line (empty: nothing failed)")
     sub.add_parser("layout", help="the gate's rows on stdin -> the Slovak line naming the answering black "
                                   "cameras outside the layout (empty: none)")
@@ -687,9 +723,18 @@ def main(argv=None):
     if a.cmd == "boxes":
         rows, ok = grade_dir(a.dir)
         rc = 0 if ok else (EXIT_HEALABLE if boxes_healable(rows) else 1)
+    elif a.vswitcher_file:
+        try:
+            with open(a.vswitcher_file, encoding="utf-8") as fh:
+                page = json.load(fh)
+        except (OSError, ValueError):
+            page = None
+        rows, ok, healable = grade_vswitcher(page, layout_cameras(a.plans_dir) if a.plans_dir else [],
+                                             away_cameras(a.plans_dir) if a.plans_dir else frozenset())
+        rc = 0 if ok else (EXIT_HEALABLE if healable else 1)
     else:
         try:
-            with open(a.jxs_facet, encoding="utf-8") as fh:
+            with open(a.jxs_facet or os.devnull, encoding="utf-8") as fh:
                 jxs_box = (json.load(fh) or {}).get("strih")
         except (OSError, ValueError, AttributeError):
             jxs_box = None

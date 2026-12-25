@@ -444,6 +444,19 @@ if "jxs-(source|output)" in cmd:
     seq = os.environ["FAKE_JXS"].split(os.pathsep)
     sys.stdout.write(open(seq[min(prior, len(seq) - 1)]).read())
     sys.exit(0)
+if "vswitcher" in cmd or "/api/v1/cameras" in cmd:  # issue 1676: what strih-cutter chose, and vswitcher's page
+    page = os.environ.get("FAKE_VSWITCHER", "")
+    if not page:
+        sys.exit(1)
+    if "is-enabled" in cmd:
+        print("enabled")
+        sys.exit(0)
+    n = open(log).read().splitlines().count("page") if os.path.exists(log) else 0
+    with open(log, "a") as fh:
+        fh.write("page\n")
+    pages = page.split(os.pathsep)
+    sys.stdout.write(open(pages[min(n, len(pages) - 1)]).read())
+    sys.exit(0)
 if "echo END" not in cmd:
     sys.exit(3)
 p = os.path.join(os.environ["FAKE_BOXES"], f"{host}.read.{reads}")
@@ -643,6 +656,47 @@ def test_a_black_camera_scene_alone_fails_the_gate(tmp_path):
     assert r.stdout.count("re-reading in 0 s") == 2, r.stdout
     assert not [ln for ln in r.stdout.splitlines() if ln.startswith("FAIL (pin)")], "every box is on its pins"
     assert "FAIL (scene) Cam 2 / JXS cam2 src:" in r.stdout, r.stdout
+
+
+def vswitcher_page(tmp_path, name, **signals):
+    f = tmp_path / name
+    f.write_text(json.dumps([{"camera": c, "way": "jpeg-xs", "signal": s, "shown": 900 if s == "ok" else 0}
+                             for c, s in signals.items()]))
+    return str(f)
+
+
+def vswitcher_gate(tmp_path, *pages, **kw):
+    """The gate on a strih whose OBS is off: nothing may be read from it (no scene facts are given)."""
+    return run_gate(tmp_path, rig_reads(**kw), {}, [], layout="separate", measured="cam2 cam3 cam5",
+                    extra_env={"RIG_PIN_SCENE_FACTS": "", "FAKE_VSWITCHER": os.pathsep.join(pages)})
+
+
+def test_where_vswitcher_cuts_its_cameras_are_graded_and_not_the_scenes_of_the_obs(tmp_path):
+    r, _ = vswitcher_gate(tmp_path, vswitcher_page(tmp_path, "a", cam2="ok", cam3="ok", cam5="ok"))
+    assert "RC=0" in r.stdout and "[pin] PASS" in r.stdout, r.stdout + r.stderr
+    assert "PASS (scene) Cam 5 / vswitcher: " in r.stdout
+
+
+@pytest.mark.parametrize("signals, cam", [
+    ({"cam2": "ok", "cam3": "ok", "cam5": "lost"}, "Cam 5"),
+    ({"cam2": "ok", "cam3": "ok"}, "Cam 5"),
+])
+def test_a_camera_that_vswitcher_does_not_get_fails(tmp_path, signals, cam):
+    r, _ = vswitcher_gate(tmp_path, vswitcher_page(tmp_path, "a", **signals))
+    assert "RC=1" in r.stdout and "FAIL (scene) %s / vswitcher: " % cam in r.stdout, r.stdout + r.stderr
+
+
+def test_a_camera_that_comes_back_to_vswitcher_within_the_re_reads_passes(tmp_path):
+    r, _ = vswitcher_gate(tmp_path, vswitcher_page(tmp_path, "a", cam2="lost", cam3="ok", cam5="ok"),
+                          vswitcher_page(tmp_path, "b", cam2="ok", cam3="ok", cam5="ok"))
+    assert "RC=0" in r.stdout and r.stdout.count("re-reading in 0 s") == 1, r.stdout + r.stderr
+
+
+def test_a_page_of_vswitcher_that_cannot_be_read_fails_closed(tmp_path):
+    bad = tmp_path / "bad"
+    bad.write_text("<html>")
+    r, _ = vswitcher_gate(tmp_path, str(bad))
+    assert "RC=1" in r.stdout and "FAIL (scene) strih / cameras: " in r.stdout, r.stdout + r.stderr
 
 
 def test_a_missing_strih_or_stream_address_fails_closed(tmp_path):

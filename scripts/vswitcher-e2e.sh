@@ -18,7 +18,8 @@ set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 for l in camera-set lib/obs-fleet lib/strih-platform lib/stream-lx-verdict lib/rig-lease lib/cambox-offline-ack lib/av-soak \
-  lib/rig-test-feed lib/program-audio-tones lib/e2e-production-load lib/stray-session-check lib/stream-box lib/youtube-leg; do
+  lib/rig-test-feed lib/program-audio-tones lib/e2e-production-load lib/stray-session-check lib/stream-box lib/youtube-leg \
+  lib/camera-box-parity-align lib/frame-probe-parity-align lib/relay-parity-align lib/rig-pin-conformance lib/program-audio-continuity; do
   # shellcheck source=/dev/null
   . "$HERE/$l.sh"
 done
@@ -85,6 +86,18 @@ else
   export RIG_LEASE_REPO=camera-box RIG_LEASE_RUN_ID="$RID"
 fi
 python3 "$HERE/obs_phase2.py" rig-busy-check --strih-host "$STRIH" --stream-host "$STREAM"
+if [ "${E2E_EXECUTE_VERDICT:-0}" = 1 ]; then
+  # issue 1676: the release test measures what the pins say, as recording-e2e.sh's [0/8] does: the pinned programs come
+  # on the measured cameras, then the gates read every box back
+  nodes=""
+  for c in "${CAMS[@]}"; do camera_resolve "$c" >/dev/null; nodes="${nodes:+$nodes }$c=root@$CAMERA_IP"; done
+  cambox_parity_align_before_gate "$nodes"
+  "$HERE/camera-box-version-gate.sh" --linux "$nodes" --other-venues --candidate-pin "$(cambox_align_candidate_version)"
+  frame_probe_parity_align_before_gate "$PAINTER=root@$PAINTER_IP"
+  relay_parity_align_before_gate "$nodes" "$STRIH" "$STREAM"
+  rig_pin_conformance_gate "$HERE" "$CAM_PW" "$STRIH" "$STRIH_USER" "$STRIH_PW" "$STREAM" "$STREAM_USER" "$STREAM_PW" || exit 1
+  program_audio_session_gate "$HERE" "$STREAM" "$STRIH" || exit 1
+fi
 p="$(cam2 "$(av_soak_painter_probe_cmd "$MARKERS")")"
 av_soak_painter_ok "$(av_soak_kv active "$p")" "$(av_soak_kv markers "$p")" "$(av_soak_kv markers2 "$p")" \
   || { echo "ERROR: cam2's test picture or its marker does not run: rig-mode.sh test" >&2; exit 1; }
