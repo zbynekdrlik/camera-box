@@ -1,0 +1,5 @@
+# issue 1670: the ONE dmdns (zbynekdrlik/dstack, the PC's shared Dante mDNS process) of the OBS boxes. Read by
+# scripts/lib/obs-box-dmdns.sh. The two sha256 are the release's own assets dmdns-<tag>-linux-x86_64 and dmdns.service.
+DMDNS_RELEASE_TAG=v1.0.2
+DMDNS_BINARY_SHA256=ea10ab801d8cb4a96cc4aa6da5ebb58d991bfcbe70670ab20731f2dd569ac82e
+DMDNS_UNIT_SHA256=fe6b3c8844e24a6255edad6e52835ab06c72ff44a5792581e2fa27dcd1946662
