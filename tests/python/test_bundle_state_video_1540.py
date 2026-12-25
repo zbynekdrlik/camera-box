@@ -270,3 +270,38 @@ def test_a_link_whose_log_names_no_resend_publishes_none(tmp_path):
     assert len(s["connections"]) == 2
     for c in s["connections"]:
         assert not [k for k in c if "resen" in k or "asked" in k or "recovered" in k or "too_late" in k], c
+
+
+# Issue 1671: an NDI input names the machine that sends it, from DistroAV's receiver start line.
+RCV = ("08:43:57.283: [distroav] 'Started Receiver Thread for OBS source: '{i}' and NDI Source Name: "
+       "{n}'\n")
+NDI = "{t}: genlock-fifo audit '{i}': received={r} consumed=10 underruns=0 latency_ms=3 (x)\n"
+
+
+def test_an_ndi_input_names_its_sender_1671(tmp_path):
+    p = _log(tmp_path, "2026-12-25 08-43-56.txt")
+    f = bsv.VideoFollower("strih-snv")
+    _append(p, RCV.format(i="CG-obs", n="RESOLUME-SNV (SP-program)")
+            + RCV.format(i="PGM", n="STRIH-SNV (2ME PGM)") + NDI.format(t="08:44:02.000", i="CG-obs", r=150))
+    f.update(str(tmp_path))
+    snap = f.snapshot()
+    c = _conn(snap, "CG-obs")
+    assert (c["kind"], c["source"], c["label"]) == ("ndi", "resolume-snv", "RESOLUME-SNV (SP-program)")
+    assert [x["sink_input"] for x in snap["connections"]] == ["CG-obs"], "a start line opens no record"
+    # the input is set to another sender, then to none: the last known one stays
+    _append(p, RCV.format(i="CG-obs", n="STRIH-SNV (2ME PGM)"))
+    f.update(str(tmp_path))
+    assert _conn(f.snapshot(), "CG-obs")["source"] == "strih-snv"
+    _append(p, RCV.format(i="CG-obs", n=""))
+    f.update(str(tmp_path))
+    assert _conn(f.snapshot(), "CG-obs")["source"] == "strih-snv"
+
+
+def test_the_sender_is_read_from_the_head_of_a_long_log_1671(tmp_path):
+    p = _log(tmp_path, "2026-12-25 08-43-56.txt")
+    head = RCV.format(i="Zaloha kamera", n="STRIH-SNV (2ME PGM)")
+    tail = NDI.format(t="09:10:00.000", i="Zaloha kamera", r=150)
+    _append(p, head + "09:00:00.000: filler\n" * 200 + tail)
+    f = bsv.VideoFollower("stream-snv", start_tail_bytes=len(tail) + 40, head_bytes=len(head) + 30)
+    f.update(str(tmp_path))
+    assert _conn(f.snapshot(), "Zaloha kamera")["source"] == "strih-snv"
