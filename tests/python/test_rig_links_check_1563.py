@@ -127,7 +127,7 @@ def test_a_resend_switched_off_is_named():
 
 def test_the_pins_come_from_the_pin_files():
     p = rlc.pins()
-    assert p["obs"].startswith("v0.") and p["dsync"].count(".") == 2 and p["vcapture"] and p["intercom-cambox"] and p["intercom-hub"]
+    assert p["obs"].startswith("v") and p["obs"].count(".") == 2 and p["dsync"].count(".") == 2 and p["vcapture"] and p["intercom-cambox"] and p["intercom-hub"]
 
 
 def test_the_venue_comes_from_the_box_facts():

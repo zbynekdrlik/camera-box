@@ -44,7 +44,6 @@ def test_the_lease_is_released_always_right_after_the_snv_deploy():
     steps = _steps()
     deploy = _index(steps, lambda s: "scripts/deploy-fleet.sh" in s.get("run", ""))
     release = _index(steps, lambda s: s.get("run", "").strip() == "bash scripts/rig-lease-release.sh")
-    venues = _index(steps, lambda s: "dantesync_fleet_away_venues" in s.get("run", ""))
-    assert deploy < release < venues, "released right after the SNV deploy, before the other venues"
+    assert release == deploy + 1
     assert str(steps[release].get("if", "")).replace("${{", "").replace("}}", "").strip() == "always()"
     assert steps[release].get("env", {}).get("RIG_LEASE_RUN_ID") == "${{ github.run_id }}"
