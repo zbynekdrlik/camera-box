@@ -288,3 +288,17 @@ def test_the_deploy_wants_the_pinned_hub_on_the_strih_role_only():
     s = DEPLOY.read_text()
     assert 'STRIH_LX_BOX_HUB[$b]' in s
     assert '"$(_strih_lx_field hub "$line")"' in s
+
+
+def test_where_vswitcher_cuts_the_read_back_wants_obs_installed_and_off_1676():
+    good = dict(want="a1", installed="a1", bs="a1", want_lib="b2", lib="b2", want_tag="v1", tag="v1", active="inactive",
+                vs="on:ok", want_hub="2.0.3", hub="2.0.3")
+
+    def verdict(**change):
+        script = '. "%s"\nstrih_lx_deploy_verdict_vswitcher "$@"\necho "RC=$?"' % DEPLOY
+        return subprocess.run(["bash", "-c", script, "t", *{**good, **change}.values()], capture_output=True, text=True).stdout
+    assert verdict() == "OK\nRC=0\n"
+    for change in (dict(want=""), dict(installed="a0"), dict(bs=""), dict(lib=""), dict(tag="v0"), dict(active="active"), dict(vs="off:ok"),
+                   dict(vs="on:error"), dict(vs=""), dict(hub="1.9.77"), dict(want_hub="")):
+        out = verdict(**change)
+        assert out.startswith("FAIL: ") and out.endswith("RC=1\n"), (change, out)
