@@ -7,7 +7,7 @@ Most programs come from other repositories as pinned releases, and a bug in one 
 ## The rig
 
 - **cam1 to cam7** (10.77.9.61 to .67): a small Linux box per camera that turns HDMI into NDI and carries the cameraman's intercom and preview.
-- **strih-snv**: the Linux OBS where the picture is cut, and the clock master of the fleet. **stream-snv**: the Linux OBS that streams and records. **resolume-snv**: the Windows PC for graphics (no OBS on it any more), often away.
+- **strih-snv**: the Linux box where vswitcher cuts the picture (OBS is the way back), and the clock master of the fleet. **stream-snv**: the Linux OBS that streams and records. **resolume-snv**: the Windows PC for graphics (no OBS on it any more), often away.
 - A second set in the other venue: strih-pp, stream-pp, resolume-pp, grading-pp.
 - **dev1**: runs the watchdogs and the CI runner that drives the rig.
 

@@ -16,8 +16,9 @@ paths:
 
 # vswitcher on a strih (issue 1656)
 
-vswitcher (its own repository) takes over from OBS. The first part only puts it on the box: setup-strih step 16o
-installs, verify-strih item 51 grades, nothing is enabled or started.
+vswitcher (its own repository) cuts strih-snv for good since 25.12.2026 (issue 1676); OBS stays installed there as the
+way back. Setup only puts it on the box (setup-strih step 16o installs, verify-strih item 51 grades): it never changes
+which program cuts, and a new version runs only after `systemctl --user restart vswitcher-server vswitcher-tray vswitcher.target`.
 
 - **OBS and vswitcher never run together**: both take the camera ports, the connector and the program's target.
   The engine and the outputs refuse to start while OBS runs or is switched on, and OBS refuses while it is
@@ -27,8 +28,8 @@ installs, verify-strih item 51 grades, nothing is enabled or started.
 - **The options come from the facts OBS uses.** A new camera or port is changed there, not in `engine.env`; the
   next setup run overwrites the file. vswitcher's own settings live in `~/.local/state/vswitcher`, which no
   script of ours touches.
-- **dtray does not expect the `*-vswitcher` Dante device** (`dtray_expected_devices`), because it does not run
-  while OBS cuts. When vswitcher becomes the program that cuts, that exception goes.
+- **dtray expects the Dante device of the program that cuts** (`dtray_expected_devices`): a box whose facts name a
+  `*-vswitcher` device does not expect its `*-obs`. With `strih-cutter obs` as the way back the tray misses vswitcher.
 - **Moving the pin:** tag, commit and the archive's sha256 in `scripts/vswitcher-release.pin`. When the release
   has a new unit, add it to `VSWITCHER_UNITS`; read its INSTALL.md for new options.
 - **The page and its icon run always, also while OBS cuts** (`VSWITCHER_ALWAYS`); a 502 is a fault. "On" pressed in
