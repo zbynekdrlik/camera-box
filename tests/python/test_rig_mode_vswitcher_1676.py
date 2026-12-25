@@ -29,7 +29,8 @@ class Vswitcher:
 
     def __init__(self):
         self.status = {"app": "vswitcher", "state": "on", "health": "ok", "problems": []}
-        self.state = {"program": "cam2", "recording": {"active": False}, "cameraRecordings": {}, "measurementCode": False}
+        self.state = {"program": "cam2", "recording": {"active": False}, "cameraRecordings": {}, "measurementCode": False,
+                      "recorder": {"disk": {"freeGb": 333, "minutesLeft": 1920}}}
         self.cameras = {c: _camera(c, 100) for c in ("cam2", "cam3", "cam5")}
         self.dead = set()
         self.performance = {"seconds": [{"longestMs": 6.0, "missed": 0}] * 60, "missed": 0}
@@ -98,6 +99,18 @@ def test_a_strih_that_is_ready_passes_every_item_of_the_contract(strih):
     assert f["output"]["verdict"] == "PASS" and f["output"]["reasons"] == []
     assert event_assert.burns_off_ok(f["burns"]) and event_assert.no_recordings_ok(f["recordings"])
     assert event_assert.ndi_mapping_ok(f["mismatches"])
+    assert f["free_bytes"] == 333 * 10**9
+
+
+def test_the_room_for_the_recording_comes_from_vswitcher(strih):
+    """The rehearsal of 25.12.2026: the :8899 page asks the OBS where it records, and that OBS is off."""
+    room = lambda: event_assert.recording_space_ok({"strih": _event(strih)["free_bytes"], "stream": 10**12})  # noqa: E731
+    assert room()
+    strih.state["recorder"]["disk"]["freeGb"] = 40
+    assert not room()
+    del strih.state["recorder"]["disk"]
+    assert not room()
+    assert "$v.free_bytes" in _function("event_mode_assert")
 
 
 def test_a_camera_without_pictures_fails_by_name(strih):
@@ -149,7 +162,7 @@ def test_a_recording_and_the_measuring_code_are_named(strih):
 def test_no_answer_fails_every_item(strih):
     strih.status["state"] = "off"
     f = _event(strih)
-    assert f["output"]["verdict"] == "UNKNOWN"
+    assert f["output"]["verdict"] == "UNKNOWN" and f["free_bytes"] is None
     assert not event_assert.jxs_live_ok({"strih": f["jxs"]})
     assert not event_assert.burns_off_ok(f["burns"]) and not event_assert.no_recordings_ok(f["recordings"])
     assert not event_assert.ndi_mapping_ok(f["mismatches"])
