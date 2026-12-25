@@ -201,11 +201,11 @@ def rig(tmp_path):
 
 # --- the facts -----------------------------------------------------------------------------------------------
 
-def test_both_strih_boxes_keep_two_with_the_timer_disabled_and_no_stream_box_has_the_rule(rig):
+def test_both_strih_boxes_keep_two_the_timer_is_on_at_snv_only_and_no_stream_box_has_the_rule(rig):
     for box in STRIH + STREAM:
         r = rig.bash('strih_box_load "$1" >/dev/null; strih_recordings_keep_count; echo; strih_recordings_keep_timer', box)
         assert r.returncode == 0, (box, r.stderr)
-        assert r.stdout.split() == (["2", "disabled"] if box in STRIH else ["none", "none"]), box
+        assert r.stdout.split() == {"strih-snv": ["2", "enabled"], "strih-pp": ["2", "disabled"]}.get(box, ["none", "none"]), box
 
 
 @pytest.mark.parametrize("box,key,value,ok", [
