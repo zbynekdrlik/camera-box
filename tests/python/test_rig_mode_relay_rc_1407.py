@@ -108,6 +108,7 @@ event_mode_assert() {{
   EVENT_ASSERT_SUMMARY=summary
   EVENT_ASSERT_PASS={assert_pass}
 }}
+strih_vswitcher() {{ return 1; }}   # issue 1676: these runs have an OBS on the strih
 event_mode_discord_confirm_send() {{ _stub_step event_mode_discord_confirm_send; printf '%s' "$1" >"{sent}"; }}
 {extra}
 do_{mode}

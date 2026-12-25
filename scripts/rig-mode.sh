@@ -255,6 +255,8 @@ RIG_MODE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # camera scene on a live source), run once in the EVENT-assert phase. Source-only lib, no side effects.
 # shellcheck source=scripts/lib/rig-pin-conformance.sh
 . "$RIG_MODE_DIR/lib/rig-pin-conformance.sh"
+# shellcheck source=scripts/lib/rig-mode-vswitcher.sh
+. "$RIG_MODE_DIR/lib/rig-mode-vswitcher.sh"   # issue 1676: who cuts on the strih
 
 # --- pinned constants (overridable via env, but DEFAULTS are the single source of truth) -----------
 CAM_PW="${CAM_PW:-newlevel}"                 # dev-rig LAN root pw (same as the sibling e2e scripts)
@@ -721,7 +723,7 @@ RIG_MODE_AUDIO_CHAIN_ENABLE="${RIG_MODE_AUDIO_CHAIN_ENABLE:-1}"
 
 # obs_burn_targets -> the host=ip=source burn triples, one per line "ip|source|box".
 obs_burn_targets() {
-  printf '%s|%s|%s\n' "$STRIH_IP" "$STRIH_PROG_SOURCE" strih
+  strih_vswitcher || printf '%s|%s|%s\n' "$STRIH_IP" "$STRIH_PROG_SOURCE" strih
   printf '%s|%s|%s\n' "$STREAM_IP" "$STREAM_PROG_SOURCE" stream
   printf '%s|%s|%s\n' "$IMAG_IP" "$IMAG_PROG_SOURCE" imag
 }
@@ -730,7 +732,7 @@ obs_burn_targets() {
 # stream ONLY — the two broadcast boxes that have an OBS recording output in this topology. imag-nb
 # is excluded (no recording output there, so nothing to guard).
 stray_recording_targets() {
-  printf '%s|%s\n' "$STRIH_IP" strih
+  strih_vswitcher || printf '%s|%s\n' "$STRIH_IP" strih
   printf '%s|%s\n' "$STREAM_IP" stream
 }
 
@@ -748,6 +750,7 @@ stop_stray_recordings() {
     python3 "$here/obs_phase2.py" record --action guard --host "$ip" --password "$OBS_WS_PASSWORD" \
       2>&1 | sed "s/^/    [${box} stray-rec] /" || rc=$?
   done < <(stray_recording_targets)
+  if strih_vswitcher; then vswitcher_facts stop-recordings "$STRIH_IP" 2>&1 | sed 's/^/    [strih vswitcher] /' || rc=$?; fi
   return $rc
 }
 
@@ -1018,6 +1021,7 @@ toggle_burn() {
 # a second hardcoded enumeration here. Re-enable procedure: cam5 back? add "cam5" to
 # CAMERA_ACTIVE_SET in scripts/camera-set.sh, rerun the gate.
 enforce_strih_ndi_mapping() {
+  if strih_vswitcher; then echo "    [strih vswitcher] the cameras are fixed by their ports, no OBS inputs to map (issue 1676)"; return 0; fi
   local here rc=0
   here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)" || here=""
   echo "[obs strih ${STRIH_IP}] #399 enforce NDI-input→camera mapping (distinct) over WebSocket (active: ${CAMERA_ACTIVE_SET}):"
@@ -1135,7 +1139,7 @@ resolve_and_burn_rendered_inputs() {
       continue
     }
     echo "$out" | sed "s/^/    [${box} rendered-burn] /"
-  done < <(printf '%s|%s|%s\n' "$STRIH_IP" "$STRIH_PROG_SOURCE" strih; printf '%s|%s|%s\n' "$STREAM_IP" "$STREAM_PROG_SOURCE" stream)
+  done < <(strih_vswitcher || printf '%s|%s|%s\n' "$STRIH_IP" "$STRIH_PROG_SOURCE" strih; printf '%s|%s|%s\n' "$STREAM_IP" "$STREAM_PROG_SOURCE" stream)
   return 0
 }
 
@@ -1148,6 +1152,12 @@ resolve_and_burn_rendered_inputs() {
 verify_optical_qr_visible() {
   local here
   here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)" || here=""
+  if strih_vswitcher; then   # issue 1676: what stream-snv receives is the picture of the strih
+    vswitcher_facts picture "$STRIH_IP" --cameras "$CAMERA_ACTIVE_SET" 2>&1 | sed 's/^/    [strih vswitcher] /'
+    python3 "$here/obs_phase2.py" assert-program-nonblack --host "$STREAM_IP" \
+      --password "$OBS_WS_PASSWORD" --label "issue 1676 chain-verify" 2>&1 | sed 's/^/    [stream optical] /'
+    return 0
+  fi
   echo "[obs strih ${STRIH_IP}] #901 optical proof: current program scene must render NON-BLACK (camera actually sees content)"
   python3 "$here/obs_phase2.py" assert-program-nonblack --host "$STRIH_IP" \
     --password "$OBS_WS_PASSWORD" --label "#901 chain-verify" 2>&1 | sed 's/^/    [strih optical] /'
@@ -1415,6 +1425,7 @@ do_test() {
   # set_imag_test_program) skips a legitimately-absent (acked-offline+unreachable) imag instead of
   # aborting the whole TEST switch on 'No route to host'.
   resolve_imag_offline_leg
+  strih_cutter_resolve "$STRIH_IP"
   # #281 Fix#3: mark the rig as deliberately in a TEST state so the rig-restore watchdog does not
   # fight an in-progress test (until the marker goes stale — see the lib-source note above).
   rig_heartbeat_write "rig-mode:test" 2>/dev/null \
@@ -1469,7 +1480,7 @@ do_test() {
   echo
   echo "[obs] issue 1387: put the declared camera back on every strih JPEG XS input (the operator's Kamera picks; the NDI mapping's parity):"
   local _jxsmap_rc=0
-  jxs_mapping_enforce test "$STRIH_IP" "$OBS_WS_PASSWORD" || _jxsmap_rc=$?
+  strih_vswitcher || jxs_mapping_enforce test "$STRIH_IP" "$OBS_WS_PASSWORD" || _jxsmap_rc=$?
   echo
   echo "[obs] #462 ensure imag-nb's PROGRAM shows the source camera ${RIG_SOURCE_BOX} (EPIC #466 Topology v2 — cam→imag proof):"
   set_imag_test_program
@@ -1603,6 +1614,13 @@ event_mode_assert() {
 
   echo "[#722] EVENT-mode CONTRACT -- gathering the 8-item assert-phase facts (issue 1380: the stream program scene is a report-only line):"
 
+  local vsw_json=""
+  strih_cutter_resolve "$STRIH_IP"
+  if strih_vswitcher; then
+    vsw_json="$(vswitcher_facts event "$STRIH_IP" --cameras "$CAMERA_ACTIVE_SET")" || vsw_json='{"burns":{"strih:measurement-code":true},"recordings":{"strih:record":true},"mismatches":["unread"]}'
+    echo "    [vswitcher] $vsw_json"
+  fi
+
   # --- item 1 + part of item 5: fleet paint-process / service / stray-unit sweep -------------
   # #827/#1135: the sweep target list is the RESOLVED source box + cam2(painter) + every camera in
   # camera_active_secondary_set() (camera-set.sh) -- the ONE place fleet membership is declared.
@@ -1634,8 +1652,13 @@ event_mode_assert() {
 
   # --- item 2: pixel proof (strih's canonical 4 camera scenes, #399) -------------------------
   local qr_json
+  if [ -n "$vsw_json" ]; then   # issue 1676: the program of the strih, as stream-snv receives it
+    qr_json="$(python3 "$here/qr_screenshot_check.py" --host "$STREAM_IP" --password "$OBS_WS_PASSWORD" \
+      --scene "$STREAM_PROG_SOURCE" 2>/dev/null || true)"
+  else
   qr_json="$(python3 "$here/qr_screenshot_check.py" --host "$STRIH_IP" --password "$OBS_WS_PASSWORD" \
     --scene "Cam 1" --scene "Cam 2" --scene "Cam 3" --scene "Cam 4" 2>/dev/null || true)"
+  fi
   [ -n "$qr_json" ] || qr_json="{}"
   echo "    [pixel-proof] $qr_json"
 
@@ -1687,12 +1710,14 @@ event_mode_assert() {
       'reduce .[] as $i ($j; . + {("\($box):\($i.input)"): ($i.burn_on)})' 2>/dev/null \
       || jq --argjson j "$burn_json" --arg k "${_asbbox}:__sweep_parse_error__" -n '$j + {($k): true}')"
   done < <(obs_burn_targets)
+  [ -z "$vsw_json" ] || burn_json="$(jq -n --argjson j "$burn_json" --argjson v "$vsw_json" '$j + $v.burns')"
   echo "    [burns] $burn_json"
 
   # --- item 4: no active recordings/streams on strih+stream -----------------------------------
   local rec_json="{}" hb active rv
   for hb in "strih=$STRIH_IP" "stream=$STREAM_IP"; do
     box="${hb%%=*}"; ip="${hb#*=}"
+    if [ "$box" = strih ] && [ -n "$vsw_json" ]; then rec_json="$(jq -n --argjson v "$vsw_json" '$v.recordings')"; continue; fi
     out="$(python3 "$here/obs_phase2.py" record --action status --host "$ip" --password "$OBS_WS_PASSWORD" 2>/dev/null || true)"
     active="$(printf '%s' "$out" | grep -oP 'active=\K(True|False)' || true)"
     rv="$(_bool_or_failclosed "$active")"
@@ -1722,8 +1747,12 @@ event_mode_assert() {
 
   # --- item 7: NDI mapping (#399) -------------------------------------------------------------
   local ndi_ok=0 ndi_mismatches="[]"
+  if [ -n "$vsw_json" ]; then
+    ndi_mismatches="$(jq -c '.mismatches' <<<"$vsw_json")"; [ "$ndi_mismatches" = "[]" ] || ndi_ok=1
+  else
   python3 "$here/set-ndi-mapping.py" --host "$STRIH_IP" --password "$OBS_WS_PASSWORD" --verify-only >/dev/null 2>&1 || ndi_ok=$?
   [ "$ndi_ok" -eq 0 ] || ndi_mismatches='["drift"]'
+  fi
   echo "    [ndi-mapping] verify-only exit=$ndi_ok"
 
   # --- item 8: test artifacts cleared (cam2 pidfile/marker log + the issue-1482 direct-feed drop-ins + dev1 heartbeat)
@@ -1751,6 +1780,7 @@ event_mode_assert() {
     "$STREAM_USER" "$STREAM_PW" stream "$STREAM_IP" 2>/dev/null)" || jxs_json=""
   [ -n "$jxs_json" ] || jxs_json="null"
   jxs_json="$(event_jxs_declared_add "$jxs_json" "$STRIH_IP" "$STREAM_IP")"
+  [ -z "$vsw_json" ] || jxs_json="$(jq -n -c --argjson j "$jxs_json" --argjson v "$vsw_json" '($j // {}) + {strih: $v.jxs}')"
   echo "    [jpeg-xs] $jxs_json"
 
   # --- issue 1575: the stream output zero-loss window (render, GPU, program input, consumers) ------
@@ -1758,6 +1788,7 @@ event_mode_assert() {
   # dev1 by stream_output_verdict.py. No ssh, no OBS-WebSocket. Unread / UNKNOWN / FAIL fails closed.
   local so_json
   so_json="$(event_stream_output_json "$here" strih "$STRIH_IP" stream "$STREAM_IP")" || so_json="{}"
+  [ -z "$vsw_json" ] || so_json="$(jq -n -c --argjson j "$so_json" --argjson v "$vsw_json" '$j + {strih: $v.output}')"
   echo "    [stream-output] $so_json"
 
   # --- issue 1565: room for the next service's recording, from the same server ---------------------
@@ -1822,6 +1853,7 @@ do_event() {
   rig_heartbeat_clear 2>/dev/null \
     && echo "[#281] rig-active heartbeat CLEARED" \
     || true
+  strih_cutter_resolve "$STRIH_IP"
   echo "===== rig-mode EVENT (#247/#257/#291) — stop QR, restore clean broadcast, genlock_burn OFF ====="
   echo "[obs] #531 pre-event genlock-staleness check on imag-nb (advisory, never blocks going live):"
   warn_imag_genlock_stale
@@ -1905,7 +1937,7 @@ do_event() {
   echo
   echo "[obs] issue 1387: put the declared camera back on every strih JPEG XS input (the NDI mapping's parity):"
   local _jxsmap_rc=0
-  jxs_mapping_enforce event "$STRIH_IP" "$OBS_WS_PASSWORD" || _jxsmap_rc=$?
+  strih_vswitcher || jxs_mapping_enforce event "$STRIH_IP" "$OBS_WS_PASSWORD" || _jxsmap_rc=$?
   echo
   echo "[obs] issue 1629: run the periodic NIC-IRQ check once on strih + stream, then park its timer:"
   local _irq_rc=0

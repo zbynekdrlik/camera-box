@@ -315,9 +315,9 @@ fn loader_loads_strih_lx_facts() {
         "STRIH_EGRESS_PACING_RATE=900mbit",
         // issue 1553: the program audio follows the cameras' added frame (pin 36 -> 70).
         "STRIH_PROGRAM_AUDIO_SYNC_MS=34",
-        // issue 1565: the last two operator recordings; the timer waits for a read dry run.
+        // issue 1565: the last two services; the rule is on here since 25.12.2026 (dry run read).
         "STRIH_RECORDINGS_KEEP=2",
-        "STRIH_RECORDINGS_KEEP_TIMER=disabled",
+        "STRIH_RECORDINGS_KEEP_TIMER=enabled",
         // issue 1553: the program resend switch is the venue stream box's; the strih carries none.
         "STRIH_JXS_PROGRAM_RESEND=none",
         // issue 1553: the camera link's resend switch is the strih's own (its cameras arrive here).

@@ -17,3 +17,4 @@ strih|STRIH_PROGRAM_VBAN_LEG_ADDR|issue 1584 (owner 9.12.2026): an SNV PC takes 
 strih|STRIH_INTERCOM_HUB_CPUS|a measured load: strih-snv's hub starves on the task CPU (pump wait 19.7 %), strih-pp's waits 1.0 % there and its CPU 1 carries camera IRQs (issue 1425, 16.12.2026)
 strih|STRIH_X_OPERATOR_OUTPUT|venue hardware: strih-pp's cutter monitor (NEC) is on the NVIDIA DP-2 beside two fixed HDMI outputs; strih-snv is a notebook whose panel is on the iGPU (issue 1424)
 stream|STRIH_PROGRAM_VBAN_LEG_ADDR|issue 1584 (owner 9.12.2026): an SNV PC takes its Dante leg address static in the OS from its renumber window on (`static:<addr>/24`, stream-snv since 21.12.2026); PP keeps the DHCP leg (`dhcp:<subnet>`, issue 1553)
+strih|STRIH_RECORDINGS_KEEP_TIMER|enabled on strih-snv first (issue 1565: owner's yes of 23.12.2026, dry run and open-file proof read 25.12.2026); strih-pp follows with its approved package after 27.12.2026, once it is on at 05:30

@@ -78,10 +78,8 @@ hand (25.9.2026). Adding a node is now ONE row; every consumer picks it up. Sinc
       `CAMERA_SET` (read BEFORE camera-set.sh fills its default) and `--frame-probe` (the painter is
       the home rig's cam2); a fact-file error refuses the whole run before any box is touched. The
       default (SNV) path is unchanged.
-    - The ci.yml `deploy-fleet` job's second step loops over `dantesync_fleet_away_venues` (no venue
-      literal, so a third venue is a fact-file edit; a malformed `STRIH_VENUE` is left out and named),
-      runs under `if: ${{ !cancelled() }}` (a failed SNV step does not stop it) and reds the job when
-      `deploy-fleet.sh --venue` exits non-zero, naming the venue and the exit code.
+    - A merge deploys the home cameras only (owner 22.12.2026, issue 1441): every change in Poprad needs the owner's
+      approval first, then `deploy-fleet.sh --binary <vcapture> --venue pp` by hand.
     - `camera-box-version-gate.sh --other-venues` prints report-only rows (OK / PIN-DRIFT / UNKNOWN
       against main's pin, READ under `--no-main-pin`, `EXCLUDED` when acked, `SKIPPED (unreachable`
       when away) and never changes the exit; the E2E `[0/8]` call passes it, so a PP camera on an old
@@ -210,7 +208,7 @@ hand (25.9.2026). Adding a node is now ONE row; every consumer picks it up. Sinc
 | `dantesync-fleet-upgrade.sh --fleet` | same set + credential; every fleet `ntp-master*` node (strih-snv, strih-pp) is a master-aware verify unless `NTP_MASTER` is given; an audio or venue node is verified against its role's grandmaster (`dantesync_gate_env_for`); a node missing its credential, or an unreachable `reach` node, is SKIPPED |
 | `dantesync-clock-alert-watchdog.sh` | `DANTE_CLOCK_{CAM,OBS,LOCAL}_NODES` defaults + `DANTE_CLOCK_FIXED_NODES` (every `always` non-camera row; empty since mbc + fohabl went to dsync; box-up = ssh :22, no mgmt axis) + `DANTE_CLOCK_REACH_NODES` (issue 1412: the PP boxes, skipped while unreachable, otherwise like a fixed node); roster lines carry a 4th ROLE field, and an audio or venue node is graded against its role's grandmaster (each venue grandmaster resolved once per pass) |
 | `rig-dev-handover-check.sh` item 12 | `dantesync-version-gate.sh --fleet` |
-| `deploy-fleet.sh --venue` + the ci.yml away-venue step (issue 1413) | `dantesync_fleet_venue_camera_rows` + `dantesync_fleet_away_venues`; reach = `dantesync_fleet_present` |
+| `deploy-fleet.sh --venue` (issue 1413) | `dantesync_fleet_venue_camera_rows`; reach = `dantesync_fleet_present` |
 | `camera-box-version-gate.sh --other-venues` (issue 1413, report-only) | same two filters + `dantesync_fleet_present` |
 
 The E2E `[0/8]` version gate is NOT switched to `--fleet`: it gates the run's ACTIVE set, and a

@@ -8,8 +8,7 @@ that ONE address resolution (`_dantesync_fleet_camera_rows`, never a second copy
   * `deploy-fleet.sh --venue <name>` -- the venue's cameras at their dev1 address, the unchanged
     per-box swap (the issue-1407 sidecar + verified ro close); a camera that does not answer ssh :22
     is SKIPPED by name (exit 0), a reachable one that fails is FAILED (exit 1);
-  * the ci.yml deploy-fleet job -- one more step that loops over every away venue (no venue literal:
-    a third venue is a fact-file edit) and gates the job;
+  * the ci.yml deploy-fleet job deploys at home only (owner 22.12.2026: every change in Poprad is approved first);
   * `camera-box-version-gate.sh --other-venues` -- report-only rows for every away-venue camera
     (never the gate's exit), wired into the E2E [0/8] call.
 
@@ -300,54 +299,13 @@ def _deploy_job():
     return text[start:end]
 
 
-def test_ci_deploy_job_also_deploys_every_away_venue_after_the_snv_step():
-    job = _deploy_job()
-    snv = job.index("name: Deploy to the active cam fleet")
-    venue = job.index("name: Deploy to every other venue's camboxes")
-    assert snv < venue, job
-    step = job[venue:]
-    assert "dantesync_fleet_away_venues" in step, step
-    assert re.search(r'scripts/deploy-fleet\.sh --binary dist/vcapture --venue "\$v"', step), step
-    assert "if: ${{ !cancelled() }}" in step, "a failed SNV deploy must not stop the other venues' deploy"
-    assert "continue-on-error" not in job, "CI steps are binary (no-continue-on-error.md)"
-    assert not re.search(r"--venue\s+pp\b", step), "no venue literal: a third venue is a fact-file edit"
-    assert "exit \"$rc\"" in step, "a reachable camera that fails must red the job"
-
-
-def _ci_step_run(tmp_path, fake_rc):
-    """Run the away-venue step's own `run:` text in a scratch tree: the real fleet lib + fact files,
-    a fake scripts/deploy-fleet.sh that logs its argv and exits FAKE_RC."""
-    import yaml
-    job = yaml.safe_load(_CI.read_text())["jobs"]["deploy-fleet"]["steps"]
-    run = next(st["run"] for st in job if "other venue" in (st.get("name") or ""))
-    tree = tmp_path / "tree"
-    (tree / "scripts").mkdir(parents=True)
-    for name in ("lib", "strih-boxes", "camera-set.sh"):
-        (tree / "scripts" / name).symlink_to(_ROOT / "scripts" / name)
-    fake = tree / "scripts" / "deploy-fleet.sh"
-    fake.write_text(f'#!/usr/bin/env bash\necho "$*" >> "{tmp_path}/argv.log"\nexit {fake_rc}\n')
-    fake.chmod(0o755)
-    (tree / "dist").mkdir()
-    (tree / "dist" / "vcapture").write_text("#!/bin/sh\necho camera-box 9.9.9-test\n")
-    script = tmp_path / "step.sh"
-    script.write_text(run)
-    r = subprocess.run(["bash", "-e", str(script)], cwd=tree, capture_output=True, text=True, env=_env())
-    argv = (tmp_path / "argv.log").read_text().splitlines() if (tmp_path / "argv.log").exists() else []
-    return r, argv
-
-
-def test_ci_step_deploys_each_away_venue_and_passes_when_they_pass(tmp_path):
-    r, argv = _ci_step_run(tmp_path, 0)
-    assert r.returncode == 0, r.stdout + r.stderr
-    assert argv == ["--binary dist/vcapture --venue pp"], argv
-
-
-def test_ci_step_reds_the_job_when_a_venue_deploy_fails_and_names_its_exit(tmp_path):
-    r, argv = _ci_step_run(tmp_path, 1)
-    assert r.returncode == 1, r.stdout + r.stderr
-    assert argv == ["--binary dist/vcapture --venue pp"], argv
-    err = next(ln for ln in r.stdout.splitlines() if ln.startswith("::error::"))
-    assert "venue pp" in err and "exited 1" in err, err
+def test_ci_never_deploys_to_another_venue():
+    """Owner 22.12.2026: every change on a computer in Poprad is approved first. A merge knows no approval, so it
+    deploys at home only; the other venue is deployed by hand with `deploy-fleet.sh --venue`."""
+    code = "\n".join(ln for ln in _deploy_job().splitlines() if not ln.strip().startswith("#"))
+    assert "Deploy to the active cam fleet" in code
+    assert "--venue" not in code and "away_venues" not in code, code
+    assert "continue-on-error" not in code, "CI steps are binary (no-continue-on-error.md)"
 
 
 # ---------------------------------------------------------------------------------------------

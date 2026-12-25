@@ -33,6 +33,10 @@ paths:
 > HISTORY. The unit, the PCM-by-name resolve, busy / no-card, the state file, `--check-state` and the
 > three verify rows stay; see "The VLC player (issue 1456)" at the end for what changed.
 
+> **VLC is not the truth about lip-sync (issue 1367, 25.12.2026).** The recording, the local RTMP and YouTube agree
+> within 21 ms; VLC itself showed the picture ~95 ms late against the sound, 13 ms different at each start.
+> `AUDIO_DESYNC_MS = 70` holds its sound back. Judge lip-sync from the recording or YouTube, never from VLC.
+
 Owner, 15.10.2026, on stream-pp: "nestreamujem ziaden zvuk do vystupu a do sluchatiek nieco raje" ->
 "a spomen si ako to mame riesene v snv ze sa pocuva cez vlc ktore ma nacitany stream rtmp z obs alebo z
 restreamera" -> "pozadujem aby sa budovalo jednotne riesenie pp/snv". And (issue 1437): "pozadujem

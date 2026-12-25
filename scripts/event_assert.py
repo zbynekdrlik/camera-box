@@ -275,6 +275,11 @@ def _jxs_graded_links(box):
     pre-1569 rule). With one (issue 1569: event_jxs_declared_add renders it on dev1 from the box
     facts), exactly the declared links are graded: an undeclared idle input (a camera the layout
     leaves out) is not, and a declared link with no window line is (None, None) = it sends nothing."""
+    if isinstance(box, dict) and "vswitcher" in box:  # issue 1676: pictures between two reads of its API
+        cameras = box["vswitcher"]
+        if not isinstance(cameras, dict) or not cameras:
+            return None
+        return {c: (n, 0.0) if isinstance(n, int) else (None, None) for c, n in cameras.items()}
     if isinstance(box, dict) and "declared" in box:
         declared = box["declared"]
         if not isinstance(declared, list) or not all(isinstance(n, str) for n in declared):
