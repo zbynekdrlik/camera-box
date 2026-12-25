@@ -7,6 +7,8 @@ paths:
   - "scripts/intercom-vswitcher-release.pin"
   - "scripts/lib/strih-bkshading-picture.sh"
   - "scripts/vswitcher-e2e.sh"
+  - "scripts/vswitcher_rig_facts.py"
+  - "scripts/lib/rig-mode-vswitcher.sh"
   - "scripts/vswitcher_e2e_judge.py"
   - "scripts/mediabox-services/vswitcher.env"
   - "tests/python/test_strih_vswitcher_1656.py"
@@ -47,6 +49,10 @@ installs, verify-strih item 51 grades, nothing is enabled or started.
   OBS's websocket. Same painter, decoder, limits and sound checks; it changes the strih over and back by itself. Not in
   CI yet. Its phones are `intercom-phone` on stream-snv (the hub has no MJPEG with vswitcher). After each change over (both ways) stream-snv's
   hidden source `Zaloha kamera` may hang on the wrong NDI port until vswitcher keeps the port order (0.12.5).
+- **TEST, EVENT and the event contract ask the strih who cuts** (issue 1676, `scripts/lib/rig-mode-vswitcher.sh`): with
+  vswitcher on, the OBS steps of the strih fall away and `scripts/vswitcher_rig_facts.py` reads its API instead. The
+  QR check then looks at the program that stream-snv receives. A strih that does not answer is treated as an OBS one
+  and fails by name.
 - **NDI in vswitcher comes through our own library** (issue 1669, vswitcher 1.1.0): `VSWITCHER_NDI=nstack` in `engine.env`,
   the private `/usr/lib/nstack/libnstack.so` put on the box by hand, and `ndi.adapters.allowed = [STRIH_IP]` in both
   NDI configs. OBS reads the user's one too, from its next start. The way back: take the line out, restart

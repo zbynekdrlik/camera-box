@@ -176,14 +176,14 @@ def _sh(v, code):
 
 
 def test_who_cuts_is_asked_of_the_box(strih):
-    ask = 'strih_cutter_resolve 127.0.0.1; echo "$STRIH_CUTTER"; strih_vswitcher && echo yes || echo no'
+    ask = 'strih_cutter_resolve 127.0.0.1 >&2; echo "$STRIH_CUTTER"; strih_vswitcher && echo yes || echo no'
     assert _sh(strih, ask).stdout.split() == ["vswitcher", "yes"]
     strih.status["state"] = "off"
     assert _sh(strih, ask).stdout.split() == ["obs", "no"]
 
 
 def test_a_strih_that_does_not_answer_is_judged_as_an_obs(strih):
-    r = _sh(strih, 'STRIH_VSWITCHER_PORT=9 strih_cutter_resolve 127.0.0.1; echo "$STRIH_CUTTER"')
+    r = _sh(strih, 'STRIH_VSWITCHER_PORT=9 strih_cutter_resolve 127.0.0.1 >&2; echo "$STRIH_CUTTER"')
     assert r.stdout.strip() == "obs" and r.returncode == 0
 
 
