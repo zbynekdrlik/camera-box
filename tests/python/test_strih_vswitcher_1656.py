@@ -122,10 +122,11 @@ def test_the_box_facts_become_the_options_of_the_engine_and_of_the_recordings(bo
     assert _options(box.read(".config/vswitcher/tray.env")) == ["OPTIONS=--url https://vswitchersnv.newlevel.media"]
 
 
-def test_ndi_is_received_with_our_library_over_the_one_network(box):
+def test_ndi_goes_through_our_library_over_the_one_network(box):
     """issue 1669: both NDI configs name the network, their sender lists stay, and the grade sees each part missing."""
     assert box.install().returncode == 0
     assert "\nVSWITCHER_NDI=nstack\n" in box.read(".config/vswitcher/engine.env")
+    assert "\nVSWITCHER_NDI=nstack\n" in box.read(".config/vswitcher/media.env")   # issue 1692: what it sends
     files = [box.home / ".ndi/ndi-config.v1.json", box.root / "etc/ndi/ndi-config.v1.json"]
     for f in files:
         assert json.loads(f.read_text()) == {"ndi": {"networks": {"ips": NDI_SENDERS},

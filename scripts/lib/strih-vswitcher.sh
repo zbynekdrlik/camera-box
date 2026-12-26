@@ -36,6 +36,11 @@ VSWITCHER_UNITS=(vswitcher-engine.service vswitcher-media.service vswitcher-outp
 VSWITCHER_NSTACK_LIB=/usr/lib/nstack/libnstack.so   # issue 1669: private, never in this public repository
 VSWITCHER_ALWAYS=(vswitcher-server.service vswitcher-tray.service)
 
+if ! declare -F ndi_adapters >/dev/null; then
+  # shellcheck source=scripts/lib/ndi-adapters.sh
+  . "$(dirname "${BASH_SOURCE[0]}")/ndi-adapters.sh"
+fi
+
 # strih_vswitcher_host -> the fact: the page's name, or none.
 strih_vswitcher_host() { strih_box_fact STRIH_VSWITCHER_HOST; }
 
@@ -106,34 +111,6 @@ strih_vswitcher_engine_env() {
 # strih_vswitcher_ndi_files HOME -> the two NDI configs of a strih (setup-strih step 4b writes the sender list there).
 strih_vswitcher_ndi_files() { printf '%s\n' "${1:?home required}/.ndi/ndi-config.v1.json" "${STRIH_VSWITCHER_ROOT:-}/etc/ndi/ndi-config.v1.json"; }
 
-# _strih_vswitcher_ndi_adapters check|write FILE IP -> ndi.adapters.allowed is [IP], so that NDI leaves the network of
-# Dante alone (issue 1669). write keeps every other key, the owner and the mode, and a right file is not touched.
-_strih_vswitcher_ndi_adapters() {
-  python3 -I - "$@" <<'PY'
-import json, os, shutil, sys
-mode, path, ip = sys.argv[1:]
-try:
-    with open(path, encoding="utf-8-sig") as f:
-        doc = json.load(f)
-    adapters = doc["ndi"].setdefault("adapters", {})
-    if adapters.get("allowed") == [ip]:
-        sys.exit(0)
-    if mode == "check":
-        sys.exit(1)
-    adapters["allowed"] = [ip]
-    new = path + ".new"
-    with open(new, "w", encoding="utf-8") as f:
-        f.write(json.dumps(doc, indent=2) + "\n")
-    shutil.copymode(path, new)
-    st = os.stat(path)
-    os.chown(new, st.st_uid, st.st_gid)
-    os.replace(new, path)
-    print("  %s: NDI uses only %s" % (path, ip))
-except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
-    sys.exit("vswitcher: %s: %r (issue 1669)" % (path, e))
-PY
-}
-
 # strih_vswitcher_dante -> `NAME SLOT` of the box's one `*-vswitcher` Dante device. vswitcher takes only the
 # slot, so the other two ports of the fact must be that slot's (8800 + n, 4455 + n; dstack issue 629).
 strih_vswitcher_dante() {
@@ -157,6 +134,8 @@ strih_vswitcher_media_env() {
   fi
   printf '%s\n' "# camera-box issue 1656, written by setup-strih step 16o from the facts of this box" \
     "FOLDER=${VSWITCHER_RECORDINGS}" \
+    "# NDI is sent with our own library (issue 1692); after a start it did not survive, vswitcher takes libndi." \
+    "VSWITCHER_NDI=nstack" \
     "OPTIONS=--dante ${dev% *} --dante-interface ${iface} --dante-slot ${dev#* } --dante-left \"${label} L\" --dante-right \"${label} R\" --dante-state $1/.local/state/vswitcher/dante.json"
 }
 
@@ -255,7 +234,7 @@ strih_vswitcher_install() {
   obs_box_write_if_changed_rendered "$conf/engine.env" 0644 "$user:$group" vswitcher strih_vswitcher_engine_env "$home" || return 1
   obs_box_write_if_changed_rendered "$conf/media.env" 0644 "$user:$group" vswitcher strih_vswitcher_media_env "$home" || return 1
   obs_box_write_if_changed_rendered "$conf/tray.env" 0644 "$user:$group" vswitcher strih_vswitcher_tray_env || return 1
-  while IFS= read -r t; do _strih_vswitcher_ndi_adapters write "$t" "$ip" || return 1; done < <(strih_vswitcher_ndi_files "$home")
+  while IFS= read -r t; do ndi_adapters write "$t" "$ip" || return 1; done < <(strih_vswitcher_ndi_files "$home")
   [ -f "$fs$VSWITCHER_NSTACK_LIB" ] \
     || echo "  WARN: ${VSWITCHER_NSTACK_LIB} is not here, vswitcher receives NDI with libndi -- it is private, put it there by hand (issue 1669)"
   install -d "$fs/etc/tmpfiles.d" || return 1
@@ -309,7 +288,7 @@ strih_vswitcher_grade_rows() {
   else echo "FAIL|(vswitcher-config) not as the facts say:${bad} -- re-run setup-strih.sh step 16o"; fi
   bad=""; t="$(strih_box_fact STRIH_IP 2>/dev/null)" || t=unreadable
   while IFS= read -r f; do
-    _strih_vswitcher_ndi_adapters check "$f" "$t" 2>/dev/null || bad="$bad $f does not name ${t} as its only network;"
+    ndi_adapters check "$f" "$t" 2>/dev/null || bad="$bad $f does not name ${t} as its only network;"
   done < <(strih_vswitcher_ndi_files "$home")
   [ -f "$fs$VSWITCHER_NSTACK_LIB" ] || bad="$bad ${VSWITCHER_NSTACK_LIB} is not here (private, by hand);"
   if [ -z "$bad" ]; then echo "OK|(vswitcher-ndi) our own library is here and NDI uses only ${t}"

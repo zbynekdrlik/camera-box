@@ -43,8 +43,7 @@ and installs it. A capture bug is a vstack issue, never a change here.
 - **NDI output off (vcapture 2.1.0, issue 1599):** `PUT :8896/api/config` with `"ndi": {"output": false}` beside the keys that
   are there; the camera saves it, `/api/status` says `ndi_output: false`, and `verify-device` (h) then wants no NDI source on avahi.
   SNV cameras run so (owner 25.12.2026), after `[preview] ndi = false` is possible in shading 1.1.0; Poprad keeps NDI.
-- **From vcapture 2.0.4 a camera without a setting sends NDI with our library** (issue 1672), whose file
-  `/usr/lib/nstack/libnstack.so` lies there BEFORE the install, by hand (never put it into this public repository); without it
-  the camera takes the closed library and `/api/status` says so (`ndi_library`). A setting equal to the default is not saved, so
-  after a step back to 1.9.43 .. 2.0.3 set `ndi.library` again. A vcapture older than 1.9.43 refuses a settings file with an
-  `ndi` key: `PUT :8896/api/config` `"ndi": {"library": "sdk"}` does not take the key away there, look at the file first.
+- **From vcapture 2.3.0 NDI is our own library and nothing else** (issue 1694): its file `/usr/lib/nstack/libnstack.so` lies there
+  BEFORE the install, by hand (never put it into this public repository). Without it the camera goes on, but has no NDI and no
+  operator picture over NDI; `/api/status` says why. `ndi.library` is read and ignored. Poprad has 1.9.x until its package of
+  issue 1441: a vcapture older than 1.9.43 refuses a settings file with an `ndi` key.

@@ -283,8 +283,8 @@ PROG
     return 0
   fi
   _vdisplay_assign _vd_stage "$2" _vd_ports "$3" _vd_src "$4" _vd_audio "$5" _vd_bw "$6" _vd_tag "$7" \
-    _vd_ndi_rel "$VDISPLAY_NDI_DIR" NDI_VERSION_PIN "$NDI_VERSION_PIN"
-  declare -f ndi_runtime_version_matches_pin vdisplay_connector_ok vdisplay_json_str vdisplay_config_json \
+    _vd_nstack_rel "$VDISPLAY_NSTACK"
+  declare -f vdisplay_connector_ok vdisplay_json_str vdisplay_config_json \
     vdisplay_edid_vendor vdisplay_eld_vendor vdisplay_amixer_bytes vdisplay_hdmi_dev vdisplay_pick_pcm \
     _vd_pcm_listed _vd_pcm_auto cambox_hk_cpulist_expand cambox_hk_kernel_rt cambox_hk_reserved_core \
     cambox_hk_cpus _vdc_hk vdisplay_cambox_dropin_text display_owner_dropin_text _vdc_put
@@ -302,9 +302,8 @@ fi
   || fail "a frame-probe painter runs on $_vd_box and holds its HDMI (rig TEST mode or an E2E) -- nothing was changed"
 systemctl is-active --quiet avahi-daemon.service >/dev/null 2>&1 \
   || fail "avahi-daemon is not active on $_vd_box: NDI finds its sources over mDNS -- nothing was changed"
-_vd_ndi="$(readlink -f "$_vd_root$_vd_ndi_rel/libndi.so.6" 2>/dev/null || true)"
-[ -e "$_vd_ndi" ] && ndi_runtime_version_matches_pin "${_vd_ndi##*/}" "$NDI_VERSION_PIN" \
-  || fail "the NDI runtime of $_vd_box ($_vd_ndi_rel/libndi.so.6 = '${_vd_ndi##*/}') is not the fleet's $NDI_VERSION_PIN -- nothing was changed"
+[ -s "$_vd_root$_vd_nstack_rel" ] \
+  || fail "$_vd_nstack_rel is not on $_vd_box: put nstack's file there by hand first, without it vdisplay shows nothing -- nothing was changed"
 _vd_hk="$(_vdc_hk 2>"$_vd_stage/hk.err")" \
   || fail "the cores beside the capture cannot be read on $_vd_box: $(cat "$_vd_stage/hk.err") (the isolated core must be there) -- nothing was changed"
 
