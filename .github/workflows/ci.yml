@@ -292,6 +292,10 @@ jobs:
           xfconf-query --version > /tmp/xfconf-version.txt
           head -1 /tmp/xfconf-version.txt
 
+      # issue 1689: tests/python/test_quiet_box_helpers_1689.py counts the processes the power guard starts
+      - name: Install strace
+        run: sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends strace
+
       # issue 1465 item 7: tests/python/test_obs_box_panel_scope_1465.py restarts a stand-in panel unit on
       # the REAL systemd --user manager and checks the app a launcher started lives on in its own scope.
       # A hosted runner has no user manager until linger starts user@<uid>; wait for its private socket.

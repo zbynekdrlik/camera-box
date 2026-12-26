@@ -2,7 +2,9 @@
 # imag-nb power-envelope runtime GUARD (#1040) — see the extended header below.
 set -euo pipefail
 # =============================================================================================
-# Runs on a ~45 s ROOT timer (imag-power-envelope-guard.timer). It REPLACES thermald's one useful
+# Stays running as ROOT and looks every ~45 s; imag-power-envelope-guard.timer starts it, and again if it ended.
+# A look at a cool box reads two files with bash alone and starts no process: as a oneshot it was ~40 processes
+# every 45 s, which held the CPU of OBS's sound pump for up to 3 ms (issue 1689). It REPLACES thermald's one useful
 # behavior — reacting to a thermal excursion — with a LOUD, journald-tagged version, so a clamp
 # episode ALERTS (dev1-side, off the journal) instead of silently degrading the render. It also
 # re-asserts the envelope if something foreign re-programmed PL1. The DECISION is the shared pure
@@ -13,9 +15,11 @@ set -euo pipefail
 #   otherwise (incl. an unreadable TCPU) -> hold (never a blind step).
 # Every transition is `logger -t imag-power-envelope` so `journalctl -t imag-power-envelope` shows
 # the whole history. State (streaks + stepped-down flag) is carried in a /run tmpfs file that
-# resets on boot — the boot oneshot re-establishes the full envelope, so a fresh boot starts clean.
+# resets on boot — the boot oneshot re-establishes the full envelope, so a fresh boot starts clean. It is
+# written at the start and when the stepped-down flag changes; the streaks live in this process.
 # PROCHOT remains the hardware backstop underneath all of this. Env knobs: IMAG_PL1_W,
-# IMAG_PL1_STEPDOWN_W, IMAG_TCPU_STEPDOWN_C, IMAG_TCPU_RESTORE_C, IMAG_POWER_GUARD_STATE.
+# IMAG_PL1_STEPDOWN_W, IMAG_TCPU_STEPDOWN_C, IMAG_TCPU_RESTORE_C, IMAG_POWER_GUARD_STATE,
+# IMAG_POWER_GUARD_INTERVAL_S; for tests IMAG_POWER_GUARD_LOOKS (0 = for ever) and IMAG_POWER_SYSFS (/sys).
 # =============================================================================================
 
 for _cand in \
@@ -52,41 +56,39 @@ case "$HOT" in ''|*[!0-9]*) HOT=0 ;; esac
 case "$COOL" in ''|*[!0-9]*) COOL=0 ;; esac
 case "$STEPPED" in 1) : ;; *) STEPPED=0 ;; esac
 
-# --- gather TCPU (x86_pkg_temp, whole Celsius; identity by TYPE, never thermal_zoneN) ----------
-TCPU=""
-for tz in /sys/class/thermal/thermal_zone*; do
-  [ -e "$tz/type" ] || continue
-  if [ "$(cat "$tz/type" 2>/dev/null || true)" = "x86_pkg_temp" ]; then
-    t="$(cat "$tz/temp" 2>/dev/null || true)"
-    [ -n "$t" ] && [ "$t" -eq "$t" ] 2>/dev/null && TCPU=$(( t / 1000 ))
-    break
-  fi
-done
+# --- the two files it reads: found once, by identity (never thermal_zoneN / a constraint number) --
+SYSFS="${IMAG_POWER_SYSFS:-/sys}"
+INTERVAL_S="${IMAG_POWER_GUARD_INTERVAL_S:-45}"
+LOOKS="${IMAG_POWER_GUARD_LOOKS:-0}"
 
-# --- gather live PL1 long_term uW + its write path (identity-based) ---------------------------
-CUR_UW=""; PL1_PATH=""
-for z in /sys/class/powercap/intel-rapl-mmio:*/; do
-  [ -e "${z}name" ] || continue
-  [ "$(cat "${z}name" 2>/dev/null || true)" = "package-0" ] || continue
-  for cn in "${z}"constraint_*_name; do
-    [ -e "$cn" ] || continue
-    if [ "$(cat "$cn" 2>/dev/null || true)" = "long_term" ]; then
-      idx="${cn##*constraint_}"; idx="${idx%_name}"
-      PL1_PATH="${z}constraint_${idx}_power_limit_uw"
-      CUR_UW="$(cat "$PL1_PATH" 2>/dev/null || true)"
-      break
-    fi
+# read_first FILE -> its first line in REPLY (empty when unreadable), with no process
+read_first() {
+  REPLY=""
+  { read -r REPLY < "$1"; } 2>/dev/null || true
+}
+
+TEMP_PATH=""; PL1_PATH=""
+find_paths() {
+  local tz z cn idx
+  for tz in "$SYSFS"/class/thermal/thermal_zone*; do
+    read_first "$tz/type"
+    if [ "$REPLY" = "x86_pkg_temp" ]; then TEMP_PATH="$tz/temp"; break; fi
   done
-  break
-done
+  for z in "$SYSFS"/class/powercap/intel-rapl-mmio:*/; do
+    read_first "${z}name"
+    [ "$REPLY" = "package-0" ] || continue
+    for cn in "${z}"constraint_*_name; do
+      read_first "$cn"
+      if [ "$REPLY" = "long_term" ]; then
+        idx="${cn##*constraint_}"; idx="${idx%_name}"
+        PL1_PATH="${z}constraint_${idx}_power_limit_uw"
+        break
+      fi
+    done
+    break
+  done
+}
 
-# --- decide (the shared pure function) --------------------------------------------------------
-ACTION="$(imag_power_guard_decision \
-  "$CUR_UW" "$EXPECTED_UW" "$STEPDOWN_UW" \
-  "$TCPU" "$CEIL_C" "$RESTORE_C" \
-  "$HOT" "$COOL" "$STEPPED")"
-
-# --- execute ----------------------------------------------------------------------------------
 write_pl1() {  # write_pl1 <uw> ; echoes nothing, logs its own failure
   local uw="$1"
   if [ -z "$PL1_PATH" ] || [ ! -w "$PL1_PATH" ]; then
@@ -96,52 +98,85 @@ write_pl1() {  # write_pl1 <uw> ; echoes nothing, logs its own failure
   echo "$uw" > "$PL1_PATH" 2>/dev/null || { log "WARN: write of ${uw}uW to $PL1_PATH failed"; return 1; }
 }
 
-case "$ACTION" in
-  stepdown)
-    write_pl1 "$STEPDOWN_UW" \
-      && log "STEP-DOWN: TCPU=${TCPU}C >= ${CEIL_C}C for 2 consecutive reads — PL1 ${EXPECTED_UW}->${STEPDOWN_UW}uW (=${STEPDOWN_W}W)"
-    ;;
-  restore)
-    write_pl1 "$EXPECTED_UW" \
-      && log "RESTORE: TCPU=${TCPU}C < ${RESTORE_C}C sustained — PL1 restored to ${EXPECTED_UW}uW (=${PL1_W}W)"
-    ;;
-  reassert)
-    write_pl1 "$EXPECTED_UW" \
-      && log "RE-ASSERT: live PL1=${CUR_UW}uW != expected ${EXPECTED_UW}uW (foreign re-program) — re-applied ${EXPECTED_UW}uW (=${PL1_W}W)"
-    ;;
-  hold) : ;;
-  *) log "WARN: unexpected guard decision '${ACTION}' — holding" ;;
-esac
-
-# --- next state (the shared pure streak-bookkeeping function, unit-tested) ---------------------
-this_hot=0; this_cool=0
-if [ -n "$TCPU" ]; then
-  if [ "$TCPU" -ge "$CEIL_C" ]; then this_hot=1
-  elif [ "$TCPU" -lt "$RESTORE_C" ]; then this_cool=1
-  fi
-fi
-read -r NEW_HOT NEW_COOL NEW_STEPPED <<< "$(imag_power_guard_next_streaks \
-  "$ACTION" "$this_hot" "$this_cool" "$HOT" "$COOL" "$STEPPED")"
-
-_tmp="$(mktemp "${STATE}.XXXXXX" 2>/dev/null || echo "${STATE}.tmp")"
-if {
-  printf 'HOT=%s\n' "$NEW_HOT"
-  printf 'COOL=%s\n' "$NEW_COOL"
-  printf 'STEPPED=%s\n' "$NEW_STEPPED"
-  # Record the step-down watts THIS guard uses so verify-imag.sh compares the observed clamp value
+write_state() {
+  local tmp
+  tmp="$(mktemp "${STATE}.XXXXXX" 2>/dev/null || echo "${STATE}.tmp")"
+  # GUARD_STEPDOWN_W: the step-down watts THIS guard uses, so verify-imag.sh compares the observed clamp value
   # against the guard's OWN authority, not an independent env default that could diverge from a
   # provisioning-time IMAG_PL1_STEPDOWN_W override (#1188). Distinct key from the guard's own
   # STEPDOWN_W/STEPDOWN_UW vars so sourcing this file back never clobbers them.
-  printf 'GUARD_STEPDOWN_W=%s\n' "$STEPDOWN_W"
-} > "$_tmp" 2>/dev/null; then
-  # World-readable: verify-imag.sh consults STEPPED + GUARD_STEPDOWN_W over a NON-root SSH (newlevel)
-  # to tell a legitimate thermal step-down from foreign drift (#1188). The file holds only
-  # HOT/COOL/STEPPED + the step-down watts -- no secret. chmod the tmp BEFORE the atomic mv so the
-  # installed file is already 0644.
-  chmod 0644 "$_tmp" 2>/dev/null || true
-  mv -f "$_tmp" "$STATE" 2>/dev/null || rm -f "$_tmp" 2>/dev/null || true
-else
-  rm -f "$_tmp" 2>/dev/null || true
-fi
+  if printf 'HOT=%s\nCOOL=%s\nSTEPPED=%s\nGUARD_STEPDOWN_W=%s\n' "$HOT" "$COOL" "$STEPPED" "$STEPDOWN_W" \
+    > "$tmp" 2>/dev/null; then
+    # World-readable: verify-imag.sh consults STEPPED + GUARD_STEPDOWN_W over a NON-root SSH (newlevel)
+    # to tell a legitimate thermal step-down from foreign drift (#1188). The file holds only
+    # HOT/COOL/STEPPED + the step-down watts -- no secret. chmod the tmp BEFORE the atomic mv so the
+    # installed file is already 0644.
+    chmod 0644 "$tmp" 2>/dev/null || true
+    mv -f "$tmp" "$STATE" 2>/dev/null || rm -f "$tmp" 2>/dev/null || true
+  else
+    rm -f "$tmp" 2>/dev/null || true
+  fi
+}
 
-exit 0
+# look: one look at the temperature and the live limit, and what follows from it
+look() {
+  local tcpu="" cur_uw="" action this_hot=0 this_cool=0 was="$STEPPED"
+  { [ -n "$TEMP_PATH" ] && [ -n "$PL1_PATH" ]; } || find_paths
+  if [ -n "$TEMP_PATH" ]; then
+    read_first "$TEMP_PATH"
+    case "$REPLY" in ''|*[!0-9]*) : ;; *) tcpu=$(( REPLY / 1000 )) ;; esac
+  fi
+  if [ -n "$PL1_PATH" ]; then read_first "$PL1_PATH"; cur_uw="$REPLY"; fi
+
+  # Nothing to decide: at the full limit and below the ceiling the shared decision always says hold (a test
+  # asks it). Asking costs a process, so the common look ends here.
+  if [ "$STEPPED" = 0 ] && [ -n "$tcpu" ] && [ "$tcpu" -lt "$CEIL_C" ] && [ "$cur_uw" = "$EXPECTED_UW" ]; then
+    HOT=0; COOL=0
+    return 0
+  fi
+
+  # --- decide (the shared pure function) ---
+  action="$(imag_power_guard_decision \
+    "$cur_uw" "$EXPECTED_UW" "$STEPDOWN_UW" \
+    "$tcpu" "$CEIL_C" "$RESTORE_C" \
+    "$HOT" "$COOL" "$STEPPED")"
+
+  # --- execute ---
+  case "$action" in
+    stepdown)
+      write_pl1 "$STEPDOWN_UW" \
+        && log "STEP-DOWN: TCPU=${tcpu}C >= ${CEIL_C}C for 2 consecutive reads — PL1 ${EXPECTED_UW}->${STEPDOWN_UW}uW (=${STEPDOWN_W}W)"
+      ;;
+    restore)
+      write_pl1 "$EXPECTED_UW" \
+        && log "RESTORE: TCPU=${tcpu}C < ${RESTORE_C}C sustained — PL1 restored to ${EXPECTED_UW}uW (=${PL1_W}W)"
+      ;;
+    reassert)
+      write_pl1 "$EXPECTED_UW" \
+        && log "RE-ASSERT: live PL1=${cur_uw}uW != expected ${EXPECTED_UW}uW (foreign re-program) — re-applied ${EXPECTED_UW}uW (=${PL1_W}W)"
+      ;;
+    hold) : ;;
+    *) log "WARN: unexpected guard decision '${action}' — holding" ;;
+  esac || true
+
+  # --- next state (the shared pure streak-bookkeeping function, unit-tested) ---
+  if [ -n "$tcpu" ]; then
+    if [ "$tcpu" -ge "$CEIL_C" ]; then this_hot=1
+    elif [ "$tcpu" -lt "$RESTORE_C" ]; then this_cool=1
+    fi
+  fi
+  read -r HOT COOL STEPPED <<< "$(imag_power_guard_next_streaks \
+    "$action" "$this_hot" "$this_cool" "$HOT" "$COOL" "$STEPPED")"
+  [ "$STEPPED" = "$was" ] || write_state
+}
+
+write_state
+# a pipe nobody writes to: `read -t` on it is a sleep without a process
+exec {NAP}<> <(:)
+n=0
+while :; do
+  look
+  n=$((n + 1))
+  [ "$LOOKS" -eq 0 ] || [ "$n" -lt "$LOOKS" ] || break
+  read -r -t "$INTERVAL_S" -u "$NAP" || true
+done
