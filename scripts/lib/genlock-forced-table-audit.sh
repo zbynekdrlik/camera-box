@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # airuleset:script-ok source-only pure-function lib (defines functions only, no top-level
 # statements) -- matches the sibling scripts/lib/*.sh convention (cg-chain-verify.sh,
-# v4l2-neutral.sh, asio-starve-health.sh) of deliberately NOT setting `set -euo pipefail` here:
+# v4l2-neutral.sh) of deliberately NOT setting `set -euo pipefail` here:
 # sourcing this file runs it in the CALLER's shell, so strict mode here would leak into whichever
 # caller sources it. The caller sets its own strict mode.
 #

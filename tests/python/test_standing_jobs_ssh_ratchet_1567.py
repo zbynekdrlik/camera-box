@@ -16,7 +16,6 @@ SOURCED = re.compile(r"^\s*(?:\.|source)\s+[^#\n]*?((?:lib/)?[\w.-]+\.sh)\b", re
 
 # file -> (ssh calls, why the login stays)
 ALLOWED = {
-    "asio-starve-alert-watchdog.sh": (1, "a Windows OBS box has no log page; the watchdog is off on the Linux rig"),
     "bundle-state-alert-watchdog.sh": (1, "a repair: restarts the :8899 server that does not answer"),
     "cam-disk-guard.sh": (1, "a repair: frees a camera's disk; never an OBS box"),
     "frozen-input-alert-watchdog.sh": (1, "the Windows branch only; a Linux OBS box is read over :8899"),
@@ -32,10 +31,7 @@ ALLOWED = {
     "lib/avsync-production.sh": (1, "cam2's test/event mode; never an OBS box"),
     "lib/mv-reverify-escalate.sh": (2, "the painter wait and the OBS restart of the E2E; no standing job calls the two"),
     "lib/obs-fleet.sh": (1, "a box's identity where its address changed; the standing readers do not call it"),
-    "lib/stream-box.sh": (3, "the E2E's and the deploy's commands and copies on the stream box"),
     "lib/strih-log-read.sh": (1, "the E2E's log read; the standing readers take :8899"),
-    "lib/strih-platform.sh": (1, "the E2E's unit probe; obs-session takes the word from :8899"),
-    "lib/win-ssh-exec.sh": (5, "the E2E's and the deploy's commands and copies on a Windows box"),
 }
 
 

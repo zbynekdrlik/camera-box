@@ -1,6 +1,6 @@
 //! issue 1360 part 2 — the REMAINING strih OBS-log readers onto the ONE platform-resolved reader
-//! (`scripts/lib/strih-log-read.sh`): the dev1 watchdogs `frozen-input-alert`
-//! (`probe_received`) and `asio-starve-alert` (`fetch_box_log`), plus
+//! (`scripts/lib/strih-log-read.sh`): the dev1 watchdog `frozen-input-alert`
+//! (`probe_received`), plus
 //! the opt-in `[4g/8]` pre-record calibration in `recording-e2e.sh`.
 //!
 //! Root cause: each still built ONLY the Windows `gc (gci $env:APPDATA\obs-studio\logs\*.txt …)
@@ -132,33 +132,6 @@ fn out_block(o: &CaseOut) -> String {
         .to_string()
 }
 
-/// A Linux strih (strih-snv) read must come back with the newest (spaced-name) log's lines, taken
-/// through the shared reader's transport (no PowerShell, no trusted stale known_hosts key).
-fn assert_linux_strih_read(o: &CaseOut, ctx: &str) {
-    assert_done(o, ctx);
-    let out = out_block(o);
-    assert!(
-        out.contains("received=160") && out.contains("newest-line-5"),
-        "{ctx}: a strih-snv read must return the NEWEST log's lines (a spaced filename), got: {out}\nstub log:\n{}",
-        o.log
-    );
-    assert!(
-        !out.contains("OLD-LOG-LINE"),
-        "{ctx}: must read only the newest log: {out}"
-    );
-    assert!(
-        !o.log.contains("EncodedCommand"),
-        "{ctx}: a Linux strih must never be read the PowerShell way: {}",
-        o.log
-    );
-    assert!(
-        o.log.contains("-o UserKnownHostsFile=/dev/null"),
-        "{ctx}: the strih-snv read must go through the shared reader's transport (no stale \
-         known_hosts key disabling password auth): {}",
-        o.log
-    );
-}
-
 /// A Windows box (stream-snv's address, forced Windows) keeps its existing cmd.exe-proof PowerShell read.
 fn assert_windows_read_kept(o: &CaseOut, ctx: &str, want_out: &str) {
     assert_done(o, ctx);
@@ -218,31 +191,10 @@ fn frozen_input_probe_received_reads_the_linux_strih_log_1360() {
 }
 
 #[test]
-fn asio_starve_watchdog_reads_the_linux_strih_log_1360() {
-    let o = watchdog_call(
-        "scripts/asio-starve-alert-watchdog.sh",
-        &snv("fetch_box_log @STRIH_SNV@"),
-    );
-    assert_linux_strih_read(&o, "asio-starve fetch_box_log");
-    assert!(
-        out_block(&o).contains("asrc: source 'mbc'"),
-        "the asrc tap line must be in the strih-snv read: {}",
-        o.stdout
-    );
-}
-
-#[test]
 fn a_failed_strih_lx_read_stays_empty_and_never_aborts_1360() {
-    for (script, call) in [
-        (
-            "scripts/frozen-input-alert-watchdog.sh",
-            snv("probe_received @STRIH_SNV@ 'NDI cam1'"),
-        ),
-        (
-            "scripts/asio-starve-alert-watchdog.sh",
-            snv("fetch_box_log @STRIH_SNV@"),
-        ),
-    ] {
+    {
+        let script = "scripts/frozen-input-alert-watchdog.sh";
+        let call = snv("probe_received @STRIH_SNV@ 'NDI cam1'");
         let o = run_case(&format!(
             "{AUDIT_FETCH}\nexport STUB_SSH_FAIL=1\nset --\n. \"$R/{script}\"\nset +e\nv=\"$({call})\"\necho \"EMPTY:[$v]\""
         ));
@@ -262,12 +214,6 @@ fn a_failed_strih_lx_read_stays_empty_and_never_aborts_1360() {
 #[test]
 fn windows_boxes_keep_their_powershell_read_1360() {
     // a Windows fleet box: resolume-snv (stream-snv runs the Linux stream role since issue 1462)
-    let script = "scripts/asio-starve-alert-watchdog.sh";
-    let o = run_case(&format!(
-        "export STUB_WIN_OUT=WIN-TAIL-TEXT\nset --\n. \"$R/{script}\"\nset +e\necho 'OUT<<'\n\
-         fetch_box_log resolume.lan\necho '>>OUT'"
-    ));
-    assert_windows_read_kept(&o, script, "WIN-TAIL-TEXT");
     let o = run_case(
         "export STUB_WIN_OUT=\"09:00:00.000: genlock-fifo audit 'NDI cam1': received=77 x WIN-TAIL-TEXT\"\n\
          set --\n. \"$R/scripts/frozen-input-alert-watchdog.sh\"\nset +e\necho 'OUT<<'\n\
@@ -276,46 +222,19 @@ fn windows_boxes_keep_their_powershell_read_1360() {
     assert_windows_read_kept(&o, "frozen-input probe_received (windows)", "77");
 }
 
-#[test]
-fn probe_cmd_seams_still_override_the_strih_lx_read_1360() {
-    let script = "scripts/asio-starve-alert-watchdog.sh";
-    let call = snv("fetch_box_log @STRIH_SNV@");
-    let o = run_case(&format!(
-        "printf '#!/usr/bin/env bash\\necho SEAM-READ\\n' > \"$T/bin/seam\"\nchmod +x \"$T/bin/seam\"\n\
-         export ASIO_STARVE_PROBE_CMD=seam\nset --\n. \"$R/{script}\"\nset +e\necho 'OUT<<'\n{call}\necho '>>OUT'"
-    ));
-    assert_done(&o, script);
-    assert!(
-        has_line(&out_block(&o), "SEAM-READ") && !o.log.contains("SSHPASS:"),
-        "{script}: the dry-run/fixture seam must still replace the whole read: {}\n{}",
-        o.stdout,
-        o.log
-    );
-}
-
 // ---------------------------------------------------------------------------------------------
 // (c) static wiring
 // ---------------------------------------------------------------------------------------------
 
 #[test]
 fn watchdogs_source_the_shared_strih_reader_1360() {
-    for rel in [
-        "scripts/frozen-input-alert-watchdog.sh",
-        "scripts/asio-starve-alert-watchdog.sh",
-    ] {
-        let s = read(rel);
-        assert!(
-            s.contains(r#". "$HERE/lib/strih-log-read.sh""#),
-            "{rel} must source the ONE shared strih OBS-log reader"
-        );
-    }
-    assert!(
-        read("scripts/asio-starve-alert-watchdog.sh").contains("strih_log_tail "),
-        "asio-starve must read a Linux strih through strih_log_tail"
-    );
     // issue 1567: frozen-input keeps the lib for its one platform decision (strih_log_os) and reads a
     // Linux box over HTTP; the lib's ssh readers must not come back there.
     let s = read("scripts/frozen-input-alert-watchdog.sh");
+    assert!(
+        s.contains(r#". "$HERE/lib/strih-log-read.sh""#),
+        "must source the ONE shared strih OBS-log reader"
+    );
     assert!(s.contains("strih_log_os ") && s.contains("fetch_bundle_json "));
     assert!(!s.contains("strih_log_tail "));
 }

@@ -8,14 +8,12 @@ paths:
   - "scripts/av-step-alert-watchdog.sh"
   - "scripts/bundle-state-alert-watchdog.sh"
   - "scripts/network-reach-alert-watchdog.sh"
-  - "scripts/vb-matrix-alert-watchdog.sh"
   - "scripts/obs-liveness-watchdog.sh"
   - "scripts/genlock-lock-alert-watchdog.sh"
   - "scripts/render-freeze-alert-watchdog.sh"
   - "scripts/audio-mixer-alert-watchdog.sh"
   - "scripts/obs-handles-alert-watchdog.sh"
   - "scripts/dantesync-clock-alert-watchdog.sh"
-  - "scripts/obs-session-watchdog.sh"
   - "scripts/obs-burn-reconcile-watchdog.sh"
   - "scripts/rig-restore-watchdog.sh"
 ---
@@ -26,7 +24,7 @@ paths:
 dev1-side mechanisms watch + version-check — the direct analogue of `scripts/camera-set.sh` /
 `CAMERA_ACTIVE_SET` (`.claude/rules/camera-active-set.md`) for the OBS boxes. Before #1296 the fleet
 membership was duplicated as SIX independent literals (the five `BOXES="${X_BOXES:-…}"` defaults in
-`audio-lag`/`av-step`/`bundle-state`/`network-reach`/`vb-matrix-alert-watchdog.sh`, plus
+`audio-lag`/`av-step`/`bundle-state`/`network-reach-alert-watchdog.sh`, plus
 `obs-liveness-watchdog.sh`'s hardcoded `STRIH_HOST`/`STREAM_HOST` `--box` pair), so registering a new
 box (RESOLUME-SNV) meant editing six files. Now every watchdog DERIVES its default from the lib and a
 new box is ONE table edit.

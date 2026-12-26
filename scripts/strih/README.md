@@ -76,4 +76,4 @@ The primary respawn is this AHK. The **AHK-independent** backstop is `scripts/ob
 `launch-obs-genlock.sh`'s `.lnk` program (StopAhk-first / RestartAhk-last). It ships **disabled**
 (`Enabled=false`); enabling it after a supervisor live-verify closes the "OBS dead AND respawn
 guard off" hole completely. Tracked by #411 — not re-filed here. Detection/alerting is already
-covered by #391 (obs-liveness-watchdog) and #979 (obs-session-watchdog).
+covered by #391 (obs-liveness-watchdog).

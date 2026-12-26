@@ -4,7 +4,7 @@
 //!
 //! Root cause (issue 1296): fleet membership was duplicated as SIX independent literals — the five
 //! `BOXES="${X_BOXES:-strih|… stream-snv|…}"` defaults in
-//! audio-lag/av-step/bundle-state/network-reach/vb-matrix-alert-watchdog.sh, plus obs-liveness's
+//! audio-lag/av-step/bundle-state/network-reach-alert-watchdog.sh, plus obs-liveness's
 //! hardcoded STRIH_HOST/STREAM_HOST `--box` pair — so registering RESOLUME-SNV meant editing six
 //! files with no source of truth. This file pins the new single-source-of-truth lib: the pure
 //! `obs_fleet_boxes <facet>` policy (which must reproduce each facet's current byte-exact default)
@@ -520,7 +520,6 @@ fn watchdogs_source_the_obs_fleet_lib_1296() {
         "av-step-alert-watchdog.sh",
         "bundle-state-alert-watchdog.sh",
         "network-reach-alert-watchdog.sh",
-        "vb-matrix-alert-watchdog.sh",
         "obs-liveness-watchdog.sh",
     ] {
         assert!(
@@ -532,13 +531,12 @@ fn watchdogs_source_the_obs_fleet_lib_1296() {
 
 #[test]
 fn each_boxes_watchdog_derives_its_default_from_obs_fleet_boxes_1296() {
-    // The five BOXES= watchdogs each derive their default via obs_fleet_boxes <facet>.
+    // The BOXES= watchdogs each derive their default via obs_fleet_boxes <facet>.
     for (script, facet) in [
         ("audio-lag-alert-watchdog.sh", "audio-lag"),
         ("av-step-alert-watchdog.sh", "av-step"),
         ("bundle-state-alert-watchdog.sh", "bundle-state"),
         ("network-reach-alert-watchdog.sh", "network-reach"),
-        ("vb-matrix-alert-watchdog.sh", "vb-matrix"),
     ] {
         assert!(
             watchdog_src(script).contains(&format!("obs_fleet_boxes {facet}")),
@@ -549,17 +547,13 @@ fn each_boxes_watchdog_derives_its_default_from_obs_fleet_boxes_1296() {
 
 #[test]
 fn sourced_boxes_default_is_byte_exact_for_the_legacy_facets_1296() {
-    // The three pre-#1296 facets reproduce their exact legacy literal when sourced with no override.
+    // The pre-#1296 facets reproduce their exact legacy literal when sourced with no override.
     assert_eq!(
         watchdog_var("audio-lag-alert-watchdog.sh", "BOXES", &[]),
         snv("strih-snv|@STRIH_SNV@ stream-snv|@STREAM_SNV@ strih-pp|strih-pp.remote.lan stream-pp|stream-pp.remote.lan")
     );
     assert_eq!(
         watchdog_var("av-step-alert-watchdog.sh", "BOXES", &[]),
-        snv("stream-snv|@STREAM_SNV@")
-    );
-    assert_eq!(
-        watchdog_var("vb-matrix-alert-watchdog.sh", "BOXES", &[]),
         snv("stream-snv|@STREAM_SNV@")
     );
 }
@@ -585,14 +579,6 @@ fn boxes_env_override_still_wins_byte_compatibly_1296() {
             &[("BUNDLE_STATE_BOXES", "fakebox|127.0.0.1")]
         ),
         "fakebox|127.0.0.1"
-    );
-    assert_eq!(
-        watchdog_var(
-            "vb-matrix-alert-watchdog.sh",
-            "BOXES",
-            &[("VB_MATRIX_BOXES", "stream-snv|1.2.3.4")]
-        ),
-        "stream-snv|1.2.3.4"
     );
     assert_eq!(
         watchdog_var(

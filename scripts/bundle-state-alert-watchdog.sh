@@ -108,7 +108,7 @@ STATE_FILE="${BUNDLE_STATE_ALERT_STATE_FILE:-$_state_default}"
 
 log() { printf '%s [bundle-state-alert-watchdog] %s\n' "$(date '+%Y-%m-%dT%H:%M:%S%z')" "$*" >&2; }
 
-# -- per-box ssh creds (same convention as obs-session-watchdog.sh; targets.md "SSH: newlevel/newlevel")
+# -- per-box ssh creds (targets.md "SSH: newlevel/newlevel")
 box_ssh_user() {
   case "$1" in
     strih-snv) printf '%s' "${STRIH_USER:-newlevel}" ;;   # issue 1317: the production strih since M4

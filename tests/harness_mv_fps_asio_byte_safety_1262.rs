@@ -27,10 +27,6 @@
 //!     `multiview-audit:` lines are pure ASCII by construction, so stripping is lossless, and
 //!     `mv_audit::parse_audit_line` finds the marker via `line.find(MARKER)`, so a garbled prefix
 //!     before the marker is harmless.
-//!   * `asio_starve_parse_blocks` (`scripts/lib/asio-starve-health.sh`) -- already had `grep -aF`
-//!     (defeats the binary-abort), but its trailing `sed` had no `LC_ALL=C` and returned GARBAGE
-//!     (not a clean empty string) on the adversarial fixture -- worse than "none", since a
-//!     differently-shaped garble would not by chance still contain the right digits.
 //!
 //! Verified UNCHANGED (no fix needed, cited with evidence, not asserted here -- see the STEP-0
 //! comment): the `recv-timing` tap has NO bash grep/sed extraction on the raw tail at
@@ -228,60 +224,5 @@ fn mv_fps_preflight_probe_survives_a_glued_corrupted_line_1262() {
         out.contains("multiview-audit: monitor=3"),
         "#1262: mv_fps_preflight_probe must return the multiview-audit line even when a corrupted \
          genlock-fifo line is glued directly onto it -- got out={out:?} stderr={err:?}"
-    );
-}
-
-// ---- 3. asio_starve_parse_blocks (scripts/lib/asio-starve-health.sh) ---------------------------
-
-fn asio_parse_blocks(fixture: &Path, source: &str) -> String {
-    let lib = manifest_dir().join("scripts/lib/asio-starve-health.sh");
-    let script = format!(
-        "set -uo pipefail\n. \"{lib}\" 2>/dev/null\ncat \"{fixture}\" | asio_starve_parse_blocks '{source}'",
-        lib = lib.display(),
-        fixture = fixture.display(),
-    );
-    let (_rc, out, _err) = run_bash(&script);
-    out
-}
-
-#[test]
-fn asio_starve_parse_blocks_returns_a_clean_integer_not_garbage_on_a_glued_corrupted_line_1262() {
-    let dir = TempDir::new().expect("tempdir");
-    let mut data = glued_prefix().to_vec();
-    data.extend_from_slice(
-        b"21:15:05.456: asrc: source 'ASIO Input Capture' estimated=0.00ppm applied=0.00ppm \
-          outer_bias=0.00ppm cumulative_correction=0.000ms/60s starved_blocks=2946 \
-          (#803/#806/#960)\r\n",
-    );
-    let fixture = write_bytes(dir.path(), "fixture.bin", &data);
-    let blocks = asio_parse_blocks(&fixture, "ASIO Input Capture");
-    assert_eq!(
-        blocks, "2946",
-        "#1262: asio_starve_parse_blocks must return the CLEAN bare starved_blocks integer, never \
-         garbage (a non-numeric string that happens to still satisfy some downstream comparisons by \
-         accident of one specific byte layout is not a fix) -- got {blocks:?}"
-    );
-}
-
-#[test]
-fn asio_starve_parse_blocks_is_not_blinded_by_corruption_on_separate_lines_1262() {
-    // Same STEP-0-documentation intent as mv_fps_extract_audit_lines_is_not_blinded_..._1262 above
-    // -- see that test's comment.
-    let dir = TempDir::new().expect("tempdir");
-    let mut data = Vec::new();
-    for i in 0..30 {
-        data.extend_from_slice(&separate_corrupted_line(i));
-    }
-    data.extend_from_slice(
-        b"21:15:05.456: asrc: source 'ASIO Input Capture' estimated=0.00ppm applied=0.00ppm \
-          outer_bias=0.00ppm cumulative_correction=0.000ms/60s starved_blocks=2946 \
-          (#803/#806/#960)\r\n",
-    );
-    let fixture = write_bytes(dir.path(), "fixture.bin", &data);
-    let blocks = asio_parse_blocks(&fixture, "ASIO Input Capture");
-    assert_eq!(
-        blocks, "2946",
-        "#1262: 30 corrupted (but separate-line) genlock-fifo lines must never blind or garble \
-         extraction of a later clean asrc line -- got {blocks:?}"
     );
 }
