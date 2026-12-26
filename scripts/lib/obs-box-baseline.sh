@@ -796,7 +796,7 @@ Description=camera-box #1040: imag-nb power-envelope runtime guard (thermal step
 After=imag-power-envelope.service
 
 [Service]
-Type=oneshot
+Type=exec
 Environment=IMAG_PL1_W=${IMAG_PL1_W:-45}
 Environment=IMAG_PL1_STEPDOWN_W=${IMAG_PL1_STEPDOWN_W:-25}
 Environment=IMAG_TCPU_STEPDOWN_C=${IMAG_TCPU_STEPDOWN_C:-93}
@@ -806,7 +806,7 @@ PE_GUARD_EOF
 
 cat > /etc/systemd/system/imag-power-envelope-guard.timer <<'PE_TMR_EOF'
 [Unit]
-Description=camera-box #1040: run the imag-nb power-envelope guard every ~45s
+Description=camera-box #1040: start the power-envelope guard, and again if it ended
 
 [Timer]
 OnBootSec=60
@@ -838,6 +838,9 @@ systemctl enable --now imag-power-envelope.service >/dev/null 2>&1 \
     || fail "could not enable imag-power-envelope.service -- the boot power envelope would not be pinned"
 systemctl enable --now imag-power-envelope-guard.timer >/dev/null 2>&1 \
     || fail "could not enable imag-power-envelope-guard.timer -- the envelope would be unsupervised"
+# the guard stays running (issue 1689): an install over a running one takes effect only with a restart
+systemctl restart imag-power-envelope-guard.service \
+    || fail "could not start imag-power-envelope-guard.service -- the envelope would be unsupervised"
 echo "  #1040: thermald purged, PL1=${IMAG_PL1_W:-45}W envelope pinned at boot + supervised by the ~45s guard timer"
 }
 

@@ -17,8 +17,10 @@ scale (what `wpctl get-volume` prints), every change capped at 1.0 (`wpctl set-v
                                     a reboot, an operator-audio restart) it puts the KEPT level back (at least
                                     10 %) and unmutes (every session starts audible); a restarted watcher adopts
                                     a sink it already restored as it is; any later change (a key press, another
-                                    client) is kept as the new level. One look a second: one pw-dump (~11 ms on
-                                    stream-pp, 24.10.2026), a client that creates no node.
+                                    client) is kept as the new level. It sleeps until PipeWire reports a change of
+                                    the sink (ONE long-lived `pw-dump --monitor`; issue 1689: a pw-dump every
+                                    second held the CPU of OBS's sound pump); only until a missing sink
+                                    counts as gone, or a failed restore worked, does it look every S seconds.
   up | down                         +-5 % (`up` also unmutes), the level kept; bound to the wheel and to
                                     XF86AudioRaiseVolume / XF86AudioLowerVolume in the kiosk's openbox rc.xml
   toggle                            mute / unmute; the left click and XF86AudioMute
@@ -36,9 +38,10 @@ Std-only.
 import argparse
 import json
 import os
+import queue
 import subprocess
 import sys
-import time
+import threading
 
 SINK_NAME = "stream-operator-headphones"
 STEP_PCT = 5
@@ -235,6 +238,82 @@ class Watcher:
         return text
 
 
+class Monitor:
+    """PipeWire's own reports of changes (`pw-dump --monitor`), read by a thread that sleeps in between.
+
+    Each report is a JSON list between a line `[` and a line `]`: the changed objects in full, a gone one with
+    `"info": null`. Only a report after which the operator sink reads different wakes the watch; every other
+    client's coming and going does not. The kernel ends pw-dump with the watch (setpriv --pdeathsig)."""
+
+    def __init__(self):
+        self.proc = subprocess.Popen(["setpriv", "--pdeathsig", "TERM", PW_DUMP, "--monitor"],
+                                     stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+        self.objs = {}
+        self.sink = None
+        self.reports = queue.Queue()
+        threading.Thread(target=self._follow, daemon=True).start()
+
+    def _follow(self):
+        lines = []
+        try:
+            for line in self.proc.stdout:
+                lines.append(line)
+                if line.startswith("]"):
+                    self._take(json.loads("".join(lines)))
+                    lines = []
+        except ValueError as e:
+            print("obs-box-headphones: a report of pw-dump --monitor is unreadable: %s" % e, file=sys.stderr)
+        self.close()
+        self.reports.put(False)
+
+    def _take(self, changed):
+        for o in changed:
+            if o.get("info") is None:
+                self.objs.pop(o.get("id"), None)
+            else:
+                self.objs[o.get("id")] = o
+        sink = read_sink(list(self.objs.values()))
+        if sink != self.sink:
+            self.sink = sink
+            self.reports.put(True)
+
+    def wait(self, timeout=None):
+        """Sleep until the sink changed (True), the monitor ended (False) or TIMEOUT seconds passed (True)."""
+        try:
+            alive = self.reports.get(timeout=timeout)
+            while alive:
+                alive = self.reports.get_nowait()
+            return alive
+        except queue.Empty:
+            return True
+
+    def close(self):
+        self.proc.kill()
+        self.proc.wait()
+
+
+def watch(interval, polls):
+    """The panel item's loop: one look at the start and one per report; POLLS > 0 ends it after that many looks."""
+    watcher = Watcher(pw_sink, wpctl, state_path())
+    monitor = None
+    n = 0
+    while True:
+        # the monitor starts BEFORE the look, so a change between the two is reported
+        monitor = monitor or Monitor()
+        line = watcher.poll()
+        if line is not None:
+            print(line, flush=True)
+        n += 1
+        if polls and n >= polls:
+            monitor.close()
+            return 0
+        # shown as it is (there and restored, or gone): the next report is what can change it
+        settled = (watcher.key is not None and not watcher.misses) or watcher.misses >= GONE_AFTER
+        if not monitor.wait(None if settled else max(interval, 0.0)):
+            monitor = None
+            threading.Event().wait(max(interval, 0.0))  # PipeWire is away: not again at once
+
+
 def _change(verb):
     s = pw_sink()
     if s is None:
@@ -270,16 +349,7 @@ def main(argv=None):
         return 0 if s is not None else 1
     if a.cmd != "watch":
         return _change(a.cmd)
-    watcher = Watcher(pw_sink, wpctl, state_path())
-    n = 0
-    while True:
-        line = watcher.poll()
-        if line is not None:
-            print(line, flush=True)
-        n += 1
-        if a.polls and n >= a.polls:
-            return 0
-        time.sleep(max(a.interval, 0.0))
+    return watch(a.interval, a.polls)
 
 
 if __name__ == "__main__":

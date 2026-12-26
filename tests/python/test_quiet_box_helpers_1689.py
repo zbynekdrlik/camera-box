@@ -137,6 +137,10 @@ def test_the_watch_says_gone_and_finds_the_sink_again(tmp_path):
         rig.dump.write_text(json.dumps([CORE]))
         rig.report([{"id": 41, "info": None}])
         rig.until(lambda: rig.labels()[-1] == "Slúchadlá nedostupné", "gone")
+        time.sleep(0.3)
+        n = rig.looks()
+        time.sleep(0.6)
+        assert rig.looks() == n, "a sink that is gone is waited for, not asked for"
         rig.set(0.7)
         rig.report([_node(0.7)])
         rig.until(lambda: rig.labels()[-1] == "Slúchadlá 70 %", "back")
