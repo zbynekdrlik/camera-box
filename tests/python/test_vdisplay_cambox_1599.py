@@ -113,10 +113,9 @@ def _box(tmp_path, root="ro"):
     (cpu / "isolated").write_text("3\n")
     (root_dir / "proc/asound/card0/pcm3p").mkdir(parents=True)
     (root_dir / "proc/asound/card0/id").write_text("PCH\n")
-    ndi = root_dir / "usr/lib/ndi"
+    ndi = root_dir / "var/lib/vdisplay/nstack"
     ndi.mkdir(parents=True)
-    (ndi / "libndi.so.6.3.2").write_text("fake\n")
-    (ndi / "libndi.so.6").symlink_to("libndi.so.6.3.2")
+    (ndi / "libnstack.so").write_text("fake\n")
     st = box["state"]
     (st / "active-avahi-daemon.service").write_text("active\n")
     (st / "active-vcapture.service").write_text("active\n")
@@ -338,7 +337,7 @@ def _file(rel, text):
     (lambda b: None, {"conn": "HDMI-A-3"}, "HDMI-A-3"),
     (lambda b: None, {"conn": "HDMI-A-1"}, "HDMI-A-1 of cam5 has no monitor"),
     (lambda b: None, {"conn": "HDMI-A-1,HDMI-A-2"}, "HDMI-A-1 of cam5 has no monitor"),
-    (lambda b: (b["root"] / "usr/lib/ndi/libndi.so.6").unlink(), {}, "NDI runtime"),
+    (lambda b: (b["root"] / "var/lib/vdisplay/nstack/libnstack.so").unlink(), {}, "libnstack.so is not on"),
     (lambda b: None, {"binary": V.fake_binary("0.0.1")}, "0.0.1"),
     (lambda b: (b["state"] / "eld/0-3").write_text(""), {"audio": "auto"}, "ELD"),
 ])

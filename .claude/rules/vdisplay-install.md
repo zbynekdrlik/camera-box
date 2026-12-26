@@ -39,7 +39,7 @@ The first box: `mediabox-besiedka-snv` (NUC7CJYHN, Ubuntu 26.04, i915 `card1`, H
   installer writes `audio.source: "off"` and refuses any other `--audio` for an address whose row says off.
 - **An undeclared box by address:** `scripts/vdisplay-install.sh --plan|--apply|--verify --box ADDR --screen HDMI-A-1='STRIH-SNV (2ME PGM)' --audio auto [--cpus 0,1] [--bandwidth full|preview] [--user newlevel]`.
   `--plan` prints every remote command + the whole program and contacts nothing. Env `BOX_PW` (login +
-  sudo, stdin only), `CAM_PW` (the cambox peers, only for a missing NDI runtime), `CAMERA_BOX_NDI_PEER`.
+  sudo, stdin only), `CAM_PW` (a camera box's root).
 - **Its own pin:** `scripts/vdisplay-release.pin` (tag + both asset sha256), NOT `scripts/capture-release.pin`
   (the tag the tests build against). vdisplay 0.1.40 reads only the one-screen v1 config; v2 `screens`
   came in v0.1.41, `cpus` in v0.1.43; v0.1.46 retired `audio.dante_channel` (never written any more). A bump: new tag + the two release digests, refresh
@@ -50,7 +50,7 @@ The first box: `mediabox-besiedka-snv` (NUC7CJYHN, Ubuntu 26.04, i915 `card1`, H
   (`ro_window_lazy_defs`, `ro-window.md`) and closed before every start. A camera box by address is refused by its unit
   `vcapture.service`; it is installed by name (below). `mediabox-dsync.sh` uses the same window.
   Every step reads first and writes only what differs: a second `--apply` prints `RESULT-BOX: changed=none`
-  and restarts nothing. The unit is restarted only when the binary, unit, config or NDI runtime changed.
+  and restarts nothing. The unit is restarted only when the binary, unit or config changed.
 - **Downloads happen on the box** (curl, by tag), sha256-proved, `--version` run before `install -m 0755`
   (unlink + copy, never written in place). The unit is the release's own file; the program refuses one whose
   `ExecStart` differs from `VDISPLAY_EXECSTART` (config path + port this installer uses).
@@ -58,9 +58,8 @@ The first box: `mediabox-besiedka-snv` (NUC7CJYHN, Ubuntu 26.04, i915 `card1`, H
   rudp, tcp (multi-TCP) and unicast receive all off. Over UDP a start of besiedka's vdisplay cost strih-snv's `CG-obs` (the
   same sender) about 5 to 15 frames in most starts; 9 starts over TCP cost none. Check: `ss -tinp` shows ONE connection to
   `:5961` with `bytes_received` growing. Plain media boxes only; a camera box does not get the file.
-- **NDI runtime:** setup-device's peer order (`ndi_bootstrap_peer_list`) through the shared non-cambox recipe
-  (`ndi_runtime_install_cmds`, as `root@peer`), each peer probed on :22 first, then the fleet pin
-  (`ndi_runtime_version_matches_pin`). mDNS only (the unit is root + `ProtectHome`, no `~/.ndi`): the box
+- **NDI library (vdisplay 2.3.0, issue 1694):** nstack only, `/var/lib/vdisplay/nstack/libnstack.so`, put on the box by hand
+  BEFORE the install (never into this public repository); without it the screen stays dark and the installer refuses. mDNS only (the unit is root + `ProtectHome`, no `~/.ndi`): the box
   must sit on the rig's L2 (SNV LAN 10.77.8.0/23), avahi enabled.
 - **`--audio auto`** = the issue-1424 rule: the connector's EDID (sysfs) bytes 8..11 == ONE HDMI PCM's ELD
   (`amixer cget iface=PCM,name=ELD,device=N`) bytes 16..19, else refused (no ELD = screen off / not lit;
