@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """Every repo script a checked-in systemd unit executes directly must be committed EXECUTABLE (issue 1381).
 
-The dev1 `audio-mixer-alert-watchdog.service` runs `ExecStart=%h/devel/camera-box/scripts/
+The dev1 `audio-mixer-alert-watchdog.service` runs `ExecStart=%h/devel/mediabox/scripts/
 audio-mixer-alert-watchdog.sh` straight from the checkout. The script was committed as mode 100644,
 so systemd failed every pass with `status=203/EXEC` from its install on 28.9.2026 onwards -- the
 production-critical FOH-audio alert never ran once and nothing noticed (260 silent failures in a day).
 
 This test walks every `systemd/*.service`, takes each Exec* line whose program is a path inside this
-checkout (`%h/devel/camera-box/<rel>`), and asserts `<rel>` is tracked with git mode 100755. A unit
+checkout (`%h/devel/mediabox/<rel>`), and asserts `<rel>` is tracked with git mode 100755. A unit
 that runs its script through an interpreter (`/usr/bin/python3 <script>`) or a program installed
 elsewhere (`/usr/local/bin/...`, provisioned by its own setup script) is out of scope.
 
@@ -18,7 +18,7 @@ import re
 import subprocess
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
-CHECKOUT_PREFIX = "%h/devel/camera-box/"
+CHECKOUT_PREFIX = "%h/devel/mediabox/"
 EXEC_LINE = re.compile(r"^(ExecStart|ExecStartPre|ExecStartPost|ExecStop|ExecStopPost|ExecReload)=(.*)$")
 
 
@@ -53,11 +53,11 @@ def checkout_programs(unit_text):
 def test_checkout_programs_parses_prefixes_and_ignores_interpreters():
     unit = "\n".join([
         "[Service]",
-        "ExecStartPre=-%h/devel/camera-box/scripts/a.sh --x",
-        "ExecStart=%h/devel/camera-box/scripts/b.sh",
-        "ExecStart=/usr/bin/python3 %h/devel/camera-box/scripts/c.py",
+        "ExecStartPre=-%h/devel/mediabox/scripts/a.sh --x",
+        "ExecStart=%h/devel/mediabox/scripts/b.sh",
+        "ExecStart=/usr/bin/python3 %h/devel/mediabox/scripts/c.py",
         "ExecStopPost=/usr/local/bin/vcapture",
-        "# ExecStart=%h/devel/camera-box/scripts/commented.sh",
+        "# ExecStart=%h/devel/mediabox/scripts/commented.sh",
     ])
     assert checkout_programs(unit) == ["scripts/a.sh", "scripts/b.sh"]
 

@@ -9,7 +9,7 @@ Documentation=https://github.com/zbynekdrlik/camera-box
 [Service]
 Type=oneshot
 # %h = the installing user's home. Adjust if the checkout lives elsewhere on dev1.
-ExecStart=%h/devel/camera-box/scripts/obs-session-watchdog.sh
+ExecStart=%h/devel/mediabox/scripts/obs-session-watchdog.sh
 # Per Linux box: the ssh probe (OBS_SESSION_LINUX_SSH_TIMEOUT 20 s) + the obs-websocket round-trip
 # (STRIH_LX_WS_TIMEOUT 20 s); plus one win_ssh_run round trip for resolume. Two hung Linux boxes =
 # 80 s before resolume, so 150 s; never hang the timer. A changed unit must be reinstalled on dev1.

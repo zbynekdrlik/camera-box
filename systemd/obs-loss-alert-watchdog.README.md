@@ -40,10 +40,10 @@ an OBS whose WebSocket asks for a password needs `OBS_WS_PASSWORD` in a drop-in 
 ## Install (dev1, user units)
 
 ```bash
-ln -sf ~/devel/camera-box/systemd/obs-loss-alert-watchdog.service ~/.config/systemd/user/
-ln -sf ~/devel/camera-box/systemd/obs-loss-alert-watchdog.timer ~/.config/systemd/user/
+ln -sf ~/devel/mediabox/systemd/obs-loss-alert-watchdog.service ~/.config/systemd/user/
+ln -sf ~/devel/mediabox/systemd/obs-loss-alert-watchdog.timer ~/.config/systemd/user/
 systemctl --user daemon-reload
-~/devel/camera-box/scripts/obs-loss-alert-watchdog.py --dry-run     # one pass, sends + writes nothing
+~/devel/mediabox/scripts/obs-loss-alert-watchdog.py --dry-run     # one pass, sends + writes nothing
 systemctl --user enable --now obs-loss-alert-watchdog.timer
 journalctl --user -u obs-loss-alert-watchdog.service --since -10min  # must show "pass end"
 ```

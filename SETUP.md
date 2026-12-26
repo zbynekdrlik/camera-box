@@ -36,7 +36,7 @@ no separate "master image" file to build first.
 
 ```bash
 # On dev machine, connect USB drive
-cd /home/newlevel/devel/camera-box
+cd ~/devel/mediabox
 
 # Check USB device name
 lsblk -d -o NAME,SIZE,MODEL | grep -E '^sd'

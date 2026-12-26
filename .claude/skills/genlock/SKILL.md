@@ -706,7 +706,7 @@ only the Program Files 2ME is the broadcast one.
 `~/devel/obs-studio` (branch dev) — adds `get_scheduled_frame` / `async_scheduled` /
 `async_wall_clock` to libobs; "Patch os_gettime_ns to apply PTP clock correction from DanteSync".
 `~/devel/DistroAV` (branch dev) — runtime-loads `obs_source_set_async_scheduled` via GetProcAddress.
-`~/devel/camera-box/distroav-fixed/…/distroav.so` — Linux ELF, NOT deployable to Windows boxes.
+`~/devel/mediabox/distroav-fixed/…/distroav.so` — Linux ELF, NOT deployable to Windows boxes.
 
 These are reference only — the correct direction (scheduled-frame / PTP path and its pitfalls)
 is captured here. Do NOT copy or commit changes to them for new work.

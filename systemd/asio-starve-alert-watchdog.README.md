@@ -45,7 +45,7 @@ sshpass -p newlevel ssh -o StrictHostKeyChecking=no newlevel@<stream-snv> \
 ## Live-verify from dev1 BEFORE enabling (a dry-run against the real stream log)
 
 ```bash
-cd ~/devel/camera-box
+cd ~/devel/mediabox
 scripts/asio-starve-alert-watchdog.sh --dry-run
 # Expect: 'mbc' -> OK. If 'ASIO Input Capture' is currently starved on the box, pass 1 seeds
 # confirm=1 (holds), a second run ≥5 min later reaches confirm=2 -> "[dry-run] WOULD alert". A healthy

@@ -16,6 +16,6 @@ Documentation=https://github.com/zbynekdrlik/camera-box
 [Service]
 Type=oneshot
 # %h = the installing user's home on dev1. Adjust if the checkout lives elsewhere.
-ExecStart=%h/devel/camera-box/scripts/mv-fps-alert-watchdog.sh
+ExecStart=%h/devel/mediabox/scripts/mv-fps-alert-watchdog.sh
 # Two ssh OBS-log tails (imag + strih) + local gate runs + a state read; generous but never a hang.
 TimeoutStartSec=120

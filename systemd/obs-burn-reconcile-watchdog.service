@@ -9,7 +9,7 @@ Documentation=https://github.com/zbynekdrlik/camera-box
 [Service]
 Type=oneshot
 # %h = the installing user's home. Adjust if the checkout lives elsewhere on dev1.
-ExecStart=%h/devel/camera-box/scripts/obs-burn-reconcile-watchdog.sh
+ExecStart=%h/devel/mediabox/scripts/obs-burn-reconcile-watchdog.sh
 # Two OBS-WebSocket round trips (session-probe + at most one sweep-check/off) per box; give it room
 # but never hang the timer.
 TimeoutStartSec=60

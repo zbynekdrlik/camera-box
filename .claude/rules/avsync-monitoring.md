@@ -189,7 +189,7 @@ The full text of this rule is in `.claude/rules-reference/avsync-monitoring.md`,
 
 ## Rollout order (supervisor) -- dev2 FIRST, before the merge reaches dev1's checkout
 
-The dev1 units run straight from `~/devel/camera-box`, which fast-forwards at session start. SNV is
+The dev1 units run straight from `~/devel/mediabox`, which fast-forwards at session start. SNV is
 safe in either order (the fallback above). PP is not: with the PP box home, a dev1 that reads
 `avsync-watchdog-heartbeat-pp.txt` before dev2's `@pp` instance wrote it pages PP stale
 (production-critical, re-pinged). So run `scripts/avsync-dev2-install.sh --install` from the lane

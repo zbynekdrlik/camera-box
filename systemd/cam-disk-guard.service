@@ -8,7 +8,7 @@ Documentation=https://github.com/zbynekdrlik/camera-box
 [Service]
 Type=oneshot
 # %h = the installing user's home. Adjust if the checkout lives elsewhere on dev1.
-ExecStart=%h/devel/camera-box/scripts/cam-disk-guard.sh
+ExecStart=%h/devel/mediabox/scripts/cam-disk-guard.sh
 # SSH to 3 cam boxes + notify; give it time but never hang the timer.
 TimeoutStartSec=60
 # Credentials (cam root pw) come from the user environment.

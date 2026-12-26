@@ -11,7 +11,7 @@ Documentation=https://github.com/zbynekdrlik/camera-box
 [Service]
 Type=oneshot
 # %h = the installing user's home on dev1. Adjust if the checkout lives elsewhere.
-ExecStart=%h/devel/camera-box/scripts/stream-output-stuck-alert-watchdog.sh
+ExecStart=%h/devel/mediabox/scripts/stream-output-stuck-alert-watchdog.sh
 # Per pass: one WS session (two snapshots ~3 s apart, the probe bounded by `timeout 30`) + a local
 # python decision.
 TimeoutStartSec=90

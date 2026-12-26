@@ -36,7 +36,7 @@ current configuration, not of systemd's design, and could silently start (or sto
 
 ## An in-checkout ExecStart script must be committed 100755 — and "enabled" is not "running" (issue 1381)
 
-A dev1 unit whose `ExecStart=%h/devel/camera-box/scripts/<x>.sh` runs the script DIRECTLY needs git
+A dev1 unit whose `ExecStart=%h/devel/mediabox/scripts/<x>.sh` runs the script DIRECTLY needs git
 mode 100755. `audio-mixer-alert-watchdog.sh` was committed 100644: from its install (28.9.2026) every
 pass failed `status=203/EXEC`, and the production-critical FOH-audio alert never ran once. The timer
 read `enabled` the whole time, so nobody noticed. Guarded now by

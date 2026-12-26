@@ -9,6 +9,6 @@ Documentation=https://github.com/zbynekdrlik/camera-box
 
 [Service]
 Type=oneshot
-ExecStart=%h/devel/camera-box/scripts/fleet-parity-alert-watchdog.sh
+ExecStart=%h/devel/mediabox/scripts/fleet-parity-alert-watchdog.sh
 # A catch-up roll is canary-first and verifies each node; it is bounded inside the script (3600 s).
 TimeoutStartSec=4200

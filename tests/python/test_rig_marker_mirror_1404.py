@@ -712,7 +712,7 @@ def test_entry_passes_bash_n():
 def test_the_mirror_is_a_long_running_service_not_a_timer():
     s = (SYSTEMD / "rig-marker-mirror.service").read_text(encoding="utf-8")
     assert re.search(r"^Type=simple$", s, re.M)
-    assert re.search(r"^ExecStart=%h/devel/camera-box/scripts/rig-marker-mirror.sh$", s, re.M)
+    assert re.search(r"^ExecStart=%h/devel/mediabox/scripts/rig-marker-mirror.sh$", s, re.M)
     assert re.search(r"^Restart=always$", s, re.M)
     assert re.search(r"^WantedBy=default.target$", s, re.M)
     assert not (SYSTEMD / "rig-marker-mirror.timer").exists()

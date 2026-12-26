@@ -12,6 +12,6 @@ Documentation=https://github.com/zbynekdrlik/camera-box
 [Service]
 Type=oneshot
 # %h = the installing user's home on dev1. Adjust if the checkout lives elsewhere.
-ExecStart=%h/devel/camera-box/scripts/frozen-input-alert-watchdog.sh
+ExecStart=%h/devel/mediabox/scripts/frozen-input-alert-watchdog.sh
 # One ssh OBS-log tail to the (reachable) stream box + a local state read; generous but never a hang.
 TimeoutStartSec=90
