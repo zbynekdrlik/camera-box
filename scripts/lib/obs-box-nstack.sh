@@ -6,6 +6,11 @@
 # presence is the choice. Without it both programs take the closed library of /usr/lib/ndi.
 # Callers: setup-strih.sh step 8 (obs_box_nstack_install), verify-strih.sh item 49 (obs_box_nstack_verify_row).
 
+if ! declare -F ndi_adapters >/dev/null; then
+  # shellcheck source=scripts/lib/ndi-adapters.sh
+  . "$(dirname "${BASH_SOURCE[0]}")/ndi-adapters.sh"
+fi
+
 OBS_BOX_NSTACK_LIB=/usr/lib/nstack/libnstack.so
 OBS_BOX_NSTACK_DIR=/usr/lib/nstack/ndi   # DistroAV looks for libndi.so.6 in the folder of NDI_RUNTIME_DIR_V6
 
@@ -25,7 +30,7 @@ _obs_box_nstack_dropins() {
     "$1/.config/systemd/user/program-audio-sampler.service.d/20-nstack.conf"
 }
 
-# obs_box_nstack_install USER_HOME USER -> the link and both drop-ins on a stream box that holds the library. It
+# obs_box_nstack_install USER_HOME USER -> the link, both drop-ins and the one network of NDI on a stream box that holds the library. It
 # restarts nothing: the next start of each program takes it. rc 1 + a reason when a file cannot be written.
 obs_box_nstack_install() {
   local home="${1:?user home}" user="${2:?user}" pre="${OBS_BOX_NSTACK_ROOT:-}" prog file
@@ -40,12 +45,14 @@ obs_box_nstack_install() {
     install -d -o "$user" "$(dirname "$file")" && obs_box_nstack_dropin_text "$prog" > "$file" && chown "$user" "$file" \
       || { echo "obs_box_nstack_install: cannot write ${file}" >&2; return 1; }
   done < <(_obs_box_nstack_dropins "$home")
+  # OBS may send on the network of Dante (dleg.slice), so our library is told the one it may use
+  ndi_adapters write "$home/.ndi/ndi-config.v1.json" "$(strih_box_fact STRIH_IP)" || return 1
   sudo -u "$user" XDG_RUNTIME_DIR="/run/user/$(id -u "$user")" systemctl --user daemon-reload \
     || warn "  systemctl --user daemon-reload by hand once the user session bus is up"
   echo "  OBS and the sampler take NDI from ${OBS_BOX_NSTACK_LIB} from their next start on (issue 1667)"
 }
 
-# obs_box_nstack_verify_row USER_HOME OBS_PID -> one row: link, drop-ins, and the library the running OBS has loaded.
+# obs_box_nstack_verify_row USER_HOME OBS_PID -> one row: link, drop-ins, the network, and the library the running OBS has loaded.
 obs_box_nstack_verify_row() {
   local home="${1:?user home}" pid="${2-}" pre="${OBS_BOX_NSTACK_ROOT:-}" prog file why=""
   [ "$(strih_box_fact STRIH_ROLE)" = stream ] || return 0
@@ -57,6 +64,8 @@ obs_box_nstack_verify_row() {
   while IFS=$'\t' read -r prog file; do
     [ "$(cat "$file" 2>/dev/null)" = "$(obs_box_nstack_dropin_text "$prog")" ] || why+="${file} is missing or differs; "
   done < <(_obs_box_nstack_dropins "$home")
+  ndi_adapters check "$home/.ndi/ndi-config.v1.json" "$(strih_box_fact STRIH_IP)" 2>/dev/null \
+    || why+="${home}/.ndi/ndi-config.v1.json does not name the box's own address as the only network; "
   grep -qF "$OBS_BOX_NSTACK_LIB" "${OBS_BOX_NSTACK_MAPS:-/proc/${pid:-none}/maps}" 2>/dev/null \
     || why+="the running OBS (pid ${pid:-none}) has not loaded it; "
   if [ -z "$why" ]; then ok "(nstack) OBS runs on our own NDI library, the sampler is set to it"
