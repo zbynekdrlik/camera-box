@@ -19,7 +19,7 @@ time" and "dev1's own wall-clock step" mean strih-snv's own.
 * UNKNOWN whenever it is not sampling: at start, after NO_AUDIO_TIMEOUT_S without audio (sender
   down, the rig away at an event, mDNS not seeing it; rewritten every window so the file never
   reads fresh while it holds an old verdict), when libndi cannot be loaded, and on stop.
-* mDNS ONLY, enforced: the receiver runs with a private, empty NDI_CONFIG_DIR, so no NDI extra-IP
+* mDNS ONLY, enforced: the receiver runs with a private NDI_CONFIG_DIR, so no NDI extra-IP
   list can make it open a TCP discovery connection into a sender (.claude/rules/ndi-discovery.md).
 * Logging: a line per verdict CHANGE, the first NDI error frame / bad sample rate of a run, a line
   per span restart (`audio timeline discontinuity`, the no-timestamp `receive gap`), per late
@@ -74,6 +74,7 @@ Usage (systemd/program-audio-sampler.strih-snv.service, installed by setup-strih
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import shutil
 import signal
@@ -825,8 +826,21 @@ def default_serve_dir() -> str:
 
 
 def private_ndi_config_dir() -> str:
-    """A fresh, empty NDI config dir: libndi then uses its defaults = mDNS discovery only."""
-    return tempfile.mkdtemp(prefix="program-audio-sampler-ndi-")
+    """A fresh NDI config dir without any sender's address: the library then finds by mDNS only. The
+    networks NDI may use on this box (adapters.allowed of ~/.ndi, issue 1667) stay named in it, so that
+    nothing of ours is on the network of Dante; a box that names none gets an empty dir."""
+    own = tempfile.mkdtemp(prefix="program-audio-sampler-ndi-")
+    try:
+        with open(os.path.expanduser("~/.ndi/ndi-config.v1.json"), encoding="utf-8-sig") as f:
+            allowed = json.load(f)["ndi"]["adapters"]["allowed"]
+    except FileNotFoundError:
+        return own
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        log(f"program-audio sampler: no network named for NDI on this box ({e!r}): all are used")
+        return own
+    with open(os.path.join(own, "ndi-config.v1.json"), "w", encoding="utf-8") as f:
+        json.dump({"ndi": {"adapters": {"allowed": allowed}}}, f)
+    return own
 
 
 def build_parser() -> argparse.ArgumentParser:
