@@ -134,6 +134,8 @@ strih_vswitcher_media_env() {
   fi
   printf '%s\n' "# camera-box issue 1656, written by setup-strih step 16o from the facts of this box" \
     "FOLDER=${VSWITCHER_RECORDINGS}" \
+    "# NDI is sent with our own library (issue 1692); after a start it did not survive, vswitcher takes libndi." \
+    "VSWITCHER_NDI=nstack" \
     "OPTIONS=--dante ${dev% *} --dante-interface ${iface} --dante-slot ${dev#* } --dante-left \"${label} L\" --dante-right \"${label} R\" --dante-state $1/.local/state/vswitcher/dante.json"
 }
 
