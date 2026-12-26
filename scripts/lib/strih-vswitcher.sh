@@ -30,7 +30,7 @@ VSWITCHER_RELEASE_REPO_URL="https://github.com/zbynekdrlik/vswitcher/releases/do
 VSWITCHER_SHARE_GROUP=video
 VSWITCHER_RECORDINGS=/srv/_REC
 VSWITCHER_OBS_RIG=/opt/obs-genlock/bin/obs-rig
-VSWITCHER_UNITS=(vswitcher-engine.service vswitcher-media.service vswitcher-output@.service
+VSWITCHER_UNITS=(vswitcher-engine.service vswitcher-live.service vswitcher-media.service vswitcher-output@.service
   vswitcher-pages.service vswitcher-server.service vswitcher-tray.service vswitcher-view.service vswitcher.target)
 # they run always, whichever program cuts
 VSWITCHER_NSTACK_LIB=/usr/lib/nstack/libnstack.so   # issue 1669: private, never in this public repository
