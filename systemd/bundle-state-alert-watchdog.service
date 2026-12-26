@@ -11,7 +11,7 @@ Documentation=https://github.com/zbynekdrlik/camera-box
 [Service]
 Type=oneshot
 # %h = the installing user's home on dev1. Adjust if the checkout lives elsewhere.
-ExecStart=%h/devel/camera-box/scripts/bundle-state-alert-watchdog.sh
+ExecStart=%h/devel/mediabox/scripts/bundle-state-alert-watchdog.sh
 # Per pass: 2 boxes × (ping + :4455 TCP + :8899 curl) + reference pings; on a CONFIRMED-down box an
 # extra bounded ssh `schtasks /run` restart (BUNDLE_STATE_SSH_TIMEOUT, default 25 s each). Generous
 # ceiling so a slow event-day link / a slow restart never hangs the timer.

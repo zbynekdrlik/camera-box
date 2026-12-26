@@ -242,7 +242,7 @@ def test_the_fleet_facet_and_the_watchdog_roster():
 def test_the_units_ship_and_point_at_the_watchdog():
     svc = (_ROOT / "systemd" / "obs-handles-alert-watchdog.service").read_text(encoding="utf-8")
     tmr = (_ROOT / "systemd" / "obs-handles-alert-watchdog.timer").read_text(encoding="utf-8")
-    assert "ExecStart=%h/devel/camera-box/scripts/obs-handles-alert-watchdog.sh" in svc
+    assert "ExecStart=%h/devel/mediabox/scripts/obs-handles-alert-watchdog.sh" in svc
     assert "Type=oneshot" in svc
     assert "OnUnitActiveSec=5min" in tmr
     assert (_ROOT / "systemd" / "obs-handles-alert-watchdog.README.md").exists()

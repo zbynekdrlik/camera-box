@@ -13,7 +13,7 @@ Documentation=https://github.com/zbynekdrlik/camera-box
 [Service]
 Type=oneshot
 # %h = the installing user's home on dev1. Adjust if the checkout lives elsewhere.
-ExecStart=%h/devel/camera-box/scripts/av-step-alert-watchdog.sh
+ExecStart=%h/devel/mediabox/scripts/av-step-alert-watchdog.sh
 # Per pass: one box (stream) × one :8899 curl (AV_STEP_CURL_TIMEOUT, default 10 s) + a local python
 # decision. Generous ceiling so a slow event-day link never hangs the timer.
 TimeoutStartSec=60

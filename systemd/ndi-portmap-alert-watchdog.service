@@ -14,7 +14,7 @@ Type=oneshot
 # .claude/rules/distroav-receiver-lifecycle.md for the one-time enable.
 EnvironmentFile=-%h/.config/camera-box/ndi-portmap-alert.env
 # %h = the installing user's home on dev1. Adjust if the checkout lives elsewhere.
-ExecStart=%h/devel/camera-box/scripts/ndi-portmap-alert-watchdog.sh
+ExecStart=%h/devel/mediabox/scripts/ndi-portmap-alert-watchdog.sh
 # One `avahi-browse -rtp _ndi._tcp` read (whole-command `timeout`-bounded, NDI_PORTMAP_AVAHI_TIMEOUT,
 # default 15 s) + a pure map diff; this ceiling is the whole-unit backstop.
 TimeoutStartSec=60

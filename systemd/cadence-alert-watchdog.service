@@ -8,7 +8,7 @@ Documentation=https://github.com/zbynekdrlik/camera-box
 [Service]
 Type=oneshot
 # %h = the installing user's home on dev1. Adjust if the checkout lives elsewhere.
-ExecStart=%h/devel/camera-box/scripts/cadence-alert-watchdog.sh
+ExecStart=%h/devel/mediabox/scripts/cadence-alert-watchdog.sh
 # Worst case per pass = the roster read (30 s) + 7 cameras x (one curl 5 s + the page parse 10 s + one
 # notify 20 s) = 275 s. A roster change is a recompute (tests/python/test_cadence_watchdog_http_1567.py).
 TimeoutStartSec=300

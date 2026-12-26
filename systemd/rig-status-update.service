@@ -8,5 +8,5 @@ Type=oneshot
 # row -> render index.html + status.json into ~/.camera-box/rig-status/ -> fire a deduped Discord
 # alert on FAIL. dev1-side, mirrors the imag-obs / network-reach / optical-chain alert timers.
 # rig-health-audit.py is the ONE prober; this service never probes a node itself.
-ExecStart=%h/devel/camera-box/scripts/rig-status.py update
+ExecStart=%h/devel/mediabox/scripts/rig-status.py update
 TimeoutStartSec=360

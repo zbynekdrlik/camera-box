@@ -33,9 +33,9 @@ The installed unit is a COPY: install it again after a change here.
 
 ```bash
 # 1. a 20 s foreground run, then the service
-~/devel/camera-box/scripts/rig-marker-mirror.sh --max-runtime 20
+~/devel/mediabox/scripts/rig-marker-mirror.sh --max-runtime 20
 curl -sI http://dev1:8890/rig-qpsk-markers.csv     # 200, text/csv, X-Mirror-Age-S small
-cp ~/devel/camera-box/systemd/rig-marker-mirror.service ~/.config/systemd/user/
+cp ~/devel/mediabox/systemd/rig-marker-mirror.service ~/.config/systemd/user/
 systemctl --user daemon-reload
 systemctl --user enable --now rig-marker-mirror.service
 

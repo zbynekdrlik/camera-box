@@ -12,7 +12,7 @@ Documentation=https://github.com/zbynekdrlik/camera-box
 [Service]
 Type=oneshot
 # %h = the installing user's home on dev1. Adjust if the checkout lives elsewhere.
-ExecStart=%h/devel/camera-box/scripts/splitter-port-alert-watchdog.sh
+ExecStart=%h/devel/mediabox/scripts/splitter-port-alert-watchdog.sh
 # A few short ssh journal reads to the active cambox fleet; bounded per-box by SPLITTER_WATCH_SSH_TIMEOUT.
 # No EnvironmentFile: the cambox root credential defaults to the same value the sibling fleet scripts
 # use (override via CAM_PW in the environment for a rotated password).

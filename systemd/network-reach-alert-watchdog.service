@@ -11,7 +11,7 @@ Documentation=https://github.com/zbynekdrlik/camera-box
 [Service]
 Type=oneshot
 # %h = the installing user's home on dev1. Adjust if the checkout lives elsewhere.
-ExecStart=%h/devel/camera-box/scripts/network-reach-alert-watchdog.sh
+ExecStart=%h/devel/mediabox/scripts/network-reach-alert-watchdog.sh
 # A few local ping + /dev/tcp probes to the reference nodes + the two boxes; generous timeouts for
 # an event-day tailscale-over-mobile link, but never hang the timer.
 TimeoutStartSec=90

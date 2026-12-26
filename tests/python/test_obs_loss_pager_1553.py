@@ -471,7 +471,7 @@ def _unit(name):
 def test_the_units_run_the_pass_every_minute_without_a_session():
     svc = _unit("obs-loss-alert-watchdog.service")["Service"]
     assert svc["Type"] == "oneshot"
-    assert svc["ExecStart"] == "%h/devel/camera-box/scripts/obs-loss-alert-watchdog.py"
+    assert svc["ExecStart"] == "%h/devel/mediabox/scripts/obs-loss-alert-watchdog.py"
     assert svc["LogLevelMax"] == "notice" and svc["SyslogLevel"] == "notice"
     tim = _unit("obs-loss-alert-watchdog.timer")
     assert tim["Timer"]["OnUnitActiveSec"] == "60s"

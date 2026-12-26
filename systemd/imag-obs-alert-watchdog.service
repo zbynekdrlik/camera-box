@@ -6,6 +6,6 @@ Documentation=https://github.com/zbynekdrlik/camera-box
 [Service]
 Type=oneshot
 # %h = the installing user's home. Adjust if the checkout lives elsewhere on dev1.
-ExecStart=%h/devel/camera-box/scripts/imag-obs-alert-watchdog.sh
+ExecStart=%h/devel/mediabox/scripts/imag-obs-alert-watchdog.sh
 # One ssh round-trip to imag-nb; give it room but never hang the timer.
 TimeoutStartSec=30

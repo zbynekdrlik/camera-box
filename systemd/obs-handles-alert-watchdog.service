@@ -11,7 +11,7 @@ Documentation=https://github.com/zbynekdrlik/camera-box
 [Service]
 Type=oneshot
 # %h = the installing user's home on dev1. Adjust if the checkout lives elsewhere.
-ExecStart=%h/devel/camera-box/scripts/obs-handles-alert-watchdog.sh
+ExecStart=%h/devel/mediabox/scripts/obs-handles-alert-watchdog.sh
 # Per pass: up to 3 boxes × one :8899 curl (OBS_HANDLES_CURL_TIMEOUT, default 10 s each) + the
 # resolume home probe + a local python decision. Generous ceiling so a slow link never hangs the timer.
 TimeoutStartSec=60
