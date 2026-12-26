@@ -19,7 +19,7 @@ REPO = Path(__file__).resolve().parents[2]
 PROVISION = REPO / "scripts" / "lib" / "strih-provision.sh"
 BASELINE = REPO / "scripts" / "lib" / "obs-box-baseline.sh"
 NDI_SENDERS = f"{STRIH_SNV},{STREAM_SNV}"
-UNITS = ["vswitcher-engine.service", "vswitcher-media.service", "vswitcher-output@.service", "vswitcher-pages.service",
+UNITS = ["vswitcher-engine.service", "vswitcher-live.service", "vswitcher-media.service", "vswitcher-output@.service", "vswitcher-pages.service",
          "vswitcher-server.service", "vswitcher-tray.service", "vswitcher-view.service", "vswitcher.target"]
 USER = subprocess.run(["id", "-un"], capture_output=True, text=True, check=True).stdout.strip()
 
