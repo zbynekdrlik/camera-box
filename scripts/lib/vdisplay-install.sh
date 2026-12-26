@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # airuleset:script-ok source-only lib (constants, pure functions, a program builder and the dev1 read-back; the
-# only top-level statements are the guarded sources of ro-root.sh, ndi-provision.sh and ndi-runtime.sh) -- the
+# only top-level statements are the guarded sources of ro-root.sh and ro-window.sh) -- the
 # scripts/lib convention: sourcing runs in the CALLER's shell, so strict mode here would leak.
 #
 # scripts/lib/vdisplay-install.sh -- issue 1598: vstack's vdisplay (vstack#51: one NDI source's picture on an
@@ -15,17 +15,15 @@
 # What is pinned and where it comes from:
 #   * the release: scripts/vdisplay-release.pin (tag + the sha256 of both assets). The box downloads the
 #     asset and the unit EXACTLY as vstack ships them, by tag, and installs nothing whose sha256 differs.
-#   * the NDI runtime vdisplay dlopens (/usr/lib/ndi/libndi.so.6, the unit's NDI_RUNTIME_DIR_V6): setup-device's
-#     peer order (ndi_bootstrap_peer_list: CAMERA_BOX_NDI_PEER, then every CAMERA_SET camera) with the
-#     ONE shared on-box recipe for a non-cambox Linux box (ndi_runtime_install_cmds, setup-strih/setup-imag),
-#     then the fleet version pin (ndi_runtime_version_matches_pin NDI_VERSION_PIN).
+#   * the NDI library, our own nstack (issue 1694): put on the box by hand BEFORE this runs, never downloaded and
+#     never in this public repository. Without it vdisplay shows nothing, so the program refuses.
 #   * the config: vdisplay's own v2 file (/etc/vstack/vdisplay.json), the canonical form its to_json writes
 #     (serde field order, 2-space pretty JSON), ONE screen keyed by the connector.
 #
 # The remote program (vdisplay_install_program) runs as root on the box: checks first (root, a rw root,
 # x86_64, systemd, the connector on exactly one card, the cores online), then the packages (avahi for NDI's
-# mDNS discovery, libavahi-client3 that libndi links, libasound2t64 that vdisplay links, alsa-utils for the
-# PCM), the NDI runtime, the PCM, the binary, the unit, the config, enable + (re)start. Every step reads
+# mDNS discovery, libavahi-client3 for its lookups, libasound2t64 that vdisplay links, alsa-utils for the
+# PCM), the PCM, the binary, the unit, the config, enable + (re)start. Every step reads
 # first and writes only what differs, so a second apply changes nothing (`RESULT-BOX: changed=none`).
 #
 # --audio auto picks the connector's own HDMI PCM by the issue-1424 rule (vstack:cambox/src/drm_output_audio_match.rs):
@@ -46,14 +44,6 @@ if ! declare -F ro_window_lazy_defs >/dev/null; then
   # shellcheck source=scripts/lib/ro-window.sh
   . "${BASH_SOURCE[0]%/*}/ro-window.sh"
 fi
-if ! declare -F ndi_runtime_version_matches_pin >/dev/null; then
-  # shellcheck source=scripts/lib/ndi-provision.sh
-  . "${BASH_SOURCE[0]%/*}/ndi-provision.sh"
-fi
-if ! declare -F ndi_runtime_install_cmds >/dev/null; then
-  # shellcheck source=scripts/lib/ndi-runtime.sh
-  . "${BASH_SOURCE[0]%/*}/ndi-runtime.sh"
-fi
 
 VDISPLAY_PIN_FILE="scripts/vdisplay-release.pin"
 # vdisplay's unit reads /etc/ndi. All three forbidden leaves the SDK one base TCP connection (vstack issue 51).
@@ -69,10 +59,8 @@ VDISPLAY_CONFIG="/etc/vstack/vdisplay.json"
 VDISPLAY_PORT=8790
 VDISPLAY_EXECSTART="ExecStart=${VDISPLAY_BIN} --config ${VDISPLAY_CONFIG} --listen 0.0.0.0:${VDISPLAY_PORT}"
 VDISPLAY_UNIT_PATH="/etc/systemd/system/vdisplay.service"
-VDISPLAY_NDI_DIR="/usr/lib/ndi"
+VDISPLAY_NSTACK="/var/lib/vdisplay/nstack/libnstack.so"
 VDISPLAY_PACKAGES="avahi-daemon libavahi-client3 libavahi-common3 libasound2t64 alsa-utils curl ca-certificates"
-# shellcheck disable=SC2034 # read by scripts/vdisplay-install.sh (the plan shows it for the peer password)
-VDISPLAY_PW_REDACTED="REDACTED-CAM_PW"
 
 _vdisplay_err() { echo "vdisplay-install: $* (issue 1598)" >&2; }
 
@@ -223,8 +211,8 @@ vdisplay_json_str() {
 # (the others are off), or `off` = no sound at all (audio.source off, the pcm at vdisplay's default). CPUS =
 # `0,1` or empty (null = the unit's cores); BANDWIDTH = full | preview. Every other field is vdisplay's default
 # (the test pins them to the tag's default functions), but the sound's delay and gain a plain media box already has
-# stay, so do a wall's reserve, the library that receives and the wait after a loss of the source (_vd_latency_ms,
-# _vd_gain_db, _vd_wall_ms, _vd_library, _vd_return_s: set there over vdisplay's API). `audio.dante_channel` is retired since v0.1.46.
+# stay, so do a wall's reserve and the wait after a loss of the source (_vd_latency_ms,
+# _vd_gain_db, _vd_wall_ms, _vd_return_s: set there over vdisplay's API). Retired: `audio.dante_channel` (v0.1.46), `video.library` (v2.3.0).
 vdisplay_config_json() {
   local ports="${1-}" src="${2-}" pcm="${3-}" card="${4-}" cpus="${5-}" bw="${6:-full}" cpus_json c sep="" source p
   if [ -z "$cpus" ]; then
@@ -239,8 +227,8 @@ vdisplay_config_json() {
     source="ndi" p="$pcm"
     if [ "$pcm" = off ] || [ "$c" != "${ports%%,*}" ]; then source="off" p="default"; fi
     printf '%s    %s: {\n      "enabled": true,\n' "$sep" "$(vdisplay_json_str "$c")"
-    printf '      "video": {\n        "ndi_source": %s,\n        "bandwidth": %s,\n        "library": "%s",\n        "wall_reserve_ms": %s,\n        "return_wait_s": %s\n      },\n' \
-      "$(vdisplay_json_str "$src")" "$(vdisplay_json_str "$bw")" "${_vd_library:-sdk}" "${_vd_wall_ms:-null}" "${_vd_return_s:-20}"
+    printf '      "video": {\n        "ndi_source": %s,\n        "bandwidth": %s,\n        "wall_reserve_ms": %s,\n        "return_wait_s": %s\n      },\n' \
+      "$(vdisplay_json_str "$src")" "$(vdisplay_json_str "$bw")" "${_vd_wall_ms:-null}" "${_vd_return_s:-20}"
     printf '      "audio": {\n        "source": "%s",\n        "sync": "lowest_latency",\n' "$source"
     printf '        "pcm": %s,\n        "latency_ms": %s,\n        "gain_db": %s,\n        "limiter_ceiling_dbfs": -1.0\n      },\n' \
       "$(vdisplay_json_str "$p")" "${_vd_latency_ms:-60}" "${_vd_gain_db:-0.0}"
@@ -398,14 +386,12 @@ _vdisplay_assign() {
   done
 }
 
-# vdisplay_install_program ROOT CONNECTOR NDI_SOURCE AUDIO CPUS BANDWIDTH CAM_PW PEER... -> the remote program
+# vdisplay_install_program ROOT CONNECTOR NDI_SOURCE AUDIO CPUS BANDWIDTH -> the remote program
 # (bash, run as root on the box). ROOT = the repo tree whose pin is read; AUDIO = auto | an ALSA PCM id;
-# CPUS = `0,1` (canonical, vdisplay_cpus_list) or empty; CAM_PW = the cambox peers' ssh password, used only
-# when the box has no NDI runtime; PEER... = the cambox peers to copy it from, in order. rc 1 + a named line
-# on a bad argument.
+# CPUS = `0,1` (canonical, vdisplay_cpus_list) or empty. rc 1 + a named line on a bad argument.
 vdisplay_install_program() {
-  local root="${1-}" conn="${2-}" src="${3-}" audio="${4-}" cpus="${5-}" bw="${6-}" pw="${7-}" pin tag bsha usha peer n=0
-  shift 7 2>/dev/null || { _vdisplay_err "vdisplay_install_program: 7 arguments and the peers required"; return 1; }
+  local root="${1-}" conn="${2-}" src="${3-}" audio="${4-}" cpus="${5-}" bw="${6-}" pin tag bsha usha
+  [ "$#" -eq 6 ] || { _vdisplay_err "vdisplay_install_program: 6 arguments required"; return 1; }
   pin="$(vdisplay_pin "$root")" || return 1
   read -r tag bsha usha <<<"$pin"
   vdisplay_connector_ok "$conn" || { _vdisplay_err "'${conn}' is no DRM connector name (HDMI-A-1, DP-1, ...)"; return 1; }
@@ -425,19 +411,11 @@ PROG
     _vd_url "${VDISPLAY_RELEASE_URL:-$VDISPLAY_RELEASE_URL_DEFAULT}" _vd_asset "$VDISPLAY_ASSET" _vd_unit_asset "$VDISPLAY_UNIT_ASSET" \
     _vd_conn "$conn" _vd_src "$src" _vd_audio "$audio" _vd_cpus "$cpus" _vd_bw "$bw" \
     _vd_packages "$VDISPLAY_PACKAGES" _vd_execstart "$VDISPLAY_EXECSTART" _vd_bin_rel "$VDISPLAY_BIN" \
-    _vd_unit_rel "$VDISPLAY_UNIT_PATH" _vd_cfg_rel "$VDISPLAY_CONFIG" _vd_ndi_rel "$VDISPLAY_NDI_DIR" \
-    NDI_VERSION_PIN "$NDI_VERSION_PIN" _vd_ndi_peers "$*" _vd_ndi_json "$VDISPLAY_NDI_JSON"
-  declare -f ro_root_mount_mode ndi_runtime_version_matches_pin vdisplay_cpus_list vdisplay_json_str \
+    _vd_unit_rel "$VDISPLAY_UNIT_PATH" _vd_cfg_rel "$VDISPLAY_CONFIG" _vd_nstack_rel "$VDISPLAY_NSTACK" \
+    _vd_ndi_json "$VDISPLAY_NDI_JSON"
+  declare -f ro_root_mount_mode vdisplay_cpus_list vdisplay_json_str \
     vdisplay_config_json vdisplay_edid_vendor vdisplay_eld_vendor vdisplay_amixer_bytes vdisplay_hdmi_dev \
     vdisplay_pick_pcm _vd_pcm_listed _vd_pcm_auto
-  # One function per cambox peer: the shared non-cambox recipe (scripts/lib/ndi-runtime.sh), as root@peer
-  # like setup-device STEP 4. Each `exit 1`s on a failed copy, so it runs in a subshell.
-  for peer in "$@"; do
-    n=$((n + 1))
-    printf '_vd_ndi_from_%s() {\n' "$n"
-    ndi_runtime_install_cmds "$peer" "$pw" root "${VDISPLAY_INSTALL_ROOT:-}${VDISPLAY_NDI_DIR}"
-    printf '}\n'
-  done
   ro_window_lazy_defs "issue 1615" "\$(hostname)" "vdisplay was NOT started." \
     "find the writer above, stop it, remount ro until findmnt reads ro, then run scripts/vdisplay-install.sh again"
   cat <<'PROG'
@@ -496,7 +474,7 @@ if [ -n "$_vd_cpus" ]; then
   echo "CHECK cpus: $_vd_cpus online (online: $_vd_online)"
 fi
 
-# --- 2. packages: NDI's mDNS (avahi; libndi links libavahi-client), vdisplay's libasound, alsa-utils ---
+# --- 2. packages: NDI's mDNS (avahi, libavahi-client), vdisplay's libasound, alsa-utils ---
 _vd_need=""
 for _vd_p in $_vd_packages; do
   [ "$(dpkg-query -W -f='${Status}' "$_vd_p" 2>/dev/null || true)" = "install ok installed" ] || _vd_need="$_vd_need $_vd_p"
@@ -529,36 +507,10 @@ case "$(ufw status 2>/dev/null || true)" in
   *"Status: active"*) echo "WARNING: [issue 1598] ufw is active on $_vd_box: mDNS (5353/udp), the NDI streams and vdisplay's API (${_vd_execstart##*:}/tcp) must pass it" ;;
 esac
 
-# --- 3. the NDI runtime vdisplay dlopens (the unit's NDI_RUNTIME_DIR_V6) ---
-_vd_ndir="$_vd_root$_vd_ndi_rel"
-if [ ! -e "$_vd_ndir/libndi.so.6" ]; then
-  echo "STEP ndi: no $_vd_ndi_rel/libndi.so.6 -> the fleet runtime from a cambox peer (setup-device's peer order, the shared ndi-runtime recipe)"
-  rw_open
-  rw_holder vdisplay.service
-  _vd_ndi_ok=0
-  _vd_tried=""
-  _vd_n=0
-  for _vd_peer in $_vd_ndi_peers; do
-    _vd_n=$((_vd_n + 1))
-    _vd_tried="$_vd_tried $_vd_peer"
-    if ! timeout 5 bash -c 'exec 3<>"/dev/tcp/$0/22"' "$_vd_peer" 2>/dev/null; then
-      echo "  peer $_vd_peer: its ssh port does not answer"
-      continue
-    fi
-    if ( "_vd_ndi_from_$_vd_n" ); then
-      _vd_ndi_ok=1
-      echo "  NDI runtime copied from $_vd_peer"
-      break
-    fi
-    echo "  peer $_vd_peer: the copy failed (above)"
-  done
-  [ "$_vd_ndi_ok" = 1 ] || fail "could not obtain the NDI runtime (libndi.so.6) on $_vd_box from the cambox peers [${_vd_tried# }] -- vdisplay was not installed"
-  _vd_changed="$_vd_changed ndi-runtime"
-fi
-_vd_ndi_real="$(readlink -f "$_vd_ndir/libndi.so.6" 2>/dev/null || true)"
-ndi_runtime_version_matches_pin "${_vd_ndi_real##*/}" "$NDI_VERSION_PIN" \
-  || fail "$_vd_ndi_rel/libndi.so.6 on $_vd_box is '${_vd_ndi_real##*/}', not the fleet NDI runtime $NDI_VERSION_PIN -- vdisplay was not installed"
-echo "CHECK ndi: ${_vd_ndi_real##*/} (the fleet pin $NDI_VERSION_PIN)"
+# --- 3. our own NDI library (issue 1694) ---
+[ -s "$_vd_root$_vd_nstack_rel" ] \
+  || fail "$_vd_nstack_rel is not on $_vd_box: put nstack's file there by hand first, without it vdisplay shows nothing -- vdisplay was not installed"
+echo "CHECK ndi: $_vd_nstack_rel is there"
 
 # --- 4. the ALSA PCM: the connector's own HDMI PCM (auto), or the one named; listed on this box either way ---
 if [ "$_vd_audio" = auto ]; then
@@ -612,7 +564,7 @@ fi
 
 # --- 7. the config: ONE screen, written only when it differs ---
 _vd_cfg="$_vd_root$_vd_cfg_rel"
-_vd_latency_ms=60 _vd_gain_db=0.0 _vd_wall_ms=null _vd_library=sdk _vd_return_s=20
+_vd_latency_ms=60 _vd_gain_db=0.0 _vd_wall_ms=null _vd_return_s=20
 if [ -f "$_vd_cfg" ]; then
   _vd_got="$(sed -nE 's/^ *"latency_ms": ([1-9][0-9]{0,3}),?$/\1/p' "$_vd_cfg")" || fail "$_vd_cfg_rel cannot be read on $_vd_box"
   if [ -n "$_vd_got" ]; then _vd_latency_ms="${_vd_got%%$'\n'*}"; fi
@@ -620,12 +572,10 @@ if [ -f "$_vd_cfg" ]; then
   if [ -n "$_vd_got" ]; then _vd_gain_db="${_vd_got%%$'\n'*}"; fi
   _vd_got="$(sed -nE 's/^ *"wall_reserve_ms": ([1-9][0-9]{0,2}),?$/\1/p' "$_vd_cfg")" || fail "$_vd_cfg_rel cannot be read on $_vd_box"
   if [ -n "$_vd_got" ]; then _vd_wall_ms="${_vd_got%%$'\n'*}"; fi
-  _vd_got="$(sed -nE 's/^ *"library": "(sdk|nstack)",?$/\1/p' "$_vd_cfg")" || fail "$_vd_cfg_rel cannot be read on $_vd_box"
-  if [ -n "$_vd_got" ]; then _vd_library="${_vd_got%%$'\n'*}"; fi
   _vd_got="$(sed -nE 's/^ *"return_wait_s": (null|[1-9]|[1-5][0-9]|60),?$/\1/p' "$_vd_cfg")" || fail "$_vd_cfg_rel cannot be read on $_vd_box"
   if [ -n "$_vd_got" ]; then _vd_return_s="${_vd_got%%$'\n'*}"; fi
-  if [ "$_vd_latency_ms $_vd_gain_db $_vd_wall_ms $_vd_library $_vd_return_s" != "60 0.0 null sdk 20" ]; then
-    echo "NOTE: latency_ms $_vd_latency_ms, gain_db $_vd_gain_db, wall_reserve_ms $_vd_wall_ms, library $_vd_library, return_wait_s $_vd_return_s are set on the box; they stay"
+  if [ "$_vd_latency_ms $_vd_gain_db $_vd_wall_ms $_vd_return_s" != "60 0.0 null 20" ]; then
+    echo "NOTE: latency_ms $_vd_latency_ms, gain_db $_vd_gain_db, wall_reserve_ms $_vd_wall_ms, return_wait_s $_vd_return_s are set on the box; they stay"
   fi
 fi
 vdisplay_config_json "$_vd_conn" "$_vd_src" "$_vd_pcm" "$_vd_card" "$_vd_cpus" "$_vd_bw" >"$_vd_tmp/vdisplay.json"
@@ -641,7 +591,7 @@ else
   _vd_changed="$_vd_changed config"
 fi
 
-# --- 8. the service: enabled, (re)started only when its binary, unit, config or runtime changed ---
+# --- 8. the service: enabled, (re)started only when its binary, unit or config changed ---
 if ! systemctl is-enabled --quiet vdisplay.service 2>/dev/null; then
   rw_open
   systemctl enable vdisplay.service || fail "systemctl enable vdisplay.service failed on $_vd_box"
@@ -664,7 +614,7 @@ else
 fi
 rw_close
 case " $_vd_changed " in
-  *" binary "* | *" unit "* | *" config "* | *" ndi-runtime "* | *" ndi-config "*)
+  *" binary "* | *" unit "* | *" config "* | *" ndi-config "*)
     echo "STEP service: restart vdisplay.service"
     RW_STOPPED=""
     systemctl restart vdisplay.service || fail "systemctl restart vdisplay.service failed on $_vd_box"

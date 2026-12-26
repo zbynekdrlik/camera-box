@@ -154,11 +154,12 @@ def test_the_fixtures_are_the_pinned_tags_own_files():
 
 def test_the_pinned_unit_matches_what_the_installer_writes_and_reads():
     unit = (V.FIX / "vdisplay.service").read_text()
-    r = V.run_lib('printf "%s\\n%s\\n%s\\n" "$VDISPLAY_EXECSTART" "$VDISPLAY_PORT" "$VDISPLAY_NDI_DIR"')
-    execstart, port, ndi = r.stdout.splitlines()
+    r = V.run_lib('printf "%s\\n%s\\n%s\\n" "$VDISPLAY_EXECSTART" "$VDISPLAY_PORT" "$VDISPLAY_NSTACK"')
+    execstart, port, nstack = r.stdout.splitlines()
     assert execstart in unit.splitlines(), "the unit's ExecStart names the binary, config and port the lib uses"
     assert port == "8790"
-    assert f"Environment=NDI_RUNTIME_DIR_V6={ndi}" in unit.splitlines(), "the NDI runtime goes where the unit loads it"
+    assert nstack.startswith("/var/lib/vdisplay/") and nstack.rsplit("/", 1)[0] in unit, "our library lies where the unit looks"
+    assert "NDI_RUNTIME_DIR" not in unit, "the closed library is out of vdisplay (issue 1694)"
     assert not re.search(r"^User=", unit, re.M), "the unit runs as root (no User=): the installer needs no account"
 
 
@@ -280,7 +281,7 @@ def test_the_pin_is_strict(tmp_path, body):
 def test_the_repo_pin_reads():
     r = V.run_lib('vdisplay_pin "$1"', str(V.REPO))
     tag, bsha, usha = r.stdout.split()
-    assert tag == "v2.0.4" and len(bsha) == len(usha) == 64
+    assert tag == "v2.3.0" and len(bsha) == len(usha) == 64
 
 
 # ------------------------------------------------------------------------------------------------
@@ -314,7 +315,7 @@ def test_bad_arguments_are_refused_before_anything_runs(tmp_path, extra):
 def test_the_plan_prints_every_remote_command_and_runs_none(tmp_path):
     box = V.Box(tmp_path / "box")
     cli = V.Cli(tmp_path / "cli", box)
-    r = cli.run(*V.PLAN, VDISPLAY_INSTALL_ROOT="", CAM_PW="s3cret-peer")
+    r = cli.run(*V.PLAN, VDISPLAY_INSTALL_ROOT="")
     assert r.returncode == 0, r.stderr
     out = r.stdout
     assert cli.calls() == [] and cli.http() == [] and box.log() == [], "the plan contacts nothing"
@@ -325,15 +326,12 @@ def test_the_plan_prints_every_remote_command_and_runs_none(tmp_path):
     assert "http://10.77.8.118:8790/api/status" in out and "http://10.77.8.118:8790/api/sources" in out
     program = out.split("----- program -----\n", 1)[1].split("----- end of program -----", 1)[0]
     assert subprocess.run(["bash", "-n"], input=program, text=True, capture_output=True).returncode == 0
-    assert "s3cret-peer" not in out and "REDACTED-CAM_PW" in program, "the peer password never prints"
+    assert "libndi" not in program and "sshpass" not in program, "nothing is copied from a camera"
     assert "_vd_root=''" in program
     assert "_vd_url=https://github.com/zbynekdrlik/vstack/releases/download" in program
     assert f"_vd_tag={cli.tag}" in program
     assert "_vd_conn=HDMI-A-1" in program and "_vd_cpus=0,1" in program and "_vd_audio=auto" in program
-    # setup-device's peer order: CAMERA_BOX_NDI_PEER first, then the CAMERA_SET cameras
-    assert re.search(r"^_vd_ndi_peers='10\.77\.9\.61 ", program, re.M)
     assert "_vd_src='STRIH-SNV (2ME PGM)'" in program
-    assert "root@10.77.9.61:/usr/lib/ndi/libndi.so.'*.*.*'" in program
 
 
 # ------------------------------------------------------------------------------------------------
@@ -355,9 +353,9 @@ def test_apply_installs_reads_back_and_a_second_apply_changes_nothing(tmp_path):
     assert validate_config(cfg) == []
     assert box.path(CONFIG_PATH).read_text() == config_json()
     assert "vdisplay.service" in box.units()["enabled"] and "restart vdisplay.service" in box.units()["starts"]
-    assert "READBACK vdisplay 2.0.4 on 10.77.8.118" in r.stdout and "RESULT-READBACK: ok" in r.stdout
+    assert "READBACK vdisplay 2.3.0 on 10.77.8.118" in r.stdout and "RESULT-READBACK: ok" in r.stdout
     assert "NDI 'STRIH-SNV (2ME PGM)'" in r.stdout and "picture: received" in r.stdout and "sound: frames" in r.stdout
-    assert r.stdout.rstrip().splitlines()[-1].startswith("RESULT: vdisplay v2.0.4 runs on 10.77.8.118")
+    assert r.stdout.rstrip().splitlines()[-1].startswith("RESULT: vdisplay v2.3.0 runs on 10.77.8.118")
     calls = cli.calls()
     assert (tmp_path / "cli" / "dev1" / "sudo-stdin").read_text() == "boxpw\n", "the sudo password goes on stdin"
     assert not any("boxpw" in c for c in calls), "never in argv"
@@ -428,9 +426,9 @@ def _nothing_installed(box):
 def test_a_sha_mismatch_installs_nothing(tmp_path):
     box = V.Box(tmp_path / "box")
     cli = V.Cli(tmp_path / "cli", box)
-    r = cli.run(*V.APPLY, mirror=cli.mirror(binary_text=V.fake_binary("2.0.4") + "# tampered\n"))
+    r = cli.run(*V.APPLY, mirror=cli.mirror(binary_text=V.fake_binary("2.3.0") + "# tampered\n"))
     assert r.returncode == 1
-    assert "FAIL: [issue 1598] sha256 mismatch for vdisplay-x86_64-linux v2.0.4" in r.stdout
+    assert "FAIL: [issue 1598] sha256 mismatch for vdisplay-x86_64-linux v2.3.0" in r.stdout
     _nothing_installed(box)
     assert cli.http() == [], "no read-back after a failed program"
 
@@ -440,7 +438,7 @@ def test_a_release_without_the_asset_installs_nothing(tmp_path):
     cli = V.Cli(tmp_path / "cli", box)
     r = cli.run(*V.APPLY, mirror=cli.mirror(binary=False))
     assert r.returncode == 1
-    assert "the download of vdisplay-x86_64-linux v2.0.4 failed" in r.stdout
+    assert "the download of vdisplay-x86_64-linux v2.3.0 failed" in r.stdout
     _nothing_installed(box)
 
 
@@ -449,7 +447,7 @@ def test_a_binary_that_names_another_version_is_not_installed(tmp_path):
     cli = V.Cli(tmp_path / "cli", box, binary_version="0.1.40")
     r = cli.run(*V.APPLY, mirror=cli.mirror())
     assert r.returncode == 1
-    assert "says 'vdisplay 0.1.40', not 'vdisplay 2.0.4'" in r.stdout
+    assert "says 'vdisplay 0.1.40', not 'vdisplay 2.3.0'" in r.stdout
     _nothing_installed(box)
 
 
@@ -560,28 +558,12 @@ def test_a_core_that_is_not_online_is_refused(tmp_path):
     _nothing_installed(box)
 
 
-def test_no_ndi_runtime_and_no_peer_serving_it_is_refused(tmp_path):
+def test_a_box_without_our_ndi_library_is_refused(tmp_path):
+    """vdisplay 2.3.0 opens nstack and nothing else (issue 1694); the file is put there by hand."""
     box = V.Box(tmp_path / "box", ndi=False)
-    cli = V.Cli(tmp_path / "cli", box)
-    r = cli.run(*V.APPLY, mirror=cli.mirror(), FAKE_PEERS_UP="10.77.9.62")
-    assert r.returncode == 1
-    assert "could not obtain the NDI runtime (libndi.so.6) on mediabox-test from the cambox peers [10.77.9.61 10.77.9.62" in r.stdout
-    log = box.log()
-    assert "probe 10.77.9.61" in log and "probe 10.77.9.62" in log
-    scp = [c for c in log if c.startswith("box-sshpass")]
-    assert len(scp) == 1 and "root@10.77.9.62:/usr/lib/ndi/libndi.so.*.*.*" in scp[0], "only the answering peer is copied from"
-    _nothing_installed(box)
-
-
-def test_an_ndi_runtime_off_the_fleet_pin_is_refused(tmp_path):
-    box = V.Box(tmp_path / "box", ndi=False)
-    nd = box.path("usr/lib/ndi")
-    nd.mkdir(parents=True)
-    (nd / "libndi.so.6.2.1").write_text("old\n")
-    (nd / "libndi.so.6").symlink_to("libndi.so.6.2.1")
     cli = V.Cli(tmp_path / "cli", box)
     r = cli.run(*V.APPLY, mirror=cli.mirror())
-    assert r.returncode == 1 and "is 'libndi.so.6.2.1', not the fleet NDI runtime 6.3.2" in r.stdout
+    assert r.returncode == 1 and "/var/lib/vdisplay/nstack/libnstack.so is not on mediabox-test" in r.stdout
     _nothing_installed(box)
 
 
@@ -646,7 +628,7 @@ def test_readback_fails_on_another_source_a_bad_health_or_another_version(tmp_pa
     r, _ = _apply_with(tmp_path / "b", [V.status(i, health="bad", problems=["no pictures reach the output"]) for i in range(1, 4)])
     assert r.returncode == 1 and "vdisplay judges itself bad" in r.stdout and "HDMI-A-1: no pictures reach the output" in r.stdout
     r, _ = _apply_with(tmp_path / "c", [V.status(i, version="0.1.40") for i in range(1, 4)])
-    assert r.returncode == 1 and "vdisplay reports version '0.1.40', the pin installs '2.0.4'" in r.stdout
+    assert r.returncode == 1 and "vdisplay reports version '0.1.40', the pin installs '2.3.0'" in r.stdout
 
 
 def test_readback_fails_when_vdisplay_does_not_list_the_pcm(tmp_path):
@@ -859,24 +841,30 @@ def test_a_repeated_apply_keeps_the_wall_reserve_set_on_the_box(tmp_path):
     assert cfg.read_text() == tuned and "wall_reserve_ms 30" in r.stdout
 
 
-def test_a_repeated_apply_keeps_the_receiving_library_and_the_return_wait_set_on_the_box(tmp_path):
-    """vdisplay v1.9.45 (issue 1664): the library that receives and the wait after a loss are set over its API."""
+def test_a_repeated_apply_keeps_the_return_wait_and_drops_the_retired_library(tmp_path):
+    """The wait after a loss is set over vdisplay's API (issue 1664); `video.library` is retired in v2.3.0 (issue 1694)."""
     box, cli = _picked_on_the_box(tmp_path)
     cfg = box.path(CONFIG_PATH)
-    for library, wait in (("nstack", "20"), ("nstack", "null"), ("sdk", "45")):
-        tuned = re.sub(r'"library": "\w+"', f'"library": "{library}"', cfg.read_text())
-        tuned = re.sub(r'"return_wait_s": \w+', f'"return_wait_s": {wait}', tuned)
-        assert f'"library": "{library}"' in tuned and f'"return_wait_s": {wait}' in tuned
-        cfg.write_text(tuned)
+    first = cfg.read_text()
+    assert "library" not in first
+
+    def again():
         cli.set_status([V.status(i, source=PICKED, sound="off") for i in range(1, 4)])
         r = cli.run("--apply", "--box", BESIEDKA, mirror=cli.mirror_again())
-        assert r.returncode == 0 and "RESULT-BOX: changed=none" in r.stdout, r.stdout + r.stderr
-        assert cfg.read_text() == tuned and f"library {library}, return_wait_s {wait}" in r.stdout
-    cfg.write_text(tuned.replace('"library": "sdk"', '"library": "other"').replace(": 45", ": 999"))
-    cli.set_status([V.status(i, source=PICKED, sound="off") for i in range(1, 4)])
-    r = cli.run("--apply", "--box", BESIEDKA, mirror=cli.mirror_again())
-    assert r.returncode == 0, r.stdout + r.stderr
-    assert '"library": "sdk"' in cfg.read_text() and '"return_wait_s": 20' in cfg.read_text()
+        assert r.returncode == 0, r.stdout + r.stderr
+        return r.stdout
+
+    for wait in ("null", "45"):
+        tuned = first.replace('"return_wait_s": 20', f'"return_wait_s": {wait}')
+        assert tuned != first
+        cfg.write_text(tuned)
+        out = again()
+        assert "RESULT-BOX: changed=none" in out and f"return_wait_s {wait}" in out and cfg.read_text() == tuned
+        cfg.write_text(tuned.replace('"wall_reserve_ms"', '"library": "nstack",\n        "wall_reserve_ms"'))
+        assert "changed=none" not in again() and cfg.read_text() == tuned
+    cfg.write_text(tuned.replace(": 45", ": 999"))
+    again()
+    assert cfg.read_text() == first
 
 
 def test_verify_grades_the_source_the_operator_picked(tmp_path):
@@ -961,10 +949,10 @@ def test_flowing_needs_the_full_health_window():
 
 def test_report_fails_on_a_config_error_or_another_config():
     lines, rc = RB.report(V.status(2, config_error="screens.HDMI-A-1.audio.pcm: empty"), V.sources(), "HDMI-A-1",
-                          V.SOURCE, "hdmi:CARD=PCH,DEV=0", "2.0.4", "box", "yes")
+                          V.SOURCE, "hdmi:CARD=PCH,DEV=0", "2.3.0", "box", "yes")
     assert rc == 1 and any("refused its config file" in ln for ln in lines)
     lines, rc = RB.report(V.status(2, pcm="default"), V.sources(), "HDMI-A-1", V.SOURCE, "hdmi:CARD=PCH,DEV=0",
-                          "2.0.4", "box", "yes")
+                          "2.3.0", "box", "yes")
     assert rc == 1 and any("runs another config" in ln for ln in lines)
-    lines, rc = RB.report(V.status(2), V.sources(), "HDMI-A-1", V.SOURCE, "hdmi:CARD=PCH,DEV=0", "2.0.4", "box", "yes")
+    lines, rc = RB.report(V.status(2), V.sources(), "HDMI-A-1", V.SOURCE, "hdmi:CARD=PCH,DEV=0", "2.3.0", "box", "yes")
     assert rc == 0 and lines[-1] == "RESULT-READBACK: ok"

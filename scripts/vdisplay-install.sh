@@ -23,20 +23,18 @@ set -euo pipefail
 #   the standard ones, else the run FAILS too. An address of no box in scripts/mediabox-boxes/ gets a WARNING.
 # The program (scripts/lib/vdisplay-install.sh, vdisplay_install_program) checks first and writes nothing on
 # a refusal (a READ-ONLY root, an unknown connector, a core not online, not x86_64); then packages (avahi,
-# libavahi-client3, libasound2t64, alsa-utils), the NDI runtime from a cambox peer (setup-device's peer order,
-# the shared ndi-runtime recipe, the fleet NDI pin), the PCM (auto = the connector's own HDMI PCM by EDID ==
+# libavahi-client3, libasound2t64, alsa-utils), our own NDI library nstack must lie on the box already (by hand, issue 1694), the PCM (auto = the connector's own HDMI PCM by EDID ==
 # ELD, issue 1424), the pinned binary + unit (sha256-proved, scripts/vdisplay-release.pin), the config, enable
 # + (re)start. A second --apply changes nothing (`RESULT-BOX: changed=none`).
 #
-# Env: BOX_PW (the box login + sudo password, default newlevel), CAM_PW (the cambox peers' root password, used
-# only when the box has no NDI runtime, default newlevel), CAMERA_BOX_NDI_PEER (the first peer, default
-# 10.77.9.61 like setup-device), SSH_TIMEOUT (default 10).
+# Env: BOX_PW (the box login + sudo password, default newlevel), CAM_PW (a camera box's root password, default
+# newlevel), SSH_TIMEOUT (default 10).
 # Exit: 0 installed and read back (ok, or warn with WARNING lines); 1 refused, failed or the read-back failed;
 # 2 usage.
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=scripts/camera-set.sh
-. "$HERE/camera-set.sh"          # CAMERA_SET + camera_resolve: the cambox peers of the NDI runtime
+. "$HERE/camera-set.sh"          # camera_resolve: a camera box's address (dantesync-fleet.sh)
 # shellcheck source=scripts/lib/vdisplay-install.sh
 . "$HERE/lib/vdisplay-install.sh"
 # shellcheck source=scripts/lib/mediabox-dsync.sh
@@ -62,7 +60,7 @@ Usage: scripts/vdisplay-install.sh --plan|--apply|--verify --box NAME [--capture
   --cpus       the cores vdisplay runs on (0,1 or 0-1); left out = every core
   --bandwidth  full (default) or preview (NDI's light proxy stream)
   --user       the ssh login (default newlevel; root runs the program without sudo)
-Env: BOX_PW (default newlevel), CAM_PW (default newlevel), CAMERA_BOX_NDI_PEER (default 10.77.9.61), SSH_TIMEOUT.
+Env: BOX_PW (default newlevel), CAM_PW (a camera box's root password, default newlevel), SSH_TIMEOUT.
 Exit 0 done and read back, 1 refused/failed, 2 usage.
 EOF
 }
@@ -151,11 +149,7 @@ case "$BW" in full | preview) ;; *) die "--bandwidth is full or preview, got '$B
 
 PIN="$(vdisplay_pin "$REPO_ROOT")" || { echo "ERROR: no valid vdisplay pin (the line above)" >&2; exit 2; }
 read -r TAG _ _ <<<"$PIN"
-CAM_PW="${CAM_PW:-newlevel}"
 BOX_PW="${BOX_PW:-newlevel}"
-NDI_PEER="${CAMERA_BOX_NDI_PEER:-10.77.9.61}"
-mapfile -t PEERS < <(NDI_PEER="$NDI_PEER" ndi_bootstrap_peer_list "$BOX")
-[ "${#PEERS[@]}" -gt 0 ] || { echo "ERROR: no cambox peer for the NDI runtime (CAMERA_BOX_NDI_PEER, CAMERA_SET)" >&2; exit 2; }
 
 SSH_OPTS=(-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR
   -o ConnectTimeout="${SSH_TIMEOUT:-10}" -o ServerAliveInterval=10 -o ServerAliveCountMax=6)
@@ -178,7 +172,7 @@ set_header() {
 set_header
 
 if [ "$ACTION" = plan ]; then
-  PROGRAM="$(vdisplay_install_program "$REPO_ROOT" "$CONN" "$SOURCE" "$AUDIO" "$CPUS" "$BW" "$VDISPLAY_PW_REDACTED" "${PEERS[@]}")" \
+  PROGRAM="$(vdisplay_install_program "$REPO_ROOT" "$CONN" "$SOURCE" "$AUDIO" "$CPUS" "$BW")" \
     || { echo "ERROR: the program could not be built (the line above)" >&2; exit 2; }
   RP="/tmp/vdisplay-install.XXXXXX"
   echo "PLAN: $HEADER"
@@ -200,7 +194,7 @@ if [ "$ACTION" = plan ]; then
   else
     echo "  [8] no network check: $BOX is no box of scripts/mediabox-boxes/"
   fi
-  echo "  (sshpass reads the password from SSHPASS=\$BOX_PW, never argv; the cambox peers' password shows as $VDISPLAY_PW_REDACTED)"
+  echo "  (sshpass reads the password from SSHPASS=\$BOX_PW, never argv)"
   echo "PLAN: the program ([3], as root on the box):"
   echo "----- program -----"
   printf '%s\n' "$PROGRAM"
@@ -259,7 +253,7 @@ if [ "$NAMED" = yes ]; then
     || { echo "RESULT: FAILED -- $VDISPLAY_CONFIG of $BOX cannot be read (which source is picked there?); nothing was changed" >&2; exit 1; }
   keep_picked "$LOCAL_TMP/config.json" || exit 1
 fi
-PROGRAM="$(vdisplay_install_program "$REPO_ROOT" "$CONN" "$SOURCE" "$AUDIO" "$CPUS" "$BW" "$CAM_PW" "${PEERS[@]}")" \
+PROGRAM="$(vdisplay_install_program "$REPO_ROOT" "$CONN" "$SOURCE" "$AUDIO" "$CPUS" "$BW")" \
   || { echo "ERROR: the program could not be built (the line above)" >&2; exit 2; }
 echo "== $HEADER =="
 RP="$(printf '%s\n' "$PROGRAM" | box_ssh "$STAGE_CMD")" || { RP=""; echo "RESULT: FAILED -- the program could not be copied to $BOX; nothing was changed" >&2; exit 1; }

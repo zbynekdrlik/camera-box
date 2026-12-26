@@ -275,10 +275,9 @@ class Box:
         for (c, d), h in (default_elds if elds is None else elds).items():
             (self.state / "eld" / f"{c}-{d}").write_text(h)
         if ndi:
-            nd = self.root / "usr" / "lib" / "ndi"
+            nd = self.root / "var" / "lib" / "vdisplay" / "nstack"
             nd.mkdir(parents=True)
-            (nd / "libndi.so.6.3.2").write_text("fake libndi\n")
-            (nd / "libndi.so.6").symlink_to("libndi.so.6.3.2")
+            (nd / "libnstack.so").write_text("fake nstack\n")
         self._put("findmnt", '#!/bin/bash\ncat "$FAKE_STATE/root-options"\n')
         self._put("mount", f"#!{sys.executable}\n{RO_MOUNT}")
         self._put("sync", "#!/bin/bash\nexit 0\n")
