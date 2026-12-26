@@ -9,7 +9,8 @@
 # loopback-only level page (127.0.0.1:8791) in Firefox. It runs as the session app intercom-tray.service
 # (scripts/lib/strih-session-apps.sh: setup-strih step 16d installs, verify-strih grades), like dtray.
 #
-# The binary is the 7th member of the PINNED intercom hub bundle (scripts/intercom-release.pin,
+# The binary is the 7th member of the PINNED intercom hub bundle (scripts/intercom-release.pin; on a strih
+# with vswitcher scripts/intercom-vswitcher-release.pin, issue 1658;
 # scripts/lib/strih-intercom-release.sh): `strih_intercom_release_ensure` proves the tarball against the
 # pin and the release's .sha256 and extracts it to <tree>/intercom-release/<tag>/, and the tray is
 # installed from THAT directory only -- never another build, no fallback. A release record
@@ -33,6 +34,18 @@ INTERCOM_TRAY_MEMBER=intercom-tray
 
 intercom_tray_bin() { printf '%s' "${INTERCOM_TRAY_BIN:-$INTERCOM_TRAY_DEFAULT_BIN}"; }
 intercom_tray_release_file() { printf '%s' "${INTERCOM_TRAY_RELEASE_FILE:-$INTERCOM_TRAY_DEFAULT_RELEASE_FILE}"; }
+
+# _intercom_tray_pin_file ROOT -> the pin the icon follows (issue 1658): on a strih with vswitcher the one of the hub
+# beside vswitcher, else the one beside OBS. The icon only opens the level page of whichever hub runs.
+_intercom_tray_pin_file() {
+  local host=none
+  if [ -n "${STRIH_INTERCOM_PIN_FILE:-}" ]; then printf '%s' "$STRIH_INTERCOM_PIN_FILE"; return 0; fi
+  if declare -F strih_box_fact >/dev/null; then host="$(strih_box_fact STRIH_VSWITCHER_HOST 2>/dev/null || true)"; fi
+  case "$host" in
+    '' | none) printf '%s' "${1%/}/scripts/intercom-release.pin" ;;
+    *) printf '%s' "${1%/}/scripts/intercom-vswitcher-release.pin" ;;
+  esac
+}
 
 # _intercom_tray_record TAG SHA -> the release record `<tag> <sha>` (0644, temp + rename) unless it already
 # holds it. rc 1 + a stderr line.
@@ -59,7 +72,9 @@ _intercom_tray_record() {
 #   * else installed 0755 as `<bin>.new.<pid>` and renamed over the name (a running tray keeps its inode);
 #   * any failure: rc 1 + a stderr line, nothing installed (an installed tray is left as it is).
 intercom_tray_install() {
-  local root="${1:?tree required}" dir tag src want cur bin
+  local root="${1:?tree required}" dir tag src want cur bin pin
+  pin="$(_intercom_tray_pin_file "$root")"
+  local STRIH_INTERCOM_PIN_FILE="$pin" # what the bundle's functions below read
   dir="$(strih_intercom_release_ensure "$root")" || { echo "intercom-tray: the pinned intercom bundle is not available (above)" >&2; return 1; }
   tag="$(strih_intercom_pin_tag "$root")" || return 1
   src="${dir}/${INTERCOM_TRAY_MEMBER}"
@@ -91,7 +106,9 @@ intercom_tray_install() {
 # recorded sha256, or the pinned bundle in ROOT holds another member than the record), `ok`. A tree with no
 # extracted bundle is graded by the record alone (verify on a box set up from a staged tree keeps it).
 intercom_tray_state() {
-  local root="${1:?tree required}" bin rec rt rs tag have dir member
+  local root="${1:?tree required}" bin rec rt rs tag have dir member pin
+  pin="$(_intercom_tray_pin_file "$root")"
+  local STRIH_INTERCOM_PIN_FILE="$pin" # what the bundle's functions below read
   bin="$(intercom_tray_bin)"
   [ -x "$bin" ] || { printf 'absent'; return 1; }
   tag="$(strih_intercom_pin_tag "$root" 2>/dev/null)" || { printf 'stale:pin-unreadable'; return 1; }
