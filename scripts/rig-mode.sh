@@ -1794,6 +1794,8 @@ event_mode_assert() {
   # --- issue 1565: room for the next service's recording, from the same server ---------------------
   local space_json
   space_json="$(event_recording_space_json strih "$STRIH_IP" stream "$STREAM_IP")" || space_json="{}"
+  # issue 1676: the :8899 page asks the strih's OBS for the directory; where vswitcher cuts that OBS is off.
+  [ -z "$vsw_json" ] || space_json="$(jq -n -c --argjson j "$space_json" --argjson v "$vsw_json" '$j + {strih: $v.free_bytes}')"
   echo "    [recording-space] $space_json"
 
   # --- assemble the facts JSON + decide -------------------------------------------------------

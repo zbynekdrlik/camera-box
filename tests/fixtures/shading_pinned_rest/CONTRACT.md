@@ -647,37 +647,38 @@ UseDomains=no
   no `tls` key (the pre-0.2.18 shape byte for byte). With it, the service ALSO serves the same
   router (panel, `/api/*`, `/ws`) over TLS on `port` (default 443) on the `bind` address, while
   `bind` (`:8770`) keeps serving plain HTTP. The certificate is Let's Encrypt's, got by DNS-01
-  through the Cloudflare DNS API and renewed in the service (30 days before its end, hot-swapped,
-  no restart). Keys:
+  through the Cloudflare DNS API and renewed in the service (30 days before its end, no
+  restart). Since 1.2.1 the shared part `wstack-https` does that. Keys:
   ```toml
   [tls]
   name = "shading.newlevel.media"      # required: the certificate's one DNS name
   token_file = "/etc/bkshading/cloudflare-token"  # required: Zone > DNS > Edit on the zone
   # port = 443                         # the HTTPS port
-  # data_dir = "/var/lib/bkshading"    # tls/cert.pem, tls/key.pem, acme_account.json
-  # email = "ops@example.org"          # the ACME account's contact (optional)
-  # acme_directory = "https://acme-v02.api.letsencrypt.org/directory"
-  # propagation_s = 20                 # wait for the TXT record (max 600)
+  # data_dir = "/var/lib/bkshading"    # the certificate and the ACME account, in `tls/`
   ```
-  Unknown keys in `[tls]` are refused, as are a name without a dot, `port = 0`, a plain-http
-  `acme_directory` off loopback and `propagation_s` over 600 (`--check-config` reports them).
+  Unknown keys in `[tls]` are refused, as are a name that nobody can own and `port = 0`
+  (`--check-config` reports them). **Changed in 1.2.1 (shading#120):** the keys `email`,
+  `acme_directory` and `propagation_s` are gone and therefore refused. A certificate that an older
+  release left as `tls/cert.pem` + `tls/key.pem` is taken over at the first start into
+  `tls/certificate.sealed` (mode 600), and the two files are removed.
   - **camera-box must provide:** the unit's `AmbientCapabilities=CAP_NET_BIND_SERVICE` (port 443
     as a non-root user); `data_dir` existing and writable by the service's user (the service
     creates `tls/` inside; the key and the account are written mode 600); the token file owned by
-    the service's user with mode **600** — any other mode, a missing file or a file that holds no
-    token is refused (no ACME attempt, retried every 5 min, the reason in `tls.lastError`).
+    the service's user with mode **600**. A missing file or one that holds no token means no ACME attempt (looked
+    again every 5 min); with any other mode it is not read until the service is restarted. The
+    reason is in `tls.lastError` once a new certificate is due.
   - The mode checks (token 600, key and account written 600) apply on Unix only. On Windows the
     token file is not mode-checked and the default `data_dir` does not exist: set `data_dir` and
     protect both with the folder's ACL (the strih boxes run Linux).
   - A taken or forbidden port costs HTTPS only (retried every 30 s, `tls.lastError` names it);
-    plain HTTP is never affected. Without a usable stored certificate HTTPS starts with the first
-    one the ACME client gets (`tls.serving` false, `tls.lastError` null meanwhile: starting).
+    plain HTTP is never affected. While there is no certificate the port refuses every handshake
+    (`tls.serving` false).
 - **`Aggregate.tls` (v0.2.18, shading#41, additive, `GET /api/cameras` and `/ws`).** Present only
-  with `[tls]`: `{"name", "serving", "notAfter", "lastAttempt", "lastError"}` — the name, whether
-  the HTTPS listener serves a certificate now, its end (Unix seconds, `null` before one), the ACME
-  client's last attempt (Unix seconds, `null` before any) and the reason HTTPS is not right (a
-  taken port first, then the ACME client's failure, then an unusable stored certificate; `null`
-  when all is well). The panel shows it as one Slovak line in the top bar.
+  with `[tls]`: `{"name", "serving", "notAfter", "lastError"}` — the name, whether the HTTPS
+  listener serves a certificate now, its end (Unix seconds, `null` before one) and the reason HTTPS
+  is not right (a taken port first, then why there is no certificate or no newer one; `null` when
+  all is well). `lastAttempt` is gone since 1.2.1. The panel shows it as one Slovak line in the top
+  bar.
 - **`Aggregate.view` (shading#82, additive, `GET /api/cameras` and `/ws`).** Present only with
   `[vswitcher]`: `{"secureUrl"}` — the address of the page `/view` at the `[tls]` name, `null` without
   `[tls]`. The panel shows the key that opens the page only when it is there.
@@ -1014,8 +1015,9 @@ UseDomains=no
   - A refusal is 200 `{"error": <word>}` with the grader's words. A write appears in the grader's log as
     `event: "matched"` (new) or `undone`.
   - A match is an offset the grader puts under every look of that camera.
-  - During a reading (at most 15 s) the NDI receiver of that camera runs at full bandwidth instead of the
-    proxy, and it runs without a viewer as well.
+  - A reading (at most 15 s) needs no viewer. It is taken in vswitcher's picture where a camera's preview
+    comes from there (since v1.1.0, shading#116). Else the NDI receiver of that camera runs at full
+    bandwidth for it instead of the proxy.
   - The NEW file `bkshading-chart.json` lives beside `bkshading-presets.json` by the same rule (`--chart-file`
     moves it). For camera-box: one more file in the strih unit's state directory, nothing to provision.
 - **Recording on the cameras' cards (since v0.2.48, shading#87, additive).** Every existing route keeps its
@@ -1064,6 +1066,11 @@ UseDomains=no
   service tries again each second. `GET /api/view/ws` (WebSocket, binary), `GET /api/view/layout`
   (WebSocket, JSON) and `POST /api/view/command` are between the page and the service of one release,
   not an interface for others.
+  - **A narrow line (since v1.2.0, shading#118).** The page says for each picture that it has come (`S` and
+    the picture's number, `u64` little endian; number 0 once at the start). When the answers come late, the
+    service leaves pictures out and gives that viewer a smaller stream of 24, 16, 10 or 6 Mbit/s, and
+    tries the larger one again later. Other viewers keep theirs. A client that does not answer gets the
+    whole stream, however late.
   - The page also changes the layout of that picture. For it the service is a client of vswitcher's API
     (`<address>/api/v1/ws`, client name `shading`), connected only while a page is open and the service
     is on. It passes on only the commands `divide`, `field` and `false-color` for the view `shading`,
@@ -1077,11 +1084,17 @@ UseDomains=no
     delivers, says `previews` and `sources` of vswitcher's state; the camera's id there is the first
     word of its `ndi_preview` in small letters (`CAM5 (usb)` = `cam5`). Over NDI, as without the table,
     comes a camera that is not in that picture, and every camera while there is none: no program, no
-    share (OBS cuts), an older vswitcher. Also over NDI, for its few seconds, the camera
-    of a chart reading, which needs the full size. It changes over by itself in both directions. A camera that
+    share (OBS cuts), an older vswitcher. It changes over by itself in both directions. Until v1.0.1 the
+    camera of a chart reading came over NDI as well, for its few seconds. A camera that
     vswitcher calls `lost` or `off` has no preview (`previewLive` false). For it the service is
     connected to vswitcher and to the socket while somebody watches a preview or a camera is on
     `auto`, and lets go 5 s after.
+  - **Cameras without NDI (since v1.1.0, shading#116, additive).** `ndi = false` in `[preview]` (default
+    `true`) says that the cameras of this venue send no NDI. The service then never looks for it: a
+    camera comes from vswitcher's picture or has no preview, and the panel says that only vswitcher
+    gives previews instead of waiting for the camera. `ndi_preview` stays in the config, it names the
+    camera. Accepted only with `[vswitcher]`. The panel learns it from `Aggregate.view.onlyPreviews`
+    (`true`, absent otherwise).
 
 ## Picture program (`bkshading-picture`, shading#82, optional, additive)
 
@@ -1100,6 +1113,10 @@ without `[vswitcher]`, everything is as before; it needs installing only on a st
 - **The previews' picture (since v0.2.59, shading#109):** the same process gives the share
   `vswitcher/previews` raw, one picture for each question, on `/run/bkshading-picture/previews.sock`.
   Nothing more has to be installed or allowed for it.
+- **The small stream (since v1.2.0, shading#118):** the same process encodes the shading picture a second
+  time, with at most 24 Mbit/s, on `picture-small.sock` beside `--socket`, only while a viewer's line does
+  not carry the whole stream. Install program and service together: a service from v1.2.0 with an older
+  program has nothing for such a viewer. Nothing else has to be installed or allowed for it.
 - **camera-box must provide:**
   - the system user and group `bkshading-picture`, which the unit runs as;
   - the **service's** user in the group `bkshading-picture`: the socket

@@ -51,7 +51,7 @@
 #   (e) genlock.conf drop-in present, CAMERA_BOX_GENLOCK_FPS matches camera-set.sh's per-cam value
 #   (f) cpu-affinity.conf drop-in present (CPUAffinity=<isolated core>)
 #   (g) /usr/lib/ndi/libndi.so.6 is a root-owned symlink chain to a root-owned regular file
-#   (h) avahi mDNS NDI discovery sees this box's NDI source (avahi-browse -tp _ndi._tcp)
+#   (h) avahi mDNS NDI discovery sees this box's NDI source (avahi-browse -tp _ndi._tcp); none when ndi.output is off
 #   (i) capture chroma metric reports "colour", not "grayscale" (#299 regression signal)
 #   (j) root filesystem mounted read-only (#547 -- ro appliance)
 #   (k) exactly ONE installed kernel, equal to the running one (#547; optional KERNEL_PIN match)
@@ -678,6 +678,19 @@ avahi_ndi_discoverable() {
   [ -n "$matches" ] || return 1
   [ -z "$want" ] && return 0
   grep -qF "$want" <<<"$matches"
+}
+
+# ndi_source_verdict STATUS TEXT NAME -> issue 1599: `off` / `still-there` for a camera whose own status
+# (vcapture's /api/status) says `ndi_output: false`, `seen` / `missing` for every other one, also when
+# the status says nothing (vcapture before 2.1.0).
+ndi_source_verdict() {
+  local seen=no
+  avahi_ndi_discoverable "$2" "$3" && seen=yes
+  if grep -qE '"ndi_output"[[:space:]]*:[[:space:]]*false' <<<"$1"; then
+    [ "$seen" = no ] && echo off || echo still-there
+  else
+    [ "$seen" = yes ] && echo seen || echo missing
+  fi
 }
 
 # --- (j)-(o) fleet-uniformity invariants (#547) -------------------------------------------------
@@ -1449,11 +1462,13 @@ fi
 # (h) avahi mDNS NDI discovery -----------------------------------------------------------------
 rc=0
 AVAHI_OUT="$(ssh_box "avahi-browse -tp _ndi._tcp 2>/dev/null")" || rc=$?
-if avahi_ndi_discoverable "$AVAHI_OUT" "$NAME_UPPER"; then
-  ok "avahi mDNS sees this box's NDI source ($NAME_UPPER)"
-else
-  fail "avahi-browse did not see an NDI source for $NAME_UPPER (ssh rc=$rc)"
-fi
+NDI_STATUS="$(ssh_box "curl -fsS --max-time 5 http://127.0.0.1:8896/api/status 2>/dev/null")" || NDI_STATUS=""
+case "$(ndi_source_verdict "$NDI_STATUS" "$AVAHI_OUT" "$NAME_UPPER")" in
+  seen) ok "avahi mDNS sees this box's NDI source ($NAME_UPPER)" ;;
+  off) ok "the NDI output is switched off (ndi.output) and avahi shows no NDI source of $NAME_UPPER" ;;
+  still-there) fail "the NDI output is switched off (ndi.output), but avahi still shows an NDI source of $NAME_UPPER" ;;
+  *) fail "avahi-browse did not see an NDI source for $NAME_UPPER (ssh rc=$rc)" ;;
+esac
 
 # (j) root filesystem mounted read-only (#547 -- ro appliance) -----------------------------------
 rc=0

@@ -293,9 +293,11 @@ def test_start_runs_every_generator_and_stop_ends_them(tmp_path):
     assert not (cam / "ndi-recv-probe").exists() and not (out / "e2e-load.state").exists()
 
 
+# The stop signals the whole group, and `timeout` hands its own signal on: the program gets TERM twice. The second one
+# must not start the rows again (main run 51813029234: phone=1 twice).
 FAKE_PHONE = r"""#!/usr/bin/env bash
 echo "$*" > "$PHONE_ARGS"
-trap 'for k in 1 2 3; do echo "phone=$k pictures=90 skipped=0 reconnects=0"; done; exit 0' TERM
+trap 'trap "" TERM; for k in 1 2 3; do echo "phone=$k pictures=90 skipped=0 reconnects=0"; done; exit 0' TERM
 while true; do sleep 0.2; done
 """
 

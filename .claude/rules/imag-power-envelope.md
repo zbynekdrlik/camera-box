@@ -37,8 +37,8 @@ thermald is **PURGED, not masked** (`apt-get purge -y thermald`) — same applia
 sole-timesync-authority gate enforces (a competing policy engine gets purged; masking leaves its
 opaque DPTF/GDDV surface to resurface across package upgrades). PROCHOT stays as the hardware
 backstop. The envelope is pinned at boot (`imag-power-envelope.service`, root oneshot mirroring
-`imag-igpu-maxperf.service`) and supervised at runtime (`imag-power-envelope-guard.timer`, root
-~45 s). Alerting is **dev1-side** (`imag-power-envelope-alert-watchdog`, same topology as
+`imag-igpu-maxperf.service`) and supervised at runtime (`imag-power-envelope-guard.service`, root, stays
+running and looks every ~45 s with bash alone; its timer only starts it again, issue 1689). Alerting is **dev1-side** (`imag-power-envelope-alert-watchdog`, same topology as
 `imag-obs-alert-watchdog` #882 — imag-nb has no airuleset checkout / Discord creds).
 
 ## Identity-based selection is mandatory (the presenter-drm cardN hazard, applied to RAPL/sysfs)

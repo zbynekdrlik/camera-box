@@ -735,6 +735,8 @@ strih_session_app_pass_row() {
   line="${line%%$'\n'*}"
   if [ "$rc" = 0 ]; then
     printf 'OK|(%s-pass) %s\n' "$item" "$line"
+  elif [ "${CUTTER:-obs}" = vswitcher ] && [[ "$line" == *"NOT connected to obs-websocket"* ]]; then
+    printf 'NOTE|(%s-pass) %s: vswitcher cuts, OBS is switched off (issue 1676)\n' "$item" "$line"
   else
     printf 'FAIL|(%s-pass) %s -- read journalctl --user -u %s\n' "$item" "${line:-no verdict from ${script}}" "$run"
   fi

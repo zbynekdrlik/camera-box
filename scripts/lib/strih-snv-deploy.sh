@@ -289,7 +289,14 @@ strih_lx_session_units() {
 # strih_lx_remote_jxs_state_cmd>` (issue 1485, issue 1387, issue 1425).
 strih_lx_remote_readback_cmd() {
   # shellcheck disable=SC2016  # expanded on the box, not here
-  printf 'export XDG_RUNTIME_DIR=/run/user/$(id -u); L=$(ls -t "$HOME"/.config/obs-studio/logs/*.txt 2>/dev/null | head -n 1); t=0; M=%s; if [ -n "$L" ] && [ -f "$M" ] && [ "$L" -nt "$M" ] && LC_ALL=C grep -a -q "render tick ENABLED" "$L"; then t=1; fi; %s printf "installed=%%s obs_tag=%%s active=%%s pid=%%s restarts=%%s lib=%%s tick=%%s hub=%%s abuf=%%s jxs=%%s\\n" "$(tr -d "[:space:]" 2>/dev/null < /opt/obs-genlock/GENLOCK_BUILD_SHA.txt)" "$(sed -n "s/^tag=//p" /opt/obs-genlock/OBS_RELEASE.txt 2>/dev/null | head -n 1)" "$(systemctl --user is-active strih-obs.service 2>/dev/null)" "$(systemctl --user show -p MainPID --value strih-obs.service 2>/dev/null)" "$(systemctl --user show -p NRestarts --value strih-obs.service 2>/dev/null)" "$(sha256sum /usr/lib/x86_64-linux-gnu/libobs.so.30 2>/dev/null | cut -d" " -f1)" "$t" "$(curl -fsS --max-time 3 http://127.0.0.1:8790/api/version 2>/dev/null | python3 -c "import json,sys; print(json.load(sys.stdin)[sys.argv[1]])" version 2>/dev/null)" "$A" "$J"\n' "'$1/obs-start.marker'" "$(strih_lx_remote_jxs_state_cmd) $(strih_lx_remote_abuf_state_cmd)"
+  printf 'export XDG_RUNTIME_DIR=/run/user/$(id -u); L=$(ls -t "$HOME"/.config/obs-studio/logs/*.txt 2>/dev/null | head -n 1); t=0; M=%s; if [ -n "$L" ] && [ -f "$M" ] && [ "$L" -nt "$M" ] && LC_ALL=C grep -a -q "render tick ENABLED" "$L"; then t=1; fi; %s printf "installed=%%s obs_tag=%%s active=%%s pid=%%s restarts=%%s lib=%%s tick=%%s hub=%%s abuf=%%s cutter=%%s vs=%%s jxs=%%s\\n" "$(tr -d "[:space:]" 2>/dev/null < /opt/obs-genlock/GENLOCK_BUILD_SHA.txt)" "$(sed -n "s/^tag=//p" /opt/obs-genlock/OBS_RELEASE.txt 2>/dev/null | head -n 1)" "$(systemctl --user is-active strih-obs.service 2>/dev/null)" "$(systemctl --user show -p MainPID --value strih-obs.service 2>/dev/null)" "$(systemctl --user show -p NRestarts --value strih-obs.service 2>/dev/null)" "$(sha256sum /usr/lib/x86_64-linux-gnu/libobs.so.30 2>/dev/null | cut -d" " -f1)" "$t" "$(curl -fsS --max-time 3 http://127.0.0.1:8790/api/version 2>/dev/null | python3 -c "import json,sys; print(json.load(sys.stdin)[sys.argv[1]])" version 2>/dev/null)" "$A" "$W" "$V" "$J"\n' "'$1/obs-start.marker'" "$(strih_lx_remote_jxs_state_cmd) $(strih_lx_remote_abuf_state_cmd) $(strih_lx_remote_cutter_cmd)"
+}
+
+# strih_lx_remote_cutter_cmd -> the box text that sets W = the program strih-cutter chose (vswitcher | obs) and V =
+# vswitcher's own `state:health`, empty when it does not answer (issue 1676).
+strih_lx_remote_cutter_cmd() {
+  # shellcheck disable=SC2016  # expanded on the box, not here
+  printf '%s' 'W=obs; V=; if [ -L "$HOME/.config/systemd/user/default.target.wants/vswitcher.target" ]; then W=vswitcher; V="$(curl -fsS --max-time 3 http://127.0.0.1:8780/api/status 2>/dev/null | python3 -c "import json,sys; d=json.load(sys.stdin); print(d[sys.argv[1]]+chr(58)+d[sys.argv[2]])" state health 2>/dev/null || true)"; fi;'
 }
 
 # strih_lx_remote_jxs_state_cmd -> the on-box bash (one line, `;`-terminated) that sets J for the read-back,
@@ -418,6 +425,23 @@ strih_lx_deploy_verdict() {
   if [ "$#" -ge 14 ]; then
     strih_lx_abuf_verdict "${13}" "${14}" || bad=1
   fi
+  [ "$bad" = 0 ] && { echo "OK"; return 0; }
+  return 1
+}
+
+# strih_lx_deploy_verdict_vswitcher WANT INSTALLED BS_SHA WANT_LIB LIB WANT_TAG TAG ACTIVE VS WANT_HUB HUB -> the same
+# for a strih where vswitcher cuts (issue 1676): the build lies there as the way back, OBS is off, vswitcher is on and
+# well, and the hub is the one of scripts/intercom-vswitcher-release.pin. Fail-closed like the other.
+strih_lx_deploy_verdict_vswitcher() {
+  local want="${1:-}" bad=0
+  if [ -z "$want" ]; then echo "FAIL: no canonical SHA to compare against"; return 1; fi
+  [ "${2:-}" = "$want" ] || { echo "FAIL: /opt/obs-genlock/GENLOCK_BUILD_SHA.txt=${2:-<unreadable>} != canonical ${want}"; bad=1; }
+  [ "${3:-}" = "$want" ] || { echo "FAIL: :8899 genlock_build_sha=${3:-<unreadable>} != canonical ${want}"; bad=1; }
+  [ -n "${4:-}" ] && [ "${5:-}" = "$4" ] || { echo "FAIL: installed libobs.so.30 sha256=${5:-<unreadable>} != the bundle manifest's ${4:-<none>}"; bad=1; }
+  [ -z "${6:-}" ] || [ "${7:-}" = "$6" ] || { echo "FAIL: /opt/obs-genlock/OBS_RELEASE.txt tag=${7:-<unreadable>} != the pinned obs release $6"; bad=1; }
+  [ "${8:-}" = inactive ] || { echo "FAIL: vswitcher cuts, but strih-obs.service is ${8:-<unreadable>}, not inactive"; bad=1; }
+  [ "${9:-}" = on:ok ] || { echo "FAIL: vswitcher cuts and says ${9:-nothing}, not on:ok (http://127.0.0.1:8780/api/status)"; bad=1; }
+  [ -n "${10:-}" ] && [ "${11:-}" = "${10}" ] || { echo "FAIL: the running intercom hub /api/version=${11:-<unreadable>} != ${10:-<no intercom-vswitcher-release.pin>}"; bad=1; }
   [ "$bad" = 0 ] && { echo "OK"; return 0; }
   return 1
 }
@@ -920,7 +944,7 @@ strih_lx_apply_all() {
 _strih_lx_verify() {
   local sha="$1" vpolls="${STRIH_LX_VERIFY_POLLS:-24}" vsecs="${STRIH_LX_VERIFY_POLL_SECS:-10}"
   local settle="${STRIH_LX_VERIFY_SETTLE_SECS:-90}"
-  local i=0 have_first=0 first_pid="" first_r="" first_t=0 line pid restarts bs verdict="FAIL: no read-back" url
+  local i=0 have_first=0 first_pid="" first_r="" first_t=0 line pid restarts bs verdict="FAIL: no read-back" url vhub
   local -a ab=()
   # issue 1425: graded only when the staged tree declares the fact (a historical build before it does not).
   [ -n "${STRIH_LX_PREP_ABUF:-}" ] || echo "NOTE: [${STRIH_LX_BOX} verify] the staged tree declares no STRIH_AUDIO_BUFFERING_MS (a build before issue 1425) -- the started OBS's audio buffering is not graded"
@@ -931,6 +955,14 @@ _strih_lx_verify() {
     line="$(_strih_lx_ssh "$(strih_lx_remote_readback_cmd "$STRIH_LX_PREP_STAGE")" 2>/dev/null)" || line=""
     pid="$(_strih_lx_field pid "$line")"; restarts="$(_strih_lx_field restarts "$line")"
     bs="$(curl -s -m 8 "$url" 2>/dev/null | jq -r '.genlock_build_sha // empty' 2>/dev/null)" || bs=""
+    if [ "$(_strih_lx_field cutter "$line")" = vswitcher ]; then
+      vhub="$(sed -n 's/^INTERCOM_RELEASE_TAG=v//p' "$STRIH_LX_PREP_WORK/repo/scripts/intercom-vswitcher-release.pin" 2>/dev/null)" || vhub=""
+      if verdict="$(strih_lx_deploy_verdict_vswitcher "$sha" "$(_strih_lx_field installed "$line")" "$bs" "$STRIH_LX_PREP_LIBSHA" "$(_strih_lx_field lib "$line")" "${STRIH_LX_PREP_TAG:-}" "$(_strih_lx_field obs_tag "$line")" "$(_strih_lx_field active "$line")" "$(_strih_lx_field vs "$line")" "$vhub" "$(_strih_lx_field hub "$line")")"; then
+        echo "# ${STRIH_LX_BOX}: VERIFIED -- marker + libobs bytes = $sha (obs ${STRIH_LX_PREP_TAG:-?}), switched off: vswitcher cuts, intercom hub $vhub running"
+        return 0
+      fi
+      continue
+    fi
     if [ -n "${STRIH_LX_PREP_ABUF:-}" ]; then ab=("$STRIH_LX_PREP_ABUF" "$(_strih_lx_field abuf "$line")"); else ab=(); fi
     if ! verdict="$(strih_lx_deploy_verdict "$sha" "$(_strih_lx_field installed "$line")" "$(_strih_lx_field active "$line")" "$bs" "$STRIH_LX_PREP_LIBSHA" "$(_strih_lx_field lib "$line")" "$(_strih_lx_field tick "$line")" "${STRIH_LX_PREP_TAG:-}" "$(_strih_lx_field obs_tag "$line")" "${STRIH_LX_PREP_HUB:-}" "$(_strih_lx_field hub "$line")" "$(_strih_lx_field jxs "$line")" "${ab[@]}")"; then
       have_first=0; continue

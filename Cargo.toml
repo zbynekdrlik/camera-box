@@ -21,7 +21,7 @@ resolver = "2"
 members = ["crates/mediabox-status"]
 
 [workspace.package]
-version = "2.1.1"
+version = "2.1.3"
 
 [dev-dependencies]
 # The deployed capture program's source (library `camera_box`), for the tests that hold a script or a
@@ -29,13 +29,13 @@ version = "2.1.1"
 # tests/python/vstack_src.py). The tag must equal scripts/capture-release.pin
 # (tests/vstack_pin_1487.rs). `probe` adds the burn and recording modules (pure Rust).
 # the package is `vcapture` since vstack v1.9.7 (vstack issue 72); its library keeps the name `camera_box`
-vcapture = { git = "https://github.com/zbynekdrlik/vstack", tag = "v2.0.4", features = ["probe"] }
+vcapture = { git = "https://github.com/zbynekdrlik/vstack", tag = "v2.1.0", features = ["probe"] }
 # The pinned intercom release's source (scripts/intercom-release.pin, tests/intercom_pin_1487.rs).
 intercom-vban = { git = "https://github.com/zbynekdrlik/intercom", tag = "v1.9.77" }
 # The pinned OBS release's source (scripts/obs-release.pin): this puts its whole tag on disk, so the tests
 # that hold a script or the capture program equal to an OBS source read the OBS the rig runs
 # (tests/support/obs_src.rs, tests/python/obs_src.py, issue 1599).
-obs-rig = { git = "https://github.com/zbynekdrlik/obs", tag = "v1.0.0" }
+obs-rig = { git = "https://github.com/zbynekdrlik/obs", tag = "v1.0.3" }
 # The frames of the measurement-clip decode test (the decoder takes this crate's `GrayImage`).
 image = { version = "0.25", default-features = false, features = ["png"] }
 serde_json = "1"

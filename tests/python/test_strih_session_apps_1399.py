@@ -467,6 +467,16 @@ def test_grade_rows_catch_a_stale_or_disconnected_keeper(tmp_path):
     assert kpass.startswith("FAIL|(browser-keeper-pass) state file") and "unreadable" in kpass
 
 
+def test_the_keeper_without_obs_is_a_note_where_vswitcher_cuts_1676(tmp_path, monkeypatch):
+    home, bindir = F.installed_home(tmp_path)
+    monkeypatch.setenv("CUTTER", "vswitcher")
+    for run, state, want in (("r1", dict(connected=False), "NOTE"), ("r2", dict(age=600), "FAIL")):
+        F.watch_state(tmp_path / run)
+        F.keeper_state(tmp_path / run, **state)
+        rows = _grade(tmp_path, home, bindir, tmp_path / run, wmctrl=WIN)
+        assert F.row(rows, "browser-keeper-pass").startswith(want + "|(browser-keeper-pass)"), rows
+
+
 def test_grade_rows_name_a_missing_wmctrl(tmp_path):
     home, bindir = F.installed_home(tmp_path)
     F.all_states(tmp_path / "run")
