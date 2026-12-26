@@ -22,6 +22,7 @@ import tarfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import pytest  # noqa: E402
 import strih_session_apps_fakes_1399 as F  # noqa: E402
 
 REPO = F.REPO
@@ -362,3 +363,30 @@ def test_grade_row_fails_a_process_that_runs_another_binary(tmp_path):
 def test_grade_row_fails_an_inactive_tray(tmp_path):
     rows = _grade(tmp_path, active="failed")
     assert F.row(rows, "intercom-tray").startswith("FAIL|(intercom-tray) %s: not-active:failed" % UNIT)
+
+
+# --- issue 1658: beside vswitcher the icon comes with the hub of vswitcher ------------------------------
+
+def _pin_the_icon_follows(tmp_path, host):
+    root = _tree(tmp_path)
+    (root / "scripts").mkdir()
+    for name, tag in (("intercom-release.pin", "v1.0.1"), ("intercom-vswitcher-release.pin", "v2.0.2")):
+        (root / "scripts" / name).write_text("INTERCOM_RELEASE_TAG=%s\nINTERCOM_RELEASE_SHA256=%s\n" % (tag, "0" * 64))
+    b, rec = F.itray_bin(tmp_path), F.itray_record(tmp_path)
+    for f, body in ((b, "x"), (rec, "v0.0.1 %s\n" % ("0" * 64))):
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text(body)
+    b.chmod(0o755)
+    r = _tray('unset STRIH_INTERCOM_PIN_FILE; %s intercom_tray_state "%s" || true'
+              % ("strih_box_fact() { echo %s; };" % host if host else "", root),
+              env={"INTERCOM_TRAY_BIN": str(b), "INTERCOM_TRAY_RELEASE_FILE": str(rec)})
+    return r.stdout.strip()
+
+
+def test_beside_vswitcher_the_icon_is_the_one_of_its_hub(tmp_path):
+    assert _pin_the_icon_follows(tmp_path, "vswitcher.example") == "stale:installed-v0.0.1-pin-v2.0.2"
+
+
+@pytest.mark.parametrize("host", ["none", ""])
+def test_without_vswitcher_the_icon_is_the_one_of_the_hub_beside_obs(tmp_path, host):
+    assert _pin_the_icon_follows(tmp_path, host) == "stale:installed-v0.0.1-pin-v1.0.1"
