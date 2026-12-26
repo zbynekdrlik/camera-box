@@ -2,11 +2,13 @@
 import json
 import os
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
 
 REPO = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(REPO / "scripts"))
 
 
 def run(tmp_path, body, role="stream", maps=""):
@@ -107,3 +109,19 @@ def test_verify_only_notes_a_stream_box_without_the_file(tmp_path):
 def test_setup_and_verify_call_it():
     assert "obs_box_nstack_install " in (REPO / "scripts/setup-strih.sh").read_text()
     assert "obs_box_nstack_verify_row " in (REPO / "scripts/verify-strih.sh").read_text()
+
+
+@pytest.mark.parametrize("ndi,kept", (
+    ({"networks": {"ips": "192.0.2.22"}, "adapters": {"allowed": ["192.0.2.24"]}}, {"adapters": {"allowed": ["192.0.2.24"]}}),
+    ({"networks": {"ips": "192.0.2.22"}}, None), (None, None)))
+def test_the_sound_guard_keeps_the_one_network_and_no_address_of_a_sender(tmp_path, monkeypatch, ndi, kept):
+    """It finds sources by mDNS alone (issue 1404), but on the network that NDI may use here."""
+    import program_audio_sampler as sampler
+    if ndi:
+        ndi_config(tmp_path).parent.mkdir(parents=True)
+        ndi_config(tmp_path).write_text(json.dumps({"ndi": ndi}))
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    monkeypatch.setattr(sampler.tempfile, "mkdtemp", lambda prefix: str(tmp_path / "own"))
+    (tmp_path / "own").mkdir()
+    own = Path(sampler.private_ndi_config_dir()) / "ndi-config.v1.json"
+    assert (json.loads(own.read_text()) if own.exists() else None) == (kept and {"ndi": kept})
