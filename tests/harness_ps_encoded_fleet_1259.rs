@@ -5,7 +5,6 @@
 //! pipes leak to cmd.exe -> the read returns non-tail noise -> a blind/empty result. #1258 fixed
 //! ONLY `mv_reverify_probe_raw`; this proves the SHELL sites now emit `-EncodedCommand`:
 //!   * the shared helper `scripts/lib/ps-encoded.sh::ps_encoded_command` (base64 UTF-16LE, round-trip);
-//!   * `scripts/asio-starve-alert-watchdog.sh` `fetch_box_log`;
 //!   * `scripts/frozen-input-alert-watchdog.sh` `probe_received`;
 //!   * `scripts/mv-fps-alert-watchdog.sh` `probe_mv_log` (win branch);
 //!   * `scripts/lib/mv-fps-preflight.sh` `mv_fps_preflight_read_cmd` (win branch, LIVE `[4d1/8]`).
@@ -193,16 +192,6 @@ fn ps_clamp_numeric_guards_the_tail_count_1259() {
             "ps_clamp_numeric '{val}' {def} must clamp to {want}"
         );
     }
-}
-
-#[test]
-fn asio_starve_fetch_box_log_uses_encoded_command_1259() {
-    let inv = ssh_invocation(
-        "scripts/asio-starve-alert-watchdog.sh",
-        "fetch_box_log 10.0.0.1",
-    );
-    assert_encoded_not_naive(&inv, "asio-starve fetch_box_log");
-    assert_simple_tail_payload(&decode_encoded_payload(&inv), "asio-starve fetch_box_log");
 }
 
 #[test]

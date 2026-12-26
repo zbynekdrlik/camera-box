@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # airuleset:script-ok source-only lib (defines pure functions only, no top-level statements) --
-# matches the sibling scripts/lib/*.sh convention (asio-starve-health.sh, frozen-input-health.sh,
+# matches the sibling scripts/lib/*.sh convention (frozen-input-health.sh,
 # optical-preflight.sh) of deliberately NOT setting `set -euo pipefail` here: sourcing this file
 # runs it in the CALLER's shell, so strict mode here would leak into whichever caller sources it.
 # The caller (scripts/cg-chain-verify.sh) sets its own strict mode.
@@ -269,7 +269,7 @@ cg_chain_verdict() {
 
 # cg_chain_parse_asrc_ppm <source> -- stdin: OBS-log text; stdout: the NEWEST `estimated=<X>ppm`
 #   value (float, sign preserved) for `asrc: source '<source>'`, or EMPTY if that source has no
-#   asrc line. Mirrors the asio-starve-health.sh read convention (LC_ALL=C grep -aF ... | tail -1);
+#   asrc line. Read as (LC_ALL=C grep -aF ... | tail -1);
 #   the trailing quote in the match anchors the exact name ('mbc' never matches 'mbc2'). Always
 #   exits 0.
 cg_chain_parse_asrc_ppm() {

@@ -129,7 +129,6 @@ STRIH_ROLE = {"FROZEN_INPUT_RECEIVER": f"strih|{STRIH}", "FROZEN_INPUT_ENUMERATE
 READERS = {
     "frozen-input stream": (FROZEN, STREAM_ROLE),
     "frozen-input strih": (FROZEN, STRIH_ROLE),
-    "obs-session": ("obs-session-watchdog.sh", {}),
     "fleet-parity": ("fleet-parity-alert-watchdog.sh", {}),
 }
 
@@ -188,15 +187,6 @@ def test_a_blind_frozen_input_tap_still_warns(rig):
     for _ in range(2):
         rig.run(FROZEN, FROZEN_INPUT_TAP_BROKEN_THRESHOLD="2", **STREAM_ROLE)
     assert any("frozen-input-tap-stream-IN" in p for p in rig.pages())
-
-
-def test_the_obs_session_reader_pages_an_obs_outside_its_unit(rig):
-    rig.serve(STRIH)
-    rig.serve(STREAM, svc="inactive")
-    for _ in range(2):
-        r = rig.run("obs-session-watchdog.sh")
-    assert "systemctl --user is-active -> inactive" in r.stderr, r.stderr
-    assert [p for p in rig.pages() if "obs-session-stream-snv" in p] and len(rig.pages()) == 1
 
 
 def test_fleet_parity_reads_the_dsync_version_and_still_sees_a_drift(rig):

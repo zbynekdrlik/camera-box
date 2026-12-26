@@ -10,7 +10,7 @@
 # derived from. This is the direct analogue of scripts/camera-set.sh / CAMERA_ACTIVE_SET
 # (.claude/rules/camera-active-set.md) for the camera fleet: before #1296 the fleet membership was
 # duplicated as SIX independent literals (the five `BOXES="${X_BOXES:-strih|… stream|…}"` defaults
-# in audio-lag/av-step/bundle-state/network-reach/vb-matrix-alert-watchdog.sh, plus obs-liveness's
+# in audio-lag/av-step/bundle-state/network-reach-alert-watchdog.sh, plus obs-liveness's
 # hardcoded STRIH_HOST/STREAM_HOST --box pair), so registering a new box meant editing six files
 # with no source of truth. Now each watchdog derives its default from `obs_fleet_boxes <facet>` and
 # the env override (`X_BOXES=`) stays byte-compatible, so a new box is one table edit here.

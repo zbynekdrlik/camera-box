@@ -375,7 +375,7 @@ strih-snv's current log (196 dumps, review round 1) read ticks=2813 with ticks_o
   file spans two dates, so pick the day by the first `00:0` line after the start.
 - Pull it with `scp -O` over the rig LAN. From a worktree lane the guard refuses an inline
   `sshpass` with a runtime variable and any `eval`, so put the pull in a script FILE (Write tool)
-  that reads the user/password default out of `scripts/obs-session-watchdog.sh` with `sed` into
+  that reads the user/password default out of `scripts/bundle-state-alert-watchdog.sh` with `sed` into
   `SSHPASS`, runs `sshpass -e scp -O ...`, and never prints it; run it as `bash /abs/script.sh`.
 - Store it as gzip with `mtime=0` (python `gzip.GzipFile(..., mtime=0)`) so a re-cut of the same
   lines is byte-identical, and keep the CRLF line endings of the box.
