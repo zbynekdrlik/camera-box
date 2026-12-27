@@ -313,3 +313,11 @@ def test_every_other_run_stays_the_obs_one(tmp_path, chosen, verdict):
 def test_recording_e2e_asks_before_it_touches_the_rig():
     s = (SCRIPTS / "recording-e2e.sh").read_text()
     assert s.index('\n. "$HERE/lib/vswitcher-chosen.sh"; vswitcher_e2e_take_over') < s.index("\ntrap cleanup EXIT")
+
+
+def test_it_holds_the_rig_under_the_name_of_the_project():
+    """issue 1599: the gateway refuses mediabox's calls to a box whose holder has another name (remoteos-mcp#206)."""
+    s = (REPO / "scripts" / "vswitcher-e2e.sh").read_text()
+    assert "\nLEASE_REPO=mediabox" in s
+    assert 'rig_lease_acquire "$LEASE_REPO" "$RID"' in s and 'export RIG_LEASE_REPO="$LEASE_REPO"' in s
+    assert "rig_lease_acquire camera-box" not in s and "RIG_LEASE_REPO=camera-box" not in s
