@@ -79,7 +79,9 @@ nic_standard_launcher_text() {
   printf '%s\n' '#!/bin/bash' \
     "# camera-box (issue 1577): dstack's pinned NIC-standard setter, role ${role}; rendered by scripts/lib/nic-standard.sh." \
     "# It holds no NIC value: it names the NICs with no Dante leg (--no-dante) and runs dstack's setter." \
-    'set -euo pipefail'
+    'set -euo pipefail' \
+    '# udev starts this with no PATH: the setter would not find ethtool (issue 1703)' \
+    'export PATH="${PATH:+${PATH}:}/usr/sbin:/usr/bin:/sbin:/bin"'
   if [ "$role" = cambox ]; then declare -f cambox_lan_nics || return 1; fi
   declare -f nic_standard_no_dante || return 1
   printf '%s\n' "d=$(printf '%q' "$(nic_standard_dir)")" \
