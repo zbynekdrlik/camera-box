@@ -127,7 +127,8 @@ def test_the_vban_rollback_is_the_three_program_facts_and_no_device(tmp_path):
                                              "STRIH_DANTE_TX": "none", "STRIH_DANTE_TX_TRACK": "none",
                                              # issue 1553: a VBAN-only leg is a fixed /32 again
                                              "STRIH_PROGRAM_VBAN_LEG_ADDR": "10.77.7.204",
-                                             "STRIH_DANTE_RESEND_FROM": "none"})   # issue 1553
+                                             "STRIH_DANTE_RESEND_FROM": "none",   # issue 1553
+                                             "STRIH_DANTE_RX_WORK_MARGIN_MS": "none"})   # issue 1708
     r = _bash('strih_box_load stream-snv >/dev/null; if strih_program_dante_declared; then echo dante; else echo vban; fi; '
               'strih_lx_program_vban_leg', env={"STRIH_BOXES_DIR": str(d)})
     assert r.returncode == 0, r.stderr

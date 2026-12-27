@@ -293,6 +293,7 @@ def test_a_box_that_leaves_dante_removes_only_our_state_file(tmp_path):
                          ("STRIH_PROGRAM_VBAN_PORT", "6980"), ("STRIH_PROGRAM_VBAN_RESERVE_MS", "80"),
                          ("STRIH_DANTE_NETWORK_LATENCY_MS", "none"), ("STRIH_DANTE_RECEIVE_BUFFER_MS", "none"),
                          ("STRIH_DANTE_TX", "none"), ("STRIH_DANTE_TX_TRACK", "none"), ("STRIH_DANTE_RESEND_FROM", "none"),
+                         ("STRIH_DANTE_RX_WORK_MARGIN_MS", "none"),   # issue 1708
                          ("STRIH_PROGRAM_VBAN_LEG_ADDR", "10.77.7.204")):   # a VBAN-only leg is a fixed /32 (DHCP lane)
                 lines = [("%s=%s" % (k, v)) if ln.startswith(k + "=") else ln for ln in t.splitlines()]
                 t = "\n".join(lines) + "\n"
