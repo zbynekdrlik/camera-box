@@ -170,8 +170,8 @@ def test_a_pin_without_the_program_says_so_and_changes_nothing(box):
 
 
 def test_a_box_without_vswitcher_gets_nothing(box):
-    assert box.install(box="strih-pp").returncode == 0
-    assert box.calls() == [] and box.row(box="strih-pp").startswith("NOTE|")
+    assert box.install(box="stream-pp").returncode == 0
+    assert box.calls() == [] and box.row(box="stream-pp").startswith("NOTE|")
 
 
 def test_setup_installs_it():

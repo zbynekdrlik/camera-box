@@ -332,7 +332,7 @@ def test_the_https_keys_close_the_fact_list():
     # issue 1462 the stream Development design.
     # issue 808 the shading relay overrides, issue 1425 the fixed OBS audio buffering, issue 1387 the
     # four JPEG XS link facts, issue 1466 the desktop session, issues 1510 + 1513 the four Dante latency / TX terms + issue 1425 the RX hand-off margin, issue 1502 the rig-NIC rename, issue 1425 the housekeeping CPUs.
-    assert r.stdout.split()[-34:] == ["STRIH_HTTPS_INTERKOM_HOSTS", "STRIH_HTTPS_SHADING_HOST", "STRIH_HDMI_OUTPUTS",
+    assert r.stdout.split()[-35:] == ["STRIH_HTTPS_INTERKOM_HOSTS", "STRIH_HTTPS_SHADING_HOST", "STRIH_HDMI_OUTPUTS",
                                       "STRIH_HTTPS_PUBLIC", "STRIH_STREAM_DEV_SCENE", "STRIH_BKSHADING_RELAYS",
                                       "STRIH_AUDIO_BUFFERING_MS", "STRIH_JXS_CAMERAS", "STRIH_JXS_CAMERA_PIN_MS",
                                       "STRIH_JXS_CAMERA_MAX_BPP",
@@ -426,6 +426,7 @@ def test_strih_pp_sites_follow_the_pp_facts():
     assert _sites("strih-pp") == [
         ["interkom", "interkom-pp.newlevel.media", "", "http://127.0.0.1:8790"],
         ["shading", "shadingpp.newlevel.media", "", "http://127.0.0.1:8770"],
+        ["vswitcher", "vswitcherpp.newlevel.media", "", "http://127.0.0.1:8780"],   # issue 1711
     ]
 
 
@@ -742,6 +743,7 @@ def test_a_box_that_declares_no_sites_installs_nothing(tmp_path):
     body = f.read_text()
     body = body.replace("STRIH_HTTPS_INTERKOM_HOSTS=interkom-pp.newlevel.media\n", "STRIH_HTTPS_INTERKOM_HOSTS=none\n")
     body = body.replace("STRIH_HTTPS_SHADING_HOST=shadingpp.newlevel.media\n", "STRIH_HTTPS_SHADING_HOST=none\n")
+    body = body.replace("STRIH_VSWITCHER_HOST=vswitcherpp.newlevel.media\n", "STRIH_VSWITCHER_HOST=none\n")   # issue 1711
     # issue 1453: a box with no intercom site publishes nothing (the loader refuses STRIH_HTTPS_PUBLIC=yes).
     body = body.replace("STRIH_HTTPS_PUBLIC=yes\n", "STRIH_HTTPS_PUBLIC=no\n")
     f.write_text(body)
@@ -825,7 +827,7 @@ def test_the_row_count_matches_the_declared_sites(tmp_path):
     r = _bash('strih_box_load "$1" || exit 9\nstrih_https_row_count', "strih-snv", env=rig.env())
     assert r.stdout == "8"
     r = _bash('strih_box_load "$1" || exit 9\nstrih_https_row_count', "strih-pp", env=rig.env())
-    assert r.stdout == "6"
+    assert r.stdout == "8"
 
 
 @pytest.mark.parametrize("break_it,tag", [
@@ -909,6 +911,7 @@ def test_a_box_that_declares_no_sites_gets_one_note(tmp_path):
     body = f.read_text()
     body = body.replace("STRIH_HTTPS_INTERKOM_HOSTS=interkom-pp.newlevel.media\n", "STRIH_HTTPS_INTERKOM_HOSTS=none\n")
     body = body.replace("STRIH_HTTPS_SHADING_HOST=shadingpp.newlevel.media\n", "STRIH_HTTPS_SHADING_HOST=none\n")
+    body = body.replace("STRIH_VSWITCHER_HOST=vswitcherpp.newlevel.media\n", "STRIH_VSWITCHER_HOST=none\n")   # issue 1711
     # issue 1453: a box with no intercom site publishes nothing (the loader refuses STRIH_HTTPS_PUBLIC=yes).
     body = body.replace("STRIH_HTTPS_PUBLIC=yes\n", "STRIH_HTTPS_PUBLIC=no\n")
     f.write_text(body)
