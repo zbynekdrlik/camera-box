@@ -123,7 +123,7 @@ Dante device `strih-snv-obs` (`strih-obs` until the SNV line of issue 1570) that
   a line on a `none` box = FAIL; a fact of `0` expects no line too (obs prints none for a zero margin). Term (d) in `audio-clock-map.md`. Tests:
   `tests/python/test_strih_dante_rx_margin_1425.py`.
 - **PP (issue 1536, 18.11.2026; the names since issue 1570):** strih-pp `strih-pp-obs` + stream-pp `stream-pp-obs` on their VLAN 70 legs (the
-  transmitter is dsg, the SoundGrid<->Dante bridge), plus strih-pp's hub device `strih-pp-intercom` (slot 2); each box's site file is placed by the supervisor like SNV's.
+  transmitter is `soundgrid-pp` (named `dsg` until 27.12.2026), the SoundGrid<->Dante bridge), plus strih-pp's hub device `strih-pp-intercom` (slot 2); each box's site file is placed by the supervisor like SNV's.
 - **Site data is never in git (the repo is public):** the per-box untracked
   `/etc/camera-box/dante-input.site.conf` (`STRIH_DANTE_INPUT_SITE_FILE`), placed by the supervisor:
   `RX<n>=<rx label>|<tx device>|<tx channel>`, 1-6 or 8 channels, contiguous. Missing or malformed on a

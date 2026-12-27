@@ -87,10 +87,10 @@ def _install(tmp_path, box, version="v0.6.264", state=None):
 def test_only_the_stream_boxes_ask_their_program_transmitter_again():
     assert _facts("stream-snv")["STRIH_DANTE_RESEND_FROM"] == "mbc-snv"
     # issue 1553 (owner 18.12.2026, dstack#524): dsg serves resends since 18.12. 11:16 CET; PP = SNV
-    assert _facts("stream-pp")["STRIH_DANTE_RESEND_FROM"] == "dsg"
+    assert _facts("stream-pp")["STRIH_DANTE_RESEND_FROM"] == "soundgrid-pp"
     # dstack switched strih-pp-obs to dsg too (18.12.2026 11:35 CET, dcontroller's runtime switch): the fact follows,
     # inside strih-pp's own 12 ms buffer (no added reserve, no A/V change)
-    assert _facts("strih-pp")["STRIH_DANTE_RESEND_FROM"] == "dsg"
+    assert _facts("strih-pp")["STRIH_DANTE_RESEND_FROM"] == "soundgrid-pp"
     for box in ("strih-snv",):
         assert _facts(box)["STRIH_DANTE_RESEND_FROM"] == "none", box
 
