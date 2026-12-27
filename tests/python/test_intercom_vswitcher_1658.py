@@ -113,8 +113,8 @@ def test_a_release_that_cannot_do_it_is_refused_and_the_old_one_stays(box, bad):
 
 
 def test_a_box_without_vswitcher_gets_nothing(box):
-    assert box.install(box="strih-pp").returncode == 0
-    assert not (box.root / "usr").exists() and box.row(box="strih-pp").startswith("NOTE|")
+    assert box.install(box="stream-pp").returncode == 0
+    assert not (box.root / "usr").exists() and box.row(box="stream-pp").startswith("NOTE|")
 
 
 def test_the_real_pin_setup_and_verify():
