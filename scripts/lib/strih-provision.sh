@@ -1665,7 +1665,7 @@ strih_bkshading_tally_ensure() {
 # camera of the pin (issue 1441): one line after the `id` of a [[camera]] block that has none; every other line
 # stays. The address is camN.lan, or the camera's fixed address at a venue whose DNS does not know the name.
 strih_bkshading_autofocus_ensure() {
-  local f="${1:?strih_bkshading_autofocus_ensure: FILE}" cams n e host out rows=""
+  local f="${1:?strih_bkshading_autofocus_ensure: FILE}" cams n e host out pairs=""
   if [ "$#" -ge 2 ]; then cams="$2"; else cams="$(strih_box_fact STRIH_CAMERAS)" || return 1; fi
   [ "$cams" != none ] || return 0
   for n in $cams; do
@@ -1677,9 +1677,9 @@ strih_bkshading_autofocus_ensure() {
       # shellcheck source=scripts/camera-set.sh
       host="$( . "$(strih_box_repo_root)/scripts/camera-set.sh" && camera_resolve "cam$n" && printf '%s' "$CAMERA_IP")" || return 1
     fi
-    rows="$rows cam$n=http://$host:$AUTOFOCUS_PORT"
+    pairs="$pairs cam$n=http://$host:$AUTOFOCUS_PORT"
   done
-  out="$(awk -v rows="$rows" '
+  out="$(awk -v rows="$pairs" '
     BEGIN { c = split(rows, r, " "); for (i = 1; i <= c; i++) { p = index(r[i], "="); url[substr(r[i], 1, p - 1)] = substr(r[i], p + 1) } }
     function flush(  i) {
       for (i = 1; i <= m; i++) { print b[i]; if (i == at && !has && (id in url)) print "autofocus = \"" url[id] "\"" }
