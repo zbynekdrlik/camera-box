@@ -170,7 +170,7 @@ thread-local `uint64_t`, no teardown.
 The force-by-name gate-and-set adjacency now appears at THREE reset-forcing arms (the
 `no_connections==0` arm, the #767 stale-while-connected arm, and this connected-but-frameless arm);
 both `windows-genlock*.yml` bumped that Count anchor `-lt 2` → `-lt 3` and added the helper/call-site/
-bind-record anchors. The dev1 `frozen-strih-input-alert-watchdog` cure hint now says: WS settings
+bind-record anchors. The cure of a frozen input: WS settings
 touch (`set-ndi-mapping.py --host <ip> --heal`) FIRST, OBS relaunch second.
 
 The pure helper is the std-only lift-compile/truth-table gate (a `>= → >` scratch mutation goes RED

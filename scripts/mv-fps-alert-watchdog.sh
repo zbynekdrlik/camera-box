@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # airuleset:script-ok watchdog must survive every per-pass failure and keep polling on the next
-# timer tick -- same convention as scripts/frozen-input-alert-watchdog.sh / obs-liveness-watchdog.sh
+# timer tick -- same convention as scripts/obs-liveness-watchdog.sh
 # (set -uo pipefail, not -e).
 #
 # scripts/mv-fps-alert-watchdog.sh -- #1083 (continuation of #771): dev1-side MULTIVIEW-FPS alarm.
@@ -339,7 +339,7 @@ main() {
   fi
 
   # `set -f` disables globbing so a `*`/`?`/`[` in a box spec never pathname-expands during the split
-  # (glob-safety parity with frozen-input-alert-watchdog). Box names/ips/os have none today, defensive.
+  # (glob safety). Box names/ips/os have none today, defensive.
   local spec name rest ip os
   set -f
   for spec in $MV_FPS_BOXES; do

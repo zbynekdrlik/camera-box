@@ -79,7 +79,6 @@ entirely in the bash orchestrator).
 | **optical-chain** (#860) | already handled | none (verified) | Already gates on the SAME painter_expected signal — EVENT (painter disabled) → `skip`, never pages. |
 | **grabber-stuck** (#1128) | NO | none | Pages on a specific over-rate (~62.5 fps) + persistent-corrupted HARDWARE signature a camera-less cambox never produces; a stuck grabber on-air is a genuine fault in both modes. |
 | **cadence** (#794) | NO | none | Pages on a source delivering non-60 cadence (genlock/timing fault); a camera-less cambox at 60-fps-black reads OK, a frozen source is UNKNOWN (deferred #1052), a real 50-fps camera on-air IS a fault. |
-| **frozen-input** (#1052/#1069) | NO | none | Pages on `received=` NOT advancing (wedged receiver / dead feed); designed to work in BOTH modes, scope self-filters to sources strih actually receives; a frozen production camera IS an owner-actionable fault — an EVENT gate here would MASK it. |
 
 **The discriminator for "does a watchdog need an EVENT gate":** its paging verdict must depend on
 the shared-camera-via-splitter TEST topology (splitter-port), OR the painter injection leg that

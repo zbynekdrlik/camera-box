@@ -24,7 +24,6 @@
 1	.claude/rules/distroav-sender-output-lifecycle.md
 1	.claude/rules/dsync-rename.md
 1	.claude/rules/e2e-rerun-not-workflow-dispatch.md
-2	.claude/rules/frozen-input-watchdog.md
 1	.claude/rules/genlock-lock-facet.md
 1	.claude/rules/imag-offline-ack.md
 1	.claude/rules/intercom-pinned-release.md

@@ -18,7 +18,6 @@ SOURCED = re.compile(r"^\s*(?:\.|source)\s+[^#\n]*?((?:lib/)?[\w.-]+\.sh)\b", re
 ALLOWED = {
     "bundle-state-alert-watchdog.sh": (1, "a repair: restarts the :8899 server that does not answer"),
     "cam-disk-guard.sh": (1, "a repair: frees a camera's disk; never an OBS box"),
-    "frozen-input-alert-watchdog.sh": (1, "the Windows branch only; a Linux OBS box is read over :8899"),
     "grabber-stuck-alert-watchdog.sh": (1, "a camera's grabber state and its reset; never an OBS box"),
     "imag-obs-alert-watchdog.sh": (3, "the imag notebook, away; its state and the OBS restart"),
     "imag-power-envelope-alert-watchdog.sh": (3, "the imag notebook, away; its power readings"),
@@ -29,7 +28,6 @@ ALLOWED = {
     "splitter-port-alert-watchdog.sh": (2, "the cameras' grabber states and cam2's mode; never an OBS box"),
     "lib/avsync-heartbeat.sh": (1, "the retired Windows stream box only; dev2 is read over HTTP"),
     "lib/avsync-production.sh": (1, "cam2's test/event mode; never an OBS box"),
-    "lib/mv-reverify-escalate.sh": (2, "the painter wait and the OBS restart of the E2E; no standing job calls the two"),
     "lib/obs-fleet.sh": (1, "a box's identity where its address changed; the standing readers do not call it"),
     "lib/strih-log-read.sh": (1, "the E2E's log read; the standing readers take :8899"),
 }
@@ -66,7 +64,7 @@ def _calls():
 
 def test_the_walk_sees_the_standing_jobs():
     names = {p.relative_to(SCRIPTS).as_posix() for p in _standing_files()}
-    assert {"frozen-input-alert-watchdog.sh", "fleet-parity-alert-watchdog.sh", "lib/watchdog-common.sh"} <= names
+    assert {"fleet-parity-alert-watchdog.sh", "lib/watchdog-common.sh"} <= names
     assert len(names) > 40, len(names)
 
 
