@@ -119,7 +119,16 @@ def test_the_marks_ask_both_devices_and_a_failed_read_does_not_stop_the_run(rig)
     (rig.here / "dante_loss_figures.py").write_text("import sys; print(sys.argv[1:]); sys.exit(3)")
     r = rig.run('dante_loss_mark "%s" "%s" after; echo went on' % (rig.here, rig.out), DANTE_LOSS_SETTLE_S="0")
     assert "went on" in r.stdout and "dante-loss-after.json" in r.stdout and "WARNING" in r.stderr
-    assert "mbc-snv=mbc.lan/" in r.stdout and "band-snv=fohabl.lan/" in r.stdout
+    # issue 1599: the stream comes from smixer (dcontroller#375); Live's mbc-snv is only the way back
+    assert "smixer-snv=mbc.lan/00000a4d07200003" in r.stdout and "band-snv=fohabl.lan/" in r.stdout
+    assert "mbc-snv" not in r.stdout
+
+
+def test_the_gate_names_the_device_that_has_no_counts_of_its_program(rig):
+    rig.verdict("PASS")
+    (rig.here / "dante_loss_figures.py").write_text("import sys; print('ARGS', sys.argv[1:])")
+    r, _ = gate(rig)
+    assert "'--no-app', 'smixer-snv'" in r.stdout
 
 
 def test_a_hole_of_cam2s_own_card_is_named(rig):

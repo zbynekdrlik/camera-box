@@ -102,6 +102,19 @@ def test_a_clean_window_passes_and_a_loss_elsewhere_still_fails():
     assert dl.compare({}, {})["verdict"] == "UNKNOWN"
 
 
+def test_a_program_without_counts_of_its_own_is_judged_by_the_rest():
+    """issue 1599: smixer hands dstack no app counts yet (smixer#46); only the device named for it may lack them."""
+    def j(**after):
+        return dl.compare({"d": figures(app=0)}, {"d": figures(app=0, rx_packets=2000) | after}, no_app=["d"])["devices"]["d"]
+    d = j()
+    assert d["verdict"] == "PASS" and "no counts" in d["reason"], "the report says what was not judged"
+    assert j(rx_gaps=1)["verdict"] == "FAIL" and j(engine_missed=1)["verdict"] == "FAIL"
+    assert j(app=1, app_missed=2)["verdict"] == "FAIL", "its counts are judged as soon as they come"
+    assert j(rx_packets=1000)["verdict"] == "UNKNOWN"
+    other = dl.compare({"e": figures(app=0)}, {"e": figures(app=0, rx_packets=2000)}, no_app=["d"])
+    assert other["verdict"] == "UNKNOWN"
+
+
 def test_the_verdict_file_keeps_its_other_blocks(tmp_path):
     (tmp_path / "a").write_text(json.dumps({"d": figures()}))
     (tmp_path / "b").write_text(json.dumps({"d": figures(rx_packets=2000)}))
@@ -109,7 +122,7 @@ def test_the_verdict_file_keeps_its_other_blocks(tmp_path):
 
     def run(b):
         r = subprocess.run([sys.executable, str(SCRIPTS / "dante_loss_figures.py"), "compare", str(tmp_path / "a"),
-                            str(b), "--verdict", str(tmp_path / "v")], capture_output=True, text=True, timeout=30)
+                            str(b), "--verdict", str(tmp_path / "v"), "--no-app", "other"], capture_output=True, text=True, timeout=30)
         return r.returncode, json.loads((tmp_path / "v").read_text())
     rc, doc = run(tmp_path / "b")
     assert rc == 0 and doc["overall_pass"] and doc["dante_loss"]["pass"] and doc["dante_loss"]["gates_overall_pass"]
