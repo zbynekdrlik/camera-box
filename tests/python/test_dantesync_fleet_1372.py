@@ -188,7 +188,8 @@ def test_version_gate_arms(tmp_path):
         "mediabox-besiedka-snv=op@10.77.9.27", "mediabox-moderatori-snv=op@10.77.7.28",
         "strih-pp=op@strih-pp.remote.lan", "stream-pp=op@stream-pp.remote.lan"]
     # issue 1462: stream-snv is a Linux box since 22.10.2026
-    assert out["W"].split() == ["resolume-snv=op@resolume.lan", "alex-nb=alexnb@10.77.7.109"]
+    assert out["W"].split() == ["resolume-snv=op@resolume.lan", "resolume-pp=op@resolume-pp.remote.lan",
+                                "alex-nb=alexnb@10.77.7.109"]
     assert out["D"] == "dev1"
 
 

@@ -179,9 +179,10 @@ def _stub_bin(tmp_path, versions):
 
 
 _HOSTS = ["10.77.9.6%d" % n for n in (2, 3, 5)] + ["10.77.9.202", STREAM_SNV, "resolume.lan",
-                                                   "10.77.7.32", "10.77.7.30", "resolume-pp.remote.lan", "10.77.7.109"]
+                                                   "10.77.7.32", "10.77.7.30", "strih-pp.remote.lan",
+                                                   "resolume-pp.remote.lan", "10.77.7.109"]
 _DSYNC_OWNED = ("10.77.7.32", "10.77.7.30")
-_HOME = "strih-snv stream-snv resolume-snv resolume-pp alex-nb"
+_HOME = "strih-snv stream-snv resolume-snv strih-pp resolume-pp alex-nb"  # strih-pp: resolume-pp's time server
 
 
 def test_the_upgrader_still_rolls_alex_nb_and_never_the_nodes_dsync_owns(tmp_path):
