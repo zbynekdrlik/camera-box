@@ -792,7 +792,7 @@ updater_gate=1
 gather_done=1
 ";
 
-const ITEMS: [&str; 24] = [
+const ITEMS: [&str; 25] = [
     "timezone",
     "net",
     "perf",
@@ -816,6 +816,7 @@ const ITEMS: [&str; 24] = [
     "swap",
     "coredump",
     "updater-gate",
+    "memory-guard",
     "nic-standard",
 ];
 
@@ -1669,6 +1670,8 @@ fn no_bare_apt_get_update_on_the_obs_box_provisioning_paths() {
         "scripts/lib/obs-box-coredump.sh",
         // issue 1553: no remoteos upgrade while OBS is live (sourced by the system half)
         "scripts/lib/obs-box-updater-gate.sh",
+        // issues 1704, 1706: the agent's memory bound, vswitcher's memory lock (sourced by the system half)
+        "scripts/lib/obs-box-memory-guard.sh",
         "scripts/lib/strih-provision.sh",
         "scripts/lib/strih-drm-output.sh",
         // issue 1424: the X config of the fixed HDMI outputs (sourced by strih-drm-output.sh)
