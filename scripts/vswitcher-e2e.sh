@@ -47,7 +47,7 @@ cutter() { T=300 strih "XDG_RUNTIME_DIR=/run/user/\$(id -u) strih-cutter $1"; }
 nap() { sleep "$1" & wait $!; }
 say() { echo "[vswitcher-e2e $(date +%T)] $*"; }
 
-leased=0; load=0; tones=0; srec=0; vrec=0; burned=0; code=0; cut=0; yt=0
+leased=0; load=0; tones=0; srec=0; vrec=0; burned=0; code=0; cut=0; yt=0; cg=()
 restore() {
   local rc=$?
   trap '' INT TERM HUP
@@ -59,11 +59,12 @@ restore() {
   [ "$load" = 0 ] || e2e_production_load_stop "$OUTDIR"
   [ "$burned" = 0 ] || python3 "$HERE/obs_burn_filter.py" remove --host "$STREAM" --input "$SRC" | tail -1
   [ "$code" = 0 ] || api measurement-code '{"active":false}' || rc=1
+  for l in "${cg[@]}"; do api "cg/$l" '{"on":true}' || { say "THE GRAPHIC $l IS NOT BACK over the program"; rc=1; }; done
   if [ "$cut" = 1 ]; then cutter obs || { say "OBS IS NOT BACK on the strih: strih-cutter status"; rc=1; }; fi
   if [ "$leased" = 1 ]; then rig_lease_release "$RID"; fi
   # the CI job's own lease goes back now, the decoding needs no rig; one that a person holds is theirs
   if [ "$leased" = 2 ] && [ -n "${GITHUB_RUN_ID:-}" ]; then bash "$HERE/rig-lease-release.sh" || rc=1; fi
-  tones=0; srec=0; vrec=0; load=0; burned=0; code=0; cut=0; leased=0; yt=0
+  tones=0; srec=0; vrec=0; load=0; burned=0; code=0; cut=0; leased=0; yt=0; cg=()
   return "$rc"
 }
 trap 'restore; exit $?' EXIT
@@ -112,6 +113,11 @@ if [ "$chosen" != enabled ]; then
 fi
 b="$(python3 "$HERE/obs_burn_filter.py" check --host "$STREAM" --input "$SRC" || true)"
 case "$b" in *burn_on=True*) ;; *) burned=1; python3 "$HERE/obs_burn_filter.py" add --host "$STREAM" --input "$SRC" | tail -1 ;; esac
+# issue 1599: a slide over the program covers the codes; it is off while the test records and comes back in restore
+page state cg
+layers="$(python3 -c 'import json,sys; print(*[k for k, v in json.load(open(sys.argv[1]))["cg"].items() if v["state"] != "off"])' "$OUTDIR/state-cg.json")" \
+  || { echo "ERROR: vswitcher does not say which graphics lie over the program" >&2; exit 1; }
+for l in $layers; do cg+=("$l"); api "cg/$l" '{"on":false}'; say "the graphic $l is off for the test"; done
 code=1; api measurement-code '{"active":true}'
 api ndi/crew '{"on":true}'
 api program "{\"source\":\"${CAMS[0]}\",\"kind\":\"cut\"}"
