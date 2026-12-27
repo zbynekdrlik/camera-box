@@ -39,7 +39,8 @@ by dstack with `--no-dante` (issuecomment-7469784221).
   `python3 -I nic-standard-apply.py --standard nic-standard.json --no-dante ... "$@"`. obs-box: no
   `--no-dante` (every OBS-box NIC may carry a Dante leg). cambox: every onboard port from the existing
   fact `cambox_lan_nics` (scripts/lib/cambox-dsync-unit.sh, every `enp*` with a device link; a cambox
-  has no Dante leg). No onboard port found = no `--no-dante` (the strict standard).
+  has no Dante leg). It exports a `PATH`, because udev starts it without one and the setter then finds no `ethtool`
+  (issue 1703: until 27.12.2026 the rule failed at every add). No onboard port found = no `--no-dante` (the strict standard).
 - **Where it runs:** the udev add rule, the networkd-dispatcher hook and the OBS boxes' rc.local call the
   launcher with no interface (a whole-box run; `nic_standard_hook_cmd` prints `<launcher> || true`), and
   setup's `nic_standard_apply_now` runs `--dry-run` first (output prefixed `nic-standard (plan):`, a
