@@ -81,7 +81,7 @@ def test_off_removes_the_request_and_keeps_the_painters_rows(rig):
 
 def gate(rig, stream="/rec/stream a.mp4", dante=0):
     (rig.out / "verdict.json").write_text('{"overall_pass": true}')
-    (rig.here / "dante_loss_figures.py").write_text("import sys; sys.exit(%d)" % dante)
+    (rig.here / "dante_loss_figures.py").write_text("import sys; print('ARGS', sys.argv[1:]); sys.exit(%d)" % dante)
     r = rig.run('_program_audio_tones_fetch() { echo sound > "$3"; }\n'
                 'program_audio_tones_gate "%s" 2.2.2.2 "%s" "%s" "%s"' % (
                     rig.here, stream, rig.out, rig.out / "verdict.json"))
@@ -126,7 +126,6 @@ def test_the_marks_ask_both_devices_and_a_failed_read_does_not_stop_the_run(rig)
 
 def test_the_gate_names_the_device_that_has_no_counts_of_its_program(rig):
     rig.verdict("PASS")
-    (rig.here / "dante_loss_figures.py").write_text("import sys; print('ARGS', sys.argv[1:])")
     r, _ = gate(rig)
     assert "'--no-app', 'smixer-snv'" in r.stdout
 
