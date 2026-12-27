@@ -127,6 +127,8 @@ def test_ndi_goes_through_our_library_over_the_one_network(box):
     assert box.install().returncode == 0
     assert "\nVSWITCHER_NDI=nstack\n" in box.read(".config/vswitcher/engine.env")
     assert "\nVSWITCHER_NDI=nstack\n" in box.read(".config/vswitcher/media.env")   # issue 1692: what it sends
+    # issue 1713: the longest service; a camera recorded beside the program ends earlier and leaves it the room
+    assert "\nVSWITCHER_PROGRAM_HOURS=7\n" in box.read(".config/vswitcher/media.env")
     files = [box.home / ".ndi/ndi-config.v1.json", box.root / "etc/ndi/ndi-config.v1.json"]
     for f in files:
         assert json.loads(f.read_text()) == {"ndi": {"networks": {"ips": NDI_SENDERS},
