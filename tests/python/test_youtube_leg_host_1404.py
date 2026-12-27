@@ -379,3 +379,17 @@ def test_the_host_keeps_only_the_newest_evidence_runs(fk, tmp_path, monkeypatch)
 def test_the_kept_capture_name_is_the_one_the_point_pulls():
     import youtube_leg_points as ylp
     assert ylh.CAPTURE_FILE == ylp.CAPTURE_NAME
+
+
+def test_by_default_it_measures_on_this_machine_without_ssh(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("YOUTUBE_LEG_SSH_CMD", "/nonexistent/ssh")
+    h = ylh.Host(key="run-1")
+    h.check()
+    assert h.root == f"{tmp_path}/youtube-leg-1404/run-1"
+    h._put({"a.txt": __file__}, "in", "a file")
+    assert h.has("in/a.txt")
+    r = h.run(h._bounded("step", "bash -c 'exit 255'", 5), 20, "a step")
+    assert r.returncode == 254, "a step's own 255 is no unreachable host"
+    h.cleanup()
+    assert not Path(h.root).exists()

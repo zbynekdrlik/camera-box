@@ -271,21 +271,6 @@ avsync_venue_heartbeat_file() {
   printf 'avsync-watchdog-heartbeat-%s.txt' "${1-}"
 }
 
-# avsync_venue_dev2_heartbeat_remote_path VENUE -> the venue's heartbeat path as a dev1 watchdog
-# hands it to dev2's shell: `$HOME` stays LITERAL so dev2 expands it (the same file
-# avsync_measure_heartbeat_path writes there).
-avsync_venue_dev2_heartbeat_remote_path() {
-  printf '$HOME/.camera-box/%s' "$(avsync_venue_heartbeat_file "${1-}")"
-}
-
-# avsync_venue_dev2_legacy_heartbeat_remote_path VENUE -> for the legacy venue only, the OLD single
-# heartbeat path a dev1 reader falls back to when the per-venue file is missing (dev2 still runs the
-# pre-issue-1441 single unit); empty for every other venue (PP never reads SNV's old file).
-avsync_venue_dev2_legacy_heartbeat_remote_path() {
-  [ "${1-}" = "$AVSYNC_LEGACY_HEARTBEAT_VENUE" ] || return 0
-  printf '$HOME/.camera-box/avsync-watchdog-heartbeat.txt'
-}
-
 # avsync_venue_table_problem HOST -> one line naming why the dev1 watchdogs would watch less than they
 # must (nothing selected at all, or -- with no AVSYNC_VENUES narrowing -- the table lost the legacy
 # venue); empty when the table is whole. A production-critical alarm must never fail open by silently

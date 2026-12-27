@@ -225,7 +225,7 @@ def test_measure_runs_the_tool_on_the_vod_and_folds_a_pass(fk, tmp_path):
     assert call[call.index("--recording") + 1] == f"{stage}/stream-recording.mkv@{T0 + 60:.3f}"
     assert call[call.index("--probe-bin") + 1] == f"{stage}/in/recording-verdict"
     assert call[call.index("--markers") + 1] == f"{stage}/in/markers.csv"
-    assert call[call.index("--workers") + 1] == "4"
+    assert call[call.index("--workers") + 1] == "6"
     wins = [call[i + 1] for i, a in enumerate(call) if a == "--windows"]
     assert wins == [f"w01-CAM5:{T0 + 73:.3f}:{T0 + 98:.3f}", f"w02-CAM3:{T0 + 103:.3f}:{T0 + 128:.3f}"]
     assert call[call.index("--publish") + 1] == f"{T0:.3f}"

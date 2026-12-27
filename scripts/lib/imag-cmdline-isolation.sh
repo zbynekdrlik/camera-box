@@ -139,7 +139,8 @@ REMOTE
 imag_cmdline_isolation_preflight_assert() {
   local host="${1:?imag_cmdline_isolation_preflight_assert: HOST required}" user="${2:-newlevel}"
   local target="${user}@${host}"
-  local ssh_cmd=(timeout 15 ssh -o ConnectTimeout=10 -o BatchMode=yes -- "$target")
+  local -x SSHPASS="${IMAG_PW:-newlevel}"   # issue 1599: the shared password, no personal key
+  local ssh_cmd=(timeout 15 sshpass -e ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=10 -- "$target")
   local gather verdict facet status detail fails="" unknowns="" nl
   nl=$'\n'
   gather="$("${ssh_cmd[@]}" "$(imag_cmdline_isolation_gather_remote_snippet)" 2>/dev/null || true)"

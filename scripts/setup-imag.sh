@@ -44,7 +44,7 @@ USER_HOME="/home/${DESKTOP_USER}"
 OBS_CFG="${USER_HOME}/.config/obs-studio"
 # #541: dev1's control-node SSH public key — installed into ${DESKTOP_USER}'s authorized_keys
 # (step 19) so `scripts/drift-guard.sh --check-imag` (the #531 dynamic genlock-build staleness
-# guard) can SSH from dev1 to this box NON-INTERACTIVELY (-o BatchMode=yes). This is the PUBLIC
+# guard) can SSH from dev1 to this box (since issue 1599 it logs in with the shared password). This is the PUBLIC
 # half of dev1's existing ~/.ssh/id_ed25519 keypair — safe to commit (a public key grants nothing
 # without the matching private key, which never leaves dev1). NEVER put a private key here.
 DEV1_DRIFTGUARD_PUBKEY="ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIB/akQWI95uekn0/CRfQA2I8vu1a/kU9sx6SmUdA3lOf dev1-driftguard-control-541"

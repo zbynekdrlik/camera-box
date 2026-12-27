@@ -4,6 +4,7 @@ import os
 import subprocess
 import sys
 import threading
+import time
 import urllib.error
 import urllib.request
 from http.server import ThreadingHTTPServer
@@ -47,7 +48,7 @@ def test_one_venue(tmp_path, age, status, health, word):
 def test_the_worst_venue_wins_and_each_keeps_its_own_reading(tmp_path):
     d = _doc(tmp_path, snv=f"{NOW - 30}\t" + CLIP.format("-1", "-40", "5.6"), pp=f"{NOW - 9000}\tno-signal: x")
     assert d["health"] == "bad" and len(d["problems"]) == 2
-    assert d["venues"]["snv"] == {"health": "bad", "problems": [d["problems"][0]], "age_s": 30, "offset_ms": -40, "confidence": 5.6,
+    assert d["venues"]["snv"] == {"health": "bad", "problems": [d["problems"][0]], "epoch": NOW - 30, "age_s": 30, "offset_ms": -40, "confidence": 5.6,
                                   "last": CLIP.format("-1", "-40", "5.6")}
     assert d["venues"]["pp"]["age_s"] == 9000
     assert (d["venues"]["pp"]["health"], d["venues"]["pp"]["problems"]) == ("warn", [d["problems"][1]])
@@ -63,9 +64,18 @@ def test_a_measurement_that_never_ran_is_named(tmp_path):
     assert d["health"] == "warn" and "nikdy nebežalo" in d["problems"][0]
 
 
+def test_the_rows_are_yesterdays_and_todays_log_of_that_venue_only(tmp_path):
+    day = lambda t: time.strftime("%Y-%m-%d", time.localtime(t))
+    for venue, t, text in (("snv", NOW - 2 * 86400, "old\n"), ("snv", NOW - 86400, "1\ta\n"), ("snv", NOW, "2\tb\n"),
+                           ("pp", NOW, "3\tc\n")):
+        (tmp_path / f"measurements-{venue}-{day(t)}.tsv").write_text(text)
+    assert st.day_rows(str(tmp_path), "snv", NOW) == b"1\ta\n2\tb\n"
+    assert st.day_rows(str(tmp_path / "none"), "snv", NOW) == b""
+
+
 def test_the_answer_over_http_is_contract_2():
     srv = ThreadingHTTPServer(("127.0.0.1", 0), st.make_handler(lambda: st.document(
-        "/nonexistent", ["snv"], "1.8.43", "7-1", MACHINE, NOW)))
+        "/nonexistent", ["snv"], "1.8.43", "7-1", MACHINE, NOW), ["snv"], lambda venue: f"1\t{venue}\n".encode()))
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     base = f"http://127.0.0.1:{srv.server_port}"
     try:
@@ -73,8 +83,10 @@ def test_the_answer_over_http_is_contract_2():
         assert {k: d[k] for k in ("app", "version", "contract", "machine", "state", "switchable")} == {
             "app": "lipsync", "version": "1.8.43", "contract": 2, "machine": MACHINE, "state": "on",
             "switchable": False}
-        with pytest.raises(urllib.error.HTTPError):
-            urllib.request.urlopen(base + "/other", timeout=5)
+        assert urllib.request.urlopen(base + "/rows/snv", timeout=5).read() == b"1\tsnv\n"
+        for path in ("/other", "/rows/pp", "/rows/../snv", "/rows/"):
+            with pytest.raises(urllib.error.HTTPError):
+                urllib.request.urlopen(base + path, timeout=5)
     finally:
         srv.shutdown()
 

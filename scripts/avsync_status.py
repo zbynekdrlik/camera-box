@@ -11,6 +11,9 @@ them with avsync_lineup's own deciders (the ones the dev1 watchdogs page with):
   * a confident offset out of the band         -> bad; an unusable or in-band clip -> ok
 
 A clip can only be measured while the stream runs, so a fresh measured line needs no other proof of "live".
+`GET /rows/<venue>` is the venue's day logs of yesterday and today, `<epoch>\\t<status>` per line, for the
+session report of the dev1 watchdog (scripts/avsync-heartbeat-alert-watchdog.sh).
+
 Read-only: it starts nothing, measures nothing and opens no connection.
 """
 from __future__ import annotations
@@ -42,7 +45,7 @@ def judge(venue, epoch, status, now):
     """(health, problem or None, the venue's own fields)."""
     age = None if epoch is None else int(now - epoch)
     offset, conf = lineup.parse_offset(status)
-    fields = {"age_s": age, "offset_ms": offset, "confidence": conf, "last": status or None}
+    fields = {"epoch": epoch, "age_s": age, "offset_ms": offset, "confidence": conf, "last": status or None}
     name = venue.upper()
     if not lineup.heartbeat_fresh(epoch, now, STALE_S):
         since = "nikdy nebežalo" if age is None else f"nebeží už {age // 60} min"
@@ -73,15 +76,32 @@ def document(directory, venues, version, run_id, machine, now):
             "contract": 2, "machine": machine, "state": "on", "switchable": False, "venues": detail}
 
 
-def make_handler(build):
+def day_rows(directory, venue, now):
+    """The lines of measurements-<venue>-<day>.tsv of yesterday and today; a missing file has none."""
+    out = b""
+    for t in (now - 86400, now):
+        day = time.strftime("%Y-%m-%d", time.localtime(t))
+        try:
+            with open(os.path.join(directory, f"measurements-{venue}-{day}.tsv"), "rb") as fh:
+                out += fh.read()
+        except FileNotFoundError:
+            pass
+    return out
+
+
+def make_handler(build, venues=(), rows=None):
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):  # noqa: N802
-            if self.path.split("?")[0] != "/api/status":
+            path = self.path.split("?")[0]
+            if path == "/api/status":
+                body, kind = json.dumps(build(), ensure_ascii=False).encode(), "application/json"
+            elif path.startswith("/rows/") and path[len("/rows/"):] in venues:
+                body, kind = rows(path[len("/rows/"):]), "text/tab-separated-values"
+            else:
                 self.send_error(404)
                 return
-            body = json.dumps(build(), ensure_ascii=False).encode()
             self.send_response(200)
-            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Type", f"{kind}; charset=utf-8")
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             self.wfile.write(body)
@@ -99,12 +119,14 @@ def main(argv=None):
     p.add_argument("--machine-address", action="append", required=True)
     p.add_argument("--version", required=True)
     p.add_argument("--dir", default=os.path.expanduser("~/.camera-box"))
+    p.add_argument("--rows-dir", default=os.path.expanduser("~/avsync"))
     p.add_argument("--port", type=int, default=PORT)
     a = p.parse_args(argv)
     run_id = f"{os.getpid()}-{int(time.time())}"
     machine = {"name": a.machine_name, "addresses": a.machine_address}
     httpd = ThreadingHTTPServer(("0.0.0.0", a.port), make_handler(
-        lambda: document(a.dir, a.venue, a.version, run_id, machine, time.time())))
+        lambda: document(a.dir, a.venue, a.version, run_id, machine, time.time()),
+        a.venue, lambda venue: day_rows(a.rows_dir, venue, time.time())))
     print(f"lipsync status on :{a.port}, venues {' '.join(a.venue)}", flush=True)
     httpd.serve_forever()
 

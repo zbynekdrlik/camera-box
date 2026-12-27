@@ -8,7 +8,7 @@
 # gains only call lines (the issue-675 anchor-safe pattern). The work is scripts/youtube_leg_e2e.py
 # (restreamer's av-gate session through scripts/av_gate_session.py, the stream OBS output through
 # scripts/youtube_leg_obs.py, the verdict through scripts/youtube_leg_verdict.py ON THE MEASUREMENT
-# HOST dev2, scripts/youtube_leg_host.py: design 6387919956 -- dev1 only orchestrates and folds).
+# HOST, scripts/youtube_leg_host.py: dev1 itself since issue 1599).
 #
 #   youtube_leg_enabled                                   rc 0 iff this run executes its verdict
 #   youtube_leg_start HERE STRIH STREAM USER PW OUTDIR      before StartRecord; always rc 0; returns after
@@ -16,10 +16,10 @@
 #   youtube_leg_stop HERE STREAM USER PW OUTDIR [STREAM_HOST_PATH]
 #                                                         after the stream StopRecord; always rc 0;
 #                                                         with the recording's path it starts the
-#                                                         prefetch (pull to dev2 + its early decode)
+#                                                         prefetch (pull + its early decode)
 #                                                         in the background
 #   youtube_leg_cleanup_stop HERE STREAM USER PW OUTDIR     cleanup(): one bounded background stop
-#                                                         + the purge of dev2's stage dir
+#                                                         + the purge of the stage dir
 #   youtube_leg_gate HERE STREAM USER PW OUTDIR REPORT_JSON STREAM_HOST_PATH MARKER_CSV SCHEDULE PROBE_BIN_DIR
 #                                                         after the merge: rc 0 = YouTube PASS (or a
 #                                                         mode that executes no verdict), 1 = RED
@@ -207,7 +207,7 @@ youtube_leg_gate() {
     echo "    issue 1404: the YouTube end point was NOT measured in this mode (E2E_EXECUTE_VERDICT!=1)"
     return 0
   fi
-  echo "    issue 1404: the YouTube end point (BLOCKING): the VOD against the stream recording, measured on ${YOUTUBE_LEG_MEASURE_HOST:-newlevel@dev2}"
+  echo "    issue 1404: the YouTube end point (BLOCKING): the VOD against the stream recording, measured on ${YOUTUBE_LEG_MEASURE_HOST:-dev1}"
   mkdir -p "$d"
   # no video ever reaches dev1: the measurement host pulled the recording (the prefetch, or measure's
   # one retry), fetches the VOD, decodes, judges, sends back the verdict JSON + tick maps, deletes both

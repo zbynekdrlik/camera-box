@@ -52,7 +52,7 @@ fn make_fake_ssh_dir() -> PathBuf {
     );
     dir.push(uniq);
     std::fs::create_dir_all(&dir).expect("mk fake ssh dir");
-    let ssh = dir.join("ssh");
+    let ssh = dir.join("sshpass"); // the call goes through `sshpass -e ssh` (issue 1599)
     std::fs::write(
         &ssh,
         "#!/usr/bin/env bash\n# fake ssh (issue 1105 test) — ignore args, echo the canned gather.\nprintf '%s' \"$FAKE_SSH_OUT\"\nexit 0\n",

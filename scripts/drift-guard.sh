@@ -1247,14 +1247,14 @@ gather_and_check_imag() {
   # #463 review: `host=`/`user=` are operator-supplied CLI values. `--` marks the end of ssh's
   # own option parsing so a value starting with `-` (e.g. a stray `-oProxyCommand=...`) can
   # never be parsed as an ssh FLAG instead of the positional target (OpenSSH argument
-  # injection). `-o BatchMode=yes` refuses an interactive password prompt (fail fast instead of
-  # hanging waiting for input this non-interactive check can never supply). `timeout 15` bounds
+  # injection). `sshpass -e` answers the password prompt. `timeout 15` bounds
   # the WHOLE call — `-o ConnectTimeout=10` only bounds the TCP connect phase; a remote command
   # that blocks AFTER connecting (a stalled mount, a wedged log directory) would otherwise hang
   # this check forever.
   local target="${user}@${host}"
   local plugin_path="/usr/lib/x86_64-linux-gnu/obs-plugins/distroav.so"
-  local ssh_cmd=(timeout 15 ssh -o ConnectTimeout=10 -o BatchMode=yes -- "$target")
+  local -x SSHPASS="${IMAG_PW:-newlevel}"   # issue 1599: the shared password, no personal key
+  local ssh_cmd=(timeout 15 sshpass -e ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=10 -- "$target")
 
   # #531: the genlock build IDENTITY is no longer a static README pin — it is compared DYNAMICALLY
   # against origin/main's vendored-genlock HEAD below (imag_build_drift_report), so

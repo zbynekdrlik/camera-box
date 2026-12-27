@@ -27,7 +27,7 @@ ALLOWED = {
     "optical-chain-alert-watchdog.sh": (1, "a camera's grabber and picture; never an OBS box"),
     "rig-restore-watchdog.sh": (1, "a repair: puts a camera back after a dead E2E run"),
     "splitter-port-alert-watchdog.sh": (2, "the cameras' grabber states and cam2's mode; never an OBS box"),
-    "lib/avsync-heartbeat.sh": (1, "the measurement's heartbeat where it does not run on dev1; still to move to HTTP"),
+    "lib/avsync-heartbeat.sh": (1, "the retired Windows stream box only; dev2 is read over HTTP"),
     "lib/avsync-production.sh": (1, "cam2's test/event mode; never an OBS box"),
     "lib/mv-reverify-escalate.sh": (2, "the painter wait and the OBS restart of the E2E; no standing job calls the two"),
     "lib/obs-fleet.sh": (1, "a box's identity where its address changed; the standing readers do not call it"),
