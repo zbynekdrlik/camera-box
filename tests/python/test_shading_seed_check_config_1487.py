@@ -71,6 +71,20 @@ def test_the_seed_arms_the_shutter_alert_above_the_first_table(box, tmp_path):
     assert "expected_shutter" not in parsed["preview"]
 
 
+def test_the_snv_seed_asks_companion_whether_the_venue_is_live(service, tmp_path):
+    """issue 1599 (shading#129, v1.4.0): without the table the automatic colours also move during a service."""
+    text = _seed("strih-snv", tmp_path)
+    assert tomllib.loads(text)["venue"] == {"live_url": "http://companion.lan:8000/api/custom-variable/live/value"}
+    f = tmp_path / "typo.toml"
+    f.write_text(text.replace("live_url", "live_urls"))
+    assert _check(service, f).returncode != 0, "the pinned service must know the table (v1.4.0 on)"
+
+
+def test_the_poprad_seed_has_no_venue_table(tmp_path):
+    """Poprad's Companion has no variable `live`; with the table the automatic there would stay locked for good."""
+    assert "venue" not in tomllib.loads(_seed("strih-pp", tmp_path))
+
+
 def test_the_example_config_arms_the_shutter_alert():
     assert tomllib.loads(EXAMPLE.read_text()).get("expected_shutter") == 100
 
