@@ -61,6 +61,7 @@ login | scripts/bkshading-deploy-relay.sh | SSH_PASS default
 login | scripts/clock-offset-guard.sh | CLOCK_GUARD_SSH_PASS default
 login | scripts/dantesync-version-gate.sh | DANTESYNC_VERSION_GATE_SSH_PASS default
 login | scripts/imag_scenes.py | IMAG_PW default
+login | scripts/lib/imag-display-path.sh | IMAG_PW default
 login | scripts/lib/obs-fleet.sh | OBS_FLEET_SSH_PASS default
 login | scripts/lib/vdisplay-cambox.sh | CAM_PW default
 login | scripts/mediabox-dante-filter.sh | BOX_PW default
