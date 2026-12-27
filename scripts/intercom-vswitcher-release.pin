@@ -2,7 +2,7 @@
 # has none from OBS, so it lies beside the hub of scripts/intercom-release.pin and strih-cutter chooses
 # (scripts/lib/strih-intercom-vswitcher.sh). The sha256 is the release's intercom-hub-linux-amd64.tar.gz.
 # Once vswitcher has taken over for good, this release becomes the one pin and this file goes.
-INTERCOM_RELEASE_TAG=v2.0.10
-INTERCOM_RELEASE_SHA256=b87acc61f603432dfed0987da48f271218846ed8df578706c08b5cb5b33e0efb
+INTERCOM_RELEASE_TAG=v2.0.12
+INTERCOM_RELEASE_SHA256=017d88eacdad65991d79a3bca5838cca36281a354714ff0b2fa13a4a2f4761de
 # intercom-phone-linux-amd64.tar.gz of the same release: the phones in the load of scripts/vswitcher-e2e.sh
 INTERCOM_PHONE_SHA256=105c571dcffea5becb5ed1014959bbc8bca2a09e9505aeccf3947dc4e2334246
