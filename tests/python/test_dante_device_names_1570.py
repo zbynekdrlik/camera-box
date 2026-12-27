@@ -36,7 +36,8 @@ GRADE = 'ok() { echo "OK|$*"; }; bad() { echo "BAD|$*"; }; note() { echo "NOTE|$
 VBAN_ROLLBACK = {"STRIH_DANTE_DEVICES": "strih-snv-intercom=4441:8801:4456",
                  "STRIH_PROGRAM_VBAN_STREAMS": "strih-obs", "STRIH_PROGRAM_VBAN_PORT": "6981",
                  "STRIH_PROGRAM_VBAN_RESERVE_MS": "30", "STRIH_DANTE_NETWORK_LATENCY_MS": "none",
-                 "STRIH_DANTE_RECEIVE_BUFFER_MS": "none", "STRIH_DANTE_RX_STAMP_MARGIN_MS": "none"}
+                 "STRIH_DANTE_RECEIVE_BUFFER_MS": "none", "STRIH_DANTE_RX_STAMP_MARGIN_MS": "none",
+                 "STRIH_DANTE_RX_WORK_MARGIN_MS": "none"}
 
 
 def _env(extra=None):

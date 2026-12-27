@@ -482,6 +482,7 @@ PP_PRE_1536_COMMON = {
     "STRIH_PROGRAM_VBAN_LEG": "none", "STRIH_PROGRAM_VBAN_LEG_ADDR": "none", "STRIH_PROGRAM_VBAN_SENDER": "none",
     "STRIH_DANTE_DEVICES": "none", "STRIH_DANTE_GM": "10.77.8.110",
     "STRIH_DANTE_NETWORK_LATENCY_MS": "none", "STRIH_DANTE_RECEIVE_BUFFER_MS": "none",
+    "STRIH_DANTE_RX_WORK_MARGIN_MS": "none",   # issue 1708
     "STRIH_DANTE_RX_STAMP_MARGIN_MS": "none",   # issue 1553: a VBAN rollback sets every Dante term none
     "STRIH_DANTE_RESEND_FROM": "none",   # issue 1553 (18.12.2026): and no resend link (the PP boxes ask dsg now)
 }
