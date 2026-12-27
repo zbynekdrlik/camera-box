@@ -101,82 +101,57 @@ avsync_heartbeat_is_stale() {
   return 0   # stale (negative age -- clock skew/corrupt -- or genuinely too old)
 }
 
-# ── #1331: heartbeat SOURCE selection (dev2 Linux measurer vs the retired stream Windows box) ────
-# The lipsync measurement moved OFF the stream box onto dev2 (GPU) -- the heartbeat CONTRACT is
-# unchanged (one "<epoch>\t<status>" line), only the HOST + transport + remote read command differ.
-# `AVSYNC_HEARTBEAT_HOST` selects: "dev2" (default -- Linux box, key auth, plain ssh, `cat`) or
-# "stream" (the retired Windows box, sshpass, cmd.exe `type`). Pure functions only (no I/O) so the
-# watchdogs build the actual ssh call themselves under their OWN `set -uo pipefail` -- exactly the
-# established shape (this lib's `set -euo pipefail` must never run an ssh inside a `-e` context).
+# ── #1331: heartbeat SOURCE selection (dev2's status page vs the retired stream Windows box) ─────
+# `AVSYNC_HEARTBEAT_HOST` selects: "dev2" (default: its status page, scripts/avsync_status.py, over HTTP;
+# no login, issue 1599) or "stream" (the retired Windows box: sshpass, cmd.exe `type`).
 
 AVSYNC_HEARTBEAT_HOST_DEFAULT="dev2"
-# dev2 (Linux) heartbeat file -- `$HOME` is LEFT LITERAL so the REMOTE shell (dev2) expands it, not
-# the local one (the whole cmd string is passed verbatim through the watchdog's `ssh host "$cmd"`).
-AVSYNC_HB_DEV2_WATCHDOG_PATH="${AVSYNC_HB_DEV2_WATCHDOG_PATH:-\$HOME/.camera-box/avsync-watchdog-heartbeat.txt}"
+AVSYNC_STATUS_URL="${AVSYNC_STATUS_URL:-http://10.77.9.12:9898}"
 
 # avsync_heartbeat_host -> the selected source host ("dev2" | "stream"), defaulting to dev2.
 avsync_heartbeat_host() {
   printf '%s' "${AVSYNC_HEARTBEAT_HOST:-$AVSYNC_HEARTBEAT_HOST_DEFAULT}"
 }
 
-# avsync_heartbeat_linux_probe_cmd [watchdog_path] -> the remote LINUX (dev2) read command: `cat`
-# the watchdog heartbeat file, then echo the SAME separator the Windows probe uses (so the shared
-# avsync_heartbeat_extract_segment parses BOTH identically). There is NO vlc-monitor heartbeat on
-# dev2 (the #807 VLC babysitter is a stream-box thing), so ONLY the watchdog file + separator are
-# emitted -- the "vlc" half is intentionally absent (empty segment; the dev1 vlc leg is skipped for
-# host=dev2 via avsync_heartbeat_has_vlc_leg, never a false stale-page). `2>/dev/null` swallows a
-# not-yet-written file's error so a fresh box produces an empty (never a crashing) segment.
-# issue 1441: an optional FALLBACK path is read only when the first file is missing/unreadable (the
-# legacy venue reads its per-venue file, else the old single file a not-yet-upgraded dev2 still writes).
-# shellcheck disable=SC2120  # optional arg is used by the test harness; in-file callers use the default
-avsync_heartbeat_linux_probe_cmd() {
-  local watchdog_path="${1:-$AVSYNC_HB_DEV2_WATCHDOG_PATH}" fallback="${2:-}"
-  if [ -n "$fallback" ]; then
-    printf '{ cat "%s" 2>/dev/null || cat "%s" 2>/dev/null; }; echo "%s"' "$watchdog_path" "$fallback" "$AVSYNC_HB_SEP"
-  else
-    printf 'cat "%s" 2>/dev/null; echo "%s"' "$watchdog_path" "$AVSYNC_HB_SEP"
-  fi
+# avsync_heartbeat_http URL_PATH -> the body from dev2's status page; rc 1 and nothing when it does not answer.
+avsync_heartbeat_http() { curl -fsS --max-time "${AVSYNC_HEARTBEAT_SSH_TIMEOUT:-8}" "${AVSYNC_STATUS_URL}${1:?path required}" 2>/dev/null; }
+
+# avsync_heartbeat_from_status VENUE  (stdin: /api/status) -> the shape of the other host's probe: the venue's
+# line `<epoch>\t<status>` and the separator. A venue that was never measured gives the separator alone (stale,
+# so it pages); an answer that is not the page or does not know the venue gives nothing (no data, no page).
+avsync_heartbeat_from_status() {
+  jq -r --arg v "${1:?venue required}" --arg sep "$AVSYNC_HB_SEP" '
+    .venues[$v] | if has("epoch") then . else error("no epoch") end
+    | (if .epoch == null then "" else "\(.epoch)\t\(.last // "")\n" end) + $sep' 2>/dev/null || true
 }
 
-# avsync_heartbeat_remote_cmd [HOST] [DEV2_PATH] [DEV2_FALLBACK] -> the remote read command string for
-# the selected HOST: dev2 -> the Linux `cat` probe above (of DEV2_PATH when given -- issue 1441: each
-# venue's own heartbeat file, DEV2_FALLBACK when that one is missing -- else the default path);
-# stream -> the existing Windows `type` probe (both files).
-avsync_heartbeat_remote_cmd() {
-  local host="${1:-$(avsync_heartbeat_host)}" dev2_path="${2:-}" dev2_fallback="${3:-}"
+# avsync_heartbeat_probe VENUE [HOST] -> the probe text of the selected host, empty when it cannot be read.
+# rc 1 = the host is not one of the two. The Windows box has one file pair, whatever the venue.
+avsync_heartbeat_probe() {
+  local host="${2:-$(avsync_heartbeat_host)}" page
+  local -a pfx=()
   case "$host" in
     dev2)
-      if [ -n "$dev2_path" ]; then
-        avsync_heartbeat_linux_probe_cmd "$dev2_path" "$dev2_fallback"
-      else
-        avsync_heartbeat_linux_probe_cmd
-      fi
-      ;;
-    stream) avsync_heartbeat_probe_cmd ;;
-    *) return 1 ;;
-  esac
-}
-
-# avsync_heartbeat_ssh_prefix_argv [HOST] -> the ssh transport argv (ONE ARG PER LINE, WITHOUT the
-# remote command) for the selected HOST. dev2 = plain `ssh ... newlevel@dev2` (KEY AUTH -- no
-# sshpass, NO password anywhere in the argv). stream = `sshpass -p <pw> ssh ... newlevel@<ip>`
-# (the retired Windows box, password auth). Emitted one-arg-per-line so the caller reads it with
-# `mapfile -t` into an array and never re-splits a password containing spaces.
-avsync_heartbeat_ssh_prefix_argv() {
-  local host="${1:-$(avsync_heartbeat_host)}"
-  case "$host" in
-    dev2)
-      printf '%s\n' ssh -o StrictHostKeyChecking=no -o ConnectTimeout=8 "${AVSYNC_HB_DEV2_SSH:-newlevel@dev2}"
+      page="$(avsync_heartbeat_http /api/status)" || return 0
+      avsync_heartbeat_from_status "${1:?venue required}" <<<"$page"
       ;;
     stream)
-      # issue 1584 review: STREAM_IP, else stream-snv's fleet address; a fleet list without the row is a
-      # named rc 1 with no argv (the callers read no argv as "no transport"), never an ssh to `newlevel@`
-      local ip="${STREAM_IP:-}"
-      [ -n "$ip" ] || ip="$(obs_fleet_host_required stream-snv avsync-heartbeat STREAM_IP)" || return 1
-      printf '%s\n' sshpass -p "${STREAM_PW:-newlevel}" ssh -o StrictHostKeyChecking=no -o ConnectTimeout=8 "${STREAM_USER:-newlevel}@${ip}"
+      mapfile -t pfx < <(avsync_heartbeat_ssh_prefix_argv)
+      [ "${#pfx[@]}" -gt 0 ] || return 0
+      timeout "${AVSYNC_HEARTBEAT_SSH_TIMEOUT:-15}" "${pfx[@]}" "$(avsync_heartbeat_probe_cmd)" 2>/dev/null || true
       ;;
     *) return 1 ;;
   esac
+}
+
+# avsync_heartbeat_ssh_prefix_argv -> the ssh argv of the retired Windows stream box, one argument per line, so
+# the caller reads it with `mapfile -t` and never re-splits a password with spaces.
+# issue 1584 review: STREAM_IP, else stream-snv's fleet address; a fleet list without the row is a named rc 1
+# with no argv (the caller reads no argv as "no transport"), never an ssh to `newlevel@`.
+avsync_heartbeat_ssh_prefix_argv() {
+  local ip="${STREAM_IP:-}"
+  [ -n "$ip" ] || ip="$(obs_fleet_host_required stream-snv avsync-heartbeat STREAM_IP)" || return 1
+  printf '%s\n' sshpass -p "${STREAM_PW:-newlevel}" ssh -o StrictHostKeyChecking=no -o ConnectTimeout=8 "${STREAM_USER:-newlevel}@${ip}"
 }
 
 # avsync_heartbeat_has_vlc_leg [HOST] -> exit 0 iff HOST has the #807 VLC-monitor heartbeat leg.

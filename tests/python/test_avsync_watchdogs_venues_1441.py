@@ -1,15 +1,14 @@
 """issue 1441 -- both dev1 lipsync watchdogs loop the venue table (scripts/lib/avsync-venues.sh).
 
-Per venue they read that venue's dev2 heartbeat (`avsync-watchdog-heartbeat-<venue>.txt`) and that
+Per venue they read that venue's heartbeat on dev2's status page and that
 venue's stream box outputActive (its OBS-WS host from the table), keep per-venue state + dedup keys
 (`avsync-<venue>-...`), and name the venue in every page. A venue whose stream box is away (the
 obs-fleet traveling gate) is AWAY: nothing is read for it and it never pages.
 
-Hermetic: a fake `ssh` (the dev2 transport) answers per venue from the remote command it is handed, a
-fake obs_phase2 / notify / curl, OBS_FLEET_HOME pins which traveling box is home, no network.
+Hermetic: a fake `curl` is dev2's status page (issue 1599: no login there) and Discord, a fake obs_phase2 /
+notify, OBS_FLEET_HOME pins which traveling box is home, no network.
 """
 
-import os
 import pathlib
 import subprocess
 # issue 1584: stream-snv's address is read from its fact (the SNV renumber), never typed here.
@@ -22,7 +21,7 @@ _LINEUP_WATCHDOG = _ROOT / "scripts" / "avsync-lineup-alert-watchdog.sh"
 FRESH_OK = "measured: db=-5.4 [2026-10-15 12:00:00] AV offset +0 fr (+0 ms) conf 8.2 :: A/V sync OK (offset 0 ms)"
 FRESH_SILENT = "measured: db=-91.0 [2026-10-15 12:00:00] UNMEASURABLE window (best confidence 3.2 < 4.0 - no usable face)"
 FRESH_OFFSET = "measured: db=-5.4 [2026-10-15 12:00:00] AV offset +2 fr (+80 ms) conf 8.1 :: audio predbieha video o ~80 ms -> ZNIZ 2ME PGM latency o 80"
-STALE = "STALE"   # the fake ssh writes an epoch from 2001 for this one
+STALE = "STALE"   # the fake page gives an epoch from 2001 for this one
 
 
 def _exe(path, body):
@@ -32,7 +31,7 @@ def _exe(path, body):
 
 
 class Rig:
-    """A temp HOME + stub dir: fake ssh answering per venue, fake notify/obs_phase2/curl/systemctl."""
+    """A temp HOME + stub dir: a fake dev2 page, fake notify/obs_phase2/curl/systemctl."""
 
     def __init__(self, tmp_path, snv=FRESH_OK, pp=FRESH_OK):
         self.tmp = tmp_path
@@ -40,29 +39,13 @@ class Rig:
         self.stub.mkdir()
         self.home = tmp_path / "home"
         self.home.mkdir()
-        self.ssh_log = tmp_path / "ssh.log"
+        self.http_log = tmp_path / "http.log"
         self.notify_log = tmp_path / "notify.log"
         self.obs_log = tmp_path / "obs.log"
         self.curl_log = tmp_path / "curl.log"
         self.state = tmp_path / "state"
         (tmp_path / "hb-snv").write_text(snv)
         (tmp_path / "hb-pp").write_text(pp)
-        _exe(
-            self.stub / "ssh",
-            "#!/usr/bin/env python3\n"
-            "import sys, time, pathlib\n"
-            "cmd = sys.argv[-1]\n"
-            f"open({str(self.ssh_log)!r}, 'a').write(cmd + '\\n')\n"
-            f"d = pathlib.Path({str(tmp_path)!r})\n"
-            "if 'measurements-' in cmd:\n"
-            "    sys.exit(0)\n"
-            "venue = 'pp' if 'heartbeat-pp' in cmd else ('snv' if 'heartbeat-snv' in cmd else None)\n"
-            "if venue:\n"
-            "    body = (d / ('hb-' + venue)).read_text()\n"
-            "    epoch = 1000000000 if body == 'STALE' else int(time.time())\n"
-            "    print('%d\\t%s' % (epoch, body))\n"
-            "print('---AVSYNC-HB-SEP---')\n",
-        )
         self.notify = _exe(
             tmp_path / "fake_notify.py",
             f"import sys\nopen({str(self.notify_log)!r}, 'a').write(' '.join(sys.argv[1:]) + '\\n')\n",
@@ -74,9 +57,27 @@ class Rig:
             f"open({str(self.obs_log)!r}, 'a').write(host + '\\n')\n"
             "print('active=' + os.environ.get('FAKE_STREAM_ACTIVE', 'True') + ' path=')\n",
         )
+        # dev2's status page (issue 1599) and Discord's API
         _exe(
             self.stub / "curl",
-            f"#!/bin/sh\necho CURL >> '{self.curl_log}'\nprintf '%s\\n%s' '{{\"id\":\"1\"}}' \"${{FAKE_CURL_HTTP_CODE:-200}}\"\n",
+            "#!/usr/bin/env python3\n"
+            "import json, os, pathlib, sys, time\n"
+            f"d, http_log, curl_log = pathlib.Path({str(tmp_path)!r}), {str(self.http_log)!r}, {str(self.curl_log)!r}\n"
+            "url = sys.argv[-1]\n"
+            "if ':9898/' not in url:\n"
+            "    open(curl_log, 'a').write('CURL\\n')\n"
+            "    print('{\"id\":\"1\"}\\n' + os.environ.get('FAKE_CURL_HTTP_CODE', '200'), end='')\n"
+            "    sys.exit(0)\n"
+            "open(http_log, 'a').write(url + '\\n')\n"
+            "if os.environ.get('FAKE_DEV2') == 'down':\n"
+            "    sys.exit(7)\n"
+            "if url.endswith('/api/status'):\n"
+            "    venues = {}\n"
+            "    for v in ('snv', 'pp'):\n"
+            "        body = (d / ('hb-' + v)).read_text()\n"
+            "        epoch = {'STALE': 1000000000, 'NEVER': None}.get(body, int(time.time()))\n"
+            "        venues[v] = {'epoch': epoch, 'last': None if epoch is None else body}\n"
+            "    print(json.dumps({'venues': venues}))\n",
         )
         _exe(self.stub / "systemctl", "#!/bin/sh\nexit 0\n")
         # issue 1441: the rig-mode read (cam2 painter) -- never the live rig. FAKE_RIG_MODE picks
@@ -131,9 +132,8 @@ def test_heartbeat_watchdog_reads_each_venues_own_heartbeat(tmp_path):
     rig = Rig(tmp_path)
     p = rig.run(_HB_WATCHDOG)
     assert p.returncode == 0, p.stderr
-    cmds = rig.lines(rig.ssh_log)
-    assert any("avsync-watchdog-heartbeat-snv.txt" in c for c in cmds), cmds
-    assert any("avsync-watchdog-heartbeat-pp.txt" in c for c in cmds), cmds
+    assert rig.lines(rig.http_log) == ["http://10.77.9.12:9898/api/status"] * 2
+    assert "snv watchdog: last_heartbeat_epoch=" in p.stderr and "pp watchdog: last_heartbeat_epoch=" in p.stderr, p.stderr
     assert rig.lines(rig.notify_log) == [], "two fresh heartbeats must never page"
 
 
@@ -164,7 +164,7 @@ def test_heartbeat_watchdog_away_venue_is_never_read_nor_paged(tmp_path):
     p = rig.run(_HB_WATCHDOG, home_boxes="nothing-is-home")
     assert p.returncode == 0, p.stderr
     assert "pp: AWAY" in p.stderr
-    assert not any("heartbeat-pp" in c for c in rig.lines(rig.ssh_log))
+    assert len(rig.lines(rig.http_log)) == 1, "only SNV was read"
     assert rig.lines(rig.notify_log) == []
 
 
@@ -200,9 +200,22 @@ def test_heartbeat_watchdog_default_fetch_reads_the_venue_day_logs(tmp_path):
     env_extra = {"AVSYNC_REPORT_FETCH_CMD": ""}
     p = rig.run(_HB_WATCHDOG, ["--dry-run"], extra=env_extra)
     assert p.returncode == 0, p.stderr
-    fetches = [c for c in rig.lines(rig.ssh_log) if "measurements-" in c]
-    assert any("measurements-snv-" in c for c in fetches), fetches
-    assert any("measurements-pp-" in c for c in fetches), fetches
+    fetches = [c for c in rig.lines(rig.http_log) if "/rows/" in c]
+    assert sorted(fetches) == ["http://10.77.9.12:9898/rows/pp", "http://10.77.9.12:9898/rows/snv"]
+
+
+def test_a_page_that_does_not_answer_is_no_data_and_never_a_page(tmp_path):
+    rig = Rig(tmp_path, snv=STALE, pp=STALE)
+    p = rig.run(_HB_WATCHDOG, extra={"FAKE_DEV2": "down", "AVSYNC_REPORT_FETCH_CMD": ""})
+    assert p.returncode == 0 and "no probe output" in p.stderr and "no rows this pass" in p.stderr, p.stderr
+    assert rig.lines(rig.notify_log) == []
+
+
+def test_a_venue_that_was_never_measured_is_stale(tmp_path):
+    rig = Rig(tmp_path, snv=FRESH_OK, pp="NEVER")
+    rig.run(_HB_WATCHDOG)
+    calls = rig.lines(rig.notify_log)
+    assert len(calls) == 1 and "[PP]" in calls[0], calls
 
 
 def test_heartbeat_watchdog_has_no_hand_typed_stream_address():
@@ -217,8 +230,7 @@ def test_lineup_reads_each_venues_stream_state_from_the_table_host(tmp_path):
     p = rig.run(_LINEUP_WATCHDOG, ["--dry-run"])
     assert p.returncode == 0, p.stderr
     assert rig.lines(rig.obs_log) == ["stream-pp.remote.lan", STREAM_SNV]
-    cmds = rig.lines(rig.ssh_log)
-    assert any("heartbeat-snv" in c for c in cmds) and any("heartbeat-pp" in c for c in cmds)
+    assert rig.lines(rig.http_log) == ["http://10.77.9.12:9898/api/status"] * 2
 
 
 def test_lineup_pages_a_dead_pp_line_with_the_pp_key(tmp_path):

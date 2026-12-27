@@ -166,17 +166,15 @@ The full text of this rule is in `.claude/rules-reference/avsync-monitoring.md`,
   alarm never fails open by silently watching nothing.
   The lineup `--assert` is NO-GO on a table problem (review round 2: never GO on the venues left
   while one goes unwatched). The table cache is never inherited: sourcing the lib unsets it.
-- **The legacy venue falls back to the old single files on dev2:** its heartbeat read is
-  `{ cat <per-venue> || cat ~/.camera-box/avsync-watchdog-heartbeat.txt; }`
-  (`avsync_venue_dev2_legacy_heartbeat_remote_path`), and its report reads the old
-  `measurements-<day>.tsv` too (the decider sorts and dedups rows by epoch). So SNV never pages stale
-  whichever of dev1 / dev2 is upgraded first. PP has no old file.
+- **dev1 reads dev2 over HTTP, never by login (issue 1599):** `http://10.77.9.12:9898/api/status` gives each venue's
+  last pass (`epoch`, `last`), `/rows/<venue>` its day logs of yesterday and today (`scripts/avsync_status.py`). A page
+  that does not answer is no data and never pages; a venue with `epoch: null` is stale and does. A change of the page
+  goes to dev2 first (`avsync-dev2-install.sh --install`), then to dev1's checkout.
 - **The report state moves once:** the legacy venue seeds its work copy from the pre-issue-1441
   `AVSYNC_REPORT_STATE_FILE` while `<base>-snv.json` does not exist, and removes the old file only
   after the per-venue file was committed (`--dry-run` never moves it). No START re-post on the rollout.
 - Env knobs that changed meaning: `STREAM_OBS_WS_HOST` is no longer read (each venue's OBS-WS host
-  comes from the table); `AVSYNC_HB_DEV2_WATCHDOG_PATH` is only the default of a no-venue caller of
-  `avsync_heartbeat_linux_probe_cmd`; `STREAM_IP` (the retired Windows host) defaults to the legacy
+  comes from the table); `STREAM_IP` (the retired Windows host) defaults to the legacy
   venue's table host. No dev1 unit or drop-in set any of them (checked 15.10.2026).
 - **Keys:** state `<venue>_<leg>_*`, `<venue>_lineup_*`, `<venue>_offset_*`; report state
   `<AVSYNC_REPORT_STATE_FILE base>-<venue>.json`; dedup `avsync-<venue>-heartbeat-<leg>` (bucketed),

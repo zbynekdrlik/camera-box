@@ -168,7 +168,7 @@ def test_the_genlock_audit_snapshot_names_a_missing_strih_row_and_reads_nothing(
 
 def test_the_avsync_stream_prefix_refuses_a_missing_stream_row(tmp_path):
     r = _bash(tmp_path,
-              '. "$1"; if out="$(avsync_heartbeat_ssh_prefix_argv stream)"; then echo RC=0; else echo "RC=$?"; fi; '
+              '. "$1"; if out="$(avsync_heartbeat_ssh_prefix_argv)"; then echo RC=0; else echo "RC=$?"; fi; '
               'printf "OUT=%s\\n" "$out"',
               [SCRIPTS / "lib" / "avsync-heartbeat.sh"], {"OBS_FLEET": ONLY_STRIH})
     assert "RC=1" in r.stdout and "@" not in r.stdout, (r.stdout, r.stderr)

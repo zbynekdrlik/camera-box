@@ -115,7 +115,7 @@ OBS_PHASE2="${AVSYNC_LINEUP_OBS_PHASE2:-$HERE/obs_phase2.py}"
 # a failed unit AND a pass that pages nothing (8.12.2026 16:46). A bound read that times out reads
 # exactly like an unreachable one (empty heartbeat / stream state null), never a false page. A value
 # that is not a positive whole number falls back (GNU `timeout 0` = no bound).
-SSH_TIMEOUT="${AVSYNC_LINEUP_SSH_TIMEOUT:-15}"       # the dev2 heartbeat read (s)
+SSH_TIMEOUT="${AVSYNC_LINEUP_SSH_TIMEOUT:-15}"       # the heartbeat read (s)
 OBS_WS_TIMEOUT="${AVSYNC_LINEUP_OBS_WS_TIMEOUT:-15}" # the stream-status OBS-WS read (s)
 DECIDE_TIMEOUT="${AVSYNC_LINEUP_DECIDE_TIMEOUT:-5}"  # the local decider (s)
 NOTIFY_TIMEOUT="${AVSYNC_LINEUP_NOTIFY_TIMEOUT:-20}" # one airuleset notify (s)
@@ -198,22 +198,8 @@ HEARTBEAT_EPOCH=""
 HEARTBEAT_STATUS=""
 gather_heartbeat() {
   local probe_out watchdog_segment
-  # #1331: transport + remote read command from the shared lib, selected by AVSYNC_HEARTBEAT_HOST
-  # (default "dev2" Linux GPU measurer, key auth, no sshpass; "stream" keeps the Windows path). This
-  # watchdog only ever reads the WATCHDOG segment (the lineup line), so dev2's absent vlc leg is a
-  # non-issue here.
-  local -a pfx=()
-  mapfile -t pfx < <(avsync_heartbeat_ssh_prefix_argv)
-  if [ "${#pfx[@]}" -eq 0 ]; then
-    log "ERROR: unknown AVSYNC_HEARTBEAT_HOST='$(avsync_heartbeat_host)' -- no probe transport"
-    HEARTBEAT_EPOCH=""; HEARTBEAT_STATUS=""
-    return 0
-  fi
-  # issue 1441: dev2 reads VENUE's own heartbeat file (the retired stream host keeps its fixed path).
-  # (the legacy venue falls back to the old single file a not-yet-upgraded dev2 still writes)
-  probe_out="$(timeout "$SSH_TIMEOUT" "${pfx[@]}" "$(avsync_heartbeat_remote_cmd "" \
-    "$(avsync_venue_dev2_heartbeat_remote_path "$VENUE")" \
-    "$(avsync_venue_dev2_legacy_heartbeat_remote_path "$VENUE")")" 2>/dev/null || true)"
+  probe_out="$(AVSYNC_HEARTBEAT_SSH_TIMEOUT="$SSH_TIMEOUT" avsync_heartbeat_probe "$VENUE")" \
+    || log "ERROR: unknown AVSYNC_HEARTBEAT_HOST='$(avsync_heartbeat_host)' -- no probe transport"
   watchdog_segment="$(avsync_heartbeat_extract_segment "$probe_out" watchdog)"
   HEARTBEAT_EPOCH="$(avsync_heartbeat_last_epoch "$watchdog_segment")"
   HEARTBEAT_STATUS="$(avsync_heartbeat_last_status "$watchdog_segment")"
@@ -531,11 +517,9 @@ preflight_venue() {
 
 # ── main ─────────────────────────────────────────────────────────────────────
 main() {
-  # #6: both modes ssh the heartbeat, build facts (jq) and call the decider (python3) -- a missing
-  # one must fail LOUD, never silently mute the alarm. #1331: sshpass is only needed for the
-  # "stream" (Windows, password auth) host; the default "dev2" host uses key auth, so require
-  # sshpass ONLY when it is actually the selected transport.
-  require_tools ssh python3 jq
+  # #6: both modes read the heartbeat, build facts (jq) and call the decider (python3) -- a missing
+  # tool must fail LOUD, never silently mute the alarm. sshpass only for the retired "stream" host.
+  require_tools curl python3 jq
   if [ "$(avsync_heartbeat_host)" = "stream" ]; then require_tools sshpass; fi
   if [ "$MODE" = "assert" ]; then
     log "pre-event assert (dry_run=$DRY_RUN)"

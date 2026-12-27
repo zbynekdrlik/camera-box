@@ -35,7 +35,7 @@ switch to skip it in that mode. A refused delivery, a guard refusal, no VOD or a
 | `scripts/av_gate_session.py` | restreamer's session API client: `start` / `status` / `wait-ready` / `stop` / `wait-done`, exit 0 OK / 2 UNKNOWN, one JSON line |
 | `scripts/youtube_leg_obs.py` | StartStream / StopStream / record start on the stream OBS through `obs_phase2._conn` / `_rpc` |
 | `scripts/youtube_leg_e2e.py` | the orchestration: `start`, `watch`, `stop`, `recover`, `prefetch`, `measure`, `purge`; the state in `$OUTDIR/youtube-leg/state.json` |
-| `scripts/youtube_leg_host.py` | the measurement host (dev2) over key-auth ssh: stage, pull from the stream box, early decode, the verdict tool, fetch-back, cleanup |
+| `scripts/youtube_leg_host.py` | the measurement host (dev1 itself, or another over ssh): stage, pull from the stream box, early decode, the verdict tool, fetch-back, cleanup |
 | `scripts/lib/youtube-leg.sh` | the call surface for recording-e2e.sh (issue-675 pattern): `youtube_leg_start` / `_stop` / `_cleanup_stop` / `_gate` |
 | `scripts/e2e_report_youtube.py` | the `youtube_leg` block in the Discord report + the per-point table (job summary + PR comment) |
 
@@ -145,11 +145,15 @@ switch to skip it in that mode. A refused delivery, a guard refusal, no VOD or a
   pre-record slack (`PAINTER_PRE_RECORD_SLACK_SECS`) grew 1200 -> 1800 for the ready wait. A run that
   still hits the job timeout leaves no block: the per-point page reads the stage dir (`--stage-dir`)
   and shows that as RED ("no verdict was folded"), never as "not measured".
-- **Where the measurement runs: dev2** (design 6387919956 part c, next section); dev1 orchestrates + folds.
+- **Where the measurement runs: dev1** (`local`, issue 1599; next section).
 - The 703 byte window (merge -> `exit "$GATE"`): 12373 of 13000 bytes after this stage; 12608 of
   14000 after the issue-1387 JPEG XS link gate. The next step added there must re-measure it.
 
 ## The measurement on dev2 (main design 6387919956, parts b + c, 24.10.2026)
+
+**Since 27.12.2026 (issue 1599) it runs on dev1 itself, without ssh** (`youtube_leg_host.LOCAL`, 6 decode workers at
+normal priority); `YOUTUBE_LEG_MEASURE_HOST=user@host` still puts it on another machine over ssh, which is what this
+section describes. Its time on dev1 is not measured yet: compare the first run with the table below.
 
 - **Access:** plain key-auth ssh `newlevel@dev2` (`YOUTUBE_LEG_MEASURE_HOST`), the access the dev2
   avsync measurer already uses; no new credential. The stream box password the E2E holds

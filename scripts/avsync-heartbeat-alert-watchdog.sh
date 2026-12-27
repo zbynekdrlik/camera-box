@@ -119,25 +119,10 @@ report_state_path() {
 
 log() { printf '%s [avsync-heartbeat-alert-watchdog] %s\n' "$(date '+%Y-%m-%dT%H:%M:%S%z')" "$*" >&2; }
 
-# ── measure (SSH + the shared avsync-heartbeat probe) ───────────────────────
-# #1331: the transport + remote read command now come from the shared lib, selected by
-# AVSYNC_HEARTBEAT_HOST (default "dev2" -- the Linux GPU measurer, key auth, no sshpass/password;
-# "stream" keeps the retired Windows box's sshpass+`type` path). The stream-path STREAM_* env the
-# lib reads is the SAME the config block above sets (STREAM_PW/STREAM_USER/STREAM_IP), so the
-# fallback credentials are unchanged.
-# issue 1441: dev2 reads VENUE's own heartbeat file (the retired stream host keeps its fixed paths).
+# ── measure (the shared avsync-heartbeat probe) ─────────────────────────────
 measure() {
-  local -a pfx=()
-  mapfile -t pfx < <(avsync_heartbeat_ssh_prefix_argv)
-  if [ "${#pfx[@]}" -eq 0 ]; then
-    log "ERROR: unknown AVSYNC_HEARTBEAT_HOST='$(avsync_heartbeat_host)' -- no probe transport; nothing to decide this pass"
-    PROBE_OUT=""
-    return 0
-  fi
-  # the legacy venue falls back to the old single file a not-yet-upgraded dev2 still writes
-  PROBE_OUT="$("${pfx[@]}" "$(avsync_heartbeat_remote_cmd "" \
-    "$(avsync_venue_dev2_heartbeat_remote_path "$VENUE")" \
-    "$(avsync_venue_dev2_legacy_heartbeat_remote_path "$VENUE")")" 2>/dev/null || true)"
+  PROBE_OUT="$(avsync_heartbeat_probe "$VENUE")" \
+    || log "ERROR: unknown AVSYNC_HEARTBEAT_HOST='$(avsync_heartbeat_host)' -- no probe transport; nothing to decide this pass"
 }
 
 # ── read / write persisted state (same key=value shape as the #391/#882 siblings) ──────────────
@@ -212,35 +197,16 @@ post_discord_verdict() {
 
 # ── #1331 verified-A/V session report (REPLACES the raw one-clip Discord forward) ─────────
 # report_fetch_rows -> emit the dev2 per-day rows ("<epoch>\t<status>", today + yesterday). The
-# AVSYNC_REPORT_FETCH_CMD seam lets the dry-run tests stub the fetch; otherwise the SAME key-auth ssh
-# transport the heartbeat probe uses (avsync_heartbeat_ssh_prefix_argv) cats the two day files. Never
-# fatal -- a fetch failure yields no rows (the report simply skips this pass).
-# #1331 (review F4): the day FILE names come from THIS box's (dev1) local date, while dev2 wrote the
-# files under dev2's local date -- correct while both boxes share Europe/Bratislava (they do). The
-# fetch pulls today's + YESTERDAY's file, so a row written near local midnight is still in the window;
-# and aggregation is EPOCH-based (TZ-independent), so only which files are fetched depends on the day.
-# issue 1441: VENUE's own day files (measurements-<venue>-<day>.tsv); the fetch seam gets the venue as $1.
+# AVSYNC_REPORT_FETCH_CMD seam lets the dry-run tests stub the fetch (it gets the venue as $1); otherwise
+# dev2's status page gives the venue's day logs of yesterday and today (`/rows/<venue>`). Never fatal -- a
+# fetch failure yields no rows (the report simply skips this pass).
 report_fetch_rows() {
   if [ -n "${AVSYNC_REPORT_FETCH_CMD:-}" ]; then
     bash -c "$AVSYNC_REPORT_FETCH_CMD" avsync-report-fetch "$VENUE" 2>/dev/null || true
     return 0
   fi
-  local -a pfx=()
-  mapfile -t pfx < <(avsync_heartbeat_ssh_prefix_argv)
-  if [ "${#pfx[@]}" -eq 0 ]; then
-    log "report: no ssh transport for host=$(avsync_heartbeat_host) -- no rows this pass"
-    return 0
-  fi
-  local today yday files
-  today="$(date +%Y-%m-%d)"
-  yday="$(date -d 'yesterday' +%Y-%m-%d 2>/dev/null || echo "$today")"
-  files="\$HOME/avsync/measurements-$VENUE-$yday.tsv \$HOME/avsync/measurements-$VENUE-$today.tsv"
-  # the legacy venue also reads the old single day logs (a not-yet-upgraded dev2 still writes them;
-  # the decider sorts + dedups rows by epoch, so reading both never double-counts a pass)
-  if [ "$VENUE" = "$AVSYNC_LEGACY_HEARTBEAT_VENUE" ]; then
-    files="$files \$HOME/avsync/measurements-$yday.tsv \$HOME/avsync/measurements-$today.tsv"
-  fi
-  "${pfx[@]}" "cat $files 2>/dev/null" 2>/dev/null || true
+  [ "$(avsync_heartbeat_host)" = dev2 ] || return 0
+  avsync_heartbeat_http "/rows/$VENUE" || log "report: $VENUE: ${AVSYNC_STATUS_URL}/rows/$VENUE does not answer -- no rows this pass"
 }
 
 # run_report_pass -> fetch the rows, run the PURE decider, and post each returned message (one Discord
@@ -405,7 +371,7 @@ run_venue_pass() {
   if [ -z "${PROBE_OUT:-}" ]; then
     # #1331: the heartbeat legs have nothing to decide, but the report pass is INDEPENDENT (its own
     # fetch), so we skip only the legs here -- never the report.
-    log "ERROR: $VENUE: no probe output (ssh/connectivity failure) -- skipping its heartbeat legs this pass"
+    log "ERROR: $VENUE: no probe output (the host did not answer) -- skipping its heartbeat legs this pass"
   else
     local watchdog_segment vlc_segment watchdog_epoch vlc_epoch
     watchdog_segment="$(avsync_heartbeat_extract_segment "$PROBE_OUT" watchdog)"

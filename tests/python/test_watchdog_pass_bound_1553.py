@@ -17,6 +17,7 @@ import json
 import os
 import pathlib
 import re
+import socket
 import subprocess
 import time
 
@@ -128,7 +129,7 @@ def test_avsync_lineup_unit_ceiling_covers_the_worst_pass_over_every_venue():
 
 def test_avsync_lineup_bounds_its_ssh_obsws_decider_and_notify_calls():
     s = LINEUP.read_text()
-    assert 'timeout "$SSH_TIMEOUT" "${pfx[@]}"' in s
+    assert 'AVSYNC_HEARTBEAT_SSH_TIMEOUT="$SSH_TIMEOUT" avsync_heartbeat_probe' in s
     assert 'timeout "$OBS_WS_TIMEOUT" python3 "$OBS_PHASE2"' in s
     assert s.count('timeout "$DECIDE_TIMEOUT" python3 "$LINEUP_DECIDER"') == 3  # liveness, offset, preflight
     assert s.count('timeout "$NOTIFY_TIMEOUT" python3 "$NOTIFY" notify') == 2  # fire_notify, fire_offset_notify
@@ -145,13 +146,15 @@ def test_avsync_lineup_a_hung_heartbeat_ssh_and_obsws_read_end_the_pass_in_bound
     stub.mkdir()
     home = tmp_path / "home"
     home.mkdir()
-    _exe(stub / "ssh", "#!/bin/sh\nexec sleep 60\n")        # dev2 connects, the read never returns
+    page = socket.create_server(("127.0.0.1", 0))   # dev2's page connects and never answers
+    _exe(stub / "ssh", "#!/bin/sh\nexec sleep 60\n")        # so does cam2
     # the cam2 rig-mode read: the real sshpass runs `timeout N ssh ...`, the ssh hangs
     _exe(stub / "sshpass", '#!/bin/sh\nshift 2\nexec "$@"\n')
     obs = _exe(tmp_path / "obs_phase2.py", "import time\ntime.sleep(60)\n")
     notify = _exe(tmp_path / "notify.py", "import sys\n")
     env = {
         "PATH": f"{stub}:/usr/bin:/bin", "HOME": str(home), "AVSYNC_HEARTBEAT_HOST": "dev2",
+        "AVSYNC_STATUS_URL": f"http://127.0.0.1:{page.getsockname()[1]}",
         "OBS_FLEET_HOME": "stream-snv", "AIRULESET_NOTIFY": str(notify),
         "AVSYNC_LINEUP_STATE_FILE": str(tmp_path / "state"), "AVSYNC_LINEUP_OBS_PHASE2": str(obs),
         "AVSYNC_OBS_PHASE2": str(obs), "AVSYNC_LINEUP_SYSTEMCTL": "/bin/true",
