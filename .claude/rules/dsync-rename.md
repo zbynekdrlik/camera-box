@@ -91,11 +91,8 @@ alex-nb + resolume-pp stay rows that the upgrader rolls and the version gate pin
 there until airuleset#1311), but `DSYNC_GRADED_NODES` drops them from every grader; alex-nb left
 `DSYNC_SELF_UPGRADED_NODES`, so camera-box rolls it again.
 
-**15.11.2026: dsync upgrades resolume-pp itself** (over MCP, v1.35.4), on top of grading it; dsync is
-the only writer there. camera-box hands it over completely: no fleet row (no roll, no pin, no drift
-read, no clock watchdog), off `DSYNC_GRADED_NODES` (alex-nb stays), and `resolume-pp.remote.lan` joined
-`DSYNC_FLEET_HANDED_OVER`, so the version gate's outside-fleet scan names it `HANDED-OVER`. Its
-obs-fleet row (issue 1426) is unrelated and stays.
+**resolume-pp** went to dsync on 15.11.2026 and came back on 27.12.2026 (issue 1695): camera-box installs dsync
+there, dsync grades it.
 
 **15.11.2026, the same day: dsync takes mbc + fohabl completely** (dsync confirmed it grades both and
 upgrades them). No fleet rows (no roll, no pin, no report-only version row, no drift read, no clock
