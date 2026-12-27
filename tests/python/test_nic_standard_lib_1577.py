@@ -10,6 +10,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
@@ -422,3 +424,24 @@ def test_apply_now_warns_but_never_fails_setup_on_a_nic_it_could_not_set(tmp_pat
     assert r.stdout.rstrip().endswith("rc=0"), r.stdout
     assert len(calls) == 2
     assert "WARNING: nic-standard: a NIC is still outside dstack's standard (above, rc=1)" in r.stdout
+
+
+@pytest.mark.parametrize("role", ["cambox", "obs-box"])
+def test_the_launcher_gives_its_setter_a_path_when_udev_started_it_without_one(tmp_path, role):
+    """issue 1703: udev starts a program with no PATH, dstack's setter then found no `ethtool`, and no box got its
+    network standard at boot or after a re-plug (stream-snv 27.12.2026: exit code 1 at every add since 13.12.)."""
+    d = tmp_path / "std"
+    d.mkdir()
+    (d / "nic-standard-apply.py").write_text(
+        "import shutil, os\nprint('PATH', os.environ.get('PATH'))\nprint('sh', shutil.which('sh', path=os.environ.get('PATH', '')))\n")
+    launcher = tmp_path / "launcher"
+    text = subprocess.run(["bash", "-c", f'. "{F.REPO}/scripts/lib/nic-standard.sh"; nic_standard_launcher_text {role}'],
+                          capture_output=True, text=True, timeout=30, env={**os.environ, "NIC_STANDARD_DIR": str(d)})
+    assert text.returncode == 0, text.stderr
+    launcher.write_text(text.stdout)
+    r = subprocess.run(["/bin/bash", str(launcher)], capture_output=True, text=True, timeout=30,
+                       env={"ACTION": "add", "INTERFACE": "rig0", "NIC_STANDARD_SYS": str(tmp_path)})
+    assert r.returncode == 0, r.stderr
+    path = next(ln for ln in r.stdout.splitlines() if ln.startswith("PATH "))[5:].split(":")
+    assert "/usr/sbin" in path and "/usr/bin" in path, r.stdout
+    assert "sh None" not in r.stdout
