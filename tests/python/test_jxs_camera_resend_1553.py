@@ -262,10 +262,15 @@ def test_the_resend_variables_and_counters_are_vstacks_own():
     assert 'pub const RESEND_CAP_ENV: &str = "CAMERA_BOX_JXS_RESEND_CAP";' in o
     assert "pub const MAX_RESEND_PER_FRAME: u32 = 64;" in o
     s = vstack_src.read(SEND_RS)
-    # since v1.9.25 the variables are read in env_settings and applied apart (a saved config may replace the hold)
-    start = s.index("pub fn env_settings(")
-    body = s[start:s.index("\n    }\n", start)]
-    assert "env(RESEND_HOLD_ENV)" in body and "env(RESEND_CAP_ENV)" in body, body
+    # since v1.9.25 the variables are read apart from their use (a saved config may replace the hold); since v2.4.2
+    # EnvSettings::from_box reads them and env_settings hands it the process's environment
+    def body(fn):
+        start = s.index(f"pub fn {fn}(")
+        return s[start:s.index("\n    }\n", start)]
+    read = body("from_box")
+    assert "env(RESEND_HOLD_ENV)" in read and "env(RESEND_CAP_ENV)" in read, read
+    given = body("env_settings")
+    assert "EnvSettings::from_box(" in given and "std::env::var(k).ok()" in given, given
     assert ".with_resend(resend_hold_ms, self.resend_cap)" in s
     link = vstack_src.read(LINK_RS)
     assert '"resend_requests={} resent={} resend_missed={} resend_capped={} resend_fails={}"' in link

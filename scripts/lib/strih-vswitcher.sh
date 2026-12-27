@@ -136,6 +136,8 @@ strih_vswitcher_media_env() {
     "FOLDER=${VSWITCHER_RECORDINGS}" \
     "# NDI is sent with our own library (issue 1692); after a start it did not survive, vswitcher takes libndi." \
     "VSWITCHER_NDI=nstack" \
+    "# Hours of the longest service: a camera recorded beside the program ends earlier and leaves it that room (issue 1713)." \
+    "VSWITCHER_PROGRAM_HOURS=7" \
     "OPTIONS=--dante ${dev% *} --dante-interface ${iface} --dante-slot ${dev#* } --dante-left \"${label} L\" --dante-right \"${label} R\" --dante-state $1/.local/state/vswitcher/dante.json"
 }
 
