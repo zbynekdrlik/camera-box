@@ -401,7 +401,7 @@ if WHY="$(obs_box_step_applies 6-hdmi)"; then
   strih_drm_output_provision "$USER_HOME" "$DESKTOP_USER" "$HERE" "$(strih_lx_hdmi_output_backend)"
 else echo "  SKIP: ${WHY}"; fi
 if [ -n "${GH_TOKEN:-}" ]; then
-  curl -fsSL -H "Authorization: token ${GH_TOKEN}" -H 'Accept: application/vnd.github.raw' \
+  printf 'Authorization: token %s\n' "$GH_TOKEN" | curl -fsSL -H @- -H 'Accept: application/vnd.github.raw' \
     "https://api.github.com/repos/${GENLOCK_REPO}/contents/scripts/obs_phase2.py?ref=dev" \
     -o /usr/local/bin/obs_phase2.py 2>/dev/null && chmod 0755 /usr/local/bin/obs_phase2.py \
     && echo "  installed obs_phase2.py (shared seeding primitives)" \
@@ -546,7 +546,7 @@ echo "  strih-bundle-state-server.service installed (serves /bundle-state.json f
 install -d -m 755 /opt/camera-box
 if [ -n "${GH_TOKEN:-}" ]; then
   for _bss in "${BUNDLE_STATE_SERVER_FILES[@]}"; do
-    curl -fsSL -H "Authorization: token ${GH_TOKEN}" -H 'Accept: application/vnd.github.raw' \
+    printf 'Authorization: token %s\n' "$GH_TOKEN" | curl -fsSL -H @- -H 'Accept: application/vnd.github.raw' \
       "https://api.github.com/repos/${GENLOCK_REPO}/contents/scripts/${_bss}?ref=dev" \
       -o "/opt/camera-box/${_bss}" 2>/dev/null \
       || fail "issue 1317: could not fetch scripts/${_bss} (GH_TOKEN scope?) -- required for the :8899 bundle-state server"
