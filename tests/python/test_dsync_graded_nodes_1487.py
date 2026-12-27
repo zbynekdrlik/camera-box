@@ -53,15 +53,14 @@ def _bash(tmp_path, body, **env):
 def test_the_handed_over_nodes_are_no_rows_and_the_graded_one_stays(tmp_path):
     names = _bash(tmp_path, "dantesync_fleet_names").stdout.split()
     assert "iem-snv" not in names and "companion-snv" not in names
-    assert "resolume-pp" not in names  # 15.11.2026: dsync grades AND upgrades it
     assert "mbc" not in names and "fohabl" not in names  # 15.11.2026: dsync's completely
-    assert "alex-nb" in names
+    assert "alex-nb" in names and "resolume-pp" in names  # issue 1695: camera-box installs both
 
 
 def test_the_defaults_of_the_dsync_lists(tmp_path):
     r = _bash(tmp_path, 'printf "%s|%s|%s" "${DSYNC_SELF_UPGRADED_NODES-unset}" "$DSYNC_GRADED_NODES" '
                         '"$DSYNC_FLEET_HANDED_OVER"')
-    assert r.stdout == ("unset|alex-nb|iem-snv.lan companion-snv.lan resolume-pp.remote.lan 10.77.7.32 10.77.7.30"), r.stderr
+    assert r.stdout == ("unset|alex-nb resolume-pp|iem-snv.lan companion-snv.lan 10.77.7.32 10.77.7.30"), r.stderr
 
 
 def test_the_self_upgraded_mechanism_is_gone_with_its_consumers(tmp_path):
@@ -83,7 +82,7 @@ def test_the_audio_vlan_pcs_are_handed_over_by_their_row_address(tmp_path, host,
     assert r.stdout.strip() == f"rc={rc}", r.stderr
 
 
-@pytest.mark.parametrize("name,rc", [("alex-nb", 0), ("resolume-pp", 1), ("strih-pp", 1), ("mbc", 1), ("fohabl", 1),
+@pytest.mark.parametrize("name,rc", [("alex-nb", 0), ("resolume-pp", 0), ("strih-pp", 1), ("mbc", 1), ("fohabl", 1),
                                      ("alex", 1), ("", 1)])
 def test_dsync_graded_accessor(tmp_path, name, rc):
     r = _bash(tmp_path, f'set +e; dantesync_fleet_dsync_graded "{name}"; echo "rc=$?"')
@@ -92,7 +91,7 @@ def test_dsync_graded_accessor(tmp_path, name, rc):
 
 def test_graded_here_drops_only_the_dsync_graded_names_and_keeps_the_order(tmp_path):
     r = _bash(tmp_path, 'printf "%s" "$(dantesync_fleet_graded_here "cam1 resolume-pp strih-pp alex-nb stream-pp")"')
-    assert r.stdout == "cam1 resolume-pp strih-pp stream-pp"
+    assert r.stdout == "cam1 strih-pp stream-pp"
     empty = _bash(tmp_path, 'printf "[%s]" "$(dantesync_fleet_graded_here "")"')
     assert empty.stdout == "[]"
 
@@ -103,8 +102,8 @@ def test_an_empty_graded_list_grades_everything_here_again(tmp_path):
 
 
 @pytest.mark.parametrize("host,rc", [("iem-snv.lan", 0), ("IEM-SNV.LAN.", 0), ("iem-snv", 0),
-                                     ("companion-snv.lan", 0), ("resolume-pp.remote.lan", 0),
-                                     ("RESOLUME-PP.REMOTE.LAN.", 0), ("resolume-pp", 0), ("iem-snv-2.lan", 1), ("stray.lan", 1),
+                                     ("companion-snv.lan", 0), ("COMPANION-SNV.LAN.", 0),
+                                     ("resolume-pp.remote.lan", 1), ("resolume-pp", 1), ("iem-snv-2.lan", 1), ("stray.lan", 1),
                                      ("iem-snv.pp.lan", 1), ("?", 1), ("", 1)])
 def test_handed_over_matches_name_label_case_and_ptr_dot(tmp_path, host, rc):
     r = _bash(tmp_path, f'set +e; dantesync_fleet_handed_over "{host}"; echo "rc=$?"')
@@ -157,7 +156,7 @@ def test_the_drift_check_never_reads_a_dsync_graded_node(tmp_path):
                        env=_env(DANTESYNC_CONFIG_DRIFT_FETCH_CMD=str(stub), OBS_FLEET_HOME="alex-nb resolume-pp",
                                 DANTESYNC_FLEET_CRED_FILE=str(tmp_path / "none.env")))
     assert "node=alex-nb role=audio verdict=SKIPPED (graded by dsync" in r.stdout, r.stdout + r.stderr
-    assert "node=resolume-pp" not in r.stdout, r.stdout  # 15.11.2026: no row, handed over to dsync
+    assert "node=resolume-pp role=video-pp verdict=SKIPPED (graded by dsync" in r.stdout, r.stdout + r.stderr
     assert "node=mbc" not in r.stdout and "node=fohabl" not in r.stdout, r.stdout
     assert log.read_text().split() == [cam], log.read_text()
 
@@ -181,13 +180,13 @@ def _stub_bin(tmp_path, versions):
 
 _HOSTS = ["10.77.9.6%d" % n for n in (2, 3, 5)] + ["10.77.9.202", STREAM_SNV, "resolume.lan",
                                                    "10.77.7.32", "10.77.7.30", "resolume-pp.remote.lan", "10.77.7.109"]
-_DSYNC_OWNED = ("resolume-pp.remote.lan", "10.77.7.32", "10.77.7.30")
+_DSYNC_OWNED = ("10.77.7.32", "10.77.7.30")
 _HOME = "strih-snv stream-snv resolume-snv resolume-pp alex-nb"
 
 
 def test_the_upgrader_still_rolls_alex_nb_and_never_the_nodes_dsync_owns(tmp_path):
     v = {h: _PIN for h in _HOSTS}
-    for h in _DSYNC_OWNED + ("10.77.7.109",):
+    for h in _DSYNC_OWNED + ("10.77.7.109", "resolume-pp.remote.lan"):
         v[h] = "1.8.10"
     b = _stub_bin(tmp_path, v)
     env = _env(PATH=f"{b}:/usr/bin:/bin", OBS_FLEET_HOME=_HOME, DANTESYNC_FLEET_CRED_FILE=str(tmp_path / "none.env"),
@@ -196,8 +195,9 @@ def test_the_upgrader_still_rolls_alex_nb_and_never_the_nodes_dsync_owns(tmp_pat
                        capture_output=True, text=True, env=env)
     assert r.returncode == 0, r.stdout + r.stderr
     assert re.search(r"^\s+alex-nb\s+win\s+1\.8\.10\s+-> NEWER", r.stdout, re.M), r.stdout
-    # 15.11.2026: dsync upgrades resolume-pp, mbc and fohabl itself, so camera-box never lists or dials them
-    assert not re.search(r"^\s*(resolume-pp|mbc|fohabl)\s", r.stdout, re.M), r.stdout
+    assert re.search(r"^\s+resolume-pp\s+win\s+1\.8\.10\s+-> NEWER", r.stdout, re.M), r.stdout  # issue 1695
+    # 15.11.2026: dsync upgrades mbc and fohabl itself, so camera-box never lists or dials them
+    assert not re.search(r"^\s*(mbc|fohabl)\s", r.stdout, re.M), r.stdout
     assert "NOT ROLLED" not in r.stdout
     dials = {d.split("@", 1)[-1] for d in (tmp_path / "dials.log").read_text().split()}
     assert not dials & set(_DSYNC_OWNED), dials
@@ -218,7 +218,7 @@ def test_the_version_gate_still_pins_alex_nb_and_never_the_nodes_dsync_owns(tmp_
                        capture_output=True, text=True, env=env)
     assert r.returncode == 20, r.stdout + r.stderr
     assert re.search(r"^\s+alex-nb\s+1\.8\.10\s+DRIFT", r.stdout, re.M), r.stdout
-    assert not re.search(r"^\s+(resolume-pp|mbc|fohabl)\s", r.stdout, re.M), r.stdout
+    assert not re.search(r"^\s+(mbc|fohabl)\s", r.stdout, re.M), r.stdout
     assert "nodes dsync upgrades itself" not in r.stdout and "SELF-" not in r.stdout + r.stderr
     dials = {d.split("@", 1)[-1] for d in (tmp_path / "dials.log").read_text().split()}
     assert not dials & set(_DSYNC_OWNED), dials
