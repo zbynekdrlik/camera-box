@@ -1,0 +1,4 @@
+# issue 1441: the capture program of the cameras of a strih that OBS still cuts (Poprad: strih-pp). There the
+# cameras keep the NDI output of this version (decided 26.12.2026). Every other camera runs capture-release.pin.
+# dcontroller's rig test reads this file (dcontroller issue 329). Delete it when vswitcher takes over at Poprad.
+CAPTURE_RELEASE_TAG=v2.0.4

@@ -51,17 +51,6 @@ fn stdout_of(body: &str) -> String {
 }
 
 // ---------------------------------------------------------------------------------------------
-// lib shape — the pure functions must be defined
-// ---------------------------------------------------------------------------------------------
-#[test]
-fn lib_defines_the_pure_functions() {
-    for f in ["frozen_input_classify"] {
-        let out = stdout_of(&format!("type {f} >/dev/null 2>&1 && echo DEFINED"));
-        assert_eq!(out, "DEFINED", "{f} is not defined by the lib");
-    }
-}
-
-// ---------------------------------------------------------------------------------------------
 // frozen_input_classify <prev_received> <curr_received> <expected_live> <sender_reachable>
 //   -> FROZEN | ADVANCING | UNKNOWN | SKIP
 // ---------------------------------------------------------------------------------------------

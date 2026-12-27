@@ -150,7 +150,8 @@ obs_box_baseline_gather_snippet() {
         obs_box_background_run_path obs_box_background_memory_high obs_box_background_slice_text \
         obs_box_background_dropin_text obs_box_background_run_text \
         obs_box_coredump_size_max obs_box_coredump_dropin_path obs_box_coredump_dropin_text obs_box_coredump_effective \
-        obs_box_updater_gate_check_path obs_box_updater_gate_check_text obs_box_updater_gate_dropin_path obs_box_updater_gate_dropin_text
+        obs_box_updater_gate_check_path obs_box_updater_gate_check_text obs_box_updater_gate_dropin_path obs_box_updater_gate_dropin_text \
+        obs_box_memory_guard_agent_max obs_box_memory_guard_agent_path obs_box_memory_guard_agent_text obs_box_memory_guard_user_path obs_box_memory_guard_user_text
     # issue 1577: the sha256 the box must carry (dstack's three pinned files, read HERE) + dstack's gather
     nic_standard_expected "$(_nic_standard_root)"
     nic_standard_gather_functions
@@ -310,6 +311,9 @@ echo "coredump_dropin=$(if cmp -s "$(obs_box_coredump_dropin_path)" <(obs_box_co
 echo "coredump_effective=$(systemd-analyze cat-config systemd/coredump.conf 2>/dev/null | obs_box_coredump_effective)"
 # issue 1553: no remoteos upgrade while OBS is live -- both files byte-identical to their renderers
 echo "updater_gate=$(if [ -x "$(obs_box_updater_gate_check_path)" ] && cmp -s "$(obs_box_updater_gate_check_path)" <(obs_box_updater_gate_check_text) && cmp -s "$(obs_box_updater_gate_dropin_path)" <(obs_box_updater_gate_dropin_text); then echo 1; else echo 0; fi)"
+# issues 1704, 1706: the agent's memory bound and the user's memory lock -- the files, and the bound in force
+echo "memory_guard=$(if cmp -s "$(obs_box_memory_guard_agent_path)" <(obs_box_memory_guard_agent_text) && cmp -s "$(obs_box_memory_guard_user_path)" <(obs_box_memory_guard_user_text); then echo 1; else echo 0; fi)"
+echo "memory_guard_agent=$(systemctl show remoteos-mcp -p MemoryMax --value 2>/dev/null),$(systemctl show remoteos-mcp -p MemorySwapMax --value 2>/dev/null)"
 echo "gather_done=1"
 GATHER_EOF
 }
@@ -343,7 +347,7 @@ obs_box_baseline_verdict() {
     }
     _obs_box_f() { _obs_box_fact "$1" "$facts"; }
     if [ "$(_obs_box_f gather_done)" != 1 ]; then
-        for v in timezone net perf cpu-latency-off nosleep boot kernel affinity rtprio background gpu igpu-sink dejitter crash kiosk websocket brightness autostart power touchpad swap coredump updater-gate nic-standard; do
+        for v in timezone net perf cpu-latency-off nosleep boot kernel affinity rtprio background gpu igpu-sink dejitter crash kiosk websocket brightness autostart power touchpad swap coredump updater-gate memory-guard nic-standard; do
             _obs_box_item "$v" 0 "unreadable (the baseline gather did not complete)"
         done
         return 1
@@ -509,6 +513,9 @@ obs_box_baseline_verdict() {
     # updater-gate -- issue 1553: the remoteos updater asks OBS first
     ok=0; [ "$(_obs_box_f updater_gate)" = 1 ] && ok=1
     _obs_box_item updater-gate "$ok" "check + drop-in as rendered=$(_obs_box_f updater_gate) -- setup obs_box_updater_gate (issue 1553)"
+    # memory-guard -- issues 1704, 1706: both drop-ins, and the agent's bound in force
+    ok=0; [ "$(_obs_box_f memory_guard)" = 1 ] && [ "$(_obs_box_f memory_guard_agent)" = "$(obs_box_memory_guard_agent_max),0" ] && ok=1
+    _obs_box_item memory-guard "$ok" "drop-ins as rendered=$(_obs_box_f memory_guard) agent MemoryMax,MemorySwapMax=$(_obs_box_f memory_guard_agent) (want $(obs_box_memory_guard_agent_max),0) -- setup obs_box_memory_guard (issue 1704)"
     # nic-standard -- issue 1577 (dstack#465, owner 20.11.2026: one NIC setting for every project): the pinned
     # standard, checker and setter, the obs-box launcher and the udev add rule installed, AND dstack's own
     # checker exits 0 (every wired NIC, up or down: EEE off, pause rx/tx off, the Realtek entries; an

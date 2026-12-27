@@ -38,6 +38,7 @@ box | scripts/verify-imag.sh
 box | scripts/verify-strih.sh
 
 also | scripts/capture-release.pin | dcontroller | the vcapture release its version gate compares the cameras with
+also | scripts/capture-obs-release.pin | dcontroller | the vcapture release of the cameras of a strih that OBS cuts
 
 outside | scripts/lib/rig-lease.sh | dcontroller | the rig lease client goes with the lease server; source yours before a helper that takes the lease, put it at this path for one run as a program
 outside | scripts/lib/strih-snv-deploy.sh | mediabox | the strih / stream install step archives this repo's scripts/ and systemd/ with git, so it runs from a mediabox checkout only
