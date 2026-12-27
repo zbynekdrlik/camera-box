@@ -789,6 +789,8 @@ swap_fstab=1
 coredump_dropin=1
 coredump_effective=external,256M,256M
 updater_gate=1
+memory_guard=1
+memory_guard_agent=2147483648,0
 gather_done=1
 ";
 
