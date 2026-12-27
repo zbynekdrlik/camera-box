@@ -51,7 +51,7 @@ STATE_NAME = "dante-input.state.toml"   # dstack: the default, next to the TOML,
 TOML_HEADER = ("# ~/.camera-box/dante-input.toml -- written by camera-box setup-strih step 13 (issue 1485); "
                "every run rewrites it")
 TOML_KEYS = {"name", "iface", "network_rate", "rx", "arc_port", "cmc_port", "flows_port", "network_latency_ms",
-             "receive_buffer_ms", "tx", "tx_track", "rx_stamp_margin_ms", "subscribe"}
+             "receive_buffer_ms", "tx", "tx_track", "rx_stamp_margin_ms", "rx_work_margin_ms", "subscribe"}
 # the home dirs that could hold the device name (the obs collection, dtray's and dlink's own config); logs excluded
 SCAN_DIRS = (".camera-box", ".config/obs-studio/basic", ".config/dtray", ".config/dlink")
 SCAN_MAX_BYTES = 64 * 1024 * 1024

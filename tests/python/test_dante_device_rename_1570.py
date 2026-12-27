@@ -32,7 +32,8 @@ def _toml(name, margin=True, extra=""):
     return (HEADER + "\n\n" + 'name = "%s"\n' % name + 'iface = "enp5s0f1.70"\nnetwork_rate = 96000\n'
             'rx = ["Program L", "Program R"]\narc_port = 4440\ncmc_port = 8800\nflows_port = 4455\n'
             "network_latency_ms = 1.0\nreceive_buffer_ms = %s\n" % rb + ("rx_stamp_margin_ms = 10.0\n" if margin else "")
-            + extra + '\n[[subscribe]]\nrx = 1\ntx_channel = "STREAM master L"\ntx_device = "dsg"\n\n'
+            + extra + ("" if margin else "rx_work_margin_ms = 40.0\n") +   # issue 1708: the stream boxes
+             '\n[[subscribe]]\nrx = 1\ntx_channel = "STREAM master L"\ntx_device = "dsg"\n\n'
             '[[subscribe]]\nrx = 2\ntx_channel = "STREAM master R"\ntx_device = "dsg"\n')
 
 
