@@ -1619,6 +1619,11 @@ reconnect_backoff_ms = 2000
 # preview green (shading v0.2.11, shading#24). Without the key the tally is off.
 [tally]
 url = "$(strih_bkshading_tally_url)"
+
+# Companion's variable \`live\` (issue 1599, shading v1.4.0): while it is not 0 the automatic writes to no camera
+# by itself. companion.lan is the Companion of this box's own venue. An older service ignores the table.
+[venue]
+live_url = "http://companion.lan:8000/api/custom-variable/live/value"
 EOF
   for n in $cams; do
     transport="${tr[$n]:-cambox-relay}"
