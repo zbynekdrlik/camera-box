@@ -67,7 +67,7 @@ CURL_TIMEOUT=5
 DECIDE_TIMEOUT=10
 ROSTER_TIMEOUT=30
 NOTIFY_TIMEOUT=20
-# The ONE reader of the camera page and of the camera roster, shared with the capture-loss pager.
+# The ONE reader of the camera page and of the camera roster.
 DECIDE="$HERE/capture_loss_decision.py"
 
 CADENCE_EXPECTED_FPS="${CADENCE_EXPECTED_FPS:-60}"

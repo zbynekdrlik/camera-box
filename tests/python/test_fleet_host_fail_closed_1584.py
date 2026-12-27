@@ -35,9 +35,7 @@ ONLY_STREAM = f"stream-snv|{STREAM_SNV}|linux-genlock|always"
 _SCRUB = ("OBS_FLEET", "OBS_FLEET_HOME", "STRIH_IP", "STREAM_IP", "STRIH", "STREAM", "STREAM_BOX", "STRIH_LX_BOX",
           "STREAM_LX_BOX", "STRIH_BOX", "STRIH_HOST", "STREAM_HOST", "MEASUREMENT_AUDIO_WS_HOST",
           "MEASUREMENT_AUDIO_FETCH_CMD", "GENLOCK_AUDIT_SNAPSHOT_READER_CMD", "AVSYNC_HEARTBEAT_HOST",
-          "FROZEN_INPUT_RECEIVER", "FROZEN_INPUT_SENDER", "FROZEN_INPUT_STRIH_HOST", "FROZEN_INPUT_STREAM_HOST",
-          "FROZEN_INPUT_SOURCES", "FROZEN_INPUT_ENUMERATE", "FROZEN_INPUT_PROBE_CMD", "FROZEN_INPUT_ENUMERATE_CMD",
-          "FROZEN_INPUT_ALERT_STATE_FILE", "STRIH_BOXES_DIR", "E2E_PROGRAM_PATH", "CAMERA_STRIH_JXS_SET",
+          "STRIH_BOXES_DIR", "E2E_PROGRAM_PATH", "CAMERA_STRIH_JXS_SET",
           "STRIH_PROG_SOURCE", "STREAM_PROG_SOURCE")
 
 # a box tool that must never run: it logs its argv and fails
@@ -191,31 +189,3 @@ def test_the_strih_snv_verdict_refuses_a_fleet_without_the_strih_box(tmp_path):
     assert r.returncode != 0, (r.stdout, r.stderr)
     assert _dialed(tmp_path) == "", "the recording was pulled from no host"
     assert "strih-snv" in r.stderr and "STRIH_LX_BOX" in r.stderr, r.stderr
-
-
-# --- the frozen-input watchdog ----------------------------------------------------------------------------------
-
-def _frozen(tmp_path, extra):
-    probe = _exe(tmp_path / "probe.sh", "#!/usr/bin/env bash\nexit 0\n")
-    state = tmp_path / "state"
-    state.mkdir()
-    base = {"FROZEN_INPUT_PROBE_CMD": str(probe), "FROZEN_INPUT_ENUMERATE_CMD": str(probe),
-            "AIRULESET_NOTIFY": "/dev/null", "FROZEN_INPUT_ALERT_STATE_DIR": str(state),
-            "FROZEN_INPUT_ALERT_STATE_FILE": str(state / "wd.state"),
-            "FROZEN_INPUT_NETREACH_STATE_FILE": str(state / "netreach.state")}
-    base.update(extra)
-    return _run(tmp_path, ["bash", SCRIPTS / "frozen-input-alert-watchdog.sh", "--dry-run"], base)
-
-
-def test_the_frozen_input_watchdog_names_a_missing_row_and_never_resolves_an_empty_host(tmp_path):
-    r = _frozen(tmp_path, {"OBS_FLEET": ONLY_STREAM})  # the stream receiver; its strih default has no row
-    assert r.returncode == 0, r.stderr  # a watchdog keeps watching
-    assert "strih  /" not in r.stderr, "the box facts were resolved with an empty strih host:\n" + r.stderr
-    assert "strih-snv" in r.stderr and "FROZEN_INPUT_STRIH_HOST" in r.stderr, r.stderr
-    assert "pass end" in r.stderr
-
-
-def test_the_frozen_input_watchdog_takes_an_explicit_host_without_the_row(tmp_path):
-    r = _frozen(tmp_path, {"OBS_FLEET": ONLY_STREAM, "FROZEN_INPUT_STRIH_HOST": "10.77.9.202"})
-    assert r.returncode == 0, r.stderr
-    assert "no 'strih-snv' row" not in r.stderr and "strih  /" not in r.stderr, r.stderr

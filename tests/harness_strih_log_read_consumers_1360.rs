@@ -1,7 +1,5 @@
-//! issue 1360 part 2 — the REMAINING strih OBS-log readers onto the ONE platform-resolved reader
-//! (`scripts/lib/strih-log-read.sh`): the dev1 watchdog `frozen-input-alert`
-//! (`probe_received`), plus
-//! the opt-in `[4g/8]` pre-record calibration in `recording-e2e.sh`.
+//! issue 1360 part 2 — the opt-in `[4g/8]` pre-record calibration in `recording-e2e.sh` reads the strih OBS log
+//! through the ONE platform-resolved reader (`scripts/lib/strih-log-read.sh`).
 //!
 //! Root cause: each still built ONLY the Windows `gc (gci $env:APPDATA\obs-studio\logs\*.txt …)
 //! -Tail N` PowerShell read, so against the Linux strih-snv notebook (10.77.9.202, production strih
@@ -36,8 +34,7 @@ const PRELUDE: &str = r#"set -euo pipefail
 T="$1"
 shift
 R="$PWD"
-unset STRIH_PLATFORM STRIH_LX_HOST FROZEN_INPUT_PROBE_CMD \
-  ASIO_STARVE_PROBE_CMD FROZEN_INPUT_ENUMERATE_CMD STUB_SSH_FAIL STUB_WIN_OUT 2>/dev/null || true
+unset STRIH_PLATFORM STRIH_LX_HOST STUB_SSH_FAIL STUB_WIN_OUT 2>/dev/null || true
 mkdir -p "$T/bin" "$T/home/.config/obs-studio/logs"
 cat > "$T/bin/sshpass" <<'STUB'
 #!/usr/bin/env bash
@@ -113,16 +110,6 @@ fn has_line(text: &str, want: &str) -> bool {
     text.lines().any(|l| l == want)
 }
 
-/// Source `script` (positional args cleared first — each watchdog parses `$@` at source time) and
-/// print the output of `call` between OUT markers. `set +e` after the source restores the
-/// watchdogs' own runtime mode (`set -uo pipefail`, NOT `-e`): a grep no-match in a probe's parse
-/// pipeline is an ordinary "unread" there, never an abort.
-fn watchdog_call(script: &str, call: &str) -> CaseOut {
-    run_case(&format!(
-        "set --\n. \"$R/{script}\"\nset +e\necho 'OUT<<'\n{call}\necho '>>OUT'"
-    ))
-}
-
 fn out_block(o: &CaseOut) -> String {
     o.stdout
         .split("OUT<<")
@@ -130,113 +117,6 @@ fn out_block(o: &CaseOut) -> String {
         .and_then(|s| s.split(">>OUT").next())
         .unwrap_or("")
         .to_string()
-}
-
-/// A Windows box (stream-snv's address, forced Windows) keeps its existing cmd.exe-proof PowerShell read.
-fn assert_windows_read_kept(o: &CaseOut, ctx: &str, want_out: &str) {
-    assert_done(o, ctx);
-    assert!(
-        o.log
-            .contains("REMOTE:powershell -NoProfile -NonInteractive -EncodedCommand "),
-        "{ctx}: a Windows box must keep its -EncodedCommand PowerShell read: {}",
-        o.log
-    );
-    assert!(
-        has_line(&out_block(o), want_out),
-        "{ctx}: the Windows reply must come back through the unchanged parse ({want_out}): {}",
-        o.stdout
-    );
-}
-
-// ---------------------------------------------------------------------------------------------
-// (a) each watchdog's strih read on strih-snv
-// ---------------------------------------------------------------------------------------------
-
-/// issue 1567: the box's :8899 body (the facet bundle_state_video.genlock_audit_lines over the fixture
-/// log), through the watchdog's own fetch seam.
-const AUDIT_FETCH: &str = r#"cat > "$T/bin/fetch" <<'FETCH'
-#!/usr/bin/env bash
-[ -z "${STUB_SSH_FAIL:-}" ] || exit 22
-python3 -c 'import json,sys
-sys.path.insert(0, "scripts")
-import bundle_state_video as v
-print(json.dumps({"genlock_audit_lines": v.genlock_audit_lines(open(sys.argv[1]).read())}))' \
-  "$FAKE_HOME/.config/obs-studio/logs/2026-09-23 09-23-36.txt"
-FETCH
-chmod +x "$T/bin/fetch"
-export FROZEN_INPUT_FETCH_CMD="$T/bin/fetch""#;
-
-#[test]
-fn frozen_input_probe_received_reads_the_linux_strih_log_1360() {
-    let o = watchdog_call(
-        "scripts/frozen-input-alert-watchdog.sh",
-        &format!(
-            "{AUDIT_FETCH}\n{}",
-            snv("probe_received @STRIH_SNV@ 'NDI cam1'")
-        ),
-    );
-    assert_done(&o, "frozen-input probe_received");
-    assert!(
-        has_line(&out_block(&o), "160"),
-        "probe_received on strih-snv must return the newest received= of the source (160): {}\nstub log:\n{}",
-        o.stdout,
-        o.log
-    );
-    // issue 1567: a Linux OBS box is read through its own :8899 snapshot, never a login
-    assert!(
-        !o.log.contains("REMOTE:") && !o.log.contains("SSHPASS:"),
-        "probe_received must never log in to a Linux strih: {}",
-        o.log
-    );
-}
-
-#[test]
-fn a_failed_strih_lx_read_stays_empty_and_never_aborts_1360() {
-    {
-        let script = "scripts/frozen-input-alert-watchdog.sh";
-        let call = snv("probe_received @STRIH_SNV@ 'NDI cam1'");
-        let o = run_case(&format!(
-            "{AUDIT_FETCH}\nexport STUB_SSH_FAIL=1\nset --\n. \"$R/{script}\"\nset +e\nv=\"$({call})\"\necho \"EMPTY:[$v]\""
-        ));
-        assert_done(&o, script);
-        assert!(
-            has_line(&o.stdout, "EMPTY:[]"),
-            "{script}: a failed strih-snv read must be EMPTY (the watchdog's UNKNOWN path): {}",
-            o.stdout
-        );
-    }
-}
-
-// ---------------------------------------------------------------------------------------------
-// (b) the Windows boxes (stream) keep their own read; the probe seams still win
-// ---------------------------------------------------------------------------------------------
-
-#[test]
-fn windows_boxes_keep_their_powershell_read_1360() {
-    // a Windows fleet box: resolume-snv (stream-snv runs the Linux stream role since issue 1462)
-    let o = run_case(
-        "export STUB_WIN_OUT=\"09:00:00.000: genlock-fifo audit 'NDI cam1': received=77 x WIN-TAIL-TEXT\"\n\
-         set --\n. \"$R/scripts/frozen-input-alert-watchdog.sh\"\nset +e\necho 'OUT<<'\n\
-         probe_received resolume.lan 'NDI cam1'\necho '>>OUT'",
-    );
-    assert_windows_read_kept(&o, "frozen-input probe_received (windows)", "77");
-}
-
-// ---------------------------------------------------------------------------------------------
-// (c) static wiring
-// ---------------------------------------------------------------------------------------------
-
-#[test]
-fn watchdogs_source_the_shared_strih_reader_1360() {
-    // issue 1567: frozen-input keeps the lib for its one platform decision (strih_log_os) and reads a
-    // Linux box over HTTP; the lib's ssh readers must not come back there.
-    let s = read("scripts/frozen-input-alert-watchdog.sh");
-    assert!(
-        s.contains(r#". "$HERE/lib/strih-log-read.sh""#),
-        "must source the ONE shared strih OBS-log reader"
-    );
-    assert!(s.contains("strih_log_os ") && s.contains("fetch_bundle_json "));
-    assert!(!s.contains("strih_log_tail "));
 }
 
 /// The `[4g/8]` pre-record calibration block (opt-in `PRERECORD_PHASE_CALIBRATE=1`).

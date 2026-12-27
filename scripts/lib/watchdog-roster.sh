@@ -31,12 +31,9 @@ WATCHDOG_TIMERS=(
   obs-handles-alert-watchdog.timer:core         # issue 1406 -- OBS process handle leak (growth / ceiling)
   stream-output-stuck-alert-watchdog.timer:core # issue 1460 -- stream output stuck during a production
   obs-loss-alert-watchdog.timer:core            # issue 1553 -- JPEG XS / Dante / genlock loss, both venues
-  capture-loss-alert-watchdog.timer:core        # issue 1592 -- camera frames lost at a cambox input, per 10 min
   av-step-alert-watchdog.timer:core             # issue 1319 -- absolute A/V-offset STEP + BAND arm
   avsync-lineup-alert-watchdog.timer:core       # issue 1319 -- A/V line-up
   avsync-heartbeat-alert-watchdog.timer:core    # issue 812  -- A/V-sync heartbeat stale
-  frozen-input-alert-watchdog.timer:core        # issue 1052 -- frozen NDI input
-  frozen-strih-input-alert-watchdog.timer:core  # issue 1052 -- frozen strih input
   optical-chain-alert-watchdog.timer:core       # issue 860  -- cam2 optical-injection dead
   splitter-port-alert-watchdog.timer:core       # issue 739  -- HDMI splitter-port no-signal
   grabber-stuck-alert-watchdog.timer:core       # issue 1128 -- fast-capture grabber STUCK

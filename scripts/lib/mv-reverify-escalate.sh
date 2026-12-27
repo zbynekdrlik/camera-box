@@ -30,7 +30,7 @@
 #
 # Reuses (never reinvents): the presenter-aware painting signal of cam2-painter-restore-verify.sh
 # (#863/#464); the `received=` flat-ssh OBS-log-tail read + the frozen/advancing decision of
-# frozen-input-health.sh / frozen-input-alert-watchdog.sh; the launch-obs-genlock.sh --force
+# frozen-input-health.sh; the launch-obs-genlock.sh --force
 # kill+sentinel-clear (minus the session-1 Start-Process, which AHK owns); win-ssh-exec.sh's
 # win_ssh_run (EncodedCommand) for the strih PowerShell; obs_burn_filter.py sweep-off for the
 # post-restart burn reload (obs-ops: a force-kill reload can restore a saved genlock_burn=true).

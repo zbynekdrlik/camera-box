@@ -157,7 +157,7 @@ handle_arm() {
   if [ "${alert_now:-0}" = "1" ]; then
     local page_class="" answer
     # issue 1553: the owner notify policy lets through only the `page:<check>:...` class; the
-    # PRODUCTION-CRITICAL program-rx arm pages, so it carries it (the capture-loss shape).
+    # PRODUCTION-CRITICAL program-rx arm pages, so it carries it.
     [ "$dedup_base" = "program-rx" ] && page_class="page:${dedup_base}-${box}:"
     log "ALERT: firing Discord notification for $box $verdict (class ${page_class:-machine})"
     answer="$(python3 "$NOTIFY" notify --body "$body_text" \

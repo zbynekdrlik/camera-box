@@ -1,9 +1,7 @@
 ---
 paths:
-  - "scripts/capture-loss-alert-watchdog.sh"
   - "scripts/capture_loss_decision.py"
   - "tests/python/test_capture_loss_watchdog_1592.py"
-  - "systemd/capture-loss-alert-watchdog.*"
   - "scripts/cadence-alert-watchdog.sh"
 ---
 
@@ -64,24 +62,9 @@ served only loss counters, so nothing outside the box could tell. Top-level keys
 
 - **The EVENT check** (`.claude/rules/rig-pin-conformance.md`): the `(input)` row, read with curl INSIDE
   the gate's one ssh per box (`video=` line of `rig_pin_read_cmd`).
-- **The dev1 capture-loss pager** `scripts/capture-loss-alert-watchdog.sh` (+ the pure
-  `scripts/capture_loss_decision.py`): every 10 min, every camera a venue fact file lists, both venues,
-  at its dev1 address (`capture_loss_decision.py roster` = `dantesync_fleet.camera_rows`), over HTTP only
-  (`fetch_bundle_json` with `BUNDLE_PORT` 8896 / `BUNDLE_PATH` `/video.json`; never ssh, issue 1567).
-  It grades the growth of the counters since the previous pass's read (the base moves every good
-  pass): LOSS (`capture_dropped` or `capture_corrupted` grew) = ONE Slovak page line per camera, which
-  also names a grown `capture_lost`; CLEAN / BASELINE / RESTART (a new `run_id`) / REBASE (a counter went
-  back) never page; SETTLING (a read < 60 s after `run_start`, the box's own clock: a start is not
-  counted) and UNREACHABLE / INVALID (another `node`, no counters, a `run_id` that is no plain token)
-  keep the base. Delivery: `page:capture-loss-<cam>:<watchdog_notify_key bucket>` (the page: class;
-  production-critical, allowlisted in the #1206 sweep), bounded by `CAPTURE_LOSS_NOTIFY_TIMEOUT` (20 s);
-  a LOSS moves the base only once its page was sent, so a failed notify pages the loss again. Seams:
-  `CAPTURE_LOSS_CAMERAS`, `CAPTURE_LOSS_FETCH_CMD`, `CAPTURE_LOSS_NOW_EPOCH`,
-  `CAPTURE_LOSS_ALERT_STATE_FILE`, `CAPTURE_LOSS_DECIDE`, `AIRULESET_NOTIFY`
-  (`tests/python/test_capture_loss_watchdog_1592.py` runs the real script pass by pass). Units:
-  `systemd/capture-loss-alert-watchdog.*` (10-min timer, on the watchdog roster); install runbook in its
-  README. The counters are CUMULATIVE since the camera-box start, so only the step between two reads
-  is graded (the quality-gated-input rule of `watchdog-notify-dedup.md`).
+- **dcontroller** pages a camera that loses pictures at its input (both venues); our own pager went on
+  27.12.2026 (issue 1642). `scripts/capture_loss_decision.py` stays as the page reader and camera roster of the
+  cadence pager.
 - **The dev1 wrong-cadence pager** `scripts/cadence-alert-watchdog.sh` (issue 1567, `cadence-watchdog.md`):
   every 5 min, `capture_frames` over `capture_window_at` (both written at the same 5-s fold) through
   `capture_loss_decision.py sample`. Never divide by `read_at`: it is the moment of the request.

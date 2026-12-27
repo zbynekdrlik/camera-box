@@ -45,7 +45,7 @@ SCHEMA = 1
 _TS = re.compile(r"^(\d\d):(\d\d):(\d\d)(?:\.(\d+))?: ")
 _FIELD = re.compile(r"(?:^|\s)([a-z_0-9]+)=(-?\d+(?:\.\d+)?)(?=\s|$)")
 _AUDIT = re.compile(r"genlock-fifo audit '([^']+)':")
-AUDIT_LINES_TAIL = 800   # the log lines the dev1 frozen-input watchdog looks back over
+AUDIT_LINES_TAIL = 800   # how far back the newest audit line of an input is looked for
 
 
 def genlock_audit_lines(log_text):

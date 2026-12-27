@@ -4,7 +4,6 @@ paths:
   - "scripts/lib/mv-fps-preflight.sh"
   - "scripts/mv-fps-alert-watchdog.sh"
   - "scripts/lib/mv-reverify-escalate.sh"
-  - "scripts/frozen-input-alert-watchdog.sh"
   - "scripts/lib/frozen-input-health.sh"
   - "scripts/ndi_halving_decision.py"
 ---

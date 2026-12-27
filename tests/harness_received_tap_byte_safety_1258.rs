@@ -16,15 +16,6 @@
 //! `genlock-fifo audit '<src>': received=N` tap family (the [4c/8] gate's own read path):
 //!   * `mv_reverify_extract_received` (scripts/lib/mv-reverify-escalate.sh) -- the shared extractor
 //!     `frozen-cam-received.sh` (the [4c/8] gate itself) and `mv_reverify_probe_received` both use;
-//!   * `probe_received` (scripts/frozen-input-alert-watchdog.sh) -- the stream frozen-input tap.
-//!
-//! Plus one DEFENSIVE hardening (not independently reproducible as RED via a Tier-0 pipe fixture --
-//! GNU grep's `-o`/piped-stdin binary-detection heuristic did not trigger on any fixture size tried
-//! here, though the SAME grep binary DOES flag an identical byte via a direct file argument, proving
-//! the underlying hazard is real): `frozen_input_cambox_sources` (scripts/lib/frozen-input-health.sh)
-//! -- the enumeration reader that shares the SAME raw `mv_reverify_probe_raw` stream via
-//! `probe_enumerate`. Its test below is GREEN-only (asserts the fixed code stays correct on an
-//! adversarial fixture), not a reproduced RED/GREEN pair.
 //!
 //! Tier-0: no rig, no real ssh. Fixtures are raw bytes (a genuine invalid-UTF-8 continuation byte,
 //! 0xA0, mirroring the live capture) fed to the REAL sourced functions via a fixture FILE (never an
@@ -120,89 +111,5 @@ fn mv_reverify_extract_received_survives_invalid_utf8_bytes_1258() {
         cam3, "1900222",
         "#1258 layer 2: an EARLIER invalid byte in the stream (on a DIFFERENT source's line) must not \
          blind extraction of a LATER, clean target line -- got {cam3:?}"
-    );
-}
-
-// ---- 2. probe_received (scripts/frozen-input-alert-watchdog.sh) --------------------------------
-
-fn frozen_input_probe_received(source: &str) -> String {
-    let dir = tmp_dir("fiaw");
-    let fixture = write_fixture(&dir);
-    let stub = dir.join("stub_probe.sh");
-    fs::write(
-        &stub,
-        format!("#!/usr/bin/env bash\ncat \"{}\"\n", fixture.display()),
-    )
-    .unwrap();
-    use std::os::unix::fs::PermissionsExt;
-    let mut perms = fs::metadata(&stub).unwrap().permissions();
-    perms.set_mode(0o755);
-    fs::set_permissions(&stub, perms).unwrap();
-
-    let script_path = manifest_dir().join("scripts/frozen-input-alert-watchdog.sh");
-    let script = format!(
-        "set -uo pipefail\n. \"{sp}\" 2>/dev/null\nprobe_received 10.0.0.1 '{source}'",
-        sp = script_path.display(),
-    );
-    let out = Command::new("bash")
-        .arg("-c")
-        .arg(&script)
-        .env("FROZEN_INPUT_PROBE_CMD", &stub)
-        .current_dir(manifest_dir())
-        .output()
-        .expect("run bash");
-    let _ = fs::remove_dir_all(&dir);
-    String::from_utf8_lossy(&out.stdout).trim().to_string()
-}
-
-#[test]
-fn frozen_input_probe_received_survives_invalid_utf8_bytes_1258() {
-    let cam1 = frozen_input_probe_received("NDI cam1");
-    assert_eq!(
-        cam1, "2656858",
-        "#1258 layer 2: frozen-input-alert-watchdog.sh's probe_received must return the clean \
-         received= integer despite invalid-UTF-8 bytes in the raw PS-fetched OBS-log tail -- got \
-         {cam1:?}"
-    );
-}
-
-// ---- 3. frozen_input_cambox_sources (scripts/lib/frozen-input-health.sh) -- GREEN-only ---------
-// Defensive hardening: this grep -oE/sed -E pair shares the SAME raw `mv_reverify_probe_raw` stream
-// (via frozen-input-alert-watchdog.sh's probe_enumerate) as the proven-RED functions above, but no
-// Tier-0 pipe fixture reproduced a failure on the UNFIXED code (GNU grep's `-o`+piped-stdin binary
-// heuristic did not trigger here, though a direct FILE argument with the identical byte DOES trigger
-// it -- `grep -oE ... fixture.bin` -> exit 1, empty stdout). Applied identically for defense in
-// depth (per the #1258 comment 5497028679 directive: "the parser must stay byte-safe regardless").
-// This test asserts the FIXED code enumerates correctly on the adversarial fixture -- not a
-// regression-reproduction pair.
-fn frozen_input_cambox_sources_on_fixture() -> String {
-    let dir = tmp_dir("fih");
-    let fixture = write_fixture(&dir);
-    let lib = manifest_dir().join("scripts/lib/frozen-input-health.sh");
-    let script = format!(
-        "set -uo pipefail\n. \"{lib}\" 2>/dev/null\ncat \"{fixture}\" | frozen_input_cambox_sources",
-        lib = lib.display(),
-        fixture = fixture.display(),
-    );
-    let out = Command::new("bash")
-        .arg("-c")
-        .arg(&script)
-        .current_dir(manifest_dir())
-        .output()
-        .expect("run bash");
-    let _ = fs::remove_dir_all(&dir);
-    String::from_utf8_lossy(&out.stdout).trim().to_string()
-}
-
-#[test]
-fn frozen_input_cambox_sources_enumerates_despite_invalid_utf8_bytes_1258() {
-    let out = frozen_input_cambox_sources_on_fixture();
-    let sources: Vec<&str> = out.lines().collect();
-    assert_eq!(
-        sources,
-        vec!["NDI cam1", "NDI cam3"],
-        "#1258 layer 2 (defensive): frozen_input_cambox_sources must enumerate both cambox sources \
-         from the adversarial fixture (excluding the program feed 'NDI 2ME PGM') regardless of the \
-         invalid-UTF-8 bytes elsewhere in the raw tail -- got {out:?}"
     );
 }
