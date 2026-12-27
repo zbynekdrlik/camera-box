@@ -8,8 +8,8 @@ paths:
 
 # Why strih (and stream) auto-RECORD on stream go-live, and orphan after StopStream (#1274)
 
-When stream OBS (10.77.9.204) goes live, a recording starts in the SAME second on **both** stream
-AND strih (10.77.9.202) OBS, and after `StopStream` **both recordings keep running** until someone
+When stream OBS (10.77.9.24) goes live, a recording starts in the SAME second on **both** stream
+AND strih (10.77.9.22) OBS, and after `StopStream` **both recordings keep running** until someone
 stops them. A headless stream (the restreamer CI, or a dev broadcast) leaves this orphan pair, and
 camera-box's own `rig-busy-gate.sh` / the `[3/8]` re-check then report `RIG_BUSY` and block the
 Full-path E2E until the recordings are StopRecord'd.
@@ -19,9 +19,9 @@ is a **Bitfocus Companion** controller. Attribution is STRONGLY INFERRED (see "h
 not directly logged. This file exists so a future `RIG_BUSY`-from-orphan-recording incident is a
 2-minute read instead of a re-chase of OBS/adv-ss config on the two boxes.
 
-## The mechanism — a Bitfocus Companion scene state machine (10.77.9.205)
+## The mechanism — a Bitfocus Companion scene state machine (10.77.9.25)
 
-**Owner: Bitfocus Companion, `10.77.9.205:8000`** (admin page title "Bitfocus Companion - Admin").
+**Owner: Bitfocus Companion, `10.77.9.25:8000`** (admin page title "Bitfocus Companion - Admin").
 It holds long-lived OBS-WebSocket control connections to strih (1) and stream (2). Its recording
 automation is THREE enabled triggers, each `condition_true` (rising edge) on stream OBS's PROGRAM
 SCENE (`stream_obs` connection; a `moduleId: obs-studio` connection to `stream.lan:4455`):
@@ -76,14 +76,14 @@ controlled repro (a repro — disable `PRODUCTION`, or StartStream on a non-`PRO
 Recording Start — was NOT run; the rig was read-only under a live E2E):
 - On strih there was NO new WS connect between `12:11:27.650` (a poller disconnect) and the
   `12:11:36.573 Recording Start`, so the StartRecord rode an already-open socket.
-- The only end-of-log-still-open socket on strih is `10.77.9.205` (onOpen 500 − onClose 499 = 1; the
+- The only end-of-log-still-open socket on strih is `10.77.9.25` (onOpen 500 − onClose 499 = 1; the
   `.205` client connected once at `11:21:29` and never disconnected). On stream both still-open
   sockets are `.205` (onOpen 255 − onClose 253 = 2). ("Long-lived" is measured at log END; a `127.0.0.1`
   session was not duration-checked, but `.205` is the only client that spans the whole session.)
 - Neither box's active scene-collection adv-ss has any streaming/recording/websocket macro
   (strih: 19 tally + Multiview macros, 0 websocketConnections; stream: 11, none record-shaped), and
   `RecordWhenStreaming` is absent from both `basic.ini`.
-- `10.77.9.205:8000` serves "Bitfocus Companion - Admin"; its read-only config export contains the
+- `10.77.9.25:8000` serves "Bitfocus Companion - Admin"; its read-only config export contains the
   three triggers + the button graph above, exactly matching the observed StartRecord-both behaviour
   and the `24/1/1` action order (stream then strih matches the `12:11:36.420` / `12:11:36.573` order).
 
@@ -129,7 +129,7 @@ stop-a-leftover path instead of another per-box partition.
   event. It is a run-context assumption, not a physical impossibility — keep the
   streaming-AND-recording gate; never widen it to "recording alone on strih = stray".
 
-## The fix is OWNER-SIDE (Bitfocus Companion on 10.77.9.205) — proposed, NOT applied (this lane is read-only)
+## The fix is OWNER-SIDE (Bitfocus Companion on 10.77.9.25) — proposed, NOT applied (this lane is read-only)
 
 Add a stream-STOP off path so the recordings stop even when nobody cuts to `POST` (the advisor verdict;
 owner confirms the behaviour via the #1274 question before anyone applies it — applying is a rig
@@ -178,7 +178,7 @@ mutation on a LIVE production controller):
 - Native auto-record OFF: `basic.ini` (profiles `Stream_Obs` / `light`) has no `RecordWhenStreaming`.
 - adv-ss is NOT the owner: the active scene-collection JSON (`…\basic\scenes\<file>.json` →
   `modules.advanced-scene-switcher.macros`) has no streaming/recording/websocket macro on either box.
-- The Companion config is a read-only export: `curl http://10.77.9.205:8000/int/export/full` (gzip
+- The Companion config is a read-only export: `curl http://10.77.9.25:8000/int/export/full` (gzip
   JSON) — `triggers` (`PRE`/`PRODUCTION`/`POST`), `instances` (the OBS connections `strih-obs`/
   `stream_obs`), `pages` page 24 (`1/1` StartRecord-both, `1/2` StopRecord-both, `2/0` PRE, `2/1`
   GO-LIVE, `2/2` GO-OFF-AIR). **Never hit a Companion `.../press` / action endpoint on a LIVE
@@ -187,4 +187,4 @@ mutation on a LIVE production controller):
 
 ## Router entry (moved from CLAUDE.md, issue 1552)
 
-- Why strih+stream OBS auto-RECORD on stream go-live and orphan after StopStream (the recurring RIG_BUSY-blocks-E2E cause): NOT camera-box, NOT `RecordWhenStreaming`, NOT adv-ss — it is a Bitfocus Companion controller (10.77.9.205, strongly inferred not logged) running a PRE/PRODUCTION/POST scene state machine on stream OBS's program scene: `PRODUCTION` (scene "PRO" AND streaming) StartRecords BOTH boxes; the OFF (`POST` trigger → StopRecord both, button 24/1/2) is gated on cutting stream program to "POST" — a headless CI/dev stream StartStreams on "PRO" but StopStreams without ever cutting to POST, so the off never fires. camera-box's #657 stray-signature self-heal MITIGATES only while a run's preflight polls (no code change); the durable fix is owner-side Companion (a stream-STOP `PRODUCTION OFF` trigger). Full mechanism + config quotes + recommended fix + read-only re-inspect; #1274 → `.claude/rules/strih-autorecord-coupling.md` (auto-loads on its `paths:`)
+- Why strih+stream OBS auto-RECORD on stream go-live and orphan after StopStream (the recurring RIG_BUSY-blocks-E2E cause): NOT camera-box, NOT `RecordWhenStreaming`, NOT adv-ss — it is a Bitfocus Companion controller (10.77.9.25, strongly inferred not logged) running a PRE/PRODUCTION/POST scene state machine on stream OBS's program scene: `PRODUCTION` (scene "PRO" AND streaming) StartRecords BOTH boxes; the OFF (`POST` trigger → StopRecord both, button 24/1/2) is gated on cutting stream program to "POST" — a headless CI/dev stream StartStreams on "PRO" but StopStreams without ever cutting to POST, so the off never fires. camera-box's #657 stray-signature self-heal MITIGATES only while a run's preflight polls (no code change); the durable fix is owner-side Companion (a stream-STOP `PRODUCTION OFF` trigger). Full mechanism + config quotes + recommended fix + read-only re-inspect; #1274 → `.claude/rules/strih-autorecord-coupling.md` (auto-loads on its `paths:`)

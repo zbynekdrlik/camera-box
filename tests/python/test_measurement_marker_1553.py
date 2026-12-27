@@ -1,7 +1,7 @@
 """issue 1553 (11.12.2026): the measurement-audio watchdog must page a MISSING sync marker, not only silence.
 
 From 10.12. 22:43 to 11.12. 06:09 the watchdog logged `verdict=PRESENT peak_db=-25.7` every minute while
-the program-audio guard on strih-snv (:8891/program-audio.json) read FOREIGN with 0 markers decoded: the
+the program-audio guard on stream-snv (:8891/program-audio.json) read FOREIGN with 0 markers decoded: the
 marker cable's 3.5 mm jack was out of cam2 and the mbc feed carried another open channel (Hand4). A level
 cannot tell a marker from a foreign signal; the guard's decode can. In TEST mode the watchdog therefore also
 reads the guard: MEASUREMENT = marker OK; a fresh FOREIGN or SILENT = the marker is missing -> page after the
