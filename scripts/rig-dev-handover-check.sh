@@ -108,7 +108,7 @@ RDH_AVLATENCY_TIMEOUT="${RDH_AVLATENCY_TIMEOUT:-100}"
 RC_MISSING=127
 
 MIC_PROBE="${RDH_MIC_PROBE:-$HERE/measurement-audio-alert-watchdog.sh}"
-# issue 1447: the strih-snv program-audio guard (read-only GET of :8891, its own 5 s HTTP timeout)
+# issue 1447: the stream-snv program-audio guard (read-only GET of :8891, its own 5 s HTTP timeout)
 MIC_GUARD_PROBE="${RDH_MIC_GUARD_PROBE:-$HERE/program_audio_guard.py}"
 PAINTER_PROBE="${RDH_PAINTER_PROBE:-$HERE/optical-chain-alert-watchdog.sh}"
 CLOCK_PROBE="${RDH_CLOCK_PROBE:-$HERE/dantesync-clock-alert-watchdog.sh}"

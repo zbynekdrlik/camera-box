@@ -142,7 +142,7 @@ MARKER_CHAIN_MIN = 4
 
 
 def marker_verdict(guard_text, max_age_s=MARKER_GUARD_MAX_AGE_S):
-    """issue 1553: the program-audio guard's JSON (strih-snv :8891/program-audio.json) -> (verdict, reason).
+    """issue 1553: the program-audio guard's JSON (stream-snv :8891/program-audio.json) -> (verdict, reason).
     MARKER_OK = MEASUREMENT, or a FOREIGN read whose marker CHAIN is intact (>= MARKER_CHAIN_MIN: the marker
     is there, FOREIGN is another fault such as an unreadable program tree); NO_MARKER = a fresh SILENT read
     (the sampler clears the marker span on silence) or a fresh FOREIGN read with a short or empty chain (the
