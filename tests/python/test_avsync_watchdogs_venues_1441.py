@@ -253,7 +253,7 @@ def test_lineup_offset_page_is_per_venue_and_time_bucketed(tmp_path):
     assert "[PP]" in calls[0] and "--dedup-key avsync-pp-offset-stream-" in calls[0]
     # issue 1591: the operator sentence, made on dev1 (no pager state here = no target)
     assert "Obraz mešká za zvukom o 80 ms: na stream OBS treba UBRAŤ 80 ms oneskorenia obrazu " in calls[0]
-    assert "„JXS PGM src“ k terajšej hodnote." in calls[0] and "ZNIZ" not in calls[0]
+    assert "„JXS PGM src“ z terajšej hodnoty." in calls[0] and "ZNIZ" not in calls[0]
 
 
 def test_lineup_offset_page_reads_the_current_delay_from_the_pager_state(tmp_path):

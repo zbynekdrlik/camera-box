@@ -77,10 +77,10 @@ def test_the_applying_side_shows_an_older_frame_for_a_larger_latency():
 
 @pytest.mark.parametrize("advice", IMPLS)
 @pytest.mark.parametrize("offset,verb", [(-120, "PRIDAŤ"), (120, "UBRAŤ")])
-def test_an_unreadable_value_is_said_and_only_the_change_is_given(advice, offset, verb):
+def test_without_a_value_only_the_change_is_given(advice, offset, verb):
     text = advice(offset, KNOB, None)
     assert f"{verb} 120 ms oneskorenia obrazu „JXS PGM src“" in text
-    assert "nepodarilo prečítať" in text
+    assert "z terajšej hodnoty" in text or "k terajšej hodnote" in text
     assert re.findall(r"\d+ ms", text) == ["120 ms", "120 ms"]
 
 
@@ -198,7 +198,7 @@ def test_the_alarm_is_silent_on_a_clip_from_before_the_change():
 
 def test_the_alarm_without_a_readable_value_still_pages():
     action, reason, _ = al.offset_alarm(facts(-120, knob_ms=None, knob_since=None))
-    assert action == "ALARM" and "nepodarilo prečítať" in reason
+    assert action == "ALARM" and "k terajšej hodnote" in reason
 
 
 # --- the venue table: the knob is the program VIDEO input ----------------------------------------
