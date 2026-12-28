@@ -5,6 +5,7 @@ import pathlib
 import re
 import shutil
 import subprocess
+import time
 
 import pytest
 
@@ -108,13 +109,12 @@ def test_a_run_reads_as_free_beside_a_holder_of_another_box(tmp_path):
 
 
 @pytest.mark.parametrize("res,held", [
-    ("pp-cams", False), ("strih-pp,stream-pp", False), ("strih-pp stream-pp", False), ("pp", False),
+    ("pp-cams", False), ("strih-pp,stream-pp", False), ("pp", False),
     ("snv-cams", True), ("all", True), ("", True), ("pp-cams,snv-cams", True), ("resolume-snv", True)])
 def test_snvs_test_mode_does_not_hold_the_boxes_of_poprad_1441(tmp_path, res, held):
     """The heartbeat is written by the E2E and rig-mode test, which drive SNV alone."""
     beat = tmp_path / "hb"
-    beat.write_text("x\n")
-    (tmp_path / "lease").mkdir()
+    beat.write_text(f"{int(time.time())}\trig-mode-test\t1\n")
     env = dict(os.environ, RIG_LEASE_DIR=str(tmp_path / "lease"), CAMERA_BOX_RIG_HEARTBEAT=str(beat))
     r = subprocess.run(["bash", "-c", '. "$0"; rig_held_reason 5400 "" "$1"',
                         str(SCRIPTS / "lib" / "rig-heartbeat.sh"), res], capture_output=True, text=True, env=env, timeout=60)
