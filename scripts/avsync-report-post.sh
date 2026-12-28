@@ -105,8 +105,8 @@ post_discord_verdict() {
   content="$(discord_mention_prefix)${text}"
   content="${content:0:$DISCORD_VERDICT_MAX_CONTENT}"
   payload="$(jq -n --arg c "$content" '{content:$c}')"
-  response="$(curl -sS --max-time 10 -w '\n%{http_code}' -X POST \
-    -H "Authorization: Bot $token" \
+  response="$(printf 'Authorization: Bot %s\n' "$token" | curl -sS --max-time 10 -w '\n%{http_code}' -X POST \
+    -H @- \
     -H 'Content-Type: application/json' \
     -H 'User-Agent: DiscordBot (https://github.com/zbynekdrlik/airuleset, 1.0)' \
     -d "$payload" \

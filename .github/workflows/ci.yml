@@ -754,8 +754,8 @@ jobs:
           [ -z "$failed" ] && failed="unknown"
           content="🔴 **camera-box CI red** on \`${REF}\` (${SHA:0:7}, ${EVENT}) — failed: ${failed} — ${RUN_URL}"
           payload=$(jq -n --arg c "$content" '{content:$c}')
-          curl -fsS --max-time 10 -X POST \
-            -H "Authorization: Bot ${BOT_TOKEN}" \
+          printf 'Authorization: Bot %s\n' "$BOT_TOKEN" | curl -fsS --max-time 10 -X POST \
+            -H @- \
             -H "Content-Type: application/json" \
             -d "$payload" \
             "https://discord.com/api/v10/channels/${CHANNEL_ID}/messages" >/dev/null
