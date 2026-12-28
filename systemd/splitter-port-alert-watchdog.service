@@ -2,7 +2,7 @@
 # per-cambox HDMI-splitter-port no-signal alert (#739), DEV1-SIDE. ONE measure -> decide -> alert pass.
 # The camboxes have no airuleset checkout / Discord credentials, so the alert MUST come from dev1,
 # which already has the checkout + creds and sits on the same rig LAN. SAME topology as
-# network-reach-alert-watchdog.service (#1001) / optical-chain-alert-watchdog.service (#860) /
+# optical-chain-alert-watchdog.service (#860) /
 # imag-obs-alert-watchdog.service (#882). Reads each ACTIVE cambox's last `capture chroma:` journal
 # line over ssh and pages a SPLITTER-PORT suspicion when one box is degraded while a sibling on the
 # SAME camera+splitter is fine (a per-box divergence can only be that box's own leg).

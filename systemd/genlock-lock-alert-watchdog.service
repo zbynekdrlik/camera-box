@@ -4,7 +4,7 @@
 # :8899/bundle-state.json -- the DECIDED three-state verdict the #1298 in-OBS statusbar emits on its
 # genlock-lock-json: line -- and pages when a box leaves LOCKED (UNLOCKED/DEGRADED). DETECTION ONLY,
 # no auto-action (the cure is a rig-ops restart/reattach decision). SAME dev1 topology as
-# audio-lag-alert-watchdog.service (#1226) / network-reach-alert-watchdog.service (#1001). resolume
+# audio-lag-alert-watchdog.service (#1226). resolume
 # is paged only while obs_fleet_is_home (traveling CG box). SHIPS DISABLED -- enable explicitly.
 Description=camera-box fleet genlock-LOCK-state alert (#1299) -- one fetch/decide/alert pass
 Documentation=https://github.com/zbynekdrlik/camera-box

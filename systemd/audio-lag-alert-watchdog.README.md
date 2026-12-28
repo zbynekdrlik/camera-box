@@ -15,7 +15,7 @@ It reads the **`audio_ts_lag_ms` facet** `bundle_state_gather` (#1226) now expos
 `:8899/bundle-state.json` (the MAX per-source lag from the newest `#800` line, parsed from the SAME
 #1222 bounded head+tail read — no second log scan), polling both boxes from a **dev1 systemd --user
 timer** with `curl` (the ops-SKILL-mandated method — an MCP-side `Invoke-WebRequest` hangs even when
-the server logs a prompt 200). It is the audio-timeline sibling of `bundle-state-alert-watchdog`
+the server logs a prompt 200). It is the audio-timeline sibling of `network-reach-alert-watchdog`
 (#732) and `network-reach-alert-watchdog` (#1001).
 
 ## DETECTION ONLY — no auto-action (unlike bundle-state's auto-restart)
@@ -32,7 +32,7 @@ audio-lag-<box>` so a growing lag EDITS the one card instead of re-pinging).
 The **only** page condition is a SUCCESSFULLY-FETCHED positive lag reading, so:
 
 - A box whose `:8899` is not fetchable this pass (box down, or `:8899` down) classifies **SKIP** —
-  deferred to `bundle-state-alert-watchdog` (#732) / `network-reach-alert-watchdog` (#1001). No audio
+  left to dcontroller's alarm `silent:<box>` (issue 1642). No audio
   page for a down box, no duplicate.
 - A box that is up but has **no `audio_ts_lag_ms` facet yet** (a stock OBS, or no `#800` line in the
   log tail yet) classifies **UNKNOWN** — no reading to judge, no page.

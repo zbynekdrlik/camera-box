@@ -4,7 +4,7 @@
 //!
 //! Root cause (issue 1296): fleet membership was duplicated as SIX independent literals — the five
 //! `BOXES="${X_BOXES:-strih|… stream-snv|…}"` defaults in
-//! audio-lag/av-step/bundle-state/network-reach-alert-watchdog.sh, plus obs-liveness's
+//! audio-lag/av-step/network-reach-alert-watchdog.sh, plus obs-liveness's
 //! hardcoded STRIH_HOST/STREAM_HOST `--box` pair — so registering RESOLUME-SNV meant editing six
 //! files with no source of truth. This file pins the new single-source-of-truth lib: the pure
 //! `obs_fleet_boxes <facet>` policy (which must reproduce each facet's current byte-exact default)
@@ -164,13 +164,7 @@ fn fleet_boxes_carries_resolume_only_where_the_facet_applies_1296() {
         );
     }
     // resolume has no mbc audio (audio-lag/av-step) and no VB-Matrix — it must NOT be in those.
-    for facet in [
-        "audio-lag",
-        "av-step",
-        "vb-matrix",
-        "bundle-state",
-        "obs-liveness",
-    ] {
+    for facet in ["audio-lag", "av-step", "vb-matrix", "obs-liveness"] {
         assert!(
             !boxes(facet).contains("resolume-snv"),
             "facet {facet} must NOT carry resolume-snv: {}",
@@ -196,13 +190,7 @@ fn fleet_boxes_genlock_lock_excludes_retired_imag_1316() {
         snv("strih-snv|@STRIH_SNV@ stream-snv|@STREAM_SNV@ strih-pp|strih-pp.remote.lan stream-pp|stream-pp.remote.lan")
     );
     // A retired imag must not appear in ANY facet roster.
-    for facet in [
-        "genlock-lock",
-        "audio-lag",
-        "av-step",
-        "vb-matrix",
-        "bundle-state",
-    ] {
+    for facet in ["genlock-lock", "audio-lag", "av-step", "vb-matrix"] {
         assert!(
             !boxes(facet).contains("imag"),
             "facet {facet} must NOT carry retired imag: {}",
@@ -269,7 +257,6 @@ fn fleet_strih_lx_facet_membership_by_premise_1317() {
     // (ping / OBS-WS :4455 / its own :8899 bundle-state server / its dantesync :8898).
     for facet in [
         "audio-lag",
-        "bundle-state",
         "network-reach",
         "obs-liveness",
         "genlock-lock",
@@ -311,11 +298,10 @@ fn dantesync_clock_default_obs_nodes_name_the_production_strih_1317() {
     );
 }
 
-const ALL_FACETS: [&str; 16] = [
+const ALL_FACETS: [&str; 15] = [
     "audio-lag",
     "av-step",
     "vb-matrix",
-    "bundle-state",
     "network-reach",
     "obs-liveness",
     "genlock-lock",
@@ -518,7 +504,6 @@ fn watchdogs_source_the_obs_fleet_lib_1296() {
     for script in [
         "audio-lag-alert-watchdog.sh",
         "av-step-alert-watchdog.sh",
-        "bundle-state-alert-watchdog.sh",
         "network-reach-alert-watchdog.sh",
         "obs-liveness-watchdog.sh",
     ] {
@@ -535,7 +520,6 @@ fn each_boxes_watchdog_derives_its_default_from_obs_fleet_boxes_1296() {
     for (script, facet) in [
         ("audio-lag-alert-watchdog.sh", "audio-lag"),
         ("av-step-alert-watchdog.sh", "av-step"),
-        ("bundle-state-alert-watchdog.sh", "bundle-state"),
         ("network-reach-alert-watchdog.sh", "network-reach"),
     ] {
         assert!(
@@ -559,24 +543,13 @@ fn sourced_boxes_default_is_byte_exact_for_the_legacy_facets_1296() {
 }
 
 #[test]
-fn bundle_state_default_is_the_boxes_with_an_obs_1647() {
-    // issue 1317 (M4): the production strih is the Linux strih-snv (the Windows strih row
-    // is retired) -- a fully-unreachable traveling box (resolume) is deferred to the reachability
-    // watchdog by bundle-state itself, so it is traveling-safe without a gate.
-    assert_eq!(
-        watchdog_var("bundle-state-alert-watchdog.sh", "BOXES", &[]),
-        snv("strih-snv|@STRIH_SNV@ stream-snv|@STREAM_SNV@")
-    );
-}
-
-#[test]
 fn boxes_env_override_still_wins_byte_compatibly_1296() {
     // The X_BOXES env override must bypass the derived default entirely.
     assert_eq!(
         watchdog_var(
-            "bundle-state-alert-watchdog.sh",
+            "audio-lag-alert-watchdog.sh",
             "BOXES",
-            &[("BUNDLE_STATE_BOXES", "fakebox|127.0.0.1")]
+            &[("AUDIO_LAG_BOXES", "fakebox|127.0.0.1")]
         ),
         "fakebox|127.0.0.1"
     );

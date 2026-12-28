@@ -49,9 +49,8 @@ leg, the literal `harness_obs_session_visibility_977.rs` finds the Windows call'
   ledger's private `_rig_test_ledger_shell_quote` and `vban-receiver-bench.sh` keep their own copies.
 - **`UserKnownHostsFile=/dev/null` on the Linux transport.** dev1's `~/.ssh/known_hosts` still held the
   Windows box's keys for 10.77.9.204 (23.10.2026); with `StrictHostKeyChecking=no` OpenSSH then
-  DISABLES password auth (the strih-snv log reader's rule). The two bundle-state restarts that now
-  reach the Linux stream box (the E2E self-heal `bundle_state_selfheal_fetch` and the dev1
-  `bundle-state-alert-watchdog.sh` `restart_bundle_state_task`) carry it too. `win_ssh_run` does not:
+  DISABLES password auth (the strih-snv log reader's rule). The restart of the status server in the
+  release test (`bundle_state_selfheal_fetch`) carries it too. `win_ssh_run` does not:
   it only ever talks to a Windows box. Any other dev1 tool that plain-ssh's 10.77.9.204 without the
   option reads it as down until the stale key goes (`ssh-keygen -R 10.77.9.204`, a supervisor step on
   dev1, not done by the lane).

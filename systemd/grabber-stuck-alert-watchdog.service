@@ -2,7 +2,7 @@
 # fast-capture grabber STUCK alert (#1128), DEV1-SIDE. ONE measure -> decide -> alert pass.
 # The camboxes have no airuleset checkout / Discord credentials, so the alert MUST come from dev1,
 # which already has the checkout + creds and sits on the same rig LAN. SAME topology as
-# splitter-port-alert-watchdog.service (#739) / network-reach-alert-watchdog.service (#1001) /
+# splitter-port-alert-watchdog.service (#739) /
 # optical-chain-alert-watchdog.service (#860). Reads each ACTIVE cambox's journal for the report-only
 # `#1128 grabber STUCK` marker the appliance's src/grabber_stuck.rs detector emits, and pages a
 # grabber-STUCK suspicion (ONE ping per episode + a recovery ping).

@@ -5,7 +5,7 @@
 # stream OBS audio fell ~24 s/min behind, YouTube A/V desynced a whole service, and the
 # `audio-telemetry #800` log line that screamed it went unread). DETECTION ONLY — no auto-action
 # (the cure is a live-box reboot, an owner call). SAME dev1 topology as
-# network-reach-alert-watchdog.service (#1001) / bundle-state-alert-watchdog.service (#732).
+# network-reach-alert-watchdog.service (#1001).
 Description=camera-box stream/strih OBS audio-lag alert (#1226) — one fetch/decide/alert pass
 Documentation=https://github.com/zbynekdrlik/camera-box
 

@@ -6,7 +6,7 @@ The dev1-side alert watchdog (`scripts/genlock-lock-alert-watchdog.sh`) makes th
 LOCK state (#1298) **fleet-visible**: the #1298 indicator is seen only by an operator standing at
 each box's statusbar, so a box that silently leaves LOCKED (clock undisciplined, a genlock NDI
 output no longer stamping wall time, inputs unlocked) went unnoticed until someone looked. This
-watchdog closes that gap — the genlock sibling of `bundle-state-alert-watchdog` (#732),
+watchdog closes that gap — the genlock sibling of `network-reach-alert-watchdog` (#1001),
 `network-reach-alert-watchdog` (#1001), and `audio-lag-alert-watchdog` (#1226).
 
 It reads the **`genlock_lock` facet** `bundle_state_gather` (#1299) now exposes on each box's
@@ -34,7 +34,7 @@ re-fires to update the card text).
 The **only** page condition is a SUCCESSFULLY-FETCHED facet reading UNLOCKED/DEGRADED, so:
 
 - A box whose `:8899` is not fetchable this pass (box down, or `:8899` down) classifies **SKIP** —
-  deferred to `bundle-state-alert-watchdog` (#732) / `network-reach-alert-watchdog` (#1001). No
+  left to dcontroller's alarm `silent:<box>` (issue 1642). No
   genlock page for a down box, no duplicate.
 - A box that is up but has **no `genlock_lock` facet yet** (a stock OBS, or no `genlock-lock-json:`
   line in the log tail yet) classifies **UNKNOWN** — no reading to judge, no page, NEVER a false

@@ -268,22 +268,11 @@ The user has repeated this 2-3× and gets angry when re-asked which recovery met
 
 Do NOT use AskUserQuestion for OBS recovery — just recover it.
 
-## #391 — broadcast-OBS liveness watchdog (detect+alert; ships disabled)
+## A hung or dead OBS: the alarm
 
-A wedged obs64 (pegged CPU, `Responding=False`, high render-lag) is otherwise SILENT — it emits no
-error and the encoder can keep reporting a green `outputFps` while the render loop is choking or
-fully stuck. `scripts/obs-liveness-watchdog.sh` (+ `scripts/lib/obs-watchdog-decision.sh` +
-`camera_box::obs_watchdog::classify`) polls `GetStats` on both boxes from a dev1 systemd timer and
-fires a Discord alert once a wedge is confirmed over 2 consecutive passes — see
-`systemd/obs-liveness-watchdog.README.md` for the install/live-verify procedure. **Detection is
-fully automatic from dev1 (no ssh/MCP needed for `GetStats`); recovery from THIS dev1 timer is
-agent-driven** — the alert embeds the exact `scripts/launch-obs-genlock.sh --box <box> --force`
-command, because the win-* MCP is agent-only (a dev1 timer has no agent session to drive it) and
-this recovery step was never migrated to a headless ssh path even though #701 proved plain
-scp/ssh DOES reach strih/stream (a bare systemd timer still cannot itself force-kill or relaunch
-obs64.exe today). When you (the agent) see that alert, just run the
-embedded recovery command — do NOT ask before recovering (same "recover it, don't ask" rule as the
-rest of this file).
+dcontroller raises it (`silent:<box>`, `restart:<box>`). By hand: `scripts/obs-liveness-watchdog.sh --dry-run`
+(`GetStats` of every box and `obs_watchdog::classify`, #391); it has no timer since 28.12.2026 (issue 1642).
+Recover it without asking, with the start path of the box.
 
 ## #411 — Windows-local unattended self-heal (ships disabled)
 

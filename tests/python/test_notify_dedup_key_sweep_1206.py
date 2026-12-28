@@ -149,7 +149,6 @@ _PRODUCTION_CRITICAL_TIME_BUCKETED = {
     "dantesync-clock-alert-watchdog.sh",   # #1307 -- dev1 dante-clock loss / DNS / GM-move paging
     "genlock-lock-alert-watchdog.sh",      # #1299 -- fleet genlock LOCK facet
     "network-reach-alert-watchdog.sh",     # #1001 -- strih/stream unreachable
-    "bundle-state-alert-watchdog.sh",      # #732  -- :8899 bundle-state server down
     "obs-liveness-watchdog.sh",            # #391  -- broadcast-OBS render wedge
     "audio-lag-alert-watchdog.sh",         # #1226 -- OBS audio-timeline lag / band drift
     "ndi-portmap-alert-watchdog.sh",       # #1181 -- NDI sender port-map moved

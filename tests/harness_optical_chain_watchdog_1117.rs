@@ -108,7 +108,6 @@ const SWEEP: &[(&str, &str)] = &[
         "scripts/avsync-heartbeat-alert-watchdog.sh",
         "A/V-sync monitor",
     ),
-    ("scripts/bundle-state-alert-watchdog.sh", "hoci box beží"),
     ("scripts/obs-liveness-watchdog.sh", "OBS zamrznuté"),
     ("scripts/imag-obs-alert-watchdog.sh", "imag OBS"),
     (
@@ -138,7 +137,6 @@ fn swept_watchdogs_dropped_the_english_confirmed_over_phrase() {
         "scripts/splitter-port-alert-watchdog.sh",
         "scripts/mv-fps-alert-watchdog.sh",
         "scripts/network-reach-alert-watchdog.sh",
-        "scripts/bundle-state-alert-watchdog.sh",
         "scripts/obs-liveness-watchdog.sh",
     ] {
         let s = read_script(path);
@@ -157,7 +155,6 @@ fn agent_recoverable_watchdogs_state_claude_ownership() {
     for path in [
         "scripts/mv-fps-alert-watchdog.sh",
         "scripts/avsync-heartbeat-alert-watchdog.sh",
-        "scripts/bundle-state-alert-watchdog.sh",
         "scripts/obs-liveness-watchdog.sh",
         "scripts/imag-obs-alert-watchdog.sh",
         "scripts/imag-power-envelope-alert-watchdog.sh",

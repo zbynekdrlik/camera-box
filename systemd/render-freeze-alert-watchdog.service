@@ -5,7 +5,7 @@
 # render freeze (a scene-switch reattach that blocked the OBS graphics thread ~7.5 s, cured in bundle
 # 02b53180b) or its downstream stream relock storm (issue 1318). DETECTION ONLY — no auto-action (the
 # cure is a full-bundle redeploy / an OBS relaunch, an owner/supervisor call). SAME dev1 topology as
-# audio-lag-alert-watchdog.service (#1226) / bundle-state-alert-watchdog.service (#732).
+# audio-lag-alert-watchdog.service (#1226).
 Description=camera-box render-freeze / relock-storm alert (#1320) — one fetch/decide/alert pass
 Documentation=https://github.com/zbynekdrlik/camera-box
 

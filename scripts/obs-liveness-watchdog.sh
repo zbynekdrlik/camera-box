@@ -28,9 +28,8 @@
 # ALL "should we alert?" logic lives in the PURE scripts/lib/obs-watchdog-decision.sh (unit-tested);
 # this script only GATHERS the verdict (via obs-liveness-probe.py) and fires the alert.
 #
-# SHIPS DISABLED — see systemd/obs-liveness-watchdog.README.md. The SUPERVISOR installs + live-
-# verifies it (confirm detect -> confirm -> alert with a genuine wedge, and no false positive
-# against a healthy box) before turning the timer on. Do NOT enable it as part of merging this PR.
+# NO TIMER since 28.12.2026 (issue 1642): dcontroller raises the alarm (`silent:<box>`). It is run by hand and
+# by rig-dev-handover-check.sh, which takes OBS_WATCHDOG_GATE_BIN from the unit's Environment (lib/unit-env.sh).
 #
 # Usage:
 #   scripts/obs-liveness-watchdog.sh            # one pass: measure -> decide -> alert

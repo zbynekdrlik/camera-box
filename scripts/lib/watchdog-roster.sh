@@ -20,9 +20,6 @@
 # shellcheck disable=SC2034  # consumed by the sourcing orchestrator, not this file
 WATCHDOG_TIMERS=(
   dantesync-clock-alert-watchdog.timer:core     # issue 1307 -- dante-clock loss / DNS / GM-move
-  network-reach-alert-watchdog.timer:core       # issue 1001 -- strih/stream unreachable
-  bundle-state-alert-watchdog.timer:core        # issue 732  -- :8899 bundle-state server down
-  obs-liveness-watchdog.timer:core              # issue 391  -- broadcast-OBS render wedge
   audio-lag-alert-watchdog.timer:core           # issue 1226 -- OBS audio-timeline lag / band drift
   measurement-audio-alert-watchdog.timer:core   # issue 1310 -- mbc measurement-audio digital silence
   genlock-lock-alert-watchdog.timer:core        # issue 1299 -- fleet genlock LOCK facet

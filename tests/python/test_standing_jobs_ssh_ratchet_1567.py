@@ -16,7 +16,6 @@ SOURCED = re.compile(r"^\s*(?:\.|source)\s+[^#\n]*?((?:lib/)?[\w.-]+\.sh)\b", re
 
 # file -> (ssh calls, why the login stays)
 ALLOWED = {
-    "bundle-state-alert-watchdog.sh": (1, "a repair: restarts the :8899 server that does not answer"),
     "cam-disk-guard.sh": (1, "a repair: frees a camera's disk; never an OBS box"),
     "grabber-stuck-alert-watchdog.sh": (1, "a camera's grabber state and its reset; never an OBS box"),
     "imag-obs-alert-watchdog.sh": (3, "the imag notebook, away; its state and the OBS restart"),

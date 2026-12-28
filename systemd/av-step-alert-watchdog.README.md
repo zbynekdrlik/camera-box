@@ -17,7 +17,7 @@ a pin-stability flag + the freshness age + per-window sample counts, all parsed 
 bounded head+tail read — no second log scan), polling the box from a **dev1 systemd --user timer**
 with `curl` (the ops-SKILL-mandated method — an MCP-side `Invoke-WebRequest` hangs even when the
 server logs a prompt 200). It is the upstream-A/V-step sibling of `audio-lag-alert-watchdog` (#1226,
-which is the OBS-internal ts_lag HEALTH signal — a DIFFERENT axis), `bundle-state-alert-watchdog`
+which is the OBS-internal ts_lag HEALTH signal — a DIFFERENT axis), `network-reach-alert-watchdog`
 (#732) and `network-reach-alert-watchdog` (#1001).
 
 ## The genlock pin is a COVARIATE, never subtracted
@@ -43,7 +43,7 @@ a confirmed step it pages a report-only ⚠️ (throttled), and **recovery is lo
 The **only** page condition is a SUCCESSFULLY-FETCHED positive STEP reading, so:
 
 - A box whose `:8899` is not fetchable this pass (box down, or `:8899` down) classifies **SKIP** —
-  deferred to `bundle-state-alert-watchdog` (#732) / `network-reach-alert-watchdog` (#1001).
+  left to dcontroller's alarm `silent:<box>` (issue 1642).
 - A box up but with **no `av_offset_*` facet yet** (box not upgraded, or no dock line in the tail),
   OR **too few dock samples** in either window, classifies **UNKNOWN** — no reading to judge, no page.
 - A box whose dock series has **STOPPED while the OBS log kept advancing** (freshest line older than

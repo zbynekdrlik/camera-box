@@ -10,7 +10,7 @@
 # derived from. This is the direct analogue of scripts/camera-set.sh / CAMERA_ACTIVE_SET
 # (.claude/rules/camera-active-set.md) for the camera fleet: before #1296 the fleet membership was
 # duplicated as SIX independent literals (the five `BOXES="${X_BOXES:-strih|… stream|…}"` defaults
-# in audio-lag/av-step/bundle-state/network-reach-alert-watchdog.sh, plus obs-liveness's
+# in audio-lag/av-step/network-reach-alert-watchdog.sh, plus obs-liveness's
 # hardcoded STRIH_HOST/STREAM_HOST --box pair), so registering a new box meant editing six files
 # with no source of truth. Now each watchdog derives its default from `obs_fleet_boxes <facet>` and
 # the env override (`X_BOXES=`) stays byte-compatible, so a new box is one table edit here.
@@ -41,8 +41,6 @@
 #   av-step       = stream            (the av-sync dock lives on the stream box only, #1267)
 #   vb-matrix     = stream            (a Windows VB-Audio Matrix process check; strih-snv has NO VB-Matrix --
 #                   PipeWire replaced it, issue 1344 -- and resolume has no install either)
-#   bundle-state  = strih-snv stream resolume   (the :8899 server; the watchdog's auto-restart is
-#                   CLASS-resolved: systemctl --user on a linux-genlock box, schtasks on windows-genlock)
 #   network-reach = strih-snv stream resolume   (resolume report-only unless obs_fleet_is_home -- below)
 #   obs-liveness  = strih-snv stream resolume   (OBS-WS GetStats render liveness)
 #   genlock-lock  = strih-snv stream imag resolume  (#1299: the genlock LOCKED/DEGRADED/UNLOCKED
@@ -103,8 +101,6 @@
 #   * network-reach keeps resolume REPORT-ONLY by default and promotes it to a paging node ONLY while
 #     obs_fleet_is_home resolume holds (the NETWORK_REACH_REPORT_ONLY_BOXES env override still wins).
 #   * obs-liveness includes resolume in its poll set ONLY while obs_fleet_is_home resolume holds.
-#   * bundle-state defers a fully-unreachable box to #1001 already (no page/restart against a dark
-#     box), so it is traveling-safe without an is_home gate.
 #
 # home-check PORT, since issue 1647 a per-box fact (obs_fleet_home_port): resolume-snv has no OBS any
 # more and is home by :8898. The history below holds for a box WITH an OBS (#1296): the ticket's example home-check was "resolves + :8898/status answers".
@@ -316,7 +312,6 @@ obs_fleet_facet_members() {
     audio-lag)     printf 'strih-snv stream-snv strih-pp stream-pp' ;;   # issue 1460: + the PP Linux boxes, polled only while home
     av-step)       printf 'stream-snv' ;;
     vb-matrix)     printf 'stream-snv' ;;
-    bundle-state)  printf 'strih-snv stream-snv resolume-snv' ;;
     network-reach) printf 'strih-snv stream-snv resolume-snv' ;;
     obs-liveness)  printf 'strih-snv stream-snv resolume-snv' ;;
     genlock-lock)  printf 'strih-snv stream-snv imag resolume-snv strih-pp stream-pp' ;;   # issue 1441: + the PP Linux boxes
@@ -331,7 +326,7 @@ obs_fleet_facet_members() {
     obs-handles)   printf 'strih-snv stream-snv resolume-snv strih-pp stream-pp' ;;   # issue 1406: the OBS process handle / fd count
     build-parity)  printf 'strih-snv stream-snv strih-pp stream-pp' ;;   # issue 1426: one OBS genlock build across both venues; the cg OBS resolume boxes are out (owner 16.10.2026: minimal priority)
     *)
-      echo "obs-fleet: unknown facet '${facet}' (expected one of: audio-lag av-step vb-matrix bundle-state network-reach obs-liveness genlock-lock render-freeze ndi-portmap obs-session burn-reconcile rig-restore ndi-sender win-baseline audio-mixer obs-handles build-parity)" >&2
+      echo "obs-fleet: unknown facet '${facet}' (expected one of: audio-lag av-step vb-matrix network-reach obs-liveness genlock-lock render-freeze ndi-portmap obs-session burn-reconcile rig-restore ndi-sender win-baseline audio-mixer obs-handles build-parity)" >&2
       return 1
       ;;
   esac

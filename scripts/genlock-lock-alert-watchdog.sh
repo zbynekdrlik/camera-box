@@ -3,7 +3,7 @@
 set -euo pipefail
 # A watchdog must SURVIVE every per-pass failure and keep polling on the next timer tick, so it
 # runs with `-e` OFF -- the sibling convention (scripts/audio-lag-alert-watchdog.sh /
-# bundle-state-alert-watchdog.sh / network-reach-alert-watchdog.sh all use `set -uo pipefail`, NOT
+# audio-lag-alert-watchdog.sh / network-reach-alert-watchdog.sh all use `set -uo pipefail`, NOT
 # -e). The `set -euo pipefail` above satisfies the new-.sh script-failure-policy check; this turns
 # -e back off so one box's fetch/decision hiccup never aborts the whole pass.
 set +e

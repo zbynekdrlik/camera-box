@@ -6,7 +6,6 @@ paths:
   - "tests/python/test_strih_windows_remnants_1317.py"
   - "scripts/audio-lag-alert-watchdog.sh"
   - "scripts/av-step-alert-watchdog.sh"
-  - "scripts/bundle-state-alert-watchdog.sh"
   - "scripts/network-reach-alert-watchdog.sh"
   - "scripts/obs-liveness-watchdog.sh"
   - "scripts/genlock-lock-alert-watchdog.sh"
