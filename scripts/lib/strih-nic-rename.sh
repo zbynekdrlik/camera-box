@@ -46,6 +46,9 @@ strih_nic_rename_name() { printf '%s' "${1#*=}"; }
 # strih_nic_rename_link_text MAC NAME DRIVER -> the .link file (PURE).
 strih_nic_rename_link_text() {
   local mac="${1:?mac required}" name="${2:?name required}" drv="${3:?driver required}"
+  # issue 1703: an r8152 card can come back in its second USB configuration, driven by cdc_ncm; without
+  # its name the box lost both networks (28.12.2026)
+  if [ "$drv" = r8152 ]; then drv="r8152 cdc_ncm"; fi
   printf '%s\n' "$STRIH_NIC_RENAME_MARKER" \
     "# Written by setup-strih step 1c from the box fact STRIH_NIC_RENAME. udev applies it when the NIC is" \
     "# ADDED (a re-plug, a boot, a USB rebind); a live interface is never renamed by setup." \
