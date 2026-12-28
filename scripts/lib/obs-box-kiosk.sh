@@ -68,7 +68,7 @@ obs_box_dejitter_user_units() {
         snap.firmware-updater.firmware-notifier.service snap.firmware-updater.firmware-notifier.timer
 }
 
-# obs_box_firmware_units -> Ubuntu's firmware check (issue 1441). fwupd opens every USB device, the USB network
+# obs_box_firmware_units -> Ubuntu's firmware check (issue 1441). fwupd reads out every USB device, the USB network
 # card of a stream box among them: about 70 packets lost at a start, every three hours (stream-pp, 28.12.2026).
 obs_box_firmware_units() { printf '%s\n' fwupd.service fwupd-refresh.service fwupd-refresh.timer; }
 
