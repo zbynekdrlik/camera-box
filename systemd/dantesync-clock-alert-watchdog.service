@@ -5,8 +5,7 @@
 # WHOLE fleet ran NTP-only for hours and nobody noticed until the release E2E gate failed. The
 # camboxes are HEADLESS -- their only path to a human is dev1 -> Discord. Owner ruling
 # (ROZHODNUTÉ #1307): production-critical class -> re-ping repeatedly while the fault persists.
-# DETECTION ONLY -- no auto-action (the cure is a rig-ops decision). SAME dev1 topology as
-# audio-lag-alert-watchdog.service (#1226).
+# DETECTION ONLY -- no auto-action (the cure is a rig-ops decision).
 Description=camera-box fleet dante-clock alert (#1307) — one fetch/decide/alert pass
 Documentation=https://github.com/zbynekdrlik/camera-box
 
