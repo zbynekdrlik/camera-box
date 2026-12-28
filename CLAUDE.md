@@ -15,6 +15,8 @@ Fleet facts live in `scripts/lib/obs-fleet.sh`, `scripts/camera-set.sh` and `rig
 
 Change the rig only under our own rig lease (`scripts/lib/rig-lease.sh`; a refused lease means stop), and check that no broadcast is running. A check from minutes ago is not enough, because broadcasts have started in between.
 
+The lease does not know the two Ableton sets on the hall's sound computer `foh-snv`. Nothing here plays sound from them; before a session does, or restarts something there, it takes dcontroller's lock by hand (`band-live`, `master-live`, both for a restart), reads it every 10 s and gives it back: https://github.com/zbynekdrlik/dcontroller/blob/main/docs/work-locks.md. The sound engineer comes first.
+
 ## Build, test, deploy
 
 ```bash
