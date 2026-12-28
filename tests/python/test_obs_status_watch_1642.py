@@ -270,16 +270,16 @@ def mix_late(n):
 
 def test_a_hole_in_the_mix_is_said_for_five_minutes(tmp_path):
     late = every(60, lambda sec: mix_late(0 if sec < 240 else 2))
-    assert said(strih(tmp_path, 250, late).document(T0 + 250)) == ("warn", ["Zvuk programu mal výpadok, počet: 2"])
-    assert said(strih(tmp_path, 600, late).document(T0 + 600)) == ("ok", [])
+    assert said(strih(tmp_path, 250, late)) == ("warn", ["Zvuk programu mal výpadok, počet: 2"])
+    assert said(strih(tmp_path, 600, late)) == ("ok", [])
 
 
 def test_a_count_that_does_not_rise_is_no_hole(tmp_path):
-    assert said(strih(tmp_path, 400, every(60, lambda sec: mix_late(3))).document(T0 + 400)) == ("ok", [])
+    assert said(strih(tmp_path, 400, every(60, lambda sec: mix_late(3)))) == ("ok", [])
 
 
 def test_a_count_that_starts_again_from_zero_counts_only_its_own_holes(tmp_path):
     late = every(60, lambda sec: mix_late(5 if sec < 240 else 0))
-    assert said(strih(tmp_path, 300, late).document(T0 + 300)) == ("ok", [])
+    assert said(strih(tmp_path, 300, late)) == ("ok", [])
     late = every(60, lambda sec: mix_late(5 if sec < 240 else 1))
-    assert said(strih(tmp_path, 300, late).document(T0 + 300)) == ("warn", ["Zvuk programu mal výpadok, počet: 1"])
+    assert said(strih(tmp_path, 300, late)) == ("warn", ["Zvuk programu mal výpadok, počet: 1"])
