@@ -6,5 +6,5 @@ Documentation=https://github.com/zbynekdrlik/camera-box
 Type=oneshot
 # %h = the installing user's home. Adjust if the checkout lives elsewhere on dev1.
 ExecStart=%h/devel/mediabox/scripts/avsync-report-post.sh
-# Two venues: 8 s for dev2's page each, 20 s for cam2's mode once, 10 s for a post.
-TimeoutStartSec=90
+# Two venues: 8 s for dev2's page each, 8 s for cam2's page once, 10 s for a post.
+TimeoutStartSec=60

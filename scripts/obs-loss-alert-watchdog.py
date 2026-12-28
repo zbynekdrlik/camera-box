@@ -261,7 +261,7 @@ def own_activity(box: str, venue: str, prev, now: float, snv: tuple) -> bool:
 
 def production(venue: str) -> str:
     """yes | no | unknown, the one reading the A/V alarms use."""
-    out = _bash('. "$1/avsync-venues.sh"; . "$1/rig-mode-state.sh"; . "$1/avsync-production.sh"; '
+    out = _bash('. "$1/avsync-venues.sh"; . "$1/avsync-production.sh"; '
                 'avsync_venue_production_live "$2" "$(avsync_venue_ws_host "$2")"', PRODUCTION_TIMEOUT_S, venue)
     word = (out or "").strip()
     return word if word in ("yes", "no") else "unknown"

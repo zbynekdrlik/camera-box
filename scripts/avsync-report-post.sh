@@ -23,8 +23,6 @@ set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=scripts/lib/avsync-venues.sh
 . "$HERE/lib/avsync-venues.sh"
-# shellcheck source=scripts/lib/rig-mode-state.sh
-. "$HERE/lib/rig-mode-state.sh"
 # shellcheck source=scripts/lib/avsync-production.sh
 . "$HERE/lib/avsync-production.sh"
 # A sourced lib may set `-e`; `set -uo pipefail` alone never clears it (issue 1386).
@@ -51,8 +49,6 @@ DISCORD_THREAD_ID="${AVSYNC_DISCORD_THREAD_ID:-1373592666733940816}"   # alerts-
 REPORT_SCRIPT="${AVSYNC_REPORT_SCRIPT:-$HERE/avsync_report.py}"
 REPORT_PYTHON="${AVSYNC_REPORT_PYTHON:-python3}"
 REPORT_STATE_FILE="${AVSYNC_REPORT_STATE_FILE:-${XDG_RUNTIME_DIR:-/tmp}/avsync-report-state.json}"
-# The cam2 password for the rig-mode read of scripts/lib/avsync-production.sh.
-CAM_PW="${CAM_PW:-newlevel}"
 
 # The venue this pass is working on (set by main's loop), its label (`SNV`, `PP`) and its stream box.
 VENUE=""

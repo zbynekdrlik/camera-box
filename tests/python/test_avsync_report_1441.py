@@ -194,6 +194,11 @@ def test_snv_reads_test_mode_as_development(tmp_path):
     assert _production_line(tmp_path, "snv", _TEST)[0].endswith("snv report: production=no")
 
 
+def test_another_services_problem_does_not_hide_test_mode(tmp_path):
+    page = _cam2("inactive", ["bkshading-relay: bkshading-relay.service is failed"])
+    assert _production_line(tmp_path, "snv", page)[0].endswith("snv report: production=no")
+
+
 def test_snv_unreadable_rig_mode_reports_a_measured_session(tmp_path):
     # cam2 unreachable: the fetched rows already prove the stream ran, so the report posts.
     assert _production_line(tmp_path, "snv", None)[0].endswith("snv report: production=yes")

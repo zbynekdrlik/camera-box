@@ -7,21 +7,17 @@
 # spamu do alert-snv discord o sync obraz zvuk ... len podstatne hlasky"): is a venue in a PRODUCTION
 # right now? The A/V report and the A/V alarms post only for a production.
 #
-#   * the rig venue (AVSYNC_RIG_MODE_VENUE, default snv): the rig TEST/EVENT mode read off the cam2
-#     painter (scripts/lib/rig-mode-state.sh). EVENT = yes, TEST = no (development streams run all
+#   * the rig venue (AVSYNC_RIG_MODE_VENUE, default snv): the rig TEST/EVENT mode read off cam2's
+#     machine page (avsync_rig_mode). EVENT = yes, TEST = no (development streams run all
 #     day there, 20 pages in 48 h before this). An unreadable mode falls back to the stream state.
 #   * every other venue: its stream box streams (OBS-WS outputActive) = yes, not = no.
 #   * anything unreadable = unknown. Every caller treats unknown like a production: a broken probe
 #     must never silence a real broadcast.
 #   * AVSYNC_PRODUCTION (yes|no|unknown) overrides the reading (tests, an operator's one-off).
 #
-# Requires scripts/lib/rig-mode-state.sh sourced first (rig_mode_state_probe_remote_snippet,
-# rig_mode_from_painter_snapshot).
-
 AVSYNC_RIG_MODE_VENUE="${AVSYNC_RIG_MODE_VENUE:-snv}"
-RIG_MODE_PAINTER_IP="${RIG_MODE_PAINTER_IP:-10.77.9.62}"
-RIG_MODE_PROBE_TIMEOUT="${RIG_MODE_PROBE_TIMEOUT:-20}"
-AVSYNC_CAM_SSH_USER="${AVSYNC_CAM_SSH_USER:-root}"
+RIG_MODE_STATUS_URL="${RIG_MODE_STATUS_URL:-http://10.77.9.62:8893/api/status}"
+RIG_MODE_PROBE_TIMEOUT="${RIG_MODE_PROBE_TIMEOUT:-8}"
 
 # avsync_production_from <venue> <rig_mode EVENT|TEST|UNKNOWN|""> <stream_active true|false|null|"">
 #   -> stdout: yes | no | unknown. Pure.
@@ -40,16 +36,18 @@ avsync_production_from() {
   esac
 }
 
-# avsync_rig_mode -> stdout: EVENT | TEST | UNKNOWN, one bounded ssh to cam2. sshpass stays the
-# OUTER command, so a test's sshpass stub intercepts the whole call (ci-testing-gotchas.md: a
-# `timeout sshpass` would exec the real sshpass and reach the live rig from a unit test).
+# avsync_rig_mode -> stdout: EVENT | TEST | UNKNOWN, one HTTP read of cam2's machine page (issue 1642: a login
+# on a camera costs its encoder pictures). In TEST the painter has cam2's sound card, so the cameraman's
+# intercom is held back there: `inactive` with no problem named (issue 1666). Off for any other reason, or a
+# page that does not answer = UNKNOWN.
 avsync_rig_mode() {
-  local snapshot
-  snapshot="$(sshpass -p "${CAM_PW:-newlevel}" timeout "$RIG_MODE_PROBE_TIMEOUT" \
-    ssh -o StrictHostKeyChecking=no -o ConnectTimeout=10 -o BatchMode=no \
-    "${AVSYNC_CAM_SSH_USER}@${RIG_MODE_PAINTER_IP}" \
-    "$(rig_mode_state_probe_remote_snippet)" 2>/dev/null || true)"
-  rig_mode_from_painter_snapshot "$snapshot"
+  local mode
+  mode="$(curl -fsS --max-time "$RIG_MODE_PROBE_TIMEOUT" "$RIG_MODE_STATUS_URL" 2>/dev/null | jq -r '
+    (.problems | any(contains("intercom-cambox"))) as $wrong
+    | first(.services[] | select(.id == "intercom-cambox") | .active)
+    | if . == "active" then "EVENT" elif . == "inactive" and ($wrong | not) then "TEST" else "UNKNOWN" end
+    ' 2>/dev/null || true)"
+  printf '%s\n' "${mode:-UNKNOWN}"
 }
 
 # avsync_venue_production <venue> <stream_active true|false|null|""> -> stdout: yes | no | unknown.
