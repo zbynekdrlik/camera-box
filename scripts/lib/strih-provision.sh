@@ -1575,7 +1575,8 @@ EOF
 strih_bkshading_tally_url() { printf '%s' "http://127.0.0.1:9240/state"; }
 
 strih_bkshading_config_text() {
-  local bind="${1:-0.0.0.0:8770}" relays cams fleet n e transport address
+  local bind="${1:-0.0.0.0:8770}" relays cams fleet n e transport address lights
+  lights="$(strih_box_fact STRIH_SHADING_LIGHTS_URL)" || return 1
   if [ "$#" -ge 2 ]; then relays="$2"; else relays="$(strih_lx_bkshading_relays)" || return 1; fi
   if [ "$#" -ge 3 ]; then cams="$3"; else cams="$(strih_box_fact STRIH_CAMERAS)" || return 1; fi
   if [ "$cams" != none ] && [[ ! "$cams" =~ ^[1234567]( [1234567])*$ ]]; then
@@ -1627,10 +1628,10 @@ url = "$(strih_bkshading_tally_url)"
 live_url = "http://companion.lan:8000/api/custom-variable/live/value"
 scene_url = "http://companion.lan:8000/api/custom-variable/scena/value"
 EOF
-  # shading v1.9.0, shading#136: only strih-snv's venue has a BlinderKitten that tells its stage lights
-  if [ "${STRIH_BOX_LOADED:-}" = strih-snv ]; then
+  # shading v1.9.0, shading#136: the venue's stage lights, where they are told (STRIH_SHADING_LIGHTS_URL)
+  if [ "$lights" != none ]; then
     printf '# The stage lights, shown and recorded only (a service before 1.9.0 refuses this key).\n'
-    printf 'lights_url = "http://songs-snv.lan:42010/api/lights"\n'
+    printf 'lights_url = "%s"\n' "$lights"
   fi
   for n in $cams; do
     transport="${tr[$n]:-cambox-relay}"

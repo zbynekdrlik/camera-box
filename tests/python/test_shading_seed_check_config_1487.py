@@ -87,6 +87,16 @@ def test_the_seed_asks_companion_whether_the_venue_is_live(box, service, tmp_pat
     assert _check(service, f).returncode != 0, "the pinned service must know the table (v1.4.0 on)"
 
 
+@pytest.mark.parametrize("name,role,url,ok", [
+    ("strih-zz", "strih", "none", True), ("strih-zz", "strih", "http://a-b.lan:42010/api/lights", True),
+    ("strih-zz", "strih", "", False), ("strih-zz", "strih", "https://a.lan:1/x", False),
+    ("strih-zz", "strih", 'http://a.lan:1/x"', False), ("stream-zz", "stream", "http://a.lan:1/x", False)])
+def test_the_address_of_the_lights_is_checked(name, role, url, ok):
+    r = subprocess.run(["bash", "-c", '. scripts/lib/strih-box-recordings-facts.sh; _strih_box_lights_ok "$@"', "t", name, role,
+                        url], capture_output=True, text=True, cwd=str(REPO), timeout=30)
+    assert (r.returncode == 0) == ok and ("STRIH_SHADING_LIGHTS_URL" in r.stderr) != ok
+
+
 def test_the_example_config_arms_the_shutter_alert():
     assert tomllib.loads(EXAMPLE.read_text()).get("expected_shutter") == 100
 
