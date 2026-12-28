@@ -228,7 +228,10 @@ fn chroma_check_distinguishes_colour_grayscale_and_unknown() {
         "#,
     );
     assert_eq!(code, 0, "stderr: {err}");
-    assert_eq!(out.trim(), "colour=0\ngray=2\ngray-scene=2\nno-picture=4\nunknown=3");
+    assert_eq!(
+        out.trim(),
+        "colour=0\ngray=2\ngray-scene=2\nno-picture=4\nunknown=3"
+    );
 }
 
 // ---------------------------------------------------------------------------------------------

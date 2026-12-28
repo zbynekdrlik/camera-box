@@ -248,7 +248,7 @@ def test_ah_counts_the_fifo_threads_of_camera_box_alone(tmp_path):
                                 "sys.exit(1)\n")
     (stub / "ps").write_text(f"#!{sys.executable}\nimport sys\n"
                              "a = sys.argv[1:]\n"
-                             "threads = {'100': ['FF', 'FF', 'TS', 'TS'], '200': ['TS', 'FF', 'FF', 'FF']}\n"
+                             "threads = {'100': ['FF 90', 'FF 45', 'FF  5', 'TS  -'], '200': ['TS  -', 'FF 50', 'FF 50', 'FF 50']}\n"
                              "pids = a[a.index('-p') + 1].split(',') if '-p' in a else list(threads)\n"
                              "for p in pids: print('\\n'.join(threads.get(p, [])))\n")
     for name in ("pgrep", "ps"):
@@ -256,4 +256,8 @@ def test_ah_counts_the_fifo_threads_of_camera_box_alone(tmp_path):
     r = subprocess.run(["/bin/bash", "-c", _ah_remote()], env={"PATH": f"{stub}:/usr/bin:/bin"},
                        capture_output=True, text=True, timeout=30)
     assert r.returncode == 0, r.stderr
-    assert r.stdout.splitlines() == ["0", "2", "100"], r.stdout
+    has, threads, pid = r.stdout.splitlines()
+    assert (has, pid) == ("0", "100"), r.stdout
+    n = subprocess.run(["/bin/bash", "-c", f'. "{VERIFY}"; tr ";" "\\n" <<<"$1" | rt_hot_fifo_count', "_", threads],
+                       capture_output=True, text=True, timeout=30)
+    assert n.stdout.strip() == "2", (threads, n.stdout, n.stderr)  # the encoder's FIFO 5 is no hot path
