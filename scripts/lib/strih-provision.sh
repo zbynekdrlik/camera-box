@@ -1621,9 +1621,11 @@ reconnect_backoff_ms = 2000
 url = "$(strih_bkshading_tally_url)"
 
 # Companion's variable \`live\` (issue 1599, shading v1.4.0): while it is not 0 the automatic writes to no camera
-# by itself. companion.lan is the Companion of this box's own venue. An older service ignores the table.
+# by itself. Its variable \`scena\` (shading v1.7.0, shading#136) is the scene key pressed last, shown and recorded
+# only. companion.lan is the Companion of this box's own venue. A service before 1.7.0 refuses scene_url.
 [venue]
 live_url = "http://companion.lan:8000/api/custom-variable/live/value"
+scene_url = "http://companion.lan:8000/api/custom-variable/scena/value"
 EOF
   for n in $cams; do
     transport="${tr[$n]:-cambox-relay}"

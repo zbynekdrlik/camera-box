@@ -78,7 +78,9 @@ def test_the_seed_asks_companion_whether_the_venue_is_live(box, service, tmp_pat
     """issue 1599 (shading#129, v1.4.0): without the table the automatic colours also move during a service.
     companion.lan is the venue's own Companion at both venues (read on both boxes, 27.12.2026)."""
     text = _seed(box, tmp_path)
-    assert tomllib.loads(text)["venue"] == {"live_url": "http://companion.lan:8000/api/custom-variable/live/value"}
+    assert tomllib.loads(text)["venue"] == {
+        "live_url": "http://companion.lan:8000/api/custom-variable/live/value",
+        "scene_url": "http://companion.lan:8000/api/custom-variable/scena/value"}
     f = tmp_path / "typo.toml"
     f.write_text(text.replace("live_url", "live_urls"))
     assert _check(service, f).returncode != 0, "the pinned service must know the table (v1.4.0 on)"
