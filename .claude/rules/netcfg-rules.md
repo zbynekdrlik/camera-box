@@ -24,7 +24,7 @@ exits 3 on a hard finding, 2 when it could not check. `--venue snv` still works 
   `print detail` parser. Every finding is `<STATUS>\t<1 hard|0 report-only>\t<message>`.
 - `scripts/netcfg-venues.json` -- the ONLY per-venue knowledge: dial path, devices (`reads` full /
   router, `qos`, `dante_dhcp`, `cpu_bridge`, `ptp_mirror`), IGMP policy, Dante subnet, DHCP zone,
-  `dante_dhcp_no_gateway`, the DSCP -> traffic class map. A new venue = a facts entry.
+  the DSCP -> traffic class map. A new venue = a facts entry.
 - `scripts/netcfg-rules.sh` -- ssh only: one call per device, `ssh -n`, `timeout` around the whole
   call (OUTSIDE `sshpass`, so ssh stays in the pty's foreground). SNV: key user `camerabox`
   (network#15). PP: `snv` through `-J companion-pp`, password by `sshpass -f ~/.secrets/pp-mikrotik-ro`
@@ -75,8 +75,8 @@ pins the shape.
 - 5 Dante QoS on a `qos` device: `trust-l3=keep` on every bridge port, a profile per expected DSCP
   with the venue traffic class (SNV 56->7 / 46->5, PP 56->7 / 46->6).
 - 7 Dante DHCP on the `dante_dhcp` device: a DHCP server on the Dante subnet, its pool inside
-  `dhcp_zone` (.100-.200; fixed Dante addresses are configured on the hosts below / above it), and
-  where `dante_dhcp_no_gateway` (PP, owner decision) no `gateway` / `dns-server` on that network.
+  `dhcp_zone` (.100-.200; fixed Dante addresses are configured on the hosts below / above it).
+  A gateway and DNS on that network are right at both venues (owner 21.12.2026, zbynekdrlik/mikrotik-nlm#37).
   A static lease INSIDE the pool is the server's own reservation and fine (SNV has eight).
 - 8 PTP mirror (PP FOH-A facts): the mirror rule, `mirror-target`, the target outside the bridge,
   the return port's pvid and status.

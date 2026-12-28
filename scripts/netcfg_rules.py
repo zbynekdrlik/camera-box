@@ -29,8 +29,8 @@ Rules (the ticket's numbering):
   5  Dante QoS on a qos device: trust-l3=keep on every bridge port, a profile per expected
      DSCP with the venue's traffic class                                                FAIL
   7  Dante DHCP: the pool inside the venue's dhcp_zone (the fixed Dante addresses are set on
-     the hosts below / above it), no gateway / DNS on the Dante network where the venue
-     says so. A DHCP reservation (static lease) inside the pool is the server's own and fine FAIL
+     the hosts below / above it). A DHCP reservation (static lease) inside the pool is the
+     server's own and fine                                                              FAIL
   8  PTP mirror (a device with ptp_mirror facts)                                        FAIL
   10 routerboard firmware upgraded, reboot pending                                       WARN
 An unreachable device or an incomplete read FAILS (the gate is fail-closed); a section the parser
@@ -499,14 +499,6 @@ def rule_dhcp(name, dev, facts, venue):
                     or int(b) - int(net.network_address) > hi_zone:
                 out.append(("FAIL", True, "%s: Dante DHCP pool %s %s-%s reaches outside .%d-.%d, where "
                             "the fixed Dante addresses live" % (name, pool, a, b, lo_zone, hi_zone)))
-    if venue.get("dante_dhcp_no_gateway"):
-        for e in ex:
-            if e["path"] == "/ip dhcp-server network" and e["verb"] == "add" \
-                    and e["props"].get("address") == str(net):
-                for k in ("gateway", "dns-server"):
-                    if e["props"].get(k):
-                        out.append(("FAIL", True, "%s: the Dante DHCP network %s hands out a %s "
-                                    "(venue rule: Dante without gateway / DNS)" % (name, net, k)))
     return out
 
 
