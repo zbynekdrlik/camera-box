@@ -1,6 +1,6 @@
 # issue 1656: the ONE vswitcher release camera-box installs on a strih (zbynekdrlik/vswitcher, docs/INSTALL.md
 # there). Read by scripts/lib/strih-vswitcher.sh. The sha256 is the release's own archive
 # vswitcher-<tag>-linux-amd64.tar.zst. Which boxes carry it: the fact STRIH_VSWITCHER_HOST.
-VSWITCHER_RELEASE_TAG=v1.9.3
-VSWITCHER_RELEASE_COMMIT=5c520288696542dbffb89ea6e9a8e8e04a573fc2
-VSWITCHER_LINUX_AMD64_SHA256=6bd9be6d0c7bebfa1adbf155d64d4d9cc3c4a47ff81a346cd1a4ab2ec66add04
+VSWITCHER_RELEASE_TAG=v1.10.0
+VSWITCHER_RELEASE_COMMIT=f70b362f76e802671acd5c85662c0b0ebbed99d8
+VSWITCHER_LINUX_AMD64_SHA256=b58bd483a288679153e8be988eedc8635f4cb2b20040520ef3c87ccffaff2c8f
