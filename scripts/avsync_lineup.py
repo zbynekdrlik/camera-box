@@ -336,7 +336,7 @@ def knob_advice(offset_ms, knob_input=None, current_ms=None):
     SyncNet sign: + = audio leads (the picture is late), - = the sound is late. The knob is the stream
     program VIDEO delay (knob_input, e.g. `JXS PGM src`): a larger value shows an older frame, so the
     picture comes later. Sound late by N -> PRIDAT N, picture late by N -> UBRAT N, target = current -
-    offset. Without a current value it gives only the change; a target outside the knob's 3..2000 ms is
+    offset. Without a current value (dev2 never reads it) it gives only the change; a target outside the knob's 3..2000 ms is
     never proposed. Byte-identical in av_sync_measure.py (a standalone file on dev2) and
     avsync_lineup.py (tests/python/test_avsync_message_1591.py)."""
     m = int(round(offset_ms))
@@ -347,7 +347,7 @@ def knob_advice(offset_ms, knob_input=None, current_ms=None):
     knob = "oneskorenia obrazu „{}“".format(knob_input) if knob_input else "oneskorenia obrazu programu"
     change = "{}: na stream OBS treba {} {} ms {}".format(wrong, "UBRAŤ" if m > 0 else "PRIDAŤ", n, knob)
     if current_ms is None:
-        return change + " (terajšiu hodnotu sa nepodarilo prečítať, cieľ preto neuvádzam)."
+        return change + (" z terajšej hodnoty." if m > 0 else " k terajšej hodnote.")
     target = int(current_ms) - m
     if not 3 <= target <= 2000:
         return "{}: terajšia hodnota {} je {} ms a o toľko sa zmeniť nedá, nemeň ju a zavolaj technika.".format(
