@@ -9,10 +9,21 @@ paths:
   - "tests/python/test_strih_recordings_keep_*_1565.py"
 ---
 
-# A strih box keeps only its last two services (issue 1565)
+# A strih box keeps its recordings while there is room (issues 1565 and 1726)
 
-**Owner, 29.11.2026** (strih-pp's 250 GB disk was 98 % full with 9 service recordings): both strih
-boxes, strih-pp and strih-snv, keep only the last two. Nothing is deleted while anything records, and a
+**Owner, 28.12.2026** ("chcel by som z toho strihať čo najdlhšie"; the same at PP): the oldest recording goes only
+when the next service would not fit, and the last two services always stay. This replaces the owner's word of
+29.11.2026 (only the last two stay).
+
+**What goes (`srk_spare`, after the plan below):** of the recordings that may go, the oldest ones, one after the
+other, until free space covers what the next service needs. The free space is read again before each delete.
+
+**What the next service needs (`srk_room`):** the hours of `next` in dcontroller's plan of events, rounded up, x the
+pictures vswitcher records on this box (the program + `recordWithProgram`) x 10.4 GB (20 Mbit/s, measured 27.12.2026,
+vswitcher#92) + 20 GB, at least 45 GB. Both are asked once in a run (6 s limit). When one does not answer, the largest
+service day on the disk counts. When the bit rate changes, change `SRK_BYTES_PER_HOUR`.
+
+**Owner, 29.11.2026** (strih-pp's 250 GB disk was 98 % full with 9 service recordings): the first rule. Nothing is deleted while anything records, and a
 person reads a dry run before the first real delete. **This replaces the issue-1276 rule** (never
 delete a file of 1 GiB or more) **for operator recordings on the strih role only.** The stream boxes,
 every other disk and the E2E files keep their old rules.
@@ -28,7 +39,7 @@ window, and setup turns the rule on only after its final verify has passed.
 |---|---|---|
 | deletes | operator recordings, 1 GiB or MORE | E2E files, BELOW 1 GiB |
 | runs | a timer on the strih box, as the operator | by hand from dev1 |
-| keeps | everything since the Nth newest service day, by the date in the NAME | the newest N and the young ones, by mtime |
+| keeps | everything since the Nth newest service day, by the date in the NAME, and older ones while there is room | the newest N and the young ones, by mtime |
 
 Never merge them: each one protects the files the other deletes. They share the profile resolver and
 the 1 GiB constant as copies, because the E2E script is sent to a box as one `bash -s` stream. A test
@@ -51,7 +62,7 @@ compares the copies, so change both sides together.
   name), (2) lasts at least 75 min (`SRK_CHAIN_MIN_S`), from its first start to its last end, so an
   overlap isn't counted twice, and (3) has at least 10 GB (decimal). The windows are Sunday 07:00-14:00
   and Wednesday or Thursday 15:00-21:00; the end isn't included (`SRK_SERVICE_WINDOWS`, `SRK_SERVICE_DAY_BYTES`).
-- **The cutoff** is the date of the Nth newest service day. DELETE = chains whose LAST part started on
+- **The cutoff** is the date of the Nth newest service day. DELETE (= may go, `srk_spare` decides) = chains whose LAST part started on
   an earlier date. Nothing from the cutoff date or later is ever deleted, so every part of a kept
   service stays. With fewer than N service days nothing is deleted.
 - **What each odd case does:**
@@ -277,8 +288,8 @@ a check on a real box. Only the install and verify lib has seams, and it deletes
 | `(rec-keep-client)` | the installed guard can't import its OBS client |
 | `(rec-keep-timer)` | not exactly the declared state (in setup's own verify: exactly off when `enabled` is declared); with `disabled`, also a service that runs |
 | `(rec-keep-run)` | a failed, refused (exit 1) or unreadable last run. Held (exit 3), running and not run since boot are NOTEs: systemd keeps this per boot, so an older failure is only in the journal |
-| `(rec-keep-space)` | free space below the larger of 45 GB and the largest service day (all its parts) + 20 GB, a plan that refuses, or anything unreadable |
-| `(rec-keep-overdue)` | more than N + 2 service days on the disk, whatever the timer says, a plan that refuses, or anything unreadable. Fewer pending deletes are a NOTE with their count |
+| `(rec-keep-space)` | less room than the next service needs, also after the pending deletes (a NOTE when the next run makes the room), a plan that refuses, or anything unreadable |
+| `(rec-keep-overdue)` | deletes that still wait 2 days after the newest service, whatever the timer says, a plan that refuses, or anything unreadable. Pending deletes before that are a NOTE with their count |
 | `(rec-keep)` | a stream box with any of it, or facts that can't be read |
 
 - The installed script works out the space needed and whether deletes are overdue (`need=` and

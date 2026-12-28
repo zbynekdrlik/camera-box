@@ -1,8 +1,10 @@
 #!/bin/bash -p
-# strih-recordings-keep.sh (issue 1565) -- keep the newest N service days on a strih box; header below.
+# strih-recordings-keep.sh (issues 1565, 1726) -- a strih box keeps its recordings while there is room; header below.
 set -euo pipefail
 #
-# Owner, 29.11.2026: both strih boxes (strih-pp, strih-snv) keep only the last two services.
+# Owner, 28.12.2026 (issue 1726): the recordings stay as long as there is room, because videos are cut from
+# them for weeks. The oldest one goes only when the next service would not fit, and the newest N service days
+# (STRIH_RECORDINGS_KEEP, two) always stay. Before that (29.11.2026) only the last two services stayed.
 # This REPLACES the issue-1276 rule (never delete a file of 1 GiB or more) for the OPERATOR recordings of
 # a strih box only. The E2E sweep (strih-recordings-retention.sh) keeps its 1 GiB protection, and nothing
 # of this runs on a stream box. It runs ON the box, as the user that owns the recordings, never as root.
@@ -28,8 +30,11 @@ set -euo pipefail
 # ends at its mtime. Recordings form a CHAIN while each one starts at most 30 s before and 120 s after the
 # end of the one before. A date is a SERVICE DAY when a chain whose FIRST part starts in its service window
 # (SRK_SERVICE_WINDOWS) lasts 75 min and has 10 GB. Only chains that are over before the date of the Nth
-# newest service day are deleted: every part of a kept day stays. With fewer than N service days nothing is
-# deleted. Everything else in the directory is IGNOREd: it never counts and is never deleted.
+# newest service day may go: every part of a kept day stays. With fewer than N service days nothing is
+# deleted. Of those that may go, the oldest ones go, one after the other, only until the next service fits
+# (srk_spare): its planned hours from dcontroller x the pictures vswitcher records here x SRK_BYTES_PER_HOUR,
+# or the largest service day when one of the two does not answer, + SRK_RESERVE_BYTES, and at least
+# SRK_MIN_FREE_BYTES. Everything else in the directory is IGNOREd: it never counts and is never deleted.
 # A CAMERA'S FILE, `YYYY-MM-DD HH-MM-SS camN.mkv` (vswitcher#6), of at least 1 GiB follows the services: it
 # never makes one and joins no chain. It is deleted when it is dated before the oldest kept recording and
 # the cutoff, and ended before that recording started.
@@ -89,8 +94,12 @@ SRK_MAX_TURN_S=30           # from the listing of a turn to its unlink (= MAX_TU
 # and until it ends. One turn makes four guard calls of at
 # most 65 s each (260 s); this is more than twice that, and equals the service's TimeoutStartSec.
 SRK_WINDOW_MARGIN_S=600
-# --status and --report: the next service needs the largest service day (all its parts) + 20 GB, and at
-# least 45 GB. More than N + 2 service days = the deletes are overdue.
+# The room of the next service (srk_need). An hour of one picture at 20 Mbit/s with its sound is 10.35 GB
+# (measured on 27.12.2026, vswitcher#92). Deletes that still wait SRK_OVERDUE_DAYS after the newest service day
+# are overdue.
+SRK_BYTES_PER_HOUR=10400000000
+SRK_VS_SETTINGS_URL=http://127.0.0.1:8780/api/v1/settings
+SRK_PLAN_URL=https://dcontroller.newlevel.media/api/events
 SRK_RESERVE_BYTES=20000000000
 SRK_MIN_FREE_BYTES=45000000000
 SRK_OVERDUE_DAYS=2
@@ -99,7 +108,7 @@ SRK_MTIME_LATE_S=86400      # a recording ends (its mtime) after its start, and 
 SRK_ANY_TIME=0 SRK_WHY="" SRK_NOW="" SRK_KEEP="" SRK_DIR="" SRK_ROW="" SRK_CURRENT="" SRK_DRY_RC=0 SRK_TURN=""
 SRK_CUTOFF="" SRK_SERVICE_DAYS=0 SRK_LARGEST_DAY=0
 SRK_RECS=() SRK_PLAN=() SRK_DAYS=()
-SRK_FREE="" SRK_NEED="" SRK_OVERDUE="" SRK_PLAN_STATE="" SRK_DELETES=0
+SRK_FREE="" SRK_NEED="" SRK_AFTER="" SRK_HOURS="" SRK_PICTURES="" SRK_OVERDUE="" SRK_PLAN_STATE="" SRK_DELETES=0
 # Digit sets are spelled out: a bracket range follows the locale.
 SRK_NAME_RE='^([0123456789]{4}-[0123456789]{2}-[0123456789]{2}) ([0123456789]{2})-([0123456789]{2})-([0123456789]{2})( cam[123456789][0123456789]?)?\.(mkv|mp4|mov)$'
 # One listing record: <type> <dev>:<inode> <size> <mtime, 10 decimals> <name, any byte but NUL>.
@@ -363,6 +372,20 @@ srk_free_bytes() {
   [[ "$out" =~ ^([0123456789]{1,15})\ ([0123456789]{1,7})$ ]] || return 1
   printf '%s\n' "$((10#${BASH_REMATCH[1]} * 10#${BASH_REMATCH[2]}))"
 }
+# The hours of the next planned service, rounded up (dcontroller's plan of events). rc 1 = no answer.
+srk_next_hours() {
+  curl -fsS --noproxy '*' --max-time 6 "$SRK_PLAN_URL" 2>/dev/null | /usr/bin/python3 -I -c '
+import json, sys
+e = json.load(sys.stdin)["next"]
+print(-(-(int(e["end"]) - int(e["start"])) // 3600))' 2>/dev/null
+}
+# How many pictures vswitcher records here: the program and the cameras set to go with it. rc 1 = no answer.
+srk_pictures() {
+  curl -fsS --noproxy '*' --max-time 6 "$SRK_VS_SETTINGS_URL" 2>/dev/null | /usr/bin/python3 -I -c '
+import json, sys
+c = json.load(sys.stdin)["recordWithProgram"]
+print(1 + len(c) if isinstance(c, list) else "")' 2>/dev/null
+}
 # The number of OBS processes, of any user (pgrep: 1 = none, above 1 = it failed).
 srk_obs_count() {
   local n rc=0
@@ -455,12 +478,58 @@ srk_clock() {
   fi
 }
 
+# srk_need BYTES -> the free space the next service needs when it records BYTES.
+srk_need() {
+  local need=$((10#$1 + SRK_RESERVE_BYTES))
+  if [ "$need" -lt "$SRK_MIN_FREE_BYTES" ]; then need="$SRK_MIN_FREE_BYTES"; fi
+  printf '%s\n' "$need"
+}
+
+# srk_room -> SRK_FREE and SRK_NEED, after srk_plan. The plan of events and vswitcher are asked once in a run
+# (a turn has no time for it). SRK_HOURS is then 1..24, or `none`, and the largest service day counts.
+srk_room() {
+  SRK_FREE="$(srk_free_bytes "$SRK_DIR")" || { srk_err "the free space of ${SRK_DIR} cannot be read"; return 1; }
+  [[ "$SRK_FREE" =~ ^[0123456789]{1,17}$ ]] || { srk_err "the free space of ${SRK_DIR} reads '${SRK_FREE}'"; return 1; }
+  SRK_FREE=$((10#$SRK_FREE))
+  if [ -z "$SRK_HOURS" ]; then
+    SRK_HOURS="$(srk_next_hours)" || SRK_HOURS=none
+    SRK_PICTURES="$(srk_pictures)" || SRK_HOURS=none
+    [[ "$SRK_HOURS" =~ ^([123456789]|1[0123456789]|2[01234])$ ]] || SRK_HOURS=none
+    [[ "$SRK_PICTURES" =~ ^[123456789]$ ]] || SRK_HOURS=none
+  fi
+  if [ "$SRK_HOURS" = none ]; then SRK_NEED="$(srk_need "$SRK_LARGEST_DAY")" || return 1
+  else SRK_NEED="$(srk_need "$((SRK_HOURS * SRK_PICTURES * SRK_BYTES_PER_HOUR))")" || return 1; fi
+}
+
+# srk_spare -> SRK_PLAN again, where a DELETE that the next service does not need is a KEEP (issue 1726): from
+# the oldest on, a row stays a DELETE only while SRK_FREE + the rows before it is less than SRK_NEED.
+# SRK_AFTER = the free space after the DELETEs that are left.
+srk_spare() {
+  local row size
+  local -a rows=() spared=() gone=()
+  SRK_AFTER="$SRK_FREE"
+  for row in ${SRK_PLAN[@]+"${SRK_PLAN[@]}"}; do
+    case "$row" in
+      DELETE\ *)
+        if [ "$SRK_AFTER" -ge "$SRK_NEED" ]; then
+          spared=("KEEP ${row#DELETE }" ${spared[@]+"${spared[@]}"}); continue
+        fi
+        size="${row#* * }"; size="${size%% *}"
+        [[ "$size" =~ ^[0123456789]{1,15}$ ]] || { srk_err "a planned size reads '${size}'"; SRK_PLAN=(); return 1; }
+        SRK_AFTER=$((SRK_AFTER + 10#$size)); gone+=("$row") ;;
+      *) rows+=("$row") ;;
+    esac
+  done
+  SRK_PLAN=(${rows[@]+"${rows[@]}"} ${spared[@]+"${spared[@]}"} ${gone[@]+"${gone[@]}"})
+}
+
 # srk_refresh -> SRK_NOW, SRK_RECS and SRK_PLAN, all read again.
 srk_refresh() {
   SRK_PLAN=(); SRK_DAYS=()
   srk_clock || return 1
   srk_scan || return 1
   srk_plan "$SRK_NOW" "$SRK_KEEP" ${SRK_RECS[@]+"${SRK_RECS[@]}"} || return 1
+  if ! srk_room || ! srk_spare; then SRK_PLAN=(); return 1; fi
 }
 
 # srk_local EPOCH -> that time in the rig's zone as "<weekday> <H-M-S>"; rc 1 unless date answered for EPOCH.
@@ -615,7 +684,8 @@ srk_fields() {
 srk_print_plan() {   # [all]: also the IGNOREd entries, which are only counted otherwise
   local row others=0 cutoff="$SRK_CUTOFF"
   [ -n "$cutoff" ] || cutoff="none (fewer than ${SRK_KEEP} service days)"
-  echo "strih-recordings-keep: ${SRK_DIR}, keep the newest ${SRK_KEEP} service days: ${SRK_SERVICE_DAYS} service days, cutoff ${cutoff}"
+  echo "strih-recordings-keep: ${SRK_DIR}, keep at least the newest ${SRK_KEEP} service days: ${SRK_SERVICE_DAYS} service days, cutoff ${cutoff}"
+  echo "  free $(srk_gb "$SRK_FREE"), the next service needs $(srk_gb "$SRK_NEED") ($(srk_need_why))"
   for row in ${SRK_PLAN[@]+"${SRK_PLAN[@]}"}; do
     srk_fields "$row"
     if [ "$R_KIND" = IGNORE ]; then
@@ -667,7 +737,7 @@ srk_dry_run() {
   elif [ "$scan" != 0 ]; then
     plan=1
   else
-    srk_plan "$SRK_NOW" "$SRK_KEEP" ${SRK_RECS[@]+"${SRK_RECS[@]}"} || plan=1
+    { srk_plan "$SRK_NOW" "$SRK_KEEP" ${SRK_RECS[@]+"${SRK_RECS[@]}"} && srk_room && srk_spare; } || plan=1
   fi
   [ "$plan" != 0 ] || srk_print_plan all
   srk_check keep-count "$keep" "see the ERROR line"
@@ -782,37 +852,35 @@ srk_execute() {
     unset "planned[$R_NAME]"
     done_n=$((done_n + 1))
   done
-  echo "done: the newest ${SRK_KEEP} service days are kept"
-}
-
-# srk_need BYTES -> the free space the next service needs when the largest service day has BYTES.
-srk_need() {
-  local need=$((10#$1 + SRK_RESERVE_BYTES))
-  if [ "$need" -lt "$SRK_MIN_FREE_BYTES" ]; then need="$SRK_MIN_FREE_BYTES"; fi
-  printf '%s\n' "$need"
+  echo "done: the newest ${SRK_KEEP} service days are kept, and every older recording there is room for"
 }
 
 # srk_read_status -> what --status and --report show, from one listing and one statfs: no lease, no lock
 # and no question to OBS, so it's safe on a box that is ready for a service. rc 1 when the keep count, the
 # directory or the free space can't be read. A refused plan is SRK_PLAN_STATE=refused.
 srk_read_status() {
-  local row
+  local row newest
   SRK_PLAN_STATE=ok; SRK_DELETES=0; SRK_OVERDUE=no
   srk_read_keep && srk_find_dir || return 1
-  SRK_FREE="$(srk_free_bytes "$SRK_DIR")" || { srk_err "the free space of ${SRK_DIR} cannot be read"; return 1; }
-  [[ "$SRK_FREE" =~ ^[0123456789]{1,18}$ ]] || { srk_err "the free space of ${SRK_DIR} reads '${SRK_FREE}'"; return 1; }
-  srk_refresh || SRK_PLAN_STATE=refused
+  if ! srk_refresh; then SRK_PLAN_STATE=refused; srk_room || return 1; SRK_AFTER="$SRK_FREE"; fi
   for row in ${SRK_PLAN[@]+"${SRK_PLAN[@]}"}; do
     case "$row" in DELETE\ *) SRK_DELETES=$((SRK_DELETES + 1)) ;; esac
   done
-  SRK_NEED="$(srk_need "$SRK_LARGEST_DAY")" || return 1
-  if [ "$SRK_SERVICE_DAYS" -gt "$((SRK_KEEP + SRK_OVERDUE_DAYS))" ]; then SRK_OVERDUE=yes; fi
+  if [ "$SRK_DELETES" -gt 0 ]; then
+    newest="$(srk_name_time "${SRK_DAYS[0]%% *}" 12 00 00)" || return 1
+    if [ "$((10#$SRK_NOW - 10#${newest%% *}))" -gt "$((SRK_OVERDUE_DAYS * 86400))" ]; then SRK_OVERDUE=yes; fi
+  fi
 }
 
 srk_status() {
   srk_read_status || return 1
   printf '%s=%s\n' dir "$SRK_DIR" keep "$SRK_KEEP" service_days "$SRK_SERVICE_DAYS" largest_day "$SRK_LARGEST_DAY" \
-    plan "$SRK_PLAN_STATE" delete "$SRK_DELETES" free "$SRK_FREE" need "$SRK_NEED" overdue "$SRK_OVERDUE"
+    plan "$SRK_PLAN_STATE" delete "$SRK_DELETES" free "$SRK_FREE" need "$SRK_NEED" after "$SRK_AFTER" overdue "$SRK_OVERDUE"
+}
+
+srk_need_why() {
+  if [ "$SRK_HOURS" = none ]; then echo "as the largest service day, the plan of events or vswitcher does not answer"
+  else echo "${SRK_HOURS} h in the plan of events, ${SRK_PICTURES} recorded"; fi
 }
 
 srk_gb() { printf '%s.%s GB' "$((10#$1 / 1000000000))" "$((10#$1 % 1000000000 / 100000000))"; }
@@ -820,7 +888,7 @@ srk_gb() { printf '%s.%s GB' "$((10#$1 / 1000000000))" "$((10#$1 % 1000000000 / 
 srk_report() {
   local row problem=""
   if ! srk_read_status; then echo "STATUS UNKNOWN: something could not be read (see the ERROR line)"; return 1; fi
-  echo "strih-recordings-keep: ${SRK_DIR}, keep ${SRK_KEEP} service days, ${SRK_SERVICE_DAYS} counted"
+  echo "strih-recordings-keep: ${SRK_DIR}, keep at least ${SRK_KEEP} service days, ${SRK_SERVICE_DAYS} counted"
   for row in ${SRK_DAYS[@]+"${SRK_DAYS[@]}"}; do
     echo "  service day ${row% *}  $(srk_gb "${row#* }")"
   done
@@ -828,10 +896,10 @@ srk_report() {
     case "$row" in DELETE\ *) srk_fields "$row"; echo "  pending delete: ${R_NAME}  $(srk_gb "$R_SIZE")" ;; esac
   done
   echo "  ${SRK_DELETES} recording(s) wait for a delete, overdue: ${SRK_OVERDUE}"
-  echo "  free: $(srk_gb "$SRK_FREE"), needed for the next service: $(srk_gb "$SRK_NEED")"
+  echo "  free: $(srk_gb "$SRK_FREE"), needed for the next service: $(srk_gb "$SRK_NEED") ($(srk_need_why)), free after the deletes: $(srk_gb "$SRK_AFTER")"
   if [ "$SRK_PLAN_STATE" != ok ]; then problem="; the plan refuses, so nothing would be deleted (see the ERROR line)"; fi
   if [ "$SRK_OVERDUE" != no ]; then problem="${problem}; the deletes are overdue"; fi
-  if [ "$((10#$SRK_FREE))" -lt "$SRK_NEED" ]; then problem="${problem}; not enough free space for the next service"; fi
+  if [ "$SRK_AFTER" -lt "$SRK_NEED" ]; then problem="${problem}; not enough free space for the next service, also after the deletes"; fi
   if [ -n "$problem" ]; then echo "STATUS PROBLEM: ${problem#; }"; return 1; fi
   echo "STATUS OK"
 }

@@ -3,12 +3,12 @@
 # setup-strih.sh step 16m and verify-strih.sh item 50. Like every sibling in scripts/lib/ it must NOT set
 # -euo pipefail: sourcing runs it in the CALLER's shell.
 #
-# scripts/lib/strih-recordings-keep.sh -- issue 1565 (owner 29.11.2026): the INSTALL and the GRADE of the
-# keep-last-two-services rule for operator recordings on the two strih boxes. The rule itself is
+# scripts/lib/strih-recordings-keep.sh -- issues 1565 and 1726 (owner 28.12.2026): the INSTALL and the GRADE of
+# the rule for operator recordings on the two strih boxes: they stay while there is room. The rule itself is
 # scripts/strih-recordings-keep.sh; this lib never deletes a recording. Details and the steps for
 # enabling it: .claude/rules/strih-recordings-keep.md.
 #
-#   * facts: STRIH_RECORDINGS_KEEP (2..99 service days) and STRIH_RECORDINGS_KEEP_TIMER (disabled |
+#   * facts: STRIH_RECORDINGS_KEEP (2..99 service days that always stay) and STRIH_RECORDINGS_KEEP_TIMER (disabled |
 #     enabled) on a strih box; both `none` on a stream box, which must have nothing of this installed
 #     (scripts/lib/strih-box-recordings-facts.sh);
 #   * the ORDER in setup-strih.sh, so that a run that fails, is killed, or is cut off by a power cut leaves
@@ -258,7 +258,7 @@ strih_recordings_keep_turn_on() {
     strih_recordings_keep_off || true
     return 1
   fi
-  echo "  recordings keep: timer enabled, next run at 05:30 (the newest ${keep} service days stay)"
+  echo "  recordings keep: timer enabled, next run at 05:30 (the newest ${keep} service days always stay, older recordings while there is room)"
 }
 
 # --- verify-strih item 50 ------------------------------------------------------------------------------
@@ -373,7 +373,7 @@ _strih_rec_keep_grade_run() {   # SHOW
 
 # The free space and the overdue deletes, from ONE status read.
 _strih_rec_keep_grade_status() {   # USER KEEP
-  local out rc=0 err why dir keep days largest plan deletes free need overdue problem=""
+  local out rc=0 err why dir keep days largest plan deletes free need after overdue problem=""
   err="$(mktemp)" || { bad "(rec-keep-space) no temp file for the status read"; bad "(rec-keep-overdue) no temp file for the status read"; return 0; }
   out="$(_strih_rec_keep_status "$1" 2>"$err")" || rc=$?
   why="$(tr '\n' ' ' < "$err" || true)"
@@ -382,10 +382,10 @@ _strih_rec_keep_grade_status() {   # USER KEEP
   days="$(_strih_rec_keep_value "$out" service_days)"; largest="$(_strih_rec_keep_value "$out" largest_day)"
   plan="$(_strih_rec_keep_value "$out" plan)"; deletes="$(_strih_rec_keep_value "$out" delete)"
   free="$(_strih_rec_keep_value "$out" free)"; need="$(_strih_rec_keep_value "$out" need)"
-  overdue="$(_strih_rec_keep_value "$out" overdue)"
+  after="$(_strih_rec_keep_value "$out" after)"; overdue="$(_strih_rec_keep_value "$out" overdue)"
   if [ "$rc" != 0 ] || [ -z "$dir" ] || ! [[ "$days" =~ ^[0123456789]{1,6}$ ]] || ! [[ "$deletes" =~ ^[0123456789]{1,6}$ ]] \
     || ! [[ "$largest" =~ ^[0123456789]{1,17}$ ]] || ! [[ "$free" =~ ^[0123456789]{1,17}$ ]] \
-    || ! [[ "$need" =~ ^[0123456789]{1,17}$ ]] || [ "$((10#$need))" -eq 0 ] || { [ "$overdue" != yes ] && [ "$overdue" != no ]; }; then
+    || ! [[ "$after" =~ ^[0123456789]{1,17}$ ]] || ! [[ "$need" =~ ^[0123456789]{1,17}$ ]] || [ "$((10#$need))" -eq 0 ] || { [ "$overdue" != yes ] && [ "$overdue" != no ]; }; then
     problem="the recordings status cannot be read (exit ${rc}): ${why:-no output}"
   elif [ "$keep" != "$2" ]; then
     problem="the installed keep count is '${keep}', the fact says $2 -- re-run setup-strih.sh step 16m"
@@ -399,15 +399,17 @@ _strih_rec_keep_grade_status() {   # USER KEEP
     bad "(rec-keep-overdue) ${problem}"
     return 0
   fi
-  days=$((10#$days)); deletes=$((10#$deletes)); free=$((10#$free)); need=$((10#$need))
+  days=$((10#$days)); deletes=$((10#$deletes)); free=$((10#$free)); need=$((10#$need)); after=$((10#$after))
   if [ "$free" -ge "$need" ]; then
     ok "(rec-keep-space) ${dir}: $((free / 1000000000)) GB free, the next service needs $((need / 1000000000)) GB"
+  elif [ "$after" -ge "$need" ]; then
+    note "(rec-keep-space) ${dir}: $((free / 1000000000)) GB free, the next service needs $((need / 1000000000)) GB: the next run makes the room (${deletes} recordings)"
   else
-    bad "(rec-keep-space) ${dir}: only $((free / 1000000000)) GB free, the next service needs $((need / 1000000000)) GB -- it may not fit"
+    bad "(rec-keep-space) ${dir}: only $((free / 1000000000)) GB free, the next service needs $((need / 1000000000)) GB -- it may not fit, also after the next run"
   fi
 
   if [ "$overdue" = yes ]; then
-    bad "(rec-keep-overdue) ${dir} holds ${days} service days, too many for a keep count of $2: the deletes are overdue (${deletes} recordings). A box that is off at 05:30 needs a person's run in an agreed off-air slot: .claude/rules/strih-recordings-keep.md"
+    bad "(rec-keep-overdue) ${dir} holds ${days} service days and not the room for the next one: the deletes are overdue (${deletes} recordings). A box that is off at 05:30 needs a person's run in an agreed off-air slot: .claude/rules/strih-recordings-keep.md"
   elif [ "$deletes" -gt 0 ]; then
     note "(rec-keep-overdue) ${dir} holds ${days} service days; the next run would delete ${deletes} recording(s)"
   else
