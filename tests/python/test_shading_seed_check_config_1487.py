@@ -81,7 +81,9 @@ def test_the_seed_asks_companion_whether_the_venue_is_live(box, service, tmp_pat
     lights = {"lights_url": "http://songs-snv.lan:42010/api/lights"} if box == "strih-snv" else {}   # shading#136
     assert tomllib.loads(text)["venue"] == {
         "live_url": "http://companion.lan:8000/api/custom-variable/live/value",
-        "scene_url": "http://companion.lan:8000/api/custom-variable/scena/value", **lights}
+        "scene_url": "http://companion.lan:8000/api/custom-variable/scena/value",
+        # shading#141: the restreamer of the venue's own stream box says whether an event goes out
+        "stream_url": "http://%s.lan:8910/api/status" % box.replace("strih", "stream"), **lights}
     f = tmp_path / "typo.toml"
     f.write_text(text.replace("live_url", "live_urls"))
     assert _check(service, f).returncode != 0, "the pinned service must know the table (v1.4.0 on)"
