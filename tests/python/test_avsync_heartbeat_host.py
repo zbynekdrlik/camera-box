@@ -1,11 +1,8 @@
 """#1331 -- unit tests for the heartbeat SOURCE selection added to scripts/lib/avsync-heartbeat.sh.
 
 The lipsync measurement moved OFF the stream box onto dev2 (GPU); the heartbeat CONTRACT is
-unchanged, only the HOST + transport + remote read command differ. `AVSYNC_HEARTBEAT_HOST` selects
-"dev2" (default: Linux box, key auth, plain ssh, `cat`) or "stream" (retired Windows box, sshpass,
-cmd.exe `type`). These tests pin the probe-cmd shapes, the dev2 default, that the dev2 path carries
-NO password, and the stream fallback -- via the SAME `run_sourced` bash-sourcing convention
-tests/rig_mode.rs / test_cam2_painter_wall_clock_1312.py use.
+unchanged, only where it is read from differs. `AVSYNC_HEARTBEAT_HOST` selects "dev2" (default: its status
+page over HTTP, issue 1599) or "stream" (the retired Windows box, sshpass + cmd.exe `type`).
 """
 
 import pathlib
@@ -49,79 +46,47 @@ def test_host_override_dev2_explicit():
     assert _run("avsync_heartbeat_host", {"AVSYNC_HEARTBEAT_HOST": "dev2"}).strip() == "dev2"
 
 
-# ── remote read command shapes ───────────────────────────────────────────────
+# ── what is read: dev2's page without a login, the retired Windows box over sshpass ──────────────
 
 
-def test_dev2_remote_cmd_uses_cat_and_linux_path_and_separator():
-    out = _run("avsync_heartbeat_remote_cmd dev2")
-    assert "cat " in out
-    assert ".camera-box/avsync-watchdog-heartbeat.txt" in out
-    assert _SEP in out
-    # dev2 is Linux -- never the Windows `type`/drive-path shape.
-    assert "type " not in out
-    assert "C:\\" not in out
-    assert "2>/dev/null" in out
+def _status(venue, page):
+    return _run("avsync_heartbeat_from_status %s <<<\"$PAGE\"" % venue, {"PAGE": page})
 
 
-def test_dev2_remote_cmd_leaves_home_literal_for_remote_expansion():
-    # The whole cmd string is passed verbatim through `ssh host "$cmd"`; $HOME must reach the REMOTE
-    # shell (dev2) as a literal, never be expanded locally.
-    out = _run("avsync_heartbeat_remote_cmd dev2")
-    assert "$HOME/.camera-box/avsync-watchdog-heartbeat.txt" in out
+def test_a_venue_of_the_page_reads_as_its_line_and_the_separator():
+    page = '{"venues":{"snv":{"epoch":17,"last":"measured: x"},"pp":{"epoch":null,"last":null}}}'
+    assert _status("snv", page) == "17\tmeasured: x\n" + _SEP + "\n"
+    assert _status("pp", page) == _SEP + "\n"          # never measured: stale, not unread
 
 
-def test_dev2_remote_cmd_has_no_vlc_file():
-    # dev2 has no VLC-monitor heartbeat; only the watchdog file + separator are emitted.
-    out = _run("avsync_heartbeat_remote_cmd dev2")
-    assert "vlc" not in out.lower()
+def test_an_answer_without_the_venue_or_its_epoch_is_no_data():
+    for page in ("<html>", "{}", '{"venues":{"pp":{"epoch":1,"last":"x"}}}', '{"venues":{"snv":{"age_s":3,"last":"x"}}}'):
+        assert _status("snv", page) == "", page
 
 
-def test_stream_remote_cmd_is_the_windows_type_probe():
-    out = _run("avsync_heartbeat_remote_cmd stream")
-    assert "type " in out
-    assert "C:\\avsync\\avsync-watchdog-heartbeat.txt" in out
-    assert _SEP in out
-    assert "2>nul" in out
+def test_an_unknown_host_is_refused():
+    assert _run("avsync_heartbeat_probe snv none || echo RC=$?") == "RC=1\n"
 
 
-def test_default_remote_cmd_matches_dev2():
-    assert _run("avsync_heartbeat_remote_cmd") == _run("avsync_heartbeat_remote_cmd dev2")
+def test_dev2_is_read_without_any_login():
+    text = _LIB.read_text()
+    assert "newlevel@dev2" not in text
 
 
-# ── ssh transport prefix: NO password on the dev2 path ───────────────────────
-
-
-def test_dev2_ssh_prefix_is_keyauth_no_password():
-    out = _run("avsync_heartbeat_ssh_prefix_argv dev2")
-    lines = [l for l in out.splitlines() if l != ""]
-    assert lines[0] == "ssh", f"dev2 must use plain ssh (key auth), got {lines!r}"
-    assert "newlevel@dev2" in lines
-    # THE point of the dev2 path: no sshpass, no password anywhere in the argv.
-    assert "sshpass" not in out
-    assert "-p" not in lines
-    assert "StrictHostKeyChecking=no" in out
+def test_the_windows_probe_types_both_files():
+    out = _run("avsync_heartbeat_probe_cmd")
+    assert "type " in out and "C:\\avsync\\avsync-watchdog-heartbeat.txt" in out and _SEP in out and "2>nul" in out
 
 
 def test_stream_ssh_prefix_uses_sshpass():
-    out = _run("avsync_heartbeat_ssh_prefix_argv stream")
-    lines = [l for l in out.splitlines() if l != ""]
-    assert lines[0] == "sshpass"
-    assert "-p" in lines
+    lines = _run("avsync_heartbeat_ssh_prefix_argv").splitlines()
+    assert lines[0] == "sshpass" and "-p" in lines
     assert any(f"@{STREAM_SNV}" in l for l in lines)
 
 
 def test_stream_ssh_prefix_honors_env_overrides():
-    out = _run(
-        "avsync_heartbeat_ssh_prefix_argv stream",
-        {"STREAM_PW": "secretpw", "STREAM_USER": "svc", "STREAM_IP": "10.0.0.9"},
-    )
-    lines = [l for l in out.splitlines() if l != ""]
-    assert "secretpw" in lines
-    assert "svc@10.0.0.9" in lines
-
-
-def test_default_ssh_prefix_matches_dev2():
-    assert _run("avsync_heartbeat_ssh_prefix_argv") == _run("avsync_heartbeat_ssh_prefix_argv dev2")
+    out = _run("avsync_heartbeat_ssh_prefix_argv", {"STREAM_PW": "secretpw", "STREAM_USER": "svc", "STREAM_IP": "10.0.0.9"})
+    assert "secretpw" in out.splitlines() and "svc@10.0.0.9" in out.splitlines()
 
 
 # ── vlc-leg presence (skip on dev2, present on stream) ───────────────────────

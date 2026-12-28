@@ -5,7 +5,7 @@
 # scripts/lib/e2e-program-audio.sh -- issue 1421 (owner 13.10.2026: CG/band songs reached the stream
 # program next to the measurement signal, and no E2E term refused it): the full-path E2E reads the
 # stream program-audio GUARD (scripts/program_audio_guard.py, the exit-code contract over the
-# strih-snv sampler's :8891 verdict, issue 1404) before it touches the rig and every few seconds
+# stream-snv sampler's :8891 verdict, issue 1404) before it touches the rig and every few seconds
 # while it records. Anything but exit 0 (FOREIGN = non-measurement audio on the program, UNKNOWN =
 # the program cannot be proven clean) fails the run, prints ONE operator request
 # (E2E_PROGRAM_AUDIO_OPERATOR_MSG, the same text restreamer shows) and names every audible stream

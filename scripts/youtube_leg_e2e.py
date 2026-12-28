@@ -1010,7 +1010,7 @@ def main(argv=None):
     ap.add_argument("--user", default="newlevel")
     ap.add_argument("--marker", default="", help=f"the dev1 live marker (default $YOUTUBE_LEG_MARKER, {DEFAULT_MARKER})")
     ap.add_argument("--measure-host", default=os.environ.get("YOUTUBE_LEG_MEASURE_HOST", ylh.DEFAULT_HOST),
-                    help="where the recording + VOD are pulled, decoded and judged (ssh, key auth)")
+                    help="where the recording + VOD are pulled, decoded and judged: local, or user@host (ssh)")
     ap.add_argument("--measure-workers", type=int,
                     default=int(os.environ.get("YOUTUBE_LEG_MEASURE_WORKERS", ylh.DEFAULT_WORKERS)))
     ap.add_argument("--stream-platform", choices=("linux", "windows"),

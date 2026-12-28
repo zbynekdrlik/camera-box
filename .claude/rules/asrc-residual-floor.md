@@ -205,8 +205,7 @@ ms remains. Read the depth from it:
   before quoting it as a health bound.
 - **The 1-h live acceptance and the 8-h soak** (the goal's A/V item) are judged on `level_avg=`.
   A `level=` excursion alone is not a finding.
-- **No consumer parses `level=`.** asio-starve-health reads `starved_blocks=` and cg-chain-verify
-  reads `estimated=`, both by name, and `level_avg=` does not contain the substring `level=`. A new
+- **No consumer parses `level=`.** cg-chain-verify reads `estimated=` by name, and `level_avg=` does not contain the substring `level=`. A new
   parser reading the depth should key on `level_avg=`.
 - **Discriminator:** a steady `level_avg=` far from `target=` with `restore=0` (and `fallbacks=0` before issue 1425) points at
   a real level-loop problem. `level_avg=` tracking `target=` while `level=` jumps ±10 ms is the

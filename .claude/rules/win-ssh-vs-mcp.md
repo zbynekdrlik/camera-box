@@ -3,7 +3,6 @@ paths:
   - "scripts/lib/win-ssh-exec.sh"
   - "scripts/lib/obs-session-visibility.sh"
   - "scripts/lib/audio-presence-preflight.sh"
-  - "scripts/obs-session-watchdog.sh"
   - "scripts/recording-e2e.sh"
   - "scripts/recording-verdict-on-strih.sh"
   - "scripts/recording-verdict-on-stream.sh"
@@ -72,7 +71,7 @@ obs64 COUNT/presence check must filter to LIVE instances first**:
   **report-only** `OBS_ZOMBIES=<n>` + `OBS_ZOMBIE_PIDS=<pid:start,…>`. The dead handles are NOT an
   operator-visibility fault (the live instance is visible), so they NEVER make
   `obs_session_visibility_message` non-empty — the dedicated pure `obs_session_visibility_zombie_note`
-  surfaces them, which `obs-session-watchdog.sh` and the `[0/8]` preflight LOG so an operator can
+  surfaces them, which the `[0/8]` preflight LOGs so an operator can
   reap the dead pid at leisure. Zombies never gate / page / abort.
 - Already LIVE-filtered (the A fix, `6ad6a742d..e8004ad70`): `launch-obs-genlock.sh` (#978 gate +
   both wait-picks), `bundle_state_gather.py`, `bundle-state-server.py`. Filtered by #1295:

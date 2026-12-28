@@ -1661,6 +1661,40 @@ strih_bkshading_tally_ensure() {
   echo "  ${f}: [tally] url = $(strih_bkshading_tally_url) added (shading v0.2.11 tally tint)"
 }
 
+# strih_bkshading_autofocus_ensure FILE [CAMERAS] -> the operator config FILE names the autofocus of every venue
+# camera of the pin (issue 1441): one line after the `id` of a [[camera]] block that has none; every other line
+# stays. The address is camN.lan, or the camera's fixed address at a venue whose DNS does not know the name.
+strih_bkshading_autofocus_ensure() {
+  local f="${1:?strih_bkshading_autofocus_ensure: FILE}" cams n e host out pairs=""
+  if [ "$#" -ge 2 ]; then cams="$2"; else cams="$(strih_box_fact STRIH_CAMERAS)" || return 1; fi
+  [ "$cams" != none ] || return 0
+  for n in $cams; do
+    e=0; autofocus_wanted "$(strih_box_repo_root)" "cam$n" || e=$?
+    [ "$e" != 2 ] || return 1
+    [ "$e" = 0 ] || continue
+    host="cam$n.lan"
+    if ! getent hosts "$host" >/dev/null; then
+      # shellcheck source=scripts/camera-set.sh
+      host="$( . "$(strih_box_repo_root)/scripts/camera-set.sh" && camera_resolve "cam$n" && printf '%s' "$CAMERA_IP")" || return 1
+    fi
+    pairs="$pairs cam$n=http://$host:$AUTOFOCUS_PORT"
+  done
+  out="$(awk -v rows="$pairs" '
+    BEGIN { c = split(rows, r, " "); for (i = 1; i <= c; i++) { p = index(r[i], "="); url[substr(r[i], 1, p - 1)] = substr(r[i], p + 1) } }
+    function flush(  i) {
+      for (i = 1; i <= m; i++) { print b[i]; if (i == at && !has && (id in url)) print "autofocus = \"" url[id] "\"" }
+      m = 0; at = 0; has = 0; id = ""
+    }
+    /^[[:space:]]*\[/ { flush() }
+    { b[++m] = $0 }
+    /^id[[:space:]]*=/ && b[1] ~ /^[[:space:]]*\[\[camera\]\]/ { at = m; split($0, q, "\""); id = q[2] }
+    /^autofocus[[:space:]]*=/ { has = 1 }
+    END { flush() }' "$f")" || return 1
+  [ "$out" != "$(cat "$f")" ] || { echo "  ${f}: the autofocus of the venue's cameras is named"; return 0; }
+  printf '%s\n' "$out" >"$f" || return 1
+  echo "  ${f}: the autofocus of the venue's cameras added (issue 1441)"
+}
+
 # strih_bkshading_listener_owner reads `ss -tlnp` output on stdin and prints the process NAME that
 # OWNS the first matching listener -- the `users:(("<name>",pid=...,fd=...))` field's <name>, with no
 # surrounding quotes -- else nothing. verify-strih feeds it the :8770 listener line to confirm the

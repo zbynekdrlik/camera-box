@@ -137,22 +137,6 @@ def test_mv_fps_skips_a_box_without_an_address_by_name(tmp_path):
     assert _named(r.stderr, "strih-snv", "MV_FPS_BOXES") and "SKIP" in r.stderr, r.stderr
 
 
-# --- the single-box watchdogs: refuse the pass by name ------------------------------------------------------------
-
-@pytest.mark.parametrize("script, fleet, box, var, seam", [
-    ("asio-starve-alert-watchdog.sh", ONLY_STRIH, "stream-snv", "ASIO_STARVE_BOX", "ASIO_STARVE"),
-])
-def test_a_single_box_watchdog_refuses_a_pass_with_no_box_address(tmp_path, script, fleet, box, var, seam):
-    state = "%s_ALERT_STATE_FILE" % seam
-    r = _run(tmp_path, ["bash", SCRIPTS / script, "--dry-run"],
-             {"OBS_FLEET": fleet, "%s_PROBE_CMD" % seam: str(_probe(tmp_path)), "PROBE_LOG": str(tmp_path / "probe.log"),
-              state: str(tmp_path / "s"), "%s_NETREACH_STATE_FILE" % seam: str(tmp_path / "netreach")})
-    assert r.returncode == 3, (r.returncode, r.stderr)
-    assert "FATAL" in r.stderr and _named(r.stderr, box, var), r.stderr
-    assert not (tmp_path / "probe.log").exists(), "the box log was read off no host: %s" % (tmp_path / "probe.log").read_text()
-    assert _dialed(tmp_path) == ""
-
-
 # --- an OBS-WS leg of a verdict reads UNKNOWN, never dials no host -------------------------------------------------
 
 # cam2 answers the painter probe: a painter EXPECTED (pidfile + enabled unit) but DEAD

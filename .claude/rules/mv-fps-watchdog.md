@@ -39,7 +39,7 @@ The Multiview render-cadence stack has THREE layers, don't conflate them:
    pure seam `scripts/lib/mv-fps-health.sh`. Reads each OBS box's newest log over ssh, runs
    `mv-fps-gate`, pages Discord on a SUSTAINED below-floor collapse. Ships DISABLED (supervisor
    enables — `systemd/mv-fps-alert-watchdog.README.md`). Same dev1-side framework as
-   `frozen-input-alert-watchdog` / `network-reach-alert-watchdog` (`obs_watchdog_confirm` 2-pass +
+   `network-reach-alert-watchdog` (`obs_watchdog_confirm` 2-pass +
    `obs_watchdog_alert_throttle` from `obs-watchdog-decision.sh`, per-box state, no-double-page
    guard reading #1001's netreach state, recovery ping, tap-blind WARN). NEVER reboots.
 

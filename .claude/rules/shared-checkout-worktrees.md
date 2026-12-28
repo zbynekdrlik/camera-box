@@ -9,7 +9,7 @@ paths:
 
 ## GOTCHA — two autopilot workers sharing this dev1 checkout WILL interleave on `dev`
 
-`~/devel/camera-box` is a single shared clone with **no git worktree isolation** — every worker's
+`~/devel/mediabox` is a single shared clone with **no git worktree isolation** — every worker's
 `git commit`/`git push` operates on the SAME local checkout, the SAME git index, and the SAME
 local `dev` branch ref, not just the same remote branch. If the supervisor ever dispatches two
 workers into this repo at once (violates `two-branch-workflow.md`'s "dispatch serially — one

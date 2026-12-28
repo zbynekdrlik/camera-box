@@ -45,7 +45,10 @@ program_audio_tones_off() {
 }
 
 # The ids are the devices' own, given by dasio on issue 1659 (the address in hex + the number of the device on it).
-DANTE_LOSS_DEVICES="${DANTE_LOSS_DEVICES:-mbc-snv=mbc.lan/00000a4d07200001 band-snv=fohabl.lan/00000a4d071e0001}"
+# issue 1599: the stream comes from smixer (device 3 on mbc) since 26.12.2026; Live's mbc-snv is only the way back
+# (dcontroller#375). smixer hands over no counts of its own program yet (smixer#46): DANTE_LOSS_NO_APP names it.
+DANTE_LOSS_DEVICES="${DANTE_LOSS_DEVICES:-smixer-snv=mbc.lan/00000a4d07200003 band-snv=fohabl.lan/00000a4d071e0001}"
+DANTE_LOSS_NO_APP="${DANTE_LOSS_NO_APP:-smixer-snv}"
 
 dante_loss_mark() {
   local -a devices
@@ -99,6 +102,7 @@ with open(path + ".tmp", "w") as f:
 os.replace(path + ".tmp", path)
 sys.exit(out["verdict"] != "PASS")
 PY
-  python3 "$here/dante_loss_figures.py" compare "$dir/dante-loss-before.json" "$dir/dante-loss-after.json" --verdict "$verdict" || rc=1
+  python3 "$here/dante_loss_figures.py" compare "$dir/dante-loss-before.json" "$dir/dante-loss-after.json" --verdict "$verdict" \
+    --no-app "$DANTE_LOSS_NO_APP" || rc=1
   return "$rc"
 }

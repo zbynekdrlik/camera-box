@@ -160,7 +160,7 @@ Preconditions:
 - The CI artifacts of the commit under test (the same download as `.claude/rules/av-soak.md`).
 
 ```bash
-cd ~/devel/camera-box
+cd ~/devel/mediabox
 SHA=$(git rev-parse HEAD)
 RUN=$(gh run list --workflow ci.yml --json databaseId,headSha,conclusion \
   --jq ".[] | select(.headSha==\"$SHA\" and .conclusion==\"success\") | .databaseId" | head -1)
@@ -173,8 +173,8 @@ bash scripts/av-restart-matrix.sh --plan          # review; touches nothing
 D=$HOME/.camera-box/av-restart-matrix/$(date -u +%Y%m%dT%H%MZ)
 systemd-run --user --unit=av-restart-matrix --collect -p TimeoutStopSec=20min \
   -p EnvironmentFile=$HOME/.config/camera-box/av-soak.env \
-  -p ExecStopPost="/bin/bash $HOME/devel/camera-box/scripts/av-restart-matrix.sh --stop-leftovers $D" \
-  --working-directory=$HOME/devel/camera-box \
+  -p ExecStopPost="/bin/bash $HOME/devel/mediabox/scripts/av-restart-matrix.sh --stop-leftovers $D" \
+  --working-directory=$HOME/devel/mediabox \
   bash scripts/av-restart-matrix.sh --run --run-dir "$D" \
   --probe-bin-dir "$A/linux" --win-verdict-exe "$A/win/recording-verdict.exe"
 journalctl --user -u av-restart-matrix -f          # a Windows stream box: SUPERVISOR STEP lines for stream-obs

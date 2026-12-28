@@ -11,7 +11,7 @@ unalarmed unless someone ran `mv-fps-gate` by hand. This dev1 `--user` timer rea
 newest log over ssh (a session-agnostic FILE read, allowed for a headless dev1 watchdog per
 `win-ssh-vs-mcp`), runs `mv-fps-gate` over the latest samples, and — once a below-floor collapse is
 **confirmed over 2 consecutive passes** — pages Discord. Same dev1-side topology as
-`frozen-input-alert-watchdog` (#1052) / `network-reach-alert-watchdog` (#1001) /
+`network-reach-alert-watchdog` (#1001) /
 `imag-obs-alert-watchdog` (#882). **NEVER reboots** (memory rule `imag-no-reboot-root-cause`):
 detect + alert only, agent-driven recovery.
 
@@ -104,7 +104,7 @@ systemctl --user disable --now mv-fps-alert-watchdog.timer
   the healthy box). The ssh read returned the log identity + 211 `multiview-audit:` lines.
 - **strih** read shape: the `powershell -Command "$f=(gci …|last); if($f){ 'MVFPS_LOGID:'+$f.Name;
   gc $f.FullName -Tail N }"` command returns the log id + audit lines (`rendered_fps=30.0 floor=28.0`).
-  The ssh transport is the same `sshpass … ssh` pattern `frozen-input-alert-watchdog` uses live.
+  The ssh transport is the same `sshpass … ssh` pattern the other readers of a box log use.
 
 ## Tunables (env, override in the unit or environment.d)
 

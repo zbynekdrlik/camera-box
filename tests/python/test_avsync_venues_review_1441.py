@@ -2,17 +2,14 @@
 
 1. The verified-A/V REPORT reads only dev2's day logs, so it runs for an AWAY venue too: a traveling
    PP box shut down right after an event must still get its END report on time.
-2. The legacy venue (snv) reads its per-venue heartbeat and falls back to the old single path, so dev1
-   picking up the new watchdogs before dev2 runs the template instances never pages SNV stale. The
-   SNV report reads the old day log too.
+2. Each venue reads only its own heartbeat; one that was never measured is stale and pages.
 3. A venue table that lost the legacy venue, or came out empty, PAGES (stable key
    `avsync-venue-table`) -- a production-critical alarm never fails open by silently watching nothing.
 4. The pre-issue-1441 report state moves to the legacy venue's file once (no START re-post on deploy).
 5. AVSYNC_VENUES is never glob-expanded.
 6. The venue table is derived once per pass: its warnings are printed once, not per accessor call.
 
-The fake dev2 `ssh` here RUNS the remote command with HOME pointed at a fake dev2 home, so the real
-`cat` / fallback logic is what is tested.
+The fake `curl` answers dev2's address with the real page (scripts/avsync_status.py) over a fake dev2 home.
 """
 
 import json
@@ -41,17 +38,24 @@ class Dev2:
         self.tmp = tmp
         self.home = tmp / "dev2home"
         (self.home / ".camera-box").mkdir(parents=True)
-        (self.home / "avsync").mkdir()
         self.stub = tmp / "stub"
         self.stub.mkdir()
         self.notify_log = tmp / "notify.log"
         self.curl_log = tmp / "curl.log"
         self.obs_log = tmp / "obs.log"
-        # the fake dev2 transport: run the remote command for real, HOME = the fake dev2 home
-        _exe(self.stub / "ssh", f'#!/bin/bash\nexec env HOME="{self.home}" bash -c "${{@: -1}}"\n')
+        # dev2's page (the real one over the fake home) and Discord's API
         _exe(
             self.stub / "curl",
-            f"#!/bin/sh\necho CURL >> '{self.curl_log}'\nprintf '%s\\n%s' '{{\"id\":\"1\"}}' 200\n",
+            "#!/usr/bin/env python3\n"
+            "import json, sys, time\n"
+            f"sys.path.insert(0, {str(_ROOT / 'scripts')!r})\n"
+            "sys.dont_write_bytecode = True\n"
+            "if ':9898/' in sys.argv[-1]:\n"
+            "    import avsync_status as st\n"
+            f"    print(json.dumps(st.document({str(self.home / '.camera-box')!r}, ['pp', 'snv'], '1', '1', {{}}, time.time())))\n"
+            "    sys.exit(0)\n"
+            f"open({str(self.curl_log)!r}, 'a').write('CURL\\n')\n"
+            "print('{\"id\":\"1\"}\\n200', end='')\n",
         )
         self.notify = _exe(
             tmp / "notify.py",
@@ -118,57 +122,16 @@ def test_report_pass_runs_for_an_away_venue(tmp_path):
     assert "pp watchdog: last_heartbeat_epoch" not in p.stderr, "the heartbeat legs stay gated"
 
 
-# ── 2. the legacy venue falls back to the old single heartbeat / day log ─────────────────────────
+# ── 2. each venue's own heartbeat ────────────────────────────────────────────────────────────────
 
 
-def test_snv_heartbeat_falls_back_to_the_old_single_file(tmp_path):
+def test_a_venue_without_its_own_heartbeat_pages_and_names_itself(tmp_path):
     d = Dev2(tmp_path)
-    d.heartbeat("avsync-watchdog-heartbeat.txt")          # dev2 still runs the old single unit
-    p = d.run(_HB)
-    assert p.returncode == 0, p.stderr
-    assert "snv watchdog: last_heartbeat_epoch=<none>" not in p.stderr
-    assert d.notifies() == [], "SNV must not page stale while dev2 still writes the old path"
-
-
-def test_snv_heartbeat_prefers_the_per_venue_file(tmp_path):
-    d = Dev2(tmp_path)
-    d.heartbeat("avsync-watchdog-heartbeat.txt", age=100000)     # the old unit's leftover, stale
-    d.heartbeat("avsync-watchdog-heartbeat-snv.txt")             # the template instance, fresh
-    p = d.run(_HB)
-    assert p.returncode == 0, p.stderr
-    assert d.notifies() == []
-
-
-def test_pp_never_reads_the_old_single_file(tmp_path):
-    d = Dev2(tmp_path)
-    d.heartbeat("avsync-watchdog-heartbeat.txt")
     d.heartbeat("avsync-watchdog-heartbeat-snv.txt")
     p = d.run(_HB, home_boxes="stream-pp")
     assert p.returncode == 0, p.stderr
     calls = d.notifies()
     assert len(calls) == 1 and "[PP]" in calls[0], calls
-
-
-def test_lineup_snv_reads_the_old_single_file_too(tmp_path):
-    d = Dev2(tmp_path)
-    d.heartbeat("avsync-watchdog-heartbeat.txt", status="measured: db=-91.0 [x] UNMEASURABLE window")
-    p = d.run(_LINEUP, ["--dry-run"])
-    assert p.returncode == 0, p.stderr
-    assert "snv: stream_active=true" in p.stderr and "sig=no-audio" in p.stderr
-
-
-def test_snv_report_reads_the_old_day_log_too(tmp_path):
-    d = Dev2(tmp_path)
-    d.heartbeat("avsync-watchdog-heartbeat-snv.txt")
-    day = time.strftime("%Y-%m-%d")
-    now = int(time.time())
-    (d.home / "avsync" / f"measurements-{day}.tsv").write_text("".join(
-        f"{now - age}\tmeasured: db=-5.0 [x] AV offset +0 fr (+0 ms) conf 6.0 :: A/V sync OK (offset 0 ms)\n"
-        for age in (180, 90, 0)
-    ))
-    p = d.run(_HB, ["--dry-run"], extra={"AVSYNC_REPORT_FETCH_CMD": ""})
-    assert p.returncode == 0, p.stderr
-    assert "WOULD post report message: [SNV] 📐 A/V overené" in p.stderr
 
 
 # ── 3. a table that lost the legacy venue, or is empty, pages ────────────────────────────────────

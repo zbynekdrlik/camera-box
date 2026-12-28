@@ -7,7 +7,6 @@ paths:
   - "tests/harness_received_tap_encoded_command_1258.rs"
   - "tests/harness_ps_encoded_fleet_1259.rs"
   - "tests/harness_received_tap_byte_safety_1258.rs"
-  - "scripts/frozen-input-alert-watchdog.sh"
   - "scripts/lib/frozen-input-health.sh"
 ---
 
@@ -215,7 +214,6 @@ source-only lib **`scripts/lib/ps-encoded.sh`**:
   EVERY `-Tail $count` splice (the #1259 review 🟡: it must be consistent across every watchdog).
 
 Migrated sites (each sources ps-encoded.sh + emits `-NoProfile -NonInteractive -EncodedCommand`):
-`asio-starve-alert-watchdog.sh` (fetch_box_log), `frozen-input-alert-watchdog.sh` (probe_received),
 `mv-fps-alert-watchdog.sh` (probe_mv_log win branch), `scripts/lib/mv-fps-preflight.sh` (mv_fps_preflight_read_cmd win branch —
 LIVE in the `[4d1/8]` preflight). Python cannot source a bash lib, so `scripts/rig-health-audit.py`
 gets its own `_ps_encoded` / `_windows_obs_log_tail_cmd` / `_windows_obs_count_cmd` (identical base64
@@ -266,13 +264,6 @@ every DIRECT consumer of the same `genlock-fifo audit '<src>': received=` tap fa
 - `mv_reverify_extract_received` (this file) — the shared extractor `frozen-cam-received.sh` (the
   `[4c/8]` gate itself, `.claude/rules/frozen-cam-received-gate.md`) and `mv_reverify_probe_received`
   both reuse, so this ONE fix covers the actual gate path.
-- `probe_received` (`scripts/frozen-input-alert-watchdog.sh`, `.claude/rules/frozen-input-watchdog.md`).
-- `frozen_input_cambox_sources` (`scripts/lib/frozen-input-health.sh`) — the enumeration reader
-  sharing the SAME raw `mv_reverify_probe_raw` stream via `probe_enumerate`; fixed DEFENSIVELY
-  (`grep -aoE` + `LC_ALL=C sed -E`) — its specific `-o`+piped-stdin shape did NOT reproduce a
-  RED via a pipe (any fixture size tried), though the IDENTICAL byte DOES trip GNU grep's binary
-  detection through a direct FILE argument on the same grep binary — the hazard class is real even
-  though this one shape resisted pipe-mode reproduction in this sandbox.
 
 **Test recipe (`tests/harness_received_tap_byte_safety_1258.rs`):** write a raw multi-line
 fixture as literal Rust BYTES (`b"...\xa0..."`, never a `&str` — a genuine invalid-UTF-8 byte cannot
@@ -287,7 +278,7 @@ regression.
 
 **NOT covered by #1258 (deliberately, filed as issue 1262 for someone to verify + apply if warranted):**
 every OTHER `ps_encoded_command` consumer parses a DIFFERENT audit-line family with the SAME
-non-byte-safe grep/sed shape — `mv-fps-alert-watchdog.sh`'s `multiview-audit:` grep, `asio-starve-alert-watchdog.sh`'s `asrc:` tap. Same fetch mechanism,
+non-byte-safe grep/sed shape — `mv-fps-alert-watchdog.sh`'s `multiview-audit:` grep. Same fetch mechanism,
 same locale, same theoretical exposure — just unverified and out of #1258's `received=`-scoped remit.
 
 ## Router entry (moved from CLAUDE.md, issue 1552)

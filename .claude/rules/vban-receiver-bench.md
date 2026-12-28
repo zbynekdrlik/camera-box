@@ -212,13 +212,13 @@ Preconditions:
   `STRIH_PW`, the values recording-e2e.sh uses).
 
 ```bash
-cd ~/devel/camera-box
+cd ~/devel/mediabox
 D=$HOME/.camera-box/vban-bench/$(date -u +%Y%m%dT%H%MZ)
 bash scripts/vban-receiver-bench.sh --plan --run-dir "$D"     # every step; touches nothing
 systemd-run --user --unit=vban-bench --collect -p TimeoutStopSec=5min \
   -p EnvironmentFile=$HOME/.config/camera-box/av-soak.env \
-  -p ExecStopPost="/bin/bash $HOME/devel/camera-box/scripts/vban-receiver-bench.sh --cleanup $D" \
-  --working-directory=$HOME/devel/camera-box \
+  -p ExecStopPost="/bin/bash $HOME/devel/mediabox/scripts/vban-receiver-bench.sh --cleanup $D" \
+  --working-directory=$HOME/devel/mediabox \
   bash scripts/vban-receiver-bench.sh --run --run-dir "$D" --minutes 10
 journalctl --user -u vban-bench -f
 cat "$D/bench.tsv"                 # one row per profile: sine, log, verdict, recording path

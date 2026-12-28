@@ -108,9 +108,9 @@ c="${@: -1}"
 case "$c" in
   *is-enabled*) echo "${CHOSEN:-disabled}" ;;
   *strih-cutter*) echo "strih-cutter ${c##* }" >> "$LOG"; [ "${FAIL:-}" != "${c##* }" ] ;;
-  *POST*) echo "post ${c##*/v1/} $(sed -E "s/.*-d '([^']*)'.*/\1/" <<<"$c")" >> "$LOG"
+  *POST*) p="${c##*/v1/}"; echo "post ${p#cg/} $(sed -E "s/.*-d '([^']*)'.*/\1/" <<<"$c")" >> "$LOG"
           case "${FAIL:-}" in cut) [[ "$c" != *cam3* ]] ;; esac ;;
-  */api/v1/state) echo '{"recording":{"file":"a.mkv"}}' ;;
+  */api/v1/state) echo "{\"recording\":{\"file\":\"a.mkv\"}${CG-,\"cg\":{\"presenter\":{\"state\":\"off\"\},\"sp-program\":{\"state\":\"off\"\}\}}}" ;;
   */api/v1/cameras | */api/v1/sound) n="${c##*/}"; k="$(cat "$EVIDENCE/$n.n" 2>/dev/null || echo 0)"
           echo 1 > "$EVIDENCE/$n.n"; cat "$EVIDENCE/$n-$k.json" ;;
 esac
@@ -173,6 +173,34 @@ def test_a_full_run_measures_puts_back_and_passes(run):
 def test_a_strih_where_vswitcher_already_cuts_stays_on_it(run):
     r, log = run(CHOSEN="enabled")
     assert r.returncode == 0 and not [x for x in log if x.startswith("strih-cutter")]
+
+
+SLIDE = ',"cg":{"presenter":{"state":"on"},"sp-program":{"state":"off"}}'
+
+
+def test_a_graphic_over_the_program_is_off_while_it_records_and_back_after(run):
+    """issue 1599: presenter's welcome slide lay over the codes for a whole release test (27.12.2026)."""
+    r, log = run(CG=SLIDE)
+    assert r.returncode == 0, r.stdout + r.stderr
+    at = [log.index(x) for x in ('post presenter {"on":false}', 'post recording {"active":true}',
+                                 'post recording {"active":false}', 'post presenter {"on":true}', "lease-back")]
+    assert at == sorted(at), log
+    assert not [x for x in log if x.startswith("post sp-program")], "a layer that was off is not touched"
+
+
+def test_the_graphic_comes_back_after_a_failure(run):
+    r, log = run(CG=SLIDE, FAIL="load")
+    assert r.returncode != 0 and log.index('post presenter {"on":false}') < log.index('post presenter {"on":true}')
+
+
+def test_no_graphic_nothing_to_put_back(run):
+    r, log = run()
+    assert r.returncode == 0 and not [x for x in log if x.startswith(("post presenter", "post sp-program"))]
+
+
+def test_a_program_that_does_not_say_its_graphics_is_not_measured(run):
+    r, log = run(CG="")
+    assert r.returncode != 0 and 'post recording {"active":true}' not in log and "lease-back" in log
 
 
 def test_another_phone_program_than_the_pinned_one_touches_nothing(run, tmp_path):

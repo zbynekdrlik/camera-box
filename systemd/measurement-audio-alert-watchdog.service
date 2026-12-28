@@ -15,7 +15,7 @@ Documentation=https://github.com/zbynekdrlik/camera-box
 [Service]
 Type=oneshot
 # %h = the installing user's home on dev1. Adjust if the checkout lives elsewhere.
-ExecStart=%h/devel/camera-box/scripts/measurement-audio-alert-watchdog.sh
+ExecStart=%h/devel/mediabox/scripts/measurement-audio-alert-watchdog.sh
 # Per pass: one cam2 rig-mode ssh (RIG_MODE_PROBE_TIMEOUT, default 20 s bound) + one stream OBS WS
 # probe (~2 s sample + an 8 s connect timeout) + a local python decision. Generous ceiling so a slow
 # event-day link never hangs the timer.

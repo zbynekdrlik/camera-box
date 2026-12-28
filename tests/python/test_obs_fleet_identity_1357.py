@@ -22,7 +22,6 @@ REPO = pathlib.Path(__file__).resolve().parents[2]
 SCRIPTS = REPO / "scripts"
 FLEET = SCRIPTS / "lib" / "obs-fleet.sh"
 WIN_CHECK = SCRIPTS / "win-baseline-check.sh"
-SESSION = SCRIPTS / "obs-session-watchdog.sh"
 LIVENESS = SCRIPTS / "obs-liveness-watchdog.sh"
 ECHO_PROBE = REPO / "tests" / "fixtures" / "obs_liveness_echo_probe_1296.py"
 FIX = pathlib.Path(__file__).resolve().parent / "fixtures" / "win_baseline_1357"
@@ -79,7 +78,7 @@ def test_expected_names_are_declared_once_in_the_fleet_lib():
     assert r.stdout.split() == ["resolume-snv=RESOLUME-SNV", "strih-pp=strih-pp",
                                 "stream-pp=stream-pp", "strih-snv=NONE"]
     # The readers never hand-type an expected name.
-    for script in (WIN_CHECK, SESSION, LIVENESS):
+    for script in (WIN_CHECK, LIVENESS):
         assert "OBS_FLEET_IDENTITY=" not in script.read_text(), script
 
 
@@ -199,25 +198,7 @@ def test_win_baseline_unreadable_name_is_unknown(tmp_path):
     assert not log.exists()
 
 
-# --- obs-session + obs-liveness -------------------------------------------------------------------
-
-def test_obs_session_never_probes_the_wrong_machine(tmp_path):
-    seam, _ = _identity_seam(tmp_path, "BRIDGE")
-    r = _bash('wd="$1"; set --; . "$wd"; obs_session_targets', str(SESSION), strict="set -uo pipefail",
-              OBS_FLEET_HOME="resolume-snv", OBS_FLEET_IDENTITY_CMD=seam)
-    assert r.returncode == 0, r.stderr
-    names = [ln.split()[0] for ln in r.stdout.splitlines() if ln.strip()]
-    assert names == ["strih-snv", "stream-snv"], r.stdout
-    assert "resolume-snv" in r.stderr and "BRIDGE" in r.stderr and "UNKNOWN" in r.stderr, r.stderr
-
-
-def test_obs_session_probes_the_right_machine(tmp_path):
-    seam, _ = _identity_seam(tmp_path, "resolume-snv")
-    r = _bash('wd="$1"; set --; . "$wd"; obs_session_targets', str(SESSION), strict="set -uo pipefail",
-              OBS_FLEET_HOME="resolume-snv", OBS_FLEET_IDENTITY_CMD=seam)
-    assert r.returncode == 0, r.stderr
-    assert "resolume-snv resolume.lan guard" in r.stdout, r.stdout
-
+# --- obs-liveness ---------------------------------------------------------------------------------
 
 def _liveness(tmp_path, answer):
     seam, _ = _identity_seam(tmp_path, answer)

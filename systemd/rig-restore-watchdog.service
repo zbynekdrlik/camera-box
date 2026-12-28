@@ -7,7 +7,7 @@ Documentation=https://github.com/zbynekdrlik/camera-box
 [Service]
 Type=oneshot
 # %h = the installing user's home. Adjust if the checkout lives elsewhere on dev1.
-ExecStart=%h/devel/camera-box/scripts/rig-restore-watchdog.sh
+ExecStart=%h/devel/mediabox/scripts/rig-restore-watchdog.sh
 # The watchdog ssh's the dev rig + reads OBS over WS; give it room but never hang the timer.
 TimeoutStartSec=120
 # Credentials (cam root pw, OBS WS pw) come from the user environment / the box password store,

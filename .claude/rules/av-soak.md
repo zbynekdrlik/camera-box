@@ -248,7 +248,7 @@ under test, and a 0600 env file `~/.config/camera-box/av-soak.env` with `CAM_PW`
 committed). `--run` refuses (exit 4) when any of the five is missing.
 
 ```bash
-cd ~/devel/camera-box
+cd ~/devel/mediabox
 SHA=$(git rev-parse HEAD)
 RUN=$(gh run list --workflow ci.yml --json databaseId,headSha,conclusion \
   --jq ".[] | select(.headSha==\"$SHA\" and .conclusion==\"success\") | .databaseId" | head -1)
@@ -262,8 +262,8 @@ bash scripts/av-soak.sh --plan --hours 1          # review the exact steps; touc
 D=$HOME/.camera-box/av-soak/1h-$(date -u +%Y%m%dT%H%MZ)
 systemd-run --user --unit=av-soak-1h --collect -p TimeoutStopSec=15min \
   -p EnvironmentFile=$HOME/.config/camera-box/av-soak.env \
-  -p ExecStopPost="/bin/bash $HOME/devel/camera-box/scripts/av-soak.sh --stop-leftovers $D" \
-  --working-directory=$HOME/devel/camera-box \
+  -p ExecStopPost="/bin/bash $HOME/devel/mediabox/scripts/av-soak.sh --stop-leftovers $D" \
+  --working-directory=$HOME/devel/mediabox \
   bash scripts/av-soak.sh --run --hours 1 --run-dir "$D" \
   --probe-bin-dir "$A/linux" --win-verdict-exe "$A/win/recording-verdict.exe"
 journalctl --user -u av-soak-1h -f                # live log; the final report is its tail

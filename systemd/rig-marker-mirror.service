@@ -17,7 +17,7 @@ StartLimitBurst=20
 [Service]
 Type=simple
 # %h = the installing user's home on dev1. Adjust if the checkout lives elsewhere.
-ExecStart=%h/devel/camera-box/scripts/rig-marker-mirror.sh
+ExecStart=%h/devel/mediabox/scripts/rig-marker-mirror.sh
 # The loop never ends on its own (it reconnects itself); any exit is a fault -> restart.
 Restart=always
 RestartSec=10

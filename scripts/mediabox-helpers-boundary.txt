@@ -38,6 +38,7 @@ box | scripts/verify-imag.sh
 box | scripts/verify-strih.sh
 
 also | scripts/capture-release.pin | dcontroller | the vcapture release its version gate compares the cameras with
+also | scripts/capture-obs-release.pin | dcontroller | the vcapture release of the cameras of a strih that OBS cuts
 
 outside | scripts/lib/rig-lease.sh | dcontroller | the rig lease client goes with the lease server; source yours before a helper that takes the lease, put it at this path for one run as a program
 outside | scripts/lib/strih-snv-deploy.sh | mediabox | the strih / stream install step archives this repo's scripts/ and systemd/ with git, so it runs from a mediabox checkout only
@@ -61,6 +62,7 @@ login | scripts/bkshading-deploy-relay.sh | SSH_PASS default
 login | scripts/clock-offset-guard.sh | CLOCK_GUARD_SSH_PASS default
 login | scripts/dantesync-version-gate.sh | DANTESYNC_VERSION_GATE_SSH_PASS default
 login | scripts/imag_scenes.py | IMAG_PW default
+login | scripts/lib/imag-display-path.sh | IMAG_PW default
 login | scripts/lib/obs-fleet.sh | OBS_FLEET_SSH_PASS default
 login | scripts/lib/vdisplay-cambox.sh | CAM_PW default
 login | scripts/mediabox-dante-filter.sh | BOX_PW default

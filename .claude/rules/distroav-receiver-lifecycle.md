@@ -170,7 +170,7 @@ thread-local `uint64_t`, no teardown.
 The force-by-name gate-and-set adjacency now appears at THREE reset-forcing arms (the
 `no_connections==0` arm, the #767 stale-while-connected arm, and this connected-but-frameless arm);
 both `windows-genlock*.yml` bumped that Count anchor `-lt 2` → `-lt 3` and added the helper/call-site/
-bind-record anchors. The dev1 `frozen-strih-input-alert-watchdog` cure hint now says: WS settings
+bind-record anchors. The cure of a frozen input: WS settings
 touch (`set-ndi-mapping.py --host <ip> --heal`) FIRST, OBS relaunch second.
 
 The pure helper is the std-only lift-compile/truth-table gate (a `>= → >` scratch mutation goes RED
@@ -190,7 +190,7 @@ if it is ever needed again, the removed in-thread design is in git history (neve
 STOP_RESUME hide path, which joins the receiver thread on the graphics thread).
 
 **One-time live migration (SUPERVISOR).** Steps 1-3 (at least clearing connect-on-show) run BEFORE
-this code lands in dev1's `~/devel/camera-box` checkout -- the enabled dev1 watchdog timers
+this code lands in dev1's `~/devel/mediabox` checkout -- the enabled dev1 watchdog timers
 (frozen-strih-input / frozen-input, and rig-status-update if enabled: its
 rig-health-audit no longer skips a parked camera's cadence / arrivals-low) run from that checkout and
 no longer SKIP a parked input, so a still-parking main would page -- or stop those timers across the

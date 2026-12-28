@@ -401,7 +401,7 @@ if WHY="$(obs_box_step_applies 6-hdmi)"; then
   strih_drm_output_provision "$USER_HOME" "$DESKTOP_USER" "$HERE" "$(strih_lx_hdmi_output_backend)"
 else echo "  SKIP: ${WHY}"; fi
 if [ -n "${GH_TOKEN:-}" ]; then
-  curl -fsSL -H "Authorization: token ${GH_TOKEN}" -H 'Accept: application/vnd.github.raw' \
+  printf 'Authorization: token %s\n' "$GH_TOKEN" | curl -fsSL -H @- -H 'Accept: application/vnd.github.raw' \
     "https://api.github.com/repos/${GENLOCK_REPO}/contents/scripts/obs_phase2.py?ref=dev" \
     -o /usr/local/bin/obs_phase2.py 2>/dev/null && chmod 0755 /usr/local/bin/obs_phase2.py \
     && echo "  installed obs_phase2.py (shared seeding primitives)" \
@@ -546,7 +546,7 @@ echo "  strih-bundle-state-server.service installed (serves /bundle-state.json f
 install -d -m 755 /opt/camera-box
 if [ -n "${GH_TOKEN:-}" ]; then
   for _bss in "${BUNDLE_STATE_SERVER_FILES[@]}"; do
-    curl -fsSL -H "Authorization: token ${GH_TOKEN}" -H 'Accept: application/vnd.github.raw' \
+    printf 'Authorization: token %s\n' "$GH_TOKEN" | curl -fsSL -H @- -H 'Accept: application/vnd.github.raw' \
       "https://api.github.com/repos/${GENLOCK_REPO}/contents/scripts/${_bss}?ref=dev" \
       -o "/opt/camera-box/${_bss}" 2>/dev/null \
       || fail "issue 1317: could not fetch scripts/${_bss} (GH_TOKEN scope?) -- required for the :8899 bundle-state server"
@@ -631,7 +631,7 @@ HK_SLICE_EXCL="$(strih_housekeeping_slice_exclude)" || fail "issue 1425: the rig
 # rtprio stays OFF (issue 1357): the retired 11c grant pinned the render tick SCHED_FIFO on cores strih-snv
 # never reserved and the FIFO + affinity leaked to 28 NDI threads (issue comment 5793075833). The shared
 # item removes a leftover grant; the grader's `rtprio` row (verify item 32) FAILs while one exists.
-obs_box_rtprio_off ; obs_box_swap || fail "issue 1428: the RAM-sized swapfile could not be provisioned (above)" ; obs_box_background_slice strih "$DESKTOP_USER" "$HK_SLICE_EXCL" ; obs_box_coredump_bound || fail "issue 1441: the coredump bound could not be installed (above)" ; obs_box_updater_gate || fail "issue 1553: the updater gate could not be installed (above)"   # issue 1357 rtprio off; issue 1428 swap; issue 1387 background slice (issue 1425: off the rig NIC IRQ CPU); issue 1441 coredump bound
+obs_box_rtprio_off ; obs_box_swap || fail "issue 1428: the RAM-sized swapfile could not be provisioned (above)" ; obs_box_background_slice strih "$DESKTOP_USER" "$HK_SLICE_EXCL" ; obs_box_coredump_bound || fail "issue 1441: the coredump bound could not be installed (above)" ; obs_box_updater_gate || fail "issue 1553: the updater gate could not be installed (above)" ; obs_box_memory_guard || fail "issue 1704: the memory guard could not be installed (above)"   # issue 1357 rtprio off; issue 1428 swap; issue 1387 background slice (issue 1425: off the rig NIC IRQ CPU); issue 1441 coredump bound
 
 # ---------------------------------------------------------------------------------------------
 # Lettered sub-step (TOTAL_STEPS unchanged -- the issue 1352/1353 precedent): the NIC-IRQ placement
@@ -883,6 +883,7 @@ if [ ! -f /etc/bkshading/bkshading.toml ]; then
   echo "  seeded /etc/bkshading/bkshading.toml (the box's STRIH_CAMERAS + its STRIH_BKSHADING_RELAYS; edit for the live camera set)"
 else
   echo "  /etc/bkshading/bkshading.toml already present -- leaving the operator's config"; strih_bkshading_tally_ensure /etc/bkshading/bkshading.toml || fail "bkshading [tally] key (above)"
+  strih_bkshading_autofocus_ensure /etc/bkshading/bkshading.toml || fail "bkshading autofocus lines (above)"
 fi
 # Install the SYSTEM unit from the printer (source of truth) + ENABLE (NEVER start -- the supervisor
 # deploys the running service).

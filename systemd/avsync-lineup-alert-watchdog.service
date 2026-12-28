@@ -16,7 +16,7 @@ Type=oneshot
 # a missing password is caught before an event, not silently during it.
 #   EnvironmentFile=%h/.camera-box/avsync-lineup.env      # one line: OBS_WS_PASSWORD=...
 # %h = the installing user's home. Adjust if the checkout lives elsewhere on dev1.
-ExecStart=%h/devel/camera-box/scripts/avsync-lineup-alert-watchdog.sh
+ExecStart=%h/devel/mediabox/scripts/avsync-lineup-alert-watchdog.sh
 # issue 1553: the ceiling covers the WORST pass over every venue, never killed by systemd (45 s
 # killed it on 8.12.2026 16:46 once issue 1441 added the PP venue). Per venue: the dev2 heartbeat
 # ssh 15 s + the stream-status read 15 s + 2 deciders x 5 s + 2 notifies x 20 s = 80 s; the rig venue

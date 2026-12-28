@@ -167,10 +167,14 @@ fn the_real_hub_unit_grants_the_memory_lock_and_no_dropin_takes_it_back() {
             continue;
         }
         let text = std::fs::read_to_string(&path).expect("read a lib");
-        // A drop-in directive starts its line; a grade message naming the key does not.
+        // A drop-in directive starts its line; a grade message naming the key does not. An unlimited
+        // lock takes nothing back: the memory guard gives it to the user's services (issue 1706).
         for key in ["LimitMEMLOCK=", "OOMScoreAdjust="] {
             assert!(
-                !text.lines().any(|l| l.trim_start().starts_with(key)),
+                !text
+                    .lines()
+                    .map(str::trim)
+                    .any(|l| l.starts_with(key) && l != "LimitMEMLOCK=infinity"),
                 "{} must leave the hub's {key} alone",
                 path.display()
             );

@@ -10,8 +10,6 @@ paths:
   - "scripts/lib/mv-fps-preflight.sh"
   - "scripts/lib/genlock-audit-snapshot.sh"
   - "scripts/mv-fps-alert-watchdog.sh"
-  - "scripts/frozen-input-alert-watchdog.sh"
-  - "scripts/asio-starve-alert-watchdog.sh"
   - "scripts/rig-health-audit.py"
   - "tests/harness_strih_log_read_1360.rs"
   - "tests/harness_strih_log_read_consumers_1360.rs"

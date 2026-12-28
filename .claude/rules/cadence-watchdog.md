@@ -25,7 +25,7 @@ pulldown judder and a misleading blend input).
   standing dev1 watchdog never logs in to a broadcast box, and on the JPEG XS rig those inputs do not
   exist: 78 passes read 546 of 546 inputs UNKNOWN (16.12.2026) and the watchdog looked green.
 - **One reader of the page and of the camera list:** `scripts/capture_loss_decision.py` (`sample`,
-  `roster`), shared with the capture-loss pager; the fetch is `watchdog-common.sh` `fetch_bundle_json`.
+  `roster`); the fetch is `watchdog-common.sh` `fetch_bundle_json`.
 - **Only `CAMERA_ACTIVE_SET` cameras are read.** The roster names both venues; a camera outside the set
   (the PP cameras in the `separate` layout) is SKIP: not fetched, never paged.
 

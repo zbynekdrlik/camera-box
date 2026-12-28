@@ -7,7 +7,7 @@
 //! log prints `genlock-fifo audit '<src>': received=N …` ~every 5 s; a frozen input stops advancing
 //! `received=`. The dev1-side watchdog samples the newest `received=` per watched source each pass,
 //! persists it, and compares to the prior pass. This file pins the PURE classification the
-//! `frozen-input-alert-watchdog.sh` consumes, so it is correct regardless of any live rig.
+//! release test's frozen-camera gate consumes, so it is correct regardless of any live rig.
 //!
 //! Same convention as `tests/harness_network_reach_health_1001.rs` /
 //! `tests/harness_optical_chain_health_860.rs`: source the REAL lib (source-only, no side effects)
@@ -48,21 +48,6 @@ fn stdout_of(body: &str) -> String {
     let (rc, out, err) = run_sourced(body);
     assert_eq!(rc, 0, "body failed (rc={rc}): {body}\nstderr={err}");
     out.trim().to_string()
-}
-
-// ---------------------------------------------------------------------------------------------
-// lib shape — the pure functions must be defined
-// ---------------------------------------------------------------------------------------------
-#[test]
-fn lib_defines_the_pure_functions() {
-    for f in [
-        "frozen_input_classify",
-        "frozen_input_recovery_decision",
-        "frozen_input_alert_detail",
-    ] {
-        let out = stdout_of(&format!("type {f} >/dev/null 2>&1 && echo DEFINED"));
-        assert_eq!(out, "DEFINED", "{f} is not defined by the lib");
-    }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -131,43 +116,4 @@ fn classify_defensive_non_one_flags_are_skip() {
     // out-of-scope (never a false FROZEN page).
     assert_eq!(classify("1", "1", "yes", "1"), "SKIP");
     assert_eq!(classify("1", "1", "1", "up"), "SKIP");
-}
-
-// ---------------------------------------------------------------------------------------------
-// frozen_input_recovery_decision <was_alerted> <now_advancing> -> recover=0|1
-//   Fire ONE recovery ping only when a source we PAGED for starts advancing again.
-// ---------------------------------------------------------------------------------------------
-fn recover(was_alerted: &str, now_advancing: &str) -> String {
-    stdout_of(&format!(
-        "frozen_input_recovery_decision {was_alerted} {now_advancing}"
-    ))
-}
-
-#[test]
-fn recovery_only_when_previously_alerted_and_now_advancing() {
-    assert_eq!(recover("1", "1"), "recover=1"); // paged, now advancing -> recovery ping
-    assert_eq!(recover("1", "0"), "recover=0"); // still frozen -> no recovery yet
-    assert_eq!(recover("0", "1"), "recover=0"); // never paged (healthy all along) -> no ping
-    assert_eq!(recover("0", "0"), "recover=0"); // frozen but never paged -> no ping
-    assert_eq!(recover("1", "x"), "recover=0"); // defensive: non-"1" advancing -> no ping
-}
-
-// ---------------------------------------------------------------------------------------------
-// frozen_input_alert_detail <source> <received> -> human line for the Discord body
-// ---------------------------------------------------------------------------------------------
-#[test]
-fn alert_detail_names_source_and_stuck_counter() {
-    let d = stdout_of("frozen_input_alert_detail \"NDI 2ME PGM\" 123456");
-    assert!(
-        d.contains("NDI 2ME PGM"),
-        "detail must name the source: {d}"
-    );
-    assert!(
-        d.contains("123456"),
-        "detail must show the stuck received counter: {d}"
-    );
-    assert!(
-        d.to_lowercase().contains("frozen") || d.to_lowercase().contains("not advancing"),
-        "detail must state the input is frozen: {d}"
-    );
 }

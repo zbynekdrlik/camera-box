@@ -10,7 +10,7 @@ Documentation=https://github.com/zbynekdrlik/camera-box
 [Service]
 Type=oneshot
 # %h = the installing user's home on dev1. Adjust if the checkout lives elsewhere.
-ExecStart=%h/devel/camera-box/scripts/optical-chain-alert-watchdog.sh
+ExecStart=%h/devel/mediabox/scripts/optical-chain-alert-watchdog.sh
 # One ssh round-trip to cam2 + one bounded OBS-WS optical probe to strih (poll up to
 # OBS_BLACKCHECK_TIMEOUT_S); give it room but never hang the timer.
 TimeoutStartSec=90

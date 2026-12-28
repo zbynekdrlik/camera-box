@@ -12,7 +12,7 @@ Documentation=https://github.com/zbynekdrlik/camera-box
 [Service]
 Type=oneshot
 # %h = the installing user's home on dev1. Adjust if the checkout lives elsewhere.
-ExecStart=%h/devel/camera-box/scripts/genlock-lock-alert-watchdog.sh
+ExecStart=%h/devel/mediabox/scripts/genlock-lock-alert-watchdog.sh
 # issue 1553: the ceiling covers the WORST pass over the current roster, never killed by systemd
 # (a killed oneshot is a failed unit and a pass that pages nothing; 60 s did that on 8.12.2026 16:46
 # once issue 1441 grew the roster to 5 boxes, 3 of them traveling). Per box: the :8899 curl 10 s +

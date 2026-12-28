@@ -10,7 +10,7 @@ What counts as wrong / unknown, and the blind spot (a grabber that pads 50 to 60
 ## Verify from dev1 (read-only)
 
 ```bash
-cd ~/devel/camera-box
+cd ~/devel/mediabox
 scripts/cadence-alert-watchdog.sh --dry-run
 # Pass 1 seeds every active camera (UNKNOWN). Run it again after 60 s or more: each camera of
 # CAMERA_ACTIVE_SET reads `fps=... win=... -> OK`; a camera outside the set reads SKIP.
@@ -22,8 +22,8 @@ as `<cmd> <addr>`, its stdout is the page).
 ## Install / enable (dev1, user timer)
 
 ```bash
-cp ~/devel/camera-box/systemd/cadence-alert-watchdog.service ~/.config/systemd/user/
-cp ~/devel/camera-box/systemd/cadence-alert-watchdog.timer   ~/.config/systemd/user/
+cp ~/devel/mediabox/systemd/cadence-alert-watchdog.service ~/.config/systemd/user/
+cp ~/devel/mediabox/systemd/cadence-alert-watchdog.timer   ~/.config/systemd/user/
 systemctl --user daemon-reload
 systemctl --user enable --now cadence-alert-watchdog.timer
 systemctl --user list-timers | grep cadence

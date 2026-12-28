@@ -1,6 +1,6 @@
-"""issue 1567 -- the four standing dev1 readers never log in to a Linux OBS box.
+"""issue 1567 -- the standing dev1 readers never log in to a Linux OBS box.
 
-frozen-input (the stream and the strih instance), obs-session and the dantesync half of fleet-parity used
+The dantesync half of fleet-parity (and three watchdogs dcontroller has since taken over, issue 1642) used
 to open an ssh session on stream-snv and strih-snv every few minutes. They read the box's own :8899
 snapshot now. Every test runs the REAL watchdog with fake `ssh` / `sshpass` / `curl` first on PATH: any
 login to one of the two boxes fails the test, also when :8899 is down or its snapshot is stale (there is
@@ -93,7 +93,6 @@ class Rig:
         e = {k: v for k, v in os.environ.items() if k in _KEEP}
         e.update({"PATH": f"{self.bin}:{os.environ['PATH']}", "STUB": str(self.dir),
                   "AIRULESET_NOTIFY": str(self.notify), "XDG_RUNTIME_DIR": str(self.dir),
-                  "FROZEN_INPUT_ALERT_CONFIRM_THRESHOLD": "1",
                   "OBS_SESSION_OBS_PHASE2_DIR": str(self.ws),
                   # the traveling boxes are away and nothing reaches the live rig
                   "OBS_FLEET_STATUS_PROBE_CMD": str(self.no), "OBS_FLEET_RESOLVE_CMD": str(self.no),
@@ -123,13 +122,7 @@ def rig(tmp_path):
     return Rig(tmp_path)
 
 
-FROZEN = "frozen-input-alert-watchdog.sh"
-STREAM_ROLE = {"FROZEN_INPUT_RECEIVER": f"stream|{STREAM}", "FROZEN_INPUT_SOURCES": "IN"}
-STRIH_ROLE = {"FROZEN_INPUT_RECEIVER": f"strih|{STRIH}", "FROZEN_INPUT_ENUMERATE": "1"}
 READERS = {
-    "frozen-input stream": (FROZEN, STREAM_ROLE),
-    "frozen-input strih": (FROZEN, STRIH_ROLE),
-    "obs-session": ("obs-session-watchdog.sh", {}),
     "fleet-parity": ("fleet-parity-alert-watchdog.sh", {}),
 }
 
@@ -155,49 +148,6 @@ def test_no_reader_ever_logs_in_to_a_linux_obs_box(rig, reader, mode):
 
 
 # --- each reader still decides what it decided over ssh ------------------------------------------
-
-def test_the_frozen_input_stream_role_pages_a_stuck_counter(rig):
-    rig.serve(STREAM, {"IN": 5})
-    rig.run(FROZEN, **STREAM_ROLE)
-    rig.serve(STREAM, {"IN": 9})
-    r = rig.run(FROZEN, **STREAM_ROLE)
-    assert "prev=5 curr=9 live=1 sender_reachable=1 -> ADVANCING" in r.stderr, r.stderr
-    rig.serve(STREAM, {"IN": 9})
-    r = rig.run(FROZEN, **STREAM_ROLE)
-    assert "-> FROZEN" in r.stderr
-    assert any("frozen-input-stream-IN" in p for p in rig.pages())
-
-
-def test_one_snapshot_read_twice_is_not_a_frozen_input(rig):
-    rig.serve(STREAM, {"IN": 5}, epoch=7777)
-    rig.run(FROZEN, **STREAM_ROLE)
-    r = rig.run(FROZEN, **STREAM_ROLE)
-    assert "same snapshot" in r.stderr and "-> UNKNOWN" in r.stderr, r.stderr
-    assert rig.pages() == []
-
-
-def test_the_frozen_input_strih_role_enumerates_and_reads_from_one_request(rig):
-    rig.serve(STRIH, {"NDI cam3": 7})
-    r = rig.run(FROZEN, **STRIH_ROLE)
-    assert "enumerated 1 cambox source(s) on strih: NDI cam3" in r.stderr, r.stderr
-    assert "'NDI cam3' on strih: prev=<none> curr=7 " in r.stderr
-    assert len([u for u in rig._log("curl.log") if STRIH in u]) == 1
-
-
-def test_a_blind_frozen_input_tap_still_warns(rig):
-    for _ in range(2):
-        rig.run(FROZEN, FROZEN_INPUT_TAP_BROKEN_THRESHOLD="2", **STREAM_ROLE)
-    assert any("frozen-input-tap-stream-IN" in p for p in rig.pages())
-
-
-def test_the_obs_session_reader_pages_an_obs_outside_its_unit(rig):
-    rig.serve(STRIH)
-    rig.serve(STREAM, svc="inactive")
-    for _ in range(2):
-        r = rig.run("obs-session-watchdog.sh")
-    assert "systemctl --user is-active -> inactive" in r.stderr, r.stderr
-    assert [p for p in rig.pages() if "obs-session-stream-snv" in p] and len(rig.pages()) == 1
-
 
 def test_fleet_parity_reads_the_dsync_version_and_still_sees_a_drift(rig):
     rig.serve(STRIH)

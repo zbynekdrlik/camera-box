@@ -1,6 +1,7 @@
 ---
 paths:
   - "scripts/capture-release.pin"
+  - "scripts/capture-obs-release.pin"
   - "scripts/lib/capture-release.sh"
   - "tests/python/test_capture_release_1599.py"
   - "scripts/lib/camera-box-parity-align.sh"
@@ -10,6 +11,9 @@ paths:
 ---
 
 # camera-box + its measuring tools = a pinned vstack release (issue 1599, vstack issue 72)
+
+`scripts/capture-obs-release.pin` is the version of the cameras of a strih that OBS still cuts (Poprad, 2.0.4 with
+its NDI output). Delete it when vswitcher takes over there.
 
 vstack develops and builds the capture program (`cambox/` in its workspace). This repo pins, proves
 and installs it. A capture bug is a vstack issue, never a change here.

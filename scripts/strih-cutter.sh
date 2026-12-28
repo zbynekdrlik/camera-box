@@ -27,7 +27,7 @@ HUB=intercom-hub.service
 PICTURE=intercom-picture.service
 OBS=strih-obs.service
 ENGINE=vswitcher-engine.service
-PARTS=("$ENGINE" vswitcher-media.service vswitcher-pages.service vswitcher-view.service)
+PARTS=("$ENGINE" vswitcher-live.service vswitcher-media.service vswitcher-pages.service vswitcher-view.service)
 ALWAYS=(vswitcher-server.service vswitcher-tray.service)
 
 say() { echo "strih-cutter: $*"; }

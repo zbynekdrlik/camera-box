@@ -44,7 +44,7 @@ USER_HOME="/home/${DESKTOP_USER}"
 OBS_CFG="${USER_HOME}/.config/obs-studio"
 # #541: dev1's control-node SSH public key — installed into ${DESKTOP_USER}'s authorized_keys
 # (step 19) so `scripts/drift-guard.sh --check-imag` (the #531 dynamic genlock-build staleness
-# guard) can SSH from dev1 to this box NON-INTERACTIVELY (-o BatchMode=yes). This is the PUBLIC
+# guard) can SSH from dev1 to this box (since issue 1599 it logs in with the shared password). This is the PUBLIC
 # half of dev1's existing ~/.ssh/id_ed25519 keypair — safe to commit (a public key grants nothing
 # without the matching private key, which never leaves dev1). NEVER put a private key here.
 DEV1_DRIFTGUARD_PUBKEY="ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIB/akQWI95uekn0/CRfQA2I8vu1a/kU9sx6SmUdA3lOf dev1-driftguard-control-541"
@@ -568,7 +568,7 @@ IMAG_ISOLATED_CPUS="$OBS_BOX_ISOLATED_CPUS"
 # issue 1357: rtprio stays OFF. The #484 grant served the render-tick SCHED_FIFO pin, which now lands only
 # on isolated nohz_full cores; obs_box_cpu_affinity above keeps kernel isolation off, so the grant served
 # nothing and its FIFO leaked to the NDI threads (issue comment 5793075833). Remove a leftover grant.
-obs_box_rtprio_off ; obs_box_swap || fail "issue 1428: the RAM-sized swapfile could not be provisioned (above)" ; obs_box_background_slice imag "$DESKTOP_USER" ; obs_box_coredump_bound || fail "issue 1441: the coredump bound could not be installed (above)" ; obs_box_updater_gate || fail "issue 1553: the updater gate could not be installed (above)"   # issue 1357 rtprio off; issue 1428 swap; issue 1387 background slice; issue 1441 coredump bound
+obs_box_rtprio_off ; obs_box_swap || fail "issue 1428: the RAM-sized swapfile could not be provisioned (above)" ; obs_box_background_slice imag "$DESKTOP_USER" ; obs_box_coredump_bound || fail "issue 1441: the coredump bound could not be installed (above)" ; obs_box_updater_gate || fail "issue 1553: the updater gate could not be installed (above)" ; obs_box_memory_guard || fail "issue 1704: the memory guard could not be installed (above)"   # issue 1357 rtprio off; issue 1428 swap; issue 1387 background slice; issue 1441 coredump bound
 
 # =============================================================================
 step 9 "NVIDIA dGPU driver (#500): nvidia-driver-595-open + PRIME nvidia-primary"

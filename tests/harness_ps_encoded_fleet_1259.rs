@@ -5,8 +5,6 @@
 //! pipes leak to cmd.exe -> the read returns non-tail noise -> a blind/empty result. #1258 fixed
 //! ONLY `mv_reverify_probe_raw`; this proves the SHELL sites now emit `-EncodedCommand`:
 //!   * the shared helper `scripts/lib/ps-encoded.sh::ps_encoded_command` (base64 UTF-16LE, round-trip);
-//!   * `scripts/asio-starve-alert-watchdog.sh` `fetch_box_log`;
-//!   * `scripts/frozen-input-alert-watchdog.sh` `probe_received`;
 //!   * `scripts/mv-fps-alert-watchdog.sh` `probe_mv_log` (win branch);
 //!   * `scripts/lib/mv-fps-preflight.sh` `mv_fps_preflight_read_cmd` (win branch, LIVE `[4d1/8]`).
 //!
@@ -76,7 +74,6 @@ fn ssh_invocation(script_rel: &str, call: &str) -> String {
         .env("PATH", format!("{}:/usr/bin:/bin", dir.display()))
         .env("SSHPASS_ARGV_LOG", &log)
         .env_remove("ASIO_STARVE_PROBE_CMD")
-        .env_remove("FROZEN_INPUT_PROBE_CMD")
         .env_remove("MV_FPS_PROBE_CMD")
         .output()
         .expect("run bash");
@@ -133,18 +130,6 @@ fn assert_encoded_not_naive(inv: &str, ctx: &str) {
     );
 }
 
-// The four structurally-identical simple watchdog reads share one payload:
-//   gc (gci $env:APPDATA\obs-studio\logs\*.txt | sort LastWriteTime | select -last 1).FullName -Tail N
-fn assert_simple_tail_payload(ps: &str, ctx: &str) {
-    assert!(
-        ps.contains("gc (gci $env:APPDATA\\obs-studio\\logs\\*.txt")
-            && ps.contains("| sort LastWriteTime")
-            && ps.contains("| select -last 1")
-            && ps.contains(").FullName -Tail"),
-        "#1259: {ctx} payload must decode to the newest-OBS-log tail read with its pipes intact. Got: {ps}"
-    );
-}
-
 #[test]
 fn ps_encoded_command_round_trips_arbitrary_powershell_1259() {
     let sample =
@@ -193,26 +178,6 @@ fn ps_clamp_numeric_guards_the_tail_count_1259() {
             "ps_clamp_numeric '{val}' {def} must clamp to {want}"
         );
     }
-}
-
-#[test]
-fn asio_starve_fetch_box_log_uses_encoded_command_1259() {
-    let inv = ssh_invocation(
-        "scripts/asio-starve-alert-watchdog.sh",
-        "fetch_box_log 10.0.0.1",
-    );
-    assert_encoded_not_naive(&inv, "asio-starve fetch_box_log");
-    assert_simple_tail_payload(&decode_encoded_payload(&inv), "asio-starve fetch_box_log");
-}
-
-#[test]
-fn frozen_input_probe_received_uses_encoded_command_1259() {
-    let inv = ssh_invocation(
-        "scripts/frozen-input-alert-watchdog.sh",
-        "probe_received 10.0.0.1 'NDI cam1'",
-    );
-    assert_encoded_not_naive(&inv, "frozen-input probe_received");
-    assert_simple_tail_payload(&decode_encoded_payload(&inv), "frozen-input probe_received");
 }
 
 #[test]

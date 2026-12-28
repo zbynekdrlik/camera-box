@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """issue 1404 -- the read-only file serving shared by the dev1 rig-lease server (:8890) and the
-program-audio sampler's own endpoint on strih-snv (:8891), stdlib only.
+program-audio sampler's own endpoint on stream-snv (:8891), stdlib only.
 
 The dev1 rig-lease server (dcontroller's `rig-lease-server.py`) serves one file from its SERVE dir:
 

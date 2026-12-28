@@ -344,3 +344,10 @@ def test_a_file_the_consumer_reads_itself_joins_the_bundle():
 
 def test_the_camera_pin_is_in_the_bundle():
     assert "scripts/capture-release.pin" in mh.parse_list((REPO / mh.LIST).read_text())
+
+
+def test_the_camera_pin_of_a_strih_that_obs_cuts_is_in_the_bundle():
+    # dcontroller issue 329 reads exactly this key; the file goes with vswitcher's takeover at Poprad
+    assert "scripts/capture-obs-release.pin" in mh.parse_list((REPO / mh.LIST).read_text())
+    keys = [ln for ln in (REPO / "scripts/capture-obs-release.pin").read_text().splitlines() if ln and ln[0] != "#"]
+    assert len(keys) == 1 and re.fullmatch(r"CAPTURE_RELEASE_TAG=v\d+\.\d+\.\d+", keys[0]), keys

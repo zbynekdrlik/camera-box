@@ -261,3 +261,30 @@ def test_an_operator_tally_block_is_left_as_it_is(boxes, tmp_path):
     r = _bash('strih_bkshading_tally_ensure "$1"', boxes, str(f))
     assert r.returncode == 0, r.stderr
     assert f.read_text() == before
+
+
+# issue 1441, 27.12.2026: strih-pp's panel had no autofocus line after the pin named Poprad's cameras, because the
+# file on a box is seeded once. A venue whose DNS does not know camN.lan gets the camera's address.
+AF_SEED = (
+    'bind = "0.0.0.0:8770"\n\n[[camera]]\nid = "cam4"\naddress = "register:cam4-shading"\ngrab_fps = 60\n'
+    '\n[[camera]]\nid = "cam6"\nautofocus = "http://10.0.0.9:8797"\n'
+    '\n[[camera]]\nid = "cam2"\nvisiting = true\n\n[machine]\nname = "strih-pp"\n'
+)
+
+
+@pytest.mark.parametrize("known,url", [("0", "http://cam4.lan:8797"), ("2", "http://10.77.9.64:8797")])
+def test_an_existing_config_gets_the_autofocus_of_the_venue_cameras_once(boxes, tmp_path, known, url):
+    f = tmp_path / "bkshading.toml"
+    f.write_text(AF_SEED)
+    for _ in range(2):
+        r = _bash('getent() { return %s; }; strih_bkshading_autofocus_ensure "$1" "4 6"' % known, boxes, str(f))
+        assert r.returncode == 0, r.stderr
+    cfg = tomllib.loads(f.read_text())
+    assert [c.get("autofocus") for c in cfg["camera"]] == [url, "http://10.0.0.9:8797", None]
+    assert cfg["machine"] == {"name": "strih-pp"} and cfg["camera"][0]["grab_fps"] == 60
+    assert f.read_text().count("autofocus = ") == 2
+
+
+def test_setup_strih_adds_the_autofocus_to_an_existing_config():
+    text = (REPO / "scripts" / "setup-strih.sh").read_text()
+    assert "strih_bkshading_autofocus_ensure /etc/bkshading/bkshading.toml || fail" in text

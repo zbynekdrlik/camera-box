@@ -650,33 +650,31 @@ fn empty_probe_output_ssh_failure_never_falsely_alerts() {
 }
 
 // ================================================================================================
-// #1331 -- the NEW DEFAULT (dev2) transport path, exercised END-TO-END through main(): a fake `ssh`
-// (NOT sshpass) on PATH returns the dev2-shaped `cat`+separator output, and main() must (a) read
-// the watchdog leg over that transport (proving the mapfile/array-expansion wiring), and (b) SKIP
+// #1331 -- the NEW DEFAULT (dev2) transport path, exercised END-TO-END through main(): a fake `curl`
+// on PATH is dev2's status page, and main() must (a) read
+// the watchdog leg over that transport , and (b) SKIP
 // the vlc leg entirely (dev2 has no VLC-monitor heartbeat), never paging a permanently-missing vlc
 // file. Complements the pure-function unit tests in tests/python/test_avsync_heartbeat_host.py.
 // ================================================================================================
 
 #[test]
-fn dev2_host_reads_the_watchdog_leg_over_plain_ssh_and_skips_the_vlc_leg() {
+fn dev2_host_reads_the_watchdog_leg_from_its_page_and_skips_the_vlc_leg() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let state_file = tmp.path().join("state");
     let marker_file = tmp.path().join("notify-calls.log");
 
     let dir = tempfile::tempdir().expect("tempdir");
-    // Fake `ssh` (the dev2 transport is plain key-auth ssh, NOT sshpass): ignore all args and emit
-    // a FRESH watchdog heartbeat + the separator, and NO vlc segment (dev2 has no vlc file). The
-    // fresh epoch (date +%s at run time) keeps the watchdog leg non-stale -> no alert fires; the
-    // point of the test is the transport wiring + the vlc SKIP, not an alert.
-    let ssh = dir.path().join("ssh");
+    // Fake `curl` = dev2's status page (issue 1599: no login there) with a FRESH pass of both venues,
+    // so no alert fires; the point is the transport wiring + the vlc SKIP.
+    let curl = dir.path().join("curl");
     fs::write(
-        &ssh,
-        "#!/bin/sh\nprintf '%s\\tmeasured: db=-5.4 [x] AV offset +0 fr (+0 ms) conf 8 :: A/V sync OK (offset 0 ms)\\n' \"$(date +%s)\"\nprintf '%s\\n' '---AVSYNC-HB-SEP---'\nexit 0\n",
+        &curl,
+        "#!/bin/sh\nn=$(date +%s)\nprintf '{\"venues\":{\"snv\":{\"epoch\":%s,\"last\":\"measured: x\"},\"pp\":{\"epoch\":%s,\"last\":\"measured: x\"}}}\\n' \"$n\" \"$n\"\n",
     )
-    .expect("write ssh");
-    let mut perm = fs::metadata(&ssh).unwrap().permissions();
+    .expect("write curl");
+    let mut perm = fs::metadata(&curl).unwrap().permissions();
     std::os::unix::fs::PermissionsExt::set_mode(&mut perm, 0o755);
-    fs::set_permissions(&ssh, perm).unwrap();
+    fs::set_permissions(&curl, perm).unwrap();
     let python3 = dir.path().join("python3");
     fs::write(
         &python3,
@@ -715,10 +713,10 @@ fn dev2_host_reads_the_watchdog_leg_over_plain_ssh_and_skips_the_vlc_leg() {
         .expect("run bash harness");
     assert!(out.status.success());
     let err = String::from_utf8_lossy(&out.stderr);
-    // (a) the watchdog leg was read over the dev2 ssh transport -> processed (array-expansion wired).
+    // (a) the watchdog leg was read from dev2's page -> processed.
     assert!(
         err.contains("watchdog: last_heartbeat_epoch="),
-        "dev2 transport must read the watchdog leg (mapfile/array wiring): {err}"
+        "dev2 transport must read the watchdog leg: {err}"
     );
     // (b) the vlc leg is SKIPPED for dev2 -- the skip log line present, and NO vlc processing line.
     assert!(

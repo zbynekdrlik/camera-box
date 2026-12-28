@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
 """Issue 1404 (main design 6387919956, part c) -- the YouTube-leg measurement on the measurement host.
 
-The full-path E2E's YouTube stage measures on dev2 (8 cores; the owner's no-rig-data-on-dev1 rule),
-never on dev1: dev1 only orchestrates (scripts/youtube_leg_e2e.py) and folds the verdict JSON. On the
-host, under `~/youtube-leg-1404/<stage key>/`:
+The full-path E2E's YouTube stage measures on dev1 itself (`local`, issue 1599: 16 threads, and dev2 is not
+our machine), or on another host over ssh (`--measure-host user@host`). On the host, under `~/youtube-leg-1404/<stage key>/`:
 
   code/                    the verdict tool's modules (shipped from the E2E's own checkout every run)
   in/                      the cam2 marker log + the recording-verdict probe binary
@@ -12,8 +11,7 @@ host, under `~/youtube-leg-1404/<stage key>/`:
   verdict/                 the tool's out dir: the tick maps, the VOD, youtube-leg-verdict.json
   <step>.pid               the process group of a running long step (`timeout` leads its own group)
 
-Access: plain key-auth ssh, the access the dev2 avsync measurer already uses (`newlevel@dev2`,
-scripts/avsync-dev2-install.sh); no new credential. Every remote step is bounded twice: `timeout`
+Access: none for `local`; key-auth ssh for another host. Every remote step is bounded twice: `timeout`
 on the host (it kills its whole process group: the decode pool, yt-dlp's ffmpeg, the probe) and
 `youtube_leg_proc.run_bounded` on dev1 (it kills the local ssh's group). ssh's own exit 255 (the
 host unreachable, the key refused) raises HostError(unreachable=True): the stage is then UNKNOWN by
@@ -36,11 +34,11 @@ if _HERE not in sys.path:
 
 from youtube_leg_proc import run_bounded  # noqa: E402
 
-DEFAULT_HOST = "newlevel@dev2"
-# dev2 also runs the SyncNet measurer (one run at a time, flock'd, ~4 of its 8 cores busy): the decode
-# pool takes 4 workers at nice 10, so the measurer keeps its share and the decode the rest
-DEFAULT_WORKERS = 4
-NICE = 10
+LOCAL = "local"      # this machine, no ssh
+DEFAULT_HOST = LOCAL
+# dev1's builds run with nice, so the measurement at normal priority goes before them; 6 of its 16 threads
+DEFAULT_WORKERS = 6
+NICE = 0
 BASE = "youtube-leg-1404"
 EVIDENCE_BASE = "youtube-leg-evidence"  # issue 1534: a red run's VOD + capture, outside the stage sweep
 EVIDENCE_KEEP = 3
@@ -109,7 +107,10 @@ class Host:
         HostError: ssh failed (unreachable) or the local bound ran out."""
         root = f"R={shlex.quote(self.root)}; " if self.root else ""
         body = f"set -euo pipefail; {root}export PATH={REMOTE_PATH}; {script}"
-        cmd = self.ssh + [self.host, "bash -c " + shlex.quote(body)]
+        if self.host == LOCAL:
+            cmd = ["bash", "-c", body]
+        else:
+            cmd = self.ssh + [self.host, "bash -c " + shlex.quote(body)]
         try:  # stdin is always a pipe we close: ssh never reads the caller's terminal
             r = run_bounded(cmd, timeout, input=input if input is not None else b"")
         except subprocess.TimeoutExpired:

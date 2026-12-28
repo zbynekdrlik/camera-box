@@ -321,7 +321,7 @@ def test_the_recovery_decision_lives_only_in_the_lib():
             assert not re.search(r"(?<![A-Za-z0-9_])" + name + r"(?![A-Za-z0-9_])", text), (
                 f"{p.name} still names {name} -- call recovery_latch_fires from the lib")
     callers = [p.name for p in _watchdogs() if "recovery_latch_fires" in p.read_text()]
-    assert set(callers) >= {"audio-lag-alert-watchdog.sh", "vb-matrix-alert-watchdog.sh",
+    assert set(callers) >= {"audio-lag-alert-watchdog.sh",
                             "genlock-lock-alert-watchdog.sh", "render-freeze-alert-watchdog.sh"}
 
 
@@ -414,8 +414,7 @@ def test_a_bad_seam_name_is_a_loud_skip(tmp_path):
 
 def test_the_seam_watchdogs_pass_their_own_seam_name():
     for wd, var in (("audio-mixer-alert-watchdog.sh", "AUDIO_MIXER_FETCH_CMD"),
-                    ("genlock-lock-alert-watchdog.sh", "GENLOCK_LOCK_FETCH_CMD"),
-                    ("vb-matrix-alert-watchdog.sh", "VB_MATRIX_FETCH_CMD")):
+                    ("genlock-lock-alert-watchdog.sh", "GENLOCK_LOCK_FETCH_CMD")):
         text = (_SCRIPTS / wd).read_text()
         assert "fetch_bundle_json" not in _function_blocks(text), f"{wd} keeps its own fetch copy"
         calls = re.findall(r"fetch_bundle_json \"\$ip\"(?: (\w+))?\)", text)

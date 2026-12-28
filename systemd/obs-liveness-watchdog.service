@@ -7,7 +7,7 @@ Documentation=https://github.com/zbynekdrlik/camera-box
 [Service]
 Type=oneshot
 # %h = the installing user's home. Adjust if the checkout lives elsewhere on dev1.
-ExecStart=%h/devel/camera-box/scripts/obs-liveness-watchdog.sh
+ExecStart=%h/devel/mediabox/scripts/obs-liveness-watchdog.sh
 # The watchdog opens OBS WebSocket connections on both boxes; give it room but never hang the timer.
 TimeoutStartSec=60
 # Credentials (strih OBS WS pw; stream is no-auth) come from the user environment, NOT this unit —

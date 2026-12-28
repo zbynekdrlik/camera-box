@@ -54,6 +54,6 @@ esac
 
 IMAG_HOST="${IMAG_HOST:-newlevel@10.77.9.182}"
 TS="$(date -u +%FT%TZ)"
-ssh -o BatchMode=yes -o ConnectTimeout=8 "$IMAG_HOST" \
+SSHPASS="${IMAG_PW:-newlevel}" sshpass -e ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=8 "$IMAG_HOST" \
   "logger -t imag-jitter-monitor \"RESTART-MARKER box=${BOX} reason='${REASON}' ts=${TS}\""
 echo "marked: box=${BOX} reason='${REASON}' ts=${TS} on ${IMAG_HOST} (journalctl -t imag-jitter-monitor)"

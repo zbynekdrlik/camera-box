@@ -92,7 +92,7 @@ journalctl --user -u program-audio-sampler -n 12 --no-pager
 grep Cpus_allowed_list /proc/$(systemctl --user show -p MainPID --value program-audio-sampler.service)/status  # 2-15 (the OBS mask, off the housekeeping CPUs that carry the rig NIC IRQs)
 # from dev1:
 curl -s http://<stream-snv>:8891/program-audio.json; echo        # verdict MEASUREMENT, "queue_drops": 0, "lag_ms" tens of ms
-python3 ~/devel/camera-box/scripts/program_audio_guard.py       # (default URL = stream-snv) exit 0
+python3 ~/devel/mediabox/scripts/program_audio_guard.py       # (default URL = stream-snv) exit 0
 # verify-strih item 41 now: three PASS rows (files, shim, "running; http://127.0.0.1:8891/program-audio.json
 #   answers verdict=... age_s=..."); a FAIL "running but not in TEST mode" means the marker is gone while
 #   the sampler runs (EVENT's stop failed): stop it, or rig-mode.sh test
@@ -127,7 +127,7 @@ and without the TEST marker it stays down). With the sampler down every consumer
 UNKNOWN and fails closed: no YouTube broadcast passes the guard.
 
 To re-check the marker bars on new real audio (for example after a decoder change), run
-`python3 ~/devel/camera-box/scripts/program_audio_marker_calibrate.py --real <recordings…>
+`python3 ~/devel/mediabox/scripts/program_audio_marker_calibrate.py --real <recordings…>
 --synthetic-trials 50`; it exits 1 when a bar fails.
 
 The sampler runs its receiver with a private, empty `NDI_CONFIG_DIR`, so an NDI extra-IP list on
