@@ -16,7 +16,6 @@ from snv_facts_1584 import STREAM_SNV  # noqa: E402
 
 _ROOT = pathlib.Path(__file__).resolve().parents[2]
 _HB_WATCHDOG = _ROOT / "scripts" / "avsync-heartbeat-alert-watchdog.sh"
-_LINEUP_WATCHDOG = _ROOT / "scripts" / "avsync-lineup-alert-watchdog.sh"
 
 FRESH_OK = "measured: db=-5.4 [2026-10-15 12:00:00] AV offset +0 fr (+0 ms) conf 8.2 :: A/V sync OK (offset 0 ms)"
 FRESH_SILENT = "measured: db=-91.0 [2026-10-15 12:00:00] UNMEASURABLE window (best confidence 3.2 < 4.0 - no usable face)"
@@ -225,90 +224,6 @@ def test_heartbeat_watchdog_has_no_hand_typed_stream_address():
 # ── the lineup watchdog ──────────────────────────────────────────────────────────────────────────
 
 
-def test_lineup_reads_each_venues_stream_state_from_the_table_host(tmp_path):
-    rig = Rig(tmp_path)
-    p = rig.run(_LINEUP_WATCHDOG, ["--dry-run"])
-    assert p.returncode == 0, p.stderr
-    assert rig.lines(rig.obs_log) == ["stream-pp.remote.lan", STREAM_SNV]
-    assert rig.lines(rig.http_log) == ["http://10.77.9.12:9898/api/status"] * 2
-
-
-def test_lineup_pages_a_dead_pp_line_with_the_pp_key(tmp_path):
-    rig = Rig(tmp_path, snv=FRESH_OK, pp=FRESH_SILENT)
-    p = rig.run(_LINEUP_WATCHDOG)
-    assert p.returncode == 0, p.stderr
-    calls = rig.lines(rig.notify_log)
-    assert len(calls) == 1, calls
-    assert "[PP]" in calls[0] and "MRTVA" in calls[0]
-    assert "--dedup-key avsync-pp-lineup-liveness" in calls[0]
-    fields = rig.state_fields()
-    assert fields.get("pp_lineup_confirm") == "1" and fields.get("snv_lineup_confirm") == "0"
-
-
-def test_lineup_offset_page_is_per_venue_and_time_bucketed(tmp_path):
-    rig = Rig(tmp_path, snv=FRESH_OK, pp=FRESH_OFFSET)
-    rig.run(_LINEUP_WATCHDOG)
-    calls = [c for c in rig.lines(rig.notify_log) if "ROZLADENIE" in c]
-    assert len(calls) == 1, rig.lines(rig.notify_log)
-    assert "[PP]" in calls[0] and "--dedup-key avsync-pp-offset-stream-" in calls[0]
-    # issue 1591: the operator sentence, made on dev1 (no pager state here = no target)
-    assert "Obraz mešká za zvukom o 80 ms: na stream OBS treba UBRAŤ 80 ms oneskorenia obrazu " in calls[0]
-    assert "„JXS PGM src“ z terajšej hodnoty." in calls[0] and "ZNIZ" not in calls[0]
-
-
-def test_lineup_offset_page_reads_the_current_delay_from_the_pager_state(tmp_path):
-    import json
-    import time
-    now = time.time()
-    pins = tmp_path / "pager.json"
-    pins.write_text(json.dumps({"pins": {"stream-pp": {"values": {
-        "latency:JXS PGM src": {"value": 100, "since": now - 9000, "read_at": now}}}}}))
-    rig = Rig(tmp_path, snv=FRESH_OK, pp=FRESH_OFFSET)
-    rig.run(_LINEUP_WATCHDOG, extra={"AVSYNC_PINS_STATE": str(pins)})
-    calls = [c for c in rig.lines(rig.notify_log) if "ROZLADENIE" in c]
-    assert len(calls) == 1 and "z 100 ms na 20 ms." in calls[0], calls
-
-
-def test_lineup_away_venue_is_never_read_nor_paged(tmp_path):
-    rig = Rig(tmp_path, snv=FRESH_OK, pp=FRESH_SILENT)
-    p = rig.run(_LINEUP_WATCHDOG, home_boxes="nothing-is-home")
-    assert p.returncode == 0, p.stderr
-    assert "pp: AWAY" in p.stderr
-    assert rig.lines(rig.obs_log) == [STREAM_SNV]
-    assert rig.lines(rig.notify_log) == []
-
-
-def test_lineup_assert_grades_every_home_venue_and_pings_discord_once(tmp_path):
-    rig = Rig(tmp_path, snv=FRESH_OK, pp=FRESH_SILENT)
-    p = rig.run(_LINEUP_WATCHDOG, ["--assert"])
-    assert p.returncode == 1, p.stdout + p.stderr
-    out = p.stdout.splitlines()
-    assert any(l.startswith("[SNV] GO") for l in out), out
-    assert any(l.startswith("[PP] NO-GO") for l in out), out
-    assert len(rig.lines(rig.curl_log)) == 1, "one Discord test-ping per assert, not one per venue"
-    nogo = [c for c in rig.lines(rig.notify_log) if "PRE-EVENT NO-GO" in c]
-    assert len(nogo) == 1 and "[PP]" in nogo[0]
-    assert "--dedup-key avsync-pp-lineup-preflight-nogo" in nogo[0]
-
-
-def test_lineup_assert_go_when_every_home_venue_is_go(tmp_path):
-    rig = Rig(tmp_path)
-    p = rig.run(_LINEUP_WATCHDOG, ["--assert"])
-    assert p.returncode == 0, p.stdout + p.stderr
-    assert not any("NO-GO" in l for l in p.stdout.splitlines())
-
-
-def test_lineup_has_no_hand_typed_stream_address():
-    assert STREAM_SNV not in _LINEUP_WATCHDOG.read_text()
-
-
-def test_avsync_venues_narrows_both_watchdogs(tmp_path):
-    rig = Rig(tmp_path)
-    p = rig.run(_LINEUP_WATCHDOG, ["--dry-run"], extra={"AVSYNC_VENUES": "pp"})
-    assert p.returncode == 0, p.stderr
-    assert rig.lines(rig.obs_log) == ["stream-pp.remote.lan"]
-
-
 # ── issue 1441: development never pages ──────────────────────────────────────────────────────────
 
 
@@ -333,25 +248,3 @@ def test_heartbeat_watchdog_unreadable_rig_mode_still_pages_a_streaming_snv(tmp_
     rig.run(_HB_WATCHDOG, extra={"FAKE_RIG_MODE": "NONE"})
     calls = rig.lines(rig.notify_log)
     assert len(calls) == 1 and "[SNV]" in calls[0]
-
-
-def test_lineup_watchdog_silent_snv_line_in_test_mode_never_pages(tmp_path):
-    rig = Rig(tmp_path, snv=FRESH_SILENT, pp=FRESH_OK)
-    p = rig.run(_LINEUP_WATCHDOG, extra={"FAKE_RIG_MODE": "TEST"})
-    assert p.returncode == 0, p.stderr
-    assert not any("[SNV]" in c for c in rig.lines(rig.notify_log)), rig.lines(rig.notify_log)
-    assert "snv: ALARM (no-audio) during development (no production) -- never a page" in p.stderr
-
-
-def test_lineup_watchdog_offset_in_test_mode_never_pages(tmp_path):
-    rig = Rig(tmp_path, snv=FRESH_OFFSET, pp=FRESH_OK)
-    p = rig.run(_LINEUP_WATCHDOG, extra={"FAKE_RIG_MODE": "TEST"})
-    assert p.returncode == 0, p.stderr
-    assert not any("[SNV]" in c for c in rig.lines(rig.notify_log))
-    assert "snv offset: ALARM" in p.stderr and "never a page" in p.stderr
-
-
-def test_lineup_watchdog_silent_snv_line_in_event_mode_pages(tmp_path):
-    rig = Rig(tmp_path, snv=FRESH_SILENT, pp=FRESH_OK)
-    rig.run(_LINEUP_WATCHDOG, extra={"FAKE_RIG_MODE": "EVENT"})
-    assert any("[SNV]" in c for c in rig.lines(rig.notify_log))

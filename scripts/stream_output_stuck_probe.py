@@ -1,22 +1,21 @@
 #!/usr/bin/env python3
-"""issue 1460: the I/O half of the dev1 stuck-output page. READ-ONLY obs-websocket probe of the stream
-OBS: the program scene, the stream output state and the render/output counters, sampled twice
-`--window-s` apart inside ONE session, printed as `key=value` lines for the pure
-scripts/stream_output_stuck_decision.py:
+"""READ-ONLY obs-websocket probe of the stream OBS (issue 1460): the program scene, the stream output state and
+the render/output counters, sampled twice `--window-s` apart inside ONE session, printed as `key=value` lines.
+audio-mixer-alert-watchdog.sh asks it whether a production runs; the stuck-output page it was made for is
+dcontroller's since 28.12.2026 (issue 1642):
 
     scene0=PRO  scene1=PRO   (read before the first and after the second snapshot)
     active0=1  render0=...  frames0=...  bytes0=...  reconnecting0=0
     active1=1  render1=...  frames1=...  bytes1=...  reconnecting1=0
     window_s=3.0
 
-A request that fails or times out leaves its keys EMPTY (the decision reads unknown, never a page).
+A request that fails or times out leaves its keys EMPTY (the caller reads unknown).
 
-EXIT CODE (issue 1460 review round 2: only a HUNG OBS may be carried as `unresponsive`, never an
-ABSENT one -- an operator closing OBS or powering the box off after a show must never page):
+EXIT CODE (a HUNG OBS is not an ABSENT one: an operator may close OBS after a show):
   0 -- the WS connected and identified; the lines above are printed. `timeouts=<n>` counts the
        requests that got NO answer in time (a closed connection or an error reply is not a timeout).
   1 -- ABSENT: the TCP connect to the port was refused / had no route / timed out (OBS not running,
-       box off). Never carried.
+       box off).
   2 -- HUNG: the TCP connect succeeded but the obs-websocket hello/identify never came in time.
 
 It sends only GetCurrentProgramScene / GetStreamStatus / GetStats through obs_phase2's own client

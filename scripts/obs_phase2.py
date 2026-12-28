@@ -2312,7 +2312,7 @@ def stream_detail(a):
     printed even partially) + the current GetStreamStatus.outputDuration (ms) -- so a LIVE
     production broadcast is obvious straight from the log. Separate, ADDITIVE action: it does NOT
     touch stream_status (whose exact `active=<bool> path=` output the EVENT-contract tests pin and
-    rig-mode.sh/event_assert.py/avsync-lineup-alert-watchdog.sh consume). Never starts/stops
+    rig-mode.sh/event_assert.py/lib/avsync-production.sh consume). Never starts/stops
     anything -- pure read (GetStreamStatus + GetStreamServiceSettings)."""
     ws = _conn(a.host, a.password)
     try:

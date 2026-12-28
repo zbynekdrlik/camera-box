@@ -158,22 +158,12 @@ _PRODUCTION_CRITICAL_TIME_BUCKETED = {
     "imag-obs-alert-watchdog.sh",          # #882  -- imag OBS down / latency-drift / restart-storm
     "measurement-audio-alert-watchdog.sh", # #1310 -- mbc measurement-audio chain reads digital silence
     "render-freeze-alert-watchdog.sh",     # #1320 -- PROGRAM render freeze / receiver relock storm
-    "stream-output-stuck-alert-watchdog.sh",  # issue 1460 -- stream output stuck during a production
-                                           # (both arms silently desync the on-air A/V -> re-ping)
     # #1319 -- av-step's file also carries the production-critical absolute A/V-offset BAND arm: its
     # OUT_OF_BAND page (av-band-$box) time-buckets so it re-pings "dokolečka" while the stream A/V
     # offset stays outside the E2E-aligned band (owner: A/V-sync measurement is production-critical,
     # issue 1308). The file's OTHER notify (the #1267 STEP arm, av-step-$box) stays a stable key --
     # allowlisting the FILE permits the bucketed band line without requiring every line to bucket.
     "av-step-alert-watchdog.sh",          # #1319 -- absolute A/V-offset BAND arm (OUT_OF_BAND)
-    # #1331 -- avsync-lineup's file also carries the production-critical OFFSET ALARM arm: its on-air
-    # A/V-rozladenie page (avsync-offset-stream) time-buckets via watchdog_notify_key so it re-pings
-    # "dokolečka" while the LIVE stream stays out of the SyncNet-measured band (owner: A/V-sync
-    # measurement is production-critical, issue 1308; the same class as av-step's band arm above). Its
-    # confidence floor is the quality-gated input the re-ping doctrine requires. The file's OTHER
-    # notifies (the liveness arm avsync-lineup-liveness + the preflight-nogo arm) stay STABLE keys --
-    # allowlisting the FILE permits the bucketed offset line without requiring every line to bucket.
-    "avsync-lineup-alert-watchdog.sh",    # #1331 -- offset ALARM arm (on-air A/V rozladenie)
     # issue 1381 -- an OBS audio mixer off real time (BEHIND / OVERLOADED) or an obs-vban sender
     # losing audio (VBAN_LOSS) is audible on air (27.9: FOH dropouts for over an hour, noticed by
     # ear 55 min late). Its inputs are quality-gated: the mixer arm grades one complete dump window

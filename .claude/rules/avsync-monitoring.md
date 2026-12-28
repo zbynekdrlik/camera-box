@@ -7,9 +7,7 @@ paths:
   - "scripts/avsync-heartbeat-alert-watchdog.sh"
   - "scripts/lib/avsync-heartbeat.sh"
   - "systemd/avsync-heartbeat-alert-watchdog*"
-  - "scripts/avsync-lineup-alert-watchdog.sh"
   - "scripts/avsync_lineup.py"
-  - "systemd/avsync-lineup-alert-watchdog*"
   - "scripts/av_sync_apply_guard.py"
   - "scripts/lib/av-sync-apply-guard.sh"
   - "scripts/avsync-measure-dev2.sh"
@@ -133,7 +131,8 @@ The full text of this rule is in `.claude/rules-reference/avsync-monitoring.md`,
 
 - **`GET http://10.77.9.12:9898/api/status`** (issue 1642, `scripts/avsync_status.py`, unit `avsync-status`):
   both venues for dcontroller. `no-signal` stays ok there, because a stopped stream looks the same as a stream
-  that cannot be read; only the dev1 `avsync-lineup` pager, which asks OBS, tells the two apart.
+  that cannot be read. The alarms for a reading over the limit and for a measurement that does not run are
+  dcontroller's (issue 1642, both raised for real in the service of 27.12.2026).
 - **One SyncNet run at a time on dev2:** `run_measure` takes the shared flock
   (`avsync_measure_lock_path`, in the clip dir), waiting up to the 180 s cap for the other venue's run;
   past that the heartbeat carries `ERROR: SyncNet lock busy ...` (never two models on the GPU at once).
@@ -149,9 +148,9 @@ The full text of this rule is in `.claude/rules-reference/avsync-monitoring.md`,
   `avsync-measure-dev2.timer` (disable + unit files removed) and enables one timer per venue
   (`dev2_enable_remote_cmd`). Adding a venue = re-run `--install`.
 
-## dev1: both watchdogs loop the venues
+## dev1: the watchdog loops the venues
 
-- `avsync-heartbeat-alert-watchdog.sh` and `avsync-lineup-alert-watchdog.sh` run their pass once per
+- `avsync-heartbeat-alert-watchdog.sh` runs its pass once per
   `avsync_watchdog_venues` venue (the retired Windows `stream` host = the legacy venue only).
 - **AWAY:** a venue whose stream box fails `obs_fleet_poll_now` (a traveling box that is not home) is
   logged `<venue>: AWAY ... never a page`; its heartbeat and stream state are not read (the issue-1001

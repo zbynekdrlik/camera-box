@@ -28,7 +28,7 @@ KEYLESS body into a ~5-min window). The doctrine (analyze-not-ping, airuleset #7
      watchdog is per-box/per-source (`obs-liveness-$box`, `asio-starve-$source`,
      `frozen-input-$RECEIVER_NAME-$source`, `optical-chain-$verdict`, `avsync-heartbeat-$leg`), and
      use a distinct slug per distinct alert TYPE in a multi-alert script
-     (`imag-power-{journal,throttle,render-churn}`, `avsync-lineup-{liveness,preflight-nogo}`).
+     (`imag-power-{journal,throttle,render-churn}`).
    - Built from a variable actually IN SCOPE at that call-site. For a shared emit helper
      (`fire_notify`, `alert`, `throttled_notify`, `process_leg`), pass/derive the key there — never
      re-inline the notify.
@@ -84,7 +84,6 @@ production without, invisible without a page:
 | `measurement-audio-alert-watchdog.sh` | #1310 | mbc measurement-audio chain digital-silent (TEST-gated) |
 | `audio-mixer-alert-watchdog.sh` | issue 1381 | an OBS audio mixer off real time (BEHIND / OVERLOADED), an obs-vban sender losing audio (VBAN_LOSS) or the mix buffering ratcheted above its start (RAISED) -- audible on air |
 | `obs-handles-alert-watchdog.sh` | issue 1406 | an OBS process leaking handles (GROWING over 3 passes / over the CEILING) -- it freezes at the per-process cap mid-production |
-| `stream-output-stuck-alert-watchdog.sh` | issue 1460 | the stream OBS output stuck (render / stream frames / bytes still, or reconnecting) while the program is `PRO` and streaming -- delivered through the airuleset `page:` class (`page:<box>-output-stuck`), the one class the owner policy lets through, ships DISABLED |
 | `obs-loss-alert-watchdog.py` | issue 1553 | JPEG XS / Dante / genlock packet loss on an OBS input of either venue, re-paged every 10 min while it lasts -- `page:obs-loss-<box>` (stable key, airuleset buckets it per 10 min) |
 
 (`measurement-audio-alert-watchdog.sh` is EVENT-gated on `rig-mode-state.sh` like splitter-port #1290
@@ -95,8 +94,7 @@ fault-criticality axis are ORTHOGONAL — this one is TEST-gated AND time-bucket
 **`avsync-heartbeat-alert-watchdog.sh` (#812) LEFT the class (issue 1441, owner 28.10.2026: "len
 podstatne hlasky"):** a dead A/V measurement pages only during a production (SNV rig EVENT mode, PP
 streaming, `scripts/lib/avsync-production.sh`) and once per incident, with the STABLE key
-`avsync-<venue>-heartbeat-<leg>`. The lineup file's liveness + offset arms are production-gated the
-same way; its offset arm keeps its bucket.
+`avsync-<venue>-heartbeat-<leg>`.
 
 The DIAGNOSTIC / TEST-mode watchdogs stay one-ping-per-incident (a stable key, NO bucket): cadence
 (#794), frozen-input (#1052), splitter-port (#739), grabber-stuck (#1128), imag-power (#1040),
@@ -111,17 +109,6 @@ absolute A/V-offset BAND arm, whose OUT_OF_BAND page (`av-band-$box`) TIME-BUCKE
 "dokolečka" while the stream offset stays outside the E2E-aligned band. The file is therefore
 allowlisted in the #1206 sweep; allowlisting the FILE permits the bucketed band line without requiring
 the step line to bucket (the sweep is file-scoped, not key-scoped).
-
-**Split file — `avsync-lineup-alert-watchdog.sh` (#1331):** the #813 GO/NO-GO + liveness arms keep
-STABLE keys (`avsync-lineup-liveness`, `avsync-lineup-preflight-nogo`), but the SAME file now also
-carries the production-critical OFFSET ALARM arm, whose on-air rozladenie page (`avsync-offset-stream`)
-TIME-BUCKETS via `watchdog_notify_key` (`fire_offset_notify`) — the SyncNet-measured stream A/V offset
-being out of band during a LIVE stream is the same production-critical A/V-sync-measurement class as
-av-step's band arm above, so it re-pings "dokolečka" while it persists. The re-ping doctrine's
-quality-gated-input rule (the 16.9 storm caveat) is met by the arm's confidence floor
-(`OFFSET_CONF_FLOOR`, cross-ref `av_sync_measure.py` `CONF_MIN=4.0`): a low-confidence verdict is
-SUPPRESSED (log-only), never a page. The file is allowlisted in the #1206 sweep exactly like av-step
-— only the offset line buckets, the liveness/preflight lines stay stable.
 
 **asio-starve (#1023) and vb-matrix (#1227) were RE-classified OUT of production-critical (#1308 step-3,
 owner ruling 14.9.2026 „5 A"):** VB-Matrix on the stream box is NOT production audio — its

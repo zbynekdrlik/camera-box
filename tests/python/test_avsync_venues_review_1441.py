@@ -21,7 +21,6 @@ from snv_facts_1584 import STREAM_SNV  # noqa: E402
 
 _ROOT = pathlib.Path(__file__).resolve().parents[2]
 _HB = _ROOT / "scripts" / "avsync-heartbeat-alert-watchdog.sh"
-_LINEUP = _ROOT / "scripts" / "avsync-lineup-alert-watchdog.sh"
 _VENUES = _ROOT / "scripts" / "lib" / "avsync-venues.sh"
 
 OK = "measured: db=-5.4 [x] AV offset +0 fr (+0 ms) conf 8.2 :: A/V sync OK (offset 0 ms)"
@@ -260,16 +259,3 @@ def test_an_inherited_cache_is_never_trusted():
         "pp|stream-pp|stream-pp.remote.lan|stream-pp",
         f"snv|stream-snv|{STREAM_SNV}|stream-snv",
     ]
-
-
-def test_assert_is_no_go_when_the_table_lost_the_legacy_venue(tmp_path):
-    d = Dev2(tmp_path)
-    d.heartbeat("avsync-watchdog-heartbeat-pp.txt")
-    systemctl = _exe(d.stub / "systemctl", "#!/bin/sh\nexit 0\n")
-    p = d.run(
-        _LINEUP, ["--assert"], home_boxes="stream-pp",
-        extra={"AVSYNC_VENUE_TABLE": "pp|stream-pp|stream-pp.remote.lan|stream-pp\n",
-               "AVSYNC_LINEUP_SYSTEMCTL": str(systemctl)},
-    )
-    assert p.returncode == 1, p.stdout + p.stderr
-    assert any(l.startswith("NO-GO") and "venue table" in l for l in p.stdout.splitlines()), p.stdout

@@ -100,8 +100,7 @@ deliberately out of #1290's EVENT-mode scope.
   than silence), but worth knowing the fix has a single reachability dependency on cam2.
 - **The per-watchdog audit covers the 5 dev1 watchdogs the ticket named**, out of ~25
   `scripts/*watchdog*.sh`. The sweep basis: only splitter-port and optical-chain carry a
-  cambox-topology / painter premise; `avsync-lineup` is bound to stream-LIVE state (already
-  EVENT-oriented); the rest are OBS-render / box-reachability / network / bundle-state level and
+  cambox-topology / painter premise; the rest are OBS-render / box-reachability / network / bundle-state level and
   page on faults equally real in production. A NEW dev1 watchdog whose paging verdict assumes the
   shared-camera-via-splitter topology (or the painter injection leg EVENT disables) must reuse
   `rig-mode-state.sh`; one that pages on a genuine hardware/timing/receiver fault must NOT gate.
