@@ -1627,6 +1627,11 @@ url = "$(strih_bkshading_tally_url)"
 live_url = "http://companion.lan:8000/api/custom-variable/live/value"
 scene_url = "http://companion.lan:8000/api/custom-variable/scena/value"
 EOF
+  # shading v1.9.0, shading#136: only strih-snv's venue has a BlinderKitten that tells its stage lights
+  if [ "${STRIH_BOX_LOADED:-}" = strih-snv ]; then
+    printf '# The stage lights, shown and recorded only (a service before 1.9.0 refuses this key).\n'
+    printf 'lights_url = "http://songs-snv.lan:42010/api/lights"\n'
+  fi
   for n in $cams; do
     transport="${tr[$n]:-cambox-relay}"
     address="${ad[$n]:-cam${n}.lan:8771}"
