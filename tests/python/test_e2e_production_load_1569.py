@@ -59,6 +59,11 @@ def test_no_camera_is_refused():
 
 # --- the loops, run for real -------------------------------------------------------------------
 
+class _Server(http.server.ThreadingHTTPServer):
+    # the default of 5 waiting connections made most of 150 phones connect seconds later, past their 3 s preflight
+    request_queue_size = 512
+
+
 class _Panel(http.server.BaseHTTPRequestHandler):
     puts = []
     # The shape bkshading's GET /api/cameras really serves (read on strih-snv + strih-pp 19.12.2026):
@@ -110,7 +115,7 @@ class _Panel(http.server.BaseHTTPRequestHandler):
 @pytest.fixture()
 def panel():
     _Panel.puts = []
-    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _Panel)
+    srv = _Server(("127.0.0.1", 0), _Panel)
     t = threading.Thread(target=srv.serve_forever, daemon=True)
     t.start()
     yield f"http://127.0.0.1:{srv.server_address[1]}"
