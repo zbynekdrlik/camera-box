@@ -82,6 +82,7 @@ def _run(tmp, statuses, production="yes", nodes=None, passes=1, now_step=60, dry
     stubs.mkdir(exist_ok=True)
     rig = tmp / "rig-logins.txt"
     _exe(stubs / "sshpass", f"#!/usr/bin/env bash\necho \"$*\" >> '{rig}'\nexit 255\n")
+    _exe(stubs / "curl", f"#!/usr/bin/env bash\necho \"$*\" >> '{tmp}/rig-reads.txt'\nexit 7\n")
     roster = nodes if nodes is not None else f"cam3|{CAM3}|fixed|video"
     env = dict(os.environ)
     for k in list(env):
@@ -276,7 +277,7 @@ def test_a_dry_run_never_logs_into_the_rig_for_the_production_read(tmp_path):
 
 
 def test_a_live_pass_reads_the_rig_mode_and_an_unreadable_one_pages(tmp_path):
-    # the live read dials cam2 through sshpass (stubbed: refuses), then the stream box OBS-WS
+    # the live read asks cam2's machine page (stubbed: no answer), then the stream box OBS-WS
     # (192.0.2.x via an unreadable table entry) -> unknown -> the page goes out.
     log = tmp_path / "notify-argv.txt"
     notify = _exe(
@@ -287,7 +288,8 @@ def test_a_live_pass_reads_the_rig_mode_and_an_unreadable_one_pages(tmp_path):
     _run(tmp_path, {CAM3: LOST}, production=None, dry=False,
          extra_env={"AIRULESET_NOTIFY": str(notify), "AVSYNC_VENUE_TABLE": "snv|stream-snv|192.0.2.99|x",
                     "DANTE_CLOCK_PRODUCTION_TIMEOUT": "5"})
-    assert (tmp_path / "rig-logins.txt").exists(), "the live read never tried the cam2 rig mode"
+    assert ":8893/api/status" in (tmp_path / "rig-reads.txt").read_text(), "the live read never asked cam2"
+    assert not (tmp_path / "rig-logins.txt").exists(), "a login on a camera costs its encoder pictures"
     keys = [c.split("\x1f") for c in log.read_text().splitlines()]
     assert any(c[c.index("--dedup-key") + 1].startswith("page:dante-clock-snv:") for c in keys), keys
 

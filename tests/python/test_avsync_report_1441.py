@@ -7,11 +7,13 @@ event of 28.10. and the SNV TEST-mode development streams), no-signal rows dropp
 enter a session).
 """
 
+import json
 import os
 import pathlib
-import stat
 import subprocess
 import sys
+
+import pytest
 
 _ROOT = pathlib.Path(__file__).resolve().parents[2]
 _SCRIPTS = _ROOT / "scripts"
@@ -143,21 +145,32 @@ def test_a_flip_and_back_posts_each_change_once():
 # ── the watchdog's production reading ────────────────────────────────────────
 
 
-def _fake_sshpass(tmp_path, snapshot):
+def _fake_cam2(tmp_path, page):
+    """A PATH where `curl` is cam2's machine page (None = it does not answer) and any login is recorded."""
     binp = tmp_path / "bin"
     binp.mkdir()
-    fake = binp / "sshpass"
-    fake.write_text("#!/bin/sh\nprintf '%s\\n' " + " ".join("'%s'" % ln for ln in snapshot) + "\n")
-    fake.chmod(fake.stat().st_mode | stat.S_IEXEC)
+    (tmp_path / "page.json").write_text(json.dumps(page) if page is not None else "")
+    for name, body in (
+        ("curl", f"[ -s '{tmp_path}/page.json' ] || exit 7\ncat '{tmp_path}/page.json'\n"),
+        ("sshpass", f"echo login >> '{tmp_path}/logins'\nexit 255\n"),
+    ):
+        (binp / name).write_text("#!/bin/sh\n" + body)
+        (binp / name).chmod(0o755)
     return binp
 
 
-_EVENT = ["RIG_MODE_PROBE_OK", "PID_PRESENT|0", "PID_ALIVE|0", "SVC_ENABLED|0", "SVC_ACTIVE|0"]
-_TEST = ["RIG_MODE_PROBE_OK", "PID_PRESENT|1", "PID_ALIVE|1", "SVC_ENABLED|1", "SVC_ACTIVE|1"]
+def _cam2(active, problems=()):
+    return {"services": [{"id": "vcapture", "active": "active"}, {"id": "intercom-cambox", "active": active}],
+            "problems": list(problems)}
 
 
-def _production_line(tmp_path, venue, snapshot):
-    binp = _fake_sshpass(tmp_path, snapshot)
+# In TEST the painter has cam2's sound card, so the cameraman's intercom is held back there (issue 1666).
+_EVENT = _cam2("active")
+_TEST = _cam2("inactive")
+
+
+def _production_line(tmp_path, venue, page):
+    binp = _fake_cam2(tmp_path, page)
     fetch = "printf '%s\\tmeasured: db=-23.0 [x] UNMEASURABLE window\\n' \"$(date +%s)\""
     env = {
         "PATH": f"{binp}:/usr/bin:/bin",
@@ -169,6 +182,7 @@ def _production_line(tmp_path, venue, snapshot):
     }
     proc = subprocess.run(["bash", str(_WATCHDOG), "--dry-run"], env=env, capture_output=True, text=True)
     assert proc.returncode == 0, proc.stderr
+    assert not (tmp_path / "logins").exists(), "a login on a camera costs its encoder pictures"
     return [ln for ln in proc.stderr.splitlines() if "report: production=" in ln]
 
 
@@ -182,7 +196,18 @@ def test_snv_reads_test_mode_as_development(tmp_path):
 
 def test_snv_unreadable_rig_mode_reports_a_measured_session(tmp_path):
     # cam2 unreachable: the fetched rows already prove the stream ran, so the report posts.
-    assert _production_line(tmp_path, "snv", [])[0].endswith("snv report: production=yes")
+    assert _production_line(tmp_path, "snv", None)[0].endswith("snv report: production=yes")
+
+
+@pytest.mark.parametrize("page", [
+    _cam2("inactive", ["intercom-cambox: nobody started it since the boot"]),
+    _cam2("failed"),
+    _cam2(None),
+    {"services": []},
+    {"error": "x"},
+])
+def test_an_intercom_that_is_off_for_another_reason_is_no_test_mode(tmp_path, page):
+    assert _production_line(tmp_path, "snv", page)[0].endswith("snv report: production=yes")
 
 
 def test_pp_is_a_production_whenever_it_measures(tmp_path):
