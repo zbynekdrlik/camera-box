@@ -41,3 +41,11 @@ def test_every_pull_request_run_claims_resolume_snv_1509():
 
 def test_a_dispatch_run_without_a_recording_keeps_the_video_set_1509():
     assert _evaluate(_gate_resources_expr(), "workflow_dispatch") == "snv-video"
+
+
+def test_the_run_forbids_background_copies_while_it_holds_the_rig():
+    """zbynekdrlik/dcontroller#400: the gateway lets slow copies through under a foreign lease unless the holder says no."""
+    text = WORKFLOW.read_text()
+    start = text.index("- name: Rig-busy gate")
+    step = text[start:text.index("run: bash scripts/rig-busy-gate.sh", start)]
+    assert re.search(r"^\s*RIG_LEASE_HOLDER_NO_COPIES:\s*'1'$", step, re.M), step
