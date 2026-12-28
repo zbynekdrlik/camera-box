@@ -73,7 +73,7 @@ fi
 
 command -v sshpass >/dev/null 2>&1 || { echo "ERROR: sshpass is required for --apply" >&2; exit 2; }
 cambox_live_guard_take camera-box-autofocus-deploy autofocus-deploy "$CAMERA" "install autofocus $TAG on $CAMERA" "$HERE" || exit 1
-cambox_live_stage_make cambox-autofocus-stage || exit 1
+cambox_live_stage_make cambox-autofocus-stage /dev/shm || exit 1
 tar -C "$LOCAL_TMP/stage" -cf - . | cambox_live_ssh "tar -C '$REMOTE_STAGE' -xf -" \
   || { echo "ERROR: the copy to $CAMERA:$REMOTE_STAGE failed -- nothing was changed" >&2; exit 1; }
 echo "== $CAMERA ($DIAL): autofocus $TAG =="

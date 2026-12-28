@@ -24,8 +24,8 @@
 #   cambox_live_session_init -- LOCAL_TMP / REMOTE_STAGE / RIG_LEASE_OURS empty, the ssh options, and the
 #     caller's EXIT/INT/TERM traps (cambox_live_cleanup: the remote stage, LOCAL_TMP, the rig lease).
 #   cambox_live_ssh ARGS... -- one ssh to root@DIAL.
-#   cambox_live_stage_make NAME -- `mktemp -d /tmp/NAME.XXXXXX` on the camera; REMOTE_STAGE is set only
-#     to an answer that reads exactly /tmp/NAME.<6 ASCII letters or digits> (it is later quoted into
+#   cambox_live_stage_make NAME [BASE] -- `mktemp -d BASE/NAME.XXXXXX` on the camera, BASE /tmp (100 MB) or
+#     /dev/shm for a big release (issue 1717); REMOTE_STAGE is set only to an answer that reads exactly BASE/NAME.<6 ASCII letters or digits> (it is later quoted into
 #     remote text). rc 1 + a named ERROR line.
 #   cambox_live_run_program PROGRAM -- the program over `bash -s`, HUP/INT/TERM ignored for that call and the
 #     ssh in its own session (setsid -w): the caller's EXIT trap must not remove the stage and free the rig
@@ -135,11 +135,12 @@ cambox_live_cleanup() {
 }
 
 cambox_live_stage_make() {
-  local name="${1:?stage name required}" answer re
+  local name="${1:?stage name required}" base="${2:-/tmp}" answer re
+  case "$base" in /tmp | /dev/shm) ;; *) echo "ERROR: no stage directory is made in '$base' -- nothing was changed" >&2; return 1 ;; esac
   local LC_ALL=C lower='abcdefghijklmnopqrstuvwxyz' upper='ABCDEFGHIJKLMNOPQRSTUVWXYZ' digit='0123456789'
-  answer="$(cambox_live_ssh "mktemp -d /tmp/${name}.XXXXXX" </dev/null)" \
+  answer="$(cambox_live_ssh "mktemp -d ${base}/${name}.XXXXXX" </dev/null)" \
     || { echo "ERROR: cannot make a stage directory on $CAMERA ($DIAL) -- nothing was changed" >&2; return 1; }
-  re="^/tmp/${name}[.][${lower}${upper}${digit}]{6}\$"
+  re="^${base}/${name}[.][${lower}${upper}${digit}]{6}\$"
   if ! [[ $answer =~ $re ]]; then
     echo "ERROR: $CAMERA answered '$answer' for its stage directory -- nothing was changed" >&2
     return 1
