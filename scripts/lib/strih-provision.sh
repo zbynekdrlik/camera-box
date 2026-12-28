@@ -1575,7 +1575,8 @@ EOF
 strih_bkshading_tally_url() { printf '%s' "http://127.0.0.1:9240/state"; }
 
 strih_bkshading_config_text() {
-  local bind="${1:-0.0.0.0:8770}" relays cams fleet n e transport address lights
+  local bind="${1:-0.0.0.0:8770}" relays cams fleet n e transport address lights venue
+  venue="$(strih_box_fact STRIH_VENUE)" || return 1
   lights="$(strih_box_fact STRIH_SHADING_LIGHTS_URL)" || return 1
   if [ "$#" -ge 2 ]; then relays="$2"; else relays="$(strih_lx_bkshading_relays)" || return 1; fi
   if [ "$#" -ge 3 ]; then cams="$3"; else cams="$(strih_box_fact STRIH_CAMERAS)" || return 1; fi
@@ -1628,6 +1629,9 @@ url = "$(strih_bkshading_tally_url)"
 live_url = "http://companion.lan:8000/api/custom-variable/live/value"
 scene_url = "http://companion.lan:8000/api/custom-variable/scena/value"
 EOF
+  # shading v1.9.1, shading#141: an event that goes out is live whatever Companion's key says
+  printf '# The status of the venue restreamer (a service before 1.9.1 refuses this key).\n'
+  printf 'stream_url = "http://stream-%s.lan:8910/api/status"\n' "$venue"
   # shading v1.9.0, shading#136: the venue's stage lights, where they are told (STRIH_SHADING_LIGHTS_URL)
   if [ "$lights" != none ]; then
     printf '# The stage lights, shown and recorded only (a service before 1.9.0 refuses this key).\n'
