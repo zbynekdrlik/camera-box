@@ -100,7 +100,7 @@ def test_report_cli_passes_knob_input(tmp_path):
     )
     assert proc.returncode == 0, proc.stderr
     assert "PRIDAŤ 80 ms oneskorenia obrazu „JXS PGM src“" in proc.stdout, proc.stdout
-    assert "nepodarilo prečítať" in proc.stdout
+    assert "k terajšej hodnote" in proc.stdout  # no value was given, and no read of it failed
 
 
 def test_report_cli_reads_the_current_value_from_the_pager_state(tmp_path):
