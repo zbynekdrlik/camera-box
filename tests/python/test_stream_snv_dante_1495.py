@@ -93,8 +93,8 @@ def test_stream_snv_is_one_nic_and_dante():
     text = (BOXES / "stream-snv.env").read_text()
     # issue 1553 (dstack#524): the resend link names its source device, the fact's value only; the subscriptions
     # (which channel of which transmitter) stay in the untracked site file
-    text = text.replace("\nSTRIH_DANTE_RESEND_FROM=mbc-snv\n", "\n")
-    for site in ("mbc-snv", "STREAM master"):
+    text = text.replace("\nSTRIH_DANTE_RESEND_FROM=smixer-snv\n", "\n")
+    for site in ("mbc-snv", "smixer-snv", "STREAM master"):
         assert site not in text, "the Dante transmitter names live only in the untracked site file"
 
 
@@ -185,7 +185,7 @@ def test_the_install_writes_the_stream_toml(tmp_path):
     assert r.returncode == 0, r.stdout + r.stderr
     assert tomllib.loads(dest.read_text())["name"] == "stream-snv-obs"
     assert "stream-snv-obs on enp56s0.70" in r.stdout
-    assert tomllib.loads((dest.parent / "dante-input.state.toml").read_text())["resend_from"] == ["mbc-snv"]
+    assert tomllib.loads((dest.parent / "dante-input.state.toml").read_text())["resend_from"] == ["smixer-snv"]
 
 
 # --- rig-mode #901 item 2: the Dante stream box ---------------------------------------------------------------------

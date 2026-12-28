@@ -6,7 +6,7 @@ STRIH_DANTE_TX=PGM L,PGM R
 STRIH_DANTE_TX_TRACK=1
 STRIH_DANTE_RX_STAMP_MARGIN_MS=none
 STRIH_DANTE_RX_WORK_MARGIN_MS=40
-STRIH_DANTE_RESEND_FROM=mbc-snv
+STRIH_DANTE_RESEND_FROM=smixer-snv
 === device ===
 stream-snv-obs
 4440 8800 4455
@@ -76,7 +76,7 @@ BAD|(program-dante) no 'a received block may reach OBS' start line in <WORK>/obs
 BAD|(program-dante) no 'dante-input start: TX of OBS track 1' line in <WORK>/obs.log: the program TX did not start (the TOML's tx keys, then restart OBS)
 BAD|(program-dante) tx: tx_track=absent, the facts send track 1 (an obs release before v0.4.27, or OBS started without the tx keys)
 NOTE|(program-dante) network latency (report-only): no network_latency_p99_us field in <WORK>/obs.log
-BAD|(program-dante) resend links: no 'resend: links on' line and no granted lease of mbc-snv in <WORK>/obs.log while the facts declare mbc-snv -- is the source on? then restart OBS (obs >= v0.4.82)
+BAD|(program-dante) resend links: no 'resend: links on' line and no granted lease of smixer-snv in <WORK>/obs.log while the facts declare smixer-snv -- is the source on? then restart OBS (obs >= v0.4.82)
 NOTE|(program-dante) resend counters (report-only): no 'resend: a link's last minute' line yet (one per minute with traffic)
 NOTE|(program-dante) timing (report-only): 0 'dante-input timing:' line(s), 0 pump WARN line(s) in this OBS log
 BAD|(program-dante) <WORK>/wrong.toml is missing or names no stream-snv-obs device -- re-run setup-strih.sh step 13 (the site file /etc/camera-box/dante-input.site.conf must exist), then restart OBS
@@ -93,7 +93,7 @@ BAD|(program-dante) no 'a received block may reach OBS' start line in <WORK>/obs
 BAD|(program-dante) no 'dante-input start: TX of OBS track 1' line in <WORK>/obs.log: the program TX did not start (the TOML's tx keys, then restart OBS)
 BAD|(program-dante) tx: tx_track=absent, the facts send track 1 (an obs release before v0.4.27, or OBS started without the tx keys)
 NOTE|(program-dante) network latency (report-only): no network_latency_p99_us field in <WORK>/obs.log
-BAD|(program-dante) resend links: no 'resend: links on' line and no granted lease of mbc-snv in <WORK>/obs.log while the facts declare mbc-snv -- is the source on? then restart OBS (obs >= v0.4.82)
+BAD|(program-dante) resend links: no 'resend: links on' line and no granted lease of smixer-snv in <WORK>/obs.log while the facts declare smixer-snv -- is the source on? then restart OBS (obs >= v0.4.82)
 NOTE|(program-dante) resend counters (report-only): no 'resend: a link's last minute' line yet (one per minute with traffic)
 NOTE|(program-dante) timing (report-only): 0 'dante-input timing:' line(s), 0 pump WARN line(s) in this OBS log
 BAD|(program-dante) <WORK>/missing.toml is missing or names no stream-snv-obs device -- re-run setup-strih.sh step 13 (the site file /etc/camera-box/dante-input.site.conf must exist), then restart OBS
@@ -110,7 +110,7 @@ BAD|(program-dante) no 'a received block may reach OBS' start line in <WORK>/obs
 BAD|(program-dante) no 'dante-input start: TX of OBS track 1' line in <WORK>/obs.log: the program TX did not start (the TOML's tx keys, then restart OBS)
 BAD|(program-dante) tx: tx_track=absent, the facts send track 1 (an obs release before v0.4.27, or OBS started without the tx keys)
 NOTE|(program-dante) network latency (report-only): no network_latency_p99_us field in <WORK>/obs.log
-BAD|(program-dante) resend links: no 'resend: links on' line and no granted lease of mbc-snv in <WORK>/obs.log while the facts declare mbc-snv -- is the source on? then restart OBS (obs >= v0.4.82)
+BAD|(program-dante) resend links: no 'resend: links on' line and no granted lease of smixer-snv in <WORK>/obs.log while the facts declare smixer-snv -- is the source on? then restart OBS (obs >= v0.4.82)
 NOTE|(program-dante) resend counters (report-only): no 'resend: a link's last minute' line yet (one per minute with traffic)
 NOTE|(program-dante) timing (report-only): 0 'dante-input timing:' line(s), 0 pump WARN line(s) in this OBS log
 === e2e ===
