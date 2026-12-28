@@ -107,6 +107,20 @@ def test_a_run_reads_as_free_beside_a_holder_of_another_box(tmp_path):
     assert r.returncode == 0 and "cannot be read" in r.stdout
 
 
+@pytest.mark.parametrize("res,held", [
+    ("pp-cams", False), ("strih-pp,stream-pp", False), ("strih-pp stream-pp", False), ("pp", False),
+    ("snv-cams", True), ("all", True), ("", True), ("pp-cams,snv-cams", True), ("resolume-snv", True)])
+def test_snvs_test_mode_does_not_hold_the_boxes_of_poprad_1441(tmp_path, res, held):
+    """The heartbeat is written by the E2E and rig-mode test, which drive SNV alone."""
+    beat = tmp_path / "hb"
+    beat.write_text("x\n")
+    (tmp_path / "lease").mkdir()
+    env = dict(os.environ, RIG_LEASE_DIR=str(tmp_path / "lease"), CAMERA_BOX_RIG_HEARTBEAT=str(beat))
+    r = subprocess.run(["bash", "-c", '. "$0"; rig_held_reason 5400 "" "$1"',
+                        str(SCRIPTS / "lib" / "rig-heartbeat.sh"), res], capture_output=True, text=True, env=env, timeout=60)
+    assert (r.returncode == 0) is held and ("heartbeat" in r.stdout) is held, r.stdout + r.stderr
+
+
 def test_the_gate_stops_at_47_when_the_holders_cannot_be_written(tmp_path):
     lease = tmp_path / "lease"
     rig_live_1599.hold(lease, "zbynekdrlik/songplayer", "111", "resolume-snv")
