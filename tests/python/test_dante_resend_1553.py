@@ -112,14 +112,14 @@ def test_the_expected_dante_latency_follows_the_new_term():
     assert r.returncode == 0 and r.stdout == "23041666\n", r.stdout + r.stderr
 
 
-@pytest.mark.parametrize("value", ["smixer-snv", "none", "smixer-snv dsg", "MBC-SNV", "a", "a1-b2"])
+@pytest.mark.parametrize("value", ["smixer-snv", "none", "smixer-snv dsg", "SMIXER-SNV", "a", "a1-b2"])
 def test_the_validator_takes_device_names(value):
     r = _bash('_strih_box_dante_resend_ok box 1 "$1"', value)
     assert r.returncode == 0, r.stderr
 
 
 @pytest.mark.parametrize("value", ["", "-mbc", "mbc-", "mbc_snv", "mbc.snv", "a" * 32, "smixer-snv smixer-snv",
-                                   "smixer-snv MBC-SNV", "smixer-snv none", "méc", "mbc,snv"])
+                                   "smixer-snv SMIXER-SNV", "smixer-snv none", "méc", "mbc,snv"])
 def test_the_validator_refuses_anything_else(value):
     r = _bash('_strih_box_dante_resend_ok box 1 "$1"', value)
     assert r.returncode == 1 and "STRIH_DANTE_RESEND_FROM" in r.stderr, (value, r.stderr)
@@ -257,7 +257,7 @@ def test_an_unparseable_state_file_is_refused_never_rewritten(tmp_path):
 def test_a_key_already_as_wanted_is_never_rewritten_whatever_its_layout(tmp_path):
     state = tmp_path / "home" / ".camera-box" / "dante-input.state.toml"
     state.parent.mkdir(parents=True)
-    text = 'resend_from = [\n  "MBC-SNV",\n]\n' + DLINK_STATE
+    text = 'resend_from = [\n  "SMIXER-SNV",\n]\n' + DLINK_STATE
     state.write_text(text)
     os.chmod(state, 0o664)
     before = state.stat().st_mtime_ns
@@ -333,7 +333,7 @@ def _state_grade(tmp_path, box, text, version="v0.6.264"):
 
 
 def test_verify_passes_a_state_that_names_the_fact(tmp_path):
-    r = _state_grade(tmp_path, "stream-snv", 'name = "stream-obs"\nrx = []\ntx = []\nresend_from = ["MBC-SNV"]\n')
+    r = _state_grade(tmp_path, "stream-snv", 'name = "stream-obs"\nrx = []\ntx = []\nresend_from = ["SMIXER-SNV"]\n')
     assert r.returncode == 0 and r.stdout.startswith("OK|(program-dante) resend state"), r.stdout + r.stderr
 
 
