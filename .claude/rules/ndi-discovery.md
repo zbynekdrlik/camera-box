@@ -123,7 +123,7 @@ sender's `:5960`, the issue-1389 finding) AND keeps using mDNS. **Senders never 
 sender keeps announcing over mDNS, and the following keep working exactly as before:
 - stock TVs and building displays showing the strih program (they cannot carry a config);
 - guest laptops that never ran the laptop script;
-- the avahi-based port-map audit (`.claude/rules/ndi-portmap-watchdog.md`).
+- the avahi-based port-map audit (removed with issue 1642: vswitcher gives its NDI outputs fixed ports and logs a changed one).
 
 **Never configure `networks.discovery` on a managed box.** Part 1 shipped a gated Discovery-Server
 client config, which was never enabled and is now removed. The lane's documentation finding on

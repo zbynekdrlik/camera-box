@@ -196,7 +196,7 @@ def test_the_pp_boxes_are_in_the_content_watchdog_facets(facet):
 
 def test_the_pp_boxes_are_in_no_other_facet():
     facets = ("vb-matrix bundle-state network-reach obs-liveness "
-              "ndi-portmap obs-session burn-reconcile rig-restore ndi-sender win-baseline")
+              "obs-session burn-reconcile rig-restore ndi-sender win-baseline")
     r = _bash('for f in %s; do printf "%%s=%%s\\n" "$f" "$(obs_fleet_facet_members "$f")"; done' % facets,
               sources=(FLEET,))
     assert r.returncode == 0, r.stderr

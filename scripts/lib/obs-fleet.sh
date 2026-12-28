@@ -45,12 +45,6 @@
 #   genlock-lock  = strih-snv stream imag resolume  (#1299: the genlock LOCKED/DEGRADED/UNLOCKED
 #                   facet is fleet-wide -- imag is a pure receiver that still locks every input to the
 #                   fleet clock, so it IS in scope; resolume is paged only while obs_fleet_is_home)
-#   ndi-portmap   = strih-snv          (issue 1363: the ONE strih box whose NDI SENDER port map the
-#                   dev1 port-map watchdog (scripts/ndi-portmap-audit.sh) watches -- the box that
-#                   owns the 2ME PGM program the building TVs cache by port. EXACTLY one member: the
-#                   audit refuses any other count. It consumes the member NAME only (the NDI machine
-#                   name = the uppercased hostname, the anchor IP = the anchor's own mDNS record), so
-#                   a strih swap (the Poprad strih-pp next) is this one policy edit.)
 #   obs-session   = strih-snv stream resolume   (the #979 operator-visibility watchdog between E2E
 #                   runs. The consumer picks the probe by CLASS: a windows-genlock box gets the obs64/AHK
 #                   SESSION-0 PowerShell probe over win_ssh_run, a linux-genlock box (issue 1474) the
@@ -298,7 +292,6 @@ obs_fleet_facet_members() {
     network-reach) printf 'strih-snv stream-snv resolume-snv' ;;
     obs-liveness)  printf 'strih-snv stream-snv resolume-snv' ;;
     genlock-lock)  printf 'strih-snv stream-snv imag resolume-snv strih-pp stream-pp' ;;   # issue 1441: + the PP Linux boxes
-    ndi-portmap)   printf 'strih-snv' ;;
     obs-session)   printf 'strih-snv stream-snv resolume-snv' ;;   # issue 1474: the probe is picked by class
     burn-reconcile) printf 'strih-snv stream-snv' ;;
     rig-restore)   printf 'strih-snv stream-snv' ;;
@@ -306,7 +299,7 @@ obs_fleet_facet_members() {
     win-baseline)  _obs_fleet_windows_rows 'stream-snv resolume-snv' ;;   # issue 1357/1474: the Windows OBS-box baseline, Windows rows only
     build-parity)  printf 'strih-snv stream-snv strih-pp stream-pp' ;;   # issue 1426: one OBS genlock build across both venues; the cg OBS resolume boxes are out (owner 16.10.2026: minimal priority)
     *)
-      echo "obs-fleet: unknown facet '${facet}' (expected one of: audio-lag vb-matrix network-reach obs-liveness genlock-lock ndi-portmap obs-session burn-reconcile rig-restore ndi-sender win-baseline build-parity)" >&2
+      echo "obs-fleet: unknown facet '${facet}' (expected one of: audio-lag vb-matrix network-reach obs-liveness genlock-lock obs-session burn-reconcile rig-restore ndi-sender win-baseline build-parity)" >&2
       return 1
       ;;
   esac

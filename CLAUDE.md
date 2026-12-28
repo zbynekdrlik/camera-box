@@ -78,7 +78,7 @@ Rules:
 - Genlock buffer → genlock-per-second-grid.md, genlock-n1-pin-derived-depth.md, genlock-n2-grid-conveyor.md, genlock-conveyor-jitter-budget.md, genlock-fifo-relabel.md, genlock-fifo-limit-cycle-diagnosis.md, genlock-hold-collapse-diagnosis.md, genlock-wall-step.md, genlock-settle-wait.md, genlock-render-tick-pin.md, arrival-floor-decompose.md, multi-source-window.md
 - Genlock deploy, status, contract → genlock-fleet-deploy.md, genlock-lock-facet.md, genlock-lock-indicator.md, genlock-sender-contract.md, jitter-audit-parser.md, program-render-audit.md
 - Changing OBS or NDI sources → distroav-receiver-lifecycle.md, obs-ws-lockdown-writes.md
-- NDI names and discovery → ndi-discovery.md, ndi-name-recovery.md, ndi-portmap-watchdog.md
+- NDI names and discovery → ndi-discovery.md, ndi-name-recovery.md
 - Audio path → audio-clock-map.md, genlock-audio-pairing.md, genlock-audio-buffering-floor.md, program-audio-guard.md, program-audio-loss-path.md, audio-quality-measurement.md, asrc-bench-harness.md, asrc-residual-floor.md, vban-rate.md, vban-receiver-bench.md, obs-vban-pacing.md, obs-vban-receive.md
 - Sound against picture → av-sync-dock-linux.md, av-sync-dock-twin-harness-testing.md, qpsk-marker-demod.md, av-audio-silent-discriminator.md, av-step-upstream-detector.md, avsync-monitoring.md, measurement-eq.md, qr-align.md, phase-sync-calibrator-testing.md, lipsync-cross-check-fold.md, lipsync-drm-playback.md
 - E2E run and reports → recording-e2e-cleanup-composition.md, e2e-production-load.md, measurement-clip.md, recordings-retention.md, e2e-discord-report.md, e2e-failure-alert.md, youtube-leg-e2e-stage.md, youtube-leg-verdict.md, av-soak.md, av-restart-matrix.md

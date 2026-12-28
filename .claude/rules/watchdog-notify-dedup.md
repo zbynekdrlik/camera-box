@@ -79,7 +79,6 @@ production without, invisible without a page:
 | `network-reach-alert-watchdog.sh` | #1001 | strih/stream unreachable |
 | `obs-liveness-watchdog.sh` | #391 | broadcast-OBS render wedge |
 | `audio-lag-alert-watchdog.sh` | #1226 | OBS audio-timeline lag / band drift |
-| `ndi-portmap-alert-watchdog.sh` | #1181 | NDI sender port-map moved |
 | `imag-obs-alert-watchdog.sh` | #882 | imag OBS down / latency-drift / restart-storm |
 | `measurement-audio-alert-watchdog.sh` | #1310 | mbc measurement-audio chain digital-silent (TEST-gated) |
 | `obs-loss-alert-watchdog.py` | issue 1553 | JPEG XS / Dante / genlock packet loss on an OBS input of either venue, re-paged every 10 min while it lasts -- `page:obs-loss-<box>` (stable key, airuleset buckets it per 10 min) |

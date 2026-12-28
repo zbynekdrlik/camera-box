@@ -86,7 +86,7 @@ def test_sweep_covers_the_known_alert_watchdogs():
     names = {p.name for p in _iter_notify_scripts()}
     expected = {
         "obs-liveness-watchdog.sh", "network-reach-alert-watchdog.sh",
-        "ndi-portmap-alert-watchdog.sh", "splitter-port-alert-watchdog.sh",
+        "splitter-port-alert-watchdog.sh",
         "rig-status.py", "obs-burn-reconcile-watchdog.sh", "cam-disk-guard.sh",
     }
     missing = expected - names
@@ -151,7 +151,6 @@ _PRODUCTION_CRITICAL_TIME_BUCKETED = {
     "network-reach-alert-watchdog.sh",     # #1001 -- strih/stream unreachable
     "obs-liveness-watchdog.sh",            # #391  -- broadcast-OBS render wedge
     "audio-lag-alert-watchdog.sh",         # #1226 -- OBS audio-timeline lag / band drift
-    "ndi-portmap-alert-watchdog.sh",       # #1181 -- NDI sender port-map moved
     "imag-obs-alert-watchdog.sh",          # #882  -- imag OBS down / latency-drift / restart-storm
     "measurement-audio-alert-watchdog.sh", # #1310 -- mbc measurement-audio chain reads digital silence
 }

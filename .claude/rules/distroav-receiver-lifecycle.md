@@ -1,7 +1,5 @@
 ---
 paths:
-  - "scripts/ndi-portmap-audit.sh"
-  - "scripts/ndi-portmap-alert-watchdog.sh"
 ---
 
 # DistroAV NDI receiver-thread lifecycle — a `break` is a PERMANENT, reattach-proof death (#1080)

@@ -146,7 +146,7 @@ def test_the_snv_fleet_rows_carry_the_venue():
 
 
 FACETS = ["audio-lag", "vb-matrix", "network-reach", "obs-liveness",
-          "genlock-lock", "ndi-portmap", "obs-session", "burn-reconcile",
+          "genlock-lock", "obs-session", "burn-reconcile",
           "rig-restore", "ndi-sender", "win-baseline"]
 
 
@@ -253,10 +253,7 @@ def test_the_dantesync_python_twin_rows_carry_the_new_names():
 
 # --- the consumers that named the box -------------------------------------------------------------
 
-def test_the_ndi_portmap_baseline_names_strih_snv():
-    text = (SCRIPTS / "ndi-portmap-baseline.json").read_text()
-    assert "STRIH-LX" not in text and "strih-lx" not in text
-    assert "STRIH-SNV (2ME PGM)" in text
+
 
 
 def test_the_preview_source_default_is_strih_snv():

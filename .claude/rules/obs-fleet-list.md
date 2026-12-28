@@ -47,7 +47,6 @@ The full text of this rule is in `.claude/rules-reference/obs-fleet-list.md`, wh
   - 115: strih-snv keeps its own NAME
   - 118: Static-literal consumers naming the box were edited in the same change:
   - 123: Per-facet decision (by each facet's PREMISE — a platform-neutral read joins, a Windows-only one does not):
-  - 145: `obs_fleet_facet_members ndi-portmap` = `strih-snv`: `scripts/ndi-portmap-audit.sh` consumes the member NAME only and refuses any member…
   - 148: The per-box watchdogs that used to dial a literal `strih` now derive from the list too (issue 1317 part 2).
   - 160: rig-restore's UNREADABLE count is roster-relative and FAIL-CLOSED
   - 164: The obs-session watchdog is ENABLED and now pages resolume while home

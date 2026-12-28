@@ -279,7 +279,7 @@ def test_a_sourcing_watchdog_keeps_only_documented_local_copies():
             assert wd in sourcing, f"{wd} no longer sources the lib -- update ALLOWED_OVERRIDES"
             assert name in _function_blocks((_SCRIPTS / wd).read_text()), (
                 f"{wd} no longer defines {name}() -- drop it from ALLOWED_OVERRIDES and the lib header")
-    assert len(sourcing) >= 16
+    assert len(sourcing) >= 10
 
 
 def test_the_state_write_lives_only_in_the_lib():

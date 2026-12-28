@@ -260,10 +260,6 @@ fn fleet_strih_lx_facet_membership_by_premise_1317() {
             boxes(facet)
         );
     }
-    assert_eq!(
-        fleet_stdout("obs_fleet_facet_members ndi-portmap"),
-        "strih-snv"
-    );
     // vb-matrix is a WINDOWS VB-Audio Matrix process check (PipeWire replaced it on strih-snv).
     assert!(!boxes("vb-matrix").contains("strih-snv"));
 }
@@ -283,13 +279,12 @@ fn dantesync_clock_default_obs_nodes_name_the_production_strih_1317() {
     );
 }
 
-const ALL_FACETS: [&str; 11] = [
+const ALL_FACETS: [&str; 10] = [
     "audio-lag",
     "vb-matrix",
     "network-reach",
     "obs-liveness",
     "genlock-lock",
-    "ndi-portmap",
     "obs-session",
     "burn-reconcile",
     "rig-restore",
