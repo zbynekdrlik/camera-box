@@ -140,7 +140,7 @@ obs_box_baseline_gather_snippet() {
         return 1
     fi
     printf 'BOX=%q\nU=%q\nUNIT=%q\nSESSION=%q\nBG_EXCLUDE=%q\n' "$box" "$user" "$unit" "$session" "$bg_exclude"
-    declare -f obs_box_has_discrete_nvidia obs_box_crash_popup_units obs_box_dejitter_user_units \
+    declare -f obs_box_has_discrete_nvidia obs_box_crash_popup_units obs_box_dejitter_user_units obs_box_firmware_units \
         obs_box_brightness_helper_text obs_box_backlight_udev_rule obs_box_brightness_keybinds_xml \
         rig_timezone_read obs_box_amdgpu_ddx_package obs_box_pkg_status \
         obs_box_gpu_ready_wait_path obs_box_gpu_ready_dropin_path obs_box_gpu_ready_wait_text obs_box_gpu_ready_dropin_text \
@@ -231,6 +231,12 @@ echo "display_gpus=$(lspci -nn 2>/dev/null | grep -Eic '(vga compatible controll
 echo "igpu_unit=$(systemctl is-enabled "${BOX}-igpu-maxperf.service" 2>/dev/null | first)"
 echo "amdgpu_ddx=$(obs_box_pkg_status "$(obs_box_amdgpu_ddx_package)")"
 echo "oomd=$(systemctl is-enabled systemd-oomd.service 2>/dev/null | first)"
+_fw=""   # no unit read = empty, which FAILs
+while IFS= read -r _fu; do
+    [ -n "$_fw" ] || _fw=off
+    case "$(systemctl is-enabled "$_fu" 2>/dev/null | first)" in masked | not-found | "") ;; *) _fw=on ;; esac
+done < <(obs_box_firmware_units)
+echo "fwupd=${_fw}"
 echo "offhours=$(fexists "/etc/systemd/system/apt-daily-upgrade.timer.d/${BOX}-offhours.conf")"
 echo "process_priority=$(if grep -qx 'ProcessPriority=High' "${HOMEDIR}/.config/obs-studio/global.ini" 2>/dev/null; then echo 1; else echo 0; fi)"
 _um=0; _ut=0
@@ -446,9 +452,9 @@ obs_box_baseline_verdict() {
     # every obs_box_dejitter_user_units member masked for the desktop user
     local um
     um="$(_obs_box_f user_masked)"
-    ok=0; [ "$(_obs_box_f oomd)" = masked ] && [ "$(_obs_box_f offhours)" = 1 ] && [ "$(_obs_box_f process_priority)" = 1 ] \
+    ok=0; [ "$(_obs_box_f oomd)" = masked ] && [ "$(_obs_box_f fwupd)" = off ] && [ "$(_obs_box_f offhours)" = 1 ] && [ "$(_obs_box_f process_priority)" = 1 ] \
         && [[ "$um" =~ ^([1-9][0-9]*)/([0-9]+)$ ]] && [ "${BASH_REMATCH[1]}" = "${BASH_REMATCH[2]}" ] && ok=1
-    _obs_box_item dejitter "$ok" "systemd-oomd=$(_obs_box_f oomd) apt-daily off-hours=$(_obs_box_f offhours) ProcessPriority=High:$(_obs_box_f process_priority) user units masked=${um:-?}"
+    _obs_box_item dejitter "$ok" "systemd-oomd=$(_obs_box_f oomd) firmware check=$(_obs_box_f fwupd) apt-daily off-hours=$(_obs_box_f offhours) ProcessPriority=High:$(_obs_box_f process_priority) user units masked=${um:-?}"
     # crash -- every crash-popup unit quiet + systemd-coredump installed
     local line unit en act bad="" seen=0
     while IFS= read -r line; do

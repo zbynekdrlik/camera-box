@@ -64,8 +64,13 @@ obs_box_dejitter_user_units() {
     printf '%s\n' tracker-miner-fs-3.service tracker-miner-fs-control-3.service \
         tracker-writeback-3.service tracker-xdg-portal-3.service \
         evolution-source-registry.service evolution-calendar-factory.service \
-        evolution-addressbook-factory.service evolution-user-prompter.service evolution-alarm-notify.service
+        evolution-addressbook-factory.service evolution-user-prompter.service evolution-alarm-notify.service \
+        snap.firmware-updater.firmware-notifier.service snap.firmware-updater.firmware-notifier.timer
 }
+
+# obs_box_firmware_units -> Ubuntu's firmware check (issue 1441). fwupd opens every USB device, the USB network
+# card of a stream box among them: about 70 packets lost at a start, every three hours (stream-pp, 28.12.2026).
+obs_box_firmware_units() { printf '%s\n' fwupd.service fwupd-refresh.service fwupd-refresh.timer; }
 
 # u_systemctl ARGS... -- `systemctl --user ARGS` as the CALLER's DESKTOP_USER (obs_box_dejitter's local,
 # visible here by bash's dynamic scope) on that user's own bus. Best-effort (|| true), like every
@@ -229,6 +234,9 @@ obs_box_dejitter() {
 # spikes even with GB of RAM free — kernel OOM remains the real backstop.
 systemctl disable --now systemd-oomd.service systemd-oomd.socket >/dev/null 2>&1 || true
 systemctl mask systemd-oomd.service systemd-oomd.socket >/dev/null 2>&1 || true
+
+# shellcheck disable=SC2046  # word-split on purpose; best-effort like the lines above, verify grades it
+systemctl mask --now $(obs_box_firmware_units) >/dev/null 2>&1 || true
 
 # File indexer + groupware factories: no files worth indexing, no mail/calendar account, ever.
 local DESKTOP_UID
