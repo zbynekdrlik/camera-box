@@ -28,7 +28,7 @@ ExecStart=/usr/local/bin/autofocus --relay http://cam3-shading.lan:8771
 """
 
 
-def _release(tmp_path, served_bin=BIN, cameras="cam5", relays=None):
+def _release(tmp_path, served_bin=BIN, cameras="cam5", relays=None, mics=None):
     """A release v9.9.9 served from file://, and the pin that names it (sha256 of BIN / UNIT)."""
     d = tmp_path / "release/v9.9.9"
     d.mkdir(parents=True)
@@ -37,7 +37,8 @@ def _release(tmp_path, served_bin=BIN, cameras="cam5", relays=None):
     pin = tmp_path / "autofocus-release.pin"
     pin.write_text("AUTOFOCUS_RELEASE_TAG=v9.9.9\nAUTOFOCUS_LINUX_AMD64_SHA256=%s\nAUTOFOCUS_UNIT_SHA256=%s\n"
                    'AUTOFOCUS_CAMERAS="%s"\n' % (_sha(BIN), _sha(UNIT), cameras)
-                   + ('AUTOFOCUS_RELAYS="%s"\n' % relays if relays is not None else ""))
+                   + ('AUTOFOCUS_RELAYS="%s"\n' % relays if relays is not None else "")
+                   + ('AUTOFOCUS_MICROPHONES="%s"\n' % mics if mics else ""))
     return {"AUTOFOCUS_PIN_FILE": str(pin), "AUTOFOCUS_RELEASE_URL": "file://%s" % (tmp_path / "release")}
 
 
@@ -163,6 +164,55 @@ def test_the_verdict_grades_the_relay_of_the_camera(tmp_path, camera, sha, want)
     env = _release(tmp_path, cameras="cam3 cam5", relays="cam3=http://cam3-shading.lan:8771")
     r = _lib('autofocus_verdict "$1" "$2" "$3"', _block(RELAY=sha), REPO, camera, env=env)
     assert r.returncode == 0 and r.stdout.startswith(want), r.stdout + r.stderr
+
+
+# --- the open microphones from fohmixer's hub (issue 1725) ---------------------------------------------
+
+MIC_KEY, MIC_CONF = "etc/autofocus/fohmixer-key", "etc/systemd/system/autofocus.service.d/fohmixer.conf"
+MIC_ENV = {"AUTOFOCUS_FOHMIXER_KEY": "a-test-word", "AUTOFOCUS_FOHMIXER": "http://hub.example:1234"}
+
+
+def test_a_camera_that_hears_the_microphones_gets_the_key_and_the_dropin(tmp_path):
+    r, _box_, root = _setup(tmp_path, "cam5", {**_release(tmp_path, mics="cam5"), **MIC_ENV})
+    assert (root / MIC_KEY).read_text() == "a-test-word" and (root / MIC_KEY).stat().st_mode & 0o777 == 0o600
+    conf = (root / MIC_CONF).read_text()
+    assert "LoadCredential=fohmixer-key:/etc/autofocus/fohmixer-key\n" in conf
+    assert "Environment=AUTOFOCUS_FOHMIXER=http://hub.example:1234\n" in conf and "KEY=%d/fohmixer-key\n" in conf
+    assert "a-test-word" not in conf + r.stdout + r.stderr
+
+
+def test_an_install_without_the_values_keeps_what_the_camera_has(tmp_path):
+    box, root = _box(tmp_path), tmp_path / "root"
+    for f in (MIC_KEY, MIC_CONF):
+        (root / f).parent.mkdir(parents=True, exist_ok=True)
+        (root / f).write_text("kept")
+    assert _run(tmp_path, box, _stage(tmp_path)).returncode == 0
+    assert [(root / f).read_text() for f in (MIC_KEY, MIC_CONF)] == ["kept", "kept"]
+
+
+def test_the_live_program_writes_the_staged_key(tmp_path):
+    st = _stage(tmp_path)
+    r = _lib('autofocus_stage_mic "$1" cam5 "$2"', REPO, st, env={**_release(tmp_path, mics="cam5"), **MIC_ENV})
+    assert r.returncode == 0, r.stderr
+    r = _run(tmp_path, _box(tmp_path), st)
+    assert r.returncode == 0, r.stderr
+    assert (tmp_path / "root" / MIC_KEY).read_text() == "a-test-word" and (tmp_path / "root" / MIC_CONF).exists()
+
+
+@pytest.mark.parametrize("env", [{**MIC_ENV, "AUTOFOCUS_FOHMIXER": ""}, {**MIC_ENV, "AUTOFOCUS_FOHMIXER_KEY": ""},
+                                 {**MIC_ENV, "AUTOFOCUS_FOHMIXER_KEY": "two words"}])
+def test_half_of_the_values_is_refused_and_the_key_is_not_told(tmp_path, env):
+    r = _lib('autofocus_stage_mic "$1" cam5 "$2"', REPO, tmp_path, env={**_release(tmp_path, mics="cam5"), **env})
+    assert r.returncode == 1 and "issue 1725" in r.stderr and "a-test-word" not in r.stderr and "two words" not in r.stderr
+    assert not (tmp_path / "fohmixer-key").exists()
+
+
+@pytest.mark.parametrize("mic,camera,want", [("600:0", "cam5", "ok "), ("none", "cam5", "fail /etc/autofocus/fohmixer-key"),
+                                             ("644:0", "cam5", "fail /etc/autofocus"), ("none", "cam6", "ok ")])
+def test_the_verdict_grades_the_microphones(tmp_path, mic, camera, want):
+    env = _release(tmp_path, cameras="cam5 cam6", mics="cam5")
+    r = _lib('autofocus_verdict "$1" "$2" "$3"', _block(MIC=mic), REPO, camera, env=env)
+    assert r.stdout.startswith(want), r.stdout + r.stderr
 
 
 # --- the live program ----------------------------------------------------------------------------

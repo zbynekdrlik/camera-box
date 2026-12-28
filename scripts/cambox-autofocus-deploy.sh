@@ -8,6 +8,7 @@ set -euo pipefail
 # touched: a first install starts switched off, a later one keeps what the operator set.
 #   scripts/cambox-autofocus-deploy.sh --plan  --box camN   what --apply does; touches nothing
 #   scripts/cambox-autofocus-deploy.sh --apply --box camN   does it, under the rig lease of that venue's cams
+#   env AUTOFOCUS_FOHMIXER_KEY + AUTOFOCUS_FOHMIXER: fohmixer's hub for a camera in AUTOFOCUS_MICROPHONES (issue 1725)
 #   option: --ip ADDR (dial this address instead of the camera's venue address).
 # A held rig lease or a recording / streaming strih or stream refuses it: autofocus reads the frames of the
 # capture program and the 25 MB copy uses the camera's network link.
@@ -63,7 +64,7 @@ TAG="$(autofocus_pin_tag "$ROOT")" || exit 2
 wrc=0
 autofocus_wanted "$ROOT" "$CAMERA" || wrc=$?
 [ "$wrc" = 0 ] || { echo "ERROR: $CAMERA is not in AUTOFOCUS_CAMERAS of scripts/autofocus-release.pin -- nothing was touched" >&2; exit 2; }
-autofocus_fetch "$ROOT" "$LOCAL_TMP/stage" && autofocus_stage_relay "$ROOT" "$CAMERA" "$LOCAL_TMP/stage" || { echo "ERROR: autofocus $TAG could not be staged (above) -- nothing was touched" >&2; exit 2; }
+autofocus_fetch "$ROOT" "$LOCAL_TMP/stage" && autofocus_stage_relay "$ROOT" "$CAMERA" "$LOCAL_TMP/stage" && autofocus_stage_mic "$ROOT" "$CAMERA" "$LOCAL_TMP/stage" || { echo "ERROR: autofocus $TAG could not be staged (above) -- nothing was touched" >&2; exit 2; }
 
 if [ "$ACTION" = plan ]; then
   echo "== $CAMERA ($DIAL): nothing was touched =="

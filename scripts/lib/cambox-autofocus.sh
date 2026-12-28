@@ -27,6 +27,8 @@ AUTOFOCUS_RELEASE_REPO_URL="https://github.com/zbynekdrlik/autofocus/releases/do
 AUTOFOCUS_BIN_PATH="/usr/local/bin/autofocus"
 AUTOFOCUS_UNIT_PATH="/etc/systemd/system/autofocus.service"
 AUTOFOCUS_RELAY_DROPIN="/etc/systemd/system/autofocus.service.d/relay.conf"
+AUTOFOCUS_MIC_DROPIN="/etc/systemd/system/autofocus.service.d/fohmixer.conf"
+AUTOFOCUS_MIC_KEY="/etc/autofocus/fohmixer-key"
 AUTOFOCUS_PORT=8797
 
 # _autofocus_pin ROOT KEY REGEX -> the value of KEY in the pin (quotes stripped); rc 1 + a line when it does
@@ -79,6 +81,32 @@ autofocus_stage_relay() {
     [ -z "$text" ] || printf '%s\n' "$text" > "$3/relay.conf"
 }
 
+# autofocus_mic_wanted ROOT CAMERA -> rc 0 = this camera hears from fohmixer's hub which microphones are open
+# (AUTOFOCUS_MICROPHONES of the pin, issue 1725).
+autofocus_mic_wanted() {
+    local file="${AUTOFOCUS_PIN_FILE:-${1%/}/scripts/autofocus-release.pin}" list
+    list="$(sed -n 's/^AUTOFOCUS_MICROPHONES=//p' "$file" 2>/dev/null | head -n 1 | tr -d '"')"
+    case " $list " in *" ${2:-} "*) return 0 ;; esac
+    return 1
+}
+# autofocus_stage_mic ROOT CAMERA DIR -> DIR/fohmixer-key + DIR/fohmixer.conf from the environment
+# AUTOFOCUS_FOHMIXER_KEY (secret) + AUTOFOCUS_FOHMIXER (http://HOST:PORT, not in this public repository). Neither
+# given = nothing staged, the camera keeps what it has. rc 1 + a line that never holds the key.
+autofocus_stage_mic() {
+    autofocus_mic_wanted "$1" "$2" || return 0
+    local key="${AUTOFOCUS_FOHMIXER_KEY:-}" url="${AUTOFOCUS_FOHMIXER:-}"
+    [ -n "$key$url" ] || return 0
+    if ! [[ "$url" =~ ^http://[abcdefghijklmnopqrstuvwxyz0123456789.-]+:[0123456789]+$ ]] || ! [[ "$key" =~ ^[[:graph:]]+$ ]]; then
+        echo "autofocus: AUTOFOCUS_FOHMIXER must be http://HOST:PORT and AUTOFOCUS_FOHMIXER_KEY one word (issue 1725)" >&2
+        return 1
+    fi
+    (umask 077 && printf '%s' "$key" > "$3/fohmixer-key") || return 1
+    # shellcheck disable=SC2016  # %d is systemd's
+    printf '%s\n' "# camera-box issue 1725: which microphones are open, from fohmixer's hub" "[Service]" \
+        "LoadCredential=fohmixer-key:$AUTOFOCUS_MIC_KEY" "Environment=AUTOFOCUS_FOHMIXER=$url" \
+        "Environment=AUTOFOCUS_FOHMIXER_KEY=%d/fohmixer-key" > "$3/fohmixer.conf"
+}
+
 # autofocus_fetch ROOT DIR -> DIR/autofocus + DIR/autofocus.service, the pinned release's, sha256-checked.
 # rc 1 + a line on any failure; an unproved file never stays in DIR.
 autofocus_fetch() {
@@ -111,6 +139,11 @@ autofocus_install_files() {
     else
         rm -f "$fs$AUTOFOCUS_RELAY_DROPIN" || return 1
     fi
+    # the key before the drop-in: a unit whose LoadCredential file is missing does not start
+    if [ -e "$stage/fohmixer.conf" ]; then
+        install -D -m 0600 "$stage/fohmixer-key" "$fs$AUTOFOCUS_MIC_KEY" || return 1
+        install -D -m 0600 "$stage/fohmixer.conf" "$fs$AUTOFOCUS_MIC_DROPIN" || return 1
+    fi
     install -D -m 0755 "$stage/autofocus" "$fs$AUTOFOCUS_BIN_PATH.new" || return 1
     mv -f "$fs$AUTOFOCUS_BIN_PATH.new" "$fs$AUTOFOCUS_BIN_PATH"
 }
@@ -124,7 +157,7 @@ autofocus_setup() {
     [ "$rc" != 1 ] || { echo "  $camera carries no autofocus (scripts/autofocus-release.pin)"; return 0; }
     [ "$rc" = 0 ] || return 1
     tmp="$(mktemp -d)" || { echo "autofocus: mktemp failed" >&2; return 1; }
-    if ! autofocus_fetch "$root" "$tmp" || ! autofocus_stage_relay "$root" "$camera" "$tmp" || ! autofocus_install_files "$tmp" "${AUTOFOCUS_ROOT:-}"; then
+    if ! autofocus_fetch "$root" "$tmp" || ! autofocus_stage_relay "$root" "$camera" "$tmp" || ! autofocus_stage_mic "$root" "$camera" "$tmp" || ! autofocus_install_files "$tmp" "${AUTOFOCUS_ROOT:-}"; then
         rm -rf "$tmp"
         return 1
     fi
@@ -136,13 +169,13 @@ autofocus_setup() {
     echo "  Installed: $AUTOFOCUS_BIN_PATH + autofocus.service $(autofocus_pin_tag "$root") (enabled, switched off; starts at next boot)"
 }
 
-# autofocus_gather_snippet [WAIT_S] -> remote read-only text: SHA / UNITSHA / RELAY / ENABLED / ACTIVE, STATUS <the
+# autofocus_gather_snippet [WAIT_S] -> remote read-only text: SHA / UNITSHA / RELAY / MIC / ENABLED / ACTIVE, STATUS <the
 # /api/status body on one line>, STATE <the persistent place>. WAIT_S: wait that long for the API after a start.
 autofocus_gather_snippet() {
     local wait="${1:-0}" retry=""
     [[ "$wait" =~ ^[0123456789]+$ ]] || wait=0
     [ "$wait" -gt 0 ] && retry="--retry ${wait} --retry-delay 1 --retry-connrefused --retry-max-time ${wait} "
-    printf '%s' "s=\$(sha256sum $AUTOFOCUS_BIN_PATH 2>/dev/null | cut -d' ' -f1); echo \"SHA \${s:-none}\"; u=\$(sha256sum $AUTOFOCUS_UNIT_PATH 2>/dev/null | cut -d' ' -f1); echo \"UNITSHA \${u:-none}\"; r=\$(sha256sum $AUTOFOCUS_RELAY_DROPIN 2>/dev/null | cut -d' ' -f1); echo \"RELAY \${r:-none}\"; echo \"ENABLED \$(systemctl is-enabled autofocus 2>/dev/null || echo none)\"; echo \"ACTIVE \$(systemctl is-active autofocus 2>/dev/null || echo none)\"; j=\$(curl -fsS ${retry}--max-time 3 http://127.0.0.1:${AUTOFOCUS_PORT}/api/status 2>/dev/null | head -c 65536 | tr -d '\n'); echo \"STATUS \${j}\"; "
+    printf '%s' "s=\$(sha256sum $AUTOFOCUS_BIN_PATH 2>/dev/null | cut -d' ' -f1); echo \"SHA \${s:-none}\"; u=\$(sha256sum $AUTOFOCUS_UNIT_PATH 2>/dev/null | cut -d' ' -f1); echo \"UNITSHA \${u:-none}\"; r=\$(sha256sum $AUTOFOCUS_RELAY_DROPIN 2>/dev/null | cut -d' ' -f1); echo \"RELAY \${r:-none}\"; k=\$(stat -c %a:%u $AUTOFOCUS_MIC_KEY 2>/dev/null); [ -e $AUTOFOCUS_MIC_DROPIN ] || k=; echo \"MIC \${k:-none}\"; echo \"ENABLED \$(systemctl is-enabled autofocus 2>/dev/null || echo none)\"; echo \"ACTIVE \$(systemctl is-active autofocus 2>/dev/null || echo none)\"; j=\$(curl -fsS ${retry}--max-time 3 http://127.0.0.1:${AUTOFOCUS_PORT}/api/status 2>/dev/null | head -c 65536 | tr -d '\n'); echo \"STATUS \${j}\"; "
     cambox_state_gather_snippet autofocus
 }
 
@@ -173,6 +206,8 @@ autofocus_verdict() {
         echo "fail $AUTOFOCUS_UNIT_PATH is not the pinned $tag's (sha ${unit:0:12} != ${u:0:12})"
     elif [ "$(printf '%s\n' "$block" | sed -n 's/^RELAY //p' | head -n 1)" != "$relay" ]; then
         echo "fail $AUTOFOCUS_RELAY_DROPIN is not what the pin says for $camera (its relay, issue 1657)"
+    elif autofocus_mic_wanted "$root" "$camera" && [ "$(printf '%s\n' "$block" | sed -n 's/^MIC //p' | head -n 1)" != 600:0 ]; then
+        echo "fail $AUTOFOCUS_MIC_KEY (root, 0600) or $AUTOFOCUS_MIC_DROPIN is missing: run the deploy with the key and the address (issue 1725)"
     elif [ "$place" != ok ]; then
         echo "fail $place"
     elif [ "$enabled" != enabled ] || [ "$active" != active ]; then
@@ -193,8 +228,8 @@ autofocus_live_program() {
     local stage="${1:?stage required}"
     # shellcheck disable=SC2016  # remote text: expands on the camera
     printf 'set -euo pipefail\n_af_root="${AUTOFOCUS_ROOT:-}"\n_af_stage=%q\n' "$stage"
-    printf 'AUTOFOCUS_BIN_PATH=%q\nAUTOFOCUS_UNIT_PATH=%q\nAUTOFOCUS_RELAY_DROPIN=%q\n' \
-        "$AUTOFOCUS_BIN_PATH" "$AUTOFOCUS_UNIT_PATH" "$AUTOFOCUS_RELAY_DROPIN"
+    printf 'AUTOFOCUS_BIN_PATH=%q\nAUTOFOCUS_UNIT_PATH=%q\nAUTOFOCUS_RELAY_DROPIN=%q\nAUTOFOCUS_MIC_DROPIN=%q\nAUTOFOCUS_MIC_KEY=%q\n' \
+        "$AUTOFOCUS_BIN_PATH" "$AUTOFOCUS_UNIT_PATH" "$AUTOFOCUS_RELAY_DROPIN" "$AUTOFOCUS_MIC_DROPIN" "$AUTOFOCUS_MIC_KEY"
     cambox_state_defs
     declare -f autofocus_install_files ro_root_mount_mode
     # One function, so a program cut off in transfer runs nothing; no lost ssh ends it inside the window.
