@@ -155,7 +155,7 @@ def test_the_link_matches_mac_and_driver_and_names_the_nic():
     lines = r.stdout.splitlines()
     assert lines[0].startswith("# camera-box issue 1502")
     i = lines.index("[Match]")
-    assert lines[i + 1:i + 3] == ["MACAddress=" + MAC, "Driver=r8152"]
+    assert lines[i + 1:i + 3] == ["MACAddress=" + MAC, "Driver=r8152 cdc_ncm"]
     assert lines[lines.index("[Link]") + 1] == "Name=rig0"
 
 
