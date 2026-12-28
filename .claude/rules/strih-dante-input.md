@@ -97,7 +97,7 @@ Dante device `strih-snv-obs` (`strih-obs` until the SNV line of issue 1570) that
   `~/.camera-box/dante-input.state.toml` (beside the TOML; `deny_unknown_fields`, `name` / `rx` / `tx` required, rewritten
   whole by dlink on a controller change) names it in `resend_from`; an older dstack REFUSES a state file holding the key.
   - The fact `STRIH_DANTE_RESEND_FROM` (right after `STRIH_DANTE_RX_STAMP_MARGIN_MS`; `none` or Dante device names,
-    `none` without a program device): stream-snv `mbc-snv` (mbc-snv serves resends since 8.12.2026), every other box `none`.
+    `none` without a program device): stream-snv `smixer-snv` (the stream's sender since 26.12.2026), stream-pp `soundgrid-pp`, every other box `none`.
     The link costs stream-snv +10 ms of (b) (P 23.041666 ms); its A/V compensation is the mbc sync offset (123 -> 113),
     never the program pin (whole frames, issue 1482).
   - Step 13 (`strih_dante_input_state_install`, after the TOML, through `scripts/dante_state_resend.py`): no file + a link =
