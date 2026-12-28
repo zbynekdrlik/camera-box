@@ -259,3 +259,27 @@ def test_a_level_line_that_stopped_is_said_and_an_older_obs_without_levels_is_no
         "warn", ["Nevie sa, či má vysielaný program zvuk: jeho meranie nebeží"])
     old = every(10, lambda s: "[dante-input] dante-input status: rx_packets=1 rx_loss=0 underruns=0")
     assert broadcast(tmp_path / "b", -23.5, extra=old, **event) == ("ok", [])
+
+
+# --- a hole in the program's sound (the mixer pager's `mixed_late` arm; dcontroller raises it from here) -------------
+
+
+def mix_late(n):
+    return f"audio-telemetry #800 mix: frozen=1 mixed_late={n}"
+
+
+def test_a_hole_in_the_mix_is_said_for_five_minutes(tmp_path):
+    late = every(60, lambda sec: mix_late(0 if sec < 240 else 2))
+    assert said(strih(tmp_path, 250, late).document(T0 + 250)) == ("warn", ["Zvuk programu mal výpadok, počet: 2"])
+    assert said(strih(tmp_path, 600, late).document(T0 + 600)) == ("ok", [])
+
+
+def test_a_count_that_does_not_rise_is_no_hole(tmp_path):
+    assert said(strih(tmp_path, 400, every(60, lambda sec: mix_late(3))).document(T0 + 400)) == ("ok", [])
+
+
+def test_a_count_that_starts_again_from_zero_counts_only_its_own_holes(tmp_path):
+    late = every(60, lambda sec: mix_late(5 if sec < 240 else 0))
+    assert said(strih(tmp_path, 300, late).document(T0 + 300)) == ("ok", [])
+    late = every(60, lambda sec: mix_late(5 if sec < 240 else 1))
+    assert said(strih(tmp_path, 300, late).document(T0 + 300)) == ("warn", ["Zvuk programu mal výpadok, počet: 1"])
