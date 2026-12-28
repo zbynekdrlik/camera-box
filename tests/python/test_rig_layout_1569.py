@@ -814,7 +814,8 @@ def test_a_camera_a_third_strih_lists_is_refused(tree):
     text = (d / "strih-pp.env").read_text()
     for old, new in (("STRIH_HOSTNAME=strih-pp", "STRIH_HOSTNAME=strih-ke"), ("=STRIH-PP\n", "=STRIH-KE\n"),
                      ("STRIH_VENUE=pp", "STRIH_VENUE=ke"), ("strih-pp-obs=", "strih-ke-obs="),
-                     ("strih-pp-intercom=", "strih-ke-intercom=")):  # issue 1570: Dante names are unique
+                     ("strih-pp-intercom=", "strih-ke-intercom="),
+                     ("strih-pp-vswitcher=", "strih-ke-vswitcher=")):  # issue 1570: Dante names are unique
         text = text.replace(old, new)
     (d / "strih-ke.env").write_text(text)
     before = _snapshot(tree)

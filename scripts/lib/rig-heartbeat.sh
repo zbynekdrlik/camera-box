@@ -185,15 +185,25 @@ rig_heartbeat_stop() {
   rig_heartbeat_clear
 }
 
+# _rig_only_poprad RESOURCES -> rc 0 iff it names boxes and every one is Poprad's (issue 1441): the heartbeat is
+# written by the E2E and rig-mode.sh TEST, which drive SNV alone.
+_rig_only_poprad() {
+  local r some=1
+  for r in ${1//,/ }; do
+    case "$r" in pp | pp-* | *-pp) some=0 ;; *) return 1 ;; esac
+  done
+  return "$some"
+}
+
 # rig_held_reason [lease_stale_secs] [own_run_id] [resources] -> exit 0 and ONE line naming who drives the
-# rig right now, or exit 1 (nothing printed) when nobody does. Held = a FRESH heartbeat above
+# rig right now, or exit 1 (nothing printed) when nobody does. Held = a FRESH heartbeat above (not asked for Poprad's boxes alone)
 # (recording-e2e.sh / rig-mode.sh TEST) OR a LIVE rig lease holder other than own_run_id on one of
 # resources (atoms / groups, default the whole rig): rig_lease_atom_holder, never the top holder.json,
 # which is one of several holders (issue 1599). A lease that cannot be read counts as held. The ONE "is the rig driven right now" read: the burn-reconcile
 # watchdog defers on it, scripts/cambox-ro-units-apply.sh refuses a cambox root write on it before
 # every box (issue 1394).
 rig_held_reason() {
-  if rig_heartbeat_active; then
+  if ! _rig_only_poprad "${3:-}" && rig_heartbeat_active; then
     printf 'the issue-281 rig heartbeat at %s is fresh (an E2E or rig-mode TEST run)\n' "$(rig_heartbeat_path)"
     return 0
   fi

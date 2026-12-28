@@ -125,8 +125,7 @@ hand (25.9.2026). Adding a node is now ONE row; every consumer picks it up. Sinc
 - **The Poprad (PP) venue rows (issue 1412).** `strih-pp|obs:strih-pp|linux|ntp-master-pp|reach|-|`
   (the PP NTP master) and `stream-pp|obs:stream-pp|linux|video-pp|reach|-|`. Owner (11.10.2026): "a
   tiez tam nie je dantesync tam nie je updatnuty cize potrebujes zaradit tento pc do updatovania".
-  resolume-pp was a row too (`resolume-pp.remote.lan`, `video-pp`, `reach`) until 15.11.2026, when dsync took
-  it over (below). dev1 reaches the PP LAN (10.77.8.0/23) as 10.76.8.x through the
+  resolume-pp is a row too (`resolume-pp.remote.lan`, `video-pp`, `reach`; below). dev1 reaches the PP LAN (10.77.8.0/23) as 10.76.8.x through the
   companion-pp subnet router, so every PP row dials a NAME.
   - **GM per venue.** A venue role `video-<venue>` / `ntp-master-<venue>` (venue = lower-case ASCII
     letters + digits) locks to its venue's PTP grandmaster: `STRIH_DANTE_GM` of the ONE
@@ -172,9 +171,8 @@ hand (25.9.2026). Adding a node is now ONE row; every consumer picks it up. Sinc
   read, no clock watchdog (the watchdog's FIXED arm is empty by default now). The audio grandmaster
   `DANTESYNC_AUDIO_GM_HOST` and the `audio` role/template stay: alex-nb is an audio row, and an
   explicit override (`DSYNC_GRADED_NODES=""`) grades it against that GM again.
-- **resolume-pp is NOT a row (issue 1487, 15.11.2026).** dsync grades it and, since 15.11.2026, also
-  upgrades it over MCP; dsync is the only writer there. It joined `DSYNC_FLEET_HANDED_OVER` as
-  `resolume-pp.remote.lan`. Its obs-fleet row (issue 1426, the build-parity facet) and the genlock deploy are
+- **resolume-pp: camera-box installs dsync, dsync grades it (issue 1695, dstack's decision of 27.12.2026).** It is
+  a rig PC like resolume-snv, one writer per box. Between 15.11. and 27.12.2026 it was dsync's completely. Its obs-fleet row (issue 1426, the build-parity facet) and the genlock deploy are
   unrelated and unchanged.
 - **lv1 (10.77.7.100) is deliberately absent** (owner ROZHODNUTÉ 25.9.2026: an operational PC, on the
   network temporarily).
@@ -225,8 +223,8 @@ dsync completely: a node now goes from graded-by-dsync straight to handed over.
 
 | list (default) | what dsync does | camera-box |
 |---|---|---|
-| `DSYNC_GRADED_NODES` (`alex-nb`; resolume-pp until 15.11.2026), `dantesync_fleet_dsync_graded` | grades (dsync#179) | rolls + pins (dsync cannot log in there until airuleset#1311); NEVER grades: `dantesync_fleet_graded_here "<names>"` filters every clock-watchdog default roster (CAM / OBS / FIXED / REACH / LOCAL; an explicit `DANTE_CLOCK_*_NODES` override is kept byte for byte), so the handover clock item never sees them either; the drift check prints `verdict=SKIPPED (graded by dsync` and fetches nothing |
-| `DSYNC_FLEET_HANDED_OVER` (`iem-snv.lan companion-snv.lan resolume-pp.remote.lan 10.77.7.32 10.77.7.30`; mbc's static address since 10.12.2026), `dantesync_fleet_handed_over` | grades + upgrades | no row at all; the version gate's outside-fleet scan passes these hosts (+ their resolved IPs) as known, and an answering node whose PTR name matches one (same name or first label, case-insensitive, trailing dot ignored) prints `HANDED-OVER`, never `OUTSIDE-FLEET` / an ALARM |
+| `DSYNC_GRADED_NODES` (`alex-nb resolume-pp`), `dantesync_fleet_dsync_graded` | grades (dsync#179) | rolls + pins (dsync cannot log in there until airuleset#1311); NEVER grades: `dantesync_fleet_graded_here "<names>"` filters every clock-watchdog default roster (CAM / OBS / FIXED / REACH / LOCAL; an explicit `DANTE_CLOCK_*_NODES` override is kept byte for byte), so the handover clock item never sees them either; the drift check prints `verdict=SKIPPED (graded by dsync` and fetches nothing |
+| `DSYNC_FLEET_HANDED_OVER` (`iem-snv.lan companion-snv.lan 10.77.7.32 10.77.7.30`; mbc's static address since 10.12.2026), `dantesync_fleet_handed_over` | grades + upgrades | no row at all; the version gate's outside-fleet scan passes these hosts (+ their resolved IPs) as known, and an answering node whose PTR name matches one (same name or first label, case-insensitive, trailing dot ignored) prints `HANDED-OVER`, never `OUTSIDE-FLEET` / an ALARM |
 
 One grader per node: a node graded by both dsync and camera-box pages twice (the reason for the split).
 Moving a node to dsync is one word in one list; tests:

@@ -5,6 +5,7 @@ STRIH_DANTE_RECEIVE_BUFFER_MS=12.041666
 STRIH_DANTE_TX=none
 STRIH_DANTE_TX_TRACK=none
 STRIH_DANTE_RX_STAMP_MARGIN_MS=10
+STRIH_DANTE_RX_WORK_MARGIN_MS=none
 STRIH_DANTE_RESEND_FROM=none
 === device ===
 strih-snv-obs
@@ -78,6 +79,7 @@ OK|(program-dante) started: device_rate=96000 converts=true sample_rate=48000 if
 BAD|(program-dante) delivered_frames did not advance over the window (4800 -> 4800) -- no Dante audio reaches OBS (the FOH subscription, the leg filter, the clock)
 BAD|(program-dante) no 'dante-input start: latency split' line in <WORK>/obs.log (an obs release before v0.4.27, or the device did not start)
 BAD|(program-dante) no 'dante-input start: every RX chunk is stamped' line in <WORK>/obs.log: OBS started without the 10.000 ms margin (an obs release before v0.4.61, or the TOML lacked it) -- restart OBS
+OK|(program-dante) rx work margin: none (obs's 15 ms, as the facts declare)
 NOTE|(program-dante) tx: the status line carries no tx_track (an obs release before v0.4.27)
 NOTE|(program-dante) network latency (report-only): no network_latency_p99_us field in <WORK>/obs.log
 OK|(program-dante) resend links: off, as the facts declare
@@ -92,6 +94,7 @@ OK|(program-dante) started: device_rate=96000 converts=true sample_rate=48000 if
 BAD|(program-dante) delivered_frames did not advance over the window (4800 -> 4800) -- no Dante audio reaches OBS (the FOH subscription, the leg filter, the clock)
 BAD|(program-dante) no 'dante-input start: latency split' line in <WORK>/obs.log (an obs release before v0.4.27, or the device did not start)
 BAD|(program-dante) no 'dante-input start: every RX chunk is stamped' line in <WORK>/obs.log: OBS started without the 10.000 ms margin (an obs release before v0.4.61, or the TOML lacked it) -- restart OBS
+OK|(program-dante) rx work margin: none (obs's 15 ms, as the facts declare)
 NOTE|(program-dante) tx: the status line carries no tx_track (an obs release before v0.4.27)
 NOTE|(program-dante) network latency (report-only): no network_latency_p99_us field in <WORK>/obs.log
 OK|(program-dante) resend links: off, as the facts declare
@@ -106,6 +109,7 @@ OK|(program-dante) started: device_rate=96000 converts=true sample_rate=48000 if
 BAD|(program-dante) delivered_frames did not advance over the window (4800 -> 4800) -- no Dante audio reaches OBS (the FOH subscription, the leg filter, the clock)
 BAD|(program-dante) no 'dante-input start: latency split' line in <WORK>/obs.log (an obs release before v0.4.27, or the device did not start)
 BAD|(program-dante) no 'dante-input start: every RX chunk is stamped' line in <WORK>/obs.log: OBS started without the 10.000 ms margin (an obs release before v0.4.61, or the TOML lacked it) -- restart OBS
+OK|(program-dante) rx work margin: none (obs's 15 ms, as the facts declare)
 NOTE|(program-dante) tx: the status line carries no tx_track (an obs release before v0.4.27)
 NOTE|(program-dante) network latency (report-only): no network_latency_p99_us field in <WORK>/obs.log
 OK|(program-dante) resend links: off, as the facts declare

@@ -81,7 +81,7 @@ def test_the_fleet_carries_every_dantesync_node_including_the_audio_vlan(tmp_pat
                      "stream-snv", "resolume-snv",
                      "mediabox-besiedka-snv",  # issue 1598: the display media box
                      "mediabox-moderatori-snv",  # issue 1620: a media box on the audio VLAN
-                     "strih-pp", "stream-pp", "alex-nb"]  # issue 1487: resolume-pp, mbc, fohabl are dsync's
+                     "strih-pp", "stream-pp", "resolume-pp", "alex-nb"]  # issue 1487: mbc, fohabl are dsync's
     rows = {ln.split("|")[0]: ln for ln in r.stdout.split()}
     # issue 1487 (15.11.2026): the audio-VLAN PCs mbc + fohabl are dsync's completely -- no rows, and no
     # row names its own ssh credential any more (fohabl's DANTESYNC_FOHABL_SSH_PASS went with it).
@@ -188,7 +188,8 @@ def test_version_gate_arms(tmp_path):
         "mediabox-besiedka-snv=op@10.77.9.27", "mediabox-moderatori-snv=op@10.77.7.28",
         "strih-pp=op@strih-pp.remote.lan", "stream-pp=op@stream-pp.remote.lan"]
     # issue 1462: stream-snv is a Linux box since 22.10.2026
-    assert out["W"].split() == ["resolume-snv=op@resolume.lan", "alex-nb=alexnb@10.77.7.109"]
+    assert out["W"].split() == ["resolume-snv=op@resolume.lan", "resolume-pp=op@resolume-pp.remote.lan",
+                                "alex-nb=alexnb@10.77.7.109"]
     assert out["D"] == "dev1"
 
 

@@ -28,7 +28,6 @@ scripts/bundle_state_watch.py
 scripts/bundle_state_windows.py
 scripts/cambox-intercom-release.pin
 scripts/camera-set.sh
-scripts/capture-obs-release.pin
 scripts/capture-release.pin
 scripts/clock-offset-guard.sh
 scripts/dante_state_resend.py

@@ -76,7 +76,7 @@ def test_the_four_terms_are_required_facts_at_the_end_of_the_key_list():
     r = _bash("strih_box_fact_keys")
     assert r.returncode == 0, r.stderr
     # issue 1425 appended the RX hand-off margin after them, issue 1502 the rig-NIC rename, issue 1425 the housekeeping CPUs
-    assert r.stdout.split()[-21:] == list(TERMS) + ["STRIH_DANTE_RX_STAMP_MARGIN_MS", "STRIH_DANTE_RESEND_FROM", "STRIH_NIC_RENAME", "STRIH_HOUSEKEEPING_CPUS", "STRIH_DANTE_GM_ADDR",
+    assert r.stdout.split()[-22:] == list(TERMS) + ["STRIH_DANTE_RX_STAMP_MARGIN_MS", "STRIH_DANTE_RX_WORK_MARGIN_MS", "STRIH_DANTE_RESEND_FROM", "STRIH_NIC_RENAME", "STRIH_HOUSEKEEPING_CPUS", "STRIH_DANTE_GM_ADDR",
                                                   "STRIH_EGRESS_PACING_RATE", "STRIH_PROGRAM_AUDIO_SYNC_MS",
                                                   "STRIH_RECORDINGS_KEEP", "STRIH_RECORDINGS_KEEP_TIMER",
                                                   "STRIH_JXS_PROGRAM_RESEND", "STRIH_JXS_CAMERA_RESEND",
@@ -276,7 +276,8 @@ TOML_STRIH = 'name = "strih-snv-obs"\nnetwork_latency_ms = 1.0\nreceive_buffer_m
 
 # issue 1553 moved stream-snv to P 23.041666 ms + a resend link (tests/python/test_dante_resend_1553.py); the TX /
 # latency rows here replay its pre-1553 shape (P 13.041666 ms, no link), the live v0.4.27 log lines above
-STREAM_SNV_PRE_1553 = {"STRIH_DANTE_RECEIVE_BUFFER_MS": "12.041666", "STRIH_DANTE_RESEND_FROM": "none"}
+STREAM_SNV_PRE_1553 = {"STRIH_DANTE_RECEIVE_BUFFER_MS": "12.041666", "STRIH_DANTE_RESEND_FROM": "none",
+                       "STRIH_DANTE_RX_WORK_MARGIN_MS": "none"}   # issue 1708: obs v1.1.0
 
 
 def _grade(tmp_path, box, log_lines, nxt, toml):

@@ -467,6 +467,7 @@ STREAM_SNV_PRE_1495 = {
     "STRIH_DANTE_NETWORK_LATENCY_MS": "none", "STRIH_DANTE_RECEIVE_BUFFER_MS": "none",
     "STRIH_DANTE_TX": "none", "STRIH_DANTE_TX_TRACK": "none",
     "STRIH_DANTE_RESEND_FROM": "none",   # issue 1553: no program device = no resend link
+    "STRIH_DANTE_RX_WORK_MARGIN_MS": "none",   # issue 1708: and no margin of its blocks
 }
 # issue 1502 moved stream-snv's rig NIC to a USB 2.5 GbE adapter renamed rig0; the issue-1439 / 1495 tests
 # replay the boxes BEFORE that move, on the onboard r8169 rig NIC enp56s0.
@@ -482,6 +483,7 @@ PP_PRE_1536_COMMON = {
     "STRIH_PROGRAM_VBAN_LEG": "none", "STRIH_PROGRAM_VBAN_LEG_ADDR": "none", "STRIH_PROGRAM_VBAN_SENDER": "none",
     "STRIH_DANTE_DEVICES": "none", "STRIH_DANTE_GM": "10.77.8.110",
     "STRIH_DANTE_NETWORK_LATENCY_MS": "none", "STRIH_DANTE_RECEIVE_BUFFER_MS": "none",
+    "STRIH_DANTE_RX_WORK_MARGIN_MS": "none",   # issue 1708
     "STRIH_DANTE_RX_STAMP_MARGIN_MS": "none",   # issue 1553: a VBAN rollback sets every Dante term none
     "STRIH_DANTE_RESEND_FROM": "none",   # issue 1553 (18.12.2026): and no resend link (the PP boxes ask dsg now)
 }

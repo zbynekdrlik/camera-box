@@ -803,8 +803,9 @@ def test_cli_apply_refuses_while_a_live_rig_lease_is_held(tmp_path):
 
 
 def test_cli_apply_refuses_while_the_issue_281_rig_heartbeat_is_fresh(tmp_path):
+    # cam2 stands at SNV, which the heartbeat is about (issue 1441); cam1 stands at Poprad
     (tmp_path / "rig-active").write_text("%d\trecording-e2e\t4242\n" % int(time.time()))
-    r, sshdir = _cli(tmp_path, "--apply", "--box", "cam1")
+    r, sshdir = _cli(tmp_path, "--apply", "--box", "cam2")
     assert r.returncode == 1, r.stdout + r.stderr
     assert os.listdir(sshdir) == [], "no box touched"
     assert "heartbeat" in r.stderr, r.stderr

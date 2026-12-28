@@ -109,9 +109,9 @@ fi
 #                locked to the audio grandmaster. A notebook comes and goes, so `reach`: read only
 #                while its ssh answers, never a page while it is away. Login alexnb with the fleet
 #                default password. Owner (23.10.2026): "zaradil ho medzi udrziavanu flotilu dantesyncov".
-#   resolume-pp -- issue 1487: no longer a row (since 15.11.2026). dsync grades AND upgrades it
-#                itself (over MCP); DSYNC_FLEET_HANDED_OVER below keeps the outside-fleet scan from
-#                flagging it. Its obs-fleet row (issue 1426, build-parity facet) is unrelated and stays.
+#   resolume-pp -- a rig PC like resolume-snv, so camera-box installs dsync there (issue 1695, dstack's
+#                decision of 27.12.2026; from 15.11. until then dsync did, issue 1487). dsync grades it
+#                (DSYNC_GRADED_NODES). It travels, so `reach`.
 # The /24 nets dev1 scans for a dantesync node OUTSIDE this table (scripts/dantesync_fleet_scan.py,
 # dantesync-version-gate.sh --fleet; owner 13.10.2026: the IEM PC sat outside it unseen). dev1's view:
 # the SNV rig LAN + the audio VLAN, the PP LAN as 10.76.x through companion-pp.
@@ -125,6 +125,7 @@ mediabox-besiedka-snv|10.77.9.27|linux|video|reach|-|
 mediabox-moderatori-snv|10.77.7.28|linux|audio|reach|-|
 strih-pp|obs:strih-pp|linux|ntp-master-pp|reach|-|
 stream-pp|obs:stream-pp|linux|video-pp|reach|-|
+resolume-pp|obs:resolume-pp|windows|video-pp|reach|-|
 alex-nb|10.77.7.109|windows|audio|reach|alexnb|}"
 
 # issue 1487: the nodes dsync GRADES itself (dsync#179: a dev1 user timer reads their :8898 every 60 s
@@ -132,16 +133,15 @@ alex-nb|10.77.7.109|windows|audio|reach|alexnb|}"
 # version gate still read them) until dsync can log in there (airuleset#1311), but drops them from every
 # GRADING roster here -- the clock watchdog's defaults (and through it the handover clock item) and the
 # config drift check -- so one node never has two graders paging on it.
-DSYNC_GRADED_NODES="${DSYNC_GRADED_NODES-alex-nb}"
+DSYNC_GRADED_NODES="${DSYNC_GRADED_NODES-alex-nb resolume-pp}"
 
 # issue 1487: hosts that run dsync but are dsync's own (graded + upgraded by it, no row here). The
 # version gate's outside-fleet scan names them as handed over, never as an OUTSIDE-FLEET alarm.
-# resolume-pp joined on 15.11.2026 (dsync upgrades it over MCP; dsync is the only writer there), and
-# mbc + fohabl (10.77.7.30) the same day, by the address their rows dialled (mbc's entry below is its Dante
+# mbc + fohabl (10.77.7.30) joined on 15.11.2026, by the address their rows dialled (mbc's entry below is its Dante
 # address fact, issue 1584: its static address since 10.12.2026).
 # (The former DSYNC_SELF_UPGRADED_NODES middle state -- dsync upgrades, camera-box grades -- is gone:
 # its last nodes, mbc and fohabl, went to dsync completely.)
-DSYNC_FLEET_HANDED_OVER="${DSYNC_FLEET_HANDED_OVER-iem-snv.lan companion-snv.lan resolume-pp.remote.lan 10.77.7.32 10.77.7.30}"
+DSYNC_FLEET_HANDED_OVER="${DSYNC_FLEET_HANDED_OVER-iem-snv.lan companion-snv.lan 10.77.7.32 10.77.7.30}"
 
 # The audio-VLAN PTP grandmaster: an Audinate device, locked to the same clock as the video
 # grandmaster video-clock.lan (#1367 comment 5832526338). The leader is stage-rack-snv, always on, since

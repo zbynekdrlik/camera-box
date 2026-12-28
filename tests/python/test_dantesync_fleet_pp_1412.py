@@ -4,8 +4,8 @@ Owner (verbatim, 11.10.2026): "a tiez tam nie je dantesync tam nie je updatnuty 
 zaradit tento pc do updatovania". resolume-pp ran dantesync 1.16.0 but no consumer knew it existed,
 and neither did strih-pp (the PP NTP master) or stream-pp. They are now rows of
 scripts/lib/dantesync-fleet.sh, so the version gate, the fleet upgrader, the clock watchdog and the
-config drift check cover them. Issue 1487 (15.11.2026): resolume-pp left the table again -- dsync
-grades and upgrades it itself (DSYNC_FLEET_HANDED_OVER).
+config drift check cover them. resolume-pp was dsync's from
+15.11. (issue 1487) to 27.12.2026 (issue 1695); dsync still grades it (DSYNC_GRADED_NODES).
 
 Two rules this file pins:
   * GM per venue: a PP node locks to the PP PTP grandmaster (10.77.8.110), never video-clock.lan
@@ -96,7 +96,8 @@ def test_the_pp_boxes_are_fleet_rows(tmp_path):
     # companion-pp subnet router).
     assert rows["strih-pp"] == "strih-pp|strih-pp.remote.lan|linux|ntp-master-pp|reach|-|"
     assert rows["stream-pp"] == "stream-pp|stream-pp.remote.lan|linux|video-pp|reach|-|"
-    assert "resolume-pp" not in rows  # issue 1487: dsync grades and upgrades it itself
+    # issue 1695: camera-box installs dsync there again (dstack, 27.12.2026), dsync still grades it
+    assert rows["resolume-pp"] == "resolume-pp|resolume-pp.remote.lan|windows|video-pp|reach|-|"
 
 
 def test_the_pp_rows_reach_the_python_twin_byte_identically(tmp_path, monkeypatch):
@@ -106,6 +107,7 @@ def test_the_pp_rows_reach_the_python_twin_byte_identically(tmp_path, monkeypatc
     assert [x for x in df.rows() if x.split("|")[0].endswith("-pp")] == [
         "strih-pp|strih-pp.remote.lan|linux|ntp-master-pp|reach|-|",
         "stream-pp|stream-pp.remote.lan|linux|video-pp|reach|-|",
+        "resolume-pp|resolume-pp.remote.lan|windows|video-pp|reach|-|",
     ]
 
 
@@ -247,7 +249,8 @@ def test_present_drops_an_unreachable_pp_node_from_every_arm(tmp_path):
     assert "stream-pp=op@stream-pp.remote.lan" in out["L"].split()
     assert "strih-pp=op@strih-pp.remote.lan" not in out["L"].split()
     assert out["AL"].split()[-2:] == ["strih-pp=op@strih-pp.remote.lan", "stream-pp=op@stream-pp.remote.lan"]
-    assert "resolume-pp" not in out["AW"]  # issue 1487: no row, dsync's own
+    assert "resolume-pp" not in out["W"]
+    assert "resolume-pp=op@resolume-pp.remote.lan" in out["AW"].split()  # issue 1695
     # issue 1468: a switched-off alex-nb notebook drops out the same way, never dialled
     assert "alex-nb" not in out["W"]
     assert "alex-nb=alexnb@10.77.7.109" in out["AW"].split()
@@ -261,7 +264,7 @@ def test_the_pp_nodes_are_never_fixed_or_obsfleet_nodes(tmp_path):
     assert out["F"] == ""  # issue 1487: iem-snv + companion-snv, and since 15.11.2026 mbc + fohabl, are dsync's
     assert out["O"] == "strih-snv stream-snv resolume-snv"
     # issue 1413: the Poprad camboxes are `reach` rows too (test_dantesync_fleet_pp_cams_1413.py)
-    assert out["R"] == "cam1 cam4 cam6 cam7 mediabox-besiedka-snv mediabox-moderatori-snv strih-pp stream-pp alex-nb"  # issue 1487: no resolume-pp
+    assert out["R"] == "cam1 cam4 cam6 cam7 mediabox-besiedka-snv mediabox-moderatori-snv strih-pp stream-pp resolume-pp alex-nb"  # issue 1695
     assert out["M"] == "strih-snv strih-pp"
 
 
@@ -307,15 +310,15 @@ def _gate(tmp_path, versions, home):
 def test_version_gate_fleet_reads_the_pp_boxes_while_they_are_reachable(tmp_path):
     r = _gate(tmp_path, {h: _PIN for h in _HOSTS}, PP_HOME)
     assert r.returncode == 0, r.stdout + r.stderr
-    for name in ("strih-pp", "stream-pp"):
+    for name in ("strih-pp", "stream-pp", "resolume-pp"):
         assert f"  {name} " in r.stdout, (name, r.stdout)
-    # issue 1413: 3 SNV cameras + dev1 + 5 SNV boxes + the 2 PP boxes; the PP cameras are away here
-    # (PP_HOME names only the PP boxes). issue 1487: iem-snv, companion-snv, resolume-pp, mbc and
-    # fohabl are dsync's.
-    assert "GATE PASS — 9 box(es)" in r.stdout
+    # issue 1413: 3 SNV cameras + dev1 + 5 SNV boxes + the 3 PP boxes (issue 1695); the PP cameras are
+    # away here (PP_HOME names only the PP boxes). issue 1487: iem-snv, companion-snv, mbc and fohabl
+    # are dsync's.
+    assert "GATE PASS — 10 box(es)" in r.stdout
     dials = (tmp_path / "dials.log").read_text().split()
     assert {"newlevel@strih-pp.remote.lan", "newlevel@stream-pp.remote.lan"} <= set(dials)
-    assert "newlevel@resolume-pp.remote.lan" not in dials
+    assert "newlevel@resolume-pp.remote.lan" in dials
 
 
 def test_version_gate_fleet_a_stale_pp_box_drifts(tmp_path):
@@ -331,9 +334,8 @@ def test_version_gate_fleet_skips_unreachable_pp_boxes_and_still_passes(tmp_path
     r = _gate(tmp_path, {h: _PIN for h in _HOSTS}, "strih-snv stream-snv resolume-snv")
     assert r.returncode == 0, r.stdout + r.stderr
     assert "GATE PASS — 7 box(es)" in r.stdout  # issue 1487: iem-snv, companion-snv, mbc, fohabl left the table
-    for name in ("strih-pp", "stream-pp"):
+    for name in ("strih-pp", "stream-pp", "resolume-pp"):
         assert f"  {name} SKIPPED (unreachable" in r.stdout, r.stdout
-    assert "resolume-pp" not in r.stdout, r.stdout  # issue 1487: no row, dsync's own
     assert "-pp.lan" not in (tmp_path / "dials.log").read_text()
 
 
@@ -383,7 +385,7 @@ def test_upgrade_fleet_dry_run_lists_the_reachable_pp_boxes(tmp_path):
     assert r.returncode == 0, r.stdout + r.stderr
     assert "stream-pp    linux    1.8.10     -> NEWER" in r.stdout, r.stdout
     assert f"strih-pp     linux    {_PIN:<10} -> SAME" in r.stdout, r.stdout
-    assert "resolume-pp" not in r.stdout, r.stdout  # issue 1487: dsync upgrades it itself
+    assert "resolume-pp" in r.stdout, r.stdout  # issue 1695: this upgrader installs it
 
 
 def _status(gm, now):
@@ -416,7 +418,7 @@ def test_watchdog_reach_roster_default_is_the_pp_fleet():
     script = f'set -uo pipefail\n. "{_WATCHDOG}"\nprintf "%s" "$DANTE_CLOCK_REACH_NODES"\n'
     r = subprocess.run(["bash", "-c", script], capture_output=True, text=True, env=_env())
     assert r.returncode == 0, r.stderr
-    # issue 1413: + the PP camboxes; issue 1487: alex-nb is graded by dsync, resolume-pp is no row
+    # issue 1413: + the PP camboxes; issue 1487: alex-nb is graded by dsync, resolume-pp too (issue 1695)
     assert r.stdout == "cam1 cam4 cam6 cam7 mediabox-besiedka-snv mediabox-moderatori-snv strih-pp stream-pp"
 
 
@@ -432,14 +434,14 @@ def test_watchdog_grades_the_pp_nodes_against_the_pp_grandmaster(tmp_path):
 
 @pytest.mark.separate_layout
 def test_watchdog_grades_alex_nb_again_once_dsync_no_longer_does(tmp_path):
-    """issue 1487: an empty DSYNC_GRADED_NODES puts the dsync-graded rows back on the reach roster;
-    resolume-pp is no row at all since 15.11.2026, so it never comes back."""
+    """issue 1487: an empty DSYNC_GRADED_NODES puts the dsync-graded rows back on the reach roster."""
     audio_gm = "10.77.7.104"
-    err = _watchdog(tmp_path, {"strih-pp.remote.lan": PP_GM_IP, "stream-pp.remote.lan": PP_GM_IP, "10.77.7.109": audio_gm},
+    err = _watchdog(tmp_path, {"strih-pp.remote.lan": PP_GM_IP, "stream-pp.remote.lan": PP_GM_IP,
+                               "resolume-pp.remote.lan": PP_GM_IP, "10.77.7.109": audio_gm},
                     PP_HOME + " alex-nb", DSYNC_GRADED_NODES="", DANTESYNC_AUDIO_GM_HOST=audio_gm)
-    assert "reach='cam1 cam4 cam6 cam7 mediabox-besiedka-snv mediabox-moderatori-snv strih-pp stream-pp alex-nb'" in err, err
+    assert "reach='cam1 cam4 cam6 cam7 mediabox-besiedka-snv mediabox-moderatori-snv strih-pp stream-pp resolume-pp alex-nb'" in err, err
     assert "alex-nb (10.77.7.109): reachable=1 verdict=OK" in err, err
-    assert "resolume-pp" not in err, err
+    assert "resolume-pp (resolume-pp.remote.lan): reachable=1 verdict=OK" in err, err
 
 
 def test_watchdog_pages_a_pp_node_locked_to_a_foreign_grandmaster_with_the_pp_remedy(tmp_path):
@@ -454,7 +456,7 @@ def test_watchdog_skips_an_unreachable_pp_node_without_a_fetch(tmp_path):
     assert "strih-pp (strih-pp.remote.lan): reachable=1 verdict=OK" in err, err
     assert "stream-pp away (unreachable" in err, err
     assert "stream-pp (stream-pp.remote.lan): " not in err
-    assert "resolume-pp" not in err, err  # issue 1487: dsync's own, not even a reach probe here
+    assert "resolume-pp" not in err, err  # issue 1487: dsync grades it, not even a reach probe here
     fetched = (tmp_path / "fetched.log").read_text().split()
     assert fetched == ["strih-pp.remote.lan"]
     assert "WOULD alert" not in err
@@ -472,7 +474,7 @@ def test_drift_check_skips_an_unreachable_pp_node(tmp_path):
                        env=_env(DANTESYNC_CONFIG_DRIFT_FETCH_CMD=str(stub), OBS_FLEET_HOME="strih-pp",
                                 DANTESYNC_FLEET_CRED_FILE=str(tmp_path / "none.env")))
     assert "node=stream-pp role=video-pp verdict=SKIPPED (unreachable" in r.stdout, r.stdout + r.stderr
-    # issue 1487: resolume-pp is dsync's (no row), so the drift check never names or reads it
-    assert "node=resolume-pp" not in r.stdout, r.stdout + r.stderr
+    # issue 1695: resolume-pp is graded by dsync, so the drift check reads nothing from it
+    assert re.search(r"node=resolume-pp .*verdict=SKIPPED \(graded by dsync", r.stdout), r.stdout + r.stderr
     # strih-pp is reachable and its config is graded against the PP template (an SNV config drifts)
     assert "node=strih-pp role=ntp-master-pp verdict=DRIFT" in r.stdout, r.stdout + r.stderr

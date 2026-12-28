@@ -171,6 +171,8 @@ const FACT_KEYS: &[&str] = &[
     "STRIH_DANTE_TX_TRACK",
     // issue 1425 (obs#96): the program device's RX hand-off margin.
     "STRIH_DANTE_RX_STAMP_MARGIN_MS",
+    // issue 1708 (obs#210): how late OBS may still take a received block.
+    "STRIH_DANTE_RX_WORK_MARGIN_MS",
     // issue 1553 (dstack#524): the Dante devices the program device asks again (none | names).
     "STRIH_DANTE_RESEND_FROM",
     // issue 1502: the rig NIC's stable short name (`<mac>=<name>` | none).

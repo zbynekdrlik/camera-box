@@ -151,7 +151,8 @@ DEFAULT_FLEET_FILE="$HERE/../rig-fleet.txt"
 # on the NIC of its grandmaster's subnet (dsync#239); the rig version of dstack#633.
 # 2026-12-22: v1.35.29 -- a node keeps PTP beside a second follower on its NIC, no first lock on a wrong rate (dsync#235),
 # dsync in dleg.slice (dsync#241); dstack's decision after 20 min with two followers on mediabox-besiedka-snv.
-DANTESYNC_VERSION_PIN="${DANTESYNC_VERSION_PIN:-1.35.29}"
+# 2026-12-28: v2.0.1 -- holds the lock while the rate of a new grandmaster still moves (dsync#252; issue 1695).
+DANTESYNC_VERSION_PIN="${DANTESYNC_VERSION_PIN:-2.0.1}"
 
 # --- PURE functions (no network, no SSH — unit-tested by sourcing this file) ------------------
 

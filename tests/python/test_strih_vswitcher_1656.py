@@ -228,12 +228,23 @@ def test_a_screen_setting_that_does_not_parse_stops_before_anything_is_written(b
     assert box.tree() == before
 
 
+def test_poprad_gets_it_with_its_own_cameras_and_dante_slot(box):
+    """issue 1711: strih-pp from the same setup, only the facts differ (the slot is dstack issue 708's)."""
+    r = box.run('strih_box_load strih-pp >/dev/null; export STRIH_DANTE_INPUT_IFACE=enp5s0f1.70\n'
+                'strih_vswitcher_engine_env /h; strih_vswitcher_media_env /h; strih_vswitcher_tray_env')
+    assert r.returncode == 0, r.stderr
+    for want in ("--box strih-pp --camera cam1=0.0.0.0:7001 --camera cam4=0.0.0.0:7004 --camera cam6=0.0.0.0:7006 "
+                 "--camera cam7=0.0.0.0:7007 --program ", "--dante strih-pp-vswitcher --dante-interface enp5s0f1.70 --dante-slot 3 ",
+                 '--dante-left "STREAM L" --dante-right "STREAM R"', "--url https://vswitcherpp.newlevel.media\n"):
+        assert want in r.stdout, want
+
+
 def test_a_box_without_the_fact_gets_nothing(box):
     before = box.tree()
-    r = box.install(box="strih-pp")
+    r = box.install(box="stream-pp")
     assert r.returncode == 0 and "no vswitcher on this box" in r.stdout
     assert box.tree() == before
-    assert list(box.rows(box="strih-pp").values()) == ["NOTE"]
+    assert list(box.rows(box="stream-pp").values()) == ["NOTE"]
 
 
 def test_dante_ports_that_are_not_one_slot_are_refused(box):

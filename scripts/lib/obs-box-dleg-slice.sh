@@ -21,6 +21,24 @@ obs_box_dleg_hub_dropin_install() {
   chmod 0644 "${dir}/${OBS_BOX_DLEG_DROPIN}"
 }
 
+# obs_box_dleg_weight BOX -> the CPUWeight of the box's dleg.slice, or `none` (systemd's 100). issue 1710: the slice
+# is a group beside system.slice, so on strih-pp the hub shared CPU 0 evenly with RustDesk's polling and 49 lines
+# of late Dante passes came in ten minutes; with 1000 none (owner's yes, 27.12.2026). strih-snv stays frozen.
+obs_box_dleg_weight() {
+  case "${1:?box required}" in strih-pp) echo 1000 ;; *) echo none ;; esac
+}
+
+# obs_box_dleg_weight_install BOX [DIR] -> writes the slice's drop-in, or takes ours away; the caller reloads systemd.
+obs_box_dleg_weight_install() {
+  local w dir="${2:-/etc/systemd/system/${OBS_BOX_DLEG_SLICE}.d}" f
+  w="$(obs_box_dleg_weight "$1")" || return 1
+  f="${dir}/50-cpu-weight.conf"
+  [ "$w" != none ] || { rm -f "$f"; return; }
+  install -d -m 0755 "$dir" || return 1
+  printf '# issue 1710: the Dante programs before the rest of the box\n[Slice]\nCPUWeight=%s\n' "$w" > "$f" || return 1
+  chmod 0644 "$f"
+}
+
 # obs_box_dleg_verdict UNIT SHOW -> `OK|..` / `NOTE|..` / `FAIL|..` / `ABSENT|..` from the text of
 # `systemctl show -p LoadState,ActiveState,Slice,ControlGroup UNIT`. Slice is what the unit asks for,
 # ControlGroup where it runs: they differ until the service restarts. Unreadable = FAIL. Pure.
@@ -46,7 +64,8 @@ obs_box_dleg_verdict() {
   fi
 }
 
-# obs_box_dleg_grade_report DESKTOP_USER -> verify-strih: one ok/bad/note row per program. Always rc 0.
+# obs_box_dleg_grade_report DESKTOP_USER [BOX] -> verify-strih: one ok/bad/note row per program, and one for the
+# slice's live weight on a box that has one. Always rc 0.
 obs_box_dleg_grade_report() {
   local user="${1:?desktop user required}" unit row show q=(show -p LoadState -p ActiveState -p Slice -p ControlGroup)
   for unit in intercom-hub dsync strih-obs dtray; do
@@ -61,4 +80,10 @@ obs_box_dleg_grade_report() {
       *) note "(dleg) ${row#*|}" ;;
     esac
   done
+  [ -n "${2:-}" ] || return 0
+  row="$(obs_box_dleg_weight "$2")"
+  [ "$row" != none ] || return 0
+  show="$(systemctl show -p CPUWeight --value "$OBS_BOX_DLEG_SLICE" 2>/dev/null || true)"
+  if [ "$show" = "$row" ]; then ok "(dleg) ${OBS_BOX_DLEG_SLICE} CPUWeight=${row}"
+  else bad "(dleg) ${OBS_BOX_DLEG_SLICE} CPUWeight is ${show:-unread}, not ${row} (issue 1710) -- re-run setup-strih.sh"; fi
 }

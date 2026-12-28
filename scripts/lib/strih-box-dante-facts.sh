@@ -119,6 +119,18 @@ _strih_box_dante_margin_ok() {
   return 0
 }
 
+# _strih_box_dante_work_margin_ok NAME PROG MARGIN -> issue 1708 (obs#210, obs v1.1.0 loader 15..=42.6): how late OBS may
+# still take a received block, `rx_work_margin_ms`: none (obs's 15 ms) or ms 15..42.6, up to 6 decimals; PROG=0 none.
+_strih_box_dante_work_margin_ok() {
+  local n="strih-box $1:" prog="$2" m="$3" d='[0123456789]'
+  [ "$m" != none ] || return 0
+  if [ "$prog" = 0 ]; then
+    echo "$n STRIH_DANTE_RX_WORK_MARGIN_MS must be none: no *-obs program device in STRIH_DANTE_DEVICES" >&2; return 1; fi
+  if [[ ! "$m" =~ ^[1234]${d}(\.${d}{1,6})?$ ]] || ! LC_ALL=C awk -v m="$m" 'BEGIN { exit !(m >= 15 && m <= 42.6) }'; then
+    echo "$n STRIH_DANTE_RX_WORK_MARGIN_MS '${m}' must be none or ms 15..42.6, up to 6 decimals (obs#210, issue 1708)" >&2; return 1; fi
+  return 0
+}
+
 # _strih_box_dante_resend_ok NAME PROG RESEND -> issue 1553 (dstack#524, the receiver half in dstack v0.6.264): the source
 # devices the program device asks again for a lost packet, `none` or space-separated Dante device names (dstack's
 # valid_device_name: 1..31 of letters, digits and `-`, no `-` first or last; each once, case ignored); PROG=0 none. The

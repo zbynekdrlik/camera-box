@@ -18,7 +18,9 @@ EXAMPLE = REPO / "scripts" / "bkshading.example.toml"
 
 @pytest.fixture(scope="module")
 def service(tmp_path_factory):
-    env = dict(os.environ, SHADING_RELEASE_CACHE=str(tmp_path_factory.mktemp("shading-release")))
+    # the pin the strih computers take (scripts/shading-release-boxes.txt), not the fleet default v0.1.x
+    env = dict(os.environ, SHADING_RELEASE_CACHE=str(tmp_path_factory.mktemp("shading-release")),
+               SHADING_RELEASE_PIN_FILE=str(REPO / "scripts" / "shading-release-rest.pin"))
     r = subprocess.run(["bash", "-c", 'set -euo pipefail\n. scripts/lib/shading-release.sh\n'
                         'shading_release_service "$PWD"'], capture_output=True, text=True, env=env,
                        cwd=str(REPO), timeout=240)
@@ -69,6 +71,17 @@ def test_the_seed_arms_the_shutter_alert_above_the_first_table(box, tmp_path):
     parsed = tomllib.loads(_seed(box, tmp_path))
     assert parsed.get("expected_shutter") == 100
     assert "expected_shutter" not in parsed["preview"]
+
+
+@pytest.mark.parametrize("box", ["strih-snv", "strih-pp"])
+def test_the_seed_asks_companion_whether_the_venue_is_live(box, service, tmp_path):
+    """issue 1599 (shading#129, v1.4.0): without the table the automatic colours also move during a service.
+    companion.lan is the venue's own Companion at both venues (read on both boxes, 27.12.2026)."""
+    text = _seed(box, tmp_path)
+    assert tomllib.loads(text)["venue"] == {"live_url": "http://companion.lan:8000/api/custom-variable/live/value"}
+    f = tmp_path / "typo.toml"
+    f.write_text(text.replace("live_url", "live_urls"))
+    assert _check(service, f).returncode != 0, "the pinned service must know the table (v1.4.0 on)"
 
 
 def test_the_example_config_arms_the_shutter_alert():

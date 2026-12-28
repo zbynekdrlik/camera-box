@@ -321,7 +321,7 @@ def _hub_fed_strih_pp(tmp_path, sync):
     d = _boxes_with(tmp_path, "strih-pp", sync)
     p = d / "strih-pp.env"
     t = p.read_text()
-    for old, new in (("STRIH_DANTE_DEVICES=strih-pp-intercom=4442:8802:4457 strih-pp-obs=4440:8800:4455\n",
+    for old, new in (("STRIH_DANTE_DEVICES=strih-pp-intercom=4442:8802:4457 strih-pp-obs=4440:8800:4455 strih-pp-vswitcher=4443:8803:4458\n",
                       "STRIH_DANTE_DEVICES=strih-pp-intercom=4442:8802:4457\n"),
                      ("STRIH_PROGRAM_AUDIO_INPUT=ASIO zvuk\n", "STRIH_PROGRAM_AUDIO_INPUT=none\n"),
                      ("STRIH_DANTE_RX_STAMP_MARGIN_MS=10\n", "STRIH_DANTE_RX_STAMP_MARGIN_MS=none\n"),

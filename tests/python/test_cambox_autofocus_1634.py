@@ -255,6 +255,24 @@ def test_the_deploy_takes_the_rig_guard_before_it_dials_the_camera():
     assert text.index("cambox_live_guard_take camera-box-autofocus-deploy") < text.index("cambox_live_stage_make ")
 
 
+@pytest.mark.parametrize("args,answer,rc", [
+    ("autofocus", "/tmp/autofocus.aB3dE6", 0),
+    ("autofocus /dev/shm", "/dev/shm/autofocus.aB3dE6", 0),
+    ("autofocus /dev/shm", "/tmp/autofocus.aB3dE6", 1),     # not the place that was asked for
+    ("autofocus /", "/autofocus.aB3dE6", 1),                # no other place is taken
+])
+def test_the_stage_is_made_where_there_is_room_1717(args, answer, rc):
+    # the program is 68 MB, /tmp of a camera 100 MB with other files in it (cam5, 28.12.2026)
+    r = subprocess.run(["bash", "-c", 'set -uo pipefail\n. "$1"\nCAMERA=cam5 DIAL=x\n'
+                        'cambox_live_ssh() { echo "ASKED $1" >&2; echo "$2_ANSWER"; }\n'.replace("$2_ANSWER", answer)
+                        + f'cambox_live_stage_make {args} || exit 1\necho "STAGE $REMOTE_STAGE"', "_",
+                        str(REPO / "scripts/lib/cambox-live-target.sh")], capture_output=True, text=True, timeout=30)
+    assert r.returncode == rc, r.stdout + r.stderr
+    if rc == 0:
+        assert f"STAGE {answer}" in r.stdout and answer.rsplit(".", 1)[0] + ".XXXXXX" in r.stderr
+    assert "cambox_live_stage_make cambox-autofocus-stage /dev/shm " in CLI.read_text()
+
+
 def test_setup_and_verify_use_the_one_lib():
     setup, verify = (REPO / "scripts/setup-device.sh").read_text(), (REPO / "scripts/verify-device.sh").read_text()
     assert 'autofocus_setup "$HERE/.." "$CAMERA_NAME" || fail' in setup

@@ -36,7 +36,8 @@ GRADE = 'ok() { echo "OK|$*"; }; bad() { echo "BAD|$*"; }; note() { echo "NOTE|$
 VBAN_ROLLBACK = {"STRIH_DANTE_DEVICES": "strih-snv-intercom=4441:8801:4456",
                  "STRIH_PROGRAM_VBAN_STREAMS": "strih-obs", "STRIH_PROGRAM_VBAN_PORT": "6981",
                  "STRIH_PROGRAM_VBAN_RESERVE_MS": "30", "STRIH_DANTE_NETWORK_LATENCY_MS": "none",
-                 "STRIH_DANTE_RECEIVE_BUFFER_MS": "none", "STRIH_DANTE_RX_STAMP_MARGIN_MS": "none"}
+                 "STRIH_DANTE_RECEIVE_BUFFER_MS": "none", "STRIH_DANTE_RX_STAMP_MARGIN_MS": "none",
+                 "STRIH_DANTE_RX_WORK_MARGIN_MS": "none"}
 
 
 def _env(extra=None):
@@ -167,6 +168,7 @@ def test_no_dante_device_name_is_in_two_boxes_facts():
     assert seen == {"strih-snv-obs": ["strih-snv"], "strih-snv-intercom": ["strih-snv"],
                     "strih-snv-vswitcher": ["strih-snv"],
                     "strih-pp-obs": ["strih-pp"], "strih-pp-intercom": ["strih-pp"],
+                    "strih-pp-vswitcher": ["strih-pp"],   # issue 1711
                     "stream-snv-obs": ["stream-snv"], "stream-pp-obs": ["stream-pp"]}
     # issue 1570, SNV line (owner rule via dcontroller#169): every Dante device name carries its venue
     assert all(n.split("-")[1] in ("snv", "pp") for n in seen), seen
@@ -320,14 +322,14 @@ def test_dtray_wants_the_new_marker_and_its_check_fails_the_old_device(tmp_path)
     row = "strih_box_load strih-pp\ndtray_devices_row"
     r = _bash(row, env=dict(env, SHOWN="strih-obs"), libs=libs)
     assert r.stdout.startswith("FAIL|(dtray-devices) device markers"), r.stdout + r.stderr
-    assert "missing [ strih-pp-obs ]" in r.stdout and "stale of ours [ strih-obs ]" in r.stdout, r.stdout
+    assert "missing [ strih-pp-vswitcher ]" in r.stdout and "stale of ours [ strih-obs ]" in r.stdout, r.stdout
     r = _bash("strih_box_load strih-pp\ndtray_devices_apply", env=env, libs=libs)
     assert r.returncode == 0, r.stderr
-    assert sorted(p.name for p in devices.iterdir()) == ["strih-pp-intercom.device", "strih-pp-obs.device"]
+    assert sorted(p.name for p in devices.iterdir()) == ["strih-pp-intercom.device", "strih-pp-vswitcher.device"]
     r = _bash(row, env=dict(env, SHOWN="strih-obs"), libs=libs)
-    assert r.stdout.startswith("FAIL|") and "strih-pp-obs(not listed)" in r.stdout, r.stdout
-    r = _bash(row, env=dict(env, SHOWN="strih-pp-obs"), libs=libs)
-    assert r.stdout.startswith("OK|") and "strih-pp-obs" in r.stdout, r.stdout
+    assert r.stdout.startswith("FAIL|") and "strih-pp-vswitcher(not listed)" in r.stdout, r.stdout
+    r = _bash(row, env=dict(env, SHOWN="strih-pp-vswitcher"), libs=libs)
+    assert r.stdout.startswith("OK|") and "strih-pp-vswitcher" in r.stdout, r.stdout
 
 
 @pytest.mark.parametrize("box", ["strih-pp", "stream-pp"])

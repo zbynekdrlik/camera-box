@@ -1,9 +1,9 @@
 """issue 1553 (dstack#524, owner 8.12.2026 08:15 CET, dstack issuecomment-7509292167): resend on request for the
 stream program audio. dstack v0.6.264 (obs v0.4.82) asks a source device again for a lost packet when the
-receiving device's STATE file names it in `resend_from`; mbc-snv serves resends since 8.12.2026.
+receiving device's STATE file names it in `resend_from`; smixer-snv serves resends since 8.12.2026.
 
 Pinned here:
-  * the facts: STRIH_DANTE_RESEND_FROM (stream-snv `mbc-snv`, every other box `none`), stream-snv's +10 ms
+  * the facts: STRIH_DANTE_RESEND_FROM (stream-snv `smixer-snv`, every other box `none`), stream-snv's +10 ms
     receive buffer (P 23.041666 ms) and its A/V compensation on the mbc sync offset (123 -> 113, the pin kept);
   * the validator (`none` or Dante device names, none without a program device);
   * setup-strih step 13's state writer: a fresh state file = what dlink derives with no file + `resend_from`; a
@@ -29,12 +29,12 @@ LEAKY = ("STRIH_LX_IP", "STRIH_LX_HOST", "STRIH_NIC_IFACE", "STRIH_BOXES_DIR", "
 ROWS = "Program L\tmix-tx\tMIX-L\nProgram R\tmix-tx\tMIX-R"
 HEADER_START = "# ~/.camera-box/dante-input.state.toml -- created by camera-box setup-strih step 13 (issue 1553)"
 LINKS_ON = ('12:00:01.000: dante-input dlink:  INFO dstack::daemon::media::resend: resend: links on, lost packets of '
-            'their flows are asked again (dstack #524) links=["mbc-snv"]\n')
+            'their flows are asked again (dstack #524) links=["smixer-snv"]\n')
 LAST_MINUTE = ("12:01:01.000: dante-input dlink:  INFO dstack::resend::run: resend: a link's last minute (dstack #524) "
                "slot=1 source=Some(10.77.7.232:31848) state=Granted asked=4 lost=4 recovered=3 duplicated=0 too_late=1 "
                "nacks=3 nack_errors=0 dropped=0 hellos=1 granted=1 refused=0\n")
 LOW_LATENCY = ('12:00:01.000: dante-input dlink:  WARN dstack::daemon::media::resend: resend: the state names links, but a '
-               'low_latency device never asks: every link off (dstack #524) links=["mbc-snv"]\n')
+               'low_latency device never asks: every link off (dstack #524) links=["smixer-snv"]\n')
 # a file dlink saved (toml::to_string, no comments): every optional key, the subscriptions, a multicast table
 DLINK_STATE = ('name = "stream-obs"\nconfig_name = "stream-obs"\nrx = ["Program L", "Program R"]\n'
                'tx = ["PGM L", "PGM R"]\nlatency_ns = 5000000\nconfig_latency_ns = 13041666\n\n'
@@ -85,7 +85,7 @@ def _install(tmp_path, box, version="v0.6.264", state=None):
 # --- the facts ----------------------------------------------------------------------------------------------------
 
 def test_only_the_stream_boxes_ask_their_program_transmitter_again():
-    assert _facts("stream-snv")["STRIH_DANTE_RESEND_FROM"] == "mbc-snv"
+    assert _facts("stream-snv")["STRIH_DANTE_RESEND_FROM"] == "smixer-snv"
     # issue 1553 (owner 18.12.2026, dstack#524): dsg serves resends since 18.12. 11:16 CET; PP = SNV
     assert _facts("stream-pp")["STRIH_DANTE_RESEND_FROM"] == "soundgrid-pp"
     # dstack switched strih-pp-obs to dsg too (18.12.2026 11:35 CET, dcontroller's runtime switch): the fact follows,
@@ -112,21 +112,21 @@ def test_the_expected_dante_latency_follows_the_new_term():
     assert r.returncode == 0 and r.stdout == "23041666\n", r.stdout + r.stderr
 
 
-@pytest.mark.parametrize("value", ["mbc-snv", "none", "mbc-snv dsg", "MBC-SNV", "a", "a1-b2"])
+@pytest.mark.parametrize("value", ["smixer-snv", "none", "smixer-snv dsg", "SMIXER-SNV", "a", "a1-b2"])
 def test_the_validator_takes_device_names(value):
     r = _bash('_strih_box_dante_resend_ok box 1 "$1"', value)
     assert r.returncode == 0, r.stderr
 
 
-@pytest.mark.parametrize("value", ["", "-mbc", "mbc-", "mbc_snv", "mbc.snv", "a" * 32, "mbc-snv mbc-snv",
-                                   "mbc-snv MBC-SNV", "mbc-snv none", "méc", "mbc,snv"])
+@pytest.mark.parametrize("value", ["", "-mbc", "mbc-", "mbc_snv", "mbc.snv", "a" * 32, "smixer-snv smixer-snv",
+                                   "smixer-snv SMIXER-SNV", "smixer-snv none", "méc", "mbc,snv"])
 def test_the_validator_refuses_anything_else(value):
     r = _bash('_strih_box_dante_resend_ok box 1 "$1"', value)
     assert r.returncode == 1 and "STRIH_DANTE_RESEND_FROM" in r.stderr, (value, r.stderr)
 
 
 def test_a_box_without_a_program_device_must_say_none():
-    r = _bash('_strih_box_dante_resend_ok box 0 mbc-snv')
+    r = _bash('_strih_box_dante_resend_ok box 0 smixer-snv')
     assert r.returncode == 1 and "must be none" in r.stderr
     assert _bash('_strih_box_dante_resend_ok box 0 none').returncode == 0
 
@@ -146,7 +146,7 @@ def test_a_fresh_state_file_is_what_dlink_derives_plus_resend_from(tmp_path):
     assert text.startswith(HEADER_START), text
     d = tomllib.loads(text)
     assert d == {"name": "stream-snv-obs", "config_name": "stream-snv-obs", "rx": ["Program L", "Program R"],
-                 "tx": ["PGM L", "PGM R"], "resend_from": ["mbc-snv"]}
+                 "tx": ["PGM L", "PGM R"], "resend_from": ["smixer-snv"]}
     assert oct(state.stat().st_mode & 0o777) == "0o644"
     r, _ = _install(tmp_path, "stream-snv")
     assert r.returncode == 0 and "unchanged" in r.stdout, r.stdout + r.stderr
@@ -170,7 +170,7 @@ def test_a_dlink_owned_file_gets_only_the_key(tmp_path):
     r, _ = _install(tmp_path, "stream-snv")
     assert r.returncode == 0, r.stdout + r.stderr
     want = tomllib.loads(DLINK_STATE)
-    want["resend_from"] = ["mbc-snv"]
+    want["resend_from"] = ["smixer-snv"]
     got = tomllib.loads(state.read_text())
     assert got == want
     assert state.read_text().startswith(DLINK_STATE.split("\n\n")[0]), "dlink's own lines kept as they were"
@@ -188,7 +188,7 @@ def test_an_old_multi_line_resend_from_is_replaced(tmp_path):
     r, _ = _install(tmp_path, "stream-snv")
     assert r.returncode == 0, r.stderr
     got = tomllib.loads(state.read_text())
-    assert got["resend_from"] == ["mbc-snv"] and got["latency_ns"] == 5000000 and got["multicast"] == [
+    assert got["resend_from"] == ["smixer-snv"] and got["latency_ns"] == 5000000 and got["multicast"] == [
         {"slot": 0, "channels": [1, 2]}]
     assert state.read_text().count("resend_from") == 1
 
@@ -196,7 +196,7 @@ def test_an_old_multi_line_resend_from_is_replaced(tmp_path):
 def test_none_removes_only_the_key_from_a_dlink_file(tmp_path):
     state = tmp_path / "home" / ".camera-box" / "dante-input.state.toml"
     state.parent.mkdir(parents=True)
-    state.write_text(DLINK_STATE.replace("[subscriptions]", 'resend_from = ["mbc-snv"]\n\n[subscriptions]'))
+    state.write_text(DLINK_STATE.replace("[subscriptions]", 'resend_from = ["smixer-snv"]\n\n[subscriptions]'))
     r, _ = _install(tmp_path, "strih-snv")
     assert r.returncode == 0, r.stdout + r.stderr
     assert tomllib.loads(state.read_text()) == tomllib.loads(DLINK_STATE)
@@ -230,7 +230,7 @@ def test_the_fact_on_below_dstack_v0_6_264_refuses(tmp_path):
 def test_none_below_v0_6_264_still_removes_the_key(tmp_path):
     state = tmp_path / "home" / ".camera-box" / "dante-input.state.toml"
     state.parent.mkdir(parents=True)
-    state.write_text(DLINK_STATE.replace("[subscriptions]", 'resend_from = ["mbc-snv"]\n\n[subscriptions]'))
+    state.write_text(DLINK_STATE.replace("[subscriptions]", 'resend_from = ["smixer-snv"]\n\n[subscriptions]'))
     r, _ = _install(tmp_path, "strih-snv", version="v0.6.247")
     assert r.returncode == 0 and "resend_from" not in state.read_text(), r.stderr
 
@@ -257,7 +257,7 @@ def test_an_unparseable_state_file_is_refused_never_rewritten(tmp_path):
 def test_a_key_already_as_wanted_is_never_rewritten_whatever_its_layout(tmp_path):
     state = tmp_path / "home" / ".camera-box" / "dante-input.state.toml"
     state.parent.mkdir(parents=True)
-    text = 'resend_from = [\n  "MBC-SNV",\n]\n' + DLINK_STATE
+    text = 'resend_from = [\n  "SMIXER-SNV",\n]\n' + DLINK_STATE
     state.write_text(text)
     os.chmod(state, 0o664)
     before = state.stat().st_mtime_ns
@@ -293,6 +293,7 @@ def test_a_box_that_leaves_dante_removes_only_our_state_file(tmp_path):
                          ("STRIH_PROGRAM_VBAN_PORT", "6980"), ("STRIH_PROGRAM_VBAN_RESERVE_MS", "80"),
                          ("STRIH_DANTE_NETWORK_LATENCY_MS", "none"), ("STRIH_DANTE_RECEIVE_BUFFER_MS", "none"),
                          ("STRIH_DANTE_TX", "none"), ("STRIH_DANTE_TX_TRACK", "none"), ("STRIH_DANTE_RESEND_FROM", "none"),
+                         ("STRIH_DANTE_RX_WORK_MARGIN_MS", "none"),   # issue 1708
                          ("STRIH_PROGRAM_VBAN_LEG_ADDR", "10.77.7.204")):   # a VBAN-only leg is a fixed /32 (DHCP lane)
                 lines = [("%s=%s" % (k, v)) if ln.startswith(k + "=") else ln for ln in t.splitlines()]
                 t = "\n".join(lines) + "\n"
@@ -332,7 +333,7 @@ def _state_grade(tmp_path, box, text, version="v0.6.264"):
 
 
 def test_verify_passes_a_state_that_names_the_fact(tmp_path):
-    r = _state_grade(tmp_path, "stream-snv", 'name = "stream-obs"\nrx = []\ntx = []\nresend_from = ["MBC-SNV"]\n')
+    r = _state_grade(tmp_path, "stream-snv", 'name = "stream-obs"\nrx = []\ntx = []\nresend_from = ["SMIXER-SNV"]\n')
     assert r.returncode == 0 and r.stdout.startswith("OK|(program-dante) resend state"), r.stdout + r.stderr
 
 
@@ -344,12 +345,12 @@ def test_verify_fails_a_state_that_does_not_carry_the_link(tmp_path, text):
 
 
 def test_verify_fails_the_fact_on_below_the_pin(tmp_path):
-    r = _state_grade(tmp_path, "stream-snv", 'name = "s"\nrx = []\ntx = []\nresend_from = ["mbc-snv"]\n', "v0.6.247")
+    r = _state_grade(tmp_path, "stream-snv", 'name = "s"\nrx = []\ntx = []\nresend_from = ["smixer-snv"]\n', "v0.6.247")
     assert "BAD|" in r.stdout and "v0.6.264" in r.stdout, r.stdout
 
 
 def test_verify_fails_a_link_the_facts_do_not_declare(tmp_path):
-    r = _state_grade(tmp_path, "strih-snv", 'name = "strih-obs"\nrx = []\ntx = []\nresend_from = ["mbc-snv"]\n')
+    r = _state_grade(tmp_path, "strih-snv", 'name = "strih-obs"\nrx = []\ntx = []\nresend_from = ["smixer-snv"]\n')
     assert r.stdout.startswith("BAD|(program-dante) resend state"), r.stdout
     for ok_text in (None, 'name = "strih-obs"\nrx = []\ntx = []\n'):
         r = _state_grade(tmp_path, "strih-snv", ok_text)
@@ -369,7 +370,7 @@ def test_verify_fails_links_off_when_the_fact_says_on(tmp_path):
 
 def test_verify_passes_links_on_and_notes_the_counters(tmp_path):
     r = _log_grade(tmp_path, "stream-snv", LINKS_ON + LAST_MINUTE)
-    assert "OK|(program-dante) resend links: mbc-snv" in r.stdout, r.stdout
+    assert "OK|(program-dante) resend links: smixer-snv" in r.stdout, r.stdout
     note = [ln for ln in r.stdout.splitlines() if ln.startswith("NOTE|(program-dante) resend counters")]
     assert len(note) == 1 and "asked=4" in note[0] and "recovered=3" in note[0] and "too_late=1" in note[0], r.stdout
     assert "state=Granted" in note[0]
@@ -377,22 +378,22 @@ def test_verify_passes_links_on_and_notes_the_counters(tmp_path):
 
 # dstack v0.6.313 (obs v0.4.103): no `links on` line, dlink asks every dstack source by itself and logs it by device
 ASKS = ("00:35:01.816: dante-input dlink:  INFO dstack::subscribe: resend: the source's ARC record carries dstack_vers; "
-        "asking it for a lease (dstack #524) slot=1 device=mbc-snv resend=10.77.7.32:31849\n")
+        "asking it for a lease (dstack #524) slot=1 device=smixer-snv resend=10.77.7.32:31849\n")
 GRANTED = ("00:35:01.855: dante-input dlink:  INFO dstack::resend::run: resend: lease granted, lost packets of the flow "
            "are asked again (dstack #524) slot=1 source=10.77.7.32:31849 lease_ms=3000 history=256\n")
 
 
 def test_verify_passes_a_source_that_granted_its_lease_1650(tmp_path):
     r = _log_grade(tmp_path, "stream-snv", ASKS + GRANTED)
-    assert "OK|(program-dante) resend links: mbc-snv" in r.stdout and "BAD|" not in r.stdout, r.stdout + r.stderr
+    assert "OK|(program-dante) resend links: smixer-snv" in r.stdout and "BAD|" not in r.stdout, r.stdout + r.stderr
 
 
-@pytest.mark.parametrize("text", [ASKS, GRANTED, ASKS.replace("device=mbc-snv", "device=other") + GRANTED,
-                                  ASKS.replace("device=mbc-snv", "device=mbc-snv2") + GRANTED,
+@pytest.mark.parametrize("text", [ASKS, GRANTED, ASKS.replace("device=smixer-snv", "device=other") + GRANTED,
+                                  ASKS.replace("device=smixer-snv", "device=smixer-snv2") + GRANTED,
                                   ASKS + GRANTED.replace("slot=1", "slot=2")])
 def test_verify_fails_a_declared_source_without_a_lease_1650(tmp_path, text):
     r = _log_grade(tmp_path, "stream-snv", text)
-    assert "BAD|(program-dante) resend links" in r.stdout and "mbc-snv" in r.stdout, r.stdout + r.stderr
+    assert "BAD|(program-dante) resend links" in r.stdout and "smixer-snv" in r.stdout, r.stdout + r.stderr
 
 
 def test_verify_needs_no_link_in_the_state_where_dlink_asks_by_itself_1650(tmp_path):
@@ -402,7 +403,7 @@ def test_verify_needs_no_link_in_the_state_where_dlink_asks_by_itself_1650(tmp_p
 
 
 def test_verify_fails_links_on_that_miss_a_declared_device(tmp_path):
-    r = _log_grade(tmp_path, "stream-snv", LINKS_ON.replace('"mbc-snv"', '"other"'))
+    r = _log_grade(tmp_path, "stream-snv", LINKS_ON.replace('"smixer-snv"', '"other"'))
     assert "BAD|(program-dante) resend links" in r.stdout, r.stdout
 
 
@@ -425,7 +426,7 @@ def test_verify_counts_the_source_side_refusals(tmp_path):
     r = _log_grade(tmp_path, "stream-snv", LINKS_ON + LAST_MINUTE
                    + "12:02:00.000: dante-input dlink:  INFO dstack::resend::run: resend: no WELCOME within a lease time "
                      "(or the lease ran out): no resends, normal audio goes on; still asking (dstack #524)\n")
-    assert "OK|(program-dante) resend links: mbc-snv" in r.stdout and "1 no-WELCOME line(s)" in r.stdout, r.stdout
+    assert "OK|(program-dante) resend links: smixer-snv" in r.stdout and "1 no-WELCOME line(s)" in r.stdout, r.stdout
 
 
 def test_verify_fails_links_on_where_the_fact_says_none(tmp_path):
@@ -453,5 +454,5 @@ def test_an_edit_that_would_touch_another_key_is_refused(tmp_path, monkeypatch):
     real = m.upsert
     monkeypatch.setattr(m, "upsert", lambda text, names: real(text, names).replace("latency_ns = 5000000\n", ""))
     rc = m.main(["render", str(state), "--name", "stream-obs", "--rx", "Program L", "--rx", "Program R",
-                 "--resend", "mbc-snv"])
+                 "--resend", "smixer-snv"])
     assert rc == 1 and state.read_text() == DLINK_STATE
