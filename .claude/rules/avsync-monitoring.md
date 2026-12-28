@@ -143,6 +143,10 @@ The full text of this rule is in `.claude/rules-reference/avsync-monitoring.md`,
   `avsync-measure-dev2.timer` (disable + unit files removed) and enables one timer per venue
   (`dev2_enable_remote_cmd`). Adding a venue = re-run `--install`.
 
+- **Measured content can be older than the heartbeat:** the freshness gate runs on the grab, before a pass may wait
+  up to 180 s for the other venue's run, so a clip can be ~3.5 min old. The verdict line's own `[stamp]` is the
+  measurement time.
+
 ## dev1: only the report is left (issue 1642)
 
 - `scripts/avsync-report-post.sh` (timer, 5 min) posts the owner's report of a session for every venue of the
