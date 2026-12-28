@@ -26,7 +26,7 @@ KEYLESS body into a ~5-min window). The doctrine (analyze-not-ping, airuleset #7
      re-fire becomes a silent card edit, not a new ping.
    - **Distinct per genuinely-different incident** — include the box/source/verdict/leg where the
      watchdog is per-box/per-source (`obs-liveness-$box`, `asio-starve-$source`,
-     `frozen-input-$RECEIVER_NAME-$source`, `optical-chain-$verdict`, `avsync-heartbeat-$leg`), and
+     `frozen-input-$RECEIVER_NAME-$source`, `optical-chain-$verdict`), and
      use a distinct slug per distinct alert TYPE in a multi-alert script
      (`imag-power-{journal,throttle,render-churn}`).
    - Built from a variable actually IN SCOPE at that call-site. For a shared emit helper
@@ -90,11 +90,6 @@ production without, invisible without a page:
 — the QPSK marker only sounds in TEST — but its FAULT is production-critical: a silent measurement
 instrument means the next production's A/V-sync can't be verified. The rig-mode gate and the
 fault-criticality axis are ORTHOGONAL — this one is TEST-gated AND time-bucketed.)
-
-**`avsync-heartbeat-alert-watchdog.sh` (#812) LEFT the class (issue 1441, owner 28.10.2026: "len
-podstatne hlasky"):** a dead A/V measurement pages only during a production (SNV rig EVENT mode, PP
-streaming, `scripts/lib/avsync-production.sh`) and once per incident, with the STABLE key
-`avsync-<venue>-heartbeat-<leg>`.
 
 The DIAGNOSTIC / TEST-mode watchdogs stay one-ping-per-incident (a stable key, NO bucket): cadence
 (#794), frozen-input (#1052), splitter-port (#739), grabber-stuck (#1128), imag-power (#1040),

@@ -207,7 +207,7 @@ $(avsync_disable_stream_tasks_cmds)
 # ----------------------------------------------------------------------------------------------------
 # Verify each is Disabled:  schtasks /Query /TN avsync-watchdog /FO LIST | findstr Status
 # The task DEFINITIONS are left in place (not deleted) so they can be re-enabled if the dev2 measurer
-# is ever unavailable. dev1 then reads the heartbeat from dev2 (AVSYNC_HEARTBEAT_HOST=dev2, default).
+# is ever unavailable. the readings then come from dev2 (scripts/avsync_status.py).
 PLAN
 }
 

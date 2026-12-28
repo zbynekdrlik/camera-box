@@ -205,7 +205,7 @@ REMOTE
   avsync_status_unit | rssh "cat > .config/systemd/user/avsync-status.service && systemctl --user daemon-reload && systemctl --user enable avsync-status.service && systemctl --user restart avsync-status.service" \
     || die "the status server could not be installed on dev2"
 
-  log "DONE. Verify: scripts/avsync-dev2-install.sh --check ; dev1's watchdogs read every venue's heartbeat (AVSYNC_HEARTBEAT_HOST=dev2)."
+  log "DONE. Verify: scripts/avsync-dev2-install.sh --check ; dev2's status page shows every venue (scripts/avsync_status.py)."
 }
 
 # ── flow ─────────────────────────────────────────────────────────────────────

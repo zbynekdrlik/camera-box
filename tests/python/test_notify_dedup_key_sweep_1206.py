@@ -152,9 +152,6 @@ _PRODUCTION_CRITICAL_TIME_BUCKETED = {
     "obs-liveness-watchdog.sh",            # #391  -- broadcast-OBS render wedge
     "audio-lag-alert-watchdog.sh",         # #1226 -- OBS audio-timeline lag / band drift
     "ndi-portmap-alert-watchdog.sh",       # #1181 -- NDI sender port-map moved
-    # issue 1441 (owner 28.10.2026, "len podstatne hlasky"): avsync-heartbeat-alert-watchdog.sh
-    # (#812) left this class -- a dead A/V measurement pages only during a production, ONCE per
-    # incident (a stable key), so a re-added bucket there FAILS the sweep below.
     "imag-obs-alert-watchdog.sh",          # #882  -- imag OBS down / latency-drift / restart-storm
     "measurement-audio-alert-watchdog.sh", # #1310 -- mbc measurement-audio chain reads digital silence
     "render-freeze-alert-watchdog.sh",     # #1320 -- PROGRAM render freeze / receiver relock storm

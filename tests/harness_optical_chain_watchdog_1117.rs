@@ -104,10 +104,6 @@ const SWEEP: &[(&str, &str)] = &[
     ),
     ("scripts/mv-fps-alert-watchdog.sh", "Multiview fps"),
     ("scripts/network-reach-alert-watchdog.sh", "nedostupný box"),
-    (
-        "scripts/avsync-heartbeat-alert-watchdog.sh",
-        "A/V-sync monitor",
-    ),
     ("scripts/obs-liveness-watchdog.sh", "OBS zamrznuté"),
     ("scripts/imag-obs-alert-watchdog.sh", "imag OBS"),
     (
@@ -154,7 +150,6 @@ fn agent_recoverable_watchdogs_state_claude_ownership() {
     // deliberately EXCLUDED here — they carry an honest human step instead (asserted below).
     for path in [
         "scripts/mv-fps-alert-watchdog.sh",
-        "scripts/avsync-heartbeat-alert-watchdog.sh",
         "scripts/obs-liveness-watchdog.sh",
         "scripts/imag-obs-alert-watchdog.sh",
         "scripts/imag-power-envelope-alert-watchdog.sh",

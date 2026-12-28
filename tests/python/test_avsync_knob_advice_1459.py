@@ -20,11 +20,10 @@ if str(_SCRIPTS) not in sys.path:
     sys.path.insert(0, str(_SCRIPTS))
 
 import av_sync_measure  # noqa: E402
-import avsync_report as ar  # noqa: E402
 
 _VENUES = _SCRIPTS / "lib" / "avsync-venues.sh"
 _MEASURER = _SCRIPTS / "avsync-measure-dev2.sh"
-_WATCHDOG = _SCRIPTS / "avsync-heartbeat-alert-watchdog.sh"
+_WATCHDOG = _SCRIPTS / "avsync-report-post.sh"
 
 def _bash(script, args=(), env_extra=None):
     env = {"PATH": "/usr/bin:/bin", "HOME": "/nonexistent-home-1459"}
@@ -170,9 +169,7 @@ def _watchdog_report_argv(tmp_path, extra=None):
     env = {
         "PATH": "/usr/bin:/bin",
         "HOME": os.environ.get("HOME", str(tmp_path)),
-        "AVSYNC_HEARTBEAT_HOST": "none",
         "AVSYNC_VENUES": "pp",
-        "AVSYNC_HEARTBEAT_STATE_FILE": str(tmp_path / "hb.state"),
         "AVSYNC_REPORT_STATE_FILE": str(tmp_path / "report-state.json"),
         "AVSYNC_REPORT_SCRIPT": str(fake),
         "AVSYNC_REPORT_FETCH_CMD": "printf '1\\tmeasured: x\\n'",

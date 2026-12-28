@@ -25,8 +25,8 @@ set -euo pipefail
 #      wedges the pass), holding the dev2 SyncNet lock (waiting up to the cap for another venue's run).
 #   4. write ~/.camera-box/avsync-watchdog-heartbeat-<venue>.txt ATOMICALLY as "<epoch>\t<status>".
 #
-# NO Discord here -- delivery/alerting is the dev1 watchdogs' job (they read this heartbeat via
-# scripts/lib/avsync-heartbeat.sh with AVSYNC_HEARTBEAT_HOST=dev2). This script only measures.
+# NO Discord here -- delivery/alerting is done from dev1 and by dcontroller (they read this heartbeat
+# through scripts/avsync_status.py). This script only measures.
 #
 # Usage:
 #   scripts/avsync-measure-dev2.sh [--venue VENUE] [--grab-url URL] [--repo DIR] [--python PY]

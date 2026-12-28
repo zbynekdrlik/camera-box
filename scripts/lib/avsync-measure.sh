@@ -4,7 +4,7 @@ set -euo pipefail
 #
 # For scripts/avsync-measure-dev2.sh (the systemd --user one-pass measurer on dev2). No network,
 # no ffmpeg, no python here -- pure string/arithmetic, unit-tested by sourcing (run_sourced), the
-# SAME "pure decision library" shape as scripts/lib/avsync-heartbeat.sh / avsync_freshness.py.
+# SAME "pure decision library" shape as scripts/avsync_freshness.py.
 #
 # WHY THIS FILE EXISTS (#1331): the lipsync measurement moved OFF the encoding stream box (its ML
 # load caused OBS render lag + audio buffer steps during live) onto dev2 (GPU). The measurement
@@ -139,8 +139,8 @@ avsync_measure_status_line() {
 }
 
 # avsync_measure_heartbeat_record EPOCH STATUS -> the single heartbeat line "<epoch>\t<status>"
-# (the exact "<epoch_seconds>\t<status text>" contract avsync_heartbeat_last_epoch /
-# avsync_heartbeat_last_status parse). No trailing newline -- the caller adds one when it writes.
+# (the exact "<epoch_seconds>\t<status text>" contract scripts/avsync_status.py
+# parses). No trailing newline -- the caller adds one when it writes.
 avsync_measure_heartbeat_record() {
   printf '%s\t%s' "$1" "$2"
 }

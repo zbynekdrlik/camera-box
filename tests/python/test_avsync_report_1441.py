@@ -21,7 +21,7 @@ if str(_SCRIPTS) not in sys.path:
 import avsync_report as ar  # noqa: E402
 
 _FIX = _ROOT / "tests" / "fixtures" / "avsync_report_1441"
-_WATCHDOG = _SCRIPTS / "avsync-heartbeat-alert-watchdog.sh"
+_WATCHDOG = _SCRIPTS / "avsync-report-post.sh"
 BASE = 1_800_000_000
 
 
@@ -162,10 +162,8 @@ def _production_line(tmp_path, venue, snapshot):
     env = {
         "PATH": f"{binp}:/usr/bin:/bin",
         "HOME": str(pathlib.Path.home()),
-        "AVSYNC_HEARTBEAT_HOST": "none",
         "AVSYNC_VENUES": venue,
         "OBS_FLEET_HOME": "stream-pp",
-        "AVSYNC_HEARTBEAT_STATE_FILE": str(tmp_path / "hb.state"),
         "AVSYNC_REPORT_STATE_FILE": str(tmp_path / "report-state.json"),
         "AVSYNC_REPORT_FETCH_CMD": fetch,
     }

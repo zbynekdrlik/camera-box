@@ -55,7 +55,7 @@ _OFFSET_RE = re.compile(
 def heartbeat_fresh(epoch, now, stale_s):
     """PURE: is the heartbeat epoch within [now-stale_s, now]? Fail-CLOSED -- a missing/non-numeric
     epoch/now/stale, a negative age (future stamp -> clock skew/corrupt), or an age past the window
-    all return False. Mirrors scripts/lib/avsync-heartbeat.sh's avsync_heartbeat_is_stale contract."""
+    all return False."""
     try:
         e = int(epoch)
         n = int(now)

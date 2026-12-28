@@ -1,215 +1,21 @@
-"""issue 1441 review round 1 -- the per-venue lipsync watchdogs, the rollout and failure edges.
+"""issue 1441 review round 1 -- the venue table (scripts/lib/avsync-venues.sh):
 
-1. The verified-A/V REPORT reads only dev2's day logs, so it runs for an AWAY venue too: a traveling
-   PP box shut down right after an event must still get its END report on time.
-2. Each venue reads only its own heartbeat; one that was never measured is stale and pages.
-3. A venue table that lost the legacy venue, or came out empty, PAGES (stable key
-   `avsync-venue-table`) -- a production-critical alarm never fails open by silently watching nothing.
-4. The pre-issue-1441 report state moves to the legacy venue's file once (no START re-post on deploy).
-5. AVSYNC_VENUES is never glob-expanded.
-6. The venue table is derived once per pass: its warnings are printed once, not per accessor call.
-
-The fake `curl` answers dev2's address with the real page (scripts/avsync_status.py) over a fake dev2 home.
+1. AVSYNC_VENUES is never glob-expanded.
+2. The table is derived once per pass: its warnings are printed once, not per accessor call.
+3. A cache inherited from the environment is never trusted.
 """
 
-import json
 import pathlib
 import subprocess
-import time
 # issue 1584: stream-snv's address is read from its fact (the SNV renumber), never typed here.
 from snv_facts_1584 import STREAM_SNV  # noqa: E402
 
 _ROOT = pathlib.Path(__file__).resolve().parents[2]
-_HB = _ROOT / "scripts" / "avsync-heartbeat-alert-watchdog.sh"
+_REPORT = _ROOT / "scripts" / "avsync-report-post.sh"
 _VENUES = _ROOT / "scripts" / "lib" / "avsync-venues.sh"
 
-OK = "measured: db=-5.4 [x] AV offset +0 fr (+0 ms) conf 8.2 :: A/V sync OK (offset 0 ms)"
 
-
-def _exe(path, body):
-    path.write_text(body)
-    path.chmod(0o755)
-    return path
-
-
-class Dev2:
-    def __init__(self, tmp):
-        self.tmp = tmp
-        self.home = tmp / "dev2home"
-        (self.home / ".camera-box").mkdir(parents=True)
-        self.stub = tmp / "stub"
-        self.stub.mkdir()
-        self.notify_log = tmp / "notify.log"
-        self.curl_log = tmp / "curl.log"
-        self.obs_log = tmp / "obs.log"
-        # dev2's page (the real one over the fake home) and Discord's API
-        _exe(
-            self.stub / "curl",
-            "#!/usr/bin/env python3\n"
-            "import json, sys, time\n"
-            f"sys.path.insert(0, {str(_ROOT / 'scripts')!r})\n"
-            "sys.dont_write_bytecode = True\n"
-            "if ':9898/' in sys.argv[-1]:\n"
-            "    import avsync_status as st\n"
-            f"    print(json.dumps(st.document({str(self.home / '.camera-box')!r}, ['pp', 'snv'], '1', '1', {{}}, time.time())))\n"
-            "    sys.exit(0)\n"
-            f"open({str(self.curl_log)!r}, 'a').write('CURL\\n')\n"
-            "print('{\"id\":\"1\"}\\n200', end='')\n",
-        )
-        self.notify = _exe(
-            tmp / "notify.py",
-            f"import sys\nopen({str(self.notify_log)!r}, 'a').write(' '.join(sys.argv[1:]) + '\\n')\n",
-        )
-        self.obs = _exe(
-            tmp / "obs.py",
-            "import sys\n"
-            f"open({str(self.obs_log)!r}, 'a').write(sys.argv[sys.argv.index('--host') + 1] + '\\n')\n"
-            "print('active=True path=')\n",
-        )
-        (tmp / "discord.env").write_text("DISCORD_BOT_TOKEN=t\n")
-
-    def heartbeat(self, name, status=OK, age=0):
-        (self.home / ".camera-box" / name).write_text(f"{int(time.time()) - age}\t{status}\n")
-
-    def env(self, extra=None, home_boxes="nothing-is-home"):
-        env = {
-            "PATH": f"{self.stub}:/usr/bin:/bin",
-            "HOME": str(self.tmp / "dev1home"),
-            "AVSYNC_HEARTBEAT_HOST": "dev2",
-            "OBS_FLEET_HOME": home_boxes,
-            "AIRULESET_NOTIFY": str(self.notify),
-            "AVSYNC_DISCORD_ENV": str(self.tmp / "discord.env"),
-            "AVSYNC_HEARTBEAT_STATE_FILE": str(self.tmp / "state"),
-            "AVSYNC_LINEUP_STATE_FILE": str(self.tmp / "state"),
-            "AVSYNC_REPORT_STATE_FILE": str(self.tmp / "report-state.json"),
-            "AVSYNC_REPORT_FETCH_CMD": "true",
-            "AVSYNC_LINEUP_OBS_PHASE2": str(self.obs),
-            # issue 1441: a production, so no test reads the rig mode (cam2) or a stream state.
-            "AVSYNC_PRODUCTION": "yes",
-        }
-        if extra:
-            env.update(extra)
-        return env
-
-    def run(self, script, args=(), cwd=None, **kw):
-        return subprocess.run(
-            ["bash", str(script), *args], env=self.env(**kw), capture_output=True, text=True,
-            timeout=120, cwd=cwd,
-        )
-
-    def notifies(self):
-        return self.notify_log.read_text().splitlines() if self.notify_log.exists() else []
-
-    def curls(self):
-        return self.curl_log.read_text().splitlines() if self.curl_log.exists() else []
-
-
-# ── 1. the report runs for an AWAY venue ─────────────────────────────────────────────────────────
-
-
-def test_report_pass_runs_for_an_away_venue(tmp_path):
-    d = Dev2(tmp_path)
-    d.heartbeat("avsync-watchdog-heartbeat-snv.txt")
-    fetch = (
-        'if [ "$1" = pp ]; then n=$(date +%s); for d in 180 90 0; do printf "%s\\t%s\\n" "$((n - d))" '
-        '"measured: db=-5.0 [x] AV offset +0 fr (+0 ms) conf 6.0 :: A/V sync OK (offset 0 ms)"; done; fi'
-    )
-    p = d.run(_HB, ["--dry-run"], extra={"AVSYNC_REPORT_FETCH_CMD": fetch})   # PP box away
-    assert p.returncode == 0, p.stderr
-    assert "pp: AWAY" in p.stderr
-    assert "WOULD post report message: [PP] 📐 A/V overené" in p.stderr
-    assert "pp watchdog: last_heartbeat_epoch" not in p.stderr, "the heartbeat legs stay gated"
-
-
-# ── 2. each venue's own heartbeat ────────────────────────────────────────────────────────────────
-
-
-def test_a_venue_without_its_own_heartbeat_pages_and_names_itself(tmp_path):
-    d = Dev2(tmp_path)
-    d.heartbeat("avsync-watchdog-heartbeat-snv.txt")
-    p = d.run(_HB, home_boxes="stream-pp")
-    assert p.returncode == 0, p.stderr
-    calls = d.notifies()
-    assert len(calls) == 1 and "[PP]" in calls[0], calls
-
-
-# ── 3. a table that lost the legacy venue, or is empty, pages ────────────────────────────────────
-
-
-def test_a_table_without_the_legacy_venue_pages(tmp_path):
-    d = Dev2(tmp_path)
-    p = d.run(_HB, extra={"AVSYNC_VENUE_TABLE": "pp|stream-pp|stream-pp.remote.lan|stream-pp\n"})
-    assert p.returncode == 0, p.stderr
-    calls = [c for c in d.notifies() if "--dedup-key avsync-venue-table" in c]
-    assert len(calls) == 1, d.notifies()
-    assert "snv" in calls[0].lower()
-
-
-def test_an_empty_table_pages(tmp_path):
-    d = Dev2(tmp_path)
-    empty = tmp_path / "noboxes"
-    empty.mkdir()
-    p = d.run(_HB, extra={"STRIH_BOXES_DIR": str(empty), "OBS_FLEET": "strih-snv|10.77.9.202|linux-genlock|always\n"})
-    assert p.returncode == 0, p.stderr
-    assert any("--dedup-key avsync-venue-table" in c for c in d.notifies()), d.notifies()
-
-
-def test_an_explicit_venue_narrowing_never_pages_the_table(tmp_path):
-    d = Dev2(tmp_path)
-    d.heartbeat("avsync-watchdog-heartbeat-pp.txt")
-    p = d.run(_HB, extra={"AVSYNC_VENUES": "pp"}, home_boxes="stream-pp")
-    assert p.returncode == 0, p.stderr
-    assert d.notifies() == []
-
-
-def test_the_whole_table_present_never_pages_the_table(tmp_path):
-    d = Dev2(tmp_path)
-    d.heartbeat("avsync-watchdog-heartbeat-snv.txt")
-    p = d.run(_HB)
-    assert p.returncode == 0, p.stderr
-    assert d.notifies() == []
-
-
-# ── 4. the pre-issue-1441 report state moves to the legacy venue's file once ────────────────────
-
-
-def test_the_old_report_state_moves_to_the_snv_file_without_a_repost(tmp_path):
-    d = Dev2(tmp_path)
-    d.heartbeat("avsync-watchdog-heartbeat-snv.txt")
-    # One fixed row epoch for both passes. With `$(date +%s)` each pass saw a row stamped at its own
-    # second, so two passes straddling a second boundary (a slow CI runner) read as a NEW session
-    # and re-posted the START -- a timing-dependent failure that is not about the migration.
-    row_epoch = int(time.time())
-    fetch = (
-        f'for e in {row_epoch - 180} {row_epoch - 90} {row_epoch}; do printf "%s\\t%s\\n" "$e" '
-        '"measured: db=-5.0 [x] AV offset +0 fr (+0 ms) conf 6.0 :: A/V sync OK (offset 0 ms)"; done'
-    )
-    extra = {"AVSYNC_REPORT_FETCH_CMD": fetch, "AVSYNC_VENUES": "snv"}
-    p = d.run(_HB, extra=extra)
-    assert p.returncode == 0, p.stderr
-    assert len(d.curls()) == 1, "the first pass posts the first verdict"
-    snv = tmp_path / "report-state-snv.json"
-    old = tmp_path / "report-state.json"
-    snv.rename(old)                                  # the state as the pre-issue-1441 watchdog left it
-    p = d.run(_HB, extra=extra)
-    assert p.returncode == 0, p.stderr
-    assert len(d.curls()) == 1, "the migrated state must not re-post the first verdict"
-    assert json.loads(snv.read_text())["last_verdict"] == "SEDI"
-    assert not old.exists()
-
-
-def test_dry_run_never_moves_the_old_report_state(tmp_path):
-    d = Dev2(tmp_path)
-    d.heartbeat("avsync-watchdog-heartbeat-snv.txt")
-    old = tmp_path / "report-state.json"
-    old.write_text(json.dumps({"last_verdict": "SEDI"}))
-    fetch = 'printf "%s\\t%s\\n" "$(date +%s)" "measured: db=-5.0 [x] AV offset +0 fr (+0 ms) conf 6.0 :: x"'
-    p = d.run(_HB, ["--dry-run"], extra={"AVSYNC_REPORT_FETCH_CMD": fetch, "AVSYNC_VENUES": "snv"})
-    assert p.returncode == 0, p.stderr
-    assert old.exists() and not (tmp_path / "report-state-snv.json").exists()
-
-
-# ── 5. AVSYNC_VENUES is never glob-expanded ──────────────────────────────────────────────────────
+# ── 1. AVSYNC_VENUES is never glob-expanded ──────────────────────────────────────────────────────
 
 
 def test_avsync_venues_is_never_glob_expanded(tmp_path):
@@ -225,14 +31,17 @@ def test_avsync_venues_is_never_glob_expanded(tmp_path):
     assert "'*'" in p.stderr
 
 
-# ── 6. the table is derived once per pass ────────────────────────────────────────────────────────
+# ── 2. the table is derived once per pass ────────────────────────────────────────────────────────
 
 
 def test_the_table_warnings_print_once_per_pass(tmp_path):
-    d = Dev2(tmp_path)
-    d.heartbeat("avsync-watchdog-heartbeat-snv.txt")
-    table = f"snv|stream-snv|{STREAM_SNV}|obs-e2e-test\nbad|-x|h|k\n"
-    p = d.run(_HB, ["--dry-run"], extra={"AVSYNC_VENUE_TABLE": table})
+    p = subprocess.run(
+        ["bash", str(_REPORT), "--dry-run"],
+        env={"PATH": "/usr/bin:/bin", "HOME": str(tmp_path), "AVSYNC_REPORT_FETCH_CMD": "true",
+             "AVSYNC_REPORT_STATE_FILE": str(tmp_path / "report-state.json"),
+             "AVSYNC_VENUE_TABLE": f"snv|stream-snv|{STREAM_SNV}|obs-e2e-test\nbad|-x|h|k\n"},
+        capture_output=True, text=True, timeout=60,
+    )
     assert p.returncode == 0, p.stderr
     assert p.stderr.count("dropping malformed row") == 1, p.stderr
 

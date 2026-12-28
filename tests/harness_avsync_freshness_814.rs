@@ -191,7 +191,7 @@ fn thresholds_are_inclusive_boundaries() {
 #[test]
 fn malformed_input_fails_closed_never_ok() {
     // A corrupt/absent value must be treated as NO-SIGNAL, never silently allowed (this repo's
-    // standing fail-closed discipline -- cf. avsync_heartbeat_is_stale's "missing/corrupt = stale").
+    // standing fail-closed discipline -- "missing/corrupt = stale").
     let (code, out) = verdict("0", "not-a-number", "5", "35");
     assert_eq!(
         code, 10,

@@ -10,7 +10,7 @@
 # views pitch black -- and the next gate run's cam2->cam1 hop reported UNAVAILABLE / breached the
 # undecodable floor, with NO alert firing anywhere; found only by manual screenshot triage. Every
 # OTHER silent-degradation class on this fleet already has a dev1-side alert watchdog (imag-obs
-# #882, imag-power-envelope #1040, obs-liveness #391, avsync-heartbeat #812) -- the optical
+# #882, imag-power-envelope #1040, obs-liveness #391) -- the optical
 # injection leg had none. The standing rig-degradation-alert rule demands a dead painter (dark
 # monitor) pages immediately, never silently poisoning consecutive gate runs.
 #

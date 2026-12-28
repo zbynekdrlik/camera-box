@@ -28,7 +28,7 @@ WATCHDOG_TIMERS=(
   obs-handles-alert-watchdog.timer:core         # issue 1406 -- OBS process handle leak (growth / ceiling)
   obs-loss-alert-watchdog.timer:core            # issue 1553 -- JPEG XS / Dante / genlock loss, both venues
   av-step-alert-watchdog.timer:core             # issue 1319 -- absolute A/V-offset STEP + BAND arm
-  avsync-heartbeat-alert-watchdog.timer:core    # issue 812  -- A/V-sync heartbeat stale
+  avsync-report-post.timer:core                 # issue 1331 -- the lip-sync report of a session
   optical-chain-alert-watchdog.timer:core       # issue 860  -- cam2 optical-injection dead
   splitter-port-alert-watchdog.timer:core       # issue 739  -- HDMI splitter-port no-signal
   grabber-stuck-alert-watchdog.timer:core       # issue 1128 -- fast-capture grabber STUCK
