@@ -154,25 +154,6 @@ _PRODUCTION_CRITICAL_TIME_BUCKETED = {
     "ndi-portmap-alert-watchdog.sh",       # #1181 -- NDI sender port-map moved
     "imag-obs-alert-watchdog.sh",          # #882  -- imag OBS down / latency-drift / restart-storm
     "measurement-audio-alert-watchdog.sh", # #1310 -- mbc measurement-audio chain reads digital silence
-    "render-freeze-alert-watchdog.sh",     # #1320 -- PROGRAM render freeze / receiver relock storm
-    # #1319 -- av-step's file also carries the production-critical absolute A/V-offset BAND arm: its
-    # OUT_OF_BAND page (av-band-$box) time-buckets so it re-pings "dokolečka" while the stream A/V
-    # offset stays outside the E2E-aligned band (owner: A/V-sync measurement is production-critical,
-    # issue 1308). The file's OTHER notify (the #1267 STEP arm, av-step-$box) stays a stable key --
-    # allowlisting the FILE permits the bucketed band line without requiring every line to bucket.
-    "av-step-alert-watchdog.sh",          # #1319 -- absolute A/V-offset BAND arm (OUT_OF_BAND)
-    # issue 1381 -- an OBS audio mixer off real time (BEHIND / OVERLOADED) or an obs-vban sender
-    # losing audio (VBAN_LOSS) is audible on air (27.9: FOH dropouts for over an hour, noticed by
-    # ear 55 min late). Its inputs are quality-gated: the mixer arm grades one complete dump window
-    # as dumped (a partial start dump reads UNKNOWN; a wall-clock step never rescales the count), and
-    # the VBAN arm counts only loss counters that moved inside the window (late_sends excluded).
-    "audio-mixer-alert-watchdog.sh",      # issue 1381 -- audio mixer off real time / VBAN pacer loss
-    # issue 1406 -- an OBS process leaking handles (5.10.2026: the stream obs64 held 4,066,772,
-    # one registry key per audio tick, ~100 h from the 16.7M per-process cap) dies mid-production
-    # once it hits the cap. Its inputs are quality-gated: growth is graded per pass interval with a
-    # minimum interval (a manual run between passes HOLDs) and a 3-pass confirm, so a one-off step
-    # never pages; a restart re-baselines on the process identity (pid + start time).
-    "obs-handles-alert-watchdog.sh",      # issue 1406 -- OBS handle-count growth / ceiling
 }
 
 # The bucketing markers an inline --dedup-key carries when it time-buckets: the shared bash helper

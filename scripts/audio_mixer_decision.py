@@ -5,9 +5,8 @@ WHY: on 27.9.2026 the resolume cg OBS audio mixer left real time from 06:00 loca
 36, then 215+ per minute; 2760 / 2868 ticks per minute by 06:09, 1753-2201 and 3857 later) and both
 obs-vban outputs to FOH lost audio (2291 underflows / 703 overflows per output by 07:17). Nothing
 paged; FOH heard it at 06:56. Both signals were in the OBS log. bundle_state_gather exposes them on
-each box's :8899 (`audio_mixer_*`, `vban_pacer_*`); this module grades them; the orchestrator
-scripts/audio-mixer-alert-watchdog.sh drives obs-watchdog-decision.sh's 2-pass confirm + throttle
-and airuleset notify (time-bucketed --dedup-key, the production-critical class of issue 1308).
+each box's :8899 (`audio_mixer_*`, `vban_pacer_*`); this module grades them for the box's status
+(scripts/bundle_state_watch.py). The dev1 pager that paged from it is gone (issue 1642): dcontroller alarms.
 
 MIXER arm (classify_mixer) -- one complete `audio-stall #1367` dump window. The dump is written by
 the first audio callback past 60 s on the audio thread's own disciplined clock, so its tick count
@@ -72,7 +71,7 @@ the nested `audio_rx` facet (scripts/bundle_state_audio_rx.py: the gated counter
   overnight is silence too, so paging it needs a production gate, an owner decision); STALE the
   status line is old with no proof the log is live; HEALTHY otherwise.
 
-No I/O -- pytest Tier-0 (the render_freeze_decision.py / issue 1199 python-mirror precedent).
+No I/O -- pytest Tier-0 (the issue 1199 python-mirror precedent).
 """
 import argparse
 import json

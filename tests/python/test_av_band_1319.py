@@ -227,27 +227,6 @@ def test_realistic_deadband_is_quiet_not_stale_at_head_1950():
 
 
 # ---------------------------------------------------------------- F2: non-finite reference guard
-def test_reference_resolution_rejects_non_finite(tmp_path):
-    # #1319 review F2: json.load accepts a bare NaN; a non-finite reference would blind the band arm
-    # (abs(recent - nan) > band is always False -> never pages). resolve_band_reference must reject
-    # it and fall to the 0 ms fallback; a finite value is returned.
-    import os
-    wd = _SCRIPTS / "av-step-alert-watchdog.sh"
-    f = tmp_path / "resid.json"
-    env = dict(os.environ, AV_BAND_REFERENCE_FILE=str(f))
-    env.pop("AV_BAND_REFERENCE_MS", None)
-
-    def _resolve():
-        p = subprocess.run(["bash", "-c", f'source "{wd}"; resolve_band_reference'],
-                           env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-        return p.stdout.decode().strip()
-
-    f.write_text('{"residual_median_ms": NaN}')
-    assert _resolve().startswith("0 fallback"), "NaN must fall to the 0 ms fallback"
-    f.write_text('{"residual_median_ms": Infinity}')
-    assert _resolve().startswith("0 fallback"), "Infinity must fall to the 0 ms fallback"
-    f.write_text('{"residual_median_ms": -16.7}')
-    assert _resolve().split()[0] == "-16.7", "a finite reference is returned"
 
 
 # ---------------------------------------------------------------- Part 2 (#1319): quality gate wiring

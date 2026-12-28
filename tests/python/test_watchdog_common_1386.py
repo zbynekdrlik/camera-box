@@ -279,7 +279,7 @@ def test_a_sourcing_watchdog_keeps_only_documented_local_copies():
             assert wd in sourcing, f"{wd} no longer sources the lib -- update ALLOWED_OVERRIDES"
             assert name in _function_blocks((_SCRIPTS / wd).read_text()), (
                 f"{wd} no longer defines {name}() -- drop it from ALLOWED_OVERRIDES and the lib header")
-    assert len(sourcing) >= 20
+    assert len(sourcing) >= 16
 
 
 def test_the_state_write_lives_only_in_the_lib():
@@ -322,7 +322,7 @@ def test_the_recovery_decision_lives_only_in_the_lib():
                 f"{p.name} still names {name} -- call recovery_latch_fires from the lib")
     callers = [p.name for p in _watchdogs() if "recovery_latch_fires" in p.read_text()]
     assert set(callers) >= {"audio-lag-alert-watchdog.sh",
-                            "genlock-lock-alert-watchdog.sh", "render-freeze-alert-watchdog.sh"}
+                            "genlock-lock-alert-watchdog.sh"}
 
 
 # -- fetch_bundle_json and the per-watchdog *_FETCH_CMD seam ------------------------------------
@@ -413,8 +413,7 @@ def test_a_bad_seam_name_is_a_loud_skip(tmp_path):
 
 
 def test_the_seam_watchdogs_pass_their_own_seam_name():
-    for wd, var in (("audio-mixer-alert-watchdog.sh", "AUDIO_MIXER_FETCH_CMD"),
-                    ("genlock-lock-alert-watchdog.sh", "GENLOCK_LOCK_FETCH_CMD")):
+    for wd, var in (("genlock-lock-alert-watchdog.sh", "GENLOCK_LOCK_FETCH_CMD"),):
         text = (_SCRIPTS / wd).read_text()
         assert "fetch_bundle_json" not in _function_blocks(text), f"{wd} keeps its own fetch copy"
         calls = re.findall(r"fetch_bundle_json \"\$ip\"(?: (\w+))?\)", text)

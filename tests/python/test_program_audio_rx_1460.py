@@ -16,10 +16,8 @@ Tier-0 pytest (no cargo).
 """
 import importlib.util
 import json
-import os
 import pathlib
 import re
-import stat
 import subprocess
 import sys
 
@@ -34,7 +32,6 @@ if str(_SCRIPTS) not in sys.path:
 
 import audio_mixer_decision as amd  # noqa: E402
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-import vban_leg_fakes_1439 as fk  # noqa: E402
 import bundle_state_gather as bsg  # noqa: E402
 import dante_input_continuity as dic  # noqa: E402
 
@@ -309,158 +306,6 @@ def test_the_vban_boxes_are_exactly_the_facts_with_program_vban_streams():
 # ---------------------------------------------------------------------------------------------
 # the real bash watchdog through the AUDIO_MIXER_FETCH_CMD seam
 # ---------------------------------------------------------------------------------------------
-def _body(events, age=4, head=2, key="obs-vban:Zvuk z mixu", gap=10):
-    return json.dumps({"obs_log_head_age_s": str(head), "audio_rx": {key: {
-        "kind": "obs-vban", "name": key.split(":", 1)[-1], "events": events,
-        "deltas": {"lost": events, "concealed": 0, "late": 0}, "pairs": 60, "rebases": 0,
-        "gap_max_s": gap, "age_s": age}}})
-
-
-def _run(tmp_path, body, state, box="stream-pp|stream-pp.remote.lan", dry_run=True, notify=None, page="1",
-         production=None, production_rc=1, extra_env=None):
-    """`production` = the stuck-output probe's key=value lines for the venue's stream box (the SILENT
-    page's production read); None = the stream OBS is absent (rc 1), never a live box."""
-    prod = tmp_path / "production.sh"
-    prod_out = tmp_path / "production.out"
-    prod_out.write_text(production or "", encoding="utf-8")
-    prod.write_text(f"#!/usr/bin/env bash\necho \"$*\" >> '{tmp_path / 'production.args'}'\n"
-                    f"cat '{prod_out}'\nexit {0 if production is not None else production_rc}\n",
-                    encoding="utf-8")
-    prod.chmod(prod.stat().st_mode | stat.S_IEXEC)
-    body_file = tmp_path / "body.json"
-    body_file.write_text(body, encoding="utf-8")
-    fetch = tmp_path / "fetch.sh"
-    fetch.write_text(f"#!/usr/bin/env bash\ncat '{body_file}'\n", encoding="utf-8")
-    fetch.chmod(fetch.stat().st_mode | stat.S_IEXEC)
-    env = dict(os.environ)
-    # issue 1536: the obs-vban receiver tests run stream-pp in its VBAN rollback shape (the SNV boxes as they are)
-    env["STRIH_BOXES_DIR"] = fk.pp_pre_1536_boxes_dir()
-    env.update({"AUDIO_MIXER_FETCH_CMD": str(fetch), "AUDIO_MIXER_BOXES": box,
-                "AUDIO_MIXER_PRODUCTION_CMD": str(prod),
-                "OBS_FLEET_HOME": "stream-pp strih-pp resolume-snv",
-                "AUDIO_MIXER_ALERT_STATE_FILE": str(state),
-                "AIRULESET_NOTIFY": notify or "/nonexistent/airuleset.py"})
-    env.update(extra_env or {})
-    env.pop("AUDIO_MIXER_PROGRAM_RX_PAGE", None)
-    if page is not None:
-        env["AUDIO_MIXER_PROGRAM_RX_PAGE"] = page
-    args = ["bash", str(_SCRIPTS / "audio-mixer-alert-watchdog.sh")] + (["--dry-run"] if dry_run else [])
-    r = subprocess.run(args, capture_output=True, text=True, env=env, timeout=120)
-    assert r.returncode == 0, r.stderr
-    return r.stderr
-
-
-def _pages(log):
-    return [ln for ln in log.splitlines() if "WOULD alert (LOSS)" in ln]
-
-
-def _alerts_now(log):
-    return [ln for ln in _pages(log) if "alert_now=1" in ln]
-
-
-def test_watchdog_a_loss_pages_on_its_first_pass_once_per_incident_and_recovers_log_only(tmp_path):
-    # review round 1: a counter delta is a fact, never a noisy reading -- the timer's 300-420 s pass
-    # gap let one pass alone see a loss in ~27 % of cases, so a 2-pass confirm missed real losses
-    state = tmp_path / "state"
-    first = _run(tmp_path, _body(3), state)
-    page = _alerts_now(first)
-    assert "program_rx=LOSS key=obs-vban:Zvuk z mixu" in first and len(page) == 1, first
-    assert "VBAN vstup OBS 'Zvuk z mixu'" in page[0] and "lost=3" in page[0], page[0]
-    second = _run(tmp_path, _body(3), state)          # the same loss, still in the window
-    assert not _alerts_now(second), second
-    healthy = _run(tmp_path, _body(0), state)
-    assert "program_rx=HEALTHY" in healthy and not _pages(healthy), healthy
-    assert [ln for ln in healthy.splitlines() if "RECOVERY:" in ln and "program-rx" in ln], healthy
-
-
-def test_watchdog_a_long_gap_is_named_in_the_page(tmp_path):
-    page = _alerts_now(_run(tmp_path, _body(190, gap=130), tmp_path / "state"))
-    assert page and "medzera 130 s" in page[0], page
-
-
-def test_watchdog_stale_never_pages(tmp_path):
-    state = tmp_path / "state"
-    for _ in range(3):
-        log = _run(tmp_path, _body(0, age=amd.DEFAULT_STALE_AFTER_S + 1, head=amd.DEFAULT_LOG_LIVE_S + 1),
-                   state)
-        assert "program_rx=STALE" in log and not _pages(log), log
-
-
-def test_watchdog_a_silent_program_on_a_live_log_is_named_and_logged_never_paged(tmp_path):
-    # review round 1: the program stopped while OBS keeps logging (the sender, the NIC or the leg).
-    # Named SILENT on the machine channel; paging it outside a production is an owner decision.
-    state = tmp_path / "state"
-    for _ in range(2):
-        log = _run(tmp_path, _body(0, age=amd.DEFAULT_STALE_AFTER_S + 1, head=2), state)
-        assert "program_rx=SILENT" in log and "SILENT" in log and not _pages(log), log
-
-
-def test_watchdog_a_frozen_log_never_pages_its_last_loss(tmp_path):
-    state = tmp_path / "state"
-    for _ in range(3):
-        log = _run(tmp_path, _body(3, head=amd.DEFAULT_LOG_FROZEN_S + 1), state)
-        assert "program_rx=STALE" in log and not _pages(log), log
-
-
-def test_watchdog_a_box_without_a_receiver_in_its_facts_is_none(tmp_path):
-    state = tmp_path / "state"
-    for _ in range(2):
-        log = _run(tmp_path, _body(3), state, box="resolume-snv|resolume.lan")
-        assert "program_rx=NONE" in log and not _pages(log), log
-
-
-def test_watchdog_the_dante_box_grades_the_dante_entry(tmp_path):
-    state = tmp_path / "state"
-    body = _body(2, key="dante")
-    page = _alerts_now(_run(tmp_path, body, state, box="strih-snv|10.77.9.202"))
-    assert page and "Dante vstup OBS" in page[0], page
-
-
-def test_watchdog_another_receivers_loss_never_pages_the_program(tmp_path):
-    state = tmp_path / "state"
-    body = _body(9, key="obs-vban:VBAN bench (issue 1460)")
-    for _ in range(2):
-        log = _run(tmp_path, body, state)
-        assert "program_rx=UNKNOWN" in log and not _pages(log), log
-
-
-def test_watchdog_sends_a_time_bucketed_key(tmp_path):
-    calls = tmp_path / "notify-calls.txt"
-    notify = tmp_path / "notify.py"
-    notify.write_text("import sys\n"
-                      f"open({str(calls)!r}, 'a').write(' '.join(sys.argv[1:]) + '\\n')\n",
-                      encoding="utf-8")
-    state = tmp_path / "state"
-    for _ in range(2):
-        _run(tmp_path, _body(4), state, dry_run=False, notify=str(notify))
-    sent = calls.read_text(encoding="utf-8").splitlines()
-    assert len(sent) == 1, sent
-    # issue 1553 (dcontroller, 20.12.2026): the owner policy lets through only the `page:<check>:...`
-    # class, so a bare `program-rx-...` key was answered `suppressed` and the page never arrived.
-    assert re.search(r"--dedup-key page:program-rx-stream-pp:program-rx-stream-pp-\d+$", sent[0]), sent[0]
-    assert "✅" not in sent[0]
-
-
-def test_watchdog_the_arm_ships_disabled_it_logs_a_loss_but_never_pages(tmp_path):
-    calls = tmp_path / "notify-calls.txt"
-    notify = tmp_path / "notify.py"
-    notify.write_text("import sys\n"
-                      f"open({str(calls)!r}, 'a').write(' '.join(sys.argv[1:]) + '\\n')\n",
-                      encoding="utf-8")
-    state = tmp_path / "state"
-    for _ in range(3):
-        log = _run(tmp_path, _body(4), state, dry_run=False, notify=str(notify), page=None)
-        assert "program_rx=LOSS" in log and "paging is DISABLED" in log, log
-    assert not calls.exists()
-
-
-def test_the_window_outlives_the_longest_pass_gap_of_the_timer():
-    # review round 1: one pass must always see a loss pair (two status lines 10 s apart): the window
-    # covers the longest gap between two passes (OnUnitActiveSec + RandomizedDelaySec) + one period
-    timer = (_ROOT / "systemd/audio-mixer-alert-watchdog.timer").read_text()
-    period = int(re.search(r"^OnUnitActiveSec=(\d+)min", timer, re.M).group(1)) * 60
-    spread = int(re.search(r"^RandomizedDelaySec=(\d+)min", timer, re.M).group(1)) * 60
-    assert bsg.AUDIO_RX_WINDOW_S >= period + spread + 10 + 60, (period, spread)
 
 
 def test_the_pager_gates_the_e2e_obs_vban_counters_except_late_and_stale():
@@ -551,7 +396,6 @@ def test_an_error_only_dante_receiver_never_reads_healthy():
     assert e["events"] == 0 and e["age_s"] is None
     assert amd.classify_program_rx(e, "dante", 1, 2) == "SILENT"
     assert amd.classify_program_rx(e, "dante", 1, None) == "UNKNOWN"
-
 
 
 # --- review round 3 --------------------------------------------------------------------------

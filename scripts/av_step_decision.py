@@ -13,8 +13,7 @@ the dev1 watchdog that reads them from the stream box and decides when to page a
 
 No I/O, no ssh, no OBS, no MCP — exhaustively unit-testable (pytest), the audio_lag #1226 / #1199
 python-mirror precedent, so the decision RED->GREENs LOCALLY under Tier-0 (#557 kills cargo). The
-orchestrator scripts/av-step-alert-watchdog.sh curls the JSON, calls `analyze` here, and drives
-obs-watchdog-decision.sh's confirm/throttle + airuleset notify (--dedup-key #1206).
+box's status calls `analyze` (scripts/bundle_state_watch.py); the dev1 pager is gone (issue 1642).
 
 The COVARIATE, not subtracted: a live pin jump 976->1024 (E2E test-latency churn) left the raw
 measured offset ~unchanged, so `offset - pin` reads a −48 ms PHANTOM step. Instead the box reports a

@@ -14,7 +14,6 @@ RECORDING-based residual (âˆ’35.3 ms) while the dock's own estimator carried a â
 """
 import importlib.util
 import json
-import os
 import pathlib
 import subprocess
 import sys
@@ -173,26 +172,6 @@ def test_cli_dock_reference():
 
 
 # ---------------------------------------------------------------- resolve_band_reference dock pref
-def test_resolve_band_reference_prefers_dock_native_median(tmp_path):
-    wd = _SCRIPTS / "av-step-alert-watchdog.sh"
-    f = tmp_path / "resid.json"
-    env = dict(os.environ, AV_BAND_REFERENCE_FILE=str(f))
-    env.pop("AV_BAND_REFERENCE_MS", None)
-
-    def _resolve():
-        p = subprocess.run(["bash", "-c", f'source "{wd}"; resolve_band_reference'],
-                           env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-        return p.stdout.decode().strip()
-
-    # dock median present -> preferred over the recording residual
-    f.write_text(json.dumps({"residual_median_ms": -35.3, "dock_offset_median_ms": 42.0}))
-    out = _resolve()
-    assert out.split()[0] == "42.0", out
-    assert "dock_offset_median_ms" in out
-    # dock median absent -> falls back to the recording residual, and SAYS so
-    f.write_text(json.dumps({"residual_median_ms": -35.3}))
-    out = _resolve()
-    assert out.split()[0] == "-35.3" and "residual_median_ms" in out
 
 
 # ---------------------------------------------------------------- non-finite guard (review fix)

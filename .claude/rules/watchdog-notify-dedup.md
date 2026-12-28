@@ -82,8 +82,6 @@ production without, invisible without a page:
 | `ndi-portmap-alert-watchdog.sh` | #1181 | NDI sender port-map moved |
 | `imag-obs-alert-watchdog.sh` | #882 | imag OBS down / latency-drift / restart-storm |
 | `measurement-audio-alert-watchdog.sh` | #1310 | mbc measurement-audio chain digital-silent (TEST-gated) |
-| `audio-mixer-alert-watchdog.sh` | issue 1381 | an OBS audio mixer off real time (BEHIND / OVERLOADED), an obs-vban sender losing audio (VBAN_LOSS) or the mix buffering ratcheted above its start (RAISED) -- audible on air |
-| `obs-handles-alert-watchdog.sh` | issue 1406 | an OBS process leaking handles (GROWING over 3 passes / over the CEILING) -- it freezes at the per-process cap mid-production |
 | `obs-loss-alert-watchdog.py` | issue 1553 | JPEG XS / Dante / genlock packet loss on an OBS input of either venue, re-paged every 10 min while it lasts -- `page:obs-loss-<box>` (stable key, airuleset buckets it per 10 min) |
 
 (`measurement-audio-alert-watchdog.sh` is EVENT-gated on `rig-mode-state.sh` like splitter-port #1290
@@ -96,14 +94,6 @@ The DIAGNOSTIC / TEST-mode watchdogs stay one-ping-per-incident (a stable key, N
 optical-chain (#860), obs-burn-reconcile (#1060), mv-fps (#771),
 rig-status (#787), **asio-starve (#1023)** and **vb-matrix (#1227)**. Do NOT
 time-bucket any of these — the exception is NARROW.
-
-**Split file — `av-step-alert-watchdog.sh` (#1319):** the #1267 STEP arm stays DIAGNOSTIC (a stable
-`av-step-$box` key, one ping per incident), but the SAME file now also carries the production-critical
-absolute A/V-offset BAND arm, whose OUT_OF_BAND page (`av-band-$box`) TIME-BUCKETS via
-`watchdog_notify_key` — A/V-sync measurement is production-critical (issue 1308), so it re-pings
-"dokolečka" while the stream offset stays outside the E2E-aligned band. The file is therefore
-allowlisted in the #1206 sweep; allowlisting the FILE permits the bucketed band line without requiring
-the step line to bucket (the sweep is file-scoped, not key-scoped).
 
 **asio-starve (#1023) and vb-matrix (#1227) were RE-classified OUT of production-critical (#1308 step-3,
 owner ruling 14.9.2026 „5 A"):** VB-Matrix on the stream box is NOT production audio — its

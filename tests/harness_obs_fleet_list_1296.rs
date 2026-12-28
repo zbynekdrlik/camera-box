@@ -4,7 +4,7 @@
 //!
 //! Root cause (issue 1296): fleet membership was duplicated as SIX independent literals — the five
 //! `BOXES="${X_BOXES:-strih|… stream-snv|…}"` defaults in
-//! audio-lag/av-step/network-reach-alert-watchdog.sh, plus obs-liveness's
+//! audio-lag/network-reach-alert-watchdog.sh, plus obs-liveness's
 //! hardcoded STRIH_HOST/STREAM_HOST `--box` pair — so registering RESOLUME-SNV meant editing six
 //! files with no source of truth. This file pins the new single-source-of-truth lib: the pure
 //! `obs_fleet_boxes <facet>` policy (which must reproduce each facet's current byte-exact default)
@@ -149,8 +149,6 @@ fn fleet_boxes_reproduces_the_legacy_byte_exact_defaults_1296() {
         snv("strih-snv|@STRIH_SNV@ stream-snv|@STREAM_SNV@ strih-pp|strih-pp.remote.lan stream-pp|stream-pp.remote.lan")
     );
     assert_eq!(boxes("vb-matrix"), snv("stream-snv|@STREAM_SNV@"));
-    // av-step: stream only (the av-sync dock box, #1267).
-    assert_eq!(boxes("av-step"), snv("stream-snv|@STREAM_SNV@"));
 }
 
 #[test]
@@ -163,8 +161,8 @@ fn fleet_boxes_carries_resolume_only_where_the_facet_applies_1296() {
             boxes(facet)
         );
     }
-    // resolume has no mbc audio (audio-lag/av-step) and no VB-Matrix — it must NOT be in those.
-    for facet in ["audio-lag", "av-step", "vb-matrix", "obs-liveness"] {
+    // resolume has no mbc audio (audio-lag) and no VB-Matrix — it must NOT be in those.
+    for facet in ["audio-lag", "vb-matrix", "obs-liveness"] {
         assert!(
             !boxes(facet).contains("resolume-snv"),
             "facet {facet} must NOT carry resolume-snv: {}",
@@ -190,7 +188,7 @@ fn fleet_boxes_genlock_lock_excludes_retired_imag_1316() {
         snv("strih-snv|@STRIH_SNV@ stream-snv|@STREAM_SNV@ strih-pp|strih-pp.remote.lan stream-pp|stream-pp.remote.lan")
     );
     // A retired imag must not appear in ANY facet roster.
-    for facet in ["genlock-lock", "audio-lag", "av-step", "vb-matrix"] {
+    for facet in ["genlock-lock", "audio-lag", "vb-matrix"] {
         assert!(
             !boxes(facet).contains("imag"),
             "facet {facet} must NOT carry retired imag: {}",
@@ -255,13 +253,7 @@ fn fleet_windows_strih_row_is_retired_from_the_list_1317() {
 fn fleet_strih_lx_facet_membership_by_premise_1317() {
     // strih-snv joins every facet whose premise is a platform-neutral read of the production strih
     // (ping / OBS-WS :4455 / its own :8899 bundle-state server / its dantesync :8898).
-    for facet in [
-        "audio-lag",
-        "network-reach",
-        "obs-liveness",
-        "genlock-lock",
-        "render-freeze",
-    ] {
+    for facet in ["audio-lag", "network-reach", "obs-liveness", "genlock-lock"] {
         assert!(
             boxes(facet).contains(&snv("strih-snv|@STRIH_SNV@")),
             "facet {facet} must watch the production strih-snv: {}",
@@ -272,15 +264,8 @@ fn fleet_strih_lx_facet_membership_by_premise_1317() {
         fleet_stdout("obs_fleet_facet_members ndi-portmap"),
         "strih-snv"
     );
-    // vb-matrix is a WINDOWS VB-Audio Matrix process check (PipeWire replaced it on strih-snv);
-    // av-step is the stream box's av-sync dock only.
-    for facet in ["vb-matrix", "av-step"] {
-        assert!(
-            !boxes(facet).contains("strih-snv"),
-            "facet {facet} must NOT carry strih-snv: {}",
-            boxes(facet)
-        );
-    }
+    // vb-matrix is a WINDOWS VB-Audio Matrix process check (PipeWire replaced it on strih-snv).
+    assert!(!boxes("vb-matrix").contains("strih-snv"));
 }
 
 #[test]
@@ -298,22 +283,18 @@ fn dantesync_clock_default_obs_nodes_name_the_production_strih_1317() {
     );
 }
 
-const ALL_FACETS: [&str; 15] = [
+const ALL_FACETS: [&str; 11] = [
     "audio-lag",
-    "av-step",
     "vb-matrix",
     "network-reach",
     "obs-liveness",
     "genlock-lock",
-    "render-freeze",
     "ndi-portmap",
     "obs-session",
     "burn-reconcile",
     "rig-restore",
     "ndi-sender",
     "win-baseline",
-    "audio-mixer",
-    "obs-handles",
 ];
 
 // ---------------------------------------------------------------------------------------------
@@ -503,7 +484,6 @@ fn watchdog_src(script: &str) -> String {
 fn watchdogs_source_the_obs_fleet_lib_1296() {
     for script in [
         "audio-lag-alert-watchdog.sh",
-        "av-step-alert-watchdog.sh",
         "network-reach-alert-watchdog.sh",
         "obs-liveness-watchdog.sh",
     ] {
@@ -519,7 +499,6 @@ fn each_boxes_watchdog_derives_its_default_from_obs_fleet_boxes_1296() {
     // The BOXES= watchdogs each derive their default via obs_fleet_boxes <facet>.
     for (script, facet) in [
         ("audio-lag-alert-watchdog.sh", "audio-lag"),
-        ("av-step-alert-watchdog.sh", "av-step"),
         ("network-reach-alert-watchdog.sh", "network-reach"),
     ] {
         assert!(
@@ -535,10 +514,6 @@ fn sourced_boxes_default_is_byte_exact_for_the_legacy_facets_1296() {
     assert_eq!(
         watchdog_var("audio-lag-alert-watchdog.sh", "BOXES", &[]),
         snv("strih-snv|@STRIH_SNV@ stream-snv|@STREAM_SNV@ strih-pp|strih-pp.remote.lan stream-pp|stream-pp.remote.lan")
-    );
-    assert_eq!(
-        watchdog_var("av-step-alert-watchdog.sh", "BOXES", &[]),
-        snv("stream-snv|@STREAM_SNV@")
     );
 }
 

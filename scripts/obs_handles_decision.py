@@ -9,8 +9,7 @@ have frozen OBS during the next production. Nothing read a handle count; the lea
 accident. bundle_state_gather now serves the OBS process's count on each box's :8899
 (`obs_handles`, `obs_handles_pid`, `obs_handles_start`, Linux `obs_handles_run` +
 `obs_handles_limit`); this module grades one pass's reading against the reference sample the
-watchdog kept from its last pass, and scripts/obs-handles-alert-watchdog.sh drives the confirm,
-throttle and time-bucketed notify.
+caller kept from its last pass (scripts/bundle_state_watch.py; the dev1 pager is gone, issue 1642).
 
 The process identity is `<pid>@<run token>` when the box serves one (Linux: boot id + start ticks,
 which a wall-clock step never moves -- strih-snv steps its clock as the dantesync date master),
@@ -48,7 +47,7 @@ Calibration (the 5.10 readings on the ticket):
 Both inputs are quality-gated per .claude/rules/watchdog-notify-dedup.md: the growth is a rate over
 one pass interval (never a since-start quantity) and the ceiling is the current level.
 
-No I/O -- pytest Tier-0 (the render_freeze_decision.py / audio_mixer_decision.py precedent).
+No I/O -- pytest Tier-0 (the audio_mixer_decision.py precedent).
 """
 import argparse
 import json

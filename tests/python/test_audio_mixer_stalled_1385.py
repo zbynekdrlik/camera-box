@@ -24,16 +24,13 @@ import calendar
 import gzip
 import importlib.util
 import json
-import os
 import pathlib
-import stat
 import subprocess
 import sys
 import time
 
 import pytest
 # issue 1584: stream-snv's address is read from its fact (the SNV renumber), never typed here.
-from snv_facts_1584 import STREAM_SNV  # noqa: E402
 
 _ROOT = pathlib.Path(__file__).resolve().parents[2]
 _SCRIPTS = _ROOT / "scripts"
@@ -456,18 +453,6 @@ def _verdicts(passes):
     return [(t, body, amd.analyze(body, 1)["mixer_verdict"]) for t, body in passes]
 
 
-def _compress(seq, keep=2):
-    """Runs of one verdict cut to `keep` passes: the watchdog state machine is idempotent after the
-    second identical pass, so the real bash sees every transition without 864 invocations."""
-    out = []
-    run = 0
-    for i, item in enumerate(seq):
-        run = run + 1 if i and item[2] == seq[i - 1][2] else 1
-        if run <= keep:
-            out.append(item)
-    return out
-
-
 def test_a_log_frozen_for_days_after_a_stop_never_pages_stalled():
     full = _lines("control-0300-0415")
     seq = _verdicts(_frozen_log_passes(_stopped_thread(full), dies=_tod(3, 45, 0)))
@@ -529,97 +514,6 @@ def test_replay_a_stopped_thread_on_a_box_without_vban_pages_stalled():
 # ---------------------------------------------------------------------------------------------
 # the real bash orchestrator over the stopped-thread replay: one page, STALLED, time-bucketed arm
 # ---------------------------------------------------------------------------------------------
-def _run_watchdog(tmp_path, body, state_file, now=None):
-    body_file = tmp_path / "body.json"
-    body_file.write_text(body, encoding="utf-8")
-    fetch = tmp_path / "fetch.sh"
-    fetch.write_text(f"#!/usr/bin/env bash\ncat '{body_file}'\n", encoding="utf-8")
-    fetch.chmod(fetch.stat().st_mode | stat.S_IEXEC)
-    env = dict(os.environ)
-    env.update({
-        "AUDIO_MIXER_FETCH_CMD": str(fetch),
-        "AUDIO_MIXER_BOXES": f"stream|{STREAM_SNV}",
-        "AUDIO_MIXER_ALERT_STATE_FILE": str(state_file),
-        "AIRULESET_NOTIFY": "/nonexistent/airuleset.py",
-    })
-    if now is not None:
-        env["AUDIO_MIXER_NOW_EPOCH"] = str(int(now))
-    r = subprocess.run(["bash", str(_SCRIPTS / "audio-mixer-alert-watchdog.sh"), "--dry-run"],
-                       capture_output=True, text=True, env=env, timeout=60)
-    assert r.returncode == 0, r.stderr
-    return r.stderr
-
-
-def test_watchdog_dry_run_pages_a_stopped_thread_once(tmp_path):
-    full = _lines("control-0300-0415")
-    lines = _stopped_thread(full)
-    state = tmp_path / "state"
-    start, end = _sec(full[0]), _sec(full[-1])
-    t = start + 60
-    would = []
-    logs = []
-    while t <= end:
-        log = _run_watchdog(tmp_path, _bundle_at(lines, t), state)
-        logs.append(log)
-        would += [(_hms(t), ln) for ln in log.splitlines() if "WOULD alert" in ln]
-        t += PASS_S
-    assert would, "\n".join(logs[-3:])
-    assert all("STALLED" in ln for _t, ln in would), would
-    assert all(tt > "03:30:00" for tt, _ln in would), would
-    fired = [ln for _t, ln in would if "alert_now=1" in ln]
-    assert len(fired) == 1, would
-    assert any("log_head_age=" in lg for lg in logs)
-
-
-def _mixer_body(age_s, head_age_s):
-    return json.dumps({"audio_mixer_ticks": "2813", "audio_mixer_ticks_over": "0",
-                       "audio_mixer_window_ms": "60011", "audio_mixer_tick_ms": "21.3",
-                       "audio_mixer_age_s": str(age_s), "obs_log_head_age_s": str(head_age_s)})
-
-
-def test_watchdog_stale_between_two_stalled_passes_resets_the_confirm(tmp_path):
-    state = tmp_path / "state"
-    stalled, stale = _mixer_body(420, 4), _mixer_body(420, 900)
-    for body in (stalled, stale, stalled):
-        log = _run_watchdog(tmp_path, body, state)
-        assert "WOULD alert" not in log, log
-    log = _run_watchdog(tmp_path, stalled, state)   # two in a row: now it pages
-    assert "WOULD alert (STALLED)" in log, log
-
-
-def test_watchdog_dry_run_never_pages_a_log_frozen_for_days(tmp_path):
-    full = _lines("control-0300-0415")
-    seq = _compress(_verdicts(_frozen_log_passes(_stopped_thread(full), dies=_tod(3, 45, 0))))
-    assert sum(1 for _t, _b, v in seq if v == "STALLED") >= 2
-    state = tmp_path / "state"
-    for t, body, v in seq:
-        log = _run_watchdog(tmp_path, body, state, now=1_790_000_000 + t)
-        assert "WOULD alert" not in log, f"day {int(t // 86400)} {v}: {log}"
-
-
-def test_watchdog_dry_run_pages_a_stopped_thread_on_a_box_without_vban_once(tmp_path):
-    full = _lines("control-0300-0415")
-    lines = _stream_shaped(full)
-    state = tmp_path / "state"
-    start, end = _sec(full[0]), _sec(full[-1])
-    t = start + 60
-    fired = []
-    while t <= end:
-        log = _run_watchdog(tmp_path, _bundle_at(lines, t), state)
-        fired += [ln for ln in log.splitlines() if "WOULD alert" in ln and "alert_now=1" in ln]
-        t += PASS_S
-    assert len(fired) == 1 and "STALLED" in fired[0] and "stream" in fired[0], fired
-
-
-def test_watchdog_dry_run_logs_stale_without_a_page_when_the_log_stopped(tmp_path):
-    body = json.dumps({"audio_mixer_ticks": "2813", "audio_mixer_ticks_over": "0",
-                       "audio_mixer_window_ms": "60011", "audio_mixer_tick_ms": "21.3",
-                       "audio_mixer_age_s": "420", "obs_log_head_age_s": "900"})
-    state = tmp_path / "state"
-    for _ in range(3):
-        log = _run_watchdog(tmp_path, body, state)
-        assert "WOULD alert" not in log
-    assert "mixer=STALE" in log
 
 
 # ---------------------------------------------------------------------------------------------
@@ -659,15 +553,6 @@ def test_a_log_head_that_is_not_a_zone_offset_is_never_a_mismatch():
     assert amd.classify_log_clock(7260, 7259, 300) == "MISMATCH"     # 60 s: still a fresh line
 
 
-def test_watchdog_never_blames_the_clock_for_a_hung_obs_whose_websocket_still_logs(tmp_path):
-    state = tmp_path / "state"
-    for i, head in enumerate((301, 300, 302, 299, 301)):
-        log = _run_watchdog(tmp_path, _mixer_body(900, head), state,
-                            now=1_790_000_000 + i * 300)
-        assert "clock MISMATCH" not in log, log
-        assert "WOULD alert (CLOCK)" not in log, log
-
-
 def test_cli_grades_the_log_clock_from_the_previous_pass():
     body = json.dumps({"audio_mixer_ticks": "2813", "audio_mixer_ticks_over": "0",
                        "audio_mixer_window_ms": "60011", "audio_mixer_tick_ms": "21.3",
@@ -682,62 +567,8 @@ def test_cli_grades_the_log_clock_from_the_previous_pass():
     assert "log_clock=UNKNOWN" in out
 
 
-def test_watchdog_pages_once_when_the_log_clock_disagrees(tmp_path):
-    state = tmp_path / "state"
-    live_offset = _mixer_body(30, 7203)       # a fresh dump, a live log stamped 2 h off
-    logs = [_run_watchdog(tmp_path, live_offset, state, now=1_790_000_000 + i * 300)
-            for i in range(5)]
-    fired = [ln for lg in logs for ln in lg.splitlines() if "WOULD alert" in ln]
-    assert len(fired) == 1 and "CLOCK" in fired[0], fired
-    assert "WOULD alert" not in logs[0] + logs[1]      # no previous pass, then one: confirming
-    # the clocks agree again -> the guard clears on the machine channel only
-    log = _run_watchdog(tmp_path, _mixer_body(30, 4), state, now=1_790_000_000 + 5 * 300)
-    assert "WOULD alert" not in log
-    assert "RECOVERY" in log and "clock" in log
-
-
-def test_watchdog_never_flags_a_frozen_log_as_a_clock_mismatch(tmp_path):
-    state = tmp_path / "state"
-    for i in range(6):
-        body = _mixer_body(420, 900 + i * 300)   # OBS dead: the head ages with the wall clock
-        log = _run_watchdog(tmp_path, body, state, now=1_790_000_000 + i * 300)
-        assert "WOULD alert" not in log, log
-        assert "clock MISMATCH" not in log, log
-
-
-def test_replay_a_live_log_on_an_offset_box_clock_pages_the_blind_pager_once(tmp_path):
-    # The stream-shaped real replay, but the gather's clock runs 2 h ahead of the OBS stamps: every
-    # mixer verdict reads STALE (blind), and the clock guard pages that exactly once.
-    full = _lines("control-0300-0415")
-    lines = _stream_shaped(full, cut=_tod(5, 0, 0))   # the audio thread never stops here
-    state = tmp_path / "state"
-    start, end = _sec(full[0]), _sec(full[-1])
-    t = start + 60
-    fired = []
-    verdicts = set()
-    while t <= end:
-        text = "".join(ln for ln in lines if _sec(ln) <= t)
-        body = json.loads(_bundle_at(lines, t))
-        body["obs_log_head_age_s"] = bsg.obs_log_head_age_s_from_log(text, (t + 7200) % 86400)
-        verdicts.add(amd.analyze(json.dumps(body), 1)["mixer_verdict"])
-        log = _run_watchdog(tmp_path, json.dumps(body), state, now=1_790_000_000 + t)
-        fired += [ln for ln in log.splitlines() if "WOULD alert" in ln]
-        t += PASS_S
-    assert "STALE" in verdicts and verdicts <= {"STALE", "UNKNOWN"}, verdicts
-    assert len(fired) == 1 and "CLOCK" in fired[0], fired
-
-
 def test_the_frozen_bound_does_not_follow_the_stale_override():
     # AUDIO_MIXER_STALE_AFTER_S widens the dump window only; the frozen-log bound stays fixed, so a
     # dead OBS's last counts are still graded on at most one pass a day.
     assert _mixer(30, 181, ticks=2760, over=797, stale_after_s=600) == "STALE"
     assert _mixer(30, 180, ticks=2760, over=797, stale_after_s=600) == "BEHIND"
-
-
-def test_watchdog_source_pages_stalled_through_the_time_bucketed_mixer_arm():
-    src = (_SCRIPTS / "audio-mixer-alert-watchdog.sh").read_text(encoding="utf-8")
-    assert 'STALLED) handle_arm "$box" "STALLED" "audio-mixer" "audio-mixer"' in src
-    assert '--log-live-s "$LOG_LIVE_S"' in src
-    assert 'LOG_LIVE_S="${AUDIO_MIXER_LOG_LIVE_S:-60}"' in src
-    # the dump age is a lower bound once the last dumps left the tail
-    assert "aspoň **${age} s**" in src

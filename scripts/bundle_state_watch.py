@@ -31,7 +31,7 @@ from bundle_state_host import linux_obs_handles
 
 LOCK_LOST_S = 60.0        # two status lines (one per 30 s): a camera switched on is locked again by then
 LOCK_LINE_MAX_AGE_S = 180.0
-RELOCK_KEEP_S = 600.0     # render_freeze_decision's freshness of a storm
+RELOCK_KEEP_S = 600.0     # a relock storm older than this is over
 MV_WINDOW_S = 60.0        # a `multiview-audit` line per 5 s
 MV_MIN_LINES = 6
 MIX_HOLE_KEEP_S = 300.0   # a hole is over when it is counted, so it is said this long

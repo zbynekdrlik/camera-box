@@ -13,15 +13,11 @@ and `obs-vban` line of four windows, cut read-only from the resolume OBS logs wi
 
 A pass at time T sees every line logged up to T (the box's :8899 gather reads the log as it stood),
 exactly like the dev1 timer every 5 minutes. The python replay sweeps every pass phase with the
-same 2-pass confirm as scripts/lib/obs-watchdog-decision.sh; one phase per fixture is also driven
-through the REAL scripts/audio-mixer-alert-watchdog.sh --dry-run via its FETCH_CMD seam.
+same 2-pass confirm as scripts/lib/obs-watchdog-decision.sh.
 """
 import gzip
 import json
-import os
 import pathlib
-import stat
-import subprocess
 import sys
 
 import pytest
@@ -147,45 +143,3 @@ def test_onset_pages_the_mixer_arm_within_the_first_quarter_hour():
 # ---------------------------------------------------------------------------------------------
 # the real bash orchestrator over the same replay (its FETCH_CMD seam, --dry-run, scratch state)
 # ---------------------------------------------------------------------------------------------
-def _run_watchdog(tmp_path, body, state_file):
-    body_file = tmp_path / "body.json"
-    body_file.write_text(body, encoding="utf-8")
-    fetch = tmp_path / "fetch.sh"
-    fetch.write_text(f"#!/usr/bin/env bash\ncat '{body_file}'\n", encoding="utf-8")
-    fetch.chmod(fetch.stat().st_mode | stat.S_IEXEC)
-    env = dict(os.environ)
-    env.update({
-        "AUDIO_MIXER_FETCH_CMD": str(fetch),
-        "AUDIO_MIXER_BOXES": "resolume|resolume.lan",
-        "AUDIO_MIXER_ALERT_STATE_FILE": str(state_file),
-        "OBS_FLEET_HOME": "resolume",
-        "AIRULESET_NOTIFY": "/nonexistent/airuleset.py",
-    })
-    r = subprocess.run(["bash", str(_SCRIPTS / "audio-mixer-alert-watchdog.sh"), "--dry-run"],
-                       capture_output=True, text=True, env=env, timeout=60)
-    assert r.returncode == 0, r.stderr
-    return r.stderr
-
-
-@pytest.mark.parametrize("name,expect_page", [
-    ("onset-0540-0630", True),
-    ("control-0300-0415", False),
-    ("clean-2000-2045", False),
-    ("start-1949-1957", False),
-])
-def test_watchdog_dry_run_replay(tmp_path, name, expect_page):
-    lines = _lines(name)
-    state = tmp_path / "state"
-    start, end = _sec(lines[0]), _sec(lines[-1])
-    t = start + 60
-    would = []
-    while t <= end:
-        log = _run_watchdog(tmp_path, _bundle_at(lines, t), state)
-        would += [(_hms(t), ln) for ln in log.splitlines() if "WOULD alert" in ln]
-        t += PASS_S
-    if expect_page:
-        assert any("VBAN_LOSS" in ln for _t, ln in would), would
-        assert any(("OVERLOADED" in ln or "BEHIND" in ln) for _t, ln in would), would
-        assert all(tt >= "06:00:00" for tt, _ln in would), would
-    else:
-        assert not would, would

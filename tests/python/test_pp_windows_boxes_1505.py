@@ -91,8 +91,8 @@ def test_both_pp_windows_boxes_route_to_the_pinned_zip():
 
 # --- the fleet list ---------------------------------------------------------------------------------
 
-FACETS = ("audio-lag av-step vb-matrix network-reach obs-liveness genlock-lock render-freeze "
-          "ndi-portmap obs-session burn-reconcile rig-restore ndi-sender win-baseline audio-mixer obs-handles "
+FACETS = ("audio-lag vb-matrix network-reach obs-liveness genlock-lock "
+          "ndi-portmap obs-session burn-reconcile rig-restore ndi-sender win-baseline "
           "build-parity").split()
 
 
