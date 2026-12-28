@@ -1,7 +1,7 @@
 """issue 1553 -- the CG arm of the program-audio guard becomes ADVISORY (ROZHODNUTÉ 25.11.2026,
 issuecomment-7174499060) while BOTH hold: (a) the stream OBS program tree carries no audible input
-but the program-audio input (read over OBS-WS, read-only), (b) fohmixer's mbc proof reads ok AND
-hand1_sync_only. Either unreadable, stale or false = the strict fail-closed arm exactly as before.
+but the program-audio input (read over OBS-WS, read-only), (b) smixer, the stream's only mixer, hears
+nothing but HAND 1 sync in it (issue 1720). Either unreadable, stale or false = the strict fail-closed arm exactly as before.
 
 Fakes only: no box, no network (the HTTP read and the OBS-WS client are replaced in-process).
 """
@@ -32,8 +32,7 @@ from test_program_audio_cg_1404 import (  # noqa: E402
     CGOBS, SP, _FakeArm, _guard, _reading, _run, _served_file, _state)
 
 TEXT = "cg advisory (mbc proof: hand1 sync only, program tree: mbc only)"
-PROOF = {"ok": True, "ts": "2026-11-25T21:30:00Z", "open": ["Hand1sync #"], "hand1_sync_only": True,
-         "outputs": {"OM STREAM": "Ext. Out 3/4"}, "age_ms": 4000}
+PROOF = {"app": "smixer", "version": "0.23.0", "state": "on", "health": "ok", "heard": ["hand1sync"]}
 
 
 def _applies(now=100.0):
@@ -259,26 +258,28 @@ def test_a_missing_websocket_client_is_unreadable_never_a_dead_thread(monkeypatc
 # (b) the mbc proof
 # ---------------------------------------------------------------------------------------------
 
-def test_the_proof_needs_ok_and_hand1_sync_only_true():
+def test_only_hand1_sync_heard_is_the_proof():
     r = adv.mbc_proof_verdict(PROOF)
-    assert r.ok is True and r.extra_age_s == 4.0
-    assert adv.mbc_proof_verdict(dict(PROOF, hand1_sync_only=False)).ok is False
-    assert adv.mbc_proof_verdict(dict(PROOF, hand1_sync_only="true")).ok is None
-    assert adv.mbc_proof_verdict({k: v for k, v in PROOF.items() if k != "hand1_sync_only"}).ok is None
-    r = adv.mbc_proof_verdict({"ok": False, "reason": "MBC Live not running"})
-    assert r.ok is None and "MBC Live not running" in r.why
-    assert adv.mbc_proof_verdict(dict(PROOF, ok="yes")).ok is None
-    assert adv.mbc_proof_verdict([PROOF]).ok is None
+    assert r.ok is True and r.why == "hand1 sync only"
+    r = adv.mbc_proof_verdict(dict(PROOF, heard=["hand1sync", "hand4", "band"]))
+    assert r.ok is False and r.why == "not hand1 sync only (open hand4, band)"
+    r = adv.mbc_proof_verdict(dict(PROOF, heard=["hand4"]))
+    assert r.ok is False and "open hand4" in r.why
+    r = adv.mbc_proof_verdict(dict(PROOF, heard=[]))  # nothing is heard: not hand1 either
+    assert r.ok is False and r.why == "not hand1 sync only (nothing is heard)"
 
 
-def test_fohmixer_text_is_cleaned_and_cut():
-    r = adv.mbc_proof_verdict({"ok": False, "reason": "line1\nline2\x1b[31m" + "x" * 300})
+@pytest.mark.parametrize("payload", [
+    {k: v for k, v in PROOF.items() if k != "heard"},  # the mixer does not run
+    dict(PROOF, heard=None), dict(PROOF, heard="hand1sync"), dict(PROOF, heard=[1]), dict(PROOF, heard=[["hand1sync"]]),
+    dict(PROOF, app="dlisten"), {"ok": True, "age_ms": 5, "hand1_sync_only": True}, [PROOF], None])
+def test_an_answer_without_a_list_of_strips_is_unreadable(payload):
+    assert adv.mbc_proof_verdict(payload).ok is None
+
+
+def test_the_mixers_text_is_cleaned_and_cut():
+    r = adv.mbc_proof_verdict(dict(PROOF, heard=["line1\nline2\x1b[31m" + "x" * 300]))
     assert "\n" not in r.why and "\x1b" not in r.why and len(r.why) < 160 and r.why.endswith("...)")
-
-
-@pytest.mark.parametrize("age_ms", [None, -1, "4000", float("nan"), True])
-def test_a_proof_without_a_valid_age_is_unreadable(age_ms):
-    assert adv.mbc_proof_verdict(dict(PROOF, age_ms=age_ms)).ok is None
 
 
 class _Resp:
@@ -295,9 +296,7 @@ class _Resp:
         return self.body
 
 
-def test_the_fetch_sends_the_bearer_token_from_the_named_file(tmp_path, monkeypatch):
-    tok = tmp_path / "token"
-    tok.write_text("tok-of-the-test\n")
+def test_the_fetch_reads_the_mixer_without_a_token(monkeypatch):
     seen = {}
 
     def urlopen(req, timeout):
@@ -305,34 +304,20 @@ def test_the_fetch_sends_the_bearer_token_from_the_named_file(tmp_path, monkeypa
         return _Resp(json.dumps(PROOF).encode())
 
     monkeypatch.setattr(adv.urllib.request, "urlopen", urlopen)
-    assert adv.fetch_mbc_proof("http://foh-hub.lan/api/mbc/stream-proof", str(tok)) == PROOF
-    assert seen == {"auth": "Bearer tok-of-the-test", "url": "http://foh-hub.lan/api/mbc/stream-proof",
-                    "timeout": adv.MBC_PROOF_TIMEOUT_S}
+    assert adv.fetch_mbc_proof(adv.URL_DEFAULT) == PROOF
+    assert seen == {"auth": None, "url": "http://mbc.lan:8490/api/status", "timeout": adv.MBC_PROOF_TIMEOUT_S}
 
 
-def test_a_fetch_failure_never_names_the_token(tmp_path, monkeypatch):
-    tok = tmp_path / "token"
-    tok.write_text("tok-of-the-test")
-
+def test_a_failed_fetch_is_unreadable(monkeypatch):
     def urlopen(req, timeout):
-        raise urllib.error.HTTPError(req.full_url, 401, "Unauthorized", {}, None)
+        raise urllib.error.HTTPError(req.full_url, 503, "Unavailable", {}, None)
 
     monkeypatch.setattr(adv.urllib.request, "urlopen", urlopen)
-    with pytest.raises(adv.Unreadable) as e:
-        adv.fetch_mbc_proof("http://h/p", str(tok))
-    assert "401" in str(e.value) and "tok-of-the-test" not in str(e.value)
+    with pytest.raises(adv.Unreadable, match="503"):
+        adv.fetch_mbc_proof("http://h/p")
     monkeypatch.setattr(adv.urllib.request, "urlopen", lambda req, timeout: _Resp(b"<html>"))
     with pytest.raises(adv.Unreadable, match="not JSON"):
-        adv.fetch_mbc_proof("http://h/p", str(tok))
-
-
-@pytest.mark.parametrize("content", [None, "", "two words"])
-def test_a_missing_or_bad_token_file_is_unreadable(tmp_path, content):
-    tok = tmp_path / "token"
-    if content is not None:
-        tok.write_text(content)
-    with pytest.raises(adv.Unreadable):
-        adv.fetch_mbc_proof("http://h/p", str(tok))
+        adv.fetch_mbc_proof("http://h/p")
 
 
 # ---------------------------------------------------------------------------------------------
@@ -355,7 +340,7 @@ def test_the_text_names_the_input_from_the_facts():
     (adv.Reading(None, "unreadable: refused", 99.0), adv.Reading(True, "h", 99.0), "unreadable: refused"),
     (adv.Reading(False, "also 'SP audio'", 99.0), adv.Reading(True, "h", 99.0), "also 'SP audio'"),
     (adv.Reading(True, "t", 99.0), adv.Reading(False, "not hand1 sync only", 99.0), "not hand1 sync only"),
-    (adv.Reading(True, "t", 99.0), adv.Reading(None, "the mbc proof reads ok=false", 99.0), "ok=false"),
+    (adv.Reading(True, "t", 99.0), adv.Reading(None, "smixer names no heard strips", 99.0), "no heard strips"),
 ])
 def test_either_proof_unreadable_or_false_is_strict(tree, mbc, why):
     a = adv.decide(tree, mbc, 100.0, "mbc")
@@ -370,15 +355,13 @@ def test_the_tree_answer_is_valid_45_s():
     assert adv.TREE_MAX_AGE_S == 45.0 and adv.TREE_INTERVAL_S == 15.0
 
 
-def test_the_proof_age_adds_the_hubs_own_age_ms():
+def test_the_mixers_answer_is_valid_45_s():
     tree = adv.Reading(True, "t", 200.0)
-    # read 100 s ago, the hub's answer was already 40 s old: 140 s <= 150 s
-    ok = adv.decide(tree, adv.Reading(True, "h", 100.0, 40.0), 200.0, "mbc")
-    assert ok.applies and ok.mbc_proof_age_s == 140.0
-    # read 100 s ago, the hub's answer was already 60 s old: 160 s > 150 s
-    a = adv.decide(tree, adv.Reading(True, "h", 100.0, 60.0), 200.0, "mbc")
+    ok = adv.decide(tree, adv.Reading(True, "h", 155.0), 200.0, "mbc")
+    assert ok.applies and ok.mbc_proof_age_s == 45.0
+    a = adv.decide(tree, adv.Reading(True, "h", 154.0), 200.0, "mbc")
     assert not a.applies and "mbc proof: stale" in a.text
-    assert adv.MBC_PROOF_MAX_AGE_S == 150.0 and adv.MBC_PROOF_INTERVAL_S == 60.0
+    assert adv.MBC_PROOF_MAX_AGE_S == 45.0 and adv.MBC_PROOF_INTERVAL_S == 15.0
 
 
 class _Clock:
@@ -389,7 +372,7 @@ class _Clock:
         return self.t
 
 
-def test_the_probe_reads_the_proof_at_most_once_a_minute_and_the_tree_every_15_s():
+def test_the_probe_reads_both_proofs_every_15_s():
     clock = _Clock()
     n = {"tree": 0, "mbc": 0}
 
@@ -402,10 +385,10 @@ def test_the_probe_reads_the_proof_at_most_once_a_minute_and_the_tree_every_15_s
         return PROOF
 
     probe = adv.AdvisoryProbe("mbc", tree, mbc, mono=clock)
-    for _ in range(120):  # 120 s, one poll a second: reads at 0 + 60 s, the tree at 0, 15, ... 105 s
+    for _ in range(120):  # 120 s, one poll a second: both read at 0, 15, ... 105 s
         probe.poll_once()
         clock.t += 1.0
-    assert n["mbc"] == 2 and n["tree"] == 8
+    assert n["mbc"] == 8 and n["tree"] == 8
     assert probe.state().applies is True
 
 
@@ -424,14 +407,14 @@ def test_a_failed_attempt_counts_against_the_rate_and_replaces_the_good_answer()
     probe = adv.AdvisoryProbe("mbc", lambda: ["mbc"], mbc, mono=clock)
     probe.poll_once()
     assert probe.state().applies
-    clock.t += 60.0
+    clock.t += 15.0
     probe.poll_once()
     st = probe.state()
     assert not st.applies and "hub down" in st.text  # strict at once, never the last good answer
-    clock.t += 30.0
+    clock.t += 7.0
     probe.poll_once()
-    assert n["mbc"] == 2  # the failed attempt counted: no retry before a minute
-    clock.t += 30.0
+    assert n["mbc"] == 2  # the failed attempt counted: no retry before 15 s
+    clock.t += 8.0
     probe.poll_once()
     assert n["mbc"] == 3 and probe.state().applies
 
@@ -496,26 +479,34 @@ def test_the_thread_starts_and_stops():
 # the config
 # ---------------------------------------------------------------------------------------------
 
-@pytest.mark.parametrize("env", [{}, {adv.URL_ENV: "http://h/p"}, {adv.TOKEN_FILE_ENV: "/t"},
-                                 {adv.URL_ENV: " ", adv.TOKEN_FILE_ENV: "/t"}])
-def test_without_the_url_and_the_token_file_there_is_no_probe(env):
-    assert adv.from_env(env) is None
+def test_the_mixer_is_asked_without_any_setting_on_the_box(monkeypatch):
+    asked = []
+    monkeypatch.setattr(adv, "fetch_mbc_proof", lambda url: asked.append(url) or PROOF)
+    adv.from_env({})._read_mbc()
+    # the keys of the hub's proof may still stand in the box's file: they are not read any more
+    adv.from_env({"PROGRAM_AUDIO_MBC_PROOF_URL": "http://hub/old", "PROGRAM_AUDIO_MBC_PROOF_TOKEN_FILE": "/t"})._read_mbc()
+    adv.from_env({adv.URL_ENV: "http://h/p"})._read_mbc()
+    assert asked == [adv.URL_DEFAULT, adv.URL_DEFAULT, "http://h/p"]
+
+
+def test_an_empty_address_switches_the_probe_off():
+    assert adv.from_env({adv.URL_ENV: " "}) is None
     assert "CG arm strict" in adv.start_line(None)
 
 
 def test_the_program_input_comes_from_the_stream_box_fact_file(tmp_path):
     (tmp_path / "stream-snv.env").write_text("# a comment\nSTRIH_ROLE=stream\nSTRIH_PROGRAM_AUDIO_INPUT=Mix 7\n")
-    probe = adv.from_env({adv.URL_ENV: "http://h/p", adv.TOKEN_FILE_ENV: "/t"}, boxes_dir=tmp_path)
+    probe = adv.from_env({adv.URL_ENV: "http://h/p"}, boxes_dir=tmp_path)
     assert probe.program_input == "Mix 7"
     # the real fact files: no literal anywhere
     assert adv.program_input_for("stream-snv") == "mbc"
     assert adv.program_input_for("stream-pp") == "Zvuk z mixu"
-    pp = adv.from_env({adv.URL_ENV: "http://h/p", adv.TOKEN_FILE_ENV: "/t", adv.STREAM_BOX_ENV: "stream-pp"})
+    pp = adv.from_env({adv.URL_ENV: "http://h/p", adv.STREAM_BOX_ENV: "stream-pp"})
     assert pp.program_input == "Zvuk z mixu" and isinstance(pp._read_tree, adv.ProgramTreeReader)
 
 
 def test_an_unknown_stream_box_or_a_missing_fact_fails_loud(tmp_path):
-    env = {adv.URL_ENV: "http://h/p", adv.TOKEN_FILE_ENV: "/t"}
+    env = {adv.URL_ENV: "http://h/p"}
     with pytest.raises(ValueError, match="not in the OBS fleet"):
         adv.from_env(dict(env, **{adv.STREAM_BOX_ENV: "no-such-box"}))
     (tmp_path / "stream-snv.env").write_text("STRIH_PROGRAM_AUDIO_INPUT=none\n")
