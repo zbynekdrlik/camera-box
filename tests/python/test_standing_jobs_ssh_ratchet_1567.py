@@ -20,7 +20,6 @@ ALLOWED = {
     "grabber-stuck-alert-watchdog.sh": (1, "a camera's grabber state and its reset; never an OBS box"),
     "imag-obs-alert-watchdog.sh": (3, "the imag notebook, away; its state and the OBS restart"),
     "imag-power-envelope-alert-watchdog.sh": (3, "the imag notebook, away; its power readings"),
-    "measurement-audio-alert-watchdog.sh": (1, "cam2's test/event mode; never an OBS box"),
     "mv-fps-alert-watchdog.sh": (2, "off on the Linux rig; still to move to :8899 before it is turned on"),
     "optical-chain-alert-watchdog.sh": (1, "a camera's grabber and picture; never an OBS box"),
     "rig-restore-watchdog.sh": (1, "a repair: puts a camera back after a dead E2E run"),

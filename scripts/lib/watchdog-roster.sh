@@ -21,7 +21,6 @@
 WATCHDOG_TIMERS=(
   dantesync-clock-alert-watchdog.timer:core     # issue 1307 -- dante-clock loss / DNS / GM-move
   audio-lag-alert-watchdog.timer:core           # issue 1226 -- OBS audio-timeline lag / band drift
-  measurement-audio-alert-watchdog.timer:core   # issue 1310 -- mbc measurement-audio digital silence
   genlock-lock-alert-watchdog.timer:core        # issue 1299 -- fleet genlock LOCK facet
   render-freeze-alert-watchdog.timer:core       # issue 1320 -- PROGRAM render freeze / relock storm
   audio-mixer-alert-watchdog.timer:core         # issue 1381 -- audio mixer off real time / VBAN pacer loss
