@@ -270,8 +270,8 @@ def mix_late(n):
 
 def test_a_hole_in_the_mix_is_said_for_five_minutes(tmp_path):
     late = every(60, lambda sec: mix_late(0 if sec < 240 else 2))
-    assert said(strih(tmp_path, 250, late)) == ("warn", ["Zvuk programu mal výpadok, počet: 2"])
-    assert said(strih(tmp_path, 600, late)) == ("ok", [])
+    assert said(strih(tmp_path / "a", 250, late)) == ("warn", ["Zvuk programu mal výpadok, počet: 2"])
+    assert said(strih(tmp_path / "b", 600, late)) == ("ok", [])
 
 
 def test_a_count_that_does_not_rise_is_no_hole(tmp_path):
@@ -280,6 +280,6 @@ def test_a_count_that_does_not_rise_is_no_hole(tmp_path):
 
 def test_a_count_that_starts_again_from_zero_counts_only_its_own_holes(tmp_path):
     late = every(60, lambda sec: mix_late(5 if sec < 240 else 0))
-    assert said(strih(tmp_path, 300, late)) == ("ok", [])
+    assert said(strih(tmp_path / "a", 300, late)) == ("ok", [])
     late = every(60, lambda sec: mix_late(5 if sec < 240 else 1))
-    assert said(strih(tmp_path, 300, late)) == ("warn", ["Zvuk programu mal výpadok, počet: 1"])
+    assert said(strih(tmp_path / "b", 300, late)) == ("warn", ["Zvuk programu mal výpadok, počet: 1"])
