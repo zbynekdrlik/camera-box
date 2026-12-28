@@ -226,3 +226,12 @@ def test_a_box_whose_program_comes_over_ndi_names_the_ndi_input(tmp_path):
 def test_an_unknown_venue_fails_closed():
     p = _video_input("zz")
     assert p.returncode != 0 and p.stdout == ""
+
+
+@pytest.mark.parametrize("advice", IMPLS)
+def test_without_the_current_value_the_change_is_said_against_it(advice):
+    """27.12.2026: the measurement on dev2 never reads the delay, and its sentence said that reading it failed."""
+    late, early = advice(-80, KNOB), advice(80, KNOB)
+    assert late.endswith("PRIDAŤ 80 ms oneskorenia obrazu „{}“ k terajšej hodnote.".format(KNOB))
+    assert early.endswith("UBRAŤ 80 ms oneskorenia obrazu „{}“ z terajšej hodnoty.".format(KNOB))
+    assert "nepodarilo" not in late + early
