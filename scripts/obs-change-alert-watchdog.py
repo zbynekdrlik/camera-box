@@ -1,37 +1,27 @@
 #!/usr/bin/env python3
-"""issue 1553 -- dev1 OBS loss pager: pages Discord when an OBS box loses picture or audio packets.
+"""issue 1591 -- dev1 pager: a latency or audio offset of an OBS box was changed during a production.
 
-One pass per run (systemd/obs-loss-alert-watchdog.{service,timer}, every 60 s, no interactive
-session): for every OBS box of BOTH venues read `GET http://<box>:8899/video-connections.json`
-over HTTP ONLY (never ssh to a broadcast box, issue 1567), diff it against the previous read kept in
-the state file and page per scripts/obs_loss_decision.py (the pure core: loss deltas, restart
-re-baseline, the 60 s start window, one page per loss episode, unreachable).
+One pass per run (systemd/obs-change-alert-watchdog.{service,timer}, every 60 s): for every OBS box of
+BOTH venues read `GET http://<box>:8899/video-connections.json` over HTTP ONLY (never ssh to a broadcast
+box, issue 1567) and compare the input latencies and the program audio sync offset (one read-only OBS-WS
+request per box, bounded) with the previous pass (scripts/obs_onair_change.py). A changed value pages
+once as `page:obs-change-<box>:...` with old -> new and the time. Only in a production
+(scripts/lib/avsync-production.sh, asked only after a change was found; unknown counts as one), never
+across an OBS restart, never while a rig lease covers the box or (SNV) an E2E / rig-mode switch runs. The
+values stay in the state file under `pins`: the lip-sync messages read the current program delay there.
+
+Lost pictures, lost sound, a box that does not answer and lost clocks are dcontroller's pages since
+29.12.2026 (issue 1642); here an unreadable box is a log line.
 
 Roster: every scripts/strih-boxes/<box>.env (STRIH_HOSTNAME; strih + stream roles of both venues),
-dialled at its OBS_FLEET row host (strih-pp.remote.lan for PP, issue 1576). An unreadable box is
-GRADED (pages) when its row is `always`, or `traveling` and home by the obs-fleet rule
-(obs_fleet_table.fleet_is_home: the host resolves and its OBS-WS port answers); a traveling box that
-is not home is AWAY. A retired row is skipped. Read through scripts/dantesync_fleet.py's readers --
-no list here. Override: OBS_LOSS_BOXES="name|host|home-check ...".
-A read whose `node` is not the box name (a DNS name pointing at another machine) is refused.
+dialled at its OBS_FLEET row host (strih-pp.remote.lan for PP, issue 1576); a retired row is skipped.
+Override: OBS_CHANGE_BOXES="name|host ...". A read whose `node` is not the box name is refused.
 
-Delivery: `airuleset.py notify --dedup-key page:<check>:<episode epoch>`, the page: class the owner
-policy lets through; airuleset caps one page per check per 10 min. Recovery = a log line only.
-
-On-air change (issue 1591, scripts/obs_onair_change.py): after the loss pages the same reads are
-compared with the previous pass, and a changed input latency or program audio sync offset (one
-read-only OBS-WS request per box, bounded) pages once as `page:obs-change-<box>:...` with old -> new
-and the time. Only in a production (scripts/lib/avsync-production.sh, asked only after a change was
-found; unknown counts as one), never across an OBS restart, never while a rig lease covers the box or
-(SNV) an E2E / rig-mode switch runs. The values stay in the state file under `pins`: the avsync
-watchdogs read the current program delay there.
-
-Seams (tests): OBS_LOSS_FETCH_DIR (read <dir>/<box>.json; a missing file = unreachable; <dir>/<box>.audio = the audio offset), AVSYNC_PRODUCTION,
-AIRULESET_NOTIFY (the airuleset.py to run), OBS_FLEET_HOME (the obs-fleet force-list), --state,
---now, --dry-run (log the pages, send nothing, write no state). The pass holds an exclusive lock on
-<state>.lock, so a manual run never interleaves with the timer, and saves the state after each box.
-Exit 0 = pass done; 1 = a page could not be sent, a damaged state entry was reset or the state
-could not be written (each logged).
+Seams (tests): OBS_CHANGE_FETCH_DIR (read <dir>/<box>.json; a missing file = unreadable; <dir>/<box>.audio
+= the audio offset), AVSYNC_PRODUCTION, AIRULESET_NOTIFY (the airuleset.py to run), --state, --now,
+--dry-run (log the pages, send nothing, write no state). The pass holds an exclusive lock on <state>.lock.
+Exit 0 = pass done; 1 = a page could not be sent, a damaged state entry was reset or the state could not
+be written (each logged).
 """
 from __future__ import annotations
 
@@ -52,7 +42,6 @@ from zoneinfo import ZoneInfo
 
 _SCRIPTS = Path(__file__).resolve().parent
 sys.path.insert(0, str(_SCRIPTS))
-import obs_loss_decision as dec  # noqa: E402
 import obs_onair_change as onair  # noqa: E402
 
 PORT = 8899
@@ -64,12 +53,12 @@ OWN_TIMEOUT_S = 5
 # the SNV reading: the cam2 rig mode (20 s) and, when that is unreadable, the stream state (20 s)
 PRODUCTION_TIMEOUT_S = 45
 TZ = ZoneInfo("Europe/Bratislava")
-DEFAULT_STATE = Path.home() / ".local/state/camera-box/obs-loss-alert-watchdog.json"
+DEFAULT_STATE = Path.home() / ".local/state/camera-box/obs-change-alert-watchdog.json"
 DEFAULT_NOTIFY = Path.home() / "devel/airuleset/airuleset.py"
 
 
 def log(line: str) -> None:
-    print(f"obs-loss: {line}", flush=True)
+    print(f"obs-change: {line}", flush=True)
 
 
 def _load(name: str):
@@ -83,25 +72,16 @@ def _dantesync_fleet():
     return _load("dantesync_fleet")
 
 
-def graded(box: str, home_check: str) -> bool:
-    """Does an unreadable BOX page? `always` yes; `traveling` only while home (obs-fleet rule)."""
-    if home_check == "always":
-        return True
-    if home_check != "traveling":
-        return False
-    return bool(_load("obs_fleet_table").fleet_is_home(box))
-
-
 def roster() -> list:
-    """[(box, host, home_check)] in fact-file order. Raises RuntimeError on a fact file without a
+    """[(box, host)] in fact-file order. Raises RuntimeError on a fact file without a
     hostname or a box with no OBS_FLEET row (a broken fact must fail the pass loudly)."""
-    override = os.environ.get("OBS_LOSS_BOXES")
+    override = os.environ.get("OBS_CHANGE_BOXES")
     if override:
         out = []
         for item in override.split():
             parts = item.split("|")
-            if len(parts) != 3 or not all(parts):
-                raise RuntimeError(f"OBS_LOSS_BOXES entry {item!r} is not name|host|home-check")
+            if len(parts) != 2 or not all(parts):
+                raise RuntimeError(f"OBS_CHANGE_BOXES entry {item!r} is not name|host")
             out.append(tuple(parts))
         return out
     dsf = _dantesync_fleet()
@@ -116,7 +96,7 @@ def roster() -> list:
             raise RuntimeError(f"{f.name} names {name!r}, which is no OBS_FLEET row")
         if row[3] == "retired":
             continue
-        out.append((name, row[1], row[3]))
+        out.append((name, row[1]))
     return out
 
 
@@ -135,8 +115,8 @@ def _valid(box: str, doc) -> str | None:
 
 def fetch(box: str, host: str) -> tuple:
     """(doc, None) or (None, reason). Only the failures of a read are caught: they ARE the
-    unreachable verdict, and the reason is logged and paged."""
-    fixture_dir = os.environ.get("OBS_LOSS_FETCH_DIR")
+    verdict, and the reason is logged."""
+    fixture_dir = os.environ.get("OBS_CHANGE_FETCH_DIR")
     try:
         if fixture_dir:
             raw = (Path(fixture_dir) / f"{box}.json").read_bytes()
@@ -152,22 +132,22 @@ def fetch(box: str, host: str) -> tuple:
 
 def load_state(path: Path) -> dict:
     if not path.exists():
-        return {"version": 1, "boxes": {}}
+        return {"pins": {}}
     try:
         doc = json.loads(path.read_text())
     except (OSError, ValueError) as exc:
-        log(f"ERROR: state {path} unreadable ({exc}) -- starting from an empty state (every box re-baselines)")
-        return {"version": 1, "boxes": {}}
-    if not isinstance(doc, dict) or not isinstance(doc.get("boxes"), dict):
-        log(f"ERROR: state {path} has no boxes map -- starting from an empty state")
-        return {"version": 1, "boxes": {}}
+        log(f"ERROR: state {path} unreadable ({exc}) -- starting from an empty state (every value re-baselines)")
+        return {"pins": {}}
+    if not isinstance(doc, dict) or not isinstance(doc.get("pins"), dict):
+        log(f"ERROR: state {path} has no pins map -- starting from an empty state")
+        return {"pins": {}}
     return doc
 
 
 def save_state(path: Path, doc: dict) -> bool:
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
-        fd, tmp = tempfile.mkstemp(prefix=".obs-loss-", dir=path.parent)
+        fd, tmp = tempfile.mkstemp(prefix=".obs-change-", dir=path.parent)
         with os.fdopen(fd, "w") as fh:
             json.dump(doc, fh, indent=1, sort_keys=True)
         os.replace(tmp, path)
@@ -208,7 +188,7 @@ def read_audio(box: str, host: str, name) -> int | None:
     """The program audio sync offset in ms, None when it cannot be read (logged)."""
     if not name:
         return None
-    fixture_dir = os.environ.get("OBS_LOSS_FETCH_DIR")
+    fixture_dir = os.environ.get("OBS_CHANGE_FETCH_DIR")
     try:
         if fixture_dir:
             f = Path(fixture_dir) / f"{box}.audio"
@@ -228,7 +208,7 @@ def read_audio(box: str, host: str, name) -> int | None:
 def _bash(script: str, timeout: int, *args) -> str | None:
     """stdout of a small bash helper over scripts/lib, None when it failed (logged)."""
     try:
-        r = subprocess.run(["bash", "-c", script, "obs-loss", str(_SCRIPTS / "lib"), *args],
+        r = subprocess.run(["bash", "-c", script, "obs-change", str(_SCRIPTS / "lib"), *args],
                            capture_output=True, text=True, timeout=timeout)
     except (OSError, subprocess.TimeoutExpired) as exc:
         log(f"ERROR: helper failed: {str(exc)[-200:]}")
@@ -270,8 +250,6 @@ def production(venue: str) -> str:
 def onair_pass(doc: dict, reads: dict, now: float, dry_run: bool) -> tuple:
     """The change alert over this pass's READS {box: (host, read)}. Returns (rc, pages)."""
     rc, pages, asked = 0, 0, {}
-    if not isinstance(doc.get("pins"), dict):
-        doc["pins"] = {}
     pins = doc["pins"]
     snv = snv_rig_activity()
     for box, (host, read) in reads.items():
@@ -302,40 +280,16 @@ def onair_pass(doc: dict, reads: dict, now: float, dry_run: bool) -> tuple:
 
 
 def run_pass(state_path: Path, now: float, dry_run: bool) -> int:
-    cfg = dec.Config()
     doc = load_state(state_path)
-    rc, pages, summary = 0, 0, []
-    boxes, reads = roster(), {}
-    for box, host, home in boxes:
-        prev = doc["boxes"].get(box)
-        if prev is not None and not dec.valid_state(prev):
-            log(f"ERROR: state of {box} is damaged -- reset, the box re-baselines")
-            prev, rc = None, 1
+    boxes, reads, summary = roster(), {}, []
+    for box, host in boxes:
         read, error = fetch(box, host)
-        st, actions = dec.step(prev, read, error, now, box, read is not None or graded(box, home), cfg, TZ)
-        for act in actions:
-            if act[0] == "log":
-                log(act[1])
-                continue
-            _, kind, check, body = act
-            suffix = str(int(st["episode"]["start"] if kind == "loss" else st["reach"]["down_since"]))
-            if dry_run:
-                log(f"[dry-run] WOULD page (page:{check}:{suffix}): {body}")
-            elif send_page(check, suffix, body):
-                dec.mark_paged(st, kind, now)
-                pages += 1
-            else:
-                rc = 1
-        doc["boxes"][box] = st
-        if read is not None:
+        if read is None:
+            log(f"{box}: not read: {error}")
+        else:
             reads[box] = (host, read)
-        summary.append(f"{box}={'ok' if read else 'unread'}/{len(st['conns'])}"
-                       f"{'/episode' if st['episode'] else ''}")
-        if not dry_run and not save_state(state_path, doc):
-            rc = 1
-    # after every loss page: a slow OBS-WS or production reading never delays one
-    change_rc, change_pages = onair_pass(doc, reads, now, dry_run)
-    rc, pages = max(rc, change_rc), pages + change_pages
+        summary.append(f"{box}={'ok' if read else 'unread'}")
+    rc, pages = onair_pass(doc, reads, now, dry_run)
     if not dry_run and not save_state(state_path, doc):
         rc = 1
     log(f"pass end boxes={len(boxes)} {' '.join(summary)} pages={pages} rc={rc}"

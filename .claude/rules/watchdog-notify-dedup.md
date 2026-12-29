@@ -81,7 +81,7 @@ production without, invisible without a page:
 | `audio-lag-alert-watchdog.sh` | #1226 | OBS audio-timeline lag / band drift |
 | `imag-obs-alert-watchdog.sh` | #882 | imag OBS down / latency-drift / restart-storm |
 | `measurement-audio-alert-watchdog.sh` | #1310 | mbc measurement-audio chain digital-silent (TEST-gated) |
-| `obs-loss-alert-watchdog.py` | issue 1553 | JPEG XS / Dante / genlock packet loss on an OBS input of either venue, re-paged every 10 min while it lasts -- `page:obs-loss-<box>` (stable key, airuleset buckets it per 10 min) |
+| `obs-change-alert-watchdog.py` | issue 1591 | a latency or audio offset of an OBS changed during a production -- `page:obs-change-<box>` (stable key, airuleset buckets it per 10 min) |
 
 (`measurement-audio-alert-watchdog.sh` is EVENT-gated on `rig-mode-state.sh` like splitter-port #1290
 — the QPSK marker only sounds in TEST — but its FAULT is production-critical: a silent measurement

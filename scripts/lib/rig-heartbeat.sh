@@ -104,7 +104,7 @@ rig_heartbeat_active() {
 
 # issue 1591: rig-mode.sh EVENT clears the heartbeat first and then works for minutes (it may restore a
 # latency pin), so it marks ITSELF: rig_own_switch_mark <seconds> writes the epoch until which the
-# switch may still run; `0` ends it now. The OBS pager (obs-loss-alert-watchdog.py) never pages an OBS
+# switch may still run; `0` ends it now. The OBS pager (obs-change-alert-watchdog.py) never pages an OBS
 # value that changed while the mark was valid. Separate from the heartbeat: the rig-restore watchdog
 # must not read an EVENT switch as a running test.
 rig_own_switch_path() {

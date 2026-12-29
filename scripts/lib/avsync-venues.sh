@@ -255,10 +255,10 @@ avsync_venue_video_input() {
   esac
 }
 
-# avsync_pins_state_path -> the dev1 OBS pager's state (scripts/obs-loss-alert-watchdog.py), where the
+# avsync_pins_state_path -> the dev1 OBS pager's state (scripts/obs-change-alert-watchdog.py), where the
 # A/V messages read the knob's current value (issue 1591).
 avsync_pins_state_path() {
-  printf '%s' "${AVSYNC_PINS_STATE:-$HOME/.local/state/camera-box/obs-loss-alert-watchdog.json}"
+  printf '%s' "${AVSYNC_PINS_STATE:-$HOME/.local/state/camera-box/obs-change-alert-watchdog.json}"
 }
 
 # avsync_venue_label VENUE -> the venue as a message shows it (`SNV`, `PP`).
