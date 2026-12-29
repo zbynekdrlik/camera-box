@@ -396,8 +396,8 @@ fn ci_tags_the_merge_on_main_only_after_the_binary_gates() {
         "{job}"
     );
     assert!(
-        job.contains("\n    needs: [lint, test, build, security, shellcheck]\n"),
-        "release-tag must wait for every binary gate: {job}"
+        job.contains("\n    needs: [lint, test, build, security, shellcheck, release-test]\n"),
+        "release-tag must wait for every binary gate and the release test of the rig: {job}"
     );
     assert!(job.contains("contents: write"), "{job}");
     assert!(job.contains("name: camera-box-linux-amd64"), "{job}");
